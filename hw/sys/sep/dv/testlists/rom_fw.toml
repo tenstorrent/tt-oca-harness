@@ -464,14 +464,14 @@ args = [
 
 [[tests]]
 # PROD refuses a secure manifest whose signature bytes are all zero: the key
-# is authorized, the modexp runs, and RSA_INOUT_UNCHANGED refuses both slots.
+# is authorized and RSA_SIG_RANGE refuses both slots before OTBN runs.
 name = "sep_firmware_signature_zeroed_refuse_test"
 module = "rom_fw.sep_firmware_signature_zeroed_refuse_test"
 target = "rom_boot"
 firmware = { name = "boot_rom", mode = "boot_rom" }
 seed = 1
-# Two RSA-3072 modexps, one per slot: 4 h is not enough.
-timeout_sec = 21600
+# No modexp runs on either slot.
+timeout_sec = 7200
 tags = ["boot", "rom", "spi", "secure", "crypto", "lifecycle", "negative", "cpu", "subsystem", "dv_shortcut"]
 run_modes = ["cpu"]
 args = [
@@ -4671,7 +4671,8 @@ args = [
 
 [[tests]]
 # PL-080 (partial): SW_RESET_N reads back the AES bit as 0 from the decryption stage entry, so
-# aes_init() fails; no key material in DCCM when the stage returns and at the verdict.
+# aes_init() fails and the ROM halts on the AES; no key material in DCCM when the halt begins and
+# at the verdict.
 name = "sep_rom_decrypt_exit_zeroize_test_aes_init_fail"
 module = "rom_fw.sep_rom_decrypt_exit_zeroize_test"
 target = "rom_boot"
@@ -4691,7 +4692,8 @@ args = [
 
 [[tests]]
 # PL-080 (software residue, partial): the HMAC message FIFO stops draining during the stage, so key
-# derivation fails; when the stage returns and at the FAIL verdict, DCCM holds no key material.
+# derivation fails and the ROM halts on the KDF; when the halt begins and at the FAIL verdict, DCCM
+# holds no key material.
 name = "sep_rom_decrypt_exit_zeroize_test_kdf_fail"
 module = "rom_fw.sep_rom_decrypt_exit_zeroize_test"
 target = "rom_boot"
@@ -4711,7 +4713,8 @@ args = [
 
 [[tests]]
 # PL-080 (partial): the AES reports a CTRL update error from the decryption stage entry, so the
-# cipher setup fails before the key load; no key material in DCCM when the stage returns and at the verdict.
+# cipher setup fails before the key load and the ROM halts on the AES; no key material in DCCM when
+# the halt begins and at the verdict.
 name = "sep_rom_decrypt_exit_zeroize_test_aes_dec_fail"
 module = "rom_fw.sep_rom_decrypt_exit_zeroize_test"
 target = "rom_boot"

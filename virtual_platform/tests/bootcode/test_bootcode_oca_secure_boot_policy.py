@@ -111,10 +111,10 @@ MISSING_FIELD_CASES = [
     ),
     ("signature_absent", (), ("PUBK_SEL=", "RSA_EXEC")),
     (
-        # 0^e mod n is 0, so the modexp leaves inout unchanged.
+        # 0^e mod n is 0, so the value is refused before OTBN runs.
         "signature_zeroed",
-        ("PUBK_AUTHORIZED", "RSA_EXEC", "RSA_INOUT_UNCHANGED"),
-        ("RSA_PKCS1_FAIL", "RSA_VERIFY_OK"),
+        ("PUBK_AUTHORIZED", "RSA_SIG_RANGE"),
+        ("RSA_EXEC", "RSA_PKCS1_FAIL", "RSA_VERIFY_OK"),
     ),
     ("public_key_absent", (), ("PUBK_SEL=", "RSA_EXEC")),
     ("public_key_zeroed", ("PUBK_SEL=", "PUBK_UNAUTHORIZED"), ("PUBK_AUTHORIZED", "RSA_EXEC")),

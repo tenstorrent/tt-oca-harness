@@ -30,11 +30,13 @@ cipher or the pad. Each testlist entry takes one exit, chosen by +sep_rom_decryp
 * aes_dec_fail: from the stage entry, the AES reports a recoverable CTRL update error (tb input
   aes_ctrl_update_err_inject_i), so the cipher configuration is rejected before the key load.
 
-All faults are released when the stage returns. The backup slot carries a broken magic.
+All faults are released when the stage ends. The backup slot carries a broken magic.
 
+Each fault is an engine fault, so the ROM halts inside the stage rather than refusing the slot.
 The stage boundary is an observation choice based on the implementation: from the first retirement
-at the ROM decrypt callback (`plat_decrypt_payload`, ELF symbol) to the first retirement at the
-call site + 4 after a 32-bit `ret` inside that function. DCCM content is rebuilt from the PR-TCM
+at the ROM decrypt callback (`plat_decrypt_payload`, ELF symbol) to, for success, the first
+retirement at the call site + 4 after a 32-bit `ret` inside that function, and for a fault, the
+first retirement at the halt (`rom_crypto_fault_halt`, ELF symbol) after a call from inside it. DCCM content is rebuilt from the PR-TCM
 write beats recorded from before the first retirement; every DCCM read of the run hits a word
 written earlier in the run. The key material is the test class key (the eFuse CLASS_KEY), the
 AES-256 key derived from it and the primary's `encryption_kdf_input`, and that 64-byte KDF input
@@ -48,14 +50,15 @@ byte offset of DCCM. The check is that the material is not found, not that its b
 to zero. The primary is re-encrypted under an IV that shares no 16-byte window with the key
 material.
 
-* CHK-NO-KEY-RESIDUE: when the stage returns, DCCM holds no residue. The snapshot holds the writes
+* CHK-NO-KEY-RESIDUE: when the stage ends, DCCM holds no residue. The snapshot holds the writes
   of every store retired before the first retirement after the return and no write of a later
   store.
 * CHK-NO-KEY-RESIDUE-AT-END: at the hand-off mret (success) or at the FAIL verdict (failures), DCCM
   holds no residue.
-* CTRL-EXIT-TAKEN: the intended exit, by the status words DECRYPTION_START and DECRYPTION_END or
+* CTRL-EXIT-TAKEN: the intended exit, by the status words DECRYPTION_START and DECRYPTION_END, or
+  for a fault ERROR CRYPTO_HW_FAULT then INFO_EXT the engine (AES, or KDF for kdf_fail) with no
   DECRYPTION_FAILED (registry names; when and at which severity the ROM emits them is ROM
-  behaviour) and by the ROM console marker of the failure kind.
+  behaviour), and by the ROM console marker of the failure kind.
 * CTRL-FAULT-APPLIED: the fault was in force over the stage (the WARN HMAC_FIFO_TIMEOUT word; the
   ROM console marker AES_RST_FAIL or AES_CTRL_REJECTED with no AES idle timeout and no AES reset;
   for aes_dec_fail also AES_ALERT_STATUS with bit 5 ALERT_RECOV_CTRL_UPDATE_ERR = 1 and bit 6
@@ -123,6 +126,7 @@ _FAULT_MARKERS = {"aes_init_fail": "AES_RST_FAIL", "aes_dec_fail": "AES_CTRL_REJ
 _AES_RECOV_ERR = 1 << 5
 _AES_FATAL = 1 << 6
 _DECRYPT_FN = "plat_decrypt_payload"
+_HALT_FN = "rom_crypto_fault_halt"
 
 _BL0 = 1 << 16
 _WARN = 0x08
@@ -130,6 +134,12 @@ _MSG_DECRYPTION_START = 0x0040
 _MSG_DECRYPTION_END = 0x0042
 _MSG_DECRYPTION_FAILED = 0x001A
 _MSG_HMAC_FIFO_TIMEOUT = 0x022A
+_ERROR = 0x0F
+_INFO_EXT = 0x81
+_MSG_CRYPTO_HW_FAULT = 0x009F
+_MSG_RING_INVALID = 0x0079
+# ROM_ENGINE_AES and ROM_ENGINE_KDF (errors.h).
+_ENGINE = {"aes_init_fail": 4, "aes_dec_fail": 4, "kdf_fail": 5}
 _VERDICT_FAIL = 0xDEADBEEF
 
 _AES_RST_RDBK = "aes_sw_rst_readback_inject_i"
@@ -209,10 +219,11 @@ def _in_dccm(addr: int | None) -> bool:
 class _Observer(SepRomObserver):
     """Also pairs each entry of the decrypt callback with its call site and its return."""
 
-    def __init__(self, test, entry: int, fn_end: int, watch: tuple[str, ...]) -> None:
-        super().__init__(test, keep=is_store, watch=watch, pc_watch=frozenset({entry}))
+    def __init__(self, test, entry: int, fn_end: int, halt: int, watch: tuple[str, ...]) -> None:
+        super().__init__(test, keep=is_store, watch=watch, pc_watch=frozenset({entry, halt}))
         self._entry = entry
         self._fn_end = fn_end
+        self._halt = halt
         self._prev: tuple[int, int] | None = None
         self.calls: list[dict] = []
         self.last_retire_cycle = 0
@@ -228,8 +239,18 @@ class _Observer(SepRomObserver):
                     "call_insn": None if prev is None else prev[1],
                     "ret_t": None,
                     "ret_insn": None,
+                    "halted": False,
                 }
             )
+        elif (
+            live is not None
+            and prev is not None
+            and pc == self._halt
+            and self._entry <= prev[0] < self._fn_end
+        ):
+            live["ret_t"] = t
+            live["ret_insn"] = prev[1]
+            live["halted"] = True
         elif (
             live is not None
             and prev is not None
@@ -407,6 +428,7 @@ class sep_rom_decrypt_exit_zeroize_test(sep_rom_observe_base):
         syms = load_rom_syms()
         entry = syms[_DECRYPT_FN]
         self.fn = (entry, min(a for a in syms.values() if a > entry))
+        halt = syms[_HALT_FN]
         dut = cocotb.top
         cocotb.start_soon(esrc_noise_task(dut, logger=self.logger))
         self.write_efuse_image(self.build_efuse_image())
@@ -421,7 +443,7 @@ class sep_rom_decrypt_exit_zeroize_test(sep_rom_observe_base):
         await flash.start()
         self.tap_start_ps = int(get_sim_time("ps"))
         self.tcm = SepFabricTap("PR-TCM").start()
-        self.obs = _Observer(self, entry, self.fn[1], (_AES_RST,) + _PINS).start()
+        self.obs = _Observer(self, entry, self.fn[1], halt, (_AES_RST,) + _PINS).start()
         stim = cocotb.start_soon(self.stimulus(self.obs))
         try:
             await self.bring_up_cpu_boot(ROM_BASE >> 1, run_pulse_cycles=RUN_PULSE_CYCLES)
@@ -520,7 +542,13 @@ class sep_rom_decrypt_exit_zeroize_test(sep_rom_observe_base):
         ]
         pre = [r for r in stores if r.t_ps < t_b]
         post = [r for r in stores if r.t_ps >= t_b]
-        unknown = [r for r in stores if r.mem_addr is None]
+        # A zero store retired before t_b may land after the cut; the snapshot
+        # then misses a clear, never gains one, so it cannot hide a residue.
+        unknown = [
+            r
+            for r in stores
+            if r.mem_addr is None and not (r.t_ps < t_b and (r.insn >> 20) & 0x1F == 0)
+        ]
 
         def write_t(r) -> int | None:
             data = r.mem_data if funct3(r.insn) == 2 else None
@@ -570,9 +598,15 @@ class sep_rom_decrypt_exit_zeroize_test(sep_rom_observe_base):
         )
 
         calls = obs.calls
+        halts = self.exit_kind != "success"
         call_ok = bool(calls) and all(
             c["ret_t"] is not None
-            and c["ret_insn"] == _INSN_RET
+            and c["halted"] == halts
+            and (
+                opcode(c["ret_insn"]) in (_OP_JAL, _OP_JALR)
+                if halts
+                else c["ret_insn"] == _INSN_RET
+            )
             and c["call_insn"] is not None
             and opcode(c["call_insn"]) in (_OP_JAL, _OP_JALR)
             and rd_of(c["call_insn"]) == _RA
@@ -601,13 +635,31 @@ class sep_rom_decrypt_exit_zeroize_test(sep_rom_observe_base):
             for t, w in _code_words(status, _MSG_DECRYPTION_FAILED)
             if t_out is not None and t >= t_out
         ]
+        after = [
+            w
+            for t, w in status
+            if t_out is not None and t >= t_out and w != _BL0 | _ERROR << 24 | _MSG_RING_INVALID
+        ]
+        fault = next(
+            (
+                i
+                for i, w in enumerate(after)
+                if w >> 24 == _ERROR and w & 0xFFFF == _MSG_CRYPTO_HW_FAULT
+            ),
+            None,
+        )
+        engine = after[fault + 1] if fault is not None and fault + 1 < len(after) else None
         lines = [(t, line) for t, line in obs.console if within(t)]
         marks = {k: any(m in line for _, line in lines) for k, m in _MARKERS.items()}
         if self.exit_kind == "success":
             exit_ok = bool(ends) and not failed
         else:
             exit_ok = (
-                not ends and bool(failed) and failed[0][1] >> 24 == _WARN and failed[0][0] < end_t
+                not ends
+                and not failed
+                and engine is not None
+                and engine >> 24 == _INFO_EXT
+                and engine & 0xFFFF == _ENGINE[self.exit_kind]
             )
         exit_ok = exit_ok and bool(starts) and marks[self.exit_kind] and sum(marks.values()) == 1
         chk.ctrl(
@@ -617,6 +669,7 @@ class sep_rom_decrypt_exit_zeroize_test(sep_rom_observe_base):
             decryption_start=len(starts),
             decryption_end=len(ends),
             decryption_failed=[f"{_hex(w)}@{t}" for t, w in failed[:2]] or "none",
+            fault_engine=_hex(engine),
             markers=[k for k, v in marks.items() if v] or "none",
         )
         self._grade_fault(obs, t_in, t_out, lines, clk_ps)

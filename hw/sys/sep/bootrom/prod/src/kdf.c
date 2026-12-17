@@ -53,10 +53,10 @@ static void wipe(uint8_t *p, uint32_t len) {
 int oca_derive_payload_key(const uint8_t *secret, uint32_t secret_len, const uint8_t *kdf_input,
                            uint32_t key_bits, uint8_t *out_key) {
     if (secret == NULL || kdf_input == NULL || out_key == NULL) {
-        return -1;
+        return KDF_ERR_INPUT;
     }
     if (key_bits != 128u && key_bits != 256u) {
-        return -1;
+        return KDF_ERR_INPUT;
     }
 
     uint8_t msg[KDF_MSG_BYTES];
@@ -132,5 +132,5 @@ int oca_derive_payload_key(const uint8_t *secret, uint32_t secret_len, const uin
         wipe(out_key, out_len);
         return rc;
     }
-    return 0;
+    return KDF_OK;
 }

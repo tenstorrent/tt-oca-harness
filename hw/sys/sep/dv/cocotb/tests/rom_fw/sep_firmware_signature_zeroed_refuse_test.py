@@ -5,15 +5,14 @@
 The enforced bit, public key and ``signature_size`` are left as shipped and only
 the 512-byte signature field is zeroed. That field sits outside the signed
 region, so the manifest hash still matches, the key is authorized, and the slot
-reaches RSA-3072.
+reaches the RSA-3072 verifier.
 
-``0^e mod n`` is zero, so the modexp leaves the shared ``inout`` buffer as it
-found it and ``rsa_3072_verify()`` (``rsa_verify.c``) refuses with
-``RSA_INOUT_UNCHANGED`` rather than reaching the PKCS#1 check. Both slots fail
-with ``OCA_FAIL_SIGNATURE``.
+``0^e mod n`` is zero whatever the key, so ``plat_verify_signature()`` refuses the
+value with ``RSA_SIG_RANGE`` before OTBN starts. Both slots fail with
+``OCA_FAIL_SIGNATURE`` and no modexp runs.
 
-Needs ``+esrc_noise_force``: two RSA-3072 modexps run on OTBN, which waits on EDN
-for entropy.
+Needs ``+esrc_noise_force``: the signature callback confirms entropy before it
+judges the signature.
 """
 
 from __future__ import annotations
@@ -28,19 +27,21 @@ from rom_fw.sep_firmware_cntl_secure_boot_flow_test import (
 
 _CASE = CASES["signature_zeroed"]
 
-# Each must appear once per slot: the key was authorized and the modexp ran
-# before the verifier refused the signature.
-_PER_SLOT_MARKERS = ("PUBK_AUTHORIZED", "RSA_EXEC")
+# Each must appear once per slot: the key was authorized and the verifier refused
+# the signature.
+_PER_SLOT_MARKERS = ("PUBK_AUTHORIZED", "RSA_SIG_RANGE")
 
 
 @pyuvm.test()
 class sep_firmware_signature_zeroed_refuse_test(sep_firmware_cntl_secure_boot_flow_test):
     """PROD + secure manifest with an all-zero signature -> both slots refused."""
 
-    backup_defect_marker = "RSA_INOUT_UNCHANGED"
+    backup_defect_marker = "RSA_SIG_RANGE"
     expected_error = _CASE.boot_error
     primary_expected_error = _CASE.boot_error
     extra_forbidden = (
+        "RSA_EXEC",
+        "RSA_INOUT_UNCHANGED",
         "RSA_EXEC_FAIL",
         "RSA_PKCS1_FAIL",
         "RSA_VERIFY_OK",

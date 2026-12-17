@@ -49,7 +49,7 @@ static int wait_idle(void) {
     for (int i = 0; i < AES_TIMEOUT; ++i) {
         aes__STATUS_t s;
         s.w = mmio_read32(SEP_TOP_AES_STATUS_BASE_ADDR);
-        if (s.f.IDLE) return 0;
+        if (s.f.IDLE) return AES_OK;
     }
     // Report the register rather than just the timeout. The two ways this fails
     // look identical from the outside but have opposite fixes: STATUS == 0 means
@@ -61,7 +61,7 @@ static int wait_idle(void) {
     simputs("AES_IDLE_TIMEOUT=");
     simputhex32(mmio_read32(SEP_TOP_AES_STATUS_BASE_ADDR));
     simputs("\n");
-    return -1;
+    return AES_ERR_TIMEOUT;
 }
 
 // A shadowed CTRL update that does not take raises ALERT_RECOV_CTRL_UPDATE_ERR
@@ -73,27 +73,27 @@ static int check_no_alert(void) {
     s.w = mmio_read32(SEP_TOP_AES_STATUS_BASE_ADDR);
     if (s.f.ALERT_RECOV_CTRL_UPDATE_ERR || s.f.ALERT_FATAL_FAULT) {
         simputshex32("AES_ALERT_STATUS=", s.w);
-        return -1;
+        return AES_ERR_ALERT;
     }
-    return 0;
+    return AES_OK;
 }
 
 static int wait_input_ready(void) {
     for (int i = 0; i < AES_TIMEOUT; ++i) {
         aes__STATUS_t s;
         s.w = mmio_read32(SEP_TOP_AES_STATUS_BASE_ADDR);
-        if (s.f.INPUT_READY) return 0;
+        if (s.f.INPUT_READY) return AES_OK;
     }
-    return -1;
+    return AES_ERR_TIMEOUT;
 }
 
 static int wait_output_valid(void) {
     for (int i = 0; i < AES_TIMEOUT; ++i) {
         aes__STATUS_t s;
         s.w = mmio_read32(SEP_TOP_AES_STATUS_BASE_ADDR);
-        if (s.f.OUTPUT_VALID) return 0;
+        if (s.f.OUTPUT_VALID) return AES_OK;
     }
-    return -1;
+    return AES_ERR_TIMEOUT;
 }
 
 // Write CTRL_SHADOWED (must be written twice for shadowed register).
@@ -180,25 +180,25 @@ int aes_init(void) {
     if (!(mmio_read32(SEP_TOP_SEP_RESET_CTRL_SW_RESET_N_BASE_ADDR) &
           SEP_RESET_CTRL__SW_RESET_N__AES_SW_RST_N_bm)) {
         simputs("AES_RST_FAIL\n");
-        return -1;
+        return AES_ERR_RESET;
     }
 
     // Coming out of reset the AES seeds its masking PRNG from EDN and reports
     // BUSY until that completes, and while busy it ignores CTRL_SHADOWED writes
     // (aes_ctrl_reg_shadowed.sv). Waiting here is required by that contract.
     // Defensive only: no observed failure here was caused by its absence.
-    if (wait_idle() != 0) {
+    if (wait_idle() != AES_OK) {
         simputs("AES_INIT_BUSY\n");
-        return -1;
+        return AES_ERR_TIMEOUT;
     }
 
-    return 0;
+    return AES_OK;
 }
 
 int aes_cbc_decrypt(uint8_t *data, uint32_t len, const uint8_t *key, uint32_t key_bytes,
                     const uint8_t *iv) {
     if (len == 0u || (len & 0xFu) != 0u) {
-        return -1; // Must be non-zero and multiple of 16.
+        return AES_ERR_INPUT; // Must be non-zero and multiple of 16.
     }
 
     uint32_t key_len_field;
@@ -214,7 +214,7 @@ int aes_cbc_decrypt(uint8_t *data, uint32_t len, const uint8_t *key, uint32_t ke
         // a width this driver does not know is a bug, and silently using a
         // different key length would decrypt to garbage rather than fail.
         simputs("AES_BAD_KEYLEN\n");
-        return -1;
+        return AES_ERR_INPUT;
     }
 
     // Configure: DEC, CBC, automatic.
@@ -226,54 +226,62 @@ int aes_cbc_decrypt(uint8_t *data, uint32_t len, const uint8_t *key, uint32_t ke
     ctrl.f.MANUAL_OPERATION = 0;
 
     // CTRL_SHADOWED only takes effect while the unit is idle; see aes_init().
-    if (wait_idle() != 0) goto fail;
+    int rc = wait_idle();
+    if (rc != AES_OK) goto fail;
     write_ctrl(ctrl.w);
 
     // Confirm the shadowed write actually landed before any key or data follows
     // it; a rejected update would otherwise decrypt under the previous config.
-    if (check_no_alert() != 0) {
+    rc = check_no_alert();
+    if (rc != AES_OK) {
         simputs("AES_CTRL_REJECTED\n");
         goto fail;
     }
 
-    if (wait_idle() != 0) goto fail;
+    rc = wait_idle();
+    if (rc != AES_OK) goto fail;
 
     write_key(key, key_bytes);
 
     // A KEY write starts a PRNG reseed, and a KEY or IV write while busy is
     // ignored like a CTRL write, so the IV write is separated by an idle wait.
-    if (wait_idle() != 0) goto fail;
+    rc = wait_idle();
+    if (rc != AES_OK) goto fail;
 
     write_iv(iv);
 
-    if (wait_idle() != 0) goto fail;
+    rc = wait_idle();
+    if (rc != AES_OK) goto fail;
 
     // Process each 16-byte block.
     uint32_t blocks = len >> 4;
     for (uint32_t b = 0; b < blocks; ++b) {
-        if (wait_input_ready() != 0) goto fail;
+        rc = wait_input_ready();
+        if (rc != AES_OK) goto fail;
 
         uint8_t *blk = data + b * 16u;
         write_data_in(blk);
 
-        if (wait_output_valid() != 0) goto fail;
+        rc = wait_output_valid();
+        if (rc != AES_OK) goto fail;
 
         read_data_out(blk); // Decrypt in-place.
     }
 
     // A fault raised mid-stream would otherwise be reported as a clean decrypt.
-    if (check_no_alert() != 0) {
+    rc = check_no_alert();
+    if (rc != AES_OK) {
         simputs("AES_ALERT_AFTER_DEC\n");
         goto fail;
     }
 
     aes_cleanup();
-    return 0;
+    return AES_OK;
 
 fail:
     simputs("AES_DEC_FAIL\n");
     aes_cleanup();
-    return -1;
+    return rc;
 }
 
 // Strip PKCS#7 padding from a decrypted CBC buffer, returning the recovered

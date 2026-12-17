@@ -200,7 +200,7 @@ int rsa_3072_verify(const uint8_t *digest, const uint8_t *signature, const uint8
     }
     if (diff == 0u) {
         simputs("RSA_INOUT_UNCHANGED\n");
-        return -1;
+        return RSA_VERIFY_INOUT_UNCHANGED;
     }
 
     // 8. Verify PKCS#1 v1.5 padding and digest match. A fault on this comparison accepts any
@@ -216,9 +216,18 @@ int rsa_3072_verify(const uint8_t *digest, const uint8_t *signature, const uint8
     // branch remains, so this raises what one fault must achieve, not how many are needed.
     if ((harden_u32(cmp1) ^ harden_u32(cmp2)) != (PKCS1_PASS_TOKEN_A ^ PKCS1_PASS_TOKEN_B)) {
         simputs("RSA_PKCS1_FAIL\n");
-        return -1;
+        // The two passes read the same DMEM, so a signature that is simply
+        // wrong fails both; a split or a stray value is a fault.
+        if (cmp1 == 0u && cmp2 == 0u) {
+            return RSA_VERIFY_MISMATCH;
+        }
+        if ((cmp1 == PKCS1_PASS_TOKEN_A && cmp2 == 0u) ||
+            (cmp1 == 0u && cmp2 == PKCS1_PASS_TOKEN_B)) {
+            return RSA_VERIFY_SINGLE_TOKEN;
+        }
+        return RSA_VERIFY_BAD_TOKEN;
     }
 
     simputs("RSA_VERIFY_OK\n");
-    return 0;
+    return RSA_VERIFY_OK;
 }

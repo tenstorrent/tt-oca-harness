@@ -129,6 +129,26 @@ static oca_result_t plat_sha256(const uint8_t *msg, size_t msg_len, uint8_t out_
 
 // -- signature verification -------------------------------------------------
 
+// s in {0, 1} or s >= n - 1 makes s^e mod n one of 0, 1 and n - 1, values a
+// forger reaches without the private key. Both operands are big-endian
+// RSA-3072 integers and public, so the comparison need not be constant time.
+static bool rsa_signature_in_range(const uint8_t *s, const uint8_t *n) {
+    uint32_t high = 0u;
+    for (uint32_t i = 0; i + 1u < OCA_RSA3072_SIGNATURE_BYTES; ++i) {
+        high |= s[i];
+    }
+    if (high == 0u && s[OCA_RSA3072_SIGNATURE_BYTES - 1u] <= 1u) {
+        return false;
+    }
+    // The sign of s + 1 - n, carried from the least significant byte.
+    int32_t carry = 1;
+    for (int32_t i = (int32_t)OCA_RSA3072_SIGNATURE_BYTES - 1; i >= 0; --i) {
+        const int32_t acc = (int32_t)s[i] - (int32_t)n[i] + carry;
+        carry = acc < 0 ? -1 : (acc > 0xFF ? 1 : 0);
+    }
+    return carry < 0;
+}
+
 // The verdict the ROM asks the ML-DSA driver to return for a valid signature. Fixed,
 // so it needs no entropy, and none of the values the driver refuses as a token.
 #define OCA_PQC_PASS_TOKEN 0x2E7B91D4u
@@ -260,12 +280,22 @@ static oca_result_t plat_verify_signature(const oca_crypto_blob_t *signature,
         return OCA_FAIL_CALLBACK_UNAVAILABLE;
     }
 
-    const int rc = rsa_3072_verify(digest, signature->bytes, public_key->bytes);
-    if (rc != 0 || harden_u32((uint32_t)rc) != 0u) {
+    if (!rsa_signature_in_range(signature->bytes, public_key->bytes)) {
+        simputs("RSA_SIG_RANGE\n");
         return OCA_FAIL_SIGNATURE;
     }
-    vrec_set_classic();
-    return OCA_OK;
+
+    const int rc = rsa_3072_verify(digest, signature->bytes, public_key->bytes);
+    if (rc == RSA_VERIFY_OK && harden_u32((uint32_t)rc) == (uint32_t)RSA_VERIFY_OK) {
+        vrec_set_classic();
+        return OCA_OK;
+    }
+    if (rc == RSA_VERIFY_MISMATCH && harden_u32((uint32_t)rc) == (uint32_t)RSA_VERIFY_MISMATCH) {
+        return OCA_FAIL_SIGNATURE;
+    }
+    // The backup slot is verified by the same OTBN, so a fault halts.
+    rom_crypto_fault_halt(ROM_ENGINE_OTBN, (uint32_t)rc);
+    return OCA_FAIL_SIGNATURE;
 }
 
 // -- payload decryption -----------------------------------------------------
@@ -347,18 +377,28 @@ static oca_result_t plat_decrypt_payload(const oca_decrypt_input_t *in,
 
     report_status(STATUS_TYPE_INFO, SEP_MSG_DECRYPTION_START);
 
-    // Release AES from software reset before driving it.
-    if (aes_init() != 0) {
+    // An engine fault halts, as the backup slot would be decrypted by the same
+    // engines; the key material is cleared before the halt reports anything.
+    // aes_init() takes nothing from the manifest, so any failure is a fault.
+    int rc = aes_init();
+    if (rc != AES_OK) {
+        explicit_memzero(secret, sizeof secret);
+        rom_crypto_fault_halt(ROM_ENGINE_AES, (uint32_t)rc);
+    }
+    if (harden_u32((uint32_t)rc) != (uint32_t)AES_OK) {
         explicit_memzero(secret, sizeof secret);
         return OCA_FAIL_DECRYPT;
     }
 
     uint8_t key[32];
-    int rc = oca_derive_payload_key(secret, OCA_CLASS_KEY_BYTES, in->kdf_input, key_bits, key);
+    rc = oca_derive_payload_key(secret, OCA_CLASS_KEY_BYTES, in->kdf_input, key_bits, key);
     explicit_memzero(secret, sizeof secret);
-    if (rc != 0) {
+    if (rc != KDF_OK) {
         simputs("KDF_FAIL\n");
         explicit_memzero(key, sizeof key);
+        if (rc != KDF_ERR_INPUT) {
+            rom_crypto_fault_halt(ROM_ENGINE_KDF, (uint32_t)rc);
+        }
         return OCA_FAIL_DECRYPT;
     }
 
@@ -368,8 +408,11 @@ static oca_result_t plat_decrypt_payload(const oca_decrypt_input_t *in,
     uint8_t *buf = (uint8_t *)(uintptr_t)in->ciphertext;
     rc = aes_cbc_decrypt(buf, (uint32_t)in->ciphertext_len, key, key_bits / 8u, in->iv);
     explicit_memzero(key, sizeof key);
-    if (rc != 0) {
+    if (rc != AES_OK) {
         simputs("AES_DEC_FAIL\n");
+        if (rc != AES_ERR_INPUT) {
+            rom_crypto_fault_halt(ROM_ENGINE_AES, (uint32_t)rc);
+        }
         return OCA_FAIL_DECRYPT;
     }
 
