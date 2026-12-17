@@ -15,9 +15,12 @@ grades refusal only, so DECERR and SLVERR both satisfy the check and the split
 is counted and logged. OKAY, EXOKAY and a timeout fail it.
 
 CHK-MAP-REFUSE-DATA: a refused read returns none of the live words sampled on
-the same bus (the live-bus control, SW_RESET_N, boot-ROM word 0). A refused
-access never reaches a unit, so a refused read that hands back live data has
-reached one. The sampled set is named in ``seq_lib/sep_axi_map_refuse_seq.py``.
+the same bus (the live-bus control, SW_RESET_N, boot-ROM word 0). A refusal is
+the decoder's DECERR or the past-extent SLVERR of the unit, never a live word
+of another register (doc/trm/src/memory_map.adoc:82-91,
+hw/sys/sep/doc/memory_map.adoc:81-83), so a refused read that hands back live
+data has aliased onto it. The sampled set is named in
+``seq_lib/sep_axi_map_refuse_seq.py``.
 
 CHK-OKAY is the live-bus control: a known-mapped CSR on the same bus returns
 OKAY and its generated reset value. Without it a wedged or dead bus would

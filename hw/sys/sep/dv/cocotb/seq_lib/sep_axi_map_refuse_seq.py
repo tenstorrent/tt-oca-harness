@@ -59,11 +59,13 @@ OTP_ONE_PAST = sym("SEP_EFUSE_WRAP_EFUSE_MMR_REG_MAP_BASE_ADDR") + sym(
     "SEP_EFUSE_WRAP_EFUSE_MMR_REG_MAP_SIZE"
 )
 
-# Live words a refused read must not return. A refused access never reaches a
-# unit (memory_map.adoc), so a refused read that hands back one of these values
-# has reached the unit that owns it. The set is the live-bus control plus the
-# first word of the two blocks that directed read anchors sit directly above:
-# the reset controller (anchor 0x1080_3008) and the boot ROM (ROM_ONE_PAST).
+# Live words a refused read must not return. A refusal is the decoder's DECERR
+# or the past-extent SLVERR of the unit (doc/trm/src/memory_map.adoc:82-91,
+# hw/sys/sep/doc/memory_map.adoc:81-83), never a live word of another register,
+# so a refused read that hands back one of these values has aliased onto it.
+# The set is the live-bus control plus the first word of the two blocks that
+# directed read anchors sit directly above: the reset controller (anchor
+# 0x1080_3008) and the boot ROM (ROM_ONE_PAST).
 # Each is sampled at run time over the ordinary path; a zero word is dropped,
 # because it cannot tell a refusal that returns zero from an aliased zero.
 LIVE_DATA_ADDRS: tuple[tuple[int, str], ...] = (
@@ -185,7 +187,9 @@ class SepAxiMapRefuseCfg:
                 op = "r" if rng.getrandbits(1) else "w"
                 if (addr, op) in seen:
                     continue
-                if _excluded(addr) is not None:
+                why = _excluded(addr)
+                if why is not None:
+                    self.skipped[why] = self.skipped.get(why, 0) + 1
                     continue
                 seen.add((addr, op))
                 probes.append(MapProbe(addr, op, reg.unit, False))
@@ -292,7 +296,7 @@ class SepAxiMapRefuse:
         else:
             resp, rd, timed_out = await self._access(SepAxiOp.READ, item.addr)
             # The data of a refused read is compared whatever its flavour: a
-            # refusal that still returns a live word has reached the unit.
+            # refusal that returns a live word has aliased onto that register.
             if not timed_out and resp != RESP_OKAY:
                 self.reads_compared += 1
                 for live_addr, (val, label) in self.live.items():

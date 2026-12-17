@@ -296,7 +296,10 @@ def spec_regions() -> tuple[SpecRegion, ...]:
 
 
 def _hole_regions(rows: list[SpecRegion]) -> list[SpecRegion]:
-    """A gap inside a coarse window with no detailed row is reserved."""
+    """A gap inside a coarse window with no detailed row is reserved.
+
+    A reserved row of any width is a detailed row, so no hole repeats its span.
+    """
     coarse = [r for r in rows if (r.end_addr - r.base) >= _COARSE_SPAN]
     holes: list[SpecRegion] = []
     for parent in coarse:
@@ -307,7 +310,7 @@ def _hole_regions(rows: list[SpecRegion]) -> list[SpecRegion]:
                 if r is not parent
                 and r.base >= parent.base
                 and r.end_addr <= parent.end_addr
-                and (r.end_addr - r.base) < _COARSE_SPAN
+                and ((r.end_addr - r.base) < _COARSE_SPAN or r.reserved)
             ),
             key=lambda r: r.base,
         )

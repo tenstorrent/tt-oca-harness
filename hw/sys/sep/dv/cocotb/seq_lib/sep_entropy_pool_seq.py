@@ -80,10 +80,13 @@ HALF_UPPER = (
     ("irq-cause", POOL_IRQ_CAUSE + 4),
     ("data", POOL_POP + 4),
 )
-# Unique-dead extras: SLVERR even under a 2-bit [4:3] decode. All three are
-# walked every seed -- 0x18 is the unused [4:3]=11 code and catches a class the
-# other two do not, so a seeded pick of one could miss it.
-_UNIQUE_DEAD = (0x18, 0x40, 0x80)
+# Unique-dead offsets: the [4:3] = 11 code that no live register uses, with no
+# high bit (0x18), with bit 5 (0x38) and with bits 11:5 (0xFF8). None is in
+# _ALIAS_UNMAPPED, so each adds a distinct dead read: a decode that drops bit 3
+# or bit 4 aliases 0x18 onto a live register, and one that answers the unused
+# code only for some high-bit patterns is seen on 0x38 or 0xFF8. All three are
+# walked every seed.
+_UNIQUE_DEAD = (0x18, 0x38, 0xFF8)
 
 # Legal disable: MODULE_ENABLE=0, every other CTRL field at its reset (including
 # SHA256_WHITENING_ENABLE=1). A hand-cleared multi-bit field is an alert.
@@ -192,7 +195,9 @@ def _selftest() -> None:
     cfg = SepEntropyPoolCfg(1)
     assert cfg.alias_offs == _ALIAS_UNMAPPED
     assert len(_ALIAS_UNMAPPED) == 21 and max(_ALIAS_UNMAPPED) < window("EPOOL").size
-    assert cfg.unmapped_offs == (0x18, 0x40, 0x80)
+    assert cfg.unmapped_offs == (0x18, 0x38, 0xFF8)
+    assert not set(_UNIQUE_DEAD) & set(_ALIAS_UNMAPPED)
+    assert max(_UNIQUE_DEAD) < window("EPOOL").size
     assert 1 <= cfg.extra_pops <= 4
     # Every seed walks the full alias set.
     for pinned in (1, 2, 3):

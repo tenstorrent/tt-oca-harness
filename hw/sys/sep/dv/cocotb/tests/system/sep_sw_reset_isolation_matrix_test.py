@@ -103,7 +103,10 @@ Checkers (log shape ``CHK-<ID> PASS|FAIL: ...``):
                     For the earlier writes of a one-write-per-domain step, every
                     field of bits 6:0 is graded on its isolate request and
                     engine reset taps: each tap moves once per write that
-                    changes its field and never otherwise.
+                    changes its field and never otherwise. Each write goes
+                    out the drawn spacing after the isolate request of the
+                    domain before moves, and at that clock the requests of
+                    the later domains read their old level.
   CHK-SWRST-HOLD    last, with the Key Manager field at 1 and every domain field
                     at 0, a word store of all ones to bits 63:32, with the
                     complement of the fields on its unstrobed lanes (bits 6:0),
@@ -139,7 +142,9 @@ Checkers (log shape ``CHK-<ID> PASS|FAIL: ...``):
                     in the isolated window. The TRNG pass also reads the
                     external TRNG window on every seed, graded the same way.
   CHK-ISO-PAIR      in each pair pass each victim isolates before its tap falls,
-                    and its tap rises only after its own write of 1.
+                    and its tap rises only after its own write of 1. The
+                    second release write goes out the drawn gap after the tap
+                    of the first victim rises.
   CHK-ISO-ORDER     OTBN, AES, Key Manager: the tap falls at or after the cycle
                     all isolate-complete bits of D are high (HMAC, KMAC, Adams
                     Bridge and TRNG log ``CTRL-ISO-ORDER``).
@@ -1305,10 +1310,32 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
             return SW, 8, (rsvd << RSVD_LSB) | self.sw
         return SW, 4, ((rsvd << RSVD_LSB) | self.sw) & 0xFFFF_FFFF
 
-    async def _issue_writes(self, words: list[tuple[int, int, int]], spacing: int) -> list:
-        evs = []
-        for i, (addr, size, data) in enumerate(words):
-            if i and spacing:
+    async def _issue_writes(
+        self, words: list[tuple[int, int, int]], doms: tuple[str, ...], level: int, spacing: int
+    ) -> tuple[list, list[str]]:
+        """Issue the writes of a step. In a one-write-per-domain step, write ``k + 1``
+        goes out the drawn spacing after the isolate request paths of write ``k``
+        read their new level.
+
+        At that clock the request paths of the fields of the later writes must
+        still read their old level ``level``; each one that does not is returned
+        as ``<dom>:<path>``.
+        """
+        w = self.taps.iso_req
+        evs, moved = [], []
+        for k, (addr, size, data) in enumerate(words):
+            if k:
+                for x in FIELD_REQ[doms[k - 1]]:
+                    try:
+                        await w.wait_level(1 - level, TAP_BOUND, bit=iso_name(X[x]))
+                    except AssertionError as exc:
+                        raise AssertionError(f"leg A write {k - 1} ({doms[k - 1]}): {exc}") from exc
+                moved += [
+                    f"{f}:{x}"
+                    for f in doms[k:]
+                    for x in FIELD_REQ[f]
+                    if w.level(iso_name(X[x])) != level
+                ]
                 await self._cycles(spacing)
             evs.append(
                 self.axi.init_write(
@@ -1320,7 +1347,7 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
             )
         for ev in evs:
             await ev.wait()
-        return evs
+        return evs, moved
 
     async def _grade_write_fields(
         self, view: PassView, before: int, seq: list[int], doms: tuple[str, ...], level: int
@@ -1386,14 +1413,16 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
                 wi += 1
             await RisingEdge(cocotb.top.clk_i)
             view = PassView(self.taps, self.chan, self.off)
-            evs = await self._issue_writes(words, st.spacing)
-            effect_ok, effect = True, ""
+            evs, moved = await self._issue_writes(words, st.doms, level, st.spacing)
+            effect_ok, effect = not moved, ""
             if st.style == "per":
-                # One write per domain at the drawn spacing: each write's field shows
-                # on the isolate request of its own domain (it rises on an assert and
-                # falls on a release) after that write's AW handshake and before the
-                # edge of the next domain, so no write changes a field it does not
-                # carry and none is dropped.
+                # One write per domain: each write goes out the drawn spacing after
+                # the isolate request of the domain before it moves, and at that clock
+                # the requests of the later domains still read their old level. Each
+                # write's field shows on the isolate request of its own domain (it
+                # rises on an assert and falls on a release) after that write's AW
+                # handshake and before the edge of the next domain, so no write
+                # changes a field it does not carry and none is dropped.
                 for d in st.doms:
                     await self._wait_ip(IPRST[d], level, f"step {st.idx} {phase} {d}")
                 aws = view.beats("aw", (SW_ID,))
@@ -1411,7 +1440,7 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
                         e is not None and edges[k + 1][2] is not None and e < edges[k + 1][2]
                     )
                     effect_ok &= after_own and before_next
-                effect = " write_effects=" + ",".join(
+                effect = f" later_moved_at_gate=[{','.join(moved)}] write_effects=" + ",".join(
                     f"{d}:aw={aw_k}->req_{'fall' if level else 'rise'}={e}" for d, aw_k, e in edges
                 )
                 fields_ok, fields_log = await self._grade_write_fields(
@@ -1689,10 +1718,18 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
         rel_evs = []
         rel_marks = []
         # The i-th release write is the i-th ID-0 AW handshake after this count, so
-        # each victim is graded against its own write, also at a gap of 0 or 1.
+        # each victim is graded against its own write.
         rel_base = len(view.beats("aw", (SW_ID,)))
+        # The second release goes out ``pd.gap`` clocks after the tap of the first
+        # victim reads 1, so a tap that rises on the write of the other victim rises
+        # before its own write at any gap. The tap of the second victim at that
+        # clock is logged.
+        other_at_rise = None
         for i, v in enumerate(rel_order):
             if i:
+                first = rel_order[0]
+                await self._wait_ip(IPRST[first], 1, f"pass={pd.name} {first} release")
+                other_at_rise = self.taps.ip_rst[IPRST[v]].level()
                 await self._cycles(pd.gap)
             self.sw |= 1 << IPRST[v]
             rel_marks.append((v, rel_base + i))
@@ -1706,7 +1743,7 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
             set_all |= TABLE[v]
         await self._wait_ack(set_all & ~baseline, 0, f"pass={pd.name} isolate-complete release")
         await self._cycles(REL_ALLOW + 2)
-        await self._grade_pass(pd, view, host_evs, fall, rel_marks, win, baseline)
+        await self._grade_pass(pd, view, host_evs, fall, rel_marks, win, baseline, other_at_rise)
 
     async def _hold_until_iso_req(self, pd: PassDraw, view: PassView, host_evs) -> None:
         """Keep RREADY low until the isolate request of every host stage of D reads 1.
@@ -1963,7 +2000,7 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
         return (port, seq.resp_code, int(seq.rdata) & 0xFFFF_FFFF, need_okay)
 
     async def _grade_pass(
-        self, pd, view: PassView, host_evs, fall, rel_marks, win, baseline
+        self, pd, view: PassView, host_evs, fall, rel_marks, win, baseline, other_at_rise=None
     ) -> None:
         d = pd.victims[0]
         name = pd.name
@@ -2159,7 +2196,8 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
                 "CHK-ISO-PAIR",
                 both_iso and both_rel and probe_ok and win["sibling_ok"],
                 f"victims={','.join(pd.victims)} both_isolated={int(both_iso)} "
-                f"both_released={int(both_rel)} write_order={pd.order} gap={pd.gap} "
+                f"both_released={int(both_rel)} other_tap_at_first_rise={other_at_rise} "
+                f"write_order={pd.order} gap={pd.gap} "
                 + " ".join(
                     f"{v}:host_iso={host_hi[v]},fall={fall[v]},rel_aw={rel[v][0]},"
                     f"rise={rel[v][1]},ack_fall={rel[v][2]}"
