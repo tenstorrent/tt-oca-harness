@@ -1826,9 +1826,12 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
             await ev.wait()
         # The first access to each victim follows its release write's response with no
         # wait on the reset or isolate taps, as firmware uses an engine after the write.
+        # Its ip_rst_n is already high when that access returns.
         first = {}
         for v in rel_order:
-            first[v] = await self._expect(PROBES_B[v][0], PROBES_B[v][0].reset)
+            ok, desc = await self._expect(PROBES_B[v][0], PROBES_B[v][0].reset)
+            rst_hi = self._ip(IPRST[v])
+            first[v] = (ok and rst_hi == 1, f"{desc} ip_rst_n_at_return={rst_hi}")
         self.rel_first[pd.name] = first
         for v in victims:
             await self._wait_ip(IPRST[v], 1, f"pass={pd.name} {v} release")
