@@ -133,7 +133,9 @@ drives itself:
   `CONTROLLER_EVENTS.NACK`: the STOP follows at once.
 * Before a START or repeated START has begun: it is not issued, and its
   entry stays in the FMT FIFO. With a transaction open, the STOP follows;
-  with none, nothing appears on the bus.
+  with none, nothing appears on the bus. A clear that lands after SCL has
+  been released for a repeated START, before SDA falls, lets that SCL high
+  period end, so the bus sees one more clock with SDA high before the STOP.
 
 After an acknowledged read address, or a read byte the controller
 acknowledged, the addressed target is sending the next byte. A STOP due at

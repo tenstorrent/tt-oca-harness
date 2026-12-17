@@ -52802,7 +52802,9 @@ Enrolled in: `all`, `hosted`.
 
 *Scope limit*: Each point is placed on a pad edge or a register poll, so a clear that lands within
 a few cycles of an SCL edge is not driven. Hybrid mode, with `CTRL.ENABLETARGET` also set, is not
-driven.
+driven. A clear that lands after SCL has been released for a repeated START, before SDA falls, is
+not driven; `hw/ip/i2c/doc/index.adoc` gives its result, one more SCL clock with SDA high before
+the STOP.
 
 '''''
 
