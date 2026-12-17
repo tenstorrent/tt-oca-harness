@@ -1368,14 +1368,14 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-G4-ROUTE-DECERR",
             "an ext_in read and write to neither aperture get one R with DECERR and RLAST=1 and "
             "one B with DECERR under the issued IDs, and no target port or ext_out sees an AW or "
-            "AR; the smc_out SMC-aperture cell is not drivable from the SMC and is not graded",
+            "AR; the smc_out SMC-aperture cell is not driven by this leaf and is not graded here",
         ),
         (
             "CHK-G4-APERTURE",
             "CHK-G4-APERTURE",
             "at the reset sizes base+0x00FF_FFFF of each aperture decodes inside and "
             "base+0x0100_0000 outside, routed per the routing table for smc_out and ext_in (no "
-            "smc_out read inside the SMC aperture, which is not drivable); with the SEP base at "
+            "smc_out read inside the SMC aperture, not driven by this leaf); with the SEP base at "
             "0xFF_FFFF_FF80_0000 base+size is above 2^56 and 0xFF_FFFF_FFFF_FFFF decodes inside; "
             "with the SEP base at 0x1_0000_0000 the last word below base+0x0100_0000 decodes "
             "inside and base+0x0100_0000 outside; after 0x1000_1000 is offered to SEP_REGION_SIZE "
@@ -1455,7 +1455,7 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "with RLAST 1 on sep_out under the issued IDs and reach no target port; each ext_in "
             "INCR burst of AxLEN 1, 15 and 255 into neither aperture gets AxLEN+1 R beats with "
             "RLAST on the last only, every W beat accepted and one B DECERR, and reaches no target "
-            "port; the smc_out SMC-aperture cell is not drivable and is not graded",
+            "port; the smc_out SMC-aperture cell is not driven by this leaf and is not graded here",
         ),
         (
             "CHK-G4B-APERTURE",
@@ -2868,6 +2868,175 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "and kind match the literal counts of the step list; every observation window is "
             "listed by OBS name with its bound, cycles used and expired=<0|1>, apart from the "
             "proof-path waits",
+        ),
+    ],
+    "smu_sep_isolate_drain_test": [
+        (
+            "CHK-ISODRAIN-OTBN-HOLD",
+            "CHK-ISODRAIN-OTBN-HOLD",
+            "SW_RESET_N bit 1 (SEP-local 0x10900000) written 0 with reads pending in the host"
+            " isolate unit: on every clk_smu_i sample from the isolation request rise to the "
+            "first sample with the unit's read-pending counter at zero, the host path "
+            "acknowledge is 0 and the sequenced reset is 1; at least one such sample",
+        ),
+        (
+            "CHK-ISODRAIN-OTBN-ORDER",
+            "CHK-ISODRAIN-OTBN-ORDER",
+            "the counter at zero, the host path acknowledge, both path acknowledges and the "
+            "sequenced reset low are each seen, in that order of first samples",
+        ),
+        (
+            "CHK-ISODRAIN-OTBN-RESP",
+            "CHK-ISODRAIN-OTBN-RESP",
+            "every read of the eight streams completes OKAY or SLVERR; the OKAY reads return "
+            "one data value; no OKAY follows an SLVERR in a stream; each SLVERR read has "
+            "0x1501A7ED in the high word and in the low word 0x1501A7ED or, on the first "
+            "SLVERR of a stream only, the low word of the OKAY data; the data answers counted "
+            "from the request rise on are at least the counter at the rise (necessary, not "
+            "sufficient)",
+        ),
+        (
+            "CHK-ISODRAIN-OTBN-RELEASE",
+            "CHK-ISODRAIN-OTBN-RELEASE",
+            "SW_RESET_N reads back with the bit 0 and then 0x7E after the 1 write; the "
+            "request and the host path acknowledge are 0 and the sequenced reset is 1 after "
+            "it; a fresh read is OKAY",
+        ),
+        (
+            "CHK-ISODRAIN-AES-HOLD",
+            "CHK-ISODRAIN-AES-HOLD",
+            "SW_RESET_N bit 2 (SEP-local 0x10910000) written 0 with reads pending in the host"
+            " isolate unit: on every clk_smu_i sample from the isolation request rise to the "
+            "first sample with the unit's read-pending counter at zero, the host path "
+            "acknowledge is 0 and the sequenced reset is 1; at least one such sample",
+        ),
+        (
+            "CHK-ISODRAIN-AES-ORDER",
+            "CHK-ISODRAIN-AES-ORDER",
+            "the counter at zero, the host path acknowledge, both path acknowledges and the "
+            "sequenced reset low are each seen, in that order of first samples",
+        ),
+        (
+            "CHK-ISODRAIN-AES-RESP",
+            "CHK-ISODRAIN-AES-RESP",
+            "every read of the eight streams completes OKAY or SLVERR; the OKAY reads return "
+            "one data value; no OKAY follows an SLVERR in a stream; each SLVERR read has "
+            "0x1501A7ED in the high word and in the low word 0x1501A7ED or, on the first "
+            "SLVERR of a stream only, the low word of the OKAY data; the data answers counted "
+            "from the request rise on are at least the counter at the rise (necessary, not "
+            "sufficient)",
+        ),
+        (
+            "CHK-ISODRAIN-AES-RELEASE",
+            "CHK-ISODRAIN-AES-RELEASE",
+            "SW_RESET_N reads back with the bit 0 and then 0x7E after the 1 write; the "
+            "request and the host path acknowledge are 0 and the sequenced reset is 1 after "
+            "it; a fresh read is OKAY",
+        ),
+        (
+            "CHK-ISODRAIN-HMAC-HOLD",
+            "CHK-ISODRAIN-HMAC-HOLD",
+            "SW_RESET_N bit 3 (SEP-local 0x10911000) written 0 with reads pending in the host"
+            " isolate unit: on every clk_smu_i sample from the isolation request rise to the "
+            "first sample with the unit's read-pending counter at zero, the host path "
+            "acknowledge is 0 and the sequenced reset is 1; at least one such sample",
+        ),
+        (
+            "CHK-ISODRAIN-HMAC-ORDER",
+            "CHK-ISODRAIN-HMAC-ORDER",
+            "the counter at zero, the host path acknowledge, both path acknowledges and the "
+            "sequenced reset low are each seen, in that order of first samples",
+        ),
+        (
+            "CHK-ISODRAIN-HMAC-RESP",
+            "CHK-ISODRAIN-HMAC-RESP",
+            "every read of the eight streams completes OKAY or SLVERR; the OKAY reads return "
+            "one data value; no OKAY follows an SLVERR in a stream; each SLVERR read has "
+            "0x1501A7ED in the high word and in the low word 0x1501A7ED or, on the first "
+            "SLVERR of a stream only, the low word of the OKAY data; the data answers counted "
+            "from the request rise on are at least the counter at the rise (necessary, not "
+            "sufficient)",
+        ),
+        (
+            "CHK-ISODRAIN-HMAC-RELEASE",
+            "CHK-ISODRAIN-HMAC-RELEASE",
+            "SW_RESET_N reads back with the bit 0 and then 0x7E after the 1 write; the "
+            "request and the host path acknowledge are 0 and the sequenced reset is 1 after "
+            "it; a fresh read is OKAY",
+        ),
+        (
+            "CHK-ISODRAIN-KMAC-HOLD",
+            "CHK-ISODRAIN-KMAC-HOLD",
+            "SW_RESET_N bit 4 (SEP-local 0x10913000) written 0 with reads pending in the host"
+            " isolate unit: on every clk_smu_i sample from the isolation request rise to the "
+            "first sample with the unit's read-pending counter at zero, the host path "
+            "acknowledge is 0 and the sequenced reset is 1; at least one such sample",
+        ),
+        (
+            "CHK-ISODRAIN-KMAC-ORDER",
+            "CHK-ISODRAIN-KMAC-ORDER",
+            "the counter at zero, the host path acknowledge, both path acknowledges and the "
+            "sequenced reset low are each seen, in that order of first samples",
+        ),
+        (
+            "CHK-ISODRAIN-KMAC-RESP",
+            "CHK-ISODRAIN-KMAC-RESP",
+            "every read of the eight streams completes OKAY or SLVERR; the OKAY reads return "
+            "one data value; no OKAY follows an SLVERR in a stream; each SLVERR read has "
+            "0x1501A7ED in the high word and in the low word 0x1501A7ED or, on the first "
+            "SLVERR of a stream only, the low word of the OKAY data; the data answers counted "
+            "from the request rise on are at least the counter at the rise (necessary, not "
+            "sufficient)",
+        ),
+        (
+            "CHK-ISODRAIN-KMAC-RELEASE",
+            "CHK-ISODRAIN-KMAC-RELEASE",
+            "SW_RESET_N reads back with the bit 0 and then 0x7E after the 1 write; the "
+            "request and the host path acknowledge are 0 and the sequenced reset is 1 after "
+            "it; a fresh read is OKAY",
+        ),
+        (
+            "CHK-ISODRAIN-ABR-HOLD",
+            "CHK-ISODRAIN-ABR-HOLD",
+            "SW_RESET_N bit 6 (SEP-local 0x10940000) written 0 with reads pending in the host"
+            " isolate unit: on every clk_smu_i sample from the isolation request rise to the "
+            "first sample with the unit's read-pending counter at zero, the host path "
+            "acknowledge is 0 and the sequenced reset is 1; at least one such sample",
+        ),
+        (
+            "CHK-ISODRAIN-ABR-ORDER",
+            "CHK-ISODRAIN-ABR-ORDER",
+            "the counter at zero, the host path acknowledge, both path acknowledges and the "
+            "sequenced reset low are each seen, in that order of first samples",
+        ),
+        (
+            "CHK-ISODRAIN-ABR-RESP",
+            "CHK-ISODRAIN-ABR-RESP",
+            "every read of the eight streams completes OKAY or SLVERR; the OKAY reads return "
+            "one data value; no OKAY follows an SLVERR in a stream; each SLVERR read has "
+            "0x1501A7ED in both words (no width conversion ahead of this unit, so the form "
+            "with the OKAY low word fails here); the OKAY reads counted from the request rise "
+            "on, one per R handshake since this unit counts whole reads, are at least the "
+            "counter at the rise (necessary, not sufficient)",
+        ),
+        (
+            "CHK-ISODRAIN-ABR-RELEASE",
+            "CHK-ISODRAIN-ABR-RELEASE",
+            "SW_RESET_N reads back with the bit 0 and then 0x7E after the 1 write; the "
+            "request and the host path acknowledge are 0 and the sequenced reset is 1 after "
+            "it; a fresh read is OKAY",
+        ),
+        (
+            "CHK-ISODRAIN-TIMEOUT-PATHS",
+            "CHK-ISODRAIN-TIMEOUT-PATHS",
+            "every bounded wait logs its bound, the cycles used and its last state, none "
+            "expires, and the sites per step and kind match the step list",
+        ),
+        (
+            "CHK-ISODRAIN-NONVAC",
+            "CHK-ISODRAIN-NONVAC",
+            "ordered simulation-time fence SETUP < DRAIN < PASS with a non-zero access count "
+            "per term, and the drain state reached in each of the five domains",
         ),
     ],
     "smu_sep_wdt_bite_to_smc_reset_test": [
@@ -5632,6 +5801,18 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "smc_in, sep_in and ext_out taps; the local-alias VERSION_LO read answers SUCCESS "
             "with its reset value before and after, and a write and read outside both apertures "
             "each cross the crossbar's smc_out port and smu_axi_out once",
+        ),
+        (
+            "CHK-XBAR-SELF-SMC-REMAP-DECERR",
+            "CHK-XBAR-SELF-SMC-REMAP-DECERR",
+            "with M-mode output remap region 0 valid at offset GLOBAL_BASE, a JTAG2AXI write and "
+            "read at the M-mode window base plus the VERSION_LO offset each cross the crossbar's "
+            "smc_out port once and return DECERR at the bridge's port into the SMC, and the "
+            "smc_in, sep_in and ext_out taps and the smu_axi_out AWVALID cycle count do not "
+            "move; region 0 reads back as written and as "
+            "cleared, and with it cleared a write and read at the same window address answer "
+            "SUCCESS, return the written word and each cross the crossbar's smc_out port and "
+            "smu_axi_out once",
         ),
     ],
     "smu_xbar_self_route_sep_test": [

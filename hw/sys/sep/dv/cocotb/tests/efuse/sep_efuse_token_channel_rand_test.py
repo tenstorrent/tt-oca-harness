@@ -25,8 +25,14 @@ sections Token Matching Mechanism and Attack Countermeasures, Token Submission;
 ``hw/sys/sep/doc/security_disable.adoc``, sections Token Activation, Reset
 Persistence, Implementation Requirements; ``hw/ip/efuse/regs/gen/adoc/efuse_mmr.adoc``).
 
-Every SEC_DIS go runs with ``secure_tm_req_i`` at 0. After CHK-TOKEN-CODES, with the
-FCOV window closed, each channel of a drawn pair is settled to Mismatch and takes its
+Independence cell, once per channel: every channel settles to the verdict opposite
+to the new verdict V of the go channel, then with no go each other array takes a
+token that gives V (CTRL-TOKEN-INDEP-PEND reads it at the word tap). A go that also
+starts another channel re-hashes that array to V, and a result copied into another
+channel is V, so either changes a held code that CHK-TOKEN-INDEP requires unchanged.
+
+Every SEC_DIS go runs with ``secure_tm_req_i`` at 0. After the go-while-busy legs, with
+the FCOV window closed, each channel of a drawn pair is settled to Mismatch and takes its
 right token (CTRL-TOKEN-MULTI-GO), and one ``TOKEN_EOP`` write sets both go bits.
 CHK-TOKEN-MULTI-GO grades a fresh Match on the rails and at the frontdoor of each
 channel: each go bit starts its own lane (``hw/ip/efuse/regs/efuse_mmr.rdl``,
@@ -39,9 +45,11 @@ Partial refill: a drawn channel takes its right token with k drawn words
 (CTRL-TOKEN-REFILL requires the settle go to end at ``0x2a``). The k words
 then take their right-token words with no go between, and one go follows.
 CHK-TOKEN (shape ``refill``) expects the code of the array as it stands, Match: the
-engine streams the array rather than taking a snapshot, and the array has no reset
-and no erasure (``token_processing.adoc``, introduction, Token Submission,
-Matching Logic Countermeasures). Every graded go starts from a held code other than
+go hashes the array as it stands at the go, with no copy kept from the earlier go,
+and the array has no reset and no erasure (``token_processing.adoc``, introduction,
+Token Submission, Matching Logic Countermeasures). No word is written during the
+hash, so the cell does not tell a streaming engine from one that copies the array
+at the go. Every graded go starts from a held code other than
 its expected final code, so a go that has no effect fails. Two exceptions: the
 second go of the go-while-busy leg, which is written to a busy channel, and the
 re-go after sense of the pre-sense cell, which must read ``0x00`` before its
@@ -92,6 +100,9 @@ no specification states the layout of the digest in the shadow words) and is the
 control ``CTRL-TOKEN-DIGEST-LAYOUT`` of the hold, idle-first and later legs, which
 need that held Match.
 
+CHK-TOKEN-CODES grades every match-register read of the leaf, the multi-go and
+refill cells included, once after the last read.
+
 Checkers: CHK-TOKEN, CHK-TOKEN-CODES, CHK-TOKEN-HOLD, CHK-TOKEN-INDEP,
 CHK-NORESET, CHK-TOKEN-RETAIN, CHK-TOKEN-PRESENSE, CHK-TOKEN-GWB, CHK-TOKEN-HMAC,
 CHK-TOKEN-MULTI-GO, CHK-SDIS-AFTER-FOREIGN. A failing hook control logs ``CHK-HOOK FAIL``
@@ -99,7 +110,7 @@ and ends the leaf. Control CTRL-BIND: the SHA-256 of 32 zero bytes equals the be
 SEC_DIS digest; a false control logs ``CTRL-MISSING BIND``.
 
 FCOV owner window (``env/sep_fcov_gate.py``): open from the no-reset cell to
-CHK-TOKEN-CODES, closed by the first FAIL or missing control, and not reopened
+the end of the go-while-busy legs, closed by the first FAIL or missing control, and not reopened
 after it. The ``cp_go_while_busy`` and ``cp_token_hmac_overlap`` events sample only
 when the leaf writes the pass label (``set_tch_overlap_pass``) after CHK-TOKEN-GWB or
 CHK-TOKEN-HMAC of that leg passes. Every other sample of the leaf
@@ -227,6 +238,16 @@ _IND_CHANGE = {
     CH_CHIPLET: (TOKEN_T2, CODE_MATCH, "match"),
     CH_SEC_DIS: (TOKEN_OTHER, CODE_MISMATCH, "other"),
 }
+
+
+def _verdict_token(ch: str, code: int) -> int:
+    """A token that gives ``code`` (Match or Mismatch) on channel ``ch``."""
+    return RIGHT_TOKEN[ch] if code == CODE_MATCH else TOKEN_OTHER
+
+
+def _bin_words(token: int) -> list[str]:
+    """The 32-character binary words of ``token``, word 0 first, as ``tap_words``."""
+    return [f"{w:032b}" for w in token_words(token)]
 
 
 class _RailWatch:
@@ -953,27 +974,44 @@ class sep_efuse_token_channel_rand_test(sep_base_test):
         self._off()
         ind_tok_ok = True
         for c in leg["independence_order"]:
-            sdis_tok, sdis_code = (
-                (TOKEN_ZERO, CODE_MATCH) if c == CH_SEC_DIS else (TOKEN_OTHER, CODE_MISMATCH)
-            )
+            tok, exp, shape = _IND_CHANGE[c]
+            # Every channel holds the verdict opposite to the go channel's new verdict,
+            # so a result copied into another channel changes its code.
+            hold = CODE_MATCH if exp == CODE_MISMATCH else CODE_MISMATCH
             setup = {
-                CH_SIP: await self._settle(CH_SIP, TOKEN_T1, CODE_MATCH, f"ind.{c}.sip"),
-                CH_CHIPLET: await self._settle(
-                    CH_CHIPLET, TOKEN_OTHER, CODE_MISMATCH, f"ind.{c}.chp"
-                ),
-                CH_SEC_DIS: await self._settle(CH_SEC_DIS, sdis_tok, sdis_code, f"ind.{c}.sdis"),
+                ch: await self._settle(
+                    ch, _verdict_token(ch, hold), hold, f"ind.{c}.{_CH_NAME[ch]}"
+                )
+                for ch in CHANNELS
             }
             held = {ch: await self._code(ch) for ch in CHANNELS}
+            others = [ch for ch in CHANNELS if ch != c]
+            # With no go, each other array takes a token of the other verdict, so a go
+            # that also starts that channel changes its code.
+            for ch in others:
+                await self._write(ch, _verdict_token(ch, exp), f"ind.{c}.{_CH_NAME[ch]}.pend")
+            await ReadOnly()
+            pend = {
+                ch: tap_words(sig_bits(getattr(dut, _WORD_TAP[ch])))
+                == _bin_words(_verdict_token(ch, exp))
+                for ch in others
+            }
+            await RisingEdge(dut.clk_i)
+            pend_ok = self._ctrl(
+                "TOKEN-INDEP-PEND",
+                all(pend.values()),
+                go=_CH_NAME[c],
+                pend=",".join(f"{_CH_NAME[ch]}:{int(v)}" for ch, v in pend.items()),
+            )
             self.chk.info(
                 "INDEP-HELD",
                 go=_CH_NAME[c],
                 held=",".join(f"{_CH_NAME[ch]}:0x{v:02x}" for ch, v in held.items()),
+                pend_code=f"0x{exp:02x}",
             )
-            tok, exp, shape = _IND_CHANGE[c]
             self._resume(tag_ind)
             run, ok = await self._graded_go(c, tok, exp, shape, f"ind.{c}.go")
             ind_tok_ok &= ok
-            others = [ch for ch in CHANNELS if ch != c]
             at_once = {ch: await self._code(ch) for ch in others}
             later_ok = True
             for _ in range(_IND_MULT * maxw):
@@ -986,7 +1024,9 @@ class sep_efuse_token_channel_rand_test(sep_base_test):
                 {
                     "go": c,
                     "ok": all(v is not None for v in setup.values())
+                    and pend_ok
                     and all(held[ch] != CODE_IDLE for ch in CHANNELS)
+                    and all(held[ch] != exp for ch in others)
                     and run.final == exp
                     and held[c] != exp
                     and idle_ok
@@ -994,6 +1034,7 @@ class sep_efuse_token_channel_rand_test(sep_base_test):
                     and later_ok
                     and all(after[ch] == held[ch] for ch in others),
                     "held": ",".join(f"0x{held[ch]:02x}" for ch in others),
+                    "pend": f"0x{exp:02x}",
                     "others": ",".join(f"0x{after[ch]:02x}" for ch in others),
                 }
             )
@@ -1016,6 +1057,7 @@ class sep_efuse_token_channel_rand_test(sep_base_test):
                 rec["ok"] and t1_ok,
                 go=_CH_NAME[rec["go"]],
                 held=rec["held"],
+                pend=rec["pend"],
                 others=rec["others"],
                 sdis_t1="none" if sdis_t1 is None else f"0x{sdis_t1:02x}",
             )

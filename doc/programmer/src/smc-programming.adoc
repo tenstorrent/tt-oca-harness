@@ -788,6 +788,12 @@ The `SCALED_COUNT` register is compared to the `CMP` register to determine if
 the WDT has expired. If `SCALED_COUNT >= CMP`, a watchdog timer interrupt is
 raised.
 
+`SCALED_COUNT` and `CMP` are 16 bits wide. `SCALED_COUNT` is the low 16 bits
+of the shifted count, so it wraps to 0 every 2^16+wdogscale^ counts, and
+`SCALED_COUNT >= CMP` stops holding once `COUNT` passes that point. Feed the
+watchdog, or set `wdogzerocmp`, before `COUNT` reaches 2^16+wdogscale^. With
+`wdogzerocmp` set, `COUNT` returns to 0 at the compare and does not wrap.
+
 Every register write (with the exception of `KEY`) requires unlocking by writing
 the value `0x51F15E` to the `KEY` register. The WDT automatically locks after
 one register write after unlocking.
@@ -887,6 +893,10 @@ void wdt_configure(void) {
     // = 500000 cycles. Use a divisor of 8
     // (wdogscale = 3) so that the compare
     // value fits in `CMP`, which is 16-bits.
+    // The scaled count wraps at 2^19 = 524288
+    // cycles, so the compare holds for 24288
+    // cycles; `wdogrsten` latches the reset
+    // request on the first of them.
     uint32_t wdogscale = 3;
     uint16_t compare = (uint16_t)(500000 >> wdogscale);
     uint32_t ctrl = wdogscale | WDT_CTRL_WDOGRSTEN | WDT_CTRL_WDOGENALWAYS;
@@ -1813,6 +1823,12 @@ A failure that reaches the bank, such as an error from the eFuse macro or, when
 that exceeds its timeout, sets only the command's status bit. A program or read
 issued while its enable is 0, or a program with `efuse_data` 0, also sets only
 the status bit.
+
+A timeout ends the wait of the controller, not the command in the eFuse macro
+interface. The command can still complete there, so after a program timeout
+read the bit back before treating it as unprogrammed. A later command waits
+until the interface is idle again. If later commands also time out, the
+interface is not responding, and only a reset recovers it.
 
 [[smc-efuse-program-sequence]]
 ===== Program Sequence

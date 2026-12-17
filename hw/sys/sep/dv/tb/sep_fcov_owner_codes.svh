@@ -195,3 +195,4 @@ localparam int unsigned FcovOwnSepOtbnLoadChecksumReadTest = 788;
 localparam int unsigned FcovOwnSepSramDatapathBreadthTest = 789;
 localparam int unsigned FcovOwnSepSramEccTest = 790;
 localparam int unsigned FcovOwnSepBootRomParityTest = 791;
+localparam int unsigned FcovOwnSepEfusePolicyLockTest = 792;

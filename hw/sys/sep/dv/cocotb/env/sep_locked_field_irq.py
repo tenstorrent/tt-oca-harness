@@ -18,6 +18,7 @@ from __future__ import annotations
 import re
 
 from sep_efuse_field_map import spec_secure_tm_blocked
+from sep_efuse_image import SepEfuseImage
 from sep_reg_meta import RegBlock, sep_reg  # the generated export, path set up by sep_reg_meta
 from sep_seeded_rng import SepSeededRng
 from sep_spec_tables import agg_from_pic
@@ -32,8 +33,8 @@ DENY_DATA_MARKER = 0xBADCAB1E
 def _spare_count() -> int:
     """Number of spare fuse fields, from the generated SystemRDL export.
 
-    otp_fuse_controller.adoc gives LOCKS_SPARE slots 32-40, one per spare
-    field SPARE0..SPARE8. The export carries the same set twice: the
+    otp_fuse_controller.adoc gives LOCKS_SPARE slots 33-40, one per spare
+    field SPARE0..SPARE7. The export carries the same set twice: the
     ``SEP_EFUSE_MAP_SPARE<k>`` field offsets and the ``spare<k>_write_lock``
     bits of LOCKS_SPARE. Both must agree, and the indices must run from 0
     without a gap, or a spare is left out of every walk that uses the count.
@@ -84,18 +85,38 @@ def spare_read_lock_bit(spare_idx: int) -> int:
     return _spare_lock_bit(spare_idx, "read")
 
 
+def spare_slot_fields(spare_idx: int) -> tuple[str, ...]:
+    """Fields under the lock slot of spare ``spare_idx``: ``SPARE<k>``, then ``SPARE<k>_HI``
+    where the generated map has one (otp_fuse_controller.adoc: spare7 is 192 bits, held
+    as ``SPARE7`` and ``SPARE7_HI``)."""
+    base = spare_field_name(spare_idx)
+    hi = f"{base}_HI"
+    has_hi = hasattr(sep_reg, f"SEP_EFUSE_WRAP_SEP_EFUSE_MAP_{hi}_REG_OFFSET")
+    return (base, hi) if has_hi else (base,)
+
+
+def spare_slot_words(spare_idx: int) -> list[tuple[str, int]]:
+    """(field, word within the field) of every word under the lock slot of spare
+    ``spare_idx``, in slot order: 8 words, or 6 for spare 7 (``SPARE7`` then ``SPARE7_HI``)."""
+    return [
+        (f, k) for f in spare_slot_fields(spare_idx) for k in range(SepEfuseImage.field(f).n_words)
+    ]
+
+
 def spare_zero_pins() -> dict[str, int]:
-    """OTP image pins that stage every spare field at 0."""
-    return {spare_field_name(k): 0 for k in range(SPARE_COUNT)}
+    """OTP image pins that stage every spare field, and each spare's later slot field, at 0."""
+    return {f: 0 for k in range(SPARE_COUNT) for f in spare_slot_fields(k)}
 
 
 def _locks_spare_bit(vector_bit: int) -> int:
-    """LOCKS_SPARE bit of a spare lock (vector bits 64..81 -> 0..17 for 9 spares)."""
+    """LOCKS_SPARE bit of a spare lock (vector bits 66..81 -> 2..17).
+
+    Vector bits 64 and 65 are the lock pair of slot 32 (``SIGNATURE_REVOKE``), not of a
+    spare."""
+    low = spare_write_lock_bit(0)
     top = spare_read_lock_bit(SPARE_COUNT - 1) + 1
-    if not _LOCKS_SPARE_VECTOR_LSB <= vector_bit < top:
-        raise ValueError(
-            f"spare lock vector bit {vector_bit} not in {_LOCKS_SPARE_VECTOR_LSB}..{top - 1}"
-        )
+    if not low <= vector_bit < top:
+        raise ValueError(f"spare lock vector bit {vector_bit} not in {low}..{top - 1}")
     return vector_bit - _LOCKS_SPARE_VECTOR_LSB
 
 
@@ -140,9 +161,6 @@ class SepLockedFieldIrqCfg:
         idxs.remove(self.unlocked_spare)
         used = {self.write_spare, self.read_spare, self.unlocked_spare}
         assert len(used) == 3
-        self.write_field = spare_field_name(self.write_spare)
-        self.read_field = spare_field_name(self.read_spare)
-        self.unlocked_field = spare_field_name(self.unlocked_spare)
         forbidden: set[int] = set()
         self.write_pattern = _nonzero_pattern(rng, forbidden)
         forbidden.add(self.write_pattern)
@@ -189,11 +207,18 @@ class SepLockedFieldIrqCfg:
         assert self.sectm_payload["LC_STATE"][1] != 0, "LC_STATE payload must touch bytes [31:8]"
         assert set(self.sectm_payload) == set(SECURE_TM_LOCK_FIELDS)
 
+        # The accessed word of each role, drawn over the whole lock slot of its spare, so
+        # a lock that misses part of the slot (SPARE7_HI of slot 40) can fail. ``*_field``
+        # names the register that holds the word, ``*_word`` the word within it.
+        self.write_field, self.write_word = rng.choice(spare_slot_words(self.write_spare))
+        self.read_field, self.read_word = rng.choice(spare_slot_words(self.read_spare))
+        self.unlocked_field, self.unlocked_word = rng.choice(spare_slot_words(self.unlocked_spare))
+
     def image_fixed(self) -> dict[str, int]:
         return {
-            self.write_field: self.write_pattern,
-            self.read_field: self.read_pattern,
-            self.unlocked_field: self.unlocked_pattern,
+            self.write_field: self.write_pattern << (32 * self.write_word),
+            self.read_field: self.read_pattern << (32 * self.read_word),
+            self.unlocked_field: self.unlocked_pattern << (32 * self.unlocked_word),
             "LOCKS_SPARE": self.locks_spare,
             # Staged at zero so the SECURE_TM payloads below always change a
             # bit. These fields OR-merge, so a randomized stage whose bits
@@ -206,24 +231,32 @@ class SepLockedFieldIrqCfg:
 
     def summary(self) -> str:
         return (
-            f"seed={self.seed} write={self.write_field} read={self.read_field} "
-            f"unlocked={self.unlocked_field} LOCKS_SPARE=0x{self.locks_spare:04x} "
+            f"seed={self.seed} write={self.write_field}[{self.write_word}] "
+            f"read={self.read_field}[{self.read_word}] "
+            f"unlocked={self.unlocked_field}[{self.unlocked_word}] LOCKS_SPARE=0x{self.locks_spare:04x} "
             f"sectm_spare=SPARE{self.sectm_spare}"
         )
 
 
 def _selftest() -> None:
-    # otp_fuse_controller.adoc: nine spares, slots 32-40.
-    assert SPARE_COUNT == 9, f"SPARE_COUNT={SPARE_COUNT}, spec gives SPARE0..SPARE8"
-    # otp_fuse_controller.adoc:271-272: spare k (slot 32 + k) has its write lock at
-    # LOCKS_SPARE bit 2k and its read lock at bit 2k + 1, above the 64 LOCKS bits.
+    # otp_fuse_controller.adoc: eight spares, slots 33-40.
+    assert SPARE_COUNT == 8, f"SPARE_COUNT={SPARE_COUNT}, spec gives SPARE0..SPARE7"
+    # otp_fuse_controller.adoc: spare k (slot 33 + k) has its write lock at
+    # LOCKS_SPARE bit 2k + 2 and its read lock at bit 2k + 3, above the 64 LOCKS bits.
     for k in range(SPARE_COUNT):
-        assert spare_write_lock_bit(k) == 64 + 2 * k, f"spare {k} write lock"
-        assert spare_read_lock_bit(k) == 64 + 2 * k + 1, f"spare {k} read lock"
-    assert _locks_spare_bit(64) == 0
-    assert _locks_spare_bit(65) == 1
+        assert spare_write_lock_bit(k) == 66 + 2 * k, f"spare {k} write lock"
+        assert spare_read_lock_bit(k) == 66 + 2 * k + 1, f"spare {k} read lock"
+    assert _locks_spare_bit(66) == 2
     assert _locks_spare_bit(81) == 17
-    assert set(spare_zero_pins()) == {f"SPARE{k}" for k in range(SPARE_COUNT)}
+    for bad in (64, 65, 82):
+        try:
+            _locks_spare_bit(bad)
+        except ValueError:
+            continue
+        raise AssertionError(f"vector bit {bad} is not a spare lock")
+    assert spare_slot_fields(7) == ("SPARE7", "SPARE7_HI")
+    assert all(spare_slot_fields(k) == (f"SPARE{k}",) for k in range(SPARE_COUNT - 1))
+    assert set(spare_zero_pins()) == {f"SPARE{k}" for k in range(SPARE_COUNT)} | {"SPARE7_HI"}
     cfg = SepLockedFieldIrqCfg(1)
     assert len({cfg.write_spare, cfg.read_spare, cfg.unlocked_spare}) == 3
     assert cfg.locks_spare != 0
@@ -236,6 +269,21 @@ def _selftest() -> None:
     assert cfg.sectm_payload["LC_STATE"][1] & ~LC_STATE_UPPER_MASK == 0
     assert all(v != 0 for _w, v in cfg.sectm_payload.values())
     assert cfg.sectm_payload["LOCKS"][0] == 1
+    assert [f for f, _k in spare_slot_words(7)] == ["SPARE7"] * 4 + ["SPARE7_HI"] * 2
+    assert len(spare_slot_words(0)) == 8
+    # Over the seeds, a role on spare 7 reaches SPARE7_HI.
+    hi = False
+    for seed in range(1, 400):
+        c = SepLockedFieldIrqCfg(seed)
+        roles = (
+            (c.write_spare, c.write_field, c.write_word),
+            (c.read_spare, c.read_field, c.read_word),
+            (c.unlocked_spare, c.unlocked_field, c.unlocked_word),
+        )
+        for spare, fld, word in roles:
+            assert (fld, word) in spare_slot_words(spare)
+            hi |= fld == "SPARE7_HI"
+    assert hi, "no seed of 1..399 put a role on SPARE7_HI"
 
 
 _selftest()

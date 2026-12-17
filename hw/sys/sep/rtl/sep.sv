@@ -573,7 +573,7 @@ module sep #(
   // is disabled. dbg_disable_o.stap_sep is a clk_i flop that resets to 1 on rst_ni. The hold
   // asserts asynchronously and releases after two jtag_tck_i edges. Test mode bypasses only
   // the synchronizer, not the hold. u_sep_cpu also takes the level as dbg_disable_i and
-  // ignores the TDR while it is 1.
+  // ignores the TDR while it is 1, and as dm_rst_hold_i, which holds its debug module in reset.
   logic sep_core_tap_dbg_rst_n;
   logic sep_core_tap_dbg_rst_sync_n;
   logic sep_core_tap_trst_n;
@@ -603,6 +603,12 @@ module sep #(
     .out_o (sep_core_tap_trst_n)
   );
 
+  // The core debug module takes DMI requests only while SEP core debug is permitted. The level
+  // is on clk_i, the clock of the debug module, so the gate needs no synchronizer. The level
+  // flop is outside scan, and test mode does not change the gate.
+  logic sep_cpu_dmi_core_enable;
+  assign sep_cpu_dmi_core_enable = dmi_core_enable_i & ~dbg_disable_o.stap_sep;
+
   sep_cpu u_sep_cpu (
     .clk_i                          (clk_i),
     .rst_ni                         (sep_cpu_reset_n),
@@ -615,6 +621,7 @@ module sep #(
     .jtag_tdo_o                     (jtag_tdo_o),   // JTAG TDO
     .jtag_tdoEn_o                   (jtag_tdoEn_o), // JTAG Test Data Output enable
     .dbg_disable_i                  (dbg_disable_o.stap_sep),
+    .dm_rst_hold_i                  (dbg_disable_o.stap_sep),
 
     // external MPC halt/run interface
     .mpc_debug_halt_req_i           (mpc_debug_halt_req_i), // Async halt request
@@ -634,7 +641,7 @@ module sep #(
     .test_en_i                      (test_en_i),
 
     // DMI port for uncore
-    .dmi_core_enable_i              (dmi_core_enable_i),
+    .dmi_core_enable_i              (sep_cpu_dmi_core_enable),
     .dmi_uncore_enable_i            (dmi_uncore_enable_i),
     .dmi_uncore_en_o                (dmi_uncore_en_o),
     .dmi_uncore_wr_en_o             (dmi_uncore_wr_en_o),

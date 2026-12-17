@@ -462,6 +462,18 @@ module sep_efuse_wrapper #(
         (int'(sep_efuse_pkg::EfuseFieldMap[i].idx) < int'(sep_efuse_pkg::NumEfuseFields - 1)))
   end
 
+  // A policy field with no locked EfuseFieldMap entry at its offset gets no mask bits, so its
+  // fuse lock pair would be sensed.
+  for (genvar i = 0; i < $size(sep_efuse_pkg::PolicyFieldOffsets); i++) begin : gen_policy_lock_slot
+    `OCAH_ASSERT_STATIC(PolicyLockSlotMapped_A, sep_efuse_pkg::lock_slot_of(
+                        sep_efuse_pkg::PolicyFieldOffsets[i]) < sep_efuse_pkg::NoLockSlot)
+  end
+
+  // A shadow-writable slot is also a policy slot, so its write lock senses as 0.
+  `OCAH_ASSERT_STATIC(
+      ShadowWritableLockSlotsArePolicy_A,
+      (sep_efuse_pkg::SenseZeroLocks & sep_efuse_pkg::ShadowWriteExemptLocks) == sep_efuse_pkg::ShadowWriteExemptLocks)
+
   efuse_interface_controller #(
     .ADDR_WIDTH                 (sep_efuse_pkg::AddrWidth),
     .DATA_WIDTH                 (sep_efuse_pkg::DataWidth),
@@ -504,6 +516,9 @@ module sep_efuse_wrapper #(
     .CLASS1_SHADOW_RANGES       (sep_efuse_pkg::Class1ShadowRanges),
     .SECRET_SHADOW_RANGES       (sep_efuse_pkg::SecretShadowRanges),
     .LC_STATE_BIT_POSITION      (sep_pkg::LcStateBitPosition),
+    .TIED_ZERO_LOCKS            (sep_efuse_pkg::TiedZeroLocks),
+    .SENSE_ZERO_LOCKS           (sep_efuse_pkg::SenseZeroLocks),
+    .SHADOW_WRITE_EXEMPT_LOCKS  (sep_efuse_pkg::ShadowWriteExemptLocks),
 
     .efuse_map_t                (sep_efuse_pkg::efuse_map_t)
 

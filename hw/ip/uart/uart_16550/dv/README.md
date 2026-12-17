@@ -70,8 +70,8 @@ Tests
   loopback stick-parity assertion in `uart_16550_interrupt_test` moves to
   the external-line form and this leaf moves into `testlists/all.toml`.
 * `uart_16550_timeout_latch_release_test` — release of a latched reception
-  timeout by FIFO_ENABLE=0; the receiver FIFO reset and IER=0 legs are
-  observed only. Held out in `testlists/holdout.toml`.
+  timeout by FIFO_ENABLE=0 and by a receiver FIFO reset, and its masking by
+  IER.ERBFI.
 
 Expected behavior is taken from `../doc/architecture.adoc` and the three
 register maps under `../regs/`. The UART is also exercised inside the SMC
