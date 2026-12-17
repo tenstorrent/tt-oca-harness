@@ -149,7 +149,8 @@ Checks:
                        after the tap rise, and one reset a ``rom_req``.
   CTRL-RUNREQ         : (control) the first retirement falls inside the
                        observation window after the tap rise, for the drawn
-                       ``ext_boot_seq_done_i`` delay and for the zero delay.
+                       ``ext_boot_seq_done_i`` delay ``d`` after the power-on
+                       TAP reset and for the zero delay.
   CTRL-TAPRST-IR      : (control) in step 7, the data register scan under IR
                        0x18 before the Test-Logic-Reset captures the TDR
                        content 0x1004_0000, so 0x18 is selected as the reset
@@ -226,12 +227,18 @@ The expected vectors come from the specification (0x1004_0000) and the drawn
 ``A1``/``A2``; the markers and written values come from the staged images. No
 expected value is read from the DUT.
 
-The core TAP pins are bench-owned for the whole leaf. At power-on
-``jtag_trst_ni`` presents 1 and then 0, so the asynchronous TAP reset fires,
-and it stays low through the first cold reset. It rises after the first cold
-reset with TCK, TMS and TDI idle, so the second and third cold resets run with
-no TAP reset and grade the TDR default that the power-on TAP reset left. From
-step 7 the TAP is driven
+The core TAP pins are bench-owned for the whole leaf. The TAP is held in
+reset while ``dbg_disable_o.stap_sep`` is 1, and the hold releases on the
+second ``jtag_tck_i`` rise after the level falls. In the first cold reset the
+leaf keeps ``ext_boot_seq_done_i`` low, so the CPU stays in reset while fuse
+sense runs, waits for ``dbg_disable_stap_sep_o`` to read 0 (a bounded wait that
+fails the leaf), gives two TMS-high TCK rises and then takes ``jtag_trst_ni``
+from 1 to 0: the power-on TAP reset. ``ext_boot_seq_done_i`` rises ``d``
+``clk_i`` cycles after the TRST fall, so ``d`` is the delay from the TAP reset
+to the last term of the CPU reset release. TRST stays low through the first
+cold reset and rises after it with TCK, TMS and TDI idle, so the second and
+third cold resets run with no TAP reset and grade the TDR default that the
+power-on TAP reset left. From step 7 the TAP is driven
 through ``env/sep_jtag_dmi`` on the shared ``OcahJtagMasterDriver``, with a TCK
 period of the drawn number of ``clk_i`` periods.
 
@@ -304,7 +311,7 @@ from dataclasses import dataclass, field
 
 import cocotb
 import pyuvm
-from cocotb.triggers import ClockCycles, ReadOnly, RisingEdge, Timer
+from cocotb.triggers import ClockCycles, FallingEdge, ReadOnly, RisingEdge, Timer
 from env.sep_fabric_tap import SepFabricTap, check_axfield
 from env.sep_fcov_gate import close_graded_window, open_graded_window, set_rstvec_persist_pass
 from env.sep_mem_backdoor import sram_array, sram_ecc_word, wait_sram_init_done
@@ -439,6 +446,8 @@ PASS_BOUND = 400_000  # clk_i cycles for one routine pass record
 # clk_i cycles from a reset release to the sep_cpu_reset_n rise; real fuse sense runs
 # between the two after a cold reset.
 RISE_BOUND = 200_000
+# jtag_tck_i rises that release the core TAP reset hold after SEP core debug opens.
+TAP_HOLD_TCK_RISES = 2
 B_BOUND = 2_000  # clk_i cycles for the write responses of the outbound stores
 QUIET = 8  # clk_i cycles after the last write response before a CPU reset
 SPIN = 400  # spin-loop iterations after each routine pass
@@ -1334,21 +1343,21 @@ class sep_cpu_reset_entry_test(sep_base_test):
         set_rstvec_persist_pass(False, self.logger)
 
     # ---------------------------------------------------------------- legs
-    async def _power_on(self) -> tuple[_Epoch, int]:
-        """Step 4: the first cold reset, with ext_boot_seq_done_i delayed by d."""
+    async def _power_on(self, tap_reset: bool = True) -> tuple[_Epoch, int]:
+        """Step 4: the first cold reset; with ``tap_reset`` the power-on TAP reset, then
+        ext_boot_seq_done_i d cycles after the TRST fall.
+
+        Without ``tap_reset`` ext_boot_seq_done_i rises d cycles after the rst_ni
+        release and jtag_trst_ni stays high.
+        """
         dut = cocotb.top
         self.drive_idle_defaults(dut, cpu_run=True, rst_vec=0)
         dut.ext_boot_seq_done_i.value = 0
-        # Power-on TAP reset on the bench-owned pins: jtag_trst_ni presents 1 and
-        # then 0, so the asynchronous TAP reset fires (a level that is low from
-        # time 0 has no falling edge) and the TDR holds its default. TRST stays
-        # low through the first cold reset.
         for pin, val in (("jtag_tck_i", 0), ("jtag_tms_i", 1), ("jtag_tdi_i", 0)):
             getattr(dut, pin).value = val
         dut.jtag_trst_n_i.value = 1
         dut.jtag_bench_own_i.value = 1
         await self.assert_cold_reset(dut)
-        dut.jtag_trst_n_i.value = 0
         await Timer(1, units="ns")
         self._set_pin(dut, "dbg_rstb_i", 0)
         self._stage_rom()
@@ -1362,9 +1371,62 @@ class sep_cpu_reset_entry_test(sep_base_test):
         await ClockCycles(dut.clk_i, RST_HOLD)
         dut.rst_ni.value = 1
         self._set_pin(dut, "dbg_rstb_i", 1)
+        if tap_reset:
+            await self._power_on_tap_reset()
         await ClockCycles(dut.clk_i, self.d)
         dut.ext_boot_seq_done_i.value = 1
         return ep, 0
+
+    async def _power_on_tap_reset(self) -> None:
+        """Reset the core TAP while ext_boot_seq_done_i holds the CPU in reset.
+
+        The TAP reset is ``jtag_trst_ni`` ANDed with a hold that stays asserted
+        while ``dbg_disable_o.stap_sep`` is 1 and releases on the second
+        ``jtag_tck_i`` rise after it falls (``hw/sys/sep/rtl/sep.sv``, core debug
+        TAP reset). Fuse sense and the debug level do not wait for
+        ext_boot_seq_done_i; the CPU reset does. So the leaf waits for the level
+        to read 0 with the CPU reset still low, gives two TMS-high TCK rises and
+        then takes ``jtag_trst_ni`` from 1 to 0, a falling edge at the TAP reset
+        on two-state and four-state simulators. TRST stays low through the first
+        cold reset.
+        """
+        dut = cocotb.top
+        dis = cpu = None
+        for n in range(RISE_BOUND):
+            await RisingEdge(dut.clk_i)
+            await ReadOnly()
+            dis = self._rd_or_none(dut.dbg_disable_stap_sep_o)
+            cpu = self._rd_or_none(dut.sep_cpu_reset_n_o)
+            if cpu != 0 or dis == 0:
+                break
+        if dis != 0 or cpu != 0:
+            raise AssertionError(
+                f"power-on TAP reset: dbg_disable_stap_sep_o={dis} sep_cpu_reset_n_o={cpu} "
+                f"after {n + 1} clk_i cycles with ext_boot_seq_done_i=0 (expect 0 and 0)"
+            )
+        await FallingEdge(dut.clk_i)
+        half = self.tck_period_ps // 2
+        for _ in range(TAP_HOLD_TCK_RISES):
+            await Timer(half, units="ps")
+            dut.jtag_tck_i.value = 1
+            await Timer(half, units="ps")
+            dut.jtag_tck_i.value = 0
+        await Timer(half, units="ps")
+        dut.jtag_trst_n_i.value = 0
+        await RisingEdge(dut.clk_i)
+        await ReadOnly()
+        cpu = self._rd_or_none(dut.sep_cpu_reset_n_o)
+        if cpu != 0:
+            raise AssertionError(
+                f"power-on TAP reset: sep_cpu_reset_n_o={cpu} at the TRST fall (expect 0)"
+            )
+        self.logger.info(
+            "INFO-TAP power-on TAP reset: dbg_disable_stap_sep_o=0 after %d clk_i cycles, "
+            "tms_high_tck_rises=%d, jtag_trst_ni 1->0, sep_cpu_reset_n=0 ext_boot_seq_done_i=0",
+            n + 1,
+            TAP_HOLD_TCK_RISES,
+        )
+        await FallingEdge(dut.clk_i)
 
     async def _run_req_leg(self, ep: _Epoch, mark: int, d: int, label: str) -> None:
         pc, marker, _ = await self._entry(ep, mark, label)
@@ -2046,9 +2108,9 @@ class sep_cpu_reset_entry_test(sep_base_test):
     async def _graded_steps(self) -> None:
         """Steps 4-12 and the ``ndmreset`` leg inside the graded window; it closes after the last leg."""
         dut = cocotb.top
-        # Steps 4-6: three cold resets with the default TDR. The first runs under
-        # the power-on TAP reset; TRST then rises with TCK idle, so the second and
-        # third run with no TAP reset.
+        # Steps 4-6: three cold resets with the default TDR. The first applies
+        # the power-on TAP reset before the CPU reset releases; TRST then rises
+        # with TCK idle, so the second and third run with no TAP reset.
         ep, mark = await self._power_on()
         await self._run_req_leg(ep, mark, self.d, "cold1")
         self.control_sep_low = ep.sep_low
@@ -2097,10 +2159,8 @@ class sep_cpu_reset_entry_test(sep_base_test):
         dut.jtag_trst_n_i.value = 1
         await ClockCycles(dut.clk_i, 2)
         self._make_dmi()
-        # The TAP leaves the reset it is held in while SEP core debug is disabled
-        # on the second TCK rise after debug opens, so the first clocks are five
-        # TMS-high cycles (doc/programmer/src/dtp-programming.adoc, SEP Reset
-        # Vector Redirect).
+        # Five TMS-high cycles put the TAP in Test-Logic-Reset before the first
+        # scan (doc/programmer/src/dtp-programming.adoc, SEP Reset Vector Redirect).
         await self.dmi.tlr()
         await self._store_legs((self._cpu_store_leg, self._sba_store_leg))
 

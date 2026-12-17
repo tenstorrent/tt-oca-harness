@@ -237,12 +237,13 @@ class sep_cpu_rstvec_dbg_closed_test(sep_cpu_reset_entry_test):
         from env.sep_jtag_dmi import IR_WIDTH, PIN_MAP, SepJtagDmi
         from ocah_jtag_vip import OcahJtagMasterDriver
 
-        # Boot 1: PROD, default TDR, the ROM code sets both demotions.
-        ep, mark = await self._power_on()
+        # Boot 1: PROD, default TDR, the ROM code sets both demotions. SEP core
+        # debug stays disabled until that code runs, so the TAP stays held in
+        # reset and the power-on TAP reset of the parent leaf does not apply.
+        ep, mark = await self._power_on(tap_reset=False)
         # The leaf claims no functional coverage bin: no graded window stays open.
         close_graded_window(self.logger)
         pc, marker, _ = await self._entry(ep, mark, "boot1")
-        dut.jtag_trst_n_i.value = 1
         await self._sense_done_after_first_boot()
         await self._quiet_point()
         await ReadOnly()
