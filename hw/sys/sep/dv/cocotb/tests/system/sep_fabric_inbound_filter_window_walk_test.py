@@ -69,7 +69,7 @@ Checkers:
                      read does not return the staged value. The inbound port
                      forwards only addresses below 0x4000_0000; addresses above
                      it receive error responses
-                     (hw/sys/sep/doc/memory_map.adoc:109-113). The text says
+                     (hw/sys/sep/doc/memory_map.adoc:114-117). The text says
                      "error responses" without a code, so the leaf grades
                      "not OKAY" and logs the codes (OBS-WALK-HIGH-RESP).
                      GUARD-WALK-HIGH-REMAP: every probe address lies outside
@@ -86,7 +86,7 @@ Checkers:
                      after the high-address writes, whose low 32 bits are X,
                      an external read of X through the same entry answers OKAY
                      with the staged value: no high-address write reached X
-                     (memory_map.adoc:109-113). CTRL-WALK-HIGH-WRITE shows that
+                     (memory_map.adoc:114-117). CTRL-WALK-HIGH-WRITE shows that
                      a write which does reach X changes it.
   CHK-WALK-PROT      every entry's FILTER_CONFIG is written and read from the
                      CPU-LSU with AxPROT 0b001, then with AxPROT 0b010 and a
@@ -170,7 +170,7 @@ X_NEXT_FIELD = SEP_CPU_CTRL.field_mask("SEP_NMI_VEC", "nmi_vec")
 if granule(X) == 0 or X > (ADDR_MASK >> 1):
     raise RuntimeError(f"target 0x{X:x} leaves no room below or above it")
 # The inbound port forwards addresses below this bound only
-# (hw/sys/sep/doc/memory_map.adoc:109-113).
+# (hw/sys/sep/doc/memory_map.adoc:114-117).
 INBOUND_LIMIT = 0x4000_0000
 HIGH_BITS = range(32, ADDR_MASK.bit_length())
 HIGH_PROBES = [(1 << k) | X for k in HIGH_BITS]

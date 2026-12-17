@@ -2,7 +2,7 @@
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
 """CHIPLET fused key 0 is REVOKED -> both manifests refused -> terminal.
 
-The revoking member of the chiplet fused-key pair for key 0. ``CHIPLET_PUBK_REVOKE`` bit 16
+The revoking member of the chiplet fused-key pair for key 0. ``PUBK_REVOKE`` bit 16
 refuses ``CHIPLET_PUBK_HASH0``. Both manifest slots select the same fused key, so the retry loop
 exhausts and the run ends in ``MANIFEST_ALL_FAILED``.
 

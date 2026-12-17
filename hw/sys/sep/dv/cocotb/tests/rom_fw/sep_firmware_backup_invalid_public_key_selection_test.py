@@ -80,8 +80,8 @@ class sep_firmware_backup_invalid_public_key_selection_test(sep_backup_manifest_
             f"manifest when the device carries no security flags, and that is what "
             f"keeps this verdict attributable to the check under test"
         )
-        assert image.field_int("CHIPLET_PUBK_REVOKE") == 0, (
-            "CHIPLET_PUBK_REVOKE must be 0; revocation is keyed off the selected "
+        assert image.field_int("PUBK_REVOKE") == 0, (
+            "PUBK_REVOKE must be 0; revocation is keyed off the selected "
             "slot and would produce a different verdict"
         )
 

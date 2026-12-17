@@ -29,8 +29,11 @@
 // with the state of each bridge then (cg_j2a_isolation); and the first DMI
 // capture after each read and the first DMI update after each read or write,
 // with their distance from it and whether it was still in progress
-// (cg_j2a_idle); and the band of the TCK to clk_i period ratio at each DMI
-// read and write each bridge accepts (cg_j2a_ratio).
+// (cg_j2a_idle); the band of the TCK to clk_i period ratio at each DMI read
+// and write each bridge accepts (cg_j2a_ratio); and each stop of clk_i with a
+// DMI operation in progress, each DMI read and write a bridge accepts with
+// clk_i stopped, and each bridge reset released with clk_i stopped
+// (cg_j2a_clk_stop).
 //
 // One instance in the shared tb_top serves both flows. Each bridge's DMI
 // capture and update strobes, its captured status, the DMI value its bridge
@@ -91,11 +94,21 @@
 // DMI state machine idle, starts a count of TCK edges, which the edge after
 // it makes 1. The first DMI capture after a read and the first DMI update
 // after a read or write are sampled with that count and the state machine's
-// busy.
+// busy. The settle bound of the count's bands is scaled as the bench scales
+// it: by the clk_i periods per TCK period, rounded up, when clk_i is the
+// slower clock.
 //
 // The ratio samples are taken on TCK at each DMI read or write update whose
 // own capture presented status 0, with the TCK and clk_i periods measured
 // between each clock's last two rising edges.
+//
+// The bench's clk_stop holds clk_i low from a falling edge, and the
+// clock-stop samples come from it. Each stop samples every bridge whose DMI
+// state machine is busy, with the op of the last read or write it accepted.
+// Each DMI read or write update that a bridge accepts with clk_i stopped
+// samples on TCK. Each release of a bridge's clk_i-side reset samples when
+// its TCK-side reset was released with clk_i stopped. That sample records
+// whether clk_i was stopped when the bridge reset was asserted.
 //
 // Covergroups follow the cross rules dtp_fcov.sv states.
 //
@@ -158,6 +171,8 @@ module dtp_j2a_fcov (
   // Each bridge's resets synchronized to clk_i and to TCK.
   input wire [2:0]      arst_clk_ni,
   input wire [2:0]      arst_tck_ni,
+  // The bench holds clk_i low while clk_stop_i is high.
+  input wire            clk_stop_i,
   // Each bridge's DMI state machine is not idle, and its sticky DMI status is
   // not 0.
   input wire [2:0]      fsm_busy_i,
@@ -235,12 +250,16 @@ module dtp_j2a_fcov (
   // The sbcs polls a bench wait for sbbusy 0 makes at most.
   localparam int unsigned SbaPolls = 8;
   // cg_j2a_idle distance bands, at the bench's DTP_DMI_BUSY_TCK and
-  // DTP_DMI_SETTLE_TCK.
+  // DTP_DMI_SETTLE_TCK, the settle bound before it is scaled.
   localparam int unsigned DmiBusyTck = 6;
   localparam int unsigned DmiSettleTck = 24;
   localparam logic [1:0] BandBusy = 2'd0;
   localparam logic [1:0] BandWindow = 2'd1;
   localparam logic [1:0] BandSettled = 2'd2;
+  // cg_j2a_clk_stop sample kinds.
+  localparam logic [1:0] KindStopBusy = 2'd0;
+  localparam logic [1:0] KindStopUpdate = 2'd1;
+  localparam logic [1:0] KindStopRelease = 2'd2;
 
   // The status each bridge's last DMI capture presented, which its next DMI
   // update closes the scan of.
@@ -765,7 +784,7 @@ module dtp_j2a_fcov (
 
   // 16 * bridge + 8 * update + 2 * band + busy. A probe within the busy
   // bound that finds the operation complete, or at the settle bound still in
-  // progress, breaks a bound CHK-J2A-IDLE judges.
+  // progress with clk_i running, breaks a bound CHK-J2A-IDLE judges.
   covergroup cg_j2a_idle with function sample (logic [1:0] bridge, logic [3:0] value);
     option.per_instance = 1;
     cp_probe: coverpoint {
@@ -780,18 +799,36 @@ module dtp_j2a_fcov (
   endgroup
 
   // One sample per DMI read or write update a bridge accepts, with the band
-  // of the TCK period over the clk_i period: 0 up to 1.25, 1 up to 3, 2 up
-  // to 12, 3 above 12.
-  covergroup cg_j2a_ratio with function sample (logic [1:0] bridge, logic write, logic [1:0] band);
+  // of the TCK period over the clk_i period: 0 from 1 up to 1.25, 1 up to 3,
+  // 2 up to 12, 3 above 12; and of the clk_i period over the TCK period: 4
+  // above 1 up to 3, 5 above 3.
+  covergroup cg_j2a_ratio with function sample (logic [1:0] bridge, logic write, logic [2:0] band);
     option.per_instance = 1;
-    // 8 * bridge + 4 * write + band
+    // 16 * bridge + 8 * write + band
     cp_ratio: coverpoint {
       bridge, write, band
     } {
-      bins smc_axi[] = {[0 : 7]};
-      bins smc_otp[] = {[8 : 15]};
-      bins sep_otp[] = {[16 : 23]};
-      illegal_bins none = {[24 : 31]};
+      bins smc_axi[] = {[0 : 5], [8 : 13]};
+      bins smc_otp[] = {[16 : 21], [24 : 29]};
+      bins sep_otp[] = {[32 : 37], [40 : 45]};
+      illegal_bins none = {[6 : 7], [14 : 15], [22 : 23], [30 : 31], [38 : 39], [46 : 63]};
+    }
+  endgroup
+
+  // 8 * bridge + 2 * kind + value. KindStopBusy and KindStopUpdate: value is
+  // 1 for a write. KindStopRelease: value is 1 when clk_i was stopped at the
+  // bridge reset's assertion.
+  covergroup cg_j2a_clk_stop with function sample (
+      logic [1:0] bridge, logic [1:0] kind, logic value
+  );
+    option.per_instance = 1;
+    cp_stop: coverpoint {
+      bridge, kind, value
+    } {
+      bins smc_axi[] = {[0 : 5]};
+      bins smc_otp[] = {[8 : 13]};
+      bins sep_otp[] = {[16 : 21]};
+      illegal_bins none = {[6 : 7], [14 : 15], [22 : 31]};
     }
   endgroup
 
@@ -806,6 +843,7 @@ module dtp_j2a_fcov (
   cg_j2a_isolation u_cg_j2a_isolation = new();
   cg_j2a_idle u_cg_j2a_idle = new();
   cg_j2a_ratio u_cg_j2a_ratio = new();
+  cg_j2a_clk_stop u_cg_j2a_clk_stop = new();
 
   // The time of each clock's last rising edge and its period before it, 0
   // until the clock has risen twice.
@@ -824,10 +862,19 @@ module dtp_j2a_fcov (
     clk_rise_q <= $realtime;
   end
 
-  function automatic logic [1:0] ratio_band(realtime tck, realtime clk);
-    if (tck * 4 <= clk * 5) return 2'd0;
-    if (tck <= clk * 3) return 2'd1;
-    return (tck <= clk * 12) ? 2'd2 : 2'd3;
+  function automatic logic [2:0] ratio_band(realtime tck, realtime clk);
+    if (clk > tck * 3) return 3'd5;
+    if (clk > tck) return 3'd4;
+    if (tck * 4 <= clk * 5) return 3'd0;
+    if (tck <= clk * 3) return 3'd1;
+    return (tck <= clk * 12) ? 3'd2 : 3'd3;
+  endfunction
+
+  // The clk_i periods per TCK period, rounded up, and 1 when clk_i is the
+  // faster clock or the TCK period reads 0, before TCK has risen twice.
+  function automatic int unsigned clock_scale(realtime tck, realtime clk);
+    if (tck == 0.0 || clk <= tck) return 1;
+    return int'($ceil(clk / tck));
   endfunction
 
   always_ff @(posedge tck_i) begin
@@ -1395,26 +1442,30 @@ module dtp_j2a_fcov (
   end
 
   // Per bridge: TCK edges since the last read or write update it accepted,
-  // saturating, and whether the first DMI capture after a read and the first
-  // DMI update after a read or write are still to come.
-  logic [Bridges-1:0][5:0] since_op_q;
+  // saturating, whether that update was a write, and whether the first DMI
+  // capture after a read and the first DMI update after a read or write are
+  // pending.
+  logic [Bridges-1:0][7:0] since_op_q;
+  logic [Bridges-1:0]      op_write_q;
   logic [Bridges-1:0]      capture_armed_q;
   logic [Bridges-1:0]      update_armed_q;
 
   always_ff @(posedge tck_i or negedge tap_rst_ni) begin
     if (!tap_rst_ni) begin
       since_op_q      <= '0;
+      op_write_q      <= '0;
       capture_armed_q <= '0;
       update_armed_q  <= '0;
     end else begin
       for (int unsigned b = 0; b < Bridges; b++) begin
-        if (since_op_q[b] != '1) since_op_q[b] <= since_op_q[b] + 6'd1;
+        if (since_op_q[b] != '1) since_op_q[b] <= since_op_q[b] + 8'd1;
         if (capture_en_i[b]) capture_armed_q[b] <= 1'b0;
         if (update_en_i[b]) begin
           update_armed_q[b] <= 1'b0;
           if (scan_status_q[b] == 2'd0 && !fsm_busy_i[b] &&
               update_dmi_i[b][1:0] inside {DmiOpRead, DmiOpWrite}) begin
-            since_op_q[b]      <= 6'd1;
+            since_op_q[b]      <= 8'd1;
+            op_write_q[b]      <= update_dmi_i[b][1:0] == DmiOpWrite;
             capture_armed_q[b] <= update_dmi_i[b][1:0] == DmiOpRead;
             update_armed_q[b]  <= 1'b1;
           end
@@ -1423,19 +1474,46 @@ module dtp_j2a_fcov (
     end
   end
 
-  function automatic logic [1:0] idle_band(logic [5:0] distance);
+  function automatic logic [1:0] idle_band(logic [7:0] distance, realtime tck, realtime clk);
     if (distance <= DmiBusyTck) return BandBusy;
-    return (distance < DmiSettleTck) ? BandWindow : BandSettled;
+    return (distance < DmiSettleTck * clock_scale(tck, clk)) ? BandWindow : BandSettled;
   endfunction
 
   always_ff @(posedge tck_i) begin
     if (tap_rst_ni) begin
       for (int unsigned b = 0; b < Bridges; b++) begin
         if (capture_en_i[b] && capture_armed_q[b])
-          u_cg_j2a_idle.sample(2'(b), {1'b0, idle_band(since_op_q[b]), fsm_busy_i[b]});
+          u_cg_j2a_idle.sample(
+              2'(b), {1'b0, idle_band(since_op_q[b], tck_period_q, clk_period_q), fsm_busy_i[b]});
         if (update_en_i[b] && update_armed_q[b])
-          u_cg_j2a_idle.sample(2'(b), {1'b1, idle_band(since_op_q[b]), fsm_busy_i[b]});
+          u_cg_j2a_idle.sample(
+              2'(b), {1'b1, idle_band(since_op_q[b], tck_period_q, clk_period_q), fsm_busy_i[b]});
+        if (clk_stop_i && update_en_i[b] && scan_status_q[b] == 2'd0 && !fsm_busy_i[b] &&
+            update_dmi_i[b][1:0] inside {DmiOpRead, DmiOpWrite})
+          u_cg_j2a_clk_stop.sample(2'(b), KindStopUpdate, update_dmi_i[b][1:0] == DmiOpWrite);
       end
+    end
+  end
+
+  always @(posedge clk_stop_i) begin
+    for (int unsigned b = 0; b < Bridges; b++) begin
+      if (tap_rst_ni && fsm_busy_i[b]) u_cg_j2a_clk_stop.sample(2'(b), KindStopBusy, op_write_q[b]);
+    end
+  end
+
+  for (genvar b = 0; b < Bridges; b++) begin : g_clk_stop_release
+    // Whether clk_i was stopped when the bridge reset was last asserted, and
+    // whether the TCK-side reset was released with clk_i stopped since.
+    logic stopped_at_reset;
+    logic tck_released_stopped;
+
+    always @(arst_tck_ni[b]) begin
+      if (!arst_tck_ni[b]) stopped_at_reset = clk_stop_i;
+      tck_released_stopped = arst_tck_ni[b] && clk_stop_i;
+    end
+
+    always @(posedge arst_clk_ni[b]) begin
+      if (tck_released_stopped) u_cg_j2a_clk_stop.sample(2'(b), KindStopRelease, stopped_at_reset);
     end
   end
 

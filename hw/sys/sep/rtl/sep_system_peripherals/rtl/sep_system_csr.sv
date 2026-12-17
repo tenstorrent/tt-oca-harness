@@ -464,8 +464,36 @@ module sep_system_csr (
     // Intermediate signals for conditional connection based on locked status
     sep_pkg::sep_system_peripherals_system_csr_axi_lite_req_t filter_reg_req, locked_reg_req;
     sep_pkg::sep_system_peripherals_system_csr_axi_lite_resp_t filter_reg_resp, locked_reg_resp;
+    sep_pkg::sep_system_peripherals_system_csr_axi_lite_req_t  outbound_filter_aw_throttle_axil_req;
+    sep_pkg::sep_system_peripherals_system_csr_axi_lite_resp_t outbound_filter_aw_throttle_axil_resp;
+    logic outbound_filter_aw_throttle_aw_valid, outbound_filter_aw_throttle_aw_ready;
 
-    wire filter_reg_aw_select = outbound_filter_ctrl_o[f].FILTER_CONFIG.locked.value && (outbound_filter_axil_reqs[f].aw_valid || outbound_filter_axil_reqs[f].w_valid);
+    // The demux spill stores the port select with the AW. `locked` updates on the clock edge that
+    // arms B, so the next AW waits until that B is accepted and the select is sampled with
+    // `locked` already set. Reads are not held.
+    cc_stream_throttle #(
+      .MaxNumPending(1)
+    ) u_outbound_filter_aw_throttle (
+      .clk_i       (clk_i),
+      .rst_ni      (rst_ni),
+      .clr_i       (1'b0),
+      .req_valid_i (outbound_filter_axil_reqs[f].aw_valid),
+      .req_valid_o (outbound_filter_aw_throttle_aw_valid),
+      .req_ready_i (outbound_filter_aw_throttle_axil_resp.aw_ready),
+      .req_ready_o (outbound_filter_aw_throttle_aw_ready),
+      .rsp_valid_i (outbound_filter_aw_throttle_axil_resp.b_valid),
+      .rsp_ready_i (outbound_filter_axil_reqs[f].b_ready),
+      .credit_i    (1'b1)
+    );
+
+    always_comb begin
+      outbound_filter_aw_throttle_axil_req          = outbound_filter_axil_reqs[f];
+      outbound_filter_aw_throttle_axil_req.aw_valid = outbound_filter_aw_throttle_aw_valid;
+      outbound_filter_axil_resps[f]                 = outbound_filter_aw_throttle_axil_resp;
+      outbound_filter_axil_resps[f].aw_ready        = outbound_filter_aw_throttle_aw_ready;
+    end
+
+    wire filter_reg_aw_select = outbound_filter_ctrl_o[f].FILTER_CONFIG.locked.value && (outbound_filter_aw_throttle_axil_req.aw_valid || outbound_filter_aw_throttle_axil_req.w_valid);
 
     axi_lite_demux #(
       .aw_chan_t   (sep_pkg::sep_system_peripherals_system_csr_axi_lite_aw_chan_t),
@@ -486,8 +514,8 @@ module sep_system_csr (
     ) u_outbound_filter_axil_demux (
       .clk_i            (clk_i),
       .rst_ni           (rst_ni),
-      .slv_req_i        (outbound_filter_axil_reqs[f]),
-      .slv_resp_o       (outbound_filter_axil_resps[f]),
+      .slv_req_i        (outbound_filter_aw_throttle_axil_req),
+      .slv_resp_o       (outbound_filter_aw_throttle_axil_resp),
       .slv_aw_select_i  (filter_reg_aw_select),
       .slv_ar_select_i  (1'b0), // Always pass through reads
       .mst_reqs_o       ({locked_reg_req, filter_reg_req}),
@@ -580,8 +608,36 @@ module sep_system_csr (
     // Intermediate signals for conditional connection based on locked status
     sep_pkg::sep_system_peripherals_system_csr_axi_lite_req_t filter_reg_req, locked_reg_req;
     sep_pkg::sep_system_peripherals_system_csr_axi_lite_resp_t filter_reg_resp, locked_reg_resp;
+    sep_pkg::sep_system_peripherals_system_csr_axi_lite_req_t  inbound_filter_aw_throttle_axil_req;
+    sep_pkg::sep_system_peripherals_system_csr_axi_lite_resp_t inbound_filter_aw_throttle_axil_resp;
+    logic inbound_filter_aw_throttle_aw_valid, inbound_filter_aw_throttle_aw_ready;
 
-    wire filter_reg_aw_select = inbound_filter_ctrl_o[f].FILTER_CONFIG.locked.value && (inbound_filter_axil_reqs[f].aw_valid || inbound_filter_axil_reqs[f].w_valid);
+    // The demux spill stores the port select with the AW. `locked` updates on the clock edge that
+    // arms B, so the next AW waits until that B is accepted and the select is sampled with
+    // `locked` already set. Reads are not held.
+    cc_stream_throttle #(
+      .MaxNumPending(1)
+    ) u_inbound_filter_aw_throttle (
+      .clk_i       (clk_i),
+      .rst_ni      (rst_ni),
+      .clr_i       (1'b0),
+      .req_valid_i (inbound_filter_axil_reqs[f].aw_valid),
+      .req_valid_o (inbound_filter_aw_throttle_aw_valid),
+      .req_ready_i (inbound_filter_aw_throttle_axil_resp.aw_ready),
+      .req_ready_o (inbound_filter_aw_throttle_aw_ready),
+      .rsp_valid_i (inbound_filter_aw_throttle_axil_resp.b_valid),
+      .rsp_ready_i (inbound_filter_axil_reqs[f].b_ready),
+      .credit_i    (1'b1)
+    );
+
+    always_comb begin
+      inbound_filter_aw_throttle_axil_req          = inbound_filter_axil_reqs[f];
+      inbound_filter_aw_throttle_axil_req.aw_valid = inbound_filter_aw_throttle_aw_valid;
+      inbound_filter_axil_resps[f]                 = inbound_filter_aw_throttle_axil_resp;
+      inbound_filter_axil_resps[f].aw_ready        = inbound_filter_aw_throttle_aw_ready;
+    end
+
+    wire filter_reg_aw_select = inbound_filter_ctrl_o[f].FILTER_CONFIG.locked.value && (inbound_filter_aw_throttle_axil_req.aw_valid || inbound_filter_aw_throttle_axil_req.w_valid);
 
     axi_lite_demux #(
       .aw_chan_t   (sep_pkg::sep_system_peripherals_system_csr_axi_lite_aw_chan_t),
@@ -602,8 +658,8 @@ module sep_system_csr (
     ) u_inbound_filter_axil_demux (
       .clk_i            (clk_i),
       .rst_ni           (rst_ni),
-      .slv_req_i        (inbound_filter_axil_reqs[f]),
-      .slv_resp_o       (inbound_filter_axil_resps[f]),
+      .slv_req_i        (inbound_filter_aw_throttle_axil_req),
+      .slv_resp_o       (inbound_filter_aw_throttle_axil_resp),
       .slv_aw_select_i  (filter_reg_aw_select),
       .slv_ar_select_i  (1'b0), // Always pass through reads
       .mst_reqs_o       ({locked_reg_req, filter_reg_req}),

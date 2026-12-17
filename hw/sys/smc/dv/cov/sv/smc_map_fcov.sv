@@ -92,6 +92,7 @@ module smc_map_fcov (
   wire in_reset = (rst_cold_ni !== 1'b1);
 
   import smc_top_addrmap_pkg::*;
+  import smc_top_window_pkg::SMC_TOP_SMC_EXTERNAL_WINDOW_SIZE;
 
   localparam logic [55:0] LocalBase = 56'h00_C000_0000;
 
@@ -147,6 +148,8 @@ module smc_map_fcov (
   localparam int unsigned I3cNum = int'(SMC_TOP_OCA_I3C_WRAP_I3C_CSR_NUM);
   localparam logic [31:0] ClaLo = 32'(SMC_TOP_SMC_CLA_BASE_ADDR - LocalBase);
   localparam logic [31:0] ClaHi = ClaLo + 32'(SMC_TOP_SMC_CLA_SIZE) - 32'd1;
+  localparam logic [31:0] ExternalLo = 32'(SMC_TOP_SMC_EXTERNAL_BASE_ADDR - LocalBase);
+  localparam logic [31:0] ExternalHi = ExternalLo + 32'(SMC_TOP_SMC_EXTERNAL_WINDOW_SIZE) - 32'd1;
   localparam logic [1:0] RespOkay = 2'b00;
 
   // Inclusive offset window against the local alias base.
@@ -821,7 +824,7 @@ module smc_map_fcov (
       32'(SMC_TOP_SMC_CPU_CTRL_BASE_ADDR - LocalBase),
       RomLo,
       ClaLo,
-      32'(SMC_TOP_SMC_EXTERNAL_BASE_ADDR - LocalBase),
+      ExternalLo,
       32'(SMC_TOP_MMODE_REGION_BASE_ADDR - LocalBase)
   };
   localparam logic [31:0] RegionHi[NumRegions] = '{
@@ -836,7 +839,7 @@ module smc_map_fcov (
       I3cHi,
       SpmHi,
       ClaHi,
-      32'(SMC_TOP_SMC_EXTERNAL_BASE_ADDR - LocalBase) + 32'(SMC_TOP_SMC_EXTERNAL_SIZE) - 32'd1,
+      ExternalHi,
       32'(SMC_TOP_XVISOR_REGION_BASE_ADDR - LocalBase) + 32'(SMC_TOP_XVISOR_REGION_SIZE) - 32'd1
   };
 

@@ -29,6 +29,9 @@ module sep_cpu (
   input logic rst_ni,                         // Active-low reset.
   input logic dbg_rstb_i,                     // EL2 debug-module reset, active-low; also resets the
                                               // mpc_reset_run_req_i synchronizer.
+  input logic dm_rst_hold_i,                  // Debug-module reset hold on clk_i, active-high; while
+                                              // high the EL2 debug module and DMI stay in reset. Does
+                                              // not reset the mpc_reset_run_req_i synchronizer.
 
   input  logic jtag_tck_i,                    // JTAG test clock of the core debug TAP.
   input  logic jtag_tms_i,                    // JTAG test mode select, sampled on jtag_tck_i.
@@ -200,12 +203,34 @@ module sep_cpu (
     .q_o    (mpc_reset_run_req_sync)
   );
 
+  // dm_rst_hold_i must come from a clk_i flop, the clock of the debug module: the hold then
+  // releases on clk_i and needs no synchronizer. Test mode does not change the hold. The
+  // run-after-reset synchronizer above keeps dbg_rstb_i only, so the hold does not halt the core
+  // after a reset.
+  logic dm_rst_hold_n;
+  logic dbg_rst_n;
+
+  prim_inv #(
+    .Width(1)
+  ) u_dm_rst_hold_inv (
+    .in_i  (dm_rst_hold_i),
+    .out_o (dm_rst_hold_n)
+  );
+
+  prim_and2 #(
+    .Width(1)
+  ) u_dbg_rst_and (
+    .in0_i (dbg_rstb_i),
+    .in1_i (dm_rst_hold_n),
+    .out_o (dbg_rst_n)
+  );
+
   el2_veer_wrapper #(
     .RESET_VEC(sep_top_addrmap_pkg::SEP_TOP_SEP_BOOT_ROM_BASE_ADDR)
   ) u_el2_veer_wrapper (
     .clk       (clk_i),
     .rst_l     (rst_ni),
-    .dbg_rst_l (dbg_rstb_i),
+    .dbg_rst_l (dbg_rst_n),
 
     .jtag_tck    (jtag_tck_i),   // JTAG clk
     .jtag_tms    (jtag_tms_i),   // JTAG TMS
