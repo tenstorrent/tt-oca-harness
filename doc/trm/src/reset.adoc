@@ -76,11 +76,14 @@ endif::backend-pdf[]
   by any event that must isolate the subsystems, isolates subsystems through
   `isolate_req_o`, waits for their `isolate_req_ack_i` acknowledges or a
   timeout, then asserts a cool reset. The cool reset is the SMU primary reset,
-  so it also resets the SMC primary domain, the DTP, the SEP and the SMU AXI
-  crossbar; the isolation timeout and hold registers survive it. The sequence
-  starts only while `ISOLATE_REQ_FLR_RESET_COUNTER_VALUE` is nonzero; at its
-  reset value 0 a trigger asserts no cool reset. Subsystems see the cool reset
-  as a cold reset and
+  so it also resets the SMC primary domain and the SMC warm reset that follows
+  it, the DTP and SEP functional logic, the SEP processor included, and the SMU
+  AXI crossbar. The DTP and SEP debug and JTAG logic stays on the power-on
+  reset (`powergood_stable`), and the isolation timeout and hold registers
+  survive it. The timed cool reset starts only while
+  `ISOLATE_REQ_FLR_RESET_COUNTER_VALUE` is nonzero. At its reset value 0 a
+  trigger still sets the isolation request, but no cool reset is asserted.
+  Subsystems see the cool reset as a cold reset and
   survive only by gating their reset with their `isolate_req_o` bit; see
 ifdef::backend-html5[]
   xref:smc:clk_rst.adoc#smc-cool-reset-scope[Isolation Sequence and Cool Reset].
