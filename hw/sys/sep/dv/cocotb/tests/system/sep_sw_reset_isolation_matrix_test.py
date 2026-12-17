@@ -251,7 +251,7 @@ Checkers (log shape ``CHK-<ID> PASS|FAIL: ...``):
 Environment choices (logged): the TRNG RREADY hold after the request
 (``TRNG_HOLD`` clocks) and the bound of every wait. The specification says reset
 and isolation are released together and states no order or cycle bound between
-the two edges; that is an open specification question, so CHK-ISO-REL and
+the two edges, so CHK-ISO-REL and
 CHK-ISO-PAIR grade no bound on the skew and each sample logs its signed skew as
 ``OBS-ISO-REL-SKEW``.
 
