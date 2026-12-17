@@ -83,6 +83,18 @@ target = "lsu_stub_all_live"
 args = ["+skip_fuse_sense", "+sep_slot_leg=lockrace"]
 
 [[tests]]
+# Writes queued behind the write that sets FILTER_CONFIG.locked answer SLVERR and leave
+# the entry unchanged, on both filter banks, at 2-, 4- and 8-byte sizes.
+name = "sep_fabric_filter_lock_window_test"
+module = "system.sep_fabric_filter_lock_window_test"
+seed = 1
+timeout_sec = 900
+tags = ["fabric", "filter", "csr", "system", "subsystem"]
+run_modes = ["no_cpu"]
+target = "lsu_stub_all_live"
+args = ["+skip_fuse_sense"]
+
+[[tests]]
 # AON timer internals: WKUP timer, WDOG pet and WDOG_REGWEN lock, the watchdog count past
 # 0xFFFF_FFFF (logged), and the wakeup timer, bark, bite threshold and a pet in one window.
 # The WKUP interrupt output is unused in sep, so expiry is read from the polled status bit.

@@ -112,11 +112,11 @@ args = [
 ]
 
 [[tests]]
-# eFuse program x write-lock on SPARE0..SPARE8 (never LC_STATE). RAND-REP.
+# eFuse program x write-lock on SPARE0..SPARE7 (never LC_STATE). RAND-REP.
 name = "sep_efuse_program_lock_matrix_test"
 module = "efuse.sep_efuse_program_lock_matrix_test"
 seed = 1
-# No reseed: every run walks SPARE0..SPARE8; the seed selects only bit offsets.
+# No reseed: every run walks SPARE0..SPARE7; the seed selects only bit offsets.
 timeout_sec = 3600
 tags = ["efuse", "lock", "subsystem"]
 run_modes = ["no_cpu"]
@@ -677,6 +677,21 @@ args = [
   "+sep_pin_cell=uid_rdlock",
   "+sep_efuse_preload={repo_root}/hw/sys/sep/dv/tb/efuse_preloads/efuse_configurations/sep_efuse_lock_slot_uid_rdlock.toml",
 ]
+
+[[tests]]
+# Policy-slot lock rules: the twelve policy lock fuses sense as 0, the policy read locks
+# read 0 and block nothing, firmware-set policy write locks are set-only and refuse
+# programs, and shadow writes except REQUIRED_SIGNERS and REQUIRED_ALGS; a resense
+# clears them. Real fuse sense. Every leaf grades all six policy slots; the seed draws
+# the control and reach slots, the unburned lock fuse, the field values and the bits.
+name = "sep_efuse_policy_lock_test"
+module = "efuse.sep_efuse_policy_lock_test"
+seed = 1
+reseed = 3
+timeout_sec = 1800
+tags = ["efuse", "lock", "rand_rep", "subsystem"]
+run_modes = ["no_cpu"]
+target = "lsu_stub_all_live"
 
 [[tests]]
 # Secure test mode: secret fields mask at the sensed-shadow output, programs and JTAG

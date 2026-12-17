@@ -154,7 +154,7 @@ def format_digest(name, digest):
 
 # Slot names are positional only, because the ROM draws no trust distinction between
 # them: all six are ROM-embedded root keys, resolved the same way by the same bitmap
-# (public_key_select_classic bits [7:0], which also index CHIPLET_PUBK_REVOKE).
+# (public_key_select_classic bits [7:0], which also index PUBK_REVOKE).
 SLOT_NAMES = [f"rom_key{n}" for n in range(6)]
 
 

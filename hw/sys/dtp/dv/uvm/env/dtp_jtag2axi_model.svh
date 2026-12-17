@@ -57,9 +57,9 @@
 //                word. An access launched while the bridge's bit of
 //                dtp_tb_if.j2a_dis_race is set, whose disable changes after
 //                its update, takes either path: the port's, when the port
-//                reports a transaction within DTP_DMI_SETTLE_TCK TCK cycles of
-//                the update, and the disabled path's otherwise; no scan of
-//                that bridge falls within those cycles.
+//                reports a transaction within the settle bound of the update,
+//                and the disabled path's otherwise; no scan of that bridge
+//                falls within those cycles.
 //
 // The bridge reset, j2a_rst_n of dtp_tb_if, returns every bridge to its
 // reset state and drops the accesses in flight, whose ports reset with it; a
@@ -71,19 +71,26 @@
 // bits the scan shifted, and only those bits of its capture are compared. A
 // DMI operation is applied on the TCK cycle that leaves its Update-DR, and a
 // bus completion at the first update at least one TCK cycle after the port
-// handshake. A capture or update within DtpDmiBusyTck TCK cycles of the last
-// read or write update finds that operation in progress, and one
-// DtpDmiSettleTck cycles or more after it finds it complete. Between the two
-// the clock ratio decides, and the model keeps both outcomes: a capture there
-// expects either, and the bits its scan shifts out must show which the
+// handshake. A read or write update takes a settle bound: DtpDmiSettleTck TCK
+// cycles, times dtp_dmi_clock_scale of tck_period_ns and clk_period_ns of
+// dtp_tb_if on its update cycle. A capture or update within DtpDmiBusyTck TCK
+// cycles of the last read or write update finds that operation in progress,
+// and one the settle bound or more after it finds it complete. Between the
+// two the clock ratio decides, and the model keeps both outcomes: a capture
+// there expects either, and the bits its scan shifts out must show which the
 // bridge took. An update there is op 0, op 3 or a dmireset, and leaves both
-// outcomes open until the bridge's next capture, which comes DtpDmiSettleTck
-// cycles or more after the operation's update and must show which. While a
-// bus access is outstanding only sbcs is read, unless the bridge's response
-// hold for that access is set, which keeps the access outstanding until the
-// hold releases. Such an sbcs read returns sbbusy 1 with sberror unchanged;
-// when the port completes the access within DtpDmiSettleTck TCK cycles of the
-// read's Update-DR, the Debug Module may have answered after the completion,
+// outcomes open until the bridge's next capture, which comes the settle bound
+// or more after the operation's update and must show which. The system clock
+// stops while clk_stop of dtp_tb_if is set. An operation whose update finds
+// it stopped stays in progress until a TCK cycle finds it running, and every
+// TCK cycle that finds it stopped moves the operation's completion to the
+// settle bound after that cycle. No bus access is outstanding while it is
+// stopped. While a bus access is outstanding only sbcs is read, unless the
+// bridge's response hold for that access is set, which keeps the access
+// outstanding until the hold releases. Such an sbcs read returns sbbusy 1
+// with sberror unchanged; when the port completes the access within the
+// settle bound of the read's Update-DR, the Debug Module may have answered
+// after the completion,
 // so the capture may instead return sbbusy 0 with the sberror of that
 // response, and no scan of the bridge falls between the busy and settle
 // bounds of that read. A scan outside that scope is a UVM error and carries no
@@ -142,6 +149,12 @@ class dtp_jtag2axi_model;
     bit [1:0]     error;
     int unsigned  last_op_tck;
     bit           op_read;
+    // The settle bound of the read or write in progress, the TCK cycle from
+    // which it is complete, and whether a TCK cycle since its update found
+    // the system clock running.
+    int unsigned  settle_tck;
+    int unsigned  settle_by;
+    bit           clk_ran;
     // The Debug Module's response to the read or write in progress, applied
     // when it returns.
     bit           pending_valid;
@@ -237,9 +250,9 @@ class dtp_jtag2axi_model;
     if (state == OP_UNKNOWN) return 1'b0;
     if (done_valid && state != OP_IDLE) begin
       scope_error(t, $sformatf(
-                  "capture %0d TCK after a DMI read or write update, within %0d TCK, after an update that leaves its outcome open",
+                  "capture %0d TCK after a DMI read or write update, within its %0d-TCK settle bound, after an update that leaves its outcome open",
                   tck - m_bridge[n].last_op_tck,
-                  DtpDmiSettleTck
+                  m_bridge[n].settle_tck
                   ));
       return 1'b0;
     end
@@ -298,11 +311,14 @@ class dtp_jtag2axi_model;
   // `launched` the bus transaction it starts. `value` is the update stage's
   // content and `known` the mask of its bits the model knows. Completions at
   // or before `visible` have reached the Debug Module; `gated` is the
-  // bridge's lifecycle disable and `held` its response holds. With `race`,
+  // bridge's lifecycle disable and `held` its response holds. `settle_tck` is
+  // the settle bound of a read or write this update starts, and
+  // `clk_running` whether the system clock runs on this cycle. With `race`,
   // an access this update launches may take either path.
   function bit update(dtp_j2a_target_t t, dtp_j2a_scan_kind_e kind, bit [63:0] value,
                       bit [63:0] known, int unsigned tck, time visible, bit gated, holds_t held,
-                      output ocah_axi_item launched, input bit race = 1'b0);
+                      int unsigned settle_tck, bit clk_running, output ocah_axi_item launched,
+                      input bit race = 1'b0);
     string        n = t.name;
     dtp_dmi_t     dmi;
     bit    [31:0] data_mask;
@@ -337,9 +353,9 @@ class dtp_jtag2axi_model;
     apply_completions(t, visible, tck);
     if (m_either_valid[n]) begin
       scope_error(t, $sformatf(
-                  "update %0d TCK after an access that may take either path, within %0d TCK",
+                  "update %0d TCK after an access that may take either path, within its %0d-TCK settle bound",
                   tck - m_bridge[n].last_op_tck,
-                  DtpDmiSettleTck
+                  m_bridge[n].settle_tck
                   ));
       return 1'b0;
     end
@@ -356,6 +372,9 @@ class dtp_jtag2axi_model;
       if (!require_known(t, 64'(data_mask), 64'hFFFF_FFFF, "write data")) return 1'b0;
     end
     m_bridge[n].last_op_tck   = tck;
+    m_bridge[n].settle_tck    = settle_tck;
+    m_bridge[n].settle_by     = tck + settle_tck;
+    m_bridge[n].clk_ran       = clk_running;
     m_bridge[n].op_read       = (dmi.op == DTP_DMI_OP_READ);
     m_bridge[n].pending_valid = 1'b1;
     if (m_bridge[n].op_read)
@@ -378,6 +397,23 @@ class dtp_jtag2axi_model;
     return 1'b1;
   endfunction
 
+  // TCK cycle `tck` finds the system clock `running` or stopped. A stopped
+  // cycle completes a read or write that reached its settle bound with the
+  // clock running, and moves the completion of every other read or write in
+  // progress to its settle bound after `tck`.
+  function void clock_step(int unsigned tck, bit running);
+    foreach (m_bridge[n]) begin
+      if (!running && m_bridge[n].inflight_valid)
+        `uvm_error("dtp_jtag2axi_model", {n, ": system clock stopped with a bus access outstanding"
+                   })
+      if (!m_bridge[n].pending_valid) continue;
+      if (running) m_bridge[n].clk_ran = 1'b1;
+      else if (m_bridge[n].clk_ran && tck >= m_bridge[n].settle_by) complete_op(n);
+      else if (m_bridge[n].settle_by < tck + m_bridge[n].settle_tck)
+        m_bridge[n].settle_by = tck + m_bridge[n].settle_tck;
+    end
+  endfunction
+
   // ------------------------------------------------------------------
   // Debug Module.
   // ------------------------------------------------------------------
@@ -398,6 +434,9 @@ class dtp_jtag2axi_model;
     b.error          = DTP_DMI_SUCCESS;
     b.last_op_tck    = 0;
     b.op_read        = 1'b0;
+    b.settle_tck     = DtpDmiSettleTck;
+    b.settle_by      = 0;
+    b.clk_ran        = 1'b1;
     b.pending_valid  = 1'b0;
     b.pending        = '{data: '0, data_mask: '0, busy: 1'b0, racing: 1'b0};
     b.done_valid     = 1'b0;
@@ -438,15 +477,15 @@ class dtp_jtag2axi_model;
     string       n = t.name;
     int unsigned elapsed = tck - m_bridge[n].last_op_tck;
     if (!m_bridge[n].pending_valid) return OP_IDLE;
-    if (elapsed <= DtpDmiBusyTck) return OP_IN_PROGRESS;
-    if (elapsed < DtpDmiSettleTck) begin
+    if (elapsed <= DtpDmiBusyTck || !m_bridge[n].clk_ran) return OP_IN_PROGRESS;
+    if (tck < m_bridge[n].settle_by) begin
       if (!m_bridge[n].pending.racing && !m_either_valid[n]) return OP_EITHER;
       scope_error(t, $sformatf(
                   "%s %0d TCK after a DMI read or write update whose response may race a bus access, between the %0d-TCK busy and %0d-TCK settle bounds",
                   what,
                   elapsed,
                   DtpDmiBusyTck,
-                  DtpDmiSettleTck
+                  m_bridge[n].settle_tck
                   ));
       return OP_UNKNOWN;
     end
@@ -479,18 +518,20 @@ class dtp_jtag2axi_model;
   endfunction
 
   // The complete outcome of an update between the busy and settle bounds,
-  // kept for the next capture; 0 with a scope error for a read or write.
-  // With `own`, a dmireset, the update loads the bridge's own address and
-  // data.
+  // kept for the next capture. A read or write starts an operation only
+  // while the sticky status is 0, so it is 0 with a scope error then; with
+  // a non-zero status the bridge ignores it. With `own`, a dmireset, the
+  // update loads the bridge's own address and data.
   protected function bit either_update(dtp_j2a_target_t t, dtp_dmi_t dmi, bit [31:0] data_mask,
                                        bit own);
     string       n = t.name;
     dmi_fields_t done;
-    if (dmi.op == DTP_DMI_OP_READ || dmi.op == DTP_DMI_OP_WRITE) begin
+    if ((dmi.op == DTP_DMI_OP_READ || dmi.op == DTP_DMI_OP_WRITE) &&
+        m_bridge[n].error == DTP_DMI_SUCCESS) begin
       scope_error(t, $sformatf(
                   "DMI read or write update between the %0d-TCK busy and %0d-TCK settle bounds of the last",
                   DtpDmiBusyTck,
-                  DtpDmiSettleTck
+                  m_bridge[n].settle_tck
                   ));
       return 1'b0;
     end
@@ -535,13 +576,13 @@ class dtp_jtag2axi_model;
   endfunction
 
   // With 1, `sbcs` is what a raced read returns when the Debug Module answers
-  // after the completion the port reported within DtpDmiSettleTck TCK cycles
-  // of the read's Update-DR; 0 without such a completion.
+  // after the completion the port reported within the read's settle bound of
+  // its Update-DR; 0 without such a completion.
   protected function bit raced_sbcs(string n, dm_response_t rsp, output bit [31:0] sbcs);
     dtp_sbcs_t raced = dtp_sbcs_t'(rsp.data);
     sbcs = '0;
     if (!rsp.racing || m_completed_q[n].size() == 0) return 1'b0;
-    if (m_completed_tck[n][0] > m_bridge[n].last_op_tck + DtpDmiSettleTck) return 1'b0;
+    if (m_completed_tck[n][0] > m_bridge[n].last_op_tck + m_bridge[n].settle_tck) return 1'b0;
     raced.sbbusy = 1'b0;
     if (m_completed_q[n][0].worst_resp() inside {OCAH_AXI_RESP_SLVERR, OCAH_AXI_RESP_DECERR})
       raced.sberror = SberrorBus;
@@ -747,7 +788,7 @@ class dtp_jtag2axi_model;
     end
     if (!race) return item;
     m_either_valid[n]    = 1'b1;
-    m_either_deadline[n] = m_bridge[n].last_op_tck + DtpDmiSettleTck;
+    m_either_deadline[n] = m_bridge[n].last_op_tck + m_bridge[n].settle_tck;
     m_either_item[n]     = item;
     return null;
   endfunction
@@ -808,8 +849,10 @@ endclass : dtp_jtag2axi_model
 // reconstructed scan of a bridge register yields its expected capture on the
 // bits it shifted out when the PTAP 3DCR select is clear, and a capture that
 // may show the operation in progress or complete takes the outcome those bits
-// show. The debug disable, the response holds and the j2a_dis_race bit of the
-// bridge are read from dtp_tb_if on the update cycle. A port transaction that
+// show. The debug disable, the response holds, the j2a_dis_race bit of the
+// bridge and the two clock periods the settle bound scales with are read
+// from dtp_tb_if on the update cycle, and clk_stop on every TCK cycle. A port
+// transaction that
 // completes an access which may take either path is returned from on_axi with
 // the bridge's name. The bridge reset and its release come from j2a_rst_n, its
 // assertion counter and test_en, read on every TCK edge, TRST asserted or not.
@@ -897,6 +940,7 @@ class dtp_jtag2axi_tracker;
     in_reset = t.kind == OCAH_JTAG_EV_STEP && tck_side_in_reset();
     if (t.kind == OCAH_JTAG_EV_STEP && t.trst_n) begin
       m_tck++;
+      bridges.clock_step(m_tck, clk_running());
       if (ir.tap_state() == OCAH_JTAG_CAPTURE_DR) capture();
       else if (ir.tap_state() == OCAH_JTAG_UPDATE_DR && m_captured) begin
         if (in_reset) begin
@@ -966,9 +1010,23 @@ class dtp_jtag2axi_tracker;
         m_prev_step,
         gated,
         held,
+        settle_tck(),
+        clk_running(),
         launched,
         tb_vif.j2a_dis_race[m_target.reset_arm_bit]
     );
+  endfunction
+
+  // The settle bound of a DMI read or write at the two clock periods
+  // dtp_tb_if holds.
+  protected function int unsigned settle_tck();
+    if (tb_vif.tck_period_ns == 0)
+      `uvm_fatal("dtp_jtag2axi_tracker", "dtp_tb_if.tck_period_ns is 0: the env publishes it")
+    return DtpDmiSettleTck * dtp_dmi_clock_scale(tb_vif.tck_period_ns, tb_vif.clk_period_ns);
+  endfunction
+
+  protected function bit clk_running();
+    return tb_vif.clk_stop !== 1'b1;
   endfunction
 
   // Power-on reset resets the TAP; the bridge reset resets every bridge.

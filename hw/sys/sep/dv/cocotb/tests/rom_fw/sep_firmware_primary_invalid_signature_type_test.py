@@ -117,9 +117,9 @@ class sep_firmware_primary_invalid_signature_type_test(sep_primary_fail_backup_b
             f"manifest when the device carries no security flags, and that is what "
             f"keeps this verdict attributable to the check under test"
         )
-        revoke = image.field_int("CHIPLET_PUBK_REVOKE")
+        revoke = image.field_int("PUBK_REVOKE")
         assert revoke == 0, (
-            f"CHIPLET_PUBK_REVOKE is 0x{revoke:x}, expected 0: a revocation verdict "
+            f"PUBK_REVOKE is 0x{revoke:x}, expected 0: a revocation verdict "
             f"would come from a different arm of the same function, and the backup "
             f"selects ROM slot 0 and must be able to use it or nothing would boot"
         )

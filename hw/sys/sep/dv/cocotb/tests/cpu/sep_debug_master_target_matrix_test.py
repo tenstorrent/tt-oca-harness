@@ -618,7 +618,7 @@ WDOG_EN = _WDT.field_mask("WDOG_CTRL", "enable")
 WDOG_PAUSE = _WDT.field_mask("WDOG_CTRL", "pause_in_sleep")
 # Bark and bite thresholds of the debug-halt leg: no count of the leaf reaches them.
 WDOG_FAR = 0xFFFF_FFFF
-COUNT_MASK = 0xFFFF_FFFF
+COUNT_MASK = _WDT.field_mask("WDOG_COUNT", "count")
 # dmstatus fields (VeeR EL2 PRM debugging.md at the Bender pin bff44253, dmstatus table).
 DMSTATUS_ALLHALTED = 1 << 9
 DMSTATUS_ALLRESUMEACK = 1 << 17

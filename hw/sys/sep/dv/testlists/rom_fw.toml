@@ -843,7 +843,7 @@ args = [
 ]
 
 [[tests]]
-# Backup selects ROM key slot 5 with CHIPLET_PUBK_REVOKE bit 5 blown; revocation precedes the
+# Backup selects ROM key slot 5 with PUBK_REVOKE bit 5 blown; revocation precedes the
 # signature.
 name = "sep_firmware_backup_pubkey_rom_5_revoked_key_test"
 module = "rom_fw.sep_firmware_backup_pubkey_rom_5_revoked_key_test"
@@ -1117,7 +1117,7 @@ args = [
 ]
 
 [[tests]]
-# Backup selects ROM key slot 0 with CHIPLET_PUBK_REVOKE bit 0 blown; revocation precedes the
+# Backup selects ROM key slot 0 with PUBK_REVOKE bit 0 blown; revocation precedes the
 # signature.
 name = "sep_firmware_backup_pubkey_rom_0_revoked_key_test"
 module = "rom_fw.sep_firmware_backup_pubkey_rom_0_revoked_key_test"
@@ -1134,7 +1134,7 @@ args = [
 ]
 
 [[tests]]
-# Backup selects ROM key slot 1 with CHIPLET_PUBK_REVOKE bit 1 blown; revocation precedes the
+# Backup selects ROM key slot 1 with PUBK_REVOKE bit 1 blown; revocation precedes the
 # signature.
 name = "sep_firmware_backup_pubkey_rom_1_revoked_key_test"
 module = "rom_fw.sep_firmware_backup_pubkey_rom_1_revoked_key_test"
@@ -1151,7 +1151,7 @@ args = [
 ]
 
 [[tests]]
-# Backup selects ROM key slot 2 with CHIPLET_PUBK_REVOKE bit 2 blown; revocation precedes the
+# Backup selects ROM key slot 2 with PUBK_REVOKE bit 2 blown; revocation precedes the
 # signature.
 name = "sep_firmware_backup_pubkey_rom_2_revoked_key_test"
 module = "rom_fw.sep_firmware_backup_pubkey_rom_2_revoked_key_test"
@@ -1168,7 +1168,7 @@ args = [
 ]
 
 [[tests]]
-# Backup selects ROM key slot 3 with CHIPLET_PUBK_REVOKE bit 3 blown; revocation precedes the
+# Backup selects ROM key slot 3 with PUBK_REVOKE bit 3 blown; revocation precedes the
 # signature.
 name = "sep_firmware_backup_pubkey_rom_3_revoked_key_test"
 module = "rom_fw.sep_firmware_backup_pubkey_rom_3_revoked_key_test"
@@ -1185,7 +1185,7 @@ args = [
 ]
 
 [[tests]]
-# Backup selects ROM key slot 4 with CHIPLET_PUBK_REVOKE bit 4 blown; revocation precedes the
+# Backup selects ROM key slot 4 with PUBK_REVOKE bit 4 blown; revocation precedes the
 # signature.
 name = "sep_firmware_backup_pubkey_rom_4_revoked_key_test"
 module = "rom_fw.sep_firmware_backup_pubkey_rom_4_revoked_key_test"
@@ -1515,7 +1515,7 @@ args = [
 
 
 [[tests]]
-# CHIPLET_PUBK_REVOKE bit 16 revokes fused key 0, so both re-signed slots are refused (terminal).
+# PUBK_REVOKE bit 16 revokes fused key 0, so both re-signed slots are refused (terminal).
 name = "sep_firmware_chiplet_pubkey_0_revoke_test"
 module = "rom_fw.sep_firmware_chiplet_pubkey_0_revoke_test"
 target = "rom_boot"

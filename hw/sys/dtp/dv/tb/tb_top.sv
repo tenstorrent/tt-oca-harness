@@ -1491,6 +1491,7 @@ module tb_top
     .scan_rst_ni     (u_tb_if.scan_rst_n),
     .arst_clk_ni     (j2a_arst_clk_n),
     .arst_tck_ni     (j2a_arst_tck_n),
+    .clk_stop_i      (u_tb_if.clk_stop),
     .fsm_busy_i      ({
       u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.state_q != '0,
       u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.state_q != '0,
@@ -2749,10 +2750,13 @@ module tb_top
   // it: the cocotb base test from DtpEnvCfg on every simulator but Verilator,
   // the SV-UVM env from the seeded test cfg (dtp_test_cfg.sys_clk_c). A new
   // period takes effect from the half period after the current one. TCK is
-  // bit-banged by the JTAG master.
+  // bit-banged by the JTAG master. While clk_stop is set, clk stays low.
   initial begin
     wait (u_tb_if.clk_period_ns != 0);
-    forever #(u_tb_if.clk_period_ns * 0.5ns) u_tb_if.clk = ~u_tb_if.clk;
+    forever begin
+      #(u_tb_if.clk_period_ns * 0.5ns);
+      if (u_tb_if.clk || !u_tb_if.clk_stop) u_tb_if.clk = ~u_tb_if.clk;
+    end
   end
 
 `ifdef UVM

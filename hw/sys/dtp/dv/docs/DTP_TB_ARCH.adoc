@@ -252,7 +252,7 @@ different geometry fails before any bus access is packed.
 
 `dtp_test_cfg` is the highest configuration level and the only object the
 seed touches: the runner seed and random volume, the randomized system-clock
-period (10..100 ns) and TCK period (100..1000 ns), the knob-derived controls
+period (10..100 ns) and TCK period (20..1000 ns), the knob-derived controls
 (IDCODE reads per pass, random walks, matrix rows), the negative-validation
 switches, the downstream STAP attach mask and the host segment attach, the
 scoreboard features a test requires, and the required evidence IDs of each
@@ -367,7 +367,7 @@ With the bridge's lifecycle disable asserted an access completes as DECERR
 without reaching the port, and a read returns `0xBADCAB1E` in each 32 bits. An
 access launched while the bridge's `j2a_dis_race` bit is set takes either
 side: the port's when the port completes a transaction within
-`DtpDmiSettleTck` TCK cycles of the update, which then pairs with the access,
+the settle bound of the update, which then pairs with the access,
 and the disabled side's otherwise; no scan of that bridge falls within those
 cycles. A completion observed on the port applies at the first update at least
 one TCK cycle after its handshake. The bridge reset, `rst_n_i` while
@@ -383,13 +383,23 @@ their monitors reset with it; a power-on reset leaves them waiting.
 The model places every DMI capture and update against the last read or write
 update. Within `DtpDmiBusyTck` (6) TCK cycles the operation is in progress,
 since its request and response cross between TCK and the system clock through
-synchronizers whatever the clock ratio; from `DtpDmiSettleTck` (24) TCK cycles
-on it has completed at the bench clock ratios; between the two the ratio
-decides, and the model has no prediction. While a bus access is outstanding
-only sbcs is read, unless the bridge's response hold for that access is set,
-which keeps the completion from the bridge until the hold releases. The bench
-idles in Run-Test/Idle for 64 TCK cycles after every DMI scan (`DmiIdleTck` in
-SV-UVM, `DtpEnvCfg.idle_tck` in cocotb), and the raw scans of the DMI status
+synchronizers whatever the clock ratio. From the settle bound on it has
+completed; between the two the ratio decides, and the model has no prediction.
+The settle bound is `DtpDmiSettleTck` (24) TCK cycles times the clock factor.
+The clock factor is 1 when the system clock is faster than TCK. Otherwise it
+is the system clock periods per TCK period, rounded up (`dtp_dmi_clock_scale`
+in both realizations). The model reads the system clock's state on every TCK
+cycle. A cycle with `dtp_tb_if.clk_stop` set completes an operation that
+reached its settle bound with the clock running. It moves the settle bound of
+any other operation in progress to that cycle plus the settle bound. An
+operation whose update comes with the clock stopped stays in progress until a
+TCK cycle finds the clock running. Stopping the clock with a bus access
+outstanding is a scope error. While a bus access is outstanding only sbcs is
+read, unless the bridge's response hold for that access is set, which keeps
+the completion from the bridge until the hold releases. After every DMI scan
+the bench idles in Run-Test/Idle for `DtpDmiIdleTck` (64) TCK cycles times the
+clock factor. The idle comes from `idle_tck()` in the SV-UVM JTAG2AXI base
+sequence and `DtpEnvCfg.idle_tck` in cocotb. The raw scans of the DMI status
 scenario close each case with the same idle. A scan outside the scope is a
 scope error, `DtpJtag2AxiScopeError` in cocotb and a UVM error in SV-UVM.
 
@@ -489,7 +499,8 @@ reusable operations in `_seq`.
 |===
 |Clock / Reset |cocotb realization |SV-UVM realization |Notes
 |`dtp_tb_if.clk` |The tb_top loop, period from `dtp_tb_if.clk_period_ns` set in the base test bring-up through `DtpTbIf.start_clk()`; on Verilator `Clock(...)` started there |The same loop, period set by `dtp_env`, started once it is set |Period randomized in the test cfg (10..100 ns); system, AXI, and XTRIG domain. On VCS every clock edge cocotb drives through VPI leaks simulator memory. On Verilator cocotb's edge triggers see a clock the design toggles only after the design has evaluated that edge, so the AXI models would sample post-edge values
-|JTAG TCK |shared JTAG engine |`ocah_jtag_master_driver` |Half period from the VIP config, randomized in the test cfg (TCK 100..1000 ns)
+|JTAG TCK |shared JTAG engine |`ocah_jtag_master_driver` |Half period from the VIP config, randomized in the test cfg: an even TCK period of 20..98 ns in one draw of four, so TCK can be faster than the system clock, and of 100..1000 ns otherwise. Each realization publishes the period in `dtp_tb_if.tck_period_ns` for the JTAG2AXI reference models
+|`dtp_tb_if.clk_stop` |`DtpTbIf.stop_clk()` and `resume_clk()` |`dtp_tb_if.stop_clk()` and `resume_clk()` |Holds `clk` low from its next falling edge until it clears, after which `clk` runs again at `clk_period_ns`. The tb_top loop keeps its timing with `clk` held low. On Verilator, `DtpTbIf` stops its `Clock` and runs a timer that fires once per period instead, because Verilator ends a run that has no pending event
 |`dtp_tb_if.sys_rst_n`, `por_rst_n` |base test bring-up through `DtpTbIf` |base test `bring_up()` through `dtp_tb_if`, in cycles of the randomized period |Scenarios re-sequence them through the TB interface, and the back-to-back reset legs time their deposits from its clock edges and CDC phase observables; tb_top counts assertions for the scoreboard
 |TRST |JTAG engine TAP-reset operation, and `assert_trst` / `release_trst` for a held level |`dtp_jtag_tap_reset_seq` (VIP TAP reset) and `dtp_jtag_trst_seq` (VIP TRST level) |Reset-family scenarios hold TRST through the JTAG VIP's TRST-level operation and sample the TAP state before the first TCK edge
 |`dtp_tb_if.test_en`, `scan_rst_n` |`DtpTbIf` handles the sequence deposits |`dtp_tb_if` members the sequence drives |0 and 1 except in the JTAG2AXI reset scenario, which sets `test_en` with both resets released and pulses `scan_rst_n` and `sys_rst_n` in test mode; tb_top counts `j2a_rst_n` assertions and each bridge's release edges
