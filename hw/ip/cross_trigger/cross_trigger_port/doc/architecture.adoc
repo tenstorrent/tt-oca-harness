@@ -237,6 +237,32 @@ illustrative, and the delays are not to scale.
 .CTP toggle timing
 image::toggle_timing_diagram.svg["Toggle mode: each accepted ct_src pulse inverts the sender's CT_Req_out and starts a hold; a pulse during the hold is discarded; the receiver gives one ct_dst pulse for each level change of its synchronized CT_Req_in",scaledwidth=90.0%]
 
+[[ctp-pad-controls]]
+==== Pad Controls
+
+<<ctp-pad-controls-table>> gives every pad control of an external CTP lane in
+each mode. The CTP registers each control, and each is 0 during reset. The
+controls marked "tied" are not CTP outputs: the Cross Trigger Network drives
+them to 0 in every mode. "Inverted" means inverted when `invert_i` is 1.
+
+[[ctp-pad-controls-table]]
+[cols="<18,<16,<22,<22,<22",options="header"]
+.CTP pad controls per mode
+|===
+|Pad |Control |Wire-OR |Point-to-point |Toggle
+
+|CT_Req_out |`dout_en` |stretched trigger pulse |1 |1
+|CT_Req_out |`dout` |`invert_i` |request level, inverted |toggle level, inverted
+|CT_Req_out |`din_en` |1 |0 |0
+|CT_Req_in |`din_en` |0 |1 |1
+|CT_Req_in |`dout`, `dout_en` |0 (tied) |0 (tied) |0 (tied)
+|CT_Ack_in |`din_en` |0 |1 |0
+|CT_Ack_in |`dout`, `dout_en` |0 (tied) |0 (tied) |0 (tied)
+|CT_Ack_out |`dout_en` |0 |1 |0
+|CT_Ack_out |`dout` |0 |acknowledge level, inverted |0
+|CT_Ack_out |`din_en` |0 (tied) |0 (tied) |0 (tied)
+|===
+
 ==== Synchronization and CDC Handling
 
 All GPIO input signals are asynchronous with respect to the CTP system clock and
