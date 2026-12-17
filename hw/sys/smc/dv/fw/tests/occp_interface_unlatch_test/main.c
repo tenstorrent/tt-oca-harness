@@ -131,14 +131,14 @@ static int send_random_invalid_for_unlatch(test_context_t *ctx) {
             break;
         }
     case 5: {
-        simputs("Injecting Address outside SRAM range (READ/WRITE)\n");
+        simputs("Injecting Address outside the OCCP-accessible range (READ/WRITE)\n");
         bool do_write = ((get_random_int() % 2) == 0);
         uint16_t len = do_write ? get_random_occp_write_size() : get_random_occp_read_size();
         uint64_t addr;
         if (is_secure_mode()) {
             uint8_t is_above = get_random_int() % 2;
             if (is_above) {
-                addr = (upper + (get_random_int() % 0x100) + 1) & ~3ULL;
+                addr = (OCCP_SRAM_END_ADDR + (get_random_int() % 0x100) + 1) & ~3ULL;
             } else {
                 addr = (base - (get_random_int() % 0x10000) - 1) & ~3ULL;
             }
