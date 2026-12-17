@@ -2671,7 +2671,7 @@ class sep_debug_master_target_matrix_test(sep_base_test):
         return live_rom, live_tcm
 
     async def _crypto_leg(self) -> None:
-        """Step 20a: debug-master accesses of every crypto-port target in one instance.
+        """Step 21: debug-master accesses of every crypto-port target in one instance.
 
         CHK-DBG-SBA-CRYPTO grades, for each read-write target, a debug-master
         write of a drawn word that the bench LSU master then reads back under the
@@ -2805,7 +2805,7 @@ class sep_debug_master_target_matrix_test(sep_base_test):
         await self._inst_close(0)
 
     async def _sba_info_leg(self) -> None:
-        """Step 21: debug-master read and write of six targets in one instance.
+        """Step 22: debug-master read and write of six targets in one instance.
 
         CHK-DBG-AXPROT grades the AR and AW beats of the instance.
         CHK-DBG-SBA-ISO grades both accesses of ISOLATED (HMAC in software
