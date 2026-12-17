@@ -132,6 +132,13 @@ class HealthyRecordTest(unittest.TestCase):
         self.assertLess(len(window), len(rec.tail) - 1)
 
 
+class ObserverTest(unittest.TestCase):
+    def test_base_observer_arguments_build_the_observer(self) -> None:
+        kwargs = fb.sep_rom_fatal_code_base.observer_kwargs
+        obs = fb.FatalObserver(None, set(), sample={}, **kwargs)
+        self.assertEqual(obs.watched, {fb.STALL_PORT: []})
+
+
 class DefectRecordTest(unittest.TestCase):
     def assertFails(self, chk: Chk, name: str) -> None:
         self.assertIn(name, chk.results, f"{name} was not graded")

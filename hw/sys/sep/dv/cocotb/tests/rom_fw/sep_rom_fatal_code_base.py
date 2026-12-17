@@ -64,7 +64,7 @@ from cocotb.triggers import ReadOnly, RisingEdge
 from cocotb.utils import get_sim_time
 from env import sep_rv32_asm as asm
 from env.sep_chk_log import SepChkLog
-from env.sep_rom_observer import Retire
+from env.sep_rom_observer import Retire, SepRomObserver
 from env.sep_rv32_trace_decode import (
     CSR_PMPCFG0,
     INSN_MRET,
@@ -403,7 +403,14 @@ def grade_fatal(
 # -- observation -----------------------------------------------------------------------------
 
 
-class FatalObserver(LedgerObserver):
+class _PortWatch(SepRomObserver):
+    """Takes the port watch as ``ports``, since LedgerObserver's ``watch`` is its PC set."""
+
+    def __init__(self, test, *, ports: tuple[str, ...] = (), **kwargs) -> None:
+        super().__init__(test, watch=ports, **kwargs)
+
+
+class FatalObserver(LedgerObserver, _PortWatch):
     """LedgerObserver that also keeps the park and every retirement outside the Boot ROM.
 
     ``tail`` holds every retirement from the first store to cold_scratch[0] on, up to TAIL_CAP;
@@ -615,7 +622,7 @@ class sep_rom_fatal_code_base(sep_rom_gate_ledger_base):
     code: int = 0
     item5: str = ITEM5_ALWAYS
     max_run_cycles = 8_000_000
-    observer_kwargs = {**sep_rom_gate_ledger_base.observer_kwargs, "watch": (STALL_PORT,)}
+    observer_kwargs = {**sep_rom_gate_ledger_base.observer_kwargs, "ports": (STALL_PORT,)}
 
     # -- hooks a leaf or a control overrides -----------------------------------------------
 
