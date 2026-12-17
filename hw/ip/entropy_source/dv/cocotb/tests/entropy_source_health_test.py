@@ -177,6 +177,26 @@ async def test_3_5_2_repeated_failure_recovery_cycles(dut):
 
 
 @cocotb.test()
+async def test_3_5_3_clear_restarts_counts(dut):
+    await _start(dut, "health_clear")
+    dut.health_enable.value = 0b111
+    for value in (0xAAAAAAAA, 0x55555555, 0xFFFFFFFF, 0xFFFFFFFF):
+        await _word(dut, value)
+    assert int(dut.health_repetition_count.value) == 3
+    assert int(dut.health_apt_hi_count.value) == 3
+    assert int(dut.health_markov_01_count.value) > 0
+    dut.health_clear.value = 1
+    await RisingEdge(dut.clk)
+    await FallingEdge(dut.clk)
+    dut.health_clear.value = 0
+    assert int(dut.health_repetition_count.value) == 1
+    assert int(dut.health_apt_hi_count.value) == 0
+    assert int(dut.health_markov_01_count.value) == 0
+    assert int(dut.health_status.value) == 0
+    assert int(dut.health_count_error.value) == 0
+
+
+@cocotb.test()
 async def test_3_6_1_health_intr_test_injection(dut):
     tb = await _start(dut, "health_interrupt")
     await tb.seq.write(reg.INTR_ENABLE_REG_ADDR, 1)

@@ -10,6 +10,18 @@ minor release it updates.
 
 ## [Unreleased]
 
+### Fixed
+
+- A `CTRL.MODULE_ENABLE` clear and set with health testing enabled did not
+  restart entropy source startup health testing. The shared window counter, the
+  health-test counts and the latched mid-window failure carried over from before
+  the clear, so `MAIN_SM_STATUS.BOOT_PHASE_DONE` set, and entropy was released,
+  after less than one window of samples taken after the set. The 0-to-1
+  transition now clears them, and `BOOT_PHASE_DONE` needs one complete passing
+  window after it. `REPETITION_TEST_COUNT`, `APT_PATTERN_COUNT_1BIT`,
+  `APT_PATTERN_COUNT_2BIT` and `MARKOV_TEST_COUNTS_0` restart from their
+  cleared values at the transition (#4486).
+
 ## [0.8.0] - 2026-12-15 (Beta)
 
 ### Added

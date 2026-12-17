@@ -339,6 +339,7 @@ module entropy_source
         .health_test_markov_prob_10_threshold_i (
             reg_out.MARKOV_TEST_PROB_THRESHOLDS.PROB_10_THRESHOLD.value),
         .health_test_window_size_i              (reg_out.HEALTH_TEST_WINDOW_SIZE.SIZE.value),
+        .health_test_clear_i                    (health_test_clr),
 
         // Individual generator health status outputs
         .generator_0_test_status_o              (generator_0_test_status),
@@ -405,6 +406,7 @@ module entropy_source
         // so the stopped clock alone does not silence them.
         .enable_i                     (reg_out.HEALTH_TEST_CTRL.ENABLE.value &
                                        {3{health_test_enable}}),
+        .clear_i                      (health_test_clr),
         .repetition_limit_i           (reg_out.HEALTH_TEST_CTRL.REPETITION_LIMIT.value),
         .proportion_limit_1bit_i      (reg_out.APT_PROPORTION_1BIT.LIMIT.value),
         .proportion_limit_lo_i        (reg_out.APT_PROPORTION_LO.LIMIT.value),
@@ -1015,9 +1017,10 @@ module entropy_source
     always_ff @(posedge clk_i or negedge rst_ni) begin
         if (!rst_ni) begin
             ht_fail_sticky_q <= 1'b0;
-        end else if (window_wrap_pulse) begin
-            // Sampled this cycle by ht_fail_pulse, which also counts a failure
-            // on the wrap cycle itself, so the next window starts clean.
+        end else if (health_test_clr || window_wrap_pulse) begin
+            // A wrap is sampled this cycle by ht_fail_pulse, which also counts a
+            // failure on the wrap cycle itself. The window that a wrap or the
+            // enable pulse starts begins clean.
             ht_fail_sticky_q <= 1'b0;
         end else if (health_test_enable && (|health_status)) begin
             ht_fail_sticky_q <= 1'b1;
