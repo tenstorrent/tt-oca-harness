@@ -104,7 +104,18 @@ Checkers:
                SEP_IRQ_STATUS as four outstanding reads with RREADY held:
                every response OKAY, every read the written value or the empty
                golden, aggregator [14] 0
-  CTRL-MBX-BP-SHAPE for every profiled call of the three legs above, the
+  CHK-MBX-BP-ORDER on m_axi, a register access and then a FIFO access
+               outstanding together, the response held: SEP_WRITE_SEPARATOR
+               then SEP_WRITE_DATA with BREADY held give two OKAY B beats and
+               exactly one inbound word, which carries the separator; SEP_STATUS
+               then SEP_READ_DATA (empty, SEP_CTRL 0) with RREADY held give two
+               R beats, OKAY with the STATUS golden and then SLVERR with data 0.
+               The register block answers later than the FIFO path, so a DUT
+               that lets the FIFO write answer while the register B waits
+               loses a B and fails. The SEP fabric takes the register R at once
+               and passes the FIFO read on later, so the two R beats do not
+               meet at the mailbox; SepROnePath_A in km_mailbox.sv checks that
+  CTRL-MBX-BP-SHAPE for every profiled call of the four legs above, the
                m_axi ports show the accesses outstanding together (two or
                more for a concurrent call) and the response held with its
                valid at 1 and its ready at 0 for at least one clock
@@ -163,11 +174,11 @@ Checkers:
                the fill on its unstrobed lanes
 
 Shards (``env/sep_shard.py``): without ``+sep_shard`` the leaf runs every leg.
-``+sep_shard=1`` runs every leg except the register-write backpressure leg and
-requires every check except CHK-MBX-BP-REG. ``+sep_shard=2`` runs the idle check
-and the register-write backpressure leg only, from the reset state, and requires
-CHK-HELD, CHK-IDLE and CHK-MBX-BP-REG. The two shards together require every
-check of the leaf.
+``+sep_shard=1`` runs every leg except the register-write and order backpressure
+legs and requires every check except CHK-MBX-BP-REG and CHK-MBX-BP-ORDER.
+``+sep_shard=2`` runs the idle check and those two legs only, from the reset
+state, and requires CHK-HELD, CHK-IDLE, CHK-MBX-BP-REG and CHK-MBX-BP-ORDER. The
+two shards together require every check of the leaf.
 
 Logged only: which of OKAY and SLVERR the SEP_READ_DATA write answers
 (OBS-MBX-RDATA-WR), the
@@ -185,8 +196,9 @@ extra FIFO writes (the first three cover all three orders), each AW/W gap
 (1..4 clocks) and BREADY hold (32 + 8..24 clocks), the pair hold (32 +
 16..32), the RREADY hold (32 + 8..24), the register-write order and gap, the
 SEP_CTRL response bits and SEP_IRQ_ENABLE sticky-source bits written (two
-different values each), and the data of the SEP_READ_DATA write and the
-sub-word accesses. Each hold counts from the start of the call, so its first
+different values each), the data of the SEP_READ_DATA write and the
+sub-word accesses, and the data word of the order leg, which reuses the pair
+hold and the RREADY hold. Each hold counts from the start of the call, so its first
 32 clocks cover the arrival of the response.
 
 Not covered:
@@ -388,6 +400,7 @@ class SepKmMboxProtoCfg:
         self.bp_en = (en0, bp.choice([v for v in range(1, 8) if v != en0]))
         self.rdata_wr = bp.getrandbits(32)
         self.subword = tuple(bp.getrandbits(16) for _ in _SUBWORD)
+        self.bp_order_word = bp.getrandbits(32)
 
     def summary(self) -> str:
         return (
@@ -429,15 +442,17 @@ class sep_km_mailbox_protocol_rand_test(sep_base_test):
             "CHK-MBX-BP-FIFO",
             "CHK-MBX-BP-RD",
             "CHK-MBX-BP-REG",
+            "CHK-MBX-BP-ORDER",
             "CHK-MBX-RDATA-WR",
             "CHK-MBX-WSTRB",
             "CHK-MBX-SUBWORD-FILL",
         )
+        shard2_only = ("CHK-MBX-BP-REG", "CHK-MBX-BP-ORDER")
         shard = sep_shard(
             self,
             {
-                1: tuple(c for c in self.required_evidence if c != "CHK-MBX-BP-REG"),
-                2: ("CHK-HELD", "CHK-IDLE", "CHK-MBX-BP-REG"),
+                1: tuple(c for c in self.required_evidence if c not in shard2_only),
+                2: ("CHK-HELD", "CHK-IDLE", *shard2_only),
             },
         )
 
@@ -467,6 +482,7 @@ class sep_km_mailbox_protocol_rand_test(sep_base_test):
                 await self._chk_bp_read(cfg)
             if shard != 1:
                 await self._chk_bp_reg(cfg)
+                await self._chk_bp_order(cfg)
         if shard != 2:
             await self._chk_rdata_wr(cfg)
             await self._chk_wstrb()
@@ -1059,6 +1075,69 @@ class sep_km_mailbox_protocol_rand_test(sep_base_test):
         )
         await self.mb.write_ctrl(0)
         await self.mb.write_irq_enable(0)
+
+    async def _chk_bp_order(self, cfg: SepKmMboxProtoCfg) -> None:
+        # Pre-state from _chk_bp_reg: both FIFOs empty, SEP_CTRL 0 (an empty
+        # read answers SLVERR) and SEP_WRITE_SEPARATOR 0. Each pair issues a
+        # register access and then a FIFO access on one AXI ID, so the FIFO
+        # access reaches the mailbox while the register block still owes its
+        # response on the B or R channel that both paths share.
+        word = cfg.bp_order_word
+        wr = await self.bp.concurrent(
+            [
+                MboxAccess(KM_MBOX_WRITE_SEPARATOR, _WSEP_ARMED),
+                MboxAccess(KM_MBOX_WRITE_DATA, word),
+            ],
+            profile_for("same", 0, b_ready=cfg.bp_b_hold),
+        )
+        self._ctrl_shape("BP-ORDER write pair", out=2, held="b", hold=cfg.bp_b_hold)
+        status_wr = await self.mb.read_status()
+        head = self.rd_known(cocotb.top.km_infifo_head_o)
+        wsep = await self.mb._rd32(KM_MBOX_WRITE_SEPARATOR)
+        rd = await self.bp.concurrent(
+            [MboxAccess(KM_MBOX_STATUS), MboxAccess(KM_MBOX_READ_DATA)],
+            profile_for("same", 0, r_ready=cfg.bp_r_hold),
+        )
+        self._ctrl_shape("BP-ORDER read pair", out=2, held="r", hold=cfg.bp_r_hold)
+        status_rd = await self.mb.read_status()
+        got_b = [(r.resp, r.timed_out) for r in wr]
+        got_r = [(r.resp, r.timed_out, hex(r.data)) for r in rd]
+        exp_status = _pack_status(inbound_depth=1)
+        exp_head = (1 << 32) | word
+        exp_r = [(RESP_OKAY, False, hex(exp_status)), (RESP_SLVERR, False, hex(0))]
+        exp_status_rd = _pack_status(inbound_depth=1, outbound_underflow=1)
+        ok = (
+            got_b == [(RESP_OKAY, False)] * 2
+            and status_wr == exp_status
+            and head == exp_head
+            and wsep == _WSEP_RESET
+            and got_r == exp_r
+            and status_rd == exp_status_rd
+        )
+        assert ok, (
+            f"CHK-MBX-BP-ORDER FAIL: SEP_WRITE_SEPARATOR then SEP_WRITE_DATA with BREADY held "
+            f"{cfg.bp_b_hold}: B (resp, timed_out) {got_b}, expected two OKAY; SEP_STATUS "
+            f"0x{status_wr:08x} (expected 0x{exp_status:08x}, inbound_depth 1); inbound head "
+            f"0x{head:09x} (expected 0x{exp_head:09x}, separator set); SEP_WRITE_SEPARATOR "
+            f"0x{wsep:08x} (expected 0x{_WSEP_RESET:08x}). SEP_STATUS then SEP_READ_DATA with "
+            f"RREADY held {cfg.bp_r_hold}: R (resp, timed_out, data) {got_r}, expected {exp_r}; "
+            f"SEP_STATUS 0x{status_rd:08x} (expected 0x{exp_status_rd:08x})"
+        )
+        self.logger.info(
+            "CHK-MBX-BP-ORDER PASS: SEP_WRITE_SEPARATOR then SEP_WRITE_DATA outstanding with "
+            "BREADY held %d: two OKAY B beats, inbound_depth 1, head word 0x%09x (separator "
+            "set); SEP_STATUS then empty SEP_READ_DATA outstanding with RREADY held %d: R "
+            "beats OKAY 0x%08x then SLVERR 0x0",
+            cfg.bp_b_hold,
+            head,
+            cfg.bp_r_hold,
+            rd[0].data,
+        )
+        await self._flush("CHK-MBX-BP-ORDER teardown")
+        await self.mb.write_status(1 << KM_STATUS_OUTBOUND_UNDERFLOW)
+        await self.mb.write_irq_status(1 << KM_IRQ_OUTBOUND_UNDERFLOW)
+        await self._expect_status("CHK-MBX-BP-ORDER FAIL", inbound_depth=0)
+        await self._expect_irq("CHK-MBX-BP-ORDER FAIL", inbound_depth=0)
 
     async def _chk_rdata_wr(self, cfg: SepKmMboxProtoCfg) -> None:
         # SEP_READ_DATA is sw=r (km_mailbox_sep.rdl). No register text states
