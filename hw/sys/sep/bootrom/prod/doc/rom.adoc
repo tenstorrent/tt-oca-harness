@@ -1067,7 +1067,7 @@ literal CSR values.
 |1 |DCCM |`0xC0040000` |128 KiB |RW- |`0x30013FFF` |runtime data, stack, `bl0_state`
 |2 |Unused | | | | |
 |3 |SEP SRAM |`0x10000000` |256 KiB |RW- |`0x04007FFF` |manifest/payload staging; changed to
-RWX at hand-off when `BL1_SRAM_EXEC_ENABLE` permits and BL1 targets SRAM
+RWX at hand-off when BL1 targets SRAM (`BL1_SRAM_EXEC_ENABLE` permits it) or a fault leaves the entry record outside ICCM
 |4 |Peripherals |`0x10800000` |4 MiB |RW- |`0x0427FFFF` |DMA, scratch, crypto, lifecycle,
 efuse, SPI hosts
 |5 |ICCM |`0xC0000000` |256 KiB |RW- |`0x30007FFF` |changed to RWX at hand-off when BL1
@@ -2913,20 +2913,20 @@ are ROM-private DCCM state: they are not part of `bl0_state` and BL1 does not re
      at the first fetch. Both backstops halt through the trap handler under SEP-ROM-CPU-070,
      not with `0xF004`. The record-pair term of item 4 of <<sec:handoff_jump>> works the same
      way for an entry record that disagrees with its complement word at the jump, such as one
-     changed after the self-check.
+     changed after the self-check, apart from the record values excluded below.
 * The secure-boot decision reaches the self-check only through the CRYPTO stamp; the
   self-check neither reads nor branches on `bl0_state.secure_boot`.
 * The ledger adds no accept path of its own: a fault in the ledger or the self-check alone
   can only cause a false halt. It detects a single fault that skips or bypasses a gate. A
   second fault on the self-check is outside what it covers.
-* The BL1 entry record and its checks add no accept path either. A fault on either
-  derivation, or on a record word before the self-check, leaves a pair that disagrees and
-  halts with `0xF004` at the first entry check. A record word changed after the self-check
-  disagrees at the jump, and item 4 of <<sec:handoff_jump>> moves `mepc` 2 GiB from the
-  loaded value. A fault on a register that carries the loaded record value, or the folded
-  value, between the record load and the `mepc` write is outside what these checks cover, as
-  is a changed record value whose folded value lies in SEP SRAM or the Boot ROM
-  (`0x9000_0000` to `0x9004_FFFF`).
+* The BL1 entry record and its checks add no accept path either. A fault on either derivation
+  that its parse still accepts, or on a record word before the self-check, leaves a pair that
+  disagrees and halts with `0xF004` at the first entry check; one a parse rejects halts with
+  its error code. A record word changed after the self-check disagrees at the jump, and item 4
+  of <<sec:handoff_jump>> moves `mepc` 2 GiB from the loaded value. Outside what these checks
+  cover are a fault on a register that carries the loaded or folded value between the record
+  load and the `mepc` write, and an entry record changed after the self-check to a value in
+  `0x9000_0000` to `0x9004_FFFF`, whose folded value lies in SEP SRAM or the Boot ROM.
 * The [S28] canary check (SEP-ROM-HOFF-010) and the stack-top check (SEP-ROM-HOFF-020) are
   not part of this self-check: both complete at [S28], before [S29] starts.
 
@@ -2988,8 +2988,8 @@ integrity-checks the block via these.
    the released rule, ICCM (entry 5 of <<tbl:pmp_regions>>) when the value lies in ICCM, else
    SEP SRAM (entry 3), and is the entry of item 4. On a build without
    `BL1_SRAM_EXEC_ENABLE`, a value outside ICCM comes only from a fault after the self-check;
-   the release then opens SEP SRAM, and the record-pair term of item 4 moves the first fetch
-   2 GiB from that value.
+   the release then opens SEP SRAM, and item 4 moves the first fetch 2 GiB from that value,
+   out of every executable region unless it lies in `0x9000_0000` to `0x9004_FFFF`.
 4. Control transfers to `load_addr + entry_point` (SEP-ROM-MAN-050/-060) with the self-check
    token and the entry record pair folded in: `mepc` receives `v XOR s`, where `v` is the
    entry record value loaded once in item 3, and `s` is `0x8000_0000` when the token differs
@@ -3019,7 +3019,7 @@ MANIFEST, CRYPTO, HASH, FUSELOCK
 (gate_ok bit set, gate_inv bit cleared);
 :derive BL1 entry twice: located TOC entry,
 then a second TOC parse;
-:record entry = first, entry_inv = ~second;
+:record entry = first, entry_inv = NOT second;
 :copy BL1 image to TOC load_addr;
 :checks list, each with its own pass constant:
 1. gate_ok/gate_inv match expected pair (a)
@@ -3028,8 +3028,8 @@ then a second TOC parse;
 4. manifest locus (b) - independent
 5. fuse locks (a)
 6. fuse locks (b) - independent
-7. entry == ~entry_inv (a)
-8. entry == ~entry_inv (b) - independent;
+7. entry == NOT entry_inv (a)
+8. entry == NOT entry_inv (b) - independent;
 while (for each check, fail-fast)
   if (return == its pass constant ?) then (yes)
     :token += return;
@@ -3059,7 +3059,7 @@ else (yes)
   :release PMP fence for the region holding v
   (ICCM if v is in ICCM, else SEP SRAM);
   :mepc <- v XOR skew (0 for the expected token
-  and v == ~entry_inv, else 0x8000_0000),
+  and v == NOT entry_inv, else 0x8000_0000),
   fence.i, fence, mret;
   :BL1 executing;<<#e6f0f8>>
   detach

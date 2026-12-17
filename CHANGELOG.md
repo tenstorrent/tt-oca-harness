@@ -19,7 +19,8 @@ minor release it updates.
   runs eight checks and its expected token changes. The jump loads the record
   once, releases the PMP rule of the region that holds it, and folds a
   disagreeing pair into the BL1 jump address with the token, so a record changed
-  after the self-check faults on the first BL1 fetch (#4136).
+  after the self-check faults on the first BL1 fetch unless it is changed to a
+  value in 0x9000_0000-0x9004_FFFF (#4136).
 
 ### Fixed
 

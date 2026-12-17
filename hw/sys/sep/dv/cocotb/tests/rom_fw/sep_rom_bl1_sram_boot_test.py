@@ -17,9 +17,10 @@ rom.adoc:
   <<tbl:pmp_regions>>) when the value lies in ICCM, else SEP SRAM (entry 3), and is the entry
   of item 4." Item 4: "Control transfers to `load_addr + entry_point` (SEP-ROM-MAN-050/-060)".
 
-The ROM stages the manifest body at the base of SEP SRAM and the payload directly after it,
-8-byte aligned (oca_boot.c); a BL1 range that overlapped that span would overwrite the staged
-TOC it is copied from, so the placement check also requires the two to be disjoint.
+Payload Staging and Image Placement: "The manifest body is loaded to the base of SEP SRAM; the
+payload is staged at `payload_offset` from it". A BL1 range that overlapped that span would
+overwrite the staged TOC it is copied from, so the placement check also requires the two to be
+disjoint.
 
 Checks: CHK-PLACEMENT (the decoded TOC places BL1's load range inside SEP SRAM and disjoint
 from the staged manifest and payload), CHK-CONSOLE (one BL1_DST=SRAM, no BL1_DST=ICCM and one
@@ -48,6 +49,16 @@ from rom_fw.sep_rom_bl1_entry_base import (
 from rom_fw.sep_rom_gate_withheld_base import SECURE_FLASH_IMAGE
 
 
+def staged_payload_end(buf: bytearray) -> int:
+    """SEP SRAM address just past the staged payload, which sits at payload_offset from the base."""
+    return (
+        SRAM_BASE
+        + pm.payload_base(buf, SLOT)
+        - mm.slot_base(SLOT)
+        + pm.manifest_payload_length(buf, SLOT)
+    )
+
+
 @pyuvm.test()
 class sep_rom_bl1_sram_boot_test(sep_rom_bl1_entry_base):
     flash_image = SECURE_FLASH_IMAGE
@@ -61,8 +72,7 @@ class sep_rom_bl1_sram_boot_test(sep_rom_bl1_entry_base):
     def grade(self, obs, chk) -> None:
         bl1 = self.bl1
         chk.info("TOC-ENTRY", entry=hx(bl1.entry), toc=bl1.describe())
-        body = mm.manifest_length(bl1.buf, SLOT)
-        staged_end = SRAM_BASE + ((body + 7) & ~7) + pm.manifest_payload_length(bl1.buf, SLOT)
+        staged_end = staged_payload_end(bl1.buf)
         lo, hi = bl1.load_addr, bl1.load_addr + bl1.length
         chk.ok(
             "PLACEMENT",

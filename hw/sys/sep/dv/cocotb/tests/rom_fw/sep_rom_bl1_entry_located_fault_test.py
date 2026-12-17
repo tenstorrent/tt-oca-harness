@@ -8,8 +8,9 @@ bl1_locate call and before the copy, becomes an addi of entry_point plus the del
 derivation parses the TOC again, so the entry record holds the TOC entry plus the delta while
 the complement word holds the complement of the TOC entry.
 
-rom.adoc, SEP-ROM-HOFF-050: "A fault on either derivation, or on a record word before the
-self-check, leaves a pair that disagrees and halts with `0xF004` at the first entry check."
+rom.adoc, SEP-ROM-HOFF-050: "A fault on either derivation that its parse still accepts, or on a
+record word before the self-check, leaves a pair that disagrees and halts with `0xF004` at the
+first entry check"
 
 The record pair is read from DCCM when the self-check starts. On a ROM without the record both
 readback checks fail with "no entry record in the image" and the leaf goes on to its outcome

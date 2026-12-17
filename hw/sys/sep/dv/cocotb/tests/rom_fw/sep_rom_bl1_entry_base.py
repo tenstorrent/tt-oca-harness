@@ -24,8 +24,9 @@ rom.adoc, Release and Jump ([S29]) and Pre-Hand-off Self-Check (Gate Ledger):
   combined with OR, not XOR, so two wrong terms cannot cancel."
 
 The TOC entry is `load_addr + entry_point` of the BL1 entry of the staged payload the run
-loads (+sep_smc_mem_hex), decoded here after any re-seal; never a ROM print or the ROM's
-record. Fault sites come from the loaded image (sep_rom_gate_ledger_base).
+loads (+sep_smc_mem_hex, or the flash image a leaf re-seals), decoded here after any re-seal;
+never a ROM print or the ROM's record. Fault sites come from the loaded image
+(sep_rom_gate_ledger_base).
 
 A delta is one bit that is 0 in the TOC entry, keeps the target 4-byte aligned inside BL1's
 `.text`, lands on an instruction of the staged BL1 that decodes as LUI, AUIPC, OP-IMM or OP,
@@ -50,6 +51,7 @@ from env.sep_rv32_trace_decode import (
     OP_JALR,
     OP_LOAD,
     OP_LUI,
+    OP_OP,
     OP_OP_IMM,
     PMPCFG_X,
     decode_csr,
@@ -88,7 +90,6 @@ SRAM_SIZE = sym("SEP_SRAM_MEM_SIZE")
 ICCM_BASE = sym("SEP_ICCM_MEM_BASE_ADDR")
 # tbl:pmp_regions: entry 3 is SEP SRAM, entry 5 is ICCM.
 PMP_RULE = {SRAM_BASE: 3, ICCM_BASE: 5}
-OP_OP = 0x33
 DELTA_OPCODES = (OP_LUI, OP_AUIPC, OP_OP_IMM, OP_OP)
 BL1_SYM = mm._SEP_ROOT / "dv" / "fw" / "tests" / "bl1_pass_test" / "build" / "bl1_pass_test.sym"
 NO_RECORD = "no entry record in the image"
@@ -101,7 +102,7 @@ def hx(v: int | None) -> str:
 
 @dataclass(frozen=True)
 class StagedBl1:
-    """The BL1 TOC entry of a staged SMC image, indexed from SMC_SRAM_BASE."""
+    """The BL1 TOC entry of a staged image buffer laid out from its manifest slot base."""
 
     buf: bytearray
     load_addr: int
