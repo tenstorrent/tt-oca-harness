@@ -810,13 +810,16 @@ class IsoSlvLog:
                         code = (codes >> (2 * x)) & 3 if codes >= 0 else -1
                         axi_id = None
                         if x == ID_STAGE:
-                            ids = d.iso_abr_host_id_probe_o.value
-                            if not ids.is_resolvable:
+                            bits = str(d.iso_abr_host_id_probe_o.value)
+                            field = bits[
+                                len(bits) - id_lsb[ch] - ID_STAGE_W : len(bits) - id_lsb[ch]
+                            ]
+                            if not set(field) <= {"0", "1"}:
                                 raise AssertionError(
-                                    f"iso_abr_host_id_probe_o is X/Z on a {ch} handshake "
-                                    f"at clock {self.clk}"
+                                    f"iso_abr_host_id_probe_o {ch} ID field is {field} on a "
+                                    f"{ch} handshake at clock {self.clk}"
                                 )
-                            axi_id = (int(ids) >> id_lsb[ch]) & ((1 << ID_STAGE_W) - 1)
+                            axi_id = int(field, 2)
                         self.ev.append((self.clk, ch, x, code, axi_id))
             if self.km_on:
                 kv, kr = d.km_key_aw_valid_o.value, d.km_key_aw_ready_o.value
