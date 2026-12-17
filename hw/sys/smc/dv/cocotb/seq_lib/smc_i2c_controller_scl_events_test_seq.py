@@ -27,7 +27,11 @@ on where it is:
 Two further legs use the same hold: one long enough to expire `TIMEOUT_CTRL`
 in bus mode, which halts the controller with `CONTROLLER_EVENTS.BUS_TIMEOUT`,
 and one during the setup of a repeated START that disables the controller
-while the restart it was about to issue is still pending.
+while the restart it was about to issue is still pending, which the controller
+then ends with a STOP of its own instead. A last leg clears the enable
+mid-write and pulls SCL low as the STOP that clear makes is set up, so the
+STOP fails as arbitration loss; the next transfer must then run once, ending
+in one STOP with its last entry popped.
 
 Every point is placed by counting edges on the pads -- the START, the Nth SCL
 rise or the fall after it, or the STOP -- so each lands in the same state on
@@ -44,6 +48,7 @@ from cocotb.triggers import ClockCycles, Timer
 from .smc_addr_map import I2C_CG_EN, smc_indexed_addr
 from .smc_csr_seq_utils import ALL_ONES_WORD, TOP_BYTE_LANE, SmcCsrSeq
 from .smc_i2c_field_masks import (
+    I2C_HOST_FIFO_STATUS_FMTLVL_BM,
     I2C_TIMEOUT_CTRL_EN,
     I2C_TIMEOUT_MODE_BUS,
 )
@@ -88,7 +93,9 @@ READ_PATTERN = bytes((0x61, 0x62))
 
 I2C0_INTR_STATE = smc_indexed_addr("SMC_TOP_SMC_I2C_WRAP_I2C_INTR_STATE_BASE_ADDR", 0)
 I2C0_TIMEOUT_CTRL = smc_indexed_addr("SMC_TOP_SMC_I2C_WRAP_I2C_TIMEOUT_CTRL_BASE_ADDR", 0)
+I2C0_HOST_FIFO_STATUS = smc_indexed_addr("SMC_TOP_SMC_I2C_WRAP_I2C_HOST_FIFO_STATUS_BASE_ADDR", 0)
 INTR_SCL_INTERFERENCE = _i2c_u32("I2C__INTR_STATE__SCL_INTERFERENCE_bm")
+INTR_CMD_COMPLETE = _i2c_u32("I2C__INTR_STATE__CMD_COMPLETE_bm")
 EVENTS_ARBITRATION_LOST = _i2c_u32("I2C__CONTROLLER_EVENTS__ARBITRATION_LOST_bm")
 EVENTS_BUS_TIMEOUT = _i2c_u32("I2C__CONTROLLER_EVENTS__BUS_TIMEOUT_bm")
 
@@ -127,6 +134,9 @@ LEGS = (
 #: it: several times the limit.
 BUS_TIMEOUT_CYCLES = 200
 BUS_TIMEOUT_HOLD_NS = 10_000
+#: Controller clock cycles after the transfer that follows an aborted STOP, in
+#: which a second copy of its frame would have finished.
+SECOND_FRAME_CYCLES = 2000
 
 EDGE_WAIT_CYCLES = 200_000
 POLL_CYCLES = 100
@@ -390,8 +400,10 @@ class smc_i2c_controller_scl_events_test_seq(SmcCsrSeq):
         """Disable the controller while the restart it was about to issue is pending."""
         name = "PENDING_RESTART"
         await self._enable_host(name)
+        await self.csr_write(f"{name}_CMDC_CLR", I2C0_INTR_STATE, INTR_CMD_COMPLETE)
         self.slave.write_mem(OFFSET, READ_PATTERN)
         starts = self.slave.starts
+        stops = self.slave.stops
 
         async def disable() -> None:
             await self.csr_write(f"{name}_DISABLE_MID", I2C0_CTRL, 0)
@@ -403,9 +415,74 @@ class smc_i2c_controller_scl_events_test_seq(SmcCsrSeq):
         await injector
         await self._wait_hostidle(name)
         await ClockCycles(cocotb.top.clk_smc_i, 2000)
+        intr = await self.csr_read(f"{name}_INTR_END", I2C0_INTR_STATE)
         assert self.slave.starts == starts + 1, (
             f"{name}: the target saw {self.slave.starts - starts} starts; the controller was "
             f"disabled while its repeated START was still pending, so it must not issue it"
+        )
+        assert self.slave.stops == stops + 1 and intr & INTR_CMD_COMPLETE, (
+            f"{name}: the target saw {self.slave.stops - stops} STOPs and INTR_STATE reads "
+            f"0x{intr:08x}; the controller ends the transaction it abandoned the repeated START "
+            f"in with one STOP of its own, which raises CMD_COMPLETE"
+        )
+
+    async def _disable_stop_abort_leg(self) -> None:
+        """Abort the STOP a disable makes, then require the next transfer to run exactly once."""
+        name = "DISABLE_STOP_ABORT"
+        await self._enable_host(name)
+        self.slave.write_mem(0x20, b"\x00")
+
+        async def clear_mid_offset() -> None:
+            await self._wait_start(name)
+            await self._wait_rises(name, 13)
+            await self.csr_write(f"{name}_DISABLE_MID", I2C0_CTRL, 0)
+
+        clearer = cocotb.start_soon(clear_mid_offset())
+        injector = cocotb.start_soon(self._inject(name, "rise", 19, 15, "scl", PULL_NS))
+        for index, word in enumerate(
+            (
+                _fdata(EEPROM_ADDR << 1, I2C_FDATA_START),
+                _fdata(0x10),
+                _fdata(0x11),
+                _fdata(0x22, I2C_FDATA_STOP),
+            )
+        ):
+            await self.csr_write(f"{name}_FDATA{index}", I2C0_FDATA, word)
+        await clearer
+        await injector
+        await self._wait_flag(
+            name,
+            I2C0_CONTROLLER_EVENTS,
+            EVENTS_ARBITRATION_LOST,
+            "CONTROLLER_EVENTS.ARBITRATION_LOST",
+        )
+        await self._recover_bus(name)
+        await self.csr_write(f"{name}_FMTRST", I2C0_FIFO_CTRL, I2C_FIFO_CTRL_RXRST_FMTRST)
+        await self.csr_write(
+            f"{name}_EVENTS_CLR", I2C0_CONTROLLER_EVENTS, I2C_CONTROLLER_EVENTS_ALL
+        )
+        starts, stops = self.slave.starts, self.slave.stops
+        await self.csr_write(f"{name}_ENABLEHOST", I2C0_CTRL, I2C_CTRL_ENABLEHOST)
+        for index, word in enumerate(
+            (
+                _fdata(EEPROM_ADDR << 1, I2C_FDATA_START),
+                _fdata(0x20),
+                _fdata(0x5A, I2C_FDATA_STOP),
+            )
+        ):
+            await self.csr_write(f"{name}_NEXT_FDATA{index}", I2C0_FDATA, word)
+        await self._wait_hostidle(name)
+        await ClockCycles(cocotb.top.clk_periph_i, SECOND_FRAME_CYCLES)
+        fmt_level = (
+            await self.csr_read(f"{name}_FIFO_STATUS", I2C0_HOST_FIFO_STATUS)
+        ) & I2C_HOST_FIFO_STATUS_FMTLVL_BM
+        held = self.slave.read_mem(0x20, 1)
+        await self.csr_write(f"{name}_OFF", I2C0_CTRL, 0)
+        got = (self.slave.starts - starts, self.slave.stops - stops, held, fmt_level)
+        assert got == (1, 1, b"\x5a", 0), (
+            f"{name}: the transfer after the aborted STOP gave the target {got[0]} STARTs and "
+            f"{got[1]} STOPs, left {got[2].hex()} at 0x20 and FMTLVL={got[3]}; it runs once, "
+            f"ending in one STOP that pops its last entry"
         )
 
     async def body(self) -> None:
@@ -421,6 +498,7 @@ class smc_i2c_controller_scl_events_test_seq(SmcCsrSeq):
             await self._run_leg(leg)
         await self._bus_timeout_leg()
         await self._pending_restart_leg()
+        await self._disable_stop_abort_leg()
 
         by = {
             k: [n for n, o in self.outcomes.items() if o == k] for k in set(self.outcomes.values())
@@ -453,5 +531,14 @@ class smc_i2c_controller_scl_events_test_seq(SmcCsrSeq):
         )
         cocotb.log.info(
             "CHK-I2C-CTRL-PENDING-RESTART: the controller was disabled while held in the setup "
-            "of a repeated START, and returned to idle without issuing it"
+            "of a repeated START, and returned to idle without issuing it, after a STOP of its "
+            "own that raised INTR_STATE.CMD_COMPLETE"
+        )
+        cocotb.log.info(
+            "CHK-I2C-CTRL-DISABLE-STOP-ABORT: CTRL.ENABLEHOST cleared mid-write, and SCL pulled "
+            "low as the STOP that clear made was set up, raised "
+            "CONTROLLER_EVENTS.ARBITRATION_LOST; after a bus recovery, FMTRST and the event "
+            "cleared, the next write ran once with one STOP, its data landed and FMTLVL read 0 "
+            "%d controller cycles later",
+            SECOND_FRAME_CYCLES,
         )
