@@ -146,8 +146,8 @@
 |`gpio_interrupt_o` |`logic` |Output |`[NumGpioWraps-1:0]` |Raw GPIO interrupt vector from the padring, one bit per GPIO wrap (bonded + unbonded). Passed through from SMC. Software reads GPIO status registers to identify the interrupt source. |SMC → external consumers |N/A, leave floating if unused
 |`uart_interrupt_o` |`logic` |Output |`[NumUart-1:0]` |Raw UART interrupt outputs, one bit per UART instance, in the peripheral clock domain. Passed through from SMC. |SMC → external consumers |N/A, leave floating if unused
 
-|`smc_rom_intf_req_o` |`rom_req_t` |Output |- |SMC ROM memory interface request. |Boot ROM |N/A
-|`smc_rom_intf_rsp_i` |`rom_rsp_t` |Input |- |SMC ROM memory interface response. |Boot ROM |N/A
+|`smc_rom_intf_req_o` |`rom_req_t` |Output |- |SMC ROM memory interface request. Members and bit positions: SMC Boot ROM chapter, SMC ROM request and response members table. |Boot ROM |N/A
+|`smc_rom_intf_rsp_i` |`rom_rsp_t` |Input |- |SMC ROM memory interface response. Members and bit positions: SMC Boot ROM chapter, SMC ROM request and response members table. |Boot ROM |N/A
 |`smc_scratch_ram_intf_req_o` |`scratch_ram_req_t` |Output |`[31:0]` |SMC scratch RAM interface requests. |Scratch RAM banks |N/A
 |`smc_scratch_ram_intf_rsp_i` |`scratch_ram_rsp_t` |Input |`[31:0]` |SMC scratch RAM interface responses. |Scratch RAM banks |N/A
 |`smc_l1_icache_tag_intf_req_o` |`l1_icache_tag_req_t` |Output |`[3:0]` |SMC L1 I-cache tag interface requests. |I-cache tag banks |N/A

@@ -77,7 +77,7 @@ endif::backend-html5[]
 [cols="25%,20%,30%,25%",options="header",role="smc-memory-table"]
 .SMC cache and memory hierarchy
 |=======================================================================
-|Component |Configured Size |Protection / role |Macro controls
+|Component |Configured Size |Protection / role |Reference configuration input
 |L1 I-Cache per core |4 KiB (32 sets × 2 ways) |Read-only instruction cache; tag/data parity
 |`icache_tag_cfg` / `icache_data_cfg`
 
@@ -98,10 +98,10 @@ endif::backend-html5[]
 
 The sizes and associativity above are set by the Chipyard configuration and
 its generated memory interfaces. Changing them requires a matching generated
-cluster and memory implementation. The `*_cfg` signals configure the external
-memory macros; they are passed unchanged to each macro and do not resize
-caches or the scratchpad. Macro-specific repair and power controls depend on
-the selected memory implementation.
+cluster and memory implementation. The macros and their configuration, test,
+repair and power pins are outside the SMC, in the adopter's memory
+implementation. The reference `smc_ip_integration.sv` ties these inputs to
+zero; they do not resize caches or the scratchpad.
 
 The scratchpad occupies `0xC006_0000` to `0xC015_FFFF` as eight contiguous
 128 KiB groups of four banks. Within a group, consecutive 64-byte stripes
