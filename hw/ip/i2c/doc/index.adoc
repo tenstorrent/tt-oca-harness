@@ -124,11 +124,17 @@ drives itself:
 * Sending a byte (address or data): the byte and its acknowledge complete,
   the entry leaves the FMT FIFO, and the STOP follows.
 * Reading: the byte on the bus completes and is NACKed, whatever
-  `FDATA.RCONT` and the byte count say, and the STOP follows. A clear that
-  lands while a byte's acknowledge is on the bus reads one more byte and
-  NACKs it. The read entry stays in the FMT FIFO. A hold for RX FIFO space
-  (<<i2c-controller-rx-hold>>) ends, and a byte that finds the RX FIFO full
-  is dropped with `INTR_STATE.RX_OVERFLOW`.
+  `FDATA.RCONT` and the byte count say, and the STOP follows. The read entry
+  stays in the FMT FIFO, even when that byte was its last. A clear that
+  lands while a byte's acknowledge is on the bus lets that acknowledge go
+  out as programmed. If the entry has bytes left, the controller then reads
+  one more byte and NACKs it, and the entry stays. If the acknowledge was
+  for the entry's last byte, the entry is complete and leaves the FMT FIFO:
+  with `FDATA.RCONT` the controller reads one more byte and NACKs it, so the
+  RX FIFO receives one byte more than the entry asked for; without it, that
+  acknowledge was the NACK and the STOP follows at once. A hold for RX FIFO
+  space (<<i2c-controller-rx-hold>>) ends, and a byte that finds the RX FIFO
+  full is dropped with `INTR_STATE.RX_OVERFLOW`.
 * Between entries, parked with the FMT FIFO empty or halted on
   `CONTROLLER_EVENTS.NACK`: the STOP follows at once.
 * Before a START or repeated START has begun: it is not issued, and its
