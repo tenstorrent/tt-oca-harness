@@ -2,10 +2,11 @@
 // SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
 //
 // dtp_jtag2axi_clock_ratio_test: on every bridge, at a system clock retimed
-// into each pass's ratio band, a DMI operation is in progress within
-// DtpDmiBusyTck and complete from DtpDmiSettleTck TCK cycles on, and a bus
-// write and read complete. Every bridge records its own evidence, so a bridge
-// the pass skipped fails at finalization.
+// into each pass's ratio band, faster or slower than TCK, a DMI operation is
+// in progress within DtpDmiBusyTck and complete from DtpDmiSettleTck TCK
+// cycles times dtp_dmi_clock_scale on, and a bus write and read complete.
+// Every bridge records its own evidence, so a bridge the pass skipped fails
+// at finalization.
 
 class dtp_jtag2axi_clock_ratio_test extends dtp_base_test;
   `uvm_component_utils(dtp_jtag2axi_clock_ratio_test)

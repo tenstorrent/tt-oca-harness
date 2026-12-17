@@ -2,8 +2,7 @@
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
 """D-cache SECDED errors reach the BEU; only the uncorrectable one raises cluster_ded.
 
-Dirty lines only: a correctable error in a clean line is the held-out
-`smc_ecc_dcache_clean_line_sec_beu_test` (issue #4212).
+Dirty lines only; the clean-line repair is `smc_ecc_dcache_clean_line_sec_beu_test`.
 
 Sources: cpu.adoc, port_table.adoc and bus_error_unit.rdl; the sentences are quoted in
 `seq_lib/smc_ecc_l1_cache_beu_test_seq.py`.

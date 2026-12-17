@@ -2073,6 +2073,7 @@ module smc_uvm_top
     assign tb_zeroer_outstanding = `SMC_ZEROER.outstanding_reqs;
     assign tb_zeroer_dest_addr   = `SMC_ZEROER.dest_addr;
     assign tb_zeroer_size        = `SMC_ZEROER.size;
+    assign tb_zeroer_int_en      = `SMC_ZEROER.int_en;
     assign tb_zeroer_trigger     = `SMC_ZEROER.status_swacc[1];
     assign tb_zeroer_status_read = `SMC_ZEROER.status_swacc[0];
     assign tb_zeroer_strb_dest   = `SMC_ZEROER.u_zeroer_reg.decoded_reg_strb.DEST_ADDR;

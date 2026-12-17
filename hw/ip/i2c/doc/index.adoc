@@ -65,7 +65,12 @@ The shared block `u_i2c_ctrl_reg`, generated from `i2c_ctrl.rdl`, holds one
 SMBus suspend pads, and `I2C_CONTROLLER_MODE_EN` to set the direction of the
 SMBus alert and suspend pads. Neither field enables the core: its controller
 or target role comes from `CTRL.ENABLEHOST` and `CTRL.ENABLETARGET`, and
-`I2C_CONTROLLER_MODE_EN` should agree with that role.
+`I2C_CONTROLLER_MODE_EN` should agree with that role. The padring ties the
+SMBus input that an instance's direction leaves unused, suspend for a
+controller and alert for a target, to its deasserted level (high), whatever
+the pad level and also while the instance drives that pad low.
+`SMBUS_STATUS.SMBSUS` therefore reads 0 on a controller instance, and
+`SMBUS_STATUS.SMBALERT` reads 0 on a target instance.
 
 Every per-instance port of `i2c_wrap` is a vector with one bit, or for
 `i2c_debug_o` one nibble, per instance. The figure labels the slice that
