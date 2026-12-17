@@ -12812,7 +12812,7 @@ grade.
 
 *BFM / Model*: the SEP DV image `hw/sys/sep/dv/fw/tests/sep_smu_cpu_ctrl_core_reset_access`, which addresses the SMC through the SMU first-stage boot contract (`hw/sys/smu/bl1/include/smu_bl1_contract.h`); the SMC arm ROM `smu_sep_arm`; SEP `cold_scratch[1..3]` and the mailbox verdict as observables
 
-*Run mode*: one testlist entry (`testlists/all.toml`, `--dut smu`); group `secure_boot` only; `timeout_sec` 7200; run mode `sep_rtl` (`+skip_fuse_sense` with the shadow preloads); firmware `sep_smu_cpu_ctrl_core_reset_access` (mode `sep_dv_fw`); seed 1; Verilator.
+*Run mode*: one testlist entry (`testlists/all.toml`, `--dut smu`); group `secure_boot` only; `timeout_sec` 300; run mode `sep_rtl` (`+skip_fuse_sense` with the shadow preloads); firmware `sep_smu_cpu_ctrl_core_reset_access` (mode `sep_dv_fw`); seed 1; Verilator.
 
 *Randomization*: RAND-NONE: directed.
 
@@ -12832,7 +12832,7 @@ grade.
 [cols="1,2",options="header",]
 |===
 |Checker |Description
-|`CHK-CORE-RESET-ACCESS` |every step the image posts to `cold_scratch[1]` gives way to the next within the per-step bound (20000 `clk_smu_i` cycles; 300000 before the first step); a stall names the step and the last value read; every step is posted, the mailbox verdict is PASS, and a wrong value names its step from `cold_scratch[3]`
+|`CHK-CORE-RESET-ACCESS` |every step the image posts to `cold_scratch[1]` gives way to the next within the per-step bound (20000 `clk_smu_i` cycles; 300000 before the first step); a stall names the step and the last value read; every step is posted, the mailbox verdict is PASS, and a wrong value names its step from `cold_scratch[3]`; `smc_core0_pulse_start_o` rises exactly once, during the pulsed steps, so the hold and the release start no pulse
 |===
 
 *Pass Criteria*: the checker holds. Evidence token: `SMU_CPU_CTRL_CORE_RESET_ACCESS_OK`. Enrolled in: `secure_boot`.

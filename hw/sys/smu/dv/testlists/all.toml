@@ -6147,7 +6147,7 @@ module = "smu_cpu_ctrl_core_reset_access_test"
 target = "compile_smu_chiplet"
 firmware = { name = "sep_smu_cpu_ctrl_core_reset_access", mode = "sep_dv_fw" }
 seed = 1
-timeout_sec = 7200
+timeout_sec = 300
 tags = ["firmware", "sep", "smc", "real_rtl", "real_fw", "smu_boot"]
 run_modes = ["sep_rtl"]
 args = [
