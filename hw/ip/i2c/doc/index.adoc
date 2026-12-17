@@ -25,6 +25,8 @@ image::opentitan_i2c.svg[alt="OpenTitan I2C core reference architecture",width=1
 * Wrapper register blocks `i2c_ctrl` and `i2c_wrap` around the OpenTitan register bank.
 * The controller holds SCL low before the ACK or NACK of a read byte while the RX FIFO is full;
   see <<i2c-controller-rx-hold>>.
+* Clearing `CTRL.ENABLEHOST` during a transfer ends it with a STOP the
+  controller drives; see <<i2c-controller-disable>>.
 
 [[i2c-wrapper-diagram]]
 .OCAH I2C wrapper and generated register interface
@@ -111,11 +113,74 @@ A hold ends in one of these ways:
   controller returns to idle, releases SCL and halts with
   `CONTROLLER_EVENTS.BUS_TIMEOUT`; the held byte is not stored. The stretch
   timeout mode does not count a hold.
-* Software clears `CTRL.ENABLEHOST`. The held byte and the rest of the read
-  entry are dropped with `INTR_STATE.RX_OVERFLOW`. No STOP is added: the
-  transfer ends only with a STOP its own entry carries.
+* Software clears `CTRL.ENABLEHOST`. The held byte is dropped with
+  `INTR_STATE.RX_OVERFLOW`, the controller NACKs it and ends the transfer
+  with a STOP; see <<i2c-controller-disable>>.
 
 Software sees a hold as `STATUS.RXFULL = 1` with `STATUS.HOSTIDLE = 0`.
+
+[[i2c-controller-disable]]
+== Clearing CTRL.ENABLEHOST
+
+Clearing `CTRL.ENABLEHOST` stops the controller from starting FMT FIFO
+entries, and a transaction it has open ends with a STOP that the controller
+drives itself:
+
+* Sending a byte (address or data): the byte and its acknowledge complete,
+  the entry leaves the FMT FIFO, and the STOP follows.
+* Reading: the byte on the bus completes and is NACKed, whatever
+  `FDATA.RCONT` and the byte count say, and the STOP follows. The read entry
+  stays in the FMT FIFO, even when that byte was its last. A clear that
+  lands while a byte's acknowledge is on the bus lets that acknowledge go
+  out as programmed. If the entry has bytes left, the controller then reads
+  one more byte and NACKs it, and the entry stays. If the acknowledge was
+  for the entry's last byte, the entry is complete and leaves the FMT FIFO:
+  with `FDATA.RCONT` the controller reads one more byte and NACKs it, so the
+  RX FIFO receives one byte more than the entry asked for; without it, that
+  acknowledge was the NACK and the STOP follows at once. A hold for RX FIFO
+  space (<<i2c-controller-rx-hold>>) ends, and a byte that finds the RX FIFO
+  full is dropped with `INTR_STATE.RX_OVERFLOW`.
+* Between entries, parked with the FMT FIFO empty or halted on
+  `CONTROLLER_EVENTS.NACK`: the STOP follows at once.
+* Before a START or repeated START has begun: it is not issued, and its
+  entry stays in the FMT FIFO. With a transaction open, the STOP follows;
+  with none, nothing appears on the bus. A clear that lands after SCL has
+  been released for a repeated START, before SDA falls, lets that SCL high
+  period end, so the bus sees one more clock with SDA high before the STOP.
+
+After an acknowledged read address, or a read byte the controller
+acknowledged, the addressed target is sending the next byte. A STOP due at
+that point waits for the controller to read that byte, NACK it and store it
+in the RX FIFO. This holds for the queue I2C allows there, where the next
+entry, if any, is a read entry. A controller must NACK the last byte it
+reads before a repeated START or a STOP, so an `FDATA.START` entry or a
+write entry queued directly after an acknowledged read address or an
+`FDATA.RCONT` read entry is outside this description: the controller drives
+the STOP without reading the byte, and a target holding SDA low for that
+byte keeps the STOP from completing until software recovers the bus.
+
+Entries not yet started stay in the FMT FIFO. The STOP raises
+`INTR_STATE.CMD_COMPLETE`; the clear raises no event of its own.
+`STATUS.HOSTIDLE` returns to 1 once the STOP is complete. A lost arbitration
+or a bus timeout still ends the transaction without a STOP and sets its
+`CONTROLLER_EVENTS` bit.
+
+After the clear, software waits for `STATUS.HOSTIDLE = 1` with a time limit
+of its own: once `CTRL.ENABLEHOST` and `CTRL.ENABLETARGET` are both clear,
+`TIMEOUT_CTRL` does not end a target's clock stretching unless
+`CTRL.MULTI_CONTROLLER_MONITOR_EN` is set. It writes `FIFO_CTRL` only after
+that, since resetting the FMT FIFO earlier changes the byte being sent. It
+then writes `FIFO_CTRL.FMTRST` and `FIFO_CTRL.RXRST`, clears
+`CONTROLLER_EVENTS`, and sets `CTRL.ENABLEHOST` again. Setting it again
+before `STATUS.HOSTIDLE` reads 1 leaves the outcome to timing: a transfer
+that has not reached its STOP may carry on with the FMT FIFO entries as
+programmed, although a byte read beyond the read entries, only to NACK
+it, is still NACKed and followed by the STOP.
+
+A target that acts on a write only at its STOP, such as an EEPROM page
+write or an SMBus or PMBus write without PEC, acts on the bytes it received
+before the clear. Software that must not leave a partial write lets the
+transfer finish instead of clearing `CTRL.ENABLEHOST`.
 
 ifdef::backend-html5[]
 include::partial$i2c/doc/memmap.adoc[]

@@ -2755,3 +2755,16 @@ the controller ends a long hold with `CONTROLLER_EVENTS.BUS_TIMEOUT` and drops
 the held byte, or set `CTRL.RX_FULL_DROP_EN` so a byte that finds the FIFO full
 is dropped with `INTR_STATE.RX_OVERFLOW` instead.
 ====
+
+To abandon a controller transfer, clear `CTRL.ENABLEHOST`: the controller
+finishes the byte in progress and ends the transaction with a STOP. Wait for
+`STATUS.HOSTIDLE = 1` with a time limit, write `FIFO_CTRL.FMTRST` and
+`FIFO_CTRL.RXRST`, clear `CONTROLLER_EVENTS`, then set `CTRL.ENABLEHOST` again.
+A target that commits a write at its STOP acts on the bytes it received. The
+ifdef::backend-html5[]
+xref:ocah-docs:ip:i2c/doc/index.adoc#i2c-controller-disable[Clearing CTRL.ENABLEHOST]
+endif::backend-html5[]
+ifdef::backend-pdf[]
+https://docs.tenstorrent.com/tt-oca-harness/ocah-docs/latest/ip/i2c/doc/index.html#i2c-controller-disable[Clearing CTRL.ENABLEHOST]
+endif::backend-pdf[]
+section of the Technical Reference Manual gives every case.

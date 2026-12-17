@@ -179,7 +179,7 @@
 <tr><td>3</td><td>NACK_ADDR_AFTER_TIMEOUT</td><td>RW</td><td>0x0</td><td>Target Mode control: NACK address after timeout. If this bit is:<br>* `0` - This target ACKs the address byte even if a Stretch Timeout occurs<br>(useful for SMBus).<br>* `1` - This target NACKs the address byte when a Stretch Timeout occurs.</td></tr>
 <tr><td>2</td><td>LLPBK</td><td>RW</td><td>0x0</td><td>Global control: enables line loop-back. In Controller Mode, the internal logic<br>sees the `smbalert_ni` input as deasserted. In Target Mode, this target sends<br>all received SDA data back out, and the internal logic sees received data as<br>all 1&#x27;s.</td></tr>
 <tr><td>1</td><td>ENABLETARGET</td><td>RW</td><td>0x0</td><td>Global control: configures this device&#x27;s operating mode.<br>* `ENABLEHOST = 1` and `ENABLETARGET = 0` — Controller Mode<br>* `ENABLEHOST = 0` and `ENABLETARGET = 1` — Target Mode<br>* `ENABLEHOST = 1` and `ENABLETARGET = 1` — Hybrid Mode<br>* `ENABLEHOST = 0` and `ENABLETARGET = 0` — Monitor Mode</td></tr>
-<tr><td>0</td><td>ENABLEHOST</td><td>RW</td><td>0x0</td><td>Global control: configures this device&#x27;s operating mode.<br>* `ENABLEHOST = 1` and `ENABLETARGET = 0` — Controller Mode<br>* `ENABLEHOST = 0` and `ENABLETARGET = 1` — Target Mode<br>* `ENABLEHOST = 1` and `ENABLETARGET = 1` — Hybrid Mode<br>* `ENABLEHOST = 0` and `ENABLETARGET = 0` — Monitor Mode</td></tr>
+<tr><td>0</td><td>ENABLEHOST</td><td>RW</td><td>0x0</td><td>Global control: configures this device&#x27;s operating mode.<br>* `ENABLEHOST = 1` and `ENABLETARGET = 0` — Controller Mode<br>* `ENABLEHOST = 0` and `ENABLETARGET = 1` — Target Mode<br>* `ENABLEHOST = 1` and `ENABLETARGET = 1` — Hybrid Mode<br>* `ENABLEHOST = 0` and `ENABLETARGET = 0` — Monitor Mode<br><br>Clearing `ENABLEHOST` stops the controller from starting Controller TX FIFO<br>entries; entries not yet started stay in the FIFO. A transaction already open<br>ends with a STOP the controller drives, which raises `INTR_STATE.CMD_COMPLETE`:<br>the byte in progress and its acknowledge complete, a read byte is NACKed, and a<br>START or repeated START not yet begun is not issued. `STATUS.HOSTIDLE` returns<br>to `1` after the STOP. Keep `ENABLEHOST` at `0` until `STATUS.HOSTIDLE` reads<br>`1`, then write `FIFO_CTRL.FMTRST` and `FIFO_CTRL.RXRST` and clear<br>`CONTROLLER_EVENTS` before setting it again.</td></tr>
 </table>
 <h3 id="i2c_3_.STATUS">i2c[3].STATUS</h3>
 <table>
@@ -192,7 +192,7 @@
 <tr><td>6</td><td>TXFULL</td><td>R</td><td>0x0</td><td>Target Mode status: Target TX FIFO full.</td></tr>
 <tr><td>5</td><td>RXEMPTY</td><td>R</td><td>0x1</td><td>Controller Mode status: Controller RX FIFO empty.</td></tr>
 <tr><td>4</td><td>TARGETIDLE</td><td>R</td><td>0x1</td><td>Target Mode status: Target FSM idle.</td></tr>
-<tr><td>3</td><td>HOSTIDLE</td><td>R</td><td>0x1</td><td>Controller Mode status: Controller FSM idle.</td></tr>
+<tr><td>3</td><td>HOSTIDLE</td><td>R</td><td>0x1</td><td>Controller Mode status: the controller is idle: it drives neither SCL nor SDA<br>and has no transaction open.</td></tr>
 <tr><td>2</td><td>FMTEMPTY</td><td>R</td><td>0x1</td><td>Controller Mode status: Controller TX FIFO Empty.</td></tr>
 <tr><td>1</td><td>RXFULL</td><td>R</td><td>0x0</td><td>Controller Mode status: Controller RX FIFO Full.</td></tr>
 <tr><td>0</td><td>FMTFULL</td><td>R</td><td>0x0</td><td>Controller Mode status: Controller TX FIFO Full.</td></tr>
