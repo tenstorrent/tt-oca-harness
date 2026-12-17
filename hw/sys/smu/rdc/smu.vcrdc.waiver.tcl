@@ -100,3 +100,8 @@ waive_violation -add {SMU_SETUP_RESET_OVERLAP_CROSS_BLOCK_TREE} \
     -comment {DTP trst_n_combined is passed through the PTAP TAP controller and the SMC STAP to smc_cpu_jtag_reset_i, where smu.sv inverts it into the active-high JTAG_RESET. One declared reset reaching the root of another is the reset tree by construction.} \
     -filter [apply_modprefix [apply_prefix {(SrcRstInfo:ResetName == "trst_n_combined") AND (DesRstInfo:ResetName == "JTAG_RESET")}]] \
     -app { rdc } -tag { SETUP_RESET_OVERLAP } -user { nbetik } -timestamp { 17-09-2026 00:00:00 }
+
+waive_violation -add {SMU_SETUP_RESET_DRIVING_NON_ASYNC_PIN_sep_dbg_disable_stap_sep} \
+    -comment {The SEP Life Cycle Controller dbg_disable stap_sep flop is the SEP core debug hold (SEP_CORE_TAP_DBG_HOLD) inside SEP, and SMU also routes it to DTP as debug-disable state, which DTP takes as data through its two-flop gen_dbg_disable_sync_n0_scan synchronizer before it gates the SEP STAP.} \
+    -filter [apply_prefix {(ResetName == "${PREFIX}gen_sep.u_sep/u_sep_crypto/u_sep_lifecycle_ctrl/dbg_disable_q_n0_scan.stap_sep") AND (NonResetInstance =~ "${PREFIX}u_dtp/u_jtag_intf_unit/gen_dbg_disable_sync_n0_scan[*].u_dbg_disable_sync_n0_scan/*")}] \
+    -app { rdc } -tag { SETUP_RESET_DRIVING_NON_ASYNC_PIN } -user { nboettcher } -timestamp { 17-12-2026 16:00:00 }
