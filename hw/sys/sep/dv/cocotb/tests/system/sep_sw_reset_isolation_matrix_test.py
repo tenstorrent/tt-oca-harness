@@ -140,15 +140,20 @@ Checkers (log shape ``CHK-<ID> PASS|FAIL: ...``):
                     without a write fails.
   CHK-ISO-REL       the ``ip_rst_n[D]`` rise and the isolate-complete fall of
                     D both follow the release write of D, inside the wait
-                    bound; the probe reads its RDL default. No order or cycle
-                    bound between the two edges is graded.
+                    bound. The first read of D's probe, issued when the
+                    release write's response returns with no wait on the
+                    taps, answers OKAY with its RDL default, and so does
+                    the read after the release. No order or cycle bound
+                    between the two edges is graded.
   CHK-ISO-NEVER     the drawn never-isolated port answers as in the memory map
                     in the isolated window. The TRNG pass also reads the
                     external TRNG window on every seed, graded the same way.
   CHK-ISO-PAIR      in each pair pass each victim's tap falls at or after the
                     cycle its host isolate-complete bits are high,
                     and its tap rises and its isolate-complete bits fall only
-                    after its own write of 1. In the
+                    after its own write of 1. The first read of each
+                    victim's probe after its release write's response
+                    answers OKAY with its RDL default. In the
                     second pair pass the second write waits until the first
                     victim's tap has risen, and the second victim's tap still
                     reads 0 at that point.
@@ -1274,6 +1279,8 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
         self.post_reach: dict[str, int] = {"hmac": 0, "kmac": 0, "abr": 0}
         self.wr_okay: set[str] = set()  # domains whose probe write answered OKAY
         self.rel_held_low: dict[str, int] = {}  # held pair: second tap at first rise
+        # pass -> victim -> first probe read after its release write's response
+        self.rel_first: dict[str, dict[str, tuple[bool, str]]] = {}
         self.pd = SepResetProbeDriver(self)
         self.axi = self.env.axi_agent.driver.axi
         self.hold = SepAxiReadyHold(self, "s_axi")
@@ -1817,6 +1824,12 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
             rel_evs.append(self._sw_issue(self.sw))
         for ev in rel_evs:
             await ev.wait()
+        # The first access to each victim follows its release write's response with no
+        # wait on the reset or isolate taps, as firmware uses an engine after the write.
+        first = {}
+        for v in rel_order:
+            first[v] = await self._expect(PROBES_B[v][0], PROBES_B[v][0].reset)
+        self.rel_first[pd.name] = first
         for v in victims:
             await self._wait_ip(IPRST[v], 1, f"pass={pd.name} {v} release")
         set_all = 0
@@ -2246,10 +2259,12 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
         if len(pd.victims) == 1:
             aw_c, rise, afall = rel[d]
             probe_ok = all(ok for ok, _ in post_ok[d])
+            first_ok, first_desc = self.rel_first[pd.name][d]
             self._chk(
                 "CHK-ISO-REL",
-                _released_after(aw_c, rise, afall) and probe_ok,
+                _released_after(aw_c, rise, afall) and first_ok and probe_ok,
                 f"dom={d} release_aw={aw_c} rst_rise={rise} ack_fall={afall} "
+                f"first_access_ok={int(first_ok)} ({first_desc}) "
                 f"probe_default={int(probe_ok)} {'; '.join(desc for _, desc in post_ok[d])}",
             )
         else:
@@ -2259,6 +2274,8 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
             )
             both_rel = all(_released_after(*rel[v]) for v in pd.victims)
             probe_ok = all(ok for v in pd.victims for ok, _ in post_ok[v])
+            first = self.rel_first[pd.name]
+            first_ok = all(first[v][0] for v in pd.victims)
             held_low = self.rel_held_low.get(pd.name)
             held_ok = not pd.rel_held or held_low == 0
             self.logger.info(
@@ -2269,7 +2286,7 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
             )
             self._chk(
                 "CHK-ISO-PAIR",
-                both_iso and both_rel and held_ok and probe_ok and win["sibling_ok"],
+                both_iso and both_rel and first_ok and held_ok and probe_ok and win["sibling_ok"],
                 f"victims={','.join(pd.victims)} both_isolated={int(both_iso)} "
                 f"both_released={int(both_rel)} write_order={pd.order} "
                 + (
@@ -2282,7 +2299,9 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
                     f"rise={rel[v][1]},ack_fall={rel[v][2]}"
                     for v in pd.victims
                 )
-                + f" probes_default={int(probe_ok)} "
+                + f" first_access_ok={int(first_ok)} ("
+                + "; ".join(first[v][1] for v in pd.victims)
+                + f") probes_default={int(probe_ok)} "
                 f"sibling_retained={int(win['sibling_ok'])}",
             )
         # CHK-ISO-RESP / INFO-ISO-RESP.
