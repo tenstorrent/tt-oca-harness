@@ -56,10 +56,11 @@ Checkers:
                   the fed reads at T = 0 and 65535 complete OKAY with COUNT_GOOD
                   + 1 each.
   CHK-SMP-CNT     COUNT_BAD saturates at 0xFF and stays there after two more
-                  reads; a write of 0 keeps a counter, a non-zero write clears
-                  COUNT_BAD from a low value and from saturation and COUNT_GOOD
-                  from a low value. Control: each counter is non-zero before
-                  each clear.
+                  reads, and each of the 258 stalled reads and the two further
+                  reads answers SLVERR, one read at a time; a write of 0 keeps
+                  a counter, a non-zero write clears COUNT_BAD from a low value
+                  and from saturation and COUNT_GOOD from a low value. Control:
+                  each counter is non-zero before each clear.
   CHK-SMP-CNT-SAT (``+sep_smp_sat=1`` leaf only) after the entropy chain starts
                   with the KM running, a 65540-read DATA loop on the live stream
                   saturates COUNT_GOOD at 0xFFFF from 0; two more reads answer
@@ -490,6 +491,28 @@ def _maps(maps: frozenset[tuple[int, ...]]) -> str:
 def _clear_ops() -> list[kp.PokeOp]:
     """Write 1 to the sticky STATUS bits and to IRQ_STATUS.DRBG_ERR (counters untouched)."""
     return [kp.wr(pl.A_STATUS, pl.ST_STICKY), kp.wr(pl.A_IRQ_STATUS, pl.IRQ_DRBG_ERR)]
+
+
+def _read_lists(
+    head: list[kp.PokeOp], addr: int, n: int, tail: list[kp.PokeOp]
+) -> list[list[kp.PokeOp]]:
+    """POKE lists that run ``head``, then ``n`` loads of ``addr`` with one result slot
+    each (``rdblk``, so each load has its own slv/dec), then ``tail``."""
+    lists, cur = [], list(head)
+    free = kp.N_SLOTS - sum(o.slots for o in cur)
+    while n:
+        k = min(n, free)
+        if k:
+            cur.append(kp.rdblk(addr, k, stride=0))
+            n, free = n - k, free - k
+        if n:
+            lists.append(cur)
+            cur, free = [], kp.N_SLOTS
+    if sum(o.slots for o in tail) > free:
+        lists.append(cur)
+        cur = []
+    lists.append(cur + list(tail))
+    return lists
 
 
 def _withdraw_bad_want(st_pre: int, st_post: int) -> int:
@@ -1200,16 +1223,17 @@ class sep_km_drbg_sampler_rand_test(sep_base_test):
 
     # Step 6.
     async def _step_bad_counter(self) -> None:
-        ops = [
+        head = [
             kp.rd(pl.A_STATUS),
             kp.wr(pl.A_STATUS, pl.CLR_BAD_LOW),
             kp.rd(pl.A_STATUS),
             kp.wr(pl.A_CFG, pl.cfg(1, 0)),
             kp.wr(pl.A_STATUS, pl.ST_STICKY),
             kp.rd(pl.A_STATUS),
-            kp.rdloop(pl.A_DATA, pl.BAD_LOOP_READS, stride=0),
+        ]
+        tail = [
             kp.rd(pl.A_STATUS),
-            kp.rdloop(pl.A_DATA, pl.EXTRA_READS, stride=0),
+            *[kp.rd(pl.A_DATA) for _ in range(pl.EXTRA_READS)],
             kp.rd(pl.A_STATUS),
             kp.wr(pl.A_STATUS, 0),
             kp.rd(pl.A_STATUS),
@@ -1217,8 +1241,29 @@ class sep_km_drbg_sampler_rand_test(sep_base_test):
             kp.rd(pl.A_STATUS),
             *_clear_ops(),
         ]
-        res = await self._run(ops, timeout_cycles=_BAD_LOOP_CYCLES)
-        b = [pl.st(self._status(res[i].value), "COUNT_BAD") for i in (0, 2, 5, 7, 9, 11, 13)]
+        lists = _read_lists(head, pl.A_DATA, pl.BAD_LOOP_READS, tail)
+        runs = [await self._run(ops, timeout_cycles=_BAD_LOOP_CYCLES) for ops in lists]
+        h, t = runs[0], runs[-1][len(runs[-1]) - len(tail) :]
+        ne = pl.EXTRA_READS
+        b = [
+            pl.st(self._status(r.value), "COUNT_BAD")
+            for r in (h[0], h[2], h[5], t[0], t[1 + ne], t[3 + ne], t[5 + ne])
+        ]
+        loop = [
+            (d, f)
+            for res in runs
+            for r in res
+            if r.op.name == "rdblk"
+            for d, f in zip(r.data, r.flags)
+        ]
+        loop_slverr = sum(1 for _, f in loop if f.clean and (f.slv, f.dec) == (1, 0))
+        acc = []
+        for k, res in enumerate(runs):
+            err = {t[1 + i].index for i in range(ne)} if k == len(runs) - 1 else set()
+            blk = {r.index for r in res if r.op.name == "rdblk"}
+            acc += [f"list{k}:{a}" for a in self._acc(res, err, skip=blk)]
+        if len(loop) != pl.BAD_LOOP_READS or loop_slverr != pl.BAD_LOOP_READS:
+            acc.append(f"loop_slverr={loop_slverr}/{pl.BAD_LOOP_READS}")
         self.bad = {
             "low_before": b[0],
             "clear_low": b[1],
@@ -1227,7 +1272,8 @@ class sep_km_drbg_sampler_rand_test(sep_base_test):
             "extra": b[4],
             "zero_write": b[5],
             "clear_full": b[6],
-            "acc": self._acc(res, {6, 8}),
+            "loop_slverr": loop_slverr,
+            "acc": acc,
         }
         self.chk.ctrl(
             "SMP-CNT-BAD-NONZERO",
@@ -1235,13 +1281,16 @@ class sep_km_drbg_sampler_rand_test(sep_base_test):
             bad_low_before=b[0],
             bad_before_full_clear=b[5],
         )
+        or_loads = 0
+        for d, _ in loop:
+            or_loads |= d
         self.chk.info(
             "SMP-LOOP",
             side="bad",
-            reads=pl.BAD_LOOP_READS,
-            nonzero_loads=res[6].data[0],
-            or_loads=_h(res[6].data[1]),
-            loop_slv=res[6].slv,
+            reads=len(loop),
+            nonzero_loads=sum(1 for d, _ in loop if d),
+            or_loads=_h(or_loads),
+            loop_slverr=loop_slverr,
         )
 
     # After step 6: the KM CPU interrupt gate of a sampler timeout (stalled stream).
@@ -2541,6 +2590,7 @@ class sep_km_drbg_sampler_rand_test(sep_base_test):
             good_low_before=gl["before"],
             good_low_zero_write=gl["zero_write"],
             loop_reads=pl.BAD_LOOP_READS,
+            loop_slverr=f"{bd['loop_slverr']}/{pl.BAD_LOOP_READS}",
             bad_responses=",".join(bd["acc"] + gl["acc"]) or "none",
         )
 

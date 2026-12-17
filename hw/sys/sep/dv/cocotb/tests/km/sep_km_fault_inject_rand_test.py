@@ -73,8 +73,8 @@ Checks (HOST-UNREC unless marked):
                      when it is read (``firmware.adoc``, "0x56 -
                      RESP_ABR_SHARED_KEY_READY" and "Main Event Loop"). In a
                      HOST-UNREC leaf that frame is a precondition.
-  CHK-WIPE-STATUS    (both) the real wipe sets IRQ_STATUS.WIPE_STATE (control:
-                     0 before the KM_WIPE_CTRL write).
+  CHK-WIPE-STATUS    (both) IRQ_STATUS.WIPE_STATE reads 1 after the trap of the
+                     real-wipe point (control: 0 before the KM_WIPE_CTRL write).
   CHK-TRAP-HELD      (both) bit 30 stays high and a CMD_STAT gets no answer.
                      (control CTRL-TRAP-STAT-QUEUED: at every trap window the
                      inbound depth rises with the posted CMD_STAT frame.)
@@ -1715,9 +1715,11 @@ class sep_km_fault_inject_rand_test(sep_base_test):
                 aes_w_clk=self.aes_w_clk,
             )
         self._shred_first(pre, watch, "real_wipe")
-        # The wipe-state edge sets the sticky IRQ_STATUS.WIPE_STATE
-        # (architecture.adoc, "Wipe State"; km_csr.rdl IRQ_STATUS), and the
-        # fatal handler leaves it set (firmware.adoc, "Interrupt Priority").
+        # The wipe event (wipe_state_i | cpu_trap, architecture.adoc:509) sets the
+        # sticky IRQ_STATUS.WIPE_STATE (km_csr.rdl IRQ_STATUS), and the fatal
+        # handler leaves it set (firmware.adoc, "Interrupt Priority"). The sample
+        # follows the trap, so it does not tell the wipe-input edge from the trap;
+        # the fault code -1 (CHK-FATAL-WIPE) ties the fault to the wipe input.
         wipe_bit = 1 << pl.IRQ_BIT["wipe_state"]
         self.chk.ok(
             "WIPE-STATUS",
