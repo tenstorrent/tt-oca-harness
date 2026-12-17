@@ -5,12 +5,17 @@
 The bus monitor tracks whether the bus is free, busy, or busy but idling with
 SCL released. `HOST_TIMEOUT_CTRL.VAL` arms the last of those: the RDL calls the
 resulting interrupt a "Target Mode interrupt: asserted when the controller
-stops generating the clock longer than `HOST_TIMEOUT_CTRL.VAL`".
+stops generating the clock longer than `HOST_TIMEOUT_CTRL.VAL`". It also
+states the counting condition: "The count runs only while the bus is busy
+(from the first SCL or SDA LOW on a free bus until a STOP) with SCL HIGH and
+SDA unchanged, and restarts from zero after SCL goes LOW or SDA changes, so
+neither SCL held LOW nor a free bus raises this interrupt."
 
 `INTR_STATE.HOST_TIMEOUT` is what makes the state observable rather than
 inferred. Only the idling state counts that timeout down, so the interrupt
-firing is a witness that the monitor was in it -- and the leg that arms the
-monitor with no bus traffic at all rules out any other explanation.
+firing is a witness that the monitor was in it, and the cleared interrupt
+staying clear with SCL held low or on the free bus after a STOP is the
+counting condition above.
 
 Three legs per instance:
 
@@ -25,8 +30,9 @@ Three legs per instance:
 * **Enable with multi-controller monitoring** -- the monitor enters the idling
   state directly when it is enabled with `CTRL.MULTI_CONTROLLER_MONITOR_EN`
   set, which is the only way to reach it without the bus being busy first.
-  Here the bus is quiet throughout, so the timeout can only have been counted
-  in that state.
+  That entry has no observable of its own (the host-timeout witness does not
+  fire on it), so the leg requires only that the instance enabled this way
+  still runs a clean write.
 * **Initial Bus Busy** -- `i2c.rdl` states that a `0`->`1` of
   `MULTI_CONTROLLER_MONITOR_EN` with both roles clear starts the monitor in
   the Bus Busy state, and that `HOST_TIMEOUT_CTRL` must be nonzero for it to

@@ -16,9 +16,17 @@ on where it is:
   issue its control symbol before another device took the bus. The STOP hold
   lasts only until the controller sees SDA rise, so that leg takes SDA on the
   STOP's setup rise and keeps it low when the controller releases it, which
-  holds the controller in the hold long enough to take SCL as well. The design reports that as
+  holds the controller in the hold long enough to take SCL as well. That is
   arbitration loss (`CONTROLLER_EVENTS.ARBITRATION_LOST`, through
   `ctrl_symbol_failed`).
+
+`i2c.rdl` states the split: `INTR_STATE.SCL_INTERFERENCE` covers SCL pulled
+LOW "during the hold time of a START or repeated START, or during the HIGH
+phase of a data, ACK or NACK clock pulse", and the controller "continues the
+transaction and does not halt"; `CONTROLLER_EVENTS.ARBITRATION_LOST` covers
+SCL pulled LOW "during the setup of a repeated START or of a STOP, or when
+SCL and SDA are both LOW during the hold of a STOP", after which the
+controller "abandons the transaction and returns to idle".
 * **SCL held low across a rise the controller expects** is a stretch. The
   controller waits, in the setup of a first START, the setup of a repeated
   START, its own acknowledge pulse and the setup of the STOP, and the transfer

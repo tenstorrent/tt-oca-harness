@@ -26,8 +26,11 @@ The specification does not state how far SMBUS_EN reaches into the padring.
 * The I2C1 alert pad is an input with I2C_CONTROLLER_MODE_EN 1 and follows
   SMBUS_CTRL.SMBALERT as an output with it 0; I2C2 is checked as an input. The
   padring ties the SMBus input a mode does not read to the deasserted level
-  (smc_padring gen_i2c_connections: i2c_smbus_alert_n_o high in target mode,
-  i2c_smbus_n_o high in host mode; no document states it): a host instance reads
+  (hw/ip/i2c/doc/index.adoc: "The padring ties the SMBus input that an
+  instance's direction leaves unused, suspend for a controller and alert for a
+  target, to its deasserted level (high), whatever the pad level and also while
+  the instance drives that pad low"; i2c_ctrl.rdl I2C_CONTROLLER_MODE_EN says
+  the same of SMBUS_STATUS.SMBSUS and SMBUS_STATUS.SMBALERT): a host instance reads
   SMBUS_STATUS.SMBSUS 0 with its suspend pad released and while it drives it low,
   and the I2C1 target reads SMBUS_STATUS.SMBALERT 0 while it drives its own alert
   pad low and after it releases it.

@@ -10,7 +10,9 @@ controller did not ask for, and `i2c.rdl` gives each its own flag in
   end: the target releases SDA to send a one and finds it low, so another
   device is driving the bus. `i2c_core.sv` detects it as the target
   transmitting while the line it released reads low with SCL high, and the
-  target then refuses the rest of the transaction.
+  target then refuses the rest of the transaction. `TARGET_NACK_COUNT`
+  counts it: "A READ that ends on a lost arbitration
+  (`TARGET_EVENTS.ARBITRATION_LOST`) counts as one NACKed transaction".
 * **Bus timeout.** The target "has halted due a Bus Timeout terminating a
   READ": SCL is held low past `TIMEOUT_CTRL` in bus mode while the target has
   a read to answer.
@@ -245,8 +247,8 @@ class smc_i2c_target_read_abort_test_seq(SmcCsrSeq):
             )
         count = (await self.csr_read(f"{label}_NACK", R["nack_count"])) & NACK_COUNT_BM
         assert count == 1, (
-            f"{label}: TARGET_NACK_COUNT reads {count}; losing arbitration makes the target "
-            f"refuse the rest of the transaction, which it counts once"
+            f"{label}: TARGET_NACK_COUNT reads {count}; i2c.rdl counts a READ that ends on a "
+            f"lost arbitration as one NACKed transaction"
         )
         await self._retain(EVENTS_ARBITRATION_LOST, "ARBITRATION_LOST")
 

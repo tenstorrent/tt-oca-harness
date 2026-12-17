@@ -5,8 +5,14 @@
 `TIMING3.THD_DAT` is the data hold time the target keeps before it drives an
 acknowledge, counted in its own clock periods. The target waits out that count
 with SCL low; if the controller releases SCL first, the acknowledge would land
-outside the bit it belongs to, and the design abandons the transaction instead
-of driving it late.
+outside the bit it belongs to, and the target abandons the transaction instead
+of driving it late. `i2c.rdl` states the reaction in `TIMING3.THD_DAT`: the
+target "releases SDA (a NACK), records no ACQ FIFO entry for that byte,
+abandons the transaction and counts it once in `TARGET_NACK_COUNT`", and for
+an address byte "no START entry is recorded either, so with
+`CTRL.ACQ_START_STOP_EN = 1` the only entry is the `0x6` written at the
+STOP". `ACQDATA.SIGNAL` `0x6` lists "a controller that released SCL before
+`TIMING3.THD_DAT` elapsed at an ACK bit" among its causes.
 
 The threshold is a relation between two numbers, so the leaf sets both. The
 target is programmed with a data hold time far longer than any other leaf uses
@@ -287,7 +293,7 @@ class smc_i2c_target_fast_controller_test_seq(SmcCsrSeq):
         )
         assert count == 1, (
             f"I2C{idx}_ADDR: TARGET_NACK_COUNT reads {count} after one transaction the target "
-            f"abandoned at the address acknowledge"
+            f"abandoned at the address acknowledge; TIMING3.THD_DAT in i2c.rdl counts it once"
         )
         assert [e[0] for e in entries] == [I2C_ACQ_SIGNAL_ERROR], (
             f"I2C{idx}_ADDR: the acquired stream is {entries}; a transaction abandoned before "
@@ -306,7 +312,7 @@ class smc_i2c_target_fast_controller_test_seq(SmcCsrSeq):
         )
         assert count == 1, (
             f"I2C{idx}_DATA: TARGET_NACK_COUNT reads {count} after one transaction the target "
-            f"abandoned at a data acknowledge"
+            f"abandoned at a data acknowledge; TIMING3.THD_DAT in i2c.rdl counts it once"
         )
         assert all(e[0] != I2C_ACQ_SIGNAL_NONE for e in entries), (
             f"I2C{idx}_DATA: a data entry reached the acquisition FIFO from the byte the "

@@ -42845,9 +42845,10 @@ pad is an input or an output by `I2C_CONTROLLER_MODE_EN`.
   on a write, and the neighbouring registers keep their values (`memory_map.adoc`).
 * The `I2C[1]` alert pad drives `SMBUS_STATUS.SMBALERT` with `I2C_CONTROLLER_MODE_EN` 1 and follows
   `SMBUS_CTRL.SMBALERT` with it 0; `I2C[2]` is checked as an input (`i2c_ctrl.adoc`, `i2c.adoc`).
-* The padring ties the SMBus input a mode does not read to the deasserted level (`smc_padring`
-  `gen_i2c_connections`: `i2c_smbus_alert_n_o` high in target mode, `i2c_smbus_n_o` high in host
-  mode; no document states it): the host-mode `I2C[1]` and `I2C[2]` read `SMBUS_STATUS.SMBSUS` 0 in
+* The padring ties the SMBus input a mode does not read to the deasserted level (`index.adoc`
+  I2C integration paragraph and `i2c_ctrl.rdl` `I2C_CONTROLLER_MODE_EN`: suspend for a controller
+  and alert for a target are held high whatever the pad level and also while the instance drives
+  that pad low): the host-mode `I2C[1]` and `I2C[2]` read `SMBUS_STATUS.SMBSUS` 0 in
   16 of 16 reads with the suspend pad released and again while they drive it low, and the
   target-mode `I2C[1]` reads `SMBUS_STATUS.SMBALERT` 0 in 16 of 16 reads while it drives its alert
   pad low and again after it releases it.
@@ -52644,7 +52645,7 @@ draws nothing from the seed.
 *Test Coverage*:
 
 * SCL pulled low while the controller holds a clock pulse high is clock synchronisation: `INTR_STATE.SCL_INTERFERENCE` is raised and the transfer carries on. Driven in the START hold, the acknowledge pulse, a read data pulse and the pulse of the acknowledge the controller drives itself.
-* SCL falling while a repeated START or the STOP is being set up, or both lines low while the STOP is held, means the controller could not issue its control symbol before another device took the bus; the design reports it as arbitration loss through `ctrl_symbol_failed`. The STOP hold lasts only until the controller sees SDA rise, so that leg takes SDA on the STOP's setup rise and keeps it low when the controller releases it, then takes SCL as well once past the setup.
+* SCL falling while a repeated START or the STOP is being set up, or both lines low while the STOP is held, means the controller could not issue its control symbol before another device took the bus; `i2c.rdl` `CONTROLLER_EVENTS.ARBITRATION_LOST` names these three phases and states that the controller abandons the transaction and returns to idle, and `INTR_STATE.SCL_INTERFERENCE` names the START hold and the HIGH phase of a clock pulse, where the controller continues without a halt. The STOP hold lasts only until the controller sees SDA rise, so that leg takes SDA on the STOP's setup rise and keeps it low when the controller releases it, then takes SCL as well once past the setup.
 * SCL held low across a rise the controller expects is a stretch: in the setup of a first START, the setup of a repeated START, the pulse of its own acknowledge and the setup of the STOP. Each transfer then has to complete with the target's data intact and no event raised.
 * SCL held low past `TIMEOUT_CTRL` in bus mode halts the controller with `CONTROLLER_EVENTS.BUS_TIMEOUT`, which is then checked as a register: a word of zeros and a word of ones that strobes only the top byte lane, so its own lane carries a one it is not enabled to take, must both leave it set, and only a written one clears it.
 * The controller disabled while held in the setup of a repeated START: the restart it was about to issue is still pending, and it must not reach the bus. The bench target has to see one START for the transfer, not two.
