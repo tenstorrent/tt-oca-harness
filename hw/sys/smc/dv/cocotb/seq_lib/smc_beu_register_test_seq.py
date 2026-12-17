@@ -28,8 +28,9 @@ DEFINED_BITS = (1, 2, 5, 6, 7)
 DEFINED_MASK = sum(1 << b for b in DEFINED_BITS)
 ENABLE_REGS = ("ENABLE", "PLIC_ENABLE", "LOCAL_ENABLE")
 ALL_ONES_64 = 0xFFFF_FFFF_FFFF_FFFF
-CAUSE_VALUES = (0, 1, 2, 3, 5, 6, 7)
-CAUSE_UNDEFINED = 4
+# bus_error_unit.rdl CAUSE: a software write that includes byte 0 stores the 3-bit value as
+# written, 3 and 4 included (hardware itself never loads 3 or 4).
+CAUSE_VALUES = (0, 1, 2, 3, 4, 5, 6, 7)
 PHYS_BITS = 56
 PHYS_DISTINCT = 0x0012_3456_789A_BC00
 PHYS_ALL_ONES = 0x00FF_FFFF_FFFF_FFFF
@@ -259,10 +260,6 @@ class smc_beu_register_test_seq(SmcCsrSeq):
             for n in range(BEU_COUNT):
                 await self._write(f"BEU{n}_CAUSE_{value}", _beu_addr(n, "CAUSE"), value)
                 await self._read_expect(f"BEU{n}_CAUSE_{value}_RB", _beu_addr(n, "CAUSE"), value)
-        undefined = []
-        for n in range(BEU_COUNT):
-            await self._write(f"BEU{n}_CAUSE_4", _beu_addr(n, "CAUSE"), CAUSE_UNDEFINED)
-            undefined.append(await self._read(f"BEU{n}_CAUSE_4_RB", _beu_addr(n, "CAUSE")))
         for n in range(BEU_COUNT):
             await self._write(f"BEU{n}_CAUSE_REARM", _beu_addr(n, "CAUSE"), 0)
             await self._read_expect(f"BEU{n}_CAUSE_REARM_RB", _beu_addr(n, "CAUSE"), 0)
@@ -270,8 +267,7 @@ class smc_beu_register_test_seq(SmcCsrSeq):
         self._chk(
             "CHK-BEUREG-CAUSE",
             f"CAUSE read back each written value {list(CAUSE_VALUES)} on every BEU and 0 after the "
-            f"re-arm write; the readback of {CAUSE_UNDEFINED} (not specified, measured) per BEU is "
-            f"{[hex(u) for u in undefined]}",
+            "re-arm write",
         )
 
         # S7

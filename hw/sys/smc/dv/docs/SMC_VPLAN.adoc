@@ -26814,7 +26814,7 @@ LOCAL_ENABLE) of each of the four per-core BEU blocks; ENABLE-family bits 1, 2, 
 and 0, 3, 4 (reserved); CAUSE values 0 to 7; PHYS_ADDR bits [55:0].
 
 *Run mode*: one testlist entry in `testlists/cpu.toml`; groups `all`, `hosted`; `run_modes` `smoke`;
-`timeout_sec` 3600 (689 system bus accesses over JTAG); tags `ci`; seed 1; tool Verilator (cocotb).
+`timeout_sec` 4900 (707 system bus accesses over JTAG); tags `ci`; seed 1; tool Verilator (cocotb).
 
 *Randomization*: RAND-NONE: directed, the leaf walks the whole cell set in one run.
 
@@ -26830,8 +26830,9 @@ and 0, 3, 4 (reserved); CAUSE values 0 to 7; PHYS_ADDR bits [55:0].
   ENABLE bits 1 and 2 (the others hold `0xE6`, and each defined bit is 0 in one of the two writes)
   and after the all-ones write of PLIC_ENABLE and LOCAL_ENABLE (the others hold 0).
 * ACCRUED_ENABLE replaces its value on each write and clears on a write of 0.
-* CAUSE reads back the written values 0, 1, 2, 3, 5, 6, 7 on every instance (3-bit field in
-  `bus_error_unit.rdl`); the read-back after writing 4 is printed.
+* CAUSE reads back the written values 0 to 7 on every instance (3-bit field in
+  `bus_error_unit.rdl`: a software write that includes byte 0 stores the value as written, 3 and 4
+  included, although hardware never loads 3 or 4).
 * PHYS_ADDR (56-bit field) stores a distinct value per instance, each walking one over bits
   [55:0] and all ones on BEU 0, and all ones on BEUs 1 to 3, with the other instances unchanged:
   after every write to BEU 0, and for every BEU after the complement of its distinct value and
@@ -26841,7 +26842,7 @@ and 0, 3, 4 (reserved); CAUSE values 0 to 7; PHYS_ADDR bits [55:0].
 * The BEUs lie above the fixed 16 MiB `REGION_SIZE` aperture (`smc_base_config.rdl`, `memmap.adoc`),
   so they are reached through the Debug Module system bus access (`cpu.adoc`, Debug);
   `REGION_SIZE` reads `0x0100_0000` before and after.
-* Reserved bits and the CAUSE value 4 read-back are measured and printed (the specification does not state the value).
+* Reserved bits are measured and printed (the specification does not state the value).
 
 *Test Procedure*:
 
@@ -26859,8 +26860,8 @@ and 0, 3, 4 (reserved); CAUSE values 0 to 7; PHYS_ADDR bits [55:0].
   compare with their last values; restore ENABLE to `0xE6` and the others to 0.
 . Write `0x22` to ACCRUED_ENABLE of BEU 0 and read `0x22`; write `0x84` and read `0x84`; write 0
   and read 0.
-. Write each CAUSE value 0, 1, 2, 3, 5, 6, 7 to every BEU and compare the read-back; write 4 to
-  every BEU and print the read-back; write 0 to every BEU and read 0.
+. Write each CAUSE value 0 to 7 to every BEU and compare the read-back; write 0 to every BEU and
+  read 0.
 . Write a distinct 56-bit value (`0x0012_3456_789A_BC00` OR the BEU index) to PHYS_ADDR of each
   BEU and read all four back; then on BEU 0 write each of the 56 walking ones and all ones
   (`0x00FF_FFFF_FFFF_FFFF`), and on BEUs 1 to 3 all ones, and compare the read-back; on BEU 0 compare the PHYS_ADDR of the other
@@ -26869,7 +26870,7 @@ and 0, 3, 4 (reserved); CAUSE values 0 to 7; PHYS_ADDR bits [55:0].
   BEUs with their last values; then write its distinct value back, read it, and compare them
   again.
 . Restore each saved PHYS_ADDR word and compare the read-back; read `REGION_SIZE` and compare with
-  its reset; require exactly the scenario's 689 system bus accesses; print the bounded waits and
+  its reset; require exactly the scenario's 707 system bus accesses; print the bounded waits and
   require the steps and checker lines in order with strictly increasing time stamps.
 
 *Checkers*:
@@ -26887,8 +26888,9 @@ and 0, 3, 4 (reserved); CAUSE values 0 to 7; PHYS_ADDR bits [55:0].
   reserved-bit read-back is measured and printed without comparing it.
 |`CHK-BEUREG-ACCRUED` |BEU 0 ACCRUED_ENABLE must read `0x22` after writing `0x22`, `0x84` after
   writing `0x84` (replaced, not merged) and 0 after writing 0.
-|`CHK-BEUREG-CAUSE` |CAUSE must read back each written value 0, 1, 2, 3, 5, 6, 7 on every BEU and 0
-  after the re-arm write; the read-back of 4 is measured and printed without comparing it.
+|`CHK-BEUREG-CAUSE` |CAUSE must read back each written value 0 to 7 on every BEU and 0 after the
+  re-arm write (`bus_error_unit.rdl`: writes that include byte 0 store the value as written, 3 and 4
+  included).
 |`CHK-BEUREG-PHYS` |PHYS_ADDR of each BEU must read back its distinct value and
   `0x00FF_FFFF_FFFF_FFFF`, and of BEU 0 all 56 walking ones, exactly, with the other instances unchanged at the compare points of
   the procedure.
@@ -26902,16 +26904,16 @@ and 0, 3, 4 (reserved); CAUSE values 0 to 7; PHYS_ADDR bits [55:0].
 
 *Pass Criteria*: Every checker above is emitted and the sequence asserts hold: ENABLE reset
 `0xE6`, other registers 0, defined bits and PHYS_ADDR patterns exact, CAUSE values exact,
-ACCRUED_ENABLE replaced, `REGION_SIZE` at `0x0100_0000` before and after. The reserved-bit, CAUSE 4 and
+ACCRUED_ENABLE replaced, `REGION_SIZE` at `0x0100_0000` before and after. The reserved-bit and
 PHYS_ADDR reset reads are recorded without comparison.
 
 *Scope limit*: Every BEU access is a Debug Module system bus access over JTAG, about 2.7 s of
 simulator wall time each, so only BEU 0 compares the other instances after every write; for BEUs 1
 to 3 a write that also lands on another instance is caught at the next compare point named above,
 not at the write itself. The PHYS_ADDR walking ones of BEUs 1 to 3 run in `smc_beu_register_phys_walk_test`,
-outside the `ci` tag. The PHYS_ADDR reset read, the reserved-bit read-back after a write of all ones and
-the CAUSE read-back after writing 4 are measured and printed and not compared, because the
-specification does not state the values. The 0 reads of the reset check cannot tell a reset value
+outside the `ci` tag. The PHYS_ADDR reset read and the reserved-bit read-back after a write of all
+ones are measured and printed and not compared, because the specification does not state the
+values. The 0 reads of the reset check cannot tell a reset value
 from a bench that initializes to zero under 2-state simulation.
 
 
