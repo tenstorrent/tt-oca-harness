@@ -561,8 +561,7 @@ hw/sys/smc/rtl/smc_misc/rtl/smc_misc_pkg.sv
 hw/sys/smc/rtl/smc_peripherals/efuse/smc_efuse_pkg.sv
 hw/sys/smc/rtl/smc_peripherals/pkg/smc_padring_pkg.sv
 hw/sys/smc/rtl/smc_reset_unit/rtl/smc_reset_unit_pkg.sv
-// Package(tt-oca-harness) Target(any(entropy_source, sep, smc))
-hw/common/axi/axi4lite_intf.sv
+// Package(tt-oca-harness) Target(any(sep, smc))
 hw/common/axi/axi_cg_snoop.sv
 // Package(tt-oca-harness) Target(any(drbg, sep, smc))
 hw/common/axi/axi_lite_to_tlul.sv
@@ -650,8 +649,8 @@ hw/common/tlul/rtl/tlul_sram_byte.sv
 // Package(tt-oca-harness) Target(any(sep, smc))
 hw/ip/avsbus_controller/regs/gen/sv/avsbus_controller_reg.sv
 hw/ip/avsbus_controller/rtl/avsbus_controller.sv
-hw/ip/avsbus_controller/rtl/submodules/avsbus_async_fifo.sv
 hw/ip/avsbus_controller/rtl/submodules/avsbus_crc3.sv
+hw/ip/avsbus_controller/rtl/submodules/avsbus_strobe_gen.sv
 hw/ip/axi_alias_remap/regs/gen/sv/alias_remap_reg.sv
 hw/ip/axi_alias_remap/rtl/axi_alias_remap.sv
 hw/ip/axi_alias_remap/rtl/axi_alias_remap_wrap.sv

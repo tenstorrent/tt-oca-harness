@@ -12,7 +12,7 @@ interface controller's AXI-Lite mux.
 
 The OTP image is real-sensed at LC_STATE=PROD, which restricts the JTAG path: MMR token accesses
 are allowed, and shadow-map and interface-CSR accesses get the SLVERR response and the read
-data ``0xBADCAB1E`` that ``hw/sys/sep/doc/otp_fuse_controller.adoc:160-167`` (Shadow Register
+data ``0xBADCAB1E`` that ``hw/sys/sep/doc/otp_fuse_controller.adoc:157-168`` (Shadow Register
 and JTAG Access Control) states for SEP.
 One PROD image covers both the allowed coexistence and the LC-gated deny without forcing
 lc_state.
@@ -39,10 +39,22 @@ Checkers (each logged):
   * CHK-COEXIST: the CPU loop counter (scratch-cold[2], via scratch_cold_probe_o) advances across
     the JTAG burst, and the CPU loop checks its token0 seed every iteration while JTAG uses
     token1 and token3, so a stall or cross-port corruption fails.
+  * CHK-JTAG-ATTR-DENY: at PROD the JTAG lifecycle deny does not depend on the access
+    attributes. A full-word write with address bit 27 set (outside the eFuse register page and
+    the shim) gets SLVERR. Then, for each of the eight AxPROT values in a seeded order, a
+    one-byte write (strobe on lane ``i % 4``) to the shadow map and a narrow read from shadow
+    base + ``i % 4`` each get SLVERR, and the read returns the bytes of ``0xBADCAB1E`` on its
+    lanes. A last aligned read with AxPROT 0 gets the same. Golden:
+    ``hw/ip/efuse/doc/architecture.adoc:380-384`` (in a restricted state such as PROD, JTAG
+    accesses outside the MMR space are blocked with SLVERR) and
+    ``hw/sys/sep/doc/otp_fuse_controller.adoc:165-168`` (read data
+    ``0xBADCAB1E``).
 
 Controls:
   * CTRL-SENSE: the SEP output ``sep_fuse_sense_done_o`` reads 1 when CPU_READY is seen,
     so the CPU loop runs on the sensed PROD image.
+  * CTRL-JTAG-ATTR-SPAN: the attribute walk issued all eight AxPROT values, byte offsets 0 to 3
+    on both channels, the four one-byte strobes and the bit-27 write address.
 """
 
 from __future__ import annotations
@@ -52,8 +64,9 @@ from pathlib import Path
 
 import cocotb
 import pyuvm
-from cocotb.triggers import RisingEdge
+from cocotb.triggers import RisingEdge, with_timeout
 from env.sep_lcc_golden import LC_PROD
+from env.sep_seeded_rng import SepSeededRng
 from sep_base_test import sep_base_test
 from sep_reg_meta import sym
 from seq_lib.sep_inbound_filter_rule_seq import RESP_SLVERR
@@ -82,9 +95,9 @@ _EFUSE_MMR_SEC_DIS_MATCH = sym("SEP_EFUSE_WRAP_EFUSE_MMR_SEC_DISABLE_TOKEN_MATCH
 # Seeded into SEC_DISABLE_TOKEN_I[0] before the token-block sample reads it.
 _SEC_DIS_I0_SEED = 0x5A5A_4001
 # Interface control sits outside the token block and is blocked in PROD.
-# For SEP, architecture.adoc:355-357 (JTAG Access Control Based on LC_STATE) states
+# For SEP, architecture.adoc:376-380 (JTAG Access Control Based on LC_STATE) states
 # that accesses outside the MMR space "are blocked with an SLVERR response", and
-# otp_fuse_controller.adoc:160-167 gives every such access SLVERR and read data 0xBADCAB1E.
+# otp_fuse_controller.adoc:157-168 gives every such access SLVERR and read data 0xBADCAB1E.
 _JTAG_DENY_RESP = RESP_SLVERR
 _JTAG_DENY_RDATA = 0xBADCAB1E
 _EFUSE_IFACE_PROGRAM = sym("SEP_EFUSE_WRAP_EFUSE_INTERFACE_CTRL_EFUSE_PROGRAM_CTRL_REG_ADDR")
@@ -98,6 +111,14 @@ _READY_POLL_CYCLES = 200_000
 _COUNT_POLL_CYCLES = 100_000
 _JTAG_MIN_ROUNDS = 16
 _JTAG_MAX_ROUNDS = 512
+
+# Attribute walk: AxPROT values, byte lanes of the 32-bit beat, the write address
+# outside the eFuse register page and the shim, and the bound on each access.
+_ATTR_SALT = 0x4A41_5454
+_ATTR_PROTS = tuple(range(8))
+_ATTR_LANES = 4
+_ATTR_FAR_ADDR = _EFUSE_SHADOW_BASE | (1 << 27)
+_ATTR_TIMEOUT_NS = 50_000
 
 
 @pyuvm.test()
@@ -139,6 +160,79 @@ class sep_efuse_jtag_axil_el2_cpu_mux_test(sep_base_test):
             addr,
             code,
             rdata,
+        )
+
+    def _grade_attr(self, what: str, code: int, exp_resp: int, rdata=None, exp_rdata=None) -> None:
+        """CHK-JTAG-ATTR-DENY for one access of the attribute walk."""
+        ok = code == exp_resp and (exp_rdata is None or rdata == exp_rdata)
+        data = "" if exp_rdata is None else f" rdata=0x{rdata:08x} expect_rdata=0x{exp_rdata:08x}"
+        line = f"{what} resp={code} expect_resp={exp_resp}{data}"
+        if not ok:
+            self.logger.error("CHK-JTAG-ATTR-DENY FAIL: %s", line)
+            raise AssertionError(f"CHK-JTAG-ATTR-DENY FAIL: {line}")
+        self.logger.info("CHK-JTAG-ATTR-DENY PASS: %s", line)
+
+    async def _jtag_narrow_read(self, addr: int, length: int, prot: int) -> tuple[int, int]:
+        """One single-beat JTAG read of ``length`` bytes at a byte address; (resp, data)."""
+        event = self.jtag_axil_master().init_read(addr, length, prot=prot)
+        await with_timeout(event.wait(), _ATTR_TIMEOUT_NS, "ns")
+        return int(event.data.resp), int.from_bytes(event.data.data, "little")
+
+    async def _attr_walk(self) -> None:
+        """CHK-JTAG-ATTR-DENY: the PROD deny holds for every AxPROT, byte offset and strobe."""
+        m = self.jtag_axil_master()
+        rng = SepSeededRng(self.random_seed() ^ _ATTR_SALT)
+        prots = list(_ATTR_PROTS)
+        rng.shuffle(prots)
+        wdata = rng.getrandbits(32)
+        self.logger.info("INFO-JTAG-ATTR-DRAW prots=%s wdata=0x%08x", prots, wdata)
+        kwargs = {"check_response": False, "timeout_ns": _ATTR_TIMEOUT_NS}
+        res = await m.write_result(_ATTR_FAR_ADDR, wdata, prot=prots[0], **kwargs)
+        self._grade_attr(
+            f"write addr=0x{_ATTR_FAR_ADDR:08x} prot={prots[0]}", res.resp, _JTAG_DENY_RESP
+        )
+        lanes, strobes = set(), set()
+        for i, prot in enumerate(prots):
+            lane = i % _ATTR_LANES
+            strb = 1 << lane
+            res = await m.write_result(_EFUSE_SHADOW_BASE, wdata, strb=strb, prot=prot, **kwargs)
+            self._grade_attr(
+                f"write addr=0x{_EFUSE_SHADOW_BASE + lane:08x} strb=0x{strb:x} prot={prot}",
+                res.resp,
+                _JTAG_DENY_RESP,
+            )
+            addr = _EFUSE_SHADOW_BASE + lane
+            code, rdata = await self._jtag_narrow_read(addr, _ATTR_LANES - lane, prot)
+            self._grade_attr(
+                f"read addr=0x{addr:08x} bytes={_ATTR_LANES - lane} prot={prot}",
+                code,
+                _JTAG_DENY_RESP,
+                rdata,
+                _JTAG_DENY_RDATA >> (8 * lane),
+            )
+            lanes.add(lane)
+            strobes.add(strb)
+        code, rdata = await self._jtag_narrow_read(_EFUSE_SHADOW_BASE, _ATTR_LANES, 0)
+        self._grade_attr(
+            f"read addr=0x{_EFUSE_SHADOW_BASE:08x} bytes={_ATTR_LANES} prot=0",
+            code,
+            _JTAG_DENY_RESP,
+            rdata,
+            _JTAG_DENY_RDATA,
+        )
+        span = (
+            sorted(prots) == list(_ATTR_PROTS)
+            and lanes == set(range(_ATTR_LANES))
+            and strobes == {1 << n for n in range(_ATTR_LANES)}
+            and bool(_ATTR_FAR_ADDR & (1 << 27))
+        )
+        assert span, f"CTRL-MISSING JTAG-ATTR-SPAN: prots={prots} lanes={lanes} strobes={strobes}"
+        self.logger.info(
+            "CTRL-JTAG-ATTR-SPAN seen: prots=%s lanes=%s strobes=%s far_addr=0x%08x",
+            sorted(prots),
+            sorted(lanes),
+            sorted(strobes),
+            _ATTR_FAR_ADDR,
         )
 
     async def run_scenario(self) -> None:
@@ -273,7 +367,7 @@ class sep_efuse_jtag_axil_el2_cpu_mux_test(sep_base_test):
         )
         assert code == 0, f"JTAG SEC_DISABLE_TOKEN_I[0] seed write not OKAY (resp={code})"
 
-        # Sample of the PROD/RMA_SIP MMR token-block allow class. Reads only
+        # Sample of the MMR token-block allow class of a restricted state. Reads only
         # beyond that seed -- a TOKEN_EOP write would start a compare.
         # CHK-JTAG-MMR already walks RMA TOKEN_I.
         for label, addr in (
@@ -315,5 +409,7 @@ class sep_efuse_jtag_axil_el2_cpu_mux_test(sep_base_test):
             code,
         )
         self._check_deny_rdata("program_ctrl", _EFUSE_IFACE_PROGRAM, code, rdata)
+
+        await self._attr_walk()
 
         self.logger.info("INFO-JTAG-EL2-MUX done: every check of the leaf passed")

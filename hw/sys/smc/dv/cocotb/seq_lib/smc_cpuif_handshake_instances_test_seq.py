@@ -325,7 +325,7 @@ def _indexed(sym: str, path: str, idx: int) -> RdlReg:
     offset = rdl_contract(path.format(0)).addr - base0
     addr = smc_indexed_addr(sym, idx) + offset
     assert addr == reg.addr, (
-        f"{reg.path}: smc_addr.h places it at 0x{addr:x}, the IP-XACT map at 0x{reg.addr:x}"
+        f"{reg.path}: smc_addr.h places it at 0x{addr:x}, smc_reg.py at 0x{reg.addr:x}"
     )
     return reg
 
@@ -1223,6 +1223,19 @@ class smc_cpuif_handshake_instances_test_seq(SmcCsrSeq):
             saved_lcr = item.rdata
             await self._write(
                 x, "lcr_dlab", saved_lcr | LCR_DLAB, addr=lcr, width=_lcr_width(x.dlab_wrap)
+            )
+            # LCR.DLAB is sw=rw (uart_16550_main.rdl) and uart_16550_dl.rdl holds
+            # "the registers accessible only when `LCR.DLAB = 1`": without the bit
+            # every leg of this instance runs on RBR/THR at the same offset.
+            dlab_rb = await self._read(
+                x,
+                "lcr_dlab_rb",
+                addr=lcr,
+                width=_lcr_width(x.dlab_wrap),
+                expected=saved_lcr | LCR_DLAB,
+            )
+            assert dlab_rb == saved_lcr | LCR_DLAB, (
+                f"{x.name}: LCR read 0x{dlab_rb:x} after DLAB was set over 0x{saved_lcr:x}"
             )
         values = None
 

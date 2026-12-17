@@ -144,13 +144,15 @@ module smc_4core_cpu (
                                                                                    // 100 done.
 
   input  logic                                            test_en_i,  // Scan test mode enable for the
+                                                                      // core reset bypass and the
                                                                       // cluster reset synchronizer
                                                                       // bypass.
   input  logic                                            test_cg_en_i,  // Clock-gate test enable for the
                                                                          // debug clock gate and the tile
                                                                          // clock gates.
-  input  logic                                            scan_rst_ni  // Scan reset, active-low, driven
-                                                                       // out of the cluster reset
+  input  logic                                            scan_rst_ni  // Scan reset, active-low, that
+                                                                       // replaces the core resets and
+                                                                       // the outputs of the cluster reset
                                                                        // synchronizers while test_en_i
                                                                        // is high.
 );
@@ -300,6 +302,7 @@ module smc_4core_cpu (
   logic rst_debug;
   logic [smc_4core_cpu_pkg::NumCpuCores-1:0] int_rst_core;
   logic [smc_4core_cpu_pkg::NumCpuCores-1:0] int_rst_core_n;
+  logic [smc_4core_cpu_pkg::NumCpuCores-1:0] func_rst_core_n;
   logic [smc_4core_cpu_pkg::NumCpuCores-1:0] mem_init_core_reset_n;
   logic [smc_4core_cpu_pkg::NumCpuCores-1:0] hart_reset_n;
   logic [smc_4core_cpu_pkg::NumCpuCores-1:0] hart_reset_req;
@@ -334,10 +337,17 @@ module smc_4core_cpu (
   ) u_hart_core_reset_and (
     .in0_i (mem_init_core_reset_n),
     .in1_i (hart_reset_n),
-    .out_o (int_rst_core_n)
+    .out_o (func_rst_core_n)
   );
 
   for (genvar core = 0; core < smc_4core_cpu_pkg::NumCpuCores; core++) begin : gen_core_reset_inv
+    prim_rst_mux2_hf_n u_core_reset_scan_bypass (
+      .rst0_ni (func_rst_core_n[core]),
+      .rst1_ni (scan_rst_ni),
+      .sel_i   (test_en_i),
+      .rst_no  (int_rst_core_n[core])
+    );
+
     prim_inv u_core_reset_inv (
       .in_i  (int_rst_core_n[core]),
       .out_o (int_rst_core[core])

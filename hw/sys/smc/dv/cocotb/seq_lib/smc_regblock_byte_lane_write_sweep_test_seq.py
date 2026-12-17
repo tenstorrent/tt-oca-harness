@@ -34,8 +34,8 @@ while the SMC is idle:
   during an FLR; no hold, lock or reset control register is written.
 * GPIO interface 5 `DATA_CTRL`: pad 5 has no bench pull, probe or LSIO tie;
   `interrupt_enable` and `lsio_select` stay 0 through every write.
-* AVSBus `AVS_CFG_1` divider fields with `FORCE_SLAVE_RESYNC_OPERATION` and
-  `TURN_OFF_ALL_PREMUX_CLOCKS` 0 through every write, and
+* AVSBus `AVS_CFG_1` divider fields with `FORCE_SLAVE_RESYNC_OPERATION` 0
+  through every write, and
   `AVS_INTERRUPT_CLEAR` with every clear bit set while no AVSBus interrupt is
   pending.
 * I2C control `I2C_CTRL[0]` enables (the I2C0 pads carry the bench pull-ups and
@@ -209,13 +209,11 @@ def build_legs() -> tuple[Leg, ...]:
             "AVS_CFG_1",
             f"{_AVS}/AVS_CFG_1",
             {
-                "AVS_CLOCK_SELECT": 3,
                 "STOP_AVS_CLOCK_ON_IDLE": 1,
                 "CLK_DIVIDER_VALUE": 0x5A,
                 "CLK_DIVIDER_DUTY_CYCLE_NUMERATOR": 0xA5,
             },
             f"{_AVS}/AVS_CFG_0",
-            hold=("TURN_OFF_ALL_PREMUX_CLOCKS",),
         ),
         _leg(
             "AVSBUS",

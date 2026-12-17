@@ -19,10 +19,10 @@ S2, export: ``lc_state_o``, ``obs_sep_lc_state_o`` and ``smc_lc_state_in_o`` sam
 witness: the SEP OTP bridge reads back a word only that image holds.
 feature control: ``lcc_feat_ctrl_o`` equals the state's word.
 lane: ``lcc_dbg_disable_smc_jtag2axi_o`` equals the state's value.
-control: while the fabric bridge is shut, a write of a non-zero word to SEC_DISABLE_TOKEN_I[7]
-    and its read back (PROD), or an LC_STATE read (PROD_END), complete over the SEP OTP bridge.
-    In PROD a read of MAP SPARE0 runs between the write and the read back and must not return
-    the pattern, so the read back cannot be the bridge's read register still holding it.
+control: while the fabric bridge is shut (PROD, PROD_END), a write of a non-zero word to
+    SEC_DISABLE_TOKEN_I[7] and its read back complete over the SEP OTP bridge. A read of MAP
+    SPARE0 runs between the write and the read back and must not return the pattern, so the
+    read back cannot be the bridge's read register still holding it.
 fabric: one SMC fabric JTAG2AXI read and write launch AR, AW and B at the DTP-to-SMC debug AXI
     port, or launch nothing.
 stap: with the PTAP selecting the secondary chain, the SEP STAP host TMS stays parked.
@@ -76,7 +76,6 @@ from seq_lib.smu_lifecycle_table import (
 )
 from seq_lib.smu_otp_bridges_under_dbg_disable_seq import (
     FABRIC_PROBE_ADDR,
-    SEP_EFUSE_LC_STATE,
     SEP_EFUSE_SPARE0,
 )
 from seq_lib.smu_sep_sba_peripheral_test_seq import TOKEN_WORDS
@@ -159,9 +158,9 @@ class ExportSpec:
     feat_ctrl: int
     #: Expected ``lcc_dbg_disable_smc_jtag2axi_o``.
     lane: int
-    #: ``spare0`` (SPARE0 witness read), ``token_write_read`` (SEC_DISABLE_TOKEN_I[7] write, a
-    #: SPARE0 read that must not return the pattern, then the read back) or ``lc_state``
-    #: (LC_STATE read): the SEP OTP bridge access the leaf makes.
+    #: ``spare0`` (SPARE0 witness read) or ``token_write_read`` (SEC_DISABLE_TOKEN_I[7] write, a
+    #: SPARE0 read that must not return the pattern, then the read back): the SEP OTP bridge
+    #: access the leaf makes.
     witness: str = ""
     #: Check the lane on its own, apart from the fabric launch.
     lane_check: bool = False
@@ -185,7 +184,7 @@ class ExportSpec:
         steps.append("feat")
         if self.lane_check:
             steps.append("lane")
-        if self.witness in ("token_write_read", "lc_state"):
+        if self.witness == "token_write_read":
             steps.append("control")
         steps.append("fabric")
         if self.closed_paths:
@@ -447,34 +446,23 @@ class smu_lc_export_seq:
         )
 
     async def _step_control(self) -> None:
-        spec = self.spec
-        wr_ok = True
-        between = None
-        if spec.witness == "token_write_read":
-            addr, name = SEP_EFUSE_SEC_DISABLE_TOKEN_I7, "SEC_DISABLE_TOKEN_I7"
-            wr_ok = await self._sep_otp_write(addr, TOKEN_I7_PATTERN, name) == J2A_STATUS_SUCCESS
-            # hw/ip/jtag/jtag_ptap/doc/architecture.adoc, "JTAG2AXI single-operation fields":
-            # after a write the captured data field holds the write data, so a read-back of the
-            # same word that never ran returns the pattern too. A read of another word in
-            # between replaces the captured data, whether the lifecycle state admits or
-            # refuses it, and only a read of the token restores the pattern.
-            _, between = await self._sep_otp_read(
-                SEP_EFUSE_SPARE0, "SEP_EFUSE_SPARE0", label="otp_read_between"
-            )
-            wr_ok = wr_ok and between != TOKEN_I7_PATTERN
-        else:
-            addr, name = SEP_EFUSE_LC_STATE, "SEP_EFUSE_LC_STATE"
+        addr, name = SEP_EFUSE_SEC_DISABLE_TOKEN_I7, "SEC_DISABLE_TOKEN_I7"
+        wr_ok = await self._sep_otp_write(addr, TOKEN_I7_PATTERN, name) == J2A_STATUS_SUCCESS
+        # hw/ip/jtag/jtag_ptap/doc/architecture.adoc, "JTAG2AXI single-operation fields":
+        # after a write the captured data field holds the write data, so a read-back of the
+        # same word that never ran returns the pattern too. A read of another word in
+        # between replaces the captured data, whether the lifecycle state admits or
+        # refuses it, and only a read of the token restores the pattern.
+        _, between = await self._sep_otp_read(
+            SEP_EFUSE_SPARE0, "SEP_EFUSE_SPARE0", label="otp_read_between"
+        )
+        wr_ok = wr_ok and between != TOKEN_I7_PATTERN
         status, word = await self._sep_otp_read(addr, name)
-        ok = wr_ok and status == J2A_STATUS_SUCCESS
-        if spec.witness == "token_write_read":
-            ok = ok and word == TOKEN_I7_PATTERN
-        if spec.witness == "lc_state":
-            ok = ok and (word & 0xFF) == spec.lc_word
+        ok = wr_ok and status == J2A_STATUS_SUCCESS and word == TOKEN_I7_PATTERN
         self.control_ok = ok
         self._log(
             f"CELL otp_control {name} status={status} word=0x{word:08x} "
-            f"want_op={J2A_STATUS_SUCCESS} control_ok={int(ok)}"
-            + ("" if between is None else f" read_between=0x{between:08x}")
+            f"want_op={J2A_STATUS_SUCCESS} control_ok={int(ok)} read_between=0x{between:08x}"
         )
 
     async def _fabric_op(
@@ -802,9 +790,7 @@ class smu_lc_export_seq:
                 await self._mark("sample lcc_dbg_disable_smc_jtag2axi_o")
                 await self._step_lane()
             elif name == "control":
-                await self._mark(
-                    "POSITIVE CONTROL: SEP OTP bridge token write and read or LC_STATE read"
-                )
+                await self._mark("POSITIVE CONTROL: SEP OTP bridge token write and read")
                 await self._step_control()
             elif name == "fabric":
                 await self._mark("SMC fabric JTAG2AXI read then write, DTP-to-SMC AR/AW/B counters")

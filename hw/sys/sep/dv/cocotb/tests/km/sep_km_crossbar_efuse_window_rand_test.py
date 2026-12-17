@@ -32,6 +32,13 @@ Checks (anchor):
                   a store of the first word and a store of one drawn word
                   answer DECERR (response class only) (POKE result +
                   IRQ_STATUS)
+  CHK-XBAR-HIADDR a KM load and a KM store at a drawn address with bits [31:29]
+                  and [27:17] set, above the last row of the KM CPU map and
+                  outside the VROM window, answer DECERR (response class only):
+                  "Every other address | Reserved/Unmapped | DECERR" and
+                  "Unmapped addresses return DECERR response"
+                  (``hw/ip/key_manager/regs/key_manager.rdl``, memory-map
+                  summary and access notes) (POKE result + IRQ_STATUS)
   CHK-XBAR-EFUSE  eFuse window offsets past the registers of its three maps
                   answer SLVERR with the read data of their row (0x0 past the
                   control and token registers, 0xBADCAB1E past the shadow
@@ -81,7 +88,7 @@ Checks (anchor):
   CHK-EFW-TM      in secure test mode no fuse command is issued, read and
                   program starts complete without issuing a command, and a
                   blocked read returns all-zero data
-                  (``hw/ip/efuse/doc/architecture.adoc:404-406, 414-415``):
+                  (``hw/ip/efuse/doc/architecture.adoc:431-433, 437-438``):
                   on each path (KM, host) each read go and each program go
                   lands (the path reads EFUSE_PROGRAM_ADDR or EFUSE_READ_ADDR
                   back as written after the go), raises 0 command requests at
@@ -96,7 +103,7 @@ Checks (anchor):
                   results, program_status results and write responses are
                   equal; after each program go, program_status read back
                   through the path is 1 (the start completes with an error,
-                  ``architecture.adoc:404-406``, and program_done states that
+                  ``architecture.adoc:421-423``, and program_done states that
                   the status of the program is in program_status,
                   ``hw/ip/efuse/regs/efuse_interface_ctrl.rdl:90``,
                   ``efuse_interface_ctrl.adoc:52``); each KM eFuse write
@@ -113,9 +120,9 @@ Checks (anchor):
                   read_status = 1: a blocked request is refused, issues no
                   command and completes at once with read_done 1 and
                   read_status 1 (``hw/ip/efuse/regs/efuse_interface_ctrl.rdl:115``;
-                  ``hw/ip/efuse/doc/architecture.adoc:404-405``, read starts
+                  ``hw/ip/efuse/doc/architecture.adoc:431-432``, read starts
                   complete with an error). The "default response values (all
-                  zeros)" of ``architecture.adoc:414-415`` is read as the read
+                  zeros)" of ``architecture.adoc:431-432`` is read as the read
                   data, which CHK-EFW-TM grades. Control
                   (``CTRL-EFW-TM-READ-STATUS``): the boot-one reads of the
                   same paths, which issue their command, read read_done = 1
@@ -157,7 +164,7 @@ write-locked field completes with SLVERR, and that the host readback (class OKAY
 ``efuse_shadow_probe_o`` of that word equal the staged word.
 ``CTRL-EFW-WLOCK-SHADOW`` is its control: the same KM write to a word of an
 unlocked spare field, which is not a plan target (SW writable,
-``otp_fuse_controller.adoc:468-483,572-575``), completes OKAY, and the host
+``otp_fuse_controller.adoc:469-484,572-575``), completes OKAY, and the host
 readback (class OKAY) and the probe equal the written value; a mismatch prints
 ``CTRL-MISSING EFW-WLOCK-SHADOW`` and fails the leaf. ``CTRL-EFW-WLOCK-LOCKABLE``
 is its second control: a KM write of the same rule as the write-locked write
@@ -165,7 +172,7 @@ is its second control: a KM write of the same rule as the write-locked write
 which is not a spare and not a plan target, and whose used bits an unlocked write
 can change, completes OKAY, and the host readback (class OKAY) and the probe
 equal the written value for a writable field and the staged value OR the
-written value for a set-only field (``otp_fuse_controller.adoc:265,324,338,343,
+written value for a set-only field (``otp_fuse_controller.adoc:266,324,338,343,
 471-474``); a mismatch prints ``CTRL-MISSING EFW-WLOCK-LOCKABLE`` and fails the
 leaf. Both controls run before the check.
 """
@@ -313,6 +320,13 @@ KM_RSV_ROM_GROWTH = _ROW["reserved_4000"]["base"]
 # The generated KM map has no VROM row, so the bounds are the spec text.
 KM_VROM_BASE = 0x1000_0000
 KM_VROM_SIZE = 0x1_0000
+# High unmapped addresses: every bit in [31:29] and [27:17] is 1, so the address
+# lies above the last row of the KM CPU map and outside the VROM window. The
+# draws come from their own stream, so the other draws of a seed do not move.
+KM_HIADDR_BITS = 0xEFFE_0000
+_HIADDR_SALT = 0x4849_4144 << 32
+if KM_HIADDR_BITS <= max(r["end"] for r in _ROWS) or (KM_HIADDR_BITS >> 16 == KM_VROM_BASE >> 16):
+    raise RuntimeError("KM_HIADDR_BITS is inside the KM CPU map or the VROM window")
 
 # --- eFuse interface registers (efuse_interface_ctrl.adoc, efuse_mmr) ---------
 
@@ -515,6 +529,19 @@ def _vrom_cells(rng: SepSeededRng, draws: dict[str, int]) -> list[Cell]:
     ]
 
 
+def _hiaddr_cells(rng: SepSeededRng) -> list[Cell]:
+    """A load and a store at drawn high unmapped addresses (response class only).
+
+    The low 17 bits and bit 28 are drawn; no spec text states the read data of
+    a DECERR load outside the map rows.
+    """
+    out = []
+    for d in ("rd", "wr"):
+        addr = KM_HIADDR_BITS | (rng.getrandbits(1) << 28) | (rng.getrandbits(17) & ~3)
+        out.append(Cell("hiaddr", addr, "drawn", "CHK-XBAR-HIADDR", d, "DECERR"))
+    return out
+
+
 # --- test -----------------------------------------------------------------------
 
 
@@ -653,6 +680,7 @@ class sep_km_crossbar_efuse_window_rand_test(sep_base_test):
     required_evidence = (
         "CHK-XBAR",
         "CHK-XBAR-RSV",
+        "CHK-XBAR-HIADDR",
         "CHK-XBAR-EFUSE",
         "CHK-XBAR-SIZE",
         "CHK-XBAR-SRAM-TOP",
@@ -842,11 +870,16 @@ class sep_km_crossbar_efuse_window_rand_test(sep_base_test):
         share_wr = await self._share_write_read(rng)
         size = await self._size_boundaries(rng)
         vrom = await self._vrom_walk(rng)
+        hi_rng = SepSeededRng(seed ^ _HIADDR_SALT)
+        hi_cells = _hiaddr_cells(hi_rng)
+        for cell in hi_cells:
+            self._draw(f"hiaddr.{cell.d}", cell.addr)
+        hiaddr = await self._cells_walk(hi_cells, hi_rng)
         clean = await self._run(
             [kp.rd(KM_MBX_STATUS), kp.rd(KM_DRBG_STATUS), kp.rd(KM_ROM_BASE), kp.rd(KM_SRAM_BASE)]
         )
         rd1 = await self._efw_reads(rng, model, tm=0, bus=True)
-        self._grade_walk(seed, walk, size, vrom, clean, rd1, share_wr)
+        self._grade_walk(seed, walk, size, vrom + hiaddr, clean, rd1, share_wr)
         self._grade_forward(seed, fwd)
         self._grade_efw_rd(seed, rd1, tm=0, tm_seen=tm0)
         self._grade_remap(rd1)
@@ -946,12 +979,12 @@ class sep_km_crossbar_efuse_window_rand_test(sep_base_test):
         (``otp_fuse_controller.adoc:115-120``); the KM eFuse path honors the
         same per-field locks (``key_manager/doc/architecture.adoc:921-925``).
         The control writes a SW-writable spare word that is not a plan target
-        (read-write, ``otp_fuse_controller.adoc:468-483,572-575``), so a KM path
+        (read-write, ``otp_fuse_controller.adoc:469-484,572-575``), so a KM path
         that drops every write fails the control first. A second control writes
         a word of an unlocked lockable field of the plan that is not a spare
         and not a plan target, so a KM path that refuses every non-spare write
         also fails a control first. Its expected readback follows the field's
-        SW-writable entry (``otp_fuse_controller.adoc:265,572-575``): the
+        SW-writable entry (``otp_fuse_controller.adoc:266,572-575``): the
         written word for a writable field, the staged word OR the written word
         for a set-only field (``:324,338,343``). The control word comes from the
         write class of the write-locked word (set-only or writable, full or
@@ -1126,13 +1159,19 @@ class sep_km_crossbar_efuse_window_rand_test(sep_base_test):
         cells = _vrom_cells(rng, draws)
         for name, value in draws.items():
             self._draw(name, value)
+        return await self._cells_walk(cells, rng)
+
+    async def _cells_walk(
+        self, cells: list[Cell], rng: SepSeededRng
+    ) -> list[tuple[Cell, kp.PokeResult]]:
+        """One POKE access per cell; a store writes a drawn non-zero word."""
         ops: list[kp.PokeOp] = []
         for cell in cells:
             if cell.d == "rd":
                 ops.append(kp.rd(cell.addr))
             else:
                 data = rng.randrange(1, 1 << WORD_BITS)
-                self._draw(f"vrom.wdata.0x{cell.addr:08x}", data)
+                self._draw(f"{cell.win}.wdata.0x{cell.addr:08x}", data)
                 ops.append(kp.wr(cell.addr, data))
         res = await self._run(ops, allow_unknown=True)
         return list(zip(cells, res, strict=True))
@@ -1225,7 +1264,7 @@ class sep_km_crossbar_efuse_window_rand_test(sep_base_test):
         seed: int,
         walk: _Walk,
         size: list[kp.PokeResult],
-        vrom: list[tuple[Cell, kp.PokeResult]],
+        unmapped: list[tuple[Cell, kp.PokeResult]],
         clean: list[kp.PokeResult],
         rd1: list[dict],
         share_wr: list[tuple[str, int, kp.PokeResult, kp.PokeResult]],
@@ -1252,6 +1291,7 @@ class sep_km_crossbar_efuse_window_rand_test(sep_base_test):
             "CHK-XBAR": [],
             "CHK-XBAR-RSV": [],
             "CHK-XBAR-EFUSE": [],
+            "CHK-XBAR-HIADDR": [],
             "CHK-XBAR-SIZE": [],
             "CHK-XBAR-SHARE-ZERO": [],
         }
@@ -1260,7 +1300,7 @@ class sep_km_crossbar_efuse_window_rand_test(sep_base_test):
         first_last_clean = 0
         first_last_logged = 0
         vrom_graded = {"rd": 0, "wr": 0}
-        for cell, res in walk.cells + vrom:
+        for cell, res in walk.cells + unmapped:
             d = cell.d
             rd_txt = f"0x{res.value:08x}" if res.known else "X"
             tag = f"win={cell.win} off=0x{cell.addr:05x} kind={cell.kind} dir={d}"
@@ -1799,9 +1839,10 @@ class sep_km_crossbar_efuse_window_rand_test(sep_base_test):
     async def _host_otp_read(self, tgt: FuseTarget, *, need_done: bool = True) -> dict:
         """Host OTP read of the word that holds ``tgt``.
 
-        read_done is set when a read has completed (efuse_interface_ctrl.adoc,
-        EFUSE_READ_CTRL), and no text says that a go write clears it, so
-        read_done can be the value of an earlier read. ``rd_cmds`` counts the
+        read_done is set when a read has completed, clears when the next
+        efuse_read_go is accepted, and stays set when a request is refused
+        (efuse_interface_ctrl.rdl:127), so read_done can be the value of an
+        earlier read. ``rd_cmds`` counts the
         READ commands at the word's bit address on the fuse command tap
         ``efuse_shim_command_req_o`` from the go write on. With ``need_done``
         the bounded wait ends at read_busy = 0 and read_done = 1 with at least
@@ -1941,7 +1982,7 @@ class sep_km_crossbar_efuse_window_rand_test(sep_base_test):
         # Control of CHK-EFW-TM: with secure_tm_o = 0 a program go triggers a
         # program and a read go a read to efuse (efuse_interface_ctrl.adoc,
         # efuse_program_go, efuse_read_go), so each go raises one request. Each
-        # start completes (architecture.adoc:401-403), so after the goes done
+        # start completes (architecture.adoc:421-423), so after the goes done
         # is 1 and busy is 0 on both interfaces.
         tm = self.rd(dut.secure_tm_o)
         for path in ("km", "host"):
@@ -2259,7 +2300,7 @@ class sep_km_crossbar_efuse_window_rand_test(sep_base_test):
 
         A blocked read request is refused: it issues no command and completes
         at once with read_done 1 and read_status 1 (efuse_interface_ctrl.rdl:115;
-        architecture.adoc:401-402). The control is the boot-one reads of the
+        architecture.adoc:421-422). The control is the boot-one reads of the
         same paths, which issue their command and complete with read_status 0
         (efuse_interface_ctrl.rdl:133, 0: No Error).
         """
@@ -2343,14 +2384,14 @@ class sep_km_crossbar_efuse_window_rand_test(sep_base_test):
             if r["req_err_before"]:
                 problems.append(f"path={path}: efuse_req_error read 1 after its clear (control)")
         # In secure test mode no fuse command is issued, and read and program
-        # starts complete without issuing a command (architecture.adoc:401-403);
-        # a blocked read returns all-zero data (architecture.adoc:411-412).
+        # starts complete without issuing a command (architecture.adoc:421-423);
+        # a blocked read returns all-zero data (architecture.adoc:431-432).
         # CTRL-EFW-TM shows that the same goes raise one request each with
         # secure_tm_o = 0, and the staged word is not 0, so a read that issued
         # its request would load other data.
         if not all(prog[p]["ctrl_seen"] for p in ("km", "host")):
             problems.append("control: CTRL-EFW-TM was not seen in boot one")
-        # Each start completes (architecture.adoc:401-403). done is set when the
+        # Each start completes (architecture.adoc:421-423). done is set when the
         # operation has completed and resets to 0 (efuse_interface_ctrl.adoc,
         # EFUSE_READ_CTRL read_done, EFUSE_PROGRAM_CTRL program_done). The goes
         # of each path follow a cold reset of their own, and no start runs on
@@ -2432,7 +2473,7 @@ class sep_km_crossbar_efuse_window_rand_test(sep_base_test):
                     "expected the default all-zero response"
                 )
             # A blocked program start completes with an error
-            # (architecture.adoc:401-403), and the status of a completed program
+            # (architecture.adoc:421-423), and the status of a completed program
             # is in program_status, 1 = Error (efuse_interface_ctrl.rdl:96,
             # program_status). Each path reads EFUSE_PROGRAM_CTRL after its go.
             if r["status"] != 1:

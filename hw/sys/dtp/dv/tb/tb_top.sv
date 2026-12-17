@@ -816,11 +816,11 @@ module tb_top
   // test_en_i is 1 and rst_n_i otherwise, into clk_i and into TCK. Per bridge
   // (bit order as dtp_tb_if.j2a_b_hold), from its tdr2axi: the two
   // synchronized resets, the rising edges of each one's clock with j2a_rst_n
-  // high and that reset low, taken between its fall and its rise, and the
-  // changes no reset rule allows. The edge counters take blocking
-  // assignments when the edge triggers, so they count the edge whose
-  // nonblocking update releases a synchronizer. The rule checks read the
-  // DUT's reset inputs, which change before anything derived from them.
+  // high and that reset low, counted from the last fall of j2a_rst_n to that
+  // reset's rise, and the changes no reset rule allows. The edge counters
+  // take blocking assignments when the edge triggers, so they count the edge
+  // whose nonblocking update releases a synchronizer. The rule checks read
+  // the DUT's reset inputs, which change before anything derived from them.
   logic        j2a_rst_n;
   logic [31:0] j2a_rst_assert_count = '0;
   logic [2:0]  j2a_arst_clk_n;
@@ -843,6 +843,8 @@ module tb_top
     u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.i_tck,
     u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.i_tck
   };
+  logic [31:0] j2a_tck_rise_count = '0;
+  always @(posedge j2a_tck[0]) j2a_tck_rise_count <= j2a_tck_rise_count + 32'd1;
   for (genvar b = 0; b < 3; b++) begin : g_j2a_release
     logic [31:0] clk_edges     = '0;
     logic [31:0] tck_edges     = '0;
@@ -861,6 +863,11 @@ module tb_top
     always @(posedge j2a_tck[b]) begin
       tck_rise_time = $realtime;
       if (j2a_rst_n === 1'b1 && j2a_arst_tck_n[b] === 1'b0) tck_edges = tck_edges + 32'd1;
+    end
+    // A reset that returns before a synchronizer releases restarts its count.
+    always @(negedge j2a_rst_n) begin
+      clk_fall_edge = clk_edges;
+      tck_fall_edge = tck_edges;
     end
     always @(negedge j2a_arst_clk_n[b]) begin
       clk_fall_edge = clk_edges;
@@ -1484,6 +1491,7 @@ module tb_top
     .scan_rst_ni     (u_tb_if.scan_rst_n),
     .arst_clk_ni     (j2a_arst_clk_n),
     .arst_tck_ni     (j2a_arst_tck_n),
+    .clk_stop_i      (u_tb_if.clk_stop),
     .fsm_busy_i      ({
       u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.state_q != '0,
       u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.state_q != '0,
@@ -1668,6 +1676,7 @@ module tb_top
   assign u_tb_if.j2a_rst_assert_count = j2a_rst_assert_count;
   assign u_tb_if.j2a_arst_clk_n       = j2a_arst_clk_n;
   assign u_tb_if.j2a_arst_tck_n       = j2a_arst_tck_n;
+  assign u_tb_if.j2a_tck_rise_count   = j2a_tck_rise_count;
   assign u_tb_if.j2a_clk_release_edges = {g_j2a_release[2].clk_release_edges,
                                           g_j2a_release[1].clk_release_edges,
                                           g_j2a_release[0].clk_release_edges};
@@ -2741,10 +2750,13 @@ module tb_top
   // it: the cocotb base test from DtpEnvCfg on every simulator but Verilator,
   // the SV-UVM env from the seeded test cfg (dtp_test_cfg.sys_clk_c). A new
   // period takes effect from the half period after the current one. TCK is
-  // bit-banged by the JTAG master.
+  // bit-banged by the JTAG master. While clk_stop is set, clk stays low.
   initial begin
     wait (u_tb_if.clk_period_ns != 0);
-    forever #(u_tb_if.clk_period_ns * 0.5ns) u_tb_if.clk = ~u_tb_if.clk;
+    forever begin
+      #(u_tb_if.clk_period_ns * 0.5ns);
+      if (u_tb_if.clk || !u_tb_if.clk_stop) u_tb_if.clk = ~u_tb_if.clk;
+    end
   end
 
 `ifdef UVM

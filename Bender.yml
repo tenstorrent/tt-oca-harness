@@ -177,26 +177,13 @@ vendor_package:
       - "src"
       - "include"
 
-  # idma: vendored src with in-place edits; generated bundle lives in overlay/.
+  # idma: vendored src; generated bundle lives in overlay/.
   - name: idma
     target_dir: "vendor/pulp-platform/idma/upstream"
-    upstream: { git: "https://github.com/tenstorrent/tt-iDMA.git", rev: "5b97eeaa1774f873a9f405f3e51a944a1f88446d" }
+    upstream: { git: "https://github.com/tenstorrent/tt-iDMA.git", rev: "b7c2efd0b5e53fcf95814133a6df611b5ac70f37" }
     include_from_upstream:
       - "src"
     patch_dir: "vendor/pulp-platform/idma/patches"
-
-  # UNBENT bus error unit (pulp-platform/unbent), Solderpad 0.51.
-  # AXI wrapper path only; OBI wrapper intentionally excluded.
-  - name: unbent
-    target_dir: "vendor/pulp-platform/unbent/upstream"
-    upstream: { git: "https://github.com/tenstorrent-forks/unbent.git", rev: "2df7a3f0307739d3813cf77db8228720b39a94f8" }
-    include_from_upstream:
-      - "LICENSE"
-      - "src/bus_err_unit_reg_pkg.sv"
-      - "src/bus_err_unit_bare.sv"
-      - "src/bus_err_unit_reg_top.sv"
-      - "src/bus_err_unit.sv"
-      - "src/axi_err_unit_wrap.sv"
 
   - name: axi_stream
     target_dir: "vendor/pulp-platform/axi_stream/upstream"
@@ -207,7 +194,7 @@ vendor_package:
       - "test"
     patch_dir: "vendor/pulp-platform/axi_stream/patches"
 
-  # obi/register_interface: pruned to the sources tt-oca instantiates.
+  # obi: pruned to the sources tt-oca instantiates.
   - name: obi
     target_dir: "vendor/pulp-platform/obi/upstream"
     upstream: { git: "https://github.com/tenstorrent/tt-obi.git", rev: "717e89c00f56426c7f3b9eb402c79ec9e8012d17" }
@@ -215,19 +202,6 @@ vendor_package:
       - "src/obi_pkg.sv"
       - "include/obi/typedef.svh"
     patch_dir: "vendor/pulp-platform/obi/patches"
-
-  - name: register_interface
-    target_dir: "vendor/pulp-platform/register_interface/upstream"
-    upstream: { git: "https://github.com/tenstorrent/tt-register_interface.git", rev: "d6e1d4cdaab7870f4faf3f88a1c788eaf5ac129d" }
-    include_from_upstream:
-      - "src/reg_intf.sv"
-      - "src/reg_demux.sv"
-      - "src/reg_mux.sv"
-      - "src/periph_to_reg.sv"
-      - "src/axi_to_reg_v2.sv"
-      - "include/register_interface/typedef.svh"
-      - "include/register_interface/assign.svh"
-    patch_dir: "vendor/pulp-platform/register_interface/patches"
 
   # riscv-dbg: the tdr2axi TDR-to-AXI bridge and the Debug Module register and System Bus
   # Access sources it instantiates. The rev is on the fork branch tt/master.
@@ -645,9 +619,8 @@ sources:
     files:
       - hw/sys/smu/rtl/smu_axi_xbar_pkg.sv
       - hw/sys/smu/rtl/smu_pkg.sv
-  - target: any(sep, smc, entropy_source)
+  - target: any(sep, smc)
     files:
-      - hw/common/axi/axi4lite_intf.sv
       - hw/common/axi/axi_cg_snoop.sv
   # axi_lite_to_ahb compiles inside SEP and standalone in its unit bench under
   # hw/common/axi/dv (target `axi_lite_to_ahb`).
@@ -781,8 +754,8 @@ sources:
     files:
       - hw/ip/avsbus_controller/regs/gen/sv/avsbus_controller_reg.sv
       - hw/ip/avsbus_controller/rtl/avsbus_controller.sv
-      - hw/ip/avsbus_controller/rtl/submodules/avsbus_async_fifo.sv
       - hw/ip/avsbus_controller/rtl/submodules/avsbus_crc3.sv
+      - hw/ip/avsbus_controller/rtl/submodules/avsbus_strobe_gen.sv
       - hw/ip/axi_alias_remap/regs/gen/sv/alias_remap_reg.sv
       - hw/ip/axi_alias_remap/rtl/axi_alias_remap.sv
       - hw/ip/axi_alias_remap/rtl/axi_alias_remap_wrap.sv

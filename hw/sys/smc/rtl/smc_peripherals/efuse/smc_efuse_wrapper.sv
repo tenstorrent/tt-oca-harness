@@ -10,8 +10,8 @@
 // supplementary fuse window, and to the shim inside the EFUSE_SHIM_SIZE bytes at the base of
 // smc_external, muxed with the functional shim port onto fuse_bank_ctrl_req_o. Every other
 // JTAG access receives SLVERR with data 0xBADCAB1E, as does every JTAG access when the SEP
-// lifecycle state is PROD or RMA_SiP or fails its integrity check, except reads of
-// JTAG_PUBLIC_IDENTITY outside an integrity error.
+// lifecycle state is anything other than TEST_DEV or RMA_CHIPLET or fails its integrity check,
+// except reads of JTAG_PUBLIC_IDENTITY outside an integrity error.
 // With SUPPLEMENTARY_FUSE.WORDS non-zero, the controller also serves the supplementary fuse region in its
 // window at SUPPLEMENTARY_FUSE.BASE within smc_external, locked per SUPPLEMENTARY_FUSE.LOCK_REGION_END.
 
@@ -59,9 +59,10 @@ module smc_efuse_wrapper #(
 
   input  logic [2*smc_pkg::LcStateWidth-1:0]       lc_state_i,    // LC state from SEP
                                                                   // (differentially
-                                                                  // encoded); PROD and
-                                                                  // RMA_SiP restrict JTAG
-                                                                  // access.
+                                                                  // encoded); states other
+                                                                  // than TEST_DEV and
+                                                                  // RMA_CHIPLET restrict
+                                                                  // JTAG access.
   output logic                                       lc_sigint_err_o,  // Integrity error from
                                                                        // the differential
                                                                        // decode of lc_state_i,
@@ -139,7 +140,7 @@ module smc_efuse_wrapper #(
   /////////////////////////////////////////////////////////////////////////
 
   // SMC variant: no local LC state input. Restrict JTAG access when SMC's
-  // LC state (from SEP) is PROD or RMA_SiP, except for reads of the
+  // LC state (from SEP) is not TEST_DEV or RMA_CHIPLET, except for reads of the
   // JTAG_PUBLIC_IDENTITY register which remains accessible.
   //
   // JTAG_PUBLIC_IDENTITY is 256 bits (8 x 32-bit words = 32 bytes), so its
@@ -170,7 +171,7 @@ module smc_efuse_wrapper #(
   smc_pkg::smc_axil_32_32_resp_t [2:0] axil_smc_otp_jtag_resp_filtered;
 
   logic is_rd_jtag_public_identity;
-  logic is_prod_or_rma_sip;
+  logic lc_restricted_state;
   jtag_target_e jtag_aw_target;
   jtag_target_e jtag_ar_target;
 
@@ -193,13 +194,14 @@ module smc_efuse_wrapper #(
     .sigint_o(lc_sigint_err)
   );
 
-  // On integrity error, restrict JTAG access (safe default)
-  assign is_prod_or_rma_sip = (lc_state_smc_raw == 4'b0001) ||  // PROD
-      (lc_state_smc_raw[smc_pkg::LcStateWidth-1:1] == 3'b001);  // RMA_SIP
+  // An allow-list, so a set-only LC_STATE write to an undefined encoding cannot widen access.
+  assign lc_restricted_state =
+      !(lc_state_smc_raw inside {efuse_pkg::LC_TEST_DEV, efuse_pkg::LC_RMA_CHIP_0,
+                                 efuse_pkg::LC_RMA_CHIP_1});
 
   always_comb begin
     jtag_aw_target = JTAG_TARGET_ERROR;
-    if (!is_prod_or_rma_sip && !lc_sigint_err) begin
+    if (!lc_restricted_state && !lc_sigint_err) begin
       if (((axil_smc_otp_jtag_req_i.aw.addr >= EfusePageBase) &&
            (axil_smc_otp_jtag_req_i.aw.addr <= EfusePageLast)) ||
           (HasSupplementaryFuses &&
@@ -213,7 +215,7 @@ module smc_efuse_wrapper #(
     end
 
     jtag_ar_target = JTAG_TARGET_ERROR;
-    if ((!is_prod_or_rma_sip || is_rd_jtag_public_identity) && !lc_sigint_err) begin
+    if ((!lc_restricted_state || is_rd_jtag_public_identity) && !lc_sigint_err) begin
       if (((axil_smc_otp_jtag_req_i.ar.addr >= EfusePageBase) &&
            (axil_smc_otp_jtag_req_i.ar.addr <= EfusePageLast)) ||
           (HasSupplementaryFuses &&

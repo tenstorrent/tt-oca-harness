@@ -40,6 +40,12 @@ I2C_STATUS_ACK_CTRL_STRETCH = _field_mask(_I2C_H, "I2C__STATUS__ACK_CTRL_STRETCH
 I2C_TARGET_ACK_CTRL_NBYTES_BM = _field_mask(_I2C_H, "I2C__TARGET_ACK_CTRL__NBYTES_bm")
 I2C_TARGET_ACK_CTRL_NACK = _field_mask(_I2C_H, "I2C__TARGET_ACK_CTRL__NACK_bm")
 
+# OVRD: TXOVRDEN enables the pin override; SCLVAL / SDAVAL are the driven levels
+# (0 pulls the line low, 1 releases it).
+I2C_OVRD_TXOVRDEN = _field_mask(_I2C_H, "I2C__OVRD__TXOVRDEN_bm")
+I2C_OVRD_SCLVAL = _field_mask(_I2C_H, "I2C__OVRD__SCLVAL_bm")
+I2C_OVRD_SDAVAL = _field_mask(_I2C_H, "I2C__OVRD__SDAVAL_bm")
+
 I2C_STATUS_HOSTIDLE = _field_mask(_I2C_H, "I2C__STATUS__HOSTIDLE_bm")
 I2C_STATUS_TARGETIDLE = _field_mask(_I2C_H, "I2C__STATUS__TARGETIDLE_bm")
 

@@ -252,8 +252,14 @@ localparam int unsigned DtpDtmcsDmihardresetBit = 17;
 // capture or update that finds it complete: the request crosses into the
 // system clock domain and the response back through the bridge's two-phase
 // CDCs, three synchronizer stages each, at a system clock no slower than TCK,
-// with the simulation CDC delay on every crossing.
+// with the simulation CDC delay on every crossing. At a slower system clock
+// it takes the factor dtp_dmi_clock_scale gives.
 localparam int unsigned DtpDmiSettleTck = 24;
+// TCK cycles in Run-Test/Idle after every register access at a system clock
+// no slower than TCK: beyond DtpDmiSettleTck, so the next scan finds a DMI
+// operation complete. At a slower system clock it takes the factor
+// dtp_dmi_clock_scale gives.
+localparam int unsigned DtpDmiIdleTck = 64;
 // TCK cycles from the Update-DR of a DMI read or write in which every DMI
 // capture or update still finds it in progress, at any clock ratio: the
 // request leaves on the next TCK cycle, and the response then passes a
@@ -265,6 +271,17 @@ localparam int unsigned DtpDmiBusyTck = 6;
 // synchronizer. A DMI capture on one of them returns 0 and an update
 // or a dmireset does nothing.
 localparam int unsigned DtpJ2aResetSyncTck = 3;
+
+// The factor DtpDmiSettleTck and DtpDmiIdleTck take at a clock ratio. A DMI
+// operation spends a fixed number of cycles of each clock, which fit in
+// DtpDmiSettleTck TCK cycles while the system clock is no slower than TCK.
+// The factor is 1 there, and otherwise the TCK periods in one system clock
+// period, rounded up.
+function automatic int unsigned dtp_dmi_clock_scale(int unsigned tck_period_ns,
+                                                    int unsigned sys_clk_period_ns);
+  if (sys_clk_period_ns <= tck_period_ns) return 1;
+  return (sys_clk_period_ns + tck_period_ns - 1) / tck_period_ns;
+endfunction
 
 // The DMI register: address 40:34, data 33:2, op 1:0.
 typedef struct packed {
@@ -288,16 +305,41 @@ typedef enum bit [1:0] {
   DTP_DMI_BUSY    = 2'd3
 } dtp_dmi_status_e;
 
-// Debug Module register addresses ("PTAP JTAG2AXI Debug Module registers").
+// Debug Module register addresses of debug specification 0.13. "PTAP
+// JTAG2AXI Debug Module registers" lists the registers that have a function
+// in a bridge.
 typedef enum bit [6:0] {
-  DTP_DM_DMCONTROL  = 7'h10,
-  DTP_DM_DMSTATUS   = 7'h11,
-  DTP_DM_SBCS       = 7'h38,
-  DTP_DM_SBADDRESS0 = 7'h39,
-  DTP_DM_SBADDRESS1 = 7'h3A,
-  DTP_DM_SBDATA0    = 7'h3C,
-  DTP_DM_SBDATA1    = 7'h3D
+  DTP_DM_DATA0        = 7'h04,
+  DTP_DM_DMCONTROL    = 7'h10,
+  DTP_DM_DMSTATUS     = 7'h11,
+  DTP_DM_HARTINFO     = 7'h12,
+  DTP_DM_HALTSUM1     = 7'h13,
+  DTP_DM_ABSTRACTCS   = 7'h16,
+  DTP_DM_COMMAND      = 7'h17,
+  DTP_DM_ABSTRACTAUTO = 7'h18,
+  DTP_DM_NEXTDM       = 7'h1D,
+  DTP_DM_PROGBUF0     = 7'h20,
+  DTP_DM_HALTSUM2     = 7'h34,
+  DTP_DM_HALTSUM3     = 7'h35,
+  DTP_DM_SBCS         = 7'h38,
+  DTP_DM_SBADDRESS0   = 7'h39,
+  DTP_DM_SBADDRESS1   = 7'h3A,
+  DTP_DM_SBDATA0      = 7'h3C,
+  DTP_DM_SBDATA1      = 7'h3D,
+  DTP_DM_HALTSUM0     = 7'h40
 } dtp_dm_reg_e;
+
+// abstractcs of the RISC-V debug specification 0.13.
+typedef struct packed {
+  bit [2:0]  reserved31;
+  bit [4:0]  progbufsize;
+  bit [10:0] reserved13;
+  bit        busy;
+  bit        reserved11;
+  bit [2:0]  cmderr;
+  bit [3:0]  reserved4;
+  bit [3:0]  datacount;
+} dtp_abstractcs_t;
 
 // sbcs of the RISC-V debug specification 0.13.
 typedef struct packed {
@@ -358,6 +400,21 @@ localparam string DtpJ2aDtmCaptureCheckId = "CHK-J2A-DTM-CAPTURE";
 // The dmcontrol, sbcs, sbaddress and sbdata values a Debug Module register
 // read returns around a change of dmactive.
 localparam string DtpJ2aDmActiveCheckId = "CHK-J2A-DM-ACTIVE";
+// The words an active Debug Module reads back: data and progbuf, also while
+// cmderr is 2; abstractauto, which keeps no bit a write cleared and reads 0
+// in bits 15:12; and the sbaddress1 and sbdata1 bits that the bridge's
+// address and data widths give.
+localparam string DtpJ2aDmRwCheckId = "CHK-J2A-DM-RW";
+// abstractcs: datacount and progbufsize in their valid ranges, and the busy
+// and cmderr that each abstract command, cmderr write and autoexec access
+// leaves.
+localparam string DtpJ2aDmCmdCheckId = "CHK-J2A-DM-CMD";
+// The values an active Debug Module fixes: 0 from the data and progbuf words
+// above the reported counts, haltsum0 to haltsum3, nextdm, command and sbcs
+// bits 28:23, and from sbaddress1 and sbdata1 where the bridge's widths leave
+// them out; the dmstatus fields of the one unavailable hart; the hartinfo
+// datasize bound; and dmstatus and hartinfo, which a write leaves unchanged.
+localparam string DtpJ2aDmRoCheckId = "CHK-J2A-DM-RO";
 // The sbaddress value after accesses with sbautoincrement.
 localparam string DtpJ2aAutoincCheckId = "CHK-J2A-AUTOINC";
 // The sberror an error access leaves, keeps while the bridge refuses
@@ -378,8 +435,13 @@ localparam string DtpJ2aDecodeCheckId = "CHK-J2A-DECODE";
 // across scans of other instructions and accesses on the other bridges.
 localparam string DtpJ2aIsolationCheckId = "CHK-J2A-ISOLATION";
 // A DMI operation in progress within DtpDmiBusyTck TCK cycles of its update
-// and complete from DtpDmiSettleTck cycles on, at every clock ratio.
+// and complete from the settle bound on, DtpDmiSettleTck times
+// dtp_dmi_clock_scale, at every clock ratio.
 localparam string DtpJ2aIdleCheckId = "CHK-J2A-IDLE";
+// A DMI operation and the bridge reset release with clk_i stopped: the busy
+// probes, the completion and recovery once clk_i runs, and the release of
+// each bridge's TCK side before its clk_i side.
+localparam string DtpJ2aClkStopCheckId = "CHK-J2A-CLK-STOP";
 // An access of a disabled bridge, ended by the error slave, and the registers
 // that stay live while the bridge is disabled.
 localparam string DtpJ2aDbgDisableCheckId = "CHK-J2A-DBG-DISABLE";

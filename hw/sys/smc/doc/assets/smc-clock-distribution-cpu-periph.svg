@@ -3,7 +3,7 @@
 <!-- SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc. -->
 <svg xmlns="http://www.w3.org/2000/svg" width="1040" height="1169" viewBox="0 0 1040 1169" role="img" aria-labelledby="title desc">
 <title id="title">SMC clock distribution: u_smc_cpu_wrapper and u_smc_peripherals</title>
-<desc id="desc">Clock distribution inside u_smc_cpu_wrapper and u_smc_peripherals. Six clocks enter on the left: clk_smc_i, clk_ref_i, clk_periph_i, clk_telemetry_i, smc_cpu_jtag_TCK_i and spi_clk_i. clk_smc_i and clk_ref_i run down trunks with one arrow into each of u_smc_cpu_wrapper and u_smc_peripherals. Each box is an RTL instance tinted with the colour of the clock that runs it; a box split into bands runs on several clocks. A clock gate is a tab coloured by the clock it gates, with its instance name in italics, and a dashed arrow runs from the gate to each instance its gated clock reaches. In u_smc_cpu_wrapper, u_refclk_counter in u_smc_cpu_ctrl_wrap counts clk_ref_i into clk_smc_i; in u_smc_cpu, u_debug_clock_gate clocks the debug module through the debug_clock port of u_digital_top, and smc_cpu_jtag_TCK_i clocks the JTAG DTM through debug_systemjtag_jtag_TCK. In u_smc_peripherals, u_smc_peripherals_cdc is drawn as one row per synchroniser or CDC instance, tinted with the source clock on its left half and the destination clock on its right half: the AVSBus, I2C, UART and I3C AXI-Lite CDCs and the clock-gate enable synchronisers cross from clk_smc_i into clk_periph_i, clk_ref_i or clk_telemetry_i; the log-engine AXI-Lite CDC, enable, interrupt and debug synchronisers cross from clk_periph_i into clk_smc_i; u_ndmreset_request_sync synchronises the asynchronous ndmreset_request_i into clk_smc_i. u_i2c_clk_periph_gater clocks u_i2c_wrap, u_uart_clk_periph_gater clocks u_uart_wrap, and u_i3c_clk_periph_gater clocks u_i3ccore_wrapper and leaves the SMC as gated_clk_periph_i3c_o. u_avs_clk_ref_gater drives the clk_ref_i port of u_avsbus_controller, reaching u_gate_refclk_en_sync and u_refclk_clkgate; u_avs_clk_periph_gater drives its clk_reg_i port, reaching u_axi_lite_to_apb, u_avsbus_controller_reg_inst and u_apbclk_clkgate. The two gated clocks meet in the glitch-free mux u_refclk_apbclk_mux; the test mux u_test_clkmux2_0 takes that on clk0_i and the test clock clk_test_i, connected to clk_periph_i, on clk1_i; then the divider u_clk_div and u_avs_bus_clkgate, leaving through u_smc_padring as avs_clock. u_tel_clk_smc_gater and u_tel_clk_telemetry_gater clock the two sides of u_telemetry_receiver_wrap. spi_clk_i passes through u_smc_padring to its pad.</desc>
+<desc id="desc">Clock distribution inside u_smc_cpu_wrapper and u_smc_peripherals. Six clocks enter on the left: clk_smc_i, clk_ref_i, clk_periph_i, clk_telemetry_i, smc_cpu_jtag_TCK_i and spi_clk_i. clk_smc_i and clk_ref_i run down trunks with one arrow into each of u_smc_cpu_wrapper and u_smc_peripherals. Each box is an RTL instance tinted with the colour of the clock that runs it; a box split into bands runs on several clocks. A clock gate is a tab coloured by the clock it gates, with its instance name in italics, and a dashed arrow runs from the gate to each instance its gated clock reaches. In u_smc_cpu_wrapper, u_refclk_counter in u_smc_cpu_ctrl_wrap counts clk_ref_i into clk_smc_i; in u_smc_cpu, u_debug_clock_gate clocks the debug module through the debug_clock port of u_digital_top, and smc_cpu_jtag_TCK_i clocks the JTAG DTM through debug_systemjtag_jtag_TCK. In u_smc_peripherals, u_smc_peripherals_cdc is drawn as one row per synchroniser or CDC instance, tinted with the source clock on its left half and the destination clock on its right half: the AVSBus, I2C, UART and I3C AXI-Lite CDCs and the clock-gate enable synchronisers cross from clk_smc_i into clk_periph_i or clk_telemetry_i; the log-engine AXI-Lite CDC, enable, interrupt and debug synchronisers cross from clk_periph_i into clk_smc_i; u_ndmreset_request_sync synchronises the asynchronous ndmreset_request_i into clk_smc_i. u_i2c_clk_periph_gater clocks u_i2c_wrap, u_uart_clk_periph_gater clocks u_uart_wrap, and u_i3c_clk_periph_gater clocks u_i3ccore_wrapper and leaves the SMC as gated_clk_periph_i3c_o. u_avs_clk_periph_gater drives the clk_reg_i port of u_avsbus_controller, its only clock, reaching u_axi_lite_to_apb, u_avsbus_controller_reg_inst, the strobe generator, protocol FSM and FIFOs. The strobes set and clear the avs_clock_o flop, whose output leaves through u_smc_padring as avs_clock. u_tel_clk_smc_gater and u_tel_clk_telemetry_gater clock the two sides of u_telemetry_receiver_wrap. spi_clk_i passes through u_smc_padring to its pad.</desc>
 <defs>
 <marker id="ae" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="9" refX="7" refY="4.5" orient="auto"><path d="M0,0 L10,4.5 L0,9 Z" fill="#103525"/></marker>
 <marker id="as" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="9" refX="3" refY="4.5" orient="auto"><path d="M10,0 L0,4.5 L10,9 Z" fill="#103525"/></marker>
@@ -143,7 +143,7 @@ text { font-family: Arial, sans-serif; font-size: 15px; fill: #484848; }
 <text class="s" x="14" y="360" text-anchor="start">clk_periph_i</text>
 <path class="a-per" d="M17,366 L267,366"/>
 <rect class="core" x="270" y="298" width="720" height="727.0" rx="6"/>
-<rect class="core" x="282" y="310" width="342" height="350" rx="6"/>
+<rect class="core" x="282" y="310" width="342" height="324" rx="6"/>
 <text class="bt" x="292" y="330" text-anchor="start">u_smc_peripherals_cdc</text>
 <rect x="291" y="343" width="162" height="20" rx="0" fill="#e2efe6"/>
 <rect x="453" y="343" width="162" height="20" rx="0" fill="#f6eacd"/>
@@ -166,45 +166,40 @@ text { font-family: Arial, sans-serif; font-size: 15px; fill: #484848; }
 <text class="s" x="298" y="435.5" text-anchor="start">u_avs_cg_en_periph_sync</text>
 <text class="si" x="608" y="435.5" text-anchor="end">CG enable</text>
 <rect x="291" y="447" width="162" height="20" rx="0" fill="#e2efe6"/>
-<rect x="453" y="447" width="162" height="20" rx="0" fill="#d2e8e5"/>
+<rect x="453" y="447" width="162" height="20" rx="0" fill="#e8e0f1"/>
 <rect class="outl" x="290" y="446" width="326" height="22" rx="4"/>
-<text class="s" x="298" y="461.5" text-anchor="start">u_avs_cg_en_ref_sync</text>
+<text class="s" x="298" y="461.5" text-anchor="start">u_tel_cg_en_sync</text>
 <text class="si" x="608" y="461.5" text-anchor="end">CG enable</text>
-<rect x="291" y="473" width="162" height="20" rx="0" fill="#e2efe6"/>
-<rect x="453" y="473" width="162" height="20" rx="0" fill="#e8e0f1"/>
+<rect x="291" y="473" width="162" height="20" rx="0" fill="#f6eacd"/>
+<rect x="453" y="473" width="162" height="20" rx="0" fill="#e2efe6"/>
 <rect class="outl" x="290" y="472" width="326" height="22" rx="4"/>
-<text class="s" x="298" y="487.5" text-anchor="start">u_tel_cg_en_sync</text>
-<text class="si" x="608" y="487.5" text-anchor="end">CG enable</text>
+<text class="s" x="298" y="487.5" text-anchor="start">u_{i2c,uart}_enable_sync</text>
+<text class="si" x="608" y="487.5" text-anchor="end">enables</text>
 <rect x="291" y="499" width="162" height="20" rx="0" fill="#f6eacd"/>
 <rect x="453" y="499" width="162" height="20" rx="0" fill="#e2efe6"/>
 <rect class="outl" x="290" y="498" width="326" height="22" rx="4"/>
-<text class="s" x="298" y="513.5" text-anchor="start">u_{i2c,uart}_enable_sync</text>
-<text class="si" x="608" y="513.5" text-anchor="end">enables</text>
+<text class="s" x="298" y="513.5" text-anchor="start">u_{i2c,i3c,avsbus}_irq_sync</text>
+<text class="si" x="608" y="513.5" text-anchor="end">interrupts</text>
 <rect x="291" y="525" width="162" height="20" rx="0" fill="#f6eacd"/>
 <rect x="453" y="525" width="162" height="20" rx="0" fill="#e2efe6"/>
 <rect class="outl" x="290" y="524" width="326" height="22" rx="4"/>
-<text class="s" x="298" y="539.5" text-anchor="start">u_{i2c,i3c,avsbus}_irq_sync</text>
+<text class="s" x="298" y="539.5" text-anchor="start">u_uart_combined_irq_sync</text>
 <text class="si" x="608" y="539.5" text-anchor="end">interrupts</text>
 <rect x="291" y="551" width="162" height="20" rx="0" fill="#f6eacd"/>
 <rect x="453" y="551" width="162" height="20" rx="0" fill="#e2efe6"/>
 <rect class="outl" x="290" y="550" width="326" height="22" rx="4"/>
-<text class="s" x="298" y="565.5" text-anchor="start">u_uart_combined_irq_sync</text>
-<text class="si" x="608" y="565.5" text-anchor="end">interrupts</text>
+<text class="s" x="298" y="565.5" text-anchor="start">u_i2c_debug_sync</text>
+<text class="si" x="608" y="565.5" text-anchor="end">debug bus</text>
 <rect x="291" y="577" width="162" height="20" rx="0" fill="#f6eacd"/>
 <rect x="453" y="577" width="162" height="20" rx="0" fill="#e2efe6"/>
 <rect class="outl" x="290" y="576" width="326" height="22" rx="4"/>
-<text class="s" x="298" y="591.5" text-anchor="start">u_i2c_debug_sync</text>
-<text class="si" x="608" y="591.5" text-anchor="end">debug bus</text>
-<rect x="291" y="603" width="162" height="20" rx="0" fill="#f6eacd"/>
+<text class="s" x="298" y="591.5" text-anchor="start">u_avsbus_cur_state_debug_sync</text>
+<text class="si" x="608" y="591.5" text-anchor="end">AVSBus state</text>
+<rect x="291" y="603" width="162" height="20" rx="0" fill="#e6e6e6"/>
 <rect x="453" y="603" width="162" height="20" rx="0" fill="#e2efe6"/>
 <rect class="outl" x="290" y="602" width="326" height="22" rx="4"/>
-<text class="s" x="298" y="617.5" text-anchor="start">u_avsbus_cur_state_debug_sync</text>
-<text class="si" x="608" y="617.5" text-anchor="end">AVSBus state</text>
-<rect x="291" y="629" width="162" height="20" rx="0" fill="#e6e6e6"/>
-<rect x="453" y="629" width="162" height="20" rx="0" fill="#e2efe6"/>
-<rect class="outl" x="290" y="628" width="326" height="22" rx="4"/>
-<text class="s" x="298" y="643.5" text-anchor="start">u_ndmreset_request_sync</text>
-<text class="si" x="608" y="643.5" text-anchor="end">async input</text>
+<text class="s" x="298" y="617.5" text-anchor="start">u_ndmreset_request_sync</text>
+<text class="si" x="608" y="617.5" text-anchor="end">async input</text>
 <rect x="637" y="311" width="113.333" height="38" rx="0" fill="#d2e8e5"/>
 <rect x="750.333" y="311" width="113.333" height="38" rx="0" fill="#e2efe6"/>
 <rect x="863.667" y="311" width="113.333" height="38" rx="0" fill="#f6eacd"/>
@@ -241,64 +236,30 @@ text { font-family: Arial, sans-serif; font-size: 15px; fill: #484848; }
 <text class="s" x="976" y="581" text-anchor="end">gated_clk_periph_i3c_o</text>
 <rect class="core" x="452" y="678" width="526" height="196" rx="6"/>
 <text class="bt" x="462" y="698" text-anchor="start">u_avsbus_controller</text>
-<rect x="282" y="730" width="26" height="18" rx="3" fill="#2f7f79"/>
-<text class="tabt" x="295" y="743" text-anchor="middle">CG</text>
-<text class="si" x="282" y="724" text-anchor="start">u_avs_clk_ref_gater</text>
-<path class="gn-ref" d="M308,739 L534,739"/>
-<circle cx="534" cy="739" r="3.5" fill="#2f7f79"/>
 <rect x="282" y="800" width="26" height="18" rx="3" fill="#937027"/>
 <text class="tabt" x="295" y="813" text-anchor="middle">CG</text>
 <text class="si" x="282" y="794" text-anchor="start">u_avs_clk_periph_gater</text>
 <path class="gn-per" d="M308,809 L534,809"/>
 <circle cx="534" cy="809" r="3.5" fill="#937027"/>
-<text class="s" x="458" y="734" text-anchor="start">clk_ref_i</text>
 <text class="s" x="458" y="804" text-anchor="start">clk_reg_i</text>
-<path class="gn-ref" d="M534,725.0 L534,753.0"/>
-<path class="gn-per" d="M534,789.0 L534,826"/>
-<path class="g-ref" d="M534,725.0 L545,725.0"/>
-<path class="g-ref" d="M534,753.0 L545,753.0"/>
-<path class="g-per" d="M534,789.0 L545,789.0"/>
+<path class="gn-per" d="M534,762 L534,826"/>
+<path class="g-per" d="M534,762 L545,762"/>
 <path class="g-per" d="M534,826 L545,826"/>
-<rect x="548" y="714" width="184" height="22" rx="4" fill="#d2e8e5"/>
-<rect class="outl" x="548" y="714" width="184" height="22" rx="4"/>
-<text class="s" x="556" y="729.5" text-anchor="start">u_gate_refclk_en_sync</text>
-<rect x="548" y="742" width="184" height="22" rx="4" fill="#d2e8e5"/>
-<rect class="outl" x="548" y="742" width="184" height="22" rx="4"/>
-<rect x="552" y="744" width="26" height="18" rx="3" fill="#2f7f79"/>
-<text class="tabt" x="565" y="757" text-anchor="middle">CG</text>
-<text class="si" x="584" y="757.5" text-anchor="start">u_refclk_clkgate</text>
-<rect x="548" y="778" width="184" height="22" rx="4" fill="#f6eacd"/>
-<rect class="outl" x="548" y="778" width="184" height="22" rx="4"/>
-<rect x="552" y="780" width="26" height="18" rx="3" fill="#937027"/>
-<text class="tabt" x="565" y="793" text-anchor="middle">CG</text>
-<text class="si" x="584" y="793.5" text-anchor="start">u_apbclk_clkgate</text>
+<rect x="548" y="742" width="184" height="40" rx="4" fill="#f6eacd"/>
+<rect class="outl" x="548" y="742" width="184" height="40" rx="4"/>
+<text class="s" x="556" y="758.5" text-anchor="start">u_strobe_gen, protocol FSM,</text>
+<text class="s" x="556" y="774.5" text-anchor="start">u_cmd_fifo, u_readback_fifo</text>
 <rect x="548" y="806" width="184" height="40" rx="4" fill="#f6eacd"/>
 <rect class="outl" x="548" y="806" width="184" height="40" rx="4"/>
 <text class="s" x="556" y="822.5" text-anchor="start">u_axi_lite_to_apb,</text>
 <text class="s" x="556" y="838.5" text-anchor="start">u_avsbus_controller_reg_inst</text>
-<path class="fabric" d="M754,739.0 L782,753.0 L782,789.0 L754,803.0 Z"/>
-<text class="mx" x="762" y="757" text-anchor="middle">1</text>
-<text class="mx" x="762" y="793" text-anchor="middle">0</text>
-<path class="g-ref" d="M732,753.0 L751,753.0"/>
-<path class="g-per" d="M732,789.0 L751,789.0"/>
-<text class="si" x="750" y="731" text-anchor="start">u_refclk_apbclk_mux</text>
-<path class="fabric" d="M816,757.0 L844,771.0 L844,807.0 L816,821.0 Z"/>
-<text class="mx" x="824" y="775" text-anchor="middle">0</text>
-<text class="mx" x="824" y="811" text-anchor="middle">1</text>
-<path class="g-slate" d="M782,771.0 L813,771.0"/>
-<path class="a-per" d="M796,896 L796,807.0 L813,807.0"/>
-<text class="s" x="790" y="866" text-anchor="end">clk_test_i</text>
-<text class="s" x="790" y="894" text-anchor="end">clk_periph_i</text>
-<text class="si" x="804" y="751" text-anchor="start">u_test_clkmux2_0</text>
-<rect class="fabric" x="862" y="773" width="40" height="32" rx="4"/>
-<text class="t" x="882" y="794" text-anchor="middle">÷N</text>
-<path class="g-slate" d="M844,789.0 L859,789.0"/>
-<text class="si" x="882" y="821" text-anchor="middle">u_clk_div</text>
-<rect x="918" y="780" width="26" height="18" rx="3" fill="#5b6670"/>
-<text class="tabt" x="931" y="793" text-anchor="middle">CG</text>
-<path class="g-slate" d="M902,789.0 L915,789.0"/>
-<text class="si" x="958" y="839" text-anchor="end">u_avs_bus_clkgate</text>
-<path class="gn-slate" d="M944,789.0 L964,789.0 L964,874"/>
+<path class="a-slate" d="M732,762 L797,762"/>
+<text class="si" x="740" y="754" text-anchor="start">strobes</text>
+<rect x="800" y="742" width="146" height="40" rx="4" fill="#f6eacd"/>
+<rect class="outl" x="800" y="742" width="146" height="40" rx="4"/>
+<text class="s" x="808" y="758.5" text-anchor="start">avs_clock_o flop</text>
+<text class="s" x="808" y="774.5" text-anchor="start">rise sets, fall clears</text>
+<path class="gn-slate" d="M946,762 L964,762 L964,874"/>
 <text class="s" x="956" y="866" text-anchor="end">avs_clock</text>
 <text class="s" x="14" y="908" text-anchor="start">spi_clk_i</text>
 <path class="n-spi" d="M17,914 L812,914"/>
@@ -355,8 +316,6 @@ text { font-family: Arial, sans-serif; font-size: 15px; fill: #484848; }
 <rect x="37" y="1139" width="22" height="16" rx="0" fill="#f6eacd"/>
 <rect class="outl" x="14" y="1138" width="46" height="18" rx="3"/>
 <text class="s" x="68" y="1152" text-anchor="start">Synchroniser: source clock left, destination right</text>
-<path class="fabric" d="M420,1137.0 L436,1143.0 L436,1151.0 L420,1157.0 Z"/>
-<text class="s" x="444" y="1152" text-anchor="start">Clock mux</text>
 <path class="sigplain" d="M620,1147.0 L656,1147.0 M638,1135.0 L638,1142.0 M638,1152.0 L638,1159.0"/>
 <text class="s" x="664" y="1152" text-anchor="start">Crossing, not connected</text>
 </svg>

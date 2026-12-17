@@ -124,8 +124,9 @@ class smc_cpu_ctrl_wdt_regs_test_seq(SmcCsrSeq):
         self._stamp("S4")
         self._chk(
             "CHK-WDTRST-PULSE",
-            "WDT_TIMEOUT_RESET bits [3:0] read 0 after each write completed; immediate readback "
-            "printed, not compared (not specified, measured): " + " ".join(rows),
+            "WDT_TIMEOUT_RESET bits [3:0] read 0 after each write completed (0 is also the "
+            "reset value: no bit holds a written 1, the pulse is not observed); immediate "
+            "readback printed, not compared (not specified, measured): " + " ".join(rows),
         )
 
         # S5

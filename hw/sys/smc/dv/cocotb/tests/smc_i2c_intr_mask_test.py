@@ -3,8 +3,9 @@
 """I2C INTR_ENABLE as an output mask.
 
 INTR_ENABLE masks irq_o only: INTR_STATE latches whether or not the interrupt
-is enabled and clears only on W1C, so a masked event is held, not lost, and
-clearing the enable releases the line.
+is enabled and clears only on W1C, so a masked event is held, not lost,
+clearing the enable releases the line, and setting it over a held event raises
+the line.
 """
 
 from __future__ import annotations

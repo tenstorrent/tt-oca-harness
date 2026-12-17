@@ -35,6 +35,8 @@ module sep_trng #(
                                               // DRBG.
   input logic test_en_i,                      // DFT test mode to entropy_source.
   input logic test_cg_en_i,                   // Clock-gate test enable to entropy_source.
+  input logic esrc_fifo_access_en_i,          // entropy_source FIFO access gate; low refuses
+                                              // reads and capture of its three readable FIFOs.
   input logic entropy_rosc_sample_clk_i,      // Ring-oscillator sample clock for entropy_source;
                                               // asynchronous to clk_i.
 
@@ -118,6 +120,7 @@ module sep_trng #(
     .rst_ni               (rst_ni),
     .test_en_i            (test_en_i),
     .test_cg_en_i         (test_cg_en_i),
+    .fifo_access_en_i     (esrc_fifo_access_en_i),
     .s_axil_awvalid_i     (esrc_axil_req_i.aw_valid),
     .s_axil_awready_o     (esrc_axil_resp_o.aw_ready),
     .s_axil_awaddr_i      (esrc_axil_req_i.aw.addr[entropy_source_pkg::RegAddrWidth-1:0]),

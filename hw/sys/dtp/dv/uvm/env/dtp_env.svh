@@ -109,6 +109,7 @@ class dtp_env extends ocah_env;
     if (!uvm_config_db#(virtual dtp_xtrig_if)::get(this, "", "xtrig_vif", xtrig_vif))
       `uvm_fatal(get_type_name(), "virtual dtp_xtrig_if `xtrig_vif` not found in uvm_config_db")
     tb_vif.clk_period_ns = cfg.clk_period_ns;
+    tb_vif.tck_period_ns = 2 * cfg.tck_half_period_ns;
     `uvm_info(get_type_name(), {"env cfg: ", cfg.convert2string()}, UVM_MEDIUM)
     // The transcribed port count and the generated CT_DST_SELECT field must
     // describe the same matrix: one select bit per CTM port.

@@ -636,15 +636,19 @@ policy has classified the log:
 
 The parser's `FAIL` says only that the leaf failed, not why. The leaf record
 therefore carries `observed_failures`, so a reader can compare what failed
-with the recorded reason. The messages come from the source the leaf's parser
-policy grades by:
+with the recorded reason. The messages come in this order:
 
 * a policy with structured results, such as `cocotb-default`, gives the
   first line of every failure/error node's message in those files (cocotb's
   `error_msg`, JUnit's `message`, or the node text);
-* any other policy, such as `uvm-log`, gives every log line that holds a
-  `fail_patterns` match no `ignore_patterns` entry covers, with the flow's and
-  the simulator's extensions, in log order.
+* every policy then gives each log line that holds a `hard_fail_patterns`
+  match, or a `fail_patterns` match that no `ignore_patterns` entry covers,
+  in log order. The flow's and the simulator's extensions to these patterns
+  apply.
+
+The log lines carry what a framework's results file does not record. A
+SystemVerilog assertion that fails under cocotb, for example, appears only in
+the simulator's error lines.
 
 The parser's own reason, such as `process exited 1` or a missing required
 pattern, is not a failure message and stays in `observed_reason`. To make that

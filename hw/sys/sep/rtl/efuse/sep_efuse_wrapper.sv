@@ -9,9 +9,10 @@
 // shim slave is muxed with JTAG shim accesses onto efuse_bank_ctrl_req_o through an axi_cut.
 // JTAG accesses go to the eFuse controller inside the eFuse register page and to the shim
 // inside the EFUSE_SHIM_SIZE bytes at the base of the sep_external window; every other JTAG
-// access receives SLVERR with read data 0xBADCAB1E. In a restricted state (PROD / RMA_SiP, or
-// an LC-state differential-decode integrity error), so does every JTAG access outside the
-// MMR / token register space, which stays accessible for RMA_SiP token programming.
+// access receives SLVERR with read data 0xBADCAB1E. In every LC state except TEST_DEV and
+// RMA_CHIPLET, and on an LC-state differential-decode integrity error, so does every JTAG
+// access outside the MMR / token register space, which stays accessible for RMA token
+// programming.
 // secure_tm_req_i is latched into secure_tm_o on the second clock edge after rst_ni
 // release when security is disabled, and otherwise on the rising edge of fuse sense done.
 
@@ -318,16 +319,15 @@ module sep_efuse_wrapper #(
     .sigint_o(lc_sigint_err)
   );
 
-  // Additional control shall be applied to the JTAG port, such that, in PROD and RMA_SIP states, it can only access the MMR registers.
   assign is_wr_access_token = (axil_sep_otp_jtag_req_i.aw.addr >= EfuseMmrBase) &&
                               (axil_sep_otp_jtag_req_i.aw.addr <= EfuseMmrLast);
   assign is_rd_access_token = (axil_sep_otp_jtag_req_i.ar.addr >= EfuseMmrBase) &&
                               (axil_sep_otp_jtag_req_i.ar.addr <= EfuseMmrLast);
 
-  // A differential-decode integrity error (lc_sigint_err) is treated as a restricted state, exactly like PROD / RMA_SiP.
+  // An allow-list, so a set-only LC_STATE write to an undefined encoding cannot widen access.
   assign lc_restricted_state = lc_sigint_err ||
-                                 (lc_state_local_raw == 4'b0001) ||                               // PROD STATE
-                                 (lc_state_local_raw[sep_pkg::LcStateBitWidth-1:1] == 3'b001);    // RMA_SIP STATE
+      !(lc_state_local_raw inside {efuse_pkg::LC_TEST_DEV, efuse_pkg::LC_RMA_CHIP_0,
+                                   efuse_pkg::LC_RMA_CHIP_1});
 
   always_comb begin
     jtag_aw_target = JTAG_TARGET_ERROR;
@@ -462,6 +462,18 @@ module sep_efuse_wrapper #(
         (int'(sep_efuse_pkg::EfuseFieldMap[i].idx) < int'(sep_efuse_pkg::NumEfuseFields - 1)))
   end
 
+  // A policy field with no locked EfuseFieldMap entry at its offset gets no mask bits, so its
+  // fuse lock pair would be sensed.
+  for (genvar i = 0; i < $size(sep_efuse_pkg::PolicyFieldOffsets); i++) begin : gen_policy_lock_slot
+    `OCAH_ASSERT_STATIC(PolicyLockSlotMapped_A, sep_efuse_pkg::lock_slot_of(
+                        sep_efuse_pkg::PolicyFieldOffsets[i]) < sep_efuse_pkg::NoLockSlot)
+  end
+
+  // A shadow-writable slot is also a policy slot, so its write lock senses as 0.
+  `OCAH_ASSERT_STATIC(
+      ShadowWritableLockSlotsArePolicy_A,
+      (sep_efuse_pkg::SenseZeroLocks & sep_efuse_pkg::ShadowWriteExemptLocks) == sep_efuse_pkg::ShadowWriteExemptLocks)
+
   efuse_interface_controller #(
     .ADDR_WIDTH                 (sep_efuse_pkg::AddrWidth),
     .DATA_WIDTH                 (sep_efuse_pkg::DataWidth),
@@ -504,6 +516,9 @@ module sep_efuse_wrapper #(
     .CLASS1_SHADOW_RANGES       (sep_efuse_pkg::Class1ShadowRanges),
     .SECRET_SHADOW_RANGES       (sep_efuse_pkg::SecretShadowRanges),
     .LC_STATE_BIT_POSITION      (sep_pkg::LcStateBitPosition),
+    .TIED_ZERO_LOCKS            (sep_efuse_pkg::TiedZeroLocks),
+    .SENSE_ZERO_LOCKS           (sep_efuse_pkg::SenseZeroLocks),
+    .SHADOW_WRITE_EXEMPT_LOCKS  (sep_efuse_pkg::ShadowWriteExemptLocks),
 
     .efuse_map_t                (sep_efuse_pkg::efuse_map_t)
 

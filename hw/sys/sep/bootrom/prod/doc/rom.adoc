@@ -220,7 +220,7 @@ manifest hash, payload hashes, measurements; HMAC mode is the PRF for the payloa
 |AES |`0x10910000` |AES-256-CBC in-place payload decryption (<<sec:payload>>).
 |Secure DMA |`0x10800000` |Bulk copies: flash→SRAM manifest/payload transfer, SMC SRAM reads.
 |SEP efuse map |`0x10930800` |Shadow registers for LC_STATE, SBOOT_DIS, CLASS_KEY,
-CHIPLET_PUBK_REVOKE, BL1_VERSION, fuse-key digests, and the LOCKS read-lock register.
+PUBK_REVOKE, BL1_VERSION, fuse-key digests, and the LOCKS read-lock register.
 |Lifecycle controller |`0x10918000` |`FEAT_CTRL` (64-bit feature control, read), `DEMOTE_1` /
 `DEMOTE_2` demotion registers (write + lock).
 |OpenTitan SPI host |`0x10B00000` |Default boot-flash transport: command/FIFO reads (PIO or
@@ -497,7 +497,15 @@ partition "Hand-off ([S28]-[S29])" {
     detach
   else (yes)
   endif
-  :[S29] ICCM ECC pad (default build);
+  :rom_main() returns to the reset stub;
+  :[S28] stack-top check in the stub;
+  if (sp == __stack_top ?) then (no)
+    :halt 0xF00A;<<#ffe0e0>>
+    detach
+  else (yes)
+  endif
+  :[S29] report HANDOFF_CHECK;
+  :ICCM ECC pad (default build);
   :copy BL1 image to TOC load_addr;
   :pre-hand-off self-check
   (gate ledger, manifest locus, fuse locks:
@@ -570,10 +578,11 @@ anti-rollback, decrypt |<<sec:secure_boot>>
 |[S26] |Lock confirmation |Fuse-secret lock state independently re-verified |<<sec:handoff>>
 |[S27] |Measurement slot 1 |Boot-state record enrolled after demotion — soft PCR + raw record
 in `bl0_state` |<<sec:boot_measurement>>
-|[S28] |Stack canary check |Canary re-verified, before the hand-off that does not return
-|<<sec:handoff>>
-|[S29] |BL1 hand-off |ICCM ECC pad past an ICCM-resident BL1 (default build), BL1 copy,
-pre-hand-off self-check, `EXEC_IMAGE`/`STARTING_BL1`, PMP release, jump to BL1 |<<sec:handoff>>
+|[S28] |Stack checks |Canary re-verified as the last check of `rom_main()`, which then
+returns; the reset stub compares `sp` with `__stack_top` |<<sec:handoff>>
+|[S29] |BL1 hand-off |Started by the reset stub after the stack-top check: `HANDOFF_CHECK`,
+ICCM ECC pad past an ICCM-resident BL1 (default build), BL1 copy, pre-hand-off self-check,
+`EXEC_IMAGE`/`STARTING_BL1`, PMP release, jump to BL1 |<<sec:handoff>>
 |[S30] |Error convergence |All failures funnel into `rom_err_fail()` |<<sec:status>>,
 <<sec:retry>>
 |===
@@ -652,7 +661,10 @@ environment:
 9. *C runtime init.* `.data` is copied from its load image in ROM (`__data_load_start`, LMA
    assigned by `AT> rom`) to its DCCM run address, and `.bss` is zeroed.
 
-The stub then calls `rom_main()`. If `rom_main()` ever returns, the stub parks in `wfi`.
+The stub then calls `rom_main()`, which returns once the [S28] canary check has passed. The
+stub then compares `sp` with `__stack_top` (SEP-ROM-HOFF-020). A mismatch halts with
+`0xF00A`. A match starts [S29]: the stub reports `HANDOFF_CHECK` and calls `rom_handoff_bl1()`,
+which returns only with an error code, and the stub passes that code to `rom_err_fail()`.
 
 [[fig:cpu_init]]
 .Reset stub sequence (cold boot)
@@ -675,7 +687,16 @@ start
 :DCCM scrub (DCCM_SCRUB_BYTES);
 :.data ROM->DCCM copy, .bss zero;
 :status 'runtime init OK';
-:call rom_main();
+:call rom_main() ([S04]-[S28]);
+if (sp == __stack_top ?) then (no)
+  :sp = __stack_top;
+  :halt 0xF00A;<<#ffe0e0>>
+  detach
+else (yes)
+endif
+:status 'HANDOFF_CHECK' ([S29]);
+:call rom_handoff_bl1();
+:error code returned -> rom_err_fail();<<#ffe0e0>>
 stop
 @enduml
 ----
@@ -1186,14 +1207,14 @@ cleared by reset. Written + verified at [S25]/[S26] (<<sec:handoff>>). The `SIP_
 reads `CHIPLET_DBG` (bit 1) of each at [S18] (<<sec:fuse_chiplet_dbg>>).
 |`CLASS_KEY` |`0x10930868` |256 b |Pre-shared secret for payload-decryption KDF
 (<<sec:payload>>). Read-locked before hand-off.
-|`CHIPLET_PUBK_REVOKE` |`0x10930888` |32 b |Device-held root-key revocation bits
+|`PUBK_REVOKE` |`0x10930888` |32 b |Device-held root-key revocation bits
 (<<sec:secure_boot>>).
 |`BL1_VERSION` |`0x1093088C` |256 b |Anti-rollback thermometer for the BL1 manifest security
 version (<<sec:secure_boot>>).
 |`CHIPLET_PUBK_HASH0` / `HASH1` |`0x10930978` / `0x10930998` |256 b each |SHA-256 digests of
 the chiplet-creator field-programmable RSA-3072 public keys; select bits 16 / 17
 (<<tbl:key_slots>>).
-|`SIP_PUBK_HASH0` / `SIP_PUBK_HASH1` |`0x109308EC` / `0x10930A40` |256 b each |SiP-owner key
+|`SIP_PUBK_HASH0` / `SIP_PUBK_HASH1` |`0x109308EC` / `0x10930A48` |256 b each |SiP-owner key
 digests; select bits 20 / 24 (<<tbl:key_slots>>).
 |`SYS_PUBK_HASH` |`0x1093092C` |256 b |System-owner key digest; select bit 22
 (<<tbl:key_slots>>).
@@ -1208,7 +1229,7 @@ derivation, chiplet scope. The ROM never reads it; it read-locks it before hand-
 Read-locked, never read ([SEP-ROM-HOFF-030]).
 |`SYS_UID` |`0x1093094C` |256 b |*Secret.* Per-device key-derivation seed, system scope.
 Read-locked, never read ([SEP-ROM-HOFF-030]).
-|`SEP_CHIPLET_ID` / `SEP_SIP_ID` / `SEP_SYS_ID` |`0x10930A80` / `0x10930AA0` / `0x10930AC0`
+|`SEP_CHIPLET_ID` / `SEP_SIP_ID` / `SEP_SYS_ID` |`0x10930A88` / `0x10930AA8` / `0x10930AC8`
 |256 b each |Device identity compared against the manifest's chiplet / package / system ID
 usage constraints ([S23], [SEP-ROM-MAN-040]). Public; the ROM does not lock them.
 |===
@@ -2121,7 +2142,7 @@ end group
 Eleven classical root-key slots are resolvable by this ROM generation -- six embedded in
 the ROM image and five held in eFuse -- addressed through the manifest's
 128-bit `public_key_select_classic` bitmap. Only the low 32 bits are assigned. The
-numbering is shared with `CHIPLET_PUBK_REVOKE`, so one bit index names one key in both the
+numbering is shared with `PUBK_REVOKE`, so one bit index names one key in both the
 manifest and the revocation fuse; the fuse contributes 32 undifferentiated bits and the
 manifest a bitmap, so this ROM's resolution code (`oca_platform.c`) is what assigns either
 of them meaning and is the definition the table below records:
@@ -2174,12 +2195,12 @@ shall be rejected.
 
 [[req-SEP-ROM-SB-060]]*[SEP-ROM-SB-060]* The effective revocation set shall be the bitwise
 OR of the manifest's `public_key_classic_revoke` bitmap and the device-stored revocation
-state (`CHIPLET_PUBK_REVOKE` fuse), and a selected key whose slot is revoked shall be
+state (`PUBK_REVOKE` fuse), and a selected key whose slot is revoked shall be
 rejected *before* signature verification is attempted (`OCA_FAIL_ROOT_KEY_REVOKED`).
 
 The device fuse is 32 bits wide and maps compactly onto the OCA bitmap positions:
 
-The two bitmaps share one numbering: `CHIPLET_PUBK_REVOKE` bit *N* and
+The two bitmaps share one numbering: `PUBK_REVOKE` bit *N* and
 `public_key_select_classic` bit *N* name the same key. There is no offset, and the
 implementation applies none -- `plat_get_root_key_revocation()` copies the 32-bit fuse
 directly into the low word of the 128-bit revocation bitmap.
@@ -2190,7 +2211,7 @@ directly into the low word of the 128-bit revocation bitmap.
 [grid=rows]
 [frame=ends]
 |===
-|*Key slot* |*`CHIPLET_PUBK_REVOKE` bit* |*OCA bitmap bit*
+|*Key slot* |*`PUBK_REVOKE` bit* |*OCA bitmap bit*
 |ROM key 0–5 |0–5 |0–5
 |`CHIPLET_PUBK_HASH0` / `HASH1` |16 / 17 |16 / 17
 |`SIP_PUBK_HASH0` |20 |20
@@ -2201,7 +2222,7 @@ directly into the low word of the 128-bit revocation bitmap.
 WARNING: A one-to-one mapping is a security property, not a convenience. If the select and
 revoke numberings were ever allowed to differ, authorization would resolve one key while
 revocation inspected the bit of another, and a key the device had revoked would boot. The
-bit map is defined once, in `CHIPLET_PUBK_REVOKE`'s field description
+bit map is defined once, in `PUBK_REVOKE`'s field description
 (`sep_efuse_map.rdl`), and both consumers read that one definition.
 
 === Anti-Rollback
@@ -2779,16 +2800,21 @@ unprofitable for a fault-injection attacker.
 [[req-SEP-ROM-HOFF-010]]*[SEP-ROM-HOFF-010]* Early in the boot ([S19], immediately after
 `bl0_state` initialization) the ROM shall write the stack canary `0xDEAD5741` at
 `__stack_bottom` — the lowest usable stack address, directly above `.bss` — and shall
-re-verify it at [S28], immediately before the [S29] hand-off. A corrupted canary means the
-stack overflowed into `.bss` during boot and is fatal (`ROM_ERR_STACK_OVERFLOW`, `0xF001`).
-The [S28] canary check is separate from the pre-hand-off self-check below.
+re-verify it at [S28], as the last check of `rom_main()`, before the stack-top check of
+SEP-ROM-HOFF-020. A corrupted canary means the stack overflowed into `.bss` during boot and is
+fatal (`ROM_ERR_STACK_OVERFLOW`, `0xF001`). The [S28] canary check is separate from the
+pre-hand-off self-check below.
 
 [[req-SEP-ROM-HOFF-020]]*[SEP-ROM-HOFF-020]* At the hand-off point the call stack shall have
-unwound to where execution effectively started: the current frame shall be at the initial
-top-of-stack established at cold boot (legacy-ROM precedent: frame address equals the linker
-stack top). A mismatch is fatal. This stack-top check is separate from both the [S28] canary
-check and the pre-hand-off self-check, and is not implemented (see the gap note at the end of
-this chapter).
+unwound to where execution effectively started. The hand-off point is the [S28]/[S29]
+boundary: `rom_main()` returns to the reset stub once the [S28] canary check has passed, and
+the stub then compares `sp` for equality with the linker symbol `__stack_top`, the initial
+top-of-stack it established at cold boot (<<sec:cpu_init>>). This compare is the last action
+of [S28]; no stage is renumbered. A mismatch is fatal (`ROM_ERR_STACK_TOP_MISMATCH`,
+`0xF00A`): the stub sets `sp` to `__stack_top`, so that the failure routine runs on a valid
+stack, and halts through `rom_err_fail()` (SEP-ROM-RETRY-050). Only a match starts [S29],
+whose first action is the `HANDOFF_CHECK` report. This stack-top check is separate from both
+the [S28] canary check and the pre-hand-off self-check.
 
 === Fuse-Secret Locking ([S25]/[S26])
 
@@ -2884,7 +2910,7 @@ them.
   can only cause a false halt. It detects a single fault that skips or bypasses a gate. A
   second fault on the self-check is outside what it covers.
 * The [S28] canary check (SEP-ROM-HOFF-010) and the stack-top check (SEP-ROM-HOFF-020) are
-  not part of this self-check.
+  not part of this self-check: both complete at [S28], before [S29] starts.
 
 === `bl0_state` Hand-off Block
 
@@ -2998,13 +3024,6 @@ else (yes)
 endif
 @enduml
 ----
-
-[WARNING]
-====
-*IMPLEMENTATION GAP* — the stack-top verification (SEP-ROM-HOFF-020) is not implemented:
-nothing compares the frame address at hand-off against the linker stack top. It is a separate
-check, outside both the [S28] canary check and the pre-hand-off self-check.
-====
 
 [[sec:retry]]
 == Retry and Backup Bank
@@ -3243,6 +3262,8 @@ i.e. `__bl0_state_reserve` in `link/rom.ld` and `BL0_STATE_RESERVE_BYTES` in
 |`ROM_ERR_SBOOT_DIS_RSVD_SET` |`0xF008` |`SBOOT_DIS.rsvd[31:1]` read non-zero: a fuse-integrity
 fault (<<sec:fuses>>).
 |`ROM_ERR_ENTROPY_INIT_FAILED` |`0xF009` |Entropy bring-up failed (SEP-ROM-ENT-020).
+|`ROM_ERR_STACK_TOP_MISMATCH` |`0xF00A` |`sp` differs from `__stack_top` when `rom_main()`
+returns at the end of [S28] (SEP-ROM-HOFF-020, <<sec:handoff>>).
 |===
 
 The manifest module's codes are `OCA_BOOT_ERR_*` in `include/oca_boot.h`. `0x000300xx` carries a
@@ -3347,13 +3368,14 @@ never completed), then the caller's error
 (self-hash mismatch)
 |[S27] slot 1 (post-demotion) |`RECORD_MEASUREMENT` → `INFO_EXT` (slot 1) |`0xF006`
 (enrollment failure)
-|[S29] hand-off |`HANDOFF_CHECK` (DEBUG); `COPY_AND_EXEC_IMAGE`; `BL1_FOUND`; `BL1_COPY`;
+|[S29] hand-off |`HANDOFF_CHECK` (DEBUG), reported by the reset stub only after the [S28]
+stack-top check passes; `COPY_AND_EXEC_IMAGE`; `BL1_FOUND`; `BL1_COPY`;
 then, only after the pre-hand-off self-check and its token compare pass, `EXEC_IMAGE`;
 `STARTING_BL1` →
 `INFO_EXT` ×2 (entry address)
 |`ROM_ERR_HANDOFF_SELFCHECK_FAILED`; `OCA_BOOT_ERR_NO_BL1` / `_BL1_TOO_LARGE` /
 `_BL1_BAD_ADDR`
-|[S28] canary |— |`ROM_ERR_STACK_OVERFLOW`
+|[S28] canary, then stack top |— |`ROM_ERR_STACK_OVERFLOW`; `ROM_ERR_STACK_TOP_MISMATCH`
 |PASS (DV builds) |none from the ROM -- BL1 signals it. `rom_handoff_bl1()` does not
 return, so BL0 has no post-handoff path; in DV `bl1_pass_test` reports PASS through
 `cold_scratch[0]` itself once it is running |—
@@ -3430,9 +3452,10 @@ DEM-010..050
 |digests equal |`0xF005` |After [S14]+[S10], before slot-0 enrollment. ATT-060
 |Fuse-secret locks |`LOCKS` register |set, then independently re-read as set |`0xF003`
 |[S25] set → [S26] verify → re-checked in self-check. HOFF-030
-|Stack integrity |canary @ `__stack_bottom`; frame addr |canary intact; stack at initial
-top |`0xF001` |Canary at [S28], before [S29] and outside the pre-hand-off self-check.
-Stack-top check separate and not implemented. HOFF-010/-020
+|Stack integrity |canary @ `__stack_bottom`; `sp` when `rom_main()` returns |canary intact;
+`sp` equal to `__stack_top` |`0xF001`; `0xF00A` |Both at [S28], before [S29] and outside the
+pre-hand-off self-check: the canary in `rom_main()`, then the `sp` compare in the reset stub.
+HOFF-010/-020
 |Gate ledger |`gate_ok`/`gate_inv` twice, doubled invariants, per-check pass constants,
 iteration counter, accumulated token |full expected set, complements agree, each return equal
 to its pass constant, tally exact, token equal to its expected value at the caller |`0xF004`;
@@ -3472,7 +3495,7 @@ public-key operation, and a signature check reached without it is refused.
 |<<sec:secure_boot>>
 |Fuse-key digest addresses |*closed* |The off-by-`0x10` read is gone; the callback addresses
 the banks by their generated register symbols rather than by an offset from
-`CHIPLET_PUBK_REVOKE`. |<<sec:secure_boot>>
+`PUBK_REVOKE`. |<<sec:secure_boot>>
 |Anti-rollback scheme |*closed* |128-bit flag superset, evaluated before signature
 verification and again after. |<<sec:secure_boot>>
 |Payload check order |*closed* |Payload hash over the ciphertext before decryption, hash
@@ -3520,10 +3543,11 @@ forces only the ESRC noise source. |<<sec:entropy>>
 manifest-locus and fuse-lock re-verification run at [S29] after the BL1 copy and before
 `EXEC_IMAGE`, `STARTING_BL1` and the PMP release, and the jump consumes their token
 (SEP-ROM-HOFF-040/-050). |<<sec:handoff>>
-|Stack canary / stack-top at hand-off |*partial* |Canary re-check **closed**: it is the
-separate [S28] check (`0xF001`), run immediately before `rom_handoff_bl1()`, after the crypto
-stages where the stack actually peaks. The stack-top check (SEP-ROM-HOFF-020) is a separate
-check outside the pre-hand-off self-check and is not implemented.
+|Stack canary / stack-top at hand-off |*closed* |The canary re-check is the separate [S28]
+check (`0xF001`), the last check of `rom_main()`, after the crypto stages where the stack
+actually peaks. The stack-top check (SEP-ROM-HOFF-020) follows it in the reset stub, which
+compares `sp` with `__stack_top` when `rom_main()` returns and halts with `0xF00A` on a
+mismatch, before [S29] starts. Both are outside the pre-hand-off self-check.
 |<<sec:handoff>>
 |Secure-boot escalation flag |*gap* |`unauthenticated_flags` bit 0 not implemented; the
 field is unread by the ROM and the validation library. |<<sec:secure_boot>>
@@ -3775,7 +3799,8 @@ PCRV; legacy after |<<sec:boot_measurement>>
 |<<sec:boot_measurement>>
 |<<req-SEP-ROM-HOFF-010,SEP-ROM-HOFF-010>> |Canary written early, re-verified pre-hand-off
 |<<sec:handoff>>
-|<<req-SEP-ROM-HOFF-020,SEP-ROM-HOFF-020>> |Stack unwound to initial top at hand-off
+|<<req-SEP-ROM-HOFF-020,SEP-ROM-HOFF-020>> |`sp` equal to `__stack_top` when `rom_main()`
+returns, before [S29]
 |<<sec:handoff>>
 |<<req-SEP-ROM-HOFF-030,SEP-ROM-HOFF-030>> |Fuse-secret locks set and independently
 re-verified |<<sec:handoff>>

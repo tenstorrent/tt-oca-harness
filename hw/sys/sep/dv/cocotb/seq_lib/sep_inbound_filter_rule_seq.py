@@ -42,6 +42,9 @@ contract.
 
 from __future__ import annotations
 
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
 from env.sep_axi_agent import SepAxiOp
 from env.sep_seeded_rng import SepSeededRng
 from sep_reg_meta import (
@@ -501,6 +504,33 @@ class SepInboundFilter(SepAxiRegDriver):
                 allow_ns=allow_ns,
             ),
         )
+
+    async def open_window(self, base: int, end: int, *, write: bool, what: str) -> None:
+        """Entry 0 allows m_axi reads, and writes when ``write``, of ``base..end``.
+
+        Every entry is disabled first, so no leftover rule widens the grant. The
+        filter is programmed from the CPU-LSU splice, which does not pass
+        through it.
+        """
+        await self.disable_all()
+        rule = SepInboundFilterCfg(entry=0, allow_addr=base)
+        await self.program_rule(rule, read_allowed=True, write_allowed=write, end_addr=end)
+        self.test.logger.info(
+            "inbound filter entry 0 allows m_axi %s on %s 0x%08x..0x%08x",
+            "r+w" if write else "r",
+            what,
+            base,
+            end,
+        )
+
+    @asynccontextmanager
+    async def window(self, base: int, end: int, *, write: bool, what: str) -> AsyncIterator[None]:
+        """``open_window`` for the body of a ``with``; entry 0 is disabled on exit."""
+        await self.open_window(base, end, write=write, what=what)
+        try:
+            yield
+        finally:
+            await self.disable_entry(0)
 
 
 def ext_read_seq(addr: int, *, user: int = 0) -> SepAxiAccessSeq:

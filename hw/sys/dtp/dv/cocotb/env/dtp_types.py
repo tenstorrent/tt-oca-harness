@@ -15,6 +15,7 @@ against the SystemVerilog package, and the geometry gate compares each bridge's
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from enum import Enum, IntEnum, StrEnum
 
@@ -23,6 +24,7 @@ __all__ = [
     "DMI_LEN",
     "DTMCS_LEN",
     "DTP_DMI_BUSY_TCK",
+    "DTP_DMI_IDLE_TCK",
     "DTP_DMI_SETTLE_TCK",
     "DTP_J2A_RESET_SYNC_TCK",
     "DTP_EXPECTED_DTMCS",
@@ -52,6 +54,7 @@ __all__ = [
     "RESET_COUNT_CHECK_ID",
     "UNDEFINED_BYPASS_INSTRS",
     "decode_idcode",
+    "dtp_dmi_clock_scale",
     "get_jtag2axi_target",
     "ic_reset_after_tlr",
     "pack_dmi",
@@ -86,8 +89,14 @@ DTP_FEATURE_JTAG2AXI_STATUS = "jtag2axi_status"
 # system clock domain and the response back through the bridge's two-phase
 # CDCs, three synchronizer stages each, at a system clock no slower than TCK,
 # with the simulation CDC delay on every crossing. The bench's idle cycles
-# after each access exceed it.
+# after each access exceed it. At a slower system clock both take the factor
+# dtp_dmi_clock_scale gives.
 DTP_DMI_SETTLE_TCK = 24
+
+# TCK cycles in Run-Test/Idle after every register access at a system clock no
+# slower than TCK: beyond DTP_DMI_SETTLE_TCK, so the next scan finds a DMI
+# operation complete.
+DTP_DMI_IDLE_TCK = 64
 
 # TCK cycles from the Update-DR of a DMI read or write in which every DMI
 # capture or update still finds it in progress, at any clock ratio: the
@@ -224,15 +233,27 @@ class DtpDmiStatus(IntEnum):
 
 
 class DtpDmReg(IntEnum):
-    """Debug Module register addresses ("PTAP JTAG2AXI Debug Module registers")."""
+    """Debug Module register addresses of debug specification 0.13. "PTAP JTAG2AXI Debug
+    Module registers" lists the registers that have a function in a bridge."""
 
+    DATA0 = 0x04
     DMCONTROL = 0x10
     DMSTATUS = 0x11
+    HARTINFO = 0x12
+    HALTSUM1 = 0x13
+    ABSTRACTCS = 0x16
+    COMMAND = 0x17
+    ABSTRACTAUTO = 0x18
+    NEXTDM = 0x1D
+    PROGBUF0 = 0x20
+    HALTSUM2 = 0x34
+    HALTSUM3 = 0x35
     SBCS = 0x38
     SBADDRESS0 = 0x39
     SBADDRESS1 = 0x3A
     SBDATA0 = 0x3C
     SBDATA1 = 0x3D
+    HALTSUM0 = 0x40
 
 
 class DtpScanCtrlExpect(Enum):
@@ -414,6 +435,19 @@ def get_jtag2axi_target(target: str | DtpJtag2AxiTargetCfg) -> DtpJtag2AxiTarget
     if isinstance(target, DtpJtag2AxiTargetCfg):
         return target
     return JTAG2AXI_TARGETS[target]
+
+
+def dtp_dmi_clock_scale(tck_period_ns: int, sys_clk_period_ns: int) -> int:
+    """The factor DTP_DMI_SETTLE_TCK and DTP_DMI_IDLE_TCK take at a clock ratio.
+
+    A DMI operation spends a fixed number of cycles of each clock, which fit in
+    DTP_DMI_SETTLE_TCK TCK cycles while the system clock is no slower than TCK.
+    The factor is 1 there, and otherwise the TCK periods in one system clock
+    period, rounded up.
+    """
+    if sys_clk_period_ns <= tck_period_ns:
+        return 1
+    return math.ceil(sys_clk_period_ns / tck_period_ns)
 
 
 def pack_dmi(address: int, data: int, op: DtpDmiOp | int) -> int:

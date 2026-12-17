@@ -1,0 +1,86 @@
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
+#
+# The VeeR EL2 IFU never issues an AW or a W, so no B reaches the IFU path and its aw_ready and
+# w_ready never change (../../props/sep_ifu_nob_props.sv). Top sep_ifu_nob_sby_top: the IFU request
+# with aw_valid and w_valid as the RTL literal 0 and the real chain to both memories; every other
+# request and both memory responses are free. Only assumptions: rst_ni and sep_rst_ni low in the
+# first cycle (both counted). The tasks tagged free are the twin build: IFU_AW_FREE makes aw_valid
+# and w_valid free inputs, so a B does reach the IFU path.
+#
+# One task per label: the task removes every other assert after flatten and checks that its label
+# is there exactly once. A task named ast_* must PASS: the property holds unbounded. A task named
+# tw_* is a twin and must FAIL with a counterexample that replays the failure: it shows that the
+# signals of the ast_ labels move in this model, so their proofs are not vacuous. aigsmt none keeps
+# the AIGER witness and skips the SMT replay; run_sep_fv.sh replays the witness with yosys sim.
+# See ../../README.md.
+
+[tasks]
+ast_ifu_nob_cpu_raw_rdy   real
+ast_ifu_nob_cpu_resp_rdy  real
+ast_ifu_nob_cpu_rom_b     real
+ast_ifu_nob_cpu_rom_rdy   real
+ast_ifu_nob_cpu_sram_rdy  real
+ast_ifu_nob_remap_rdy     real
+ast_ifu_nob_xbw_rdy       real
+ast_ifu_nob_xbr_rdy       real
+tw_ifu_nob_ar_hs          real
+tw_ifu_nob_raw_r          real
+tw_ifu_nob_rom_r          real
+tw_ifu_nob_sram_r         real
+tw_ifu_nob_rom_mem_b      real
+tw_ifu_nob_lsu_rom_b      real
+tw_ifu_nob_sram_mem_b     real
+tw_ifu_nob_lsu_xbar_b     real
+tw_ifu_nob_lsu_rom_rdy    real
+tw_ifu_nob_lsu_xbar_rdy   real
+tw_ifu_b_valid_free       free
+tw_ifu_nob_rom_bfree      free
+tw_ifu_nob_xbr_bfree      free
+
+[options]
+mode prove
+timeout 3600
+aigsmt none
+
+[engines]
+abc pdr
+
+[script]
+plugin -i slang
+real: read_slang -D FORMAL --top sep_ifu_nob_sby_top --compat vcs --single-unit --allow-use-before-declare --timescale=1ns/1ps -f sep_fv.f sep_ifu_nob_props.sv sep_ifu_nob_sby_top.sv
+free: read_slang -D FORMAL -D IFU_AW_FREE --top sep_ifu_nob_sby_top --compat vcs --single-unit --allow-use-before-declare --timescale=1ns/1ps -f sep_fv.f sep_ifu_nob_props.sv sep_ifu_nob_sby_top.sv
+hierarchy -top sep_ifu_nob_sby_top
+flatten
+chformal -assume -remove t:$assume t:$check %u n:*asm_* %d
+select -assert-count 2 t:$assume t:$check %u n:*asm_* %i
+select -set asserts t:$assert t:$check %u
+ast_ifu_nob_cpu_raw_rdy: select -set keep @asserts n:*ast_ifu_nob_cpu_raw_rdy* %i
+ast_ifu_nob_cpu_resp_rdy: select -set keep @asserts n:*ast_ifu_nob_cpu_resp_rdy* %i
+ast_ifu_nob_cpu_rom_b: select -set keep @asserts n:*ast_ifu_nob_cpu_rom_b* %i
+ast_ifu_nob_cpu_rom_rdy: select -set keep @asserts n:*ast_ifu_nob_cpu_rom_rdy* %i
+ast_ifu_nob_cpu_sram_rdy: select -set keep @asserts n:*ast_ifu_nob_cpu_sram_rdy* %i
+ast_ifu_nob_remap_rdy: select -set keep @asserts n:*ast_ifu_nob_remap_rdy* %i
+ast_ifu_nob_xbw_rdy: select -set keep @asserts n:*ast_ifu_nob_xbw_rdy* %i
+ast_ifu_nob_xbr_rdy: select -set keep @asserts n:*ast_ifu_nob_xbr_rdy* %i
+tw_ifu_nob_ar_hs: select -set keep @asserts n:*tw_ifu_nob_ar_hs* %i
+tw_ifu_nob_raw_r: select -set keep @asserts n:*tw_ifu_nob_raw_r* %i
+tw_ifu_nob_rom_r: select -set keep @asserts n:*tw_ifu_nob_rom_r* %i
+tw_ifu_nob_sram_r: select -set keep @asserts n:*tw_ifu_nob_sram_r* %i
+tw_ifu_nob_rom_mem_b: select -set keep @asserts n:*tw_ifu_nob_rom_mem_b* %i
+tw_ifu_nob_lsu_rom_b: select -set keep @asserts n:*tw_ifu_nob_lsu_rom_b* %i
+tw_ifu_nob_sram_mem_b: select -set keep @asserts n:*tw_ifu_nob_sram_mem_b* %i
+tw_ifu_nob_lsu_xbar_b: select -set keep @asserts n:*tw_ifu_nob_lsu_xbar_b* %i
+tw_ifu_nob_lsu_rom_rdy: select -set keep @asserts n:*tw_ifu_nob_lsu_rom_rdy* %i
+tw_ifu_nob_lsu_xbar_rdy: select -set keep @asserts n:*tw_ifu_nob_lsu_xbar_rdy* %i
+tw_ifu_b_valid_free: select -set keep @asserts n:*tw_ifu_b_valid_free* %i
+tw_ifu_nob_rom_bfree: select -set keep @asserts n:*tw_ifu_nob_rom_bfree* %i
+tw_ifu_nob_xbr_bfree: select -set keep @asserts n:*tw_ifu_nob_xbr_bfree* %i
+select -assert-count 1 @keep
+chformal -assert -remove @asserts @keep %d
+prep -top sep_ifu_nob_sby_top
+
+[files]
+../../build/sep_fv.f
+../../props/sep_ifu_nob_props.sv
+sep_ifu_nob_sby_top.sv

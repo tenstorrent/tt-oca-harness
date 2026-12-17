@@ -1338,6 +1338,34 @@ module smc_uvm_top
     assign tb_cpu_scratch_read_count  = `CPU_MEM_DV.scratch_ram_read_count_q;
     assign tb_cpu_scratch_bank_read_count = `CPU_MEM_DV.scratch_ram_bank_read_count_q;
     assign tb_cpu_scratch_write_count = `CPU_MEM_DV.scratch_ram_write_count_q;
+
+    // Narrow-store lane counts: one per register block, taken at the block's internal write
+    // request (after its AXI4-Lite port). A request counts when its bit enables cover exactly one
+    // 32-bit half and the write data on the other half is all ones. A stalled request counts
+    // once, in the cycle the block accepts it.
+`define SMC_NARROW_ONES_COUNT(NAME, REG)                                                   \
+    logic [31:0] NAME``_q;                                                                 \
+    always_ff @(posedge REG.clk or negedge REG.arst_n) begin                               \
+        if (!REG.arst_n) begin                                                             \
+            NAME``_q <= '0;                                                                \
+        end else if (REG.cpuif_req && REG.cpuif_req_is_wr && !REG.cpuif_req_stall_wr &&    \
+                     ((REG.cpuif_wr_biten == 64'hFFFF_FFFF_0000_0000 &&                    \
+                       REG.cpuif_wr_data[31:0] == 32'hFFFF_FFFF) ||                        \
+                      (REG.cpuif_wr_biten == 64'h0000_0000_FFFF_FFFF &&                    \
+                       REG.cpuif_wr_data[63:32] == 32'hFFFF_FFFF))) begin                  \
+            NAME``_q <= NAME``_q + 32'd1;                                                  \
+        end                                                                                \
+    end                                                                                    \
+    assign NAME = NAME``_q;
+    `SMC_NARROW_ONES_COUNT(tb_narrow_ones_cpu_ctrl_count,
+                           u_dut.u_smc.u_smc_cpu_wrapper.u_smc_cpu_ctrl_wrap.u_cpu_ctrl_reg)
+    `SMC_NARROW_ONES_COUNT(
+        tb_narrow_ones_base_config_count,
+        u_dut.u_smc.u_smc_base.u_internal_regs.u_smc_base_config_wrap.u_smc_base_config_reg)
+    `SMC_NARROW_ONES_COUNT(
+        tb_narrow_ones_dfx_ctrl_count,
+        u_dut.u_smc.u_smc_base.u_internal_regs.u_smc_dfx_ctrl_status_wrap.u_dfx_ctrl_status_reg)
+`undef SMC_NARROW_ONES_COUNT
     assign tb_cpu_dcache_write_count  = `CPU_MEM_DV.dcache_data_write_count_q;
     assign tb_cpu_fw_mailbox          = `CPU_MEM_DV.fw_mailbox_q;
     assign tb_cpu_fw_mailbox_valid    = `CPU_MEM_DV.fw_mailbox_valid_q;
@@ -1923,6 +1951,8 @@ module smc_uvm_top
         .tdr_dbg_ctrl_clocks_stopped_by_cla_o;
     assign tb_cla_halt_clock_global =
         u_dut.u_smc.u_smc_base.u_internal_regs.u_smc_dfd_wrap.halt_clock_global_or_o;
+    assign tb_cla_xtrigger_ss =
+        u_dut.u_smc.u_smc_base.u_internal_regs.u_smc_dfd_wrap.xtrigger_ss_o;
     assign tb_dma_intp = u_dut.u_smc.u_smc_base.dma_intp;
 
     // PLIC and CLINT live inside the generated cluster; the names below are
@@ -3918,7 +3948,16 @@ module smc_uvm_top
 
     // CPU_CTRL.MUTEX grant rule (smc_cpu_ctrl_mutex_sva.sv), graded at the AXI-Lite port of the
     // cpu_ctrl register block, and the read spacing of each MUTEX[i] (smc_mutex_fcov.sv) with the
-    // AXI ID of each read taken at the cpu_ctrl converter's crossbar port.
+    // AXI ID of each read taken at the cpu_ctrl converter's crossbar port. A read of MUTEX[i] is
+    // counted in the cycle the register block decodes it, the cycle in which a read of a free
+    // MUTEX[i] takes it.
+`define SMC_MUTEX_REG `SMC_RST_SVA_CTRL.u_cpu_ctrl_reg
+    wire [3:0] tb_mutex_rd_dec;
+    for (genvar i = 0; i < 4; i++) begin : gen_tb_mutex_rd_dec
+        assign tb_mutex_rd_dec[i] = `SMC_MUTEX_REG.decoded_reg_strb.MUTEX[i]
+                                    && !`SMC_MUTEX_REG.decoded_req_is_wr;
+    end
+`undef SMC_MUTEX_REG
 `define SMC_MUTEX_LXBAR \
     u_dut.u_smc.u_smc_base.u_smc_fabric.u_smc_local_fabric.u_smc_local_xbar.xbar_mst_req[5]
 `define SMC_MUTEX_LXBAR_RSP \
@@ -3942,7 +3981,7 @@ module smc_uvm_top
     smc_mutex_fcov u_smc_mutex_fcov (
         .clk_smc_i      (clk_smc),
         .rst_primary_ni (`SMC_RST_SVA_CTRL.rst_primary_ni),
-        .rd_swacc_i     (`SMC_RST_SVA_CTRL.mutex_rd_swacc),
+        .rd_dec_i       (tb_mutex_rd_dec),
         .ar_valid_i     (`SMC_MUTEX_LXBAR.ar_valid),
         .ar_ready_i     (`SMC_MUTEX_LXBAR_RSP.ar_ready),
         .ar_id_i        (`SMC_MUTEX_LXBAR.ar.id),
@@ -5995,6 +6034,40 @@ module smc_uvm_top
 
 `endif  // SMC_DUAL
 
+    // Reset-epoch rule of the cluster's MMIO port (smc_cpu_mmio_epoch_sva.sv),
+    // in every smc_4core_cpu of either shape. Port expressions are elaborated
+    // in smc_4core_cpu's scope: the cluster side of u_mmio_axi_isolate. A leaf
+    // with no cluster MMIO traffic leaves the rule with nothing to judge.
+    bind smc_4core_cpu smc_cpu_mmio_epoch_sva #(
+        .ID_WIDTH(smc_pkg::SmcCpuMmioAxiIdWidth)
+    ) u_smc_cpu_mmio_epoch_sva (
+        .clk_i           (clk_i),
+        .rst_isolate_ni  (rst_isolate_ni),
+        .rst_uncore_ni   (rst_uncore_ni),
+        .isolate_flush_i (isolate_flush_i),
+        .ar_valid_i      (mmio_axi_cpu_req.ar_valid),
+        .ar_ready_i      (mmio_axi_cpu_resp.ar_ready),
+        .ar_id_i         (mmio_axi_cpu_req.ar.id),
+        .r_valid_i       (mmio_axi_cpu_resp.r_valid),
+        .r_ready_i       (mmio_axi_cpu_req.r_ready),
+        .r_id_i          (mmio_axi_cpu_resp.r.id),
+        .r_last_i        (mmio_axi_cpu_resp.r.last),
+        .aw_valid_i      (mmio_axi_cpu_req.aw_valid),
+        .aw_ready_i      (mmio_axi_cpu_resp.aw_ready),
+        .aw_id_i         (mmio_axi_cpu_req.aw.id),
+        .b_valid_i       (mmio_axi_cpu_resp.b_valid),
+        .b_ready_i       (mmio_axi_cpu_req.b_ready),
+        .b_id_i          (mmio_axi_cpu_resp.b.id),
+        .cluster_rst_e_o (),
+        .rd_inflight_o   (),
+        .wr_inflight_o   (),
+        .rd_answered_e_o (),
+        .wr_answered_e_o (),
+        .rd_cleared_e_o  (),
+        .wr_cleared_e_o  (),
+        .cleared_by_o    ()
+    );
+
     assign clk_smc_o    = clk_smc;
     assign clk_ref_o    = clk_ref;
     assign clk_periph_o = clk_periph;
@@ -6052,6 +6125,18 @@ module smc_uvm_top
         u_dut.u_smc.u_smc_base.sys_out_filter_bus_active
     };
     assign u_tb_if.zeroer_busy               = tb_zeroer_busy;
+    assign u_tb_if.zeroer_state            = tb_zeroer_state;
+    assign u_tb_if.zeroer_awvalid          = tb_zeroer_awvalid;
+    assign u_tb_if.zeroer_awready          = tb_zeroer_awready;
+    assign u_tb_if.zeroer_wvalid           = tb_zeroer_wvalid;
+    assign u_tb_if.zeroer_wready           = tb_zeroer_wready;
+    assign u_tb_if.zeroer_wlast            = tb_zeroer_wlast;
+    assign u_tb_if.zeroer_wstrb            = tb_zeroer_wstrb;
+    assign u_tb_if.zeroer_bvalid           = tb_zeroer_bvalid;
+    assign u_tb_if.zeroer_bready           = tb_zeroer_bready;
+    assign u_tb_if.zeroer_intp             = tb_zeroer_intp;
+    assign u_tb_if.zeroer_outstanding      = tb_zeroer_outstanding;
+
     assign u_tb_if.clk_smc                   = clk_smc;
     assign u_tb_if.wdt_first_timeout         = tb_wdt_first_timeout;
     assign u_tb_if.wdt_second_timeout        = tb_wdt_second_timeout;
@@ -6290,8 +6375,8 @@ module smc_uvm_top
     assign ej_axi_arvalid = 1'b0;
     assign ej_axi_rready  = 1'b0;
 
-    // SYS_OUT responder control: no response hold.
-    assign tb_output_axi_resp_hold = 1'b0;
+    // SYS_OUT response hold is owned by the scenario.
+    assign tb_output_axi_resp_hold = u_tb_if.output_axi_resp_hold;
 
     // FCOV graded-window gate: no covergroup that needs it is sampled here.
     assign tb_fcov_gate = 1'b0;

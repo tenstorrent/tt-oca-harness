@@ -655,6 +655,7 @@ vendor/lowRISC/opentitan/upstream/hw/ip/otbn/rtl/otbn_vec_shifter.sv
 vendor/lowRISC/opentitan/upstream/hw/ip/otbn/rtl/otbn_vec_transposer.sv
 vendor/lowRISC/opentitan/upstream/hw/ip/otbn/rtl/otbn_reg_top.sv
 vendor/lowRISC/opentitan/../../../hw/sys/sep/regs/gen/sv/sep_addrmap_pkg.sv
+vendor/lowRISC/opentitan/../../../hw/sys/sep/regs/gen/sv/sep_window_pkg.sv
 vendor/lowRISC/opentitan/../../../hw/sys/sep/rtl/sep_pkg.sv
 vendor/lowRISC/opentitan/../../../hw/sys/sep/rtl/sep_crypto_pkg.sv
 vendor/lowRISC/opentitan/upstream/hw/ip/otbn/rtl/otbn.sv
@@ -810,6 +811,7 @@ hw/ip/uart/uart_wrap/regs/gen/sv/uart_wrap_addrmap_pkg.sv
 // Package(tt-oca-harness) Target(smc)
 hw/ip/zeroer/regs/gen/sv/zeroer_ctrl_addrmap_pkg.sv
 hw/sys/smc/regs/gen/sv/smc_addrmap_pkg.sv
+hw/sys/smc/regs/gen/sv/smc_window_pkg.sv
 // Package(tt-oca-harness) Target(any(sep, smc))
 hw/ip/avsbus_controller/regs/gen/sv/avsbus_controller_reg_pkg.sv
 hw/ip/avsbus_controller/rtl/avsbus_controller_pkg.sv
@@ -923,8 +925,7 @@ hw/sys/smc/rtl/smc_reset_unit/rtl/smc_reset_unit_pkg.sv
 // Package(tt-oca-harness) Target(all(dtp, sep, smc))
 hw/sys/smu/rtl/smu_axi_xbar_pkg.sv
 hw/sys/smu/rtl/smu_pkg.sv
-// Package(tt-oca-harness) Target(any(entropy_source, sep, smc))
-hw/common/axi/axi4lite_intf.sv
+// Package(tt-oca-harness) Target(any(sep, smc))
 hw/common/axi/axi_cg_snoop.sv
 // Package(tt-oca-harness) Target(any(axi_lite_to_ahb, sep))
 hw/common/axi/axi_lite_to_ahb.sv
@@ -1019,8 +1020,8 @@ hw/common/tlul/rtl/tlul_sram_byte.sv
 // Package(tt-oca-harness) Target(any(sep, smc))
 hw/ip/avsbus_controller/regs/gen/sv/avsbus_controller_reg.sv
 hw/ip/avsbus_controller/rtl/avsbus_controller.sv
-hw/ip/avsbus_controller/rtl/submodules/avsbus_async_fifo.sv
 hw/ip/avsbus_controller/rtl/submodules/avsbus_crc3.sv
+hw/ip/avsbus_controller/rtl/submodules/avsbus_strobe_gen.sv
 hw/ip/axi_alias_remap/regs/gen/sv/alias_remap_reg.sv
 hw/ip/axi_alias_remap/rtl/axi_alias_remap.sv
 hw/ip/axi_alias_remap/rtl/axi_alias_remap_wrap.sv

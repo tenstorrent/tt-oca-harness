@@ -15,6 +15,12 @@ maintaining consistent security characteristics and software interfaces.
 The eFuse Interface Controller (efuse_interface_controller.sv) provides
 dual-path access control with security policy enforcement.
 
+`reset_n_o` releases two `clk_i` cycles after fuse sense completes,
+`ext_boot_seq_done_i` is set and `rst_ni` is released. While `test_en_i` is
+high, `scan_rst_ni` replaces `reset_n_o` and also resets the two synchronizer
+flops; `test_en_i` changes only while `scan_rst_ni` is low and the functional
+resets are stable.
+
 === Access Paths
 
 * *SMC AXI4-Lite Interface*: Functional access for normal system
@@ -202,6 +208,10 @@ The reference SHIM (`efuse_interface_shim.sv`) always reads back the programmed
 word after the write and returns it in `data`. It sets `status` when the write or
 the read-back answers PSLVERR, or when the bit did not stick. A real integration
 replaces the program FSM with the foundry's own sequence.
+A command that the reference SHIM has started runs to its end. If the controller
+withdraws the request first, the reference SHIM completes the bank access and
+sends no response. Sending no response is required of every SHIM; completing the
+access is a choice of the reference SHIM.
 Foundry-specific timing and configuration (for example, program pulse widths)
 are exposed through the SHIM Control CSRs, accessed over the
 `fuse_bank_ctrl` AXI4-Lite interface.
@@ -280,9 +290,26 @@ fields can be further gated by the chip lifecycle state and by secure test
 mode (`lock[3]`), so a field may be accessible in one operational mode and
 fully blocked in another even when its read/write bits are clear.
 
+Three `efuse_interface_controller` parameters change how individual hardware
+lock bits load and what they block (<<efuse-lock-bit-masks-table>>). Each is a
+mask over the field lock bits, write lock at bit 2__n__ and read lock at bit
+2__n__+1 for lock index _n_, and defaults to all zero.
+
+[[efuse-lock-bit-masks-table]]
+[width="100%",cols="30%,70%",options="header",]
+.eFuse lock-bit masks
+|=====================================================================================
+|Parameter |Effect on the selected lock bits
+|`TIED_ZERO_LOCKS` |Always read 0. Sensing and the simulation preload do not load them, and shadow writes leave them clear, so a selected read lock never applies.
+|`SENSE_ZERO_LOCKS` |Sensing and the simulation preload load them as 0 whatever the fuse holds. A shadow write sets them until reset, and once set they act as ordinary locks.
+|`SHADOW_WRITE_EXEMPT_LOCKS` |A set write lock blocks programming but not shadow writes to its field.
+|=====================================================================================
+
+Programming the fuse bits behind a masked lock bit is not refused.
+
 For sensitive functions, such as those governed by the MMR registers,
 the system enforces token-based security. Only by providing the correct
-256-bit tokens, such as the RMA SOP Token for state transitions, the RMA Chiplet
+256-bit tokens, such as the RMA SIP Token for state transitions, the RMA Chiplet
 Token for chiplet-specific operations, or the Security Disable Token to
 override protections, can access to these resources be granted.
 
@@ -342,7 +369,7 @@ controller.
 |TEST_DEV |0x0 |Test/Development state (default)
 |PROD |0x1 |Production state
 |PROD_DBG |0x1 + DEMOTE=1 |Production Debug (volatile, clears on reset)
-|RMA_SOP |0x2, 0x3 |RMA System-in-Package
+|RMA_SIP |0x2, 0x3 |RMA System-in-Package
 |RMA_CHIPLET |0x6-0x7 |RMA Chiplet level
 |PROD_END |0x8 |Production End (terminal state)
 |INVALID |All others |Invalid state (error fallback)
@@ -351,15 +378,15 @@ controller.
 *JTAG Access Control Based on LC_STATE:*
 
 JTAG access policies differ between SMC and SEP variants. The table below describes
-the SMC variant policy, which restricts JTAG access in production and RMA states.
-SEP applies a different policy: in restricted states (PROD or RMA_SIP), JTAG
-accesses to the MMR (token register) space remain allowed for token programming;
-accesses outside the MMR space are blocked with an SLVERR response.
+the SMC variant policy. Both variants restrict JTAG in every lifecycle state except
+TEST_DEV and RMA_CHIPLET. SEP applies a different restriction: in a restricted state,
+JTAG accesses to the MMR (token register) space remain allowed for token
+programming; accesses outside the MMR space are blocked with an SLVERR response.
 
 *SMC JTAG Policy:*
 
-When lifecycle state is PROD (0x1) or RMA_SOP (0x2, 0x3), JTAG writes to eFuse
-registers are blocked and JTAG reads are blocked except for JTAG_PUBLIC_IDENTITY.
+In a restricted state, JTAG writes to eFuse registers are blocked and JTAG reads
+are blocked except for JTAG_PUBLIC_IDENTITY.
 When the lifecycle state fails its integrity check, every JTAG write and read is
 blocked, JTAG_PUBLIC_IDENTITY included
 (<<efuse-lifecycle-based-jtag-permissions-table>>).
@@ -368,7 +395,7 @@ blocked, JTAG_PUBLIC_IDENTITY included
 [width="100%",cols="28%,30%,24%,18%",options="header",]
 .eFuse JTAG permissions (SMC)
 |=====================================================================================
-|Access Type |PROD/RMA_SOP State |LC_STATE Integrity Error |Other States
+|Access Type |Other States |LC_STATE Integrity Error |TEST_DEV, RMA_CHIPLET
 |JTAG Write |*Blocked* (SLVERR response) |*Blocked* (SLVERR response) |Allowed
 |JTAG Read |*Blocked* except JTAG_PUBLIC_IDENTITY |*Blocked* |Allowed
 |JTAG Read JTAG_PUBLIC_IDENTITY |Allowed |*Blocked* |Allowed
@@ -380,7 +407,7 @@ returns an SLVERR response with data value `0xBADCAB1E`.
 
 *SMC exception for JTAG_PUBLIC_IDENTITY:*
 
-Even in PROD or RMA_SOP states, JTAG read access to the JTAG_PUBLIC_IDENTITY
+Even in a restricted state, JTAG read access to the JTAG_PUBLIC_IDENTITY
 register is permitted. The exception does not apply when the lifecycle state
 fails its integrity check. This allows identification of the chip for manufacturing
 and field returns without exposing sensitive eFuse contents.
@@ -405,7 +432,7 @@ is asserted.
 Program and read starts complete with an error without issuing a command, and
 the fuse sensing read is held back.
 
-|RMA Token Protection |RMA SOP and RMA Chiplet tokens are disconnected from
+|RMA Token Protection |RMA SIP and RMA Chiplet tokens are disconnected from
 shadow register outputs (set to zero), preventing token exposure during test.
 
 |Write Lock Contribution |Secure test mode contributes to write lock status,

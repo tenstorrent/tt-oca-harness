@@ -1,0 +1,91 @@
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
+#
+# secure_dma control-FSM arcs inside sep_dma_wrap (../../props/sep_dma_fsm_props.sv), top
+# sep_dma_wrap with the parameters sep gives it. The clock is modelled explicitly (multiclock on)
+# because secure_dma clocks its FSM from a latch-based clock gate. The register TL-UL port, the host
+# bridge's AXI-Lite response side and the SHA-2 ready, done and digest nets are cut, so they are
+# free at every step: a superset of what the engine and the bus can present. Only assumptions: the
+# reset model of sep_dma_wrap_sby_env.sv and the initial reset of the props (both counted).
+#
+# One task per label: the task removes every other assert after flatten and checks that its label
+# is there exactly once. A task named ast_* must PASS: the property holds unbounded. A task named
+# tw_* is a twin and must FAIL with a counterexample that replays the failure: it shows that the
+# signals of the ast_ labels move in this model, so their proofs are not vacuous. aigsmt none keeps
+# the AIGER witness and skips the SMT replay; run_sep_fv.sh replays the witness with yosys sim.
+# See ../../README.md.
+
+[tasks]
+ast_dma_send_read_to_error_1014
+ast_dma_send_read_to_send_write_1022
+ast_dma_send_write_to_addr_setup_1072
+ast_dma_send_write_to_error_1041
+ast_dma_send_write_to_sha_finalize_1057
+ast_dma_send_write_to_sha_wait_1052
+ast_dma_clear_intr_src_to_error_763
+tw_dma_send_read
+tw_dma_send_write
+tw_dma_clear_intr_src
+tw_dma_error
+tw_dma_addr_setup
+tw_dma_sha_wait
+tw_dma_sha_finalize
+tw_dma_wait_read_to_send_write
+tw_dma_wait_read_to_error
+tw_dma_wait_write_to_sha_wait
+tw_dma_wait_intr_src_to_error
+
+[options]
+mode prove
+timeout 14400
+aigsmt none
+multiclock on
+
+[engines]
+abc pdr
+
+[script]
+plugin -i slang
+read_slang -D FORMAL --top sep_dma_wrap -G ALERT_ASYNC_ON=0 -G ALERT_SKEW_CYCLES=0 -G SECURE_DMA_REG_MAP_BASE_ADDR=32'h10800000 --compat vcs --single-unit --allow-use-before-declare --timescale=1ns/1ps -f sep_fv.f sep_dma_wrap_sby_env.sv sep_dma_fsm_props.sv sep_dma_fsm_bind.sv
+hierarchy -top sep_dma_wrap
+flatten
+select -assert-count 1 sep_dma_wrap/w:tl_d_i
+cutpoint sep_dma_wrap/w:tl_d_i
+select -assert-count 1 sep_dma_wrap/w:axi_lite_mst_resp
+cutpoint sep_dma_wrap/w:axi_lite_mst_resp
+select -assert-count 1 sep_dma_wrap/w:u_secure_dma.sha2_ready
+cutpoint sep_dma_wrap/w:u_secure_dma.sha2_ready
+select -assert-count 1 sep_dma_wrap/w:u_secure_dma.sha2_hash_done
+cutpoint sep_dma_wrap/w:u_secure_dma.sha2_hash_done
+select -assert-count 1 sep_dma_wrap/w:u_secure_dma.sha2_digest
+cutpoint sep_dma_wrap/w:u_secure_dma.sha2_digest
+chformal -assume -remove t:$assume t:$check %u n:*asm_* %d
+select -assert-count 2 t:$assume t:$check %u n:*asm_* %i
+select -set asserts t:$assert t:$check %u
+ast_dma_send_read_to_error_1014: select -set keep @asserts n:*ast_dma_send_read_to_error_1014* %i
+ast_dma_send_read_to_send_write_1022: select -set keep @asserts n:*ast_dma_send_read_to_send_write_1022* %i
+ast_dma_send_write_to_addr_setup_1072: select -set keep @asserts n:*ast_dma_send_write_to_addr_setup_1072* %i
+ast_dma_send_write_to_error_1041: select -set keep @asserts n:*ast_dma_send_write_to_error_1041* %i
+ast_dma_send_write_to_sha_finalize_1057: select -set keep @asserts n:*ast_dma_send_write_to_sha_finalize_1057* %i
+ast_dma_send_write_to_sha_wait_1052: select -set keep @asserts n:*ast_dma_send_write_to_sha_wait_1052* %i
+ast_dma_clear_intr_src_to_error_763: select -set keep @asserts n:*ast_dma_clear_intr_src_to_error_763* %i
+tw_dma_send_read: select -set keep @asserts n:*tw_dma_send_read* %i
+tw_dma_send_write: select -set keep @asserts n:*tw_dma_send_write* %i
+tw_dma_clear_intr_src: select -set keep @asserts n:*tw_dma_clear_intr_src* %i
+tw_dma_error: select -set keep @asserts n:*tw_dma_error* %i
+tw_dma_addr_setup: select -set keep @asserts n:*tw_dma_addr_setup* %i
+tw_dma_sha_wait: select -set keep @asserts n:*tw_dma_sha_wait* %i
+tw_dma_sha_finalize: select -set keep @asserts n:*tw_dma_sha_finalize* %i
+tw_dma_wait_read_to_send_write: select -set keep @asserts n:*tw_dma_wait_read_to_send_write* %i
+tw_dma_wait_read_to_error: select -set keep @asserts n:*tw_dma_wait_read_to_error* %i
+tw_dma_wait_write_to_sha_wait: select -set keep @asserts n:*tw_dma_wait_write_to_sha_wait* %i
+tw_dma_wait_intr_src_to_error: select -set keep @asserts n:*tw_dma_wait_intr_src_to_error* %i
+select -assert-count 1 @keep
+chformal -assert -remove @asserts @keep %d
+prep -top sep_dma_wrap
+
+[files]
+../../build/sep_fv.f
+sep_dma_wrap_sby_env.sv
+../../props/sep_dma_fsm_props.sv
+../../props/sep_dma_fsm_bind.sv

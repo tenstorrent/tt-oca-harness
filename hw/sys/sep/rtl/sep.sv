@@ -32,8 +32,13 @@ module sep #(
   parameter int unsigned EFUSE_SHIM_SIZE = 'h4,  // Size in bytes of the eFuse shim CSR window
                                                  // at the base of the sep_external window, routed
                                                  // to the eFuse wrapper.
-  parameter bit [255:0] SEP_SEC_DISABLE_TOKEN = 256'b0  // Netlist-embedded secure-disable token
-                                                        // digest; replace at synthesis.
+  parameter bit [255:0] SEP_SEC_DISABLE_TOKEN = 256'b0,  // Netlist-embedded secure-disable token
+                                                         // digest; replace at synthesis.
+  parameter bit SEP_SEC_DISABLE_TOKEN_INSECURE_OK = 1'b0  // 1 accepts an all-zeros or all-ones
+                                                          // SEP_SEC_DISABLE_TOKEN, for reference
+                                                          // and verification builds only; 0
+                                                          // makes such a digest an elaboration
+                                                          // error.
 ) (
   input  logic clk_i,                         // System clock.
   input  logic clk_ref_i,                     // Free-running reference clock for REFERENCE_COUNTER.
@@ -568,6 +573,46 @@ module sep #(
   // SEP CPU //
   /////////////
 
+  // The core debug TAP, which holds the reset-vector TDR, stays in reset while SEP core debug
+  // is disabled. dbg_disable_o.stap_sep is a clk_i flop that resets to 1 on rst_ni. The hold
+  // asserts asynchronously and releases after two jtag_tck_i edges. Test mode bypasses only
+  // the synchronizer, not the hold. u_sep_cpu also takes the level as dbg_disable_i and
+  // ignores the TDR while it is 1, and as dm_rst_hold_i, which holds its debug module in reset.
+  logic sep_core_tap_dbg_rst_n;
+  logic sep_core_tap_dbg_rst_sync_n;
+  logic sep_core_tap_trst_n;
+
+  prim_inv #(
+    .Width(1)
+  ) u_sep_core_tap_dbg_rst_inv (
+    .in_i  (dbg_disable_o.stap_sep),
+    .out_o (sep_core_tap_dbg_rst_n)
+  );
+
+  prim_sync_reset #(
+    .WIDTH(2)
+  ) u_sep_core_tap_dbg_rst_sync (
+    .clk_i       (jtag_tck_i),
+    .rst_ni      (sep_core_tap_dbg_rst_n),
+    .test_mode_i (test_en_i),
+    .scan_rst_ni (sep_core_tap_dbg_rst_n),
+    .sync_rst_no (sep_core_tap_dbg_rst_sync_n)
+  );
+
+  prim_and2 #(
+    .Width(1)
+  ) u_sep_core_tap_trst_and (
+    .in0_i (jtag_trst_ni),
+    .in1_i (sep_core_tap_dbg_rst_sync_n),
+    .out_o (sep_core_tap_trst_n)
+  );
+
+  // The core debug module takes DMI requests only while SEP core debug is permitted. The level
+  // is on clk_i, the clock of the debug module, so the gate needs no synchronizer. The level
+  // flop is outside scan, and test mode does not change the gate.
+  logic sep_cpu_dmi_core_enable;
+  assign sep_cpu_dmi_core_enable = dmi_core_enable_i & ~dbg_disable_o.stap_sep;
+
   sep_cpu u_sep_cpu (
     .clk_i                          (clk_i),
     .rst_ni                         (sep_cpu_reset_n),
@@ -576,9 +621,11 @@ module sep #(
     .jtag_tck_i                     (jtag_tck_i),   // JTAG clk
     .jtag_tms_i                     (jtag_tms_i),   // JTAG TMS
     .jtag_tdi_i                     (jtag_tdi_i),   // JTAG tdi
-    .jtag_trst_ni                   (jtag_trst_ni), // JTAG Reset
+    .jtag_trst_ni                   (sep_core_tap_trst_n), // JTAG Reset
     .jtag_tdo_o                     (jtag_tdo_o),   // JTAG TDO
     .jtag_tdoEn_o                   (jtag_tdoEn_o), // JTAG Test Data Output enable
+    .dbg_disable_i                  (dbg_disable_o.stap_sep),
+    .dm_rst_hold_i                  (dbg_disable_o.stap_sep),
 
     // external MPC halt/run interface
     .mpc_debug_halt_req_i           (mpc_debug_halt_req_i), // Async halt request
@@ -598,7 +645,7 @@ module sep #(
     .test_en_i                      (test_en_i),
 
     // DMI port for uncore
-    .dmi_core_enable_i              (dmi_core_enable_i),
+    .dmi_core_enable_i              (sep_cpu_dmi_core_enable),
     .dmi_uncore_enable_i            (dmi_uncore_enable_i),
     .dmi_uncore_en_o                (dmi_uncore_en_o),
     .dmi_uncore_wr_en_o             (dmi_uncore_wr_en_o),
@@ -1256,6 +1303,13 @@ NumSramDemuxPorts
                       ({{(16 - 2 * $clog2(sep_pkg::InboundFilterNumFilters)
                        ) {1'b0}}, inbound_write_filter_hit_debug, inbound_read_filter_hit_debug})
                       == 16)
+
+  // The unreset computed digest and its valid bit can power up uniform and match such a digest
+  // with no token presented.
+  `OCAH_ASSERT_STATIC(
+      SecDisableTokenNotUniform_A,
+      SEP_SEC_DISABLE_TOKEN_INSECURE_OK || (SEP_SEC_DISABLE_TOKEN != '0 && SEP_SEC_DISABLE_TOKEN != '1),
+      "SEP_SEC_DISABLE_TOKEN must not be all zeros or all ones")
 
   // axi_debug[i] is ext_debug_bus_o[16*i+31:16*i+16].
   logic [8:0][15:0] axi_debug;

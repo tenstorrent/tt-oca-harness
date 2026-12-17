@@ -4,7 +4,8 @@
 
 JTAG2AXI programs the SMC CLA node 0 event-action pair to fire each custom
 action, both cross-trigger outputs and the clock-halt action; each is compared
-on the SMU nets it drives and cleared again.
+on the SMU nets it drives and cleared again, and custom actions 0 to 4 on the
+five SEP CPU debug control inputs at the SEP boundary.
 
 CCACHE_DISABLE=1 python3 tools/dv/run_dv.py --dut smu \\
     --items smu_cla_action_test --target compile_smu_chiplet

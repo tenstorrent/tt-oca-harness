@@ -9,8 +9,9 @@ the eight-word ``RMA_SIP_TOKEN_I`` and ``RMA_CHIPLET_TOKEN_I`` arrays; a write o
 compared with the RMA digest of the SEP eFuse shadow map (``hw/sys/sep/doc/token_processing.adoc``,
 "Token Submission" and "Token result encodings"). The chiplet legs run the token one bit off at
 bit 0 on every run, then the correct token, then the token one bit off at a bit position from 1
-to 255 drawn from the seed. Each leg's expected result differs from the result the leg before
-it left.
+to 255 drawn from the seed. The SIP lane is then started with its token one bit off at bit 0
+and again with the correct token. Each leg's expected result differs from the result the leg
+before it left.
 """
 
 from __future__ import annotations
@@ -77,8 +78,10 @@ PINNED_FLIP_BIT = 0
 PINNED_LABEL = "pinned flip_bit=0 (word 0 bit 0)"
 # Left in the SIP words for the chiplet legs: a SIP hash started by TOKEN_EOP bit 8 reads mismatch
 # instead of holding the match of T_SIP, since writing the words alone keeps the previous result
-# (token_processing.adoc, "Token Submission").
+# (token_processing.adoc, "Token Submission"). The SIP mismatch leg after the chiplet legs starts
+# these words with TOKEN_EOP bit 0.
 T_SIP_ONE_BIT_OFF = T_SIP ^ 1
+SIP_FLIP_LABEL = "SIP flip_bit=0 (word 0 bit 0)"
 
 
 def _digest(token: int) -> int:
@@ -98,14 +101,19 @@ SIP_DIGEST_WORDS = _words(_digest(T_SIP))
 RESULT_POLLS = 8
 STEP_CLOCK_GAP = 2
 
-EXPECTED_SITE_KINDS = {"sip_match": 1, "chiplet_mismatch": 2, "chiplet_match": 1}
-EXPECTED_SITES = 4
+EXPECTED_SITE_KINDS = {
+    "sip_match": 2,
+    "sip_mismatch": 1,
+    "chiplet_mismatch": 2,
+    "chiplet_match": 1,
+}
+EXPECTED_SITES = 6
 
-STEPS = ("S1", "S2", "S3", "S4", "S5", "S6", "S7", "S8", "S9", "S10", "S11")
+STEPS = ("S1", "S2", "S3", "S4", "S5", "S6", "S7", "S8", "S9", "S10", "S11", "S12", "S13")
 
 
 class smu_sep_rma_token_match_test_seq(smu_sep_sba_fabric_sweep_test_seq):
-    """RMA SIP and chiplet token legs: idle, match, mismatch, match, mismatch, independence."""
+    """RMA SIP and chiplet token legs: idle, match, mismatch on each lane, independence."""
 
     def __init__(self, test) -> None:
         super().__init__(test)
@@ -245,13 +253,35 @@ class smu_sep_rma_token_match_test_seq(smu_sep_sba_fabric_sweep_test_seq):
         sip_after = await self._read(jtag, SIP_MATCH) & STATUS_MASK
         await self._mark("S9", f"SIP result after the chiplet legs 0x{sip_after:02x}")
 
+        # The SIP words still hold T_SIP_ONE_BIT_OFF from S6 and no chiplet hash is in flight.
+        await self._write(jtag, TOKEN_EOP, SIP_GO)
+        chiplet_at_sip_restart = await self._read(jtag, CHIPLET_MATCH) & STATUS_MASK
+        sip_mismatch = await self._poll(
+            jtag, "sip_mismatch", "RMA_SIP_TOKEN_MATCH one bit off", SIP_MATCH
+        )
+        await self._mark(
+            "S10",
+            f"SIP token one bit off ({SIP_FLIP_LABEL}) started, chiplet result at the start "
+            f"0x{chiplet_at_sip_restart:02x}, SIP result 0x{sip_mismatch:02x}",
+        )
+
+        await self._write_token(jtag, SIP_TOKEN_WORDS, T_SIP)
+        await self._write(jtag, TOKEN_EOP, SIP_GO)
+        sip_rematch = await self._poll(jtag, "sip_match", "RMA_SIP_TOKEN_MATCH again", SIP_MATCH)
+        chiplet_after = await self._read(jtag, CHIPLET_MATCH) & STATUS_MASK
+        await self._mark(
+            "S11",
+            f"SIP token correct again, SIP result 0x{sip_rematch:02x}, chiplet result after the "
+            f"SIP legs 0x{chiplet_after:02x}",
+        )
+
         fault = await self._read(jtag, MATCH_FAULT)
         self._log(f"OBSERVATION TOKEN_MATCH_FAULT=0x{fault:08x} measured and logged only")
-        await self._mark("S10", "TOKEN_MATCH_FAULT read and logged")
+        await self._mark("S12", "TOKEN_MATCH_FAULT read and logged")
 
         await ClockCycles(self.clk, STEP_CLOCK_GAP)
-        self.stamp_ps["S11"] = int(get_sim_time(unit="ps"))
-        self._log(f"STEP S11 @{self.stamp_ps['S11'] / 1000:.3f}ns: PASS stamp")
+        self.stamp_ps["S13"] = int(get_sim_time(unit="ps"))
+        self._log(f"STEP S13 @{self.stamp_ps['S13'] / 1000:.3f}ns: end-of-stimulus stamp")
         self._log(f"system-bus accesses used={self.accesses}")
 
         self._check_idle(sb, sip_idle, chiplet_idle)
@@ -261,6 +291,9 @@ class smu_sep_rma_token_match_test_seq(smu_sep_sba_fabric_sweep_test_seq):
             sb, sip_idle, sip_match, pinned_mismatch, chiplet_match, chiplet_mismatch
         )
         self._check_indep(sb, sip_match, sip_after, chiplet_mismatch, chiplet_match)
+        self._check_sip_mismatch(
+            sb, sip_after, sip_mismatch, sip_rematch, chiplet_at_sip_restart, chiplet_after
+        )
         self._check_integrity(sb)
         self.done = True
 
@@ -367,6 +400,29 @@ class smu_sep_rma_token_match_test_seq(smu_sep_sba_fabric_sweep_test_seq):
             evidence="CHK-SEP-RMA-INDEP",
         )
 
+    def _check_sip_mismatch(
+        self, sb, sip_after, sip_mismatch, sip_rematch, chiplet_at_sip_restart, chiplet_after
+    ) -> None:
+        # token_processing.adoc, "Token result encodings": mismatch 0x2a, match 0x15. Each SIP
+        # result differs from the one the leg before left; the chiplet result holds the 0x2a of
+        # its last leg across both SIP starts (efuse_mmr.rdl, one result register per lane).
+        got = (sip_after, sip_mismatch, sip_rematch, chiplet_at_sip_restart, chiplet_after)
+        want = (RESULT_MATCH, RESULT_MISMATCH, RESULT_MATCH, RESULT_MISMATCH, RESULT_MISMATCH)
+        self._log(
+            f"CHK-SEP-RMA-SIP-MISMATCH: SIP result before/after the one-bit-off token/after the "
+            f"correct token={tuple(f'0x{v:02x}' for v in got[:3])} expected="
+            f"{tuple(f'0x{v:02x}' for v in want[:3])} {SIP_FLIP_LABEL}; chiplet result at the "
+            f"SIP start/after the SIP legs={tuple(f'0x{v:02x}' for v in got[3:])} expected="
+            f"{tuple(f'0x{v:02x}' for v in want[3:])}"
+        )
+        sb.expect_eq(
+            f"CHK-SEP-RMA-SIP-MISMATCH the one-bit-off SIP token reads mismatch {SIP_FLIP_LABEL} "
+            "and the chiplet result holds",
+            got,
+            want,
+            evidence="CHK-SEP-RMA-SIP-MISMATCH",
+        )
+
     def _check_integrity(self, sb) -> None:
         for rec in self.sites:
             self._log(
@@ -392,7 +448,7 @@ class smu_sep_rma_token_match_test_seq(smu_sep_sba_fabric_sweep_test_seq):
         pass_gap = round((stamps[-1] - stamps[-2]) / self.period_ps)
         self._log(f"CHK-NONVAC: ordered sim-time fence {fence} pass_gap_cycles={pass_gap}")
         sb.expect_eq(
-            "CHK-NONVAC ordered sim-time fence, PASS stamp two cycles after S10",
+            "CHK-NONVAC ordered sim-time fence, end stamp two cycles after S12",
             (all(b > a for a, b in zip(stamps, stamps[1:])), pass_gap),
             (True, STEP_CLOCK_GAP),
             evidence="CHK-NONVAC",

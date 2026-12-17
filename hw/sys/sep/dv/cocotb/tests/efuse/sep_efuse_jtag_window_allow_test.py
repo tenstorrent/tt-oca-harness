@@ -16,7 +16,7 @@ Wrapper Address Map; ``hw/sys/sep/doc/otp_fuse_controller.adoc:158-160``: JTAG a
 reach the same internal space).
 
 A JTAG read and a JTAG write of ``EFUSE_BANK_INIT_TIME``, the shim window, answer OKAY
-(CHK-JTAG-SHIM-ALLOW), the positive control of the PROD and RMA_SIP deny in
+(CHK-JTAG-SHIM-ALLOW), the positive control of the restricted-state deny in
 ``sep_efuse_jtag_access_rand_test``, and the JTAG read-back after the write returns the
 written value (CTRL-JTAG-SHIM-WRITE), so a JTAG write that reaches the shim register
 shows at the read-back. The leaf writes the RDL reset value back.
@@ -30,13 +30,44 @@ unchanged (CHK-JTAG-OUTSIDE-NO-SHIM). The shim decodes address bits [2:0], so a 
 that reached it at one of these addresses would land on that register. The response of
 each access outside the page and the shim window is logged (OBS-JTAG-OUTSIDE-RESP): no
 TT text states it.
+
+Window-switch pairs: the leaf issues pipelined JTAG read pairs whose two reads sit in
+different windows: interface control then shadow map, shadow map then interface control,
+and shadow map then token block. The pair kinds are shuffled; the round count per kind, the
+interface register, the shadow word and the token word and its value come from the seed.
+
+  * CTRL-REGSEL-PAIR: for every pair, the AR handshakes on the JTAG port are the pair's two
+    addresses in order, the second at most ``_REGSEL_MAX_GAP`` clocks after the first, so
+    both reads are in flight together. Per pair kind, the observed AR handshakes number two
+    per pair and at least ``_REGSEL_MIN_ROUNDS`` pairs.
+  * CTRL-REGSEL-SHADOW-REACH: the shadow-map response tap (``efuse_shadow_apb_pready_o``)
+    rises inside the pairs of each kind exactly once per pair (each pair has one shadow-map
+    read), so every shadow-map read reached the shadow map.
+  * INFO-REGSEL-TIMING: per pair, the clocks of the two AR handshakes, of the two R
+    handshakes and of the tap rise. No frontdoor signal shows that the two APB transfers
+    are back to back; the FSM coverage of the controller's window select is that evidence.
+  * CTRL-REGSEL-TOKEN-WRITE and CTRL-REGSEL-IFACE-WRITE: every JTAG write that stages a value
+    for the pairs (the eight token words, the two timeout registers) and every restore write
+    of a timeout register answers OKAY.
+  * CHK-REGSEL-READ: every read of every pair returns OKAY and its stated value: an interface
+    register the value the leaf wrote to it, a drawn cycle count with the enable bit 0, distinct
+    from the other timeout register and from the RDL reset
+    (``sw = rw``, ``hw/ip/efuse/regs/efuse_interface_ctrl.rdl:161-193``), a token word the value
+    the leaf wrote to it (``sw = rw``, ``hw/ip/efuse/regs/efuse_mmr.rdl:11-18``), and a shadow
+    word the sensed image word (``hw/sys/sep/doc/otp_fuse_controller.adoc:77-79``). The
+    shadow draw takes only non-zero words whose value no other staged word holds, so a read
+    that reaches another register reads a different value.
 """
 
 from __future__ import annotations
 
+import cocotb
 import pyuvm
+from cocotb.triggers import ReadOnly, RisingEdge
 from env.sep_decode_resp import expected_unbacked, sep_map_row
 from env.sep_lcc_golden import LC_TEST_DEV
+from env.sep_seeded_rng import SepSeededRng
+from ocah_axi_vip import RESP_OKAY, OcahAxiPipelineOp
 from sep_base_test import sep_base_test
 from sep_reg_meta import RegBlock, sym
 
@@ -75,6 +106,30 @@ _M32 = 0xFFFF_FFFF
 _MAX_SENSE_CYCLES = 20_000
 _OKAY = 0
 
+_IFACE = RegBlock("SEP_EFUSE_WRAP_EFUSE_INTERFACE_CTRL")
+_MMR = RegBlock("SEP_EFUSE_WRAP_EFUSE_MMR")
+# Interface registers that the leaf writes with drawn distinct cycle counts, enable bit 0,
+# and the width of each cycle-count field.
+_REGSEL_IFACE_CYCLES_BITS = {
+    "EFUSE_READ_REQ_TIMEOUT": _IFACE.field_width(
+        "EFUSE_READ_REQ_TIMEOUT", "read_req_timeout_cycles"
+    ),
+    "EFUSE_PROGRAM_REQ_TIMEOUT": _IFACE.field_width(
+        "EFUSE_PROGRAM_REQ_TIMEOUT", "program_req_timeout_cycles"
+    ),
+}
+_REGSEL_IFACE_REGS = tuple(_REGSEL_IFACE_CYCLES_BITS)
+# Token words the leaf writes before it reads them.
+_REGSEL_TOKEN_REGS = tuple(f"RMA_CHIPLET_TOKEN_I_{i}_" for i in range(8))
+_REGSEL_PAIRS = (("iface", "shadow"), ("shadow", "iface"), ("shadow", "token"))
+_REGSEL_MIN_ROUNDS = 4
+_REGSEL_MAX_ROUNDS = 8
+# The AXI-Lite to APB bridge spends a setup clock and at least one access clock on each
+# transfer, and both reads cross the same two-deep request registers, so a second AR one
+# clock behind the first is waiting at the bridge when the first transfer ends.
+_REGSEL_MAX_GAP = 1
+_REGSEL_PAIR_TIMEOUT_CYCLES = 2_000
+
 
 @pyuvm.test()
 class sep_efuse_jtag_window_allow_test(sep_base_test):
@@ -96,6 +151,7 @@ class sep_efuse_jtag_window_allow_test(sep_base_test):
         "CHK-JTAG-PAGE-UNBACKED",
         "CHK-JTAG-SHIM-ALLOW",
         "CHK-JTAG-OUTSIDE-NO-SHIM",
+        "CHK-REGSEL-READ",
     )
 
     async def _allow(self, label: str, addr: int) -> None:
@@ -198,6 +254,181 @@ class sep_efuse_jtag_window_allow_test(sep_base_test):
         )
         self.logger.info("CHK-JTAG-OUTSIDE-NO-SHIM PASS: %s", line)
 
+    async def _regsel_write(self, tag: str, name: str, addr: int, value: int) -> None:
+        """One JTAG write that must answer OKAY; any other response fails ``tag``."""
+        code, _ = await self.jtag_axil_op(write=True, addr=addr, wdata=value)
+        assert code == RESP_OKAY, (
+            f"{tag} FAIL: JTAG {name} @0x{addr:08x} write 0x{value:08x} resp={code}, expected OKAY"
+        )
+
+    async def _regsel_pairs(self, image) -> None:
+        """Pipelined JTAG read pairs, each pair across two eFuse windows, graded per read."""
+        dut = cocotb.top
+        rng = SepSeededRng(self.random_seed())
+
+        tokens = {}
+        for name in _REGSEL_TOKEN_REGS:
+            value = rng.getrandbits(32)
+            while value in (0, 0xBADCAB1E):
+                value = rng.getrandbits(32)
+            await self._regsel_write("CTRL-REGSEL-TOKEN-WRITE", name, _MMR.addr(name), value)
+            tokens[name] = value
+        self.logger.info(
+            "CTRL-REGSEL-TOKEN-WRITE PASS: okay=%d of %d", len(tokens), len(_REGSEL_TOKEN_REGS)
+        )
+        iface = {}
+        for name in _REGSEL_IFACE_REGS:
+            bits = _REGSEL_IFACE_CYCLES_BITS[name]
+            value = rng.getrandbits(bits)
+            while value in (0, _IFACE.reset(name), *iface.values()):
+                value = rng.getrandbits(bits)
+            await self._regsel_write("CTRL-REGSEL-IFACE-WRITE", name, _IFACE.addr(name), value)
+            iface[name] = value
+        self.logger.info(
+            "CTRL-REGSEL-IFACE-WRITE PASS: phase=stage okay=%d of %d %s",
+            len(iface),
+            len(_REGSEL_IFACE_REGS),
+            " ".join(f"{n}=0x{v:08x}" for n, v in iface.items()),
+        )
+        staged = [w for name in image.check_fields() for w in image.expected_field(name)]
+        values = [v for _, v in staged]
+        shadow_words = [(a, v) for a, v in staged if v != 0 and values.count(v) == 1]
+        assert shadow_words, "SETUP FAIL reason=no_unique_shadow_word"
+
+        def draw(window: str) -> tuple[str, int, int, int]:
+            """(label, address, expected, mask) of one read of ``window``."""
+            if window == "shadow":
+                addr, expected = rng.choice(shadow_words)
+                return f"shadow@0x{addr:08x}", addr, expected, _M32
+            if window == "iface":
+                name = rng.choice(_REGSEL_IFACE_REGS)
+                return name, _IFACE.addr(name), iface[name], _IFACE.mask(name)
+            name = rng.choice(_REGSEL_TOKEN_REGS)
+            return name, _MMR.addr(name), tokens[name], _M32
+
+        ar_log: list[tuple[int, int]] = []
+        r_log: list[int] = []
+        tap_log: list[int] = []
+
+        async def _monitor() -> None:
+            cycle = 0
+            prev = 0
+            while True:
+                await RisingEdge(dut.clk_i)
+                await ReadOnly()
+                cycle += 1
+                if self.rd(dut.j_axi_arvalid) and self.rd(dut.j_axi_arready):
+                    ar_log.append((cycle, self.rd_known(dut.j_axi_araddr)))
+                if self.rd(dut.j_axi_rvalid) and self.rd(dut.j_axi_rready):
+                    r_log.append(cycle)
+                ready = self.rd(dut.efuse_shadow_apb_pready_o)
+                if ready and not prev:
+                    tap_log.append(cycle)
+                prev = ready
+
+        kinds = [
+            kind
+            for kind in _REGSEL_PAIRS
+            for _ in range(rng.randrange(_REGSEL_MIN_ROUNDS, _REGSEL_MAX_ROUNDS + 1))
+        ]
+        rng.shuffle(kinds)
+        jtag = self.jtag_axil_master()
+        issued = dict.fromkeys(_REGSEL_PAIRS, 0)
+        seen_ar = dict.fromkeys(_REGSEL_PAIRS, 0)
+        seen_tap = dict.fromkeys(_REGSEL_PAIRS, 0)
+        mon = cocotb.start_soon(_monitor())
+        try:
+            for first, second in kinds:
+                windows = (first, second)
+                reads = tuple(draw(w) for w in windows)
+                mark, r_mark, tap_mark = len(ar_log), len(r_log), len(tap_log)
+                result = await jtag.pipeline_result(
+                    (
+                        OcahAxiPipelineOp.read(reads[0][1]),
+                        OcahAxiPipelineOp.read(reads[1][1]),
+                    ),
+                    check_response=False,
+                    timeout_cycles=_REGSEL_PAIR_TIMEOUT_CYCLES,
+                )
+                issued[(first, second)] += 1
+                seen = ar_log[mark:]
+                taps = tap_log[tap_mark:]
+                self.logger.info(
+                    "INFO-REGSEL-TIMING pair=%s->%s ar=%s r=%s tap=%s",
+                    first,
+                    second,
+                    [c for c, _ in seen],
+                    r_log[r_mark:],
+                    taps,
+                )
+                seen_ar[(first, second)] += len(seen)
+                seen_tap[(first, second)] += len(taps)
+                assert [a for _, a in seen] == [reads[0][1], reads[1][1]], (
+                    f"CTRL-REGSEL-PAIR FAIL: {first}->{second} AR handshakes "
+                    f"{[(c, hex(a)) for c, a in seen]}, expected one each at "
+                    f"0x{reads[0][1]:08x} then 0x{reads[1][1]:08x}"
+                )
+                gap = seen[1][0] - seen[0][0]
+                assert 1 <= gap <= _REGSEL_MAX_GAP, (
+                    f"CTRL-REGSEL-PAIR FAIL: {first}->{second} second AR {gap} clocks after the "
+                    f"first, expected 1..{_REGSEL_MAX_GAP}"
+                )
+                for window, (label, _, expected, mask), res in zip(windows, reads, result.results):
+                    assert res.resp == RESP_OKAY and (res.data & mask) == (expected & mask), (
+                        f"CHK-REGSEL-READ FAIL: window={window} {label} in pair "
+                        f"{first}->{second} resp={res.resp} rdata=0x{res.data:08x}, expected "
+                        f"OKAY and 0x{expected & mask:08x} under mask 0x{mask:08x}"
+                    )
+                self.logger.info(
+                    "CHK-REGSEL-READ PASS: pair=%s->%s gap=%d %s=0x%08x %s=0x%08x",
+                    first,
+                    second,
+                    gap,
+                    reads[0][0],
+                    result.results[0].data,
+                    reads[1][0],
+                    result.results[1].data,
+                )
+        finally:
+            mon.cancel()
+
+        for name in _REGSEL_IFACE_REGS:
+            reset = _IFACE.reset(name)
+            await self._regsel_write("CTRL-REGSEL-IFACE-WRITE", name, _IFACE.addr(name), reset)
+        self.logger.info(
+            "CTRL-REGSEL-IFACE-WRITE PASS: phase=restore okay=%d of %d",
+            len(_REGSEL_IFACE_REGS),
+            len(_REGSEL_IFACE_REGS),
+        )
+
+        for kind in _REGSEL_PAIRS:
+            pairs = issued[kind]
+            assert pairs >= _REGSEL_MIN_ROUNDS and seen_ar[kind] == 2 * pairs, (
+                f"CTRL-REGSEL-PAIR FAIL: {kind[0]}->{kind[1]} saw {seen_ar[kind]} AR handshakes "
+                f"for {pairs} pairs, expected two per pair and at least {_REGSEL_MIN_ROUNDS} pairs"
+            )
+            self.logger.info(
+                "CTRL-REGSEL-PAIR PASS: %s->%s %d AR handshakes for %d pairs, each second AR "
+                "within %d clock",
+                kind[0],
+                kind[1],
+                seen_ar[kind],
+                pairs,
+                _REGSEL_MAX_GAP,
+            )
+            assert seen_tap[kind] == pairs, (
+                f"CTRL-REGSEL-SHADOW-REACH FAIL: {kind[0]}->{kind[1]} shadow response tap rose "
+                f"{seen_tap[kind]} times, expected {pairs} (one per shadow-map read)"
+            )
+            self.logger.info(
+                "CTRL-REGSEL-SHADOW-REACH PASS: %s->%s shadow response tap rose %d times for %d "
+                "shadow-map reads",
+                kind[0],
+                kind[1],
+                seen_tap[kind],
+                pairs,
+            )
+
     async def run_scenario(self) -> None:
         image = self.select_efuse_image(lc_raw=LC_TEST_DEV)
         assert image.lc_raw() == LC_TEST_DEV, (
@@ -209,5 +440,6 @@ class sep_efuse_jtag_window_allow_test(sep_base_test):
         await self._allow("shadow", _EFUSE_SHADOW_BASE)
         await self._allow("EFUSE_PROGRAM_CTRL", _EFUSE_IFACE_PROGRAM)
         await self._allow("RMA_SIP_TOKEN_MATCH", _EFUSE_MMR_MATCH)
+        await self._regsel_pairs(image)
         await self._shim_allow()
         await self._outside_no_shim()

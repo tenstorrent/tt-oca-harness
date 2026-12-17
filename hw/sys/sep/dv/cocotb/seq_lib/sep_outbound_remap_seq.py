@@ -168,12 +168,16 @@ class SepOutboundRemap(SepAxiRegDriver):
             cfg_lo |= F_ENTRY_ENABLED
         await self._wr(ebase + FILTER_CONFIG, cfg_lo)
 
+    async def read_filter_config(self, cfg: SepOutboundRemapCfg) -> int:
+        """FILTER_CONFIG low word of the allow entry."""
+        return await self._rd(OUTFILT_BASE + cfg.entry * FILTER_STRIDE + FILTER_CONFIG)
 
-def remap_probe_seq(addr: int, *, expect_error: bool) -> SepAxiAccessSeq:
-    """32-bit CPU-LSU read of an AP/STEE window address."""
+
+def remap_probe_seq(addr: int, *, expect_error: bool, write: bool = False) -> SepAxiAccessSeq:
+    """32-bit CPU-LSU read, or write of 0, at an AP/STEE window address."""
     return SepAxiAccessSeq(
-        "outremap_rd",
-        op=SepAxiOp.READ,
+        "outremap_wr" if write else "outremap_rd",
+        op=SepAxiOp.WRITE if write else SepAxiOp.READ,
         addr=addr,
         length=4,
         size=2,

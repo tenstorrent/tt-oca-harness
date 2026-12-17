@@ -21,6 +21,9 @@ WORD_MASK = 0xFFFF_FFFF
 LOW_BITS = 31
 LOW_MASK = (1 << LOW_BITS) - 1
 BIT31 = 1 << 31
+# A word inside bits 30:0 that is neither 0 nor all-ones; step S5 shows each of
+# those bits stores a 1 on its own.
+_B2B_PRIME = 0x2AAA_AAAA
 UPPER_HALF = 0xFFFF_FFFF_0000_0000
 
 
@@ -206,6 +209,9 @@ class smc_dfx_debug_ctrl_storage_test_seq(SmcCsrSeq):
         )
 
         # S7
+        # S6 leaves the register 0, so a 0 after the pair below would not show
+        # that either write landed. Start from a word that is neither value.
+        await self._write_expect("B2B_PRIME", _B2B_PRIME)
         await self._write("B2B_ONES_ZERO_ONES", LOW_MASK)
         await self._write("B2B_ONES_ZERO_ZERO", 0)
         first = await self._read("B2B_ONES_THEN_ZERO_RB")
@@ -219,7 +225,8 @@ class smc_dfx_debug_ctrl_storage_test_seq(SmcCsrSeq):
         self._stamp("S7")
         self._chk(
             "CHK-DFX-CTRL-B2B",
-            f"all-ones(0x{LOW_MASK:08x}) then 0 with no read between read 0x{first:08x}; "
+            f"from 0x{_B2B_PRIME:08x} read back, all-ones(0x{LOW_MASK:08x}) then 0 with no read "
+            f"between read 0x{first:08x}; "
             f"0 then all-ones read 0x{second:08x}",
         )
 

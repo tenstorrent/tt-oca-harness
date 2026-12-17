@@ -27,6 +27,8 @@ the transactions the passive monitors observe on its port:
   dmcontrol    While dmactive is 0 the Debug Module holds sbcs at its reset
                value (sbaccess 2, sbversion and sbasize 0) and sbaddress and
                sbdata at 0, and no System Bus Access starts.
+  hartinfo     Bits 31:24 and 19:17 read 0. The other fields are
+               implementation-specific and carry no contract.
   sbcs         A write sets sbreadonaddr, sbaccess, sbautoincrement and
                sbreadondata and clears sbbusyerror and sberror where it writes
                1. sbversion, sbasize and the sbaccess* bits publish the
@@ -52,9 +54,9 @@ the transactions the passive monitors observe on its port:
                returns 0xBADCAB1E per word. An access launched while the
                bridge's bit of dtp_tb_if.j2a_dis_race is set, whose disable
                changes after its update, takes either path: the port's, when
-               the port reports a transaction within DTP_DMI_SETTLE_TCK TCK
-               cycles of the update, and the disabled path's otherwise; no
-               scan of that bridge falls within those cycles.
+               the port reports a transaction within the settle bound of the
+               update, and the disabled path's otherwise; no scan of that
+               bridge falls within those cycles.
 
 The bridge reset, ``j2a_rst_n`` of dtp_tb_if, returns every bridge to its
 reset state and drops the accesses in flight, whose ports reset with it; a
@@ -67,18 +69,25 @@ any length counts: its update loads the captured value shifted by the bits
 the scan shifted, and only those bits of its capture are compared. A DMI
 operation is applied on the TCK cycle that leaves its Update-DR, and a bus
 completion at the first update at least one TCK cycle after the port
-handshake. A capture or update within DTP_DMI_BUSY_TCK TCK cycles of the last
-read or write update finds that operation in progress, and one
-DTP_DMI_SETTLE_TCK cycles or more after it finds it complete. Between the two
-the clock ratio decides, and the model keeps both outcomes: a capture there
-expects either, and the bits its scan shifts out must show which the bridge
-took. An update there is op 0, op 3 or a dmireset, and leaves both outcomes
-open until the bridge's next capture, which comes DTP_DMI_SETTLE_TCK cycles
-or more after the operation's update and must show which. While a bus access
+handshake. A read or write update takes a settle bound: DTP_DMI_SETTLE_TCK
+TCK cycles, times dtp_dmi_clock_scale of the ``tck_period_ns`` and the system
+clock period of dtp_tb_if on its update cycle. A capture or update within
+DTP_DMI_BUSY_TCK TCK cycles of the last read or write update finds that
+operation in progress, and one the settle bound or more after it finds it
+complete. Between the two the clock ratio decides, and the model keeps both
+outcomes: a capture there expects either, and the bits its scan shifts out
+must show which the bridge took. An update there is op 0, op 3 or a dmireset,
+and leaves both outcomes open until the bridge's next capture, which comes
+the settle bound or more after the operation's update and must show which.
+The system clock stops while ``clk_stop`` of dtp_tb_if is set. An operation
+whose update finds it stopped stays in progress until a TCK cycle finds it
+running, and every TCK cycle that finds it stopped moves the operation's
+completion to the settle bound after that cycle. No bus access is
+outstanding while it is stopped. While a bus access
 is outstanding only sbcs is read, unless the bridge's response hold for that
 access is set, which keeps the access outstanding until the hold releases.
 Such an sbcs read returns sbbusy 1 with sberror unchanged; when the port
-completes the access within DTP_DMI_SETTLE_TCK TCK cycles of the read's
+completes the access within the settle bound of the read's
 Update-DR, the Debug Module may have answered after the completion, so the
 capture may instead return sbbusy 0 with the sberror of that response, and no
 scan of the bridge falls between the busy and settle bounds of that read.
@@ -110,6 +119,7 @@ from .dtp_types import (
     DtpDmiStatus,
     DtpDmReg,
     DtpJtag2AxiTargetCfg,
+    dtp_dmi_clock_scale,
     pack_dmi,
     pack_sbcs,
     unpack_dmi,
@@ -132,6 +142,8 @@ _SBERROR_BUS = 2
 _SBERROR_ALIGN = 3
 _SBERROR_SIZE = 4
 _SBCS_RESET_SBACCESS = 2
+# Debug specification 0.13.2: hartinfo bits 31:24 and 19:17 read 0.
+_HARTINFO_ZERO_FIELDS = 0xFF0E_0000
 _WORD = 0xFFFF_FFFF
 _DWORD = (1 << 64) - 1
 
@@ -238,6 +250,11 @@ class _Bridge:
     error: int = int(DtpDmiStatus.SUCCESS)
     last_op_tck: int = 0
     op_read: bool = False
+    # The settle bound of the read or write in progress, the TCK cycle from which it is
+    # complete, and whether a TCK cycle since its update found the system clock running.
+    settle_tck: int = DTP_DMI_SETTLE_TCK
+    settle_by: int = 0
+    clk_ran: bool = True
     # The Debug Module's response to the read or write in progress, applied when it returns.
     pending: _DmResponse | None = None
     # The DMI fields if the operation completed before an update between the busy and settle
@@ -332,8 +349,8 @@ class DtpJtag2AxiModel:
         if done is not None and op is not _Op.IDLE:
             raise DtpJtag2AxiScopeError(
                 f"{target.name}: capture {tck - bridge.last_op_tck} TCK after a DMI read or "
-                f"write update, within {DTP_DMI_SETTLE_TCK} TCK, after an update that leaves "
-                "its outcome open"
+                f"write update, within its {bridge.settle_tck}-TCK settle bound, after an "
+                "update that leaves its outcome open"
             )
         if op is _Op.EITHER:
             done = self._either(bridge)
@@ -384,6 +401,8 @@ class DtpJtag2AxiModel:
         *,
         gated: bool,
         held: DtpJ2aHolds,
+        settle_tck: int,
+        clk_running: bool,
         race: bool = False,
     ) -> OcahAxiItem | None:
         """Update-DR of a DTMCS or DMI register on TCK cycle ``tck``; the bus transaction it
@@ -392,7 +411,9 @@ class DtpJtag2AxiModel:
         ``value`` is the update stage's content and ``known`` the mask of its bits the model
         knows. ``visible_ns``: completions at or before it have reached the Debug Module.
         ``gated``: the bridge's lifecycle disable is asserted. ``held``: the bridge's
-        response holds. ``race``: an access this update launches may take either path.
+        response holds. ``settle_tck``: the settle bound of a read or write this update
+        starts. ``clk_running``: the system clock runs on this cycle. ``race``: an access
+        this update launches may take either path.
         """
         bridge = self._bridges[target.name]
         if bridge.split is not None or bridge.done is not None:
@@ -423,7 +444,7 @@ class DtpJtag2AxiModel:
         if bridge.either_deadline is not None:
             raise DtpJtag2AxiScopeError(
                 f"{target.name}: update {tck - bridge.last_op_tck} TCK after an access that may "
-                f"take either path, within {DTP_DMI_SETTLE_TCK} TCK"
+                f"take either path, within its {bridge.settle_tck}-TCK settle bound"
             )
         if bridge.error != DtpDmiStatus.SUCCESS:
             if op == DtpDmiOp.CLEAR:
@@ -436,6 +457,9 @@ class DtpJtag2AxiModel:
         if op == DtpDmiOp.WRITE:
             self._require_known(target, data_mask, _WORD, "write data")
         bridge.last_op_tck = tck
+        bridge.settle_tck = settle_tck
+        bridge.settle_by = tck + settle_tck
+        bridge.clk_ran = clk_running
         bridge.op_read = op == DtpDmiOp.READ
         path = _Path(gated, race)
         if bridge.op_read:
@@ -455,6 +479,25 @@ class DtpJtag2AxiModel:
         predicted, bridge.either_item = bridge.either_item, None
         return predicted
 
+    def clock_step(self, tck: int, *, running: bool) -> None:
+        """TCK cycle ``tck`` finds the system clock ``running`` or stopped. A stopped cycle
+        completes a read or write that reached its settle bound with the clock running, and
+        moves the completion of every other read or write in progress to its settle bound
+        after ``tck``."""
+        for name, bridge in self._bridges.items():
+            if not running and bridge.inflight is not None:
+                raise DtpJtag2AxiScopeError(
+                    f"{name}: system clock stopped with a bus access outstanding"
+                )
+            if bridge.pending is None:
+                continue
+            if running:
+                bridge.clk_ran = True
+            elif bridge.clk_ran and tck >= bridge.settle_by:
+                self._complete(bridge)
+            else:
+                bridge.settle_by = max(bridge.settle_by, tck + bridge.settle_tck)
+
     # --- DMI operation -----------------------------------------------------------
     def _op_state(self, target: DtpJtag2AxiTargetCfg, bridge: _Bridge, tck: int, what: str) -> _Op:
         """Where the read or write of the last update stands on TCK cycle ``tck``.
@@ -464,14 +507,14 @@ class DtpJtag2AxiModel:
         if bridge.pending is None:
             return _Op.IDLE
         elapsed = tck - bridge.last_op_tck
-        if elapsed <= DTP_DMI_BUSY_TCK:
+        if elapsed <= DTP_DMI_BUSY_TCK or not bridge.clk_ran:
             return _Op.IN_PROGRESS
-        if elapsed < DTP_DMI_SETTLE_TCK:
+        if tck < bridge.settle_by:
             if bridge.pending.racing or bridge.either_deadline is not None:
                 raise DtpJtag2AxiScopeError(
                     f"{target.name}: {what} {elapsed} TCK after a DMI read or write update "
                     "whose response may race a bus access, between the "
-                    f"{DTP_DMI_BUSY_TCK}-TCK busy and {DTP_DMI_SETTLE_TCK}-TCK settle bounds"
+                    f"{DTP_DMI_BUSY_TCK}-TCK busy and {bridge.settle_tck}-TCK settle bounds"
                 )
             return _Op.EITHER
         self._complete(bridge)
@@ -495,11 +538,12 @@ class DtpJtag2AxiModel:
     ) -> None:
         """The complete outcome of an update between the busy and settle bounds, kept for the
         next capture. ``loaded`` is the address, data and data mask a DMI update loads, None
-        for a dmireset."""
-        if op in (DtpDmiOp.READ, DtpDmiOp.WRITE):
+        for a dmireset. A read or write starts an operation only while the sticky status is
+        0, so it is out of scope then; with a non-zero status the bridge ignores it."""
+        if op in (DtpDmiOp.READ, DtpDmiOp.WRITE) and bridge.error == DtpDmiStatus.SUCCESS:
             raise DtpJtag2AxiScopeError(
                 f"{target.name}: DMI read or write update between the {DTP_DMI_BUSY_TCK}-TCK busy "
-                f"and {DTP_DMI_SETTLE_TCK}-TCK settle bounds of the last"
+                f"and {bridge.settle_tck}-TCK settle bounds of the last"
             )
         done = self._either(bridge)
         if done.error != DtpDmiStatus.SUCCESS or loaded is None:
@@ -523,12 +567,12 @@ class DtpJtag2AxiModel:
     @staticmethod
     def _raced_sbcs(bridge: _Bridge, response: _DmResponse) -> int | None:
         """The sbcs a raced read returns when the Debug Module answers after the completion the
-        port reported within DTP_DMI_SETTLE_TCK TCK cycles of the read's Update-DR, or None
-        without such a completion."""
+        port reported within the read's settle bound of its Update-DR, or None without such
+        a completion."""
         if not response.racing or not bridge.completed:
             return None
         observed, tck = bridge.completed[0]
-        if tck > bridge.last_op_tck + DTP_DMI_SETTLE_TCK:
+        if tck > bridge.last_op_tck + bridge.settle_tck:
             return None
         sberror = _SBERROR_BUS if observed.resp >= _AXI_RESP_SLVERR else bridge.sberror
         return (response.data & ~pack_sbcs(sbbusy=1, sberror=0x7)) | pack_sbcs(sberror=sberror)
@@ -594,6 +638,8 @@ class DtpJtag2AxiModel:
     ) -> tuple[_DmResponse, OcahAxiItem | None]:
         if address == DtpDmReg.DMCONTROL:
             return _DmResponse(int(bridge.dmactive) | (bridge.ndmreset << 1), 0x3), None
+        if address == DtpDmReg.HARTINFO:
+            return _DmResponse(0, _HARTINFO_ZERO_FIELDS), None
         if address == DtpDmReg.SBCS:
             racing = (
                 bridge.dmactive and bridge.inflight is not None and not held.keep(bridge.inflight)
@@ -607,6 +653,9 @@ class DtpJtag2AxiModel:
             busy = self._sba_register(target, bridge, address, held)
             if busy is not None:
                 return busy, None
+            if address == DtpDmReg.SBDATA1 and target.data_width < 64:
+                # sbdata1 exists only with 64-bit data, and an absent register reads 0.
+                return _DmResponse(0, _WORD), None
             shift = 0 if address == DtpDmReg.SBDATA0 else 32
             response = _DmResponse(
                 (bridge.sbdata >> shift) & _WORD, (bridge.sbdata_mask >> shift) & _WORD
@@ -672,7 +721,8 @@ class DtpJtag2AxiModel:
             return _DmResponse(), launched
         shift = 0 if address == DtpDmReg.SBDATA0 else 32
         if bridge.dmactive:
-            bridge.sbdata = (bridge.sbdata & ~(_WORD << shift)) | (data << shift)
+            sbdata = (bridge.sbdata & ~(_WORD << shift)) | (data << shift)
+            bridge.sbdata = sbdata & _mask(max(target.data_width, 32))
             bridge.sbdata_mask |= _WORD << shift
             if address == DtpDmReg.SBDATA0 and not bridge.sberror:
                 launched = self._launch(target, bridge, is_read=False, path=path)
@@ -714,7 +764,7 @@ class DtpJtag2AxiModel:
         )
         if not path.race:
             return item
-        bridge.either_deadline = bridge.last_op_tck + DTP_DMI_SETTLE_TCK
+        bridge.either_deadline = bridge.last_op_tck + bridge.settle_tck
         bridge.either_item = item
         return None
 
@@ -783,7 +833,9 @@ class DtpJtag2AxiTracker:
     bits it shifted out when the PTAP 3DCR select is clear, and a capture that may
     show the operation in progress or complete takes the outcome those bits show.
     The debug disable and the response holds of the bridge are read from the TB
-    interface on the update cycle, and so is the bridge's bit of ``j2a_dis_race``.
+    interface on the update cycle, and so are the bridge's bit of ``j2a_dis_race``
+    and the two clock periods the settle bound scales with. ``clk_stop`` is read
+    on every TCK cycle.
     A port transaction that completes an access which may take either path is
     returned from ``on_axi`` with the bridge's name. The bridge reset and its
     release come from ``j2a_rst_n``, its assertion counter and ``test_en``, read on
@@ -844,6 +896,7 @@ class DtpJtag2AxiTracker:
         in_reset = item.kind == "STEP" and self._tck_side_in_reset()
         if item.kind == "STEP" and item.trst_n:
             self._tck += 1
+            self.bridges.clock_step(self._tck, running=self._clk_running())
             state = self.ir.tap_state()
             if state is OcahJtagState.CAPTURE_DR:
                 self._capture()
@@ -896,9 +949,21 @@ class DtpJtag2AxiTracker:
             self._prev_step_ns,
             gated=bool(self.tb_if.dbg_field(target.dbg_disable_bit)),
             held=holds,
+            settle_tck=self._settle_tck(),
+            clk_running=self._clk_running(),
             race=bool((self.tb_if.sample("j2a_dis_race") >> target.reset_arm_bit) & 0x1),
         )
         return None if access is None else (target.name, access)
+
+    def _settle_tck(self) -> int:
+        """The settle bound of a DMI read or write at the two clock periods dtp_tb_if holds."""
+        tck_period_ns = self.tb_if.sample("tck_period_ns")
+        if tck_period_ns == 0:
+            raise RuntimeError("dtp_tb_if.tck_period_ns is 0: the base test publishes it")
+        return DTP_DMI_SETTLE_TCK * dtp_dmi_clock_scale(tck_period_ns, self.tb_if.clk_period_ns)
+
+    def _clk_running(self) -> bool:
+        return not self.tb_if.sample("clk_stop")
 
     def on_axi(self, item: OcahAxiItem) -> tuple[str, OcahAxiItem] | None:
         """One transaction a bridge port completed; the bridge and the transaction it was

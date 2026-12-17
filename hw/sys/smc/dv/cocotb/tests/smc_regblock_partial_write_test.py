@@ -6,8 +6,9 @@
 across a byte write to another lane. Six I2C0 `INTR_STATE` events and the log
 engine's `LOG_FETCH_ERR` are raised through `INTR_TEST`; each must survive a
 write of zero and clear on a one. Zero writes to log-engine `INTR_TEST`, OCTS
-`TIMER_START` and telemetry `INTR_STATUS` must change nothing. A write resets
-OCTS `CREDIT_EXPIRED`, and I2C0 `TARGET_NACK_COUNT` reads 0 at idle.
+`TIMER_START` and telemetry `INTR_STATUS` must change nothing. OCTS
+`CREDIT_EXPIRED` reads 0 before and after a write of 0 with `STATUS.MODE` read
+PRIMARY, and I2C0 `TARGET_NACK_COUNT` reads 0 at idle.
 Telemetry `TX_FLUSH` must hold across a lane-0 byte write while AFREADY is held
 low, and a byte write at UART0 FCR+1 must leave `IIR` unchanged.
 """

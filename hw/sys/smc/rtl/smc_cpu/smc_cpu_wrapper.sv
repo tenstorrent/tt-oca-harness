@@ -13,6 +13,9 @@ module smc_cpu_wrapper #(
   parameter bit                       NO_ADDR_REMAP  = 1'b1,  // Reported by cpu_ctrl in
                                                               // SMC_ATTRIBUTES.no_output_remap;
                                                               // no other effect in this module.
+  parameter bit                       DM_TEST_RST_BYPASS_ENABLE = 1'b0,  // 1 lets test_en_i select
+                                                                         // scan_rst_ni for the
+                                                                         // debug-module reset.
 
   parameter type rom_req_t            = chipyard_4core_mem_pkg::rom_req_t,  // Boot ROM request type for
                                                                             // rom_intf_req_o.
@@ -78,8 +81,10 @@ module smc_cpu_wrapper #(
                                           // selects the default core reset vector.
   input  wire logic fuse_reset_ni,      // Active-low reset for the scratch RAM zero-fill sequencer;
                                         // its release starts the zero-fill.
-  input  wire logic scan_rst_ni,        // Active-low scan reset for the cluster reset synchronizers
-                                        // while test_en_i is high.
+  input  wire logic scan_rst_ni,        // Active-low scan reset that replaces the cluster uncore
+                                        // reset, the cluster reset synchronizer outputs and, with
+                                        // DM_TEST_RST_BYPASS_ENABLE, the debug reset while
+                                        // test_en_i is high.
 
   input  wire logic chiplet_is_primary_i,  // High on the primary chiplet; reported by cpu_ctrl in
                                            // SMC_ATTRIBUTES.
@@ -152,8 +157,7 @@ module smc_cpu_wrapper #(
   input  wire logic rom_flip_endianness_i,  // High byte-reverses each ROM word returned to the
                                             // cluster.
 
-  input  wire logic test_en_i,          // Scan test mode enable for the cluster reset synchronizer
-                                        // bypass.
+  input  wire logic test_en_i,          // Scan test mode enable for the cluster reset bypasses.
   input  wire logic test_cg_en_i,       // Clock-gate test enable for the cluster clock gates.
 
   input  wire logic        smc_cpu_jtag_TCK_i,  // JTAG test clock for the cluster debug transport
@@ -180,8 +184,10 @@ module smc_cpu_wrapper #(
 
   // Reset / drain-handshake / status nets between cpu_ctrl_wrap and the CPU cluster
   logic                            cluster_uncore_reset_n;
+  logic                            cpu_uncore_reset_n;
   logic [NumCpuCores-1:0]          core_reset_n;
   logic                            debug_reset_n;
+  logic                            cpu_debug_reset_n;
   logic                            isolate_req;
   logic                            drained;
   logic                            isolate_flush;
@@ -228,6 +234,24 @@ module smc_cpu_wrapper #(
     .debug_reset_n_o                    (debug_reset_n)
   );
 
+  prim_rst_mux2_hf_n u_uncore_reset_scan_bypass (
+    .rst0_ni (cluster_uncore_reset_n),
+    .rst1_ni (scan_rst_ni),
+    .sel_i   (test_en_i),
+    .rst_no  (cpu_uncore_reset_n)
+  );
+
+  if (DM_TEST_RST_BYPASS_ENABLE) begin : gen_debug_reset_scan_bypass
+    prim_rst_mux2_hf_n u_debug_reset_scan_bypass (
+      .rst0_ni (debug_reset_n),
+      .rst1_ni (scan_rst_ni),
+      .sel_i   (test_en_i),
+      .rst_no  (cpu_debug_reset_n)
+    );
+  end else begin : gen_no_debug_reset_scan_bypass
+    assign cpu_debug_reset_n = debug_reset_n;
+  end
+
   /////////////
   // SMC CPU //
   /////////////
@@ -241,9 +265,9 @@ module smc_cpu_wrapper #(
 
     .mem_init_reset_ni            (fuse_reset_ni),
 
-    .rst_uncore_ni                (cluster_uncore_reset_n),
+    .rst_uncore_ni                (cpu_uncore_reset_n),
     .rst_core_ni                  (core_reset_n),
-    .rst_debug_ni                 (debug_reset_n),
+    .rst_debug_ni                 (cpu_debug_reset_n),
     .isolate_req_i                (isolate_req),
     .drained_o                    (drained),
     .isolate_flush_i              (isolate_flush),

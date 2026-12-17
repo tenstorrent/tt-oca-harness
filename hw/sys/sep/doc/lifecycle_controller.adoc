@@ -238,7 +238,7 @@ endif::backend-html5[]
 
 |3 |debug (DBG_1) |SMC_FUSE_DBG |`1'b1`: the DFT-inserted access path into the SMC OTP is disabled. `1'b0`: enabled. (The bit is produced by SEP-LCC's `feat_ctrl_o`, exported on the SEP boundary, and consumed by SMC to gate its own inserted fuse path.)
 
-|4 |debug (DBG_1) |ENTROPY_DBG |Access to the entropy source's readable FIFOs (`FIFO_RDATA`, `BIW_OBS_RDATA`, `NOISE_OBS_RDATA`), which hold the DRBG seed words and pre-conditioning entropy. `1'b1`: disabled for every initiator, the SEP CPU included. `1'b0`: enabled. Adds no term to <<dtp-path-gating>> and does not gate the entropy pool. See {entropy-source-fifo-access-link}. _Specified ahead of the hardware: until the RTL implements it, the FIFOs are accessible in every state._
+|4 |debug (DBG_1) |ENTROPY_DBG |Access to the entropy source's readable FIFOs (`FIFO_RDATA`, `BIW_OBS_RDATA`, `NOISE_OBS_RDATA`). `1'b1`: disabled for every initiator, the SEP CPU included. `1'b0`: enabled. Adds no term to <<dtp-path-gating>> and does not gate the entropy pool. See {entropy-source-fifo-access-link}.
 
 |5-23 |debug (DBG_1) |_Reserved_ |Available for adopter-defined local (DBG_1) debug scan chains. See <<adopter-extension>>.
 
@@ -797,6 +797,17 @@ gated by `secure_tm` -- see <<secure-tm-vs-scandump>>.
 |SEP debug S-TAP host path |Case 3 |Requires the full Case 3 conjunction;
 `SEP_DBG` alone is not sufficient.
 
+|SEP CPU debug TAP (EL2 DTM and reset-vector TDR) |Case 3 |Held in reset while
+Case 3 is closed. The SEP CPU then starts at the Boot ROM base whatever the
+TDR holds.
+
+|SEP CPU debug module DMI requests |Case 3 |The debug module takes no DMI
+request while Case 3 is closed.
+
+|SEP CPU debug module |Case 3 |Held in reset while Case 3 is closed. Each
+period in which Case 3 is open starts with the debug module at its reset
+values.
+
 |Secure external DFT iJTAG path |Case 3 |The DFT secure chain SIB. Reaching it
 grants test access only, under the `secure_tm` rule of
 <<secure-tm-vs-scandump>>.
@@ -809,17 +820,18 @@ test and calibration interface, which is reachable only over this path.
 |SEP OTP JTAG2AXIL path |*Ungated* |Reaches the whole SEP eFuse interface: the
 shadow register map, the token-input MMRs, and the eFuse interface control
 registers, fuse program and read controls included. No feature control bit gates
-it. Enforcement is per-field `LOCKS` plus a wrapper access policy that, in PROD,
-RMA_SIP, or on an LC differential-decode integrity error, admits only the MMR
-region for both reads and writes, so an RMA token can still be presented.
+it. Enforcement is per-field `LOCKS` plus a wrapper access policy that, in every
+lifecycle state except TEST_DEV and RMA_CHIPLET, or on an LC differential-decode
+integrity error, admits only the MMR region for both reads and writes, so an RMA
+token can still be presented.
 `LOCKS` is only in force once sensed, so this depends on nothing on this path
 being able to execute before fuse sensing completes.
 
 |SMC OTP JTAG2AXIL path |*Ungated* |Reaches the whole SMC eFuse interface on the
 same terms, under a stricter access policy. SMC holds no `LC_STATE` fuse field
-of its own; its wrapper decodes the state forwarded from SEP. In PROD or RMA_SIP
-it admits no writes at all and only reads of `CHIPLET_ID` and `PACKAGE_ID`; on an
-integrity error it admits nothing.
+of its own; its wrapper decodes the state forwarded from SEP. In every lifecycle
+state except TEST_DEV and RMA_CHIPLET it admits no writes at all and only reads of
+`CHIPLET_ID` and `PACKAGE_ID`; on an integrity error it admits nothing.
 |=======================================================================
 
 Case 3 spans both demotion groups: SEP_DBG and CHIPLET_DBG are in DBG_1,
@@ -835,7 +847,12 @@ disabled and excluded from scan. The DTP synchronizes each bit into TCK on its
 own. Without the flop, an edge that changes several decode inputs at once, such
 as the release of the shadow map when fuse sensing completes, could glitch a bit
 to enabled long enough for TCK to capture it. The two OTP JTAG2AXIL disables are
-constant 0 and do not pass through the flop.
+constant 0 and do not pass through the flop. The SEP CPU takes `stap_sep` on
+`clk_i` directly, with no synchronizer, to select its reset vector and to
+gate the DMI requests to its debug module. It also takes `stap_sep` as an
+asynchronous reset of its debug module, released on `clk_i`. `sep.sv`
+also takes `stap_sep` directly as an asynchronous reset of the SEP CPU debug
+TAP, released on TCK.
 
 [[non-primary-chiplets]]
 == Non-Primary Chiplets

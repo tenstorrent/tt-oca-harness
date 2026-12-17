@@ -100,8 +100,9 @@ class sep_km_otbn_sideload_kat_test(sep_base_test):
         # proves CHK1..CHK4 itself (decorrelator/compressor/seed/genbits), not just
         # "entropy alive". score_km="observe": CHK5_km golden-match needs a
         # predictable KM consumption sequence, which real rom_main does not provide;
-        # this mode still requires real post-mux KM tvalid&&tready beats. Fork the
-        # concurrent FIFO_RDATA drain so CHK2 is scored without ESRC FIFO overflow.
+        # this mode still requires real post-mux KM tvalid&&tready beats. The FIFO
+        # drain is forked where CHK2 is scored on FIFO_RDATA, so the ESRC FIFO does
+        # not overflow.
         # OTBN is released later (release("otbn")) and runs the key-dump; its post-op
         # secure wipe refreshes URND from the crypto EDN leg (entropy_muxed_req[1] ->
         # drbg_axis_edn_adapter -> crypto_edn[3]=OTBN-URND). Score that sink in observe
