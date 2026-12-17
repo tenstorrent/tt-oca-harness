@@ -1057,6 +1057,7 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
         dut = cocotb.top
         while True:
             await RisingEdge(dut.clk_i)
+            await ReadOnly()
             if dut.s_axi_wvalid.value == 1 and dut.s_axi_wready.value == 1:
                 beats.append(
                     (
@@ -1071,6 +1072,7 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
         dut = cocotb.top
         while True:
             await RisingEdge(dut.clk_i)
+            await ReadOnly()
             if dut.s_axi_arvalid.value == 1 and dut.s_axi_arready.value == 1:
                 out.append({f: self.rd(getattr(dut, f"s_axi_ar{f}")) for f in AR_SHAPE_FIELDS})
 
