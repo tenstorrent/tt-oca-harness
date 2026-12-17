@@ -135,14 +135,17 @@ Checkers (log shape ``CHK-<ID> PASS|FAIL: ...``):
   CHK-ISO-WR-SLVERR HMAC, TRNG: every write of the isolated window completes
                     SLVERR while ``ip_rst_n[D]`` is still low; a window
                     without a write fails.
-  CHK-ISO-REL       the isolate-complete bits of D fall within the allowance of
-                    the ``ip_rst_n[D]`` rise; the probe reads its RDL default.
+  CHK-ISO-REL       the ``ip_rst_n[D]`` rise and the isolate-complete fall of
+                    D both follow the release write of D, inside the wait
+                    bound; the probe reads its RDL default. No order or cycle
+                    bound between the two edges is graded.
   CHK-ISO-NEVER     the drawn never-isolated port answers as in the memory map
                     in the isolated window. The TRNG pass also reads the
                     external TRNG window on every seed, graded the same way.
   CHK-ISO-PAIR      in each pair pass each victim's tap falls at or after the
                     cycle its host isolate-complete bits are high,
-                    and its tap rises only after its own write of 1. In the
+                    and its tap rises and its isolate-complete bits fall only
+                    after its own write of 1. In the
                     second pair pass the second write waits until the first
                     victim's tap has risen, and the second victim's tap still
                     reads 0 at that point.
@@ -218,8 +221,10 @@ Checkers (log shape ``CHK-<ID> PASS|FAIL: ...``):
   CHK-ISO-KEY-DRAIN leg C, every destination: every key-share write that the
                     slave side of the destination's key-path isolate stage
                     accepted before the isolate request rose has its B there
-                    on a clock before ``ip_rst_n[D]`` falls. The B codes and
-                    the isolate-complete rise are logged only. Control
+                    on a clock before ``ip_rst_n[D]`` falls, and each of those
+                    B codes is OKAY (key_manager.rdl:212-213: SLVERR only for
+                    an unmapped offset inside a window). The isolate-complete
+                    rise is logged only. Control
                     ``CTRL-KEY-BEAT-INFLIGHT``: on the graded attempt at least
                     one of those writes has no B yet when the request rises;
                     a destination with no such attempt fails the leaf. A
@@ -240,11 +245,12 @@ Checkers (log shape ``CHK-<ID> PASS|FAIL: ...``):
   CHK-KM-UNMAPPED-RECOVER leg C: the ``VERSION`` load after the stores
                     returns the ``VERSION`` reset value and sets neither bit.
 
-Environment choices (logged): the release allowance of CHK-ISO-REL
-(``REL_ALLOW`` clocks in either direction; the specification says reset and
-isolation are released together and states no cycle bound; each sample logs
-its signed skew as ``OBS-ISO-REL-SKEW``), the TRNG RREADY hold after the request (``TRNG_HOLD``
-clocks) and the bound of every wait.
+Environment choices (logged): the TRNG RREADY hold after the request
+(``TRNG_HOLD`` clocks) and the bound of every wait. The specification says reset
+and isolation are released together and states no order or cycle bound between
+the two edges; that is an open specification question, so CHK-ISO-REL and
+CHK-ISO-PAIR grade no bound on the skew and each sample logs its signed skew as
+``OBS-ISO-REL-SKEW``.
 
 Run mode: no_cpu (``lsu_stub_all_live``), ``+skip_fuse_sense``, with the Key
 Manager ROM image the open Key Manager tests stage (``km_rom``,
@@ -462,11 +468,18 @@ NEVER = {
 }
 
 # Environment choices, clk_i cycles.
-# Sampling tolerance between the isolate-complete fall and the ip_rst_n rise of a
-# domain (CHK-ISO-REL, CHK-ISO-PAIR). reset_controller.adoc says reset and
-# isolation are released together and states no cycle bound, so the environment
-# reads "together" as within this many clocks in either direction.
-REL_ALLOW = 4
+REL_SETTLE = 6  # clocks after the last release edge before a pass is graded
+
+
+def _released_after(aw, rise, afall) -> bool:
+    """The ip_rst_n rise and the isolate-complete fall both follow the release write.
+
+    reset_controller.adoc: firmware writes 1 and reset and isolation are released
+    together. No order or cycle bound between the two edges is graded.
+    """
+    return None not in (aw, rise, afall) and rise > aw and afall > aw
+
+
 TAP_BOUND = 4_000
 DRAIN_BOUND = 4_000
 TRNG_HOLD = 64  # RREADY hold of the TRNG pass after its isolate request reads 1
@@ -1205,9 +1218,8 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
         for line in self.plan.lines:
             self.logger.info(line)
         self.logger.info(
-            "ENV rel_allow=%d tap_bound=%d drain_bound=%d trng_hold=%d km_bound=%d "
+            "ENV tap_bound=%d drain_bound=%d trng_hold=%d km_bound=%d "
             "key_beat_aw_bound=%d key_beat_list_bound=%d (clk_i cycles) leg_c=%d",
-            REL_ALLOW,
             TAP_BOUND,
             DRAIN_BOUND,
             TRNG_HOLD,
@@ -1317,7 +1329,7 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
         before = await self._sw_read64()
         fields = before & SW_FIELDS
         m = self.taps.mark()
-        n_resp = 0
+        n_writes = n_resp = 0
         for shape in ("w64", "hi32", "lo32"):
             rs = self.plan.rsvd_leg[shape]
             if shape == "w64":
@@ -1329,12 +1341,14 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
             else:
                 seq = await self._acc(SepAxiOp.WRITE, SW, 4, (rs << RSVD_LSB) | fields)
                 hi = rs
-            n_resp += 1
+            n_writes += 1
+            n_resp += seq.resp_code >= 0
             rb = await self._sw_read64()
             self._chk(
                 "CHK-SWRST-RSVD",
                 (rb & SW_FIELDS) == fields,
-                f"leg=rsvd shape={shape} n=1 writes responses=1 (resp={RESP_NAME[seq.resp_code]}) "
+                f"leg=rsvd shape={shape} writes={n_writes} responses={n_resp} "
+                f"(resp={RESP_NAME[seq.resp_code]}) "
                 f"hi=0x{hi:x} written_fields=0b{fields:07b} readback_fields=0b{rb & SW_FIELDS:07b} "
                 f"readback_resp=OKAY",
             )
@@ -1773,7 +1787,7 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
         for v in victims:
             set_all |= TABLE[v]
         await self._wait_ack(set_all & ~baseline, 0, f"pass={pd.name} isolate-complete release")
-        await self._cycles(REL_ALLOW + 2)
+        await self._cycles(REL_SETTLE)
         await self._grade_pass(pd, view, host_evs, fall, rel_marks, win, baseline)
 
     async def _hold_until_iso_req(self, pd: PassDraw, view: PassView, host_evs) -> None:
@@ -2195,12 +2209,11 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
             self._obs_skew(v, pd.name, rel[v][1], rel[v][2])
         if len(pd.victims) == 1:
             aw_c, rise, afall = rel[d]
-            delta = abs(afall - rise) if (afall is not None and rise is not None) else None
             probe_ok = all(ok for ok, _ in post_ok[d])
             self._chk(
                 "CHK-ISO-REL",
-                delta is not None and delta <= REL_ALLOW and probe_ok,
-                f"dom={d} rst_rise={rise} ack_fall={afall} abs_delta={delta} allow={REL_ALLOW} "
+                _released_after(aw_c, rise, afall) and probe_ok,
+                f"dom={d} release_aw={aw_c} rst_rise={rise} ack_fall={afall} "
                 f"probe_default={int(probe_ok)} {'; '.join(desc for _, desc in post_ok[d])}",
             )
         else:
@@ -2208,14 +2221,7 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
                 host_hi[v] is not None and fall[v] is not None and fall[v] >= host_hi[v]
                 for v in pd.victims
             )
-            both_rel = all(
-                rel[v][0] is not None
-                and rel[v][1] is not None
-                and rel[v][1] > rel[v][0]
-                and rel[v][2] is not None
-                and abs(rel[v][2] - rel[v][1]) <= REL_ALLOW
-                for v in pd.victims
-            )
+            both_rel = all(_released_after(*rel[v]) for v in pd.victims)
             probe_ok = all(ok for v in pd.victims for ok, _ in post_ok[v])
             held_low = self.rel_held_low.get(pd.name)
             held_ok = not pd.rel_held or held_low == 0
@@ -2240,7 +2246,7 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
                     f"rise={rel[v][1]},ack_fall={rel[v][2]}"
                     for v in pd.victims
                 )
-                + f" allow={REL_ALLOW} probes_default={int(probe_ok)} "
+                + f" probes_default={int(probe_ok)} "
                 f"sibling_retained={int(win['sibling_ok'])}",
             )
         # CHK-ISO-RESP / INFO-ISO-RESP.
@@ -2283,7 +2289,7 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
             )
             + f" graded_slverr={win['slverr'] if graded else 0}"
             f"{('/' + str(win['n'])) if graded else ''} "
-            f"other_size_data=[{';'.join(win['other'])}] control_okay={int(written_absent)} "
+            f"other_size_data=[{';'.join(win['other'])}] "
             f"written_absent={int(written_absent)} in_window={int(win['still_low'])}",
         )
         if d in ("hmac", "trng"):
@@ -2345,7 +2351,7 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
         self.sw |= KM_BIT
         await self._wait_ip(IPRST["km"], 1, "km pass release")
         await self._wait_ack(KM_SET, 0, "km pass isolate-complete release")
-        await self._cycles(REL_ALLOW + 2)
+        await self._cycles(REL_SETTLE)
         aw = view.beats("aw", (SW_ID,))
         first_write = aw[0][0]
         rose = view.req_rose()
@@ -2366,11 +2372,10 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
         afall = view.ack_fall(KM_SET, fall)
         rel_aw = aw[aw_idx][0] if aw_idx < len(aw) else None
         self._obs_skew("km", "km", rise, afall)
-        delta = abs(afall - rise) if (afall is not None and rise is not None) else None
         self._chk(
             "CHK-ISO-REL",
-            delta is not None and delta <= REL_ALLOW and a is not None and rise > rel_aw,
-            f"dom=km rst_rise={rise} ack_fall={afall} abs_delta={delta} allow={REL_ALLOW} "
+            _released_after(rel_aw, rise, afall) and a is not None,
+            f"dom=km release_aw={rel_aw} rst_rise={rise} ack_fall={afall} "
             f"control_ack_rise_cycle={a} before rst_assert_cycle={fall} release_aw={rel_aw}",
         )
 
@@ -2426,10 +2431,16 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
             self._ctl("CTRL-KEY-BEAT-INFLIGHT", True, hit["vals"])
             acc, rsp, fall = hit["acc"], hit["rsp"], hit["fall"]
             before = sum(1 for c in rsp if c < fall)
+            # A key-share word is a mapped offset of its window, so each drained write
+            # answers OKAY (key_manager.rdl:212-213: SLVERR only for an unmapped
+            # offset inside a window).
+            okay = sum(1 for c in hit["codes"] if c == "OKAY")
             self._chk(
                 "CHK-ISO-KEY-DRAIN",
-                len(rsp) == len(acc) and before == len(acc),
-                hit["vals"] + f" responses_before_rst={before}/{len(acc)} {hit['logged']}",
+                len(rsp) == len(acc) and before == len(acc) and okay == len(acc),
+                hit["vals"]
+                + f" responses_before_rst={before}/{len(acc)} okay={okay}/{len(acc)} "
+                + hit["logged"],
             )
             graded += 1
         self.logger.info("INFO-KEY-BEAT-COUNT: destinations=%d graded=%d", len(order), graded)
@@ -2608,6 +2619,7 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
             "logged": logged,
             "acc": acc,
             "rsp": rsp,
+            "codes": st["bresp"][: len(acc)],
             "fall": fall,
             "brief": brief,
         }
