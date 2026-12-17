@@ -66,8 +66,10 @@ read and one more 4-byte write of the probe of D (for TRNG the ESRC probe), so
 the stage first sees them after the rise. The TRNG pass always carries at
 least one host read; a TRNG pass with no host traffic is not run.
 Leg C runs after leg B with the POKE Key Manager image. The image first runs
-one list: a load from ``KM_UNMAPPED_ADDR`` (address bits 31:29 and 27:17 set),
-a store of a drawn word to it, and a load of KMCSR ``VERSION``. Each reporting
+one list: a load from and a store of a drawn word to ``KM_UNMAPPED_ADDR``
+(address bits 31:29 and 27:17 set), the same at ``KM_UNMAPPED_ALIAS`` (that
+address with the low bits of KMCSR ``VERSION``), and a load of KMCSR
+``VERSION``. Each reporting
 op clears ``AXI_SLVERR`` and ``AXI_DECERR`` before its access. For each destination,
 in an order drawn from its own seeded stream, the image stores the drawn
 non-zero words of KEY_SHARE0 and KEY_SHARE1 (the generated
@@ -138,7 +140,8 @@ Checkers (log shape ``CHK-<ID> PASS|FAIL: ...``):
   CHK-ISO-NEVER     the drawn never-isolated port answers as in the memory map
                     in the isolated window. The TRNG pass also reads the
                     external TRNG window on every seed, graded the same way.
-  CHK-ISO-PAIR      in each pair pass each victim isolates before its tap falls,
+  CHK-ISO-PAIR      in each pair pass each victim's tap falls at or after the
+                    cycle its host isolate-complete bits are high,
                     and its tap rises only after its own write of 1. In the
                     second pair pass the second write waits until the first
                     victim's tap has risen, and the second victim's tap still
@@ -223,20 +226,24 @@ Checkers (log shape ``CHK-<ID> PASS|FAIL: ...``):
                     Key Manager AW that is valid and not ready at the rise is
                     logged only (``INFO-KEY-BEAT-ATTEMPT``).
   CHK-KM-UNMAPPED-DECERR leg C: the load and the store at ``KM_UNMAPPED_ADDR``
-                    each set ``IRQ_STATUS.AXI_DECERR`` and not ``AXI_SLVERR``.
-                    The loaded word is logged only
+                    and at ``KM_UNMAPPED_ALIAS`` each set
+                    ``IRQ_STATUS.AXI_DECERR`` and not ``AXI_SLVERR``. The low
+                    17 bits of ``KM_UNMAPPED_ALIAS`` select KMCSR ``VERSION``,
+                    so a crossbar that drops the high bits answers OKAY there.
+                    The loaded words are logged only
                     (``OBS-KM-UNMAPPED-RDATA``). Control
-                    ``CTRL-KM-UNMAPPED-REACH``: the list completes with three
-                    results, the address is outside every Key Manager CPU map
-                    row, and ``IRQ_STATUS`` reads neither bit after the clear
-                    before each of the three accesses (the clear before the
-                    store and before the ``VERSION`` load follows a DECERR).
-  CHK-KM-UNMAPPED-RECOVER leg C: the ``VERSION`` load after the store
+                    ``CTRL-KM-UNMAPPED-REACH``: the list completes with five
+                    results, both addresses are outside every Key Manager CPU
+                    map row, the low bits of ``KM_UNMAPPED_ALIAS`` fall in the
+                    map row of ``VERSION``, and ``IRQ_STATUS`` reads neither
+                    bit after the clear before each of the five accesses.
+  CHK-KM-UNMAPPED-RECOVER leg C: the ``VERSION`` load after the stores
                     returns the ``VERSION`` reset value and sets neither bit.
 
 Environment choices (logged): the release allowance of CHK-ISO-REL
 (``REL_ALLOW`` clocks in either direction; the specification says reset and
-isolation are released together and states no cycle bound), the TRNG RREADY hold after the request (``TRNG_HOLD``
+isolation are released together and states no cycle bound; each sample logs
+its signed skew as ``OBS-ISO-REL-SKEW``), the TRNG RREADY hold after the request (``TRNG_HOLD``
 clocks) and the bound of every wait.
 
 Run mode: no_cpu (``lsu_stub_all_live``), ``+skip_fuse_sense``, with the Key
@@ -381,8 +388,11 @@ KEY_WIN = {d: _key_window(p) for d, p in _KEY_SHARE_PREFIX.items()}
 # the drawn beat, in attempt order.
 KEY_BEAT_DELTAS = (0, 1, -1, 2, -2, 3, -3, 4)
 KEY_BEAT_SALT = 0x4B42_4541
-# Leg C: the Key Manager CPU address with bits 31:29 and 27:17 set.
+# Leg C: the Key Manager CPU address with bits 31:29 and 27:17 set, and the same
+# address with the low bits of KMCSR VERSION, so a crossbar that drops the high
+# address bits lands on a live register.
 KM_UNMAPPED_ADDR = 0xEFFE_0000
+KM_UNMAPPED_ALIAS = KM_UNMAPPED_ADDR | int(_KM_REG.KMCSR_VERSION_REG_ADDR)
 KM_UNMAPPED_SALT = 0x4B55_4E4D
 
 _BY_NAME = {p.name: p for p in PROBES}
@@ -1156,6 +1166,22 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
 
     def _ip(self, i: int) -> int:
         return self.rd_known(getattr(cocotb.top, IP_RST_PORTS[i]))
+
+    def _obs_skew(self, dom: str, name: str, rise, afall) -> None:
+        """Signed release skew of one CHK-ISO-REL or CHK-ISO-PAIR sample.
+
+        The specification says reset and isolation are released together and
+        states neither the sign nor the bound of the skew.
+        """
+        skew = afall - rise if afall is not None and rise is not None else "na"
+        self.logger.info(
+            "OBS-ISO-REL-SKEW: dom=%s pass=%s rst_rise=%s ack_fall=%s ack_fall-rst_rise=%s",
+            dom,
+            name,
+            rise,
+            afall,
+            skew,
+        )
 
     async def _wait_ip(self, i: int, level: int, what: str) -> None:
         try:
@@ -2165,6 +2191,8 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
         for v in pd.victims:
             for p in PROBES_B[v]:
                 post_ok.setdefault(v, []).append(await self._expect(p, p.reset))
+        for v in pd.victims:
+            self._obs_skew(v, pd.name, rel[v][1], rel[v][2])
         if len(pd.victims) == 1:
             aw_c, rise, afall = rel[d]
             delta = abs(afall - rise) if (afall is not None and rise is not None) else None
@@ -2337,6 +2365,7 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
         rise = view.ip_rise_after(IPRST["km"], fall)
         afall = view.ack_fall(KM_SET, fall)
         rel_aw = aw[aw_idx][0] if aw_idx < len(aw) else None
+        self._obs_skew("km", "km", rise, afall)
         delta = abs(afall - rise) if (afall is not None and rise is not None) else None
         self._chk(
             "CHK-ISO-REL",
@@ -2406,24 +2435,28 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
         self.logger.info("INFO-KEY-BEAT-COUNT: destinations=%d graded=%d", len(order), graded)
 
     async def _leg_km_unmapped(self, poke, kp) -> None:
-        """Leg C: Key Manager CPU load and store at an address no KM map row holds."""
-        addr = KM_UNMAPPED_ADDR
+        """Leg C: Key Manager CPU loads and stores at addresses no KM map row holds."""
+        addrs = (KM_UNMAPPED_ADDR, KM_UNMAPPED_ALIAS)
         rows = _KM_MAP.VIEWS["km-cpu"]["rows"]
-        owner = [r["label"] for r in rows if r["base"] <= addr <= r["end"]]
+
+        def holders(a: int) -> list[str]:
+            return [r["label"] for r in rows if r["base"] <= a <= r["end"]]
+
         wdata = SepSeededRng(self.seed ^ KM_UNMAPPED_SALT).getrandbits(32)
         ver_addr = int(_KM_REG.KMCSR_VERSION_REG_ADDR)
         ver_want = int(_KM_REG.KM_CSR_VERSION_REG_REG_DEFAULT)
+        # The register the low 17 bits of each address select in the KM CPU map.
+        low = {a: holders(a & 0x1_FFFF) for a in addrs}
         self.logger.info(
-            "DRAW legC unmapped addr=0x%08x wdata=0x%08x version_addr=0x%08x",
-            addr,
+            "DRAW legC unmapped addrs=%s wdata=0x%08x version_addr=0x%08x low_bits_hit=%s",
+            ",".join(f"0x{a:08x}" for a in addrs),
             wdata,
             ver_addr,
+            ",".join(f"0x{a & 0x1_FFFF:05x}:{low[a] or 'none'}" for a in addrs),
         )
-        res = await poke.run(
-            [kp.rd(addr), kp.wr(addr, wdata), kp.rd(ver_addr)],
-            timeout_cycles=KEY_BEAT_LIST_BOUND,
-        )
-        names = ("ld", "st", "version")
+        ops = [op for a in addrs for op in (kp.rd(a), kp.wr(a, wdata))] + [kp.rd(ver_addr)]
+        res = await poke.run(ops, timeout_cycles=KEY_BEAT_LIST_BOUND)
+        names = [f"{n}@0x{a:08x}" for a in addrs for n in ("ld", "st")] + ["version"]
         flags = [r.flags[0] if r.flags_known else None for r in res]
         vals = " ".join(
             f"{n}:pre_slv={f.pre_slv},pre_dec={f.pre_dec},slv={f.slv},dec={f.dec}"
@@ -2431,24 +2464,32 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
             else f"{n}:flags_unknown"
             for n, f in zip(names, flags)
         )
+        owner = {a: holders(a) for a in addrs}
         self._ctl(
             "CTRL-KM-UNMAPPED-REACH",
-            len(res) == len(names) and not owner and all(f is not None and f.clean for f in flags),
-            f"addr=0x{addr:08x} map_rows_holding={owner or 'none'} results={len(res)} {vals}",
+            len(res) == len(names)
+            and not any(owner.values())
+            and low[KM_UNMAPPED_ALIAS] == holders(ver_addr) != []
+            and all(f is not None and f.clean for f in flags),
+            " ".join(f"addr=0x{a:08x} map_rows_holding={owner[a] or 'none'}" for a in addrs)
+            + f" alias_low_bits=0x{KM_UNMAPPED_ALIAS & 0x1_FFFF:05x}:{low[KM_UNMAPPED_ALIAS]}"
+            f" (KMCSR VERSION 0x{ver_addr:05x}) results={len(res)} {vals}",
         )
-        ld, st, ver = flags
+        *acc, ver = flags
         self._chk(
             "CHK-KM-UNMAPPED-DECERR",
-            all(f.dec == 1 and f.slv == 0 for f in (ld, st)),
-            f"addr=0x{addr:08x} wdata=0x{wdata:08x} {vals}; expected dec=1 slv=0 on ld and st",
+            all(f.dec == 1 and f.slv == 0 for f in acc),
+            f"addrs={','.join(f'0x{a:08x}' for a in addrs)} wdata=0x{wdata:08x} {vals}; "
+            "expected dec=1 slv=0 on every ld and st",
         )
-        self.logger.info(
-            "OBS-KM-UNMAPPED-RDATA: load of 0x%08x returned 0x%08x", addr, res[0].value
-        )
+        for k, a in enumerate(addrs):
+            self.logger.info(
+                "OBS-KM-UNMAPPED-RDATA: load of 0x%08x returned 0x%08x", a, res[2 * k].value
+            )
         self._chk(
             "CHK-KM-UNMAPPED-RECOVER",
-            res[2].value == ver_want and ver.dec == 0 and ver.slv == 0,
-            f"version 0x{ver_addr:08x}=0x{res[2].value:08x} expected 0x{ver_want:08x} "
+            res[-1].value == ver_want and ver.dec == 0 and ver.slv == 0,
+            f"version 0x{ver_addr:08x}=0x{res[-1].value:08x} expected 0x{ver_want:08x} "
             f"slv={ver.slv} dec={ver.dec} expected 0 and 0",
         )
 
