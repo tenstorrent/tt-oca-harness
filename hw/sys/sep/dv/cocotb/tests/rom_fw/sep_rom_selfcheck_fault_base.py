@@ -40,7 +40,8 @@ trace checks, and the 0xF004 halt contract of sep_rom_gate_ledger_base.grade_hal
 contract of sep_rom_gate_ledger_base.grade_trap.
 
 A trap leaf grades the trap, the handler's report, the SEP-ROM-CPU-070 `ERROR` status
-SEP_MSG_GENERAL_EXCEPTION on cold_scratch[1] and its FAIL verdict.
+SEP_MSG_GENERAL_EXCEPTION as the last cold_scratch[1] word before the FAIL verdict, and that
+verdict; the run stops at the verdict, before the handler's ring offer and second status write.
 """
 
 from __future__ import annotations

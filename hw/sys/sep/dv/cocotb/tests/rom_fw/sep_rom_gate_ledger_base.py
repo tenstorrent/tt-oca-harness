@@ -816,7 +816,9 @@ class sep_rom_gate_ledger_base(sep_rom_observe_base):
             late=[f"0x{r.pc:08x}:0x{decode_csr(r.insn).csr:03x}" for r in late],
         )
 
-    def grade_trap(self, obs: LedgerObserver, chk, *, cause: int, pc: int | None) -> Retire | None:
+    def grade_trap(
+        self, obs: LedgerObserver, chk, *, cause: int, pc: int | None, last_of_run: bool = False
+    ) -> Retire | None:
         """A trap: one trap with this cause at pc, the handler's report, ERROR status and FAIL.
 
         rom.adoc: "Both backstops halt through the trap handler under SEP-ROM-CPU-070, not with
@@ -826,7 +828,9 @@ class sep_rom_gate_ledger_base(sep_rom_observe_base):
         handler prints TRAP H0, MC= (mcause) and PC= (mepc). CHK-TRAP-ERROR-STATUS: after the
         trap and before the FAIL verdict, cold_scratch[1] changes to the ERROR status
         SEP_MSG_GENERAL_EXCEPTION, written by a store that retired after the trap, and that
-        status is the last cold_scratch[1] word the run records.
+        status is the last cold_scratch[1] word before the verdict or, with last_of_run, the last
+        word the run records; a run that stops at the verdict records none of the handler's later
+        writes.
         """
         trap = obs.traps[0] if obs.traps else None
         chk.ok(
@@ -865,6 +869,8 @@ class sep_rom_gate_ledger_base(sep_rom_observe_base):
             None,
         )
         store = obs.last_store(SCRATCH_STATUS, t_status) if t_status is not None else None
+        graded = [w for t, w in obs.status if last_of_run or (t_fail is not None and t < t_fail)]
+        last = graded[-1] if graded else None
         chk.ok(
             "TRAP-ERROR-STATUS",
             t_status is not None
@@ -872,13 +878,14 @@ class sep_rom_gate_ledger_base(sep_rom_observe_base):
             and t_status < t_fail
             and store is not None
             and store.t_ps > t_trap
-            and obs.statuses()[-1] == STATUS_TRAP_ERROR,
+            and last == STATUS_TRAP_ERROR,
             want=f"0x{STATUS_TRAP_ERROR:08x}",
             status_ps=t_status if t_status is not None else -1,
             fail_verdict_ps=t_fail if t_fail is not None else -1,
             store_pc=f"0x{store.pc:08x}" if store is not None else "none",
             store_ps=store.t_ps if store is not None else -1,
-            last_status=f"0x{obs.statuses()[-1]:08x}" if obs.status else "none",
+            last_status=f"0x{last:08x}" if last is not None else "none",
+            last_of="run" if last_of_run else "before verdict",
         )
         chk.ok(
             "TRAP-FAIL-VERDICT",

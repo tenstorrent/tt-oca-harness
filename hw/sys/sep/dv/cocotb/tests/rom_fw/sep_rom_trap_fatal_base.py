@@ -261,7 +261,7 @@ class sep_rom_trap_fatal_base(sep_rom_gate_ledger_base):
             trap_vector=hex32(tv),
         )
         self.grade_took_effect(obs, chk)
-        self.grade_trap(obs, chk, cause=self.cause, pc=self.trap_pc())
+        self.grade_trap(obs, chk, cause=self.cause, pc=self.trap_pc(), last_of_run=True)
         self.grade_csr_report(obs, chk, trap)
         self.grade_halt_window(obs, chk)
         self.grade_retire_set(obs, chk)
