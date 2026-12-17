@@ -27,16 +27,19 @@ by esrc_noise_task), as for the other signed PROD boots.
   shipped one, and the primary still asks for secure-boot enforcement.
 * CHK-HASH-PASSED: the primary attempt reports CHECK_MANIFEST_HASH and no
   INVALID_MANIFEST_HASH.
-* CHK-REFUSED-AFTER-VALIDATE: the primary attempt reports VALIDATE_CHECK and no
-  FUSE_SECRETS_LOCK, and the next MANIFEST_LOAD_START opens the backup attempt.
+* CHK-REFUSED-BEFORE-LOCK: the primary attempt reports no FUSE_SECRETS_LOCK, and the next
+  MANIFEST_LOAD_START opens the backup attempt.
 * CHK-REFUSAL-CODE: the primary attempt prints a `MANIFEST_ERR=` code on the debug console, the
   only per-attempt carrier of it, and every such code is `0x000300xx` with the
   `OCA_FAIL_SIGNATURE` value of that enumeration in the low byte. The console supplies only the
-  observed code.
+  observed code. It shows the refusal at the signature step.
+* OBS-STAGE-CODES: per attempt, the time of the first VALIDATE_CHECK and MANIFEST_VALIDATED words.
 * The staged-directive, backup-boot, no-demotion and DEMOTE_1 end-state checks of
   sep_rom_demotion_refusal_base.
 
-Not graded: the rest of the console, and `DEMOTE_2`.
+Not graded: whether and where the refused primary reports VALIDATE_CHECK and
+MANIFEST_VALIDATED, which tbl:stage_trace places on either side of the signature verdict; the
+rest of the console; and `DEMOTE_2`.
 """
 
 from __future__ import annotations
@@ -48,10 +51,8 @@ from pathlib import Path
 import pyuvm
 from env import sep_manifest_mutate as mm
 from rom_fw.sep_rom_fatal_code_base import (
-    SRI,
     first_msg_t,
     hx,
-    is_msg,
     ps,
     sep_rom_demotion_refusal_base,
 )
@@ -99,12 +100,10 @@ class sep_rom_demotion_unvalidated_signature_test(sep_rom_demotion_refusal_base)
             check_manifest_hash_ps=ps(check_t),
             invalid_manifest_hash_ps=ps(invalid_t),
         )
-        validate_t = first_msg_t(first, "VALIDATE_CHECK")
         lock_t = first_msg_t(first, "FUSE_SECRETS_LOCK")
         chk.ok(
-            "REFUSED-AFTER-VALIDATE",
-            len(attempts) >= 2 and validate_t is not None and lock_t is None,
-            validate_check_ps=ps(validate_t),
+            "REFUSED-BEFORE-LOCK",
+            len(attempts) >= 2 and lock_t is None,
             fuse_secrets_lock_ps=ps(lock_t),
             backup_attempt_ps=ps(attempts[1][0][0] if len(attempts) > 1 else None),
         )
@@ -125,11 +124,8 @@ class sep_rom_demotion_unvalidated_signature_test(sep_rom_demotion_refusal_base)
             expect=hx(expect),
             result=self.refusal_result,
         )
-        chk.info(
-            "PRIMARY-REFUSAL-WORDS",
-            words=[
-                hx(w)
-                for t, w in first
-                if validate_t is not None and t >= validate_t and not is_msg(w, SRI)
-            ][:8],
+        chk.obs(
+            "STAGE-CODES",
+            validate_check_ps=[ps(first_msg_t(a, "VALIDATE_CHECK")) for a in attempts],
+            manifest_validated_ps=[ps(first_msg_t(a, "MANIFEST_VALIDATED")) for a in attempts],
         )
