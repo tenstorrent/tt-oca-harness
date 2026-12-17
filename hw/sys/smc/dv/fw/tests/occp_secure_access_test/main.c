@@ -106,9 +106,9 @@ static uint64_t generate_random_invalid_address_below(void) {
 }
 
 static uint64_t generate_random_invalid_address_above(void) {
-    uint64_t range = INVALID_ADDR_ABOVE_END - OCCP_TEST_UPPER_ADDR;
+    uint64_t range = INVALID_ADDR_ABOVE_END - OCCP_SRAM_END_ADDR;
     uint32_t offset = get_random_int() % range;
-    return (OCCP_TEST_UPPER_ADDR + offset) & 0xfffffffc;
+    return (OCCP_SRAM_END_ADDR + offset) & 0xfffffffc;
 }
 
 static uint64_t generate_random_invalid_address(void) {
@@ -119,7 +119,7 @@ static uint64_t generate_random_invalid_address(void) {
     }
 }
 
-// In unsecure mode only the protected range below the OCCP window is rejected.
+// Draws from the ROM-owned range below the OCCP window, which every lifecycle rejects.
 static uint64_t generate_random_invalid_address_unsecure_mode(void) {
     uint64_t range = OCCP_TEST_BASE_ADDR - SMC_SRAM_BASE_ADDR;
     uint32_t offset = get_random_int() % range;
@@ -225,10 +225,10 @@ static void test_boundary_cases(test_context_t *ctx) {
     }
     expected_read_access_denied++;
 
-    // Addresses above the window are valid in unsecure mode.
+    // Only a secure lifecycle rejects every address at or above the SRAM end.
     if (is_secure_mode()) {
         uint64_t random_offset_above = get_random_int() % 0x20;
-        uint64_t addr_above = (OCCP_TEST_UPPER_ADDR + random_offset_above) & 0xfffffffc;
+        uint64_t addr_above = (OCCP_SRAM_END_ADDR + random_offset_above) & 0xfffffffc;
         simputshex32("Boundary test: Address at/above upper boundary (0x", addr_above);
         simputshex32(" offset: ", random_offset_above);
 

@@ -1830,6 +1830,13 @@ module sep_uvm_top
     `SEP_TB_ISO_SLV(12, u_abr_key_isolate)
     `SEP_TB_ISO_SLV(13, u_km_efuse_isolate)
 `undef SEP_TB_ISO_SLV
+    // AW, AR, B and R ID of the host_abr stage. Read-only XMR of the same ports.
+    assign iso_abr_host_id_probe_o = {
+        `SEP_ISO_IC.u_abr_host_isolate.slv_resp_o.r.id,
+        `SEP_ISO_IC.u_abr_host_isolate.slv_resp_o.b.id,
+        `SEP_ISO_IC.u_abr_host_isolate.slv_req_i.ar.id,
+        `SEP_ISO_IC.u_abr_host_isolate.slv_req_i.aw.id
+    };
 `undef SEP_ISO_IC
     // Watchdog timer-domain reset and the two Key Manager reset conditioner
     // outputs. Read-only XMRs.

@@ -826,6 +826,7 @@
 `SMC_TB_OUT(logic [31:0], tb_zeroer_outstanding)
 `SMC_TB_OUT(logic [63:0], tb_zeroer_dest_addr)
 `SMC_TB_OUT(logic [63:0], tb_zeroer_size)
+`SMC_TB_OUT(logic, tb_zeroer_int_en)
 `SMC_TB_OUT(logic, tb_zeroer_trigger)
 `SMC_TB_OUT(logic, tb_zeroer_status_read)
 `SMC_TB_OUT(logic, tb_zeroer_strb_dest)
