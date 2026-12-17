@@ -234,7 +234,10 @@ A stalled `ext_out` therefore also holds back the later `sep_out` requests to
 of another initiator to another subordinate.
 
 Each subordinate grants waiting initiators in turn: a waiting request is granted
-before a second request of any other initiator.
+before a second request of any other initiator. Each subordinate takes write
+data in the order it granted the writes, so a granted write whose data is late
+holds back the write data of later writes from the other initiators to that
+subordinate.
 
 Responses with different IDs can return in any order, and read data beats with
 different IDs can interleave. Each subordinate returns its responses to all
@@ -272,10 +275,14 @@ the ID-width converter in front of `sep_in` or the register slice on
   request and write beat that reaches `sep_in`, and discards it without a
   response. A read that had returned part of its data receives only the beats
   already inside the SMU, and never its last beat.
-* A discarded request never completes. The crossbar and the ID-width converter
-  keep it outstanding, so it holds its ID under the rules of
-  <<smu-axi-crossbar-ordering>>. Releasing the SEP reset does not answer or
-  clear it; only a primary reset does.
+* A discarded request never completes, and the crossbar and the ID-width
+  converter keep it outstanding. A later request of the same initiator with the
+  same ID to another subordinate waits under the rules of
+  <<smu-axi-crossbar-ordering>>. One to `sep_in` does not wait: once the SEP
+  reset has released, the initiator receives the response to it as the response
+  to the oldest discarded request with that ID, and the later request stays
+  outstanding. Releasing the SEP reset does not answer or clear a discarded
+  request; only a primary reset does.
 * On each of the read and write channels, at most 8 discarded requests share
   one ID of one initiator, at most 16 distinct IDs are discarded in all, and at
   most 8 further requests of each initiator wait inside the SMU behind them.
@@ -306,16 +313,23 @@ VALID as well as READY, so each channel takes one `clk_smu_i` cycle through it
 and no `smu_axi_in` output depends combinationally on a `smu_axi_in` input.
 
 The register slice, the crossbar and the AXI ID-width converters run on
-`clk_smu_i` and are reset only by `rst_primary_smc_clk_no`, in both `CFG.SEP`
-configurations; see <<smu-axi-crossbar-sep-reset>> for the SEP's resets. A cold,
-cool or FLR reset asserts the primary reset, as
+`clk_smu_i` and are reset only by `rst_primary_smc_clk_no`; see
+<<smu-axi-crossbar-sep-reset>> for the SEP's resets. The crossbar and the
+ID-width converters in front of `sep_in` and `smc_in` exist only when `CFG.SEP`
+is 1; when it is 0, ID-width converters connect the SMC to `smu_axi_in` and
+`smu_axi_out`. A cold reset, an incoming cool reset, or the cool reset of the
+isolation sequence that a function-level reset starts asserts the primary
+reset; see
 ifdef::backend-html5[]
 xref:smc:clk_rst.adoc#smc-reset-sources-and-characteristics-table[SMC reset sources and effects]
+and
+xref:smc:clk_rst.adoc#smc-function-level-reset[Isolation Sequence and Cool Reset].
 endif::backend-html5[]
 ifdef::backend-pdf[]
-<<smc-reset-sources-and-characteristics-table>>
+<<smc-reset-sources-and-characteristics-table>> and <<smc-function-level-reset>>.
 endif::backend-pdf[]
-lists. A primary reset discards every transaction inside them without a response:
+A primary reset discards every transaction inside the register slice, the
+crossbar and the ID-width converters without a response:
 
 * While `rst_primary_smc_clk_no` is asserted, `smu_axi_in` holds AWREADY, WREADY
   and ARREADY high, discards every beat it accepts and presents no response.
