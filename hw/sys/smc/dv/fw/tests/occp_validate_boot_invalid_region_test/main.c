@@ -13,6 +13,11 @@
 
 int exp_num_validate_security_errors = 0;
 
+// The exclusive end of the SRAM OCCP may reach in this lifecycle.
+static uint64_t occp_valid_upper(void) {
+    return is_secure_mode() ? OCCP_SEP_SAFE_END_ADDR : OCCP_TEST_UPPER_ADDR;
+}
+
 static void read_and_validate_smc_status_buffer(test_context_t *ctx) {
     simputs("=== Reading and validating SMC status buffer ===\n");
     if (ctx->status_reporting_disabled) {
@@ -74,7 +79,7 @@ static void run_validate_boot_invalid_region_test(test_context_t *ctx) {
     simputshex64("Attempting VALIDATE_AND_BOOT to invalid address (below range): 0x",
                  invalid_addr_below);
     simputshex64("Valid range is: 0x", ctx->test_base_addr);
-    simputshex64(" to 0x", OCCP_TEST_UPPER_ADDR);
+    simputshex64(" to 0x", occp_valid_upper());
 
     ctx->exp_response_code = OCCP_INVALID_ADDRESS;
     retval = occp_send_validate_boot_command(ctx, ctx->slave_addr, invalid_addr_below);
@@ -96,7 +101,7 @@ static void run_validate_boot_invalid_region_test(test_context_t *ctx) {
     simputshex64("Attempting VALIDATE_AND_BOOT to invalid address (just below range): 0x",
                  invalid_addr_below_valid);
     simputshex64("Valid range is: 0x", ctx->test_base_addr);
-    simputshex64(" to 0x", OCCP_TEST_UPPER_ADDR);
+    simputshex64(" to 0x", occp_valid_upper());
 
     ctx->exp_response_code = OCCP_INVALID_ADDRESS;
     retval = occp_send_validate_boot_command(ctx, ctx->slave_addr, invalid_addr_below_valid);
@@ -115,7 +120,7 @@ static void run_validate_boot_invalid_region_test(test_context_t *ctx) {
         simputs("=== Test 3: Validate and Boot with address above valid range ===\n");
 
         uint64_t invalid_addr_above =
-            (OCCP_TEST_UPPER_ADDR + (get_random_int() % 0x5000)) & 0xfffffffc;
+            (OCCP_SRAM_END_ADDR + (get_random_int() % 0x5000)) & 0xfffffffc;
         simputshex64("Attempting VALIDATE_AND_BOOT to invalid address (above range): 0x",
                      invalid_addr_above);
 
@@ -133,14 +138,15 @@ static void run_validate_boot_invalid_region_test(test_context_t *ctx) {
 
         simputs("PASS: VALIDATE_AND_BOOT command issued successfully (above range)\n");
 
-        simputs("=== Test 4: Validate and Boot with address just above valid range ===\n");
+        simputs("=== Test 4: Validate and Boot with address just above the SRAM end ===\n");
 
         uint64_t invalid_addr_above_valid =
-            (OCCP_TEST_UPPER_ADDR + (get_random_int() % 0x10)) & 0xfffffffc;
-        simputshex64("Attempting VALIDATE_AND_BOOT to invalid address (just above range): 0x",
-                     invalid_addr_above_valid);
+            (OCCP_SRAM_END_ADDR + (get_random_int() % 0x10)) & 0xfffffffc;
+        simputshex64(
+            "Attempting VALIDATE_AND_BOOT to invalid address (just above the SRAM end): 0x",
+            invalid_addr_above_valid);
         simputshex64("Valid range is: 0x", ctx->test_base_addr);
-        simputshex64(" to 0x", OCCP_TEST_UPPER_ADDR);
+        simputshex64(" to 0x", occp_valid_upper());
 
         ctx->exp_response_code = OCCP_INVALID_ADDRESS;
         retval = occp_send_validate_boot_command(ctx, ctx->slave_addr, invalid_addr_above_valid);
@@ -148,13 +154,13 @@ static void run_validate_boot_invalid_region_test(test_context_t *ctx) {
         ctx->exp_response_code = OCCP_SUCCESS;
 
         if (retval != OCCP_SUCCESS) {
-            simputs("FAIL: Failed to issue VALIDATE_AND_BOOT command (just above range)\n");
+            simputs("FAIL: Failed to issue VALIDATE_AND_BOOT command (just above the SRAM end)\n");
             ctx->overall_result = false;
             return;
         }
         exp_num_validate_security_errors++;
 
-        simputs("PASS: VALIDATE_AND_BOOT command issued successfully (just above range)\n");
+        simputs("PASS: VALIDATE_AND_BOOT command issued successfully (just above the SRAM end)\n");
     }
     // A valid command clears the ROM's consecutive-error count; five errors unlatch it.
     retval = occp_send_get_version_command(ctx, ctx->slave_addr, &status_data);

@@ -88,7 +88,7 @@ Checks (anchor):
   CHK-EFW-TM      in secure test mode no fuse command is issued, read and
                   program starts complete without issuing a command, and a
                   blocked read returns all-zero data
-                  (``hw/ip/efuse/doc/architecture.adoc:427-429, 437-438``):
+                  (``hw/ip/efuse/doc/architecture.adoc:431-433, 437-438``):
                   on each path (KM, host) each read go and each program go
                   lands (the path reads EFUSE_PROGRAM_ADDR or EFUSE_READ_ADDR
                   back as written after the go), raises 0 command requests at
@@ -120,7 +120,7 @@ Checks (anchor):
                   read_status = 1: a blocked request is refused, issues no
                   command and completes at once with read_done 1 and
                   read_status 1 (``hw/ip/efuse/regs/efuse_interface_ctrl.rdl:115``;
-                  ``hw/ip/efuse/doc/architecture.adoc:427-428``, read starts
+                  ``hw/ip/efuse/doc/architecture.adoc:431-432``, read starts
                   complete with an error). The "default response values (all
                   zeros)" of ``architecture.adoc:431-432`` is read as the read
                   data, which CHK-EFW-TM grades. Control

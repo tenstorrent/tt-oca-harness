@@ -19,13 +19,16 @@
  * bits 6:0 are the 7-bit address.
  */
 
+#include "i2c_wrap.h"
 #include "occp_test_common.h"
+#include "smc_addr.h"
 #include "smc_defines.h"
-#include "smc_i2c_regs.h"
 #include "smc_strap.h"
 #include "smc_test.h"
 
-#define I2C_INSTANCE_STRIDE 0x200u
+/* Offset of an I2C register from its instance base, from the generated SMC map. */
+#define I2C_REG_OFF(reg) \
+    (SMC_TOP_SMC_I2C_WRAP_I2C_##reg##_BASE_ADDR(0) - SMC_TOP_SMC_I2C_WRAP_I2C_BASE_ADDR(0))
 #define PROBE_SLOT_VALID 0x80u
 #define PROBE_SLOTS_PER_WORD 4u
 #define PROBE_FIRST_SCRATCH 5u
@@ -33,14 +36,14 @@
 #define PROBE_IDLE_POLLS 100000u
 
 static uintptr_t i2c_reg(uint8_t i2c_id, uint32_t offset) {
-    return SMC_I2C_WRAP_I2C_0__REG_MAP_BASE_ADDR + (uintptr_t)i2c_id * I2C_INSTANCE_STRIDE + offset;
+    return SMC_TOP_SMC_I2C_WRAP_I2C_BASE_ADDR(0) +
+           (uintptr_t)i2c_id * SMC_TOP_SMC_I2C_WRAP_I2C_STRIDE + offset;
 }
 
 static bool wait_for_probe_done(uint8_t i2c_id) {
     for (uint32_t poll = 0; poll < PROBE_IDLE_POLLS; ++poll) {
-        I2C_STATUS_reg_u status = {
-            .val = read_reg(i2c_reg(i2c_id, SMC_I2C_WRAP_I2C_0__STATUS_REG_OFFSET))};
-        if (status.f.fmtempty && status.f.hostidle) {
+        i2c__STATUS_t status = {.w = read_reg(i2c_reg(i2c_id, I2C_REG_OFF(STATUS)))};
+        if (status.f.FMTEMPTY && status.f.HOSTIDLE) {
             return true;
         }
     }
@@ -48,16 +51,16 @@ static bool wait_for_probe_done(uint8_t i2c_id) {
 }
 
 static bool probe_address(uint8_t i2c_id, uint8_t addr) {
-    I2C_FDATA_reg_u cmd = {.val = 0};
-    cmd.f.fbyte = (uint8_t)((addr & 0x7Fu) << 1);
-    cmd.f.start = 1;
-    cmd.f.nakok = 1;
-    write_reg(i2c_reg(i2c_id, SMC_I2C_WRAP_I2C_0__FDATA_REG_OFFSET), cmd.val);
+    i2c__FDATA_t cmd = {.w = 0};
+    cmd.f.FBYTE = (uint8_t)((addr & 0x7Fu) << 1);
+    cmd.f.START = 1;
+    cmd.f.NAKOK = 1;
+    write_reg(i2c_reg(i2c_id, I2C_REG_OFF(FDATA)), cmd.w);
 
-    cmd.val = 0;
-    cmd.f.stop = 1;
-    cmd.f.nakok = 1;
-    write_reg(i2c_reg(i2c_id, SMC_I2C_WRAP_I2C_0__FDATA_REG_OFFSET), cmd.val);
+    cmd.w = 0;
+    cmd.f.STOP = 1;
+    cmd.f.NAKOK = 1;
+    write_reg(i2c_reg(i2c_id, I2C_REG_OFF(FDATA)), cmd.w);
 
     simputshex16("I2C_PROBE: write transfer sent to address ", addr);
     return wait_for_probe_done(i2c_id);
