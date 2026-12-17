@@ -2385,8 +2385,13 @@ class sep_debug_master_target_matrix_test(sep_base_test):
         wvals = [self._pool_word(prng, before) for _ in range(4)]
         self.logger.info("INFO-DRAW mix_pool_writes=%s", ",".join(f"0x{v:016x}" for v in wvals))
         await self._inst_open(reads=False)
+        sb_m = self.sb_tap.mark()
         werr = await self.dmi.sba_write(POOL_STATUS, wvals[0], size=8)
         await ClockCycles(clk, SETTLE)
+        sb_aw = self._beats(self.sb_tap, sb_m, "aw")
+        sb_w = self._beats(self.sb_tap, sb_m, "w")
+        sb_b = self._beats(self.sb_tap, sb_m, "b")
+        sb_bresp = sb_b[0].resp if len(sb_b) == 1 else None
         r_lsu1, _ = await self._acc(SepAxiOp.WRITE, POOL_STATUS, wvals[1])
         m = xext.mark()
         r_si, _ = await self._acc(SepAxiOp.WRITE, POOL_STATUS, wvals[2], si=True)
@@ -2398,11 +2403,19 @@ class sep_debug_master_target_matrix_test(sep_base_test):
         self._grade(
             "CHK-DBGID-POOL-WR",
             werr != 0
+            and len(sb_aw) == 1
+            and sb_aw[0].addr == POOL_STATUS
+            and len(sb_w) == 1
+            and sb_w[0].data == wvals[0]
+            and sb_bresp == RESP_SLVERR
             and (r_lsu1, r_si, r_lsu2) == (RESP_SLVERR,) * 3
             and len(x_aw) == 1
             and x_aw[0].addr == POOL_STATUS
             and stable.ok,
             f"addr=0x{POOL_STATUS:08x} order=dbg,lsu,si,lsu sberror={werr} "
+            f"dbg_aw={len(sb_aw)} dbg_aw_addr={_h(sb_aw[0].addr if sb_aw else None, 8)} "
+            f"dbg_w={len(sb_w)} dbg_wdata={_h(sb_w[0].data if sb_w else None)} "
+            f"dbg_bresp={_h(sb_bresp, 1)} "
             f"bresp_lsu={r_lsu1} bresp_si={r_si} bresp_lsu2={r_lsu2} "
             f"expect_bresp={RESP_SLVERR} xext_aw={len(x_aw)} "
             f"xext_addr={_h(x_aw[0].addr if x_aw else None, 8)} lsu_before={_h(before)} "
