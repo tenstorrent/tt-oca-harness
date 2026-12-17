@@ -1191,18 +1191,6 @@ CHECKSUM: "4172558230 2059987398"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_i2c_wrap.gen_i2cs[2].u_i2c.u_i2c_reg
 ANNOTATION: "VC_COV_UNR"
 Condition 473 "3096888878" "(decoded_reg_strb.TARGET_NACK_COUNT && decoded_req_is_wr) 1 -1" (2 "10")
-CHECKSUM: "2087547235 3290552104"
-INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_i2c_wrap.gen_i2cs[0].u_i2c.u_i2c_core.u_i2c_controller_fsm
-ANNOTATION: "VC_COV_UNR"
-Condition 37 "3850361113" "(trans_started && ((!host_enable_i))) 1 -1" (2 "10")
-CHECKSUM: "2087547235 3290552104"
-INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_i2c_wrap.gen_i2cs[1].u_i2c.u_i2c_core.u_i2c_controller_fsm
-ANNOTATION: "VC_COV_UNR"
-Condition 37 "3850361113" "(trans_started && ((!host_enable_i))) 1 -1" (2 "10")
-CHECKSUM: "2087547235 3290552104"
-INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_i2c_wrap.gen_i2cs[2].u_i2c.u_i2c_core.u_i2c_controller_fsm
-ANNOTATION: "VC_COV_UNR"
-Condition 37 "3850361113" "(trans_started && ((!host_enable_i))) 1 -1" (2 "10")
 CHECKSUM: "2028992760 1469608497"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_system_timer_octs.u_reg
 ANNOTATION: "VC_COV_UNR"
