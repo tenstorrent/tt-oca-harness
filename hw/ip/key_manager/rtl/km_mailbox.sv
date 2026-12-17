@@ -172,7 +172,7 @@ module km_mailbox #(
   //-------------------------------------------------------------------------
   // SEP Write Channel State Machine (for FIFO writes)
   //-------------------------------------------------------------------------
-  // AXI-Lite: W comes with its AW or later, B after both. W goes to the path that
+  // AXI-Lite: W is accepted with its AW or later, B after both. W goes to the path that
   // accepted its AW; no new AW is accepted until that W arrives.
 
   logic sep_fifo_aw_pending_q;  // FIFO AW handshake done, waiting for W
@@ -443,12 +443,11 @@ module km_mailbox #(
   //-------------------------------------------------------------------------
   // KM Write Channel State Machine (for FIFO writes)
   //-------------------------------------------------------------------------
-  // AXI-Lite: W comes with its AW or later, B after both. W goes to the path that
+  // AXI-Lite: W is accepted with its AW or later, B after both. W goes to the path that
   // accepted its AW; no new AW is accepted until that W arrives.
 
   logic km_fifo_aw_pending_q;  // FIFO AW handshake done, waiting for W
   logic km_reg_aw_pending_q;   // Register-block AW handshake done, waiting for W
-  logic km_fifo_w_pending_q;   // W handshake done, waiting for AW
   logic km_fifo_b_valid_q;     // B response pending
   logic km_fifo_b_resp_q;      // B response: 0=OKAY, 1=SLVERR
 
@@ -460,7 +459,7 @@ module km_mailbox #(
   assign km_fifo_aw_handshake = km_aw_open && km_aw_is_write_data && !km_fifo_b_valid_q;
   assign km_fifo_w_handshake = km_axil_req_i.w_valid &&
                                  (km_fifo_aw_pending_q || km_fifo_aw_handshake) &&
-                                 !km_fifo_w_pending_q && !km_fifo_b_valid_q;
+                                 !km_fifo_b_valid_q;
 
   // Only a W with all four byte strobes pushes. A W with none writes nothing and
   // answers OKAY; a W with some is refused with SLVERR.
@@ -472,12 +471,10 @@ module km_mailbox #(
   always_ff @(posedge clk_i or negedge cold_rst_ni) begin
     if (!cold_rst_ni) begin
       km_fifo_aw_pending_q <= 1'b0;
-      km_fifo_w_pending_q <= 1'b0;
       km_fifo_b_valid_q <= 1'b0;
       km_fifo_b_resp_q <= 1'b0;
     end else if (!warm_rst_ni) begin
       km_fifo_aw_pending_q <= 1'b0;
-      km_fifo_w_pending_q <= 1'b0;
       km_fifo_b_valid_q <= 1'b0;
       km_fifo_b_resp_q <= 1'b0;
     end else begin
