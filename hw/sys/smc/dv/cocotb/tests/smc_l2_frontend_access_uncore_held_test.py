@@ -10,11 +10,12 @@ scratchpad and boot-ROM reads and scratchpad writes presented during a hold (no 
 counted window, completion after the release), the RESET_TIMEOUT read and the RESET_CTRL
 release write of the manager that holds no request (both complete with the other managers'
 requests held), the cluster-side VALIDs of both isolation blocks on every edge of the hold,
-and fresh INCR bursts afterwards. Graded from a passive per-port handshake sampler; the open
-values (whether the isolation block holds READY low while isolated, the release timing and
+and fresh INCR bursts afterwards. Graded from a passive per-port handshake sampler and, for
+the cluster-side VALID levels cpu.adoc states, from the tb_top taps; the values no document
+states (the READY edge of a blocked request at an inbound port, the release timing and
 completion bound of a blocked request, whether scratchpad contents survive a software uncore
-reset, whether the isolation block drives VALID low while isolated, and whether a manager's
-own held request stalls its CPU-control accesses) are OBS lines.
+reset, the MMIO block's R and B VALIDs into the cluster, and whether a manager's own held
+request stalls its CPU-control accesses) are OBS lines.
 
 Run (VCS: the X-hygiene and data-known rules of the AXI checkers grade on VCS only):
     python3 tools/dv/run_dv.py --dut smc --items smc_l2_frontend_access_uncore_held_test --tool vcs

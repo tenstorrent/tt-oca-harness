@@ -18,7 +18,14 @@ checker stays on, and the pinned wedge leaves cover the episode. The CPU MMIO ep
 
 Graded: the compares named by the ``CHK-*`` lines the sequence prints. ``OBS-*`` content is
 printed inside the matching ``CHK-OBS-*`` line and on its own ``EVIDENCE:`` line, never
-compared, and names its ruling where one applies. The front port is the slave port of the L2
+compared, and names its ruling where one applies, with two exceptions cpu.adoc states a value
+for: ``CHK-OBS-TIMEOUT-EXPIRY`` requires ``reset_timeout`` to rise ``timeout_value`` + 1
+samples after the first sample with ``isolate_req`` high, and ``CHK-OBS-PULSE-AND-STATUS``
+requires two reads of ``WB_PC_CORE0[0..7]`` in the isolated window to return the words read
+before the uncore bit was cleared. The cluster offers no writeback between those reads, so
+this compare shows the isolation and the reset leave the registers alone, not that the
+boundary masks a writeback; the words read after the reconnect are printed beside them.
+The front port is the slave port of the L2
 frontend isolate, and with R held the cluster accepts fewer than four reads, so each episode
 arms once every read is accepted at the front port or waits behind an AR it does not accept.
 The drain claims count the reads that deliver their front-port RLAST before ``drained``, which
@@ -148,6 +155,7 @@ STATUS_POINTS = ("s5_expired", "s5_applied", "s5_reconnected", "s6_applied", "s6
 HELD_POINTS = ("s5_expired",)
 BLOCK_ID = (0x3A, 0x3B, 1)
 WB_ID = 0x08
+WB_PC_KEEP_EDGES = 32
 
 REQUIRED_TOKENS = (
     "CHK-CORE-HOLD-NO-DRAIN",
@@ -1642,9 +1650,19 @@ class smc_sw_uncore_reset_drain_isolate_test_seq(SmcResetSeqBase, output_fabric_
             f"{len(not_accepted)} not accepted before drained completed after reconnect",
         )
         if rise is not None:
+            # The timer expires at the edge that completes timeout_value + 1 cycles of wait,
+            # counted from the first cycle with isolate_req high (cpu.adoc, Timeout Recovery).
+            waited = None if a is None else rise - a
+            if waited != TIMEOUT_CYCLES + 1:
+                self._fail(
+                    TE,
+                    f"reset_timeout rose {waited} samples after the first sample with "
+                    f"isolate_req 1 (isolate_req@{a}, reset_timeout@{rise}), want "
+                    f"{TIMEOUT_CYCLES + 1} for timeout_value {TIMEOUT_CYCLES}",
+                )
             self.obs["expiry"].append(
                 f"OBS-RESET-TIMEOUT-EXPIRY: value={TIMEOUT_CYCLES} from_write={rise - resp} "
-                f"from_isolate_req={rise - (a if a is not None else iss)}"
+                f"from_isolate_req={waited} want_from_isolate_req={TIMEOUT_CYCLES + 1}"
             )
         else:
             self._fail(TE, "no expiry edge observed")
@@ -1667,6 +1685,7 @@ class smc_sw_uncore_reset_drain_isolate_test_seq(SmcResetSeqBase, output_fabric_
         cmp_pre = await self._rd("CMP_PRE_UNCORE_RB", WDT3_CMP, TW, length=4)
         if cmp_pre != WDT_CMP_REF:
             self._fail(TW, f"CMP reads {cmp_pre} before the software uncore reset")
+        wb_before = await self._wb_pc_core0_reads("S6_wb_pc_before", TO)
         iss, resp = await self._write_rc("S6_UNCORE_CLEAR", self.rc_base & ~UNCORE_RESET_N, T)
         await self._poll(
             "S6.isolated_applied",
@@ -1683,15 +1702,22 @@ class smc_sw_uncore_reset_drain_isolate_test_seq(SmcResetSeqBase, output_fabric_
         want_s6 = {"value": 0, "mode": 0}
         await self._status_point("s6_applied", iss, dict(want_s6, applied=1))
         rd = SmcSysAxiOp.READ
-        wb = []
-        wb_reads = [
-            self._raw("SEP", rd, f"S6_wb_pc{i}", _wb_pc_core0(i), axi_id=WB_ID + i)
-            for i in range(8)
-        ]
-        for raw in wb_reads:
-            _code, value = await self._join(raw, TO)
-            wb.append(value)
+        wb = await self._wb_pc_core0_reads("S6_wb_pc", TO)
+        await self._edges(WB_PC_KEEP_EDGES)
+        wb_kept = await self._wb_pc_core0_reads("S6_wb_pc_kept", TO)
+        # WB_PC_CORE0 records only while wb_pc_valid is high, and the boundary forces
+        # wb_pc_valid to 0 while it isolates (cpu.adoc, CPU AXI Isolation): both reads of the
+        # isolated window return the eight words read before the uncore bit was cleared.
+        if None in wb_before or wb != wb_before or wb_kept != wb_before:
+            self._fail(
+                TO,
+                f"WB_PC_CORE0[0..7] read {self._wb_text(wb_before)} before the isolation, "
+                f"{self._wb_text(wb)} in the isolated window and, {WB_PC_KEEP_EDGES} edges "
+                f"later in the same window, {self._wb_text(wb_kept)}",
+            )
         self.notes["wb_pc"] = wb
+        self.notes["wb_pc_before"] = wb_before
+        self.notes["wb_pc_kept"] = wb_kept
         w0 = self.n
         blocked = [
             self._raw("SEP", rd, "S6_sep_rd", BLOCK_BASE, axi_id=BLOCK_ID[0]),
@@ -1747,6 +1773,7 @@ class smc_sw_uncore_reset_drain_isolate_test_seq(SmcResetSeqBase, output_fabric_
                 bad.append(
                     f"{raw.port} blocked read completes resp={code} data={value}, want 0x{want:x}"
                 )
+        self.notes["wb_pc_after"] = await self._wb_pc_core0_reads("S6_wb_pc_after", TO)
         fresh = await self._rd("S6_fresh", FRESH_ADDR, T)
         if fresh != REF_TAG | FRESH_ADDR:
             bad.append(f"fresh SEP_IN read returns {fresh}")
@@ -1766,6 +1793,22 @@ class smc_sw_uncore_reset_drain_isolate_test_seq(SmcResetSeqBase, output_fabric_
             f"responses; after reconnect 3/3 completed with reference data; fresh read OK",
         )
         self._stamp("BLOCKED", len(blocked))
+
+    async def _wb_pc_core0_reads(self, label: str, token: str) -> list:
+        """WB_PC_CORE0[0..7] over SEP_IN; a word is None when its read is not OKAY."""
+        reads = [
+            self._raw("SEP", SmcSysAxiOp.READ, f"{label}{i}", _wb_pc_core0(i), axi_id=WB_ID + i)
+            for i in range(8)
+        ]
+        words = []
+        for raw in reads:
+            code, value = await self._join(raw, token)
+            words.append(value if code == 0 else None)
+        return words
+
+    @staticmethod
+    def _wb_text(words: list) -> str:
+        return " ".join("none" if v is None else f"0x{v:x}" for v in words) or "none"
 
     # S7 -------------------------------------------------------------------------------------------
     async def _s7_not_driven(self) -> None:
@@ -2038,8 +2081,12 @@ class smc_sw_uncore_reset_drain_isolate_test_seq(SmcResetSeqBase, output_fabric_
                 self._ok(token, " | ".join(texts))
         restart, runs, gap = self.notes.get("restart", (None, [], None))
         order = self.notes.get("pulse_vs_uncore", "not observed")
-        wb = self.notes.get("wb_pc", [])
-        wb_text = " ".join("none" if v is None else f"0x{v:x}" for v in wb) or "none"
+        wb_text = (
+            f"{self._wb_text(self.notes.get('wb_pc', []))} "
+            f"wb_pc_core0_kept={self._wb_text(self.notes.get('wb_pc_kept', []))} "
+            f"wb_pc_core0_before_isolation={self._wb_text(self.notes.get('wb_pc_before', []))} "
+            f"wb_pc_core0_after_reconnect={self._wb_text(self.notes.get('wb_pc_after', []))}"
+        )
         pulse_text = (
             f"OBS-PULSE-AND-STATUS: pulse_vs_uncore={order} wb_pc_core0={wb_text} "
             f"restart_start_to_assert={restart} (runs {runs}, second write {gap} samples after the "

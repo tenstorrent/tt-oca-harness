@@ -24,13 +24,21 @@ and E hold writes; SEP_IN, SYS_IN and JTAG_IN each take the free role. A CPU-con
 SEP_IN issues while it holds a request of its own is an observation: the section says the
 held request can block it, not that it does.
 
-Every graded request is checked from a passive per-port handshake sampler; the values the
-specification leaves open (whether the isolation block holds READY low while isolated, the
-release timing and completion bound of a blocked request, whether scratchpad contents survive
-a software uncore reset, whether the isolation block drives VALID low while isolated, and
-whether a manager's own held request stalls its CPU-control accesses) are OBS lines, each
-printed inside its ``CHK-OBS-*`` line where the contract names one and on its own
-``EVIDENCE:`` line, never compared.
+Every graded request is checked from a passive per-port handshake sampler. Two cluster-side
+levels cpu.adoc, CPU AXI Isolation, states are graded on the tb_top taps: the L2 frontend
+block's AWVALID, WVALID and ARVALID toward the cluster read 0 on every edge with reset_applied
+set, and the cluster's own VALIDs at both blocks read 0 from the second consecutive sample
+with ``tb_cpu_uncore_reset_n`` low until it reads high. The first needs AWVALID and ARVALID
+sampled high at the fabric side of the block (``tb_cpu_front_valid``) in the same window; the
+second prints how many of those VALIDs were high at the first low sample, and with the reset
+applied after the drain that count can be 0, in which case the compare shows only that no
+VALID rises under the reset. The values no document states (the
+edge an inbound port gives READY to a blocked request, which the fabric in front of the L2
+frontend block can give on its own, the release timing and completion bound of a blocked
+request, whether scratchpad contents survive a software uncore reset, the R and B VALIDs the
+MMIO block drives into the cluster, and whether a manager's own held request stalls its
+CPU-control accesses) are OBS lines, each printed inside its ``CHK-OBS-*`` line where the
+contract names one and on its own ``EVIDENCE:`` line, never compared.
 """
 
 from __future__ import annotations
@@ -364,7 +372,8 @@ class SmcPortHandshakeSampler:
 
 
 class ClusterValidSampler:
-    """Passive per-edge sampler of the cluster-side VALIDs while reset_applied is 1."""
+    """Passive per-edge sampler of the cluster-side VALIDs: every edge with reset_applied 1,
+    and every edge after the sampler starts against the cluster uncore reset."""
 
     def __init__(self, dut) -> None:
         self.dut = dut
@@ -379,6 +388,14 @@ class ClusterValidSampler:
         self.cluster_xz_n = 0
         self.isolate_high: dict[str, list[int]] = {f"{k}.{f}": [] for k, f in ISOLATION_DRIVEN}
         self.isolate_xz = 0
+        self.uncore = dut.tb_cpu_uncore_reset_n
+        self.uncore_low_run = 0
+        self.uncore_low_edges = 0
+        self.cluster_late: list[str] = []
+        self.cluster_late_n = 0
+        self.cluster_high_at_reset = 0
+        self.front = dut.tb_cpu_front_valid
+        self.front_presented = {"aw_valid": 0, "w_valid": 0, "ar_valid": 0}
         self.running_seen: dict[str, int] = {"l2_req.ar_valid": 0, "l2_resp.r_valid": 0}
 
     def _bit(self, key: str, field: str) -> str:
@@ -397,6 +414,7 @@ class ClusterValidSampler:
                 key, field = name.split(".")
                 if self._bit(key, field) == "1":
                     self.running_seen[name] += 1
+            self._sample_uncore_low()
             level = applied.value
             if not level.is_resolvable or int(level) != 1:
                 if hold:
@@ -407,6 +425,10 @@ class ClusterValidSampler:
                 continue
             hold += 1
             self.edges += 1
+            front = str(self.front.value)
+            for field in self.front_presented:
+                if front[4 - TAP_BIT[field]] == "1":
+                    self.front_presented[field] += 1
             now = int(get_sim_time("ps"))
             for key, field in CLUSTER_DRIVEN:
                 bit = self._bit(key, field)
@@ -426,6 +448,33 @@ class ClusterValidSampler:
                     self.isolate_xz += 1
         if hold:
             self.hold_edges.append(hold)
+
+    def _sample_uncore_low(self) -> None:
+        """Cluster-driven VALIDs against the cluster uncore reset, on every sampled edge.
+
+        The first sample that reads the reset low precedes the first clock edge the cluster
+        sees it low, and a VALID may still be high there; from the second consecutive low
+        sample until the reset reads high, a high or unresolved VALID is recorded."""
+        level = self.uncore.value
+        if not level.is_resolvable or int(level) != 0:
+            self.uncore_low_run = 0
+            return
+        self.uncore_low_run += 1
+        if self.uncore_low_run < 2:
+            self.cluster_high_at_reset += sum(
+                1 for key, field in CLUSTER_DRIVEN if self._bit(key, field) == "1"
+            )
+            return
+        self.uncore_low_edges += 1
+        for key, field in CLUSTER_DRIVEN:
+            bit = self._bit(key, field)
+            if bit != "0":
+                self.cluster_late_n += 1
+                if len(self.cluster_late) < 16:
+                    self.cluster_late.append(
+                        f"{key}.{field}={bit}@low_sample{self.uncore_low_run}"
+                        f"@{int(get_sim_time('ps'))}ps"
+                    )
 
 
 class _Unanswered(Exception):
@@ -1259,7 +1308,8 @@ class smc_l2_frontend_access_uncore_held_test_seq(SmcResetSeqBase, SmcCsrSeq):
         self._mark("FRESH", n)
 
     def _report_valids(self) -> None:
-        """S9: both VALID groups recorded over every sampled hold edge."""
+        """S9: the L2 frontend request VALIDs and the cluster VALIDs under the cluster uncore
+        reset graded, the MMIO R and B VALIDs recorded."""
         v = self.valids
         assert v is not None
         if v.edges == 0:
@@ -1268,17 +1318,45 @@ class smc_l2_frontend_access_uncore_held_test_seq(SmcResetSeqBase, SmcCsrSeq):
             self.findings["VALIDS"].append(
                 f"isolation-driven VALID X/Z on {v.isolate_xz} samples (OBS-ISO-VALIDS-ISOLATE)"
             )
+        # The L2 frontend block holds AWVALID, WVALID and ARVALID toward the cluster low
+        # while it is isolated (cpu.adoc, CPU AXI Isolation).
+        l2_high = {k: len(t) for k, t in v.isolate_high.items() if k.startswith("l2_req.") and t}
+        if l2_high:
+            self.findings["VALIDS"].append(
+                f"L2 frontend isolate drove a request VALID toward the cluster high with "
+                f"reset_applied 1: samples per VALID {l2_high}, first at "
+                f"{ {k: v.isolate_high[k][0] for k in l2_high} } ps"
+            )
+        # A request VALID the block holds low counts only when the fabric presents that
+        # request to the block in the same window.
+        absent = [k for k in ("aw_valid", "ar_valid") if not v.front_presented[k]]
+        if absent:
+            self.findings["VALIDS"].append(
+                f"the fabric never presented {absent} at the L2 frontend block with "
+                f"reset_applied 1: {v.front_presented}"
+            )
+        # The cluster's VALIDs at both blocks are low from the second edge of the cluster
+        # uncore reset until it releases (cpu.adoc, CPU AXI Isolation).
+        if v.uncore_low_edges == 0:
+            self.findings["VALIDS"].append("no edge sampled with the cluster uncore reset low")
+        if v.cluster_late_n:
+            self.findings["VALIDS"].append(
+                f"cluster-driven VALID not low on {v.cluster_late_n} samples after the first "
+                f"sample of the cluster uncore reset low: {v.cluster_late}"
+            )
         high = f"{v.cluster_high_n}:{v.cluster_high}" if v.cluster_high_n else "none"
         self._obs(
             f"OBS-ISO-VALIDS-CLUSTER: edges={v.edges} holds={len(v.hold_edges)} high={high} "
             f"xz={v.cluster_xz_n}{f':{v.cluster_xz}' if v.cluster_xz else ''} "
-            f"hold_edges={v.hold_edges}",
+            f"hold_edges={v.hold_edges} uncore_low_edges_graded={v.uncore_low_edges} "
+            f"not_low={v.cluster_late_n} high_at_first_low_sample={v.cluster_high_at_reset}",
             "CHK-OBS-ISO-VALIDS-CLUSTER",
         )
         highs = {k: (f"{len(t)}@{t[0]}ps" if t else "none") for k, t in v.isolate_high.items()}
         self._obs(
             f"OBS-ISO-VALIDS-ISOLATE: edges={v.edges} holds={v.hold_edges} high_edges={highs} "
-            f"xz={v.isolate_xz}",
+            f"xz={v.isolate_xz} l2_request_valid_high={sum(l2_high.values())} "
+            f"front_port_valid_edges={v.front_presented}",
             "CHK-OBS-ISO-VALIDS-ISOLATE",
         )
 
@@ -1368,11 +1446,18 @@ class smc_l2_frontend_access_uncore_held_test_seq(SmcResetSeqBase, SmcCsrSeq):
                 self.counts["ctrl"],
             )
         if not f["OTHER"] and not f["VALIDS"]:
+            graded = {
+                "CHK-OBS-ISO-VALIDS-CLUSTER": "cluster VALIDs low from the second sample of "
+                "the cluster uncore reset low, the counts of the samples with reset_applied 1 printed",
+                "CHK-OBS-ISO-VALIDS-ISOLATE": "L2 frontend request VALIDs toward the cluster "
+                "low on every edge with reset_applied 1, the MMIO R and B VALIDs recorded",
+            }
             for chk, lines in self.chk_obs.items():
                 cocotb.log.info(
-                    "%s: %d OBS line(s), recorded never compared, no X sample; %s",
+                    "%s: %d OBS line(s), %s, no X sample; %s",
                     chk,
                     len(lines),
+                    graded.get(chk, "recorded never compared"),
                     lines[-1],
                 )
 

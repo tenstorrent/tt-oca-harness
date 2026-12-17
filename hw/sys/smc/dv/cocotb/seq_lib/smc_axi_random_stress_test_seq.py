@@ -762,8 +762,14 @@ class smc_axi_random_stress_test_seq(SmcCsrSeq):
                 await self._one(port, item)
                 return item
 
-            await write()
+            w1 = await write()
             xr = await read(lock=1, tolerate=True)
+            # The L2 frontend performs an exclusive access as a normal access and never
+            # answers EXOKAY (cpu.adoc, CPU Cluster Interfaces).
+            assert xr.resp_code == 0 and xr.rdata == w1.wdata, (
+                f"S4 {PORT_NAME[port]} exclusive read answered {RESP_NAMES[xr.resp_code]} data "
+                f"0x{xr.rdata:x}, want OKAY with the word just written 0x{w1.wdata:x}"
+            )
             w3 = await write()
             r4 = await read()
             assert r4.resp_code == 0 and r4.rdata == w3.wdata, (
@@ -771,6 +777,12 @@ class smc_axi_random_stress_test_seq(SmcCsrSeq):
                 f"0x{r4.rdata:x}, fresh word 0x{w3.wdata:x}, resp {r4.resp_code}"
             )
             xw = await write(lock=1, tolerate=True)
+            rx = await read()
+            assert xw.resp_code == 0 and rx.resp_code == 0 and rx.rdata == xw.wdata, (
+                f"S4 {PORT_NAME[port]} exclusive write answered {RESP_NAMES[xw.resp_code]} and "
+                f"the read after it returned 0x{rx.rdata:x} resp {RESP_NAMES[rx.resp_code]}, "
+                f"want OKAY and the word of the exclusive write 0x{xw.wdata:x}"
+            )
             w6 = await write()
             r7 = await read()
             assert r7.resp_code == 0 and r7.rdata == w6.wdata, (
@@ -782,10 +794,11 @@ class smc_axi_random_stress_test_seq(SmcCsrSeq):
                 f"exclusive write {RESP_NAMES[xw.resp_code]}"
             )
         return (
-            "all 21 lock-leg accesses completed within the guard; on every port the ordinary "
-            "write-then-read after the exclusive read and after the exclusive write answered OKAY "
-            "and returned the fresh word just written; exclusive responses "
-            "are printed and not graded: " + "; ".join(notes)
+            "all 24 lock-leg accesses completed within the guard; on every port the exclusive "
+            "read answered OKAY with the word just written, the exclusive write answered OKAY "
+            "and the read after it returned its word (no EXOKAY), and the ordinary "
+            "write-then-read after each answered OKAY and "
+            "returned the fresh word just written: " + "; ".join(notes)
         )
 
     async def _s5(self) -> str:

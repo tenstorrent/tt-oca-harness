@@ -1499,7 +1499,7 @@ generated reset words and written patterns, with each measured period equal to t
 |`smc_cpu_firmware_boot_test` |2 |ROM boot to the PASS magic with exact CHK evidence.
 |`smc_cpu_l2_read_wedge_test` |2 |Force-mode timeout flush recovers an L2 read drain while SEP_IN holds R.
 |`smc_cpu_l2_write_wedge_test` |3 |Force-mode timeout flush recovers an L2 write drain and absorbs late W beats.
-|`smc_l2_frontend_access_uncore_held_test` |3 |L2-frontend reads and writes presented and blocked during a drained uncore reset and completed after the release, in five episodes whose free manager reads `RESET_TIMEOUT` and writes the `RESET_CTRL` release while the other managers' requests are held; the cluster VALIDs are recorded, not graded (open: whether the isolation block drives VALID low while isolated).
+|`smc_l2_frontend_access_uncore_held_test` |3 |L2-frontend reads and writes presented and blocked during a drained uncore reset and completed after the release, in five episodes whose free manager reads `RESET_TIMEOUT` and writes the `RESET_CTRL` release while the other managers' requests are held; the request VALIDs the L2 frontend block drives toward the cluster and the cluster's own VALIDs under the cluster uncore reset are graded low, and the R and B VALIDs of the MMIO block are recorded.
 |`smc_cpu_mmio_read_wedge_test` |3 |Force-mode timeout flush absorbs a withheld SYS_OUT R and firmware repeats the read.
 |`smc_cpu_mmio_write_wedge_test` |3 |Force-mode timeout flush absorbs a withheld SYS_OUT B and firmware repeats the write.
 |`smc_cpu_sanity_test` |1 |Run CPU-control CSR map coverage and optional firmware boot contract.
@@ -16207,8 +16207,11 @@ port with its own ID and, where answered OKAY, returning the word of its own add
   AxREGION and AxUSER, half at the port's SPM window and half at its registers; every read after
   an OKAY write answers OKAY and returns the word of its own address; the write code per knob
   value is observed (`fabric.adoc`, Interfaces / AXI Interface Widths and Address Remapping).
-* AxLOCK: an exclusive read and an exclusive write per port are observed and the ordinary
-  write-then-read after each returns the fresh word.
+* AxLOCK: an exclusive read per port must answer OKAY with the word just written and an
+  exclusive write must answer OKAY with a read after it returning its word, never `EXOKAY`
+  (`cpu.adoc`: the L2 frontend performs an
+  exclusive access as a normal access), and the ordinary write-then-read after each returns the
+  fresh word.
 * Carriage to output_axi: eight JTAG writes and eight reads at OUT2 reach the responder at their
   own address with the driven AxCACHE and with one AxUSER value whatever was driven; SYS_IN and
   SEP_IN accesses at OUT0 and OUT1, inside neither the local nor the global aperture, answer
@@ -16251,8 +16254,11 @@ the read word equal to the write; print `CHK-RAND-ID-ECHO`.
 k at the SPM window with 8 bytes and odd k at a register with 4 bytes, `allow_error` set; require
 every read after an OKAY write to answer OKAY and return the word written, with at least one such
 pair per port; print the OKAY and non-OKAY counts per port and `CHK-RAND-ATTR-OWN-WORD`.
-. Per port at one SPM word: write, exclusive read, write, read, exclusive write, write, read;
-require the two ordinary reads OKAY with the fresh word; print the exclusive responses and
+. Per port at one SPM word: write, exclusive read, write, read, exclusive write, read, write,
+read;
+require the exclusive read OKAY with the word just written, the exclusive write OKAY with a
+read after it returning its word, and the two ordinary reads OKAY with the fresh word (`cpu.adoc`: the L2 frontend performs an exclusive
+access as a normal access and never answers `EXOKAY`); print the exclusive responses and
 `CHK-RAND-LOCK-OBS`.
 . Error injection. Point: SYS_IN and SEP_IN at OUT0 and OUT1, inside neither the local nor the
 global aperture. Kind: two write-then-read pairs per port at each window with `allow_error`.
@@ -16314,9 +16320,10 @@ the VIP capture and the passive port recorder.
 |`CHK-RAND-ATTR-OWN-WORD` |All 48 attribute pairs completed within the guard, every read after an
 OKAY write answered OKAY and returned the word of its own address, and on every port at least one
 such pair was issued; the write code per knob value is printed, not asserted.
-|`CHK-RAND-LOCK-OBS` |All 21 lock-leg accesses completed within the guard and on every port the
-ordinary write-then-read after the exclusive read and after the exclusive write answered OKAY with
-the fresh word; the exclusive responses are printed, not asserted.
+|`CHK-RAND-LOCK-OBS` |All 24 lock-leg accesses completed within the guard and on every port the
+exclusive read answered OKAY with the word just written, the exclusive write answered OKAY and
+the read after it returned its word, and the ordinary write-then-read after each answered OKAY with the fresh word; an `EXOKAY` or an
+error response to an exclusive access fails the leaf.
 |`CHK-RAND-OUT-SIDEBAND` |All eight JTAG writes and reads reached the responder at their own OUT2
 address with `awcache` and `arcache` equal to the driven AxCACHE, the read word equal to the
 write, one `awuser` across the writes and one `aruser` across the reads; the SYS_IN and SEP_IN
@@ -19138,11 +19145,12 @@ reported as the precondition.
 * Core pulse: the start bit with the reset pulse counts at their reset values (17 samples at 0), a read-modify-write that starts no second assertion in 128 edges, `post_reset_count` 0x00FF (256 samples) polled over SEP_IN through `core_resets_done`, a start bit with `core3_reset_n` 0, and a start bit written twice.
 * Timer-off: `RESET_TIMEOUT` 0, `tb_sep_axi_r_hold` set and four SEP_IN reads issued to the L2 frontend. The CPU front port is the slave port of the L2 frontend isolate, and with R held the cluster accepts fewer than four reads, so the episode arms once every read is accepted at the front port or waits behind an AR the front port does not accept, with at least one accepted. The uncore bit cleared and the reset withheld for 1024 sampled edges; a fifth read (`FIFTH_ID`) issued after the isolate request. `tb_cpu_l2_pending_ar` must never exceed 4 and the fifth read must complete after the reconnect with its reference data; the front IDs of the reads accepted before the uncore bit is cleared bind the SEP_IN ID to its front-port ID, and the fifth read's front-port AR sample relative to the isolate request, the apply and the reconnect is `OBS-L2F-FIFTH-READ`, never compared. Once more with a core 3 pulse started just before the bit is cleared.
 * Give-up: `timeout_value` 64 with `timeout_mode` 0 and the same four reads under the R hold; the withheld point after the expiry (`reset_timeout` 1, `reset_applied` 0, uncore reset 1) is taken from `tb_cpu_reset_timeout` / `tb_cpu_reset_applied`. `CPU_CTRL` is a local-crossbar target of its own (`fabric.adoc`), so a request held at the L2 frontend stalls only the manager that sent it: at that point `RESET_TIMEOUT` and `CORE_RESET_PULSE_COUNT` are read over SYS_IN while the SEP_IN reads are held, graded (`reset_timeout` 1, `reset_applied` 0, the written timeout fields), and the leaf fails if no SEP_IN request is stalled at the front port when that read is issued. The drain claims count the reads that deliver their front-port RLAST before `tb_cpu_drained`: the front-port AR handshakes of the parked set are attributed by `tb_cpu_front_arid` and their RLAST at the front port (the isolate boundary) by `tb_cpu_front_rid`, with the SEP_IN RLAST printed beside it; the reads whose front-port RLAST precedes `tb_cpu_drained` are isolate-pending, and `tb_cpu_l2_pending_ar` grades that set: it reads 0 at the drained sample and its peak equals the number of those reads, with both bench holds at 0 from the release; a read still outstanding while a bench hold is active is `OBS-DRAIN-BENCH-HELD`. A read the front port accepted before `tb_cpu_drained` that does not deliver its front-port RLAST before it fails the leaf. A read the front port did not accept before `tb_cpu_drained` must reach the front port and complete with its reference data after the reconnect; it is printed as `OBS-DRAIN-NOT-ACCEPTED-BEFORE-DRAINED`. The applied state (`reset_applied` 1, `reset_timeout` 1 until the bit is set) is taken from the probes, and the status pair is read while applied over SEP_IN when every SEP_IN read has completed, otherwise over JTAG_IN (graded, `reset_applied` 1, `reset_timeout` 1). A status read of a manager whose own request is stalled at the front port, or whose port is under a bench hold, is `OBS-STATUS-READ-UNDER-STALL`. After the reconnect, with nothing stalled, `RESET_TIMEOUT` and `CORE_RESET_PULSE_COUNT` are read over SEP_IN (graded, `reset_applied` 0).
-* Blocked and reconnect: with nothing pending the bit is cleared with `timeout_value` 0; while `tb_cpu_l2_isolated` reads 1 and the uncore reset is applied `RESET_TIMEOUT` and `CORE_RESET_PULSE_COUNT` are read over SEP_IN with nothing stalled (graded, `reset_applied` 1) before one scratchpad read each on SEP_IN, SYS_IN and JTAG_IN is presented; no R or B may arrive in 256 edges, `WB_PC_CORE0[0..7]` is read over SEP_IN, the bit is set and the three reads complete with their reference data, a fresh SEP_IN read completes, the status pair is read again (graded, `reset_applied` 0), and the core-3 watchdog compare reads its reset value 0x1000 after the uncore reset.
+* Blocked and reconnect: with nothing pending `WB_PC_CORE0[0..7]` is read over SEP_IN and the bit is cleared with `timeout_value` 0; the eight words are read again twice, 32 edges apart, once `tb_cpu_l2_isolated` reads 1 and the uncore reset is applied, and all three reads must return the same words (`cpu.adoc`, CPU AXI Isolation); the cluster offers no writeback between those reads, so the compare shows that the isolation and the reset leave the registers alone, and the words read after the reconnect are printed, never compared; while `tb_cpu_l2_isolated` reads 1 and the uncore reset is applied `RESET_TIMEOUT` and `CORE_RESET_PULSE_COUNT` are read over SEP_IN with nothing stalled (graded, `reset_applied` 1) before one scratchpad read each on SEP_IN, SYS_IN and JTAG_IN is presented; no R or B may arrive in 256 edges, the bit is set and the three reads complete with their reference data, a fresh SEP_IN read completes, the status pair is read again (graded, `reset_applied` 0), and the core-3 watchdog compare reads its reset value 0x1000 after the uncore reset.
 * Force episode: not driven (ruling #2449 with #2318 and #2323 folded in; covered by the pinned wedge leaves, the `smc_cpu_l2_read_wedge_test` family). The force-mode flush with L2 frontend reads parked under a bench R hold withdraws the R beat the CPU front port is presenting without `ready` as the forced reset applies, the behaviour #2449 accepts as a known limitation of force-mode reset. This leaf keeps every inbound and CPU-port protocol checker on, so it does not run the episode: it prints `INFO-CELL-NOT-DRIVABLE: force episode S7 (ruling #2449, covered by the pinned wedge leaves)` and `OBS-DRAIN-FLUSH-RESPONSES: episode=not-driven ruling=#2449`, and the `FORCE` term of `CHK-NONVAC` counts that line.
 * CPU MMIO episodes: not driven (no `mmio_wedge` image staged); the leaf prints `INFO-CELL-NOT-DRIVABLE: MMIO episodes (c-fw image not staged)` and `OBS-MMIO-RESET: episode=none items=0 not-driven`.
 * Cold-boot release: the reset agent replays `COLD_RST_LO` and `COLD_RST_HI`; `tb_cpu_l2_isolated` reads 1 until the later of the uncore reset release and `smc_init_mem_done_o`, falls within the bound after it, and a SEP_IN scratchpad read completes; the edge count is `OBS-COLD-ISOLATION-RELEASE` (stated four cycles, no stated start edge, #3425 item 6) and is never compared.
-* Observation only: the cycle at which `reset_timeout` rises for `timeout_value` 64, the isolation delay after the software uncore reset and with the zero-fill bypassed, the responses of the drained give-up reads, the force episode not driven (ruling #2449), the access to a held core's bus error unit, the pulse and uncore reset interaction with the `WB_PC_CORE0` values, the MMIO episodes (not driven), a status read of a manager with its own request stalled and the cold isolation release count (#3425 item 6). None is compared; each line names its ruling where one exists.
+* Graded from `cpu.adoc`, Timeout Recovery: `reset_timeout` rises `timeout_value` + 1 samples after the first sample with `tb_cpu_isolate_req` 1, for `timeout_value` 64.
+* Observation only: the isolation delay after the software uncore reset and with the zero-fill bypassed, the responses of the drained give-up reads, the force episode not driven (ruling #2449), the access to a held core's bus error unit, the order of a core 3 pulse against the uncore reset, the MMIO episodes (not driven), a status read of a manager with its own request stalled and the cold isolation release count (#3425 item 6). None is compared; each line names its ruling where one exists.
 * The cluster-side VALIDs during the drained software uncore resets are `OBS-VALID-UNCORE-SW: edges=<n> high=<list|none> xz=<n>`, never compared.
 * Every OBS line is printed inside its `CHK-OBS-*` line and again on an `EVIDENCE:` line, and names its ruling where one applies. Every inbound and CPU-port protocol checker stays on; any assertion that fires is a finding.
 
@@ -19154,7 +19162,7 @@ reported as the precondition.
 . Run the four pulses and the read-modify-write.
 . Issue four reads under `tb_sep_axi_r_hold`, wait until each is accepted at the front port or waits behind an AR it does not accept, clear the uncore bit with the timer off, bind the front-port IDs of the accepted reads, sample 1024 edges, issue the fifth read, clear the hold, wait for the drain and the reset, set the bit and wait for the reconnect; repeat with a core 3 pulse.
 . Repeat with `timeout_value` 64: take the expired point from the probes, read the status over SYS_IN while the SEP_IN reads are held, release the holds, wait for the drain and the reset, attribute every front-port AR and RLAST and split the four reads into those drained before `tb_cpu_drained` and those the front port did not accept before it, read the status while applied (over SEP_IN when every SEP_IN read has completed, otherwise over JTAG_IN), keep the request 256 edges, set the bit, join the reads and read the status over SEP_IN.
-. With nothing pending clear the bit, read the status over SEP_IN, present the three reads, sample 256 edges, read `WB_PC_CORE0`, set the bit, join the reads and read the status again.
+. With nothing pending read `WB_PC_CORE0`, clear the bit, read the status over SEP_IN, read `WB_PC_CORE0` twice 32 edges apart, present the three reads, sample 256 edges, set the bit, join the reads and read the status again.
 . Print the force-episode and MMIO not-driven lines, then run the cold reset.
 . Evaluate every checker and print the observation lines.
 
@@ -19174,21 +19182,21 @@ reported as the precondition.
 |`CHK-DRAIN-PENDING-READS-COMPLETE` |Every isolate-pending read delivers its front-port RLAST before the uncore reset applies, counting only reads the bench had released; `tb_cpu_l2_pending_ar` reads 0 at the drained sample and its peak equals the number of reads whose front-port RLAST precedes drained; a read the front port accepted before drained that is not among them fails the checker; a read accepted after `isolate_req` must already be presented with ARVALID at the `isolate_req` sample (`cpu.adoc`: the L2 frontend slave port blocks new transactions); a read the front port did not accept before drained has its front-port AR handshake at or after the reconnect and completes after it with its reference data (`OBS-DRAIN-NOT-ACCEPTED-BEFORE-DRAINED: read=<k> front_ar_sample=<s> isolate_req=<a> drained=<b> reconnect=<r> pending_peak=<p> completed_after_reconnect=<yes\|no>`); a read still bench-held is `OBS-DRAIN-BENCH-HELD`
 |`CHK-BLOCKED-NOT-TERMINATED-THEN-RECONNECT` |The three reads are presented while isolated (each port's ARVALID, JTAG_IN included, sampled high on the read address with `tb_cpu_l2_isolated` at 1 inside the 256-edge window; the line prints each sample), get no R, error or B in 256 edges, the isolation holds while the uncore bit is 0, and after the reconnect the three reads complete with their reference data and a fresh SEP_IN read completes
 |`CHK-STATUS-READABLE-FROM-SEP` |`RESET_TIMEOUT` and `CORE_RESET_PULSE_COUNT` are read at five points: the S5 expiry over SYS_IN, the S5 applied state over SEP_IN or JTAG_IN, the S5 reconnect, the S6 applied and isolated state before the blocked reads, and the S6 reconnect, the last three over SEP_IN. A read is graded when the reading manager has no request stalled at the front port and no bench hold on its port; over SYS_IN or JTAG_IN every stalled request must be a SEP_IN one. All five points must be graded, and the S5 expiry read must be issued with a SEP_IN request stalled at the front port; a point that is not graded fails the checker with the stalled request named on the line. The graded reads complete OKAY with the written timeout fields and the pulse counts, read `reset_timeout` 1 at the S5 expiry and the S5 applied state, and read `reset_applied` 1 while applied and 0 at the expiry and after each reconnect; the line names the port and the held requests of every point. A status read of a manager with its own request stalled is `OBS-STATUS-READ-UNDER-STALL: port=<p> completed=<sample\|never> stalled_request=<reads\|none>` with a bounded observation wait, never graded
-|`CHK-OBS-VALID-UNCORE-SW` |One `OBS-VALID-UNCORE-SW: edges=<n> high=<list\|none> xz=<n>` line over the drained software uncore resets (L2 frontend BVALID / RVALID, CPU MMIO AWVALID / WVALID / ARVALID); observation only; open: which reset and clock define each link's reset window, and the cluster-side VALID levels during a software uncore reset
+|`CHK-OBS-VALID-UNCORE-SW` |One `OBS-VALID-UNCORE-SW: edges=<n> high=<list\|none> xz=<n>` line over the drained software uncore resets (L2 frontend BVALID / RVALID, CPU MMIO AWVALID / WVALID / ARVALID); observation only in this leaf: `cpu.adoc`, CPU AXI Isolation, states the reset of these ports and their VALID levels, and `smc_l2_frontend_access_uncore_held_test` grades them (`CHK-OBS-ISO-VALIDS-CLUSTER`)
 |`CHK-COLD-ISOLATION-RELEASE` |`tb_cpu_l2_isolated` reads 1 from its first isolated sample, which must precede the later of the uncore reset release and `smc_init_mem_done_o`, until that later event, falls within the bound after it (the line prints the uncore reset sample, the first isolated sample, the later event and the release), and a SEP_IN scratchpad read completes after the release; the edge count is `OBS-COLD-ISOLATION-RELEASE: later=<event> edges=<n> stated=4 ruling=#3425-item-6`, never compared
-|`CHK-OBS-TIMEOUT-EXPIRY` |One `OBS-RESET-TIMEOUT-EXPIRY` line; observation only; open: the clock edge at which the reset timeout rises
+|`CHK-OBS-TIMEOUT-EXPIRY` |One `OBS-RESET-TIMEOUT-EXPIRY` line; graded: `tb_cpu_reset_timeout` first samples 1 exactly `timeout_value` + 1 samples after the first sample with `tb_cpu_isolate_req` 1 (`cpu.adoc`, Timeout Recovery: the timer expires at the edge that completes `timeout_value` + 1 cycles of wait); `from_write` is printed, never compared
 |`CHK-OBS-ISOLATION-DELAY` |One `OBS-ISOLATION-DELAY` line per source (software, cold bypass); observation only; open: how long isolation stays asserted after an uncore reset releases
 |`CHK-OBS-DRAIN-FLUSH-RESPONSES` |The line `OBS-DRAIN-FLUSH-RESPONSES: episode=not-driven ruling=#2449` for the force episode and one `OBS-DRAIN-FLUSH-RESPONSES: episode=give_up` line with the responses of the drained give-up reads; observation only; open: whether outstanding transactions drain or fail when the uncore bit clears; ruling #2449
 |`CHK-OBS-CORE-RESET-ACCESS` |One `OBS-CORE-RESET-ACCESS` line; observation only; open: the response of an access to a held core's tile, and whether an inbound read reaches past the reset REGION_SIZE
 |`CHK-OBS-MMIO-RESET` |One `OBS-MMIO-RESET: episode=none items=0 not-driven` line; observation only; open: the response of a transaction ended by the MMIO isolate or sent to a held core
-|`CHK-OBS-PULSE-AND-STATUS` |One `OBS-PULSE-AND-STATUS` line; observation only; open: the values the core status outputs hold while isolated
+|`CHK-OBS-PULSE-AND-STATUS` |One `OBS-PULSE-AND-STATUS` line; graded: `WB_PC_CORE0[0..7]`, read before the uncore bit is cleared and twice 32 edges apart while the boundary is isolated and the reset applied, answer OKAY and read the same eight words all three times (`cpu.adoc`, CPU AXI Isolation: the registers record only while `wb_pc_valid` is high and keep their values until the boundary reconnects); the pulse order and the restart distance are printed, never compared
 |`CHK-NONVAC` |Ordered fence SETUP < CORE_HOLD < PULSE < TIMER_OFF < GIVE_UP < BLOCKED < FORCE < MMIO < COLD_ENTRY, each term with a non-zero count (FORCE and MMIO count 1 for their not-driven lines) and a later sim time than the one before
 |`CHK-TIMEOUT-PATHS` |Every fail-on-expiry wait logs its bound and last observed state and none expires; the observation waits (a status read of a manager with its own request stalled or its port held) are counted apart and their expiry is recorded, not graded
 |===
 
 *Pass Criteria*: every graded checker holds after its compares and no assertion fires. Enrolled in: `all`.
 
-*Scope limit*: The CPU MMIO episodes need the `mmio_wedge` firmware image and are not driven. A status read of a manager whose own request is stalled at the isolated L2 frontend, or whose port is under a bench R hold, is recorded only (`cpu.adoc`, Drain Handshake: a held request can block that manager's own later accesses). The force episode is not driven: its flush presents a stale R beat with ID 0 on SYS_IN, the behaviour ruling #2449 accepts, and this leaf keeps every inbound and CPU-port protocol checker on; the pinned wedge leaves cover the force-mode flush, its request status and its stale response. The expiry cycle, the isolation delay and cold release count, the drained give-up responses, the held-core access and the pulse interaction are recorded, not graded.
+*Scope limit*: The CPU MMIO episodes need the `mmio_wedge` firmware image and are not driven. A status read of a manager whose own request is stalled at the isolated L2 frontend, or whose port is under a bench R hold, is recorded only (`cpu.adoc`, Drain Handshake: a held request can block that manager's own later accesses). The force episode is not driven: its flush presents a stale R beat with ID 0 on SYS_IN, the behaviour ruling #2449 accepts, and this leaf keeps every inbound and CPU-port protocol checker on; the pinned wedge leaves cover the force-mode flush, its request status and its stale response. The isolation delay and cold release count, the drained give-up responses, the held-core access and the pulse interaction are recorded, not graded.
 
 '''''
 
@@ -28458,7 +28466,8 @@ passive per-port handshake sampler on `clk_smc_i` recording every AR, AW, W, R a
 sampler of the cluster-side VALIDs of the two isolation blocks (`u_l2_frontend_axi_isolate`
 `mst_req_o` / `mst_resp_i`, `u_mmio_axi_isolate` `slv_req_i` / `slv_resp_o`) through the tb_top
 taps `tb_cpu_l2_iso_valid` and `tb_cpu_mmio_cpu_valid`;
-`tb_cpu_reset_applied` gating the per-edge sampling; the reset agent sampling the reset tree on
+`tb_cpu_reset_applied` gating the per-edge sampling of the holds and `tb_cpu_uncore_reset_n`
+bounding the graded window of the cluster's own VALIDs; the reset agent sampling the reset tree on
 `clk_ref_i` in each hold; `tb_cpu_isolate_req`, `tb_cpu_drained`,
 `tb_cpu_l2_isolated`, `tb_cpu_mmio_isolated`, `tb_cpu_l2_pending_ar` / `_aw` and
 `rst_primary_smc_clk_no` printed on every classification line. Every address comes from the
@@ -28478,8 +28487,10 @@ rather than answered, and the blocked reads and writes complete after the releas
 local-crossbar target of its own (`fabric.adoc`), and a held request can block only its own
 manager's later accesses (`cpu.adoc`, Drain Handshake): in each of five episodes the manager with
 no request at the L2 frontend reads `RESET_TIMEOUT` and writes the `RESET_CTRL` release while the
-other managers' requests are held. Fresh accesses complete afterwards. The cluster-side VALIDs
-during the hold are recorded, not graded.
+other managers' requests are held. Fresh accesses complete afterwards. The request VALIDs
+the L2 frontend block drives toward the cluster are graded low during the hold, the cluster's
+own VALIDs are graded low under the cluster uncore reset, and the R and B VALIDs of the MMIO
+block are recorded.
 
 *Test Coverage*:
 
@@ -28510,20 +28521,27 @@ during the hold are recorded, not graded.
   non-zero word of the `+smc_rom_image` image. Each blocked write completes with one OKAY B after the
   release B, and a read of the same address from the same port returns the data the write carried
   (`CTRL-ISO-WRITE-READBACK`).
-* Cluster-side VALIDs on every edge while `reset_applied` is 1, recorded.
+* Cluster-side VALIDs, sampled on every edge: the AWVALID, WVALID and ARVALID of the L2 frontend
+  block graded 0 while `reset_applied` is 1, with AWVALID and ARVALID required high at the
+  fabric side of the block (`tb_cpu_front_valid`) on at least one of those edges; the cluster's
+  own VALIDs graded 0 from the second
+  consecutive sample with `tb_cpu_uncore_reset_n` 0; the R and B VALIDs of the MMIO block
+  recorded.
 * Fresh access, after episode E: an INCR write then read with AxLEN 7 of fresh scratchpad words on
   each port, and the words W0..W3 read.
 * Observation only, never compared: `OBS-ISO-RECONNECT` (latency from the release B to each
   blocked R or B, the data a blocked read returned, W0..W3 after episode C and after the fresh
   bursts; open: whether scratchpad contents survive a software uncore reset),
-  `OBS-ISO-VALIDS-CLUSTER` (the cluster-driven VALIDs: sampled edges, holds and every high or X
-  sample; open: whether the isolation block drives VALID low while isolated),
-  `OBS-ISO-VALIDS-ISOLATE` (the isolation-driven VALIDs into the cluster; same open point),
+  the first two samples of each hold in `OBS-ISO-VALIDS-CLUSTER` (the cluster-driven VALIDs
+  while `reset_applied` is 1, before the graded window of the cluster uncore reset opens) and
+  the MMIO part of `OBS-ISO-VALIDS-ISOLATE` (the R and B VALIDs the MMIO block drives into
+  the cluster),
   `OBS-FRONTPORT-WHILE-BLOCKED` (in episodes B, C and E, where SEP_IN holds a request of its own,
   whether the `SCRATCH[0]` read SEP_IN issues at window edge 512 on a spare ID completes within
   1024 edges; `cpu.adoc` says the held request can block it, not that it does) and
-  `OBS-ISO-BLOCK-READY` (the edge ARREADY, AWREADY and WREADY were given for each blocked request,
-  or none; open: whether the isolation block holds READY low while isolated). Each prints on its
+  `OBS-ISO-BLOCK-READY` (the edge ARREADY, AWREADY and WREADY were given at the inbound port
+  for each blocked request, or none; the fabric in front of the L2 frontend block can accept a
+  request on its own, so the edge is not compared). Each prints on its
   own `EVIDENCE:` line, and inside its `CHK-OBS-*` line where the contract names one.
 
 *Test Procedure*:
@@ -28551,7 +28569,7 @@ during the hold are recorded, not graded.
 . EPISODE_E: the same with the SEP_IN write held, SYS_IN free and the SEP_IN `SCRATCH[0]` read at
   edge 512.
 . FRESH: the AxLEN 7 bursts and the W0..W3 reads.
-. VALIDS: report the per-edge VALID samples of the five holds.
+. VALIDS: grade and report the per-edge VALID samples of the five holds.
 . Every access is bounded 20 000 `clk_smc_i` edges, every poll 64 reads and every completion
   after a release 400 000 edges; an expiry prints `INFO-CLASSIFY` with the last AR, AW, W, R and B
   handshake of the port, `rst_primary_smc_clk_no` and the isolate and drain probes and fails the
@@ -28591,22 +28609,36 @@ compared
 completed=<y\|n> edge=<e\|none> issued_edge=512 window=1024` present; recorded, never compared
 (`cpu.adoc`, Drain Handshake: a held request can block its own manager's later accesses)
 |`CHK-OBS-ISO-VALIDS-CLUSTER` |`OBS-ISO-VALIDS-CLUSTER: edges=<n> holds=<k> high=<list\|none>
-xz=<n>` with at least one sampled edge; recorded, never compared: no pinned line states VALID low
-under a software uncore hold, and the AXI reset rule binds to ARESETn, which stays released
+xz=<n> uncore_low_edges_graded=<n> not_low=<n>` with at least one sampled edge; graded: on every
+edge after the sampler starts, from the second consecutive sample with `tb_cpu_uncore_reset_n` 0 until it reads
+1, the cluster's MMIO AWVALID, WVALID and ARVALID and its L2 frontend BVALID and RVALID read 0,
+with at least one such edge (`cpu.adoc`, CPU AXI Isolation: low from the edge after the first
+clock edge with `cluster_uncore_reset_n` low until after it releases); the `high=` and `xz=`
+counts of the samples with `reset_applied` 1 are printed, and those samples are inside the
+graded window except the first two of each hold; `high_at_first_low_sample` prints how many
+of the VALIDs were high when the reset fell, and at 0 the compare shows only that no VALID
+rises under the reset
 |`CHK-OBS-ISO-VALIDS-ISOLATE` |`OBS-ISO-VALIDS-ISOLATE` present without an X or Z sample;
-recorded, never compared; open: whether the isolation block drives VALID low while isolated
-|`OBS-ISO-BLOCK-READY` |The edge ARREADY, AWREADY and WREADY were given for each blocked
-request; recorded, never compared; open: whether the isolation block holds READY low while isolated
+graded: the AWVALID, WVALID and ARVALID the L2 frontend block drives into the cluster read 0 on
+every sampled edge with `reset_applied` 1 (`cpu.adoc`, CPU AXI Isolation: the block holds the
+request VALIDs toward the cluster low while it is isolated); the R and B VALIDs of the MMIO
+block are recorded, never compared
+|`OBS-ISO-BLOCK-READY` |The edge ARREADY, AWREADY and WREADY were given at the SEP_IN, SYS_IN
+or JTAG_IN port for each blocked request; recorded, never compared: `cpu.adoc` states the READY
+of the L2 frontend block toward the fabric, and the fabric between that block and the inbound
+port can accept a request on its own
 |`CHK-NONVAC` |Ordered fence ADMIT < RUNNING_CTRL < HOLD < HELD_CTRL < BLOCKED_A < RELEASE_A <
 EPISODE_B < EPISODE_C < EPISODE_D < EPISODE_E < FRESH < VALIDS with each term's time and count
 against its planned count
 |`CHK-TIMEOUT-PATHS` |Every bounded wait logs its bound and longest wait, and none expires
 |===
 
-*Scope limit*: The reconnect latency, the scratchpad contents after the reset, the cluster-driven
-and isolation-driven VALIDs during the hold, whether a CPU-control read of a manager completes
-while that manager's own L2-frontend request is blocked, and whether the isolation block withholds
-READY are printed and not compared, because the specification does not state them. A manager with
+*Scope limit*: The reconnect latency, the scratchpad contents after the reset, the R and B VALIDs
+the MMIO block drives into the cluster, and whether a CPU-control read of a manager completes
+while that manager's own L2-frontend request is blocked are printed and not compared, because the
+specification does not state them. The READY of the L2 frontend block is stated at the block
+(`cpu.adoc`, CPU AXI Isolation) and observed only at the inbound ports, so it is printed and not
+compared. A manager with
 a request held at the L2 frontend does not write the release: `cpu.adoc` states that the held
 request can block that manager's own `RESET_CTRL` write.
 
@@ -57863,7 +57895,7 @@ in <<smc-deferred-disposition>>.
 |The cocotb AXI master drives the write strobes of a narrow FIXED burst on rotating byte lanes |`smc_sep_in_axi_shape_test` and `smc_axi_random_stress_test` are RED on VCS on `OCAH_AXI_W_STRB_IN_LANES` from the inbound and CPU front-port checkers; the defect is in the bench master, not in the SMC |Pull request #3448 fixes the master; both leaves are GREEN with it, and neither is masked
 |A watchdog warm reset asserted with transactions in flight leaves them unanswered: the pending L2 frontend requests are never answered, the isolate pending counters stay at 1, and later SEP_IN, SYS_IN and JTAG_IN accesses are accepted and not answered |`smc_warm_reset_inflight_links_test` records the pending-set fates and one bounded fresh write and read per link after that release as `OBS-WARM-PHASE-FATE` and `OBS-WARM-WEDGE-AFTER-WDT`, grades only the core and uncore probes there, and recovers with a cold reset before the JTAG and watchdog-chain entries, which carry the graded register and fresh-access checks |Ruling #3341: `doc/trm/src/reset.adoc` states that the watchdog reset does not reset the interconnect or drain transactions on it and that the platform must follow every watchdog timeout with a cold reset; recorded, not filed
 |The CPU MMIO rows of the primary-reset, warm-reset and uncore-drain contracts need the `mmio_wedge` firmware image, which only the firmware toolchain builds |`smc_primary_reset_inflight_links_test`, `smc_warm_reset_inflight_links_test` and `smc_sw_uncore_reset_drain_isolate_test` stage no image, so the MMIO rows are not driven: `smc_primary_reset_inflight_links_test` prints `INFO-CELL-NOT-DRIVABLE: MMIO rows (c-fw image not staged)`, grades only the L2 frontend leg of `CHK-VALID-LOW-CLUSTER` and samples the MMIO nets with no MMIO traffic; `smc_warm_reset_inflight_links_test` prints the same line, its `OBS-WARM-PHASE-FATE` MMIO line reads `items=0 not-driven`, and the MMIO nets are sampled with no MMIO traffic; `smc_sw_uncore_reset_drain_isolate_test` prints `INFO-CELL-NOT-DRIVABLE: MMIO episodes (c-fw image not staged)` and `OBS-MMIO-RESET: episode=none items=0 not-driven`, so its MMIO drain, force and core-reset episodes are not driven |A c-fw leg of the leaf built by the firmware toolchain with the `mmio_wedge` image
-|The CPU front-port RVALID reads 1 at one sampled edge of the uncore hold of a watchdog warm reset |`smc_warm_reset_inflight_links_test` records the cluster-side VALIDs under the warm-reset uncore hold in `OBS-WARM-CLUSTER-VALIDS` and does not compare them: the port's primary reset, its ARESETn, stays high, so the AXI rule that holds VALID low in reset does not apply |Ruling #3170 accepts a one-clock VALID after a reset; which reset and clock define each link's reset window is open
+|The CPU front-port RVALID reads 1 at one sampled edge of the uncore hold of a watchdog warm reset |`smc_warm_reset_inflight_links_test` records the cluster-side VALIDs under the warm-reset uncore hold in `OBS-WARM-CLUSTER-VALIDS` and does not compare them: the port's primary reset, its ARESETn, stays high, so the AXI rule that holds VALID low in reset does not apply |Ruling #3170 accepts a one-clock VALID after a reset; `cpu.adoc`, CPU AXI Isolation, names the cluster uncore reset as the reset of the cluster's AXI ports at both blocks; this leaf records the VALIDs and does not compare them
 |The cluster boundary's cold-boot isolation release is stated as four cycles without the clock edge that starts the count |`smc_sw_uncore_reset_drain_isolate_test` grades isolated-until-the-later-event and the release within its bound, and records the edge count as `OBS-COLD-ISOLATION-RELEASE ... stated=4 ruling=#3425-item-6`, never compared |#3425 item 6; compare the count once the start edge is stated
 |A `CPU_CTRL` access of a manager whose own request is held at the isolated L2 frontend, or whose port is under a bench R hold, can wait behind that request (`cpu.adoc`, Drain Handshake: the held request can block that manager's own later accesses, the `RESET_CTRL` release included) |`smc_sw_uncore_reset_drain_isolate_test` reads the status of the give-up episode over SYS_IN and JTAG_IN while SEP_IN reads are held and requires all five status points graded in `CHK-STATUS-READABLE-FROM-SEP`; a status read of a manager with its own request stalled is `OBS-STATUS-READ-UNDER-STALL ...` with an observation wait counted apart. `smc_l2_frontend_access_uncore_held_test` has the manager with no held request read `RESET_TIMEOUT` and write the release in every episode (`CHK-CPU-CTRL-FREE-MANAGER`) and records the `SCRATCH[0]` read SEP_IN issues under its own held request as `OBS-FRONTPORT-WHILE-BLOCKED` |Stated behaviour (`cpu.adoc`): the status and the release are taken from a manager with no request at the L2 frontend; whether a manager's own held request stalls its CPU-control accesses is left open by that sentence and is recorded, not graded
 |With R held on SEP_IN the L2 frontend accepts fewer than the four reads the bench issues, and the next read waits at the CPU front port with ARVALID and no ARREADY through the drain |`smc_sw_uncore_reset_drain_isolate_test` arms each episode once every read is accepted at the front port or waits behind an AR it does not accept, counts in `CHK-DRAIN-HANDSHAKE-ORDER` and `CHK-DRAIN-PENDING-READS-COMPLETE` the reads that deliver their front-port RLAST before `tb_cpu_drained`, and requires a read not accepted before it to reach the front port and complete after the reconnect (`OBS-DRAIN-NOT-ACCEPTED-BEFORE-DRAINED ...`); `CHK-L2F-FOUR-OUTSTANDING` requires `tb_cpu_l2_pending_ar` never above 4 |None for the drain claims. The bound of four outstanding reads is graded as an upper bound; the leaf does not hold four reads outstanding in the L2 frontend
