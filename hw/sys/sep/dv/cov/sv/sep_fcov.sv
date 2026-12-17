@@ -387,8 +387,9 @@ module sep_fcov (
   input wire [30:0]          dmi_rst_vec_i,     // reset-vector TDR, bits 31:1
   // u_sep_wdt_wrap adapter stages.
   input sep_pkg::sep_32_32_6_12_axi_req_t  wdt_axi_req_i,
-  input sep_pkg::sep_32_32_6_12_axi_req_t  wdt_axi_off_req_i,
   input sep_pkg::sep_32_32_6_12_axi_resp_t wdt_axi_resp_i,
+  input sep_pkg::sep_32_64_6_12_axi_req_t  wdt_axi_off_req_i,
+  input sep_pkg::sep_32_64_6_12_axi_resp_t wdt_axi_off_resp_i,
   input sep_pkg::sep_32_32_axil_req_t      wdt_axil_req_i,
   input sep_pkg::sep_32_32_axil_resp_t     wdt_axil_resp_i,
   input tlul_pkg::tl_h2d_t                 wdt_tl_h2d_i,
@@ -17403,9 +17404,9 @@ module sep_fcov (
       illegal_bins regwen1_ignored = {3'd3};
       bins wdt_reset_regwen1_write_lands = {3'd4};
     }
-    // Stage: 0 and 1 u_wdt_axi_to_axi_lite.narrow_req (after the base
-    // subtraction and the 64-to-32 converter),
-    // 2 axi_lite_req, 3 tl_d_i.
+    // Stage: 0 u_wdt_axi_to_axi_lite.narrow_req (after the 64-to-32
+    // converter), 1 sep_wdt_axi_req_offset (after the base subtraction, on the
+    // 64-bit port), 2 axi_lite_req, 3 tl_d_i.
     cp_adapt_stage: coverpoint s.ad iff (s.ad_v) {
       bins dw_conv_low = {3'b00_0};
       bins dw_conv_high = {3'b00_1};
@@ -20153,9 +20154,9 @@ module sep_fcov (
           (wdt_axi_req_i.aw_valid && wdt_axi_resp_i.aw_ready);
       hi[0] = (wdt_axi_req_i.ar_valid && wdt_axi_resp_i.ar_ready) ?
           wdt_axi_req_i.ar.addr[2] : wdt_axi_req_i.aw.addr[2];
-      hs[1] = (wdt_axi_off_req_i.ar_valid && wdt_axi_resp_i.ar_ready) ||
-          (wdt_axi_off_req_i.aw_valid && wdt_axi_resp_i.aw_ready);
-      hi[1] = (wdt_axi_off_req_i.ar_valid && wdt_axi_resp_i.ar_ready) ?
+      hs[1] = (wdt_axi_off_req_i.ar_valid && wdt_axi_off_resp_i.ar_ready) ||
+          (wdt_axi_off_req_i.aw_valid && wdt_axi_off_resp_i.aw_ready);
+      hi[1] = (wdt_axi_off_req_i.ar_valid && wdt_axi_off_resp_i.ar_ready) ?
           wdt_axi_off_req_i.ar.addr[2] : wdt_axi_off_req_i.aw.addr[2];
       hs[2] = (wdt_axil_req_i.ar_valid && wdt_axil_resp_i.ar_ready) ||
           (wdt_axil_req_i.aw_valid && wdt_axil_resp_i.aw_ready);
