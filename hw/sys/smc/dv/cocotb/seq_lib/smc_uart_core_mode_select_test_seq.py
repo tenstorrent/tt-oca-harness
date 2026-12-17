@@ -193,9 +193,10 @@ _DRAIN_POLLS = 4000
 # SEP_IN accesses one wrapper needs: the UART setup and restore, the
 # receiver-buffer leg and the DMA-mode leg.
 # ... plus the overwrite pair (two writes, a drain poll, two LSR reads and an
-# RBR read) and the timed leg (nine programming accesses, the character, its
-# poll, IER, IIR, RBR and the drained IIR).
-_MIN_ACCESSES_PER_WRAP = ARM_UART_ACCESSES + RESTORE_UART_ACCESSES + 15 + 22 + 6 + 15
+# RBR read) and the timed leg (eight programming accesses, the character, its
+# poll, the IIR read, the IER mask and unmask with their IIR reads and the IER
+# readback, RBR, the drained IIR and the IER clear).
+_MIN_ACCESSES_PER_WRAP = ARM_UART_ACCESSES + RESTORE_UART_ACCESSES + 15 + 22 + 6 + 19
 # SEP_IN accesses the line-loopback leg adds on wrapper 0: the divisor change,
 # the two MCR writes with their two MSR reads of the control, FCR, the two MSR
 # reads, the quiet character and its drain poll, the burst and the two LSR
@@ -528,17 +529,27 @@ class smc_uart_core_mode_select_test_seq(SmcCsrSeq):
         await self.csr_write(f"WRAP{wrap}_IER_TIMED_MASK", uart_reg(wrap, "IER"), 0)
         masked = await self.csr_read(f"WRAP{wrap}_IIR_TIMED_MASK", uart_reg(wrap, "IIR"))
         raw = dut.tb_uart_irq_raw.value
-        assert raw.is_resolvable and (int(raw) >> wrap) & 1 == 0 and masked & IIR_PENDING, (
+        raw_masked = (int(raw) >> wrap) & 1 if raw.is_resolvable else None
+        assert raw_masked == 0 and masked & IIR_PENDING, (
             f"wrapper {wrap}: with IER 0 the raw line reads {raw} and IIR 0x{masked:02x}; "
             f"IER.ERBFI controls the reception timeout, so clearing it leaves none pending"
         )
         await self.csr_write(f"WRAP{wrap}_IER_TIMED_UNMASK", uart_reg(wrap, "IER"), IER_ERBFI)
         ier = await self.csr_read(f"WRAP{wrap}_IER_TIMED_RB", uart_reg(wrap, "IER"))
+        assert ier == IER_ERBFI, (
+            f"wrapper {wrap}: IER reads 0x{ier:08x} after IER.ERBFI alone was written back"
+        )
         iir = await self.csr_read(f"WRAP{wrap}_IIR_TIMED_UNMASK", uart_reg(wrap, "IIR"))
         reported = (iir & IIR_ID) >> IIR_ID_SHIFT
         assert iir & IIR_PENDING == 0 and reported == _IIR_ID_TIMEOUT, (
             f"wrapper {wrap}: IIR reads 0x{iir:02x} after IER.ERBFI was set again; masking "
             f"does not clear the latched timeout, so id 0x{_IIR_ID_TIMEOUT:x} is pending again"
+        )
+        raw = dut.tb_uart_irq_raw.value
+        raw_unmasked = (int(raw) >> wrap) & 1 if raw.is_resolvable else None
+        assert raw_unmasked == 1, (
+            f"wrapper {wrap}: tb_uart_irq_raw reads {raw} after IER.ERBFI was set again; the "
+            f"latched timeout raises the raw line again"
         )
         combined = dut.tb_uart_irq_combined.value
         assert combined.is_resolvable, "tb_uart_irq_combined is X/Z"
@@ -565,8 +576,9 @@ class smc_uart_core_mode_select_test_seq(SmcCsrSeq):
         self.timed_legs += 1
         cocotb.log.info(
             "wrapper %d timed timeout: THR write at %d ns, LSR.DR seen at %d ns, raw line at "
-            "%d ns; frame %d ns (%.0f ns/bit); %.2f character times after arrival; IER 0x%x, "
-            "IIR 0x%02x, combined line bit %d",
+            "%d ns; frame %d ns (%.0f ns/bit); %.2f character times after arrival; IER 0 gives "
+            "IIR 0x%02x and raw bit %d; IER 0x%x gives IIR 0x%02x and raw bit %d, combined "
+            "line bit %d",
             wrap,
             t_write,
             t_seen,
@@ -574,8 +586,11 @@ class smc_uart_core_mode_select_test_seq(SmcCsrSeq):
             frame_ns,
             bit_ns,
             measured_chars,
+            masked,
+            raw_masked,
             ier,
             iir,
+            raw_unmasked,
             combined_bit,
         )
 
@@ -769,8 +784,8 @@ class smc_uart_core_mode_select_test_seq(SmcCsrSeq):
         )
         cocotb.log.info(
             "CHK-UART-RX-TIMEOUT-ERBFI-MASK: on %d UART(s) IER 0 dropped the raw line with IIR "
-            "reporting none pending, IER.ERBFI set again reported the Reception Timeout id 0x%x "
-            "pending, and the RBR read dropped the line and left IIR with none pending",
+            "reporting none pending, IER.ERBFI set again raised it with the Reception Timeout "
+            "id 0x%x pending, and the RBR read dropped the line and left IIR with none pending",
             self.timed_legs,
             _IIR_ID_TIMEOUT,
         )
