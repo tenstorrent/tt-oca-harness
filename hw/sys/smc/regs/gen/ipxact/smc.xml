@@ -5273,7 +5273,8 @@ byte Receiver Buffer Register.</ipxact:description>
               <ipxact:size>32</ipxact:size>
               <ipxact:field>
                 <ipxact:name>ERBFI</ipxact:name>
-                <ipxact:description>Enable Receiver Buffer Full (Received Data Ready) Interrupt.</ipxact:description>
+                <ipxact:description>Enable Receiver Buffer Full (Received Data Ready) and Reception Timeout
+Interrupts.</ipxact:description>
                 <ipxact:bitOffset>0</ipxact:bitOffset>
                 <ipxact:resets>
                   <ipxact:reset>
