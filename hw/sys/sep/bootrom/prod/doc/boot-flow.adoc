@@ -135,7 +135,7 @@ the failure verdict, and enters a non-returning `wfi` loop.
 A trap takes a separate path that records nothing in `bl0_state`.
 `trap_handler_c()` first writes the `ERROR` status `SEP_MSG_GENERAL_EXCEPTION`
 to `cold_scratch[1]`, then reports the trap CSRs on the debug console and
-writes the failure verdict. For a trap after the C runtime init it offers that
-status once to the status ring, and it then writes the status to
+writes the failure verdict. For a trap after the C runtime init it then offers
+that status once to the status ring. It then writes the status to
 `cold_scratch[1]` again and stops in `wfi`. <<sep-prod-rom-status-errors>>
 describes both trap vectors.

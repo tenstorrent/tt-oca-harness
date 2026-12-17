@@ -4007,7 +4007,7 @@ args = [
 
 [[tests]]
 # CPU-070: a store to the Boot ROM in C code takes a store access fault (cause 7); the handler
-# writes the ERROR status, offers it to a valid status ring, writes FAIL and parks in wfi.
+# writes the ERROR status and FAIL, offers the status to a valid ring, rewrites it, parks in wfi.
 name = "sep_rom_trap_c_fatal_test"
 module = "rom_fw.sep_rom_trap_c_fatal_test"
 target = "rom_boot"

@@ -92,7 +92,7 @@ STATUS_START_PAYLOAD_VALIDATION = 0x8001_0052
 STATUS_PAYLOAD_VALIDATED = 0x0101_0055
 SCRATCH_STATUS = sym("SEP_SCRATCH_WRAP_SCRATCH_COLD_SCRATCH_1__REG_ADDR")
 # ERROR (0x0F) SEP_MSG_GENERAL_EXCEPTION (0x0028, hw/sys/sep/doc/gen/status_values.adoc) of BL0
-# (1), encoded type << 24 | stage << 16 | code: the status SEP-ROM-CPU-070 has a trap write.
+# (SEP_STATUS_ID 1) through rom.adoc's STATUS_ENCODE: the status SEP-ROM-CPU-070 has a trap write.
 STATUS_TRAP_ERROR = 0x0F01_0028
 BOOT_GATE_EXPECT = 0xF
 GATES = ("manifest", "crypto", "hash", "fuselock")

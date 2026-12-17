@@ -3359,7 +3359,7 @@ denotes a following 16-bit payload word.
 [frame=ends]
 |===
 |*Stage* |*Progress codes (scratch and/or ring)* |*Failure codes*
-|vector.S entry |`BOOTROM_START` (DEBUG, scratch-only) |trap → `GENERAL_EXCEPTION` (ERROR) on `cold_scratch[1]`, then `cold_scratch[0]` FAIL; after the C runtime init `trap_vector` also offers it once to the ring and writes it to `cold_scratch[1]` again, then `wfi`
+|vector.S entry |`BOOTROM_START` (DEBUG, scratch-only) |trap → `GENERAL_EXCEPTION` (ERROR) on `cold_scratch[1]`, then `cold_scratch[0]` FAIL; after the C runtime init `trap_vector` also offers it once to the ring; it is then written to `cold_scratch[1]` again, then `wfi`
 |PMP programmed |`BOOTROM_PRESTART_DONE` (DEBUG) |—
 |runtime init |`RUNTIME_INIT_OK` (DEBUG, from stub; re-reported in [S04]) |`ROM_ERR_RUNTIME_INIT_FAILED`
 |[S04] main entry |`BOOTROM_START_MAIN` (DEBUG) |—

@@ -80,8 +80,9 @@ static volatile uint32_t g_trap_ring_offered;
 
 // C trap handler called from vector.S trap_vector (SEP-ROM-CPU-070). The ERROR status
 // SEP_MSG_GENERAL_EXCEPTION goes to cold_scratch[1] first, then the CSR report and the FAIL
-// verdict; after the runtime init the status is offered once to the status ring, then written to
-// cold_scratch[1] again, so it is the last status word, and the handler parks in wfi.
+// verdict; after the runtime init the status is also offered once to the status ring. The status
+// is then written to cold_scratch[1] again, so it is the last status word, and the handler parks
+// in wfi.
 __attribute__((noreturn)) void trap_handler_c(uint32_t mcause, uint32_t mepc, uint32_t mtval,
                                               uint32_t mstatus) {
     const uint32_t trap_status = STATUS_ENCODE(STATUS_TYPE_ERROR, SEP_MSG_GENERAL_EXCEPTION);
