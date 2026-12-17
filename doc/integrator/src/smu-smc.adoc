@@ -748,9 +748,9 @@ Reference Manual.
 `uart_interrupt_o`, `i2c_interrupt_o` and `i3c_interrupt_o` are on the
 peripheral clock. Each bit is combinational from the instance's interrupt
 flops and can glitch, so synchronize it at the consumer. Each line also reaches
-the SMC PLIC; SMC firmware leaves that PLIC source disabled when another CPU
-owns the instance. While the instance's peripheral clock gate is closed, its
-line holds its last level.
+the SMC PLIC; when another CPU owns the instance, keep that PLIC source disabled
+in SMC firmware. While the instance's peripheral clock gate is closed, its line
+holds its last level.
 
 == Telemetry and Debug Integration
 
