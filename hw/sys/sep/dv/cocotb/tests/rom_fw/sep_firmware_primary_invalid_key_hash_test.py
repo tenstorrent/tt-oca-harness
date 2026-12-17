@@ -90,7 +90,7 @@ class sep_firmware_primary_invalid_key_hash_test(sep_rom_ot_dma_boot_test):
         lc = image.lc_raw()
         sboot_dis = image.field_int("SBOOT_DIS") & SBOOT_DIS_MASK
         bl1_ver = image.field_int("BL1_VERSION")
-        revoke = image.field_int("CHIPLET_PUBK_REVOKE")
+        revoke = image.field_int("PUBK_REVOKE")
         assert lc == 0x1, (
             f"LC_STATE raw is 0x{lc:x}, expected 0x1 (PROD): secure boot must be "
             f"enforced or the key-hash bind is never reached"
@@ -107,7 +107,7 @@ class sep_firmware_primary_invalid_key_hash_test(sep_rom_ot_dma_boot_test):
             f"keeps this verdict attributable to the check under test"
         )
         assert revoke == 0, (
-            f"CHIPLET_PUBK_REVOKE is 0x{revoke:x}, expected 0: revocation runs "
+            f"PUBK_REVOKE is 0x{revoke:x}, expected 0: revocation runs "
             f"after the hash bind, so a set bit could refuse a primary that wrongly "
             f"passed the bind, and the backup must be able to use slot 0"
         )

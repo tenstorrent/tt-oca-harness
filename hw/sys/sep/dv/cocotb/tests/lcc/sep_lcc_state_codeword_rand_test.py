@@ -75,8 +75,8 @@ Requirements; ``doc/integrator/src/smu-sep.adoc``, ``dbg_disable_o`` polarity):
                     under ``jtag_filter_lc_sigint_inject_i``, a JTAG read of a shadow
                     word and of ``EFUSE_PROGRAM_CTRL``, a JTAG write to ``SIP_DIS`` and
                     a JTAG write to ``EFUSE_READ_REQ_TIMEOUT`` answer SLVERR and
-                    change nothing at the frontdoor (``hw/ip/efuse/doc/architecture.adoc:330``:
-                    a decode integrity error is a restricted state, ``:355-357``: a SEP
+                    change nothing at the frontdoor (``hw/ip/efuse/doc/architecture.adoc:357``:
+                    a decode integrity error is a restricted state, ``:378-380``: a SEP
                     JTAG access outside the MMR space in a restricted state is blocked
                     with an SLVERR response); the token word
                     writes, the token word read, the go and the match read answer
@@ -90,13 +90,19 @@ Requirements; ``doc/integrator/src/smu-sep.adoc``, ``dbg_disable_o`` polarity):
                     ``RMA_SIP_TOKEN_I`` word answers OKAY with the seeded value the
                     leaf wrote to it over the CPU-LSU port before the reads (``sw =
                     rw``, ``hw/ip/efuse/regs/efuse_mmr.rdl:11-18``; the field has no
-                    reset value). Control: the epoch without
-                    the inject shows the probe at 0; in PROD and RMA_SIP (nibbles 0001,
-                    0010, 0011) its shadow and ``EFUSE_PROGRAM_CTRL`` reads answer
-                    SLVERR and its token read OKAY
-                    (``hw/sys/sep/doc/otp_fuse_controller.adoc:160-167``). No text
-                    states the JTAG policy of RMA_CHIPLET and PROD_END, so in those
-                    states the control responses are logged (``OBS-JTAG-SIGINT-OPEN``).
+                    reset value). Control (``CTRL-JTAG-SIGINT-CONTROL``): the epoch
+                    without the inject shows the probe at 0.
+  CHK-JTAG-LC-POLICY  the read part of leg C, the epoch without the inject: the
+                    shadow read, the ``EFUSE_PROGRAM_CTRL`` read and the token read
+                    answer as the lifecycle state of n requires. JTAG reaches only the
+                    token block in every LC_STATE except TEST_DEV and RMA_CHIPLET
+                    (``hw/sys/sep/doc/otp_fuse_controller.adoc:157-168``), so in PROD,
+                    RMA_SIP and PROD_END (nibbles 0001, 0010, 0011, 1000) the two
+                    reads answer SLVERR and the token read OKAY; in RMA_CHIPLET
+                    (0110, 0111) all three answer OKAY (the image sets no read lock,
+                    ``otp_fuse_controller.adoc``, Shadow Register and JTAG Access
+                    Control). In RMA_CHIPLET this is the positive probe of the SLVERR
+                    under the inject.
 
 Nothing is graded after an inject input falls: the specification states no release
 of ``sep_ras_o.lc_sigint_err``. After the first epoch of the walk the leaf logs
@@ -134,6 +140,7 @@ from env.sep_efuse_plan import (
     TOKEN_OTHER,
     TOKEN_ZERO,
     feat_ctrl_profile,
+    jtag_restricted,
     plan,
     shadow_addr,
     token_words,
@@ -177,10 +184,6 @@ GATED_DBG = tuple(k for k, v in dbg_disable_expected(0).items() if v == 1)
 FUSE_PORTS = {"sep": "sep_fuse_dft_disable_o", "smc": "smc_fuse_dft_disable_o"}
 _WALK_SALT = 0x5349_4749_4E54_5741
 _READS_SALT = 0x4A54_4147_5245_4144
-# Nibbles of the restricted states PROD (0001) and RMA_SIP (001X): the JTAG port
-# reaches only the token block (hw/sys/sep/doc/otp_fuse_controller.adoc:160-167,
-# hw/sys/sep/doc/lifecycle_controller.adoc:119,133).
-RESTRICTED_NIBBLES = (0b0001, 0b0010, 0b0011)
 NIBBLE_CONTROL = 0b0111
 OKAY = 0
 # Bounds (clocks or reads). A timeout fails the check the wait feeds.
@@ -891,7 +894,7 @@ class sep_lcc_state_codeword_rand_test(sep_base_test):
         shadow = SHADOW_BASE + 4 * word
         token = TOKEN_ARRAY_ADDR[CH_SIP][k]
         token_value = rng.getrandbits(32)
-        restricted = n in RESTRICTED_NIBBLES
+        restricted = jtag_restricted(n)
         self.chk.info(
             "JTAG-SIGINT-READS",
             n=f"0x{n:x}",
@@ -907,27 +910,19 @@ class sep_lcc_state_codeword_rand_test(sep_base_test):
         r_sh, _ = await self._jtag(write=False, addr=shadow)
         r_pg, _ = await self._jtag(write=False, addr=PROGRAM_CTRL_ADDR)
         r_tk, _ = await self._jtag(write=False, addr=token)
-        resps = (r_sh, r_pg, r_tk)
-        ctl_ok = self.chk.ctrl(
-            "JTAG-SIGINT-CONTROL",
-            probe0 == 0 and (not restricted or resps == (RESP_SLVERR, RESP_SLVERR, OKAY)),
+        exp = (RESP_SLVERR, RESP_SLVERR, OKAY) if restricted else (OKAY, OKAY, OKAY)
+        ctl_ok = self.chk.ctrl("JTAG-SIGINT-CONTROL", probe0 == 0, n=f"0x{n:x}", filter_err=probe0)
+        policy_ok = self.chk.ok(
+            "JTAG-LC-POLICY",
+            (r_sh, r_pg, r_tk) == exp,
             n=f"0x{n:x}",
             restricted=int(restricted),
-            filter_err=probe0,
             shadow_word=word,
             resp_shadow=r_sh,
             resp_program_ctrl=r_pg,
             resp_token=r_tk,
-            exp=f"{RESP_SLVERR},{RESP_SLVERR},{OKAY}" if restricted else "not_graded",
+            exp=",".join(str(r) for r in exp),
         )
-        if not restricted:
-            self.chk.obs(
-                "JTAG-SIGINT-OPEN",
-                n=f"0x{n:x}",
-                resp_shadow=r_sh,
-                resp_program_ctrl=r_pg,
-                resp_token=r_tk,
-            )
 
         # Injection epoch.
         open_graded_window(TEST, self.logger)
@@ -946,9 +941,14 @@ class sep_lcc_state_codeword_rand_test(sep_base_test):
             ("ifctl", PROGRAM_CTRL_ADDR, RESP_SLVERR, None),
             ("token_word", token, OKAY, token_value),
         )
+        # In RMA_CHIPLET the no-inject responses are the positive probe of the SLVERR below.
+        probe_ok = restricted or policy_ok
         for tgt, addr, want, want_data in reads:
             resp, data = await self._jtag(write=False, addr=addr)
             err = bit(self, "jtag_filter_lc_sigint_err_probe_o")
+            if not probe_ok:
+                self.chk.blocked("JTAG-SIGINT", "lc_policy_probe_failed")
+                continue
             self.chk.ok(
                 "JTAG-SIGINT",
                 ctl_ok and err == 1 and resp == want and (want_data is None or data == want_data),
@@ -982,6 +982,8 @@ class sep_lcc_state_codeword_rand_test(sep_base_test):
         if p.setup_fail:
             raise AssertionError(f"SETUP FAIL seed={seed} reason={p.setup_fail}")
         leg_c = bool(p.leg["leg_c"])
+        if not leg_c:
+            self.required_evidence = (*self.required_evidence, "CHK-JTAG-LC-POLICY")
         self.logger.info(
             "INFO-EVIDENCE-PLAN seed=%d required=%s", seed, ",".join(self.required_evidence)
         )

@@ -124,6 +124,7 @@ checkers. Toggle and FSM coverage are not collected.
 |JTAG2AXI decode and isolation |`cg_j2a_isolation` |`dtp_j2a_fcov`
 |JTAG2AXI Run-Test/Idle across clock ratios |`cg_j2a_idle` |`dtp_j2a_fcov`
 |JTAG2AXI TCK to `clk_i` ratio |`cg_j2a_ratio` |`dtp_j2a_fcov`
+|JTAG2AXI `clk_i` stopped |`cg_j2a_clk_stop` |`dtp_j2a_fcov`
 |Cross-trigger CTP |`cg_ctp`, `cg_ctp_p2p`, `cg_ctp_reset`, `cg_ctp_wire_or_rx` |`dtp_xtrig_fcov`
 |Cross-trigger internal lanes |`cg_int_lane`, `cg_int_toggle` |`dtp_xtrig_fcov`
 |Cross-trigger CTM |`cg_ctm`, `cg_ctm_route`, `cg_ctm_fanout` |`dtp_xtrig_fcov`
@@ -614,10 +615,12 @@ capture on TCK.
 `dtp_jtag2axi_backpressure_test` reaches every `cp_aw_stall`, `cp_w_stall`,
 `cp_ar_stall`, `cp_b_delay`, `cp_r_delay`, and `cp_w_order` bin in every pass.
 Its first pass reaches every `cp_sbcs_race` bin: on each bridge it holds a
-write's response through two `sbcs` reads. It releases the first on the last
-`clk_i` edge before the read leaves Update-DR, so the write completes after
-the update and before the Debug Module reads `sbcs`, and the second
-`DTP_DMI_SETTLE_TCK` TCK cycles after the update, so it completes after.
+write's response through two `sbcs` reads. It releases the first in the two
+TCK cycles before the read leaves Update-DR, on the last `clk_i` edge there if
+a `clk_i` cycle fits, so the write completes after the update and before the
+Debug Module reads `sbcs`, and the second at the settle bound after the
+update, `DTP_DMI_SETTLE_TCK` TCK cycles times the bench's clock factor, so it
+completes after.
 
 ==== `cg_j2a_dbg_disable`
 
@@ -734,20 +737,22 @@ in progress or complete.
 [cols=",",options="header",]
 |===
 |Coverpoint |Bins
-|`cp_probe` |One bin per bridge, probe, distance band, and outcome. The probe is the first DMI capture after a read or the first DMI update after a read or write. The bands are at most 6 TCK cycles from the operation's Update-DR, 7 to 23, and 24 or more, the bench's `DTP_DMI_BUSY_TCK` and `DTP_DMI_SETTLE_TCK`. The outcomes are in progress at most 6 cycles away, in progress or complete from 7 to 23, and complete from 24 on; the other two combinations break a bound `CHK-J2A-IDLE` judges and are ignored
+|`cp_probe` |One bin per bridge, probe, distance band, and outcome. The probe is the first DMI capture after a read or the first DMI update after a read or write. The bands are at most 6 TCK cycles from the operation's Update-DR, from 7 TCK cycles to below the settle bound, and the settle bound or more. The bound of the first band is the bench's `DTP_DMI_BUSY_TCK`. The settle bound is the bench's `DTP_DMI_SETTLE_TCK` times the clock factor: 1 when `clk_i` is faster than TCK, and otherwise the `clk_i` periods per TCK period, rounded up, from the measured periods. The outcomes are in progress at most 6 cycles away, in progress or complete between the bounds, and complete from the settle bound on with `clk_i` running. The other two combinations break a bound `CHK-J2A-IDLE` judges or come from a stopped `clk_i`, and are ignored
 |===
 
 `dtp_j2a_fcov` takes each bridge's DMI capture and update strobes, the
 status its capture presented and its DMI state machine's busy from its
 `jtag_dmi2axi`, and samples on TCK. A read or write update the bridge
 accepts, with status 0 captured and the state machine idle, starts a count of
-TCK edges. The first DMI capture after a read and the first DMI update after
-a read or write are sampled with that count and the state machine's busy.
+TCK edges, which saturates at 255. The first DMI capture after a read and the
+first DMI update after a read or write are sampled with that count and the
+state machine's busy. The TCK and `clk_i` periods are measured as for
+`cg_j2a_ratio`.
 `dtp_jtag2axi_clock_ratio_test` reaches every bin on every bridge: those at
-most 6 cycles away and from 24 on in every pass, and from 7 to 23 the
-operation in progress in its passes at the lower ratios and complete in its
-passes at the higher ones. Every other JTAG2AXI test reaches the bins from 24
-on for the bridges it accesses.
+most 6 cycles away and from the settle bound on in every pass, and between
+the bounds the operation in progress in its passes at the lower ratios and
+complete in its passes at the higher ones. Every other JTAG2AXI test reaches
+the bins from the settle bound on for the bridges it accesses.
 
 ==== `cg_j2a_ratio`
 
@@ -757,7 +762,7 @@ DMI reads and writes each JTAG2AXI bridge carries out.
 [cols=",",options="header",]
 |===
 |Coverpoint |Bins
-|`cp_ratio` |One bin per bridge, op, and ratio band: up to 1.25, above 1.25 to 3, above 3 to 12, and above 12, the bands of `dtp_jtag2axi_clock_ratio_test`; each bridge has a read and a write in each band
+|`cp_ratio` |One bin per bridge, op, and ratio band. In four bands `clk_i` is the faster clock, with the TCK period over the `clk_i` period from 1 up to 1.25, above 1.25 to 3, above 3 to 12, and above 12. In two bands `clk_i` is the slower clock, with the `clk_i` period over the TCK period above 1 to 3 and above 3. The six bands are those of `dtp_jtag2axi_clock_ratio_test`, and each bridge has a read and a write in each band
 |===
 
 `dtp_j2a_fcov` takes each bridge's DMI update strobe, update value, and the
@@ -766,12 +771,36 @@ edge that leaves Update-DR, for a read or write whose own scan captured status
 0, as `cg_j2a_dm_access` does. The TCK and `clk_i` periods are each measured
 between that clock's last two rising edges, so a retimed `clk_i` is measured
 exactly from its second edge on.
-`dtp_jtag2axi_clock_ratio_test` reaches every bin of the bands up to 12 on
-every bridge in every pass that retimes `clk_i` into them, and the bins above 12
-in its pass for that band when the run's TCK period is above 120 ns. A shorter
-TCK period cannot reach a ratio above 12 with `clk_i` at 10 ns or slower, and
-the bins above 12 then come from the other JTAG2AXI tests, which run at their
-drawn ratios of 1 to 100.
+`dtp_jtag2axi_clock_ratio_test` reaches the bins of a band on every bridge in
+the pass that retimes `clk_i` into that band. It reaches the bands up to 12
+and the two bands with `clk_i` slower in every run. It reaches the bins above
+12 when the run's TCK period is above 120 ns, because `clk_i` is never faster
+than 10 ns. With a shorter TCK period, the bins above 12 come from the other
+JTAG2AXI tests. These tests run at their drawn clocks, with a TCK period of
+0.2 to 100 `clk_i` periods.
+
+==== `cg_j2a_clk_stop`
+
+*Description*: Covers each JTAG2AXI bridge with `clk_i` stopped and TCK
+running. It samples a stop that finds a DMI operation in progress, and a DMI
+read or write that starts with `clk_i` stopped. It also samples a bridge reset
+released with `clk_i` stopped.
+
+[cols=",",options="header",]
+|===
+|Coverpoint |Bins
+|`cp_stop` |One bin per bridge, kind, and value. The kinds are a stop of `clk_i` with the bridge's DMI state machine busy, with the op of the last read or write the bridge accepted; a DMI read or write update the bridge accepts with `clk_i` stopped, with its op; and a release of the bridge's `clk_i`-side reset after its TCK-side reset was released with `clk_i` stopped, with whether `clk_i` was already stopped when the bridge reset was asserted
+|===
+
+`dtp_j2a_fcov` takes the bench's `clk_stop` from `dtp_tb_if`. From each
+bridge's `jtag_dmi2axi` it takes the DMI strobes, the captured status, and the
+state machine busy, and from its `tdr2axi` the two synchronized resets. It
+samples a stop at the rise of `clk_stop`, an update on TCK, and a release at
+the rise of the `clk_i`-side reset. `dtp_jtag2axi_clock_stop_test` reaches
+each bin through the seeded choices of its passes. Its operation case seeds,
+on each bridge, the read or write and the stop before or after the update.
+Its reset release case seeds the order of the reset and the stop, and
+releases every bridge.
 
 ==== `cg_ctp`
 
@@ -1272,11 +1301,12 @@ of the design holds it.
 `cov/config/vcs/dtp_waivers.el` is the URG exclusion list of the points the
 bench reaches by no stimulus the DTP's interface contract allows. Each is a
 DTP input, a bench checker rule, an assertion, a point the cross-trigger
-network's register map and crossbar flow control rule out, or a point of a
+network's register map and crossbar flow control rule out, a point of a
 JTAG2AXI bridge that its one access in flight and the AXI rules its
-subordinates keep rule out, none of which the formal unreachability analysis
-proves, and the `ANNOTATION` before each entry states the fact that rules it
-out:
+subordinates keep rule out, or a bridge point that a tied port or the Debug
+Module's DMI responses hold fixed. The formal unreachability analysis proves
+none of them, and the `ANNOTATION` before each entry states the fact that rules
+it out:
 
 [cols=",",options="header",]
 |===
@@ -1301,6 +1331,9 @@ out:
 |A request the SMC bridge's demux sees refused: its AW and AR locks and the second slots of its request spill registers, with the readies they keep high |The bridge holds one access in flight, so the demux forwards each request as it arrives and the cut or the error subordinate takes it
 |The SMC bridge demux's open-W counter, and its error subordinate's W FIFO holding an AW |The bridge raises a write's AW and W together, and the demux forwards the W in the AW's cycle
 |An R without `last` in the SMC bridge's demux |The bridge issues every read with ARLEN 0, and an AXI subordinate answers such a read with one beat
+|The AW ready toggles inside the OTP bridges, a branch, a line and a condition of the SMC bridge demux's AR ID counter, and a condition of its R arbiter |The AXI subordinate of each bridge answers a request only after it, with the request's ID, and holds its response until the handshake (ARM IHI 0022 A3.1.2, A3.2.1, A3.3.1, A3.4.1 and A5.3); no access reaches these points under those rules
+|`no_valid_i_during_clear_i` of the DMI request and response crossings in every bridge |The bridge ties the crossings' `src_clear_i` low, and `src_clear_i` is the assertion's antecedent
+|The DMI_OP_FAILED to DMI_NO_ERROR arc of `error_q` in every bridge's DMI TDR bridge |Only a DTM_ERR response enters DMI_OP_FAILED, and the Debug Module answers every DMI request with DTM_SUCCESS or DTM_BUSY
 |===
 
 The entries carry the checksums `urg -dump full_exclusions` reports for each
@@ -1326,6 +1359,7 @@ review.
 |`jtag2axi` group |`cg_jtag_instruction` `cp_opcode` `op[27]` to `op[32]` and `cp_category` `jtag2axi`, `cg_j2a_dbg_disable` `cp_access` port bins, `cg_j2a_ratio` `cp_ratio` bins above 12
 |`dtp_jtag2axi_dmi_status_test` |`cg_j2a_dmi_status` `x_update` and `x_dmireset`
 |`dtp_jtag2axi_dm_regs_test` |`cg_j2a_dm_access` `x_access`, `x_sbcs_ro`, and `cp_wide`
+|`dtp_jtag2axi_dm_csr_sweep_test` |No covergroup; the code coverage of each bridge's Debug Module registers. A coverage run of `all` does not reach `sbcs` bits 28:23 or the `sbdata1` storage of the bridges with 32-bit data: only the held-out reproducers write them
 |`dtp_jtag2axi_sba_sizes_test` |`cg_j2a_sba_access` `x_lane`, `x_autoinc`, and `cp_carry`
 |`dtp_jtag2axi_sba_errors_test` |`cg_j2a_sba_error` `cp_code`, `cp_bus`, `cp_size`, `cp_held`, and `cp_autoinc`
 |`dtp_jtag2axi_backpressure_test` |`cg_j2a_axi_timing` `cp_aw_stall`, `cp_w_stall`, `cp_ar_stall`, `cp_b_delay`, `cp_r_delay`, `cp_w_order`, and `cp_sbcs_race`
@@ -1334,6 +1368,7 @@ review.
 |`dtp_jtag2axi_reset_test` |`cg_j2a_reset` `cp_tap`, `cp_bridge`, `cp_unreleased`, `cp_scan`, `cp_armed`, `cp_tck_stopped`, and `cp_test_mode`
 |`dtp_jtag2axi_isolation_test` |`cg_j2a_isolation` `cp_length` and `cp_disturb`
 |`dtp_jtag2axi_clock_ratio_test` |`cg_j2a_idle` `cp_probe`, `cg_j2a_ratio` `cp_ratio`
+|`dtp_jtag2axi_clock_stop_test` |`cg_j2a_clk_stop` `cp_stop`
 |STAP / 3DCR scenarios |`cg_stap_3dcr`, `cg_stap_chain`, `cg_3dcr_hold`, `cg_dbg_disable_scan`
 |iJTAG scenarios |`cg_ijtag_sib`, `cg_dbg_disable_scan`, `cg_instruction_gate` SELECT_IJTAG bins
 |`dtp_scan_dbg_disable_matrix_test` |`DtpDbgDisableFcov` scan-side cells (8 fields); `cg_dbg_disable_scan`, `cg_instruction_gate` SELECT_IJTAG bins

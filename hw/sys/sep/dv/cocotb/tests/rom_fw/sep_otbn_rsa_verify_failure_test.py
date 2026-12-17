@@ -155,9 +155,9 @@ class sep_otbn_rsa_verify_failure_test(sep_backup_manifest_fail_base):
             f"manifest when the device carries no security flags, and that is what "
             f"keeps this verdict attributable to the check under test"
         )
-        revoke = image.field_int("CHIPLET_PUBK_REVOKE")
+        revoke = image.field_int("PUBK_REVOKE")
         assert revoke == 0, (
-            f"CHIPLET_PUBK_REVOKE is 0x{revoke:x}, expected 0: revocation runs "
+            f"PUBK_REVOKE is 0x{revoke:x}, expected 0: revocation runs "
             f"before the signature check, and ROM slot 0 "
             f"must stay usable or the rejection is attributable to revocation"
         )

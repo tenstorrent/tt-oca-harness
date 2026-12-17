@@ -59,7 +59,7 @@ ocah-synth-yosys: ${PDK_SENTINEL}
 	@sed -i '1i +incdir+$(OCAH_YOSYS_ASSERT_INCDIR)' $(OCAH_SYNTH_FLIST)
 	$(call ocah_require_host_tool,yosys,./scripts/docker-run.sh run-here make ocah-synth-yosys)
 	$(call ocah_require_host_tool,slang,./scripts/docker-run.sh run-here make ocah-synth-yosys)
-	PDK=$(TECH) PDK_ROOT=$(PDK_ROOT) PROJ_NAME=$(FLOW_DESIGN) TOP_DESIGN=$(FLOW_DESIGN) SV_FLIST=$(OCAH_SYNTH_FLIST) OUT_DIR=$(OCAH_SYNTH_DIR) TIMESCALE=$(OCAH_FLOW_TIMESCALE) OCAH_YOSYS_SYNTH_TCL=$(OCAH_YOSYS_SYNTH_TCL) $(OCAH_YOSYS_RUN)
+	PDK=$(TECH) PDK_ROOT=$(PDK_ROOT) PROJ_NAME=$(FLOW_DESIGN) TOP_DESIGN=$(FLOW_DESIGN) TOP_PARAMS='$(ocah_flow_top_param_flags)' SV_FLIST=$(OCAH_SYNTH_FLIST) OUT_DIR=$(OCAH_SYNTH_DIR) TIMESCALE=$(OCAH_FLOW_TIMESCALE) OCAH_YOSYS_SYNTH_TCL=$(OCAH_YOSYS_SYNTH_TCL) $(OCAH_YOSYS_RUN)
 
 endif
 

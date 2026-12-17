@@ -902,6 +902,7 @@ module smu #(
       .SRAM_READ_FLOP_STAGES     (CFG.SEP_SRAM_READ_FLOP_STAGES),
       .BOOT_ROM_READ_FLOP_STAGES (CFG.SEP_BOOT_ROM_READ_FLOP_STAGES),
       .SEP_SEC_DISABLE_TOKEN  (CFG.SEP_SEC_DISABLE_TOKEN),
+      .SEP_SEC_DISABLE_TOKEN_INSECURE_OK (CFG.SEP_SEC_DISABLE_TOKEN_INSECURE_OK),
       .EXT_TRNG_NUM_AXIS      (CFG.EXT_TRNG_NUM_AXIS),
       .EFUSE_SHIM_SIZE        (CFG.SEP_EFUSE_SHIM_SIZE)
     ) u_sep (
@@ -1411,7 +1412,7 @@ module smu #(
   `OCAH_ASSERT_STATIC(
       SmcEfuseShimSize_A,
       CFG.SMC_EFUSE_SHIM_SIZE != 0 &&
-      CFG.SMC_EFUSE_SHIM_SIZE < smc_pkg::SmcExternalWindowSize,
+      CFG.SMC_EFUSE_SHIM_SIZE < 32'(smc_top_window_pkg::SMC_TOP_SMC_EXTERNAL_WINDOW_SIZE),
       "CFG.SMC_EFUSE_SHIM_SIZE must be non-zero and smaller than the smc_external window")
 
   `OCAH_ASSERT_STATIC(

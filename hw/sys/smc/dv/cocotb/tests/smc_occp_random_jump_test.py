@@ -26,7 +26,7 @@ from smc_occp_dual_defs import (
     CPU_RESET_VECTOR_ROM,
     CTRL_TARGET_READY_PAD,
     OCCP_SRAM_BASE,
-    OCCP_SRAM_UPPER,
+    OCCP_TARGET_UPPER,
     SCRATCH_JUMP_BASE,
     SCRATCH_JUMP_ENTRY_OFFSET,
     SCRATCH_PASS_FAIL,
@@ -75,10 +75,10 @@ async def smc_occp_random_jump_test(harness: SmcDualHarness) -> None:
     assert payload_bytes, f"{payload_bin} is empty; there would be nothing to jump into"
     entry_offset = payload_entry_offset(payload_sym)
 
-    highest = OCCP_SRAM_UPPER - len(payload_bytes)
+    highest = OCCP_TARGET_UPPER - len(payload_bytes)
     assert highest > OCCP_SRAM_BASE, (
         f"payload of {len(payload_bytes)} bytes does not fit in the OCCP window "
-        f"[{OCCP_SRAM_BASE:#010x}, {OCCP_SRAM_UPPER:#010x})"
+        f"[{OCCP_SRAM_BASE:#010x}, {OCCP_TARGET_UPPER:#010x})"
     )
     payload_addr = rng.randrange(OCCP_SRAM_BASE, highest) & ~0x7
 

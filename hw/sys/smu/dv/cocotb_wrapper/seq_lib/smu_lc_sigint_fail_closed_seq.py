@@ -21,11 +21,11 @@ Then the bit, the rail and the hold (the ``clk_smu_i`` cycles the inject stays h
 operations) of the drawn window are drawn from the seed. Under an n-rail flip the p rails keep
 the TEST_DEV state, which admits every access below, so a refusal can come only from the
 integrity error; under a p-rail flip the decoded nibble moves as well and is logged. Against the
-eFuse JTAG permissions of ``hw/ip/efuse/doc/architecture.adoc``: bit 0 gives PROD and bit 1
-RMA_SIP_0 (0x2, RMA_SOP there), which still admit the JTAG_PUBLIC_IDENTITY read, so that refusal
-is the integrity error's; bit 2 gives 0x4, a nibble outside the state table, and bit 3 PROD_END,
-both under "Other States", which allows all three accesses, so all three refusals are the
-integrity error's.
+eFuse JTAG permissions of ``hw/ip/efuse/doc/architecture.adoc``, which leave JTAG unrestricted
+only in TEST_DEV and RMA_CHIPLET: bit 0 gives PROD, bit 1 RMA_SIP_0 (0x2), bit 2 0x4, a nibble
+outside the state table, and bit 3 PROD_END. Each of the four is a restricted state that
+refuses the SPARE[0] read and write on its own and still admits the JTAG_PUBLIC_IDENTITY read,
+so under a p-rail flip the refusal of that read is the integrity error's.
 
 S1, legal pair: ``lc_sigint_err_o`` is 0 and ``lc_state_o`` carries the TEST_DEV word; an SMC
     OTP write of MAP SPARE[0], its readback and a read of JTAG_PUBLIC_IDENTITY word 0 return

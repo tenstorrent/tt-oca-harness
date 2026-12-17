@@ -6,8 +6,9 @@ OCAH provenance: ``sep_cpu_ifu_lsu_alias_remap_matrix_test`` checks IFU and
 LSU local-alias remapping.
 
 The test boots VeeR EL2 with the cpu_alias_remap firmware. The firmware programs the CPU-side
-alias window base (SEP_LOCAL_BASE_ADDR = 0xD000_0000, its reset value) and checks the LSU and
-IFU remap in hw/sys/sep/rtl/sep_cpu.sv (axi_window_remap): 0xD000_xxxx maps to SEP SRAM at
+alias window base (SEP_LOCAL_BASE_ADDR = 0xD000_0000, its reset value) with bits [11:0] set in
+every write, so each check runs under a base the register rounds down to 4 KiB, and checks the
+LSU and IFU remap in hw/sys/sep/rtl/sep_cpu.sv (axi_window_remap): 0xD000_xxxx maps to SEP SRAM at
 0x1000_xxxx and accesses outside the window pass through. At its reset base the window spans
 768 MiB and ends at 0xFFFF_FFFF (memory_map.adoc, SEP Local Alias); it is positioned by the base
 CSR only, and REGION_SIZE does not size it. The IFU check fetches and executes an instruction through the alias.
@@ -40,46 +41,47 @@ ecall; it prints one ``UMODE-LEG`` console record.
   sep-cpu-axprot-table: the value does not follow the privilege mode), at
   least one beat per channel.
 
-Unaligned window base. Any SEP_LOCAL_BASE_ADDR from 0xD000_0000 to
-0xFFFF_FFFF is legal and needs no alignment, and an address X in the window
-reaches X - (base - 0x1000_0000) (hw/sys/sep/doc/cpu.adoc:50-52,59-63). The
-firmware prints one record per leg (fw cpu_alias_remap_test.c header):
+Moved window base. Any SEP_LOCAL_BASE_ADDR from 0xD000_0000 to 0xFFFF_FFFF
+is legal, the base is a multiple of 4 KiB (bits [11:0] read as zero and ignore
+writes, ``sep_cpu_ctrl.rdl`` SEP_LOCAL_BASE_ADDR), and an address X in the
+window reaches X - (base - 0x1000_0000) with base the value the register
+holds (hw/sys/sep/doc/cpu.adoc:50-52,59-63). Each leg writes a base with low
+bits set; held(b) is the written b with bits [11:0] cleared. The firmware
+prints one record per leg (fw cpu_alias_remap_test.c header):
 
 * CHK-UBASE-CSR: the firmware writes the legal base bp = 0xD0FF_FFFF and reads
-  back bp (hw/sys/sep/regs/blocks/sep_cpu_ctrl/sep_cpu_ctrl.rdl:184-196, sw=rw,
-  bits 31:0 used).
+  back held(bp) = 0xD0FF_F000.
 * CHK-IFU-UBASE: the CPU calls alias x0 = s0 + 0xC000_0000 with the reset base
-  b0 and alias x1 = s1 + 0xC000_0000 with base b1 = b0 + 1. The first PR-IFU
-  read inside one 8-byte bus word of s0 and of s1 (cpu.adoc:48: 64-bit data),
-  between the console record before UBASE-IFU and the UBASE-IFU record, are a0
-  and a1, and a1 - a0 equals (s1 - s0) - (b1 - b0): the two calls fetch
-  the same code at a shift of s1 - s0, so only the base moves the address.
+  b0, then writes b1 = b0 + 4 KiB + 1 and calls alias x1 = x0 + (s1 - s0) +
+  4 KiB. The first PR-IFU read inside one 8-byte bus word of s0 and of s1
+  (cpu.adoc:48: 64-bit data), between the console record before UBASE-IFU and
+  the UBASE-IFU record, are a0 and a1, and a1 - a0 equals
+  (x1 - x0) - (held(b1) - b0). The base register reads held(b1) before the
+  call, and the call returns 10 with no trap. A register that keeps bit 0
+  moves the fetch off its word; one that drops the write fetches 4 KiB above
+  the sled.
   Control (CTRL-UBASE-SLED): the call at b0 returns 10, the value the sled at s0
-  loads (``c.li a0, 10``). The return of the b1 call is logged
-  (OBS-UBASE-IFU-RET): the remapped read starts 7 bytes into an 8-byte word,
-  and AMBA AXI leaves the byte lanes below the start address undefined. No
-  text states the response to that read, so the firmware makes the b1 call
-  under its trap handler; the line also logs the traps the call took, the last
-  mcause, the base register read back before and after the call (UBASE-IFU-B1
-  record) and the RRESP of the first PR-IFU R beat on the ID of a1. OBS-UBASE-IFU-AR logs every PR-IFU read of the leg with its
-  address, ID, the RRESP of its first R beat and its time.
-* CHK-DMA-UBASE: with base b0 + 4 the secure DMA copies 16 bytes from an alias
-  to an SRAM buffer and from SRAM to an alias. Each copy ends DONE without
-  ERROR and every destination word equals its source word, so the alias of
-  phys reaches phys. The destination holds the complement before the copy.
-* CHK-DMA-UBASE1-END: with base b0 + 1 the DMA reads and writes an aligned alias
-  address, so the remapped address is unaligned; the base register reads back
-  b0 + 1 right after its write (sep_cpu_ctrl.rdl:184-196) and each copy ends
-  with DONE or ERROR (STATUS).
+  loads (``c.li a0, 10``), and x1 - x0 - (held(b1) - b0) = s1 - s0, so the
+  call at b1 lands on the sled at s1. OBS-UBASE-IFU-RET logs the return of the
+  b1 call, the traps it took, the last mcause, the base register read back
+  before and after the call (UBASE-IFU-B1 record) and the RRESP of the first
+  PR-IFU R beat on the ID of a1. OBS-UBASE-IFU-AR logs every PR-IFU read of
+  the leg with its address, ID, the RRESP of its first R beat and its time.
+* CHK-DMA-UBASE: with b0 + 4 KiB + 4 written, the secure DMA copies 16 bytes
+  from an alias to an SRAM buffer and from SRAM to an alias. Each copy ends
+  DONE without ERROR and every destination word equals its source word, so
+  the alias of phys at held(base) reaches phys. The destination holds the
+  complement before the copy.
+* CHK-DMA-UBASE1-END: with b0 + 8 KiB + 1 written, the base register reads
+  back held(b0 + 8 KiB + 1) right after its write and each copy ends with
+  DONE or ERROR (STATUS).
 * CHK-DMA-UBASE1: each of those copies ends DONE without ERROR, and the 16
-  destination bytes equal the 16 source bytes at the remapped address phys =
-  x - (b0 + 1 - 0x1000_0000): the window starts at any legal base, needs no
-  alignment and reaches 0x1000_0000 onwards byte for byte, for CPU and secure
-  DMA accesses (sep_cpu_ctrl.rdl:190; cpu.adoc:59-63). The read copy takes its
-  source at the unaligned phys; the write copy puts its destination there.
+  destination bytes equal the 16 source bytes at phys =
+  x - (b0 + 8 KiB - 0x1000_0000), for secure DMA accesses
+  (sep_cpu_ctrl.rdl SEP_LOCAL_BASE_ADDR; cpu.adoc:59-63).
 
 Two entries run this module. ``sep_cpu_ifu_lsu_alias_remap_matrix_test`` runs
-every leg except the DMA legs at bases b0 + 4 and b0 + 1 and grades every
+every leg except the DMA legs at the two moved bases and grades every
 checker but CHK-DMA-UBASE, CHK-DMA-UBASE1-END and CHK-DMA-UBASE1. The
 ``_ubase_dma`` entry (``+sep_alias_leg=ubase_dma``) runs only those DMA legs:
 the leaf patches the firmware leg word (``g_leg``, located by its magic) in
@@ -146,7 +148,7 @@ _DTCM_HEX = os.path.join(_FW_DIR, "cpu_alias_remap_test.dtcm.hex")
 # Firmware leg word (fw cpu_alias_remap_test.c, g_leg): magic, then the leg.
 _LEG_MAGIC = 0xA11A5E1E
 _LEG_UBASE_DMA = 1
-# +sep_alias_leg value that selects the DMA legs at unaligned bases.
+# +sep_alias_leg value that selects the DMA legs at moved bases.
 UBASE_DMA_LEG = "ubase_dma"
 _UBASE_DMA_EVIDENCE = (
     "CHK-DMA-UBASE",
@@ -182,6 +184,17 @@ _BUS_BYTES = 8
 # The value the sled loads: c.li a0, 10 (fw cpu_alias_remap_test.c, INSN_SLED).
 _SLED_RET = 10
 _WORDS = 4
+# SEP_LOCAL_BASE_ADDR is a multiple of 4 KiB (sep_cpu_ctrl.rdl description), taken
+# from the text and not the generated field mask, so a register that keeps bits
+# [11:0] fails.
+_BASE_GRANULE = 0x1000
+
+
+def _held(base: int) -> int:
+    """The SEP_LOCAL_BASE_ADDR value after a write of ``base``."""
+    return base & ~(_BASE_GRANULE - 1)
+
+
 # STATUS bits the firmware writes 1 to after each DMA run (RW1C, dma.hjson STATUS).
 _DMA_W1C = ST_DONE | ST_ERROR | ST_CHUNK_DONE
 
@@ -356,12 +369,12 @@ class sep_cpu_ifu_lsu_alias_remap_matrix_test(sep_base_test):
         """CHK-IFU-UBASE: the first PR-IFU reads at s0 and s1 differ by the shift less the base."""
         found = self._one(_UB_IFU_RE, text, "UBASE-IFU")
         r = self._fields(found, _UB_IFU_KEYS)
-        exp_rb = r["bp"]
+        exp_rb = _held(r["bp"])
         self._grade(
             "CHK-UBASE-CSR",
             r["brb"] == exp_rb,
             f"wrote={r['bp']:#010x} read={r['brb']:#010x} expect={exp_rb:#010x} "
-            f"(sep_cpu_ctrl.rdl:184-196)",
+            f"(sep_cpu_ctrl.rdl SEP_LOCAL_BASE_ADDR)",
         )
         # The leg runs between the end of the record before it and its own record.
         prev = text.rfind("\n", 0, found.start())
@@ -378,8 +391,9 @@ class sep_cpu_ifu_lsu_alias_remap_matrix_test(sep_base_test):
         ar0, ar1 = first(r["s0"]), first(r["s1"])
         a0 = None if ar0 is None else ar0.addr
         a1 = None if ar1 is None else ar1.addr
-        base_term = r["b1"] - r["b0"]
-        expect = (r["s1"] - r["s0"]) - base_term
+        b1_held = _held(r["b1"])
+        base_term = b1_held - r["b0"]
+        expect = (r["x1"] - r["x0"]) - base_term
 
         def fmt(v: int | None) -> str:
             return "-" if v is None else f"{v:#010x}"
@@ -390,10 +404,11 @@ class sep_cpu_ifu_lsu_alias_remap_matrix_test(sep_base_test):
             f"a1-a0={'-' if a0 is None or a1 is None else a1 - a0} expect={expect} "
             f"window=[{t0}ps,{t1}ps] (cpu.adoc:50-52,59-63)"
         )
-        if r["x1"] - r["x0"] != r["s1"] - r["s0"] or r["r0"] != _SLED_RET or a0 is None:
+        if r["x1"] - r["x0"] - base_term != r["s1"] - r["s0"] or r["r0"] != _SLED_RET or a0 is None:
             msg = (
                 f"CTRL-MISSING CTRL-UBASE-SLED: r0={r['r0']} expect={_SLED_RET} "
-                f"x_shift={r['x1'] - r['x0']:#x} s_shift={r['s1'] - r['s0']:#x} a0={fmt(a0)}"
+                f"x_shift={r['x1'] - r['x0']:#x} base_shift={base_term:#x} "
+                f"s_shift={r['s1'] - r['s0']:#x} a0={fmt(a0)}"
             )
             self.logger.error(msg)
             raise AssertionError(msg)
@@ -405,8 +420,7 @@ class sep_cpu_ifu_lsu_alias_remap_matrix_test(sep_base_test):
             rresp = rs[0].resp if rs else None
         self.logger.info(
             "OBS-UBASE-IFU-RET LOG base=%#010x b1pre=%#010x b1post=%#010x r1=%#010x traps=%d "
-            "mcause=%#x rresp=%s (lanes below the start address undefined; no text states the "
-            "response)",
+            "mcause=%#x rresp=%s",
             r["b1"],
             b1["b1pre"],
             b1["b1post"],
@@ -426,7 +440,19 @@ class sep_cpu_ifu_lsu_alias_remap_matrix_test(sep_base_test):
             len(ars),
             " ".join(ar_rec(b) for b in ars),
         )
-        self._grade("CHK-IFU-UBASE", a1 is not None and a1 - a0 == expect, line)
+        line += (
+            f" b1pre={b1['b1pre']:#010x} expect_b1pre={b1_held:#010x} r1={r['r1']:#010x} "
+            f"expect_r1={_SLED_RET:#010x} traps={b1['n1']} expect_traps=0"
+        )
+        self._grade(
+            "CHK-IFU-UBASE",
+            a1 is not None
+            and a1 - a0 == expect
+            and b1["b1pre"] == b1_held
+            and r["r1"] == _SLED_RET
+            and b1["n1"] == 0,
+            line,
+        )
 
     def _check_ubase_dma(self, text: str) -> None:
         """CHK-DMA-UBASE, CHK-DMA-UBASE1-END and CHK-DMA-UBASE1 on the four DMA records.
@@ -466,14 +492,13 @@ class sep_cpu_ifu_lsu_alias_remap_matrix_test(sep_base_test):
             each(
                 self._grade,
                 "CHK-DMA-UBASE1-END",
-                ended and r["brb"] == r["base"],
+                ended and r["brb"] == _held(r["base"]),
                 f"dir={m.group('dir')} base={r['base']:#010x} brb={r['brb']:#010x} "
                 f"x={r['x']:#010x} st={st:#x} ended={int(ended)} expect_ended=1 "
-                f"expect_brb=base (sep_cpu_ctrl.rdl:184-196)",
+                f"expect_brb={_held(r['base']):#010x} (sep_cpu_ctrl.rdl SEP_LOCAL_BASE_ADDR)",
             )
-            # The window maps byte for byte from any legal base, so the copy
-            # moves the 16 bytes at the unaligned phys (sep_cpu_ctrl.rdl:190,
-            # cpu.adoc:59-63).
+            # The window maps byte for byte from the base the register holds,
+            # so the copy moves the 16 bytes at phys (cpu.adoc:59-63).
             got = [r[f"w{i}"] for i in range(_WORDS)]
             exp = [r[f"e{i}"] for i in range(_WORDS)]
             each(
@@ -482,7 +507,7 @@ class sep_cpu_ifu_lsu_alias_remap_matrix_test(sep_base_test):
                 bool(st & ST_DONE) and not st & ST_ERROR and got == exp,
                 f"dir={m.group('dir')} base={r['base']:#010x} x={r['x']:#010x} "
                 f"phys={r['phys']:#010x} st={st:#x} got={[hex(v) for v in got]} "
-                f"expect={[hex(v) for v in exp]} (sep_cpu_ctrl.rdl:190, cpu.adoc:59-63)",
+                f"expect={[hex(v) for v in exp]} (cpu.adoc:59-63)",
             )
             each(self._check_status_clear, f"UBASE-DMA1/{m.group('dir')}", r)
         if bad:

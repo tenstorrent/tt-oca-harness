@@ -22,8 +22,9 @@ class smc_i3c_six_controller_test(smc_base_test):
     required_evidence = (
         "CHK-I3C-SIX-NO-INTERFERENCE",
         "CHK-I3C-SIX-OVERLAP",
+        "CHK-I3C-SIX-PADBUS-BITS",
     )
-    min_evidence = 2
+    min_evidence = 3
 
     auto_protocol_vip = False
 

@@ -81,7 +81,9 @@ the PLIC and CLINT inside the CPU cluster.
 
 The I2C, UART, I3C, AVSBus and Telemetry Receiver windows answer `SLVERR`, with
 read data `0xBADCAB1E`, while the peripheral's `CLOCK_GATE_CONTROL` enable in
-SMC_BASE_CONFIG is set and its clock is stopped.
+SMC_BASE_CONFIG is set and its clock is stopped. This includes an address in
+the window that answers `DECERR` while the clock runs. A write that answers
+`SLVERR` under the gate does not reach the peripheral.
 
 [[smc-register-single-beat]]
 === Single-Beat Register Access
@@ -136,11 +138,11 @@ the split is purely organizational:
   the adopter wants to expose, such as peripheral controllers, extra pad
   controls and the PVT wrapper.
 
-The generated SMC map sizes the window to the blocks `smc_external.rdl`
-allocates. The crossbars route a fixed 4 MiB, `BASE + 0x040_0000` to
-`BASE + 0x07F_FFFF`, to the window whatever that size, so an access past the
-allocated blocks still leaves on the external port and the adopter's logic
-decides its response. The `DECERR` rule for addresses between unit apertures
+The generated SMC map gives the window 4 MiB, `BASE + 0x040_0000` to
+`BASE + 0x07F_FFFF`, whatever the extent of the blocks `smc_external.rdl`
+allocates. Apart from the two eFuse ranges below, an access anywhere in it,
+including past those blocks, leaves on the external port and the adopter's
+logic decides its response. The `DECERR` rule for addresses between unit apertures
 does not apply anywhere in those 4 MiB.
 
 The mandatory blocks sit at fixed offsets: the eFuse SHIM at `0x0`, the GPIO
@@ -222,6 +224,17 @@ follows:
   whatever the byte strobes. The exception is `smc_cpu_ctrl` `RESET_CTRL`,
   which stores bits `[23:9]` and `[63:25]` as written and returns them on
   read.
+* A write may strobe any subset of a register's byte lanes, including fewer
+  lanes than the register's access width. It acts only on the field bits in
+  the strobed lanes, each with its field's write behaviour, and leaves the
+  bits in the other lanes unchanged. A 32-bit write to one half of a 64-bit
+  register therefore changes only that half. The exceptions are in
+  `smc_cpu_ctrl`. Any write to `MUTEX` releases it, whatever the byte strobes.
+  A write to the 16-bit `SEMA` adds its strobed bytes to the count with the
+  other byte taken as 0, so a write to the low byte alone is not
+  sign-extended, and its carry can change the high byte. Any write to
+  `REFERENCE_COUNTER` reloads the counter, and the bytes it does not strobe
+  take the count as last sampled.
 * A write to a read-only register, or to the read-only fields of a register,
   answers `OKAY` and has no effect on those bits. It sets no error flag and
   raises no interrupt.
@@ -235,7 +248,14 @@ follows:
   of each block discards `AxLOCK`, so an exclusive read or write is performed
   as a normal access and answers `OKAY`, never `EXOKAY`.
 
-Other units, such as the mailbox, state their own responses.
+The alias, M-mode and Xvisor remap tables use each write to a region as soon
+as it lands, a narrow write included. Program a region while its `valid` bit
+is clear and set `valid` with the last write. Change an enabled region only
+with 64-bit writes; to change more than one of its registers, clear `valid`
+first.
+
+Other units, such as the mailbox and the watchdog, state their own responses
+and write rules.
 
 === Access Control and Security
 

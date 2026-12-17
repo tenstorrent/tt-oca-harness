@@ -25,7 +25,7 @@ SPEC = ExportSpec(
     image="sep_efuse_shadow_lc_prod_end.preload",
     feat_ctrl=FEAT_CTRL_FUNCTION_ONLY,
     lane=LANE_DISABLED,
-    witness="lc_state",
+    witness="token_write_read",
     closed_paths=True,
 )
 
