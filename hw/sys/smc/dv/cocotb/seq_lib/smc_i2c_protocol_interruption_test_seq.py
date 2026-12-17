@@ -583,6 +583,11 @@ class smc_i2c_protocol_interruption_test_seq(SmcCsrSeq):
             f"target I2C{tgt} acquired data {[hex(b) for b in cut]}; a prefix of the "
             f"{HOST_DISABLE_QUEUED_BYTES} queued 0x{SWEEP_BYTE:02x} bytes was expected"
         )
+        assert self.host_disable_cut < HOST_DISABLE_QUEUED_BYTES, (
+            f"controller I2C{idx}: placement missed: target I2C{tgt} acquired all "
+            f"{HOST_DISABLE_QUEUED_BYTES} queued data bytes, so the CTRL write landed in the "
+            f"entry that carries FDATA.STOP or after it and the STOP is that entry's own"
+        )
         assert fmt_level == HOST_DISABLE_QUEUED_BYTES - self.host_disable_cut, (
             f"controller I2C{idx}: HOST_FIFO_STATUS.FMTLVL={fmt_level} after the clear with "
             f"{self.host_disable_cut} data bytes acquired; the entry in progress is removed "

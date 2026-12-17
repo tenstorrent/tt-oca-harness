@@ -401,6 +401,10 @@ class smc_i2c_controller_scl_events_test_seq(SmcCsrSeq):
         name = "PENDING_RESTART"
         await self._enable_host(name)
         await self.csr_write(f"{name}_CMDC_CLR", I2C0_INTR_STATE, INTR_CMD_COMPLETE)
+        intr = await self.csr_read(f"{name}_CMDC_CLEARED", I2C0_INTR_STATE)
+        assert not intr & INTR_CMD_COMPLETE, (
+            f"{name}: INTR_STATE.CMD_COMPLETE did not clear before the leg (0x{intr:08x})"
+        )
         self.slave.write_mem(OFFSET, READ_PATTERN)
         starts = self.slave.starts
         stops = self.slave.stops

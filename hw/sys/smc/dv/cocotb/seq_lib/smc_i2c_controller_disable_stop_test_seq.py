@@ -33,9 +33,11 @@ written byte at three points, inside the entry that carries `FDATA.STOP`, just
 after a NACKed address, inside a read byte with and without `FDATA.RCONT`,
 inside a read address and parked after one with the target transmitting,
 before the first START has begun, and before a repeated START has begun. Each
-clear is placed by counting SCL rises on the pads from the leg's START and
-fails as "placement missed" if it lands elsewhere. Every leg then requires the
-STOP count, the SCL rise count, `INTR_STATE.CMD_COMPLETE` and the FIFO levels
+clear is placed at a pad or register event: an SCL rise counted from the leg's
+START, the SCL fall after a counted rise, `CONTROLLER_EVENTS.NACK`,
+`STATUS.FMTEMPTY`, or `STATUS.HOSTIDLE` reading 0. A leg placed on a pad edge
+or a park fails as "placement missed" if the clear lands elsewhere. Every leg
+then requires the STOP count, the SCL rise count, `INTR_STATE.CMD_COMPLETE` and the FIFO levels
 the section gives, both pads released with no SCL rise after the STOP, no SCL
 high pulse shorter than the programmed timing allows, and a clean write
 afterwards that the bench target must hold.
@@ -109,6 +111,9 @@ DATA_WRITE_ENTRIES = (
     _fdata(0x22),
     _fdata(0x33, I2C_FDATA_STOP),
 )
+#: The byte the target sends in the read-address legs. Bit 7 is 0, so the target
+#: holds SDA low until the controller clocks the byte out of it.
+READ_ADDR_BYTE = b"\x5a"
 READ_SETUP_ENTRIES = (
     _fdata(EEPROM_WRITE, I2C_FDATA_START),
     _fdata(LEG_OFFSET),
@@ -634,7 +639,7 @@ class smc_i2c_controller_disable_stop_test_seq(SmcCsrSeq):
         """Clear inside a read address, or parked after it: one byte read, NACK, STOP."""
         assert self.slave is not None
         for label in ("READ_ADDR_R24", "READ_ADDR_PARKED"):
-            self.slave.write_mem(LEG_OFFSET, b"\x00")
+            self.slave.write_mem(LEG_OFFSET, READ_ADDR_BYTE)
             starts, stops, read_acks = self.slave.starts, self.slave.stops, self.slave.read_acks
             watch = await self._start_transfer(label, READ_SETUP_ENTRIES)
             if label == "READ_ADDR_R24":
@@ -656,11 +661,11 @@ class smc_i2c_controller_disable_stop_test_seq(SmcCsrSeq):
             )
             self._expect_stop(label, end, 38)
             got = (end.target_read_acks, end.rx_data, end.fmt_level, end.events)
-            assert got == (0, b"\x00", 0, 0), (
+            assert got == (0, READ_ADDR_BYTE, 0, 0), (
                 f"{label}: the target saw {end.target_read_acks} read bytes acknowledged, the RX "
                 f"FIFO holds {end.rx_data.hex()}, FMTLVL={end.fmt_level}, "
                 f"CONTROLLER_EVENTS=0x{end.events:08x}; the controller reads the byte the "
-                f"target is sending, NACKs it and stores it"
+                f"target is sending (0x{READ_ADDR_BYTE.hex()}), NACKs it and stores it"
             )
             await self._recover(label)
         cocotb.log.info(
@@ -731,10 +736,12 @@ class smc_i2c_controller_disable_stop_test_seq(SmcCsrSeq):
                 break
             await ClockCycles(cocotb.top.clk_periph_i, 1)
         await self._clear_enable(label)
-        assert watch.rises == 18 and not [c for c in watch.sda_fall_cycles if c > ack_rise], (
-            f"{label}: placement missed: {watch.rises} SCL rises and SDA falls at "
-            f"{watch.sda_fall_cycles} by the clear; it is meant for the SCL low after the "
-            f"offset acknowledge (rise 18 at cycle {ack_rise}), before the repeated START"
+        placed = watch.rises == 18 and watch.scl_falls == falls + 1
+        assert placed and not [c for c in watch.sda_fall_cycles if c > ack_rise], (
+            f"{label}: placement missed: {watch.rises} SCL rises, {watch.scl_falls - falls} SCL "
+            f"falls after rise 18 and SDA falls at {watch.sda_fall_cycles} by the clear; it is "
+            f"meant for the SCL low after the offset acknowledge (rise 18 at cycle {ack_rise}), "
+            f"before the repeated START"
         )
         end = await self._leg_end(label, watch, starts, stops, read_acks)
         self._expect_stop(label, end, 19)

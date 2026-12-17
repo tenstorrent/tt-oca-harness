@@ -49,6 +49,7 @@ from .smc_i2c_controller_queue_shapes_test_seq import (
     I2C0_HOST_FIFO_STATUS,
     I2C0_INTR_STATE,
     I2C0_TIMEOUT_CTRL,
+    INTR_CMD_COMPLETE,
     INTR_CONTROLLER_HALT,
     INTR_RX_OVERFLOW,
     RXLVL_BM,
@@ -400,6 +401,11 @@ class smc_i2c_controller_rx_hold_test_seq(smc_i2c_controller_queue_shapes_test_s
         read_acks = self.slave.read_acks
         await self._queue_read(label, 0, ((count, 0),))
         watch, _, _ = await self._hold_frozen(label)
+        await self.csr_write(f"{label}_CMDC_CLR", I2C0_INTR_STATE, INTR_CMD_COMPLETE)
+        cleared = await self.csr_read(f"{label}_CMDC_CLEARED", I2C0_INTR_STATE)
+        assert not cleared & INTR_CMD_COMPLETE, (
+            f"{label}: INTR_STATE.CMD_COMPLETE did not clear during the hold (0x{cleared:08x})"
+        )
         stops = self.slave.stops
         acks = _SdaAtSclRise()
         await self.csr_write(f"{label}_CLEAR_ENABLE", I2C0_CTRL, 0)
@@ -425,12 +431,16 @@ class smc_i2c_controller_rx_hold_test_seq(smc_i2c_controller_queue_shapes_test_s
             f"byte is dropped with RX_OVERFLOW, the RX FIFO stays full and both lines are "
             f"released"
         )
+        assert intr & INTR_CMD_COMPLETE, (
+            f"{label}: INTR_STATE=0x{intr:08x}; the STOP the controller drives after the clear "
+            f"raises CMD_COMPLETE, which was cleared during the hold"
+        )
         await self.csr_write(f"{label}_FIFO_RST", I2C0_FIFO_CTRL, I2C_FIFO_CTRL_RXRST_FMTRST)
         cocotb.log.info(
             "CHK-I2C-CTRL-RX-HOLD-DISABLE: CTRL.ENABLEHOST cleared during a hold of a %d-byte "
             "read entry without FDATA.STOP dropped the held byte with INTR_STATE.RX_OVERFLOW, "
-            "NACKed it and drove one STOP with no SCL rise after it; the %d bytes already in "
-            "the RX FIFO stayed and both lines were released",
+            "NACKed it and drove one STOP with INTR_STATE.CMD_COMPLETE and no SCL rise after "
+            "it; the %d bytes already in the RX FIFO stayed and both lines were released",
             count,
             self.rx_depth,
         )
