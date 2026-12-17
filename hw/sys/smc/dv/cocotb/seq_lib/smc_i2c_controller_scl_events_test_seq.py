@@ -8,7 +8,8 @@ on where it is:
 
 * **SCL pulled low early**, while the controller holds a clock pulse high, is
   clock synchronisation: the controller raises `INTR_STATE.SCL_INTERFERENCE`
-  and carries on. It is checked in the START hold, the acknowledge pulse, a
+  and returns to `STATUS.HOSTIDLE`; that the transfer was not halted is not
+  compared. It is checked in the START hold, the acknowledge pulse, a
   read data pulse and the pulse of the acknowledge the controller drives
   itself.
 * **SCL falling while a repeated START or the STOP is being set up**, or

@@ -17,7 +17,7 @@ firing is a witness that the monitor was in it, and the cleared interrupt
 staying clear with SCL held low or on the free bus after a STOP is the
 counting condition above.
 
-Three legs per instance:
+Four legs per instance:
 
 * **Idle timeout** -- park the bus mid-transaction with SCL released and SDA
   stable, and let the timeout expire.
@@ -29,7 +29,7 @@ Three legs per instance:
   that never left the idling state cannot do once cleared.
 * **Enable with multi-controller monitoring** -- the monitor enters the idling
   state directly when it is enabled with `CTRL.MULTI_CONTROLLER_MONITOR_EN`
-  set, which is the only way to reach it without the bus being busy first.
+  set, which is the only way to reach it without any bus traffic first.
   That entry has no observable of its own (the host-timeout witness does not
   fire on it), so the leg requires only that CTRL reads back with the bit set
   and that the instance enabled this way still runs a clean write.

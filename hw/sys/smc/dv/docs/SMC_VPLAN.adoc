@@ -51497,7 +51497,7 @@ Drive `smc_i2c_bus_monitor_idle_test_seq`. Each checker below is a named compare
 
 *Scope limit*: The multi-controller enable leg is stimulus, not a claim: it asserts only that a
 clean transaction follows, because `i2c.rdl` raises `INTR_STATE.HOST_TIMEOUT` only while the target
-is in a transaction and the bus is quiet, so the host-timeout witness does not fire there, and no register reports the monitor's state directly.
+is in a transaction, and the bus is quiet in this leg, so the host-timeout witness does not fire there, and no register reports the monitor's state directly.
 
 '''''
 
@@ -52644,7 +52644,7 @@ draws nothing from the seed.
 
 *Test Coverage*:
 
-* SCL pulled low while the controller holds a clock pulse high is clock synchronisation: `INTR_STATE.SCL_INTERFERENCE` is raised and the transfer carries on. Driven in the START hold, the acknowledge pulse, a read data pulse and the pulse of the acknowledge the controller drives itself.
+* SCL pulled low while the controller holds a clock pulse high is clock synchronisation: `INTR_STATE.SCL_INTERFERENCE` is raised and the controller returns to `HOSTIDLE`; that the transfer was not halted is not compared. Driven in the START hold, the acknowledge pulse, a read data pulse and the pulse of the acknowledge the controller drives itself.
 * SCL falling while a repeated START or the STOP is being set up, or both lines low while the STOP is held, means the controller could not issue its control symbol before another device took the bus; `i2c.rdl` `CONTROLLER_EVENTS.ARBITRATION_LOST` names these three phases and states that the controller abandons the transaction and returns to idle, and `INTR_STATE.SCL_INTERFERENCE` names the START hold and the HIGH phase of a clock pulse, where the controller continues without a halt. The STOP hold lasts only until the controller sees SDA rise, so that leg takes SDA on the STOP's setup rise and keeps it low when the controller releases it, then takes SCL as well once past the setup.
 * SCL held low across a rise the controller expects is a stretch: in the setup of a first START, the setup of a repeated START, the pulse of its own acknowledge and the setup of the STOP. Each transfer then has to complete with the target's data intact and no event raised.
 * SCL held low past `TIMEOUT_CTRL` in bus mode halts the controller with `CONTROLLER_EVENTS.BUS_TIMEOUT`, which is then checked as a register: a word of zeros and a word of ones that strobes only the top byte lane, so its own lane carries a one it is not enabled to take, must both leave it set, and only a written one clears it.
