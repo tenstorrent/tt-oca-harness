@@ -443,6 +443,7 @@ from env.sep_fcov_gate import (
 )
 from env.sep_field_compare import field_compare
 from env.sep_seeded_rng import SepSeededRng
+from env.sep_spec_tables import agg_from_pic
 from env.sep_spi_lane_responder import SepSpiByteOrder, spi_lane_fcov, word_image
 from env.sep_spi_pad_sampler import SepSpiPadSampler, SpiPadTimeout
 from env.sep_spi_scoreboard import SepSpiScoreboard
@@ -2004,7 +2005,10 @@ class sep_spi_dma_handshake_rand_test(sep_base_test):
         self.tw = SepBitWatch(dut.spi_lsio_trigger_probe_o, {"trig": 0}).start()
         self.trig = self.tw
         self.busy = SepBitWatch(dut.dma_busy_probe_o, {"busy": 0}).start()
-        self.irq = SepBitWatch(dut.sep_internal_interrupts_probe_o, {"chunk": 9, "done": 8}).start()
+        self.irq = SepBitWatch(
+            dut.sep_internal_interrupts_probe_o,
+            {"chunk": agg_from_pic("DMA chunk done"), "done": agg_from_pic("DMA transfer done")},
+        ).start()
         self.pads = SepSpiPadSampler(keep_edges=False).start()
         self.spi = SepSpiHostOps(self, clock=self.pads.now)
         self.dma = SepDmaOps(self)

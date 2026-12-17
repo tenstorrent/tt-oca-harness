@@ -493,7 +493,7 @@ from env.sep_fcov_gate import (
 from env.sep_rv32_asm import A0, ECALL, RA, ZERO, add, addi, csrw, jal, jalr, lw
 from env.sep_seeded_rng import SepSeededRng
 from env.sep_shard import sep_shard
-from env.sep_spec_tables import ot_rdl_table_code
+from env.sep_spec_tables import agg_from_pic, ot_rdl_table_code
 from sep_base_test import sep_base_test
 from sep_reg_meta import OTBN
 from seq_lib.sep_axi_access_seq import SepAxiAccessSeq
@@ -600,8 +600,7 @@ def sw_kind_progs(kind: int, off: int) -> tuple[tuple[int, ...], tuple[int, ...]
     return (loopi(0, 1), NOP, ECALL), (loopi(1, 1), NOP, ECALL)
 
 
-# Vector bit 29 is PIC source 30, OTBN done (interrupts.adoc:22, :172-174).
-VEC_OTBN_DONE = 29
+VEC_OTBN_DONE = agg_from_pic("OTBN done")
 
 # DMEM layout of the compute program: [0] = a, [4] = b, [8] = result.
 DMEM_A, DMEM_B, DMEM_RES = 0x0, 0x4, 0x8

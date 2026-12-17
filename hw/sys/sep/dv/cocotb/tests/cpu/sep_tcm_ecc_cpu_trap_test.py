@@ -129,6 +129,7 @@ from env.sep_fcov_gate import close_graded_window, set_tcm_trap_pass
 from env.sep_fw_console import ConsoleRec, SepFwConsole, parse_kv
 from env.sep_ras_map import RasChkLines, check_tap_width, ras_bit
 from env.sep_seeded_rng import SepSeededRng
+from env.sep_spec_tables import pic
 from env.sep_tcm_flip import (
     DATA_BITS,
     DCCM_BASE,
@@ -183,7 +184,7 @@ CLAMP_MAX = 26
 MIP_MCEIP = 1 << 30
 MIE_MCEIE = 1 << 30
 MSTATUS_MIE = 1 << 3
-PIC_SRC = 2  # mailbox interrupt 1; vector bit PIC_SRC - 1
+PIC_SRC = pic("Mailbox interrupt 1")  # vector bit PIC_SRC - 1
 
 # ext_debug_bus_o[367:364] (hw/sys/sep/doc/interrupts.adoc, Debug bus mirror).
 BIT_I_SB, BIT_I_DB, BIT_D_SB, BIT_D_DB = 367, 366, 365, 364

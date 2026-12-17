@@ -333,6 +333,7 @@ from env.sep_fcov_gate import (
 )
 from env.sep_seeded_rng import SepSeededRng
 from env.sep_shard import sep_shard
+from env.sep_spec_tables import agg_from_pic
 from env.sep_trial_wait import TrialTimeout, poll_until
 from sep_base_test import sep_base_test
 from sep_reg_meta import ENTROPY_SOURCE, sym
@@ -356,6 +357,7 @@ from seq_lib.sep_esrc_clean_start_seq import (
 )
 
 TEST = "sep_esrc_persistent_alert_rand_test"
+_ESRC_IRQ = agg_from_pic("Entropy source IRQ")
 
 ESRC_SHA256_STATUS = sym("ENTROPY_SOURCE_SHA256_STATUS_REG_ADDR")
 ESRC_ALERT_FAIL_COUNTS = sym("ENTROPY_SOURCE_ALERT_FAIL_COUNTS_REG_ADDR")
@@ -850,9 +852,9 @@ class sep_esrc_persistent_alert_rand_test(sep_base_test):
         close_graded_window(self.logger)
 
     def _pic16(self) -> int:
-        """PIC source 16: vector bit 15 of the internal interrupt probe, X fails."""
-        v = self.rd_known(cocotb.top.sep_internal_interrupts_probe_o, mask=1 << 15)
-        return (v >> 15) & 1
+        """Entropy source IRQ bit of the internal interrupt probe, X fails."""
+        v = self.rd_known(cocotb.top.sep_internal_interrupts_probe_o, mask=1 << _ESRC_IRQ)
+        return (v >> _ESRC_IRQ) & 1
 
     async def _enable_all_intr(self, **fields) -> None:
         """INTR_ENABLE = all ones, read back; the SM-ERR legs claim all interrupts enabled."""

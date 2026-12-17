@@ -165,6 +165,7 @@ from env.sep_chk_log import SepChkLog
 from env.sep_fcov_gate import close_graded_window, open_graded_window, set_drbg_fatal_pass
 from env.sep_ras_map import check_tap_width, ras_bit
 from env.sep_seeded_rng import SepSeededRng
+from env.sep_spec_tables import agg_from_pic
 from sep_base_test import sep_base_test
 from sep_reg_meta import CSRNG, EDN, sym
 from seq_lib.sep_axi_reg_driver import SepAxiRegDriver
@@ -300,9 +301,11 @@ EDN_CMD_FIFO = {
     "reseed": (sym("EDN_RESEED_CMD_REG_ADDR"), EDN.fields("ERR_CODE")["SFIFO_RESCMD_ERR"]),
     "generate": (sym("EDN_GENERATE_CMD_REG_ADDR"), EDN.fields("ERR_CODE")["SFIFO_GENCMD_ERR"]),
 }
-# interrupts.adoc: source N is vector bit N-1; CSRNG fatal error 27, EDN fatal
-# error 29, Crypto alert 33.
-VEC_BITS = {"cs_fatal": 26, "edn_fatal": 28, "alert": 32}
+VEC_BITS = {
+    "cs_fatal": agg_from_pic("CSRNG fatal error"),
+    "edn_fatal": agg_from_pic("EDN fatal error"),
+    "alert": agg_from_pic("Crypto alert"),
+}
 # sep_ras_o field of the fatal alert of each unit (port_table.adoc:131).
 RAS_FIELD = {"csrng": "csrng_fatal", "edn": "edn_fatal"}
 # Monitor tap edn_cmd_fifo_depth_o: the level of each EDN command FIFO, 4 bits each.

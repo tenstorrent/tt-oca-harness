@@ -186,7 +186,7 @@ from env.sep_fcov_gate import (
 )
 from env.sep_kmac_golden import kmac_family_words
 from env.sep_seeded_rng import SepSeededRng
-from env.sep_spec_tables import ot_rdl_named_codes
+from env.sep_spec_tables import agg_from_pic, ot_rdl_named_codes
 from env.sep_trial_wait import TrialTimeout, wait_until
 from sep_base_test import sep_base_test
 from sep_monitor_life import MonitorLife
@@ -228,7 +228,7 @@ TEST = "sep_crypto_shadow_update_err_rand_test"
 KEY_ROWS = AES_KEY_ROWS[256]
 AES_PT = SP800_38A_PT_BLOCK1
 
-VEC_ALERT_BIT = 32  # source 33, Crypto alert (hw/sys/sep/doc/interrupts.adoc)
+VEC_ALERT_BIT = agg_from_pic("Crypto alert")
 # clk_i edges the aes_shadow_pass bits stay high: the edge that registers the
 # write plus one on which the sampler sees the rise.
 PASS_HOLD_CYCLES = 2

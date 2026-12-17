@@ -475,6 +475,7 @@ from env.sep_hmac_golden import digest_words, sha2_bytes
 from env.sep_lcc_golden import LC_PROD
 from env.sep_seeded_rng import SepSeededRng
 from env.sep_shard import sep_shard
+from env.sep_spec_tables import agg_from_pic
 from sep_base_test import sep_base_test
 from sep_reg_meta import sym
 from seq_lib.sep_dma_ops import (
@@ -2688,7 +2689,12 @@ class sep_dma_irq_error_lock_rand_test(sep_base_test):
         self.ops.POLL_PER_KIB = POLL_PER_KIB
         self.mem = SepMemWords(self)
         self.irq = SepBitWatch(
-            cocotb.top.sep_internal_interrupts_probe_o, {"src9": 8, "src10": 9, "src11": 10}
+            cocotb.top.sep_internal_interrupts_probe_o,
+            {
+                "src9": agg_from_pic("DMA transfer done"),
+                "src10": agg_from_pic("DMA chunk done"),
+                "src11": agg_from_pic("DMA error"),
+            },
         ).start()
         self.busy = SepBitWatch(cocotb.top.dma_busy_probe_o, {"busy": 0}).start()
         await ClockCycles(cocotb.top.clk_i, 2)

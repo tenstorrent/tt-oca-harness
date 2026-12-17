@@ -193,6 +193,7 @@ from env.sep_chk_log import SepChkLog
 from env.sep_fcov_gate import close_graded_window, open_graded_window, set_kmac_unsup_pass
 from env.sep_kmac_golden import encode_string, right_encode, sha3
 from env.sep_seeded_rng import SepSeededRng
+from env.sep_spec_tables import agg_from_pic
 from sep_base_test import sep_base_test
 from sep_reg_meta import KMAC
 from seq_lib.sep_axi_access_seq import SepAxiAccessSeq
@@ -230,8 +231,7 @@ _DONE = KMAC.field_mask("INTR_STATE", "kmac_done")
 _ERR = KMAC.field_mask("INTR_STATE", "kmac_err")
 _KMAC_INTR_ENABLE = KMAC.addr("INTR_ENABLE")
 _ERR_EN = KMAC.field_mask("INTR_ENABLE", "kmac_err")
-# hw/sys/sep/doc/interrupts.adoc lines 145-147: KMAC error is source 23, vector bit 22.
-_VEC_KMAC_ERR = 22
+_VEC_KMAC_ERR = agg_from_pic("KMAC error")
 _INTR_MASK = KMAC.mask32("INTR_STATE")
 _ERR_CODE_MASK = KMAC.field_mask("ERR_CODE", "err_code")
 _CMD_ERR_PROCESSED = KMAC.field_mask("CMD", "err_processed")

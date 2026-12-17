@@ -122,6 +122,7 @@ from env.sep_crypto_kat_rows import (
 from env.sep_fcov_gate import close_graded_window, open_graded_window
 from env.sep_hmac_golden import SepDigestOrder, digest_order, hmac_sha2_bytes
 from env.sep_seeded_rng import SepSeededRng
+from env.sep_spec_tables import agg_from_pic
 from env.sep_trial_wait import TrialTimeout
 from sep_base_test import sep_base_test
 from sep_reg_meta import AES, HMAC, sym
@@ -186,7 +187,7 @@ MISMATCHED = (
     (512, 512),
     (512, 1024),
 )
-VEC_ALERT_BIT = 32  # source 33, Crypto alert (hw/sys/sep/doc/interrupts.adoc)
+VEC_ALERT_BIT = agg_from_pic("Crypto alert")
 
 ST_IDLE = AES.field_mask("STATUS", "idle")
 ST_OV = AES.field_mask("STATUS", "output_valid")

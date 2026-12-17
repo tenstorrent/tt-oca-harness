@@ -172,7 +172,9 @@ from env.sep_fcov_gate import (
     set_aes_busy_write_pass,
     set_aes_stream_pass,
 )
+from env.sep_pic_map import NUM_VEC
 from env.sep_seeded_rng import SepSeededRng
+from env.sep_spec_tables import agg_from_pic
 from env.sep_trial_wait import TrialTimeout, poll_until, wait_until
 from sep_base_test import sep_base_test
 from sep_reg_meta import AES, HMAC, sep_addr_define
@@ -212,10 +214,9 @@ ST_IR = AES.field_mask("STATUS", "input_ready")
 CTRL_MANUAL = AES.field_mask("CTRL_SHADOWED", "manual_operation")
 TRIG_START = AES.field_mask("TRIGGER", "start")
 
-N_VEC = 43
-POOL_BITS = (36, 37)  # sources 37 and 38: entropy pool low, pool fill stall
-VEC_MASK = ((1 << N_VEC) - 1) & ~sum(1 << b for b in POOL_BITS)
-HMAC_DONE_BIT = 17  # source 18
+POOL_BITS = (agg_from_pic("Entropy pool low"), agg_from_pic("Entropy pool fill stall"))
+VEC_MASK = ((1 << NUM_VEC) - 1) & ~sum(1 << b for b in POOL_BITS)
+HMAC_DONE_BIT = agg_from_pic("HMAC done")
 INTR_ENABLE_OFF = (
     "SEP_TOP_ENTROPY_SOURCE_INTR_ENABLE_BASE_ADDR",
     "SEP_TOP_CSRNG_INTR_ENABLE_BASE_ADDR",
@@ -534,7 +535,7 @@ class sep_aes_stream_status_rand_test(sep_base_test):
         self._grade(
             "AES-NOIRQ",
             changes == 0 and xs == 0,
-            vector_bits=N_VEC - len(POOL_BITS),
+            vector_bits=NUM_VEC - len(POOL_BITS),
             vector_changes=changes,
             x_samples=xs,
             ctrl_hmac_done_seen=int(seen),

@@ -420,6 +420,7 @@ from env.sep_fcov_gate import (
 )
 from env.sep_field_compare import field_compare
 from env.sep_seeded_rng import SepSeededRng
+from env.sep_spec_tables import agg_from_pic
 from sep_base_test import sep_base_test
 from sep_reg_meta import SEP_CPU_CTRL, WDT_TIMER
 from seq_lib.sep_axi_access_seq import SepAxiAccessSeq, capture_resp_handshake, take_handshake
@@ -1808,7 +1809,9 @@ class sep_timer_clock_contract_test(sep_base_test):
         self.logger.info("CTRL-WDT-PAUSE: write1_read=0x%x write0_read=0x%x", v1, v0)
         await self._pause_run(bx, dx)
         src13 = SepBitWatch(
-            cocotb.top.sep_internal_interrupts_probe_o, {"src13": 12}, name="src13"
+            cocotb.top.sep_internal_interrupts_probe_o,
+            {"src13": agg_from_pic("WDT alert")},
+            name="src13",
         ).start()
         seed = self.tcfg.seed
         alert = SepBitWatch(cocotb.top.wdt_alert_probe_o, name="wdt_alert").start()

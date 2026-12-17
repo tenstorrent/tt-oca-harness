@@ -453,6 +453,7 @@ from env.sep_fcov_gate import (
 from env.sep_field_compare import field_compare
 from env.sep_filter_model import FilterEntry
 from env.sep_seeded_rng import SepSeededRng
+from env.sep_spec_tables import agg_from_pic
 from sep_base_test import sep_base_test
 from sep_reg_meta import SEP_CPU_CTRL, sym
 from seq_lib.sep_axi_access_seq import SepAxiAccessSeq
@@ -1500,7 +1501,9 @@ class sep_dma_transfer_matrix_rand_test(sep_base_test):
             set_dma_matrix_pass(False, self.logger)
             await self._setup()
             self.irq = SepBitWatch(
-                dut.sep_internal_interrupts_probe_o, {"chunk": 9}, name="pic_src10"
+                dut.sep_internal_interrupts_probe_o,
+                {"chunk": agg_from_pic("DMA chunk done")},
+                name="pic_src10",
             ).start()
             await self._leg_a(plan)
             await self._alias_runs(plan)
