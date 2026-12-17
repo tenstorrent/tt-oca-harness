@@ -264,7 +264,7 @@ class sep_secondary_secure_boot_rand_test(sep_secondary_chiplet_base):
         raw, _echo = _LC[self.lifecycle]
         image = SepEfuseImage().set_lc_state(raw)
         # Each would decide the slot before the lifecycle or the signature does.
-        for field in ("SBOOT_DIS", "CHIPLET_PUBK_REVOKE", "BL1_VERSION", "SIP_DIS", "SYS_DIS"):
+        for field in ("SBOOT_DIS", "PUBK_REVOKE", "BL1_VERSION", "SIP_DIS", "SYS_DIS"):
             assert image.field_int(field) == 0, f"eFuse {field} is not clean in the {self.cell} run"
         assert image.lc_raw() == raw, f"eFuse LC_STATE raw is 0x{image.lc_raw():x}, not 0x{raw:x}"
         return image

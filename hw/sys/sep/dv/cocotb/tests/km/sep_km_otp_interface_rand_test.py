@@ -73,7 +73,9 @@ Checks (anchor):
                          rails)
   CHK-OTP-RSVD           the reserved bits of OTP_LIFE_CYCLE, OTP_DEMOTION_STATE,
                          the two lock registers, OTP_CHANGE_STATUS and IRQ_STATUS
-                         read 0 in every readout (RDL ``rsvd`` R 0x0)
+                         read 0 in every readout (RDL ``rsvd`` R 0x0); each of
+                         the six reads is known with its clear held, and each
+                         register read answers OKAY
 
 Logged only (no verdict): ``INFO-OTP-SIG-CHANGE`` (OTP_CHANGE_STATUS after a
 single-rail flip, not stated; the sticky OTP_SIGINT of the same flip is graded by
@@ -140,7 +142,7 @@ _PG_BUSY = EFUSE_INTERFACE_CTRL.field_mask("EFUSE_PROGRAM_CTRL", "program_busy")
 _PG_STATUS = EFUSE_INTERFACE_CTRL.field_mask("EFUSE_PROGRAM_CTRL", "program_status")
 
 # Fuse fields that are not part of the Key Manager OTP interface, by class
-# (hw/sys/sep/doc/otp_fuse_controller.adoc:447-449: "BL1_VERSION, BL2_VERSION,
+# (hw/sys/sep/doc/otp_fuse_controller.adoc:448-450: "BL1_VERSION, BL2_VERSION,
 # RMA token digests and public-key hashes are not part of that Key Manager
 # interface"). The second item is the class value of
 # sep_km_otp_readout_cg.cp_otp_notkm_class.
@@ -491,6 +493,7 @@ class sep_km_otp_interface_rand_test(sep_base_test):
                         else "no_flags"
                     )
         reg_bad: list[str] = []
+        reg_unclean: list[str] = []
         regs = r2[1:]
         for name, res in zip(
             ("OTP_READ_LOCK", "OTP_READ_LOCK_COLD", "OTP_CHANGE_STATUS", "IRQ_STATUS"),
@@ -499,6 +502,7 @@ class sep_km_otp_interface_rand_test(sep_base_test):
         ):
             if not _ok(res):
                 reg_bad.append(f"{label} {name} not a clean OKAY read")
+                reg_unclean.append(name)
         ro = Readout(
             label,
             words,
@@ -511,11 +515,20 @@ class sep_km_otp_interface_rand_test(sep_base_test):
             slot_resp,
             resp_only,
         )
+        # An unknown word reads as 0 and would pass the reserved-bit compare, so
+        # each graded word must be known with its clear held; a locked word may
+        # answer an error response (INFO-OTP-LOCK-RESP) but its data stays graded.
+        lc_slot, dem_slot = (m.F_LC, "reg", 0), (m.F_DEM, "reg", 0)
+        unknown = [
+            f"{_FN[sl[0]]}:{slot_resp[sl].replace(' ', '/')}"
+            for sl in (lc_slot, dem_slot)
+            if sl in slot_resp and sl not in resp_only
+        ] + reg_unclean
         rsvd = [
             x
             for x in (
-                self._rsvd("OTP_LIFE_CYCLE", words[(m.F_LC, "reg", 0)], m.LC_FIELDS),
-                self._rsvd("OTP_DEMOTION_STATE", words[(m.F_DEM, "reg", 0)], m.DEM_FIELDS),
+                self._rsvd("OTP_LIFE_CYCLE", words[lc_slot], m.LC_FIELDS),
+                self._rsvd("OTP_DEMOTION_STATE", words[dem_slot], m.DEM_FIELDS),
                 self._rsvd("OTP_READ_LOCK", ro.lock, m.LOCK_FIELDS),
                 self._rsvd("OTP_READ_LOCK_COLD", ro.lock_cold, m.LOCK_FIELDS),
                 self._rsvd("OTP_CHANGE_STATUS", ro.change, m.CHANGE_FIELDS),
@@ -523,7 +536,14 @@ class sep_km_otp_interface_rand_test(sep_base_test):
             )
             if x
         ]
-        self.chk.ok("OTP-RSVD", not rsvd, readout=label, regs=6, nonzero=",".join(rsvd) or "none")
+        self.chk.ok(
+            "OTP-RSVD",
+            not rsvd and not unknown,
+            readout=label,
+            regs=6,
+            nonzero=",".join(rsvd) or "none",
+            unknown=";".join(unknown) or "none",
+        )
         return ro
 
     def _bad_under(self, ro: Readout, eff: int) -> list[str]:
@@ -1385,12 +1405,16 @@ class sep_km_otp_interface_rand_test(sep_base_test):
             ("REQUIRED_SIGNERS", self.rep.signers_bit),
         ):
             fld = SepEfuseImage.field(name)
-            staged = self.fp.words[fld.word]
-            want = staged | (1 << bit)
-            _, wr_ok = await self._host(SepAxiOp.WRITE, fld.shadow_addr, want)
-            got, rd_ok = await self._host(SepAxiOp.READ, fld.shadow_addr)
+            word, wbit = divmod(bit, m.WORD_BITS)
+            addr = fld.shadow_addr + 4 * word
+            staged = self.fp.words[fld.word + word]
+            want = staged | (1 << wbit)
+            _, wr_ok = await self._host(SepAxiOp.WRITE, addr, want)
+            got, rd_ok = await self._host(SepAxiOp.READ, addr)
             landed += int(rd_ok and got == want)
-            host.append(f"{name}:{_h(staged)}->{_h(got)} wr_ok={int(wr_ok)} rd_ok={int(rd_ok)}")
+            host.append(
+                f"{name}.w{word}:{_h(staged)}->{_h(got)} wr_ok={int(wr_ok)} rd_ok={int(rd_ok)}"
+            )
         self.logger.info("INFO-SHADOW-WRITES %s", " ".join(host))
         self.notkm_a = pre
         await self._run([kp.delay(QUIET)])

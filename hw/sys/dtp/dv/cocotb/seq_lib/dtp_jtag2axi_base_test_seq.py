@@ -75,9 +75,6 @@ SBA_POLLS = 8
 # Fewest and most sbcs reads that find sbbusy 1 under a held response, past the
 # SBA_POLLS bound.
 BUSY_POLLS = (SBA_POLLS + 1, 2 * SBA_POLLS)
-# TCK cycles in Run-Test/Idle after a raw DMI scan, beyond DTP_DMI_SETTLE_TCK,
-# so the next scan finds its operation complete.
-RAW_SCAN_IDLE_TCK = 64
 DTMCS_DMIRESET = 1 << 16
 DTMCS_DMIHARDRESET = 1 << 17
 _DTMCS_DMISTAT_LSB = 10
@@ -309,8 +306,11 @@ class dtp_jtag2axi_base_test_seq(dtp_base_test_seq):
         for tms in (0, 1, 1, int(chain)):
             await self.tms_step(tms)
 
-    async def run_test_idle(self, cycles: int = RAW_SCAN_IDLE_TCK) -> None:
-        """Clock ``cycles`` TCK cycles in Run-Test/Idle."""
+    async def run_test_idle(self, cycles: int | None = None) -> None:
+        """Clock ``cycles`` TCK cycles in Run-Test/Idle; by default the bench's idle cycles
+        after a register access, after which the next scan finds a DMI operation complete."""
+        if cycles is None:
+            cycles = self.cfg.idle_tck
         for _ in range(cycles):
             await self.tms_step(0)
 

@@ -63,7 +63,7 @@ field of ``sep_io_spi_req_o`` (``sep_io_spi_irq_w`` in ``tb_top``),
                    does not return ``0xBADCAB1E``: the read is of the
                    ``LC_STATE`` shadow, which ignores its lock bits
                    (``hw/sys/sep/doc/otp_fuse_controller.adoc:126-127``,
-                   ``:285-286``), and source 34 pulses for a shadow access
+                   ``:286-287``), and source 34 pulses for a shadow access
                    that a field lock blocks (``hw/sys/sep/doc/interrupts.adoc:198-204``;
                    ``otp_fuse_controller.adoc:117-120``).
 * CHK-ALERT-MEIP   meip[1] bit 1 (edge source 33) reads 1 after each alert

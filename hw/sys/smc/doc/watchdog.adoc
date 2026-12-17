@@ -34,6 +34,11 @@ triggers, supporting uninterrupted development and troubleshooting.
 
 The watchdog interrupt is `CTRL.wdogip0`. Hardware sets it on every cycle the
 scaled count is at or above `CMP`, so it cannot be cleared while that holds.
+The scaled count is `SCALED_COUNT`, the low 16 bits of `COUNT` shifted right
+by `CTRL.wdogscale`, and it wraps to 0 every 2^16+wdogscale^ counts. A count
+left running past that point ends the condition by itself: `wdogip0` stays set
+but can then be cleared without a feed, and a reset request already latched
+through `wdogrsten` stays latched.
 Feeding the watchdog resets the count but leaves `wdogip0` set. The
 ifdef::backend-html5[]
 xref:ocah-programmer-guide::index.adoc#smc-watchdog-clear[watchdog interrupt clear sequence]
