@@ -324,6 +324,10 @@ def _mask(names) -> int:
 
 TABLE = {d: _mask(HOST[d] + KEYP[d]) for d in (*DOMS, "km")}
 HOST_MASK = {d: _mask(HOST[d]) for d in (*DOMS, "km")}
+# The host_abr stage is the one full AXI4 isolate stage; iso_abr_host_id_probe_o
+# carries its AW, AR, B and R ID, ID_STAGE_W bits each (sep_tb_signal_list.svh).
+ID_STAGE = X["host_abr"]
+ID_STAGE_W = 6
 KM_SET = TABLE["km"]  # bench indices 8 to 13
 # Isolate request paths that follow one SW_RESET_N field alone (the key paths of a
 # domain follow its own field and the Key Manager field both).
@@ -669,6 +673,38 @@ def high_lane_ports(reads) -> dict[str, bool]:
     return out
 
 
+def pairing(st: dict) -> str:
+    """``id`` when every stage handshake carries an AXI ID, else ``position``."""
+    return "position" if any(None in st[f"{ch}id"] for ch in IsoSlvLog.CH) else "id"
+
+
+def stage_responses(st: dict, req: str, n: int) -> tuple[list, list]:
+    """Response clock and code at the stage for each of the first ``n`` ``req`` handshakes.
+
+    ``req`` is ``"aw"`` or ``"ar"``. An AXI-Lite stage answers in order per
+    channel, so the k-th response closes the k-th request. A full AXI4 stage
+    answers in order per ID only, so a response closes the oldest open request
+    of its ID. None marks a request with no response.
+    """
+    rsp = "b" if req == "aw" else "r"
+    clks, codes = st[rsp], st[f"{rsp}resp"]
+    req_ids, rsp_ids = st[f"{req}id"][:n], st[f"{rsp}id"]
+    if None in req_ids or None in rsp_ids:
+        return (
+            [clks[k] if k < len(clks) else None for k in range(n)],
+            [codes[k] if k < len(codes) else "none" for k in range(n)],
+        )
+    out_c: list = [None] * n
+    out_r: list = ["none"] * n
+    taken = [False] * n
+    for c, code, axi_id in zip(clks, codes, rsp_ids):
+        k = next((k for k in range(n) if not taken[k] and req_ids[k] == axi_id), None)
+        if k is not None:
+            taken[k] = True
+            out_c[k], out_r[k] = c, code
+    return out_c, out_r
+
+
 class IsoSlvLog:
     """Per-clock record of the isolate-stage slave-side taps, in the bench index.
 
@@ -677,7 +713,8 @@ class IsoSlvLog:
     clock with valid and ready high, so every high clock is recorded. On the same
     edges it records the clocks on which ``iso_slv_ar_valid_probe_o`` or
     ``iso_slv_aw_valid_probe_o`` is high and the clocks and AWID on which
-    ``s_axi_awvalid`` is high. ``clk`` counts
+    ``s_axi_awvalid`` is high. For the one full AXI4 stage, ``host_abr``, each
+    handshake also carries its AXI ID from ``iso_abr_host_id_probe_o``. ``clk`` counts
     the sampled edges from ``start``. While ``km_on`` is set it also records, per
     clock, the Key Manager key-path ports whose AW is valid and not ready
     (``km_key_aw_{valid,ready}_o``, port i = bench stage 8 + i).
@@ -688,7 +725,7 @@ class IsoSlvLog:
     def __init__(self, dut) -> None:
         self.dut = dut
         self.clk = 0
-        self.ev: list[tuple[int, str, int, int]] = []  # (clk, ch, bench stage, resp)
+        self.ev: list[tuple[int, str, int, int, int | None]] = []  # (clk, ch, stage, resp, id)
         self.arv: list[tuple[int, int]] = []  # (clk, stages with AR valid high)
         self.awsv: list[tuple[int, int]] = []  # (clk, stages with AW valid high)
         self.awv: list[tuple[int, int]] = []  # (clk, s_axi AWID) while AWVALID is high
@@ -700,6 +737,7 @@ class IsoSlvLog:
         d = self.dut
         sig = {ch: getattr(d, f"iso_slv_{ch}_hs_probe_o") for ch in self.CH}
         resp = {"b": d.iso_slv_bresp_probe_o, "r": d.iso_slv_rresp_probe_o}
+        id_lsb = {ch: ID_STAGE_W * i for i, ch in enumerate(self.CH)}
         while True:
             await RisingEdge(d.clk_i)
             await ReadOnly()
@@ -731,7 +769,16 @@ class IsoSlvLog:
                 for x in range(ISO_WIDTH):
                     if (v >> x) & 1:
                         code = (codes >> (2 * x)) & 3 if codes >= 0 else -1
-                        self.ev.append((self.clk, ch, x, code))
+                        axi_id = None
+                        if x == ID_STAGE:
+                            ids = d.iso_abr_host_id_probe_o.value
+                            if not ids.is_resolvable:
+                                raise AssertionError(
+                                    f"iso_abr_host_id_probe_o is X/Z on a {ch} handshake "
+                                    f"at clock {self.clk}"
+                                )
+                            axi_id = (int(ids) >> id_lsb[ch]) & ((1 << ID_STAGE_W) - 1)
+                        self.ev.append((self.clk, ch, x, code, axi_id))
             if self.km_on:
                 kv, kr = d.km_key_aw_valid_o.value, d.km_key_aw_ready_o.value
                 if not (kv.is_resolvable and kr.is_resolvable):
@@ -750,14 +797,18 @@ class IsoSlvLog:
             self._task = None
 
     def since(self, start: int, stages: int, off: int) -> dict[str, list]:
-        """Handshake clocks (tap clock) of ``stages`` after ``start``, per channel."""
-        out: dict[str, list] = {ch: [] for ch in self.CH}
+        """Handshake clocks (tap clock) of ``stages`` after ``start``, per channel.
+
+        ``<ch>id`` holds the AXI ID of each handshake (None on an AXI-Lite stage).
+        """
+        out: dict[str, list] = {k: [] for ch in self.CH for k in (ch, f"{ch}id")}
         out["bresp"], out["rresp"] = [], []
-        for c, ch, x, code in self.ev:
+        for c, ch, x, code, axi_id in self.ev:
             tc = c - off
             if tc <= start or not (stages >> x) & 1:
                 continue
             out[ch].append(tc)
+            out[f"{ch}id"].append(axi_id)
             if ch in ("b", "r"):
                 out[f"{ch}resp"].append(RESP_NAME.get(code, code))
         return out
@@ -1839,9 +1890,10 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
         #  isolate answer, normal response) per stage transaction.
         txns = []
         stage_only_post = 0
+        r_clk, r_code = stage_responses(st, "ar", len(stg_r))
+        b_clk, b_code = stage_responses(st, "aw", len(stg_w))
         for k, (c, f) in enumerate(zip(stg_r, first_valid(stg_r, "ar"))):
-            code = st["rresp"][k] if k < len(st["rresp"]) else "none"
-            rsp = st["r"][k] if k < len(st["r"]) else None
+            code, rsp = r_code[k], r_clk[k]
             data = rdata[k] if k < len(rdata) else None
             txt = f"rd:valid={f}:hs={c}:resp_cycle={rsp}:{code}:" + (
                 "none" if data is None else f"0x{data:08x}"
@@ -1851,8 +1903,7 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
             txns.append((f, c, rsp, txt, iso, normal))
         for k, (c, f) in enumerate(zip(stg_w, first_valid(stg_w, "aw"))):
             sf = wr_first[k] if k < len(wr_first) else None
-            code = st["bresp"][k] if k < len(st["bresp"]) else "none"
-            rsp = st["b"][k] if k < len(st["b"]) else None
+            code, rsp = b_code[k], b_clk[k]
             txt = f"wr:valid={f}:saxi_valid={sf}:hs={c}:resp_cycle={rsp}:{code}"
             stage_only_post += sf is not None and sf <= reqrise < f
             txns.append((f, c, rsp, txt, code == slverr, code == okay))
@@ -1908,7 +1959,7 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
             f"mapped={int(mapped)} pre_count={len(pre)} ambiguous_count={len(amb)} "
             f"post_count={len(post)} wr_post_saxi_before_rise={stage_only_post} cells=[{','.join(cells)}] "
             f"mismatched=[{','.join(bad)}] graded_terms={'all' if graded else 'post,order'} "
-            "wr_graded_on=bresp "
+            f"wr_graded_on=bresp pairing={pairing(st)} "
             f"rd_exp=0x{rd_exp:08x} rd_mask=0x{probe.mask:08x} "
             f"exp=pre:OKAY+rd_exp,"
             f"ambiguous:SLVERR+0x{ISO_DATA:08X}|OKAY+rd_exp_before_ack_and_rst,"
@@ -1981,13 +2032,14 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
         )
         # CHK-ISO-DRAIN at the isolate stages of D (slave side): every transaction a
         # stage accepted before the isolate request rose has its response there
-        # before ip_rst_n[D] falls. AXI-Lite stages answer in order per channel, so
-        # the k-th response of a channel closes its k-th accepted transaction.
+        # before ip_rst_n[D] falls. stage_responses closes each accepted
+        # transaction with its own response.
         st = self.isolog.since(view.m["iso_req"].clk, DRAIN_MASK[d], self.iso_off)
         acc_r = [c for c in st["ar"] if c < reqrise]
         acc_w = [c for c in st["aw"] if c < reqrise]
-        rsp_r = st["r"][: len(acc_r)]
-        rsp_w = st["b"][: len(acc_w)]
+        pair_r = [p for p in zip(*stage_responses(st, "ar", len(acc_r))) if p[0] is not None]
+        pair_w = [p for p in zip(*stage_responses(st, "aw", len(acc_w))) if p[0] is not None]
+        rsp_r, rsp_w = [c for c, _ in pair_r], [c for c, _ in pair_w]
         open_r = sum(1 for c in rsp_r if c >= reqrise) + len(acc_r) - len(rsp_r)
         open_w = sum(1 for c in rsp_w if c >= reqrise) + len(acc_w) - len(rsp_w)
         late = [c for c in rsp_r + rsp_w if c >= fall[d]]
@@ -1999,7 +2051,8 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
             f"dom={d} pass={name} accepted={accepted} completed={completed} "
             f"inflight_at_iso_req={inflight} iso_req_cycle={reqrise} rst_assert_cycle={fall[d]} "
             f"stage_accept_cycles=r:{acc_r},w:{acc_w} stage_resp_cycles=r:{rsp_r},w:{rsp_w} "
-            f"stage_resp_codes=r:{st['rresp'][: len(acc_r)]},w:{st['bresp'][: len(acc_w)]}"
+            f"stage_resp_codes=r:{[r for _, r in pair_r]},w:{[r for _, r in pair_w]} "
+            f"pairing={pairing(st)}"
         )
         if graded:
             if inflight == 0:
