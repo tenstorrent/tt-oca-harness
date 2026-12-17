@@ -13,11 +13,11 @@ rom.adoc, Pre-Hand-off Self-Check (Gate Ledger):
   `STARTING_BL1` reports and the PMP release, the ROM shall require
   `gate_ok == BOOT_GATE_EXPECT` *and* `gate_inv == ~BOOT_GATE_EXPECT` (`0xFFFF_FFF0`)."
 * SEP-ROM-HOFF-050: "Each evaluation returns its own build-time pass constant when its
-  invariant holds, never a boolean, and the six constants are distinct. The checks are
+  invariant holds, never a boolean, and the eight constants are distinct. The checks are
   evaluated fail-fast: each return is compared with that check's pass constant as soon as it
   returns, the first mismatch halts, and each return is added to an accumulator." "A final
   tally re-confirms that the loop index and the counter both equal the number of checks and
-  that the accumulator equals the sum, modulo 2^32^, of the six pass constants. Any shortfall
+  that the accumulator equals the sum, modulo 2^32^, of the eight pass constants. Any shortfall
   or disagreement is fatal (`ROM_ERR_HANDOFF_SELFCHECK_FAILED`, `0xF004`)."
 * "The self-check returns the accumulator as a token ... The caller compares the token with
   that value; any other value halts with `0xF004` before the `EXEC_IMAGE` and `STARTING_BL1`
