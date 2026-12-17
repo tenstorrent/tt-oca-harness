@@ -32,18 +32,18 @@ and JTAG Access Control, Shadow Register Updates and Test-Mode Protection;
                     ``security_disable_o`` = 1 and an all-ones ``FEAT_CTRL``.
   CHK-STM-BLOCK-RESP  each strap-1 frontdoor target write completes with SLVERR:
                     secure test mode adds a shadow write lock on the four targets
-                    (``hw/ip/efuse/doc/architecture.adoc:411-412``;
-                    ``otp_fuse_controller.adoc:182-184``), and a shadow write that a
+                    (``hw/ip/efuse/doc/architecture.adoc:434-435``;
+                    ``otp_fuse_controller.adoc:222-224``), and a shadow write that a
                     lock blocks completes with SLVERR
-                    (``otp_fuse_controller.adoc:112-114``).
+                    (``otp_fuse_controller.adoc:117-120``).
   CHK-STM-LC-WR-BLOCK  a strap-1 frontdoor write of one ``LC_STATE`` lifecycle bit
                     that no token gates leaves the ``LC_STATE`` word unchanged on the
                     frontdoor and at ``efuse_shadow_probe_o``: with SECURE_TM 1 the
                     ``LC_STATE`` shadow is blocked from any update, software included
-                    (``otp_fuse_controller.adoc:182-184``). The bit is bit 0 when the
+                    (``otp_fuse_controller.adoc:222-224``). The bit is bit 0 when the
                     staged state has it clear, else bit 3; with no token, the write
-                    rules set it (``otp_fuse_controller.adoc:226-230``;
-                    ``lifecycle_controller.adoc:86-92``; ``sep_efuse_map.rdl:584-589``,
+                    rules set it (``otp_fuse_controller.adoc:286-293``;
+                    ``lifecycle_controller.adoc:86-92``; ``sep_efuse_map.rdl:600-608``,
                     ``sw = rw; onwrite = woset``). Control (``CTRL-STM-LC-WR-ISSUED``):
                     each of the two writes completes with a B response. Control
                     (``CTRL-STM-LC-WR-LAND``):
@@ -59,7 +59,7 @@ and JTAG Access Control, Shadow Register Updates and Test-Mode Protection;
                     ``program_status`` 1 (Error) in ``EFUSE_PROGRAM_CTRL`` after
                     ``W_prog``: a program start in secure test mode completes with an
                     error without issuing a command
-                    (``hw/ip/efuse/doc/architecture.adoc:405``;
+                    (``hw/ip/efuse/doc/architecture.adoc:427-428``;
                     ``efuse_interface_ctrl.rdl:90-91`` ``program_done``,
                     ``:96-97`` ``program_status``). Control
                     (``CTRL-STM-PROG-FRESH``): before that go both bits read their RDL
@@ -76,15 +76,19 @@ and JTAG Access Control, Shadow Register Updates and Test-Mode Protection;
                     ``efuse_shadow_probe_o`` while the frontdoor read (OKAY) and the OTP
                     word keep the staged value. Control: the strap-0 probe shows the staged
                     words.
-  CHK-STM-JTAG      TEST_DEV, PROD_END and RMA_CHIPLET: a strap-1 JTAG write of a new
-                    bit leaves each target unchanged.
-  CHK-STM-JTAG-BLOCK-RESP  TEST_DEV, PROD_END and RMA_CHIPLET: each strap-1 JTAG
-                    target write completes with SLVERR, as in CHK-STM-BLOCK-RESP.
-  CHK-STM-JTAG-CTL  TEST_DEV, PROD_END and RMA_CHIPLET: the strap-0 JTAG write of a
-                    new bit to each target lands (``after == before | bit``); JTAG
-                    reaches the shadow registers outside PROD and RMA_SIP, and the
-                    four targets are set-only in every state. PROD and RMA_SIP restrict
-                    JTAG to the token block and log
+  CHK-STM-JTAG      TEST_DEV and RMA_CHIPLET: a strap-1 JTAG write of a new bit
+                    leaves each target unchanged.
+  CHK-STM-JTAG-BLOCK-RESP  TEST_DEV and RMA_CHIPLET: each strap-1 JTAG target write
+                    completes with SLVERR, as in CHK-STM-BLOCK-RESP.
+  CHK-STM-JTAG-CTL  TEST_DEV and RMA_CHIPLET: the strap-0 JTAG write of a new bit to
+                    each target lands (``after == before | bit``); JTAG reaches the
+                    shadow registers in TEST_DEV and RMA_CHIPLET only, and the four
+                    targets are set-only in every state.
+  CHK-STM-JTAG-DENY  PROD, PROD_END and RMA_SIP: JTAG reaches only the token block
+                    (``otp_fuse_controller.adoc:157-168``), so the strap-0 JTAG write
+                    of a new bit to the first target of the drawn order completes
+                    with SLVERR and leaves the word unchanged, and the frontdoor
+                    write of the same bit right after it lands. These states log
                     ``INFO-BLOCKED CHK-STM-JTAG reason=lifecycle_gate``.
   CHK-STM-FEAT-DEMOTED  a strap-1 leg after the SEC_DIS control: for each demotion
                     {``DEMOTE_1``, ``DEMOTE_2``, both}, in seeded order, a cold reset
@@ -102,7 +106,7 @@ and JTAG Access Control, Shadow Register Updates and Test-Mode Protection;
   CHK-STM-SECDIS-BLOCK  the last leg, at strap 1 after CHK-STM-FEAT-DEMOTED with no
                     reset after it: a SEC_DIS go with the bench token, then the
                     strap-1 bit of each target written again, frontdoor in every
-                    state and JTAG in TEST_DEV, PROD_END and RMA_CHIPLET. Each word
+                    state and JTAG in TEST_DEV and RMA_CHIPLET. Each word
                     reads back unchanged, and ``secure_tm_o`` and ``security_disable_o``
                     read 1 before and after each write: SEC_DIS does not lift the
                     secure test mode block (``otp_fuse_controller.adoc``, Shadow
@@ -145,7 +149,8 @@ samples only when the leaf writes that tag to the pass label
 (``set_ef_hold_pass``) after every check of the step passed: the strap-1
 programs after CHK-STM-PROG-STATUS and CHK-STM-PROG, the strap-0 programs after
 CHK-STM-PROG-CTL, the secret reads after CHK-STM-SECRET and its strap-0 control, the JTAG writes of
-both straps after every CHK-STM-JTAG and CHK-STM-JTAG-CTL line.
+both straps after every CHK-STM-JTAG and CHK-STM-JTAG-CTL line, the denied JTAG
+write after its CHK-STM-JTAG-DENY line.
 
 The response code of a strap-0 target write is logged and not graded. Log-only: ``OBS-STM-RMA-DIGEST-PROBE`` (the two RMA token digest
 fields at ``efuse_shadow_probe_o`` at strap 1 and strap 0, against the staged words;
@@ -747,6 +752,8 @@ class sep_efuse_secure_tm_matrix_rand_test(StrapHold, sep_base_test):
                 "CHK-STM-JTAG-CTL",
                 "CHK-STM-JTAG-BLOCK-RESP",
             )
+        else:
+            self.required_evidence = (*self.required_evidence, "CHK-STM-JTAG-DENY")
         self.logger.info(
             "INFO-EVIDENCE-PLAN seed=%d required=%s", seed, ",".join(self.required_evidence)
         )
@@ -915,6 +922,29 @@ class sep_efuse_secure_tm_matrix_rand_test(StrapHold, sep_base_test):
             await self._release(_TAG_JTAG, jtag_ok)
         else:
             self.chk.blocked("STM-JTAG", "lifecycle_gate")
+            t = order[0]
+            self._tag(_TAG_JTAG)
+            c = await self._cell(targets[t][3], "jtag", 0, e0)
+            self._tag(0)
+            # The frontdoor write of the same bit is the positive probe of the word.
+            ctl = await self._target_write(targets[t][3], "fd") if c["unchanged"] else None
+            ctl_landed = ctl is not None and ctl["landed"]
+            ok = self._grade(
+                "STM-JTAG-DENY",
+                c["unchanged"] and c["resp"] == RESP_SLVERR and ctl_landed,
+                state=state,
+                lc_raw=f"0x{p.lc_raw:x}",
+                strap=0,
+                target=t,
+                bit=f"{c['word']}:{c['bit']}",
+                before=f"0x{c['before']:08x}",
+                after=f"0x{c['after']:08x}",
+                resp=resp_name(c["resp"]),
+                exp_resp="SLVERR",
+                ctl_landed=int(ctl_landed),
+                ctl_after="na" if ctl is None else f"0x{ctl['after']:08x}",
+            )
+            await self._release(_TAG_JTAG, ok)
         self._close()
 
         # Bank read before any strap-0 program, then the strap-0 programs.

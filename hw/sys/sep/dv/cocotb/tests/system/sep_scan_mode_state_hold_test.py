@@ -40,7 +40,7 @@ Contract:
   ``hw/sys/sep/doc/otp_fuse_controller.adoc``: while ``SECURE_TM`` = 1 the
   secret shadow outputs ``CHIPLET_UID``, ``SIP_UID``, ``SYS_UID`` and
   ``CLASS_KEY`` read zero downstream.
-* ``hw/sys/sep/doc/otp_fuse_controller.adoc:182-184`` (Shadow Register Updates
+* ``hw/sys/sep/doc/otp_fuse_controller.adoc:222-224`` (Shadow Register Updates
   and Test-Mode Protection) and ``hw/sys/sep/doc/test_mode.adoc:54-55``
   (Protection While Active): while ``SECURE_TM`` = 1 the shadows of ``LOCKS``,
   ``LOCKS_SPARE``, ``LC_STATE``, ``SIP_DIS`` and ``SYS_DIS`` take no update from
@@ -80,6 +80,25 @@ Checkers:
                         the token whose digest tb_top binds.
   CHK-SCAN-SECDIS-HOLD  security_disable_o, the SEC_DIS digest and its valid
                         bit keep their values on every sample of the session.
+  CHK-SCAN-SECDIS-FREEZE after the last session, with test_en_i = 1, a SEC_DIS
+                        go with TOKEN_OTHER leaves the retained digest and its
+                        valid bit at the values sampled before the go, on
+                        every clock from the go to the test_en_i fall
+                        (``hw/sys/sep/doc/port_table.adoc:44``: test_en_i
+                        freezes the retained eFuse token digests;
+                        ``hw/sys/sep/doc/token_processing.adoc:51-53``). Control
+                        (else CTRL-MISSING): before the go the valid bit is 1
+                        and the digest is the bound TOKEN_ZERO digest, so a go
+                        that is not frozen clears the valid bit and replaces
+                        the digest with the TOKEN_OTHER digest.
+  CTRL-SECDIS-FREEZE-GO  the eight token writes and the go write of that
+                        frozen go each answer OKAY, so the go reached the
+                        token block.
+  CTRL-SECDIS-FREEZE-LIVE after the test_en_i fall, the same TOKEN_OTHER go
+                        with test_en_i = 0 clears the valid bit on at least
+                        one clock (``token_processing.adoc:52``: a new start
+                        clears validity), so the engine that the frozen go
+                        reached is live.
   CHK-SCAN-SHADOW-WR    strap-1 leg, after the boot, secure_tm_o = 1: with
                         test_en_i = 0 and then with test_en_i = 1, a
                         frontdoor write of SIP_DIS word 0 with its lowest 0
@@ -113,8 +132,8 @@ OBS-SCAN-SHADOW-WR (a ``SIP_DIS``
 shadow write with ``test_en_i`` = 1 at strap 0, after the control write), OBS-SCAN-SECRET0 (per strap-0
 session, the samples on which the secret shadow outputs equal the staged words),
 INFO-SCAN-KM-COPY (the three Key Manager OTP copy signals through each session)
-and OBS-SCAN-SECDIS-GO (a mismatch SEC_DIS go with ``test_en_i`` = 1, after the
-last session). ``INFO-SCAN-FEAT-ORIENT`` prints the PROD profile words of DEMOTE
+and OBS-SCAN-SECDIS-GO (the match code and ``security_disable_o`` of the
+SEC_DIS go of CHK-SCAN-SECDIS-FREEZE). ``INFO-SCAN-FEAT-ORIENT`` prints the PROD profile words of DEMOTE
 0/0 and 1/1 (model values) for orientation. The
 specification does not state these values under a scan reset.
 
@@ -130,6 +149,7 @@ import cocotb
 import pyuvm
 from cocotb.triggers import ClockCycles, ReadOnly, RisingEdge, Timer
 from cocotb.utils import get_sim_time
+from env.sep_axi_agent import SepAxiOp
 from env.sep_chk_log import word_digest
 from env.sep_efuse_plan import (
     CH_SEC_DIS,
@@ -148,7 +168,10 @@ from env.sep_efuse_plan import (
     feat_ctrl_profile,
     field_n_words,
     field_word,
+    poll_code,
     shadow_addr,
+    token_go_op,
+    token_write_ops,
     words_token,
 )
 from env.sep_efuse_test_lib import (
@@ -160,6 +183,7 @@ from env.sep_efuse_test_lib import (
     sig_bits,
     wait_bit,
 )
+from env.sep_fabric_common import resp_name
 from env.sep_fcov_gate import close_graded_window, open_graded_window
 from env.sep_lcc_golden import LC_PROD
 from env.sep_seeded_rng import SepSeededRng
@@ -200,7 +224,7 @@ _SIP_DIS_ADDR = shadow_addr("SIP_DIS")
 # The shadows that SECURE_TM = 1 blocks from every update: LOCKS, LOCKS_SPARE,
 # LC_STATE, SIP_DIS and SYS_DIS. The leaf writes SIP_DIS word 0 only.
 _SHADOW_WR_CONTRACT = (
-    "set=otp_fuse_controller.adoc:182-184(Shadow_Register_Updates_and_Test-Mode_Protection),"
+    "set=otp_fuse_controller.adoc:222-224(Shadow_Register_Updates_and_Test-Mode_Protection),"
     "test_mode.adoc:54-55(Protection_While_Active) graded_member=SIP_DIS.word0"
 )
 
@@ -324,6 +348,7 @@ class sep_scan_mode_state_hold_test(sep_base_test):
         "CHK-SCAN-TM-HOLD",
         "CHK-SCAN-SECRET-ZERO",
         "CHK-SCAN-SECDIS-HOLD",
+        "CHK-SCAN-SECDIS-FREEZE",
         "CHK-SCAN-N0-CLASS1",
         "CHK-SCAN-SHADOW-WR",
     )
@@ -939,32 +964,107 @@ class sep_scan_mode_state_hold_test(sep_base_test):
             f"strap=0 sec_dis=1 secure_tm_o=0 samples={len(win)} strap_move_samples={s['flips']}"
         )
 
-        # OBS-SCAN-SECDIS-GO: a mismatch go with test_en_i = 1.
+        # CHK-SCAN-SECDIS-FREEZE and OBS-SCAN-SECDIS-GO: a go with test_en_i = 1.
         await RisingEdge(dut.clk_i)
         dut.test_en_i.value = 1
         await ClockCycles(dut.clk_i, PIN_BOUND)
-        code_te, reads_te = await sec_dis_go(
-            self.fd, TOKEN_OTHER, CODE_MISMATCH, max_reads=MATCH_READS
+        await ReadOnly()
+        pre = self._sample()
+        ctl = (
+            f"test_en_i=1 valid={pre['dvalid']} digest={_hex(pre['digest'], 64)} "
+            f"bound={_hex(bound, 64)}"
         )
+        assert pre["dvalid"] == 1 and pre["digest"] == bound, f"CTRL-MISSING SECDIS-FREEZE: {ctl}"
+        self.logger.info("CTRL-SECDIS-FREEZE seen: %s", ctl)
+        moved: list = []
+        n_frz = [0]
+
+        async def _watch() -> None:
+            while True:
+                await RisingEdge(dut.clk_i)
+                await ReadOnly()
+                x = self._sample()
+                n_frz[0] += 1
+                if x["dvalid"] != pre["dvalid"] or x["digest"] != pre["digest"]:
+                    moved.append((x["t"], x["dvalid"], _hex(x["digest"], 64)))
+
+        await RisingEdge(dut.clk_i)
+        watch = cocotb.start_soon(_watch())
+        go_ops = [*token_write_ops(CH_SEC_DIS, TOKEN_OTHER, range(8)), token_go_op(CH_SEC_DIS)]
+        go_resp = []
+        for addr, data in go_ops:
+            wr = await self.fd.access(SepAxiOp.WRITE, addr, data, unverified_write=True)
+            go_resp.append((addr, wr.resp_code))
+        code_te, reads_te = await poll_code(
+            self.fd.rd, CH_SEC_DIS, max_reads=MATCH_READS, until=CODE_MISMATCH
+        )
+        go_line = "test_en_i=1 token=TOKEN_OTHER writes=" + ",".join(
+            f"0x{a:08x}:{resp_name(c)}" for a, c in go_resp
+        )
+        assert all(c == 0 for _, c in go_resp), f"CTRL-MISSING SECDIS-FREEZE-GO: {go_line}"
+        self.logger.info("CTRL-SECDIS-FREEZE-GO seen: %s exp=OKAY", go_line)
         # The poll returns None when no read in MATCH_READS gave the mismatch code;
         # one more read gives the code the register holds at the end of the poll.
         last_te = (await self.fd.rd(MATCH_ADDR[CH_SEC_DIS])) & MATCH_STATUS_MASK
         await ClockCycles(dut.clk_i, H)
         await ReadOnly()
         go = self._sample()
+        watch.kill()
+        frz = (
+            f"test_en_i=1 token=TOKEN_OTHER samples={n_frz[0]} valid {pre['dvalid']}->"
+            f"{go['dvalid']} digest {_hex(pre['digest'], 64)}->{_hex(go['digest'], 64)}"
+        )
+        assert not moved and go["dvalid"] == pre["dvalid"] and go["digest"] == pre["digest"], (
+            f"CHK-SCAN-SECDIS-FREEZE FAIL: {frz} moved={moved[:4]}"
+        )
+        self.logger.info(
+            "CHK-SCAN-SECDIS-FREEZE PASS: contract=hw/sys/sep/doc/port_table.adoc:44 %s", frz
+        )
         await RisingEdge(dut.clk_i)
         dut.test_en_i.value = 0
         await ClockCycles(dut.clk_i, H)
         self.logger.info(
             "OBS-SCAN-SECDIS-GO: test_en_i=1 token=TOKEN_OTHER mismatch_code_seen=%d "
-            "reads=%d last_code=%s security_disable_o=%s valid=%s digest_unchanged=%d",
+            "reads=%d last_code=%s security_disable_o=%s",
             int(code_te is not None),
             reads_te,
             _hex(last_te, 2),
             go["secdis"],
-            go["dvalid"],
-            int(go["digest"] == after["digest"]),
         )
+
+        # CTRL-SECDIS-FREEZE-LIVE: the same go with test_en_i = 0 clears the valid bit.
+        cleared: list = []
+        n_live = [0]
+
+        async def _watch_clear() -> None:
+            while True:
+                await RisingEdge(dut.clk_i)
+                await ReadOnly()
+                x = self._sample()
+                n_live[0] += 1
+                if x["dvalid"] == 0:
+                    cleared.append(x["t"])
+
+        await RisingEdge(dut.clk_i)
+        watch = cocotb.start_soon(_watch_clear())
+        code_live, reads_live = await sec_dis_go(
+            self.fd, TOKEN_OTHER, CODE_MISMATCH, max_reads=MATCH_READS
+        )
+        await ClockCycles(dut.clk_i, H)
+        await ReadOnly()
+        end = self._sample()
+        watch.kill()
+        live = (
+            f"test_en_i=0 token=TOKEN_OTHER samples={n_live[0]} valid_low_samples={len(cleared)} "
+            f"mismatch_code_seen={int(code_live is not None)} reads={reads_live} "
+            f"valid_end={end['dvalid']} digest_end={_hex(end['digest'], 64)}"
+        )
+        assert cleared, f"CTRL-MISSING SECDIS-FREEZE-LIVE: {live}"
+        self.logger.info(
+            "CTRL-SECDIS-FREEZE-LIVE seen: contract=hw/sys/sep/doc/token_processing.adoc:52 %s",
+            live,
+        )
+        await RisingEdge(dut.clk_i)
 
     # -- leaf ------------------------------------------------------------------
 

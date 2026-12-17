@@ -15,9 +15,19 @@ function owns at reset while the SMC runs, and on all 67 pads while a cold reset
 through the reset agent, after two pads were programmed as outputs with RX off so the forcing
 has something to undo. After the release the registers are back at reset and the map holds
 again.
+
+The strap pads are graded in the same cold-reset window. `straps.rdl` lists the assigned bits
+of `STRAPS_LO` (straps 0 - 31) and `STRAPS_HI` (straps 32 - 62) and keeps them in step with the
+pad each strap sits on; `hw/ip/gpio/doc/architecture.adoc` (Reset and Strap Capture) has the
+strap latch follow the pad while the cold reset is asserted, only where `INPUT_BY_DEFAULT` is
+1. So every assigned strap bit must index a pad that is an input, with its output off, while
+the cold reset is asserted, and none may be one of the seven output-by-default pads.
 """
 
 from __future__ import annotations
+
+import re
+from pathlib import Path
 
 import cocotb
 from cocotb.triggers import ReadOnly, RisingEdge
@@ -45,6 +55,29 @@ OUTPUT_DRIVING_ONE = (
 #: Rises the pad vectors may take to follow a DATA_CTRL write or the cold-reset assertion.
 PAD_BOUND = 64
 FUSE_BOUND_CYCLES = 200_000
+
+
+_STRAPS_RDL = Path(__file__).resolve().parents[3] / "regs" / "blocks" / "straps" / "straps.rdl"
+#: First strap number of each strap word (`straps.rdl`: straps 0 - 31 and 32 - 62).
+_STRAP_WORD_BASE = {"STRAPS_LO": 0, "STRAPS_HI": 32}
+_STRAP_REG = re.compile(r"\breg\s+(STRAPS_LO|STRAPS_HI)\s*\{(.*?)\n\s*\};", re.S)
+_STRAP_BIT = re.compile(r"^\s*\* bit (\d+): (\w+(?:\[\d+\])?)", re.M)
+
+
+def strap_pads() -> dict[int, str]:
+    """Pad index -> strap name for every strap bit `straps.rdl` assigns."""
+    text = _STRAPS_RDL.read_text(encoding="utf-8")
+    pads: dict[int, str] = {}
+    words = dict(_STRAP_REG.findall(text))
+    assert set(words) == set(_STRAP_WORD_BASE), f"{_STRAPS_RDL}: strap words {sorted(words)}"
+    for word, body in words.items():
+        bits = _STRAP_BIT.findall(body)
+        assert bits, f"{_STRAPS_RDL}: {word} lists no assigned strap bit"
+        for bit, name in bits:
+            pad = _STRAP_WORD_BASE[word] + int(bit)
+            assert pad not in pads, f"{_STRAPS_RDL}: strap {pad} listed twice"
+            pads[pad] = name
+    return pads
 
 
 def _data_ctrl(pad: int) -> int:
@@ -148,6 +181,31 @@ class smc_gpio_default_direction_test_seq(SmcResetSeqBase, SmcCsrSeq):
         assert in_reset["tb_core2pad_o"] == 0, (
             f"cold reset asserted: core2pad data 0x{in_reset['tb_core2pad_o']:x}, expected 0 on all pads"
         )
+        # Strap pads, graded on the vectors sampled while the cold reset is asserted.
+        straps = strap_pads()
+        off_pad = sorted(p for p in straps if p >= PAD_COUNT)
+        assert not off_pad, f"straps.rdl assigns strap bits beyond the {PAD_COUNT} pads: {off_pad}"
+        on_output = sorted(p for p in straps if p in OUTPUT_BY_DEFAULT)
+        rx_off = sorted(p for p in straps if not in_reset["tb_pad2core_en_o"] >> p & 1)
+        tx_on = sorted(p for p in straps if in_reset["tb_core2pad_en_o"] >> p & 1)
+        assert not (on_output or rx_off or tx_on), (
+            f"strap pads under cold reset: on an output-by-default pad "
+            f"{[(p, straps[p]) for p in on_output]}, RX off {[(p, straps[p]) for p in rx_off]}, "
+            f"TX on {[(p, straps[p]) for p in tx_on]}; pad2core_en="
+            f"0x{in_reset['tb_pad2core_en_o']:x} core2pad_en=0x{in_reset['tb_core2pad_en_o']:x}"
+        )
+        strap_mask = sum(1 << p for p in straps)
+        self._chk(
+            "CHK-GPIO-STRAP-PADS-INPUT",
+            f"cold reset asserted: the {len(straps)} strap bits straps.rdl assigns "
+            f"({', '.join(f'{p}:{straps[p]}' for p in sorted(straps))}) all index pads with RX on "
+            f"and TX off (pad2core_en & straps=0x{in_reset['tb_pad2core_en_o'] & strap_mask:x} == "
+            f"0x{strap_mask:x}, core2pad_en & straps="
+            f"0x{in_reset['tb_core2pad_en_o'] & strap_mask:x}); none is on an output-by-default "
+            f"pad {list(OUTPUT_BY_DEFAULT)}, where pad2core_en read "
+            f"0x{in_reset['tb_pad2core_en_o'] & ~DEFAULT_INPUT_MAP & PAD_MASK:x}",
+        )
+
         await self._send(SmcResetOp.COLD_RST_HI)
         await self._wait_released("COLD_RELEASE")
         await self.wait_fuse_sense_done(FUSE_BOUND_CYCLES)

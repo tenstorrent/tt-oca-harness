@@ -287,7 +287,12 @@ class smc_smbus_pmbus_linear11_read_test_seq(SmcCsrSeq):
     async def _s5(self) -> None:
         dut = cocotb.top
         base = self._counters()
-        await self.csr_write("S5_WRAP_FIELD_CLEAR", I2C0_WRAP_CTRL, I2C_WRAP_EN | I2C_WRAP_SMBUS_EN)
+        wrap = I2C_WRAP_EN | I2C_WRAP_SMBUS_EN
+        await self.csr_write("S5_WRAP_FIELD_CLEAR", I2C0_WRAP_CTRL, wrap)
+        wrap_back = await self.csr_read("S5_WRAP_FIELD_CLEAR_RB", I2C0_WRAP_CTRL)
+        assert wrap_back == wrap, (
+            f"S5: the wrapper control reads 0x{wrap_back:08x} after 0x{wrap:08x} was written"
+        )
         await self._queue_read("S5", POS_CMD)
         await self._wait_done("S5")
         got, deltas = await self._collect("S5", base)

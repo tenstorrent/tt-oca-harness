@@ -2,9 +2,10 @@
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
 """Each unlocked spare field programs, and each write-locked spare rejects a program.
 
-RAND-REP. Every seed walks both cells on SPARE0..SPARE8 (never LC_STATE):
+RAND-REP. Every seed walks both cells on SPARE0..SPARE7 (never LC_STATE):
 
-  * unlocked: program a seed-selected bit, prove it in OTP and after resense
+  * unlocked: program a seed-selected bit of the spare's lock slot (spare 7: the
+    192 bits of ``SPARE7`` and ``SPARE7_HI``), prove it in OTP and after resense
   * write-locked: program the spare's write-lock, resense, reject a second
     bit, prove OTP and the post-resense shadow match the independent golden
     (lock bit set, rejected bit still 0)
@@ -68,7 +69,7 @@ class sep_efuse_program_lock_matrix_test(sep_base_test):
         # t=0 OTP load is staged by cocotb/dv_sim_prestage.py with these kwargs.
         img = self.select_efuse_image(lc_raw=LC_TEST_DEV, fixed=spare_zero_pins())
         for cell in cfg.cells:
-            assert img.field_int(cell.field) == 0
+            assert all(img.field_int(f) == 0 for f in cell.fields)
         assert img.field_int("LOCKS") == 0 and img.field_int("LOCKS_SPARE") == 0
         self.write_efuse_image(img)
         await self.bring_up_and_wait_fuse_sense(max_cycles=_MAX_SENSE_CYCLES)
@@ -100,7 +101,7 @@ class sep_efuse_program_lock_matrix_test(sep_base_test):
         )
         self.write_efuse_image(golden)
         await self.resense(max_cycles=_MAX_SENSE_CYCLES)
-        judged = await self._shadow_judged(golden, [cell.field], "CHK-UNLOCK-PROGRAM")
+        judged = await self._shadow_judged(golden, cell.fields, "CHK-UNLOCK-PROGRAM")
         self.logger.info(
             "CHK-UNLOCK-PROGRAM PASS: %s bit %d programmed and read back (OTP + resense shadow, "
             "scoreboard judged %d)",
@@ -140,7 +141,7 @@ class sep_efuse_program_lock_matrix_test(sep_base_test):
             f"write-locked {cell.field} bit {cell.reject_bit} burned (OTP word=0x{got:08x})"
         )
         await self.resense(max_cycles=_MAX_SENSE_CYCLES)
-        judged = await self._shadow_judged(golden, [cell.field, "LOCKS_SPARE"], "CHK-LOCK-REJECT")
+        judged = await self._shadow_judged(golden, [*cell.fields, "LOCKS_SPARE"], "CHK-LOCK-REJECT")
         self.logger.info(
             "CHK-LOCK-REJECT PASS: write-locked %s rejected bit %d; "
             "OTP and resense golden unchanged for that bit (scoreboard judged %d)",

@@ -36,6 +36,19 @@ Hold `rst_cold_ni` asserted (low) while power supplies and clocks stabilize.
 Assert `powergood_i` once supplies reach nominal, then deassert `rst_cold_ni`
 (drive high) to start the boot sequence.
 
+Follow every SMC or SEP watchdog reset with a cold reset on `rst_cold_ni`. The
+SMU does not request this cold reset; the platform asserts it. The watchdog
+reset clears the timeout that causes it, so `smc_ras_o.wdt_second_timeout` and
+`sep_ras_o.wdt_bite` are short pulses. Capture them, or let the triage firmware
+report the timeout. The
+ifdef::backend-html5[]
+xref:ocah-docs:ROOT:reset.adoc[Reset]
+endif::backend-html5[]
+ifdef::backend-pdf[]
+_Reset_
+endif::backend-pdf[]
+chapter of the Technical Reference Manual gives the reason.
+
 The SMC generates AASD (async-assert / sync-deassert) reset outputs: `rst_primary_smc_clk_no` for the
 main clock domain, `rst_primary_periph_clk_no` for the peripheral clock domain, and `rst_primary_ref_clk_no` for the reference clock domain.
 These ensure clean reset release without metastability across the system
@@ -230,7 +243,9 @@ that the SMC must configure or monitor but that the SMC itself does not
 implement -- padring configuration logic, clock generation, on-die sensors,
 memory-technology SHIMs, and similar adopter-owned blocks are typical examples.
 The SMC decodes the aperture and forwards the transaction; what lives behind it
-is entirely adopter-defined.
+is entirely adopter-defined. The window is an SMC register region, which
+supports single-beat transactions only, so it is not a home for memory that
+needs bursts.
 
 The window starts at `BASE + 0x040_0000` (`0xC040_0000` with `LOCAL_BASE`)
 and spans a fixed 4 MiB, whatever the extent of the adopter's `smc_external`
@@ -269,10 +284,10 @@ mechanism is adopter-defined
 
 The eFuse SHIM control CSRs must sit at the base of the mandatory region.
 In each subsystem, the internal fabric routes the first `*_EFUSE_SHIM_SIZE`
-bytes of the window into the eFuse controller, so the controller's lifecycle
-access control applies to them. The accesses then leave on the dedicated eFuse
-bank port, `smc_efuse_bank_ctrl_req_o` or `sep_efuse_bank_ctrl_req_o`, instead
-of `smc_external_req_o` or `sep_external_req_o`. See <<efuse-bank-ctrl-window>>.
+bytes of the window to the eFuse wrapper, which sends them out on the dedicated
+eFuse bank port, `smc_efuse_bank_ctrl_req_o` or `sep_efuse_bank_ctrl_req_o`,
+instead of `smc_external_req_o` or `sep_external_req_o`. See
+<<efuse-bank-ctrl-window>>.
 
 [[smc-external-supplementary]]
 ==== Supplementary Region
@@ -357,10 +372,10 @@ program state machines, not as a template for macro-side timing.
 *SHIM control address window.* The SHIM control CSRs are defined by the
 adopter, but their addresses sit at the base of the subsystem's adopter
 external window. The fabric carves that block off the window and routes it
-to the eFuse controller instead of the external port. The controller does not
-decode it; it forwards every access outside its own register blocks to
-`efuse_bank_ctrl` unchanged. The rest of the external window leaves on the
-subsystem's external port as usual.
+to the eFuse wrapper instead of the external port. The wrapper merges it with
+JTAG accesses to the same range and forwards both to `efuse_bank_ctrl`
+unchanged. The rest of the external window leaves on the subsystem's external
+port as usual.
 
 .SHIM control address window
 [width="100%",cols="12%,30%,23%,35%",options="header"]
@@ -641,7 +656,7 @@ and apply it to SRAM arrays according to your memory architecture.
 === Status Monitoring
 
 Repair completion and success are reported through
-`DFX_CTRL_STATUS.STATUS_SMU` at `0xC000_B800`. The `mem_repair_done` bit
+`DFX_CTRL_STATUS.STATUS_SMU` at `0xC001_7000`. The `mem_repair_done` bit
 indicates completion regardless of success, while `mem_repair_success` indicates
 successful repair. Both bits are set by the external repair controller. The SMC
 ROM FW monitors these bits during initialization to verify repair
@@ -813,6 +828,7 @@ ifdef::backend-pdf[]
 include::../../../hw/sys/smc/doc/port_table.adoc[]
 endif::backend-pdf[]
 
+[[smc-gpio-pin-requirements]]
 == GPIO Pin Requirements
 
 The SMC provides GPIO functionality with multiplexed peripheral functions and

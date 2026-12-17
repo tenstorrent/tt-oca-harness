@@ -3,7 +3,8 @@
 //
 // SMC isolation, FLR and reset-source functional coverage: which of the three
 // ISOLATE_REQ terms raised a subsystem's isolation, that one FLR trigger
-// starts one sequence, and which timeout source drove the warm reset.
+// starts one sequence, how the sequence's pre-reset wait ended and what it
+// recorded, and which timeout source drove the warm reset.
 //
 // The isolation points compare the composed isolate_req_o against the term
 // that should have produced it, so a bit that is simply stuck high cannot
@@ -37,6 +38,17 @@ module smc_iso_fcov (
   input wire flr_sync_ref_i,
   input wire flr_posedge_ref_i,
   input wire [1:0] flr_counter_state_i,
+  // The hold count on clk_ref_i is not 0; a hold count of 0 prevents the
+  // sequence from starting (reset_unit.rdl, ISOLATE_REQ_FLR_RESET_COUNTER_VALUE).
+  input wire flr_hold_count_nonzero_i,
+
+  // The acknowledges and the enable mask in the reference domain, the cycle in
+  // which the sequence asserts the cool reset, and the recorded cause.
+  input wire [31:0] isolate_req_ack_sync_ref_i,
+  input wire [31:0] isolate_req_smcen_ref_i,
+  input wire flr_counter_expire_i,
+  input wire rst_cool_from_flr_ni,
+  input wire [1:0] cool_reset_cause_i,
 
   // Reset sources and the resets they drive.
   input wire rst_cool_ni,
@@ -50,6 +62,7 @@ module smc_iso_fcov (
   wire not_powered = (powergood_i !== 1'b1);
 
   localparam logic [1:0] FlrIdle = 2'b00;
+  localparam logic [1:0] FlrCountDown = 2'b01;
 
   // ------------------------------------------------------------------
   // Software isolation. The point is a bit that ISOLATE_REQ_REG raised and
@@ -93,6 +106,50 @@ module smc_iso_fcov (
       && (flr_posedge_ref_i === 1'b0);
   `OCAH_FCOV_COVER(c_single_sequence_per_rising_edge, single_sequence_e, clk_ref_i, not_powered)
   `OCAH_FCOV_COVER(c_no_sequence_on_level_hold, no_sequence_on_hold_e, clk_ref_i, not_powered)
+
+  // ------------------------------------------------------------------
+  // How the pre-reset wait ended (clk_rst.adoc, Isolation Sequence and Cool
+  // Reset): on the acknowledges of every enabled subsystem, or on the
+  // timeout. The exit points are taken in the cycle the sequence asserts the
+  // cool reset; the carried point is every enabled acknowledge already high
+  // at a trigger edge that starts a sequence (the sequencer idle, its cool
+  // reset released and the hold count not 0, so an edge inside the hold or
+  // with a hold count of 0 does not count), and the
+  // dropped point an enabled acknowledge that falls while the wait is
+  // counting.
+  // ------------------------------------------------------------------
+  wire ack_bits_valid = (^isolate_req_ack_sync_ref_i !== 1'bx)
+      && (^isolate_req_smcen_ref_i !== 1'bx);
+  wire [31:0] seq_missing_lanes = isolate_req_smcen_ref_i & ~isolate_req_ack_sync_ref_i;
+  wire seq_smcen_nonzero = (isolate_req_smcen_ref_i !== 32'd0);
+  wire seq_acks_done = ack_bits_valid && seq_smcen_nonzero && (seq_missing_lanes === 32'd0);
+  wire seq_assert = (flr_counter_expire_i === 1'b1) && ack_bits_valid;
+  wire seq_exit_on_ack_e = seq_assert && seq_acks_done;
+  wire seq_exit_on_timeout_e = seq_assert && !seq_acks_done;
+  wire ack_high_at_trigger_e = (flr_posedge_ref_i === 1'b1)
+      && (flr_counter_state_i === FlrIdle) && (rst_cool_from_flr_ni === 1'b1)
+      && (flr_hold_count_nonzero_i === 1'b1) && seq_acks_done;
+  `OCAH_FCOV_COVER(c_seq_exit_on_ack, seq_exit_on_ack_e, clk_ref_i, not_powered)
+  `OCAH_FCOV_COVER(c_seq_exit_on_timeout, seq_exit_on_timeout_e, clk_ref_i, not_powered)
+  `OCAH_FCOV_COVER(c_ack_high_at_trigger_edge, ack_high_at_trigger_e, clk_ref_i, not_powered)
+
+  logic [31:0] ack_sync_q;
+  logic ack_sync_q_valid;
+  always_ff @(posedge clk_ref_i) begin
+    if (not_powered) begin
+      ack_sync_q <= 32'd0;
+      ack_sync_q_valid <= 1'b0;
+    end else begin
+      ack_sync_q <= isolate_req_ack_sync_ref_i;
+      ack_sync_q_valid <= ack_bits_valid;
+    end
+  end
+
+  wire [31:0] ack_fell_lanes = ack_sync_q & ~isolate_req_ack_sync_ref_i
+      & isolate_req_smcen_ref_i;
+  wire ack_dropped_mid_wait_e = (flr_counter_state_i === FlrCountDown) && ack_bits_valid
+      && ack_sync_q_valid && (ack_fell_lanes !== 32'd0);
+  `OCAH_FCOV_COVER(c_ack_dropped_mid_wait, ack_dropped_mid_wait_e, clk_ref_i, not_powered)
 
   // ------------------------------------------------------------------
   // Warm reset by source. Each point is the warm reset asserted with one
@@ -142,6 +199,64 @@ module smc_iso_fcov (
   endgroup
 
   cg_isolate_terms u_cg_isolate_terms = new();
+
+  // ------------------------------------------------------------------
+  // Covergroup: the exit of each sequence against the enable mask, and the
+  // enabled lanes still missing when it asserted the cool reset.
+  // ------------------------------------------------------------------
+  covergroup cg_seq_exit with function sample (logic [1:0] exit_smcen, logic [1:0] missing);
+    option.per_instance = 1;
+    // The vector is {exit on the acknowledges, enable mask nonzero}. The wait
+    // ends on the acknowledges only when a subsystem is enabled (clk_rst.adoc,
+    // Isolation Sequence and Cool Reset: with no subsystem enabled the delay
+    // is the full count), so an acknowledge exit with a zero mask is not a
+    // state the sequence can reach.
+    cp_exit_smcen: coverpoint exit_smcen {
+      bins timeout_zero = {2'b00};
+      bins timeout_nonzero = {2'b01};
+      bins ack_nonzero = {2'b11};
+      ignore_bins ack_needs_enable = {2'b10};
+    }
+    // Enabled lanes with no acknowledge at the assertion: none, exactly one,
+    // more than one but not all of them, and every enabled lane (two or more).
+    cp_missing: coverpoint missing {
+      bins none = {2'd0}; bins one = {2'd1}; bins several = {2'd2}; bins all_enabled = {2'd3};
+    }
+  endgroup
+
+  cg_seq_exit u_cg_seq_exit = new();
+
+  wire [5:0] seq_missing_count = 6'($countones(seq_missing_lanes));
+  wire [5:0] seq_enabled_count = 6'($countones(isolate_req_smcen_ref_i));
+  wire [1:0] seq_missing_class = (seq_missing_count == 6'd0) ? 2'd0
+      : (seq_missing_count == 6'd1) ? 2'd1
+      : (seq_missing_count == seq_enabled_count) ? 2'd3 : 2'd2;
+
+  always_ff @(posedge clk_ref_i) begin
+    if (!not_powered && seq_assert) begin
+      u_cg_seq_exit.sample({seq_acks_done, seq_smcen_nonzero}, seq_missing_class);
+    end
+  end
+
+  // ------------------------------------------------------------------
+  // Covergroup: each value ISOLATE_REQ_VIS.cool_reset_cause can report
+  // (reset_unit.rdl): none, the pin, the sequence on its acknowledges and
+  // the sequence on its timeout.
+  // ------------------------------------------------------------------
+  covergroup cg_cool_reset_cause with function sample (logic [1:0] cause);
+    option.per_instance = 1;
+    cp_cause: coverpoint cause {
+      bins none = {2'd0}; bins pin = {2'd1}; bins seq_ack = {2'd2}; bins seq_timeout = {2'd3};
+    }
+  endgroup
+
+  cg_cool_reset_cause u_cg_cool_reset_cause = new();
+
+  always_ff @(posedge clk_smc_i) begin
+    if (!not_powered && (^cool_reset_cause_i !== 1'bx)) begin
+      u_cg_cool_reset_cause.sample(cool_reset_cause_i);
+    end
+  end
 
   always_ff @(posedge clk_smc_i) begin
     if (!not_powered) begin

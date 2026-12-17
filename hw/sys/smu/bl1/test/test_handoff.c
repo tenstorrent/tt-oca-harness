@@ -107,6 +107,10 @@ void test_handoff(void) {
     s = good_state();
     s.bl1_image_src_addr = BL1_SEP_SRAM_MANIFEST_ADDR + payload_off + payload_len;
     EXPECT_DETAIL(s, avail, BL1_HANDOFF_DETAIL_BL1_SOURCE);
+    // start.S copies .data from the source a word at a time.
+    s = good_state();
+    s.bl1_image_src_addr += 2u;
+    EXPECT_DETAIL(s, avail, BL1_HANDOFF_DETAIL_BL1_SOURCE);
 
     uint8_t saved = sram[0];
     sram[0] ^= 0xFFu;

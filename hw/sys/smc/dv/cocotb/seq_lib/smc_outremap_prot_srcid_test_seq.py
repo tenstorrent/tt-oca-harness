@@ -2,12 +2,18 @@
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
 """AxPROT through the output remaps and the AxUSER source ID of each outbound path.
 
-Spec sources: fabric.adoc Output Remapping, Protection Bit Pass-Through, Outbound Traffic Flow
+Spec sources: fabric.adoc Output Remapping, Initiator Protection Bits, Outbound Traffic Flow
 and the table "SMC Source ID by Traffic Path"; output_remap.rdl; alias_remap.rdl.
 
-JTAG accesses carry each AxPROT value 0..7. The output interface is sampled passively at every
-AW and AR handshake; the AxPROT must equal the driven value and the address must be the remapped
-landing. The source-ID legs drive AxUSER 0xFFF, require it at the JTAG ingress handshake, and
+JTAG accesses carry each AxPROT value 0..7. The JTAG-to-AXI bridge is an SMC initiator, so the
+input fabric replaces the driven value with 0x1 (data, secure, privileged), and each output path
+then sets the NS bit, AxPROT[1]: 1 through the Xvisor remap, the inverse of bit 55 of the outgoing
+address through the M-mode remap and on the direct path. Every landing address of this leaf but
+those of M-mode region 2 has bit 55 clear, so the output interface, sampled passively at every
+AW and AR handshake, must show AxPROT 0x3 whatever value was driven, at the remapped landing.
+M-mode region 2 carries an offset that sets bit 55, so its landing has bit 55 set and must leave
+secure, AxPROT 0x1, with MMODE_ID on its read. The source-ID legs drive AxUSER 0xFFF, require it
+at the JTAG ingress handshake, and
 require the whole 12-bit AWUSER and ARUSER at the output to equal the path's source ID (`SMC_ID` 0x3 direct, `OTHER_ID` 0x0 through the Xvisor
 remap, `MMODE_ID` 0xC through the M-mode remap), so bits [11:4] leave as zero; an access through a
 clear M-mode region keeps its address and still leaves with `MMODE_ID`.
@@ -51,11 +57,15 @@ def _alias_reg(reg: str) -> int:
 
 # Register words (output_remap.rdl REGION_ATTRS offset[55:0], valid[63]; alias region 6).
 _M1_ATTRS = 0x8000_0000_0250_0000
+# Offset bit 55 set: the remapped address has bit 55 set, so the M-mode remap issues NS 0.
+_BIT55 = 1 << 55
+_M2_ATTRS = 0x8000_0000_0000_0000 | _BIT55 | 0x0260_0000
 _M4_ATTRS = 0x0000_0000_02B0_0000
 _X1_ATTRS = 0x8000_0000_02A0_0000
 _ALIAS = {"START": 0x0203_0000, "END": 0x0203_1000, "ATTRS": 0x8000_0000_0010_0000}
 _PROGRAM = (
     ("M1", _remap_reg("MMODE", 1), _M1_ATTRS, _REMAP_RESET),
+    ("M2", _remap_reg("MMODE", 2), _M2_ATTRS, _REMAP_RESET),
     ("M4", _remap_reg("MMODE", 4), _M4_ATTRS, _REMAP_RESET),
     ("X1", _remap_reg("XVISOR", 1), _X1_ATTRS, _REMAP_RESET),
     ("ALIAS6_START", _alias_reg("START"), _ALIAS["START"], _ALIAS_RESET["START"]),
@@ -64,9 +74,17 @@ _PROGRAM = (
 )
 
 _MMODE_WIN, _MMODE_LAND = 0xC110_0000, 0x0250_0000
+_MMODE_SEC_WIN, _MMODE_SEC_LAND = 0xC120_0000, _BIT55 | 0x0260_0000
 _XVISOR_WIN, _XVISOR_LAND = 0xC190_0000, 0x02A0_0000
 _DIRECT = 0x0200_0000
 _ALIAS_ADDR, _ALIAS_LAND, _ALIAS_PROT = 0x0203_0040, 0x0213_0040, 0b101
+# fabric.adoc Initiator Protection Bits: every SMC initiator issues AxPROT 0x1; Output Remapping:
+# each path sets NS (AxPROT[1]), which is 1 on all three paths for an address with bit 55 clear.
+SMC_INITIATOR_PROT = 0b001
+PROT_NS = 0b010
+_OUT_PROT = SMC_INITIATOR_PROT | PROT_NS
+# Output Remapping: the M-mode remap's NS is the inverse of bit 55 of the remapped address.
+_OUT_PROT_SECURE = SMC_INITIATOR_PROT
 _M4_ADDR = 0xC140_0100
 _SENTINEL = 0x5A5A_5A5A_5A5A_5A5A
 # fabric.adoc, "SMC Source ID by Traffic Path": SMC_ID 0x3, OTHER_ID 0x0, MMODE_ID 0xC.
@@ -78,14 +96,15 @@ _USER_ALL = (1 << _USER_WIDTH) - 1
 _PATH_REQUESTS = 3
 _AXI_BOUND_NS = 50_000
 _FUSE_BOUND = 200_000
-_FLOOR = 81
-_STEPS = ("S1", "S2", "S3", "S4", "S5", "S6", "S7", "S8")
+_FLOOR = 95
+_STEPS = ("S1", "S2", "S2B", "S3", "S4", "S5", "S6", "S7", "S8")
 _TERMS = (
-    "REGIONS_PROGRAMMED<PROT_MMODE<PROT_XVISOR<PROT_DIRECT<PROT_AFTER_ALIAS<SRCID_SAMPLES"
-    "<VALID0_SAMPLE"
+    "REGIONS_PROGRAMMED<PROT_MMODE<PROT_MMODE_SECURE<PROT_XVISOR<PROT_DIRECT<PROT_AFTER_ALIAS"
+    "<SRCID_SAMPLES<VALID0_SAMPLE"
 )
 _CHECKERS = (
     ("CHK-PROT-MMODE", "S2"),
+    ("CHK-PROT-MMODE-BIT55-SECURE", "S2B"),
     ("CHK-PROT-XVISOR", "S3"),
     ("CHK-PROT-DIRECT", "S4"),
     ("CHK-PROT-AFTER-REMAPS", "S5"),
@@ -196,7 +215,7 @@ class smc_outremap_prot_srcid_test_seq(SmcCsrSeq):
             assert item.rdata == word, f"read 0x{addr:x} gave 0x{item.rdata:x}, want 0x{word:x}"
         return hprot, huser
 
-    async def _write_leg(self, addr, prot, land, word, window=True, user=0):
+    async def _write_leg(self, addr, prot, land, word, window=True, user=0, want=_OUT_PROT):
         responder = self.cfg.sys_out_mem
         responder.write_int(land, _SENTINEL, 8)
         hprot, huser = await self._access(SmcSysAxiOp.WRITE, addr, prot, land, word, user)
@@ -205,20 +224,26 @@ class smc_outremap_prot_srcid_test_seq(SmcCsrSeq):
         if window and addr != land:
             other = responder.read_int(addr, 8)
             assert other != word, f"write 0x{addr:x} also reached its unremapped address"
-        assert hprot == prot, f"write 0x{addr:x}: awprot {hprot}, want {prot}"
+        assert hprot == want, (
+            f"write 0x{addr:x} driven with prot {prot}: awprot {hprot}, want {want}"
+        )
         return hprot, huser
 
-    async def _read_leg(self, addr, prot, land, word, user=0):
+    async def _read_leg(self, addr, prot, land, word, user=0, want=_OUT_PROT):
         self.cfg.sys_out_mem.write_int(land, word, 8)
         hprot, huser = await self._access(SmcSysAxiOp.READ, addr, prot, land, word, user)
-        assert hprot == prot, f"read 0x{addr:x}: arprot {hprot}, want {prot}"
+        assert hprot == want, (
+            f"read 0x{addr:x} driven with prot {prot}: arprot {hprot}, want {want}"
+        )
         return hprot, huser
 
-    async def _sweep(self, base: int, land: int, tag: int) -> list[int]:
+    async def _sweep(self, base: int, land: int, tag: int, want: int = _OUT_PROT) -> list[int]:
         out = []
         for p in range(8):
             word = 0xA000_0000_0000_0000 | (tag << 32) | (p << 8) | 0x40
-            hprot, _ = await self._write_leg(base + 0x40 + 8 * p, p, land + 0x40 + 8 * p, word)
+            hprot, _ = await self._write_leg(
+                base + 0x40 + 8 * p, p, land + 0x40 + 8 * p, word, want=want
+            )
             out.append(hprot)
         return out
 
@@ -263,30 +288,62 @@ class smc_outremap_prot_srcid_test_seq(SmcCsrSeq):
         sampler_task = cocotb.start_soon(self._sampler.run())
 
         # S1: the regions start at their reset words, then take the programmed words.
-        for label, addr, _program, reset in (_PROGRAM[0], _PROGRAM[1], _PROGRAM[2], _PROGRAM[5]):
+        for label, addr, _program, reset in _PROGRAM[:4] + _PROGRAM[6:7]:
             await self.csr_read(f"{label}_RESET", addr, expected=reset, length=8)
         await self._program(_PROGRAM, final=False)
         self._counts = list(output_responder_counts())
         self._mark_step("S1")
 
-        # S2 and S3: both output remaps keep AxPROT.
+        # S2 and S3: both output remaps issue the initiator AxPROT with NS set for a landing with
+        # bit 55 clear; S2B, between them, drives the M-mode remap with bit 55 set.
         mmode = await self._sweep(_MMODE_WIN, _MMODE_LAND, 2)
         self._mark_step("S2")
         self._log_chk(
             "CHK-PROT-MMODE",
             f"8 writes at 0x{_MMODE_WIN + 0x40:x}+8p landed at 0x{_MMODE_LAND + 0x40:x}+8p with "
-            f"awprot {mmode} == p; spec source fabric.adoc Privilege-Controlled Remapping",
+            f"awprot {mmode}, all 0x{_OUT_PROT:x} for driven p 0..7 (initiator 0x1, NS 1 with "
+            "address bit 55 clear); spec source fabric.adoc Initiator Protection Bits, Output "
+            "Remapping",
+        )
+        # S2B: an M-mode region whose offset sets bit 55 leaves secure: NS is the inverse of bit
+        # 55 of the remapped address, so AxPROT is the initiator 0x1 alone.
+        msec = await self._sweep(_MMODE_SEC_WIN, _MMODE_SEC_LAND, 4, want=_OUT_PROT_SECURE)
+        rd = _MMODE_SEC_WIN + 0x140
+        msec_rd, msec_user = await self._read_leg(
+            rd,
+            0,
+            _MMODE_SEC_LAND + 0x140,
+            0xA400_0000_0000_0140,
+            user=_USER_ALL,
+            want=_OUT_PROT_SECURE,
+        )
+        assert msec_user == MMODE_ID, (
+            f"CHK-PROT-MMODE-BIT55-SECURE: read 0x{rd:x} through M-mode region 2 with AxUSER "
+            f"0x{_USER_ALL:x}: aruser 0x{msec_user:03x}, want 0x{MMODE_ID:03x} (fabric.adoc "
+            "Output Remapping: the M-mode remap sets MMODE_ID whatever the landing address)"
+        )
+        self._mark_step("S2B")
+        self._log_chk(
+            "CHK-PROT-MMODE-BIT55-SECURE",
+            f"M-mode region 2 (offset 0x{_MMODE_SEC_LAND:x}, bit 55 set): 8 writes at "
+            f"0x{_MMODE_SEC_WIN + 0x40:x}+8p landed at 0x{_MMODE_SEC_LAND + 0x40:x}+8p with awprot "
+            f"{msec} for driven p 0..7, and a prot 0 read at 0x{rd:x} from "
+            f"0x{_MMODE_SEC_LAND + 0x140:x} with arprot {msec_rd} and aruser 0x{msec_user:03x}; "
+            f"every AxPROT 0x{_OUT_PROT_SECURE:x} (initiator 0x1, NS 0: the inverse of bit 55 of "
+            "the remapped address), against 0x"
+            f"{_OUT_PROT:x} through M-mode region 1; spec source fabric.adoc Output Remapping",
         )
         xvisor = await self._sweep(_XVISOR_WIN, _XVISOR_LAND, 3)
         self._mark_step("S3")
         self._log_chk(
             "CHK-PROT-XVISOR",
             f"8 writes at 0x{_XVISOR_WIN + 0x40:x}+8p landed at 0x{_XVISOR_LAND + 0x40:x}+8p "
-            f"with awprot {xvisor} == p; spec source fabric.adoc Privilege-Controlled "
-            "Remapping",
+            f"with awprot {xvisor}, all 0x{_OUT_PROT:x} for driven p 0..7 (initiator 0x1, NS 1 "
+            "through the Xvisor remap); spec source fabric.adoc Initiator Protection Bits, "
+            "Output Remapping",
         )
 
-        # S4: outside the windows nothing is remapped and AxPROT is unchanged.
+        # S4: outside the windows nothing is remapped; AxPROT is the initiator value with NS.
         wprot, rprot = [], []
         for p in range(8):
             word = 0xC000_0000_0000_0000 | (p << 8)
@@ -304,7 +361,8 @@ class smc_outremap_prot_srcid_test_seq(SmcCsrSeq):
         self._log_chk(
             "CHK-PROT-DIRECT",
             f"8 writes at 0x{_DIRECT + 0x40:x}+8p and 8 reads at 0x{_DIRECT + 0x140:x}+8p landed "
-            f"unremapped with awprot {wprot} and arprot {rprot} == p; seeded read words returned",
+            f"unremapped with awprot {wprot} and arprot {rprot}, all 0x{_OUT_PROT:x} for driven "
+            "p 0..7; seeded read words returned",
         )
 
         # S5: alias remap hit.
@@ -315,8 +373,9 @@ class smc_outremap_prot_srcid_test_seq(SmcCsrSeq):
         self._log_chk(
             "CHK-PROT-AFTER-REMAPS",
             f"alias region 6 write prot 0b{_ALIAS_PROT:03b} at 0x{_ALIAS_ADDR:x} landed at "
-            f"0x{_ALIAS_LAND:x} with awprot 0b{hprot:03b}; output remap hits kept awprot == p "
-            f"for all eight values (M-mode {mmode}, Xvisor {xvisor})",
+            f"0x{_ALIAS_LAND:x} with awprot 0b{hprot:03b}, the initiator value with NS set; "
+            f"output remap hits gave 0x{_OUT_PROT:x} for all eight driven values (M-mode region 1 "
+            f"{mmode}, Xvisor {xvisor})",
         )
 
         # S6: the source ID of each path (fabric.adoc "SMC Source ID by Traffic Path").

@@ -10,8 +10,9 @@ Remapping"; ``hw/sys/sep/doc/assets/sep-input-fabric.svg``;
 * The global-to-local remap rebases the ``SEP_REGION_SIZE``-byte window at
   ``SEP_GLOBAL_BASE_ADDR`` onto SEP-local ``0x1000_0000``: offset n of the
   window reaches local ``0x1000_0000`` + n. Every other address passes
-  unchanged. At the RDL reset aperture the window is global ``0x0`` to
-  ``0x00FF_FFFF`` and covers local ``0x1000_0000`` to ``0x10FF_FFFF``.
+  unchanged. ``SEP_REGION_SIZE`` is read-only at ``0x0100_0000``, so the
+  window always covers local ``0x1000_0000`` to ``0x10FF_FFFF``; at the RDL
+  reset base it is global ``0x0`` to ``0x00FF_FFFF``.
 * The peripheral crossbar forwards a local address below ``0x4000_0000`` to
   the local crossbar and answers DECERR at or above it.
 * The inbound port has no path to the Boot ROM, Reset Control, AP region and
@@ -30,16 +31,70 @@ Evidence anchors: the SI responses and read data, the LSU read-back, PR-XEXT
 the request out of the inbound filter, global address). A refusal at the
 crossbar limit or to an unreachable unit shows the request leaving the filter
 on PR-INFLT, so the DECERR is not the filter's. The responses of the
-in-window edge reads, of the read at local ``0x3FFF_FFF8`` and of the top-word
-and first-above reads at the reset aperture are logged only: the leaf stages no
-data at the SRAM word ``0x1000_0000``, and the specification states no inbound
-response for the other local addresses (Reserved, External and SEP External
-rows of ``memory_map.adoc``).
+in-window edge reads, of the reads at local ``0x3FFF_FFF8`` and
+``0x3EFF_FFFF`` and of the top-word and first-above reads at the reset
+aperture are logged only: the leaf stages no data at the SRAM word
+``0x1000_0000``, and the specification states no inbound response for the
+other local addresses (Reserved, External and SEP External rows of
+``memory_map.adoc``).
+
+CHK-REBASE-SIZE-RO: ``SEP_REGION_SIZE`` is ``sw = r`` at ``0x0100_0000``
+(``sep_cpu_ctrl.rdl``). After an LSU write of 0 and of ``0x2000_0000`` it
+reads ``0x0100_0000``, and the window edges graded after these writes still
+end at 16 MiB.
 
 CHK-APERTURE-PORTS: after each aperture write and its read-back, the DUT
 outputs ``sep_global_base_addr_o`` and ``sep_region_size_o`` carry the
 read-back ``SEP_GLOBAL_BASE_ADDR`` and the read-back ``SEP_REGION_SIZE``
 zero-extended to 56 bits, with no X or Z bit.
+
+CHK-REBASE-BASE-LOW: ``SEP_GLOBAL_BASE_ADDR`` is a multiple of 4 KiB, so bits
+[11:0] read as zero and ignore writes (``sep_cpu_ctrl.rdl``). After two 32-bit
+LSU writes of configuration B's base plus 4 KiB with bits [11:0] set, the raw
+64-bit read-back and ``sep_global_base_addr_o`` both equal that value rounded
+down to 4 KiB, with no X or Z bit. The written base differs from configuration
+B's above bit 11, so a dropped write fails.
+
+CHK-REBASE-LANE: at the rounded base, a 1-byte SI read of window offset
+``0x7066`` returns byte 6 of the 8-byte SRAM word staged at local
+``0x1000_7060``, on m_axi read-data lane 6, and PR-XEXT shows local
+``0x1000_7066``.
+
+CHK-REBASE-HIGH: configuration E puts the window at a seeded 16 MiB-aligned
+base with bits [55:32] and 31 at 1 and bits [30:24] seeded below 0x7F, then
+at two pinned bases with bits [30:24] = 0x23 and 0x7F (window end 2^56). The SRAM
+entry and the plain SRAM entry admit the probes. The SI writes a drawn 64-bit
+word inside the window, writes a second drawn word at a plain SRAM address
+below 2^32, reads the window back at the plain-written word and reads the plain
+SRAM address of the window-written word. Each 8-byte access answers OKAY with
+one PR-XEXT handshake at the ``env.sep_rebase_model`` local address, and each
+read returns the word the other path wrote.
+
+Two entries run this module. ``sep_fabric_inbound_rebase_test`` runs every
+leg except configuration D and grades every checker but CHK-REBASE-WIDE. The
+``_wide`` entry (``+sep_rebase_leg=wide``) runs only configuration D: after
+bring-up the LSU stages the SRAM read marker and the 64-bit word that the
+configuration D writes merge into, reads both back, and then runs
+configuration D and the aperture restore.
+
+CHK-REBASE-WIDE: configuration D puts the window at a seeded base that the
+``SEP_GLOBAL_BASE_ADDR`` field accepts (``sep_cpu_ctrl.rdl``, ``addr[55:12]``,
+``sw = rw``) but that is not aligned to 16 MiB: bits [55:32] are 1, bit 31 is
+1, bits [30:24] are seeded below 0x7F so the window ends below 2^56, bits
+[23:22], [19] and [17:12] are 1 over a seeded rest, and bits [11:0] are 0. The SRAM entry and the plain
+SRAM entry admit the probes. A byte read and a byte write at seeded offsets
+inside the window reach the ``env.sep_rebase_model`` local address on PR-XEXT
+and answer OKAY; a byte write and a byte read at the plain SRAM address pass
+unchanged. The plain write lands on a byte other than the window write's,
+and each written byte differs from the W byte it replaces.
+The read data is the staged byte, and the LSU read-back of the written word
+shows both bytes merged into W (AMBA AXI IHI 0022 A3.4.3: only the strobed byte
+lanes update). The graded LSU accesses of configuration D (the
+``SEP_GLOBAL_BASE_ADDR`` write and its base and size read-back, and the SRAM
+read-back) carry the VeeR LSU attributes (AxPROT 0b001, SEP source ID, AxREGION
+address bits [31:28], AxCACHE 0xF on a 64-bit access and 0 on a 32-bit one).
+The filter programming is set-up CSR traffic and uses the bench default
+attributes.
 
 Logged, not graded: after the in-window legs, SI reads and writes of the cold
 scratch word, a system register, carry a drawn AxPROT with bit 1 at the
@@ -52,7 +107,10 @@ data, and the LSU read-back of the word after each write.
 Run mode: ``no_cpu`` on ``lsu_stub_all_live`` with real PROD fuse sense of a
 pinned image, so the inbound filter is active on every request. RAND-REP: the
 seed draws the SRAM read and write offsets and the scratch word; the
-configurations, the cells and their order are the same on every seed.
+configurations, the cells and their order are the same on every seed, except
+that a stream of its own draws the free base bits, the byte offsets and the
+byte data of configuration D, and another draws the base bits [30:24], the
+two SRAM words and the two data words of configuration E.
 """
 
 from __future__ import annotations
@@ -64,7 +122,7 @@ import pyuvm
 from cocotb.triggers import ClockCycles, NextTimeStep, ReadOnly, RisingEdge
 from env.sep_axi_agent import SepAxiOp
 from env.sep_efuse_image import SepEfuseImage
-from env.sep_fabric_common import RESP_DECERR, RESP_OKAY
+from env.sep_fabric_common import RESP_DECERR, RESP_OKAY, SEP_SOURCE_ID, lsu_attrs
 from env.sep_fabric_common import RESP_NAME as _RESP
 from env.sep_fabric_tap import SepFabricTap
 from env.sep_fcov_gate import (
@@ -84,6 +142,8 @@ from seq_lib.sep_axi_access_seq import SepAxiAccessSeq
 from seq_lib.sep_fabric_filter_bank_seq import SepFilterBank
 
 TEST_NAME = "sep_fabric_inbound_rebase_test"
+# +sep_rebase_leg value that selects the configuration D entry.
+WIDE_LEG = "wide"
 
 
 # Pinned bring-up image: PROD, and SIP_DIS / SYS_DIS with DBG_1 bit 0 clear in
@@ -104,26 +164,69 @@ SYSCSR_PROTS = tuple(p for p in range(8) if (p >> 1) & 1 == SI_NS and p != SI_PR
 _SYSCSR_PROT_SALT = 0x5359_5350
 SYSCSR_PROT_ACCESSES = 2
 
-# Aperture configurations (base, size). Each size is a power of two and a
-# 4 KiB multiple. The specification states no legal values for either register.
-BASE = 0x40_0000_0000
-SIZE_A = 0x2000_0000
-SIZE_B = 0x1000_0000
-SIZE_C = 0x8000_0000
+# SEP_REGION_SIZE is read-only at its RDL reset, so each configuration moves
+# the base only. Every base is aligned to the window size, as the
+# SEP_REGION_SIZE description recommends. Configuration C puts the top of the
+# window at the crossbar limit.
+REGION = SEP_CPU_CTRL.reset("SEP_REGION_SIZE")
+BASE_A = 0x40_0000_0000
+BASE_B = 0x3A_5A5A_5A00_0000
+BASE_C = XBAR_LIMIT - REGION
+# From the SEP_GLOBAL_BASE_ADDR description, not the generated field mask, so a
+# register that stores bits [11:0] fails CHK-REBASE-BASE-LOW.
+GLOBAL_BASE_GRANULE = 0x1000
+BASE_WRITE_LOW_BITS = GLOBAL_BASE_GRANULE - 1
 RESTORE_BASE = SEP_CPU_CTRL.reset("SEP_GLOBAL_BASE_ADDR")
-RESTORE_SIZE = SEP_CPU_CTRL.reset("SEP_REGION_SIZE")
+# Configuration D: an unaligned base with bits [55:32], 31, [23:22], 19 and
+# [17:12] at 1 and bits [11:0] at 0. Bits [30:24] are drawn below 0x7F so
+# base + REGION <= 2^56.
+BASE_D_HIGH = 0xFF_FFFF << 32
+BASE_D_ONES = 0x8000_0000 | 0x00CB_F000
+_BASE_D_SALT = 0x5245_4244
+# Configuration E: a 16 MiB-aligned base with bits [55:32] and 31 at 1.
+BASE_E_HIGH = BASE_D_HIGH | 0x8000_0000
+_BASE_E_SALT = 0x5245_4245
+# Pinned configuration E base bits [30:24]: 0x23 sets end bits 26 and 29, and 0x7F
+# puts the window end at exactly 2^56.
+BASE_E_PINNED = (0x23, 0x7F)
+LSU_PROT = 0b001
+
+
+def lsu_kwargs(addr: int, size: int, write: bool = False) -> dict:
+    """SepAxiAccessSeq arguments for one access shaped as the VeeR LSU issues it.
+
+    hw/sys/sep/doc/cpu.adoc:76-92: AxPROT 0b001, SEP's source ID and one beat;
+    the other attributes, WUSER on a write included, come from ``lsu_attrs``.
+    """
+    return {
+        "length": 1 << size,
+        "size": size,
+        "prot": LSU_PROT,
+        "user": SEP_SOURCE_ID,
+        "attrs": lsu_attrs(addr, size, write=write),
+    }
+
+
+# Writes to SEP_REGION_SIZE: zero, and a size whose window would also cover
+# the AP and STEE regions.
+SIZE_WRITES = (0x0, 0x2000_0000)
 
 # Local addresses, from the generated register map.
 SRAM_BASE = sym("SEP_SRAM_MEM_BASE_ADDR")
 SRAM_SIZE = sym("SEP_SRAM_MEM_SIZE")
 SRAM_LAST_WORD = SRAM_SIZE - 8
-SCRATCH_COLD = sym("SEP_SCRATCH_COLD_REG_MAP_BASE_ADDR")
-SCRATCH_BANK = sym("SEP_SCRATCH_COLD_REG_MAP_SIZE")
+SCRATCH_COLD = sym("SEP_SCRATCH_WRAP_SCRATCH_COLD_REG_MAP_BASE_ADDR")
+SCRATCH_BANK = sym("SEP_SCRATCH_WRAP_SCRATCH_COLD_REG_MAP_SIZE")
 BOOT_ROM = sym("SEP_BOOT_ROM_MEM_BASE_ADDR")
 RESET_CTRL_SW_RESET_N = sym("SEP_RESET_CTRL_SW_RESET_N_REG_ADDR")
 AP_REGION = sym("AP_REGION_MEM_BASE_ADDR")
 STEE_REGION = sym("STEE_REGION_MEM_BASE_ADDR")
 STEE_LAST = STEE_REGION + sym("STEE_REGION_MEM_SIZE") - 1
+# CHK-REBASE-LANE: eight distinct bytes, so a read off its lane returns a
+# different byte.
+LANE_WORD_OFFSET = 0x7060
+LANE_WORD = 0x8877_6655_4433_2211
+LANE_BYTE = 6
 ABOVE_LIMIT = XBAR_LIMIT + 0x100
 _DCCM = sym("SEP_DCCM_MEM_BASE_ADDR")
 CPU_RESOURCES = (
@@ -182,7 +285,9 @@ class _Draw:
     @classmethod
     def from_seed(cls, seed: int) -> "_Draw":
         rng = SepSeededRng(seed)
-        o = rng.randrange(0, SRAM_LAST_WORD + 8, 8)
+        o = LANE_WORD_OFFSET
+        while o == LANE_WORD_OFFSET:
+            o = rng.randrange(0, SRAM_LAST_WORD + 8, 8)
         o2 = o
         while o2 == o:
             o2 = rng.randrange(0, SRAM_LAST_WORD + 8, 8)
@@ -227,23 +332,41 @@ def _entry(start: int, end: int) -> FilterEntry:
 class sep_fabric_inbound_rebase_test(sep_base_test):
     """Inbound filter-first order, global-to-local rebase and the crossbar limit."""
 
-    required_evidence = (
-        "CHK-REBASE",
-        "CHK-REBASE-FILTER-FIRST",
-        "CHK-REBASE-EDGE",
-        "CHK-REBASE-XBAR-LIMIT",
-        "CHK-REBASE-ABOVE",
-        "CHK-REBASE-UNREACH",
-        "CHK-REBASE-RESET",
-        "CHK-APERTURE-PORTS",
-    )
+    @property
+    def required_evidence(self) -> tuple[str, ...]:
+        if self._leg() == WIDE_LEG:
+            return ("CHK-REBASE-WIDE",)
+        return (
+            "CHK-REBASE",
+            "CHK-REBASE-FILTER-FIRST",
+            "CHK-REBASE-EDGE",
+            "CHK-REBASE-XBAR-LIMIT",
+            "CHK-REBASE-ABOVE",
+            "CHK-REBASE-UNREACH",
+            "CHK-REBASE-RESET",
+            "CHK-REBASE-SIZE-RO",
+            "CHK-APERTURE-PORTS",
+            "CHK-REBASE-HIGH",
+            "CHK-REBASE-BASE-LOW",
+            "CHK-REBASE-LANE",
+        )
+
+    @staticmethod
+    def _leg() -> str:
+        return cocotb.plusargs.get("sep_rebase_leg", "")
 
     # ------------------------------------------------------------------ access
-    async def _lsu(self, op: SepAxiOp, addr: int, *, length: int, wdata: int = 0) -> int:
+    async def _lsu(
+        self, op: SepAxiOp, addr: int, *, length: int, wdata: int = 0, shaped: bool = False
+    ) -> int:
+        """One s_axi access; ``shaped`` gives it the VeeR LSU attributes (``lsu_kwargs``)."""
         size = {1: 0, 2: 1, 4: 2, 8: 3}[length]
-        seq = SepAxiAccessSeq(
-            f"rebase_lsu_{op.value}", op=op, addr=addr, wdata=wdata, length=length, size=size
+        kw = (
+            lsu_kwargs(addr, size, op is SepAxiOp.WRITE)
+            if shaped
+            else {"length": length, "size": size}
         )
+        seq = SepAxiAccessSeq(f"rebase_lsu_{op.value}", op=op, addr=addr, wdata=wdata, **kw)
         await self.start_seq(seq)
         if not seq.resp_ok:
             raise AssertionError(
@@ -252,11 +375,11 @@ class sep_fabric_inbound_rebase_test(sep_base_test):
             )
         return seq.rdata
 
-    async def _lsu_rd(self, addr: int, length: int = 4) -> int:
-        return await self._lsu(SepAxiOp.READ, addr, length=length)
+    async def _lsu_rd(self, addr: int, length: int = 4, *, shaped: bool = False) -> int:
+        return await self._lsu(SepAxiOp.READ, addr, length=length, shaped=shaped)
 
-    async def _lsu_wr(self, addr: int, data: int, length: int = 4) -> None:
-        await self._lsu(SepAxiOp.WRITE, addr, length=length, wdata=data)
+    async def _lsu_wr(self, addr: int, data: int, length: int = 4, *, shaped: bool = False) -> None:
+        await self._lsu(SepAxiOp.WRITE, addr, length=length, wdata=data, shaped=shaped)
 
     async def _si(
         self,
@@ -291,28 +414,105 @@ class sep_fabric_inbound_rebase_test(sep_base_test):
         return seq
 
     # ------------------------------------------------------------- registers
-    async def _write_aperture(self, *, base: int | None = None, size: int | None = None) -> None:
-        """Write base and/or size, then read both back on their RDL field bits."""
-        g = SEP_CPU_CTRL.addr("SEP_GLOBAL_BASE_ADDR")
-        z = SEP_CPU_CTRL.addr("SEP_REGION_SIZE")
-        if base is not None:
-            await self._lsu_wr(g, base & 0xFFFF_FFFF)
-            await self._lsu_wr(g + 4, (base >> 32) & 0xFFFF_FFFF)
-            self.ap_base = base
-        if size is not None:
-            await self._lsu_wr(z, size & 0xFFFF_FFFF)
-            self.ap_size = size
-        await self._check_aperture()
+    async def _write_aperture(self, base: int, *, shaped: bool = False) -> None:
+        """Write the base, then read base and size back on their RDL field bits.
 
-    async def _read_aperture(self) -> tuple[int, int]:
+        Both registers have ``accesswidth = 64`` (``sep_cpu_ctrl.rdl``), so each
+        access is one 8-byte beat."""
+        g = SEP_CPU_CTRL.addr("SEP_GLOBAL_BASE_ADDR")
+        await self._lsu_wr(g, base, 8, shaped=shaped)
+        self.ap_base = base
+        await self._check_aperture(shaped=shaped)
+
+    async def _size_writes_ignored(self) -> None:
+        """CHK-REBASE-SIZE-RO: each write leaves ``SEP_REGION_SIZE`` at its RDL reset.
+
+        No line states the response to a write of an ``sw = r`` register, so
+        it is logged. A DECERR means the write did not reach ``sep_cpu_ctrl``
+        and fails CTRL-REBASE-SIZE-RO."""
+        z = SEP_CPU_CTRL.addr("SEP_REGION_SIZE")
+        for value in SIZE_WRITES:
+            seq = SepAxiAccessSeq(
+                "rebase_lsu_size_wr",
+                op=SepAxiOp.WRITE,
+                addr=z,
+                wdata=value,
+                length=4,
+                size=2,
+                allow_unverified_write_resp=True,
+            )
+            await self.start_seq(seq)
+            if seq.resp_code == RESP_DECERR:
+                raise AssertionError(
+                    f"CTRL-REBASE-SIZE-RO FAIL: write 0x{value:x} answered DECERR, "
+                    "so it did not reach sep_cpu_ctrl"
+                )
+            base, size = await self._read_aperture()
+            fs = field_compare(size, REGION, REGION_SIZE_MASK)
+            line = (
+                f"wdata=0x{value:x} wresp={_RESP.get(seq.resp_code)} (not graded) "
+                f"size {fs.fields()}"
+            )
+            if not fs.ok:
+                raise AssertionError(f"CHK-REBASE-SIZE-RO FAIL: {line}")
+            self.logger.info("CHK-REBASE-SIZE-RO PASS: %s", line)
+            await self._check_aperture_ports(base, size)
+
+    async def _base_low_bits_cells(self) -> None:
+        """CHK-REBASE-BASE-LOW, then CHK-REBASE-LANE at the rounded base."""
+        g = SEP_CPU_CTRL.addr("SEP_GLOBAL_BASE_ADDR")
+        written = (self.ap_base + GLOBAL_BASE_GRANULE) | BASE_WRITE_LOW_BITS
+        want = written & ~(GLOBAL_BASE_GRANULE - 1)
+        await self._lsu_wr(g, written & 0xFFFF_FFFF)
+        await self._lsu_wr(g + 4, written >> 32)
+        base, _ = await self._read_aperture()
+        top = cocotb.top
+        await RisingEdge(top.clk_i)
+        await ReadOnly()
+        port_raw = top.sep_global_base_addr_probe_o.value
+        await NextTimeStep()
+        port = int(port_raw) if port_raw.is_resolvable else None
+        line = (
+            f"written=0x{written:014x} readback=0x{base:014x} "
+            f"sep_global_base_addr_o={_hx(port, port_raw)} expected=0x{want:014x}"
+        )
+        if base != want or port != want:
+            raise AssertionError(f"CHK-REBASE-BASE-LOW FAIL: {line}")
+        self.logger.info("CHK-REBASE-BASE-LOW PASS: %s", line)
+        self.ap_base = want
+
+        lane_local = SRAM_BASE + LANE_WORD_OFFSET
+        await self._lsu_wr(lane_local, LANE_WORD, 8)
+        lane_g = self._global(lane_local)
+        await self.infilt.program(2, _entry(lane_g, lane_g + 7))
+        ga = lane_g + LANE_BYTE
+        n = self._local(ga)
+        want_byte = (LANE_WORD >> (8 * LANE_BYTE)) & 0xFF
+        self._open()
+        mk = self.xext.mark()
+        seq = await self._si(SepAxiOp.READ, ga, length=1)
+        seen = self.xext.addrs(mk, "ar")
+        self._close()
+        line = (
+            f"base=0x{self.ap_base:x} global=0x{ga:x} model_local=0x{n:x} "
+            f"local_seen={'|'.join(hex(a or 0) for a in seen) or 'none'} "
+            f"resp={_RESP.get(seq.resp_code)} lane={LANE_BYTE} rdata=0x{seq.rdata:x} "
+            f"staged_byte=0x{want_byte:x}"
+        )
+        if seq.resp_code != RESP_OKAY or seq.rdata != want_byte or seen != [n]:
+            raise AssertionError(f"CHK-REBASE-LANE FAIL: {line}")
+        self.logger.info("CHK-REBASE-LANE PASS: %s", line)
+        await self.infilt.set_enabled(2, False)
+
+    async def _read_aperture(self, *, shaped: bool = False) -> tuple[int, int]:
         g = SEP_CPU_CTRL.addr("SEP_GLOBAL_BASE_ADDR")
         z = SEP_CPU_CTRL.addr("SEP_REGION_SIZE")
-        base = await self._lsu_rd(g) | (await self._lsu_rd(g + 4) << 32)
-        size = await self._lsu_rd(z) | (await self._lsu_rd(z + 4) << 32)
+        base = await self._lsu_rd(g, 8, shaped=shaped)
+        size = await self._lsu_rd(z, 8, shaped=shaped)
         return base, size
 
-    async def _check_aperture(self) -> None:
-        base, size = await self._read_aperture()
+    async def _check_aperture(self, *, shaped: bool = False) -> None:
+        base, size = await self._read_aperture(shaped=shaped)
         fb = field_compare(base, self.ap_base, GLOBAL_BASE_MASK)
         fs = field_compare(size, self.ap_size, REGION_SIZE_MASK)
         line = f"base {fb.fields()} size {fs.fields()}"
@@ -382,6 +582,13 @@ class sep_fabric_inbound_rebase_test(sep_base_test):
         """The global address of ``local`` inside the programmed window."""
         return self.ap_base + local - LOCAL_TARGET
 
+    def _unit_global(self, local: int) -> tuple[int, str]:
+        """The global address that reaches ``local``: through the window when
+        the window covers it, else the unchanged address."""
+        if LOCAL_TARGET <= local < LOCAL_TARGET + self.ap_size:
+            return self._global(local), "rebased"
+        return local, "unchanged"
+
     def _open(self) -> None:
         open_graded_window(TEST_NAME, self.logger)
 
@@ -443,8 +650,14 @@ class sep_fabric_inbound_rebase_test(sep_base_test):
         return seq.resp_code, seq.rdata
 
     async def _unit_cells(self, cfg: str) -> None:
-        """Steps 10 to 13: units unreachable from the inbound port, through an entry."""
-        await self.infilt.program(3, _entry(self._global(SRAM_BASE), self._global(STEE_LAST)))
+        """Units unreachable from the inbound port, through an entry.
+
+        Entry 3 covers the window, which holds the Boot ROM and Reset Control.
+        The AP and STEE regions lie past the window, so they are reached at
+        their unchanged addresses through entry 2."""
+        win_lo = self._global(LOCAL_TARGET)
+        await self.infilt.program(3, _entry(win_lo, win_lo + self.ap_size - 1))
+        await self.infilt.program(2, _entry(AP_REGION, STEE_LAST))
         out0 = _entry(AP_REGION, STEE_LAST)
         out0.allow_ns = False
         out1 = _entry(AP_REGION, STEE_LAST)
@@ -470,7 +683,7 @@ class sep_fabric_inbound_rebase_test(sep_base_test):
         }
         self._open()
         for unit, local in UNITS:
-            ga = self._global(local)
+            ga, path = self._unit_global(local)
             assert rebase(ga, self.ap_base, self.ap_size).local == local
             for direction in ("R", "W"):
                 shift = 32 if local & 4 else 0
@@ -486,16 +699,46 @@ class sep_fabric_inbound_rebase_test(sep_base_test):
                     admitted=True,
                     xext_silent=False,
                     extra=(
-                        f" cfg={cfg} unit={unit} control_resp={_RESP.get(ctl_resp)} "
+                        f" cfg={cfg} unit={unit} path={path} control_resp={_RESP.get(ctl_resp)} "
                         f"control_rdata=0x{ctl_data:x}"
                     ),
                 )
                 self.logger.info("CHK-REBASE-UNREACH PASS: %s", line)
         self._close()
 
+        await self.infilt.set_enabled(2, False)
         await self.infilt.set_enabled(3, False)
         await self.outfilt.set_enabled(0, False)
         await self.outfilt.set_enabled(1, False)
+
+    async def _expect_forwarded(self, chk: str, name: str, ga: int, length: int) -> str:
+        """A read whose PR-XEXT AR address must be the model's local address.
+
+        The response is logged, not graded; a missing response in the bounded
+        wait fails ``chk``. Returns the seen address in hex."""
+        n = self._local(ga)
+        assert n < XBAR_LIMIT
+        mx = self.xext.mark()
+        seq = await self._si(SepAxiOp.READ, ga, length=length, ungraded=True)
+        if seq.timed_out:
+            raise AssertionError(
+                f"{chk} FAIL: {name} read 0x{ga:x} got no response in the bounded wait"
+            )
+        seen = self.xext.addrs(mx, "ar")
+        self.logger.info(
+            "INFO-REBASE-EDGE LOG: cell=%s global=0x%x model_local=0x%x resp=%s (not graded) seen=%s",
+            name,
+            ga,
+            n,
+            _RESP.get(seq.resp_code),
+            [hex(a or 0) for a in seen],
+        )
+        if seen != [n]:
+            raise AssertionError(
+                f"{chk} FAIL: {name} global=0x{ga:x} expected PR-XEXT 0x{n:x}, "
+                f"saw {[hex(a or 0) for a in seen]}"
+            )
+        return hex(n)
 
     async def _expect_refused(
         self,
@@ -538,6 +781,176 @@ class sep_fabric_inbound_rebase_test(sep_base_test):
         ):
             raise AssertionError(f"{chk} FAIL: {line}")
         return line
+
+    async def _wide_cell(
+        self,
+        name: str,
+        op: SepAxiOp,
+        ga: int,
+        local: int,
+        data: int,
+        *,
+        length: int = 1,
+        chk: str = "CHK-REBASE-WIDE",
+    ) -> str:
+        """One SI access of ``length`` bytes: OKAY, one PR-XEXT handshake at ``local``.
+
+        ``data`` is the value to write, or the value the read must return."""
+        ch = "ar" if op is SepAxiOp.READ else "aw"
+        mx = self.xext.mark()
+        seq = await self._si(op, ga, length=length, wdata=data)
+        seen = self.xext.addrs(mx, ch)
+        got = seq.rdata & ((1 << (8 * length)) - 1) if op is SepAxiOp.READ else data
+        line = (
+            f"cell={name} global=0x{ga:x} model_local=0x{local:x} "
+            f"local_seen={'|'.join(hex(a or 0) for a in seen) or 'none'} "
+            f"resp={_RESP.get(seq.resp_code)} data=0x{got:0{2 * length}x} "
+            f"expected=0x{data:0{2 * length}x}"
+        )
+        if seq.resp_code != RESP_OKAY or seen != [local] or got != data:
+            raise AssertionError(f"{chk} FAIL: {line}")
+        return line
+
+    async def _high_base_cells(self, rng: SepSeededRng, field: int | None) -> list[str]:
+        """CHK-REBASE-HIGH: 8-byte accesses at an aligned base above 2^55, then below 2^32.
+
+        ``field`` pins base bits [30:24]; None draws them below 0x7F. Failure lines
+        are returned so the caller raises them after the later steps."""
+        d = self.d
+        if field is None:
+            field = rng.randrange(0, 0x7F)
+        base = BASE_E_HIGH | (field << 24)
+        p = q = d.o
+        while p in (d.o, d.o2, 0):
+            p = rng.randrange(0, SRAM_LAST_WORD + 8, 8)
+        while q in (d.o, d.o2, 0, p):
+            q = rng.randrange(0, SRAM_LAST_WORD + 8, 8)
+        w_hi = w_lo = 0
+        while w_hi in (0, w_lo):
+            w_hi = rng.getrandbits(64)
+        while w_lo in (0, w_hi):
+            w_lo = rng.getrandbits(64)
+        assert base + REGION <= ADDR_56 + 1
+        await self._write_aperture(base, shaped=True)
+        sram_g = self._global(SRAM_BASE)
+        await self.infilt.program(0, _entry(sram_g, sram_g + SRAM_SIZE - 1))
+        await self.infilt.program(1, _entry(SRAM_BASE, SRAM_BASE + SRAM_SIZE - 1))
+        cells = []
+        fails = []
+        for name, op, ga, data in (
+            ("high_wr", SepAxiOp.WRITE, sram_g + p, w_hi),
+            ("low_wr", SepAxiOp.WRITE, SRAM_BASE + q, w_lo),
+            ("high_rd", SepAxiOp.READ, sram_g + q, w_lo),
+            ("low_rd", SepAxiOp.READ, SRAM_BASE + p, w_hi),
+        ):
+            r = rebase(ga, self.ap_base, self.ap_size)
+            assert r.in_window == name.startswith("high") and r.forwarded
+            try:
+                cells.append(
+                    await self._wide_cell(
+                        name, op, ga, r.local, data, length=8, chk="CHK-REBASE-HIGH"
+                    )
+                )
+            except AssertionError as err:
+                fails.append(str(err))
+                self.logger.error("%s", err)
+        if fails:
+            return fails
+        self.logger.info(
+            "CHK-REBASE-HIGH PASS: cfg=E base=0x%014x size=0x%x end=0x%x [%s]",
+            base,
+            REGION,
+            base + REGION,
+            "] [".join(cells),
+        )
+        return fails
+
+    async def _wide_base_cells(self) -> list[str]:
+        """CHK-REBASE-WIDE: rebase and pass-through at an unaligned 56-bit base.
+
+        Every cell runs; the failure lines are returned so the caller raises them
+        after the later steps."""
+        d = self.d
+        rng = SepSeededRng(self.random_seed() ^ _BASE_D_SALT)
+        base = BASE_D_HIGH | (rng.randrange(0, 0x7F) << 24) | rng.getrandbits(24) | BASE_D_ONES
+        base &= ~(GLOBAL_BASE_GRANULE - 1)
+        k_rd, k_wr, k_pl = (rng.randrange(0, 8) for _ in range(3))
+        while k_pl == k_wr:
+            k_pl = rng.randrange(0, 8)
+        prior = d.w.to_bytes(8, "little")
+        b_wr = prior[k_wr]
+        while b_wr == prior[k_wr]:
+            b_wr = rng.getrandbits(8)
+        b_pl = prior[k_pl]
+        while b_pl == prior[k_pl]:
+            b_pl = rng.getrandbits(8)
+        assert base + REGION <= ADDR_56 + 1
+        await self._write_aperture(base, shaped=True)
+        sram_g = self._global(SRAM_BASE)
+        await self.infilt.program(0, _entry(sram_g, sram_g + SRAM_SIZE - 1))
+        await self.infilt.program(1, _entry(SRAM_BASE, SRAM_BASE + SRAM_SIZE - 1))
+        m1 = d.m1.to_bytes(8, "little")
+        word = bytearray(prior)
+        word[k_wr] = b_wr
+        word[k_pl] = b_pl
+        cells = []
+        fails = []
+        for name, op, ga, data in (
+            ("win_rd", SepAxiOp.READ, sram_g + d.o + k_rd, m1[k_rd]),
+            ("win_wr", SepAxiOp.WRITE, sram_g + d.o2 + k_wr, b_wr),
+            ("plain_wr", SepAxiOp.WRITE, SRAM_BASE + d.o2 + k_pl, b_pl),
+            ("plain_rd", SepAxiOp.READ, SRAM_BASE + d.o2 + k_wr, word[k_wr]),
+        ):
+            r = rebase(ga, self.ap_base, self.ap_size)
+            assert r.in_window == name.startswith("win") and r.forwarded
+            try:
+                cells.append(await self._wide_cell(name, op, ga, r.local, data))
+            except AssertionError as err:
+                fails.append(str(err))
+                self.logger.error("%s", err)
+        want = int.from_bytes(word, "little")
+        direct = await self._lsu_rd(SRAM_BASE + d.o2, 8, shaped=True)
+        line = (
+            f"cfg=D base=0x{base:014x} size=0x{REGION:x} cells={len(cells)} "
+            f"prior_wr=0x{prior[k_wr]:02x} prior_pl=0x{prior[k_pl]:02x} "
+            f"lsu_direct=0x{direct:016x} expected=0x{want:016x} [" + "] [".join(cells) + "]"
+        )
+        if fails or len(cells) != 4 or direct != want:
+            fails.append(f"CHK-REBASE-WIDE FAIL: {line}")
+            self.logger.error("%s", fails[-1])
+            return fails
+        self.logger.info("CHK-REBASE-WIDE PASS: %s", line)
+        return fails
+
+    async def _restore_aperture(self) -> None:
+        await self.infilt.set_enabled(0, False)
+        await self.infilt.set_enabled(1, False)
+        await self._write_aperture(RESTORE_BASE)
+        base1, size1 = await self._read_aperture()
+        self.logger.info(
+            "INFO-APERTURE-RESTORE LOG: SEP_GLOBAL_BASE_ADDR=0x%x SEP_REGION_SIZE=0x%x",
+            base1,
+            size1,
+        )
+
+    async def _wide_leg(self) -> None:
+        """The ``_wide`` entry: stage M1 and W in SRAM, configuration D, the restore."""
+        d = self.d
+        self.ap_size = REGION
+        for a, v in ((SRAM_BASE + d.o, d.m1), (SRAM_BASE + d.o2, d.w)):
+            await self._lsu_wr(a, v, 8)
+            got = await self._lsu_rd(a, 8)
+            line = f"addr=0x{a:08x} staged=0x{v:016x} readback=0x{got & ADDR_64:016x}"
+            if (got & ADDR_64) != v:
+                raise AssertionError(f"CTRL-REBASE-STAGE FAIL: {line}")
+            self.logger.info("CTRL-REBASE-STAGE PASS: %s", line)
+        fails = await self._wide_base_cells()
+        await self._restore_aperture()
+        await self.xext.stop()
+        await self.csr.stop()
+        await self.inflt.stop()
+        if fails:
+            raise AssertionError("; ".join(fails))
 
     async def _reset_window_cells(self) -> None:
         """CHK-REBASE-RESET: the window at the RDL reset aperture.
@@ -608,6 +1021,9 @@ class sep_fabric_inbound_rebase_test(sep_base_test):
         self.xext = SepFabricTap("PR-XEXT").start()
         self.csr = SepFabricTap("PR-CSR").start()
         self.inflt = SepFabricTap("PR-INFLT").start()
+        if self._leg() == WIDE_LEG:
+            await self._wide_leg()
+            return
 
         # Step 2.
         base0, size0 = await self._read_aperture()
@@ -633,8 +1049,8 @@ class sep_fabric_inbound_rebase_test(sep_base_test):
                 raise AssertionError(f"STAGE FAIL: 0x{a:08x} read back 0x{got:x}, staged 0x{v:x}")
 
         # Step 4: configuration A.
-        self.ap_base, self.ap_size = base0, size0
-        await self._write_aperture(base=BASE, size=SIZE_A)
+        self.ap_size = REGION
+        await self._write_aperture(BASE_A)
         G = self.ap_base
 
         # Step 5. Entry 1 first: the sampler of sep_inbound_filter_allow_cg
@@ -736,114 +1152,83 @@ class sep_fabric_inbound_rebase_test(sep_base_test):
         self._close()
         await self.infilt.set_enabled(2, False)
 
-        # Steps 18 to 23: configuration B, window edges.
-        await self._write_aperture(size=SIZE_B)
+        # Steps 18 to 25: configuration B, ignored size writes and window edges.
+        await self._write_aperture(BASE_B)
+        G = self.ap_base
+        await self._size_writes_ignored()
         await self.infilt.program(0, _entry(G - 0x10, G + 0xF))
-        await self.infilt.program(1, _entry(G + SIZE_B - 0x10, G + SIZE_B + 0xF))
+        await self.infilt.program(1, _entry(G + REGION - 0x10, G + REGION + 0xF))
         self._open()
         seen_by: dict[str, str] = {}
-        control_seen = 0
         for name, off, length in (
             ("bottom", 0, 8),
-            ("top", SIZE_B - 8, 8),
-            ("last_byte", SIZE_B - 1, 1),
+            ("top", REGION - 8, 8),
+            ("last_byte", REGION - 1, 1),
         ):
-            ga = G + off
-            n = self._local(ga)
-            mx = self.xext.mark()
-            seq = await self._si(SepAxiOp.READ, ga, length=length, ungraded=True)
-            if seq.timed_out:
-                raise AssertionError(
-                    f"CHK-REBASE-EDGE FAIL: {name} read 0x{ga:x} got no response in the bounded wait"
-                )
-            seen = self.xext.addrs(mx, "ar")
-            self.logger.info(
-                "INFO-REBASE-EDGE LOG: cell=%s global=0x%x model_local=0x%x resp=%s (not graded) seen=%s",
-                name,
-                ga,
-                n,
-                _RESP.get(seq.resp_code),
-                [hex(a or 0) for a in seen],
-            )
-            if n < XBAR_LIMIT:
-                if seen != [n]:
-                    raise AssertionError(
-                        f"CHK-REBASE-EDGE FAIL: {name} global=0x{ga:x} expected PR-XEXT 0x{n:x}, "
-                        f"saw {[hex(a or 0) for a in seen]}"
-                    )
-                control_seen += 1
-                seen_by[name] = hex(n)
-            else:
-                if seq.resp_code != RESP_DECERR or seen:
-                    raise AssertionError(
-                        f"CHK-REBASE-EDGE FAIL: {name} global=0x{ga:x} local=0x{n:x} at or above "
-                        f"the limit: resp={_RESP.get(seq.resp_code)} seen={seen}"
-                    )
-                seen_by[name] = "none"
-        # Entries 0 and 1 admit both words, so each must leave the filter once
-        # (PR-INFLT) and be refused past it, at or above the crossbar limit.
-        above = await self._expect_refused("CHK-REBASE-EDGE", G + SIZE_B, length=1, admitted=True)
+            seen_by[name] = await self._expect_forwarded("CHK-REBASE-EDGE", name, G + off, length)
+        # Entries 0 and 1 admit both addresses, so each must leave the filter
+        # once (PR-INFLT) and be refused past it, at or above the crossbar limit.
+        above = await self._expect_refused("CHK-REBASE-EDGE", G + REGION, length=1, admitted=True)
         below = await self._expect_refused("CHK-REBASE-EDGE", G - 1, length=1, admitted=True)
         self._close()
         self.logger.info(
-            "CHK-REBASE-EDGE PASS: size=0x%x bottom_seen=%s top_seen=%s last_byte_seen=%s "
-            "control_seen=%d above=[%s] below=[%s]",
-            SIZE_B,
+            "CHK-REBASE-EDGE PASS: cfg=B base=0x%x size=0x%x bottom_seen=%s top_seen=%s "
+            "last_byte_seen=%s above=[%s] below=[%s]",
+            G,
+            REGION,
             seen_by["bottom"],
             seen_by["top"],
             seen_by["last_byte"],
-            control_seen,
             above,
             below,
         )
+        await self._base_low_bits_cells()
 
-        # Steps 24 to 26: configuration C.
-        await self.infilt.set_enabled(0, False)
+        # Steps 26 to 28: crossbar limit, at unchanged addresses outside the window.
         await self.infilt.set_enabled(1, False)
-        await self._write_aperture(size=SIZE_C)
-        await self.infilt.program(
-            0, _entry(self._global(XBAR_LIMIT - 0x10), self._global(XBAR_LIMIT + 0xFF))
-        )
-        await self._unit_cells("C")
-
-        # Steps 27 and 28: crossbar limit.
+        await self.infilt.program(0, _entry(XBAR_LIMIT - 0x10, XBAR_LIMIT + 0xFF))
         self._open()
-        ga = self._global(XBAR_LIMIT - 8)
-        n = self._local(ga)
-        mx = self.xext.mark()
-        seq = await self._si(SepAxiOp.READ, ga, length=8, ungraded=True)
-        if seq.timed_out:
-            raise AssertionError(
-                f"CHK-REBASE-XBAR-LIMIT FAIL: read 0x{ga:x} got no response in the bounded wait"
-            )
-        below_seen = self.xext.addrs(mx, "ar")
-        self.logger.info(
-            "INFO-REBASE-XBAR LOG: global=0x%x model_local=0x%x resp=%s (not graded) seen=%s",
-            ga,
-            n,
-            _RESP.get(seq.resp_code),
-            [hex(a or 0) for a in below_seen],
-        )
-        if below_seen != [n]:
-            raise AssertionError(
-                f"CTRL-REBASE-XBAR-LIMIT FAIL: control read 0x{ga:x} expected PR-XEXT 0x{n:x}, "
-                f"saw {[hex(a or 0) for a in below_seen]}"
-            )
-        ga = self._global(XBAR_LIMIT)
-        assert self._local(ga) == XBAR_LIMIT
+        ga = XBAR_LIMIT - 8
+        assert not rebase(ga, self.ap_base, self.ap_size).in_window
+        below_seen = await self._expect_forwarded("CTRL-REBASE-XBAR-LIMIT", "below", ga, 8)
+        assert not rebase(XBAR_LIMIT, self.ap_base, self.ap_size).in_window
         lim = await self._expect_refused(
-            "CHK-REBASE-XBAR-LIMIT", ga, length=8, csr=True, admitted=True
+            "CHK-REBASE-XBAR-LIMIT", XBAR_LIMIT, length=8, csr=True, admitted=True
         )
         self._close()
         self.logger.info(
-            "CHK-REBASE-XBAR-LIMIT PASS: below_seen=0x%x local=0x%x [%s]",
-            below_seen[0],
+            "CHK-REBASE-XBAR-LIMIT PASS: cfg=B below_seen=%s local=0x%x [%s]",
+            below_seen,
             XBAR_LIMIT,
             lim,
         )
-        control_seen = len(below_seen)
 
-        # Steps 29 to 31: local addresses at or above the limit, outside the window.
+        # Steps 29 to 34: configuration C, unreachable units and the window
+        # top at the crossbar limit.
+        await self.infilt.set_enabled(0, False)
+        await self._write_aperture(BASE_C)
+        G = self.ap_base
+        await self._unit_cells("C")
+        await self.infilt.program(0, _entry(G - 0x10, G + 0xF))
+        await self.infilt.program(1, _entry(XBAR_LIMIT - 0x10, XBAR_LIMIT + 0xF))
+        self._open()
+        assert not rebase(G - 1, self.ap_base, self.ap_size).in_window
+        below_c = await self._expect_forwarded("CHK-REBASE-EDGE", "below", G - 1, 1)
+        top_c = await self._expect_forwarded("CHK-REBASE-EDGE", "top", G + REGION - 8, 8)
+        above_c = await self._expect_refused(
+            "CHK-REBASE-EDGE", G + REGION, length=8, csr=True, admitted=True
+        )
+        self._close()
+        self.logger.info(
+            "CHK-REBASE-EDGE PASS: cfg=C base=0x%x size=0x%x below_seen=%s top_seen=%s above=[%s]",
+            G,
+            REGION,
+            below_c,
+            top_c,
+            above_c,
+        )
+
+        # Steps 35 to 37: local addresses at or above the limit, outside the window.
         await self.infilt.set_enabled(0, False)
         above_ranges = ((ABOVE_LIMIT, ABOVE_LIMIT + 0xFF), (0xC000_0000, 0xCFFF_FFFF))
         for idx, (lo, hi) in enumerate(above_ranges):
@@ -863,7 +1248,7 @@ class sep_fabric_inbound_rebase_test(sep_base_test):
             for write in (False, True):
                 v = self.infilt.model.verdict(addr, write=write, prot1=SI_NS, user=0)
                 assert v.allowed, f"model: entry does not admit 0x{addr:x} ({v.summary()})"
-        control_seen = f"{control_seen} entries_admit=1"
+        control_seen = f"{below_seen} entries_admit=1"
         self._open()
         assert not rebase(ABOVE_LIMIT, self.ap_base, self.ap_size).in_window
         line = await self._expect_refused(
@@ -890,19 +1275,19 @@ class sep_fabric_inbound_rebase_test(sep_base_test):
                 self.logger.info("CHK-REBASE-ABOVE PASS: %s", line)
         self._close()
 
-        # Step 32: clean-up.
-        await self.infilt.set_enabled(0, False)
-        await self.infilt.set_enabled(1, False)
-        await self._write_aperture(base=RESTORE_BASE, size=RESTORE_SIZE)
-        base1, size1 = await self._read_aperture()
-        self.logger.info(
-            "INFO-APERTURE-RESTORE LOG: SEP_GLOBAL_BASE_ADDR=0x%x SEP_REGION_SIZE=0x%x",
-            base1,
-            size1,
-        )
+        # Step 37a: configuration E, an aligned base with the high bits set.
+        rng_e = SepSeededRng(self.random_seed() ^ _BASE_E_SALT)
+        deferred = []
+        for field in (None, *BASE_E_PINNED):
+            deferred += await self._high_base_cells(rng_e, field)
 
-        # Steps 33 to 37: the window at the reset aperture.
+        # Step 38: clean-up.
+        await self._restore_aperture()
+
+        # Steps 39 to 43: the window at the reset aperture.
         await self._reset_window_cells()
         await self.xext.stop()
         await self.csr.stop()
         await self.inflt.stop()
+        if deferred:
+            raise AssertionError("; ".join(deferred))

@@ -16,7 +16,7 @@ ARVALID high with ARREADY low while the other master requested the ROM, grades
 that each held its AR through those stalls, and grades the data every load
 returned.
 
-Stimulus. ``+sep_boot_rom_hex=rom_ar_contention_rom.hex`` preloads the boot ROM.
+Stimulus. ``+sep_boot_rom_image=rom_ar_contention_rom.hex`` selects the boot ROM image.
 ``fw/tests/rom_ar_contention_test/gen_rom_ar_contention_rom.py`` generates that
 image and the firmware header ``rom_ar_contention_rom.h`` from one table: three
 hash routines and a data block of 32 fixed words. Routine k runs k ``nop`` words
@@ -36,7 +36,7 @@ them. Nothing is random: every seed runs the same program, and the testlist
 entry has no reseed.
 
 Records:
-  CTRL-ROM-AR-IMAGE : the staged ROM image equals the generator output, and
+  CTRL-ROM-AR-IMAGE : the boot ROM init file equals the generator output, and
                       the firmware ROM-AR-CFG line equals the generator
                       parameters (routines, passes, groups, data address,
                       initial hash).
@@ -110,7 +110,9 @@ import cocotb
 import pyuvm
 from cocotb.triggers import ReadOnly, RisingEdge
 from cocotb.utils import get_sim_time
+from dv_sim_prestage import BOOT_ROM_INIT_FILE, readmemh_words
 from env.sep_boot_scoreboard import SepBootScoreboard
+from env.sep_rom_image import ROM_WORD_BITS, ROM_WORDS, ROM_ZERO_WORD
 from sep_base_test import sep_base_test
 from sep_reg_meta import sym
 
@@ -119,7 +121,6 @@ _FW_SRC = _DV_ROOT / "fw" / "tests" / "rom_ar_contention_test"
 _FW_DIR = os.path.join(str(_DV_ROOT), "fw", "build", "tests", "rom_ar_contention_test")
 _ITCM_HEX = os.path.join(_FW_DIR, "rom_ar_contention_test.itcm.hex")
 _DTCM_HEX = os.path.join(_FW_DIR, "rom_ar_contention_test.dtcm.hex")
-_ROM_HEX_PLUSARG = "sep_boot_rom_hex"
 
 
 def _load_gen():
@@ -344,16 +345,16 @@ class sep_cpu_rom_ar_contention_test(sep_base_test):
         self._check_sums(console)
 
     def _check_image(self) -> None:
-        name = cocotb.plusargs.get(_ROM_HEX_PLUSARG)
-        assert name, f"+{_ROM_HEX_PLUSARG} is not set; the boot ROM holds no test image"
-        path = Path(name) if os.path.isabs(name) else Path(os.getcwd()) / name
-        assert path.is_file(), f"CTRL-ROM-AR-IMAGE FAIL: staged ROM image {path} is absent"
-        same = path.read_text() == _GEN.hex_text()
-        assert same, (
+        path = Path(os.getcwd()) / BOOT_ROM_INIT_FILE
+        assert path.is_file(), f"CTRL-ROM-AR-IMAGE FAIL: boot ROM init file {path} is absent"
+        staged = [int(word, 16) for word in path.read_text().split()]
+        want = readmemh_words(_GEN.hex_text(), ROM_WORDS, ROM_WORD_BITS, ROM_ZERO_WORD)
+        assert staged == want, (
             f"CTRL-ROM-AR-IMAGE FAIL: {path} differs from the output of "
-            "gen_rom_ar_contention_rom.py; regenerate the image and the header"
+            "gen_rom_ar_contention_rom.py; select rom_ar_contention_rom.hex with "
+            "+sep_boot_rom_image and regenerate the image and the header"
         )
-        self.logger.info("CTRL-ROM-AR-IMAGE: staged %s equals the generator output", path.name)
+        self.logger.info("CTRL-ROM-AR-IMAGE: %s equals the generator output", path.name)
 
     def _check_cfg(self, console: str) -> None:
         m = _CFG.search(console)

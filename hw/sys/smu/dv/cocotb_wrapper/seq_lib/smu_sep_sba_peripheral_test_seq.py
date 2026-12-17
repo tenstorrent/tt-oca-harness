@@ -158,10 +158,11 @@ COLD_RELEASE_POLLS = 2000
 SPI_POLLS = 64
 
 TOKEN_WORDS = [
-    _indexed_addr("SEP_TOP_EFUSE_MMR_SEC_DISABLE_TOKEN_I_BASE_ADDR", i) for i in range(8)
+    _indexed_addr("SEP_TOP_SEP_EFUSE_WRAP_EFUSE_MMR_SEC_DISABLE_TOKEN_I_BASE_ADDR", i)
+    for i in range(8)
 ]
-TOKEN_EOP = _sep("EFUSE_MMR_TOKEN_EOP_BASE_ADDR")
-TOKEN_MATCH = _sep("EFUSE_MMR_SEC_DISABLE_TOKEN_MATCH_BASE_ADDR")
+TOKEN_EOP = _sep("SEP_EFUSE_WRAP_EFUSE_MMR_TOKEN_EOP_BASE_ADDR")
+TOKEN_MATCH = _sep("SEP_EFUSE_WRAP_EFUSE_MMR_SEC_DISABLE_TOKEN_MATCH_BASE_ADDR")
 TOKEN_GO = c_header_u32(_MMR_H, "EFUSE_MMR__TOKEN_EOP__SECURE_DISABLE_TOKEN_GO_bm")
 TOKEN_STATUS_MASK = c_header_u32(_MMR_H, "EFUSE_MMR__TOKEN_MATCH__TOKEN_MATCH_STATUS_bm")
 # efuse_mmr.rdl SEC_DISABLE_TOKEN_MATCH: "Match = 6'b010101, Mismatch = 6'b101010".
@@ -191,7 +192,7 @@ POLL_CYCLES = 200
 
 # Packed fields of the SEP ``sep_io_spi_req_o`` port, LSB first: (field, width).
 # The field names are the documented ones (``hw/sys/sep/doc/spi.adoc:71`` irq,
-# ``:96`` lsio_trigger; ``doc/integrator/src/smu-sep.adoc:257-269`` sd, sd_oe,
+# ``:96`` lsio_trigger; ``doc/integrator/src/smu-sep.adoc:271-283`` sd, sd_oe,
 # cs_n, cs_oe, sck, sck_oe). No document fixes their packing order, and the bench
 # taps the port as one vector, so this order is the bench's own decode of the
 # DUT port: an observation point, not an expected value. CHK-SEP-SPI-QUAD reads

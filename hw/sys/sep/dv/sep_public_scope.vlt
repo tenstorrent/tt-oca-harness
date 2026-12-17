@@ -54,3 +54,8 @@ public_flat_rd -module "axi_err_slv" -var "w_fifo_empty"
 public_flat_rd -module "axi_err_slv" -var "r_fifo_empty"
 public_flat_rd -module "axi_err_slv" -var "r_busy_q"
 public_flat_rd -module "axi_err_slv" -var "r_current_beat"
+
+// The Boot ROM self-check fault leaves read a check's return value and the operands of
+// the accumulator compare from the CPU register file at a retirement. Read-only access
+// adds no write path.
+public_flat_rd -module "el2_dec_gpr_ctl" -var "gpr_out"

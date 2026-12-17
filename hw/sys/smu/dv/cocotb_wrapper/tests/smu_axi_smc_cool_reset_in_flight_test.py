@@ -11,8 +11,8 @@ access toward ext_out is issued, while the cool-reset pin, and then an FLR
 request, assert the SMC primary reset; no response is held by the bench
 responder in those legs. Every checked link is sampled: VALIDs low in reset,
 handshakes resolved from release, no response after release for a request
-issued before it, and a fresh write and read on every route that answered OKAY
-before the reset. The last leg holds one B on the responder across a cool
+issued before it, the JTAG2AXI bridge in its reset state, and a fresh write and
+read on every route that answered OKAY before the reset. The last leg holds one B on the responder across a cool
 reset; the responder drops it at the primary reset, the link's aresetn, and
 OBS-G2A-HELD-RESP records what the DUT presents after release. VCS only; the
 bench checkers print their CHK-AXI-SVA and CHK-AXI-STALL lines at final.

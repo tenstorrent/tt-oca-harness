@@ -20,21 +20,21 @@ live (``env/sep_fw_console``: graded window on ``M G`` / ``M C``) and grades:
 * CHK-GATED      (firmware) no delivery through a closed gate (meie 0, never
                  priority, mstatus.MIE 0); opening the gate delivers the same
                  source once and no other. A source held behind ``meie`` 0
-                 reads 1 in ``meip`` (``closed_meip``; EL2 PRM section 8.12.3:
+                 reads 1 in ``meip`` (``closed_meip``; EL2 PRM section 9.12.3:
                  disabled requests are reported, with ``mcgc.picio`` at its
-                 reset value 1, section 8.9 and table 12.2). Control:
+                 reset value 1, section 9.9 and table 13.2). Control:
                  ``CTRL-PICIO`` reads ``picio=1``, else ``CTRL-MISSING PICIO``.
                  One more record, after the timer
                  legs: source 1 pending at an open PIC gate with mstatus.MIE 1
                  and ``mie.MEIE`` 0 does not deliver, and ``mie.MEIE`` 1
-                 delivers it once (``gate=mie_meie``; EL2 PRM section 8.6.1,
+                 delivers it once (``gate=mie_meie``; EL2 PRM section 9.6.1,
                  named by ``hw/sys/sep/doc/cpu.adoc``).
 * CHK-WINNER     (host) the handlers after the mstatus.MIE gate step run in
                  effective-priority order: each one is the source of highest
                  effective priority among the sources not yet delivered,
                  computed from the drawn raw priorities and priord
                  (``env/sep_pic_map.winner``); on a tie at the top the lowest
-                 source ID runs first (VeeR EL2 PRM section 8.3.3, cited at
+                 source ID runs first (VeeR EL2 PRM section 9.3.3, cited at
                  ``hw/sys/sep/doc/cpu.adoc:22-23``). Every run holds one round
                  with a tie at the top effective priority; CHK-WINNER fails
                  when no graded round holds one.
@@ -61,7 +61,7 @@ live (``env/sep_fw_console``: graded window on ``M G`` / ``M C``) and grades:
                  with no delivery for a hold window of 32 core clocks or more
                  (``hold_clk``), and its ``meipl`` reads back T after the
                  write; at level T + 1 it delivers once (VeeR EL2
-                 PRM section 8.12.5: delivery needs a priority strictly above
+                 PRM section 9.12.5: delivery needs a priority strictly above
                  the threshold).
 * CHK-NEST       (firmware) the handler of source A (level L drawn from 1 to
                  14) copies ``meicidpl`` into ``meicurpl``, saves ``mepc`` and
@@ -71,7 +71,7 @@ live (``env/sep_fw_console``: graded window on ``M G`` / ``M C``) and grades:
                  nests once;
                  ``meicidpl`` reads L with no ``meicpct`` write (fast
                  interrupt redirect captures the claim ID and level pair,
-                 PRM sections 8.6.1, 8.8, 8.12.9, 8.12.10;
+                 PRM sections 9.6.1, 9.8, 9.12.9, 9.12.10;
                  ``hw/sys/sep/doc/interrupts.adoc:400`` names the
                  fast-interrupt path of this core).
 * CHK-INT-TIMER-HOLD (firmware) internal timer k with bound 0 is pending
@@ -120,8 +120,8 @@ live (``env/sep_fw_console``: graded window on ``M G`` / ``M C``) and grades:
                  with ``mie.MTIE`` 1 one trap with ``mcause`` 0x8000_0007;
                  with the pin 0, ``mip.MTIP`` reads 0
                  (``hw/sys/sep/doc/interrupts.adoc:304``: the pin drives
-                 ``mip.MTIP``; EL2 PRM tables 13.1 and 13.2 for ``mie.mtie``
-                 and ``mip.mtip``, table 13.3 for ``mcause`` 0x8000_0007).
+                 ``mip.MTIP``; EL2 PRM tables 14.1 and 14.2 for ``mie.mtie``
+                 and ``mip.mtip``, table 14.3 for ``mcause`` 0x8000_0007).
 * CHK-SOFT-PIN   (firmware, last leg) the host drives ``soft_int_i`` on each
                  ``REQ sint`` line. With the pin 1, ``mip.MSIP`` reads 1; with
                  ``mie`` read back as MEIE only and mstatus.MIE 1 no trap of

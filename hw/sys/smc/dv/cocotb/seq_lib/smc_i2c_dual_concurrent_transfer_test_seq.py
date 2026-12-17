@@ -10,7 +10,12 @@ hw/ip/i2c/doc/index.adoc (single clock `clk_i`).
 Instance 0 runs on `tb_i2c0_scl` / `tb_i2c0_sda` and instance 1 on `tb_i2c1_scl` / `tb_i2c1_sda`,
 each with its own EEPROM target and bus monitor. The bench resolves the instance-1 pair onto
 pads 41 and 42 only under `+smc_i2c1_pads`, which the testlist entry passes; `tb_i2c1_*` read the
-padring outputs, so they follow `I2C_CTRL[1].I2C_EN` alone, before any GPIO LSIO select. A
+padring outputs, so they follow `I2C_CTRL[1].I2C_EN` alone, before any GPIO LSIO select. While
+`I2C_EN[1]` is clear the instance-1 inputs read the idle level of SCL and SDA, not the pads
+(doc/programmer/src/smc-programming.adoc: "the peripheral reads the idle level of the signal, not
+the pad. That level is high for the ... I2C SCL, SDA ... inputs"), so the sources do not say what
+a transfer commanded in that state leaves behind: the pad-route leg resets instance 1 before
+setting `I2C_EN[1]` and commands the write again, and logs the controller events it read. A
 clock-sampled recorder timestamps every pad edge of both pairs in `clk_periph_i` cycles, the
 clock `clk_i` is gated from. The sources state no fixed pad-path latency and no completion time:
 absolute durations and the overlap are printed as measured, and only the difference between the
@@ -489,10 +494,21 @@ class smc_i2c_dual_concurrent_transfer_test_seq(SmcCsrSeq):
             clear_status = await self.csr_read("ROUTE1_CLEAR_STATUS", _reg("STATUS", 1))
             await ClockCycles(cocotb.top.clk_periph_i, POLL_GAP_CYCLES)
         clear = self._counts()
+        clear_events = await self.csr_read("ROUTE1_CLEAR_EVENTS", _reg("CONTROLLER_EVENTS", 1))
+        clear_intr = await self.csr_read("ROUTE1_CLEAR_INTR", _reg("INTR_STATE", 1))
+        # The inputs read the idle level, not the pads, so the write is commanded again after
+        # I2C_EN[1] is set, from a reset host.
+        await self._prepare_host(1, "ROUTE1_EN")
         await self.csr_write("I2C1_WRAP_HOST", _wrap(1), I2C_WRAP_CTRL_HOST)
         wrap1 = await self.csr_read("I2C1_WRAP_HOST_RB", _wrap(1), expected=I2C_WRAP_CTRL_HOST)
         base1 = clear["starts"][1]
+        assert self._counts() == clear, (
+            f"the instance-1 or instance-0 pads moved between the clear window and enabling "
+            f"the instance-1 host after the I2C_EN[1] write: {clear} -> {self._counts()}"
+        )
+        await self._enable_host(1, "ROUTE1_EN")
         enabled_at = self.rec.cycle
+        await self._push(1, "ROUTE1_EN", _write_words(TARGET_ADDR[1], ROUTE_DATA[1]))
         for _ in range(EN_WINDOW_CYCLES // POLL_GAP_CYCLES):
             if self.rec.starts[1] > base1:
                 break
@@ -500,7 +516,8 @@ class smc_i2c_dual_concurrent_transfer_test_seq(SmcCsrSeq):
         en_only = self._counts()
         assert en_only["starts"][1] > base1, (
             f"no START on the instance-1 padring outputs within {EN_WINDOW_CYCLES} cycles of "
-            f"I2C_EN[1] alone: I2C_CTRL[1]=0x{wrap1:08x} edges with I2C_EN clear="
+            f"the write commanded after I2C_EN[1] with no LSIO select: I2C_CTRL[1]="
+            f"0x{wrap1:08x} edges with I2C_EN clear="
             f"{clear['edges'][1]} edges after I2C_EN={en_only['edges'][1]}; {self.rec.state()}"
         )
         await self._wait_done("ROUTE1", {1: clear["stops"][1]}, {1: enabled_at})
@@ -513,6 +530,8 @@ class smc_i2c_dual_concurrent_transfer_test_seq(SmcCsrSeq):
             "clear": clear,
             "clear_fifo": clear_fifo,
             "clear_status": clear_status,
+            "clear_events": clear_events,
+            "clear_intr": clear_intr,
             "en_only": en_only,
             "post": post,
             "wrap1": wrap1,
@@ -694,9 +713,12 @@ class smc_i2c_dual_concurrent_transfer_test_seq(SmcCsrSeq):
             f"instance-1 write queued and its host enabled (FMTLVL {fmtlvl}, STATUS "
             f"0x{r['clear_status']:08x}) the instance-1 pads showed {clear_edges} edges over "
             f"{CLEAR_WINDOW_CYCLES} cycles while the instance-0 write gave {added0} edges and 1 "
-            f"START on the instance-0 pads; after setting I2C_EN[1] (I2C_CTRL[1]="
-            f"0x{r['wrap1']:08x}) the instance-1 pads showed {set_edges} edges and 1 START, "
-            f"{en['edges'][1]} edges within {EN_WINDOW_CYCLES} cycles of I2C_EN alone, "
+            f"START on the instance-0 pads (measured, not compared: CONTROLLER_EVENTS[1]="
+            f"0x{r['clear_events']:08x} INTR_STATE[1]=0x{r['clear_intr']:08x} at the end of "
+            f"that window); after resetting instance 1, setting I2C_EN[1] (I2C_CTRL[1]="
+            f"0x{r['wrap1']:08x}) and commanding the write again the instance-1 pads showed "
+            f"{set_edges} edges and 1 START, "
+            f"{en['edges'][1]} edges within {EN_WINDOW_CYCLES} cycles of the command, "
             f"before any LSIO select; "
             f"instance-0 pad edge count unchanged at {post['edges'][0]}"
         )

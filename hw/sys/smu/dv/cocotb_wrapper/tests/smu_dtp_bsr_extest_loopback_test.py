@@ -9,6 +9,17 @@ IEEE 1149.1 falling-edge TDO retimer, so observed bit i is pattern bit i-1 and
 observed bit 0 is the retimer's scan-entry content (0, TDI held low during TAP
 navigation). Also checks one-hot EXTEST decode.
 
+That TDO word is also what a DR scan under BYPASS returns (a one-bit register
+that captures 0, behind the same retimer), and the PTAP architecture document
+gives a disabled boundary scan instruction "the same behavior as the BYPASS
+instruction". The scan is therefore also watched on the boundary scan nets
+themselves, on every TCK rising edge of each DR scan: "Any boundary scan
+instruction that selects the BSRs shifts their contents out on TDO", so the
+BSR select must be high on at least one TCK per shifted bit
+(DTP_BSR_MODEL_LEN) of the scan. The levels of the looped scan net
+are logged only: the PTAP forwards the client TDI to that net whatever the
+instruction, so they show the stimulus, not the DUT.
+
 STUB:DECLARED
   name: BSR_TB_SCAN_LOOPBACK
   site: tb_top jtag_bsr_host_scan_in_i <- jtag_bsr_host_scan_out_o
@@ -26,7 +37,7 @@ import random
 
 import cocotb
 import pyuvm
-from cocotb.triggers import ClockCycles
+from cocotb.triggers import ClockCycles, ReadOnly, RisingEdge
 from ocah_jtag_vip import OcahJtagMasterSequence
 from seq_lib.smu_jtag_helpers import (
     DTP_BSR_MODEL_LEN,
@@ -48,6 +59,16 @@ def _sample(signal, name: str) -> int:
     if not val.is_resolvable:
         raise AssertionError(f"X/Z sample on {name}: {val}")
     return int(val)
+
+
+async def _watch_bsr(dut, acc: dict) -> None:
+    """Per TCK rising edge: count BSR-selected edges; note the scan-net levels for the log."""
+    while True:
+        await RisingEdge(dut.jtag_tck)
+        await ReadOnly()
+        if _sample(dut.tb_bsr_select, "tb_bsr_select") & 1:
+            acc["selected_tcks"] += 1
+            acc["levels"].add(_sample(dut.bsr_scan_loop, "bsr_scan_loop") & 1)
 
 
 @pyuvm.test()
@@ -104,10 +125,28 @@ class smu_dtp_bsr_extest_loopback_test(smu_base_test):
             expected = (pattern << 1) & mask  # one-TCK TDO retiming delay
             if expected == 0:
                 raise AssertionError("all-zero expectation forbidden (X/Z->0 can't-fail)")
+            acc = {"selected_tcks": 0, "levels": set()}
+            watcher = cocotb.start_soon(_watch_bsr(dut, acc))
             captured = await seq.shift_dr(
                 pattern & mask,
                 DTP_BSR_MODEL_LEN,
                 back_to_rti=True,
+            )
+            watcher.cancel()
+            sb.expect_eq(
+                f"BSR_EXTEST_SCAN_NET pat=0x{pattern:02x}: BSR selected on at least "
+                f"{DTP_BSR_MODEL_LEN} TCKs of the DR scan (one per shifted bit), "
+                f"seen {acc['selected_tcks']}",
+                acc["selected_tcks"] >= DTP_BSR_MODEL_LEN,
+                True,
+                evidence="BSR_EXTEST_SCAN_NET",
+            )
+            self.logger.info(
+                "BSR_EXTEST_SCAN_NET pat=0x%02x selected_tcks=%d; INFO, not compared: "
+                "scan-net levels=%s (the net echoes the driven TDI)",
+                pattern,
+                acc["selected_tcks"],
+                sorted(acc["levels"]),
             )
             # Fail-closed observation of TDO pin after VIP capture.
             _sample(dut.jtag_tdo, "jtag_tdo")
@@ -120,5 +159,5 @@ class smu_dtp_bsr_extest_loopback_test(smu_base_test):
 
         self.logger.info(
             "smu_dtp_bsr_extest_loopback_test: BSR_EXTEST_TDO_MATCH %d patterns",
-            len(_PATTERNS),
+            len(_PATTERNS) + len(randoms),
         )

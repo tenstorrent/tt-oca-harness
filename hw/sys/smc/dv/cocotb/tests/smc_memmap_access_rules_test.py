@@ -5,8 +5,9 @@
 A read or write burst that starts between unit apertures answers DECERR on every beat with
 the gap word; an exclusive read or write of a generated block answers OKAY, never EXOKAY,
 and the write lands; an unoccupied offset inside a block reads 0 with OKAY and ignores a
-write; the beat of a split burst past the last register of smc_cpu_ctrl answers SLVERR with
-data 0; the padding between remap and filter array entries answers OKAY with 0.
+write; a 64-bit read at the last 32-bit register of a block whose decoded extent ends with
+that register answers SLVERR and one of smc_base_config, whose last word holds a 32-bit
+register, answers OKAY; the padding between remap and filter array entries answers OKAY with 0.
 
 Run:
     python3 tools/dv/run_dv.py --dut smc --items smc_memmap_access_rules_test --tool verilator

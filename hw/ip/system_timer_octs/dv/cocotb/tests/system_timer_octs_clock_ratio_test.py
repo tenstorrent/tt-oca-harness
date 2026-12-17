@@ -5,9 +5,9 @@
 Scenarios:
 
 1. Slow secondary — the secondary clock runs at twice the primary period
-   with PULSE_WIDTH 2; after the sync load the counters stay within the
-   documented tolerance over random samples and the secondary never runs
-   ahead by more than one credit.
+   with PULSE_WIDTH 2 and LOAD_GUARD 2; after the sync load the counters
+   stay within the documented tolerance over random samples and the
+   secondary never runs ahead by more than one credit.
 2. Fast secondary — the secondary clock runs at half the primary period with
    PULSE_WIDTH 1; the counters still track, the secondary spends each
    credit early and its CREDIT_EXPIRED grows while the primary's stays
@@ -72,7 +72,9 @@ async def system_timer_octs_clock_ratio_test(dut) -> None:
         ClockPair(primary_ns=DEFAULT_CLK_PERIOD_NS, secondary_ns=2 * DEFAULT_CLK_PERIOD_NS)
     )
     await tb.configure(PRIMARY, preset=PRESET_PRIMARY, pulse_width=2)
-    await tb.configure(SECONDARY, preset=PRESET_SECONDARY, pulse_width=2)
+    # A credit interval is CREDIT_VAL / 2 secondary clocks here, and the load guard has to end
+    # before the next credit pulse.
+    await tb.configure(SECONDARY, preset=PRESET_SECONDARY, pulse_width=2, load_guard=2)
     await start_and_track(tb, "slow secondary")
 
     # ------------------------------------------------------------------

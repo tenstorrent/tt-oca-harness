@@ -14,6 +14,20 @@ stay at reset in the read-write step. Fields that read with hw access na or r ar
 against the RDL reset in every instance. SOC_PAD_CONF and SOC_PAD_ATTR are accessed as
 registers only. Write-one-to-clear fields the RDL describes as NOT IMPLEMENTED are driven
 and measured, never asserted.
+
+A force field the RDL describes with "Forces the corresponding interrupt bit ... to be set to 1"
+has to set its status: a status that stays 0 after that force fails the sweep. Three threshold
+statuses with that text (`TX_DATA_THLD_STAT`, `TX_DESC_THLD_STAT`, `IBI_THLD_STAT`) read 0 after
+the force and are measured, not failed, until issue #4429 rules whether the register description
+or the RTL is to change; the same description calls them write-one-to-clear with no hardware
+auto-clear. The other force fields carry the text "Enables the corresponding interrupt bit ...",
+which does not say the status sets; their statuses are measured and printed.
+
+After the write-one-to-clear sweep one more step repeats the force of those three statuses with
+the queue ready thresholds `IBI_THLD`, `TX_DESC_THLD` and `TX_DATA_THLD` written to 0, and once
+more with the thresholds left as found. It is the run #4429 names. Its result is printed as
+`OBS-I3C-THLD-FORCE-ZERO` and not compared: the only sentence that gives a value is the force
+text under that ruling.
 """
 
 from __future__ import annotations
@@ -78,6 +92,25 @@ _RESET_RE = re.compile(r"\breset\s*=\s*\d+'([hbd])\s*([0-9A-Fa-f_]+)\s*;")
 _PARAM_RE = re.compile(r"\bbit\s+(\w+)\s*=\s*(\d+)")
 _MINUS_RE = re.compile(r"(\w+)\s*-\s*(\d+)")
 _UNIMPL_RE = re.compile(r'field\s*\{[^{}]*?desc\s*=\s*"NOT IMPLEMENTED[^{}]*\}\s*(\w+)')
+# A force field whose description says the status is set by it.
+_FORCES_RE = re.compile(
+    r'field\s*\{[^{}]*?desc\s*=\s*"Forces the corresponding interrupt bit `\w+` to be set to '
+    r'`?1`?"[^{}]*\}\s*(\w+)'
+)
+# Statuses whose force text says "set to 1" and which stay measured until issue #4429 is ruled:
+# they read 0 after the force in every instance, and the issue asks whether the register
+# description or the RTL changes.
+_FORCE_OPEN = {
+    "INTERRUPT_STATUS.IBI_THLD_STAT",
+    "INTERRUPT_STATUS.TX_DESC_THLD_STAT",
+    "INTERRUPT_STATUS.TX_DATA_THLD_STAT",
+}
+# The ready threshold field of each of those statuses: (status field, register, field).
+_THLD_OF = (
+    ("IBI_THLD_STAT", "QUEUE_THLD_CTRL", "IBI_THLD"),
+    ("TX_DESC_THLD_STAT", "QUEUE_THLD_CTRL", "TX_DESC_THLD"),
+    ("TX_DATA_THLD_STAT", "DATA_BUFFER_THLD_CTRL", "TX_DATA_THLD"),
+)
 
 
 @dataclass
@@ -93,6 +126,7 @@ class Field:
     pulse: bool
     unimplemented: bool
     hw_updated: bool
+    forces_set: bool = False
 
     @property
     def width(self) -> int:
@@ -181,6 +215,7 @@ def parse_table() -> tuple[list[Reg], list[tuple[str, str, str]], dict[str, int]
     for label, stem, prefix in _BLOCKS:
         raw = (_RDL / f"{stem}.rdl").read_text(encoding="utf-8")
         unimplemented = set(_UNIMPL_RE.findall(raw))
+        forces = set(_FORCES_RE.findall(raw))
         text = _strip(raw)
         params = {k: int(v) for k, v in _PARAM_RE.findall(text)}
         assert prefix in bases, f"{prefix} register file missing from {_GEN_PY.name}"
@@ -217,6 +252,7 @@ def parse_table() -> tuple[list[Reg], list[tuple[str, str, str]], dict[str, int]
                         unimplemented=fname in unimplemented,
                         hw_updated=hw in ("w", "rw")
                         or bool(re.search(r"\b(hwclr|hwset)\b", fbody)),
+                        forces_set=fname in forces,
                     )
                 )
             reg.fields.sort(key=lambda f: f.lsb)
@@ -454,6 +490,9 @@ class smc_i3c_csr_sweep_ext_test_seq(SmcCsrSeq):
         lines: list[str] = []
         residues: list[str] = []
         force_dead_fields: set[str] = set()
+        must_set: set[str] = set()
+        must_set_seen = 0
+        open_seen: set[str] = set()
         per_block: Counter = Counter()
         sets: Counter = Counter()
         linked: Counter = Counter()
@@ -469,12 +508,22 @@ class smc_i3c_csr_sweep_ext_test_seq(SmcCsrSeq):
                 for f in fields:
                     bit = 1 << f.lsb
                     tag = f"I3C{n}:{status.name}.{f.name}"
+                    name = f"{status.name}.{f.name}"
+                    says_set = next(g for g in force.fields if g.lsb == f.lsb).forces_set
+                    if says_set and name in _FORCE_OPEN:
+                        open_seen.add(name)
+                    required = says_set and name not in _FORCE_OPEN and not f.unimplemented
                     before = (await self._rd(n, status)) & w1c_mask
                     assert before == 0, f"{tag}: w1c bits 0x{before:x} set before enable and force"
                     observed = await self._force_set(n, status, enable, force, bit, w1c_mask)
                     per_block[status.block] += 1
                     latched = (await self._rd(n, status)) & w1c_mask
                     if f.unimplemented or (observed == 0 and latched == 0):
+                        assert not required, (
+                            f"{tag}: the RDL says the force at bit {f.lsb} of {force.name} sets "
+                            f"this status to 1; with the enable set it reads 0x{observed:x} "
+                            f"under the force and 0x{latched:x} after the force drop"
+                        )
                         linked[status.block] += 1
                         note = "NOT-IMPLEMENTED" if f.unimplemented else "FORCE-DEAD"
                         if not f.unimplemented:
@@ -493,6 +542,9 @@ class smc_i3c_csr_sweep_ext_test_seq(SmcCsrSeq):
                         f"want 0x{bit:x}"
                     )
                     sets[status.block] += 1
+                    if required:
+                        must_set.add(name)
+                        must_set_seen += 1
                     other = 0
                     for g in fields:
                         if g is f or g.unimplemented:
@@ -523,6 +575,14 @@ class smc_i3c_csr_sweep_ext_test_seq(SmcCsrSeq):
                         f"preset_other=0x{other:x} cleared=0x{bit:x} "
                         f"checked_cleared=0x{checked & bit:x} neighbour_kept=0x{checked:x}"
                     )
+        assert open_seen == _FORCE_OPEN, (
+            f"the statuses left measured {sorted(_FORCE_OPEN)} are not all write-one-to-clear "
+            f"fields whose force text says set to 1 (found {sorted(open_seen)})"
+        )
+        assert must_set and must_set_seen == self.instances * len(must_set), (
+            f"{must_set_seen} required statuses set over {self.instances} instances, want "
+            f"{len(must_set)} in each: {sorted(must_set)}"
+        )
         pulses = [(r, f) for r in self.table for f in r.fields if f.pulse]
         pulse_lines: list[str] = []
         for n in range(self.instances):
@@ -541,8 +601,14 @@ class smc_i3c_csr_sweep_ext_test_seq(SmcCsrSeq):
             f"observed (status read) -> latched (force dropped, status read) -> cleared (write 1 "
             f"with a second pre-set bit) -> checked_cleared (status read, neighbour kept): "
             f"{'; '.join(lines)}; self-clearing fields write 1 then read 0: "
-            f"{'; '.join(pulse_lines)}; fields where force leaves the status at 0: "
-            f"{' '.join(sorted(force_dead_fields))}; measured DUT observation, S4 FORCE pattern "
+            f"{'; '.join(pulse_lines)}; statuses the RDL force text says are set to 1, each "
+            f"required to set in every instance ({len(must_set)} per instance, {must_set_seen} "
+            f"in all): {' '.join(sorted(must_set))}; statuses with that text left measured "
+            f"until issue #4429 is ruled: {' '.join(sorted(_FORCE_OPEN))}; fields where force "
+            f"leaves the "
+            f"status at 0, none of them required to set: "
+            f"{' '.join(sorted(force_dead_fields)) or 'none'}; measured DUT observation, S4 "
+            f"FORCE pattern "
             f"writes with "
             f"the enable at reset leave woclr status bits set (cleared before the sweep, not "
             f"asserted either way): {' '.join(residues) or 'none'}; unspecified items listed, "
@@ -551,6 +617,78 @@ class smc_i3c_csr_sweep_ext_test_seq(SmcCsrSeq):
             f"the TTI, SOCMGMT and RECOVERY blocks (applies to the standby block only); "
             f"SOCMGMT has 0 woclr fields; woclr fields without a force register in the RDL, listed "
             f"not driven: {' '.join(unforced)}"
+        )
+
+    async def _measure_thld_force(self) -> None:
+        """Measured step of issue #4429: force the three statuses with the ready threshold at 0.
+
+        No value the force produces is compared here. The asserts are bench guards: they keep
+        the state the isolation step starts from (status clear, thresholds as found).
+        """
+        tti = {r.name: r for r in self.table if r.block == "TTI"}
+        status, enable, force = (
+            tti["INTERRUPT_STATUS"],
+            tti["INTERRUPT_ENABLE"],
+            tti["INTERRUPT_FORCE"],
+        )
+        by_field = {f.name: f for f in status.fields}
+        w1c_mask = sum(f.mask for f in status.fields if f.onwrite == "woclr")
+        thld_regs = [tti[name] for name in dict.fromkeys(reg for _, reg, _ in _THLD_OF)]
+        lines: list[str] = []
+        for n in range(self.instances):
+            found = {r.name: await self._rd(n, r) for r in thld_regs}
+            for leg, zero in (("ZERO", True), ("AS-FOUND", False)):
+                words = dict(found)
+                if zero:
+                    for _, reg, fname in _THLD_OF:
+                        words[reg] &= ~next(f.mask for f in tti[reg].fields if f.name == fname)
+                    for r in thld_regs:
+                        await self._wr("THLD_ZERO", n, r, words[r.name])
+                read = {r.name: await self._rd(n, r) for r in thld_regs}
+                thld = " ".join(f"{name}=0x{word:08x}" for name, word in read.items())
+                seen: list[str] = []
+                for sname, _, _ in _THLD_OF:
+                    bit = by_field[sname].mask
+                    before = (await self._rd(n, status)) & w1c_mask
+                    observed = await self._force_set(n, status, enable, force, bit, w1c_mask)
+                    latched = (await self._rd(n, status)) & w1c_mask
+                    await self._wr("THLD_ENABLE_RESTORE", n, enable, enable.reset_word)
+                    if latched:
+                        await self._wr("THLD_W1C_CLEAR", n, status, latched)
+                    left = (await self._rd(n, status)) & w1c_mask
+                    assert left == 0, (
+                        f"bench guard: I3C{n} {status.name} reads 0x{left:x} after the write of "
+                        f"1 to 0x{latched:x} that ends the {leg} leg of {sname}"
+                    )
+                    seen.append(
+                        f"{sname} before=0x{before:x} under_force=0x{observed:x} "
+                        f"after_drop=0x{latched:x} bit=0x{bit:x}"
+                    )
+                if zero:
+                    for r in thld_regs:
+                        await self._wr("THLD_RESTORE", n, r, found[r.name])
+                    back = {r.name: await self._rd(n, r) for r in thld_regs}
+                    assert back == found, (
+                        f"bench guard: I3C{n} threshold registers read {back} after the restore, "
+                        f"{found} before the step"
+                    )
+                    rise = (await self._rd(n, status)) & w1c_mask
+                    if rise:
+                        await self._wr("THLD_RISE_CLEAR", n, status, rise)
+                    left = (await self._rd(n, status)) & w1c_mask
+                    assert left == 0, (
+                        f"bench guard: I3C{n} {status.name} reads 0x{left:x} after the write of "
+                        f"1 to 0x{rise:x} that follows the threshold restore"
+                    )
+                    seen.append(
+                        f"status after the threshold restore with enables at reset=0x{rise:x}"
+                    )
+                lines.append(f"I3C{n} {leg} thresholds read {thld}: {'; '.join(seen)}")
+        cocotb.log.info(
+            "OBS-I3C-THLD-FORCE-ZERO: measured, not compared (issue #4429): per instance the "
+            "force of each of the three threshold statuses with its enable set, first with the "
+            "ready threshold fields written to 0, then with the thresholds as found: %s",
+            " | ".join(lines),
         )
 
     # S6
@@ -657,6 +795,7 @@ class smc_i3c_csr_sweep_ext_test_seq(SmcCsrSeq):
         text = await self._sweep_w1c()
         self._stamp("S5")
         self._chk("S5", "CHK-I3C-SWEEP-W1C-CLEAR", text)
+        await self._measure_thld_force()
 
         text = await self._sweep_isolation()
         self._stamp("S6")

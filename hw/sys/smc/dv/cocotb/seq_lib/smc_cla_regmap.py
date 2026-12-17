@@ -2,15 +2,16 @@
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
 """Register and field metadata for the CLA MMR block of the SMC_CLA aperture.
 
-:mod:`seq_lib.smc_rdl_regmap` reads the PeakRDL IP-XACT export of the SMC
-register map, which is the only generated artefact carrying the RDL software
-access type, volatility and read/write modifiers of every field. The CLA
-sub-block is a register file with one element, so its IP-XACT path
+:mod:`seq_lib.smc_rdl_regmap` gives every register of the SMC register map by
+its RDL hierarchy path, rebuilt from the generated ``smc_reg.py``, and the
+software access type, volatility and read/write modifiers of every field from
+the ``smc_reg.py`` field records. The CLA
+sub-block is a register file with one element, so its declaration path
 (``smc_cla/cla/<Name>``) and the instance symbol the generated ``smc_reg.py``
 exports (``SMC_CLA_CLA_0__<NAME>_REG_ADDR``) spell the same register
-differently and ``smc_rdl_regmap.rdl_register`` cannot bridge them. This module
-bridges them and holds every address it hands out to the two generated views
-agreeing on it.
+differently and ``smc_rdl_regmap.rdl_register`` refuses the declaration path.
+This module bridges them and holds every address it hands out to the instance
+symbol built from the register's RDL name.
 """
 
 from __future__ import annotations
@@ -39,12 +40,12 @@ def cla_registers() -> dict[str, RdlReg]:
         symbol = f"{_SYMBOL_PREFIX}{name.upper()}_REG_ADDR"
         mapped = getattr(_r, symbol, None)
         assert mapped is not None, (
-            f"{reg.path}: the IP-XACT map places it at 0x{reg.addr:08x} but the "
-            f"generated smc_reg.py declares no {symbol}, so the two generated views "
-            f"of the same RDL do not agree on this register"
+            f"{reg.path}: the register map places it at 0x{reg.addr:08x} but the "
+            f"generated smc_reg.py declares no {symbol}, so the path and the "
+            f"instance symbol do not name the same register"
         )
         assert mapped == reg.addr, (
-            f"{reg.path}: IP-XACT says 0x{reg.addr:08x}, smc_reg.{symbol} says 0x{mapped:08x}"
+            f"{reg.path}: its record says 0x{reg.addr:08x}, smc_reg.{symbol} says 0x{mapped:08x}"
         )
         out[name] = reg
     return out

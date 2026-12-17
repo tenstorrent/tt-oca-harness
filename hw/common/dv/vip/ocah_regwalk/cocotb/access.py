@@ -24,6 +24,7 @@ RESERVED_NAME = re.compile(r"^(?:rsvd|reserved)(?:_?\d+(?:_\d+)?)?$", re.IGNOREC
 
 _WORD = 0xFFFF_FFFF
 _NO_READBACK = "sw=w; a read does not return storage"
+_READ_SIDE_EFFECT = "{} field; the read that compares also changes the register"
 
 
 class FieldClass(Enum):
@@ -193,11 +194,24 @@ def reset_reason(reg: RegInst) -> str | None:
     Every arm is derived from the field contract: a register software cannot read
     returns no storage; a read-only register with no declared reset is driven by
     hardware; a register whose every storage bit lacks a constant reset has only
-    placeholder zeros to compare against. A volatile field is not an arm: its
-    reset value is still the value a read returns before hardware moves it, and
-    ``reg_masks(reg).static_reset`` names the bits a walk may pin without that
-    reservation.
+    placeholder zeros to compare against; a register with a read side effect
+    (``rclr``, ``rset``, ``ruser``) is changed by the very read that would compare
+    it, so the walk would leave a cleared flag or a popped data port behind. A
+    volatile field is not an arm: its reset value is still the value a read
+    returns before hardware moves it, and ``reg_masks(reg).static_reset`` names
+    the bits a walk may pin without that reservation.
     """
+    why = _storage_reason(reg)
+    if why is not None:
+        return why
+    for field in reg.fields:
+        if field.onread:
+            return _READ_SIDE_EFFECT.format(field.onread)
+    return None
+
+
+def _storage_reason(reg: RegInst) -> str | None:
+    """The reset arms that say the register holds no value a read can be compared with."""
     if not any(sw_readable(f) for f in reg.fields):
         return _NO_READBACK
     if all(f.sw == "r" for f in reg.fields) and all(f.reset is None for f in reg.fields):
@@ -209,14 +223,21 @@ def reset_reason(reg: RegInst) -> str | None:
 
 
 def write_reason(
-    reg: RegInst, mask: int | None = None, *, require_reset: bool = True
+    reg: RegInst,
+    mask: int | None = None,
+    *,
+    require_reset: bool = True,
+    volatile: bool = True,
 ) -> str | None:
     """Why a write of ``mask`` bits and a readback of them proves nothing, or None.
 
     ``mask`` defaults to the software-usable bits. A walk that writes only
     ``reg_masks(reg).plain_rw`` passes that mask and gets None wherever the
-    register has plain storage at all. The arms, in order: the reset arms; no
-    software-usable bit; no writable field under the mask; then the first field
+    register has plain storage at all. The arms, in order: the reset arms that
+    say the register holds no comparable value (the read-side-effect arm of
+    ``reset_reason`` is not one of them: a read-modified field refuses a write
+    only when it lies under the mask); no software-usable bit; no writable
+    field under the mask; then the first field
     under the mask that is read-only, write-modified, read-modified, singlepulse
     or volatile, because the written value does not come back from such a bit.
 
@@ -225,8 +246,16 @@ def write_reason(
     write/readback on such storage (the SMC field sweep does) passes
     ``require_reset=False``; only the no-readable-field arm then remains, since
     without a read there is no readback.
+
+    ``volatile`` is the last arm. The RDL marks a field volatile whenever
+    hardware can also write it, which covers a status bit hardware owns and a
+    programmed address or count that hardware only moves while an operation
+    runs. The contract does not tell the two apart, so a walk that proves
+    write/readback on the second kind passes ``volatile=False`` and names the
+    first kind in its own ``ExclusionSet`` or table; every other arm still
+    applies.
     """
-    why = reset_reason(reg)
+    why = _storage_reason(reg)
     if why is not None and (require_reset or why == _NO_READBACK):
         return why
     masks = reg_masks(reg)
@@ -237,7 +266,7 @@ def write_reason(
     under = [f for f in reg.fields if f.mask & mask]
     if not any(sw_writable(f) for f in under):
         return "sw=r; a write does not reach storage"
-    for predicate, why in (
+    arms = [
         (
             lambda f: not sw_writable(f),
             "sw=r field inside the mask; the written value does not land",
@@ -248,8 +277,12 @@ def write_reason(
             lambda f: f.singlepulse,
             "singlepulse field inside the mask; the written value self-clears",
         ),
-        (lambda f: f.volatile, "volatile field inside the mask; hardware may change the value"),
-    ):
+    ]
+    if volatile:
+        arms.append(
+            (lambda f: f.volatile, "volatile field inside the mask; hardware may change the value")
+        )
+    for predicate, why in arms:
         for field in under:
             if predicate(field):
                 return why.format(field.onwrite or field.onread)

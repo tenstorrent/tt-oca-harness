@@ -957,6 +957,15 @@ static uint32_t wait_band(uint32_t want_min, uint32_t want_zero) {
     return n;
 }
 
+// wait_band that counts a timeout as a failure.
+static void expect_band(uint32_t want_min, uint32_t want_zero) {
+    uint32_t n = wait_band(want_min, want_zero);
+    if (want_zero ? n != 0u : n < want_min) {
+        fail(want_zero ? "band wait timed out: pending count did not fall to 0"
+                       : "band wait timed out: pending count stayed below the expected minimum");
+    }
+}
+
 // The first pending source above the assigned band, or 0.
 static uint32_t band_first(void) {
     for (uint32_t w = 1; w < N_MEIP; w++) {
@@ -983,15 +992,17 @@ static void req_ext(uint32_t step, uint32_t n) {
 
 // meigwclr race: the boundary source of the drawn bit b1 in edge mode. Each
 // attempt runs the same code from its "REQ race" line to its meigwclr write,
-// so the host times a one-clock pulse of the input against the write from the
-// attempt before. Attempt 0 has no pulse.
-#define N_RACE 4u
+// so the host times a one-clock pulse of the input against the write clock it
+// measures in attempt 1. Attempts 0 and 1 have no pulse. Attempt 0 enters the
+// loop from the code before it and can take a different number of clocks with
+// the code layout, so it is not timed.
+#define N_RACE 5u
 static void gwclr_race(void) {
     req_ext(4u, 1u);
-    (void)wait_band(1u, 0u);
+    expect_band(1u, 0u);
     uint32_t id = band_first();
     req_ext(5u, 0u);
-    (void)wait_band(0u, 1u);
+    expect_band(0u, 1u);
     if (id == 0u) {
         fail("meigwclr race: no boundary source pending");
         return;
@@ -1375,7 +1386,7 @@ int main(void) {
     rec_hex("out3", aes_out[3]);
     rec_end();
     req_kv("win", "otp", 1u);
-    uint32_t otp = rd(SEP_TOP_SEP_EFUSE_MAP_LC_STATE_BASE_ADDR);
+    uint32_t otp = rd(SEP_TOP_SEP_EFUSE_WRAP_SEP_EFUSE_MAP_LC_STATE_BASE_ADDR);
     wait_clk(g_p[P_SETTLE]);
     req_kv("win", "otp", 0u);
     req_kv("win", "lcc", 1u);
@@ -1412,10 +1423,19 @@ int main(void) {
     static const char *tags[4] = {"ext1", "ext1r", "ext2", "ext2r"};
     for (uint32_t step = 0; step < 4u; step++) {
         req_ext(step, want[step]);
-        (void)wait_band(want[step], want[step] == 0u);
+        expect_band(want[step], want[step] == 0u);
         wait_clk(g_p[P_SETTLE]);
         dump_meip(tags[step]);
     }
+    // Step 6: the host drives every boundary bit; step 7 releases them all.
+    req_ext(6u, LAST_SRC - FIRST_BAND + 1u);
+    expect_band(LAST_SRC - FIRST_BAND + 1u, 0u);
+    wait_clk(g_p[P_SETTLE]);
+    dump_meip("extall");
+    req_ext(7u, 0u);
+    expect_band(0u, 1u);
+    wait_clk(g_p[P_SETTLE]);
+    dump_meip("extallr");
     rec_mark(1, "gwclr_race");
     gwclr_race();
     rec_mark(1, "src17_gw");

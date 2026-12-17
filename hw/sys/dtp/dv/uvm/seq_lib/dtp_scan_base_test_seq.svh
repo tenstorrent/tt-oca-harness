@@ -392,8 +392,8 @@ class dtp_scan_base_test_seq extends dtp_jtag_base_test_seq;
   endtask
 
   // Reset the scan network and load TAP_3DCR over a zeroed chain. TRST
-  // clears the PTAP 3DCR and every STAP SIB and 3DCR (a held config_hold
-  // included) and parks the downstream TAPs on IDCODE. With the PTAP select
+  // clears the PTAP 3DCR and every STAP SIB, returns every STAP 3DCR to its
+  // reset image (a held config_hold included) and parks the downstream TAPs on IDCODE. With the PTAP select
   // clear the chain holds through the TAP_3DCR load and the over-length zero
   // scan, which leaves the PTAP 3DCR cleared.
   task stap_chain_flush(string context_s, sep_lifecycle_ctrl_pkg::dbg_disable_t d = '0);

@@ -35,12 +35,11 @@ class smc_avsbus_interrupt_sources_test(smc_base_test):
         await self.record_protocol_vip(
             SmcProtocolVipKind.SIDEBAND,
             type(self).__name__,
-            # Directed stimulus floor: the clock-gate save and restore with
-            # readbacks, one AVS_CMD write per command FIFO slot plus the
-            # overflow write, the status and FIFO reads around each source,
-            # one AVS_READBACK read per readback slot, and a clear with its
-            # readback per source. Literal here, not read from
-            # `seq.accesses`.
+            # Directed stimulus floor: one AVS_CMD write per readback and
+            # command FIFO slot plus the overflow write, the status and FIFO
+            # reads around each source, one AVS_READBACK read per response,
+            # and a clear with its readback per source. Literal here, not
+            # read from `seq.accesses`.
             min_csr_accesses=50,
             csr_accesses=seq.accesses,
             proxy=False,

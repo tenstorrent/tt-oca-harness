@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
-"""SMC OSS eFuse-derived chip-config read test."""
+"""SMC OSS chip-config reset-constant read test."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ from smc_base_test import smc_base_test
 
 @pyuvm.test()
 class smc_efuse_chip_config_read_test(smc_base_test):
-    """Run eFuse-derived chip-config read checks."""
+    """Read VERSION_LO, VERSION_HI and CHIPLET_TYPE against their resets; LC_STATE uncompared."""
 
     required_evidence = (
         "CHK-EFUSE-BANK-AXIL-ACTIVE",

@@ -4,8 +4,11 @@
 
 Checks all eight regions read with valid clear, marks the last one cacheable
 and valid over a window its own reset leaves empty with the remap offset at
-zero, writes the half of REGION_ATTRS the attribute bits do not occupy, and
-requires both to survive it before restoring the register to its reset.
+zero, writes the half of REGION_ATTRS the attribute bits do not occupy and
+requires both to survive it, then writes the whole register in one 64-bit
+access with a non-zero offset and requires the offset and both bits to read
+back. A four-byte write of a non-zero word is logged without a compare before
+the register is restored to its reset.
 """
 
 from __future__ import annotations
@@ -26,8 +29,10 @@ from smc_base_test import smc_base_test
 #   the two four-byte writes with both bits at reset, each with its read      4
 #   the attribute write and its guard read                                    2
 #   the low-half write and the read that shows both bits held                 2
+#   the 64-bit write and the read that shows its offset landed                2
+#   the four-byte write that is only logged, and its read                     2
 #   the restore write and its read back                                       2
-ALIAS_REMAP_REGION_ATTRS_MIN_CSR_ACCESSES = 20
+ALIAS_REMAP_REGION_ATTRS_MIN_CSR_ACCESSES = 24
 
 
 @pyuvm.test()
@@ -50,6 +55,7 @@ class smc_alias_remap_region_attrs_test(smc_base_test):
             proxy=False,
             details=(
                 f"{seq.regions_checked} regions checked idle, {seq.attrs_held} attribute "
-                f"bits held across a partial write"
+                f"bits held across a partial write, {seq.offset_landed} 64-bit offset write "
+                f"read back"
             ),
         )

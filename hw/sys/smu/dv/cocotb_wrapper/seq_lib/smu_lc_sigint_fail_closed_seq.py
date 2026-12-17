@@ -21,15 +21,16 @@ Then the bit, the rail and the hold (the ``clk_smu_i`` cycles the inject stays h
 operations) of the drawn window are drawn from the seed. Under an n-rail flip the p rails keep
 the TEST_DEV state, which admits every access below, so a refusal can come only from the
 integrity error; under a p-rail flip the decoded nibble moves as well and is logged. Against the
-eFuse JTAG permissions of ``hw/ip/efuse/doc/architecture.adoc``: bit 0 gives PROD and bit 1
-RMA_SIP_0 (0x2, RMA_SOP there), which still admit the JTAG_PUBLIC_IDENTITY read, so that refusal
-is the integrity error's; bit 2 gives 0x4, a nibble outside the state table, and bit 3 PROD_END,
-both under "Other States", which allows all three accesses, so all three refusals are the
-integrity error's.
+eFuse JTAG permissions of ``hw/ip/efuse/doc/architecture.adoc``, which leave JTAG unrestricted
+only in TEST_DEV and RMA_CHIPLET: bit 0 gives PROD, bit 1 RMA_SIP_0 (0x2), bit 2 0x4, a nibble
+outside the state table, and bit 3 PROD_END. Each of the four is a restricted state that
+refuses the SPARE[0] read and write on its own and still admits the JTAG_PUBLIC_IDENTITY read,
+so under a p-rail flip the refusal of that read is the integrity error's.
 
 S1, legal pair: ``lc_sigint_err_o`` is 0 and ``lc_state_o`` carries the TEST_DEV word; an SMC
     OTP write of MAP SPARE[0], its readback and a read of JTAG_PUBLIC_IDENTITY word 0 return
-    SUCCESS, and a SEP OTP write of a non-zero pattern to MAP SPARE0 reads back that pattern.
+    SUCCESS, the last with the word the SMC shadow image holds there, and a SEP OTP write of a
+    non-zero pattern to MAP SPARE0 reads back that pattern.
 S2, pinned window (n rail of bit 0, hold 0): once ``lc_state_o`` carries 0xE0,
     ``lc_sigint_err_o`` is 1, the three SMC OTP accesses of S3 are refused and the SEP OTP read
     of SPARE0 returns SUCCESS with the S1 pattern while ``lc_sigint_err_o`` is still 1; with the
@@ -42,8 +43,8 @@ S3, drawn broken pair: once ``lc_state_o`` and the SMC's LC_STATE input -- the f
     answering zeros.
 S4, pair released after the drawn hold: ``lc_sigint_err_o`` is 0 and ``lc_state_o`` carries
     the TEST_DEV word again; SPARE[0] reads back the S1 pattern, so the refused write did not
-    land, the JTAG_PUBLIC_IDENTITY read returns SUCCESS, and SEP SPARE0 still reads the S1
-    pattern.
+    land, the JTAG_PUBLIC_IDENTITY read returns SUCCESS with the image word, and SEP SPARE0
+    still reads the S1 pattern.
 """
 
 from __future__ import annotations
@@ -68,6 +69,7 @@ from seq_lib.smu_otp_prod_error_resp_seq import (
     REFUSED,
     SMC_PUBLIC_IDENTITY,
     _verdict,
+    smc_public_identity_word_from_preload,
     smu_otp_prod_error_resp_seq,
 )
 
@@ -88,8 +90,8 @@ HOLD_MAX_CYCLES = 4095
 PINNED_INJECT = INJECT_ARM
 PINNED_BROKEN = LC_TEST_DEV ^ (1 << N_RAIL_SHIFT)
 PINNED_LABEL = "pinned bit=0 rail=n hold=0"
-SMC_OTP = "SMC_OTP_AXI_SINGLE_OP"
-SEP_OTP = "SEP_OTP_AXI_SINGLE_OP"
+SMC_OTP = "smc_otp"
+SEP_OTP = "sep_otp"
 
 
 class smu_lc_sigint_fail_closed_seq(smu_otp_prod_error_resp_seq):
@@ -133,6 +135,7 @@ class smu_lc_sigint_fail_closed_seq(smu_otp_prod_error_resp_seq):
         sb = self.test.env.scoreboard
         if "lc_sigint_inject" not in cocotb.plusargs:
             raise AssertionError("this leaf needs +lc_sigint_inject to arm the bench fault inject")
+        self.identity = smc_public_identity_word_from_preload()
         preload = cocotb.plusargs.get("sep_shadow_reg_preload")
         raw = lc_raw_from_shadow_preload(str(preload))
         if raw != LC_RAW["TEST_DEV"]:
@@ -166,7 +169,7 @@ class smu_lc_sigint_fail_closed_seq(smu_otp_prod_error_resp_seq):
         ops = (
             (await self._otp_op(jtag, smc, J2A_OP_WRITE, SMC_EFUSE_SPARE0, PATTERN_KEEP))[0],
             await self._otp_op(jtag, smc, J2A_OP_READ, SMC_EFUSE_SPARE0),
-            (await self._otp_op(jtag, smc, J2A_OP_READ, SMC_PUBLIC_IDENTITY))[0],
+            await self._otp_op(jtag, smc, J2A_OP_READ, SMC_PUBLIC_IDENTITY),
             (await self._otp_op(jtag, sep, J2A_OP_WRITE, SEP_EFUSE_SPARE0, SEP_PATTERN))[0],
             await self._otp_op(jtag, sep, J2A_OP_READ, SEP_EFUSE_SPARE0),
         )
@@ -179,7 +182,7 @@ class smu_lc_sigint_fail_closed_seq(smu_otp_prod_error_resp_seq):
                 (
                     J2A_STATUS_SUCCESS,
                     (J2A_STATUS_SUCCESS, PATTERN_KEEP),
-                    J2A_STATUS_SUCCESS,
+                    (J2A_STATUS_SUCCESS, self.identity),
                     J2A_STATUS_SUCCESS,
                     (J2A_STATUS_SUCCESS, SEP_PATTERN),
                 ),
@@ -243,13 +246,21 @@ class smu_lc_sigint_fail_closed_seq(smu_otp_prod_error_resp_seq):
         ops = (
             await self._otp_op(jtag, SMC_OTP, J2A_OP_READ, SMC_EFUSE_SPARE0),
             (await self._otp_op(jtag, SMC_OTP, J2A_OP_WRITE, SMC_EFUSE_SPARE0, PATTERN_REFUSED))[0],
-            (await self._otp_op(jtag, SMC_OTP, J2A_OP_READ, SMC_PUBLIC_IDENTITY))[0],
+            await self._otp_op(jtag, SMC_OTP, J2A_OP_READ, SMC_PUBLIC_IDENTITY),
         )
         self.log.info("OBSERVATION CHK-LC-SIGINT-SMC-OTP-CLOSED status %s %s", ops, label)
         sb.expect_eq(
             f"CHK-LC-SIGINT-SMC-OTP-CLOSED {label}",
-            ((_verdict(ops[0][0]), ops[0][1]), _verdict(ops[1]), _verdict(ops[2])),
-            ((REFUSED, SMC_OTP_ERR_DECODE_DATA), REFUSED, REFUSED),
+            (
+                (_verdict(ops[0][0]), ops[0][1]),
+                _verdict(ops[1]),
+                (_verdict(ops[2][0]), ops[2][1]),
+            ),
+            (
+                (REFUSED, SMC_OTP_ERR_DECODE_DATA),
+                REFUSED,
+                (REFUSED, SMC_OTP_ERR_DECODE_DATA),
+            ),
             evidence="CHK-LC-SIGINT-SMC-OTP-CLOSED",
         )
 
@@ -280,7 +291,7 @@ class smu_lc_sigint_fail_closed_seq(smu_otp_prod_error_resp_seq):
         pins = self._lc_pins()
         ops = (
             await self._otp_op(jtag, SMC_OTP, J2A_OP_READ, SMC_EFUSE_SPARE0),
-            (await self._otp_op(jtag, SMC_OTP, J2A_OP_READ, SMC_PUBLIC_IDENTITY))[0],
+            await self._otp_op(jtag, SMC_OTP, J2A_OP_READ, SMC_PUBLIC_IDENTITY),
             await self._otp_op(jtag, SEP_OTP, J2A_OP_READ, SEP_EFUSE_SPARE0),
         )
         self.log.info("OBSERVATION CHK-LC-SIGINT-RELEASED pins=%s ops=%s %s", pins, ops, label)
@@ -291,7 +302,7 @@ class smu_lc_sigint_fail_closed_seq(smu_otp_prod_error_resp_seq):
                 (0, LC_TEST_DEV, LC_TEST_DEV),
                 (
                     (J2A_STATUS_SUCCESS, PATTERN_KEEP),
-                    J2A_STATUS_SUCCESS,
+                    (J2A_STATUS_SUCCESS, self.identity),
                     (J2A_STATUS_SUCCESS, SEP_PATTERN),
                 ),
             ),

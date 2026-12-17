@@ -1,9 +1,10 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
-"""Lock slots 1 to 40, the lock exemptions, the lock order, program rounds and version flags.
+"""Lock slots 1 to 42, the lock exemptions, the lock order, program rounds and version flags.
 
 Contract: slot n has its write-lock at ``LOCKS`` bit 2n and its read-lock at bit
-2n+1 (slots 32 to 40 in ``LOCKS_SPARE`` bits 2(n-32) and 2(n-32)+1). A write-lock
+2n+1 (slots 32 to 42 in ``LOCKS_SPARE`` bits 2(n-32) and 2(n-32)+1). The plan stages
+no lock fuse on the six policy slots, whose lock pairs sense as 0. A write-lock
 stops programs of its field and shadow writes; a read-lock stops the shadow read and
 a read-interface request on the field, which sets ``efuse_req_error``. The sense
 fills a locked shadow. ``LOCKS``, ``LOCKS_SPARE`` and ``LC_STATE`` stay readable with
@@ -46,7 +47,7 @@ Checkers:
                     ``sense_graded=0`` and ``INFO-LOCK-CELL-SENSE`` logs its probe;
                     an unlocked frontdoor read equals them; a frontdoor read
                     of a read-locked field returns no word equal to its non-zero
-                    staged word (``otp_fuse_controller.adoc:110-111``: a read-lock
+                    staged word (``otp_fuse_controller.adoc:115-116``: a read-lock
                     blocks software reads of the shadow; ``CHK-LOCK-READ`` grades
                     its response and data); a read-interface
                     request on a read-locked field sets ``efuse_req_error`` from 0
@@ -61,17 +62,17 @@ Checkers:
                     blocked under a write-lock and ORs the new bit without one.
                     ``CHK-LOCK-CELL-WR-RESP`` grades the response of a shadow write
                     that a write-lock blocks as SLVERR
-                    (``otp_fuse_controller.adoc:112-114``);
+                    (``otp_fuse_controller.adoc:117-120``);
                     ``OBS-LOCK-CELL-WR-RESP`` logs the response of an unlocked
                     shadow write: no TT text states it.
   CHK-LOCK-READ     lock leg, single-bit image with a read-lock and exempt cell
                     (``CLASS_KEY``), one line per word of a frontdoor read that a
                     read-lock blocks: the read completes with SLVERR and read
-                    data ``0xBADCAB1E`` (``otp_fuse_controller.adoc:112-114``).
+                    data ``0xBADCAB1E`` (``otp_fuse_controller.adoc:117-120``).
   CHK-LOCK-READ-DONE lock leg and the single-bit image with a read-lock, one line per
                     read-interface request on a read-locked field: after the full W
                     the request reads ``read_done`` 1 and ``read_status`` 1 (Error)
-                    (``hw/ip/efuse/doc/architecture.adoc:255-257``: a locked target
+                    (``hw/ip/efuse/doc/architecture.adoc:261-263``: a locked target
                     completes the operation with an error;
                     ``efuse_interface_ctrl.rdl:127`` ``read_done``, ``:133``
                     ``read_status``). The line prints both values, the expected 1,
@@ -97,15 +98,15 @@ Checkers:
                     32-bit word, and a JTAG read of a drawn word of a read-locked
                     slot does not return the staged word, while the sensed-shadow
                     output holds the staged word and the staged word is not 0
-                    (``otp_fuse_controller.adoc:110-111``: a read-lock blocks JTAG
-                    reads of the shadow; ``lifecycle_controller.adoc:806-813``: in
+                    (``otp_fuse_controller.adoc:115-116``: a read-lock blocks JTAG
+                    reads of the shadow; ``lifecycle_controller.adoc:812-819``: in
                     TEST_DEV the JTAG path reaches the whole shadow map). The
                     locked read completes with SLVERR and read data ``0xBADCAB1E``
-                    (``otp_fuse_controller.adoc:112-114``).
+                    (``otp_fuse_controller.adoc:117-120``).
   CHK-LOCK-JTAG-WR  lock leg, two lines (``part=shadow_write``, ``part=program``),
                     TEST_DEV JTAG writes after CHK-LOCK-JTAG-RD
-                    (``otp_fuse_controller.adoc:110-114``, ``:122-126``, ``:136-138``;
-                    ``lifecycle_controller.adoc:806-813``: in TEST_DEV the JTAG path
+                    (``otp_fuse_controller.adoc:115-119``, ``:157-161``, ``:172-174``;
+                    ``lifecycle_controller.adoc:812-819``: in TEST_DEV the JTAG path
                     reaches the shadow map and the program controls, enforcement is
                     per-field ``LOCKS``). Shadow write: a JTAG write of the shadow word
                     with one drawn used 0 bit set, to a drawn word of a write-locked
@@ -117,14 +118,14 @@ Checkers:
                     returns it to 0, with no bank bit change, no program command at
                     the post-guard tap and no valid or ``psel`` pulse from the go to the
                     disable write (``efuse_interface_ctrl.rdl:24, 43, 76``;
-                    ``hw/ip/efuse/doc/architecture.adoc:255-257``). The status reads,
+                    ``hw/ip/efuse/doc/architecture.adoc:261-263``). The status reads,
                     the clears and the disable write are frontdoor. When no write-locked
                     shadow-write word has a used 0 bit (``no_wlocked_field``) or no twin
                     word has one (``no_twin_bit``), the leaf logs ``INFO-BLOCKED
                     CHK-LOCK-JTAG-WR part=shadow_write`` and grades the program part.
                     The twin program runs first and ends with ``program_done`` 1 and
                     ``program_status`` 0; the refused program then moves ``program_status`` from 0
-                    to 1 and ends with ``program_done`` 1 (``hw/ip/efuse/doc/architecture.adoc:255-257``:
+                    to 1 and ends with ``program_done`` 1 (``hw/ip/efuse/doc/architecture.adoc:261-263``:
                     a locked target completes the operation with an error;
                     ``efuse_interface_ctrl.rdl:90-101``; the field is read-only and holds its value
                     until the next program completes, so ``pre_status`` is read before the go). Logged, not
@@ -132,12 +133,12 @@ Checkers:
                     ``go_resp`` (the response of the program go write); no specification text
                     states them.
   CHK-LOCK-EXEMPT   exempt cell: ``LC_STATE``, ``LOCKS`` and ``LOCKS_SPARE`` read their
-                    staged values through the frontdoor with every assigned lock bit
-                    burned, and a read-interface request on ``LC_STATE`` bit 0
+                    staged values, less the policy-slot lock bits that sense as 0,
+                    through the frontdoor with every assigned lock bit burned, and a read-interface request on ``LC_STATE`` bit 0
                     (``path=read_if``) ends with ``efuse_req_error`` 0, ``read_done`` 1,
                     ``read_busy`` 0, ``read_status`` 0 and
                     ``EFUSE_READ_INTERFACE_READ_DATA`` equal to the staged ``LC_STATE``
-                    bank word (``otp_fuse_controller.adoc:109-111, 116-117, 224-225``;
+                    bank word (``otp_fuse_controller.adoc:114-116, 126-127, 286-287``;
                     ``efuse_interface_ctrl.rdl:107, 127, 133, 152-158``). Before the go,
                     ``efuse_req_error`` reads 0 and the read-data register holds a value
                     other than the staged word, so a request that captures nothing fails.
@@ -149,7 +150,7 @@ Checkers:
                     frontdoor ``LC_STATE`` word and the sensed-shadow word equal
                     ``{~r, r}`` with r = PROD (4'b0001, bit 0) or PROD_END
                     (4'b1000, bit 3), and ``FEAT_CTRL`` and its probe equal the
-                    profile row of r (``otp_fuse_controller.adoc:9-11, 112-113,
+                    profile row of r (``otp_fuse_controller.adoc:9-11, 117-118,
                     219-220``; ``lifecycle_controller.adoc:118-131``;
                     ``sep_efuse_map.adoc`` ``LC_STATE``).
   CHK-LOCK-EXEMPT-WR exempt cell, before the program of CHK-LOCK-EXEMPT-PROG: a
@@ -159,21 +160,30 @@ Checkers:
                     with r = PROD (bit 0) or PROD_END (bit 3) in bits [7:0] and
                     the staged bits [31:8] (``LC_STATE`` ignores its assigned lock
                     bits and keeps its transition and token checks,
-                    ``otp_fuse_controller.adoc:117-119``; bits 0 and 3 are
-                    set-only with no token, ``:225-226``,
+                    ``otp_fuse_controller.adoc:126-127``; bits 0 and 3 are
+                    set-only with no token, ``:286-287``,
                     ``lifecycle_controller.adoc:86-92, 119, 127``;
-                    ``sep_efuse_map.rdl:584-595``, ``sw = rw; onwrite = woset``).
+                    ``sep_efuse_map.rdl:603-614``, ``sw = rw; onwrite = woset``).
                     The staged word reads TEST_DEV (CHK-LOCK-EXEMPT), so a refused
                     write fails. ``INFO-LOCK-EXEMPT-WR-RESP`` logs the write
                     response: no text states it. A resense then restores the
                     staged word (base post-sense compare) before the program.
-  CHK-LOCK-ORDER    order cell: a shadow write lands only before the lock, the lock bit
-                    survives a write of 0 to ``LOCKS``, a later write of a third bit
-                    leaves the shadow unchanged. ``CHK-LOCK-ORDER-RESP`` grades the
-                    response of every field write after the lock as SLVERR
-                    (``otp_fuse_controller.adoc:112-114``). No TT text states the
-                    response code of the legal writes (the field writes before the
-                    lock, the lock write and the zero writes to ``LOCKS``), so
+  CHK-LOCK-ORDER    order cell: the lock is a runtime write of the slot's write-lock bit
+                    to the ``LOCKS`` shadow, and the lock bit survives a write of 0 to
+                    ``LOCKS``. On ``SIP_DIS`` and ``SYS_DIS`` a shadow write lands only
+                    before the lock and a later write of a third bit leaves the shadow
+                    unchanged; on ``REQUIRED_SIGNERS`` and ``REQUIRED_ALGS`` every
+                    shadow write lands, the third bit included, because their shadow
+                    stays writable under the write lock
+                    (``otp_fuse_controller.adoc:128-138``). A landed write takes the
+                    RDL write rule of its word. ``CHK-LOCK-ORDER-RESP`` grades the
+                    response of every field write after the lock on ``SIP_DIS`` and
+                    ``SYS_DIS`` as SLVERR (``otp_fuse_controller.adoc:117-120``); on
+                    the two writable policy fields no write is blocked, and the line
+                    is ``CHK-LOCK-ORDER-RESP N/A``. No TT text states the response
+                    code of the legal writes (the field writes before the lock, the
+                    lock write, the zero writes to ``LOCKS`` and the post-lock writes
+                    of the two policy fields, ``after_lock_wr_resp``), so
                     ``OBS-LOCK-ORDER-RESP`` logs them.
   CHK-LOCK-SLOT0-STORE order cell, after CHK-LOCK-ORDER: a write of ``LOCKS`` bits [1:0]
                     (slot 0, ``LC_STATE``) reads both bits 1, and a later write of 0
@@ -201,8 +211,8 @@ Checkers:
                     the bank gains exactly that bit, ``efuse_req_error`` 0,
                     ``program_done`` 1 and ``program_status`` 0 (No Error). A
                     read-lock blocks reads and a write-lock blocks programming; the
-                    two locks act independently (``otp_fuse_controller.adoc:110-111,
-                    286-287, 297, 307``; ``hw/ip/efuse/doc/architecture.adoc:245-247``;
+                    two locks act independently (``otp_fuse_controller.adoc:115-116,
+                    286-287, 297, 307``; ``hw/ip/efuse/doc/architecture.adoc:251-253``;
                     ``efuse_interface_ctrl.rdl:96-97`` ``program_status``). Every
                     other leaf logs ``CHK-UID-RDLOCK-PROG N/A`` with the reason (the
                     leaf kind, or ``no_unlocked_uid_slot``); a lock leg whose UID
@@ -229,7 +239,7 @@ line; the landed program and the bank gain are the positive probe of
 CHK-LOCK-EXEMPT-PROG. Before CHK-UID-RDLOCK-PROG, the read-lock program lands, the
 ``LOCKS`` word read after the resense holds the read-lock bit, and a frontdoor read
 of word 0 of the UID field completes with SLVERR and read data ``0xBADCAB1E``, so
-the read-lock is in force (``CTRL-UID-RDLOCK-SET``; ``otp_fuse_controller.adoc:110-114``).
+the read-lock is in force (``CTRL-UID-RDLOCK-SET``; ``otp_fuse_controller.adoc:115-120``).
 ``CTRL-LOCK-JTAG-WR`` (one line per part) is the twin of CHK-LOCK-JTAG-WR: the same JTAG write to a drawn word of a shadow-write field without
 a write-lock (a read-lock does not block it) sets the bit at the sensed-shadow output,
 and the same JTAG program of a drawn used 0 bit of a slot without a write-lock (not a
@@ -295,10 +305,12 @@ from env.sep_efuse_bank_watch import (
     diff_is_exactly,
     diff_log,
 )
+from env.sep_efuse_field_map import POLICY_LOCK_MASK
 from env.sep_efuse_image import LC_FIELD_MASK, lc_encode
 from env.sep_efuse_plan import (
     DIGEST_FIELDS,
     LOCK_SLOT_FIELD,
+    LOCK_SLOTS,
     NARROW_USED,
     PROGRAM_ADDR_ADDR,
     PROGRAM_CTRL_ADDR,
@@ -311,6 +323,7 @@ from env.sep_efuse_plan import (
     bit_address,
     feat_ctrl_profile,
     field_n_words,
+    field_offset,
     field_used_masks,
     field_word,
     plan,
@@ -321,6 +334,9 @@ from env.sep_efuse_plan import (
     read_lock_bit,
     require_addr_readback,
     shadow_addr,
+    shadow_sw_written,
+    slot_n_words,
+    slot_used_masks,
     write_lock_bit,
 )
 from env.sep_efuse_test_lib import (
@@ -376,7 +392,7 @@ _RD_DATA_ADDR = EFUSE_INTERFACE_CTRL.addr("EFUSE_READ_INTERFACE_READ_DATA")
 # A locked target completes the operation with an error: ``read_done`` 1 and
 # ``read_status`` 1 (Error).
 _READ_DONE_CONTRACT = (
-    "efuse/doc/architecture.adoc:255-257(Hardware_vs_Software_Locks),"
+    "efuse/doc/architecture.adoc:261-263(Hardware_vs_Software_Locks),"
     "efuse_interface_ctrl.rdl:127,133(EFUSE_READ_CTRL.read_done,read_status)"
 )
 
@@ -400,7 +416,7 @@ _EVIDENCE = {
     ),
     "single_bit": ("CHK-LOCK-CELL", "CHK-GUARD-NOPULSE"),
     "exempt": ("CHK-LOCK-EXEMPT", "CHK-LOCK-READ", "CHK-LOCK-EXEMPT-WR", "CHK-LOCK-EXEMPT-PROG"),
-    "order": ("CHK-LOCK-ORDER", "CHK-LOCK-ORDER-RESP", "CHK-LOCK-SLOT0-STORE"),
+    "order": ("CHK-LOCK-ORDER", "CHK-LOCK-SLOT0-STORE"),
     "chain": ("CHK-PROG-ROUND", "CHK-PROG-VERSION"),
 }
 _KIND_CHECK = {k: v[0] for k, v in _EVIDENCE.items()}
@@ -412,7 +428,7 @@ _PIN = {
     "uid_rdlock": (2, "lock_leg", {}),
 }
 # LC_STATE bits a program may set from TEST_DEV and the raw state each one reaches
-# (otp_fuse_controller.adoc:225-226; lifecycle_controller.adoc:118, :126-131).
+# (otp_fuse_controller.adoc:286-287; lifecycle_controller.adoc:118, :126-131).
 _EXEMPT_PROG_RAW = {0: LC_PROD, 3: LC_PROD_END}
 
 
@@ -519,8 +535,9 @@ class sep_efuse_lock_slot_matrix_rand_test(sep_base_test):
         return 0 if seq.resp_ok else seq.resp_code
 
     def _probe(self, name: str) -> list[int]:
-        """Words of ``name`` at the sensed-shadow output ``efuse_shadow_probe_o``."""
-        w0, n = field_word(name), field_n_words(name)
+        """Words of ``name`` and the later fields of its lock slot at the sensed-shadow
+        output ``efuse_shadow_probe_o``."""
+        w0, n = field_word(name), slot_n_words(name)
         mask = ((1 << (32 * n)) - 1) << (32 * w0)
         v = self.rd_known(cocotb.top.efuse_shadow_probe_o, mask) >> (32 * w0)
         return [(v >> (32 * k)) & _WORD for k in range(n)]
@@ -529,9 +546,10 @@ class sep_efuse_lock_slot_matrix_rand_test(sep_base_test):
         return probe_words(self, cocotb.top.efuse_shadow_probe_o, 256)
 
     async def _fd_words(self, name: str) -> tuple[list[int], int]:
-        """Frontdoor words of ``name`` and the OR of the non-OKAY response codes."""
+        """Frontdoor words of ``name`` and the later fields of its lock slot, and the OR of
+        the non-OKAY response codes."""
         words, bad = [], 0
-        for k in range(field_n_words(name)):
+        for k in range(slot_n_words(name)):
             seq = await self._rd(shadow_addr(name, k))
             words.append(seq.rdata & _WORD)
             bad |= 0 if seq.resp_ok else max(seq.resp_code, 1)
@@ -554,11 +572,11 @@ class sep_efuse_lock_slot_matrix_rand_test(sep_base_test):
     async def _fd_locked(self, slot: int, name: str) -> bool:
         """Frontdoor read of a read-locked field: True when no word returns its non-zero
         staged value. CHK-LOCK-READ grades each word: SLVERR and read data
-        ``0xBADCAB1E`` (``otp_fuse_controller.adoc:112-114``).
+        ``0xBADCAB1E`` (``otp_fuse_controller.adoc:117-120``).
         """
         w0 = field_word(name)
         ok = True
-        for k in range(field_n_words(name)):
+        for k in range(slot_n_words(name)):
             staged = self.plan.image.words[w0 + k] & _WORD
             self._require_not_marker(name, k, staged)
             seq = await self._rd(shadow_addr(name, k), blocked=True)
@@ -783,6 +801,8 @@ class sep_efuse_lock_slot_matrix_rand_test(sep_base_test):
             self.required_evidence += ("CHK-LOCK-READ-DONE",)
         if kind == "single_bit" and p.leg["lock_kind"] == "read":
             self.required_evidence += ("CHK-LOCK-READ",)
+        if kind == "order" and not p.leg["lands_under_lock"]:
+            self.required_evidence += ("CHK-LOCK-ORDER-RESP",)
         free_uid = _free_uid_slots(p.leg["layout"]) if kind == "lock_leg" else []
         if free_uid:
             self.required_evidence += ("CHK-UID-RDLOCK-PROG",)
@@ -880,13 +900,13 @@ class sep_efuse_lock_slot_matrix_rand_test(sep_base_test):
         name = LOCK_SLOT_FIELD[slot]
         wl, rl = kind in _KIND_W, kind in _KIND_R
         w0 = field_word(name)
-        staged = [self.plan.image.words[w0 + k] & _WORD for k in range(field_n_words(name))]
+        staged = [self.plan.image.words[w0 + k] & _WORD for k in range(slot_n_words(name))]
         ok = True
         f: dict[str, Any] = {"slot": slot, "field": name, "wl": int(wl), "rl": int(rl)}
         f["staged"] = _hexf(name, staged)
 
         # Step 3: the sense fills the shadow, locked or not. Every field of slots 1
-        # to 40 resets to 0 (sep_efuse_map.rdl), so for a staged 0 the compare
+        # to 42 resets to 0 (sep_efuse_map.rdl), so for a staged 0 the compare
         # fails a wrong sensed value but cannot show that the sense ran.
         probe = self._probe(name)
         f["sense_probe"] = _hexf(name, probe)
@@ -1036,7 +1056,7 @@ class sep_efuse_lock_slot_matrix_rand_test(sep_base_test):
         leg = self.plan.leg
         target = leg["target"]
         layout = leg["layout"]
-        neighbours = sorted(n for n in (target - 1, target + 1) if 1 <= n <= 40)
+        neighbours = sorted(n for n in (target - 1, target + 1) if 1 <= n < len(LOCK_SLOTS))
         self._reset_twin_counts()
         blocked_reads = blocked_progs = 0
         order = _blocked_read_first(leg["slot_order"], layout, leg["read_bits"])
@@ -1154,18 +1174,18 @@ class sep_efuse_lock_slot_matrix_rand_test(sep_base_test):
 
     # --- JTAG read of a read-locked word (lock leg) --------------------------------
     def _jtag_words(self, *, locked: bool) -> list[tuple[int, int]]:
-        """(slot, word) pairs of read-locked (``locked``) or unlocked slots 1 to 40 whose
+        """(slot, word) pairs of read-locked (``locked``) or unlocked slots 1 to 42 whose
         staged word is not 0. A word that took a shadow write in the slot loop is left
         out, so the shadow still holds the staged word."""
         leg = self.plan.leg
         layout = leg["layout"]
         written = {(f, b["word"]) for f, b in leg["shadow_write_bits"].items()}
         out = []
-        for slot in range(1, 41):
+        for slot in range(1, len(LOCK_SLOTS)):
             if (layout.get(slot, "none") in _KIND_R) != locked:
                 continue
             name = LOCK_SLOT_FIELD[slot]
-            for k in range(field_n_words(name)):
+            for k in range(slot_n_words(name)):
                 staged = self.plan.image.words[field_word(name) + k] & _WORD
                 if staged and (name, k) not in written:
                     out.append((slot, k))
@@ -1194,7 +1214,7 @@ class sep_efuse_lock_slot_matrix_rand_test(sep_base_test):
         return {"twin": twin_r, "locked": locked_r}
 
     def _jtag_grade(self, r: dict, phase: str) -> bool:
-        """CHK-LOCK-JTAG-RD on one read pair (``otp_fuse_controller.adoc:110-114``)."""
+        """CHK-LOCK-JTAG-RD on one read pair (``otp_fuse_controller.adoc:115-120``)."""
         t, lk = r["twin"], r["locked"]
         twin_ok = (
             t is not None
@@ -1291,11 +1311,11 @@ class sep_efuse_lock_slot_matrix_rand_test(sep_base_test):
         return out
 
     def _prog_slots(self, *, locked: bool) -> list[int]:
-        """Slots 3 to 40 with (``locked``) or without a write-lock whose field has a
+        """Slots 3 to 42 with (``locked``) or without a write-lock whose field has a
         used bit that reads 0 in the bank; a slot without one skips
         ``_JTAG_PROG_TWIN_SKIP``."""
         out = []
-        for slot in range(3, 41):
+        for slot in range(3, len(LOCK_SLOTS)):
             name = LOCK_SLOT_FIELD[slot]
             if (self._lock_kind(slot) in _KIND_W) != locked:
                 continue
@@ -1304,11 +1324,12 @@ class sep_efuse_lock_slot_matrix_rand_test(sep_base_test):
         return out
 
     def _bank_zeros(self, name: str) -> list[int]:
-        """Bit addresses of the used bits of ``name`` that read 0 in the bank."""
+        """Bit addresses of the used bits of ``name`` and the later fields of its lock slot
+        that read 0 in the bank."""
         bank, w0 = self.bank.read(), field_word(name)
         return [
             bit_address(name, k, b)
-            for k, used in enumerate(field_used_masks(name))
+            for k, used in enumerate(slot_used_masks(name))
             for b in range(WORD_BITS)
             if (used >> b) & 1 and not (bank[w0 + k] >> b) & 1
         ]
@@ -1366,8 +1387,8 @@ class sep_efuse_lock_slot_matrix_rand_test(sep_base_test):
 
     async def _jtag_wlock(self) -> None:
         """JTAG shadow write and JTAG program of a write-locked field, each with a twin
-        on a field without a write-lock (``otp_fuse_controller.adoc:110-114``,
-        ``:136-138``; ``lifecycle_controller.adoc:806-813``).
+        on a field without a write-lock (``otp_fuse_controller.adoc:115-119``,
+        ``:172-174``; ``lifecycle_controller.adoc:812-819``).
 
         A layout with no write-locked shadow-write word that has a used 0 bit
         (``no_wlocked_field``) or no twin word that has one (``no_twin_bit``) logs the
@@ -1537,11 +1558,19 @@ class sep_efuse_lock_slot_matrix_rand_test(sep_base_test):
             req_err=lk["req_err"],
         )
         self._open_window()
-        locks_all = all(w == _WORD for w in got["LOCKS"][0])
+
+        # The policy-slot lock bits sense as 0 whatever the fuse holds; word v of the
+        # 96-bit lock vector is LOCKS word v (v < 2) or LOCKS_SPARE.
+        def lock_word(v: int) -> int:
+            return _WORD & ~(POLICY_LOCK_MASK >> (WORD_BITS * v))
+
+        sensed = {"LC_STATE": [_WORD], "LOCKS": [lock_word(0), lock_word(1)]}
+        sensed["LOCKS_SPARE"] = [lock_word(2)]
+        locks_all = got["LOCKS"][0] == sensed["LOCKS"]
         ok = self._control("LOCK-EXEMPT-ALL-BURNED", locks_all, locks=_hexw(got["LOCKS"][0]))
         for name in ("LC_STATE", "LOCKS", "LOCKS_SPARE"):
             w0 = field_word(name)
-            exp = [img.words[w0 + k] & _WORD for k in range(field_n_words(name))]
+            exp = [img.words[w0 + k] & sensed[name][k] for k in range(field_n_words(name))]
             words, bad = got[name]
             ok &= self._grade(
                 "LOCK-EXEMPT",
@@ -1609,7 +1638,7 @@ class sep_efuse_lock_slot_matrix_rand_test(sep_base_test):
 
     async def _exempt_prog(self) -> None:
         """CHK-LOCK-EXEMPT-PROG: program ``LC_STATE`` bit 0 or bit 3 with every lock bit
-        burned, then resense (``otp_fuse_controller.adoc:9-11, 112-113, 219-220``)."""
+        burned, then resense (``otp_fuse_controller.adoc:9-11, 117-118, 278-279``)."""
         p = self.plan
         b = p.draw.choice("exempt_prog_bit", tuple(_EXEMPT_PROG_RAW))
         raw = _EXEMPT_PROG_RAW[b]
@@ -1684,8 +1713,10 @@ class sep_efuse_lock_slot_matrix_rand_test(sep_base_test):
         leg = self.plan.leg
         img = self.plan.image
         slot, perm = leg["slot"], list(leg["permutation"])
+        lands = bool(leg["lands_under_lock"])
         name = LOCK_SLOT_FIELD[slot]
         n = field_n_words(name)
+        off = field_offset(name)
         staged = [img.words[field_word(name) + k] & _WORD for k in range(n)]
         (wa, ba), (wb, bb), (wc, bc) = (tuple(x) for x in leg["bits_abc"])
 
@@ -1719,7 +1750,7 @@ class sep_efuse_lock_slot_matrix_rand_test(sep_base_test):
         ok = True
         trace = []
 
-        blocked_resps: list[int] = []
+        after_lock_resps: list[int] = []
         legal_resps: list[int] = []
         zero_resps: list[int] = []
 
@@ -1728,7 +1759,9 @@ class sep_efuse_lock_slot_matrix_rand_test(sep_base_test):
             value[word] |= 1 << bit
             for k in range(n):
                 resp = await self._wr(shadow_addr(name, k), value[k], shadow=True)
-                (blocked_resps if locked else legal_resps).append(resp)
+                (after_lock_resps if locked else legal_resps).append(resp)
+                if not locked or lands:
+                    gold[k] = shadow_sw_written(off + 4 * k, gold[k], value[k])
 
         for action in perm:
             if action == "lock":
@@ -1739,8 +1772,6 @@ class sep_efuse_lock_slot_matrix_rand_test(sep_base_test):
             else:
                 word, bit = (wa, ba) if action == "write_a" else (wb, bb)
                 await _write_field(word, bit)
-                if not locked:
-                    gold[word] |= 1 << bit
             shadow = self._probe(name)
             locks = await self._locks()
             locks_exp = (1 << lock_bit) if locked else 0
@@ -1781,15 +1812,23 @@ class sep_efuse_lock_slot_matrix_rand_test(sep_base_test):
             legal_wr_resp="/".join(resp_name(r) for r in legal_resps),
             lock_wr_resp=resp_name(lock_resp),
             zero_wr_resp="/".join(resp_name(r) for r in zero_resps),
+            after_lock_wr_resp="/".join(resp_name(r) for r in after_lock_resps) or "none",
         )
-        self._grade(
-            "LOCK-ORDER-RESP",
-            bool(blocked_resps) and all(r == RESP_SLVERR for r in blocked_resps),
-            field=name,
-            blocked_wr_resp="/".join(resp_name(r) for r in blocked_resps) or "none",
-            exp_resp="SLVERR",
-            n_blocked=len(blocked_resps),
-        )
+        if lands:
+            self.logger.info(
+                "CHK-LOCK-ORDER-RESP N/A seed=%d field=%s reason=write_not_blocked",
+                self.random_seed(),
+                name,
+            )
+        else:
+            self._grade(
+                "LOCK-ORDER-RESP",
+                bool(after_lock_resps) and all(r == RESP_SLVERR for r in after_lock_resps),
+                field=name,
+                blocked_wr_resp="/".join(resp_name(r) for r in after_lock_resps) or "none",
+                exp_resp="SLVERR",
+                n_blocked=len(after_lock_resps),
+            )
         ok = self._grade(
             "LOCK-ORDER",
             ok,
@@ -1798,6 +1837,7 @@ class sep_efuse_lock_slot_matrix_rand_test(sep_base_test):
             shadow=_hexf(name, final, "0x"),
             exp=_hexf(name, gold, "0x"),
             lock_after_zero=lock_after_zero,
+            lands_under_lock=int(lands),
             third_bit_landed=third,
             locks=f"0x{locks_after:016x}",
             lock_bit=lock_bit,

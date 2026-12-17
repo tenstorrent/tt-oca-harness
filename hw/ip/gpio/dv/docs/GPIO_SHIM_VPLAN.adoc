@@ -1,0 +1,256 @@
+// SPDX-License-Identifier: Apache-2.0
+// SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
+
+= GPIO Pad Shim Verification Plan
+:toc:
+
+IP-level cocotb bench for `gpio_shim` (`hw/ip/gpio/rtl/gpio_shim.sv`), on the unified DV flow
+(`tools/dv/run_dv.py`, DUT name `gpio_shim`). The shim is the per-pad block the adopter's pad
+integration places in front of the technology pad macro; the harness itself instantiates
+`prim_pad_shim`, so no subsystem bench reaches this RTL.
+
+== Scope
+
+In scope: the behaviour of one shim, for each parameter set it supports.
+
+* strap latch and its two reports (`captured_strap_o`, `CONTROL.strap_value`), and `CONTROL.strap_valid`
+* electrical controls (`gpio_ctrl_o`): cold-reset and idle pull defaults, ownership order, the LSIO disable gate
+* secondary hardware function mux and `force_primary_i`
+* `CONTROL` reset value, write/read law, primary reset
+
+Four behaviours of the shim are stated by no GPIO document. The bench observes them and grades
+none of them; see <<observed>>. The documents also name no port for the electrical sources; see
+<<bindings>>.
+
+Out of scope: everything that depends on how an integration wires its pads. The bench has one
+pad per instance and no pad ring, so it does not grade a default direction map, which pads are
+left undriven, the idle level a peripheral sees when it loses its pads, or which pad carries
+which function. The `gpio` controller, the access filter and the interrupt detector are graded
+at SMC level (`--dut smc`). The electrical effect of drive strength, pull and input conditioning
+is a property of the pad macro; this bench grades the control values the shim presents to it.
+
+== Bench
+
+[cols="1,3"]
+|===
+|File |Content
+
+|`gpio_shim_sim_cfg.toml`
+|Flow configuration. The shim has no Bender target of its own, so its RTL closure is listed in
+`[build].sources`; the pulp AXI and common-cells closures come from the shared dependency targets.
+
+|`tb/gpio_shim_tb_top.sv`
+|`gpio_shim_tb_top`: three instances on one clock and one pair of resets, sharing every stimulus
+input. Each instance has its own outputs and its own AXI4-Lite register port.
+
+|`tb/gpio_shim_tb_unit.sv`
+|One `gpio_shim` with its struct ports (AXI4-Lite request/response, `gpio_ctrl_o`) flattened to pins.
+
+|`cocotb/tests/gpio_shim_base_test.py`
+|Bring-up, resets, register access through the shared AXI VIP's AXI4-Lite master, and the two
+reference functions (`expected_electrical`, `expected_datapath`) written from the GPIO documents.
+
+|`testlists/all.toml`
+|Testlist and groups (`smoke`, `all`).
+|===
+
+[cols="1,1,1,1",options="header"]
+.Instances of `gpio_shim_tb_top`
+|===
+|Name |`INPUT_BY_DEFAULT` |`ENABLE_PULL` |`USE_PULL_UP`
+|`nopull` |1 |0 |0
+|`pullup` |0 |1 |1
+|`pulldn` |1 |1 |0
+|===
+
+`nopull` is the shim's own parameter defaults. Between them the three instances hold both values
+of every parameter, so a default that ignored its parameter fails on at least one instance.
+
+== Running
+
+[source,bash]
+----
+# Smoke group
+python3 tools/dv/run_dv.py --dut gpio_shim --items smoke
+
+# Everything
+python3 tools/dv/run_dv.py --dut gpio_shim --items all
+
+# One test with waves
+python3 tools/dv/run_dv.py --dut gpio_shim --items gpio_shim_strap_test --waves
+----
+
+Verilator is the default tool; VCS and Xcelium are available where licensed.
+
+== Checks
+
+Every check is graded on all three instances. The source column names the statement the expected
+value is taken from: `architecture.adoc` and `memmap.adoc` are the GPIO documents under
+`hw/ip/gpio/doc`, and `gpio_ctrl.rdl` is the register description. No expected value is derived
+from the RTL's logic. One input is taken from the module's port list and not from a document:
+which pin carries which documented source or setting. <<bindings>> lists every such binding.
+
+[cols="1,4,2,2",options="header"]
+|===
+|Id |Check |Source |Test
+
+|STRAP-1
+|In cold reset the capture output follows the pad, and follows two pad moves made between two
+rising clock edges: a transparent latch, not a clocked sample.
+|`architecture.adoc`, Reset and Strap Capture
+|`gpio_shim_strap_test`
+
+|STRAP-2
+|After cold reset is released the capture holds the level the pad had at release, on
+`captured_strap_o` and in `CONTROL.strap_value`, while the pad moves (`pad2core_o` shows the move).
+|`architecture.adoc`, Reset and Strap Capture
+|`gpio_shim_strap_test`
+
+|STRAP-3
+|A primary reset alone does not recapture: pin and register keep the level.
+|`architecture.adoc`, Reset and Strap Capture
+|`gpio_shim_strap_test`
+
+|STRAP-4
+|A new cold reset recaptures the present pad level.
+|`architecture.adoc`, Reset and Strap Capture
+|`gpio_shim_strap_test`
+
+|STRAP-5
+|`CONTROL.strap_valid` equals `INPUT_BY_DEFAULT`; with the parameter clear the captured value is
+zero on the pin and in the register, whatever the pad does.
+|`architecture.adoc`, Reset and Strap Capture
+|`gpio_shim_strap_test`, `gpio_shim_sanity_test`
+
+|ELEC-1
+|In cold reset the pull controls are the parameter defaults (pull enable `ENABLE_PULL`, pull
+select `USE_PULL_UP`), whatever the LSIO selects and `CONTROL` say.
+|`architecture.adoc`, Reset and Strap Capture
+|`gpio_shim_electrical_test`
+
+|ELEC-2
+|Out of cold reset the owner is, in order: hardware LSIO request, `CONTROL.config_enable`,
+software-forced LSIO, then the parameter defaults. Graded over all sixteen select combinations
+for both values of `config_enable`: under an LSIO owner the drive strength and both pull settings
+are the LSIO source's, under `CONTROL` the four fields, under the defaults the two pull
+parameters. The document sentence is "The shim selects drive strength, pull settings and input
+conditioning in this order: hardware LSIO request, `CONTROL.config_enable`, software-forced
+LSIO, then parameter defaults." It makes the LSIO request a source of those settings and names
+no port; the pins that stand for the LSIO source are a port binding (<<bindings>>).
+|`architecture.adoc`, Pad Settings and Secondary Function; port binding
+|`gpio_shim_electrical_test`
+
+|ELEC-3
+|`reg_lsio_disable_i` gates both LSIO requests: with it set, the owner is `CONTROL` or the defaults.
+|`architecture.adoc`, Pad Settings and Secondary Function
+|`gpio_shim_electrical_test`
+
+|ELEC-4
+|In register mode the drive strength, pull enable, pull select and input conditioning are the
+`drive_strength`, `pull_enable_n0_scan`, `pull_select` and `schmitt_select` fields ("In register
+mode, `CONTROL` supplies ..."). The `gpio_ctrl_o` member each field appears on is a port binding.
+|`architecture.adoc`, Pad Settings and Secondary Function; port binding
+|`gpio_shim_electrical_test`
+
+|HW2-1
+|The secondary plane (`core2pad_ovrd_i`, `core2pad_en_ovrd_i`, `pad2core_en_ovrd_i`) is on the pad
+exactly when `CONTROL.hw2_ovrd = 1` and `force_primary_i = 0`; otherwise the primary plane is.
+Graded over every combination of both planes and the pad input.
+|`architecture.adoc`, Pad Settings and Secondary Function
+|`gpio_shim_hw2_override_test`, `gpio_shim_sanity_test`
+
+|HW2-2
+|`pad2core_ovrd_o` carries the pad input while the secondary plane is selected and is low
+otherwise; `pad2core_o` carries the pad input in either case.
+|`architecture.adoc`, Operation
+|`gpio_shim_hw2_override_test`, `gpio_shim_sanity_test`
+
+|HW2-3
+|A primary reset clears `CONTROL.hw2_ovrd` and returns the pad to the primary plane.
+|`memmap.adoc`, Reset Values
+|`gpio_shim_hw2_override_test`
+
+|CSR-1
+|`CONTROL` resets to drive strength `3'b010` with the other software controls zero; the strap
+fields report the parameter and the captured level.
+|`memmap.adoc`, Reset Values
+|`gpio_shim_sanity_test`
+
+|CSR-2
+|An all-ones write sets exactly the read-write fields of the RDL and leaves the strap fields; an
+all-zeros write clears them; distinct values written to the three instances do not alias.
+|`gpio_ctrl.rdl`
+|`gpio_shim_sanity_test`
+
+|CSR-3
+|A primary reset returns `CONTROL` to its reset value.
+|`architecture.adoc`, Reset and Strap Capture
+|`gpio_shim_sanity_test`
+|===
+
+Vacuity guards: `gpio_shim_electrical_test` checks the exact number of steps each of the five
+owners is selected for, `gpio_shim_hw2_override_test` checks the exact number of passes on each
+plane, and `gpio_shim_strap_test` fails unless the bench holds both a capturing and a
+non-capturing instance.
+
+[[observed]]
+== Observed, not graded
+
+The GPIO documents do not state the four behaviours below. The bench drives the stimulus that
+shows each one and logs what the shim does, tagged `OBSERVED (not graded)`. An observation is
+compared with nothing, is not counted in a test's check total and is not evidence for any check
+above. Each becomes a check when a document states the value.
+
+[cols="1,4,2",options="header"]
+|===
+|Id |Behaviour |Logged by
+
+|OBS-1
+|Pad drive strength in cold reset and when no source owns the controls. `architecture.adoc` says
+the shim falls back to "parameter defaults"; no parameter sets a drive strength. `memmap.adoc`
+gives `3'b010` as the reset value of the `CONTROL.drive_strength` field, which is not a statement
+about the pad in that state.
+|`gpio_shim_electrical_test`
+
+|OBS-2
+|Glitch-filter enable outside register mode: its value under the defaults and in cold reset,
+and how `ext_gf_disable_i` maps to it under an LSIO owner. The shim's external electrical
+inputs are not listed in `interface.adoc`.
+|`gpio_shim_electrical_test`
+
+|OBS-3
+|Level of `gpio_ctrl_o.gpio_sps`, in every state.
+|`gpio_shim_electrical_test`
+
+|OBS-4
+|Response, read data and effect on `CONTROL` of an access above the `gpio_ctrl` slot.
+`architecture.adoc` describes a DECERR answer only for the pad ring's own demux.
+|`gpio_shim_sanity_test`
+|===
+
+[[bindings]]
+== Port bindings
+
+A fifth gap is of a different kind. The documents say which sources supply the electrical
+settings and in which order, but name neither the ports that carry the LSIO source nor the
+`gpio_ctrl_o` members that carry the result. ELEC-2 and ELEC-4 need distinguishable sources on
+identifiable pins, so the bench takes the pin names, and only those, from the port list of
+`gpio_shim` and the member list of `gpio_shim_pkg::gpio_model_ctrl_t`.
+
+[cols="2,2",options="header"]
+|===
+|Documented source or setting |Pin the bench uses for it
+
+|LSIO source: drive strength |`ext_drive_strength_i`
+|LSIO source: pull settings |`ext_pull_en_i`, `ext_pull_sel_i`
+|Hardware LSIO request, software-forced LSIO, the disable gate |`ext_intf_sel_i`, `reg_lsio_sel_i`, `reg_lsio_disable_i`
+|Selected drive strength |`gpio_ctrl_o.gpio_drive_strength`
+|Selected pull settings |`gpio_ctrl_o.gpio_pull_en`, `gpio_ctrl_o.gpio_pull_sel`
+|Input conditioning supplied by `CONTROL.schmitt_select` |`gpio_ctrl_o.gpio_glitch_filter_enable`, same polarity
+|===
+
+If a binding were wrong, the checks that use it would fail on correct RTL or pass on the wrong
+pin; the graded claim is therefore "the documented order holds on these pins", not "these pins
+are the documented ones". The last row also assumes the field reaches the pad control without
+inversion, which "supplies" implies and no document spells out. The LSIO source's input
+conditioning has no binding at all and stays an observation (OBS-2).

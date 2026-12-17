@@ -11,8 +11,8 @@ what it saw in controller scratch 15. A passing leaf records its {primary, recov
 smc_rom_mode_coverage.json for the four-cell merge.
 
 Plusargs:
-    +rom_bin64=<image>        target production ROM                       (required)
-    +bfm_rom_hex=<image>      occp_boot_sequence_status_test controller    (required)
+    +smc_rom_image=<image>    target production ROM                       (required)
+    +smc_bfm_rom_image=<image> occp_boot_sequence_status_test controller    (required)
     +FORCE_STATUS_REPORTING   required: the checks need the status ring
 """
 

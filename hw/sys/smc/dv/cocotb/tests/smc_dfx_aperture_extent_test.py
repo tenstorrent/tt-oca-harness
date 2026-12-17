@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
-"""dfx_ctrl register addresses, past-extent DECERR and the gap at offset 0xC.
+"""dfx_ctrl register addresses, the past-extent response and the gap at offset 0xC.
 
 Spec: smc.rdl dfx_ctrl placement, dfx_ctrl_status.rdl address map, memmap.adoc address space.
 """
@@ -14,7 +14,7 @@ from smc_base_test import smc_base_test
 
 @pyuvm.test()
 class smc_dfx_aperture_extent_test(smc_base_test):
-    """dfx_ctrl aperture: registers, past-extent DECERR, next block, gap."""
+    """dfx_ctrl aperture: registers, past-extent response, next block, gap."""
 
     required_evidence = (
         "CHK-APERTURE-HOLE",

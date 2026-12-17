@@ -7,7 +7,7 @@
 
 Bring-up is ``smu_dtp_sep_dm_dmi_test`` (TEST_DEV posture, SEP STAP, dmactive). With the SEP STAP
 selected every PTAP scan is composed over the STAP network (``smu_dtp_sep_ic_reset_effect_test``),
-so the SMC_AXI_SINGLE_OP (JTAG2AXI) scans carry a DMI NOP in the SEP segment.
+so the SMC_DMI (JTAG2AXI) scans carry a DMI NOP in the SEP segment.
 
 Expected values come from ``hw/sys/smc/doc/clk_rst.adoc`` (the reset equations; the CPU control
 registers, ``SS_CONFIG`` and ``SS_COLD_RESET_N`` on the primary reset and kept across warm; the
@@ -46,7 +46,14 @@ S7  FLR: the S5 rewrite and read-back, then an FLR-timed cool reset with an ext_
     the clear; OBS-SMCRST-ISO-LATCH is the measured record).
 S8  SW_CORE: per-core hold/release against the per-core watchdog count; core reset pulses,
     with core_resets_done[0] counted low at the tap every clk_smc (CTRL-SMCRST-PULSE-LOW).
-S9  SW_UNCORE, every access over ext_in: the idle uncore reset, then one held trial (mode 0,
+S9  SW_UNCORE, every access over ext_in, entered 32768 ``clk_smu_i`` plus a margin after S8
+    with ``sep_reset_n_o`` high, so the scratch-SRAM zeroing that follows the last cool reset
+    is over (``hw/sys/sep/doc/reset_controller.adoc``, sep_reset_no). After a cool reset the SEP
+    aperture sits at its reset base, where the SMC harts' fetches at 0x0 are routed into the SEP
+    SRAM, and a fetch accepted during the zeroing is answered only after it. The uncore reset
+    waits for the cluster's outstanding reads (``hw/sys/smc/doc/cpu.adoc``, "Timeout
+    Recovery"), so before the wait the idle request is withheld past its poll bound. Then:
+    the idle uncore reset, then one held trial (mode 0,
     timeout 0x100): the uncore request goes on the write channels while a train of 24 reads is
     held by RREADY low, with the smc_in R handshakes counted every clk_smu_i and logged at the
     request and before the release (CTRL-SMCRST-UNDRAINED); no read is issued while held. After
@@ -57,11 +64,12 @@ S10 TIMEOUT: every proof-path wait is bounded and logged with its bound, the cyc
     last state, the wait sites per step and kind match the literal plan of the step list, and
     every observation window is listed by OBS name with its bound, cycles used and expired flag.
 
-JTAG2AXI accesses are AXSIZE 8 at 8-byte aligned addresses; ISOLATE_REQ_SMC_REG shares its
-8-byte beat with ISOLATE_REQ_SMCEN_REG, so its clearing write strobes byte 0 only. After a
-failed SEP re-attach the PTAP's STAP select holds through Test-Logic-Reset and the SIB flops
-stay TDO-side of the PTAP; an IDCODE probe (CTRL-SMCRST-CHAIN) sets the pad every later PTAP
-scan carries.
+JTAG2AXI accesses are AXSIZE 8 at 8-byte aligned addresses, except the clearing write of
+ISOLATE_REQ_SMC_REG: that register shares its 8-byte beat with ISOLATE_REQ_SMCEN_REG, so the
+clear is a 1-byte System Bus Access whose strobe covers byte 0 only. After a failed SEP
+re-attach the PTAP's STAP select holds through Test-Logic-Reset and the SIB flops stay
+TDO-side of the PTAP; an IDCODE probe (CTRL-SMCRST-CHAIN) sets the pad every later PTAP scan
+carries.
 
 CCACHE_DISABLE=1 python3 tools/dv/run_dv.py --dut smu \\
     --items smu_smc_reset_inflight_test --target compile_smu_chiplet
@@ -98,6 +106,7 @@ from seq_lib.smu_axi_in_sep_aperture_test_seq import (
     SRAM_LOCAL,
     WIN_BASE,
     WIN_SIZE,
+    sep_global,
     smu_axi_in_sep_aperture_test_seq,
 )
 from seq_lib.smu_boundary_regs import smc_base_config_u32
@@ -148,7 +157,6 @@ from seq_lib.smu_dtp_sep_dm_sba_test_seq import (
 from seq_lib.smu_filter_helpers import PASS_ALL_END, PASS_RW_CONFIG
 from seq_lib.smu_jtag_helpers import (
     DTP_DEFAULT_IDCODE,
-    DTP_IR_SMC_AXI_SINGLE_OP,
     DTP_IR_TAP_3DCR,
     DTP_IR_WIDTH,
     J2A_OP_READ,
@@ -156,12 +164,12 @@ from seq_lib.smu_jtag_helpers import (
     J2A_STATUS_BUSY,
     J2A_STATUS_SUCCESS,
     SMC_DBG_AXSIZE_8B,
-    SMC_DBG_SINGLE_OP_LEN,
     WDT_KEY_MAGIC,
+    Jtag2AxiScanPort,
     dtp_ir_opcode,
-    pack_single_op,
+    jtag2axi_start,
+    jtag2axi_status,
     require_jtag_tdo_resolved,
-    unpack_single_op,
 )
 from seq_lib.smu_tb_pins import smc_primary_reset, smu_scope
 
@@ -201,7 +209,7 @@ GLOBAL_BASE = smc_addr("SMC_TOP_SMC_BASE_CONFIG_GLOBAL_BASE_BASE_ADDR")
 REGION_SIZE = smc_addr("SMC_TOP_SMC_BASE_CONFIG_REGION_SIZE_BASE_ADDR")
 WDT = {
     core: {
-        reg: smc_addr(f"SMC_TOP_SMC_CLUSTER_CORE{core}_WDT_{reg}_BASE_ADDR")
+        reg: smc_addr(f"SMC_TOP_SMC_CLUSTER_WDT_WRAP_CORE{core}_WDT_{reg}_BASE_ADDR")
         for reg in ("CTRL", "COUNT", "KEY", "CMP")
     }
     for core in range(4)
@@ -249,9 +257,11 @@ ISO_MASK = reset_unit_u32("RESET_UNIT__ISOLATE_REQ_REG__ISOLATE_REQ_REG_bm")
 ISO_SMC_BM = reset_unit_u32("RESET_UNIT__ISOLATE_REQ_SMC_REG__ISOLATE_REQ_SMC_REG_bm")
 ISO_SMC_BP = reset_unit_u32("RESET_UNIT__ISOLATE_REQ_SMC_REG__ISOLATE_REQ_SMC_REG_bp")
 # ISOLATE_REQ_SMCEN_REG follows ISOLATE_REQ_SMC_REG inside the same 8-byte beat, so the clearing
-# write strobes only the byte that holds the field.
+# write is a 1-byte access (AXSIZE 0) to the byte that holds the field.
 ISO_SMC_REG_MASK = (1 << (8 * (ISO_SMCEN - ISO_SMC))) - 1
-ISO_SMC_CLEAR_WSTRB = 1 << (ISO_SMC % 8 + ISO_SMC_BP // 8)
+ISO_SMC_CLEAR_ADDR = ISO_SMC + ISO_SMC_BP // 8
+ISO_SMC_CLEAR_SIZE = 0
+ISO_SMC_CLEAR_WSTRB = 1 << (ISO_SMC_CLEAR_ADDR % 8)
 WDT_COREAWAKE = wdt_u32("WDT__CTRL__WDOGCOREAWAKE_bm")
 WDT_RSTEN = wdt_u32("WDT__CTRL__WDOGRSTEN_bm")
 WDT_ALWAYS = wdt_u32("WDT__CTRL__WDOGENALWAYS_bm")
@@ -283,7 +293,9 @@ WDT_TIMEOUT_PAT = 0x2000
 RT_PAT = 0x0001_0100
 RC_PAT = 0x0100_010D
 ISO_PAT = 0xA5A5_A5A5
-RS_PAT = 0x0200_0000
+# REGION_SIZE is read-only at its reset value (16 MiB): its image is that value, and the
+# write of it is the write a register image restore would issue.
+RS_PAT = RS_RESET
 GB_PAT = 0x6000_0000
 WDT_CMP_ARMED = 0x10
 WDT_CMP_KEPT = 0x0800
@@ -295,6 +307,11 @@ PULSE_POST = 0x0400
 RT_MODE0 = 0x0000_0100
 RT_MODE1 = (1 << RT_MODE_BP) | 0x0100
 RT_TIMEOUT0 = 0x0
+# After sep_reset_n releases, the SRAM interface zeroes the scratch SRAM, one word per clock for
+# 32768 clocks, and an SRAM access in that time waits (hw/sys/sep/doc/reset_controller.adoc,
+# sep_reset_no); the margin covers the reset synchroniser and the return path of a held read.
+SRAM_ZERO_WORDS = 32768
+SRAM_ZERO_MARGIN = 1024
 
 # ---- SEP side ----------------------------------------------------------------------------
 WDOG_CTRL = c_header_u32(_SEP_ADDR_H, "SEP_TOP_WDT_TIMER_WDOG_CTRL_BASE_ADDR")
@@ -302,7 +319,7 @@ WDOG_BITE = c_header_u32(_SEP_ADDR_H, "SEP_TOP_WDT_TIMER_WDOG_BITE_THOLD_BASE_AD
 WDOG_COUNT = c_header_u32(_SEP_ADDR_H, "SEP_TOP_WDT_TIMER_WDOG_COUNT_BASE_ADDR")
 WDOG_ENABLE = c_header_u32(_AON_H, "AON_TIMER__WDOG_CTRL__ENABLE_bm")
 WDOG_BITE_TICKS = 0x20
-SRAM_GLOBAL = WIN_BASE + SRAM_LOCAL
+SRAM_GLOBAL = sep_global(SRAM_LOCAL)
 EGRESS_WORDS = {
     "warm_post": (EGRESS_ADDR + 0x100, 0x5EB0_0C12_0000_0A01),
     "trial1": (EGRESS_ADDR + 0x200, 0x5EB0_0C12_0000_0B01),
@@ -370,6 +387,7 @@ class smu_smc_reset_inflight_test_seq(smu_axi_in_sep_aperture_test_seq):
         self.period = float(self.cfg.smu_clk_period_ns)
         self.smu = smu_scope(self.dut)
         self.warm_net = hier(self.smu, WARM_RESET_PATH)
+        self.j2a_access = None
         self.pulse_done = hier(self.smu, PULSE_DONE_PATH)
         self.pulse_low: int | None = None
         self.primary = smc_primary_reset(self.dut)
@@ -817,31 +835,37 @@ class smu_smc_reset_inflight_test_seq(smu_axi_in_sep_aperture_test_seq):
         out["primary"] = (before, self._p())
         return out
 
-    async def _j2a_issue(self, op: int, addr: int, data: int, wstrb: int) -> None:
-        """One SINGLE_OP issue; every access is AXSIZE 8 at an 8-byte aligned address."""
-        if addr & 0x7:
-            raise AssertionError(f"JTAG2AXI address 0x{addr:x} is not 8-byte aligned")
-        await self._ir(DTP_IR_SMC_AXI_SINGLE_OP)
-        word, total = self._scan(
-            pack_single_op(op, addr, data, wstrb=wstrb, size=SMC_DBG_AXSIZE_8B),
-            SMC_DBG_SINGLE_OP_LEN,
+    async def _ptap_dr(self, opcode: int, value: int, width: int, label: str) -> int:
+        """One composed PTAP data-register scan; returns the PTAP register's capture."""
+        await self._ir(opcode)
+        word, total = self._scan(value, width)
+        raw = await self.jtag.shift_dr(word, total, back_to_rti=True)
+        require_jtag_tdo_resolved(f"DR {label}")
+        return self._ptap(raw, width)
+
+    def _j2a_port(self) -> Jtag2AxiScanPort:
+        return Jtag2AxiScanPort(self._ptap_dr, self.jtag)
+
+    async def _j2a_issue(
+        self, op: int, addr: int, data: int, wstrb: int, *, size: int = SMC_DBG_AXSIZE_8B
+    ) -> None:
+        """Start one JTAG2AXI access of AXSIZE ``size`` at an address aligned to it."""
+        if addr % (1 << size):
+            raise AssertionError(f"JTAG2AXI address 0x{addr:x} is not aligned to AXSIZE {size}")
+        self.j2a_access = await jtag2axi_start(
+            self._j2a_port(), op, addr, data, wstrb=wstrb, size=size
         )
-        await self.jtag.shift_dr(word, total, back_to_rti=True)
-        require_jtag_tdo_resolved(f"J2A issue @0x{addr:x}")
-        self.j2a_sizes.append((addr, SMC_DBG_AXSIZE_8B))
+        self.j2a_sizes.append((addr, size))
         self._count()
 
     async def _j2a_capture(self, label: str, *, obs: str | None = None) -> tuple:
-        """Capture SINGLE_OP until it leaves BUSY, bounded."""
-        await self._ir(DTP_IR_SMC_AXI_SINGLE_OP)
-        word, total = self._scan(0, SMC_DBG_SINGLE_OP_LEN)
+        """Sample the last started access until it leaves BUSY, bounded."""
+        port = self._j2a_port()
         used = 0
         status, rdata = J2A_STATUS_BUSY, 0
         while used < J2A_POLLS:
-            raw = await self.jtag.shift_dr(word, total, back_to_rti=True)
-            require_jtag_tdo_resolved(f"J2A capture {label}")
+            status, rdata = await jtag2axi_status(port, self.j2a_access)
             used += 1
-            status, rdata = unpack_single_op(self._ptap(raw, SMC_DBG_SINGLE_OP_LEN))
             if status != J2A_STATUS_BUSY:
                 break
         with self._within(obs or self.ctx):
@@ -860,9 +884,15 @@ class smu_smc_reset_inflight_test_seq(smu_axi_in_sep_aperture_test_seq):
         return await self._j2a_capture(label, obs=obs)
 
     async def _j2a_wr(
-        self, addr: int, value: int, label: str, *, wstrb: int = J2A_FULL_WSTRB
+        self,
+        addr: int,
+        value: int,
+        label: str,
+        *,
+        wstrb: int = J2A_FULL_WSTRB,
+        size: int = SMC_DBG_AXSIZE_8B,
     ) -> int:
-        await self._j2a_issue(J2A_OP_WRITE, addr, value, wstrb)
+        await self._j2a_issue(J2A_OP_WRITE, addr, value, wstrb, size=size)
         status, _ = await self._j2a_capture(label)
         return status
 
@@ -1508,7 +1538,11 @@ class smu_smc_reset_inflight_test_seq(smu_axi_in_sep_aperture_test_seq):
         )
         self.log.info("INFO-S7 isolated egress read data=0x%x word=0x%x", rd_e, e_word)
         st_clear = await self._j2a_wr(
-            ISO_SMC, ISO_SMC_BM, "s7_latch_clear", wstrb=ISO_SMC_CLEAR_WSTRB
+            ISO_SMC_CLEAR_ADDR,
+            ISO_SMC_BM,
+            "s7_latch_clear",
+            wstrb=ISO_SMC_CLEAR_WSTRB,
+            size=ISO_SMC_CLEAR_SIZE,
         )
         self.log.info(
             "INFO-LIFECYCLE ISO-LATCH cleared: write 1 to bit 0, wstrb=0x%02x, status=%d",
@@ -1516,7 +1550,7 @@ class smu_smc_reset_inflight_test_seq(smu_axi_in_sep_aperture_test_seq):
             st_clear,
         )
         latch_clear = await self._latch_read("clear")
-        sizes = [size for addr, size in self.j2a_sizes if addr == ISO_SMC]
+        sizes = [size for addr, size in self.j2a_sizes if ISO_SMC <= addr < ISO_SMCEN]
         self.log.info(
             "CTRL-SMCRST-ISO-PRE: flr_edge=@%d flr_counter=%d accesses_issued=2 clear_status=%d "
             "latch_axsizes=%s",
@@ -1617,7 +1651,7 @@ class smu_smc_reset_inflight_test_seq(smu_axi_in_sep_aperture_test_seq):
         self._verdict(
             "CHK-SMC-ISO-LATCH-ACCESS",
             "CHK-SMC-ISO-LATCH-ACCESS: latch=1 at issue; accesses logged; latch=0 after clear "
-            "(8-byte, framed)",
+            "(8-byte reads, 1-byte clear, framed)",
             (
                 iso["edge"],
                 iso["framed"],
@@ -1631,7 +1665,7 @@ class smu_smc_reset_inflight_test_seq(smu_axi_in_sep_aperture_test_seq):
                 True,
                 (True, True),
                 J2A_STATUS_SUCCESS,
-                [SMC_DBG_AXSIZE_8B] * 3,
+                [SMC_DBG_AXSIZE_8B, ISO_SMC_CLEAR_SIZE, SMC_DBG_AXSIZE_8B],
                 (ISO_SMC_BM, 0),
             ),
         )
@@ -1849,8 +1883,24 @@ class smu_smc_reset_inflight_test_seq(smu_axi_in_sep_aperture_test_seq):
             "release": (rel, rc_value, released[1]),
         }
 
+    async def _sram_zeroing_wait(self) -> None:
+        """S9 entry: let the SEP scratch-SRAM zeroing end, so no hart fetch is held in it."""
+        if sample(self.dut.sep_reset_n_o, "sep_reset_n_o") != 1:
+            raise AssertionError("S9 needs sep_reset_n_o released before the SRAM zeroing wait")
+        wait = SRAM_ZERO_WORDS + SRAM_ZERO_MARGIN
+        await ClockCycles(self.dut.clk_smu_i, wait)
+        released = sample(self.dut.sep_reset_n_o, "sep_reset_n_o")
+        if released != 1:
+            raise AssertionError("sep_reset_n_o fell during the S9 SRAM zeroing wait")
+        self.log.info(
+            "OBSERVATION S9 SRAM zeroing wait: %d clk_smu_i cycles with sep_reset_n_o high "
+            "before the idle uncore request",
+            wait,
+        )
+
     async def _sw_uncore(self) -> None:
         self._enter("SW_UNCORE", "S9", "idle uncore reset, then one held mode-0 trial over ext_in")
+        await self._sram_zeroing_wait()
         base = RC_RESET
         held = base & ~UNCORE_BM
         await self._wdt_write(0, "CMP", WDT_CMP_KEPT, "s9_core0_cmp")
@@ -1920,9 +1970,10 @@ class smu_smc_reset_inflight_test_seq(smu_axi_in_sep_aperture_test_seq):
         OBS context are observation windows and are not in this plan."""
         bite_rise = 1 if self.bite_fell else 0
         return {
-            # SEP aperture (two 64-bit writes, 4 DMI ops each, two port settles) and the
+            # SEP aperture (one 64-bit write of the base, 4 DMI ops, and two port settles;
+            # SEP_REGION_SIZE is read-only at the window size and is not written) and the
             # three egress-filter writes (3 DMI ops each); six SMC filter writes over JTAG2AXI.
-            "S1": Counter(dmi_retry=17, sba_busy=5, port_settle=2, j2a_capture=6),
+            "S1": Counter(dmi_retry=13, sba_busy=4, port_settle=2, j2a_capture=6),
             # Eleven images written and read, GLOBAL_BASE written and read.
             "S2": Counter(ext_in=24),
             # wdt2: CMP and CTRL with their keys, two held reads, the read in warm, five post

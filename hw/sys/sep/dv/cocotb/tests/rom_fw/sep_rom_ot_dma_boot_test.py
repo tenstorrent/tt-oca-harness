@@ -209,7 +209,7 @@ class sep_rom_ot_dma_boot_test(sep_base_test):
         flash.preload(loaded)
         await flash.start()
         try:
-            # No TCM staging: the ROM runs from Boot ROM (+sep_boot_rom_hex) and
+            # No TCM staging: the ROM runs from Boot ROM (+sep_boot_rom_image) and
             # pulls BL1 off SPI into ICCM itself, so there is no firmware image for
             # the tcm_load_i backdoor to place. Valid ECC comes from the vector.S
             # scrub for DCCM and from the DMA that loads BL1 for ICCM, within the

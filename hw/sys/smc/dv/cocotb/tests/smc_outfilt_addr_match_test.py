@@ -17,6 +17,7 @@ REQUIRED = (
     "CHK-OUT-ADDR-GRANULE",
     "CHK-OUT-DISABLED-NO-MATCH",
     "CHK-OUT-HIGH-ADDRESS-BITS",
+    "CHK-OUT-NS-EQUALITY",
     "CHK-OUT-SPAN-WHOLE",
     "CHK-OUT-START-EQ-END",
     "CHK-TIMEOUT-PATHS",
@@ -28,7 +29,7 @@ class smc_outfilt_addr_match_test(smc_base_test):
     """A deny entry catches exactly its range when enabled, at 56 bits and across granules."""
 
     required_evidence = REQUIRED
-    min_evidence = 8
+    min_evidence = 9
 
     auto_protocol_vip = False
 

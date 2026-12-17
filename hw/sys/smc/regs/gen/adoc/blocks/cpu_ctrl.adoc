@@ -60,11 +60,10 @@ register with an access that includes byte 0.
 |===
 | Bits | Field | Access | Reset | Description
 | 63:56 | `Reserved` | - | - a| Reserved
-| 55:0 | `vector` | RW | 0xC0040000 a| Boot address of core n, one register per core. Core n starts fetching here when
-its reset releases, so a write takes effect at that core's next reset release;
-bit 0 is ignored. While the warm reset is asserted every core takes 0xC004_0000
-instead. The register is on the primary reset and keeps its value across a warm
-reset.
+| 55:0 | `vector` | RW | 0xC0040000 a| Boot address of core n, one register per core. Core n starts fetching here each
+time its reset releases, including the release when a warm reset ends, so a
+write takes effect at that core's next reset release; bit 0 is ignored. The
+register is on the primary reset and keeps its value across a warm reset.
 |===
 
 [#reg-{regmap-instance}-cpu_ctrl-RESET_CTRL]
@@ -254,7 +253,7 @@ test control values to firmware.
 |===
 | Bits | Field | Access | Reset | Description
 | 63:1 | `Reserved` | - | - a| Reserved
-| 0 | `mutex` | RW | 0x1 a| HW mutex. Reads will attempt to acquire mutex, 1 on success. If the mutex is already acquired, the read will return 0. To release the mutex, write any value to the register.
+| 0 | `mutex` | RW WS RC | 0x1 a| HW mutex. Reads will attempt to acquire mutex, 1 on success. If the mutex is already acquired, the read will return 0. To release the mutex, write any value to the register.
 |===
 
 [#reg-{regmap-instance}-cpu_ctrl-SEMA-]

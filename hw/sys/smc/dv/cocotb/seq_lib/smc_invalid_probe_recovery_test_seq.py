@@ -20,7 +20,10 @@ from .smc_addr_map import (
     GLOBAL_BASE_RESET,
     LOCAL_BASE_RESET,
     REGION_SIZE_RESET,
+    generated_aperture_at,
     generated_decoded_extent,
+    generated_past_extent_resp,
+    generated_unit_at,
     generated_window,
     smc_addr,
     smc_indexed_addr,
@@ -69,12 +72,27 @@ VALID_BASE_CONFIG = (
 CLOCK_GATE_CONTROL_WORD = 0x1F00_0000
 
 OUTSIDE_ADDRS = (0xBFFF_FFFC, 0x8000_0000, 0xD000_0000, 0x0000_0100_0000_0000)
-_WDT0_FIRST, _ = generated_window("smc_cluster_core0_wdt")
+_WDT0_FIRST, _ = generated_window("smc_cluster_wdt_wrap.core0_wdt")
+# Two pages no unit owns (past the misc wrapper, past the eFuse wrapper), the first word past
+# the outbound filter array and the first word past the core 0 watchdog registers: the
+# generated map gives each of them DECERR.
+_GAP_PAST_MISC = generated_window("smc_misc_wrap")[1] + 1
+_GAP_PAST_EFUSE = generated_window("smc_efuse_wrap")[1] + 1
+_OUTFILT_FIRST, _ = generated_window("smc_outbound_filter_ctrl_wrap")
+_PAST_OUTFILT = _OUTFILT_FIRST + generated_decoded_extent("smc_outbound_filter_ctrl_wrap")
+for _off in (_GAP_PAST_MISC, _GAP_PAST_EFUSE):
+    assert generated_unit_at(_off) is None and generated_aperture_at(_off) is None, (
+        f"offset {_off:#x} is owned by a generated-map row"
+    )
+for _unit in ("smc_outbound_filter_ctrl_wrap", "smc_cluster_wdt_wrap.core0_wdt"):
+    assert generated_past_extent_resp(_unit) == ("DECERR", "DECERR"), (
+        f"{_unit} does not declare DECERR past its extent"
+    )
 GAP_ADDRS = (
-    LOCAL_BASE_RESET + generated_window("smc_pwm")[1] + 1,
-    LOCAL_BASE_RESET + 0x3_8300,
-    LOCAL_BASE_RESET + 0x1_6200,
-    LOCAL_BASE_RESET + _WDT0_FIRST + generated_decoded_extent("smc_cluster_core0_wdt"),
+    LOCAL_BASE_RESET + _GAP_PAST_MISC,
+    LOCAL_BASE_RESET + _GAP_PAST_EFUSE,
+    LOCAL_BASE_RESET + _PAST_OUTFILT,
+    LOCAL_BASE_RESET + _WDT0_FIRST + generated_decoded_extent("smc_cluster_wdt_wrap.core0_wdt"),
 )
 MIXED_GAP_ADDRS = GAP_ADDRS[:3]
 

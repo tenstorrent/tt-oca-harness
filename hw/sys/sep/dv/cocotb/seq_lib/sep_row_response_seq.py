@@ -8,10 +8,11 @@ Every expected value comes from generated sources, never from the DUT:
   each row's aperture, Decoded Extent and the Hole in Extent and Past Extent
   cells for a 32-bit access (``doc/trm/src/memory_map.adoc``, Decode Response
   Codes);
-* ``hw/sys/sep/regs/gen/ipxact/sep.xml`` (through ``env.sep_reg_meta``): the
-  register allocation of each extent, the field layout, the field access, the
-  RDL reset values, and the ``volatile`` and ``readAction`` attributes;
-* ``hw/sys/sep/regs/gen/py/sep_reg.py``: the memory windows of a unit
+* ``hw/sys/sep/regs/gen/py/sep_reg.py`` (through ``env.sep_reg_meta`` and the
+  shared ``ocah_regwalk`` model): the register allocation of each extent, the
+  field layout, the field access, the RDL reset values, and the ``volatile``
+  and ``onread`` properties;
+* the same header, read directly: the memory windows of a unit
   (``<UNIT>_<NAME>_MEM_BASE_ADDR`` / ``_SIZE``).
 
 A hole is a 32-bit word of a decoded extent that no register and no memory
@@ -21,12 +22,20 @@ A stable register has an RDL reset on every field, no ``volatile`` field (no
 field that hardware updates), no ``readAction`` (no read side effect, so no
 RMOD and no FIFO pop) and is not write-only. The live word of a row is the
 highest-offset stable register of the extent with a non-zero reset value, so a
-read decoded onto another word that reads 0 fails; a row with no such register
-takes its highest-offset stable register. For the entropy source and ABR, whose
-holes answer OKAY with 0, a non-zero reset value is required (``NONZERO_LIVE``).
-ABR has none (``live_word`` returns None for it), so the leaf grades the ABR
-live word at the value that its hole-write control leaves in the hole
-neighbour, which is non-zero.
+read decoded onto another word that reads 0 fails. Every row in
+``NONZERO_LIVE`` is graded at a non-zero expected value:
+
+* OTBN, HMAC and the Key Manager mailbox have no such register. Their live word
+  is an interrupt-enable register whose ``LIVE_STAGE`` bits the leaf sets to a
+  drawn non-zero value through the LSU before each SI read and restores after
+  it.
+* The lifecycle controller has no such register and no register software can
+  set without a state change. Its live word is the upper 32-bit word of
+  ``FEAT_CTRL`` (``LC_LIVE``), graded at the bring-up golden.
+* The entropy source and ABR answer OKAY with 0 at a hole. ABR has no register
+  with a non-zero reset value (``live_word`` returns None for it), so the leaf
+  grades the ABR live word at the value that its hole-write control leaves in
+  the hole neighbour, which is non-zero.
 """
 
 from __future__ import annotations
@@ -34,19 +43,16 @@ from __future__ import annotations
 from dataclasses import dataclass
 from functools import lru_cache
 
-from env.sep_decode_resp import MapRow, expected_unbacked, sep_map_rows
+from env.sep_decode_resp import MapRow, expected_unbacked, logical_region, sep_map_rows
 from sep_reg_meta import (
-    _IPXACT_NS,
     HMAC,
     KM_MAILBOX_SEP,
+    OTBN,
     SEP_RESET_CTRL,
-    ipxact_num,
     iter_addrs,
-    iter_ipxact_registers,
+    iter_register_fields,
     sep_reg,
 )
-
-NS = _IPXACT_NS
 
 # Row keys and the base address of their row in the generated table.
 ROW_BASE = {
@@ -64,20 +70,16 @@ ROW_BASE = {
     "km_mbox": sep_reg.KM_MAILBOX_SEP_REG_MAP_BASE_ADDR,
     "abr": sep_reg.ABR_REG_MAP_BASE_ADDR,
 }
-# The 8 Reserved rows this leaf grades, by base address. Each must be a
-# Reserved row of the generated table (checked by ``reserved_row``).
-RESERVED_BASES = (
-    0x1005_0000,
-    0x1080_4000,
-    0x1091_4000,
-    0x1092_1000,
-    0x1093_0600,
-    0x1096_0000,
-    0x10C0_0000,
-    0x1200_0000,
+# Every Reserved row of the generated table in the SEP Local region, which
+# inbound entry 0 of the leaf covers, by base address.
+_SEP_LOCAL = logical_region("logical:sep_local")
+RESERVED_BASES = tuple(
+    r.base
+    for r in sep_map_rows()
+    if r.unit == "Reserved" and _SEP_LOCAL[0] <= r.base <= _SEP_LOCAL[1]
 )
 # Rows whose past-extent cells this leaf grades from SI.
-PAST_ROWS = ("dma", "wdt", "otbn", "aes", "csrng", "edn", "esrc", "lc")
+PAST_ROWS = ("dma", "wdt", "aes", "csrng", "edn", "esrc", "lc")
 # Rows whose hole-in-extent cells this leaf grades from SI.
 HOLE_ROWS = ("otbn", "hmac", "kmac", "esrc", "abr")
 # Rows with a live-word cell graded from SI (reset control is graded from the LSU).
@@ -97,8 +99,8 @@ LIVE_SI_ROWS = (
 )
 # The burst windows of the burst leg.
 BURST_ROWS = ("otbn", "hmac", "kmac", "esrc", "abr")
-# Units whose holes answer OKAY with 0: their live word needs a non-zero value.
-NONZERO_LIVE = ("esrc", "abr")
+# Rows whose live word is graded at a non-zero expected value (module docstring).
+NONZERO_LIVE = ("otbn", "hmac", "esrc", "lc", "km_mbox", "abr")
 
 # Reset control (hw/sys/sep/regs/gen/adoc/blocks/sep_reset_ctrl.adoc).
 SW_RESET_N = SEP_RESET_CTRL.addr("SW_RESET_N")
@@ -122,6 +124,18 @@ KM_IRQ_ENABLE_CTL = (
     | KM_MAILBOX_SEP.field_mask("SEP_IRQ_ENABLE", "outbound_underflow_en")
     | KM_MAILBOX_SEP.field_mask("SEP_IRQ_ENABLE", "flushed_by_km_en")
 )
+
+# Staged live words: (address, sw = rw bits that take the drawn value). HMAC
+# stages only hmac_done, an event interrupt, and the Key Manager mailbox only
+# the enables that the CHK-ROW-KM control write sets.
+LIVE_STAGE = {
+    "otbn": (sep_reg.OTBN_INTR_ENABLE_REG_ADDR, OTBN.field_mask("INTR_ENABLE", "done")),
+    "hmac": (sep_reg.HMAC_INTR_ENABLE_REG_ADDR, HMAC.field_mask("INTR_ENABLE", "hmac_done")),
+    "km_mbox": (KM_IRQ_ENABLE, KM_IRQ_ENABLE_CTL),
+}
+# Lifecycle live word: the upper word of FEAT_CTRL (lifecycle_controller.adoc,
+# Per-LC-state Feature Control Profile: the Function group, bits [63:48]).
+LC_LIVE = sep_reg.SEP_LIFECYCLE_CTRL_FEAT_CTRL_REG_ADDR + 4
 
 # HMAC CFG one-hot fields (hmac.hjson, CFG): an unsupported value maps to None.
 HMAC_CFG = sep_reg.HMAC_CFG_REG_ADDR
@@ -218,28 +232,26 @@ class Reg:
 
 @lru_cache(maxsize=1)
 def all_regs() -> tuple[Reg, ...]:
-    """Every register of the generated IP-XACT, with its field attributes."""
+    """Every register of the generated register header, with its field attributes."""
     names = {addr: name for _block, name, addr in iter_addrs()}
     regs = []
-    for addr, width, nodes in iter_ipxact_registers():
-        fields = []
-        for f in nodes:
-            rst = f.find(f"{NS}resets/{NS}reset/{NS}value")
-            fields.append(
-                Field(
-                    f.findtext(NS + "name") or "",
-                    ipxact_num(f.findtext(NS + "bitOffset")) or 0,
-                    ipxact_num(f.findtext(NS + "bitWidth")) or 1,
-                    f.findtext(NS + "access") or "read-write",
-                    None if rst is None else ipxact_num(rst.text),
-                    (f.findtext(NS + "volatile") or "") == "true",
-                    f.find(NS + "readAction") is not None,
-                    (f.findtext(NS + "modifiedWriteValue") or "") in ("oneToClear", "oneToSet"),
-                )
+    for addr, width, metas in iter_register_fields():
+        fields = [
+            Field(
+                f.name,
+                f.lsb,
+                f.width,
+                f.access,
+                f.reset,
+                f.volatile,
+                f.read_action,
+                f.write_modifier in ("oneToClear", "oneToSet"),
             )
+            for f in metas
+        ]
         regs.append(Reg(addr, width, names.get(addr, f"0x{addr:08x}"), tuple(fields)))
     if not regs:
-        raise RuntimeError("the generated IP-XACT yielded no registers")
+        raise RuntimeError("the generated register header yielded no registers")
     return tuple(sorted(regs, key=lambda r: r.addr))
 
 
@@ -317,11 +329,25 @@ def live_word(key: str) -> Reg | None:
     """The live word of ``key`` (see the module docstring); None when none exists."""
     if key == "reset_ctrl":
         return reg_by_word()[SW_RESET_N]
+    if key in LIVE_STAGE:
+        return reg_by_word()[LIVE_STAGE[key][0]]
+    if key == "lc":
+        return reg_by_word()[LC_LIVE]
     cands = [r for r in row_regs(key) if r.stable]
     nonzero = [r for r in cands if r.reset & r.word_mask(r.addr)]
     if nonzero or key in NONZERO_LIVE:
         cands = nonzero
     return max(cands, key=lambda r: r.addr) if cands else None
+
+
+def live_addr(key: str) -> int:
+    """Address of the live word of ``key``; for the lifecycle controller, inside FEAT_CTRL."""
+    if key == "lc":
+        return LC_LIVE
+    reg = live_word(key)
+    if reg is None:
+        raise ValueError(f"row {key!r} has no live word")
+    return reg.addr
 
 
 def stable_regs(key: str) -> tuple[Reg, ...]:

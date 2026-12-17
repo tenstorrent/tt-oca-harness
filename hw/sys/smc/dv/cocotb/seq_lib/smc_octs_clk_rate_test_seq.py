@@ -54,25 +54,27 @@ RUNNING_POLL_READS = 32
 ACCESS_TIMEOUT_NS = 50_000
 EDGE_TIMEOUT_NS = 100_000
 MEASURE_EDGES = 64
-RELOAD_MAX_CYCLES = 16
+LOAD_MAX_CYCLES = 16
 PRESET = (1 << 32) | 0x4000
 OKAY = 0
 
 FENCE_TERMS = (
+    "PRESET_WRITTEN",
+    "FIRST_START",
+    "LOAD_SAMPLE",
     "FIRST_START_RUNNING",
     "COUNT_PAIR_0",
     "WINDOW_EDGES_COUNTED",
     "COUNT_PAIR_1",
     "CELL_REWINDOW",
-    "PRESET_WRITTEN",
-    "THIRD_START",
-    "RELOAD_SAMPLE",
+    "LATER_START",
+    "COURSE_SAMPLE",
 )
 CLOCKS = ("smc", "ref", "periph")
 
 
 class smc_octs_clk_rate_test_seq(SmcCsrSeq):
-    """Measure the OCTS count delta of two windows and of the reload after the preset START."""
+    """Measure the OCTS count from the preset its START loads, over windows and a later START."""
 
     def __init__(
         self,
@@ -272,7 +274,26 @@ class smc_octs_clk_rate_test_seq(SmcCsrSeq):
                 task.cancel()
 
     async def _run(self, gran: int) -> None:
+        await self._access("OCTS_PRESET_LO", SmcSysAxiOp.WRITE, OCTS_PRESET_LO, PRESET & 0xFFFFFFFF)
+        await self._access("OCTS_PRESET_HI", SmcSysAxiOp.WRITE, OCTS_PRESET_HI, PRESET >> 32)
+        self._mark("PRESET_WRITTEN")
         await self._access("OCTS_START_1", SmcSysAxiOp.WRITE, OCTS_TIMER_START, 1)
+        write_done = self._snap()
+        self._mark("FIRST_START")
+        c_load, load_issue, load_done = await self._read_count("LOAD_C")
+        self._mark("LOAD_SAMPLE")
+        gap = load_issue["smc"] - write_done["smc"]
+        since = load_done["smc"] - write_done["smc"]
+        assert gap <= LOAD_MAX_CYCLES, (
+            f"the load read was issued {gap} clk_smc_i cycles after the first START write, "
+            f"limit {LOAD_MAX_CYCLES}"
+        )
+        assert c_load >= PRESET, (
+            f"count 0x{c_load:x} below preset 0x{PRESET:x}: the first START did not load it"
+        )
+        assert c_load <= PRESET + since + gran, (
+            f"count 0x{c_load:x} above preset 0x{PRESET:x} + {since} clk_smc_i edges + {gran}"
+        )
         status = 0
         for _ in range(RUNNING_POLL_READS):
             self.poll_reads += 1
@@ -284,16 +305,16 @@ class smc_octs_clk_rate_test_seq(SmcCsrSeq):
             f"(STATUS=0x{status:x})"
         )
         assert (status & STATUS_MODE_BM) == 0, f"OCTS STATUS reports SECONDARY mode: 0x{status:x}"
-        self._mark(FENCE_TERMS[0])
+        self._mark("FIRST_START_RUNNING")
 
         c0, c0_issue, c0_done = await self._read_count("W1_C0")
-        self._mark(FENCE_TERMS[1])
+        self._mark("COUNT_PAIR_0")
         win1 = await self._window("W1", c0, c0_issue, c0_done, gran)
-        self._mark(FENCE_TERMS[3])
+        self._mark("COUNT_PAIR_1")
         note1 = self._discriminate(win1, gran)
 
         win2 = await self._window("W2", win1["c1"], win1["c1_issue"], win1["c1_done"], gran)
-        self._mark(FENCE_TERMS[4])
+        self._mark("CELL_REWINDOW")
         note2 = self._discriminate(win2, gran)
         self._emit(
             self.rate_id,
@@ -308,38 +329,20 @@ class smc_octs_clk_rate_test_seq(SmcCsrSeq):
             ),
         )
 
-        await self._access("OCTS_PRESET_LO", SmcSysAxiOp.WRITE, OCTS_PRESET_LO, PRESET & 0xFFFFFFFF)
-        await self._access("OCTS_PRESET_HI", SmcSysAxiOp.WRITE, OCTS_PRESET_HI, PRESET >> 32)
-        self._mark(FENCE_TERMS[5])
         await self._access("OCTS_START_2", SmcSysAxiOp.WRITE, OCTS_TIMER_START, 1)
-        status_mid = await self._read_status("OCTS_STATUS_MID")
-        assert status_mid & STATUS_RUNNING_BM, f"RUNNING 0 before the third START: 0x{status_mid:x}"
-        await self._access("OCTS_START_3", SmcSysAxiOp.WRITE, OCTS_TIMER_START, 1)
-        write_done = self._snap()
-        self._mark(FENCE_TERMS[6])
-        c2, c2_issue, c2_done = await self._read_count("RELOAD_C2")
-        self._mark(FENCE_TERMS[7])
-        gap = c2_issue["smc"] - write_done["smc"]
-        since = c2_done["smc"] - write_done["smc"]
-        assert gap <= RELOAD_MAX_CYCLES, (
-            f"c2 read issued {gap} clk_smc_i cycles after the third START write, "
-            f"limit {RELOAD_MAX_CYCLES}"
-        )
-        assert c2 >= PRESET, f"c2 0x{c2:x} below preset 0x{PRESET:x}: counter did not reload"
-        assert c2 <= PRESET + since + gran, (
-            f"c2 0x{c2:x} above preset 0x{PRESET:x} + {since} clk_smc_i edges + {gran}"
-        )
+        self._mark("LATER_START")
         status_end = await self._read_status("OCTS_STATUS_AFTER")
         assert status_end & STATUS_RUNNING_BM, f"STATUS.RUNNING cleared: 0x{status_end:x}"
-        win3 = await self._window("W3", c2, c2_issue, c2_done, gran)
+        win3 = await self._window("W3", win2["c1"], win2["c1_issue"], win2["c1_done"], gran)
+        self._mark("COURSE_SAMPLE")
         self._emit(
-            "CHK-OCTS-START-RELOAD",
-            f"cell={self.cell} preset P=0x{PRESET:x}; c2=0x{c2:x} in [P, P+{since}+{gran}] "
-            f"({gap} clk_smc_i cycles after the third START write); "
-            f"STATUS before=0x{status_mid:x} after=0x{status_end:x} RUNNING=1; "
-            f"window c2=0x{c2:x} c3=0x{win3['c1']:x} "
-            f"delta={win3['delta']} within [{win3['e_lo'] - gran}, {win3['e_hi'] + gran}] "
-            f"(E_lo={win3['e_lo']} E_hi={win3['e_hi']})",
+            "CHK-OCTS-START-ONCE",
+            f"cell={self.cell} preset P=0x{PRESET:x}; first START: count 0x{c_load:x} in "
+            f"[P, P+{since}+{gran}] ({gap} clk_smc_i cycles after the write); a START written "
+            f"after window2: STATUS=0x{status_end:x} RUNNING=1 and the window across it "
+            f"c2=0x{win3['c0']:x} c3=0x{win3['c1']:x} delta={win3['delta']} within "
+            f"[{win3['e_lo'] - gran}, {win3['e_hi'] + gran}] (E_lo={win3['e_lo']} "
+            f"E_hi={win3['e_hi']}); a reload would have put c3 below c2",
         )
 
         waits = (
@@ -369,12 +372,12 @@ class smc_octs_clk_rate_test_seq(SmcCsrSeq):
             assert cur > prev, f"step {term} stamp {cur} ps is not after {prev} ps"
         ev = self.events
         assert ev.index(self.rate_id) > ev.index("CELL_REWINDOW"), "rate line before CELL_REWINDOW"
-        assert ev.index("CHK-OCTS-START-RELOAD") > ev.index("RELOAD_SAMPLE"), (
-            "reload line before RELOAD_SAMPLE"
+        assert ev.index("CHK-OCTS-START-ONCE") > ev.index("COURSE_SAMPLE"), (
+            "START line before COURSE_SAMPLE"
         )
-        assert ev.index(self.rate_id) < ev.index("CHK-OCTS-START-RELOAD"), "checker order"
+        assert ev.index(self.rate_id) < ev.index("CHK-OCTS-START-ONCE"), "checker order"
         cocotb.log.info(
-            "CHK-NONVAC: cell=%s: ordered fence %s; checker lines %s, CHK-OCTS-START-RELOAD; "
+            "CHK-NONVAC: cell=%s: ordered fence %s; checker lines %s, CHK-OCTS-START-ONCE; "
             "stamps %s",
             self.cell,
             " < ".join(terms),
