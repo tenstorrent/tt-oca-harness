@@ -29,14 +29,14 @@ replace the first with `OE` clear, so `RBR` has to return the second character
 and `LSR.OE` has to stay clear on every read.
 
 **The reception timeout, timed.** `architecture.adoc` puts the timeout at
-"roughly four character times" of unchanged occupancy and says it is "not
-gated by IER", and `uart_16550_main.rdl` lists no `IER` enable for it. With the
-FIFOs on, `IER` written 0 and the trigger above one character, one character is
-sent in loopback and the wrapper's raw interrupt line (`tb_uart_irq_raw`) is
-watched: it has to rise four character times after the character arrived (the
-THR write plus one frame, within two and a half bit times), IER has to still
-read 0 and IIR has to report the timeout id at that moment, and the RBR read
-has to drop the line.
+"roughly four character times" of unchanged occupancy and has `IER.ERBFI`
+control it. With the FIFOs on, `IER` written `ERBFI` and the trigger above one
+character, one character is sent in loopback and the wrapper's raw interrupt
+line (`tb_uart_irq_raw`) is watched: it has to rise four character times after
+the character arrived (the THR write plus one frame, within two and a half bit
+times) and IIR has to report the timeout id. `IER` written 0 then has to drop
+the line with IIR reporting none pending, `ERBFI` written back has to raise it
+with the timeout id again, and the RBR read has to drop it.
 
 **DMA mode 1 and the reception timeout.** With the FIFOs on, DMA mode 1
 selected and `FCR.RCVR_TRIGGER` programmed to four characters, one character is
@@ -193,9 +193,10 @@ _DRAIN_POLLS = 4000
 # SEP_IN accesses one wrapper needs: the UART setup and restore, the
 # receiver-buffer leg and the DMA-mode leg.
 # ... plus the overwrite pair (two writes, a drain poll, two LSR reads and an
-# RBR read) and the timed leg (nine programming accesses, the character, its
-# poll, IER, IIR, RBR and the drained IIR).
-_MIN_ACCESSES_PER_WRAP = ARM_UART_ACCESSES + RESTORE_UART_ACCESSES + 15 + 22 + 6 + 15
+# RBR read) and the timed leg (eight programming accesses, the character, its
+# poll, the IIR read, the IER mask and unmask with their IIR reads and the IER
+# readback, RBR, the drained IIR and the IER clear).
+_MIN_ACCESSES_PER_WRAP = ARM_UART_ACCESSES + RESTORE_UART_ACCESSES + 15 + 22 + 6 + 19
 # SEP_IN accesses the line-loopback leg adds on wrapper 0: the divisor change,
 # the two MCR writes with their two MSR reads of the control, FCR, the two MSR
 # reads, the quiet character and its drain poll, the burst and the two LSR
@@ -469,7 +470,7 @@ class smc_uart_core_mode_select_test_seq(SmcCsrSeq):
         self.txrdy_samples[label] = seen
 
     async def _timed_timeout_leg(self, wrap: int) -> None:
-        """The timeout fires four character times after the character, with IER clear."""
+        """The timeout fires four character times after the character; IER.ERBFI masks it."""
         dut = cocotb.top
         base = uart_base(wrap)
         await self.csr_write(f"WRAP{wrap}_LCR_DLAB_TIMED", uart_reg(wrap, "LCR"), LCR_DLAB)
@@ -486,13 +487,13 @@ class smc_uart_core_mode_select_test_seq(SmcCsrSeq):
             | FCR_XMIT_FIFO_RESET
             | (_TRIGGER_4_CHARS << FCR_RCVR_TRIGGER_SHIFT),
         )
-        await self.csr_write(f"WRAP{wrap}_IER_TIMED_OFF", uart_reg(wrap, "IER"), 0)
+        await self.csr_write(f"WRAP{wrap}_IER_TIMED_ON", uart_reg(wrap, "IER"), IER_ERBFI)
         await self.csr_read(f"WRAP{wrap}_IIR_TIMED_CLR", uart_reg(wrap, "IIR"))
         await self._lsr(wrap, "TIMED_IDLE")
         raw = dut.tb_uart_irq_raw.value
         assert raw.is_resolvable and (int(raw) >> wrap) & 1 == 0, (
             f"wrapper {wrap}: tb_uart_irq_raw reads {raw} before the timed character; the raw "
-            f"line is low with IER clear and nothing pending"
+            f"line is low with nothing pending"
         )
         frame_ns = self._frame_ns(_TIMEOUT_DIVISOR)
         bit_ns = frame_ns / _CHAR_BITS_8N1
@@ -504,7 +505,7 @@ class smc_uart_core_mode_select_test_seq(SmcCsrSeq):
         t_irq = await watcher
         assert t_irq is not None, (
             f"wrapper {wrap}: tb_uart_irq_raw[{wrap}] never rose within {_TIMEOUT_BOUND_CHARS} "
-            f"character times of a character left unread below the trigger level, with IER 0"
+            f"character times of a character left unread below the trigger level"
         )
         assert t_irq > t_seen, (
             f"wrapper {wrap}: the raw line rose at {t_irq} ns, before LSR reported the character "
@@ -519,13 +520,36 @@ class smc_uart_core_mode_select_test_seq(SmcCsrSeq):
             f"{frame_ns} ns frame, line at {t_irq} ns); architecture.adoc puts it at "
             f"{_TIMEOUT_CHARS} character times, tolerance {_TIMEOUT_TOLERANCE_BITS} bit times"
         )
-        ier = await self.csr_read(f"WRAP{wrap}_IER_TIMED_RB", uart_reg(wrap, "IER"))
-        assert ier == 0, f"wrapper {wrap}: IER reads 0x{ier:08x} while the timeout is pending"
         iir = await self.csr_read(f"WRAP{wrap}_IIR_TIMED", uart_reg(wrap, "IIR"))
         reported = (iir & IIR_ID) >> IIR_ID_SHIFT
         assert iir & IIR_PENDING == 0 and reported == _IIR_ID_TIMEOUT, (
-            f"wrapper {wrap}: IIR reads 0x{iir:02x} with IER 0 and the raw line high; the "
-            f"timeout is reported pending with id 0x{_IIR_ID_TIMEOUT:x} without an IER enable"
+            f"wrapper {wrap}: IIR reads 0x{iir:02x} with the raw line high; the timeout is "
+            f"the only source enabled, with id 0x{_IIR_ID_TIMEOUT:x}"
+        )
+        await self.csr_write(f"WRAP{wrap}_IER_TIMED_MASK", uart_reg(wrap, "IER"), 0)
+        masked = await self.csr_read(f"WRAP{wrap}_IIR_TIMED_MASK", uart_reg(wrap, "IIR"))
+        raw = dut.tb_uart_irq_raw.value
+        raw_masked = (int(raw) >> wrap) & 1 if raw.is_resolvable else None
+        assert raw_masked == 0 and masked & IIR_PENDING, (
+            f"wrapper {wrap}: with IER 0 the raw line reads {raw} and IIR 0x{masked:02x}; "
+            f"IER.ERBFI controls the reception timeout, so clearing it leaves none pending"
+        )
+        await self.csr_write(f"WRAP{wrap}_IER_TIMED_UNMASK", uart_reg(wrap, "IER"), IER_ERBFI)
+        ier = await self.csr_read(f"WRAP{wrap}_IER_TIMED_RB", uart_reg(wrap, "IER"))
+        assert ier == IER_ERBFI, (
+            f"wrapper {wrap}: IER reads 0x{ier:08x} after IER.ERBFI alone was written back"
+        )
+        iir = await self.csr_read(f"WRAP{wrap}_IIR_TIMED_UNMASK", uart_reg(wrap, "IIR"))
+        reported = (iir & IIR_ID) >> IIR_ID_SHIFT
+        assert iir & IIR_PENDING == 0 and reported == _IIR_ID_TIMEOUT, (
+            f"wrapper {wrap}: IIR reads 0x{iir:02x} after IER.ERBFI was set again; masking "
+            f"does not clear the latched timeout, so id 0x{_IIR_ID_TIMEOUT:x} is pending again"
+        )
+        raw = dut.tb_uart_irq_raw.value
+        raw_unmasked = (int(raw) >> wrap) & 1 if raw.is_resolvable else None
+        assert raw_unmasked == 1, (
+            f"wrapper {wrap}: tb_uart_irq_raw reads {raw} after IER.ERBFI was set again; the "
+            f"latched timeout raises the raw line again"
         )
         combined = dut.tb_uart_irq_combined.value
         assert combined.is_resolvable, "tb_uart_irq_combined is X/Z"
@@ -547,12 +571,14 @@ class smc_uart_core_mode_select_test_seq(SmcCsrSeq):
             f"wrapper {wrap}: IIR still reports an interrupt pending (0x{cleared:02x}) after "
             f"the timed-out character was read out"
         )
+        await self.csr_write(f"WRAP{wrap}_IER_TIMED_OFF", uart_reg(wrap, "IER"), 0)
         self.timed_chars[wrap] = measured_chars
         self.timed_legs += 1
         cocotb.log.info(
             "wrapper %d timed timeout: THR write at %d ns, LSR.DR seen at %d ns, raw line at "
-            "%d ns; frame %d ns (%.0f ns/bit); %.2f character times after arrival; IER 0x%x, "
-            "IIR 0x%02x, combined line bit %d",
+            "%d ns; frame %d ns (%.0f ns/bit); %.2f character times after arrival; IER 0 gives "
+            "IIR 0x%02x and raw bit %d; IER 0x%x gives IIR 0x%02x and raw bit %d, combined "
+            "line bit %d",
             wrap,
             t_write,
             t_seen,
@@ -560,8 +586,11 @@ class smc_uart_core_mode_select_test_seq(SmcCsrSeq):
             frame_ns,
             bit_ns,
             measured_chars,
+            masked,
+            raw_masked,
             ier,
             iir,
+            raw_unmasked,
             combined_bit,
         )
 
@@ -744,7 +773,7 @@ class smc_uart_core_mode_select_test_seq(SmcCsrSeq):
             _RBR_OVERWRITE_PAIR[1],
         )
         cocotb.log.info(
-            "CHK-UART-RX-TIMEOUT-4CHAR: on %d UART(s) with IER 0 the raw interrupt line rose "
+            "CHK-UART-RX-TIMEOUT-4CHAR: on %d UART(s) the raw interrupt line rose "
             "%s character times after one character arrived below the trigger level (THR write "
             "plus one frame at divisor %d), within %.1f bit times of the four character times "
             "architecture.adoc states",
@@ -754,9 +783,9 @@ class smc_uart_core_mode_select_test_seq(SmcCsrSeq):
             _TIMEOUT_TOLERANCE_BITS,
         )
         cocotb.log.info(
-            "CHK-UART-RX-TIMEOUT-IER-INDEPENDENT: on %d UART(s) the raw line was high and IIR "
-            "reported the Reception Timeout id 0x%x pending while IER read 0, and the RBR read "
-            "dropped the line and left IIR with none pending",
+            "CHK-UART-RX-TIMEOUT-ERBFI-MASK: on %d UART(s) IER 0 dropped the raw line with IIR "
+            "reporting none pending, IER.ERBFI set again raised it with the Reception Timeout "
+            "id 0x%x pending, and the RBR read dropped the line and left IIR with none pending",
             self.timed_legs,
             _IIR_ID_TIMEOUT,
         )

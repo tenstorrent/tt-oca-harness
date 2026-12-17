@@ -117,7 +117,12 @@ clear; the field stays set while the error persists.
 | 15 | `SMBALERT` | RW1C | 0x0 a| Controller Mode interrupt: asserted when `smbalert_ni` is asserted. Write `1`
 to clear.
 | 14 | `HOST_TIMEOUT` | RW1C | 0x0 a| Target Mode interrupt: asserted when the controller stops generating the clock
-longer than `HOST_TIMEOUT_CTRL.VAL`. Write `1` to clear.
+longer than `HOST_TIMEOUT_CTRL.VAL`. The count runs only while the bus is busy
+(from the first SCL or SDA LOW on a free bus until a STOP) with SCL HIGH and
+SDA unchanged, and restarts from zero after SCL goes LOW or SDA changes, so
+neither SCL held LOW nor a free bus raises this interrupt. It is raised only
+while this target is in a transaction, from its START to its STOP, whether or
+not the transaction addresses this target. Write `1` to clear.
 | 13 | `UNEXP_STOP` | RW1C | 0x0 a| Target Mode interrupt: asserted when the controller sends this target a STOP
 before this target NACKs. Write `1` to clear.
 | 12 | `ACQ_STRETCH` | R | 0x0 a| Target Mode interrupt: remains asserted while the target is stretching the clock
@@ -139,7 +144,12 @@ clear.
 | 6 | `SDA_INTERFERENCE` | RW1C | 0x0 a| Controller Mode interrupt: asserted when SDA is unexpectedly pulled LOW by
 another controller. Write `1` to clear.
 | 5 | `SCL_INTERFERENCE` | RW1C | 0x0 a| Controller Mode interrupt: asserted when SCL is unexpectedly pulled LOW by
-another controller. Write `1` to clear.
+another controller while this controller holds SCL released: during the hold
+time of a START or repeated START, or during the HIGH phase of a data, ACK or
+NACK clock pulse. The controller takes this as clock synchronization: it
+continues the transaction and does not halt. SCL pulled LOW during the setup
+of a repeated START or of a STOP, or with SDA also LOW during the hold of a
+STOP, sets `CONTROLLER_EVENTS.ARBITRATION_LOST` instead. Write `1` to clear.
 | 4 | `CONTROLLER_HALT` | R | 0x0 a| Controller Mode interrupt: remains asserted while this controller halts. The
 flags in the `CONTROLLER_EVENTS` register explain the reason(s) for the
 halting. Clearing the `CONTROLLER_EVENTS` flags clears this interrupt.
@@ -548,7 +558,15 @@ details. This field is sized to meet I2C Standard-mode (100 kHz)'s minimum
 | 28:16 | `THD_DAT` | RW | 0x0 a| Global control: specifies the data and (N)ACK bits hold time (`t_HD;DAT`) in
 system clock cycles. See Table 11 in the I2C Specification for details. This
 field is sized to meet the I2C Standard-mode (100 kHz)'s `t_HD;DAT = 5.0 μs`
-minimum requirement, assuming a 1 GHz system clock.
+minimum requirement, assuming a 1 GHz system clock. In Target Mode, after the
+SCL falling edge that ends an address byte or a received data byte, the target
+waits `THD_DAT` cycles before it drives the ACK. If SCL rises before then, the
+controller is too fast for this target: the target releases SDA (a NACK),
+records no ACQ FIFO entry for that byte, abandons the transaction and counts
+it once in `TARGET_NACK_COUNT`. For an address byte no START entry is
+recorded either, so with `CTRL.ACQ_START_STOP_EN = 1` the only entry is the
+`0x6` written at the STOP. The bits the target sends are not checked this
+way.
 | 15:9 | `Reserved` | - | - a| Reserved
 | 8:0 | `TSU_DAT` | RW | 0x0 a| Target Mode control: specifies the data setup time (`t_SU;DAT`) in system clock
 cycles: after driving a data or ACK bit, the target holds SCL low for
@@ -642,7 +660,8 @@ However, the data bytes that followed this address byte were
 NACKed.
 * `0x6` - Error. A transaction preceding ended abnormally, for example, due to
 an unexpected STOP condition, a Bus or Stretch Timeout, a software
-NACK, or a lost arbitration.
+NACK, a lost arbitration, or a controller that released SCL before
+`TIMING3.THD_DAT` elapsed at an ACK bit.
 
 If the FIFO does not have enough space to record a complete transaction, an
 Error (`0x6`) entry may appear alone.
@@ -675,6 +694,7 @@ reads data from this FIFO during a READ transaction.
 specified in system clock cycles.
 * Target Mode - If the controller stops generating the clock for more time
 than this setting, this target asserts the Controller Timeout Interrupt.
+`INTR_STATE.HOST_TIMEOUT` gives the counting condition; `0x0` disables it.
 * Monitor Mode - this field is required to be nonzero for the Bus Monitor to
 transition out of the initial Busy state. Set this field to `0x0` to disable
 this behavior.
@@ -704,7 +724,11 @@ The behavior for the address byte is configurable via
 | Bits | Field | Access | Reset | Description
 | 31:8 | `Reserved` | - | - a| Reserved
 | 7:0 | `TARGET_NACK_COUNT` | RW RC | 0x0 a| Indicates the number of transactions NACKed by this target since the last read
-of this register, saturating at 255. This field can be used to track how many
+of this register, saturating at 255. A transaction counts once, however many
+of its bytes are NACKed. A READ that ends on a lost arbitration
+(`TARGET_EVENTS.ARBITRATION_LOST`) counts as one NACKed transaction, and so
+does a transaction abandoned because the controller released SCL before
+`TIMING3.THD_DAT` elapsed. This field can be used to track how many
 transactions were missed when the Target RX FIFO is full.
 |===
 
@@ -756,8 +780,14 @@ automatically STOP a transaction when `CONTROLLER_EVENTS.NACK` is set.
 | Bits | Field | Access | Reset | Description
 | 31:4 | `Reserved` | - | - a| Reserved
 | 3 | `ARBITRATION_LOST` | RW1C | 0x0 a| Indicates that the controller has halted due to it losing an arbitration
-against another controller. This bit triggers the `CONTROLLER_HALT` interrupt.
-Writing `1` clears this bit.
+against another controller. Besides the cases that raise
+`INTR_STATE.SDA_INTERFERENCE` or `INTR_STATE.SDA_UNSTABLE`, the controller
+loses arbitration when SCL is pulled LOW during the setup of a repeated START
+or of a STOP, or when SCL and SDA are both LOW during the hold of a STOP. The
+controller then abandons the transaction and returns to idle. SCL pulled LOW
+during the hold of a START or during a clock pulse raises
+`INTR_STATE.SCL_INTERFERENCE` instead and does not halt the controller. This
+bit triggers the `CONTROLLER_HALT` interrupt. Writing `1` clears this bit.
 | 2 | `BUS_TIMEOUT` | RW1C | 0x0 a| Indicates that this controller has halted due to a Bus Timeout. See
 `TIMEOUT_CTRL` for details. This bit triggers the `CONTROLLER_HALT` interrupt.
 Writing `1` clears this bit.
@@ -815,7 +845,7 @@ interrupt. Writing `1` clears this bit.
 | 31:9 | `Reserved` | - | - a| Reserved
 | 8 | `SMBUS_EN` | RW | 0x0 a| SMBus Enable. Gates the SMBus Alert signal.
 | 7:5 | `Reserved` | - | - a| Reserved
-| 4 | `I2C_CONTROLLER_MODE_EN` | RW | 0x0 a| SMBus Pad Direction. When set, the SMBus alert pad is an input and the SMBus suspend pad is an output, as for an SMBus host. When clear, the alert pad is an output and the suspend pad is an input, as for an SMBus target. SCL and SDA are unaffected. Program it to agree with the core's CTRL.ENABLEHOST and CTRL.ENABLETARGET setting.
+| 4 | `I2C_CONTROLLER_MODE_EN` | RW | 0x0 a| SMBus Pad Direction. When set, the SMBus alert pad is an input and the SMBus suspend pad is an output, as for an SMBus host. When clear, the alert pad is an output and the suspend pad is an input, as for an SMBus target. SCL and SDA are unaffected. Program it to agree with the core's CTRL.ENABLEHOST and CTRL.ENABLETARGET setting. For the pad that this setting makes an output, the integration holds this instance's SMBus input deasserted, whatever the pad level and also while this instance drives that pad low, so SMBUS_STATUS.SMBSUS reads 0 while this bit is set and SMBUS_STATUS.SMBALERT reads 0 while it is clear.
 | 3:1 | `Reserved` | - | - a| Reserved
 | 0 | `I2C_EN` | RW | 0x0 a| I2C Pad Function Select. When set, the integration routes this instance's SCL, SDA, SMBus alert and SMBus suspend signals to their pads. Does not enable the I2C core; CTRL.ENABLEHOST and CTRL.ENABLETARGET select the core's operating mode.
 |===

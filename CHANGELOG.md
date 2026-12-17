@@ -22,6 +22,13 @@ minor release it updates.
   commits a write at its STOP, such as an EEPROM page write, acts on the bytes
   sent before the clear (#4481).
 
+### Fixed
+
+- The UART reception timeout stayed pending after a receive FIFO reset or a
+  change of `FCR.FIFO_ENABLE`, and `IER.ERBFI` did not mask it. Both now clear
+  it, and `IER.ERBFI` enables it, so `ITR.TRTI` forces it only while `ERBFI` is
+  set (#4476).
+
 ## [0.8.0] - 2026-12-15 (Beta)
 
 ### Added

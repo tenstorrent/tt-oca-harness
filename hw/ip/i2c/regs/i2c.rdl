@@ -61,7 +61,12 @@ addrmap i2c {
             level intr;
             woclr;
             desc = "Controller Mode interrupt: asserted when SCL is unexpectedly pulled LOW by
-                    another controller. Write `1` to clear.";
+                    another controller while this controller holds SCL released: during the hold
+                    time of a START or repeated START, or during the HIGH phase of a data, ACK or
+                    NACK clock pulse. The controller takes this as clock synchronization: it
+                    continues the transaction and does not halt. SCL pulled LOW during the setup
+                    of a repeated START or of a STOP, or with SDA also LOW during the hold of a
+                    STOP, sets `CONTROLLER_EVENTS.ARBITRATION_LOST` instead. Write `1` to clear.";
         } SCL_INTERFERENCE[5:5] = 0x0;
 
         field {
@@ -140,7 +145,12 @@ addrmap i2c {
             level intr;
             woclr;
             desc = "Target Mode interrupt: asserted when the controller stops generating the clock
-                    longer than `HOST_TIMEOUT_CTRL.VAL`. Write `1` to clear.";
+                    longer than `HOST_TIMEOUT_CTRL.VAL`. The count runs only while the bus is busy
+                    (from the first SCL or SDA LOW on a free bus until a STOP) with SCL HIGH and
+                    SDA unchanged, and restarts from zero after SCL goes LOW or SDA changes, so
+                    neither SCL held LOW nor a free bus raises this interrupt. It is raised only
+                    while this target is in a transaction, from its START to its STOP, whether or
+                    not the transaction addresses this target. Write `1` to clear.";
         } HOST_TIMEOUT[14:14] = 0x0;
 
         field {
@@ -993,7 +1003,15 @@ addrmap i2c {
             desc = "Global control: specifies the data and (N)ACK bits hold time (`t_HD;DAT`) in
                     system clock cycles. See Table 11 in the I2C Specification for details. This
                     field is sized to meet the I2C Standard-mode (100 kHz)'s `t_HD;DAT = 5.0 μs`
-                    minimum requirement, assuming a 1 GHz system clock.";
+                    minimum requirement, assuming a 1 GHz system clock. In Target Mode, after the
+                    SCL falling edge that ends an address byte or a received data byte, the target
+                    waits `THD_DAT` cycles before it drives the ACK. If SCL rises before then, the
+                    controller is too fast for this target: the target releases SDA (a NACK),
+                    records no ACQ FIFO entry for that byte, abandons the transaction and counts
+                    it once in `TARGET_NACK_COUNT`. For an address byte no START entry is
+                    recorded either, so with `CTRL.ACQ_START_STOP_EN = 1` the only entry is the
+                    `0x6` written at the STOP. The bits the target sends are not checked this
+                    way.";
         } THD_DAT[28:16] = 0x0;
     };
 
@@ -1119,7 +1137,8 @@ addrmap i2c {
                                NACKed.
                      * `0x6` - Error. A transaction preceding ended abnormally, for example, due to
                                an unexpected STOP condition, a Bus or Stretch Timeout, a software
-                               NACK, or a lost arbitration.
+                               NACK, a lost arbitration, or a controller that released SCL before
+                               `TIMING3.THD_DAT` elapsed at an ACK bit.
 
                     If the FIFO does not have enough space to record a complete transaction, an
                     Error (`0x6`) entry may appear alone.";
@@ -1148,6 +1167,7 @@ addrmap i2c {
                     specified in system clock cycles.
                      * Target Mode - If the controller stops generating the clock for more time
                        than this setting, this target asserts the Controller Timeout Interrupt.
+                       `INTR_STATE.HOST_TIMEOUT` gives the counting condition; `0x0` disables it.
                      * Monitor Mode - this field is required to be nonzero for the Bus Monitor to
                        transition out of the initial Busy state. Set this field to `0x0` to disable
                        this behavior.";
@@ -1186,7 +1206,11 @@ addrmap i2c {
             incrsaturate;
             rclr;
             desc = "Indicates the number of transactions NACKed by this target since the last read
-                    of this register, saturating at 255. This field can be used to track how many
+                    of this register, saturating at 255. A transaction counts once, however many
+                    of its bytes are NACKed. A READ that ends on a lost arbitration
+                    (`TARGET_EVENTS.ARBITRATION_LOST`) counts as one NACKed transaction, and so
+                    does a transaction abandoned because the controller released SCL before
+                    `TIMING3.THD_DAT` elapsed. This field can be used to track how many
                     transactions were missed when the Target RX FIFO is full.";
         } TARGET_NACK_COUNT[7:0] = 0x0;
     };
@@ -1286,8 +1310,14 @@ addrmap i2c {
             level intr;
             woclr;
             desc = "Indicates that the controller has halted due to it losing an arbitration
-                    against another controller. This bit triggers the `CONTROLLER_HALT` interrupt.
-                    Writing `1` clears this bit.";
+                    against another controller. Besides the cases that raise
+                    `INTR_STATE.SDA_INTERFERENCE` or `INTR_STATE.SDA_UNSTABLE`, the controller
+                    loses arbitration when SCL is pulled LOW during the setup of a repeated START
+                    or of a STOP, or when SCL and SDA are both LOW during the hold of a STOP. The
+                    controller then abandons the transaction and returns to idle. SCL pulled LOW
+                    during the hold of a START or during a clock pulse raises
+                    `INTR_STATE.SCL_INTERFERENCE` instead and does not halt the controller. This
+                    bit triggers the `CONTROLLER_HALT` interrupt. Writing `1` clears this bit.";
         } ARBITRATION_LOST[3:3] = 0x0;
     };
 

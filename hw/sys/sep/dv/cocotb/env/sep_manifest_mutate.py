@@ -1019,7 +1019,7 @@ def verify_usage_constraints_layout(buf: bytes, slot: str) -> None:
 # ---------------------------------------------------------------------------
 # public_key_select_classic is a 128-bit bitmap with exactly one bit set; the
 # validator refuses two with PUBK_SEL_AMBIGUOUS rather than picking one. The bit
-# numbering is CHIPLET_PUBK_REVOKE's own, so authorize-slot-N and revoke-slot-N
+# numbering is PUBK_REVOKE's own, so authorize-slot-N and revoke-slot-N
 # name the same key (oca_platform.c).
 OFF_PUBLIC_KEY_SEL = K.OFF_PUBLIC_KEY_SELECT_CLASSIC
 OFF_PUBLIC_KEY = K.OFF_PUBLIC_KEY_CLASSIC

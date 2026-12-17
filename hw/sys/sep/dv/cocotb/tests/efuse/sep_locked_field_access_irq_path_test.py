@@ -8,7 +8,7 @@ then accesses the *shadow* aperture. Source 34 (vector bit [33]) is the eFuse
 locked-field access violation interrupt (hw/sys/sep/doc/interrupts.adoc:199-204;
 :22-23, bit i is PIC source i + 1): a one-cycle pulse for each shadow read or
 write that a field lock blocks, also stated in
-hw/sys/sep/doc/otp_fuse_controller.adoc:112-115. The probe is sampled on every
+hw/sys/sep/doc/otp_fuse_controller.adoc:117-120. The probe is sampled on every
 clock of each access. CHK-LF-IRQ-DEASSERT grades the pulse of each locked
 access: exactly one high clock edge from the edge before the access through the
 first edge after its response, low at the edge after that, and, after the
@@ -37,7 +37,7 @@ before the access. No specification sentence states that no other bit moves in
 the clock of that rise, so INFO-SRC34-COINCIDENT logs the other bits that moved,
 and ``cp_src_exclusive_other[s34]`` compares them in the sampler only.
 
-The specification (hw/sys/sep/doc/otp_fuse_controller.adoc:112-115, Shadow
+The specification (hw/sys/sep/doc/otp_fuse_controller.adoc:117-120, Shadow
 Register and JTAG Access Control) states that a shadow write or read that a
 lock blocks completes with SLVERR and read data ``0xBADCAB1E``, leaves the
 shadow unchanged, and pulses the locked-field access interrupt for one clock. So
@@ -47,7 +47,7 @@ CHK-READ-LOCK grades that a read-locked read completes with RRESP SLVERR and
 read data ``0xBADCAB1E``, and does not return the stored field value. The stored
 value is read from the sensed shadow (``efuse_shadow_probe_o``) before each
 locked read: the sensing FSM reads a read-locked fuse into its shadow
-(otp_fuse_controller.adoc:111-112), so CTRL-READ-STAGED requires that shadow
+(otp_fuse_controller.adoc:116-117), so CTRL-READ-STAGED requires that shadow
 word to equal the staged pattern, and CHK-READ-LOCK compares the read data
 with that probed word. The pattern is staged in the OTP image at time 0, and
 every sense of the leaf senses that image.
@@ -66,14 +66,16 @@ readback equals the read before the write, and the sensed shadow word
 CTRL-SECTM-LATCH logs ``secure_tm_o`` after each sense and requires 0 before
 the control half and 1 before the deny half. A refused write is a write that a
 lock blocks: secure test mode adds a shadow write lock
-(hw/ip/efuse/doc/architecture.adoc:411-412) on the fields that
-otp_fuse_controller.adoc:181-183 lists. So otp_fuse_controller.adoc:112-115
+(hw/ip/efuse/doc/architecture.adoc:438-439) on the fields that
+otp_fuse_controller.adoc:222-228 lists. So otp_fuse_controller.adoc:117-120
 applies: CHK-LOCK-WR-RESP (``case=sectm``) grades its BRESP as SLVERR, and
 CHK-SECTM-IRQ grades the one-clock pulse of [33]: low at the clock edge before
 each refused write, high at exactly one clock edge of its watched window, and low at every
-clock edge of the readback that follows. CHK-SECTM-CONTRAST also requires [33]
-low on every clock of the contrast write: it is not blocked, and no earlier
-pulse lasts into it.
+clock edge of the readback that follows. The same section lets an
+implementation block further fields, so no specification sentence states
+whether a spare takes a write at secure_tm=1: OBS-SECTM-CONTRAST logs the
+response, readback and [33] clocks of a spare write with the strap high and
+grades none of them.
 The strap-low half is the positive control: without it a DUT whose
 shadow writes never work at all would pass the deny half. LOCKS and
 LOCKS_SPARE are one field-map entry, so LOCKS_SPARE carries their shared
@@ -186,7 +188,7 @@ class sep_locked_field_access_irq_path_test(sep_base_test):
         refused write that landed in the shadow.
 
         CHK-SECTM-IRQ grades the one-clock pulse of [33] (interrupts.adoc:199-204;
-        otp_fuse_controller.adoc:112-115): low at the clock edge before the
+        otp_fuse_controller.adoc:117-120): low at the clock edge before the
         refused write, high at exactly one clock edge of its watched window
         (``_access_watching``), and low at every clock edge of the readback
         window after it.
@@ -223,7 +225,7 @@ class sep_locked_field_access_irq_path_test(sep_base_test):
                 staged,
                 payload,
             )
-            # otp_fuse_controller.adoc:112-115: a write that a lock blocks
+            # otp_fuse_controller.adoc:117-120: a write that a lock blocks
             # completes with SLVERR and pulses the locked-field access interrupt.
             assert wr.resp_code == RESP_SLVERR, (
                 f"CHK-LOCK-WR-RESP FAIL: case=sectm {name}[{word}] "
@@ -291,7 +293,6 @@ class sep_locked_field_access_irq_path_test(sep_base_test):
             "CHK-SECTM-BLOCK",
             "CHK-LOCK-WR-RESP",
             "CHK-SECTM-IRQ",
-            "CHK-SECTM-CONTRAST",
         )
         img = self.select_efuse_image(lc_raw=LC_PROD, fixed=cfg.image_fixed())
         self.write_efuse_image(img)
@@ -319,23 +320,34 @@ class sep_locked_field_access_irq_path_test(sep_base_test):
         for name in SECURE_TM_LOCK_FIELDS:
             await self._sectm_write(drv, cfg, name, blocked=True)
 
-        # Contrast: a SECURE_TM_UNLOCK spare still takes a write with the strap
-        # up, so the deny above is the lock and not a dead write path.
+        # otp_fuse_controller.adoc:222-228 lists the fields SECURE_TM blocks and
+        # lets an implementation block further fields, so no specification
+        # sentence states whether a spare takes a write at secure_tm=1. The
+        # write tolerates any response and the outcome is logged, not graded.
+        before = (await drv.access(cfg.unlocked_field, word_idx=cfg.unlocked_word)).rdata
         un_wr, un_irq = await self._access_watching(
-            drv, cfg.unlocked_field, write=True, wdata=cfg.unlocked_write
+            drv,
+            cfg.unlocked_field,
+            write=True,
+            wdata=cfg.unlocked_write,
+            word_idx=cfg.unlocked_word,
+            locked=True,
         )
-        assert un_wr.resp_ok, f"contrast write resp={un_wr.resp_code}"
-        un_rd, _ = await self._access_watching(drv, cfg.unlocked_field)
-        assert un_rd.rdata == cfg.unlocked_write and un_irq == 0, (
-            f"CHK-SECTM-CONTRAST FAIL: {cfg.unlocked_field} readback 0x{un_rd.rdata:08x}, "
-            f"expected 0x{cfg.unlocked_write:08x} -- the strap disabled more than the lock; "
-            f"[33] high_clks={un_irq} during the write, expected 0"
+        un_rd, un_rd_irq = await self._access_watching(
+            drv, cfg.unlocked_field, word_idx=cfg.unlocked_word
         )
         self.logger.info(
-            "CHK-SECTM-CONTRAST PASS: %s still writable at secure_tm=1 (0x%08x), "
-            "[33] high_clks=0 during the write",
+            "OBS-SECTM-CONTRAST: %s[%d] at secure_tm=1 BRESP=%s before=0x%08x "
+            "wdata=0x%08x readback=0x%08x landed=%d [33] high_clks write=%d readback=%d",
             cfg.unlocked_field,
+            cfg.unlocked_word,
+            resp_name(un_wr.resp_code),
+            before,
+            cfg.unlocked_write,
             un_rd.rdata,
+            int(un_rd.rdata == cfg.unlocked_write),
+            un_irq,
+            un_rd_irq,
         )
         self.logger.info("secure_tm shadow-write lock ALL CHECKS PASS")
 
@@ -425,7 +437,7 @@ class sep_locked_field_access_irq_path_test(sep_base_test):
     ) -> None:
         """CHK-LF-IRQ-DEASSERT: a blocked access pulses [33] for one clock.
 
-        interrupts.adoc:199-204 and otp_fuse_controller.adoc:112-115: one
+        interrupts.adoc:199-204 and otp_fuse_controller.adoc:117-120: one
         high clock edge in the watched window of the access
         (``_access_watching``), low at the clock edge after that window, and no
         high clock edge in the window of the read that follows a locked write.
@@ -445,12 +457,12 @@ class sep_locked_field_access_irq_path_test(sep_base_test):
         """CTRL-READ-STAGED: the sensed shadow of the read-locked spare holds the pattern.
 
         The sensing FSM reads a read-locked fuse into its shadow
-        (otp_fuse_controller.adoc:111-112), and the pattern is in the OTP image
+        (otp_fuse_controller.adoc:116-117), and the pattern is in the OTP image
         before every sense of the leaf. A shadow word that differs means the
         read-lock check below would compare against a value the field never
         held, so the leaf fails here. Returns the probed word.
         """
-        word = SepEfuseImage.field(cfg.read_field).word
+        word = SepEfuseImage.field(cfg.read_field).word + cfg.read_word
         shadow = shadow_word(self, word)
         if shadow != cfg.read_pattern:
             close_graded_window(self.logger)
@@ -486,9 +498,15 @@ class sep_locked_field_access_irq_path_test(sep_base_test):
         tag = self._tag(run, 1)
         set_ef_hold_tag(tag, self.logger)
         un_wr, un_irq = await self._access_watching(
-            drv, cfg.unlocked_field, write=True, wdata=cfg.unlocked_write
+            drv,
+            cfg.unlocked_field,
+            write=True,
+            wdata=cfg.unlocked_write,
+            word_idx=cfg.unlocked_word,
         )
-        un_rd, un_rd_irq = await self._access_watching(drv, cfg.unlocked_field)
+        un_rd, un_rd_irq = await self._access_watching(
+            drv, cfg.unlocked_field, word_idx=cfg.unlocked_word
+        )
         low_after = await self._irq_low()
         self._grade(
             "UNLOCKED",
@@ -523,11 +541,11 @@ class sep_locked_field_access_irq_path_test(sep_base_test):
         CHK-LF-IRQ-DEASSERT grades the pulse of the locked write: one high
         clock edge in its watched window, low at the edge after the window,
         and no high clock edge during the read after it. CHK-LOCK-WR-RESP grades the BRESP of the locked
-        write as SLVERR (otp_fuse_controller.adoc:112-115).
+        write as SLVERR (otp_fuse_controller.adoc:117-120).
         """
         tag = self._tag(run, 2)
         set_ef_hold_tag(tag, self.logger)
-        pre, pre_irq = await self._access_watching(drv, cfg.write_field)
+        pre, pre_irq = await self._access_watching(drv, cfg.write_field, word_idx=cfg.write_word)
         self._grade(
             "WRITE-LOCK",
             pre.resp_ok and pre.rdata == cfg.write_pattern and not pre_irq,
@@ -546,11 +564,16 @@ class sep_locked_field_access_irq_path_test(sep_base_test):
         set_ef_hold_tag(tag, self.logger)
         mark = vec.mark()
         wr, wr_irq = await self._access_watching(
-            drv, cfg.write_field, write=True, wdata=cfg.write_pattern ^ 0xFFFF_FFFF, locked=True
+            drv,
+            cfg.write_field,
+            write=True,
+            wdata=cfg.write_pattern ^ 0xFFFF_FFFF,
+            word_idx=cfg.write_word,
+            locked=True,
         )
         wr_low = await self._irq_low()
         set_ef_hold_tag(0, self.logger)
-        post, post_irq = await self._access_watching(drv, cfg.write_field)
+        post, post_irq = await self._access_watching(drv, cfg.write_field, word_idx=cfg.write_word)
         self._check_pulse(run, "write_lock", wr_irq, wr_low, post_irq)
         self._grade(
             "WRITE-LOCK",
@@ -584,7 +607,7 @@ class sep_locked_field_access_irq_path_test(sep_base_test):
     ) -> None:
         """CHK-READ-LOCK: [33] during the locked read, RRESP SLVERR and data ``0xBADCAB1E``.
 
-        otp_fuse_controller.adoc:112-115 states the response and the data. The
+        otp_fuse_controller.adoc:117-120 states the response and the data. The
         data also differs from the stored value, the sensed shadow word of the
         read-locked spare (CTRL-READ-STAGED). The staged pattern never equals
         ``DENY_DATA_MARKER`` (env/sep_locked_field_irq.py), so both data
@@ -595,7 +618,9 @@ class sep_locked_field_access_irq_path_test(sep_base_test):
         tag = self._tag(run, 4)
         set_ef_hold_tag(tag, self.logger)
         mark = vec.mark()
-        rd, rd_irq = await self._access_watching(drv, cfg.read_field, locked=True)
+        rd, rd_irq = await self._access_watching(
+            drv, cfg.read_field, word_idx=cfg.read_word, locked=True
+        )
         rd_low = await self._irq_low()
         set_ef_hold_tag(0, self.logger)
         self._check_pulse(run, "read_lock", rd_irq, rd_low)

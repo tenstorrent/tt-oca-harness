@@ -3,7 +3,7 @@
 """Used bits of eight narrow fuse registers at drawn edge values; no shadow word holds the JTAG ID.
 
 The used-bit ranges of ``LC_STATE``, ``SBOOT_DIS``, ``TRANSIENT_RMA_EN``,
-``CHIPLET_PUBK_REVOKE``, ``STATUS_RPT``, ``SYSCLK_FREQ_MHZ``, ``REQUIRED_SIGNERS`` and
+``PUBK_REVOKE``, ``STATUS_RPT``, ``SYSCLK_FREQ_MHZ``, ``REQUIRED_SIGNERS`` and
 ``REQUIRED_ALGS`` read back as staged, at edge values that the seed draws. ``ROM_CTL``
 has no used bit and is not graded here. A drawn non-zero ``jtag_id_i[31:1]`` enters no shadow word: the JTAG ID is
 not in the fuse map and is a top-level port.
@@ -19,25 +19,30 @@ pair, adjacent-equal redraws); the same plan gives the drawn ``jtag_id_i``. The 
 of ``SBOOT_DIS``, ``TRANSIENT_RMA_EN``, ``STATUS_RPT``, ``REQUIRED_SIGNERS`` and
 ``REQUIRED_ALGS`` hold a reach marker in the RDL reserved field, distinct per
 register (``FIELD_LAYOUT_REACH``), so their used value 0 is read from that word. The RDL
-reserved field of ``LC_STATE`` and the unassigned lock slots 41-47 of ``LOCKS_SPARE``
+reserved field of ``LC_STATE`` and the unassigned lock slots 43-47 of ``LOCKS_SPARE``
 are all ones (``FIELD_LAYOUT_RSVD_ONES``). The leaf makes no program, no shadow write and
 no lock write; it makes one cold reset, which senses the unchanged bank again.
 
 The offset table comes from the RDL-generated register header (``SEP_EFUSE_MAP_*_REG_OFFSET``
 of ``regs/gen/py/sep_reg.py``, through ``SepEfuseImage``) and the widths from the
 register sizes of the same generated header (``regs/gen/py/sep_reg.py``); a table that
-does not tile words 0 to 255 with 43 registers logs ``CTRL-MISSING TABLE-TILE`` and
+does not tile words 0 to 255 with 46 registers logs ``CTRL-MISSING TABLE-TILE`` and
 fails the leaf before any DUT access (``SETUP FAIL reason=table_tile``); a table that
 tiles them logs ``CTRL-TABLE-TILE`` before the first DUT access. The used-bit masks come from the RDL field masks
 (``field_used_masks`` of ``env/sep_efuse_plan.py``).
 
 Checkers:
   CHK-FIELD-USED  the used bits of each graded narrow register equal the staged value
-                  in a 32-bit read at its table offset; reserved bits are logged.
-                  Reach control: the same read of each marked word returns its
-                  own marker as its whole reserved field, once per marked word
-                  (``CTRL-REACH``). A used value 0 of ``CHIPLET_PUBK_REVOKE``,
-                  which has no marker, proves only that no used bit reads 1.
+                  in a read of each of its words at its table offset (both words of
+                  the 64-bit ``REQUIRED_SIGNERS`` and ``REQUIRED_ALGS``, whose draws
+                  cover every used bit); reserved bits are logged.
+                  Reach control on the same reads (``CTRL-REACH``): the word that
+                  holds each marker returns the marker as the whole reserved field
+                  of that word, and every other graded word of a marked register
+                  (word 0 of ``REQUIRED_SIGNERS`` and ``REQUIRED_ALGS``, which the
+                  plan stages non-zero) is non-zero, equal to no other staged word,
+                  and reads back whole. A used value 0 of ``PUBK_REVOKE``, which has
+                  no marker, proves only that no used bit reads 1.
   CHK-JTAGID      no sensed shadow word (probe and frontdoor) equals a 32-bit form of
                   the drawn ID; the same compare finds all 256 probe words equal to
                   the staged words, and all 256 frontdoor reads answer OKAY with the
@@ -56,7 +61,7 @@ Checkers:
                   ``sep_fuse_sense_done_o`` reads 0, so the re-sensed words come
                   from a new sense and not from a kept shadow word.
 
-Log-only: the word-by-word compare of the 43 registers (``INFO-FIELD LOG``).
+Log-only: the word-by-word compare of the 46 registers (``INFO-FIELD LOG``).
 """
 
 from __future__ import annotations
@@ -84,7 +89,7 @@ from sep_reg_meta import iter_register_fields, sep_reg
 
 TEST = T_FIELD_LAYOUT
 
-_N_REGS = 43
+_N_REGS = 46
 _N_WORDS = 256
 _WORD = 0xFFFF_FFFF
 
@@ -92,14 +97,14 @@ _GRADED = (
     "LC_STATE",
     "SBOOT_DIS",
     "TRANSIENT_RMA_EN",
-    "CHIPLET_PUBK_REVOKE",
+    "PUBK_REVOKE",
     "STATUS_RPT",
     "SYSCLK_FREQ_MHZ",
     "REQUIRED_SIGNERS",
     "REQUIRED_ALGS",
 )
-# Used-bit masks of the 32-bit registers, from the RDL field masks (contract step 6).
-_USED_MASK = {n: field_used_masks(n)[0] for n in ("LOCKS_SPARE", *_GRADED)}
+# Per-word used-bit masks, from the RDL field masks (contract step 6).
+_USED_MASKS = {n: field_used_masks(n) for n in ("LOCKS_SPARE", *_GRADED)}
 
 
 def offset_table() -> list[tuple[str, int, int]]:
@@ -116,7 +121,7 @@ def offset_table() -> list[tuple[str, int, int]]:
 
 
 def table_tiles(table: list[tuple[str, int, int]]) -> bool:
-    """43 rows that cover words 0..255 with no gap and no overlap."""
+    """46 rows that cover words 0..255 with no gap and no overlap."""
     if len(table) != _N_REGS:
         return False
     nxt = 0
@@ -199,7 +204,7 @@ class sep_efuse_field_layout_rand_test(sep_base_test):
                 fd_words[off // 4 + k] = v
                 fd_ok[off // 4 + k] = ok
             exp = staged[off // 4 : off // 4 + nw]
-            mask = _USED_MASK.get(name, _WORD) if nw == 1 else (1 << (32 * nw)) - 1
+            mask = _USED_MASKS.get(name, [_WORD])[0] if nw == 1 else (1 << (32 * nw)) - 1
             if name in SECRET_FIELDS or name in DIGEST_FIELDS:
                 vals = {"exp_sha": word_digest(exp), "got_sha": word_digest(got)}
             else:
@@ -212,45 +217,66 @@ class sep_efuse_field_layout_rand_test(sep_base_test):
             )
         hook = self._hook_ok(self._port(), "field_reads") and hook
 
-        # Step 7: the eight graded narrow registers, one 32-bit read each.
+        # Step 7: the eight graded narrow registers, one 32-bit read per word.
         offs = {n: off for n, off, _nw in table}
         open_graded_window(TEST, self.logger)
         n_lines = 0
         n_reach = 0
         for name in _GRADED:
             off = offs[name]
-            mask = _USED_MASK[name]
-            got, ok = await self._rd(SHADOW_BASE + off)
-            exp = staged[off // 4] & mask
+            masks = _USED_MASKS[name]
+            w0 = off // 4
+            reads = [await self._rd(SHADOW_BASE + off + 4 * k) for k in range(len(masks))]
+            got = [v for v, _ok in reads]
+            ok = all(r_ok for _v, r_ok in reads)
+            mask = _words_int(masks)
+            exp = _words_int(staged[w0 : w0 + len(masks)]) & mask
+            got_int = _words_int(got)
             if name == "LC_STATE":
                 cls = "TEST_DEV"
             elif name == "TRANSIENT_RMA_EN":
-                cls = f"v{staged[off // 4] & mask}"
+                cls = f"v{staged[w0] & masks[0]}"
             else:
                 c = classes[name]
                 cls = ".".join(str(x) for x in c) if isinstance(c, (tuple, list)) else str(c)
             self.chk.ok(
                 "FIELD-USED",
-                ok and (got & mask) == exp,
+                ok and (got_int & mask) == exp,
                 field=name,
                 **{"class": cls},
+                words=len(masks),
                 used_mask=f"0x{mask:x}",
                 exp=f"0x{exp:x}",
-                got=f"0x{got & mask:x}",
-                rsvd_got=f"0x{got & ~mask & _WORD:x}",
+                got=f"0x{got_int & mask:x}",
+                rsvd_got=f"0x{got_int & ~mask:x}",
                 resp_ok=int(ok),
             )
             n_lines += 1
             if name in FIELD_LAYOUT_REACH:
-                marker = FIELD_LAYOUT_REACH[name]
-                field = FIELD_LAYOUT_REACH_FIELD[name]
+                w = (FIELD_LAYOUT_REACH[name].bit_length() - 1) // 32
+                marker = FIELD_LAYOUT_REACH[name] >> (32 * w)
+                field = (FIELD_LAYOUT_REACH_FIELD[name] >> (32 * w)) & _WORD
+                # Every other word of the register is anchored by its own staged value:
+                # non-zero and held by no other word of the image, read back whole.
+                others = [k for k in range(len(masks)) if k != w]
+                anchored = all(
+                    staged[w0 + k] != 0
+                    and staged.count(staged[w0 + k]) == 1
+                    and got[k] == staged[w0 + k]
+                    for k in others
+                )
                 self.chk.ctrl(
                     "REACH",
-                    ok and (got & field) == marker,
+                    ok and (got[w] & field) == marker and anchored,
                     field=name,
+                    word=w,
                     marker=f"0x{marker:08x}",
                     rsvd_mask=f"0x{field:08x}",
-                    got=f"0x{got:08x}",
+                    got=f"0x{got[w]:08x}",
+                    anchor_words=",".join(
+                        f"{k}:0x{got[k]:08x}/0x{staged[w0 + k]:08x}" for k in others
+                    )
+                    or "none",
                 )
                 n_reach += 1
         close_graded_window(self.logger)

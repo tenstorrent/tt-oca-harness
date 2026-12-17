@@ -788,6 +788,12 @@ The `SCALED_COUNT` register is compared to the `CMP` register to determine if
 the WDT has expired. If `SCALED_COUNT >= CMP`, a watchdog timer interrupt is
 raised.
 
+`SCALED_COUNT` and `CMP` are 16 bits wide. `SCALED_COUNT` is the low 16 bits
+of the shifted count, so it wraps to 0 every 2^16+wdogscale^ counts, and
+`SCALED_COUNT >= CMP` stops holding once `COUNT` passes that point. Feed the
+watchdog, or set `wdogzerocmp`, before `COUNT` reaches 2^16+wdogscale^. With
+`wdogzerocmp` set, `COUNT` returns to 0 at the compare and does not wrap.
+
 Every register write (with the exception of `KEY`) requires unlocking by writing
 the value `0x51F15E` to the `KEY` register. The WDT automatically locks after
 one register write after unlocking.
@@ -887,6 +893,10 @@ void wdt_configure(void) {
     // = 500000 cycles. Use a divisor of 8
     // (wdogscale = 3) so that the compare
     // value fits in `CMP`, which is 16-bits.
+    // The scaled count wraps at 2^19 = 524288
+    // cycles, so the compare holds for 24288
+    // cycles; `wdogrsten` latches the reset
+    // request on the first of them.
     uint32_t wdogscale = 3;
     uint16_t compare = (uint16_t)(500000 >> wdogscale);
     uint32_t ctrl = wdogscale | WDT_CTRL_WDOGRSTEN | WDT_CTRL_WDOGENALWAYS;
@@ -1814,6 +1824,12 @@ that exceeds its timeout, sets only the command's status bit. A program or read
 issued while its enable is 0, or a program with `efuse_data` 0, also sets only
 the status bit.
 
+A timeout ends the wait of the controller, not the command in the eFuse macro
+interface. The command can still complete there, so after a program timeout
+read the bit back before treating it as unprogrammed. A later command waits
+until the interface is idle again. If later commands also time out, the
+interface is not responding, and only a reset recovers it.
+
 [[smc-efuse-program-sequence]]
 ===== Program Sequence
 
@@ -1996,6 +2012,9 @@ To run a transfer:
   record the returned transfer ID. The read completes at once; the command then
   waits for room in the request FIFO. A read made while the previous command is
   still waiting submits nothing and returns that command's ID.
+  The request FIFO holds four commands, counting the one still issuing rows,
+  so readiness falls once three commands wait behind a command whose rows are
+  stalled.
 . Track retirement with `DONE_0`. While every command submitted since reset
   has retired once, the returned ID is the value `DONE_0` reaches when that
   command retires. With a single outstanding command, wait for its ID; with
@@ -2003,8 +2022,11 @@ To run a transfer:
   leave an equality test on an earlier ID waiting forever. IDs start at 2
   (`DONE_0` resets to 1) and wrap as `DONE_0` does, so comparisons must be
   wrap-aware. A zero-length command with N repetitions leaves `DONE_0` N - 1
-  counts ahead of the returned IDs from then on; count retirements instead of
-  comparing IDs once one has been submitted.
+  counts ahead of the returned IDs from then on, and a command with
+  `ENABLED_ND` non-zero and zero repetitions can retire before earlier
+  commands, so `DONE_0` can reach an earlier command's ID before that command
+  retires. Once either has been submitted, count retirements instead of
+  comparing IDs.
 . Apply the platform's completion-ordering and cache rules before consuming the
   destination. Treat a timeout as a recovery decision: there is no abort
   register.
@@ -2014,6 +2036,17 @@ completion. `STATUS_0[8]` falls when the backend accepts the last row, which
 can be before the command retires. The DMA interrupt (PLIC ID 323) is a pulse on the falling edge of
 the engine's busy state, not one interrupt per transfer; use it as a hint to
 poll `DONE_0`.
+
+Commands run and retire in submission order, and their rows never
+interleave; a command with `ENABLED_ND` non-zero and zero repetitions retires
+as soon as it reaches the head of the queue, possibly before earlier commands.
+Submission order does not order
+a later command's reads after an earlier command's writes, so before copying
+data that an earlier command writes, wait for that command to retire. Where
+the destination rows of a 2D copy overlap, including with a `DST_STRIDE` of
+0, the later row's bytes remain. A read beat answered with an AXI error is
+still written to the destination with the data the responder returned, and
+no DMA register reports it.
 
 .DMA example C definitions.
 [source,sourceCode,c]
