@@ -23,7 +23,10 @@ each C-DONE, C-EQ and C-BELOW; copy at width 4, C-EQ, with a fixed destination
 and with a wrapping destination; copy at width 4, C-DONE, with
 HARDWARE_HANDSHAKE_ENABLE=1 at the later start and the SPI trigger held high
 (SPI CONTROL.TX_WATERMARK 1 with an empty TX FIFO, ``hw/sys/sep/doc/spi.adoc``,
-DMA Trigger); SHA-256, SHA-384 and SHA-512 at width 4, each C-DONE and C-EQ.
+DMA Trigger); the same with the trigger low at the GO write, raised ``HS_WAIT``
+clocks later; SHA-256, SHA-384 and SHA-512 at width 4, each C-DONE and C-EQ.
+After the later start of a C-EQ hash leg, TOTAL_DATA_SIZE is written back to the
+whole message and GO is written alone, so the second chunk completes the hash.
 
 A later start that has neither ended (BUSY=0) nor raised ERROR ``END_BOUND``
 clocks after its GO write is logged ``hung=1`` and fails its check; the leaf
@@ -46,7 +49,21 @@ guard words equal to their image before the GO.
   CHK-DMA-NBL-COPY  the copy legs.
   CHK-DMA-NBL-HASH  the SHA-2 legs; also SHA2_DIGEST_VALID and every used
                     SHA2_DIGEST word equal to their values before the GO.
-  CHK-DMA-NBL-HS    the handshake leg; also the trigger reads 1 at the GO write.
+  CHK-DMA-NBL-HASH-CONT  each C-EQ hash leg, after the later start: the
+                    continuation with the whole TOTAL_DATA_SIZE ends with DONE=1,
+                    ERROR=0, ERROR_CODE=0, SHA2_DIGEST_VALID=1, one write per beat
+                    of the second chunk and every SHA2_DIGEST word equal to the
+                    ``hashlib`` digest of the whole message, so a word passed to
+                    the SHA engine by the refused start changes the digest
+                    (``dma.adoc``, ``[[sep-dma-start-capture]]``: the OPCODE of
+                    the first start holds for the later chunks).
+  CHK-DMA-NBL-HS    the handshake leg with the trigger high; also the trigger
+                    reads 1 at the GO write.
+  CHK-DMA-NBL-HS-WAIT  the handshake leg with the trigger low at the GO write:
+                    for ``HS_WAIT`` clocks after the GO write, STATUS.ERROR,
+                    STATUS.DONE and ERROR_CODE read 0, the tap shows no AR, no
+                    AW and no ERROR rise, and the trigger stays 0; after the
+                    trigger rises, the checks of CHK-DMA-NBL-COPY.
   CHK-DMA-NBL-ZERO  the zero-fill leg.
 
 Controls (``CTRL ... PASS``, else ``CTRL-MISSING``, which fails the leaf): the
@@ -125,6 +142,7 @@ BELOW = 4  # C-BELOW: TOTAL_DATA_SIZE this many bytes below the bytes moved
 END_BOUND = 20_000  # clocks from the later GO write before a start counts as hung
 POLL = 400  # STATUS reads per bounded wait
 TRIGGER_BOUND = 200  # clocks for the SPI trigger to rise
+HS_WAIT = 500  # clocks a handshake start waits with the trigger low before it is raised
 TAIL = 50  # clocks after the end before the tap window closes
 GUARD = 16  # sentinel bytes on each side of a destination
 SENT = 0xA5C3_5A3C  # sentinel word
@@ -142,6 +160,7 @@ class Leg:
     dst_inc: bool = True
     dst_wrap: bool = False
     hs: bool = False
+    hs_wait: bool = False  # trigger low at the GO write, raised HS_WAIT clocks later
 
     @property
     def is_hash(self) -> bool:
@@ -153,6 +172,8 @@ class Leg:
 
     @property
     def check(self) -> str:
+        if self.hs_wait:
+            return "CHK-DMA-NBL-HS-WAIT"
         if self.hs:
             return "CHK-DMA-NBL-HS"
         if self.is_hash:
@@ -170,13 +191,22 @@ LEGS: tuple[Leg, ...] = (
     Leg("COPY-W4-C-EQ-FIXED", OP_COPY, 2, "C-EQ", dst_inc=False),
     Leg("COPY-W4-C-EQ-WRAP", OP_COPY, 2, "C-EQ", dst_wrap=True),
     Leg("COPY-W4-C-DONE-HS", OP_COPY, 2, "C-DONE", hs=True),
+    Leg("COPY-W4-C-DONE-HS-WAIT", OP_COPY, 2, "C-DONE", hs=True, hs_wait=True),
     *(
         Leg(f"{HASHES[op][0]}-W4-{case}", op, 2, case)
         for op in (OP_SHA256, OP_SHA384, OP_SHA512)
         for case in ("C-DONE", "C-EQ")
     ),
 )
-CHECKS = ("CHK-DMA-NBL-COPY", "CHK-DMA-NBL-HASH", "CHK-DMA-NBL-HS", "CHK-DMA-NBL-ZERO")
+CHECKS = (
+    "CHK-DMA-NBL-COPY",
+    "CHK-DMA-NBL-HASH",
+    "CHK-DMA-NBL-HASH-CONT",
+    "CHK-DMA-NBL-HS",
+    "CHK-DMA-NBL-HS-WAIT",
+    "CHK-DMA-NBL-ZERO",
+)
+CONT_LEGS = sum(1 for leg in LEGS if leg.is_hash and leg.case == "C-EQ")
 
 
 def src_bytes(n: int) -> bytes:
@@ -275,8 +305,9 @@ class sep_dma_no_bytes_left_start_test(sep_base_test):
             close_graded_window(self.logger)
             for w in (self.tap, self.trigger):
                 await w.stop()
-        if len(self.graded) != len(LEGS):
-            self._ctrl("graded-count", False, f"graded={len(self.graded)} expect={len(LEGS)}")
+        expect = len(LEGS) + CONT_LEGS
+        if len(self.graded) != expect:
+            self._ctrl("graded-count", False, f"graded={len(self.graded)} expect={expect}")
         fails = sorted(set(self.failed))
         line = f"RESULT {TEST} seed={self.seed} graded={len(self.graded)} failed={','.join(fails)}"
         if fails:
@@ -352,12 +383,18 @@ class sep_dma_no_bytes_left_start_test(sep_base_test):
         spi_ctrl = None
         if leg.hs:
             spi_ctrl = await ops.rd(SPI_CONTROL)
-            await ops.wr(SPI_CONTROL, (spi_ctrl & ~SPI_TX_WM) | (1 << SPI_TX_WM_LSB))
-            await ops.wr(HANDSHAKE_INTR_ENABLE, HS_TRIGGER0)
-            try:
-                await self.trigger.wait_level(1, TRIGGER_BOUND)
-            except AssertionError:
-                self._ctrl(f"{leg.name}.trigger", False, f"no rise within {TRIGGER_BOUND} clocks")
+            if leg.hs_wait:
+                await ops.wr(HANDSHAKE_INTR_ENABLE, HS_TRIGGER0)
+                await ClockCycles(cocotb.top.clk_i, TRIGGER_BOUND)
+                low = self.trigger.level()
+                self._ctrl(
+                    f"{leg.name}.trigger_low",
+                    low == 0,
+                    f"trigger={low} {TRIGGER_BOUND} clocks after the unmask "
+                    f"spi_control=0x{spi_ctrl:08x}",
+                )
+            else:
+                await self._raise_trigger(leg, spi_ctrl)
 
         await ops.clean_state()
         pre = await ops.read_status()
@@ -371,6 +408,30 @@ class sep_dma_no_bytes_left_start_test(sep_base_test):
         start_clk = self.tap.clk
         trig = self.trigger.level()
         await ops.wr(CONTROL, control_word(opcode=leg.opcode, hs=int(leg.hs), initial=0, go=1))
+        wait_ok = True
+        wait_line = ""
+        if leg.hs_wait:
+            await ClockCycles(cocotb.top.clk_i, HS_WAIT)
+            st_w = await ops.read_status()
+            ec_w = await self._ec()
+            ev_w = self.tap.since(m)
+            low = self.trigger.level()
+            wait_ok = (
+                not st_w.error
+                and not st_w.done
+                and ec_w == 0
+                and not ev_w.ar
+                and not ev_w.aw
+                and not ev_w.rises("error")
+                and low == 0
+            )
+            wait_line = (
+                f" wait_clocks={HS_WAIT} wait_{st_w.fmt()} wait_error_code=0x{ec_w:x}"
+                f" wait_ar={len(ev_w.ar)} wait_aw={len(ev_w.aw)}"
+                f" wait_error_rises={len(ev_w.rises('error'))} trigger_after_wait={low}"
+            )
+            await self._raise_trigger(leg, spi_ctrl)
+            start_clk = self.tap.clk
         st, hung = await self._wait_end(start_clk)
         ec = await self._ec()
         digest_after = await ops.read_digest(n_digest) if n_digest else []
@@ -400,7 +461,9 @@ class sep_dma_no_bytes_left_start_test(sep_base_test):
                 f" digest_valid_before={pre.digest_valid} digest_valid_after={st.digest_valid}"
                 f" digest_unchanged={int(digest_after == digest_before)}"
             )
-        if leg.hs:
+        if leg.hs_wait:
+            ok = ok and trig == 0 and wait_ok
+        elif leg.hs:
             ok = ok and trig == 1
         self._check(
             leg.check,
@@ -409,13 +472,71 @@ class sep_dma_no_bytes_left_start_test(sep_base_test):
             f"dst_inc={int(leg.dst_inc)} dst_wrap={int(leg.dst_wrap)} hs={int(leg.hs)} "
             f"trigger_at_go={trig} hung={hung} {st.fmt()} error_code=0x{ec:x} "
             f"expect_error_code=0x{SIZE_ERR:x} {self._beats(ev)} words_changed={changed} "
-            f"src_addr_lo=0x{src_lo:08x} dst_addr_lo=0x{dst_lo:08x}{digest}{abort}",
+            f"src_addr_lo=0x{src_lo:08x} dst_addr_lo=0x{dst_lo:08x}{digest}{wait_line}{abort}",
         )
+        if leg.is_hash and leg.case == "C-EQ":
+            await self._continue_hash(leg, data, lo, nwords, hung)
 
         if spi_ctrl is not None:
             await ops.wr(HANDSHAKE_INTR_ENABLE, HS_RESET)
             await ops.wr(SPI_CONTROL, spi_ctrl)
         await self._idle()
+
+    async def _raise_trigger(self, leg: Leg, spi_ctrl: int) -> None:
+        """Hold the SPI trigger high: TX_WATERMARK 1 with an empty TX FIFO."""
+        ops = self.ops
+        await ops.wr(SPI_CONTROL, (spi_ctrl & ~SPI_TX_WM) | (1 << SPI_TX_WM_LSB))
+        if not leg.hs_wait:
+            await ops.wr(HANDSHAKE_INTR_ENABLE, HS_TRIGGER0)
+        try:
+            await self.trigger.wait_level(1, TRIGGER_BOUND)
+        except AssertionError:
+            self._ctrl(f"{leg.name}.trigger", False, f"no rise within {TRIGGER_BOUND} clocks")
+
+    async def _continue_hash(self, leg: Leg, data: bytes, lo: int, nwords: int, hung: int) -> None:
+        """CHK-DMA-NBL-HASH-CONT: the second chunk, after the refused start, completes the hash."""
+        ops = self.ops
+        total = leg.total
+        chunk = total // 2
+        line = f"leg={leg.name} opcode={leg.opcode} total={total}"
+        if hung:
+            self._check("CHK-DMA-NBL-HASH-CONT", False, f"{line} skipped=refused_start_hung")
+            return
+        await ops.clean_state()
+        await ops.wr(TOTAL_DATA_SIZE, total)
+        total_rb = await ops.rd(TOTAL_DATA_SIZE)
+        self._ctrl(f"{leg.name}.cont_total", total_rb == total, f"total_readback={total_rb}")
+        m = self.tap.mark()
+        await ops.go(opcode=leg.opcode, initial=0)
+        try:
+            res = await ops.run_to_done(chunk, max_go=1)
+            st = res.status
+        except AssertionError as exc:
+            st = await ops.read_status()
+            self._check("CHK-DMA-NBL-HASH-CONT", False, f"{line} no_done ({exc}) {st.fmt()}")
+            return
+        ec = await self._ec()
+        ev = self.tap.since(m)
+        digest = await ops.read_digest(HASHES[leg.opcode][2])
+        gold = golden_digest(leg.opcode, data[:total])
+        img = await self.mem.read(lo, nwords)
+        exp = [SENT] * (GUARD // 4) + to_words(data[:total]) + [SENT] * (GUARD // 4)
+        ok = (
+            bool(st.done)
+            and not st.error
+            and ec == 0
+            and bool(st.digest_valid)
+            and len(ev.aw) == chunk // 4
+            and img == exp
+            and digest == gold
+        )
+        self._check(
+            "CHK-DMA-NBL-HASH-CONT",
+            ok,
+            f"{line} {st.fmt()} error_code=0x{ec:x} writes={len(ev.aw)} expect={chunk // 4} "
+            f"image_ok={int(img == exp)} digest_ok={int(digest == gold)} "
+            f"digest={','.join(f'0x{x:08x}' for x in digest)}",
+        )
 
     # ---- hung start: ABORT and a recovery transfer ------------------------
     async def _abort_and_recover(self, leg: Leg) -> str:

@@ -1736,13 +1736,13 @@ The bytes a rejected TCM fill targets, the low two bytes of the partial word inc
 
 *Source Module*: `sep_dma_no_bytes_left_start_test`
 
-*BFM / Model*: ocah_axi_vip register frontdoor over `s_axi` (also for every SRAM image); Python `hashlib` for the digest of each completed hash. Approved probe: `spi_lsio_trigger_probe_o`. Observation taps: `dma_axi_req_probe_o` and `dma_status_probe_o` (AR and AW address, AxLEN and AxSIZE, and the WSTRB of each write). No inject.
+*BFM / Model*: ocah_axi_vip register frontdoor over `s_axi` (also for every SRAM image); Python `hashlib` for the digest of each completed hash, the continuations included. Approved probe: `spi_lsio_trigger_probe_o`. Observation taps: `dma_axi_req_probe_o` and `dma_status_probe_o` (AR and AW address, AxLEN and AxSIZE, and the WSTRB of each write). No inject.
 
 *Randomization*: None. Directed.
 
 *Objective*: A start with no bytes left, a later-chunk start (GO=1 with INITIAL_TRANSFER=0) made once the bytes already moved reach TOTAL_DATA_SIZE, ends in `ERROR_CODE.SIZE_ERROR` without a read of the source or a write of the destination, whatever the OPCODE; a hashing opcode passes no data to the SHA engine, and `STATUS.SHA2_DIGEST_VALID` and the digest keep their values; with HARDWARE_HANDSHAKE_ENABLE set, the error comes when the first trigger arrives (`hw/sys/sep/doc/dma.adoc`, `[[sep-dma-no-bytes-left]]`).
 
-*Test Coverage*: 19 legs, in this order: the zero fill at width 4 after DONE; the copy at widths 4, 2 and 1, each after DONE (C-DONE), with TOTAL_DATA_SIZE cut to the bytes moved after chunk 1 (C-EQ) and cut 4 bytes below them (C-BELOW); the copy at width 4, C-EQ, with a fixed destination (INCREMENT=0) and with a wrapping destination; the copy at width 4, C-DONE, with HARDWARE_HANDSHAKE_ENABLE=1 at the later start; SHA-256, SHA-384 and SHA-512 at width 4, each C-DONE and C-EQ. No functional coverage cell; the leaf closes the graded window.
+*Test Coverage*: 20 legs, in this order: the zero fill at width 4 after DONE; the copy at widths 4, 2 and 1, each after DONE (C-DONE), with TOTAL_DATA_SIZE cut to the bytes moved after chunk 1 (C-EQ) and cut 4 bytes below them (C-BELOW); the copy at width 4, C-EQ, with a fixed destination (INCREMENT=0) and with a wrapping destination; the copy at width 4, C-DONE, with HARDWARE_HANDSHAKE_ENABLE=1 at the later start, once with the trigger high at the GO write and once with it low and raised 500 clocks later; SHA-256, SHA-384 and SHA-512 at width 4, each C-DONE and C-EQ, and after each C-EQ hash leg a continuation that completes the hash. No functional coverage cell; the leaf closes the graded window.
 
 *Test Procedure*:
 
@@ -1750,8 +1750,9 @@ The bytes a rejected TCM fill targets, the low two bytes of the partial word inc
 . Write ADDR_SPACE_ID = 0x77, both ADDR_HI registers = 0 and INTR_ENABLE = 0, and set the range to the SEP SRAM.
 . Per leg: write the source pattern and sentinel words with no zero byte around the destination (16 bytes on each side). Program a two-chunk transfer of 16 bytes (copy and fill) or 32 bytes (hash) and write GO with INITIAL_TRANSFER=1.
 . C-DONE: run to DONE (control). C-EQ and C-BELOW: run chunk 1 to CHUNK_DONE (control), write TOTAL_DATA_SIZE to the bytes moved or 4 bytes below them, and read it back (control).
-. Handshake leg: hold the SPI trigger high (SPI CONTROL.TX_WATERMARK 1 with an empty TX FIFO, `spi.adoc`, DMA Trigger) and unmask trigger 0 in HANDSHAKE_INTR_ENABLE (control: the trigger rises).
-. Clear the DMA state and read STATUS (control: BUSY=0). Read the destination with its guards and, for a hash, the digest. Write CONTROL with the leg's OPCODE, INITIAL_TRANSFER=0 and GO=1, and no other register write. Read STATUS until BUSY=0, ERROR or ABORTED, bounded at 20000 clocks; read ERROR_CODE and the digest, wait 50 clocks, then read the destination with its guards (CHK-DMA-NBL-*). A start still busy at the bound is logged `hung=1`, aborted with CONTROL.ABORT and read until ABORTED, and a recovery transfer of the same opcode with INITIAL_TRANSFER=1 runs before the next leg.
+. Handshake leg with the trigger high: hold the SPI trigger high (SPI CONTROL.TX_WATERMARK 1 with an empty TX FIFO, `spi.adoc`, DMA Trigger) and unmask trigger 0 in HANDSHAKE_INTR_ENABLE (control: the trigger rises). Handshake leg with the trigger low: unmask trigger 0 and leave the SPI watermarks at reset (control: the trigger reads 0 200 clocks later).
+. Clear the DMA state and read STATUS (control: BUSY=0). Read the destination with its guards and, for a hash, the digest. Write CONTROL with the leg's OPCODE, INITIAL_TRANSFER=0 and GO=1, and no other register write. Read STATUS until BUSY=0, ERROR or ABORTED, bounded at 20000 clocks; read ERROR_CODE and the digest, wait 50 clocks, then read the destination with its guards (CHK-DMA-NBL-*). In the handshake leg with the trigger low, wait 500 clocks after the GO write, read STATUS and ERROR_CODE, then raise the trigger as above and read STATUS from there. A start still busy at the bound is logged `hung=1`, aborted with CONTROL.ABORT and read until ABORTED, and a recovery transfer of the same opcode with INITIAL_TRANSFER=1 runs before the next leg.
+. C-EQ hash leg, after the later start: clear the DMA state, write TOTAL_DATA_SIZE back to 32 and read it back (control), write GO with INITIAL_TRANSFER=0 and run to DONE with no further GO (CHK-DMA-NBL-HASH-CONT).
 
 *Checkers*:
 
@@ -1762,13 +1763,17 @@ The bytes a rejected TCM fill targets, the low two bytes of the partial word inc
 |Per copy leg: the later start ends with `STATUS.error` = 1, `STATUS.done` = 0 and ERROR_CODE equal to SIZE_ERROR alone, the tap shows no AR and no AW from the GO write to 50 clocks after the end, and the destination with its guard words equals its image before the GO. A DUT that runs the start as a new chunk shows the beats, DONE or the written words. Controls: the transfer before it ends as programmed (DONE with every write and the source image, or CHUNK_DONE after chunk 1 with its writes), TOTAL_DATA_SIZE reads back as written, and BUSY reads 0 before the GO. Evidence: `CHK-DMA-NBL-COPY PASS seed=<n> leg=<leg> ... hung=0 ... error_code=0x<SIZE_ERROR> expect_error_code=0x<SIZE_ERROR> ar=[] aw=[] wstrb=[] words_changed=[]`.
 |CHK-DMA-NBL-HASH
 |Per hash leg: as CHK-DMA-NBL-COPY, and `STATUS.SHA2_DIGEST_VALID` and every SHA2_DIGEST word of the opcode read after the start equal their values before the GO. Control as CHK-DMA-NBL-COPY; after DONE, also the `hashlib` digest of the 32 bytes with SHA2_DIGEST_VALID = 1. Evidence: `CHK-DMA-NBL-HASH PASS ... digest_valid_before=<v> digest_valid_after=<v> digest_unchanged=1`.
+|CHK-DMA-NBL-HASH-CONT
+|Per C-EQ hash leg, after the later start: the second chunk, started with TOTAL_DATA_SIZE written back to 32 and GO alone, ends with `STATUS.done` = 1, `STATUS.error` = 0, ERROR_CODE = 0 and SHA2_DIGEST_VALID = 1, the tap shows one AW per word of the chunk, the destination holds the whole source image, and every SHA2_DIGEST word equals the `hashlib` digest of the 32 bytes (FIPS 180-4; the OPCODE of the first start holds for the later chunks, `dma.adoc`, `[[sep-dma-start-capture]]`). A word passed to the SHA engine by the refused start changes the digest. A refused start that hung fails this check. Evidence: `CHK-DMA-NBL-HASH-CONT PASS seed=<n> leg=<leg> ... done=1 error=0 ... digest_ok=1`.
 |CHK-DMA-NBL-HS
-|The handshake leg: as CHK-DMA-NBL-COPY, with the trigger at 1 at the GO write. Control: the trigger rises within 200 clocks of the unmask.
+|The handshake leg with the trigger high: as CHK-DMA-NBL-COPY, with the trigger at 1 at the GO write. Control: the trigger rises within 200 clocks of the unmask.
+|CHK-DMA-NBL-HS-WAIT
+|The handshake leg with the trigger low: the trigger reads 0 at the GO write; 500 clocks after it, `STATUS.error`, `STATUS.done` and ERROR_CODE read 0, the tap shows no AR, no AW and no ERROR rise, and the trigger still reads 0, so the start waits for the trigger; after the trigger rises, as CHK-DMA-NBL-COPY. A DUT that refuses the start before the trigger arrives fails. Control: the trigger rises within 200 clocks of the watermark write.
 |CHK-DMA-NBL-ZERO
 |The zero-fill leg: as CHK-DMA-NBL-COPY, after a fill whose last write ends at TOTAL_DATA_SIZE.
 |===
 
-*Pass Criteria*: Every leg is graded (19 graded checks), every named checker PASSes on every leg and every control holds (a control that does not hold fails with CTRL-MISSING). UVM_ERROR == 0.
+*Pass Criteria*: Every leg and every continuation is graded (23 graded checks), every named checker PASSes on every leg and every control holds (a control that does not hold fails with CTRL-MISSING). UVM_ERROR == 0.
 
 *Scope limit*: A start with bytes left, and the source and destination address registers after the start (logged), are not claimed. The handshake leg enables no `CLEAR_INTR_SRC` write, so the interrupt-clear writes that a handshake start can issue before the error are not claimed.
 
