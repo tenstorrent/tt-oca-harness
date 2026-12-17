@@ -31,8 +31,9 @@ if (POOL_STATUS, POOL_IRQ_CAUSE, POOL_POP) != (
     POOL_BASE + sym("ENTROPY_POOL_DATA_REG_OFFSET"),
 ):
     raise RuntimeError("entropy-pool RDL addresses do not match the EPOOL window")
-# DV-owned full bound of the pool arm loop and drain cap. No spec text states a
-# depth. Room and fullness are graded on STATUS.level and pool_edn_req_o.
+# Pool FIFO depth from hw/sys/sep/doc/trng.adoc:36-37 (a 32-entry FIFO). It
+# bounds the pool arm loop and the drain cap only; room and fullness are graded
+# on STATUS.level and pool_edn_req_o.
 FIFO_DEPTH = 32
 # DV-owned fill-stall poll ceiling in core cycles. Not a specification value;
 # the stall flag is the verdict, and this bound only names the wait.

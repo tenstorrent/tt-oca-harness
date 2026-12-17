@@ -414,7 +414,7 @@ args = ["+skip_fuse_sense", "+sep_ext_trng_axil_responder", "+sep_trng_errslv_as
 
 [[tests]]
 # Reserved rows of hw/sys/sep/doc/memory_map.adoc between block windows are refused. The
-# expectation is spec-derived; the crossbar decode table is a logged cross-check only.
+# expectation is spec-derived; a monitor DECERR count cross-checks the master's.
 name = "sep_axi_map_refuse_test"
 module = "system.sep_axi_map_refuse_test"
 seed = 1
