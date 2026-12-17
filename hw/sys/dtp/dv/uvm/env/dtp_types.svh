@@ -252,8 +252,14 @@ localparam int unsigned DtpDtmcsDmihardresetBit = 17;
 // capture or update that finds it complete: the request crosses into the
 // system clock domain and the response back through the bridge's two-phase
 // CDCs, three synchronizer stages each, at a system clock no slower than TCK,
-// with the simulation CDC delay on every crossing.
+// with the simulation CDC delay on every crossing. At a slower system clock
+// it takes the factor dtp_dmi_clock_scale gives.
 localparam int unsigned DtpDmiSettleTck = 24;
+// TCK cycles in Run-Test/Idle after every register access at a system clock
+// no slower than TCK: beyond DtpDmiSettleTck, so the next scan finds a DMI
+// operation complete. At a slower system clock it takes the factor
+// dtp_dmi_clock_scale gives.
+localparam int unsigned DtpDmiIdleTck = 64;
 // TCK cycles from the Update-DR of a DMI read or write in which every DMI
 // capture or update still finds it in progress, at any clock ratio: the
 // request leaves on the next TCK cycle, and the response then passes a
@@ -265,6 +271,17 @@ localparam int unsigned DtpDmiBusyTck = 6;
 // synchronizer. A DMI capture on one of them returns 0 and an update
 // or a dmireset does nothing.
 localparam int unsigned DtpJ2aResetSyncTck = 3;
+
+// The factor DtpDmiSettleTck and DtpDmiIdleTck take at a clock ratio. A DMI
+// operation spends a fixed number of cycles of each clock, which fit in
+// DtpDmiSettleTck TCK cycles while the system clock is no slower than TCK.
+// The factor is 1 there, and otherwise the TCK periods in one system clock
+// period, rounded up.
+function automatic int unsigned dtp_dmi_clock_scale(int unsigned tck_period_ns,
+                                                    int unsigned sys_clk_period_ns);
+  if (sys_clk_period_ns <= tck_period_ns) return 1;
+  return (sys_clk_period_ns + tck_period_ns - 1) / tck_period_ns;
+endfunction
 
 // The DMI register: address 40:34, data 33:2, op 1:0.
 typedef struct packed {
@@ -418,8 +435,13 @@ localparam string DtpJ2aDecodeCheckId = "CHK-J2A-DECODE";
 // across scans of other instructions and accesses on the other bridges.
 localparam string DtpJ2aIsolationCheckId = "CHK-J2A-ISOLATION";
 // A DMI operation in progress within DtpDmiBusyTck TCK cycles of its update
-// and complete from DtpDmiSettleTck cycles on, at every clock ratio.
+// and complete from the settle bound on, DtpDmiSettleTck times
+// dtp_dmi_clock_scale, at every clock ratio.
 localparam string DtpJ2aIdleCheckId = "CHK-J2A-IDLE";
+// A DMI operation and the bridge reset release with clk_i stopped: the busy
+// probes, the completion and recovery once clk_i runs, and the release of
+// each bridge's TCK side before its clk_i side.
+localparam string DtpJ2aClkStopCheckId = "CHK-J2A-CLK-STOP";
 // An access of a disabled bridge, ended by the error slave, and the registers
 // that stay live while the bridge is disabled.
 localparam string DtpJ2aDbgDisableCheckId = "CHK-J2A-DBG-DISABLE";

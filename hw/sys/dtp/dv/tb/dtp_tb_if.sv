@@ -26,6 +26,16 @@ interface dtp_tb_if;
   // cocotb on Verilator drives it with Clock().
   logic clk = 1'b0;
 
+  // While set, clk stays low: tb_top's generator skips every rising edge, and
+  // cocotb on Verilator stops its clock driver on a falling edge first. A
+  // framework sets it on a falling edge of clk, so no rising edge follows.
+  logic clk_stop = 1'b0;
+
+  // TCK period the JTAG master drives, set by the framework that sets
+  // clk_period_ns; the JTAG2AXI reference models scale their DMI settle bound
+  // by the ratio of the two periods.
+  int unsigned tck_period_ns = 0;
+
   // Driven by the TB (reset sequencing owned by the test/sequence).
   logic por_rst_n;
   logic sys_rst_n;
@@ -157,6 +167,18 @@ interface dtp_tb_if;
     dbg_disable_smc_otp_jtag2axi = d.smc_otp_jtag2axi;
     dbg_disable_sep_otp_jtag2axi = d.sep_otp_jtag2axi;
   endfunction
+
+  // Hold clk low from its next falling edge until resume_clk.
+  task automatic stop_clk();
+    @(negedge clk);
+    clk_stop = 1'b1;
+  endtask
+
+  // Run clk again at clk_period_ns: its first rising edge comes within half a
+  // period.
+  task automatic resume_clk();
+    clk_stop = 1'b0;
+  endtask
 
   // Runtime enable for the shared AXI protocol SVA checkers.
   logic axi_sva_en = 1'b1;

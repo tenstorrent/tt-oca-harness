@@ -289,10 +289,10 @@ static oca_result_t plat_decrypt_payload(const oca_decrypt_input_t *in,
 // that says whose, and it is the reason secure boot decides anything at all.
 //
 // Slot numbering is NOT this file's invention. public_key_select_classic and the
-// CHIPLET_PUBK_REVOKE bitmap index the same key entries -- the RDL says "each key
+// PUBK_REVOKE bitmap index the same key entries -- the RDL says "each key
 // entry maps to one bit here" -- so the two must agree bit for bit. If they did
 // not, revoking slot N and authorizing slot N would name different keys and
-// revocation would be decorative. The map, from CHIPLET_PUBK_REVOKE's own
+// revocation would be decorative. The map, from PUBK_REVOKE's own
 // description in sep_efuse_map.rdl:
 //
 //   [5:0]   ROM chiplet-creator classical keys (0,1 are the development keys)
@@ -311,11 +311,9 @@ static oca_result_t plat_decrypt_payload(const oca_decrypt_input_t *in,
 // a verifier that cannot check it.
 //
 // The fuse-bank addresses are the generated SEP_TOP_SEP_EFUSE_WRAP_SEP_EFUSE_MAP_* symbols.
-// The RDL's description text spans the full octets, [7:0] and [15:8]. This ROM
-// narrows each: the top two slots of both ROM octets are reserved, so the
-// classical band is [5:0] and the PQC band is [13:8]. The narrowing lives here
-// because the key model is defined by this file -- the fuse gives 32 bits and
-// the manifest gives a bitmap, and nothing but this code assigns them meaning.
+// The top two slots of both ROM octets are reserved, so the classical band is
+// [5:0] and the PQC band is [13:8]; the PUBK_REVOKE description in the RDL gives
+// the same bands, with [7:6] and [15:14] reserved. Both must change together.
 // A reserved slot is refused as reserved rather than as unprovisioned: the two
 // are different statements, one about the format and one about this part.
 #define OCA_KEY_SLOT_ROM_CLASSICAL_LAST 5u          // [5:0]
@@ -345,10 +343,6 @@ static bool otp_key_digest_addr(uint32_t slot, uint32_t *out_addr) {
     case 22u:
         *out_addr = SEP_TOP_SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SYS_PUBK_HASH_BASE_ADDR;
         return true;
-    // SIP_PUBK_HASH1 is a real bank in the RDL (@0x260) but the VP eFuse model
-    // has no register there yet, so a run selecting slot 24 reads reserved space
-    // rather than a provisioned digest. Mapped for correctness against silicon;
-    // not exercisable on sep-vp until the model is re-synced.
     case 24u:
         *out_addr = SEP_TOP_SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SIP_PUBK_HASH1_BASE_ADDR;
         return true;
@@ -634,10 +628,10 @@ static oca_result_t plat_get_root_key_revocation(oca_key_algorithm_t algo, uint8
         // class of key it also cannot verify.
         return OCA_OK;
     }
-    // CHIPLET_PUBK_REVOKE is a single 32-bit bank (next base is 4 bytes on), so
+    // PUBK_REVOKE is a single 32-bit bank (next base is 4 bytes on), so
     // only the low 32 of the 128 revocation bits are backed by fuses here. The
     // rest stay zero.
-    fuse_read_bytes(SEP_TOP_SEP_EFUSE_WRAP_SEP_EFUSE_MAP_CHIPLET_PUBK_REVOKE_BASE_ADDR, out, 4u);
+    fuse_read_bytes(SEP_TOP_SEP_EFUSE_WRAP_SEP_EFUSE_MAP_PUBK_REVOKE_BASE_ADDR, out, 4u);
     simputshex32("PUBK_REVOKE=", oca_flags_low32(out));
     return OCA_OK;
 }

@@ -20,7 +20,7 @@ from typing import Any
 
 import cocotb
 from cocotb.clock import Clock
-from cocotb.triggers import FallingEdge
+from cocotb.triggers import FallingEdge, Timer
 from ocah_axi_vip import OcahAxiBus, OcahAxiConfig, OcahAxiProtocol
 
 from .dtp_dbg_disable import DBG_DISABLE_FIELDS, full_dbg_disable, validate_dbg_disable
@@ -85,6 +85,8 @@ class DtpTbIf:
         self.top = top
         self.ctrl = top.u_tb_if
         self._clk_driver: Clock | None = None
+        self._stopped_clk_ticks: cocotb.Task | None = None
+        self._clk_period_ns = 0
         self.scan = top.u_scan_if
         self.xtrig = top.u_xtrig_if
         self.jtag = top.u_jtag_if
@@ -108,12 +110,23 @@ class DtpTbIf:
     def clk(self) -> Any:
         return self.ctrl.clk
 
+    @property
+    def clk_period_ns(self) -> int:
+        """The period clk runs at, or runs at again after ``resume_clk``; 0 before
+        ``start_clk``. On Verilator the ``clk_period_ns`` member stays 0."""
+        return self._clk_period_ns
+
+    def set_tck_period(self, period_ns: int) -> None:
+        """Publish the TCK period the JTAG master drives to the reference models."""
+        self.ctrl.tck_period_ns.value = period_ns
+
     def start_clk(self, period_ns: int) -> None:
         """Start clk with a period of ``period_ns``. ``tb_top`` generates clk once
         ``clk_period_ns`` is set: on VCS every clock edge cocotb drives through VPI leaks
         simulator memory. On Verilator cocotb drives clk instead, because cocotb's edge
         triggers see a clock the design toggles only after the design has evaluated that edge.
         """
+        self._clk_period_ns = period_ns
         if "verilator" in cocotb.SIM_NAME.lower():
             self._clk_driver = Clock(self.clk, period_ns, unit="ns")
             self._clk_driver.start()
@@ -124,12 +137,42 @@ class DtpTbIf:
         """Give clk a period of ``period_ns`` from its next falling edge, so no phase is
         shorter than half the shorter of the two periods."""
         await FallingEdge(self.clk)
+        self._clk_period_ns = period_ns
         if self._clk_driver is None:
             self.ctrl.clk_period_ns.value = period_ns
             return
         self._clk_driver.stop()
         self._clk_driver = Clock(self.clk, period_ns, unit="ns")
         self._clk_driver.start(start_high=False)
+
+    async def stop_clk(self) -> None:
+        """Hold clk low from its next falling edge until ``resume_clk``; ``clk_stop`` is
+        set on that edge.
+
+        While clk is held on Verilator, a timer fires once per clk period, as ``tb_top``'s
+        generator keeps running on other simulators: a trigger that waits for the next
+        time step needs a pending event, and Verilator ends the run when none is left.
+        """
+        await FallingEdge(self.clk)
+        self.ctrl.clk_stop.value = 1
+        if self._clk_driver is not None:
+            self._clk_driver.stop()
+            self._stopped_clk_ticks = cocotb.start_soon(self._tick_stopped_clk())
+
+    def resume_clk(self) -> None:
+        """Run clk again at ``clk_period_ns``: its first rising edge comes within half a
+        period."""
+        self.ctrl.clk_stop.value = 0
+        if self._stopped_clk_ticks is not None:
+            self._stopped_clk_ticks.cancel()
+            self._stopped_clk_ticks = None
+        if self._clk_driver is not None:
+            self._clk_driver = Clock(self.clk, self._clk_period_ns, unit="ns")
+            self._clk_driver.start(start_high=False)
+
+    async def _tick_stopped_clk(self) -> None:
+        while True:
+            await Timer(self._clk_period_ns, unit="ns")
 
     @property
     def sys_rst_n(self) -> Any:

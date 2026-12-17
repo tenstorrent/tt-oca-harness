@@ -304,6 +304,10 @@ cluster interfaces.
 system bus access through the front bus
 |==============================================
 
+The L2 frontend does not support exclusive access. The cluster discards
+`AxLOCK` and performs an exclusive read or write through this port as a normal
+access, which never answers `EXOKAY`.
+
 == CPU AXI Isolation
 
 // Retain bookmarks for replaced tables and renamed sections.
@@ -334,13 +338,36 @@ Each instance tracks up to four outstanding reads and four outstanding writes.
 The L2 frontend can stop accepting new requests before it reaches that limit.
 
 The non-AXI status crossings (`wb_pc_valid`, `wb_reg_pc`, and the per-core
-`wdt_reset`) are clamped to constants over the same window so they cannot leak
+`wdt_reset`) are forced to 0 over the same window so they cannot leak
 glitches either. The boundary also self-isolates on cold boot, releasing four
 cycles after SRAM initialization completes and the uncore is out of reset.
+The `CPU_CTRL` writeback PC registers, `WB_PC_CORE0` to `WB_PC_CORE3`, record a
+program counter only while `wb_pc_valid` is high. Until the boundary
+reconnects, they thus keep the values recorded before it started to isolate.
+
+From the cycle after the boundary starts to isolate until it reconnects, the
+L2 frontend block holds `AWREADY` and `ARREADY` low toward the fabric. A new
+request waits with its `VALID` high, and the block holds `AWVALID` and
+`ARVALID` toward the cluster low. The exception is a request that the block
+already presents to the cluster. It stays presented until the cluster accepts
+it, and the block passes the cluster's `AWREADY` or `ARREADY` to the fabric.
+
+The W channel stays connected only for the data of writes already presented
+to the cluster; otherwise `WREADY` and `WVALID` are low. Once isolated, the
+block also drives `BREADY` and `RREADY` toward the cluster low. A recovery flush
+holds `WREADY` toward the fabric, and `BREADY` and `RREADY` toward the cluster,
+high to discard late write data and responses.
 
 The boundary is shared by all cores and stays isolated while the uncore is in
 reset. A core held in reset does not isolate it: the other cores' MMIO accesses
 and L2 frontend traffic continue while that core is held.
+
+The cluster's AXI ports at both blocks use the cluster uncore reset,
+`cluster_uncore_reset_n`. A software uncore reset and a warm reset both assert
+it. The cluster's MMIO `AWVALID`, `WVALID` and `ARVALID` and its L2 frontend
+`BVALID` and `RVALID` can be high at the first clock edge with it low. They are
+low from the next edge until after it releases. The blocks themselves use the
+Primary Reset.
 
 === Drain Handshake
 
@@ -382,6 +409,14 @@ drain handshake; core resets do not wait and do not affect it. A `timeout_value`
 timer expires, `timeout_mode=0` reports the timeout and continues to withhold
 the reset until the drain completes, then applies it. `timeout_mode=1` forces
 the reset and flushes both AXI isolation blocks.
+
+The timer counts the clock cycles in which the request waits for the drain. The
+count starts in the first cycle with `isolate_req_i` high, which follows the
+edge that writes the uncore reset bit. The timer expires at the clock edge that
+completes `timeout_value` + 1 cycles of wait. At that edge `reset_timeout`
+rises and, with `timeout_mode=1`, `reset_applied` rises. The count holds while
+`timeout_value` is zero. The timer compares the count with the current value,
+so a rewrite during a request does not restart it.
 
 `reset_timeout` remains high until the uncore reset request is removed,
 including after a recovery flush completes. `reset_applied` is high once the

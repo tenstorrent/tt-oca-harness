@@ -12,16 +12,13 @@
 #include "i3c_controller_driver.h"
 /* read_reg / write_reg (via smc_reg_access.h). */
 #include "smc_defines.h"
+#include "oca_i3c_wrap.h"
 #include "smc_addr.h"
 
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wconversion"
 
-/*--------------------------------------------------------------------------
- *  Addressing: an instance-N register is its instance-0 address + N * I3C_INST_STRIDE.
- *------------------------------------------------------------------------*/
-#define I3C_INST_STRIDE 0x1000u
-#define I3C_A(id, abs0) ((uint64_t)(abs0) + (uint64_t)(id)*I3C_INST_STRIDE)
+#define I3C_A(id, abs0) ((uint64_t)(abs0) + (uint64_t)(id)*SMC_TOP_OCA_I3C_WRAP_I3C_CSR_STRIDE)
 
 static inline void hw(uint8_t id, uint64_t abs0, uint32_t v) {
     write_reg(I3C_A(id, abs0), v);
@@ -30,66 +27,100 @@ static inline uint32_t hr(uint8_t id, uint64_t abs0) {
     return read_reg(I3C_A(id, abs0));
 }
 
-/* Instance-0 register addresses (I3CCSR offsets from the wrapper base). */
-#define I3C0_CSR_BASE SMC_TOP_OCA_I3C_WRAP_I3C_CSR_BASE_ADDR(0)
-#define R_HC_CONTROL (I3C0_CSR_BASE + 0x004u)
-#define R_RESET_CONTROL (I3C0_CSR_BASE + 0x010u)
-#define RC_RX_FIFO_RST (1u << 4) /* RESET_CONTROL.RX_FIFO_RST; self-clears once RX is empty */
-#define R_STBY_CR (I3C0_CSR_BASE + 0x184u)
-#define R_PIO_CONTROL (I3C0_CSR_BASE + 0x0B0u)
-#define R_PIO_INTR (I3C0_CSR_BASE + 0x0A0u)
-#define R_PIO_INTR_SE (I3C0_CSR_BASE + 0x0A4u)
-#define R_PIO_INTR_GE (I3C0_CSR_BASE + 0x0A8u)
-#define R_CMD_PORT (I3C0_CSR_BASE + 0x080u)
-#define R_RESP_PORT (I3C0_CSR_BASE + 0x084u)
-#define R_TX_PORT (I3C0_CSR_BASE + 0x088u)
-#define R_RX_PORT (I3C0_CSR_BASE + 0x088u)
-#define R_DBTC (I3C0_CSR_BASE + 0x094u)
-#define R_QTC (I3C0_CSR_BASE + 0x090u)
-#define R_DAT_BASE (I3C0_CSR_BASE + 0x400u)
-#define R_DCT_BASE (I3C0_CSR_BASE + 0x800u)
+/* Instance-0 address of an I3CCSR register in the generated SMC map. */
+#define I3C0_REG(reg) SMC_TOP_OCA_I3C_WRAP_I3C_CSR_##reg##_BASE_ADDR(0)
+#define R_HC_CONTROL I3C0_REG(I3CBASE_HC_CONTROL)
+#define R_RESET_CONTROL I3C0_REG(I3CBASE_RESET_CONTROL)
+#define R_STBY_CR I3C0_REG(I3C_EC_STDBYCTRLMODE_STBY_CR_CONTROL)
+#define R_PIO_CONTROL I3C0_REG(PIOCONTROL_PIO_CONTROL)
+#define R_PIO_INTR I3C0_REG(PIOCONTROL_PIO_INTR_STATUS)
+#define R_PIO_INTR_SE I3C0_REG(PIOCONTROL_PIO_INTR_STATUS_ENABLE)
+#define R_CMD_PORT I3C0_REG(PIOCONTROL_COMMAND_PORT)
+#define R_RESP_PORT I3C0_REG(PIOCONTROL_RESPONSE_PORT)
+#define R_TX_PORT I3C0_REG(PIOCONTROL_TX_DATA_PORT)
+#define R_RX_PORT I3C0_REG(PIOCONTROL_RX_DATA_PORT)
+#define R_DBTC I3C0_REG(PIOCONTROL_DATA_BUFFER_THLD_CTRL)
+#define R_QTC I3C0_REG(PIOCONTROL_QUEUE_THLD_CTRL)
+#define R_DAT_BASE I3C0_REG(DAT)
+#define R_DCT_BASE I3C0_REG(DCT)
 #define OCCP_DAA_DEV_COUNT 1u
 /* SOC management interface bus-timing registers (open-drain init set) */
-#define R_T_R (I3C0_CSR_BASE + 0x32Cu)
-#define R_T_F (I3C0_CSR_BASE + 0x330u)
-#define R_T_SU_DAT (I3C0_CSR_BASE + 0x334u)
-#define R_T_HD_DAT (I3C0_CSR_BASE + 0x33Cu)
-#define R_T_HIGH (I3C0_CSR_BASE + 0x340u)
-#define R_T_HIGH_OD (I3C0_CSR_BASE + 0x344u)
-#define R_T_HIGH_INIT_OD (I3C0_CSR_BASE + 0x348u)
-#define R_T_LOW (I3C0_CSR_BASE + 0x350u)
-#define R_T_LOW_OD (I3C0_CSR_BASE + 0x354u)
-#define R_T_HD_STA (I3C0_CSR_BASE + 0x35Cu)
-#define R_T_SU_STA (I3C0_CSR_BASE + 0x368u)
-#define R_T_SU_STO (I3C0_CSR_BASE + 0x370u)
-#define R_T_HD_RSTA (I3C0_CSR_BASE + 0x364u)
-#define R_T_DS_OD (I3C0_CSR_BASE + 0x378u)
-#define R_T_FREE (I3C0_CSR_BASE + 0x37Cu)
-#define R_T_AVAL (I3C0_CSR_BASE + 0x384u)
-#define R_T_IDLE (I3C0_CSR_BASE + 0x388u)
+#define R_T_R I3C0_REG(I3C_EC_SOCMGMTIF_T_R_REG)
+#define R_T_F I3C0_REG(I3C_EC_SOCMGMTIF_T_F_REG)
+#define R_T_SU_DAT I3C0_REG(I3C_EC_SOCMGMTIF_T_SU_DAT_REG)
+#define R_T_HD_DAT I3C0_REG(I3C_EC_SOCMGMTIF_T_HD_DAT_REG)
+#define R_T_HIGH I3C0_REG(I3C_EC_SOCMGMTIF_T_HIGH_REG)
+#define R_T_HIGH_OD I3C0_REG(I3C_EC_SOCMGMTIF_T_HIGH_OD_REG)
+#define R_T_HIGH_INIT_OD I3C0_REG(I3C_EC_SOCMGMTIF_T_HIGH_INIT_OD_REG)
+#define R_T_LOW I3C0_REG(I3C_EC_SOCMGMTIF_T_LOW_REG)
+#define R_T_LOW_OD I3C0_REG(I3C_EC_SOCMGMTIF_T_LOW_OD_REG)
+#define R_T_HD_STA I3C0_REG(I3C_EC_SOCMGMTIF_T_HD_STA_REG)
+#define R_T_SU_STA I3C0_REG(I3C_EC_SOCMGMTIF_T_SU_STA_REG)
+#define R_T_SU_STO I3C0_REG(I3C_EC_SOCMGMTIF_T_SU_STO_REG)
+#define R_T_HD_RSTA I3C0_REG(I3C_EC_SOCMGMTIF_T_HD_RSTA_REG)
+#define R_T_DS_OD I3C0_REG(I3C_EC_SOCMGMTIF_T_DS_OD_REG)
+#define R_T_FREE I3C0_REG(I3C_EC_SOCMGMTIF_T_FREE_REG)
+#define R_T_AVAL I3C0_REG(I3C_EC_SOCMGMTIF_T_AVAL_REG)
+#define R_T_IDLE I3C0_REG(I3C_EC_SOCMGMTIF_T_IDLE_REG)
 
 /*--------------------------------------------------------------------------
- *  Field positions (vendor/chipsalliance/i3c-core/upstream/src/csr/I3CCSR_pkg.sv)
+ *  Field masks and positions from the generated i3c-core header; its prefixes encode the i3c-core
+ *  register-description parameters, so a parameter change breaks the build here.
  *------------------------------------------------------------------------*/
-#define HC_BUS_ENABLE (1u << 31)
-#define STBYCR_ENABLE_INIT(v) ((uint32_t)(v) << 30) /* 1 ACM_INIT, 3 SCM_HOT_JOIN */
-#define STBYCR_TARGET_XACT (1u << 12)
-#define PIO_EN (1u << 0)
-#define PIO_RS (1u << 1)
-/* PIO_INTR_STATUS bits (same layout as PIO_INTR_STATUS_ENABLE) */
-#define PI_TX_THLD (1u << 0)
-#define PI_RX_THLD (1u << 1)
-#define PI_CMD_QUEUE_READY (1u << 3)
-#define PI_RESP_READY (1u << 4)
+#define HCI_BASE_FIELD(f) \
+    BASEREGS_PIO_OFFSET_80_EXT_OFFSET_100_DAT_TABLE_SIZE_7F_DAT_OFFSET_400_DCT_TABLE_SIZE_7F_DCT_OFFSET_800_MIPI_COMMANDS_35__##f
+#define HCI_PIO_FIELD(f) \
+    PIOREGS_CMD_FIFO_SIZE_40_RESP_FIFO_SIZE_40_IBI_FIFO_SIZE_40_TX_FIFO_SIZE_5_RX_FIFO_SIZE_5_EXT_IBI_SIZE_0__##f
+#define HCI_PIO_INTR_FIELD(f) \
+    HCI_PIO_FIELD( \
+        PIO_INTR_STATUS_CMD_QUEUE_READY_STAT_D0716A40_IBI_STATUS_THLD_STAT_A69A4555_RESP_READY_STAT_976AF25D_RX_THLD_STAT_0F2071BF_TRANSFER_ABORT_STAT_1FE261AD_TRANSFER_ERR_STAT_8815D17D_TX_THLD_STAT_9FE979F6__##f)
+#define HCI_STBY_FIELD(f) \
+    STANDBYCONTROLLERMODEREGISTERS_PID_HI_RESET_7FFF_PID_LO_RESET_5A00A5_VIRTUAL_PID_HI_RESET_7FFF_VIRTUAL_PID_LO_RESET_5A10A5_RX_FIFO_SIZE_5_TX_FIFO_SIZE_5_IBI_FIFO_SIZE_5__##f
+
+#define HC_BUS_ENABLE HCI_BASE_FIELD(HC_CONTROL__BUS_ENABLE_bm)
+/* RESET_CONTROL.RX_FIFO_RST self-clears once RX is empty. */
+#define RC_RX_FIFO_RST HCI_BASE_FIELD(RESET_CONTROL__RX_FIFO_RST_bm)
+#define STBYCR_ENABLE_INIT(v) \
+    ((uint32_t)(v) << HCI_STBY_FIELD( \
+         STBY_CR_CONTROL__STBY_CR_ENABLE_INIT_bp)) /* 1 ACM_INIT, 3 SCM_HOT_JOIN */
+#define STBYCR_TARGET_XACT HCI_STBY_FIELD(STBY_CR_CONTROL__TARGET_XACT_ENABLE_bm)
+#define PIO_EN HCI_PIO_FIELD(PIO_CONTROL__ENABLE_bm)
+#define PIO_RS HCI_PIO_FIELD(PIO_CONTROL__RS_bm)
+/* PIO_INTR_STATUS bits */
+#define PI_TX_THLD HCI_PIO_INTR_FIELD(TX_THLD_STAT_bm)
+#define PI_RX_THLD HCI_PIO_INTR_FIELD(RX_THLD_STAT_bm)
+#define PI_CMD_QUEUE_READY HCI_PIO_INTR_FIELD(CMD_QUEUE_READY_STAT_bm)
+#define PI_RESP_READY HCI_PIO_INTR_FIELD(RESP_READY_STAT_bm)
+/* PIO_INTR_STATUS_ENABLE bits */
+#define PIE_TX_THLD HCI_PIO_FIELD(PIO_INTR_STATUS_ENABLE__TX_THLD_STAT_EN_bm)
+#define PIE_RX_THLD HCI_PIO_FIELD(PIO_INTR_STATUS_ENABLE__RX_THLD_STAT_EN_bm)
+#define PIE_CMD_QUEUE_READY HCI_PIO_FIELD(PIO_INTR_STATUS_ENABLE__CMD_QUEUE_READY_STAT_EN_bm)
+#define PIE_RESP_READY HCI_PIO_FIELD(PIO_INTR_STATUS_ENABLE__RESP_READY_STAT_EN_bm)
 /* DATA_BUFFER_THLD_CTRL / QUEUE_THLD_CTRL field shifts */
-#define DBTC_TX_BUF_SHIFT 0
-#define DBTC_RX_BUF_SHIFT 8
-/* TX_START_THLD[18:16] / RX_START_THLD[26:24]: a write waits for 2^(N+1) queued TX DWORDs and a
- * read for 2^(N+1) DWORDs of RX room, or for the whole transfer if smaller. */
-#define DBTC_TX_START_SHIFT 16
-#define DBTC_RX_START_SHIFT 24
-#define QTC_CMD_EMPTY_SHIFT 0
-#define QTC_RESP_BUF_SHIFT 8
+#define DBTC_TX_BUF_SHIFT HCI_PIO_FIELD(DATA_BUFFER_THLD_CTRL__TX_BUF_THLD_bp)
+#define DBTC_RX_BUF_SHIFT HCI_PIO_FIELD(DATA_BUFFER_THLD_CTRL__RX_BUF_THLD_bp)
+/* TX_START_THLD / RX_START_THLD: a write waits for 2^(N+1) queued TX DWORDs and a read for
+ * 2^(N+1) DWORDs of RX room, or for the whole transfer if smaller. */
+#define DBTC_TX_START_SHIFT HCI_PIO_FIELD(DATA_BUFFER_THLD_CTRL__TX_START_THLD_bp)
+#define DBTC_RX_START_SHIFT HCI_PIO_FIELD(DATA_BUFFER_THLD_CTRL__RX_START_THLD_bp)
+#define QTC_CMD_EMPTY_SHIFT HCI_PIO_FIELD(QUEUE_THLD_CTRL__CMD_EMPTY_BUF_THLD_bp)
+#define QTC_RESP_BUF_SHIFT HCI_PIO_FIELD(QUEUE_THLD_CTRL__RESP_BUF_THLD_bp)
+
+/* DAT and DCT entry layouts from the generated table types. */
+#define DAT_ENTRY_BYTES sizeof(((I3CCSR__DAT_t *)0)->DAT_MEMORY[0])
+#define DCT_ENTRY_BYTES sizeof(((I3CCSR__DCT_t *)0)->DCT_MEMORY[0])
+#define DCT_WORD_BYTES sizeof(((I3CCSR__DCT_t *)0)->DCT_MEMORY[0][0])
+#define DCT_WORD_BITS (8u * DCT_WORD_BYTES)
+/* Byte offset in the entry of the word holding DCT field f, its shift in that word, and its
+ * width mask (fields narrower than a word). */
+#define DCT_WORD_OFF(f) (DCT_STRUCTURE__##f##_bp / DCT_WORD_BITS * DCT_WORD_BYTES)
+#define DCT_SHIFT(f) (DCT_STRUCTURE__##f##_bp % DCT_WORD_BITS)
+#define DCT_MASK(f) ((1u << DCT_STRUCTURE__##f##_bw) - 1u)
+_Static_assert(DCT_WORD_OFF(BCR) == DCT_WORD_OFF(DCR),
+               "BCR and DCR are in different DCT words; read BCR's word with DCT_WORD_OFF(BCR)");
+_Static_assert(DCT_SHIFT(PID_HI) + DCT_STRUCTURE__PID_HI_bw == DCT_WORD_BITS,
+               "PID_HI does not end at the top of its DCT word; mask it with "
+               "DCT_STRUCTURE__PID_HI_bw before the PID splice");
 
 /* RESPONSE_PORT descriptor decode */
 #define RESP_ERR(r) (((r) >> 28) & 0xFu)
@@ -240,7 +271,7 @@ static I3C_Status I3C_Start(I3C_Driver *drv, int sys_clk_freq) {
     hw(id, R_STBY_CR, STBYCR_ENABLE_INIT(1u) | STBYCR_TARGET_XACT);
 
     /* Status enables make PIO_INTR_STATUS report the events this driver polls. */
-    hw(id, R_PIO_INTR_SE, PI_TX_THLD | PI_RX_THLD | PI_RESP_READY | PI_CMD_QUEUE_READY);
+    hw(id, R_PIO_INTR_SE, PIE_TX_THLD | PIE_RX_THLD | PIE_RESP_READY | PIE_CMD_QUEUE_READY);
 
     hci_program_od_timing(id);
 
@@ -263,10 +294,14 @@ static I3C_Status I3C_Start(I3C_Driver *drv, int sys_clk_freq) {
  * after the address. BCR is known only after ENTDAA, so I3C_ProcessDevices rewrites the entry. */
 static void set_dat_entry(uint8_t id, uint8_t idx, uint8_t static_addr, uint8_t dynamic_addr,
                           uint8_t ibi_payload) {
-    uint32_t dat_lo = ((uint32_t)(static_addr & 0x7Fu)) | (((uint32_t)(ibi_payload & 0x1u)) << 12) |
-                      (((uint32_t)(dynamic_addr & 0x7Fu)) << 16);
-    write_reg(I3C_A(id, R_DAT_BASE) + (uint64_t)idx * 8u, dat_lo);
-    write_reg(I3C_A(id, R_DAT_BASE) + (uint64_t)idx * 8u + 4u, 0u);
+    uint32_t dat_lo = (((uint32_t)static_addr << DAT_STRUCTURE__STATIC_ADDRESS_bp) &
+                       DAT_STRUCTURE__STATIC_ADDRESS_bm) |
+                      ((uint32_t)(ibi_payload & ((1u << DAT_STRUCTURE__IBI_PAYLOAD_bw) - 1u))
+                       << DAT_STRUCTURE__IBI_PAYLOAD_bp) |
+                      ((uint32_t)(dynamic_addr & 0x7Fu) << DAT_STRUCTURE__DYNAMIC_ADDRESS_bp);
+    uint64_t e = I3C_A(id, R_DAT_BASE) + (uint64_t)idx * DAT_ENTRY_BYTES;
+    write_reg(e, dat_lo);
+    write_reg(e + DAT_ENTRY_BYTES / 2u, 0u);
 }
 
 /*--------------------------------------------------------------------------
@@ -355,26 +390,26 @@ static I3C_Status I3C_ProcessDevices(I3C_Driver *drv, I3C_DeviceInfo *devices, s
     /* DCT entry = 4 words: [PID_HI][PID_LO][BCR/DCR][dynamic_addr] (MIPI HCI). ENTDAA writes
      * exactly OCCP_DAA_DEV_COUNT entries; the remaining SRAM entries have no reset value. */
     for (uint8_t i = 0; i < OCCP_DAA_DEV_COUNT; i++) {
-        uint64_t e = I3C_A(id, R_DCT_BASE) + (uint64_t)i * 16u;
-        uint32_t w3 = read_reg(e + 12u);
-        /* DCT word3 = entry bits[127:96]; dct_entry_t.dynamic_address in controller_pkg.sv is
-         * bits[103:96] = word3[7:0] = {7-bit DA, parity}, so the DA is word3[7:1]. */
-        uint8_t dyn = (uint8_t)((w3 >> 1) & 0x7Fu);
+        uint64_t e = I3C_A(id, R_DCT_BASE) + (uint64_t)i * DCT_ENTRY_BYTES;
+        uint32_t w3 = read_reg(e + DCT_WORD_OFF(DYNAMIC_ADDRESS));
+        /* DYNAMIC_ADDRESS holds {7-bit DA, parity}, so the DA is the field's bits [7:1]. */
+        uint8_t dyn = (uint8_t)((w3 >> (DCT_SHIFT(DYNAMIC_ADDRESS) + 1u)) & 0x7Fu);
         simputshex16("[I3C_HCI] DCT index: ", i);
         simputshex32("[I3C_HCI] DCT word 3: ", w3);
         simputshex16("[I3C_HCI] DCT dynamic address: ", dyn);
         if (dyn == 0u) {
             continue;
         }
-        uint32_t w0 = read_reg(e + 0u);
-        uint32_t w1 = read_reg(e + 4u);
-        uint32_t w2 = read_reg(e + 8u);
+        uint32_t w0 = read_reg(e + DCT_WORD_OFF(PID_HI));
+        uint32_t w1 = read_reg(e + DCT_WORD_OFF(PID_LO));
+        uint32_t w2 = read_reg(e + DCT_WORD_OFF(DCR));
         I3C_DeviceInfo *info = &drv->ctx.discovered_devices[drv->ctx.num_devices];
         info->controller_id = id;
         info->dynamic_addr = dyn;
-        info->pid = ((uint64_t)w0 << 16) | (uint64_t)(w1 & 0xFFFFu);
-        info->bcr = (uint8_t)((w2 >> 8) & 0xFFu);
-        info->dcr = (uint8_t)(w2 & 0xFFu);
+        info->pid = ((uint64_t)(w0 >> DCT_SHIFT(PID_HI)) << DCT_STRUCTURE__PID_LO_bw) |
+                    (uint64_t)((w1 >> DCT_SHIFT(PID_LO)) & DCT_MASK(PID_LO));
+        info->bcr = (uint8_t)((w2 >> DCT_SHIFT(BCR)) & DCT_MASK(BCR));
+        info->dcr = (uint8_t)((w2 >> DCT_SHIFT(DCR)) & DCT_MASK(DCR));
         /* Program DAT.IBI_PAYLOAD from BCR[2] now that BCR is known. DAT index equals DCT index
          * because ENTDAA assigns the preloaded DAT entries in order. */
         set_dat_entry(id, i, 0u, dyn, (uint8_t)((info->bcr >> 2) & 0x1u));
