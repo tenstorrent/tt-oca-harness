@@ -16,6 +16,11 @@ minor release it updates.
   change of `FCR.FIFO_ENABLE`, and `IER.ERBFI` did not mask it. Both now clear
   it, and `IER.ERBFI` enables it, so `ITR.TRTI` forces it only while `ERBFI` is
   set (#4476).
+- A Test-Logic-Reset or TRST of the DTP TAP, while the JTAG boot-stall override
+  held a stall that the pad-57 strap also requested, could release boot stall
+  until the next primary reset. The override select and value now cross into
+  the SMC clock on their own synchronizers, and boot stall releases only on a
+  selection that reads 0 on two consecutive SMC clocks (#4098).
 
 ## [0.8.0] - 2026-12-15 (Beta)
 
