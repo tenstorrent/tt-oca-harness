@@ -39,6 +39,7 @@ module sep_cpu
   input logic clk_i,
   input logic rst_ni,
   input logic dbg_rstb_i,  // EL2 debugger reset
+  input logic dm_rst_hold_i,  // Debug-module reset hold (unused: no CPU in the stub)
 
   input  logic jtag_tck_i,   // JTAG clk
   input  logic jtag_tms_i,   // JTAG TMS
