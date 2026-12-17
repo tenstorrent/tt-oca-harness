@@ -40,11 +40,6 @@ SMC_ROM_DIS = REPO_ROOT / "hw/sys/smc/bootrom/prod/build/release_hci/disasm/prod
 SMU_BL1_DIR = REPO_ROOT / "hw/sys/smu/bl1"
 IMAGE_DIR = SMU_BL1_DIR / "build/debug/images"
 
-TAG_SEP = 0x53455031  # "SEP1"
-TAG_SMC = 0x534D4331  # "SMC1"
-IMAGE_WINDOW = (0xC008_0000, 0xC00C_0000)
-SMC_BL1_POST_PHASE = 0x8
-
 
 def _load_bl1_expect():
     path = SMU_BL1_DIR / "test/bl1_expect.py"
@@ -63,6 +58,11 @@ BL1_FW_ID = bl1_expect.BL1_FW_ID
 DIGEST_BYTES = bl1_expect.DIGEST_BYTES
 header_defines = bl1_expect.header_defines
 read_addresses = bl1_expect.read_addresses
+
+_CONTRACT = header_defines(SMU_BL1_DIR / "include/smu_bl1_contract.h", "SMU_BL1_")
+TAG_SEP = _CONTRACT["TAG_SEP"]
+TAG_SMC = _CONTRACT["TAG_SMC"]
+IMAGE_WINDOW = (_CONTRACT["IMAGE_WINDOW_START"], _CONTRACT["IMAGE_WINDOW_END"])
 
 # objdump -d instruction lines: "<addr>:\t<raw bytes>\t<mnemonic>[\t<operands>]".
 _INSN_RE = re.compile(r"^\s*([0-9a-f]+):\t[^\t]*\t(\S+)\s*(\S*)")
@@ -95,7 +95,8 @@ class SmuBl1Boot:
     """Follows one SMU first-stage boot and judges it."""
 
     #: Simulated time to the SEP BL1 verdict: both ROMs, the image authentication and BL1.
-    VERDICT_US = 50_000
+    #: RTL boots reach it in 3.7 to 4.4 ms, and this limit must expire before timeout_sec.
+    VERDICT_US = 8_000
     HEARTBEAT_US = 100
 
     def __init__(self, test, image: str) -> None:
@@ -267,7 +268,9 @@ class SmuBl1Boot:
             )
         self._check_statuses(statuses, [*errors, *forbidden])
         post = self._rd(self.dut.smc_scratch_1_o, "SMC POST")
-        want_post = (SMC_BL1_POST_PHASE << 28) | self.smc_post["DONE"]
+        want_post = (
+            self.smc_post["POST_PHASE"] << self.smc_post["POST_PHASE_SHIFT"]
+        ) | self.smc_post["DONE"]
         self._check(post == want_post, f"SMC POST {post:#x}, expected {want_post:#x}")
         ctrl = self._rd(self.dut.smc_reset_ctrl_o, "RESET_CTRL")
         self._check(ctrl == self.addr["RESET_CTRL_IDLE"], f"RESET_CTRL {ctrl:#x}")

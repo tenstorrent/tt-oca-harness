@@ -12861,7 +12861,7 @@ grade.
 *Test Procedure*:
 
 [arabic]
-. Bring the wrapper up with the ESRC lanes driven and record every SEP BL1 status word written to `cold_scratch[1]` and every `RESET_CTRL` value.
+. Bring the wrapper up with the ESRC lanes driven and record every SEP BL1 status word written to `cold_scratch[1]` and count the hart 0 reset pulses on `smc_core0_pulse_start_o`; `RESET_CTRL` is read once, at the verdict.
 . Wait, bounded, for SEP BL1's verdict in `cold_scratch[0]`.
 . Read `bl1_state` and `bl0_state` from DCCM through the bench backdoor.
 
