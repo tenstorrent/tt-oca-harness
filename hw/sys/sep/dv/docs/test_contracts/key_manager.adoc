@@ -1366,7 +1366,7 @@ bits, `IRQ_STATUS` / `IRQ_ENABLE` gating onto aggregator `[14]`, both
   (CHK-MBX-BP-REG). Restore both registers to 0.
 . Write a drawn word to `SEP_READ_DATA` (CTRL-MBX-RDATA-WR-REACH,
   CHK-MBX-RDATA-WR, OBS-MBX-RDATA-WR).
-. Write 1 byte, then 2 bytes, at `SEP_WRITE_DATA` + 0, each followed by a read
+. Write 1 byte, then 2 bytes, then 3 bytes in one 4-byte beat, at `SEP_WRITE_DATA` + 0, each followed by a read
   of `SEP_STATUS` and `SEP_IRQ_STATUS` (CHK-MBX-WSTRB).
 . Sub-word accesses: a byte or halfword write to `SEP_WRITE_DATA` + 1, + 2
   and + 3 and a read of `SEP_READ_DATA` + 1, + 2 and + 3, each followed by a
@@ -1448,7 +1448,7 @@ bits, `IRQ_STATUS` / `IRQ_ENABLE` gating onto aggregator `[14]`, both
 |OBS-MBX-RDATA-WR
 |Which of OKAY and SLVERR the `SEP_READ_DATA` write answers. Logged: no register text states the response to a write of a read-only mailbox register. A DECERR fails CTRL-MBX-RDATA-WR-REACH; the monitor holds one DECERR credit for the write so that failure is counted once.
 |CHK-MBX-WSTRB
-|With both FIFOs empty, a 1-byte and a 2-byte write at `SEP_WRITE_DATA`, each with only some of the four byte strobes set, answer SLVERR and push no word: `SEP_STATUS` and `SEP_IRQ_STATUS` read the empty golden after each (`km_mailbox_sep.rdl` SEP_WRITE_DATA and `architecture.adoc`, "Mailbox Transport": a write with some strobes set pushes nothing and returns SLVERR). A DUT that pushes the word, or answers OKAY, fails. A write with no strobe set has no stimulus here: the AXI master writes the strobes of its address and length only. Evidence: `CHK-MBX-WSTRB PASS`.
+|With both FIFOs empty, a 1-byte, a 2-byte and a 3-byte write at `SEP_WRITE_DATA` (strobes 0x1, 0x3 and 0x7), each with only some of the four byte strobes set, answer SLVERR and push no word: `SEP_STATUS` and `SEP_IRQ_STATUS` read the empty golden after each (`km_mailbox_sep.rdl` SEP_WRITE_DATA and `architecture.adoc`, "Mailbox Transport": a write with some strobes set pushes nothing and returns SLVERR). A DUT that pushes the word, or answers OKAY, fails. A write with no strobe set has no stimulus here: the AXI master writes the strobes of its address and length only. Evidence: `CHK-MBX-WSTRB PASS`.
 |OBS-MBX-SUBWORD
 |Per sub-word or unaligned access to `SEP_WRITE_DATA` + 1 to + 3 and `SEP_READ_DATA` + 1 to + 3: the response, the read data and the `SEP_STATUS` it leaves. Logged: no register text states the result of a sub-word mailbox access (open spec question).
 |CHK-MBX-SUBWORD-FILL
@@ -3179,6 +3179,7 @@ Write-locked shadow word, after the graded window closes and before the secure t
 * A KM flush and a SEP flush, each with data in both FIFOs, with both FIFOs empty and with one FIFO non-empty (six cells).
 * A drawn KM_IRQ_ENABLE subset and its complement, with each source raised and then cleared, with both KM_CTRL response bits at 1 (OKAY).
 * A SEP flush timed against one KM outbound write (open value, logged).
+* After a KM flush, KM writes to KM_WRITE_DATA with only some byte strobes set (`sb` at + 0 and + 3, `sh` at + 2 and + 0), then one full-word write.
 
 Error cases: a KM read of the empty inbound FIFO and a KM write to the full outbound FIFO. Open-value legs, logged and not graded, each with a control that fails the leaf: the flush race (`INFO-KMBOX-FLUSH-RACE`) and the KM CPU ready-mux counters at the end of the leaf (`INFO-KM-READY-OFFTGT`).
 
@@ -3203,6 +3204,7 @@ Functional coverage: `sep_km_mailbox_fault_cg` (`cp_mbf_cond`, `cp_mbf_resp_cfg`
 . Per run, raise and clear each source, sources 0 to 3 in a drawn order and source 4 last, with a check cycle after each raise and after each clear. Source 0 (`inbound_read_data_avail`): the host writes one inbound word; the image reads it. Source 1 (`outbound_write_space_avail`): the host reads one outbound word; the image writes one word. Source 2 (`outbound_overflow`): the image writes one word to the full outbound FIFO; write 1 to KM_IRQ_STATUS[2] and KM_STATUS[21]. Source 3 (`inbound_underflow`): the image reads the empty inbound FIFO; write 1 to KM_IRQ_STATUS[3] and KM_STATUS[22]. Source 4 (`flushed_by_sep`): the host writes SEP_CTRL.flush; write 1 to KM_IRQ_STATUS[4].
 . Control for the KMCSR route. After both runs, the image writes 1 to IRQ_ENABLE.drbg_err_en, writes 1 to IRQ_SET.drbg_err_set, and reads the handler count of CPU IRQ bit 3 and IRQ_STATUS. It writes 1 to IRQ_STATUS.DRBG_ERR and writes 0 to IRQ_ENABLE.
 . SEP interrupt line, host only. In outbound pass N = 16, after the image has written the words and before the host drains them, read aggregator `[14]` with `SEP_IRQ_ENABLE` 0, write only `outbound_read_data_avail_en` and read it; after the drain read it again, write `SEP_IRQ_ENABLE` = 0 and read it (CHK-KMBOX-SEP-IRQ). In the first KM flush cell, after the host clears `SEP_IRQ_STATUS.flushed_by_km`, write only `flushed_by_km_en` and read `[14]`; after the flush, read it after each `SEP_IRQ_STATUS` read of the peer bit (after the flush, after a write of 0, after a write of 1), then write `SEP_IRQ_ENABLE` = 0 (CHK-KMBOX-SEP-IRQ, CTRL-KMBOX-SEP-IRQ-PEER). After each error pass, read `SEP_STATUS`, write 0 to it and read it, write 1 to the bit of the pass and read it (CHK-KMBOX-SEP-STICKY, CTRL-KMBOX-SEP-STICKY-PRE).
+. Strobe leg (error injection; point: KM_WRITE_DATA write; kind: partial byte strobe; expected response: SLVERR, no push and no sticky). The image writes 1 to KM_CTRL.flush, writes 1 to the KM_STATUS sticky bits and to IRQ_STATUS.AXI_SLVERR, and reads KM_STATUS (R0). It then writes KM_WRITE_DATA with `sb` at + 0, `sb` at + 3, `sh` at + 2 and `sh` at + 0 (strobes 0x1, 0x8, 0xC, 0x3), and last with `sw`. After each write it reports the OR of 32 reads of IRQ_STATUS, KM_STATUS, and IRQ_STATUS after a write of 1 to AXI_SLVERR, then publishes `PH_END`.
 . Drain the mailbox: the host reads the outbound words that remain and the image reads the inbound words that remain, so the leaf ends with both FIFOs empty. Then read the six KM CPU ready-mux counters: each on-target count is non-zero (`CTRL-KM-READY-TAP`); log the three off-target counts (`INFO-KM-READY-OFFTGT`).
 
 *Checkers*:
@@ -3264,6 +3266,12 @@ Functional coverage: `sep_km_mailbox_fault_cg` (`cp_mbf_cond`, `cp_mbf_resp_cfg`
 |At the end of the leaf the ROM, SRAM and AXI-adapter on-target ready counts (`km_{rom,sram,axi}_ready_on_target_count_o`) are each non-zero: the image fetched from ROM, wrote KM SRAM and reached the mailbox through the adapter, so the counters were live. A zero count fails the leaf. Evidence: `CTRL-KM-READY-TAP seen: seed=<n> rom_on=<c> sram_on=<c> axi_on=<c>`; failure: `CTRL-MISSING KM-READY-TAP: seed=<n> rom_on=<c> sram_on=<c> axi_on=<c>`.
 |INFO-KM-READY-OFFTGT
 |The clocks each source drove ready while the KM CPU request was not for it (`km_{rom,sram,axi}_ready_off_target_count_o`). `architecture.adoc` does not state whether a memory source may drive ready without a request for it; the ready mux selects by address. Evidence: `INFO-KM-READY-OFFTGT seed=<n> rom_off=<c> sram_off=<c> axi_off=<c>`.
+|CHK-KMBOX-WSTRB
+|Each of the four KM writes to KM_WRITE_DATA with only some byte strobes set (0x1, 0x8, 0xC, 0x3) sets IRQ_STATUS.AXI_SLVERR, which a write of 1 then clears, and leaves KM_STATUS equal to its read before the writes: no word is pushed and no sticky bit sets (`km_mailbox_km.rdl` KM_WRITE_DATA and `architecture.adoc`, "Mailbox Transport": a write with some strobes set pushes nothing and returns SLVERR). A DUT that pushes the word, or answers OKAY, fails. Evidence: `CHK-KMBOX-WSTRB PASS: legs=[...]`.
+|CTRL-KMBOX-WSTRB-PRE
+|Control of CHK-KMBOX-WSTRB. KM_STATUS before the strobe writes shows the outbound FIFO empty, depth 0 and no sticky bit, so a push or a sticky would change it. A miss fails the leaf.
+|CTRL-KMBOX-WSTRB-PUSH
+|Control of CHK-KMBOX-WSTRB. The full-word write that follows sets no AXI_SLVERR and raises `outbound_depth` to 1, so the KM_STATUS read sees a push. A miss fails the leaf.
 |CHK-NONVAC
 |At the end of the leaf every control of the leaf, CTRL-KMBOX-BUS-CLEAN included, reads seen. A leaf with no control, or with a missed control, fails. Evidence: `CHK-NONVAC PASS: controls=<n> missing=[]`.
 |===
