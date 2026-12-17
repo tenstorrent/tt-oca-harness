@@ -35,6 +35,6 @@ endmodule : dtp_ir_sby_env
 bind dtp dtp_ir_sby_env u_dtp_ir_sby_env (
   .tck_i          (jtag_ptap_client_tap_ctrl_i.tck),
   .trst_ni        (jtag_ptap_client_tap_ctrl_i.trst_n & pwr_on_rst_ni),
-  .ir_update_en_i (u_jtag_intf_unit.u_jtag_ptap.ir_scan_ctrl.update_en),
-  .ir_shift_i     (u_jtag_intf_unit.u_jtag_ptap.u_jtag_inst_reg.instruction_shift_reg_q_bits)
+  .ir_update_en_i (gen_jtag.u_jtag_intf_unit.u_jtag_ptap.ir_scan_ctrl.update_en),
+  .ir_shift_i     (gen_jtag.u_jtag_intf_unit.u_jtag_ptap.u_jtag_inst_reg.instruction_shift_reg_q_bits)
 );
