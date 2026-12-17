@@ -10,6 +10,13 @@ minor release it updates.
 
 ## [Unreleased]
 
+### Added
+
+- SMC and SMU outputs `i2c_interrupt_o[NumI2c-1:0]` and
+  `i3c_interrupt_o[NumI3c-1:0]`: each I2C and I3C instance's interrupt, raw on
+  the peripheral clock like `uart_interrupt_o`, so another CPU can take an
+  instance's interrupt. The SMC PLIC sources are unchanged (#<PR>).
+
 ## [0.8.0] - 2026-12-15 (Beta)
 
 ### Added

@@ -4717,6 +4717,23 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "follow the pads back down",
         ),
     ],
+    "smu_smc_boundary_lane_sweep_i2c_i3c_test": [
+        (
+            "CHK-SMU-LANE-I2C-IRQ",
+            "CHK-SMU-LANE-I2C-IRQ",
+            "with the I2C clock gate read open, each of the three I2C instances raises "
+            "i2c_interrupt_o on its own lane from an enabled INTR_TEST.CMD_COMPLETE and "
+            "retires that lane on the INTR_STATE write-1-to-clear",
+        ),
+        (
+            "CHK-SMU-LANE-I3C-IRQ",
+            "CHK-SMU-LANE-I3C-IRQ",
+            "with the I3C clock gate read open, each of the six I3C instances raises "
+            "i3c_interrupt_o on its own lane from PIO_INTR_FORCE.RESP_READY_FORCE with the "
+            "response-ready status and signal enables set, and retires that lane when the "
+            "force is cleared",
+        ),
+    ],
     "smu_smc_peripheral_irq_test": [
         (
             "CHK-SMU-GPIO-IRQ",

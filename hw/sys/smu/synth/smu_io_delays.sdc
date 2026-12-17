@@ -106,10 +106,13 @@ set_input_delay  [expr $clock_periods(TELEMETRYCLK_PERIOD)*$io_budget(default)] 
 set_input_delay  [expr $clock_periods(ck_feedthru_PERIOD)*$io_budget(default)]  -clock [get_clock ck_feedthru] [get_ports {smc_ext_interrupts_i*}] -add_delay
 set_output_delay [expr $clock_periods(SYSCLK_PERIOD)*$io_budget(default)]       -clock [get_clock SMUCLK] [get_ports {smc_ext_mailbox_interrupts_o*}] -add_delay
 # `gpio_interrupt_o*` comes from the SMUCLK register plane like the interrupt
-# outputs above; `uart_interrupt_o*` is the UART's own interrupt, which the
-# PERIPHERALCLK UART core drives directly.
+# outputs above; `uart_interrupt_o*`, `i2c_interrupt_o*` and `i3c_interrupt_o*`
+# are the UART, I2C and I3C cores' own interrupts, which those PERIPHERALCLK
+# cores drive directly.
 set_output_delay [expr $clock_periods(SYSCLK_PERIOD)*$io_budget(default)]       -clock [get_clock SMUCLK] [get_ports {gpio_interrupt_o*}] -add_delay
 set_output_delay [expr $clock_periods(PERIPHERALCLK_PERIOD)*$io_budget(default)] -clock [get_clock PERIPHERALCLK] [get_ports {uart_interrupt_o*}] -add_delay
+set_output_delay [expr $clock_periods(PERIPHERALCLK_PERIOD)*$io_budget(default)] -clock [get_clock PERIPHERALCLK] [get_ports {i2c_interrupt_o*}] -add_delay
+set_output_delay [expr $clock_periods(PERIPHERALCLK_PERIOD)*$io_budget(default)] -clock [get_clock PERIPHERALCLK] [get_ports {i3c_interrupt_o*}] -add_delay
 
 # efuse
 set_output_delay [expr $clock_periods(SYSCLK_PERIOD)*$io_budget(default)]       -clock [get_clock SMUCLK] [get_ports {smc_shadow_regs_o*}] -add_delay
