@@ -518,8 +518,8 @@ partition "Hand-off ([S28]-[S29])" {
   else (yes)
     :load entry record once;
     :report EXEC_IMAGE, STARTING_BL1;
-    :release: rewrite the rule of the region
-    holding the entry to executable (under RLB);
+    :release: rewrite the rule the loaded
+    entry selects to executable (under RLB);
     :mepc (entry, token and record pair folded in)
     fence.i; fence; mret;
     :BL1 executing;<<#e6f0f8>>
@@ -586,7 +586,7 @@ returns; the reset stub compares `sp` with `__stack_top` |<<sec:handoff>>
 |[S29] |BL1 hand-off |Started by the reset stub after the stack-top check: `HANDOFF_CHECK`,
 BL1 entry derived twice and recorded, ICCM ECC pad past an ICCM-resident BL1 (default
 build), BL1 copy, pre-hand-off self-check, `EXEC_IMAGE`/`STARTING_BL1`, PMP release of the
-region holding the entry record, jump to BL1 |<<sec:handoff>>
+rule the loaded entry record selects, jump to BL1 |<<sec:handoff>>
 |[S30] |Error convergence |All failures funnel into `rom_err_fail()` |<<sec:status>>,
 <<sec:retry>>
 |===
@@ -1029,8 +1029,8 @@ Three RTL behaviors shape the programming sequence (`el2_dec_pmp_ctl.sv`,
 implemented as a single rewrite of the locked BL1-region rule from `RW-` to executable —
 legal only while `mseccfg.RLB=1` — executed strictly after the pre-hand-off self-check
 passes. The ROM shall not clear `mseccfg.MMWP` (it cannot) and shall not modify any other
-rule at release. The rewritten rule is that of the region holding the entry record value the
-ROM loads for the jump (item 3 of <<sec:handoff_jump>>).
+rule at release. The rewritten rule is the one selected by the entry record value the ROM
+loads for the jump (item 3 of <<sec:handoff_jump>>).
 
 The disposition of `mseccfg.RLB` at the jump itself — leave set for BL1 to manage its own
 fencing of BL2, or clear to freeze the rule set — is a deferred sub-decision owned by the
@@ -3056,7 +3056,7 @@ if (caller: token == expected ?) then (no)
 else (yes)
   :v <- entry (one load);
   :report EXEC_IMAGE, STARTING_BL1;
-  :release PMP fence for the region holding v
+  :release PMP fence of the region v selects
   (ICCM if v is in ICCM, else SEP SRAM);
   :mepc <- v XOR skew (0 for the expected token
   and v == NOT entry_inv, else 0x8000_0000),

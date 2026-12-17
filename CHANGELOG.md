@@ -17,7 +17,7 @@ minor release it updates.
   locates, and the complement of the entry a second TOC parse derives, in
   ROM-private DCCM. The pre-hand-off self-check checks the pair twice, so it
   runs eight checks and its expected token changes. The jump loads the record
-  once, releases the PMP rule of the region that holds it, and folds a
+  once, releases the PMP rule it selects, and folds a
   disagreeing pair into the BL1 jump address with the token, so a record changed
   between the self-check and the jump's load faults on the first BL1 fetch
   unless it is changed to a value in 0x9000_0000-0x9004_FFFF (#4136).

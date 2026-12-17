@@ -9,7 +9,7 @@
 //   3. rom_handoff_selfcheck() -- gate ledger, manifest locus, fuse locks, entry
 //      record; its token
 //   4. one load of the entry record; EXEC_IMAGE / STARTING_BL1, PMP release of the
-//      region that holds it, jump_to_bl1() with the token and the record pair
+//      rule it selects, jump_to_bl1() with the token and the record pair
 //      folded in
 //
 // BL1 executes from ICCM, or from SEP SRAM when BL1_SRAM_EXEC_ENABLE permits it,
