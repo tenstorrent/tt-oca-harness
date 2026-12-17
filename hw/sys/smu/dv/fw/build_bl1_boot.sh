@@ -21,10 +21,22 @@ if [ -n "${RISCV_TOOLCHAIN:-}" ] &&
   unset RISCV_TOOLCHAIN RISCV_PREFIX
 fi
 
-make -C hw/sys/sep/bootrom/prod toolchain-images
-make -C hw/sys/smc/bootrom/prod I3C_CORE=chipsalliance ENABLE_RELEASE_PRINTS=1
-make -C hw/sys/smc/bootrom/prod BUILD_TYPE=debug ENABLE_RELEASE_PRINTS=1 toolchain-images
-make -C hw/sys/smu/bl1 toolchain-images images
+# The toolchain container cannot see the host Python behind the caller's uv environment, and
+# uv in it would replace that environment with one that lacks the dv group. The container gets
+# its own, as hw/sys/sep/dv/sep_sim_cfg.toml gives it.
+toolchain_env=()
+if [ -z "${RISCV_TOOLCHAIN:-}" ]; then
+  toolchain_env=(-u UV -u VIRTUAL_ENV
+    UV_PROJECT_ENVIRONMENT="$PWD/local/bwrap-venv"
+    UV_CACHE_DIR="$PWD/local/bwrap-uv-cache"
+    UV_PYTHON_INSTALL_DIR="$PWD/local/bwrap-uv-python")
+fi
+tc_make() { env "${toolchain_env[@]}" make "$@"; }
+
+tc_make -C hw/sys/sep/bootrom/prod toolchain-images
+tc_make -C hw/sys/smc/bootrom/prod I3C_CORE=chipsalliance ENABLE_RELEASE_PRINTS=1
+tc_make -C hw/sys/smc/bootrom/prod BUILD_TYPE=debug ENABLE_RELEASE_PRINTS=1 toolchain-images
+tc_make -C hw/sys/smu/bl1 toolchain-images images
 
 out=hw/sys/smu/dv/build/firmware/bl1_boot
 mkdir -p "$out"
