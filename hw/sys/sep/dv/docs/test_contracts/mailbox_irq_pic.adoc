@@ -596,7 +596,7 @@ The shared config draws four distinct spares and stages `SIP_DIS` /
 *Test Procedure*:
 
 [arabic]
-. Stage write-lock and read-lock on two seed-selected spare fields, plus an unlocked spare as contrast, in one OTP image, and sense at `LC_PROD`.
+. Stage write-lock and read-lock on two seed-selected spare fields, plus an unlocked spare as contrast, in one OTP image, and sense at `LC_PROD`. Each of the three roles accesses one seeded word drawn over the whole lock slot of its spare: the eight words of the spare, or for spare 7 `SPARE7` words 0 to 3 and `SPARE7_HI` words 0 and 1. The staged pattern sits in that word, so a lock that misses part of its slot fails.
 . Access the shadow aperture for each of the three, watching the interrupt probe on every clock of each access.
 . Each locked access is the first locked access after a SEP reset (`rst_ni` pulse and re-sense), and `[33]` must be low before it (CTRL-IRQ-IDLE). Segment 1 starts after a reset: write and read back the unlocked spare (CHK-UNLOCKED), then read the write-locked spare, write its complement, and read it again (CHK-WRITE-LOCK). Segment 2 starts after its own reset: read the sensed shadow word of the read-locked spare at `efuse_shadow_probe_o` and require the staged pattern (CTRL-READ-STAGED), then read the read-locked spare (CHK-READ-LOCK). The reset restores every shadow from OTP, and the base test compares the shadow with the staged image after each sense.
 . After the mark taken before each locked access, require `[33]` to rise (CHK-SRC34-RISE), and log the other vector bits that moved in the clock of the rise (INFO-SRC34-COINCIDENT).
@@ -613,7 +613,7 @@ The shared config draws four distinct spares and stages `SIP_DIS` /
 |CHK-UNLOCKED
 |The unlocked spare write and read raise no `[33]`, `[33]` is low after the read, and the readback matches the write. The field holds the staged pattern before the write, which differs from the written value. An unlocked access is no locked-field access violation (`hw/sys/sep/doc/interrupts.adoc:199-204`).
 |CHK-WRITE-LOCK
-|The pre-read returns the staged pattern with OKAY and no `[33]`. Bit [33] is high during the locked write, and the following read equals the pre-write value. The `[33]` level of the following read is logged, not graded.
+|The pre-read returns the staged pattern with OKAY and no `[33]`. Bit [33] is high during the locked write, and the following read equals the pre-write value. CHK-LF-IRQ-DEASSERT grades the `[33]` level of the following read: no high clock edge in its watched window.
 |CHK-LOCK-WR-RESP
 |The BRESP of the write-locked spare write is SLVERR (`case=write_lock`; `hw/sys/sep/doc/otp_fuse_controller.adoc:117-120`: a shadow write that a lock blocks completes with SLVERR). A FAIL ends the leaf. Evidence: `CHK-LOCK-WR-RESP PASS: case=write_lock run=<n> field=<name> BRESP=SLVERR`.
 |CTRL-READ-STAGED
@@ -647,7 +647,7 @@ which drops every held sample. The entry `sep_efuse_secure_tm_write_lock_test`
 (`+secure_tm_lock`) opens no window and fills no bin.
 
 *Facts that decide the checkers*: `hw/sys/sep/doc/otp_fuse_controller.adoc`
-(lines 112-115) says that a shadow write or read that a lock blocks completes
+(lines 117-120) says that a shadow write or read that a lock blocks completes
 with SLVERR and read data `0xBADCAB1E`, leaves the shadow unchanged, and pulses
 the locked-field access interrupt for one clock. So the response code of both locked accesses
 and the read data of the locked read are graded (CHK-LOCK-WR-RESP,
@@ -706,7 +706,7 @@ grades the rise on both lock flavours of one seed-selected spare; the
 . Write a seeded payload to `LOCKS`, `LOCKS_SPARE`, `LC_STATE`, `SIP_DIS` and `SYS_DIS` and read each back: the strap-low half, where every write must land.
 . Raise `test_en_strap_i` and re-sense, so the strap is latched into `secure_tm`. The re-sense reloads every shadow word from the OTP image, so each field's pre-write value in the half below is the sensed value again, not what the half above wrote.
 . Write the same payload to the same five fields, and read each back. Before each write, sample `[33]` at one clock edge; during the write, sample it at every clock edge.
-. Write a `SecureTmUnlock` spare with the strap still up.
+. Write a spare with the strap still up, at a seeded word drawn over the whole lock slot of the spare (for spare 7, `SPARE7` words 0 to 3 and `SPARE7_HI` words 0 and 1); the response, readback and `[33]` clocks are logged, not graded (OBS-SECTM-CONTRAST).
 
 *Checkers*:
 
@@ -718,13 +718,13 @@ grades the rise on both lock flavours of one seed-selected spare; the
 |CTRL-SECTM-LATCH
 |`secure_tm_o` reads 0 after the first sense with the strap low and 1 after the resense with the strap high (`hw/sys/sep/doc/test_mode.adoc:29`, fuse-sense completion samples the strap). The value is logged on the line. Any other value, or an X, fails the leaf before the half that depends on it.
 |CHK-SECTM-BLOCK
-|With the strap high, the stored value is unchanged: the bus readback equals the read before the write, and the sensed shadow word of the field on `efuse_shadow_probe_o` equals the word staged in the OTP image (the resense reloads every shadow from that image; `otp_fuse_controller.adoc:221-223`). The probe does not use the bus read path, so a read path that returns 0 at `secure_tm` = 1 cannot hide a refused write that reached the shadow.
+|With the strap high, the stored value is unchanged: the bus readback equals the read before the write, and the sensed shadow word of the field on `efuse_shadow_probe_o` equals the word staged in the OTP image (the resense reloads every shadow from that image; `otp_fuse_controller.adoc:222-224`). The probe does not use the bus read path, so a read path that returns 0 at `secure_tm` = 1 cannot hide a refused write that reached the shadow.
 |CHK-LOCK-WR-RESP
-|With the strap high, the BRESP of each refused write is SLVERR (`case=sectm`). Secure test mode adds a shadow write lock on these fields (`hw/ip/efuse/doc/architecture.adoc:411-412`; `otp_fuse_controller.adoc:221-223`), so a refused write is a write that a lock blocks, and `otp_fuse_controller.adoc:117-120` states SLVERR. A FAIL ends the leaf.
+|With the strap high, the BRESP of each refused write is SLVERR (`case=sectm`). Secure test mode adds a shadow write lock on these fields (`hw/ip/efuse/doc/architecture.adoc:434-435`; `otp_fuse_controller.adoc:222-224`), so a refused write is a write that a lock blocks, and `otp_fuse_controller.adoc:117-120` states SLVERR. A FAIL ends the leaf.
 |CHK-SECTM-IRQ
 |With the strap high, each refused write pulses `[33]` for one clock: low at the clock edge before the write, high at exactly one clock edge of its watched window (through the first clock edge after its response), and low at every clock edge of the readback after it (`otp_fuse_controller.adoc:117-120`: a blocked write pulses the locked-field access interrupt for one clock; `hw/sys/sep/doc/interrupts.adoc:199-204`, source 34). A FAIL ends the leaf. Evidence: `CHK-SECTM-IRQ PASS: <field>[<word>] refused write: [33] low_before=1 high_clks=1 readback_high_clks=0`.
-|CHK-SECTM-CONTRAST
-|A `SecureTmUnlock` spare still takes a write with the strap high, its readback equals what was written, and `[33]` has no high clock edge during the contrast write (the write is not blocked). Evidence: `CHK-SECTM-CONTRAST PASS: <field> still writable at secure_tm=1 (0x<v>), [33] high_clks=0 during the write`.
+|OBS-SECTM-CONTRAST
+|Logged, not graded: `otp_fuse_controller.adoc:222-228` lets an implementation block fields beyond the list, so no text states whether a spare is blocked at `secure_tm` = 1. If it is blocked, the response is stated (`otp_fuse_controller.adoc:117-120`: SLVERR, value unchanged, one `[33]` pulse); which of the two cases applies is not. Record: `OBS-SECTM-CONTRAST: <field>[<w>] at secure_tm=1 BRESP=<r> before=0x<v> wdata=0x<v> readback=0x<v> landed=<0|1> [33] high_clks write=<n> readback=<n>`.
 |===
 
 *Pass Criteria*: Every named checker PASSes. UVM_ERROR == 0.
@@ -737,8 +737,8 @@ fuse bit. `LOCKS` and `LOCKS_SPARE` are the two windows of one field, so a
 refusal on either is the same lock. The refused write must not reach the
 shadow, and it completes with SLVERR and raises source 34 during the write
 (CHK-LOCK-WR-RESP, CHK-SECTM-IRQ): secure test mode adds a shadow write lock
-(`hw/ip/efuse/doc/architecture.adoc:411-412`) on the fields that
-`otp_fuse_controller.adoc:221-223` lists, so `otp_fuse_controller.adoc:117-120`
+(`hw/ip/efuse/doc/architecture.adoc:434-435`) on the fields that
+`otp_fuse_controller.adoc:222-224` lists, so `otp_fuse_controller.adoc:117-120`
 applies. `LC_STATE` is
 written in bytes [31:8], which leave the lifecycle nibble alone; a read of
 them returns what the fuse word or the last write left (`sep_efuse_map.rdl`
@@ -748,9 +748,9 @@ them returns what the fuse word or the last write left (`sep_efuse_map.rdl`
 conditions within one run, so a write path that never worked would fail the
 strap-low half, and a lock that never engaged would fail the strap-high half.
 The strap-low half additionally asserts that the value moved, so a payload that
-sets no new bit fails as a test bug rather than passing as a refusal. The
-`SecureTmUnlock` contrast separates the lock from a bus that stopped
-accepting writes when the strap went up.
+sets no new bit fails as a test bug rather than passing as a refusal. The strap-low half separates the lock from a write path that never worked;
+the SLVERR and `[33]` pulse of each refused write show that the lock path,
+not a dead bus, refused it.
 
 *Not claimed*: the JTAG and TRoot writers of the same registers — this entry
 drives the frontdoor only. The five apertures here are the SECURE_TM-blocked
@@ -1525,7 +1525,7 @@ A check on an outbound mailbox 0 cell that an open test grades (Test Coverage) p
 |CHK-SLOTLESS
 |An AES encryption, an OTP read and a life-cycle controller read move no vector bit, because these blocks have no PIC slot (`interrupts.adoc`, source table). A wrong DUT moves a bit. Anchor: every non-masked vector bit equals its start value on every sampled clock of each operation, with the `INTR_ENABLE` of every IP except the control bit cleared in the quiet window set-up, so that no IP completion bit rises legitimately. During the OTP read bit 33 is masked here and graded by CHK-SRC34. Control: source 24 reads high on every sampled clock, and the watcher takes a sample after the close of the window, so its record covers every clock of the window. The AES window also requires `STATUS.output_valid` to rise, `DATA_OUT` to equal the FIPS-197 Appendix C.1 AES-128 ciphertext of the firmware key and plaintext (`CTRL-AES-STATUS`), and the AES status to read done after the encryption, so the window is not idle. The OTP and life-cycle controller windows require the `CTRL-SLOTLESS-READS` record, which the firmware writes after both reads return (an error response traps or raises an NMI, and the default handlers fail the test), else `CTRL-MISSING SLOTLESS-READS`. Evidence: `CHK-SLOTLESS PASS op=otp ctrl_src24_high_clk=N other_bits_changed_clk=0 ip_enables_cleared=1 otp_read=0x<v>`.
 |CHK-SRC34
-|Source 34 is one pulse for each shadow access that a field lock blocks (`hw/sys/sep/doc/interrupts.adoc:199-204`; `hw/sys/sep/doc/otp_fuse_controller.adoc:117-120`), and `LC_STATE` ignores its lock bits (`otp_fuse_controller.adoc:126-127`, `:285-286`). The OTP window reads `LC_STATE` on the functional port (the lifecycle filter is on the JTAG port only, `otp_fuse_controller.adoc:46-50`), so vector bit 33 does not change on any sampled clock of the window and the read does not return `0xBADCAB1E`. A DUT that pulses source 34 on an unblocked read fails. Anchor: the vector watcher of the OTP window (the CHK-SLOTLESS control). Evidence: `CHK-SRC34 PASS op=otp field=LC_STATE vec_bit33_changed_clk=0 otp_read=0x<v> locked_rdata=0xbadcab1e window_clk=<n>`.
+|Source 34 is one pulse for each shadow access that a field lock blocks (`hw/sys/sep/doc/interrupts.adoc:199-204`; `hw/sys/sep/doc/otp_fuse_controller.adoc:117-120`), and `LC_STATE` ignores its lock bits (`otp_fuse_controller.adoc:126-127`, `:286-287`). The OTP window reads `LC_STATE` on the functional port (the lifecycle filter is on the JTAG port only, `otp_fuse_controller.adoc:46-50`), so vector bit 33 does not change on any sampled clock of the window and the read does not return `0xBADCAB1E`. A DUT that pulses source 34 on an unblocked read fails. Anchor: the vector watcher of the OTP window (the CHK-SLOTLESS control). Evidence: `CHK-SRC34 PASS op=otp field=LC_STATE vec_bit33_changed_clk=0 otp_read=0x<v> locked_rdata=0xbadcab1e window_clk=<n>`.
 |CHK-ALERT-MEIP
 |Source 33 is programmed as an edge gateway (`meigwctrl` 2), so its `meip` bit holds after the alert pulse until a `meigwclr[33]` write (`el2_pic.adoc`, `meigwclr`: writing any value clears the gateway's pending bit for edge-triggered interrupts). A wrong DUT reads 0 after a kind. Anchor: the firmware `meip[1]` read after each of the 11 kinds, before its `meigwclr[33]` write, in the drawn order. Evidence: `CHK-ALERT-MEIP PASS kinds=<order> meip1_bit1=1,...,1 want=1`.
 |CHK-MASKED-CLEAR

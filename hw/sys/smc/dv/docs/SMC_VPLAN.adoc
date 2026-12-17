@@ -3304,6 +3304,7 @@ draws nothing from the seed.
 * `smc_ras_o.wdt_second_timeout` latched `WDT_TIMEOUT` (`cpu_ctrl.rdl` reset `0x4000`) cycles after the first, within a stated slack;
 * `rst_warm` still released on the cycle the first timeout latches, asserted after the second timeout, then released; both live pins read 0 afterwards while both sticky latches still read 1.
 * The stage-2 count is kept per core (`smc_cpu_ctrl_wrap.sv`), so after core 0's pass the same sequence runs on cores 1, 2 and 3 in turn, each after the previous warm reset has released. The sticky latches are already set by then, so each of those passes observes the live pins, which the warm reset clears again.
+* `CPU_CTRL.WDT_TIMEOUT_RESET` has one `singlepulse` bit per core, "Reset current cycle count value in 2nd stage watchdog timer" (`cpu_ctrl.rdl`). After the passes above each of cores 0 to 3 is armed twice more, and one bit of that register is written over SEP_IN `STAGE2_RESTART_DELAY_CYCLES` (0x1000) `clk_smc_i` edges after the first timeout. With the core's own bit the second timeout must not rise before `WDT_TIMEOUT` edges after the edge the write was issued, and must rise within the slack of `WDT_TIMEOUT` edges after the edge the write had completed. With the bit of the next core (core 3: bit 0) the second timeout must rise `WDT_TIMEOUT` edges after the first within the slack, as in a pass without a write. The warm reset must not assert before the second timeout in either pass.
 
 *Test Procedure*:
 
@@ -3318,11 +3319,13 @@ Drive `smc_wdt_timeout_pin_test_seq`. Each checker below is a bounded observatio
 |`CHK-WDT-TIMEOUT-SECOND` |`tb_wdt_second_timeout_seen` reaches 1 between `WDT_TIMEOUT` and `WDT_TIMEOUT + SECOND_TIMEOUT_SLACK_CYCLES` cycles after the first
 |`CHK-WDT-TIMEOUT-RESET` |`tb_rst_warm_smc_clk_n` reads 1 on the cycle the first timeout latches, falls within `WARM_RESET_BOUND_CYCLES` of the second timeout and rises again; live pins then 0, sticky latches 1
 |`CHK-WDT-TIMEOUT-CORES` |For each of cores 1, 2 and 3: `tb_wdt_first_timeout` rises within the bound of arming with `tb_wdt_second_timeout` still 0, the second rises `WDT_TIMEOUT` cycles later within the slack, and the warm reset asserts, releases and leaves both live pins 0
+|`CHK-WDT-STAGE2-RESTART` |For each of cores 0 to 3: with the core's own `WDT_TIMEOUT_RESET` bit written 0x1000 edges into the second stage, `tb_wdt_second_timeout` rises no earlier than `WDT_TIMEOUT` edges after the edge the write was issued and no later than `WDT_TIMEOUT + SECOND_TIMEOUT_SLACK_CYCLES` edges after the edge it had completed; the write completes within `STAGE2_WRITE_BOUND_CYCLES`
+|`CHK-WDT-STAGE2-OTHER-BIT` |For each of cores 0 to 3: with the `WDT_TIMEOUT_RESET` bit of the next core written at the same point, `tb_wdt_second_timeout` rises between `WDT_TIMEOUT` and `WDT_TIMEOUT + SECOND_TIMEOUT_SLACK_CYCLES` edges after the first timeout
 |===
 
-*Pass Criteria*: `CHK-WDT-TIMEOUT-CORES`, `CHK-WDT-TIMEOUT-FIRST`, `CHK-WDT-TIMEOUT-SECOND`, `CHK-WDT-TIMEOUT-RESET` hold after their observations. Enrolled in: `all`, `hosted`.
+*Pass Criteria*: `CHK-WDT-TIMEOUT-CORES`, `CHK-WDT-TIMEOUT-FIRST`, `CHK-WDT-TIMEOUT-SECOND`, `CHK-WDT-TIMEOUT-RESET`, `CHK-WDT-STAGE2-RESTART`, `CHK-WDT-STAGE2-OTHER-BIT` hold after their observations. Enrolled in: `all`, `hosted`.
 
-*Scope limit*: None stated.
+*Scope limit*: The count-reset passes write one bit at a time, once, at one point of the second stage (0x1000 edges in) and with `WDT_TIMEOUT` at its reset value. For each core only the bit of the next core is shown to leave the count alone; the two remaining bits are not written against that core. A write of several bits together, a write outside the second stage and a second restart in one stage are not driven. The restart window is as wide as the SEP_IN write, so the edge inside the write at which the count restarts is not graded.
 '''''
 
 [[sec-020-smc_zeroer_dma_timeout_test]]
@@ -12995,7 +12998,7 @@ count, IDs and data word, and the port stays live afterwards.
   (`GLOBAL_BASE + REGION_SIZE`, `GLOBAL_BASE - 0x1000`; SEP_IN, SYS_IN), units past the reset
   `REGION_SIZE` (PLIC, CLINT, core-0 BEU bases; SEP_IN, SYS_IN), the reserved gaps between unit
   apertures that the generated memory map gives inside the window (four on this map: +0x8000,
-  +0xE000, +0x16_4000, +0x40_B000) at the local and the global base, the Debug Module window
+  +0xE000, +0x16_4000, +0x80_0000) at the local and the global base, the Debug Module window
   (+0x1000, +0x1400, +0x1FF8), the first slot past
   the extent and the last slot of the seven 64-bit islands and of the reset unit and misc wrapper,
   the four misc-wrapper holes, the two GPIO past-slot words, and the first register of the five
@@ -15420,7 +15423,8 @@ AVSBus and external windows, and the monitor's R-beat and B-response tallies
 *Randomization*: RAND-NONE: directed, every stimulus value is pinned by the entry and the sequence
 draws nothing from the seed.
 
-*Objective*: For every unit whose past-extent response the generated memory map declares, a read
+*Objective*: For every unit whose past-extent response the generated memory map declares as SLVERR
+or DECERR, a read
 past the decoded extent answers the declared response code and read data, a write there answers
 the declared write response, and the live registers are unchanged by the writes: SLVERR from a
 block that owns its 4 KiB page, DECERR from the fabric or a window demux outside every window.
@@ -15512,7 +15516,7 @@ each.
   BASE + 0x9800 (past the 768-byte extent) reads DECERR with 0xBADCAB1E and its write answers
   DECERR; `CTRL` then reads OKAY. AVSBus BASE + 0x4800 (past the 92-byte extent) reads SLVERR
   with 0x0 and its write answers SLVERR; BASE + 0x4000 then reads OKAY.
-* External BASE + 0x40B000 (first address past the 44 KiB window the generated map allocates,
+* External BASE + 0x800000 (first address past the 4 MiB window the generated map gives the adopter,
   taken from the generated window end) reads DECERR with 0xBADCAB1E and its
   write answers DECERR; the read and write at BASE + 0x406000 complete and their codes and data
   are printed, not compared (LINKED-ISSUE: the reference integration's answer to an unclaimed
@@ -15589,7 +15593,7 @@ BASE + 0x7C00, read BASE + 0x7800; print `CHK-ERR-EFUSE`.
 accessed; print `CHK-ERR-I3C`.
 . Telemetry and AVSBus (S8). Read and write BASE + 0x9040 and BASE + 0x9800, read `CTRL`; read and
 write BASE + 0x4800, read BASE + 0x4000; print `CHK-ERR-TELEMETRY` and `CHK-ERR-AVS`.
-. External (S9). Read and write BASE + 0x40B000, then BASE + 0x406000; print `CHK-ERR-EXTERNAL`.
+. External (S9). Read and write BASE + 0x800000, then BASE + 0x406000; print `CHK-ERR-EXTERNAL`.
 . Require 234 accesses: 233 against the sequence's own count and the scoreboard's checked count
 and the one unconverted read, print `CHK-TIMEOUT-PATHS` (S10), then run the fence that prints
 `CHK-NONVAC`.
@@ -15669,7 +15673,7 @@ value).
 BASE + 0x9800 answers DECERR with 0xBADCAB1E and its write DECERR; `CTRL` then reads OKAY.
 |`CHK-ERR-AVS` |The read at BASE + 0x4800 answers SLVERR with 0x0 and its write SLVERR; the
 read at BASE + 0x4000 answers OKAY, data printed.
-|`CHK-ERR-EXTERNAL` |The read at BASE + 0x40B000 answers DECERR with 0xBADCAB1E and its write
+|`CHK-ERR-EXTERNAL` |The read at BASE + 0x800000 answers DECERR with 0xBADCAB1E and its write
 DECERR; the read and write at BASE + 0x406000 complete and their codes and data are printed
 (LINKED-ISSUE: the reference integration's answer to an unclaimed external offset).
 |`CHK-NONVAC` |Ordered fence SETUP < EXISTING < CLA < DMA-ZEROER < UART-LOGENG < EFUSE < I3C <
@@ -17015,7 +17019,7 @@ Receiver windows; the row table read from the generated component map
 `smoke`; `timeout_sec` 1800; tags `ci`, `fabric`; seed 1, `reseed` 3; tool Verilator (cocotb).
 
 *Randomization*: RAND-REP; every seed walks every row whose Past Extent cell states an SMC
-response in the generated component map (25 on this map) (the `dtp_ctrl_reg` row, whose cell forwards the access to another subsystem, is left out),
+response in the generated component map (25 on this map) (the `dtp_ctrl_reg` row, whose cell forwards the access to another subsystem, and the `smc_external` row, whose cell leaves it to the adopter, are left out),
 all gaps between consecutive unit apertures (5 on this map: 4 inside the window and the one after the
 Xvisor region) and 8 classes of address outside both inbound apertures; the seed selects offset,
 size, direction, port and order only. Per row: one 4-byte point at a drawn offset inside the
@@ -17090,7 +17094,8 @@ probes; read `REGION_SIZE`, `LOCAL_BASE` and `GLOBAL_BASE` and require their res
 filter entry 0 pass-all over SEP_IN, read it back, and require a SYS_IN read of `LOCAL_BASE` to
 answer OKAY; read the generated component map into the row list and take every row with a stated
 SMC Past Extent response (25 on this map: 19 inside the window, the PLIC, CLINT and four bus-error
-units beyond it; the forwarded `dtp_ctrl_reg` row left out) and every gap (4 inside the window and 1
+units beyond it; the forwarded `dtp_ctrl_reg` row and the adopter-defined `smc_external` row left
+out) and every gap (4 inside the window and 1
 beyond it, the one after the Xvisor region), require at least one row and one gap inside the window,
 and print the row counts (`INFO-MAP-ROWS`) and the gaps (`INFO-MAP-GAPS`); the generated map, not
 the leaf, sets the counts.
@@ -17551,7 +17556,8 @@ single-beat read and a single-beat write with the codes the generated memory map
   support single-beat transactions only) and compared with the declared read and write codes; a
   refused 32-bit read is also compared with the declared data word (`OBS-BRESP`).
 * The `dtp_ctrl_reg` row, whose past-extent response is `Forwarded` (answered by the target outside
-  the SMC), declares no SMC code and is not probed. The addresses of rows above the reset
+  the SMC), and the `smc_external` row, whose past-extent response is `Adopter-defined`, declare no
+  SMC code and are not probed. The addresses of rows above the reset
   `REGION_SIZE` are recorded beside their declaration and not compared.
 
 *Test Procedure*:
@@ -18430,6 +18436,7 @@ draws nothing from the seed.
 
 * GPIO pad57 stall then JTAG override.
 * Sticky cannot re-assert until primary reset.
+* The fuse-reset gate (`clk_rst.adoc`: "`fuse_reset_n` releases once fuse sensing completes, the qualified `ext_boot_seq_done_i` is set and any boot stall ends"). With the stall held from pad 57, fuse sense done, the primary reset released and the bench not holding `ext_boot_seq_done_i` (`tb_hold_ext_boot` 0), `tb_fuse_reset_n` and the warm reset read 0 on 256 consecutive `clk_smc_i` edges. After the JTAG override, `tb_fuse_reset_n` still reads 0 on the edge the combined stall first reads 0 and rises within 64 edges, not before the 16 stages of the delayed fuse reset (`smc_fuse_reset_n_delayed_o`).
 
 *Test Procedure*:
 
@@ -18444,15 +18451,17 @@ Drive `smc_mixed_boot_stall_test_seq`. Each checker below is a named compare the
 |`CHK-MIXED-BOOT-STALL-BASIC` |Named compare in `smc_mixed_boot_stall_test_seq.py`; the run fails if it mismatches
 |`CHK-MIXED-BOOT-STALL-DROP` |Named compare in `smc_mixed_boot_stall_test_seq.py`; the run fails if it mismatches
 |`CHK-MIXED-BOOT-STALL-GPIO` |Named compare in `smc_mixed_boot_stall_test_seq.py`; the run fails if it mismatches
+|`CHK-MIXED-BOOT-STALL-FUSE-HELD` |On each of 256 consecutive `clk_smc_i` edges with the pad-57 stall held: `tb_boot_stall_combined_o`, `tb_fuse_sense_done` and `rst_primary_smc_clk_no` read 1 and `tb_fuse_reset_n` and `tb_rst_warm_smc_clk_n` read 0; `tb_hold_ext_boot` reads 0 before the window, so the stall is the only term of the gate that is not released
 |`CHK-MIXED-BOOT-STALL-OVRD` |Named compare in `smc_mixed_boot_stall_test_seq.py`; the run fails if it mismatches
+|`CHK-MIXED-BOOT-STALL-FUSE-RELEASE` |`tb_fuse_reset_n` reads 0 on the edge `tb_boot_stall_combined_o` first reads 0 after the JTAG override, and first reads 1 between 16 and 64 `clk_smc_i` edges later
 |`CHK-MIXED-BOOT-STALL-VAL1` |Named compare in `smc_mixed_boot_stall_test_seq.py`; the run fails if it mismatches
 |`CHK-MIXED-BOOT-STALL-WARM` |Named compare in `smc_mixed_boot_stall_test_seq.py`; the run fails if it mismatches
 |===
 
 
-*Pass Criteria*: `CHK-MIXED-BOOT-STALL-BASIC`, `CHK-MIXED-BOOT-STALL-DROP`, `CHK-MIXED-BOOT-STALL-GPIO`, `CHK-MIXED-BOOT-STALL-OVRD`, `CHK-MIXED-BOOT-STALL-VAL1`, `CHK-MIXED-BOOT-STALL-WARM` hold after their compares. Enrolled in: `all`, `hosted`, `reset`.
+*Pass Criteria*: `CHK-MIXED-BOOT-STALL-BASIC`, `CHK-MIXED-BOOT-STALL-DROP`, `CHK-MIXED-BOOT-STALL-GPIO`, `CHK-MIXED-BOOT-STALL-FUSE-HELD`, `CHK-MIXED-BOOT-STALL-OVRD`, `CHK-MIXED-BOOT-STALL-FUSE-RELEASE`, `CHK-MIXED-BOOT-STALL-VAL1`, `CHK-MIXED-BOOT-STALL-WARM` hold after their compares. Enrolled in: `all`, `hosted`, `reset`.
 
-*Scope limit*: `tb_fuse_reset_n` is not sampled while the stall is held. `clk_rst.adoc` has `fuse_reset_n` release once "any boot stall ends"; this leaf checks the combined stall output that feeds that gate, not the gate. `smc_warm_reset_inflight_links_test` (`CHK-WARM-FUSE-ALONE`) requires `tb_fuse_reset_n` at 0 under the same `+smc_hold_cpu_boot` stall, and the CDC table lists the fuse-reset gate under `smc_gpio_boot_stall_test`.
+*Scope limit*: `tb_fuse_reset_n` is the 16-stage delayed fuse reset (`smc_fuse_reset_n_delayed_o`); the undelayed `fuse_reset_n` and the qualified `ext_boot_seq_done_i` have no bench probe, so the leaf takes `tb_hold_ext_boot` 0 as the bench not holding that input. The held window is 256 edges at one point after fuse sense. The gate is driven from pad 57 only: the JTAG stall source and a stall that begins after the fuse reset has released are not driven here. The release bounds (16 and 64 edges) are the pipeline depth and a margin chosen by the leaf; no design document states a release latency. `smc_warm_reset_inflight_links_test` (`CHK-WARM-FUSE-ALONE`) reads `tb_fuse_reset_n` at 0 under the same stall.
 '''''
 
 [[sec-052-smc_multi_reset_csr_persistence_test]]
@@ -27926,7 +27935,8 @@ the register description.
   value after the restore.
 |`CHK-WDTRST-PULSE` |WDT_TIMEOUT_RESET must read 0 after each write of one bit and of all four
   bits; the immediate read-back is measured and printed without comparing it. 0 is also the reset
-  value of every field, so this shows that no bit holds a written 1; the pulse is not observed.
+  value of every field, so this shows that no bit holds a written 1; the pulse is not observed
+  here (`smc_wdt_timeout_pin_test`, `CHK-WDT-STAGE2-RESTART`, grades its effect per bit).
 |`CHK-TESTCTRL-RO` |TEST_CTRL must read the same word after each write as before it; the first
   read value is measured and printed without comparing it to a constant.
 |`CHK-NONVAC` |The five steps must stamp in order with strictly increasing time and the four
@@ -27943,7 +27953,8 @@ writes. The immediate read-back of WDT_TIMEOUT_RESET and the TEST_CTRL value are
 holds are measured and printed and not compared, because the specification does not state them.
 The read of 0 after each WDT_TIMEOUT_RESET write equals the reset value of the fields
 (`cpu_ctrl.rdl`), so no check of this leaf shows that a write reached a field or that a pulse was
-issued.
+issued. `smc_wdt_timeout_pin_test` (`CHK-WDT-STAGE2-RESTART`, `CHK-WDT-STAGE2-OTHER-BIT`) grades the
+effect of each bit on the second-stage count.
 
 '''''
 
@@ -44576,7 +44587,10 @@ failed when its force text is "Enables the corresponding interrupt bit ..." or i
 three threshold statuses of issue #4429 (`IBI_THLD_STAT`, `TX_DESC_THLD_STAT`, `TX_DATA_THLD_STAT`), so the
 latch and the clear of those fields are graded only where they set, and the three are not graded
 until that issue is ruled; the threshold-0 repeat of their force is printed, not compared, and its
-two bench guards (status clear, thresholds as found) are not a claim about the DUT; the fields the RDL describes
+two bench guards (status clear, thresholds as found) are not a claim about the DUT. The
+status-clear guard writes 1 to every set bit of `INTERRUPT_STATUS` and requires 0, so it fails the
+leaf if issue #4429 is ruled toward an RTL that sets a threshold status from the level; the guard
+is reworked with that ruling. The fields the RDL describes
 as not implemented are driven and printed, not asserted. The force is written with the status
 enable set: whether the enable gates the force is not graded. `SOC_PAD_CONF` and `SOC_PAD_ATTR` are accessed as
 registers only and their effect on any pad is not observed. The TTI queue ports and the recovery
@@ -44787,7 +44801,7 @@ Drive `smc_mailbox_irq_test_seq`, which `cocotb/tests/smc_mailbox_event_irq_test
 |`CHK-MAILBOX-IRQ-IDLE` |Named compare in `smc_mailbox_vip_utils.py`; the run fails if it mismatches
 |`CHK-MAILBOX-IRQ-SOURCE` |Named compare in `smc_mailbox_vip_utils.py`; the run fails if it mismatches
 |`CHK-MAILBOX-IRQT-CLAMP` |WIRQT and RIRQT writes at or above MailboxDepth read back `MailboxDepth - 1`, with MailboxDepth the SMC value of the peripheral parameter table in `hw/sys/smc/doc/periphs.adoc` and the depth `CPU_CTRL.SMC_ATTRIBUTES` publishes required to equal it
-|`CHK-MAILBOX-IRQT-IN-RANGE` |Named compare in `smc_mailbox_irq_test_seq.py`; the run fails if it mismatches
+|`CHK-MAILBOX-IRQT-IN-RANGE` |After the clamp leg, WIRQT and RIRQT each read 0 after a write of 0 and then read `MailboxDepth - 1` after a write of `MailboxDepth - 1`, the largest value the register description does not clamp. With MailboxDepth 2 that value is 1, the value the clamp leg left, so the write of 0 in between is what lets a dropped write of 1 fail. With MailboxDepth 2 the only in-range values are 0 and 1; a register that stores 1 for every non-zero write passes.
 |===
 
 
@@ -44925,7 +44939,7 @@ Drive `smc_mailbox_irq_test_seq`, which `cocotb/tests/smc_mailbox_idle_test.py` 
 |===
 |Checker |Description
 |`CHK-MAILBOX-IRQT-CLAMP` |WIRQT and RIRQT writes at or above MailboxDepth read back `MailboxDepth - 1`, with MailboxDepth the SMC value of the peripheral parameter table in `hw/sys/smc/doc/periphs.adoc` and the depth `CPU_CTRL.SMC_ATTRIBUTES` publishes required to equal it
-|`CHK-MAILBOX-IRQT-IN-RANGE` |Named compare in `smc_mailbox_irq_test_seq.py`; the run fails if it mismatches
+|`CHK-MAILBOX-IRQT-IN-RANGE` |After the clamp leg, WIRQT and RIRQT each read 0 after a write of 0 and then read `MailboxDepth - 1` after a write of `MailboxDepth - 1`, the largest value the register description does not clamp. With MailboxDepth 2 that value is 1, the value the clamp leg left, so the write of 0 in between is what lets a dropped write of 1 fail. With MailboxDepth 2 the only in-range values are 0 and 1; a register that stores 1 for every non-zero write passes.
 |===
 
 
@@ -45029,7 +45043,7 @@ Drive `smc_mailbox_irq_test_seq` and the SEP mailbox interrupt injection, then `
 |`CHK-MAILBOX-IRQ-IDLE` |Named compare in `smc_mailbox_vip_utils.py`; the run fails if it mismatches
 |`CHK-MAILBOX-IRQ-SOURCE` |Named compare in `smc_mailbox_vip_utils.py`; the run fails if it mismatches
 |`CHK-MAILBOX-IRQT-CLAMP` |WIRQT and RIRQT writes at or above MailboxDepth read back `MailboxDepth - 1`, with MailboxDepth the SMC value of the peripheral parameter table in `hw/sys/smc/doc/periphs.adoc` and the depth `CPU_CTRL.SMC_ATTRIBUTES` publishes required to equal it
-|`CHK-MAILBOX-IRQT-IN-RANGE` |Named compare in `smc_mailbox_irq_test_seq.py`; the run fails if it mismatches
+|`CHK-MAILBOX-IRQT-IN-RANGE` |After the clamp leg, WIRQT and RIRQT each read 0 after a write of 0 and then read `MailboxDepth - 1` after a write of `MailboxDepth - 1`, the largest value the register description does not clamp. With MailboxDepth 2 that value is 1, the value the clamp leg left, so the write of 0 in between is what lets a dropped write of 1 fail. With MailboxDepth 2 the only in-range values are 0 and 1; a register that stores 1 for every non-zero write passes.
 |`CHK-MAILBOX-EXT-WIRQ` |For every pair the write threshold interrupt raises exactly one bit of `tb_ext_mailbox_interrupts` with `IRQS.wtirq` 1, and after the pop and the 0x1 acknowledge the vector is back at its baseline with `IRQS.wtirq` 0; the 32 bits are distinct and the map is printed (open: which external interrupt bit each mailbox pair drives)
 |`CHK-MAILBOX-EXT-RIRQ` |For every pair the read threshold interrupt raises exactly one bit with `IRQS.rtirq` 1 and clears after the pop and the 0x2 acknowledge; distinct across pairs, map printed, pairs whose read bit differs from the write bit listed (open: which external interrupt bit each mailbox pair drives)
 |`CHK-NONVAC` |Ordered fence EXISTING-LEGS < WIRQ-RAISE(k) < WIRQ-CLEAR(k) < RIRQ-RAISE(k) < RIRQ-CLEAR(k) for every pair, each term with a non-zero access count and a strictly increasing simulation time
@@ -49264,7 +49278,7 @@ Drive `smc_rdl_field_sweep_test_seq`. Each checker below is a named compare the 
 |===
 |Checker |Description
 |`CHK-RDL-SWEEP-CYCLE` |Every swept register instance read its RDL reset with all undeclared bits 0, took the pattern its access type allows through half-register writes and the co-resident array pass, and read back its RDL reset after the restore
-|`CHK-RDL-SWEEP-SPECIAL` |CPU_CTRL `WDT_TIMEOUT_RESET` read 0 in its `singlepulse` fields after a write of 1 to each (0 is also their reset value: the fields do not hold a written 1, and the pulse is not observed), `MUTEX[0..3]` handed the mutex out once and released it on a write, `SEMA[0..3]` added and subtracted the signed written value, and `REFERENCE_COUNTER` dropped below its earlier sample once a software write of 0 had crossed into the reference-clock domain, then advanced again from the loaded value
+|`CHK-RDL-SWEEP-SPECIAL` |CPU_CTRL `WDT_TIMEOUT_RESET` read 0 in its `singlepulse` fields after a write of 1 to each (0 is also their reset value: the fields do not hold a written 1, and the pulse is not observed here: `smc_wdt_timeout_pin_test` grades its effect), `MUTEX[0..3]` handed the mutex out once and released it on a write, `SEMA[0..3]` added and subtracted the signed written value, and `REFERENCE_COUNTER` dropped below its earlier sample once a software write of 0 had crossed into the reference-clock domain, then advanced again from the loaded value
 |`CHK-RDL-STRAPS-RO` |`STRAPS_LO` and `STRAPS_HI` read with every undeclared bit 0, and a software write of 0xffffffff left both unchanged
 |`CHK-RDL-CHIPCFG-ALLONES` |After a 0xFFFFFFFF write with WSTRB 0xF, `VERSION_LO` reads 0x000100A0, `VERSION_HI` 0x00000000, and `CHIPLET_TYPE` / `LC_STATE` their pre-write values, logged against the documented resets 0x0 / 0xF; BRESP logged (LINKED-ISSUE: the write response of a read-only register). Fails on a read-only register taking a written bit, a version value other than the documented one, a missing B, or X
 |`CHK-RDL-CHIPCFG-LANES` |Each of the 16 single-lane writes (four registers, lanes 0 to 3) leaves its register reading its pre-write value; BRESP logged (LINKED-ISSUE: the write response of a read-only register). Fails on a lane write changing a read-only register, a missing B, or X
@@ -51022,13 +51036,13 @@ draws nothing from the seed.
 * Three commands queued back to back exercise the first, mid and last subframe shapes in one burst.
 * The sdata pad is held low, which `interface.adoc` "AVSBus Slave Subframe" makes a valid frame with slave acknowledgment 0, so the controller takes the accept path rather than the retry path.
 * The single-cycle end-of-subframe and post-resync launch states are not directly observable: `cur_state_debug_o` reaches the bench through two handshake data synchronizers, which forward the value they hold when a transfer opens. Their effect is checked instead.
-* The slave response word is not compared: the readback register reads 0 both for the all-zero subframe and for an empty FIFO.
+* The slave response word of the three-command legs is not compared: the readback register reads 0 both for the all-zero subframe and for an empty FIFO.
 * With the reply driver on sdata and `AVS_CFG_0.MAX_RETRIES` at 0, AVS_CMD 0x08052E18 and 0x18052E18 (CmdGroup 1, commit then hold write, CMD_DATA 0xA5C3) and 0x0002D1E0 (CmdGroup 0, CMD_DATA 0x5A3C) are captured on `avs_mdata_o`; the CRC-3 bits [2:0] of each subframe must equal the remainder of its bits [31:3] times x^3 over x^3 + x + 1 (`architecture.adoc`, CRC Verification Engine), and the most-significant-first shift order is logged.
 * A reply with slave acknowledgment 0, StatusResponse 0b00010 and data 0xFFFF is sent once with each of the eight CRC-3 codes against a broadcast commit write; `architecture.adoc` "CRC Verification Engine" lets exactly one pass the check and update `AVS_LATEST_SLAVE_SUBFRAME` and `AVS_SLAVE_STATUS`. `AVS_SLAVE_ISSUED_INTERRUPT` is logged after that reply and after `AVS_INTERRUPT_CLEAR` = 0x1, not compared.
 * A StatusResponse-0 reply is swept over the codes until one is accepted, which clears `AVS_SLAVE_STATUS` bit 1.
 * With `MAX_RETRIES` at 1 a rejected code followed by the accepted one costs one retry of the same subframe, and the status latch reads the retry reply afterwards. This leg does not show that the rejected first reply stayed out of the latch: `AVS_LATEST_SLAVE_SUBFRAME` is compared only once it equals the retry reply. The `MAX_RETRIES` 0 legs are the ones that show a rejected code leaves the latch at its prior value.
 * With `MAX_RETRIES` still at 1, two replies with StatusResponse 0 and a rejected CRC-3 code each answer one broadcast commit write. `interface.adoc` (`MAX_RETRIES_ATTEMPTED_INT`) gives "`MAX_RETRIES` + 1 attempts in all" and `architecture.adoc` "Error Handling and Diagnostics" delivers the failing response and raises the interrupt, so two identical master subframes go out, `TOTAL_RETRIES` rises by 1, `MAX_RETRIES_ATTEMPTED_INT` reads 1 after reading 0 behind its clear, one readback entry arrives, and `AVS_LATEST_SLAVE_SUBFRAME` and `AVS_SLAVE_STATUS` keep the StatusResponse-bit-1 values they held. The rejected replies differ from the latched one, so this leg is the retry-path counterpart of the `MAX_RETRIES` 0 legs; the latch is read once the bus is idle, not during the retry.
-* With `MAX_RETRIES` at 2 the same two rejected replies and then the accepted StatusResponse-0 reply cost two retries: three identical master subframes, `TOTAL_RETRIES` up by 2, `MAX_RETRIES_ATTEMPTED_INT` still 0 behind its clear, and the latch reads the accepted reply. The two budget legs together show the number of attempts follows `MAX_RETRIES` and the number of rejected replies, which one rejected reply at budget 1 does not.
+* With `MAX_RETRIES` at 2 the same two rejected replies and then the accepted StatusResponse-0 reply cost two retries: three identical master subframes, `TOTAL_RETRIES` up by 2, `MAX_RETRIES_ATTEMPTED_INT` still 0 behind its clear, the latch reads the accepted reply, `AVS_SLAVE_STATUS` reads 0 (the accepted reply carries SlaveAck 0 and StatusResponse 0, the two fields the register description gives that register; the register is read before the command and must not already be 0), and the one readback entry equals the accepted reply on the five `AVS_READBACK` fields `SLAVE_ACK`, `CONST0`, `STATUS_RESPONSE`, `CMD_DATA` and `CRC` (`architecture.adoc` "Data Flow and Control Path": "A reply that is valid and passes CRC" is pushed into the readback FIFO, and `CONST0`, bit 29, is 0 in a valid frame); the two rejected replies differ from the accepted one in the CRC field, so an entry that held one of them fails the compare. The two budget legs together show the number of attempts follows `MAX_RETRIES` and the number of rejected replies, which one rejected reply at budget 1 does not.
 * Every wait is a bounded poll of `AVS_FIFOS_STATUS`, `AVS_NORMAL_STATUS` or `AVS_LATEST_SLAVE_SUBFRAME` that fails with its last observed value.
 
 *Test Procedure*:
@@ -51056,7 +51070,7 @@ Drive `smc_avsbus_frame_transaction_test_seq`. Each checker below is a named com
 |`CHK-AVS-SLAVE-STATUS-BIT1` |Exactly one of the eight CRC-3 codes latches the StatusResponse-bit-1 reply into AVS_LATEST_SLAVE_SUBFRAME (bit 25 = 1), with AVS_SLAVE_STATUS 0x00000002 and AVS_READBACK [28:24] = 0b00010; the next accepted StatusResponse-0 reply leaves AVS_SLAVE_STATUS bit 1 at 0
 |`CHK-AVS-SLAVE-BAD-CRC` |Every rejected code of the MAX_RETRIES = 0 legs leaves AVS_LATEST_SLAVE_SUBFRAME and AVS_SLAVE_STATUS at their prior values; with MAX_RETRIES = 1 a rejected reply costs one retry (TOTAL_RETRIES + 1, two identical master subframes) and the accepted retry reply updates LATEST
 |`CHK-AVS-BAD-CRC-EXHAUST` |With MAX_RETRIES = 1, two rejected replies in a row: exactly two identical master subframes, TOTAL_RETRIES + 1, MAX_RETRIES_ATTEMPTED_INT 0 before the command and 1 after it, one readback entry (its content is logged, not compared), AVS_LATEST_SLAVE_SUBFRAME and AVS_SLAVE_STATUS unchanged
-|`CHK-AVS-BAD-CRC-TWO-RETRIES` |With MAX_RETRIES = 2, the same two rejected replies and then an accepted one: exactly three identical master subframes, TOTAL_RETRIES + 2, MAX_RETRIES_ATTEMPTED_INT 0 before and after, one readback entry, AVS_LATEST_SLAVE_SUBFRAME equal to the accepted reply and AVS_SLAVE_STATUS as after the accepted StatusResponse-0 reply of the sweep
+|`CHK-AVS-BAD-CRC-TWO-RETRIES` |With MAX_RETRIES = 2, the same two rejected replies and then an accepted one: exactly three identical master subframes, TOTAL_RETRIES + 2, MAX_RETRIES_ATTEMPTED_INT 0 before and after, one readback entry equal to the accepted reply on the five AVS_READBACK fields SLAVE_ACK, CONST0, STATUS_RESPONSE, CMD_DATA and CRC, AVS_LATEST_SLAVE_SUBFRAME equal to the accepted reply and AVS_SLAVE_STATUS 0x00000000
 |`CHK-AVS-SLAVE-INT-OBS` |AVS_INTERRUPT.AVS_SLAVE_ISSUED_INTERRUPT after the accepted StatusResponse-bit-1 reply and after AVS_INTERRUPT_CLEAR = 0x1 is logged, not compared
 |`CHK-TIMEOUT-PATHS` |Every bounded wait of the subframe and status legs is listed with its bound in `clk_smc_i` cycles and its last observed state; each fails the test on expiry
 |`CHK-NONVAC` |The fence BRINGUP < AVS_GRP1_SUBFRAME < AVS_GRP0_SUBFRAME < AVS_CMD_STROBE < AVS_SLAVE_BIT1 < AVS_SLAVE_BIT1_CLEAR < AVS_SLAVE_BAD_CRC < AVS_BAD_CRC_EXHAUST < AVS_BAD_CRC_TWO_RETRIES follows the three-command legs, with strictly increasing stamps and each checker line inside its own step
@@ -51066,13 +51080,15 @@ Drive `smc_avsbus_frame_transaction_test_seq`. Each checker below is a named com
 
 *Scope limit*: The single-cycle end-of-subframe and post-resync launch states are not directly
 observable, because the debug state reaches the bench through two handshake data synchronizers;
-their effect is checked instead. The slave response word is not compared, because the readback
+their effect is checked instead. The slave response word of the three-command legs is not compared, because the readback
 register reads 0 both for the all-zero subframe and for an empty FIFO. The hardware CRC-3 of the
 master subframe is excluded from the frame compare and graded on its own against the x^3 + x + 1
 model. The restart of a gated clock through a slave resync is graded by the main-path checker.
 The two retry-budget legs use a rejected CRC-3 code as the only failure cause and budgets 1 and 2;
-the readback entry of the exhausted command is counted and its content is not compared; the
-interrupt line is not sampled (`smc_avsbus_retry_exhaust_test` grades the line and the slave
+the readback entry of the exhausted command is counted and its content is not compared, because
+no cited document says which of the failing replies that entry carries; bits 7:3 of a readback
+entry have no field and are not compared in the two-retry leg; the interrupt line is not
+sampled (`smc_avsbus_retry_exhaust_test` grades the line and the slave
 acknowledgment causes).
 
 '''''

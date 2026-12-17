@@ -1347,7 +1347,7 @@ module smc_peripherals #(
 
   `OCAH_ASSERT_STATIC(
       SupplementaryFuseWindow_A,
-      SUPPLEMENTARY_FUSE.WORDS == 0 || (SUPPLEMENTARY_FUSE.BASE % 4 == 0 && SUPPLEMENTARY_FUSE.BASE >= EFUSE_SHIM_SIZE && 64'(SUPPLEMENTARY_FUSE.BASE) + 4 * SUPPLEMENTARY_FUSE.WORDS <= 64'(smc_pkg::SmcExternalWindowSize)),
+      SUPPLEMENTARY_FUSE.WORDS == 0 || (SUPPLEMENTARY_FUSE.BASE % 4 == 0 && SUPPLEMENTARY_FUSE.BASE >= EFUSE_SHIM_SIZE && 64'(SUPPLEMENTARY_FUSE.BASE) + 4 * SUPPLEMENTARY_FUSE.WORDS <= smc_top_window_pkg::SMC_TOP_SMC_EXTERNAL_WINDOW_SIZE),
       "SUPPLEMENTARY_FUSE.BASE must be word aligned with the window in smc_external at or above EFUSE_SHIM_SIZE")
   `OCAH_ASSERT_STATIC(
       SupplementaryFuseWords_A,

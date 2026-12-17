@@ -2870,6 +2870,175 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "proof-path waits",
         ),
     ],
+    "smu_sep_isolate_drain_test": [
+        (
+            "CHK-ISODRAIN-OTBN-HOLD",
+            "CHK-ISODRAIN-OTBN-HOLD",
+            "SW_RESET_N bit 1 (SEP-local 0x10900000) written 0 with reads pending in the host"
+            " isolate unit: on every clk_smu_i sample from the isolation request rise to the "
+            "first sample with the unit's read-pending counter at zero, the host path "
+            "acknowledge is 0 and the sequenced reset is 1; at least one such sample",
+        ),
+        (
+            "CHK-ISODRAIN-OTBN-ORDER",
+            "CHK-ISODRAIN-OTBN-ORDER",
+            "the counter at zero, the host path acknowledge, both path acknowledges and the "
+            "sequenced reset low are each seen, in that order of first samples",
+        ),
+        (
+            "CHK-ISODRAIN-OTBN-RESP",
+            "CHK-ISODRAIN-OTBN-RESP",
+            "every read of the eight streams completes OKAY or SLVERR; the OKAY reads return "
+            "one data value; no OKAY follows an SLVERR in a stream; each SLVERR read has "
+            "0x1501A7ED in the high word and in the low word 0x1501A7ED or, on the first "
+            "SLVERR of a stream only, the low word of the OKAY data; the data answers counted "
+            "from the request rise on are at least the counter at the rise (necessary, not "
+            "sufficient)",
+        ),
+        (
+            "CHK-ISODRAIN-OTBN-RELEASE",
+            "CHK-ISODRAIN-OTBN-RELEASE",
+            "SW_RESET_N reads back with the bit 0 and then 0x7E after the 1 write; the "
+            "request and the host path acknowledge are 0 and the sequenced reset is 1 after "
+            "it; a fresh read is OKAY",
+        ),
+        (
+            "CHK-ISODRAIN-AES-HOLD",
+            "CHK-ISODRAIN-AES-HOLD",
+            "SW_RESET_N bit 2 (SEP-local 0x10910000) written 0 with reads pending in the host"
+            " isolate unit: on every clk_smu_i sample from the isolation request rise to the "
+            "first sample with the unit's read-pending counter at zero, the host path "
+            "acknowledge is 0 and the sequenced reset is 1; at least one such sample",
+        ),
+        (
+            "CHK-ISODRAIN-AES-ORDER",
+            "CHK-ISODRAIN-AES-ORDER",
+            "the counter at zero, the host path acknowledge, both path acknowledges and the "
+            "sequenced reset low are each seen, in that order of first samples",
+        ),
+        (
+            "CHK-ISODRAIN-AES-RESP",
+            "CHK-ISODRAIN-AES-RESP",
+            "every read of the eight streams completes OKAY or SLVERR; the OKAY reads return "
+            "one data value; no OKAY follows an SLVERR in a stream; each SLVERR read has "
+            "0x1501A7ED in the high word and in the low word 0x1501A7ED or, on the first "
+            "SLVERR of a stream only, the low word of the OKAY data; the data answers counted "
+            "from the request rise on are at least the counter at the rise (necessary, not "
+            "sufficient)",
+        ),
+        (
+            "CHK-ISODRAIN-AES-RELEASE",
+            "CHK-ISODRAIN-AES-RELEASE",
+            "SW_RESET_N reads back with the bit 0 and then 0x7E after the 1 write; the "
+            "request and the host path acknowledge are 0 and the sequenced reset is 1 after "
+            "it; a fresh read is OKAY",
+        ),
+        (
+            "CHK-ISODRAIN-HMAC-HOLD",
+            "CHK-ISODRAIN-HMAC-HOLD",
+            "SW_RESET_N bit 3 (SEP-local 0x10911000) written 0 with reads pending in the host"
+            " isolate unit: on every clk_smu_i sample from the isolation request rise to the "
+            "first sample with the unit's read-pending counter at zero, the host path "
+            "acknowledge is 0 and the sequenced reset is 1; at least one such sample",
+        ),
+        (
+            "CHK-ISODRAIN-HMAC-ORDER",
+            "CHK-ISODRAIN-HMAC-ORDER",
+            "the counter at zero, the host path acknowledge, both path acknowledges and the "
+            "sequenced reset low are each seen, in that order of first samples",
+        ),
+        (
+            "CHK-ISODRAIN-HMAC-RESP",
+            "CHK-ISODRAIN-HMAC-RESP",
+            "every read of the eight streams completes OKAY or SLVERR; the OKAY reads return "
+            "one data value; no OKAY follows an SLVERR in a stream; each SLVERR read has "
+            "0x1501A7ED in the high word and in the low word 0x1501A7ED or, on the first "
+            "SLVERR of a stream only, the low word of the OKAY data; the data answers counted "
+            "from the request rise on are at least the counter at the rise (necessary, not "
+            "sufficient)",
+        ),
+        (
+            "CHK-ISODRAIN-HMAC-RELEASE",
+            "CHK-ISODRAIN-HMAC-RELEASE",
+            "SW_RESET_N reads back with the bit 0 and then 0x7E after the 1 write; the "
+            "request and the host path acknowledge are 0 and the sequenced reset is 1 after "
+            "it; a fresh read is OKAY",
+        ),
+        (
+            "CHK-ISODRAIN-KMAC-HOLD",
+            "CHK-ISODRAIN-KMAC-HOLD",
+            "SW_RESET_N bit 4 (SEP-local 0x10913000) written 0 with reads pending in the host"
+            " isolate unit: on every clk_smu_i sample from the isolation request rise to the "
+            "first sample with the unit's read-pending counter at zero, the host path "
+            "acknowledge is 0 and the sequenced reset is 1; at least one such sample",
+        ),
+        (
+            "CHK-ISODRAIN-KMAC-ORDER",
+            "CHK-ISODRAIN-KMAC-ORDER",
+            "the counter at zero, the host path acknowledge, both path acknowledges and the "
+            "sequenced reset low are each seen, in that order of first samples",
+        ),
+        (
+            "CHK-ISODRAIN-KMAC-RESP",
+            "CHK-ISODRAIN-KMAC-RESP",
+            "every read of the eight streams completes OKAY or SLVERR; the OKAY reads return "
+            "one data value; no OKAY follows an SLVERR in a stream; each SLVERR read has "
+            "0x1501A7ED in the high word and in the low word 0x1501A7ED or, on the first "
+            "SLVERR of a stream only, the low word of the OKAY data; the data answers counted "
+            "from the request rise on are at least the counter at the rise (necessary, not "
+            "sufficient)",
+        ),
+        (
+            "CHK-ISODRAIN-KMAC-RELEASE",
+            "CHK-ISODRAIN-KMAC-RELEASE",
+            "SW_RESET_N reads back with the bit 0 and then 0x7E after the 1 write; the "
+            "request and the host path acknowledge are 0 and the sequenced reset is 1 after "
+            "it; a fresh read is OKAY",
+        ),
+        (
+            "CHK-ISODRAIN-ABR-HOLD",
+            "CHK-ISODRAIN-ABR-HOLD",
+            "SW_RESET_N bit 6 (SEP-local 0x10940000) written 0 with reads pending in the host"
+            " isolate unit: on every clk_smu_i sample from the isolation request rise to the "
+            "first sample with the unit's read-pending counter at zero, the host path "
+            "acknowledge is 0 and the sequenced reset is 1; at least one such sample",
+        ),
+        (
+            "CHK-ISODRAIN-ABR-ORDER",
+            "CHK-ISODRAIN-ABR-ORDER",
+            "the counter at zero, the host path acknowledge, both path acknowledges and the "
+            "sequenced reset low are each seen, in that order of first samples",
+        ),
+        (
+            "CHK-ISODRAIN-ABR-RESP",
+            "CHK-ISODRAIN-ABR-RESP",
+            "every read of the eight streams completes OKAY or SLVERR; the OKAY reads return "
+            "one data value; no OKAY follows an SLVERR in a stream; each SLVERR read has "
+            "0x1501A7ED in both words (no width conversion ahead of this unit, so the form "
+            "with the OKAY low word fails here); the OKAY reads counted from the request rise "
+            "on, one per R handshake since this unit counts whole reads, are at least the "
+            "counter at the rise (necessary, not sufficient)",
+        ),
+        (
+            "CHK-ISODRAIN-ABR-RELEASE",
+            "CHK-ISODRAIN-ABR-RELEASE",
+            "SW_RESET_N reads back with the bit 0 and then 0x7E after the 1 write; the "
+            "request and the host path acknowledge are 0 and the sequenced reset is 1 after "
+            "it; a fresh read is OKAY",
+        ),
+        (
+            "CHK-ISODRAIN-TIMEOUT-PATHS",
+            "CHK-ISODRAIN-TIMEOUT-PATHS",
+            "every bounded wait logs its bound, the cycles used and its last state, none "
+            "expires, and the sites per step and kind match the step list",
+        ),
+        (
+            "CHK-ISODRAIN-NONVAC",
+            "CHK-ISODRAIN-NONVAC",
+            "ordered simulation-time fence SETUP < DRAIN < PASS with a non-zero access count "
+            "per term, and the drain state reached in each of the five domains",
+        ),
+    ],
     "smu_sep_wdt_bite_to_smc_reset_test": [
         (
             "CHK-SEP-WDT-SMC-REQ",
@@ -3154,13 +3323,17 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-BOOT-SEQ-REGATE",
             "ext_boot_seq_done_i low across a cold reset holds the fuse reset until it rises",
         ),
-        ("CHK-BOOT-SEQ-GATE", "CHK-BOOT-SEQ-GATE", "gate holds then releases fuse_reset"),
+        (
+            "CHK-BOOT-SEQ-GATE",
+            "CHK-BOOT-SEQ-GATE",
+            "gate holds then releases fuse_reset; precondition of the gated window, supplied "
+            "under +skip_fuse_sense: smc_fuse_sense_done_o at 1 on every gated sample",
+        ),
         (
             "CHK-BOOT-SEQ-GATE-SEP",
             "CHK-BOOT-SEQ-GATE-SEP",
             "with ext_boot_seq_done_i low sep_reset_n_o reads 0 on every gated sample and first "
-            "rises only after the pin, in S4 and again across the S6 cold reset; the sense-done "
-            "level in the gated window is logged",
+            "rises only after the pin, in S4 and again across the S6 cold reset",
         ),
         ("CHK-PRIMARY-NOT-GATED", "CHK-PRIMARY-NOT-GATED", "primary still releases while gated"),
         (
@@ -4426,7 +4599,22 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-DBG-GPIO-SPI-DISABLE",
             "DBG_GPIO_SPI_DISABLE",
-            "lsio_disable clears lsio_enable on pads 0, 8 and 9 and the pad follows core2pad",
+            "with the SPI host outputs on, lsio_disable clears lsio_enable on pads 0, 8 and 9 "
+            "and the pad follows core2pad: 0 on pad 8 against the chip select at 1, 1 on pad 9 "
+            "against the clock at 0",
+        ),
+        (
+            "CHK-DBG-GPIO-SPI-HOST-OFF",
+            "DBG_GPIO_SPI_HOST_OFF",
+            "with DATA_CTRL of pads 0, 8 and 9 cleared lsio_enable reads 1 again and pad 8 reads "
+            "1; after the write of SPIEN alone that clears OUTPUT_EN, CONTROL reads SPIEN 1 and "
+            "OUTPUT_EN 0 and pad 8 reads 0",
+        ),
+        (
+            "CHK-DBG-GPIO-SPI-DISABLE-HOST-OFF",
+            "DBG_GPIO_SPI_DISABLE_HOST_OFF",
+            "with the SPI host outputs off, lsio_disable clears lsio_enable on pads 0, 8 and 9 "
+            "and the pad follows core2pad with the host's output enables released",
         ),
         (
             "CHK-DBG-GPIO-SPI-UNDRIVEN",
@@ -4437,7 +4625,8 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-DBG-GPIO-SPI-PRIORITY",
             "DBG_GPIO_SPI_PRIORITY",
-            "the same register write is ignored with lsio_disable clear and obeyed with it set",
+            "with the SPI host outputs on, the same register write is ignored with lsio_disable "
+            "clear and obeyed with it set",
         ),
         ("CHK-TIMEOUT-PATHS", "CHK_TIMEOUT_PATHS", "bounded J2A/AXI/settle waits with last state"),
         ("CHK-NONVAC", "CHK-NONVAC", "ordered sim-time fence S1<S1A<S1B<...<S6<PASS"),
@@ -4511,7 +4700,9 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "with the lower half of the GPIO pads (pads 0 to 33 of 67) taken from their LSIO "
             "owners and armed as active-high levels, driving that half raises "
             "exactly its gpio_interrupt_o lanes and sets DATA_CTRL.PAD2CORE on each "
-            "of its interfaces, and both follow the pads back down",
+            "of its interfaces, each bit pattern of the pads' index in the half and its "
+            "complement raises exactly the driven pads' gpio_interrupt_o lanes, and both "
+            "follow the pads back down",
         ),
     ],
     "smu_smc_boundary_lane_sweep_gpio_hi_test": [
@@ -4521,7 +4712,9 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "with the upper half of the GPIO pads (pads 34 to 66 of 67) taken from their LSIO "
             "owners and armed as active-high levels, driving that half raises "
             "exactly its gpio_interrupt_o lanes and sets DATA_CTRL.PAD2CORE on each "
-            "of its interfaces, and both follow the pads back down",
+            "of its interfaces, each bit pattern of the pads' index in the half and its "
+            "complement raises exactly the driven pads' gpio_interrupt_o lanes, and both "
+            "follow the pads back down",
         ),
     ],
     "smu_smc_peripheral_irq_test": [

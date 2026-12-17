@@ -175,7 +175,7 @@ trusts, its _trust anchors_, and each anchor belongs to one owner role. Each
 anchor occupies one of the chiplet's _root-key slots_, a single numbering that
 the SEP ROM defines over its own digest table and the eFuse hash banks. A
 manifest names the key its signature was made with by setting that slot's bit in
-`public_key_select_classic`, and the slot's bit in `CHIPLET_PUBK_REVOKE` revokes
+`public_key_select_classic`, and the slot's bit in `PUBK_REVOKE` revokes
 the anchor. The slot numbers are shown in parentheses:
 
 [cols="2,3,3",options="header"]
@@ -198,7 +198,7 @@ the anchor. The slot numbers are shown in parentheses:
 
 The two SiP slots let one SiP root remain usable after the other is revoked.
 OCAH assigns no purpose to individual ROM keys. Which of them an integrator
-keeps for development, and revokes in production through `CHIPLET_PUBK_REVOKE`,
+keeps for development, and revokes in production through `PUBK_REVOKE`,
 is that integrator's security policy.
 
 The current SEP ROM verifies one classical RSA-3072 signature, made with the key
@@ -273,7 +273,7 @@ identity, lifecycle and version constraints, the payload hash and hash chain,
 and each image's digest. When secure boot is enabled, SEP BL0 also authenticates
 the bundle. It rejects the bundle if the presented key's SHA-256 modulus digest
 does not match the selected anchor, if the anchor is an unprogrammed eFuse bank,
-or if the anchor's slot bit is set in the union of `CHIPLET_PUBK_REVOKE` and the
+or if the anchor's slot bit is set in the union of `PUBK_REVOKE` and the
 manifest's revocation bitmap. It then checks the anti-rollback posture and
 verifies the signature.
 

@@ -19,13 +19,17 @@ MEMORY {
 }
 
 SECTIONS {
+    /* .text and .rodata end 8-byte aligned, so the image length is a multiple of 8 whichever
+     * of .rodata and .data is empty. */
     .text : {
         KEEP(*(.text.start))
         *(.text .text.*)
+        . = ALIGN(8);
     } > image
 
     .rodata : ALIGN(8) {
         *(.rodata .rodata.* .srodata .srodata.*)
+        . = ALIGN(8);
     } > image
 
     .data : ALIGN(8) {

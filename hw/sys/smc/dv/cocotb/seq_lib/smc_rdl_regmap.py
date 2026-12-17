@@ -30,16 +30,19 @@ from the header (:func:`_header_paths`):
   instance, with the case the RDL spells), and is the symbol's spelling
   otherwise. The names neither rule gives back are listed in
   ``_FILE_SPELLING`` and ``_REG_SPELLING``; the header can check that those
-  entries exist, not how they are spelled.
+  entries exist, not how they are spelled. An entry of either table that no
+  header register uses is reported with the other path problems: the table
+  would otherwise keep a name the map does not have.
 
 Every per-instance path is turned back into a symbol (:func:`_symbol`) and
 must give the symbol it came from, every header register gets one per-instance
-path, and no two rows share a path; otherwise the import raises
-``RuntimeError`` before a sequence sees a register. The registers of element 0
-of an arrayed block have two paths, the per-instance one and the unindexed
-one; the unindexed path names a symbol the header does not declare and is not
-part of that check. An arrayed block inside an arrayed block is not rebuilt:
-the import raises on it.
+path, and no two rows share a path; otherwise the first register lookup raises
+``RuntimeError``, so no sequence gets a register from a map with a problem.
+The registers of element 0 of an arrayed block have two paths, the
+per-instance one and the unindexed one; the unindexed path names a symbol the
+header does not declare and is not part of that check. An arrayed block
+inside an arrayed block is not rebuilt: the first register lookup raises on
+it.
 
 **What is not checked here.** The map has one source, so nothing at simulation
 start compares it with a second export of the same RDL: a header that lost a
@@ -340,6 +343,8 @@ def _header_paths() -> tuple[_Row, ...]:
     elements: list[_Row] = []
     declaration: tuple[str, ...] | None = None
     problems: list[str] = []
+    used_files: set[tuple[str, str]] = set()
+    used_regs: set[tuple[str, str]] = set()
 
     for name in vars(module):
         if not name.endswith("_REG_ADDR"):
@@ -350,9 +355,11 @@ def _header_paths() -> tuple[_Row, ...]:
         unit = files[0][0].lower() if files else ""
         file_spelling = _FILE_SPELLING.get(unit, {})
         names = [file_spelling.get(base, base.lower()) for base, _ in files]
+        used_files.update((unit, base) for base, _ in files if base in file_spelling)
         base, index = _split(leaf)
         if base in _REG_SPELLING.get(unit, {}):
             reg_name = _REG_SPELLING[unit][base]
+            used_regs.add((unit, base))
         elif inst.type_name.upper().endswith("_" + base):
             reg_name = inst.type_name[-len(base) :]
         else:
@@ -383,6 +390,17 @@ def _header_paths() -> tuple[_Row, ...]:
             aliases.append(_Row("/".join(unindexed), unindexed, inst, index))
         elements.append(row)
     rows += aliases + elements
+
+    for table, spelling, used in (
+        ("_FILE_SPELLING", _FILE_SPELLING, used_files),
+        ("_REG_SPELLING", _REG_SPELLING, used_regs),
+    ):
+        for unit, entries in spelling.items():
+            for base in entries:
+                if (unit, base) not in used:
+                    problems.append(
+                        f"{table}[{unit!r}][{base!r}]: no register of the header uses this entry"
+                    )
 
     seen: set[str] = set()
     for row in rows:

@@ -261,7 +261,7 @@ class sep_efuse_illegal_state_fail_closed_test(sep_base_test):
         await self._timed_out_read("CHK-READ-ERR-TIMEOUT")
 
         # The next legal read after the timed-out one completes with no error
-        # and the sensed word of its own address (architecture.adoc:102-107;
+        # and the sensed word of its own address (architecture.adoc:108-113;
         # efuse_interface_ctrl.rdl:127, :133; smc-programming.adoc:1831-1835).
         # It reads the recovery word, not the timed-out control word, so the
         # two expected words differ. The error of the timed-out read is the
