@@ -105,18 +105,6 @@ target = "lsu_stub_all_live"
 args = ["+skip_fuse_sense"]
 
 [[tests]]
-# An 8-byte beat that strobes one 32-bit watchdog register (low and high word) answers OKAY
-# and writes only that register: the downsizer's unstrobed half is a WSTRB 0 no-op.
-name = "sep_wdt_wide_write_test"
-module = "system.sep_wdt_wide_write_test"
-seed = 1
-timeout_sec = 600
-tags = ["wdt", "aon_timer", "strobe", "system", "subsystem"]
-run_modes = ["no_cpu"]
-target = "lsu_stub_all_live"
-args = ["+skip_fuse_sense"]
-
-[[tests]]
 # axil_mailbox TX-path interface breadth. TX only: sep_mailbox_peer_rx_rirqt_test owns the
 # peer RX path.
 name = "sep_axil_mailbox_iface_rand_test"

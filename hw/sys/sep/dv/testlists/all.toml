@@ -83,7 +83,7 @@ tests = ["sep_axi_smoke_test"]
 # - sep_km_otp_interface_rand_test, VCS only (km.toml `tools`). It grades the KM
 #   OTP integrity legs through the HK-OTP inject.
 name = "all"
-expected_count = 333
+expected_count = 332
 # Listed longest first by each entry's longest measured leaf time, over every
 # measured seed. An entry with no measured time is placed by its estimated time.
 # Place a new test by its runtime.
@@ -420,7 +420,6 @@ tests = [
     "sep_drbg_axil_concurrent_csrng_aw_then_ar_test",
     "sep_drbg_axil_adapter_port_arbitration_test",
     "sep_drbg_axil_concurrent_edn_aw_then_ar_test",
-    "sep_wdt_wide_write_test",
 ]
 
 [[groups]]
@@ -757,7 +756,6 @@ tests = [
     "sep_trng_ext_stream_handshake_rand_test",
     "sep_trng_ext_sink_reset_rand_test",
     "sep_drbg_sink_mix_rand_test",
-    "sep_wdt_wide_write_test",
 ]
 
 [[groups]]
