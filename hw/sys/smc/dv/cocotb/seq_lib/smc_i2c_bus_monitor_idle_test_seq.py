@@ -31,8 +31,8 @@ Three legs per instance:
   state directly when it is enabled with `CTRL.MULTI_CONTROLLER_MONITOR_EN`
   set, which is the only way to reach it without the bus being busy first.
   That entry has no observable of its own (the host-timeout witness does not
-  fire on it), so the leg requires only that the instance enabled this way
-  still runs a clean write.
+  fire on it), so the leg requires only that CTRL reads back with the bit set
+  and that the instance enabled this way still runs a clean write.
 * **Initial Bus Busy** -- `i2c.rdl` states that a `0`->`1` of
   `MULTI_CONTROLLER_MONITOR_EN` with both roles clear starts the monitor in
   the Bus Busy state, and that `HOST_TIMEOUT_CTRL` must be nonzero for it to
@@ -325,10 +325,11 @@ class smc_i2c_bus_monitor_idle_test_seq(SmcCsrSeq):
         """Enable the instance with multi-controller monitoring selected.
 
         The monitor enters its idling state on this enable rather than from
-        bus activity. That entry has no observable of its own: the inactive
-        counter is not reloaded on it, so the host-timeout witness the other
-        legs use does not fire here, and nothing else in the register map
-        reports the monitor's state. What this leg asserts is therefore only
+        bus activity. That entry has no observable of its own: `i2c.rdl`
+        raises `INTR_STATE.HOST_TIMEOUT` only while this target is in a
+        transaction, from its START to its STOP, and the bus is quiet here, so
+        the host-timeout witness the other legs use does not fire, and nothing
+        else in the register map reports the monitor's state. What this leg asserts is therefore only
         what it can measure -- that the instance enabled this way still runs a
         clean transaction. The entry itself is stimulus, not a claim.
         """

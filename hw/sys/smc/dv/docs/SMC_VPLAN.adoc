@@ -2008,7 +2008,7 @@ register rather than a flag.
 |`smc_i2c_target_read_abort_test` |3 |A target read ended by something other than the controller must raise the flag `i2c.rdl` gives it,
 and that flag must behave as a register.
 |`smc_i2c_controller_scl_events_test` |3 |Another device on SCL, at each point of a controller transfer where the controller has released it,
-must be answered the way `i2c_controller_fsm` specifies for that point.
+must be answered the way `i2c.rdl` `INTR_STATE.SCL_INTERFERENCE` and `CONTROLLER_EVENTS.ARBITRATION_LOST` state for that point.
 |`smc_i2c_controller_disable_stop_test` |3 |A controller that has started a transaction owns the bus until it gives a STOP; if software clears
 `CTRL.ENABLEHOST` with the transaction still open, the controller gives that STOP itself.
 |`smc_telemetry_buffer_overflow_test` |3 |Drive telemetry receiver 0 past each of its two bounded stores, the message buffer and the assembly
@@ -51468,8 +51468,8 @@ draws nothing from the seed.
 *Test Coverage*:
 
 * `HOST_TIMEOUT_CTRL.VAL` arms the bus monitor's inactive timeout, and the RDL calls the resulting interrupt a "Target Mode interrupt: asserted when the controller stops generating the clock longer than `HOST_TIMEOUT_CTRL.VAL`". Nothing else in this package programs that register.
-* `INTR_STATE.HOST_TIMEOUT` is what makes the state observable rather than inferred: only the idling state counts that timeout down, so the interrupt firing is a witness that the monitor was in it. Leaving the state is witnessed the same way: after each exit the cleared interrupt stays clear through a hold as long as the park that raised it, and a further park raises it again, which a counter that never left the state cannot do once cleared.
-* The enable-with-multi-controller leg drives the monitor's other entry into the idling state, but asserts only that a clean transaction follows: the inactive counter is not reloaded on that path, so the host-timeout witness does not fire there, and no register reports the monitor's state directly. That entry is stimulus, not a claim.
+* `INTR_STATE.HOST_TIMEOUT` is what makes the state observable rather than inferred: only the idling state counts that timeout down, so the interrupt firing is a witness that the monitor was in it. Leaving the state is witnessed the same way: after each exit the cleared interrupt stays clear through a hold as long as the park that raised it, and a further park raises it again, which a counter that never left the state cannot do once cleared. `i2c.rdl` `INTR_STATE.HOST_TIMEOUT` states the counting condition: the count runs only while the bus is busy with SCL HIGH and SDA unchanged, and restarts after SCL goes LOW or SDA changes, so neither SCL held LOW nor a free bus raises the interrupt.
+* The enable-with-multi-controller leg drives the monitor's other entry into the idling state, but asserts only that a clean transaction follows: the host-timeout interrupt is raised only while the target is in a transaction (`i2c.rdl` `INTR_STATE.HOST_TIMEOUT`) and the bus is quiet, so the witness does not fire there, and no register reports the monitor's state directly. That entry is stimulus, not a claim.
 * The initial Bus Busy state, on every instance. `i2c.rdl` states that a `0`->`1` of `CTRL.MULTI_CONTROLLER_MONITOR_EN` with both roles clear starts the monitor in Bus Busy and that `HOST_TIMEOUT_CTRL` must be nonzero for it to reach Bus Free, and the controller FSM does not start while the monitor reports the bus busy. The instance is enabled that way with `HOST_TIMEOUT_CTRL.VAL` at 0, then given `ENABLEHOST` and one queued write (`NAKOK`, so the unanswered address does not halt it): no START or STOP may appear on the bus within 12000 `clk_periph_i` cycles and the entry must still be in the FMT FIFO. After the role is cleared and the FIFO reset, the same enable with `VAL` 6000 lets the write start no earlier than 6000 cycles after the enabling write was issued and within 9000 cycles after it completed, followed by one STOP and `HOSTIDLE`.
 
 *Test Procedure*:
@@ -51496,8 +51496,8 @@ Drive `smc_i2c_bus_monitor_idle_test_seq`. Each checker below is a named compare
 *Pass Criteria*: all ten checkers hold after their compares and every sequence assert holds. Enrolled in: `all`, `hosted`.
 
 *Scope limit*: The multi-controller enable leg is stimulus, not a claim: it asserts only that a
-clean transaction follows, because the inactive counter is not reloaded on that path, so the
-host-timeout witness does not fire there, and no register reports the monitor's state directly.
+clean transaction follows, because `i2c.rdl` raises `INTR_STATE.HOST_TIMEOUT` only while the target
+is in a transaction and the bus is quiet, so the host-timeout witness does not fire there, and no register reports the monitor's state directly.
 
 '''''
 
@@ -51919,7 +51919,7 @@ draws nothing from the seed.
 *Test Coverage*:
 
 * `TIMING3.THD_DAT`, the hold the target keeps with SCL low before driving an acknowledge. The threshold is a relation between that hold and the controller's SCL low period, so the leaf sets both: the target is given a hold far longer than any other leaf uses, and the bench is run at one rate well over it and one well under it.
-* Both places the target makes the decision: the acknowledge of the address byte and the acknowledge of a data byte.
+* Both places the target makes the decision: the acknowledge of the address byte and the acknowledge of a data byte. `i2c.rdl` `TIMING3.THD_DAT` states the reaction: the target releases SDA, records no ACQ FIFO entry for the byte, abandons the transaction and counts it once in `TARGET_NACK_COUNT`.
 * The rate changes after the START in both fast legs, not before. The same hold governs both acknowledges, so at a single rate the address is always the first to go; and the bus monitor takes the same `THD_DAT` as its threshold for detecting a START (`i2c_bus_monitor.sv`), so a START clocked fast enough to violate the hold is not seen as a START at all, and the target never joins the transaction: no acknowledge, no count, nothing acquired.
 * The hold is also kept below half the slow rate's low period, so the target always finishes driving an acknowledge before the clock rises again and the control transfers are clean.
 * A transfer entirely at the slow rate runs before and after the two fast legs, so the abandons are the difference the rate makes rather than a target that never works.
@@ -52596,7 +52596,7 @@ draws nothing from the seed.
 * Arbitration loss as a target. `i2c_core.sv` detects it as the target transmitting while the SDA it released reads low with SCL high. The transmit FIFO holds all ones, so every bit the target sends is released, and a second driver pulls SDA low inside the SCL high window of the second data bit, counted in SCL rises from the START so the pull lands in the same bit every run. The SDA level just before the pull is required to be a one, so the conflict is measured rather than assumed.
 * `TIMING3.THD_DAT` is raised to twenty core clocks for that leg. The pull is also an SDA edge with SCL high, which the bus monitor takes for a START once it has lasted `THD_DAT`, and the target's override block (`i2c_target_fsm.sv`) gives a START priority over arbitration loss. Twenty core clocks is still well inside the START the bench issues itself.
 * A bus timeout while the target has a read to answer. `TIMEOUT_CTRL` is armed in bus mode, the target acknowledges its read address, and the bench holds SCL low for several times the limit. `i2c_target_fsm.sv` records it as a bus timeout on a read.
-* Both flags are then checked as a register: a word of zeros over the set bit and a word of ones that strobes only the top byte lane of `TARGET_EVENTS`, so the lane carrying the bit is disabled while carrying a one, must both leave it set, and only a written one clears it. `TARGET_NACK_COUNT` is the second witness for arbitration loss, since the target refuses the transaction on the same edge and counts it once.
+* Both flags are then checked as a register: a word of zeros over the set bit and a word of ones that strobes only the top byte lane of `TARGET_EVENTS`, so the lane carrying the bit is disabled while carrying a one, must both leave it set, and only a written one clears it. `TARGET_NACK_COUNT` is the second witness for arbitration loss, since `i2c.rdl` `TARGET_NACK_COUNT` counts a READ that ends on a lost arbitration as one NACKed transaction.
 
 *Test Procedure*:
 
@@ -52640,7 +52640,7 @@ Enrolled in: `all`, `hosted`.
 *Randomization*: RAND-NONE: directed, every stimulus value is pinned by the entry and the sequence
 draws nothing from the seed.
 
-*Objective*: Another device on SCL, at each point of a controller transfer where the controller has released it, must be answered the way `i2c_controller_fsm` specifies for that point.
+*Objective*: Another device on SCL, at each point of a controller transfer where the controller has released it, must be answered the way `i2c.rdl` `INTR_STATE.SCL_INTERFERENCE` and `CONTROLLER_EVENTS.ARBITRATION_LOST` state for that point.
 
 *Test Coverage*:
 
