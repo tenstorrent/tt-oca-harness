@@ -117,12 +117,12 @@ Checkers:
                DECERR: the mailbox register block, not the fabric decode,
                answered it, so the write reached the block that
                CHK-MBX-RDATA-WR grades
-  CHK-MBX-WSTRB with both FIFOs empty, a 1-byte and a 2-byte write at
-               SEP_WRITE_DATA, each with only some of the four byte strobes
-               set, answer SLVERR and push no word: SEP_STATUS and
-               SEP_IRQ_STATUS stay at the empty golden (km_mailbox_sep.rdl
-               SEP_WRITE_DATA: a write with some strobes set pushes nothing
-               and returns SLVERR)
+  CHK-MBX-WSTRB with both FIFOs empty, a 1-byte, a 2-byte and a 3-byte write
+               at SEP_WRITE_DATA (strobes 0x1, 0x3, 0x7), each with only some
+               of the four byte strobes set, answer SLVERR and push no word:
+               SEP_STATUS and SEP_IRQ_STATUS stay at the empty golden
+               (km_mailbox_sep.rdl SEP_WRITE_DATA: a write with some strobes
+               set pushes nothing and returns SLVERR)
   CHK-MBX-SUBWORD-FILL with both FIFOs empty, a 1-byte write of 0x00 to byte
                +1 of a register (+3 of SEP_STATUS) carries a fill on the
                register's unstrobed bytes and 0 on every other unstrobed lane.
@@ -1094,7 +1094,7 @@ class sep_km_mailbox_protocol_rand_test(sep_base_test):
 
     async def _chk_wstrb(self) -> None:
         # Pre-state from _chk_rdata_wr: both FIFOs empty, both stickies clear.
-        for nbytes in (1, 2):
+        for nbytes in (1, 2, 3):
             resp, _ = await self.bp.ungraded(KM_MBOX_WRITE_DATA, nbytes, 0x5A5A)
             assert resp == RESP_SLVERR, (
                 f"CHK-MBX-WSTRB FAIL: {nbytes}-byte write at SEP_WRITE_DATA answered "
@@ -1103,9 +1103,9 @@ class sep_km_mailbox_protocol_rand_test(sep_base_test):
             await self._expect_status(f"CHK-MBX-WSTRB FAIL ({nbytes}-byte write)", inbound_depth=0)
             await self._expect_irq(f"CHK-MBX-WSTRB FAIL ({nbytes}-byte write)", inbound_depth=0)
         self.logger.info(
-            "CHK-MBX-WSTRB PASS: a 1-byte and a 2-byte write at SEP_WRITE_DATA answered "
-            "SLVERR and left SEP_STATUS and SEP_IRQ_STATUS at the empty golden: no push, "
-            "no sticky"
+            "CHK-MBX-WSTRB PASS: a 1-byte, a 2-byte and a 3-byte write at SEP_WRITE_DATA "
+            "answered SLVERR and left SEP_STATUS and SEP_IRQ_STATUS at the empty golden: no "
+            "push, no sticky"
         )
 
     async def _obs_subword(self, cfg: SepKmMboxProtoCfg) -> None:
