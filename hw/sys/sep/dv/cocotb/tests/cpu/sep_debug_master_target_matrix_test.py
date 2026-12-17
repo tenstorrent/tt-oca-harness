@@ -344,7 +344,8 @@ Checks:
   CHK-DBG-ABR-RD: (entry S, ABR leg) the bench LSU master writes a second
                   drawn word that differs from the first and from the reset
                   value on the field mask, and ``sbdata0`` read over the DMI
-                  (no read trigger set) still holds the first word. A
+                  (no read trigger set) still holds the whole first word and
+                  differs from the second on the field mask. A
                   debug-master 32-bit read of the register then shows one AR at
                   the register and one R beat OKAY on PR-DBG-SB, ``sberror``
                   reads 0, and the R-beat lane and ``sbdata`` both carry the
@@ -2504,13 +2505,15 @@ class sep_debug_master_target_matrix_test(sep_base_test):
                 and rresp == RESP_OKAY
                 and rerr == 0
                 and rdata is not None
+                and (sb_pre & WORD32) == wval
                 and (sb_pre ^ rwant) & ABR_GIE_MASK != 0
                 and (rdata ^ rwant) & ABR_GIE_MASK == 0
                 and (sbdata ^ rwant) & ABR_GIE_MASK == 0,
                 f"dbg read addr=0x{ABR_GIE:08x} ar_beats={len(ar)} "
                 f"ar_addr={_h(ar[0].addr if ar else None, 8)} r_beats={len(rr)} "
                 f"resp={_h(rresp, 1)} sberror={rerr} r_lane={_h(rdata, 8)} "
-                f"sbdata_pre=0x{sb_pre:08x} sbdata=0x{sbdata:08x} lsu_wr=0x{rval:08x} "
+                f"sbdata_pre=0x{sb_pre:08x} expect_pre=0x{wval:08x} sbdata=0x{sbdata:08x} "
+                f"lsu_wr=0x{rval:08x} "
                 f"expect=0x{rwant:08x} field_mask=0x{ABR_GIE_MASK:x}",
             )
             lx_ar = self._abr_hits(w_lx + r_lx, "ar")
