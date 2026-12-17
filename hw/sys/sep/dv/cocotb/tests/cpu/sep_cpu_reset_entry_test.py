@@ -1699,7 +1699,7 @@ class sep_cpu_reset_entry_test(sep_base_test):
         )
         await self._persist_passed(ok)
 
-    async def _persist_cold_leg(self) -> None:
+    async def _cold_clear_leg(self) -> None:
         """An rst_ni cold reset at a quiet point clears the TDR; then A1 is written again."""
         dut = cocotb.top
         await self._quiet_point()
@@ -2302,7 +2302,7 @@ class sep_cpu_reset_entry_test(sep_base_test):
         # Step 9, continued: persistence across a debug-module reset and across a
         # cold reset, in the drawn order.
         for leg in self.persist_order:
-            await (self._persist_dbg_leg() if leg == "dbg" else self._persist_cold_leg())
+            await (self._persist_dbg_leg() if leg == "dbg" else self._cold_clear_leg())
 
         # Step 10: rewrite to A2.
         async def _arm_a2_wide() -> None:
