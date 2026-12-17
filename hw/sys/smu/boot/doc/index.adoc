@@ -41,7 +41,8 @@ The boot passes through four software stages on two processors:
 
 |SEP BL1
 |SEP
-|<<smu-bl1-contract,SMU First-Stage Boot Contract>> appendix
+|<<smu-bl1-contract,SMU First-Stage Boot Contract>> and <<sep-bl1,SEP BL1 Reference
+Bootloader>> appendices
 
 |SMC BL1
 |SMC hart 0
@@ -436,8 +437,8 @@ The SEP Boot ROM appendix describes each step (<<sep-prod-rom-boot-flow>>,
 
 . [[req-SMU-BOOT-BL1-010]]*[SMU-BOOT-BL1-010]* SEP BL1 shall start SMC BL1 only through the
   sequence the contract specifies (<<smu-bl1-sequence>>): park hart 0 through the interlock,
-  stage and verify the image, measure it into slot 2, then pulse hart 0 alone at the SMC BL1
-  entry.
+  stage and verify the image, measure it into slot 2, then start hart 0 alone at the SMC BL1
+  entry, with a pulse or, after a forced park, by ending its hold.
 . [[req-SMU-BOOT-BL1-020]]*[SMU-BOOT-BL1-020]* Harts 1 to 3 shall stay in the SMC Boot ROM's
   `wfi` loop throughout.
 . [[req-SMU-BOOT-BL1-030]]*[SMU-BOOT-BL1-030]* SMC BL1 shall clear `HART0_PARKED` before
@@ -472,9 +473,24 @@ The SEP Boot ROM appendix describes each step (<<sep-prod-rom-boot-flow>>,
 |SEP hangs. Last status `SEP_MSG_WAIT_FOR_SMC_MANIFEST_READY`.
 
 |SEP BL1
+|`SRAM_INIT` in SMC scratch 9
+|Contract time limit
+|SEP BL1 stops with `ERR_SMC_ZONE_UNPUBLISHED`. The SMC is not released.
+
+|SEP BL1
 |`HART0_PARKED` after a park request
 |Contract time limit
-|SEP BL1 forces the park with a core-reset pulse
+|SEP BL1 forces the park by holding hart 0 in reset
+
+|SEP BL1
+|The SMC data accelerator idle after the park
+|Contract time limit
+|SEP BL1 stops with `ERR_PARK`. The SMC is not released.
+
+|SEP BL1
+|A hart 0 reset pulse completing at the release
+|Contract time limit
+|SEP BL1 holds hart 0 in reset and reports `ERR_RELEASE`
 
 |SEP BL1
 |SMC BL1's confirmation
@@ -495,7 +511,8 @@ verification environment bounds each one with its own watchdog and classifies th
 last status in SEP `cold_scratch[1]`, which the table gives. A hang with any other last status,
 or a timeout with no status check, is a different failure. SMU-BOOT-WAIT-020 is shown by the absence of
 any fuse-shadow read while sensing is incomplete, followed by a read once it completes; the
-status alone does not show it. The contract's <<smu-bl1-time-limits>> gives the SEP BL1 bounds.
+status alone does not show it. The contract's <<smu-bl1-time-limits>> gives the SEP BL1 bounds. It
+also bounds each CSRNG command, a wait inside the SEP and so not in the table.
 
 [[smu-boot-observables]]
 == Observables
@@ -532,7 +549,7 @@ the document that defines the values.
 
 |SEP status ring and SEP `cold_scratch[1]`
 |Every SEP BL0 (firmware ID 1) and SEP BL1 (firmware ID 2) status word
-|`status_values.h`; <<sep-prod-rom-status-errors>>; contract status tables
+|`status_values.h`; <<sep-prod-rom-status-errors>>; <<sep-bl1-status>>
 
 |SEP `cold_scratch[0]`
 |Verdict: FAIL from SEP BL0, PASS only from SEP BL1
@@ -544,8 +561,7 @@ the document that defines the values.
 
 |Soft-PCR slots 0 to 2
 |ROM hash; boot state; SMC BL1 image or SEP BL1 failure record
-|`measurement.h`; contract (<<smu-bl1-exit-state>>). SEP BL1 keeps the slots in its DCCM
-state; the SEP BL1 stage document is to give its address and layout.
+|`measurement.h`; <<sep-bl1-measurement>>; <<sep-bl1-state>>, which holds all three
 
 |SMC `CPU_CTRL.RESET_CTRL`, `RESET_VECTOR[0]`
 |Which harts run, and where hart 0 starts

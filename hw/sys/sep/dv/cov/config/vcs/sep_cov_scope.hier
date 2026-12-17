@@ -152,6 +152,7 @@
 -module cc_stream_join_dynamic
 -module cc_stream_mux
 -module cc_stream_register
+-module cc_stream_throttle
 
 // TT-owned generic standard-cell wrappers (hw/common/ocah_prim_generic).
 // Authored by TT, but library-class by the same rule as the two blocks above.

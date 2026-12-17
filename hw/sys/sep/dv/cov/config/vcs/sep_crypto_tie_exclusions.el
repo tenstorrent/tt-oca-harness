@@ -364,7 +364,7 @@ Toggle edn_axis_o[0].tstrb "logic edn_axis_o[0].tstrb[3:0]"
 Toggle edn_axis_o[1].tstrb "logic edn_axis_o[1].tstrb[3:0]"
 Toggle edn_axis_o[2].tstrb "logic edn_axis_o[2].tstrb[3:0]"
 
-CHECKSUM: "717096898 2522493042"
+CHECKSUM: "717096898 3536806127"
 ANNOTATION: "SEP-ALERT-PING-TIE: every sep_crypto alert receiver has ping_req_i=1'b0, so ping_rise and ping_pending stay 0, send_ping never fires and the ping diff pair keeps its reset value 2'b10 (ping_p=0, ping_n=1). hw/sys/sep/rtl/sep_crypto.sv:293-308; vendor/lowRISC/opentitan/upstream/hw/ip/prim/rtl/prim_alert_receiver.sv:108-111,130-140,147,153-154,169,226"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto
 Toggle crypto_alert_rx[0].ping_p "logic crypto_alert_rx[0].ping_p"
@@ -390,14 +390,14 @@ Toggle crypto_alert_rx[9].ping_n "logic crypto_alert_rx[9].ping_n"
 Toggle crypto_alert_rx[10].ping_p "logic crypto_alert_rx[10].ping_p"
 Toggle crypto_alert_rx[10].ping_n "logic crypto_alert_rx[10].ping_n"
 
-CHECKSUM: "717096898 2522493042"
+CHECKSUM: "717096898 3536806127"
 ANNOTATION: "SEP-DRBG-TSTRB-TIE: drbg_edn_axis_adapter drives every endpoint tstrb to 4'hF, and drbg/sep_trng pass it through unchanged. hw/ip/drbg/rtl/drbg_edn_axis_adapter.sv:73, hw/ip/drbg/rtl/drbg.sv:203, hw/sys/sep/rtl/sep_trng.sv:163, hw/sys/sep/rtl/sep_crypto.sv:468"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto
 Toggle drbg_int_axis_req[0].tstrb "logic drbg_int_axis_req[0].tstrb[3:0]"
 Toggle drbg_int_axis_req[1].tstrb "logic drbg_int_axis_req[1].tstrb[3:0]"
 Toggle drbg_int_axis_req[2].tstrb "logic drbg_int_axis_req[2].tstrb[3:0]"
 
-CHECKSUM: "717096898 2522493042"
+CHECKSUM: "717096898 3536806127"
 ANNOTATION: "SEP-ABR-MEM-ADDR-PAD: the ABR INST0 address is $clog2(832)=10 bits and INST1 is $clog2(64)=6 bits; the wrapper casts both to SEP_CRYPTO_ABR_INST2_ADDR_W=11, so INST0 bit 10 and INST1 bits 10:6 hold 0. hw/sys/sep/rtl/sep_crypto_abr_wrapper.sv:330-345,355-370, hw/sys/sep/rtl/sep_crypto_pkg.sv:262-264, vendor/chipsalliance/adams-bridge/upstream/src/abr_top/rtl/abr_params_pkg.sv:64-68"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto
 Toggle abr_mem_req_o.mem_inst0_bank0.waddr [10] "logic abr_mem_req_o.mem_inst0_bank0.waddr[10:0]"
@@ -413,7 +413,7 @@ Toggle abr_mem_req_o.mem_inst1.raddr [10:6] "logic abr_mem_req_o.mem_inst1.raddr
 Toggle abr_mem_req_o.mem_inst1_masked.waddr [10:6] "logic abr_mem_req_o.mem_inst1_masked.waddr[10:0]"
 Toggle abr_mem_req_o.mem_inst1_masked.raddr [10:6] "logic abr_mem_req_o.mem_inst1_masked.raddr[10:0]"
 
-CHECKSUM: "717096898 2522493042"
+CHECKSUM: "717096898 3536806127"
 ANNOTATION: "SEP-DRBG-RESP-BIT0: drbg_axil64_lane_adapter returns AXI_RESP_OKAY, AXI_RESP_SLVERR or the axi_lite_to_tlul response, and axi_lite_to_tlul returns only 2'b00 or 2'b10, so resp bit 0 holds 0. hw/ip/drbg/rtl/drbg_axil64_lane_adapter.sv:49-50,115,144-145,200,215,236,244,266,273; hw/common/axi/axi_lite_to_tlul.sv:55-56,122-123,189,228"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto
 Toggle csrng_axil_isolated_resp.r.resp [0] "logic csrng_axil_isolated_resp.r.resp[1:0]"
@@ -421,13 +421,13 @@ Toggle csrng_axil_isolated_resp.b.resp [0] "logic csrng_axil_isolated_resp.b.res
 Toggle edn_axil_isolated_resp.r.resp [0] "logic edn_axil_isolated_resp.r.resp[1:0]"
 Toggle edn_axil_isolated_resp.b.resp [0] "logic edn_axil_isolated_resp.b.resp[1:0]"
 
-CHECKSUM: "717096898 2522493042"
+CHECKSUM: "717096898 3536806127"
 ANNOTATION: "SEP-TLUL-RESP-BIT0: axi_lite_to_tlul returns only AXI_RESP_OKAY=2'b00 or AXI_RESP_SLVERR=2'b10, so resp bit 0 holds 0 (bit 1 is the reachable SLVERR and is not listed). hw/common/axi/axi_lite_to_tlul.sv:55-56,122-123,189,228"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto
 Toggle otbn_axil_isolated_resp.r.resp [0] "logic otbn_axil_isolated_resp.r.resp[1:0]"
 Toggle otbn_axil_isolated_resp.b.resp [0] "logic otbn_axil_isolated_resp.b.resp[1:0]"
 
-CHECKSUM: "717096898 2522493042"
+CHECKSUM: "717096898 3536806127"
 ANNOTATION: "SEP-REGBLOCK-RESP-BIT0: the PeakRDL AXI4-Lite cpuif assigns s_axil_bresp/s_axil_rresp only 2'b10 or 2'b00, so bit 0 holds 0 (bit 1 is the reachable SLVERR of this error-decoding block and is not listed). hw/ip/key_manager/regs/gen/sv/abr_wrapper_key_reg.sv:209-215, otbn_wrapper_key_reg.sv:208-214, km_mailbox_sep_reg.sv:209-215; wired out at hw/sys/sep/rtl/sep_crypto_abr_wrapper.sv:259,271 and hw/sys/sep/rtl/sep_crypto_otbn_wrapper.sv:136,146, into hw/sys/sep/rtl/sep_crypto.sv:640 (abr_key) and :527 (otbn_key)"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto
 Toggle otbn_key_axil_isolated_resp.r.resp [0] "logic otbn_key_axil_isolated_resp.r.resp[1:0]"
@@ -522,7 +522,7 @@ Toggle req_addr_q [31:12] "logic req_addr_q[31:0]"
 Toggle req_addr_d [31:12] "logic req_addr_d[31:0]"
 Toggle tl_o.a_address [31:12] "logic tl_o.a_address[31:0]"
 
-CHECKSUM: "717096898 2522493042"
+CHECKSUM: "717096898 3536806127"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto
 ANNOTATION: "SEP-KEY-AXIL-PROT-TIE: the only master of the key-register path is the KM picorv32 AXI adapter, which drives awprot=3'b000 and arprot[1:0]=2'b00; the KM crossbar and the sep_crypto interconnect isolate pass prot unchanged to every key port. vendor/tenstorrent/tt-picorv32/upstream/picorv32_axi_adapter.sv:54,58; hw/ip/key_manager/rtl/picorv32_wrapper.sv:674,690; hw/ip/key_manager/rtl/key_manager.sv:317,330; hw/ip/key_manager/rtl/km_axi_lite_xbar.sv:259-434; hw/sys/sep/rtl/sep_crypto_axi_interconnect.sv:652-668. NOT waived: ar.prot[2] (set on an instruction fetch), and every non-key AXI-Lite prot."
 Toggle otbn_key_axil_req.aw.prot "logic otbn_key_axil_req.aw.prot[2:0]"
@@ -1672,7 +1672,7 @@ INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_efuse_wrapper.u_efuse_inter
 ANNOTATION: "SEP-SEC-DIS-TOKEN-RAILS: hw/ip/efuse/rtl/efuse_token_processing.sv:269-290 build each bit of token_expected_i from a generate-selected prim_rev_cell lo_o/hi_o rail with literal src_low_i(1'b0)/src_high_i(1'b1), chosen by the elaborated SEP_SEC_DISABLE_TOKEN, so every bit is constant for any parameter value. NOT waived: the token input under comparison and the match_p/match_n outputs."
 Toggle token_expected_i "logic token_expected_i[255:0]"
 
-CHECKSUM: "3366084188 317858024"
+CHECKSUM: "3366084188 2215609283"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_lifecycle_ctrl
 ANNOTATION: "SEP-LC-OTP-JTAG2AXI-TIED: hw/sys/sep/rtl/sep_lifecycle_ctrl.sv:292-293 drive dbg_disable_o.smc_otp_jtag2axi and dbg_disable_o.sep_otp_jtag2axi to 1'b0 in the always_comb block that bypasses the dbg_disable flop. NOT waived: the other dbg_disable_o fields, which follow the lifecycle state."
 Toggle dbg_disable_o.smc_otp_jtag2axi "logic dbg_disable_o.smc_otp_jtag2axi"
@@ -1684,7 +1684,7 @@ ANNOTATION: "SEP-AXI2LITE-RESP-USER-ZERO: every response source in the axi_to_ax
 Toggle sep_efuse_axi_resp_o.b.user "logic sep_efuse_axi_resp_o.b.user[11:0]"
 Toggle sep_efuse_axi_resp_o.r.user "logic sep_efuse_axi_resp_o.r.user[11:0]"
 
-CHECKSUM: "3366084188 317858024"
+CHECKSUM: "3366084188 2215609283"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_lifecycle_ctrl
 ANNOTATION: "SEP-AXI2LITE-RESP-USER-ZERO: every response source in the axi_to_axi_lite converters drives user as a literal 0: the id-reflect default (vendor/pulp-platform/axi/upstream/src/axi_to_axi_lite.sv:157-175), the atop-filter inject (vendor/pulp-platform/axi/upstream/src/axi_atop_filter.sv:220, :287) and the burst-splitter error slave (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:142, :193). vendor/pulp-platform/axi/upstream/src/axi_dw_downsizer.sv:592, :735 only forward it, and its internal error slave (:186-191) is the same axi_err_slv. The lifecycle port is the u_lifecycle_axi_to_axi_lite slave response (hw/sys/sep/rtl/sep_lifecycle_ctrl.sv:170-197); the eFuse port is the u_sep_efuse_axi_dw_conv slave response (hw/sys/sep/rtl/efuse/sep_efuse_wrapper.sv:174-198) in front of u_sep_efuse_axi_to_axi_lite (:201-228). NOT waived: the B/R id, resp, data, last and valid fields."
 Toggle lifecycle_axi_resp_o.b.user "logic lifecycle_axi_resp_o.b.user[11:0]"
@@ -2292,7 +2292,7 @@ Toggle axil_resp_o.r.resp "logic axil_resp_o.r.resp[1:0]"
 Toggle axil_resp_o.r.data "logic axil_resp_o.r.data[31:0]"
 Toggle axil_resp_o.b.resp "logic axil_resp_o.b.resp[1:0]"
 
-CHECKSUM: "3366084188 317858024"
+CHECKSUM: "3366084188 2215609283"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_lifecycle_ctrl
 ANNOTATION: "SEP-REGBLOCK-RESP-BIT0: the PeakRDL AXI4-Lite cpuif assigns bresp and rresp only 2'b10 or 2'b00 (hw/sys/sep/regs/gen/sv/blocks/sep_lifecycle_ctrl_reg.sv:210-214), so bit 0 holds 0. hw/sys/sep/rtl/sep_lifecycle_ctrl.sv:234 and :242 connect that response to lifecycle_axil_resp, and u_lifecycle_axi_to_axi_lite (:170-197, slave response lifecycle_axi_resp_o at :193) forwards it; its other response sources inject only SLVERR or OKAY (vendor/pulp-platform/axi/upstream/src/axi_atop_filter.sv:220-222, :287-289; vendor/pulp-platform/axi/upstream/src/axi_burst_splitter_gran.sv:146-150, :256-261, :277-283). NOT waived: resp bit 1, which carries the reachable SLVERR."
 Toggle lifecycle_axi_resp_o.r.resp [0] "logic lifecycle_axi_resp_o.r.resp[1:0]"
@@ -2300,7 +2300,7 @@ Toggle lifecycle_axi_resp_o.b.resp [0] "logic lifecycle_axi_resp_o.b.resp[1:0]"
 Toggle lifecycle_axil_resp.r.resp [0] "logic lifecycle_axil_resp.r.resp[1:0]"
 Toggle lifecycle_axil_resp.b.resp [0] "logic lifecycle_axil_resp.b.resp[1:0]"
 
-CHECKSUM: "3366084188 317858024"
+CHECKSUM: "3366084188 2215609283"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_lifecycle_ctrl
 ANNOTATION: "SEP-LC-OTP-JTAG2AXI-TIED: hw/sys/sep/rtl/sep_lifecycle_ctrl.sv:271-272 assign dbg_disable_d.smc_otp_jtag2axi and dbg_disable_d.sep_otp_jtag2axi the literal 1'b0, and :292-293 copy them to dbg_disable_o. NOT waived: the other dbg_disable_d fields, which follow the lifecycle state."
 Toggle dbg_disable_d.sep_otp_jtag2axi "logic dbg_disable_d.sep_otp_jtag2axi"
@@ -3619,13 +3619,13 @@ Toggle sep_crypto_axi_resps[0].r.data "logic sep_crypto_axi_resps[0].r.data[63:0
 Toggle sep_crypto_axi_resps[0].b.user "logic sep_crypto_axi_resps[0].b.user[11:0]"
 Toggle sep_crypto_axi_resps[0].b.resp "logic sep_crypto_axi_resps[0].b.resp[1:0]"
 
-CHECKSUM: "717096898 2522493042"
+CHECKSUM: "717096898 3536806127"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto
 ANNOTATION: "SEP-LC-OTP-JTAG2AXI-TIED: hw/sys/sep/rtl/sep_lifecycle_ctrl.sv:271-272 and :292-293 drive dbg_disable_d and dbg_disable_o smc_otp_jtag2axi and sep_otp_jtag2axi to 1'b0, and sep_crypto passes dbg_disable_o out unchanged (hw/sys/sep/rtl/sep_crypto.sv:764). NOT waived: the other dbg_disable_o fields, which follow the lifecycle state."
 Toggle dbg_disable_o.sep_otp_jtag2axi "logic dbg_disable_o.sep_otp_jtag2axi"
 Toggle dbg_disable_o.smc_otp_jtag2axi "logic dbg_disable_o.smc_otp_jtag2axi"
 
-CHECKSUM: "717096898 2522493042"
+CHECKSUM: "717096898 3536806127"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto
 ANNOTATION: "SEP-AXI2LITE-RESP-USER-ZERO: every leg of the crypto interconnect answers with b.user and r.user '0. OTBN, HMAC, AES, KMAC, KM, entropy_src, CSRNG, EDN and TRNG end in axi_to_axi_lite, which sets user '0 (vendor/pulp-platform/axi/upstream/src/axi_to_axi_lite.sv:157-175; hw/sys/sep/rtl/sep_crypto_axi_interconnect.sv:400-417,469-486,538-555,607-624,809,867-884,912-929,985-1002,1088), and their axi_dw_converter copies user or sets it '0 (vendor/pulp-platform/axi/upstream/src/axi_dw_downsizer.sv:186-191,592,735). Fuse and lifecycle answer through axi_to_axi_lite in hw/sys/sep/rtl/efuse/sep_efuse_wrapper.sv:201-228 and hw/sys/sep/rtl/sep_lifecycle_ctrl.sv:170-197; the eFuse shim through hw/sys/sep/rtl/efuse/sep_efuse_wrapper.sv:230-281; ABR through hw/sys/sep/rtl/sep_crypto_abr_wrapper.sv:105-147 and the axi_isolate error slave (vendor/pulp-platform/axi/upstream/src/axi_isolate.sv:193-197; hw/sys/sep/rtl/sep_crypto_axi_interconnect.sv:1136-1157); the decode miss through u_axi_err_slv (hw/sys/sep/rtl/sep_crypto_axi_interconnect.sv:329-341; vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:142,193). axi_demux_simple copies the selected leg or drives '0 (vendor/pulp-platform/axi/upstream/src/axi_demux_simple.sv:347-353,470-476), and sep_crypto passes the result to the local crossbar (hw/sys/sep/rtl/sep_crypto.sv:713,738,740). NOT waived: resp, id, data and last of every leg."
 Toggle sep_crypto_axi_resp_o.r.user "logic sep_crypto_axi_resp_o.r.user[11:0]"
@@ -3639,7 +3639,7 @@ Toggle lifecycle_axi_resp.b.user "logic lifecycle_axi_resp.b.user[11:0]"
 Toggle abr_axi_isolated_resp.r.user "logic abr_axi_isolated_resp.r.user[11:0]"
 Toggle abr_axi_isolated_resp.b.user "logic abr_axi_isolated_resp.b.user[11:0]"
 
-CHECKSUM: "717096898 2522493042"
+CHECKSUM: "717096898 3536806127"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto
 ANNOTATION: "SEP-REGBLOCK-RESP-BIT0: the OTBN, AES, HMAC, KMAC and ABR key regblocks assign s_axil_bresp and s_axil_rresp only 2'b10 or 2'b00 (hw/ip/key_manager/regs/gen/sv/otbn_wrapper_key_reg.sv:210-214, and the same lines of aes_, hmac_, kmac_ and abr_wrapper_key_reg.sv), and the key isolates pass that resp or return RESP_SLVERR (hw/sys/sep/rtl/sep_crypto_axi_interconnect.sv:652-744; vendor/pulp-platform/axi/upstream/src/axi_lite_isolate.sv:166,169). So resp bit 0 holds 0. NOT waived: resp bit 1, and the KM eFuse response."
 Toggle otbn_key_axil_resp.r.resp [0] "logic otbn_key_axil_resp.r.resp[1:0]"
@@ -3659,7 +3659,7 @@ Toggle kmac_key_axil_isolated_resp.b.resp [0] "logic kmac_key_axil_isolated_resp
 Toggle abr_key_axil_resp.r.resp [0] "logic abr_key_axil_resp.r.resp[1:0]"
 Toggle abr_key_axil_resp.b.resp [0] "logic abr_key_axil_resp.b.resp[1:0]"
 
-CHECKSUM: "717096898 2522493042"
+CHECKSUM: "717096898 3536806127"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto
 ANNOTATION: "SEP-KM-KEYREG-RDATA-ZERO: KEY_CTRL is the only decoded register of the OTBN, AES, HMAC and KMAC key regblocks; its readback sets bit [0] and writes 31'h0 to [31:1], and every other address reads '0 (hw/ip/key_manager/regs/gen/sv/otbn_wrapper_key_reg.sv:409-412, and the same lines of aes_, hmac_ and kmac_wrapper_key_reg.sv). So r.data[31:1] of the engine-side isolated response holds 0. On the KM side of the HMAC key isolate the data is that readback or IsolateErrorData 32'h1501A7ED (hw/sys/sep/rtl/sep_crypto_axi_interconnect.sv:690-706; vendor/pulp-platform/axi/upstream/src/axi_lite_isolate.sv:152,170); the listed bits are 0 in both. NOT waived: r.data[0], and the KM-side bits that 32'h1501A7ED sets."
 Toggle hmac_key_axil_resp.r.data [31:29] "logic hmac_key_axil_resp.r.data[31:0]"
@@ -3675,7 +3675,7 @@ Toggle aes_key_axil_isolated_resp.r.data [31:1] "logic aes_key_axil_isolated_res
 Toggle hmac_key_axil_isolated_resp.r.data [31:1] "logic hmac_key_axil_isolated_resp.r.data[31:0]"
 Toggle kmac_key_axil_isolated_resp.r.data [31:1] "logic kmac_key_axil_isolated_resp.r.data[31:0]"
 
-CHECKSUM: "717096898 2522493042"
+CHECKSUM: "717096898 3536806127"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto
 ANNOTATION: "SEP-KEY-AXIL-PROT-TIE: the KM eFuse port is driven only by the KM picorv32 AXI adapter through the KM crossbar (hw/ip/key_manager/rtl/km_axi_lite_xbar.sv:94; hw/ip/key_manager/rtl/key_manager.sv:345-351,359-362). The adapter drives awprot 3'b000 and arprot[1:0] 2'b00 (vendor/tenstorrent/tt-picorv32/upstream/picorv32_axi_adapter.sv:54,58), key_manager.sv:345-351 keeps prot, and u_km_efuse_isolate passes it or drives '0 (hw/sys/sep/rtl/sep_crypto_axi_interconnect.sv:747-762; vendor/pulp-platform/axi/upstream/src/axi_lite_isolate.sv:258,296,305,361,370). sep_crypto wires the port at hw/sys/sep/rtl/sep_crypto.sv:416,1016. NOT waived: ar.prot[2], set on an instruction fetch."
 Toggle km_efuse_axil_req.ar.prot [1:0] "logic km_efuse_axil_req.ar.prot[2:0]"
@@ -3683,7 +3683,7 @@ Toggle km_efuse_axil_req.aw.prot "logic km_efuse_axil_req.aw.prot[2:0]"
 Toggle km_efuse_axil_isolated_req.ar.prot [1:0] "logic km_efuse_axil_isolated_req.ar.prot[2:0]"
 Toggle km_efuse_axil_isolated_req.aw.prot "logic km_efuse_axil_isolated_req.aw.prot[2:0]"
 
-CHECKSUM: "717096898 2522493042"
+CHECKSUM: "717096898 3536806127"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto
 ANNOTATION: "SEP-KM-EFUSE-ADDR-BASE: hw/ip/key_manager/rtl/key_manager.sv:345-351 force addr[31:12] of the KM eFuse request to OTP_EFUSE_REMAP_BASE & ~OtpPageMask (hw/sys/sep/rtl/sep_crypto.sv:982; hw/ip/key_manager/rtl/km_intf_pkg.sv:171), and picorv32 holds addr[1:0] at 0 (vendor/tenstorrent/tt-picorv32/upstream/picorv32.sv:431,643). km_efuse_axil_req (hw/sys/sep/rtl/sep_crypto.sv:1016) therefore holds every bit of [31:12] and [1:0] constant. u_km_efuse_isolate passes the address or drives '0 (hw/sys/sep/rtl/sep_crypto_axi_interconnect.sv:747-762; vendor/pulp-platform/axi/upstream/src/axi_lite_isolate.sv:296,305,361,370), so on km_efuse_axil_isolated_req the bits where the base is 0 hold 0. NOT waived: addr[11:2], and on the isolated request the base bits 28, 23, 20, 17 and 16."
 Toggle km_efuse_axil_req.ar.addr [31:12] "logic km_efuse_axil_req.ar.addr[31:0]"
@@ -3789,7 +3789,7 @@ Toggle aes_axi32_resp.b.resp [0] "logic aes_axi32_resp.b.resp[1:0]"
 Toggle kmac_axi32_resp.r.resp [0] "logic kmac_axi32_resp.r.resp[1:0]"
 Toggle kmac_axi32_resp.b.resp [0] "logic kmac_axi32_resp.b.resp[1:0]"
 
-CHECKSUM: "717096898 2522493042"
+CHECKSUM: "717096898 3536806127"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto
 ANNOTATION: "SEP-CRYPTO-HOSTLEG-RESP0-CONST: resp[0] on the OTBN, HMAC, AES and KMAC AXI-Lite host legs, from the IP wrapper up to the master side of each axi_dw_downsizer. Every response source on these legs gives only OKAY or SLVERR: axi_lite_to_tlul (vendor/pulp-platform/axi/upstream/src/axi_lite_to_tlul.sv:55-56,121-123,189,228) behind hmac_wrapper.sv:97, kmac_wrapper.sv:107, sep_crypto_otbn_wrapper.sv:88 and aes_wrapper.sv:68-106, whose address-demux miss answers SLVERR (aes_wrapper.sv:74; prim_axil_addr_demux.sv:195-207); the interconnect isolate terminate path (axi_lite_isolate.sv:166,169); and axi_to_axi_lite, which reflects the lite response and adds only SLVERR (axi_to_axi_lite.sv:157-174; axi_atop_filter.sv:222,289; axi_burst_splitter_gran.sv:150,260,282). Top connections: sep_crypto.sv:399-405,502-504,525-527,553-555,575-577. NOT waived: resp[1], every sep_crypto_axi_resps[1..4] bit (the downsizer seeds EXOKAY on its slave side, axi_dw_downsizer.sv:406,489,595), and the *_axi32_resp id bits."
 Toggle hmac_axil_isolated_resp.r.resp [0] "logic hmac_axil_isolated_resp.r.resp[1:0]"
@@ -3809,7 +3809,7 @@ Toggle esrc_axi32_resp.b.resp [0] "logic esrc_axi32_resp.b.resp[1:0]"
 Toggle esrc_conv_axil_resp.r.resp [0] "logic esrc_conv_axil_resp.r.resp[1:0]"
 Toggle esrc_conv_axil_resp.b.resp [0] "logic esrc_conv_axil_resp.b.resp[1:0]"
 
-CHECKSUM: "717096898 2522493042"
+CHECKSUM: "717096898 3536806127"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto
 ANNOTATION: "SEP-CRYPTO-ESRC-RESP0-CONST: resp[0] on the ESRC host leg. The entropy_source register block answers 2'b10 or 2'b00 only (entropy_source_reg.sv:210-214), through entropy_source.sv:764,772, sep_trng.sv:136,144 and sep_crypto.sv:433,462 into the interconnect axi_to_axi_lite, which reflects it and adds only SLVERR (same sources as SEP-CRYPTO-HOSTLEG-RESP0-CONST). NOT waived: resp[1], the esrc_axi32_resp id bits, w_ready, and sep_crypto_axi_resps[10] (downsizer slave side)."
 Toggle esrc_axil_isolated_resp.r.resp [0] "logic esrc_axil_isolated_resp.r.resp[1:0]"
@@ -3823,7 +3823,7 @@ Toggle km_mbox_axil_resp_i.b.resp [0] "logic km_mbox_axil_resp_i.b.resp[1:0]"
 Toggle km_axi32_resp.r.resp [0] "logic km_axi32_resp.r.resp[1:0]"
 Toggle km_axi32_resp.b.resp [0] "logic km_axi32_resp.b.resp[1:0]"
 
-CHECKSUM: "717096898 2522493042"
+CHECKSUM: "717096898 3536806127"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto
 ANNOTATION: "SEP-CRYPTO-KMMBOX-RESP0-CONST: resp[0] on the KM mailbox leg. km_mailbox_sep_reg answers 2'b10 or 2'b00 only (km_mailbox_sep_reg.sv:210-214); km_mailbox.sv:334-335,344-345 selects that response or a literal SLVERR/OKAY; key_manager.sv:447 and sep_crypto.sv:431,993 carry it to u_km_axi_to_axi_lite, which reflects it and adds only SLVERR. NOT waived: resp[1], sep_crypto_axi_resps[7] (downsizer slave side), the km_axi32_resp id bits and ar_ready."
 Toggle km_mbox_axil_resp.r.resp [0] "logic km_mbox_axil_resp.r.resp[1:0]"
@@ -3837,7 +3837,7 @@ Toggle lifecycle_axi_resp_i.b.resp [0] "logic lifecycle_axi_resp_i.b.resp[1:0]"
 Toggle sep_crypto_axi_resps[6].r.resp [0] "logic sep_crypto_axi_resps[6].r.resp[1:0]"
 Toggle sep_crypto_axi_resps[6].b.resp [0] "logic sep_crypto_axi_resps[6].b.resp[1:0]"
 
-CHECKSUM: "717096898 2522493042"
+CHECKSUM: "717096898 3536806127"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto
 ANNOTATION: "SEP-CRYPTO-LIFECYCLE-RESP0-CONST: resp[0] on the lifecycle controller leg. sep_lifecycle_ctrl_reg answers 2'b10 or 2'b00 only (hw/sys/sep/regs/gen/sv/blocks/sep_lifecycle_ctrl_reg.sv:210-214); the axi_to_axi_lite in sep_lifecycle_ctrl.sv:170-197 reflects it and adds only SLVERR; sep_crypto.sv:443,773 and sep_crypto_axi_interconnect.sv:1133 pass it unchanged, with no width converter on this leg. NOT waived: resp[1] and the r/b id bits."
 Toggle lifecycle_axi_resp.r.resp [0] "logic lifecycle_axi_resp.r.resp[1:0]"
@@ -3883,7 +3883,7 @@ Toggle aes_key_axil_isolated_resp_i.r.data [31:1] "logic aes_key_axil_isolated_r
 Toggle hmac_key_axil_isolated_resp_i.r.data [31:1] "logic hmac_key_axil_isolated_resp_i.r.data[31:0]"
 Toggle kmac_key_axil_isolated_resp_i.r.data [31:1] "logic kmac_key_axil_isolated_resp_i.r.data[31:0]"
 
-CHECKSUM: "717096898 2522493042"
+CHECKSUM: "717096898 3536806127"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto
 ANNOTATION: "SEP-CRYPTO-KEYBUS-RDATA-CONST: key-bus read data. Each {otbn,aes,hmac,kmac}_wrapper_key_reg reads back {31'h0, KEY_CTRL bit 0} (hw/ip/key_manager/regs/gen/sv/*_wrapper_key_reg.sv:163-178,208,409-414), and the interconnect isolate (axi_lite_isolate, TerminateTransaction = 1; sep_crypto_axi_interconnect.sv:659-665,678-684,697-703,716-722) returns either that data or the literal 0x1501A7ED (axi_lite_isolate.sv:152,170). The listed bits are 0 in both sources. NOT waived: bit 0 and the bits that are 1 in 0x1501A7ED, which an isolated read moves."
 Toggle otbn_key_axil_resp.r.data [1] "logic otbn_key_axil_resp.r.data[31:0]"
