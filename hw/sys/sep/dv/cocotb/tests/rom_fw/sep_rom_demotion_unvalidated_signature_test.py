@@ -31,8 +31,8 @@ by esrc_noise_task), as for the other signed PROD boots.
   MANIFEST_LOAD_START opens the backup attempt.
 * CTRL-LOCK-TAP-LIVE: the backup attempt reports FUSE_SECRETS_LOCK, so the status tap decodes
   the word CHK-REFUSED-BEFORE-LOCK finds absent in the primary.
-* CHK-REFUSAL-CODE: the primary attempt prints a `MANIFEST_ERR=` code on the debug console, the
-  only per-attempt carrier of it, and every such code is `0x000300xx` with the
+* CHK-REFUSAL-CODE: the primary attempt prints a `MANIFEST_ERR=` code on the scratch console,
+  the only per-attempt carrier of it, and every such code is `0x000300xx` with the
   `OCA_FAIL_SIGNATURE` value of that enumeration in the low byte. The console supplies only the
   observed code. It shows the refusal at the signature step.
 * OBS-STAGE-CODES: per attempt, the time of the first VALIDATE_CHECK and MANIFEST_VALIDATED words.
@@ -40,8 +40,11 @@ by esrc_noise_task), as for the other signed PROD boots.
   sep_rom_demotion_refusal_base.
 
 Not graded: whether and where the refused primary reports VALIDATE_CHECK and
-MANIFEST_VALIDATED, which tbl:stage_trace places on either side of the signature verdict; the
-rest of the console; and `DEMOTE_2`.
+MANIFEST_VALIDATED, which no *shall* sentence settles: the [S24] row of tbl:stage_trace lists
+VALIDATE_CHECK with the signature failure, while the table's emission order puts [S24] after the
+[S23] MANIFEST_VALIDATED, and a manifest is validated only once its signature passes under
+secure boot (SEP-ROM-DEM-010, SEP-ROM-MAN-030). Also not graded: the rest of the console, and
+`DEMOTE_2`.
 """
 
 from __future__ import annotations

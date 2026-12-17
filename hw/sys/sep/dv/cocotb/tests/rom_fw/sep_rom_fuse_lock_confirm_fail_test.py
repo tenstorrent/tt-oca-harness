@@ -12,13 +12,13 @@ tbl:stage_trace, [S25]: "`FUSE_SECRETS_NOT_LOCKED` (ERROR) + `ROM_ERR_FUSE_SECRE
 The boot takes the SMC-SRAM manifest path. At the DMA_INIT_CHECK word of [S20], after the
 [S17] self-hash, a parity-valid ROM flip rewrites the constant that lock_fuse_secrets stores to
 LOCKS so that it holds the six read-lock bits of the SystemRDL minus one, chosen from the
-leaf's seed. The re-read check and its mask are untouched.
+leaf's seed. The [S26] confirmation and its mask are untouched.
 
 * CHK-LOCK-STORE-TOOK-EFFECT: the flipped words read back, and the lock store retires after
   the flip and stores the six bits minus the chosen one.
 * CHK-LOCKS-FIVE-OF-SIX: LOCKS, read from the eFuse shadow after the halt, has the five other
   read-lock bits set and the chosen one clear at the SystemRDL bit positions. The bits are
-  SET-only, so the re-read saw no more of them.
+  SET-only, so the [S26] confirmation saw no more of them.
 * CTRL-MANIFEST-VALIDATED: a MANIFEST_VALIDATED word of [S23] precedes the lock store, so the
   boot reached [S25] through a validated manifest.
 * CHK-NOT-LOCKED-FIRST: a FUSE_SECRETS_NOT_LOCKED word of type ERROR follows the lock store and
@@ -30,9 +30,10 @@ leaf's seed. The re-read check and its mask are untouched.
 * The fatal outcome of sep_rom_fatal_code_base with code 0xF003, measured from the lock store,
   bl0_state.error_code included.
 
-Not graded: the order of the slot-1 enrollment against the locks, and a DEMOTE_1 write before
-[S26]. Not graded per run: the [S26] refusal for the five read-lock bits the seed does not
-choose.
+Not graded: the order of the slot-1 enrollment against the locks; a DEMOTE_1 write before
+[S26]; and whether the [S26] confirmation re-reads LOCKS or checks the value the ROM wrote,
+since the flip removes the chosen bit from that value and both refuse alike. Not graded per
+run: the [S26] refusal for the five read-lock bits the seed does not choose.
 """
 
 from __future__ import annotations

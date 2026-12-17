@@ -23,12 +23,15 @@ through the agent's backdoor, before the agent returns the read-back.
   earlier write.
 * CHK-SCRATCH7-FLIP-TOOK-EFFECT: the backdoor write lands after the chosen write and before the
   R beat of its read-back, which returns the backdoor data instead of the written pattern.
-* OBS-LATER-SCRATCH7: scratch[7] accesses after that read-back.
+* OBS-LATER-SCRATCH7: scratch[7] accesses after that read-back, since whether the ROM stops at
+  the first mismatch is not stated.
 * The fatal outcome of sep_rom_fatal_code_base with code 0xA001, measured from the backdoor
   write; bl0_state.error_code is logged as OBS, since [S10] follows [S04].
 
-Not graded: the order of the patterns, the restore to zero, a mismatch on the first write, and
-per run the writes the seed does not choose.
+Not graded: the order of the patterns and whether the ROM stops at the first mismatch, which
+the SMC Access Sanity Check does not state; the restore to zero, a success-path clause; and a
+mismatch on the first write and, per run, on the writes the seed does not choose, which the
+run does not flip.
 """
 
 from __future__ import annotations

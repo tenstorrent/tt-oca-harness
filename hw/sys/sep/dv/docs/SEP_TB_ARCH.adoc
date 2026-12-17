@@ -458,7 +458,9 @@ Observation probe groups:
   these nets. Owner: `sep_scan_mode_state_hold_test` (CHK-SCAN-N0-CLASS1).
 * Core JTAG and DMI outputs: `jtag_tdo_o` (core TAP TDO), `dmi_uncore_en_o`
   and `dmi_uncore_wr_en_o` (wrapper ports `dmi_uncore_en`,
-  `dmi_uncore_wr_en`). Owner: `sep_debug_master_target_matrix_test`.
+  `dmi_uncore_wr_en`). Owner: `sep_debug_master_target_matrix_test`; also
+  `sep_rom_sha_kat_timeout_test` for `jtag_tdo_o` (its system-bus reads of
+  HMAC `INTR_STATE` shift the core TAP).
 * Core TAP TDO enable (`jtag_tdoEn_o`): the `sep_wrapper` output
   `jtag_tdoEn_o` on one monitor output of `tb_top`. It is monitor-only: it
   drives nothing and adds no force. It is in the `jtag_tck_i` domain; a leaf

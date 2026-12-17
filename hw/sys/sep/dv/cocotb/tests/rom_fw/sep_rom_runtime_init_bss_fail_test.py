@@ -12,10 +12,11 @@ retired its fifth store, so the store that cleared `g_bss_zero` has landed, an E
 TCM flip sets bit 0 of `g_bss_zero` in the DCCM. `.data` is left alone, so the `.bss` word is
 the only defect.
 
-* CHK-BSS-FLIP-TOOK-EFFECT: the clear loop's store to `g_bss_zero` retires before the flip
-  and none retires after it; the word reads 0 before the flip and another value after it; the
-  flip lands before rom_main's load of `g_bss_zero` retires; and at the stub's
-  RUNTIME_INIT_OK store, before that load, the DCCM word is still non-zero.
+* CHK-BSS-FLIP-TOOK-EFFECT: the clear loop's store to `g_bss_zero` retires before the flip;
+  the word reads 0 before the flip and another value after it; the flip lands before
+  rom_main's load of `g_bss_zero` retires; and at the stub's RUNTIME_INIT_OK store, before
+  that load, the DCCM word is still non-zero. No clear-loop store to it with a resolved
+  address retires after the flip, a term that supplements that DCCM read.
 * CTRL-OTHER-SENTINEL: at the same point `g_data_init` reads 0x12345678.
 * The fatal outcome of sep_rom_fatal_code_base with code 0xB001, measured from the flip;
   bl0_state.error_code is logged as OBS, since [S10] follows [S04].

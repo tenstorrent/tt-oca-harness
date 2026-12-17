@@ -16,6 +16,7 @@ import sys
 import types
 import unittest
 from pathlib import Path
+from unittest import mock
 
 _HERE = Path(__file__).resolve()
 _SEP_DV = _HERE.parents[3]
@@ -35,6 +36,7 @@ from env.sep_rom_observer import Retire  # noqa: E402
 from env.sep_rv32_trace_decode import CSR_PMPCFG0, INSN_MRET  # noqa: E402
 from rom_fw import sep_rom_demotion_unvalidated_signature_test as sig  # noqa: E402
 from rom_fw import sep_rom_fatal_code_base as fb  # noqa: E402
+from sep_base_test import sep_base_test  # noqa: E402
 
 CODE = 0xB001
 FAULT_T = 1_000_000
@@ -212,17 +214,26 @@ class HmacWaitTest(unittest.TestCase):
 
 OPEN = (0b10, 0, 0b10, 0)
 CLOSED = (0b10, 1, 0b10, 0)
+UNKNOWN = ("1x", 0, 0b10, 0)
+PROBES = (
+    "lcc_demote_state_1_probe_o",
+    "lcc_demote_lock_1_probe_o",
+    "lcc_demote_state_2_probe_o",
+    "lcc_demote_lock_2_probe_o",
+)
 
 
 class DemoteMonitorTest(unittest.TestCase):
-    """DEMOTE probe samples from a stub reader; None stands for a sample with an unknown bit."""
+    """DEMOTE probe values read through the bench's rd; an "x" bit makes that read raise."""
 
     def grade(self, samples) -> Chk:
-        mon = fb.DemoteMonitor(None)
-        feed = iter(samples)
-        mon.sample = lambda: next(feed)
-        for k in range(len(samples)):
-            mon.record(100 * (k + 1))
+        top = types.SimpleNamespace(**{n: types.SimpleNamespace(value=0) for n in PROBES})
+        mon = fb.DemoteMonitor(sep_base_test)
+        with mock.patch.object(fb.cocotb, "top", top, create=True):
+            for k, sample in enumerate(samples):
+                for name, value in zip(PROBES, sample):
+                    getattr(top, name).value = value
+                mon.record(100 * (k + 1))
         chk = Chk()
         fb.grade_demote(chk, mon)
         return chk
@@ -233,7 +244,7 @@ class DemoteMonitorTest(unittest.TestCase):
         self.assertIn("NO-DEMOTION", chk.results)
 
     def test_unknown_sample_after_start_fails_no_demotion(self) -> None:
-        self.assertFalse(self.grade([OPEN, None, CLOSED]).results["NO-DEMOTION"])
+        self.assertFalse(self.grade([OPEN, UNKNOWN, CLOSED]).results["NO-DEMOTION"])
 
 
 class SignatureRefusalTest(unittest.TestCase):
