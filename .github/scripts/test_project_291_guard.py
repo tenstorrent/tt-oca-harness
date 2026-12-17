@@ -362,6 +362,40 @@ class RealYaml(unittest.TestCase):
         date = "on: push\nx: 2026-11-08\njobs:\n  a:\n    runs-on: x\n    steps: []\n"
         self.assertEqual(self.check_texts({"other.yml": date}), [])
 
+    def test_a_key_twice_is_a_finding(self):
+        # The YAML reader alone would keep only the second `permissions` (no id-token).
+        twice_in_job = (
+            "on: push\njobs:\n  a:\n    runs-on: x\n    permissions:\n      id-token: write\n"
+            "    permissions:\n      contents: read\n    steps: [{run: 'true'}]\n"
+        )
+        findings = self.check_texts({"other.yml": twice_in_job})
+        self.assertTrue(
+            any("other.yml: the file cannot be read (a key is twice" in f for f in findings)
+        )
+        twice_top = "on: push\njobs: {}\njobs:\n  a: {runs-on: x, steps: []}\n"
+        findings = self.check_texts({"other.yml": twice_top})
+        self.assertTrue(any("a key is twice" in f for f in findings))
+        flow = "on: push\njobs: {a: {runs-on: x, permissions: {id-token: write, id-token: none}}}\n"
+        self.assertTrue(any("a key is twice" in f for f in self.check_texts({"o.yml": flow})))
+
+    def test_a_second_document_is_a_finding(self):
+        two = (
+            "on: push\njobs:\n  a: {runs-on: x, steps: []}\n---\n"
+            "on: push\njobs:\n  b: {runs-on: x, permissions: {id-token: write}, steps: []}\n"
+        )
+        findings = self.check_texts({"other.yml": two})
+        self.assertTrue(any("not exactly one YAML document" in f for f in findings))
+        self.assertTrue(
+            any("not exactly one YAML document" in f for f in self.check_texts({"e.yml": ""}))
+        )
+
+    def test_the_same_key_in_two_mappings_is_fine(self):
+        text = (
+            "on: push\njobs:\n  a: {runs-on: x, permissions: {contents: read}, steps: []}\n"
+            "  b: {runs-on: x, permissions: {contents: read}, steps: []}\n"
+        )
+        self.assertEqual(self.check_texts({"other.yml": text}), [])
+
     def test_broken_yaml_is_a_finding(self):
         findings = self.check_texts({"bad.yml": "on: [push\njobs: {"})
         self.assertTrue(any("bad.yml: the file cannot be read" in f for f in findings))

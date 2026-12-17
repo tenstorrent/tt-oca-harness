@@ -18,12 +18,16 @@ script only through environment variables. The check is the real control:
 - "number" is a whole number: an issue or pull request number of THIS repository;
 - "field" is a field name of project.fields in .github/issue-taxonomy.yml, and "value"
   is one of the values listed there for that field (exact match);
+- narrower than the taxonomy, as the curator text says: never the field "Target release"
+  (DENIED_FIELDS), never "Curation state" = "Locked" (DENIED_VALUES). People set these;
 - the same field of the same item gets one value only.
 When one entry fails, the whole input is refused and nothing is written.
 
 What --apply does, on Project 291 only (fixed in project_291_board.py):
 - each number is read from this repository (by repository node id). A number that is not
-  an issue or pull request of this repository is skipped;
+  an OPEN issue or pull request of this repository is skipped, also an issue that was
+  moved to another repository;
+- an item whose "Curation state" on the board is "Locked" now is skipped;
 - an item that is not on the board is added, unless its timeline shows that a person
   removed it from Project 291, or it is on the board as archived;
 - a field is set only when it is EMPTY on the board now (the item is read again right
@@ -76,6 +80,11 @@ READ_BACK_WAIT_SECONDS = 2.0
 # An item that the add mutation returns must be newer than this, else it existed.
 NEW_ITEM_TOLERANCE = timedelta(minutes=5)
 ENTRY_KEYS = frozenset({"number", "field", "value"})
+# Narrower than the taxonomy (curator text: "Never set Target release", "Skip Curation
+# state = Locked"). A person sets these; the AI never does.
+DENIED_FIELDS = frozenset({"Target release"})
+DENIED_VALUES = frozenset({("Curation state", "Locked")})
+LOCK_FIELD, LOCK_VALUE = "Curation state", "Locked"
 
 GUARD_ADVICE = " No further write in this run. Tell OSPO (open an OSPO ticket)."
 
@@ -144,6 +153,8 @@ def check_entries(raw: list, taxonomy: dict[str, list[str]]) -> list[Change]:
                 refuse(f"entry {index}: field is not a project field of .github/issue-taxonomy.yml")
             if not isinstance(value, str) or value not in taxonomy[field]:
                 refuse(f"entry {index}: value is not a value of that field in the taxonomy")
+            if field in DENIED_FIELDS or (field, value) in DENIED_VALUES:
+                refuse(f"entry {index}: only a person sets this field or value")
         key = (number, field)
         if key in seen:
             if seen[key] != value:
@@ -220,6 +231,10 @@ def target_shape_ok(target, number: int) -> bool:
     if not isinstance(target, dict):
         return False
     if not isinstance(target.get("id"), str) or target.get("number") != number:
+        return False
+    if not isinstance(target.get("state"), str):
+        return False
+    if board.count_of((target.get("repository") or {}).get("databaseId")) is None:
         return False
     for key in ("removed", "projectItems"):
         if not _connection_ok(target.get(key)):
@@ -302,6 +317,8 @@ def current_options(item: dict) -> dict[str, str]:
 _TARGET_PARTS = """
           id
           number
+          state
+          repository { databaseId }
           removed: timelineItems(itemTypes: [REMOVED_FROM_PROJECT_V2_EVENT], first: 20) {
             totalCount
             nodes { ... on RemovedFromProjectV2Event { project { id } } }
@@ -450,11 +467,22 @@ def write(client, query: str, variables: dict) -> tuple[dict | None, str | None]
 # The run.
 # ---------------------------------------------------------------------------
 
+
+def locked(item: dict, catalog: dict[str, dict]) -> bool:
+    """True when the board item has "Curation state" = "Locked" now."""
+    field = catalog.get(LOCK_FIELD)
+    option_id = field["options"].get(LOCK_VALUE) if field else None
+    return bool(option_id) and current_options(item).get(field["id"]) == option_id
+
+
 COUNTERS = (
     "items",
     "items_added",
     "items_on_board",
     "items_not_found",
+    "items_other_repository",
+    "items_not_open",
+    "items_locked",
     "items_archived",
     "items_removed_by_person",
     "items_unknown_state",
@@ -524,8 +552,12 @@ def run(client, changes: list[Change], taxonomy, out=print, sleep=None, now=None
             raise board.BoardStop(
                 board.EXIT_GUARD, "GUARD: a board item belongs to another project." + GUARD_ADVICE
             )
-        if fresh["isArchived"] or fresh["fieldValues"]["pageInfo"].get("hasNextPage"):
-            tally["fields_skipped"] += 1
+        if (
+            fresh["isArchived"]
+            or fresh["fieldValues"]["pageInfo"].get("hasNextPage")
+            or locked(fresh, catalog)
+        ):
+            tally["fields_skipped"] += 1  # archived, not fully readable, or Locked meanwhile
             return True
         if current_options(fresh).get(field["id"]):
             tally["fields_already_set"] += 1
@@ -582,6 +614,12 @@ def run(client, changes: list[Change], taxonomy, out=print, sleep=None, now=None
             if target is None:
                 tally["items_not_found"] += 1
                 continue
+            if target["repository"]["databaseId"] != board.REPOSITORY_ID:
+                tally["items_other_repository"] += 1  # moved to another repository
+                continue
+            if target["state"] != "OPEN":
+                tally["items_not_open"] += 1  # closed or merged: the curator skips it
+                continue
             state, item = board_state(target)
             if state == "unknown":
                 tally["items_unknown_state"] += 1
@@ -596,6 +634,9 @@ def run(client, changes: list[Change], taxonomy, out=print, sleep=None, now=None
                 item_id = add(target)
                 if item_id is None:
                     continue
+            elif locked(item, catalog):
+                tally["items_locked"] += 1
+                continue
             else:
                 tally["items_on_board"] += 1
                 item_id = item["id"]

@@ -188,7 +188,10 @@ class TextTests(unittest.TestCase):
         for bad in (PRIVATE_VALUE, str(PRIVATE_NUMBER), str(OTHER_REPO), "repository_id"):
             self.assertNotIn(bad, text)
             self.assertNotIn(bad, "\n".join(lines))
-        self.assertIn("other_items=3", lines[-1])
+        # No count of items of other repositories, and no board total it follows from.
+        self.assertNotIn("other_", lines[-1])
+        self.assertNotIn("board_items", lines[-1])
+        self.assertIn("own_on_board=4", lines[-1])  # 3 on the board plus 1 archived
 
     def test_the_switch_widens_to_other_repositories(self):
         with mock.patch.object(read, "PASS_ON_ALL_BOARD_ITEMS", True):
@@ -242,7 +245,10 @@ class SizeTests(unittest.TestCase):
         self.assertIn("#1500 issue | RTL", text)  # the newest incomplete row stays
         self.assertNotIn("\n#1 issue | RTL", text)  # the oldest goes first
         self.assertIn("partial list", text)
-        self.assertRegex(text, r"Size limit: \d+ more entries are not listed")
+        self.assertRegex(
+            text,
+            r"Size limit: \d+ more entries \(the oldest\) are not listed\. A later run lists them",
+        )
         self.assertIn("#1700", text)  # the list of complete items stays
         self.assertIn("#1750 issue", text)  # not on the board stays
         cut = int(re.search(r"cut=(\d+)", lines[-2]).group(1))

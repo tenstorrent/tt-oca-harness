@@ -11,13 +11,15 @@
 # The input comes from an AI and is untrusted. It reaches a shell only through env:. The
 # first step checks it before the token exists: one JSON list, at most 150 entries, each
 # entry an issue or pull request number of this repository (never a node id), and field
-# names and values only from .github/issue-taxonomy.yml. A bad input stops the job there.
+# names and values only from .github/issue-taxonomy.yml, but never the field "Target
+# release" and never "Curation state" = "Locked" (a person sets these). A bad input stops
+# the job there. Closed, merged and Locked items are skipped.
 # Form of one entry: {"number": 1234, "field": "Workstream", "value": "RTL"}. An entry
 # with only "number" asks only to add the item.
 #
 # The token comes from the OSPO Vault at run time. Only a job with the environment
-# board-write, in a run on main of an event that the grant allows (today: schedule), can
-# get it. Do not name this environment in another job. The token can change every project
+# board-write, in a run on main, can get it. OSPO sets which events get a token; this
+# file needs no change for that. Do not name this environment in another job. The token can change every project
 # of the organization, so the project is fixed in the script, not in an input: org
 # Project 291. Keep this job small: every action pinned by full sha (vault-secrets by its
 # release tag), no package install, no AI step, no step that runs other code while the
@@ -52,7 +54,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     environment: board-write
-    # Two writes to the board never run at the same time.
+    # Two writes to the board never run at the same time. At most one run waits; a newer
+    # waiting run replaces an older waiting one.
     concurrency:
       group: project-291-write
       cancel-in-progress: false

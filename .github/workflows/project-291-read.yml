@@ -7,8 +7,8 @@
 # as plain text in the output `board`. The AI job gets that text, never a token.
 #
 # The token comes from the OSPO Vault at run time. Only a job with the environment
-# board-read, in a run on main of an event that the grant allows (today: schedule), can
-# get it. Do not name this environment in another job. The token can read every
+# board-read, in a run on main, can get it. OSPO sets which events get a token; this
+# file needs no change for that. Do not name this environment in another job. The token can read every
 # project of the organization, so the project is fixed in the script, not in an input:
 # org Project 291. This file has no input. Keep this job small: every action pinned by
 # full sha (vault-secrets by its release tag), no package install, no AI step, no step

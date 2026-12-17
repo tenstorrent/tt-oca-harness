@@ -24,7 +24,9 @@ script passes on is public.
 
 Size: the text is at most MAX_OUTPUT_BYTES. When the full text is longer, the script
 leaves out the oldest entries with an empty field first, says so in the last line, and
-the log shows cut=<count>. The next run lists them after the listed items are done.
+the log shows cut=<count>. A left-out entry is listed only by a later run whose text is
+short enough, for example after listed items have all fields set or are closed. Until
+then the oldest entries stay out.
 
 Logs: totals only. Never a number, a field value or a repository name.
 
@@ -64,6 +66,16 @@ PAGE_SIZE = 100
 MAX_PAGES = 100  # 10,000 board items, and 10,000 open issues or pull requests
 MAX_VALUE_CHARS = 40
 TYPE_WORD = {"ISSUE": "issue", "PULL_REQUEST": "pr"}
+LOG_KEYS = frozenset(
+    {
+        "own_on_board",
+        "own_closed_on_board",
+        "open_items",
+        "archived",
+        "not_on_board",
+        "removed_by_person",
+    }
+)
 
 BOARD_QUERY = """
 query($project: ID!, $cursor: String, $first: Int!) {
@@ -295,8 +307,8 @@ def render(state: dict, field_names: list[str], read_at: datetime, limit: int | 
         if cut:
             lines.append("")
             lines.append(
-                f"Size limit: {cut} more entries are not listed. Work on the listed items;"
-                " a later run lists the rest."
+                f"Size limit: {cut} more entries (the oldest) are not listed. A later run"
+                " lists them when its text is short enough."
             )
         return "\n".join(lines)
 
@@ -450,7 +462,10 @@ def run(client, field_names: list[str], out=print, now=None):
         code = stop.code
         text = None
     size = len(text.encode("utf-8")) if text is not None else 0
-    parts = [f"exit={code}"] + [f"{key}={counts[key]}" for key in sorted(counts)]
+    # Counts of this repository only. No count of items of other repositories, and no
+    # total of the board, from which that count would follow.
+    shown = sorted(key for key in counts if key in LOG_KEYS)
+    parts = [f"exit={code}"] + [f"{key}={counts[key]}" for key in shown]
     parts += [f"bytes={size}", f"limit={MAX_OUTPUT_BYTES}", f"cut={cut}"]
     out("SUMMARY " + " ".join(parts))
     if cut:

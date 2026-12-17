@@ -29,9 +29,8 @@ FIELDS = {
     "Workstream": ("F_WS", ["RTL", "DV", "INFRA", "BOARDONLY"]),
     "Subsystem": ("F_SS", ["OCAH", "SEP", "SMC"]),
     "Component": ("F_CC", ["General", "KM"]),
-    "Priority": ("F_PR", ["P0", "P1", "P2"]),
     "Curation state": ("F_CS", ["Managed", "Needs review", "Locked"]),
-    # "Target release" is not on this fake board.
+    # "Priority" and "Target release" are not on this fake board.
 }
 
 
@@ -53,10 +52,12 @@ def board_item(item_id, values=None, archived=False, project=board.PROJECT_ID, m
     }
 
 
-def target(number, items=(), removed=()):
+def target(number, items=(), removed=(), state="OPEN", repo=board.REPOSITORY_ID):
     return {
         "id": f"I_{number}",
         "number": number,
+        "state": state,
+        "repository": {"databaseId": repo},
         "removed": {"totalCount": len(removed), "nodes": [{"project": {"id": p}} for p in removed]},
         "projectItems": {"totalCount": len(items), "nodes": list(items)},
     }
@@ -204,7 +205,11 @@ class InputTests(unittest.TestCase):
             ],
         )
         for field, values in TAX.items():
+            if field in write.DENIED_FIELDS:
+                continue
             for value in values:
+                if (field, value) in write.DENIED_VALUES:
+                    continue
                 self.assertEqual(
                     changes({"number": 1, "field": field, "value": value})[0].value, value
                 )
@@ -265,6 +270,16 @@ class InputTests(unittest.TestCase):
         self.refused(json.dumps([{"number": 1, "field": "Workstream", "value": ["RTL"]}]))
         self.refused(json.dumps([{"number": 1, "field": "Workstream"}]))
         self.refused(json.dumps([{"number": 1, "value": "RTL"}]))
+
+    def test_only_a_person_sets_target_release_and_locked(self):
+        for value in TAX["Target release"]:
+            self.refused(json.dumps([{"number": 1, "field": "Target release", "value": value}]))
+        self.refused(json.dumps([{"number": 1, "field": "Curation state", "value": "Locked"}]))
+        self.assertEqual(write.DENIED_FIELDS, {"Target release"})
+        self.assertEqual(write.DENIED_VALUES, {("Curation state", "Locked")})
+        self.assertEqual(
+            len(changes({"number": 1, "field": "Curation state", "value": "Managed"})), 1
+        )
 
     def test_one_value_per_field_and_item(self):
         self.refused(
@@ -342,9 +357,9 @@ class RunTests(unittest.TestCase):
 
     def test_never_creates_a_field_or_an_option(self):
         client = FakeClient({5: target(5, [board_item("IT5")])})
-        # Target release is in the taxonomy but not on this board; "Not planned" is not an option.
+        # Priority is in the taxonomy but not on this board; SPEC is not a board option.
         items = changes(
-            {"number": 5, "field": "Target release", "value": "Future"},
+            {"number": 5, "field": "Priority", "value": "P1"},
             {"number": 5, "field": "Workstream", "value": "SPEC"},
         )
         code, lines = run(client, items)
@@ -373,6 +388,56 @@ class RunTests(unittest.TestCase):
         code, lines = run(client, changes({"number": 5}))
         self.assertEqual(code, 0)
         self.assertEqual(summary(lines)["items_added"], "1")
+
+    def test_locked_item_is_left_alone(self):
+        client = FakeClient({5: target(5, [board_item("IT5", {"Curation state": "Locked"})])})
+        items = changes(
+            {"number": 5, "field": "Workstream", "value": "RTL"},
+            {"number": 5, "field": "Curation state", "value": "Managed"},
+        )
+        code, lines = run(client, items)
+        self.assertEqual(code, 0)
+        self.assertEqual(summary(lines)["items_locked"], "1")
+        self.assertEqual(client.names(), ["catalog", "resolve"])
+
+    def test_locked_meanwhile_is_skipped(self):
+        client = FakeClient({5: target(5, [board_item("IT5")])})
+        client.items["IT5"] = board_item(
+            "IT5", {"Curation state": "Locked"}
+        )  # set before the write
+        code, lines = run(client, changes({"number": 5, "field": "Workstream", "value": "RTL"}))
+        self.assertEqual(code, 0)
+        self.assertEqual(summary(lines)["fields_skipped"], "1")
+        self.assertNotIn("set", client.names())
+
+    def test_closed_or_merged_item_is_skipped(self):
+        for state in ("CLOSED", "MERGED"):
+            client = FakeClient({5: target(5, state=state), 6: target(6)})
+            code, lines = run(client, changes({"number": 5}, {"number": 6}))
+            self.assertEqual(code, 0)
+            self.assertEqual(summary(lines)["items_not_open"], "1")
+            self.assertEqual(summary(lines)["items_added"], "1")
+            self.assertEqual([c[1]["content"] for c in client.calls if c[0] == "add"], ["I_6"])
+
+    def test_moved_issue_is_skipped_and_the_run_goes_on(self):
+        client = FakeClient({5: target(5, repo=111111111), 6: target(6)})
+        items = changes(
+            {"number": 5, "field": "Workstream", "value": "RTL"},
+            {"number": 6, "field": "Workstream", "value": "RTL"},
+        )
+        code, lines = run(client, items)
+        self.assertEqual(code, 0)
+        counts = summary(lines)
+        self.assertEqual(counts["items_other_repository"], "1")
+        self.assertEqual(counts["items_added"], "1")
+        self.assertEqual(counts["fields_set"], "1")
+
+    def test_answer_without_state_or_repository_stops(self):
+        for key in ("state", "repository"):
+            tgt = target(5)
+            del tgt[key]
+            client = FakeClient({5: tgt})
+            self.assertEqual(run(client, changes({"number": 5}))[0], board.EXIT_GRAPHQL)
 
     def test_unknown_board_state_is_skipped(self):
         tgt = target(5, [board_item("IT5")])

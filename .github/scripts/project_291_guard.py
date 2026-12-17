@@ -29,7 +29,8 @@ the grep guard before this one.
 How the files are read: Ruby's YAML library (Psych), which is part of Ruby on the
 GitHub-hosted Ubuntu runner, turns each file into JSON. Python has no YAML library on
 the runner by default. Nothing is installed. A file that cannot be read counts as a
-finding (fail closed).
+finding (fail closed), and so does a file with more than one YAML document or with a key
+twice in one mapping (the YAML reader would keep only one of them).
 
 Exit codes: 0 pass; 1 a finding (the sweep must not run).
 """
@@ -63,11 +64,41 @@ RUBY_TO_JSON = r"""
 require "json"
 require "yaml"
 require "date"
+# The first key that is twice in one mapping, or nil. safe_load would keep the last one
+# silently.
+def duplicate_key(node)
+  if node.is_a?(Psych::Nodes::Mapping)
+    seen = {}
+    node.children.each_slice(2) do |key, value|
+      if key.is_a?(Psych::Nodes::Scalar)
+        return key.value if seen.key?(key.value)
+        seen[key.value] = true
+      end
+      found = duplicate_key(key) || duplicate_key(value)
+      return found if found
+    end
+    return nil
+  end
+  (node.children || []).each do |child|
+    found = duplicate_key(child)
+    return found if found
+  end
+  nil
+end
+
 out = {}
 ARGV.each do |path|
   begin
-    doc = YAML.safe_load(File.read(path), permitted_classes: [Date, Time, Symbol], aliases: true)
-    out[path] = { "ok" => doc }
+    text = File.read(path)
+    stream = Psych.parse_stream(text)
+    if stream.children.size != 1
+      out[path] = { "error" => "not exactly one YAML document" }
+    elsif duplicate_key(stream)
+      out[path] = { "error" => "a key is twice in one mapping" }
+    else
+      doc = YAML.safe_load(text, permitted_classes: [Date, Time, Symbol], aliases: true)
+      out[path] = { "ok" => doc }
+    end
   rescue Exception => e
     out[path] = { "error" => e.class.name }
   end
