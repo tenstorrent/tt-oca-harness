@@ -116,6 +116,14 @@ tags = ["ci"]
 run_modes = ["smoke"]
 
 [[tests]]
+name = "smc_dma_ctrl_burst_refused_test"
+module = "smc_dma_ctrl_burst_refused_test"
+seed = 1
+timeout_sec = 1800
+tags = ["ci"]
+run_modes = ["smoke"]
+
+[[tests]]
 name = "smc_zeroer_irq_test"
 module = "smc_zeroer_irq_test"
 seed = 1

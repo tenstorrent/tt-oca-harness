@@ -45,10 +45,11 @@ The code also defines `0xC0066400` through `0xC015AFFF` as the SEP-safe region p
 
 All read, write, execute, and authenticate handlers reject a zero-length policy check, arithmetic wraparound, or an access overlapping `0xC0060000` through `0xC00663FF`.
 That fixed 25 KiB range protects ROM-owned writable state regardless of lifecycle.
+The handlers also reject, in every lifecycle, an access overlapping the two status ring buffers, `0xC015EFE8` through `0xC015FFFF`.
 Read, write, execute, and authenticate addresses must also be 32-bit aligned; execute and authenticate addresses must be nonzero.
 
-In a secure lifecycle state, the complete access must lie in `0xC0066400` through `0xC015FFFF`.
-In another valid lifecycle state, the policy function allows addresses outside SRAM as long as they do not overlap the protected ROM-owned SRAM range.
+In a secure lifecycle state, the complete access must also lie in the SEP-safe region, so the accessible range is `0xC0066400` through `0xC015AFFF`.
+In another valid lifecycle state, the policy function allows any other address, in SRAM or outside it.
 
 `ExecuteImage` adds a lifecycle check and is rejected in secure states.
 `AuthenticateImage` uses the common policy check, then converts the address to an SRAM-relative offset for scratch register 8.
@@ -57,11 +58,9 @@ supplied address, so the complete range must satisfy the policy.
 The offset helper accepts only `0xC0066400` through `0xC015FFFF`; if a non-secure request supplies another otherwise permitted address, it writes the invalid marker `0xFFFFFFFF`.
 The current command handler still sets `MANIFEST_READY` after that marker is written.
 
-The access policy does not reserve the status ring buffers from OCCP memory commands.
-
 === Lifecycle handling
 
-The lifecycle register is `CHIP_CONFIG.LC_STATE` at `0xC000290C`.
+The lifecycle register is `CHIP_CONFIG.LC_STATE` at `0xC000D10C`.
 The ROM reads all eight bits as a differential encoding:
 
 [listing]

@@ -16,8 +16,8 @@ The controller is not part of this: it runs its own image and is not gated on. O
 target's POST code decides the outcome.
 
 Plusargs:
-    +rom_bin64=<image>        target production ROM               (required)
-    +bfm_rom_hex=<image>      controller rom-mode image           (required)
+    +smc_rom_image=<image>    target production ROM               (required)
+    +smc_bfm_rom_image=<image> controller rom-mode image           (required)
     +lc_state=<n>             illegal lifecycle value: 0x4, 0x5 or 0x9..0xF
                                                                   (default: 0x9..0xF, chosen by the seed)
     +rom_test_timeout=<ns>    completion bound in ns              (default: DEFAULT_POLL_ITERS)
@@ -95,8 +95,8 @@ def _illegal_lc_value(seed: int) -> tuple[int, str]:
 async def smc_rom_invalid_lc_state_test(harness: SmcDualHarness) -> None:
     dut = harness.dut
 
-    required_plusarg("rom_bin64", "smc_rom_invalid_lc_state_test")
-    required_plusarg("bfm_rom_hex", "smc_rom_invalid_lc_state_test")
+    required_plusarg("smc_rom_image", "smc_rom_invalid_lc_state_test")
+    required_plusarg("smc_bfm_rom_image", "smc_rom_invalid_lc_state_test")
     poll_iters, poll_source = _poll_iterations()
 
     seed = random_seed()

@@ -30,8 +30,20 @@ pass the same sequence runs on cores 1, 2 and 3 in turn, each after the
 previous warm reset has released. The sticky latches are already set by then,
 so those passes read the live pins, which the warm reset clears again.
 
-Each holds before its ``CHK-WDT-TIMEOUT-{FIRST,SECOND,RESET,CORES}`` line is logged;
-the SMC_VPLAN card of the same name declares them.
+``CPU_CTRL.WDT_TIMEOUT_RESET`` has one ``singlepulse`` bit per core, "Reset current cycle
+count value in 2nd stage watchdog timer" (``cpu_ctrl.rdl``). After the passes above, each core
+runs two more passes with a write of that register ``STAGE2_RESTART_DELAY_CYCLES`` cycles into
+its second stage:
+
+* the core's own bit: the second timeout must not rise before ``WDT_TIMEOUT`` cycles after the
+  edge the write was issued, and must rise within the slack of ``WDT_TIMEOUT`` cycles after the
+  edge the write had completed;
+* the bit of the next core: the second timeout must rise ``WDT_TIMEOUT`` cycles after the
+  first, within the slack, as in the passes without a write.
+
+Each holds before its ``CHK-WDT-TIMEOUT-{FIRST,SECOND,RESET,CORES}`` or
+``CHK-WDT-STAGE2-{RESTART,OTHER-BIT}`` line is logged; the SMC_VPLAN card of the same name
+declares them.
 
 ``+smc_wdt_timeout_negative`` is the same run with one expectation inverted:
 it requires the second timeout to be visible on the cycle the first one is,
@@ -41,10 +53,12 @@ control that shows the second-timeout observer can complain.
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import cocotb
 from cocotb.triggers import ClockCycles, RisingEdge
 
-from .smc_addr_map import smc_addr
+from .smc_addr_map import cpu_ctrl_u32, smc_addr
 from .smc_csr_seq_utils import SmcCsrSeq
 
 # wdt.rdl KEY: the magic key, written before every other write in the block.
@@ -62,6 +76,15 @@ WDT_CTRL_IP0 = 1 << 28
 WDT_CMP_FIRST = 0x0100
 # cpu_ctrl.rdl WDT_TIMEOUT reset: stage-2 cycles between the two timeouts.
 WDT_TIMEOUT_RESET = 0x4000
+
+# cpu_ctrl.rdl WDT_TIMEOUT_RESET: the register of the four singlepulse stage-2 count resets.
+STAGE2_COUNT_RESET = smc_addr("SMC_TOP_SMC_CPU_CTRL_WDT_TIMEOUT_RESET_BASE_ADDR")
+# Cycles of the second stage that run before the count reset is written. A quarter of the
+# stage-2 count: far past the slack, so a second timeout that ignores the write is early.
+STAGE2_RESTART_DELAY_CYCLES = 0x1000
+# The SEP_IN write of the count reset must complete well inside the stage-2 count.
+STAGE2_WRITE_BOUND_CYCLES = 0x1000
+STAGE2_CORES = (0, 1, 2, 3)
 
 WDT_CORE = 0
 # smc_cpu_ctrl_wrap.sv keeps a stage-2 count per core; the rest of the cluster.
@@ -81,6 +104,8 @@ WARM_RELEASE_BOUND_CYCLES = 200_000
 # Accesses issued by body(): per core, one CPU_CTRL read plus the arming writes
 # and readbacks on that core's WDT block.
 WDT_TIMEOUT_PIN_ACCESSES = 9 * (1 + len(OTHER_CORES))
+# Per core, two more passes of eight arming accesses and one count-reset write.
+WDT_TIMEOUT_PIN_ACCESSES += 2 * 9 * len(STAGE2_CORES)
 
 NEGATIVE_PLUSARG = "smc_wdt_timeout_negative"
 
@@ -102,9 +127,13 @@ class smc_wdt_timeout_pin_test_seq(SmcCsrSeq):
         self.live_after_reset: tuple[int, int] | None = None
         #: per other core: (first-timeout, second-gap, warm-reset) cycles
         self.other_cores: dict[int, tuple[int, int, int]] = {}
+        #: per core: (edge the own-bit write was issued, edge it had completed, second gap)
+        self.restarts: dict[int, tuple[int, int, int]] = {}
+        #: per core: (bit written, edge issued, edge completed, second gap)
+        self.other_bits: dict[int, tuple[int, int, int, int]] = {}
 
     def _reg(self, reg: str, core: int = WDT_CORE) -> int:
-        return smc_addr(f"SMC_TOP_SMC_CLUSTER_CORE{core}_WDT_{reg}_BASE_ADDR")
+        return smc_addr(f"SMC_TOP_SMC_CLUSTER_WDT_WRAP_CORE{core}_WDT_{reg}_BASE_ADDR")
 
     async def _arm(self, core: int) -> None:
         """Arm one core's WDT with the keyed CMP, COUNT and CTRL writes."""
@@ -169,6 +198,68 @@ class smc_wdt_timeout_pin_test_seq(SmcCsrSeq):
             f"core {core}: live timeout pins {live} after the warm reset released"
         )
         return first, gap, warm
+
+    async def _stage2_write_pass(self, core: int, bit_core: int) -> tuple[int, int, int]:
+        """One armed pass of ``core`` with ``bit_core``'s count reset written in the second stage.
+
+        Returns the edge, counted from the first timeout, at which the write was issued, the
+        edge at which it had completed, and the edge at which the second timeout rose.
+        """
+        dut = cocotb.top
+        clk = dut.clk_smc_i
+        label = f"core {core}, count-reset bit {bit_core}"
+        stage2 = self.stage2_cycles
+        await self.wait_fuse_sense_done()
+        live = (int(dut.tb_wdt_first_timeout.value), int(dut.tb_wdt_second_timeout.value))
+        assert live == (0, 0), f"{label}: live timeout pins {live} before the WDT was armed"
+        await self._arm(core)
+        await self._wait_level(
+            dut.tb_wdt_first_timeout, 1, FIRST_TIMEOUT_BOUND_CYCLES, f"{label}: first timeout"
+        )
+        ceiling = STAGE2_RESTART_DELAY_CYCLES + STAGE2_WRITE_BOUND_CYCLES + stage2
+        ceiling += SECOND_TIMEOUT_SLACK_CYCLES
+        edges = SimpleNamespace(n=0, second=None, warm_low=None)
+
+        async def _count() -> None:
+            while edges.second is None and edges.n < ceiling:
+                await RisingEdge(clk)
+                edges.n += 1
+                if int(dut.tb_rst_warm_smc_clk_n.value) == 0 and edges.warm_low is None:
+                    edges.warm_low = edges.n
+                if int(dut.tb_wdt_second_timeout.value) == 1:
+                    edges.second = edges.n
+
+        counting = cocotb.start_soon(_count())
+        await ClockCycles(clk, STAGE2_RESTART_DELAY_CYCLES)
+        issued = edges.n
+        assert edges.second is None, (
+            f"{label}: second timeout at edge {edges.second}, before the count reset was written"
+        )
+        mask = cpu_ctrl_u32(f"CPU_CTRL__WDT_TIMEOUT_RESET__RESET_CYCLE_COUNT_{bit_core}_bm")
+        await self.csr_write(f"STAGE2_COUNT_RESET_C{core}_B{bit_core}", STAGE2_COUNT_RESET, mask)
+        done = edges.n
+        assert done - issued <= STAGE2_WRITE_BOUND_CYCLES and edges.second is None, (
+            f"{label}: the count-reset write took edges {issued}..{done} of the second stage "
+            f"(bound {STAGE2_WRITE_BOUND_CYCLES}), second timeout at {edges.second}"
+        )
+        await counting
+        assert edges.second is not None, (
+            f"{label}: no second timeout within {ceiling} cycles of the first"
+        )
+        assert edges.warm_low is None or edges.warm_low >= edges.second, (
+            f"{label}: rst_warm low at edge {edges.warm_low}, before the second timeout at "
+            f"edge {edges.second}"
+        )
+        await self._wait_level(
+            dut.tb_rst_warm_smc_clk_n, 0, WARM_RESET_BOUND_CYCLES, f"{label}: rst_warm assert"
+        )
+        await self._wait_level(
+            dut.tb_rst_warm_smc_clk_n, 1, WARM_RELEASE_BOUND_CYCLES, f"{label}: rst_warm release"
+        )
+        await ClockCycles(clk, 8)
+        live = (int(dut.tb_wdt_first_timeout.value), int(dut.tb_wdt_second_timeout.value))
+        assert live == (0, 0), f"{label}: live timeout pins {live} after the warm reset released"
+        return issued, done, edges.second
 
     @staticmethod
     async def _wait_level(sig, want: int, bound: int, label: str) -> int:
@@ -292,6 +383,42 @@ class smc_wdt_timeout_pin_test_seq(SmcCsrSeq):
             "(first/second-gap/warm cycles: %s)",
             ", ".join(str(c) for c in OTHER_CORES),
             "; ".join(f"core {c}={f}/{g}/{w}" for c, (f, g, w) in self.other_cores.items()),
+        )
+
+        slack = SECOND_TIMEOUT_SLACK_CYCLES
+        for core in STAGE2_CORES:
+            issued, done, gap = await self._stage2_write_pass(core, core)
+            assert issued + stage2 <= gap <= done + stage2 + slack, (
+                f"core {core}: second timeout {gap} cycles after the first with its own "
+                f"count reset written over edges {issued}..{done}; a restarted stage-2 count of "
+                f"0x{stage2:x} gives {issued + stage2}..{done + stage2 + slack} "
+                f"(without a restart: {stage2}..{stage2 + slack})"
+            )
+            self.restarts[core] = (issued, done, gap)
+            other = STAGE2_CORES[(STAGE2_CORES.index(core) + 1) % len(STAGE2_CORES)]
+            issued, done, gap = await self._stage2_write_pass(core, other)
+            assert done < stage2 and stage2 <= gap <= stage2 + slack, (
+                f"core {core}: second timeout {gap} cycles after the first with the count "
+                f"reset of core {other} written over edges {issued}..{done}; expected the "
+                f"unrestarted stage-2 count 0x{stage2:x} (+{slack})"
+            )
+            self.other_bits[core] = (other, issued, done, gap)
+        cocotb.log.info(
+            "CHK-WDT-STAGE2-RESTART: for each of cores %s a write of its own "
+            "WDT_TIMEOUT_RESET bit in the second stage moved the second timeout to WDT_TIMEOUT "
+            "(0x%x) cycles after the write (issued-edge/completed-edge/second-gap: %s)",
+            ", ".join(str(c) for c in STAGE2_CORES),
+            stage2,
+            "; ".join(f"core {c}={i}/{d}/{g}" for c, (i, d, g) in self.restarts.items()),
+        )
+        cocotb.log.info(
+            "CHK-WDT-STAGE2-OTHER-BIT: for each of cores %s a write of another core's "
+            "WDT_TIMEOUT_RESET bit in the second stage left the second timeout 0x%x (+%d) "
+            "cycles after the first (bit/issued-edge/completed-edge/second-gap: %s)",
+            ", ".join(str(c) for c in STAGE2_CORES),
+            stage2,
+            slack,
+            "; ".join(f"core {c}={b}/{i}/{d}/{g}" for c, (b, i, d, g) in self.other_bits.items()),
         )
 
         self.assert_all_reachable(WDT_TIMEOUT_PIN_ACCESSES, "WDT_TIMEOUT_PIN")

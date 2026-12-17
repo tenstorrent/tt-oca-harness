@@ -221,7 +221,7 @@ and CSID 0, and read the pads through ``env/sep_spi_pad_sampler.py``.
                       completes that half locally with OKAY and sends no
                       TL-UL request; forwarding it would set
                       ERROR_STATUS.ACCESSINVAL (hw/sys/sep/doc/spi.adoc:54-58;
-                      hw/sys/sep/regs/gen/ipxact/sep.xml:20352-20353). With
+                      hw/sys/sep/regs/gen/ipxact/sep.xml:20368-20369). With
                       ERROR_STATUS and INTR_STATE 0 before the write, the
                       ERROR_ENABLE half lands, TXQD stays 0, INTR_STATE reads
                       0 (no error event, hw/sys/sep/doc/spi.adoc:79; no event

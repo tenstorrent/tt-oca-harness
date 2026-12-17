@@ -8,10 +8,20 @@ filter_ctrl.rdl FILTER_CONFIG read_allowed and write_allowed.
 The first leg drives JTAG traffic before any filter register is written and sees the default
 pass. Outbound entries are then programmed over SEP_IN and JTAG reads and writes show that an
 allow entry is not an allowlist, that the lowest matching entry decides, that each channel obeys
-its own permission bit and that a read and a write at one address select different entries. A
+its own permission bit and that a non-secure read and a secure write, at the same address
+below and above bit 55, select different entries. A
 denied access answers DECERR, keeps the SYS_OUT word and raises no SYS_OUT beat; a permitted one
-answers OKAY, lands or returns the seeded word and presents the driven AxPROT and AxCACHE. Every
-entry used is written back to its reset words at the end.
+answers OKAY, lands or returns the seeded word and presents the contract AxPROT and the driven
+AxCACHE. Every entry used is written back to its reset words at the end.
+
+The input fabric issues every request of the JTAG-to-AXI bridge with AxPROT 0x1 whatever the
+bridge drives (fabric.adoc, Initiator Protection Bits: "Every SMC initiator issues AxPROT `0x1`"),
+and the direct output path sets only NS, to the inverse of address bit 55 (fabric.adoc,
+Output Remapping: "Direct path: NS is the inverse of address bit 55"). A permitted
+access below bit 55 therefore leaves with AxPROT 0x3 and one with bit 55 set with 0x1, whatever
+AxPROT the JTAG item drove. An entry matches only a transaction whose AxPROT[1] equals its
+`allow_ns` (index.adoc, Match Then Permit), so the entries that decide the non-secure probes set
+`allow_ns`; S5 picks the read's and the write's entry by address bit 55.
 """
 
 from __future__ import annotations
@@ -47,23 +57,29 @@ _ENTRIES = (0, 1, 2, 3, 4, 5, 6, 7, 8, 14, 15)
 _PAIRS = ((0, 1), (7, 8), (14, 15))
 _OFFSETS = (0x000, 0x400, 0x800)
 _DRIVEN_PROT = 0b110
+_BIT55 = 1 << 55
 _DRIVEN_CACHE = 0b0011
 _JTAG_COUNT = 19
-_SEP_COUNT = 160
+_SEP_COUNT = 167
 
 
 def _config(**fields: int) -> int:
     return reg_field_encode(_FILTER_H, "FILTER_CTRL", "FILTER_CONFIG", **fields)
 
 
-DENY_B1 = _config(entry_enabled=1, allow_burst=1)
-PERMIT_B1 = _config(read_allowed=1, write_allowed=1, entry_enabled=1, allow_burst=1)
-RDONLY_B1 = _config(read_allowed=1, entry_enabled=1, allow_burst=1)
-WRONLY_B1 = _config(write_allowed=1, entry_enabled=1, allow_burst=1)
-DENY_NS1_B1 = _config(entry_enabled=1, allow_ns=1, allow_burst=1)
+# The probes below bit 55 leave non-secure, so the entries that decide them set allow_ns.
+DENY_B1 = _config(entry_enabled=1, allow_ns=1, allow_burst=1)
+PERMIT_B1 = _config(read_allowed=1, write_allowed=1, entry_enabled=1, allow_ns=1, allow_burst=1)
+RDONLY_B1 = _config(read_allowed=1, entry_enabled=1, allow_ns=1, allow_burst=1)
+WRONLY_B1 = _config(write_allowed=1, entry_enabled=1, allow_ns=1, allow_burst=1)
+DENY_NS1_B1 = DENY_B1
+# Secure-only permit (allow_ns 0): matches the bit-55 probe of S5 only.
+PERMIT_SECURE_B1 = _config(read_allowed=1, write_allowed=1, entry_enabled=1, allow_burst=1)
+# Secure-only deny (allow_ns 0): the S5 backstop behind entry 7.
+DENY_SECURE_B1 = _config(entry_enabled=1, allow_burst=1)
 DISABLED = 0
-assert (DENY_B1, PERMIT_B1, RDONLY_B1, WRONLY_B1, DENY_NS1_B1) == (
-    0x0100_0010, 0x0100_0013, 0x0100_0011, 0x0100_0012, 0x0100_0110,
+assert (DENY_B1, PERMIT_B1, RDONLY_B1, WRONLY_B1, PERMIT_SECURE_B1, DENY_SECURE_B1) == (
+    0x0100_0110, 0x0100_0113, 0x0100_0111, 0x0100_0112, 0x0100_0013, 0x0100_0010,
 )  # fmt: skip
 
 STEPS = ("S1", "S2", "S3", "S4", "S5", "S6", "S7")
@@ -84,6 +100,13 @@ CHECKERS = (
     ("CHK-OUT-RD-WR-DIFF-ENTRY", "S5"),
     ("CHK-OUT-PRIO-PAIRS", "S6"),
 )
+
+
+def _out_prot(addr: int) -> int:
+    """AxPROT a permitted JTAG access carries at SYS_OUT: 0x1 from the input fabric, NS 1 unless
+    address bit 55 is set (fabric.adoc, Initiator Protection Bits; Output Remapping).
+    """
+    return 0x1 | (0 if addr & _BIT55 else 0x2)
 
 
 def _outbound(reg: str, entry: int) -> int:
@@ -255,7 +278,10 @@ class smc_outfilt_priority_perm_test_seq(SmcCsrSeq):
             assert (writes1 - writes0, reads1 - reads0) == (0, 1), "read moved counters oddly"
         assert len(events) == 1, f"{op.value} at 0x{addr:x}: {len(events)} handshakes {events}"
         assert events[0][1] == addr, f"{kind}addr 0x{events[0][1]:x}, want 0x{addr:x}"
-        assert events[0][2] == prot, f"{kind}prot {events[0][2]}, want {prot}"
+        want_prot = _out_prot(addr)
+        assert events[0][2] == want_prot, (
+            f"{kind}prot {events[0][2]}, want {want_prot} (driven {prot})"
+        )
         assert events[0][3] == _DRIVEN_CACHE, f"{kind}cache {events[0][3]}, want 3"
         data = word if is_write else item.rdata
         info["text"] = (
@@ -347,18 +373,27 @@ class smc_outfilt_priority_perm_test_seq(SmcCsrSeq):
             f"0x{WRONLY_B1:x}: {wo_w['text']} {wo_r['text']}",
         )
 
-        # S5
-        span = (0x0200_8000, 0x0200_8FFF)
+        # S5: one span holds offset 0x8100 below and above bit 55. The read below bit 55 leaves
+        # non-secure and entry 6 (allow_ns 1) refuses it; the write with bit 55 set leaves secure,
+        # misses entry 6 and entry 7 (allow_ns 0) permits it. Each drives the AxPROT[1] opposite to
+        # the NS its address gives, which the input fabric replaces. Unmatched traffic passes the
+        # SMC outbound filter, so entry 8 denies secure traffic over the same span: the secure
+        # write lands only because entry 7 matches ahead of it.
+        span = (0x0200_8000, _BIT55 | 0x0200_8FFF)
         await self._program("S5A", 6, span, DENY_NS1_B1)
-        await self._program("S5B", 7, span, PERMIT_B1)
-        nr = await self._probe(read, 0x0200_8100, True, prot=0b010)
-        nw = await self._probe(write, 0x0200_8100, False, prot=0)
-        await self._disable("S5", 6, 7)
+        await self._program("S5B", 7, span, PERMIT_SECURE_B1)
+        await self._program("S5C", 8, span, DENY_SECURE_B1)
+        for reg, want in (("START_ADDR", span[0]), ("END_ADDR", span[1])):
+            await self.csr_read(f"S5C_{reg}_RB", _outbound(reg, 8), expected=want, length=_WORD)
+        nr = await self._probe(read, 0x0200_8100, True, prot=0)
+        nw = await self._probe(write, _BIT55 | 0x0200_8100, False, prot=0b010)
+        await self._disable("S5", 6, 7, 8)
         self._mark_step("S5")
         self._log_chk(
             "CHK-OUT-RD-WR-DIFF-ENTRY",
-            f"entry 6 deny 0x{DENY_NS1_B1:x}, entry 7 permit 0x{PERMIT_B1:x} over 0x8000..0x8fff: "
-            f"{nr['text']} {nw['text']}",
+            f"entry 6 deny 0x{DENY_NS1_B1:x}, entry 7 secure permit 0x{PERMIT_SECURE_B1:x}, "
+            f"entry 8 secure backstop deny 0x{DENY_SECURE_B1:x} over "
+            f"0x8000..bit55|0x8fff: {nr['text']} {nw['text']}",
         )
 
         # S6

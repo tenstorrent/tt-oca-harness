@@ -13,7 +13,7 @@ timeout = 180
 expect_verdict = "none"
 pytest_markers = ["needs_debug"]
 # Every DFX_CTRL_STATUS bit set except mem_repair_success, so only a gate keyed on bit 1 stops.
-init_writes = [{ address = 0x4000B800, value = 0xFFFFFFFD }]
+init_writes = [{ address = 0x40017000, value = 0xFFFFFFFD }]
 expect_silence = true
 forbid = [
   "SMC_MEM_CHK",
@@ -52,7 +52,7 @@ timeout = 180
 expect_verdict = "PASSED"
 pytest_markers = ["needs_debug"]
 # Exactly mem_repair_success, mbist_done and mbist_pass; the model's 0x113 default would also set mem_repair_done.
-init_writes = [{ address = 0x4000B800, value = 0x112 }]
+init_writes = [{ address = 0x40017000, value = 0x112 }]
 expect = [
   "SMC_MEM_CHK",
   "COLD",
@@ -89,7 +89,7 @@ pytest_markers = ["needs_debug"]
 # Reserved STATUS_RPT bit 2 blown; no eFuse lets a failed memory check continue.
 efuse = { status_rpt = 0x4 }
 # Every DFX_CTRL_STATUS bit set except mem_repair_success, the same stimulus as sep_firmware_mbist_fail_test.
-init_writes = [{ address = 0x4000B800, value = 0xFFFFFFFD }]
+init_writes = [{ address = 0x40017000, value = 0xFFFFFFFD }]
 expect_silence = true
 forbid = [
   "SMC_MEM_CHK",

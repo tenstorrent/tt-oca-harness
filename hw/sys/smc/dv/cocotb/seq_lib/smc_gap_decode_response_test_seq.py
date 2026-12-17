@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
-"""Gap, SLVERR-window and debug-module aperture responses on sep, sys and jtag at both bases.
+"""Gap, dfx_ctrl past-extent and debug-module aperture responses on sep, sys and jtag at both bases.
 
 Spec sources: memmap.adoc Address Space Organization, smc.rdl ocah_gap_resp / ocah_hole_resp /
 ocah_past_extent_resp placements, smc_mailbox placement.
@@ -21,6 +21,7 @@ from .smc_addr_map import (
     GLOBAL_BASE_RESET,
     LOCAL_BASE_RESET,
     _component_row,
+    generated_aperture_at,
     generated_past_extent_resp,
     generated_unit_at,
     generated_window,
@@ -66,6 +67,8 @@ def _generated_hole_resp(unit: str) -> tuple[int, int, int]:
 
 
 GAP_RESP = _rdl_gap_resp()
+# memory_map.adoc: an address no unit owns is answered by the fabric with DECERR and 0xBADCAB1E.
+assert GAP_RESP == (_RESP_CODES["DECERR"], 0xBADC_AB1E, _RESP_CODES["DECERR"]), GAP_RESP
 WRITE_PATTERN = 0xA5A55A5A
 PASS_ALL_END = 0x00FF_FFFF_FFFF_FFFF
 FUSE_WAIT_BOUND_SMC_CYCLES = 200_000
@@ -78,28 +81,56 @@ BASES = (("LOCAL", LOCAL_BASE_RESET), ("GLOBAL", GLOBAL_BASE_RESET))
 COMBOS = tuple((p, b) for b in BASES for p in PORTS)
 OTHER_COMBOS = tuple(c for c in COMBOS if c != ("SEP", BASES[0]))
 
-# The gap between the PWM aperture and smc_base_config, its first and last word.
-GAP_PAST_PWM = (
-    "GAP_PAST_PWM",
-    generated_window("smc_pwm")[1] + 1,
-    generated_window("smc_base_config")[0] - 8,
+
+def _gap_between(tag: str, below: str, above: str) -> tuple[str, int, int]:
+    """First and last 8-byte word of the pages between two units, which no map row owns."""
+    first = generated_window(below)[1] + 1
+    last = generated_window(above)[0] - 8
+    assert first <= last, f"{below} and {above} abut; no gap between them"
+    for off in (first, last):
+        assert generated_unit_at(off) is None and generated_aperture_at(off) is None, (
+            f"{tag}: offset {off:#x} is owned by a generated-map row"
+        )
+    return tag, first, last
+
+
+# The pages between the misc wrapper and smc_base_config, and the page between the eFuse
+# wrapper and the telemetry receivers: no unit owns them, so the fabric answers.
+GAP_PAST_MISC = _gap_between("GAP_PAST_MISC", "smc_misc_wrap", "smc_base_config")
+GAP_ET = _gap_between("GAP_EFUSE_TELEMETRY", "smc_efuse_wrap", "smc_telemetry_receiver_wrap")
+# The part of the dfx_ctrl page past its registers: the block owns the whole page and answers
+# the generated past-extent response there.
+_DFX_ROW = _component_row("dfx_ctrl")
+WINDOW_FIRST = generated_window("dfx_ctrl")[0] + ((_DFX_ROW["occupied_size"] + 7) & ~0x7)
+WINDOW_LAST = generated_window("dfx_ctrl")[1] - 7
+assert generated_window("dfx_ctrl")[0] + _DFX_ROW["occupied_size"] <= WINDOW_FIRST < WINDOW_LAST
+assert generated_unit_at(WINDOW_FIRST) is None and generated_unit_at(WINDOW_LAST) is None
+WINDOW_RESP = (
+    _RESP_CODES[_DFX_ROW["past_response"]["rresp"]],
+    _DFX_ROW["past_response"]["rdata"],
+    _RESP_CODES[_DFX_ROW["past_response"]["bresp"]],
 )
-assert generated_unit_at(GAP_PAST_PWM[1]) is None and generated_unit_at(GAP_PAST_PWM[2]) is None
-GAP_ZC = ("GAP_ZEROER_CPU", 0x3_8300, 0x3_8FF8)
-WINDOW_FIRST = 0x1_7000
-WINDOW_LAST = 0x1_7FF8
-BELOW_OFFSET = 0x1_6200
+assert WINDOW_RESP[0] == WINDOW_RESP[2] == _RESP_CODES["SLVERR"]
+assert WINDOW_RESP[1] == 0, f"dfx_ctrl past-register read data 0x{WINDOW_RESP[1]:x}"
+assert WINDOW_RESP != GAP_RESP
+# Past the outbound filter entries, in the page below the dfx_ctrl page.
+BELOW_OFFSET = (
+    generated_window("smc_outbound_filter_ctrl_wrap")[0]
+    + _component_row("smc_outbound_filter_ctrl_wrap")["occupied_size"]
+)
+assert generated_unit_at(BELOW_OFFSET) is None
+assert generated_window("smc_outbound_filter_ctrl_wrap")[1] + 1 == generated_window("dfx_ctrl")[0]
 MAILBOX_OFFSET = smc_addr("SMC_TOP_SMC_MAILBOX_BASE_ADDR") - LOCAL_BASE_RESET
 
 _STEPS = ("S1", "S2", "S3", "S4", "S5", "S6", "S7", "S8", "S9")
 _FENCE = (
-    "SETUP<GAP_READS<GAP_WRITES<GAP_ZEROER_CPU<GAP_PORT_MATRIX<SLVERR_WINDOW<NEIGHBOURS"
+    "SETUP<GAP_READS<GAP_WRITES<GAP_EFUSE_TELEMETRY<GAP_PORT_MATRIX<SLVERR_WINDOW<NEIGHBOURS"
     "<WINDOW_PORT_MATRIX<DEBUG"
 )
 _CHECKERS = (
     ("CHK-GAP-READ-DECERR", "S2"),
     ("CHK-GAP-WRITE-DECERR", "S3"),
-    ("CHK-GAP-ZEROER-CPU-DECERR", "S4"),
+    ("CHK-GAP-EFUSE-TELEMETRY-DECERR", "S4"),
     ("CHK-GAP-PORT-BASE-MATRIX", "S5"),
     ("CHK-SLVERR-WINDOW-WRITE-FIRST", "S6"),
     ("CHK-SLVERR-WINDOW-WRITE-LAST", "S6"),
@@ -164,7 +195,8 @@ class smc_gap_decode_response_test_seq(SmcCsrSeq):
         return item.resp_code
 
     async def _rd_decerr(self, port: str, label: str, addr: int, want=GAP_RESP) -> int:
-        self.env.axi_monitor.expected_decerr_addrs.add(addr)
+        if want[0] == _RESP_CODES["DECERR"]:
+            self.env.axi_monitor.expected_decerr_addrs.add(addr)
         resp, rdata = await self._rd(port, label, addr)
         assert resp == want[0], (
             f"{port} {label} @ 0x{addr:08x}: rresp {_rname(resp)}, want {_rname(want[0])} "
@@ -176,7 +208,8 @@ class smc_gap_decode_response_test_seq(SmcCsrSeq):
         return rdata
 
     async def _wr_decerr(self, port: str, label: str, addr: int, want=GAP_RESP) -> int:
-        self.env.axi_monitor.expected_decerr_addrs.add(addr)
+        if want[2] == _RESP_CODES["DECERR"]:
+            self.env.axi_monitor.expected_decerr_addrs.add(addr)
         resp = await self._wr(port, label, addr)
         assert resp == want[2], (
             f"{port} {label} @ 0x{addr:08x}: bresp {_rname(resp)}, want {_rname(want[2])}"
@@ -184,8 +217,9 @@ class smc_gap_decode_response_test_seq(SmcCsrSeq):
         return resp
 
     async def _wr_observe(self, port: str, label: str, addr: int, island: str, declared: str):
-        """Write an SLVERR-declared address; either error code completes, the code is printed."""
-        self.env.axi_monitor.expected_decerr_addrs.add(addr)
+        """Write an address whose write response is printed, not compared."""
+        if declared == "DECERR":
+            self.env.axi_monitor.expected_decerr_addrs.add(addr)
         resp = await self._wr(port, label, addr)
         cocotb.log.info(
             "island=%s addr=0x%08x bresp_declared=%s bresp_observed=%s",
@@ -264,16 +298,14 @@ class smc_gap_decode_response_test_seq(SmcCsrSeq):
         writes, reads = {}, {}
         for where, off in (("FIRST", WINDOW_FIRST), ("LAST", WINDOW_LAST)):
             addr = base + off
-            writes[where] = await self._wr_observe(
-                port,
-                f"{base_name}_WIN_{where}_WR",
-                addr,
-                f"slverr_window_{where.lower()}",
-                "SLVERR",
+            writes[where] = await self._wr_decerr(
+                port, f"{base_name}_WIN_{where}_WR", addr, WINDOW_RESP
             )
         for where, off in (("FIRST", WINDOW_FIRST), ("LAST", WINDOW_LAST)):
             addr = base + off
-            reads[where] = await self._rd_decerr(port, f"{base_name}_WIN_{where}_RD", addr)
+            reads[where] = await self._rd_decerr(
+                port, f"{base_name}_WIN_{where}_RD", addr, WINDOW_RESP
+            )
         return writes, reads
 
     def _debug_addrs(self, base: int) -> list[tuple[str, int]]:
@@ -299,21 +331,21 @@ class smc_gap_decode_response_test_seq(SmcCsrSeq):
         admit = await self._setup()
         self._mark_step("S1")
 
-        text = await self._gap_words("SEP", local_name, local, GAP_PAST_PWM, "r")
+        text = await self._gap_words("SEP", local_name, local, GAP_PAST_MISC, "r")
         self._mark_step("S2")
         self._log_chk("CHK-GAP-READ-DECERR", f"{text}; {admit}")
 
-        text = await self._gap_words("SEP", local_name, local, GAP_PAST_PWM, "w")
+        text = await self._gap_words("SEP", local_name, local, GAP_PAST_MISC, "w")
         self._mark_step("S3")
         self._log_chk("CHK-GAP-WRITE-DECERR", text)
 
-        text = await self._gap_words("SEP", local_name, local, GAP_ZC, "rw")
+        text = await self._gap_words("SEP", local_name, local, GAP_ET, "rw")
         self._mark_step("S4")
-        self._log_chk("CHK-GAP-ZEROER-CPU-DECERR", text)
+        self._log_chk("CHK-GAP-EFUSE-TELEMETRY-DECERR", text)
 
         texts = []
         for port, (base_name, base) in OTHER_COMBOS:
-            for gap in (GAP_PAST_PWM, GAP_ZC):
+            for gap in (GAP_PAST_MISC, GAP_ET):
                 texts.append(await self._gap_words(port, base_name, base, gap, "rw"))
         self._mark_step("S5")
         self._log_chk(
@@ -333,13 +365,14 @@ class smc_gap_decode_response_test_seq(SmcCsrSeq):
             off = WINDOW_FIRST if where == "FIRST" else WINDOW_LAST
             self._log_chk(
                 chk,
-                f"write@0x{local + off:08X} bresp_declared=SLVERR bresp_observed="
-                f"{_rname(wr[where])} (observe-only, not specified, measured)",
+                f"write@0x{local + off:08X} past the dfx_ctrl registers bresp="
+                f"{_rname(wr[where])}, the generated past-extent response",
             )
         self._log_chk(
             "CHK-SLVERR-WINDOW-READ",
-            f"reads @0x{local + WINDOW_FIRST:08X} and @0x{local + WINDOW_LAST:08X} rresp=DECERR "
-            f"rdata=0x{rd['FIRST']:08X}/0x{rd['LAST']:08X}",
+            f"reads @0x{local + WINDOW_FIRST:08X} and @0x{local + WINDOW_LAST:08X} "
+            f"rresp={_rname(WINDOW_RESP[0])} rdata=0x{rd['FIRST']:08X}/0x{rd['LAST']:08X}, the "
+            "generated past-extent response of dfx_ctrl",
         )
 
         text = await self._neighbours(local_name, local)
@@ -356,12 +389,13 @@ class smc_gap_decode_response_test_seq(SmcCsrSeq):
             )
         self._log_chk(
             "CHK-SLVERR-WINDOW-PORT-BASE",
-            "window reads DECERR/0xBADCAB1E on all six port/base combinations; write bresp "
+            f"window reads {_rname(WINDOW_RESP[0])}/0x{WINDOW_RESP[1]:08X} on all six port/base "
+            "combinations; write bresp "
             + "; ".join(
                 f"{p}@{b} first={_rname(w['FIRST'])} last={_rname(w['LAST'])}"
                 for (p, b), (w, _) in win.items()
             )
-            + "; equal across ports and bases (value observe-only, not specified, measured)",
+            + f"; every one the generated {_rname(WINDOW_RESP[2])}",
         )
 
         first, last = generated_window("debug_module")
@@ -392,6 +426,10 @@ class smc_gap_decode_response_test_seq(SmcCsrSeq):
         rdata = await self._rd_decerr("SEP", f"{base_name}_BELOW_RD", below)
         bresp = await self._wr_observe(
             "SEP", f"{base_name}_BELOW_WR", below, "smc_outbound_filter_ctrl_wrap", bresp_decl
+        )
+        assert bresp == _RESP_CODES[bresp_decl], (
+            f"{base_name}_BELOW_WR @ 0x{below:08x}: bresp {_rname(bresp)}, the generated memory "
+            f"map declares {bresp_decl} past the outbound filter entries"
         )
         above = base + MAILBOX_OFFSET
         resp, mdata = await self._rd("SEP", f"{base_name}_ABOVE_RD", above)

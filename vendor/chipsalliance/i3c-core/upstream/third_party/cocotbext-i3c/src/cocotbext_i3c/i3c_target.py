@@ -44,6 +44,27 @@ class I3cHeader(IntEnum):
     NON_APPLICABLE = 4
 
 
+class I3CErrorInjector:
+    """Configuration class for injecting protocol errors."""
+
+    def __init__(self):
+        # CE2: NACK on Broadcast (0x7E)
+        self.nack_bcast = False
+        self.nack_directed = False
+
+        # CE0: Short Read on CCCs
+        self.ce0_getpid = False
+        self.controller_recovery_enable = False
+        self._has_failed_ce0 = False  # Internal tracker for recovery
+
+    def clear_all(self):
+        self.nack_bcast = False
+        self.nack_directed = False
+        self.ce0_getpid = False
+        self.controller_recovery_enable = False
+        self._has_failed_ce0 = False
+
+
 class I3CMemory:
     """
     Simple memory model that consists of an int array and read / write pointers.
@@ -129,7 +150,7 @@ class I3CTarget:
                   - both `P` and write data could be following either previous transition bit or
                     `Sr` condition.
                 * Retrieve 8 bits of data.
-                * Verify the odd-parity bit (fail if incorrect)
+                * FIXME: Verify the odd-parity bit (fail if incorrect)
                 * Save the byte into the memory.
             * Exit the flow upon `STOP` condition. Should then switch I3C Header to `None` and
               I3C State to `FREE`.
@@ -141,6 +162,7 @@ class I3CTarget:
             At some point of the test sequence `Sr` is not correctly intercepted after `DATA_RD`
             state. See also: FIXME in the test_recovery.
     * TODO: Add error recovery - illegal sequence will cause a simulation fail.
+    * FIXME: enable parity bit verification. Currently this is disabled due to wrong parity errors during CCCs
     """
 
     def __init__(
@@ -149,6 +171,7 @@ class I3CTarget:
         sda_o: ModifiableObject,
         scl_i: ModifiableObject,
         scl_o: ModifiableObject,
+        phy_sel_od_pp_i: Optional[ModifiableObject] = None,
         debug_state_o: Optional[ModifiableObject] = None,
         debug_detected_header_o: Optional[ModifiableObject] = None,
         timings: Optional[I3cTargetTimings] = None,
@@ -164,11 +187,15 @@ class I3CTarget:
         self.sda_o = sda_o
         self.scl_i = scl_i
         self.scl_o = scl_o
+        self.phy_sel_od_pp_i = phy_sel_od_pp_i
         self.debug_state_o = debug_state_o
         self.debug_detected_header_o = debug_detected_header_o
         self.speed = speed
         self.address = address
         self.max_read_length = max_read_length
+        self.first_transaction = True
+        self.was_start = False
+        self.pid = [0x01, 0x02, 0x03, 0x04, 0x05, 0x06]  # TODO: make this configurable
 
         if timings is None:
             timings = I3cTargetTimings()
@@ -195,6 +222,8 @@ class I3CTarget:
         self._header = I3cHeader.NONE
         report_config(self.speed, timings, self.log.info)
 
+        self.errors = I3CErrorInjector()
+
         self.monitor_enable = Event()
         self.monitor_enable.set()
         self.monitor_idle = Event()
@@ -219,9 +248,60 @@ class I3CTarget:
     def state(self) -> I3cState:
         return self._state_
 
+    def assert_phy_sel_od_pp(self, value: I3cState):
+        """
+        if(value == I3cState.ACK):
+            assert self.phy_sel_od_pp_i == 0, "Must be in Open-Drain mode during ACK phase"
+        if(value == I3cState.START):
+            assert self.phy_sel_od_pp_i == 0, "Must be in Open-Drain mode during START phase"
+        """
+        enable = False
+        if enable:
+            match value:
+                case I3cState.FREE:
+                    # assert self.phy_sel_od_pp_i == 0, "Must be in Open-Drain mode during IDLE phase"
+                    # TODO: update this s.t. it doesn't trigger the assertion when switching to STOP
+                    self.was_start = True  # set this to one in Idle because after Idle there will always come a start
+                    self.log.info("Set was start to one in bus free state")
+                    pass
+                case I3cState.AWAIT_SR_OR_P:
+
+                    pass
+                case I3cState.STOP:
+                    pass
+                case I3cState.ACK:
+                    assert self.phy_sel_od_pp_i == 0, "Must be in Open-Drain mode during ACK phase"
+                case I3cState.DATA_RD:
+                    assert self.phy_sel_od_pp_i == 0, "Must be in Open-Drain mode during READ phase"
+                case I3cState.TBIT_RD:
+                    assert (
+                        self.phy_sel_od_pp_i == 0
+                    ), "Must be in Open-Drain mode during READ TBIT phase"
+                case I3cState.START:
+                    # The spec is not really precise on when exactly we have to switch to open drain mode that's why the check is ommited
+                    # assert self.phy_sel_od_pp_i == 0, "Must be in Open-Drain mode during START phase"
+                    self.was_start = True
+                case I3cState.ADDR:
+                    if self.first_transaction or self.was_start:
+                        self.first_transaction = False
+                        self.was_start = False
+                        # The spec is not really precise on when exactly we have to switch to open drain mode that's why the check is ommited
+                        # assert self.phy_sel_od_pp_i == 0, "Must be in Open-Drain mode after START condition"
+                    else:
+                        assert (
+                            self.phy_sel_od_pp_i == 1
+                        ), "Must be in Push-Pull mode after Restart Condition"  # FIXME: it should be OD after regular Start and PP after repeated Start
+                case _:
+                    assert (
+                        self.phy_sel_od_pp_i == 1
+                    ), "Must be in Push-Pull mode during normal operation"
+                    pass
+
     @state.setter
     def state(self, value: I3cState) -> None:
         self._state_ = value
+        if self.phy_sel_od_pp_i is not None:
+            self.assert_phy_sel_od_pp(value)
         if self.debug_state_o is not None:
             self.debug_state_o.setimmediatevalue(value)
 
@@ -400,6 +480,16 @@ class I3CTarget:
         await FallingEdge(self.scl_i)
         self.sda = 1
 
+    async def nack(self):
+        """Simulates a NACK by leaving SDA high (1) during the ACK phase."""
+        self.state = I3cState.ACK  # Still in the 9th bit ACK phase window
+        if self.scl:
+            await FallingEdge(self.scl_i)
+        # Open-Drain: Target leaves SDA floating high to signal NACK
+        self.sda = 1
+        await FallingEdge(self.scl_i)
+        self.sda = 1
+
     async def recv(self, bits_num=8) -> int:
         b = 0
         for _ in range(bits_num):
@@ -472,7 +562,7 @@ class I3CTarget:
 
         # Issue end of data if there's no more data to be send
         self.sda = not terminate
-        await RisingEdge(self.scl_i)
+        await FallingEdge(self.scl_i)
         self.sda = 1
 
         # Wait for Sr or P if termination requested
@@ -487,30 +577,90 @@ class I3CTarget:
 
     async def wait_header(self) -> None:
         self.state = I3cState.ADDR
-        addr_header = await self.recv(bits_num=8)
+
+        import cocotb
+        from cocotb.triggers import First
+
+        # Race the address reception against the STOP/Sr detector
+        recv_task = cocotb.start_soon(self.recv(bits_num=8))
+        stop_task = cocotb.start_soon(self.detect_start_or_stop())
+
+        await First(recv_task.join(), stop_task.join())
+
+        if stop_task.done():
+            # Controller issued a STOP (or another Sr) instead of an address!
+            recv_task.kill()
+            self.state = stop_task.result()
+            self.header = I3cHeader.NONE
+            self.log.info(
+                f"TARGET::: Abort detected ({self.state.name}) while waiting for address header."
+            )
+            return
+
+        # Address received normally
+        stop_task.kill()
+        addr_header = recv_task.result()
+
         addr, is_read = addr_header >> 1, addr_header & 0x1
 
         self.log.info(f"TARGET:::Address: {hex(addr)} RnW: {is_read}")
 
         if addr == I3C_RSVD_BYTE:
             assert self.header in [I3cHeader.NONE, I3cHeader.READ, I3cHeader.WRITE]
-            await self.ack()
-            self.header = I3cHeader.RESERVED
+
+            if self.errors.nack_bcast:
+                self.log.info("TARGET:::Error Inject: NACKing Broadcast Address (CE2)")
+                await self.nack()
+                self.header = I3cHeader.NON_APPLICABLE
+            else:
+                await self.ack()
+                self.header = I3cHeader.RESERVED
+
         elif addr == self.address:
-            assert self.header in [I3cHeader.RESERVED, I3cHeader.READ, I3cHeader.WRITE]
-            await self.ack()
-            self.header = I3cHeader.READ if is_read else I3cHeader.WRITE
+            assert self.header in [
+                I3cHeader.NONE,
+                I3cHeader.RESERVED,
+                I3cHeader.READ,
+                I3cHeader.WRITE,
+            ]
+
+            if self.errors.nack_directed:
+                self.log.info("TARGET:::Error Inject: NACKing Directed Address")
+                await self.nack()
+                self.header = I3cHeader.NON_APPLICABLE
+            else:
+                await self.ack()
+                self.header = I3cHeader.READ if is_read else I3cHeader.WRITE
+
         else:
             self.header = I3cHeader.NON_APPLICABLE
 
     async def handle_read(self) -> I3cState:
         """I3C Private Read Transfer"""
+        import cocotb
+        from cocotb.triggers import First
+
         next_state = None
         while not next_state:
             self.state = I3cState.DATA_RD
             data = self._mem.read()
             tbit = self._mem.read_ptr < self._mem.write_ptr
-            next_state = await self.send_byte(data[0] & 0xFF, not tbit)
+
+            # Race the data transmission against the STOP condition detector
+            send_task = cocotb.start_soon(self.send_byte(data[0] & 0xFF, not tbit))
+            stop_task = cocotb.start_soon(self.detect_start_or_stop())
+
+            # Wait for either the byte to finish sending, or the Controller to abort
+            await First(send_task.join(), stop_task.join())
+
+            if stop_task.done():
+                send_task.kill()
+                next_state = stop_task.result()
+                self.log.info(f"TARGET:::Detected read abort going to state : {next_state}")
+            else:
+                stop_task.kill()
+                next_state = send_task.result()
+
         self.state = next_state
         return next_state
 
@@ -527,10 +677,120 @@ class I3CTarget:
 
     async def handle_message(self) -> I3cState:
         await self.wait_header()
+
         match self.header:
+            case I3cHeader.NONE:
+                self.log.info(
+                    f"TARGET::: Exiting message handler early due to bus abort. State: {self.state.name}"
+                )
+                return self.state
             case I3cHeader.RESERVED:
                 self.state = I3cState.CCC
                 ccc_value, next_state = await self.recv_ccc()
+
+                # SETDASA
+                if next_state == I3cState.CCC_DATA and ccc_value == 0x87:
+                    self.log.info("TARGET::: Received SETDASA CCC")
+
+                    next_state = None
+                    while not next_state:
+                        next_state = await self.check_start_or_stop()
+
+                    if next_state != I3cState.RS:
+                        self.log.error("Expected Repeated Start (Sr) for Directed CCC!")
+                        return next_state
+
+                    addr_header = await self.recv(bits_num=8)
+                    target_static_addr = addr_header >> 1
+
+                    # 3. Check if this Directed CCC is meant for us
+                    if target_static_addr == self.address:
+                        await self.ack()
+
+                        dyn_addr_byte, next_state = await self.recv_byte(is_data=True, ack=True)
+
+                        self.address = dyn_addr_byte >> 1
+                        self.log.info(f"TARGET::: Dynamic address updated to {hex(self.address)}")
+                    else:
+                        await self.nack()
+                        next_state = None
+
+                    while not next_state:
+                        next_state = await self.check_start_or_stop()
+                    self.header = I3cHeader.NONE
+                    return next_state
+                # GETPID
+                elif next_state == I3cState.CCC_DATA and ccc_value == 0x8D:
+                    self.log.info("TARGET::: Received GETPID CCC")
+
+                    next_state = None
+                    while not next_state:
+                        next_state = await self.check_start_or_stop()
+
+                    if next_state != I3cState.RS:
+                        self.log.error("Expected Repeated Start (Sr) for Directed CCC!")
+                        return next_state
+
+                    addr_header = await self.recv(bits_num=8)
+                    target_dyn_addr = addr_header >> 1
+
+                    if target_dyn_addr == self.address:
+                        await self.ack()
+
+                        send_len = 6
+                        if self.errors.ce0_getpid:
+                            if (
+                                not self.errors.controller_recovery_enable
+                                or not self.errors._has_failed_ce0
+                            ):
+                                send_len = 3  # Inject CE0: Terminate early after 3 bytes
+                                self.log.info(
+                                    f"TARGET::: Error Inject (CE0): Sending only {send_len} bytes for GETPID"
+                                )
+                                self.errors._has_failed_ce0 = True
+                            else:
+                                self.log.info(
+                                    "TARGET::: CE0 Recovery Mode: Sending full 6 bytes for GETPID"
+                                )
+
+                        for i in range(send_len):
+                            terminate = i == send_len - 1
+
+                            send_task = cocotb.start_soon(
+                                self.send_byte(self.pid[i], terminate=terminate)
+                            )
+                            stop_task = cocotb.start_soon(self.detect_start_or_stop())
+
+                            await First(send_task.join(), stop_task.join())
+
+                            if stop_task.done():
+                                # Controller aborted mid-byte
+                                send_task.kill()
+                                next_state = stop_task.result()
+                                self.log.info(
+                                    f"TARGET::: Controller aborted GETPID during byte {i}"
+                                )
+                                self.sda = 1
+                                break
+                            else:
+                                # Byte finished normally
+                                result_state = send_task.result()
+                                if terminate and result_state is None:
+                                    next_state = await stop_task.join()
+                                else:
+                                    stop_task.kill()
+                                    next_state = result_state
+
+                    else:
+                        await self.nack()
+                        next_state = None
+
+                    # Await final bus state (STOP or Sr) to safely exit
+                    while not next_state:
+                        next_state = await self.check_start_or_stop()
+                    self.header = I3cHeader.NONE
+                    return next_state
+
                 if next_state == I3cState.CCC_DATA and ccc_value in [0x20, 0x23]:
                     self.hdr_mode = True
                     if ccc_value == 0x20:
@@ -556,13 +816,8 @@ class I3CTarget:
                 self.header = I3cHeader.NONE
             case _:
                 raise Exception(
-                    f"Intercepted address header: {self.header}"
-                    "Expected one of:"[
-                        I3cHeader.RESERVED,
-                        I3cHeader.READ,
-                        I3cHeader.WRITE,
-                        I3cHeader.NON_APPLICABLE,
-                    ]
+                    f"Intercepted address header: {self.header}. "
+                    f"Expected one of: {[I3cHeader.RESERVED, I3cHeader.READ, I3cHeader.WRITE, I3cHeader.NON_APPLICABLE]}"
                 )
         return next_state
 
@@ -763,17 +1018,14 @@ class I3CTarget:
                     self.hdr_rstart_detected.clear()
                     next_state = I3cState.HDR_BT_HEADER
             case _:
-                raise Exception(
-                    f"Unknown HDR state: {self.state.name} "
-                    f"""Expected one of: {[
+                raise Exception(f"Unknown HDR state: {self.state.name} " f"""Expected one of: {[
                         I3cState.HDR_DDR_HEADER.name,
                         I3cState.HDR_BT_HEADER.name,
                         I3cState.HDR_ERR.name,
                         I3cState.HDR_DONE.name,
                         I3cState.HDR_DDR_READ.name,
                         I3cState.HDR_DDR_WRITE.name,
-                    ]}"""
-                )
+                    ]}""")
         return next_state
 
     async def _detect_hdr_rstart(self):

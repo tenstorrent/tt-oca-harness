@@ -81,6 +81,7 @@ $(_FWD_FIRST):
 	  $(if $(WHISPER_REV),WHISPER_REV=$(WHISPER_REV)) \
 	  $(if $(SMC_ARGS),SMC_ARGS="$(SMC_ARGS)") \
 	  $(if $(SMU_ARGS),SMU_ARGS="$(SMU_ARGS)") \
+	  $(if $(SMU_BOOT_ARGS),SMU_BOOT_ARGS="$(SMU_BOOT_ARGS)") \
 	  $(if $(SMC_INI),SMC_INI="$(SMC_INI)") \
 	  $(if $(SEP_INI),SEP_INI="$(SEP_INI)") \
 	  $(if $(SIM_TIME_MS),SIM_TIME_MS=$(SIM_TIME_MS)) \
@@ -172,6 +173,7 @@ PYTHON        ?= $(OCAH_ROOT)/.venv/bin/python
 # harness targets below run from virtual_platform/ so pytest finds tests/.
 VP_PYTHON     ?= $(UV) --project "$(OCAH_ROOT)" run --group vp --locked python3
 BOOTCODE_DIR  := $(OCAH_ROOT)/hw/sys/sep/bootrom/prod
+SMC_ROM_DIR   := $(OCAH_ROOT)/hw/sys/smc/bootrom/prod
 # SEP_MSG_* status-name table baked into sep-vp's sep_scratch_cold decoder;
 # tt-oca-harness-model takes it as a CMake cache variable (TSV rows or a C
 # header of #defines). Without it the VP falls back to a vendored snapshot that
@@ -411,8 +413,8 @@ SMC_DEP_STAMP  := $(VP_DIR)/.vp-config-stamp-smc$(VP_TAG_SUFFIX)
 
 .PHONY: scratch-build scratch-build-smc download deps deps-info vp vp-clean clean env enable_vp \
         systemc boost openssl cci whisper submodule-init check-tt-oca-harness-model check-cxx smoke \
-        smc-vp smu-vp smc-test smu-test smc-clean \
-        boot-build boot-run fw-run vp-test vp-test-host vp-py-deps FORCE
+        smc-vp smu-vp smc-test smu-test smu-test-boot smu-boot-images smc-clean smu-bl1-build \
+        boot-build smc-rom-build boot-run fw-run vp-test vp-test-host vp-py-deps FORCE
 
 # =============================================================================
 # Help
@@ -1004,20 +1006,33 @@ vp-py-deps:
 # toolchain-images builds only the ELF the VP boots; oca-images also needs uv and the
 # tt-oca-manifest submodule.
 #
-# Not wrapped in fw_make: the bootrom runs key-digests on the host and dispatches its own
-# compile into the toolchain sandbox, which cannot dispatch again. The bootrom reads
-# RISCV_TOOLCHAIN as a bin dir, so pass the picolibc toolchain's bin dir when PATH has
-# one, and otherwise clear it so this Makefile's prefix value does not reach the bootrom.
+# Not wrapped in fw_make: each bootrom dispatches its own compile into the toolchain
+# sandbox, which cannot dispatch again, and the SEP one runs key-digests on the host. The
+# bootroms read RISCV_TOOLCHAIN as a bin dir, so pass the picolibc toolchain's bin dir when
+# PATH has one, and otherwise clear it so this Makefile's prefix value does not reach them.
+# $(call rom_make,<dir>,<make arguments>)
+rom_make = $(FW_ENV); \
+	if echo 'int main(void){return 0;}' | riscv64-unknown-elf-gcc --specs=picolibc.specs -x c -c - -o /dev/null 2>/dev/null; then \
+	  $(MAKE) -C $(1) $(2) toolchain-images RISCV_TOOLCHAIN="$$(dirname "$$(command -v riscv64-unknown-elf-gcc)")"; \
+	else \
+	  $(MAKE) -C $(1) $(2) toolchain-images RISCV_TOOLCHAIN=; \
+	fi
+
 ## Build the SEP boot ROM, OpenTitan SPI variant (-> build/boot_rom.elf).
 boot-build:
 	@echo "[VP] Building the SEP boot ROM, OpenTitan SPI variant..."
-	$(FW_ENV)
-	if echo 'int main(void){return 0;}' | riscv64-unknown-elf-gcc --specs=picolibc.specs -x c -c - -o /dev/null 2>/dev/null; then \
-	  $(MAKE) -C $(BOOTCODE_DIR) toolchain-images RISCV_TOOLCHAIN="$$(dirname "$$(command -v riscv64-unknown-elf-gcc)")"; \
-	else \
-	  $(MAKE) -C $(BOOTCODE_DIR) toolchain-images RISCV_TOOLCHAIN=; \
-	fi
+	$(call rom_make,$(BOOTCODE_DIR))
 	echo "[VP] Built: $(BOOT_ELF)"
+
+## Build the debug SMC production Boot ROM the SMU boot scenarios load.
+smc-rom-build:
+	@echo "[VP] Building the debug SMC production Boot ROM..."
+	$(call rom_make,$(SMC_ROM_DIR),BUILD_TYPE=debug ENABLE_RELEASE_PRINTS=1)
+
+## Build SEP BL1, SMC BL1 and their test variants, which the SMU boot images carry.
+smu-bl1-build:
+	@echo "[VP] Building SEP BL1 and SMC BL1..."
+	$(call rom_make,$(OCAH_ROOT)/hw/sys/smu/bl1)
 
 # Build + run the boot ROM on sep-vp. Control via BOOT_ARGS, e.g.:
 #   make boot-run BOOT_ARGS="--boot primary --until SEP_MSG_PRIMARY_CHIPLET"
@@ -1105,5 +1120,22 @@ smu-test: $(SMU_VP_BIN)
 	if [ -n "$(SEP_INI)" ]; then export SEP_INI="$(SEP_INI)"; fi
 	if [ -n "$(SIM_TIME_MS)" ]; then export SIM_TIME_MS="$(SIM_TIME_MS)"; fi
 	cd $(SIM_DIR)/sw/smu-vp-tests && ./run_smu_vp_tests.sh $(SMU_ARGS)
+
+# The SMU boot scenarios (tests/smu_boot) run both production ROMs, then SEP BL1 and SMC BL1,
+# from the images hw/sys/smu/bl1 builds. Both ROMs and both BL1s are rebuilt first so they
+# match the tree; the SMC ROM is the debug build. The fuse preloads the PROD and TEST_DEV
+# configurations load are checked against the RTL TOMLs before the images are packed. The
+# scenarios skip unless SEPVP_SMU_BOOT=1, so vp-test never runs them.
+smu-boot-images: boot-build smc-rom-build smu-bl1-build
+	$(MAKE) -C $(OCAH_ROOT)/hw/sys/smu/bl1 vp-preload-check VP_PYTHON='$(VP_PYTHON)'
+	$(MAKE) -C $(OCAH_ROOT)/hw/sys/smu/bl1 images
+
+## Run the SMU boot scenarios on smu-vp.
+## @param SMU_BOOT_ARGS=smc_sram_secure_boot Only the scenarios this pytest -k expression selects
+smu-test-boot: $(SMU_VP_BIN) smu-boot-images
+	@echo "[VP] Running the SMU boot scenarios ($(if $(SMU_BOOT_ARGS),$(SMU_BOOT_ARGS),all))..."
+	export SMU_VP_BIN="$(SMU_VP_BIN)" SEPVP_SMU_BOOT=1
+	cd $(VP_DIR) && $(VP_PYTHON) -m pytest tests/smu_boot -m smu_boot \
+	  $(if $(SMU_BOOT_ARGS),-k "$(SMU_BOOT_ARGS)") $(PYTEST_ARGS)
 
 endif  # VP_FORWARD

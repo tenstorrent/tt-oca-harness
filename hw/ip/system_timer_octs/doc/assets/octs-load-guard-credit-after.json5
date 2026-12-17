@@ -1,0 +1,34 @@
+// SPDX-License-Identifier: CC-BY-4.0
+// SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
+
+{
+  signal: [
+    { name: 'clk_i', wave: 'p.....................' },
+    [
+      'Primary',
+      { name: 'timer_sync_load_o', wave: '01.0..................', node: '.A....................' },
+      { name: 'timer_cnt_credit_o', wave: '01.0.....1.0.....1.0..', node: '.B....................' },
+      {
+        name: 'count',
+        wave: 'x=.......=.......=....',
+        data: ['M, M + 1, ...', 'M + CREDIT_VAL, ...', '...'],
+      },
+    ],
+    {},
+    {},
+    [
+      'Secondary',
+      { name: 'timer_sync_load_i', wave: '0..1.0................', node: '...C..................' },
+      { name: 'timer_cnt_credit_i', wave: '0.......1.0.....1.0...', node: '........D.............' },
+      { name: 'load guard', wave: '0..1...0..............' },
+      {
+        name: 'count',
+        wave: 'x...=....=.......=....',
+        node: '.........J............',
+        data: ['P, P + 1, ...', 'P + CREDIT_VAL, ...', '...'],
+      },
+    ],
+  ],
+  edge: ['A~>C load delay', 'B~>D credit delay', 'D~>J accepted'],
+  config: { hscale: 1, marks: false },
+}

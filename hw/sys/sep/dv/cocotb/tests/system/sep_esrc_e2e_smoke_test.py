@@ -333,6 +333,7 @@ class sep_esrc_e2e_smoke_test(sep_base_test):
             cfg.chk2_source,
         )
 
+        self.write_esrc_fifo_access_image()
         await self.bring_up_no_cpu()
         tap = _SeedPortTap(cocotb.top) if closed else None
 

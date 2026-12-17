@@ -1,11 +1,12 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
-"""The core runs RV32 M, C, Zba, Zbb and Zbc, traps Zbs, keeps 16 distinct pmpaddr registers, mrac grants no permission, and lockstep_status_o stays 0 under every lockstep_ctrl_i value.
+"""The core runs RV32 M, C, Zba, Zbb and Zbc, traps Zbs, keeps 16 distinct pmpaddr registers, mrac grants no permission, lockstep_status_o stays 0 under every lockstep_ctrl_i value, mhpmcounter3-6 count their selected events, and the core halts and resumes through mpmc, the MPC debug interface and the PMU interface.
 
 Firmware ``cpu_isa_pmp_csr_test`` is built for RV32I. Its only M, C, Zba, Zbb,
-Zbc or Zbs encodings are the explicit instruction words of the table rows and
-of ``bset`` (the crt0 start-up code before ``main`` and the completion code
-after it are outside the graded window). This test draws the operands, the 16
+Zbc or Zbs encodings are the explicit instruction words of the table rows, of
+``bset`` and of the mul and div words of the performance-counter block (the
+crt0 start-up code before ``main`` and the completion code after it are
+outside the graded window). This test draws the operands, the 16
 ``pmpaddr`` values, the four ``mrac`` values and the seeded SRAM words from the
 run seed, computes the expected result of every row with an instruction model
 written from the ratified ISA text (``env/sep_rv_isa_golden`` for M, Zba, Zbb
@@ -48,7 +49,7 @@ counts the CPU trace retirements of the ``minstret`` block. It grades:
   ``mcause`` 5 and the denied word does not reach its register; the
   allowed-region load of the same run returns the stored word (control). Each
   2-bit region field of a draw is 0b00, 0b01 or 0b10, a legal value of a R/W
-  WARL field, so it reads back as written (VeeR EL2 PRM at 07a51d81,
+  WARL field, so it reads back as written (VeeR EL2 PRM at bff44253,
   ``memory-map.md``, Region Access Control Register: fields "R/W", registers
   "WARL", "'11' ... is illegal"). A field with both bits set is not drawn. A
   draw equal to the start-up value ``MRAC_BOOT`` is redrawn, so a core that
@@ -73,8 +74,78 @@ counts the CPU trace retirements of the ``minstret`` block. It grades:
   write of that variable: the leg is skipped there with an ``INFO-LOCKSTEP-SKIP``
   line and the check is required evidence on VCS only.
 
-Expected values come from the drawn stimulus and the ISA model, never from a
-DUT read. cpu run mode, ``+skip_fuse_sense``, Verilator and VCS.
+* CHK-PERF (host) two passes over a fixed block of 5 ``mul``, 3 ``div``, 7
+  ``lw`` and 6 ``sw`` between two ``mcountinhibit`` writes. Pass 0 selects
+  events 9, 10, 11, 12 on ``mhpmevent3``-``6``, pass 1 rotates them to 12, 9,
+  10, 11. Each ``mhpmevent`` reads back the written event, each
+  ``mhpmcounter`` low word equals the block count of its event and each high
+  word is 0. VeeR EL2 PRM (the PRM below: tt-Cores-VeeR-EL2 ``docs/source`` at the Bender pin bff44253
+  (``Bender.yml:295``; the PRM is not vendored)), ``performance.md``: counters
+  3 to 6 are functional, the event table (9 multiplications, 10 divisions and
+  remainders, 11 loads, 12 stores committed; "IP, 0/1"), the selectors are
+  WARL and a reserved value reads 0. The pinned RTL agrees
+  (``vendor/chipsalliance/Cores-VeeR-EL2/upstream/design/dec/el2_dec_tlu_ctl.sv``:
+  events 9 to 12 at :2623-2626, ``mcycle`` stops in pmu/fw-halt at :1805-1808,
+  ``mpmc`` at :2158-2167).
+* CHK-HPM-SEL (host) in a third pass, ``mhpmevent3`` and ``mhpmevent5`` read
+  back 9 and 11, and ``mhpmevent4`` and ``mhpmevent6`` read 0 after a write of
+  the reserved event 100 and of 1000, above the highest supported event 516
+  (VeeR EL2 PRM at ``tt-Cores-VeeR-EL2@bff442536``, ``performance.md:56``: a
+  reserved or larger value sets the selector to 0; ``:235-237``: events 57 to
+  511 are Reserved; ``:254``: 516 is the highest event).
+* CHK-HPM-HOLD (host) in the same pass, with the ``mcountinhibit`` bit of
+  ``mhpmcounter5`` set through the block, ``mhpmcounter3`` (event 9) counts the
+  5 multiplications, and ``mhpmcounter4`` (event 0 after the reserved write),
+  ``mhpmcounter5`` (event 11, inhibited) and ``mhpmcounter6`` (event 0) read 0
+  in both halves (``performance.md:65-67``: event 0 counts nothing;
+  ``:259-261``: a reserved event does not increment; RISC-V Privileged
+  Architecture 20211203, ``machine.tex``, Machine Counter-Inhibit CSR: a set
+  HPMn bit stops the counter). CTRL-HPM-HOLD-LIVE: pass 0 counted the 7 loads
+  on ``mhpmcounter5`` with event 11 and the same block, so the held counter had
+  events to miss.
+* CHK-FWHALT (host) the firmware reads ``mcycle``, writes ``mpmc`` = 1 (halt,
+  haltie 0) and reads ``mcycle`` again. The trace shows no record for
+  ``HALT_IDLE`` clocks within ``HALT_BOUND`` clocks of the ``REQ fwhalt`` line
+  and for ``HOLD_IDLE`` further clocks; then the bench drives
+  ``i_cpu_run_req_i`` and requires the PMU run handshake (below) and a
+  retirement within ``RUN_BOUND`` clocks. The ``mcycle`` delta across the halt
+  is below ``FWHALT_MCYCLE_MAX``, which is smaller than the quiet clocks, and
+  ``mpmc`` reads 0. PRM at bff44253, ``power.md``: "Core Firmware-Initiated
+  Halt", the Core Activity States table (pmu/fw-halt: "mcycle not
+  incremented"), "Core Wake-Up Events" (PMU run request) and the ``mpmc``
+  table (halt R0/W1, haltie R/W).
+* CHK-MPC-HALT (host) at ``REQ halt`` the bench raises
+  ``tb_mpc_debug_halt_req`` for ``HALT_REQ_HOLD`` clocks and drops it; a run
+  of ``HALT_IDLE`` quiet trace clocks starts within ``HALT_BOUND`` clocks of
+  the raise, and the trace has no record from that start to ``HOLD_IDLE``
+  clocks after the drop; ``tb_mpc_debug_run_req`` rises and a retirement
+  follows within ``RUN_BOUND`` clocks; the run request drops ``RUN_HOLD``
+  clocks later. PRM at bff44253, ``power.md``: the Debug Resume Requests
+  table (MPC Halt = 1, MPC Run = 0: "Waiting for MPC Run"), the
+  ``mpc_debug_halt_req`` and ``mpc_debug_run_req`` rows ("The core exits the
+  halt state and starts execution again"). The halt is graded on the CPU
+  trace only. The halt acknowledges and the halt status have no bench probe,
+  and no cited specification places them on ``ext_debug_bus_o``
+  (``port_table.adoc``: "24 lanes of 16 bits"; ``interrupts.adoc`` names only
+  ``[367:364]``). ``OBS-CPU-DBGLANE`` logs the clocks from each halt request
+  to bit 256 (MPC halt) and bit 260 (PMU halt) at the positions of
+  ``hw/sys/sep/rtl/sep.sv``, and the rises of the logged bits; not graded.
+* CHK-PMU-HALT (host) then ``tb_cpu_halt_req`` the same way, and the wake-up
+  through ``i_cpu_run_req_i``. PMU run
+  handshake (also in CHK-FWHALT):
+  ``o_cpu_run_ack_o`` is 0 before the request, rises within ``ACK_BOUND``
+  clocks of it and stays 1 while the request is held; the bench drops the
+  request on the rise and the acknowledge falls within ``ACK_BOUND`` clocks
+  (PRM at bff44253, ``power.md``, ``cpu_run_req`` and ``cpu_run_ack`` row). Each leg ends
+  before the firmware prints ``HALTSPIN``. ``cpu_halt_ack_o`` and
+  ``cpu_halt_status_o`` are logged in ``OBS-CPU-DBGLANE`` only.
+* ``tb_dmi_uncore_rdata`` walks 0x5555_5555, 0xAAAA_AAAA, 0xFFFF_FFFF and 0
+  during the halt spin. The input has no consumer while
+  ``dmi_uncore_enable_i`` is 0 (``hw/sys/sep/doc/port_table.adoc``, DMI rows),
+  so the walk is logged (``OBS-DMI-UNCORE-RDATA``) and not graded.
+
+Expected values come from the drawn stimulus, the ISA model and the PRM,
+never from a DUT read. cpu run mode, ``+skip_fuse_sense``, Verilator and VCS.
 
 FCOV pass label ``isa_pmp_pass`` (``env/sep_fcov_gate.set_isa_pmp_pass``): the
 sampler holds the ``cp_pmp_entry``, ``cp_mrac_no_perm``, ``cp_lockstep_inert``,
@@ -84,8 +155,8 @@ after the run. The leaf adds each bit to the label as soon as the checks that
 grade its cell pass: the class bit after CHK-ISA, bit i of ``cp_pmp_entry``
 after CHK-PMP of entry i, the ``mrac`` and trap bits after CHK-MRAC (CHK-ISA
 grades the ``bset`` trap and passed first), the lockstep bits after
-CHK-LOCKSTEP-INERT. CHK-TRACE-INSTRET and CHK-PMP16 grade no held cell and
-release no bit. A FAIL closes the window and writes 0, so the cells of the
+CHK-LOCKSTEP-INERT. CHK-TRACE-INSTRET, CHK-PERF, CHK-HPM-SEL, CHK-HPM-HOLD,
+CHK-FWHALT, CHK-MPC-HALT, CHK-PMU-HALT and CHK-PMP16 grade no held cell and release no bit. A FAIL closes the window and writes 0, so the cells of the
 failing check and of every later check never sample.
 """
 
@@ -166,6 +237,55 @@ LS_STATUS_GOLDEN = 0
 # hold. Choices of the bench; the specification states no count.
 LS_MIN_RETIRED = 64
 LS_MAX_HOLD_CLOCKS = 200_000
+
+# tb_top ports of the core halt and run interfaces of sep_wrapper.
+PIN_MPC_HALT = "tb_mpc_debug_halt_req"
+PIN_MPC_RUN = "tb_mpc_debug_run_req"
+PIN_PMU_HALT = "tb_cpu_halt_req"
+PIN_PMU_RUN = "i_cpu_run_req_i"
+PIN_RUN_ACK = "o_cpu_run_ack_o"
+PIN_DMI_RDATA = "tb_dmi_uncore_rdata"
+DMI_RDATA_WALK = (0x5555_5555, 0xAAAA_AAAA, 0xFFFF_FFFF, 0)
+# Clock counts of the halt legs. Choices of the bench: the PRM at bff44253 states no
+# latency. HALT_IDLE quiet clocks mark the core halted; the running firmware
+# retires on far fewer clocks than that.
+HALT_IDLE = 1024
+HALT_BOUND = 4096
+HOLD_IDLE = 1024
+RUN_BOUND = 2048
+ACK_BOUND = 2048
+RUN_HOLD = 64
+# Clocks the bench holds an MPC or PMU halt request: room for a quiet run of
+# HALT_IDLE clocks that starts within HALT_BOUND clocks of the raise.
+HALT_REQ_HOLD = HALT_BOUND + HALT_IDLE
+# mcycle delta allowed across the firmware halt: the instructions around the
+# halt and the wake-up, far below the HALT_IDLE + HOLD_IDLE halted clocks.
+FWHALT_MCYCLE_MAX = 512
+MPMC_AFTER_WAKE = 0  # halt reads 0 (R0/W1); haltie reads the written 0
+# Fixed block of perf_block() and the event selections of its two passes.
+PERF_BLOCK = {9: 5, 10: 3, 11: 7, 12: 6}
+PERF_EVENTS = ((9, 10, 11, 12), (12, 9, 10, 11))
+# Third pass: reserved event 100 and 1000 (above the highest event, 516) on
+# mhpmevent4 and mhpmevent6, mhpmcounter5 held by its mcountinhibit bit.
+HPM_HOLD_EVENTS = (9, 100, 11, 1000)
+# ext_debug_bus_o bits logged in OBS-CPU-DBGLANE, with the clocks from each halt
+# request to its acknowledge bit. The positions are those of hw/sys/sep/rtl/sep.sv;
+# no cited specification states them (port_table.adoc: 24 lanes of 16 bits;
+# interrupts.adoc: only [367:364]), so no check reads them.
+DBGLANE_BITS = (
+    ("mpc_debug_halt_ack", 256),
+    ("mpc_debug_run_ack", 257),
+    ("cpu_halt_ack", 260),
+    ("cpu_halt_status", 261),
+    ("debug_mode_status", 262),
+    ("cpu_run_ack", 263),
+    ("perfcnt0", 363),
+    ("perfcnt1", 362),
+    ("perfcnt2", 361),
+    ("perfcnt3", 360),
+)
+ACK_MPC_HALT = dict(DBGLANE_BITS)["mpc_debug_halt_ack"]
+ACK_PMU_HALT = dict(DBGLANE_BITS)["cpu_halt_ack"]
 
 
 def _r_type(f7: int, f3: int, op: int = 0x33) -> int:
@@ -357,7 +477,19 @@ class sep_cpu_isa_pmp_csr_test(sep_base_test):
     """RV32 M/C/Zba/Zbb/Zbc results, the Zbs trap, pmpaddr non-aliasing, mrac, minstret and inert lockstep."""
 
     build_env = False
-    required_evidence = ("CHK-ISA", "CHK-PMP", "CHK-MRAC", "CHK-TRACE-INSTRET", "CHK-PMP16")
+    required_evidence = (
+        "CHK-ISA",
+        "CHK-PMP",
+        "CHK-MRAC",
+        "CHK-TRACE-INSTRET",
+        "CHK-PMP16",
+        "CHK-PERF",
+        "CHK-HPM-SEL",
+        "CHK-HPM-HOLD",
+        "CHK-FWHALT",
+        "CHK-MPC-HALT",
+        "CHK-PMU-HALT",
+    )
 
     def build_phase(self) -> None:
         super().build_phase()
@@ -604,6 +736,10 @@ class sep_cpu_isa_pmp_csr_test(sep_base_test):
             self._isa_open.set()
         if kind == "C" and leg == "end" and self.ls_close_clk is None:
             self.ls_close_clk = self.con.clk
+        if kind == "C" and leg == "perf" and self.lane_task is None:
+            self.lane_task = cocotb.start_soon(self._lane_mon())
+        if kind == "C" and leg == "end" and self.lane_task is not None:
+            self.lane_task.cancel()
 
     async def _lockstep_walk(self) -> None:
         """Drive ``lockstep_ctrl_i`` through the drawn order. Each value is held
@@ -693,6 +829,325 @@ class sep_cpu_isa_pmp_csr_test(sep_base_test):
         self.logger.info("CHK-LOCKSTEP-INERT PASS: %s", body)
         return 1
 
+    # ---- halt and run legs ----
+    async def _clock(self) -> bool:
+        """One ``clk_i`` edge (read-only phase); True when the CPU trace carries
+        a record or an unknown valid."""
+        dut = cocotb.top
+        await RisingEdge(dut.clk_i)
+        await ReadOnly()
+        v = dut.cpu_trace_valid_o.value
+        return not v.is_resolvable or bool(int(v))
+
+    @staticmethod
+    def _bit(sig) -> int:
+        """A 1-bit read; -1 when unknown."""
+        v = sig.value
+        return int(v) if v.is_resolvable else -1
+
+    async def _drive(self, pin: str, value: int) -> None:
+        dut = cocotb.top
+        await RisingEdge(dut.clk_i)
+        getattr(dut, pin).value = value
+
+    async def _wait_quiet(self, bound: int, run: int) -> int | None:
+        """Clocks to the start of ``run`` consecutive quiet clocks, if that run
+        starts within ``bound`` clocks; None otherwise."""
+        quiet = 0
+        for n in range(bound + run):
+            if await self._clock():
+                quiet = 0
+            else:
+                quiet += 1
+                if quiet >= run:
+                    return n + 1 - run
+        return None
+
+    async def _active(self, clocks: int) -> int:
+        """Clocks with a trace record among the next ``clocks``."""
+        return sum([await self._clock() for _ in range(clocks)])
+
+    @staticmethod
+    def _lane(bit: int) -> str:
+        """``ext_debug_bus_o[bit]`` as a character of its binary string."""
+        v = cocotb.top.ext_debug_bus_o.value
+        s = getattr(v, "binstr", None) or str(v)
+        return s[len(s) - 1 - bit]
+
+    async def _held_halt(self, pin: str, ack: int, r: dict) -> None:
+        """Hold ``pin`` at 1 for ``HALT_REQ_HOLD`` clocks and drop it. Records the
+        clocks to the start of the first ``HALT_IDLE`` quiet clocks (``halt``),
+        the trace records from that start to the drop (``held_active``) and the
+        clocks to the first 1 on ``ext_debug_bus_o[ack]`` (``req_to_ack``, logged
+        only)."""
+        await self._drive(pin, 1)
+        quiet = 0
+        for n in range(1, HALT_REQ_HOLD + 1):
+            active = await self._clock()
+            if r["req_to_ack"] is None and self._lane(ack) == "1":
+                r["req_to_ack"] = n
+            if r["halt"] is not None:
+                r["held_active"] += int(active)
+                continue
+            quiet = 0 if active else quiet + 1
+            if quiet >= HALT_IDLE:
+                r["halt"] = n - HALT_IDLE
+        await self._drive(pin, 0)
+
+    async def _halt_req(self, pin: str | None, r: dict, ack: int = 0) -> bool:
+        """Halt the core and count the trace records of the ``HOLD_IDLE`` clocks
+        after the halt. ``pin`` None leaves the halt to the firmware; otherwise
+        the bench holds ``pin`` for ``HALT_REQ_HOLD`` clocks. False when the core
+        never went quiet."""
+        r.update(halt=None, held_active=0)
+        if pin is None:
+            r["halt"] = await self._wait_quiet(HALT_BOUND, HALT_IDLE)
+        else:
+            r["req_to_ack"] = None
+            await self._held_halt(pin, ack, r)
+        if r["halt"] is None:
+            return False
+        r["held_active"] += await self._active(HOLD_IDLE)
+        return True
+
+    async def _run_req(self, pin: str, ack: str | None, r: dict) -> None:
+        """Raise the run request ``pin``; record the clocks to the first trace
+        record and, with ``ack``, the acknowledge handshake. The request drops on
+        the acknowledge rise, or ``RUN_HOLD`` clocks after the first record when
+        there is no acknowledge."""
+        dut = cocotb.top
+        r.update(resume=None, ack0=None, ack_rise=None, ack_fall=None, ack_low_held=0)
+        if ack is not None:
+            r["ack0"] = self._bit(getattr(dut, ack))
+        await self._drive(pin, 1)
+        req = True
+        n = 0
+        dropped = 0
+        while n < RUN_BOUND + 2 * ACK_BOUND:
+            active = await self._clock()
+            n += 1
+            if r["resume"] is None and active:
+                r["resume"] = n
+            if ack is not None:
+                a = self._bit(getattr(dut, ack))
+                if req and r["ack_rise"] is None and a == 1:
+                    r["ack_rise"] = n
+                elif req and r["ack_rise"] is not None and a != 1:
+                    r["ack_low_held"] += 1
+                elif not req and r["ack_fall"] is None and a == 0:
+                    r["ack_fall"] = n - dropped
+                want_drop = r["ack_rise"] is not None
+            else:
+                want_drop = r["resume"] is not None and n >= r["resume"] + RUN_HOLD
+            if req and want_drop:
+                await self._drive(pin, 0)
+                n += 1
+                req = False
+                dropped = n
+            if not req and r["resume"] is not None and (ack is None or r["ack_fall"] is not None):
+                break
+        if req:
+            await self._drive(pin, 0)
+
+    async def _req_fwhalt(self, _kv: dict) -> None:
+        r = self.hl["fwhalt"]
+        if await self._halt_req(None, r):
+            await self._run_req(PIN_PMU_RUN, PIN_RUN_ACK, r)
+        r["done_clk"] = self.con.clk
+
+    async def _req_halt(self, _kv: dict) -> None:
+        r = self.hl["mpc"]
+        if await self._halt_req(PIN_MPC_HALT, r, ACK_MPC_HALT):
+            await self._run_req(PIN_MPC_RUN, None, r)
+        r["done_clk"] = self.con.clk
+        r = self.hl["pmu"]
+        if await self._halt_req(PIN_PMU_HALT, r, ACK_PMU_HALT):
+            await self._run_req(PIN_PMU_RUN, PIN_RUN_ACK, r)
+        r["done_clk"] = self.con.clk
+        dut = cocotb.top
+        for v in DMI_RDATA_WALK:
+            await self._drive(PIN_DMI_RDATA, v)
+            await RisingEdge(dut.clk_i)
+        self.logger.info(
+            "OBS-DMI-UNCORE-RDATA LOG walk=%s: no consumer while dmi_uncore_enable_i=0 "
+            "(port_table.adoc DMI rows); not graded",
+            ",".join(f"0x{v:08x}" for v in DMI_RDATA_WALK),
+        )
+
+    async def _lane_mon(self) -> None:
+        """Count the rises of the DBGLANE_BITS of ``ext_debug_bus_o``."""
+        dut = cocotb.top
+        prev = dict.fromkeys(self.lane_rises, "0")
+        while True:
+            await RisingEdge(dut.clk_i)
+            await ReadOnly()
+            v = dut.ext_debug_bus_o.value
+            s = getattr(v, "binstr", None) or str(v)
+            for name, bit in DBGLANE_BITS:
+                b = s[len(s) - 1 - bit]
+                if b == "1" and prev[name] != "1":
+                    self.lane_rises[name] += 1
+                prev[name] = b
+
+    def _run_body(self, r: dict) -> tuple[list[str], str]:
+        """Faults and text of a PMU run handshake record."""
+        bad = []
+        if r.get("resume") is None or r["resume"] > RUN_BOUND:
+            bad.append("no retirement within RUN_BOUND of the run request")
+        if r.get("ack0") != 0:
+            bad.append("run ack not 0 before the request")
+        if r.get("ack_rise") is None or r["ack_rise"] > ACK_BOUND:
+            bad.append("run ack did not rise within ACK_BOUND")
+        if r.get("ack_low_held"):
+            bad.append("run ack fell while the request was held")
+        if r.get("ack_fall") is None or r["ack_fall"] > ACK_BOUND:
+            bad.append("run ack did not fall within ACK_BOUND of the request drop")
+        body = (
+            f"run_req_to_retire={r.get('resume')} ack_before={r.get('ack0')} "
+            f"ack_rise={r.get('ack_rise')} ack_low_while_req={r.get('ack_low_held')} "
+            f"ack_fall_after_drop={r.get('ack_fall')}"
+        )
+        return bad, body
+
+    def _halt_body(self, r: dict) -> tuple[list[str], str]:
+        bad = []
+        held = "req_to_ack" in r
+        if r.get("halt") is None:
+            bad.append(f"no {HALT_IDLE} quiet clocks within {HALT_BOUND} of the request")
+        elif r.get("held_active"):
+            bad.append("trace records after the core went quiet")
+        body = (
+            f"req_to_quiet={r.get('halt')} quiet_run={HALT_IDLE} "
+            f"req_hold={HALT_REQ_HOLD if held else 'na'} "
+            f"active_after_quiet_to_{HOLD_IDLE}_after_{'drop' if held else 'quiet'}"
+            f"={r.get('held_active')}"
+        )
+        return bad, body
+
+    def _in_spin(self, r: dict) -> list[str]:
+        spin = self._recs("HALTSPIN")
+        if len(spin) != 1:
+            return [f"{len(spin)} HALTSPIN lines"]
+        if r.get("done_clk") is None or r["done_clk"] >= spin[0].clk:
+            return ["the leg did not end before HALTSPIN"]
+        return []
+
+    def _chk_perf(self) -> int:
+        recs = self._recs("PERF")
+        if [int(rec.kv["p"]) for rec in recs] != [0, 1, 2]:
+            raise AssertionError(f"CHK-PERF FAIL: {len(recs)} PERF lines, want passes 0,1,2")
+        self.perf_hold = (recs[0].kv, recs[2].kv)
+        recs = recs[:2]
+        for rec, evs in zip(recs, PERF_EVENTS, strict=True):
+            kv = {k: int(v) for k, v in rec.kv.items()}
+            bad = []
+            for k, ev in zip((3, 4, 5, 6), evs, strict=True):
+                exp = PERF_BLOCK[ev]
+                if kv[f"e{k}"] != ev or kv[f"c{k}"] != exp or kv[f"h{k}"] != 0:
+                    bad.append(
+                        f"mhpmcounter{k} event={kv[f'e{k}']}/{ev} "
+                        f"count=0x{kv[f'h{k}']:x}_{kv[f'c{k}']:08x}/{exp}"
+                    )
+            body = f"pass={kv['p']} " + " ".join(
+                f"c{k}:event{ev}={kv[f'c{k}']}/{PERF_BLOCK[ev]}"
+                for k, ev in zip((3, 4, 5, 6), evs, strict=True)
+            )
+            if bad:
+                raise AssertionError(f"CHK-PERF FAIL: {body}; {bad}")
+            self.logger.info("CHK-PERF PASS: %s; high words 0; selectors read back", body)
+        return len(recs)
+
+    def _chk_hpm_hold(self) -> int:
+        """CHK-HPM-SEL and CHK-HPM-HOLD on the third perf pass."""
+        p0, p2 = ({k: int(v) for k, v in kv.items()} for kv in self.perf_hold)
+        sel = tuple(p2[f"e{k}"] for k in (3, 4, 5, 6))
+        want_sel = (9, 0, 11, 0)
+        body = f"selectors={sel} want={want_sel} written={HPM_HOLD_EVENTS}"
+        if sel != want_sel:
+            raise AssertionError(f"CHK-HPM-SEL FAIL: {body}")
+        self.logger.info("CHK-HPM-SEL PASS: %s", body)
+        live_txt = f"pass0_mhpmcounter5_event11={p0['c5']} want={PERF_BLOCK[11]}"
+        if p0["e5"] != 11 or p0["c5"] != PERF_BLOCK[11]:
+            msg = f"CTRL-MISSING HPM-HOLD-LIVE: {live_txt}"
+            self.logger.error(msg)
+            raise AssertionError(msg)
+        self.logger.info("CTRL-HPM-HOLD-LIVE: %s", live_txt)
+        cnt = tuple(p2[f"c{k}"] for k in (3, 4, 5, 6))
+        high = tuple(p2[f"h{k}"] for k in (3, 4, 5, 6))
+        want = (PERF_BLOCK[9], 0, 0, 0)
+        body = (
+            f"mhpmcounter3..6={cnt} want={want} high={high} "
+            f"hpm4=reserved hpm5=inhibited hpm6=selector_above_max"
+        )
+        if cnt != want or any(high):
+            raise AssertionError(f"CHK-HPM-HOLD FAIL: {body}")
+        self.logger.info("CHK-HPM-HOLD PASS: %s", body)
+        return 2
+
+    def _chk_fwhalt(self) -> int:
+        recs = self._recs("FWHALT")
+        r = self.hl["fwhalt"]
+        if len(recs) != 1:
+            raise AssertionError(f"CHK-FWHALT FAIL: {len(recs)} FWHALT lines")
+        kv = {k: int(v) for k, v in recs[0].kv.items()}
+        delta = (kv["c1"] - kv["c0"]) & _M32
+        bad, body = self._halt_body(r)
+        if r.get("halt") is not None:
+            b2, t2 = self._run_body(r)
+            bad += b2
+            body += " " + t2
+        if r.get("done_clk") is None or r["done_clk"] >= recs[0].clk:
+            bad.append("the wake-up did not come before the FWHALT line")
+        if delta >= FWHALT_MCYCLE_MAX:
+            bad.append(f"mcycle advanced {delta} across the halt")
+        if kv["mpmc"] != MPMC_AFTER_WAKE:
+            bad.append(f"mpmc reads 0x{kv['mpmc']:x}")
+        body += (
+            f" mcycle_delta={delta} max={FWHALT_MCYCLE_MAX} quiet_clocks>={HALT_IDLE + HOLD_IDLE}"
+            f" mpmc=0x{kv['mpmc']:x}/0x{MPMC_AFTER_WAKE:x}"
+        )
+        if bad:
+            raise AssertionError(f"CHK-FWHALT FAIL: {body}; {bad}")
+        self.logger.info("CHK-FWHALT PASS: %s", body)
+        return 1
+
+    def _chk_mpc(self) -> int:
+        r = self.hl["mpc"]
+        bad, body = self._halt_body(r)
+        if r.get("halt") is not None and (r.get("resume") is None or r["resume"] > RUN_BOUND):
+            bad.append("no retirement within RUN_BOUND of the MPC run request")
+        bad += self._in_spin(r)
+        body += f" run_req_to_retire={r.get('resume')} run_hold={RUN_HOLD}"
+        if bad:
+            raise AssertionError(f"CHK-MPC-HALT FAIL: {body}; {bad}")
+        self.logger.info("CHK-MPC-HALT PASS: %s", body)
+        return 1
+
+    def _chk_pmu(self) -> int:
+        r = self.hl["pmu"]
+        bad, body = self._halt_body(r)
+        if r.get("halt") is not None:
+            b2, t2 = self._run_body(r)
+            bad += b2
+            body += " " + t2
+        bad += self._in_spin(r)
+        if bad:
+            raise AssertionError(f"CHK-PMU-HALT FAIL: {body}; {bad}")
+        self.logger.info("CHK-PMU-HALT PASS: %s", body)
+        return 1
+
+    def _obs_lane(self) -> None:
+        self.logger.info(
+            "OBS-CPU-DBGLANE LOG rises %s mpc_req_to_ack(bit%d)=%s pmu_req_to_ack(bit%d)=%s: "
+            "ext_debug_bus_o bit positions of sep.sv, stated by no cited specification "
+            "(port_table.adoc: 24 lanes of 16 bits; interrupts.adoc: only [367:364]); not graded",
+            " ".join(f"{k}={v}" for k, v in self.lane_rises.items()),
+            ACK_MPC_HALT,
+            self.hl["mpc"].get("req_to_ack"),
+            ACK_PMU_HALT,
+            self.hl["pmu"].get("req_to_ack"),
+        )
+
     async def _release_cells(self, bits: int) -> None:
         """Add ``bits`` to ``isa_pmp_pass`` and hold two clocks; only the added bits rise."""
         dut = cocotb.top
@@ -729,6 +1184,16 @@ class sep_cpu_isa_pmp_csr_test(sep_base_test):
         patch_param_block(_DTCM_HEX, dtcm, P_MAGIC, cfg.words())
         self.sb.expected_line = _BANNER
         dut = cocotb.top
+        missing = [
+            p
+            for p in (PIN_MPC_HALT, PIN_MPC_RUN, PIN_PMU_HALT, PIN_DMI_RDATA)
+            if not hasattr(dut, p)
+        ]
+        if missing:
+            raise AssertionError(f"tb_top lacks the halt/run ports {missing}")
+        self.hl: dict[str, dict] = {"fwhalt": {}, "mpc": {}, "pmu": {}}
+        self.lane_rises = dict.fromkeys((n for n, _b in DBGLANE_BITS), 0)
+        self.lane_task = None
         sim = str(getattr(cocotb, "SIM_NAME", "") or "")
         ls_leg = "verilator" not in sim.lower()
         self.ls_stat = {
@@ -747,6 +1212,8 @@ class sep_cpu_isa_pmp_csr_test(sep_base_test):
         set_isa_pmp_pass(0, self.logger)
         self.con = SepFwConsole(self, graded_test=TEST)
         self.con.on_mark(self._on_mark)
+        self.con.on_request("fwhalt", self._req_fwhalt)
+        self.con.on_request("halt", self._req_halt)
         self.con.start()
         tasks = [cocotb.start_soon(self._trace(sy["isa_r1"], sy["isa_r2"]))]
         self.logger.info(
@@ -777,6 +1244,8 @@ class sep_cpu_isa_pmp_csr_test(sep_base_test):
         finally:
             for t in tasks:
                 t.cancel()
+            if self.lane_task is not None:
+                self.lane_task.cancel()
             await self.con.stop()
             if ls_leg:
                 dut.lockstep_ctrl_i.value = 0
@@ -796,6 +1265,12 @@ class sep_cpu_isa_pmp_csr_test(sep_base_test):
             if ls_leg:
                 n += self._chk_lockstep()
                 await self._release_cells((1 << ISA_PMP_PASS_LS_BIT0) | (1 << ISA_PMP_PASS_LS_BIT1))
+            self._obs_lane()
+            n += self._chk_perf()
+            n += self._chk_hpm_hold()
+            n += self._chk_fwhalt()
+            n += self._chk_mpc()
+            n += self._chk_pmu()
             n += self._chk_pmp16()
         except AssertionError:
             close_graded_window(self.logger)

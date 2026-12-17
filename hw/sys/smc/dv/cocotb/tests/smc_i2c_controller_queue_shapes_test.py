@@ -4,7 +4,7 @@
 
 A NACK allowed by NAKOK, two transactions queued together, a park that
 continues, a NACK left pending across a disable, controller-mode loopback and
-a receive FIFO nobody drains.
+a receive FIFO nobody drains, read with `CTRL.RX_FULL_DROP_EN` set.
 """
 
 from __future__ import annotations

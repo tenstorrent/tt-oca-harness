@@ -51,7 +51,7 @@ boot, follows the console live (``env/sep_fw_console``: graded window on
   nests (``nested_mepc`` and ``nested_mcause`` read 0) and the leg does not
   time out (``timeout`` 0). ``nmi_int`` is a low-to-high edge-triggered input
   that must stay low for two full core clocks before the next NMI request
-  (VeeR EL2 PRM ``docs/source/memory-map.md:1243-1245`` at the ``veer_el2``
+  (VeeR EL2 PRM ``docs/source/memory-map.md:1249-1251`` at the ``veer_el2``
   ``rev`` in ``Bender.yml``); it is the WDT bark
   (``hw/sys/sep/doc/interrupts.adoc:286-287``), which holds until
   ``INTR_STATE`` is cleared (``hw/sys/sep/rtl/sep_pkg.sv``, delegated by

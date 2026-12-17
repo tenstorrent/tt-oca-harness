@@ -295,10 +295,10 @@ module smu #(
   input  trace_mem_pkg::SinkMemPktOut_s [tn_pkg::TRC_RAM_INSTANCES-1:0]  trace_mem_resp_i,  // Trace-memory sink responses.
 
   input  logic  test_en_i,                      // Scan test mode enable, active-high; forwarded to
-                                                // the SMC and the SEP.
-  input  logic  scan_rst_ni,                    // DFT scan reset, active-low; the SMC and the SEP
-                                                // use it in place of functional resets while
-                                                // test_en_i is high. The DTP does not use it.
+                                                // the DTP, the SMC and the SEP.
+  input  logic  scan_rst_ni,                    // DFT scan reset, active-low; the SMC, the SEP and
+                                                // the DTP's JTAG2AXI bridges use it in place of
+                                                // functional resets while test_en_i is high.
 
   input  logic mem_repair_done_i,               // Memory repair sequence done.
   input  logic mem_repair_success_i,            // Memory repair sequence succeeded.
@@ -574,6 +574,7 @@ module smu #(
     .JTAG_HIGHZ_ENABLE        (CFG.JTAG_HIGHZ_ENABLE),
     .JTAG_RUNBIST_ENABLE      (CFG.JTAG_RUNBIST_ENABLE),
     .JTAG_TMP_ENABLE          (CFG.JTAG_TMP_ENABLE),
+    .JTAG_TEST_RST_BYPASS_ENABLE (CFG.JTAG_TEST_RST_BYPASS_ENABLE),
     // The SMC / SEP IC_RESET slices are always enabled; the external slice follows the SMU
     // `JTAG_IC_RESET_ENABLE` CFG bit.
     .JTAG_IC_RESET_SMC_ENABLE (1'b1),
@@ -602,12 +603,6 @@ module smu #(
     .smc_otp_axil_resp_t       (smc_pkg::smc_axil_32_32_resp_t),
     .sep_otp_axil_req_t        (smc_pkg::smc_axil_32_32_req_t),
     .sep_otp_axil_resp_t       (smc_pkg::smc_axil_32_32_resp_t),
-    .SMC_OTP_RD_PL_DEPTH       (CFG.SMC_OTP_RD_PL_DEPTH),
-    .SMC_OTP_WR_PL_DEPTH       (CFG.SMC_OTP_WR_PL_DEPTH),
-    .SEP_OTP_RD_PL_DEPTH       (2'h3),
-    .SEP_OTP_WR_PL_DEPTH       (2'h3),
-    .SMC_RD_PL_DEPTH           (CFG.SMC_RD_PL_DEPTH),
-    .SMC_WR_PL_DEPTH           (CFG.SMC_WR_PL_DEPTH),
     .xtrig_axil_req_t          (smc_pkg::smc_axil_32_32_req_t),
     .xtrig_axil_resp_t         (smc_pkg::smc_axil_32_32_resp_t)
   ) u_dtp (
@@ -693,6 +688,7 @@ module smu #(
     .xtrig_ctp_ack_out_din_en_o     (xtrig_ctp_ack_out_din_en_o),
 
     // DFT
+    .test_en_i                      (test_en_i),
     .scan_rst_ni                    (scan_rst_ni)
   );
 
@@ -716,7 +712,8 @@ module smu #(
     .l1_dcache_data_rsp_t(smc_l1_dcache_data_rsp_t),
     .EFUSE_SHIM_SIZE(CFG.SMC_EFUSE_SHIM_SIZE),
     .CHIPLET_TYPE(CFG.SMC_CHIPLET_TYPE),
-    .SUPPLEMENTARY_FUSE(CFG.SMC_SUPPLEMENTARY_FUSE)
+    .SUPPLEMENTARY_FUSE(CFG.SMC_SUPPLEMENTARY_FUSE),
+    .DM_TEST_RST_BYPASS_ENABLE(CFG.SMC_DM_TEST_RST_BYPASS_ENABLE)
   ) u_smc (
     .clk_smc_i                           (clk_smu_i),
     .clk_ref_i                           (clk_ref_i),
@@ -905,6 +902,7 @@ module smu #(
       .SRAM_READ_FLOP_STAGES     (CFG.SEP_SRAM_READ_FLOP_STAGES),
       .BOOT_ROM_READ_FLOP_STAGES (CFG.SEP_BOOT_ROM_READ_FLOP_STAGES),
       .SEP_SEC_DISABLE_TOKEN  (CFG.SEP_SEC_DISABLE_TOKEN),
+      .SEP_SEC_DISABLE_TOKEN_INSECURE_OK (CFG.SEP_SEC_DISABLE_TOKEN_INSECURE_OK),
       .EXT_TRNG_NUM_AXIS      (CFG.EXT_TRNG_NUM_AXIS),
       .EFUSE_SHIM_SIZE        (CFG.SEP_EFUSE_SHIM_SIZE)
     ) u_sep (
@@ -1414,7 +1412,7 @@ module smu #(
   `OCAH_ASSERT_STATIC(
       SmcEfuseShimSize_A,
       CFG.SMC_EFUSE_SHIM_SIZE != 0 &&
-      CFG.SMC_EFUSE_SHIM_SIZE < smc_pkg::SmcExternalWindowSize,
+      CFG.SMC_EFUSE_SHIM_SIZE < 32'(smc_top_window_pkg::SMC_TOP_SMC_EXTERNAL_WINDOW_SIZE),
       "CFG.SMC_EFUSE_SHIM_SIZE must be non-zero and smaller than the smc_external window")
 
   `OCAH_ASSERT_STATIC(

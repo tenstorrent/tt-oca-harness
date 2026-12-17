@@ -84,6 +84,14 @@ packages:
     source:
       Path: vendor/tenstorrent/tt-picorv32
     dependencies: []
+  riscv-dbg:
+    revision: null
+    version: null
+    source:
+      Path: vendor/pulp-platform/riscv-dbg
+    dependencies:
+    - axi
+    - common_cells
   tt_dfd:
     revision: null
     version: null

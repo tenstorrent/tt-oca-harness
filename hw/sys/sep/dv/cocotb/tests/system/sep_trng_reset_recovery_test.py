@@ -101,7 +101,7 @@ _SRC_SEL_PARKED = (_SRC_SEL_RESET | _POOL_STREAM_BIT) & ~0x1
 _FIPS_LOCK_BIT = ENTROPY_SOURCE.fields("FIPS_LOCK")["LOCK"]["bm"]
 _ESRC_CTRL_RSVD0 = ENTROPY_SOURCE.fields("CTRL")["RSVD0"]["bm"]
 # Read data of a new transaction on an isolated path: SLVERR with 0x1501A7ED in
-# each 32-bit word (hw/sys/sep/doc/reset_controller.adoc:141-143). No generated
+# each 32-bit word (hw/sys/sep/doc/reset_controller.adoc:140-142). No generated
 # constant holds it.
 ISO_DATA = 0x1501_A7ED
 
@@ -344,12 +344,34 @@ class sep_trng_reset_recovery_test(sep_base_test):
             "pool level is 0 just before the TRNG reset, so the reset has no queued "
             "word to scrub and CHK-TRNG-STALE cannot prove a scrub"
         )
+        # DATA is the last entropy-pool read before the reset, and the pool keeps
+        # at least one queued word: the reset then clears a non-empty pool while
+        # the aperture still decodes the DATA offset. EDN is disabled and the
+        # packer holds one 32-bit word, so nothing refills the pool. A DATA read
+        # of a non-empty pool pops one word with OKAY
+        # (hw/sys/sep/doc/entropy_pool.adoc:31-33).
+        last_pop = SepAxiAccessSeq(
+            "trng_pool_last_pop",
+            op=SepAxiOp.READ,
+            addr=POOL_POP,
+            length=8,
+            allow_ungraded_read_resp=True,
+        )
+        await self.start_seq(last_pop)
+        queued_level = pre_reset_level - 1
+        self._grade(
+            "CHK-TRNG-POOL-LIVE",
+            pre_reset_level >= 2 and last_pop.resp_code == RESP_OKAY,
+            f"pool level {pre_reset_level} before the last DATA pop, pop resp="
+            f"{last_pop.resp_code} expected={RESP_OKAY} (OKAY), so {queued_level} "
+            "queued word(s) remain for the TRNG reset to scrub; expected level >= 2",
+        )
 
         set_trng_drain_pass(False, self.logger)
         open_graded_window(TEST, self.logger)
         try:
             fresh_level = await self._graded_reset_recovery(
-                resets, csrng_ie, edn_ie, csrng_ie_set, edn_ie_set, pre_reset_level
+                resets, csrng_ie, edn_ie, csrng_ie_set, edn_ie_set, queued_level
             )
         except BaseException:
             # A failure may resume from ReadOnly, where no value can be written.
@@ -368,7 +390,7 @@ class sep_trng_reset_recovery_test(sep_base_test):
             "0 after it, %d after recovery; stale read rejected, fresh data delivered "
             "before consumers restored",
             initial_level,
-            pre_reset_level,
+            queued_level,
             fresh_level,
         )
 
@@ -401,8 +423,9 @@ class sep_trng_reset_recovery_test(sep_base_test):
         late = sorted(
             (slot, addr) for addr, slot in zip(drain_addrs, slots, strict=True) if slot != 0
         )
-        assert self._packer_depth() == 1, (
-            "packer depth was not 1 immediately before the TRNG reset; "
+        depth_before = self._packer_depth()
+        assert depth_before == 1, (
+            f"packer depth was {depth_before}, not 1, immediately before the TRNG reset; "
             "CHK-TRNG-PACKER requires a parked half-packed word"
         )
         reset_task = cocotb.start_soon(resets.park("trng"))
@@ -490,7 +513,7 @@ class sep_trng_reset_recovery_test(sep_base_test):
         # AR and one R handshake of each stage belong to its drain read. A read
         # the stage accepted before its isolate request rose, and whose answer
         # completes after that rise, is accepted traffic the isolate must drain
-        # (reset_controller.adoc:144).
+        # (reset_controller.adoc:143).
         stage_states = []
         stage_text = []
         for name, log in zip(("esrc", "csrng", "edn"), self._stage_log, strict=True):
@@ -517,7 +540,7 @@ class sep_trng_reset_recovery_test(sep_base_test):
             int.from_bytes(bytes(response.data), "little") for response in drain_responses
         ]
         # An accepted read drains OKAY; a read the isolate did not accept gets
-        # the isolated answer (reset_controller.adoc:141-143, :157).
+        # the isolated answer (reset_controller.adoc:140-142, :156).
         refused_data = [
             data for code, data in zip(drain_codes, drain_data, strict=True) if code == RESP_SLVERR
         ]
@@ -552,10 +575,17 @@ class sep_trng_reset_recovery_test(sep_base_test):
         set_trng_drain_pass(True, self.logger)
 
         await ClockCycles(cocotb.top.clk_i, 20)
-        assert self._packer_depth() == 0, "TRNG reset did not scrub the half-packed entropy word"
+        depth_after = self._packer_depth()
+        assert depth_after == 0, (
+            f"TRNG reset did not scrub the half-packed entropy word: packer depth "
+            f"{depth_before} before the reset, {depth_after} after; expected 1 before, 0 after"
+        )
         self.logger.info(
             "CHK-TRNG-PACKER PASS: the parked half-packed entropy word was scrubbed "
-            "by the coordinated reset"
+            "by the coordinated reset: packer depth %d before the reset, %d after; "
+            "expected 1 before, 0 after",
+            depth_before,
+            depth_after,
         )
 
         # Once the coordinated reset is active, each internal CSR isolate must

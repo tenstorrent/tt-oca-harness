@@ -62,7 +62,7 @@ follows the console live (``env/sep_fw_console``: graded window on ``M G`` /
                ``meigwclr`` after the all-ones write, ``meigwclr`` in each
                CHK-GWCLR0 read, and the reset reads of the ``meipl``, ``meie``,
                ``meigwctrl`` and ``meigwclr`` groups and of ``mpiccfg`` (VeeR
-               EL2 PRM at tt-Cores-VeeR-EL2@07a51d817,
+               EL2 PRM at tt-Cores-VeeR-EL2@bff442536,
                ``docs/source/interrupts.md`` "PIC Control/Status Registers"
                ``:415``: reserved bits are hardwired to 0; the Reserved rows
                of each register section, ``mpiccfg`` ``:443-447``,
@@ -662,7 +662,7 @@ class sep_pic_reg_rand_test(sep_base_test):
                     )
             x_part = "x_free=1"
         self.logger.info(
-            "CHK-PIC-RSVD PASS: contract=PRM tt-Cores-VeeR-EL2@07a51d817 interrupts.md "
+            "CHK-PIC-RSVD PASS: contract=PRM tt-Cores-VeeR-EL2@bff442536 interrupts.md "
             "'PIC Control/Status Registers' :415 seed=%d regs=%d rsvd=0 %s",
             self.tcfg.seed,
             len(regs),

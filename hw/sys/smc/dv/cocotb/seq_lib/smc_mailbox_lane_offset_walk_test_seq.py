@@ -17,11 +17,11 @@ them with a 1-byte read at offset 3, which must return the byte, and a 64-bit re
 hold two entries, so pushes and pops alternate in pairs. An all-zero word is pushed, `STATUS`
 must report the FIFO not empty, and the word pops as 0. Last it pushes one word and, with that
 word queued, reads the reader aperture at offset 0x780, which no register occupies: `SLVERR`
-with read data 0 inside the unit's address span (`memmap.adoc`, a read past the last
-register), `DECERR` where the offset lies past `SMC_TOP_SMC_MAILBOX_SIZE` (the inbound aperture
-of pair 31). The read must not pop: `STATUS` still reports the FIFO not empty, the word then
-pops intact from `READ_DATA`, and `STATUS` reports the FIFO empty. A decoder that aliased 0x780
-onto `READ_DATA` would pop the word there and fail.
+with read data 0 on every aperture, because the mailbox owns its pages up to the page end
+(`memmap.adoc`, a read past the last register). The read must not pop: `STATUS` still reports
+the FIFO not empty, the word then pops intact from `READ_DATA`, and `STATUS` reports the FIFO
+empty. A decoder that aliased 0x780 onto a register would answer OKAY there and fail the
+response-code check.
 """
 
 from __future__ import annotations
@@ -30,7 +30,13 @@ import cocotb
 from cocotb.utils import get_sim_time
 from env.smc_sys_axi_agent import SmcSysAxiItem, SmcSysAxiOp
 
-from .smc_addr_map import _REPO, _field_mask, smc_addr
+from .smc_addr_map import (
+    _REPO,
+    LOCAL_BASE_RESET,
+    _field_mask,
+    generated_window,
+    smc_addr,
+)
 from .smc_csr_seq_utils import SmcCsrSeq
 
 CLOCK_GATE_CONTROL = smc_addr("SMC_TOP_SMC_BASE_CONFIG_CLOCK_GATE_CONTROL_BASE_ADDR")
@@ -52,9 +58,11 @@ STATUS_FLAGS = STATUS_EMPTY + sum(
     _field_mask(_MAILBOX_H, f"AXIL_MAILBOX__STATUS__{flag}_bm")
     for flag in ("FULL", "WRITE_LEVEL_ABOVE_THRESH", "READ_LEVEL_ABOVE_THRESH")
 )
-MAILBOX_END = smc_addr("SMC_TOP_SMC_MAILBOX_BASE_ADDR") + smc_addr("SMC_TOP_SMC_MAILBOX_SIZE")
+# The mailbox owns whole 4 KiB pages: the generated memory map ends its window at a page end,
+# and the highest probed address, in the inbound aperture of the last pair, lies inside it.
+MAILBOX_FIRST, MAILBOX_LAST = (LOCAL_BASE_RESET + off for off in generated_window("smc_mailbox"))
+assert (MAILBOX_LAST + 1) % 0x1000 == 0, f"mailbox window ends at 0x{MAILBOX_LAST:08x}"
 AXI_RESP_SLVERR = 2
-AXI_RESP_DECERR = 3
 STROBED_LANES = (1, 2)
 # Accesses per direction: three byte pushes and three pops, the all-ones and all-zero words
 # with their pops and the not-empty STATUS read, then the queued word's push, the high-offset
@@ -75,6 +83,13 @@ CHECKERS = (
 
 def _addr(direction: str, pair: int, reg: str) -> int:
     return smc_addr(f"SMC_TOP_SMC_MAILBOX_{direction}_MAILBOX_{pair}_{reg}_BASE_ADDR")
+
+
+_HIGHEST_PROBE = _addr("INBOUND", NUM_PAIRS - 1, "WRITE_DATA") + HIGH_OFFSET
+assert MAILBOX_FIRST <= _HIGHEST_PROBE <= MAILBOX_LAST, (
+    f"0x{_HIGHEST_PROBE:08x} lies outside the mailbox window "
+    f"0x{MAILBOX_FIRST:08x}..0x{MAILBOX_LAST:08x}"
+)
 
 
 def _byte(pair: int, offset: int, direction: str) -> int:
@@ -155,19 +170,17 @@ class smc_mailbox_lane_offset_walk_test_seq(SmcCsrSeq):
         await self.csr_write(f"{tag}_WHELD", _addr(writer, pair, "WRITE_DATA"), word, length=8)
         base = _addr(reader, pair, "WRITE_DATA")
         high = await self._observe_read(f"{tag}_HIGH", base + HIGH_OFFSET)
-        want = AXI_RESP_DECERR if base + HIGH_OFFSET >= MAILBOX_END else AXI_RESP_SLVERR
-        assert high.resp_code == want, (
+        assert high.resp_code == AXI_RESP_SLVERR, (
             f"{reader} pair {pair} read at {base + HIGH_OFFSET:#x} answered resp "
-            f"{high.resp_code}, expected {want} ({'past' if want == AXI_RESP_DECERR else 'inside'}"
-            f" the mailbox span ending at {MAILBOX_END:#x})"
+            f"{high.resp_code}, expected {AXI_RESP_SLVERR}: the mailbox owns its pages up to "
+            f"{MAILBOX_LAST:#x} and answers SLVERR where no register decodes"
         )
-        if want == AXI_RESP_SLVERR:
-            # The mailbox's default R channel for an address that decodes to no register is
-            # data 0 with SLVERR (vendored `axi_lite_mailbox.sv`, `r_chan` default).
-            assert high.rdata == 0, (
-                f"{reader} pair {pair} read at {base + HIGH_OFFSET:#x} answered SLVERR with data "
-                f"{high.rdata:#x} while {word:#x} was queued; an unmapped offset returns 0"
-            )
+        # The mailbox's default R channel for an address that decodes to no register is
+        # data 0 with SLVERR (vendored `axi_lite_mailbox.sv`, `r_chan` default).
+        assert high.rdata == 0, (
+            f"{reader} pair {pair} read at {base + HIGH_OFFSET:#x} answered SLVERR with data "
+            f"{high.rdata:#x} while {word:#x} was queued; an unmapped offset returns 0"
+        )
         self.high_resps[high.resp_code] = self.high_resps.get(high.resp_code, 0) + 1
         held = await self.csr_read(f"{tag}_HELD", _addr(reader, pair, "STATUS"), length=8)
         assert held & STATUS_EMPTY == 0, (
@@ -223,8 +236,8 @@ class smc_mailbox_lane_offset_walk_test_seq(SmcCsrSeq):
         self._chk(
             "CHK-MBXWALK-HIGH-OFFSET-STATUS",
             f"{self.offsets_ok}/{NUM_PAIRS * len(DIRECTIONS)} apertures: with one word queued "
-            f"the read at offset {HIGH_OFFSET:#x} answered SLVERR with data 0 inside the "
-            f"mailbox span and DECERR past it ({resps}), STATUS then read not empty, the word "
+            f"the read at offset {HIGH_OFFSET:#x} answered SLVERR with data 0 "
+            f"({resps}), STATUS then read not empty, the word "
             f"popped intact and STATUS read empty",
         )
 

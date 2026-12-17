@@ -43,8 +43,10 @@
 //   [S25]  demotion decisions + lock fuse secrets
 //   [S26]  confirm fuse secrets locked
 //   [S27]  boot-state record → measurement slot 1
-//   [S28]  stack canary check -- before [S29], which does not return
-//   [S29]  BL1 handoff (copy → jump); BL1 signals PASS, not BL0
+//   [S28]  stack canary check; rom_main() then returns and
+//          the stub checks sp == __stack_top       | vector.S
+//   [S29]  BL1 handoff, called from the stub (copy → gate-ledger self-check →
+//          PMP release → jump); BL1 signals PASS, not BL0
 //   [S30]  unified error convergence (rom_err_fail)
 
 #include <stdbool.h>
@@ -58,6 +60,7 @@
 #include "harden.h"
 #include "rom_smc.h"
 #include "fuse_lock.h"
+#include "gate_ledger.h"
 #include "hmac_sha256.h"
 #include "lifecycle.h"
 #include "measurement.h"
@@ -348,13 +351,12 @@ static uint32_t rom_spi_init(const struct boot_straps *straps, uint16_t sysclk_m
     return 0;
 }
 
-// Manifest load → validate → handoff sequence.
-// Loads manifest via DMA from SPI/SMC SRAM, validates structure,
-// locks fuse secrets, and hands off to BL1.
+// Manifest load → validate → fuse lock → stack canary check ([S23]-[S28]).
+// Loads manifest via DMA from SPI/SMC SRAM, validates structure, locks fuse
+// secrets and checks the stack canary; returns only when every step passed.
 // spi_status: result of rom_spi_init(); non-zero skips the primary manifest retry.
-__attribute__((noreturn)) static void
-rom_manifest_validate_handoff(const struct boot_straps *straps, uint32_t spi_status,
-                              uint32_t lc_state) {
+static void rom_manifest_validate_lock(const struct boot_straps *straps, uint32_t spi_status,
+                                       uint32_t lc_state) {
     // ── [S23] manifest load ──
     uint32_t mfst_err = rom_manifest_boot(straps, spi_status);
     if (mfst_err != 0u) {
@@ -478,6 +480,7 @@ rom_manifest_validate_handoff(const struct boot_straps *straps, uint32_t spi_sta
         rom_err_fail(ROM_ERR_FUSE_SECRETS_NOT_LOCKED);
     }
     report_status(STATUS_TYPE_INFO, SEP_MSG_FUSE_SECRETS_LOCKED);
+    gate_stamp_fuselock();
 
     // ── [S25] DEMOTE_1 write (deferred from the decision above) ──
     // Ordered after the secret lock deliberately: the demotion register is the
@@ -495,24 +498,13 @@ rom_manifest_validate_handoff(const struct boot_straps *straps, uint32_t spi_sta
     // Verify the canary placed at __stack_bottom is still intact; if corrupted,
     // the stack overflowed into .bss.
     //
-    // Checked here for two reasons. It has to be after [S23], which is where
-    // the stack actually peaks -- the RSA-3072 modexp, SHA-256 and AES all run
-    // inside rom_manifest_boot() -- so checking before that call would measure
-    // the canary ahead of the deepest frame and prove nothing. And it has to be
-    // before [S29], because rom_handoff_bl1() jumps to BL1 and does not return:
-    // this is the last instant at which the ROM can still refuse to hand off.
+    // It has to be after [S23], which is where the stack actually peaks -- the
+    // RSA-3072 modexp, SHA-256 and AES all run inside rom_manifest_boot() -- so
+    // checking before that call would measure the canary ahead of the deepest
+    // frame and prove nothing. It is the last check before rom_main() returns
+    // to vector.S, whose stack-top check ends [S28].
     if (*(volatile uint32_t *)__stack_bottom != STACK_CANARY_VALUE) {
         rom_err_fail(ROM_ERR_STACK_OVERFLOW);
-    }
-
-    // ── [S29] BL1 handoff ──
-    {
-        report_status(STATUS_TYPE_DEBUG, SEP_MSG_HANDOFF_CHECK);
-        // Body and payload are staged in SEP EXT SRAM by rom_manifest_boot();
-        // the handoff reaches them through the rom_oca_* accessors.
-        uint32_t ho_err = rom_handoff_bl1();
-        // rom_handoff_bl1 does not return on success; if we get here, it failed.
-        rom_err_fail(ho_err);
     }
 }
 
@@ -548,9 +540,10 @@ static void report_rom_hash(void) {
 }
 
 static bool rom_status_reporting_enabled(const struct boot_straps *straps) {
-    const uint32_t status_rpt = (mmio_read32(SEP_TOP_SEP_EFUSE_MAP_STATUS_RPT_BASE_ADDR) &
-                                 SEP_EFUSE_MAP__STATUS_RPT__RPT_bm) >>
-                                SEP_EFUSE_MAP__STATUS_RPT__RPT_bp;
+    const uint32_t status_rpt =
+        (mmio_read32(SEP_TOP_SEP_EFUSE_WRAP_SEP_EFUSE_MAP_STATUS_RPT_BASE_ADDR) &
+         SEP_EFUSE_MAP__STATUS_RPT__RPT_bm) >>
+        SEP_EFUSE_MAP__STATUS_RPT__RPT_bp;
 
     if (status_rpt == 0u) {
         return !straps->status_report_disable;
@@ -704,7 +697,7 @@ void rom_main(void) {
 
     // ── [S19] Stack canary write ──
     // Place canary at __stack_bottom (lowest stack address, just above .bss).
-    // Re-verified at [S28] just before the BL1 hand-off, which is after the
+    // Re-verified at [S28] as the last check of rom_main(), which is after the
     // deepest frames the boot reaches (see the check site).
     *(volatile uint32_t *)__stack_bottom = STACK_CANARY_VALUE;
 
@@ -749,12 +742,11 @@ void rom_main(void) {
     // SMC scratch coordination (manifest/status buffer handoff).
     rom_smc_coordination_probe();
 
-    // ── [S23] Manifest load / validate + [S25]/[S26] fuse lock + [S28] canary
-    //    + [S29] handoff ──
-    // Does not return: every path out of it either jumps to BL1 or converges
-    // on rom_err_fail(). [S28] therefore lives inside the callee, where it is
-    // reachable, and nothing may follow this call. The ROM has no PASS path of
-    // its own -- in DV, bl1_pass_test writes MAGIC0 + PASS to the STDOUT
-    // mailbox itself.
-    rom_manifest_validate_handoff(&straps, spi_status, lc_state);
+    // ── [S23] Manifest load / validate + [S25]/[S26] fuse lock + [S28] canary ──
+    // Returns only when every step passed; each failure converges on
+    // rom_err_fail(). rom_main() then returns to vector.S, which checks sp
+    // against __stack_top and starts [S29]. The ROM has no PASS path of its
+    // own -- in DV, bl1_pass_test reports PASS through cold_scratch[0]
+    // itself.
+    rom_manifest_validate_lock(&straps, spi_status, lc_state);
 }

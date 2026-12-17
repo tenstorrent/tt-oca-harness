@@ -4,10 +4,10 @@
 
 Every address, reset value, field position, software-access type and volatility
 of the CLA sub-block of the SMC_CLA aperture comes from the generated register
-map through :mod:`seq_lib.smc_cla_regmap`, which reads the PeakRDL IP-XACT
-export of ``smc_cla.rdl`` and cross-checks each address against the matching
-``smc_reg.py`` symbol. Nothing here is a hand-transcribed address, mask or
-reset word, and the vendored RTL is not a source for any of them.
+map of ``smc_cla.rdl`` through :mod:`seq_lib.smc_cla_regmap`
+(:mod:`seq_lib.smc_rdl_regmap` underneath), which cross-checks each address
+against the matching ``smc_reg.py`` symbol. Nothing here is a hand-transcribed
+address, mask or reset word, and the vendored RTL is not a source for any of them.
 
 ``smc_remap_cla_test`` reads the aperture at reset. This sequence drives the
 write side of the same contract:
@@ -54,6 +54,13 @@ from .smc_dfd_trace_accumulator_fill_test_seq import pack_fields
 from .smc_rdl_regmap import RdlReg
 
 _BLOCK = "smc_cla/cla"
+# CLA MMR registers with and without a software-writable field the generated map declares. The
+# literal access floor of the test file (``min_csr_accesses``) already fails a run on a map that
+# lost one; this floor fails before the sweep is counted and names the number of registers. A
+# larger map passes. The count of registers without a software-writable field is the
+# one loss no other floor of this leaf sees: the sweep does not access them.
+_MIN_WRITABLE = 78
+_MIN_HW_STATUS = 35
 
 # Registers of the block with at least one software-writable field that this
 # sequence does not drive, and why.
@@ -215,6 +222,12 @@ class smc_dfd_cla_mmr_sweep_test_seq(SmcCsrSeq):
         await ClockCycles(cocotb.top.clk_smc_i, _SETTLE_CYCLES)
         second = await self.csr_read(f"{ts.path}:ts_second", ts.addr, length=ts.width_bytes)
         self.timestamp_running = (first, second)
+        # dfd.adoc: CDbgClaTimestamp counts time_tick, so with EnableCla set two reads
+        # `_SETTLE_CYCLES` apart must differ upwards.
+        assert second > first, (
+            f"{ts.path} @ 0x{ts.addr:08x}: reads 0x{first:016x} then 0x{second:016x} "
+            f"{_SETTLE_CYCLES} clk_smc_i cycles later with EnableCla 1; the counter did not advance"
+        )
         await self.csr_write(
             f"{ts.path}:ts_write", ts.addr, _TIMESTAMP_VALUE, length=ts.width_bytes
         )
@@ -288,24 +301,33 @@ class smc_dfd_cla_mmr_sweep_test_seq(SmcCsrSeq):
             f"the sweep drove {self.registers_swept} CLA MMR registers, the list "
             f"built from the generated map has {len(SWEPT)}"
         )
+        writable = len(SWEPT) + len(_EXCLUDED)
+        assert writable >= _MIN_WRITABLE and HW_STATUS_COUNT >= _MIN_HW_STATUS, (
+            f"the generated map gives {_BLOCK} {writable} registers with a software-writable "
+            f"field and {HW_STATUS_COUNT} without, fewer than the {_MIN_WRITABLE} and "
+            f"{_MIN_HW_STATUS} this sweep was written against"
+        )
         assert len(SWEPT_WIDE) >= 40, (
             f"only {len(SWEPT_WIDE)} of the swept registers have a software-writable "
             f"bit above bit 31, so the high-half write of the rest carries no pattern "
             f"and the per-half proof would rest on too few registers"
         )
         cocotb.log.info(
-            "CHK-CLA-MMR-WRITE-SWEEP: %d CLA MMR registers (every register of the block "
-            "with a software-writable field in the generated map, less %d excluded; %d "
-            "more have none and are left to the reset sweep) each read their generated "
-            "RDL reset, took the ones pattern their software-access type allows "
+            "CHK-CLA-MMR-WRITE-SWEEP: %d CLA MMR registers swept (the generated map has to "
+            "give the block at least min=%d registers with a software-writable field, and %d "
+            "of those are excluded here; %d more have none, min=%d, and are left to the reset "
+            "sweep) each read their generated RDL reset, took the ones pattern their "
+            "software-access type allows "
             "through two half-register writes whose byte lanes over the other half "
             "were deasserted, read back exactly after each half (%d of them with a "
             "pattern above bit 31), and read back their RDL reset after the two "
             "restore writes; %d value compares, %d half-register writes. %d reads held "
             "the fields in _LEGAL_VALUE_PINNED at their specified legal value",
             self.registers_swept,
+            _MIN_WRITABLE,
             len(_EXCLUDED),
             HW_STATUS_COUNT,
+            _MIN_HW_STATUS,
             len(SWEPT_WIDE),
             self.value_checks,
             self.write_groups,

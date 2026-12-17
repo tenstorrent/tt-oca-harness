@@ -7,7 +7,8 @@
 // Forwards per-bank mem_cfg bits into each memory macro.
 
 module OCAH4CORECluster_mems #(
-  parameter int MEM_CFG_WIDTH = 11  // Foundry memory config bus width.
+  parameter int MEM_CFG_WIDTH = 11,  // Foundry memory config bus width.
+  parameter ROM_INIT_FILE = ""  // $readmemh image the ROM holds from time 0; "" loads none.
 ) (
   input  chipyard_4core_mem_pkg::scratch_ram_req_t    scratch_ram_req[chipyard_4core_mem_pkg::NumSramBanks-1:0],    // Scratch RAM requests from the cluster, one per bank;
                                                                                                                     // wmask is unused and writes cover the whole word.
@@ -124,7 +125,8 @@ module OCAH4CORECluster_mems #(
 
   // ROM
   OCAH4CORECluster_rom_ext #(
-    .MEM_CFG_WIDTH(MEM_CFG_WIDTH)
+    .MEM_CFG_WIDTH(MEM_CFG_WIDTH),
+    .ROM_INIT_FILE(ROM_INIT_FILE)
   ) u_rom_mem (
     .R0_addr (rom_req.addr),
     .R0_clk  (rom_req.clk),

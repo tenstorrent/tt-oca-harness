@@ -19,7 +19,8 @@ package:
 # wrappers' elaboration-time warnings. The common_cells_rtl / common_cell_sync_shim target gating
 # is kept because the OCAH flows pass those targets. OCAH provides tc_sync (hw/common/tc_sync.sv),
 # so tech_cells_generic is not a dependency; the clock and reset cells that need its other cells
-# (cc_clk_*, cc_rstgen*, cc_edge_detect, cc_sync_wedge) are not compiled.
+# (cc_clk_*, cc_rstgen*, cc_edge_detect, cc_sync_wedge) are not compiled. hw/common/rstgen_bypass.sv
+# supplies rstgen_bypass.
 
 # Inert: the Bender.local override forces common_verification to the locally vendored path.
 dependencies:

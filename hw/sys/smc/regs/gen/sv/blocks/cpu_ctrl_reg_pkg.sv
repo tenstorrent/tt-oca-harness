@@ -7,7 +7,7 @@
 package cpu_ctrl_reg_pkg;
 
     localparam CPU_CTRL_REG_DATA_WIDTH = 64;
-    localparam CPU_CTRL_REG_MIN_ADDR_WIDTH = 10;
+    localparam CPU_CTRL_REG_MIN_ADDR_WIDTH = 12;
     localparam CPU_CTRL_REG_SIZE = 'h2c0;
 
     typedef struct packed {
@@ -119,14 +119,6 @@ package cpu_ctrl_reg_pkg;
         cpu_ctrl__SMC_ATTRIBUTES__num_mailboxes__in_t num_mailboxes;
     } cpu_ctrl__SMC_ATTRIBUTES__in_t;
 
-    typedef struct {
-        logic next;
-    } cpu_ctrl__MUTEX__mutex__in_t;
-
-    typedef struct {
-        cpu_ctrl__MUTEX__mutex__in_t mutex;
-    } cpu_ctrl__MUTEX__in_t;
-
     typedef struct packed {
         logic [47:0] _reserved_63_16;
         logic [15:0] sema;
@@ -149,7 +141,6 @@ package cpu_ctrl_reg_pkg;
         cpu_ctrl__WB_PC__in_t WB_PC_CORE2[8];
         cpu_ctrl__WB_PC__in_t WB_PC_CORE3[8];
         cpu_ctrl__SMC_ATTRIBUTES__in_t SMC_ATTRIBUTES;
-        cpu_ctrl__MUTEX__in_t MUTEX[4];
         cpu_ctrl__SEMA__external__in_t SEMA[4];
     } cpu_ctrl__in_t;
 
@@ -257,15 +248,6 @@ package cpu_ctrl_reg_pkg;
         cpu_ctrl__SCRATCH__data__out_t data;
     } cpu_ctrl__SCRATCH__out_t;
 
-    typedef struct {
-        logic rd_swacc;
-        logic wr_swacc;
-    } cpu_ctrl__MUTEX__mutex__out_t;
-
-    typedef struct {
-        cpu_ctrl__MUTEX__mutex__out_t mutex;
-    } cpu_ctrl__MUTEX__out_t;
-
     typedef struct packed {
         logic [47:0] _reserved_63_16;
         logic [15:0] sema;
@@ -327,7 +309,6 @@ package cpu_ctrl_reg_pkg;
         cpu_ctrl__WDT_TIMEOUT__out_t WDT_TIMEOUT;
         cpu_ctrl__WDT_TIMEOUT_RESET__out_t WDT_TIMEOUT_RESET;
         cpu_ctrl__SCRATCH__out_t SCRATCH[16];
-        cpu_ctrl__MUTEX__out_t MUTEX[4];
         cpu_ctrl__SEMA__external__out_t SEMA[4];
         cpu_ctrl__DUMMY_ROM_0__out_t DUMMY_ROM_0;
         cpu_ctrl__DUMMY_ROM_1__out_t DUMMY_ROM_1;

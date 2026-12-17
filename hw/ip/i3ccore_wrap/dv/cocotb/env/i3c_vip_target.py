@@ -4,11 +4,9 @@
 """
 Independent I3C bus partner for the controller DUT.
 
-`cocotbext_i3c.I3CTarget` does not decode CCCs: it waits out a CCC frame and
-clears the intercepted header, so the directed phase that follows trips
-`wait_header`'s assertion when it addresses the target. This subclass adds the
-dynamic-address CCCs, which is what the controller needs before any private
-transfer.
+`cocotbext_i3c.I3CTarget` decodes SETDASA but waits out SETNEWDA like any other
+CCC it does not implement. This subclass adds SETNEWDA and exposes the assigned
+dynamic address, which the controller needs before any private transfer.
 
 Read data comes from the model's memory buffer and the read terminates after the
 last queued byte, so queueing fewer bytes than the controller requests produces a
@@ -17,13 +15,9 @@ genuine short read with no register-level arming.
 
 from cocotb.triggers import Timer
 
-from .cocotbext_i3c_compat import I3C_RSVD_BYTE, I3cHeader, I3cState, I3CTarget
+from .cocotbext_i3c_compat import I3cHeader, I3cState, I3CTarget
 
-CCC_SETDASA = 0x87
 CCC_SETNEWDA = 0x88
-
-# Both carry the new dynamic address in bits [7:1] of a single data byte.
-_ADDR_ASSIGN_CCC = (CCC_SETDASA, CCC_SETNEWDA)
 
 
 class VipI3cTarget(I3CTarget):
@@ -35,34 +29,27 @@ class VipI3cTarget(I3CTarget):
         self.dynamic_addr = None
         self._pending_ccc = None
 
+    @property
+    def address(self):
+        return self._address
+
+    @address.setter
+    def address(self, value):
+        # The base class rewrites `address` when it decodes SETDASA; every write
+        # after __init__ is a dynamic address assignment.
+        self._address = value
+        self.dynamic_addr = value
+
     async def recv_ccc(self):
         ccc, next_state = await super().recv_ccc()
-        if next_state == I3cState.CCC_DATA and ccc in _ADDR_ASSIGN_CCC:
+        if next_state == I3cState.CCC_DATA and ccc == CCC_SETNEWDA:
             self._pending_ccc = ccc
         return ccc, next_state
 
     async def wait_header(self):
-        """Decode the address header.
-
-        Accepts two sequences the base class rejects: a directed CCC phase, whose
-        preceding header handle_message has already cleared, and a private transfer
-        opened directly with the dynamic address and no reserved byte. Neither is
-        required to follow a RESERVED, READ or WRITE header.
-        """
-        self.state = I3cState.ADDR
-        addr_header = await self.recv(bits_num=8)
-        addr, is_read = addr_header >> 1, addr_header & 0x1
-        self.log.info("TARGET:::Address: 0x%02X RnW: %d", addr, is_read)
-
-        if addr == I3C_RSVD_BYTE:
-            await self.ack()
-            self.header = I3cHeader.RESERVED
-        elif addr == self.address:
-            await self.ack()
-            self.header = I3cHeader.READ if is_read else I3cHeader.WRITE
-        else:
-            self.header = I3cHeader.NON_APPLICABLE
-            # The CCC was directed at some other device.
+        await super().wait_header()
+        if self.header == I3cHeader.NON_APPLICABLE:
+            # The SETNEWDA was directed at some other device.
             self._pending_ccc = None
 
     async def handle_write(self):
@@ -80,8 +67,7 @@ class VipI3cTarget(I3CTarget):
         self.state = next_state
 
         if payload:
-            self.dynamic_addr = payload[0] >> 1
-            self.address = self.dynamic_addr
+            self.address = payload[0] >> 1
             self.log.info(
                 "TARGET:::CCC 0x%02X assigned dynamic address 0x%02X", ccc, self.dynamic_addr
             )

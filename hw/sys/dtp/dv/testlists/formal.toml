@@ -39,8 +39,8 @@ module = "dbgctl_fpv"
 tags = ["formal"]
 
 [[tests]]
-name = "dtp_jtag2axi_ctrl_fpv"
-module = "j2a_ctrl_fpv"
+name = "dtp_j2a_fpv"
+module = "j2a_fpv"
 tags = ["formal"]
 
 [[tests]]
@@ -77,7 +77,7 @@ tests = [
   "dtp_stap_fpv",
   "dtp_sib_fpv",
   "dtp_dbgctl_fpv",
-  "dtp_jtag2axi_ctrl_fpv",
+  "dtp_j2a_fpv",
   "dtp_ctn_clkstop_fpv",
   "dtp_ctn_xtrig_fpv",
   "dtp_ctn_csr_fpv",

@@ -234,6 +234,21 @@ run_modes = ["smoke"]
 args = ["+smc_efuse_hex=smc_efuse_map_sep_write_test.hex"]
 
 [[tests]]
+name = "smc_rom_flip_endianness_test"
+module = "smc_rom_flip_endianness_test"
+seed = 1
+timeout_sec = 1800
+tags = ["ci", "efuse", "rom"]
+run_modes = ["smoke"]
+# The leaf writes its own fuse image (SMC_CONFIG bit 0 set). +smc_rom_image selects
+# smc_rom_flip_endianness.hex in place of the all-zero default ROM image: its data words differ from
+# their byte-reversed forms, and the words the harts fetch read the same either way.
+args = [
+    "+smc_efuse_hex=smc_rom_flip_endianness_test.hex",
+    "+smc_rom_image={repo_root}/hw/sys/smc/dv/assets/smc_rom_flip_endianness.hex",
+]
+
+[[tests]]
 name = "smc_efuse_map_layout_decode_test"
 module = "smc_efuse_map_layout_decode_test"
 seed = 1

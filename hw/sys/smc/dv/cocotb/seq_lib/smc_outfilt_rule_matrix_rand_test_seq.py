@@ -14,6 +14,19 @@ response turns on that entry's range. The golden of every probe comes from the d
 alone: the entries whose match terms all hold, the lowest-numbered one and its permission bit
 for the direction, or the pass of the unmatched-traffic policy when none matches. Every probe
 word is a seed word preset in the SYS_OUT responder memory.
+
+The filter sees the AxPROT the fabric gives a probe, not the one the JTAG bridge drives. The
+input fabric issues every SMC initiator's request with AxPROT 0x1 (fabric.adoc, "Initiator
+Protection Bits": "Every SMC initiator issues AxPROT `0x1`"), and the direct output path sets
+NS to the inverse of address bit 55 (fabric.adoc: "Direct path: NS is the inverse of address
+bit 55"). Two of the four rule sets are non-secure: their windows and probes sit below bit 55,
+and every probe reaches the filter, and leaves, with AxPROT 0b011. The other two are secure: the
+same draw with address bit 55 set on every window edge and every probe, so every probe reaches
+the filter with NS 0 and leaves with AxPROT 0b001. Each probe drives a drawn AxPROT and its
+output handshake has to carry its set's AxPROT whatever the bridge drove. The NS term is
+exercised from the entry side within a set: an entry's `allow_ns` is drawn, and one whose
+`allow_ns` differs from the set's NS fails the term for every probe of the set, which the
+`ns_flip` probes target.
 """
 
 from __future__ import annotations
@@ -64,7 +77,26 @@ _PIN_TRIES = 64
 _WORD = 8
 _AXI_BOUND_NS = 50_000
 _FUSE_BOUND = 200_000
-_PROT_NS = 0b010
+# Address bit 55: a secure set's windows and probes carry it, so the direct path issues them
+# with NS 0 (fabric.adoc, "Direct path: NS is the inverse of address bit 55"). The draw works on
+# the offsets below bit 55; the bit joins at the bus.
+_BIT55 = 1 << 55
+# Per set, whether it is secure: two of each, in a drawn order.
+_SECURE_SETS = (0, 0, 1, 1)
+
+
+def path_ns(secure: int) -> int:
+    """NS of a probe on the direct path: the inverse of address bit 55."""
+    return 0 if secure else 1
+
+
+def out_prot(secure: int) -> int:
+    """The AxPROT a probe leaves with: 0x1 from the input fabric with NS set by the path
+    (fabric.adoc, "Initiator Protection Bits" and "Direct path: NS is the inverse of address
+    bit 55")."""
+    return 0b001 | (path_ns(secure) << 1)
+
+
 # Steps 3 to 5 grade the probes step 2 issued, with no simulation time of their own, so
 # their checker lines are fenced after the step 2 stamp and only steps 1, 2 and 6 stamp.
 _STEPS = ("S1", "S2", "S6")
@@ -94,7 +126,8 @@ def _outbound(reg: str, entry: int) -> int:
 
 
 def _seed_word(addr: int) -> int:
-    return 0x0F5E_0000_0000_0000 | ((addr & 0xFF_FFFF) << 16) | 0xA5A5
+    """A distinct word per address; the secure copy of an offset differs from the non-secure."""
+    return 0x0F5E_0000_0000_0000 | ((addr >> 55 & 1) << 44) | ((addr & 0xFF_FFFF) << 16) | 0xA5A5
 
 
 def entry_word(e: dict) -> int:
@@ -195,7 +228,7 @@ def _in(rng: random.Random, lo: int, hi: int) -> int:
     return lo + 8 * rng.randrange((hi + 1 - lo) // 8)
 
 
-def _probe(rng: random.Random, table: list[dict], pair: tuple[dict, dict]) -> dict:
+def _probe(rng: random.Random, table: list[dict], pair: tuple[dict, dict], ns: int) -> dict:
     kind = rng.choices([k for k, _ in _KINDS], weights=[w for _, w in _KINDS])[0]
     e = rng.choice(table)
     if kind == "burst_b0":
@@ -203,10 +236,13 @@ def _probe(rng: random.Random, table: list[dict], pair: tuple[dict, dict]) -> di
         e = rng.choice(b0) if b0 else e
     if kind == "overlap":
         e = pair[0]
-    ns = e["ns"]
+    if kind == "ns_flip":
+        # An entry whose allow_ns differs from the set's path NS: the probe falls in its window
+        # and fails its NS term.
+        other = [x for x in table if x["ns"] != ns]
+        e = rng.choice(other) if other else e
     if kind == "random":
         addr = _R0 + 8 * rng.randrange(_SPAN // 8)
-        ns = rng.randint(0, 1)
     elif kind == "granule_out":
         g = _GRANULE[e["burst"]]
         lo, hi = _widened(e)
@@ -217,8 +253,6 @@ def _probe(rng: random.Random, table: list[dict], pair: tuple[dict, dict]) -> di
         addr = _in(rng, lo, hi) if hi > lo else _in(rng, llo, lhi)
     else:
         addr = _in(rng, *_widened(e))
-    if kind == "ns_flip":
-        ns ^= 1
     both_burst = kind != "overlap" or (pair[0]["burst"] and pair[1]["burst"])
     if kind == "burst_b0":
         axlen = _axlen(rng, addr, _AXLENS[1:])
@@ -286,11 +320,17 @@ def classify(table: list[dict], p: dict) -> dict:
         ):
             cells.add("widened")
     cells.add("passed" if gold["allowed"] else "denied")
+    if gold["entry"] is not None:
+        cells.add(f"match_ns{p['ns']}")
+    if gold["allowed"]:
+        cells.add(f"admit_ns{p['ns']}_len{'z' if p['axlen'] else '0'}")
     return {"gold": gold, "fails": fails, "cells": cells}
 
 
 REQUIRED_CELLS = (
     {"unmatched", "multi_rd", "multi_wr", "lowest_key", "lowest_admit", "passed", "denied"}
+    | {"match_ns0", "match_ns1"}
+    | {f"admit_ns{n}_len{k}" for n in (0, 1) for k in ("0", "z")}
     | {"lowest_other_dir"}
     | {"widened", "burst2_b0"}
     | {f"term_{t}" for t in _TERMS}
@@ -310,16 +350,17 @@ def _free(lo: int, hi: int, covers: list[tuple[int, int]]) -> list[tuple[int, in
     return out
 
 
-def range_windows(table: list[dict]) -> dict[int, list[list[tuple[int, int]]]]:
+def range_windows(table: list[dict], ns: int) -> dict[int, list[list[tuple[int, int]]]]:
     """Per enabled entry with the bit of a direction clear, the free parts of the granule below
     and of the granule above its widened window (a side with none left out): a probe there with
     AxPROT[1] equal to the entry's `allow_ns` and AxLEN 0 matches no entry and passes, and with
     the entry's range term passing it would match that entry and be denied."""
     out = {}
     for e in table:
-        if not e["enabled"] or (e["read"] and e["write"]):
+        # An entry whose allow_ns differs from the set's path NS matches no probe at all.
+        if not e["enabled"] or (e["read"] and e["write"]) or e["ns"] != ns:
             continue
-        covers = [_widened(x) for x in table if x["enabled"] and x["ns"] == e["ns"]]
+        covers = [_widened(x) for x in table if x["enabled"] and x["ns"] == ns]
         g = _GRANULE[e["burst"]]
         lo, hi = _widened(e)
         sides = [
@@ -333,11 +374,11 @@ def range_windows(table: list[dict]) -> dict[int, list[list[tuple[int, int]]]]:
     return out
 
 
-def _range_pins(rng: random.Random, table: list[dict]) -> list[dict] | None:
+def _range_pins(rng: random.Random, table: list[dict], ns: int) -> list[dict] | None:
     """One probe per window of `range_windows`, at a drawn side and word, in the direction whose
     bit the entry clears; None when one of them does not classify as the range-term probe."""
     pins = []
-    windows = range_windows(table)
+    windows = range_windows(table, ns)
     for e in table:
         sides = windows.get(e["idx"])
         if sides is None:
@@ -354,7 +395,7 @@ def _range_pins(rng: random.Random, table: list[dict]) -> list[dict] | None:
             "kind": "pin_range",
             "target": e["idx"],
             "addr": addr,
-            "ns": e["ns"],
+            "ns": ns,
             "axlen": 0,
             "write": rng.choice(dirs),
         }
@@ -378,18 +419,18 @@ def _in_span(p: dict) -> bool:
     return _R0 <= p["addr"] and last < _R0 + _SPAN and p["addr"] // _PAGE == last // _PAGE
 
 
-def _pin(rng: random.Random, table: list[dict]) -> dict | None:
+def _pin(rng: random.Random, table: list[dict], ns: int) -> dict | None:
     """A 2-beat probe against an enabled `allow_burst` 0 entry that fails only that term there,
     the response turning on it; None when the table holds no such entry and address."""
     for e in rng.sample(table, len(table)):
-        if not e["enabled"] or e["burst"]:
+        if not e["enabled"] or e["burst"] or e["ns"] != ns:
             continue
         for write in rng.sample((0, 1), 2):
             for _ in range(_PIN_TRIES):
                 p = {
                     "kind": "pin_burst2",
                     "addr": _in(rng, *_widened(e)),
-                    "ns": e["ns"],
+                    "ns": ns,
                     "axlen": 1,
                     "write": write,
                 }
@@ -401,13 +442,13 @@ def _pin(rng: random.Random, table: list[dict]) -> dict | None:
     return None
 
 
-def _set(rng: random.Random) -> tuple[list[dict], tuple[dict, dict], list[dict]]:
+def _set(rng: random.Random, ns: int) -> tuple[list[dict], tuple[dict, dict], list[dict]]:
     """One rule table that holds the pinned 2-beat probe and a pinned outside-granule probe per
     window of `range_windows`, redrawn until it does."""
     for _ in range(_SET_TRIES):
         table, pair = _table(rng)
-        pin = _pin(rng, table)
-        ranged = _range_pins(rng, table) if pin is not None else None
+        pin = _pin(rng, table, ns)
+        ranged = _range_pins(rng, table, ns) if pin is not None else None
         if ranged is not None:
             return table, pair, [pin, *ranged]
     raise AssertionError(f"no rule table held the pinned probes in {_SET_TRIES} tries")
@@ -455,9 +496,10 @@ def draw(rng: random.Random) -> tuple[list[dict], int]:
     for attempt in range(1, _DRAW_TRIES + 1):
         sets = []
         seen: set[str] = set()
-        for _ in range(_SETS):
-            table, pair, pins = _set(rng)
-            probes = [_probe(rng, table, pair) for _ in range(_PROBES)]
+        for secure in rng.sample(_SECURE_SETS, _SETS):
+            ns = path_ns(secure)
+            table, pair, pins = _set(rng, ns)
+            probes = [_probe(rng, table, pair, ns) for _ in range(_PROBES)]
             for p in probes:
                 p.update(classify(table, p))
             probes += pins
@@ -465,9 +507,15 @@ def draw(rng: random.Random) -> tuple[list[dict], int]:
             if twin is not None:
                 probes.append(twin)
             for p in probes:
+                p["secure"] = secure
                 seen |= p["cells"]
             sets.append(
-                {"table": table, "pair": (pair[0]["idx"], pair[1]["idx"]), "probes": probes}
+                {
+                    "table": table,
+                    "pair": (pair[0]["idx"], pair[1]["idx"]),
+                    "probes": probes,
+                    "secure": secure,
+                }
             )
         if REQUIRED_CELLS <= seen:
             return sets, attempt
@@ -475,8 +523,10 @@ def draw(rng: random.Random) -> tuple[list[dict], int]:
 
 
 def check_filters(sets: list[dict]) -> None:
+    assert sorted(s["secure"] for s in sets) == sorted(_SECURE_SETS), "secure sets"
     for s in sets:
         table = s["table"]
+        ns = path_ns(s["secure"])
         assert 2 <= len(table) <= 6, f"entry count {len(table)}"
         for e in table:
             assert 0 <= e["idx"] <= 15, f"entry index {e['idx']}"
@@ -487,9 +537,11 @@ def check_filters(sets: list[dict]) -> None:
         for p in s["probes"]:
             assert _in_span(p), f"probe 0x{p['addr']:x} off the span or across 4 KB"
             assert p["axlen"] in _AXLENS
+            assert p["ns"] == ns and p["secure"] == s["secure"], f"probe NS of {p}"
+            assert not p["addr"] >> 55, f"probe offset of {p} carries bit 55"
         pins = [p for p in s["probes"] if p["kind"] == "pin_burst2"]
         assert len(pins) == 1 and "burst2_b0" in pins[0]["cells"], f"pinned probes {pins}"
-        windows = sorted(range_windows(table))
+        windows = sorted(range_windows(table, ns))
         ranged = [p for p in s["probes"] if p["kind"] == "pin_range"]
         targets = sorted(p["target"] for p in ranged)
         assert targets == windows, f"outside-granule pins on {targets}, windows {windows}"
@@ -505,10 +557,15 @@ def check_filters(sets: list[dict]) -> None:
     assert any("lowest_other_dir" in p["cells"] for s in sets for p in s["probes"])
 
 
-def _table_text(table: list[dict]) -> str:
+def _bus(secure: int, addr: int) -> int:
+    """The bus address of an offset of a set: bit 55 set in a secure set."""
+    return addr | (_BIT55 if secure else 0)
+
+
+def _table_text(table: list[dict], secure: int) -> str:
     return ";".join(
         f"E{e['idx']}[en{e['enabled']} ns{e['ns']} b{e['burst']} r{e['read']} w{e['write']} "
-        f"0x{e['start']:x}..0x{e['end']:x}]"
+        f"0x{_bus(secure, e['start']):x}..0x{_bus(secure, e['end']):x}]"
         for e in table
     )
 
@@ -520,6 +577,8 @@ class smc_outfilt_rule_matrix_rand_test_seq(SmcCsrSeq):
         super().__init__(name)
         self.seed = seed
         self.rng = random.Random(self.seed)
+        # The AxPROT the bridge drives, drawn from its own stream.
+        self.prot_rng = random.Random(self.seed ^ 0x0A5_7E1D)
         self.jtag_accesses = 0
         self._stamps: list[tuple[str, int]] = []
         self._chk_marks: list[tuple[str, int]] = []
@@ -559,16 +618,17 @@ class smc_outfilt_rule_matrix_rand_test_seq(SmcCsrSeq):
                 if vals[0] and vals[1]:
                     self._events.append((kind, int(tb_addr.value), vals[2], vals[3]))
 
-    async def _program(self, e: dict) -> None:
+    async def _program(self, e: dict, secure: int) -> None:
         idx, word = e["idx"], entry_word(e)
+        start, end = _bus(secure, e["start"]), _bus(secure, e["end"])
         await self.csr_write(f"OB{idx}_OFF", _outbound("FILTER_CONFIG", idx), 0, _WORD)
-        await self.csr_write(f"OB{idx}_START", _outbound("START_ADDR", idx), e["start"], _WORD)
-        await self.csr_write(f"OB{idx}_END", _outbound("END_ADDR", idx), e["end"], _WORD)
+        await self.csr_write(f"OB{idx}_START", _outbound("START_ADDR", idx), start, _WORD)
+        await self.csr_write(f"OB{idx}_END", _outbound("END_ADDR", idx), end, _WORD)
         await self.csr_write(f"OB{idx}_CFG", _outbound("FILTER_CONFIG", idx), word, _WORD)
         for reg, want in (
             ("FILTER_CONFIG", word | _RESET["FILTER_CONFIG"]),
-            ("START_ADDR", e["start"]),
-            ("END_ADDR", e["end"]),
+            ("START_ADDR", start),
+            ("END_ADDR", end),
         ):
             await self.csr_read(f"OB{idx}_{reg}_RB", _outbound(reg, idx), want, _WORD)
         self._programmed.add(idx)
@@ -594,16 +654,22 @@ class smc_outfilt_rule_matrix_rand_test_seq(SmcCsrSeq):
     @staticmethod
     def _cell(p: dict) -> str:
         return (
-            f"{'wr' if p['write'] else 'rd'} 0x{p['addr']:x} AxLEN {p['axlen']} AxPROT[1] {p['ns']}"
+            f"{'wr' if p['write'] else 'rd'} 0x{_bus(p['secure'], p['addr']):x} AxLEN "
+            f"{p['axlen']} AxPROT[1] {p['ns']}"
         )
 
     async def _run_probe(self, set_no: int, n: int, p: dict) -> None:
         tag = f"T{set_no}P{n}"
         responder = self.cfg.sys_out_mem
-        beats = [p["addr"] + 8 * b for b in range(p["axlen"] + 1)]
+        addr = _bus(p["secure"], p["addr"])
+        want_prot = out_prot(p["secure"])
+        beats = [addr + 8 * b for b in range(p["axlen"] + 1)]
         for b in beats:
             assert responder.read_int(b, _WORD) == self._shadow[b], f"{tag}: seed at 0x{b:x}"
-        prot = _PROT_NS if p["ns"] else 0
+        assert p["ns"] == path_ns(p["secure"]) == (0 if addr >> 55 & 1 else 1), (
+            f"{tag}: probe NS {p['ns']} at 0x{addr:x}, path NS {path_ns(p['secure'])}"
+        )
+        prot = self.prot_rng.randrange(8)
         passed = p["gold"]["allowed"]
         words = []
         if p["write"]:
@@ -614,7 +680,7 @@ class smc_outfilt_rule_matrix_rand_test_seq(SmcCsrSeq):
         beats0, events0 = dict(self._beats), len(self._events)
         item = SmcSysAxiItem(f"jtag_{tag}")
         item.op = SmcSysAxiOp.WRITE if p["write"] else SmcSysAxiOp.READ
-        item.addr, item.length, item.beats, item.prot = p["addr"], _WORD, len(beats), prot
+        item.addr, item.length, item.beats, item.prot = addr, _WORD, len(beats), prot
         item.wdata = sum(w << (64 * i) for i, w in enumerate(words))
         item.timeout_ns = _AXI_BOUND_NS
         if not passed:
@@ -644,16 +710,18 @@ class smc_outfilt_rule_matrix_rand_test_seq(SmcCsrSeq):
                 start_reads=reads0,
                 write_delta=int(bool(p["write"])),
                 read_delta=int(not p["write"]),
-                last_addr=p["addr"],
+                last_addr=addr,
                 last_wdata=words[-1] if p["write"] else None,
             )
             writes1, reads1 = output_responder_counts()
             delta = (writes1 - writes0, reads1 - reads0)
             assert delta == ((1, 0) if p["write"] else (0, 1)), f"{tag}: counter deltas {delta}"
             events = [e for e in self._events[events0:] if e[0] == kind]
-            assert events == [(kind, p["addr"], prot, p["axlen"])], (
-                f"{tag}: {kind} handshakes {events}, want one at 0x{p['addr']:x} prot {prot} "
-                f"len {p['axlen']}"
+            # The output carries the fabric's AxPROT, not the driven one (fabric.adoc,
+            # "Initiator Protection Bits"; "Direct path: NS is the inverse of address bit 55").
+            assert events == [(kind, addr, want_prot, p["axlen"])], (
+                f"{tag}: {kind} handshakes {events}, want one at 0x{addr:x} prot "
+                f"{want_prot} (driven {prot}) len {p['axlen']}"
             )
             if p["write"]:
                 for i, b in enumerate(beats):
@@ -664,8 +732,8 @@ class smc_outfilt_rule_matrix_rand_test_seq(SmcCsrSeq):
                 exp = sum(self._shadow[b] << (64 * i) for i, b in enumerate(beats))
                 assert item.rdata == exp, f"{tag}: rdata 0x{item.rdata:x}, want 0x{exp:x}"
             text = (
-                f"OKAY, one {kind} handshake at 0x{p['addr']:x} prot {prot} len {p['axlen']}, "
-                f"counter +1, {'landed' if p['write'] else 'returned'}"
+                f"OKAY, one {kind} handshake at 0x{addr:x} prot {want_prot} (driven "
+                f"{prot}) len {p['axlen']}, counter +1, {'landed' if p['write'] else 'returned'}"
             )
         self._results.append({"tag": tag, "p": p, "resp": item.resp_code, "text": text})
         cocotb.log.info(
@@ -720,7 +788,8 @@ class smc_outfilt_rule_matrix_rand_test_seq(SmcCsrSeq):
             self.total - _SETS * _PROBES,
             attempts,
             " | ".join(
-                f"set{i} overlap E{s['pair'][0]}/E{s['pair'][1]} {_table_text(s['table'])} "
+                f"set{i} {'secure' if s['secure'] else 'non-secure'} overlap "
+                f"E{s['pair'][0]}/E{s['pair'][1]} {_table_text(s['table'], s['secure'])} "
                 f"probes " + ";".join(f"{p['kind']} {self._cell(p)}" for p in s["probes"])
                 for i, s in enumerate(sets)
             ),
@@ -740,7 +809,7 @@ class smc_outfilt_rule_matrix_rand_test_seq(SmcCsrSeq):
         for s in sets:
             for p in s["probes"]:
                 for b in range(p["axlen"] + 1):
-                    addr = p["addr"] + 8 * b
+                    addr = _bus(p["secure"], p["addr"] + 8 * b)
                     self._shadow.setdefault(addr, _seed_word(addr))
         for addr, word in self._shadow.items():
             responder.write_int(addr, word, _WORD)
@@ -760,7 +829,7 @@ class smc_outfilt_rule_matrix_rand_test_seq(SmcCsrSeq):
         try:
             for set_no, s in enumerate(sets):
                 for e in s["table"]:
-                    await self._program(e)
+                    await self._program(e, s["secure"])
                 for n, p in enumerate(s["probes"]):
                     await self._run_probe(set_no, n, p)
                 for e in s["table"]:
@@ -820,12 +889,29 @@ class smc_outfilt_rule_matrix_rand_test_seq(SmcCsrSeq):
         assert all(terms.values()) and widened
         assert len({r["tag"].split("P")[0] for r in pinned}) == _SETS == len(pinned)
         ranged = [r for r in self._results if r["p"]["kind"] == "pin_range"]
-        per_set = [len(range_windows(s["table"])) for s in sets]
+        per_set = [len(range_windows(s["table"], path_ns(s["secure"]))) for s in sets]
         assert len(ranged) == sum(per_set), f"{len(ranged)} outside-granule pins, want {per_set}"
         assert all(_range_pin_ok(r["p"]) and r["resp"] == RESP_OKAY for r in ranged)
         graded = sorted(
             {id(r): r for v in terms.values() for r in v}.values(), key=lambda r: r["tag"]
         )
+        # Both NS values reach the filter: secure-set probes match allow_ns 0 entries and
+        # non-secure ones allow_ns 1 entries, and each NS has admitted single and multi-beat
+        # probes leaving with its AxPROT.
+        by_ns = {n: self._with(f"match_ns{n}") for n in (0, 1)}
+        admits = {(n, k): self._with(f"admit_ns{n}_len{k}") for n in (0, 1) for k in ("0", "z")}
+        assert all(by_ns.values()) and all(admits.values()), (
+            f"NS cells {[(n, len(v)) for n, v in by_ns.items()]} "
+            f"{[(c, len(v)) for c, v in admits.items()]}"
+        )
+        for n, recs in by_ns.items():
+            for r in recs:
+                # The probe's own set: two sets share each NS, so the tag names the table.
+                s = sets[int(r["tag"][1:].split("P")[0])]
+                assert s["secure"] == r["p"]["secure"], f"{r['tag']} set NS {s['secure']}"
+                e = next(x for x in s["table"] if x["idx"] == r["p"]["gold"]["entry"])
+                assert e["ns"] == n == path_ns(r["p"]["secure"]), f"{r['tag']} matched {e}"
+        assert all(r["resp"] == RESP_OKAY for v in admits.values() for r in v)
         self._log_chk(
             "CHK-OFM-MATCH-TERMS",
             "drawn="
@@ -836,7 +922,10 @@ class smc_outfilt_rule_matrix_rand_test_seq(SmcCsrSeq):
             f"pinned probes one granule outside each enabled window whose entry clears the bit "
             f"of the probe's direction, matching no entry, one per such window ({per_set} per "
             f"set, {len(ranged)} in all): {self._list(ranged)}; probes decided inside a widened "
-            f"granule outside the programmed edges: {self._list(widened)}",
+            f"granule outside the programmed edges: {self._list(widened)}; probes matched with "
+            f"NS 0 (bit 55 set, allow_ns 0 entries) {len(by_ns[0])} and NS 1 (bit 55 clear, "
+            f"allow_ns 1 entries) {len(by_ns[1])}; admitted probes by NS and AxLEN "
+            + ", ".join(f"NS{n} AxLEN {k}: {len(v)}" for (n, k), v in admits.items()),
         )
 
         # Step 5, on the step 2 probes: unmatched traffic passes.
@@ -847,7 +936,8 @@ class smc_outfilt_rule_matrix_rand_test_seq(SmcCsrSeq):
             "CHK-OFM-UNMATCHED-PASS",
             f"drawn={sorted({r['p']['kind'] for r in unmatched})}; {len(unmatched)} probes "
             f"matched no enabled entry and answered OKAY with one handshake at the driven address "
-            f"and AxPROT and the counter up by one within {RESPONDER_OBS_TIMEOUT_CYCLES} "
+            f"with AxPROT {out_prot(0):#05b} below bit 55 or {out_prot(1):#05b} with bit 55 set "
+            f"and the counter up by one within {RESPONDER_OBS_TIMEOUT_CYCLES} "
             f"clk_smc_i ({len(passed)} passed probes in all): {self._list(unmatched)}",
         )
 

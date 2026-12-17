@@ -4,7 +4,7 @@
 
 The SEP aperture is opened over the SEP debug module's system bus exactly as
 ``smu_axi_in_sep_aperture_test`` does (TEST_DEV posture, window
-[0x0400_0000, 0x1500_0000) covering SEP-local 0x0 .. 0x10FF_FFFF). The SMC
+[0x1400_0000, 0x1500_0000) covering SEP-local 0x1000_0000 .. 0x10FF_FFFF). The SMC
 aperture local alias and SMC inbound filter entry 0 are opened over the DTP
 JTAG2AXI bridge first, as ``smu_axi_in_burst_outstanding_test`` does, so ext_in
 reaches the SEP
@@ -64,6 +64,7 @@ from seq_lib.smu_axi_in_sep_aperture_test_seq import (
     SRAM_LOCAL,
     WIN_BASE,
     WIN_SIZE,
+    sep_global,
     smu_axi_in_sep_aperture_test_seq,
 )
 from seq_lib.smu_compose_helpers import hier, sample
@@ -79,7 +80,7 @@ from seq_lib.smu_jtag_helpers import DTP_DEFAULT_IDCODE, make_smu_jtag_tap
 # --- addresses: generated headers and the routing table ---
 SPM_BASE = smc_addr("SMC_TOP_SPM_MEMORY_BASE_ADDR")
 SPM_SIZE = smc_addr("SMC_TOP_SPM_MEMORY_SIZE")
-SEP_SRAM = WIN_BASE + SRAM_LOCAL
+SEP_SRAM = sep_global(SRAM_LOCAL)
 # SEP SRAM cells (global): S1 word, INCR region, narrow region, FIXED/WRAP
 # region, illegal-request word, 4 KiB-crossing start.
 SEP_S1 = SEP_SRAM

@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
 System Timer OCTS DV
 ====================
 
@@ -15,6 +16,9 @@ Layout
   `secondary_axil_*` pins for the shared AXI VIP's AXI4-Lite master. The
   `sync_load` and `cnt_credit` wires between the instances, both counters,
   the GPIO enables and the credit debug outputs are exposed for observation.
+  Each wire reaches the secondary through a delay line of `sync_load_delay` or
+  `cnt_credit_delay` primary clocks and through `link_enable`, which holds the
+  secondary's inputs low while it is 0.
 * `cocotb/tests/` — test modules; `system_timer_octs_base_test.py` carries the
   shared bench helpers: clock pairs, one VIP master per instance, the
   programming sequence, and pin-level pulse and counter observers. Register
@@ -51,9 +55,23 @@ Tests
   pulse width and period, the secondary's preset load, counter tracking over
   random samples, STEP pacing against the credit debug pins, and the
   bounded `CREDIT_EXPIRED`.
+* `system_timer_octs_preset_match_test` — the primary alone: one `sync_load`
+  pulse on START, a second START ignored, one pulse in the cycle the count
+  equals a committed preset without moving the count or the credit interval,
+  no pulse for a low half written without the high half, and one match per
+  `TIMER_PRESET_HI` write.
+* `system_timer_octs_join_test` — a secondary joining a running primary, with
+  the wire delays placing the credit pulse raised with the load inside the
+  load guard, before the load and after the load guard: the unloaded
+  secondary stays at zero, the join makes the two counts equal in every
+  clock with the preset each case calls for, a synchronized secondary
+  ignores a further load, and RESYNC then a second join loads again.
 * `system_timer_octs_clock_ratio_test` — the secondary at twice and at half
   the primary's clock period: tracking within tolerance, and `CREDIT_EXPIRED`
   accumulating and clearing on the fast secondary.
+* `system_timer_octs_step_test` — a secondary with a STEP that does not
+  divide CREDIT_VAL, and one larger than it: the last step of each credit
+  window adds only the credits left, and the count never decreases.
 
 Expected behavior is taken from `../doc/architecture.adoc`,
 the System Timer section of `doc/programmer/src/smc-programming.adoc` and

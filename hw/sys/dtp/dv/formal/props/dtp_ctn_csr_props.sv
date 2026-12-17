@@ -21,7 +21,8 @@ module dtp_ctn_csr_props
   import cross_trigger_matrix_reg_pkg::*;
 #(
   parameter int unsigned NUM_CTP = 16,
-  parameter int unsigned NUM_MST = NUM_CTP + 1
+  parameter int unsigned NUM_MST = NUM_CTP + 1,
+  parameter int unsigned CTM_AW  = CROSS_TRIGGER_MATRIX_REG_MIN_ADDR_WIDTH
 ) (
   input logic                          clk_i,
   input logic                          rst_ni,
@@ -41,11 +42,12 @@ module dtp_ctn_csr_props
   input cross_trigger_matrix__out_t    ctm_regs_i,     // u_ctm.reg_out
   input logic                          ctm_req_i,      // u_reg.cpuif_req_masked
   input logic                          ctm_req_is_wr_i,// u_reg.cpuif_req_is_wr
-  input logic [7:0]                    ctm_addr_i,     // u_reg.cpuif_addr
+  input logic [CTM_AW-1:0]             ctm_addr_i,     // u_reg.cpuif_addr
   input logic [31:0]                   ctm_rd_data_i   // u_reg.cpuif_rd_data
 );
 
   localparam logic [1:0] RespOkay = 2'b00;
+  localparam logic [1:0] RespSlverr = 2'b10;
   localparam logic [1:0] RespDecerr = 2'b11;
   localparam logic [31:0] CtmEnd = 32'(CsrAddrCtmRegSize);
   localparam logic [31:0] CtpBase = 32'h200;
@@ -55,16 +57,29 @@ module dtp_ctn_csr_props
     return addr < CtmEnd || (addr >= CtpBase && addr < MapEnd);
   endfunction
 
-  // Crossbar master port of a mapped address: the matrix at 0, port n at n + 1.
+  // The crossbar forwards every address below the last port window. The matrix window runs up to
+  // the first port window, and the matrix answers SLVERR past its registers; the error
+  // subordinate answers every other address with DECERR.
+  function automatic logic routed(input logic [31:0] addr);
+    return addr < MapEnd;
+  endfunction
+
+  function automatic logic [1:0] resp_of(input logic [31:0] addr);
+    if (mapped(addr)) return RespOkay;
+    return routed(addr) ? RespSlverr : RespDecerr;
+  endfunction
+
+  // Crossbar master port of a routed address: the matrix at 0, port n at n + 1.
   function automatic int unsigned port_of(input logic [31:0] addr);
     if (addr < CtpBase) return 0;
     return 1 + int'((addr - CtpBase) >> 4);
   endfunction
 
-  // The matrix block decodes address bits 7:2 only: CONFIG_0 of source k at 8k, nothing at 8k+4.
-  function automatic logic [31:0] ctm_readback(input logic [7:0] addr);
-    if (addr[2:0] == 3'b000 && (addr[7:3] < 8'(NUM_CT_SRC))) begin
-      return 32'(ctm_regs_i.CT_SRC[addr[7:3]].CONFIG_0.CT_DST_SELECT.value);
+  // The matrix block decodes the word address of its window: CONFIG_0 of source k at 8k, nothing
+  // at 8k+4 or past the registers.
+  function automatic logic [31:0] ctm_readback(input logic [CTM_AW-1:0] addr);
+    if (addr[2:0] == 3'b000 && (addr[CTM_AW-1:3] < CTM_AW'(NUM_CT_SRC))) begin
+      return 32'(ctm_regs_i.CT_SRC[addr[CTM_AW-1:3]].CONFIG_0.CT_DST_SELECT.value);
     end
     return 32'h0;
   endfunction
@@ -184,10 +199,10 @@ module dtp_ctn_csr_props
   // accepted request that it has not answered and that the crossbar has not forwarded, and only
   // the port the address map names for it. The subordinate-port spill registers present an
   // accepted request from the cycle after its handshake.
-  logic aw_mapped, ar_mapped;
+  logic aw_routed, ar_routed;
   int unsigned aw_port, ar_port;
-  assign aw_mapped = wr_pending_q && !wr_forwarded_q && mapped(wr_addr_q);
-  assign ar_mapped = rd_pending_q && !rd_forwarded_q && mapped(rd_addr_q);
+  assign aw_routed = wr_pending_q && !wr_forwarded_q && routed(wr_addr_q);
+  assign ar_routed = rd_pending_q && !rd_forwarded_q && routed(rd_addr_q);
   assign aw_port   = port_of(wr_addr_q);
   assign ar_port   = port_of(rd_addr_q);
 
@@ -196,8 +211,8 @@ module dtp_ctn_csr_props
     aw_routed_alone = 1'b1;
     ar_routed_alone = 1'b1;
     for (int unsigned p = 0; p < NUM_MST; p++) begin
-      aw_routed_alone &= !mst_req_i[p].aw_valid || (aw_mapped && aw_port == p);
-      ar_routed_alone &= !mst_req_i[p].ar_valid || (ar_mapped && ar_port == p);
+      aw_routed_alone &= !mst_req_i[p].aw_valid || (aw_routed && aw_port == p);
+      ar_routed_alone &= !mst_req_i[p].ar_valid || (ar_routed && ar_port == p);
     end
   end
 
@@ -206,20 +221,18 @@ module dtp_ctn_csr_props
 
   // ---- Address map --------------------------------------------------------------------------
   `OCAH_FV_ASSERT(ast_csr_unmapped_decerr,
-                  `OCAH_FV_IMPLIES(b_hs && wr_pending_q,
-                                   resp_i.b.resp == (mapped(wr_addr_q) ? RespOkay : RespDecerr)) &&
-                  `OCAH_FV_IMPLIES(r_hs && rd_pending_q,
-                                   resp_i.r.resp == (mapped(rd_addr_q) ? RespOkay : RespDecerr)),
+                  `OCAH_FV_IMPLIES(b_hs && wr_pending_q, resp_i.b.resp == resp_of(wr_addr_q)) &&
+                  `OCAH_FV_IMPLIES(r_hs && rd_pending_q, resp_i.r.resp == resp_of(rd_addr_q)),
                   clk_i, rst_ni)
   `OCAH_FV_ASSERT(ast_csr_ctp_window, aw_routed_alone && ar_routed_alone, clk_i, rst_ni)
   `OCAH_FV_ASSERT(ast_csr_ctm_readback,
                   `OCAH_FV_IMPLIES(ctm_req_i && !ctm_req_is_wr_i,
                                    ctm_rd_data_i == ctm_readback(ctm_addr_i)) &&
                   `OCAH_FV_IMPLIES(ctm_req_i && !ctm_req_is_wr_i && rd_pending_q,
-                                   ctm_addr_i == {rd_addr_q[7:2], 2'b00}) &&
+                                   ctm_addr_i == {rd_addr_q[CTM_AW-1:2], 2'b00}) &&
                   `OCAH_FV_IMPLIES(ctm_req_i && ctm_req_is_wr_i && wr_pending_q,
-                                   ctm_addr_i == {wr_addr_q[7:2], 2'b00}) &&
-                  `OCAH_FV_IMPLIES(r_hs && rd_pending_q && mapped(rd_addr_q) && rd_addr_q < CtpBase,
+                                   ctm_addr_i == {wr_addr_q[CTM_AW-1:2], 2'b00}) &&
+                  `OCAH_FV_IMPLIES(r_hs && rd_pending_q && rd_addr_q < CtpBase,
                                    resp_i.r.data == ctm_rd_data_q),
                   clk_i, rst_ni)
 
@@ -274,9 +287,9 @@ module dtp_ctn_csr_props
                  r_hs && rd_pending_q && rd_addr_q == CtpBase && resp_i.r.data[0], clk_i, rst_ni)
   `OCAH_FV_COVER(cov_csr_ctm_read_after_write,
                  r_hs && rd_pending_q && rd_addr_q < CtpBase && resp_i.r.data != '0, clk_i, rst_ni)
-  `OCAH_FV_COVER(cov_csr_ctm_past_extent_decerr,
+  `OCAH_FV_COVER(cov_csr_ctm_past_extent_slverr,
                  r_hs && rd_pending_q && rd_addr_q >= CtmEnd && rd_addr_q < CtpBase &&
-                 resp_i.r.resp == RespDecerr, clk_i, rst_ni)
+                 resp_i.r.resp == RespSlverr, clk_i, rst_ni)
   `OCAH_FV_COVER(cov_csr_masked_write,
                  $past(ctp0_stretch_write) && $past(ctp0_wr_biten_i[15:0]) != '1 &&
                  $past(ctp0_wr_biten_i[15:0]) != '0, clk_i, rst_ni)

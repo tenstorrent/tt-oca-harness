@@ -5,8 +5,8 @@
 Cycles the AVSBus controller, the three telemetry receivers, the OCTS system
 timer, the eFuse interface controller, the DMA controller configuration and
 the four log engines' region and enable registers against their generated RDL
-contract, and restores each one. The eFuse data and program-enable bits are
-held at their reset so nothing the sweep writes can arm a fuse burn, and the
+contract, and restores each one. The eFuse program-enable bit is held at its
+reset so nothing the sweep writes can arm a fuse burn, and the
 system timer CTRL takes constrained patterns that keep CREDIT_VAL above
 PULSE_WIDTH as its RDL requires.
 """
@@ -22,10 +22,10 @@ from smc_base_test import smc_base_test
 # `seq.accesses`: a floor derived from the sequence's own counter shrinks with a
 # sequence that silently stopped issuing accesses.
 #
-#   40 half-register cycles, 12 accesses each -- the reset read, 2x(half write
+#   42 half-register cycles, 12 accesses each -- the reset read, 2x(half write
 #     + readback) for the ones pattern, the same for the zeros pattern, two
 #     restore writes and the restore read:
-#       12 single-instance registers                                        144
+#       14 single-instance registers                                        168
 #       2 constrained cycles of the OCTS system timer CTRL                   24
 #       3 telemetry receivers x 3 registers                                 108
 #       4 log engines x 4 registers                                         192
@@ -34,7 +34,7 @@ from smc_base_test import smc_base_test
 #     the pulse write and readback, the INTR_STATUS clear write and readback  27
 #   the eFuse status leg: the idle read, the write of its three clears and
 #     the readback                                                            3
-PERIPH_REGBLOCK_SWEEP_MIN_CSR_ACCESSES = 498
+PERIPH_REGBLOCK_SWEEP_MIN_CSR_ACCESSES = 522
 
 
 @pyuvm.test()

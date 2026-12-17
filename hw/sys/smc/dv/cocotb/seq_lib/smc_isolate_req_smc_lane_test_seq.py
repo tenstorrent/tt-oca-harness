@@ -11,7 +11,7 @@ and its written data.
 
 This leaf raises the request through FLR with the FLR counters at their reset
 value of 0, which latches it without starting the cool-reset sequence, then
-drives the three writes that must leave it set and the one write that clears it.
+drives the four writes that must leave it set and the one write that clears it.
 """
 
 from __future__ import annotations
@@ -53,6 +53,13 @@ class smc_isolate_req_smc_lane_test_seq(SmcCsrSeq):
         assert lane1_zero & SMC_BIT, (
             f"ISOLATE_REQ_SMC_REG reads 0x{lane1_zero:x} after a one-byte write of 0 at byte 1: "
             f"a write that does not strobe byte 0 must leave the FLR-latched request set"
+        )
+        # The clearing value on byte 0 with its strobe off: the data alone must not clear.
+        await self.csr_write_strobed("SMC_REG_LANE0_UNSTROBED", SMC_REG, SMC_BIT, wstrb=0b1110)
+        unstrobed = await self.csr_read("SMC_REG_LANE0_UNSTROBED_RB", SMC_REG)
+        assert unstrobed & SMC_BIT, (
+            f"ISOLATE_REQ_SMC_REG reads 0x{unstrobed:x} after a write of 1 to bit 0 with the "
+            f"byte 0 strobe off: the strobe, not the data, must gate the clear"
         )
         await self.csr_write("SMC_REG_LANE1_ONES", SMC_REG + 1, 0xFF, length=1)
         lane1_ones = await self.csr_read("SMC_REG_LANE1_ONES_RB", SMC_REG)

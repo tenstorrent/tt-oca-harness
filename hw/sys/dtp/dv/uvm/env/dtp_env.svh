@@ -3,7 +3,7 @@
 //
 // DTP SV-UVM environment: composes, drives nothing, checks no protocol. It
 // reads dtp_env_cfg and the DTP-local dtp_tb_if from uvm_config_db, sets
-// the harness clock period on the TB interface, fills one shared-VIP config
+// the system-clock period on the TB interface, fills one shared-VIP config
 // per port (interface, geometry, name_tag, evidence policy) and publishes
 // it to that agent's subtree, and builds:
 //
@@ -109,6 +109,7 @@ class dtp_env extends ocah_env;
     if (!uvm_config_db#(virtual dtp_xtrig_if)::get(this, "", "xtrig_vif", xtrig_vif))
       `uvm_fatal(get_type_name(), "virtual dtp_xtrig_if `xtrig_vif` not found in uvm_config_db")
     tb_vif.clk_period_ns = cfg.clk_period_ns;
+    tb_vif.tck_period_ns = 2 * cfg.tck_half_period_ns;
     `uvm_info(get_type_name(), {"env cfg: ", cfg.convert2string()}, UVM_MEDIUM)
     // The transcribed port count and the generated CT_DST_SELECT field must
     // describe the same matrix: one select bit per CTM port.
@@ -131,7 +132,7 @@ class dtp_env extends ocah_env;
     m_smc_axi_env = ocah_axi_env::type_id::create("m_smc_axi_env", this);
     // Monitor only: the memory-shadow reference model cannot describe the
     // XTRIG CSR block (volatile status reads, reset-cleared selects,
-    // DECERR on unmapped decode); the DTP scoreboard's xtrig_csr feature
+    // error responses on unmapped decode); the DTP scoreboard's xtrig_csr feature
     // owns the readback contract on this stream.
     m_xtrig_axi_cfg = build_passive_axi(
         '{
@@ -293,6 +294,10 @@ class dtp_env extends ocah_env;
     m_jtag2axi_status_ref_model =
         dtp_jtag2axi_status_ref_model::type_id::create("m_jtag2axi_status_ref_model", this);
     m_jtag2axi_status_ref_model.tb_vif = tb_vif;
+    m_jtag2axi_status_ref_model.negative = cfg.jtag2axi_status_model_negative;
+    if (cfg.jtag2axi_status_model_negative)
+      `uvm_info(get_type_name(),
+                "NEGATIVE VALIDATION: no busy status while a DMI operation is in progress", UVM_LOW)
   endfunction
 
   // Every scoreboard feature: the observed monitor stream into its
@@ -341,7 +346,6 @@ class dtp_env extends ocah_env;
     string source = port_env.m_monitor.get_full_name();
     m_jtag2axi_req_ref_model.bind_port(target, source);
     m_jtag2axi_status_ref_model.bind_port(target, source);
-    m_scoreboard.bind_port(target, source);
     port_env.item_ap.connect(m_jtag2axi_req_ref_model.axi_export);
     port_env.item_ap.connect(m_jtag2axi_status_ref_model.axi_export);
     port_env.item_ap.connect(m_scoreboard.jtag2axi_req_observed_export);

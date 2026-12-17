@@ -8,7 +8,6 @@ import sys
 from pathlib import Path
 
 import cocotb
-from cocotb.clock import Clock
 from cocotb.triggers import ClockCycles
 from ocah_lib import OcahRng, OcahSequence, OcahTest
 from pyuvm import ConfigDB, uvm_sequencer
@@ -67,6 +66,9 @@ class dtp_base_test(OcahTest):
     # the extended STAP host scan interface for this test. Default False
     # keeps the host scan loopback.
     stap_host_segment = False
+    # True keeps the system clock period at or below the TCK period for this
+    # test. Default False draws the two periods independently.
+    core_clock_not_slower = False
 
     # Knob names of the DTP loop policy; the library resolves the per-test
     # knob, then the group knob, then these.
@@ -78,7 +80,9 @@ class dtp_base_test(OcahTest):
 
     def build_phase(self) -> None:
         self.cfg = DtpEnvCfg("cfg")
-        self.cfg.randomize_timing(self.base_seed())
+        self.cfg.randomize_timing(
+            self.base_seed(), core_clock_not_slower=self.core_clock_not_slower
+        )
         self.cfg.resp_user_seed = OcahRng.salted_seed(self.base_seed(), "resp_user")
         self.logger.info(
             "DTP timing: jtag_period=%dns sys_clk_period=%dns (seed=%d)",
@@ -146,7 +150,8 @@ class dtp_base_test(OcahTest):
         startup = {name: 0 for name in DBG_DISABLE_FIELDS}
         tb.set_dbg_disable_vector(startup)
         self.logger.info("dbg_disable startup vector: %s", format_dbg_disable(startup))
-        cocotb.start_soon(Clock(tb.clk, self.cfg.sys_clk_period_ns, unit="ns").start())
+        tb.set_tck_period(self.cfg.jtag_period_ns)
+        tb.start_clk(self.cfg.sys_clk_period_ns)
         await ClockCycles(tb.clk, 5)
         tb.check_dv_cfg()
         tb.por_rst_n.value = 1

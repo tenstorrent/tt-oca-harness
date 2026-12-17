@@ -5,7 +5,8 @@
 //
 // Contains the RV32 core, PIC, and debug module with the ICCM and DCCM controllers; the TCM
 // RAM macros sit outside, in sep_tcm_wrapper. The core boots from the boot ROM base and
-// core_id is 0. The external
+// core_id is 0. The reset-vector TDR of the core debug TAP replaces the boot ROM base only
+// while dbg_disable_i is low. The external
 // interface is mostly not EL2-specific so another core can replace EL2 with limited churn
 // above.
 //
@@ -28,6 +29,9 @@ module sep_cpu (
   input logic rst_ni,                         // Active-low reset.
   input logic dbg_rstb_i,                     // EL2 debug-module reset, active-low; also resets the
                                               // mpc_reset_run_req_i synchronizer.
+  input logic dm_rst_hold_i,                  // Debug-module reset hold on clk_i, active-high; while
+                                              // high the EL2 debug module and DMI stay in reset. Does
+                                              // not reset the mpc_reset_run_req_i synchronizer.
 
   input  logic jtag_tck_i,                    // JTAG test clock of the core debug TAP.
   input  logic jtag_tms_i,                    // JTAG test mode select, sampled on jtag_tck_i.
@@ -36,6 +40,9 @@ module sep_cpu (
   output logic jtag_tdo_o,                    // JTAG test data output; valid while jtag_tdoEn_o is
                                               // high.
   output logic jtag_tdoEn_o,                  // JTAG Test Data Output enable.
+  input  logic dbg_disable_i,                 // SEP core debug disable on clk_i, active-high; while
+                                              // high the core resets to the boot ROM base and
+                                              // ignores the reset-vector TDR.
 
   input  logic mpc_debug_halt_req_i,          // Asynchronous multi-processor-controller debug halt
                                               // request.
@@ -96,7 +103,9 @@ module sep_cpu (
   output logic dccm_ecc_single_error_o,       // DCCM single-bit (corrected) ECC error indication
                                               // from the core.
   output logic dccm_ecc_double_error_o,       // DCCM double-bit (uncorrectable) ECC error
-                                              // indication from the core.
+                                              // indication from the core; also pulses on a
+                                              // DCCM write read-back mismatch when built with
+                                              // RV_DCCM_WR_READBACK.
 
   output logic dec_tlu_perfcnt0_o,            // Toggles when slot0 perf counter 0 has an event
                                               // increment.
@@ -177,6 +186,14 @@ module sep_cpu (
   // dbg_rstb_i deasserts well before rst_ni, so the value is stable when sampled.
   logic mpc_reset_run_req_sync;
 
+  logic el2_veer_wrapper_dccm_ecc_double_error;
+  logic el2_veer_wrapper_dccm_write_readback_error;
+`ifdef RV_LOCKSTEP_ENABLE
+  el2_mubi_pkg::el2_mubi_t el2_veer_wrapper_disable_corruption_detection;
+  el2_mubi_pkg::el2_mubi_t el2_veer_wrapper_lockstep_err_injection_en;
+  el2_mubi_pkg::el2_mubi_t el2_veer_wrapper_corruption_detected;
+`endif
+
   prim_flop_2sync #(
     .Width(1)
   ) u_mpc_reset_run_req_sync (
@@ -186,12 +203,34 @@ module sep_cpu (
     .q_o    (mpc_reset_run_req_sync)
   );
 
+  // dm_rst_hold_i must come from a clk_i flop, the clock of the debug module: the hold then
+  // releases on clk_i and needs no synchronizer. Test mode does not change the hold. The
+  // run-after-reset synchronizer above keeps dbg_rstb_i only, so the hold does not halt the core
+  // after a reset.
+  logic dm_rst_hold_n;
+  logic dbg_rst_n;
+
+  prim_inv #(
+    .Width(1)
+  ) u_dm_rst_hold_inv (
+    .in_i  (dm_rst_hold_i),
+    .out_o (dm_rst_hold_n)
+  );
+
+  prim_and2 #(
+    .Width(1)
+  ) u_dbg_rst_and (
+    .in0_i (dbg_rstb_i),
+    .in1_i (dm_rst_hold_n),
+    .out_o (dbg_rst_n)
+  );
+
   el2_veer_wrapper #(
     .RESET_VEC(sep_top_addrmap_pkg::SEP_TOP_SEP_BOOT_ROM_BASE_ADDR)
   ) u_el2_veer_wrapper (
     .clk       (clk_i),
     .rst_l     (rst_ni),
-    .dbg_rst_l (dbg_rstb_i),
+    .dbg_rst_l (dbg_rst_n),
 
     .jtag_tck    (jtag_tck_i),   // JTAG clk
     .jtag_tms    (jtag_tms_i),   // JTAG TMS
@@ -199,6 +238,8 @@ module sep_cpu (
     .jtag_trst_n (jtag_trst_ni), // JTAG Reset
     .jtag_tdo    (jtag_tdo_o),   // JTAG TDO
     .jtag_tdoEn  (jtag_tdoEn_o), // JTAG Test Data Output enable
+
+    .rst_vec_tdr_disable (dbg_disable_i),
 
     // external MPC halt/run interface
     .mpc_debug_halt_req (mpc_debug_halt_req_i),   // Async halt request
@@ -257,7 +298,8 @@ module sep_cpu (
     .iccm_ecc_single_error (iccm_ecc_single_error_o),
     .iccm_ecc_double_error (iccm_ecc_double_error_o),
     .dccm_ecc_single_error (dccm_ecc_single_error_o),
-    .dccm_ecc_double_error (dccm_ecc_double_error_o),
+    .dccm_ecc_double_error (el2_veer_wrapper_dccm_ecc_double_error),
+    .dccm_write_readback_error (el2_veer_wrapper_dccm_write_readback_error),
 
     .dec_tlu_perfcnt0 (dec_tlu_perfcnt0_o), // toggles when slot0 perf counter 0 has an event inc
     .dec_tlu_perfcnt1 (dec_tlu_perfcnt1_o),
@@ -265,9 +307,9 @@ module sep_cpu (
     .dec_tlu_perfcnt3 (dec_tlu_perfcnt3_o),
 
 `ifdef RV_LOCKSTEP_ENABLE
-    .disable_corruption_detection_i (lockstep_ctrl_i.disable_corruption_detection),
-    .lockstep_err_injection_en_i    (lockstep_ctrl_i.err_injection_en),
-    .corruption_detected_o          (lockstep_status_o.corruption_detected),
+    .disable_corruption_detection_i (el2_veer_wrapper_disable_corruption_detection),
+    .lockstep_err_injection_en_i    (el2_veer_wrapper_lockstep_err_injection_en),
+    .corruption_detected_o          (el2_veer_wrapper_corruption_detected),
 `endif
 
     // Memory macro interfaces
@@ -431,11 +473,22 @@ module sep_cpu (
     .dma_axi_rlast   (cpu_tcm_axi_resp_o.r.last)
   );
 
-  //////////////////////////////
-  // Lockstep (when not built) //
-  //////////////////////////////
+  assign dccm_ecc_double_error_o = el2_veer_wrapper_dccm_ecc_double_error |
+                                   el2_veer_wrapper_dccm_write_readback_error;
 
-`ifndef RV_LOCKSTEP_ENABLE
+  //////////////
+  // Lockstep //
+  //////////////
+
+`ifdef RV_LOCKSTEP_ENABLE
+  assign el2_veer_wrapper_disable_corruption_detection =
+      el2_mubi_pkg::mubi_from_bool(lockstep_ctrl_i.disable_corruption_detection);
+  assign el2_veer_wrapper_lockstep_err_injection_en =
+      el2_mubi_pkg::mubi_from_bool(lockstep_ctrl_i.err_injection_en);
+  // An invalid multibit encoding of the status counts as a detected corruption.
+  assign lockstep_status_o.corruption_detected =
+      !el2_mubi_pkg::mubi_check_false(el2_veer_wrapper_corruption_detected);
+`else
   // No VeeR lockstep ports to bind to; keep this module's own ports well-defined.
   assign lockstep_status_o = '0;
 

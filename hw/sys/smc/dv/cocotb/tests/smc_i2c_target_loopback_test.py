@@ -20,6 +20,7 @@ class smc_i2c_target_loopback_test(smc_base_test):
         "CHK-I2C1-LLPBK-OFF",
         "CHK-I2C1-OVRD-PADS",
         "CHK-I2C1-OVRD-VAL",
+        "CHK-I2C1-RX-FULL-HOLD",
         "CHK-I2C1-RX-OVERFLOW",
         "CHK-I2C1-RXRST",
         "CHK-I2C1-SCL-INTERFERENCE",
@@ -27,7 +28,7 @@ class smc_i2c_target_loopback_test(smc_base_test):
         "CHK-NONVAC",
         "CHK-TIMEOUT-PATHS",
     )
-    min_evidence = 12
+    min_evidence = 13
 
     auto_protocol_vip = False
 

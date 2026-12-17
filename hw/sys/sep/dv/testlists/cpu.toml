@@ -165,7 +165,9 @@ args = ["+skip_fuse_sense"]
 
 [[tests]]
 # CPU-side IFU and LSU alias remap of 0xD000_xxxx to physical SRAM 0x1000_xxxx. MUST be
-# cpu mode: the no_cpu AXI splice is post-remap and bypasses the remap.
+# cpu mode: the no_cpu AXI splice is post-remap and bypasses the remap. This entry
+# runs every leg except the DMA legs at the two moved window bases, which the
+# _ubase_dma entry runs.
 name = "sep_cpu_ifu_lsu_alias_remap_matrix_test"
 module = "cpu.sep_cpu_ifu_lsu_alias_remap_matrix_test"
 firmware = "cpu_alias_remap_test"
@@ -174,6 +176,20 @@ timeout_sec = 900
 tags = ["fabric", "alias", "remap", "cpu", "subsystem"]
 run_modes = ["cpu"]
 args = ["+skip_fuse_sense"]
+
+[[tests]]
+# Same module, DMA legs at the two moved window bases only: CHK-DMA-UBASE,
+# CHK-DMA-UBASE1-END, CHK-DMA-UBASE1 and CHK-DMA-STATUS-CLEAR. The leaf patches the
+# firmware leg word in the DTCM image.
+name = "sep_cpu_ifu_lsu_alias_remap_matrix_test_ubase_dma"
+module = "cpu.sep_cpu_ifu_lsu_alias_remap_matrix_test"
+firmware = "cpu_alias_remap_test"
+seed = 1
+reseed = 1
+timeout_sec = 900
+tags = ["fabric", "alias", "remap", "dma", "cpu", "subsystem"]
+run_modes = ["cpu"]
+args = ["+skip_fuse_sense", "+sep_alias_leg=ubase_dma"]
 
 [[tests]]
 # PIC claim id 40, the SEC_DISABLE sticky bit and the meie[40] mask for an injected
@@ -287,29 +303,80 @@ args = ["+skip_fuse_sense"]
 
 [[tests]]
 # The first fetch after cold reset is at the boot ROM base unless the reset-vector TDR
-# redirects it. The TDR value persists through CPU resets until a TAP reset.
+# redirects it. The TDR value persists through CPU resets until a TAP reset. The CPU uses
+# the TDR only while SEP core debug is permitted, so the leaf runs real fuse sense of a
+# life-cycle state that permits it: TEST_DEV here. The TAP resets of the scope leg also
+# grade sep_fuse_sense_done_o, which the second cold reset drops as the control. Every leg
+# except the WDT CPU stores; the _wdt_store entry grades the WDT store leg.
 name = "sep_cpu_reset_entry_test"
 module = "cpu.sep_cpu_reset_entry_test"
 seed = 1
 reseed = 1
 timeout_sec = 4200
-tags = ["boot", "reset", "cpu", "jtag", "subsystem", "sep_spec_log"]
-run_modes = ["cpu"]
-args = ["+skip_fuse_sense", "+axi_sva_need_sb"]
-
-[[tests]]
-# Same module with real fuse sense of a PROD image (the skip plusarg is set at time 0, so
-# one entry cannot carry both). The TAP resets of the scope leg also grade
-# sep_fuse_sense_done_o, which the second cold reset drops as the control.
-name = "sep_cpu_reset_entry_test_real_sense"
-module = "cpu.sep_cpu_reset_entry_test"
-seed = 1
-reseed = 1
-timeout_sec = 3900
 tags = ["boot", "reset", "cpu", "jtag", "efuse", "subsystem", "sep_spec_log"]
 run_modes = ["cpu"]
 args = [
+  "+axi_sva_need_sb",
+  "+sep_efuse_preload={repo_root}/hw/sys/sep/dv/tb/efuse_preloads/efuse_configurations/sep_efuse_lc_test_dev.toml",
+]
+
+[[tests]]
+# Same module and fuse image, WDT store leg only (CHK-WDT-STORE-RESP), after the first cold
+# reset.
+name = "sep_cpu_reset_entry_test_wdt_store"
+module = "cpu.sep_cpu_reset_entry_test"
+seed = 1
+reseed = 1
+timeout_sec = 1800
+tags = ["reset", "wdt", "cpu", "jtag", "efuse", "subsystem"]
+run_modes = ["cpu"]
+args = [
+  "+axi_sva_need_sb",
+  "+sep_efuse_preload={repo_root}/hw/sys/sep/dv/tb/efuse_preloads/efuse_configurations/sep_efuse_lc_test_dev.toml",
+  "+sep_reset_entry_leg=wdt_store",
+]
+
+[[tests]]
+# Same module with real fuse sense of an RMA_SiP image, which also permits SEP core debug
+# with no demotion write: the image sets no debug disable fuse. Every leg except the WDT
+# CPU stores; the _wdt_store entry grades the WDT store leg.
+name = "sep_cpu_reset_entry_test_rma_sip"
+module = "cpu.sep_cpu_reset_entry_test"
+seed = 1
+reseed = 1
+timeout_sec = 4200
+tags = ["boot", "reset", "cpu", "jtag", "efuse", "subsystem", "sep_spec_log"]
+run_modes = ["cpu"]
+args = [
+  "+sep_efuse_preload={repo_root}/hw/sys/sep/dv/tb/efuse_preloads/efuse_configurations/sep_efuse_lc_rma_sip.toml",
+]
+
+[[tests]]
+# A reset vector written to the TDR in an open debug session (PROD, both demotions) must not
+# redirect the CPU after a cold reset has closed SEP debug again.
+name = "sep_cpu_rstvec_dbg_closed_test"
+module = "cpu.sep_cpu_rstvec_dbg_closed_test"
+seed = 1
+timeout_sec = 3900
+tags = ["boot", "reset", "cpu", "jtag", "efuse", "lifecycle", "subsystem"]
+run_modes = ["cpu"]
+args = [
   "+sep_efuse_preload={repo_root}/hw/sys/sep/dv/tb/efuse_preloads/efuse_configurations/sep_efuse_lc_prod.toml",
+]
+
+[[tests]]
+# Same module with real fuse sense of an RMA_SiP image, WDT store leg only
+# (CHK-WDT-STORE-RESP), after the first cold reset.
+name = "sep_cpu_reset_entry_test_rma_sip_wdt_store"
+module = "cpu.sep_cpu_reset_entry_test"
+seed = 1
+reseed = 1
+timeout_sec = 1800
+tags = ["reset", "wdt", "cpu", "jtag", "efuse", "subsystem"]
+run_modes = ["cpu"]
+args = [
+  "+sep_efuse_preload={repo_root}/hw/sys/sep/dv/tb/efuse_preloads/efuse_configurations/sep_efuse_lc_rma_sip.toml",
+  "+sep_reset_entry_leg=wdt_store",
 ]
 
 [[tests]]
@@ -319,8 +386,9 @@ args = [
 name = "sep_debug_master_target_matrix_test"
 module = "cpu.sep_debug_master_target_matrix_test"
 seed = 1
-# No reseed: every run runs all steps; the seed selects only the ungraded uncore write data
-# and the TCK period and phase, which change TAP timing only and no check grades.
+# No reseed: every run runs all steps; of the seeded draws this entry uses only the ungraded
+# uncore write data and the TCK period and phase, which change TAP timing only and no check
+# grades.
 timeout_sec = 1800
 tags = ["debug", "jtag", "dmi", "cpu", "subsystem", "sep_spec_log", "logs_open_spec_value"]
 tools = ["vcs"]
@@ -366,7 +434,7 @@ tags = ["cpu", "rom", "fabric", "subsystem"]
 run_modes = ["cpu"]
 args = [
     "+skip_fuse_sense",
-    "+sep_boot_rom_hex=rom_ar_contention_rom.hex",
+    "+sep_boot_rom_image=rom_ar_contention_rom.hex",
     "+axi_sva_need_lsu",
     "+axi_sva_need_ifu",
 ]

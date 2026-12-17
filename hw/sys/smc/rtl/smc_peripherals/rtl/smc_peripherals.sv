@@ -25,7 +25,7 @@ module smc_peripherals #(
                                                  // the base of the smc_external window;
                                                  // literal because the open smc_external
                                                  // map is opaque. Passed to the peripheral
-                                                 // crossbar.
+                                                 // crossbar and the eFuse wrapper.
   parameter int unsigned CHIPLET_TYPE = 0,  // Chiplet type reported in CHIP_CONFIG.CHIPLET_TYPE,
                                             // passed to smc_misc_wrap.
   parameter smc_efuse_pkg::supplementary_fuse_cfg_t SUPPLEMENTARY_FUSE = '0,  // Supplementary fuse region, its
@@ -34,8 +34,7 @@ module smc_peripherals #(
   localparam int unsigned SupplementaryPortWords =  // Supplementary shadow port width in words.
       efuse_pkg::supplementary_port_words(SUPPLEMENTARY_FUSE.WORDS)
 ) (
-  input  logic clk_ref_i,               // Reference clock for the reset unit, the AVSBus
-                                        // controller and the peripheral CDC.
+  input  logic clk_ref_i,               // Reference clock for the reset unit.
   input  logic clk_smc_i,               // SMC core clock for the peripheral crossbar and the
                                         // SMC-clock peripherals.
   input  logic clk_periph_i,            // Peripheral clock for the UART, I2C, I3C and
@@ -54,9 +53,8 @@ module smc_peripherals #(
   input  logic i3c_cg_en_i,             // Stops the I3C peripheral clock when high;
                                         // synchronized to the peripheral clock. I3C
                                         // accesses answer SLVERR while high.
-  input  logic avs_cg_en_i,             // Stops the AVSBus controller peripheral and
-                                        // reference clocks when high. AVSBus accesses
-                                        // answer SLVERR while high.
+  input  logic avs_cg_en_i,             // Stops the AVSBus controller peripheral clock when
+                                        // high. AVSBus accesses answer SLVERR while high.
   input  logic i2c_cg_en_i,             // Stops the I2C peripheral clock when high. I2C
                                         // accesses answer SLVERR while high.
   input  logic uart_cg_en_i,            // Stops the UART peripheral clock when high. UART
@@ -174,8 +172,8 @@ module smc_peripherals #(
                                                           // count.
   output logic        system_timer_octs_credits_left_debug_o,  // High while system timer
                                                                // credits remain.
-  output logic [1:0]  system_timer_octs_pulse_state_debug_o,  // System timer outbound pulse FSM
-                                                              // state.
+  output logic [1:0]  system_timer_octs_pulse_state_debug_o,  // System timer outbound pulses:
+                                                              // [1] credit, [0] sync load.
 
   output smc_pkg::smc_axil_32_32_req_t  fuse_bank_ctrl_req_o,  // Request to the vendor eFuse
                                                                // shim CSRs.
@@ -435,6 +433,9 @@ module smc_peripherals #(
   smc_pkg::smc_axil_32_32_req_t  axil_efuse_req;
   smc_pkg::smc_axil_32_32_resp_t axil_efuse_resp;
 
+  smc_pkg::smc_axil_32_32_req_t  axil_efuse_shim_req;
+  smc_pkg::smc_axil_32_32_resp_t axil_efuse_shim_resp;
+
   smc_pkg::smc_axil_32_32_req_t  axil_external_req;
   smc_pkg::smc_axil_32_32_resp_t axil_external_resp;
 
@@ -473,7 +474,6 @@ module smc_peripherals #(
   logic i2c_cg_en_periph_clk;
   logic uart_cg_en_periph_clk;
   logic avs_cg_en_periph_clk;
-  logic avs_cg_en_ref_clk;
   logic tel_cg_en_telemetry_clk;
 
   // AVSBus control signals
@@ -591,6 +591,8 @@ module smc_peripherals #(
     .uart_resp_i                      (axil_uart_resp_xbar),
     .efuse_req_o                      (axil_efuse_req),
     .efuse_resp_i                     (axil_efuse_resp),
+    .efuse_shim_req_o                 (axil_efuse_shim_req),
+    .efuse_shim_resp_i                (axil_efuse_shim_resp),
     .telemetry_req_o                  (axil_telemetry_req_xbar),
     .telemetry_resp_i                 (axil_telemetry_resp_xbar),
     .system_timer_octs_req_o          (axil_system_timer_octs_req),
@@ -840,7 +842,6 @@ module smc_peripherals #(
   ) u_smc_peripherals_cdc (
     .clk_smc_i                         (clk_smc_i),
     .clk_periph_i                      (clk_periph_i),
-    .clk_ref_i                         (clk_ref_i),
     .clk_telemetry_i                   (clk_telemetry_i),
 
     .rst_smc_clk_ni                    (rst_primary_smc_clk_no),
@@ -906,8 +907,6 @@ module smc_peripherals #(
     .avs_cg_en_periph_clk_o           (avs_cg_en_periph_clk),
     .i3c_cg_en_smc_clk_i              (i3c_clk_stop),
     .i3c_cg_en_periph_clk_o           (i3c_cg_en_periph_clk),
-
-    .avs_cg_en_ref_clk_o             (avs_cg_en_ref_clk),
 
     .tel_cg_en_smc_clk_i             (tel_clk_stop),
     .tel_cg_en_telemetry_clk_o       (tel_cg_en_telemetry_clk),
@@ -1038,15 +1037,7 @@ module smc_peripherals #(
   // AVSBus Controller //
   ///////////////////////
 
-  logic gated_clk_ref_avs;
   logic gated_clk_periph_avs;
-
-  prim_clock_gating u_avs_clk_ref_gater (
-    .clk_i(clk_ref_i),
-    .en_i(~avs_cg_en_ref_clk),
-    .test_en_i(test_en_i),
-    .clk_o(gated_clk_ref_avs)
-  );
 
   prim_clock_gating u_avs_clk_periph_gater (
     .clk_i(clk_periph_i),
@@ -1060,11 +1051,8 @@ module smc_peripherals #(
     .READBACK_FIFO_DEPTH        (smc_config_pkg::AvsReadbackFifoDepth)
   ) u_avsbus_controller (
     .clk_reg_i                  (gated_clk_periph_avs),
-    .clk_ref_i                  (gated_clk_ref_avs),
 
     .rst_reg_ni                 (rst_primary_periph_clk_n),
-    .rst_ref_ni                 (rst_primary_ref_clk_no),
-    .rst_clk_div_ni             (powergood_stable),
 
     .avs_sdata_i                (avs_sdata),
     .avs_mdata_o                (avs_mdata),
@@ -1078,7 +1066,6 @@ module smc_peripherals #(
 
     .test_en_i                  (test_en_i),
     .scan_rst_ni                (scan_rst_ni),
-    .clk_test_i                 (clk_periph_i),
 
     .cur_state_debug_o          (avsbus_cur_state_debug)
   );
@@ -1117,10 +1104,7 @@ module smc_peripherals #(
     .INPUT_DELAY_CYCLES       (smc_config_pkg::I2cInputDelayCycles),
 
     .I2C_CTRL_REG_MAP_BASE_ADDR (i2c_wrap_pkg::RegAddrWidth'(smc_top_addrmap_pkg::SMC_TOP_SMC_I2C_WRAP_I2C_CTRL_REGS_BASE_ADDR)),
-    .I2C_CTRL_REG_MAP_SIZE      (i2c_wrap_pkg::RegAddrWidth'(smc_top_addrmap_pkg::SMC_TOP_SMC_I2C_WRAP_I2C_CTRL_REGS_SIZE)),
-    .I2C_0__REG_MAP_BASE_ADDR   (i2c_wrap_pkg::RegAddrWidth'(smc_top_addrmap_pkg::SMC_TOP_SMC_I2C_WRAP_I2C_BASE_ADDR(0))),
-    .I2C_0__REG_MAP_SIZE        (i2c_wrap_pkg::RegAddrWidth'(smc_top_addrmap_pkg::SMC_TOP_SMC_I2C_WRAP_I2C_SIZE)),
-    .I2C_INSTANCE_SPACING       (i2c_wrap_pkg::I2cInstanceSpacing)
+    .I2C_0__REG_MAP_BASE_ADDR   (i2c_wrap_pkg::RegAddrWidth'(smc_top_addrmap_pkg::SMC_TOP_SMC_I2C_WRAP_I2C_BASE_ADDR(0)))
   ) u_i2c_wrap (
     .clk_i                    (gated_clk_periph_i2c),
     .rst_ni                   (rst_primary_periph_clk_n),
@@ -1201,15 +1185,11 @@ module smc_peripherals #(
     .LOG_ENGINE_FIFO_DEPTH (smc_config_pkg::LogEngineFifoDepth),
 
     .UART_LOG_ENGINE_WRAP_0__REG_MAP_BASE_ADDR (uart_wrap_pkg::RegAddrWidth'(smc_top_addrmap_pkg::SMC_TOP_SMC_UART_WRAP_UART_LOG_ENGINE_WRAP_BASE_ADDR(0))),
-    .UART_LOG_ENGINE_WRAP_0__REG_MAP_SIZE      (uart_wrap_pkg::RegAddrWidth'(smc_top_addrmap_pkg::SMC_TOP_SMC_UART_WRAP_UART_LOG_ENGINE_WRAP_SIZE)),
-    .UART_LOG_ENGINE_WRAP_SPACING              (uart_wrap_pkg::UartLogEngineWrapSpacing),
+    .UART_LOG_ENGINE_WRAP_SPACING              (uart_wrap_pkg::RegAddrWidth'(smc_top_addrmap_pkg::SMC_TOP_SMC_UART_WRAP_UART_LOG_ENGINE_WRAP_STRIDE)),
 
     .UART_REG_MAP_BASE_ADDR                    (uart_wrap_pkg::RegAddrWidth'(smc_top_addrmap_pkg::SMC_TOP_SMC_UART_WRAP_UART_LOG_ENGINE_WRAP_UART_BASE_ADDR(0))),
-    .UART_REG_MAP_SIZE                         (uart_wrap_pkg::RegAddrWidth'(smc_top_addrmap_pkg::SMC_TOP_SMC_UART_WRAP_UART_LOG_ENGINE_WRAP_UART_SIZE)),
     .LOG_ENGINE_REG_MAP_BASE_ADDR              (uart_wrap_pkg::RegAddrWidth'(smc_top_addrmap_pkg::SMC_TOP_SMC_UART_WRAP_UART_LOG_ENGINE_WRAP_LOG_ENGINE_BASE_ADDR(0))),
-    .LOG_ENGINE_REG_MAP_SIZE                   (uart_wrap_pkg::RegAddrWidth'(smc_top_addrmap_pkg::SMC_TOP_SMC_UART_WRAP_UART_LOG_ENGINE_WRAP_LOG_ENGINE_SIZE)),
-    .UART_LOG_ENGINE_CTRL_REG_MAP_BASE_ADDR    (uart_wrap_pkg::RegAddrWidth'(smc_top_addrmap_pkg::SMC_TOP_SMC_UART_WRAP_UART_LOG_ENGINE_WRAP_UART_LOG_ENGINE_CTRL_BASE_ADDR(0))),
-    .UART_LOG_ENGINE_CTRL_REG_MAP_SIZE         (uart_wrap_pkg::RegAddrWidth'(smc_top_addrmap_pkg::SMC_TOP_SMC_UART_WRAP_UART_LOG_ENGINE_WRAP_UART_LOG_ENGINE_CTRL_SIZE))
+    .UART_LOG_ENGINE_CTRL_REG_MAP_BASE_ADDR    (uart_wrap_pkg::RegAddrWidth'(smc_top_addrmap_pkg::SMC_TOP_SMC_UART_WRAP_UART_LOG_ENGINE_WRAP_UART_LOG_ENGINE_CTRL_BASE_ADDR(0)))
   ) u_uart_wrap (
     .clk_i                  (gated_clk_periph_uart),
     .rst_ni                 (rst_primary_periph_clk_n),
@@ -1367,7 +1347,7 @@ module smc_peripherals #(
 
   `OCAH_ASSERT_STATIC(
       SupplementaryFuseWindow_A,
-      SUPPLEMENTARY_FUSE.WORDS == 0 || (SUPPLEMENTARY_FUSE.BASE % 4 == 0 && SUPPLEMENTARY_FUSE.BASE >= EFUSE_SHIM_SIZE && 64'(SUPPLEMENTARY_FUSE.BASE) + 4 * SUPPLEMENTARY_FUSE.WORDS <= 64'(smc_pkg::SmcExternalWindowSize)),
+      SUPPLEMENTARY_FUSE.WORDS == 0 || (SUPPLEMENTARY_FUSE.BASE % 4 == 0 && SUPPLEMENTARY_FUSE.BASE >= EFUSE_SHIM_SIZE && 64'(SUPPLEMENTARY_FUSE.BASE) + 4 * SUPPLEMENTARY_FUSE.WORDS <= smc_top_window_pkg::SMC_TOP_SMC_EXTERNAL_WINDOW_SIZE),
       "SUPPLEMENTARY_FUSE.BASE must be word aligned with the window in smc_external at or above EFUSE_SHIM_SIZE")
   `OCAH_ASSERT_STATIC(
       SupplementaryFuseWords_A,
@@ -1379,6 +1359,7 @@ module smc_peripherals #(
       "SUPPLEMENTARY_FUSE.LOCK_REGION_END must strictly increase, then be 0, and end at SUPPLEMENTARY_FUSE.WORDS")
 
   smc_efuse_wrapper #(
+    .EFUSE_SHIM_SIZE   (EFUSE_SHIM_SIZE),
     .SUPPLEMENTARY_FUSE(SUPPLEMENTARY_FUSE)
   ) u_smc_efuse_wrapper (
     .clk_i                           (clk_smc_i),
@@ -1386,9 +1367,11 @@ module smc_peripherals #(
     .test_en_i                       (test_en_i),
     .scan_rst_ni                     (scan_rst_ni),
 
-    // Functional AXI4-Lite slave (SMC peripherals xbar efuse leg + eFuse shim leg)
+    // Functional AXI4-Lite slaves (SMC peripherals xbar efuse and efuse_shim legs)
     .axil_req_i                      (axil_efuse_req),
     .axil_resp_o                     (axil_efuse_resp),
+    .axil_efuse_shim_req_i           (axil_efuse_shim_req),
+    .axil_efuse_shim_resp_o          (axil_efuse_shim_resp),
 
     // JTAG AXI4-Lite slave
     .axil_smc_otp_jtag_req_i         (axil_smc_otp_jtag_req),

@@ -13,17 +13,9 @@
 // every cross is the full product of its coverpoints, and a combination that
 // must not occur is an illegal bin of a coverpoint.
 //
-// These modules add a labeled `OCAH_FCOV_COVER cover-property point only for
-// a condition that no covergroup bin records; under Verilator such a point is
-// a coverage.dat user point (--coverage-user).
-//
-// CONVENTION: a cover-property body is a single continuous-assign wire. The
-// localization pass (V3Localize) of Verilator 5.050 hits an internal error on
-// compound expressions or flop references inside a cover-property body.
-//
-// JTAG-core coverage lives here; JTAG2AXI/OTP, debug TDR, scan/STAP, and
-// cross-trigger coverage live in the sibling dtp_*_fcov.sv modules. The
-// shared event decode comes first.
+// JTAG-core coverage lives here; debug TDR, scan/STAP, and cross-trigger
+// coverage live in the sibling dtp_*_fcov.sv modules. The shared event decode
+// comes first.
 
 module dtp_fcov (
   input wire        tck_i,
@@ -142,12 +134,12 @@ module dtp_fcov (
   localparam logic [63:0] CatDebug = 64'h0000_0000_0300_3000;
   // 0x1A SELECT_IJTAG
   localparam logic [63:0] CatIjtag = 64'h0000_0000_0400_0000;
-  // 0x1B-0x2C JTAG2AXI caps/single-op/series TDRs (SMC OTP, SEP OTP, SMC fabric)
-  localparam logic [63:0] CatJtag2axi = 64'h0000_1FFF_F800_0000;
+  // 0x1B-0x20 JTAG2AXI DTMCS and DMI TDRs (SMC OTP, SEP OTP, SMC fabric)
+  localparam logic [63:0] CatJtag2axi = 64'h0000_0001_F800_0000;
   // 0x10-0x17 RISCV_RESERVED
   localparam logic [63:0] CatReserved = 64'h0000_0000_00FF_0000;
-  // 0x0F, 0x2D-0x3C UNDEFINED_BYPASS
-  localparam logic [63:0] CatUndefined = 64'h1FFF_E000_0000_8000;
+  // 0x0F, 0x21-0x3C UNDEFINED_BYPASS
+  localparam logic [63:0] CatUndefined = 64'h1FFF_FFFE_0000_8000;
 
   localparam logic [63:0] CatAll = CatMandatory | CatOptional | CatIeee1838 | CatDebug
       | CatIjtag | CatJtag2axi | CatReserved | CatUndefined;
@@ -167,14 +159,10 @@ module dtp_fcov (
     end
   end
 
-  // Instructions whose data register a dbg_disable_t field gates. A gated
-  // instruction decodes as itself and keeps its register on the scan path:
-  // a bridge field blocks that bridge's TDR updates and AXI traffic, and a
-  // SIB field holds its SIB closed in the iJTAG network that SELECT_IJTAG
-  // and RUNBIST select.
-  localparam logic [63:0] SmcJtag2axiOps = 64'h0000_1F00_0000_0000;  // 0x28-0x2C
-  localparam logic [63:0] SmcOtpJtag2axiOps = 64'h0000_0001_F000_0000;  // 0x1C-0x20
-  localparam logic [63:0] SepOtpJtag2axiOps = 64'h0000_007C_0000_0000;  // 0x22-0x26
+  // Instructions whose iJTAG network a dbg_disable_t SIB field gates. A gated
+  // instruction decodes as itself and keeps its register on the scan path,
+  // and the field holds its SIB closed in the network SELECT_IJTAG and
+  // RUNBIST select.
   localparam logic [63:0] SelectIjtag = 64'h0000_0000_0400_0000;  // 0x1A
   localparam logic [63:0] Runbist = 64'h0000_0000_0000_0004;  // 0x02
 
@@ -410,7 +398,7 @@ module dtp_fcov (
       bins clamp_hold = {7'h0A};
       bins clamp_release = {7'h0B};
       bins reserved = {[7'h10 : 7'h17]};
-      bins undefined = {7'h0F, [7'h2D : 7'h3C]};
+      bins undefined = {7'h0F, [7'h21 : 7'h3C]};
       bins zero_length_bypass = {7'h3D};
       bins inv_bypass = {7'h3E};
       bins bypass = {7'h3F};
@@ -422,20 +410,14 @@ module dtp_fcov (
     }
   endgroup
 
-  localparam logic [2:0] GateSmcAxi = 3'd0;
-  localparam logic [2:0] GateSmcOtp = 3'd1;
-  localparam logic [2:0] GateSepOtp = 3'd2;
-  localparam logic [2:0] GateIjtagDftSecure = 3'd3;
-  localparam logic [2:0] GateIjtagDftNonsecure = 3'd4;
-  localparam logic [2:0] GateIjtagDfd = 3'd5;
-  localparam logic [2:0] GateRunbistDftNonsecure = 3'd6;
+  localparam logic [2:0] GateIjtagDftSecure = 3'd0;
+  localparam logic [2:0] GateIjtagDftNonsecure = 3'd1;
+  localparam logic [2:0] GateIjtagDfd = 3'd2;
+  localparam logic [2:0] GateRunbistDftNonsecure = 3'd3;
 
   covergroup cg_instruction_gate with function sample (logic [2:0] gate, logic disabled);
     option.per_instance = 1;
     cp_gate: coverpoint gate {
-      bins smc_axi_tdr = {GateSmcAxi};
-      bins smc_otp_tdr = {GateSmcOtp};
-      bins sep_otp_tdr = {GateSepOtp};
       bins ijtag_dft_secure = {GateIjtagDftSecure};
       bins ijtag_dft_nonsecure = {GateIjtagDftNonsecure};
       bins ijtag_dfd = {GateIjtagDfd};
@@ -482,15 +464,6 @@ module dtp_fcov (
       end
       if (dr_scan_done && !$isunknown(inst_decoded_i)) begin
         u_cg_dr_scan.sample(opcode_code(inst_decoded_i), stap_select_i);
-        if (|(inst_decoded_i & SmcJtag2axiOps)) begin
-          u_cg_instruction_gate.sample(GateSmcAxi, dbg_disable_i.smc_jtag2axi);
-        end
-        if (|(inst_decoded_i & SmcOtpJtag2axiOps)) begin
-          u_cg_instruction_gate.sample(GateSmcOtp, dbg_disable_i.smc_otp_jtag2axi);
-        end
-        if (|(inst_decoded_i & SepOtpJtag2axiOps)) begin
-          u_cg_instruction_gate.sample(GateSepOtp, dbg_disable_i.sep_otp_jtag2axi);
-        end
         if (|(inst_decoded_i & SelectIjtag)) begin
           u_cg_instruction_gate.sample(GateIjtagDftSecure, dbg_disable_i.dft_secure);
           u_cg_instruction_gate.sample(GateIjtagDftNonsecure, dbg_disable_i.dft_nonsecure);

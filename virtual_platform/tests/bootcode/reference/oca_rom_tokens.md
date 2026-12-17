@@ -35,15 +35,15 @@ Global rules:
 | `SRAM_RETRY_CLR_FAIL` | `rom_clear_sram_for_retry` | The clear between SPI slots failed; no further slot is staged |
 | `MANIFEST_ALL_FAILED` | `rom_manifest_boot` | Not printed when the search ends on `SRAM_RETRY_CLR_FAIL` |
 | `MANIFEST_ERR=` | `rom_manifest_boot` | Codes in table 2 |
-| `MANIFEST_BOOT_FAIL=` | `rom_manifest_validate_handoff` | Codes in table 2 |
+| `MANIFEST_BOOT_FAIL=` | `rom_manifest_validate_lock` | Codes in table 2 |
 | `OCA_BODY=` `MFST_VER=` | `try_manifest_slot` | `MFST_VER=` is the low 32 bits of the 16 B flag field, printed for every slot |
 | `MANIFEST_OK` `PAYLOAD_OK` | `try_manifest_slot` | See the global rules |
 | `PAYLOAD_LOC_FAIL` `FLASH_READ_OOB` | `try_manifest_slot`, `manifest_src_read` | `PAYLOAD_LOC_FAIL` with `0x0003001b`, or `FLASH_READ_OOB` with `0x00030106` |
-| `DEMOTE: PROD_END lock` `DEMOTE: BL2 deferred, unlocked` `DEMOTE: BL2 deferred, lock non-demoted` | `rom_manifest_validate_handoff` | |
-| `BL1_DEMOTE=` `BL2_DEMOTE_DEC=` `DEMOTE_LOCKED` `DEMOTE_NOT_LOCKED` | `rom_manifest_validate_handoff` | |
-| `SBOOT_OFF` | `rom_manifest_validate_handoff` | Printed once, after a slot succeeds |
+| `DEMOTE: PROD_END lock` `DEMOTE: BL2 deferred, unlocked` `DEMOTE: BL2 deferred, lock non-demoted` | `rom_manifest_validate_lock` | |
+| `BL1_DEMOTE=` `BL2_DEMOTE_DEC=` `DEMOTE_LOCKED` `DEMOTE_NOT_LOCKED` | `rom_manifest_validate_lock` | |
+| `SBOOT_OFF` | `rom_manifest_validate_lock` | Printed once, after a slot succeeds |
 | `FUSE_SECRETS_LOCKED` `FUSE_SECRETS_NOT_LOCKED` `LOCKS_LO=` | `check_fuse_secrets_locked` | The fuse lock runs after the measurement |
-| `MEAS_BOOT_STATE_OK` `ROM_HASH_VERIFIED` | `rom_manifest_validate_handoff`, `measurement_enroll_rom_hash` | The measurement uses two soft-PCR slots |
+| `MEAS_BOOT_STATE_OK` `ROM_HASH_VERIFIED` | `rom_manifest_validate_lock`, `measurement_enroll_rom_hash` | The measurement uses two soft-PCR slots |
 | `PUBK_SEL=` | `plat_is_key_authorized` | One bitmap slot number; `0x06` prints before `PUBK_SLOT_RESERVED` |
 | `PUBK_AUTHORIZED` `PUBK_UNAUTHORIZED` | `plat_is_key_authorized` | `PUBK_AUTHORIZED` prints before `RSA_EXEC`; `PUBK_UNAUTHORIZED` with `0x00030023` |
 | `PUBK_SLOT_RESERVED` `PUBK_SLOT_PQC_UNSUPPORTED` `PUBK_SLOT_UNPROVISIONED` | `plat_is_key_authorized` | |
@@ -142,7 +142,7 @@ OCA code = `OCA_BOOT_ERR_BASE (0x00030000) | oca_result_t`; `0x000301xx` are the
 | Manifest field offsets | magic @0, length @16, selector @24, ID @40/72/104, LC @136, demotion @172, secure_boot_control @182, secver @2042, enc type @2058, sig type @2092, pubk select @2104, key @2120, revoke @2655, payload_hash @2775, chain @2847, hashed_len @2911, payload_len @2960 (`oca_layout.C`) |
 | cold scratch | 0x10802000 stride 8 (0 verdict, 1 status 0x10802008, 2 console 0x10802010, 7 warm 0x10802038; scratch 7 is cleared at dispatch) |
 | SMC scratch | 0x40039080 (8/9/10/11 = C0/C8/D0/D8); 13/14 not read; 7 read back after the write |
-| MBIST/DFX | 0x4000B800 (0x112 / 0x13) |
+| MBIST/DFX | 0x40017000 (0x112 / 0x13) |
 | straps | 0x40403000 / 0x40403004 (LO 13/19/20/21/25, HI 22/26) |
 | SMC SRAM | 0x40060000, 1 MiB |
 | BL1_JUMP | 0xC0000000; may also be in SRAM when `BL1_SRAM_EXEC_ENABLE=1` (default) |
@@ -151,7 +151,7 @@ OCA code = `OCA_BOOT_ERR_BASE (0x00030000) | oca_result_t`; `0x000301xx` are the
 | eFuse lc_state | 0x0C (RMA_CHIPLET is 0x6–0x7 only) |
 | eFuse sboot_dis | 0x10 (a reserved bit is terminal and ranks after the signed bit) |
 | eFuse class_key | 0x68 (OCA KDF; all zero = not provisioned; secret_select=1) |
-| eFuse chiplet_pubk_revoke | 0x88 (ORed with the manifest bitmap) |
+| eFuse pubk_revoke | 0x88 (ORed with the manifest bitmap) |
 | eFuse bl1_version | 0x8C (128-bit superset across 4 words) |
 | eFuse SYSCLK_FREQ_MHZ | 0x174 |
 | eFuse chiplet_pubk_hash0 / hash1 | 0x178 / 0x198 |

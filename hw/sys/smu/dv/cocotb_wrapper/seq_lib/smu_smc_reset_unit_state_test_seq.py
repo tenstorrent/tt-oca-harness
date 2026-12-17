@@ -4,7 +4,7 @@
 
 Spec: reset_unit.rdl (SS_CONFIG :11-17, locks :20-27, SS_FORCE_TO_REF_CLK :30-35, cold/warm
 reset :38-51, holds :54-86, SS_COLD_RESET_LOCK :89-96, SYNC_REG :108-113, isolation :116-145,
-ISOLATE_REQ_VIS cool_reset_cause, FLR counters :168-181); smc.rdl:55 (smc_reset_unit at
+ISOLATE_REQ_VIS cool_reset_cause, FLR counters :168-181); smc.rdl:52 (smc_reset_unit at
 0xC000_2000);
 port_table.adoc skip_mem_repair_o, isolate_req_o and sync_irq_o rows; clk_rst.adoc:300,349-354.
 

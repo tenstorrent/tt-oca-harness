@@ -6,14 +6,14 @@ The SMU crossbar connects ``smc_out`` and ``sep_out`` to ``ext_out`` and gives
 ``ext_in`` no path there (``hw/sys/smu/doc/index.adoc``), so what
 leaves the chiplet on ``smu_axi_out`` is issued by the SMC or the SEP. Without
 firmware two SMC masters can be driven from the bench: the JTAG2AXI bridge,
-whose single operation carries the programmed address and uses its size field
-as AxSIZE (``hw/ip/jtag/jtag_ptap/doc/architecture.adoc``, "JTAG2AXI
-single-operation fields"), and the iDMA register frontend, which moves LENGTH
-bytes from SRC_ADDRESS to DST_ADDRESS (``dma_ctrl.rdl``). Neither document
-states the AxLEN or AxBURST the master drives, or what the iDMA CONFIG fields
-do (``dma_ctrl.rdl`` describes each as "Not used"), so burst lengths and
-types are recorded rather than compared. An SMC address outside the SMC local
-window and the SEP aperture leaves on ``smu_axi_out``.
+whose System Bus Access carries the programmed address and uses
+``sbcs.sbaccess`` as AxSIZE (``hw/ip/jtag/jtag_ptap/doc/architecture.adoc``,
+"AXI Transfers"), and the iDMA register frontend, which moves LENGTH bytes
+from SRC_ADDRESS to DST_ADDRESS (``dma_ctrl.rdl``). ``dma_ctrl.rdl`` states
+neither the AxLEN nor the AxBURST the iDMA drives, nor what its CONFIG fields
+do (it describes each as "Not used"), so burst lengths and types are recorded
+rather than compared. An SMC address outside the SMC local window and the SEP
+aperture leaves on ``smu_axi_out``.
 
 S1: JTAG2AXI writes 1, 2, 4 and 8 bytes at two 56-bit addresses whose upper
     bits are the 0xAA.. and 0x55.. patterns, and 1, 2 and 4 bytes at byte
@@ -41,9 +41,12 @@ S6: the M-mode and Xvisor output remaps (``output_remap`` register
     at the target and read back, and a write and read outside both windows
     then leave by the default path at their own address.
 S4: a one-shot SLVERR and DECERR from the responder on a JTAG2AXI read and
-    write each reach the bridge as that response (the single-operation op
-    field reads 1 for SLVERR and 2 for DECERR, ``architecture.adoc``), and the
-    next access at the address succeeds.
+    write each reach the bridge's port into the SMC as that response code,
+    which the bench samples on ``dtp_smc_dbg_rresp_o`` and
+    ``dtp_smc_dbg_bresp_o``. System Bus Access reports both codes as
+    ``sbcs.sberror`` 2 (``architecture.adoc``, "AXI Transfers"), so the bridge
+    status is J2A_STATUS_DECERR for each, and the next access at the address
+    succeeds.
 """
 
 from __future__ import annotations
@@ -58,13 +61,14 @@ from seq_lib.smu_filter_helpers import program_outbound0_pass_all
 from seq_lib.smu_jtag_helpers import (
     DTP_DEFAULT_IDCODE,
     J2A_STATUS_DECERR,
-    J2A_STATUS_SLVERR,
     J2A_STATUS_SUCCESS,
     SMC_DBG_AXSIZE_4B,
     jtag2axi_single_read,
     jtag2axi_single_write,
     make_smu_jtag_tap,
     require_jtag_tdo_resolved,
+    sample_smc_dbg_responses,
+    smc_dbg_response,
 )
 
 ADDR_MASK = (1 << 56) - 1
@@ -400,26 +404,30 @@ class smu_axi_out_addr_len_size_test_seq:
         self.s3_ok = True
 
     async def _step_errors(self, jtag, sb) -> None:
-        """S4: responder SLVERR and DECERR on a read and a write reach JTAG2AXI as that status."""
+        """S4: responder SLVERR and DECERR on a read and a write, graded at the bridge port."""
         mem = self.cfg.axi_out_mem
         observed, want = {}, {}
-        for resp, status, name in (
-            (AXI_RESP_SLVERR, J2A_STATUS_SLVERR, "SLVERR"),
-            (AXI_RESP_DECERR, J2A_STATUS_DECERR, "DECERR"),
-        ):
+        for resp, name in ((AXI_RESP_SLVERR, "SLVERR"), (AXI_RESP_DECERR, "DECERR")):
             addr = OUT_A + 0x100 + 8 * resp
             mem.inject_error(addr, resp, read=True, write=False)
+            port = sample_smc_dbg_responses(self.dut)
             rd_st, _ = await jtag2axi_single_read(jtag, addr, require_complete=True, size=3)
+            rd_code = smc_dbg_response(port, sample_smc_dbg_responses(self.dut), read=True)
             mem.inject_error(addr, resp, read=False, write=True)
+            port = sample_smc_dbg_responses(self.dut)
             wr_st, _ = await jtag2axi_single_write(
                 jtag, addr, PATTERN, require_complete=True, wstrb=0xFF, size=3
             )
+            wr_code = smc_dbg_response(port, sample_smc_dbg_responses(self.dut), read=False)
             await self._j2a_wr(jtag, addr, PATTERN, f"S4_{name}_WR", wstrb=0xFF, size=3)
             after = await self._j2a_rd(jtag, addr, f"S4_{name}_RD", size=3)
-            observed[name] = (rd_st, wr_st, after)
-            want[name] = (status, status, PATTERN)
+            observed[name] = (rd_st, rd_code, wr_st, wr_code, after)
+            want[name] = (J2A_STATUS_DECERR, resp, J2A_STATUS_DECERR, resp, PATTERN)
         mem.clear_errors()
-        self._log(f"CHK-AXIOUT-ERROR-RESP {observed}")
+        self._log(
+            "CHK-AXIOUT-ERROR-RESP (read status, read port code, write status, write port code, "
+            f"readback) {observed}"
+        )
         sb.expect_eq("CHK-AXIOUT-ERROR-RESP", observed, want, evidence="CHK-AXIOUT-ERROR-RESP")
         self.s4_ok = True
 

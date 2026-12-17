@@ -34,6 +34,11 @@
  * of hanging, and 20000 polls (~ms) is far past any real latency. */
 #define DELIVERY_POLLS 20000u
 
+/* CPU_CTRL scratch word that carries the claim count to the bench: main
+ * writes 0 before any source is enabled, and the handler writes the count
+ * after every claim. */
+#define CLAIM_COUNT_SCRATCH 8
+
 static volatile uint32_t claimed_count;
 static volatile int last_claimed_id;
 /* Bit n set once source n has been claimed (n <= 17); bit 31 for I2C0. */
@@ -70,6 +75,7 @@ static void test_interrupt_handler(int id, void *priv) {
     claimed_mask |= (id == I2C0_SOURCE) ? I2C0_CLAIMED_BIT : (1u << id);
     last_claimed_id = id;
     claimed_count++;
+    write_scratch(CLAIM_COUNT_SCRATCH, claimed_count);
 }
 
 static void reset_plic_enable_registers(void) {
@@ -161,6 +167,7 @@ int main(void) {
     simputs("Registering PLIC handler\n");
     metal_interrupt_register_handler(plic, TEST_INTERRUPT_ID, test_interrupt_handler, plic);
     simputs("Enabling PLIC interrupt\n");
+    write_scratch(CLAIM_COUNT_SCRATCH, 0);
     expected_id = TEST_INTERRUPT_ID;
     metal_interrupt_enable(plic, TEST_INTERRUPT_ID);
     if (metal_interrupt_get_priority(plic, TEST_INTERRUPT_ID) == 0u) {
@@ -187,10 +194,11 @@ int main(void) {
     metal_interrupt_disable(plic, TEST_INTERRUPT_ID);
     simputshex32("Claims completed and re-delivered: ", claimed_count);
 
-    /* Every external source the bench drives, at distinct priorities so the
-     * PLIC hands them over in non-increasing priority order, plus the I2C0
-     * source the firmware raises through INTR_TEST at the top priority: each
-     * must arrive once under its own ID. */
+    /* Every external source the bench drives, at priority 1 + (id % 7), so
+     * priorities repeat (sources 2 and 9 both get 3) and the PLIC hands the
+     * sources over in non-increasing priority order, in any order among equal
+     * priorities, plus the I2C0 source the firmware raises through INTR_TEST
+     * at the top priority: each must arrive once under its own ID. */
     simputs("Enabling sources 2-17 and the I2C0 source\n");
     expected_id = 0;
     for (int id = 2; id <= (int)EXT_SOURCE_COUNT; id++) {
