@@ -45,7 +45,7 @@ Checkers (each logged):
     one-byte write (strobe on lane ``i % 4``) to the shadow map and a narrow read from shadow
     base + ``i % 4`` each get SLVERR, and the read returns the bytes of ``0xBADCAB1E`` on its
     lanes. A last aligned read with AxPROT 0 gets the same. Golden:
-    ``hw/ip/efuse/doc/architecture.adoc:376-380`` (in a restricted state such as PROD, JTAG
+    ``hw/ip/efuse/doc/architecture.adoc:380-384`` (in a restricted state such as PROD, JTAG
     accesses outside the MMR space are blocked with SLVERR) and
     ``hw/sys/sep/doc/otp_fuse_controller.adoc:165-168`` (read data
     ``0xBADCAB1E``).
