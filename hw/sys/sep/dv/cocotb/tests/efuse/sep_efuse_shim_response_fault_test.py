@@ -173,6 +173,10 @@ Checkers:
                     Control (``CTRL-BANK-ERR-INJ``, one line per leg including
                     ``leg=read``): from the go to the done there is exactly one shim
                     response at the ``sep`` input; for the read leg it carries status 1.
+                    Control (``CTRL-PROG-BANK-ERR-RB-BIT``): bit f is set in the ``data``
+                    word of the one shim response and reads 1 at the direct read after the
+                    ``readback`` leg, so the read-back verify passes and only the read-back
+                    error can give status 1.
   CHK-AXPROT-WRITE  both SMN-inbound writes of ``EFUSE_PROGRAM_REQ_TIMEOUT`` get OKAY
                     and the CPU-LSU readback after each equals the written enable and
                     cycles. Control (``CTRL-AXPROT-PORT``): the AW handshakes at the
@@ -283,8 +287,9 @@ shadow golden only when the direct read shows it programmed.
 ``OBS-READ-BANK-ERR`` (``EFUSE_READ_INTERFACE_READ_DATA`` after the READ of word r with
 the bank error, and the staged word; the specification does not state the read data
 after a bank error).
-``INFO-PROG-BANK-ERR-BIT`` (bits e and f at the direct read after their legs; a bit
-that reads 1 enters the shadow golden).
+``INFO-PROG-BANK-ERR-BIT`` (bits e and f at the direct read after their legs; the
+control ``CTRL-PROG-BANK-ERR-RB-BIT`` also requires bit f; a bit that reads 1 enters the
+shadow golden).
 ``OBS-SHIM-INIT-TIME`` (``EFUSE_PROGRAM_CTRL``, the READ result, their clocks and bit h,
 for the program and the READ issued after the large value is written to
 ``EFUSE_BANK_INIT_TIME``; no text states when a written init time takes effect or how it
@@ -909,14 +914,17 @@ class sep_efuse_shim_response_fault_test(sep_base_test):
         )
         return spare
 
-    async def _resp_mon(self, out: list[int]) -> None:
-        """Status of every shim response strobe at the ``sep`` input, into ``out``."""
+    async def _resp_mon(self, out: list[int], data: list[int] | None = None) -> None:
+        """Status of every shim response strobe at the ``sep`` input, into ``out``;
+        with ``data``, its ``data`` word too."""
         dut = cocotb.top
         while True:
             await RisingEdge(dut.clk_i)
             await ReadOnly()
             if self.rd_known(dut.efuse_shim_resp_valid_o) & 1:
                 out.append(self.rd_known(dut.efuse_shim_resp_status_o) & 1)
+                if data is not None:
+                    data.append(self.rd_known(dut.efuse_shim_resp_data_o) & WORD_MASK)
 
     async def _reset_to_frontdoor(self, sense_bound: int) -> None:
         """Pulse ``rst_ni``, wait for sense done and for the CPU reset release.
@@ -942,7 +950,7 @@ class sep_efuse_shim_response_fault_test(sep_base_test):
 
     async def _prog_bank_err(
         self, leg: str, spare: dict, mode, bound: int, pre_bit: int | None
-    ) -> None:
+    ) -> list[int]:
         """One program of ``spare`` with the bank-error mode ``mode`` on its word.
 
         Grades ``CHK-PROG-BANK-ERR``: after the done, ``program_done`` 1,
@@ -950,11 +958,13 @@ class sep_efuse_shim_response_fault_test(sep_base_test):
         ``sep`` input carried status 1. ``CTRL-BANK-ERR-INJ`` requires that one response.
         ``CTRL-PROG-BANK-ERR-PRE`` requires ``program_done``, ``program_busy`` and
         ``program_status`` 0 before the go, so the graded done and status are this leg's.
+        Returns the ``data`` word of each shim response.
         """
         dut = cocotb.top
         dut.efuse_sense_status_word_i.value = spare["addr"] // 32
         resp: list[int] = []
-        mon = cocotb.start_soon(self._resp_mon(resp))
+        resp_data: list[int] = []
+        mon = cocotb.start_soon(self._resp_mon(resp, resp_data))
         mode.value = 1
         await self._wr(_PG_TMO_ADDR, _TMO_CYC_RESET)
         pre = await self._rd(PROGRAM_CTRL_ADDR)
@@ -1004,6 +1014,7 @@ class sep_efuse_shim_response_fault_test(sep_base_test):
             status="none" if pg is None else _b(pg, _M_PG_STATUS),
             clks=clks,
         )
+        return resp_data
 
     async def _acc(
         self,
@@ -2469,7 +2480,7 @@ class sep_efuse_shim_response_fault_test(sep_base_test):
                     raise AssertionError(
                         f"SETUP FAIL seed={seed} reason=bit_s_clear addr={spare['addr']}"
                     )
-            await self._prog_bank_err(leg, spare, mode, poll_bound, pre_bit)
+            resp_data = await self._prog_bank_err(leg, spare, mode, poll_bound, pre_bit)
             if leg == "write_set":
                 continue
             word_x, bit_x = await self._direct_bit(spare)
@@ -2480,6 +2491,19 @@ class sep_efuse_shim_response_fault_test(sep_base_test):
                 word=f"0x{word_x:08x}",
                 bit=bit_x,
             )
+            if leg == "readback":
+                resp_bit = (
+                    (resp_data[0] >> (spare["addr"] % 32)) & 1 if len(resp_data) == 1 else None
+                )
+                self._ctrl(
+                    "PROG-BANK-ERR-RB-BIT",
+                    bit_x == 1 and resp_bit == 1,
+                    bit_addr=spare["addr"],
+                    word=f"0x{word_x:08x}",
+                    bit=bit_x,
+                    resp_data=",".join(f"0x{d:08x}" for d in resp_data) or "none",
+                    resp_bit="none" if resp_bit is None else resp_bit,
+                )
             if bit_x == 1:
                 self.burned.append(spare)
                 self._set_golden()
