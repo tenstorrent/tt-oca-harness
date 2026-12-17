@@ -6,11 +6,13 @@ no_cpu / +skip_fuse_sense / +esrc_noise_force. A short
 health-test window plus stuck forced noise accumulates one failing
 window and trips ``ALERT_THRESHOLD``. Proves ``MAIN_SM_STATUS.ALERT``,
 ``INTR_STATUS.PERSISTENT_FAILURE``, and ``sep_internal_interrupts[15]``
-(PIC source 16), then leaves AlertHang and W1C-clears both bits to 0.
+(PIC source 16), then leaves AlertHang, requires all three still at 1, and
+W1C-clears both bits, which takes the bits and PIC source 16 to 0.
 Health-test quality stays out of scope.
 
 The same trip also reads the alert bookkeeping: ANY_FAIL_COUNT is denominated in
-failing windows, ALERT_FAIL_COUNTS attributes the trip to the repetition lane,
+failing windows, REPCNT_TOTAL_FAILS and ALERT_FAIL_COUNTS.REPCNT_FAIL_COUNT
+attribute the trip to the repetition lane,
 HEALTH_TEST_STATUS and every per-generator status byte latch bit 0
 (repetition; every lane is held at 0), and MAIN_SM_STATUS.ERR must stay 0
 so PERSISTENT_FAILURE is attributable to AlertHang rather than to a counter or
@@ -341,6 +343,12 @@ class sep_esrc_alert_delivery_test(sep_base_test):
             f"with stuck noise and REPETITION_LIMIT=5; the trip was not attributed to the "
             f"repetition test (totals={totals})"
         )
+        assert alert_counts["REPCNT"] > 0, (
+            f"CHK-FAIL-ATTRIB FAIL: ALERT_FAIL_COUNTS.REPCNT_FAIL_COUNT="
+            f"{alert_counts['REPCNT']} at the trip with stuck noise and REPETITION_LIMIT=5; "
+            f"the alert sequence was not attributed to the repetition test "
+            f"(alert counters {alert_counts})"
+        )
         for lane, alert_count in alert_counts.items():
             assert totals[lane] >= alert_count, (
                 f"CHK-FAIL-ATTRIB FAIL: {lane}_TOTAL_FAILS={totals[lane]} below "
@@ -394,9 +402,10 @@ class sep_esrc_alert_delivery_test(sep_base_test):
         await self._check_field(esrc, "CTRL-MODULE-OFF", ESRC_CTRL, "CTRL", "MODULE_ENABLE", 0)
         sm_before_w1c = await esrc.read_main_sm()
         st_before_w1c = await esrc.read_intr()
-        assert (sm_before_w1c & ALERT_MASK) and (st_before_w1c & PF_MASK), (
-            f"CHK-W1C FAIL: MODULE_ENABLE=0 already cleared ALERT/PF "
-            f"(sm=0x{sm_before_w1c:08x} st=0x{st_before_w1c:08x}); "
+        irq_before_w1c = self._irq_bit()
+        assert (sm_before_w1c & ALERT_MASK) and (st_before_w1c & PF_MASK) and irq_before_w1c, (
+            f"CHK-W1C FAIL: MODULE_ENABLE=0 already cleared ALERT/PF/PIC source 16 "
+            f"(sm=0x{sm_before_w1c:08x} st=0x{st_before_w1c:08x} irq={irq_before_w1c}); "
             "the W1C write would have been a no-op"
         )
         await esrc.w1c_alert()
@@ -409,7 +418,8 @@ class sep_esrc_alert_delivery_test(sep_base_test):
         )
         assert irq == 0, "CHK-W1C FAIL: PIC source 16 still asserted"
         self.logger.info(
-            "CHK-W1C PASS: ALERT and PERSISTENT_FAILURE read back 0; sep_internal_interrupts[%d]=0",
+            "CHK-W1C PASS: ALERT, PERSISTENT_FAILURE and sep_internal_interrupts[%d] read 1 "
+            "after MODULE_ENABLE=0 and 0 after the W1C",
             IRQ_AGG_IDX,
         )
 

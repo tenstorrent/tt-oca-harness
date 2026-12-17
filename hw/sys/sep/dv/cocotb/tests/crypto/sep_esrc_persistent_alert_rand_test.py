@@ -76,10 +76,12 @@ Checkers:
                   W + W/8 words after the break words.
   CHK-PF-HANG-WRAP  every trip ended by a TRNG reset: before the reset, two
                   clean window wraps (``esrc_window_wrap_o``) in AlertHang, then
-                  MAIN_SM_STATUS.ALERT reads 1: AlertHang lasts until a reset or
-                  a MODULE_ENABLE clear and ALERT is sticky until a write of one
-                  (architecture.adoc:137). Control: ALERT read 1 before the
-                  wraps and both wraps came within one window of words each.
+                  BUSY = 0 and a drain: LEVEL stays 0 and ``esrc_compress_vld_o``
+                  is silent for H = t_ref. AlertHang halts the output until a
+                  reset or a MODULE_ENABLE clear (architecture.adoc:137); ALERT
+                  is sticky, so it is logged on the line, not graded. Control:
+                  ALERT read 1 before the wraps and both wraps came within one
+                  window of words each; CTRL-PF-STREAM.
   OBS-PF-HANG-COUNTS  the same leg: MAIN_SM_STATUS.ALERT_CNTR_CLR_OK,
                   ALERT_FAIL_COUNTS and ANY_FAIL_COUNT before and after the
                   wraps. Logged, not graded: entropy_source.rdl:660 says a passing
@@ -1507,7 +1509,7 @@ class sep_esrc_persistent_alert_rand_test(sep_base_test):
                 if kind == "E":
                     res = await self._trip_e(thr, win, hold)
                 else:
-                    res = await self._trip_r(thr, win)
+                    res = await self._trip_r(thr, win, hold)
             except TrialTimeout as exc:
                 close_graded_window(self.logger)
                 res = self._trip_start_timeout(thr, kind, exc)
@@ -1573,6 +1575,23 @@ class sep_esrc_persistent_alert_rand_test(sep_base_test):
         )
         return {"alert": 0, "bound": exc.bound, "reason": reason}
 
+    async def _quiesce(self) -> tuple[bool, bool]:
+        """Wait for SHA256_STATUS.BUSY to read 0, popping meanwhile, then drain.
+
+        Returns (busy cleared within the latency bound, FIFO drained).
+        """
+        busy_clear = False
+        bound = self._latency_bound()
+        t0 = self._now()
+        while self._now() - t0 <= bound:
+            if (await self._rd(ESRC_SHA256_STATUS)) & M_BUSY == 0:
+                busy_clear = True
+                break
+            lvl = (await self._rd(ESRC_FIFO_STATUS)) & M_LEVEL
+            for _ in range(lvl):
+                await self._rd(ESRC_FIFO_RDATA)
+        return busy_clear, await self._drain()
+
     async def _trip_e(self, thr: int, win: int, hold: int | None) -> dict:
         """Trip ended by a MODULE_ENABLE cycle; grades HALT and RECOVER (enable_cycle)."""
         open_graded_window(TEST, self.logger)
@@ -1592,18 +1611,7 @@ class sep_esrc_persistent_alert_rand_test(sep_base_test):
             )
             return res
         # Halt leg: BUSY to 0 (popping meanwhile), drain, hold H.
-        busy_clear = False
-        if hold is not None:
-            bound = self._latency_bound()
-            t0 = self._now()
-            while self._now() - t0 <= bound:
-                if (await self._rd(ESRC_SHA256_STATUS)) & M_BUSY == 0:
-                    busy_clear = True
-                    break
-                lvl = (await self._rd(ESRC_FIFO_STATUS)) & M_LEVEL
-                for _ in range(lvl):
-                    await self._rd(ESRC_FIFO_RDATA)
-        drained = await self._drain()
+        busy_clear, drained = await self._quiesce() if hold is not None else (False, False)
         if hold is None or not busy_clear or not drained:
             self._fail(
                 "PF-HALT",
@@ -1665,13 +1673,17 @@ class sep_esrc_persistent_alert_rand_test(sep_base_test):
         )
         return res
 
-    async def _hang_wrap(self, thr: int, win: int) -> None:
-        """CHK-PF-HANG-WRAP: clean windows wrap in AlertHang and ALERT stays 1.
+    async def _hang_wrap(self, thr: int, win: int, hold: int | None) -> None:
+        """CHK-PF-HANG-WRAP: clean windows wrap in AlertHang and the output stays halted.
 
-        AlertHang lasts until a reset or a MODULE_ENABLE clear, and ALERT is sticky
-        until a write of one or the reset (architecture.adoc:137). The leaf waits
-        for HANG_WRAPS wraps of ``esrc_window_wrap_o`` with clean noise, then reads
-        MAIN_SM_STATUS. ALERT_CNTR_CLR_OK,
+        AlertHang lasts until a reset or a MODULE_ENABLE clear (architecture.adoc:137).
+        The leaf waits for HANG_WRAPS wraps of ``esrc_window_wrap_o`` with clean
+        noise, waits for SHA256_STATUS.BUSY to read 0 and drains the FIFO, then holds
+        for ``hold`` (t_ref): FIFO_STATUS.LEVEL stays 0 and ``esrc_compress_vld_o``
+        stays silent. A DUT that leaves AlertHang at the first clean wrap passes the
+        boot gate at the second and restarts the output in the hold. ALERT is sticky until a
+        write of one or the reset, so it reads 1 either way and is logged on the line,
+        not graded. ALERT_CNTR_CLR_OK,
         ALERT_FAIL_COUNTS and ANY_FAIL_COUNT before and after the wraps are
         OBS-PF-HANG-COUNTS: no text states their value in AlertHang.
         """
@@ -1692,6 +1704,10 @@ class sep_esrc_persistent_alert_rand_test(sep_base_test):
         st1 = await self._rd(ESRC_INTR_STATUS)
         afc1 = await self._rd(ESRC_ALERT_FAIL_COUNTS)
         any1 = (await self._rd(ESRC_ALERT_SUMMARY_FAIL_COUNTS)) & M_ANY
+        busy_clear, drained = await self._quiesce() if hold is not None else (False, False)
+        level_max = vld = None
+        if busy_clear and drained:
+            level_max, vld = await self._hold(hold)
         self.chk.ctrl(
             "PF-HANG-WRAP",
             sm0 & M_ALERT != 0 and wraps == HANG_WRAPS,
@@ -1703,11 +1719,16 @@ class sep_esrc_persistent_alert_rand_test(sep_base_test):
         )
         self.chk.ok(
             "PF-HANG-WRAP",
-            sm1 & M_ALERT != 0,
+            level_max == 0 and vld == 0,
             thr=thr,
             win=win,
+            sha_busy_clear=int(busy_clear),
+            drained=int(drained),
+            level_max="na" if level_max is None else level_max,
+            stream_vld="na" if vld is None else vld,
+            hold_clk="na" if hold is None else hold,
+            ctrl_stream_vld=self.t_ref_strobes,
             alert=int(sm1 & M_ALERT != 0),
-            expect_alert=1,
             pf=int(st1 & M_PF != 0),
             wraps=wraps,
         )
@@ -1722,7 +1743,7 @@ class sep_esrc_persistent_alert_rand_test(sep_base_test):
             any_fail_after=any1,
         )
 
-    async def _trip_r(self, thr: int, win: int) -> dict:
+    async def _trip_r(self, thr: int, win: int, hold: int | None) -> dict:
         """Trip ended by a TRNG reset; grades RECOVER (trng_reset)."""
         open_graded_window(TEST, self.logger)
         res = await self._trip(thr, win)
@@ -1747,7 +1768,7 @@ class sep_esrc_persistent_alert_rand_test(sep_base_test):
         # No CTRL write from here to the grade: MODULE_ENABLE keeps its reset value 1
         # (entropy_source.adoc:112), so only the reset can end AlertHang. The live
         # start writes the clean limits of the reset window and no CTRL.
-        await self._hang_wrap(thr, win)
+        await self._hang_wrap(thr, win, hold)
         mark = await self._trng_reset()
         alert_r = (await self._rd(ESRC_MAIN_SM_STATUS)) & M_ALERT != 0
         pf_r = (await self._rd(ESRC_INTR_STATUS)) & M_PF != 0
