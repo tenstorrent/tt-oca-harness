@@ -35,10 +35,10 @@ Checks:
                         ``A1`` up to the cold reset.
   CTRL-DBG-CLOSED     : from the cold reset assertion to the first retirement
                         after it, ``dbg_disable_stap_sep_o`` reads 1 on every
-                        sample, ``jtag_trst_n_i`` reads 1 on every sample and
-                        ``jtag_tck_i`` shows no rising edge; the window has
-                        one sample per ``clk_i`` edge; fuse-sense done
-                        falls and reads 1 again. The window ends at that
+                        sample, ``jtag_trst_n_i`` reads 1 on every sample,
+                        ``jtag_tck_i`` reads 0 or 1 on every sample and shows
+                        no rising edge; the window has one sample per ``clk_i``
+                        edge; fuse-sense done falls and reads 1 again. The window ends at that
                         retirement: the ROM code that runs after it sets both
                         demotions again, which opens SEP debug.
   CTRL-TDR-CLEARED    : after that marker ``dbg_disable_stap_sep_o`` reads 0
@@ -48,8 +48,9 @@ Checks:
                         boot ROM base and the marker is ``M_ROM``. From the
                         release of the CPU reset of CTRL-TDR-ARM to that
                         retirement ``jtag_trst_n_i`` reads 1 on every sample
-                        and ``jtag_tck_i`` shows no rising edge, with one
-                        sample per ``clk_i`` edge. So no TAP reset by TRST or
+                        and ``jtag_tck_i`` reads 0 or 1 on every sample and
+                        shows no rising edge, with one sample per ``clk_i``
+                        edge. So no TAP reset by TRST or
                         Test-Logic-Reset cleared the TDR, and a DUT whose cold
                         reset keeps ``A1`` starts at ``A1`` here.
   CHK-RSTVEC-DBG-CLOSED: after that cold reset the first fetch covers the boot
@@ -134,6 +135,7 @@ class _ClosedWatch:
         self.dis_not1 = 0
         self.trst_not1 = 0
         self.tck_rises = 0
+        self.tck_not01 = 0
         self.tck_prev = None
         self.done = False
 
@@ -147,6 +149,7 @@ class _PinWatch:
         self.samples = 0
         self.trst_not1 = 0
         self.tck_rises = 0
+        self.tck_not01 = 0
         self.tck_prev = None
         self.done = False
 
@@ -174,6 +177,7 @@ class sep_cpu_rstvec_dbg_closed_test(sep_cpu_reset_entry_test):
             cw.dis_not1 += self._dis() != 1
             cw.trst_not1 += self._rd_or_none(dut.jtag_trst_n_i) != 1
             tck = self._rd_or_none(dut.jtag_tck_i)
+            cw.tck_not01 += tck not in (0, 1)
             if cw.tck_prev == 0 and tck == 1:
                 cw.tck_rises += 1
             cw.tck_prev = tck
@@ -189,6 +193,7 @@ class sep_cpu_rstvec_dbg_closed_test(sep_cpu_reset_entry_test):
             pw.samples += 1
             pw.trst_not1 += self._rd_or_none(dut.jtag_trst_n_i) != 1
             tck = self._rd_or_none(dut.jtag_tck_i)
+            pw.tck_not01 += tck not in (0, 1)
             if pw.tck_prev == 0 and tck == 1:
                 pw.tck_rises += 1
             pw.tck_prev = tck
@@ -326,10 +331,11 @@ class sep_cpu_rstvec_dbg_closed_test(sep_cpu_reset_entry_test):
             and self._fetch_covers(ep, self.a1)
             and pw.trst_not1 == 0
             and pw.tck_rises == 0
+            and pw.tck_not01 == 0
         )
         self.logger.info(
             "%s: vector=0x%08x kind=%s %s first_pc=0x%08x marker=%s dbg_disable_stap_sep_o=%s "
-            "dbg_disable_stap_sep_o_at_release=%s jtag_trst_n_not1=%d tck_rises=%d",
+            "dbg_disable_stap_sep_o_at_release=%s jtag_trst_n_not1=%d tck_rises=%d tck_not01=%d",
             "CTRL-TDR-HELD" if held else "CTRL-MISSING TDR-HELD",
             self.a1,
             ep.kind,
@@ -340,6 +346,7 @@ class sep_cpu_rstvec_dbg_closed_test(sep_cpu_reset_entry_test):
             ep.dis_at_rise,
             pw.trst_not1,
             pw.tck_rises,
+            pw.tck_not01,
         )
         if not held:
             raise AssertionError("the TDR did not hold A1 at a CPU reset before the cold reset")
@@ -368,13 +375,14 @@ class sep_cpu_rstvec_dbg_closed_test(sep_cpu_reset_entry_test):
             and cw.dis_not1 == 0
             and cw.trst_not1 == 0
             and cw.tck_rises == 0
+            and cw.tck_not01 == 0
             and ep.sense_low > 0
             and self._rd_or_none(dut.sep_fuse_sense_done_o) == 1
         )
         self.logger.info(
             "%s: kind=%s start_clk=%d first_retire_clk=%s window_end_clk=%s samples=%d "
             "dbg_disable_stap_sep_o_not1=%d jtag_trst_n_not1=%d "
-            "tck_rises=%d sense_done_low=%d sense_done_after=%s",
+            "tck_rises=%d tck_not01=%d sense_done_low=%d sense_done_after=%s",
             "CTRL-DBG-CLOSED" if closed else "CTRL-MISSING DBG-CLOSED",
             ep.kind,
             ep.start_clk,
@@ -384,6 +392,7 @@ class sep_cpu_rstvec_dbg_closed_test(sep_cpu_reset_entry_test):
             cw.dis_not1,
             cw.trst_not1,
             cw.tck_rises,
+            cw.tck_not01,
             ep.sense_low,
             self._rd_or_none(dut.sep_fuse_sense_done_o),
         )
@@ -409,11 +418,12 @@ class sep_cpu_rstvec_dbg_closed_test(sep_cpu_reset_entry_test):
                 and -1 <= pw.samples - pin_clks <= 0
                 and pw.trst_not1 == 0
                 and pw.tck_rises == 0
+                and pw.tck_not01 == 0
             )
             self.logger.info(
                 "%s: tdr_written=0x%08x kind=%s %s first_pc=0x%08x marker=%s "
                 "dbg_disable_stap_sep_o=%s dbg_disable_stap_sep_o_at_release=%s pin_samples=%d "
-                "pin_clks=%d jtag_trst_n_not1=%d tck_rises=%d",
+                "pin_clks=%d jtag_trst_n_not1=%d tck_rises=%d tck_not01=%d",
                 "CTRL-TDR-CLEARED" if cleared else "CTRL-MISSING TDR-CLEARED",
                 self.a1,
                 ep.kind,
@@ -426,6 +436,7 @@ class sep_cpu_rstvec_dbg_closed_test(sep_cpu_reset_entry_test):
                 pin_clks,
                 pw.trst_not1,
                 pw.tck_rises,
+                pw.tck_not01,
             )
             ep, pc, marker = ep_c, pc_c, marker_c
         pw.done = True
