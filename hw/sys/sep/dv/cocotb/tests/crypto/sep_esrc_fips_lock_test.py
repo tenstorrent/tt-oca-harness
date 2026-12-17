@@ -55,7 +55,11 @@ then opens, the sweep runs again, and the window stays open through
 CHK-OBS-POST-UNLOCK; the first FAIL closes it. So the threshold bin samples only
 on stimulus whose check already passed.
 
-Scope: one field per locked class, not every swwel bit.
+Scope: CHK-POST-LOCK walks every field the RDL marks swwel except the declared
+exclusions of ``seq_lib/sep_esrc_fips_lock_seq.py``: ``CTRL.MODULE_ENABLE`` and the
+two single-bit observe-tap enables ``BIW_OBS_CTRL.RAW_ENABLE`` and
+``NOISE_OBS_CTRL.RAW_ENABLE``, which CHK-OBS-PRE-LOCK and CHK-OBS-ENABLE-LOCKED
+grade.
 `sep_esrc_alert_delivery_test` covers alert delivery.
 """
 
