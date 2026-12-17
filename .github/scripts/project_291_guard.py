@@ -29,8 +29,11 @@ the grep guard before this one.
 How the files are read: Ruby's YAML library (Psych), which is part of Ruby on the
 GitHub-hosted Ubuntu runner, turns each file into JSON. Python has no YAML library on
 the runner by default. Nothing is installed. A file that cannot be read counts as a
-finding (fail closed), and so does a file with more than one YAML document or with a key
-twice in one mapping (the YAML reader would keep only one of them).
+finding (fail closed). So does a file with a form that could hide a grant from this
+check: more than one YAML document; a key twice in one mapping; a mapping key that is not
+plain text (for example an alias `*k`); the merge key `<<`; or a key that differs only in
+letter case from `on`, `jobs`, `permissions` or `id-token`. None of the workflow files
+uses these forms.
 
 Exit codes: 0 pass; 1 a finding (the sweep must not run).
 """
@@ -64,23 +67,28 @@ RUBY_TO_JSON = r"""
 require "json"
 require "yaml"
 require "date"
-# The first key that is twice in one mapping, or nil. safe_load would keep the last one
-# silently.
-def duplicate_key(node)
+# The first form that could hide a grant from the check, or nil. safe_load would keep the
+# last of two equal keys, resolve an alias key and apply a merge key silently.
+WATCHED = %w[on jobs permissions id-token]
+def key_problem(node)
   if node.is_a?(Psych::Nodes::Mapping)
     seen = {}
     node.children.each_slice(2) do |key, value|
-      if key.is_a?(Psych::Nodes::Scalar)
-        return key.value if seen.key?(key.value)
-        seen[key.value] = true
+      return "a mapping key that is not plain text" unless key.is_a?(Psych::Nodes::Scalar)
+      text = key.value
+      return "the merge key <<" if text == "<<"
+      if WATCHED.include?(text.downcase) && !WATCHED.include?(text)
+        return "a key that differs only in letter case from #{text.downcase}"
       end
-      found = duplicate_key(key) || duplicate_key(value)
+      return "a key is twice in one mapping" if seen.key?(text)
+      seen[text] = true
+      found = key_problem(value)
       return found if found
     end
     return nil
   end
   (node.children || []).each do |child|
-    found = duplicate_key(child)
+    found = key_problem(child)
     return found if found
   end
   nil
@@ -93,8 +101,8 @@ ARGV.each do |path|
     stream = Psych.parse_stream(text)
     if stream.children.size != 1
       out[path] = { "error" => "not exactly one YAML document" }
-    elsif duplicate_key(stream)
-      out[path] = { "error" => "a key is twice in one mapping" }
+    elsif (problem = key_problem(stream))
+      out[path] = { "error" => problem }
     else
       doc = YAML.safe_load(text, permitted_classes: [Date, Time, Symbol], aliases: true)
       out[path] = { "ok" => doc }

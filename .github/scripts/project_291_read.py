@@ -13,8 +13,8 @@ What it reads, with a read-only token:
   events "removed from a project".
 
 What it passes on: by default ONLY open issues and open pull requests of this
-repository (tenstorrent/tt-oca-harness). Items of other repositories are counted and
-never passed on. The one switch that widens this is PASS_ON_ALL_BOARD_ITEMS below.
+repository (tenstorrent/tt-oca-harness). Items of other repositories are never passed
+on, and the log shows no count of them. The one switch that widens this is PASS_ON_ALL_BOARD_ITEMS below.
 The text holds numbers, the item type and board field values only: no title, no body,
 no login, no repository name, no URL.
 

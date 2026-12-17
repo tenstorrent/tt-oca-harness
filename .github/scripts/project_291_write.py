@@ -27,7 +27,9 @@ What --apply does, on Project 291 only (fixed in project_291_board.py):
 - each number is read from this repository (by repository node id). A number that is not
   an OPEN issue or pull request of this repository is skipped, also an issue that was
   moved to another repository;
-- an item whose "Curation state" on the board is "Locked" now is skipped;
+- an item whose "Curation state" on the board is "Locked" now is skipped. When the board
+  has no field "Curation state" with the option "Locked" (for example after a rename),
+  the run stops before any write (exit 7);
 - an item that is not on the board is added, unless its timeline shows that a person
   removed it from Project 291, or it is on the board as archived;
 - a field is set only when it is EMPTY on the board now (the item is read again right
@@ -468,11 +470,24 @@ def write(client, query: str, variables: dict) -> tuple[dict | None, str | None]
 # ---------------------------------------------------------------------------
 
 
+LOCK_MISSING = (
+    'the board has no single-select field "Curation state" with the option "Locked", so a'
+    " Locked item cannot be seen. No write was made. Tell OSPO (open an OSPO ticket)."
+)
+
+
+def check_lock_field(catalog: dict[str, dict]) -> None:
+    """Fail closed: without the Locked option on the board, no write at all."""
+    field = catalog.get(LOCK_FIELD)
+    if not field or not field["options"].get(LOCK_VALUE):
+        raise board.BoardStop(board.EXIT_BOARD, LOCK_MISSING)
+
+
 def locked(item: dict, catalog: dict[str, dict]) -> bool:
     """True when the board item has "Curation state" = "Locked" now."""
-    field = catalog.get(LOCK_FIELD)
-    option_id = field["options"].get(LOCK_VALUE) if field else None
-    return bool(option_id) and current_options(item).get(field["id"]) == option_id
+    check_lock_field(catalog)
+    field = catalog[LOCK_FIELD]
+    return current_options(item).get(field["id"]) == field["options"][LOCK_VALUE]
 
 
 COUNTERS = (
@@ -599,6 +614,8 @@ def run(client, changes: list[Change], taxonomy, out=print, sleep=None, now=None
 
     try:
         catalog = board.read_catalog(client, set(taxonomy)) if groups else {}
+        if groups:
+            check_lock_field(catalog)  # before any read of an item and any write
         for number, entries in groups.items():
             wanted = []
             for change in entries:

@@ -354,7 +354,10 @@ class RealYaml(unittest.TestCase):
             "on: push\nx-perm: &p\n  id-token: write\njobs:\n  a:\n    runs-on: x\n"
             "    permissions:\n      <<: *p\n      contents: read\n    steps: [{run: 'true'}]\n"
         )
-        self.assertTrue(any("job a holds" in f for f in self.check_texts({"other.yml": merge})))
+        # Any merge key is now refused, so it cannot hide or add a grant.
+        self.assertTrue(
+            any("the merge key <<" in f for f in self.check_texts({"other.yml": merge}))
+        )
         quoted = (
             "on: push\njobs:\n  a:\n    runs-on: x\n    permissions:\n      'id-token': \"write\"\n"
         )
@@ -377,6 +380,52 @@ class RealYaml(unittest.TestCase):
         self.assertTrue(any("a key is twice" in f for f in findings))
         flow = "on: push\njobs: {a: {runs-on: x, permissions: {id-token: write, id-token: none}}}\n"
         self.assertTrue(any("a key is twice" in f for f in self.check_texts({"o.yml": flow})))
+
+    def test_an_alias_key_is_a_finding(self):
+        # Without the check, the alias key replaces the grant: the job reads as contents: read.
+        probe = (
+            "on: push\nx: &k permissions\njobs:\n  a:\n    runs-on: x\n"
+            "    permissions: {id-token: write}\n    *k : {contents: read}\n    steps: []\n"
+        )
+        findings = self.check_texts({"other.yml": probe})
+        self.assertTrue(
+            any("a mapping key that is not plain text" in f for f in findings), findings
+        )
+
+    def test_a_merge_key_is_a_finding(self):
+        # Without the check, the merge wins: the job reads as contents: read.
+        probe = (
+            "on: push\njobs:\n  a:\n    runs-on: x\n    permissions: {id-token: write}\n"
+            "    <<: {permissions: {contents: read}}\n    steps: []\n"
+        )
+        findings = self.check_texts({"other.yml": probe})
+        self.assertTrue(any("the merge key <<" in f for f in findings), findings)
+        top = "<<: {jobs: {}}\non: push\njobs:\n  a: {runs-on: x, steps: []}\n"
+        self.assertTrue(any("the merge key <<" in f for f in self.check_texts({"t.yml": top})))
+
+    def test_a_key_in_another_letter_case_is_a_finding(self):
+        texts = {
+            "p.yml": "on: push\njobs:\n  a: {runs-on: x, Permissions: {id-token: write}, steps: []}\n",
+            "i.yml": "on: push\njobs:\n  a: {runs-on: x, permissions: {ID-Token: write}, steps: []}\n",
+            "j.yml": "on: push\nJobs:\n  a: {runs-on: x, permissions: {id-token: write}, steps: []}\n",
+            "o.yml": "ON: push\njobs:\n  a: {runs-on: x, steps: []}\n",
+        }
+        findings = self.check_texts(texts)
+        for name, word in (("p", "permissions"), ("i", "id-token"), ("j", "jobs"), ("o", "on")):
+            self.assertTrue(
+                any(
+                    f.startswith(f"{name}.yml:") and f"letter case from {word}" in f
+                    for f in findings
+                ),
+                (name, findings),
+            )
+
+    def test_anchors_and_aliases_as_values_still_work(self):
+        text = (
+            "on: push\nx-perm: &p {contents: read}\njobs:\n  a:\n    runs-on: x\n"
+            "    permissions: *p\n    steps: [{run: 'true'}]\n"
+        )
+        self.assertEqual(self.check_texts({"other.yml": text}), [])
 
     def test_a_second_document_is_a_finding(self):
         two = (

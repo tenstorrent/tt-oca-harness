@@ -400,6 +400,25 @@ class RunTests(unittest.TestCase):
         self.assertEqual(summary(lines)["items_locked"], "1")
         self.assertEqual(client.names(), ["catalog", "resolve"])
 
+    def test_no_locked_option_on_the_board_stops_before_any_write(self):
+        for renamed in ("field", "option"):
+            client = FakeClient({5: target(5)})
+            fields = dict(FIELDS)
+            if renamed == "field":
+                fields["Curation status"] = fields.pop("Curation state")
+            else:
+                fields["Curation state"] = ("F_CS", ["Managed", "Needs review", "Frozen"])
+            with mock.patch.dict(FIELDS, fields, clear=True):
+                code, lines = run(
+                    client, changes({"number": 5, "field": "Workstream", "value": "RTL"})
+                )
+            self.assertEqual(code, board.EXIT_BOARD, renamed)
+            self.assertEqual(client.names(), ["catalog"], renamed)
+            self.assertIn(
+                'no single-select field "Curation state" with the option "Locked"', lines[0]
+            )
+            self.assertIn("writes=0", lines[-1])
+
     def test_locked_meanwhile_is_skipped(self):
         client = FakeClient({5: target(5, [board_item("IT5")])})
         client.items["IT5"] = board_item(
