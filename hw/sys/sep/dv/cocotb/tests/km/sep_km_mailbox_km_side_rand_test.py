@@ -105,6 +105,17 @@ Checkers:
                    reads 1 after the access, whatever the response mode, stays 1
                    after a write of 0 and reads 0 after a write of 1
                    (``km_mailbox_sep.rdl`` SEP_STATUS: "Sticky, write 1 to clear").
+  CHK-KMBOX-WSTRB  after a KM flush, four KM writes to KM_WRITE_DATA with only
+                   some byte strobes set (sb at +0 and +3, sh at +2 and +0:
+                   strobes 0x1, 0x8, 0xC, 0x3) each set KMCSR
+                   IRQ_STATUS.AXI_SLVERR, which a write of 1 then clears, and
+                   leave KM_STATUS equal to its read before them: no push and
+                   no sticky (``km_mailbox_km.rdl`` KM_WRITE_DATA: "a write
+                   with some strobes set pushes nothing and returns SLVERR").
+                   Its controls: KM_STATUS before the writes shows the
+                   outbound FIFO empty with no sticky (CTRL-KMBOX-WSTRB-PRE),
+                   and a following full-word write sets no AXI_SLVERR and
+                   raises outbound_depth to 1 (CTRL-KMBOX-WSTRB-PUSH).
   CHK-NONVAC       every control of the checks above was seen.
 
 Controls (CTRL lines; a missing one fails the leaf): the level bits move at
@@ -243,6 +254,7 @@ _REQUIRED = (
     "CHK-KMBOX-OVR-STS",
     "CHK-KMBOX-SEP-IRQ",
     "CHK-KMBOX-SEP-STICKY",
+    "CHK-KMBOX-WSTRB",
     "CHK-NONVAC",
 )
 
@@ -1380,7 +1392,8 @@ class sep_km_mailbox_km_side_rand_test(sep_base_test):
     # Step 16.
     async def _step_end(self) -> None:
         await self._wait((m.PH_END,), "the end of the script")
-        r = self._report(1)
+        r = self._report(16)
+        self._grade_wstrb(r)
         st = await self._sep_rd(KM_MBOX_STATUS)
         drained = 0
         while not m.fld(st, m.S_OUT_EMPTY) and drained < m.DEPTH:
@@ -1398,6 +1411,40 @@ class sep_km_mailbox_km_side_rand_test(sep_base_test):
             self.logger.info(
                 "LOG rsvd reg=%s bits=%s mask=%s", name, _h(bits), _h(~fields & m.WORD)
             )
+
+    def _grade_wstrb(self, r: list[int]) -> None:
+        pre = r[0]
+        self._ctrl(
+            "KMBOX-WSTRB-PRE",
+            m.fld(pre, m.ST_OUT_EMPTY) == 1
+            and m.fld(pre, m.ST_OUT_DEPTH) == 0
+            and (pre & m.ST_STICKY) == 0,
+            km_status=_h(pre),
+        )
+        legs = []
+        for i, strb in enumerate((0x1, 0x8, 0xC, 0x3)):
+            settle, st, cleared = r[1 + 3 * i : 4 + 3 * i]
+            legs.append(
+                (strb, bool(settle & m.CSR_SLVERR), st == pre, not (cleared & m.CSR_SLVERR))
+            )
+        self.chk.ok(
+            "KMBOX-WSTRB",
+            all(slv and same and clr for _, slv, same, clr in legs),
+            legs=[
+                f"strb=0x{s:x}:slverr={int(v)}:status_same={int(e)}:clr={int(c)}"
+                for s, v, e, c in legs
+            ],
+            km_status=_h(pre),
+        )
+        settle, st, cleared = r[13:16]
+        self._ctrl(
+            "KMBOX-WSTRB-PUSH",
+            not (settle & m.CSR_SLVERR)
+            and m.fld(st, m.ST_OUT_DEPTH) == 1
+            and not (cleared & m.CSR_SLVERR),
+            irq_status=_h(settle),
+            km_status=_h(st),
+        )
 
     def _grade_nonvac(self) -> None:
         self._ctrl(
