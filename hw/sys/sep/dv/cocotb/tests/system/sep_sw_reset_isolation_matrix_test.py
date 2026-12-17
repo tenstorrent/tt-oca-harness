@@ -139,7 +139,10 @@ Checkers (log shape ``CHK-<ID> PASS|FAIL: ...``):
                     in the isolated window. The TRNG pass also reads the
                     external TRNG window on every seed, graded the same way.
   CHK-ISO-PAIR      in each pair pass each victim isolates before its tap falls,
-                    and its tap rises only after its own write of 1.
+                    and its tap rises only after its own write of 1. In the
+                    second pair pass the second write waits until the first
+                    victim's tap has risen, and the second victim's tap still
+                    reads 0 at that point.
   CHK-ISO-ORDER     OTBN, AES, Key Manager: the tap falls at or after the cycle
                     all isolate-complete bits of D are high (HMAC, KMAC, Adams
                     Bridge and TRNG log ``CTRL-ISO-ORDER``).
@@ -232,7 +235,8 @@ Checkers (log shape ``CHK-<ID> PASS|FAIL: ...``):
                     returns the ``VERSION`` reset value and sets neither bit.
 
 Environment choices (logged): the release allowance of CHK-ISO-REL
-(``REL_ALLOW`` clocks), the TRNG RREADY hold after the request (``TRNG_HOLD``
+(``REL_ALLOW`` clocks in either direction; the specification says reset and
+isolation are released together and states no cycle bound), the TRNG RREADY hold after the request (``TRNG_HOLD``
 clocks) and the bound of every wait.
 
 Run mode: no_cpu (``lsu_stub_all_live``), ``+skip_fuse_sense``, with the Key
@@ -448,7 +452,11 @@ NEVER = {
 }
 
 # Environment choices, clk_i cycles.
-REL_ALLOW = 4  # isolate-complete fall against the ip_rst_n rise (CHK-ISO-REL)
+# Sampling tolerance between the isolate-complete fall and the ip_rst_n rise of a
+# domain (CHK-ISO-REL, CHK-ISO-PAIR). reset_controller.adoc says reset and
+# isolation are released together and states no cycle bound, so the environment
+# reads "together" as within this many clocks in either direction.
+REL_ALLOW = 4
 TAP_BOUND = 4_000
 DRAIN_BOUND = 4_000
 TRNG_HOLD = 64  # RREADY hold of the TRNG pass after its isolate request reads 1
@@ -511,6 +519,8 @@ class PassDraw:
     writes: list[tuple[int, int, int]]  # (size, addr, data)
     hold: int
     never: str
+    # The second release write waits until the first victim's tap has risen.
+    rel_held: bool = False
 
 
 class Plan:
@@ -569,6 +579,8 @@ class Plan:
             order = "fwd" if (i == 0) == first_fwd else "rev"
             gap = rng.randrange(0, 9)
             self.passes[f"pair{i}"] = self._pass_draw(rng, f"pair{i}", (a, b), order, gap)
+        self.passes["pair1"].rel_held = True
+        self.lines.append("DRAW legB pass=pair1 release=held")
         self.km_hold = rng.randrange(1, 201)
         self.lines.append(f"DRAW legB km hold={self.km_hold}")
         self.passes["trng"] = self._pass_draw(rng, "trng", ("trng",), "single", 0)
@@ -1187,6 +1199,7 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
         self.late_fail: list[str] = []
         self.post_reach: dict[str, int] = {"hmac": 0, "kmac": 0, "abr": 0}
         self.wr_okay: set[str] = set()  # domains whose probe write answered OKAY
+        self.rel_held_low: dict[str, int] = {}  # held pair: second tap at first rise
         self.pd = SepResetProbeDriver(self)
         self.axi = self.env.axi_agent.driver.axi
         self.hold = SepAxiReadyHold(self, "s_axi")
@@ -1714,7 +1727,14 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
         # each victim is graded against its own write, also at a gap of 0 or 1.
         rel_base = len(view.beats("aw", (SW_ID,)))
         for i, v in enumerate(rel_order):
-            if i:
+            if i and pd.rel_held:
+                # The first victim releases on its own write, and the second
+                # victim's tap still reads 0 at that point: its field is still 0.
+                first = rel_order[0]
+                await rel_evs[0].wait()
+                await self._wait_ip(IPRST[first], 1, f"pass={pd.name} {first} release")
+                self.rel_held_low[pd.name] = self._ip(IPRST[v])
+            elif i:
                 await self._cycles(pd.gap)
             self.sw |= 1 << IPRST[v]
             rel_marks.append((v, rel_base + i))
@@ -2169,6 +2189,8 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
                 for v in pd.victims
             )
             probe_ok = all(ok for v in pd.victims for ok, _ in post_ok[v])
+            held_low = self.rel_held_low.get(pd.name)
+            held_ok = not pd.rel_held or held_low == 0
             self.logger.info(
                 "INFO-ISO-PAIR-ORDER: victims=%s falls=%s rises=%s",
                 ",".join(pd.victims),
@@ -2177,9 +2199,14 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
             )
             self._chk(
                 "CHK-ISO-PAIR",
-                both_iso and both_rel and probe_ok and win["sibling_ok"],
+                both_iso and both_rel and held_ok and probe_ok and win["sibling_ok"],
                 f"victims={','.join(pd.victims)} both_isolated={int(both_iso)} "
-                f"both_released={int(both_rel)} write_order={pd.order} gap={pd.gap} "
+                f"both_released={int(both_rel)} write_order={pd.order} "
+                + (
+                    f"release=held second_low_at_first_rise={held_low} "
+                    if pd.rel_held
+                    else f"gap={pd.gap} "
+                )
                 + " ".join(
                     f"{v}:host_iso={host_hi[v]},fall={fall[v]},rel_aw={rel[v][0]},"
                     f"rise={rel[v][1]},ack_fall={rel[v][2]}"
