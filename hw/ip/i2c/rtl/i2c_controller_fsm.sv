@@ -124,7 +124,8 @@ module i2c_controller_fsm
   logic ctrl_symbol_failed;  // If SCL pulls low before the controller can issue Start/Stop
   logic rx_fifo_full_hold;
 
-  assign rx_fifo_full_hold = host_enable_i && !rx_fifo_wready_i && !rx_fifo_full_drop_en_i;
+  assign rx_fifo_full_hold = host_enable_i && !read_nack_on_disable_q && !rx_fifo_wready_i &&
+                             !rx_fifo_full_drop_en_i;
 
   // Clock counter implementation
   typedef enum logic [3:0] {
@@ -374,12 +375,18 @@ module i2c_controller_fsm
 
   assign state_debug_o = state_q;
 
-  // Host-Mode was disabled when the read byte on the bus reached its (N)ACK.
+  // The read byte on the bus is NACKed and followed by a STOP because Host-Mode was disabled.
+  // Held until the transaction ends: setting host_enable_i again must not turn that NACK into an
+  // ACK, and the byte started from IDLE or POP_FMT_FIFO did not reload byte_index.
   always_ff @(posedge clk_i or negedge rst_ni) begin
     if (~rst_ni) begin
       read_nack_on_disable_q <= 1'b0;
+    end else if (!trans_started) begin
+      read_nack_on_disable_q <= 1'b0;
+    end else if (state_q inside {IDLE, POP_FMT_FIFO} && state_d == READ_CLOCK_LOW) begin
+      read_nack_on_disable_q <= 1'b1;
     end else if (state_q == READ_HOLD_BIT && state_d == HOST_CLOCK_LOW_ACK) begin
-      read_nack_on_disable_q <= !host_enable_i;
+      read_nack_on_disable_q <= read_nack_on_disable_q || !host_enable_i;
     end
   end
 

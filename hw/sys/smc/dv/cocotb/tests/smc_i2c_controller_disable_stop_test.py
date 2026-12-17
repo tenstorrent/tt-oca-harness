@@ -5,7 +5,9 @@
 Once parked with the format FIFO spent, once halted on the NACK of an address
 nobody answers, and at each point of a transfer "Clearing CTRL.ENABLEHOST" in
 `hw/ip/i2c/doc/index.adoc` covers: inside a written or read byte, after a NACK,
-parked with the target transmitting, and before a START or repeated START.
+parked with the target transmitting, and before a START or repeated START. The
+read-address clears run again with the enable set back inside the byte the
+target then sends, which the controller must still NACK before its STOP.
 """
 
 from __future__ import annotations
@@ -30,10 +32,11 @@ class smc_i2c_controller_disable_stop_test(smc_base_test):
         "CHK-I2C-CTRL-DISABLE-STOP-PRE-START",
         "CHK-I2C-CTRL-DISABLE-STOP-RCONT-READ",
         "CHK-I2C-CTRL-DISABLE-STOP-READ-ADDR",
+        "CHK-I2C-CTRL-DISABLE-STOP-READ-REENABLE",
         "CHK-I2C-CTRL-DISABLE-STOP-RESTART",
         "CHK-I2C-CTRL-DISABLE-STOP-STOP-ENTRY",
     )
-    min_evidence = 10
+    min_evidence = 11
 
     auto_protocol_vip = False
 

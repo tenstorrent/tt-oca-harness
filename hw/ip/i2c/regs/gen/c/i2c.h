@@ -576,8 +576,9 @@ typedef union {
 // ends with a STOP the controller drives, which raises `INTR_STATE.CMD_COMPLETE`:
 // the byte in progress and its acknowledge complete, a read byte is NACKed, and a
 // START or repeated START not yet begun is not issued. `STATUS.HOSTIDLE` returns
-// to `1` after the STOP. Then write `FIFO_CTRL.FMTRST` and `FIFO_CTRL.RXRST` and
-// clear `CONTROLLER_EVENTS` before setting `ENABLEHOST` again.
+// to `1` after the STOP. Keep `ENABLEHOST` at `0` until `STATUS.HOSTIDLE` reads
+// `1`, then write `FIFO_CTRL.FMTRST` and `FIFO_CTRL.RXRST` and clear
+// `CONTROLLER_EVENTS` before setting it again.
 #define I2C__CTRL__ENABLEHOST_bm 0x1
 #define I2C__CTRL__ENABLEHOST_bp 0
 #define I2C__CTRL__ENABLEHOST_bw 1
@@ -700,8 +701,9 @@ typedef union {
         // ends with a STOP the controller drives, which raises `INTR_STATE.CMD_COMPLETE`:
         // the byte in progress and its acknowledge complete, a read byte is NACKed, and a
         // START or repeated START not yet begun is not issued. `STATUS.HOSTIDLE` returns
-        // to `1` after the STOP. Then write `FIFO_CTRL.FMTRST` and `FIFO_CTRL.RXRST` and
-        // clear `CONTROLLER_EVENTS` before setting `ENABLEHOST` again.
+        // to `1` after the STOP. Keep `ENABLEHOST` at `0` until `STATUS.HOSTIDLE` reads
+        // `1`, then write `FIFO_CTRL.FMTRST` and `FIFO_CTRL.RXRST` and clear
+        // `CONTROLLER_EVENTS` before setting it again.
         uint32_t ENABLEHOST :1;
         // Global control: configures this device's operating mode.
         // * `ENABLEHOST = 1` and `ENABLETARGET = 0` — Controller Mode

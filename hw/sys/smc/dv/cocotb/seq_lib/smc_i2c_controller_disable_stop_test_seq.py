@@ -32,6 +32,7 @@ against "Clearing CTRL.ENABLEHOST" in `hw/ip/i2c/doc/index.adoc`: inside a
 written byte at three points, inside the entry that carries `FDATA.STOP`, just
 after a NACKed address, inside a read byte with and without `FDATA.RCONT`,
 inside a read address and parked after one with the target transmitting,
+both again with the enable set back inside the byte the target then sends,
 before the first START has begun, and before a repeated START has begun. Each
 clear is placed at a pad or register event: an SCL rise counted from the leg's
 START, the SCL fall after a counted rise, `CONTROLLER_EVENTS.NACK`,
@@ -414,6 +415,15 @@ class smc_i2c_controller_disable_stop_test_seq(SmcCsrSeq):
             f"{watch.rises}"
         )
 
+    async def _set_enable_at_rise(self, label: str, watch: _PadWatch, rise: int) -> None:
+        """Set `CTRL.ENABLEHOST` again while SCL rise `rise` is the last one on the pads."""
+        await self._wait_rise(label, watch, rise)
+        await self.csr_write(f"{label}_SET_ENABLE", I2C0_CTRL, I2C_CTRL_ENABLEHOST)
+        assert watch.rises == rise, (
+            f"{label}: placement missed: the set meant for SCL rise {rise} completed at rise "
+            f"{watch.rises}"
+        )
+
     async def _clear_cmd_complete(self, label: str) -> None:
         await self.csr_write(f"{label}_CMDC_CLR", I2C0_INTR_STATE, INTR_CMD_COMPLETE)
         intr = await self.csr_read(f"{label}_CMDC_CLEARED", I2C0_INTR_STATE)
@@ -635,45 +645,92 @@ class smc_i2c_controller_disable_stop_test_seq(SmcCsrSeq):
             "STOP, so the target released SDA and both pads read 1"
         )
 
-    async def _read_addr_leg(self) -> None:
-        """Clear inside a read address, or parked after it: one byte read, NACK, STOP."""
+    async def _read_addr_case(self, label: str, parked: bool, reenable: bool = False) -> None:
+        """Clear inside a read address, or parked after it: one byte read, NACK, STOP.
+
+        With `reenable`, `CTRL.ENABLEHOST` is set again inside that byte (rise 31),
+        before its acknowledge: the byte is still NACKed and the STOP still follows.
+        """
         assert self.slave is not None
-        for label in ("READ_ADDR_R24", "READ_ADDR_PARKED"):
-            self.slave.write_mem(LEG_OFFSET, READ_ADDR_BYTE)
-            starts, stops, read_acks = self.slave.starts, self.slave.stops, self.slave.read_acks
-            watch = await self._start_transfer(label, READ_SETUP_ENTRIES)
-            if label == "READ_ADDR_R24":
-                await self._wait_rise(label, watch, 20)
-                await self._clear_cmd_complete(label)
-                await self._clear_at_rise(label, watch, 24)
-            else:
-                await self._poll_status(label, I2C_STATUS_FMTEMPTY, "the format FIFO never drained")
-                await ClockCycles(cocotb.top.clk_smc_i, PARK_SETTLE_CYCLES)
-                status = await self.csr_read(f"{label}_PARKED_STATUS", I2C0_STATUS)
-                assert not status & I2C_STATUS_HOSTIDLE and watch.rises == 28, (
-                    f"{label}: placement missed: STATUS=0x{status:08x} after {watch.rises} SCL "
-                    f"rises; the controller parks after the read address acknowledge (rise 28)"
-                )
-                await self._clear_cmd_complete(label)
-                await self._clear_enable(label)
-            end = await self._leg_end(
-                label, watch, starts, stops, read_acks, idle_polls=STOP_WAIT_CYCLES // POLL_CYCLES
+        self.slave.write_mem(LEG_OFFSET, READ_ADDR_BYTE)
+        starts, stops, read_acks = self.slave.starts, self.slave.stops, self.slave.read_acks
+        watch = await self._start_transfer(label, READ_SETUP_ENTRIES)
+        if parked:
+            await self._poll_status(label, I2C_STATUS_FMTEMPTY, "the format FIFO never drained")
+            await ClockCycles(cocotb.top.clk_smc_i, PARK_SETTLE_CYCLES)
+            status = await self.csr_read(f"{label}_PARKED_STATUS", I2C0_STATUS)
+            assert not status & I2C_STATUS_HOSTIDLE and watch.rises == 28, (
+                f"{label}: placement missed: STATUS=0x{status:08x} after {watch.rises} SCL "
+                f"rises; the controller parks after the read address acknowledge (rise 28)"
             )
-            self._expect_stop(label, end, 38)
-            got = (end.target_read_acks, end.rx_data, end.fmt_level, end.events)
-            assert got == (0, READ_ADDR_BYTE, 0, 0), (
-                f"{label}: the target saw {end.target_read_acks} read bytes acknowledged, the RX "
-                f"FIFO holds {end.rx_data.hex()}, FMTLVL={end.fmt_level}, "
-                f"CONTROLLER_EVENTS=0x{end.events:08x}; the controller reads the byte the "
-                f"target is sending (0x{READ_ADDR_BYTE.hex()}), NACKs it and stores it"
-            )
-            await self._recover(label)
+            await self._clear_cmd_complete(label)
+            await self._clear_enable(label)
+        else:
+            await self._wait_rise(label, watch, 20)
+            await self._clear_cmd_complete(label)
+            await self._clear_at_rise(label, watch, 24)
+        if reenable:
+            await self._set_enable_at_rise(label, watch, 31)
+        end = await self._leg_end(
+            label, watch, starts, stops, read_acks, idle_polls=STOP_WAIT_CYCLES // POLL_CYCLES
+        )
+        self._expect_stop(label, end, 38)
+        got = (end.target_read_acks, end.rx_data, end.fmt_level, end.events)
+        assert got == (0, READ_ADDR_BYTE, 0, 0), (
+            f"{label}: the target saw {end.target_read_acks} read bytes acknowledged, the RX "
+            f"FIFO holds {end.rx_data.hex()}, FMTLVL={end.fmt_level}, "
+            f"CONTROLLER_EVENTS=0x{end.events:08x}; the controller reads the byte the "
+            f"target is sending (0x{READ_ADDR_BYTE.hex()}), NACKs it and stores it"
+        )
+        await self._recover(label)
+
+    async def _read_addr_leg(self) -> None:
+        for label, parked in (("READ_ADDR_R24", False), ("READ_ADDR_PARKED", True)):
+            await self._read_addr_case(label, parked)
         cocotb.log.info(
             "CHK-I2C-CTRL-DISABLE-STOP-READ-ADDR: CTRL.ENABLEHOST cleared inside an "
             "acknowledged read address, and with the controller parked after one, made it "
             "read the byte the target was sending, NACK it, store it in the RX FIFO and drive "
             "one STOP; STATUS.HOSTIDLE set within %d cycles",
             STOP_WAIT_CYCLES,
+        )
+
+    async def _one_byte_read(self, label: str) -> None:
+        """A complete one-byte read with a STOP, which ends on the last byte of its count."""
+        assert self.slave is not None
+        self.slave.write_mem(LEG_OFFSET, READ_ADDR_BYTE)
+        starts, stops, read_acks = self.slave.starts, self.slave.stops, self.slave.read_acks
+        watch = await self._start_transfer(
+            label, (*READ_SETUP_ENTRIES, _fdata(1, I2C_FDATA_READB | I2C_FDATA_STOP))
+        )
+        end = await self._leg_end(label, watch, starts, stops, read_acks)
+        got = (end.target_stops, end.target_read_acks, end.rx_data, end.fmt_level, end.events)
+        assert got == (1, 0, READ_ADDR_BYTE, 0, 0), (
+            f"{label}: (target STOPs, read bytes acknowledged, RX FIFO, FMTLVL, "
+            f"CONTROLLER_EVENTS) read {got}; a one-byte read NACKs its byte and stops"
+        )
+
+    async def _read_reenable_leg(self) -> None:
+        """Set the enable again inside the byte a cleared read address makes the controller NACK.
+
+        The controller reads that byte without loading a byte count from the format
+        FIFO, so each placement runs after a read cut short in the first of four
+        bytes and after a complete one-byte read, which leave different counts.
+        """
+        for before in ("MID_READ", "ONE_BYTE_READ"):
+            for placement, parked in (("R24", False), ("PARKED", True)):
+                label = f"READ_REENABLE_{before}_{placement}"
+                if before == "MID_READ":
+                    await self._read_leg(f"{label}_BEFORE", b"\xff\x80\xff\x80", 0, 4)
+                else:
+                    await self._one_byte_read(f"{label}_BEFORE")
+                await self._read_addr_case(label, parked, reenable=True)
+        cocotb.log.info(
+            "CHK-I2C-CTRL-DISABLE-STOP-READ-REENABLE: CTRL.ENABLEHOST cleared inside an "
+            "acknowledged read address, and parked after one, then set again inside the byte "
+            "the target was sending, after a four-byte read cut short and after a one-byte "
+            "read: the byte was still NACKed and stored, one STOP followed with "
+            "INTR_STATE.CMD_COMPLETE and FMTLVL 0, and STATUS.HOSTIDLE set"
         )
 
     async def _pre_start_leg(self) -> None:
@@ -778,5 +835,6 @@ class smc_i2c_controller_disable_stop_test_seq(SmcCsrSeq):
         await self._mid_read_leg()
         await self._rcont_read_leg()
         await self._read_addr_leg()
+        await self._read_reenable_leg()
         await self._pre_start_leg()
         await self._restart_leg()

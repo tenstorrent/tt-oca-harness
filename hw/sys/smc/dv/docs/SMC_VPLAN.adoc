@@ -52767,6 +52767,7 @@ draws nothing from the seed.
 ** As soon as `CONTROLLER_EVENTS.NACK` reads 1 for an absent address: one STOP, with the byte queued behind the address kept.
 ** Inside the first byte of a four-byte read, and of a read entry carrying `FDATA.RCONT`: that byte finishes, is NACKed and lands in the RX FIFO, the target's SDA is released, the STOP follows and the read entry stays.
 ** Inside an acknowledged read address, and parked after one, with the target sending: the controller reads one byte, NACKs it, stores it in the RX FIFO and drives the STOP within a bound.
+** The same two clears with `CTRL.ENABLEHOST` set again inside the byte the target then sends (SCL rise 31), each run after a four-byte read cut short in its first byte and after a complete one-byte read, because the controller reads that byte without loading a count from the format FIFO: the byte is still NACKed and stored, the STOP follows with `CMD_COMPLETE`, `FMTLVL` reads 0 and `HOSTIDLE` sets.
 ** In the setup of the first START, stretched by a long `TIMING2.TSU_STA`: no START and no edge on either pad, both entries stay, and no `CMD_COMPLETE`.
 ** With SCL low before a repeated START, stretched by a long `TIMING0.TLOW`: no repeated START, the read address is not sent as data, the STOP follows and both read entries stay.
 
@@ -52776,7 +52777,7 @@ draws nothing from the seed.
 . Bring up I2C0 as a host with the bench EEPROM target on the pads.
 . Queue a START and address and an offset byte with no STOP; wait for `STATUS.FMTEMPTY` and require SCL low and `STATUS.HOSTIDLE` clear. Clear `CTRL.ENABLEHOST` and require a STOP on the pads, `CMD_COMPLETE`, one STOP at the target, both pads released and an idle controller.
 . Error injection. Point: the controller's format FIFO. Kind: a START and an address no device on the bench bus answers, with an offset byte queued behind it. Expected response: `CONTROLLER_EVENTS.NACK` set with `STATUS.HOSTIDLE` clear, `STATUS.FMTEMPTY` clear, `INTR_STATE.CONTROLLER_HALT` set and SCL low. Clear `CTRL.ENABLEHOST` and require a STOP on the pads, `CMD_COMPLETE`, one STOP at the target and both pads released; clear the controller events and the FIFOs and require an idle controller.
-. For each mid-transfer leg above, re-enable the controller, load the target's memory, start the pad watcher, queue the entries, clear `CTRL.ENABLEHOST` at the leg's point, wait for `STATUS.HOSTIDLE`, require the leg's result, then reset the FIFOs and run a clean write.
+. For each mid-transfer leg above, re-enable the controller, load the target's memory, start the pad watcher, queue the entries, clear `CTRL.ENABLEHOST` at the leg's point (and set it again at the re-enable leg's point), wait for `STATUS.HOSTIDLE`, require the leg's result, then reset the FIFOs and run a clean write.
 
 *Checkers*:
 
@@ -52791,11 +52792,12 @@ draws nothing from the seed.
 |`CHK-I2C-CTRL-DISABLE-STOP-MID-READ` |Clearing the enable inside the first byte of a four-byte read let that byte finish, NACKed it and made one STOP with `CMD_COMPLETE`; the byte landed in the RX FIFO and the read entry stayed
 |`CHK-I2C-CTRL-DISABLE-STOP-RCONT-READ` |Clearing the enable inside the first byte of a read entry carrying `FDATA.RCONT` NACKed that byte anyway and made one STOP, so the target released SDA and both pads read 1
 |`CHK-I2C-CTRL-DISABLE-STOP-READ-ADDR` |Clearing the enable inside an acknowledged read address, and with the controller parked after one, made it read the byte the target was sending, NACK it, store it in the RX FIFO and make one STOP, with `HOSTIDLE` set within the bound
+|`CHK-I2C-CTRL-DISABLE-STOP-READ-REENABLE` |Setting the enable again inside the byte a cleared read address left the target sending, after a four-byte read cut short and after a one-byte read, did not stop the NACK: the byte was stored, one STOP with `CMD_COMPLETE` followed, `FMTLVL` read 0 and `HOSTIDLE` set
 |`CHK-I2C-CTRL-DISABLE-STOP-PRE-START` |Clearing the enable during the setup of the first START left both pads untouched, issued no START, kept both entries and raised no `CMD_COMPLETE`
 |`CHK-I2C-CTRL-DISABLE-STOP-RESTART` |Clearing the enable with SCL low before a repeated START issued no repeated START and sent no address as data; one STOP with `CMD_COMPLETE` followed and both read entries stayed
 |===
 
-*Pass Criteria*: all ten checkers hold after their compares and every sequence assert holds.
+*Pass Criteria*: all eleven checkers hold after their compares and every sequence assert holds.
 Enrolled in: `all`, `hosted`.
 
 *Scope limit*: Each point is placed on a pad edge or a register poll, so a clear that lands within

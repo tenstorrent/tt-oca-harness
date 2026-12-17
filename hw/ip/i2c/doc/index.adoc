@@ -152,7 +152,11 @@ of its own: once `CTRL.ENABLEHOST` and `CTRL.ENABLETARGET` are both clear,
 `CTRL.MULTI_CONTROLLER_MONITOR_EN` is set. It writes `FIFO_CTRL` only after
 that, since resetting the FMT FIFO earlier changes the byte being sent. It
 then writes `FIFO_CTRL.FMTRST` and `FIFO_CTRL.RXRST`, clears
-`CONTROLLER_EVENTS`, and sets `CTRL.ENABLEHOST` again.
+`CONTROLLER_EVENTS`, and sets `CTRL.ENABLEHOST` again. Setting it again
+before `STATUS.HOSTIDLE` reads 1 leaves the outcome to timing: a transfer
+that has not reached its STOP may carry on with the FMT FIFO entries as
+programmed, although a byte read beyond the read entries, only to NACK
+it, is still NACKed and followed by the STOP.
 
 A target that acts on a write only at its STOP, such as an EEPROM page
 write or an SMBus or PMBus write without PEC, acts on the bytes it received
