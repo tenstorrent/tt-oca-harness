@@ -173,6 +173,9 @@ Checkers:
                     Control (``CTRL-BANK-ERR-INJ``, one line per leg including
                     ``leg=read``): from the go to the done there is exactly one shim
                     response at the ``sep`` input; for the read leg it carries status 1.
+                    Control (``CTRL-PROG-BANK-ERR-RB-BIT``): bit f reads 1 at the direct
+                    read after the ``readback`` leg, so the bit stuck and only the
+                    read-back error can give status 1.
   CHK-AXPROT-WRITE  both SMN-inbound writes of ``EFUSE_PROGRAM_REQ_TIMEOUT`` get OKAY
                     and the CPU-LSU readback after each equals the written enable and
                     cycles. Control (``CTRL-AXPROT-PORT``): the AW handshakes at the
@@ -283,8 +286,9 @@ shadow golden only when the direct read shows it programmed.
 ``OBS-READ-BANK-ERR`` (``EFUSE_READ_INTERFACE_READ_DATA`` after the READ of word r with
 the bank error, and the staged word; the specification does not state the read data
 after a bank error).
-``INFO-PROG-BANK-ERR-BIT`` (bits e and f at the direct read after their legs; a bit
-that reads 1 enters the shadow golden).
+``INFO-PROG-BANK-ERR-BIT`` (bits e and f at the direct read after their legs; bit f
+is also graded by ``CTRL-PROG-BANK-ERR-RB-BIT``; a bit that reads 1 enters the shadow
+golden).
 ``OBS-SHIM-INIT-TIME`` (``EFUSE_PROGRAM_CTRL``, the READ result, their clocks and bit h,
 for the program and the READ issued after the large value is written to
 ``EFUSE_BANK_INIT_TIME``; no text states when a written init time takes effect or how it
@@ -2480,6 +2484,15 @@ class sep_efuse_shim_response_fault_test(sep_base_test):
                 word=f"0x{word_x:08x}",
                 bit=bit_x,
             )
+            if leg == "readback":
+                self._ctrl(
+                    "PROG-BANK-ERR-RB-BIT",
+                    bit_x == 1,
+                    seed=seed,
+                    bit_addr=spare["addr"],
+                    word=f"0x{word_x:08x}",
+                    bit=bit_x,
+                )
             if bit_x == 1:
                 self.burned.append(spare)
                 self._set_golden()
