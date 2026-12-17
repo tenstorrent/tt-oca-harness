@@ -232,8 +232,9 @@ reset while ``dbg_disable_o.stap_sep`` is 1, and the hold releases on the
 second ``jtag_tck_i`` rise after the level falls. In the first cold reset the
 leaf keeps ``ext_boot_seq_done_i`` low, so the CPU stays in reset while fuse
 sense runs, waits for ``dbg_disable_stap_sep_o`` to read 0 (a bounded wait that
-fails the leaf), gives two TMS-high TCK rises and then takes ``jtag_trst_ni``
-from 1 to 0: the power-on TAP reset. ``ext_boot_seq_done_i`` rises ``d``
+fails the leaf), gives two TMS-high TCK rises, which clock the TAP in reset and
+release the hold, and then takes ``jtag_trst_ni`` from 1 to 0: the power-on TAP
+reset. ``ext_boot_seq_done_i`` rises ``d``
 ``clk_i`` cycles after the TRST fall, so ``d`` is the delay from the TAP reset
 to the last term of the CPU reset release. TRST stays low through the first
 cold reset and rises after it with TCK, TMS and TDI idle, so the second and
@@ -1385,10 +1386,11 @@ class sep_cpu_reset_entry_test(sep_base_test):
         ``jtag_tck_i`` rise after it falls (``hw/sys/sep/rtl/sep.sv``, core debug
         TAP reset). Fuse sense and the debug level do not wait for
         ext_boot_seq_done_i; the CPU reset does. So the leaf waits for the level
-        to read 0 with the CPU reset still low, gives two TMS-high TCK rises and
-        then takes ``jtag_trst_ni`` from 1 to 0, a falling edge at the TAP reset
-        on two-state and four-state simulators. TRST stays low through the first
-        cold reset.
+        to read 0 with the CPU reset still low and gives two TMS-high TCK rises:
+        the TAP state, IR and TDR flops take their reset values on each TCK rise
+        with the TAP reset low, and the hold releases. It then takes
+        ``jtag_trst_ni`` from 1 to 0, which resets the TAP again through the
+        released hold. TRST stays low through the first cold reset.
         """
         dut = cocotb.top
         dis = cpu = None
