@@ -13,7 +13,7 @@ from functools import cached_property
 from pathlib import Path
 
 import pytest
-from sepvp import paths
+from sepvp import paths, smu_judges
 from sepvp.smu_harness import SmuBootConfig, SmuVpHarness
 from sepvp.smu_judges import (
     BL1_FW_ID,
@@ -26,9 +26,6 @@ from sepvp.smu_judges import (
     read_addresses,
     slot2_failed_after_release,
     slot2_staged,
-)
-from sepvp.smu_judges import (
-    smc_image as load_smc_image,
 )
 
 SMC_BL1_CONSOLE = ("SMC BL1", "SMC BL1 done")
@@ -54,11 +51,6 @@ def pytest_collection_modifyitems(config, items):
                 item.add_marker(skip)
 
 
-def _bl1_defines(header: str, prefix: str) -> dict[str, int]:
-    """A SEP BL1 header's ``<prefix>*`` values, keyed without the prefix."""
-    return header_defines(SEP_BL1_INCLUDE / header, prefix)
-
-
 def _require(path: Path, hint: str) -> Path:
     if not path.is_file():
         pytest.fail(f"{path} is missing; build it with `{hint}`")
@@ -75,11 +67,11 @@ class SmuBoot:
     @cached_property
     def status(self) -> dict[str, int]:
         """SEP BL1 status values, keyed without the ``SEP_BL1_`` prefix."""
-        return _bl1_defines("sep_bl1_status.h", "SEP_BL1_")
+        return header_defines(SEP_BL1_INCLUDE / "sep_bl1_status.h", "SEP_BL1_")
 
     @cached_property
     def detail(self) -> dict[str, int]:
-        return _bl1_defines("bl1_detail.h", "BL1_DETAIL_")
+        return header_defines(SEP_BL1_INCLUDE / "bl1_detail.h", "BL1_DETAIL_")
 
     @cached_property
     def addr(self) -> dict[str, int]:
@@ -91,8 +83,10 @@ class SmuBoot:
     def smc_image(self, name: str = "smu_bl1_image") -> SmcImage:
         """The SMC BL1 an image carries, read from the payload configuration it was packed
         from."""
-        _require(IMAGE_DIR / f"{name}.payload.yaml", IMAGES_HINT)
-        return load_smc_image(IMAGE_DIR, name)
+        try:
+            return smu_judges.smc_image(IMAGE_DIR, name)
+        except FileNotFoundError as missing:
+            pytest.fail(f"{missing.filename} is missing; build it with `{IMAGES_HINT}`")
 
     def staged_smc_bl1(self, name: str = "smu_bl1_image", offset: int = 0x10000) -> int:
         """SEP-view address of the SMC BL1 payload inside the boot image staged in SMC SRAM."""
