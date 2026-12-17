@@ -240,8 +240,9 @@ Outstanding requests::
 The SMU keeps the AXI order of each ID and accepts at least the outstanding
 requests that the TRM lists; beyond them `smu_axi_in` can stall for every ID. A
 request that waits holds back every later request on its channel, whatever its
-address. Read data beats with different IDs can interleave on `smu_axi_in`; the
-system fabric must accept interleaved read data.
+address, either at once or once the register stages toward its target are full.
+Read data beats with different IDs can interleave on `smu_axi_in`; the system
+fabric must accept interleaved read data.
 
 Requests to the SEP::
 Send no request to the SEP aperture while the SEP is in reset; see

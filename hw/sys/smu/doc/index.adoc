@@ -218,23 +218,28 @@ is forwarded unchanged, and its effect is set by the target. The driver of
 === Ordering and Outstanding Requests
 
 The crossbar keeps the AXI ordering of each initiator: responses to requests
-with the same ID return in the order of the requests. It sends the requests of
-one initiator with one ID to one subordinate at a time, and a `DECERR` response
-counts as a subordinate. A request whose ID has requests outstanding at another
-subordinate waits until they complete. A write request also waits while an
-earlier write of the same initiator to another subordinate has write data still
-to pass.
+with the same ID return in the order of the requests. On each of the read and
+write channels, it sends the requests of one initiator with one ID to one
+subordinate at a time, and a `DECERR` response counts as a subordinate. A
+request whose ID has requests on its channel outstanding at another subordinate
+waits until they complete. A write request also waits while an earlier write of
+the same initiator to another subordinate has write data still to pass.
 
 The crossbar takes the read requests of each initiator in order, and its write
-requests in order. A request that waits under these rules, at an outstanding
-limit, or because its subordinate does not accept it, holds back every later
-request on the same channel from the same initiator, whatever its subordinate.
-A stalled `ext_out` therefore also holds back the later `sep_out` requests to
-`smc_in` and the later `smc_out` requests to `sep_in`. It holds back no request
-of another initiator to another subordinate.
+requests in order. A request that waits under these rules, or at the limit for
+one ID or for open writes of its initiator, holds back every later request on
+the same channel from the same initiator, whatever its subordinate. A request
+that its subordinate does not accept, or that waits at a limit of its
+subordinate, does so once the register stages toward that subordinate are full.
+A stalled `ext_out` therefore, once those stages are full, also holds back the
+later `sep_out` requests to `smc_in` and the later `smc_out` requests to
+`sep_in`. It holds back no request of another initiator to another subordinate.
 
 Each subordinate grants waiting initiators in turn: a waiting request is granted
-before a second request of any other initiator. Each subordinate takes write
+before a second request of any other initiator. The exception is the first grant
+on each of the read and write channels of `sep_in` after a primary reset: if it
+goes to `smc_out`, the next request of `smc_out` can also be granted before a
+request of `ext_in` that has waited since then. Each subordinate takes write
 data in the order it granted the writes, so a granted write whose data is late
 holds back the write data of later writes from the other initiators to that
 subordinate.
@@ -277,7 +282,7 @@ the ID-width converter in front of `sep_in` or the register slice on
   already inside the SMU, and never its last beat.
 * A discarded request never completes, and the crossbar and the ID-width
   converter keep it outstanding. A later request of the same initiator with the
-  same ID to another subordinate waits under the rules of
+  same ID on the same channel to another subordinate waits under the rules of
   <<smu-axi-crossbar-ordering>>. One to `sep_in` does not wait: once the SEP
   reset has released, the initiator receives the response to it as the response
   to the oldest discarded request with that ID, and the later request stays
@@ -286,8 +291,10 @@ the ID-width converter in front of `sep_in` or the register slice on
 * On each of the read and write channels, at most 8 discarded requests share
   one ID of one initiator, at most 16 distinct IDs are discarded in all, and at
   most 8 further requests of each initiator wait inside the SMU behind them.
-  Once a request toward `sep_in` waits this way, it and every later request on
-  its channel from its initiator wait until a primary reset.
+  A request toward `sep_in` that waits at one of these limits waits until a
+  primary reset. At the limit for one ID, every later request on its channel
+  from its initiator waits with it; at the limit of 16 IDs, they wait once the
+  register stages toward `sep_in` are full.
 
 [[smu-clocks-and-resets]]
 == Clocks and Resets
