@@ -39,8 +39,8 @@ CHK-FAULT-TOOK-EFFECT (each replaced instruction retired as its replacement), th
 trace checks, and the 0xF004 halt contract of sep_rom_gate_ledger_base.grade_halt or the trap
 contract of sep_rom_gate_ledger_base.grade_trap.
 
-Not graded: the SEP-ROM-CPU-070 `ERROR` status, which the trap handler after cold boot does
-not write; a trap leaf grades the trap, the handler's report and its FAIL verdict.
+A trap leaf grades the trap, the handler's report, the SEP-ROM-CPU-070 `ERROR` status
+SEP_MSG_GENERAL_EXCEPTION on cold_scratch[1] and its FAIL verdict.
 """
 
 from __future__ import annotations

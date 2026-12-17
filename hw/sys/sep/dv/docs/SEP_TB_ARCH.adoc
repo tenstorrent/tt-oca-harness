@@ -2024,13 +2024,15 @@ Exceptions (a closed set):
   the BL1 entry-record fault leaves `sep_rom_bl1_entry_located_fault_test`,
   `sep_rom_bl1_entry_second_eval_test`, `sep_rom_bl1_entry_skew_or_test`,
   `sep_rom_bl1_release_region_fault_test` and, on a ROM without the entry record,
-  `sep_rom_bl1_entry_jump_fault_test`, and the stack-top fault leaf
-  `sep_rom_stack_top_mismatch_test`
-  and the SPI bring-up failure leaf `sep_rom_spi_init_fail_skip_test` (parity-valid flips),
-  and the fatal-code leaves `sep_rom_runtime_init_data_fail_test`,
-  `sep_rom_sha_kat_mismatch_test`, `sep_rom_sha_kat_timeout_test`,
-  `sep_rom_self_hash_mismatch_test`, `sep_rom_boot_state_enroll_fail_test` and
-  `sep_rom_fuse_lock_confirm_fail_test` (parity-valid flips).
+  `sep_rom_bl1_entry_jump_fault_test`, the stack-top fault leaf
+  `sep_rom_stack_top_mismatch_test`, the SPI bring-up failure leaf
+  `sep_rom_spi_init_fail_skip_test`, the fatal-code leaves
+  `sep_rom_runtime_init_data_fail_test`, `sep_rom_sha_kat_mismatch_test`,
+  `sep_rom_sha_kat_timeout_test`, `sep_rom_self_hash_mismatch_test`,
+  `sep_rom_boot_state_enroll_fail_test` and `sep_rom_fuse_lock_confirm_fail_test`,
+  and the trap-fatal leaves
+  `sep_rom_pmp_fetch_sram_edge_test`, `sep_rom_pmp_fetch_iccm_test`,
+  `sep_rom_pmp_unmatched_load_test` and `sep_rom_trap_c_fatal_test` (parity-valid flips).
 * *Runtime warm-handler deposit* — a rising edge of
   `runtime_cold_scratch7_we_i` writes `runtime_cold_scratch7_wdata_i` into
   the COLD Scratch 7 field storage, with the per-simulator mechanics of the
