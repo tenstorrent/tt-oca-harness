@@ -119,6 +119,8 @@ module i2c_controller_fsm
   logic        log_start;                // Indicates start is been issued
   logic        log_stop;                 // Indicates stop is been issued
   logic auto_stop_d, auto_stop_q;  // Tracks whether a Stop symbol was autonomously generated.
+  logic read_nack_on_disable_q;
+  logic addressed_target_transmitting_q;
   logic ctrl_symbol_failed;  // If SCL pulls low before the controller can issue Start/Stop
   logic rx_fifo_full_hold;
 
@@ -157,8 +159,8 @@ module i2c_controller_fsm
         default       : tcount_d = 14'h0001;
       endcase
     end else if (host_enable_i ||
-        // If we disable Host-Mode mid-txn, keep counting until the end of
-        // byte, at which point we create a STOP condition then return to IDLE.
+        // With Host-Mode disabled during a transaction, keep counting until the
+        // byte in progress is finished and the STOP after it has been driven.
         (!host_idle_o && !host_enable_i)) begin
       tcount_d = tcount_q - 1'b1;
     end
@@ -305,8 +307,7 @@ module i2c_controller_fsm
   always_ff @(posedge clk_i or negedge rst_ni) begin
     if (~rst_ni) begin
       trans_started <= '0;
-    end else if (trans_started &&
-                 (!host_enable_i || event_arbitration_lost_o || bus_timeout_i)) begin
+    end else if (trans_started && (event_arbitration_lost_o || bus_timeout_i)) begin
       trans_started <= '0;
     end else if (log_start) begin
       trans_started <= 1'b1;
@@ -318,7 +319,7 @@ module i2c_controller_fsm
   always_ff @(posedge clk_i or negedge rst_ni) begin
     if (~rst_ni) begin
       pend_restart <= '0;
-    end else if (pend_restart && !host_enable_i) begin
+    end else if (pend_restart && !trans_started) begin
       pend_restart <= '0;
     end else if (req_restart) begin
       pend_restart <= 1'b1;
@@ -372,6 +373,28 @@ module i2c_controller_fsm
   state_e state_q, state_d;
 
   assign state_debug_o = state_q;
+
+  // Host-Mode was disabled when the read byte on the bus reached its (N)ACK.
+  always_ff @(posedge clk_i or negedge rst_ni) begin
+    if (~rst_ni) begin
+      read_nack_on_disable_q <= 1'b0;
+    end else if (state_q == READ_HOLD_BIT && state_d == HOST_CLOCK_LOW_ACK) begin
+      read_nack_on_disable_q <= !host_enable_i;
+    end
+  end
+
+  // The addressed target ACKed a read address and drives SDA until the controller NACKs a byte.
+  always_ff @(posedge clk_i or negedge rst_ni) begin
+    if (~rst_ni) begin
+      addressed_target_transmitting_q <= 1'b0;
+    end else if (log_start || log_stop || event_arbitration_lost_o || bus_timeout_i ||
+                 (state_q == HOST_HOLD_BIT_ACK && sda_d)) begin
+      addressed_target_transmitting_q <= 1'b0;
+    end else if (state_q == CLOCK_PULSE_ACK && !scl_i_q && scl_i && !sda_i &&
+                 fmt_flag_start_before_i && fmt_byte_i[0]) begin
+      addressed_target_transmitting_q <= 1'b1;
+    end
+  end
 
 
   // Increment the NACK timeout count if the controller is halted in IDLE and
@@ -428,7 +451,7 @@ module i2c_controller_fsm
           // a repeated start, the FSM will just go back to IDLE and wait for the bus to go free
           // again.
           ctrl_symbol_failed = 1'b1;
-        end else if (tcount_q == 20'd1) begin
+        end else if (tcount_q == 20'd1 && host_enable_i) begin
           log_start = 1'b1;
           event_cmd_complete_o = pend_restart;
         end
@@ -547,7 +570,9 @@ module i2c_controller_fsm
 
         // If it is the last byte of a read, send a NAK before the stop.
         // Otherwise send the ack.
-        if (fmt_flag_read_continue_i) begin
+        if (read_nack_on_disable_q) begin
+          sda_d = 1'b1;
+        end else if (fmt_flag_read_continue_i) begin
           sda_d = 1'b0;
         end else if (byte_index == 9'd1) begin
           sda_d = 1'b1;
@@ -558,7 +583,9 @@ module i2c_controller_fsm
       // HOST_CLOCK_PULSE_ACK: SCL is released
       HOST_CLOCK_PULSE_ACK: begin
         host_idle_o = 1'b0;
-        if (fmt_flag_read_continue_i) begin
+        if (read_nack_on_disable_q) begin
+          sda_d = 1'b1;
+        end else if (fmt_flag_read_continue_i) begin
           sda_d = 1'b0;
         end else if (byte_index == 9'd1) begin
           sda_d = 1'b1;
@@ -579,7 +606,9 @@ module i2c_controller_fsm
       // HOST_HOLD_BIT_ACK: SCL is pulled low
       HOST_HOLD_BIT_ACK: begin
         host_idle_o = 1'b0;
-        if (fmt_flag_read_continue_i) begin
+        if (read_nack_on_disable_q) begin
+          sda_d = 1'b1;
+        end else if (fmt_flag_read_continue_i) begin
           sda_d = 1'b0;
         end else if (byte_index == 9'd1) begin
           sda_d = 1'b1;
@@ -680,6 +709,7 @@ module i2c_controller_fsm
       // IDLE: initial state, SDA is released (high), and SCL is released if there is no ongoing
       // transaction.
       IDLE: begin
+        auto_stop_d = 1'b0;
         if (host_enable_i) begin
           if (unhandled_unexp_nak_i || unhandled_nak_timeout_i || halt_controller_i) begin
             // If we are awaiting software to handle an unexpected NACK, halt the FSM here.
@@ -706,7 +736,13 @@ module i2c_controller_fsm
               state_d = ACTIVE;
             end
           end
-        end else if (trans_started && !host_enable_i) begin
+        end else if (trans_started && addressed_target_transmitting_q) begin
+          // The target is sending a read byte: read it and NACK it before the STOP.
+          state_d = READ_CLOCK_LOW;
+          bit_clr = 1'b1;
+          load_tcount = 1'b1;
+          tcount_sel = T_CLOCK_LOW;
+        end else if (trans_started) begin
           auto_stop_d = 1'b1;
           state_d = CLOCK_STOP;
           load_tcount = 1'b1;
@@ -720,23 +756,38 @@ module i2c_controller_fsm
 
       // SETUP_START: SDA and SCL are released
       SETUP_START: begin
-        if (!trans_started && !scl_i) begin
+        if (!trans_started && !host_enable_i) begin
+          // Host-Mode was disabled before this first Start was issued: do not issue it.
+          state_d = IDLE;
+        end else if (!trans_started && !scl_i) begin
           // This was the start of a transaction, but another device beat us to access. Go back to
           // IDLE, and wait for the next turn.
           state_d = IDLE;
         end else if (trans_started && !scl_i && !scl_i_q && stretch_predict_cnt_expired) begin
-          // Saw stretching. Remain in this state and don't count down until we see SCL high.
-          state_d = SETUP_START;
           load_tcount = 1'b1;
-          // This double-counts the rise time, unfortunately.
-          tcount_sel = T_SETUP_START;
+          if (!host_enable_i) begin
+            // Abandon the repeated Start: hold SCL low, then CLOCK_LOW issues the STOP.
+            state_d = CLOCK_LOW;
+            tcount_sel = T_CLOCK_LOW;
+          end else begin
+            // Saw stretching. Remain in this state and don't count down until we see SCL high.
+            state_d = SETUP_START;
+            // This double-counts the rise time, unfortunately.
+            tcount_sel = T_SETUP_START;
+          end
         end else if (trans_started && !scl_i && scl_i_q) begin
           // Failed to issue repeated Start. Effectively lost arbitration.
           state_d = IDLE;
         end else if (tcount_q == 20'd1) begin
-          state_d = HOLD_START;
           load_tcount = 1'b1;
-          tcount_sel = T_HOLD_START;
+          if (!host_enable_i) begin
+            // Abandon the repeated Start without pulling SDA low while SCL is high.
+            state_d = CLOCK_LOW;
+            tcount_sel = T_CLOCK_LOW;
+          end else begin
+            state_d = HOLD_START;
+            tcount_sel = T_HOLD_START;
+          end
         end
       end
       // HOLD_START: SDA is pulled low, SCL is released
@@ -759,7 +810,12 @@ module i2c_controller_fsm
       CLOCK_LOW: begin
         if (tcount_q == 20'd1) begin
           load_tcount = 1'b1;
-          if (pend_restart) begin
+          if (pend_restart && !host_enable_i) begin
+            // Host-Mode was disabled before the repeated Start began: STOP instead.
+            auto_stop_d = 1'b1;
+            state_d = CLOCK_STOP;
+            tcount_sel = T_CLOCK_STOP;
+          end else if (pend_restart) begin
             state_d = SETUP_START;
             tcount_sel = T_SETUP_START;
           end else begin
@@ -910,7 +966,12 @@ module i2c_controller_fsm
       // HOST_HOLD_BIT_ACK: SCL is pulled low
       HOST_HOLD_BIT_ACK: begin
         if (tcount_q == 20'd1) begin
-          if (byte_index == 9'd1) begin
+          if (read_nack_on_disable_q) begin
+            auto_stop_d = 1'b1;
+            state_d = CLOCK_STOP;
+            load_tcount = 1'b1;
+            tcount_sel = T_CLOCK_STOP;
+          end else if (byte_index == 9'd1) begin
             if (fmt_flag_stop_after_i) begin
               state_d = CLOCK_STOP;
               load_tcount = 1'b1;
@@ -945,6 +1006,7 @@ module i2c_controller_fsm
         end else if (!scl_i && scl_i_q) begin
           // Failed to issue Stop before some other device could pull SCL low.
           state_d = IDLE;
+          auto_stop_d = 1'b0;
         end else if (tcount_q == 20'd1) begin
           state_d = HOLD_STOP;
         end
@@ -990,7 +1052,12 @@ module i2c_controller_fsm
       end
       // POP_FMT_FIFO: pop fmt_fifo item
       POP_FMT_FIFO: begin
-        if (!host_enable_i && trans_started) begin
+        if (!host_enable_i && trans_started && addressed_target_transmitting_q) begin
+          state_d = READ_CLOCK_LOW;
+          bit_clr = 1'b1;
+          load_tcount = 1'b1;
+          tcount_sel = T_CLOCK_LOW;
+        end else if (!host_enable_i && trans_started) begin
           auto_stop_d = 1'b1;
           state_d = CLOCK_STOP;
           load_tcount = 1'b1;
@@ -1024,6 +1091,7 @@ module i2c_controller_fsm
 
     if (trans_started && (sda_interference_i || ctrl_symbol_failed || bus_timeout_i)) begin
       state_d = IDLE;
+      auto_stop_d = 1'b0;
     end
   end
 

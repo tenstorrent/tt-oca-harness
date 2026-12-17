@@ -571,6 +571,13 @@ typedef union {
 // * `ENABLEHOST = 0` and `ENABLETARGET = 1` — Target Mode
 // * `ENABLEHOST = 1` and `ENABLETARGET = 1` — Hybrid Mode
 // * `ENABLEHOST = 0` and `ENABLETARGET = 0` — Monitor Mode
+// Clearing `ENABLEHOST` stops the controller from starting Controller TX FIFO
+// entries; entries not yet started stay in the FIFO. A transaction already open
+// ends with a STOP the controller drives, which raises `INTR_STATE.CMD_COMPLETE`:
+// the byte in progress and its acknowledge complete, a read byte is NACKed, and a
+// START or repeated START not yet begun is not issued. `STATUS.HOSTIDLE` returns
+// to `1` after the STOP. Then write `FIFO_CTRL.FMTRST` and `FIFO_CTRL.RXRST` and
+// clear `CONTROLLER_EVENTS` before setting `ENABLEHOST` again.
 #define I2C__CTRL__ENABLEHOST_bm 0x1
 #define I2C__CTRL__ENABLEHOST_bp 0
 #define I2C__CTRL__ENABLEHOST_bw 1
@@ -688,6 +695,13 @@ typedef union {
         // * `ENABLEHOST = 0` and `ENABLETARGET = 1` — Target Mode
         // * `ENABLEHOST = 1` and `ENABLETARGET = 1` — Hybrid Mode
         // * `ENABLEHOST = 0` and `ENABLETARGET = 0` — Monitor Mode
+        // Clearing `ENABLEHOST` stops the controller from starting Controller TX FIFO
+        // entries; entries not yet started stay in the FIFO. A transaction already open
+        // ends with a STOP the controller drives, which raises `INTR_STATE.CMD_COMPLETE`:
+        // the byte in progress and its acknowledge complete, a read byte is NACKed, and a
+        // START or repeated START not yet begun is not issued. `STATUS.HOSTIDLE` returns
+        // to `1` after the STOP. Then write `FIFO_CTRL.FMTRST` and `FIFO_CTRL.RXRST` and
+        // clear `CONTROLLER_EVENTS` before setting `ENABLEHOST` again.
         uint32_t ENABLEHOST :1;
         // Global control: configures this device's operating mode.
         // * `ENABLEHOST = 1` and `ENABLETARGET = 0` — Controller Mode
@@ -793,7 +807,8 @@ typedef union {
 #define I2C__STATUS__FMTEMPTY_bp 2
 #define I2C__STATUS__FMTEMPTY_bw 1
 #define I2C__STATUS__FMTEMPTY_reset 0x1
-// Controller Mode status: Controller FSM idle.
+// Controller Mode status: the controller is idle: it drives neither SCL nor SDA
+// and has no transaction open.
 #define I2C__STATUS__HOSTIDLE_bm 0x8
 #define I2C__STATUS__HOSTIDLE_bp 3
 #define I2C__STATUS__HOSTIDLE_bw 1
@@ -842,7 +857,8 @@ typedef union {
         uint32_t RXFULL :1;
         // Controller Mode status: Controller TX FIFO Empty.
         uint32_t FMTEMPTY :1;
-        // Controller Mode status: Controller FSM idle.
+        // Controller Mode status: the controller is idle: it drives neither SCL nor SDA
+        // and has no transaction open.
         uint32_t HOSTIDLE :1;
         // Target Mode status: Target FSM idle.
         uint32_t TARGETIDLE :1;
