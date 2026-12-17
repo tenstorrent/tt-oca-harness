@@ -4937,8 +4937,8 @@ args = [
 ]
 
 [[tests]]
-# CPU-060: a ROM flip of the g_data_init load value before the .data copy halts the ROM
-# with 0xB001.
+# CPU-060: a ROM flip of the word the reset stub copies into g_data_init, before the copy,
+# halts the ROM with 0xB001.
 name = "sep_rom_runtime_init_data_fail_test"
 module = "rom_fw.sep_rom_runtime_init_data_fail_test"
 target = "rom_boot"
