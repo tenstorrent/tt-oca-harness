@@ -6,6 +6,7 @@
 
 #include "smc_addr.h"
 #include "smc_reg_access.h"
+#include "straps.h"
 
 // SMC strap GPIO indices, ordered by index.
 typedef enum {
@@ -33,7 +34,7 @@ typedef enum {
 // mandatory region at these addresses.
 #define SMC_STRAPS_LO_REG_ADDR SMC_TOP_SMC_EXTERNAL_MANDATORY_STRAPS_STRAPS_LO_BASE_ADDR
 #define SMC_STRAPS_HI_REG_ADDR SMC_TOP_SMC_EXTERNAL_MANDATORY_STRAPS_STRAPS_HI_BASE_ADDR
-#define SMC_STRAPS_LO_BIT_COUNT 32
+#define SMC_STRAPS_LO_BIT_COUNT STRAPS__STRAPS_LO__STRAPS_bw
 
 // Reads the strap latched on one GPIO. `strap_bit` is the GPIO index.
 static inline bool smc_strap_is_set(SmcStrapBit strap_bit) {

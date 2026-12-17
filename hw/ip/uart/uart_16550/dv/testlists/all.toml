@@ -39,6 +39,14 @@ timeout_sec = 900
 tags = ["uart", "interrupt"]
 run_modes = ["functional"]
 
+[[tests]]
+name = "uart_16550_timeout_latch_release_test"
+module = { cocotb = "uart_16550_timeout_latch_release_test" }
+seed = 1
+timeout_sec = 900
+tags = ["uart", "interrupt"]
+run_modes = ["functional"]
+
 [[groups]]
 name = "smoke"
 tests = ["uart_16550_sanity_test"]
@@ -50,4 +58,5 @@ tests = [
   "uart_16550_fifo_test",
   "uart_16550_modem_test",
   "uart_16550_interrupt_test",
+  "uart_16550_timeout_latch_release_test",
 ]

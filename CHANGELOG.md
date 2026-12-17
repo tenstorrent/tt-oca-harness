@@ -21,6 +21,10 @@ minor release it updates.
   window after it. `REPETITION_TEST_COUNT`, `APT_PATTERN_COUNT_1BIT`,
   `APT_PATTERN_COUNT_2BIT` and `MARKOV_TEST_COUNTS_0` restart from their
   cleared values at the transition (#4486).
+- The UART reception timeout stayed pending after a receive FIFO reset or a
+  change of `FCR.FIFO_ENABLE`, and `IER.ERBFI` did not mask it. Both now clear
+  it, and `IER.ERBFI` enables it, so `ITR.TRTI` forces it only while `ERBFI` is
+  set (#4476).
 
 ## [0.8.0] - 2026-12-15 (Beta)
 
