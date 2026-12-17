@@ -378,6 +378,8 @@ _EDN_CTRL = sym("EDN_CTRL_REG_ADDR")
 _EDN_SW_CMD_REQ = sym("EDN_SW_CMD_REQ_REG_ADDR")
 _EDN_SW_CMD_STS = sym("EDN_SW_CMD_STS_REG_ADDR")
 _ESRC_FIPS_LOCK = sym("ENTROPY_SOURCE_FIPS_LOCK_REG_ADDR")
+_ESRC_CTRL = sym("ENTROPY_SOURCE_CTRL_REG_ADDR")
+_ESRC_MODULE_ENABLE = ENTROPY_SOURCE.fields("CTRL")["MODULE_ENABLE"]["bm"]
 _EDN_STS = EDN.fields("SW_CMD_STS")
 _EDN_RDY = _EDN_STS["CMD_REG_RDY"]["bm"] | _EDN_STS["CMD_RDY"]["bm"]
 _EDN_ACK = _EDN_STS["CMD_ACK"]["bm"]
@@ -607,8 +609,11 @@ class sep_km_drbg_sampler_rand_test(sep_base_test):
 
     async def _entropy_init(self, *, reset_trng: bool, what: str) -> None:
         """The entropy initialization: ESRC, CSRNG and EDN programming, the bounded
-        startup poll for the first seed, then EDN enable."""
+        startup poll for the first seed, then EDN enable. Without a TRNG reset it
+        first clears ESRC CTRL.MODULE_ENABLE (``_esrc_disable``)."""
         await self.assert_noise_force_active()
+        if not reset_trng:
+            await self._esrc_disable()
         cfg = self.entropy_cfg
         await self.start_seq(
             SepEsrcConfigSeq(f"esrc_config_{what}", cfg=cfg, reset_trng=reset_trng)
@@ -626,6 +631,28 @@ class sep_km_drbg_sampler_rand_test(sep_base_test):
             await self.report_entropy_stall()
             raise AssertionError(f"ESRC produced no seed in the {what} entropy initialization")
         await self.start_seq(_EdnAutoOnlySeq(f"edn_enable_{what}"))
+
+    async def _esrc_disable(self) -> None:
+        """Write ESRC CTRL with MODULE_ENABLE 0 and read it back.
+
+        MODULE_ENABLE and every generator reset to 1 (entropy_source.rdl:46, :565),
+        so from its last reset the entropy source health-tests the noise input,
+        which the leaf holds until its noise driver starts. ALERT_THRESHOLD (4)
+        failing windows put the main state machine in AlertHang, which only
+        ``rst_ni`` or MODULE_ENABLE 0 ends (hw/ip/entropy_source/doc/architecture.adoc:137).
+        The CTRL write of SepEsrcConfigSeq then gives the enable pulse that restarts
+        startup health testing (hw/ip/entropy_source/doc/architecture.adoc:228).
+        """
+        off = ENTROPY_SOURCE.value("CTRL", MODULE_ENABLE=0)
+        wr = SepAxiAccessSeq("wr_esrc_ctrl", op=SepAxiOp.WRITE, addr=_ESRC_CTRL, wdata=off, size=2)
+        await self.start_seq(wr)
+        rd = SepAxiAccessSeq("rd_esrc_ctrl", op=SepAxiOp.READ, addr=_ESRC_CTRL, size=2)
+        await self.start_seq(rd)
+        if not (wr.resp_ok and rd.resp_ok) or rd.rdata & _ESRC_MODULE_ENABLE:
+            raise AssertionError(
+                f"ESRC CTRL did not read MODULE_ENABLE 0 after the write of {_h(off)}: "
+                f"wr_ok={int(wr.resp_ok)} rd_ok={int(rd.resp_ok)} ctrl={_h(rd.rdata)}"
+            )
 
     async def _watch_trng_reset(self) -> None:
         """Count the clocks with the TRNG gated reset low until ``self._trng_watch_stop``.
