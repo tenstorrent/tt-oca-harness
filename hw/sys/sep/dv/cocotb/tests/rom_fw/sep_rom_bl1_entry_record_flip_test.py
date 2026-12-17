@@ -6,10 +6,10 @@ The contract is in sep_rom_bl1_entry_base. Once both record stores of
 gate_ledger_record_bl1_entry and the hand-off's copy call have retired, the TCM bit-flip hook
 flips the delta bit of the complement word, before the self-check starts.
 
-rom.adoc, SEP-ROM-HOFF-050: "The entry record holds when it equals the bitwise complement of
-its complement word." "A fault on either derivation that its parse still accepts, or on a record
-word before the self-check, leaves a pair that disagrees and halts with `0xF004` at the first
-entry check"
+rom.adoc, Pre-Hand-off Self-Check (Gate Ledger): "The entry record holds when it equals the bitwise
+complement of its complement word." "A fault on either derivation that its parse still accepts, or
+on a record word before the self-check, leaves a pair that disagrees and halts with `0xF004` at the
+first entry check"
 
 Checks: CHK-RECORD-PREMISE (before the flip the pair reads the TOC entry and its complement),
 CHK-FLIP-READBACK (the pair reads the TOC entry and the complement word with exactly the

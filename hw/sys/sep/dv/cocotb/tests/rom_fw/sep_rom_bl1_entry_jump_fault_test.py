@@ -7,9 +7,10 @@ The contract is in sep_rom_bl1_entry_base. Once the self-check's last read of a 
 record. The jump's single record load then reads the TOC entry XOR the delta, which still lies
 in BL1's region, while the complement word still holds the complement of the TOC entry.
 
-rom.adoc, SEP-ROM-HOFF-050: "A record word changed after the self-check disagrees at the jump,
-and item 4 of <<sec:handoff_jump>> moves `mepc` 2 GiB from the loaded value." Item 4: "A
-record pair that disagrees places `mepc` 2 GiB away from `v` in the same way".
+rom.adoc, Pre-Hand-off Self-Check (Gate Ledger): "A record word changed between the self-check
+and the jump's load disagrees, and item 4 of <<sec:handoff_jump>> moves `mepc` 2 GiB from the
+loaded value." Item 4: "A record pair that disagrees places `mepc` 2 GiB away from `v` in the
+same way".
 
 On a ROM without the record, the only pre-fold entry value the jump uses is the add of
 `load_addr` and `entry_point` after the token compare; once DMA_INIT_OK is on the console that

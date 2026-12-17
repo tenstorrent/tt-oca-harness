@@ -37,7 +37,7 @@ to transfer control. The expected token and an agreeing record pair leave the
 entry unchanged; any other token moves it outside every region executable after
 the release, and a disagreeing pair moves it 2 GiB from the recorded value, so
 in the default `PMP_ENABLE=1` build the first fetch faults (`rom.adoc`,
-SEP-ROM-HOFF-050, which also names the record values this does not cover). The
+Pre-Hand-off Self-Check, which also names the record values not covered). The
 fences make the newly written instructions visible to the fetch unit and
 complete prior memory activity before BL1 runs.
 

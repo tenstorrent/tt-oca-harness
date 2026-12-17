@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
-"""Base of the leaves that grade the Boot ROM BL1 entry record and the release it selects.
+"""Base of the leaves that grade the Boot ROM BL1 entry record and the PMP release that follows it.
 
 rom.adoc, Release and Jump ([S29]) and Pre-Hand-off Self-Check (Gate Ledger):
 
