@@ -5,8 +5,6 @@ How to load the SMC production boot ROM
 virtual platform — and, just as importantly, what you will and will not be
 able to see once it runs.
 
-Everything below was verified against `tt-oca-harness-model` at `a059a25` on 2026-12-11.
-
 ---
 
 ## TL;DR
@@ -246,7 +244,7 @@ in the model's `vp/platform/smu/docs/README.md` ("Test knobs").
 | Authoritative cpu_ctrl map | `hw/sys/smc/regs/blocks/cpu_ctrl/cpu_ctrl.rdl` |
 | VP address map | `…/vp/platform/smc/src/smc_platform.cpp` (`A_*` constants, `add_route` calls) |
 | VP CLI + ini handling | `…/vp/platform/smc/main.cpp`, `…/vp/platform/smu/main.cpp` |
-| Default SMC ini | `…/vp/platform/smc/config/smc_platform_vp.ini` (`smc_smu_vp.ini` under `smu-vp`) |
+| Default SMC ini | `…/vp/platform/smc/config/smc_platform_vp.ini`; under `smu-vp`, `…/vp/platform/smu/config/smc_smu_vp.ini` |
 | SMU knobs and configurations | `…/vp/platform/smu/docs/README.md` |
 | Boot ROM model | `…/smc/peripherals/bootrom/include/bootrom.h` |
 | Console decoder | `…/common/include/virt_console_decoder.h` |
