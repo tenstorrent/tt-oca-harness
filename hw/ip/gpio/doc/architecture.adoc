@@ -158,6 +158,11 @@ the request. Edge pulses are not stretched; the receiving interrupt
 controller must capture them. Detection uses the synchronized input,
 independently of whether register readback is selected.
 
+The detector is not gated by `pad2core_en_o`. While the pad receiver is
+disabled, it sees what the pad macro returns with its input buffer off, which
+is the adopter's pad behaviour; the reference pad model returns 0. Firmware
+clears `DATA_CTRL.interrupt_enable` on a pin whose receiver it disables.
+
 ifdef::backend-html5[]
 ++++
 <span id="clocking-and-reset-safe-and-predictable"></span>

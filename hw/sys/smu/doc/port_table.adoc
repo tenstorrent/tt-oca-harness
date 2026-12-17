@@ -140,7 +140,7 @@
 |`isolate_req_ack_i` |`logic` |Input |`[31:0]` |Isolation acknowledge from 32 subsystems; bit i high ends the isolation sequence's wait for subsystem i. Lower it before `isolate_req_o[i]` falls. |Subsystems |Tie to '0 if unused
 |`isolate_req_o` |`logic` |Output |`[31:0]` |Isolation request output for 32 subsystems. |Subsystems |N/A
 |`ss_reset_complete_i` |`logic` |Input |`[31:0]` |Subsystem reset completion status. |Subsystems |32'hFFFFFFFF
-|`ss_config_o` |`logic` |Output |`[31:0]` |Subsystem configuration output. |Subsystems |N/A
+|`ss_config_o` |`logic` |Output |`[31:0]` |Subsystem configuration output; the `SS_CONFIG` register itself. `SS_CONFIG_LOCK` blocks writes and does not gate the output. Resets to 0 with the primary reset. |Subsystems |N/A
 |`ss_reset_ctrl_o` |`smc_reset_unit_pkg::reset_ctrl_t` |Output |`[31:0]` |Subsystem reset control output array. |Subsystems |N/A
 |`sync_irq_o` |`logic` |Output |1 |Software-controlled global synchronisation bit (`SYNC_REG.sync` in the SMC reset unit). Not an interrupt aggregate output. |External systems |N/A
 |`gpio_interrupt_o` |`logic` |Output |`[NumGpioWraps-1:0]` |Raw GPIO interrupt vector from the padring, one bit per GPIO wrap (bonded + unbonded). Passed through from SMC. Software reads GPIO status registers to identify the interrupt source. |SMC → external consumers |N/A, leave floating if unused

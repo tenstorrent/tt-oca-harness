@@ -32,6 +32,10 @@ reset is triggered.
 Watchdog monitoring can be disabled during debugging to prevent false
 triggers, supporting uninterrupted development and troubleshooting.
 
+The count starts on the first prescaled tick after the enabling write updates
+`CTRL`. The time from the write's bus handshake to that update depends on the
+SMC fabric path and is implementation-defined.
+
 The watchdog interrupt is `CTRL.wdogip0`. Hardware sets it on every cycle the
 scaled count is at or above `CMP`, so it cannot be cleared while that holds.
 The scaled count is `SCALED_COUNT`, the low 16 bits of `COUNT` shifted right
