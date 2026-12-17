@@ -5,12 +5,13 @@
 The occp_ring_reserve_test controller sends WriteData, ReadData, AuthenticateImage and, outside
 a secure lifecycle, ExecuteImage requests that overlap 0xC015EFE8..0xC015FFFF and expects
 Invalid_Address for each. On a secure target it also expects Invalid_Address for WriteData and
-ReadData at the SEP-safe end 0xC015B000, where the secure window ends, and for 8-byte ones from
-0xC015AFFC that cross it. The testbench gives it the target lifecycle from +lc_state in its
-scratch 14. At the two phases the controller publishes in scratch 15, before the first refused
-command and after the last, the testbench reads both rings' metadata words and every word a
-refused WriteData targeted over AXI: the refused bytes must land nowhere, while the SMC ring head
-advances by one slot per status entry the refusals write.
+ReadData at the SEP-safe end 0xC015B000, where the secure window ends, for 8-byte ones from
+0xC015AFFC that cross it, and for ReadData at 0xC005FFFC, below the window's first word
+0xC0066400, which it writes and reads back. The testbench gives it the target lifecycle from
++lc_state in its scratch 14. At the two phases the controller publishes in scratch 15, before the
+first refused command and after the last, the testbench reads both rings' metadata words, the
+SEP-safe end words and every word a refused WriteData targeted over AXI: the refused bytes must
+land nowhere, while the SMC ring head advances by one slot per status entry the refusals write.
 
 Plusargs:
     +smc_rom_image=<image>     target production ROM                (required)
@@ -35,6 +36,7 @@ from smc_dual_base_test import (
 from smc_occp_dual_defs import (
     CPU_RESET_VECTOR_ROM,
     OCCP_SEP_SAFE_END,
+    OCCP_SRAM_BASE,
     OCCP_SRAM_UPPER,
     SCRATCH_PASS_FAIL,
     SEP_STATUS_RING_BASE,
@@ -78,16 +80,18 @@ SLOT_PATTERN = 0xA5C3_5A3C
 STRADDLE_LOW_PATTERN = 0x5AC3_A53C
 SEP_SAFE_END_PATTERN = 0xC35A_3CA5
 SEP_SAFE_CROSS_PATTERN = 0xC3A5_5A3C
+SEP_SAFE_FIRST_PATTERN = 0x5A3C_C3A5
 
 RING_SLOTS = 512
-# Secure: WriteData and ReadData at the SEP-safe end and across it, the SRAM-end read, four ring
-# write/read pairs and AuthenticateImage. Otherwise the four pairs, AuthenticateImage and
-# ExecuteImage. Each refusal writes a handler entry and CMD_FAILED. Keyed by whether the target
-# is secure.
-REFUSALS = {True: 14, False: 10}
+# Secure: WriteData and ReadData at the SEP-safe end and across it, the SRAM-end read, the read
+# below SRAM, four ring write/read pairs and AuthenticateImage. Otherwise the four pairs,
+# AuthenticateImage and ExecuteImage. Each refusal writes a handler entry and CMD_FAILED. Keyed
+# by whether the target is secure.
+REFUSALS = {True: 15, False: 10}
 ENTRIES_PER_REFUSAL = 2
 
 RING_WORDS = {
+    "sep_safe_first": OCCP_SRAM_BASE,
     "sep_safe_last": OCCP_SEP_SAFE_END - 4,
     "sep_safe_end": OCCP_SEP_SAFE_END,
     "below_ring": SMC_STATUS_RING_BASE - 4,
@@ -113,6 +117,7 @@ SEP_WORDS = ("sep_head", "sep_tail", "sep_num_entries", "sep_last_slot")
 assert SMC_STATUS_RING_BASE == 0xC015_EFE8, "SMC status ring base is not 0xC015EFE8"
 assert SEP_STATUS_RING_BASE == 0xC015_F7F4, "SEP status ring base is not 0xC015F7F4"
 assert OCCP_SEP_SAFE_END == 0xC015_B000, "SEP-safe end is not 0xC015B000"
+assert OCCP_SRAM_BASE == 0xC006_6400, "first SEP-safe word is not 0xC0066400"
 
 
 def _lifecycle() -> int:
@@ -181,11 +186,15 @@ def _check_before(before: dict[str, int], secure: bool) -> None:
         for name, pattern in REFUSED_PATTERNS.items()
         if before[name] == pattern
     ]
-    # The controller's accepted write: the SEP-safe last word when secure, else the word below
-    # the rings, which the testbench fills on a secure target.
+    # The controller's accepted writes: the SEP-safe first and last words when secure, else the
+    # word below the rings, which the testbench fills on a secure target.
     for name in ("sep_safe_last", "below_ring") if secure else ("below_ring",):
         if before[name] != BELOW_RING_PATTERN:
             problems.append(f"{name}={before[name]:#010x}, want {BELOW_RING_PATTERN:#010x}")
+    if secure and before["sep_safe_first"] != SEP_SAFE_FIRST_PATTERN:
+        problems.append(
+            f"sep_safe_first={before['sep_safe_first']:#010x}, want {SEP_SAFE_FIRST_PATTERN:#010x}"
+        )
     if before["smc_num_entries"] != RING_SLOTS:
         problems.append(f"smc_num_entries={before['smc_num_entries']}, want {RING_SLOTS}")
     if before["smc_head"] >= RING_SLOTS or before["smc_tail"] >= RING_SLOTS:
@@ -194,9 +203,8 @@ def _check_before(before: dict[str, int], secure: bool) -> None:
         raise AssertionError(f"{CASE}: ring words before the refusals: " + "; ".join(problems))
     cocotb.log.info(
         "CHK-OCCP-RING-BEFORE: before the first refused command %s; no targeted word holds its "
-        "refused pattern and the last accessible word holds the accepted write %#010x",
+        "refused pattern and each accessible end word holds its accepted write",
         _format(before),
-        BELOW_RING_PATTERN,
     )
 
 
@@ -205,7 +213,14 @@ def _check_after(before: dict[str, int], after: dict[str, int], refusals: int) -
     want_head = (before["smc_head"] + head_advance) % before["smc_num_entries"]
     problems = [
         f"{name} {before[name]:#010x} -> {after[name]:#010x}"
-        for name in (*SEP_WORDS, "smc_tail", "smc_num_entries", "sep_safe_last", "sep_safe_end")
+        for name in (
+            *SEP_WORDS,
+            "smc_tail",
+            "smc_num_entries",
+            "sep_safe_first",
+            "sep_safe_last",
+            "sep_safe_end",
+        )
         if after[name] != before[name]
     ]
     if after["smc_head"] != want_head:
@@ -227,7 +242,7 @@ def _check_after(before: dict[str, int], after: dict[str, int], refusals: int) -
         )
     cocotb.log.info(
         "CHK-OCCP-RING-UNCHANGED: after the last refused command %s; the SEP ring words, the SMC "
-        "tail and num_entries and the words at the SEP-safe end are unchanged, the SMC head "
+        "tail and num_entries and the words at both SEP-safe ends are unchanged, the SMC head "
         "advanced by %d slots, and no targeted word holds its refused pattern",
         _format(after),
         head_advance,
