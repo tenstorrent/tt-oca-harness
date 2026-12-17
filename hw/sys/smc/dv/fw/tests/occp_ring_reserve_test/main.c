@@ -7,11 +7,11 @@
  * Invalid_Address for each. The last SRAM word OCCP may reach must be written and read back:
  * the SEP-safe word 0xC015AFFC on a secure target, the word below the rings otherwise. The
  * window edges keep their lifecycle result: a secure target refuses WriteData and ReadData at
- * the SEP-safe end 0xC015B000 and a read at the SRAM end, and another target answers reads of
- * the first register above SRAM and of a PLIC register. The drained SMC ring must then hold
- * exactly the entries those refusals write. Scratch 14 carries the target lifecycle from the
- * testbench; the testbench reads the ring words over AXI at each phase the leaf publishes in
- * scratch 15 and acknowledges it in scratch 10.
+ * the SEP-safe end 0xC015B000, 8-byte ones from 0xC015AFFC that cross it, and a read at the SRAM
+ * end, and another target answers reads of the first register above SRAM and of a PLIC register.
+ * The drained SMC ring must then hold exactly the entries those refusals write. Scratch 14
+ * carries the target lifecycle from the testbench; the testbench reads the ring words over AXI at
+ * each phase the leaf publishes in scratch 15 and acknowledges it in scratch 10.
  */
 
 #include "occp_test_common.h"
@@ -47,6 +47,7 @@ _Static_assert(OCCP_SRAM_END_ADDR == 0xC0160000ULL, "SRAM end is not 0xC0160000"
 #define SLOT_PATTERN 0xA5C35A3Cu
 #define STRADDLE_LOW_PATTERN 0x5AC3A53Cu
 #define SEP_SAFE_END_PATTERN 0xC35A3CA5u
+#define SEP_SAFE_CROSS_PATTERN 0xC3A55A3Cu
 
 /* SMC BL0 error entries; read, write and CMD_FAILED entries add access-violation detail 0x2. */
 #define SMC_ERROR_ENTRY(code) \
@@ -60,7 +61,7 @@ _Static_assert(OCCP_SRAM_END_ADDR == 0xC0160000ULL, "SRAM end is not 0xC0160000"
 #define EXEC_DENIED_ENTRY SMC_ERROR_ENTRY(OCCP_SPEC_ERROR_JUMP_READ_FAILED)
 #define CMD_FAILED_ENTRY SMC_ERROR_ENTRY(OCCP_SPEC_ERROR_CMD_FAILED | ACCESS_VIOLATION)
 
-/* The ring retains 511 entries; a boot leaves fewer than 16 and the refusals write at most 24. */
+/* The ring retains 511 entries; a boot leaves fewer than 16 and the refusals write at most 28. */
 #define MAX_ENTRIES 64
 
 static test_context_t ctx;
@@ -165,9 +166,14 @@ static void check_boundary_word(bool secure) {
 static void check_upper_edge(bool secure) {
     if (secure) {
         const uint32_t word[1] = {SEP_SAFE_END_PATTERN};
+        /* Starts on an accessible word, so only a check of the end address refuses it. */
+        const uint32_t cross[2] = {SEP_SAFE_CROSS_PATTERN, SEP_SAFE_END_PATTERN};
         refuse_write(OCCP_SEP_SAFE_END_ADDR, word, sizeof(word));
         refuse_read(OCCP_SEP_SAFE_END_ADDR, sizeof(word));
         refuse_read(OCCP_SRAM_END_ADDR, sizeof(uint32_t));
+        keep_latched();
+        refuse_write(SEP_SAFE_LAST_ADDR, cross, sizeof(cross));
+        refuse_read(SEP_SAFE_LAST_ADDR, sizeof(cross));
         keep_latched();
         return;
     }

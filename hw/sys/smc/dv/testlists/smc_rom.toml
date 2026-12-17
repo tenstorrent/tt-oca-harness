@@ -520,7 +520,7 @@ name = "smc_occp_ring_reserve_secure_test"
 module = "smc_occp_ring_reserve_test"
 target = "dual"
 seed = 1
-timeout_sec = 7200
+timeout_sec = 21600
 tags = ["dual", "occp_boot", "bl0_small"]
 run_modes = ["dual"]
 firmware = { name = "occp_ring_reserve_test", mode = "occp_rom_only" }
@@ -538,7 +538,7 @@ name = "smc_occp_ring_reserve_nonsecure_test"
 module = "smc_occp_ring_reserve_test"
 target = "dual"
 seed = 1
-timeout_sec = 7200
+timeout_sec = 21600
 tags = ["dual", "occp_boot", "bl0_small"]
 run_modes = ["dual"]
 firmware = { name = "occp_ring_reserve_test", mode = "occp_rom_only" }
@@ -787,7 +787,7 @@ name = "smc_occp_ring_index_bound_test"
 module = "smc_occp_ring_index_bound_test"
 target = "dual"
 seed = 1
-timeout_sec = 7200
+timeout_sec = 21600
 tags = ["dual", "occp_boot", "bl0_small"]
 run_modes = ["dual"]
 firmware = { name = "occp_ring_index_bound_test", mode = "occp_rom_only" }

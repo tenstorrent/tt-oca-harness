@@ -5,11 +5,12 @@
 The occp_ring_reserve_test controller sends WriteData, ReadData, AuthenticateImage and, outside
 a secure lifecycle, ExecuteImage requests that overlap 0xC015EFE8..0xC015FFFF and expects
 Invalid_Address for each. On a secure target it also expects Invalid_Address for WriteData and
-ReadData at the SEP-safe end 0xC015B000, where the secure window ends. The testbench gives it the
-target lifecycle from +lc_state in its scratch 14. At the two phases the controller publishes in
-scratch 15, before the first refused command and after the last, the testbench reads both rings'
-metadata words and every word a refused WriteData targeted over AXI: the refused bytes must land
-nowhere, while the SMC ring head advances by one slot per status entry the refusals write.
+ReadData at the SEP-safe end 0xC015B000, where the secure window ends, and for 8-byte ones from
+0xC015AFFC that cross it. The testbench gives it the target lifecycle from +lc_state in its
+scratch 14. At the two phases the controller publishes in scratch 15, before the first refused
+command and after the last, the testbench reads both rings' metadata words and every word a
+refused WriteData targeted over AXI: the refused bytes must land nowhere, while the SMC ring head
+advances by one slot per status entry the refusals write.
 
 Plusargs:
     +smc_rom_image=<image>     target production ROM                (required)
@@ -76,12 +77,14 @@ HEAD_PATTERN = 0x0000_01A5
 SLOT_PATTERN = 0xA5C3_5A3C
 STRADDLE_LOW_PATTERN = 0x5AC3_A53C
 SEP_SAFE_END_PATTERN = 0xC35A_3CA5
+SEP_SAFE_CROSS_PATTERN = 0xC3A5_5A3C
 
 RING_SLOTS = 512
-# Secure: WriteData and ReadData at the SEP-safe end, the SRAM-end read, four ring write/read
-# pairs and AuthenticateImage. Otherwise the four pairs, AuthenticateImage and ExecuteImage. Each
-# refusal writes a handler entry and CMD_FAILED. Keyed by whether the target is secure.
-REFUSALS = {True: 12, False: 10}
+# Secure: WriteData and ReadData at the SEP-safe end and across it, the SRAM-end read, four ring
+# write/read pairs and AuthenticateImage. Otherwise the four pairs, AuthenticateImage and
+# ExecuteImage. Each refusal writes a handler entry and CMD_FAILED. Keyed by whether the target
+# is secure.
+REFUSALS = {True: 14, False: 10}
 ENTRIES_PER_REFUSAL = 2
 
 RING_WORDS = {
@@ -98,6 +101,7 @@ RING_WORDS = {
 }
 # The pattern a refused WriteData sent to each targeted word.
 REFUSED_PATTERNS = {
+    "sep_safe_last": SEP_SAFE_CROSS_PATTERN,
     "sep_safe_end": SEP_SAFE_END_PATTERN,
     "smc_head": HEAD_PATTERN,
     "sep_head": HEAD_PATTERN,
