@@ -9,6 +9,14 @@
 
 #include <stdint.h>
 
+// oca_derive_payload_key results. KDF_ERR_INPUT is an argument the derivation
+// cannot take, such as a key_bits other than 128 or 256, which a manifest can
+// cause. Every negative value is an engine fault, which it cannot.
+enum {
+    KDF_OK = 0,
+    KDF_ERR_INPUT = 1,
+};
+
 // Derive the AES key for an encrypted OCA payload.
 //
 // secret     - the provisioned class secret (32 bytes for the CLASS_KEY bank)

@@ -93,6 +93,8 @@ OPS: Mapping[str, OpSpec] = {
     # the verification itself.
     "set_field": _op(_MM, "set_field_int", "name", "value"),
     "flip_field": _op(_MM, "flip_field_byte", "name", "byte_index", "xor_mask"),
+    # The RSA signature lies outside the signed region, so there is nothing to rehash.
+    "set_classic_signature_fixed_point": _op(_MM, "set_classic_signature_fixed_point", "point"),
     "strip_signature_class": _op(_MM, "strip_signature_class", "cls"),
     # The slot becomes validly unsigned, so there is no signature to refresh.
     "clear_secure_boot": _op(_MM, "clear_secure_boot"),

@@ -250,6 +250,9 @@ DV helper from `oca_image_ops.OPS` on one slot, in order. Rules:
   (`cls`) removes one signature class. They rehash and are never re-signed, because an
   ML-DSA-87 signature cannot be refreshed here; aim them at checks that run before signature
   verification, or at the verification itself.
+- `set_classic_signature_fixed_point` (`point`: `zero`, `one` or `n_minus_one`) writes an
+  RSA-3072 signature the modexp leaves unchanged, n being the slot's own modulus. The signature
+  lies outside the signed region, so nothing is rehashed.
 - `clear_secure_boot` makes the slot validly unsigned. `graft_slot_from` (argument `image`)
   copies a slot from another prebuilt image with that image's own seals. It is refused after any
   op on the same slot; run it first.

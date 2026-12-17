@@ -12,8 +12,19 @@ The ROM must refuse the image (SEP-ROM-SB-120): ``otbn_execute()`` requires
 ``INTR_STATE.done`` after ``CMD``, so the ROM prints ``OTBN_NOT_STARTED`` then
 ``RSA_EXEC_FAIL``. ``RSA_VERIFY_OK`` is forbidden. The second refusal layer,
 ``RSA_INOUT_UNCHANGED`` (``rsa_verify.c``), is not reached and is not forbidden. The
-signature is outside the signed region, so the manifest hash still matches. Both slots
-are forged, so the run is terminal: ``fw_done`` with ``fw_pass == 0`` in cold_scratch[0].
+signature is outside the signed region, so the manifest hash still matches.
+
+A command that never landed is an OTBN fault, not a bad signature, and the backup is
+verified by the same engine, so the ROM halts on the first slot: ERROR
+``SEP_MSG_CRYPTO_HW_FAULT``, INFO_EXT ``ROM_ENGINE_OTBN``, INFO_EXT ``OTBN_ERR_NOT_STARTED``,
+then ``ROM_ERR_CRYPTO_HW_FAULT_OTBN`` with ``fw_pass == 0`` in cold_scratch[0]. It must not
+report the slot as refused or read the backup. Both slots are still forged, so a ROM that
+fell over to the backup would also end in FAIL; the status words and the absent
+``MANIFEST_BACKUP`` tell the two apart.
+
+With ``+sep_otbn_genuine_signature`` the image keeps its real signatures. The dropped
+command must still end in the same OTBN fault halt, so the halt follows from the engine
+and not from the forged block.
 """
 
 from __future__ import annotations
@@ -30,6 +41,7 @@ from env.sep_efuse_image import LC_TEST_DEV, SepEfuseImage
 from env.sep_esrc_noise import esrc_noise_task
 from env.sep_rom_console import log_scratch_cold, rom_console_task
 from env.sep_verdict import decode_verdict
+from rom_fw.sep_mldsa87_boot_base import c_value, msg, status_word
 from sep_base_test import sep_base_test
 from sep_reg_meta import sym
 
@@ -51,6 +63,22 @@ _DOWNSTREAM_MARKERS = ("MANIFEST_OK", "BL1_COPIED", "PRE_JUMP", "BL1_JUMP=")
 # Must NOT appear: secure boot was skipped, so the verifier under test was never
 # the thing deciding this boot.
 _SBOOT_OFF = "SBOOT_OFF"
+# Must NOT appear: the fault was treated as a refused slot and the backup was tried.
+_FAILOVER_MARKERS = (
+    "MANIFEST_ERR=",
+    "MANIFEST_BACKUP",
+    f"MANIFEST_SRC=0x{mm.BACKUP_MANIFEST_OFFSET:08x}",
+)
+
+# The OTBN fault halt, in order, once ring-invalid words are dropped.
+_FAULT_SEQUENCE = [
+    status_word("ERROR", msg("CRYPTO_HW_FAULT")),
+    status_word("INFO_EXT", c_value("errors.h", "ROM_ENGINE_OTBN")),
+    status_word("INFO_EXT", c_value("otbn_driver.h", "OTBN_ERR_NOT_STARTED") & 0xFFFF),
+    status_word("ERROR", c_value("errors.h", "ROM_ERR_CRYPTO_HW_FAULT_OTBN")),
+]
+_RING_INVALID = status_word("ERROR", msg("STATUS_REPORTING_INVALID"))
+_SLOT_REFUSED = status_word("ERROR", msg("MANIFEST_LOAD_FAILED"))
 
 # Two slots, each refused before any modexp runs, so no RSA arithmetic happens
 # at all -- but the ROM self-hash, both manifest hashes and the payload hashing
@@ -69,7 +97,10 @@ class sep_otbn_no_op_bypass_test(sep_base_test):
     flash_image = _SECURE_FLASH_IMAGE
 
     def mutate_flash_image(self, buf: bytearray) -> bytearray:
-        """Plant the self-verifying signature in both slots."""
+        """Plant the self-verifying signature in both slots, unless the run keeps the real ones."""
+        if cocotb.plusargs.get("sep_otbn_genuine_signature") is not None:
+            self.logger.info("CHK-FORGERY SKIPPED: both slots keep their real signatures")
+            return buf
         for slot in ("primary", "backup"):
             block = mm.forge_pkcs1_signature(buf, slot)
             base = mm.slot_base(slot)
@@ -255,7 +286,30 @@ class sep_otbn_no_op_bypass_test(sep_base_test):
             ", ".join(_DOWNSTREAM_MARKERS),
         )
 
-        # CHK-OTBN-TERMINAL: both slots refused, and the ROM stopped.
+        # CHK-OTBN-FAULT-HALT: the ROM halted on the OTBN fault in the first slot,
+        # rather than refusing the slot and trying the backup.
+        for marker in _FAILOVER_MARKERS:
+            assert not any(marker in line for line in console), (
+                f"ROM printed {marker}: it treated an OTBN that never ran as a bad "
+                f"signature and went on. Console: {console}"
+            )
+        assert sum(line.strip() == _RSA_EXEC for line in console) == 1, (
+            f"{_RSA_EXEC} printed more than once: a second slot reached OTBN. Console: {console}"
+        )
+        words = [w for w in status_seq if w != _RING_INVALID]
+        assert words[-len(_FAULT_SEQUENCE) :] == _FAULT_SEQUENCE, (
+            f"cold_scratch[1] does not end in {[hex(w) for w in _FAULT_SEQUENCE]}; "
+            f"observed {[hex(w) for w in words]}"
+        )
+        assert _SLOT_REFUSED not in words, (
+            f"cold_scratch[1] carried MANIFEST_LOAD_FAILED; observed {[hex(w) for w in words]}"
+        )
+        self.logger.info(
+            "CHK-OTBN-FAULT-HALT PASS: %s, no failover",
+            [hex(w) for w in _FAULT_SEQUENCE],
+        )
+
+        # CHK-OTBN-TERMINAL: the halt is terminal, and the ROM stopped.
         assert fw_done, (
             f"ROM never signalled completion within {_MAX_RUN_CYCLES} cycles; "
             f"cold_scratch[1] observed {status_hex}"

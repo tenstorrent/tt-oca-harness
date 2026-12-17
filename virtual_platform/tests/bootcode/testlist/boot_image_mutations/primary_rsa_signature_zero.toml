@@ -1,0 +1,8 @@
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
+
+# Sets the primary RSA-3072 signature to zero, a fixed point of the modexp.
+base = "signed"
+ops = [
+  { op = "set_classic_signature_fixed_point", slot = "primary", args = { point = "zero" } },
+]

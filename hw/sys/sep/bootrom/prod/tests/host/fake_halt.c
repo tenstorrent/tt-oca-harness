@@ -28,6 +28,9 @@ __attribute__((noreturn)) static void halt(fake_halt_kind_e kind, uint32_t engin
     g_halt.engine = engine;
     g_halt.raw = raw;
     g_halt.code = code;
+    if (g_halt.on_halt != NULL) {
+        g_halt.on_halt();
+    }
     if (!g_halt.armed) {
         fprintf(stderr, "unexpected halt: kind %d engine %u raw 0x%x code 0x%x\n", (int)kind,
                 (unsigned)engine, (unsigned)raw, (unsigned)code);

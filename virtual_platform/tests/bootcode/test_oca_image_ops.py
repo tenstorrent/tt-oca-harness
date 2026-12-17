@@ -64,6 +64,7 @@ _CASES = {
     "strip_signature_class": {"cls": "classic"},
     "clear_secure_boot": {},
     "graft_slot_from": {"image": "rom_key1"},
+    "set_classic_signature_fixed_point": {"point": "n_minus_one"},
 }
 # Ops that need a base with a property the secure-boot golden lacks.
 _BASES = {

@@ -37,6 +37,8 @@ typedef struct {
     uint32_t engine; // rom_crypto_fault_halt only
     uint32_t raw;    // all but rom_err_fail_ext
     uint32_t code;   // the fatal code the ROM halt ends with
+    // Called at the halt, before it unwinds, while the halting caller's frame is live.
+    void (*on_halt)(void);
 } fake_halt_t;
 
 typedef struct {

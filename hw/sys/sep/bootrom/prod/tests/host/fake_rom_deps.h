@@ -40,6 +40,11 @@ typedef struct {
     uint32_t kdf_calls;
     uint32_t kdf_key_bits;
     uint32_t aes_key_bytes;
+    // Where the last calls kept their key material, for checks made while those
+    // buffers are still live.
+    const uint8_t *kdf_secret;
+    const uint8_t *kdf_out_key;
+    const uint8_t *aes_key;
     uint32_t vrec_classic_sets; // vrec_set_classic(): a classical signature verified
     uint32_t vrec_pqc_sets;     // vrec_set_pqc(): a PQC signature verified
 } fake_rom_deps_t;

@@ -11,22 +11,27 @@
 
 #include <stdint.h>
 
+// aes_init and aes_cbc_decrypt results. AES_ERR_INPUT is an argument the engine
+// cannot take, a length or a key length, which a manifest can cause. Every
+// negative value is an engine fault, which it cannot.
+enum {
+    AES_OK = 0,
+    AES_ERR_INPUT = 1,
+    // SW_RESET_N did not read back with the AES released.
+    AES_ERR_RESET = -1,
+    // IDLE, INPUT_READY or OUTPUT_VALID never rose.
+    AES_ERR_TIMEOUT = -2,
+    // STATUS raised ALERT_RECOV_CTRL_UPDATE_ERR or ALERT_FATAL_FAULT.
+    AES_ERR_ALERT = -3,
+};
+
 // Initialize AES: release from SW reset.
-// Returns 0 on success, non-zero on failure.
+// Returns AES_OK or an engine fault.
 int aes_init(void);
 
-// Decrypt data in-place using AES-128-CBC.
-//
-// Parameters:
-//   data    - pointer to ciphertext (decrypted in-place), must be 16-byte aligned
-//   len     - length in bytes (must be multiple of 16)
-//   key     - 16 bytes AES-128 key
-//   iv      - 16 bytes initialization vector
-//
-// Returns 0 on success, non-zero on failure.
 // Decrypt data[0..len) in place with AES-CBC. key_bytes selects the key length:
 // 16 (AES-128) or 32 (AES-256); anything else is rejected rather than defaulted.
-// len must be non-zero and a multiple of 16. Returns 0 on success.
+// len must be non-zero and a multiple of 16. Returns one of the results above.
 int aes_cbc_decrypt(uint8_t *data, uint32_t len, const uint8_t *key, uint32_t key_bytes,
                     const uint8_t *iv);
 

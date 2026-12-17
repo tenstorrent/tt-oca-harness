@@ -499,3 +499,153 @@ markers = [
   "The tokens are the firmware's own report, not an independent witness of the two DMEM reads; no fault is injected.",
   "Runs the golden image and adds assertions, so the audit reports it as sharing the golden stimulus.",
 ]
+
+[[testcase]]
+name = "sep_rsa_signature_zero_test"
+family = "signature"
+classification = "vp-equivalent"
+image = "primary_rsa_signature_zero"
+base_ini = "secure"
+boot = "primary"
+observation = "complete"
+timeout = 180
+expect_verdict = "PASSED"
+pytest_markers = ["needs_debug"]
+image_asserts = [
+  { range = [0x1c64, 0x1de4], differs_from = "signed" },
+  { range = [0x0, 0x1c64], same_as = "signed" },
+  { range = [0x1de4, "end"], same_as = "signed" },
+]
+expect = [
+  "LC=PROD",
+  "MANIFEST_PRIMARY",
+  "MANIFEST_SRC=0x00001000",
+  "OCA_BODY=0x00001000",
+  "PUBK_SEL=0x00000000",
+  "PUBK_AUTHORIZED",
+  "RSA_SIG_RANGE",
+  "MANIFEST_ERR=0x0003000e",
+  "MANIFEST_BACKUP",
+  "MANIFEST_SRC=0x00041000",
+  "PUBK_AUTHORIZED",
+  "RSA_EXEC",
+  "RSA_VERIFY_OK",
+  "MANIFEST_OK",
+  "PAYLOAD_OK",
+  "BL1_COPIED",
+  "GO!",
+]
+forbid = [
+  "RSA_INOUT_UNCHANGED",
+  "RSA_PKCS1_FAIL",
+  "RSA_EXEC_FAIL",
+  "MANIFEST_ALL_FAILED",
+  "MANIFEST_BOOT_FAIL=",
+  "SBOOT_OFF",
+]
+expect_counts = { "MANIFEST_PRIMARY" = 1, "MANIFEST_BACKUP" = 1, "PUBK_AUTHORIZED" = 2, "RSA_SIG_RANGE" = 1, "RSA_EXEC" = 1, "RSA_VERIFY_OK" = 1, "MANIFEST_ERR=0x0003000e" = 1, "MANIFEST_OK" = 1 }
+expect_status = ["INFO 0x004c", "WARN 0x000e", "INFO 0x004c", "INFO 0x0053", "INFO 0x0055", "INFO 0x0091", "INFO_EXT 0x0001"]
+forbid_status = ["ERROR 0x009f", "ERROR 0x000e", "ERROR 0x0213"]
+markers = [
+  "The primary carries the signature 0, which s^e mod n leaves unchanged, so a forger needs no private key to produce it. It is a bad signature: refused before OTBN starts, so RSA_EXEC belongs to the backup alone, and never reported as an OTBN fault (ERROR 0x009f is CRYPTO_HW_FAULT).",
+]
+
+[[testcase]]
+name = "sep_rsa_signature_one_test"
+family = "signature"
+classification = "vp-equivalent"
+image = "primary_rsa_signature_one"
+base_ini = "secure"
+boot = "primary"
+observation = "complete"
+timeout = 180
+expect_verdict = "PASSED"
+pytest_markers = ["needs_debug"]
+image_asserts = [
+  { range = [0x1c64, 0x1de4], differs_from = "signed" },
+  { range = [0x0, 0x1c64], same_as = "signed" },
+  { range = [0x1de4, "end"], same_as = "signed" },
+]
+expect = [
+  "LC=PROD",
+  "MANIFEST_PRIMARY",
+  "MANIFEST_SRC=0x00001000",
+  "OCA_BODY=0x00001000",
+  "PUBK_SEL=0x00000000",
+  "PUBK_AUTHORIZED",
+  "RSA_SIG_RANGE",
+  "MANIFEST_ERR=0x0003000e",
+  "MANIFEST_BACKUP",
+  "MANIFEST_SRC=0x00041000",
+  "PUBK_AUTHORIZED",
+  "RSA_EXEC",
+  "RSA_VERIFY_OK",
+  "MANIFEST_OK",
+  "PAYLOAD_OK",
+  "BL1_COPIED",
+  "GO!",
+]
+forbid = [
+  "RSA_INOUT_UNCHANGED",
+  "RSA_PKCS1_FAIL",
+  "RSA_EXEC_FAIL",
+  "MANIFEST_ALL_FAILED",
+  "MANIFEST_BOOT_FAIL=",
+  "SBOOT_OFF",
+]
+expect_counts = { "MANIFEST_PRIMARY" = 1, "MANIFEST_BACKUP" = 1, "PUBK_AUTHORIZED" = 2, "RSA_SIG_RANGE" = 1, "RSA_EXEC" = 1, "RSA_VERIFY_OK" = 1, "MANIFEST_ERR=0x0003000e" = 1, "MANIFEST_OK" = 1 }
+expect_status = ["INFO 0x004c", "WARN 0x000e", "INFO 0x004c", "INFO 0x0053", "INFO 0x0055", "INFO 0x0091", "INFO_EXT 0x0001"]
+forbid_status = ["ERROR 0x009f", "ERROR 0x000e", "ERROR 0x0213"]
+markers = [
+  "The primary carries the signature 1, which s^e mod n leaves unchanged, so a forger needs no private key to produce it. It is a bad signature: refused before OTBN starts, so RSA_EXEC belongs to the backup alone, and never reported as an OTBN fault (ERROR 0x009f is CRYPTO_HW_FAULT).",
+]
+
+[[testcase]]
+name = "sep_rsa_signature_n_minus_one_test"
+family = "signature"
+classification = "vp-equivalent"
+image = "primary_rsa_signature_n_minus_one"
+base_ini = "secure"
+boot = "primary"
+observation = "complete"
+timeout = 180
+expect_verdict = "PASSED"
+pytest_markers = ["needs_debug"]
+image_asserts = [
+  { range = [0x1c64, 0x1de4], differs_from = "signed" },
+  { range = [0x0, 0x1c64], same_as = "signed" },
+  { range = [0x1de4, "end"], same_as = "signed" },
+]
+expect = [
+  "LC=PROD",
+  "MANIFEST_PRIMARY",
+  "MANIFEST_SRC=0x00001000",
+  "OCA_BODY=0x00001000",
+  "PUBK_SEL=0x00000000",
+  "PUBK_AUTHORIZED",
+  "RSA_SIG_RANGE",
+  "MANIFEST_ERR=0x0003000e",
+  "MANIFEST_BACKUP",
+  "MANIFEST_SRC=0x00041000",
+  "PUBK_AUTHORIZED",
+  "RSA_EXEC",
+  "RSA_VERIFY_OK",
+  "MANIFEST_OK",
+  "PAYLOAD_OK",
+  "BL1_COPIED",
+  "GO!",
+]
+forbid = [
+  "RSA_INOUT_UNCHANGED",
+  "RSA_PKCS1_FAIL",
+  "RSA_EXEC_FAIL",
+  "MANIFEST_ALL_FAILED",
+  "MANIFEST_BOOT_FAIL=",
+  "SBOOT_OFF",
+]
+expect_counts = { "MANIFEST_PRIMARY" = 1, "MANIFEST_BACKUP" = 1, "PUBK_AUTHORIZED" = 2, "RSA_SIG_RANGE" = 1, "RSA_EXEC" = 1, "RSA_VERIFY_OK" = 1, "MANIFEST_ERR=0x0003000e" = 1, "MANIFEST_OK" = 1 }
+expect_status = ["INFO 0x004c", "WARN 0x000e", "INFO 0x004c", "INFO 0x0053", "INFO 0x0055", "INFO 0x0091", "INFO_EXT 0x0001"]
+forbid_status = ["ERROR 0x009f", "ERROR 0x000e", "ERROR 0x0213"]
+markers = [
+  "The primary carries the signature n - 1, which s^e mod n leaves unchanged, so a forger needs no private key to produce it. It is a bad signature: refused before OTBN starts, so RSA_EXEC belongs to the backup alone, and never reported as an OTBN fault (ERROR 0x009f is CRYPTO_HW_FAULT).",
+]

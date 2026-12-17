@@ -8,6 +8,7 @@
 #include <string.h>
 
 #include "abr_driver.h"
+#include "aes_driver.h"
 #include "errors.h"
 #include "fake_abr.h"
 #include "fake_abr_drv.h"
@@ -16,8 +17,11 @@
 #include "fake_hmac.h"
 #include "fake_otbn.h"
 #include "fake_rom_deps.h"
+#include "kdf.h"
 #include "key_digests.h"
 #include "oca_platform.h"
+#include "otbn_driver.h"
+#include "rsa_verify.h"
 #include "sep_efuse_map.h"
 #include "unit_helpers.h"
 
@@ -42,9 +46,12 @@ static uint8_t s_select[16];
 static oca_crypto_blob_t s_key;
 static oca_crypto_blob_t s_sig;
 
-// A RAW RSA-3072 key with the F4 exponent, and the slot that names it.
+// A RAW RSA-3072 key with the F4 exponent, the slot that names it, and a
+// signature whose value lies between 1 and n-1.
 static void key_setup(uint32_t slot) {
     for (uint32_t i = 0; i < 384u; ++i) s_pubkey[i] = (uint8_t)(i * 7u + 1u);
+    for (uint32_t i = 0; i < 384u; ++i) s_signature[i] = (uint8_t)(i * 3u + 5u);
+    s_signature[0] = 0x00u;
     s_pubkey[384] = 0x00u;
     s_pubkey[385] = 0x01u;
     s_pubkey[386] = 0x00u;
@@ -784,10 +791,229 @@ TEST(classical_verify_records_the_class_only_on_a_pass) {
 
     test_fixture_reset();
     key_setup(ROM_KEY_SLOT);
-    g_otbn.default_rc = -1;
+    g_otbn.default_rc = RSA_VERIFY_MISMATCH;
     ASSERT_EQ_INT(run_until_halt(call_classic_verify), 1);
     ASSERT_EQ_INT(s_verify_rc, OCA_FAIL_SIGNATURE);
     ASSERT_EQ_INT(g_rom.vrec_classic_sets, 0);
+}
+
+// The signature as the big-endian integer n - sub, for sub in 0..2.
+static void signature_from_modulus(uint8_t sub) {
+    memcpy(s_signature, s_pubkey, sizeof(s_signature));
+    uint32_t borrow = sub;
+    for (int i = (int)sizeof(s_signature) - 1; i >= 0 && borrow != 0u; --i) {
+        const uint32_t byte = s_signature[i];
+        s_signature[i] = (uint8_t)(byte - borrow);
+        borrow = byte < borrow ? 1u : 0u;
+    }
+}
+
+// The slot fails as a bad signature with OTBN never started and no class recorded.
+static void expect_refused_before_otbn(void) {
+    ASSERT_EQ_INT(run_until_halt(call_classic_verify), 1);
+    ASSERT_EQ_INT(s_verify_rc, OCA_FAIL_SIGNATURE);
+    ASSERT_EQ_INT(g_otbn.calls, 0);
+    ASSERT_EQ_INT(g_halt.count, 0);
+    ASSERT_EQ_INT(g_rom.vrec_classic_sets, 0);
+}
+
+// s in {0, 1} or s >= n - 1 has s^e mod n in {0, 1, n - 1}, a fixed point a forger
+// can predict without the private key; a manifest can carry any of them, so each
+// is a bad signature and never a reason to start OTBN.
+TEST(classical_verify_refuses_zero_and_one_before_otbn) {
+    for (uint8_t value = 0; value <= 1u; ++value) {
+        test_fixture_reset();
+        key_setup(ROM_KEY_SLOT);
+        memset(s_signature, 0, sizeof(s_signature));
+        s_signature[sizeof(s_signature) - 1u] = value;
+        expect_refused_before_otbn();
+    }
+}
+
+TEST(classical_verify_refuses_n_minus_one_and_above_before_otbn) {
+    for (int c = 0; c < 3; ++c) {
+        test_fixture_reset();
+        key_setup(ROM_KEY_SLOT);
+        if (c == 0) {
+            signature_from_modulus(1u);
+        } else if (c == 1) {
+            signature_from_modulus(0u);
+        } else {
+            memset(s_signature, 0xFF, sizeof(s_signature));
+        }
+        expect_refused_before_otbn();
+    }
+}
+
+TEST(classical_verify_runs_otbn_for_n_minus_two) {
+    key_setup(ROM_KEY_SLOT);
+    signature_from_modulus(2u);
+    ASSERT_EQ_INT(run_until_halt(call_classic_verify), 1);
+    ASSERT_EQ_INT(s_verify_rc, OCA_OK);
+    ASSERT_EQ_INT(g_otbn.calls, 1);
+}
+
+TEST(classical_verify_mismatch_fails_the_slot) {
+    key_setup(ROM_KEY_SLOT);
+    g_otbn.default_rc = RSA_VERIFY_MISMATCH;
+    ASSERT_EQ_INT(run_until_halt(call_classic_verify), 1);
+    ASSERT_EQ_INT(s_verify_rc, OCA_FAIL_SIGNATURE);
+    ASSERT_EQ_INT(g_otbn.calls, 1);
+    ASSERT_EQ_INT(g_halt.count, 0);
+}
+
+// Every result but a pass or a mismatch is an OTBN fault, including values the
+// verifier does not define today.
+TEST(classical_verify_faults_halt_with_the_raw_code) {
+    static const int faults[] = {
+        OTBN_ERR_TIMEOUT,
+        OTBN_ERR_EXEC,
+        OTBN_ERR_CRC,
+        OTBN_ERR_NOT_IDLE,
+        OTBN_ERR_NOT_STARTED,
+        RSA_VERIFY_INOUT_UNCHANGED,
+        RSA_VERIFY_SINGLE_TOKEN,
+        RSA_VERIFY_BAD_TOKEN,
+        RSA_VERIFY_BAD_TOKEN + 1,
+        -100,
+    };
+    for (uint32_t f = 0; f < sizeof(faults) / sizeof(faults[0]); ++f) {
+        test_fixture_reset();
+        key_setup(ROM_KEY_SLOT);
+        g_otbn.default_rc = faults[f];
+        if (run_until_halt(call_classic_verify)) {
+            UNIT_FAIL("returned for result %d", faults[f]);
+        }
+        ASSERT_EQ_INT(g_halt.count, 1);
+        ASSERT_EQ_INT(g_halt.kind, FAKE_HALT_CRYPTO_FAULT);
+        ASSERT_EQ_INT(g_halt.engine, ROM_ENGINE_OTBN);
+        ASSERT_EQ_INT(g_halt.raw, (uint32_t)faults[f]);
+        ASSERT_EQ_INT(g_halt.code, ROM_ERR_CRYPTO_HW_FAULT_OTBN);
+        ASSERT_EQ_INT(g_rom.vrec_classic_sets, 0);
+    }
+}
+
+#define CLASS_KEY_BYTES 32u
+
+static uint8_t s_ciphertext[32];
+static uint8_t s_iv[16];
+static uint8_t s_kdf_input[64];
+static oca_decrypt_input_t s_decrypt;
+static volatile oca_result_t s_decrypt_rc;
+
+// An AES-256-CBC payload under the provisioned class secret, which the fuses hold
+// and the KDF fake turns into a non-zero key.
+static void decrypt_setup(void) {
+    uint8_t secret[CLASS_KEY_BYTES];
+    for (uint32_t i = 0; i < CLASS_KEY_BYTES; ++i) secret[i] = (uint8_t)(i + 1u);
+    fake_fuses_set_bytes(SEP_TOP_SEP_EFUSE_WRAP_SEP_EFUSE_MAP_CLASS_KEY_BASE_ADDR, secret,
+                         CLASS_KEY_BYTES);
+    for (uint32_t i = 0; i < sizeof(g_rom.kdf_key); ++i) g_rom.kdf_key[i] = (uint8_t)(0xA0u + i);
+    g_rom.aes_strip_len = 16u;
+    s_decrypt = (oca_decrypt_input_t){
+        .ciphertext = s_ciphertext,
+        .ciphertext_len = sizeof(s_ciphertext),
+        .iv = s_iv,
+        .kdf_input = s_kdf_input,
+        .cipher = OCA_ENCRYPTION_TYPE_AES_256_CBC,
+        .secret_select = 1u,
+    };
+    s_decrypt_rc = OCA_OK;
+}
+
+static void call_decrypt(void) {
+    const uint8_t *plaintext = NULL;
+    size_t plaintext_len = 0u;
+    s_decrypt_rc = s_cb->decrypt_payload(&s_decrypt, &plaintext, &plaintext_len);
+}
+
+// Non-zero bytes left in the class secret and the derived key when the halt was
+// reached, read through the buffers the KDF fake was handed.
+static uint32_t s_secret_left;
+static uint32_t s_key_left;
+
+static void note_key_material_at_halt(void) {
+    s_secret_left = 0u;
+    s_key_left = 0u;
+    for (uint32_t i = 0; i < CLASS_KEY_BYTES; ++i) {
+        if (g_rom.kdf_secret != NULL) s_secret_left += g_rom.kdf_secret[i] != 0u;
+        if (g_rom.kdf_out_key != NULL) s_key_left += g_rom.kdf_out_key[i] != 0u;
+    }
+}
+
+// The decrypt ended in the `engine` fault halt with `raw`, and no class secret or
+// derived key was left in memory when the halt began.
+static void expect_decrypt_halt(enum rom_crypto_engine engine, uint32_t code, int raw) {
+    g_halt.on_halt = note_key_material_at_halt;
+    if (run_until_halt(call_decrypt)) {
+        UNIT_FAIL("returned for result %d", raw);
+    }
+    ASSERT_EQ_INT(g_halt.count, 1);
+    ASSERT_EQ_INT(g_halt.kind, FAKE_HALT_CRYPTO_FAULT);
+    ASSERT_EQ_INT(g_halt.engine, engine);
+    ASSERT_EQ_INT(g_halt.raw, (uint32_t)raw);
+    ASSERT_EQ_INT(g_halt.code, code);
+    ASSERT_EQ_INT(s_secret_left, 0);
+    ASSERT_EQ_INT(s_key_left, 0);
+}
+
+// A manifest picks the padding, the lengths and the cipher, so each of these is a
+// bad image, never a reason to halt.
+TEST(decrypt_bad_padding_fails_the_slot) {
+    decrypt_setup();
+    g_rom.aes_strip_rc = 1;
+    ASSERT_EQ_INT(run_until_halt(call_decrypt), 1);
+    ASSERT_EQ_INT(s_decrypt_rc, OCA_FAIL_DECRYPT);
+    ASSERT_EQ_INT(g_halt.count, 0);
+}
+
+TEST(decrypt_input_errors_fail_the_slot) {
+    for (int c = 0; c < 2; ++c) {
+        test_fixture_reset();
+        decrypt_setup();
+        if (c == 0) {
+            g_rom.aes_decrypt_rc = AES_ERR_INPUT;
+        } else {
+            g_rom.kdf_rc = KDF_ERR_INPUT;
+        }
+        ASSERT_EQ_INT(run_until_halt(call_decrypt), 1);
+        ASSERT_EQ_INT(s_decrypt_rc, OCA_FAIL_DECRYPT);
+        ASSERT_EQ_INT(g_halt.count, 0);
+    }
+}
+
+// aes_init takes no input from the manifest, so any failure is the engine's.
+TEST(decrypt_aes_init_fault_halts_before_the_kdf) {
+    static const int faults[] = {-1, -3, 1};
+    for (uint32_t f = 0; f < sizeof(faults) / sizeof(faults[0]); ++f) {
+        test_fixture_reset();
+        decrypt_setup();
+        g_rom.aes_init_rc = faults[f];
+        expect_decrypt_halt(ROM_ENGINE_AES, ROM_ERR_CRYPTO_HW_FAULT_AES, faults[f]);
+        ASSERT_EQ_INT(g_rom.kdf_calls, 0);
+    }
+}
+
+TEST(decrypt_aes_fault_halts_with_the_key_cleared) {
+    static const int faults[] = {-1, -2, -5};
+    for (uint32_t f = 0; f < sizeof(faults) / sizeof(faults[0]); ++f) {
+        test_fixture_reset();
+        decrypt_setup();
+        g_rom.aes_decrypt_rc = faults[f];
+        expect_decrypt_halt(ROM_ENGINE_AES, ROM_ERR_CRYPTO_HW_FAULT_AES, faults[f]);
+        ASSERT_EQ_INT(g_rom.aes_decrypt_calls, 1);
+    }
+}
+
+TEST(decrypt_kdf_fault_halts_with_the_secret_cleared) {
+    static const int faults[] = {-1, -4};
+    for (uint32_t f = 0; f < sizeof(faults) / sizeof(faults[0]); ++f) {
+        test_fixture_reset();
+        decrypt_setup();
+        g_rom.kdf_rc = faults[f];
+        expect_decrypt_halt(ROM_ENGINE_KDF, ROM_ERR_CRYPTO_HW_FAULT_KDF, faults[f]);
+        ASSERT_EQ_INT(g_rom.aes_decrypt_calls, 0);
+    }
 }
 
 int main(void) {
@@ -829,5 +1055,15 @@ int main(void) {
     RUN_TEST(pqc_verify_shape_mismatch_fails_before_the_accelerator);
     RUN_TEST(classical_verify_length_mismatch_fails_before_otbn);
     RUN_TEST(classical_verify_records_the_class_only_on_a_pass);
+    RUN_TEST(classical_verify_refuses_zero_and_one_before_otbn);
+    RUN_TEST(classical_verify_refuses_n_minus_one_and_above_before_otbn);
+    RUN_TEST(classical_verify_runs_otbn_for_n_minus_two);
+    RUN_TEST(classical_verify_mismatch_fails_the_slot);
+    RUN_TEST(classical_verify_faults_halt_with_the_raw_code);
+    RUN_TEST(decrypt_bad_padding_fails_the_slot);
+    RUN_TEST(decrypt_input_errors_fail_the_slot);
+    RUN_TEST(decrypt_aes_init_fault_halts_before_the_kdf);
+    RUN_TEST(decrypt_aes_fault_halts_with_the_key_cleared);
+    RUN_TEST(decrypt_kdf_fault_halts_with_the_secret_cleared);
     return unit_report();
 }

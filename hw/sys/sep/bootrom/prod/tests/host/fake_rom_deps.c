@@ -81,9 +81,9 @@ int aes_cbc_decrypt(uint8_t *data, uint32_t len, const uint8_t *key, uint32_t ke
                     const uint8_t *iv) {
     (void)data;
     (void)len;
-    (void)key;
     (void)iv;
     ++g_rom.aes_decrypt_calls;
+    g_rom.aes_key = key;
     g_rom.aes_key_bytes = key_bytes;
     return g_rom.aes_decrypt_rc;
 }
@@ -100,10 +100,11 @@ int aes_pkcs7_strip(const uint8_t *data, uint32_t len, uint32_t *out_len) {
 
 int oca_derive_payload_key(const uint8_t *secret, uint32_t secret_len, const uint8_t *kdf_input,
                            uint32_t key_bits, uint8_t *out_key) {
-    (void)secret;
     (void)secret_len;
     (void)kdf_input;
     ++g_rom.kdf_calls;
+    g_rom.kdf_secret = secret;
+    g_rom.kdf_out_key = out_key;
     g_rom.kdf_key_bits = key_bits;
     const uint32_t key_bytes = key_bits / 8u <= sizeof(g_rom.kdf_key) ? key_bits / 8u : 0u;
     if (g_rom.kdf_rc != 0) {

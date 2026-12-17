@@ -333,7 +333,8 @@ args = [
 
 [[tests]]
 # OTBN ignores every command (+sep_otbn_cmd_drop) and both slots carry a forged PKCS#1 block;
-# the ROM must refuse on INTR_STATE.done. +esrc_noise_force lets the boot reach the verifier.
+# the ROM must refuse on INTR_STATE.done and halt on CRYPTO_HW_FAULT (OTBN) without trying the
+# backup. +esrc_noise_force lets the boot reach the verifier.
 name = "sep_otbn_no_op_bypass_test"
 module = "rom_fw.sep_otbn_no_op_bypass_test"
 target = "rom_boot"
@@ -347,6 +348,26 @@ args = [
   "+sep_boot_rom_image={repo_root}/hw/sys/sep/bootrom/prod/build/boot_rom.vmem",
   "+sep_boot_from_spi",
   "+sep_otbn_cmd_drop",
+  "+esrc_noise_force",
+]
+
+[[tests]]
+# As sep_otbn_no_op_bypass_test with both slots' real signatures: an OTBN that never runs halts
+# on CRYPTO_HW_FAULT (OTBN) whatever the signature holds, and the backup is never tried.
+name = "sep_otbn_cmd_drop_halt_test"
+module = "rom_fw.sep_otbn_no_op_bypass_test"
+target = "rom_boot"
+firmware = { name = "boot_rom", mode = "boot_rom" }
+seed = 1
+# No modexp runs on either slot, so this is far short of the full-RSA entries.
+timeout_sec = 7200
+tags = ["boot", "rom", "secure", "crypto", "otbn", "error", "cpu", "subsystem"]
+run_modes = ["cpu"]
+args = [
+  "+sep_boot_rom_image={repo_root}/hw/sys/sep/bootrom/prod/build/boot_rom.vmem",
+  "+sep_boot_from_spi",
+  "+sep_otbn_cmd_drop",
+  "+sep_otbn_genuine_signature",
   "+esrc_noise_force",
 ]
 
@@ -4706,6 +4727,66 @@ args = [
   # DV shortcut: ring oscillators do not oscillate in simulation, so force the ESRC noise input.
   "+esrc_noise_force",
   "+sep_rom_decrypt_exit=aes_dec_fail",
+]
+
+[[tests]]
+# SW_RESET_N reads back the AES as held in reset from the decryption stage entry: the ROM
+# halts on CRYPTO_HW_FAULT (AES) without trying the backup, with the fuse secrets read-locked
+# and SEP SRAM cleared.
+name = "sep_aes_hw_fault_test_reset"
+module = "rom_fw.sep_aes_hw_fault_test"
+target = "rom_boot"
+firmware = { name = "boot_rom", mode = "boot_rom" }
+seed = 1
+timeout_sec = 9600
+tags = ["boot", "rom", "spi", "secure", "crypto", "encrypted", "error", "cpu", "subsystem", "dv_shortcut"]
+run_modes = ["cpu"]
+args = [
+  "+sep_boot_rom_image={repo_root}/hw/sys/sep/bootrom/prod/build/boot_rom.vmem",
+  "+sep_boot_from_spi",
+  "+sep_efuse_preload={repo_root}/hw/sys/sep/dv/tb/efuse_preloads/efuse_configurations/sep_efuse_class_key.toml",
+  # DV shortcut: ring oscillators do not oscillate in simulation, so force the ESRC noise input.
+  "+esrc_noise_force",
+  "+sep_aes_hw_fault=reset",
+]
+
+[[tests]]
+# As sep_aes_hw_fault_test_reset, with the AES rejecting the cipher configuration.
+name = "sep_aes_hw_fault_test_ctrl"
+module = "rom_fw.sep_aes_hw_fault_test"
+target = "rom_boot"
+firmware = { name = "boot_rom", mode = "boot_rom" }
+seed = 1
+timeout_sec = 9600
+tags = ["boot", "rom", "spi", "secure", "crypto", "encrypted", "error", "cpu", "subsystem", "dv_shortcut"]
+run_modes = ["cpu"]
+args = [
+  "+sep_boot_rom_image={repo_root}/hw/sys/sep/bootrom/prod/build/boot_rom.vmem",
+  "+sep_boot_from_spi",
+  "+sep_efuse_preload={repo_root}/hw/sys/sep/dv/tb/efuse_preloads/efuse_configurations/sep_efuse_class_key.toml",
+  # DV shortcut: ring oscillators do not oscillate in simulation, so force the ESRC noise input.
+  "+esrc_noise_force",
+  "+sep_aes_hw_fault=ctrl",
+]
+
+[[tests]]
+# The HMAC message FIFO stops draining from the decryption stage entry, so the key derivation
+# faults: the ROM halts on CRYPTO_HW_FAULT (KDF) without trying the backup, with the fuse
+# secrets read-locked and SEP SRAM cleared.
+name = "sep_kdf_hw_fault_test"
+module = "rom_fw.sep_kdf_hw_fault_test"
+target = "rom_boot"
+firmware = { name = "boot_rom", mode = "boot_rom" }
+seed = 1
+timeout_sec = 9600
+tags = ["boot", "rom", "spi", "secure", "crypto", "encrypted", "error", "cpu", "subsystem", "dv_shortcut"]
+run_modes = ["cpu"]
+args = [
+  "+sep_boot_rom_image={repo_root}/hw/sys/sep/bootrom/prod/build/boot_rom.vmem",
+  "+sep_boot_from_spi",
+  "+sep_efuse_preload={repo_root}/hw/sys/sep/dv/tb/efuse_preloads/efuse_configurations/sep_efuse_class_key.toml",
+  # DV shortcut: ring oscillators do not oscillate in simulation, so force the ESRC noise input.
+  "+esrc_noise_force",
 ]
 
 [[tests]]

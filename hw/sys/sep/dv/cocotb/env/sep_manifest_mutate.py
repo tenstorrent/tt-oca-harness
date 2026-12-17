@@ -1471,6 +1471,30 @@ def flip_signature_byte(
     return byte_index
 
 
+_RSA_3072_BYTES = 384
+
+
+def set_classic_signature_fixed_point(buf: bytearray, slot: str, point: str) -> int:
+    """Write an RSA-3072 signature s that s^e mod n leaves unchanged. Returns s.
+
+    ``point`` is "zero", "one" or "n_minus_one", with n the slot's own modulus: for
+    the odd exponents RSA uses, 0, 1 and n - 1 are the fixed points of the modexp. No
+    rehash, as for :func:`flip_signature_byte`: the signature sits outside the signed
+    region.
+    """
+    key, _ = field_span(buf, slot, "public_key_classic")
+    modulus = int.from_bytes(buf[key : key + _RSA_3072_BYTES], "big")
+    values = {"zero": 0, "one": 1, "n_minus_one": modulus - 1}
+    if point not in values:
+        raise ValueError(f"point must be one of {sorted(values)}, got {point!r}")
+    if modulus < 3:
+        raise ValueError(f"{slot} public_key_classic holds no RSA-3072 modulus")
+    start, _ = field_span(buf, slot, "signature_classic")
+    value = values[point]
+    buf[start : start + _RSA_3072_BYTES] = value.to_bytes(_RSA_3072_BYTES, "big")
+    return value
+
+
 def forge_pkcs1_signature(buf: bytearray, slot: str) -> bytes:
     """Replace the signature with the literal PKCS#1 v1.5 block the ROM expects.
 
