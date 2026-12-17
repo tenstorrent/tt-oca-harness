@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
-"""smu_sys_in_filter_window_edge_test — page interior OKAY, adjacent page DECERR."""
+"""smu_sys_in_filter_window_edge_test — START and END page OKAY, adjacent page DECERR."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ from smu_base_test import smu_base_test
 
 @pyuvm.test()
 class smu_sys_in_filter_window_edge_test(smu_base_test):
-    """SMN OKAY on filter page interior; DECERR one filter page either side."""
+    """SMN OKAY on both edge pages of the window; DECERR one filter page either side."""
 
     use_shared_env = True
 

@@ -113,7 +113,7 @@ _PROBES: tuple[tuple[str, str], ...] = (
     ("zeroer_ctrl", "zeroer_ctrl/DEST_ADDR"),
     ("cpu_ctrl", "smc_cpu_ctrl/SCRATCH[15]"),
     ("reset_unit", "smc_reset_unit/SS_CONFIG"),
-    ("efuse_interface_ctrl", "efuse_interface_ctrl/EFUSE_READ_REQ_TIMEOUT"),
+    ("efuse_interface_ctrl", "smc_efuse_wrap/efuse_interface_ctrl/EFUSE_READ_REQ_TIMEOUT"),
 )
 
 # The two blocks behind the AXI-to-AXI-Lite converter, which also take AW ahead of W.
@@ -176,7 +176,7 @@ class smc_cpuif_handshake_test_seq(SmcCsrSeq):
     def _check_probe(block: str, path: str) -> tuple[int, int]:
         # Instance 0 of every block. Several blocks are instantiated more than
         # once and have no unindexed address symbol, so the contract and the
-        # instance-0 address both come from the IP-XACT view; the sweeps that
+        # instance-0 address both come from the declaration path; the sweeps that
         # drive these blocks already hold that instance against the indexed map.
         reg = rdl_contract(path)
         for field in reg.fields:
@@ -277,6 +277,10 @@ class smc_cpuif_handshake_test_seq(SmcCsrSeq):
         lcr = uart_reg(0, "LCR")
         saved = await self.csr_read("UART_LCR_SAVED", lcr)
         await self.csr_write("UART_LCR_DLAB", lcr, saved | LCR_DLAB)
+        # LCR.DLAB is sw=rw (uart_16550_main.rdl) and uart_16550_dl.rdl holds "the
+        # registers accessible only when `LCR.DLAB = 1`": without the bit the legs
+        # below run on RBR/THR at the same offset and compare the same way.
+        await self.csr_read("UART_LCR_DLAB_RB", lcr, expected=saved | LCR_DLAB)
         await self._legs("uart_16550_dl", uart_base(0) + DLL_OFFSET, 4)
         await self.csr_write("UART_LCR_RESTORE", lcr, saved)
         await self.csr_read("UART_LCR_RESTORE_RB", lcr, expected=saved)

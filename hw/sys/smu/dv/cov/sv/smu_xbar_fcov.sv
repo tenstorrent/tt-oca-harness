@@ -47,9 +47,9 @@ module smu_xbar_fcov #(
   input wire rst_cold_ni,  // Cold reset, active low; every point is disabled while it is low.
   input wire rst_primary_smc_clk_ni,  // Crossbar reset, active low; clears the port trackers.
   input wire [55:0] sep_global_base_i,  // SEP aperture base broadcast to the subsystems.
-  input wire [55:0] sep_region_size_i,  // SEP aperture size in bytes; zero disables it.
+  input wire [55:0] sep_region_size_i,  // SEP aperture size in bytes; read-only at 16 MiB.
   input wire [55:0] smc_global_base_i,  // SMC aperture base broadcast to the subsystems.
-  input wire [31:0] smc_region_size_i,  // SMC aperture size in bytes; zero disables it.
+  input wire [31:0] smc_region_size_i,  // SMC aperture size in bytes; read-only at 16 MiB.
   input wire s_axi_awvalid_i,  // Inbound AXI manager AW valid at the wrapper boundary.
   input wire s_axi_awready_i,  // Inbound AXI AW ready at the wrapper boundary.
   input wire [7:0] s_axi_awid_i,  // Inbound AXI AW ID at the wrapper boundary.
@@ -170,94 +170,47 @@ module smu_xbar_fcov #(
   wire in_reset = (rst_cold_ni !== 1'b1);
 
   // ------------------------------------------------------------------
-  // Address-window programming. A window is "programmed" when its value
-  // moves; reprogramming is a second move, which is the shrink/regrow
-  // case the filter tests drive.
+  // Address-window programming. A window is "programmed" when its base
+  // moves. The SMC size has no point: smc_base_config REGION_SIZE is
+  // read-only at 16 MiB, so the size port is a constant.
   // ------------------------------------------------------------------
   logic [55:0] smc_base_q;
-  logic [31:0] smc_size_q;
-  logic smc_base_prog_q, smc_size_prog_q, smc_size_reprog_q;
+  logic smc_base_prog_q;
 
   always_ff @(posedge clk_smu_i) begin
     if (in_reset) begin
       smc_base_q <= smc_global_base_i;
-      smc_size_q <= smc_region_size_i;
       smc_base_prog_q <= 1'b0;
-      smc_size_prog_q <= 1'b0;
-      smc_size_reprog_q <= 1'b0;
     end else begin
       smc_base_q <= smc_global_base_i;
-      smc_size_q <= smc_region_size_i;
       if (smc_global_base_i !== smc_base_q) smc_base_prog_q <= 1'b1;
-      if (smc_region_size_i !== smc_size_q) begin
-        smc_size_prog_q <= 1'b1;
-        if (smc_size_prog_q) smc_size_reprog_q <= 1'b1;
-      end
     end
   end
 
   wire smc_base_programmed_e = smc_base_prog_q;
-  wire smc_size_programmed_e = smc_size_prog_q;
-  wire smc_size_reprogrammed_e = smc_size_reprog_q;
   `OCAH_FCOV_COVER(c_map_smc_base_programmed, smc_base_programmed_e, clk_smu_i, in_reset)
-  `OCAH_FCOV_COVER(c_map_smc_size_programmed, smc_size_programmed_e, clk_smu_i, in_reset)
-  `OCAH_FCOV_COVER(c_map_smc_size_reprogrammed, smc_size_reprogrammed_e, clk_smu_i, in_reset)
 
-  // smc_base_config REGION_SIZE must be a non-zero power of two, so a zero
-  // SMC window is an illegal programming. Phase 2 (SMU_FCOV.adoc).
-  wire smc_size_zero_e = smc_size_prog_q && (smc_region_size_i === '0);
-`ifdef SMU_FCOV_PHASE2
-  `OCAH_FCOV_COVER(c_map_smc_size_zero, smc_size_zero_e, clk_smu_i, in_reset)
-`endif
-
-  // The SEP aperture, watched the same way. Only elaborated with SEP
-  // present: base and size are tied to '0 without it and never move.
+  // The SEP aperture base, watched the same way. Only elaborated with SEP
+  // present: the base is tied to '0 without it and never moves. The size
+  // has no point: SEP_REGION_SIZE is read-only at 16 MiB (sep_cpu_ctrl RDL;
+  // hw/sys/sep/doc/fabric.adoc, "Address Remapping"), so sep_region_size_i
+  // is a constant and no programmed, reprogrammed or zero state exists.
   if (SEP_PRESENT) begin : g_sep
-    logic [55:0] sep_base_q, sep_size_q;
-    logic sep_base_prog_q, sep_size_prog_q, sep_size_reprog_q;
+    logic [55:0] sep_base_q;
+    logic sep_base_prog_q;
 
     always_ff @(posedge clk_smu_i) begin
       if (in_reset) begin
         sep_base_q <= sep_global_base_i;
-        sep_size_q <= sep_region_size_i;
         sep_base_prog_q <= 1'b0;
-        sep_size_prog_q <= 1'b0;
-        sep_size_reprog_q <= 1'b0;
       end else begin
         sep_base_q <= sep_global_base_i;
-        sep_size_q <= sep_region_size_i;
         if (sep_global_base_i !== sep_base_q) sep_base_prog_q <= 1'b1;
-        if (sep_region_size_i !== sep_size_q) begin
-          sep_size_prog_q <= 1'b1;
-          if (sep_size_prog_q) sep_size_reprog_q <= 1'b1;
-        end
       end
     end
 
     wire sep_base_programmed_e = sep_base_prog_q;
-    wire sep_size_programmed_e = sep_size_prog_q;
-    wire sep_size_reprogrammed_e = sep_size_reprog_q;
-    wire sep_size_zero_e = sep_size_prog_q && (sep_region_size_i === '0);
     `OCAH_FCOV_COVER(c_map_sep_base_programmed, sep_base_programmed_e, clk_smu_i, in_reset)
-    `OCAH_FCOV_COVER(c_map_sep_size_programmed, sep_size_programmed_e, clk_smu_i, in_reset)
-    `OCAH_FCOV_COVER(c_map_sep_size_reprogrammed, sep_size_reprogrammed_e, clk_smu_i, in_reset)
-    `OCAH_FCOV_COVER(c_map_sep_size_zero, sep_size_zero_e, clk_smu_i, in_reset)
-
-    // Covergroup: the states the SEP window passes through. A zero size is
-    // only recorded once the size has been programmed, so an unprogrammed
-    // zero-size state does not exist.
-    covergroup cg_sep_window with function sample (logic [1:0] prog_zero);
-      option.per_instance = 1;
-      cp_state: coverpoint prog_zero {
-        bins unprogrammed = {2'b00}; bins programmed = {2'b10}; bins programmed_zero = {2'b11};
-      }
-    endgroup
-
-    cg_sep_window u_cg_sep_window = new();
-
-    always_ff @(posedge clk_smu_i) begin
-      if (!in_reset) u_cg_sep_window.sample({sep_size_prog_q, sep_size_zero_e});
-    end
 
     // ----------------------------------------------------------------
     // Crossbar ports. Bit or element p of every per-port vector is, in
@@ -926,8 +879,8 @@ module smu_xbar_fcov #(
   `OCAH_FCOV_COVER(c_no_route_ext_in_to_ext_out, no_route_ext_in_to_ext_out_e, clk_smu_i, in_reset)
 
   // ------------------------------------------------------------------
-  // Covergroups: the response-code distribution and the programmed-window
-  // cross a flat point list cannot express.
+  // Covergroups: the response-code distribution a flat point list cannot
+  // express.
   // ------------------------------------------------------------------
   covergroup cg_axi_in_resp with function sample (logic [1:0] resp);
     option.per_instance = 1;
@@ -940,24 +893,13 @@ module smu_xbar_fcov #(
     }
   endgroup
 
-  // A zero SMC REGION_SIZE is illegal (smc_base_config: a non-zero power of
-  // two), so only the non-zero window is graded.
-  covergroup cg_map_window with function sample (logic prog, logic zero);
-    option.per_instance = 1;
-    cp_prog: coverpoint prog;
-    cp_zero: coverpoint zero {ignore_bins illegal_size = {1'b1};}
-    x_programmed: cross cp_prog, cp_zero;
-  endgroup
-
   cg_axi_in_resp u_cg_bresp = new();
   cg_axi_in_resp u_cg_rresp = new();
-  cg_map_window u_cg_smc_window = new();
 
   always_ff @(posedge clk_smu_i) begin
     if (!in_reset) begin
       if (b_accept) u_cg_bresp.sample(s_axi_bresp_i);
       if (r_accept) u_cg_rresp.sample(s_axi_rresp_i);
-      u_cg_smc_window.sample(smc_size_prog_q, smc_size_zero_e);
     end
   end
 

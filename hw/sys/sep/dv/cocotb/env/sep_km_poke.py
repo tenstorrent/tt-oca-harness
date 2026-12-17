@@ -42,6 +42,8 @@ op          arguments            slots  result
 ``delay``   n                    0      n re-arm points
 ``sync``    -                    1      waits for one host word; data = the word
 ``reseth``  value                0      counts = 0, HWORD = SPIN = value
+``stb``     addr, data           1      ``sb`` (imm16 1) or ``sh`` (imm16 2) of
+                                        data to addr; data slot 0
 ==========  ===================  =====  ==========================================
 
 Clear and report. A reporting op writes AXI_SLVERR | AXI_DECERR to
@@ -49,7 +51,7 @@ IRQ_STATUS (write one to clear) before its access and reads IRQ_STATUS back
 once (``pre_slv``, ``pre_dec``). After the access it reads IRQ_STATUS
 ``SETTLE_READS`` times and ORs bits 4 and 5 of every read (``slv``, ``dec``).
 ``rd``, ``wr``, ``wr2``, ``poll``, ``rdloop``, ``rdblk``, ``fill``, ``wrblk``,
-``copy``, ``jump`` and ``exec_`` report unless ``raw=True``; ``cnt``, ``mark``
+``copy``, ``jump``, ``exec_`` and ``stb`` report unless ``raw=True``; ``cnt``, ``mark``
 and ``sync`` never report. A multi-slot op carries its flags on its first slot,
 except ``rdblk``, which reports every slot.
 
@@ -191,6 +193,7 @@ OP_MARK = 0x0E
 OP_DELAY = 0x0F
 OP_SYNC = 0x10
 OP_RESETH = 0x11
+OP_STB = 0x12
 
 ACT_COUNT = 0
 ACT_CLEAR = 1
@@ -377,6 +380,51 @@ def sync() -> PokeOp:
 
 def reseth(value: int = 0) -> PokeOp:
     return _op(OP_RESETH, "reseth", (value,), 0, reports=False)
+
+
+def stb(addr: int, data: int, size: int, *, raw: bool = False) -> PokeOp:
+    """A ``sb`` (size 1) or ``sh`` (size 2, ``addr`` even) of ``data`` to ``addr``.
+
+    The KM CPU puts the low ``size`` bytes of ``data`` on every lane group of
+    the word at ``addr & ~3`` (``stb_bus_word``) and sets WSTRB to the lanes
+    of ``addr`` (``stb_lane_mask``).
+    """
+    if size not in (1, 2):
+        raise ValueError(f"stb size {size} is not 1 or 2")
+    if size == 2 and addr & 1:
+        raise ValueError(f"stb size 2 needs an even address, got 0x{addr:x}")
+    return _op(OP_STB, "stb", (addr, data), 1, reports=True, raw=raw, imm=size)
+
+
+def stb_lane_mask(addr: int, size: int) -> int:
+    """WSTRB lanes of a ``size``-byte store at byte address ``addr``, as a bit mask."""
+    return ((1 << (8 * size)) - 1) << (8 * (addr & 3))
+
+
+def stb_bus_word(data: int, size: int) -> int:
+    """The bus word of a ``size``-byte store: the low ``size`` bytes of ``data``
+    on every lane group.
+
+    This is the write data the KM CPU master drives for ``sb`` / ``sh``
+    (``vendor/tenstorrent/tt-picorv32/upstream/picorv32.sv:459,468``), so it
+    is known stimulus, not an expected DUT value.
+    """
+    unit = data & ((1 << (8 * size)) - 1)
+    return unit * (0x0101_0101 if size == 1 else 0x0001_0001)
+
+
+def stb_outcomes(before: int, addr: int, size: int, data: int, fields: int) -> tuple[int, int]:
+    """The two register values AXI allows after a ``size``-byte store.
+
+    AMBA AXI (IHI 0022 Issue H.c, Part B, B1.1 "Definition of AXI4-Lite",
+    "Write strobes") lets an AXI4-Lite slave use the strobes, ignore them and
+    write the whole bus word, or answer an error. Returns (lanes merged, whole
+    word written), each masked to ``fields``. AXI states no register value
+    after SLVERR, so a caller allows ``before`` and both values on SLVERR.
+    """
+    lm = stb_lane_mask(addr, size)
+    word = stb_bus_word(data, size)
+    return ((before & ~lm) | (word & lm)) & fields, word & fields
 
 
 def list_words(ops: Sequence[PokeOp]) -> int:

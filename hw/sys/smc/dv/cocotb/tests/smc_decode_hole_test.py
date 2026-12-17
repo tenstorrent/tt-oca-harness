@@ -1,10 +1,12 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
-"""Accesses to the unmapped tail of the misc, GPIO and DMA apertures.
+"""Accesses to the unmapped tail of the misc, GPIO and DMA pages.
 
-Each unmapped access lies past the block's decoded extent and has to be
-refused, the read with DECERR; the write has to leave a seeded live register of
-the same block unchanged, and the read must not return that seed.
+Each unmapped access lies past the block's decoded extent and has to answer the
+response and read data the generated memory map gives there (DECERR for the
+misc and GPIO wrappers, SLVERR for the DMA page); the write has to leave a
+seeded live register of the same block unchanged, and the read must not return
+that seed.
 """
 
 from __future__ import annotations
@@ -16,7 +18,7 @@ from smc_base_test import smc_base_test
 
 @pyuvm.test()
 class smc_decode_hole_test(smc_base_test):
-    """Write and read the unmapped tail of three block apertures."""
+    """Write and read the unmapped tail of three block pages."""
 
     required_evidence = (
         "CHK-DECODE-HOLE-DATA_ACCEL",

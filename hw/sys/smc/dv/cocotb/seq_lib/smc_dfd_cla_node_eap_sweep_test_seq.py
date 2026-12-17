@@ -3,8 +3,8 @@
 """CLA event-action-pair sweep over the four nodes of the SMC CLA.
 
 Every address, field position, field width and reset value comes from the
-generated register map through :mod:`seq_lib.smc_cla_regmap`, which reads the
-PeakRDL IP-XACT export of ``smc_cla.rdl``. The vendored RTL is not a source for
+generated register map of ``smc_cla.rdl`` through :mod:`seq_lib.smc_cla_regmap`
+(:mod:`seq_lib.smc_rdl_regmap` underneath). The vendored RTL is not a source for
 any value this sequence programs or compares against.
 
 ``smc_cla.rdl`` gives the contract this sequence drives:

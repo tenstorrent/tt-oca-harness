@@ -58,7 +58,7 @@ class PmpPolicyTest(unittest.TestCase):
     def test_handoff_releases_only_the_selected_bl1_region(self):
         source = HANDOFF.read_text()
         release = source.index("pmp_release_bl1(bl1_in_iccm)")
-        jump = source.index("jump_to_bl1(entry_addr)")
+        jump = source.index("jump_to_bl1(entry_addr ^ token_skew(token))")
 
         self.assertLess(release, jump)
         self.assertIn('"csrs pmpcfg0, %0"', source)

@@ -41,6 +41,9 @@ XTRIG_SMC_INT_CT_LANES = 2
 # the 2-bit ctp_mode_e above a 16-bit stretch_mult.
 CTP_INT_CFG_BITS = 18
 CTP_STRETCH_MULT_BITS = 16
+# hw/ip/cross_trigger/cross_trigger_port/doc/interface.adoc, `mode_i`: a
+# cross_trigger_port_pkg::ctp_mode_e, MODE_WIRE_OR (2'b00), MODE_POINT_TO_POINT (2'b01) or
+# MODE_TOGGLE (2'b10); 2'b11 is not a mode.
 CTP_MODE_POINT_TO_POINT = 1
 XTRIG_SMC_CLK_STOP_LANES = 1
 DTP_NUM_INT_CT = XTRIG_NUM_INT_CT + XTRIG_SMC_INT_CT_LANES
@@ -80,12 +83,7 @@ XBAR_OUTPUT_ID_WIDTH = 10
 # hw/sys/sep/doc/security_disable.adoc: the security-disable token is a
 # 256-bit value.
 SEP_SEC_DISABLE_TOKEN_WIDTH = 256
-# doc/integrator/src/smu.adoc "Pipeline Depth Parameters": the SEP OTP depths
-# are fixed to 2'h3 in the SMU; the SMC OTP depths default to 2'h3 and pass
-# through to the DTP.
-SEP_OTP_PL_DEPTH = 3
-SMC_OTP_PL_DEPTH = 3
-# doc/integrator/src/smu.adoc "JTAG Configuration Parameters": one extra STAP,
+# doc/integrator/src/smu-composition.adoc "JTAG Configuration Parameters": one extra STAP,
 # and the extra-STAP port arrays are as wide as the parameter.
 JTAG_NUM_EXTRA_STAPS = 1
 

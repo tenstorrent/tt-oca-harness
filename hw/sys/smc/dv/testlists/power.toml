@@ -197,6 +197,14 @@ tags = ["ci"]
 run_modes = ["smoke"]
 
 [[tests]]
+name = "smc_telemetry_reset_hold_test"
+module = "smc_telemetry_reset_hold_test"
+seed = 1
+timeout_sec = 1800
+tags = ["ci"]
+run_modes = ["smoke"]
+
+[[tests]]
 name = "smc_wdt_irq_source_ids_test"
 module = "smc_wdt_irq_source_ids_test"
 seed = 1

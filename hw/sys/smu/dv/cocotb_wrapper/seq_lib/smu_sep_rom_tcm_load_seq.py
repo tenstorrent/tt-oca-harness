@@ -9,8 +9,8 @@ one the OSS SEP DV testbench uses, but it does hide one real step: the CPU
 loading its own TCM.
 
 hw/sys/sep/dv/fw/tests/rom_no_tcm_preload_mem_init is the one image that closes
-that gap. It runs entirely from the SEP boot ROM -- loaded exactly as the SEP DV
-testbench loads it, through `+sep_boot_rom_hex` into `u_sep_boot_rom.mem` -- and
+that gap. It runs entirely from the SEP boot ROM -- `+sep_boot_rom_image` selects
+it and `u_sep_boot_rom` loads it from its init file, as on the SEP DV testbench -- and
 this test runs it with `+sep_no_tcm_preload`, so the TCM holds nothing but
 zeroes when the CPU starts. The image then:
 

@@ -72,7 +72,7 @@ from rom_fw.sep_rom_observe_base import ROM_BASE
 from sep_reg_meta import sym
 
 _ROM_SIZE = sym("SEP_BOOT_ROM_MEM_SIZE")
-_VMEM_ARG = "sep_boot_rom_hex"
+_VMEM_ARG = "sep_boot_rom_image"
 _SHA256_DIGEST = frozenset(sym(f"HMAC_DIGEST_{i}__REG_ADDR") for i in range(8))
 # STATUS_ENCODE(type, 1 = BL0, code); codes from hw/sys/sep/doc/gen/status_values.adoc.
 _INFO, _DEBUG, _ERROR, _INFO_EXT = 0x01, 0x80, 0x0F, 0x81

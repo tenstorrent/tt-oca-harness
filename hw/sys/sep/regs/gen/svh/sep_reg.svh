@@ -226,57 +226,68 @@ localparam int unsigned WDT_TIMER_WKUP_CAUSE_REG_ADDR                           
 
 
 //==============================================================================
-// Addresses for Address Map: sep_scratch_cold
+// Addresses for Address Map: sep_scratch_wrap
 //==============================================================================
 
 
-localparam int unsigned SEP_SCRATCH_COLD_REG_MAP_BASE_ADDR                                                        = 32'h10802000;
-localparam int unsigned SEP_SCRATCH_COLD_REG_MAP_SIZE                                                             = 32'h00000040;
+localparam int unsigned SEP_SCRATCH_WRAP_REG_MAP_BASE_ADDR                                                        = 32'h10802000;
+localparam int unsigned SEP_SCRATCH_WRAP_REG_MAP_SIZE                                                             = 32'h000000C0;
 
 
-localparam int unsigned SEP_SCRATCH_COLD_SCRATCH_0__REG_OFFSET                                                    = 32'h00000000;
-localparam int unsigned SEP_SCRATCH_COLD_SCRATCH_0__REG_ADDR                                                      = 32'h10802000;
-localparam int unsigned SEP_SCRATCH_COLD_SCRATCH_1__REG_OFFSET                                                    = 32'h00000008;
-localparam int unsigned SEP_SCRATCH_COLD_SCRATCH_1__REG_ADDR                                                      = 32'h10802008;
-localparam int unsigned SEP_SCRATCH_COLD_SCRATCH_2__REG_OFFSET                                                    = 32'h00000010;
-localparam int unsigned SEP_SCRATCH_COLD_SCRATCH_2__REG_ADDR                                                      = 32'h10802010;
-localparam int unsigned SEP_SCRATCH_COLD_SCRATCH_3__REG_OFFSET                                                    = 32'h00000018;
-localparam int unsigned SEP_SCRATCH_COLD_SCRATCH_3__REG_ADDR                                                      = 32'h10802018;
-localparam int unsigned SEP_SCRATCH_COLD_SCRATCH_4__REG_OFFSET                                                    = 32'h00000020;
-localparam int unsigned SEP_SCRATCH_COLD_SCRATCH_4__REG_ADDR                                                      = 32'h10802020;
-localparam int unsigned SEP_SCRATCH_COLD_SCRATCH_5__REG_OFFSET                                                    = 32'h00000028;
-localparam int unsigned SEP_SCRATCH_COLD_SCRATCH_5__REG_ADDR                                                      = 32'h10802028;
-localparam int unsigned SEP_SCRATCH_COLD_SCRATCH_6__REG_OFFSET                                                    = 32'h00000030;
-localparam int unsigned SEP_SCRATCH_COLD_SCRATCH_6__REG_ADDR                                                      = 32'h10802030;
-localparam int unsigned SEP_SCRATCH_COLD_SCRATCH_7__REG_OFFSET                                                    = 32'h00000038;
-localparam int unsigned SEP_SCRATCH_COLD_SCRATCH_7__REG_ADDR                                                      = 32'h10802038;
 
 
 //==============================================================================
-// Addresses for Address Map: sep_scratch_warm
+// Addresses for Address Map: scratch_cold
 //==============================================================================
 
 
-localparam int unsigned SEP_SCRATCH_WARM_REG_MAP_BASE_ADDR                                                        = 32'h10802080;
-localparam int unsigned SEP_SCRATCH_WARM_REG_MAP_SIZE                                                             = 32'h00000040;
+localparam int unsigned SEP_SCRATCH_WRAP_SCRATCH_COLD_REG_MAP_BASE_ADDR                                           = 32'h10802000;
+localparam int unsigned SEP_SCRATCH_WRAP_SCRATCH_COLD_REG_MAP_SIZE                                                = 32'h00000040;
 
 
-localparam int unsigned SEP_SCRATCH_WARM_SCRATCH_0__REG_OFFSET                                                    = 32'h00000000;
-localparam int unsigned SEP_SCRATCH_WARM_SCRATCH_0__REG_ADDR                                                      = 32'h10802080;
-localparam int unsigned SEP_SCRATCH_WARM_SCRATCH_1__REG_OFFSET                                                    = 32'h00000008;
-localparam int unsigned SEP_SCRATCH_WARM_SCRATCH_1__REG_ADDR                                                      = 32'h10802088;
-localparam int unsigned SEP_SCRATCH_WARM_SCRATCH_2__REG_OFFSET                                                    = 32'h00000010;
-localparam int unsigned SEP_SCRATCH_WARM_SCRATCH_2__REG_ADDR                                                      = 32'h10802090;
-localparam int unsigned SEP_SCRATCH_WARM_SCRATCH_3__REG_OFFSET                                                    = 32'h00000018;
-localparam int unsigned SEP_SCRATCH_WARM_SCRATCH_3__REG_ADDR                                                      = 32'h10802098;
-localparam int unsigned SEP_SCRATCH_WARM_SCRATCH_4__REG_OFFSET                                                    = 32'h00000020;
-localparam int unsigned SEP_SCRATCH_WARM_SCRATCH_4__REG_ADDR                                                      = 32'h108020A0;
-localparam int unsigned SEP_SCRATCH_WARM_SCRATCH_5__REG_OFFSET                                                    = 32'h00000028;
-localparam int unsigned SEP_SCRATCH_WARM_SCRATCH_5__REG_ADDR                                                      = 32'h108020A8;
-localparam int unsigned SEP_SCRATCH_WARM_SCRATCH_6__REG_OFFSET                                                    = 32'h00000030;
-localparam int unsigned SEP_SCRATCH_WARM_SCRATCH_6__REG_ADDR                                                      = 32'h108020B0;
-localparam int unsigned SEP_SCRATCH_WARM_SCRATCH_7__REG_OFFSET                                                    = 32'h00000038;
-localparam int unsigned SEP_SCRATCH_WARM_SCRATCH_7__REG_ADDR                                                      = 32'h108020B8;
+localparam int unsigned SEP_SCRATCH_WRAP_SCRATCH_COLD_SCRATCH_0__REG_OFFSET                                       = 32'h00000000;
+localparam int unsigned SEP_SCRATCH_WRAP_SCRATCH_COLD_SCRATCH_0__REG_ADDR                                         = 32'h10802000;
+localparam int unsigned SEP_SCRATCH_WRAP_SCRATCH_COLD_SCRATCH_1__REG_OFFSET                                       = 32'h00000008;
+localparam int unsigned SEP_SCRATCH_WRAP_SCRATCH_COLD_SCRATCH_1__REG_ADDR                                         = 32'h10802008;
+localparam int unsigned SEP_SCRATCH_WRAP_SCRATCH_COLD_SCRATCH_2__REG_OFFSET                                       = 32'h00000010;
+localparam int unsigned SEP_SCRATCH_WRAP_SCRATCH_COLD_SCRATCH_2__REG_ADDR                                         = 32'h10802010;
+localparam int unsigned SEP_SCRATCH_WRAP_SCRATCH_COLD_SCRATCH_3__REG_OFFSET                                       = 32'h00000018;
+localparam int unsigned SEP_SCRATCH_WRAP_SCRATCH_COLD_SCRATCH_3__REG_ADDR                                         = 32'h10802018;
+localparam int unsigned SEP_SCRATCH_WRAP_SCRATCH_COLD_SCRATCH_4__REG_OFFSET                                       = 32'h00000020;
+localparam int unsigned SEP_SCRATCH_WRAP_SCRATCH_COLD_SCRATCH_4__REG_ADDR                                         = 32'h10802020;
+localparam int unsigned SEP_SCRATCH_WRAP_SCRATCH_COLD_SCRATCH_5__REG_OFFSET                                       = 32'h00000028;
+localparam int unsigned SEP_SCRATCH_WRAP_SCRATCH_COLD_SCRATCH_5__REG_ADDR                                         = 32'h10802028;
+localparam int unsigned SEP_SCRATCH_WRAP_SCRATCH_COLD_SCRATCH_6__REG_OFFSET                                       = 32'h00000030;
+localparam int unsigned SEP_SCRATCH_WRAP_SCRATCH_COLD_SCRATCH_6__REG_ADDR                                         = 32'h10802030;
+localparam int unsigned SEP_SCRATCH_WRAP_SCRATCH_COLD_SCRATCH_7__REG_OFFSET                                       = 32'h00000038;
+localparam int unsigned SEP_SCRATCH_WRAP_SCRATCH_COLD_SCRATCH_7__REG_ADDR                                         = 32'h10802038;
+
+
+//==============================================================================
+// Addresses for Address Map: scratch_warm
+//==============================================================================
+
+
+localparam int unsigned SEP_SCRATCH_WRAP_SCRATCH_WARM_REG_MAP_BASE_ADDR                                           = 32'h10802080;
+localparam int unsigned SEP_SCRATCH_WRAP_SCRATCH_WARM_REG_MAP_SIZE                                                = 32'h00000040;
+
+
+localparam int unsigned SEP_SCRATCH_WRAP_SCRATCH_WARM_SCRATCH_0__REG_OFFSET                                       = 32'h00000000;
+localparam int unsigned SEP_SCRATCH_WRAP_SCRATCH_WARM_SCRATCH_0__REG_ADDR                                         = 32'h10802080;
+localparam int unsigned SEP_SCRATCH_WRAP_SCRATCH_WARM_SCRATCH_1__REG_OFFSET                                       = 32'h00000008;
+localparam int unsigned SEP_SCRATCH_WRAP_SCRATCH_WARM_SCRATCH_1__REG_ADDR                                         = 32'h10802088;
+localparam int unsigned SEP_SCRATCH_WRAP_SCRATCH_WARM_SCRATCH_2__REG_OFFSET                                       = 32'h00000010;
+localparam int unsigned SEP_SCRATCH_WRAP_SCRATCH_WARM_SCRATCH_2__REG_ADDR                                         = 32'h10802090;
+localparam int unsigned SEP_SCRATCH_WRAP_SCRATCH_WARM_SCRATCH_3__REG_OFFSET                                       = 32'h00000018;
+localparam int unsigned SEP_SCRATCH_WRAP_SCRATCH_WARM_SCRATCH_3__REG_ADDR                                         = 32'h10802098;
+localparam int unsigned SEP_SCRATCH_WRAP_SCRATCH_WARM_SCRATCH_4__REG_OFFSET                                       = 32'h00000020;
+localparam int unsigned SEP_SCRATCH_WRAP_SCRATCH_WARM_SCRATCH_4__REG_ADDR                                         = 32'h108020A0;
+localparam int unsigned SEP_SCRATCH_WRAP_SCRATCH_WARM_SCRATCH_5__REG_OFFSET                                       = 32'h00000028;
+localparam int unsigned SEP_SCRATCH_WRAP_SCRATCH_WARM_SCRATCH_5__REG_ADDR                                         = 32'h108020A8;
+localparam int unsigned SEP_SCRATCH_WRAP_SCRATCH_WARM_SCRATCH_6__REG_OFFSET                                       = 32'h00000030;
+localparam int unsigned SEP_SCRATCH_WRAP_SCRATCH_WARM_SCRATCH_6__REG_ADDR                                         = 32'h108020B0;
+localparam int unsigned SEP_SCRATCH_WRAP_SCRATCH_WARM_SCRATCH_7__REG_OFFSET                                       = 32'h00000038;
+localparam int unsigned SEP_SCRATCH_WRAP_SCRATCH_WARM_SCRATCH_7__REG_ADDR                                         = 32'h108020B8;
 
 
 //==============================================================================
@@ -706,6 +717,53 @@ localparam int unsigned KMAC_MSG_FIFO_MEM_SIZE                                  
 
 
 //==============================================================================
+// Addresses for Address Map: edn
+//==============================================================================
+
+
+localparam int unsigned EDN_REG_MAP_BASE_ADDR                                                                     = 32'h10914000;
+localparam int unsigned EDN_REG_MAP_SIZE                                                                          = 32'h00000048;
+
+
+localparam int unsigned EDN_INTR_STATE_REG_OFFSET                                                                 = 32'h00000000;
+localparam int unsigned EDN_INTR_STATE_REG_ADDR                                                                   = 32'h10914000;
+localparam int unsigned EDN_INTR_ENABLE_REG_OFFSET                                                                = 32'h00000004;
+localparam int unsigned EDN_INTR_ENABLE_REG_ADDR                                                                  = 32'h10914004;
+localparam int unsigned EDN_INTR_TEST_REG_OFFSET                                                                  = 32'h00000008;
+localparam int unsigned EDN_INTR_TEST_REG_ADDR                                                                    = 32'h10914008;
+localparam int unsigned EDN_ALERT_TEST_REG_OFFSET                                                                 = 32'h0000000C;
+localparam int unsigned EDN_ALERT_TEST_REG_ADDR                                                                   = 32'h1091400C;
+localparam int unsigned EDN_REGWEN_REG_OFFSET                                                                     = 32'h00000010;
+localparam int unsigned EDN_REGWEN_REG_ADDR                                                                       = 32'h10914010;
+localparam int unsigned EDN_CTRL_REG_OFFSET                                                                       = 32'h00000014;
+localparam int unsigned EDN_CTRL_REG_ADDR                                                                         = 32'h10914014;
+localparam int unsigned EDN_BOOT_INS_CMD_REG_OFFSET                                                               = 32'h00000018;
+localparam int unsigned EDN_BOOT_INS_CMD_REG_ADDR                                                                 = 32'h10914018;
+localparam int unsigned EDN_BOOT_GEN_CMD_REG_OFFSET                                                               = 32'h0000001C;
+localparam int unsigned EDN_BOOT_GEN_CMD_REG_ADDR                                                                 = 32'h1091401C;
+localparam int unsigned EDN_SW_CMD_REQ_REG_OFFSET                                                                 = 32'h00000020;
+localparam int unsigned EDN_SW_CMD_REQ_REG_ADDR                                                                   = 32'h10914020;
+localparam int unsigned EDN_SW_CMD_STS_REG_OFFSET                                                                 = 32'h00000024;
+localparam int unsigned EDN_SW_CMD_STS_REG_ADDR                                                                   = 32'h10914024;
+localparam int unsigned EDN_HW_CMD_STS_REG_OFFSET                                                                 = 32'h00000028;
+localparam int unsigned EDN_HW_CMD_STS_REG_ADDR                                                                   = 32'h10914028;
+localparam int unsigned EDN_RESEED_CMD_REG_OFFSET                                                                 = 32'h0000002C;
+localparam int unsigned EDN_RESEED_CMD_REG_ADDR                                                                   = 32'h1091402C;
+localparam int unsigned EDN_GENERATE_CMD_REG_OFFSET                                                               = 32'h00000030;
+localparam int unsigned EDN_GENERATE_CMD_REG_ADDR                                                                 = 32'h10914030;
+localparam int unsigned EDN_MAX_NUM_REQS_BETWEEN_RESEEDS_REG_OFFSET                                               = 32'h00000034;
+localparam int unsigned EDN_MAX_NUM_REQS_BETWEEN_RESEEDS_REG_ADDR                                                 = 32'h10914034;
+localparam int unsigned EDN_RECOV_ALERT_STS_REG_OFFSET                                                            = 32'h00000038;
+localparam int unsigned EDN_RECOV_ALERT_STS_REG_ADDR                                                              = 32'h10914038;
+localparam int unsigned EDN_ERR_CODE_REG_OFFSET                                                                   = 32'h0000003C;
+localparam int unsigned EDN_ERR_CODE_REG_ADDR                                                                     = 32'h1091403C;
+localparam int unsigned EDN_ERR_CODE_TEST_REG_OFFSET                                                              = 32'h00000040;
+localparam int unsigned EDN_ERR_CODE_TEST_REG_ADDR                                                                = 32'h10914040;
+localparam int unsigned EDN_MAIN_SM_STATE_REG_OFFSET                                                              = 32'h00000044;
+localparam int unsigned EDN_MAIN_SM_STATE_REG_ADDR                                                                = 32'h10914044;
+
+
+//==============================================================================
 // Addresses for Address Map: csrng
 //==============================================================================
 
@@ -762,53 +820,6 @@ localparam int unsigned CSRNG_ERR_CODE_TEST_REG_OFFSET                          
 localparam int unsigned CSRNG_ERR_CODE_TEST_REG_ADDR                                                              = 32'h10915058;
 localparam int unsigned CSRNG_MAIN_SM_STATE_REG_OFFSET                                                            = 32'h0000005C;
 localparam int unsigned CSRNG_MAIN_SM_STATE_REG_ADDR                                                              = 32'h1091505C;
-
-
-//==============================================================================
-// Addresses for Address Map: edn
-//==============================================================================
-
-
-localparam int unsigned EDN_REG_MAP_BASE_ADDR                                                                     = 32'h10915800;
-localparam int unsigned EDN_REG_MAP_SIZE                                                                          = 32'h00000048;
-
-
-localparam int unsigned EDN_INTR_STATE_REG_OFFSET                                                                 = 32'h00000000;
-localparam int unsigned EDN_INTR_STATE_REG_ADDR                                                                   = 32'h10915800;
-localparam int unsigned EDN_INTR_ENABLE_REG_OFFSET                                                                = 32'h00000004;
-localparam int unsigned EDN_INTR_ENABLE_REG_ADDR                                                                  = 32'h10915804;
-localparam int unsigned EDN_INTR_TEST_REG_OFFSET                                                                  = 32'h00000008;
-localparam int unsigned EDN_INTR_TEST_REG_ADDR                                                                    = 32'h10915808;
-localparam int unsigned EDN_ALERT_TEST_REG_OFFSET                                                                 = 32'h0000000C;
-localparam int unsigned EDN_ALERT_TEST_REG_ADDR                                                                   = 32'h1091580C;
-localparam int unsigned EDN_REGWEN_REG_OFFSET                                                                     = 32'h00000010;
-localparam int unsigned EDN_REGWEN_REG_ADDR                                                                       = 32'h10915810;
-localparam int unsigned EDN_CTRL_REG_OFFSET                                                                       = 32'h00000014;
-localparam int unsigned EDN_CTRL_REG_ADDR                                                                         = 32'h10915814;
-localparam int unsigned EDN_BOOT_INS_CMD_REG_OFFSET                                                               = 32'h00000018;
-localparam int unsigned EDN_BOOT_INS_CMD_REG_ADDR                                                                 = 32'h10915818;
-localparam int unsigned EDN_BOOT_GEN_CMD_REG_OFFSET                                                               = 32'h0000001C;
-localparam int unsigned EDN_BOOT_GEN_CMD_REG_ADDR                                                                 = 32'h1091581C;
-localparam int unsigned EDN_SW_CMD_REQ_REG_OFFSET                                                                 = 32'h00000020;
-localparam int unsigned EDN_SW_CMD_REQ_REG_ADDR                                                                   = 32'h10915820;
-localparam int unsigned EDN_SW_CMD_STS_REG_OFFSET                                                                 = 32'h00000024;
-localparam int unsigned EDN_SW_CMD_STS_REG_ADDR                                                                   = 32'h10915824;
-localparam int unsigned EDN_HW_CMD_STS_REG_OFFSET                                                                 = 32'h00000028;
-localparam int unsigned EDN_HW_CMD_STS_REG_ADDR                                                                   = 32'h10915828;
-localparam int unsigned EDN_RESEED_CMD_REG_OFFSET                                                                 = 32'h0000002C;
-localparam int unsigned EDN_RESEED_CMD_REG_ADDR                                                                   = 32'h1091582C;
-localparam int unsigned EDN_GENERATE_CMD_REG_OFFSET                                                               = 32'h00000030;
-localparam int unsigned EDN_GENERATE_CMD_REG_ADDR                                                                 = 32'h10915830;
-localparam int unsigned EDN_MAX_NUM_REQS_BETWEEN_RESEEDS_REG_OFFSET                                               = 32'h00000034;
-localparam int unsigned EDN_MAX_NUM_REQS_BETWEEN_RESEEDS_REG_ADDR                                                 = 32'h10915834;
-localparam int unsigned EDN_RECOV_ALERT_STS_REG_OFFSET                                                            = 32'h00000038;
-localparam int unsigned EDN_RECOV_ALERT_STS_REG_ADDR                                                              = 32'h10915838;
-localparam int unsigned EDN_ERR_CODE_REG_OFFSET                                                                   = 32'h0000003C;
-localparam int unsigned EDN_ERR_CODE_REG_ADDR                                                                     = 32'h1091583C;
-localparam int unsigned EDN_ERR_CODE_TEST_REG_OFFSET                                                              = 32'h00000040;
-localparam int unsigned EDN_ERR_CODE_TEST_REG_ADDR                                                                = 32'h10915840;
-localparam int unsigned EDN_MAIN_SM_STATE_REG_OFFSET                                                              = 32'h00000044;
-localparam int unsigned EDN_MAIN_SM_STATE_REG_ADDR                                                                = 32'h10915844;
 
 
 //==============================================================================
@@ -1023,100 +1034,14 @@ localparam int unsigned KM_MAILBOX_SEP_SEP_CTRL_REG_ADDR                        
 
 
 //==============================================================================
-// Addresses for Address Map: sep_efuse_map
+// Addresses for Address Map: sep_efuse_wrap
 //==============================================================================
 
 
-localparam int unsigned SEP_EFUSE_MAP_REG_MAP_BASE_ADDR                                                           = 32'h10930000;
-localparam int unsigned SEP_EFUSE_MAP_REG_MAP_SIZE                                                                = 32'h00000400;
+localparam int unsigned SEP_EFUSE_WRAP_REG_MAP_BASE_ADDR                                                          = 32'h10930000;
+localparam int unsigned SEP_EFUSE_WRAP_REG_MAP_SIZE                                                               = 32'h00000C00;
 
 
-localparam int unsigned SEP_EFUSE_MAP_LOCKS_REG_OFFSET                                                            = 32'h00000000;
-localparam int unsigned SEP_EFUSE_MAP_LOCKS_REG_ADDR                                                              = 32'h10930000;
-localparam int unsigned SEP_EFUSE_MAP_LOCKS_SPARE_REG_OFFSET                                                      = 32'h00000008;
-localparam int unsigned SEP_EFUSE_MAP_LOCKS_SPARE_REG_ADDR                                                        = 32'h10930008;
-localparam int unsigned SEP_EFUSE_MAP_LC_STATE_REG_OFFSET                                                         = 32'h0000000C;
-localparam int unsigned SEP_EFUSE_MAP_LC_STATE_REG_ADDR                                                           = 32'h1093000C;
-localparam int unsigned SEP_EFUSE_MAP_SBOOT_DIS_REG_OFFSET                                                        = 32'h00000010;
-localparam int unsigned SEP_EFUSE_MAP_SBOOT_DIS_REG_ADDR                                                          = 32'h10930010;
-localparam int unsigned SEP_EFUSE_MAP_TRANSIENT_RMA_EN_REG_OFFSET                                                 = 32'h00000014;
-localparam int unsigned SEP_EFUSE_MAP_TRANSIENT_RMA_EN_REG_ADDR                                                   = 32'h10930014;
-localparam int unsigned SEP_EFUSE_MAP_SIP_DIS_REG_OFFSET                                                          = 32'h00000018;
-localparam int unsigned SEP_EFUSE_MAP_SIP_DIS_REG_ADDR                                                            = 32'h10930018;
-localparam int unsigned SEP_EFUSE_MAP_SYS_DIS_REG_OFFSET                                                          = 32'h00000020;
-localparam int unsigned SEP_EFUSE_MAP_SYS_DIS_REG_ADDR                                                            = 32'h10930020;
-localparam int unsigned SEP_EFUSE_MAP_RMA_SIP_TOKEN_DIGEST_REG_OFFSET                                             = 32'h00000028;
-localparam int unsigned SEP_EFUSE_MAP_RMA_SIP_TOKEN_DIGEST_REG_ADDR                                               = 32'h10930028;
-localparam int unsigned SEP_EFUSE_MAP_RMA_CHIPLET_TOKEN_DIGEST_REG_OFFSET                                         = 32'h00000048;
-localparam int unsigned SEP_EFUSE_MAP_RMA_CHIPLET_TOKEN_DIGEST_REG_ADDR                                           = 32'h10930048;
-localparam int unsigned SEP_EFUSE_MAP_CLASS_KEY_REG_OFFSET                                                        = 32'h00000068;
-localparam int unsigned SEP_EFUSE_MAP_CLASS_KEY_REG_ADDR                                                          = 32'h10930068;
-localparam int unsigned SEP_EFUSE_MAP_CHIPLET_PUBK_REVOKE_REG_OFFSET                                              = 32'h00000088;
-localparam int unsigned SEP_EFUSE_MAP_CHIPLET_PUBK_REVOKE_REG_ADDR                                                = 32'h10930088;
-localparam int unsigned SEP_EFUSE_MAP_BL1_VERSION_REG_OFFSET                                                      = 32'h0000008C;
-localparam int unsigned SEP_EFUSE_MAP_BL1_VERSION_REG_ADDR                                                        = 32'h1093008C;
-localparam int unsigned SEP_EFUSE_MAP_BL2_VERSION_REG_OFFSET                                                      = 32'h000000AC;
-localparam int unsigned SEP_EFUSE_MAP_BL2_VERSION_REG_ADDR                                                        = 32'h109300AC;
-localparam int unsigned SEP_EFUSE_MAP_CHIPLET_UID_REG_OFFSET                                                      = 32'h000000CC;
-localparam int unsigned SEP_EFUSE_MAP_CHIPLET_UID_REG_ADDR                                                        = 32'h109300CC;
-localparam int unsigned SEP_EFUSE_MAP_SIP_PUBK_HASH0_REG_OFFSET                                                   = 32'h000000EC;
-localparam int unsigned SEP_EFUSE_MAP_SIP_PUBK_HASH0_REG_ADDR                                                     = 32'h109300EC;
-localparam int unsigned SEP_EFUSE_MAP_SIP_UID_REG_OFFSET                                                          = 32'h0000010C;
-localparam int unsigned SEP_EFUSE_MAP_SIP_UID_REG_ADDR                                                            = 32'h1093010C;
-localparam int unsigned SEP_EFUSE_MAP_SYS_PUBK_HASH_REG_OFFSET                                                    = 32'h0000012C;
-localparam int unsigned SEP_EFUSE_MAP_SYS_PUBK_HASH_REG_ADDR                                                      = 32'h1093012C;
-localparam int unsigned SEP_EFUSE_MAP_SYS_UID_REG_OFFSET                                                          = 32'h0000014C;
-localparam int unsigned SEP_EFUSE_MAP_SYS_UID_REG_ADDR                                                            = 32'h1093014C;
-localparam int unsigned SEP_EFUSE_MAP_STATUS_RPT_REG_OFFSET                                                       = 32'h0000016C;
-localparam int unsigned SEP_EFUSE_MAP_STATUS_RPT_REG_ADDR                                                         = 32'h1093016C;
-localparam int unsigned SEP_EFUSE_MAP_ROM_CTL_REG_OFFSET                                                          = 32'h00000170;
-localparam int unsigned SEP_EFUSE_MAP_ROM_CTL_REG_ADDR                                                            = 32'h10930170;
-localparam int unsigned SEP_EFUSE_MAP_SYSCLK_FREQ_MHZ_REG_OFFSET                                                  = 32'h00000174;
-localparam int unsigned SEP_EFUSE_MAP_SYSCLK_FREQ_MHZ_REG_ADDR                                                    = 32'h10930174;
-localparam int unsigned SEP_EFUSE_MAP_CHIPLET_PUBK_HASH0_REG_OFFSET                                               = 32'h00000178;
-localparam int unsigned SEP_EFUSE_MAP_CHIPLET_PUBK_HASH0_REG_ADDR                                                 = 32'h10930178;
-localparam int unsigned SEP_EFUSE_MAP_CHIPLET_PUBK_HASH1_REG_OFFSET                                               = 32'h00000198;
-localparam int unsigned SEP_EFUSE_MAP_CHIPLET_PUBK_HASH1_REG_ADDR                                                 = 32'h10930198;
-localparam int unsigned SEP_EFUSE_MAP_REQUIRED_SIGNERS_REG_OFFSET                                                 = 32'h000001B8;
-localparam int unsigned SEP_EFUSE_MAP_REQUIRED_SIGNERS_REG_ADDR                                                   = 32'h109301B8;
-localparam int unsigned SEP_EFUSE_MAP_REQUIRED_ALGS_REG_OFFSET                                                    = 32'h000001BC;
-localparam int unsigned SEP_EFUSE_MAP_REQUIRED_ALGS_REG_ADDR                                                      = 32'h109301BC;
-localparam int unsigned SEP_EFUSE_MAP_CHIPLET_PUBK_PQC_HASH0_REG_OFFSET                                           = 32'h000001C0;
-localparam int unsigned SEP_EFUSE_MAP_CHIPLET_PUBK_PQC_HASH0_REG_ADDR                                             = 32'h109301C0;
-localparam int unsigned SEP_EFUSE_MAP_CHIPLET_PUBK_PQC_HASH1_REG_OFFSET                                           = 32'h000001E0;
-localparam int unsigned SEP_EFUSE_MAP_CHIPLET_PUBK_PQC_HASH1_REG_ADDR                                             = 32'h109301E0;
-localparam int unsigned SEP_EFUSE_MAP_SIP_PUBK_PQC_HASH0_REG_OFFSET                                               = 32'h00000200;
-localparam int unsigned SEP_EFUSE_MAP_SIP_PUBK_PQC_HASH0_REG_ADDR                                                 = 32'h10930200;
-localparam int unsigned SEP_EFUSE_MAP_SYS_PUBK_PQC_HASH_REG_OFFSET                                                = 32'h00000220;
-localparam int unsigned SEP_EFUSE_MAP_SYS_PUBK_PQC_HASH_REG_ADDR                                                  = 32'h10930220;
-localparam int unsigned SEP_EFUSE_MAP_SIP_PUBK_HASH1_REG_OFFSET                                                   = 32'h00000240;
-localparam int unsigned SEP_EFUSE_MAP_SIP_PUBK_HASH1_REG_ADDR                                                     = 32'h10930240;
-localparam int unsigned SEP_EFUSE_MAP_SIP_PUBK_PQC_HASH1_REG_OFFSET                                               = 32'h00000260;
-localparam int unsigned SEP_EFUSE_MAP_SIP_PUBK_PQC_HASH1_REG_ADDR                                                 = 32'h10930260;
-localparam int unsigned SEP_EFUSE_MAP_SEP_CHIPLET_ID_REG_OFFSET                                                   = 32'h00000280;
-localparam int unsigned SEP_EFUSE_MAP_SEP_CHIPLET_ID_REG_ADDR                                                     = 32'h10930280;
-localparam int unsigned SEP_EFUSE_MAP_SEP_SIP_ID_REG_OFFSET                                                       = 32'h000002A0;
-localparam int unsigned SEP_EFUSE_MAP_SEP_SIP_ID_REG_ADDR                                                         = 32'h109302A0;
-localparam int unsigned SEP_EFUSE_MAP_SEP_SYS_ID_REG_OFFSET                                                       = 32'h000002C0;
-localparam int unsigned SEP_EFUSE_MAP_SEP_SYS_ID_REG_ADDR                                                         = 32'h109302C0;
-localparam int unsigned SEP_EFUSE_MAP_SPARE0_REG_OFFSET                                                           = 32'h000002E0;
-localparam int unsigned SEP_EFUSE_MAP_SPARE0_REG_ADDR                                                             = 32'h109302E0;
-localparam int unsigned SEP_EFUSE_MAP_SPARE1_REG_OFFSET                                                           = 32'h00000300;
-localparam int unsigned SEP_EFUSE_MAP_SPARE1_REG_ADDR                                                             = 32'h10930300;
-localparam int unsigned SEP_EFUSE_MAP_SPARE2_REG_OFFSET                                                           = 32'h00000320;
-localparam int unsigned SEP_EFUSE_MAP_SPARE2_REG_ADDR                                                             = 32'h10930320;
-localparam int unsigned SEP_EFUSE_MAP_SPARE3_REG_OFFSET                                                           = 32'h00000340;
-localparam int unsigned SEP_EFUSE_MAP_SPARE3_REG_ADDR                                                             = 32'h10930340;
-localparam int unsigned SEP_EFUSE_MAP_SPARE4_REG_OFFSET                                                           = 32'h00000360;
-localparam int unsigned SEP_EFUSE_MAP_SPARE4_REG_ADDR                                                             = 32'h10930360;
-localparam int unsigned SEP_EFUSE_MAP_SPARE5_REG_OFFSET                                                           = 32'h00000380;
-localparam int unsigned SEP_EFUSE_MAP_SPARE5_REG_ADDR                                                             = 32'h10930380;
-localparam int unsigned SEP_EFUSE_MAP_SPARE6_REG_OFFSET                                                           = 32'h000003A0;
-localparam int unsigned SEP_EFUSE_MAP_SPARE6_REG_ADDR                                                             = 32'h109303A0;
-localparam int unsigned SEP_EFUSE_MAP_SPARE7_REG_OFFSET                                                           = 32'h000003C0;
-localparam int unsigned SEP_EFUSE_MAP_SPARE7_REG_ADDR                                                             = 32'h109303C0;
-localparam int unsigned SEP_EFUSE_MAP_SPARE8_REG_OFFSET                                                           = 32'h000003E0;
-localparam int unsigned SEP_EFUSE_MAP_SPARE8_REG_ADDR                                                             = 32'h109303E0;
 
 
 //==============================================================================
@@ -1124,28 +1049,28 @@ localparam int unsigned SEP_EFUSE_MAP_SPARE8_REG_ADDR                           
 //==============================================================================
 
 
-localparam int unsigned EFUSE_INTERFACE_CTRL_REG_MAP_BASE_ADDR                                                    = 32'h10930400;
-localparam int unsigned EFUSE_INTERFACE_CTRL_REG_MAP_SIZE                                                         = 32'h00000024;
+localparam int unsigned SEP_EFUSE_WRAP_EFUSE_INTERFACE_CTRL_REG_MAP_BASE_ADDR                                     = 32'h10930000;
+localparam int unsigned SEP_EFUSE_WRAP_EFUSE_INTERFACE_CTRL_REG_MAP_SIZE                                          = 32'h00000024;
 
 
-localparam int unsigned EFUSE_INTERFACE_CTRL_EFUSE_INTERFACE_CTRL_STATUS_REG_OFFSET                               = 32'h00000000;
-localparam int unsigned EFUSE_INTERFACE_CTRL_EFUSE_INTERFACE_CTRL_STATUS_REG_ADDR                                 = 32'h10930400;
-localparam int unsigned EFUSE_INTERFACE_CTRL_EFUSE_PROGRAM_CTRL_REG_OFFSET                                        = 32'h00000004;
-localparam int unsigned EFUSE_INTERFACE_CTRL_EFUSE_PROGRAM_CTRL_REG_ADDR                                          = 32'h10930404;
-localparam int unsigned EFUSE_INTERFACE_CTRL_EFUSE_READ_CTRL_REG_OFFSET                                           = 32'h00000008;
-localparam int unsigned EFUSE_INTERFACE_CTRL_EFUSE_READ_CTRL_REG_ADDR                                             = 32'h10930408;
-localparam int unsigned EFUSE_INTERFACE_CTRL_EFUSE_PROGRAM_INTERFACE_READ_DATA_REG_OFFSET                         = 32'h0000000C;
-localparam int unsigned EFUSE_INTERFACE_CTRL_EFUSE_PROGRAM_INTERFACE_READ_DATA_REG_ADDR                           = 32'h1093040C;
-localparam int unsigned EFUSE_INTERFACE_CTRL_EFUSE_READ_INTERFACE_READ_DATA_REG_OFFSET                            = 32'h00000010;
-localparam int unsigned EFUSE_INTERFACE_CTRL_EFUSE_READ_INTERFACE_READ_DATA_REG_ADDR                              = 32'h10930410;
-localparam int unsigned EFUSE_INTERFACE_CTRL_EFUSE_READ_REQ_TIMEOUT_REG_OFFSET                                    = 32'h00000014;
-localparam int unsigned EFUSE_INTERFACE_CTRL_EFUSE_READ_REQ_TIMEOUT_REG_ADDR                                      = 32'h10930414;
-localparam int unsigned EFUSE_INTERFACE_CTRL_EFUSE_PROGRAM_REQ_TIMEOUT_REG_OFFSET                                 = 32'h00000018;
-localparam int unsigned EFUSE_INTERFACE_CTRL_EFUSE_PROGRAM_REQ_TIMEOUT_REG_ADDR                                   = 32'h10930418;
-localparam int unsigned EFUSE_INTERFACE_CTRL_EFUSE_PROGRAM_ADDR_REG_OFFSET                                        = 32'h0000001C;
-localparam int unsigned EFUSE_INTERFACE_CTRL_EFUSE_PROGRAM_ADDR_REG_ADDR                                          = 32'h1093041C;
-localparam int unsigned EFUSE_INTERFACE_CTRL_EFUSE_READ_ADDR_REG_OFFSET                                           = 32'h00000020;
-localparam int unsigned EFUSE_INTERFACE_CTRL_EFUSE_READ_ADDR_REG_ADDR                                             = 32'h10930420;
+localparam int unsigned SEP_EFUSE_WRAP_EFUSE_INTERFACE_CTRL_EFUSE_INTERFACE_CTRL_STATUS_REG_OFFSET                = 32'h00000000;
+localparam int unsigned SEP_EFUSE_WRAP_EFUSE_INTERFACE_CTRL_EFUSE_INTERFACE_CTRL_STATUS_REG_ADDR                  = 32'h10930000;
+localparam int unsigned SEP_EFUSE_WRAP_EFUSE_INTERFACE_CTRL_EFUSE_PROGRAM_CTRL_REG_OFFSET                         = 32'h00000004;
+localparam int unsigned SEP_EFUSE_WRAP_EFUSE_INTERFACE_CTRL_EFUSE_PROGRAM_CTRL_REG_ADDR                           = 32'h10930004;
+localparam int unsigned SEP_EFUSE_WRAP_EFUSE_INTERFACE_CTRL_EFUSE_READ_CTRL_REG_OFFSET                            = 32'h00000008;
+localparam int unsigned SEP_EFUSE_WRAP_EFUSE_INTERFACE_CTRL_EFUSE_READ_CTRL_REG_ADDR                              = 32'h10930008;
+localparam int unsigned SEP_EFUSE_WRAP_EFUSE_INTERFACE_CTRL_EFUSE_PROGRAM_INTERFACE_READ_DATA_REG_OFFSET          = 32'h0000000C;
+localparam int unsigned SEP_EFUSE_WRAP_EFUSE_INTERFACE_CTRL_EFUSE_PROGRAM_INTERFACE_READ_DATA_REG_ADDR            = 32'h1093000C;
+localparam int unsigned SEP_EFUSE_WRAP_EFUSE_INTERFACE_CTRL_EFUSE_READ_INTERFACE_READ_DATA_REG_OFFSET             = 32'h00000010;
+localparam int unsigned SEP_EFUSE_WRAP_EFUSE_INTERFACE_CTRL_EFUSE_READ_INTERFACE_READ_DATA_REG_ADDR               = 32'h10930010;
+localparam int unsigned SEP_EFUSE_WRAP_EFUSE_INTERFACE_CTRL_EFUSE_READ_REQ_TIMEOUT_REG_OFFSET                     = 32'h00000014;
+localparam int unsigned SEP_EFUSE_WRAP_EFUSE_INTERFACE_CTRL_EFUSE_READ_REQ_TIMEOUT_REG_ADDR                       = 32'h10930014;
+localparam int unsigned SEP_EFUSE_WRAP_EFUSE_INTERFACE_CTRL_EFUSE_PROGRAM_REQ_TIMEOUT_REG_OFFSET                  = 32'h00000018;
+localparam int unsigned SEP_EFUSE_WRAP_EFUSE_INTERFACE_CTRL_EFUSE_PROGRAM_REQ_TIMEOUT_REG_ADDR                    = 32'h10930018;
+localparam int unsigned SEP_EFUSE_WRAP_EFUSE_INTERFACE_CTRL_EFUSE_PROGRAM_ADDR_REG_OFFSET                         = 32'h0000001C;
+localparam int unsigned SEP_EFUSE_WRAP_EFUSE_INTERFACE_CTRL_EFUSE_PROGRAM_ADDR_REG_ADDR                           = 32'h1093001C;
+localparam int unsigned SEP_EFUSE_WRAP_EFUSE_INTERFACE_CTRL_EFUSE_READ_ADDR_REG_OFFSET                            = 32'h00000020;
+localparam int unsigned SEP_EFUSE_WRAP_EFUSE_INTERFACE_CTRL_EFUSE_READ_ADDR_REG_ADDR                              = 32'h10930020;
 
 
 //==============================================================================
@@ -1153,68 +1078,171 @@ localparam int unsigned EFUSE_INTERFACE_CTRL_EFUSE_READ_ADDR_REG_ADDR           
 //==============================================================================
 
 
-localparam int unsigned EFUSE_MMR_REG_MAP_BASE_ADDR                                                               = 32'h10930500;
-localparam int unsigned EFUSE_MMR_REG_MAP_SIZE                                                                    = 32'h00000074;
+localparam int unsigned SEP_EFUSE_WRAP_EFUSE_MMR_REG_MAP_BASE_ADDR                                                = 32'h10930400;
+localparam int unsigned SEP_EFUSE_WRAP_EFUSE_MMR_REG_MAP_SIZE                                                     = 32'h00000074;
 
 
-localparam int unsigned EFUSE_MMR_RMA_SIP_TOKEN_I_0__REG_OFFSET                                                   = 32'h00000000;
-localparam int unsigned EFUSE_MMR_RMA_SIP_TOKEN_I_0__REG_ADDR                                                     = 32'h10930500;
-localparam int unsigned EFUSE_MMR_RMA_SIP_TOKEN_I_1__REG_OFFSET                                                   = 32'h00000004;
-localparam int unsigned EFUSE_MMR_RMA_SIP_TOKEN_I_1__REG_ADDR                                                     = 32'h10930504;
-localparam int unsigned EFUSE_MMR_RMA_SIP_TOKEN_I_2__REG_OFFSET                                                   = 32'h00000008;
-localparam int unsigned EFUSE_MMR_RMA_SIP_TOKEN_I_2__REG_ADDR                                                     = 32'h10930508;
-localparam int unsigned EFUSE_MMR_RMA_SIP_TOKEN_I_3__REG_OFFSET                                                   = 32'h0000000C;
-localparam int unsigned EFUSE_MMR_RMA_SIP_TOKEN_I_3__REG_ADDR                                                     = 32'h1093050C;
-localparam int unsigned EFUSE_MMR_RMA_SIP_TOKEN_I_4__REG_OFFSET                                                   = 32'h00000010;
-localparam int unsigned EFUSE_MMR_RMA_SIP_TOKEN_I_4__REG_ADDR                                                     = 32'h10930510;
-localparam int unsigned EFUSE_MMR_RMA_SIP_TOKEN_I_5__REG_OFFSET                                                   = 32'h00000014;
-localparam int unsigned EFUSE_MMR_RMA_SIP_TOKEN_I_5__REG_ADDR                                                     = 32'h10930514;
-localparam int unsigned EFUSE_MMR_RMA_SIP_TOKEN_I_6__REG_OFFSET                                                   = 32'h00000018;
-localparam int unsigned EFUSE_MMR_RMA_SIP_TOKEN_I_6__REG_ADDR                                                     = 32'h10930518;
-localparam int unsigned EFUSE_MMR_RMA_SIP_TOKEN_I_7__REG_OFFSET                                                   = 32'h0000001C;
-localparam int unsigned EFUSE_MMR_RMA_SIP_TOKEN_I_7__REG_ADDR                                                     = 32'h1093051C;
-localparam int unsigned EFUSE_MMR_RMA_CHIPLET_TOKEN_I_0__REG_OFFSET                                               = 32'h00000020;
-localparam int unsigned EFUSE_MMR_RMA_CHIPLET_TOKEN_I_0__REG_ADDR                                                 = 32'h10930520;
-localparam int unsigned EFUSE_MMR_RMA_CHIPLET_TOKEN_I_1__REG_OFFSET                                               = 32'h00000024;
-localparam int unsigned EFUSE_MMR_RMA_CHIPLET_TOKEN_I_1__REG_ADDR                                                 = 32'h10930524;
-localparam int unsigned EFUSE_MMR_RMA_CHIPLET_TOKEN_I_2__REG_OFFSET                                               = 32'h00000028;
-localparam int unsigned EFUSE_MMR_RMA_CHIPLET_TOKEN_I_2__REG_ADDR                                                 = 32'h10930528;
-localparam int unsigned EFUSE_MMR_RMA_CHIPLET_TOKEN_I_3__REG_OFFSET                                               = 32'h0000002C;
-localparam int unsigned EFUSE_MMR_RMA_CHIPLET_TOKEN_I_3__REG_ADDR                                                 = 32'h1093052C;
-localparam int unsigned EFUSE_MMR_RMA_CHIPLET_TOKEN_I_4__REG_OFFSET                                               = 32'h00000030;
-localparam int unsigned EFUSE_MMR_RMA_CHIPLET_TOKEN_I_4__REG_ADDR                                                 = 32'h10930530;
-localparam int unsigned EFUSE_MMR_RMA_CHIPLET_TOKEN_I_5__REG_OFFSET                                               = 32'h00000034;
-localparam int unsigned EFUSE_MMR_RMA_CHIPLET_TOKEN_I_5__REG_ADDR                                                 = 32'h10930534;
-localparam int unsigned EFUSE_MMR_RMA_CHIPLET_TOKEN_I_6__REG_OFFSET                                               = 32'h00000038;
-localparam int unsigned EFUSE_MMR_RMA_CHIPLET_TOKEN_I_6__REG_ADDR                                                 = 32'h10930538;
-localparam int unsigned EFUSE_MMR_RMA_CHIPLET_TOKEN_I_7__REG_OFFSET                                               = 32'h0000003C;
-localparam int unsigned EFUSE_MMR_RMA_CHIPLET_TOKEN_I_7__REG_ADDR                                                 = 32'h1093053C;
-localparam int unsigned EFUSE_MMR_SEC_DISABLE_TOKEN_I_0__REG_OFFSET                                               = 32'h00000040;
-localparam int unsigned EFUSE_MMR_SEC_DISABLE_TOKEN_I_0__REG_ADDR                                                 = 32'h10930540;
-localparam int unsigned EFUSE_MMR_SEC_DISABLE_TOKEN_I_1__REG_OFFSET                                               = 32'h00000044;
-localparam int unsigned EFUSE_MMR_SEC_DISABLE_TOKEN_I_1__REG_ADDR                                                 = 32'h10930544;
-localparam int unsigned EFUSE_MMR_SEC_DISABLE_TOKEN_I_2__REG_OFFSET                                               = 32'h00000048;
-localparam int unsigned EFUSE_MMR_SEC_DISABLE_TOKEN_I_2__REG_ADDR                                                 = 32'h10930548;
-localparam int unsigned EFUSE_MMR_SEC_DISABLE_TOKEN_I_3__REG_OFFSET                                               = 32'h0000004C;
-localparam int unsigned EFUSE_MMR_SEC_DISABLE_TOKEN_I_3__REG_ADDR                                                 = 32'h1093054C;
-localparam int unsigned EFUSE_MMR_SEC_DISABLE_TOKEN_I_4__REG_OFFSET                                               = 32'h00000050;
-localparam int unsigned EFUSE_MMR_SEC_DISABLE_TOKEN_I_4__REG_ADDR                                                 = 32'h10930550;
-localparam int unsigned EFUSE_MMR_SEC_DISABLE_TOKEN_I_5__REG_OFFSET                                               = 32'h00000054;
-localparam int unsigned EFUSE_MMR_SEC_DISABLE_TOKEN_I_5__REG_ADDR                                                 = 32'h10930554;
-localparam int unsigned EFUSE_MMR_SEC_DISABLE_TOKEN_I_6__REG_OFFSET                                               = 32'h00000058;
-localparam int unsigned EFUSE_MMR_SEC_DISABLE_TOKEN_I_6__REG_ADDR                                                 = 32'h10930558;
-localparam int unsigned EFUSE_MMR_SEC_DISABLE_TOKEN_I_7__REG_OFFSET                                               = 32'h0000005C;
-localparam int unsigned EFUSE_MMR_SEC_DISABLE_TOKEN_I_7__REG_ADDR                                                 = 32'h1093055C;
-localparam int unsigned EFUSE_MMR_TOKEN_EOP_REG_OFFSET                                                            = 32'h00000060;
-localparam int unsigned EFUSE_MMR_TOKEN_EOP_REG_ADDR                                                              = 32'h10930560;
-localparam int unsigned EFUSE_MMR_RMA_SIP_TOKEN_MATCH_REG_OFFSET                                                  = 32'h00000064;
-localparam int unsigned EFUSE_MMR_RMA_SIP_TOKEN_MATCH_REG_ADDR                                                    = 32'h10930564;
-localparam int unsigned EFUSE_MMR_RMA_CHIPLET_TOKEN_MATCH_REG_OFFSET                                              = 32'h00000068;
-localparam int unsigned EFUSE_MMR_RMA_CHIPLET_TOKEN_MATCH_REG_ADDR                                                = 32'h10930568;
-localparam int unsigned EFUSE_MMR_SEC_DISABLE_TOKEN_MATCH_REG_OFFSET                                              = 32'h0000006C;
-localparam int unsigned EFUSE_MMR_SEC_DISABLE_TOKEN_MATCH_REG_ADDR                                                = 32'h1093056C;
-localparam int unsigned EFUSE_MMR_TOKEN_MATCH_FAULT_REG_OFFSET                                                    = 32'h00000070;
-localparam int unsigned EFUSE_MMR_TOKEN_MATCH_FAULT_REG_ADDR                                                      = 32'h10930570;
+localparam int unsigned SEP_EFUSE_WRAP_EFUSE_MMR_RMA_SIP_TOKEN_I_0__REG_OFFSET                                    = 32'h00000000;
+localparam int unsigned SEP_EFUSE_WRAP_EFUSE_MMR_RMA_SIP_TOKEN_I_0__REG_ADDR                                      = 32'h10930400;
+localparam int unsigned SEP_EFUSE_WRAP_EFUSE_MMR_RMA_SIP_TOKEN_I_1__REG_OFFSET                                    = 32'h00000004;
+localparam int unsigned SEP_EFUSE_WRAP_EFUSE_MMR_RMA_SIP_TOKEN_I_1__REG_ADDR                                      = 32'h10930404;
+localparam int unsigned SEP_EFUSE_WRAP_EFUSE_MMR_RMA_SIP_TOKEN_I_2__REG_OFFSET                                    = 32'h00000008;
+localparam int unsigned SEP_EFUSE_WRAP_EFUSE_MMR_RMA_SIP_TOKEN_I_2__REG_ADDR                                      = 32'h10930408;
+localparam int unsigned SEP_EFUSE_WRAP_EFUSE_MMR_RMA_SIP_TOKEN_I_3__REG_OFFSET                                    = 32'h0000000C;
+localparam int unsigned SEP_EFUSE_WRAP_EFUSE_MMR_RMA_SIP_TOKEN_I_3__REG_ADDR                                      = 32'h1093040C;
+localparam int unsigned SEP_EFUSE_WRAP_EFUSE_MMR_RMA_SIP_TOKEN_I_4__REG_OFFSET                                    = 32'h00000010;
+localparam int unsigned SEP_EFUSE_WRAP_EFUSE_MMR_RMA_SIP_TOKEN_I_4__REG_ADDR                                      = 32'h10930410;
+localparam int unsigned SEP_EFUSE_WRAP_EFUSE_MMR_RMA_SIP_TOKEN_I_5__REG_OFFSET                                    = 32'h00000014;
+localparam int unsigned SEP_EFUSE_WRAP_EFUSE_MMR_RMA_SIP_TOKEN_I_5__REG_ADDR                                      = 32'h10930414;
+localparam int unsigned SEP_EFUSE_WRAP_EFUSE_MMR_RMA_SIP_TOKEN_I_6__REG_OFFSET                                    = 32'h00000018;
+localparam int unsigned SEP_EFUSE_WRAP_EFUSE_MMR_RMA_SIP_TOKEN_I_6__REG_ADDR                                      = 32'h10930418;
+localparam int unsigned SEP_EFUSE_WRAP_EFUSE_MMR_RMA_SIP_TOKEN_I_7__REG_OFFSET                                    = 32'h0000001C;
+localparam int unsigned SEP_EFUSE_WRAP_EFUSE_MMR_RMA_SIP_TOKEN_I_7__REG_ADDR                                      = 32'h1093041C;
+localparam int unsigned SEP_EFUSE_WRAP_EFUSE_MMR_RMA_CHIPLET_TOKEN_I_0__REG_OFFSET                                = 32'h00000020;
+localparam int unsigned SEP_EFUSE_WRAP_EFUSE_MMR_RMA_CHIPLET_TOKEN_I_0__REG_ADDR                                  = 32'h10930420;
+localparam int unsigned SEP_EFUSE_WRAP_EFUSE_MMR_RMA_CHIPLET_TOKEN_I_1__REG_OFFSET                                = 32'h00000024;
+localparam int unsigned SEP_EFUSE_WRAP_EFUSE_MMR_RMA_CHIPLET_TOKEN_I_1__REG_ADDR                                  = 32'h10930424;
+localparam int unsigned SEP_EFUSE_WRAP_EFUSE_MMR_RMA_CHIPLET_TOKEN_I_2__REG_OFFSET                                = 32'h00000028;
+localparam int unsigned SEP_EFUSE_WRAP_EFUSE_MMR_RMA_CHIPLET_TOKEN_I_2__REG_ADDR                                  = 32'h10930428;
+localparam int unsigned SEP_EFUSE_WRAP_EFUSE_MMR_RMA_CHIPLET_TOKEN_I_3__REG_OFFSET                                = 32'h0000002C;
+localparam int unsigned SEP_EFUSE_WRAP_EFUSE_MMR_RMA_CHIPLET_TOKEN_I_3__REG_ADDR                                  = 32'h1093042C;
+localparam int unsigned SEP_EFUSE_WRAP_EFUSE_MMR_RMA_CHIPLET_TOKEN_I_4__REG_OFFSET                                = 32'h00000030;
+localparam int unsigned SEP_EFUSE_WRAP_EFUSE_MMR_RMA_CHIPLET_TOKEN_I_4__REG_ADDR                                  = 32'h10930430;
+localparam int unsigned SEP_EFUSE_WRAP_EFUSE_MMR_RMA_CHIPLET_TOKEN_I_5__REG_OFFSET                                = 32'h00000034;
+localparam int unsigned SEP_EFUSE_WRAP_EFUSE_MMR_RMA_CHIPLET_TOKEN_I_5__REG_ADDR                                  = 32'h10930434;
+localparam int unsigned SEP_EFUSE_WRAP_EFUSE_MMR_RMA_CHIPLET_TOKEN_I_6__REG_OFFSET                                = 32'h00000038;
+localparam int unsigned SEP_EFUSE_WRAP_EFUSE_MMR_RMA_CHIPLET_TOKEN_I_6__REG_ADDR                                  = 32'h10930438;
+localparam int unsigned SEP_EFUSE_WRAP_EFUSE_MMR_RMA_CHIPLET_TOKEN_I_7__REG_OFFSET                                = 32'h0000003C;
+localparam int unsigned SEP_EFUSE_WRAP_EFUSE_MMR_RMA_CHIPLET_TOKEN_I_7__REG_ADDR                                  = 32'h1093043C;
+localparam int unsigned SEP_EFUSE_WRAP_EFUSE_MMR_SEC_DISABLE_TOKEN_I_0__REG_OFFSET                                = 32'h00000040;
+localparam int unsigned SEP_EFUSE_WRAP_EFUSE_MMR_SEC_DISABLE_TOKEN_I_0__REG_ADDR                                  = 32'h10930440;
+localparam int unsigned SEP_EFUSE_WRAP_EFUSE_MMR_SEC_DISABLE_TOKEN_I_1__REG_OFFSET                                = 32'h00000044;
+localparam int unsigned SEP_EFUSE_WRAP_EFUSE_MMR_SEC_DISABLE_TOKEN_I_1__REG_ADDR                                  = 32'h10930444;
+localparam int unsigned SEP_EFUSE_WRAP_EFUSE_MMR_SEC_DISABLE_TOKEN_I_2__REG_OFFSET                                = 32'h00000048;
+localparam int unsigned SEP_EFUSE_WRAP_EFUSE_MMR_SEC_DISABLE_TOKEN_I_2__REG_ADDR                                  = 32'h10930448;
+localparam int unsigned SEP_EFUSE_WRAP_EFUSE_MMR_SEC_DISABLE_TOKEN_I_3__REG_OFFSET                                = 32'h0000004C;
+localparam int unsigned SEP_EFUSE_WRAP_EFUSE_MMR_SEC_DISABLE_TOKEN_I_3__REG_ADDR                                  = 32'h1093044C;
+localparam int unsigned SEP_EFUSE_WRAP_EFUSE_MMR_SEC_DISABLE_TOKEN_I_4__REG_OFFSET                                = 32'h00000050;
+localparam int unsigned SEP_EFUSE_WRAP_EFUSE_MMR_SEC_DISABLE_TOKEN_I_4__REG_ADDR                                  = 32'h10930450;
+localparam int unsigned SEP_EFUSE_WRAP_EFUSE_MMR_SEC_DISABLE_TOKEN_I_5__REG_OFFSET                                = 32'h00000054;
+localparam int unsigned SEP_EFUSE_WRAP_EFUSE_MMR_SEC_DISABLE_TOKEN_I_5__REG_ADDR                                  = 32'h10930454;
+localparam int unsigned SEP_EFUSE_WRAP_EFUSE_MMR_SEC_DISABLE_TOKEN_I_6__REG_OFFSET                                = 32'h00000058;
+localparam int unsigned SEP_EFUSE_WRAP_EFUSE_MMR_SEC_DISABLE_TOKEN_I_6__REG_ADDR                                  = 32'h10930458;
+localparam int unsigned SEP_EFUSE_WRAP_EFUSE_MMR_SEC_DISABLE_TOKEN_I_7__REG_OFFSET                                = 32'h0000005C;
+localparam int unsigned SEP_EFUSE_WRAP_EFUSE_MMR_SEC_DISABLE_TOKEN_I_7__REG_ADDR                                  = 32'h1093045C;
+localparam int unsigned SEP_EFUSE_WRAP_EFUSE_MMR_TOKEN_EOP_REG_OFFSET                                             = 32'h00000060;
+localparam int unsigned SEP_EFUSE_WRAP_EFUSE_MMR_TOKEN_EOP_REG_ADDR                                               = 32'h10930460;
+localparam int unsigned SEP_EFUSE_WRAP_EFUSE_MMR_RMA_SIP_TOKEN_MATCH_REG_OFFSET                                   = 32'h00000064;
+localparam int unsigned SEP_EFUSE_WRAP_EFUSE_MMR_RMA_SIP_TOKEN_MATCH_REG_ADDR                                     = 32'h10930464;
+localparam int unsigned SEP_EFUSE_WRAP_EFUSE_MMR_RMA_CHIPLET_TOKEN_MATCH_REG_OFFSET                               = 32'h00000068;
+localparam int unsigned SEP_EFUSE_WRAP_EFUSE_MMR_RMA_CHIPLET_TOKEN_MATCH_REG_ADDR                                 = 32'h10930468;
+localparam int unsigned SEP_EFUSE_WRAP_EFUSE_MMR_SEC_DISABLE_TOKEN_MATCH_REG_OFFSET                               = 32'h0000006C;
+localparam int unsigned SEP_EFUSE_WRAP_EFUSE_MMR_SEC_DISABLE_TOKEN_MATCH_REG_ADDR                                 = 32'h1093046C;
+localparam int unsigned SEP_EFUSE_WRAP_EFUSE_MMR_TOKEN_MATCH_FAULT_REG_OFFSET                                     = 32'h00000070;
+localparam int unsigned SEP_EFUSE_WRAP_EFUSE_MMR_TOKEN_MATCH_FAULT_REG_ADDR                                       = 32'h10930470;
+
+
+//==============================================================================
+// Addresses for Address Map: sep_efuse_map
+//==============================================================================
+
+
+localparam int unsigned SEP_EFUSE_WRAP_SEP_EFUSE_MAP_REG_MAP_BASE_ADDR                                            = 32'h10930800;
+localparam int unsigned SEP_EFUSE_WRAP_SEP_EFUSE_MAP_REG_MAP_SIZE                                                 = 32'h00000400;
+
+
+localparam int unsigned SEP_EFUSE_WRAP_SEP_EFUSE_MAP_LOCKS_REG_OFFSET                                             = 32'h00000000;
+localparam int unsigned SEP_EFUSE_WRAP_SEP_EFUSE_MAP_LOCKS_REG_ADDR                                               = 32'h10930800;
+localparam int unsigned SEP_EFUSE_WRAP_SEP_EFUSE_MAP_LOCKS_SPARE_REG_OFFSET                                       = 32'h00000008;
+localparam int unsigned SEP_EFUSE_WRAP_SEP_EFUSE_MAP_LOCKS_SPARE_REG_ADDR                                         = 32'h10930808;
+localparam int unsigned SEP_EFUSE_WRAP_SEP_EFUSE_MAP_LC_STATE_REG_OFFSET                                          = 32'h0000000C;
+localparam int unsigned SEP_EFUSE_WRAP_SEP_EFUSE_MAP_LC_STATE_REG_ADDR                                            = 32'h1093080C;
+localparam int unsigned SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SBOOT_DIS_REG_OFFSET                                         = 32'h00000010;
+localparam int unsigned SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SBOOT_DIS_REG_ADDR                                           = 32'h10930810;
+localparam int unsigned SEP_EFUSE_WRAP_SEP_EFUSE_MAP_TRANSIENT_RMA_EN_REG_OFFSET                                  = 32'h00000014;
+localparam int unsigned SEP_EFUSE_WRAP_SEP_EFUSE_MAP_TRANSIENT_RMA_EN_REG_ADDR                                    = 32'h10930814;
+localparam int unsigned SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SIP_DIS_REG_OFFSET                                           = 32'h00000018;
+localparam int unsigned SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SIP_DIS_REG_ADDR                                             = 32'h10930818;
+localparam int unsigned SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SYS_DIS_REG_OFFSET                                           = 32'h00000020;
+localparam int unsigned SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SYS_DIS_REG_ADDR                                             = 32'h10930820;
+localparam int unsigned SEP_EFUSE_WRAP_SEP_EFUSE_MAP_RMA_SIP_TOKEN_DIGEST_REG_OFFSET                              = 32'h00000028;
+localparam int unsigned SEP_EFUSE_WRAP_SEP_EFUSE_MAP_RMA_SIP_TOKEN_DIGEST_REG_ADDR                                = 32'h10930828;
+localparam int unsigned SEP_EFUSE_WRAP_SEP_EFUSE_MAP_RMA_CHIPLET_TOKEN_DIGEST_REG_OFFSET                          = 32'h00000048;
+localparam int unsigned SEP_EFUSE_WRAP_SEP_EFUSE_MAP_RMA_CHIPLET_TOKEN_DIGEST_REG_ADDR                            = 32'h10930848;
+localparam int unsigned SEP_EFUSE_WRAP_SEP_EFUSE_MAP_CLASS_KEY_REG_OFFSET                                         = 32'h00000068;
+localparam int unsigned SEP_EFUSE_WRAP_SEP_EFUSE_MAP_CLASS_KEY_REG_ADDR                                           = 32'h10930868;
+localparam int unsigned SEP_EFUSE_WRAP_SEP_EFUSE_MAP_PUBK_REVOKE_REG_OFFSET                                       = 32'h00000088;
+localparam int unsigned SEP_EFUSE_WRAP_SEP_EFUSE_MAP_PUBK_REVOKE_REG_ADDR                                         = 32'h10930888;
+localparam int unsigned SEP_EFUSE_WRAP_SEP_EFUSE_MAP_BL1_VERSION_REG_OFFSET                                       = 32'h0000008C;
+localparam int unsigned SEP_EFUSE_WRAP_SEP_EFUSE_MAP_BL1_VERSION_REG_ADDR                                         = 32'h1093088C;
+localparam int unsigned SEP_EFUSE_WRAP_SEP_EFUSE_MAP_BL2_VERSION_REG_OFFSET                                       = 32'h000000AC;
+localparam int unsigned SEP_EFUSE_WRAP_SEP_EFUSE_MAP_BL2_VERSION_REG_ADDR                                         = 32'h109308AC;
+localparam int unsigned SEP_EFUSE_WRAP_SEP_EFUSE_MAP_CHIPLET_UID_REG_OFFSET                                       = 32'h000000CC;
+localparam int unsigned SEP_EFUSE_WRAP_SEP_EFUSE_MAP_CHIPLET_UID_REG_ADDR                                         = 32'h109308CC;
+localparam int unsigned SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SIP_PUBK_HASH0_REG_OFFSET                                    = 32'h000000EC;
+localparam int unsigned SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SIP_PUBK_HASH0_REG_ADDR                                      = 32'h109308EC;
+localparam int unsigned SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SIP_UID_REG_OFFSET                                           = 32'h0000010C;
+localparam int unsigned SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SIP_UID_REG_ADDR                                             = 32'h1093090C;
+localparam int unsigned SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SYS_PUBK_HASH_REG_OFFSET                                     = 32'h0000012C;
+localparam int unsigned SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SYS_PUBK_HASH_REG_ADDR                                       = 32'h1093092C;
+localparam int unsigned SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SYS_UID_REG_OFFSET                                           = 32'h0000014C;
+localparam int unsigned SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SYS_UID_REG_ADDR                                             = 32'h1093094C;
+localparam int unsigned SEP_EFUSE_WRAP_SEP_EFUSE_MAP_STATUS_RPT_REG_OFFSET                                        = 32'h0000016C;
+localparam int unsigned SEP_EFUSE_WRAP_SEP_EFUSE_MAP_STATUS_RPT_REG_ADDR                                          = 32'h1093096C;
+localparam int unsigned SEP_EFUSE_WRAP_SEP_EFUSE_MAP_ROM_CTL_REG_OFFSET                                           = 32'h00000170;
+localparam int unsigned SEP_EFUSE_WRAP_SEP_EFUSE_MAP_ROM_CTL_REG_ADDR                                             = 32'h10930970;
+localparam int unsigned SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SYSCLK_FREQ_MHZ_REG_OFFSET                                   = 32'h00000174;
+localparam int unsigned SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SYSCLK_FREQ_MHZ_REG_ADDR                                     = 32'h10930974;
+localparam int unsigned SEP_EFUSE_WRAP_SEP_EFUSE_MAP_CHIPLET_PUBK_HASH0_REG_OFFSET                                = 32'h00000178;
+localparam int unsigned SEP_EFUSE_WRAP_SEP_EFUSE_MAP_CHIPLET_PUBK_HASH0_REG_ADDR                                  = 32'h10930978;
+localparam int unsigned SEP_EFUSE_WRAP_SEP_EFUSE_MAP_CHIPLET_PUBK_HASH1_REG_OFFSET                                = 32'h00000198;
+localparam int unsigned SEP_EFUSE_WRAP_SEP_EFUSE_MAP_CHIPLET_PUBK_HASH1_REG_ADDR                                  = 32'h10930998;
+localparam int unsigned SEP_EFUSE_WRAP_SEP_EFUSE_MAP_REQUIRED_SIGNERS_REG_OFFSET                                  = 32'h000001B8;
+localparam int unsigned SEP_EFUSE_WRAP_SEP_EFUSE_MAP_REQUIRED_SIGNERS_REG_ADDR                                    = 32'h109309B8;
+localparam int unsigned SEP_EFUSE_WRAP_SEP_EFUSE_MAP_REQUIRED_ALGS_REG_OFFSET                                     = 32'h000001C0;
+localparam int unsigned SEP_EFUSE_WRAP_SEP_EFUSE_MAP_REQUIRED_ALGS_REG_ADDR                                       = 32'h109309C0;
+localparam int unsigned SEP_EFUSE_WRAP_SEP_EFUSE_MAP_CHIPLET_PUBK_PQC_HASH0_REG_OFFSET                            = 32'h000001C8;
+localparam int unsigned SEP_EFUSE_WRAP_SEP_EFUSE_MAP_CHIPLET_PUBK_PQC_HASH0_REG_ADDR                              = 32'h109309C8;
+localparam int unsigned SEP_EFUSE_WRAP_SEP_EFUSE_MAP_CHIPLET_PUBK_PQC_HASH1_REG_OFFSET                            = 32'h000001E8;
+localparam int unsigned SEP_EFUSE_WRAP_SEP_EFUSE_MAP_CHIPLET_PUBK_PQC_HASH1_REG_ADDR                              = 32'h109309E8;
+localparam int unsigned SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SIP_PUBK_PQC_HASH0_REG_OFFSET                                = 32'h00000208;
+localparam int unsigned SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SIP_PUBK_PQC_HASH0_REG_ADDR                                  = 32'h10930A08;
+localparam int unsigned SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SYS_PUBK_PQC_HASH_REG_OFFSET                                 = 32'h00000228;
+localparam int unsigned SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SYS_PUBK_PQC_HASH_REG_ADDR                                   = 32'h10930A28;
+localparam int unsigned SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SIP_PUBK_HASH1_REG_OFFSET                                    = 32'h00000248;
+localparam int unsigned SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SIP_PUBK_HASH1_REG_ADDR                                      = 32'h10930A48;
+localparam int unsigned SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SIP_PUBK_PQC_HASH1_REG_OFFSET                                = 32'h00000268;
+localparam int unsigned SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SIP_PUBK_PQC_HASH1_REG_ADDR                                  = 32'h10930A68;
+localparam int unsigned SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SEP_CHIPLET_ID_REG_OFFSET                                    = 32'h00000288;
+localparam int unsigned SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SEP_CHIPLET_ID_REG_ADDR                                      = 32'h10930A88;
+localparam int unsigned SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SEP_SIP_ID_REG_OFFSET                                        = 32'h000002A8;
+localparam int unsigned SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SEP_SIP_ID_REG_ADDR                                          = 32'h10930AA8;
+localparam int unsigned SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SEP_SYS_ID_REG_OFFSET                                        = 32'h000002C8;
+localparam int unsigned SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SEP_SYS_ID_REG_ADDR                                          = 32'h10930AC8;
+localparam int unsigned SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SIGNATURE_REVOKE_REG_OFFSET                                  = 32'h000002E8;
+localparam int unsigned SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SIGNATURE_REVOKE_REG_ADDR                                    = 32'h10930AE8;
+localparam int unsigned SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SPARE0_REG_OFFSET                                            = 32'h000002F0;
+localparam int unsigned SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SPARE0_REG_ADDR                                              = 32'h10930AF0;
+localparam int unsigned SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SPARE1_REG_OFFSET                                            = 32'h00000310;
+localparam int unsigned SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SPARE1_REG_ADDR                                              = 32'h10930B10;
+localparam int unsigned SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SPARE2_REG_OFFSET                                            = 32'h00000330;
+localparam int unsigned SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SPARE2_REG_ADDR                                              = 32'h10930B30;
+localparam int unsigned SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SPARE3_REG_OFFSET                                            = 32'h00000350;
+localparam int unsigned SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SPARE3_REG_ADDR                                              = 32'h10930B50;
+localparam int unsigned SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SPARE4_REG_OFFSET                                            = 32'h00000370;
+localparam int unsigned SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SPARE4_REG_ADDR                                              = 32'h10930B70;
+localparam int unsigned SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SPARE5_REG_OFFSET                                            = 32'h00000390;
+localparam int unsigned SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SPARE5_REG_ADDR                                              = 32'h10930B90;
+localparam int unsigned SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SPARE6_REG_OFFSET                                            = 32'h000003B0;
+localparam int unsigned SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SPARE6_REG_ADDR                                              = 32'h10930BB0;
+localparam int unsigned SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SPARE7_REG_OFFSET                                            = 32'h000003D0;
+localparam int unsigned SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SPARE7_REG_ADDR                                              = 32'h10930BD0;
+localparam int unsigned SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SPARE7_HI_REG_OFFSET                                         = 32'h000003E0;
+localparam int unsigned SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SPARE7_HI_REG_ADDR                                           = 32'h10930BE0;
+localparam int unsigned SEP_EFUSE_WRAP_SEP_EFUSE_MAP_VERIFIER_REVOKE_REG_OFFSET                                   = 32'h000003E8;
+localparam int unsigned SEP_EFUSE_WRAP_SEP_EFUSE_MAP_VERIFIER_REVOKE_REG_ADDR                                     = 32'h10930BE8;
+localparam int unsigned SEP_EFUSE_WRAP_SEP_EFUSE_MAP_VERIFIER_VERSION_REG_OFFSET                                  = 32'h000003F8;
+localparam int unsigned SEP_EFUSE_WRAP_SEP_EFUSE_MAP_VERIFIER_VERSION_REG_ADDR                                    = 32'h10930BF8;
 
 
 //==============================================================================
@@ -2240,12 +2268,23 @@ localparam int unsigned AXIL_MAILBOX_INBOUND_MAILBOX_7_CTRL_REG_ADDR            
 
 
 //==============================================================================
-// Addresses for Address Map: local_master_alias_remap_ctrl_wrap
+// Addresses for Address Map: sep_remap_wrap
 //==============================================================================
 
 
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_REG_MAP_BASE_ADDR                                      = 32'h10A10000;
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_REG_MAP_SIZE                                           = 32'h00000200;
+localparam int unsigned SEP_REMAP_WRAP_REG_MAP_BASE_ADDR                                                          = 32'h10A10000;
+localparam int unsigned SEP_REMAP_WRAP_REG_MAP_SIZE                                                               = 32'h00000380;
+
+
+
+
+//==============================================================================
+// Addresses for Address Map: local_master_alias_remap
+//==============================================================================
+
+
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_REG_MAP_BASE_ADDR                                 = 32'h10A10000;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_REG_MAP_SIZE                                      = 32'h00000200;
 
 
 
@@ -2255,8 +2294,8 @@ localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_REG_MAP_SIZE         
 //==============================================================================
 
 
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_0__REG_MAP_BASE_ADDR                       = 32'h10A10000;
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_0__REG_MAP_SIZE                            = 32'h00000018;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_0__REG_MAP_BASE_ADDR                  = 32'h10A10000;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_0__REG_MAP_SIZE                       = 32'h00000018;
 
 
 
@@ -2265,15 +2304,15 @@ localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_0__REG_MA
 // Register File: REGION
 //==============================================================================
 
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_0__REGION_REG_FILE_BASE_ADDR               = 32'h10A10000;
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_0__REGION_REG_FILE_SIZE                    = 32'h00000018;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_0__REGION_REG_FILE_BASE_ADDR          = 32'h10A10000;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_0__REGION_REG_FILE_SIZE               = 32'h00000018;
 
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_0__REGION_REGION_START_REG_OFFSET          = 32'h00000000;
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_0__REGION_REGION_START_REG_ADDR            = 32'h10A10000;
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_0__REGION_REGION_END_REG_OFFSET            = 32'h00000008;
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_0__REGION_REGION_END_REG_ADDR              = 32'h10A10008;
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_0__REGION_REGION_ATTRS_REG_OFFSET          = 32'h00000010;
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_0__REGION_REGION_ATTRS_REG_ADDR            = 32'h10A10010;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_0__REGION_REGION_START_REG_OFFSET     = 32'h00000000;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_0__REGION_REGION_START_REG_ADDR       = 32'h10A10000;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_0__REGION_REGION_END_REG_OFFSET       = 32'h00000008;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_0__REGION_REGION_END_REG_ADDR         = 32'h10A10008;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_0__REGION_REGION_ATTRS_REG_OFFSET     = 32'h00000010;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_0__REGION_REGION_ATTRS_REG_ADDR       = 32'h10A10010;
 
 
 //==============================================================================
@@ -2281,8 +2320,8 @@ localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_0__REGION
 //==============================================================================
 
 
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_1__REG_MAP_BASE_ADDR                       = 32'h10A10020;
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_1__REG_MAP_SIZE                            = 32'h00000018;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_1__REG_MAP_BASE_ADDR                  = 32'h10A10020;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_1__REG_MAP_SIZE                       = 32'h00000018;
 
 
 
@@ -2291,15 +2330,15 @@ localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_1__REG_MA
 // Register File: REGION
 //==============================================================================
 
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_1__REGION_REG_FILE_BASE_ADDR               = 32'h10A10020;
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_1__REGION_REG_FILE_SIZE                    = 32'h00000018;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_1__REGION_REG_FILE_BASE_ADDR          = 32'h10A10020;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_1__REGION_REG_FILE_SIZE               = 32'h00000018;
 
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_1__REGION_REGION_START_REG_OFFSET          = 32'h00000000;
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_1__REGION_REGION_START_REG_ADDR            = 32'h10A10020;
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_1__REGION_REGION_END_REG_OFFSET            = 32'h00000008;
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_1__REGION_REGION_END_REG_ADDR              = 32'h10A10028;
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_1__REGION_REGION_ATTRS_REG_OFFSET          = 32'h00000010;
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_1__REGION_REGION_ATTRS_REG_ADDR            = 32'h10A10030;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_1__REGION_REGION_START_REG_OFFSET     = 32'h00000000;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_1__REGION_REGION_START_REG_ADDR       = 32'h10A10020;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_1__REGION_REGION_END_REG_OFFSET       = 32'h00000008;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_1__REGION_REGION_END_REG_ADDR         = 32'h10A10028;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_1__REGION_REGION_ATTRS_REG_OFFSET     = 32'h00000010;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_1__REGION_REGION_ATTRS_REG_ADDR       = 32'h10A10030;
 
 
 //==============================================================================
@@ -2307,8 +2346,8 @@ localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_1__REGION
 //==============================================================================
 
 
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_2__REG_MAP_BASE_ADDR                       = 32'h10A10040;
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_2__REG_MAP_SIZE                            = 32'h00000018;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_2__REG_MAP_BASE_ADDR                  = 32'h10A10040;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_2__REG_MAP_SIZE                       = 32'h00000018;
 
 
 
@@ -2317,15 +2356,15 @@ localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_2__REG_MA
 // Register File: REGION
 //==============================================================================
 
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_2__REGION_REG_FILE_BASE_ADDR               = 32'h10A10040;
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_2__REGION_REG_FILE_SIZE                    = 32'h00000018;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_2__REGION_REG_FILE_BASE_ADDR          = 32'h10A10040;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_2__REGION_REG_FILE_SIZE               = 32'h00000018;
 
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_2__REGION_REGION_START_REG_OFFSET          = 32'h00000000;
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_2__REGION_REGION_START_REG_ADDR            = 32'h10A10040;
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_2__REGION_REGION_END_REG_OFFSET            = 32'h00000008;
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_2__REGION_REGION_END_REG_ADDR              = 32'h10A10048;
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_2__REGION_REGION_ATTRS_REG_OFFSET          = 32'h00000010;
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_2__REGION_REGION_ATTRS_REG_ADDR            = 32'h10A10050;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_2__REGION_REGION_START_REG_OFFSET     = 32'h00000000;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_2__REGION_REGION_START_REG_ADDR       = 32'h10A10040;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_2__REGION_REGION_END_REG_OFFSET       = 32'h00000008;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_2__REGION_REGION_END_REG_ADDR         = 32'h10A10048;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_2__REGION_REGION_ATTRS_REG_OFFSET     = 32'h00000010;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_2__REGION_REGION_ATTRS_REG_ADDR       = 32'h10A10050;
 
 
 //==============================================================================
@@ -2333,8 +2372,8 @@ localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_2__REGION
 //==============================================================================
 
 
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_3__REG_MAP_BASE_ADDR                       = 32'h10A10060;
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_3__REG_MAP_SIZE                            = 32'h00000018;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_3__REG_MAP_BASE_ADDR                  = 32'h10A10060;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_3__REG_MAP_SIZE                       = 32'h00000018;
 
 
 
@@ -2343,15 +2382,15 @@ localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_3__REG_MA
 // Register File: REGION
 //==============================================================================
 
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_3__REGION_REG_FILE_BASE_ADDR               = 32'h10A10060;
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_3__REGION_REG_FILE_SIZE                    = 32'h00000018;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_3__REGION_REG_FILE_BASE_ADDR          = 32'h10A10060;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_3__REGION_REG_FILE_SIZE               = 32'h00000018;
 
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_3__REGION_REGION_START_REG_OFFSET          = 32'h00000000;
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_3__REGION_REGION_START_REG_ADDR            = 32'h10A10060;
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_3__REGION_REGION_END_REG_OFFSET            = 32'h00000008;
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_3__REGION_REGION_END_REG_ADDR              = 32'h10A10068;
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_3__REGION_REGION_ATTRS_REG_OFFSET          = 32'h00000010;
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_3__REGION_REGION_ATTRS_REG_ADDR            = 32'h10A10070;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_3__REGION_REGION_START_REG_OFFSET     = 32'h00000000;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_3__REGION_REGION_START_REG_ADDR       = 32'h10A10060;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_3__REGION_REGION_END_REG_OFFSET       = 32'h00000008;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_3__REGION_REGION_END_REG_ADDR         = 32'h10A10068;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_3__REGION_REGION_ATTRS_REG_OFFSET     = 32'h00000010;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_3__REGION_REGION_ATTRS_REG_ADDR       = 32'h10A10070;
 
 
 //==============================================================================
@@ -2359,8 +2398,8 @@ localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_3__REGION
 //==============================================================================
 
 
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_4__REG_MAP_BASE_ADDR                       = 32'h10A10080;
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_4__REG_MAP_SIZE                            = 32'h00000018;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_4__REG_MAP_BASE_ADDR                  = 32'h10A10080;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_4__REG_MAP_SIZE                       = 32'h00000018;
 
 
 
@@ -2369,15 +2408,15 @@ localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_4__REG_MA
 // Register File: REGION
 //==============================================================================
 
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_4__REGION_REG_FILE_BASE_ADDR               = 32'h10A10080;
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_4__REGION_REG_FILE_SIZE                    = 32'h00000018;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_4__REGION_REG_FILE_BASE_ADDR          = 32'h10A10080;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_4__REGION_REG_FILE_SIZE               = 32'h00000018;
 
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_4__REGION_REGION_START_REG_OFFSET          = 32'h00000000;
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_4__REGION_REGION_START_REG_ADDR            = 32'h10A10080;
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_4__REGION_REGION_END_REG_OFFSET            = 32'h00000008;
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_4__REGION_REGION_END_REG_ADDR              = 32'h10A10088;
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_4__REGION_REGION_ATTRS_REG_OFFSET          = 32'h00000010;
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_4__REGION_REGION_ATTRS_REG_ADDR            = 32'h10A10090;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_4__REGION_REGION_START_REG_OFFSET     = 32'h00000000;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_4__REGION_REGION_START_REG_ADDR       = 32'h10A10080;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_4__REGION_REGION_END_REG_OFFSET       = 32'h00000008;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_4__REGION_REGION_END_REG_ADDR         = 32'h10A10088;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_4__REGION_REGION_ATTRS_REG_OFFSET     = 32'h00000010;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_4__REGION_REGION_ATTRS_REG_ADDR       = 32'h10A10090;
 
 
 //==============================================================================
@@ -2385,8 +2424,8 @@ localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_4__REGION
 //==============================================================================
 
 
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_5__REG_MAP_BASE_ADDR                       = 32'h10A100A0;
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_5__REG_MAP_SIZE                            = 32'h00000018;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_5__REG_MAP_BASE_ADDR                  = 32'h10A100A0;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_5__REG_MAP_SIZE                       = 32'h00000018;
 
 
 
@@ -2395,15 +2434,15 @@ localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_5__REG_MA
 // Register File: REGION
 //==============================================================================
 
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_5__REGION_REG_FILE_BASE_ADDR               = 32'h10A100A0;
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_5__REGION_REG_FILE_SIZE                    = 32'h00000018;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_5__REGION_REG_FILE_BASE_ADDR          = 32'h10A100A0;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_5__REGION_REG_FILE_SIZE               = 32'h00000018;
 
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_5__REGION_REGION_START_REG_OFFSET          = 32'h00000000;
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_5__REGION_REGION_START_REG_ADDR            = 32'h10A100A0;
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_5__REGION_REGION_END_REG_OFFSET            = 32'h00000008;
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_5__REGION_REGION_END_REG_ADDR              = 32'h10A100A8;
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_5__REGION_REGION_ATTRS_REG_OFFSET          = 32'h00000010;
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_5__REGION_REGION_ATTRS_REG_ADDR            = 32'h10A100B0;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_5__REGION_REGION_START_REG_OFFSET     = 32'h00000000;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_5__REGION_REGION_START_REG_ADDR       = 32'h10A100A0;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_5__REGION_REGION_END_REG_OFFSET       = 32'h00000008;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_5__REGION_REGION_END_REG_ADDR         = 32'h10A100A8;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_5__REGION_REGION_ATTRS_REG_OFFSET     = 32'h00000010;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_5__REGION_REGION_ATTRS_REG_ADDR       = 32'h10A100B0;
 
 
 //==============================================================================
@@ -2411,8 +2450,8 @@ localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_5__REGION
 //==============================================================================
 
 
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_6__REG_MAP_BASE_ADDR                       = 32'h10A100C0;
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_6__REG_MAP_SIZE                            = 32'h00000018;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_6__REG_MAP_BASE_ADDR                  = 32'h10A100C0;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_6__REG_MAP_SIZE                       = 32'h00000018;
 
 
 
@@ -2421,15 +2460,15 @@ localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_6__REG_MA
 // Register File: REGION
 //==============================================================================
 
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_6__REGION_REG_FILE_BASE_ADDR               = 32'h10A100C0;
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_6__REGION_REG_FILE_SIZE                    = 32'h00000018;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_6__REGION_REG_FILE_BASE_ADDR          = 32'h10A100C0;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_6__REGION_REG_FILE_SIZE               = 32'h00000018;
 
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_6__REGION_REGION_START_REG_OFFSET          = 32'h00000000;
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_6__REGION_REGION_START_REG_ADDR            = 32'h10A100C0;
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_6__REGION_REGION_END_REG_OFFSET            = 32'h00000008;
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_6__REGION_REGION_END_REG_ADDR              = 32'h10A100C8;
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_6__REGION_REGION_ATTRS_REG_OFFSET          = 32'h00000010;
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_6__REGION_REGION_ATTRS_REG_ADDR            = 32'h10A100D0;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_6__REGION_REGION_START_REG_OFFSET     = 32'h00000000;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_6__REGION_REGION_START_REG_ADDR       = 32'h10A100C0;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_6__REGION_REGION_END_REG_OFFSET       = 32'h00000008;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_6__REGION_REGION_END_REG_ADDR         = 32'h10A100C8;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_6__REGION_REGION_ATTRS_REG_OFFSET     = 32'h00000010;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_6__REGION_REGION_ATTRS_REG_ADDR       = 32'h10A100D0;
 
 
 //==============================================================================
@@ -2437,8 +2476,8 @@ localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_6__REGION
 //==============================================================================
 
 
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_7__REG_MAP_BASE_ADDR                       = 32'h10A100E0;
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_7__REG_MAP_SIZE                            = 32'h00000018;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_7__REG_MAP_BASE_ADDR                  = 32'h10A100E0;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_7__REG_MAP_SIZE                       = 32'h00000018;
 
 
 
@@ -2447,15 +2486,15 @@ localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_7__REG_MA
 // Register File: REGION
 //==============================================================================
 
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_7__REGION_REG_FILE_BASE_ADDR               = 32'h10A100E0;
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_7__REGION_REG_FILE_SIZE                    = 32'h00000018;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_7__REGION_REG_FILE_BASE_ADDR          = 32'h10A100E0;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_7__REGION_REG_FILE_SIZE               = 32'h00000018;
 
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_7__REGION_REGION_START_REG_OFFSET          = 32'h00000000;
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_7__REGION_REGION_START_REG_ADDR            = 32'h10A100E0;
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_7__REGION_REGION_END_REG_OFFSET            = 32'h00000008;
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_7__REGION_REGION_END_REG_ADDR              = 32'h10A100E8;
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_7__REGION_REGION_ATTRS_REG_OFFSET          = 32'h00000010;
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_7__REGION_REGION_ATTRS_REG_ADDR            = 32'h10A100F0;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_7__REGION_REGION_START_REG_OFFSET     = 32'h00000000;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_7__REGION_REGION_START_REG_ADDR       = 32'h10A100E0;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_7__REGION_REGION_END_REG_OFFSET       = 32'h00000008;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_7__REGION_REGION_END_REG_ADDR         = 32'h10A100E8;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_7__REGION_REGION_ATTRS_REG_OFFSET     = 32'h00000010;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_7__REGION_REGION_ATTRS_REG_ADDR       = 32'h10A100F0;
 
 
 //==============================================================================
@@ -2463,8 +2502,8 @@ localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_7__REGION
 //==============================================================================
 
 
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_8__REG_MAP_BASE_ADDR                       = 32'h10A10100;
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_8__REG_MAP_SIZE                            = 32'h00000018;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_8__REG_MAP_BASE_ADDR                  = 32'h10A10100;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_8__REG_MAP_SIZE                       = 32'h00000018;
 
 
 
@@ -2473,15 +2512,15 @@ localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_8__REG_MA
 // Register File: REGION
 //==============================================================================
 
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_8__REGION_REG_FILE_BASE_ADDR               = 32'h10A10100;
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_8__REGION_REG_FILE_SIZE                    = 32'h00000018;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_8__REGION_REG_FILE_BASE_ADDR          = 32'h10A10100;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_8__REGION_REG_FILE_SIZE               = 32'h00000018;
 
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_8__REGION_REGION_START_REG_OFFSET          = 32'h00000000;
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_8__REGION_REGION_START_REG_ADDR            = 32'h10A10100;
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_8__REGION_REGION_END_REG_OFFSET            = 32'h00000008;
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_8__REGION_REGION_END_REG_ADDR              = 32'h10A10108;
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_8__REGION_REGION_ATTRS_REG_OFFSET          = 32'h00000010;
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_8__REGION_REGION_ATTRS_REG_ADDR            = 32'h10A10110;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_8__REGION_REGION_START_REG_OFFSET     = 32'h00000000;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_8__REGION_REGION_START_REG_ADDR       = 32'h10A10100;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_8__REGION_REGION_END_REG_OFFSET       = 32'h00000008;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_8__REGION_REGION_END_REG_ADDR         = 32'h10A10108;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_8__REGION_REGION_ATTRS_REG_OFFSET     = 32'h00000010;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_8__REGION_REGION_ATTRS_REG_ADDR       = 32'h10A10110;
 
 
 //==============================================================================
@@ -2489,8 +2528,8 @@ localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_8__REGION
 //==============================================================================
 
 
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_9__REG_MAP_BASE_ADDR                       = 32'h10A10120;
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_9__REG_MAP_SIZE                            = 32'h00000018;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_9__REG_MAP_BASE_ADDR                  = 32'h10A10120;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_9__REG_MAP_SIZE                       = 32'h00000018;
 
 
 
@@ -2499,15 +2538,15 @@ localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_9__REG_MA
 // Register File: REGION
 //==============================================================================
 
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_9__REGION_REG_FILE_BASE_ADDR               = 32'h10A10120;
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_9__REGION_REG_FILE_SIZE                    = 32'h00000018;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_9__REGION_REG_FILE_BASE_ADDR          = 32'h10A10120;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_9__REGION_REG_FILE_SIZE               = 32'h00000018;
 
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_9__REGION_REGION_START_REG_OFFSET          = 32'h00000000;
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_9__REGION_REGION_START_REG_ADDR            = 32'h10A10120;
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_9__REGION_REGION_END_REG_OFFSET            = 32'h00000008;
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_9__REGION_REGION_END_REG_ADDR              = 32'h10A10128;
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_9__REGION_REGION_ATTRS_REG_OFFSET          = 32'h00000010;
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_9__REGION_REGION_ATTRS_REG_ADDR            = 32'h10A10130;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_9__REGION_REGION_START_REG_OFFSET     = 32'h00000000;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_9__REGION_REGION_START_REG_ADDR       = 32'h10A10120;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_9__REGION_REGION_END_REG_OFFSET       = 32'h00000008;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_9__REGION_REGION_END_REG_ADDR         = 32'h10A10128;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_9__REGION_REGION_ATTRS_REG_OFFSET     = 32'h00000010;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_9__REGION_REGION_ATTRS_REG_ADDR       = 32'h10A10130;
 
 
 //==============================================================================
@@ -2515,8 +2554,8 @@ localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_9__REGION
 //==============================================================================
 
 
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_10__REG_MAP_BASE_ADDR                      = 32'h10A10140;
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_10__REG_MAP_SIZE                           = 32'h00000018;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_10__REG_MAP_BASE_ADDR                 = 32'h10A10140;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_10__REG_MAP_SIZE                      = 32'h00000018;
 
 
 
@@ -2525,15 +2564,15 @@ localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_10__REG_M
 // Register File: REGION
 //==============================================================================
 
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_10__REGION_REG_FILE_BASE_ADDR              = 32'h10A10140;
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_10__REGION_REG_FILE_SIZE                   = 32'h00000018;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_10__REGION_REG_FILE_BASE_ADDR         = 32'h10A10140;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_10__REGION_REG_FILE_SIZE              = 32'h00000018;
 
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_10__REGION_REGION_START_REG_OFFSET         = 32'h00000000;
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_10__REGION_REGION_START_REG_ADDR           = 32'h10A10140;
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_10__REGION_REGION_END_REG_OFFSET           = 32'h00000008;
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_10__REGION_REGION_END_REG_ADDR             = 32'h10A10148;
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_10__REGION_REGION_ATTRS_REG_OFFSET         = 32'h00000010;
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_10__REGION_REGION_ATTRS_REG_ADDR           = 32'h10A10150;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_10__REGION_REGION_START_REG_OFFSET    = 32'h00000000;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_10__REGION_REGION_START_REG_ADDR      = 32'h10A10140;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_10__REGION_REGION_END_REG_OFFSET      = 32'h00000008;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_10__REGION_REGION_END_REG_ADDR        = 32'h10A10148;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_10__REGION_REGION_ATTRS_REG_OFFSET    = 32'h00000010;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_10__REGION_REGION_ATTRS_REG_ADDR      = 32'h10A10150;
 
 
 //==============================================================================
@@ -2541,8 +2580,8 @@ localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_10__REGIO
 //==============================================================================
 
 
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_11__REG_MAP_BASE_ADDR                      = 32'h10A10160;
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_11__REG_MAP_SIZE                           = 32'h00000018;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_11__REG_MAP_BASE_ADDR                 = 32'h10A10160;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_11__REG_MAP_SIZE                      = 32'h00000018;
 
 
 
@@ -2551,15 +2590,15 @@ localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_11__REG_M
 // Register File: REGION
 //==============================================================================
 
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_11__REGION_REG_FILE_BASE_ADDR              = 32'h10A10160;
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_11__REGION_REG_FILE_SIZE                   = 32'h00000018;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_11__REGION_REG_FILE_BASE_ADDR         = 32'h10A10160;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_11__REGION_REG_FILE_SIZE              = 32'h00000018;
 
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_11__REGION_REGION_START_REG_OFFSET         = 32'h00000000;
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_11__REGION_REGION_START_REG_ADDR           = 32'h10A10160;
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_11__REGION_REGION_END_REG_OFFSET           = 32'h00000008;
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_11__REGION_REGION_END_REG_ADDR             = 32'h10A10168;
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_11__REGION_REGION_ATTRS_REG_OFFSET         = 32'h00000010;
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_11__REGION_REGION_ATTRS_REG_ADDR           = 32'h10A10170;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_11__REGION_REGION_START_REG_OFFSET    = 32'h00000000;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_11__REGION_REGION_START_REG_ADDR      = 32'h10A10160;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_11__REGION_REGION_END_REG_OFFSET      = 32'h00000008;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_11__REGION_REGION_END_REG_ADDR        = 32'h10A10168;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_11__REGION_REGION_ATTRS_REG_OFFSET    = 32'h00000010;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_11__REGION_REGION_ATTRS_REG_ADDR      = 32'h10A10170;
 
 
 //==============================================================================
@@ -2567,8 +2606,8 @@ localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_11__REGIO
 //==============================================================================
 
 
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_12__REG_MAP_BASE_ADDR                      = 32'h10A10180;
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_12__REG_MAP_SIZE                           = 32'h00000018;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_12__REG_MAP_BASE_ADDR                 = 32'h10A10180;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_12__REG_MAP_SIZE                      = 32'h00000018;
 
 
 
@@ -2577,15 +2616,15 @@ localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_12__REG_M
 // Register File: REGION
 //==============================================================================
 
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_12__REGION_REG_FILE_BASE_ADDR              = 32'h10A10180;
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_12__REGION_REG_FILE_SIZE                   = 32'h00000018;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_12__REGION_REG_FILE_BASE_ADDR         = 32'h10A10180;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_12__REGION_REG_FILE_SIZE              = 32'h00000018;
 
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_12__REGION_REGION_START_REG_OFFSET         = 32'h00000000;
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_12__REGION_REGION_START_REG_ADDR           = 32'h10A10180;
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_12__REGION_REGION_END_REG_OFFSET           = 32'h00000008;
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_12__REGION_REGION_END_REG_ADDR             = 32'h10A10188;
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_12__REGION_REGION_ATTRS_REG_OFFSET         = 32'h00000010;
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_12__REGION_REGION_ATTRS_REG_ADDR           = 32'h10A10190;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_12__REGION_REGION_START_REG_OFFSET    = 32'h00000000;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_12__REGION_REGION_START_REG_ADDR      = 32'h10A10180;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_12__REGION_REGION_END_REG_OFFSET      = 32'h00000008;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_12__REGION_REGION_END_REG_ADDR        = 32'h10A10188;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_12__REGION_REGION_ATTRS_REG_OFFSET    = 32'h00000010;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_12__REGION_REGION_ATTRS_REG_ADDR      = 32'h10A10190;
 
 
 //==============================================================================
@@ -2593,8 +2632,8 @@ localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_12__REGIO
 //==============================================================================
 
 
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_13__REG_MAP_BASE_ADDR                      = 32'h10A101A0;
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_13__REG_MAP_SIZE                           = 32'h00000018;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_13__REG_MAP_BASE_ADDR                 = 32'h10A101A0;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_13__REG_MAP_SIZE                      = 32'h00000018;
 
 
 
@@ -2603,15 +2642,15 @@ localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_13__REG_M
 // Register File: REGION
 //==============================================================================
 
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_13__REGION_REG_FILE_BASE_ADDR              = 32'h10A101A0;
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_13__REGION_REG_FILE_SIZE                   = 32'h00000018;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_13__REGION_REG_FILE_BASE_ADDR         = 32'h10A101A0;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_13__REGION_REG_FILE_SIZE              = 32'h00000018;
 
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_13__REGION_REGION_START_REG_OFFSET         = 32'h00000000;
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_13__REGION_REGION_START_REG_ADDR           = 32'h10A101A0;
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_13__REGION_REGION_END_REG_OFFSET           = 32'h00000008;
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_13__REGION_REGION_END_REG_ADDR             = 32'h10A101A8;
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_13__REGION_REGION_ATTRS_REG_OFFSET         = 32'h00000010;
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_13__REGION_REGION_ATTRS_REG_ADDR           = 32'h10A101B0;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_13__REGION_REGION_START_REG_OFFSET    = 32'h00000000;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_13__REGION_REGION_START_REG_ADDR      = 32'h10A101A0;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_13__REGION_REGION_END_REG_OFFSET      = 32'h00000008;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_13__REGION_REGION_END_REG_ADDR        = 32'h10A101A8;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_13__REGION_REGION_ATTRS_REG_OFFSET    = 32'h00000010;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_13__REGION_REGION_ATTRS_REG_ADDR      = 32'h10A101B0;
 
 
 //==============================================================================
@@ -2619,8 +2658,8 @@ localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_13__REGIO
 //==============================================================================
 
 
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_14__REG_MAP_BASE_ADDR                      = 32'h10A101C0;
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_14__REG_MAP_SIZE                           = 32'h00000018;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_14__REG_MAP_BASE_ADDR                 = 32'h10A101C0;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_14__REG_MAP_SIZE                      = 32'h00000018;
 
 
 
@@ -2629,15 +2668,15 @@ localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_14__REG_M
 // Register File: REGION
 //==============================================================================
 
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_14__REGION_REG_FILE_BASE_ADDR              = 32'h10A101C0;
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_14__REGION_REG_FILE_SIZE                   = 32'h00000018;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_14__REGION_REG_FILE_BASE_ADDR         = 32'h10A101C0;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_14__REGION_REG_FILE_SIZE              = 32'h00000018;
 
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_14__REGION_REGION_START_REG_OFFSET         = 32'h00000000;
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_14__REGION_REGION_START_REG_ADDR           = 32'h10A101C0;
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_14__REGION_REGION_END_REG_OFFSET           = 32'h00000008;
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_14__REGION_REGION_END_REG_ADDR             = 32'h10A101C8;
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_14__REGION_REGION_ATTRS_REG_OFFSET         = 32'h00000010;
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_14__REGION_REGION_ATTRS_REG_ADDR           = 32'h10A101D0;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_14__REGION_REGION_START_REG_OFFSET    = 32'h00000000;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_14__REGION_REGION_START_REG_ADDR      = 32'h10A101C0;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_14__REGION_REGION_END_REG_OFFSET      = 32'h00000008;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_14__REGION_REGION_END_REG_ADDR        = 32'h10A101C8;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_14__REGION_REGION_ATTRS_REG_OFFSET    = 32'h00000010;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_14__REGION_REGION_ATTRS_REG_ADDR      = 32'h10A101D0;
 
 
 //==============================================================================
@@ -2645,8 +2684,8 @@ localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_14__REGIO
 //==============================================================================
 
 
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_15__REG_MAP_BASE_ADDR                      = 32'h10A101E0;
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_15__REG_MAP_SIZE                           = 32'h00000018;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_15__REG_MAP_BASE_ADDR                 = 32'h10A101E0;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_15__REG_MAP_SIZE                      = 32'h00000018;
 
 
 
@@ -2655,24 +2694,24 @@ localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_15__REG_M
 // Register File: REGION
 //==============================================================================
 
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_15__REGION_REG_FILE_BASE_ADDR              = 32'h10A101E0;
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_15__REGION_REG_FILE_SIZE                   = 32'h00000018;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_15__REGION_REG_FILE_BASE_ADDR         = 32'h10A101E0;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_15__REGION_REG_FILE_SIZE              = 32'h00000018;
 
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_15__REGION_REGION_START_REG_OFFSET         = 32'h00000000;
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_15__REGION_REGION_START_REG_ADDR           = 32'h10A101E0;
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_15__REGION_REGION_END_REG_OFFSET           = 32'h00000008;
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_15__REGION_REGION_END_REG_ADDR             = 32'h10A101E8;
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_15__REGION_REGION_ATTRS_REG_OFFSET         = 32'h00000010;
-localparam int unsigned LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_15__REGION_REGION_ATTRS_REG_ADDR           = 32'h10A101F0;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_15__REGION_REGION_START_REG_OFFSET    = 32'h00000000;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_15__REGION_REGION_START_REG_ADDR      = 32'h10A101E0;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_15__REGION_REGION_END_REG_OFFSET      = 32'h00000008;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_15__REGION_REGION_END_REG_ADDR        = 32'h10A101E8;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_15__REGION_REGION_ATTRS_REG_OFFSET    = 32'h00000010;
+localparam int unsigned SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_15__REGION_REGION_ATTRS_REG_ADDR      = 32'h10A101F0;
 
 
 //==============================================================================
-// Addresses for Address Map: ap_output_remap_ctrl_wrap
+// Addresses for Address Map: ap_output_remap
 //==============================================================================
 
 
-localparam int unsigned AP_OUTPUT_REMAP_CTRL_WRAP_REG_MAP_BASE_ADDR                                               = 32'h10A10200;
-localparam int unsigned AP_OUTPUT_REMAP_CTRL_WRAP_REG_MAP_SIZE                                                    = 32'h00000080;
+localparam int unsigned SEP_REMAP_WRAP_AP_OUTPUT_REMAP_REG_MAP_BASE_ADDR                                          = 32'h10A10200;
+localparam int unsigned SEP_REMAP_WRAP_AP_OUTPUT_REMAP_REG_MAP_SIZE                                               = 32'h00000080;
 
 
 
@@ -2682,8 +2721,8 @@ localparam int unsigned AP_OUTPUT_REMAP_CTRL_WRAP_REG_MAP_SIZE                  
 //==============================================================================
 
 
-localparam int unsigned AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_0__REG_MAP_BASE_ADDR                               = 32'h10A10200;
-localparam int unsigned AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_0__REG_MAP_SIZE                                    = 32'h00000008;
+localparam int unsigned SEP_REMAP_WRAP_AP_OUTPUT_REMAP_OUTPUT_REMAP_0__REG_MAP_BASE_ADDR                          = 32'h10A10200;
+localparam int unsigned SEP_REMAP_WRAP_AP_OUTPUT_REMAP_OUTPUT_REMAP_0__REG_MAP_SIZE                               = 32'h00000008;
 
 
 
@@ -2692,11 +2731,11 @@ localparam int unsigned AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_0__REG_MAP_SIZE  
 // Register File: REGION
 //==============================================================================
 
-localparam int unsigned AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_0__REGION_REG_FILE_BASE_ADDR                       = 32'h10A10200;
-localparam int unsigned AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_0__REGION_REG_FILE_SIZE                            = 32'h00000008;
+localparam int unsigned SEP_REMAP_WRAP_AP_OUTPUT_REMAP_OUTPUT_REMAP_0__REGION_REG_FILE_BASE_ADDR                  = 32'h10A10200;
+localparam int unsigned SEP_REMAP_WRAP_AP_OUTPUT_REMAP_OUTPUT_REMAP_0__REGION_REG_FILE_SIZE                       = 32'h00000008;
 
-localparam int unsigned AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_0__REGION_REGION_ATTRS_REG_OFFSET                  = 32'h00000000;
-localparam int unsigned AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_0__REGION_REGION_ATTRS_REG_ADDR                    = 32'h10A10200;
+localparam int unsigned SEP_REMAP_WRAP_AP_OUTPUT_REMAP_OUTPUT_REMAP_0__REGION_REGION_ATTRS_REG_OFFSET             = 32'h00000000;
+localparam int unsigned SEP_REMAP_WRAP_AP_OUTPUT_REMAP_OUTPUT_REMAP_0__REGION_REGION_ATTRS_REG_ADDR               = 32'h10A10200;
 
 
 //==============================================================================
@@ -2704,8 +2743,8 @@ localparam int unsigned AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_0__REGION_REGION_
 //==============================================================================
 
 
-localparam int unsigned AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_1__REG_MAP_BASE_ADDR                               = 32'h10A10208;
-localparam int unsigned AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_1__REG_MAP_SIZE                                    = 32'h00000008;
+localparam int unsigned SEP_REMAP_WRAP_AP_OUTPUT_REMAP_OUTPUT_REMAP_1__REG_MAP_BASE_ADDR                          = 32'h10A10208;
+localparam int unsigned SEP_REMAP_WRAP_AP_OUTPUT_REMAP_OUTPUT_REMAP_1__REG_MAP_SIZE                               = 32'h00000008;
 
 
 
@@ -2714,11 +2753,11 @@ localparam int unsigned AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_1__REG_MAP_SIZE  
 // Register File: REGION
 //==============================================================================
 
-localparam int unsigned AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_1__REGION_REG_FILE_BASE_ADDR                       = 32'h10A10208;
-localparam int unsigned AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_1__REGION_REG_FILE_SIZE                            = 32'h00000008;
+localparam int unsigned SEP_REMAP_WRAP_AP_OUTPUT_REMAP_OUTPUT_REMAP_1__REGION_REG_FILE_BASE_ADDR                  = 32'h10A10208;
+localparam int unsigned SEP_REMAP_WRAP_AP_OUTPUT_REMAP_OUTPUT_REMAP_1__REGION_REG_FILE_SIZE                       = 32'h00000008;
 
-localparam int unsigned AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_1__REGION_REGION_ATTRS_REG_OFFSET                  = 32'h00000000;
-localparam int unsigned AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_1__REGION_REGION_ATTRS_REG_ADDR                    = 32'h10A10208;
+localparam int unsigned SEP_REMAP_WRAP_AP_OUTPUT_REMAP_OUTPUT_REMAP_1__REGION_REGION_ATTRS_REG_OFFSET             = 32'h00000000;
+localparam int unsigned SEP_REMAP_WRAP_AP_OUTPUT_REMAP_OUTPUT_REMAP_1__REGION_REGION_ATTRS_REG_ADDR               = 32'h10A10208;
 
 
 //==============================================================================
@@ -2726,8 +2765,8 @@ localparam int unsigned AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_1__REGION_REGION_
 //==============================================================================
 
 
-localparam int unsigned AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_2__REG_MAP_BASE_ADDR                               = 32'h10A10210;
-localparam int unsigned AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_2__REG_MAP_SIZE                                    = 32'h00000008;
+localparam int unsigned SEP_REMAP_WRAP_AP_OUTPUT_REMAP_OUTPUT_REMAP_2__REG_MAP_BASE_ADDR                          = 32'h10A10210;
+localparam int unsigned SEP_REMAP_WRAP_AP_OUTPUT_REMAP_OUTPUT_REMAP_2__REG_MAP_SIZE                               = 32'h00000008;
 
 
 
@@ -2736,11 +2775,11 @@ localparam int unsigned AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_2__REG_MAP_SIZE  
 // Register File: REGION
 //==============================================================================
 
-localparam int unsigned AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_2__REGION_REG_FILE_BASE_ADDR                       = 32'h10A10210;
-localparam int unsigned AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_2__REGION_REG_FILE_SIZE                            = 32'h00000008;
+localparam int unsigned SEP_REMAP_WRAP_AP_OUTPUT_REMAP_OUTPUT_REMAP_2__REGION_REG_FILE_BASE_ADDR                  = 32'h10A10210;
+localparam int unsigned SEP_REMAP_WRAP_AP_OUTPUT_REMAP_OUTPUT_REMAP_2__REGION_REG_FILE_SIZE                       = 32'h00000008;
 
-localparam int unsigned AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_2__REGION_REGION_ATTRS_REG_OFFSET                  = 32'h00000000;
-localparam int unsigned AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_2__REGION_REGION_ATTRS_REG_ADDR                    = 32'h10A10210;
+localparam int unsigned SEP_REMAP_WRAP_AP_OUTPUT_REMAP_OUTPUT_REMAP_2__REGION_REGION_ATTRS_REG_OFFSET             = 32'h00000000;
+localparam int unsigned SEP_REMAP_WRAP_AP_OUTPUT_REMAP_OUTPUT_REMAP_2__REGION_REGION_ATTRS_REG_ADDR               = 32'h10A10210;
 
 
 //==============================================================================
@@ -2748,8 +2787,8 @@ localparam int unsigned AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_2__REGION_REGION_
 //==============================================================================
 
 
-localparam int unsigned AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_3__REG_MAP_BASE_ADDR                               = 32'h10A10218;
-localparam int unsigned AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_3__REG_MAP_SIZE                                    = 32'h00000008;
+localparam int unsigned SEP_REMAP_WRAP_AP_OUTPUT_REMAP_OUTPUT_REMAP_3__REG_MAP_BASE_ADDR                          = 32'h10A10218;
+localparam int unsigned SEP_REMAP_WRAP_AP_OUTPUT_REMAP_OUTPUT_REMAP_3__REG_MAP_SIZE                               = 32'h00000008;
 
 
 
@@ -2758,11 +2797,11 @@ localparam int unsigned AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_3__REG_MAP_SIZE  
 // Register File: REGION
 //==============================================================================
 
-localparam int unsigned AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_3__REGION_REG_FILE_BASE_ADDR                       = 32'h10A10218;
-localparam int unsigned AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_3__REGION_REG_FILE_SIZE                            = 32'h00000008;
+localparam int unsigned SEP_REMAP_WRAP_AP_OUTPUT_REMAP_OUTPUT_REMAP_3__REGION_REG_FILE_BASE_ADDR                  = 32'h10A10218;
+localparam int unsigned SEP_REMAP_WRAP_AP_OUTPUT_REMAP_OUTPUT_REMAP_3__REGION_REG_FILE_SIZE                       = 32'h00000008;
 
-localparam int unsigned AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_3__REGION_REGION_ATTRS_REG_OFFSET                  = 32'h00000000;
-localparam int unsigned AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_3__REGION_REGION_ATTRS_REG_ADDR                    = 32'h10A10218;
+localparam int unsigned SEP_REMAP_WRAP_AP_OUTPUT_REMAP_OUTPUT_REMAP_3__REGION_REGION_ATTRS_REG_OFFSET             = 32'h00000000;
+localparam int unsigned SEP_REMAP_WRAP_AP_OUTPUT_REMAP_OUTPUT_REMAP_3__REGION_REGION_ATTRS_REG_ADDR               = 32'h10A10218;
 
 
 //==============================================================================
@@ -2770,8 +2809,8 @@ localparam int unsigned AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_3__REGION_REGION_
 //==============================================================================
 
 
-localparam int unsigned AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_4__REG_MAP_BASE_ADDR                               = 32'h10A10220;
-localparam int unsigned AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_4__REG_MAP_SIZE                                    = 32'h00000008;
+localparam int unsigned SEP_REMAP_WRAP_AP_OUTPUT_REMAP_OUTPUT_REMAP_4__REG_MAP_BASE_ADDR                          = 32'h10A10220;
+localparam int unsigned SEP_REMAP_WRAP_AP_OUTPUT_REMAP_OUTPUT_REMAP_4__REG_MAP_SIZE                               = 32'h00000008;
 
 
 
@@ -2780,11 +2819,11 @@ localparam int unsigned AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_4__REG_MAP_SIZE  
 // Register File: REGION
 //==============================================================================
 
-localparam int unsigned AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_4__REGION_REG_FILE_BASE_ADDR                       = 32'h10A10220;
-localparam int unsigned AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_4__REGION_REG_FILE_SIZE                            = 32'h00000008;
+localparam int unsigned SEP_REMAP_WRAP_AP_OUTPUT_REMAP_OUTPUT_REMAP_4__REGION_REG_FILE_BASE_ADDR                  = 32'h10A10220;
+localparam int unsigned SEP_REMAP_WRAP_AP_OUTPUT_REMAP_OUTPUT_REMAP_4__REGION_REG_FILE_SIZE                       = 32'h00000008;
 
-localparam int unsigned AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_4__REGION_REGION_ATTRS_REG_OFFSET                  = 32'h00000000;
-localparam int unsigned AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_4__REGION_REGION_ATTRS_REG_ADDR                    = 32'h10A10220;
+localparam int unsigned SEP_REMAP_WRAP_AP_OUTPUT_REMAP_OUTPUT_REMAP_4__REGION_REGION_ATTRS_REG_OFFSET             = 32'h00000000;
+localparam int unsigned SEP_REMAP_WRAP_AP_OUTPUT_REMAP_OUTPUT_REMAP_4__REGION_REGION_ATTRS_REG_ADDR               = 32'h10A10220;
 
 
 //==============================================================================
@@ -2792,8 +2831,8 @@ localparam int unsigned AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_4__REGION_REGION_
 //==============================================================================
 
 
-localparam int unsigned AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_5__REG_MAP_BASE_ADDR                               = 32'h10A10228;
-localparam int unsigned AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_5__REG_MAP_SIZE                                    = 32'h00000008;
+localparam int unsigned SEP_REMAP_WRAP_AP_OUTPUT_REMAP_OUTPUT_REMAP_5__REG_MAP_BASE_ADDR                          = 32'h10A10228;
+localparam int unsigned SEP_REMAP_WRAP_AP_OUTPUT_REMAP_OUTPUT_REMAP_5__REG_MAP_SIZE                               = 32'h00000008;
 
 
 
@@ -2802,11 +2841,11 @@ localparam int unsigned AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_5__REG_MAP_SIZE  
 // Register File: REGION
 //==============================================================================
 
-localparam int unsigned AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_5__REGION_REG_FILE_BASE_ADDR                       = 32'h10A10228;
-localparam int unsigned AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_5__REGION_REG_FILE_SIZE                            = 32'h00000008;
+localparam int unsigned SEP_REMAP_WRAP_AP_OUTPUT_REMAP_OUTPUT_REMAP_5__REGION_REG_FILE_BASE_ADDR                  = 32'h10A10228;
+localparam int unsigned SEP_REMAP_WRAP_AP_OUTPUT_REMAP_OUTPUT_REMAP_5__REGION_REG_FILE_SIZE                       = 32'h00000008;
 
-localparam int unsigned AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_5__REGION_REGION_ATTRS_REG_OFFSET                  = 32'h00000000;
-localparam int unsigned AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_5__REGION_REGION_ATTRS_REG_ADDR                    = 32'h10A10228;
+localparam int unsigned SEP_REMAP_WRAP_AP_OUTPUT_REMAP_OUTPUT_REMAP_5__REGION_REGION_ATTRS_REG_OFFSET             = 32'h00000000;
+localparam int unsigned SEP_REMAP_WRAP_AP_OUTPUT_REMAP_OUTPUT_REMAP_5__REGION_REGION_ATTRS_REG_ADDR               = 32'h10A10228;
 
 
 //==============================================================================
@@ -2814,8 +2853,8 @@ localparam int unsigned AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_5__REGION_REGION_
 //==============================================================================
 
 
-localparam int unsigned AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_6__REG_MAP_BASE_ADDR                               = 32'h10A10230;
-localparam int unsigned AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_6__REG_MAP_SIZE                                    = 32'h00000008;
+localparam int unsigned SEP_REMAP_WRAP_AP_OUTPUT_REMAP_OUTPUT_REMAP_6__REG_MAP_BASE_ADDR                          = 32'h10A10230;
+localparam int unsigned SEP_REMAP_WRAP_AP_OUTPUT_REMAP_OUTPUT_REMAP_6__REG_MAP_SIZE                               = 32'h00000008;
 
 
 
@@ -2824,11 +2863,11 @@ localparam int unsigned AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_6__REG_MAP_SIZE  
 // Register File: REGION
 //==============================================================================
 
-localparam int unsigned AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_6__REGION_REG_FILE_BASE_ADDR                       = 32'h10A10230;
-localparam int unsigned AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_6__REGION_REG_FILE_SIZE                            = 32'h00000008;
+localparam int unsigned SEP_REMAP_WRAP_AP_OUTPUT_REMAP_OUTPUT_REMAP_6__REGION_REG_FILE_BASE_ADDR                  = 32'h10A10230;
+localparam int unsigned SEP_REMAP_WRAP_AP_OUTPUT_REMAP_OUTPUT_REMAP_6__REGION_REG_FILE_SIZE                       = 32'h00000008;
 
-localparam int unsigned AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_6__REGION_REGION_ATTRS_REG_OFFSET                  = 32'h00000000;
-localparam int unsigned AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_6__REGION_REGION_ATTRS_REG_ADDR                    = 32'h10A10230;
+localparam int unsigned SEP_REMAP_WRAP_AP_OUTPUT_REMAP_OUTPUT_REMAP_6__REGION_REGION_ATTRS_REG_OFFSET             = 32'h00000000;
+localparam int unsigned SEP_REMAP_WRAP_AP_OUTPUT_REMAP_OUTPUT_REMAP_6__REGION_REGION_ATTRS_REG_ADDR               = 32'h10A10230;
 
 
 //==============================================================================
@@ -2836,8 +2875,8 @@ localparam int unsigned AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_6__REGION_REGION_
 //==============================================================================
 
 
-localparam int unsigned AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_7__REG_MAP_BASE_ADDR                               = 32'h10A10238;
-localparam int unsigned AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_7__REG_MAP_SIZE                                    = 32'h00000008;
+localparam int unsigned SEP_REMAP_WRAP_AP_OUTPUT_REMAP_OUTPUT_REMAP_7__REG_MAP_BASE_ADDR                          = 32'h10A10238;
+localparam int unsigned SEP_REMAP_WRAP_AP_OUTPUT_REMAP_OUTPUT_REMAP_7__REG_MAP_SIZE                               = 32'h00000008;
 
 
 
@@ -2846,11 +2885,11 @@ localparam int unsigned AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_7__REG_MAP_SIZE  
 // Register File: REGION
 //==============================================================================
 
-localparam int unsigned AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_7__REGION_REG_FILE_BASE_ADDR                       = 32'h10A10238;
-localparam int unsigned AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_7__REGION_REG_FILE_SIZE                            = 32'h00000008;
+localparam int unsigned SEP_REMAP_WRAP_AP_OUTPUT_REMAP_OUTPUT_REMAP_7__REGION_REG_FILE_BASE_ADDR                  = 32'h10A10238;
+localparam int unsigned SEP_REMAP_WRAP_AP_OUTPUT_REMAP_OUTPUT_REMAP_7__REGION_REG_FILE_SIZE                       = 32'h00000008;
 
-localparam int unsigned AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_7__REGION_REGION_ATTRS_REG_OFFSET                  = 32'h00000000;
-localparam int unsigned AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_7__REGION_REGION_ATTRS_REG_ADDR                    = 32'h10A10238;
+localparam int unsigned SEP_REMAP_WRAP_AP_OUTPUT_REMAP_OUTPUT_REMAP_7__REGION_REGION_ATTRS_REG_OFFSET             = 32'h00000000;
+localparam int unsigned SEP_REMAP_WRAP_AP_OUTPUT_REMAP_OUTPUT_REMAP_7__REGION_REGION_ATTRS_REG_ADDR               = 32'h10A10238;
 
 
 //==============================================================================
@@ -2858,8 +2897,8 @@ localparam int unsigned AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_7__REGION_REGION_
 //==============================================================================
 
 
-localparam int unsigned AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_8__REG_MAP_BASE_ADDR                               = 32'h10A10240;
-localparam int unsigned AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_8__REG_MAP_SIZE                                    = 32'h00000008;
+localparam int unsigned SEP_REMAP_WRAP_AP_OUTPUT_REMAP_OUTPUT_REMAP_8__REG_MAP_BASE_ADDR                          = 32'h10A10240;
+localparam int unsigned SEP_REMAP_WRAP_AP_OUTPUT_REMAP_OUTPUT_REMAP_8__REG_MAP_SIZE                               = 32'h00000008;
 
 
 
@@ -2868,11 +2907,11 @@ localparam int unsigned AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_8__REG_MAP_SIZE  
 // Register File: REGION
 //==============================================================================
 
-localparam int unsigned AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_8__REGION_REG_FILE_BASE_ADDR                       = 32'h10A10240;
-localparam int unsigned AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_8__REGION_REG_FILE_SIZE                            = 32'h00000008;
+localparam int unsigned SEP_REMAP_WRAP_AP_OUTPUT_REMAP_OUTPUT_REMAP_8__REGION_REG_FILE_BASE_ADDR                  = 32'h10A10240;
+localparam int unsigned SEP_REMAP_WRAP_AP_OUTPUT_REMAP_OUTPUT_REMAP_8__REGION_REG_FILE_SIZE                       = 32'h00000008;
 
-localparam int unsigned AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_8__REGION_REGION_ATTRS_REG_OFFSET                  = 32'h00000000;
-localparam int unsigned AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_8__REGION_REGION_ATTRS_REG_ADDR                    = 32'h10A10240;
+localparam int unsigned SEP_REMAP_WRAP_AP_OUTPUT_REMAP_OUTPUT_REMAP_8__REGION_REGION_ATTRS_REG_OFFSET             = 32'h00000000;
+localparam int unsigned SEP_REMAP_WRAP_AP_OUTPUT_REMAP_OUTPUT_REMAP_8__REGION_REGION_ATTRS_REG_ADDR               = 32'h10A10240;
 
 
 //==============================================================================
@@ -2880,8 +2919,8 @@ localparam int unsigned AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_8__REGION_REGION_
 //==============================================================================
 
 
-localparam int unsigned AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_9__REG_MAP_BASE_ADDR                               = 32'h10A10248;
-localparam int unsigned AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_9__REG_MAP_SIZE                                    = 32'h00000008;
+localparam int unsigned SEP_REMAP_WRAP_AP_OUTPUT_REMAP_OUTPUT_REMAP_9__REG_MAP_BASE_ADDR                          = 32'h10A10248;
+localparam int unsigned SEP_REMAP_WRAP_AP_OUTPUT_REMAP_OUTPUT_REMAP_9__REG_MAP_SIZE                               = 32'h00000008;
 
 
 
@@ -2890,11 +2929,11 @@ localparam int unsigned AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_9__REG_MAP_SIZE  
 // Register File: REGION
 //==============================================================================
 
-localparam int unsigned AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_9__REGION_REG_FILE_BASE_ADDR                       = 32'h10A10248;
-localparam int unsigned AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_9__REGION_REG_FILE_SIZE                            = 32'h00000008;
+localparam int unsigned SEP_REMAP_WRAP_AP_OUTPUT_REMAP_OUTPUT_REMAP_9__REGION_REG_FILE_BASE_ADDR                  = 32'h10A10248;
+localparam int unsigned SEP_REMAP_WRAP_AP_OUTPUT_REMAP_OUTPUT_REMAP_9__REGION_REG_FILE_SIZE                       = 32'h00000008;
 
-localparam int unsigned AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_9__REGION_REGION_ATTRS_REG_OFFSET                  = 32'h00000000;
-localparam int unsigned AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_9__REGION_REGION_ATTRS_REG_ADDR                    = 32'h10A10248;
+localparam int unsigned SEP_REMAP_WRAP_AP_OUTPUT_REMAP_OUTPUT_REMAP_9__REGION_REGION_ATTRS_REG_OFFSET             = 32'h00000000;
+localparam int unsigned SEP_REMAP_WRAP_AP_OUTPUT_REMAP_OUTPUT_REMAP_9__REGION_REGION_ATTRS_REG_ADDR               = 32'h10A10248;
 
 
 //==============================================================================
@@ -2902,8 +2941,8 @@ localparam int unsigned AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_9__REGION_REGION_
 //==============================================================================
 
 
-localparam int unsigned AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_10__REG_MAP_BASE_ADDR                              = 32'h10A10250;
-localparam int unsigned AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_10__REG_MAP_SIZE                                   = 32'h00000008;
+localparam int unsigned SEP_REMAP_WRAP_AP_OUTPUT_REMAP_OUTPUT_REMAP_10__REG_MAP_BASE_ADDR                         = 32'h10A10250;
+localparam int unsigned SEP_REMAP_WRAP_AP_OUTPUT_REMAP_OUTPUT_REMAP_10__REG_MAP_SIZE                              = 32'h00000008;
 
 
 
@@ -2912,11 +2951,11 @@ localparam int unsigned AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_10__REG_MAP_SIZE 
 // Register File: REGION
 //==============================================================================
 
-localparam int unsigned AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_10__REGION_REG_FILE_BASE_ADDR                      = 32'h10A10250;
-localparam int unsigned AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_10__REGION_REG_FILE_SIZE                           = 32'h00000008;
+localparam int unsigned SEP_REMAP_WRAP_AP_OUTPUT_REMAP_OUTPUT_REMAP_10__REGION_REG_FILE_BASE_ADDR                 = 32'h10A10250;
+localparam int unsigned SEP_REMAP_WRAP_AP_OUTPUT_REMAP_OUTPUT_REMAP_10__REGION_REG_FILE_SIZE                      = 32'h00000008;
 
-localparam int unsigned AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_10__REGION_REGION_ATTRS_REG_OFFSET                 = 32'h00000000;
-localparam int unsigned AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_10__REGION_REGION_ATTRS_REG_ADDR                   = 32'h10A10250;
+localparam int unsigned SEP_REMAP_WRAP_AP_OUTPUT_REMAP_OUTPUT_REMAP_10__REGION_REGION_ATTRS_REG_OFFSET            = 32'h00000000;
+localparam int unsigned SEP_REMAP_WRAP_AP_OUTPUT_REMAP_OUTPUT_REMAP_10__REGION_REGION_ATTRS_REG_ADDR              = 32'h10A10250;
 
 
 //==============================================================================
@@ -2924,8 +2963,8 @@ localparam int unsigned AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_10__REGION_REGION
 //==============================================================================
 
 
-localparam int unsigned AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_11__REG_MAP_BASE_ADDR                              = 32'h10A10258;
-localparam int unsigned AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_11__REG_MAP_SIZE                                   = 32'h00000008;
+localparam int unsigned SEP_REMAP_WRAP_AP_OUTPUT_REMAP_OUTPUT_REMAP_11__REG_MAP_BASE_ADDR                         = 32'h10A10258;
+localparam int unsigned SEP_REMAP_WRAP_AP_OUTPUT_REMAP_OUTPUT_REMAP_11__REG_MAP_SIZE                              = 32'h00000008;
 
 
 
@@ -2934,11 +2973,11 @@ localparam int unsigned AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_11__REG_MAP_SIZE 
 // Register File: REGION
 //==============================================================================
 
-localparam int unsigned AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_11__REGION_REG_FILE_BASE_ADDR                      = 32'h10A10258;
-localparam int unsigned AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_11__REGION_REG_FILE_SIZE                           = 32'h00000008;
+localparam int unsigned SEP_REMAP_WRAP_AP_OUTPUT_REMAP_OUTPUT_REMAP_11__REGION_REG_FILE_BASE_ADDR                 = 32'h10A10258;
+localparam int unsigned SEP_REMAP_WRAP_AP_OUTPUT_REMAP_OUTPUT_REMAP_11__REGION_REG_FILE_SIZE                      = 32'h00000008;
 
-localparam int unsigned AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_11__REGION_REGION_ATTRS_REG_OFFSET                 = 32'h00000000;
-localparam int unsigned AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_11__REGION_REGION_ATTRS_REG_ADDR                   = 32'h10A10258;
+localparam int unsigned SEP_REMAP_WRAP_AP_OUTPUT_REMAP_OUTPUT_REMAP_11__REGION_REGION_ATTRS_REG_OFFSET            = 32'h00000000;
+localparam int unsigned SEP_REMAP_WRAP_AP_OUTPUT_REMAP_OUTPUT_REMAP_11__REGION_REGION_ATTRS_REG_ADDR              = 32'h10A10258;
 
 
 //==============================================================================
@@ -2946,8 +2985,8 @@ localparam int unsigned AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_11__REGION_REGION
 //==============================================================================
 
 
-localparam int unsigned AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_12__REG_MAP_BASE_ADDR                              = 32'h10A10260;
-localparam int unsigned AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_12__REG_MAP_SIZE                                   = 32'h00000008;
+localparam int unsigned SEP_REMAP_WRAP_AP_OUTPUT_REMAP_OUTPUT_REMAP_12__REG_MAP_BASE_ADDR                         = 32'h10A10260;
+localparam int unsigned SEP_REMAP_WRAP_AP_OUTPUT_REMAP_OUTPUT_REMAP_12__REG_MAP_SIZE                              = 32'h00000008;
 
 
 
@@ -2956,11 +2995,11 @@ localparam int unsigned AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_12__REG_MAP_SIZE 
 // Register File: REGION
 //==============================================================================
 
-localparam int unsigned AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_12__REGION_REG_FILE_BASE_ADDR                      = 32'h10A10260;
-localparam int unsigned AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_12__REGION_REG_FILE_SIZE                           = 32'h00000008;
+localparam int unsigned SEP_REMAP_WRAP_AP_OUTPUT_REMAP_OUTPUT_REMAP_12__REGION_REG_FILE_BASE_ADDR                 = 32'h10A10260;
+localparam int unsigned SEP_REMAP_WRAP_AP_OUTPUT_REMAP_OUTPUT_REMAP_12__REGION_REG_FILE_SIZE                      = 32'h00000008;
 
-localparam int unsigned AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_12__REGION_REGION_ATTRS_REG_OFFSET                 = 32'h00000000;
-localparam int unsigned AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_12__REGION_REGION_ATTRS_REG_ADDR                   = 32'h10A10260;
+localparam int unsigned SEP_REMAP_WRAP_AP_OUTPUT_REMAP_OUTPUT_REMAP_12__REGION_REGION_ATTRS_REG_OFFSET            = 32'h00000000;
+localparam int unsigned SEP_REMAP_WRAP_AP_OUTPUT_REMAP_OUTPUT_REMAP_12__REGION_REGION_ATTRS_REG_ADDR              = 32'h10A10260;
 
 
 //==============================================================================
@@ -2968,8 +3007,8 @@ localparam int unsigned AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_12__REGION_REGION
 //==============================================================================
 
 
-localparam int unsigned AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_13__REG_MAP_BASE_ADDR                              = 32'h10A10268;
-localparam int unsigned AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_13__REG_MAP_SIZE                                   = 32'h00000008;
+localparam int unsigned SEP_REMAP_WRAP_AP_OUTPUT_REMAP_OUTPUT_REMAP_13__REG_MAP_BASE_ADDR                         = 32'h10A10268;
+localparam int unsigned SEP_REMAP_WRAP_AP_OUTPUT_REMAP_OUTPUT_REMAP_13__REG_MAP_SIZE                              = 32'h00000008;
 
 
 
@@ -2978,11 +3017,11 @@ localparam int unsigned AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_13__REG_MAP_SIZE 
 // Register File: REGION
 //==============================================================================
 
-localparam int unsigned AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_13__REGION_REG_FILE_BASE_ADDR                      = 32'h10A10268;
-localparam int unsigned AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_13__REGION_REG_FILE_SIZE                           = 32'h00000008;
+localparam int unsigned SEP_REMAP_WRAP_AP_OUTPUT_REMAP_OUTPUT_REMAP_13__REGION_REG_FILE_BASE_ADDR                 = 32'h10A10268;
+localparam int unsigned SEP_REMAP_WRAP_AP_OUTPUT_REMAP_OUTPUT_REMAP_13__REGION_REG_FILE_SIZE                      = 32'h00000008;
 
-localparam int unsigned AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_13__REGION_REGION_ATTRS_REG_OFFSET                 = 32'h00000000;
-localparam int unsigned AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_13__REGION_REGION_ATTRS_REG_ADDR                   = 32'h10A10268;
+localparam int unsigned SEP_REMAP_WRAP_AP_OUTPUT_REMAP_OUTPUT_REMAP_13__REGION_REGION_ATTRS_REG_OFFSET            = 32'h00000000;
+localparam int unsigned SEP_REMAP_WRAP_AP_OUTPUT_REMAP_OUTPUT_REMAP_13__REGION_REGION_ATTRS_REG_ADDR              = 32'h10A10268;
 
 
 //==============================================================================
@@ -2990,8 +3029,8 @@ localparam int unsigned AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_13__REGION_REGION
 //==============================================================================
 
 
-localparam int unsigned AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_14__REG_MAP_BASE_ADDR                              = 32'h10A10270;
-localparam int unsigned AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_14__REG_MAP_SIZE                                   = 32'h00000008;
+localparam int unsigned SEP_REMAP_WRAP_AP_OUTPUT_REMAP_OUTPUT_REMAP_14__REG_MAP_BASE_ADDR                         = 32'h10A10270;
+localparam int unsigned SEP_REMAP_WRAP_AP_OUTPUT_REMAP_OUTPUT_REMAP_14__REG_MAP_SIZE                              = 32'h00000008;
 
 
 
@@ -3000,11 +3039,11 @@ localparam int unsigned AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_14__REG_MAP_SIZE 
 // Register File: REGION
 //==============================================================================
 
-localparam int unsigned AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_14__REGION_REG_FILE_BASE_ADDR                      = 32'h10A10270;
-localparam int unsigned AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_14__REGION_REG_FILE_SIZE                           = 32'h00000008;
+localparam int unsigned SEP_REMAP_WRAP_AP_OUTPUT_REMAP_OUTPUT_REMAP_14__REGION_REG_FILE_BASE_ADDR                 = 32'h10A10270;
+localparam int unsigned SEP_REMAP_WRAP_AP_OUTPUT_REMAP_OUTPUT_REMAP_14__REGION_REG_FILE_SIZE                      = 32'h00000008;
 
-localparam int unsigned AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_14__REGION_REGION_ATTRS_REG_OFFSET                 = 32'h00000000;
-localparam int unsigned AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_14__REGION_REGION_ATTRS_REG_ADDR                   = 32'h10A10270;
+localparam int unsigned SEP_REMAP_WRAP_AP_OUTPUT_REMAP_OUTPUT_REMAP_14__REGION_REGION_ATTRS_REG_OFFSET            = 32'h00000000;
+localparam int unsigned SEP_REMAP_WRAP_AP_OUTPUT_REMAP_OUTPUT_REMAP_14__REGION_REGION_ATTRS_REG_ADDR              = 32'h10A10270;
 
 
 //==============================================================================
@@ -3012,8 +3051,8 @@ localparam int unsigned AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_14__REGION_REGION
 //==============================================================================
 
 
-localparam int unsigned AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_15__REG_MAP_BASE_ADDR                              = 32'h10A10278;
-localparam int unsigned AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_15__REG_MAP_SIZE                                   = 32'h00000008;
+localparam int unsigned SEP_REMAP_WRAP_AP_OUTPUT_REMAP_OUTPUT_REMAP_15__REG_MAP_BASE_ADDR                         = 32'h10A10278;
+localparam int unsigned SEP_REMAP_WRAP_AP_OUTPUT_REMAP_OUTPUT_REMAP_15__REG_MAP_SIZE                              = 32'h00000008;
 
 
 
@@ -3022,20 +3061,20 @@ localparam int unsigned AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_15__REG_MAP_SIZE 
 // Register File: REGION
 //==============================================================================
 
-localparam int unsigned AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_15__REGION_REG_FILE_BASE_ADDR                      = 32'h10A10278;
-localparam int unsigned AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_15__REGION_REG_FILE_SIZE                           = 32'h00000008;
+localparam int unsigned SEP_REMAP_WRAP_AP_OUTPUT_REMAP_OUTPUT_REMAP_15__REGION_REG_FILE_BASE_ADDR                 = 32'h10A10278;
+localparam int unsigned SEP_REMAP_WRAP_AP_OUTPUT_REMAP_OUTPUT_REMAP_15__REGION_REG_FILE_SIZE                      = 32'h00000008;
 
-localparam int unsigned AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_15__REGION_REGION_ATTRS_REG_OFFSET                 = 32'h00000000;
-localparam int unsigned AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_15__REGION_REGION_ATTRS_REG_ADDR                   = 32'h10A10278;
+localparam int unsigned SEP_REMAP_WRAP_AP_OUTPUT_REMAP_OUTPUT_REMAP_15__REGION_REGION_ATTRS_REG_OFFSET            = 32'h00000000;
+localparam int unsigned SEP_REMAP_WRAP_AP_OUTPUT_REMAP_OUTPUT_REMAP_15__REGION_REGION_ATTRS_REG_ADDR              = 32'h10A10278;
 
 
 //==============================================================================
-// Addresses for Address Map: stee_output_remap_ctrl_wrap
+// Addresses for Address Map: stee_output_remap
 //==============================================================================
 
 
-localparam int unsigned STEE_OUTPUT_REMAP_CTRL_WRAP_REG_MAP_BASE_ADDR                                             = 32'h10A10300;
-localparam int unsigned STEE_OUTPUT_REMAP_CTRL_WRAP_REG_MAP_SIZE                                                  = 32'h00000080;
+localparam int unsigned SEP_REMAP_WRAP_STEE_OUTPUT_REMAP_REG_MAP_BASE_ADDR                                        = 32'h10A10300;
+localparam int unsigned SEP_REMAP_WRAP_STEE_OUTPUT_REMAP_REG_MAP_SIZE                                             = 32'h00000080;
 
 
 
@@ -3045,8 +3084,8 @@ localparam int unsigned STEE_OUTPUT_REMAP_CTRL_WRAP_REG_MAP_SIZE                
 //==============================================================================
 
 
-localparam int unsigned STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_0__REG_MAP_BASE_ADDR                             = 32'h10A10300;
-localparam int unsigned STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_0__REG_MAP_SIZE                                  = 32'h00000008;
+localparam int unsigned SEP_REMAP_WRAP_STEE_OUTPUT_REMAP_OUTPUT_REMAP_0__REG_MAP_BASE_ADDR                        = 32'h10A10300;
+localparam int unsigned SEP_REMAP_WRAP_STEE_OUTPUT_REMAP_OUTPUT_REMAP_0__REG_MAP_SIZE                             = 32'h00000008;
 
 
 
@@ -3055,11 +3094,11 @@ localparam int unsigned STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_0__REG_MAP_SIZE
 // Register File: REGION
 //==============================================================================
 
-localparam int unsigned STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_0__REGION_REG_FILE_BASE_ADDR                     = 32'h10A10300;
-localparam int unsigned STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_0__REGION_REG_FILE_SIZE                          = 32'h00000008;
+localparam int unsigned SEP_REMAP_WRAP_STEE_OUTPUT_REMAP_OUTPUT_REMAP_0__REGION_REG_FILE_BASE_ADDR                = 32'h10A10300;
+localparam int unsigned SEP_REMAP_WRAP_STEE_OUTPUT_REMAP_OUTPUT_REMAP_0__REGION_REG_FILE_SIZE                     = 32'h00000008;
 
-localparam int unsigned STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_0__REGION_REGION_ATTRS_REG_OFFSET                = 32'h00000000;
-localparam int unsigned STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_0__REGION_REGION_ATTRS_REG_ADDR                  = 32'h10A10300;
+localparam int unsigned SEP_REMAP_WRAP_STEE_OUTPUT_REMAP_OUTPUT_REMAP_0__REGION_REGION_ATTRS_REG_OFFSET           = 32'h00000000;
+localparam int unsigned SEP_REMAP_WRAP_STEE_OUTPUT_REMAP_OUTPUT_REMAP_0__REGION_REGION_ATTRS_REG_ADDR             = 32'h10A10300;
 
 
 //==============================================================================
@@ -3067,8 +3106,8 @@ localparam int unsigned STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_0__REGION_REGIO
 //==============================================================================
 
 
-localparam int unsigned STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_1__REG_MAP_BASE_ADDR                             = 32'h10A10308;
-localparam int unsigned STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_1__REG_MAP_SIZE                                  = 32'h00000008;
+localparam int unsigned SEP_REMAP_WRAP_STEE_OUTPUT_REMAP_OUTPUT_REMAP_1__REG_MAP_BASE_ADDR                        = 32'h10A10308;
+localparam int unsigned SEP_REMAP_WRAP_STEE_OUTPUT_REMAP_OUTPUT_REMAP_1__REG_MAP_SIZE                             = 32'h00000008;
 
 
 
@@ -3077,11 +3116,11 @@ localparam int unsigned STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_1__REG_MAP_SIZE
 // Register File: REGION
 //==============================================================================
 
-localparam int unsigned STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_1__REGION_REG_FILE_BASE_ADDR                     = 32'h10A10308;
-localparam int unsigned STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_1__REGION_REG_FILE_SIZE                          = 32'h00000008;
+localparam int unsigned SEP_REMAP_WRAP_STEE_OUTPUT_REMAP_OUTPUT_REMAP_1__REGION_REG_FILE_BASE_ADDR                = 32'h10A10308;
+localparam int unsigned SEP_REMAP_WRAP_STEE_OUTPUT_REMAP_OUTPUT_REMAP_1__REGION_REG_FILE_SIZE                     = 32'h00000008;
 
-localparam int unsigned STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_1__REGION_REGION_ATTRS_REG_OFFSET                = 32'h00000000;
-localparam int unsigned STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_1__REGION_REGION_ATTRS_REG_ADDR                  = 32'h10A10308;
+localparam int unsigned SEP_REMAP_WRAP_STEE_OUTPUT_REMAP_OUTPUT_REMAP_1__REGION_REGION_ATTRS_REG_OFFSET           = 32'h00000000;
+localparam int unsigned SEP_REMAP_WRAP_STEE_OUTPUT_REMAP_OUTPUT_REMAP_1__REGION_REGION_ATTRS_REG_ADDR             = 32'h10A10308;
 
 
 //==============================================================================
@@ -3089,8 +3128,8 @@ localparam int unsigned STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_1__REGION_REGIO
 //==============================================================================
 
 
-localparam int unsigned STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_2__REG_MAP_BASE_ADDR                             = 32'h10A10310;
-localparam int unsigned STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_2__REG_MAP_SIZE                                  = 32'h00000008;
+localparam int unsigned SEP_REMAP_WRAP_STEE_OUTPUT_REMAP_OUTPUT_REMAP_2__REG_MAP_BASE_ADDR                        = 32'h10A10310;
+localparam int unsigned SEP_REMAP_WRAP_STEE_OUTPUT_REMAP_OUTPUT_REMAP_2__REG_MAP_SIZE                             = 32'h00000008;
 
 
 
@@ -3099,11 +3138,11 @@ localparam int unsigned STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_2__REG_MAP_SIZE
 // Register File: REGION
 //==============================================================================
 
-localparam int unsigned STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_2__REGION_REG_FILE_BASE_ADDR                     = 32'h10A10310;
-localparam int unsigned STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_2__REGION_REG_FILE_SIZE                          = 32'h00000008;
+localparam int unsigned SEP_REMAP_WRAP_STEE_OUTPUT_REMAP_OUTPUT_REMAP_2__REGION_REG_FILE_BASE_ADDR                = 32'h10A10310;
+localparam int unsigned SEP_REMAP_WRAP_STEE_OUTPUT_REMAP_OUTPUT_REMAP_2__REGION_REG_FILE_SIZE                     = 32'h00000008;
 
-localparam int unsigned STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_2__REGION_REGION_ATTRS_REG_OFFSET                = 32'h00000000;
-localparam int unsigned STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_2__REGION_REGION_ATTRS_REG_ADDR                  = 32'h10A10310;
+localparam int unsigned SEP_REMAP_WRAP_STEE_OUTPUT_REMAP_OUTPUT_REMAP_2__REGION_REGION_ATTRS_REG_OFFSET           = 32'h00000000;
+localparam int unsigned SEP_REMAP_WRAP_STEE_OUTPUT_REMAP_OUTPUT_REMAP_2__REGION_REGION_ATTRS_REG_ADDR             = 32'h10A10310;
 
 
 //==============================================================================
@@ -3111,8 +3150,8 @@ localparam int unsigned STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_2__REGION_REGIO
 //==============================================================================
 
 
-localparam int unsigned STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_3__REG_MAP_BASE_ADDR                             = 32'h10A10318;
-localparam int unsigned STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_3__REG_MAP_SIZE                                  = 32'h00000008;
+localparam int unsigned SEP_REMAP_WRAP_STEE_OUTPUT_REMAP_OUTPUT_REMAP_3__REG_MAP_BASE_ADDR                        = 32'h10A10318;
+localparam int unsigned SEP_REMAP_WRAP_STEE_OUTPUT_REMAP_OUTPUT_REMAP_3__REG_MAP_SIZE                             = 32'h00000008;
 
 
 
@@ -3121,11 +3160,11 @@ localparam int unsigned STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_3__REG_MAP_SIZE
 // Register File: REGION
 //==============================================================================
 
-localparam int unsigned STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_3__REGION_REG_FILE_BASE_ADDR                     = 32'h10A10318;
-localparam int unsigned STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_3__REGION_REG_FILE_SIZE                          = 32'h00000008;
+localparam int unsigned SEP_REMAP_WRAP_STEE_OUTPUT_REMAP_OUTPUT_REMAP_3__REGION_REG_FILE_BASE_ADDR                = 32'h10A10318;
+localparam int unsigned SEP_REMAP_WRAP_STEE_OUTPUT_REMAP_OUTPUT_REMAP_3__REGION_REG_FILE_SIZE                     = 32'h00000008;
 
-localparam int unsigned STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_3__REGION_REGION_ATTRS_REG_OFFSET                = 32'h00000000;
-localparam int unsigned STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_3__REGION_REGION_ATTRS_REG_ADDR                  = 32'h10A10318;
+localparam int unsigned SEP_REMAP_WRAP_STEE_OUTPUT_REMAP_OUTPUT_REMAP_3__REGION_REGION_ATTRS_REG_OFFSET           = 32'h00000000;
+localparam int unsigned SEP_REMAP_WRAP_STEE_OUTPUT_REMAP_OUTPUT_REMAP_3__REGION_REGION_ATTRS_REG_ADDR             = 32'h10A10318;
 
 
 //==============================================================================
@@ -3133,8 +3172,8 @@ localparam int unsigned STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_3__REGION_REGIO
 //==============================================================================
 
 
-localparam int unsigned STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_4__REG_MAP_BASE_ADDR                             = 32'h10A10320;
-localparam int unsigned STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_4__REG_MAP_SIZE                                  = 32'h00000008;
+localparam int unsigned SEP_REMAP_WRAP_STEE_OUTPUT_REMAP_OUTPUT_REMAP_4__REG_MAP_BASE_ADDR                        = 32'h10A10320;
+localparam int unsigned SEP_REMAP_WRAP_STEE_OUTPUT_REMAP_OUTPUT_REMAP_4__REG_MAP_SIZE                             = 32'h00000008;
 
 
 
@@ -3143,11 +3182,11 @@ localparam int unsigned STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_4__REG_MAP_SIZE
 // Register File: REGION
 //==============================================================================
 
-localparam int unsigned STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_4__REGION_REG_FILE_BASE_ADDR                     = 32'h10A10320;
-localparam int unsigned STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_4__REGION_REG_FILE_SIZE                          = 32'h00000008;
+localparam int unsigned SEP_REMAP_WRAP_STEE_OUTPUT_REMAP_OUTPUT_REMAP_4__REGION_REG_FILE_BASE_ADDR                = 32'h10A10320;
+localparam int unsigned SEP_REMAP_WRAP_STEE_OUTPUT_REMAP_OUTPUT_REMAP_4__REGION_REG_FILE_SIZE                     = 32'h00000008;
 
-localparam int unsigned STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_4__REGION_REGION_ATTRS_REG_OFFSET                = 32'h00000000;
-localparam int unsigned STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_4__REGION_REGION_ATTRS_REG_ADDR                  = 32'h10A10320;
+localparam int unsigned SEP_REMAP_WRAP_STEE_OUTPUT_REMAP_OUTPUT_REMAP_4__REGION_REGION_ATTRS_REG_OFFSET           = 32'h00000000;
+localparam int unsigned SEP_REMAP_WRAP_STEE_OUTPUT_REMAP_OUTPUT_REMAP_4__REGION_REGION_ATTRS_REG_ADDR             = 32'h10A10320;
 
 
 //==============================================================================
@@ -3155,8 +3194,8 @@ localparam int unsigned STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_4__REGION_REGIO
 //==============================================================================
 
 
-localparam int unsigned STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_5__REG_MAP_BASE_ADDR                             = 32'h10A10328;
-localparam int unsigned STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_5__REG_MAP_SIZE                                  = 32'h00000008;
+localparam int unsigned SEP_REMAP_WRAP_STEE_OUTPUT_REMAP_OUTPUT_REMAP_5__REG_MAP_BASE_ADDR                        = 32'h10A10328;
+localparam int unsigned SEP_REMAP_WRAP_STEE_OUTPUT_REMAP_OUTPUT_REMAP_5__REG_MAP_SIZE                             = 32'h00000008;
 
 
 
@@ -3165,11 +3204,11 @@ localparam int unsigned STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_5__REG_MAP_SIZE
 // Register File: REGION
 //==============================================================================
 
-localparam int unsigned STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_5__REGION_REG_FILE_BASE_ADDR                     = 32'h10A10328;
-localparam int unsigned STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_5__REGION_REG_FILE_SIZE                          = 32'h00000008;
+localparam int unsigned SEP_REMAP_WRAP_STEE_OUTPUT_REMAP_OUTPUT_REMAP_5__REGION_REG_FILE_BASE_ADDR                = 32'h10A10328;
+localparam int unsigned SEP_REMAP_WRAP_STEE_OUTPUT_REMAP_OUTPUT_REMAP_5__REGION_REG_FILE_SIZE                     = 32'h00000008;
 
-localparam int unsigned STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_5__REGION_REGION_ATTRS_REG_OFFSET                = 32'h00000000;
-localparam int unsigned STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_5__REGION_REGION_ATTRS_REG_ADDR                  = 32'h10A10328;
+localparam int unsigned SEP_REMAP_WRAP_STEE_OUTPUT_REMAP_OUTPUT_REMAP_5__REGION_REGION_ATTRS_REG_OFFSET           = 32'h00000000;
+localparam int unsigned SEP_REMAP_WRAP_STEE_OUTPUT_REMAP_OUTPUT_REMAP_5__REGION_REGION_ATTRS_REG_ADDR             = 32'h10A10328;
 
 
 //==============================================================================
@@ -3177,8 +3216,8 @@ localparam int unsigned STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_5__REGION_REGIO
 //==============================================================================
 
 
-localparam int unsigned STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_6__REG_MAP_BASE_ADDR                             = 32'h10A10330;
-localparam int unsigned STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_6__REG_MAP_SIZE                                  = 32'h00000008;
+localparam int unsigned SEP_REMAP_WRAP_STEE_OUTPUT_REMAP_OUTPUT_REMAP_6__REG_MAP_BASE_ADDR                        = 32'h10A10330;
+localparam int unsigned SEP_REMAP_WRAP_STEE_OUTPUT_REMAP_OUTPUT_REMAP_6__REG_MAP_SIZE                             = 32'h00000008;
 
 
 
@@ -3187,11 +3226,11 @@ localparam int unsigned STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_6__REG_MAP_SIZE
 // Register File: REGION
 //==============================================================================
 
-localparam int unsigned STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_6__REGION_REG_FILE_BASE_ADDR                     = 32'h10A10330;
-localparam int unsigned STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_6__REGION_REG_FILE_SIZE                          = 32'h00000008;
+localparam int unsigned SEP_REMAP_WRAP_STEE_OUTPUT_REMAP_OUTPUT_REMAP_6__REGION_REG_FILE_BASE_ADDR                = 32'h10A10330;
+localparam int unsigned SEP_REMAP_WRAP_STEE_OUTPUT_REMAP_OUTPUT_REMAP_6__REGION_REG_FILE_SIZE                     = 32'h00000008;
 
-localparam int unsigned STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_6__REGION_REGION_ATTRS_REG_OFFSET                = 32'h00000000;
-localparam int unsigned STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_6__REGION_REGION_ATTRS_REG_ADDR                  = 32'h10A10330;
+localparam int unsigned SEP_REMAP_WRAP_STEE_OUTPUT_REMAP_OUTPUT_REMAP_6__REGION_REGION_ATTRS_REG_OFFSET           = 32'h00000000;
+localparam int unsigned SEP_REMAP_WRAP_STEE_OUTPUT_REMAP_OUTPUT_REMAP_6__REGION_REGION_ATTRS_REG_ADDR             = 32'h10A10330;
 
 
 //==============================================================================
@@ -3199,8 +3238,8 @@ localparam int unsigned STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_6__REGION_REGIO
 //==============================================================================
 
 
-localparam int unsigned STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_7__REG_MAP_BASE_ADDR                             = 32'h10A10338;
-localparam int unsigned STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_7__REG_MAP_SIZE                                  = 32'h00000008;
+localparam int unsigned SEP_REMAP_WRAP_STEE_OUTPUT_REMAP_OUTPUT_REMAP_7__REG_MAP_BASE_ADDR                        = 32'h10A10338;
+localparam int unsigned SEP_REMAP_WRAP_STEE_OUTPUT_REMAP_OUTPUT_REMAP_7__REG_MAP_SIZE                             = 32'h00000008;
 
 
 
@@ -3209,11 +3248,11 @@ localparam int unsigned STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_7__REG_MAP_SIZE
 // Register File: REGION
 //==============================================================================
 
-localparam int unsigned STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_7__REGION_REG_FILE_BASE_ADDR                     = 32'h10A10338;
-localparam int unsigned STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_7__REGION_REG_FILE_SIZE                          = 32'h00000008;
+localparam int unsigned SEP_REMAP_WRAP_STEE_OUTPUT_REMAP_OUTPUT_REMAP_7__REGION_REG_FILE_BASE_ADDR                = 32'h10A10338;
+localparam int unsigned SEP_REMAP_WRAP_STEE_OUTPUT_REMAP_OUTPUT_REMAP_7__REGION_REG_FILE_SIZE                     = 32'h00000008;
 
-localparam int unsigned STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_7__REGION_REGION_ATTRS_REG_OFFSET                = 32'h00000000;
-localparam int unsigned STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_7__REGION_REGION_ATTRS_REG_ADDR                  = 32'h10A10338;
+localparam int unsigned SEP_REMAP_WRAP_STEE_OUTPUT_REMAP_OUTPUT_REMAP_7__REGION_REGION_ATTRS_REG_OFFSET           = 32'h00000000;
+localparam int unsigned SEP_REMAP_WRAP_STEE_OUTPUT_REMAP_OUTPUT_REMAP_7__REGION_REGION_ATTRS_REG_ADDR             = 32'h10A10338;
 
 
 //==============================================================================
@@ -3221,8 +3260,8 @@ localparam int unsigned STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_7__REGION_REGIO
 //==============================================================================
 
 
-localparam int unsigned STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_8__REG_MAP_BASE_ADDR                             = 32'h10A10340;
-localparam int unsigned STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_8__REG_MAP_SIZE                                  = 32'h00000008;
+localparam int unsigned SEP_REMAP_WRAP_STEE_OUTPUT_REMAP_OUTPUT_REMAP_8__REG_MAP_BASE_ADDR                        = 32'h10A10340;
+localparam int unsigned SEP_REMAP_WRAP_STEE_OUTPUT_REMAP_OUTPUT_REMAP_8__REG_MAP_SIZE                             = 32'h00000008;
 
 
 
@@ -3231,11 +3270,11 @@ localparam int unsigned STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_8__REG_MAP_SIZE
 // Register File: REGION
 //==============================================================================
 
-localparam int unsigned STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_8__REGION_REG_FILE_BASE_ADDR                     = 32'h10A10340;
-localparam int unsigned STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_8__REGION_REG_FILE_SIZE                          = 32'h00000008;
+localparam int unsigned SEP_REMAP_WRAP_STEE_OUTPUT_REMAP_OUTPUT_REMAP_8__REGION_REG_FILE_BASE_ADDR                = 32'h10A10340;
+localparam int unsigned SEP_REMAP_WRAP_STEE_OUTPUT_REMAP_OUTPUT_REMAP_8__REGION_REG_FILE_SIZE                     = 32'h00000008;
 
-localparam int unsigned STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_8__REGION_REGION_ATTRS_REG_OFFSET                = 32'h00000000;
-localparam int unsigned STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_8__REGION_REGION_ATTRS_REG_ADDR                  = 32'h10A10340;
+localparam int unsigned SEP_REMAP_WRAP_STEE_OUTPUT_REMAP_OUTPUT_REMAP_8__REGION_REGION_ATTRS_REG_OFFSET           = 32'h00000000;
+localparam int unsigned SEP_REMAP_WRAP_STEE_OUTPUT_REMAP_OUTPUT_REMAP_8__REGION_REGION_ATTRS_REG_ADDR             = 32'h10A10340;
 
 
 //==============================================================================
@@ -3243,8 +3282,8 @@ localparam int unsigned STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_8__REGION_REGIO
 //==============================================================================
 
 
-localparam int unsigned STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_9__REG_MAP_BASE_ADDR                             = 32'h10A10348;
-localparam int unsigned STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_9__REG_MAP_SIZE                                  = 32'h00000008;
+localparam int unsigned SEP_REMAP_WRAP_STEE_OUTPUT_REMAP_OUTPUT_REMAP_9__REG_MAP_BASE_ADDR                        = 32'h10A10348;
+localparam int unsigned SEP_REMAP_WRAP_STEE_OUTPUT_REMAP_OUTPUT_REMAP_9__REG_MAP_SIZE                             = 32'h00000008;
 
 
 
@@ -3253,11 +3292,11 @@ localparam int unsigned STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_9__REG_MAP_SIZE
 // Register File: REGION
 //==============================================================================
 
-localparam int unsigned STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_9__REGION_REG_FILE_BASE_ADDR                     = 32'h10A10348;
-localparam int unsigned STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_9__REGION_REG_FILE_SIZE                          = 32'h00000008;
+localparam int unsigned SEP_REMAP_WRAP_STEE_OUTPUT_REMAP_OUTPUT_REMAP_9__REGION_REG_FILE_BASE_ADDR                = 32'h10A10348;
+localparam int unsigned SEP_REMAP_WRAP_STEE_OUTPUT_REMAP_OUTPUT_REMAP_9__REGION_REG_FILE_SIZE                     = 32'h00000008;
 
-localparam int unsigned STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_9__REGION_REGION_ATTRS_REG_OFFSET                = 32'h00000000;
-localparam int unsigned STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_9__REGION_REGION_ATTRS_REG_ADDR                  = 32'h10A10348;
+localparam int unsigned SEP_REMAP_WRAP_STEE_OUTPUT_REMAP_OUTPUT_REMAP_9__REGION_REGION_ATTRS_REG_OFFSET           = 32'h00000000;
+localparam int unsigned SEP_REMAP_WRAP_STEE_OUTPUT_REMAP_OUTPUT_REMAP_9__REGION_REGION_ATTRS_REG_ADDR             = 32'h10A10348;
 
 
 //==============================================================================
@@ -3265,8 +3304,8 @@ localparam int unsigned STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_9__REGION_REGIO
 //==============================================================================
 
 
-localparam int unsigned STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_10__REG_MAP_BASE_ADDR                            = 32'h10A10350;
-localparam int unsigned STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_10__REG_MAP_SIZE                                 = 32'h00000008;
+localparam int unsigned SEP_REMAP_WRAP_STEE_OUTPUT_REMAP_OUTPUT_REMAP_10__REG_MAP_BASE_ADDR                       = 32'h10A10350;
+localparam int unsigned SEP_REMAP_WRAP_STEE_OUTPUT_REMAP_OUTPUT_REMAP_10__REG_MAP_SIZE                            = 32'h00000008;
 
 
 
@@ -3275,11 +3314,11 @@ localparam int unsigned STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_10__REG_MAP_SIZ
 // Register File: REGION
 //==============================================================================
 
-localparam int unsigned STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_10__REGION_REG_FILE_BASE_ADDR                    = 32'h10A10350;
-localparam int unsigned STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_10__REGION_REG_FILE_SIZE                         = 32'h00000008;
+localparam int unsigned SEP_REMAP_WRAP_STEE_OUTPUT_REMAP_OUTPUT_REMAP_10__REGION_REG_FILE_BASE_ADDR               = 32'h10A10350;
+localparam int unsigned SEP_REMAP_WRAP_STEE_OUTPUT_REMAP_OUTPUT_REMAP_10__REGION_REG_FILE_SIZE                    = 32'h00000008;
 
-localparam int unsigned STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_10__REGION_REGION_ATTRS_REG_OFFSET               = 32'h00000000;
-localparam int unsigned STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_10__REGION_REGION_ATTRS_REG_ADDR                 = 32'h10A10350;
+localparam int unsigned SEP_REMAP_WRAP_STEE_OUTPUT_REMAP_OUTPUT_REMAP_10__REGION_REGION_ATTRS_REG_OFFSET          = 32'h00000000;
+localparam int unsigned SEP_REMAP_WRAP_STEE_OUTPUT_REMAP_OUTPUT_REMAP_10__REGION_REGION_ATTRS_REG_ADDR            = 32'h10A10350;
 
 
 //==============================================================================
@@ -3287,8 +3326,8 @@ localparam int unsigned STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_10__REGION_REGI
 //==============================================================================
 
 
-localparam int unsigned STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_11__REG_MAP_BASE_ADDR                            = 32'h10A10358;
-localparam int unsigned STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_11__REG_MAP_SIZE                                 = 32'h00000008;
+localparam int unsigned SEP_REMAP_WRAP_STEE_OUTPUT_REMAP_OUTPUT_REMAP_11__REG_MAP_BASE_ADDR                       = 32'h10A10358;
+localparam int unsigned SEP_REMAP_WRAP_STEE_OUTPUT_REMAP_OUTPUT_REMAP_11__REG_MAP_SIZE                            = 32'h00000008;
 
 
 
@@ -3297,11 +3336,11 @@ localparam int unsigned STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_11__REG_MAP_SIZ
 // Register File: REGION
 //==============================================================================
 
-localparam int unsigned STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_11__REGION_REG_FILE_BASE_ADDR                    = 32'h10A10358;
-localparam int unsigned STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_11__REGION_REG_FILE_SIZE                         = 32'h00000008;
+localparam int unsigned SEP_REMAP_WRAP_STEE_OUTPUT_REMAP_OUTPUT_REMAP_11__REGION_REG_FILE_BASE_ADDR               = 32'h10A10358;
+localparam int unsigned SEP_REMAP_WRAP_STEE_OUTPUT_REMAP_OUTPUT_REMAP_11__REGION_REG_FILE_SIZE                    = 32'h00000008;
 
-localparam int unsigned STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_11__REGION_REGION_ATTRS_REG_OFFSET               = 32'h00000000;
-localparam int unsigned STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_11__REGION_REGION_ATTRS_REG_ADDR                 = 32'h10A10358;
+localparam int unsigned SEP_REMAP_WRAP_STEE_OUTPUT_REMAP_OUTPUT_REMAP_11__REGION_REGION_ATTRS_REG_OFFSET          = 32'h00000000;
+localparam int unsigned SEP_REMAP_WRAP_STEE_OUTPUT_REMAP_OUTPUT_REMAP_11__REGION_REGION_ATTRS_REG_ADDR            = 32'h10A10358;
 
 
 //==============================================================================
@@ -3309,8 +3348,8 @@ localparam int unsigned STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_11__REGION_REGI
 //==============================================================================
 
 
-localparam int unsigned STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_12__REG_MAP_BASE_ADDR                            = 32'h10A10360;
-localparam int unsigned STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_12__REG_MAP_SIZE                                 = 32'h00000008;
+localparam int unsigned SEP_REMAP_WRAP_STEE_OUTPUT_REMAP_OUTPUT_REMAP_12__REG_MAP_BASE_ADDR                       = 32'h10A10360;
+localparam int unsigned SEP_REMAP_WRAP_STEE_OUTPUT_REMAP_OUTPUT_REMAP_12__REG_MAP_SIZE                            = 32'h00000008;
 
 
 
@@ -3319,11 +3358,11 @@ localparam int unsigned STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_12__REG_MAP_SIZ
 // Register File: REGION
 //==============================================================================
 
-localparam int unsigned STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_12__REGION_REG_FILE_BASE_ADDR                    = 32'h10A10360;
-localparam int unsigned STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_12__REGION_REG_FILE_SIZE                         = 32'h00000008;
+localparam int unsigned SEP_REMAP_WRAP_STEE_OUTPUT_REMAP_OUTPUT_REMAP_12__REGION_REG_FILE_BASE_ADDR               = 32'h10A10360;
+localparam int unsigned SEP_REMAP_WRAP_STEE_OUTPUT_REMAP_OUTPUT_REMAP_12__REGION_REG_FILE_SIZE                    = 32'h00000008;
 
-localparam int unsigned STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_12__REGION_REGION_ATTRS_REG_OFFSET               = 32'h00000000;
-localparam int unsigned STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_12__REGION_REGION_ATTRS_REG_ADDR                 = 32'h10A10360;
+localparam int unsigned SEP_REMAP_WRAP_STEE_OUTPUT_REMAP_OUTPUT_REMAP_12__REGION_REGION_ATTRS_REG_OFFSET          = 32'h00000000;
+localparam int unsigned SEP_REMAP_WRAP_STEE_OUTPUT_REMAP_OUTPUT_REMAP_12__REGION_REGION_ATTRS_REG_ADDR            = 32'h10A10360;
 
 
 //==============================================================================
@@ -3331,8 +3370,8 @@ localparam int unsigned STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_12__REGION_REGI
 //==============================================================================
 
 
-localparam int unsigned STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_13__REG_MAP_BASE_ADDR                            = 32'h10A10368;
-localparam int unsigned STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_13__REG_MAP_SIZE                                 = 32'h00000008;
+localparam int unsigned SEP_REMAP_WRAP_STEE_OUTPUT_REMAP_OUTPUT_REMAP_13__REG_MAP_BASE_ADDR                       = 32'h10A10368;
+localparam int unsigned SEP_REMAP_WRAP_STEE_OUTPUT_REMAP_OUTPUT_REMAP_13__REG_MAP_SIZE                            = 32'h00000008;
 
 
 
@@ -3341,11 +3380,11 @@ localparam int unsigned STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_13__REG_MAP_SIZ
 // Register File: REGION
 //==============================================================================
 
-localparam int unsigned STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_13__REGION_REG_FILE_BASE_ADDR                    = 32'h10A10368;
-localparam int unsigned STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_13__REGION_REG_FILE_SIZE                         = 32'h00000008;
+localparam int unsigned SEP_REMAP_WRAP_STEE_OUTPUT_REMAP_OUTPUT_REMAP_13__REGION_REG_FILE_BASE_ADDR               = 32'h10A10368;
+localparam int unsigned SEP_REMAP_WRAP_STEE_OUTPUT_REMAP_OUTPUT_REMAP_13__REGION_REG_FILE_SIZE                    = 32'h00000008;
 
-localparam int unsigned STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_13__REGION_REGION_ATTRS_REG_OFFSET               = 32'h00000000;
-localparam int unsigned STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_13__REGION_REGION_ATTRS_REG_ADDR                 = 32'h10A10368;
+localparam int unsigned SEP_REMAP_WRAP_STEE_OUTPUT_REMAP_OUTPUT_REMAP_13__REGION_REGION_ATTRS_REG_OFFSET          = 32'h00000000;
+localparam int unsigned SEP_REMAP_WRAP_STEE_OUTPUT_REMAP_OUTPUT_REMAP_13__REGION_REGION_ATTRS_REG_ADDR            = 32'h10A10368;
 
 
 //==============================================================================
@@ -3353,8 +3392,8 @@ localparam int unsigned STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_13__REGION_REGI
 //==============================================================================
 
 
-localparam int unsigned STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_14__REG_MAP_BASE_ADDR                            = 32'h10A10370;
-localparam int unsigned STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_14__REG_MAP_SIZE                                 = 32'h00000008;
+localparam int unsigned SEP_REMAP_WRAP_STEE_OUTPUT_REMAP_OUTPUT_REMAP_14__REG_MAP_BASE_ADDR                       = 32'h10A10370;
+localparam int unsigned SEP_REMAP_WRAP_STEE_OUTPUT_REMAP_OUTPUT_REMAP_14__REG_MAP_SIZE                            = 32'h00000008;
 
 
 
@@ -3363,11 +3402,11 @@ localparam int unsigned STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_14__REG_MAP_SIZ
 // Register File: REGION
 //==============================================================================
 
-localparam int unsigned STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_14__REGION_REG_FILE_BASE_ADDR                    = 32'h10A10370;
-localparam int unsigned STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_14__REGION_REG_FILE_SIZE                         = 32'h00000008;
+localparam int unsigned SEP_REMAP_WRAP_STEE_OUTPUT_REMAP_OUTPUT_REMAP_14__REGION_REG_FILE_BASE_ADDR               = 32'h10A10370;
+localparam int unsigned SEP_REMAP_WRAP_STEE_OUTPUT_REMAP_OUTPUT_REMAP_14__REGION_REG_FILE_SIZE                    = 32'h00000008;
 
-localparam int unsigned STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_14__REGION_REGION_ATTRS_REG_OFFSET               = 32'h00000000;
-localparam int unsigned STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_14__REGION_REGION_ATTRS_REG_ADDR                 = 32'h10A10370;
+localparam int unsigned SEP_REMAP_WRAP_STEE_OUTPUT_REMAP_OUTPUT_REMAP_14__REGION_REGION_ATTRS_REG_OFFSET          = 32'h00000000;
+localparam int unsigned SEP_REMAP_WRAP_STEE_OUTPUT_REMAP_OUTPUT_REMAP_14__REGION_REGION_ATTRS_REG_ADDR            = 32'h10A10370;
 
 
 //==============================================================================
@@ -3375,8 +3414,8 @@ localparam int unsigned STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_14__REGION_REGI
 //==============================================================================
 
 
-localparam int unsigned STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_15__REG_MAP_BASE_ADDR                            = 32'h10A10378;
-localparam int unsigned STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_15__REG_MAP_SIZE                                 = 32'h00000008;
+localparam int unsigned SEP_REMAP_WRAP_STEE_OUTPUT_REMAP_OUTPUT_REMAP_15__REG_MAP_BASE_ADDR                       = 32'h10A10378;
+localparam int unsigned SEP_REMAP_WRAP_STEE_OUTPUT_REMAP_OUTPUT_REMAP_15__REG_MAP_SIZE                            = 32'h00000008;
 
 
 
@@ -3385,11 +3424,11 @@ localparam int unsigned STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_15__REG_MAP_SIZ
 // Register File: REGION
 //==============================================================================
 
-localparam int unsigned STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_15__REGION_REG_FILE_BASE_ADDR                    = 32'h10A10378;
-localparam int unsigned STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_15__REGION_REG_FILE_SIZE                         = 32'h00000008;
+localparam int unsigned SEP_REMAP_WRAP_STEE_OUTPUT_REMAP_OUTPUT_REMAP_15__REGION_REG_FILE_BASE_ADDR               = 32'h10A10378;
+localparam int unsigned SEP_REMAP_WRAP_STEE_OUTPUT_REMAP_OUTPUT_REMAP_15__REGION_REG_FILE_SIZE                    = 32'h00000008;
 
-localparam int unsigned STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_15__REGION_REGION_ATTRS_REG_OFFSET               = 32'h00000000;
-localparam int unsigned STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_15__REGION_REGION_ATTRS_REG_ADDR                 = 32'h10A10378;
+localparam int unsigned SEP_REMAP_WRAP_STEE_OUTPUT_REMAP_OUTPUT_REMAP_15__REGION_REGION_ATTRS_REG_OFFSET          = 32'h00000000;
+localparam int unsigned SEP_REMAP_WRAP_STEE_OUTPUT_REMAP_OUTPUT_REMAP_15__REGION_REGION_ATTRS_REG_ADDR            = 32'h10A10378;
 
 
 //==============================================================================
@@ -6611,6 +6650,24 @@ localparam longint unsigned KMAC_KEY_SHARE1_REG_DEFAULT                         
 localparam longint unsigned KMAC_KEY_LEN_REG_DEFAULT                                                              = 32'h00000000;
 localparam longint unsigned KMAC_PREFIX_REG_DEFAULT                                                               = 32'h00000000;
 localparam longint unsigned KMAC_ERR_CODE_REG_DEFAULT                                                             = 32'h00000000;
+localparam longint unsigned EDN_INTR_STATE_REG_DEFAULT                                                            = 32'h00000000;
+localparam longint unsigned EDN_INTR_ENABLE_REG_DEFAULT                                                           = 32'h00000000;
+localparam longint unsigned EDN_INTR_TEST_REG_DEFAULT                                                             = 32'h00000000;
+localparam longint unsigned EDN_ALERT_TEST_REG_DEFAULT                                                            = 32'h00000000;
+localparam longint unsigned EDN_REGWEN_REG_DEFAULT                                                                = 32'h00000001;
+localparam longint unsigned EDN_CTRL_REG_DEFAULT                                                                  = 32'h00009999;
+localparam longint unsigned EDN_BOOT_INS_CMD_REG_DEFAULT                                                          = 32'h00000901;
+localparam longint unsigned EDN_BOOT_GEN_CMD_REG_DEFAULT                                                          = 32'h00FFF003;
+localparam longint unsigned EDN_SW_CMD_REQ_REG_DEFAULT                                                            = 32'h00000000;
+localparam longint unsigned EDN_SW_CMD_STS_REG_DEFAULT                                                            = 32'h00000000;
+localparam longint unsigned EDN_HW_CMD_STS_REG_DEFAULT                                                            = 32'h00000000;
+localparam longint unsigned EDN_RESEED_CMD_REG_DEFAULT                                                            = 32'h00000000;
+localparam longint unsigned EDN_GENERATE_CMD_REG_DEFAULT                                                          = 32'h00000000;
+localparam longint unsigned EDN_MAX_NUM_REQS_BETWEEN_RESEEDS_REG_DEFAULT                                          = 32'h00000000;
+localparam longint unsigned EDN_RECOV_ALERT_STS_REG_DEFAULT                                                       = 32'h00000000;
+localparam longint unsigned EDN_ERR_CODE_REG_DEFAULT                                                              = 32'h00000000;
+localparam longint unsigned EDN_ERR_CODE_TEST_REG_DEFAULT                                                         = 32'h00000000;
+localparam longint unsigned EDN_MAIN_SM_STATE_REG_DEFAULT                                                         = 32'h000000C1;
 localparam longint unsigned CSRNG_INTR_STATE_REG_DEFAULT                                                          = 32'h00000000;
 localparam longint unsigned CSRNG_INTR_ENABLE_REG_DEFAULT                                                         = 32'h00000000;
 localparam longint unsigned CSRNG_INTR_TEST_REG_DEFAULT                                                           = 32'h00000000;
@@ -6635,24 +6692,6 @@ localparam longint unsigned CSRNG_RECOV_ALERT_STS_REG_DEFAULT                   
 localparam longint unsigned CSRNG_ERR_CODE_REG_DEFAULT                                                            = 32'h00000000;
 localparam longint unsigned CSRNG_ERR_CODE_TEST_REG_DEFAULT                                                       = 32'h00000000;
 localparam longint unsigned CSRNG_MAIN_SM_STATE_REG_DEFAULT                                                       = 32'h00000037;
-localparam longint unsigned EDN_INTR_STATE_REG_DEFAULT                                                            = 32'h00000000;
-localparam longint unsigned EDN_INTR_ENABLE_REG_DEFAULT                                                           = 32'h00000000;
-localparam longint unsigned EDN_INTR_TEST_REG_DEFAULT                                                             = 32'h00000000;
-localparam longint unsigned EDN_ALERT_TEST_REG_DEFAULT                                                            = 32'h00000000;
-localparam longint unsigned EDN_REGWEN_REG_DEFAULT                                                                = 32'h00000001;
-localparam longint unsigned EDN_CTRL_REG_DEFAULT                                                                  = 32'h00009999;
-localparam longint unsigned EDN_BOOT_INS_CMD_REG_DEFAULT                                                          = 32'h00000901;
-localparam longint unsigned EDN_BOOT_GEN_CMD_REG_DEFAULT                                                          = 32'h00FFF003;
-localparam longint unsigned EDN_SW_CMD_REQ_REG_DEFAULT                                                            = 32'h00000000;
-localparam longint unsigned EDN_SW_CMD_STS_REG_DEFAULT                                                            = 32'h00000000;
-localparam longint unsigned EDN_HW_CMD_STS_REG_DEFAULT                                                            = 32'h00000000;
-localparam longint unsigned EDN_RESEED_CMD_REG_DEFAULT                                                            = 32'h00000000;
-localparam longint unsigned EDN_GENERATE_CMD_REG_DEFAULT                                                          = 32'h00000000;
-localparam longint unsigned EDN_MAX_NUM_REQS_BETWEEN_RESEEDS_REG_DEFAULT                                          = 32'h00000000;
-localparam longint unsigned EDN_RECOV_ALERT_STS_REG_DEFAULT                                                       = 32'h00000000;
-localparam longint unsigned EDN_ERR_CODE_REG_DEFAULT                                                              = 32'h00000000;
-localparam longint unsigned EDN_ERR_CODE_TEST_REG_DEFAULT                                                         = 32'h00000000;
-localparam longint unsigned EDN_MAIN_SM_STATE_REG_DEFAULT                                                         = 32'h000000C1;
 localparam longint unsigned ENTROPY_SOURCE_COMPONENT_ID_REG_DEFAULT                                               = 32'h01000001;
 localparam longint unsigned ENTROPY_SOURCE_CTRL_REG_DEFAULT                                                       = 32'h10000002;
 localparam longint unsigned ENTROPY_SOURCE_DEBUG_CTRL_REG_DEFAULT                                                 = 32'h00000000;
@@ -6731,18 +6770,6 @@ localparam longint unsigned KM_MAILBOX_SEP_STATUS_REG_REG_DEFAULT               
 localparam longint unsigned KM_MAILBOX_SEP_IRQ_STATUS_REG_REG_DEFAULT                                             = 32'h00000000;
 localparam longint unsigned KM_MAILBOX_SEP_IRQ_ENABLE_REG_REG_DEFAULT                                             = 32'h00000000;
 localparam longint unsigned KM_MAILBOX_SEP_CTRL_REG_REG_DEFAULT                                                   = 32'h00000000;
-localparam longint unsigned SEP_EFUSE_MAP_LOCKS_REG_DEFAULT                                                       = 64'h0000000000000000;
-localparam longint unsigned SEP_EFUSE_MAP_LOCKS_SPARE_REG_DEFAULT                                                 = 32'h00000000;
-localparam longint unsigned SEP_EFUSE_MAP_LC_STATE_REG_DEFAULT                                                    = 32'h0000000F;
-localparam longint unsigned SEP_EFUSE_MAP_SBOOT_DIS_REG_DEFAULT                                                   = 32'h00000000;
-localparam longint unsigned SEP_EFUSE_MAP_TRANSIENT_RMA_EN_REG_DEFAULT                                            = 32'h00000000;
-localparam longint unsigned SEP_EFUSE_MAP_LC_DISABLE_REG_DEFAULT                                                  = 64'h0000000000000000;
-localparam longint unsigned SEP_EFUSE_MAP_CHIPLET_PUBK_REVOKE_REG_DEFAULT                                         = 32'h00000000;
-localparam longint unsigned SEP_EFUSE_MAP_STATUS_RPT_REG_DEFAULT                                                  = 32'h00000000;
-localparam longint unsigned SEP_EFUSE_MAP_ROM_CTL_REG_DEFAULT                                                     = 32'h00000000;
-localparam longint unsigned SEP_EFUSE_MAP_SYSCLK_FREQ_MHZ_REG_DEFAULT                                             = 32'h00000000;
-localparam longint unsigned SEP_EFUSE_MAP_REQUIRED_SIGNERS_REG_DEFAULT                                            = 32'h00000000;
-localparam longint unsigned SEP_EFUSE_MAP_REQUIRED_ALGS_REG_DEFAULT                                               = 32'h00000000;
 localparam longint unsigned EFUSE_INTERFACE_CTRL_EFUSE_INTERFACE_CTRL_STATUS_REG_DEFAULT                          = 32'h00000000;
 localparam longint unsigned EFUSE_INTERFACE_CTRL_EFUSE_PROGRAM_CTRL_REG_DEFAULT                                   = 32'h00000000;
 localparam longint unsigned EFUSE_INTERFACE_CTRL_EFUSE_READ_CTRL_REG_DEFAULT                                      = 32'h00000000;
@@ -6757,6 +6784,21 @@ localparam longint unsigned EFUSE_MMR_SEC_DISABLE_TOKEN_I_REG_DEFAULT           
 localparam longint unsigned EFUSE_MMR_TOKEN_EOP_REG_DEFAULT                                                       = 32'h00000000;
 localparam longint unsigned EFUSE_MMR_TOKEN_MATCH_REG_DEFAULT                                                     = 32'h00000000;
 localparam longint unsigned EFUSE_MMR_TOKEN_MATCH_FAULT_REG_DEFAULT                                               = 32'h00000000;
+localparam longint unsigned SEP_EFUSE_MAP_LOCKS_REG_DEFAULT                                                       = 64'h0000000000000000;
+localparam longint unsigned SEP_EFUSE_MAP_LOCKS_SPARE_REG_DEFAULT                                                 = 32'h00000000;
+localparam longint unsigned SEP_EFUSE_MAP_LC_STATE_REG_DEFAULT                                                    = 32'h0000000F;
+localparam longint unsigned SEP_EFUSE_MAP_SBOOT_DIS_REG_DEFAULT                                                   = 32'h00000000;
+localparam longint unsigned SEP_EFUSE_MAP_TRANSIENT_RMA_EN_REG_DEFAULT                                            = 32'h00000000;
+localparam longint unsigned SEP_EFUSE_MAP_LC_DISABLE_REG_DEFAULT                                                  = 64'h0000000000000000;
+localparam longint unsigned SEP_EFUSE_MAP_PUBK_REVOKE_REG_DEFAULT                                                 = 32'h00000000;
+localparam longint unsigned SEP_EFUSE_MAP_STATUS_RPT_REG_DEFAULT                                                  = 32'h00000000;
+localparam longint unsigned SEP_EFUSE_MAP_ROM_CTL_REG_DEFAULT                                                     = 32'h00000000;
+localparam longint unsigned SEP_EFUSE_MAP_SYSCLK_FREQ_MHZ_REG_DEFAULT                                             = 32'h00000000;
+localparam longint unsigned SEP_EFUSE_MAP_REQUIRED_SIGNERS_REG_DEFAULT                                            = 64'h0000000000000000;
+localparam longint unsigned SEP_EFUSE_MAP_REQUIRED_ALGS_REG_DEFAULT                                               = 64'h0000000000000000;
+localparam longint unsigned SEP_EFUSE_MAP_SIGNATURE_REVOKE_REG_DEFAULT                                            = 64'h0000000000000000;
+localparam longint unsigned SEP_EFUSE_MAP_SPARE_64_BITS_REG_DEFAULT                                               = 64'h0000000000000000;
+localparam longint unsigned SEP_EFUSE_MAP_VERIFIER_VERSION_REG_DEFAULT                                            = 64'h0000000000000000;
 localparam longint unsigned ABR_REG_MLDSA_NAME_REG_DEFAULT                                                        = 32'h00000000;
 localparam longint unsigned ABR_REG_MLDSA_VERSION_REG_DEFAULT                                                     = 32'h00000000;
 localparam longint unsigned ABR_REG_MLDSA_CTRL_REG_DEFAULT                                                        = 32'h00000000;
@@ -7532,6 +7574,138 @@ localparam int unsigned KMAC_PREFIX_PREFIX_0_SHIFT                              
 localparam int unsigned KMAC_ERR_CODE_ERR_CODE_MASK                                                               = 32'hFFFFFFFF;
 localparam int unsigned KMAC_ERR_CODE_ERR_CODE_SHIFT                                                              = 0;
 
+localparam int unsigned EDN_INTR_STATE_EDN_CMD_REQ_DONE_MASK                                                      = 32'h1;
+localparam int unsigned EDN_INTR_STATE_EDN_CMD_REQ_DONE_SHIFT                                                     = 0;
+
+localparam int unsigned EDN_INTR_STATE_EDN_FATAL_ERR_MASK                                                         = 32'h2;
+localparam int unsigned EDN_INTR_STATE_EDN_FATAL_ERR_SHIFT                                                        = 1;
+
+localparam int unsigned EDN_INTR_ENABLE_EDN_CMD_REQ_DONE_MASK                                                     = 32'h1;
+localparam int unsigned EDN_INTR_ENABLE_EDN_CMD_REQ_DONE_SHIFT                                                    = 0;
+
+localparam int unsigned EDN_INTR_ENABLE_EDN_FATAL_ERR_MASK                                                        = 32'h2;
+localparam int unsigned EDN_INTR_ENABLE_EDN_FATAL_ERR_SHIFT                                                       = 1;
+
+localparam int unsigned EDN_INTR_TEST_EDN_CMD_REQ_DONE_MASK                                                       = 32'h1;
+localparam int unsigned EDN_INTR_TEST_EDN_CMD_REQ_DONE_SHIFT                                                      = 0;
+
+localparam int unsigned EDN_INTR_TEST_EDN_FATAL_ERR_MASK                                                          = 32'h2;
+localparam int unsigned EDN_INTR_TEST_EDN_FATAL_ERR_SHIFT                                                         = 1;
+
+localparam int unsigned EDN_ALERT_TEST_RECOV_ALERT_MASK                                                           = 32'h1;
+localparam int unsigned EDN_ALERT_TEST_RECOV_ALERT_SHIFT                                                          = 0;
+
+localparam int unsigned EDN_ALERT_TEST_FATAL_ALERT_MASK                                                           = 32'h2;
+localparam int unsigned EDN_ALERT_TEST_FATAL_ALERT_SHIFT                                                          = 1;
+
+localparam int unsigned EDN_REGWEN_REGWEN_MASK                                                                    = 32'h1;
+localparam int unsigned EDN_REGWEN_REGWEN_SHIFT                                                                   = 0;
+
+localparam int unsigned EDN_CTRL_EDN_ENABLE_MASK                                                                  = 32'hF;
+localparam int unsigned EDN_CTRL_EDN_ENABLE_SHIFT                                                                 = 0;
+
+localparam int unsigned EDN_CTRL_BOOT_REQ_MODE_MASK                                                               = 32'hF0;
+localparam int unsigned EDN_CTRL_BOOT_REQ_MODE_SHIFT                                                              = 4;
+
+localparam int unsigned EDN_CTRL_AUTO_REQ_MODE_MASK                                                               = 32'hF00;
+localparam int unsigned EDN_CTRL_AUTO_REQ_MODE_SHIFT                                                              = 8;
+
+localparam int unsigned EDN_CTRL_CMD_FIFO_RST_MASK                                                                = 32'hF000;
+localparam int unsigned EDN_CTRL_CMD_FIFO_RST_SHIFT                                                               = 12;
+
+localparam int unsigned EDN_BOOT_INS_CMD_BOOT_INS_CMD_MASK                                                        = 32'hFFFFFFFF;
+localparam int unsigned EDN_BOOT_INS_CMD_BOOT_INS_CMD_SHIFT                                                       = 0;
+
+localparam int unsigned EDN_BOOT_GEN_CMD_BOOT_GEN_CMD_MASK                                                        = 32'hFFFFFFFF;
+localparam int unsigned EDN_BOOT_GEN_CMD_BOOT_GEN_CMD_SHIFT                                                       = 0;
+
+localparam int unsigned EDN_SW_CMD_REQ_SW_CMD_REQ_MASK                                                            = 32'hFFFFFFFF;
+localparam int unsigned EDN_SW_CMD_REQ_SW_CMD_REQ_SHIFT                                                           = 0;
+
+localparam int unsigned EDN_SW_CMD_STS_CMD_REG_RDY_MASK                                                           = 32'h1;
+localparam int unsigned EDN_SW_CMD_STS_CMD_REG_RDY_SHIFT                                                          = 0;
+
+localparam int unsigned EDN_SW_CMD_STS_CMD_RDY_MASK                                                               = 32'h2;
+localparam int unsigned EDN_SW_CMD_STS_CMD_RDY_SHIFT                                                              = 1;
+
+localparam int unsigned EDN_SW_CMD_STS_CMD_ACK_MASK                                                               = 32'h4;
+localparam int unsigned EDN_SW_CMD_STS_CMD_ACK_SHIFT                                                              = 2;
+
+localparam int unsigned EDN_SW_CMD_STS_CMD_STS_MASK                                                               = 32'h38;
+localparam int unsigned EDN_SW_CMD_STS_CMD_STS_SHIFT                                                              = 3;
+
+localparam int unsigned EDN_HW_CMD_STS_BOOT_MODE_MASK                                                             = 32'h1;
+localparam int unsigned EDN_HW_CMD_STS_BOOT_MODE_SHIFT                                                            = 0;
+
+localparam int unsigned EDN_HW_CMD_STS_AUTO_MODE_MASK                                                             = 32'h2;
+localparam int unsigned EDN_HW_CMD_STS_AUTO_MODE_SHIFT                                                            = 1;
+
+localparam int unsigned EDN_HW_CMD_STS_CMD_TYPE_MASK                                                              = 32'h3C;
+localparam int unsigned EDN_HW_CMD_STS_CMD_TYPE_SHIFT                                                             = 2;
+
+localparam int unsigned EDN_HW_CMD_STS_CMD_ACK_MASK                                                               = 32'h40;
+localparam int unsigned EDN_HW_CMD_STS_CMD_ACK_SHIFT                                                              = 6;
+
+localparam int unsigned EDN_HW_CMD_STS_CMD_STS_MASK                                                               = 32'h380;
+localparam int unsigned EDN_HW_CMD_STS_CMD_STS_SHIFT                                                              = 7;
+
+localparam int unsigned EDN_RESEED_CMD_RESEED_CMD_MASK                                                            = 32'hFFFFFFFF;
+localparam int unsigned EDN_RESEED_CMD_RESEED_CMD_SHIFT                                                           = 0;
+
+localparam int unsigned EDN_GENERATE_CMD_GENERATE_CMD_MASK                                                        = 32'hFFFFFFFF;
+localparam int unsigned EDN_GENERATE_CMD_GENERATE_CMD_SHIFT                                                       = 0;
+
+localparam int unsigned EDN_MAX_NUM_REQS_BETWEEN_RESEEDS_MAX_NUM_REQS_BETWEEN_RESEEDS_MASK                        = 32'hFFFFFFFF;
+localparam int unsigned EDN_MAX_NUM_REQS_BETWEEN_RESEEDS_MAX_NUM_REQS_BETWEEN_RESEEDS_SHIFT                       = 0;
+
+localparam int unsigned EDN_RECOV_ALERT_STS_EDN_ENABLE_FIELD_ALERT_MASK                                           = 32'h1;
+localparam int unsigned EDN_RECOV_ALERT_STS_EDN_ENABLE_FIELD_ALERT_SHIFT                                          = 0;
+
+localparam int unsigned EDN_RECOV_ALERT_STS_BOOT_REQ_MODE_FIELD_ALERT_MASK                                        = 32'h2;
+localparam int unsigned EDN_RECOV_ALERT_STS_BOOT_REQ_MODE_FIELD_ALERT_SHIFT                                       = 1;
+
+localparam int unsigned EDN_RECOV_ALERT_STS_AUTO_REQ_MODE_FIELD_ALERT_MASK                                        = 32'h4;
+localparam int unsigned EDN_RECOV_ALERT_STS_AUTO_REQ_MODE_FIELD_ALERT_SHIFT                                       = 2;
+
+localparam int unsigned EDN_RECOV_ALERT_STS_CMD_FIFO_RST_FIELD_ALERT_MASK                                         = 32'h8;
+localparam int unsigned EDN_RECOV_ALERT_STS_CMD_FIFO_RST_FIELD_ALERT_SHIFT                                        = 3;
+
+localparam int unsigned EDN_RECOV_ALERT_STS_EDN_BUS_CMP_ALERT_MASK                                                = 32'h1000;
+localparam int unsigned EDN_RECOV_ALERT_STS_EDN_BUS_CMP_ALERT_SHIFT                                               = 12;
+
+localparam int unsigned EDN_RECOV_ALERT_STS_CSRNG_ACK_ERR_MASK                                                    = 32'h2000;
+localparam int unsigned EDN_RECOV_ALERT_STS_CSRNG_ACK_ERR_SHIFT                                                   = 13;
+
+localparam int unsigned EDN_ERR_CODE_SFIFO_RESCMD_ERR_MASK                                                        = 32'h1;
+localparam int unsigned EDN_ERR_CODE_SFIFO_RESCMD_ERR_SHIFT                                                       = 0;
+
+localparam int unsigned EDN_ERR_CODE_SFIFO_GENCMD_ERR_MASK                                                        = 32'h2;
+localparam int unsigned EDN_ERR_CODE_SFIFO_GENCMD_ERR_SHIFT                                                       = 1;
+
+localparam int unsigned EDN_ERR_CODE_EDN_ACK_SM_ERR_MASK                                                          = 32'h100000;
+localparam int unsigned EDN_ERR_CODE_EDN_ACK_SM_ERR_SHIFT                                                         = 20;
+
+localparam int unsigned EDN_ERR_CODE_EDN_MAIN_SM_ERR_MASK                                                         = 32'h200000;
+localparam int unsigned EDN_ERR_CODE_EDN_MAIN_SM_ERR_SHIFT                                                        = 21;
+
+localparam int unsigned EDN_ERR_CODE_EDN_CNTR_ERR_MASK                                                            = 32'h400000;
+localparam int unsigned EDN_ERR_CODE_EDN_CNTR_ERR_SHIFT                                                           = 22;
+
+localparam int unsigned EDN_ERR_CODE_FIFO_WRITE_ERR_MASK                                                          = 32'h10000000;
+localparam int unsigned EDN_ERR_CODE_FIFO_WRITE_ERR_SHIFT                                                         = 28;
+
+localparam int unsigned EDN_ERR_CODE_FIFO_READ_ERR_MASK                                                           = 32'h20000000;
+localparam int unsigned EDN_ERR_CODE_FIFO_READ_ERR_SHIFT                                                          = 29;
+
+localparam int unsigned EDN_ERR_CODE_FIFO_STATE_ERR_MASK                                                          = 32'h40000000;
+localparam int unsigned EDN_ERR_CODE_FIFO_STATE_ERR_SHIFT                                                         = 30;
+
+localparam int unsigned EDN_ERR_CODE_TEST_ERR_CODE_TEST_MASK                                                      = 32'h1F;
+localparam int unsigned EDN_ERR_CODE_TEST_ERR_CODE_TEST_SHIFT                                                     = 0;
+
+localparam int unsigned EDN_MAIN_SM_STATE_MAIN_SM_STATE_MASK                                                      = 32'h1FF;
+localparam int unsigned EDN_MAIN_SM_STATE_MAIN_SM_STATE_SHIFT                                                     = 0;
+
 localparam int unsigned CSRNG_INTR_STATE_CS_CMD_REQ_DONE_MASK                                                     = 32'h1;
 localparam int unsigned CSRNG_INTR_STATE_CS_CMD_REQ_DONE_SHIFT                                                    = 0;
 
@@ -7702,138 +7876,6 @@ localparam int unsigned CSRNG_ERR_CODE_TEST_ERR_CODE_TEST_SHIFT                 
 
 localparam int unsigned CSRNG_MAIN_SM_STATE_MAIN_SM_STATE_MASK                                                    = 32'h3F;
 localparam int unsigned CSRNG_MAIN_SM_STATE_MAIN_SM_STATE_SHIFT                                                   = 0;
-
-localparam int unsigned EDN_INTR_STATE_EDN_CMD_REQ_DONE_MASK                                                      = 32'h1;
-localparam int unsigned EDN_INTR_STATE_EDN_CMD_REQ_DONE_SHIFT                                                     = 0;
-
-localparam int unsigned EDN_INTR_STATE_EDN_FATAL_ERR_MASK                                                         = 32'h2;
-localparam int unsigned EDN_INTR_STATE_EDN_FATAL_ERR_SHIFT                                                        = 1;
-
-localparam int unsigned EDN_INTR_ENABLE_EDN_CMD_REQ_DONE_MASK                                                     = 32'h1;
-localparam int unsigned EDN_INTR_ENABLE_EDN_CMD_REQ_DONE_SHIFT                                                    = 0;
-
-localparam int unsigned EDN_INTR_ENABLE_EDN_FATAL_ERR_MASK                                                        = 32'h2;
-localparam int unsigned EDN_INTR_ENABLE_EDN_FATAL_ERR_SHIFT                                                       = 1;
-
-localparam int unsigned EDN_INTR_TEST_EDN_CMD_REQ_DONE_MASK                                                       = 32'h1;
-localparam int unsigned EDN_INTR_TEST_EDN_CMD_REQ_DONE_SHIFT                                                      = 0;
-
-localparam int unsigned EDN_INTR_TEST_EDN_FATAL_ERR_MASK                                                          = 32'h2;
-localparam int unsigned EDN_INTR_TEST_EDN_FATAL_ERR_SHIFT                                                         = 1;
-
-localparam int unsigned EDN_ALERT_TEST_RECOV_ALERT_MASK                                                           = 32'h1;
-localparam int unsigned EDN_ALERT_TEST_RECOV_ALERT_SHIFT                                                          = 0;
-
-localparam int unsigned EDN_ALERT_TEST_FATAL_ALERT_MASK                                                           = 32'h2;
-localparam int unsigned EDN_ALERT_TEST_FATAL_ALERT_SHIFT                                                          = 1;
-
-localparam int unsigned EDN_REGWEN_REGWEN_MASK                                                                    = 32'h1;
-localparam int unsigned EDN_REGWEN_REGWEN_SHIFT                                                                   = 0;
-
-localparam int unsigned EDN_CTRL_EDN_ENABLE_MASK                                                                  = 32'hF;
-localparam int unsigned EDN_CTRL_EDN_ENABLE_SHIFT                                                                 = 0;
-
-localparam int unsigned EDN_CTRL_BOOT_REQ_MODE_MASK                                                               = 32'hF0;
-localparam int unsigned EDN_CTRL_BOOT_REQ_MODE_SHIFT                                                              = 4;
-
-localparam int unsigned EDN_CTRL_AUTO_REQ_MODE_MASK                                                               = 32'hF00;
-localparam int unsigned EDN_CTRL_AUTO_REQ_MODE_SHIFT                                                              = 8;
-
-localparam int unsigned EDN_CTRL_CMD_FIFO_RST_MASK                                                                = 32'hF000;
-localparam int unsigned EDN_CTRL_CMD_FIFO_RST_SHIFT                                                               = 12;
-
-localparam int unsigned EDN_BOOT_INS_CMD_BOOT_INS_CMD_MASK                                                        = 32'hFFFFFFFF;
-localparam int unsigned EDN_BOOT_INS_CMD_BOOT_INS_CMD_SHIFT                                                       = 0;
-
-localparam int unsigned EDN_BOOT_GEN_CMD_BOOT_GEN_CMD_MASK                                                        = 32'hFFFFFFFF;
-localparam int unsigned EDN_BOOT_GEN_CMD_BOOT_GEN_CMD_SHIFT                                                       = 0;
-
-localparam int unsigned EDN_SW_CMD_REQ_SW_CMD_REQ_MASK                                                            = 32'hFFFFFFFF;
-localparam int unsigned EDN_SW_CMD_REQ_SW_CMD_REQ_SHIFT                                                           = 0;
-
-localparam int unsigned EDN_SW_CMD_STS_CMD_REG_RDY_MASK                                                           = 32'h1;
-localparam int unsigned EDN_SW_CMD_STS_CMD_REG_RDY_SHIFT                                                          = 0;
-
-localparam int unsigned EDN_SW_CMD_STS_CMD_RDY_MASK                                                               = 32'h2;
-localparam int unsigned EDN_SW_CMD_STS_CMD_RDY_SHIFT                                                              = 1;
-
-localparam int unsigned EDN_SW_CMD_STS_CMD_ACK_MASK                                                               = 32'h4;
-localparam int unsigned EDN_SW_CMD_STS_CMD_ACK_SHIFT                                                              = 2;
-
-localparam int unsigned EDN_SW_CMD_STS_CMD_STS_MASK                                                               = 32'h38;
-localparam int unsigned EDN_SW_CMD_STS_CMD_STS_SHIFT                                                              = 3;
-
-localparam int unsigned EDN_HW_CMD_STS_BOOT_MODE_MASK                                                             = 32'h1;
-localparam int unsigned EDN_HW_CMD_STS_BOOT_MODE_SHIFT                                                            = 0;
-
-localparam int unsigned EDN_HW_CMD_STS_AUTO_MODE_MASK                                                             = 32'h2;
-localparam int unsigned EDN_HW_CMD_STS_AUTO_MODE_SHIFT                                                            = 1;
-
-localparam int unsigned EDN_HW_CMD_STS_CMD_TYPE_MASK                                                              = 32'h3C;
-localparam int unsigned EDN_HW_CMD_STS_CMD_TYPE_SHIFT                                                             = 2;
-
-localparam int unsigned EDN_HW_CMD_STS_CMD_ACK_MASK                                                               = 32'h40;
-localparam int unsigned EDN_HW_CMD_STS_CMD_ACK_SHIFT                                                              = 6;
-
-localparam int unsigned EDN_HW_CMD_STS_CMD_STS_MASK                                                               = 32'h380;
-localparam int unsigned EDN_HW_CMD_STS_CMD_STS_SHIFT                                                              = 7;
-
-localparam int unsigned EDN_RESEED_CMD_RESEED_CMD_MASK                                                            = 32'hFFFFFFFF;
-localparam int unsigned EDN_RESEED_CMD_RESEED_CMD_SHIFT                                                           = 0;
-
-localparam int unsigned EDN_GENERATE_CMD_GENERATE_CMD_MASK                                                        = 32'hFFFFFFFF;
-localparam int unsigned EDN_GENERATE_CMD_GENERATE_CMD_SHIFT                                                       = 0;
-
-localparam int unsigned EDN_MAX_NUM_REQS_BETWEEN_RESEEDS_MAX_NUM_REQS_BETWEEN_RESEEDS_MASK                        = 32'hFFFFFFFF;
-localparam int unsigned EDN_MAX_NUM_REQS_BETWEEN_RESEEDS_MAX_NUM_REQS_BETWEEN_RESEEDS_SHIFT                       = 0;
-
-localparam int unsigned EDN_RECOV_ALERT_STS_EDN_ENABLE_FIELD_ALERT_MASK                                           = 32'h1;
-localparam int unsigned EDN_RECOV_ALERT_STS_EDN_ENABLE_FIELD_ALERT_SHIFT                                          = 0;
-
-localparam int unsigned EDN_RECOV_ALERT_STS_BOOT_REQ_MODE_FIELD_ALERT_MASK                                        = 32'h2;
-localparam int unsigned EDN_RECOV_ALERT_STS_BOOT_REQ_MODE_FIELD_ALERT_SHIFT                                       = 1;
-
-localparam int unsigned EDN_RECOV_ALERT_STS_AUTO_REQ_MODE_FIELD_ALERT_MASK                                        = 32'h4;
-localparam int unsigned EDN_RECOV_ALERT_STS_AUTO_REQ_MODE_FIELD_ALERT_SHIFT                                       = 2;
-
-localparam int unsigned EDN_RECOV_ALERT_STS_CMD_FIFO_RST_FIELD_ALERT_MASK                                         = 32'h8;
-localparam int unsigned EDN_RECOV_ALERT_STS_CMD_FIFO_RST_FIELD_ALERT_SHIFT                                        = 3;
-
-localparam int unsigned EDN_RECOV_ALERT_STS_EDN_BUS_CMP_ALERT_MASK                                                = 32'h1000;
-localparam int unsigned EDN_RECOV_ALERT_STS_EDN_BUS_CMP_ALERT_SHIFT                                               = 12;
-
-localparam int unsigned EDN_RECOV_ALERT_STS_CSRNG_ACK_ERR_MASK                                                    = 32'h2000;
-localparam int unsigned EDN_RECOV_ALERT_STS_CSRNG_ACK_ERR_SHIFT                                                   = 13;
-
-localparam int unsigned EDN_ERR_CODE_SFIFO_RESCMD_ERR_MASK                                                        = 32'h1;
-localparam int unsigned EDN_ERR_CODE_SFIFO_RESCMD_ERR_SHIFT                                                       = 0;
-
-localparam int unsigned EDN_ERR_CODE_SFIFO_GENCMD_ERR_MASK                                                        = 32'h2;
-localparam int unsigned EDN_ERR_CODE_SFIFO_GENCMD_ERR_SHIFT                                                       = 1;
-
-localparam int unsigned EDN_ERR_CODE_EDN_ACK_SM_ERR_MASK                                                          = 32'h100000;
-localparam int unsigned EDN_ERR_CODE_EDN_ACK_SM_ERR_SHIFT                                                         = 20;
-
-localparam int unsigned EDN_ERR_CODE_EDN_MAIN_SM_ERR_MASK                                                         = 32'h200000;
-localparam int unsigned EDN_ERR_CODE_EDN_MAIN_SM_ERR_SHIFT                                                        = 21;
-
-localparam int unsigned EDN_ERR_CODE_EDN_CNTR_ERR_MASK                                                            = 32'h400000;
-localparam int unsigned EDN_ERR_CODE_EDN_CNTR_ERR_SHIFT                                                           = 22;
-
-localparam int unsigned EDN_ERR_CODE_FIFO_WRITE_ERR_MASK                                                          = 32'h10000000;
-localparam int unsigned EDN_ERR_CODE_FIFO_WRITE_ERR_SHIFT                                                         = 28;
-
-localparam int unsigned EDN_ERR_CODE_FIFO_READ_ERR_MASK                                                           = 32'h20000000;
-localparam int unsigned EDN_ERR_CODE_FIFO_READ_ERR_SHIFT                                                          = 29;
-
-localparam int unsigned EDN_ERR_CODE_FIFO_STATE_ERR_MASK                                                          = 32'h40000000;
-localparam int unsigned EDN_ERR_CODE_FIFO_STATE_ERR_SHIFT                                                         = 30;
-
-localparam int unsigned EDN_ERR_CODE_TEST_ERR_CODE_TEST_MASK                                                      = 32'h1F;
-localparam int unsigned EDN_ERR_CODE_TEST_ERR_CODE_TEST_SHIFT                                                     = 0;
-
-localparam int unsigned EDN_MAIN_SM_STATE_MAIN_SM_STATE_MASK                                                      = 32'h1FF;
-localparam int unsigned EDN_MAIN_SM_STATE_MAIN_SM_STATE_SHIFT                                                     = 0;
 
 localparam int unsigned ENTROPY_SOURCE_COMPONENT_ID_NAME_MASK                                                     = 32'hFFFF;
 localparam int unsigned ENTROPY_SOURCE_COMPONENT_ID_NAME_SHIFT                                                    = 0;
@@ -8321,381 +8363,6 @@ localparam int unsigned KM_MAILBOX_SEP_CTRL_REG_FLUSH_SHIFT                     
 localparam int unsigned KM_MAILBOX_SEP_CTRL_REG_RSVD_MASK                                                         = 32'hFFFFFFF8;
 localparam int unsigned KM_MAILBOX_SEP_CTRL_REG_RSVD_SHIFT                                                        = 3;
 
-localparam longint unsigned SEP_EFUSE_MAP_LOCKS_LC_STATE_WRITE_LOCK_MASK                                          = 64'h1;
-localparam     int unsigned SEP_EFUSE_MAP_LOCKS_LC_STATE_WRITE_LOCK_SHIFT                                         = 0;
-
-localparam longint unsigned SEP_EFUSE_MAP_LOCKS_LC_STATE_READ_LOCK_MASK                                           = 64'h2;
-localparam     int unsigned SEP_EFUSE_MAP_LOCKS_LC_STATE_READ_LOCK_SHIFT                                          = 1;
-
-localparam longint unsigned SEP_EFUSE_MAP_LOCKS_SBOOT_DIS_WRITE_LOCK_MASK                                         = 64'h4;
-localparam     int unsigned SEP_EFUSE_MAP_LOCKS_SBOOT_DIS_WRITE_LOCK_SHIFT                                        = 2;
-
-localparam longint unsigned SEP_EFUSE_MAP_LOCKS_SBOOT_DIS_READ_LOCK_MASK                                          = 64'h8;
-localparam     int unsigned SEP_EFUSE_MAP_LOCKS_SBOOT_DIS_READ_LOCK_SHIFT                                         = 3;
-
-localparam longint unsigned SEP_EFUSE_MAP_LOCKS_TRANSIENT_RMA_EN_WRITE_LOCK_MASK                                  = 64'h10;
-localparam     int unsigned SEP_EFUSE_MAP_LOCKS_TRANSIENT_RMA_EN_WRITE_LOCK_SHIFT                                 = 4;
-
-localparam longint unsigned SEP_EFUSE_MAP_LOCKS_TRANSIENT_RMA_EN_READ_LOCK_MASK                                   = 64'h20;
-localparam     int unsigned SEP_EFUSE_MAP_LOCKS_TRANSIENT_RMA_EN_READ_LOCK_SHIFT                                  = 5;
-
-localparam longint unsigned SEP_EFUSE_MAP_LOCKS_SIP_DIS_WRITE_LOCK_MASK                                           = 64'h40;
-localparam     int unsigned SEP_EFUSE_MAP_LOCKS_SIP_DIS_WRITE_LOCK_SHIFT                                          = 6;
-
-localparam longint unsigned SEP_EFUSE_MAP_LOCKS_SIP_DIS_READ_LOCK_MASK                                            = 64'h80;
-localparam     int unsigned SEP_EFUSE_MAP_LOCKS_SIP_DIS_READ_LOCK_SHIFT                                           = 7;
-
-localparam longint unsigned SEP_EFUSE_MAP_LOCKS_SYS_DIS_WRITE_LOCK_MASK                                           = 64'h100;
-localparam     int unsigned SEP_EFUSE_MAP_LOCKS_SYS_DIS_WRITE_LOCK_SHIFT                                          = 8;
-
-localparam longint unsigned SEP_EFUSE_MAP_LOCKS_SYS_DIS_READ_LOCK_MASK                                            = 64'h200;
-localparam     int unsigned SEP_EFUSE_MAP_LOCKS_SYS_DIS_READ_LOCK_SHIFT                                           = 9;
-
-localparam longint unsigned SEP_EFUSE_MAP_LOCKS_RMA_SIP_TOKEN_DIGEST_WRITE_LOCK_MASK                              = 64'h400;
-localparam     int unsigned SEP_EFUSE_MAP_LOCKS_RMA_SIP_TOKEN_DIGEST_WRITE_LOCK_SHIFT                             = 10;
-
-localparam longint unsigned SEP_EFUSE_MAP_LOCKS_RMA_SIP_TOKEN_DIGEST_READ_LOCK_MASK                               = 64'h800;
-localparam     int unsigned SEP_EFUSE_MAP_LOCKS_RMA_SIP_TOKEN_DIGEST_READ_LOCK_SHIFT                              = 11;
-
-localparam longint unsigned SEP_EFUSE_MAP_LOCKS_RMA_CHIPLET_TOKEN_DIGEST_WRITE_LOCK_MASK                          = 64'h1000;
-localparam     int unsigned SEP_EFUSE_MAP_LOCKS_RMA_CHIPLET_TOKEN_DIGEST_WRITE_LOCK_SHIFT                         = 12;
-
-localparam longint unsigned SEP_EFUSE_MAP_LOCKS_RMA_CHIPLET_TOKEN_DIGEST_READ_LOCK_MASK                           = 64'h2000;
-localparam     int unsigned SEP_EFUSE_MAP_LOCKS_RMA_CHIPLET_TOKEN_DIGEST_READ_LOCK_SHIFT                          = 13;
-
-localparam longint unsigned SEP_EFUSE_MAP_LOCKS_CLASS_KEY_WRITE_LOCK_MASK                                         = 64'h4000;
-localparam     int unsigned SEP_EFUSE_MAP_LOCKS_CLASS_KEY_WRITE_LOCK_SHIFT                                        = 14;
-
-localparam longint unsigned SEP_EFUSE_MAP_LOCKS_CLASS_KEY_READ_LOCK_MASK                                          = 64'h8000;
-localparam     int unsigned SEP_EFUSE_MAP_LOCKS_CLASS_KEY_READ_LOCK_SHIFT                                         = 15;
-
-localparam longint unsigned SEP_EFUSE_MAP_LOCKS_CHIPLET_PUBK_REVOKE_WRITE_LOCK_MASK                               = 64'h10000;
-localparam     int unsigned SEP_EFUSE_MAP_LOCKS_CHIPLET_PUBK_REVOKE_WRITE_LOCK_SHIFT                              = 16;
-
-localparam longint unsigned SEP_EFUSE_MAP_LOCKS_CHIPLET_PUBK_REVOKE_READ_LOCK_MASK                                = 64'h20000;
-localparam     int unsigned SEP_EFUSE_MAP_LOCKS_CHIPLET_PUBK_REVOKE_READ_LOCK_SHIFT                               = 17;
-
-localparam longint unsigned SEP_EFUSE_MAP_LOCKS_BL1_VERSION_WRITE_LOCK_MASK                                       = 64'h40000;
-localparam     int unsigned SEP_EFUSE_MAP_LOCKS_BL1_VERSION_WRITE_LOCK_SHIFT                                      = 18;
-
-localparam longint unsigned SEP_EFUSE_MAP_LOCKS_BL1_VERSION_READ_LOCK_MASK                                        = 64'h80000;
-localparam     int unsigned SEP_EFUSE_MAP_LOCKS_BL1_VERSION_READ_LOCK_SHIFT                                       = 19;
-
-localparam longint unsigned SEP_EFUSE_MAP_LOCKS_BL2_VERSION_WRITE_LOCK_MASK                                       = 64'h100000;
-localparam     int unsigned SEP_EFUSE_MAP_LOCKS_BL2_VERSION_WRITE_LOCK_SHIFT                                      = 20;
-
-localparam longint unsigned SEP_EFUSE_MAP_LOCKS_BL2_VERSION_READ_LOCK_MASK                                        = 64'h200000;
-localparam     int unsigned SEP_EFUSE_MAP_LOCKS_BL2_VERSION_READ_LOCK_SHIFT                                       = 21;
-
-localparam longint unsigned SEP_EFUSE_MAP_LOCKS_CHIPLET_UID_WRITE_LOCK_MASK                                       = 64'h400000;
-localparam     int unsigned SEP_EFUSE_MAP_LOCKS_CHIPLET_UID_WRITE_LOCK_SHIFT                                      = 22;
-
-localparam longint unsigned SEP_EFUSE_MAP_LOCKS_CHIPLET_UID_READ_LOCK_MASK                                        = 64'h800000;
-localparam     int unsigned SEP_EFUSE_MAP_LOCKS_CHIPLET_UID_READ_LOCK_SHIFT                                       = 23;
-
-localparam longint unsigned SEP_EFUSE_MAP_LOCKS_SIP_PUBK_HASH0_WRITE_LOCK_MASK                                    = 64'h1000000;
-localparam     int unsigned SEP_EFUSE_MAP_LOCKS_SIP_PUBK_HASH0_WRITE_LOCK_SHIFT                                   = 24;
-
-localparam longint unsigned SEP_EFUSE_MAP_LOCKS_SIP_PUBK_HASH0_READ_LOCK_MASK                                     = 64'h2000000;
-localparam     int unsigned SEP_EFUSE_MAP_LOCKS_SIP_PUBK_HASH0_READ_LOCK_SHIFT                                    = 25;
-
-localparam longint unsigned SEP_EFUSE_MAP_LOCKS_SIP_UID_WRITE_LOCK_MASK                                           = 64'h4000000;
-localparam     int unsigned SEP_EFUSE_MAP_LOCKS_SIP_UID_WRITE_LOCK_SHIFT                                          = 26;
-
-localparam longint unsigned SEP_EFUSE_MAP_LOCKS_SIP_UID_READ_LOCK_MASK                                            = 64'h8000000;
-localparam     int unsigned SEP_EFUSE_MAP_LOCKS_SIP_UID_READ_LOCK_SHIFT                                           = 27;
-
-localparam longint unsigned SEP_EFUSE_MAP_LOCKS_SYS_PUBK_HASH_WRITE_LOCK_MASK                                     = 64'h10000000;
-localparam     int unsigned SEP_EFUSE_MAP_LOCKS_SYS_PUBK_HASH_WRITE_LOCK_SHIFT                                    = 28;
-
-localparam longint unsigned SEP_EFUSE_MAP_LOCKS_SYS_PUBK_HASH_READ_LOCK_MASK                                      = 64'h20000000;
-localparam     int unsigned SEP_EFUSE_MAP_LOCKS_SYS_PUBK_HASH_READ_LOCK_SHIFT                                     = 29;
-
-localparam longint unsigned SEP_EFUSE_MAP_LOCKS_SYS_UID_WRITE_LOCK_MASK                                           = 64'h40000000;
-localparam     int unsigned SEP_EFUSE_MAP_LOCKS_SYS_UID_WRITE_LOCK_SHIFT                                          = 30;
-
-localparam longint unsigned SEP_EFUSE_MAP_LOCKS_SYS_UID_READ_LOCK_MASK                                            = 64'h80000000;
-localparam     int unsigned SEP_EFUSE_MAP_LOCKS_SYS_UID_READ_LOCK_SHIFT                                           = 31;
-
-localparam longint unsigned SEP_EFUSE_MAP_LOCKS_STATUS_RPT_WRITE_LOCK_MASK                                        = 64'h100000000;
-localparam     int unsigned SEP_EFUSE_MAP_LOCKS_STATUS_RPT_WRITE_LOCK_SHIFT                                       = 32;
-
-localparam longint unsigned SEP_EFUSE_MAP_LOCKS_STATUS_RPT_READ_LOCK_MASK                                         = 64'h200000000;
-localparam     int unsigned SEP_EFUSE_MAP_LOCKS_STATUS_RPT_READ_LOCK_SHIFT                                        = 33;
-
-localparam longint unsigned SEP_EFUSE_MAP_LOCKS_ROM_CTL_WRITE_LOCK_MASK                                           = 64'h400000000;
-localparam     int unsigned SEP_EFUSE_MAP_LOCKS_ROM_CTL_WRITE_LOCK_SHIFT                                          = 34;
-
-localparam longint unsigned SEP_EFUSE_MAP_LOCKS_ROM_CTL_READ_LOCK_MASK                                            = 64'h800000000;
-localparam     int unsigned SEP_EFUSE_MAP_LOCKS_ROM_CTL_READ_LOCK_SHIFT                                           = 35;
-
-localparam longint unsigned SEP_EFUSE_MAP_LOCKS_SYSCLK_FREQ_MHZ_WRITE_LOCK_MASK                                   = 64'h1000000000;
-localparam     int unsigned SEP_EFUSE_MAP_LOCKS_SYSCLK_FREQ_MHZ_WRITE_LOCK_SHIFT                                  = 36;
-
-localparam longint unsigned SEP_EFUSE_MAP_LOCKS_SYSCLK_FREQ_MHZ_READ_LOCK_MASK                                    = 64'h2000000000;
-localparam     int unsigned SEP_EFUSE_MAP_LOCKS_SYSCLK_FREQ_MHZ_READ_LOCK_SHIFT                                   = 37;
-
-localparam longint unsigned SEP_EFUSE_MAP_LOCKS_CHIPLET_PUBK_HASH0_WRITE_LOCK_MASK                                = 64'h4000000000;
-localparam     int unsigned SEP_EFUSE_MAP_LOCKS_CHIPLET_PUBK_HASH0_WRITE_LOCK_SHIFT                               = 38;
-
-localparam longint unsigned SEP_EFUSE_MAP_LOCKS_CHIPLET_PUBK_HASH0_READ_LOCK_MASK                                 = 64'h8000000000;
-localparam     int unsigned SEP_EFUSE_MAP_LOCKS_CHIPLET_PUBK_HASH0_READ_LOCK_SHIFT                                = 39;
-
-localparam longint unsigned SEP_EFUSE_MAP_LOCKS_CHIPLET_PUBK_HASH1_WRITE_LOCK_MASK                                = 64'h10000000000;
-localparam     int unsigned SEP_EFUSE_MAP_LOCKS_CHIPLET_PUBK_HASH1_WRITE_LOCK_SHIFT                               = 40;
-
-localparam longint unsigned SEP_EFUSE_MAP_LOCKS_CHIPLET_PUBK_HASH1_READ_LOCK_MASK                                 = 64'h20000000000;
-localparam     int unsigned SEP_EFUSE_MAP_LOCKS_CHIPLET_PUBK_HASH1_READ_LOCK_SHIFT                                = 41;
-
-localparam longint unsigned SEP_EFUSE_MAP_LOCKS_REQUIRED_SIGNERS_WRITE_LOCK_MASK                                  = 64'h40000000000;
-localparam     int unsigned SEP_EFUSE_MAP_LOCKS_REQUIRED_SIGNERS_WRITE_LOCK_SHIFT                                 = 42;
-
-localparam longint unsigned SEP_EFUSE_MAP_LOCKS_REQUIRED_SIGNERS_READ_LOCK_MASK                                   = 64'h80000000000;
-localparam     int unsigned SEP_EFUSE_MAP_LOCKS_REQUIRED_SIGNERS_READ_LOCK_SHIFT                                  = 43;
-
-localparam longint unsigned SEP_EFUSE_MAP_LOCKS_REQUIRED_ALGS_WRITE_LOCK_MASK                                     = 64'h100000000000;
-localparam     int unsigned SEP_EFUSE_MAP_LOCKS_REQUIRED_ALGS_WRITE_LOCK_SHIFT                                    = 44;
-
-localparam longint unsigned SEP_EFUSE_MAP_LOCKS_REQUIRED_ALGS_READ_LOCK_MASK                                      = 64'h200000000000;
-localparam     int unsigned SEP_EFUSE_MAP_LOCKS_REQUIRED_ALGS_READ_LOCK_SHIFT                                     = 45;
-
-localparam longint unsigned SEP_EFUSE_MAP_LOCKS_CHIPLET_PUBK_PQC_HASH0_WRITE_LOCK_MASK                            = 64'h400000000000;
-localparam     int unsigned SEP_EFUSE_MAP_LOCKS_CHIPLET_PUBK_PQC_HASH0_WRITE_LOCK_SHIFT                           = 46;
-
-localparam longint unsigned SEP_EFUSE_MAP_LOCKS_CHIPLET_PUBK_PQC_HASH0_READ_LOCK_MASK                             = 64'h800000000000;
-localparam     int unsigned SEP_EFUSE_MAP_LOCKS_CHIPLET_PUBK_PQC_HASH0_READ_LOCK_SHIFT                            = 47;
-
-localparam longint unsigned SEP_EFUSE_MAP_LOCKS_CHIPLET_PUBK_PQC_HASH1_WRITE_LOCK_MASK                            = 64'h1000000000000;
-localparam     int unsigned SEP_EFUSE_MAP_LOCKS_CHIPLET_PUBK_PQC_HASH1_WRITE_LOCK_SHIFT                           = 48;
-
-localparam longint unsigned SEP_EFUSE_MAP_LOCKS_CHIPLET_PUBK_PQC_HASH1_READ_LOCK_MASK                             = 64'h2000000000000;
-localparam     int unsigned SEP_EFUSE_MAP_LOCKS_CHIPLET_PUBK_PQC_HASH1_READ_LOCK_SHIFT                            = 49;
-
-localparam longint unsigned SEP_EFUSE_MAP_LOCKS_SIP_PUBK_PQC_HASH0_WRITE_LOCK_MASK                                = 64'h4000000000000;
-localparam     int unsigned SEP_EFUSE_MAP_LOCKS_SIP_PUBK_PQC_HASH0_WRITE_LOCK_SHIFT                               = 50;
-
-localparam longint unsigned SEP_EFUSE_MAP_LOCKS_SIP_PUBK_PQC_HASH0_READ_LOCK_MASK                                 = 64'h8000000000000;
-localparam     int unsigned SEP_EFUSE_MAP_LOCKS_SIP_PUBK_PQC_HASH0_READ_LOCK_SHIFT                                = 51;
-
-localparam longint unsigned SEP_EFUSE_MAP_LOCKS_SYS_PUBK_PQC_HASH_WRITE_LOCK_MASK                                 = 64'h10000000000000;
-localparam     int unsigned SEP_EFUSE_MAP_LOCKS_SYS_PUBK_PQC_HASH_WRITE_LOCK_SHIFT                                = 52;
-
-localparam longint unsigned SEP_EFUSE_MAP_LOCKS_SYS_PUBK_PQC_HASH_READ_LOCK_MASK                                  = 64'h20000000000000;
-localparam     int unsigned SEP_EFUSE_MAP_LOCKS_SYS_PUBK_PQC_HASH_READ_LOCK_SHIFT                                 = 53;
-
-localparam longint unsigned SEP_EFUSE_MAP_LOCKS_SIP_PUBK_HASH1_WRITE_LOCK_MASK                                    = 64'h40000000000000;
-localparam     int unsigned SEP_EFUSE_MAP_LOCKS_SIP_PUBK_HASH1_WRITE_LOCK_SHIFT                                   = 54;
-
-localparam longint unsigned SEP_EFUSE_MAP_LOCKS_SIP_PUBK_HASH1_READ_LOCK_MASK                                     = 64'h80000000000000;
-localparam     int unsigned SEP_EFUSE_MAP_LOCKS_SIP_PUBK_HASH1_READ_LOCK_SHIFT                                    = 55;
-
-localparam longint unsigned SEP_EFUSE_MAP_LOCKS_SIP_PUBK_PQC_HASH1_WRITE_LOCK_MASK                                = 64'h100000000000000;
-localparam     int unsigned SEP_EFUSE_MAP_LOCKS_SIP_PUBK_PQC_HASH1_WRITE_LOCK_SHIFT                               = 56;
-
-localparam longint unsigned SEP_EFUSE_MAP_LOCKS_SIP_PUBK_PQC_HASH1_READ_LOCK_MASK                                 = 64'h200000000000000;
-localparam     int unsigned SEP_EFUSE_MAP_LOCKS_SIP_PUBK_PQC_HASH1_READ_LOCK_SHIFT                                = 57;
-
-localparam longint unsigned SEP_EFUSE_MAP_LOCKS_SEP_CHIPLET_ID_WRITE_LOCK_MASK                                    = 64'h400000000000000;
-localparam     int unsigned SEP_EFUSE_MAP_LOCKS_SEP_CHIPLET_ID_WRITE_LOCK_SHIFT                                   = 58;
-
-localparam longint unsigned SEP_EFUSE_MAP_LOCKS_SEP_CHIPLET_ID_READ_LOCK_MASK                                     = 64'h800000000000000;
-localparam     int unsigned SEP_EFUSE_MAP_LOCKS_SEP_CHIPLET_ID_READ_LOCK_SHIFT                                    = 59;
-
-localparam longint unsigned SEP_EFUSE_MAP_LOCKS_SEP_SIP_ID_WRITE_LOCK_MASK                                        = 64'h1000000000000000;
-localparam     int unsigned SEP_EFUSE_MAP_LOCKS_SEP_SIP_ID_WRITE_LOCK_SHIFT                                       = 60;
-
-localparam longint unsigned SEP_EFUSE_MAP_LOCKS_SEP_SIP_ID_READ_LOCK_MASK                                         = 64'h2000000000000000;
-localparam     int unsigned SEP_EFUSE_MAP_LOCKS_SEP_SIP_ID_READ_LOCK_SHIFT                                        = 61;
-
-localparam longint unsigned SEP_EFUSE_MAP_LOCKS_SEP_SYS_ID_WRITE_LOCK_MASK                                        = 64'h4000000000000000;
-localparam     int unsigned SEP_EFUSE_MAP_LOCKS_SEP_SYS_ID_WRITE_LOCK_SHIFT                                       = 62;
-
-localparam longint unsigned SEP_EFUSE_MAP_LOCKS_SEP_SYS_ID_READ_LOCK_MASK                                         = 64'h8000000000000000;
-localparam     int unsigned SEP_EFUSE_MAP_LOCKS_SEP_SYS_ID_READ_LOCK_SHIFT                                        = 63;
-
-localparam int unsigned SEP_EFUSE_MAP_LOCKS_SPARE_SPARE0_WRITE_LOCK_MASK                                          = 32'h1;
-localparam int unsigned SEP_EFUSE_MAP_LOCKS_SPARE_SPARE0_WRITE_LOCK_SHIFT                                         = 0;
-
-localparam int unsigned SEP_EFUSE_MAP_LOCKS_SPARE_SPARE0_READ_LOCK_MASK                                           = 32'h2;
-localparam int unsigned SEP_EFUSE_MAP_LOCKS_SPARE_SPARE0_READ_LOCK_SHIFT                                          = 1;
-
-localparam int unsigned SEP_EFUSE_MAP_LOCKS_SPARE_SPARE1_WRITE_LOCK_MASK                                          = 32'h4;
-localparam int unsigned SEP_EFUSE_MAP_LOCKS_SPARE_SPARE1_WRITE_LOCK_SHIFT                                         = 2;
-
-localparam int unsigned SEP_EFUSE_MAP_LOCKS_SPARE_SPARE1_READ_LOCK_MASK                                           = 32'h8;
-localparam int unsigned SEP_EFUSE_MAP_LOCKS_SPARE_SPARE1_READ_LOCK_SHIFT                                          = 3;
-
-localparam int unsigned SEP_EFUSE_MAP_LOCKS_SPARE_SPARE2_WRITE_LOCK_MASK                                          = 32'h10;
-localparam int unsigned SEP_EFUSE_MAP_LOCKS_SPARE_SPARE2_WRITE_LOCK_SHIFT                                         = 4;
-
-localparam int unsigned SEP_EFUSE_MAP_LOCKS_SPARE_SPARE2_READ_LOCK_MASK                                           = 32'h20;
-localparam int unsigned SEP_EFUSE_MAP_LOCKS_SPARE_SPARE2_READ_LOCK_SHIFT                                          = 5;
-
-localparam int unsigned SEP_EFUSE_MAP_LOCKS_SPARE_SPARE3_WRITE_LOCK_MASK                                          = 32'h40;
-localparam int unsigned SEP_EFUSE_MAP_LOCKS_SPARE_SPARE3_WRITE_LOCK_SHIFT                                         = 6;
-
-localparam int unsigned SEP_EFUSE_MAP_LOCKS_SPARE_SPARE3_READ_LOCK_MASK                                           = 32'h80;
-localparam int unsigned SEP_EFUSE_MAP_LOCKS_SPARE_SPARE3_READ_LOCK_SHIFT                                          = 7;
-
-localparam int unsigned SEP_EFUSE_MAP_LOCKS_SPARE_SPARE4_WRITE_LOCK_MASK                                          = 32'h100;
-localparam int unsigned SEP_EFUSE_MAP_LOCKS_SPARE_SPARE4_WRITE_LOCK_SHIFT                                         = 8;
-
-localparam int unsigned SEP_EFUSE_MAP_LOCKS_SPARE_SPARE4_READ_LOCK_MASK                                           = 32'h200;
-localparam int unsigned SEP_EFUSE_MAP_LOCKS_SPARE_SPARE4_READ_LOCK_SHIFT                                          = 9;
-
-localparam int unsigned SEP_EFUSE_MAP_LOCKS_SPARE_SPARE5_WRITE_LOCK_MASK                                          = 32'h400;
-localparam int unsigned SEP_EFUSE_MAP_LOCKS_SPARE_SPARE5_WRITE_LOCK_SHIFT                                         = 10;
-
-localparam int unsigned SEP_EFUSE_MAP_LOCKS_SPARE_SPARE5_READ_LOCK_MASK                                           = 32'h800;
-localparam int unsigned SEP_EFUSE_MAP_LOCKS_SPARE_SPARE5_READ_LOCK_SHIFT                                          = 11;
-
-localparam int unsigned SEP_EFUSE_MAP_LOCKS_SPARE_SPARE6_WRITE_LOCK_MASK                                          = 32'h1000;
-localparam int unsigned SEP_EFUSE_MAP_LOCKS_SPARE_SPARE6_WRITE_LOCK_SHIFT                                         = 12;
-
-localparam int unsigned SEP_EFUSE_MAP_LOCKS_SPARE_SPARE6_READ_LOCK_MASK                                           = 32'h2000;
-localparam int unsigned SEP_EFUSE_MAP_LOCKS_SPARE_SPARE6_READ_LOCK_SHIFT                                          = 13;
-
-localparam int unsigned SEP_EFUSE_MAP_LOCKS_SPARE_SPARE7_WRITE_LOCK_MASK                                          = 32'h4000;
-localparam int unsigned SEP_EFUSE_MAP_LOCKS_SPARE_SPARE7_WRITE_LOCK_SHIFT                                         = 14;
-
-localparam int unsigned SEP_EFUSE_MAP_LOCKS_SPARE_SPARE7_READ_LOCK_MASK                                           = 32'h8000;
-localparam int unsigned SEP_EFUSE_MAP_LOCKS_SPARE_SPARE7_READ_LOCK_SHIFT                                          = 15;
-
-localparam int unsigned SEP_EFUSE_MAP_LOCKS_SPARE_SPARE8_WRITE_LOCK_MASK                                          = 32'h10000;
-localparam int unsigned SEP_EFUSE_MAP_LOCKS_SPARE_SPARE8_WRITE_LOCK_SHIFT                                         = 16;
-
-localparam int unsigned SEP_EFUSE_MAP_LOCKS_SPARE_SPARE8_READ_LOCK_MASK                                           = 32'h20000;
-localparam int unsigned SEP_EFUSE_MAP_LOCKS_SPARE_SPARE8_READ_LOCK_SHIFT                                          = 17;
-
-localparam int unsigned SEP_EFUSE_MAP_LOCKS_SPARE_SPARE_LOCK_RSVD_MASK                                            = 32'hFFFC0000;
-localparam int unsigned SEP_EFUSE_MAP_LOCKS_SPARE_SPARE_LOCK_RSVD_SHIFT                                           = 18;
-
-localparam int unsigned SEP_EFUSE_MAP_LC_STATE_LC_STATE_MASK                                                      = 32'hFF;
-localparam int unsigned SEP_EFUSE_MAP_LC_STATE_LC_STATE_SHIFT                                                     = 0;
-
-localparam int unsigned SEP_EFUSE_MAP_LC_STATE_RSVD_MASK                                                          = 32'hFFFFFF00;
-localparam int unsigned SEP_EFUSE_MAP_LC_STATE_RSVD_SHIFT                                                         = 8;
-
-localparam int unsigned SEP_EFUSE_MAP_SBOOT_DIS_DISABLE_SECURE_BOOT_MASK                                          = 32'h1;
-localparam int unsigned SEP_EFUSE_MAP_SBOOT_DIS_DISABLE_SECURE_BOOT_SHIFT                                         = 0;
-
-localparam int unsigned SEP_EFUSE_MAP_SBOOT_DIS_RSVD_MASK                                                         = 32'hFFFFFFFE;
-localparam int unsigned SEP_EFUSE_MAP_SBOOT_DIS_RSVD_SHIFT                                                        = 1;
-
-localparam int unsigned SEP_EFUSE_MAP_TRANSIENT_RMA_EN_TRANSIENT_RMA_EN_MASK                                      = 32'h1;
-localparam int unsigned SEP_EFUSE_MAP_TRANSIENT_RMA_EN_TRANSIENT_RMA_EN_SHIFT                                     = 0;
-
-localparam int unsigned SEP_EFUSE_MAP_TRANSIENT_RMA_EN_RSVD_MASK                                                  = 32'hFFFFFFFE;
-localparam int unsigned SEP_EFUSE_MAP_TRANSIENT_RMA_EN_RSVD_SHIFT                                                 = 1;
-
-localparam longint unsigned SEP_EFUSE_MAP_LC_DISABLE_SEP_DEBUG_MASK                                               = 64'h1;
-localparam     int unsigned SEP_EFUSE_MAP_LC_DISABLE_SEP_DEBUG_SHIFT                                              = 0;
-
-localparam longint unsigned SEP_EFUSE_MAP_LC_DISABLE_CHIPLET_DBG_MASK                                             = 64'h2;
-localparam     int unsigned SEP_EFUSE_MAP_LC_DISABLE_CHIPLET_DBG_SHIFT                                            = 1;
-
-localparam longint unsigned SEP_EFUSE_MAP_LC_DISABLE_SEP_FUSE_DBG_MASK                                            = 64'h4;
-localparam     int unsigned SEP_EFUSE_MAP_LC_DISABLE_SEP_FUSE_DBG_SHIFT                                           = 2;
-
-localparam longint unsigned SEP_EFUSE_MAP_LC_DISABLE_SMC_FUSE_DBG_MASK                                            = 64'h8;
-localparam     int unsigned SEP_EFUSE_MAP_LC_DISABLE_SMC_FUSE_DBG_SHIFT                                           = 3;
-
-localparam longint unsigned SEP_EFUSE_MAP_LC_DISABLE_DEBUG_RESERVED_DBG1_MASK                                     = 64'hFFFFF0;
-localparam     int unsigned SEP_EFUSE_MAP_LC_DISABLE_DEBUG_RESERVED_DBG1_SHIFT                                    = 4;
-
-localparam longint unsigned SEP_EFUSE_MAP_LC_DISABLE_SIP_DEBUG_MASK                                               = 64'h1000000;
-localparam     int unsigned SEP_EFUSE_MAP_LC_DISABLE_SIP_DEBUG_SHIFT                                              = 24;
-
-localparam longint unsigned SEP_EFUSE_MAP_LC_DISABLE_DEBUG_RESERVED_DBG2_MASK                                     = 64'hFFFFFE000000;
-localparam     int unsigned SEP_EFUSE_MAP_LC_DISABLE_DEBUG_RESERVED_DBG2_SHIFT                                    = 25;
-
-localparam longint unsigned SEP_EFUSE_MAP_LC_DISABLE_FUNC_RESERVED_MASK                                           = 64'hFFFF000000000000;
-localparam     int unsigned SEP_EFUSE_MAP_LC_DISABLE_FUNC_RESERVED_SHIFT                                          = 48;
-
-localparam  bit [255:0] SEP_EFUSE_MAP_RMA_SIP_TOKEN_DIGEST_TOKEN_DIGEST_MASK                                      = 256'hFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF;
-localparam int unsigned SEP_EFUSE_MAP_RMA_SIP_TOKEN_DIGEST_TOKEN_DIGEST_SHIFT                                     = 0;
-
-localparam  bit [255:0] SEP_EFUSE_MAP_RMA_CHIPLET_TOKEN_DIGEST_TOKEN_DIGEST_MASK                                  = 256'hFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF;
-localparam int unsigned SEP_EFUSE_MAP_RMA_CHIPLET_TOKEN_DIGEST_TOKEN_DIGEST_SHIFT                                 = 0;
-
-localparam  bit [255:0] SEP_EFUSE_MAP_CLASS_KEY_KEY_MASK                                                          = 256'hFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF;
-localparam int unsigned SEP_EFUSE_MAP_CLASS_KEY_KEY_SHIFT                                                         = 0;
-
-localparam int unsigned SEP_EFUSE_MAP_CHIPLET_PUBK_REVOKE_SELECT_MASK                                             = 32'hFFFFFFFF;
-localparam int unsigned SEP_EFUSE_MAP_CHIPLET_PUBK_REVOKE_SELECT_SHIFT                                            = 0;
-
-localparam  bit [255:0] SEP_EFUSE_MAP_BL1_VERSION_VERSION_MASK                                                    = 256'hFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF;
-localparam int unsigned SEP_EFUSE_MAP_BL1_VERSION_VERSION_SHIFT                                                   = 0;
-
-localparam  bit [255:0] SEP_EFUSE_MAP_BL2_VERSION_VERSION_MASK                                                    = 256'hFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF;
-localparam int unsigned SEP_EFUSE_MAP_BL2_VERSION_VERSION_SHIFT                                                   = 0;
-
-localparam  bit [255:0] SEP_EFUSE_MAP_CHIPLET_UID_UID_MASK                                                        = 256'hFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF;
-localparam int unsigned SEP_EFUSE_MAP_CHIPLET_UID_UID_SHIFT                                                       = 0;
-
-localparam  bit [255:0] SEP_EFUSE_MAP_SIP_PUBK_HASH_KEY_HASH_MASK                                                 = 256'hFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF;
-localparam int unsigned SEP_EFUSE_MAP_SIP_PUBK_HASH_KEY_HASH_SHIFT                                                = 0;
-
-localparam  bit [255:0] SEP_EFUSE_MAP_SIP_UID_UID_MASK                                                            = 256'hFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF;
-localparam int unsigned SEP_EFUSE_MAP_SIP_UID_UID_SHIFT                                                           = 0;
-
-localparam  bit [255:0] SEP_EFUSE_MAP_SYS_PUBK_HASH_KEY_HASH_MASK                                                 = 256'hFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF;
-localparam int unsigned SEP_EFUSE_MAP_SYS_PUBK_HASH_KEY_HASH_SHIFT                                                = 0;
-
-localparam  bit [255:0] SEP_EFUSE_MAP_SYS_UID_UID_MASK                                                            = 256'hFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF;
-localparam int unsigned SEP_EFUSE_MAP_SYS_UID_UID_SHIFT                                                           = 0;
-
-localparam int unsigned SEP_EFUSE_MAP_STATUS_RPT_RPT_MASK                                                         = 32'h3;
-localparam int unsigned SEP_EFUSE_MAP_STATUS_RPT_RPT_SHIFT                                                        = 0;
-
-localparam int unsigned SEP_EFUSE_MAP_STATUS_RPT_RESERVED_MASK                                                    = 32'hFFFFFFFC;
-localparam int unsigned SEP_EFUSE_MAP_STATUS_RPT_RESERVED_SHIFT                                                   = 2;
-
-localparam int unsigned SEP_EFUSE_MAP_ROM_CTL_RESERVED_MASK                                                       = 32'hFFFFFFFF;
-localparam int unsigned SEP_EFUSE_MAP_ROM_CTL_RESERVED_SHIFT                                                      = 0;
-
-localparam int unsigned SEP_EFUSE_MAP_SYSCLK_FREQ_MHZ_SYSCLK_FREQ_MHZ_MASK                                        = 32'h7FF;
-localparam int unsigned SEP_EFUSE_MAP_SYSCLK_FREQ_MHZ_SYSCLK_FREQ_MHZ_SHIFT                                       = 0;
-
-localparam int unsigned SEP_EFUSE_MAP_SYSCLK_FREQ_MHZ_RSVD_MASK                                                   = 32'hFFFFF800;
-localparam int unsigned SEP_EFUSE_MAP_SYSCLK_FREQ_MHZ_RSVD_SHIFT                                                  = 11;
-
-localparam  bit [255:0] SEP_EFUSE_MAP_CHIPLET_PUBK_HASH_KEY_HASH_MASK                                             = 256'hFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF;
-localparam int unsigned SEP_EFUSE_MAP_CHIPLET_PUBK_HASH_KEY_HASH_SHIFT                                            = 0;
-
-localparam int unsigned SEP_EFUSE_MAP_REQUIRED_SIGNERS_REQUIRED_SIGNERS_MASK                                      = 32'h3;
-localparam int unsigned SEP_EFUSE_MAP_REQUIRED_SIGNERS_REQUIRED_SIGNERS_SHIFT                                     = 0;
-
-localparam int unsigned SEP_EFUSE_MAP_REQUIRED_SIGNERS_RESERVED_MASK                                              = 32'hFFFFFFFC;
-localparam int unsigned SEP_EFUSE_MAP_REQUIRED_SIGNERS_RESERVED_SHIFT                                             = 2;
-
-localparam int unsigned SEP_EFUSE_MAP_REQUIRED_ALGS_CHIPLET_ALGS_MASK                                             = 32'hF;
-localparam int unsigned SEP_EFUSE_MAP_REQUIRED_ALGS_CHIPLET_ALGS_SHIFT                                            = 0;
-
-localparam int unsigned SEP_EFUSE_MAP_REQUIRED_ALGS_SIP_ALGS_MASK                                                 = 32'hF0;
-localparam int unsigned SEP_EFUSE_MAP_REQUIRED_ALGS_SIP_ALGS_SHIFT                                                = 4;
-
-localparam int unsigned SEP_EFUSE_MAP_REQUIRED_ALGS_SYS_ALGS_MASK                                                 = 32'hF00;
-localparam int unsigned SEP_EFUSE_MAP_REQUIRED_ALGS_SYS_ALGS_SHIFT                                                = 8;
-
-localparam int unsigned SEP_EFUSE_MAP_REQUIRED_ALGS_RESERVED_MASK                                                 = 32'hFFFFF000;
-localparam int unsigned SEP_EFUSE_MAP_REQUIRED_ALGS_RESERVED_SHIFT                                                = 12;
-
-localparam  bit [255:0] SEP_EFUSE_MAP_CHIPLET_PUBK_PQC_HASH_KEY_HASH_MASK                                         = 256'hFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF;
-localparam int unsigned SEP_EFUSE_MAP_CHIPLET_PUBK_PQC_HASH_KEY_HASH_SHIFT                                        = 0;
-
-localparam  bit [255:0] SEP_EFUSE_MAP_SIP_PUBK_PQC_HASH_KEY_HASH_MASK                                             = 256'hFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF;
-localparam int unsigned SEP_EFUSE_MAP_SIP_PUBK_PQC_HASH_KEY_HASH_SHIFT                                            = 0;
-
-localparam  bit [255:0] SEP_EFUSE_MAP_SYS_PUBK_PQC_HASH_KEY_HASH_MASK                                             = 256'hFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF;
-localparam int unsigned SEP_EFUSE_MAP_SYS_PUBK_PQC_HASH_KEY_HASH_SHIFT                                            = 0;
-
-localparam  bit [255:0] SEP_EFUSE_MAP_SEP_ID_ID_MASK                                                              = 256'hFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF;
-localparam int unsigned SEP_EFUSE_MAP_SEP_ID_ID_SHIFT                                                             = 0;
-
-localparam  bit [255:0] SEP_EFUSE_MAP_SPARE_256_BITS_RSVD_MASK                                                    = 256'hFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF;
-localparam int unsigned SEP_EFUSE_MAP_SPARE_256_BITS_RSVD_SHIFT                                                   = 0;
-
 localparam int unsigned EFUSE_INTERFACE_CTRL_EFUSE_INTERFACE_CTRL_STATUS_EFUSE_SENSE_DONE_MASK                    = 32'h1;
 localparam int unsigned EFUSE_INTERFACE_CTRL_EFUSE_INTERFACE_CTRL_STATUS_EFUSE_SENSE_DONE_SHIFT                   = 0;
 
@@ -8800,6 +8467,432 @@ localparam int unsigned EFUSE_MMR_TOKEN_MATCH_FAULT_RMA_CHIPLET_TOKEN_FAULT_SHIF
 
 localparam int unsigned EFUSE_MMR_TOKEN_MATCH_FAULT_SECURE_DISABLE_TOKEN_FAULT_MASK                               = 32'h10000;
 localparam int unsigned EFUSE_MMR_TOKEN_MATCH_FAULT_SECURE_DISABLE_TOKEN_FAULT_SHIFT                              = 16;
+
+localparam longint unsigned SEP_EFUSE_MAP_LOCKS_LC_STATE_WRITE_LOCK_MASK                                          = 64'h1;
+localparam     int unsigned SEP_EFUSE_MAP_LOCKS_LC_STATE_WRITE_LOCK_SHIFT                                         = 0;
+
+localparam longint unsigned SEP_EFUSE_MAP_LOCKS_LC_STATE_READ_LOCK_MASK                                           = 64'h2;
+localparam     int unsigned SEP_EFUSE_MAP_LOCKS_LC_STATE_READ_LOCK_SHIFT                                          = 1;
+
+localparam longint unsigned SEP_EFUSE_MAP_LOCKS_SBOOT_DIS_WRITE_LOCK_MASK                                         = 64'h4;
+localparam     int unsigned SEP_EFUSE_MAP_LOCKS_SBOOT_DIS_WRITE_LOCK_SHIFT                                        = 2;
+
+localparam longint unsigned SEP_EFUSE_MAP_LOCKS_SBOOT_DIS_READ_LOCK_MASK                                          = 64'h8;
+localparam     int unsigned SEP_EFUSE_MAP_LOCKS_SBOOT_DIS_READ_LOCK_SHIFT                                         = 3;
+
+localparam longint unsigned SEP_EFUSE_MAP_LOCKS_TRANSIENT_RMA_EN_WRITE_LOCK_MASK                                  = 64'h10;
+localparam     int unsigned SEP_EFUSE_MAP_LOCKS_TRANSIENT_RMA_EN_WRITE_LOCK_SHIFT                                 = 4;
+
+localparam longint unsigned SEP_EFUSE_MAP_LOCKS_TRANSIENT_RMA_EN_READ_LOCK_MASK                                   = 64'h20;
+localparam     int unsigned SEP_EFUSE_MAP_LOCKS_TRANSIENT_RMA_EN_READ_LOCK_SHIFT                                  = 5;
+
+localparam longint unsigned SEP_EFUSE_MAP_LOCKS_SIP_DIS_WRITE_LOCK_MASK                                           = 64'h40;
+localparam     int unsigned SEP_EFUSE_MAP_LOCKS_SIP_DIS_WRITE_LOCK_SHIFT                                          = 6;
+
+localparam longint unsigned SEP_EFUSE_MAP_LOCKS_SIP_DIS_READ_LOCK_MASK                                            = 64'h80;
+localparam     int unsigned SEP_EFUSE_MAP_LOCKS_SIP_DIS_READ_LOCK_SHIFT                                           = 7;
+
+localparam longint unsigned SEP_EFUSE_MAP_LOCKS_SYS_DIS_WRITE_LOCK_MASK                                           = 64'h100;
+localparam     int unsigned SEP_EFUSE_MAP_LOCKS_SYS_DIS_WRITE_LOCK_SHIFT                                          = 8;
+
+localparam longint unsigned SEP_EFUSE_MAP_LOCKS_SYS_DIS_READ_LOCK_MASK                                            = 64'h200;
+localparam     int unsigned SEP_EFUSE_MAP_LOCKS_SYS_DIS_READ_LOCK_SHIFT                                           = 9;
+
+localparam longint unsigned SEP_EFUSE_MAP_LOCKS_RMA_SIP_TOKEN_DIGEST_WRITE_LOCK_MASK                              = 64'h400;
+localparam     int unsigned SEP_EFUSE_MAP_LOCKS_RMA_SIP_TOKEN_DIGEST_WRITE_LOCK_SHIFT                             = 10;
+
+localparam longint unsigned SEP_EFUSE_MAP_LOCKS_RMA_SIP_TOKEN_DIGEST_READ_LOCK_MASK                               = 64'h800;
+localparam     int unsigned SEP_EFUSE_MAP_LOCKS_RMA_SIP_TOKEN_DIGEST_READ_LOCK_SHIFT                              = 11;
+
+localparam longint unsigned SEP_EFUSE_MAP_LOCKS_RMA_CHIPLET_TOKEN_DIGEST_WRITE_LOCK_MASK                          = 64'h1000;
+localparam     int unsigned SEP_EFUSE_MAP_LOCKS_RMA_CHIPLET_TOKEN_DIGEST_WRITE_LOCK_SHIFT                         = 12;
+
+localparam longint unsigned SEP_EFUSE_MAP_LOCKS_RMA_CHIPLET_TOKEN_DIGEST_READ_LOCK_MASK                           = 64'h2000;
+localparam     int unsigned SEP_EFUSE_MAP_LOCKS_RMA_CHIPLET_TOKEN_DIGEST_READ_LOCK_SHIFT                          = 13;
+
+localparam longint unsigned SEP_EFUSE_MAP_LOCKS_CLASS_KEY_WRITE_LOCK_MASK                                         = 64'h4000;
+localparam     int unsigned SEP_EFUSE_MAP_LOCKS_CLASS_KEY_WRITE_LOCK_SHIFT                                        = 14;
+
+localparam longint unsigned SEP_EFUSE_MAP_LOCKS_CLASS_KEY_READ_LOCK_MASK                                          = 64'h8000;
+localparam     int unsigned SEP_EFUSE_MAP_LOCKS_CLASS_KEY_READ_LOCK_SHIFT                                         = 15;
+
+localparam longint unsigned SEP_EFUSE_MAP_LOCKS_PUBK_REVOKE_WRITE_LOCK_MASK                                       = 64'h10000;
+localparam     int unsigned SEP_EFUSE_MAP_LOCKS_PUBK_REVOKE_WRITE_LOCK_SHIFT                                      = 16;
+
+localparam longint unsigned SEP_EFUSE_MAP_LOCKS_RESERVED_17_MASK                                                  = 64'h20000;
+localparam     int unsigned SEP_EFUSE_MAP_LOCKS_RESERVED_17_SHIFT                                                 = 17;
+
+localparam longint unsigned SEP_EFUSE_MAP_LOCKS_BL1_VERSION_WRITE_LOCK_MASK                                       = 64'h40000;
+localparam     int unsigned SEP_EFUSE_MAP_LOCKS_BL1_VERSION_WRITE_LOCK_SHIFT                                      = 18;
+
+localparam longint unsigned SEP_EFUSE_MAP_LOCKS_BL1_VERSION_READ_LOCK_MASK                                        = 64'h80000;
+localparam     int unsigned SEP_EFUSE_MAP_LOCKS_BL1_VERSION_READ_LOCK_SHIFT                                       = 19;
+
+localparam longint unsigned SEP_EFUSE_MAP_LOCKS_BL2_VERSION_WRITE_LOCK_MASK                                       = 64'h100000;
+localparam     int unsigned SEP_EFUSE_MAP_LOCKS_BL2_VERSION_WRITE_LOCK_SHIFT                                      = 20;
+
+localparam longint unsigned SEP_EFUSE_MAP_LOCKS_BL2_VERSION_READ_LOCK_MASK                                        = 64'h200000;
+localparam     int unsigned SEP_EFUSE_MAP_LOCKS_BL2_VERSION_READ_LOCK_SHIFT                                       = 21;
+
+localparam longint unsigned SEP_EFUSE_MAP_LOCKS_CHIPLET_UID_WRITE_LOCK_MASK                                       = 64'h400000;
+localparam     int unsigned SEP_EFUSE_MAP_LOCKS_CHIPLET_UID_WRITE_LOCK_SHIFT                                      = 22;
+
+localparam longint unsigned SEP_EFUSE_MAP_LOCKS_CHIPLET_UID_READ_LOCK_MASK                                        = 64'h800000;
+localparam     int unsigned SEP_EFUSE_MAP_LOCKS_CHIPLET_UID_READ_LOCK_SHIFT                                       = 23;
+
+localparam longint unsigned SEP_EFUSE_MAP_LOCKS_SIP_PUBK_HASH0_WRITE_LOCK_MASK                                    = 64'h1000000;
+localparam     int unsigned SEP_EFUSE_MAP_LOCKS_SIP_PUBK_HASH0_WRITE_LOCK_SHIFT                                   = 24;
+
+localparam longint unsigned SEP_EFUSE_MAP_LOCKS_SIP_PUBK_HASH0_READ_LOCK_MASK                                     = 64'h2000000;
+localparam     int unsigned SEP_EFUSE_MAP_LOCKS_SIP_PUBK_HASH0_READ_LOCK_SHIFT                                    = 25;
+
+localparam longint unsigned SEP_EFUSE_MAP_LOCKS_SIP_UID_WRITE_LOCK_MASK                                           = 64'h4000000;
+localparam     int unsigned SEP_EFUSE_MAP_LOCKS_SIP_UID_WRITE_LOCK_SHIFT                                          = 26;
+
+localparam longint unsigned SEP_EFUSE_MAP_LOCKS_SIP_UID_READ_LOCK_MASK                                            = 64'h8000000;
+localparam     int unsigned SEP_EFUSE_MAP_LOCKS_SIP_UID_READ_LOCK_SHIFT                                           = 27;
+
+localparam longint unsigned SEP_EFUSE_MAP_LOCKS_SYS_PUBK_HASH_WRITE_LOCK_MASK                                     = 64'h10000000;
+localparam     int unsigned SEP_EFUSE_MAP_LOCKS_SYS_PUBK_HASH_WRITE_LOCK_SHIFT                                    = 28;
+
+localparam longint unsigned SEP_EFUSE_MAP_LOCKS_SYS_PUBK_HASH_READ_LOCK_MASK                                      = 64'h20000000;
+localparam     int unsigned SEP_EFUSE_MAP_LOCKS_SYS_PUBK_HASH_READ_LOCK_SHIFT                                     = 29;
+
+localparam longint unsigned SEP_EFUSE_MAP_LOCKS_SYS_UID_WRITE_LOCK_MASK                                           = 64'h40000000;
+localparam     int unsigned SEP_EFUSE_MAP_LOCKS_SYS_UID_WRITE_LOCK_SHIFT                                          = 30;
+
+localparam longint unsigned SEP_EFUSE_MAP_LOCKS_SYS_UID_READ_LOCK_MASK                                            = 64'h80000000;
+localparam     int unsigned SEP_EFUSE_MAP_LOCKS_SYS_UID_READ_LOCK_SHIFT                                           = 31;
+
+localparam longint unsigned SEP_EFUSE_MAP_LOCKS_STATUS_RPT_WRITE_LOCK_MASK                                        = 64'h100000000;
+localparam     int unsigned SEP_EFUSE_MAP_LOCKS_STATUS_RPT_WRITE_LOCK_SHIFT                                       = 32;
+
+localparam longint unsigned SEP_EFUSE_MAP_LOCKS_STATUS_RPT_READ_LOCK_MASK                                         = 64'h200000000;
+localparam     int unsigned SEP_EFUSE_MAP_LOCKS_STATUS_RPT_READ_LOCK_SHIFT                                        = 33;
+
+localparam longint unsigned SEP_EFUSE_MAP_LOCKS_ROM_CTL_WRITE_LOCK_MASK                                           = 64'h400000000;
+localparam     int unsigned SEP_EFUSE_MAP_LOCKS_ROM_CTL_WRITE_LOCK_SHIFT                                          = 34;
+
+localparam longint unsigned SEP_EFUSE_MAP_LOCKS_ROM_CTL_READ_LOCK_MASK                                            = 64'h800000000;
+localparam     int unsigned SEP_EFUSE_MAP_LOCKS_ROM_CTL_READ_LOCK_SHIFT                                           = 35;
+
+localparam longint unsigned SEP_EFUSE_MAP_LOCKS_SYSCLK_FREQ_MHZ_WRITE_LOCK_MASK                                   = 64'h1000000000;
+localparam     int unsigned SEP_EFUSE_MAP_LOCKS_SYSCLK_FREQ_MHZ_WRITE_LOCK_SHIFT                                  = 36;
+
+localparam longint unsigned SEP_EFUSE_MAP_LOCKS_SYSCLK_FREQ_MHZ_READ_LOCK_MASK                                    = 64'h2000000000;
+localparam     int unsigned SEP_EFUSE_MAP_LOCKS_SYSCLK_FREQ_MHZ_READ_LOCK_SHIFT                                   = 37;
+
+localparam longint unsigned SEP_EFUSE_MAP_LOCKS_CHIPLET_PUBK_HASH0_WRITE_LOCK_MASK                                = 64'h4000000000;
+localparam     int unsigned SEP_EFUSE_MAP_LOCKS_CHIPLET_PUBK_HASH0_WRITE_LOCK_SHIFT                               = 38;
+
+localparam longint unsigned SEP_EFUSE_MAP_LOCKS_CHIPLET_PUBK_HASH0_READ_LOCK_MASK                                 = 64'h8000000000;
+localparam     int unsigned SEP_EFUSE_MAP_LOCKS_CHIPLET_PUBK_HASH0_READ_LOCK_SHIFT                                = 39;
+
+localparam longint unsigned SEP_EFUSE_MAP_LOCKS_CHIPLET_PUBK_HASH1_WRITE_LOCK_MASK                                = 64'h10000000000;
+localparam     int unsigned SEP_EFUSE_MAP_LOCKS_CHIPLET_PUBK_HASH1_WRITE_LOCK_SHIFT                               = 40;
+
+localparam longint unsigned SEP_EFUSE_MAP_LOCKS_CHIPLET_PUBK_HASH1_READ_LOCK_MASK                                 = 64'h20000000000;
+localparam     int unsigned SEP_EFUSE_MAP_LOCKS_CHIPLET_PUBK_HASH1_READ_LOCK_SHIFT                                = 41;
+
+localparam longint unsigned SEP_EFUSE_MAP_LOCKS_REQUIRED_SIGNERS_WRITE_LOCK_MASK                                  = 64'h40000000000;
+localparam     int unsigned SEP_EFUSE_MAP_LOCKS_REQUIRED_SIGNERS_WRITE_LOCK_SHIFT                                 = 42;
+
+localparam longint unsigned SEP_EFUSE_MAP_LOCKS_RESERVED_43_MASK                                                  = 64'h80000000000;
+localparam     int unsigned SEP_EFUSE_MAP_LOCKS_RESERVED_43_SHIFT                                                 = 43;
+
+localparam longint unsigned SEP_EFUSE_MAP_LOCKS_REQUIRED_ALGS_WRITE_LOCK_MASK                                     = 64'h100000000000;
+localparam     int unsigned SEP_EFUSE_MAP_LOCKS_REQUIRED_ALGS_WRITE_LOCK_SHIFT                                    = 44;
+
+localparam longint unsigned SEP_EFUSE_MAP_LOCKS_RESERVED_45_MASK                                                  = 64'h200000000000;
+localparam     int unsigned SEP_EFUSE_MAP_LOCKS_RESERVED_45_SHIFT                                                 = 45;
+
+localparam longint unsigned SEP_EFUSE_MAP_LOCKS_CHIPLET_PUBK_PQC_HASH0_WRITE_LOCK_MASK                            = 64'h400000000000;
+localparam     int unsigned SEP_EFUSE_MAP_LOCKS_CHIPLET_PUBK_PQC_HASH0_WRITE_LOCK_SHIFT                           = 46;
+
+localparam longint unsigned SEP_EFUSE_MAP_LOCKS_CHIPLET_PUBK_PQC_HASH0_READ_LOCK_MASK                             = 64'h800000000000;
+localparam     int unsigned SEP_EFUSE_MAP_LOCKS_CHIPLET_PUBK_PQC_HASH0_READ_LOCK_SHIFT                            = 47;
+
+localparam longint unsigned SEP_EFUSE_MAP_LOCKS_CHIPLET_PUBK_PQC_HASH1_WRITE_LOCK_MASK                            = 64'h1000000000000;
+localparam     int unsigned SEP_EFUSE_MAP_LOCKS_CHIPLET_PUBK_PQC_HASH1_WRITE_LOCK_SHIFT                           = 48;
+
+localparam longint unsigned SEP_EFUSE_MAP_LOCKS_CHIPLET_PUBK_PQC_HASH1_READ_LOCK_MASK                             = 64'h2000000000000;
+localparam     int unsigned SEP_EFUSE_MAP_LOCKS_CHIPLET_PUBK_PQC_HASH1_READ_LOCK_SHIFT                            = 49;
+
+localparam longint unsigned SEP_EFUSE_MAP_LOCKS_SIP_PUBK_PQC_HASH0_WRITE_LOCK_MASK                                = 64'h4000000000000;
+localparam     int unsigned SEP_EFUSE_MAP_LOCKS_SIP_PUBK_PQC_HASH0_WRITE_LOCK_SHIFT                               = 50;
+
+localparam longint unsigned SEP_EFUSE_MAP_LOCKS_SIP_PUBK_PQC_HASH0_READ_LOCK_MASK                                 = 64'h8000000000000;
+localparam     int unsigned SEP_EFUSE_MAP_LOCKS_SIP_PUBK_PQC_HASH0_READ_LOCK_SHIFT                                = 51;
+
+localparam longint unsigned SEP_EFUSE_MAP_LOCKS_SYS_PUBK_PQC_HASH_WRITE_LOCK_MASK                                 = 64'h10000000000000;
+localparam     int unsigned SEP_EFUSE_MAP_LOCKS_SYS_PUBK_PQC_HASH_WRITE_LOCK_SHIFT                                = 52;
+
+localparam longint unsigned SEP_EFUSE_MAP_LOCKS_SYS_PUBK_PQC_HASH_READ_LOCK_MASK                                  = 64'h20000000000000;
+localparam     int unsigned SEP_EFUSE_MAP_LOCKS_SYS_PUBK_PQC_HASH_READ_LOCK_SHIFT                                 = 53;
+
+localparam longint unsigned SEP_EFUSE_MAP_LOCKS_SIP_PUBK_HASH1_WRITE_LOCK_MASK                                    = 64'h40000000000000;
+localparam     int unsigned SEP_EFUSE_MAP_LOCKS_SIP_PUBK_HASH1_WRITE_LOCK_SHIFT                                   = 54;
+
+localparam longint unsigned SEP_EFUSE_MAP_LOCKS_SIP_PUBK_HASH1_READ_LOCK_MASK                                     = 64'h80000000000000;
+localparam     int unsigned SEP_EFUSE_MAP_LOCKS_SIP_PUBK_HASH1_READ_LOCK_SHIFT                                    = 55;
+
+localparam longint unsigned SEP_EFUSE_MAP_LOCKS_SIP_PUBK_PQC_HASH1_WRITE_LOCK_MASK                                = 64'h100000000000000;
+localparam     int unsigned SEP_EFUSE_MAP_LOCKS_SIP_PUBK_PQC_HASH1_WRITE_LOCK_SHIFT                               = 56;
+
+localparam longint unsigned SEP_EFUSE_MAP_LOCKS_SIP_PUBK_PQC_HASH1_READ_LOCK_MASK                                 = 64'h200000000000000;
+localparam     int unsigned SEP_EFUSE_MAP_LOCKS_SIP_PUBK_PQC_HASH1_READ_LOCK_SHIFT                                = 57;
+
+localparam longint unsigned SEP_EFUSE_MAP_LOCKS_SEP_CHIPLET_ID_WRITE_LOCK_MASK                                    = 64'h400000000000000;
+localparam     int unsigned SEP_EFUSE_MAP_LOCKS_SEP_CHIPLET_ID_WRITE_LOCK_SHIFT                                   = 58;
+
+localparam longint unsigned SEP_EFUSE_MAP_LOCKS_SEP_CHIPLET_ID_READ_LOCK_MASK                                     = 64'h800000000000000;
+localparam     int unsigned SEP_EFUSE_MAP_LOCKS_SEP_CHIPLET_ID_READ_LOCK_SHIFT                                    = 59;
+
+localparam longint unsigned SEP_EFUSE_MAP_LOCKS_SEP_SIP_ID_WRITE_LOCK_MASK                                        = 64'h1000000000000000;
+localparam     int unsigned SEP_EFUSE_MAP_LOCKS_SEP_SIP_ID_WRITE_LOCK_SHIFT                                       = 60;
+
+localparam longint unsigned SEP_EFUSE_MAP_LOCKS_SEP_SIP_ID_READ_LOCK_MASK                                         = 64'h2000000000000000;
+localparam     int unsigned SEP_EFUSE_MAP_LOCKS_SEP_SIP_ID_READ_LOCK_SHIFT                                        = 61;
+
+localparam longint unsigned SEP_EFUSE_MAP_LOCKS_SEP_SYS_ID_WRITE_LOCK_MASK                                        = 64'h4000000000000000;
+localparam     int unsigned SEP_EFUSE_MAP_LOCKS_SEP_SYS_ID_WRITE_LOCK_SHIFT                                       = 62;
+
+localparam longint unsigned SEP_EFUSE_MAP_LOCKS_SEP_SYS_ID_READ_LOCK_MASK                                         = 64'h8000000000000000;
+localparam     int unsigned SEP_EFUSE_MAP_LOCKS_SEP_SYS_ID_READ_LOCK_SHIFT                                        = 63;
+
+localparam int unsigned SEP_EFUSE_MAP_LOCKS_SPARE_SIGNATURE_REVOKE_WRITE_LOCK_MASK                                = 32'h1;
+localparam int unsigned SEP_EFUSE_MAP_LOCKS_SPARE_SIGNATURE_REVOKE_WRITE_LOCK_SHIFT                               = 0;
+
+localparam int unsigned SEP_EFUSE_MAP_LOCKS_SPARE_RESERVED_1_MASK                                                 = 32'h2;
+localparam int unsigned SEP_EFUSE_MAP_LOCKS_SPARE_RESERVED_1_SHIFT                                                = 1;
+
+localparam int unsigned SEP_EFUSE_MAP_LOCKS_SPARE_SPARE0_WRITE_LOCK_MASK                                          = 32'h4;
+localparam int unsigned SEP_EFUSE_MAP_LOCKS_SPARE_SPARE0_WRITE_LOCK_SHIFT                                         = 2;
+
+localparam int unsigned SEP_EFUSE_MAP_LOCKS_SPARE_SPARE0_READ_LOCK_MASK                                           = 32'h8;
+localparam int unsigned SEP_EFUSE_MAP_LOCKS_SPARE_SPARE0_READ_LOCK_SHIFT                                          = 3;
+
+localparam int unsigned SEP_EFUSE_MAP_LOCKS_SPARE_SPARE1_WRITE_LOCK_MASK                                          = 32'h10;
+localparam int unsigned SEP_EFUSE_MAP_LOCKS_SPARE_SPARE1_WRITE_LOCK_SHIFT                                         = 4;
+
+localparam int unsigned SEP_EFUSE_MAP_LOCKS_SPARE_SPARE1_READ_LOCK_MASK                                           = 32'h20;
+localparam int unsigned SEP_EFUSE_MAP_LOCKS_SPARE_SPARE1_READ_LOCK_SHIFT                                          = 5;
+
+localparam int unsigned SEP_EFUSE_MAP_LOCKS_SPARE_SPARE2_WRITE_LOCK_MASK                                          = 32'h40;
+localparam int unsigned SEP_EFUSE_MAP_LOCKS_SPARE_SPARE2_WRITE_LOCK_SHIFT                                         = 6;
+
+localparam int unsigned SEP_EFUSE_MAP_LOCKS_SPARE_SPARE2_READ_LOCK_MASK                                           = 32'h80;
+localparam int unsigned SEP_EFUSE_MAP_LOCKS_SPARE_SPARE2_READ_LOCK_SHIFT                                          = 7;
+
+localparam int unsigned SEP_EFUSE_MAP_LOCKS_SPARE_SPARE3_WRITE_LOCK_MASK                                          = 32'h100;
+localparam int unsigned SEP_EFUSE_MAP_LOCKS_SPARE_SPARE3_WRITE_LOCK_SHIFT                                         = 8;
+
+localparam int unsigned SEP_EFUSE_MAP_LOCKS_SPARE_SPARE3_READ_LOCK_MASK                                           = 32'h200;
+localparam int unsigned SEP_EFUSE_MAP_LOCKS_SPARE_SPARE3_READ_LOCK_SHIFT                                          = 9;
+
+localparam int unsigned SEP_EFUSE_MAP_LOCKS_SPARE_SPARE4_WRITE_LOCK_MASK                                          = 32'h400;
+localparam int unsigned SEP_EFUSE_MAP_LOCKS_SPARE_SPARE4_WRITE_LOCK_SHIFT                                         = 10;
+
+localparam int unsigned SEP_EFUSE_MAP_LOCKS_SPARE_SPARE4_READ_LOCK_MASK                                           = 32'h800;
+localparam int unsigned SEP_EFUSE_MAP_LOCKS_SPARE_SPARE4_READ_LOCK_SHIFT                                          = 11;
+
+localparam int unsigned SEP_EFUSE_MAP_LOCKS_SPARE_SPARE5_WRITE_LOCK_MASK                                          = 32'h1000;
+localparam int unsigned SEP_EFUSE_MAP_LOCKS_SPARE_SPARE5_WRITE_LOCK_SHIFT                                         = 12;
+
+localparam int unsigned SEP_EFUSE_MAP_LOCKS_SPARE_SPARE5_READ_LOCK_MASK                                           = 32'h2000;
+localparam int unsigned SEP_EFUSE_MAP_LOCKS_SPARE_SPARE5_READ_LOCK_SHIFT                                          = 13;
+
+localparam int unsigned SEP_EFUSE_MAP_LOCKS_SPARE_SPARE6_WRITE_LOCK_MASK                                          = 32'h4000;
+localparam int unsigned SEP_EFUSE_MAP_LOCKS_SPARE_SPARE6_WRITE_LOCK_SHIFT                                         = 14;
+
+localparam int unsigned SEP_EFUSE_MAP_LOCKS_SPARE_SPARE6_READ_LOCK_MASK                                           = 32'h8000;
+localparam int unsigned SEP_EFUSE_MAP_LOCKS_SPARE_SPARE6_READ_LOCK_SHIFT                                          = 15;
+
+localparam int unsigned SEP_EFUSE_MAP_LOCKS_SPARE_SPARE7_WRITE_LOCK_MASK                                          = 32'h10000;
+localparam int unsigned SEP_EFUSE_MAP_LOCKS_SPARE_SPARE7_WRITE_LOCK_SHIFT                                         = 16;
+
+localparam int unsigned SEP_EFUSE_MAP_LOCKS_SPARE_SPARE7_READ_LOCK_MASK                                           = 32'h20000;
+localparam int unsigned SEP_EFUSE_MAP_LOCKS_SPARE_SPARE7_READ_LOCK_SHIFT                                          = 17;
+
+localparam int unsigned SEP_EFUSE_MAP_LOCKS_SPARE_VERIFIER_REVOKE_WRITE_LOCK_MASK                                 = 32'h40000;
+localparam int unsigned SEP_EFUSE_MAP_LOCKS_SPARE_VERIFIER_REVOKE_WRITE_LOCK_SHIFT                                = 18;
+
+localparam int unsigned SEP_EFUSE_MAP_LOCKS_SPARE_RESERVED_19_MASK                                                = 32'h80000;
+localparam int unsigned SEP_EFUSE_MAP_LOCKS_SPARE_RESERVED_19_SHIFT                                               = 19;
+
+localparam int unsigned SEP_EFUSE_MAP_LOCKS_SPARE_VERIFIER_VERSION_WRITE_LOCK_MASK                                = 32'h100000;
+localparam int unsigned SEP_EFUSE_MAP_LOCKS_SPARE_VERIFIER_VERSION_WRITE_LOCK_SHIFT                               = 20;
+
+localparam int unsigned SEP_EFUSE_MAP_LOCKS_SPARE_RESERVED_21_MASK                                                = 32'h200000;
+localparam int unsigned SEP_EFUSE_MAP_LOCKS_SPARE_RESERVED_21_SHIFT                                               = 21;
+
+localparam int unsigned SEP_EFUSE_MAP_LOCKS_SPARE_SPARE_LOCK_RSVD_MASK                                            = 32'hFFC00000;
+localparam int unsigned SEP_EFUSE_MAP_LOCKS_SPARE_SPARE_LOCK_RSVD_SHIFT                                           = 22;
+
+localparam int unsigned SEP_EFUSE_MAP_LC_STATE_LC_STATE_MASK                                                      = 32'hFF;
+localparam int unsigned SEP_EFUSE_MAP_LC_STATE_LC_STATE_SHIFT                                                     = 0;
+
+localparam int unsigned SEP_EFUSE_MAP_LC_STATE_RSVD_MASK                                                          = 32'hFFFFFF00;
+localparam int unsigned SEP_EFUSE_MAP_LC_STATE_RSVD_SHIFT                                                         = 8;
+
+localparam int unsigned SEP_EFUSE_MAP_SBOOT_DIS_DISABLE_SECURE_BOOT_MASK                                          = 32'h1;
+localparam int unsigned SEP_EFUSE_MAP_SBOOT_DIS_DISABLE_SECURE_BOOT_SHIFT                                         = 0;
+
+localparam int unsigned SEP_EFUSE_MAP_SBOOT_DIS_RSVD_MASK                                                         = 32'hFFFFFFFE;
+localparam int unsigned SEP_EFUSE_MAP_SBOOT_DIS_RSVD_SHIFT                                                        = 1;
+
+localparam int unsigned SEP_EFUSE_MAP_TRANSIENT_RMA_EN_TRANSIENT_RMA_EN_MASK                                      = 32'h1;
+localparam int unsigned SEP_EFUSE_MAP_TRANSIENT_RMA_EN_TRANSIENT_RMA_EN_SHIFT                                     = 0;
+
+localparam int unsigned SEP_EFUSE_MAP_TRANSIENT_RMA_EN_RSVD_MASK                                                  = 32'hFFFFFFFE;
+localparam int unsigned SEP_EFUSE_MAP_TRANSIENT_RMA_EN_RSVD_SHIFT                                                 = 1;
+
+localparam longint unsigned SEP_EFUSE_MAP_LC_DISABLE_SEP_DEBUG_MASK                                               = 64'h1;
+localparam     int unsigned SEP_EFUSE_MAP_LC_DISABLE_SEP_DEBUG_SHIFT                                              = 0;
+
+localparam longint unsigned SEP_EFUSE_MAP_LC_DISABLE_CHIPLET_DBG_MASK                                             = 64'h2;
+localparam     int unsigned SEP_EFUSE_MAP_LC_DISABLE_CHIPLET_DBG_SHIFT                                            = 1;
+
+localparam longint unsigned SEP_EFUSE_MAP_LC_DISABLE_SEP_FUSE_DBG_MASK                                            = 64'h4;
+localparam     int unsigned SEP_EFUSE_MAP_LC_DISABLE_SEP_FUSE_DBG_SHIFT                                           = 2;
+
+localparam longint unsigned SEP_EFUSE_MAP_LC_DISABLE_SMC_FUSE_DBG_MASK                                            = 64'h8;
+localparam     int unsigned SEP_EFUSE_MAP_LC_DISABLE_SMC_FUSE_DBG_SHIFT                                           = 3;
+
+localparam longint unsigned SEP_EFUSE_MAP_LC_DISABLE_ENTROPY_DBG_MASK                                             = 64'h10;
+localparam     int unsigned SEP_EFUSE_MAP_LC_DISABLE_ENTROPY_DBG_SHIFT                                            = 4;
+
+localparam longint unsigned SEP_EFUSE_MAP_LC_DISABLE_DEBUG_RESERVED_DBG1_MASK                                     = 64'hFFFFE0;
+localparam     int unsigned SEP_EFUSE_MAP_LC_DISABLE_DEBUG_RESERVED_DBG1_SHIFT                                    = 5;
+
+localparam longint unsigned SEP_EFUSE_MAP_LC_DISABLE_SIP_DEBUG_MASK                                               = 64'h1000000;
+localparam     int unsigned SEP_EFUSE_MAP_LC_DISABLE_SIP_DEBUG_SHIFT                                              = 24;
+
+localparam longint unsigned SEP_EFUSE_MAP_LC_DISABLE_DEBUG_RESERVED_DBG2_MASK                                     = 64'hFFFFFE000000;
+localparam     int unsigned SEP_EFUSE_MAP_LC_DISABLE_DEBUG_RESERVED_DBG2_SHIFT                                    = 25;
+
+localparam longint unsigned SEP_EFUSE_MAP_LC_DISABLE_FUNC_RESERVED_MASK                                           = 64'hFFFF000000000000;
+localparam     int unsigned SEP_EFUSE_MAP_LC_DISABLE_FUNC_RESERVED_SHIFT                                          = 48;
+
+localparam  bit [255:0] SEP_EFUSE_MAP_RMA_SIP_TOKEN_DIGEST_TOKEN_DIGEST_MASK                                      = 256'hFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF;
+localparam int unsigned SEP_EFUSE_MAP_RMA_SIP_TOKEN_DIGEST_TOKEN_DIGEST_SHIFT                                     = 0;
+
+localparam  bit [255:0] SEP_EFUSE_MAP_RMA_CHIPLET_TOKEN_DIGEST_TOKEN_DIGEST_MASK                                  = 256'hFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF;
+localparam int unsigned SEP_EFUSE_MAP_RMA_CHIPLET_TOKEN_DIGEST_TOKEN_DIGEST_SHIFT                                 = 0;
+
+localparam  bit [255:0] SEP_EFUSE_MAP_CLASS_KEY_KEY_MASK                                                          = 256'hFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF;
+localparam int unsigned SEP_EFUSE_MAP_CLASS_KEY_KEY_SHIFT                                                         = 0;
+
+localparam int unsigned SEP_EFUSE_MAP_PUBK_REVOKE_SELECT_MASK                                                     = 32'hFFFFFFFF;
+localparam int unsigned SEP_EFUSE_MAP_PUBK_REVOKE_SELECT_SHIFT                                                    = 0;
+
+localparam  bit [255:0] SEP_EFUSE_MAP_BL1_VERSION_VERSION_MASK                                                    = 256'hFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF;
+localparam int unsigned SEP_EFUSE_MAP_BL1_VERSION_VERSION_SHIFT                                                   = 0;
+
+localparam  bit [255:0] SEP_EFUSE_MAP_BL2_VERSION_VERSION_MASK                                                    = 256'hFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF;
+localparam int unsigned SEP_EFUSE_MAP_BL2_VERSION_VERSION_SHIFT                                                   = 0;
+
+localparam  bit [255:0] SEP_EFUSE_MAP_CHIPLET_UID_UID_MASK                                                        = 256'hFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF;
+localparam int unsigned SEP_EFUSE_MAP_CHIPLET_UID_UID_SHIFT                                                       = 0;
+
+localparam  bit [255:0] SEP_EFUSE_MAP_SIP_PUBK_HASH_KEY_HASH_MASK                                                 = 256'hFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF;
+localparam int unsigned SEP_EFUSE_MAP_SIP_PUBK_HASH_KEY_HASH_SHIFT                                                = 0;
+
+localparam  bit [255:0] SEP_EFUSE_MAP_SIP_UID_UID_MASK                                                            = 256'hFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF;
+localparam int unsigned SEP_EFUSE_MAP_SIP_UID_UID_SHIFT                                                           = 0;
+
+localparam  bit [255:0] SEP_EFUSE_MAP_SYS_PUBK_HASH_KEY_HASH_MASK                                                 = 256'hFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF;
+localparam int unsigned SEP_EFUSE_MAP_SYS_PUBK_HASH_KEY_HASH_SHIFT                                                = 0;
+
+localparam  bit [255:0] SEP_EFUSE_MAP_SYS_UID_UID_MASK                                                            = 256'hFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF;
+localparam int unsigned SEP_EFUSE_MAP_SYS_UID_UID_SHIFT                                                           = 0;
+
+localparam int unsigned SEP_EFUSE_MAP_STATUS_RPT_RPT_MASK                                                         = 32'h3;
+localparam int unsigned SEP_EFUSE_MAP_STATUS_RPT_RPT_SHIFT                                                        = 0;
+
+localparam int unsigned SEP_EFUSE_MAP_STATUS_RPT_RESERVED_MASK                                                    = 32'hFFFFFFFC;
+localparam int unsigned SEP_EFUSE_MAP_STATUS_RPT_RESERVED_SHIFT                                                   = 2;
+
+localparam int unsigned SEP_EFUSE_MAP_ROM_CTL_RESERVED_MASK                                                       = 32'hFFFFFFFF;
+localparam int unsigned SEP_EFUSE_MAP_ROM_CTL_RESERVED_SHIFT                                                      = 0;
+
+localparam int unsigned SEP_EFUSE_MAP_SYSCLK_FREQ_MHZ_SYSCLK_FREQ_MHZ_MASK                                        = 32'h7FF;
+localparam int unsigned SEP_EFUSE_MAP_SYSCLK_FREQ_MHZ_SYSCLK_FREQ_MHZ_SHIFT                                       = 0;
+
+localparam int unsigned SEP_EFUSE_MAP_SYSCLK_FREQ_MHZ_RSVD_MASK                                                   = 32'hFFFFF800;
+localparam int unsigned SEP_EFUSE_MAP_SYSCLK_FREQ_MHZ_RSVD_SHIFT                                                  = 11;
+
+localparam  bit [255:0] SEP_EFUSE_MAP_CHIPLET_PUBK_HASH_KEY_HASH_MASK                                             = 256'hFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF;
+localparam int unsigned SEP_EFUSE_MAP_CHIPLET_PUBK_HASH_KEY_HASH_SHIFT                                            = 0;
+
+localparam longint unsigned SEP_EFUSE_MAP_REQUIRED_SIGNERS_REQUIRED_CO_SIGNERS_MASK                               = 64'hFF;
+localparam     int unsigned SEP_EFUSE_MAP_REQUIRED_SIGNERS_REQUIRED_CO_SIGNERS_SHIFT                              = 0;
+
+localparam longint unsigned SEP_EFUSE_MAP_REQUIRED_SIGNERS_CO_SIGNER_OWNER_MASK                                   = 64'hFFFFFFFF00;
+localparam     int unsigned SEP_EFUSE_MAP_REQUIRED_SIGNERS_CO_SIGNER_OWNER_SHIFT                                  = 8;
+
+localparam longint unsigned SEP_EFUSE_MAP_REQUIRED_SIGNERS_ROOT_OWNER_MASK                                        = 64'hF0000000000;
+localparam     int unsigned SEP_EFUSE_MAP_REQUIRED_SIGNERS_ROOT_OWNER_SHIFT                                       = 40;
+
+localparam longint unsigned SEP_EFUSE_MAP_REQUIRED_SIGNERS_RESERVED_MASK                                          = 64'hFFFFF00000000000;
+localparam     int unsigned SEP_EFUSE_MAP_REQUIRED_SIGNERS_RESERVED_SHIFT                                         = 44;
+
+localparam longint unsigned SEP_EFUSE_MAP_REQUIRED_ALGS_ROOT_ALGS_MASK                                            = 64'hF;
+localparam     int unsigned SEP_EFUSE_MAP_REQUIRED_ALGS_ROOT_ALGS_SHIFT                                           = 0;
+
+localparam longint unsigned SEP_EFUSE_MAP_REQUIRED_ALGS_VERIFIER_ALGS_MASK                                        = 64'hF0;
+localparam     int unsigned SEP_EFUSE_MAP_REQUIRED_ALGS_VERIFIER_ALGS_SHIFT                                       = 4;
+
+localparam longint unsigned SEP_EFUSE_MAP_REQUIRED_ALGS_CO_SIGNER_ALGS_MASK                                       = 64'hFFFFFFFF00;
+localparam     int unsigned SEP_EFUSE_MAP_REQUIRED_ALGS_CO_SIGNER_ALGS_SHIFT                                      = 8;
+
+localparam longint unsigned SEP_EFUSE_MAP_REQUIRED_ALGS_RESERVED_MASK                                             = 64'hFFFFFF0000000000;
+localparam     int unsigned SEP_EFUSE_MAP_REQUIRED_ALGS_RESERVED_SHIFT                                            = 40;
+
+localparam  bit [255:0] SEP_EFUSE_MAP_CHIPLET_PUBK_PQC_HASH_KEY_HASH_MASK                                         = 256'hFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF;
+localparam int unsigned SEP_EFUSE_MAP_CHIPLET_PUBK_PQC_HASH_KEY_HASH_SHIFT                                        = 0;
+
+localparam  bit [255:0] SEP_EFUSE_MAP_SIP_PUBK_PQC_HASH_KEY_HASH_MASK                                             = 256'hFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF;
+localparam int unsigned SEP_EFUSE_MAP_SIP_PUBK_PQC_HASH_KEY_HASH_SHIFT                                            = 0;
+
+localparam  bit [255:0] SEP_EFUSE_MAP_SYS_PUBK_PQC_HASH_KEY_HASH_MASK                                             = 256'hFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF;
+localparam int unsigned SEP_EFUSE_MAP_SYS_PUBK_PQC_HASH_KEY_HASH_SHIFT                                            = 0;
+
+localparam  bit [255:0] SEP_EFUSE_MAP_SEP_ID_ID_MASK                                                              = 256'hFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF;
+localparam int unsigned SEP_EFUSE_MAP_SEP_ID_ID_SHIFT                                                             = 0;
+
+localparam longint unsigned SEP_EFUSE_MAP_SIGNATURE_REVOKE_CLASSICAL_CLASSES_MASK                                 = 64'hFF;
+localparam     int unsigned SEP_EFUSE_MAP_SIGNATURE_REVOKE_CLASSICAL_CLASSES_SHIFT                                = 0;
+
+localparam longint unsigned SEP_EFUSE_MAP_SIGNATURE_REVOKE_CLASSICAL_GROUP_MASK                                   = 64'hFF00;
+localparam     int unsigned SEP_EFUSE_MAP_SIGNATURE_REVOKE_CLASSICAL_GROUP_SHIFT                                  = 8;
+
+localparam longint unsigned SEP_EFUSE_MAP_SIGNATURE_REVOKE_RESERVED0_MASK                                         = 64'hFF0000;
+localparam     int unsigned SEP_EFUSE_MAP_SIGNATURE_REVOKE_RESERVED0_SHIFT                                        = 16;
+
+localparam longint unsigned SEP_EFUSE_MAP_SIGNATURE_REVOKE_PQC_CLASSES_MASK                                       = 64'hFF000000;
+localparam     int unsigned SEP_EFUSE_MAP_SIGNATURE_REVOKE_PQC_CLASSES_SHIFT                                      = 24;
+
+localparam longint unsigned SEP_EFUSE_MAP_SIGNATURE_REVOKE_PQC_GROUP_MASK                                         = 64'hFF00000000;
+localparam     int unsigned SEP_EFUSE_MAP_SIGNATURE_REVOKE_PQC_GROUP_SHIFT                                        = 32;
+
+localparam longint unsigned SEP_EFUSE_MAP_SIGNATURE_REVOKE_RESERVED1_MASK                                         = 64'hFFFFFF0000000000;
+localparam     int unsigned SEP_EFUSE_MAP_SIGNATURE_REVOKE_RESERVED1_SHIFT                                        = 40;
+
+localparam  bit [255:0] SEP_EFUSE_MAP_SPARE_256_BITS_RSVD_MASK                                                    = 256'hFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF;
+localparam int unsigned SEP_EFUSE_MAP_SPARE_256_BITS_RSVD_SHIFT                                                   = 0;
+
+localparam  bit [127:0] SEP_EFUSE_MAP_SPARE_128_BITS_RSVD_MASK                                                    = 128'hFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF;
+localparam int unsigned SEP_EFUSE_MAP_SPARE_128_BITS_RSVD_SHIFT                                                   = 0;
+
+localparam longint unsigned SEP_EFUSE_MAP_SPARE_64_BITS_RSVD_MASK                                                 = 64'hFFFFFFFFFFFFFFFF;
+localparam     int unsigned SEP_EFUSE_MAP_SPARE_64_BITS_RSVD_SHIFT                                                = 0;
+
+localparam  bit [127:0] SEP_EFUSE_MAP_VERIFIER_REVOKE_REVOKE_MASK                                                 = 128'hFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF;
+localparam int unsigned SEP_EFUSE_MAP_VERIFIER_REVOKE_REVOKE_SHIFT                                                = 0;
+
+localparam longint unsigned SEP_EFUSE_MAP_VERIFIER_VERSION_VERSION_MASK                                           = 64'hFFFFFFFFFFFFFFFF;
+localparam     int unsigned SEP_EFUSE_MAP_VERIFIER_VERSION_VERSION_SHIFT                                          = 0;
 
 localparam int unsigned ABR_REG_MLDSA_NAME_NAME_MASK                                                              = 32'hFFFFFFFF;
 localparam int unsigned ABR_REG_MLDSA_NAME_NAME_SHIFT                                                             = 0;
@@ -9170,11 +9263,11 @@ localparam int unsigned SEP_CPU_CTRL_SEP_TEST_CTRL_FAST_ICCM_EN_SHIFT           
 localparam int unsigned SEP_CPU_CTRL_SEP_TEST_CTRL_FAST_SPI_EN_MASK                                               = 32'h80000000;
 localparam int unsigned SEP_CPU_CTRL_SEP_TEST_CTRL_FAST_SPI_EN_SHIFT                                              = 31;
 
-localparam longint unsigned SEP_CPU_CTRL_SEP_GLOBAL_BASE_ADDR_ADDR_MASK                                           = 64'hFFFFFFFFFFFFFF;
-localparam     int unsigned SEP_CPU_CTRL_SEP_GLOBAL_BASE_ADDR_ADDR_SHIFT                                          = 0;
+localparam longint unsigned SEP_CPU_CTRL_SEP_GLOBAL_BASE_ADDR_ADDR_MASK                                           = 64'hFFFFFFFFFFF000;
+localparam     int unsigned SEP_CPU_CTRL_SEP_GLOBAL_BASE_ADDR_ADDR_SHIFT                                          = 12;
 
-localparam longint unsigned SEP_CPU_CTRL_SEP_LOCAL_BASE_ADDR_ADDR_MASK                                            = 64'hFFFFFFFFFFFFFF;
-localparam     int unsigned SEP_CPU_CTRL_SEP_LOCAL_BASE_ADDR_ADDR_SHIFT                                           = 0;
+localparam longint unsigned SEP_CPU_CTRL_SEP_LOCAL_BASE_ADDR_ADDR_MASK                                            = 64'hFFFFFFFFFFF000;
+localparam     int unsigned SEP_CPU_CTRL_SEP_LOCAL_BASE_ADDR_ADDR_SHIFT                                           = 12;
 
 localparam longint unsigned SEP_CPU_CTRL_SEP_REGION_SIZE_SIZE_MASK                                                = 64'hFFFFFFFF;
 localparam     int unsigned SEP_CPU_CTRL_SEP_REGION_SIZE_SIZE_SHIFT                                               = 0;
@@ -9469,6 +9562,15 @@ localparam int unsigned EL2_PIC_MEIGWCTRL_IRQ_TYPE_SHIFT                        
 
 localparam int unsigned EL2_PIC_MEIGWCLR_CLEAR_MASK                                                               = 32'h1;
 localparam int unsigned EL2_PIC_MEIGWCLR_CLEAR_SHIFT                                                              = 0;
+
+
+
+
+
+
+
+
+
 
 
 
@@ -10636,6 +10738,143 @@ typedef struct packed {
 
 
 typedef struct packed {
+    logic [0:0]   edn_fatal_err ;
+    logic [0:0]   edn_cmd_req_done ;
+} edn_intr_state_reg_t;
+
+
+
+typedef struct packed {
+    logic [0:0]   edn_fatal_err ;
+    logic [0:0]   edn_cmd_req_done ;
+} edn_intr_enable_reg_t;
+
+
+
+typedef struct packed {
+    logic [0:0]   edn_fatal_err ;
+    logic [0:0]   edn_cmd_req_done ;
+} edn_intr_test_reg_t;
+
+
+
+typedef struct packed {
+    logic [0:0]   fatal_alert ;
+    logic [0:0]   recov_alert ;
+} edn_alert_test_reg_t;
+
+
+
+typedef struct packed {
+    logic [0:0]   regwen ;
+} edn_regwen_reg_t;
+
+
+
+typedef struct packed {
+    logic [3:0]   cmd_fifo_rst ;
+    logic [3:0]   auto_req_mode ;
+    logic [3:0]   boot_req_mode ;
+    logic [3:0]   edn_enable ;
+} edn_ctrl_reg_t;
+
+
+
+typedef struct packed {
+    logic [31:0]   boot_ins_cmd ;
+} edn_boot_ins_cmd_reg_t;
+
+
+
+typedef struct packed {
+    logic [31:0]   boot_gen_cmd ;
+} edn_boot_gen_cmd_reg_t;
+
+
+
+typedef struct packed {
+    logic [31:0]   sw_cmd_req ;
+} edn_sw_cmd_req_reg_t;
+
+
+
+typedef struct packed {
+    logic [2:0]   cmd_sts ;
+    logic [0:0]   cmd_ack ;
+    logic [0:0]   cmd_rdy ;
+    logic [0:0]   cmd_reg_rdy ;
+} edn_sw_cmd_sts_reg_t;
+
+
+
+typedef struct packed {
+    logic [2:0]   cmd_sts ;
+    logic [0:0]   cmd_ack ;
+    logic [3:0]   cmd_type ;
+    logic [0:0]   auto_mode ;
+    logic [0:0]   boot_mode ;
+} edn_hw_cmd_sts_reg_t;
+
+
+
+typedef struct packed {
+    logic [31:0]   reseed_cmd ;
+} edn_reseed_cmd_reg_t;
+
+
+
+typedef struct packed {
+    logic [31:0]   generate_cmd ;
+} edn_generate_cmd_reg_t;
+
+
+
+typedef struct packed {
+    logic [31:0]   max_num_reqs_between_reseeds ;
+} edn_max_num_reqs_between_reseeds_reg_t;
+
+
+
+typedef struct packed {
+    logic [0:0]   csrng_ack_err ;
+    logic [0:0]   edn_bus_cmp_alert ;
+    logic [7:0]   rsvd_0 ;
+    logic [0:0]   cmd_fifo_rst_field_alert ;
+    logic [0:0]   auto_req_mode_field_alert ;
+    logic [0:0]   boot_req_mode_field_alert ;
+    logic [0:0]   edn_enable_field_alert ;
+} edn_recov_alert_sts_reg_t;
+
+
+
+typedef struct packed {
+    logic [0:0]   fifo_state_err ;
+    logic [0:0]   fifo_read_err ;
+    logic [0:0]   fifo_write_err ;
+    logic [4:0]   rsvd_1 ;
+    logic [0:0]   edn_cntr_err ;
+    logic [0:0]   edn_main_sm_err ;
+    logic [0:0]   edn_ack_sm_err ;
+    logic [17:0]   rsvd_0 ;
+    logic [0:0]   sfifo_gencmd_err ;
+    logic [0:0]   sfifo_rescmd_err ;
+} edn_err_code_reg_t;
+
+
+
+typedef struct packed {
+    logic [4:0]   err_code_test ;
+} edn_err_code_test_reg_t;
+
+
+
+typedef struct packed {
+    logic [8:0]   main_sm_state ;
+} edn_main_sm_state_reg_t;
+
+
+
+typedef struct packed {
     logic [0:0]   cs_fatal_err ;
     logic [0:0]   cs_hw_inst_exc ;
     logic [0:0]   cs_entropy_req ;
@@ -10814,143 +11053,6 @@ typedef struct packed {
 typedef struct packed {
     logic [5:0]   main_sm_state ;
 } csrng_main_sm_state_reg_t;
-
-
-
-typedef struct packed {
-    logic [0:0]   edn_fatal_err ;
-    logic [0:0]   edn_cmd_req_done ;
-} edn_intr_state_reg_t;
-
-
-
-typedef struct packed {
-    logic [0:0]   edn_fatal_err ;
-    logic [0:0]   edn_cmd_req_done ;
-} edn_intr_enable_reg_t;
-
-
-
-typedef struct packed {
-    logic [0:0]   edn_fatal_err ;
-    logic [0:0]   edn_cmd_req_done ;
-} edn_intr_test_reg_t;
-
-
-
-typedef struct packed {
-    logic [0:0]   fatal_alert ;
-    logic [0:0]   recov_alert ;
-} edn_alert_test_reg_t;
-
-
-
-typedef struct packed {
-    logic [0:0]   regwen ;
-} edn_regwen_reg_t;
-
-
-
-typedef struct packed {
-    logic [3:0]   cmd_fifo_rst ;
-    logic [3:0]   auto_req_mode ;
-    logic [3:0]   boot_req_mode ;
-    logic [3:0]   edn_enable ;
-} edn_ctrl_reg_t;
-
-
-
-typedef struct packed {
-    logic [31:0]   boot_ins_cmd ;
-} edn_boot_ins_cmd_reg_t;
-
-
-
-typedef struct packed {
-    logic [31:0]   boot_gen_cmd ;
-} edn_boot_gen_cmd_reg_t;
-
-
-
-typedef struct packed {
-    logic [31:0]   sw_cmd_req ;
-} edn_sw_cmd_req_reg_t;
-
-
-
-typedef struct packed {
-    logic [2:0]   cmd_sts ;
-    logic [0:0]   cmd_ack ;
-    logic [0:0]   cmd_rdy ;
-    logic [0:0]   cmd_reg_rdy ;
-} edn_sw_cmd_sts_reg_t;
-
-
-
-typedef struct packed {
-    logic [2:0]   cmd_sts ;
-    logic [0:0]   cmd_ack ;
-    logic [3:0]   cmd_type ;
-    logic [0:0]   auto_mode ;
-    logic [0:0]   boot_mode ;
-} edn_hw_cmd_sts_reg_t;
-
-
-
-typedef struct packed {
-    logic [31:0]   reseed_cmd ;
-} edn_reseed_cmd_reg_t;
-
-
-
-typedef struct packed {
-    logic [31:0]   generate_cmd ;
-} edn_generate_cmd_reg_t;
-
-
-
-typedef struct packed {
-    logic [31:0]   max_num_reqs_between_reseeds ;
-} edn_max_num_reqs_between_reseeds_reg_t;
-
-
-
-typedef struct packed {
-    logic [0:0]   csrng_ack_err ;
-    logic [0:0]   edn_bus_cmp_alert ;
-    logic [7:0]   rsvd_0 ;
-    logic [0:0]   cmd_fifo_rst_field_alert ;
-    logic [0:0]   auto_req_mode_field_alert ;
-    logic [0:0]   boot_req_mode_field_alert ;
-    logic [0:0]   edn_enable_field_alert ;
-} edn_recov_alert_sts_reg_t;
-
-
-
-typedef struct packed {
-    logic [0:0]   fifo_state_err ;
-    logic [0:0]   fifo_read_err ;
-    logic [0:0]   fifo_write_err ;
-    logic [4:0]   rsvd_1 ;
-    logic [0:0]   edn_cntr_err ;
-    logic [0:0]   edn_main_sm_err ;
-    logic [0:0]   edn_ack_sm_err ;
-    logic [17:0]   rsvd_0 ;
-    logic [0:0]   sfifo_gencmd_err ;
-    logic [0:0]   sfifo_rescmd_err ;
-} edn_err_code_reg_t;
-
-
-
-typedef struct packed {
-    logic [4:0]   err_code_test ;
-} edn_err_code_test_reg_t;
-
-
-
-typedef struct packed {
-    logic [8:0]   main_sm_state ;
-} edn_main_sm_state_reg_t;
 
 
 
@@ -11543,271 +11645,6 @@ typedef struct packed {
 
 
 typedef struct packed {
-    logic [0:0]   sep_sys_id_read_lock ;
-    logic [0:0]   sep_sys_id_write_lock ;
-    logic [0:0]   sep_sip_id_read_lock ;
-    logic [0:0]   sep_sip_id_write_lock ;
-    logic [0:0]   sep_chiplet_id_read_lock ;
-    logic [0:0]   sep_chiplet_id_write_lock ;
-    logic [0:0]   sip_pubk_pqc_hash1_read_lock ;
-    logic [0:0]   sip_pubk_pqc_hash1_write_lock ;
-    logic [0:0]   sip_pubk_hash1_read_lock ;
-    logic [0:0]   sip_pubk_hash1_write_lock ;
-    logic [0:0]   sys_pubk_pqc_hash_read_lock ;
-    logic [0:0]   sys_pubk_pqc_hash_write_lock ;
-    logic [0:0]   sip_pubk_pqc_hash0_read_lock ;
-    logic [0:0]   sip_pubk_pqc_hash0_write_lock ;
-    logic [0:0]   chiplet_pubk_pqc_hash1_read_lock ;
-    logic [0:0]   chiplet_pubk_pqc_hash1_write_lock ;
-    logic [0:0]   chiplet_pubk_pqc_hash0_read_lock ;
-    logic [0:0]   chiplet_pubk_pqc_hash0_write_lock ;
-    logic [0:0]   required_algs_read_lock ;
-    logic [0:0]   required_algs_write_lock ;
-    logic [0:0]   required_signers_read_lock ;
-    logic [0:0]   required_signers_write_lock ;
-    logic [0:0]   chiplet_pubk_hash1_read_lock ;
-    logic [0:0]   chiplet_pubk_hash1_write_lock ;
-    logic [0:0]   chiplet_pubk_hash0_read_lock ;
-    logic [0:0]   chiplet_pubk_hash0_write_lock ;
-    logic [0:0]   sysclk_freq_mhz_read_lock ;
-    logic [0:0]   sysclk_freq_mhz_write_lock ;
-    logic [0:0]   rom_ctl_read_lock ;
-    logic [0:0]   rom_ctl_write_lock ;
-    logic [0:0]   status_rpt_read_lock ;
-    logic [0:0]   status_rpt_write_lock ;
-    logic [0:0]   sys_uid_read_lock ;
-    logic [0:0]   sys_uid_write_lock ;
-    logic [0:0]   sys_pubk_hash_read_lock ;
-    logic [0:0]   sys_pubk_hash_write_lock ;
-    logic [0:0]   sip_uid_read_lock ;
-    logic [0:0]   sip_uid_write_lock ;
-    logic [0:0]   sip_pubk_hash0_read_lock ;
-    logic [0:0]   sip_pubk_hash0_write_lock ;
-    logic [0:0]   chiplet_uid_read_lock ;
-    logic [0:0]   chiplet_uid_write_lock ;
-    logic [0:0]   bl2_version_read_lock ;
-    logic [0:0]   bl2_version_write_lock ;
-    logic [0:0]   bl1_version_read_lock ;
-    logic [0:0]   bl1_version_write_lock ;
-    logic [0:0]   chiplet_pubk_revoke_read_lock ;
-    logic [0:0]   chiplet_pubk_revoke_write_lock ;
-    logic [0:0]   class_key_read_lock ;
-    logic [0:0]   class_key_write_lock ;
-    logic [0:0]   rma_chiplet_token_digest_read_lock ;
-    logic [0:0]   rma_chiplet_token_digest_write_lock ;
-    logic [0:0]   rma_sip_token_digest_read_lock ;
-    logic [0:0]   rma_sip_token_digest_write_lock ;
-    logic [0:0]   sys_dis_read_lock ;
-    logic [0:0]   sys_dis_write_lock ;
-    logic [0:0]   sip_dis_read_lock ;
-    logic [0:0]   sip_dis_write_lock ;
-    logic [0:0]   transient_rma_en_read_lock ;
-    logic [0:0]   transient_rma_en_write_lock ;
-    logic [0:0]   sboot_dis_read_lock ;
-    logic [0:0]   sboot_dis_write_lock ;
-    logic [0:0]   lc_state_read_lock ;
-    logic [0:0]   lc_state_write_lock ;
-} sep_efuse_map_locks_reg_t;
-
-
-
-typedef struct packed {
-    logic [13:0]   spare_lock_rsvd ;
-    logic [0:0]   spare8_read_lock ;
-    logic [0:0]   spare8_write_lock ;
-    logic [0:0]   spare7_read_lock ;
-    logic [0:0]   spare7_write_lock ;
-    logic [0:0]   spare6_read_lock ;
-    logic [0:0]   spare6_write_lock ;
-    logic [0:0]   spare5_read_lock ;
-    logic [0:0]   spare5_write_lock ;
-    logic [0:0]   spare4_read_lock ;
-    logic [0:0]   spare4_write_lock ;
-    logic [0:0]   spare3_read_lock ;
-    logic [0:0]   spare3_write_lock ;
-    logic [0:0]   spare2_read_lock ;
-    logic [0:0]   spare2_write_lock ;
-    logic [0:0]   spare1_read_lock ;
-    logic [0:0]   spare1_write_lock ;
-    logic [0:0]   spare0_read_lock ;
-    logic [0:0]   spare0_write_lock ;
-} sep_efuse_map_locks_spare_reg_t;
-
-
-
-typedef struct packed {
-    logic [23:0]   rsvd ;
-    logic [7:0]   lc_state ;
-} sep_efuse_map_lc_state_reg_t;
-
-
-
-typedef struct packed {
-    logic [30:0]   rsvd ;
-    logic [0:0]   disable_secure_boot ;
-} sep_efuse_map_sboot_dis_reg_t;
-
-
-
-typedef struct packed {
-    logic [30:0]   rsvd ;
-    logic [0:0]   transient_rma_en ;
-} sep_efuse_map_transient_rma_en_reg_t;
-
-
-
-typedef struct packed {
-    logic [15:0]   func_reserved ;
-    logic [22:0]   debug_reserved_dbg2 ;
-    logic [0:0]   sip_debug ;
-    logic [19:0]   debug_reserved_dbg1 ;
-    logic [0:0]   smc_fuse_dbg ;
-    logic [0:0]   sep_fuse_dbg ;
-    logic [0:0]   chiplet_dbg ;
-    logic [0:0]   sep_debug ;
-} sep_efuse_map_lc_disable_reg_t;
-
-
-
-typedef struct packed {
-    logic [255:0]   token_digest ;
-} sep_efuse_map_rma_sip_token_digest_reg_t;
-
-
-
-typedef struct packed {
-    logic [255:0]   token_digest ;
-} sep_efuse_map_rma_chiplet_token_digest_reg_t;
-
-
-
-typedef struct packed {
-    logic [255:0]   key ;
-} sep_efuse_map_class_key_reg_t;
-
-
-
-typedef struct packed {
-    logic [31:0]   select ;
-} sep_efuse_map_chiplet_pubk_revoke_reg_t;
-
-
-
-typedef struct packed {
-    logic [255:0]   version ;
-} sep_efuse_map_bl1_version_reg_t;
-
-
-
-typedef struct packed {
-    logic [255:0]   version ;
-} sep_efuse_map_bl2_version_reg_t;
-
-
-
-typedef struct packed {
-    logic [255:0]   uid ;
-} sep_efuse_map_chiplet_uid_reg_t;
-
-
-
-typedef struct packed {
-    logic [255:0]   key_hash ;
-} sep_efuse_map_sip_pubk_hash_reg_t;
-
-
-
-typedef struct packed {
-    logic [255:0]   uid ;
-} sep_efuse_map_sip_uid_reg_t;
-
-
-
-typedef struct packed {
-    logic [255:0]   key_hash ;
-} sep_efuse_map_sys_pubk_hash_reg_t;
-
-
-
-typedef struct packed {
-    logic [255:0]   uid ;
-} sep_efuse_map_sys_uid_reg_t;
-
-
-
-typedef struct packed {
-    logic [29:0]   reserved ;
-    logic [1:0]   rpt ;
-} sep_efuse_map_status_rpt_reg_t;
-
-
-
-typedef struct packed {
-    logic [31:0]   reserved ;
-} sep_efuse_map_rom_ctl_reg_t;
-
-
-
-typedef struct packed {
-    logic [20:0]   rsvd ;
-    logic [10:0]   sysclk_freq_mhz ;
-} sep_efuse_map_sysclk_freq_mhz_reg_t;
-
-
-
-typedef struct packed {
-    logic [255:0]   key_hash ;
-} sep_efuse_map_chiplet_pubk_hash_reg_t;
-
-
-
-typedef struct packed {
-    logic [29:0]   reserved ;
-    logic [1:0]   required_signers ;
-} sep_efuse_map_required_signers_reg_t;
-
-
-
-typedef struct packed {
-    logic [19:0]   reserved ;
-    logic [3:0]   sys_algs ;
-    logic [3:0]   sip_algs ;
-    logic [3:0]   chiplet_algs ;
-} sep_efuse_map_required_algs_reg_t;
-
-
-
-typedef struct packed {
-    logic [255:0]   key_hash ;
-} sep_efuse_map_chiplet_pubk_pqc_hash_reg_t;
-
-
-
-typedef struct packed {
-    logic [255:0]   key_hash ;
-} sep_efuse_map_sip_pubk_pqc_hash_reg_t;
-
-
-
-typedef struct packed {
-    logic [255:0]   key_hash ;
-} sep_efuse_map_sys_pubk_pqc_hash_reg_t;
-
-
-
-typedef struct packed {
-    logic [255:0]   id ;
-} sep_efuse_map_sep_id_reg_t;
-
-
-
-typedef struct packed {
-    logic [255:0]   rsvd ;
-} sep_efuse_map_spare_256_bits_reg_t;
-
-
-
-typedef struct packed {
     logic [0:0]   efuse_read_addr_error_clear ;
     logic [0:0]   efuse_program_addr_error_clear ;
     logic [0:0]   efuse_req_error_clear ;
@@ -11920,6 +11757,313 @@ typedef struct packed {
     logic [6:0]   rsvd_0 ;
     logic [0:0]   rma_sip_token_fault ;
 } efuse_mmr_token_match_fault_reg_t;
+
+
+
+typedef struct packed {
+    logic [0:0]   sep_sys_id_read_lock ;
+    logic [0:0]   sep_sys_id_write_lock ;
+    logic [0:0]   sep_sip_id_read_lock ;
+    logic [0:0]   sep_sip_id_write_lock ;
+    logic [0:0]   sep_chiplet_id_read_lock ;
+    logic [0:0]   sep_chiplet_id_write_lock ;
+    logic [0:0]   sip_pubk_pqc_hash1_read_lock ;
+    logic [0:0]   sip_pubk_pqc_hash1_write_lock ;
+    logic [0:0]   sip_pubk_hash1_read_lock ;
+    logic [0:0]   sip_pubk_hash1_write_lock ;
+    logic [0:0]   sys_pubk_pqc_hash_read_lock ;
+    logic [0:0]   sys_pubk_pqc_hash_write_lock ;
+    logic [0:0]   sip_pubk_pqc_hash0_read_lock ;
+    logic [0:0]   sip_pubk_pqc_hash0_write_lock ;
+    logic [0:0]   chiplet_pubk_pqc_hash1_read_lock ;
+    logic [0:0]   chiplet_pubk_pqc_hash1_write_lock ;
+    logic [0:0]   chiplet_pubk_pqc_hash0_read_lock ;
+    logic [0:0]   chiplet_pubk_pqc_hash0_write_lock ;
+    logic [0:0]   reserved_45 ;
+    logic [0:0]   required_algs_write_lock ;
+    logic [0:0]   reserved_43 ;
+    logic [0:0]   required_signers_write_lock ;
+    logic [0:0]   chiplet_pubk_hash1_read_lock ;
+    logic [0:0]   chiplet_pubk_hash1_write_lock ;
+    logic [0:0]   chiplet_pubk_hash0_read_lock ;
+    logic [0:0]   chiplet_pubk_hash0_write_lock ;
+    logic [0:0]   sysclk_freq_mhz_read_lock ;
+    logic [0:0]   sysclk_freq_mhz_write_lock ;
+    logic [0:0]   rom_ctl_read_lock ;
+    logic [0:0]   rom_ctl_write_lock ;
+    logic [0:0]   status_rpt_read_lock ;
+    logic [0:0]   status_rpt_write_lock ;
+    logic [0:0]   sys_uid_read_lock ;
+    logic [0:0]   sys_uid_write_lock ;
+    logic [0:0]   sys_pubk_hash_read_lock ;
+    logic [0:0]   sys_pubk_hash_write_lock ;
+    logic [0:0]   sip_uid_read_lock ;
+    logic [0:0]   sip_uid_write_lock ;
+    logic [0:0]   sip_pubk_hash0_read_lock ;
+    logic [0:0]   sip_pubk_hash0_write_lock ;
+    logic [0:0]   chiplet_uid_read_lock ;
+    logic [0:0]   chiplet_uid_write_lock ;
+    logic [0:0]   bl2_version_read_lock ;
+    logic [0:0]   bl2_version_write_lock ;
+    logic [0:0]   bl1_version_read_lock ;
+    logic [0:0]   bl1_version_write_lock ;
+    logic [0:0]   reserved_17 ;
+    logic [0:0]   pubk_revoke_write_lock ;
+    logic [0:0]   class_key_read_lock ;
+    logic [0:0]   class_key_write_lock ;
+    logic [0:0]   rma_chiplet_token_digest_read_lock ;
+    logic [0:0]   rma_chiplet_token_digest_write_lock ;
+    logic [0:0]   rma_sip_token_digest_read_lock ;
+    logic [0:0]   rma_sip_token_digest_write_lock ;
+    logic [0:0]   sys_dis_read_lock ;
+    logic [0:0]   sys_dis_write_lock ;
+    logic [0:0]   sip_dis_read_lock ;
+    logic [0:0]   sip_dis_write_lock ;
+    logic [0:0]   transient_rma_en_read_lock ;
+    logic [0:0]   transient_rma_en_write_lock ;
+    logic [0:0]   sboot_dis_read_lock ;
+    logic [0:0]   sboot_dis_write_lock ;
+    logic [0:0]   lc_state_read_lock ;
+    logic [0:0]   lc_state_write_lock ;
+} sep_efuse_map_locks_reg_t;
+
+
+
+typedef struct packed {
+    logic [9:0]   spare_lock_rsvd ;
+    logic [0:0]   reserved_21 ;
+    logic [0:0]   verifier_version_write_lock ;
+    logic [0:0]   reserved_19 ;
+    logic [0:0]   verifier_revoke_write_lock ;
+    logic [0:0]   spare7_read_lock ;
+    logic [0:0]   spare7_write_lock ;
+    logic [0:0]   spare6_read_lock ;
+    logic [0:0]   spare6_write_lock ;
+    logic [0:0]   spare5_read_lock ;
+    logic [0:0]   spare5_write_lock ;
+    logic [0:0]   spare4_read_lock ;
+    logic [0:0]   spare4_write_lock ;
+    logic [0:0]   spare3_read_lock ;
+    logic [0:0]   spare3_write_lock ;
+    logic [0:0]   spare2_read_lock ;
+    logic [0:0]   spare2_write_lock ;
+    logic [0:0]   spare1_read_lock ;
+    logic [0:0]   spare1_write_lock ;
+    logic [0:0]   spare0_read_lock ;
+    logic [0:0]   spare0_write_lock ;
+    logic [0:0]   reserved_1 ;
+    logic [0:0]   signature_revoke_write_lock ;
+} sep_efuse_map_locks_spare_reg_t;
+
+
+
+typedef struct packed {
+    logic [23:0]   rsvd ;
+    logic [7:0]   lc_state ;
+} sep_efuse_map_lc_state_reg_t;
+
+
+
+typedef struct packed {
+    logic [30:0]   rsvd ;
+    logic [0:0]   disable_secure_boot ;
+} sep_efuse_map_sboot_dis_reg_t;
+
+
+
+typedef struct packed {
+    logic [30:0]   rsvd ;
+    logic [0:0]   transient_rma_en ;
+} sep_efuse_map_transient_rma_en_reg_t;
+
+
+
+typedef struct packed {
+    logic [15:0]   func_reserved ;
+    logic [22:0]   debug_reserved_dbg2 ;
+    logic [0:0]   sip_debug ;
+    logic [18:0]   debug_reserved_dbg1 ;
+    logic [0:0]   entropy_dbg ;
+    logic [0:0]   smc_fuse_dbg ;
+    logic [0:0]   sep_fuse_dbg ;
+    logic [0:0]   chiplet_dbg ;
+    logic [0:0]   sep_debug ;
+} sep_efuse_map_lc_disable_reg_t;
+
+
+
+typedef struct packed {
+    logic [255:0]   token_digest ;
+} sep_efuse_map_rma_sip_token_digest_reg_t;
+
+
+
+typedef struct packed {
+    logic [255:0]   token_digest ;
+} sep_efuse_map_rma_chiplet_token_digest_reg_t;
+
+
+
+typedef struct packed {
+    logic [255:0]   key ;
+} sep_efuse_map_class_key_reg_t;
+
+
+
+typedef struct packed {
+    logic [31:0]   select ;
+} sep_efuse_map_pubk_revoke_reg_t;
+
+
+
+typedef struct packed {
+    logic [255:0]   version ;
+} sep_efuse_map_bl1_version_reg_t;
+
+
+
+typedef struct packed {
+    logic [255:0]   version ;
+} sep_efuse_map_bl2_version_reg_t;
+
+
+
+typedef struct packed {
+    logic [255:0]   uid ;
+} sep_efuse_map_chiplet_uid_reg_t;
+
+
+
+typedef struct packed {
+    logic [255:0]   key_hash ;
+} sep_efuse_map_sip_pubk_hash_reg_t;
+
+
+
+typedef struct packed {
+    logic [255:0]   uid ;
+} sep_efuse_map_sip_uid_reg_t;
+
+
+
+typedef struct packed {
+    logic [255:0]   key_hash ;
+} sep_efuse_map_sys_pubk_hash_reg_t;
+
+
+
+typedef struct packed {
+    logic [255:0]   uid ;
+} sep_efuse_map_sys_uid_reg_t;
+
+
+
+typedef struct packed {
+    logic [29:0]   reserved ;
+    logic [1:0]   rpt ;
+} sep_efuse_map_status_rpt_reg_t;
+
+
+
+typedef struct packed {
+    logic [31:0]   reserved ;
+} sep_efuse_map_rom_ctl_reg_t;
+
+
+
+typedef struct packed {
+    logic [20:0]   rsvd ;
+    logic [10:0]   sysclk_freq_mhz ;
+} sep_efuse_map_sysclk_freq_mhz_reg_t;
+
+
+
+typedef struct packed {
+    logic [255:0]   key_hash ;
+} sep_efuse_map_chiplet_pubk_hash_reg_t;
+
+
+
+typedef struct packed {
+    logic [19:0]   reserved ;
+    logic [3:0]   root_owner ;
+    logic [31:0]   co_signer_owner ;
+    logic [7:0]   required_co_signers ;
+} sep_efuse_map_required_signers_reg_t;
+
+
+
+typedef struct packed {
+    logic [23:0]   reserved ;
+    logic [31:0]   co_signer_algs ;
+    logic [3:0]   verifier_algs ;
+    logic [3:0]   root_algs ;
+} sep_efuse_map_required_algs_reg_t;
+
+
+
+typedef struct packed {
+    logic [255:0]   key_hash ;
+} sep_efuse_map_chiplet_pubk_pqc_hash_reg_t;
+
+
+
+typedef struct packed {
+    logic [255:0]   key_hash ;
+} sep_efuse_map_sip_pubk_pqc_hash_reg_t;
+
+
+
+typedef struct packed {
+    logic [255:0]   key_hash ;
+} sep_efuse_map_sys_pubk_pqc_hash_reg_t;
+
+
+
+typedef struct packed {
+    logic [255:0]   id ;
+} sep_efuse_map_sep_id_reg_t;
+
+
+
+typedef struct packed {
+    logic [23:0]   reserved1 ;
+    logic [7:0]   pqc_group ;
+    logic [7:0]   pqc_classes ;
+    logic [7:0]   reserved0 ;
+    logic [7:0]   classical_group ;
+    logic [7:0]   classical_classes ;
+} sep_efuse_map_signature_revoke_reg_t;
+
+
+
+typedef struct packed {
+    logic [255:0]   rsvd ;
+} sep_efuse_map_spare_256_bits_reg_t;
+
+
+
+typedef struct packed {
+    logic [127:0]   rsvd ;
+} sep_efuse_map_spare_128_bits_reg_t;
+
+
+
+typedef struct packed {
+    logic [63:0]   rsvd ;
+} sep_efuse_map_spare_64_bits_reg_t;
+
+
+
+typedef struct packed {
+    logic [127:0]   revoke ;
+} sep_efuse_map_verifier_revoke_reg_t;
+
+
+
+typedef struct packed {
+    logic [63:0]   version ;
+} sep_efuse_map_verifier_version_reg_t;
 
 
 
@@ -12368,13 +12512,15 @@ typedef struct packed {
 
 
 typedef struct packed {
-    logic [55:0]   addr ;
+    logic [43:0]   addr ;
+    logic [11:0]   rsvd_0 ;
 } sep_cpu_ctrl_sep_global_base_addr_reg_t;
 
 
 
 typedef struct packed {
-    logic [55:0]   addr ;
+    logic [43:0]   addr ;
+    logic [11:0]   rsvd_0 ;
 } sep_cpu_ctrl_sep_local_base_addr_reg_t;
 
 

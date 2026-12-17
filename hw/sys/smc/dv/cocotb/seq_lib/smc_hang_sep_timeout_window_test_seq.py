@@ -20,6 +20,7 @@ from .smc_addr_map import (
     HANG_DET_ARMED,
     HANG_DET_DATA_ACCEL_CTRL,
     HANG_DET_DATA_ACCEL_TIMEOUT,
+    HANG_DET_FIRE,
     HANG_DET_IRQ,
     HANG_DET_SEP_AXI_CTRL,
     HANG_DET_SEP_AXI_TIMEOUT,
@@ -176,6 +177,16 @@ class smc_hang_sep_timeout_window_test_seq(SmcCsrSeq):
                 f"HANG_{name}_{'ARM' if armed else 'OFF'}_{label}",
                 ctrl,
                 HANG_DET_ARMED if armed else 0,
+            )
+            if armed:
+                thr = await self.csr_read(f"HANG_{name}_THR_{label}_RB", timeout)
+                assert thr & HANG_DET_THR_VALUE == THRESHOLD, (
+                    f"{label}: {name} threshold reads 0x{thr:x} after 0x{THRESHOLD:x} was written"
+                )
+            got = await self.csr_read(f"HANG_{name}_CTRL_{label}_RB", ctrl)
+            want = HANG_DET_ARMED if armed else 0
+            assert got & HANG_DET_FIRE == want, (
+                f"{label}: {name} CTRL reads 0x{got:x} after 0x{want:x} was written"
             )
 
     async def _stall(self, name: str, release_at: int, watch: int, assert_zero: bool = False):

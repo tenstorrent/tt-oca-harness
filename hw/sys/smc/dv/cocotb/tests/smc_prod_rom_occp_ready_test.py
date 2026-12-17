@@ -13,8 +13,8 @@ OCCP_PROC), cross-checked against CPU ROM fetch activity so the phase cannot be
 credited to anything but the ROM executing.
 
 Required plusargs:
-  +rom_bin64=<prod_rom.bin64>   production ROM image (staged by c_compile)
-  +smc_hold_cpu_boot            hold boot_stall from t=0 until the vector is set
+  +smc_rom_image=<prod_rom.bin64> production ROM image (staged by c_compile)
+  +smc_hold_cpu_boot              hold boot_stall from t=0 until the vector is set
 """
 
 from __future__ import annotations

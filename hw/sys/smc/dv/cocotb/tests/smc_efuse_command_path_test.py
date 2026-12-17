@@ -15,10 +15,11 @@ class smc_efuse_command_path_test(smc_base_test):
 
     required_evidence = (
         "CHK-EFUSE-LOCK-AFTER-ISSUE",
+        "CHK-EFUSE-PROGRAM-GO-WITHOUT-ENABLE",
         "CHK-EFUSE-READ-UNDER-PROGRAM-ENABLE",
         "CHK-TIMEOUT-PATHS",
     )
-    min_evidence = 3
+    min_evidence = 4
 
     auto_protocol_vip = False
 

@@ -9,6 +9,7 @@ import logging
 import os
 import random
 from collections.abc import Awaitable, Callable
+from pathlib import Path
 
 import cocotb
 from cocotb.clock import Clock
@@ -28,6 +29,7 @@ from env.smc_env_cfg import (
 from ocah_axi_vip import OcahAxiMasterAgent, OcahAxiSlaveAgent, OcahAxiSlaveSequence
 from ocah_lib import require_file_plusargs
 from smc_base_test import FILE_PLUSARGS, _EvidenceRecorder, log_build_model_identity
+from smc_rom_init import SMC_INSTANCES, check_record
 
 # Clock periods in ns, the pll_wrap values of hw/sys/smc/dv/cocotb/env/
 # smc_env_cfg.py; the bench drives both instances' oscillators from one set.
@@ -176,17 +178,17 @@ class SmcDualHarness:
         self.sys_out_mem: dict[str, OcahAxiSlaveSequence] = {}
 
     def _attach_cpu_symbols(self) -> None:
-        rom = cocotb.plusargs.get("rom_bin64")
+        rom = cocotb.plusargs.get("smc_rom_image")
         if rom is not None:
-            derived = symbol_file_for_image("rom_bin64", str(rom))
+            derived = symbol_file_for_image("smc_rom_image", str(rom))
             if derived is not None:
                 self.cpu_trace["dut"].attach_symbol_file(derived)
         payload_sym = cocotb.plusargs.get("occp_payload_sym")
         if payload_sym is not None:
             self.cpu_trace["dut"].attach_symbol_file(str(payload_sym))
-        ctrl = cocotb.plusargs.get("bfm_rom_hex")
+        ctrl = cocotb.plusargs.get("smc_bfm_rom_image")
         if ctrl is not None:
-            derived = symbol_file_for_image("bfm_rom_hex", str(ctrl))
+            derived = symbol_file_for_image("smc_bfm_rom_image", str(ctrl))
             if derived is not None:
                 self.cpu_trace["bfm"].attach_symbol_file(derived)
 
@@ -456,7 +458,13 @@ class SmcDualHarness:
             target &= ~(1 << STRAP_BITS["BOOT_RECOVERY"])
             target |= int(dut_recovery) << STRAP_BITS["BOOT_RECOVERY"]
 
-        self.addr_sel = random.randint(0, 0xF)
+        # +occp_addr_sel=<n> pins the ADDR_SEL straps; without it they are drawn from the seed.
+        pinned = cocotb.plusargs.get("occp_addr_sel")
+        if pinned is None:
+            self.addr_sel = random.randint(0, 0xF)
+        else:
+            self.addr_sel = int(str(pinned), 0)
+            assert 0 <= self.addr_sel <= 0xF, f"+occp_addr_sel={pinned} is not a 4-bit value"
         target |= addr_sel_straps(self.addr_sel)
         self.log.info("ADDR_SEL straps: %#x", self.addr_sel)
 
@@ -549,12 +557,28 @@ class SmcDualHarness:
             self.published_i3c_addr,
             "0: the controller runs ENTDAA"
             if not self.published_i3c_addr
+            else f"strap fallback, ADDR_SEL straps {self.addr_sel:#x}, I3C slots unprogrammed"
+            if self.efuse.i3c_static_addr is None
             else f"eFuse I3C slots hold {self.efuse.i3c_static_addr:#04x}",
         )
 
     def _i3c_address_to_publish(self) -> int:
         addr = self.efuse.i3c_static_addr
         wrong = cocotb.plusargs.get("occp_i3c_wrong_static_addr") is not None
+        if cocotb.plusargs.get("occp_i3c_strap_static_addr") is not None:
+            from smc_occp_dual_defs import occp_i3c_fallback_address
+
+            if addr is not None or wrong:
+                raise AssertionError(
+                    "+occp_i3c_strap_static_addr publishes the strap fallback address of "
+                    "unprogrammed I3C slots; it excludes +fuse_i3c_static_addr and "
+                    "+occp_i3c_wrong_static_addr"
+                )
+            # +occp_i3c_other_addr_sel=<n> publishes the fallback address of another die.
+            other = cocotb.plusargs.get("occp_i3c_other_addr_sel")
+            sel = self.addr_sel if other is None else int(str(other), 0)
+            assert 0 <= sel <= 0xF, f"+occp_i3c_other_addr_sel={other} is not a 4-bit value"
+            return occp_i3c_fallback_address(sel)
         if addr is None:
             if wrong:
                 raise AssertionError(
@@ -668,6 +692,8 @@ def dual_test(
         @functools.wraps(leaf)
         async def run(_dut: object) -> None:
             require_file_plusargs(FILE_PLUSARGS)
+            for line in check_record(cocotb.plusargs, Path.cwd(), SMC_INSTANCES):
+                cocotb.log.info(line)
             harness = SmcDualHarness(test_name=leaf.__name__, required_evidence=required_evidence)
             await leaf(harness)
             harness.finalize_evidence()

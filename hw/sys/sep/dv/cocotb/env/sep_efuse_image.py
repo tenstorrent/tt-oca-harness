@@ -13,7 +13,8 @@ The same object is the golden reference for the shadow-readout checker:
 shadow-register block after fuse-sense. ``expected_field(name)`` returns the
 ``(addr, expected)`` pairs for a field. Both apply the hardware transforms (only
 LC_STATE is transformed — differential-encoded ``{~raw, raw}`` — every other
-readable field reads back verbatim).
+readable field reads back verbatim, except the lock bits of the six signing-policy
+fields, which sense as 0).
 """
 
 from __future__ import annotations
@@ -46,7 +47,7 @@ NUM_FUSE_WORDS = sep_efuse_field_map.spec_num_fuse_bits() // WORD_BITS
 WORD_MASK = (1 << WORD_BITS) - 1
 
 # Software-visible shadow-register block base.
-SHADOW_BASE = sym("SEP_EFUSE_MAP_REG_MAP_BASE_ADDR")
+SHADOW_BASE = sym("SEP_EFUSE_WRAP_SEP_EFUSE_MAP_REG_MAP_BASE_ADDR")
 # SEP CPU-ctrl fuse-sense-done status (separate block).
 SEP_FUSE_SENSE_STATUS = SEP_CPU_CTRL.addr("SEP_FUSE_SENSE_STATUS")
 
@@ -56,10 +57,10 @@ SEP_FUSE_SENSE_STATUS = SEP_CPU_CTRL.addr("SEP_FUSE_SENSE_STATUS")
 # Derived, never written down. Read the index out of the generated map so a
 # hardcoded word offset cannot silently point at a neighbour field (a wrong but
 # self-consistent differential pair still looks healthy to a shadow checker).
-LC_WORD_IDX = sym("SEP_EFUSE_MAP_LC_STATE_REG_OFFSET") // 4
+LC_WORD_IDX = sym("SEP_EFUSE_WRAP_SEP_EFUSE_MAP_LC_STATE_REG_OFFSET") // 4
 # Bits of the LC_STATE word that hold the differential code, from the generated
 # field metadata; the sense FSM writes the other bits verbatim.
-LC_FIELD_MASK = RegBlock("SEP_EFUSE_MAP").field_mask("LC_STATE", "lc_state")
+LC_FIELD_MASK = RegBlock("SEP_EFUSE_WRAP_SEP_EFUSE_MAP").field_mask("LC_STATE", "lc_state")
 LC_RAW_WIDTH = 4
 # Legal raw LC_STATE codes from hw/sys/sep/doc/lifecycle_controller.adoc
 # (encoding table and the per-LC-state feature-control profile).
@@ -82,7 +83,9 @@ LEGAL_LC_RAW: Tuple[int, ...] = (
 )
 
 # SBOOT_DIS.disable_secure_boot, the chicken bit that turns secure boot off.
-SBOOT_DIS_MASK = RegBlock("SEP_EFUSE_MAP").field_mask("SBOOT_DIS", "disable_secure_boot")
+SBOOT_DIS_MASK = RegBlock("SEP_EFUSE_WRAP_SEP_EFUSE_MAP").field_mask(
+    "SBOOT_DIS", "disable_secure_boot"
+)
 
 # Kinds, keyed by generated register name; offsets and lengths come from the
 # generated map (_derive_fields). kind drives randomization and the
@@ -99,11 +102,11 @@ _SECRET_REGS = sep_efuse_field_map.spec_secret_regs()
 # Lock-field geometry, from the otp_fuse_controller.adoc LOCK field (96 bits, two bits per
 # protected slot). LOCKS (64-bit, OTP words 0-1) plus
 # LOCKS_SPARE (32-bit, word 2) form one 96-bit field holding two bits per protected
-# field -- a write lock and a read lock -- across 41 slots (idx 0-40). locks[81:0] are
-# the meaningful pair bits; [95:82] are unassigned slots 41-47. Index 6'h3F is the
+# field -- a write lock and a read lock -- across 43 slots (idx 0-42). locks[85:0] are
+# the meaningful pair bits; [95:86] are unassigned slots 43-47. Index 6'h3F is the
 # no-lock sentinel.
 LOCK_FIELD_BITS = 96
-LOCK_SLOTS = 41
+LOCK_SLOTS = 43
 LOCK_BITS_PER_SLOT = 2
 LOCK_SENTINEL_IDX = 0x3F
 
@@ -138,7 +141,7 @@ def _derive_fields() -> Tuple[Tuple[str, int, int, str], ...]:
     is asserted to tile the array exactly, which is what lets the backdoor checker
     claim it covered all 256 words.
     """
-    pfx, sfx = "SEP_EFUSE_MAP_", "_REG_OFFSET"
+    pfx, sfx = "SEP_EFUSE_WRAP_SEP_EFUSE_MAP_", "_REG_OFFSET"
     regs = sorted(
         (int(getattr(sep_reg, n)), n[len(pfx) : -len(sfx)])
         for n in dir(sep_reg)
@@ -353,13 +356,13 @@ class SepEfuseImage:
         # LOCKS and LOCKS_SPARE are one 96-bit vector, not two independent
         # fields. Build it once, then slice each register by its bit offset
         # from the LOCKS base: LOCKS <- [63:0], LOCKS_SPARE <- [95:64]
-        # (slots 32-40 in [81:64]; [95:82] are unassigned and stay 0).
+        # (slots 32-42 in [85:64]; [95:86] are unassigned and stay 0).
         # Drawing per kind=="locks" field would write a fresh vector into each,
         # so LOCKS_SPARE would receive bits [31:0] of a second draw instead of
         # [95:64] of the first.
         #
         # The vector holds TWO bits per protected field -- a write lock and a
-        # read lock -- so 41 slots cover 82 bits. Index 6'h3F is the no-lock
+        # read lock -- so 43 slots cover 86 bits. Index 6'h3F is the no-lock
         # sentinel. The shadow checkers do not check lock ENFORCEMENT (read-lock ->
         # 0xbadcab1e, write-lock rejecting a program); shadow_word() assumes
         # fields stay readable.
@@ -419,8 +422,8 @@ class SepEfuseImage:
     def shadow_word(self, word_idx: int, *, secure_tm: int = 0) -> int:
         """Expected software-readback value for shadow word ``word_idx``.
 
-        LC_STATE is transformed by the sense FSM. Everything else reads back
-        verbatim (LOCKS unlocked). ``secure_tm`` does not change this golden:
+        LC_STATE is transformed by the sense FSM, and the lock bits of the
+        signing-policy fields sense as 0. Everything else reads back verbatim. ``secure_tm`` does not change this golden:
         under ``secure_tm`` = 1, ``check_efuse_shadow_backdoor`` grades the
         KM-secret words exactly 0 instead of this value.
         """
@@ -428,6 +431,10 @@ class SepEfuseImage:
         if word_idx == LC_WORD_IDX:
             upper = self.words[LC_WORD_IDX] & WORD_MASK & ~LC_FIELD_MASK
             return upper | lc_encode(self.lc_raw())
+        lock_word = word_idx - self.field("LOCKS").word
+        if 0 <= lock_word < LOCK_FIELD_BITS // WORD_BITS:
+            policy = (sep_efuse_field_map.POLICY_LOCK_MASK >> (lock_word * WORD_BITS)) & WORD_MASK
+            return self.words[word_idx] & WORD_MASK & ~policy
         return self.words[word_idx] & WORD_MASK
 
     def expected_field(self, name: str, *, secure_tm: int = 0) -> List[Tuple[int, int]]:
@@ -446,8 +453,8 @@ class SepEfuseImage:
 def _selftest_lock_pack() -> None:
     """LOCKS and LOCKS_SPARE must slice one 96-bit vector, not two draws.
 
-    lock_prob=1.0 forces every assigned slot. 41 slots x 2 bits = 82 ones;
-    LOCKS is [63:0], LOCKS_SPARE is [95:64] with [95:82] unassigned and 0.
+    lock_prob=1.0 forces every assigned slot. 43 slots x 2 bits = 86 ones;
+    LOCKS is [63:0], LOCKS_SPARE is [95:64] with [95:86] unassigned and 0.
     A per-field redraw would write [31:0] of a second vector into LOCKS_SPARE
     (0xffffffff); this pins the single-vector packing.
     """
@@ -456,10 +463,10 @@ def _selftest_lock_pack() -> None:
     spare = ones.field_int("LOCKS_SPARE")
     if locks != (1 << 64) - 1:
         raise RuntimeError(f"lock_prob=1.0 packed LOCKS {locks:#018x}, expected 0xffffffffffffffff")
-    if spare != 0x0003FFFF:
+    if spare != 0x003FFFFF:
         raise RuntimeError(
-            f"lock_prob=1.0 packed LOCKS_SPARE {spare:#010x}, expected 0x0003ffff "
-            "(bits [81:64] of the 96-bit lock vector; [95:82] unassigned)"
+            f"lock_prob=1.0 packed LOCKS_SPARE {spare:#010x}, expected 0x003fffff "
+            "(bits [85:64] of the 96-bit lock vector; [95:86] unassigned)"
         )
     zeros = SepEfuseImage().randomize(7, lock_prob=0.0)
     if zeros.field_int("LOCKS") != 0 or zeros.field_int("LOCKS_SPARE") != 0:

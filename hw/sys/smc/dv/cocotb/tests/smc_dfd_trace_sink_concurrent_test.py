@@ -4,8 +4,9 @@
 
 The readout leaf stops the trace before reading the sink back, so the sink's
 read and write sides never move together. This one keeps the trace running and
-drives the read pointer and the RAM data port underneath it, in both values of
-the sink's destination-mode field. Under a compressed stream it then switches
+drives the read pointer and the RAM data port underneath it. It repeats that
+stimulus under the second value of the sink's destination-mode field, where
+only the read-back of the field is compared. Under a compressed stream it then switches
 the traced bus between two states an odd number of bytes apart. It then stops
 the trace twice, once by clearing the DST enable alone and once through the
 sink's stop-on-wrap setting, walks the sync-mode field under a running

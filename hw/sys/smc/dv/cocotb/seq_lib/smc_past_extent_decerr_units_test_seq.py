@@ -3,6 +3,20 @@
 """Past-extent and last-aperture-word response of the DECERR write units over SEP_IN.
 
 Spec sources: smc.rdl ocah_past_extent_resp placements, memmap.adoc Address Space Organization.
+
+The units are the four cluster watchdogs: each shares its 4 KiB page with its siblings, so the
+word past its registers has no owner inside its 1 KiB window and the generated map states DECERR
+with 0xBADCAB1E for it. A register block that owns its whole page answers SLVERR past its
+registers, and the mailbox fills its aperture; those units are pinned below as outside this leaf
+and are probed by smc_past_extent_slverr_units_test and smc_reg_island_boundary_sweep_test.
+
+The watchdog is unlocked through KEY before the two writes of each unit. wdt.rdl: "Each effective
+write to a register other than KEY locks the watchdog, and changes no field if it was already
+locked", and KEY "returns 1 if key has been written to it and it is unlocked, 0 otherwise". A
+locked watchdog would keep CMP whether or not a write reached it, so the unchanged CMP is graded
+with the unit unlocked, and KEY must still read 1 after each refused write: a write that reached
+any register but KEY would have locked the unit. The sequence then writes CMP its own value, which
+must lock the unit again (KEY reads 0), the control that the KEY compare can tell a landed write.
 """
 
 from __future__ import annotations
@@ -18,7 +32,6 @@ from .smc_addr_map import (
     generated_past_extent_resp,
     generated_window,
     smc_addr,
-    smc_indexed_addr,
 )
 from .smc_csr_seq_utils import SmcCsrSeq
 
@@ -28,21 +41,42 @@ FUSE_WAIT_BOUND_SMC_CYCLES = 200_000
 AXI_TIMEOUT_NS = 50_000
 _RESP_NAMES = {0: "OKAY", 1: "EXOKAY", 2: "SLVERR", 3: "DECERR"}
 
-WDT0_CMP = smc_addr("SMC_TOP_SMC_CLUSTER_CORE0_WDT_CMP_BASE_ADDR")
-MAILBOX_ERROR_FLAGS = smc_addr("SMC_TOP_SMC_MAILBOX_OUTBOUND_MAILBOX_0_ERROR_FLAGS_BASE_ADDR")
-DMA_DST_ADDRESS_LO = smc_addr("SMC_TOP_DMA_CTRL_DST_ADDRESS_LO_BASE_ADDR")
-ZEROER_DEST_ADDR = smc_addr("SMC_TOP_ZEROER_CTRL_DEST_ADDR_BASE_ADDR")
-DFX_STATUS = smc_addr("SMC_TOP_DFX_CTRL_STATUS_SMU_BASE_ADDR")
-CPU_SCRATCH_0 = smc_indexed_addr("SMC_TOP_SMC_CPU_CTRL_SCRATCH_BASE_ADDR", 0)
-
-_STEPS = ("S1", "S2", "S3", "S4", "S5", "S6")
-_CHECKERS = (
-    "CHK-PAST-EXTENT-WDT",
-    "CHK-PAST-EXTENT-MAILBOX",
-    "CHK-PAST-EXTENT-DMA-ZEROER",
-    "CHK-PAST-EXTENT-DFX",
-    "CHK-PAST-EXTENT-CPU-CTRL",
+WDT_CORES = (0, 1, 2, 3)
+WDT_UNITS = tuple(f"smc_cluster_wdt_wrap.core{n}_wdt" for n in WDT_CORES)
+WDT_CMP = tuple(
+    smc_addr(f"SMC_TOP_SMC_CLUSTER_WDT_WRAP_CORE{n}_WDT_CMP_BASE_ADDR") for n in WDT_CORES
 )
+WDT_KEY = tuple(
+    smc_addr(f"SMC_TOP_SMC_CLUSTER_WDT_WRAP_CORE{n}_WDT_KEY_BASE_ADDR") for n in WDT_CORES
+)
+# wdt.rdl, KEY: the magic key that unlocks the watchdog, and the two values KEY reads.
+WDT_KEY_MAGIC = 0x51F15E
+WDT_KEY_UNLOCKED = 1
+WDT_KEY_LOCKED = 0
+# Accesses per unit: CMP before, KEY write and read, four per probed address (read, write,
+# KEY, CMP), then the CMP write, KEY read and CMP read of the relock.
+ACCESSES_PER_UNIT = 14
+for _unit in WDT_UNITS:
+    assert generated_past_extent_resp(_unit) == ("DECERR", "DECERR"), (
+        f"{_unit}: the generated map states {generated_past_extent_resp(_unit)} past its extent"
+    )
+
+# Units whose words past the registers answer from the owning block, not from a decoder.
+SLVERR_PAGE_OWNERS = ("dma_ctrl", "zeroer_ctrl", "dfx_ctrl", "smc_cpu_ctrl")
+for _unit in SLVERR_PAGE_OWNERS:
+    assert generated_past_extent_resp(_unit) == ("SLVERR", "SLVERR"), (
+        f"{_unit}: the generated map states {generated_past_extent_resp(_unit)} past its extent"
+    )
+assert _component_row("smc_mailbox")["past_response"] is None, (
+    "the mailbox row states a past-extent response"
+)
+_MBOX_FIRST, _MBOX_LAST = generated_window("smc_mailbox")
+assert _MBOX_FIRST + generated_decoded_extent("smc_mailbox") == _MBOX_LAST + 1, (
+    "the mailbox decoded extent stops short of its aperture"
+)
+
+_STEPS = ("S1", "S2")
+_CHECKERS = ("CHK-PAST-EXTENT-WDT",)
 
 
 class smc_past_extent_decerr_units_test_seq(SmcCsrSeq):
@@ -93,12 +127,14 @@ class smc_past_extent_decerr_units_test_seq(SmcCsrSeq):
         return item.resp_code
 
     async def _probe_unit(
-        self, unit: str, tag: str, live: list[tuple[str, int]]
+        self, unit: str, tag: str, live: list[tuple[str, int]], key: int
     ) -> tuple[str, list[str]]:
         """Probe the past-extent and last-aperture words of ``unit``.
 
         Every access is registered as an expected DECERR address first. ``live`` is
-        the (label, address) list of registers read before and after each write.
+        the (label, address) list of registers read before and after each write, and
+        ``key`` the address of the unit's KEY register: the unit is unlocked before the
+        writes, so a write that landed in a live register would change it.
         """
         first, last = generated_window(unit)
         window_first = LOCAL_BASE_RESET + first
@@ -115,10 +151,21 @@ class smc_past_extent_decerr_units_test_seq(SmcCsrSeq):
         before = {}
         for lbl, addr in live:
             before[lbl] = await self.csr_read(f"{tag}_{lbl}_PRE", addr)
+        # Document-stated (wdt.rdl, KEY): the magic key unlocks the unit and KEY reads 1.
+        await self.csr_write(f"{tag}_KEY_UNLOCK", key, WDT_KEY_MAGIC)
+        await self.csr_read(f"{tag}_KEY_UNLOCKED", key, expected=WDT_KEY_UNLOCKED)
         bresps = []
         for where, addr in (("PAST", past), ("TOP", top)):
             rdata = await self._read_past(f"{tag}_{where}", addr, past_rdata)
             bresp = await self._write_past(f"{tag}_{where}", addr)
+            # Document-stated (wdt.rdl): an effective write to a register other than KEY
+            # locks the unit, so KEY still at 1 says the write reached none of them.
+            locked = (await self.csr_read(f"{tag}_KEY_POST_{where}", key)) & 0xFFFF_FFFF
+            assert locked == WDT_KEY_UNLOCKED, (
+                f"{unit}: KEY reads 0x{locked:x} after the write to 0x{addr:08x}, was "
+                f"0x{WDT_KEY_UNLOCKED:x}; wdt.rdl states that only an effective write to "
+                f"another register of the unit locks it"
+            )
             for lbl, laddr in live:
                 after = await self.csr_read(f"{tag}_{lbl}_POST_{where}", laddr)
                 assert after == before[lbl], (
@@ -134,10 +181,22 @@ class smc_past_extent_decerr_units_test_seq(SmcCsrSeq):
                 f"bresp={_RESP_NAMES.get(bresp, bresp)}(declared {bresp_name}, "
                 f"match={int(bresp == declared)})"
             )
+        # Control of the KEY compare, and the state the leaf leaves: one effective write
+        # (each live register its own value) must lock the unit again.
+        for lbl, laddr in live:
+            await self.csr_write(f"{tag}_{lbl}_RELOCK", laddr, before[lbl])
+            relocked = (await self.csr_read(f"{tag}_KEY_RELOCKED", key)) & 0xFFFF_FFFF
+            assert relocked == WDT_KEY_LOCKED, (
+                f"{unit}: KEY reads 0x{relocked:x} after a write of {lbl}; wdt.rdl states "
+                f"that an effective write to a register other than KEY locks the unit"
+            )
+            await self.csr_read(f"{tag}_{lbl}_END", laddr, expected=before[lbl])
         lives = ",".join(f"{lbl}=0x{before[lbl]:X}" for lbl, _ in live)
         head = (
             f"{unit} aperture 0x{window_first:08X}..0x{window_last:08X} extent 0x{extent:X} "
-            f"first-past 0x{past:08X} last-word 0x{top:08X}; live {lives} unchanged"
+            f"first-past 0x{past:08X} last-word 0x{top:08X}; unlocked through KEY, live "
+            f"{lives} unchanged and KEY still 0x{WDT_KEY_UNLOCKED:X} after each write, KEY "
+            f"0x{WDT_KEY_LOCKED:X} after the closing write of the live register"
         )
         return head, bresps
 
@@ -152,32 +211,12 @@ class smc_past_extent_decerr_units_test_seq(SmcCsrSeq):
         self.fuse_state = ",".join(states)
         self._mark_step("S1")
 
-        head, resps = await self._probe_unit("smc_cluster_core0_wdt", "WDT", [("CMP", WDT0_CMP)])
+        lines = []
+        for core, unit, cmp_addr, key_addr in zip(WDT_CORES, WDT_UNITS, WDT_CMP, WDT_KEY):
+            head, resps = await self._probe_unit(unit, f"WDT{core}", [("CMP", cmp_addr)], key_addr)
+            lines.append(f"{head}; {'; '.join(resps)}")
         self._mark_step("S2")
-        self._log_chk("CHK-PAST-EXTENT-WDT", f"{head}; {'; '.join(resps)}")
-
-        head, resps = await self._probe_unit(
-            "smc_mailbox", "MBOX", [("OUT0_ERROR_FLAGS", MAILBOX_ERROR_FLAGS)]
-        )
-        self._mark_step("S3")
-        self._log_chk("CHK-PAST-EXTENT-MAILBOX", f"{head}; {'; '.join(resps)}")
-
-        live = [("DMA_DST_ADDRESS_LO", DMA_DST_ADDRESS_LO), ("ZEROER_DEST_ADDR", ZEROER_DEST_ADDR)]
-        dma_head, dma_resps = await self._probe_unit("dma_ctrl", "DMA", live)
-        zer_head, zer_resps = await self._probe_unit("zeroer_ctrl", "ZEROER", live)
-        self._mark_step("S4")
-        self._log_chk(
-            "CHK-PAST-EXTENT-DMA-ZEROER",
-            f"{dma_head}; {'; '.join(dma_resps)} || {zer_head}; {'; '.join(zer_resps)}",
-        )
-
-        head, resps = await self._probe_unit("dfx_ctrl", "DFX", [("STATUS", DFX_STATUS)])
-        self._mark_step("S5")
-        self._log_chk("CHK-PAST-EXTENT-DFX", f"{head}; {'; '.join(resps)}")
-
-        head, resps = await self._probe_unit("smc_cpu_ctrl", "CPU", [("SCRATCH_0", CPU_SCRATCH_0)])
-        self._mark_step("S6")
-        self._log_chk("CHK-PAST-EXTENT-CPU-CTRL", f"{head}; {'; '.join(resps)}")
+        self._log_chk("CHK-PAST-EXTENT-WDT", " || ".join(lines))
 
     def log_timeout_paths(self) -> None:
         cocotb.log.info(
@@ -203,7 +242,7 @@ class smc_past_extent_decerr_units_test_seq(SmcCsrSeq):
             assert when >= stamp_of[step], f"{chk_id} printed before its step {step} stamp"
         assert self.accesses >= floor, f"{self.accesses} accesses, floor {floor}"
         cocotb.log.info(
-            "CHK-NONVAC: ordered fence SETUP<WDT<MAILBOX<DMA_ZEROER<DFX<CPU_CTRL; "
+            "CHK-NONVAC: ordered fence SETUP<WDT; "
             "checker lines %s; accesses %d >= floor %d; stamps %s",
             ",".join(chk_ids),
             self.accesses,

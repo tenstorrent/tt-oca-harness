@@ -178,7 +178,9 @@ crossing.
 == Post Token Matching Handling
 
 An RMA match authorizes a lifecycle change; it does not itself burn a fuse.
-The controller gates RMA fuse programming with the corresponding token match.
+The controller gates RMA fuse programming with the corresponding token match;
+a program of the chiplet RMA bit also requires the SiP RMA bit to have been set
+in the fuses at the last sense, so the two bits are burned in separate boots.
 For shadow-state transitions, software can request an explicit update, or
 `TRANSIENT_RMA_EN` can enable automatic updates. The chiplet-RMA shadow
 transition also requires RMA_SIP to be established first. See

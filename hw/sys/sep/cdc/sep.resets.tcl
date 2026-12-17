@@ -33,6 +33,11 @@ create_reset -name SEP_CPU_RESET_N [cdc_inst "u_sep_reset_ctrl/sep_cpu_reset_no"
 # core, including its LSU and IFU AXI masters into the SEP fabric (core_rst_l in el2_veer).
 create_reset -name SEP_DM_NDMRESET [cdc_inst "u_sep_cpu/u_el2_veer_wrapper/veer/dbg/dmcontrolff/genblock.dffs/dout/Q\[0\]"] -async -type reset -value high -disable_assertions_db
 
+# SEP core debug hold (dbg_disable stap_sep flop, clk_i, active high): resets the SEP CPU debug TAP
+# through the TCK reset synchronizer u_sep_core_tap_dbg_rst_sync in sep.sv, and the VeeR debug
+# module on clk_i through u_sep_cpu/u_dbg_rst_and, the AND with DBG_RSTB_I.
+create_reset -name SEP_CORE_TAP_DBG_HOLD [cdc_inst "u_sep_crypto/u_sep_lifecycle_ctrl/dbg_disable_q_n0_scan.stap_sep/Q"] -async -type reset -value high -disable_assertions_db
+
 # SEP's watchdog timer reset = wdt_rst_ni after a 2-flop sync on clk_i (flops reset by rst_ni)
 create_reset -name SEP_WDT_RESET_N [cdc_inst "u_sep_reset_ctrl/sep_wdt_reset_no"] -both -type reset -value low -disable_assertions_db
 
@@ -90,3 +95,15 @@ if { [cdc_is_block_top] } {
     set_app_var rdc_new_asyncrst_commands true
     asyncrst_assert_sequence -from_reset {SEP_INTERMEDIATE_RESET_N SEP_RESET_N} -to_reset {RST_NI}
 }
+
+# SEP_CORE_TAP_DBG_HOLD into the VeeR clock gates is a clock-synchronous reset on SEPCLK.
+# The level flop (dbg_disable stap_sep, clk_i) asserts asynchronously only on RST_NI, the SEP
+# cold reset of the Life Cycle Controller, which also asserts SEP_CPU_RESET_N (sequences
+# above): the logic behind these gates is then in reset, as for RST_NI itself. Every other
+# assert is a change of the flop on a rising clk_i edge that reaches the debug-module flops
+# only through u_sep_cpu/u_dm_rst_hold_inv and u_dbg_rst_and, so a gate enable latch
+# (closed while clk_i is high) sees the change as a path from a clk_i flop, timed in SEPCLK.
+# The SEP SDC (hw/sys/sep/synth) has no false path or disabled arc on the level flop or on
+# this reset path; timing constraints outside it are not checked here. VC RDC still reports
+# these paths, because the debug-module flops also have DBG_RSTB_I and RST_NI as sources:
+# SEP_RDC_CLOCK_CORRUPT_DM_RST_HOLD_INTO_{CORE,DM}_GATES (sep.vcrdc.waiver.tcl) take them.

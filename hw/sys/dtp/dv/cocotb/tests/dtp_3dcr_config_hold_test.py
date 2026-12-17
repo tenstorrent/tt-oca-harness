@@ -13,8 +13,8 @@ from seq_lib.dtp_stap_scan_test_seq import dtp_stap_scan_test_seq
 class dtp_3dcr_config_hold_test(dtp_base_test):
     """PTAP and STAP 3DCR CONFIG_HOLD across Test-Logic-Reset and TRST.
 
-    A held 3DCR survives Test-Logic-Reset, an unheld one clears, and TRST
-    clears both.
+    A held 3DCR survives Test-Logic-Reset, an unheld one returns to its
+    reset image, and TRST resets both.
     """
 
     async def run_scenario(self) -> None:

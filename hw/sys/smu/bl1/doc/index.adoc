@@ -52,8 +52,8 @@ The SEP reaches SMC-local address _a_ at `0x4000_0000 + (_a_ - 0xC000_0000)`.
 |`0x4003_9000`
 
 |SMC `CHIP_CONFIG.LC_STATE`
-|`0xC000_290C`
-|`0x4000_290C`
+|`0xC000_D10C`
+|`0x4000_D10C`
 
 |SEP mailbox 0, outbound port (the SEP pushes)
 |SEP aperture + `0x00A0_0000`
@@ -64,8 +64,10 @@ The SEP reaches SMC-local address _a_ at `0x4000_0000 + (_a_ - 0xC000_0000)`.
 |`0x10A0_0800`
 |===
 
-The SEP aperture is the base of the SEP's global window in the SMC address map. The integrator
-programs it; the reference value is `0x5000_0000`.
+The SEP aperture is the base of the SEP's global window in the SMC address map; the reference
+value is `0x5000_0000`. SEP BL1 programs `SEP_GLOBAL_BASE_ADDR` with it while the register holds
+its reset value, and stops the boot if an earlier stage set any other value. SMC accesses through
+the aperture leave address bit 55 clear, so the SMC's direct path marks them non-secure.
 
 [[smu-bl1-sram-layout]]
 == SMC SRAM layout
@@ -160,9 +162,12 @@ SEP BL1 parks hart 0 as follows:
 
 . If the parked bit is set, hart 0 is already quiescent and no reset is needed.
 . Otherwise, it writes the park request and waits up to 10 ms for the parked bit.
-. If the bit does not appear, it forces the park. It restarts hart 0 alone into the SMC Boot
-  ROM's secondary-hart `wfi` loop with a core reset pulse, and reports a park-forced warning.
-. In every case it then requires the SMC data accelerator to be idle.
+. If the bit does not appear, it forces the park: it holds hart 0 in reset until the release,
+  and reports a park-forced warning. A held core accepts and drops the responses to accesses it
+  issued before the reset, which a short pulse could let return to a running hart 0.
+. In every case it then requires the SMC data accelerator to be idle: no channel's `STATUS` has
+  bit 8 set, a command queued or being expanded. Bits [7:0] read 1 while a channel can accept a
+  command, so an idle channel does not read zero.
 
 SEP BL1 clears the park request before it releases hart 0 into SMC BL1.
 
@@ -185,29 +190,36 @@ unreleased.
 . **Measure**: extend the SMC BL1 measurement into soft-PCR slot 2.
 . **Re-check**: repeat the secure-boot state check.
 . **Open the mailbox**: drain SEP mailbox 0. Open one locked SEP inbound-filter entry that
-  admits the SMC to mailbox 0's inbound port only.
-. **Release**: clear the park request. Set `RESET_VECTOR[0]` to the SMC BL1 entry and pulse
-  hart 0 alone.
+  admits the SMC's non-secure accesses to mailbox 0's inbound port only.
+. **Release**: clear the park request. Set `RESET_VECTOR[0]` to the SMC BL1 entry, then pulse
+  hart 0 alone, or end its hold after a forced park.
 . **Challenge**: send a fresh challenge on mailbox 0's outbound port.
 . **Confirm**: wait for the confirmation.
 . **Re-hash**: re-hash the image in SMC SRAM and compare it with the measurement.
 . **Restore**: set `RESET_VECTOR[0]` back to the SMC Boot ROM base, `0xC004_0000`.
 
-SEP BL1 writes `CPU_CTRL.RESET_CTRL` only with whole constant values:
+SEP BL1 writes `CPU_CTRL.RESET_CTRL` with these values only:
 
 * `0x10F`: idle;
 * `0x11F`: pulse core 0;
-* `0x10E`: hold core 0.
+* hold core 0: the reset bits as read, with core 0's bit cleared. From idle this is `0x10E`.
+  A hold never takes the uncore or harts 1 to 3 out of reset.
 
 Before each SMC SRAM phase it requires `RESET_CTRL` to show the uncore out of reset. An uncore
 reset isolates the SMC cluster and would stall the SEP's accesses. SEP BL1 never writes
 `RESET_TIMEOUT`, which governs only uncore resets.
 
-If a step fails after the release, SEP BL1:
+Once SEP BL1 has begun writing the SMC BL1 entry to `RESET_VECTOR[0]`, a failure:
 
 * holds hart 0 in reset;
-* extends a failure record into slot 2;
+* points `RESET_VECTOR[0]` back at the SMC Boot ROM base;
+* once the release has been issued, extends a failure record into slot 2;
 * reports the failure and stops.
+
+A SEP warm reset during the sequence enters SEP BL1's warm-reset handler, which stops the boot
+with a failure. Before the park, hart 0 may not be quiesced, so the handler leaves it running.
+After the park and before the release, it holds hart 0 in reset. Once the release has begun, it
+handles the reset like any other failure.
 
 [[smu-bl1-smc-obligations]]
 == SMC BL1 obligations
@@ -256,13 +268,19 @@ Neither gates what the SMC executes.
 [[smu-bl1-time-limits]]
 == Time limits
 
-Both limits are measured on the SEP cycle counter, at the 100 MHz reference clock used when
-the PLL strap is clear:
+Every limit is measured on the SEP's `REFERENCE_COUNTER`, which counts the 100 MHz reference
+clock whatever the PLL and the SEP core clock do. Should the counter stop, a wait still ends
+once the SEP's cycle counter has advanced by the limit at 32 times the reference clock.
 
+* the SMC Boot ROM publishing its SRAM zone (`SRAM_INIT`): 10 ms;
 * the park request to the parked bit: 10 ms;
+* the SMC data accelerator going idle: 10 ms;
+* a hart 0 reset pulse completing: 10 ms;
+* each CSRNG command: 10 ms;
 * the release to the confirmation: 100 ms.
 
-Debug builds may shorten either limit for timeout tests. Release builds reject any change.
+Debug builds may shorten the park and confirmation limits for timeout tests. Release builds
+reject any change.
 
 [[smu-bl1-exit-state]]
 == State left for the next stage
@@ -273,7 +291,7 @@ Debug builds may shorten either limit for timeout tests. Release builds reject a
 ** the park request is cleared;
 ** `RESET_TIMEOUT` is untouched.
 * **SMC harts**: hart 0 is parked in SMC BL1; harts 1 to 3 are in the SMC Boot ROM's `wfi`
-  loop.
+  loop. Hart 0 is out of reset after a forced park too.
 * **Measurements**: soft-PCR slots 0 to 2 are at SEP BL1's fixed DCCM state address.
 
 [[smu-bl1-residual-risk]]
@@ -290,7 +308,7 @@ Debug builds may shorten either limit for timeout tests. Release builds reject a
 SRAM contents: it copies from its own verified copy and checks the copy.
 
 |Forced park
-|Hart 0 is reset without quiescing. Its dirty cache data and in-flight writes are lost. That
+|Hart 0 is held in reset without quiescing. Its dirty cache data and in-flight writes are lost. That
 data is SMC-side and is never trusted.
 
 |TEST_DEV, RMA, security-disable, or after demotion

@@ -29,4 +29,4 @@ class smc_hang_sep_timeout_window_test(smc_base_test):
         seq = smc_hang_sep_timeout_window_test_seq("hang_sep_timeout_window_seq")
         await self.start_seq(seq, self.env.sys_axi_agent.sequencer)
         assert seq.phases == 6, f"phases {seq.phases}, want 6"
-        assert seq.accesses >= 22, f"only {seq.accesses} SEP_IN accesses issued, want >= 22"
+        assert seq.accesses >= 28, f"only {seq.accesses} SEP_IN accesses issued, want >= 28"

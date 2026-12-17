@@ -4,10 +4,16 @@
 
 Scope on the SEP=1 wrapper (no sep_in, no Force):
   S4  post-reset BLOCK_BY_DEFAULT DECERR on VERSION_LO (captured before CSR writes)
-  S1  J2A program+readback on instances 0/1/7/14/15 (DECODE independence)
-  S2  pairwise isolation: inst0 WDT page vs inst1 VERSION page + src_id
+  S1  J2A program+readback on instances 0/1/7/14/15, then all five read again after the
+      last one is written (DECODE independence)
+  S2  pairwise isolation: inst0 WDT page vs inst1 VERSION page + src_id, with the inst0
+      admission probed again after inst1 is programmed
   S3  address AND src_id AND prot on inst3 CPU_SCRATCH page
   S5  clear then configure admission on VERSION_LO
+
+The CONFIG=0 clear of every entry this leaf enabled is read back with ENTRY_ENABLED 0 before
+the next step uses it; an entry still at its reset value (entry_enabled 0, filter_ctrl.rdl) is
+written 0 without a readback.
 
 Local-alias CSR pages stand in for the SPM/global-aperture windows.
 """
@@ -20,7 +26,9 @@ from ocah_axi_vip import PROT_NONSECURE, PROT_PRIVILEGED, RESP_DECERR, RESP_OKAY
 from ocah_jtag_vip import OcahJtagState
 
 from seq_lib.smu_addr_map import (
+    _FILTER_CTRL_H,
     SMC_CHIP_CONFIG_VERSION_LO,
+    c_header_u32,
     filter_ctrl_bm,
     filter_ctrl_field_encode,
     filter_ctrl_field_reset_encode,
@@ -55,6 +63,11 @@ _CFG_CMP_MASK = (
     | filter_ctrl_bm("FILTER_CTRL__FILTER_CONFIG__ALLOW_BURST_bm")
 )
 
+# filter_ctrl.rdl START_ADDR.start_addr[55:0] and END_ADDR.end_addr[55:0]: the readback compare
+# covers the field and no reserved bit above it.
+_START_MASK = (1 << c_header_u32(_FILTER_CTRL_H, "FILTER_CTRL__START_ADDR__START_ADDR_bw")) - 1
+_END_MASK = (1 << c_header_u32(_FILTER_CTRL_H, "FILTER_CTRL__END_ADDR__END_ADDR_bw")) - 1
+
 _IN_CFG = "SMC_TOP_SMC_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_FILTER_CONFIG_BASE_ADDR"
 _IN_START = "SMC_TOP_SMC_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_START_ADDR_BASE_ADDR"
 _IN_END = "SMC_TOP_SMC_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_END_ADDR_BASE_ADDR"
@@ -65,7 +78,7 @@ FILTER_READY_STEP = 4
 SECURE_PROT = PROT_PRIVILEGED  # 0x1 — prot[1]=0
 NS_PROT = PROT_PRIVILEGED | PROT_NONSECURE  # 0x3
 
-PROBE_WDT = smc_addr("SMC_TOP_SMC_CLUSTER_CORE0_WDT_BASE_ADDR")
+PROBE_WDT = smc_addr("SMC_TOP_SMC_CLUSTER_WDT_WRAP_CORE0_WDT_BASE_ADDR")
 PROBE_VERSION = SMC_CHIP_CONFIG_VERSION_LO
 PROBE_CPU_SCRATCH = smc_indexed_addr("SMC_TOP_SMC_CPU_CTRL_SCRATCH_BASE_ADDR", 0)
 
@@ -116,6 +129,8 @@ class smu_axi_filter_in_instance_matrix_test_seq:
         self.s5_ok = False
         self.default_block_rd = None
         self.default_block_wr = None
+        self.clears_read_back = 0
+        self.enabled: set[int] = set()
 
     def _log(self, msg: str) -> None:
         cocotb.log.info(msg)
@@ -210,6 +225,7 @@ class smu_axi_filter_in_instance_matrix_test_seq:
         scoreboard compare.
         """
         cfg = _pack_cfg(allow_ns=allow_ns, src_id=src_id)
+        self.enabled.add(inst)
         await self._j2a_wr(jtag, smc_indexed_addr(_IN_START, inst), lo, f"{tag}_START")
         await self._j2a_wr(jtag, smc_indexed_addr(_IN_END, inst), hi, f"{tag}_END")
         await self._j2a_wr(jtag, smc_indexed_addr(_IN_CFG, inst), cfg, f"{tag}_CONFIG")
@@ -218,16 +234,35 @@ class smu_axi_filter_in_instance_matrix_test_seq:
             raise AssertionError(f"{tag} CONFIG rb mismatch want=0x{cfg:x} got=0x{rb:x}")
         rb_lo = await self._j2a_rd(jtag, smc_indexed_addr(_IN_START, inst), f"{tag}_START_RB")
         rb_hi = await self._j2a_rd(jtag, smc_indexed_addr(_IN_END, inst), f"{tag}_END_RB")
-        if (rb_lo & 0xFFF_FFFF_FFFF_FFFF) != (lo & 0xFFF_FFFF_FFFF_FFFF):
+        if (rb_lo & _START_MASK) != (lo & _START_MASK):
             raise AssertionError(f"{tag} START rb 0x{rb_lo:x} want 0x{lo:x}")
-        if (rb_hi & 0xFFF_FFFF_FFFF_FFFF) != (hi & 0xFFF_FFFF_FFFF_FFFF):
+        if (rb_hi & _END_MASK) != (hi & _END_MASK):
             raise AssertionError(f"{tag} END rb 0x{rb_hi:x} want 0x{hi:x}")
-        observed = (rb & _CFG_CMP_MASK, rb_lo & 0xFFF_FFFF_FFFF_FFFF, rb_hi & 0xFFF_FFFF_FFFF_FFFF)
-        wanted = (cfg & _CFG_CMP_MASK, lo & 0xFFF_FFFF_FFFF_FFFF, hi & 0xFFF_FFFF_FFFF_FFFF)
+        observed = (rb & _CFG_CMP_MASK, rb_lo & _START_MASK, rb_hi & _END_MASK)
+        wanted = (cfg & _CFG_CMP_MASK, lo & _START_MASK, hi & _END_MASK)
         return observed, wanted
 
+    async def _read_inst(self, jtag, inst: int, tag: str) -> tuple[int, int, int]:
+        """(CONFIG, START, END) of one instance under the compare masks."""
+        rb = await self._j2a_rd(jtag, smc_indexed_addr(_IN_CFG, inst), f"{tag}_RB")
+        rb_lo = await self._j2a_rd(jtag, smc_indexed_addr(_IN_START, inst), f"{tag}_START_RB")
+        rb_hi = await self._j2a_rd(jtag, smc_indexed_addr(_IN_END, inst), f"{tag}_END_RB")
+        return rb & _CFG_CMP_MASK, rb_lo & _START_MASK, rb_hi & _END_MASK
+
     async def _disable_inst(self, jtag, inst: int, tag: str) -> None:
+        """Write CONFIG=0; an entry this leaf enabled is read back with ENTRY_ENABLED 0
+        (filter_ctrl.rdl, entry_enabled)."""
         await self._j2a_wr(jtag, smc_indexed_addr(_IN_CFG, inst), 0, f"{tag}_DIS_I{inst}")
+        if inst not in self.enabled:
+            return
+        self.enabled.discard(inst)
+        rb = await self._j2a_rd(jtag, smc_indexed_addr(_IN_CFG, inst), f"{tag}_DIS_I{inst}_RB")
+        if rb & _F_ENTRY:
+            raise AssertionError(
+                f"{tag} inst={inst} CONFIG=0 clear did not land: readback 0x{rb:x} keeps "
+                "ENTRY_ENABLED"
+            )
+        self.clears_read_back += 1
 
     async def _disable_all(self, jtag, tag: str) -> None:
         for inst in range(16):
@@ -296,11 +331,25 @@ class smu_axi_filter_in_instance_matrix_test_seq:
                 f"S1 in_filter_inst={inst} readback OK "
                 f"lo=0x{lo:08x} hi=0x{hi:08x} src_id={src_id} allow_ns={int(allow_ns)}"
             )
+        # Every signature differs in START, END and SRC_ID, so an instance whose index decodes
+        # onto another one's registers reads the later write here, not its own.
+        s1_reread = {
+            inst: await self._read_inst(jtag, inst, f"S1_I{inst}_REREAD") for inst in S1_SIGNATURES
+        }
         self.s1_ok = True
-        self._log("CHK-FILTER-IN-INSTANCES-S1: inst=0,1,7,14,15 DECODE bases=smc_indexed_addr")
+        self._log(
+            "CHK-FILTER-IN-INSTANCES-S1: inst=0,1,7,14,15 DECODE bases=smc_indexed_addr "
+            f"reread_after_all_written={s1_reread}"
+        )
         sb.expect_eq(
             "CHK-FILTER-IN-INSTANCES-S1",
             s1_observed,
+            s1_wanted,
+            evidence="CHK-FILTER-IN-INSTANCES-S1",
+        )
+        sb.expect_eq(
+            "CHK-FILTER-IN-INSTANCES-S1 every instance re-read after the last one is written",
+            s1_reread,
             s1_wanted,
             evidence="CHK-FILTER-IN-INSTANCES-S1",
         )
@@ -362,10 +411,35 @@ class smu_axi_filter_in_instance_matrix_test_seq:
             raise AssertionError(
                 f"S2 cross (inst0 src on inst1 window) want DECERR got {resp_name(cross)}"
             )
+        # Not polled: inst0 was admitted before inst1 was written, so one read tells whether
+        # the inst1 write disturbed it.
+        _v, inst0_again = await self._axi_rw(
+            master,
+            PROBE_WDT,
+            prot=SECURE_PROT,
+            user=FILTER_SRC_ID,
+            write=False,
+        )
+        if inst0_again != RESP_OKAY:
+            raise AssertionError(
+                f"S2 inst0 window after inst1 programmed want OKAY got {resp_name(inst0_again)}"
+            )
+        _v, cross_back = await self._axi_rw(
+            master,
+            PROBE_WDT,
+            prot=SECURE_PROT,
+            user=INST1_SRC,
+            write=False,
+        )
+        if cross_back != RESP_DECERR:
+            raise AssertionError(
+                f"S2 cross (inst1 src on inst0 window) want DECERR got {resp_name(cross_back)}"
+            )
         self.s2_ok = True
         self._log(
             "CHK-FILTER-IN-INSTANCES-S2: instance_isolation_pairwise "
-            "inst0_only=OKAY inst1_only=OKAY cross_blocked=DECERR"
+            "inst0_only=OKAY inst1_only=OKAY cross_blocked=DECERR "
+            "inst0_after_inst1=OKAY cross_back_blocked=DECERR"
         )
 
         # ---- S3 three dimensions ----
@@ -454,8 +528,14 @@ class smu_axi_filter_in_instance_matrix_test_seq:
             f"CHK-FILTER-IN-DEFAULT-BLOCK-S2: configured_then_admitted @0x{PROBE_VERSION:08x}"
         )
 
+        # Enabled entries cleared: 7, 14, 15 and 1 before S2, 0 and 1 before S3, 3 before S5.
+        if self.clears_read_back != 4 + 2 + 1:
+            raise AssertionError(
+                f"CONFIG=0 clears read back: {self.clears_read_back}, want {4 + 2 + 1}"
+            )
         self._log(
             "CHK-FILTER-IN-INSTANCES-BASIC: "
             f"s1={self.s1_ok} s2={self.s2_ok} s3={self.s3_ok} "
-            f"s4={self.s4_ok} s5={self.s5_ok} (SEP=1 J2A+s_axi; no Force)"
+            f"s4={self.s4_ok} s5={self.s5_ok} clears_read_back={self.clears_read_back} "
+            "(SEP=1 J2A+s_axi; no Force)"
         )

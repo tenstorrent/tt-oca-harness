@@ -636,7 +636,8 @@ class smc_dfd_trace_sink_concurrent_test_seq(SmcCsrSeq):
         self.value_checks += 1
         cocotb.log.info(
             "CHK-DST-CONCURRENT-EDGES: Trdstramlimitlow took the one-line limit 0x%x, read it "
-            "back, and the trace was held on into that window for %d action writes",
+            "back, and the hold action was then written %d times into that window (stimulus, "
+            "the write pointer is not read after those writes)",
             _ONE_LINE_BYTES,
             _EDGE_WRITES,
         )
@@ -1125,16 +1126,18 @@ class smc_dfd_trace_sink_concurrent_test_seq(SmcCsrSeq):
         mode = reg_field(sink_register("Trdstramcontrol"), "Trdstrammode")
         await self._open_sink(1, "live")
         await self._stream_and_drain(logical_op)
+        # A control-flow invariant of the sequence, not a DUT compare: _open_sink records the
+        # mode only after its write and exact read-back of Trdstramcontrol.
         assert sorted(set(self.modes_live)) == list(range(1 << mode.width)), (
             f"the sink ran in modes {sorted(set(self.modes_live))} of the "
             f"{1 << mode.width} its {mode.width}-bit field offers"
         )
         self.value_checks += 1
         cocotb.log.info(
-            "CHK-DST-CONCURRENT-MODE: the sink was armed and driven through a live trace in "
-            "both values of its %d-bit destination-mode field, each written with the sink "
-            "active and enabled and read back exactly, with the read side driven underneath "
-            "in each",
+            "CHK-DST-CONCURRENT-MODE: the sink's %d-bit destination-mode field was written "
+            "with the sink active and enabled and read back exactly at both of its values, and "
+            "the action walk and read-side stimulus were repeated after the second write; "
+            "whether the trace wrote under the second value is not compared",
             mode.width,
         )
 

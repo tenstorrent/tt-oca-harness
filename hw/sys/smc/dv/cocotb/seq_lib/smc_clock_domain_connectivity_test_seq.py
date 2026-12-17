@@ -17,8 +17,9 @@ tolerance.
 Only the UART cell of the peripheral-clock scenario is closed here. AVSBus,
 I2C and I3C timing needs their bus protocols in flight; the PLL wrapper is a
 behavioural model in this bench (no reference-clock consumer to observe) and
-``rst_telemetry_ni`` is tied to the cold reset in ``tb_top``, so those cells
-are named and left open.
+this leaf does not drive the telemetry reset, which
+``smc_telemetry_reset_hold_test`` holds on its own, so those cells are named
+and left open here.
 """
 
 from __future__ import annotations
@@ -131,5 +132,5 @@ class smc_clock_domain_connectivity_test_seq(SmcCsrSeq):
             "CHK-CLOCK-DOMAIN-NOT-CLOSED: avsbus-on-clk-periph, i2c-on-clk-periph, "
             "i3c-on-clk-periph (bus protocol not driven here); clk-ref-reaches-pll-wrapper (PLL "
             "wrapper is a behavioural model in this bench); telemetry-reset-asserted/released "
-            "(rst_telemetry_ni tied to the cold reset in tb_top)"
+            "(not driven by this leaf; smc_telemetry_reset_hold_test holds rst_telemetry_ni)"
         )

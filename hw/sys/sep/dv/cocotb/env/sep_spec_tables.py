@@ -109,11 +109,13 @@ class MapWindow:
     size: int
 
 
-# From hw/sys/sep/doc/memory_map.adoc.
+# From hw/sys/sep/doc/memory_map.adoc. The ABR base is the RDL symbol of the
+# block (hw/sys/sep/regs/sep.rdl).
+_ABR_BASE = sym("ABR_REG_MAP_BASE_ADDR")
 WINDOWS = {
     "SEP Local Alias": MapWindow("SEP Local Alias", 0xD000_0000, 0x1_0000_0000, 0x3000_0000),
-    "ABR": MapWindow("ABR", 0x1094_0000, 0x1094_FFFF, 0x1_0000),
-    "EPOOL": MapWindow("EPOOL", 0x1095_0000, 0x1095_FFFF, 0x1_0000),
+    "ABR": MapWindow("ABR", _ABR_BASE, _ABR_BASE + 0xCFFF, 0xD000),
+    "EPOOL": MapWindow("EPOOL", 0x1095_0000, 0x1095_0FFF, 0x1000),
     "AP Remap Region": MapWindow("AP Remap Region", 0x1100_0000, 0x117F_FFFF, 0x80_0000),
     "STEE Remap Region": MapWindow("STEE Remap Region", 0x1180_0000, 0x11FF_FFFF, 0x80_0000),
 }
@@ -710,7 +712,6 @@ def axi_lane_strobe(addr: int, access_bytes: int = 4, bus_bytes: int = AXI_BUS_B
 
 def _selftest() -> None:
     # The register-block bases the transcribed windows carry are the RDL's.
-    assert window("ABR").base == sym("ABR_REG_MAP_BASE_ADDR")
     assert window("EPOOL").base == sym("ENTROPY_POOL_REG_MAP_BASE_ADDR")
     assert pic("CSRNG command request done") == 24
     assert pic("KM mailbox IRQ") == 15

@@ -1,12 +1,13 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
-"""smu_aperture_map_walk_test - the SMC aperture decoded at every programmed base and size.
+"""smu_aperture_map_walk_test - the SMC aperture decoded at every programmed base.
 
-Walks SMC BASE_CONFIG.REGION_SIZE through every power of two JTAG2AXI can
-program and still follow, with GLOBAL_BASE alternating between two bit
-patterns aligned to each size, and proves at each setting that the SMU
-crossbar forwards the window's first and last word to the SMC and refuses the
-word below it and the address past it.
+Moves SMC BASE_CONFIG.GLOBAL_BASE through two bit patterns aligned to the
+read-only REGION_SIZE and to the top of the 56-bit space, offers REGION_SIZE
+every other power of two JTAG2AXI could follow and requires it to stay at its
+RDL reset value, and proves at each base that the SMU crossbar forwards the
+window's first word to the SMC and refuses the word below it and the address
+past it.
 
 CCACHE_DISABLE=1 python3 tools/dv/run_dv.py --dut smu \\
     --items smu_aperture_map_walk_test --target compile_smu_chiplet

@@ -35,6 +35,10 @@ difference (the force did not reach the port) fails the leaf with
 resolves to X or Z fails it with ``EXT-TRNG-XZ FAIL``. A query after the task
 ended without ``stop`` raises ``MonitorLifeError``.
 
+Idle strobe. A stream with no held beat shows tvalid 0 and TSTRB ``idle_strb``
+(default 0). AXI-Stream leaves TSTRB undefined while TVALID is 0, so a sink
+must not take a byte from it.
+
 Gaps. With ``gap_rng`` set, the driver holds tvalid low for a drawn number of
 clocks (0 to ``max_gap``) after each transfer, before the next beat of the
 stream; the draws are a pure function of the generator state.
@@ -121,6 +125,7 @@ class SepExtTrngStream:
         *,
         gap_rng: SepSeededRng | None = None,
         max_gap: int = 0,
+        idle_strb: int = 0,
         logger: logging.Logger | None = None,
     ) -> None:
         if max_gap < 0:
@@ -130,6 +135,9 @@ class SepExtTrngStream:
         self.dut: Any = dut if dut is not None else cocotb.top
         self.gap_rng = gap_rng
         self.max_gap = max_gap
+        if not 0 <= idle_strb <= STRB_ALL:
+            raise ValueError(f"idle_strb 0x{idle_strb:x} is wider than {STRB_BITS} bits")
+        self.idle_strb = idle_strb
         self.log = logger if logger is not None else logging.getLogger("cocotb.sep_ext_trng_stream")
         self.clk = 0
         self.enabled: tuple[int, ...] = ()
@@ -147,10 +155,15 @@ class SepExtTrngStream:
         d = self.dut
         d.ext_trng_tvalid_i.value = 0
         d.ext_trng_tdata_i.value = 0
-        d.ext_trng_tstrb_i.value = 0
+        d.ext_trng_tstrb_i.value = sum(self.idle_strb << (STRB_BITS * i) for i in en)
         d.ext_trng_drive_en_i.value = sum(1 << i for i in en)
         self.enabled = en
-        self.log.info("INFO-EXT-TRNG-STREAM start streams=%s max_gap=%d", list(en), self.max_gap)
+        self.log.info(
+            "INFO-EXT-TRNG-STREAM start streams=%s max_gap=%d idle_strb=0x%x",
+            list(en),
+            self.max_gap,
+            self.idle_strb,
+        )
         if self._task is None:
             self._task = self.life.start(self._run())
         return self
@@ -272,6 +285,8 @@ class SepExtTrngStream:
                 tvalid |= 1 << i
                 tdata |= held[0] << (WORD_BITS * i)
                 tstrb |= held[1] << (STRB_BITS * i)
+            else:
+                tstrb |= self.idle_strb << (STRB_BITS * i)
         d = self.dut
         d.ext_trng_tvalid_i.value = tvalid
         d.ext_trng_tdata_i.value = tdata

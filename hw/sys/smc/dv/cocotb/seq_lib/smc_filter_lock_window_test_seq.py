@@ -5,16 +5,16 @@
 `filter_ctrl.rdl` makes `FILTER_CONFIG.locked` (bit 63) `woset`: "Lock filter
 configurations. Write once register", and once it is set "every subsequent
 write to this filter entry's FILTER_CONFIG, START_ADDR and END_ADDR registers
-is steered to the AXI error subordinate and terminates with a DECERR response;
-reads still return the locked configuration".
+terminates with SLVERR and leaves the register unchanged; reads still return
+the locked configuration".
 
 The sequence locks filter 15 of each bank with a write of its reset word plus
 `locked`, and queues two more writes to `FILTER_CONFIG` directly behind it in
 the same outstanding group, carrying `src_id` 5 and 6. Both must be answered
-DECERR, and `FILTER_CONFIG` must read the reset word plus `locked` afterwards.
+SLVERR, and `FILTER_CONFIG` must read the reset word plus `locked` afterwards.
 Filter 15 has `entry_enabled` clear throughout, so no traffic is filtered by
-it. The two addresses are registered with the SEP_IN monitor as the only
-places a DECERR is expected; the locking write itself is held to OKAY.
+it. No address is registered with the SEP_IN monitor as an expected DECERR;
+the locking write itself is held to OKAY.
 """
 
 from __future__ import annotations
@@ -24,7 +24,7 @@ from env.smc_sys_axi_agent import SmcSysAxiGroupItem, SmcSysAxiItem, SmcSysAxiOp
 
 from .smc_addr_map import _REPO, _field_mask, smc_addr, smc_indexed_addr
 from .smc_csr_seq_utils import SmcCsrSeq
-from .smc_decode_probe_utils import AXI_RESP_DECERR
+from .smc_decode_probe_utils import AXI_RESP_SLVERR
 
 _FILTER_H = _REPO / "hw" / "ip" / "axi_filter" / "regs" / "gen" / "c" / "filter_ctrl.h"
 LOCKED = _field_mask(_FILTER_H, "FILTER_CTRL__FILTER_CONFIG__LOCKED_bm")
@@ -46,7 +46,7 @@ _BANKS = (
 
 
 def _write(tag: str, addr: int, data: int, refused: bool) -> SmcSysAxiItem:
-    """A 64-bit write; a refused one must be answered DECERR, any other OKAY."""
+    """A 64-bit write; a refused one must be answered SLVERR, any other OKAY."""
     item = SmcSysAxiItem(f"wr_{tag}")
     item.op = SmcSysAxiOp.WRITE
     item.addr = addr
@@ -55,7 +55,7 @@ def _write(tag: str, addr: int, data: int, refused: bool) -> SmcSysAxiItem:
     if refused:
         item.allow_error = True
         item.expect_error = True
-        item.expected_resp = AXI_RESP_DECERR
+        item.expected_resp = AXI_RESP_SLVERR
     return item
 
 
@@ -78,7 +78,6 @@ class smc_filter_lock_window_test_seq(SmcCsrSeq):
             _write(f"{bank}_BEHIND_SRC{src}", addr, base | (src << SRC_ID_BP), refused=True)
             for src in BEHIND_SRC_IDS
         ]
-        self.env.axi_monitor.expected_decerr_addrs.add(addr)
         group = SmcSysAxiGroupItem(f"{bank}_lock_window", [lock, *behind])
         await self.start_item(group)
         await self.finish_item(group)
@@ -86,10 +85,10 @@ class smc_filter_lock_window_test_seq(SmcCsrSeq):
         self.responses = [item.resp_code for item in (lock, *behind)]
         assert lock.resp_code == 0, f"the {bank} locking write answered resp={lock.resp_code}"
         refused = [item.resp_code for item in behind]
-        assert all(code == AXI_RESP_DECERR for code in refused), (
+        assert all(code == AXI_RESP_SLVERR for code in refused), (
             f"the writes queued behind the {bank} locking write answered {refused}; "
-            f"filter_ctrl.rdl steers every write after `locked` to the error subordinate, "
-            f"which terminates it with DECERR ({AXI_RESP_DECERR})"
+            f"filter_ctrl.rdl terminates every write after `locked` with SLVERR "
+            f"({AXI_RESP_SLVERR})"
         )
 
         self.after = await self.csr_read(f"{bank}_FILTER_CONFIG_AFTER", addr, length=8)
@@ -100,7 +99,7 @@ class smc_filter_lock_window_test_seq(SmcCsrSeq):
         )
         cocotb.log.info(
             "CHK-FILTER-LOCK-WINDOW: %s filter %d locked, the %d writes queued behind the lock "
-            "were refused with DECERR (responses %s) and FILTER_CONFIG reads 0x%x, its reset "
+            "were refused with SLVERR (responses %s) and FILTER_CONFIG reads 0x%x, its reset "
             "word plus locked",
             bank,
             filt,

@@ -497,7 +497,7 @@ class smc_cpu_l2_read_wedge_test_seq(_CpuIsolateFlushSeq):
             await self.csr_write(
                 "L2_WEDGE_READ_PRELOAD",
                 WEDGE_READ_BASE + word * 8,
-                L2_READ_RECOVERY_DATA ^ word,
+                L2_READ_RECOVERY_DATA ^ (word + 1),
                 length=8,
             )
 
@@ -553,19 +553,32 @@ class smc_cpu_l2_read_wedge_test_seq(_CpuIsolateFlushSeq):
             assert self._value(dut.tb_sep_axi_r_drop, "tb_sep_axi_r_drop") == 1
             assert self._value(dut.s_axi_rvalid, "s_axi_rvalid") == 0
             assert self._value(dut.sys_axi_rvalid, "sys_axi_rvalid") == 0
-            await self._wait_stably_eq(
-                "tb_sep_axi_r_raw_valid",
-                0,
-                4,
-                STATE_BOUND,
-                "stale SEP_IN R responses drained",
-            )
-            await self._wait_stably_eq(
-                "tb_sys_axi_r_raw_valid",
-                0,
-                4,
-                STATE_BOUND,
-                "misrouted stale SYS_IN R responses drained",
+            assert self._value(dut.tb_sep_axi_r_raw_valid, "tb_sep_axi_r_raw_valid") == 1
+            # With the drop set the bench accepts every R beat, so each sampled
+            # raw valid is one discarded beat.
+            sep_dropped = 0
+            quiet = 0
+            for _ in range(STATE_BOUND):
+                await RisingEdge(dut.clk_smc_i)
+                assert self._value(dut.tb_sys_axi_r_raw_valid, "tb_sys_axi_r_raw_valid") == 0, (
+                    "SYS_IN returned an R beat although it issued no read"
+                )
+                assert self._value(dut.tb_cpu_l2_pending_ar, "tb_cpu_l2_pending_ar") == 0, (
+                    "L2 pending AR count left 0 while stale R beats were discarded"
+                )
+                beat = self._value(dut.tb_sep_axi_r_raw_valid, "tb_sep_axi_r_raw_valid")
+                sep_dropped += beat
+                quiet = 0 if beat else quiet + 1
+                if quiet == 4:
+                    break
+            else:
+                raise AssertionError(
+                    f"stale SEP_IN R beats still arriving after {STATE_BOUND} clk_smc_i cycles"
+                )
+            wedge_beats = WEDGE_READS * WEDGE_BYTES // 8
+            assert sep_dropped <= wedge_beats, (
+                f"{sep_dropped} SEP_IN R beats discarded, more than the {wedge_beats} beats "
+                "the wedge reads asked for"
             )
             dut.tb_sep_axi_r_hold.value = 0
             dut.tb_sys_axi_r_hold.value = 0
@@ -575,7 +588,8 @@ class smc_cpu_l2_read_wedge_test_seq(_CpuIsolateFlushSeq):
             self._record(
                 "stale_read_responses_discarded",
                 "CHK-CPU-ISO-FLUSH-STALE-R-DISCARDED",
-                "stale SEP_IN and SYS_IN R beats dropped; L2 pending AR is 0",
+                f"{sep_dropped} stale SEP_IN R beat(s) dropped, none on SYS_IN; "
+                "L2 pending AR stayed 0",
             )
 
             await self._release_reset(reset_ctrl)
@@ -847,16 +861,23 @@ class _CpuMmioWedgeSeq(_CpuIsolateFlushSeq):
                 STABLE_WINDOW_CYCLES,
                 "flushed MMIO pending count",
             )
+            # The counter adds one per response, so the first value above the baseline is
+            # always baseline + 1. "Exactly one" is graded here, after the stable window.
+            phase2_before = self._value(
+                getattr(dut, self.output_count_name),
+                self.output_count_name,
+            )
+            assert phase2_before == output_before + 1, (
+                f"stale SYS_OUT {self.flavor} count is {phase2_before} "
+                f"{STABLE_WINDOW_CYCLES} cycles after the release, expected exactly one "
+                f"response above {output_before}"
+            )
             self._record(
                 "stale_response_absorbed",
                 "CHK-CPU-ISO-FLUSH-STALE-RESP-ABSORBED",
                 "released SYS_OUT response absorbed; MMIO isolate still held",
             )
 
-            phase2_before = self._value(
-                getattr(dut, self.output_count_name),
-                self.output_count_name,
-            )
             await self._release_to_phase2(reset_ctrl)
             await self._wait_scratch(SCRATCH_1, STATUS_PHASE2_DONE, "PHASE2_DONE")
             await self._wait_scratch(SCRATCH_0, FW_PASS, "PHASE2_PASS")

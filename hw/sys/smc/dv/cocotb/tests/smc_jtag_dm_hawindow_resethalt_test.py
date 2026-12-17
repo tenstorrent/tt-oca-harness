@@ -17,15 +17,17 @@ from smc_base_test import smc_base_test
 @pyuvm.test()
 class smc_jtag_dm_hawindow_resethalt_test(smc_base_test):
     """hawindow bits 3:0 select the harts a hasel request reaches, hawindowsel reads 0, and
-    setresethaltreq halts a hart that is reset-pulsed through CPU_CTRL."""
+    setresethaltreq halts a hart that is reset-pulsed through CPU_CTRL with dpc at its
+    RESET_VECTOR."""
 
     required_evidence = (
         "CHK-DM-HAWINDOW-MASK",
+        "CHK-DM-RESETHALT-DPC",
         "CHK-DM-RESETHALTREQ-HALTS",
         "CHK-NONVAC",
         "CHK-TIMEOUT-PATHS",
     )
-    min_evidence = 4
+    min_evidence = 5
 
     auto_protocol_vip = False
 

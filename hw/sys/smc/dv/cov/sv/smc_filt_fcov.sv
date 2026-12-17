@@ -18,7 +18,9 @@
 // entry is the lowest set bit of the hit vector the DUT exposes and is
 // cross-checked against the shadow; the outbound deciding entry comes from the
 // shadow alone. A probe on which the DUT and the shadow disagree, on the entry
-// or on the verdict, samples no cell.
+// or on the verdict, samples no cell. The outbound shadow takes a probe's NS
+// from its address on the direct output path, the inverse of bit 55
+// (fabric.adoc, Output Remapping), not from the AxPROT the JTAG bridge drives.
 //
 // The alias-remap group keeps a shadow of the eight remap regions the same
 // way and grades each JTAG probe against it: the region and the position of
@@ -94,7 +96,9 @@ module smc_filt_fcov (
   input wire sys_rlast_i,
   input wire [1:0] sys_rresp_i,
 
-  // JTAG address phases and completions, the outbound probes.
+  // JTAG address phases and completions, the outbound probes. The driven
+  // AxPROT stays connected but decides no term: the input fabric replaces it
+  // with 0x1 and the output path sets NS.
   input wire jtag_awready_i,
   input wire [55:0] jtag_awaddr_i,
   input wire [7:0] jtag_awlen_i,
@@ -716,6 +720,18 @@ module smc_filt_fcov (
   // src_id term is applied to the JTAG request's AxUSER[3:0] as a bench
   // reading: the output path assigns the outbound source ID (fabric.adoc,
   // Output Remapping), and the owner programs every src_id 0.
+  //
+  // The NS term takes the NS the output path gives the request, not the
+  // AxPROT[1] the JTAG bridge drives: every SMC initiator issues AxPROT 0x1
+  // (fabric.adoc, Initiator Protection Bits), and the direct path sets NS to
+  // the inverse of address bit 55 (fabric.adoc, Output Remapping: "Direct
+  // path: NS is the inverse of address bit 55"). The decode models the direct
+  // path only, where the filter sees the probe's own address: the owner's
+  // probes sit outside the M-mode and Xvisor remap windows, and each admitted
+  // probe's SYS_OUT handshake carries the probe address, which the owner
+  // checks. A probe through a remap window (remapped address; NS 1 on the
+  // Xvisor remap, the inverse of the remapped bit 55 on the M-mode remap) is
+  // outside this sampler's scope.
   // ------------------------------------------------------------------
   typedef struct packed {
     logic pending;
@@ -728,6 +744,11 @@ module smc_filt_fcov (
   wire jtag_r_last_acc = (jtag_rvalid_i === 1'b1) && (jtag_rready_i === 1'b1)
       && (jtag_rlast_i === 1'b1);
 
+  // NS on the direct output path: the inverse of address bit 55.
+  function automatic logic direct_ns(input logic [55:0] addr);
+    return !addr[55];
+  endfunction
+
   out_probe_t outb_wr_q, outb_rd_q;
   always_ff @(posedge clk_smc_i) begin
     if (in_reset) begin
@@ -736,14 +757,14 @@ module smc_filt_fcov (
     end else begin
       if (jtag_aw_acc) begin
         outb_wr_q.pending <= 1'b1;
-        outb_wr_q.dec <= decode(outb_q, jtag_awaddr_i, jtag_awprot_i[1], jtag_awuser_i[3:0],
+        outb_wr_q.dec <= decode(outb_q, jtag_awaddr_i, direct_ns(jtag_awaddr_i), jtag_awuser_i[3:0],
                                 jtag_awlen_i, 1'b1, 1'b0);
       end else if (jtag_b_acc) begin
         outb_wr_q.pending <= 1'b0;
       end
       if (jtag_ar_acc) begin
         outb_rd_q.pending <= 1'b1;
-        outb_rd_q.dec <= decode(outb_q, jtag_araddr_i, jtag_arprot_i[1], jtag_aruser_i[3:0],
+        outb_rd_q.dec <= decode(outb_q, jtag_araddr_i, direct_ns(jtag_araddr_i), jtag_aruser_i[3:0],
                                 jtag_arlen_i, 1'b0, 1'b0);
       end else if (jtag_r_last_acc) begin
         outb_rd_q.pending <= 1'b0;

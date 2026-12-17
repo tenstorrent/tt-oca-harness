@@ -30,6 +30,9 @@ module smc #(
   parameter smc_efuse_pkg::supplementary_fuse_cfg_t SUPPLEMENTARY_FUSE = '0,  // Supplementary fuse region, its
                                                                               // window at or above
                                                                               // EFUSE_SHIM_SIZE; '0 omits it.
+  parameter bit DM_TEST_RST_BYPASS_ENABLE = 1'b0,  // 1 lets test_en_i select scan_rst_ni for the
+                                                   // CPU debug-module reset; passed to
+                                                   // smc_cpu_wrapper.
   localparam int unsigned SupplementaryPortWords =  // Supplementary shadow port width in words.
       efuse_pkg::supplementary_port_words(SUPPLEMENTARY_FUSE.WORDS),
 
@@ -592,6 +595,8 @@ module smc #(
   logic [NumCpuInterrupts-1:0]                cpu_interrupts;
   smc_pkg::smc_local_32_64_8_12_axi_req_t     cpu_axi_front_port_req;
   smc_pkg::smc_local_32_64_8_12_axi_resp_t    cpu_axi_front_port_resp;
+  smc_pkg::smc_axil_32_64_req_t               cpu_axil_cpu_ctrl_req;
+  smc_pkg::smc_axil_32_64_resp_t              cpu_axil_cpu_ctrl_resp;
   smc_pkg::smc_cpu_mmio_axi_req_t             cpu_axi_mmio_port_req;
   smc_pkg::smc_cpu_mmio_axi_resp_t            cpu_axi_mmio_port_resp;
   logic [NumCpuCores-1:0]                     cpu_wdt_timeout_cluster;
@@ -643,6 +648,8 @@ module smc #(
     // CPU wrapper bridge ports (outputs to smc_cpu_wrapper)
     .cpu_axi_front_port_req_o               (cpu_axi_front_port_req),
     .cpu_axi_front_port_resp_i              (cpu_axi_front_port_resp),
+    .cpu_axil_cpu_ctrl_req_o                (cpu_axil_cpu_ctrl_req),
+    .cpu_axil_cpu_ctrl_resp_i               (cpu_axil_cpu_ctrl_resp),
     .cpu_interrupts_o                       (cpu_interrupts),
 
     // CPU wrapper bridge ports (inputs from smc_cpu_wrapper)
@@ -712,6 +719,7 @@ module smc #(
 
   smc_cpu_wrapper #(
     .NO_ADDR_REMAP                      (smc_config_pkg::NoAddrRemap),
+    .DM_TEST_RST_BYPASS_ENABLE          (DM_TEST_RST_BYPASS_ENABLE),
     .rom_req_t                          (rom_req_t),
     .rom_rsp_t                          (rom_rsp_t),
     .scratch_ram_req_t                  (scratch_ram_req_t),
@@ -739,6 +747,8 @@ module smc #(
     .interrupts_i                       (cpu_interrupts),
     .axi_front_port_req_i               (cpu_axi_front_port_req),
     .axi_front_port_resp_o              (cpu_axi_front_port_resp),
+    .axil_cpu_ctrl_req_i                (cpu_axil_cpu_ctrl_req),
+    .axil_cpu_ctrl_resp_o               (cpu_axil_cpu_ctrl_resp),
 
     // To smc_base
     .axi_mmio_port_req_o                (cpu_axi_mmio_port_req),

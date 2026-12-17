@@ -57,7 +57,7 @@ _CHECKERS = (
     ("CHK-XVISOR-INDEPENDENT", "S7"),
     ("CHK-OUTREMAP-VALID-TOGGLE", "S8"),
 )
-ACCESS_FLOOR = 83
+ACCESS_FLOOR = 85
 _GROUP = 12
 _GROUP_BASE = 0x400
 
@@ -296,11 +296,29 @@ class smc_outremap_window_translate_test_seq(SmcCsrSeq):
             seq_land.append("R" if at_target == item.wdata else "I")
         landing = "".join(seq_land)
         assert "IR" not in landing and landing.count("RI") <= 1, f"landing order {landing}"
+        # The clear itself: a dropped write gives twelve remapped landings, which the
+        # order compare above accepts. output_remap.rdl makes REGION_ATTRS storage
+        # (`valid` [63], offset [55:0]), so the register has to read the offset with
+        # `valid` clear, and a write issued after the clear has to land at its own
+        # address with the remapped address untouched (`valid`: "If set, accesses to
+        # this region are remapped by offset; if clear, they pass through with their
+        # address unchanged").
+        await self.csr_read("M0_VALID_CLEAR_RB", _attrs("MMODE", 0), _M_TARGET[0], length=_WORD)
+        after_addr = _MMODE + _GROUP_BASE + _WORD * _GROUP
+        after_target = _M_TARGET[0] + _GROUP_BASE + _WORD * _GROUP
+        responder.write_int(after_target, _SENTINEL, _WORD)
+        after = await self._probe("M0_CLEARED", after_addr, after_addr)
+        kept = responder.read_int(after_target, _WORD)
+        assert kept == _SENTINEL, (
+            f"SYS_OUT 0x{after_target:x} holds 0x{kept:016x} after a write at 0x{after_addr:x} "
+            "with valid of M-mode region 0 cleared; the remapped address has to stay untouched"
+        )
         self._mark_step("S8")
         self._log_chk(
             "CHK-OUTREMAP-VALID-TOGGLE",
             f"{_GROUP} writes all OKAY; landing in issue order {landing} (R remapped, I identity); "
-            "not specified, measured",
+            f"not specified, measured; REGION_ATTRS of M-mode region 0 read 0x{_M_TARGET[0]:x} "
+            f"with valid clear and the write after the clear landed {after}",
         )
 
         # S9: restore every programmed entry to its reset word.

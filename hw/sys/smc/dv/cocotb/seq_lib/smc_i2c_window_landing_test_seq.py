@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
-"""I2C0 CTRL writes landed on the cycle a bus-monitor or target event fires.
+"""I2C0 CTRL writes aimed at the cycle a bus-monitor or target event fires.
 
 Some decisions in the I2C0 bus monitor and target state machine rest on a
 condition that holds for one or two clocks, so only a write to `CTRL` that
@@ -35,10 +35,19 @@ the `CTRL` write is called that many clocks after the bus edge, less the
 path's length. Each placement is swept over two clocks either side.
 
 Every sweep point has to leave the block behaving as its registers describe:
-the target, enabled again, acknowledges and delivers a write; `UNEXP_STOP` is
-clear when the target was disabled two clocks or more before the STOP and
-raised when it was disabled two clocks or more after; and a data byte the target was not allowed to
-acknowledge is NACKed, with the ACQ FIFO holding the START and address first.
+`CTRL` reads back the value the landed write carries, and the target, enabled
+again, acknowledges and delivers a write; `UNEXP_STOP` is clear when the target
+was disabled one clock or more before the STOP and raised when it was disabled
+two clocks or more after; and a data byte the target was not allowed to
+acknowledge is NACKed, with the ACQ FIFO holding the START and address first,
+after both timeout registers read back the values written.
+
+What the leaf does not show: that a landed write took effect on the clock the
+placement aims at (the placement is computed from the measured register path,
+`THD_DAT` and the synchroniser, and no flag reports the clock), whether the
+bus monitor recognised the START or STOP of a monitor point, and that the bus
+timeout of the third leg expired (the RDL defines `TARGET_EVENTS.BUS_TIMEOUT`
+for a READ transaction only; the ACQ contents per bus timeout are logged).
 """
 
 from __future__ import annotations
@@ -61,6 +70,7 @@ from .smc_i2c_bus_corners_test_seq import (
 )
 from .smc_i2c_field_masks import (
     I2C_ACQ_SIGNAL_NONE,
+    I2C_ACQ_SIGNAL_START,
     I2C_ACQDATA_SIGNAL,
     I2C_ACQDATA_SIGNAL_BP,
     I2C_STATUS_ACQEMPTY,
@@ -89,8 +99,6 @@ ACQ_START_STOP_EN = _i2c_u32("I2C__CTRL__ACQ_START_STOP_EN_bm")
 TTO_EN = _i2c_u32("I2C__TARGET_TIMEOUT_CTRL__EN_bm")
 TO_EN = _i2c_u32("I2C__TIMEOUT_CTRL__EN_bm")
 TO_MODE_BUS = _i2c_u32("I2C__TIMEOUT_CTRL__MODE_bm")
-ACQ_START = 1
-ACQ_NACK = 4
 
 #: `TIMING3.THD_DAT` for the monitor and target legs, in I2C clocks.
 THD = 12
@@ -107,7 +115,7 @@ POLL_LIMIT = 400
 
 
 class smc_i2c_window_landing_test_seq(smc_i2c_bus_corners_test_seq):
-    """Land CTRL writes and a second timeout on one-clock I2C0 windows."""
+    """Aim CTRL writes and a second timeout at one-clock I2C0 windows."""
 
     def __init__(self, name: str = "smc_i2c_window_landing_test_seq") -> None:
         super().__init__(name)
@@ -186,6 +194,11 @@ class smc_i2c_window_landing_test_seq(smc_i2c_bus_corners_test_seq):
             f"{label}_CTRL_OFF", 0, self._delta(offset), lambda: master._pull_sda(not stop)
         )
         await ClockCycles(dut.clk_periph_i, 50)
+        ctrl = await self.csr_read(f"{label}_CTRL_RB", I2C0_CTRL)
+        assert ctrl == 0, (
+            f"{label}: CTRL reads 0x{ctrl:08x} after the landed write of 0: the clear did not "
+            f"reach the register"
+        )
         master._pull_sda(False)
         await ClockCycles(dut.clk_periph_i, 200)
         await self._target_answers(label)
@@ -218,11 +231,16 @@ class smc_i2c_window_landing_test_seq(smc_i2c_bus_corners_test_seq):
         )
         master._active = False
         await ClockCycles(dut.clk_periph_i, 200)
+        ctrl = await self.csr_read(f"{label}_CTRL_RB", I2C0_CTRL)
+        assert ctrl == MULTI, (
+            f"{label}: CTRL reads 0x{ctrl:08x} after the landed write of 0x{MULTI:08x}: "
+            f"ENABLETARGET was not cleared with the bus monitor kept running"
+        )
         intr = await self.csr_read(f"{label}_INTR", I2C0_INTR_STATE)
         raised = bool(intr & INTR_UNEXP_STOP)
-        # Two clocks or more before the STOP is recognised the target is already
+        # One clock or more before the STOP is recognised the target is already
         # disabled; two clocks or more after, it is still enabled when the STOP
-        # arrives. The two points between are recorded.
+        # arrives. The two points between (0 and +1) are recorded.
         if offset <= -1:
             assert not raised, (
                 f"{label}: INTR_STATE=0x{intr:08x}; ENABLETARGET cleared {-offset} clock(s) "
@@ -247,11 +265,16 @@ class smc_i2c_window_landing_test_seq(smc_i2c_bus_corners_test_seq):
             f"{label}_CTRL", I2C0_CTRL, ENABLETARGET | ACK_CTRL_EN | ACQ_START_STOP_EN
         )
         await self.csr_write(f"{label}_NBYTES", I2C0_TARGET_ACK_CTRL, 0)
-        await self.csr_write(f"{label}_TTO", I2C0_TARGET_TIMEOUT_CTRL, TTO_EN | NACK_TIMEOUT)
-        await self.csr_write(
-            f"{label}_BTO",
-            I2C0_TIMEOUT_CTRL,
-            TO_EN | TO_MODE_BUS | (NACK_TIMEOUT + BUS_TIMEOUT_LEAD + offset),
+        tto = TTO_EN | NACK_TIMEOUT
+        bto = TO_EN | TO_MODE_BUS | (NACK_TIMEOUT + BUS_TIMEOUT_LEAD + offset)
+        await self.csr_write(f"{label}_TTO", I2C0_TARGET_TIMEOUT_CTRL, tto)
+        await self.csr_write(f"{label}_BTO", I2C0_TIMEOUT_CTRL, bto)
+        tto_rb = await self.csr_read(f"{label}_TTO_RB", I2C0_TARGET_TIMEOUT_CTRL)
+        bto_rb = await self.csr_read(f"{label}_BTO_RB", I2C0_TIMEOUT_CTRL)
+        assert (tto_rb, bto_rb) == (tto, bto), (
+            f"{label}: TARGET_TIMEOUT_CTRL reads 0x{tto_rb:08x} after 0x{tto:08x} and "
+            f"TIMEOUT_CTRL 0x{bto_rb:08x} after 0x{bto:08x}: a timeout of this point is not "
+            f"programmed"
         )
         await master.send_start()
         nack_addr = await master.send_byte((TARGET_ADDR & 0x7F) << 1)
@@ -270,7 +293,7 @@ class smc_i2c_window_landing_test_seq(smc_i2c_bus_corners_test_seq):
             f"granted and a NACK timeout, the address is acknowledged and the data byte NACKed"
         )
         first = acq[0] if acq else -1
-        assert (first & I2C_ACQDATA_SIGNAL) >> I2C_ACQDATA_SIGNAL_BP == ACQ_START and (
+        assert (first & I2C_ACQDATA_SIGNAL) >> I2C_ACQDATA_SIGNAL_BP == I2C_ACQ_SIGNAL_START and (
             first & 0xFF
         ) == (TARGET_ADDR << 1), (
             f"{label}: the ACQ FIFO starts with 0x{first & 0xFFFF:04x}, not the START entry for "
@@ -296,7 +319,8 @@ class smc_i2c_window_landing_test_seq(smc_i2c_bus_corners_test_seq):
         cocotb.log.info(
             "CHK-I2C-MONITOR-DISABLE-AT-DETECT: with the register path measured at %d clocks, "
             "CTRL was cleared %s clocks from the bus monitor recognising a START and a STOP "
-            "(THD_DAT %d), and after each the target, enabled again, delivered a write",
+            "(THD_DAT %d); after each CTRL read back 0 and the target, enabled again, "
+            "delivered a write",
             self.path,
             list(OFFSETS),
             THD,
@@ -307,8 +331,10 @@ class smc_i2c_window_landing_test_seq(smc_i2c_bus_corners_test_seq):
         cocotb.log.info(
             "CHK-I2C-TARGET-DISABLE-AT-STOP: ENABLETARGET was cleared %s clocks from a STOP in "
             "a read byte's acknowledge slot being recognised, with the bus monitor kept "
-            "running; UNEXP_STOP stayed clear with the target disabled before the STOP and "
-            "was raised with it disabled after (raised per offset: %s)",
+            "running (CTRL read back with only MULTI_CONTROLLER_MONITOR_EN set at every "
+            "point); UNEXP_STOP "
+            "stayed clear with the target disabled one clock or more before the STOP and was "
+            "raised with it disabled two clocks or more after (raised per offset: %s)",
             list(OFFSETS),
             self.unexp,
         )
@@ -316,9 +342,10 @@ class smc_i2c_window_landing_test_seq(smc_i2c_bus_corners_test_seq):
         for offset in OFFSETS:
             self.nack_acq[offset] = await self._timeout_leg(f"TIMEOUTS{offset + 2}", offset)
         cocotb.log.info(
-            "CHK-I2C-NACK-AND-BUS-TIMEOUT: a NACK timeout of %d and bus timeouts of %s clocks "
-            "left the address acknowledged, the data byte NACKed and the START entry first in "
-            "the ACQ FIFO at every point; ACQ contents per bus timeout: %s",
+            "CHK-I2C-NACK-AND-BUS-TIMEOUT: a NACK timeout of %d and bus timeouts of %s clocks, "
+            "both registers read back at every point, left the address acknowledged, the data "
+            "byte NACKed and the START entry first in the ACQ FIFO at every point; ACQ "
+            "contents per bus timeout: %s",
             NACK_TIMEOUT,
             [NACK_TIMEOUT + BUS_TIMEOUT_LEAD + o for o in OFFSETS],
             {

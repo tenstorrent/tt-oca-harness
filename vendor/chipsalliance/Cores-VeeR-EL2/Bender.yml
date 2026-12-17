@@ -17,6 +17,9 @@ sources:
     # Without this, beh_lib.sv builds its own behavioural gate instead of user_clock_gate.
     defines:
       TECH_SPECIFIC_EC_RV_ICG: ~
+      # Drops beh_lib.sv's generic `tmr` voter module. rvtmr then names user_tmr, which nothing
+      # provides; only the TMR complex instantiates rvtmr, and it is not compiled here.
+      TECH_SPECIFIC_EC_RV_TMR: ~
     files:
     - overlay/snapshots/sep/common_defines.vh
     - overlay/prim_shim/user_clock_gate.sv

@@ -92,7 +92,7 @@ class _primary_revoked_slot_mixin:
         self._assert_outcome_shape(buf)
         self.logger.info(
             "CHK-STIMULUS-REVOKED-SLOT PASS: primary public_key_sel=0x%04x (ROM key slot "
-            "%d, revoked by CHIPLET_PUBK_REVOKE bit %d); primary manifest %s, and "
+            "%d, revoked by PUBK_REVOKE bit %d); primary manifest %s, and "
             "fully sealed either way -- authorized, valid, and refused only by the fuse",
             got,
             self._REVOKED_SLOT,
@@ -125,9 +125,9 @@ class _primary_revoked_slot_mixin:
         )
 
     def check_efuse(self, image) -> None:
-        revoke = image.field_int("CHIPLET_PUBK_REVOKE")
+        revoke = image.field_int("PUBK_REVOKE")
         assert revoke == self._REVOKE_BITMAP, (
-            f"CHIPLET_PUBK_REVOKE is 0x{revoke:x}, expected "
+            f"PUBK_REVOKE is 0x{revoke:x}, expected "
             f"0x{self._REVOKE_BITMAP:x}: exactly bit {self._REVOKED_SLOT} must be "
             f"blown -- a wider bitmap could reject a manifest through a slot this "
             f"testcase did not select"

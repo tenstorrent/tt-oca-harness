@@ -28,7 +28,6 @@ dir alongside its copied includes).
 """
 
 import re
-import shutil
 from pathlib import Path
 from typing import Iterable, Tuple
 
@@ -44,25 +43,36 @@ def stage_base_config(base_ini: Path, run_dir: Path) -> str:
 
     Files are copied flat, by basename, so an overlay placed in *run_dir* can
     ``@include`` the base by basename and the parser's relative-include resolution finds
-    both the base and its (relative) includes there. Returns the base's basename.
+    both the base and its (relative) includes there. Each staged ``@include`` names its
+    target by basename, so an include from another directory still resolves. Returns the
+    base's basename.
     Raises if any referenced include is missing (so a typo can't silently fall back to
-    model defaults).
+    model defaults), or if two different includes share a basename.
     """
     run_dir = Path(run_dir)
-    seen: set[Path] = set()
+    staged: dict[str, Path] = {}
 
     def copy_recursive(path: Path):
         path = path.resolve()
-        if path in seen:
+        if staged.get(path.name) == path:
             return
-        seen.add(path)
+        if path.name in staged:
+            raise ValueError(
+                f"two config includes share the basename {path.name}: {staged[path.name]} "
+                f"and {path}"
+            )
+        staged[path.name] = path
         if not path.is_file():
             raise FileNotFoundError(f"config @include target not found: {path}")
-        shutil.copyfile(path, run_dir / path.name)
-        for line in path.read_text().splitlines():
+        lines = []
+        for line in path.read_text().splitlines(keepends=True):
             m = _INCLUDE_RE.match(line)
             if m:
-                copy_recursive(path.parent / m.group(1))
+                target = path.parent / m.group(1)
+                copy_recursive(target)
+                line = f"@include {Path(m.group(1)).name}\n"
+            lines.append(line)
+        (run_dir / path.name).write_text("".join(lines))
 
     base_ini = Path(base_ini)
     copy_recursive(base_ini)

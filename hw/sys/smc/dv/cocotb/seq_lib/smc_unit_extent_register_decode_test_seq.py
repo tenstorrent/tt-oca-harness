@@ -71,10 +71,12 @@ _CLA_H = _REPO / "hw" / "ip" / "dfd" / "regs" / "gen" / "c" / "smc_cla.h"
 CLA_TRDSTRAMIMPL_RESET = reg_reset_word(_CLA_H, "DFD_DST_SINK", "TRDSTRAMIMPL")
 
 MAILBOX_OUT0_FIRST = smc_addr("SMC_TOP_SMC_MAILBOX_OUTBOUND_MAILBOX_0_WRITE_DATA_BASE_ADDR")
-EFUSE_MAP_FIRST = smc_addr("SMC_TOP_SMC_EFUSE_MAP_BASE_ADDR")
-EFUSE_CTRL_FIRST = smc_addr("SMC_TOP_EFUSE_INTERFACE_CTRL_BASE_ADDR")
-EFUSE_READ_REQ_TIMEOUT = smc_addr("SMC_TOP_EFUSE_INTERFACE_CTRL_EFUSE_READ_REQ_TIMEOUT_BASE_ADDR")
-EFUSE_READ_ADDR = smc_addr("SMC_TOP_EFUSE_INTERFACE_CTRL_EFUSE_READ_ADDR_BASE_ADDR")
+EFUSE_MAP_FIRST = smc_addr("SMC_TOP_SMC_EFUSE_WRAP_SMC_EFUSE_MAP_BASE_ADDR")
+EFUSE_CTRL_FIRST = smc_addr("SMC_TOP_SMC_EFUSE_WRAP_EFUSE_INTERFACE_CTRL_BASE_ADDR")
+EFUSE_READ_REQ_TIMEOUT = smc_addr(
+    "SMC_TOP_SMC_EFUSE_WRAP_EFUSE_INTERFACE_CTRL_EFUSE_READ_REQ_TIMEOUT_BASE_ADDR"
+)
+EFUSE_READ_ADDR = smc_addr("SMC_TOP_SMC_EFUSE_WRAP_EFUSE_INTERFACE_CTRL_EFUSE_READ_ADDR_BASE_ADDR")
 TIMER_FIRST = smc_addr("SMC_TOP_SMC_SYSTEM_TIMER_OCTS_BASE_ADDR")
 TIMER_CTRL = smc_addr("SMC_TOP_SMC_SYSTEM_TIMER_OCTS_CTRL_BASE_ADDR")
 TIMER_LAST = smc_addr("SMC_TOP_SMC_SYSTEM_TIMER_OCTS_TIMER_GPIO_ENABLE_BASE_ADDR")
@@ -115,7 +117,9 @@ _CHECKERS = (
 _CHECKER_STEPS = ("S2", "S2", "S2", "S2", "S3", "S4", "S5", "S6", "S7")
 
 # Last registers sit at the end of the declared extent of their unit.
-assert EFUSE_READ_ADDR + 4 == EFUSE_CTRL_FIRST + smc_addr("SMC_TOP_EFUSE_INTERFACE_CTRL_SIZE")
+assert EFUSE_READ_ADDR + 4 == EFUSE_CTRL_FIRST + smc_addr(
+    "SMC_TOP_SMC_EFUSE_WRAP_EFUSE_INTERFACE_CTRL_SIZE"
+)
 assert TIMER_LAST + 4 == TIMER_FIRST + smc_addr("SMC_TOP_SMC_SYSTEM_TIMER_OCTS_SIZE")
 assert MAILBOX_IN31_LAST + 8 == smc_addr(
     "SMC_TOP_SMC_MAILBOX_INBOUND_MAILBOX_31_BASE_ADDR"
@@ -217,6 +221,21 @@ class smc_unit_extent_register_decode_test_seq(SmcCsrSeq):
     async def _word_check(self, label: str, addr: int, pattern: int, port: str, base: int) -> None:
         await self._read(port, label, base + (addr - LOCAL_BASE_RESET), WORD, pattern)
 
+    async def _rom_not_spm(self, label: str, rom_before: list[int], held: dict[int, int]) -> None:
+        """Read both ROM words while the SPM holds ``held``; a ROM window that reaches the SPM
+        returns a held pattern, and a ROM word an SPM write changed differs from its S3 value."""
+        for (name, addr), before in zip(
+            (("ROM_FIRST", ROM_FIRST), ("ROM_LAST", ROM_LAST)), rom_before, strict=True
+        ):
+            got = await self._read("SEP_IN", f"{label}_{name}", addr, WORD, None)
+            assert got not in set(held.values()), (
+                f"{label}: {name} @ 0x{addr:08X} reads the SPM pattern 0x{got:016X}"
+            )
+            assert got == before, (
+                f"{label}: {name} @ 0x{addr:08X} = 0x{got:016X}, 0x{before:016X} before the "
+                f"SPM writes"
+            )
+
     async def body(self) -> None:
         await self.wait_fuse_sense_done(FUSE_WAIT_BOUND_SMC_CYCLES)
         dut = cocotb.top
@@ -279,13 +298,12 @@ class smc_unit_extent_register_decode_test_seq(SmcCsrSeq):
             got = await self._read_ports_bases(label, addr, None, WORD)
             rom_values.append(got[0][2])
             rom_parts.append(f"{label}@0x{addr:08X}=0x{got[0][2]:016X}")
-        spm_patterns = set(SPM_PATTERN_SEP.values()) | set(SPM_PATTERN_JTAG.values())
-        assert not spm_patterns & set(rom_values), f"ROM word equals an SPM pattern {rom_values}"
         self._mark_step("S3")
         self._log_chk(
             "CHK-ROM-WORDS-PORTS",
             f"{'; '.join(rom_parts)} identical on {len(PORTS)} ports x {len(BASES)} bases, all "
-            f"OKAY, differ from the SPM patterns (no spec value for the word)",
+            f"OKAY (no spec value for the word; the compare with the SPM patterns is made in "
+            f"S4, while the SPM holds them)",
         )
 
         # S4: SPM words written through one base and port, read through the other.
@@ -302,6 +320,7 @@ class smc_unit_extent_register_decode_test_seq(SmcCsrSeq):
             await self._word_check(
                 "SPM_SYS_RB", addr, SPM_PATTERN_SEP[addr], "SYS_IN", GLOBAL_BASE_RESET
             )
+        await self._rom_not_spm("ROM_VS_SPM_SEP", rom_values, SPM_PATTERN_SEP)
         for addr in spm_words:
             await self._access(
                 "JTAG",
@@ -319,6 +338,7 @@ class smc_unit_extent_register_decode_test_seq(SmcCsrSeq):
             await self._word_check(
                 "SPM_SEP_RB2", addr, SPM_PATTERN_JTAG[addr], "SEP_IN", LOCAL_BASE_RESET
             )
+        await self._rom_not_spm("ROM_VS_SPM_JTAG", rom_values, SPM_PATTERN_JTAG)
         for addr in spm_words:
             await self._access("SEP_IN", "SPM_RESTORE", True, addr, length=WORD, wdata=0)
         for addr in spm_words:
@@ -331,7 +351,8 @@ class smc_unit_extent_register_decode_test_seq(SmcCsrSeq):
             f"0x{SPM_PATTERN_SEP[SPM_MEMORY_BASE]:016X}/0x{SPM_PATTERN_SEP[SPM_LAST]:016X}; "
             f"JTAG write through GLOBAL read back through GLOBAL (JTAG) and LOCAL (SEP_IN) as "
             f"0x{SPM_PATTERN_JTAG[SPM_MEMORY_BASE]:016X}/0x{SPM_PATTERN_JTAG[SPM_LAST]:016X}; "
-            f"both words restored to 0 and read back 0",
+            f"the first and last ROM words read while the SPM held each pattern pair differ "
+            f"from the pair and equal their S3 values; both words restored to 0 and read back 0",
         )
 
         # S5: spare sub-block last registers over SEP_IN.
@@ -378,7 +399,7 @@ class smc_unit_extent_register_decode_test_seq(SmcCsrSeq):
             f"at their RDL reset, mailbox OKAY",
         )
 
-        # S7: DMA and zeroer last registers with distinct patterns in their first registers.
+        # S7: DMA and zeroer last registers with distinct patterns in DST_ADDRESS_LO and DEST_ADDR.
         await self.csr_write_readback("DMA_DST_ADDRESS_LO", DMA_DST_ADDRESS_LO, DMA_PATTERN)
         await self.csr_write_readback("ZEROER_DEST_ADDR", ZEROER_DEST_ADDR, ZEROER_PATTERN)
         dma_last = await self.csr_read(

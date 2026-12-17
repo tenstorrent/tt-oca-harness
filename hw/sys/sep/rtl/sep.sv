@@ -7,8 +7,8 @@
 // and Key Manager error interfaces to the integrator.
 // sep_global_base_addr_o and sep_region_size_o publish the SEP aperture from sep_cpu_ctrl
 // CSRs for the SMU AXI crossbar SEP-target rule.
-// External-aperture requests inside the eFuse shim CSR window are diverted to the eFuse
-// wrapper; the rest leave on sep_external_axi_req_o through an axi_cut. PIC source i+1 is internal interrupt i
+// The local crossbar routes the eFuse shim CSR window at the base of the sep_external window
+// to the eFuse wrapper; the rest leave on sep_external_axi_req_o through an axi_cut. PIC source i+1 is internal interrupt i
 // for the NUM_INTERNAL_IRQS internal sources (mailbox, DMA, WDT, SPI, crypto, eFuse and
 // bridge faults), followed by extintsrc_req_i. The WDT bark drives the CPU NMI, which jumps
 // to SEP_NMI_VEC.
@@ -30,10 +30,15 @@ module sep #(
   parameter int unsigned EXT_TRNG_NUM_AXIS = 3,  // Number of external TRNG AXI-Stream ports; must
                                                  // be 3, one per entropy mux leg.
   parameter int unsigned EFUSE_SHIM_SIZE = 'h4,  // Size in bytes of the eFuse shim CSR window
-                                                 // diverted from the external aperture to the eFuse
-                                                 // wrapper.
-  parameter bit [255:0] SEP_SEC_DISABLE_TOKEN = 256'b0  // Netlist-embedded secure-disable token
-                                                        // digest; replace at synthesis.
+                                                 // at the base of the sep_external window, routed
+                                                 // to the eFuse wrapper.
+  parameter bit [255:0] SEP_SEC_DISABLE_TOKEN = 256'b0,  // Netlist-embedded secure-disable token
+                                                         // digest; replace at synthesis.
+  parameter bit SEP_SEC_DISABLE_TOKEN_INSECURE_OK = 1'b0  // 1 accepts an all-zeros or all-ones
+                                                          // SEP_SEC_DISABLE_TOKEN, for reference
+                                                          // and verification builds only; 0
+                                                          // makes such a digest an elaboration
+                                                          // error.
 ) (
   input  logic clk_i,                         // System clock.
   input  logic clk_ref_i,                     // Free-running reference clock for REFERENCE_COUNTER.
@@ -223,7 +228,7 @@ module sep #(
   input logic secure_tm_req_i,                // Secure test mode request strap, latched into
                                               // secure_tm_o.
 
-  output sep_pkg::sep_32_64_6_12_axi_req_t  sep_external_axi_req_o,  // Request for the external aperture 0x2000_0000-0x3FFF_FFFF outside the eFuse
+  output sep_pkg::sep_32_64_6_12_axi_req_t  sep_external_axi_req_o,  // Request for the sep_external window 0x2000_0000-0x3FFF_FFFF outside the eFuse
                                                                      // shim window.
   input  sep_pkg::sep_32_64_6_12_axi_resp_t sep_external_axi_resp_i,  // Response to sep_external_axi_req_o.
 
@@ -311,8 +316,8 @@ module sep #(
   sep_pkg::sep_32_64_6_12_axi_resp_t cpu_tcm_axi_resp;
   sep_pkg::sep_32_64_6_12_axi_req_t  sep_crypto_axi_req;
   sep_pkg::sep_32_64_6_12_axi_resp_t sep_crypto_axi_resp;
-  sep_pkg::sep_32_64_6_12_axi_req_t  sep_external_pre_demux_req;
-  sep_pkg::sep_32_64_6_12_axi_resp_t sep_external_pre_demux_resp;
+  sep_pkg::sep_32_64_6_12_axi_req_t  sep_external_axi_req;
+  sep_pkg::sep_32_64_6_12_axi_resp_t sep_external_axi_resp;
   sep_pkg::sep_32_64_6_12_axi_req_t  efuse_shim_axi_req;
   sep_pkg::sep_32_64_6_12_axi_resp_t efuse_shim_axi_resp;
   sep_pkg::sep_32_64_6_12_axi_req_t  sep_io_axi_req;
@@ -426,7 +431,9 @@ module sep #(
   // Address width = 32 bits
   // Data width = 64 bits
   // Local generated crossbar wrapper (AXI only)
-  sep_local_axi_xbar_wrapper u_sep_local_axi_xbar_wrapper (
+  sep_local_axi_xbar_wrapper #(
+    .EFUSE_SHIM_SIZE(EFUSE_SHIM_SIZE)
+  ) u_sep_local_axi_xbar_wrapper (
     .clk_i                              (clk_i),
     .rst_ni                             (rst_ni),
 
@@ -474,80 +481,12 @@ module sep #(
     .sep_reset_ctrl_axi_req_o           (sep_reset_ctrl_axi_req),
     .sep_reset_ctrl_axi_resp_i          (sep_reset_ctrl_axi_resp),
 
-    .sep_external_axi_req_o            (sep_external_pre_demux_req),
-    .sep_external_axi_resp_i           (sep_external_pre_demux_resp)
+    .sep_external_axi_req_o             (sep_external_axi_req),
+    .sep_external_axi_resp_i            (sep_external_axi_resp),
+
+    .efuse_shim_axi_req_o               (efuse_shim_axi_req),
+    .efuse_shim_axi_resp_i              (efuse_shim_axi_resp)
   );
-
-  ///////////////////////////
-  // eFuse SHIM Routing    //
-  ///////////////////////////
-
-  // eFuse shim CSR lives in sep_external addr map but must pass through efuse controller before reaching ip_integration
-  // Added demux to reroute eFuse shim traffic from xbar external to efuse_wrapper
-
-  localparam logic [31:0] EfuseShimBase =
-        32'(sep_top_addrmap_pkg::SEP_TOP_SEP_EXTERNAL_EFUSE_SHIM_CTRL_BASE_ADDR);
-
-  localparam int unsigned NumExtDemuxPorts = 2;
-  typedef enum logic [$clog2(
-NumExtDemuxPorts
-)-1:0] {
-    EXT_DEMUX_EXTERNAL   = 1'd0,
-    EXT_DEMUX_EFUSE_SHIM = 1'd1
-  } ext_demux_target_e;
-
-  sep_pkg::sep_32_64_6_12_axi_req_t  [NumExtDemuxPorts-1:0]    ext_demux_req;
-  sep_pkg::sep_32_64_6_12_axi_resp_t [NumExtDemuxPorts-1:0]    ext_demux_resp;
-  ext_demux_target_e                                           ext_demux_aw_select;
-  ext_demux_target_e                                           ext_demux_ar_select;
-
-  function automatic ext_demux_target_e ext_demux_decode(
-      input logic [sep_pkg::SEP_32_64_6_12_ADDR_WIDTH-1:0] addr);
-    if (addr >= EfuseShimBase && addr < EfuseShimBase + EFUSE_SHIM_SIZE) begin
-      return EXT_DEMUX_EFUSE_SHIM;
-    end else begin
-      return EXT_DEMUX_EXTERNAL;
-    end
-  endfunction
-
-  always_comb begin
-    ext_demux_aw_select = ext_demux_decode(sep_external_pre_demux_req.aw.addr);
-    ext_demux_ar_select = ext_demux_decode(sep_external_pre_demux_req.ar.addr);
-  end
-
-  axi_demux #(
-    .AxiIdWidth  (sep_pkg::SEP_32_64_6_12_ID_WIDTH),
-    .AtopSupport (1'b0),
-    .aw_chan_t   (sep_pkg::sep_32_64_6_12_axi_aw_chan_t),
-    .w_chan_t    (sep_pkg::sep_32_64_6_12_axi_w_chan_t),
-    .b_chan_t    (sep_pkg::sep_32_64_6_12_axi_b_chan_t),
-    .ar_chan_t   (sep_pkg::sep_32_64_6_12_axi_ar_chan_t),
-    .r_chan_t    (sep_pkg::sep_32_64_6_12_axi_r_chan_t),
-    .axi_req_t   (sep_pkg::sep_32_64_6_12_axi_req_t),
-    .axi_resp_t  (sep_pkg::sep_32_64_6_12_axi_resp_t),
-    .NoMstPorts  (NumExtDemuxPorts),
-    .MaxTrans    (4),
-    .AxiLookBits (sep_pkg::SEP_32_64_6_12_ID_WIDTH),
-    .UniqueIds   (1'b0),
-    .SpillAw     (1'b1),
-    .SpillW      (1'b0),
-    .SpillB      (1'b0),
-    .SpillAr     (1'b1),
-    .SpillR      (1'b0)
-  ) u_efuse_shim_demux (
-    .clk_i           (clk_i),
-    .rst_ni          (rst_ni),
-    .slv_req_i       (sep_external_pre_demux_req),
-    .slv_resp_o      (sep_external_pre_demux_resp),
-    .slv_aw_select_i (ext_demux_aw_select),
-    .slv_ar_select_i (ext_demux_ar_select),
-    .sel_hash_i      ('0),
-    .mst_reqs_o      (ext_demux_req),
-    .mst_resps_i     (ext_demux_resp)
-  );
-
-  assign efuse_shim_axi_req                    = ext_demux_req [EXT_DEMUX_EFUSE_SHIM];
-  assign ext_demux_resp[EXT_DEMUX_EFUSE_SHIM]  = efuse_shim_axi_resp;
 
   axi_cut #(
     .aw_chan_t  (sep_pkg::sep_32_64_6_12_axi_aw_chan_t),
@@ -560,8 +499,8 @@ NumExtDemuxPorts
   ) u_sep_external_cut (
     .clk_i      (clk_i),
     .rst_ni     (rst_ni),
-    .slv_req_i  (ext_demux_req[EXT_DEMUX_EXTERNAL]),
-    .slv_resp_o (ext_demux_resp[EXT_DEMUX_EXTERNAL]),
+    .slv_req_i  (sep_external_axi_req),
+    .slv_resp_o (sep_external_axi_resp),
     .mst_req_o  (sep_external_axi_req_o),
     .mst_resp_i (sep_external_axi_resp_i)
   );
@@ -630,6 +569,46 @@ NumExtDemuxPorts
   // SEP CPU //
   /////////////
 
+  // The core debug TAP, which holds the reset-vector TDR, stays in reset while SEP core debug
+  // is disabled. dbg_disable_o.stap_sep is a clk_i flop that resets to 1 on rst_ni. The hold
+  // asserts asynchronously and releases after two jtag_tck_i edges. Test mode bypasses only
+  // the synchronizer, not the hold. u_sep_cpu also takes the level as dbg_disable_i and
+  // ignores the TDR while it is 1, and as dm_rst_hold_i, which holds its debug module in reset.
+  logic sep_core_tap_dbg_rst_n;
+  logic sep_core_tap_dbg_rst_sync_n;
+  logic sep_core_tap_trst_n;
+
+  prim_inv #(
+    .Width(1)
+  ) u_sep_core_tap_dbg_rst_inv (
+    .in_i  (dbg_disable_o.stap_sep),
+    .out_o (sep_core_tap_dbg_rst_n)
+  );
+
+  prim_sync_reset #(
+    .WIDTH(2)
+  ) u_sep_core_tap_dbg_rst_sync (
+    .clk_i       (jtag_tck_i),
+    .rst_ni      (sep_core_tap_dbg_rst_n),
+    .test_mode_i (test_en_i),
+    .scan_rst_ni (sep_core_tap_dbg_rst_n),
+    .sync_rst_no (sep_core_tap_dbg_rst_sync_n)
+  );
+
+  prim_and2 #(
+    .Width(1)
+  ) u_sep_core_tap_trst_and (
+    .in0_i (jtag_trst_ni),
+    .in1_i (sep_core_tap_dbg_rst_sync_n),
+    .out_o (sep_core_tap_trst_n)
+  );
+
+  // The core debug module takes DMI requests only while SEP core debug is permitted. The level
+  // is on clk_i, the clock of the debug module, so the gate needs no synchronizer. The level
+  // flop is outside scan, and test mode does not change the gate.
+  logic sep_cpu_dmi_core_enable;
+  assign sep_cpu_dmi_core_enable = dmi_core_enable_i & ~dbg_disable_o.stap_sep;
+
   sep_cpu u_sep_cpu (
     .clk_i                          (clk_i),
     .rst_ni                         (sep_cpu_reset_n),
@@ -638,9 +617,11 @@ NumExtDemuxPorts
     .jtag_tck_i                     (jtag_tck_i),   // JTAG clk
     .jtag_tms_i                     (jtag_tms_i),   // JTAG TMS
     .jtag_tdi_i                     (jtag_tdi_i),   // JTAG tdi
-    .jtag_trst_ni                   (jtag_trst_ni), // JTAG Reset
+    .jtag_trst_ni                   (sep_core_tap_trst_n), // JTAG Reset
     .jtag_tdo_o                     (jtag_tdo_o),   // JTAG TDO
     .jtag_tdoEn_o                   (jtag_tdoEn_o), // JTAG Test Data Output enable
+    .dbg_disable_i                  (dbg_disable_o.stap_sep),
+    .dm_rst_hold_i                  (dbg_disable_o.stap_sep),
 
     // external MPC halt/run interface
     .mpc_debug_halt_req_i           (mpc_debug_halt_req_i), // Async halt request
@@ -660,7 +641,7 @@ NumExtDemuxPorts
     .test_en_i                      (test_en_i),
 
     // DMI port for uncore
-    .dmi_core_enable_i              (dmi_core_enable_i),
+    .dmi_core_enable_i              (sep_cpu_dmi_core_enable),
     .dmi_uncore_enable_i            (dmi_uncore_enable_i),
     .dmi_uncore_en_o                (dmi_uncore_en_o),
     .dmi_uncore_wr_en_o             (dmi_uncore_wr_en_o),
@@ -916,6 +897,7 @@ NumSramDemuxPorts
     .MASKING_EN        (ABR_MASKING_EN),
     .SRAM_LATENCY      (ABR_SRAM_LATENCY),
     .EXT_TRNG_NUM_AXIS (EXT_TRNG_NUM_AXIS),
+    .EFUSE_SHIM_SIZE   (EFUSE_SHIM_SIZE),
     .SEP_SEC_DISABLE_TOKEN (SEP_SEC_DISABLE_TOKEN)
   ) u_sep_crypto (
     .clk_i                        (clk_i),
@@ -1047,9 +1029,7 @@ NumSramDemuxPorts
   // IO Module //
   ///////////////
 
-  sep_io #(
-    .NUM_COMPONENTS(1)
-  ) u_sep_io (
+  sep_io u_sep_io (
     .clk_i             (clk_i),
     .rst_ni            (sep_reset_n),
 
@@ -1318,6 +1298,13 @@ NumSramDemuxPorts
                       ({{(16 - 2 * $clog2(sep_pkg::InboundFilterNumFilters)
                        ) {1'b0}}, inbound_write_filter_hit_debug, inbound_read_filter_hit_debug})
                       == 16)
+
+  // The unreset computed digest and its valid bit can power up uniform and match such a digest
+  // with no token presented.
+  `OCAH_ASSERT_STATIC(
+      SecDisableTokenNotUniform_A,
+      SEP_SEC_DISABLE_TOKEN_INSECURE_OK || (SEP_SEC_DISABLE_TOKEN != '0 && SEP_SEC_DISABLE_TOKEN != '1),
+      "SEP_SEC_DISABLE_TOKEN must not be all zeros or all ones")
 
   // axi_debug[i] is ext_debug_bus_o[16*i+31:16*i+16].
   logic [8:0][15:0] axi_debug;

@@ -33,7 +33,6 @@ from env.dtp_xtrig_types import (
     XTRIG_NUM_CTP,
     XTRIG_NUM_INT_CT,
     XTRIG_UNMAPPED_BASE,
-    DtpXtrigCsrKind,
     apply_wstrb,
     ctm_config_addr,
     ctm_hole_addr,
@@ -45,8 +44,15 @@ from env.dtp_xtrig_types import (
     internal_ct_port,
     pack_ctp_config,
     xtrig_csr_decode,
+    xtrig_csr_resp,
 )
-from ocah_axi_vip import RESP_DECERR, RESP_OKAY, OcahAxiPipelineOp, OcahAxiWritePairResult
+from ocah_axi_vip import (
+    RESP_DECERR,
+    RESP_OKAY,
+    RESP_SLVERR,
+    OcahAxiPipelineOp,
+    OcahAxiWritePairResult,
+)
 
 from .dtp_xtrig_base_test_seq import FULL_WORD, dtp_xtrig_base_test_seq
 
@@ -105,11 +111,15 @@ class dtp_xtrig_csr_test_seq(dtp_xtrig_base_test_seq):
     # Seeded range of the cycles BREADY or RREADY stays low after a burst's
     # first response: long enough for the burst to back up to the port.
     OUTSTANDING_HOLD = (12, 16)
-    # Crossbar subordinates a burst's third access visits in turn: the
-    # matrix, the sixteen CTPs, and the decode-error subordinate.
-    OUTSTANDING_TARGETS = XTRIG_NUM_CTP + 2
+    # Targets a burst's third access visits in turn: a matrix register, every
+    # CTP, the matrix aperture past its registers, and the decode-error
+    # subordinate.
+    OUTSTANDING_TARGETS = XTRIG_NUM_CTP + 3
     # An unmapped word with every address bit above the CSR map set.
     XTRIG_HIGH_UNMAPPED = 0xFFFF_FC00
+    # Word the crossbar's decode-error subordinate returns for a read past the
+    # last port window.
+    XTRIG_DECERR_RDATA = 0xBADC_AB1E
     # Cycles a write waits behind two held reads and a third read to its
     # register block: the sweep lands it while that read's response is stuck
     # in the block.
@@ -729,11 +739,15 @@ class dtp_xtrig_csr_test_seq(dtp_xtrig_base_test_seq):
         )
 
     def outstanding_word(self, target: int, rng: Random, *, write: bool) -> int:
-        """A word of crossbar subordinate ``target``: 0 the matrix, 1 to 16 a CTP, 17 none.
+        """A word of target ``target``.
+
+        Target 0 is a matrix register, 1 to XTRIG_NUM_CTP a CTP, XTRIG_NUM_CTP + 1
+        the matrix aperture past its registers, and XTRIG_NUM_CTP + 2 no
+        subordinate.
 
         Writes land on a CT_SRC select or a STRETCH_MULT, which change no
-        pad while no trigger is pulsed; reads may also land on CONFIG and
-        STATUS.
+        pad while no trigger is pulsed, or on a word that answers an error;
+        reads may also land on CONFIG and STATUS.
         """
         if target == 0:
             return ctm_config_addr(rng.randrange(XTRIG_NUM_CTM_PORTS))
@@ -742,6 +756,8 @@ class dtp_xtrig_csr_test_seq(dtp_xtrig_base_test_seq):
             if write:
                 return ctp_stretch_addr(ctp)
             return rng.choice((ctp_config_addr(ctp), ctp_stretch_addr(ctp), ctp_status_addr(ctp)))
+        if target == XTRIG_NUM_CTP + 1:
+            return XTRIG_CTM_END + rng.randrange((XTRIG_CTP_BASE - XTRIG_CTM_END) // 4) * 4
         return XTRIG_UNMAPPED_BASE + rng.randrange(0, 0x40) * 4
 
     def outstanding_write(self, addr: int, rng: Random, **kwargs) -> OcahAxiPipelineOp:
@@ -758,8 +774,9 @@ class dtp_xtrig_csr_test_seq(dtp_xtrig_base_test_seq):
     ) -> tuple[object, dict[str, int]]:
         """Issue ``ops`` through the VIP pipeline and judge responses, spill contract and stalls.
 
-        Every access answers DECERR exactly when no subordinate decodes its
-        word, every CSR port spill register keeps READY and VALID matched to
+        Every access answers DECERR where no subordinate decodes its word,
+        SLVERR in the matrix aperture past its registers and OKAY elsewhere,
+        every CSR port spill register keeps READY and VALID matched to
         the beats it holds, and the port's stall counters agree with the
         stall cycles the VIP saw on each request channel.
         """
@@ -782,7 +799,7 @@ class dtp_xtrig_csr_test_seq(dtp_xtrig_base_test_seq):
         )
         for index, (op, res) in enumerate(zip(ops, result.results)):
             kind, _ = xtrig_csr_decode(op.address)
-            expected = RESP_DECERR if kind is DtpXtrigCsrKind.UNMAPPED else RESP_OKAY
+            expected = xtrig_csr_resp(kind)
             self.check_evidence(
                 self.CHK_AXIL,
                 f"{label}.{op.direction}{index}.resp",
@@ -928,11 +945,17 @@ class dtp_xtrig_csr_test_seq(dtp_xtrig_base_test_seq):
             self.CHK_AW_LOCK, "outstanding.aw_lock_engaged", activity["xtrig_demux_aw_lock"], 1
         )
 
-        # Two reads parked behind the RREADY hold, a third read stuck at a
-        # register block, and a write to the same block, swept so it lands
-        # while that read's response waits: the block holds two accesses.
+        # Two reads parked behind the RREADY hold at two other subordinates, a
+        # third read stuck at a register block, and a write to the same block,
+        # swept so it lands while that read's response waits: the block holds
+        # two accesses. The parked reads skip the aperture target, which the
+        # matrix serves as it does target 0.
         for target, write_word, read_word in blocks:
-            others = [other for other in range(self.OUTSTANDING_TARGETS) if other != target]
+            others = [
+                other
+                for other in range(self.OUTSTANDING_TARGETS)
+                if other not in (target, XTRIG_NUM_CTP + 1)
+            ]
             for delay in self.OUTSTANDING_IN_FLIGHT_DELAYS:
                 parked = [
                     OcahAxiPipelineOp.read(self.outstanding_word(other, rng, write=False))
@@ -1024,6 +1047,7 @@ class dtp_xtrig_csr_test_seq(dtp_xtrig_base_test_seq):
             (~0x0155_AA55) & FULL_WORD,
             (~random_mask) & FULL_WORD,
         ]
+        final_selects = []
         for src_idx in range(XTRIG_NUM_CTM_PORTS):
             self.log_iteration(src_idx + 1, XTRIG_NUM_CTM_PORTS, "CT_SRC[%d] CSR sweep", src_idx)
             for pat_idx, word in enumerate(patterns):
@@ -1061,27 +1085,46 @@ class dtp_xtrig_csr_test_seq(dtp_xtrig_base_test_seq):
                 held,
                 context=f"src={src_idx}",
             )
+            final_selects.append(held)
+        self.log_step(
+            "errors",
+            "The matrix aperture past its registers and a word past the port windows refuse "
+            "every access and leave the CT_SRC selects unchanged",
+        )
         # The matrix aperture past its register extent and every word past the
-        # last CTP window decode to no register: a write and a read of a seeded
-        # word of each complete with DECERR.
-        for name, addr in (
-            (
-                "ctm_unmapped",
-                XTRIG_CTM_END + rng.randrange((XTRIG_CTP_BASE - XTRIG_CTM_END) // 4) * 4,
-            ),
-            ("unmapped", XTRIG_UNMAPPED_BASE + rng.randrange(0, 0x40) * 4),
+        # last CTP window decode to no register: a write and a read of either
+        # end of the aperture and of a seeded word inside it complete with
+        # SLVERR and read zero, and those of a word past the windows complete
+        # with DECERR and read the decode-error word.
+        aperture_words = (XTRIG_CTP_BASE - XTRIG_CTM_END) // 4
+        aperture = (
+            XTRIG_CTM_END,
+            XTRIG_CTM_END + rng.randrange(1, aperture_words - 1) * 4,
+            XTRIG_CTP_BASE - 4,
+        )
+        past_windows = XTRIG_UNMAPPED_BASE + rng.randrange(0, 0x40) * 4
+        for name, addr, expected, rdata in (
+            *((f"ctm_unmapped{k}", word, RESP_SLVERR, 0) for k, word in enumerate(aperture)),
+            ("unmapped", past_windows, RESP_DECERR, self.XTRIG_DECERR_RDATA),
         ):
+            ctx = f"addr=0x{addr:03x}"
             resp = await self.axil.write(addr, FULL_WORD)
-            self.check_evidence(
-                self.CHK_CSR, f"{name}.bresp", resp, RESP_DECERR, context=f"addr=0x{addr:03x}"
-            )
+            self.check_evidence(self.CHK_CSR, f"{name}.bresp", resp, expected, context=ctx)
             result = await self.axil.read_result(addr)
+            self.check_evidence(self.CHK_CSR, f"{name}.rresp", result.resp, expected, context=ctx)
+            self.check_evidence(self.CHK_CSR, f"{name}.rdata", result.data, rdata, context=ctx)
+        # A refused write changes no CT_SRC select: each keeps the word the
+        # sweep left in it.
+        for src_idx, held in enumerate(final_selects):
+            observed = await self.csr_read(
+                ctm_config_addr(src_idx), label=f"ctm{src_idx}.error_after"
+            )
             self.check_evidence(
                 self.CHK_CSR,
-                f"{name}.rresp",
-                result.resp,
-                RESP_DECERR,
-                context=f"addr=0x{addr:03x}",
+                f"ctm{src_idx}.error_no_alias",
+                observed,
+                held,
+                context=f"src={src_idx}",
             )
         self.log_step(
             "route",

@@ -48,11 +48,21 @@ STAP_HOST_SEGMENT_WIDTH = 7
 
 @dataclass
 class DtpStap3dcrState:
-    """One STAP's 3DCR fields."""
+    """One STAP's 3DCR fields. The field defaults are an all-zero scan
+    payload; ``reset()`` is the image a reset leaves."""
 
     config_hold: int = 0
     stap_sel: int = 0
     tms_hold: int = 0
+
+    @classmethod
+    def reset(cls) -> "DtpStap3dcrState":
+        """Reset image: TMS-Hold 1 with Select and Config-Hold 0 (jtag_stap
+        architecture.adoc, 3DCR Register table and the STAP interface
+        paragraph: power-on, TRST, and Test-Logic-Reset while Config-Hold is
+        0), so a deselected port parks its downstream TAP in
+        Test-Logic-Reset."""
+        return cls(config_hold=0, stap_sel=0, tms_hold=1)
 
     @classmethod
     def from_value(cls, value: int) -> "DtpStap3dcrState":
@@ -120,7 +130,7 @@ class DtpStap3dcrModel:
     def __init__(self) -> None:
         self.ptap_config_hold = 0
         self.ptap_select = 0
-        self.staps = {name: DtpStap3dcrState() for name in STAP_ORDER}
+        self.staps = {name: DtpStap3dcrState.reset() for name in STAP_ORDER}
         self.sib_en = {name: 0 for name in STAP_ORDER}
         self.downstream: dict[str, DtpStapDsState] = {}
         self.host_segment_attached = False
@@ -430,9 +440,11 @@ class DtpStap3dcrModel:
             for name in self.spliced_downstream(dbg_disable):
                 self.downstream[name].latch(0)
             self._latch_host_segment(0, in_chain=self.host_segment_in_chain(dbg_disable))
+            gates = self.gates(dbg_disable)
             for name in STAP_ORDER:
+                if self.sib_en[name] and not gates[name]:
+                    self.staps[name] = DtpStap3dcrState()
                 self.sib_en[name] = 0
-                self.staps[name] = DtpStap3dcrState()
         self.ptap_select = 0
         self.ptap_config_hold = 0
 
@@ -532,21 +544,23 @@ class DtpStap3dcrModel:
         """Test-Logic-Reset by TMS.
 
         SIB bits have no config_hold protection and clear; a 3DCR survives
-        when its config_hold is set. A downstream TAP that follows the live
-        TMS (selected) or is parked high reaches Test-Logic-Reset as well and
-        re-selects IDCODE. The host segment's update register resets on the
-        host scan control's rst_n, which the stap_host gate leaves live.
+        when its config_hold is set and otherwise returns to its reset image
+        (deselected, parked high). A downstream TAP that follows the live
+        TMS (selected), is parked high, or sits behind a 3DCR that resets
+        reaches Test-Logic-Reset as well and re-selects IDCODE. The host
+        segment's update register resets on the host scan control's rst_n,
+        which the stap_host gate leaves live.
         """
         for name, ds in self.downstream.items():
-            if self.staps[name].stap_sel or self.staps[name].tms_hold:
+            state = self.staps[name]
+            if state.stap_sel or state.tms_hold or not state.config_hold:
                 ds.reset_instruction()
         if not self.ptap_config_hold:
             self.ptap_select = 0
         for name in STAP_ORDER:
             self.sib_en[name] = 0
             if not self.staps[name].config_hold:
-                self.staps[name].stap_sel = 0
-                self.staps[name].tms_hold = 0
+                self.staps[name] = DtpStap3dcrState.reset()
         self.host_segment = 0
 
     def trst(self) -> None:
@@ -558,7 +572,7 @@ class DtpStap3dcrModel:
         self.ptap_select = 0
         for name in STAP_ORDER:
             self.sib_en[name] = 0
-            self.staps[name] = DtpStap3dcrState()
+            self.staps[name] = DtpStap3dcrState.reset()
         for ds in self.downstream.values():
             ds.reset_instruction()
         self.host_segment = 0

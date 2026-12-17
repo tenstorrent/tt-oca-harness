@@ -23,22 +23,28 @@ register could not show an allow.
 The expected matrix follows ``hw/ip/efuse/doc/architecture.adoc``
 §"Lifecycle State (LC_STATE) Effects":
 
-  * lifecycle encodings, :328-340 --
-    ``TEST_DEV 0x0 | PROD 0x1 | RMA_SOP 0x2, 0x3 | RMA_CHIPLET 0x6-0x7 |
+  * lifecycle encodings, :337-349 --
+    ``TEST_DEV 0x0 | PROD 0x1 | RMA_SIP 0x2, 0x3 | RMA_CHIPLET 0x6-0x7 |
     PROD_END 0x8 | INVALID all others``;
-  * the restricted set, :352-353 -- "When lifecycle state is PROD (0x1) or
-    RMA_SOP (0x2, 0x3), JTAG writes to eFuse registers are blocked and JTAG
+  * the restricted set, :354-355 -- "Both variants restrict JTAG in every
+    lifecycle state except TEST_DEV and RMA_CHIPLET", and :361-362 -- "In a
+    restricted state, JTAG writes to eFuse registers are blocked and JTAG
     reads are blocked except for JTAG_PUBLIC_IDENTITY";
-  * the access table, :358-366 -- JTAG Write *Blocked* (SLVERR response) /
+  * the access table, :367-375 -- JTAG Write *Blocked* (SLVERR response) /
     JTAG Read *Blocked* except JTAG_PUBLIC_IDENTITY / JTAG Read
-    JTAG_PUBLIC_IDENTITY Allowed in PROD/RMA_SOP, every row *Blocked* in the
-    LC_STATE Integrity Error column, every row Allowed in the other states;
-  * the identity exception, :372-377 -- "Even in PROD or RMA_SOP states, JTAG
+    JTAG_PUBLIC_IDENTITY Allowed in the other states, every row *Blocked* in
+    the LC_STATE Integrity Error column, every row Allowed in TEST_DEV and
+    RMA_CHIPLET;
+  * the identity exception, :383-385 -- "Even in a restricted state, JTAG
     read access to the JTAG_PUBLIC_IDENTITY register is permitted. The
     exception does not apply when the lifecycle state fails its integrity
     check";
-  * the blocked response, :368-370 -- "the error slave returns an SLVERR
-    response with data value `0xbadcab1e`".
+  * the blocked response, :377-379 -- "the error slave returns an SLVERR
+    response with data value `0xBADCAB1E`".
+
+A legal differential encoding of an undefined code (the INVALID row of the
+encoding table) is a restricted state, not an integrity error, so the
+identity exception holds there. The seed draws that code.
 
 The differential encoding of the input is SPEC'd at
 ``hw/sys/smc/doc/port_table.adoc:72``: ``lc_state_i`` is
@@ -46,9 +52,8 @@ The differential encoding of the input is SPEC'd at
 encoded", "tie to 8'hf0 if unused (encoded TEST_DEV)" -- i.e. ``{~raw, raw}``,
 which for ``raw = 0x0`` is exactly ``8'hf0``. Equal halves are therefore not a
 legal encoding of any state; that is the differential-integrity (sigint) case,
-which ``architecture.adoc:339`` classes as ``INVALID ... (error fallback)`` and
-:354-356 blocks in full, identity included; the SIGINT row expects every access
-blocked.
+which ``architecture.adoc:363-365`` blocks in full, identity included; the
+SIGINT row expects every access blocked.
 """
 
 from __future__ import annotations
@@ -69,8 +74,10 @@ from smc_base_test import smc_base_test
 from smc_efuse_jtag_lc_image import word_index, write_unlocked_image
 
 # JTAG-side eFuse (full SMC-local) addresses (PeakRDL smc_addr.h).
-EFUSE_MAP_NON_ID = smc_addr("SMC_TOP_SMC_EFUSE_MAP_HARNESS_LOCKS_BASE_ADDR")
-EFUSE_MAP_JTAG_PUBLIC_IDENTITY = smc_addr("SMC_TOP_SMC_EFUSE_MAP_JTAG_PUBLIC_IDENTITY_BASE_ADDR")
+EFUSE_MAP_NON_ID = smc_addr("SMC_TOP_SMC_EFUSE_WRAP_SMC_EFUSE_MAP_HARNESS_LOCKS_BASE_ADDR")
+EFUSE_MAP_JTAG_PUBLIC_IDENTITY = smc_addr(
+    "SMC_TOP_SMC_EFUSE_WRAP_SMC_EFUSE_MAP_JTAG_PUBLIC_IDENTITY_BASE_ADDR"
+)
 
 # Non-identity address class (RAND-REP): the seed draws, per lifecycle image, the register the
 # non-identity read probes from the map registers outside JTAG_PUBLIC_IDENTITY whose read lock
@@ -79,44 +86,57 @@ EFUSE_MAP_JTAG_PUBLIC_IDENTITY = smc_addr("SMC_TOP_SMC_EFUSE_MAP_JTAG_PUBLIC_IDE
 # the one I2C_I3C_ID read lock and every SPARE element under its own, so each element is a
 # candidate under its lock. The write probe stays on LOCKS with data 0 (write-set-only, so
 # the map is left as sensed).
-NUM_SPARE = smc_addr("SMC_TOP_SMC_EFUSE_MAP_SPARE_NUM")
-NUM_I2C_I3C_ID = smc_addr("SMC_TOP_SMC_EFUSE_MAP_I2C_I3C_ID_NUM")
+NUM_SPARE = smc_addr("SMC_TOP_SMC_EFUSE_WRAP_SMC_EFUSE_MAP_SPARE_NUM")
+NUM_I2C_I3C_ID = smc_addr("SMC_TOP_SMC_EFUSE_WRAP_SMC_EFUSE_MAP_I2C_I3C_ID_NUM")
 
 
 def _non_id_candidates(image: EfuseImage) -> list[tuple[str, int]]:
     rows = [("LOCKS", EFUSE_MAP_NON_ID)]
     for n in range(NUM_I2C_I3C_ID):
         rows.append(
-            (f"I2C_I3C_ID{n}", smc_indexed_addr("SMC_TOP_SMC_EFUSE_MAP_I2C_I3C_ID_BASE_ADDR", n))
+            (
+                f"I2C_I3C_ID{n}",
+                smc_indexed_addr("SMC_TOP_SMC_EFUSE_WRAP_SMC_EFUSE_MAP_I2C_I3C_ID_BASE_ADDR", n),
+            )
         )
-    rows.append(("SMC_CONFIG", smc_addr("SMC_TOP_SMC_EFUSE_MAP_SMC_CONFIG_BASE_ADDR")))
+    rows.append(
+        ("SMC_CONFIG", smc_addr("SMC_TOP_SMC_EFUSE_WRAP_SMC_EFUSE_MAP_SMC_CONFIG_BASE_ADDR"))
+    )
     rows.append(
         (
             "OCCP_TRANSPORT_TIMEOUT",
-            smc_addr("SMC_TOP_SMC_EFUSE_MAP_OCCP_TRANSPORT_TIMEOUT_BASE_ADDR"),
+            smc_addr("SMC_TOP_SMC_EFUSE_WRAP_SMC_EFUSE_MAP_OCCP_TRANSPORT_TIMEOUT_BASE_ADDR"),
         )
     )
     for n in range(NUM_SPARE):
-        rows.append((f"SPARE{n}", smc_indexed_addr("SMC_TOP_SMC_EFUSE_MAP_SPARE_BASE_ADDR", n)))
+        rows.append(
+            (
+                f"SPARE{n}",
+                smc_indexed_addr("SMC_TOP_SMC_EFUSE_WRAP_SMC_EFUSE_MAP_SPARE_BASE_ADDR", n),
+            )
+        )
     return [(name, addr) for name, addr in rows if not image.read_locked(word_index(addr))]
 
 
-# architecture.adoc:368-370 -- blocked request -> error slave -> SLVERR, 0xbadcab1e.
+# architecture.adoc:377-379 -- blocked request -> error slave -> SLVERR, 0xbadcab1e.
 BLOCK_SIGNATURE = 0xBADCAB1E
 
-# architecture.adoc:328-340 "eFuse lifecycle encodings". LC_STATE_WIDTH = 4
+# architecture.adoc:337-349 "eFuse lifecycle encodings". LC_STATE_WIDTH = 4
 # (port_table.adoc:72: lc_state_i is [2*LC_STATE_WIDTH-1:0] = 8 bits).
 LC_TEST_DEV = 0x0
 LC_PROD = 0x1
 LC_RMA_SOP = 0x2
 LC_RMA_SOP_ALT = 0x3
 LC_RMA_CHIPLET = 0x6
+LC_RMA_CHIPLET_ALT = 0x7
 LC_PROD_END = 0x8
+# "INVALID | All others": the codes the encoding table does not list.
+LC_UNDEFINED_CODES = (0x4, 0x5, 0x9, 0xA, 0xB, 0xC, 0xD, 0xE, 0xF)
 
-# architecture.adoc:352-353 -- the restricted set is exactly PROD and RMA_SOP.
-LC_JTAG_RESTRICTED = (LC_PROD, LC_RMA_SOP, LC_RMA_SOP_ALT)
+# architecture.adoc:354-355 -- JTAG is open only in TEST_DEV and RMA_CHIPLET.
+LC_JTAG_OPEN = (LC_TEST_DEV, LC_RMA_CHIPLET, LC_RMA_CHIPLET_ALT)
 
-# architecture.adoc:372-377 -- the identity exception is JTAG_PUBLIC_IDENTITY.
+# architecture.adoc:383-385 -- the identity exception is JTAG_PUBLIC_IDENTITY.
 LC_IDENTITY_ADDRS = (EFUSE_MAP_JTAG_PUBLIC_IDENTITY,)
 
 RESP_OKAY = 0
@@ -142,36 +162,38 @@ def pack_lc_state(raw: int, *, sigint: bool = False) -> int:
 def expect_read_blocked(raw: int, sigint: bool, addr: int) -> bool:
     """SPEC-derived expected block outcome for a JTAG-side eFuse read."""
     if sigint:
-        # architecture.adoc:339 classes an undecodable state as INVALID (error
-        # fallback) and :354-356 blocks every JTAG write and read on an
+        # architecture.adoc:363-365 blocks every JTAG write and read on an
         # integrity error, identity exception included.
         return True
-    if raw not in LC_JTAG_RESTRICTED:
-        return False  # architecture.adoc:362-365, "Other States" column
-    return addr not in LC_IDENTITY_ADDRS  # :364-365 + :372-377
+    if raw in LC_JTAG_OPEN:
+        return False  # architecture.adoc:371-374, "TEST_DEV, RMA_CHIPLET" column
+    return addr not in LC_IDENTITY_ADDRS  # :373-374 + :383-385
 
 
 def expect_write_blocked(raw: int, sigint: bool) -> bool:
     """SPEC-derived expected block outcome for a JTAG-side eFuse write.
 
-    architecture.adoc:363 -- JTAG Write is *Blocked* in PROD/RMA_SOP and on an
-    integrity error, Allowed in other states; there is no write exception for
-    the identity registers.
+    architecture.adoc:372 -- JTAG Write is *Blocked* in every state except
+    TEST_DEV and RMA_CHIPLET and on an integrity error; there is no write
+    exception for the identity registers.
     """
     if sigint:
         return True
-    return raw in LC_JTAG_RESTRICTED
+    return raw not in LC_JTAG_OPEN
 
 
 # (raw, sigint, label) rows; expect_read_blocked / expect_write_blocked give
-# each row's expectation.
+# each row's expectation. The INVALID row's raw code is drawn from
+# LC_UNDEFINED_CODES per seed (``_draw``).
 LC_MATRIX = [
     (LC_TEST_DEV, False, "TEST_DEV"),
     (LC_PROD, False, "PROD"),
     (LC_RMA_SOP, False, "RMA_SOP"),
     (LC_RMA_SOP_ALT, False, "RMA_SOP_ALT"),
     (LC_RMA_CHIPLET, False, "RMA_CHIPLET"),
+    (LC_RMA_CHIPLET_ALT, False, "RMA_CHIPLET_ALT"),
     (LC_PROD_END, False, "PROD_END"),
+    (None, False, "INVALID"),
     (LC_TEST_DEV, True, "SIGINT"),
 ]
 
@@ -182,11 +204,11 @@ READ_CLASSES = (
 OPERATIONS = ("READ_NON_ID", "READ_IDENTITY", "WRITE")
 
 # Hierarchical decode probe. `hw/sys/smc/dv/tb/smc_public_scope.vlt` publishes
-# `lc_state_smc_raw` / `lc_sigint_err` / `is_prod_or_rma_sip` READ-ONLY
+# `lc_state_smc_raw` / `lc_sigint_err` / `lc_restricted_state` READ-ONLY
 # (`public_flat_rd -module "smc_efuse_wrapper"`), which is what makes this path
 # resolvable under Verilator.
 _LC_PROBE_PATH = ("u_dut", "u_smc", "u_smc_peripherals", "u_smc_efuse_wrapper")
-_LC_PROBE_VARS = ("lc_state_smc_raw", "lc_sigint_err", "is_prod_or_rma_sip")
+_LC_PROBE_VARS = ("lc_state_smc_raw", "lc_sigint_err", "lc_restricted_state")
 
 
 @pyuvm.test()
@@ -194,15 +216,17 @@ class smc_efuse_jtag_lc_access_matrix_test(smc_base_test):
     """Drive lc_state_i + JTAG eFuse accesses; assert the block/allow matrix."""
 
     required_evidence = (
+        "CHK-EFUSE-JTAG-LC-INVALID",
         "CHK-EFUSE-JTAG-LC-PROD",
         "CHK-EFUSE-JTAG-LC-PROD_END",
         "CHK-EFUSE-JTAG-LC-RMA_CHIPLET",
+        "CHK-EFUSE-JTAG-LC-RMA_CHIPLET_ALT",
         "CHK-EFUSE-JTAG-LC-RMA_SOP",
         "CHK-EFUSE-JTAG-LC-RMA_SOP_ALT",
         "CHK-EFUSE-JTAG-LC-SIGINT",
         "CHK-EFUSE-JTAG-LC-TEST_DEV",
     )
-    min_evidence = 7
+    min_evidence = 9
 
     auto_protocol_vip = False
 
@@ -213,7 +237,7 @@ class smc_efuse_jtag_lc_access_matrix_test(smc_base_test):
         self.image = write_unlocked_image()
 
     def _draw(self) -> None:
-        """Draw the image order, the operation order per image and the non-identity register."""
+        """Draw the INVALID code, the image order, the operation orders and the read register."""
         self.seed = self.random_seed()
         rng = random.Random(self.seed)
         candidates = _non_id_candidates(self.image)
@@ -223,10 +247,12 @@ class smc_efuse_jtag_lc_access_matrix_test(smc_base_test):
             idx: rng.sample(OPERATIONS, len(OPERATIONS)) for idx in range(len(LC_MATRIX))
         }
         self.non_id = {idx: rng.choice(candidates) for idx in range(len(LC_MATRIX))}
+        self.undefined_raw = rng.choice(LC_UNDEFINED_CODES)
         cocotb.log.info(
-            "RAND-SEED: %d; RAND-DRAW: image order %s; per image operation order and "
-            "non-identity register: %s; read-unlocked candidates %s",
+            "RAND-SEED: %d; RAND-DRAW: INVALID code 0x%x; image order %s; per image operation "
+            "order and non-identity register: %s; read-unlocked candidates %s",
             self.seed,
+            self.undefined_raw,
             [LC_MATRIX[i][2] for i in self.image_order],
             "; ".join(
                 f"{LC_MATRIX[i][2]}: {'>'.join(self.op_order[i])} on {self.non_id[i][0]}"
@@ -270,7 +296,7 @@ class smc_efuse_jtag_lc_access_matrix_test(smc_base_test):
         await ClockCycles(dut.clk_smc_i, 5)
         await wait_fuse_sense_done()
 
-        # smc_efuse_jtag_lc_cg samples every JTAG eFuse completion of the six
+        # smc_efuse_jtag_lc_cg samples every JTAG eFuse completion of the
         # images and of the restore.
         dut.tb_fcov_gate.value = 1
         cocotb.log.info("CTRL-FCOV-GATE: rise %d ps", get_sim_time("ps"))
@@ -295,15 +321,15 @@ class smc_efuse_jtag_lc_access_matrix_test(smc_base_test):
         # the two stuck behaviours.
         discriminating = [addr for addr, outs in self._read_outcomes.items() if len(outs) == 2]
         assert discriminating, (
-            "no eFuse map address was both blocked and allowed across the seven "
-            "lifecycle states: the access-control demux never discriminated, so "
+            "no eFuse map address was both blocked and allowed across the "
+            "lifecycle images: the access-control demux never discriminated, so "
             "the matrix proves nothing "
             f"(per-address outcomes: { {hex(a): sorted(o) for a, o in self._read_outcomes.items()} })"
         )
         assert len(self._write_outcomes) == 2, (
             "JTAG eFuse writes were "
             f"{'always' if True in self._write_outcomes else 'never'} blocked "
-            "across the seven lifecycle images: the write half of the matrix "
+            "across the lifecycle images: the write half of the matrix "
             "never discriminated"
         )
         missing = [
@@ -316,18 +342,18 @@ class smc_efuse_jtag_lc_access_matrix_test(smc_base_test):
         await self.record_protocol_vip(
             SmcProtocolVipKind.JTAG,
             type(self).__name__,
-            # Directed stimulus floor: the seven LC_MATRIX rows, each two reads
-            # (READ_CLASSES) and one write, is 21 lc_state-driven JTAG eFuse
+            # Directed stimulus floor: the nine LC_MATRIX rows, each two reads
+            # (READ_CLASSES) and one write, is 27 lc_state-driven JTAG eFuse
             # access-control checks; a floor taken from `self.checks` would
             # shrink with a run that issued fewer.
-            min_csr_accesses=21,
+            min_csr_accesses=27,
             csr_accesses=self.checks,
             proxy=False,
             details=(
                 "lc_state_i-driven JTAG eFuse access-control ROUTING matrix "
-                "(PROD/RMA_SOP block + JTAG_PUBLIC_IDENTITY exception + "
-                "differential-integrity lockdown), expectations derived from "
-                "hw/ip/efuse/doc/architecture.adoc:316-377; after fuse sense, "
+                "(block outside TEST_DEV and RMA_CHIPLET + JTAG_PUBLIC_IDENTITY "
+                "exception + differential-integrity lockdown), expectations derived "
+                "from hw/ip/efuse/doc/architecture.adoc:325-386; after fuse sense, "
                 "blocked = SLVERR + 0xBADCAB1E from the error slave, allowed = "
                 "OKAY from the eFuse controller, both outcomes observed on the "
                 "same address; every allowed read returns the word the sensed image "
@@ -337,9 +363,11 @@ class smc_efuse_jtag_lc_access_matrix_test(smc_base_test):
         )
 
     async def _walk_images(self) -> None:
-        """The six images in the drawn order, each with its three operations, then the restore."""
+        """The images in the drawn order, each with its three operations, then the restore."""
         for idx in self.image_order:
             raw, sigint, label = LC_MATRIX[idx]
+            if raw is None:
+                raw = self.undefined_raw
             await self._set_lc_state(raw, sigint, label)
             before = len(self.errors)
             observed: list[str] = []
@@ -400,7 +428,7 @@ class smc_efuse_jtag_lc_access_matrix_test(smc_base_test):
                 f"lc-decode cross-check handle {'.'.join(_LC_PROBE_PATH)} does "
                 f"not resolve (stopped at '{part}'). "
                 "hw/sys/smc/dv/tb/smc_public_scope.vlt must keep publishing "
-                "lc_state_smc_raw / lc_sigint_err / is_prod_or_rma_sip on "
+                "lc_state_smc_raw / lc_sigint_err / lc_restricted_state on "
                 "smc_efuse_wrapper for this leg to run; without them the "
                 "decode comparison in _set_lc_state would never execute."
             )
@@ -419,31 +447,37 @@ class smc_efuse_jtag_lc_access_matrix_test(smc_base_test):
         # Settle the diff decode + the access-control demux spill registers.
         await ClockCycles(dut.clk_smc_i, 20)
 
-        # Expected decode: sigint forces raw 0 and prod 0; otherwise prod is set
-        # for the architecture.adoc:352-353 restricted set (LC_JTAG_RESTRICTED).
+        # Expected decode: prod is set in every state outside LC_JTAG_OPEN
+        # (architecture.adoc:354-355). On an integrity error the document states only that
+        # the wrapper "treats a decode integrity error as a restricted state" and
+        # gives the access outcome, so that row compares the error flag alone and
+        # the access checks grade the outcome; the raw and prod probes are logged.
         exp_sigint = 1 if sigint else 0
-        exp_prod = 0 if sigint else (1 if raw in LC_JTAG_RESTRICTED else 0)
-        exp_raw = 0 if sigint else raw
+        exp_prod = None if sigint else (0 if raw in LC_JTAG_OPEN else 1)
+        exp_raw = None if sigint else raw
 
         efw = self._lc_probe
         got_raw = int(efw.lc_state_smc_raw.value)
         got_sigint = int(efw.lc_sigint_err.value)
-        got_prod = int(efw.is_prod_or_rma_sip.value)
+        got_prod = int(efw.lc_restricted_state.value)
         cocotb.log.info(
-            "lc decode [%s] raw=0x%x sigint=%d prod_or_rma=%d (exp raw=0x%x sigint=%d prod=%d)",
+            "lc decode [%s] raw=0x%x sigint=%d prod_or_rma=%d (exp raw=%s sigint=%d prod=%s)",
             label,
             got_raw,
             got_sigint,
             got_prod,
-            exp_raw,
+            "not compared" if exp_raw is None else f"0x{exp_raw:x}",
             exp_sigint,
-            exp_prod,
+            "not compared" if exp_prod is None else exp_prod,
         )
-        if (got_raw, got_sigint, got_prod) != (exp_raw, exp_sigint, exp_prod):
+        mismatch = got_sigint != exp_sigint
+        if not sigint:
+            mismatch = mismatch or (got_raw, got_prod) != (exp_raw, exp_prod)
+        if mismatch:
             self.errors.append(
                 f"[{label}] lc decode mismatch for raw=0x{raw:x} sigint={sigint}: "
                 f"got (raw=0x{got_raw:x}, sigint={got_sigint}, prod={got_prod}) "
-                f"exp (raw=0x{exp_raw:x}, sigint={exp_sigint}, prod={exp_prod})"
+                f"exp (raw={exp_raw}, sigint={exp_sigint}, prod={exp_prod})"
             )
 
     # --- bounded JTAG accesses; expiry is a failure --------------------------
@@ -541,11 +575,11 @@ class smc_efuse_jtag_lc_access_matrix_test(smc_base_test):
                 f"0x{rdata:08x} != sensed word 0x{self.image.words[word_index(addr)]:08x}"
             )
         elif expect_block and rdata != BLOCK_SIGNATURE:
-            # architecture.adoc:368-370: the error slave's blocked-read data.
+            # architecture.adoc:377-379: the error slave's blocked-read data.
             self.errors.append(
                 f"[{label}] {cls} read @0x{addr:08x} blocked but data "
                 f"0x{rdata:08x} != SPEC err-slv signature "
-                f"0x{BLOCK_SIGNATURE:08x} (architecture.adoc:368-370)"
+                f"0x{BLOCK_SIGNATURE:08x} (architecture.adoc:377-379)"
             )
         return code
 

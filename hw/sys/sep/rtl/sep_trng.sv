@@ -34,6 +34,8 @@ module sep_trng #(
   input logic rst_ni,                         // Active-low local reset for entropy_source and the
                                               // DRBG.
   input logic test_en_i,                      // DFT test mode to entropy_source.
+  input logic esrc_fifo_access_en_i,          // entropy_source FIFO access gate; low refuses
+                                              // reads and capture of its three readable FIFOs.
   input logic entropy_rosc_sample_clk_i,      // Ring-oscillator sample clock for entropy_source;
                                               // asynchronous to clk_i.
 
@@ -116,9 +118,10 @@ module sep_trng #(
     .clk_i                (clk_i),
     .rst_ni               (rst_ni),
     .test_en_i            (test_en_i),
+    .fifo_access_en_i     (esrc_fifo_access_en_i),
     .s_axil_awvalid_i     (esrc_axil_req_i.aw_valid),
     .s_axil_awready_o     (esrc_axil_resp_o.aw_ready),
-    .s_axil_awaddr_i      (esrc_axil_req_i.aw.addr[8:0]),
+    .s_axil_awaddr_i      (esrc_axil_req_i.aw.addr[entropy_source_pkg::RegAddrWidth-1:0]),
     .s_axil_awprot_i      (esrc_axil_req_i.aw.prot),
     .s_axil_wvalid_i      (esrc_axil_req_i.w_valid),
     .s_axil_wready_o      (esrc_axil_resp_o.w_ready),
@@ -129,7 +132,7 @@ module sep_trng #(
     .s_axil_bresp_o       (esrc_axil_resp_o.b.resp),
     .s_axil_arvalid_i     (esrc_axil_req_i.ar_valid),
     .s_axil_arready_o     (esrc_axil_resp_o.ar_ready),
-    .s_axil_araddr_i      (esrc_axil_req_i.ar.addr[8:0]),
+    .s_axil_araddr_i      (esrc_axil_req_i.ar.addr[entropy_source_pkg::RegAddrWidth-1:0]),
     .s_axil_arprot_i      (esrc_axil_req_i.ar.prot),
     .s_axil_rvalid_o      (esrc_axil_resp_o.r_valid),
     .s_axil_rready_i      (esrc_axil_req_i.r_ready),

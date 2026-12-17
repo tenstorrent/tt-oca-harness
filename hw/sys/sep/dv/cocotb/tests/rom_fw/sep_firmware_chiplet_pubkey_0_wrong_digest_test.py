@@ -17,7 +17,7 @@ Not caught: a fuse-digest base 0x10 below ``CHIPLET_PUBK_HASH0`` reads a digest 
 nothing and gives the same ``PUBK_UNAUTHORIZED`` result. The positive members catch a malformed
 address.
 
-Authorization runs before revocation, so ``PUBK_REVOKE=`` must be absent, ``CHIPLET_PUBK_REVOKE``
+Authorization runs before revocation, so ``PUBK_REVOKE=`` must be absent, ``PUBK_REVOKE``
 bits 16 and 17 are clear, and ``KEY_REVOKED`` is forbidden. Bit 0 (ROM dev key 0) is blown: a ROM
 that ignored the selector and took the ROM-key arm would refuse with ``KEY_REVOKED``. ``RSA_EXEC``
 and ``RSA_VERIFY_OK`` are forbidden, because the digest bind precedes ``rsa_3072_verify``; no
@@ -57,7 +57,7 @@ _CHIPLET_KEY = 0
 _PUBK_SEL_VALUE = mm.key_slot_for(mm.PUBK_SEL_FUSE_KEY_0)
 _PUBK_SEL_ECHO = f"PUBK_SEL=0x{_PUBK_SEL_VALUE:08x}"
 # Only ROM dev key 0. Bits 16/17 (CHIPLET_PUBK_HASH0/1, sep_efuse_map.rdl
-# CHIPLET_PUBK_REVOKE description) are clear -- see the docstring.
+# PUBK_REVOKE description) are clear -- see the docstring.
 _REVOKE_BITMAP = 1 << 0
 _HASH_MISMATCH = "PUBK_UNAUTHORIZED"
 
@@ -135,9 +135,9 @@ class sep_firmware_chiplet_pubkey_0_wrong_digest_test(sep_backup_manifest_fail_b
         assert sboot_dis == 0, (
             f"SBOOT_DIS is {sboot_dis}: the crypto chain would be skipped entirely"
         )
-        revoke = image.field_int("CHIPLET_PUBK_REVOKE")
+        revoke = image.field_int("PUBK_REVOKE")
         assert revoke == _REVOKE_BITMAP, (
-            f"CHIPLET_PUBK_REVOKE is 0x{revoke:08x}, expected 0x{_REVOKE_BITMAP:08x} "
+            f"PUBK_REVOKE is 0x{revoke:08x}, expected 0x{_REVOKE_BITMAP:08x} "
             f"-- exactly bit 0 (ROM dev key 0, the ROM-key-arm counterfactual). Bits "
             f"{PUBK_REVOKE_BIT_CHIPLET_HASH[0]} and "
             f"{PUBK_REVOKE_BIT_CHIPLET_HASH[1]} MUST be clear so a revocation "
@@ -168,7 +168,7 @@ class sep_firmware_chiplet_pubkey_0_wrong_digest_test(sep_backup_manifest_fail_b
             f"keeps this verdict attributable to the check under test"
         )
         self.logger.info(
-            "CHK-STIMULUS-WRONG-DIGEST: CHIPLET_PUBK_REVOKE=0x%08x (bit 0 only, "
+            "CHK-STIMULUS-WRONG-DIGEST: PUBK_REVOKE=0x%08x (bit 0 only, "
             "chiplet bits clear), SELECTED fuse CHIPLET_PUBK_HASH0=0x%064x which is "
             "NOT the dev0 digest, UNSELECTED fuse CHIPLET_PUBK_HASH1=0x%064x which "
             "IS it. So a ROM comparing against public_key_digests[0], and a ROM "
