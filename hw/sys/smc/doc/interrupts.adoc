@@ -477,11 +477,12 @@ endif::backend-html5[]
 sources behind combined GPIO, UART/log-engine and hang-detector indications;
 software must inspect their local status to identify and service the cause.
 
-The six I3C entries are connected through the peripheral CDC block. The I2C and I3C interrupts
-also leave the SMC unsynchronized on `i2c_interrupt_o` and `i3c_interrupt_o`. The AVSBus
+The six I3C entries are connected through the peripheral CDC block. The AVSBus
 and external-watchdog indications are also synchronized into the SMC domain.
 Do not infer pulse-capture guarantees merely from the presence of a synchronizer.
 DMA and zeroer completion indications are busy-falling pulses, not counted queues.
+The I2C and I3C interrupts also leave the SMC unsynchronized on
+`i2c_interrupt_o` and `i3c_interrupt_o`.
 
 == Software Handling
 
