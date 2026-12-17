@@ -32,23 +32,22 @@ A fatal leaf grades five items of the outcome of its code X (tbl:rom_err) after 
 * (3) CHK-FATAL-WFI: a wfi retires after the store of the verdict.
   CHK-FATAL-HALT: for HALT_WINDOW clk_i cycles after that store no cold_scratch[0] or
   cold_scratch[1] write other than STATUS_REPORTING_INVALID, no console output, and retired PCs
-  that span at most HALT_PC_SPAN bytes. CTRL-HALT-WINDOW-LIVE: the record covers the whole
-  window and the window holds retirements.
+  that span at most HALT_PC_SPAN bytes. A probe change lags its store, so status words, verdict
+  changes and console lines count from the verdict store's own change on the probe.
+  CTRL-HALT-WINDOW-LIVE: the record covers the whole window and the window holds retirements.
 * (4) CHK-NO-HANDOFF, CHK-NO-PMP-WRITE, CHK-NO-RESET: after the fault no retirement outside the
   Boot ROM, no mret, no PMP CSR write and no retirement of the reset entry.
   CTRL-ITEM4-RECORD-LIVE: the same record holds the cold rule set's PMP CSR writes, the boot's
   reset entry and the park's retirements.
-* (5) CHK-FATAL-ERROR-CODE: bl0_state.error_code reads X. ITEM5_ALWAYS grades it, for a fault at
-  or after [S17], which follows [S10]. ITEM5_AFTER_S10 grades it only when a BL0_STATE_INIT word
-  precedes the fault on cold_scratch[1] and logs it as OBS otherwise; the order of [S10] and
-  [S14] is disputed. ITEM5_OBS logs it as OBS: status-errors.adoc records the code only "When
-  `bl0_state` is initialized", and [S10] follows [S04].
+* (5) CHK-FATAL-ERROR-CODE: bl0_state.error_code reads X. ITEM5_ALWAYS grades it, for a failing
+  check at or after [S17], which follows [S10]. ITEM5_AFTER_S10 grades it only when a
+  BL0_STATE_INIT word precedes the fault on cold_scratch[1] and logs it as OBS otherwise; the
+  order of [S10] and [S14] is disputed. ITEM5_OBS logs it as OBS: status-errors.adoc records the
+  code only "When `bl0_state` is initialized", and [S10] follows [S04].
 
 Not graded: whether the ERROR word is the literal last cold_scratch[1] word under the bench's
 invalid ring; the ``after=`` field of CHK-FATAL-STATUS records the words that follow it. The
-halt window is a DV observation parameter, not a contract bound. A probe change lags its store,
-so CHK-FATAL-HALT counts status words, verdict changes and console lines from the verdict
-store's own change on the probe.
+halt window is a DV observation parameter, not a contract bound.
 
 SEP_MSG holds the values of the registry that rom.adoc includes and names as the only source of
 the numbers (hw/sys/sep/doc/gen/status_values.adoc). A status name is matched on the BL0 id and
@@ -454,15 +453,17 @@ class FatalObserver(LedgerObserver, _PortWatch):
 
 
 class DemoteMonitor:
-    """Every change of the DEMOTE probes: (t_ps, state_1, lock_1, state_2, lock_2).
+    """Every change of the DEMOTE probes, (t_ps, state_1, lock_1, state_2, lock_2), and the time
+    of every sample with an unknown bit.
 
-    Each state probe carries the differential rails {~demote, demote}; samples with an unknown
-    bit, before reset, are skipped.
+    Each state probe carries the differential rails {~demote, demote}. The monitor starts after
+    the first retirement, so an unknown bit is a defect of the record, not a reset value.
     """
 
     def __init__(self, test) -> None:
         self._test = test
         self.changes: list[tuple[int, int, int, int, int]] = []
+        self.unknown: list[int] = []
         self._task = None
 
     def start(self) -> DemoteMonitor:
@@ -481,15 +482,46 @@ class DemoteMonitor:
         except AssertionError:
             return None
 
+    def record(self, t_ps: int) -> None:
+        cur = self.sample()
+        if cur is None:
+            self.unknown.append(t_ps)
+        elif not self.changes or cur != self.changes[-1][1:]:
+            self.changes.append((t_ps, *cur))
+
     async def _run(self) -> None:
-        prev = None
         while True:
             await RisingEdge(cocotb.top.clk_i)
             await ReadOnly()
-            cur = self.sample()
-            if cur is not None and cur != prev:
-                self.changes.append((int(get_sim_time("ps")), *cur))
-                prev = cur
+            self.record(int(get_sim_time("ps")))
+
+
+def grade_demote(chk, mon: DemoteMonitor) -> None:
+    """The DEMOTE_1 history of a refused primary and a booting backup."""
+    changes = mon.changes
+    demoted = [(t, s) for t, s, *_ in changes if demote_of(s) != 0]
+    chk.ok(
+        "NO-DEMOTION",
+        bool(changes) and not demoted and not mon.unknown,
+        samples=len(changes),
+        demote_1_not_zero=[f"{t}:0b{s:02b}" for t, s in demoted[:4]],
+        unknown_ps=mon.unknown[:4],
+    )
+    end = changes[-1] if changes else None
+    chk.ok(
+        "DEMOTE1-END-STATE",
+        end is not None and demote_of(end[1]) == 0 and end[2] == 1,
+        demote_1=f"0b{end[1]:02b}" if end else "none",
+        lock_1=end[2] if end else -1,
+    )
+    chk.ctrl(
+        "DEMOTE-TAP-LIVE",
+        bool(changes) and changes[0][1:] == (0b10, 0, 0b10, 0) and len(changes) >= 2,
+        first=[f"0b{v:02b}" for v in changes[0][1:]] if changes else [],
+        changes=len(changes),
+    )
+    if end is not None:
+        chk.info("DEMOTE2-END", demote_2=f"0b{end[3]:02b}", lock_2=end[4])
 
 
 def demote_of(rails: int) -> int | None:
@@ -837,7 +869,7 @@ class sep_rom_demotion_refusal_base(sep_rom_gate_ledger_base):
     rom.adoc SEP-ROM-DEM-010: "Demotion directives shall be honored only from a *validated*
     manifest (manifest hash always; plus signature when secure boot is active)."
     SEP-ROM-DEM-030: "If bit 0 is clear, the ROM shall write `DEMOTE_1` with `demote = 0,
-    lock = 1`, closing the register in the non-demoted state -- *unless* the manifest states a
+    lock = 1`, closing the register in the non-demoted state — *unless* the manifest states a
     BL2 demotion request, meaning `BL2_DEMOTION_VALID` **and** `BL2_DEMOTION_ENABLE` (bits 3:2)
     are both set."
     SEP-ROM-RETRY-010: "with the strap clear, primary (`0x1000`) then backup (`0x41000`)".
@@ -950,26 +982,4 @@ class sep_rom_demotion_refusal_base(sep_rom_gate_ledger_base):
             verdict=hx(obs.verdict[-1][1] if obs.verdict else None),
         )
 
-        changes = self.demote.changes
-        demoted = [(t, s) for t, s, *_ in changes if demote_of(s) != 0]
-        chk.ok(
-            "NO-DEMOTION",
-            bool(changes) and not demoted,
-            samples=len(changes),
-            demote_1_not_zero=[f"{t}:0b{s:02b}" for t, s in demoted[:4]],
-        )
-        end = changes[-1] if changes else None
-        chk.ok(
-            "DEMOTE1-END-STATE",
-            end is not None and demote_of(end[1]) == 0 and end[2] == 1,
-            demote_1=f"0b{end[1]:02b}" if end else "none",
-            lock_1=end[2] if end else -1,
-        )
-        chk.ctrl(
-            "DEMOTE-TAP-LIVE",
-            bool(changes) and changes[0][1:] == (0b10, 0, 0b10, 0) and len(changes) >= 2,
-            first=[f"0b{v:02b}" for v in changes[0][1:]] if changes else [],
-            changes=len(changes),
-        )
-        if end is not None:
-            chk.info("DEMOTE2-END", demote_2=f"0b{end[3]:02b}", lock_2=end[4])
+        grade_demote(chk, self.demote)

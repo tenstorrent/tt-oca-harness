@@ -4945,7 +4945,7 @@ target = "rom_boot"
 firmware = { name = "boot_rom", mode = "boot_rom" }
 seed = 1
 timeout_sec = 7200
-tags = ["boot", "rom", "cpu", "runtime_init", "fault", "subsystem"]
+tags = ["boot", "rom", "cpu", "runtime_init", "fault", "subsystem", "dv_shortcut"]
 run_modes = ["cpu"]
 args = [
   "+sep_boot_rom_image={repo_root}/hw/sys/sep/bootrom/prod/build/boot_rom.vmem",
@@ -4961,7 +4961,7 @@ target = "rom_boot"
 firmware = { name = "boot_rom", mode = "boot_rom" }
 seed = 1
 timeout_sec = 7200
-tags = ["boot", "rom", "cpu", "runtime_init", "fault", "subsystem"]
+tags = ["boot", "rom", "cpu", "runtime_init", "fault", "subsystem", "dv_shortcut"]
 run_modes = ["cpu"]
 args = [
   "+sep_boot_rom_image={repo_root}/hw/sys/sep/bootrom/prod/build/boot_rom.vmem",
@@ -4976,7 +4976,7 @@ target = "rom_boot"
 firmware = { name = "boot_rom", mode = "boot_rom" }
 seed = 1
 timeout_sec = 7200
-tags = ["boot", "rom", "cpu", "crypto", "hmac", "fault", "subsystem"]
+tags = ["boot", "rom", "cpu", "crypto", "hmac", "fault", "subsystem", "dv_shortcut"]
 run_modes = ["cpu"]
 args = [
   "+sep_boot_rom_image={repo_root}/hw/sys/sep/bootrom/prod/build/boot_rom.vmem",
@@ -5007,7 +5007,7 @@ target = "rom_boot"
 firmware = { name = "boot_rom", mode = "boot_rom" }
 seed = 1
 timeout_sec = 7200
-tags = ["boot", "rom", "cpu", "crypto", "measurement", "fault", "subsystem"]
+tags = ["boot", "rom", "cpu", "crypto", "measurement", "fault", "subsystem", "dv_shortcut"]
 run_modes = ["cpu"]
 args = [
   "+sep_boot_rom_image={repo_root}/hw/sys/sep/bootrom/prod/build/boot_rom.vmem",
@@ -5039,7 +5039,7 @@ target = "rom_boot"
 firmware = { name = "boot_rom", mode = "boot_rom" }
 seed = 1
 timeout_sec = 7200
-tags = ["boot", "rom", "cpu", "efuse", "handoff", "fault", "subsystem"]
+tags = ["boot", "rom", "cpu", "efuse", "handoff", "fault", "subsystem", "dv_shortcut"]
 run_modes = ["cpu"]
 args = [
   "+sep_boot_rom_image={repo_root}/hw/sys/sep/bootrom/prod/build/boot_rom.vmem",
@@ -5054,7 +5054,7 @@ target = "rom_boot"
 firmware = { name = "boot_rom", mode = "boot_rom" }
 seed = 1
 timeout_sec = 7200
-tags = ["boot", "rom", "cpu", "handoff", "stack", "fault", "subsystem"]
+tags = ["boot", "rom", "cpu", "handoff", "stack", "fault", "subsystem", "dv_shortcut"]
 run_modes = ["cpu"]
 args = [
   "+sep_boot_rom_image={repo_root}/hw/sys/sep/bootrom/prod/build/boot_rom.vmem",
@@ -5070,7 +5070,7 @@ target = "rom_boot"
 firmware = { name = "boot_rom", mode = "boot_rom" }
 seed = 1
 timeout_sec = 7200
-tags = ["boot", "rom", "cpu", "smc", "fault", "subsystem"]
+tags = ["boot", "rom", "cpu", "smc", "fault", "subsystem", "dv_shortcut"]
 run_modes = ["cpu"]
 args = [
   "+sep_boot_rom_image={repo_root}/hw/sys/sep/bootrom/prod/build/boot_rom.vmem",

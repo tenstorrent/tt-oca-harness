@@ -19,7 +19,9 @@ so the hash is its only defect. The backup carries no directive.
   fields, and the stored hash differs from the one computed over the primary's signed region.
 * CHK-REFUSED-AT-HASH: the primary attempt reports CHECK_MANIFEST_HASH then
   INVALID_MANIFEST_HASH and neither VALIDATE_CHECK nor MANIFEST_VALIDATED, and the next
-  MANIFEST_LOAD_START opens the backup attempt.
+  MANIFEST_LOAD_START opens the backup attempt. The VALIDATE_CHECK term is supplementary: the
+  INVALID_MANIFEST_HASH word and the absent MANIFEST_VALIDATED, which CHK-BACKUP-BOOTED sees in
+  the backup on the same tap, carry the refusal.
 * The staged-directive, backup-boot, no-demotion and DEMOTE_1 end-state checks of
   sep_rom_demotion_refusal_base.
 

@@ -31,7 +31,8 @@ leaf's seed. The re-read check and its mask are untouched.
   bl0_state.error_code included.
 
 Not graded: the order of the slot-1 enrollment against the locks, and a DEMOTE_1 write before
-[S26]. Not graded per run: the five read-lock bits the seed does not choose.
+[S26]. Not graded per run: the [S26] refusal for the five read-lock bits the seed does not
+choose.
 """
 
 from __future__ import annotations

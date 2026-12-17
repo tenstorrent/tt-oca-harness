@@ -23,7 +23,7 @@ The completion wait ends on a read of INTR_STATE.hmac_done or STATUS.hmac_idle s
   such a read before the next wait or the enrollment starts.
 * CHK-STALL-HELD: the stall rises at the enrollment's entry, before its first write to the
   message FIFO, and never drops.
-* CHK-NO-COMPLETION: the completion wait reads INTR_STATE and STATUS after the entry and never
+* CHK-NO-COMPLETION: the completion wait reads INTR_STATE or STATUS after the entry and never
   reads hmac_done or hmac_idle set.
 * OBS-WAIT-BOUND: the bound the loaded image and the hook leave in effect.
 * OBS-HMAC-FIFO-TIMEOUT: the HMAC_FIFO_TIMEOUT words after the entry. tbl:stage_trace lists the

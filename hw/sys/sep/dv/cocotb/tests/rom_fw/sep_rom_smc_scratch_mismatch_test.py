@@ -11,11 +11,10 @@ success."
 scratch[7] is at SMC window offset `0x39080 + 8·7` (tbl:smc_scratch), seen from the SEP at
 `SEP_SMC_GLOBAL_BASE` `0x40000000` plus that offset (tbl:smc_window). The leaf takes that
 address from the SystemRDL: `SMC_CPU_CTRL_SCRATCH_7` placed in the SMC window of the SEP memory
-map. The boot takes the
-SMC-SRAM manifest path. The leaf watches the SEP to SMC AXI interface. The seed chooses the
-second, third or fourth scratch[7] write in time; once the SMC agent's memory holds that
-write's data, the leaf writes the data with bit 0 inverted into scratch[7] through the agent's
-backdoor, before the agent returns the read-back.
+map. The boot takes the SMC-SRAM manifest path. The leaf watches the SEP to SMC AXI interface.
+The seed chooses the second, third or fourth scratch[7] write in time; once the SMC agent's
+memory holds that write's data, the leaf writes the data with bit 0 inverted into scratch[7]
+through the agent's backdoor, before the agent returns the read-back.
 
 * CTRL-SMC-RECORD-LIVE: the interface record holds the chosen write and a read of scratch[7]
   after it, and every read of scratch[7] is answered.

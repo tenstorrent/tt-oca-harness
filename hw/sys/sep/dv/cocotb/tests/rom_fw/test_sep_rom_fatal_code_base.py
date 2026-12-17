@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
-"""Self-tests of the fatal-outcome grading in sep_rom_fatal_code_base, on synthetic records.
+"""Self-tests of the fatal-outcome and DEMOTE grading in sep_rom_fatal_code_base, and of the
+signature leaf's refusal grading, on synthetic records.
 
 Each defect case expects one check to fail, and fails itself when that check's line is gone.
 
@@ -28,9 +29,11 @@ for _p in (
 ):
     sys.path.insert(0, str(_p))
 
+from env import sep_manifest_mutate as mm  # noqa: E402
 from env import sep_rv32_asm as asm  # noqa: E402
 from env.sep_rom_observer import Retire  # noqa: E402
 from env.sep_rv32_trace_decode import CSR_PMPCFG0, INSN_MRET  # noqa: E402
+from rom_fw import sep_rom_demotion_unvalidated_signature_test as sig  # noqa: E402
 from rom_fw import sep_rom_fatal_code_base as fb  # noqa: E402
 
 CODE = 0xB001
@@ -55,19 +58,22 @@ def park(start: int, wfi: int = fb.INSN_WFI) -> list[Retire]:
 
 
 class Chk:
-    """Records each check's verdict by name, and each OBS name."""
+    """Records each check's verdict by name, and each OBS line's fields by name."""
 
     def __init__(self) -> None:
         self.results: dict[str, bool] = {}
-        self.observed: set[str] = set()
+        self.observed: dict[str, dict] = {}
 
     def ok(self, name: str, cond, **_fields) -> None:
         self.results[name] = bool(cond)
 
     ctrl = ok
 
-    def obs(self, name: str, **_fields) -> None:
-        self.observed.add(name)
+    def obs(self, name: str, **fields) -> None:
+        self.observed[name] = fields
+
+    def info(self, name: str, **_fields) -> None:
+        pass
 
 
 def healthy() -> tuple[fb.FatalRecord, fb.Item4Record]:
@@ -187,11 +193,81 @@ class HmacWaitTest(unittest.TestCase):
         ]
         self.assertEqual(fb.wait_ends(reads, 50, 200), [])
 
-    def test_fifo_timeout_word_is_logged_as_obs(self) -> None:
+    def test_fifo_timeout_words_after_the_bound_are_counted(self) -> None:
         chk = Chk()
-        statuses = ((100, fb.status_word(fb.WARN, "HMAC_FIFO_TIMEOUT")),)
+        word = fb.status_word(fb.WARN, "HMAC_FIFO_TIMEOUT")
+        statuses = ((40, word), (100, word), (120, fb.status_word(fb.DEBUG, "RUNTIME_INIT_OK")))
         fb.log_fifo_timeout(chk, statuses, 50)
-        self.assertIn("HMAC-FIFO-TIMEOUT", chk.observed)
+        self.assertEqual(chk.observed["HMAC-FIFO-TIMEOUT"]["count"], 1)
+
+    def test_no_fifo_timeout_word_after_the_bound_counts_zero(self) -> None:
+        chk = Chk()
+        statuses = (
+            (40, fb.status_word(fb.WARN, "HMAC_FIFO_TIMEOUT")),
+            (100, fb.status_word(fb.DEBUG, "RUNTIME_INIT_OK")),
+        )
+        fb.log_fifo_timeout(chk, statuses, 50)
+        self.assertEqual(chk.observed["HMAC-FIFO-TIMEOUT"]["count"], 0)
+
+
+OPEN = (0b10, 0, 0b10, 0)
+CLOSED = (0b10, 1, 0b10, 0)
+
+
+class DemoteMonitorTest(unittest.TestCase):
+    """DEMOTE probe samples from a stub reader; None stands for a sample with an unknown bit."""
+
+    def grade(self, samples) -> Chk:
+        mon = fb.DemoteMonitor(None)
+        feed = iter(samples)
+        mon.sample = lambda: next(feed)
+        for k in range(len(samples)):
+            mon.record(100 * (k + 1))
+        chk = Chk()
+        fb.grade_demote(chk, mon)
+        return chk
+
+    def test_known_samples_pass(self) -> None:
+        chk = self.grade([OPEN, OPEN, CLOSED])
+        self.assertEqual([n for n, ok in chk.results.items() if not ok], [])
+        self.assertIn("NO-DEMOTION", chk.results)
+
+    def test_unknown_sample_after_start_fails_no_demotion(self) -> None:
+        self.assertFalse(self.grade([OPEN, None, CLOSED]).results["NO-DEMOTION"])
+
+
+class SignatureRefusalTest(unittest.TestCase):
+    """The signature leaf's refusal grading on a refused primary and a booting backup."""
+
+    def grade(self, backup: tuple[str, ...]) -> Chk:
+        leaf = sig.sep_rom_demotion_unvalidated_signature_test
+        code = sig.VALIDATION_VERDICT | mm.oca_result(leaf.refusal_result)
+        attempts = [
+            [
+                (100, fb.status_word(fb.DEBUG, n))
+                for n in ("MANIFEST_LOAD_START", "CHECK_MANIFEST_HASH")
+            ],
+            [
+                (200 + k, fb.status_word(fb.DEBUG, n))
+                for k, n in enumerate(("MANIFEST_LOAD_START", *backup))
+            ],
+        ]
+        obs = types.SimpleNamespace(console=[(150, f"MANIFEST_ERR=0x{code:08x}")])
+        chk = Chk()
+        leaf.grade_refusal(
+            types.SimpleNamespace(refusal_result=leaf.refusal_result), obs, chk, attempts
+        )
+        return chk
+
+    def test_backup_lock_word_passes(self) -> None:
+        chk = self.grade(("MANIFEST_VALIDATED", "FUSE_SECRETS_LOCK"))
+        self.assertEqual([n for n, ok in chk.results.items() if not ok], [])
+        self.assertIn("LOCK-TAP-LIVE", chk.results)
+
+    def test_backup_without_lock_word_fails_the_tap_control(self) -> None:
+        chk = self.grade(("MANIFEST_VALIDATED",))
+        self.assertTrue(chk.results["REFUSED-BEFORE-LOCK"])
+        self.assertFalse(chk.results["LOCK-TAP-LIVE"])
 
 
 class DefectRecordTest(unittest.TestCase):

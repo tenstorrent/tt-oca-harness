@@ -22,8 +22,8 @@ INTR_STATE, the leaf drops the stall, and reads INTR_STATE again.
 * CHK-NO-COMPLETION: every INTR_STATE read of the completion wait after CRYPTO_INIT_CHECK has
   hmac_done clear and every STATUS read has hmac_idle clear, either of which would end the
   wait, and the system-bus read of INTR_STATE after the halt window, with no bus error, has
-  hmac_done clear. hmac_done is sticky until software writes 1 to it, which the ROM does only
-  after a wait has read it set, so no completion happened in that span.
+  hmac_done clear. hmac_done is write-1-to-clear and no hash starts after the fatal halt, so no
+  completion happened in that span.
 * CTRL-COMPLETION-TAP-LIVE: after the stall drops, the system-bus read of INTR_STATE, with no
   bus error, has hmac_done set, so the tap sees the engine complete the held hash.
 * OBS-WAIT-BOUND: the bound the loaded image and the hook leave in effect.

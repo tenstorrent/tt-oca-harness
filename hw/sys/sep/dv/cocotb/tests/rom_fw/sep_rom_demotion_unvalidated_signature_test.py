@@ -29,6 +29,8 @@ by esrc_noise_task), as for the other signed PROD boots.
   INVALID_MANIFEST_HASH.
 * CHK-REFUSED-BEFORE-LOCK: the primary attempt reports no FUSE_SECRETS_LOCK, and the next
   MANIFEST_LOAD_START opens the backup attempt.
+* CTRL-LOCK-TAP-LIVE: the backup attempt reports FUSE_SECRETS_LOCK, so the status tap decodes
+  the word CHK-REFUSED-BEFORE-LOCK finds absent in the primary.
 * CHK-REFUSAL-CODE: the primary attempt prints a `MANIFEST_ERR=` code on the debug console, the
   only per-attempt carrier of it, and every such code is `0x000300xx` with the
   `OCA_FAIL_SIGNATURE` value of that enumeration in the low byte. The console supplies only the
@@ -106,6 +108,12 @@ class sep_rom_demotion_unvalidated_signature_test(sep_rom_demotion_refusal_base)
             len(attempts) >= 2 and lock_t is None,
             fuse_secrets_lock_ps=ps(lock_t),
             backup_attempt_ps=ps(attempts[1][0][0] if len(attempts) > 1 else None),
+        )
+        backup_lock_t = first_msg_t(attempts[1], "FUSE_SECRETS_LOCK") if len(attempts) > 1 else None
+        chk.ctrl(
+            "LOCK-TAP-LIVE",
+            backup_lock_t is not None,
+            backup_fuse_secrets_lock_ps=ps(backup_lock_t),
         )
         lo = first[0][0] if first else None
         hi = attempts[1][0][0] if len(attempts) > 1 else None
