@@ -9,10 +9,10 @@ TT_OCA_MANIFEST_DIR ?= $(PACK_MK_DIR)/tools/tt-oca-manifest
 
 UV ?= uv
 # Cap the wheel platform on older glibc hosts; an existing environment may
-# otherwise retain an ABI-incompatible cryptography wheel.
+# otherwise retain an ABI-incompatible cryptography wheel, which
+# manifest_python.sh replaces before Python runs.
 MANIFEST_UV_PLATFORM := $(shell python3 -c 'import platform; libc, ver = platform.libc_ver(); parts = tuple(int(x) for x in ver.split(".")[:2]) if ver else (0, 0); machine = platform.machine(); print("" if libc != "glibc" or parts >= (2, 34) else f"{machine}-manylinux_2_28" if parts >= (2, 28) else f"{machine}-manylinux_2_17")' 2>/dev/null)
-MANIFEST_UV_FLAGS := $(if $(MANIFEST_UV_PLATFORM),--python-platform $(MANIFEST_UV_PLATFORM) --reinstall-package cryptography,)
-MANIFEST_PYTHON ?= $(UV) --project "$(OCAH_ROOT)" run --locked --group manifest $(MANIFEST_UV_FLAGS) python
+MANIFEST_PYTHON ?= sh "$(PACK_MK_DIR)/tools/manifest_python.sh" "$(UV)" "$(OCAH_ROOT)" "$(MANIFEST_UV_PLATFORM)"
 
 # Keep packing isolated from the root project. The distribution is
 # tt-oca-manifest, but its import package remains tt_boot_manifest. Resolve
