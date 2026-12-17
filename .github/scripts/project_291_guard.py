@@ -30,7 +30,7 @@ How the files are read: Ruby's YAML library (Psych), which is part of Ruby on th
 GitHub-hosted Ubuntu runner, turns each file into JSON. Python has no YAML library on
 the runner by default. Nothing is installed. A file that cannot be read counts as a
 finding (fail closed). So does a file with a form that could hide a grant from this
-check, because each key must load as exactly its own text:
+check, because each key, and each value it reads, must load as exactly its own text:
 
 - more than one YAML document;
 - an explicit tag on any key or value (for example `!!binary`, `!!str`);
@@ -44,7 +44,11 @@ check, because each key must load as exactly its own text:
   plain key `on` is accepted), and the key text "true" in any style;
 - a plain key that YAML reads as something other than its own text (a number, a date, a
   symbol such as `:permissions`, null);
-- a key twice in one mapping, in the YAML or in the JSON from Ruby.
+- a key twice in one mapping, in the YAML or in the JSON from Ruby;
+- an anchor or an alias anywhere (`&name`, `*name`): a name can be defined twice;
+- a value the guard reads (a trigger of `on`, a value of `permissions`, `uses`) that YAML
+  reads as something other than its own text (a boolean, null, a number);
+- a symbol value anywhere (for example `:none`): the load fails.
 
 None of the workflow files uses these forms.
 
@@ -136,6 +140,61 @@ def key_problem(node)
   nil
 end
 
+# No workflow file uses anchors or aliases. A name can be defined twice, and readers
+# differ on which definition an alias takes, so both are refused everywhere.
+def anchor_problem(node)
+  return "an anchor or alias (&name, *name)" if node.is_a?(Psych::Nodes::Alias)
+  return "an anchor or alias (&name, *name)" if node.respond_to?(:anchor) && node.anchor
+  (node.children || []).each do |child|
+    found = anchor_problem(child)
+    return found if found
+  end
+  nil
+end
+
+# The scalar values the Python part compares must load as exactly their own text:
+# the triggers of `on`, every value of `permissions` (top level and job), and `uses`.
+VALUE_PROBLEM = "a value the guard reads that YAML does not read as its own text"
+def own_text?(node)
+  return true unless node.is_a?(Psych::Nodes::Scalar)  # other forms: Python fails closed
+  Psych::Visitors::ToRuby.create.accept(node) == node.value
+end
+
+def permission_problem(node)
+  return VALUE_PROBLEM unless own_text?(node)
+  return nil unless node.is_a?(Psych::Nodes::Mapping)
+  node.children.each_slice(2) { |_, value| return VALUE_PROBLEM unless own_text?(value) }
+  nil
+end
+
+def value_problem(root)
+  return nil unless root.is_a?(Psych::Nodes::Mapping)
+  root.children.each_slice(2) do |key, value|
+    case key.value
+    when "on"
+      items = value.is_a?(Psych::Nodes::Sequence) ? value.children : [value]
+      items.each { |item| return VALUE_PROBLEM unless own_text?(item) }
+    when "permissions"
+      found = permission_problem(value)
+      return found if found
+    when "jobs"
+      next unless value.is_a?(Psych::Nodes::Mapping)
+      value.children.each_slice(2) do |_, job|
+        next unless job.is_a?(Psych::Nodes::Mapping)
+        job.children.each_slice(2) do |job_key, job_value|
+          if job_key.value == "permissions"
+            found = permission_problem(job_value)
+            return found if found
+          elsif job_key.value == "uses"
+            return VALUE_PROBLEM unless own_text?(job_value)
+          end
+        end
+      end
+    end
+  end
+  nil
+end
+
 out = {}
 ARGV.each do |path|
   begin
@@ -143,10 +202,12 @@ ARGV.each do |path|
     stream = Psych.parse_stream(text)
     if stream.children.size != 1
       out[path] = { "error" => "not exactly one YAML document" }
-    elsif (problem = key_problem(stream))
+    elsif (problem = key_problem(stream) || anchor_problem(stream) ||
+                     value_problem(stream.children[0].children[0]))
       out[path] = { "error" => problem }
     else
-      doc = YAML.safe_load(text, permitted_classes: [Date, Time, Symbol], aliases: true)
+      # No Symbol: a value such as :none would load as "none". It now fails the load.
+      doc = YAML.safe_load(text, permitted_classes: [Date, Time], aliases: false)
       out[path] = { "ok" => doc }
     end
   rescue Exception => e

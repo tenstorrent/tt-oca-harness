@@ -361,7 +361,8 @@ class RealYaml(unittest.TestCase):
             "on: push\nx-perm: &p\n  id-token: write\njobs:\n  a:\n    runs-on: x\n"
             "    permissions: *p\n    steps: [{run: 'true'}]\n"
         )
-        self.assertTrue(any("job a holds" in f for f in self.check_texts({"other.yml": anchor})))
+        # Anchors are refused (see test_anchors_and_aliases_are_findings).
+        self.assertTrue(any("an anchor or alias" in f for f in self.check_texts({"o.yml": anchor})))
         merge = (
             "on: push\nx-perm: &p\n  id-token: write\njobs:\n  a:\n    runs-on: x\n"
             "    permissions:\n      <<: *p\n      contents: read\n    steps: [{run: 'true'}]\n"
@@ -562,10 +563,67 @@ class RealYaml(unittest.TestCase):
         findings = self.check_texts({"doc.yml": on_twice})
         self.assertTrue(any("a key is twice" in f for f in findings), findings)
 
-    def test_anchors_and_aliases_as_values_still_work(self):
+    def test_anchors_and_aliases_are_findings(self):
+        # No workflow file uses them. A name defined twice: Psych takes the last
+        # definition (contents: read), another reader could take the first.
+        twice = (
+            "on: push\nx1: &p {id-token: write}\nx2: &p {contents: read}\njobs:\n  a:\n"
+            "    runs-on: x\n    permissions: *p\n    steps: [{run: 'true'}]\n"
+        )
+        texts = {
+            "twice.yml": twice,
+            "value.yml": (
+                "on: push\nx-perm: &p {contents: read}\njobs:\n  a:\n    runs-on: x\n"
+                "    permissions: *p\n    steps: [{run: 'true'}]\n"
+            ),
+            "unused.yml": "on: push\njobs:\n  a: &j {runs-on: x, steps: []}\n",
+        }
+        findings = self.check_texts(texts)
+        for name in texts:
+            self.assertTrue(
+                any(f.startswith(f"{name}:") and "an anchor or alias" in f for f in findings),
+                (name, findings),
+            )
+
+    def test_a_symbol_value_is_a_finding(self):
+        # Without the check, :none and :read-all load as "none" and "read-all".
+        texts = {
+            "i.yml": "on: push\njobs:\n  a: {runs-on: x, permissions: {id-token: :none}}\n",
+            "r.yml": "on: push\njobs:\n  a: {runs-on: x, permissions: :read-all}\n",
+            "t.yml": "on: push\npermissions: :read-all\njobs:\n  a: {runs-on: x, steps: []}\n",
+            "e.yml": "on: push\njobs:\n  a: {runs-on: x, steps: [], env: {X: :y}}\n",
+        }
+        findings = self.check_texts(texts)
+        for name in texts:
+            self.assertTrue(
+                any(f.startswith(f"{name}: the file cannot be read") for f in findings),
+                (name, findings),
+            )
+
+    def test_values_the_guard_reads_must_load_as_their_own_text(self):
+        base = "on: push\njobs:\n  a: {runs-on: x, steps: []}\n"
+        lock = "ocah-project-curator.lock.yml"
+        texts = {
+            "id.yml": base.replace("steps: []", "permissions: {id-token: no}"),
+            "nul.yml": base.replace("steps: []", "permissions: {id-token: ~}"),
+            "all.yml": base.replace("steps: []", "permissions: yes"),
+            "top.yml": "on: push\npermissions: {contents: 1}\njobs: {}\n",
+            "on.yml": base.replace("on: push", "on: [push, 1]"),
+            "one.yml": base.replace("on: push", "on: off"),
+            lock: "on: push\njobs:\n  board-read: {uses: 1, permissions: {id-token: write}}\n",
+        }
+        findings = self.check_texts(texts)
+        for name in texts:
+            self.assertTrue(
+                any(f.startswith(f"{name}:") and "not read as its own text" in f for f in findings),
+                (name, findings),
+            )
+
+    def test_quoted_and_other_values_still_work(self):
         text = (
-            "on: push\nx-perm: &p {contents: read}\njobs:\n  a:\n    runs-on: x\n"
-            "    permissions: *p\n    steps: [{run: 'true'}]\n"
+            "on: ['push', \"workflow_dispatch\"]\npermissions: {}\njobs:\n  a:\n"
+            "    runs-on: x\n    timeout-minutes: 15\n    permissions: {contents: 'read'}\n"
+            "    steps: [{uses: x/y@v1, with: {persist-credentials: false, depth: 2}}]\n"
         )
         self.assertEqual(self.check_texts({"other.yml": text}), [])
 
