@@ -35,10 +35,10 @@ S4 ROUTE_FWD: per forwarding cell a single-beat and a 32-byte INCR read and
    write; the three target ports are sampled for every request.
 S5 DECERR_CELLS: ext_in into neither aperture. The SMC input fabric sends every
    address of its GLOBAL_BASE/REGION_SIZE window, the window the crossbar
-   decodes as the SMC aperture, to the SMC local fabric, so no SMC request into
-   the SMC aperture reaches the crossbar. The JTAG2AXI write and read into the
-   SMC aperture must leave the smc_out port idle, and the cell is printed as not
-   drivable.
+   decodes as the SMC aperture, to the SMC local fabric, so no SMC request
+   issued into the SMC window reaches the crossbar; this leaf programs no
+   output remap. The JTAG2AXI write and read into the SMC aperture must leave
+   the smc_out port idle, and the cell is printed as not drivable.
 S6 APERTURE_RESET_SIZES: base+0x00FF_FFFF and base+0x0100_0000 of each aperture
    at its reset placement, from smc_out and from ext_in; the smc_out read inside
    the SMC aperture is the S5 cell and is not issued.
@@ -227,11 +227,12 @@ NOT_DRIVABLE = (
 SMC_OUT_SMC_NOT_DRIVABLE = (
     "INFO-CELL-NOT-DRIVABLE SMC_OUT/SMC-aperture-decerr the SMC input fabric sends every address "
     "in [GLOBAL_BASE, GLOBAL_BASE + REGION_SIZE) to its local fabric "
-    "(hw/sys/smc/rtl/smc_fabric/smc_input_fabric/rtl/smc_input_fabric.sv:366-369,395-401,417) "
+    "(hw/sys/smc/rtl/smc_fabric/smc_input_fabric/rtl/smc_input_fabric.sv, in_smc_region) "
     "and the crossbar decodes the SMC aperture from the same two registers "
-    "(hw/sys/smc/rtl/smc_base.sv:483,485; hw/sys/smu/rtl/smu.sv:1020-1021), so no SMC request "
-    "into the SMC aperture reaches the smc_out port; its DECERR comes from smc_local_xbar "
-    "(hw/sys/smc/rtl/crossbars/smc_local_xbar.sv:9-10)"
+    "(hw/sys/smc/rtl/smc_base.sv and hw/sys/smu/rtl/smu.sv, smc_global_base_o and "
+    "smc_region_size_o), so no SMC request issued into the SMC window reaches the smc_out "
+    "port; its DECERR comes from smc_local_xbar (hw/sys/smc/rtl/crossbars/smc_local_xbar.sv); "
+    "this leaf programs no output remap"
 )
 SIZE_NOT_DRIVABLE = (
     "INFO-CELL-NOT-DRIVABLE: SEPAP/programmed-size SEP_REGION_SIZE.SIZE is read-only at 16 MiB "

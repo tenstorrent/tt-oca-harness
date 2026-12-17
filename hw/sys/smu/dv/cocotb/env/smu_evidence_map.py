@@ -1368,14 +1368,14 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-G4-ROUTE-DECERR",
             "an ext_in read and write to neither aperture get one R with DECERR and RLAST=1 and "
             "one B with DECERR under the issued IDs, and no target port or ext_out sees an AW or "
-            "AR; the smc_out SMC-aperture cell is not drivable from the SMC and is not graded",
+            "AR; the smc_out SMC-aperture cell is not driven by this leaf and is not graded here",
         ),
         (
             "CHK-G4-APERTURE",
             "CHK-G4-APERTURE",
             "at the reset sizes base+0x00FF_FFFF of each aperture decodes inside and "
             "base+0x0100_0000 outside, routed per the routing table for smc_out and ext_in (no "
-            "smc_out read inside the SMC aperture, which is not drivable); with the SEP base at "
+            "smc_out read inside the SMC aperture, not driven by this leaf); with the SEP base at "
             "0xFF_FFFF_FF80_0000 base+size is above 2^56 and 0xFF_FFFF_FFFF_FFFF decodes inside; "
             "with the SEP base at 0x1_0000_0000 the last word below base+0x0100_0000 decodes "
             "inside and base+0x0100_0000 outside; after 0x1000_1000 is offered to SEP_REGION_SIZE "
@@ -1455,7 +1455,7 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "with RLAST 1 on sep_out under the issued IDs and reach no target port; each ext_in "
             "INCR burst of AxLEN 1, 15 and 255 into neither aperture gets AxLEN+1 R beats with "
             "RLAST on the last only, every W beat accepted and one B DECERR, and reaches no target "
-            "port; the smc_out SMC-aperture cell is not drivable and is not graded",
+            "port; the smc_out SMC-aperture cell is not driven by this leaf and is not graded here",
         ),
         (
             "CHK-G4B-APERTURE",
@@ -5632,6 +5632,18 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "smc_in, sep_in and ext_out taps; the local-alias VERSION_LO read answers SUCCESS "
             "with its reset value before and after, and a write and read outside both apertures "
             "each cross the crossbar's smc_out port and smu_axi_out once",
+        ),
+        (
+            "CHK-XBAR-SELF-SMC-REMAP-DECERR",
+            "CHK-XBAR-SELF-SMC-REMAP-DECERR",
+            "with M-mode output remap region 0 valid at offset GLOBAL_BASE, a JTAG2AXI write and "
+            "read at the M-mode window base plus the VERSION_LO offset each cross the crossbar's "
+            "smc_out port once and return DECERR at the bridge's port into the SMC, and the "
+            "smc_in, sep_in and ext_out taps and the smu_axi_out AWVALID cycle count do not "
+            "move; region 0 reads back as written and as "
+            "cleared, and with it cleared a write and read at the same window address answer "
+            "SUCCESS, return the written word and each cross the crossbar's smc_out port and "
+            "smu_axi_out once",
         ),
     ],
     "smu_xbar_self_route_sep_test": [
