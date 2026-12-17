@@ -60,6 +60,16 @@ xref:smu.adoc#sep-integration[SEP Integration]
 |xref:smu.adoc#smu-axi-boundary-contract[AXI boundary contract]
 
 |[ ]
+|Reset the system-fabric side of `smu_axi_in` and `smu_axi_out` with `rst_primary_smc_clk_no`, or discard its outstanding transactions when that reset asserts
+|Fabric reset scheme reviewed; reset-in-flight test with no stale response after the release
+|xref:smu.adoc#smu-axi-boundary-contract[AXI boundary contract]
+
+|[ ]
+|Send nothing to the SEP aperture while the SEP is in reset
+|Boot and debug flows reviewed for traffic to the SEP aperture before the SEP reset releases
+|xref:smu.adoc#smu-axi-boundary-contract[AXI boundary contract]
+
+|[ ]
 |Replace the default SEC_DIS token digest with one that is not all zeros or all ones, the digest of the adopter's own HSM-held token
 |Product configuration elaborates with `SEP_SEC_DISABLE_TOKEN_INSECURE_OK` at 0; gate-level simulation of the post-layout netlist: a match with the product token
 |xref:smu-sep.adoc#sep-sec-dis-token-digest[SEC_DIS Token Digest]
@@ -123,6 +133,16 @@ ifdef::backend-pdf[]
 |[ ]
 |Carry NS and the source ID from `smu_axi_out` into the system fabric's security attribute and downstream filters
 |Fabric mapping reviewed; any override or dropped attribute recorded as a security decision
+|<<smu-axi-boundary-contract,AXI boundary contract>>
+
+|[ ]
+|Reset the system-fabric side of `smu_axi_in` and `smu_axi_out` with `rst_primary_smc_clk_no`, or discard its outstanding transactions when that reset asserts
+|Fabric reset scheme reviewed; reset-in-flight test with no stale response after the release
+|<<smu-axi-boundary-contract,AXI boundary contract>>
+
+|[ ]
+|Send nothing to the SEP aperture while the SEP is in reset
+|Boot and debug flows reviewed for traffic to the SEP aperture before the SEP reset releases
 |<<smu-axi-boundary-contract,AXI boundary contract>>
 
 |[ ]

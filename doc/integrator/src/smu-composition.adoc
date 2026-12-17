@@ -227,6 +227,46 @@ both per path, including the SEP rule that NS is the inverse of address bit 55.
 Overriding or dropping either attribute is a security decision of the
 integrator and must be recorded.
 
+Reset::
+Reset the system-fabric logic that drives `smu_axi_in` and receives
+`smu_axi_out` with `rst_primary_smc_clk_no`, or make it discard every
+transaction outstanding on the two ports whenever that reset asserts. A primary
+reset discards every transaction inside the SMU without a response, and a
+response to a request issued before it must not reach `smu_axi_out` after the
+release. `smu_axi_in` enters the SMU through a one-cycle register slice on all
+five channels.
+
+Outstanding requests::
+The SMU keeps the AXI order of each ID and accepts at least the outstanding
+requests that the TRM lists; beyond them `smu_axi_in` can stall for every ID. A
+request that waits holds back every later request on its channel, whatever its
+address.
+
+Requests to the SEP::
+Send no request to the SEP aperture while the SEP is in reset; see
+ifdef::backend-html5[]
+xref:smu-sep.adoc#sep-integration[SEP Integration].
+endif::backend-html5[]
+ifdef::backend-pdf[]
+<<sep-integration,SEP Integration>>.
+endif::backend-pdf[]
+Recover a path that such a request has blocked only with a primary reset.
+
+Error responses::
+Every beat of a crossbar `DECERR` response carries `DECERR`, and every read
+beat carries the data `0xBADCAB1E` in each 32-bit half.
+
+ifdef::backend-html5[]
+The limits, the ordering rules and the behaviour during a SEP reset are in
+xref:ocah-docs:smu:index.adoc#smu-axi-crossbar-ordering[Ordering and Outstanding Requests]
+and
+xref:ocah-docs:smu:index.adoc#smu-axi-crossbar-sep-reset[Requests While the SEP Is in Reset].
+endif::backend-html5[]
+ifdef::backend-pdf[]
+The limits, the ordering rules and the behaviour during a SEP reset are in the
+SMU AXI Crossbar section of the Technical Reference Manual.
+endif::backend-pdf[]
+
 [[smu-firmware-programming-order]]
 === Firmware programming order
 
