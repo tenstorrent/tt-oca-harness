@@ -776,12 +776,12 @@ module km_mailbox #(
   // An accepted AW waits for its W on the FIFO path or on the register path, never on both.
   `OCAH_OT_ASSERT_NEVER(SepAwPendingOnePath_A, sep_fifo_aw_pending_q && sep_reg_aw_pending_q,
                         clk_i, !cold_rst_ni)
-  `OCAH_OT_ASSERT_NEVER(KmAwPendingOnePath_A, km_fifo_aw_pending_q && km_reg_aw_pending_q,
-                        clk_i, !cold_rst_ni || !warm_rst_ni)
+  `OCAH_OT_ASSERT_NEVER(KmAwPendingOnePath_A, km_fifo_aw_pending_q && km_reg_aw_pending_q, clk_i,
+                        !cold_rst_ni || !warm_rst_ni)
 
   // A W goes to one path: no FIFO W handshake while the W mux selects the register block.
   `OCAH_OT_ASSERT_NEVER(SepWOnePath_A, sep_w_to_reg && sep_fifo_w_handshake, clk_i, !cold_rst_ni)
-  `OCAH_OT_ASSERT_NEVER(KmWOnePath_A, km_w_to_reg && km_fifo_w_handshake,
-                        clk_i, !cold_rst_ni || !warm_rst_ni)
+  `OCAH_OT_ASSERT_NEVER(KmWOnePath_A, km_w_to_reg && km_fifo_w_handshake, clk_i,
+                        !cold_rst_ni || !warm_rst_ni)
 
 endmodule : km_mailbox
