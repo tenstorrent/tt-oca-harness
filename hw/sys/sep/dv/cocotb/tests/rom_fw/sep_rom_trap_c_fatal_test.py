@@ -41,7 +41,12 @@ from env import sep_rv32_asm as asm
 from env.sep_smc_mem import SMC_SCRATCH11_ADDR, SMC_SRAM_BASE
 from rom_fw.sep_rom_gate_ledger_base import STATUS_TRAP_ERROR
 from rom_fw.sep_rom_status_ring_model import INFO_OVERFLOW, WARNING_OVERFLOW
-from rom_fw.sep_rom_trap_fatal_base import CAUSE_STORE_ACCESS, sep_rom_trap_fatal_base, split
+from rom_fw.sep_rom_trap_fatal_base import (
+    CAUSE_STORE_ACCESS,
+    hex32,
+    lui_offset,
+    sep_rom_trap_fatal_base,
+)
 
 # The Boot ROM base (tbl:pmp_regions).
 TARGET = 0x1004_0000
@@ -54,16 +59,12 @@ FILL = 0x5E5E_0000
 INFO_RESERVE = 3
 
 
-def _hex(v: int | None) -> str:
-    return "none" if v is None else f"0x{v:08x}"
-
-
 @pyuvm.test()
 class sep_rom_trap_c_fatal_test(sep_rom_trap_fatal_base):
     cause = CAUSE_STORE_ACCESS
 
     def edits(self) -> dict[int, int]:
-        hi, lo = split(TARGET)
+        hi, lo = lui_offset(TARGET)
         return {self.site(): asm.lui(asm.T0, hi), self.trap_pc(): asm.sw(asm.ZERO, asm.T0, lo)}
 
     def trap_pc(self) -> int:
@@ -120,14 +121,14 @@ class sep_rom_trap_c_fatal_test(sep_rom_trap_fatal_base):
         chk.ok(
             "TRAP-RING",
             0 <= slot < RING_ENTRIES and entries[slot] == STATUS_TRAP_ERROR and fresh and untouched,
-            want=_hex(STATUS_TRAP_ERROR),
+            want=hex32(STATUS_TRAP_ERROR),
             head=head,
-            last_entry=_hex(entries[slot]) if 0 <= slot < RING_ENTRIES else "none",
-            slot_at_trap=_hex(at_trap[slot]) if at_trap and 0 <= slot < RING_ENTRIES else "none",
+            last_entry=hex32(entries[slot]) if 0 <= slot < RING_ENTRIES else "none",
+            slot_at_trap=hex32(at_trap[slot]) if at_trap and 0 <= slot < RING_ENTRIES else "none",
             head_at_trap=self.ring_at_trap[0] if self.ring_at_trap else -1,
             slots_past_head_untouched=untouched,
         )
         chk.obs(
             "RING-BEFORE-TRAP",
-            last=_hex(entries[slot - 1]) if 1 <= slot < RING_ENTRIES else "none",
+            last=hex32(entries[slot - 1]) if 1 <= slot < RING_ENTRIES else "none",
         )

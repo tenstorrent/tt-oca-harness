@@ -27,10 +27,13 @@ fetch also exercises.
 
 from __future__ import annotations
 
+from pathlib import Path
+
+import cocotb
 import pyuvm
 from env import sep_rv32_asm as asm
 from rom_fw.sep_rom_gate_ledger_base import CAUSE_INSN_ACCESS
-from rom_fw.sep_rom_trap_fatal_base import sep_rom_trap_fatal_base, split
+from rom_fw.sep_rom_trap_fatal_base import lui_offset, sep_rom_trap_fatal_base
 
 # The ICCM base (tbl:pmp_regions).
 TARGET = 0xC000_0000
@@ -42,10 +45,10 @@ CLEAR_BUILD_DIR = "build_clear"
 @pyuvm.test()
 class sep_rom_pmp_fetch_iccm_test(sep_rom_trap_fatal_base):
     cause = CAUSE_INSN_ACCESS
-    max_run_cycles = 8_000_000
+    max_run_cycles = 6_000_000
 
     def edits(self) -> dict[int, int]:
-        hi, lo = split(TARGET)
+        hi, lo = lui_offset(TARGET)
         return {self.site(): asm.lui(asm.T0, hi), self.site() + 4: asm.jalr(asm.ZERO, asm.T0, lo)}
 
     def trap_pc(self) -> int:
@@ -58,13 +61,14 @@ class sep_rom_pmp_fetch_iccm_test(sep_rom_trap_fatal_base):
         super().grade(obs, chk)
         t_stim = min((t for t in self.edit_times(obs).values() if t is not None), default=None)
         t_done = next((t for t, w in obs.status if w & 0x00FF_FFFF == ICCM_CLEAR_DONE_ID), None)
+        image_dir = Path(cocotb.plusargs.get("sep_boot_rom_image", "")).parent.name
         chk.ok(
             "MEM-CLEAR-BUILD",
-            self.image_dir() == CLEAR_BUILD_DIR
+            image_dir == CLEAR_BUILD_DIR
             and t_done is not None
             and t_stim is not None
             and t_done < t_stim,
-            image_dir=self.image_dir(),
+            image_dir=image_dir,
             iccm_clear_done_ps=t_done if t_done is not None else -1,
             stimulus_ps=t_stim if t_stim is not None else -1,
         )

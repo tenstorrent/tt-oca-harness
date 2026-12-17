@@ -71,18 +71,15 @@
 extern const char g_rom_version[];
 extern const char g_rom_sha256_str[];
 
-// mscratch value from the runtime-init check on. Every CPU reset clears mscratch and nothing else
-// in the ROM writes it, so the trap handler tells a trap before .data and .bss exist without DCCM.
+// mscratch from the runtime-init check on; a CPU reset clears it. The trap handler reads it to
+// tell, without DCCM, whether .data and .bss exist, so no other ROM code may write mscratch.
 #define ROM_TRAP_RUNTIME_READY 0x52554E31u
 
 // Set when a trap starts its ring offer, so a trap inside the offer does not start another.
 static volatile uint32_t g_trap_ring_offered;
 
-// C trap handler called from vector.S trap_vector (SEP-ROM-CPU-070). The ERROR status
-// SEP_MSG_GENERAL_EXCEPTION goes to cold_scratch[1] first, then the CSR report and the FAIL
-// verdict; after the runtime init the status is also offered once to the status ring. The status
-// is then written to cold_scratch[1] again, so it is the last status word, and the handler parks
-// in wfi.
+// C trap handler called from vector.S trap_vector (SEP-ROM-CPU-070). It leaves the ERROR status
+// SEP_MSG_GENERAL_EXCEPTION on cold_scratch[1] and the FAIL verdict on cold_scratch[0], and parks.
 __attribute__((noreturn)) void trap_handler_c(uint32_t mcause, uint32_t mepc, uint32_t mtval,
                                               uint32_t mstatus) {
     const uint32_t trap_status = STATUS_ENCODE(STATUS_TYPE_ERROR, SEP_MSG_GENERAL_EXCEPTION);

@@ -23,7 +23,7 @@ from __future__ import annotations
 
 import pyuvm
 from env import sep_rv32_asm as asm
-from rom_fw.sep_rom_trap_fatal_base import CAUSE_LOAD_ACCESS, sep_rom_trap_fatal_base, split
+from rom_fw.sep_rom_trap_fatal_base import CAUSE_LOAD_ACCESS, lui_offset, sep_rom_trap_fatal_base
 
 # The first word of the SEP SRAM alias window, [0xD000_0000, 0xD004_0000).
 TARGET = 0xD000_0000
@@ -34,7 +34,7 @@ class sep_rom_pmp_unmatched_load_test(sep_rom_trap_fatal_base):
     cause = CAUSE_LOAD_ACCESS
 
     def edits(self) -> dict[int, int]:
-        hi, lo = split(TARGET)
+        hi, lo = lui_offset(TARGET)
         return {self.site(): asm.lui(asm.T0, hi), self.trap_pc(): asm.lw(asm.T0, asm.T0, lo)}
 
     def trap_pc(self) -> int:

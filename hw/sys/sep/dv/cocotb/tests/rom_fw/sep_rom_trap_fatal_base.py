@@ -38,8 +38,10 @@ runs in machine mode with `MIE` clear (SEP-ROM-PMP-020, SEP-ROM-CPU-050).
 * CHK-TRAP-WFI: a `wfi` retires after the store of the FAIL verdict.
 * CHK-TRAP-HALTED: from one observer store lag after that `wfi` to 20,000 clk_i cycles plus two
   store lags after it, cold_scratch[0], cold_scratch[1] and the console do not change and the
-  retired PCs span at most 64 bytes; the line fails when the run ends before the window does.
-* CHK-TRAP-NO-MRET: no mret retires after the trap.
+  retired PCs span at most 64 bytes; the line fails when the run ends before the window does or
+  the kept record is truncated.
+* CHK-TRAP-NO-MRET: no mret retires after the trap; the line fails when the kept record is
+  truncated.
 * CHK-TRAP-RETIRE-SET: every retirement after the trap lies in trap_vector, trap_handler_c, or a
   copy of simputs, simputshex32, get_bl0_state, rom_test_fail, status_ring_buffer_insert or of
   a function they call, placed by the loaded image's symbols.
@@ -63,7 +65,6 @@ the trap's ring entry.
 from __future__ import annotations
 
 import re
-from pathlib import Path
 
 import cocotb
 from env.sep_chk_log import SepChkLog
@@ -111,11 +112,11 @@ TRAP_HELPERS = (
 _CSR_LINE = re.compile(r"^(mv|ms)=0x([0-9a-f]{8})$")
 
 
-def _hex(v: int | None) -> str:
+def hex32(v: int | None) -> str:
     return "none" if v is None else f"0x{v:08x}"
 
 
-def split(addr: int) -> tuple[int, int]:
+def lui_offset(addr: int) -> tuple[int, int]:
     """(lui immediate, signed 12-bit offset) whose sum is addr."""
     hi = ((addr + 0x800) >> 12) & 0xFFFFF
     lo = (addr - (hi << 12)) & 0xFFF
@@ -238,9 +239,6 @@ class sep_rom_trap_fatal_base(sep_rom_gate_ledger_base):
 
     # -- grading ---------------------------------------------------------------
 
-    def image_dir(self) -> str:
-        return Path(cocotb.plusargs.get("sep_boot_rom_image", "")).parent.name
-
     def edit_times(self, obs: TrapObserver) -> dict[int, int | None]:
         """Time each edited instruction first retired, or trapped, as its replacement."""
         times = {}
@@ -259,8 +257,8 @@ class sep_rom_trap_fatal_base(sep_rom_gate_ledger_base):
         chk.ctrl(
             "TRAP-VECTOR-INSTALLED",
             bool(mtvec) and mtvec[-1].csr_value == tv,
-            last_mtvec=_hex(mtvec[-1].csr_value) if mtvec else "none",
-            trap_vector=_hex(tv),
+            last_mtvec=hex32(mtvec[-1].csr_value) if mtvec else "none",
+            trap_vector=hex32(tv),
         )
         self.grade_took_effect(obs, chk)
         self.grade_trap(obs, chk, cause=self.cause, pc=self.trap_pc())
@@ -268,14 +266,14 @@ class sep_rom_trap_fatal_base(sep_rom_gate_ledger_base):
         self.grade_halt_window(obs, chk)
         self.grade_retire_set(obs, chk)
         before = [w for t, w in obs.status if t_trap is not None and t < t_trap]
-        chk.obs("STATUS-BEFORE-TRAP", last=_hex(before[-1] if before else None))
+        chk.obs("STATUS-BEFORE-TRAP", last=hex32(before[-1] if before else None))
         fail = next(
             (t for t, v in obs.verdict if t_trap is not None and t > t_trap and v == VERDICT_FAIL),
             None,
         )
         chk.obs(
             "STATUS-AFTER-VERDICT",
-            words=[_hex(w) for t, w in obs.status if fail is not None and t > fail],
+            words=[hex32(w) for t, w in obs.status if fail is not None and t > fail],
         )
 
     def grade_took_effect(self, obs: TrapObserver, chk) -> None:
@@ -294,8 +292,8 @@ class sep_rom_trap_fatal_base(sep_rom_gate_ledger_base):
             and all(t is not None and t > t_line for t in times.values())
             and (release_t is None or all(t < release_t for t in times.values() if t)),
             after_line_ps=t_line if t_line is not None else -1,
-            edits={_hex(pc): _hex(word) for pc, word in self.edits().items()},
-            retired_ps={_hex(pc): t if t is not None else -1 for pc, t in times.items()},
+            edits={hex32(pc): hex32(word) for pc, word in self.edits().items()},
+            retired_ps={hex32(pc): t if t is not None else -1 for pc, t in times.items()},
             first_pmp_write_after_prestart_ps=release_t if release_t is not None else -1,
         )
 
@@ -315,26 +313,25 @@ class sep_rom_trap_fatal_base(sep_rom_gate_ledger_base):
             and ms is not None
             and ms & MSTATUS_MPP == MSTATUS_MPP
             and not ms & MSTATUS_MPIE,
-            mv=_hex(mv),
-            mv_allowed=["0x00000000", _hex(self.fault_addr())],
-            ms=_hex(ms),
+            mv=hex32(mv),
+            mv_allowed=["0x00000000", hex32(self.fault_addr())],
+            ms=hex32(ms),
             mpp=(ms & MSTATUS_MPP) >> 11 if ms is not None else -1,
             mpie=(ms & MSTATUS_MPIE) >> 7 if ms is not None else -1,
         )
-        chk.obs("TRAP-TVAL", trace_tval=_hex(obs.tval), mv=_hex(mv))
+        chk.obs("TRAP-TVAL", trace_tval=hex32(obs.tval), mv=hex32(mv))
 
     def grade_halt_window(self, obs: TrapObserver, chk) -> None:
         park, store = obs.park, obs.verdict_store
         chk.ok(
             "TRAP-WFI",
             park is not None,
-            verdict_store_pc=_hex(store.pc if store else None),
+            verdict_store_pc=hex32(store.pc if store else None),
             verdict_store_ps=store.t_ps if store else -1,
-            wfi_pc=_hex(park.pc if park else None),
+            wfi_pc=hex32(park.pc if park else None),
             wfi_ps=park.t_ps if park else -1,
         )
-        first = obs.first
-        clk_ps = (first[-1].t_ps - first[0].t_ps) // (first[-1].cycle - first[0].cycle)
+        clk_ps = int(round(self.cfg.sys_clk_period_ns * 1000))
         lag = STORE_LAG_MAX_CYCLES
         lo = park.cycle + lag if park else None
         hi = park.cycle + HALT_CYCLES + 2 * lag if park else None
@@ -350,17 +347,19 @@ class sep_rom_trap_fatal_base(sep_rom_gate_ledger_base):
             "TRAP-HALTED",
             park is not None
             and obs.cycle >= hi
+            and not obs.truncated
             and span <= HALT_PC_SPAN
             and not moved(obs.status)
             and not moved(obs.verdict)
             and not moved(obs.console),
             window_cycles=f"{lo}..{hi}" if park else "none",
             observed_to_cycle=obs.cycle,
+            truncated=obs.truncated,
             retired_in_window=len(pcs),
             pc_span=span,
-            pcs=[_hex(p) for p in sorted(set(pcs))[:8]],
-            status_changes=[_hex(w) for w in moved(obs.status)],
-            verdict_changes=[_hex(w) for w in moved(obs.verdict)],
+            pcs=[hex32(p) for p in sorted(set(pcs))[:8]],
+            status_changes=[hex32(w) for w in moved(obs.status)],
+            verdict_changes=[hex32(w) for w in moved(obs.verdict)],
             console=moved(obs.console)[:4],
         )
 
@@ -369,8 +368,9 @@ class sep_rom_trap_fatal_base(sep_rom_gate_ledger_base):
         mret = [r for r in after if r.insn == INSN_MRET and not (r.exc or r.interrupt)]
         chk.ok(
             "TRAP-NO-MRET",
-            bool(obs.after_trap) and not mret,
-            mret_pcs=[_hex(r.pc) for r in mret[:4]],
+            bool(obs.after_trap) and not mret and not obs.truncated,
+            mret_pcs=[hex32(r.pc) for r in mret[:4]],
+            truncated=obs.truncated,
         )
         spans = function_spans(self.img, TRAP_PATH, callees=False)
         spans |= function_spans(self.img, TRAP_HELPERS, callees=True)
@@ -381,13 +381,13 @@ class sep_rom_trap_fatal_base(sep_rom_gate_ledger_base):
             retired_after_trap=len(after),
             truncated=obs.truncated,
             functions=sorted({self.img.owner(lo) for lo, _ in spans}),
-            outside=[f"{_hex(r.pc)}:{self.img.owner(r.pc)}" for r in outside[:4]],
+            outside=[f"{hex32(r.pc)}:{self.img.owner(r.pc)}" for r in outside[:4]],
         )
         entry = after[0].pc if after else None
         chk.ok(
             "TRAP-VECTOR-ENTRY",
             entry == self.img.syms["trap_vector"],
-            first_after_trap=_hex(entry),
-            trap_vector=_hex(self.img.syms["trap_vector"]),
-            trap_vector_early=_hex(self.img.syms.get("trap_vector_early")),
+            first_after_trap=hex32(entry),
+            trap_vector=hex32(self.img.syms["trap_vector"]),
+            trap_vector_early=hex32(self.img.syms.get("trap_vector_early")),
         )

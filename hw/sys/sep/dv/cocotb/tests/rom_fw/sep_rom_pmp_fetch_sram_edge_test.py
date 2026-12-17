@@ -25,7 +25,7 @@ from __future__ import annotations
 import pyuvm
 from env import sep_rv32_asm as asm
 from rom_fw.sep_rom_gate_ledger_base import CAUSE_INSN_ACCESS
-from rom_fw.sep_rom_trap_fatal_base import sep_rom_trap_fatal_base, split
+from rom_fw.sep_rom_trap_fatal_base import lui_offset, sep_rom_trap_fatal_base
 
 # The last SEP SRAM word below the Boot ROM base (tbl:pmp_regions).
 TARGET = 0x1003_FFFC
@@ -36,7 +36,7 @@ class sep_rom_pmp_fetch_sram_edge_test(sep_rom_trap_fatal_base):
     cause = CAUSE_INSN_ACCESS
 
     def edits(self) -> dict[int, int]:
-        hi, lo = split(TARGET)
+        hi, lo = lui_offset(TARGET)
         return {self.site(): asm.lui(asm.T0, hi), self.site() + 4: asm.jalr(asm.ZERO, asm.T0, lo)}
 
     def trap_pc(self) -> int:
