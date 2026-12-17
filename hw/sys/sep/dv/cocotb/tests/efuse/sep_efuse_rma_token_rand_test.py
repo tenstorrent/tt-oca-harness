@@ -31,7 +31,13 @@ clears the sticky fault bits and the interrupt, and the detector re-arms after
 it (CHK-FAULT-RESET). At RMA_CHIP_1 a JTAG read of TOKEN_MATCH_FAULT equals the
 AXI read (CHK-JTAG-FAULT). Last, after a second cold-reset re-sense shows the
 SIP fault bit and the interrupt at 0 (CTRL-DISAGREE-PRE), a two-instance
-disagreement sets both (CHK-DISAGREE).
+disagreement sets both (CHK-DISAGREE). Then each comparator in turn gets a
+cold-reset re-sense and a finished compare with the inject off, which leaves its
+fault bit and the interrupt at 0 (CTRL-COLLAPSE-ALL-PRE), and all three of its
+copies collapse with no new go: RMA_SIP and SEC_DISABLE at the rail level the
+seed draws, RMA_CHIPLET at the other level. The copies still agree, so only the
+collapsed-pair detector can raise the fault: each collapse gives 6'b111111,
+exactly its own fault bit and the interrupt (CHK-COLLAPSE-ALL).
 
 Between the SIP and the CHIPLET walk, with LC_STATE at RMA_SIP, one zero bit of
 a spare field with no write lock in the image is programmed through
@@ -106,6 +112,8 @@ from seq_lib.sep_efuse_rma_token_seq import (
     FAULT_SEC_DISABLE,
     IRQ_TOKEN_MATCH_FAULT,
     TOKEN_CMP_INJECT_COLLAPSE,
+    TOKEN_CMP_INJECT_COLLAPSE_ALL_HIGH,
+    TOKEN_CMP_INJECT_COLLAPSE_ALL_LOW,
     TOKEN_CMP_INJECT_COMMON,
     TOKEN_CMP_INJECT_COMMON_MATCH,
     TOKEN_CMP_INJECT_DISAGREE,
@@ -178,13 +186,13 @@ class sep_efuse_rma_token_rand_test(sep_base_test):
     _spare_landed: tuple[int, int] | None = None
 
     async def _check_lc(self, image: SepEfuseImage, raw: int, tag: str) -> None:
-        # The image pins SEC_DISABLE clear and no SEC_DIS token is presented, so
+        # The image pins SEC_DISABLE clear and only wrong SEC_DIS tokens are presented, so
         # the value is known ahead of the read. Feeding the probe into the golden
         # would let a spuriously asserted security-disable move the expectation
         # with it instead of failing.
         sec_dis = int(cocotb.top.lcc_security_disable_probe_o.value) & 0x1
         assert sec_dis == 0, (
-            f"SEC_DIS asserted ({sec_dis}) but this test presents no token; the "
+            f"SEC_DIS asserted ({sec_dis}) but this test presents no legal token; the "
             "FEAT_CTRL golden below would follow the DUT rather than grade it"
         )
         seq = sep_lcc_stitch_check_seq(image, sec_dis=0)
@@ -677,6 +685,106 @@ class sep_efuse_rma_token_rand_test(sep_base_test):
             irq,
         )
 
+    async def _collapse_all_from_reset(self, cfg: SepRmaTokenCfg) -> None:
+        """A collapse of all three copies raises the fault with no disagreement.
+
+        The three copies agree, so only the collapsed-pair detector can raise the
+        fault. Each comparator gets its own cold-reset re-sense, so its fault
+        bit and the interrupt start at 0. RMA_SIP and SEC_DISABLE collapse at
+        the rail level the seed draws and RMA_CHIPLET at the other level. Each
+        collapse is forced on a finished compare with no new go, so the
+        comparison is valid when the rails collapse
+        (``token_processing.adoc:132-133``): the legal token for the RMA
+        channels, a wrong token for SEC_DISABLE, which must stay clear. Both
+        rails at 1 already read as the error code, so the fault bit, not the
+        code, separates a detector that fires.
+        """
+        all_three = FAULT_RMA_SIP | FAULT_RMA_CHIPLET | FAULT_SEC_DISABLE
+        high = cfg.collapse_all_sip_high
+        legs = (
+            (
+                "RMA_SIP",
+                TOKEN_RMA_SIP,
+                TOKEN_CMP_SEL_SIP,
+                cfg.sip_token,
+                TOKEN_MATCH,
+                high,
+                FAULT_RMA_SIP,
+            ),
+            (
+                "RMA_CHIPLET",
+                TOKEN_RMA_CHIPLET,
+                TOKEN_CMP_SEL_CHIPLET,
+                cfg.chiplet_token,
+                TOKEN_MATCH,
+                not high,
+                FAULT_RMA_CHIPLET,
+            ),
+            (
+                "SEC_DISABLE",
+                TOKEN_SEC_DISABLE,
+                TOKEN_CMP_SEL_SEC,
+                1,
+                TOKEN_MISMATCH,
+                high,
+                FAULT_SEC_DISABLE,
+            ),
+        )
+        for name, kind, sel, token, pre_want, rails_high, want in legs:
+            mode = (
+                TOKEN_CMP_INJECT_COLLAPSE_ALL_HIGH
+                if rails_high
+                else TOKEN_CMP_INJECT_COLLAPSE_ALL_LOW
+            )
+            level = 1 if rails_high else 0
+            await self._cold_resense(cfg)
+            pre = await self._present_kind(kind, token)
+            fault_pre = await self._rd_fault()
+            irq_pre = self._irq39()
+            if pre != pre_want or fault_pre != 0 or irq_pre != 0:
+                msg = (
+                    f"{name} after a cold-reset re-sense and a compare with the inject off: "
+                    f"code=0x{pre:02x} (want 0x{pre_want:02x}), "
+                    f"TOKEN_MATCH_FAULT=0x{fault_pre:08x} irq39={irq_pre} (want 0 and 0)"
+                )
+                self.logger.error("CTRL-COLLAPSE-ALL-PRE FAIL: %s", msg)
+                raise AssertionError(f"CTRL-COLLAPSE-ALL-PRE FAIL: {msg}")
+            self.logger.info(
+                "CTRL-COLLAPSE-ALL-PRE PASS: %s compare finished at 0x%02x with the inject "
+                "off, TOKEN_MATCH_FAULT=0x%08x irq39=%d before the collapse",
+                name,
+                pre,
+                fault_pre,
+                irq_pre,
+            )
+            await self._set_inject(mode, sel)
+            status = SepRmaTokenStatusSeq(kind)
+            await self.start_seq(status)
+            code = status.match_code
+            fault = await self._rd_fault()
+            irq = self._irq39()
+            await self._set_inject(TOKEN_CMP_INJECT_OFF)
+            if code != TOKEN_ERROR or (fault & all_three) != want or irq != 1:
+                msg = (
+                    f"{name} compare finished at 0x{pre:02x}, then all three copies collapsed "
+                    f"to {level}{level} with no new go -> code=0x{code:02x} "
+                    f"(want 0x{TOKEN_ERROR:02x}), FAULT=0x{fault:08x} (want 0x{want:08x} of "
+                    f"0x{all_three:08x}), irq39={irq} (want 1)"
+                )
+                self.logger.error("CHK-COLLAPSE-ALL FAIL: %s", msg)
+                raise AssertionError(f"CHK-COLLAPSE-ALL FAIL: {msg}")
+            self.logger.info(
+                "CHK-COLLAPSE-ALL PASS: %s compare finished at 0x%02x, then all three copies "
+                "collapsed to %d%d with no new go -> code=0x%02x FAULT=0x%08x irq39=%d",
+                name,
+                pre,
+                level,
+                level,
+                code,
+                fault,
+                irq,
+            )
+
     async def _fault_clears_on_reset(self, cfg: SepRmaTokenCfg) -> None:
         """The sticky fault bits clear on cold reset.
 
@@ -1004,3 +1112,4 @@ class sep_efuse_rma_token_rand_test(sep_base_test):
         await self._fault_clears_on_reset(cfg)
         await self._disagree_from_reset(cfg)
         await self._hash_cut(cfg)
+        await self._collapse_all_from_reset(cfg)
