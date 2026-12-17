@@ -1,0 +1,462 @@
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
+"""Secure DMA start with no bytes left, for every opcode.
+
+DIRECTED. The leaf programs the secure DMA over the CPU-LSU splice (no CPU) and
+keeps every buffer in SEP SRAM. Each leg runs a complete transfer or its first
+chunk, then makes a later-chunk start (GO=1, INITIAL_TRANSFER=0) once the bytes
+already moved reach TOTAL_DATA_SIZE:
+
+* C-DONE: GO alone after DONE of a two-chunk transfer.
+* C-EQ: after chunk 1, TOTAL_DATA_SIZE is written to the bytes moved, then GO
+  alone.
+* C-BELOW: like C-EQ, with TOTAL_DATA_SIZE 4 bytes below the bytes moved.
+
+``hw/sys/sep/doc/dma.adoc``, ``[[sep-dma-no-bytes-left]]``: whatever the
+OPCODE, such a start ends in ERROR_CODE.SIZE_ERROR without a read of the source
+or a write of the destination; a hashing opcode passes no data to the SHA
+engine, and STATUS.SHA2_DIGEST_VALID and the digest keep their values. With
+HARDWARE_HANDSHAKE_ENABLE set, the error comes when the first trigger arrives.
+
+Legs, in this order: zero fill at width 4, C-DONE; copy at widths 4, 2 and 1,
+each C-DONE, C-EQ and C-BELOW; copy at width 4, C-EQ, with a fixed destination
+and with a wrapping destination; copy at width 4, C-DONE, with
+HARDWARE_HANDSHAKE_ENABLE=1 at the later start and the SPI trigger held high
+(SPI CONTROL.TX_WATERMARK 1 with an empty TX FIFO, ``hw/sys/sep/doc/spi.adoc``,
+DMA Trigger); SHA-256, SHA-384 and SHA-512 at width 4, each C-DONE and C-EQ.
+
+A later start that has neither ended (BUSY=0) nor raised ERROR ``END_BOUND``
+clocks after its GO write is logged ``hung=1`` and fails its check; the leaf
+then writes CONTROL.ABORT, reads STATUS until ABORTED, and runs a recovery
+transfer of the same opcode with INITIAL_TRANSFER=1 so the later legs start
+from an idle engine.
+
+Probes: register and SRAM frontdoor over ``s_axi``; ``dma_axi_req_probe_o`` and
+``dma_status_probe_o`` through ``env/sep_dma_tap.py`` (AR and AW address,
+AxLEN, AxSIZE, and WSTRB of each write); ``spi_lsio_trigger_probe_o``. WDATA is
+not on the probe, so the leaf writes sentinel words around each destination
+and reads them back. No inject.
+
+Checkers (log shape ``CHK-<ID> PASS|FAIL seed=<n> leg=<leg> ...``; every leg is
+graded, and the leaf fails at the end when one or more checks fail). Each
+requires, for the later start: STATUS.ERROR=1, STATUS.DONE=0, ERROR_CODE equal
+to SIZE_ERROR alone, no AR and no AW on the tap from the GO write to the end of
+the window (``TAIL`` clocks after the ERROR read), and the destination with its
+guard words equal to their image before the GO.
+  CHK-DMA-NBL-COPY  the copy legs.
+  CHK-DMA-NBL-HASH  the SHA-2 legs; also SHA2_DIGEST_VALID and every used
+                    SHA2_DIGEST word equal to their values before the GO.
+  CHK-DMA-NBL-HS    the handshake leg; also the trigger reads 1 at the GO write.
+  CHK-DMA-NBL-ZERO  the zero-fill leg.
+
+Controls (``CTRL ... PASS``, else ``CTRL-MISSING``, which fails the leaf): the
+transfer before the later start ends as programmed (DONE with every write and
+the expected image, or CHUNK_DONE after chunk 1 with its writes; a C-DONE hash
+also with the ``hashlib`` digest and SHA2_DIGEST_VALID=1), TOTAL_DATA_SIZE reads
+back the value written, and STATUS reads BUSY=0 before the GO.
+
+Run mode: no_cpu, target ``lsu_stub_all_live``, ``+skip_fuse_sense``; Verilator
+and VCS. The stimulus does not depend on the seed.
+"""
+
+from __future__ import annotations
+
+import hashlib
+from collections.abc import Callable
+from dataclasses import dataclass
+
+import cocotb
+import pyuvm
+from cocotb.triggers import ClockCycles
+from env.sep_bit_watch import SepBitWatch
+from env.sep_dma_tap import DmaTapEvents, SepDmaTap
+from env.sep_fcov_gate import close_graded_window
+from sep_base_test import sep_base_test
+from sep_reg_meta import SPI_CONTROLLER, sym
+from seq_lib.sep_dma_ops import (
+    _D,
+    CONTROL,
+    DST_ADDR_HI,
+    DST_ADDR_LO,
+    ERROR_CODE,
+    ERROR_CODE_MASK,
+    HANDSHAKE_INTR_ENABLE,
+    INTR_ENABLE,
+    OP_COPY,
+    OP_SHA256,
+    OP_SHA384,
+    OP_SHA512,
+    OP_ZERO,
+    SRC_ADDR_HI,
+    SRC_ADDR_LO,
+    TOTAL_DATA_SIZE,
+    DmaStatus,
+    SepDmaOps,
+    SepMemWords,
+    control_word,
+)
+from seq_lib.sep_spi_host_csr_seq import CONTROL as SPI_CONTROL
+
+TEST = "sep_dma_no_bytes_left_start_test"
+
+SRAM_BASE = sym("SEP_SRAM_MEM_BASE_ADDR")
+SRAM_SIZE = sym("SEP_SRAM_MEM_SIZE")
+SRAM_LIMIT = SRAM_BASE + SRAM_SIZE - 1
+ASID = 0x7
+# TRANSFER_WIDTH encoding -> bytes per beat.
+WIDTH = {0: 1, 1: 2, 2: 4}
+# OPCODE -> (name, hashlib constructor, digest words).
+HASHES = {
+    OP_SHA256: ("SHA256", hashlib.sha256, 8),
+    OP_SHA384: ("SHA384", hashlib.sha384, 12),
+    OP_SHA512: ("SHA512", hashlib.sha512, 16),
+}
+FIPS_MSG = b"abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq"
+
+SIZE_ERR = _D.field_mask("ERROR_CODE", "size_error")
+HS_RESET = _D.reset32("HANDSHAKE_INTR_ENABLE")
+HS_TRIGGER0 = 1 << _D.field_lsb("HANDSHAKE_INTR_ENABLE", "mask")
+SPI_TX_WM = SPI_CONTROLLER.field_mask("CONTROL", "tx_watermark")
+SPI_TX_WM_LSB = SPI_CONTROLLER.field_lsb("CONTROL", "tx_watermark")
+
+COPY_TOTAL = 16  # bytes of a copy or zero-fill leg, in two chunks
+HASH_TOTAL = 32  # bytes of a hash leg, in two chunks
+BELOW = 4  # C-BELOW: TOTAL_DATA_SIZE this many bytes below the bytes moved
+END_BOUND = 20_000  # clocks from the later GO write before a start counts as hung
+POLL = 400  # STATUS reads per bounded wait
+TRIGGER_BOUND = 200  # clocks for the SPI trigger to rise
+TAIL = 50  # clocks after the end before the tap window closes
+GUARD = 16  # sentinel bytes on each side of a destination
+SENT = 0xA5C3_5A3C  # sentinel word
+LEG_STRIDE = 0x200
+LEG_BASE = SRAM_BASE + 0x1000
+RECOVERY_BASE = SRAM_BASE + 0x8000
+
+
+@dataclass(frozen=True)
+class Leg:
+    name: str
+    opcode: int
+    width_enc: int
+    case: str  # C-DONE, C-EQ or C-BELOW
+    dst_inc: bool = True
+    dst_wrap: bool = False
+    hs: bool = False
+
+    @property
+    def is_hash(self) -> bool:
+        return self.opcode in HASHES
+
+    @property
+    def total(self) -> int:
+        return HASH_TOTAL if self.is_hash else COPY_TOTAL
+
+    @property
+    def check(self) -> str:
+        if self.hs:
+            return "CHK-DMA-NBL-HS"
+        if self.is_hash:
+            return "CHK-DMA-NBL-HASH"
+        return "CHK-DMA-NBL-ZERO" if self.opcode == OP_ZERO else "CHK-DMA-NBL-COPY"
+
+
+LEGS: tuple[Leg, ...] = (
+    Leg("ZERO-W4-C-DONE", OP_ZERO, 2, "C-DONE"),
+    *(
+        Leg(f"COPY-W{WIDTH[enc]}-{case}", OP_COPY, enc, case)
+        for enc in (2, 1, 0)
+        for case in ("C-DONE", "C-EQ", "C-BELOW")
+    ),
+    Leg("COPY-W4-C-EQ-FIXED", OP_COPY, 2, "C-EQ", dst_inc=False),
+    Leg("COPY-W4-C-EQ-WRAP", OP_COPY, 2, "C-EQ", dst_wrap=True),
+    Leg("COPY-W4-C-DONE-HS", OP_COPY, 2, "C-DONE", hs=True),
+    *(
+        Leg(f"{HASHES[op][0]}-W4-{case}", op, 2, case)
+        for op in (OP_SHA256, OP_SHA384, OP_SHA512)
+        for case in ("C-DONE", "C-EQ")
+    ),
+)
+CHECKS = ("CHK-DMA-NBL-COPY", "CHK-DMA-NBL-HASH", "CHK-DMA-NBL-HS", "CHK-DMA-NBL-ZERO")
+
+
+def src_bytes(n: int) -> bytes:
+    """Source pattern: byte k is 0x60 + k, no byte equal to a sentinel byte."""
+    return bytes((0x60 + k) & 0xFF for k in range(n))
+
+
+def to_words(raw: bytes) -> list[int]:
+    return [int.from_bytes(raw[i : i + 4], "little") for i in range(0, len(raw), 4)]
+
+
+def golden_digest(opcode: int, msg: bytes) -> list[int]:
+    """SHA2_DIGEST words of ``msg`` with DIGEST_SWAP=0 (big-endian read of each 4 bytes)."""
+    _, fn, n = HASHES[opcode]
+    d = fn(msg).digest()
+    return [int.from_bytes(d[4 * i : 4 * i + 4], "big") for i in range(n)]
+
+
+@pyuvm.test()
+class sep_dma_no_bytes_left_start_test(sep_base_test):
+    """Secure DMA later-chunk start with no bytes left: SIZE_ERROR, no beat, for every opcode."""
+
+    required_evidence = CHECKS
+
+    # ---- log helpers ------------------------------------------------------
+    def _check(self, chk: str, ok: bool, values: str) -> None:
+        """Grade one check; a FAIL is recorded and the leaf fails at the end."""
+        line = f"{chk} {'PASS' if ok else 'FAIL'} seed={self.seed} {values}"
+        if ok:
+            self.logger.info(line)
+        else:
+            self.logger.error(line)
+            self.failed.append(chk)
+        self.graded.append(chk)
+
+    def _ctrl(self, what: str, ok: bool, values: str) -> None:
+        if not ok:
+            line = f"CTRL-MISSING {what} seed={self.seed} {values}"
+            self.logger.error(line)
+            raise AssertionError(line)
+        self.logger.info("CTRL %s PASS seed=%d %s", what, self.seed, values)
+
+    @staticmethod
+    def _beats(ev: DmaTapEvents) -> str:
+        ar = [f"0x{b.addr or 0:08x}/len={b.len}/size={b.size}" for b in ev.ar]
+        aw = [f"0x{b.addr or 0:08x}/len={b.len}/size={b.size}" for b in ev.aw]
+        strb = [f"0x{b.strb or 0:02x}" for b in ev.w]
+        return f"ar=[{';'.join(ar)}] aw=[{';'.join(aw)}] wstrb=[{','.join(strb)}]"
+
+    # ---- DMA helpers ------------------------------------------------------
+    async def _wait(self, pred: Callable[[DmaStatus], bool], what: str) -> DmaStatus:
+        return await self.ops.poll_status(pred, POLL, what)
+
+    async def _ec(self) -> int:
+        return await self.ops.rd(ERROR_CODE) & ERROR_CODE_MASK
+
+    async def _idle(self) -> None:
+        await self.ops.wr(CONTROL, 0)
+        await self.ops.clean_state()
+        await self._wait(lambda s: not s.busy, "BUSY=0")
+
+    async def _wait_end(self, start_clk: int) -> tuple[DmaStatus, int]:
+        """STATUS at the end of a start (BUSY=0, ERROR or ABORTED), or at END_BOUND clocks."""
+        while True:
+            st = await self.ops.read_status()
+            if st.error or st.aborted or not st.busy:
+                return st, 0
+            if self.tap.clk - start_clk >= END_BOUND:
+                return st, 1
+
+    # ---- scenario ---------------------------------------------------------
+    async def run_scenario(self) -> None:
+        self.seed = self.random_seed()
+        self.failed: list[str] = []
+        self.graded: list[str] = []
+        self.logger.info(
+            "PLAN %s seed=%d legs=%s", TEST, self.seed, ",".join(leg.name for leg in LEGS)
+        )
+        await self.bring_up_no_cpu()
+        self.suppress_host_axi_transaction_info()
+        dut = cocotb.top
+        self.tap = SepDmaTap(dut).start()
+        self.trigger = SepBitWatch(dut.spi_lsio_trigger_probe_o, name="spi_lsio_trigger").start()
+        self.ops = SepDmaOps(self)
+        self.mem = SepMemWords(self)
+        try:
+            await self.ops.set_asid(ASID, ASID)
+            await self.ops.wr(SRC_ADDR_HI, 0)
+            await self.ops.wr(DST_ADDR_HI, 0)
+            await self.ops.wr(INTR_ENABLE, 0)
+            await self.ops.program_range(SRAM_BASE, SRAM_LIMIT, valid=True)
+            await self.ops.clean_state()
+            for i, leg in enumerate(LEGS):
+                await self._leg(leg, LEG_BASE + LEG_STRIDE * i)
+        finally:
+            close_graded_window(self.logger)
+            for w in (self.tap, self.trigger):
+                await w.stop()
+        if len(self.graded) != len(LEGS):
+            self._ctrl("graded-count", False, f"graded={len(self.graded)} expect={len(LEGS)}")
+        fails = sorted(set(self.failed))
+        line = f"RESULT {TEST} seed={self.seed} graded={len(self.graded)} failed={','.join(fails)}"
+        if fails:
+            self.logger.error(line)
+            raise AssertionError(line)
+        self.logger.info(line)
+
+    # ---- one leg ----------------------------------------------------------
+    async def _leg(self, leg: Leg, base: int) -> None:
+        ops = self.ops
+        w = WIDTH[leg.width_enc]
+        total = leg.total
+        chunk = total // 2
+        src = base
+        dst = base + LEG_STRIDE // 2
+        lo = dst - GUARD
+        nwords = (GUARD + total + GUARD) // 4
+        data = src_bytes(total + GUARD)
+        await self.mem.fill(src, to_words(data))
+        await self.mem.fill(lo, [SENT] * nwords)
+        await ops.program_transfer(
+            src=src,
+            dst=dst,
+            total=total,
+            chunk=chunk,
+            width_enc=leg.width_enc,
+            dst_inc=leg.dst_inc,
+            dst_wrap=leg.dst_wrap,
+        )
+
+        # Control: the transfer before the later start.
+        m = self.tap.mark()
+        await ops.go(opcode=leg.opcode, initial=1)
+        if leg.case == "C-DONE":
+            res = await ops.run_to_done(total, stop_on=lambda s: bool(s.error or s.aborted))
+            st = res.status
+            ec = await self._ec()
+            ev = self.tap.since(m)
+            img = await self.mem.read(lo, nwords)
+            body = bytes(total) if leg.opcode == OP_ZERO else data[:total]
+            exp = [SENT] * (GUARD // 4) + to_words(body) + [SENT] * (GUARD // 4)
+            ok = st.done and not st.error and ec == 0 and len(ev.aw) == total // w and img == exp
+            extra = ""
+            if leg.is_hash:
+                digest = await ops.read_digest(HASHES[leg.opcode][2])
+                gold = golden_digest(leg.opcode, data[:total])
+                ok = ok and bool(st.digest_valid) and digest == gold
+                extra = f" digest_ok={int(digest == gold)}"
+            self._ctrl(
+                f"{leg.name}.before",
+                ok,
+                f"{st.fmt()} error_code=0x{ec:x} writes={len(ev.aw)} expect={total // w} "
+                f"image_ok={int(img == exp)} go_writes={res.go_writes}{extra}",
+            )
+        else:
+            await self._wait(lambda s: bool(s.chunk_done or s.done or s.error), "CHUNK_DONE")
+            st = await self._wait(lambda s: not s.busy, "BUSY=0 after chunk 1")
+            ev = self.tap.since(m)
+            self._ctrl(
+                f"{leg.name}.chunk1",
+                bool(st.chunk_done) and not st.done and not st.error and len(ev.aw) == chunk // w,
+                f"{st.fmt()} writes={len(ev.aw)} expect={chunk // w}",
+            )
+            cut = chunk if leg.case == "C-EQ" else chunk - BELOW
+            await ops.wr(TOTAL_DATA_SIZE, cut)
+            total_rb = await ops.rd(TOTAL_DATA_SIZE)
+            self._ctrl(
+                f"{leg.name}.total",
+                total_rb == cut,
+                f"total_readback={total_rb} expect={cut} moved={chunk}",
+            )
+
+        spi_ctrl = None
+        if leg.hs:
+            spi_ctrl = await ops.rd(SPI_CONTROL)
+            await ops.wr(SPI_CONTROL, (spi_ctrl & ~SPI_TX_WM) | (1 << SPI_TX_WM_LSB))
+            await ops.wr(HANDSHAKE_INTR_ENABLE, HS_TRIGGER0)
+            try:
+                await self.trigger.wait_level(1, TRIGGER_BOUND)
+            except AssertionError:
+                self._ctrl(f"{leg.name}.trigger", False, f"no rise within {TRIGGER_BOUND} clocks")
+
+        await ops.clean_state()
+        pre = await ops.read_status()
+        self._ctrl(f"{leg.name}.idle", not pre.busy, pre.fmt())
+        n_digest = HASHES[leg.opcode][2] if leg.is_hash else 0
+        digest_before = await ops.read_digest(n_digest) if n_digest else []
+        img_before = await self.mem.read(lo, nwords)
+
+        # The later start: GO=1, INITIAL_TRANSFER=0, no other CONTROL field changed.
+        m = self.tap.mark()
+        start_clk = self.tap.clk
+        trig = self.trigger.level()
+        await ops.wr(CONTROL, control_word(opcode=leg.opcode, hs=int(leg.hs), initial=0, go=1))
+        st, hung = await self._wait_end(start_clk)
+        ec = await self._ec()
+        digest_after = await ops.read_digest(n_digest) if n_digest else []
+        await ClockCycles(cocotb.top.clk_i, TAIL)
+        ev = self.tap.since(m)
+
+        abort = ""
+        if hung:
+            abort = await self._abort_and_recover(leg)
+        img = await self.mem.read(lo, nwords)
+        src_lo = await ops.rd(SRC_ADDR_LO)
+        dst_lo = await ops.rd(DST_ADDR_LO)
+        changed = [f"0x{lo + 4 * i:08x}" for i, (a, b) in enumerate(zip(img_before, img)) if a != b]
+        ok = (
+            not hung
+            and bool(st.error)
+            and not st.done
+            and ec == SIZE_ERR
+            and not ev.ar
+            and not ev.aw
+            and not changed
+        )
+        digest = ""
+        if n_digest:
+            ok = ok and st.digest_valid == pre.digest_valid and digest_after == digest_before
+            digest = (
+                f" digest_valid_before={pre.digest_valid} digest_valid_after={st.digest_valid}"
+                f" digest_unchanged={int(digest_after == digest_before)}"
+            )
+        if leg.hs:
+            ok = ok and trig == 1
+        self._check(
+            leg.check,
+            ok,
+            f"leg={leg.name} opcode={leg.opcode} width={w} case={leg.case} "
+            f"dst_inc={int(leg.dst_inc)} dst_wrap={int(leg.dst_wrap)} hs={int(leg.hs)} "
+            f"trigger_at_go={trig} hung={hung} {st.fmt()} error_code=0x{ec:x} "
+            f"expect_error_code=0x{SIZE_ERR:x} {self._beats(ev)} words_changed={changed} "
+            f"src_addr_lo=0x{src_lo:08x} dst_addr_lo=0x{dst_lo:08x}{digest}{abort}",
+        )
+
+        if spi_ctrl is not None:
+            await ops.wr(HANDSHAKE_INTR_ENABLE, HS_RESET)
+            await ops.wr(SPI_CONTROL, spi_ctrl)
+        await self._idle()
+
+    # ---- hung start: ABORT and a recovery transfer ------------------------
+    async def _abort_and_recover(self, leg: Leg) -> str:
+        ops = self.ops
+        m = self.tap.mark()
+        await ops.abort()
+        try:
+            st = await self._wait(lambda s: bool(s.aborted), "ABORTED after ABORT")
+            aborted = 1
+        except AssertionError:
+            st = await ops.read_status()
+            aborted = 0
+        await ClockCycles(cocotb.top.clk_i, TAIL)
+        ev = self.tap.since(m)
+        out = f" abort: aborted={aborted} {st.fmt()} beats_after_abort={len(ev.ar) + len(ev.aw)}"
+        await ops.wr(CONTROL, 0)
+        await ops.clean_state()
+        try:
+            await self._wait(lambda s: not s.busy, "BUSY=0 after ABORT")
+        except AssertionError:
+            idle = await ops.read_status()
+            return out + f" recovered=0 reason=busy_after_abort {idle.fmt()}"
+
+        msg = FIPS_MSG if leg.is_hash else src_bytes(COPY_TOTAL)
+        size = len(msg)
+        rsrc = RECOVERY_BASE
+        rdst = RECOVERY_BASE + 0x100
+        await self.mem.fill(rsrc, to_words(msg))
+        await self.mem.fill(rdst, [SENT] * (size // 4))
+        await ops.program_transfer(src=rsrc, dst=rdst, total=size, chunk=size, width_enc=2)
+        await ops.go(opcode=leg.opcode, initial=1)
+        try:
+            res = await ops.run_to_done(size, stop_on=lambda s: bool(s.error or s.aborted))
+        except AssertionError as exc:
+            return out + f" recovered=0 reason=no_done ({exc})"
+        rst = res.status
+        ec = await self._ec()
+        copied = await self.mem.read(rdst, size // 4)
+        ok = rst.done and not rst.error and ec == 0 and copied == to_words(msg)
+        if leg.is_hash:
+            digest = await ops.read_digest(HASHES[leg.opcode][2])
+            ok = ok and bool(rst.digest_valid) and digest == golden_digest(leg.opcode, msg)
+        await ops.clean_state()
+        return out + f" recovered={int(ok)} recovery_{rst.fmt()} recovery_error_code=0x{ec:x}"

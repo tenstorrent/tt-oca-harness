@@ -43,7 +43,7 @@ page below it, so the page sum carries out of bit 55. With the carry discarded
 the beat goes to the cold scratch page plus the source's low 12 bits, an
 unbacked word of the scratch page past the two banks (0x10802100-0x10802FFF); every
 address below 0x1_0000_0000 returns to the peripheral crossbar
-(``hw/sys/sep/doc/fabric.adoc:188-189``), whose ``SEP_LOCAL`` initiator uses the same
+(``hw/sys/sep/doc/fabric.adoc:189-190``), whose ``SEP_LOCAL`` initiator uses the same
 decode as inbound traffic (``fabric.adoc:143-145``). The memory map gives that span
 DECERR, 0xBADCAB1E (``hw/sys/sep/regs/include/sep_memory_map.rdl:10,24-25``, the
 past-extent response of the scratch wrapper page; the response is the inbound

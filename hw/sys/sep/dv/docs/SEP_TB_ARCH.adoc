@@ -1040,7 +1040,7 @@ Observation probe groups:
    stub build. AxBURST, AxLOCK and AxQOS are graded against the core-complex port
    table of the EL2 Programmer's Reference Manual that
    `hw/sys/sep/doc/cpu.adoc` names; AxCACHE and AxREGION are graded against
-   `hw/sys/sep/doc/cpu.adoc:120-124`.
+   `hw/sys/sep/doc/cpu.adoc:121-125`.
    Owner: `sep_cpu_lsu_alias_window_twin_test` (CHK-CPU-AXBURST,
    CHK-CPU-AXLOCK, CHK-CPU-AXQOS, CHK-LSU-AXCACHE-MRAC, CHK-LSU-AXREGION),
    `sep_cpu_rom_ar_contention_test` (AR address, to count ROM stalls for

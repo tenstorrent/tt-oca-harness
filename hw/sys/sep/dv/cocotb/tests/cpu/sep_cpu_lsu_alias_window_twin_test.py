@@ -64,14 +64,14 @@ host grades the printed values against the seeded values and the RDL:
   SRAM word, and restores the crt0 ``mrac``. Each ``mrac`` read-back equals the
   value written. Every raw LSU beat (PR-CPU-LSU-ATTR) carries AxCACHE
   ``0b0000`` when the ``mrac`` side-effect bit of its region is set and
-  ``0b1111`` otherwise (``hw/sys/sep/doc/cpu.adoc:120-122``); the cacheable
+  ``0b1111`` otherwise (``hw/sys/sep/doc/cpu.adoc:121-123``); the cacheable
   bit takes no part in the golden. The ``mrac`` of a beat is the leg value for
   the attribute accesses and the crt0 value for every other beat. Each
   attribute access shows at least one beat on each of its channels. One line
   per attribute beat and one summary line for the other beats.
 * CHK-LSU-AXREGION: every raw LSU beat carries AxREGION equal to bits [31:28]
   of its address, the address before the alias remap
-  (``hw/sys/sep/doc/cpu.adoc:123-124``). One summary line.
+  (``hw/sys/sep/doc/cpu.adoc:124-125``). One summary line.
 * CHK-TWIN-MOVED-BUSERR: with the window at B, before the seed writes, the
   firmware loads from, stores to, and fetches at reset-base alias addresses
   below B, each armed by its own handler (``hw/sys/sep/doc/cpu.adoc:68-74``).
@@ -198,7 +198,7 @@ _ATTR_NEUTRAL_OFF = 0x48
 _MRAC_BOOT = 0xA8AA_AAAA
 _MRAC_CACHEABLE = 0xA4AA_AAAA
 _MRAC_NEUTRAL = 0xA0AA_AAAA
-# hw/sys/sep/doc/cpu.adoc:120-122: LSU AxCACHE per the mrac side-effect bit.
+# hw/sys/sep/doc/cpu.adoc:121-123: LSU AxCACHE per the mrac side-effect bit.
 _AXCACHE_SIDE_EFFECT = 0b0000
 _AXCACHE_OTHER = 0b1111
 
@@ -546,7 +546,7 @@ class sep_cpu_lsu_alias_window_twin_test(sep_base_test):
             line = (
                 f"kind={kind} ch={b.ch} beat={b.seq} addr=0x{b.addr:08x} region=0x{region:x} "
                 f"mrac=0x{mrac:08x} cache={'X' if b.cache is None else f'0b{b.cache:04b}'} "
-                f"expect=0b{exp:04b} (cpu.adoc:120-122)"
+                f"expect=0b{exp:04b} (cpu.adoc:121-123)"
             )
             if b.cache != exp:
                 fails.append(f"CHK-LSU-AXCACHE-MRAC FAIL: {line}")
@@ -560,7 +560,7 @@ class sep_cpu_lsu_alias_window_twin_test(sep_base_test):
                 got = "X" if b.region is None else f"0x{b.region:x}"
                 fails.append(
                     f"CHK-LSU-AXREGION FAIL: ch={b.ch} beat={b.seq} addr=0x{b.addr:08x} "
-                    f"region={got} expect=0x{region:x} (cpu.adoc:123-124)"
+                    f"region={got} expect=0x{region:x} (cpu.adoc:124-125)"
                 )
         fails += [
             f"CHK-LSU-AXCACHE-MRAC FAIL: no raw LSU {ch} beat for the {legs[a][0]} access "
@@ -576,12 +576,12 @@ class sep_cpu_lsu_alias_window_twin_test(sep_base_test):
             )
         self.logger.info(
             "CHK-LSU-AXCACHE-MRAC PASS: other beats count=%d mrac=0x%08x mismatches=0 "
-            "(cpu.adoc:120-122)",
+            "(cpu.adoc:121-123)",
             other,
             _MRAC_BOOT,
         )
         self.logger.info(
-            "CHK-LSU-AXREGION PASS: beats=%d mismatches=0 (cpu.adoc:123-124)",
+            "CHK-LSU-AXREGION PASS: beats=%d mismatches=0 (cpu.adoc:124-125)",
             len(cpu_attr.beats),
         )
 

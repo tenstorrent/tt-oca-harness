@@ -954,9 +954,9 @@ module secure_dma
             next_error[DmaSrcAddrErr] = 1'b1;
           end
 
-          // A zero fill writes no byte past TOTAL_DATA_SIZE: a start with no bytes left fails
-          // without a write
-          if (zero_fill && (transfer_byte_q >= reg2hw.total_data_size.q)) begin
+          // A start with no bytes left fails without a read or a write, whatever the opcode; within
+          // a transfer this state is reached only with bytes left
+          if (transfer_byte_q >= reg2hw.total_data_size.q) begin
             next_error[DmaSizeErr] = 1'b1;
           end
 

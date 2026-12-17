@@ -299,7 +299,7 @@ PARTIAL_RUNS: tuple[tuple[int, int, int], ...] = (
 PIPE_DEPTH = 3
 # The sideband leg drives the SMN inbound master: its AW/W attributes are
 # whatever the system sends, while the CPU LSU issues only the AxCACHE and
-# AxREGION values cpu.adoc:120-124 lists.
+# AxREGION values cpu.adoc:121-125 lists.
 EXT = "m_axi"
 # AxCACHE bits the sideband leg draws. Bit 1 (modifiable) stays set: AMBA AXI
 # IHI 0022 Issue E A4.4 reserves every encoding with bit 1 clear and bit 3 or 2
@@ -1468,7 +1468,7 @@ class sep_abr_access_size_test(sep_base_test):
     async def _sideband_legs(self, cfg: SepAbrAccessSizeCfg) -> None:
         # --- CHK-ABR-SIDEBAND-WR ----------------------------------------------
         # The inbound filter matches only NS and the source ID
-        # (hw/sys/sep/doc/fabric.adoc:250-252), the filters ignore AxUSER[11:4]
+        # (hw/sys/sep/doc/fabric.adoc:251-253), the filters ignore AxUSER[11:4]
         # and WUSER carries no defined attribute
         # (doc/integrator/src/smu-composition.adoc:205-208).
         # adams_bridge.adoc:67 (a 32-bit access writes one register) and
@@ -1673,7 +1673,7 @@ class sep_abr_access_size_test(sep_base_test):
         """One access through the SEP sequencer of ``acc.bus``; ``burst`` None keeps INCR.
 
         On s_axi it carries the LSU attributes cpu.adoc states for a side-effect
-        region (``lsu_attrs``): AxPROT 0b001 (cpu.adoc:83-92), AxCACHE 0b0000 and
+        region (``lsu_attrs``): AxPROT 0b001 (cpu.adoc:83-93), AxCACHE 0b0000 and
         AxREGION = address[31:28] (:120-123), and SepSourceId in AxUSER (:48-49).
         WUSER carries SepSourceId as bench shaping: it has no defined attribute
         (doc/integrator/src/smu-composition.adoc:206-208). On m_axi it carries

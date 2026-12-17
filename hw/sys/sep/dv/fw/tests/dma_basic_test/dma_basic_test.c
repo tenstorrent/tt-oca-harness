@@ -172,7 +172,7 @@ static void chunk_done_w1c(void) {
 
 // Write 1 to the STATUS RW1C bits after an error leg and read STATUS back
 // before the next GO, because GO also clears STATUS.error. STATUS.error is
-// write-one-to-clear (hw/sys/sep/doc/dma.adoc:135-136;
+// write-one-to-clear (hw/sys/sep/doc/dma.adoc:145-146;
 // vendor/lowRISC/opentitan/overlay/regs/secure_dma/regs/secure_dma.rdl:310-317),
 // so the readback must show ERROR = 0. Returns the readback.
 static uint32_t error_w1c(const char *chk, int *e) {
