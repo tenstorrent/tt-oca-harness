@@ -19,6 +19,7 @@ from cocotb.triggers import Event
 from ocah_lib import OcahRng
 from pyuvm import uvm_object
 
+from .dtp_types import DTP_DMI_IDLE_TCK, dtp_dmi_clock_scale
 from .dtp_xtrig_ctp_shadow import DtpXtrigCtpShadow
 
 if TYPE_CHECKING:
@@ -42,6 +43,9 @@ if TYPE_CHECKING:
 
 __all__ = ["DtpEnvCfg"]
 
+# One timing draw in this many takes the fast TCK range.
+FAST_TCK_ODDS = 4
+
 
 class DtpEnvCfg(uvm_object):
     """Timing, memory sizes, per-test controls, and the runtime handles of the DTP env."""
@@ -51,7 +55,6 @@ class DtpEnvCfg(uvm_object):
         # Timing (defaults; randomize_timing() may override per run).
         self.jtag_period_ns = 100
         self.sys_clk_period_ns = 10
-        self.idle_tck = 64
         # OCAH AXI RAM memory size (bytes)
         self.axi_mem_size = 2**16
         self.otp_axil_mem_size = 2**16
@@ -102,16 +105,35 @@ class DtpEnvCfg(uvm_object):
         self.stap_ds_seq: dict[str, OcahJtagSlaveSequence] = {}
         self.stap_ds_device: dict[str, OcahJtagDevice] = {}
 
-    def randomize_timing(self, seed: int) -> None:
+    @property
+    def dmi_clock_scale(self) -> int:
+        """The factor of the DMI settle bound and the idle cycles at the current periods."""
+        return dtp_dmi_clock_scale(self.jtag_period_ns, self.sys_clk_period_ns)
+
+    @property
+    def idle_tck(self) -> int:
+        """Run-Test/Idle TCK cycles after every register access: past the DMI settle bound at
+        the current periods."""
+        return DTP_DMI_IDLE_TCK * self.dmi_clock_scale
+
+    def randomize_timing(self, seed: int, *, core_clock_not_slower: bool = False) -> None:
         """Randomize the JTAG TCK and system-clock periods for timing variety.
 
-        Draws an even JTAG TCK period (100-1000 ns) and an even core clock
-        period (10-100 ns), so both half periods are whole nanoseconds, to
-        exercise the TCK-vs-core-clock ratio. Uses a dedicated RNG seeded from
-        the runner's ``RANDOM_SEED`` salted by ``timing`` so ``run_dv.py
-        --seed`` reproduces the chosen periods without disturbing global
-        ``random`` state.
+        Draws an even JTAG TCK period and an even core clock period
+        (10-100 ns), so both half periods are whole nanoseconds, to exercise
+        the TCK-vs-core-clock ratio. One draw in ``FAST_TCK_ODDS`` takes TCK
+        from 20-98 ns, up to 50 MHz and often faster than the core clock; the
+        others take 100-1000 ns. With ``core_clock_not_slower``, the core clock
+        period is at most the TCK period. Uses a dedicated RNG seeded from the
+        runner's ``RANDOM_SEED`` salted by ``timing`` so ``run_dv.py --seed``
+        reproduces the chosen periods without disturbing global ``random`` state.
         """
         rng = random.Random(OcahRng.salted_seed(seed, "timing"))
-        self.jtag_period_ns = 2 * rng.randint(50, 500)
-        self.sys_clk_period_ns = 2 * rng.randint(5, 50)
+        if rng.randrange(FAST_TCK_ODDS) == 0:
+            self.jtag_period_ns = 2 * rng.randint(10, 49)
+        else:
+            self.jtag_period_ns = 2 * rng.randint(50, 500)
+        sys_clk_half_max_ns = 50
+        if core_clock_not_slower:
+            sys_clk_half_max_ns = min(sys_clk_half_max_ns, self.jtag_period_ns // 2)
+        self.sys_clk_period_ns = 2 * rng.randint(5, sys_clk_half_max_ns)

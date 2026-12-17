@@ -120,11 +120,11 @@ class dtp_jtag2axi_backpressure_test_seq extends dtp_jtag2axi_base_test_seq;
   endtask
 
   // Two writes whose response is held through an sbcs read. The first is
-  // released on the last clk_i rising edge before the PTAP leaves the read's
-  // Update-DR, so it completes after the update and before the Debug Module
-  // reads sbcs, and the read may return sbbusy 0. The second is released
-  // DtpDmiSettleTck TCK periods after the update, once the Debug Module has
-  // answered, and the read returns sbbusy 1. Each write lands with its data.
+  // released before the PTAP leaves the read's Update-DR, so it can complete
+  // after the update and before the Debug Module reads sbcs, and the read may
+  // return sbbusy 0. The second is released the DMI settle bound after the
+  // update, once the Debug Module has answered, and the read returns sbbusy 1.
+  // Each write lands with its data.
   task sbcs_race_case(dtp_j2a_target_t t);
     int unsigned size = t.default_size;
     bit [7:0]    wstrb = dtp_j2a_full_wstrb(size);
@@ -152,19 +152,20 @@ class dtp_jtag2axi_backpressure_test_seq extends dtp_jtag2axi_base_test_seq;
     end
   endtask
 
-  // Release t's response holds around the PTAP's next Update-DR: with
-  // `early`, on the last clk_i rising edge before it leaves Update-DR, two
-  // TCK periods after it enters Exit1-DR; otherwise DtpDmiSettleTck TCK
-  // periods after it leaves.
+  // Release t's response holds around the PTAP's next Update-DR. With
+  // `early`, the release comes before the PTAP leaves Update-DR, two TCK
+  // periods after it enters Exit1-DR: on the last clk_i rising edge in that
+  // time, or as it enters Exit1-DR when no clk_i period fits in that time.
+  // Otherwise it comes settle_tck() TCK periods after the PTAP leaves.
   task release_at_update(dtp_j2a_target_t t, bit early);
     if (early) begin
       realtime leave;
       wait (tb_vif.tap_state == EXIT1_DR);
       leave = $realtime + 2 * test_cfg.tck_period_ns * 1ns;
-      do @(posedge tb_vif.clk); while ($realtime + tb_vif.clk_period_ns * 1ns < leave);
+      while ($realtime + tb_vif.clk_period_ns * 1ns < leave) @(posedge tb_vif.clk);
     end else begin
       wait_update_dr_exit();
-      wait_tck_periods(DtpDmiSettleTck);
+      wait_tck_periods(settle_tck());
     end
     hold_responses(t, 1'b0, 1'b0);
   endtask
