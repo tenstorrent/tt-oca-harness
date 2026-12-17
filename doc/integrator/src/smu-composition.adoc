@@ -1163,6 +1163,13 @@ ports including clock, reset, JTAG, cross trigger, SMC-originated interfaces
 (memory macros, eFuse, crypto SRAM, SPI, AXI extension). Ports prefixed
 with `sep_` are only active when `CFG.SEP=1`.
 
+Each SMC and SEP memory port carries only the request and response of its
+macro. A macro's configuration, test, repair and power pins are not ports of
+`smu`, `smc` or `sep`. The adopter's memory implementation drives them as the
+selected macro requires, for example from static values, fuses or registers in
+its own peripheral window. The reference `smc_ip_integration.sv` and
+`sep_ip_integration.sv` tie every one of them to zero.
+
 ifdef::backend-html5[]
 The generated module and port pages are in the TRM under RTL Modules Reference.
 This table keeps each port's connection and tie-off default.

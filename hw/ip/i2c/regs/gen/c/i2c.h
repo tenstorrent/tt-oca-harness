@@ -49,7 +49,12 @@ extern "C" {
 #define I2C__INTR_STATE__CONTROLLER_HALT_bw 1
 #define I2C__INTR_STATE__CONTROLLER_HALT_reset 0x0
 // Controller Mode interrupt: asserted when SCL is unexpectedly pulled LOW by
-// another controller. Write `1` to clear.
+// another controller while this controller holds SCL released: during the hold
+// time of a START or repeated START, or during the HIGH phase of a data, ACK or
+// NACK clock pulse. The controller takes this as clock synchronization: it
+// continues the transaction and does not halt. SCL pulled LOW during the setup
+// of a repeated START or of a STOP, or with SDA also LOW during the hold of a
+// STOP, sets `CONTROLLER_EVENTS.ARBITRATION_LOST` instead. Write `1` to clear.
 #define I2C__INTR_STATE__SCL_INTERFERENCE_bm 0x20
 #define I2C__INTR_STATE__SCL_INTERFERENCE_bp 5
 #define I2C__INTR_STATE__SCL_INTERFERENCE_bw 1
@@ -107,7 +112,12 @@ extern "C" {
 #define I2C__INTR_STATE__UNEXP_STOP_bw 1
 #define I2C__INTR_STATE__UNEXP_STOP_reset 0x0
 // Target Mode interrupt: asserted when the controller stops generating the clock
-// longer than `HOST_TIMEOUT_CTRL.VAL`. Write `1` to clear.
+// longer than `HOST_TIMEOUT_CTRL.VAL`. The count runs only while the bus is busy
+// (from the first SCL or SDA LOW on a free bus until a STOP) with SCL HIGH and
+// SDA unchanged, and restarts from zero after SCL goes LOW or SDA changes, so
+// neither SCL held LOW nor a free bus raises this interrupt. It is raised only
+// while this target is in a transaction, from its START to its STOP, whether or
+// not the transaction addresses this target. Write `1` to clear.
 #define I2C__INTR_STATE__HOST_TIMEOUT_bm 0x4000
 #define I2C__INTR_STATE__HOST_TIMEOUT_bp 14
 #define I2C__INTR_STATE__HOST_TIMEOUT_bw 1
@@ -175,7 +185,12 @@ typedef union {
         // halting. Clearing the `CONTROLLER_EVENTS` flags clears this interrupt.
         uint32_t CONTROLLER_HALT :1;
         // Controller Mode interrupt: asserted when SCL is unexpectedly pulled LOW by
-        // another controller. Write `1` to clear.
+        // another controller while this controller holds SCL released: during the hold
+        // time of a START or repeated START, or during the HIGH phase of a data, ACK or
+        // NACK clock pulse. The controller takes this as clock synchronization: it
+        // continues the transaction and does not halt. SCL pulled LOW during the setup
+        // of a repeated START or of a STOP, or with SDA also LOW during the hold of a
+        // STOP, sets `CONTROLLER_EVENTS.ARBITRATION_LOST` instead. Write `1` to clear.
         uint32_t SCL_INTERFERENCE :1;
         // Controller Mode interrupt: asserted when SDA is unexpectedly pulled LOW by
         // another controller. Write `1` to clear.
@@ -206,7 +221,12 @@ typedef union {
         // before this target NACKs. Write `1` to clear.
         uint32_t UNEXP_STOP :1;
         // Target Mode interrupt: asserted when the controller stops generating the clock
-        // longer than `HOST_TIMEOUT_CTRL.VAL`. Write `1` to clear.
+        // longer than `HOST_TIMEOUT_CTRL.VAL`. The count runs only while the bus is busy
+        // (from the first SCL or SDA LOW on a free bus until a STOP) with SCL HIGH and
+        // SDA unchanged, and restarts from zero after SCL goes LOW or SDA changes, so
+        // neither SCL held LOW nor a free bus raises this interrupt. It is raised only
+        // while this target is in a transaction, from its START to its STOP, whether or
+        // not the transaction addresses this target. Write `1` to clear.
         uint32_t HOST_TIMEOUT :1;
         // Controller Mode interrupt: asserted when `smbalert_ni` is asserted. Write `1`
         // to clear.
@@ -1292,7 +1312,15 @@ typedef union {
 // Global control: specifies the data and (N)ACK bits hold time (`t_HD;DAT`) in
 // system clock cycles. See Table 11 in the I2C Specification for details. This
 // field is sized to meet the I2C Standard-mode (100 kHz)'s `t_HD;DAT = 5.0 μs`
-// minimum requirement, assuming a 1 GHz system clock.
+// minimum requirement, assuming a 1 GHz system clock. In Target Mode, after the
+// SCL falling edge that ends an address byte or a received data byte, the target
+// waits `THD_DAT` cycles before it drives the ACK. If SCL rises before then, the
+// controller is too fast for this target: the target releases SDA (a NACK),
+// records no ACQ FIFO entry for that byte, abandons the transaction and counts
+// it once in `TARGET_NACK_COUNT`. For an address byte no START entry is
+// recorded either, so with `CTRL.ACQ_START_STOP_EN = 1` the only entry is the
+// `0x6` written at the STOP. The bits the target sends are not checked this
+// way.
 #define I2C__TIMING3__THD_DAT_bm 0x1fff0000
 #define I2C__TIMING3__THD_DAT_bp 16
 #define I2C__TIMING3__THD_DAT_bw 13
@@ -1312,7 +1340,15 @@ typedef union {
         // Global control: specifies the data and (N)ACK bits hold time (`t_HD;DAT`) in
         // system clock cycles. See Table 11 in the I2C Specification for details. This
         // field is sized to meet the I2C Standard-mode (100 kHz)'s `t_HD;DAT = 5.0 μs`
-        // minimum requirement, assuming a 1 GHz system clock.
+        // minimum requirement, assuming a 1 GHz system clock. In Target Mode, after the
+        // SCL falling edge that ends an address byte or a received data byte, the target
+        // waits `THD_DAT` cycles before it drives the ACK. If SCL rises before then, the
+        // controller is too fast for this target: the target releases SDA (a NACK),
+        // records no ACQ FIFO entry for that byte, abandons the transaction and counts
+        // it once in `TARGET_NACK_COUNT`. For an address byte no START entry is
+        // recorded either, so with `CTRL.ACQ_START_STOP_EN = 1` the only entry is the
+        // `0x6` written at the STOP. The bits the target sends are not checked this
+        // way.
         uint32_t THD_DAT :13;
         uint32_t :3;
     } f;
@@ -1486,7 +1522,8 @@ typedef union {
 // NACKed.
 // * `0x6` - Error. A transaction preceding ended abnormally, for example, due to
 // an unexpected STOP condition, a Bus or Stretch Timeout, a software
-// NACK, or a lost arbitration.
+// NACK, a lost arbitration, or a controller that released SCL before
+// `TIMING3.THD_DAT` elapsed at an ACK bit.
 // If the FIFO does not have enough space to record a complete transaction, an
 // Error (`0x6`) entry may appear alone.
 #define I2C__ACQDATA__SIGNAL_bm 0x700
@@ -1513,7 +1550,8 @@ typedef union {
         // NACKed.
         // * `0x6` - Error. A transaction preceding ended abnormally, for example, due to
         // an unexpected STOP condition, a Bus or Stretch Timeout, a software
-        // NACK, or a lost arbitration.
+        // NACK, a lost arbitration, or a controller that released SCL before
+        // `TIMING3.THD_DAT` elapsed at an ACK bit.
         // If the FIFO does not have enough space to record a complete transaction, an
         // Error (`0x6`) entry may appear alone.
         uint32_t SIGNAL :3;
@@ -1546,6 +1584,7 @@ typedef union {
 // specified in system clock cycles.
 // * Target Mode - If the controller stops generating the clock for more time
 // than this setting, this target asserts the Controller Timeout Interrupt.
+// `INTR_STATE.HOST_TIMEOUT` gives the counting condition; `0x0` disables it.
 // * Monitor Mode - this field is required to be nonzero for the Bus Monitor to
 // transition out of the initial Busy state. Set this field to `0x0` to disable
 // this behavior.
@@ -1559,6 +1598,7 @@ typedef union {
         // specified in system clock cycles.
         // * Target Mode - If the controller stops generating the clock for more time
         // than this setting, this target asserts the Controller Timeout Interrupt.
+        // `INTR_STATE.HOST_TIMEOUT` gives the counting condition; `0x0` disables it.
         // * Monitor Mode - this field is required to be nonzero for the Bus Monitor to
         // transition out of the initial Busy state. Set this field to `0x0` to disable
         // this behavior.
@@ -1603,7 +1643,11 @@ typedef union {
 // reg - i2c::TARGET_NACK_COUNT
 // Target NACK Count Register (Target Mode only)
 // Indicates the number of transactions NACKed by this target since the last read
-// of this register, saturating at 255. This field can be used to track how many
+// of this register, saturating at 255. A transaction counts once, however many
+// of its bytes are NACKed. A READ that ends on a lost arbitration
+// (`TARGET_EVENTS.ARBITRATION_LOST`) counts as one NACKed transaction, and so
+// does a transaction abandoned because the controller released SCL before
+// `TIMING3.THD_DAT` elapsed. This field can be used to track how many
 // transactions were missed when the Target RX FIFO is full.
 #define I2C__TARGET_NACK_COUNT__TARGET_NACK_COUNT_bm 0xff
 #define I2C__TARGET_NACK_COUNT__TARGET_NACK_COUNT_bp 0
@@ -1612,7 +1656,11 @@ typedef union {
 typedef union {
     struct __attribute__ ((__packed__)) {
         // Indicates the number of transactions NACKed by this target since the last read
-        // of this register, saturating at 255. This field can be used to track how many
+        // of this register, saturating at 255. A transaction counts once, however many
+        // of its bytes are NACKed. A READ that ends on a lost arbitration
+        // (`TARGET_EVENTS.ARBITRATION_LOST`) counts as one NACKed transaction, and so
+        // does a transaction abandoned because the controller released SCL before
+        // `TIMING3.THD_DAT` elapsed. This field can be used to track how many
         // transactions were missed when the Target RX FIFO is full.
         uint32_t TARGET_NACK_COUNT :8;
         uint32_t :24;
@@ -1721,8 +1769,14 @@ typedef union {
 #define I2C__CONTROLLER_EVENTS__BUS_TIMEOUT_bw 1
 #define I2C__CONTROLLER_EVENTS__BUS_TIMEOUT_reset 0x0
 // Indicates that the controller has halted due to it losing an arbitration
-// against another controller. This bit triggers the `CONTROLLER_HALT` interrupt.
-// Writing `1` clears this bit.
+// against another controller. Besides the cases that raise
+// `INTR_STATE.SDA_INTERFERENCE` or `INTR_STATE.SDA_UNSTABLE`, the controller
+// loses arbitration when SCL is pulled LOW during the setup of a repeated START
+// or of a STOP, or when SCL and SDA are both LOW during the hold of a STOP. The
+// controller then abandons the transaction and returns to idle. SCL pulled LOW
+// during the hold of a START or during a clock pulse raises
+// `INTR_STATE.SCL_INTERFERENCE` instead and does not halt the controller. This
+// bit triggers the `CONTROLLER_HALT` interrupt. Writing `1` clears this bit.
 #define I2C__CONTROLLER_EVENTS__ARBITRATION_LOST_bm 0x8
 #define I2C__CONTROLLER_EVENTS__ARBITRATION_LOST_bp 3
 #define I2C__CONTROLLER_EVENTS__ARBITRATION_LOST_bw 1
@@ -1742,8 +1796,14 @@ typedef union {
         // Writing `1` clears this bit.
         uint32_t BUS_TIMEOUT :1;
         // Indicates that the controller has halted due to it losing an arbitration
-        // against another controller. This bit triggers the `CONTROLLER_HALT` interrupt.
-        // Writing `1` clears this bit.
+        // against another controller. Besides the cases that raise
+        // `INTR_STATE.SDA_INTERFERENCE` or `INTR_STATE.SDA_UNSTABLE`, the controller
+        // loses arbitration when SCL is pulled LOW during the setup of a repeated START
+        // or of a STOP, or when SCL and SDA are both LOW during the hold of a STOP. The
+        // controller then abandons the transaction and returns to idle. SCL pulled LOW
+        // during the hold of a START or during a clock pulse raises
+        // `INTR_STATE.SCL_INTERFERENCE` instead and does not halt the controller. This
+        // bit triggers the `CONTROLLER_HALT` interrupt. Writing `1` clears this bit.
         uint32_t ARBITRATION_LOST :1;
         uint32_t :28;
     } f;

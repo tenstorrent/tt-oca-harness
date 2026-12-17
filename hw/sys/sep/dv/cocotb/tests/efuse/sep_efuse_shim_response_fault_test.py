@@ -32,7 +32,8 @@ the ``LC_STATE`` word.
 Leg H (step 17, last): after a reset, ``EFUSE_BANK_INIT_TIME`` at 2^16 + 256 for one
 priming program of bit a, then the reset value; a program of bit b with
 ``EFUSE_PROGRAM_REQ_TIMEOUT`` at 2^16 cycles times out, and one program of bit b with the
-timeout disabled follows. Only the timeout status of the timed program is graded.
+timeout disabled follows. The timeout status, the absence of a late SHIM response, the
+result of the program that follows and the unchanged bank are graded.
 
 Sources: ``hw/sys/sep/doc/otp_fuse_controller.adoc`` (section Fuse Sensing and Boot
 Sequencing, the sensing sequence, lines 96-103: ST_READ issues a single READ command for
@@ -173,6 +174,10 @@ Checkers:
                     Control (``CTRL-BANK-ERR-INJ``, one line per leg including
                     ``leg=read``): from the go to the done there is exactly one shim
                     response at the ``sep`` input; for the read leg it carries status 1.
+                    Control (``CTRL-PROG-BANK-ERR-RB-BIT``): bit f is set in the ``data``
+                    word of the one shim response and reads 1 at the direct read after the
+                    ``readback`` leg, so the read-back verify passes and only the read-back
+                    error can give status 1.
   CHK-AXPROT-WRITE  both SMN-inbound writes of ``EFUSE_PROGRAM_REQ_TIMEOUT`` get OKAY
                     and the CPU-LSU readback after each equals the written enable and
                     cycles. Control (``CTRL-AXPROT-PORT``): the AW handshakes at the
@@ -190,7 +195,7 @@ Checkers:
   CHK-SHIM-EXCL     in each of the two exclusive pairs (step 13c) the SMN-inbound read
                     and write with ARLOCK and AWLOCK 1 get OKAY, the read returns the
                     value before the pair, and the CPU-LSU read after it returns the
-                    value the pair writes (``hw/ip/efuse/doc/architecture.adoc:212-213``:
+                    value the pair writes (``hw/ip/efuse/doc/architecture.adoc:216-217``:
                     the register sits on an AXI4-Lite interface, which has no exclusive
                     access, AMBA AXI IHI 0022 B1.1; a subordinate without exclusive
                     support answers OKAY and performs the access, IHI 0022 A7.2.5).
@@ -266,6 +271,32 @@ Checkers:
                     its reset value); ``CTRL-SENSE-STATUS-CTRLWORD-INJ`` shows that the
                     inject reached that word.
 
+  CHK-PROG-AFTER-TIMEOUT  after the timeout cell and the hold release, with no reset
+                    between, a new unheld program of a fourth spare bit d with the
+                    timeout disabled and its cycle count at the reset value ends with
+                    ``program_done`` 1, ``program_status`` 0 and ``program_busy`` 0, and
+                    bit d reads 1 at the direct OTP read: the SHIM sends no response for
+                    the withdrawn command and runs the next command from its start
+                    (``doc/integrator/src/smu-smc.adoc:463-469``). Bit c at the same
+                    read is logged (``INFO-PROG-AFTER-TIMEOUT-C``): how the bank access
+                    of a withdrawn command ends is the SHIM's choice.
+  CHK-TMO-LONG-LATE  ``leg=read`` and ``leg=prog``: no SHIM response strobe reaches the
+                    ``sep`` input from the timeout done to W - T + the poll bound clocks
+                    after it, so the withdrawn command gets no response
+                    (``doc/integrator/src/smu-smc.adoc:463-467``).
+  CHK-TMO-LONG-BANK  ``leg=prog``: the OTP bank at ``otp_bank_probe_o`` after the
+                    program that follows the timed program equals the bank before the
+                    timed program. Both commands program bit b, which reads 1 before
+                    them, so a write anywhere else uses an address that was not the
+                    payload when its command started
+                    (``doc/integrator/src/smu-smc.adoc:457-458``).
+  CHK-TMO-LONG-PROG-NEXT  ``leg=prog``: that program of bit b ends with ``program_done``
+                    1, ``program_status`` 0 and ``program_busy`` 0
+                    (``doc/integrator/src/smu-smc.adoc:463-469``).
+                    Controls: ``CTRL-TMO-LONG-HOOK`` (the timed command reached the SHIM
+                    command tap), ``CTRL-PROG-AFTER-TIMEOUT-OFF`` (the timeout register
+                    reads the enable 0 before the program of bit d).
+
 Log-only: ``OBS-PROG-TIMEOUT`` (``program_busy`` at the same read after m x T clocks of
 the held program with the timeout enabled, with the done and status that
 CHK-PROG-TIMEOUT-STATUS grades; no text states when busy clears after a timeout).
@@ -273,35 +304,22 @@ CHK-PROG-TIMEOUT-STATUS grades; no text states when busy clears after a timeout)
 shadow word, ``sep_fuse_sense_done_o`` and ``lcc_feat_ctrl_probe_o``; the sensing
 sequence says both that a strobe with its status bit set leaves its word unwritten and
 that the strobe at counter 255 stores the last word).
-``OBS-PROG-AFTER-TIMEOUT`` (after that timed-out program and the hold release, with no
-reset between, a new unheld program of a fourth spare bit d with the timeout disabled
-and its cycle count at the reset value: ``program_done``, ``program_status`` and ``program_busy`` of the new
-request, and bits d and c at the direct OTP read). At the timeout the SHIM abandons the
-command it had started (``doc/integrator/src/smu-smc.adoc:447-449``); the outcome of the
-next request is logged, not graded. Bit d enters the
-shadow golden only when the direct read shows it programmed.
+``INFO-PROG-AFTER-TIMEOUT-C`` (bit c at the direct OTP read after the program of bit d).
+Bit d enters the shadow golden only when the direct read shows it programmed.
 ``OBS-READ-BANK-ERR`` (``EFUSE_READ_INTERFACE_READ_DATA`` after the READ of word r with
 the bank error, and the staged word; the specification does not state the read data
 after a bank error).
-``INFO-PROG-BANK-ERR-BIT`` (bits e and f at the direct read after their legs; a bit
-that reads 1 enters the shadow golden).
+``INFO-PROG-BANK-ERR-BIT`` (bits e and f at the direct read after their legs; the
+control ``CTRL-PROG-BANK-ERR-RB-BIT`` also requires bit f; a bit that reads 1 enters the
+shadow golden).
 ``OBS-SHIM-INIT-TIME`` (``EFUSE_PROGRAM_CTRL``, the READ result, their clocks and bit h,
 for the program and the READ issued after the large value is written to
 ``EFUSE_BANK_INIT_TIME``; no text states when a written init time takes effect or how it
 bounds a command. Bit h enters the shadow golden only when the READ shows it
 programmed).
 
-``OBS-TMO-LONG-LATE`` (the clocks from the busy rise to the first SHIM response strobe
-after the timeout, and its status, or none within the bound; the SHIM must abandon the
-command at a timeout, ``doc/integrator/src/smu-smc.adoc:447-449``, and lines 462-463
-defer that scenario to a future release).
-
 ``INFO-TMO-LONG-TIMING`` (``leg=prog``: the busy-to-done clocks and
 ``EFUSE_INTERFACE_CTRL_STATUS`` of the timed program, not graded).
-``OBS-PROG-AFTER-TIMEOUT`` (step 17: OTP word 0 at ``otp_bank_probe_o`` after the program
-that follows the timed program, against the staged word, and that program's
-``EFUSE_PROGRAM_CTRL``; ``doc/integrator/src/smu-smc.adoc:447-449`` requires the SHIM to
-abandon the timed command, and lines 462-463 defer that scenario to a future release).
 Step 17 runs after the last sense of the leaf, so a stray bank write changes no later
 step.
 
@@ -587,6 +605,10 @@ class sep_efuse_shim_response_fault_test(sep_base_test):
         "CHK-TMO-LONG-WAIT",
         "CHK-TMO-LONG-ERRBITS",
         "CHK-TMO-LONG-NEXT",
+        "CHK-PROG-AFTER-TIMEOUT",
+        "CHK-TMO-LONG-LATE",
+        "CHK-TMO-LONG-PROG-NEXT",
+        "CHK-TMO-LONG-BANK",
     )
 
     async def _rd(self, addr: int) -> int:
@@ -909,14 +931,17 @@ class sep_efuse_shim_response_fault_test(sep_base_test):
         )
         return spare
 
-    async def _resp_mon(self, out: list[int]) -> None:
-        """Status of every shim response strobe at the ``sep`` input, into ``out``."""
+    async def _resp_mon(self, out: list[int], data: list[int] | None = None) -> None:
+        """Status of every shim response strobe at the ``sep`` input, into ``out``;
+        with ``data``, its ``data`` word too."""
         dut = cocotb.top
         while True:
             await RisingEdge(dut.clk_i)
             await ReadOnly()
             if self.rd_known(dut.efuse_shim_resp_valid_o) & 1:
                 out.append(self.rd_known(dut.efuse_shim_resp_status_o) & 1)
+                if data is not None:
+                    data.append(self.rd_known(dut.efuse_shim_resp_data_o) & WORD_MASK)
 
     async def _reset_to_frontdoor(self, sense_bound: int) -> None:
         """Pulse ``rst_ni``, wait for sense done and for the CPU reset release.
@@ -942,7 +967,7 @@ class sep_efuse_shim_response_fault_test(sep_base_test):
 
     async def _prog_bank_err(
         self, leg: str, spare: dict, mode, bound: int, pre_bit: int | None
-    ) -> None:
+    ) -> list[int]:
         """One program of ``spare`` with the bank-error mode ``mode`` on its word.
 
         Grades ``CHK-PROG-BANK-ERR``: after the done, ``program_done`` 1,
@@ -950,11 +975,13 @@ class sep_efuse_shim_response_fault_test(sep_base_test):
         ``sep`` input carried status 1. ``CTRL-BANK-ERR-INJ`` requires that one response.
         ``CTRL-PROG-BANK-ERR-PRE`` requires ``program_done``, ``program_busy`` and
         ``program_status`` 0 before the go, so the graded done and status are this leg's.
+        Returns the ``data`` word of each shim response.
         """
         dut = cocotb.top
         dut.efuse_sense_status_word_i.value = spare["addr"] // 32
         resp: list[int] = []
-        mon = cocotb.start_soon(self._resp_mon(resp))
+        resp_data: list[int] = []
+        mon = cocotb.start_soon(self._resp_mon(resp, resp_data))
         mode.value = 1
         await self._wr(_PG_TMO_ADDR, _TMO_CYC_RESET)
         pre = await self._rd(PROGRAM_CTRL_ADDR)
@@ -1004,6 +1031,7 @@ class sep_efuse_shim_response_fault_test(sep_base_test):
             status="none" if pg is None else _b(pg, _M_PG_STATUS),
             clks=clks,
         )
+        return resp_data
 
     async def _acc(
         self,
@@ -1540,14 +1568,23 @@ class sep_efuse_shim_response_fault_test(sep_base_test):
         return w
 
     async def _tmo_long_timed(
-        self, leg: str, t_cyc: int, go, ctrl_addr: int, taps: tuple, poll_bound: int, **masks: int
+        self,
+        leg: str,
+        t_cyc: int,
+        go,
+        ctrl_addr: int,
+        taps: tuple,
+        poll_bound: int,
+        cmd: tuple[bool, int],
+        **masks: int,
     ) -> None:
         """One timed command and its grades.
 
         ``go`` writes the address and the go; ``ctrl_addr`` is its control register,
         ``taps`` its interface (busy, done) outputs and ``masks`` its ``done``,
-        ``status`` and ``busy`` fields. The caller arms the timeout and clears the
-        command after.
+        ``status`` and ``busy`` fields, and ``cmd`` the (program, bit address) of the
+        command the go issues at the SHIM command tap. The caller arms the timeout and
+        clears the command after.
         """
         pre = await self._rd(ctrl_addr)
         st = await self._rd(STATUS_ADDR)
@@ -1559,11 +1596,23 @@ class sep_efuse_shim_response_fault_test(sep_base_test):
             status_reg=f"0x{st:08x}",
         )
         late_bound = max(_TMO_LONG_HOLD - t_cyc, 0) + poll_bound
+        mon = SepShimCmdMonitor(cocotb.top).start()
+        m_go = mon.mark()
         task = cocotb.start_soon(
             self._tmo_long_watch(*taps, t_cyc + _TMO_LONG_TOL + poll_bound, late_bound)
         )
         await go()
         w = await task
+        hits = mon.commands_since(m_go, program=cmd[0], address=cmd[1])
+        await mon.stop()
+        self._ctrl(
+            "TMO-LONG-HOOK",
+            len(hits) >= 1,
+            leg=leg,
+            addr=cmd[1],
+            cmds=len(hits),
+            first_clk="none" if not hits else hits[0].clk,
+        )
         v = await self._rd(ctrl_addr)
         st = await self._rd(STATUS_ADDR)
         fired = w["done"] is not None
@@ -1615,13 +1664,14 @@ class sep_efuse_shim_response_fault_test(sep_base_test):
             resp_n=len(w["resp"]),
             resp_status=",".join(map(str, w["resp"])) or "none",
         )
-        self.chk.obs(
+        self._grade(
             "TMO-LONG-LATE",
+            fired and w["late"] is None,
             leg=leg,
             late_clks="none" if w["late"] is None else w["late"] - w["rise"],
             late_status="none" if w["late_status"] is None else w["late_status"],
+            late_bound=late_bound,
             init_time=_TMO_LONG_HOLD,
-            graded=0,
         )
 
     async def _tmo_long_read_leg(self, r: int, poll_bound: int) -> None:
@@ -1630,7 +1680,7 @@ class sep_efuse_shim_response_fault_test(sep_base_test):
         A priming READ of word ``r`` loads the SHIM read wait of 2^16 + 256 cycles;
         then ``EFUSE_BANK_INIT_TIME`` returns to 0x20, so the timed READ loads 0x20 for
         the READ after it. Grades ``CHK-TMO-LONG-STATUS``, ``-WAIT``, ``-ERRBITS`` and
-        ``-NEXT`` (``leg=read``) with their controls; logs ``OBS-TMO-LONG-LATE``.
+        ``-NEXT`` and ``-LATE`` (``leg=read``) with their controls.
         """
         dut = cocotb.top
         t_cyc = _TMO_LONG_T
@@ -1669,6 +1719,7 @@ class sep_efuse_shim_response_fault_test(sep_base_test):
             READ_CTRL_ADDR,
             (dut.efuse_read_busy_o, dut.efuse_read_done_o),
             poll_bound,
+            (False, 32 * r),
             done=_M_RD_DONE,
             status=_M_RD_STATUS,
             busy=_M_RD_BUSY,
@@ -1696,13 +1747,15 @@ class sep_efuse_shim_response_fault_test(sep_base_test):
         )
 
     async def _tmo_long_prog_leg(self, a: dict, b: dict, sense_bound: int, poll_bound: int) -> None:
-        """Step 17: a program of bit ``b`` times out at 2^16 cycles; the next program is logged.
+        """Step 17: a program of bit ``b`` times out at 2^16 cycles, then bit ``b`` again.
 
         Runs last, after a reset with no post-sense compare. A priming program of bit
         ``a`` loads the SHIM write wait of 2^16 + 256 cycles; then
-        ``EFUSE_BANK_INIT_TIME`` returns to 0x20. Grades ``CHK-TMO-LONG-STATUS``
-        (``leg=prog``) with its controls. The program of ``b`` that follows, with the
-        timeout disabled, and OTP word 0 after it are logged (``OBS-PROG-AFTER-TIMEOUT``).
+        ``EFUSE_BANK_INIT_TIME`` returns to 0x20. Grades ``CHK-TMO-LONG-STATUS`` and
+        ``CHK-TMO-LONG-LATE`` (``leg=prog``) with their controls, and
+        ``CHK-TMO-LONG-PROG-NEXT`` and ``CHK-TMO-LONG-BANK``: the program of ``b`` that
+        follows, with the timeout disabled, ends done 1, status 0 and busy 0, and leaves
+        the bank as it was before the timed program.
         """
         dut = cocotb.top
         t_cyc = _TMO_LONG_T
@@ -1754,6 +1807,7 @@ class sep_efuse_shim_response_fault_test(sep_base_test):
             await self._wr(PROGRAM_ADDR_ADDR, program_addr_word(b["addr"]))
             await self._wr(PROGRAM_CTRL_ADDR, program_ctrl_word(data=1))
 
+        bank_pre = bank_words(self.rd_known(dut.otp_bank_probe_o))
         await self._tmo_long_timed(
             "prog",
             t_cyc,
@@ -1761,6 +1815,7 @@ class sep_efuse_shim_response_fault_test(sep_base_test):
             PROGRAM_CTRL_ADDR,
             (dut.efuse_program_busy_o, dut.efuse_program_done_o),
             poll_bound,
+            (True, b["addr"]),
             done=_M_PG_DONE,
             status=_M_PG_STATUS,
             busy=_M_PG_BUSY,
@@ -1771,16 +1826,29 @@ class sep_efuse_shim_response_fault_test(sep_base_test):
         nxt = await self._poll_pg(_M_PG_DONE, poll_bound)
         nxt = await self._rd(PROGRAM_CTRL_ADDR) if nxt is not None else None
         await self._wr(PROGRAM_CTRL_ADDR, 0)
-        word0 = bank_words(self.rd_known(dut.otp_bank_probe_o))[0]
-        staged0 = self.p.image.words[0]
-        self.chk.obs(
-            "PROG-AFTER-TIMEOUT",
-            word0=f"0x{word0:08x}",
-            staged=f"0x{staged0:08x}",
-            diff=f"0x{word0 ^ staged0:08x}",
-            leg="tmo_long",
+        self._grade(
+            "TMO-LONG-PROG-NEXT",
+            nxt is not None
+            and _b(nxt, _M_PG_DONE) == 1
+            and _b(nxt, _M_PG_STATUS) == 0
+            and _b(nxt, _M_PG_BUSY) == 0,
+            leg="prog",
+            b_addr=b["addr"],
             next_pg="none" if nxt is None else f"0x{nxt:08x}",
-            graded=0,
+        )
+        bank_post = bank_words(self.rd_known(dut.otp_bank_probe_o))
+        diff = [i for i, (x, y) in enumerate(zip(bank_pre, bank_post)) if x != y]
+        self._grade(
+            "TMO-LONG-BANK",
+            not diff,
+            leg="prog",
+            b_addr=b["addr"],
+            diff_words=",".join(map(str, diff)) or "none",
+            first_diff="none"
+            if not diff
+            else f"{diff[0]}:0x{bank_pre[diff[0]]:08x}->0x{bank_post[diff[0]]:08x}",
+            word0=f"0x{bank_post[0]:08x}",
+            next_pg="none" if nxt is None else f"0x{nxt:08x}",
         )
         init_rb = await self._rd(_SHIM_ADDR) & _SHIM_MASK
         tmo_rb = await self._rd(_PG_TMO_ADDR) & _TMO_MASK
@@ -2302,7 +2370,7 @@ class sep_efuse_shim_response_fault_test(sep_base_test):
         await ClockCycles(dut.clk_i, 64)
         await self._wr(PROGRAM_CTRL_ADDR, 0)
 
-        # Step 11, logged only: a new unheld program of spare bit d on the same
+        # Step 11: a new unheld program of spare bit d on the same
         # interface, with no reset after the timeout. Bit d is a zero spare bit of the
         # staged image other than a, b and c, outside SHIM_CTRL_WORDS, so the step-12
         # control compares no word that d can change. Its draw follows every plan draw.
@@ -2324,6 +2392,13 @@ class sep_efuse_shim_response_fault_test(sep_base_test):
             d["addr"],
         )
         await self._wr(_PG_TMO_ADDR, _TMO_CYC_RESET)
+        tmo_off = await self._rd(_PG_TMO_ADDR)
+        self._ctrl(
+            "PROG-AFTER-TIMEOUT-OFF",
+            tmo_off & (_TMO_EN | _TMO_CYC) == _TMO_CYC_RESET & (_TMO_EN | _TMO_CYC),
+            tmo=f"0x{tmo_off:08x}",
+            exp=f"0x{_TMO_CYC_RESET & (_TMO_EN | _TMO_CYC):08x}",
+        )
         await self._wr(PROGRAM_ADDR_ADDR, program_addr_word(d["addr"]))
         next_go = self.clk
         await self._wr(PROGRAM_CTRL_ADDR, program_ctrl_word(data=1))
@@ -2336,27 +2411,34 @@ class sep_efuse_shim_response_fault_test(sep_base_test):
         d_got = None if d_rd is None else (d_rd[2] >> bit_d) & 1
         c_got = None if c_rd is None else (c_rd[2] >> c["bit"]) & 1
 
-        self.logger.info(
-            "OBS-PROG-AFTER-TIMEOUT LOG seed=%d d_addr=%d d_field=%s d_word=%d c_addr=%d "
-            "tmo_reg=0x%x next_clks=%s next_pg=%s next_done=%s next_status=%s next_busy=%s "
-            "d_rd=%s d_word_read=%s d_bit=%s c_rd=%s c_word_read=%s c_bit=%s graded=0",
-            seed,
-            d["addr"],
-            f_d,
-            field_word(f_d) + ww_d,
-            c["addr"],
-            _TMO_CYC_RESET,
-            "none" if next_clks is None else next_clks,
-            "none" if next_pg is None else f"0x{next_pg:08x}",
-            "none" if next_pg is None else _b(next_pg, _M_PG_DONE),
-            "none" if next_pg is None else _b(next_pg, _M_PG_STATUS),
-            "none" if next_pg is None else _b(next_pg, _M_PG_BUSY),
-            "none" if d_rd is None else f"{d_rd[0]}/{d_rd[1]}",
-            "none" if d_rd is None else f"0x{d_rd[2]:08x}",
-            "none" if d_got is None else d_got,
-            "none" if c_rd is None else f"{c_rd[0]}/{c_rd[1]}",
-            "none" if c_rd is None else f"0x{c_rd[2]:08x}",
-            "none" if c_got is None else c_got,
+        self._grade(
+            "PROG-AFTER-TIMEOUT",
+            next_pg is not None
+            and _b(next_pg, _M_PG_DONE) == 1
+            and _b(next_pg, _M_PG_STATUS) == 0
+            and _b(next_pg, _M_PG_BUSY) == 0
+            and d_rd is not None
+            and d_rd[1] == 0
+            and d_got == 1,
+            d_addr=d["addr"],
+            d_field=f_d,
+            d_word=field_word(f_d) + ww_d,
+            tmo_reg=f"0x{_TMO_CYC_RESET:x}",
+            next_clks="none" if next_clks is None else next_clks,
+            next_pg="none" if next_pg is None else f"0x{next_pg:08x}",
+            next_done="none" if next_pg is None else _b(next_pg, _M_PG_DONE),
+            next_status="none" if next_pg is None else _b(next_pg, _M_PG_STATUS),
+            next_busy="none" if next_pg is None else _b(next_pg, _M_PG_BUSY),
+            d_rd="none" if d_rd is None else f"{d_rd[0]}/{d_rd[1]}",
+            d_word_read="none" if d_rd is None else f"0x{d_rd[2]:08x}",
+            d_bit="none" if d_got is None else d_got,
+        )
+        self.chk.info(
+            "PROG-AFTER-TIMEOUT-C",
+            c_addr=c["addr"],
+            c_rd="none" if c_rd is None else f"{c_rd[0]}/{c_rd[1]}",
+            c_word_read="none" if c_rd is None else f"0x{c_rd[2]:08x}",
+            c_bit="none" if c_got is None else c_got,
         )
         if d_rd is not None and d_rd[1] == 0 and d_got == 1:
             self.burned.append(d)
@@ -2469,7 +2551,7 @@ class sep_efuse_shim_response_fault_test(sep_base_test):
                     raise AssertionError(
                         f"SETUP FAIL seed={seed} reason=bit_s_clear addr={spare['addr']}"
                     )
-            await self._prog_bank_err(leg, spare, mode, poll_bound, pre_bit)
+            resp_data = await self._prog_bank_err(leg, spare, mode, poll_bound, pre_bit)
             if leg == "write_set":
                 continue
             word_x, bit_x = await self._direct_bit(spare)
@@ -2480,6 +2562,19 @@ class sep_efuse_shim_response_fault_test(sep_base_test):
                 word=f"0x{word_x:08x}",
                 bit=bit_x,
             )
+            if leg == "readback":
+                resp_bit = (
+                    (resp_data[0] >> (spare["addr"] % 32)) & 1 if len(resp_data) == 1 else None
+                )
+                self._ctrl(
+                    "PROG-BANK-ERR-RB-BIT",
+                    bit_x == 1 and resp_bit == 1,
+                    bit_addr=spare["addr"],
+                    word=f"0x{word_x:08x}",
+                    bit=bit_x,
+                    resp_data=",".join(f"0x{d:08x}" for d in resp_data) or "none",
+                    resp_bit="none" if resp_bit is None else resp_bit,
+                )
             if bit_x == 1:
                 self.burned.append(spare)
                 self._set_golden()
@@ -2528,6 +2623,6 @@ class sep_efuse_shim_response_fault_test(sep_base_test):
         await self._ctrlword_sense(lc_w, "lc_state", sense_bound)
 
         # Step 17, after the last sense: a program that times out at 2^16 cycles, and
-        # the program after it, logged.
+        # the program after it.
         await self._tmo_long_prog_leg(a, b, sense_bound, poll_bound)
         self.chk.finish()

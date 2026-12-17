@@ -720,7 +720,7 @@ grades the rise on both lock flavours of one seed-selected spare; the
 |CHK-SECTM-BLOCK
 |With the strap high, the stored value is unchanged: the bus readback equals the read before the write, and the sensed shadow word of the field on `efuse_shadow_probe_o` equals the word staged in the OTP image (the resense reloads every shadow from that image; `otp_fuse_controller.adoc:222-224`). The probe does not use the bus read path, so a read path that returns 0 at `secure_tm` = 1 cannot hide a refused write that reached the shadow.
 |CHK-LOCK-WR-RESP
-|With the strap high, the BRESP of each refused write is SLVERR (`case=sectm`). Secure test mode adds a shadow write lock on these fields (`hw/ip/efuse/doc/architecture.adoc:434-435`; `otp_fuse_controller.adoc:222-224`), so a refused write is a write that a lock blocks, and `otp_fuse_controller.adoc:117-120` states SLVERR. A FAIL ends the leaf.
+|With the strap high, the BRESP of each refused write is SLVERR (`case=sectm`). Secure test mode adds a shadow write lock on these fields (`hw/ip/efuse/doc/architecture.adoc:438-439`; `otp_fuse_controller.adoc:222-224`), so a refused write is a write that a lock blocks, and `otp_fuse_controller.adoc:117-120` states SLVERR. A FAIL ends the leaf.
 |CHK-SECTM-IRQ
 |With the strap high, each refused write pulses `[33]` for one clock: low at the clock edge before the write, high at exactly one clock edge of its watched window (through the first clock edge after its response), and low at every clock edge of the readback after it (`otp_fuse_controller.adoc:117-120`: a blocked write pulses the locked-field access interrupt for one clock; `hw/sys/sep/doc/interrupts.adoc:199-204`, source 34). A FAIL ends the leaf. Evidence: `CHK-SECTM-IRQ PASS: <field>[<word>] refused write: [33] low_before=1 high_clks=1 readback_high_clks=0`.
 |OBS-SECTM-CONTRAST
@@ -737,7 +737,7 @@ fuse bit. `LOCKS` and `LOCKS_SPARE` are the two windows of one field, so a
 refusal on either is the same lock. The refused write must not reach the
 shadow, and it completes with SLVERR and raises source 34 during the write
 (CHK-LOCK-WR-RESP, CHK-SECTM-IRQ): secure test mode adds a shadow write lock
-(`hw/ip/efuse/doc/architecture.adoc:434-435`) on the fields that
+(`hw/ip/efuse/doc/architecture.adoc:438-439`) on the fields that
 `otp_fuse_controller.adoc:222-224` lists, so `otp_fuse_controller.adoc:117-120`
 applies. `LC_STATE` is
 written in bytes [31:8], which leave the lifecycle nibble alone; a read of

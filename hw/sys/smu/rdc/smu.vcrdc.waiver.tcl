@@ -45,8 +45,10 @@ waive_violation -add {SMU_SETUP_RESET_ASSERT_MISSING_sep_wdt_loop} \
     -filter [apply_modprefix [apply_prefix {((ReasonInfoList:ReasonInfo:ReasonCode == "WRONG_ASSERT_VALUE") OR (ReasonInfoList:ReasonInfo:ReasonCode == "BLOCKED_ASSERT_VALUE")) AND ((SeqObject =~ "${PREFIX}u_smc/u_smc_peripherals/u_smc_reset_unit/u_smc_reset_sync/u_rst_wdt_smc_sync/*") OR (SeqObject =~ "${PREFIX}u_smc/u_smc_peripherals/u_smc_reset_unit/u_smc_reset_ctrl/u_wdt_reset_stretcher_n0_scan/*")) AND ((ResetInfoList:ResetInfo:ResetName == "PRIMARY_RESET_N") OR (ResetInfoList:ResetInfo:ResetName == "PRIMARY_RESET_N_SMC_CLK") OR (ResetInfoList:ResetInfo:ResetName == "SEP_WDT_RESET_N") OR (ResetInfoList:ResetInfo:ResetName == "RST_WDT_AON_CLK_N"))}]] \
     -app { rdc } -tag { SETUP_RESET_ASSERT_MISSING } -user { nbetik } -timestamp { 16-09-2026 12:50:22 }
 
+# VC SpyGlass reports this group in some runs and not others on the same RTL, so a run
+# where it matches nothing does not show it is unused.
 waive_violation -add {SMU_SETUP_RESET_ASSERT_MISSING_veer_ndmreset_leg} \
-    -comment {The VeeR core reset is core_rst_l = rst_l & (dbg_core_rst_l | scan_mode), where dbg_core_rst_l is the inverted ndmreset core-reset flop of el2_dbg. POWERGOOD_STABLE_N resets that flop through dbg_rst_l, which drives the deasserted value down the ndmreset leg; it also asserts PRIMARY, which SMU drives into the SEP rst_ni and so into rst_l, so core_rst_l asserts. Only the ndmreset leg carries the wrong value. el2_veer_wrapper also connects core_rst_l to the rst_l of its memory block (mem: the ICCM and DCCM flops), so the same leg reaches those flops.} \
+    -comment {The VeeR core reset is core_rst_l = rst_l & (dbg_core_rst_l | scan_mode), where dbg_core_rst_l is the inverted ndmreset core-reset flop of el2_dbg; it resets the core, the debug module's core-side flops (el2_dbg rst_l) and the ICCM/DCCM wrapper (el2_mem rst_l). POWERGOOD_STABLE_N resets the ndmreset flop through dbg_rst_l, which drives the deasserted value down the ndmreset leg; it also asserts PRIMARY, which SMU drives into the SEP rst_ni and so into rst_l, so core_rst_l asserts. Only the ndmreset leg carries the wrong value.} \
     -filter [apply_modprefix [apply_prefix {(ReasonInfoList:ReasonInfo:ReasonCode == "WRONG_ASSERT_VALUE") AND ((SeqObject =~ "${PREFIX}gen_sep.u_sep/u_sep_cpu/u_el2_veer_wrapper/veer/*") OR (SeqObject =~ "${PREFIX}gen_sep.u_sep/u_sep_cpu/u_el2_veer_wrapper/mem/*")) AND (ResetInfoList:ResetInfo:ResetName == "POWERGOOD_STABLE_N")}]] \
     -exact_match {ResetInfoList:ResetInfo:ResetName} -app { rdc } -tag { SETUP_RESET_ASSERT_MISSING } -user { nboettcher } -timestamp { 30-11-2026 15:20:00 }
 
@@ -98,3 +100,8 @@ waive_violation -add {SMU_SETUP_RESET_OVERLAP_CROSS_BLOCK_TREE} \
     -comment {DTP trst_n_combined is passed through the PTAP TAP controller and the SMC STAP to smc_cpu_jtag_reset_i, where smu.sv inverts it into the active-high JTAG_RESET. One declared reset reaching the root of another is the reset tree by construction.} \
     -filter [apply_modprefix [apply_prefix {(SrcRstInfo:ResetName == "trst_n_combined") AND (DesRstInfo:ResetName == "JTAG_RESET")}]] \
     -app { rdc } -tag { SETUP_RESET_OVERLAP } -user { nbetik } -timestamp { 17-09-2026 00:00:00 }
+
+waive_violation -add {SMU_SETUP_RESET_DRIVING_NON_ASYNC_PIN_sep_dbg_disable_stap_sep} \
+    -comment {The SEP Life Cycle Controller dbg_disable stap_sep flop is the SEP core debug hold (SEP_CORE_TAP_DBG_HOLD) inside SEP, and SMU also routes it to DTP as debug-disable state, which DTP takes as data through its two-flop gen_dbg_disable_sync_n0_scan synchronizer before it gates the SEP STAP.} \
+    -filter [apply_prefix {(ResetName == "${PREFIX}gen_sep.u_sep/u_sep_crypto/u_sep_lifecycle_ctrl/dbg_disable_q_n0_scan.stap_sep") AND (NonResetInstance =~ "${PREFIX}u_dtp/u_jtag_intf_unit/gen_dbg_disable_sync_n0_scan[*].u_dbg_disable_sync_n0_scan/*")}] \
+    -app { rdc } -tag { SETUP_RESET_DRIVING_NON_ASYNC_PIN } -user { nboettcher } -timestamp { 17-12-2026 16:00:00 }
