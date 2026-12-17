@@ -110,74 +110,78 @@ def tel_addr(register: str, receiver: int = 0) -> int:
     )
 
 
-# ATB message format, transcribed from the telemetry receiver specification:
-# hw/ip/telemetry_receiver/doc/index.adoc "Message Format" (eight little-endian
-# beats form a 64-bit packet; a message ends at the packet with ``last_packet``
-# set; ``last_packet`` is bit 63 of each packet; ``probe_id`` is bits [60:56]
-# of the first packet; a block is 9 bits, one valid bit and one data byte,
-# seven per packet; a counter is four consecutive blocks, most-significant
-# byte first, valid only when all four blocks are valid), doc/interface.adoc
-# (ATB_DATA_WIDTH 8, PACKET_WIDTH 64, ``atid_i`` 7 bits) and the generated
-# regs/gen/c/telemetry_receiver.h (PROBE_ID width; COUNTER_VLDS bit i is
-# counter i).
-ATB_BEAT_BITS = 8
-ATB_PACKET_BITS = 64
-ATB_BEATS_PER_PACKET = ATB_PACKET_BITS // ATB_BEAT_BITS
-ATB_LAST_PACKET_BIT = 63
-ATB_PROBE_ID_MSB = 60
-ATB_PROBE_ID_LSB = 56
-ATB_PROBE_ID_BITS = telemetry_receiver_u32("TELEMETRY_RECEIVER__TELEMETRY_PROBE_ID__PROBE_ID_bw")
-ATB_PROBE_ID_MASK = (1 << ATB_PROBE_ID_BITS) - 1
-ATB_BLOCK_BITS = ATB_BEAT_BITS + 1
-ATB_BLOCKS_PER_PACKET = 7
-ATB_BLOCKS_PER_COUNTER = 4
-assert ATB_PROBE_ID_MSB - ATB_PROBE_ID_LSB + 1 == ATB_PROBE_ID_BITS
-assert ATB_BLOCKS_PER_PACKET * ATB_BLOCK_BITS + 1 == ATB_PACKET_BITS
+def telemetry_word(beat: Beat) -> int:
+    """The TELEMETRY_DATA value a read of ``beat`` returns."""
+    atid, data = beat
+    return VALID_BM | ((atid << ATID_BP) & ATID_BM) | ((data << DATA_BP) & DATA_BM)
 
-# Seven 9-bit blocks fill bits 62:0 below ``last_packet``, so block boundaries
-# sit at multiples of 9 and ``probe_id`` lies inside the top block, bits 62:54.
-# The specification does not say which of the seven positions is block 0,
-# whether a block's valid bit is its top or its bottom bit, or which block
-# begins counter 0. The frame below is DV-owned and independent of all three:
-# the header block is left invalid under either orientation, and every other
-# block is all ones, the only 9-bit pattern that reads valid with the same data
-# byte whichever bit is the valid bit. Any four consecutive valid blocks then
-# reassemble COUNTER_VALUE in either byte order, and the six valid blocks hold
-# exactly one counter's worth, so byte order and block placement are not
-# discriminated here.
-ATB_HEADER_BLOCK_LSB = ATB_LAST_PACKET_BIT - ATB_BLOCK_BITS
-ATB_BLOCK_FILL = (1 << ATB_BLOCK_BITS) - 1
-COUNTER_FILL_BYTE = ATB_BLOCK_FILL & ((1 << ATB_BEAT_BITS) - 1)
-COUNTERS_SENT = (ATB_BLOCKS_PER_PACKET - 1) // ATB_BLOCKS_PER_COUNTER
-COUNTER_VALUE = int.from_bytes(bytes([COUNTER_FILL_BYTE]) * ATB_BLOCKS_PER_COUNTER, "big")
-EXPECTED_COUNTER_VLDS = (1 << COUNTERS_SENT) - 1
-assert ATB_HEADER_BLOCK_LSB <= ATB_PROBE_ID_LSB and ATB_PROBE_ID_MSB < ATB_LAST_PACKET_BIT
-assert COUNTERS_SENT == 1
 
-PROBE_ID = 0x0B
-assert PROBE_ID <= ATB_PROBE_ID_MASK
-ATB_ID = 0x2A
-ATB_ID_ALL = 0x7F
-ATB_BEAT_MASK = (1 << ATB_BEAT_BITS) - 1
-NUM_RECEIVERS = 3
-RECEIVER_PROBE_IDS = (0x15, 0x0A, 0x13)
-# The probe id is the low bits of the top beat of the first packet. A frame assembled one or
-# more beats late can have there one of the frame's lower beats (0xFF, or 0x3F beside the header
-# block: all ones under the probe id mask) or a zero beat, the data S7 offers while it stalls
-# the lane; which of the two depends on the beat offset. A probe id equal to either could read
-# back right from a shifted frame, so no receiver's id may be one of them, and the ids differ so
-# a lane swap shows.
-SHIFTED_FRAME_PROBE_IDS = (0, COUNTER_FILL_BYTE & ATB_PROBE_ID_MASK)
-assert not set(SHIFTED_FRAME_PROBE_IDS) & {PROBE_ID, *RECEIVER_PROBE_IDS}, (
-    "a probe id equal to a zero beat or a fill beat reads back right from a shifted frame"
-)
-assert len(set(RECEIVER_PROBE_IDS)) == NUM_RECEIVERS, (
-    "one probe id per receiver, all different, so a lane swap shows"
-)
-BACKPRESSURE_BEATS = 512
-ATB_READY_BOUND = 64
-STATUS_POLL_BOUND = 200
-AF_SETTLE_CYCLES = 16
+def beat_stream(first_atid: int, first_data: int, count: int) -> list[Beat]:
+    """``count`` beats, each with an ATID and a data byte no other beat in it shares."""
+    return [
+        ((first_atid + i) % (1 << ATB_ID_BITS), (first_data + 3 * i) % (1 << ATB_DATA_BITS))
+        for i in range(count)
+    ]
+
+
+def set_lane(dut, name: str, lane: int, width: int, value: int) -> None:
+    pin = getattr(dut, name)
+    mask = ((1 << width) - 1) << (lane * width)
+    current = int(pin.value) if pin.value.is_resolvable else 0
+    pin.value = (current & ~mask) | ((value << (lane * width)) & mask)
+
+
+def atready(dut, lane: int) -> int:
+    val = dut.tb_telemetry_atready.value
+    if not val.is_resolvable:
+        raise AssertionError(f"X/Z on tb_telemetry_atready: {val}")
+    return (int(val) >> lane) & 1
+
+
+class TelemetryBeatSource:
+    """An ATB source on one lane that holds each beat on the pins until ``atready`` takes it."""
+
+    def __init__(self, dut, beats: list[Beat], lane: int = 0) -> None:
+        self.dut = dut
+        self.beats = beats
+        self.lane = lane
+        self.sent = 0
+        self.task = cocotb.start_soon(self._run())
+
+    @property
+    def pending(self) -> int:
+        return len(self.beats) - self.sent
+
+    async def _run(self) -> None:
+        dut, lane = self.dut, self.lane
+        # Each beat goes on the pins just after a rising edge, so the falling edge that samples
+        # atready comes before the rising edge that can take it.
+        await RisingEdge(dut.clk_ref_i)
+        for beat_atid, beat_data in self.beats:
+            set_lane(dut, "tb_telemetry_atid", lane, ATB_ID_BITS, beat_atid)
+            set_lane(dut, "tb_telemetry_atdata", lane, ATB_DATA_BITS, beat_data)
+            set_lane(dut, "tb_telemetry_atvalid", lane, 1, 1)
+            while True:
+                await FallingEdge(dut.clk_ref_i)
+                if atready(dut, lane):
+                    break
+            await RisingEdge(dut.clk_ref_i)
+            self.sent += 1
+        set_lane(dut, "tb_telemetry_atvalid", lane, 1, 0)
+        set_lane(dut, "tb_telemetry_atid", lane, ATB_ID_BITS, 0)
+        set_lane(dut, "tb_telemetry_atdata", lane, ATB_DATA_BITS, 0)
+
+
+CAPTURE_BEATS = beat_stream(0x11, 0xA0, 5)
+RECEIVER_BEATS = [
+    [((1 << ATB_ID_BITS) - 1, (1 << ATB_DATA_BITS) - 1), (0, 0), (0x15 + rx, 0x3C + 0x11 * rx)]
+    for rx in range(NUM_RECEIVERS)
+]
+FULL_BEATS = [
+    beat_stream(0x20 + 0x10 * rx, 0x01 + 0x40 * rx, FULL_OFFER) for rx in range(NUM_RECEIVERS)
+]
+FLUSHED_BEATS = [beat_stream(0x60 + rx, 0x90 + rx, 4) for rx in range(NUM_RECEIVERS)]
+RESENT_BEATS = [beat_stream(0x68 + rx, 0xC8 + rx, 3) for rx in range(NUM_RECEIVERS)]
 
 
 class smu_telemetry_atb_capture_seq:
