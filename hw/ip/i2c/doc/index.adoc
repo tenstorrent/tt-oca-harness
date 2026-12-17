@@ -146,7 +146,13 @@ drives itself:
 After an acknowledged read address, or a read byte the controller
 acknowledged, the addressed target is sending the next byte. A STOP due at
 that point waits for the controller to read that byte, NACK it and store it
-in the RX FIFO.
+in the RX FIFO. This holds for the queue I2C allows there, where the next
+entry, if any, is a read entry. A controller must NACK the last byte it
+reads before a repeated START or a STOP, so an `FDATA.START` entry or a
+write entry queued directly after an acknowledged read address or an
+`FDATA.RCONT` read entry is outside this description: the controller drives
+the STOP without reading the byte, and a target holding SDA low for that
+byte keeps the STOP from completing until software recovers the bus.
 
 Entries not yet started stay in the FMT FIFO. The STOP raises
 `INTR_STATE.CMD_COMPLETE`; the clear raises no event of its own.
