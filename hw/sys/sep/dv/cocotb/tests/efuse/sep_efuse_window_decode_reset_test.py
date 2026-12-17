@@ -65,7 +65,7 @@ Checkers:
                   lifecycle filter of the OTP JTAG port refuses every JTAG access
                   outside the token block with SLVERR and read data ``0xBADCAB1E``
                   (``hw/sys/sep/doc/otp_fuse_controller.adoc:158-168``;
-                  ``hw/ip/efuse/doc/architecture.adoc:353-357``). Two accesses are
+                  ``hw/ip/efuse/doc/architecture.adoc:380-384``). Two accesses are
                   graded: the first OTP JTAG read of word i after the step 21 cold
                   reset (``part=rd``: SLVERR, read data ``0xBADCAB1E``) and the first
                   access after the first cold reset of step 22, an OTP JTAG write of

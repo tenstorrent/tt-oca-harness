@@ -69,7 +69,7 @@ class sep_rom_dbg_lock_sip_dis_refuse_test(sep_firmware_cntl_secure_boot_flow_te
         lc = image.lc_raw()
         sboot_dis = image.field_int("SBOOT_DIS") & SBOOT_DIS_MASK
         bl1_ver = image.field_int("BL1_VERSION")
-        revoke = image.field_int("CHIPLET_PUBK_REVOKE")
+        revoke = image.field_int("PUBK_REVOKE")
         sip_dis = image.field_int("SIP_DIS")
         sys_dis = image.field_int("SYS_DIS")
         locks = image.field_int("LOCKS")
@@ -84,7 +84,7 @@ class sep_rom_dbg_lock_sip_dis_refuse_test(sep_firmware_cntl_secure_boot_flow_te
             f"secure boot would be off for a different reason"
         )
         assert bl1_ver == 0, f"BL1_VERSION is 0x{bl1_ver:x}, expected 0 (rollback would mask this)"
-        assert revoke == 0, f"CHIPLET_PUBK_REVOKE is 0x{revoke:x}, expected 0"
+        assert revoke == 0, f"PUBK_REVOKE is 0x{revoke:x}, expected 0"
         self.logger.info(
             "CHK-DBG-LOCK-STIMULUS: OTP LC raw=0x%x (%s), SIP_DIS=0x%x, "
             "SYS_DIS=0x%x, LOCKS=0x%x, SBOOT_DIS=%d",

@@ -3,23 +3,28 @@
 //
 // JTAG2AXI Run-Test/Idle cycles across TCK and system clock ratios. Each pass
 // retimes the system clock into one band of TCK-to-system-clock ratio, taken
-// in a seeded order: near 1, 1.25 to 3, 3 to 12, and above 12 with the system
-// clock at 10 ns or slower. The system clock stays faster than TCK, and a
-// band the run's TCK period cannot reach is skipped. On each bridge, in a
-// seeded order, the pass then probes a DMI operation at every distance from
-// the shortest the TAP allows to DtpDmiSettleTck + 2, in a seeded order. A
-// distance counts TCK cycles from the one that leaves the operation's
-// Update-DR. A read of sbaddress0 is probed by the capture of the next DMI
-// scan, chained from Update-DR at two cycles and from Run-Test/Idle beyond. A
-// write of sbaddress0 is probed by the update of a scan that shifts no bit,
-// two cycles after that scan's capture, and the status it left is read after
-// the bench's idle cycles. A probe within DtpDmiBusyTck cycles reads busy and
-// one DtpDmiSettleTck cycles or more after reads 0; between the two the
-// bridge model accepts either. Each probe ends with an op-3 scan that leaves
-// status 0 and the written value in the DMI register, so the next scan's
-// capture shows the read data. Each bridge then makes a bus write and a bus
-// read at the pass's ratio, and the pass restores the drawn system clock
-// period with every bridge idle. The cocotb twin is
+// in a seeded order. Four bands keep the system clock faster than TCK: near
+// 1, 1.25 to 3, 3 to 12, and above 12 with the system clock at 10 ns or
+// slower; a band of these the run's TCK period cannot reach is skipped. Two
+// make it slower, its period 1 to 3 and 3 to 8 TCK periods. The pass's settle
+// bound is DtpDmiSettleTck times dtp_dmi_clock_scale of the two periods, and
+// the bench idles past it after every access. On each bridge, in a seeded
+// order, the pass then probes a DMI operation, in a seeded order, at every
+// distance from the shortest the TAP allows to DtpDmiBusyTck + 1, at the
+// settle bound and the two distances after it, and at WindowProbes seeded
+// distances between, which at a factor of 1 are all of them. A distance
+// counts TCK cycles from the one that leaves the operation's Update-DR. A
+// read of sbaddress0 is probed by the capture of the next DMI scan, chained
+// from Update-DR at two cycles and from Run-Test/Idle beyond. A write of
+// sbaddress0 is probed by the update of a scan that shifts no bit, two cycles
+// after that scan's capture, and the status it left is read after the
+// bench's idle cycles. A probe within DtpDmiBusyTck cycles reads busy and one
+// at the settle bound or more after reads 0; between the two the bridge
+// model accepts either. Each probe ends with an op-3 scan that leaves status
+// 0 and the written value in the DMI register, so the next scan's capture
+// shows the read data. Each bridge then makes a bus write and a bus read at
+// the pass's ratio, and the pass restores the drawn system clock period with
+// every bridge idle. The cocotb twin is
 // seq_lib/dtp_jtag2axi_clock_ratio_test_seq.py.
 
 class dtp_jtag2axi_clock_ratio_test_seq extends dtp_jtag2axi_base_test_seq;
@@ -30,12 +35,32 @@ class dtp_jtag2axi_clock_ratio_test_seq extends dtp_jtag2axi_base_test_seq;
   // its capture.
   localparam int unsigned CaptureMinTck = 2;
   localparam int unsigned UpdateMinTck = 4;
-  localparam int unsigned ProbeMaxTck = DtpDmiSettleTck + 2;
+  // Probes past the settle bound.
+  localparam int unsigned SettledProbes = 3;
+  // Seeded probes between the busy and settle bounds; at a settle bound of
+  // DtpDmiSettleTck, every distance between.
+  localparam int unsigned WindowProbes = DtpDmiSettleTck - DtpDmiBusyTck - 2;
   localparam int unsigned SysClkMinNs = 10;
   // System clock cycles between a retime and the next scan.
   localparam int unsigned RetimeSettleCycles = 16;
-  localparam int unsigned NumBands = 4;
-  localparam string BandNames[NumBands] = '{"near 1", "1.25 to 3", "3 to 12", "above 12"};
+  localparam int unsigned NumBands = 6;
+  localparam string BandNames[NumBands] = '{
+      "near 1",
+      "1.25 to 3",
+      "3 to 12",
+      "above 12",
+      "slow 1 to 3",
+      "slow 3 to 8"
+  };
+  localparam int unsigned NumSlowBands = 2;
+  localparam int unsigned NumFastBands = NumBands - NumSlowBands;
+  // The TCK periods in one system clock period at the top of each slow band.
+  localparam int unsigned SlowBandTops[NumSlowBands] = '{3, 8};
+  // The parts of CHK-J2A-IDLE that +DTP_J2A_IDLE_NEGATIVE=<part> corrupts:
+  // the shortest probe of each kind expects 0, or the probe at the settle
+  // bound expects busy.
+  localparam int unsigned IdleNegativeBusy = 1;
+  localparam int unsigned IdleNegativeSettle = 2;
 
   typedef bit [1:0] statuses_t[int unsigned];
 
@@ -51,6 +76,11 @@ class dtp_jtag2axi_clock_ratio_test_seq extends dtp_jtag2axi_base_test_seq;
     int unsigned drawn = tb_vif.clk_period_ns;
     int unsigned band;
     int unsigned period;
+    if (test_cfg.j2a_idle_negative > IdleNegativeSettle)
+      `uvm_fatal(get_type_name(), $sformatf(
+                 "+DTP_J2A_IDLE_NEGATIVE=%0d: the parts are 1 (busy side) and 2 (settle side)",
+                 test_cfg.j2a_idle_negative
+                 ))
     seed_scenario_rng();
     `uvm_info(get_type_name(), "=== JTAG2AXI Run-Test/Idle cycles across clock ratios ===", UVM_LOW)
     enable_all_debug();
@@ -78,13 +108,20 @@ class dtp_jtag2axi_clock_ratio_test_seq extends dtp_jtag2axi_base_test_seq;
   // period cannot reach it.
   static function void band_periods(int unsigned band, int unsigned tck_ns, output int unsigned low,
                                     output int unsigned high);
-    int unsigned edges[NumBands+1] = '{
+    int unsigned edges[NumFastBands+1] = '{
         tck_ns,
         2 * ((4 * tck_ns + 9) / 10),
         2 * ((tck_ns + 5) / 6),
         2 * ((tck_ns + 23) / 24),
         SysClkMinNs
     };
+    if (band >= NumFastBands) begin
+      int unsigned slow = band - NumFastBands;
+      int unsigned bottom = (slow == 0) ? tck_ns : SlowBandTops[slow-1] * tck_ns;
+      low  = bottom + 2;
+      high = SlowBandTops[slow] * tck_ns;
+      return;
+    end
     low  = (edges[band+1] > SysClkMinNs) ? edges[band+1] : SysClkMinNs;
     high = edges[band] - 2;
   endfunction
@@ -92,15 +129,22 @@ class dtp_jtag2axi_clock_ratio_test_seq extends dtp_jtag2axi_base_test_seq;
   // The bands in the order the run's seed gives them, the same in both
   // realizations.
   function void band_order(output int unsigned order[$]);
+    int unsigned bands[$];
+    int unsigned orders = 1;
+    int unsigned radix;
     int unsigned index;
-    int unsigned bands [$] = '{0, 1, 2, 3};
-    int unsigned radix [NumBands] = '{6, 2, 1, 1};
-    index = ocah_rng::salted_seed(scenario_seed - loop_index, "clock_ratio_bands") % 24;
+    for (int unsigned b = 0; b < NumBands; b++) begin
+      bands.push_back(b);
+      orders *= b + 1;
+    end
+    index = ocah_rng::salted_seed(scenario_seed - loop_index, "clock_ratio_bands") % orders;
+    radix = orders;
     order = {};
-    foreach (radix[i]) begin
-      order.push_back(bands[index/radix[i]]);
-      bands.delete(index / radix[i]);
-      index %= radix[i];
+    for (int unsigned remaining = NumBands; remaining > 0; remaining--) begin
+      radix /= remaining;
+      order.push_back(bands[index/radix]);
+      bands.delete(index / radix);
+      index %= radix;
     end
   endfunction
 
@@ -142,10 +186,8 @@ class dtp_jtag2axi_clock_ratio_test_seq extends dtp_jtag2axi_base_test_seq;
     m_dmi_value = random_sbaddress0(t);
     dmi_write(t, DTP_DM_SBADDRESS0, m_dmi_value, {ctx, ".setup"});
     select_dmi(t);
-    for (int unsigned d = CaptureMinTck; d <= ProbeMaxTck; d++) reads.push_back(d);
-    for (int unsigned d = UpdateMinTck; d <= ProbeMaxTck; d++) writes.push_back(d);
-    reads.shuffle();
-    writes.shuffle();
+    probe_distances(CaptureMinTck, reads);
+    probe_distances(UpdateMinTck, writes);
     while (reads.size() != 0 || writes.size() != 0) begin
       if (writes.size() != 0) begin
         int unsigned d = writes.pop_front();
@@ -161,6 +203,22 @@ class dtp_jtag2axi_clock_ratio_test_seq extends dtp_jtag2axi_base_test_seq;
     check_bounds(t, read_status, write_status, ctx);
   endtask
 
+  // The probe distances of one kind, from `shortest`, in a seeded order:
+  // every one to DtpDmiBusyTck + 1, WindowProbes seeded ones below the settle
+  // bound, and SettledProbes from the settle bound.
+  function void probe_distances(input int unsigned shortest, output int unsigned distances[$]);
+    int unsigned settle = settle_tck();
+    int unsigned window_first = DtpDmiBusyTck + 2;
+    int unsigned window[$];
+    distances = {};
+    for (int unsigned d = shortest; d < window_first; d++) distances.push_back(d);
+    for (int unsigned d = window_first; d < settle; d++) window.push_back(d);
+    window.shuffle();
+    for (int unsigned i = 0; i < WindowProbes; i++) distances.push_back(window[i]);
+    for (int unsigned d = settle; d < settle + SettledProbes; d++) distances.push_back(d);
+    distances.shuffle();
+  endfunction
+
   // Write a seeded sbaddress0 and update a scan that shifts no bit
   // `distance` TCK cycles later; `status` is the status that update left.
   task write_probe(input dtp_j2a_target_t t, input int unsigned distance, input string ctx,
@@ -175,7 +233,7 @@ class dtp_jtag2axi_clock_ratio_test_seq extends dtp_jtag2axi_base_test_seq;
       m_dr_chained = 1'b1;
     end
     dmi_zero_shift();
-    run_test_idle(DmiIdleTck);
+    run_test_idle(idle_tck());
     m_dmi_value = value;
     clear_scan(t, value, {ctx, ".status"}, status);
   endtask
@@ -190,6 +248,8 @@ class dtp_jtag2axi_clock_ratio_test_seq extends dtp_jtag2axi_base_test_seq;
             DTP_DM_SBADDRESS0, m_dmi_value);
     if (distance > CaptureMinTck + 1) run_test_idle(distance - CaptureMinTck - 1);
     clear_scan(t, op_data, {ctx, ".capture"}, status);
+    // The next scan captures no earlier than the settle bound of the read.
+    if (settle_tck() > distance + DtpDmiLen) run_test_idle(settle_tck() - distance - DtpDmiLen);
   endtask
 
   // A DMI scan whose update is op 3 of sbaddress0 and the written value,
@@ -213,15 +273,12 @@ class dtp_jtag2axi_clock_ratio_test_seq extends dtp_jtag2axi_base_test_seq;
   endtask
 
   // CHK-J2A-IDLE: every probe within DtpDmiBusyTck reads busy and every
-  // probe DtpDmiSettleTck or more after reads 0, a bound the bench's idle
-  // cycles exceed.
+  // probe at the settle bound or more after reads 0.
   function void check_bounds(dtp_j2a_target_t t, statuses_t reads, statuses_t writes, string ctx);
     string read_from;
     string write_from;
     string read_busy;
     string write_busy;
-    record_field(t, DtpJ2aIdleCheckId, "settle_below_idle", 64'(DtpDmiSettleTck < DmiIdleTck),
-                 64'd1, ctx);
     check_kind(t, "read", reads, CaptureMinTck, ctx);
     check_kind(t, "write", writes, UpdateMinTck, ctx);
     read_from  = complete_from(reads, CaptureMinTck);
@@ -241,15 +298,18 @@ class dtp_jtag2axi_clock_ratio_test_seq extends dtp_jtag2axi_base_test_seq;
               ), UVM_LOW)
   endfunction
 
-  // CHK-J2A-IDLE on one kind of probe. +DTP_J2A_IDLE_NEGATIVE expects 0 from
-  // the shortest probe, so the run must fail.
+  // CHK-J2A-IDLE on one kind of probe. Either part of +DTP_J2A_IDLE_NEGATIVE
+  // makes the run fail.
   function void check_kind(dtp_j2a_target_t t, string kind, statuses_t statuses,
                            int unsigned shortest, string ctx);
+    int unsigned settle = settle_tck();
     foreach (statuses[d]) begin
       bit [1:0] expected;
-      if (d > DtpDmiBusyTck && d < DtpDmiSettleTck) continue;
+      if (d > DtpDmiBusyTck && d < settle) continue;
       expected = (d <= DtpDmiBusyTck) ? DTP_DMI_BUSY : DTP_DMI_SUCCESS;
-      if (test_cfg.j2a_idle_negative && d == shortest) expected = DTP_DMI_SUCCESS;
+      if (test_cfg.j2a_idle_negative == IdleNegativeBusy && d == shortest)
+        expected = DTP_DMI_SUCCESS;
+      if (test_cfg.j2a_idle_negative == IdleNegativeSettle && d == settle) expected = DTP_DMI_BUSY;
       record_field(t, DtpJ2aIdleCheckId, $sformatf("%s probed %0d TCK after update", kind, d),
                    64'(statuses[d]), 64'(expected), ctx);
     end

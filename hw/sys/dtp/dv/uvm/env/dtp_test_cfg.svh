@@ -4,7 +4,9 @@
 // DTP test configuration: the highest configuration level and the only
 // object the seed touches. Randomizes the system-clock and TCK periods from
 // the runner seed (cocotb DtpEnvCfg.randomize_timing parity: 10..100 ns
-// and 100..1000 ns, even so both half periods are whole nanoseconds),
+// for the system clock, and for TCK 20..98 ns in one draw of four and
+// 100..1000 ns in the others, even so both half periods are whole
+// nanoseconds),
 // carries the knob-derived controls (the cocotb environment knobs of the
 // same names), the negative-validation switches, the downstream STAP attach
 // mask and host segment attach, the scoreboard features a test requires, and
@@ -19,14 +21,22 @@ class dtp_test_cfg extends ocah_test_cfg;
 
   // --- randomized timing --------------------------------------------------
   rand int unsigned sys_clk_period_ns;
-  rand int unsigned tck_period_ns;
+  // post_randomize sets tck_period_ns from the half period of the TCK band
+  // drawn: band 0, one draw in four, is the fast band. Each draw is a plain
+  // `inside` range, because the Verilator solver keeps the weights of
+  // neither a `dist` nor a period that an implication ties to the band.
+  int unsigned tck_period_ns;
+  rand int unsigned tck_band;
+  rand int unsigned tck_fast_half_ns;
+  rand int unsigned tck_slow_half_ns;
   constraint sys_clk_c {
     sys_clk_period_ns inside {[10 : 100]};
     sys_clk_period_ns % 2 == 0;
   }
   constraint tck_c {
-    tck_period_ns inside {[100 : 1000]};
-    tck_period_ns % 2 == 0;
+    tck_band inside {[0 : 3]};
+    tck_fast_half_ns inside {[10 : 49]};
+    tck_slow_half_ns inside {[50 : 500]};
   }
 
   // --- knob-derived controls (cocotb env knob names) ---------------------
@@ -66,7 +76,11 @@ class dtp_test_cfg extends ocah_test_cfg;
   bit j2a_sba_busy_negative;  // +DTP_J2A_SBA_BUSY_NEGATIVE
   bit j2a_decode_negative;  // +DTP_J2A_DECODE_NEGATIVE
   bit j2a_isolation_negative;  // +DTP_J2A_ISOLATION_NEGATIVE
-  bit j2a_idle_negative;  // +DTP_J2A_IDLE_NEGATIVE
+  // +DTP_J2A_IDLE_NEGATIVE[=<part>] and +DTP_J2A_CLK_STOP_NEGATIVE[=<part>]:
+  // the part of the check whose expectation is corrupted (the scenario
+  // sequence's table); a bare knob is part 1, and 0 = off.
+  int unsigned j2a_idle_negative;
+  int unsigned j2a_clk_stop_negative;
   bit j2a_dbg_disable_negative;  // +DTP_J2A_DBG_DISABLE_NEGATIVE
   bit j2a_dbg_switch_negative;  // +DTP_J2A_DBG_SWITCH_NEGATIVE
   bit j2a_tap_reset_negative;  // +DTP_J2A_TAP_RESET_NEGATIVE
@@ -99,6 +113,11 @@ class dtp_test_cfg extends ocah_test_cfg;
     require_feature(DtpFeatureIrDecode);
   endfunction
 
+  function void post_randomize();
+    if (tck_band == 0) tck_period_ns = 2 * tck_fast_half_ns;
+    else tck_period_ns = 2 * tck_slow_half_ns;
+  endfunction
+
   // Fill the knob-derived controls through the one knob accessor; the sweep
   // case is a string, which that accessor does not read.
   function void read_knobs();
@@ -126,7 +145,8 @@ class dtp_test_cfg extends ocah_test_cfg;
     j2a_sba_busy_negative = ocah_knobs::is_set("DTP_J2A_SBA_BUSY_NEGATIVE");
     j2a_decode_negative = ocah_knobs::is_set("DTP_J2A_DECODE_NEGATIVE");
     j2a_isolation_negative = ocah_knobs::is_set("DTP_J2A_ISOLATION_NEGATIVE");
-    j2a_idle_negative = ocah_knobs::is_set("DTP_J2A_IDLE_NEGATIVE");
+    j2a_idle_negative = negative_part("DTP_J2A_IDLE_NEGATIVE");
+    j2a_clk_stop_negative = negative_part("DTP_J2A_CLK_STOP_NEGATIVE");
     j2a_dbg_disable_negative = ocah_knobs::is_set("DTP_J2A_DBG_DISABLE_NEGATIVE");
     j2a_dbg_switch_negative = ocah_knobs::is_set("DTP_J2A_DBG_SWITCH_NEGATIVE");
     j2a_tap_reset_negative = ocah_knobs::is_set("DTP_J2A_TAP_RESET_NEGATIVE");
@@ -136,6 +156,12 @@ class dtp_test_cfg extends ocah_test_cfg;
     jtag2axi_status_model_negative = ocah_knobs::is_set("DTP_J2A_STATUS_MODEL_NEGATIVE");
     xtrig_csr_ref_model_negative = ocah_knobs::is_set("DTP_XTRIG_CSR_REF_MODEL_NEGATIVE");
     xtrig_decode_ref_model_negative = ocah_knobs::is_set("DTP_XTRIG_DECODE_REF_MODEL_NEGATIVE");
+  endfunction
+
+  // A part-selecting negative knob: 0 when absent, 1 when bare, else its value.
+  static function int unsigned negative_part(string name);
+    if (!ocah_knobs::is_set(name)) return 0;
+    return ocah_knobs::get_int(name, 1);
   endfunction
 
   // Arm the aggregate JTAG recorder: zero checks or a missing ID fails.

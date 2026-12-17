@@ -117,6 +117,14 @@ typedef struct packed {
 * `FUSE_COMMAND_READ (1'b0)`: Read one or more words from the bank.
 * `FUSE_COMMAND_PROGRAM (1'b1)`: Program one bit into the bank.
 
+*Handshake*: there is no ready signal. The controller holds the request `valid`
+and its payload stable until the SHIM answers with a response `valid` strobe:
+one strobe per word for a read, one for a program. The controller can also
+withdraw `valid` before the response, when a firmware read or program timeout
+expires or firmware changes the read or program enable. The SHIM then sends no
+response for that command and starts the next command only when it is idle
+again. The reference SHIM completes the bank access of a withdrawn command.
+
 The adopter's SHIM defines `status` and `data` in a program response. The
 reference SHIM reads back after every write, returns that word in `data`, and
 sets `status` on a write or read-back PSLVERR or when the bit reads clear. If

@@ -190,7 +190,7 @@ class dtp_jtag2axi_isolation_test_seq extends dtp_jtag2axi_base_test_seq;
     select_dmi(t);
     dmi_raw(t, DTP_DM_SBADDRESS0, '0, DTP_DMI_OP_READ, DTP_DMI_SUCCESS, ctx, 1'b1);
     dmi_raw(t, '0, '0, DTP_DMI_OP_NOP, DTP_DMI_BUSY, ctx, 1'b0, 1'b1, DTP_DM_SBADDRESS0, '0);
-    run_test_idle(DmiIdleTck);
+    run_test_idle(idle_tck());
     loaded.address = DTP_DM_SBADDRESS0;
     loaded.data    = sbaddress0;
     loaded.status  = DTP_DMI_BUSY;
@@ -266,7 +266,7 @@ class dtp_jtag2axi_isolation_test_seq extends dtp_jtag2axi_base_test_seq;
     last_update(victim, dm_before, ctx, address, data);
     disturb(victim, held, ctx, holds);
     switch_ledger(victim.name);
-    run_test_idle(DmiIdleTck);
+    run_test_idle(idle_tck());
     check_victim(victim, address, data, dm_before, writes, reads, held, {ctx, ".after"});
     holds.shuffle();
     foreach (holds[h]) begin
