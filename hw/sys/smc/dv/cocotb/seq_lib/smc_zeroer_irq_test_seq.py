@@ -9,14 +9,17 @@ B handshake and the zeroer's last W beat at every clk_smc_i rise. A 2 KiB job wi
 INT_EN set must raise exactly one pulse after its last B handshake, with the PLIC
 pending bit set and tb_dma_intp low; the same job with INT_EN clear raises none; a job
 whose B responses are held raises none until they are released; two back-to-back jobs
-raise two pulses; a SIZE 0 trigger raises none. Every pulse is one rise wide, and
-clearing INT_EN while a job is held busy suppresses its pulse. A sweep moves an INT_EN
+raise two pulses; a SIZE 0 trigger raises none and leaves STATUS 0. Every pulse is one
+rise wide, and clearing INT_EN while a job is held busy, after SIZE 0, suppresses its
+pulse and reads back STATUS 1 with INT_EN 0. A sweep moves an INT_EN
 clear across the busy fall one cycle at a time and requires every pulse to fall after
-one rise, including the one whose INT_EN was cleared in the cycle after it rose.
+one rise, including the one whose INT_EN was cleared in the cycle after it rose, and
+requires INT_EN to read 1 one rise before every pulse rise.
 """
 
 from __future__ import annotations
 
+import re
 import sys
 from collections import Counter
 from pathlib import Path
@@ -86,6 +89,7 @@ class _Sampler:
         self.cycle = 0
         self.intp_rises: list[int] = []
         self.rise_int_en: list[int] = []
+        self.rise_prev_int_en: list[int] = []
         self.widths: list[int] = []
         self.pending_rises: list[int] = []
         self.pending = 0
@@ -104,7 +108,7 @@ class _Sampler:
 
     async def _run(self) -> None:
         dut = cocotb.top
-        prev_intp = prev_pending = width = 0
+        prev_intp = prev_pending = prev_int_en = width = 0
         while True:
             await RisingEdge(dut.clk_smc_i)
             self.cycle += 1
@@ -115,6 +119,7 @@ class _Sampler:
             if intp and not prev_intp:
                 self.intp_rises.append(self.cycle)
                 self.rise_int_en.append(int_en)
+                self.rise_prev_int_en.append(prev_int_en)
                 width = 0
             if intp:
                 width += 1
@@ -128,7 +133,7 @@ class _Sampler:
                 self.b_hs.append(self.cycle)
             if wv and wr and wl:
                 self.w_last.append(self.cycle)
-            prev_intp, prev_pending = intp, pending
+            prev_intp, prev_pending, prev_int_en = intp, pending, int_en
 
 
 class smc_zeroer_irq_test_seq(output_fabric_pass_all_cfg_seq):
@@ -393,6 +398,7 @@ class smc_zeroer_irq_test_seq(output_fabric_pass_all_cfg_seq):
             status_seen.append(await self._status())
             await ClockCycles(dut.clk_smc_i, 8)
         zero_rises = self._rises_since()
+        assert not any(status_seen), f"S6: STATUS read 1 after a SIZE 0 trigger: {status_seen}"
         assert not zero_rises, f"S6: pulse(s) at rises {zero_rises} from a SIZE 0 trigger"
         assert s.widths, "S6: the sampler saw no pulse of any earlier job; its width is unknown"
         widths = list(s.widths)
@@ -404,6 +410,8 @@ class smc_zeroer_irq_test_seq(output_fabric_pass_all_cfg_seq):
         try:
             await self._start("S6_HELD", INT_EN_SET)
             await self._await_status(1, _BUSY_ASSERT_CYCLES, "S6 held job: left its idle level")
+            # SIZE 0 keeps the INT_EN clear write below from starting another clear.
+            await self.csr_write("ZEROER_SIZE_ZERO_S6", ZEROER_SIZE, 0, length=8)
             await self.csr_write(
                 "ZEROER_INT_EN_WHILE_BUSY", ZEROER_CTRL_STATUS, INT_EN_CLEAR, length=8
             )
@@ -415,6 +423,10 @@ class smc_zeroer_irq_test_seq(output_fabric_pass_all_cfg_seq):
         n = await self._complete("S6 held job", None, busy_first=False)
         word_end = await self._status_word()
         assert all(w == 1 for w in widths), f"S6: earlier pulse widths {widths}, expected all 1"
+        assert word_busy == STATUS_BM, (
+            f"S6: CTRL_STATUS word 0x{word_busy:x} after the INT_EN clear on the held job, "
+            f"expected STATUS 1 and INT_EN 0 (0x{STATUS_BM:x})"
+        )
         assert rises_busy == 0 and n == 0, (
             f"S6: INT_EN cleared while the held job was busy, yet {rises_busy} pulse(s) while "
             f"held and {n} after release (rises {self._rises_since()})"
@@ -423,9 +435,10 @@ class smc_zeroer_irq_test_seq(output_fabric_pass_all_cfg_seq):
         self._chk(
             "S6",
             "CHK-ZEROER-IRQ-ZERO-SIZE-WIDTH",
-            "SIZE 0 trigger with INT_EN set: %d pulses over %d rises, STATUS samples %s; pulse "
-            "widths of the earlier jobs %s rise(s), each required to be 1; INT_EN cleared by a "
-            "write while a job was held busy: CTRL_STATUS word 0x%x right after, %d pulse(s) while "
+            "SIZE 0 trigger with INT_EN set: %d pulses over %d rises, STATUS samples %s, each "
+            "required 0; pulse widths of the earlier jobs %s rise(s), each required to be 1; INT_EN "
+            "cleared by a write while a job was held busy: CTRL_STATUS word 0x%x right after, "
+            "required 0x%x, %d pulse(s) while "
             "held, %d pulse(s) after release, both required to be 0, CTRL_STATUS word 0x%x at "
             "the end",
             len(zero_rises),
@@ -433,6 +446,7 @@ class smc_zeroer_irq_test_seq(output_fabric_pass_all_cfg_seq):
             "".join(str(v) for v in status_seen),
             ",".join(str(w) for w in widths),
             word_busy,
+            STATUS_BM,
             rises_busy,
             n,
             word_end,
@@ -485,9 +499,20 @@ class smc_zeroer_irq_test_seq(output_fabric_pass_all_cfg_seq):
         await self._await_status(0, _BUSY_CLEAR_CYCLES, f"S7 offset {offset}: returned idle")
         await ClockCycles(dut.clk_smc_i, _QUIET_CYCLES)
 
-        rises = [(c, en) for c, en in zip(s.intp_rises, s.rise_int_en) if c > self._mark]
+        rises = [
+            (c, en, pre)
+            for c, en, pre in zip(s.intp_rises, s.rise_int_en, s.rise_prev_int_en)
+            if c > self._mark
+        ]
         attempt_widths = s.widths[widths_before:]
-        assert len(rises) <= 1, f"S7 offset {offset}: {len(rises)} pulses at (rise, INT_EN) {rises}"
+        assert len(rises) <= 1, (
+            f"S7 offset {offset}: {len(rises)} pulses at (rise, INT_EN, INT_EN one rise earlier) "
+            f"{rises}"
+        )
+        assert all(pre for _c, _en, pre in rises), (
+            f"S7 offset {offset}: pulse at (rise, INT_EN, INT_EN one rise earlier) {rises} "
+            "with INT_EN already 0 in the cycle that decided it"
+        )
         assert int(dut.tb_zeroer_intp.value) == 0, (
             f"S7 offset {offset}: tb_zeroer_intp still high {s.cycle - rises[0][0] + 1} rise(s) "
             f"after it rose at rise {rises[0][0]} with tb_zeroer_int_en sampled {rises[0][1]} at "
@@ -496,7 +521,8 @@ class smc_zeroer_irq_test_seq(output_fabric_pass_all_cfg_seq):
             else f"S7 offset {offset}: tb_zeroer_intp high with no rise after rise {self._mark}"
         )
         assert len(attempt_widths) == len(rises) and all(w == 1 for w in attempt_widths), (
-            f"S7 offset {offset}: pulse widths {attempt_widths} for (rise, INT_EN) {rises}, "
+            f"S7 offset {offset}: pulse widths {attempt_widths} for (rise, INT_EN, INT_EN one rise "
+            f"earlier) {rises}, "
             "expected one closed width of 1 per rise"
         )
         if not rises:
@@ -523,14 +549,21 @@ class smc_zeroer_irq_test_seq(output_fabric_pass_all_cfg_seq):
         assert counts["none"] and counts["late"], (
             f"S7: the sweep did not bracket the busy fall: outcomes {outcomes}"
         )
+        order = "".join(kind[0] for _o, kind in outcomes)
+        assert re.fullmatch(r"n*c+l*", order), (
+            f"S7: outcomes over descending offsets are not none, then cleared after the rise, "
+            f"then late: {outcomes}"
+        )
         self._stamp("S7")
         self._chk(
             "S7",
             "CHK-ZEROER-IRQ-INT-EN-CLEAR-AFTER-RISE",
             "INT_EN clear swept across the busy fall of a held %d-byte job over offsets %d..%d: "
             "%d attempt(s) with no pulse, %d with INT_EN cleared in the cycle after the rise "
-            "(offsets %s), %d with INT_EN still set at the rise; every pulse was one rise wide "
-            "and tb_zeroer_intp was low after each attempt",
+            "(offsets %s), %d with INT_EN still set at the rise, in that order over the offsets; every pulse "
+            "was one rise wide, "
+            "INT_EN read 1 one rise before every pulse rise, and tb_zeroer_intp was low after "
+            "each attempt",
             _S7_JOB_BYTES,
             outcomes[0][0],
             outcomes[-1][0],

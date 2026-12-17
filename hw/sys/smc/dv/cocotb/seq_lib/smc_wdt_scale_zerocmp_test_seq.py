@@ -101,7 +101,7 @@ class smc_wdt_scale_zerocmp_test_seq(SmcCsrSeq):
 
         # S3
         wide = []
-        for count, s in ((0x12345, 0), (0x24690, 1)):
+        for count, s in ((0x12345, 0), (0x34690, 1)):
             await self._wr(f"S3_{s}_COUNT", "COUNT", count)
             await self._wr(f"S3_{s}_CTRL", "CTRL", s)
             sc = await self._rd(f"S3_{s}_SC", "SCALED_COUNT")
