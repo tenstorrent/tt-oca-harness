@@ -247,8 +247,8 @@ own paths. The external JTAG block must:
 . Connect no reset override, clock stop or debug TAP port of one die to a
   different die.
 
-The SMU gates the overrides of `jtag_ic_reset_smc_i` and `jtag_ic_reset_sep_i`
-with the gate of the build with `CFG.JTAG_ENABLE = 1`
+The DTP of the SMU gates the overrides of `jtag_ic_reset_smc_i` and
+`jtag_ic_reset_sep_i` with the gate of the build with `CFG.JTAG_ENABLE = 1`
 (xref:smu-composition.adoc#smu-ic-reset-gate[Lifecycle gate of the overrides]):
 
 [cols="<60%,<40%",options="header"]
@@ -291,7 +291,7 @@ Thus a level gate on the boot stall prevents a boot stall from JTAG.
 With `CFG.SEP = 0`, each level is 0 (open): no lifecycle level gates a debug or
 test path of the external JTAG block, and the SMU gate of the IC_RESET
 overrides is open. This is also true for
-`ExtJtagNoSepCfg`. For this configuration, `smu` gives an elaboration warning in
+`ExtJtagNoSepCfg`. For this configuration, `dtp` gives an elaboration warning in
 Verilator and in each tool that does not define `SYNTHESIS`.
 
 The SMU keeps these protections in both builds:
@@ -345,9 +345,9 @@ bridge port `jtag_sep_otp_dmi_tdr_i` and the SEP IC_RESET slice
 `hw/top/smu_wrapper.sv` does with `CFG_IDX = 2` or `3`, has token input by SEP
 software only and no Security Disable Recovery.
 
-The token match and the cold reset open `stap_sep`. The SMU gates the SEP reset
-overrides with `stap_sep`, so the order of the Security Disable Recovery
-procedure is mandatory. Write the `sep_reset_n` override after the cold reset
+The token match and the cold reset open `stap_sep`. The DTP of the SMU gates
+the SEP reset overrides with `stap_sep`, so the order of the Security Disable
+Recovery procedure is mandatory. Write the `sep_reset_n` override after the cold reset
 is released and `stap_sep` is open. While `stap_sep` is closed, the override
 has no effect, and the SEP reset stays asserted.
 

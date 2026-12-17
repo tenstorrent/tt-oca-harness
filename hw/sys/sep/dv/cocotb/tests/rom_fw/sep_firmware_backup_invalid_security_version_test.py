@@ -81,8 +81,8 @@ class sep_firmware_backup_invalid_security_version_test(sep_backup_manifest_fail
             f"backup security_version {_BACKUP_SECURITY_VERSION} is not below the "
             f"fuse count {popcount}, so no rollback would be detected"
         )
-        assert image.field_int("CHIPLET_PUBK_REVOKE") == 0, (
-            "CHIPLET_PUBK_REVOKE must be 0; a revocation verdict would come from a different check"
+        assert image.field_int("PUBK_REVOKE") == 0, (
+            "PUBK_REVOKE must be 0; a revocation verdict would come from a different check"
         )
 
     def _check(self, console, status_seq, fw_done, fw_pass, retired) -> None:

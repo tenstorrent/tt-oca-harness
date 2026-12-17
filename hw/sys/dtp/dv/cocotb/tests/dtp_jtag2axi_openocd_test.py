@@ -18,6 +18,11 @@ class dtp_jtag2axi_openocd_test(dtp_base_test):
     """
 
     use_axi_scoreboard = True
+    # OpenOCD's busy recovery rescans the DMI about 60 TCK cycles after an
+    # update. With the system clock slower than TCK, the settle bound can be
+    # longer than that, and the bridge model predicts no outcome for such a
+    # rescan.
+    core_clock_not_slower = True
     axi_checker_required_ids = (
         "CHK-AXI-RESP",
         "CHK-AXI-RDATA",

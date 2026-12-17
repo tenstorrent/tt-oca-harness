@@ -2,15 +2,17 @@
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
 """SEC_DIS token-match override of LCC ``FEAT_CTRL``, plus the sense-gated reset.
 
-RAND-NONE. Real fuse sense (no ``+skip_fuse_sense``). The comparator hashes
-the written ``SEC_DISABLE_TOKEN_I`` and compares it to the metal expected
-digest ``SEP_SEC_DISABLE_TOKEN``. ``tb_top`` binds that parameter to
-SHA-256 of the all-zero 32-byte token so a frontdoor write of zeros can
-match. A nonzero token still mismatches. On match, ``sec_dis`` asserts and
-``FEAT_CTRL`` follows ``feat_ctrl_expected(..., sec_dis=1)`` (all features
-on). A later mismatch drops ``sec_dis`` and restores the fail-closed PROD
-golden. The test does not
-force ``sec_dis``.
+RAND-NONE for the graded stimulus: directed match, mismatch and restore. The
+seed picks the eFuse image; the graded fields (``LC_STATE``, ``SIP_DIS``,
+``SYS_DIS``, ``LOCKS``) are pinned and word 0 of ``SIP_UID`` is kept off the
+deny marker, so no graded field depends on the draw. Real fuse sense (no
+``+skip_fuse_sense``). The comparator hashes the written ``SEC_DISABLE_TOKEN_I``
+and compares it to the metal expected digest ``SEP_SEC_DISABLE_TOKEN``.
+``tb_top`` binds that parameter to SHA-256 of the all-zero 32-byte token so a
+frontdoor write of zeros can match. A nonzero token still mismatches. On match,
+``sec_dis`` asserts and ``FEAT_CTRL`` follows ``feat_ctrl_expected(...,
+sec_dis=1)`` (all features on). A later mismatch drops ``sec_dis`` and restores
+the fail-closed PROD golden. The test does not force ``sec_dis``.
 
 hw/sys/sep/doc/security_disable.adoc: a match does not release the SEP
 reset. The IC_RESET ``sep_reset_n`` override is an independent step: it
@@ -27,11 +29,11 @@ block that reset holds, and a shift of the IC_RESET TDR, are
 Until sensing completes the SEP core is held in reset
 (hw/sys/sep/doc/reset_controller.adoc), so the core load path issues nothing
 then. The test uses the masters that exist in that state: the OTP JTAG port
-presents the stopped-sense tokens (the match and the CHK-DROP mismatch) and
-makes the JTAG eFuse accesses of the retained window, and each frontdoor access
-of ``FEAT_CTRL`` or the shadow map while sense stays stopped runs inside a release
-by the IC_RESET override, which security_disable.adoc names as the release of
-a part whose sense does not complete. Each such release ends with both probes
+presents the stopped-sense tokens (a marker mismatch, the match and the
+CHK-DROP mismatch) and makes the JTAG eFuse accesses of the retained window, and
+each frontdoor access of ``FEAT_CTRL`` or the shadow map while sense stays stopped
+runs inside a release by the IC_RESET override, which security_disable.adoc
+names as the release of a part whose sense does not complete. Each such release ends with both probes
 back at 0 before the next step.
 
 While SEC_DIS is active and sensing is still open, a read of the
@@ -111,6 +113,9 @@ lines):
                          decode of lcc_feat_ctrl_probe_o on the edge before; at least
                          one edge changes the decode (the match: old decode on that
                          edge, new decode one edge later)
+  CTRL-SECDIS-ZERO-LANDS a marker token with every word nonzero answers MISMATCH
+                         with sec_dis 0; the zero token after it answers MATCH, so
+                         its eight zero words replaced the marker words
   CHK-SENSE-GATED-RESET  a match does not release the sense-gated reset
   CHK-FEAT-PRESENSE      at one clock after the match, with no override, sense not
                          done: lcc_feat_ctrl_probe_o all ones and
@@ -243,6 +248,9 @@ _SIP_DIS = 0x0F0F_0F0F_0F0F_0F0F
 _SYS_DIS = 0x00FF_00FF_00FF_00FF
 _MATCH_TOKEN = 0
 _MISMATCH_TOKEN = 1
+# Every 32-bit word nonzero: a zero-token presentation that drops any word
+# write leaves a marker word in place and cannot hash to SHA-256(0).
+_MARKER_TOKEN = (1 << 256) - 1
 # hw/sys/sep/doc/lifecycle_controller.adoc: the OTP controller initializes
 # the shadow output to the INVALID encoding (4'b1111), and the life-cycle
 # controller produces the INVALID feature-control profile before sensing
@@ -402,8 +410,8 @@ class sep_sec_dis_override_test(sep_base_test):
         block, and every token presentation access is inside that block. No TT
         text states the response code of an access inside the block, so
         ``OBS-SECDIS-JTAG-TOKEN-RESP`` logs every access that did not answer
-        OKAY; the match code the caller grades shows that the token reached the
-        block.
+        OKAY. The match code the caller grades shows that the go reached the
+        block; CTRL-SECDIS-ZERO-LANDS shows that the token words reached it.
         """
         seq = _CountedTokenSeq(TOKEN_SEC_DISABLE, token, jtag=self.jtag_axil_op)
         await seq.body()
@@ -1126,7 +1134,7 @@ class sep_sec_dis_override_test(sep_base_test):
         ``0xBADCAB1E``.
 
         CHK-SECDIS-JTAG-WR-DENY: the JTAG write that sets one more
-        ``required_signers`` bit answers SLVERR, and a frontdoor read in an
+        ``required_co_signers`` bit answers SLVERR, and a frontdoor read in an
         IC_RESET override release after the window answers OKAY with the RDL
         reset word. CTRL-SECDIS-FD-WR-LIVE: in the same release a frontdoor
         write of that word reads back the written word, so that read path shows
@@ -1147,7 +1155,7 @@ class sep_sec_dis_override_test(sep_base_test):
         rs_addr = SepEfuseImage.field("REQUIRED_SIGNERS").shadow_addr
         lc_addr = SepEfuseImage.field("LC_STATE").shadow_addr
         _width, rs_fields = register_fields(rs_addr)
-        rs_field = next(f for f in rs_fields if f.name == "required_signers")
+        rs_field = next(f for f in rs_fields if f.name == "required_co_signers")
         # rs_reset | (1 << rs_bit) sets the bit under plain read-write and under
         # write-1-to-set; any other write modifier makes the control meaningless.
         assert (
@@ -1155,12 +1163,12 @@ class sep_sec_dis_override_test(sep_base_test):
             and rs_field.write_modifier in (None, "oneToSet")
             and rs_field.reset is not None
         ), (
-            "test bug: REQUIRED_SIGNERS.required_signers is not plain read-write or "
+            "test bug: REQUIRED_SIGNERS.required_co_signers is not plain read-write or "
             "write-1-to-set with a reset in the RDL"
         )
-        rs_reset = sum((f.reset or 0) << f.lsb for f in rs_fields)
-        free = rs_field.mask & ~rs_reset
-        assert free, "test bug: REQUIRED_SIGNERS has no 0 bit at its RDL reset"
+        rs_reset = word_reset(rs_addr)
+        free = rs_field.mask & ~rs_reset & _M32
+        assert free, "test bug: REQUIRED_SIGNERS word 0 has no 0 bit at its RDL reset"
         rs_bit = (free & -free).bit_length() - 1
         lc_invalid = lc_encode(_WITHHELD_LC)
         lc_new = lc_encode(LC_PROD)
@@ -1177,7 +1185,7 @@ class sep_sec_dis_override_test(sep_base_test):
         lc_wdata = (lc_reset & ~LC_FIELD_MASK & _M32) | lc_new
 
         await self._jtag_token_live("pre")
-        await self._jtag_read_denied(rs_addr, "required_signers")
+        await self._jtag_read_denied(rs_addr, "REQUIRED_SIGNERS")
         await self._jtag_read_denied(lc_addr, "lc_state")
 
         # The JTAG reads above are the last eFuse accesses before the
@@ -1199,7 +1207,7 @@ class sep_sec_dis_override_test(sep_base_test):
 
         post_quiet = await self._watch_quiet(max(_DBG_QUIET_CYCLES, 2 * event.edges))
 
-        await self._jtag_read_denied(rs_addr, "required_signers")
+        await self._jtag_read_denied(rs_addr, "REQUIRED_SIGNERS")
         await self._jtag_read_denied(lc_addr, "lc_state")
         await self._jtag_token_live("post")
 
@@ -1323,11 +1331,28 @@ class sep_sec_dis_override_test(sep_base_test):
         # Until sense completes the core is held in reset, so the OTP JTAG port is
         # the master that presents the token, and every frontdoor access while
         # sense stays stopped runs inside an override release (_released).
+        # The token words have no reset, and simulation reads unwritten words as
+        # 0, so the zero token matches even if its word writes are dropped. A
+        # marker token first puts a nonzero value in every word.
+        marker = await self._present_jtag(_MARKER_TOKEN, "CTRL-SECDIS-ZERO-LANDS")
+        marker_sec_dis = int(cocotb.top.lcc_security_disable_probe_o.value) & 0x1
+        assert marker.match_code == TOKEN_MISMATCH and marker_sec_dis == 0, (
+            f"CTRL-SECDIS-ZERO-LANDS FAIL: marker token code=0x{(marker.match_code or 0):02x} "
+            f"want MISMATCH 0x{TOKEN_MISMATCH:02x}, sec_dis={marker_sec_dis} want 0"
+        )
+        self._require_sense_open("CTRL-SECDIS-ZERO-LANDS", sec_dis=0)
         trace = _EdgeTrace(self._dbg_sample, cocotb.top.clk_i).start()
         pre = await self._present_jtag(_MATCH_TOKEN, "CHK-SENSE-GATED-RESET")
         assert pre.match_code == TOKEN_MATCH, (
-            f"CHK-SENSE-GATED-RESET FAIL: zero token code=0x{(pre.match_code or 0):02x} "
+            f"CTRL-SECDIS-ZERO-LANDS FAIL: zero token code=0x{(pre.match_code or 0):02x} "
             f"want MATCH 0x{TOKEN_MATCH:02x} before sense-done"
+        )
+        self.logger.info(
+            "CTRL-SECDIS-ZERO-LANDS PASS: marker token (every word 0xffffffff) "
+            "code=0x%02x sec_dis=0, then zero token code=0x%02x: the zero words "
+            "replaced the marker words",
+            marker.match_code,
+            pre.match_code,
         )
         self._check_reset_stays_sense_gated(feat_label="CHK-FEAT-PRESENSE")
         await trace.stop()

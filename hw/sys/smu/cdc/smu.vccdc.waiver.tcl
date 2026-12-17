@@ -53,8 +53,8 @@ waive_violation -add {SMU_CDC_UNSYNC_NOSCHEME_stap_trst_out} \
     -filter [apply_modprefix [apply_prefix {(DestObject =~ "${PREFIX}jtag_stap_*trst_n") AND (ContainerInstance == "${BLOCKINST}")}]] \
     -app { cdc } -tag { CDC_UNSYNC_NOSCHEME } -user { nbetik } -timestamp { 27-08-2026 17:22:38 }
 
-# The lifecycle gate of the external IC_RESET slice in sep_dtp_wrap. The SMC and SEP slices go
-# to consumers inside the SMU, whose .ovrd pins the functional scenario sets to 0, so only the
+# The lifecycle gate of the external IC_RESET slice in the DTP. The SMC and SEP slices go to
+# consumers inside the SMU, whose .ovrd pins the functional scenario sets to 0, so only the
 # SMU port is reported.
 waive_violation -add {SMU_CDC_UNSYNC_NOSCHEME_ic_reset_ext_gate} \
     -comment {jtag_ic_reset_ext_o.ovrd is the IC_RESET TDR .ovrd bit (TCK) AND NOT the stap_smc level, which each smu_pkg preset selects in CFG.JTAG_IC_RESET_EXT_GATE. The level is an off-scan flop of sep_lifecycle_ctrl on SMUCLK that the primary reset sets to 1 (closed) with no clock. A level change moves the output only to 0 (close) or back to the TDR value (open). A level change at the time of a TDR update, or a primary reset while .val moves, can change the select while .val moves, so a runt pulse is possible on that adopter reset, only while its override is in effect. The gate adds no flop, so the override still acts with TCK only while a debug clock stop holds the PLL clocks. The consumer must use the output as a quasi-static asynchronous select in front of a reset synchronizer, or synchronize it. The output constraint of the port stays on TCK. A CFG that selects another level gets no waiver here and needs its own review.} \

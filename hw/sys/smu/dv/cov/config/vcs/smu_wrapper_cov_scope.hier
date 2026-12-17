@@ -39,6 +39,7 @@
 -module pll_wrap
 -module pvt_wrap
 -module smc_cpu_mem_dv
+-module smc_cpu_mmio_epoch_sva
 -module smu_axi_data_known_sva
 -module smu_wrapper_uvm_top
 
@@ -521,5 +522,6 @@ begin line+cond+fsm+branch+tgl
   -module smu_lifecycle_fcov
   -module smu_remap_fcov
   -module smu_rst_fcov
+  -module smu_smc_mmio_reset_fcov
   -module smu_xbar_fcov
 end

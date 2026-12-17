@@ -19,7 +19,7 @@ the strap is 0 at the rise. A run whose strap is still 1 at the rise logs a miss
 does not claim the pulse leg.
 
 The pulse leg also reads ``secure_tm_req_i`` at the wrapper input on each of its samples and
-requires 1 on every one: a pulse that never reached the SMU would otherwise read as
+requires 1 on every one: a pulse that is not at the wrapper input port would otherwise read as
 "secure_tm_o stays 0 while the strap is 1".
 """
 
@@ -95,7 +95,7 @@ class smu_secure_tm_real_sense_window_test_seq:
         return int(val) & 1
 
     def _wrapper_strap(self) -> int:
-        """``secure_tm_req_i`` as the SMU wrapper sees it, not the bench driver's own net."""
+        """``secure_tm_req_i`` at the wrapper input port, not the bench driver's own net."""
         val = self.dut.u_dut.secure_tm_req_i.value
         if not val.is_resolvable:
             raise AssertionError(f"X/Z on u_dut.secure_tm_req_i: {val}")

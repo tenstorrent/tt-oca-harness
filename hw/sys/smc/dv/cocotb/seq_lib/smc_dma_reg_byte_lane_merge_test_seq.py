@@ -35,9 +35,9 @@ _HALF_BYTES = 2
 _HALF_MASK = 0xFFFF
 
 _ACCESSES_PER_REGISTER = 7
-# Writable dma_ctrl registers the generated map gives today. The literal access floor of the test
+# Writable dma_ctrl registers the generated map declares. The literal access floor of the test
 # file (``min_csr_accesses``) already fails a run on a map that lost one; this floor fails
-# earlier, before the sweep is counted, and names the number of registers. A larger map passes.
+# before the sweep is counted and names the number of registers. A larger map passes.
 _MIN_WRITABLE_REGISTERS = 19
 
 

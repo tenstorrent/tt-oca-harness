@@ -556,6 +556,11 @@ module tb_top
   dtp_dv_cfg_pkg::ic_reset_ext_t jtag_ic_reset_ext;
   sep_lifecycle_ctrl_pkg::dbg_disable_t dbg_disable;
 
+  // Closed values of the external JTAG block IC_RESET slices: no override, and each value at
+  // reset not asserted, the reset value of the IC_RESET TDR.
+  localparam dtp_dv_cfg_pkg::ic_reset_smc_t JtagIcResetSmcClosed = '{ovrd: '0, val: '1};
+  localparam dtp_dv_cfg_pkg::ic_reset_sep_t JtagIcResetSepClosed = '{ovrd: '0, val: '1};
+
   // The extra0 STAP nets, the one-bit IC_RESET nets and the 2-bit slices that
   // drive m_axi_bid and m_axi_rid fix these values.
   if (dtp_dv_cfg_pkg::NumExtraStaps != 1 || dtp_dv_cfg_pkg::NumSmcIcReset != 1
@@ -1140,6 +1145,7 @@ module tb_top
     .ic_reset_smc_t           (dtp_dv_cfg_pkg::ic_reset_smc_t),
     .ic_reset_sep_t           (dtp_dv_cfg_pkg::ic_reset_sep_t),
     .ic_reset_ext_t           (dtp_dv_cfg_pkg::ic_reset_ext_t),
+    .JTAG_IC_RESET_SMC_GATE   (dtp_dv_cfg_pkg::IcResetSmcGate),
     .smc_jtag_axi_req_t       (dtp_dv_cfg_pkg::smc_axi_req_t),
     .smc_jtag_axi_resp_t      (dtp_dv_cfg_pkg::smc_axi_resp_t),
     .smc_otp_axil_req_t       (dtp_dv_cfg_pkg::otp_axil_req_t),
@@ -1237,6 +1243,31 @@ module tb_top
     .jtag_ptap_state_o                (jtag_ptap_state),
     .jtag_ptap_inst_decoded_o         (jtag_ptap_inst_decoded),
 
+    // Ports for an external JTAG block, used only with JTAG_ENABLE at 0: inputs at closed
+    // values, outputs open
+    .jtag_clock_stop_i                (1'b0),
+    .jtag_cla_clock_stop_en_i         (1'b0),
+    .jtag_boot_stall_ovrd_i           (1'b0),
+    .jtag_boot_stall_i                (1'b0),
+    .jtag_ic_reset_smc_i              (JtagIcResetSmcClosed),
+    .jtag_ic_reset_sep_i              (JtagIcResetSepClosed),
+    .jtag_smc_dmi_tdr_i               ('0),
+    .jtag_smc_dmi_tdr_o               (),
+    .jtag_smc_otp_dmi_tdr_i           ('0),
+    .jtag_smc_otp_dmi_tdr_o           (),
+    .jtag_sep_otp_dmi_tdr_i           ('0),
+    .jtag_sep_otp_dmi_tdr_o           (),
+    .jtag_smc_cpu_client_tap_ctrl_i   ('0),
+    .jtag_smc_cpu_client_tdi_i        (1'b0),
+    .jtag_smc_cpu_client_tdo_o        (),
+    .jtag_sep_cpu_client_tap_ctrl_i   ('0),
+    .jtag_sep_cpu_client_tdi_i        (1'b0),
+    .jtag_sep_cpu_client_tdo_o        (),
+
+    // Outputs in both JTAG_ENABLE builds
+    .cla_clock_stop_o                 (),
+    .sep_dmi_core_enable_o            (),
+
     // Cross-trigger CSR AXI-Lite subordinate <- shared AXI-Lite master
     .axil_xtrig_req_i                 (axil_xtrig_req),
     .axil_xtrig_resp_o                (axil_xtrig_resp),
@@ -1331,8 +1362,9 @@ module tb_top
   // select, synchronized disable and the handshakes between the bridge and
   // its demultiplexer, its synchronized resets, and its DMI state machine
   // and sticky status, through hierarchical references into its
-  // jtag_dmi2axi, and its port's handshake signals, in the bit order of
-  // dtp_tb_if.j2a_b_hold; and the TAP, system, test-mode and scan resets.
+  // jtag_dmi_tdr and jtag_dmi2axi, and its port's handshake signals, in the
+  // bit order of dtp_tb_if.j2a_b_hold; and the TAP, system, test-mode and
+  // scan resets.
   dtp_j2a_fcov u_dtp_j2a_fcov (
     .tck_i           (jtag_tck),
     .tap_rst_ni      (jtag_tap_rst_n),
@@ -1491,6 +1523,7 @@ module tb_top
     .scan_rst_ni     (u_tb_if.scan_rst_n),
     .arst_clk_ni     (j2a_arst_clk_n),
     .arst_tck_ni     (j2a_arst_tck_n),
+    .clk_stop_i      (u_tb_if.clk_stop),
     .fsm_busy_i      ({
       u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.state_q != '0,
       u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.state_q != '0,
@@ -2749,10 +2782,13 @@ module tb_top
   // it: the cocotb base test from DtpEnvCfg on every simulator but Verilator,
   // the SV-UVM env from the seeded test cfg (dtp_test_cfg.sys_clk_c). A new
   // period takes effect from the half period after the current one. TCK is
-  // bit-banged by the JTAG master.
+  // bit-banged by the JTAG master. While clk_stop is set, clk stays low.
   initial begin
     wait (u_tb_if.clk_period_ns != 0);
-    forever #(u_tb_if.clk_period_ns * 0.5ns) u_tb_if.clk = ~u_tb_if.clk;
+    forever begin
+      #(u_tb_if.clk_period_ns * 0.5ns);
+      if (u_tb_if.clk || !u_tb_if.clk_stop) u_tb_if.clk = ~u_tb_if.clk;
+    end
   end
 
 `ifdef UVM

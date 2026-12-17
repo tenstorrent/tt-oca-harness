@@ -38,8 +38,27 @@ endif::backend-pdf[]
 `JTAG_ENABLE` (default 1) is a parameter of `dtp` itself. With 0, `dtp` has no
 `jtag_intf_unit`: the generate block `gen_no_jtag` holds the three JTAG2AXI bridge
 cores, which take their DMI TDR I/O from an external JTAG block on the
-`jtag_*_dmi_tdr_i` ports, and gives constant values on the JTAG outputs. The other
-DTP instantiation parameters are defined on their owning IP pages:
+`jtag_*_dmi_tdr_i` ports. It passes the other inputs of the external JTAG block to
+the SMC and SEP debug STAP, IC_RESET, boot-stall and CLA clock-stop enable outputs,
+and gives constant values on the other JTAG outputs.
+
+`JTAG_IC_RESET_SMC_GATE` (type `ic_reset_smc_t`, default all zeros) selects the
+bits of `jtag_ic_reset_smc_o.ovrd` that `dbg_disable_i.stap_smc` gates; its `.val`
+half is not used. Keep the bit at 0 for each override that asserts the reset of
+the level flops, such as the SMC cold and cool overrides: the level closes at that
+reset, so a gate would release the override and apply it again in a loop. The
+default type `ic_reset_smc_t` has no SMC fields, so the default gates no SMC
+override. With another slice type, an all-zero value gives a build warning in
+both builds when `JTAG_SEP_DBG_ENABLE` is 1 (in the SMU, when the SEP is
+present). `JTAG_IC_RESET_EXT_GATE` (type
+`sep_lifecycle_ctrl_pkg::dbg_disable_t`, default `stap_smc`) selects the levels
+that gate `jtag_ic_reset_ext_o.ovrd`. When it selects no level other than the two
+OTP bridge levels, which are always 0, the DTP gives a build warning in Verilator
+and in each tool that does not define `SYNTHESIS`. The SMU sets
+`JTAG_IC_RESET_SMC_GATE` to `smu_pkg::IcResetSmcGate` and `JTAG_IC_RESET_EXT_GATE`
+to `CFG.JTAG_IC_RESET_EXT_GATE`.
+
+The other DTP instantiation parameters are defined on their owning IP pages:
 
 * *JTAG Interface Unit* parameters (STAP count, I/O/SMC/SEP/extra STAP enables) —
   see the
