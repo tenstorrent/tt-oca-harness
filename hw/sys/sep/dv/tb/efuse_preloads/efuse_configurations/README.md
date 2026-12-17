@@ -70,9 +70,15 @@ loading the bare `+sep_efuse_preload` depends on its exact contents.
 `sep_efuse_lc_test_dev.toml`, committed because the RTL reads it directly: a
 CPU firmware boot test that skips fuse sense names it with
 `+sep_shadow_reg_preload`, so the life-cycle state permits SEP core debug and
-the CPU takes its reset vector from the reset-vector TDR. Regenerate it with
+the CPU takes its reset vector from the reset-vector TDR. Regenerate it from
+`hw/sys/sep/dv` with Python 3.11 or later (the script re-runs itself under the
+repository `.venv` when the interpreter is older):
 
-    sep_generate_efuse_preload.py --emit efuse_configurations/sep_efuse_lc_test_dev.toml
+    python3 cocotb/env/sep_generate_efuse_preload.py --emit tb/efuse_preloads/efuse_configurations/sep_efuse_lc_test_dev.toml
+
+The script writes `tb/efuse_preloads/sep_efuse_lc_test_dev.hex`.
+`tools/dv/tests/test_sep_committed_boot_images.py` fails when the committed
+image differs from that output.
 
 ## Placement comes from the register map
 
