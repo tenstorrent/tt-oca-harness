@@ -322,7 +322,7 @@ Checks:
                   fields. Each word differs from the first read on the fields.
                   Entry S preloads the TEST_DEV shadow, in which
                   ``feat_ctrl.sep_debug`` is 1, so the inbound filter is
-                  skipped (``hw/sys/sep/rtl/sep.sv:1080``) and no term grades
+                  skipped (``hw/sys/sep/rtl/sep.sv:1087``) and no term grades
                   the filter entry.
   CHK-DBGID-POOL-RD: (entry S, initiator-mix leg) an SMN-inbound 64-bit read of
                   ``STATUS`` shows one AR at ``STATUS`` on PR-XEXT and returns
