@@ -10,6 +10,10 @@ tbl:stage_trace, [S23]: "`MANIFEST_LOAD_START` (per attempt); [...] `CHECK_MANIF
 "`INVALID_MANIFEST_HASH`"; [S24]: "`VALIDATE_CHECK`; `READ_BL1_SECURITY_VERSION`" with the
 failure codes "`OCA_FAIL_*` (rollback / revoked / key unauthorized / signature / decrypt)";
 [S25]: "`FUSE_SECRETS_LOCK`".
+rom.adoc, Fatal ROM Error Codes: "`0x000300xx` carries a validation-library verdict
+(`oca_result_t`) in the low byte". tbl:security_inventory, Signature: "`OCA_FAIL_SIGNATURE`".
+status-errors.adoc: "The enumeration is
+`tools/tt-oca-manifest/validators/oca/lib/oca_validator.h`".
 
 PROD lifecycle with secure boot active (`sep_efuse_lc_prod.toml`), SPI boot of the signed
 image. The primary carries `BL1_DEMOTION_VALID` and `BL1_DEMOTION_ENABLE` and is rehashed, so
@@ -25,15 +29,20 @@ by esrc_noise_task), as for the other signed PROD boots.
   INVALID_MANIFEST_HASH.
 * CHK-REFUSED-AFTER-VALIDATE: the primary attempt reports VALIDATE_CHECK and no
   FUSE_SECRETS_LOCK, and the next MANIFEST_LOAD_START opens the backup attempt.
+* CHK-REFUSAL-CODE: the primary attempt prints a `MANIFEST_ERR=` code on the debug console, the
+  only per-attempt carrier of it, and every such code is `0x000300xx` with the
+  `OCA_FAIL_SIGNATURE` value of that enumeration in the low byte. The console supplies only the
+  observed code.
 * The staged-directive, backup-boot, no-demotion and DEMOTE_1 end-state checks of
   sep_rom_demotion_refusal_base.
 
-Not graded: which `OCA_FAIL_*` code the refusal carries, the console, and `DEMOTE_2`.
+Not graded: the rest of the console, and `DEMOTE_2`.
 """
 
 from __future__ import annotations
 
 import os
+import re
 from pathlib import Path
 
 import pyuvm
@@ -48,6 +57,8 @@ from rom_fw.sep_rom_fatal_code_base import (
 )
 
 _BUILD = Path(__file__).resolve().parents[4] / "bootrom" / "prod" / "build"
+VALIDATION_VERDICT = 0x0003_0000
+MANIFEST_ERR = re.compile(r"MANIFEST_ERR=0x([0-9a-fA-F]{8})")
 
 
 @pyuvm.test()
@@ -55,6 +66,7 @@ class sep_rom_demotion_unvalidated_signature_test(sep_rom_demotion_refusal_base)
     flash_image = os.fspath(_BUILD / "oca_secure_boot.bin")
     preload = "sep_efuse_lc_prod.toml"
     sboot_dis = 0
+    refusal_result = "OCA_FAIL_SIGNATURE"
 
     def stage(self, buf: bytearray) -> None:
         mm.set_demotion(buf, "primary", bl1_valid=True, bl1_enable=True)
@@ -95,6 +107,23 @@ class sep_rom_demotion_unvalidated_signature_test(sep_rom_demotion_refusal_base)
             validate_check_ps=ps(validate_t),
             fuse_secrets_lock_ps=ps(lock_t),
             backup_attempt_ps=ps(attempts[1][0][0] if len(attempts) > 1 else None),
+        )
+        lo = first[0][0] if first else None
+        hi = attempts[1][0][0] if len(attempts) > 1 else None
+        codes = [
+            int(m.group(1), 16)
+            for t, line in obs.console
+            if lo is not None and t > lo and (hi is None or t < hi)
+            for m in [MANIFEST_ERR.search(line)]
+            if m
+        ]
+        expect = VALIDATION_VERDICT | mm.oca_result(self.refusal_result)
+        chk.ok(
+            "REFUSAL-CODE",
+            bool(codes) and all(c == expect for c in codes),
+            codes=[hx(c) for c in codes[:4]],
+            expect=hx(expect),
+            result=self.refusal_result,
         )
         chk.info(
             "PRIMARY-REFUSAL-WORDS",

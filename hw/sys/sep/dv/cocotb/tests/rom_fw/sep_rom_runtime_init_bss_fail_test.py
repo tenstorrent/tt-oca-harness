@@ -41,6 +41,7 @@ CLEARS_BEFORE_FLIP = 5
 class sep_rom_runtime_init_bss_fail_test(sep_rom_fatal_code_base):
     code = 0xB001
     item5 = ITEM5_OBS
+    max_run_cycles = 1_200_000
 
     def extra_watch(self) -> set[int]:
         s = self.sites

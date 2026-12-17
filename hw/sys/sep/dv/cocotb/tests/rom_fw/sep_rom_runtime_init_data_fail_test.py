@@ -43,6 +43,7 @@ FLIP = 0x1
 class sep_rom_runtime_init_data_fail_test(sep_rom_fatal_code_base):
     code = 0xB001
     item5 = ITEM5_OBS
+    max_run_cycles = 1_200_000
 
     def load_addr(self) -> int:
         syms = self.img.syms

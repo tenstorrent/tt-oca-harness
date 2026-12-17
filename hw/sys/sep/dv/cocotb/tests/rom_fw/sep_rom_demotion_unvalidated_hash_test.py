@@ -43,6 +43,7 @@ class sep_rom_demotion_unvalidated_hash_test(sep_rom_demotion_refusal_base):
     flash_image = os.fspath(_BUILD / "oca_non_secure_boot.bin")
     preload = "sep_efuse_lc_prod_sboot_dis.toml"
     sboot_dis = 1
+    max_run_cycles = 6_500_000
 
     def stage(self, buf: bytearray) -> None:
         mm.set_demotion(buf, "primary", bl1_valid=True, bl1_enable=True)

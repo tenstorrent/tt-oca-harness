@@ -16,9 +16,12 @@ against 0xDEAD5741, and its canary loads as the loads from `__stack_bottom` in t
 block that ends at that branch.
 
 * CHK-CANARY-FLIP-TOOK-EFFECT: the word reads 0xDEAD5741 before the flip and another value after
-  it, and the flip lands before the first canary load of the [S28] check retires.
-* CTRL-SLOT1-ENROLLED: the completion wait reads INTR_STATE.hmac_done set between the entry of
-  the slot-1 enrollment and its INFO_EXT slot-1 word, before the halt.
+  it, and the flip lands before the last retirement of the [S28] check's first canary load.
+* CTRL-SLOT1-ENROLLED: the completion wait ends on a read of INTR_STATE.hmac_done or
+  STATUS.hmac_idle set between the entry of the slot-1 enrollment and its INFO_EXT slot-1 word,
+  before the halt.
+* OBS-CANARY-WRITE: the ROM's canary store with the BL0_STATE_INIT and CRYPTO_INIT_CHECK words,
+  since its [S19] position is disputed against the stage map.
 * The fatal outcome of sep_rom_fatal_code_base with code 0xF001, measured from the flip,
   bl0_state.error_code included.
 
@@ -31,10 +34,11 @@ import cocotb
 import pyuvm
 from cocotb.triggers import RisingEdge
 from cocotb.utils import get_sim_time
-from env.sep_rv32_trace_decode import OP_JAL, OP_JALR, OP_LOAD, opcode
+from env.sep_rv32_trace_decode import OP_JAL, OP_JALR, OP_LOAD, is_store, opcode
 from rom_fw.sep_rom_fatal_code_base import (
     ITEM5_ALWAYS,
     OP_BRANCH,
+    first_msg_t,
     hx,
     ps,
     sep_rom_fatal_code_base,
@@ -109,7 +113,7 @@ class sep_rom_stack_canary_corrupt_test(sep_rom_fatal_code_base):
         entry_t = enter[0].t_ps if enter else None
         enrolled = slot1_enrolled_t(obs.status)
         done = (
-            self.done_seen(obs, entry_t, enrolled)
+            self.completions(obs, entry_t, enrolled)
             if entry_t is not None and enrolled is not None
             else []
         )
@@ -118,6 +122,18 @@ class sep_rom_stack_canary_corrupt_test(sep_rom_fatal_code_base):
             bool(done),
             enroll_entry_ps=ps(entry_t),
             slot1_ps=ps(enrolled),
-            hmac_done_reads=len(done),
+            wait_ends=len(done),
+        )
+        bottom = self.img.syms["__stack_bottom"]
+        writes = [
+            r
+            for r in obs.retires
+            if is_store(r.insn) and r.mem_addr == bottom and r.mem_data == CANARY
+        ]
+        chk.obs(
+            "CANARY-WRITE",
+            write_ps=ps(writes[0].t_ps if writes else None),
+            bl0_state_init_ps=ps(first_msg_t(obs.status, "BL0_STATE_INIT")),
+            crypto_init_check_ps=ps(first_msg_t(obs.status, "CRYPTO_INIT_CHECK")),
         )
         self.grade_fatal(obs, chk, flip_t)

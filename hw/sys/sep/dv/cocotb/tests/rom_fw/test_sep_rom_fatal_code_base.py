@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import dataclasses
 import sys
+import types
 import unittest
 from pathlib import Path
 
@@ -124,6 +125,15 @@ class HealthyRecordTest(unittest.TestCase):
         self.assertEqual([n for n, ok in chk.results.items() if not ok], [])
         self.assertIn("FATAL-ERROR-CODE", chk.results)
 
+    def test_lagged_fatal_word_and_line_before_verdict_change(self) -> None:
+        rec, item4 = healthy()
+        t_store = rec.tail[0].t_ps
+        statuses = rec.statuses[:-1] + ((t_store + 8 * CLK_PS, fb.fatal_word(CODE)),)
+        verdicts = ((0, 0), (t_store + 30 * CLK_PS, fb.VERDICT_FAIL))
+        console = rec.console + ((t_store + 20 * CLK_PS, "ROM_ERR"),)
+        lagged = dataclasses.replace(rec, statuses=statuses, verdicts=verdicts, console=console)
+        self.assertTrue(grade(lagged, item4).results["FATAL-HALT"])
+
     def test_window_ends_after_halt_window_cycles(self) -> None:
         rec, _ = healthy()
         window = fb.window_of(rec)
@@ -137,6 +147,51 @@ class ObserverTest(unittest.TestCase):
         kwargs = fb.sep_rom_fatal_code_base.observer_kwargs
         obs = fb.FatalObserver(None, set(), sample={}, **kwargs)
         self.assertEqual(obs.watched, {fb.STALL_PORT: []})
+
+
+class HmacWaitTest(unittest.TestCase):
+    def test_idle_read_ends_the_wait(self) -> None:
+        reads = [(100, 0, fb.HMAC_DONE), (110, fb.HMAC_IDLE, fb.HMAC_IDLE)]
+        self.assertEqual(fb.wait_ends(reads, 50, None), [110])
+
+    def test_done_read_ends_the_wait(self) -> None:
+        reads = [(100, fb.HMAC_DONE, fb.HMAC_DONE), (110, 0, fb.HMAC_IDLE)]
+        self.assertEqual(fb.wait_ends(reads, 50, None), [100])
+
+    def test_each_read_is_judged_by_its_own_bit(self) -> None:
+        reads = [(100, 0x1, 0x2), (110, 0x2, 0x2)]
+        self.assertEqual(fb.wait_ends(reads, 50, None), [110])
+
+    def test_wait_reads_take_both_registers(self) -> None:
+        wait = fb.HmacWait(0, 0x10, 13, 0x20, 14, 0, 0, 15, 0)
+        samples = [
+            (retire(10, 0x10, INSN_NOP), {13: 0}),
+            (retire(11, 0x20, INSN_NOP), {14: fb.HMAC_IDLE}),
+            (retire(12, 0x30, INSN_NOP), {13: 1}),
+        ]
+        reads = fb.sep_rom_fatal_code_base.wait_reads(
+            types.SimpleNamespace(wait=wait), types.SimpleNamespace(samples=samples), 0
+        )
+        self.assertEqual(
+            reads,
+            [(10 * CLK_PS, 0, fb.HMAC_DONE), (11 * CLK_PS, fb.HMAC_IDLE, fb.HMAC_IDLE)],
+        )
+
+    def test_busy_or_unread_or_outside_reads_do_not(self) -> None:
+        reads = [
+            (40, fb.HMAC_DONE, fb.HMAC_DONE),
+            (100, 0, fb.HMAC_DONE),
+            (110, 0, fb.HMAC_IDLE),
+            (120, None, fb.HMAC_IDLE),
+            (200, fb.HMAC_IDLE, fb.HMAC_IDLE),
+        ]
+        self.assertEqual(fb.wait_ends(reads, 50, 200), [])
+
+    def test_fifo_timeout_word_is_logged_as_obs(self) -> None:
+        chk = Chk()
+        statuses = ((100, fb.status_word(fb.WARN, "HMAC_FIFO_TIMEOUT")),)
+        fb.log_fifo_timeout(chk, statuses, 50)
+        self.assertIn("HMAC-FIFO-TIMEOUT", chk.observed)
 
 
 class DefectRecordTest(unittest.TestCase):
@@ -206,6 +261,22 @@ class DefectRecordTest(unittest.TestCase):
             system=item4.system + (retire(c, fb.ROM_BASE + 0x40, INSN_MRET),),
         )
         self.assertFails(grade(rec, broken), "NO-HANDOFF")
+
+    def test_handoff_after_a_full_outside_record(self) -> None:
+        rec, item4 = healthy()
+        obs = fb.FatalObserver(None, set(), **fb.sep_rom_fatal_code_base.observer_kwargs)
+        for k in range(fb.OUTSIDE_CAP):
+            obs.record(100 + k, 0xC000_0000 + 4 * k, INSN_NOP, False, 0, False)
+        obs.record(after(rec, 500) * CLK_PS, 0xC000_0100, INSN_NOP, False, 0, False)
+        broken = dataclasses.replace(item4, outside=tuple(obs.outside))
+        self.assertFails(grade(rec, broken), "NO-HANDOFF")
+
+    def test_status_change_after_verdict_change(self) -> None:
+        rec, item4 = healthy()
+        t_verdict = rec.verdicts[-1][0]
+        statuses = rec.statuses + ((t_verdict + 100 * CLK_PS, 0x0101_0043),)
+        broken = dataclasses.replace(rec, statuses=statuses)
+        self.assertFails(grade(broken, item4), "FATAL-HALT")
 
     def test_missing_error_code(self) -> None:
         rec, item4 = healthy()

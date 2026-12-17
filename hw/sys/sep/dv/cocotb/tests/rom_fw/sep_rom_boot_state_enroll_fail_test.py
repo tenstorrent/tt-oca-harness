@@ -17,27 +17,36 @@ completion wait loads to STALL_BOUND (DV shortcut, see the Known Limitations of
 SEP_ROM_VPLAN.adoc). Only the stalled wait runs under that bound. The stall is held to the end
 of the run.
 
-* CTRL-EARLIER-HASHES-COMPLETED: every completion wait entered before the enrollment reads
-  INTR_STATE.hmac_done set before the next wait or the enrollment starts.
+The completion wait ends on a read of INTR_STATE.hmac_done or STATUS.hmac_idle set.
+
+* CTRL-EARLIER-HASHES-COMPLETED: every completion wait entered before the enrollment ends on
+  such a read before the next wait or the enrollment starts.
 * CHK-STALL-HELD: the stall rises at the enrollment's entry, before its first write to the
   message FIFO, and never drops.
-* CHK-NO-COMPLETION: the completion wait reads INTR_STATE after the entry and never reads
-  hmac_done set.
+* CHK-NO-COMPLETION: the completion wait reads INTR_STATE and STATUS after the entry and never
+  reads hmac_done or hmac_idle set.
 * OBS-WAIT-BOUND: the bound the loaded image and the hook leave in effect.
+* OBS-HMAC-FIFO-TIMEOUT: the HMAC_FIFO_TIMEOUT words after the entry. tbl:stage_trace lists the
+  word for any stalled hash, while the bounded-wait table gives it for the message-FIFO room
+  wait only.
+* OBS-ATT-030-ORDER: the enrollment's entry and any FUSE_SECRETS_LOCK word, since the order of
+  ATT-030 against the fuse-secret locks is disputed.
 * The fatal outcome of sep_rom_fatal_code_base with code 0xF006, measured from the entry,
   bl0_state.error_code included.
 
-Not graded: the boot-state record, `bl0_state.meas_boot_record`, the ordering clauses, and the
-value of the HMAC completion bound, which no ROM document gives.
+Not graded: the boot-state record, `bl0_state.meas_boot_record`, the ordering clauses, whether
+the stall reports HMAC_FIFO_TIMEOUT, and the value of the HMAC completion bound, which no ROM
+document gives.
 """
 
 from __future__ import annotations
 
 import pyuvm
 from rom_fw.sep_rom_fatal_code_base import (
-    HMAC_DONE,
     ITEM5_ALWAYS,
+    first_msg_t,
     hx,
+    log_fifo_timeout,
     ps,
     rom_read32,
     sep_rom_fatal_code_base,
@@ -69,13 +78,13 @@ class sep_rom_boot_state_enroll_fail_test(sep_rom_fatal_code_base):
         waits = [r.t_ps for r in obs.at(self.wait.entry)]
         earlier = [t for t in waits if entry_t is not None and t < entry_t]
         bounds = earlier[1:] + [entry_t]
-        missing = [t for t, hi in zip(earlier, bounds) if not self.done_seen(obs, t, hi)]
+        missing = [t for t, hi in zip(earlier, bounds) if not self.completions(obs, t, hi)]
         chk.ctrl(
             "EARLIER-HASHES-COMPLETED",
             bool(earlier) and not missing,
             enroll_entry_ps=ps(entry_t),
             waits_before=len(earlier),
-            waits_without_done=[ps(t) for t in missing],
+            waits_without_end=[ps(t) for t in missing],
         )
 
         rises = [t for t, v in self.stall_log if v == 1]
@@ -95,16 +104,22 @@ class sep_rom_boot_state_enroll_fail_test(sep_rom_fatal_code_base):
             first_fifo_write_ps=ps(first),
             drops=[ps(t) for t in drops],
         )
-        reads = [(t, v) for t, v in self.intr_reads(obs) if entry_t is not None and t > entry_t]
+        reads = self.wait_reads(obs, entry_t) if entry_t is not None else []
         chk.ok(
             "NO-COMPLETION",
-            bool(reads) and all(v is not None and not v & HMAC_DONE for _, v in reads),
-            intr_state_reads=len(reads),
-            done_reads=sum(1 for _, v in reads if v is None or v & HMAC_DONE),
+            bool(reads) and all(v is not None and not v & bit for _, v, bit in reads),
+            wait_reads=len(reads),
+            ending_reads=sum(1 for _, v, bit in reads if v is None or v & bit),
         )
         chk.obs(
             "WAIT-BOUND",
             image=hx(self.wait.bound),
             in_effect=hx(getattr(self, "bound", None)),
+        )
+        log_fifo_timeout(chk, obs.status, entry_t)
+        chk.obs(
+            "ATT-030-ORDER",
+            enroll_entry_ps=ps(entry_t),
+            fuse_secrets_lock_ps=ps(first_msg_t(obs.status, "FUSE_SECRETS_LOCK")),
         )
         self.grade_fatal(obs, chk, entry_t)

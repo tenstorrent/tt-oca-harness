@@ -9,7 +9,9 @@ is fatal (`ROM_ERR_SMC_SANITY_FAILED`, `0xA001`); the register shall be restored
 success."
 
 scratch[7] is at SMC window offset `0x39080 + 8·7` (tbl:smc_scratch), seen from the SEP at
-`SEP_SMC_GLOBAL_BASE` `0x40000000` plus that offset (tbl:smc_window). The boot takes the
+`SEP_SMC_GLOBAL_BASE` `0x40000000` plus that offset (tbl:smc_window). The leaf takes that
+address from the SystemRDL: `SMC_CPU_CTRL_SCRATCH_7` placed in the SMC window of the SEP memory
+map. The boot takes the
 SMC-SRAM manifest path. The leaf watches the SEP to SMC AXI interface. The seed chooses the
 second, third or fourth scratch[7] write in time; once the SMC agent's memory holds that
 write's data, the leaf writes the data with bit 0 inverted into scratch[7] through the agent's
@@ -32,7 +34,9 @@ per run the writes the seed does not choose.
 
 from __future__ import annotations
 
+import importlib.util
 from collections import defaultdict
+from pathlib import Path
 
 import cocotb
 import pyuvm
@@ -40,7 +44,27 @@ from cocotb.triggers import ReadOnly, RisingEdge
 from cocotb.utils import get_sim_time
 from rom_fw.sep_rom_fatal_code_base import ITEM5_OBS, hx, ps, sep_rom_fatal_code_base
 
-SCRATCH7 = 0x4000_0000 + 0x39080 + 8 * 7
+_SMC_REG_PY = Path(__file__).resolve().parents[5] / "smc" / "regs" / "gen" / "py" / "smc_reg.py"
+
+
+def smc_window_addr(name: str) -> int:
+    """SEP address of the SMC register ``name``: its SMC address within the SEP's SMC window."""
+    # On sys.path once sep_reg_meta has added the generated register directory.
+    import sep_memory_map
+
+    spec = importlib.util.spec_from_file_location("smc_reg", _SMC_REG_PY)
+    smc_reg = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(smc_reg)
+    (win,) = [
+        row
+        for view in sep_memory_map.VIEWS.values()
+        for row in view["rows"]
+        if row["key"] == "logical:smc"
+    ]
+    return win["base"] + getattr(smc_reg, name) % win["aperture_size"]
+
+
+SCRATCH7 = smc_window_addr("SMC_CPU_CTRL_SCRATCH_7__REG_ADDR")
 CORRUPT = 0x1
 WORD = 0xFFFF_FFFF
 AXI_OKAY = 0
@@ -60,6 +84,7 @@ def _hs(bus, ch: str) -> bool:
 class sep_rom_smc_scratch_mismatch_test(sep_rom_fatal_code_base):
     code = 0xA001
     item5 = ITEM5_OBS
+    max_run_cycles = 1_200_000
 
     async def inject(self, obs) -> None:
         self.k = self.rng.choice(CHOICES)

@@ -20,18 +20,22 @@ INTR_STATE, the leaf drops the stall, and reads INTR_STATE again.
   message FIFO retires after CRYPTO_INIT_CHECK with the stall at 1, and the stall does not drop
   before the end of the halt window.
 * CHK-NO-COMPLETION: every INTR_STATE read of the completion wait after CRYPTO_INIT_CHECK has
-  hmac_done clear, and the system-bus read of INTR_STATE after the halt window, with no bus
-  error, has hmac_done clear. hmac_done is cleared when the hash starts and is sticky, so no
-  completion happened in that span.
+  hmac_done clear and every STATUS read has hmac_idle clear, either of which would end the
+  wait, and the system-bus read of INTR_STATE after the halt window, with no bus error, has
+  hmac_done clear. hmac_done is sticky until software writes 1 to it, which the ROM does only
+  after a wait has read it set, so no completion happened in that span.
 * CTRL-COMPLETION-TAP-LIVE: after the stall drops, the system-bus read of INTR_STATE, with no
   bus error, has hmac_done set, so the tap sees the engine complete the held hash.
 * OBS-WAIT-BOUND: the bound the loaded image and the hook leave in effect.
+* OBS-HMAC-FIFO-TIMEOUT: the HMAC_FIFO_TIMEOUT words after CRYPTO_INIT_CHECK. tbl:stage_trace
+  lists the word for any stalled hash, while the bounded-wait table gives it for the
+  message-FIFO room wait only.
 * The fatal outcome of sep_rom_fatal_code_base with code 0xF002, measured from
   CRYPTO_INIT_CHECK; bl0_state.error_code is graded when a BL0_STATE_INIT word precedes that
   point, and logged as OBS otherwise.
 
-Not graded: the KAT input and its order, and the value of the HMAC completion bound, which no
-ROM document gives.
+Not graded: the KAT input and its order, whether the stall reports HMAC_FIFO_TIMEOUT, and the
+value of the HMAC completion bound, which no ROM document gives.
 """
 
 from __future__ import annotations
@@ -56,6 +60,7 @@ from rom_fw.sep_rom_fatal_code_base import (
     ITEM5_AFTER_S10,
     first_msg_t,
     hx,
+    log_fifo_timeout,
     ps,
     rom_read32,
     sep_rom_fatal_code_base,
@@ -74,6 +79,7 @@ _SB_BUSY_READS = 1024
 class sep_rom_sha_kat_timeout_test(sep_rom_fatal_code_base):
     code = 0xF002
     item5 = ITEM5_AFTER_S10
+    max_run_cycles = 1_400_000
 
     def extra_watch(self) -> set[int]:
         return {self.sites.init_ok}
@@ -149,20 +155,20 @@ class sep_rom_sha_kat_timeout_test(sep_rom_fatal_code_base):
             drops_in_span=[ps(t) for t in drops],
         )
 
-        reads = [(t, v) for t, v in self.intr_reads(obs) if start_t is not None and t > start_t]
+        reads = self.wait_reads(obs, start_t) if start_t is not None else []
         held_t, held, held_err, held_exc = getattr(self, "held", (None, None, None, "not run"))
         chk.ok(
             "NO-COMPLETION",
             bool(reads)
-            and all(v is not None and not v & HMAC_DONE for _, v in reads)
+            and all(v is not None and not v & bit for _, v, bit in reads)
             and held_t is not None
             and end_t is not None
             and held_t >= end_t
             and held_err == 0
             and held is not None
             and not held & HMAC_DONE,
-            rom_intr_state_reads=len(reads),
-            rom_done_reads=sum(1 for _, v in reads if v is None or v & HMAC_DONE),
+            rom_wait_reads=len(reads),
+            rom_ending_reads=sum(1 for _, v, bit in reads if v is None or v & bit),
             sba_ps=ps(held_t),
             sba_intr_state=hx(held),
             sba_sberr=held_err,
@@ -183,4 +189,5 @@ class sep_rom_sha_kat_timeout_test(sep_rom_fatal_code_base):
             image=hx(self.wait.bound),
             in_effect=hx(getattr(self, "bound", None)),
         )
+        log_fifo_timeout(chk, obs.status, start_t)
         self.grade_fatal(obs, chk, start_t)

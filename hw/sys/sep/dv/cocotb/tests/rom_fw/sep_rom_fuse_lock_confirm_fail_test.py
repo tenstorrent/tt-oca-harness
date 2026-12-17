@@ -19,15 +19,19 @@ leaf's seed. The re-read check and its mask are untouched.
 * CHK-LOCKS-FIVE-OF-SIX: LOCKS, read from the eFuse shadow after the halt, has the five other
   read-lock bits set and the chosen one clear at the SystemRDL bit positions. The bits are
   SET-only, so the re-read saw no more of them.
-* CTRL-SLOT1-ENROLLED: the slot-1 enrollment's RECORD_MEASUREMENT and INFO_EXT slot-1 words
-  precede the lock store.
+* CTRL-MANIFEST-VALIDATED: a MANIFEST_VALIDATED word of [S23] precedes the lock store, so the
+  boot reached [S25] through a validated manifest.
 * CHK-NOT-LOCKED-FIRST: a FUSE_SECRETS_NOT_LOCKED word of type ERROR follows the lock store and
   precedes the 0xF003 word, which the fatal outcome lists as an allowed ERROR word.
-* OBS-DEMOTE: every change of the DEMOTE probes.
+* OBS-SLOT1-ORDER: the slot-1 enrollment's INFO_EXT slot-1 word and the lock store, since the
+  order of ATT-030 against the fuse-secret locks is disputed.
+* OBS-DEMOTE: every change of the DEMOTE probes, since a DEMOTE_1 write before the [S26]
+  confirmation is disputed.
 * The fatal outcome of sep_rom_fatal_code_base with code 0xF003, measured from the lock store,
   bl0_state.error_code included.
 
-Not graded per run: the five read-lock bits the seed does not choose.
+Not graded: the order of the slot-1 enrollment against the locks, and a DEMOTE_1 write before
+[S26]. Not graded per run: the five read-lock bits the seed does not choose.
 """
 
 from __future__ import annotations
@@ -43,6 +47,7 @@ from rom_fw.sep_rom_fatal_code_base import (
     ITEM5_ALWAYS,
     SRI,
     DemoteMonitor,
+    first_msg_t,
     hx,
     ps,
     rom_read32,
@@ -167,11 +172,16 @@ class sep_rom_fuse_lock_confirm_fail_test(sep_rom_fatal_code_base):
             rdl_bits={n: b for n, b in sorted(LOCK_BITS.items())},
         )
         store_t = store.t_ps if store else None
-        enrolled = slot1_enrolled_t(obs.status)
+        validated = first_msg_t(obs.status, "MANIFEST_VALIDATED")
         chk.ctrl(
-            "SLOT1-ENROLLED",
-            enrolled is not None and store_t is not None and enrolled < store_t,
-            slot1_ps=ps(enrolled),
+            "MANIFEST-VALIDATED",
+            validated is not None and store_t is not None and validated < store_t,
+            manifest_validated_ps=ps(validated),
+            lock_store_ps=ps(store_t),
+        )
+        chk.obs(
+            "SLOT1-ORDER",
+            slot1_ps=ps(slot1_enrolled_t(obs.status)),
             lock_store_ps=ps(store_t),
         )
         fatal_t = self.fatal_t(obs)

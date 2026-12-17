@@ -15,8 +15,9 @@ into a seed-chosen byte of that copy. The engine itself is healthy.
 * CHK-KAT-FLIP-TOOK-EFFECT: the ROM word holding the chosen byte reads its image value before
   the flip and has that byte, and only that byte, changed after it, before the
   CRYPTO_INIT_CHECK word of [S14].
-* CTRL-ENGINE-COMPLETED: between CRYPTO_INIT_CHECK and the fatal word the completion wait
-  reads INTR_STATE.hmac_done set, so the engine finished the self-test hash.
+* CTRL-ENGINE-COMPLETED: between CRYPTO_INIT_CHECK and the fatal word the completion wait ends
+  on a read of INTR_STATE.hmac_done or STATUS.hmac_idle set, so the engine finished the
+  self-test hash.
 * The fatal outcome of sep_rom_fatal_code_base with code 0xF002, measured from
   CRYPTO_INIT_CHECK; bl0_state.error_code is graded when a BL0_STATE_INIT word precedes that
   point, and logged as OBS otherwise.
@@ -45,6 +46,7 @@ KAT_DIGEST = hashlib.sha256(b"abc").digest()
 class sep_rom_sha_kat_mismatch_test(sep_rom_fatal_code_base):
     code = 0xF002
     item5 = ITEM5_AFTER_S10
+    max_run_cycles = 1_200_000
 
     def extra_watch(self) -> set[int]:
         return {self.sites.init_ok}
@@ -94,12 +96,12 @@ class sep_rom_sha_kat_mismatch_test(sep_rom_fatal_code_base):
             crypto_init_check_ps=ps(start_t),
         )
         fatal_t = self.fatal_t(obs)
-        done = self.done_seen(obs, start_t, fatal_t) if start_t is not None else []
+        done = self.completions(obs, start_t, fatal_t) if start_t is not None else []
         chk.ctrl(
             "ENGINE-COMPLETED",
             bool(done),
             crypto_init_check_ps=ps(start_t),
             fatal_ps=ps(fatal_t),
-            hmac_done_reads=len(done),
+            wait_ends=len(done),
         )
         self.grade_fatal(obs, chk, start_t)

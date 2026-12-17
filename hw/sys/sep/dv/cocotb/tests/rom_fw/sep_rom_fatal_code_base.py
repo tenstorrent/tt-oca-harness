@@ -39,15 +39,16 @@ A fatal leaf grades five items of the outcome of its code X (tbl:rom_err) after 
   CTRL-ITEM4-RECORD-LIVE: the same record holds the cold rule set's PMP CSR writes, the boot's
   reset entry and the park's retirements.
 * (5) CHK-FATAL-ERROR-CODE: bl0_state.error_code reads X. ITEM5_ALWAYS grades it, for a fault at
-  or after [S17], which follows [S10] (rom.adoc:806-810). ITEM5_AFTER_S10 grades it only when a
-  BL0_STATE_INIT word precedes the fault on cold_scratch[1] and logs it as OBS otherwise; the
-  order of [S10] and [S14] is disputed (rom.adoc:550-556 against rom.adoc:3340-3342). ITEM5_OBS
-  logs it as OBS: status-errors.adoc records the code only "When `bl0_state` is initialized",
-  and [S10] follows [S04].
+  or after [S17], which follows [S10]. ITEM5_AFTER_S10 grades it only when a BL0_STATE_INIT word
+  precedes the fault on cold_scratch[1] and logs it as OBS otherwise; the order of [S10] and
+  [S14] is disputed. ITEM5_OBS logs it as OBS: status-errors.adoc records the code only "When
+  `bl0_state` is initialized", and [S10] follows [S04].
 
 Not graded: whether the ERROR word is the literal last cold_scratch[1] word under the bench's
-invalid ring (rom.adoc:3145 against rom.adoc:3193-3196). The halt window is a DV observation
-parameter, not a contract bound.
+invalid ring; the ``after=`` field of CHK-FATAL-STATUS records the words that follow it. The
+halt window is a DV observation parameter, not a contract bound. A probe change lags its store,
+so CHK-FATAL-HALT counts status words, verdict changes and console lines from the verdict
+store's own change on the probe.
 
 SEP_MSG holds the values of the registry that rom.adoc includes and names as the only source of
 the numbers (hw/sys/sep/doc/gen/status_values.adoc). A status name is matched on the BL0 id and
@@ -57,6 +58,7 @@ from the image the run loads (+sep_boot_rom_image) and its symbol list.
 
 from __future__ import annotations
 
+from collections import deque
 from dataclasses import dataclass
 
 import cocotb
@@ -68,7 +70,6 @@ from env.sep_rom_observer import Retire, SepRomObserver
 from env.sep_rv32_trace_decode import (
     CSR_PMPCFG0,
     INSN_MRET,
-    OP_JALR,
     OP_LOAD,
     OP_LUI,
     OP_OP_IMM,
@@ -97,7 +98,7 @@ from sep_reg_meta import RegBlock, sym
 
 HALT_WINDOW = 20_000
 HALT_PC_SPAN = 64
-# Retirements kept from the verdict store on: the window at two per clock, and the
+# Retirements kept from the verdict store on: the window, at most one per clock, and the
 # post-window steps of the HMAC-timeout leaf.
 TAIL_CAP = 4 * HALT_WINDOW
 OUTSIDE_CAP = 32
@@ -108,7 +109,7 @@ RESET_ENTRY = ROM_BASE
 _WORD = 0xFFFF_FFFF
 
 # tbl:status_types, and SEP_STATUS_ID of BL0.
-INFO, WARN, ERROR, DEBUG, INFO_EXT = 0x01, 0x08, 0x0F, 0x80, 0x81
+WARN, ERROR, DEBUG, INFO_EXT = 0x08, 0x0F, 0x80, 0x81
 BL0 = 1
 # hw/sys/sep/doc/gen/status_values.adoc, the registry rom.adoc includes.
 SEP_MSG = {
@@ -125,6 +126,7 @@ SEP_MSG = {
     "MANIFEST_LOAD_START": 0x0212,
     "FUSE_SECRETS_LOCK": 0x021B,
     "FUSE_SECRETS_NOT_LOCKED": 0x021D,
+    "HMAC_FIFO_TIMEOUT": 0x022A,
 }
 SRI = "STATUS_REPORTING_INVALID"
 
@@ -135,6 +137,8 @@ ITEM5_OBS = "obs"
 _HMAC = RegBlock("HMAC")
 HMAC_INTR_STATE = _HMAC.addr("INTR_STATE")
 HMAC_DONE = 1 << _HMAC.field_lsb("INTR_STATE", "hmac_done")
+HMAC_STATUS = _HMAC.addr("STATUS")
+HMAC_IDLE = 1 << _HMAC.field_lsb("STATUS", "hmac_idle")
 HMAC_FIFO_LO = sym("HMAC_MSG_FIFO_MEM_BASE_ADDR")
 HMAC_FIFO_HI = HMAC_FIFO_LO + sym("HMAC_MSG_FIFO_MEM_SIZE")
 STALL_PORT = "hmac_fifo_drain_stall_i"
@@ -299,10 +303,13 @@ def grade_fatal(
         wfi_pc=hx(wfi[0].pc if wfi else None),
     )
 
-    end_t = store.t_ps + HALT_WINDOW * rec.clk_ps if store else None
+    own = next(((t, v) for t, v in rec.verdicts if store is not None and t >= store.t_ps), None)
+    probe_t = own[0] if own is not None and own[1] == store.mem_data else None
+    start_t = probe_t if probe_t is not None else (store.t_ps if store else None)
+    end_t = start_t + HALT_WINDOW * rec.clk_ps if store else None
 
     def in_window(t: int) -> bool:
-        return store is not None and store.t_ps < t <= end_t
+        return store is not None and start_t < t <= end_t
 
     writes = [
         r
@@ -313,9 +320,6 @@ def grade_fatal(
     ]
     moved = [w for t, w in rec.statuses if in_window(t) and not is_msg(w, SRI)]
     verdict_changes = [v for t, v in rec.verdicts if in_window(t)]
-    # The verdict store's own change lands in the window.
-    if verdict_changes and store is not None and verdict_changes[0] in (store.mem_data, None):
-        verdict_changes = verdict_changes[1:]
     lines = [line for t, line in rec.console if in_window(t)]
     pcs = [r.pc for r in window]
     span = max(pcs) - min(pcs) if pcs else 0
@@ -414,13 +418,13 @@ class FatalObserver(LedgerObserver, _PortWatch):
     """LedgerObserver that also keeps the park and every retirement outside the Boot ROM.
 
     ``tail`` holds every retirement from the first store to cold_scratch[0] on, up to TAIL_CAP;
-    ``outside`` the first OUTSIDE_CAP retirements outside the Boot ROM, before or after an mret.
+    ``outside`` the latest OUTSIDE_CAP retirements outside the Boot ROM, so the last one is kept.
     """
 
     def __init__(self, test, watch: set[int], sample=None, **kwargs) -> None:
         super().__init__(test, watch, sample=sample, **kwargs)
         self.tail: list[Retire] = []
-        self.outside: list[Retire] = []
+        self.outside: deque[Retire] = deque(maxlen=OUTSIDE_CAP)
         self.first_clock: tuple[int, int] | None = None
         self.last_clock: tuple[int, int] | None = None
 
@@ -429,7 +433,7 @@ class FatalObserver(LedgerObserver, _PortWatch):
         if self.first_clock is None:
             self.first_clock = (self.cycle, t)
         self.last_clock = (self.cycle, t)
-        if not ROM_BASE <= pc < ROM_HI and len(self.outside) < OUTSIDE_CAP:
+        if not ROM_BASE <= pc < ROM_HI:
             self.outside.append(r)
         if self.tail:
             if len(self.tail) < TAIL_CAP:
@@ -537,11 +541,13 @@ def runtime_init_sites(img: RomImage) -> RuntimeInitSites:
 
 @dataclass(frozen=True)
 class HmacWait:
-    """The HMAC completion wait: its entry, its INTR_STATE read and its poll bound."""
+    """The HMAC completion wait: its entry, its INTR_STATE and STATUS reads and its poll bound."""
 
     entry: int
     intr_load: int
     reg: int  # destination register of the INTR_STATE read
+    status_load: int
+    status_reg: int
     bound_lui: int
     bound_addi: int
     bound_reg: int
@@ -554,6 +560,8 @@ def hmac_wait(img: RomImage) -> HmacWait:
     body = img.scan_range(lo, hi)
     loads = [i for i in body if opcode(i.word) == OP_LOAD and i.mem == HMAC_INTR_STATE]
     assert len(loads) == 1, f"{name} reads INTR_STATE at {[hex(i.pc) for i in loads]}"
+    status = [i for i in body if opcode(i.word) == OP_LOAD and i.mem == HMAC_STATUS]
+    assert len(status) == 1, f"{name} reads STATUS at {[hex(i.pc) for i in status]}"
     # The poll loop's back edge returns to the INTR_STATE read.
     back = [i for i in body if opcode(i.word) == OP_BRANCH and i.target == loads[0].pc]
     assert len(back) == 1, f"{name} branches to its INTR_STATE read at {[hex(i.pc) for i in back]}"
@@ -567,7 +575,43 @@ def hmac_wait(img: RomImage) -> HmacWait:
     ]
     assert len(lui) == 1 and len(addi) == 1, f"{name}: bound set-up {lui} {addi}"
     bound = wait_bound(lui[0].word, addi[0].word)
-    return HmacWait(lo, loads[0].pc, rd_of(loads[0].word), lui[0].pc, addi[0].pc, reg, bound)
+    return HmacWait(
+        lo,
+        loads[0].pc,
+        rd_of(loads[0].word),
+        status[0].pc,
+        rd_of(status[0].word),
+        lui[0].pc,
+        addi[0].pc,
+        reg,
+        bound,
+    )
+
+
+def wait_ends(reads, lo: int, hi: int | None) -> list[int]:
+    """Times in (lo, hi) of the completion wait's reads that end it: hmac_done or hmac_idle set.
+
+    ``reads`` holds (time, value, bit) for each INTR_STATE read (bit HMAC_DONE) and STATUS read
+    (bit HMAC_IDLE) of the wait.
+    """
+    return [
+        t for t, v, bit in reads if v is not None and v & bit and t > lo and (hi is None or t < hi)
+    ]
+
+
+def log_fifo_timeout(chk, statuses, after: int | None) -> None:
+    """OBS of the HMAC_FIFO_TIMEOUT words after ``after``, a disputed report of a stalled engine."""
+    words = [
+        (t, w)
+        for t, w in statuses
+        if after is not None and t > after and is_msg(w, "HMAC_FIFO_TIMEOUT")
+    ]
+    chk.obs(
+        "HMAC-FIFO-TIMEOUT",
+        words=[hx(w) for _, w in words[:4]],
+        count=len(words),
+        first_ps=ps(words[0][0] if words else None),
+    )
 
 
 def wait_bound(lui: int, addi: int) -> int:
@@ -599,15 +643,6 @@ def find_all(img: RomImage, needle: bytes) -> list[int]:
     return out
 
 
-def call_sites(img: RomImage, caller: str, callee: str) -> list[int]:
-    dst = img.all[callee]
-    return [
-        i.pc
-        for i in img.scan(caller)
-        if opcode(i.word) == OP_JALR and rd_of(i.word) == asm.RA and i.target in dst
-    ]
-
-
 # -- the fatal base --------------------------------------------------------------------------
 
 
@@ -621,7 +656,7 @@ class sep_rom_fatal_code_base(sep_rom_gate_ledger_base):
 
     code: int = 0
     item5: str = ITEM5_ALWAYS
-    max_run_cycles = 8_000_000
+    max_run_cycles = 4_000_000
     observer_kwargs = {**sep_rom_gate_ledger_base.observer_kwargs, "ports": (STALL_PORT,)}
 
     # -- hooks a leaf or a control overrides -----------------------------------------------
@@ -656,10 +691,12 @@ class sep_rom_fatal_code_base(sep_rom_gate_ledger_base):
         return self._sites
 
     def watch_set(self) -> set[int]:
-        return super().watch_set() | {RESET_ENTRY, self.wait.entry, self.wait.intr_load}
+        w = self.wait
+        return super().watch_set() | {RESET_ENTRY, w.entry, w.intr_load, w.status_load}
 
     def sample_regs(self) -> dict[int, tuple[int, ...]]:
-        return super().sample_regs() | {self.wait.intr_load: (self.wait.reg,)}
+        w = self.wait
+        return super().sample_regs() | {w.intr_load: (w.reg,), w.status_load: (w.status_reg,)}
 
     def done(self, obs: FatalObserver) -> bool:
         return obs.window_done()
@@ -726,18 +763,20 @@ class sep_rom_fatal_code_base(sep_rom_gate_ledger_base):
 
     # -- grading helpers -------------------------------------------------------------------
 
-    def intr_reads(self, obs: FatalObserver) -> list[tuple[int, int | None]]:
-        """(time, INTR_STATE value) of each INTR_STATE read of the completion wait."""
+    def wait_reads(self, obs: FatalObserver, after: int) -> list[tuple[int, int | None, int]]:
+        """(time, value, bit) of each INTR_STATE and STATUS read of the completion wait after
+        ``after``; the bit, hmac_done or hmac_idle, ends the wait when it reads set."""
         w = self.wait
-        return [(r.t_ps, regs.get(w.reg)) for r, regs in obs.samples if r.pc == w.intr_load]
-
-    def done_seen(self, obs: FatalObserver, lo: int, hi: int | None) -> list[int]:
-        """Times in (lo, hi) at which the completion wait read INTR_STATE.hmac_done set."""
+        bits = {w.intr_load: (w.reg, HMAC_DONE), w.status_load: (w.status_reg, HMAC_IDLE)}
         return [
-            t
-            for t, v in self.intr_reads(obs)
-            if v is not None and v & HMAC_DONE and t > lo and (hi is None or t < hi)
+            (r.t_ps, regs.get(bits[r.pc][0]), bits[r.pc][1])
+            for r, regs in obs.samples
+            if r.pc in bits and r.t_ps > after
         ]
+
+    def completions(self, obs: FatalObserver, lo: int, hi: int | None) -> list[int]:
+        """Times in (lo, hi) of the reads that ended the completion wait."""
+        return wait_ends(self.wait_reads(obs, lo), lo, hi)
 
     def fifo_writes(self, obs: FatalObserver, after: int) -> list[Retire]:
         """Stores to the HMAC message FIFO window that retired after ``after``."""
@@ -808,7 +847,7 @@ class sep_rom_demotion_refusal_base(sep_rom_gate_ledger_base):
     """
 
     efuse_from_preload = True
-    max_run_cycles = 24_000_000
+    max_run_cycles = 9_000_000
     preload = ""  # file name of the eFuse preload the testlist entry passes
     sboot_dis = 0  # the SBOOT_DIS value that preload burns
 

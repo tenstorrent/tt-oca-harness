@@ -21,15 +21,17 @@ region are untouched.
 * CHK-SELF-HASH-FLIP-TOOK-EFFECT: before the flip the image holds the `hashlib` digest's hex
   text exactly once, outside the hashed region; after the flip the ROM word holds the chosen
   digit changed to the chosen other hex digit and nothing else changed.
-* CHK-KAT-PASSED: the completion wait reads hmac_done set between CRYPTO_INIT_CHECK and the
-  entry of the [S17] enrollment, and no 0xF002 word appears.
-* CTRL-RECOMPUTE-COMPLETED: the completion wait reads hmac_done set between that entry and the
+* CHK-KAT-PASSED: the completion wait ends on a read of INTR_STATE.hmac_done or
+  STATUS.hmac_idle set between CRYPTO_INIT_CHECK and the entry of the [S17] enrollment, and no
+  0xF002 word appears.
+* CTRL-RECOMPUTE-COMPLETED: the completion wait ends on such a read between that entry and the
   fatal word, so the engine finished the [S17] recompute.
 * The fatal outcome of sep_rom_fatal_code_base with code 0xF005, measured from the flip,
   bl0_state.error_code included.
 
-Not graded: the unparsable-hash case of 0xF005, the order of [S17] against [S14] and [S10],
-the slot-0 enrollment and `bl0_state.rom_hash`.
+Not graded: the unparsable-hash case of 0xF005, the order of [S17] against [S10], the slot-0
+enrollment and `bl0_state.rom_hash`. CHK-KAT-PASSED relies on [S14] before [S17], which
+SEP-ROM-ATT-060 states.
 """
 
 from __future__ import annotations
@@ -59,6 +61,7 @@ KAT_FAIL = 0xF002
 class sep_rom_self_hash_mismatch_test(sep_rom_fatal_code_base):
     code = 0xF005
     item5 = ITEM5_ALWAYS
+    max_run_cycles = 3_200_000
 
     def digest_hex(self) -> bytes:
         end = self.img.syms["__metadata_end"]
@@ -109,7 +112,7 @@ class sep_rom_self_hash_mismatch_test(sep_rom_fatal_code_base):
         enroll = obs.at(self.img.syms[ENROLL_FN])
         enroll_t = enroll[0].t_ps if enroll else None
         kat_done = (
-            self.done_seen(obs, start_t, enroll_t)
+            self.completions(obs, start_t, enroll_t)
             if start_t is not None and enroll_t is not None
             else []
         )
@@ -119,16 +122,16 @@ class sep_rom_self_hash_mismatch_test(sep_rom_fatal_code_base):
             bool(kat_done) and kat_fail is None,
             crypto_init_check_ps=ps(start_t),
             enroll_entry_ps=ps(enroll_t),
-            hmac_done_reads=len(kat_done),
+            wait_ends=len(kat_done),
             f002_ps=ps(kat_fail),
         )
         fatal_t = self.fatal_t(obs)
-        done = self.done_seen(obs, enroll_t, fatal_t) if enroll_t is not None else []
+        done = self.completions(obs, enroll_t, fatal_t) if enroll_t is not None else []
         chk.ctrl(
             "RECOMPUTE-COMPLETED",
             bool(done),
             enroll_entry_ps=ps(enroll_t),
             fatal_ps=ps(fatal_t),
-            hmac_done_reads=len(done),
+            wait_ends=len(done),
         )
         self.grade_fatal(obs, chk, flip_t)
