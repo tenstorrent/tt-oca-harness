@@ -645,10 +645,12 @@ class smc_i2c_controller_disable_stop_test_seq(SmcCsrSeq):
             "STOP, so the target released SDA and both pads read 1"
         )
 
-    async def _read_addr_case(self, label: str, parked: bool, reenable: bool = False) -> None:
+    async def _read_addr_case(
+        self, label: str, parked: bool, set_enable_again: bool = False
+    ) -> None:
         """Clear inside a read address, or parked after it: one byte read, NACK, STOP.
 
-        With `reenable`, `CTRL.ENABLEHOST` is set again inside that byte (rise 31),
+        With `set_enable_again`, `CTRL.ENABLEHOST` is set again inside that byte (rise 31),
         before its acknowledge: the byte is still NACKed and the STOP still follows.
         """
         assert self.slave is not None
@@ -669,7 +671,7 @@ class smc_i2c_controller_disable_stop_test_seq(SmcCsrSeq):
             await self._wait_rise(label, watch, 20)
             await self._clear_cmd_complete(label)
             await self._clear_at_rise(label, watch, 24)
-        if reenable:
+        if set_enable_again:
             await self._set_enable_at_rise(label, watch, 31)
         end = await self._leg_end(
             label, watch, starts, stops, read_acks, idle_polls=STOP_WAIT_CYCLES // POLL_CYCLES
@@ -724,7 +726,7 @@ class smc_i2c_controller_disable_stop_test_seq(SmcCsrSeq):
                     await self._read_leg(f"{label}_BEFORE", b"\xff\x80\xff\x80", 0, 4)
                 else:
                     await self._one_byte_read(f"{label}_BEFORE")
-                await self._read_addr_case(label, parked, reenable=True)
+                await self._read_addr_case(label, parked, set_enable_again=True)
         cocotb.log.info(
             "CHK-I2C-CTRL-DISABLE-STOP-READ-REENABLE: CTRL.ENABLEHOST cleared inside an "
             "acknowledged read address, and parked after one, then set again inside the byte "
