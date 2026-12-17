@@ -25,6 +25,23 @@ read mode. Responses return one 64-bit word. The ROM macro boundary is not an
 AXI-Lite interface and is separate from the CPU MMIO AXI and SMC peripheral
 AXI-Lite paths.
 
+Both structures are packed with the first member in the most significant bits.
+The widths below are those of the four-core configuration.
+
+[[smc-rom-request-members]]
+.SMC ROM request and response members
+[cols="25%,12%,10%,53%",options="header"]
+|=======================================================================
+|Member |Bits |Width |Value
+|`rom_req_t.clk` |81 |1 |ROM clock, `clk_smc_i`
+|`rom_req_t.en` |80 |1 |Read enable
+|`rom_req_t.addr` |79:66 |14 |64-bit word address; word 0 is `0xC004_0000`
+|`rom_req_t.wdata` |65:2 |64 |Held at 0
+|`rom_req_t.wmode` |1 |1 |Held at 0 (read)
+|`rom_req_t.wmask` |0 |1 |Held at 0
+|`rom_rsp_t.rdata` |63:0 |64 |One 64-bit ROM word
+|=======================================================================
+
 ifdef::backend-html5[]
 ++++
 <span id="rom-hardware-configuration"></span>
@@ -33,11 +50,10 @@ endif::backend-html5[]
 [[smc-rom-rom-hardware-configuration]]
 == Hardware Configuration and Integrity
 
-`OCAH4CORECluster_mems` passes the 11-bit `rom_cfg_i` value unchanged to the
-ROM wrapper's `mem_cfg_i`, where it is cast to `prim_rom_pkg::rom_cfg_t` and
-forwarded to `prim_rom`. The OCAH logic assigns no repair or technology-specific
-meaning to those bits. The reference `smc_ip_integration.sv` ties the value to
-zero.
+The ROM macro's configuration, test, repair and power pins are not SMC ports.
+The adopter's ROM implementation drives them as the selected macro requires.
+The reference `smc_ip_integration.sv` ties them to zero, and the generic
+`prim_rom` ignores them.
 
 On the response path, asserted `rom_flip_endianness_i` reverses the order of
 the eight bytes in each 64-bit ROM word; deasserted passes the word through

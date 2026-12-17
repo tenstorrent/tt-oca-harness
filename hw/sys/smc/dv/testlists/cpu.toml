@@ -551,6 +551,21 @@ args = [
 ]
 
 [[tests]]
+# The same loop in load-only mode (CPU_CTRL SCRATCH[13] nonzero), so the core's
+# D-cache line stays clean.
+name = "smc_ecc_dcache_clean_line_sec_beu_test"
+module = "smc_ecc_dcache_clean_line_sec_beu_test"
+seed = 1
+timeout_sec = 1800
+tools = ["vcs"]
+tags = ["cpu", "mem"]
+run_modes = ["smoke"]
+args = [
+    "+smc_hold_cpu_boot",
+    "+smc_scratch_ram_hex={repo_root}/hw/sys/smc/dv/assets/ecc_load_loop.ecc.hex",
+]
+
+[[tests]]
 name = "smc_occp_sanity_secure_error_test"
 module = "smc_occp_sanity_secure_error_test"
 seed = 1
