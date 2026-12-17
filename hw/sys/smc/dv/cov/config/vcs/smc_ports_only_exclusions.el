@@ -1212,64 +1212,6 @@ ANNOTATION: "SMC-T8-DMA-ZEROER-PORTS-ONLY: the iDMA wrapper and the zeroer is gr
 Condition 2 "1965931545" "(((|fe_busy)) | ((|f2m_req_valid)) | ((|me_busy))) 1 -1" (3 "010")
 Condition 3 "785205948" "(((|f2m_req_valid)) | ((|me_busy))) 1 -1" (3 "10")
 
-CHECKSUM: "2079312212 1446842003"
-INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_smc_data_accelerator_wrap.u_dma_wrap.u_idma_frontend_wrapper.gen_axi_to_iDMA_fe[0].u_iDMA_2d_midend
-ANNOTATION: "SMC-T8-DMA-ZEROER-PORTS-ONLY: the iDMA wrapper and the zeroer is graded on its ports: design engineering reviewed excluding the instance whole, and here its own ports stay graded, so the SMC's connection to it is still measured, while every net inside it and every instance beneath it is excluded while uncovered: toggle, line blocks and condition rows alike. Retired by design engineering withdrawing the review of the unit, after which every net inside it is graded; a leaf that covers one of its points drops that point at the next regeneration."
-Condition 4 "1494341974" "(zero & nd_req_valid_i & nd_req_ready_o) 1 -1" (2 "101")
-Condition 6 "3950647113" "(last & nd_req_valid_i & burst_req_ready_i) 1 -1" (2 "101")
-
-CHECKSUM: "515121466 3938785771"
-INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_smc_data_accelerator_wrap.u_dma_wrap.u_idma_frontend_wrapper.gen_axi_to_iDMA_fe[0].u_iDMA_frontend.gen_core_regs[0].i_idma_reg64_2d_reg_top
-ANNOTATION: "SMC-T8-DMA-ZEROER-PORTS-ONLY: the iDMA wrapper and the zeroer is graded on its ports: design engineering reviewed excluding the instance whole, and here its own ports stay graded, so the SMC's connection to it is still measured, while every net inside it and every instance beneath it is excluded while uncovered: toggle, line blocks and condition rows alike. Retired by design engineering withdrawing the review of the unit, after which every net inside it is graded; a leaf that covers one of its points drops that point at the next regeneration."
-Condition 138 "250880070" "(addr_hit[1] & reg_re & ((!reg_error))) 1 -1" (3 "110")
-Condition 139 "4149940944" "(addr_hit[2] & reg_re & ((!reg_error))) 1 -1" (3 "110")
-Condition 140 "2155151428" "(addr_hit[3] & reg_re & ((!reg_error))) 1 -1" (3 "110")
-Condition 141 "3745726092" "(addr_hit[4] & reg_re & ((!reg_error))) 1 -1" (3 "110")
-Condition 142 "3334763097" "(addr_hit[5] & reg_re & ((!reg_error))) 1 -1" (3 "110")
-Condition 143 "1063993551" "(addr_hit[6] & reg_re & ((!reg_error))) 1 -1" (3 "110")
-Condition 144 "1212502619" "(addr_hit[7] & reg_re & ((!reg_error))) 1 -1" (3 "110")
-Condition 145 "408139702" "(addr_hit[8] & reg_re & ((!reg_error))) 1 -1" (3 "110")
-Condition 146 "3651139281" "(addr_hit[9] & reg_re & ((!reg_error))) 1 -1" (3 "110")
-Condition 147 "1882158300" "(addr_hit[10] & reg_re & ((!reg_error))) 1 -1" (3 "110")
-Condition 148 "2016350970" "(addr_hit[11] & reg_re & ((!reg_error))) 1 -1" (3 "110")
-Condition 149 "2172657772" "(addr_hit[12] & reg_re & ((!reg_error))) 1 -1" (3 "110")
-Condition 150 "4138611448" "(addr_hit[13] & reg_re & ((!reg_error))) 1 -1" (3 "110")
-Condition 151 "2845314096" "(addr_hit[14] & reg_re & ((!reg_error))) 1 -1" (3 "110")
-Condition 152 "2954838245" "(addr_hit[15] & reg_re & ((!reg_error))) 1 -1" (3 "110")
-Condition 153 "1236300403" "(addr_hit[16] & reg_re & ((!reg_error))) 1 -1" (3 "110")
-Condition 154 "2487609291" "(addr_hit[17] & reg_re & ((!reg_error))) 1 -1" (3 "110")
-Condition 155 "3293774374" "(addr_hit[18] & reg_re & ((!reg_error))) 1 -1" (3 "110")
-Condition 156 "3011317938" "(addr_hit[19] & reg_re & ((!reg_error))) 1 -1" (3 "110")
-Condition 157 "701369456" "(addr_hit[20] & reg_re & ((!reg_error))) 1 -1" (3 "110")
-Condition 158 "810107045" "(addr_hit[21] & reg_re & ((!reg_error))) 1 -1" (3 "110")
-Condition 159 "3387322931" "(addr_hit[22] & reg_re & ((!reg_error))) 1 -1" (3 "110")
-Condition 160 "3200802983" "(addr_hit[23] & reg_re & ((!reg_error))) 1 -1" (3 "110")
-Condition 161 "3791543919" "(addr_hit[24] & reg_re & ((!reg_error))) 1 -1" (3 "110")
-Condition 162 "540155656" "(addr_hit[25] & reg_re & ((!reg_error))) 1 -1" (3 "110")
-Condition 163 "3650956702" "(addr_hit[26] & reg_re & ((!reg_error))) 1 -1" (3 "110")
-Condition 164 "4168719649" "(addr_hit[27] & reg_re & ((!reg_error))) 1 -1" (3 "110")
-Condition 165 "2825877708" "(addr_hit[28] & reg_re & ((!reg_error))) 1 -1" (3 "110")
-Condition 166 "3745606232" "(addr_hit[29] & reg_re & ((!reg_error))) 1 -1" (3 "110")
-Condition 167 "2892656397" "(addr_hit[30] & reg_re & ((!reg_error))) 1 -1" (3 "110")
-Condition 168 "3052217304" "(addr_hit[31] & reg_re & ((!reg_error))) 1 -1" (3 "110")
-Condition 169 "1279398222" "(addr_hit[32] & reg_re & ((!reg_error))) 1 -1" (3 "110")
-Condition 170 "1195840522" "(addr_hit[33] & reg_re & ((!reg_error))) 1 -1" (3 "110")
-Condition 171 "410069698" "(addr_hit[34] & reg_re & ((!reg_error))) 1 -1" (3 "110")
-Condition 172 "1868511318" "(addr_hit[35] & reg_re & ((!reg_error))) 1 -1" (3 "110")
-Condition 173 "2532313792" "(addr_hit[36] & reg_re & ((!reg_error))) 1 -1" (3 "110")
-Condition 174 "2406958613" "(addr_hit[37] & reg_re & ((!reg_error))) 1 -1" (3 "110")
-Condition 175 "3747718136" "(addr_hit[38] & reg_re & ((!reg_error))) 1 -1" (3 "110")
-Condition 176 "2823795052" "(addr_hit[39] & reg_re & ((!reg_error))) 1 -1" (3 "110")
-Condition 177 "514984631" "(addr_hit[40] & reg_re & ((!reg_error))) 1 -1" (3 "110")
-Condition 178 "3749596112" "(addr_hit[41] & reg_re & ((!reg_error))) 1 -1" (3 "110")
-Condition 179 "651262278" "(addr_hit[42] & reg_re & ((!reg_error))) 1 -1" (3 "110")
-Condition 180 "3546684156" "(addr_hit[43] & reg_re & ((!reg_error))) 1 -1" (3 "110")
-Condition 181 "2354062388" "(addr_hit[44] & reg_re & ((!reg_error))) 1 -1" (3 "110")
-Condition 182 "4219352736" "(addr_hit[45] & reg_re & ((!reg_error))) 1 -1" (3 "110")
-Condition 183 "47252534" "(addr_hit[46] & reg_re & ((!reg_error))) 1 -1" (3 "110")
-Condition 184 "458639587" "(addr_hit[47] & reg_re & ((!reg_error))) 1 -1" (3 "110")
-Condition 185 "1262529806" "(addr_hit[48] & reg_re & ((!reg_error))) 1 -1" (3 "110")
-
 CHECKSUM: "281707938 2937849244"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_smc_data_accelerator_wrap.u_dma_wrap.u_idma_frontend_wrapper.gen_axi_to_iDMA_fe[0].u_idma_transfer_id_gen
 ANNOTATION: "SMC-T8-DMA-ZEROER-PORTS-ONLY: the iDMA wrapper and the zeroer is graded on its ports: design engineering reviewed excluding the instance whole, and here its own ports stay graded, so the SMC's connection to it is still measured, while every net inside it and every instance beneath it is excluded while uncovered: toggle, line blocks and condition rows alike. Retired by design engineering withdrawing the review of the unit, after which every net inside it is graded; a leaf that covers one of its points drops that point at the next regeneration."
@@ -1453,50 +1395,6 @@ INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_cpu_wrapper.u_smc_cpu
 ANNOTATION: "SMC-T7-CPU-PORTS-ONLY: the CPU wrapper and its ROM bridge is graded on its ports: design engineering reviewed excluding the instance whole, and here its own ports stay graded, so the SMC's connection to it is still measured, while every net inside it and every instance beneath it is excluded while uncovered: toggle, line blocks and condition rows alike. Retired by design engineering withdrawing the review of the unit, after which every net inside it is graded; a leaf that covers one of its points drops that point at the next regeneration."
 Condition 1 "1171358220" "(mem_init_reset_ni == 1'b0) 1 -1" (2 "1")
 Condition 7 "3550059789" "(l2_frontend_isolated & mmio_isolated) 1 -1" (2 "10")
-
-CHECKSUM: "2393566253 4118206563"
-INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_cpu_wrapper.u_smc_cpu.u_digital_top.tlDM.dmInner.dmInner.hartIsInResetSync_0_debug_hartReset_0.output_chain.u_rstbypass.u_mux
-ANNOTATION: "SMC-T7-CPU-PORTS-ONLY: the CPU wrapper and its ROM bridge is graded on its ports: design engineering reviewed excluding the instance whole, and here its own ports stay graded, so the SMC's connection to it is still measured, while every net inside it and every instance beneath it is excluded while uncovered: toggle, line blocks and condition rows alike. Retired by design engineering withdrawing the review of the unit, after which every net inside it is graded; a leaf that covers one of its points drops that point at the next regeneration."
-Condition 1 "3202969680" "((a0_i & a1_i) | (b0_i & b1_i) | (c0_i & c1_i)) 1 -1" (3 "010")
-Condition 2 "2954956168" "(a0_i & a1_i) 1 -1" (2 "10")
-Condition 2 "2954956168" "(a0_i & a1_i) 1 -1" (3 "11")
-Condition 3 "2403100006" "(b0_i & b1_i) 1 -1" (2 "10")
-Condition 3 "2403100006" "(b0_i & b1_i) 1 -1" (3 "11")
-Condition 4 "1491097246" "(c0_i & c1_i) 1 -1" (2 "10")
-Condition 4 "1491097246" "(c0_i & c1_i) 1 -1" (3 "11")
-
-CHECKSUM: "2393566253 4118206563"
-INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_cpu_wrapper.u_smc_cpu.u_digital_top.tlDM.dmInner.dmInner.hartIsInResetSync_1_debug_hartReset_1.output_chain.u_rstbypass.u_mux
-ANNOTATION: "SMC-T7-CPU-PORTS-ONLY: the CPU wrapper and its ROM bridge is graded on its ports: design engineering reviewed excluding the instance whole, and here its own ports stay graded, so the SMC's connection to it is still measured, while every net inside it and every instance beneath it is excluded while uncovered: toggle, line blocks and condition rows alike. Retired by design engineering withdrawing the review of the unit, after which every net inside it is graded; a leaf that covers one of its points drops that point at the next regeneration."
-Condition 1 "3202969680" "((a0_i & a1_i) | (b0_i & b1_i) | (c0_i & c1_i)) 1 -1" (3 "010")
-Condition 2 "2954956168" "(a0_i & a1_i) 1 -1" (2 "10")
-Condition 2 "2954956168" "(a0_i & a1_i) 1 -1" (3 "11")
-Condition 3 "2403100006" "(b0_i & b1_i) 1 -1" (2 "10")
-Condition 3 "2403100006" "(b0_i & b1_i) 1 -1" (3 "11")
-Condition 4 "1491097246" "(c0_i & c1_i) 1 -1" (2 "10")
-Condition 4 "1491097246" "(c0_i & c1_i) 1 -1" (3 "11")
-
-CHECKSUM: "2393566253 4118206563"
-INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_cpu_wrapper.u_smc_cpu.u_digital_top.tlDM.dmInner.dmInner.hartIsInResetSync_2_debug_hartReset_2.output_chain.u_rstbypass.u_mux
-ANNOTATION: "SMC-T7-CPU-PORTS-ONLY: the CPU wrapper and its ROM bridge is graded on its ports: design engineering reviewed excluding the instance whole, and here its own ports stay graded, so the SMC's connection to it is still measured, while every net inside it and every instance beneath it is excluded while uncovered: toggle, line blocks and condition rows alike. Retired by design engineering withdrawing the review of the unit, after which every net inside it is graded; a leaf that covers one of its points drops that point at the next regeneration."
-Condition 1 "3202969680" "((a0_i & a1_i) | (b0_i & b1_i) | (c0_i & c1_i)) 1 -1" (3 "010")
-Condition 2 "2954956168" "(a0_i & a1_i) 1 -1" (2 "10")
-Condition 2 "2954956168" "(a0_i & a1_i) 1 -1" (3 "11")
-Condition 3 "2403100006" "(b0_i & b1_i) 1 -1" (2 "10")
-Condition 3 "2403100006" "(b0_i & b1_i) 1 -1" (3 "11")
-Condition 4 "1491097246" "(c0_i & c1_i) 1 -1" (2 "10")
-Condition 4 "1491097246" "(c0_i & c1_i) 1 -1" (3 "11")
-
-CHECKSUM: "2393566253 4118206563"
-INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_cpu_wrapper.u_smc_cpu.u_digital_top.tlDM.dmInner.dmInner.hartIsInResetSync_3_debug_hartReset_3.output_chain.u_rstbypass.u_mux
-ANNOTATION: "SMC-T7-CPU-PORTS-ONLY: the CPU wrapper and its ROM bridge is graded on its ports: design engineering reviewed excluding the instance whole, and here its own ports stay graded, so the SMC's connection to it is still measured, while every net inside it and every instance beneath it is excluded while uncovered: toggle, line blocks and condition rows alike. Retired by design engineering withdrawing the review of the unit, after which every net inside it is graded; a leaf that covers one of its points drops that point at the next regeneration."
-Condition 1 "3202969680" "((a0_i & a1_i) | (b0_i & b1_i) | (c0_i & c1_i)) 1 -1" (3 "010")
-Condition 2 "2954956168" "(a0_i & a1_i) 1 -1" (2 "10")
-Condition 2 "2954956168" "(a0_i & a1_i) 1 -1" (3 "11")
-Condition 3 "2403100006" "(b0_i & b1_i) 1 -1" (2 "10")
-Condition 3 "2403100006" "(b0_i & b1_i) 1 -1" (3 "11")
-Condition 4 "1491097246" "(c0_i & c1_i) 1 -1" (2 "10")
-Condition 4 "1491097246" "(c0_i & c1_i) 1 -1" (3 "11")
 
 CHECKSUM: "3814944388 3447933561"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_avsbus_controller.u_avs_crc3_check_inst
@@ -6096,18 +5994,6 @@ Condition 3 "300967285" "(msg_i[31] ^ msg_i[28] ^ msg_i[27] ^ msg_i[26] ^ msg_i[
 Condition 3 "300967285" "(msg_i[31] ^ msg_i[28] ^ msg_i[27] ^ msg_i[26] ^ msg_i[24] ^ msg_i[21] ^ msg_i[20] ^ msg_i[19] ^ msg_i[17] ^ msg_i[14] ^ msg_i[13] ^ msg_i[12] ^ msg_i[10] ^ msg_i[7] ^ msg_i[6] ^ msg_i[5] ^ msg_i[3] ^ msg_i[0]) 1 -1" (1021 "000000001111111100")
 Condition 3 "300967285" "(msg_i[31] ^ msg_i[28] ^ msg_i[27] ^ msg_i[26] ^ msg_i[24] ^ msg_i[21] ^ msg_i[20] ^ msg_i[19] ^ msg_i[17] ^ msg_i[14] ^ msg_i[13] ^ msg_i[12] ^ msg_i[10] ^ msg_i[7] ^ msg_i[6] ^ msg_i[5] ^ msg_i[3] ^ msg_i[0]) 1 -1" (1023 "000000001111111110")
 
-CHECKSUM: "119279593 2769723830"
-INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_avsbus_controller.u_cmd_async_fifo_inst
-ANNOTATION: "SMC-T10-CDC-SYNC-PORTS-ONLY: the peripheral clock-domain crossings and the synchronizer cells is graded on its ports: design engineering reviewed excluding the instance whole, and here its own ports stay graded, so the SMC's connection to it is still measured, while every net inside it and every instance beneath it is excluded while uncovered: toggle, line blocks and condition rows alike. Retired by design engineering withdrawing the review of the unit, after which every net inside it is graded; a leaf that covers one of its points drops that point at the next regeneration."
-Condition 2 "1314097942" "(wr_en_i & ((~wr_full_o))) 1 -1" (2 "10")
-Condition 4 "1384930558" "(rd_en_i & ((~rd_empty_o))) 1 -1" (2 "10")
-Condition 5 "1356758098" "(wr_en_i & ((~wr_full_o))) 1 -1" (2 "10")
-
-CHECKSUM: "119279593 2769723830"
-INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_avsbus_controller.u_readasync_back_fifo_inst
-ANNOTATION: "SMC-T10-CDC-SYNC-PORTS-ONLY: the peripheral clock-domain crossings and the synchronizer cells is graded on its ports: design engineering reviewed excluding the instance whole, and here its own ports stay graded, so the SMC's connection to it is still measured, while every net inside it and every instance beneath it is excluded while uncovered: toggle, line blocks and condition rows alike. Retired by design engineering withdrawing the review of the unit, after which every net inside it is graded; a leaf that covers one of its points drops that point at the next regeneration."
-Condition 4 "1384930558" "(rd_en_i & ((~rd_empty_o))) 1 -1" (2 "10")
-
 CHECKSUM: "3926044447 3045344841"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_i2c_wrap.gen_i2cs[0].u_i2c.u_i2c_core.u_i2c_bus_monitor
 ANNOTATION: "SMC-T4-UART-I2C-PORTS-ONLY: the UART log-engine wrappers and the I2C controller, target FSM and bus monitor units is graded on its ports: design engineering reviewed excluding the instance whole, and here its own ports stay graded, so the SMC's connection to it is still measured, while every net inside it and every instance beneath it is excluded while uncovered: toggle, line blocks and condition rows alike. Retired by design engineering withdrawing the review of the unit, after which every net inside it is graded; a leaf that covers one of its points drops that point at the next regeneration."
@@ -6363,10 +6249,6 @@ Condition 44 "2009201500" "(((!tx_fifo_rvalid_i)) || unhandled_tx_stretch_event_
 CHECKSUM: "415319206 2394443816"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_padring
 ANNOTATION: "SMC-T3-PADRING-PORTS-ONLY: the GPIO pad ring (every GPIO interface, access filter and register block) is graded on its ports: design engineering reviewed excluding the instance whole, and here its own ports stay graded, so the SMC's connection to it is still measured, while every net inside it and every instance beneath it is excluded while uncovered: toggle, line blocks and condition rows alike. Retired by design engineering withdrawing the review of the unit, after which every net inside it is graded; a leaf that covers one of its points drops that point at the next regeneration."
-Condition 1 "4002909003" "((axil_req_i.aw.addr >= GPIO_INTF_BASE_ADDR) && (((axil_req_i.aw.addr - GPIO_INTF_BASE_ADDR) >> 4) < smc_pkg::NumGpioWraps)) 1 -1" (1 "01")
-Condition 1 "4002909003" "((axil_req_i.aw.addr >= GPIO_INTF_BASE_ADDR) && (((axil_req_i.aw.addr - GPIO_INTF_BASE_ADDR) >> 4) < smc_pkg::NumGpioWraps)) 1 -1" (2 "10")
-Condition 2 "3990162209" "((axil_req_i.ar.addr >= GPIO_INTF_BASE_ADDR) && (((axil_req_i.ar.addr - GPIO_INTF_BASE_ADDR) >> 4) < smc_pkg::NumGpioWraps)) 1 -1" (1 "01")
-Condition 2 "3990162209" "((axil_req_i.ar.addr >= GPIO_INTF_BASE_ADDR) && (((axil_req_i.ar.addr - GPIO_INTF_BASE_ADDR) >> 4) < smc_pkg::NumGpioWraps)) 1 -1" (2 "10")
 Condition 4 "4060155194" "(((~i3c_sda_oen_i[0])) | i3c_sda_pp_i[0]) 1 -1" (2 "01")
 Condition 6 "435251281" "(((~i3c_sda_oen_i[1])) | i3c_sda_pp_i[1]) 1 -1" (2 "01")
 
@@ -6909,11 +6791,6 @@ CHECKSUM: "802650105 1094008715"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_uart_wrap.gen_uart_log_engine_wraps[3].u_uart_log_engine_wrap.u_uart_16550.u_uart_core.u_uart_tx
 ANNOTATION: "SMC-T4-UART-I2C-PORTS-ONLY: the UART log-engine wrappers and the I2C controller, target FSM and bus monitor units is graded on its ports: design engineering reviewed excluding the instance whole, and here its own ports stay graded, so the SMC's connection to it is still measured, while every net inside it and every instance beneath it is excluded while uncovered: toggle, line blocks and condition rows alike. Retired by design engineering withdrawing the review of the unit, after which every net inside it is graded; a leaf that covers one of its points drops that point at the next regeneration."
 Condition 3 "1794617131" "(((!tx_enable_i)) || (bit_cnt_q == 4'b0)) 1 -1" (3 "10")
-
-CHECKSUM: "2585843499 1130749731"
-INSTANCE: smc_uvm_top.u_dut.u_smc_ip_integration.u_efuse_interface_shim
-ANNOTATION: "SMC-T9-IP-INTEGRATION-PORTS-ONLY: the IP integration shell (memories, eFuse shim, I3C and PLL models it hosts) is graded on its ports: design engineering reviewed excluding the instance whole, and here its own ports stay graded, so the SMC's connection to it is still measured, while every net inside it and every instance beneath it is excluded while uncovered: toggle, line blocks and condition rows alike. Retired by design engineering withdrawing the review of the unit, after which every net inside it is graded; a leaf that covers one of its points drops that point at the next regeneration."
-Condition 9 "3774810071" "(apb_fuse_bank_resp_w_readback.pslverr || ((apb_fuse_bank_resp_w_readback.prdata & efuse_write_word) != efuse_write_word)) 1 -1" (3 "10")
 
 CHECKSUM: "2948406138 4040424900"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.u_smc_dfd_wrap.u_dfd_top.cla_wrapper.cla_gen_inst_blk[0].cla_inst.ClaActionGen
@@ -7832,14 +7709,3 @@ INSTANCE: smc_uvm_top.u_dut.u_smc_ip_integration.u_efuse_interface_shim
 ANNOTATION: "SMC-T9-IP-INTEGRATION-PORTS-ONLY: the IP integration shell (memories, eFuse shim, I3C and PLL models it hosts) is graded on its ports: design engineering reviewed excluding the instance whole, and here its own ports stay graded, so the SMC's connection to it is still measured, while every net inside it and every instance beneath it is excluded while uncovered: toggle, line blocks and condition rows alike. Retired by design engineering withdrawing the review of the unit, after which every net inside it is graded; a leaf that covers one of its points drops that point at the next regeneration."
 Block 16 "797960070" "efuse_read_state_d = ST_READ_IDLE;"
 Block 52 "740864126" "efuse_write_state_d = ST_WRITE_IDLE;"
-Block 72 "1374024879" "efuse_model_otp_req_o = 74'b0;"
-
-CHECKSUM: "521771762 822323760"
-INSTANCE: smc_uvm_top.u_dut.u_smc_ip_integration.u_mems.u_rom_mem
-ANNOTATION: "SMC-T9-IP-INTEGRATION-PORTS-ONLY: the IP integration shell (memories, eFuse shim, I3C and PLL models it hosts) is graded on its ports: design engineering reviewed excluding the instance whole, and here its own ports stay graded, so the SMC's connection to it is still measured, while every net inside it and every instance beneath it is excluded while uncovered: toggle, line blocks and condition rows alike. Retired by design engineering withdrawing the review of the unit, after which every net inside it is graded; a leaf that covers one of its points drops that point at the next regeneration."
-Block 6 "23675164" "$display(\"INFO: [OCAH4CORECluster_rom_ext] Loading ROM from +rom_bin64 plusarg: %s\", rom_mem_path);"
-Block 7 "2165382884" "$fclose(file_handle);"
-Block 8 "2609405983" "$error(\"ERROR: [OCAH4CORECluster_rom_ext] ROM file not found: %s\", rom_mem_path);"
-Block 12 "3595413270" "$error(\"ERROR: [OCAH4CORECluster_rom_ext] ROM file not found: %s\", rom_mem_path);"
-Block 13 "310252818" "$error(\"ERROR: [OCAH4CORECluster_rom_ext] No +rom_bin64 or +rom_hex plusarg provided - ROM will contain X's\");"
-Block 15 "3329202295" "$error(\"ERROR: [OCAH4CORECluster_rom_ext] Failed to load ROM file - ROM will contain X's\");"
