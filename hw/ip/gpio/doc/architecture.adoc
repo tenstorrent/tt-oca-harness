@@ -161,7 +161,9 @@ independently of whether register readback is selected.
 The detector is not gated by `pad2core_en_o`. While the pad receiver is
 disabled, it sees what the pad macro returns with its input buffer off, which
 is the adopter's pad behaviour; the reference pad model returns 0. Firmware
-clears `DATA_CTRL.interrupt_enable` on a pin whose receiver it disables.
+must keep `DATA_CTRL.interrupt_enable` clear while the pin's receiver is
+disabled, whichever owner disables it: register control, an LSIO function
+such as a UART transmit or RTS pin, or an output-by-default reset direction.
 
 ifdef::backend-html5[]
 ++++
