@@ -12763,7 +12763,7 @@ grade.
 
 *Test Coverage*:
 
-* `smu_smc_boundary_lane_sweep_test` covers the other SMC-facing buses; this leaf takes the three I2C and six I3C interrupt lanes, I3C[1] included, so the sweep fits its timeouts.
+* `smu_smc_boundary_lane_sweep_test` covers the other SMC-facing buses; this leaf takes the three I2C and six I3C interrupt lanes (I3C[1] included), so that each leaf of the sweep fits its timeout.
 * The lane counts come from `SMC_TOP_SMC_I2C_WRAP_I2C_NUM` and `SMC_TOP_OCA_I3C_WRAP_I3C_CSR_NUM` in the generated SMC register header, and the bench width of each port is required to match before any instance is raised.
 * Each step compares the whole port, so a neighbouring lane that moves fails it; the aggregates require every lane raised and retired once.
 
