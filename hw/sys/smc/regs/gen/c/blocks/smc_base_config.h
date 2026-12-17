@@ -44,14 +44,14 @@ typedef union {
 } smc_base_config__LOCAL_BASE_t;
 
 // reg - smc_base_config::REGION_SIZE
-// Region size for SMC resources: 16MB (0x100_0000), fixed. It sizes both the local alias window at LOCAL_BASE and the global aperture at GLOBAL_BASE, so GLOBAL_BASE must be aligned to it. An inbound access at or above BASE + this size answers DECERR. The M-mode and Xvisor remap windows start at BASE + 0x100_0000, just past the window.
+// Region size for SMC resources: 16MB (0x100_0000), fixed. It sizes both the local alias window at LOCAL_BASE and the global aperture at GLOBAL_BASE, so GLOBAL_BASE must be aligned to it. An inbound access at or above BASE + this size answers DECERR. The M-mode and Xvisor remap windows start at BASE + 0x100_0000, just past the window. On both copies their remap region is (addr - 0xC100_0000)[22:20] for M-mode and (addr - 0xC180_0000)[22:20] for Xvisor. The global copy uses the same regions as the local copy only while GLOBAL_BASE is 8 MiB-aligned, which this alignment ensures.
 #define SMC_BASE_CONFIG__REGION_SIZE__SIZE_bm 0xffffffff
 #define SMC_BASE_CONFIG__REGION_SIZE__SIZE_bp 0
 #define SMC_BASE_CONFIG__REGION_SIZE__SIZE_bw 32
 #define SMC_BASE_CONFIG__REGION_SIZE__SIZE_reset 0x1000000
 typedef union {
     struct __attribute__ ((__packed__)) {
-        // Region size for SMC resources: 16MB (0x100_0000), fixed. It sizes both the local alias window at LOCAL_BASE and the global aperture at GLOBAL_BASE, so GLOBAL_BASE must be aligned to it. An inbound access at or above BASE + this size answers DECERR. The M-mode and Xvisor remap windows start at BASE + 0x100_0000, just past the window.
+        // Region size for SMC resources: 16MB (0x100_0000), fixed. It sizes both the local alias window at LOCAL_BASE and the global aperture at GLOBAL_BASE, so GLOBAL_BASE must be aligned to it. An inbound access at or above BASE + this size answers DECERR. The M-mode and Xvisor remap windows start at BASE + 0x100_0000, just past the window. On both copies their remap region is (addr - 0xC100_0000)[22:20] for M-mode and (addr - 0xC180_0000)[22:20] for Xvisor. The global copy uses the same regions as the local copy only while GLOBAL_BASE is 8 MiB-aligned, which this alignment ensures.
         uint64_t size :32;
         uint64_t :32;
     } f;

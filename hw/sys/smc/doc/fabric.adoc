@@ -86,10 +86,10 @@ at `0x0100_0000` and the 8 MiB Xvisor window at `0x0180_0000`, each above either
 the local or the global SMC base, go through their output remaps; every other
 address goes straight through. Each output remap divides its window into eight
 1 MiB regions and replaces address bits [55:20] with the region's offset.
-Regions are counted from the local window bases, `0xC100_0000` and
-`0xC180_0000`, so `GLOBAL_BASE` must be 8 MiB-aligned; otherwise a request
-through the global copy reaches the wrong region's target. The hardware does
-not check this. Each path also sets the AxUSER source ID
+On both copies the region is `(addr - 0xC100_0000)[22:20]` for M-mode and
+`(addr - 0xC180_0000)[22:20]` for Xvisor, so `GLOBAL_BASE` must be 8 MiB-aligned
+for the global copy to use the same regions as the local copy; otherwise its
+requests reach the wrong region's target. The hardware does not check this. Each path also sets the AxUSER source ID
 (<<smc-source-id-by-traffic-path-table>>). The output mux merges the three paths
 and widens the ID to 8 bits. The dashed outline marks the stage that the
 `NO_ADDR_REMAP` parameter removes: `smc_config_pkg` clears it, so the remap

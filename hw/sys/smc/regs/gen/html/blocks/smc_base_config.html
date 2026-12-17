@@ -39,7 +39,7 @@
 <table>
 <tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
 <tr><td>63:32</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
-<tr><td>31:0</td><td>size</td><td>R</td><td>0x1000000</td><td>Region size for SMC resources: 16MB (0x100_0000), fixed. It sizes both the local alias window at LOCAL_BASE and the global aperture at GLOBAL_BASE, so GLOBAL_BASE must be aligned to it. An inbound access at or above BASE + this size answers DECERR. The M-mode and Xvisor remap windows start at BASE + 0x100_0000, just past the window.</td></tr>
+<tr><td>31:0</td><td>size</td><td>R</td><td>0x1000000</td><td>Region size for SMC resources: 16MB (0x100_0000), fixed. It sizes both the local alias window at LOCAL_BASE and the global aperture at GLOBAL_BASE, so GLOBAL_BASE must be aligned to it. An inbound access at or above BASE + this size answers DECERR. The M-mode and Xvisor remap windows start at BASE + 0x100_0000, just past the window. On both copies their remap region is (addr - 0xC100_0000)[22:20] for M-mode and (addr - 0xC180_0000)[22:20] for Xvisor. The global copy uses the same regions as the local copy only while GLOBAL_BASE is 8 MiB-aligned, which this alignment ensures.</td></tr>
 </table>
 <h3 id="CLOCK_GATE_CONTROL">CLOCK_GATE_CONTROL</h3>
 <table>
