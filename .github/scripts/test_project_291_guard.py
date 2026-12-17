@@ -304,6 +304,18 @@ class Loader(unittest.TestCase):
     def test_no_files(self):
         self.assertEqual(guard.load_workflows([]), {})
 
+    def test_a_key_twice_in_the_json_from_ruby_fails_closed(self):
+        # Two YAML keys that load as one JSON key: the last would win without the check.
+        text = (
+            '{"/x/a.yml": {"ok": {"on": "push", "jobs": {"a": {"runs-on": "x",'
+            ' "permissions": {"id-token": "write"}, "permissions": {}}}}}}'
+        )
+        done = subprocess.CompletedProcess([], 0, stdout=text, stderr="")
+        with mock.patch.object(subprocess, "run", return_value=done):
+            docs = guard.load_workflows([Path("/x/a.yml")])
+        self.assertEqual(docs, {"a.yml": {"error": "no JSON from ruby"}})
+        self.assertTrue(guard.check(docs))
+
 
 @unittest.skipUnless(HAS_RUBY, "ruby is not installed")
 class RealYaml(unittest.TestCase):
@@ -419,6 +431,136 @@ class RealYaml(unittest.TestCase):
                 ),
                 (name, findings),
             )
+
+    def test_other_keys_the_guard_reads_in_another_letter_case(self):
+        base = "on: push\njobs:\n  a: {runs-on: x, steps: []}\n"
+        texts = {
+            "u.yml": base.replace("steps: []", "Uses: ./x.yml"),
+            "s.yml": base.replace("steps", "STEPS"),
+            "r.yml": base.replace("runs-on", "Runs-On"),
+            "c.yml": base.replace("on: push", "on: {Schedule: []}"),
+            "w.yml": base.replace("on: push", "on: {Workflow_Call: {}}"),
+        }
+        findings = self.check_texts(texts)
+        for name in texts:
+            self.assertTrue(
+                any(f.startswith(f"{name}:") and "letter case" in f for f in findings),
+                (name, findings),
+            )
+
+    def test_a_tagged_key_is_a_finding(self):
+        # Without the check, !!binary decodes to "permissions" and the last key wins: the
+        # job reads as contents: read.
+        probe = (
+            "on: push\njobs:\n  a:\n    runs-on: x\n    permissions: {id-token: write}\n"
+            "    !!binary cGVybWlzc2lvbnM= : {contents: read}\n    steps: []\n"
+        )
+        findings = self.check_texts({"other.yml": probe})
+        self.assertTrue(any("an explicit tag" in f for f in findings), findings)
+        str_key = "on: push\njobs:\n  a: {runs-on: x, !!str permissions: {}, steps: []}\n"
+        findings = self.check_texts({"other.yml": str_key})
+        self.assertTrue(any("an explicit tag" in f for f in findings), findings)
+
+    def test_a_tagged_value_is_a_finding(self):
+        texts = {
+            "v.yml": "on: push\njobs:\n  a: {runs-on: x, permissions: !!str write-all}\n",
+            "m.yml": "on: push\njobs: !!map\n  a: {runs-on: x, steps: []}\n",
+            "q.yml": "on: push\njobs:\n  a: {runs-on: x, steps: !!seq []}\n",
+            "l.yml": "on: push\njobs:\n  a: {runs-on: x, steps: [], x: !local v}\n",
+        }
+        findings = self.check_texts(texts)
+        for name in texts:
+            self.assertTrue(
+                any(f.startswith(f"{name}:") and "an explicit tag" in f for f in findings),
+                (name, findings),
+            )
+
+    def test_a_yes_key_cannot_hide_the_doc_schedule(self):
+        # Without the check, `on` and `yes` both load as true; the last one hides the schedule.
+        probe = (
+            'on:\n  schedule:\n    - cron: "0 0 * * *"\nyes: push\njobs:\n'
+            "  a: {runs-on: x, permissions: {id-token: write}, steps: []}\n"
+        )
+        findings = self.check_texts({"doc.yml": probe})
+        self.assertTrue(any("the key yes" in f for f in findings), findings)
+
+    def test_boolean_like_plain_keys_are_findings(self):
+        words = ["yes", "no", "true", "false", "off", "y", "n", "null"]
+        words += ["Yes", "NO", "True", "FALSE", "Off", "Y", "N", "Null", "oN"]
+        texts = {
+            f"w{index}.yml": f"on: push\njobs:\n  a: {{runs-on: x, steps: []}}\n{word}: x\n"
+            for index, word in enumerate(words)
+        }
+        findings = self.check_texts(texts)
+        for name in texts:
+            self.assertTrue(
+                any(f.startswith(f"{name}: the file cannot be read") for f in findings),
+                (name, findings),
+            )
+        deep = "on: push\njobs:\n  a: {runs-on: x, steps: [], permissions: {No: write}}\n"
+        self.assertTrue(any("the key No" in f for f in self.check_texts({"d.yml": deep})))
+
+    def test_a_quoted_true_key_cannot_stand_in_for_on(self):
+        # Without the check, "true" and `on` are the same JSON key; the last one wins.
+        probe = 'on:\n  schedule: []\n"true": push\njobs: {}\n'
+        findings = self.check_texts({"doc.yml": probe})
+        self.assertTrue(any("the key true" in f for f in findings), findings)
+        alone = "'True': workflow_call\njobs:\n  read: {runs-on: x, steps: []}\n"
+        findings = self.check_texts({"project-291-read.yml": alone})
+        self.assertTrue(any("the key true" in f for f in findings), findings)
+
+    def test_quoted_words_are_plain_text(self):
+        text = (
+            "on: push\njobs:\n  a:\n    runs-on: x\n    steps: []\n"
+            "    with: {'yes': 1, \"no\": 2, 'off': 3, \"null\": 4, 'y': 5}\n"
+        )
+        self.assertEqual(self.check_texts({"other.yml": text}), [])
+
+    def test_keys_that_do_not_load_as_their_own_text_are_findings(self):
+        # Without the check, :permissions loads as the symbol "permissions" and wins.
+        symbol = (
+            "on: push\njobs:\n  a:\n    runs-on: x\n    permissions: {id-token: write}\n"
+            "    :permissions : {contents: read}\n    steps: []\n"
+        )
+        texts = {
+            "s.yml": symbol,
+            "i.yml": 'on: push\njobs:\n  1: {runs-on: x, steps: []}\n  "1": {runs-on: x}\n',
+            "f.yml": "on: push\njobs:\n  a: {runs-on: x, steps: []}\n1.5: x\n",
+            "t.yml": "on: push\njobs:\n  a: {runs-on: x, steps: []}\n~: x\n",
+            "e.yml": "on: push\njobs:\n  a: {runs-on: x, steps: []}\n: x\n",
+            "d.yml": "on: push\njobs:\n  a: {runs-on: x, steps: []}\n2026-12-17: x\n",
+        }
+        findings = self.check_texts(texts)
+        for name in texts:
+            self.assertTrue(
+                any(f.startswith(f"{name}: the file cannot be read") for f in findings),
+                (name, findings),
+            )
+        self.assertTrue(any(f.startswith("s.yml:") and "its own text" in f for f in findings))
+
+    def test_a_block_scalar_key_is_a_finding(self):
+        text = "on: push\njobs:\n  a:\n    runs-on: x\n    ? |-\n      permissions\n    : {}\n"
+        findings = self.check_texts({"other.yml": text})
+        self.assertTrue(any("not plain text" in f for f in findings), findings)
+
+    def test_a_key_with_an_edge_space_is_a_finding(self):
+        text = (
+            "on: push\njobs:\n  a:\n    runs-on: x\n    permissions: {contents: read}\n"
+            '    "permissions ": {id-token: write}\n    steps: []\n'
+        )
+        findings = self.check_texts({"other.yml": text})
+        self.assertTrue(any("a space at its start or end" in f for f in findings), findings)
+
+    def test_escaped_and_quoted_forms_of_one_key_are_twice(self):
+        text = (
+            "on: push\njobs:\n  a:\n    runs-on: x\n    permissions: {id-token: write}\n"
+            '    "perm\\x69ssions": {contents: read}\n    steps: []\n'
+        )
+        findings = self.check_texts({"other.yml": text})
+        self.assertTrue(any("a key is twice" in f for f in findings), findings)
+        on_twice = "on: push\n'on': {schedule: []}\njobs: {}\n"
+        findings = self.check_texts({"doc.yml": on_twice})
+        self.assertTrue(any("a key is twice" in f for f in findings), findings)
 
     def test_anchors_and_aliases_as_values_still_work(self):
         text = (

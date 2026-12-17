@@ -30,10 +30,23 @@ How the files are read: Ruby's YAML library (Psych), which is part of Ruby on th
 GitHub-hosted Ubuntu runner, turns each file into JSON. Python has no YAML library on
 the runner by default. Nothing is installed. A file that cannot be read counts as a
 finding (fail closed). So does a file with a form that could hide a grant from this
-check: more than one YAML document; a key twice in one mapping; a mapping key that is not
-plain text (for example an alias `*k`); the merge key `<<`; or a key that differs only in
-letter case from `on`, `jobs`, `permissions` or `id-token`. None of the workflow files
-uses these forms.
+check, because each key must load as exactly its own text:
+
+- more than one YAML document;
+- an explicit tag on any key or value (for example `!!binary`, `!!str`);
+- a mapping key that is not plain or quoted text (an alias `*k`, a sequence or mapping
+  key, a block scalar key);
+- the merge key `<<`;
+- a key with a space at its start or end;
+- a key that differs only in letter case from a key this guard reads: `on`, `jobs`,
+  `permissions`, `id-token`, `uses`, `steps`, `runs-on`, `schedule`, `workflow_call`;
+- a plain key yes, no, true, false, on, off, y, n or null in any letter case (only the
+  plain key `on` is accepted), and the key text "true" in any style;
+- a plain key that YAML reads as something other than its own text (a number, a date, a
+  symbol such as `:permissions`, null);
+- a key twice in one mapping, in the YAML or in the JSON from Ruby.
+
+None of the workflow files uses these forms.
 
 Exit codes: 0 pass; 1 a finding (the sweep must not run).
 """
@@ -68,17 +81,46 @@ require "json"
 require "yaml"
 require "date"
 # The first form that could hide a grant from the check, or nil. safe_load would keep the
-# last of two equal keys, resolve an alias key and apply a merge key silently.
-WATCHED = %w[on jobs permissions id-token]
+# last of two equal keys, resolve an alias key, apply a merge key and decode a tagged key
+# (!!binary) silently. The rule: each key must load as exactly its own text.
+#
+# How `on` is read: Psych reads YAML 1.1. There the plain words yes, no, true, false, on
+# and off (any letter case) are booleans, and some YAML readers also read y and n so.
+# GitHub reads the key `on` as the text "on". Psych reads the plain key `on` as true, which
+# is the key "true" in the JSON below, and the Python part reads "true" as `on`. So the
+# plain key `on` in lower case is the only such word that is accepted. The other words are
+# refused as plain keys, and the key text "true" is refused in every style.
+# The keys the Python part reads. A letter-case variant of one could be the same key for a
+# reader that ignores case.
+WATCHED = %w[on jobs permissions id-token uses steps runs-on schedule workflow_call]
+WORDS = %w[yes no true false on off y n null]
+KEY_STYLES = [
+  Psych::Nodes::Scalar::PLAIN,
+  Psych::Nodes::Scalar::SINGLE_QUOTED,
+  Psych::Nodes::Scalar::DOUBLE_QUOTED,
+]
 def key_problem(node)
+  return "an explicit tag (for example !!binary)" if node.respond_to?(:tag) && node.tag
   if node.is_a?(Psych::Nodes::Mapping)
     seen = {}
     node.children.each_slice(2) do |key, value|
       return "a mapping key that is not plain text" unless key.is_a?(Psych::Nodes::Scalar)
+      return "an explicit tag (for example !!binary)" if key.tag
+      return "a mapping key that is not plain text" unless KEY_STYLES.include?(key.style)
       text = key.value
+      plain = key.style == Psych::Nodes::Scalar::PLAIN
       return "the merge key <<" if text == "<<"
+      return "a key with a space at its start or end" if text != text.strip
       if WATCHED.include?(text.downcase) && !WATCHED.include?(text)
         return "a key that differs only in letter case from #{text.downcase}"
+      end
+      unless plain && text == "on"
+        if plain && WORDS.include?(text.downcase)
+          return "the key #{text}, which YAML can read as true, false or null"
+        end
+        return "the key true, which the guard reads as on" if text.downcase == "true"
+        loaded = Psych::Visitors::ToRuby.create.accept(key)
+        return "a key that YAML does not read as its own text" unless loaded == text
       end
       return "a key is twice in one mapping" if seen.key?(text)
       seen[text] = true
@@ -115,6 +157,14 @@ puts JSON.generate(out)
 """
 
 
+def unique_keys(pairs: list[tuple[str, object]]) -> dict:
+    """A JSON object, or ValueError when a key is twice in it (two YAML keys, one JSON key)."""
+    answer = dict(pairs)
+    if len(answer) != len(pairs):
+        raise ValueError("a key is twice in one JSON object")
+    return answer
+
+
 def load_workflows(paths: list[Path]) -> dict[str, dict]:
     """file name -> {"ok": document} or {"error": reason}."""
     if not paths:
@@ -132,7 +182,7 @@ def load_workflows(paths: list[Path]) -> dict[str, dict]:
     if done.returncode != 0:
         return {p.name: {"error": f"ruby exit {done.returncode}"} for p in paths}
     try:
-        answer = json.loads(done.stdout)
+        answer = json.loads(done.stdout, object_pairs_hook=unique_keys)
     except ValueError:
         return {p.name: {"error": "no JSON from ruby"} for p in paths}
     return {
