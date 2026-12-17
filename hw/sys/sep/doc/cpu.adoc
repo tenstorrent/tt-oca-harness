@@ -309,8 +309,8 @@ fuse sensing completes. A DMI access in progress when the level goes to 1 ends.
 A system-bus access of the debugger in progress at that time can be lost or
 corrupt, and it can hang the debug-module port of the SEP crossbar; the recovery
 is a SEP reset.
-The reset clears a stored `dmcontrol.haltreq` and `dmcontrol.ndmreset`. If
-`ndmreset` is 1 when the level goes to 1, the core complex thus leaves reset.
+The reset clears a stored `dmcontrol.haltreq` and `dmcontrol.ndmreset`. A core
+complex that `ndmreset` holds in reset when the level goes to 1 thus leaves it.
 A hart that is in debug halt when the level goes to 1 stays halted until the
 next CPU reset, because only the debug module can resume it.
 Debug state in the core, such as the trigger registers, is not in the debug
@@ -359,8 +359,8 @@ not complete.
 
 The core DMA slave port is reset with the core, and the halt does not wait for
 it to be idle, so the core reset also stops an inbound access in progress on
-that port. A write of `dmcontrol.dmactive` = 0, or a pulse of the
-debug-module reset `dbg_rstb_i`, while the request is pending clears the
+that port. A write of `dmcontrol.dmactive` = 0, a `dbg_rstb_i` pulse, or the
+debug-module hold (SEP core debug disabled) during the wait clears the
 request, and the debug module does not reset the core. The core keeps the halt
 request: it enters Debug Mode when its LSU and IFU accesses complete and stays
 halted, although `dmcontrol.haltreq` is 0. The request is pending only until the
