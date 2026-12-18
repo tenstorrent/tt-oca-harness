@@ -84,6 +84,20 @@ entry or SEP-scope debug bypasses the filter. The `sep_ext_to_smc_axi` output
 provides a dedicated AXI path for SEP-to-SMC transactions, connecting to the
 SMC's `sep_axi_in` port.
 
+The JTAG `sep_reset_n` override also drops SEP's own transactions in flight on
+`smn_outbound_axi` and `sep_ext_to_smc_axi`. A write SEP had not finished
+sending leaves the SMU AXI crossbar or the SMC waiting for its data, which
+stalls the writes of other initiators to that target until the next primary
+reset, and a response that returns after the release reaches SEP with no
+matching request. These losses are also accepted for a debug reset. The
+ifdef::backend-html5[]
+xref:ocah-programmer-guide::index.adoc#dtp-ic-reset-overrides[IC_RESET override procedure]
+endif::backend-html5[]
+ifdef::backend-pdf[]
+https://docs.tenstorrent.com/tt-oca-harness/ocah-programmer-guide/latest/index.html#dtp-ic-reset-overrides[IC_RESET override procedure]
+endif::backend-pdf[]
+gives the order that avoids them.
+
 An additional AXI extension port (`axi_extension_axi`) enables adopters to
 attach custom peripherals to the SEP interconnect fabric without modifying the
 SEP core. When unused, tie the response input to return DECERR.
