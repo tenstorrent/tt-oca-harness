@@ -112,6 +112,10 @@ FW_TEST_IMAGE_CFLAGS_cpu_isa_pmp_csr_test += -march=rv32i_zicsr_zifencei
 # cpu_zbe_exec_test is built for RV32I: the only Zbe encodings it retires are
 # the explicit instruction words of its table rows.
 FW_TEST_IMAGE_CFLAGS_cpu_zbe_exec_test += -march=rv32i_zicsr_zifencei
+# sep_smu_cpu_ctrl_core_reset_access addresses the SMC as SEP BL1 does, through the SMU
+# first-stage boot contract and the SMC address map it names.
+FW_TEST_IMAGE_CFLAGS_sep_smu_cpu_ctrl_core_reset_access += \
+  -I$(OCAH_ROOT)/hw/sys/smu/bl1/include -I$(OCAH_ROOT)/hw/sys/smc/regs/gen/c
 
 # Default link mode: link/modes/tcm.ld, auto-discovered by compile.mk.
 FW_DEFAULT_TEST_MODE := tcm
