@@ -1148,7 +1148,7 @@ module smc_peripherals #(
   // The log engines are bus masters on the UART clock, so the clock stops only once their fetch
   // port has no request presented and none awaiting its response.
   prim_axi_snoop #(
-    .OUTSTANDING_TX (1)
+    .OUTSTANDING_TX(1)
   ) u_uart_log_fetch_snoop (
     .clk_i            (clk_periph_i),
     .rst_ni           (rst_primary_periph_clk_n),
