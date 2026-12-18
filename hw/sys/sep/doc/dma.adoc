@@ -99,6 +99,8 @@ of the source or a write of the destination; a hashing opcode passes no data to
 the SHA engine, and `STATUS.SHA2_DIGEST_VALID` and the digest keep their
 values. With `HARDWARE_HANDSHAKE_ENABLE` set, the error comes when the first
 trigger arrives.
+The refused start captures no address, so after `TOTAL_DATA_SIZE` is raised the
+next later-chunk start reads and writes from where the previous chunk ended.
 
 [[sep-dma-zero-fill]]
 === Zero Fill
