@@ -233,6 +233,7 @@ from seq_lib.sep_km_mailbox_seq import (
     KM_IRQ_FLUSHED_BY_KM,
     KM_IRQ_INBOUND_OVERFLOW,
     KM_IRQ_INBOUND_SPACE_AVAIL,
+    KM_IRQ_OUTBOUND_DATA_AVAIL,
     KM_IRQ_OUTBOUND_UNDERFLOW,
     KM_MBOX_CTRL,
     KM_MBOX_DEPTH,
@@ -344,7 +345,7 @@ def _pack_irq(
     space = int(inbound_depth < KM_MBOX_DEPTH)
     data_avail = int(outbound_depth > 0)
     return (
-        (data_avail << 0)
+        (data_avail << KM_IRQ_OUTBOUND_DATA_AVAIL)
         | (space << KM_IRQ_INBOUND_SPACE_AVAIL)
         | (inbound_overflow << KM_IRQ_INBOUND_OVERFLOW)
         | (outbound_underflow << KM_IRQ_OUTBOUND_UNDERFLOW)
@@ -880,19 +881,31 @@ class sep_km_mailbox_protocol_rand_test(sep_base_test):
             await ClockCycles(cocotb.top.clk_i, 1)
         raise AssertionError(f"{where} FAIL: CTRL.flush did not self-clear")
 
-    def _ctrl_shape(self, leg: str, *, out: int, held: str, hold: int) -> None:
+    def _ctrl_shape(
+        self, leg: str, *, out: int, held: str, hold: int, order: str | None = None
+    ) -> None:
         """CTRL-MBX-BP-SHAPE: the call put ``out`` accesses outstanding at once
         and held the ``held`` ready ("b" or "r") at 0 for at least one sample
-        with its valid at 1, as seen on the m_axi ports."""
+        with its valid at 1, as seen on the m_axi ports. For a write with an
+        ``order``, the first AWVALID and WVALID samples come in that order:
+        AW at least one sample before W ("aw_first"), W at least one sample
+        before AW ("w_first"), or in the same sample ("same")."""
         s = self.bp.shape
         got_out = s.w_out if held == "b" else s.r_out
         got_held = s.b_held if held == "b" else s.r_held
         ok = s.unknown == 0 and got_out >= out and got_held >= 1
+        if order is not None:
+            gap = s.w_at - s.aw_at
+            ok = ok and s.aw_at >= 0 and s.w_at >= 0
+            ok = ok and {"aw_first": gap >= 1, "w_first": gap <= -1, "same": gap == 0}[order]
         assert ok, (
             f"CTRL-MBX-BP-SHAPE FAIL: {leg}: {s.text()}; expected {out} outstanding, "
             f"{held.upper()}READY held at least 1 sample (drawn hold {hold}), no unknown sample"
+            + ("" if order is None else f", first AWVALID/WVALID in order {order}")
         )
-        self.logger.info("CTRL-MBX-BP-SHAPE PASS: %s %s drawn_hold=%d", leg, s.text(), hold)
+        self.logger.info(
+            "CTRL-MBX-BP-SHAPE PASS: %s %s drawn_hold=%d order=%s", leg, s.text(), hold, order
+        )
 
     async def _chk_bp_fifo(self, cfg: SepKmMboxProtoCfg) -> None:
         # Pre-state from _chk_wsep: inbound full, stickies clear, SEP_CTRL 0.
@@ -906,14 +919,14 @@ class sep_km_mailbox_protocol_rand_test(sep_base_test):
                 f"CHK-MBX-BP-FIFO FAIL: write {i} ({order}, {depth} clocks, BREADY held "
                 f"{hold}) resp={resp}, expected OKAY"
             )
-            self._ctrl_shape(f"BP-FIFO write {i}", out=1, held="b", hold=hold)
+            self._ctrl_shape(f"BP-FIFO write {i}", out=1, held="b", hold=hold, order=order)
             await self._expect_status("CHK-MBX-BP-FIFO FAIL", inbound_depth=i)
         n = len(cfg.bp_cells)
         res = await self.bp.concurrent(
             [MboxAccess(KM_MBOX_WRITE_DATA, w) for w in cfg.bp_pair],
             profile_for("aw_first", 1, b_ready=cfg.bp_b_hold),
         )
-        self._ctrl_shape("BP-FIFO pair", out=2, held="b", hold=cfg.bp_b_hold)
+        self._ctrl_shape("BP-FIFO pair", out=2, held="b", hold=cfg.bp_b_hold, order="aw_first")
         got = [(r.resp, r.timed_out) for r in res]
         assert got == [(RESP_OKAY, False)] * 2, (
             f"CHK-MBX-BP-FIFO FAIL: two outstanding SEP_WRITE_DATA writes returned {got}, "
@@ -994,7 +1007,7 @@ class sep_km_mailbox_protocol_rand_test(sep_base_test):
             f"BREADY held {hold}) got no B response in {BP_TIMEOUT_CYCLES} clocks; "
             f"{self.bp.shape.text()}"
         )
-        self._ctrl_shape(f"BP-REG {reg}", out=1, held="b", hold=hold)
+        self._ctrl_shape(f"BP-REG {reg}", out=1, held="b", hold=hold, order=order)
         return res.resp
 
     async def _chk_bp_reg(self, cfg: SepKmMboxProtoCfg) -> None:
@@ -1013,7 +1026,7 @@ class sep_km_mailbox_protocol_rand_test(sep_base_test):
             [MboxAccess(KM_MBOX_CTRL, ctrl[1]), MboxAccess(KM_MBOX_IRQ_ENABLE, en[1])],
             profile_for("same", 0, b_ready=hold),
         )
-        self._ctrl_shape("BP-REG write pair", out=2, held="b", hold=hold)
+        self._ctrl_shape("BP-REG write pair", out=2, held="b", hold=hold, order="same")
         rd = await self.bp.concurrent(
             [
                 MboxAccess(KM_MBOX_CTRL),
