@@ -117,6 +117,28 @@ jobs:
       - name: Run the ROM driver host tests
         run: make -C hw/sys/sep/bootrom/prod/tests/host
 
+  # The SEP ROM key-digest generator and the release-image check. Both read keys
+  # with the manifest group's cryptography, which needs the tt-oca-manifest
+  # submodule as a uv workspace member.
+  rom-key-digest-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions: { contents: read }
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Checkout the manifest submodule
+        run: git submodule update --init hw/sys/sep/bootrom/prod/tools/tt-oca-manifest
+      - name: Install uv
+        uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.11"
+      - name: Run the key-digest and release-image tests
+        run: >-
+          uv run --locked --no-default-groups --group manifest
+          python -m unittest discover -s hw/sys/sep/bootrom/prod/tests
+          -p test_key_digests_release.py -v
+
   doc-unit-tests:
     runs-on: ubuntu-latest
     timeout-minutes: 10
