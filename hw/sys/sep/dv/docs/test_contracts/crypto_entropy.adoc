@@ -118,7 +118,7 @@
 |CHK5_pool
 |Mux endpoint [2] (entropy-pool adapter): each post-adapter pool beat equals the next AXIS2 word, and `pool_edn_fips_o=1` on every completed beat, so the adapter forwarded the DRBG FIPS bit. Does not drain `0x1095_0000`.
 |CHK-KM-SRAM
-|KM SRAM word 0 (`km_sram_word0_o`) equals the first word the Key Manager took on the EDN->KM AXIS endpoint. Golden: a DRBG-sampler `DATA` read returns the stream word (`hw/ip/key_manager/doc/architecture.adoc:815-818`), and `cocotb/tests/km_fw/km_rom_entropy.S` stores that word to KM SRAM word 0. A wrong word, a dropped store, a store to another offset, or no tapped AXIS beat fails the leaf and closes the graded window. The compare assumes a full 4-byte beat: the AXIS strobe of the beat is not tapped. Evidence: `CHK-KM-SRAM PASS: KM SRAM word0 = <word> == the delivered EDN->KM AXIS word (beat 1 of <n>)`.
+|KM SRAM word 0 (`km_sram_word0_o`) equals the first word the Key Manager took on the EDN->KM AXIS endpoint. Golden: a DRBG-sampler `DATA` read returns the stream word (`hw/ip/key_manager/doc/architecture.adoc:819-822`), and `cocotb/tests/km_fw/km_rom_entropy.S` stores that word to KM SRAM word 0. A wrong word, a dropped store, a store to another offset, or no tapped AXIS beat fails the leaf and closes the graded window. The compare assumes a full 4-byte beat: the AXIS strobe of the beat is not tapped. Evidence: `CHK-KM-SRAM PASS: KM SRAM word0 = <word> == the delivered EDN->KM AXIS word (beat 1 of <n>)`.
 |===
 
 *Pass Criteria*: Every named checker PASSes. UVM_ERROR == 0.

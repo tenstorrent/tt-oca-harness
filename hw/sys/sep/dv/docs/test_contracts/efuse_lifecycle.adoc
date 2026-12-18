@@ -1508,7 +1508,7 @@ hook and blocks no check.
 |OBS-LC-SIGINT-RELEASE
 |A logged line once, not a graded check: after the first epoch's inject falls, the clocks until `sep_ras_o.lc_sigint_err` falls, or `none`, and `FEAT_CTRL` with `lcc_feat_ctrl_probe_o`. No text states a release.
 |CHK-DEMOTE-PAIR-LEVEL
-|Each demote pair (`lcc_demote_state_<n>_probe_o`) equals `{~v, v}` of the demotion flag v of its register: 2'b10 before the walks, with both registers undemoted, and after the drawn demotion 2'b01 on each demoted register and 2'b10 on the other. The Key Manager takes each demotion flag as a differentially encoded pair, `{~value, value}` (`hw/ip/key_manager/doc/architecture.adoc:934`, `:947`). Every drawn demotion demotes at least one register, so every seed grades both levels. A pair that is complementary but has the other polarity fails.
+|Each demote pair (`lcc_demote_state_<n>_probe_o`) equals `{~v, v}` of the demotion flag v of its register: 2'b10 before the walks, with both registers undemoted, and after the drawn demotion 2'b01 on each demoted register and 2'b10 on the other. The Key Manager takes each demotion flag as a differentially encoded pair, `{~value, value}` (`hw/ip/key_manager/doc/architecture.adoc:938`, `:951`). Every drawn demotion demotes at least one register, so every seed grades both levels. A pair that is complementary but has the other polarity fails.
 |OBS-DTP-PORT-LEVEL
 |A logged line, not a graded check: the open and closed level of each fuse DFT port, once both are known.
 |CHK-JTAG-SIGINT
@@ -1604,7 +1604,7 @@ hook and blocks no check.
 |OBS-LCC-WR-RESP
 |A logged line for every `DEMOTE_1`/`DEMOTE_2` write, not a graded check, with `applied=0` for a write the RW1S golden leaves without effect. No document states the response of a write the block does not apply.
 |CHK-DEMOTE-PAIR-LEVEL
-|Each demote pair (`lcc_demote_state_<n>_probe_o`) equals `{~v, v}` of the demotion flag v of its register, 2'b10 undemoted and 2'b01 demoted (`hw/ip/key_manager/doc/architecture.adoc:934`, `:947`: the Key Manager takes each demotion flag as `{~value, value}`). The check runs once per register and level. Both registers undemoted at the first leg A read, and `DEMOTE_1` demoted after the leg A SEC_DIS demotion, are graded on every seed; `DEMOTE_2` demoted is graded in leg C, and in leg B when its operations demote `DEMOTE_2`. A required register and level that the leaf does not reach fails with `reason=not_reached`.
+|Each demote pair (`lcc_demote_state_<n>_probe_o`) equals `{~v, v}` of the demotion flag v of its register, 2'b10 undemoted and 2'b01 demoted (`hw/ip/key_manager/doc/architecture.adoc:938`, `:951`: the Key Manager takes each demotion flag as `{~value, value}`). The check runs once per register and level. Both registers undemoted at the first leg A read, and `DEMOTE_1` demoted after the leg A SEC_DIS demotion, are graded on every seed; `DEMOTE_2` demoted is graded in leg C, and in leg B when its operations demote `DEMOTE_2`. A required register and level that the leaf does not reach fails with `reason=not_reached`.
 |OBS-DEMOTE-LOCK-ONE-WRITE
 |A logged line for every set-both write, not a graded check: the register, whether `lock` is already 1 before the write, the demote and lock bits of the readback, `FEAT_CTRL` and its probe. The specification does not state whether `demote` takes effect when one write sets it with `lock`. Evidence: `OBS-DEMOTE-LOCK-ONE-WRITE seed=<n> reg=<1/2> pre_lock=<0/1> demote_rd=<0/1> lock_rd=<0/1> feat=0x<64b> probe=0x<64b>`.
 |CHK-DEMOTE-ENC
