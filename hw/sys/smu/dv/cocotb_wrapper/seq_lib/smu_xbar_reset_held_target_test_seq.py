@@ -10,10 +10,15 @@ The JTAG IC_RESET SEP slice drives the SEP's sep_reset_n low while the SMU
 crossbar keeps running. ``sep_reset_no`` resets the SEP system peripherals
 (``hw/sys/sep/doc/reset_controller.adoc``), while ``rst_ni`` keeps the SEP
 local crossbar, and the override runs no isolation sequence
-(``hw/sys/sep/doc/clk_rst.adoc``). The SMU-side ID-width converter in front of
-sep_in is on the crossbar reset net; only the SEP-side ID truncation is behind
-``sep_reset_no``. Each measurement gets its own hold, and a cold reset
-separates the holds.
+(``hw/sys/sep/doc/clk_rst.adoc``). The SEP inbound port isolates a few
+clk_i cycles after the fall, so a request reaching sep_in during the hold
+waits there with READY low; a request the SEP had accepted gets no response,
+the W beats an accepted AW still owes pass into the stage in reset, and a
+channel with a request in flight at the fall stays isolated until the next
+primary reset (``hw/sys/sep/doc/fabric.adoc``). The SMU-side ID-width
+converter in front of sep_in is on the crossbar reset net; only the SEP-side
+ID truncation is behind ``sep_reset_no``. Each measurement gets its own hold,
+and a cold reset separates the holds.
 
 S1:  over the SEP debug system bus SEP_GLOBAL_BASE_ADDR 0x1400_0000, off its
      reset value 0x0 and clear of the SMC window; SEP_REGION_SIZE is read-only
@@ -58,10 +63,15 @@ S17: twenty-four reads under ARIDs 0x50..0x67 at SEP global 0x0000_4000 + 8k.
 S18: release as in S7, then clear as in S8.
 S19: every wait is bounded and every window logs its length and outcome.
 
-The orphan's fate, the same-ID hold, the acceptance counts, the responses
-during and after a hold and whether the release alone restores OKAY are OBS
-lines without a verdict. The R beat the SEP side of sep_in withdraws at the
-fall is OBS-SEPIN-WITHDRAWN, recorded and never graded; the bench's
+CHK-ORPHAN-HELD grades the hold A orphan's documented fate: no RLAST and no
+B, and all 252 owed W beats accepted. CHK-SEPIN-STALL grades that no AW or AR
+is handshaken at sep_in from shortly after each fall to the release, that the
+requests sent during holds A, C and D wait at sep_in, and that ext_in stops
+accepting in holds C and D. The returned R beat count, the same-ID hold, the
+ext_in acceptance counts, the responses during and after a hold and what the
+release alone restores are OBS lines without a verdict. The R beat the SEP
+side of sep_in withdraws at the fall is OBS-SEPIN-WITHDRAWN, recorded and
+never graded; the bench's
 expectation window (+axi_sva_expect_sep_in_override) covers the checker rules
 it trips, and the leaf grades that window under CHK-HELD-REACH. Every
 handshake is sampled on the ext_in pins each clk_smu_i cycle; the crossbar
@@ -275,6 +285,14 @@ TRACE_SPAN = 8
 WINDOW_CLOSE_MARGIN = 8
 WINDOW_CLOSE_BOUND = 64
 HOLDS = ("A", "B", "C", "D")
+# The sep_in channels that hold a request at the release: the S6 read and write in hold A, the
+# S14 and S17 reads in holds C and D.
+WAITING_AT_RELEASE = {
+    "A": {"aw": True, "ar": True},
+    "B": {"aw": False, "ar": False},
+    "C": {"aw": False, "ar": True},
+    "D": {"aw": False, "ar": True},
+}
 MARKERS = (
     "BASELINE_OK",
     "ORPHAN_A",
@@ -870,6 +888,7 @@ class smu_xbar_reset_held_target_test_seq(smu_dtp_sep_ic_reset_effect_test_seq):
             _hx(SEP_REGION_SIZE_RESET),
         )
         await self._until(f"{step}_sep_in_trace", lambda: lv["after"] >= TRACE_SPAN, TRACE_SPAN + 2)
+        rec["c_held"] = self._counts()
         self._sep_in_report(hold)
         rec["obs"] = True
         self._ctrl(f"HOLD_{hold}")
@@ -879,7 +898,8 @@ class smu_xbar_reset_held_target_test_seq(smu_dtp_sep_ic_reset_effect_test_seq):
 
         A VALID that drops with its READY low and no handshake is withdrawn
         (IHI0022 A3.2.1). Here the source is the SEP side of sep_in under the
-        debug override, which performs no isolation; it is recorded, not graded.
+        debug override, which resets the stage holding the beat before the SEP
+        inbound port isolates; it is recorded, not graded.
         """
         rec = self.holds[hold]
         fall = rec["fall"]
@@ -960,6 +980,12 @@ class smu_xbar_reset_held_target_test_seq(smu_dtp_sep_ic_reset_effect_test_seq):
         lv = self.lv
         rec = self.holds[hold]
         self._step(step, f"hold {hold} release: reset_enable 1 first, then reset_control 1")
+        rec["c_rel"] = self._counts()
+        sva = dut.u_xbar_sep_in_axi_sva
+        rec["waiting"] = {
+            ch: (_val(getattr(sva, f"{ch}valid")), _val(getattr(sva, f"{ch}ready")))
+            for ch in ("aw", "ar")
+        }
         lv["held"] = None
         lv["rising"] = hold
         await self._ic_reset(SEP_STAGED, f"{step}_release_enable")
@@ -1184,6 +1210,25 @@ class smu_xbar_reset_held_target_test_seq(smu_dtp_sep_ic_reset_effect_test_seq):
                 OBS_WINDOW,
             )
         self._info(f"S4 aperture at the window end {self._ports()}")
+        self._grade(
+            "CHK-ORPHAN-HELD",
+            {
+                "orphan_rlast_cycles": rlast,
+                "orphan_b": [(_rn(x["bresp"]), x["cyc"]) for x in b_after],
+                "w_beats_accepted": len(w_after),
+                "wlast_at": [i for i, x in enumerate(w_after) if x["wlast"] == 1],
+            },
+            {
+                "orphan_rlast_cycles": [],
+                "orphan_b": [],
+                "w_beats_accepted": ORPHAN_BEATS - ORPHAN_HELD_AFTER,
+                "wlast_at": [ORPHAN_BEATS - ORPHAN_HELD_AFTER - 1],
+            },
+            f"in the {OBS_WINDOW}-cycle S4 window the hold A orphan read returns no RLAST and the "
+            "orphan write no B, while ext_in accepts all 252 W beats the write still owed, WLAST "
+            "on the last: the SEP inbound port passes owed W beats to the stage in reset and "
+            "answers neither request",
+        )
         observed_x = sum(1 for x in r_after if None in (x["rresp"], x["rid"], x["rlast"])) + sum(
             1 for x in b_after if None in (x["bresp"], x["bid"])
         )
@@ -1569,7 +1614,9 @@ class smu_xbar_reset_held_target_test_seq(smu_dtp_sep_ic_reset_effect_test_seq):
             self._issue_read(DURING_ADDR + BEAT_BYTES * k, BEAT_BYTES, SIZE_8B, arid)
         res = await self._accept_phase(f"{step}_accept", mk, set(arids), len(arids))
         c1 = self._counts()
+        sva = dut.u_xbar_sep_in_axi_sva
         res.update(
+            sep_in_ar=(_val(sva.arvalid), _val(sva.arready)),
             pre=pre,
             ahead=ahead,
             tap=self._delta(c0, c1, "sep_xbar_in_ar_count_o"),
@@ -1598,13 +1645,15 @@ class smu_xbar_reset_held_target_test_seq(smu_dtp_sep_ic_reset_effect_test_seq):
         self.o["same"] = res
         self.log.info(
             "OBS-ACCEPT-SAME-ID: arid=0x%x accepted=%s of %d outcome=%s stall_window=%d "
-            "sep_reset_n_o_at_issue=%s",
+            "sep_reset_n_o_at_issue=%s sep_in_arvalid/arready_at_end=%s (the requests the SMU "
+            "fabric in front of the isolated SEP port buffers)",
             SAME_ARID,
             res["label"],
             SAME_COUNT,
             res["outcome"],
             ACCEPT_STALL,
             _hx(res["pre"]),
+            res["sep_in_ar"],
         )
         self.log.info(
             "OBS-IDW-SEP-PER-ID: sep_in_ar_tap_delta=%s beside ext_in_accepted=%s (ARID 0x%x)",
@@ -1629,15 +1678,18 @@ class smu_xbar_reset_held_target_test_seq(smu_dtp_sep_ic_reset_effect_test_seq):
     async def _s17_distinct_limit(self) -> None:
         self._step("S17", "twenty-four reads under ARIDs 0x50..0x67 at DURING_ADDR + 8k, hold D")
         res = await self._limits("D", "S17", DISTINCT_ARIDS)
+        self.o["distinct"] = res
         same = self.o["same"]
         self.log.info(
             "OBS-ACCEPT-SEP-SUB: arids=0x50..0x67 accepted=%s of %d outcome=%s stall_window=%d "
-            "sep_reset_n_o_at_issue=%s",
+            "sep_reset_n_o_at_issue=%s sep_in_arvalid/arready_at_end=%s (the requests the SMU "
+            "fabric in front of the isolated SEP port buffers)",
             res["label"],
             len(DISTINCT_ARIDS),
             res["outcome"],
             ACCEPT_STALL,
             _hx(res["pre"]),
+            res["sep_in_ar"],
         )
         self.log.info(
             "OBS-IDW-SEP-UNIQUE: sep_in_ar_tap_delta=%s beside ext_in_accepted=%s (distinct IDs)",
@@ -1701,6 +1753,39 @@ class smu_xbar_reset_held_target_test_seq(smu_dtp_sep_ic_reset_effect_test_seq):
             "after every rst_cold_ni and the S1 programming (S8, S12, S15, S18) the SEP SRAM "
             "write is OKAY, its read returns that hold's word OKAY and VERSION_LO returns OKAY with its "
             "RDL reset value; OBS-CLEARED-BY logged for every hold",
+        )
+
+    def _stall_grade(self) -> None:
+        observed, expected = {}, {}
+        for hold in HOLDS:
+            rec = self.holds.get(hold, {})
+            if "c_rel" in rec:
+                c0, c1 = rec["c_held"], rec["c_rel"]
+                observed[hold] = {
+                    "aw_handshakes": self._delta(c0, c1, "sep_xbar_in_aw_count_o"),
+                    "ar_handshakes": self._delta(c0, c1, "sep_xbar_in_ar_count_o"),
+                    "waiting": {ch: vr == (1, 0) for ch, vr in rec["waiting"].items()},
+                }
+            else:
+                observed[hold] = "not run"
+            expected[hold] = {
+                "aw_handshakes": 0,
+                "ar_handshakes": 0,
+                "waiting": WAITING_AT_RELEASE[hold],
+            }
+        observed["ext_in_accept"] = {
+            hold: self.o[key]["outcome"] if key in self.o else "not run"
+            for hold, key in (("C", "same"), ("D", "distinct"))
+        }
+        expected["ext_in_accept"] = {"C": "held", "D": "held"}
+        self._grade(
+            "CHK-SEPIN-STALL",
+            observed,
+            expected,
+            f"from {TRACE_SPAN} clk_smu_i cycles after each fall to the release no AW or AR is "
+            "handshaken at sep_in; at the release the hold A read and write and the hold C and D "
+            "reads wait at sep_in with VALID 1 and READY 0, nothing waits in hold B, and ext_in "
+            f"stops accepting for {ACCEPT_STALL} cycles in holds C and D",
         )
 
     def _held_grade(self) -> None:
@@ -1830,6 +1915,7 @@ class smu_xbar_reset_held_target_test_seq(smu_dtp_sep_ic_reset_effect_test_seq):
         await self._s17_distinct_limit()
         await self._release_clear("D", "S18")
         self._clear_grade()
+        self._stall_grade()
         self._held_grade()
         self.lv["on"] = False
         self._step("S19", "bounded waits, logged windows and the bench window closed at the end")

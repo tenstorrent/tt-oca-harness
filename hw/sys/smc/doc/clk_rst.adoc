@@ -418,6 +418,14 @@ still cover the system's isolation requirements. These two counts, the
 isolation timeout in `ISOLATE_REQ_FLR_COUNTER_VALUE` and the cool-reset hold in
 `ISOLATE_REQ_FLR_RESET_COUNTER_VALUE`, are the reset timeout counters.
 
+From the accepted trigger edge until the sequence cool reset releases,
+`isolate_seq_active_o` is high on `clk_smc_i`. It is a registered level on
+`clk_ref_i`, synchronized into `clk_smc_i`. The SMU uses it to drain its own
+boundary ports before the cool reset, and passes each `isolate_req_ack_i` bit
+to the SMC only once they have drained, so in the SMU the early exit also waits
+for that drain. With `ISOLATE_REQ_FLR_COUNTER_VALUE` at 0 the cool reset
+asserts before the ports see the level, and nothing is drained.
+
 [[smc-cool-reset-scope]]
 A cool reset exists only inside the SMU. It is the SMC's primary reset with
 the `ISOLATE_REQ_*` registers and reset timeout counters left intact, so that isolation

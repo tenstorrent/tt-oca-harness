@@ -1529,6 +1529,15 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "sampled low with no X, and every graded link is sampled with no X on its VALIDs",
         ),
         (
+            "CHK-G2B-SEP-HELD",
+            "CHK-G2B-SEP-HELD",
+            "on every clk_smu_i edge with sep_reset_n low the SEP-driven VALIDs (AW, W and AR on "
+            "sep_out and the SEP-to-SMC port, B and R at the converter output toward the SEP) and "
+            "the sep_in BVALID and RVALID are 0, and from 8 edges after the fall to the release "
+            "sep_in AWREADY, WREADY and ARREADY are 0 on a non-zero number of edges, so the "
+            "stage in reset behind the SEP inbound port accepts nothing",
+        ),
+        (
             "CHK-NONVAC",
             "CHK-NONVAC",
             "ordered fence SETUP < SEP2SMC < LOAD < SEP_RESET < NONSEP_DURING_RESET < "
@@ -1564,10 +1573,20 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-G2A-NO-STALE-RESP",
             "CHK-G2A-NO-STALE-RESP",
-            "after the cool-reset release no B or R (RLAST) on smu_in answers an ID that had a "
-            "request outstanding at the reset with no AW or AR accepted for it after release, "
-            "and no B or R on smu_in or dtp_dbg outnumbers the AW or AR accepted after release "
-            "for its ID; the held B of the last leg is OBS-G2A-HELD-RESP, not this check",
+            "on every cool-reset edge smu_in AWREADY, WREADY and ARREADY and smu_out BREADY and "
+            "RREADY are 0, so nothing is accepted during the reset; after the release no B or R "
+            "(RLAST) on smu_in answers an ID that had a request outstanding at the reset with no "
+            "AW or AR accepted for it after release, and no B or R on smu_in or dtp_dbg "
+            "outnumbers the AW or AR accepted after release for its ID; the held B of the last "
+            "leg is CHK-G2A-HELD-RESP",
+        ),
+        (
+            "CHK-G2A-HELD-RESP",
+            "CHK-G2A-HELD-RESP",
+            "the responder holds exactly one B toward ext_out when the primary reset falls, smu_out "
+            "BREADY and RREADY are 0 on every reset edge of that leg, and after the release, once "
+            "the responder has dropped the held B as a far end that does not reset with the SMU "
+            "must (#4472), no B reaches smu_out, xbar_ext_out, xbar_smc_out or dtp_dbg",
         ),
         (
             "CHK-G2A-LIVENESS",
@@ -1580,8 +1599,9 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-G2A-FLR",
             "CHK-G2A-FLR",
-            "the FLR cool reset drives rst_primary_smc_clk_n_o low with every VALID 0, no stale "
-            "or phantom response after release, and every graded route answers as in liveness",
+            "the FLR cool reset drives rst_primary_smc_clk_n_o low with every VALID and every "
+            "boundary READY of smu_in and smu_out 0, no stale or phantom response after release, "
+            "and every graded route answers as in liveness",
         ),
         (
             "CHK-G2A-DTP-LINK",
@@ -5738,8 +5758,15 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-ORPHAN-OBS",
             "CHK-ORPHAN-OBS",
             "hold A: the sep_in AR tap and sep_xbar_in_aw_count_o each moved by 1 and exactly 4 "
-            "R and 4 W beats were handshaken before sep_reset_n fell; the orphan's fate is OBS "
-            "only",
+            "R and 4 W beats were handshaken before sep_reset_n fell; the orphan's returned beats "
+            "are OBS only",
+        ),
+        (
+            "CHK-ORPHAN-HELD",
+            "CHK-ORPHAN-HELD",
+            "hold A, in the 20000-cycle window after RREADY rises and WVALID resumes: no ARID "
+            "0x11 RLAST and no AWID 0x12 B, while ext_in accepts all 252 W beats the orphan write "
+            "still owed with WLAST on the last",
         ),
         (
             "CHK-SAMEID-NO-OVERTAKE",
@@ -5778,6 +5805,15 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-IDW-SEP-LIMIT-OBS",
             "OBS-IDW-SEP-PER-ID (hold C) and OBS-IDW-SEP-UNIQUE (hold D): the sep_in AR tap "
             "counts beside the ext_in counts",
+        ),
+        (
+            "CHK-SEPIN-STALL",
+            "CHK-SEPIN-STALL",
+            "holds A-D: from 8 clk_smu_i cycles after the fall of sep_reset_n to the release the "
+            "sep_in AW and AR taps do not move; at the release the hold A read and write and the "
+            "hold C and D reads wait at sep_in with VALID 1 and READY 0 and nothing waits in "
+            "hold B; ext_in holds ARREADY low for 4096 cycles before taking every read of holds "
+            "C and D",
         ),
         (
             "CHK-OTHER-INIT-OBS",

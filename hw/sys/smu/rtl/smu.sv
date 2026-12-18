@@ -13,6 +13,7 @@
 // inputs.
 
 `include "ocah_assert.svh"
+`include "ocah_registers.svh"
 
 module smu #(
   parameter int unsigned CFG_IDX = 0,  // Selects the smu_pkg::SmuConfigs preset that CFG
@@ -602,6 +603,24 @@ module smu #(
   smu_axi_xbar_pkg::axi_56_64_req_t   smu_axi_in_cut_req;
   smu_axi_xbar_pkg::axi_56_64_resp_t  smu_axi_in_cut_resp;
 
+  // Boundary isolates: the side of each port isolate that faces the SMU
+  smu_axi_xbar_pkg::axi_56_64_req_t   smu_axi_in_isolated_req;
+  smu_axi_xbar_pkg::axi_56_64_resp_t  smu_axi_in_isolated_resp;
+  smu_axi_xbar_pkg::axi_out_req_t     smu_axi_out_pre_req;
+  smu_axi_xbar_pkg::axi_out_resp_t    smu_axi_out_pre_resp;
+  smc_pkg::smc_axil_32_32_req_t       smc_external_pre_req;
+  smc_pkg::smc_axil_32_32_resp_t      smc_external_pre_resp;
+  smc_pkg::smc_axil_32_32_req_t       smc_efuse_bank_ctrl_pre_req;
+  smc_pkg::smc_axil_32_32_resp_t      smc_efuse_bank_ctrl_pre_resp;
+  sep_efuse_pkg::efuse_axil_req_t     sep_efuse_bank_ctrl_pre_req;
+  sep_efuse_pkg::efuse_axil_resp_t    sep_efuse_bank_ctrl_pre_resp;
+  sep_pkg::sep_32_32_axil_req_t       ext_trng_axil_pre_req;
+  sep_pkg::sep_32_32_axil_resp_t      ext_trng_axil_pre_resp;
+  sep_pkg::sep_32_64_6_12_axi_req_t   sep_external_pre_req;
+  sep_pkg::sep_32_64_6_12_axi_resp_t  sep_external_pre_resp;
+  logic                               smc_isolate_seq_active;
+  logic                               smu_ports_isolated_q;
+
   // SEP outbound AXI (manager into xbar)
   sep_pkg::sep_system_peripherals_outbound_axi_req_t   sep_smn_outbound_axi_req;
   sep_pkg::sep_system_peripherals_outbound_axi_resp_t  sep_smn_outbound_axi_resp;
@@ -849,10 +868,10 @@ module smu #(
     .output_axi_resp_i                   (smc_output_axi_resp),
     .axil_dtp_csr_req_o                  (smc_axil_dtp_csr_req),
     .axil_dtp_csr_resp_i                 (smc_axil_dtp_csr_resp),
-    .smc_external_req_o                  (smc_external_req_o),
-    .smc_external_resp_i                 (smc_external_resp_i),
-    .efuse_bank_ctrl_req_o               (smc_efuse_bank_ctrl_req_o),
-    .efuse_bank_ctrl_resp_i              (smc_efuse_bank_ctrl_resp_i),
+    .smc_external_req_o                  (smc_external_pre_req),
+    .smc_external_resp_i                 (smc_external_pre_resp),
+    .efuse_bank_ctrl_req_o               (smc_efuse_bank_ctrl_pre_req),
+    .efuse_bank_ctrl_resp_i              (smc_efuse_bank_ctrl_pre_resp),
     .efuse_shim_command_req_o            (smc_efuse_shim_command_req_o),
     .efuse_shim_command_resp_i           (smc_efuse_shim_command_resp_i),
     .shadow_regs_o                       (smc_shadow_regs_o),
@@ -901,6 +920,7 @@ module smu #(
     .boot_stall_jtag_val_i               (boot_stall_jtag_val),
     .boot_stall_combined_o               (boot_stall_combined),
     .skip_mem_repair_o                   (skip_mem_repair_o),
+    .isolate_seq_active_o                (smc_isolate_seq_active),
     .ext_boot_seq_done_i                 (ext_boot_seq_done_i),
     .ext_boot_seq_done_qual_o            (ext_boot_seq_done_qual),
     .sep_security_disable_i              (sep_security_disable),
@@ -909,7 +929,7 @@ module smu #(
     .smc_ndmreset_process_o              (smc_ndmreset_process_o),
     .smc_ext_mailbox_interrupts_o        (smc_ext_mailbox_interrupts_o),
     .isolate_sequence_trigger_i                 (isolate_sequence_trigger_i),
-    .isolate_req_ack_i                   (isolate_req_ack_i),
+    .isolate_req_ack_i                   (isolate_req_ack_i & {32{smu_ports_isolated_q}}),
     .isolate_req_o                       (isolate_req_o),
     .ss_reset_complete_i                 (ss_reset_complete_i),
     .ss_config_o                         (ss_config_o),
@@ -977,6 +997,161 @@ module smu #(
   );
 
   //--------------------------------------------------------------------------
+  // Boundary isolates
+  //--------------------------------------------------------------------------
+  // Each port to adopter logic passes an isolate on the primary reset, outside its first
+  // stage. An isolation sequence closes them before its cool reset, smu_axi_in first, because
+  // an inbound request can need an outbound port to complete. The sequence's acknowledges are
+  // held low until every isolate reports isolated. A reset without the sequence finds them
+  // open and drops what is in flight; while the primary reset is held they stay isolated.
+  logic       smu_axi_in_isolated;
+  logic       smu_axi_in_isolated_q;
+  logic       smu_out_isolate;
+  logic [5:0] smu_out_isolated;
+
+  `OCAH_FF(smu_axi_in_isolated_q, smu_axi_in_isolated, 1'b1, clk_smu_i, rst_primary_smc_clk_no)
+
+  assign smu_out_isolate = smc_isolate_seq_active && smu_axi_in_isolated_q;
+
+  // Registered: isolated_o is decoded from state flops and can glitch on a state change.
+  `OCAH_FF(smu_ports_isolated_q, smu_axi_in_isolated_q && (&smu_out_isolated), 1'b1, clk_smu_i,
+           rst_primary_smc_clk_no)
+
+  // ext_in reaches both sep_in and smc_in, each with at least 16 IDs outstanding per
+  // channel (SMU TRM, Ordering and Outstanding Requests).
+  axi_isolate #(
+    .NumPending          (32),
+    .TerminateTransaction(1'b0),
+    .AtopSupport         (1'b0),
+    .AxiAddrWidth        ($bits(smu_axi_xbar_pkg::axi_56_64_addr_t)),
+    .AxiDataWidth        ($bits(smu_axi_xbar_pkg::axi_56_64_data_t)),
+    .AxiIdWidth          ($bits(smu_axi_xbar_pkg::axi_56_64_id_t)),
+    .AxiUserWidth        ($bits(smu_axi_xbar_pkg::axi_56_64_user_t)),
+    .axi_req_t           (smu_axi_xbar_pkg::axi_56_64_req_t),
+    .axi_resp_t          (smu_axi_xbar_pkg::axi_56_64_resp_t)
+  ) u_smu_axi_in_isolate (
+    .clk_i     (clk_smu_i),
+    .rst_ni    (rst_primary_smc_clk_no),
+    .slv_req_i (smu_axi_in_req_i),
+    .slv_resp_o(smu_axi_in_resp_o),
+    .mst_req_o (smu_axi_in_isolated_req),
+    .mst_resp_i(smu_axi_in_isolated_resp),
+    .isolate_i (smc_isolate_seq_active),
+    .flush_i   (1'b0),
+    .isolated_o(smu_axi_in_isolated)
+  );
+
+  axi_isolate #(
+    .TerminateTransaction(1'b0),
+    .AtopSupport         (1'b0),
+    .AxiAddrWidth        (smu_axi_xbar_pkg::XbarAddrWidth),
+    .AxiDataWidth        (smu_axi_xbar_pkg::XbarDataWidth),
+    .AxiIdWidth          (smu_axi_xbar_pkg::XbarOutputIdW),
+    .AxiUserWidth        (smu_axi_xbar_pkg::XbarUserWidth),
+    .axi_req_t           (smu_axi_xbar_pkg::axi_out_req_t),
+    .axi_resp_t          (smu_axi_xbar_pkg::axi_out_resp_t)
+  ) u_smu_axi_out_isolate (
+    .clk_i     (clk_smu_i),
+    .rst_ni    (rst_primary_smc_clk_no),
+    .slv_req_i (smu_axi_out_pre_req),
+    .slv_resp_o(smu_axi_out_pre_resp),
+    .mst_req_o (smu_axi_out_req_o),
+    .mst_resp_i(smu_axi_out_resp_i),
+    .isolate_i (smu_out_isolate),
+    .flush_i   (1'b0),
+    .isolated_o(smu_out_isolated[0])
+  );
+
+  axi_lite_isolate #(
+    .TerminateTransaction(1'b0),
+    .AxiAddrWidth        (smc_pkg::SmcLocalAddrWidth),
+    .AxiDataWidth        (smc_pkg::AxiLite32DataWidth),
+    .axi_lite_req_t      (smc_pkg::smc_axil_32_32_req_t),
+    .axi_lite_resp_t     (smc_pkg::smc_axil_32_32_resp_t)
+  ) u_smc_external_isolate (
+    .clk_i     (clk_smu_i),
+    .rst_ni    (rst_primary_smc_clk_no),
+    .slv_req_i (smc_external_pre_req),
+    .slv_resp_o(smc_external_pre_resp),
+    .mst_req_o (smc_external_req_o),
+    .mst_resp_i(smc_external_resp_i),
+    .isolate_i (smu_out_isolate),
+    .isolated_o(smu_out_isolated[1])
+  );
+
+  axi_lite_isolate #(
+    .TerminateTransaction(1'b0),
+    .AxiAddrWidth        (smc_pkg::SmcLocalAddrWidth),
+    .AxiDataWidth        (smc_pkg::AxiLite32DataWidth),
+    .axi_lite_req_t      (smc_pkg::smc_axil_32_32_req_t),
+    .axi_lite_resp_t     (smc_pkg::smc_axil_32_32_resp_t)
+  ) u_smc_efuse_bank_ctrl_isolate (
+    .clk_i     (clk_smu_i),
+    .rst_ni    (rst_primary_smc_clk_no),
+    .slv_req_i (smc_efuse_bank_ctrl_pre_req),
+    .slv_resp_o(smc_efuse_bank_ctrl_pre_resp),
+    .mst_req_o (smc_efuse_bank_ctrl_req_o),
+    .mst_resp_i(smc_efuse_bank_ctrl_resp_i),
+    .isolate_i (smu_out_isolate),
+    .isolated_o(smu_out_isolated[2])
+  );
+
+  axi_lite_isolate #(
+    .TerminateTransaction(1'b0),
+    .AxiAddrWidth        (sep_efuse_pkg::AddrWidth),
+    .AxiDataWidth        (sep_efuse_pkg::DataWidth),
+    .axi_lite_req_t      (sep_efuse_pkg::efuse_axil_req_t),
+    .axi_lite_resp_t     (sep_efuse_pkg::efuse_axil_resp_t)
+  ) u_sep_efuse_bank_ctrl_isolate (
+    .clk_i     (clk_smu_i),
+    .rst_ni    (rst_primary_smc_clk_no),
+    .slv_req_i (sep_efuse_bank_ctrl_pre_req),
+    .slv_resp_o(sep_efuse_bank_ctrl_pre_resp),
+    .mst_req_o (sep_efuse_bank_ctrl_req_o),
+    .mst_resp_i(sep_efuse_bank_ctrl_resp_i),
+    .isolate_i (smu_out_isolate),
+    .isolated_o(smu_out_isolated[3])
+  );
+
+  axi_lite_isolate #(
+    .TerminateTransaction(1'b0),
+    .AxiAddrWidth        ($bits(sep_pkg::sep_32_32_axil_addr_t)),
+    .AxiDataWidth        ($bits(sep_pkg::sep_32_32_axil_data_t)),
+    .axi_lite_req_t      (sep_pkg::sep_32_32_axil_req_t),
+    .axi_lite_resp_t     (sep_pkg::sep_32_32_axil_resp_t)
+  ) u_ext_trng_axil_isolate (
+    .clk_i     (clk_smu_i),
+    .rst_ni    (rst_primary_smc_clk_no),
+    .slv_req_i (ext_trng_axil_pre_req),
+    .slv_resp_o(ext_trng_axil_pre_resp),
+    .mst_req_o (ext_trng_axil_req_o),
+    .mst_resp_i(ext_trng_axil_resp_i),
+    .isolate_i (smu_out_isolate),
+    .isolated_o(smu_out_isolated[4])
+  );
+
+  axi_isolate #(
+    .TerminateTransaction(1'b0),
+    .AtopSupport         (1'b0),
+    .AxiAddrWidth        (sep_pkg::SEP_32_64_6_12_ADDR_WIDTH),
+    .AxiDataWidth        (sep_pkg::SEP_32_64_6_12_DATA_WIDTH),
+    .AxiIdWidth          (sep_pkg::SEP_32_64_6_12_ID_WIDTH),
+    .AxiUserWidth        (sep_pkg::SEP_32_64_6_12_USER_WIDTH),
+    .axi_req_t           (sep_pkg::sep_32_64_6_12_axi_req_t),
+    .axi_resp_t          (sep_pkg::sep_32_64_6_12_axi_resp_t)
+  ) u_sep_external_isolate (
+    .clk_i     (clk_smu_i),
+    .rst_ni    (rst_primary_smc_clk_no),
+    .slv_req_i (sep_external_pre_req),
+    .slv_resp_o(sep_external_pre_resp),
+    .mst_req_o (sep_external_req_o),
+    .mst_resp_i(sep_external_resp_i),
+    .isolate_i (smu_out_isolate),
+    .flush_i   (1'b0),
+    .isolated_o(smu_out_isolated[5])
+  );
+
+  //--------------------------------------------------------------------------
   // External inbound AXI boundary cut
   //--------------------------------------------------------------------------
 
@@ -992,8 +1167,8 @@ module smu #(
   ) u_smu_axi_in_cut (
     .clk_i      (clk_smu_i),
     .rst_ni     (rst_primary_smc_clk_no),
-    .slv_req_i  (smu_axi_in_req_i),
-    .slv_resp_o (smu_axi_in_resp_o),
+    .slv_req_i  (smu_axi_in_isolated_req),
+    .slv_resp_o (smu_axi_in_isolated_resp),
     .mst_req_o  (smu_axi_in_cut_req),
     .mst_resp_i (smu_axi_in_cut_resp)
   );
@@ -1103,8 +1278,8 @@ module smu #(
 
       // External TRNG loopback + entropy sample clock (closed in smu_wrapper)
       .entropy_rosc_sample_clk_i     (entropy_rosc_sample_clk_i),
-      .ext_trng_axil_req_o           (ext_trng_axil_req_o),
-      .ext_trng_axil_resp_i          (ext_trng_axil_resp_i),
+      .ext_trng_axil_req_o           (ext_trng_axil_pre_req),
+      .ext_trng_axil_resp_i          (ext_trng_axil_pre_resp),
       .ext_trng_axis_req_i           (ext_trng_axis_req_i),
       .ext_trng_axis_rsp_o           (ext_trng_axis_rsp_o),
       .ext_trng_irq_i                (ext_trng_irq_i),
@@ -1117,8 +1292,8 @@ module smu #(
       .km_sram_mem_req_o             (sep_km_sram_mem_req_o),
       .km_sram_mem_rsp_i             (sep_km_sram_mem_rsp_i),
 
-      .efuse_bank_ctrl_req_o         (sep_efuse_bank_ctrl_req_o),
-      .efuse_bank_ctrl_resp_i        (sep_efuse_bank_ctrl_resp_i),
+      .efuse_bank_ctrl_req_o         (sep_efuse_bank_ctrl_pre_req),
+      .efuse_bank_ctrl_resp_i        (sep_efuse_bank_ctrl_pre_resp),
 
       .efuse_shim_command_req_o      (sep_efuse_shim_command_req_o),
       .efuse_shim_command_resp_i     (sep_efuse_shim_command_resp_i),
@@ -1141,8 +1316,8 @@ module smu #(
 
       .secure_tm_req_i               (secure_tm_req_i),
 
-      .sep_external_axi_req_o       (sep_external_req_o),
-      .sep_external_axi_resp_i      (sep_external_resp_i),
+      .sep_external_axi_req_o       (sep_external_pre_req),
+      .sep_external_axi_resp_i      (sep_external_pre_resp),
 
       .smc_global_base_addr_i        (smc_global_base_o),
       .smc_region_size_i             ({24'h0, smc_region_size_o}),
@@ -1189,8 +1364,8 @@ module smu #(
       .sep_in_resp_i          (xbar_to_sep_resp),
       .smc_in_req_o           (xbar_to_smc_req),
       .smc_in_resp_i          (xbar_to_smc_resp),
-      .ext_out_req_o          (smu_axi_out_req_o),
-      .ext_out_resp_i         (smu_axi_out_resp_i)
+      .ext_out_req_o          (smu_axi_out_pre_req),
+      .ext_out_resp_i         (smu_axi_out_pre_resp)
     );
 
     // ==================================================================
@@ -1369,8 +1544,8 @@ module smu #(
       .rst_ni     (rst_primary_smc_clk_no),
       .slv_req_i  (smc_output_axi_req),
       .slv_resp_o (smc_output_axi_resp),
-      .mst_req_o  (smu_axi_out_req_o),
-      .mst_resp_i (smu_axi_out_resp_i)
+      .mst_req_o  (smu_axi_out_pre_req),
+      .mst_resp_i (smu_axi_out_pre_resp)
     );
 
     // Input path: external input (8-bit ID) -> SMC input (6-bit ID)
@@ -1410,17 +1585,17 @@ module smu #(
     assign sep_sram_req_o                   = '0;
     assign sep_boot_rom_req_o               = '0;
     assign sep_cpu_tcm_req_o                = '0;
-    assign sep_efuse_bank_ctrl_req_o        = '0;
+    assign sep_efuse_bank_ctrl_pre_req      = '0;
     assign sep_efuse_shim_command_req_o     = '0;
     assign sep_crypto_pka_imem_sram_req_o   = '0;
     assign sep_crypto_pka_dmem_sram_req_o   = '0;
     assign abr_mem_req_o                    = '0;
-    assign ext_trng_axil_req_o              = '0;
+    assign ext_trng_axil_pre_req            = '0;
     assign ext_trng_axis_rsp_o              = '{default: '0};
     assign sep_km_rom_mem_req_o             = '0;
     assign sep_km_sram_mem_req_o            = '0;
     assign sep_io_spi_req                   = '0;
-    assign sep_external_req_o          = '0;
+    assign sep_external_pre_req             = '0;
     assign sep_cpu_trace_o                  = '0;
     assign sep_lockstep_status_o            = '0;
     assign sep_ras_o                        = '0;

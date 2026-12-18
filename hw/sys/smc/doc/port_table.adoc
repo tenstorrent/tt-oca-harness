@@ -77,6 +77,7 @@ endif::backend-html5[]
 |`smc_ndmreset_process_o` |`logic` |Output |`[CpuClusterCount-1:0]` |Firmware response to external CPU cluster `i` on bit `i`. |SMC → external CPU clusters |N/A
 |`isolate_req_ack_i` |`logic` |Input |`[31:0]` |Isolation acknowledge from 32 subsystems; bit i high ends the isolation sequence's wait for subsystem i. Lower it before `isolate_req_o[i]` falls. |32 subsystems → Reset Unit |Tie to '0 if unused
 |`isolate_req_o` |`logic` |Output |`[31:0]` |Isolation request output for 32 subsystems. |Reset Unit → 32 subsystems |N/A
+|`isolate_seq_active_o` |`logic` |Output |1 |Isolation sequence running, on `clk_smc_i`: high from an accepted `isolate_sequence_trigger_i` edge until the sequence cool reset releases. The SMU closes its boundary isolates with it. |Reset Unit → SMU |Leave unconnected if unused
 |`ss_reset_complete_i` |`logic` |Input |`[31:0]` |Subsystem reset completion status. |32 subsystems → Reset Unit |32'hFFFFFFFF
 |`ss_config_o` |`logic` |Output |`[31:0]` |Subsystem configuration output; the `SS_CONFIG` register itself. `SS_CONFIG_LOCK` blocks writes and does not gate the output. Resets to 0 with the primary reset. |Reset Unit → 32 subsystems |N/A
 |`ss_reset_ctrl_o` |`smc_reset_unit_pkg::reset_ctrl_t` |Output |`[31:0]` |Subsystem reset control output array. |Reset Unit → 32 subsystems |N/A

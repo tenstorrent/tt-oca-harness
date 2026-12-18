@@ -113,6 +113,10 @@ module smc_reset_unit (
                                                                      // or ISOLATE_REQ_SMC is set,
                                                                      // to skip memory repair and
                                                                      // MBIST during isolation.
+  output logic                                   isolate_seq_active_o,  // Isolation sequence
+                                                                        // running, on clk_smc_i: from
+                                                                        // an accepted trigger until
+                                                                        // its cool reset releases.
   output logic                                   rst_cool_no,  // Sequence cool reset after the JTAG
                                                                // override, active-low, on the
                                                                // reference clock; also asserts
@@ -293,6 +297,7 @@ module smc_reset_unit (
 
     .isolate_req_o          (isolate_req_o),
     .skip_mem_repair_o      (skip_mem_repair_o),
+    .isolate_seq_active_o   (isolate_seq_active_o),
 
     .rst_cool_no            (rst_cool_from_flr_n)
   );

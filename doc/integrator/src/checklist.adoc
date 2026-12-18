@@ -60,13 +60,18 @@ xref:smu.adoc#sep-integration[SEP Integration]
 |xref:smu.adoc#smu-axi-boundary-contract[AXI boundary contract]
 
 |[ ]
-|Reset the system-fabric side of `smu_axi_in` and `smu_axi_out` with `rst_primary_smc_clk_no`, or discard its outstanding transactions when that reset asserts
-|Fabric reset scheme reviewed; reset-in-flight test with no stale response after the release
+|Reset the adopter logic on the far end of `smu_axi_in`, `smu_axi_out`, `smc_external`, `smc_efuse_bank_ctrl`, `sep_external`, `sep_efuse_bank_ctrl` and `ext_trng_axil` with the SMU primary reset, or make it drop its transactions outstanding with the SMU and present no late response after an SMU reset
+|Reset tree reviewed, or far-end recovery after an SMU cold reset shown in simulation
 |xref:smu.adoc#smu-axi-boundary-contract[AXI boundary contract]
 
 |[ ]
-|Send nothing to the SEP aperture while the SEP is in reset, when the aperture is `[0x0000_0000, 0x0100_0000)`
-|Boot and debug flows reviewed for traffic to `[0x0000_0000, 0x0100_0000)` before the SEP reset releases and while the JTAG SEP reset override holds it
+|Keep BREADY and RREADY asserted on `smu_axi_in`, answer every outbound request, and do not route `smu_axi_out` back into `smu_axi_in`, so the isolation sequence can drain the SMU ports
+|Fabric review; isolation sequence ending in `seq_ack` with traffic on the SMU ports
+|xref:smu.adoc#smu-axi-boundary-contract[AXI boundary contract]
+
+|[ ]
+|Stop traffic to the SEP aperture before asserting the JTAG SEP reset override; a request sent while the SEP boots waits until its reset releases, holding back its channel
+|Debug flows reviewed for traffic to the SEP aperture when the override is asserted; boot flows tolerate the wait before the SEP reset releases
 |xref:smu.adoc#smu-axi-boundary-contract[AXI boundary contract]
 
 |[ ]
@@ -136,13 +141,18 @@ ifdef::backend-pdf[]
 |<<smu-axi-boundary-contract,AXI boundary contract>>
 
 |[ ]
-|Reset the system-fabric side of `smu_axi_in` and `smu_axi_out` with `rst_primary_smc_clk_no`, or discard its outstanding transactions when that reset asserts
-|Fabric reset scheme reviewed; reset-in-flight test with no stale response after the release
+|Reset the adopter logic on the far end of `smu_axi_in`, `smu_axi_out`, `smc_external`, `smc_efuse_bank_ctrl`, `sep_external`, `sep_efuse_bank_ctrl` and `ext_trng_axil` with the SMU primary reset, or make it drop its transactions outstanding with the SMU and present no late response after an SMU reset
+|Reset tree reviewed, or far-end recovery after an SMU cold reset shown in simulation
 |<<smu-axi-boundary-contract,AXI boundary contract>>
 
 |[ ]
-|Send nothing to the SEP aperture while the SEP is in reset, when the aperture is `[0x0000_0000, 0x0100_0000)`
-|Boot and debug flows reviewed for traffic to `[0x0000_0000, 0x0100_0000)` before the SEP reset releases and while the JTAG SEP reset override holds it
+|Keep BREADY and RREADY asserted on `smu_axi_in`, answer every outbound request, and do not route `smu_axi_out` back into `smu_axi_in`, so the isolation sequence can drain the SMU ports
+|Fabric review; isolation sequence ending in `seq_ack` with traffic on the SMU ports
+|<<smu-axi-boundary-contract,AXI boundary contract>>
+
+|[ ]
+|Stop traffic to the SEP aperture before asserting the JTAG SEP reset override; a request sent while the SEP boots waits until its reset releases, holding back its channel
+|Debug flows reviewed for traffic to the SEP aperture when the override is asserted; boot flows tolerate the wait before the SEP reset releases
 |<<smu-axi-boundary-contract,AXI boundary contract>>
 
 |[ ]

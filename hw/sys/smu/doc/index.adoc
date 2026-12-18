@@ -276,25 +276,25 @@ the ID-width converter in front of `sep_in` or the register slice on
 * `SEP_GLOBAL_BASE_ADDR` holds its reset value 0, so the SEP aperture is
   `[0x0000_0000, 0x0100_0000)`. A request to the aperture programmed before the
   reset takes the miss column of <<smu-axi-crossbar-routing-table>>.
-* The SEP's inbound port holds AWREADY, WREADY and ARREADY high, accepts every
-  request and write beat that reaches `sep_in`, and discards it without a
-  response. A read that had returned part of its data receives only the beats
-  already inside the SMU, and never its last beat.
+* The SEP's inbound port is isolated: it holds AWREADY, WREADY and ARREADY
+  low, so a request that reaches `sep_in` waits there and proceeds once the SEP
+  reset has released. Until then it holds back every later request on its
+  channel from its initiator, under the rules of
+  <<smu-axi-crossbar-ordering>>. After each primary reset this covers the whole
+  boot, and nothing is discarded.
+* The JTAG SEP reset override takes priority over isolation: it asserts
+  `sep_reset_n` at once and does not wait for `sep_in` to drain, and the port
+  isolates a few `clk_smu_i` cycles later. A request in flight to the SEP when
+  the override asserts, or reaching the port before it isolates, is discarded
+  without a response. A read that had returned part of its data receives only
+  the beats already inside the SMU, and never its last beat. These losses are
+  accepted for a debug reset.
 * A discarded request never completes, and the crossbar and the ID-width
-  converter keep it outstanding. A later request of the same initiator with the
-  same ID on the same channel to another subordinate waits under the rules of
-  <<smu-axi-crossbar-ordering>>. One to `sep_in` does not wait: once the SEP
-  reset has released, the initiator receives the response to it as the response
-  to the oldest discarded request with that ID, and the later request stays
-  outstanding. Releasing the SEP reset does not answer or clear a discarded
+  converter keep it outstanding against the limits of
+  <<smu-axi-crossbar-ordering>>. The port's reads or writes, whichever it was,
+  stay isolated after the release, so later requests of that direction to
+  `sep_in` wait. Releasing the SEP reset does not answer or clear a discarded
   request; only a primary reset does.
-* On each of the read and write channels, at most 8 discarded requests share
-  one ID of one initiator, at most 16 distinct IDs are discarded in all, and at
-  most 8 further requests of each initiator wait inside the SMU behind them.
-  A request toward `sep_in` that waits at one of these limits waits until a
-  primary reset. At the limit for one ID, every later request on its channel
-  from its initiator waits with it; at the limit of 16 IDs, they wait once the
-  register stages toward `sep_in` are full.
 
 [[smu-clocks-and-resets]]
 == Clocks and Resets
@@ -314,10 +314,13 @@ reset is active-high, so `dtp_smc_stap_tap_ctrl.trst_n` passes through an
 inverter. <<smu-reset-distribution>> shows reset distribution within the SMU,
 not the reset logic inside each subsystem.
 
-`smu_axi_in` enters the SMU through a register slice in both `CFG.SEP`
-configurations. The slice registers each of the five channels, the payload and
-VALID as well as READY, so each channel takes one `clk_smu_i` cycle through it
-and no `smu_axi_in` output depends combinationally on a `smu_axi_in` input.
+`smu_axi_in` enters the SMU through its boundary isolate and then a register
+slice in both `CFG.SEP` configurations. The slice registers each of the five
+channels, the payload and VALID as well as READY, so each channel takes one
+`clk_smu_i` cycle through it. The isolate adds no cycle. While no write data is
+owed, it passes a W beat only alongside its AW, so WREADY on `smu_axi_in`
+depends combinationally on AWVALID; no other `smu_axi_in` output depends
+combinationally on a `smu_axi_in` input.
 
 The register slice, the crossbar and the AXI ID-width converters run on
 `clk_smu_i` and are reset only by `rst_primary_smc_clk_no`; see
@@ -335,16 +338,28 @@ endif::backend-html5[]
 ifdef::backend-pdf[]
 <<smc-reset-sources-and-characteristics-table>> and <<smc-function-level-reset>>.
 endif::backend-pdf[]
-A primary reset discards every transaction inside the register slice, the
-crossbar and the ID-width converters without a response:
+Each SMU port to adopter logic -- `smu_axi_in`, `smu_axi_out`, `smc_external`,
+`smc_efuse_bank_ctrl`, `sep_external`, `sep_efuse_bank_ctrl` and
+`ext_trng_axil` -- passes an AXI isolate on `rst_primary_smc_clk_no`, outside
+its first stage:
 
-* While `rst_primary_smc_clk_no` is asserted, `smu_axi_in` holds AWREADY, WREADY
-  and ARREADY high, discards every beat it accepts and presents no response.
-* A request or response that the SMU presents when the reset asserts can be
-  withdrawn before its handshake.
+* While `rst_primary_smc_clk_no` is asserted, the isolates hold READY and VALID
+  low on both sides of each port, so a request to the SMU waits at the port and
+  nothing is accepted and discarded.
+* Before the cool reset of the isolation sequence, the isolates drain the
+  ports, `smu_axi_in` first, and the SMU passes the subsystem acknowledges to
+  the sequence only once they have drained.
+* Every other primary reset -- a cold reset, an incoming cool reset, a JTAG cold
+  or cool override, or a sequence that times out -- discards every transaction
+  inside the isolates, the register slice, the crossbar and the ID-width
+  converters without a response. A request or response that the SMU presents
+  when such a reset asserts can be withdrawn before its handshake.
 * After the release, the SMU returns no response on `smu_axi_in` to a request
-  accepted before the reset. A response on `smu_axi_out` to a request issued
-  before the reset must not reach the SMU after the release.
+  it discarded. A response on `smu_axi_out` to a request issued before the reset
+  must not reach the SMU after the release.
+
+The Integrator Guide's AXI boundary contract states the integrator's side of
+this.
 
 The order in which these resets release the SEP and the SMC cores, and the boot that
 follows from power-on until SMC BL1 runs, is specified in the Programmer's Guide's
