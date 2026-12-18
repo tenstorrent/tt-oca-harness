@@ -192,8 +192,9 @@ Checkers:
                  moved, and GO is written alone (INITIAL_TRANSFER 0). The start
                  has no bytes left, so it ends with ERROR at 1, DONE at 0 and
                  ERROR_CODE equal to SIZE_ERROR alone, without a write: the
-                 first two destination words hold the first chunk and the last
-                 two still hold their complements
+                 first two destination words, rewritten with complements after
+                 the first chunk, and the last two all still hold the
+                 complements of the source words
                  (``hw/sys/sep/doc/dma.adoc:93-101``). The address registers are
                  logged. A start that is still busy after the window is aborted
                  and read until ABORTED, else CTRL-MISSING, and fails the check.
@@ -1524,7 +1525,9 @@ class sep_tcm_dma_aperture_ecc_test(sep_base_test):
         st1 = await self.dma.poll_status(
             lambda s: bool(s.chunk_done or s.done or s.error), bound, "restart first chunk"
         )
-        first = await self.mem.read(RESTART_DST, RESTART_CHUNK // WORD_BYTES)
+        half = RESTART_CHUNK // WORD_BYTES
+        first = await self.mem.read(RESTART_DST, half)
+        await self.mem.fill(RESTART_DST, [~w & M32 for w in data[:half]])
         await self.dma.wr(_D.addr("TOTAL_DATA_SIZE"), RESTART_CHUNK)
         total = await self.dma.rd(_D.addr("TOTAL_DATA_SIZE"))
         st_pre = await self.dma.read_status()
@@ -1565,8 +1568,7 @@ class sep_tcm_dma_aperture_ecc_test(sep_base_test):
             f"dst_words={','.join(f'0x{w:08x}' for w in words)} "
             f"src_words={','.join(f'0x{w:08x}' for w in data)}"
         )
-        half = RESTART_CHUNK // WORD_BYTES
-        image = data[:half] + [~w & M32 for w in data[half:]]
+        image = [~w & M32 for w in data]
         if not ended or not st.error or st.done or ecode != EC_SIZE or words != image:
             self._fail("CHK-TCM-RESTART", line)
         self.logger.info("CHK-TCM-RESTART PASS: %s", line)
