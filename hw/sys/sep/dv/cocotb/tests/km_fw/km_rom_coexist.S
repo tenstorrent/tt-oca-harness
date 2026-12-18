@@ -64,12 +64,12 @@ _start:
     li    a3, 0xA5000000      # MMR0 owner tag
     li    a4, 0x5A000000      # MMR1 owner tag
     li    a5, 0x00FFFFFF      # 24-bit payload mask
-    li    a6, 1               # counter (start at 1 so the EL2 sees progress)
+    li    a1, 1               # counter (start at 1 so the EL2 sees progress)
 3:
-    and   t0, a6, a5          # payload = counter & 0x00FFFFFF
+    and   t0, a1, a5          # payload = counter & 0x00FFFFFF
     or    t1, t0, a4          # MMR1 value = 0x5A000000 | payload
     sw    t1, EFUSE_MMR1_OFF(a2)  # write MMR1 (lead)
     or    t2, t0, a3          # MMR0 value = 0xA5000000 | payload
     sw    t2, 0(a2)           # write MMR0 (trail)
-    addi  a6, a6, 1           # counter++
+    addi  a1, a1, 1           # counter++
     j     3b

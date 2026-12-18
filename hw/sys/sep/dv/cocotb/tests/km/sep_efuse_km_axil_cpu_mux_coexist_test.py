@@ -14,7 +14,7 @@ Two CPUs contend at the SEP eFuse AXI-lite mux ``u_km_efuse_axi_lite_mux``:
   * the KM PicoRV32 boots ``km_rom_coexist`` (``+km_rom_hex``) and free-runs
     eFuse MMR writes through the same mux.
 
-Two independent verdicts are required:
+Two verdicts on the same EL2-computed counters are required:
   1. the EL2 firmware self-check (PASS/FAIL magic + banner, gated by
      ``SepBootScoreboard``); and
   2. a read-only observer of the summary the EL2 publishes in the SEP scratch-cold
@@ -38,6 +38,7 @@ import cocotb
 import pyuvm
 from env.sep_boot_scoreboard import SepBootScoreboard
 from env.sep_chk_log import word_digest
+from env.sep_efuse_image import LC_PROD
 from sep_base_test import sep_base_test
 from sep_reg_meta import sym
 
@@ -58,8 +59,6 @@ _BANNER = "SEP KM-eFuse mux coexist test"
 # Golden CHIPLET_UID word0 the host firmware integrity-checks (KNOWN_UID in
 # km_efuse_coexist.c). The image carries it; the responder senses it.
 _CHIPLET_UID_GOLDEN = 0xDEAD_BEEF
-# Pin LC to a normal operational state for a deterministic, ungated run.
-_LC_PROD = 0x1
 
 # Scratch-cold word layout the EL2 firmware publishes (MUST match
 # km_efuse_coexist.c). The observer reads these back via scratch_cold_probe_o.
@@ -94,7 +93,7 @@ class sep_efuse_km_axil_cpu_mux_coexist_test(sep_base_test):
         # read path integrity-check is meaningful. The base test auto-compares the
         # sensed shadow against this image after sense-done (independent proof the
         # sensed CHIPLET_UID == 0xDEADBEEF before the firmware ever reads it).
-        image = self.select_efuse_image(lc_raw=_LC_PROD, fixed={"CHIPLET_UID": _CHIPLET_UID_GOLDEN})
+        image = self.select_efuse_image(lc_raw=LC_PROD, fixed={"CHIPLET_UID": _CHIPLET_UID_GOLDEN})
         chiplet_uid_addr, chiplet_uid_word0 = image.expected_field("CHIPLET_UID")[0]
         self.logger.info(
             "coexist eFuse image: CHIPLET_UID[0] @ 0x%08x word_sha=%s",
