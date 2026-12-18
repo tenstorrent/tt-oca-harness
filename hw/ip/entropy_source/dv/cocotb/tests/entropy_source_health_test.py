@@ -203,6 +203,7 @@ async def test_3_5_3_clear_restarts_counts(dut):
     await _word(dut, 0xFFFFFFFF)
     await _wrap(dut)
     assert int(dut.health_status.value) == 0
+    assert int(dut.health_repetition_count.value) == 1
     dut.health_window_wrap.value = 0
 
 
@@ -219,8 +220,10 @@ async def test_3_5_4_enable_rise_in_bypass_clears_top_test(dut):
     await ClockCycles(dut.clk, 4)
     await FallingEdge(dut.clk)
     dut.dut_entropy_inject_valid.value = 0
-    assert await tb.seq.read(reg.REPETITION_TEST_COUNT_REG_ADDR) >= 4
+    stale = await tb.seq.read(reg.REPETITION_TEST_COUNT_REG_ADDR)
+    assert stale >= 4
     await tb.seq.write(reg.CTRL_REG_ADDR, whitening | bypass)
+    assert await tb.seq.read(reg.REPETITION_TEST_COUNT_REG_ADDR) == stale
     await tb.seq.write(reg.CTRL_REG_ADDR, whitening | bypass | enable)
     await tb.seq.write(reg.CTRL_REG_ADDR, whitening | enable)
     assert await tb.seq.read(reg.REPETITION_TEST_COUNT_REG_ADDR) == 1
