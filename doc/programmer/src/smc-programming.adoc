@@ -76,7 +76,10 @@ reset. A warm reset keeps the programmed vectors, so a core restarts at its
 `RESET_VECTOR`, which software can set to a warm-reset vector beforehand. A
 primary reset returns every `RESET_VECTOR` to the selected address, so a core
 released after it starts there unless software writes its `RESET_VECTOR` before
-that release.
+that release. Writing 1 to `RESET_VECTOR_LOCK` makes every later `RESET_VECTOR`
+write a no-op until the next primary reset, so set it only once software has
+finished writing `RESET_VECTOR`; in the SMU, not before SEP BL1 has restored
+`RESET_VECTOR[0]`.
 
 During early bring-up, it is advised to allow only one core to perform some
 early initialization procedures. Each core's ID can be read from the `mhartid`
@@ -441,6 +444,7 @@ held core reset, the pulse requests no drain and starts when it is written. To
 restart core `n`:
 
 . Program `RESET_VECTOR[n]` if the core must start at a different address.
+A write while `RESET_VECTOR_LOCK` is set has no effect.
 . Program `CORE_RESET_PULSE_COUNT`. Once the pulse starts, the core stays
 out of reset for `pre_reset_count + 1` SMC clock cycles and is then held in
 reset for `post_reset_count + 1` cycles. The reset values give 9 and 17

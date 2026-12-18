@@ -217,6 +217,14 @@ package cpu_ctrl_reg_pkg;
     } cpu_ctrl__RESET_TIMEOUT__out_t;
 
     typedef struct {
+        logic value;
+    } cpu_ctrl__RESET_VECTOR_LOCK__reset_vector_lock__out_t;
+
+    typedef struct {
+        cpu_ctrl__RESET_VECTOR_LOCK__reset_vector_lock__out_t reset_vector_lock;
+    } cpu_ctrl__RESET_VECTOR_LOCK__out_t;
+
+    typedef struct {
         logic [63:0] value;
         logic wr_swacc;
     } cpu_ctrl__REFERENCE_COUNTER__rc__out_t;
@@ -321,6 +329,7 @@ package cpu_ctrl_reg_pkg;
         cpu_ctrl__RESET_CTRL__external__out_t RESET_CTRL;
         cpu_ctrl__CORE_RESET_PULSE_COUNT__out_t CORE_RESET_PULSE_COUNT;
         cpu_ctrl__RESET_TIMEOUT__out_t RESET_TIMEOUT;
+        cpu_ctrl__RESET_VECTOR_LOCK__out_t RESET_VECTOR_LOCK;
         cpu_ctrl__REFERENCE_COUNTER__out_t REFERENCE_COUNTER;
         cpu_ctrl__WDT_TIMEOUT__out_t WDT_TIMEOUT;
         cpu_ctrl__WDT_TIMEOUT_RESET__out_t WDT_TIMEOUT_RESET;

@@ -18,7 +18,7 @@ from smc_base_test import smc_base_test
 
 @pyuvm.test()
 class smc_cpu_reset_vector_strap_test(smc_base_test):
-    """Cold boot with valid=0 and a non-default vector, then walk the strap legs."""
+    """Cold boot with valid=0 and a non-default vector, then walk the strap and lock legs."""
 
     core_reset_vector_strap_valid = 0
     core_reset_vector_strap = STRAP_VECTOR

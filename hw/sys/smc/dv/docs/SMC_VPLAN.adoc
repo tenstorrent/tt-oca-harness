@@ -1522,7 +1522,7 @@ generated reset words and written patterns, with each measured period equal to t
 |`smc_cpu_boot_release_sequence_test` |2 |CPU reset release against fuse sense, ext boot and isolate.
 |`smc_cpu_ctrl_access_rules_test` |3 |CPU_CTRL zero, read-only, reserved-bit and AxPROT rules.
 |`smc_cpu_ctrl_dummy_rom_test` |2 |DUMMY_ROM line read and read-write storage with restore.
-|`smc_cpu_reset_vector_strap_test` |2 |Boot address straps select D or S per valid; readback, half-write merge, warm and cool resets.
+|`smc_cpu_reset_vector_strap_test` |2 |Boot address straps select D or S per valid; readback, half-write merge, warm and cool resets; RESET_VECTOR_LOCK freezes every RESET_VECTOR across a warm reset until a cool reset clears it.
 |`smc_cpu_ctrl_mutex_all_test` |3 |MUTEX[0..3] hold, release, independence, back-to-back, stalled R.
 |`smc_cpu_ctrl_scratch_all_test` |3 |SCRATCH[0..15] isolation, walking entry and 32-bit storage.
 |`smc_cpu_ctrl_sema_test` |3 |SEMA[0..3] signed accumulate, independence, wrap and pipelined writes.
@@ -27662,7 +27662,8 @@ zero compare cannot tell a reset value from a bench that initializes to zero. RE
 4-byte write); reset agent (`env.reset_agent`; `COOL_RST_LO` / `COOL_RST_HI`); bench inputs
 `tb_core_reset_vector_strap_valid`, `tb_core_reset_vector_strap` and `tb_sep_wdt_reset_n`;
 `core_reset_vector_o` of `u_smc_cpu_ctrl_wrap` read hierarchically; CPU_CTRL RESET_VECTOR[0..3]
-(+0x0, stride 0x8) and WB_PC_CORE0..3[0..7] (+0x100, stride 0x40 per core).
+(+0x0, stride 0x8), RESET_VECTOR_LOCK (+0x38) and WB_PC_CORE0..3[0..7] (+0x100, stride 0x40 per
+core).
 
 *Run mode*: one testlist entry in `testlists/cpu.toml`; groups `all`, `hosted`; `run_modes` `smoke`;
 `timeout_sec` 1800; tags `ci`; seed 1; tool Verilator (cocotb).
@@ -27674,7 +27675,10 @@ cores need no firmware image; the default D is the generated RESET_VECTOR reset 
 *Objective*: The boot address straps select every core's reset vector: valid 0 selects D whatever
 the vector, valid 1 selects S; RESET_VECTOR reads the selected value until software writes it, a
 partial write merges with the selected value, a written value survives a warm reset, and a cool
-reset returns every register to the straps as they are while it is held.
+reset returns every register to the straps as they are while it is held. Once RESET_VECTOR_LOCK is
+set, full and partial RESET_VECTOR writes complete and change neither the register nor
+`core_reset_vector_o`; a write of 0 does not clear the lock, a warm reset keeps it and the locked
+value, and a cool reset clears it and returns every register to the straps.
 
 *Test Coverage*:
 
@@ -27688,6 +27692,17 @@ reset returns every register to the straps as they are while it is held.
 * A cool reset with the straps unchanged returns RESET_VECTOR[0..3] to S.
 * Valid 0 applied under a held cool reset, vector unchanged, returns RESET_VECTOR[0..3] and
   `core_reset_vector_o` to D.
+* With valid 1, RESET_VECTOR_LOCK reads 0 after a cool reset and 1 once written 1 before any
+  RESET_VECTOR write; a full write of S + 8 to RESET_VECTOR[1] and a 4-byte write to the upper half
+  of RESET_VECTOR[2] leave every register and `core_reset_vector_o` at S; a write of 0 to the lock
+  leaves it 1 and a later write to RESET_VECTOR[3] still has no effect.
+* After a cool reset, RESET_VECTOR[0] written to S + 8 and then locked keeps S + 8 through a full
+  write of S and an upper-half write, and cores 1-3 keep S.
+* A SEP watchdog warm reset keeps the lock and S + 8; `core_reset_vector_o` is S on every core
+  while the warm reset is asserted, core 0 retires the loop from S + 8 after it, and a write of S
+  to RESET_VECTOR[0] still has no effect.
+* A cool reset with the straps unchanged clears the lock, returns RESET_VECTOR[0..3] and
+  `core_reset_vector_o` to S, and a write of S + 8 to RESET_VECTOR[0] then lands.
 
 *Test Procedure*:
 
@@ -27707,6 +27722,18 @@ reset returns every register to the straps as they are while it is held.
   `core_reset_vector_o`.
 . Pulse the cool reset, driving valid 0 while it is held, and read RESET_VECTOR[0..3] and
   `core_reset_vector_o`.
+. Pulse the cool reset, driving valid 1 while it is held; read RESET_VECTOR_LOCK, write 1 to it
+  and read it; write S + 8 to RESET_VECTOR[1] (8 bytes) and 1 to RESET_VECTOR[2] + 4 (4 bytes);
+  read RESET_VECTOR[0..3] and `core_reset_vector_o`. Write 0 to the lock and read it; write S + 8
+  to RESET_VECTOR[3] and read it.
+. Pulse the cool reset with the straps unchanged; write S + 8 to RESET_VECTOR[0], write 1 to the
+  lock, write S to RESET_VECTOR[0], 1 to RESET_VECTOR[0] + 4 and repeat the RESET_VECTOR[1] and
+  [2] writes; read RESET_VECTOR[0..3] and `core_reset_vector_o`.
+. Wait for core 0 to park and record its WB_PC history; drive `tb_sep_wdt_reset_n` 0 until
+  `tb_rst_warm_smc_clk_n` falls, hold 64 rises, read `core_reset_vector_o`, release; read the lock,
+  write S to RESET_VECTOR[0], read RESET_VECTOR[0..3] and core 0's parked history.
+. Pulse the cool reset with the straps unchanged; read the lock, RESET_VECTOR[0..3] and
+  `core_reset_vector_o`; write S + 8 to RESET_VECTOR[0], read it and write S back.
 
 Every leg runs to the end; the sequence then fails with every mismatch it recorded.
 
@@ -27731,10 +27758,32 @@ Every leg runs to the end; the sequence then fails with every mismatch it record
   and `core_reset_vector_o` must read S on every core.
 |`CHK-CPU-RVS-RESELECT` |RESET_VECTOR[0..3] must read S before and D after the cool reset that
   takes valid to 0, and `core_reset_vector_o` must read D.
+|`CHK-CPU-RVS-LOCK-STRAP` |RESET_VECTOR_LOCK must read its RDL reset 0 after the cool reset and 1
+  after the write of 1; after the locked full and upper-half writes, RESET_VECTOR[0..3] and
+  `core_reset_vector_o` must read S on every core.
+|`CHK-CPU-RVS-LOCK-WRITE0` |After the write of 0 the lock must still read 1, and RESET_VECTOR[3]
+  must read S after the locked write of S + 8.
+|`CHK-CPU-RVS-LOCK-WRITTEN` |After the locked writes RESET_VECTOR[0..3] and `core_reset_vector_o`
+  must read S + 8 on core 0 and S on cores 1-3.
+|`CHK-CPU-RVS-LOCK-WARM` |`core_reset_vector_o` must read S on every core while the warm reset is
+  asserted; after it the lock must read 1, RESET_VECTOR[0..3] must read S + 8, S, S, S after the
+  locked write of S to RESET_VECTOR[0], and core 0's history must be its previous history with the
+  loop retired from S + 8 shifted in.
+|`CHK-CPU-RVS-LOCK-PRIMARY-CLEAR` |After the cool reset the lock must read 0, RESET_VECTOR[0..3]
+  and `core_reset_vector_o` must read S on every core, and RESET_VECTOR[0] must read S + 8 after
+  the write of S + 8.
 |===
 
 *Pass Criteria*: Every checker above is emitted, no mismatch is recorded and every access answers
 OKAY.
+
+*Mutants*: two local RTL mutations of `smc_cpu_ctrl_wrap` and its register block, never committed,
+must each fail this leaf:
+
+* Lock ignored, so every RESET_VECTOR write loads: `CHK-CPU-RVS-LOCK-STRAP`,
+  `CHK-CPU-RVS-LOCK-WRITE0`, `CHK-CPU-RVS-LOCK-WRITTEN` and `CHK-CPU-RVS-LOCK-WARM` fail.
+* Lock not cleared by a primary reset: `CHK-CPU-RVS-LOCK-WRITTEN`, `CHK-CPU-RVS-LOCK-WARM` and
+  `CHK-CPU-RVS-LOCK-PRIMARY-CLEAR` fail.
 
 *Scope limit*: The straps change only while primary reset is held, as the integration contract
 requires; a change while out of reset is the hold assertion's case on VCS and is not stimulated

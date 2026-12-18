@@ -2,10 +2,14 @@
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
 # DV-TESTCASE-CONTRACT: SMC_CPU_RVS ANCHOR: smc_cpu_reset_vector_strap_test
 # DV-TESTCASE-CONTRACT-SOURCE: hw/sys/smc/dv/docs/SMC_VPLAN.adoc section 630 `smc_cpu_reset_vector_strap_test` ENV: cocotb
-"""Boot address straps: valid selects the strapped vector or 0xC0040000 for every core.
+"""Boot address straps and the RESET_VECTOR write lock.
+
+Valid selects the strapped vector or 0xC0040000 for every core; RESET_VECTOR_LOCK freezes every
+RESET_VECTOR until a primary reset clears it.
 
 Sources: hw/sys/smc/doc/cpu.adoc (Reset and Boot), hw/sys/smc/regs/blocks/cpu_ctrl/cpu_ctrl.rdl
-(RESET_VECTOR, DUMMY_ROM_*), doc/integrator/src/smu-smc.adoc (boot address straps).
+(RESET_VECTOR, RESET_VECTOR_LOCK, DUMMY_ROM_*), doc/integrator/src/smu-smc.adoc (boot address
+straps).
 
 The strapped vector S is the DUMMY_ROM_0 park loop, so the cores run without a firmware image.
 The default D is the generated RESET_VECTOR reset value. Every leg runs to the end and records
@@ -29,6 +33,9 @@ VECTOR_MASK = (1 << VECTOR_BITS) - 1
 PC_MASK = 0xFFFF_FFFF
 STRAP_VECTOR = smc_addr("SMC_TOP_SMC_CPU_CTRL_DUMMY_ROM_0_BASE_ADDR")
 DEFAULT_VECTOR = cpu_ctrl_u32("CPU_CTRL__RESET_VECTOR__VECTOR_reset")
+LOCK_ADDR = smc_addr("SMC_TOP_SMC_CPU_CTRL_RESET_VECTOR_LOCK_BASE_ADDR")
+LOCK_BIT = cpu_ctrl_u32("CPU_CTRL__RESET_VECTOR_LOCK__RESET_VECTOR_LOCK_bm")
+LOCK_RESET = cpu_ctrl_u32("CPU_CTRL__RESET_VECTOR_LOCK__RESET_VECTOR_LOCK_reset")
 # The park loop: auipc, addi, csrw mtvec, li, csrc mie, wfi, j wfi. With mie cleared, wfi never
 # returns, so a core stops on the wfi, or on the csrc if wfi does not reach writeback.
 PARK_STOPS = (STRAP_VECTOR + 0x10, STRAP_VECTOR + 0x14)
@@ -54,6 +61,11 @@ CHECKS = (
     "CHK-CPU-RVS-WARM-UNWRITTEN",
     "CHK-CPU-RVS-PRIMARY-RESTORE",
     "CHK-CPU-RVS-RESELECT",
+    "CHK-CPU-RVS-LOCK-STRAP",
+    "CHK-CPU-RVS-LOCK-WRITE0",
+    "CHK-CPU-RVS-LOCK-WRITTEN",
+    "CHK-CPU-RVS-LOCK-WARM",
+    "CHK-CPU-RVS-LOCK-PRIMARY-CLEAR",
 )
 
 
@@ -83,7 +95,7 @@ def _hex(values) -> str:
 
 
 class smc_cpu_reset_vector_strap_test_seq(SmcResetSeqBase, SmcCsrSeq):
-    """Walk the strap legs (a)-(f) of the SMC_VPLAN contract and report every mismatch."""
+    """Walk the strap legs (a)-(f) and lock legs (g)-(j) of the SMC_VPLAN contract."""
 
     ASSERT_BOUND_REF_CYCLES = COOL_ASSERT_BOUND_REF
     RELEASE_BOUND_REF_CYCLES = COOL_RELEASE_BOUND_REF
@@ -157,6 +169,26 @@ class smc_cpu_reset_vector_strap_test_seq(SmcResetSeqBase, SmcCsrSeq):
         )
         return None
 
+    async def _read_lock(self, label: str) -> int:
+        return await self.csr_read(f"{label}_RESET_VECTOR_LOCK", LOCK_ADDR, length=8) & LOCK_BIT
+
+    async def _write_locked(self, label: str) -> None:
+        """A full write to RESET_VECTOR[1] and an upper-half write to RESET_VECTOR[2]."""
+        await self.csr_write(f"{label}_RESET_VECTOR1", _rv_addr(1), WRITTEN_VECTOR, length=8)
+        await self.csr_write(
+            f"{label}_RESET_VECTOR2_HI", _rv_addr(2) + 4, HALF_WRITE_UPPER, length=4
+        )
+
+    async def _warm_reset(self) -> list[int]:
+        """Hold the SEP watchdog warm reset; return core_reset_vector_o while it is asserted."""
+        cocotb.top.tb_sep_wdt_reset_n.value = 0
+        await self._await_level("tb_rst_warm_smc_clk_n", 0, WARM_ASSERT_BOUND, "clk_smc_i")
+        await ClockCycles(cocotb.top.clk_smc_i, WARM_HOLD_RISES)
+        warm_outs = self._core_vectors()
+        cocotb.top.tb_sep_wdt_reset_n.value = 1
+        await self._await_level("tb_rst_warm_smc_clk_n", 1, WARM_RELEASE_BOUND, "clk_smc_i")
+        return warm_outs
+
     async def _cool_reset(self, label: str, straps: tuple[int, int] | None = None) -> None:
         """Pulse the cool-reset pin; drive new straps while primary reset is held."""
         await self._send(SmcResetOp.COOL_RST_LO, item_name=f"{label}_cool_lo")
@@ -222,12 +254,7 @@ class smc_cpu_reset_vector_strap_test_seq(SmcResetSeqBase, SmcCsrSeq):
         # (d) A written vector survives a warm reset; an unwritten core keeps the strap.
         await self.csr_write("D_RESET_VECTOR0", _rv_addr(0), WRITTEN_VECTOR, length=8)
         before = {core: await self._read_history(core, "D_PRE") for core in (0, 1)}
-        cocotb.top.tb_sep_wdt_reset_n.value = 0
-        await self._await_level("tb_rst_warm_smc_clk_n", 0, WARM_ASSERT_BOUND, "clk_smc_i")
-        await ClockCycles(cocotb.top.clk_smc_i, WARM_HOLD_RISES)
-        warm_outs = self._core_vectors()
-        cocotb.top.tb_sep_wdt_reset_n.value = 1
-        await self._await_level("tb_rst_warm_smc_clk_n", 1, WARM_RELEASE_BOUND, "clk_smc_i")
+        warm_outs = await self._warm_reset()
         reads = await self._read_vectors("D")
         after = {core: await self._await_parked(core, "D") for core in (0, 1)}
 
@@ -273,6 +300,96 @@ class smc_cpu_reset_vector_strap_test_seq(SmcResetSeqBase, SmcCsrSeq):
             f"valid 1->0 under the cool reset, vector held at 0x{s:x}: RESET_VECTOR "
             f"{_hex(restored)} -> {_hex(reads)}, core_reset_vector_o {_hex(outs)}, expected "
             f"0x{s:x} on every core before and 0x{d:x} after",
+        )
+
+        # (g) The lock set before any write freezes the strap-selected value; writing 0 keeps it.
+        await self._cool_reset("G", (1, s))
+        lock_clear = await self._read_lock("G_PRE")
+        await self.csr_write("G_LOCK", LOCK_ADDR, LOCK_BIT, length=8)
+        lock = await self._read_lock("G")
+        await self._write_locked("G")
+        reads = await self._read_vectors("G")
+        outs = self._core_vectors()
+        self._check(
+            "CHK-CPU-RVS-LOCK-STRAP",
+            lock_clear == LOCK_RESET
+            and lock == LOCK_BIT
+            and reads == [s] * CORES
+            and outs == [s] * CORES,
+            f"lock 0x{lock_clear:x} -> 0x{lock:x} before any RESET_VECTOR write, then a full write "
+            f"of 0x{WRITTEN_VECTOR:x} to [1] and 0x{HALF_WRITE_UPPER:x} to the upper half of [2]: "
+            f"RESET_VECTOR {_hex(reads)}, core_reset_vector_o {_hex(outs)}, expected lock "
+            f"0x{LOCK_RESET:x} -> 0x{LOCK_BIT:x} and 0x{s:x} on every core",
+        )
+        await self.csr_write("G_LOCK_ZERO", LOCK_ADDR, 0, length=8)
+        lock = await self._read_lock("G_ZERO")
+        await self.csr_write("G_RESET_VECTOR3", _rv_addr(3), WRITTEN_VECTOR, length=8)
+        rv3 = await self.csr_read("G_RESET_VECTOR3", _rv_addr(3), length=8)
+        self._check(
+            "CHK-CPU-RVS-LOCK-WRITE0",
+            lock == LOCK_BIT and rv3 == s,
+            f"write 0 to the lock: lock 0x{lock:x}, then RESET_VECTOR[3] written 0x{WRITTEN_VECTOR:x} "
+            f"reads 0x{rv3:x}, expected lock 0x{LOCK_BIT:x} and 0x{s:x}",
+        )
+
+        # (h) The lock set after a write freezes the written value.
+        await self._cool_reset("H")
+        await self.csr_write("H_RESET_VECTOR0", _rv_addr(0), WRITTEN_VECTOR, length=8)
+        await self.csr_write("H_LOCK", LOCK_ADDR, LOCK_BIT, length=8)
+        await self.csr_write("H_RESET_VECTOR0_FULL", _rv_addr(0), s, length=8)
+        await self.csr_write("H_RESET_VECTOR0_HI", _rv_addr(0) + 4, HALF_WRITE_UPPER, length=4)
+        await self._write_locked("H")
+        reads = await self._read_vectors("H")
+        outs = self._core_vectors()
+        frozen = [WRITTEN_VECTOR] + [s] * (CORES - 1)
+        self._check(
+            "CHK-CPU-RVS-LOCK-WRITTEN",
+            reads == frozen and outs == frozen,
+            f"RESET_VECTOR[0] written 0x{WRITTEN_VECTOR:x}, lock set, then full and upper-half "
+            f"writes to [0], [1] and [2]: RESET_VECTOR {_hex(reads)}, core_reset_vector_o "
+            f"{_hex(outs)}, expected {_hex(frozen)}",
+        )
+
+        # (i) A warm reset keeps the lock and the locked value; core 0 boots from it.
+        before = await self._await_parked(0, "I_PRE")
+        warm_outs = await self._warm_reset()
+        lock = await self._read_lock("I")
+        await self.csr_write("I_RESET_VECTOR0", _rv_addr(0), s, length=8)
+        reads = await self._read_vectors("I")
+        after = await self._await_parked(0, "I")
+        fetched = (
+            before is not None
+            and after is not None
+            and after == _shift_in(before, _boot_path(WRITTEN_VECTOR, after[0]))
+        )
+        self._check(
+            "CHK-CPU-RVS-LOCK-WARM",
+            lock == LOCK_BIT and reads == frozen and fetched and warm_outs == [s] * CORES,
+            f"during the warm reset core_reset_vector_o {_hex(warm_outs)}; after it lock "
+            f"0x{lock:x}, RESET_VECTOR after a write of 0x{s:x} to [0] {_hex(reads)}, core 0 WB_PC "
+            f"{_hex(before or [])} -> {_hex(after or [])}; expected 0x{s:x} on every output during the "
+            f"warm reset, lock 0x{LOCK_BIT:x}, {_hex(frozen)} and the loop retired from "
+            f"0x{WRITTEN_VECTOR:x}",
+        )
+
+        # (j) A cool reset clears the lock and returns every register to the strap.
+        await self._cool_reset("J")
+        lock = await self._read_lock("J")
+        restored = await self._read_vectors("J")
+        outs = self._core_vectors()
+        await self.csr_write("J_RESET_VECTOR0", _rv_addr(0), WRITTEN_VECTOR, length=8)
+        rv0 = await self.csr_read("J_RESET_VECTOR0", _rv_addr(0), length=8)
+        await self.csr_write("J_RESET_VECTOR0_RESTORE", _rv_addr(0), s, length=8)
+        self._check(
+            "CHK-CPU-RVS-LOCK-PRIMARY-CLEAR",
+            lock == LOCK_RESET
+            and restored == [s] * CORES
+            and outs == [s] * CORES
+            and rv0 == WRITTEN_VECTOR,
+            f"after the cool reset lock 0x{lock:x}, RESET_VECTOR {_hex(restored)}, "
+            f"core_reset_vector_o {_hex(outs)}, then RESET_VECTOR[0] written "
+            f"0x{WRITTEN_VECTOR:x} reads 0x{rv0:x}; expected lock 0x{LOCK_RESET:x}, 0x{s:x} on "
+            f"every core and the write landing",
         )
 
         self.assert_all_reachable(self.accesses, "CPU_CTRL")

@@ -220,7 +220,11 @@ with `smc_core_reset_vector_strap_valid_i` at 0, the boot ROM base
 `0xC004_0000`; at 1, the address on `smc_core_reset_vector_strap_i`. The straps
 settle before primary reset releases and hold until it next asserts. A write
 survives a warm reset, and a primary reset returns the register to the selected
-address. The wrapper supplies these values to the generated cluster, and a core
+address. Writing 1 to `RESET_VECTOR_LOCK` makes every later `RESET_VECTOR` write
+a no-op that completes with OKAY, until the next primary reset clears the lock;
+a warm reset keeps the lock and the locked values. Software sets the lock only
+once it has finished writing `RESET_VECTOR`: in the SMU, not before SEP BL1 has
+restored `RESET_VECTOR[0]`. The wrapper supplies these values to the generated cluster, and a core
 starts at its `RESET_VECTOR`, with bit 0 ignored, each time its reset releases,
 including when a warm reset ends. While warm reset is asserted, the wrapper
 drives the strap-selected address instead; the cores are held in reset then, so

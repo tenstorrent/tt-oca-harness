@@ -4,9 +4,9 @@
 // Wrap CPU control CSRs for the SMC cluster.
 //
 // Implements the cpu_ctrl registers behind an AXI-Lite port: core, uncore and debug reset
-// control with a drain handshake and timeout, per-core reset vectors and reset pulses, a
-// second watchdog stage, an eight-entry writeback PC history per core, the reference counter,
-// mutexes, semaphores, scratch registers and SMC_ATTRIBUTES.
+// control with a drain handshake and timeout, per-core reset vectors with one write lock,
+// per-core reset pulses, a second watchdog stage, an eight-entry writeback PC history per core,
+// the reference counter, mutexes, semaphores, scratch registers and SMC_ATTRIBUTES.
 // In smc_cpu_wrapper it connects to the cpu_ctrl AXI-Lite port from the local fabric.
 
 `include "ocah_assert.svh"
@@ -393,15 +393,20 @@ module smc_cpu_ctrl_wrap #(
     assign hwif_in.WB_PC_CORE3[i].pc.next = int_wb_reg_pc_sr[3][i];
   end
 
+  logic                         reset_vector_locked;
   logic [MaxCPUCores-1:0]       reset_vector_wr_en;
+  logic [MaxCPUCores-1:0]       reset_vector_sw_load;
   logic [MaxCPUCores-1:0]       reset_vector_sw_written_q;
   logic [MaxCPUCores-1:0][55:0] reset_vector_sw_value_d;
   logic [MaxCPUCores-1:0][55:0] reset_vector_sw_value_q;
   logic [MaxCPUCores-1:0][55:0] reset_vector_selected;
 
+  assign reset_vector_locked = hwif_out.RESET_VECTOR_LOCK.reset_vector_lock.value;
+
   for (genvar i = 0; i < MaxCPUCores; i++) begin : gen_reset_vector
     assign reset_vector_wr_en[i] = hwif_out.RESET_VECTOR[i].req &&
                                    hwif_out.RESET_VECTOR[i].req_is_wr;
+    assign reset_vector_sw_load[i] = reset_vector_wr_en[i] && !reset_vector_locked;
     // A partial write merges into the value the register reads, not into
     // reset_vector_sw_value_q, so the first 32-bit write after a primary reset keeps the
     // strap-selected bits of the other half.
@@ -409,9 +414,9 @@ module smc_cpu_ctrl_wrap #(
         (reset_vector_selected[i] & ~hwif_out.RESET_VECTOR[i].wr_biten.vector) |
         (hwif_out.RESET_VECTOR[i].wr_data.vector & hwif_out.RESET_VECTOR[i].wr_biten.vector);
 
-    `OCAH_FFL(reset_vector_sw_written_q[i], 1'b1, reset_vector_wr_en[i], 1'b0, clk_smc_i,
+    `OCAH_FFL(reset_vector_sw_written_q[i], 1'b1, reset_vector_sw_load[i], 1'b0, clk_smc_i,
               rst_primary_ni)
-    `OCAH_FFL(reset_vector_sw_value_q[i], reset_vector_sw_value_d[i], reset_vector_wr_en[i], '0,
+    `OCAH_FFL(reset_vector_sw_value_q[i], reset_vector_sw_value_d[i], reset_vector_sw_load[i], '0,
               clk_smc_i, rst_primary_ni)
 
     assign reset_vector_selected[i] = reset_vector_sw_written_q[i] ? reset_vector_sw_value_q[i] :

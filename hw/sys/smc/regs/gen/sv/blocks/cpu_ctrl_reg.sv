@@ -234,6 +234,7 @@ module cpu_ctrl_reg (
         logic RESET_CTRL;
         logic CORE_RESET_PULSE_COUNT;
         logic RESET_TIMEOUT;
+        logic RESET_VECTOR_LOCK;
         logic REFERENCE_COUNTER;
         logic WDT_TIMEOUT;
         logic WDT_TIMEOUT_RESET;
@@ -281,6 +282,8 @@ module cpu_ctrl_reg (
         is_valid_addr |= cpuif_req_masked & (cpuif_addr == 12'h28);
         decoded_reg_strb.RESET_TIMEOUT = cpuif_req_masked & (cpuif_addr == 12'h30);
         is_valid_addr |= cpuif_req_masked & (cpuif_addr == 12'h30);
+        decoded_reg_strb.RESET_VECTOR_LOCK = cpuif_req_masked & (cpuif_addr == 12'h38);
+        is_valid_addr |= cpuif_req_masked & (cpuif_addr == 12'h38);
         decoded_reg_strb.REFERENCE_COUNTER = cpuif_req_masked & (cpuif_addr == 12'h40);
         is_valid_addr |= cpuif_req_masked & (cpuif_addr == 12'h40);
         decoded_reg_strb.WDT_TIMEOUT = cpuif_req_masked & (cpuif_addr == 12'h50);
@@ -386,6 +389,12 @@ module cpu_ctrl_reg (
         } RESET_TIMEOUT;
         struct {
             struct {
+                logic next;
+                logic load_next;
+            } reset_vector_lock;
+        } RESET_VECTOR_LOCK;
+        struct {
+            struct {
                 logic [63:0] next;
                 logic load_next;
             } rc;
@@ -476,6 +485,11 @@ module cpu_ctrl_reg (
                 logic value;
             } timeout_mode;
         } RESET_TIMEOUT;
+        struct {
+            struct {
+                logic value;
+            } reset_vector_lock;
+        } RESET_VECTOR_LOCK;
         struct {
             struct {
                 logic [63:0] value;
@@ -642,6 +656,29 @@ module cpu_ctrl_reg (
         end
     end
     assign hwif_out.RESET_TIMEOUT.timeout_mode.value = field_storage.RESET_TIMEOUT.timeout_mode.value;
+    // Field: cpu_ctrl.RESET_VECTOR_LOCK.reset_vector_lock
+    always_comb begin
+        automatic logic [0:0] next_c;
+        automatic logic load_next_c;
+        next_c = field_storage.RESET_VECTOR_LOCK.reset_vector_lock.value;
+        load_next_c = '0;
+        if(decoded_reg_strb.RESET_VECTOR_LOCK && decoded_req_is_wr) begin // SW write 1 set
+            next_c = field_storage.RESET_VECTOR_LOCK.reset_vector_lock.value | (decoded_wr_data[0:0] & decoded_wr_biten[0:0]);
+            load_next_c = '1;
+        end
+        field_combo.RESET_VECTOR_LOCK.reset_vector_lock.next = next_c;
+        field_combo.RESET_VECTOR_LOCK.reset_vector_lock.load_next = load_next_c;
+    end
+    always_ff @(posedge clk or negedge arst_n) begin
+        if(~arst_n) begin
+            field_storage.RESET_VECTOR_LOCK.reset_vector_lock.value <= 1'h0;
+        end else begin
+            if(field_combo.RESET_VECTOR_LOCK.reset_vector_lock.load_next) begin
+                field_storage.RESET_VECTOR_LOCK.reset_vector_lock.value <= field_combo.RESET_VECTOR_LOCK.reset_vector_lock.next;
+            end
+        end
+    end
+    assign hwif_out.RESET_VECTOR_LOCK.reset_vector_lock.value = field_storage.RESET_VECTOR_LOCK.reset_vector_lock.value;
     // Field: cpu_ctrl.REFERENCE_COUNTER.rc
     always_comb begin
         automatic logic [63:0] next_c;
@@ -1049,6 +1086,9 @@ module cpu_ctrl_reg (
             readback_data_var[16] = field_storage.RESET_TIMEOUT.timeout_mode.value;
             readback_data_var[32] = hwif_in.RESET_TIMEOUT.reset_applied.next;
             readback_data_var[36] = hwif_in.RESET_TIMEOUT.reset_timeout.next;
+        end
+        if(rd_mux_addr == 12'h38) begin
+            readback_data_var[0] = field_storage.RESET_VECTOR_LOCK.reset_vector_lock.value;
         end
         if(rd_mux_addr == 12'h40) begin
             readback_data_var[63:0] = field_storage.REFERENCE_COUNTER.rc.value;
