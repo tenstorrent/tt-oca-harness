@@ -58708,7 +58708,7 @@ Drive `smc_dfd_cla_irq_plic_source_test_seq`. Each checker below is a named comp
 
 *Pass Criteria*: `CHK-CLA-ACTION-CODE` and `CHK-CLA-IRQ-PLIC-322` hold after their compares and every sequence assert holds. Enrolled in: `all`, `hosted`.
 
-*Scope limit*: The hold and release of the line around the W2C write are the subject of `smc_dfd_cla_irq_w2c_release_test` (<<sec-609-smc_dfd_cla_irq_w2c_release_test>>) and are not graded here. Source 321 can only read 0 on this bench, which ties `tdr_dbg_ctrl_clock_stop_en_i` low.
+*Scope limit*: The hold and release of the line around the W2C write are the subject of `smc_dfd_cla_irq_w2c_release_test` (<<sec-609-smc_dfd_cla_irq_w2c_release_test>>) and are not graded here. Source 321 can only read 0 in this leaf, which holds `tdr_dbg_ctrl_clock_stop_en_i` low.
 '''''
 
 [[sec-609-smc_dfd_cla_irq_w2c_release_test]]
@@ -58767,7 +58767,7 @@ Drive `smc_dfd_cla_irq_w2c_release_test_seq`. Each checker below is a named comp
 
 *Source Module*: `smc_dfd_cla_clock_halt_hold_test`
 
-*BFM / Model*: ocah_axi_vip (AXI) on SEP_IN, 8-byte accesses to the CLA registers, 4-byte accesses to `DEBUG_CTRL`; the reset agent (`env.reset_agent`) for the cool-reset pin; bench probes `tb_cla_halt_clock_global` (the wrapper's `halt_clock_global_or_o`) and `tb_cla_clock_stop`; bench signals `rst_primary_smc_clk_no`, `tb_rst_warm_smc_clk_n` and `tb_fuse_sense_done`
+*BFM / Model*: ocah_axi_vip (AXI) on SEP_IN, 8-byte accesses to the CLA registers, 4-byte accesses to `DEBUG_CTRL`; the reset agent (`env.reset_agent`) for the cool-reset pin; bench probes `tb_cla_halt_clock_global` (the wrapper's `halt_clock_global_or_o`), `tb_cla_clock_stop` and `tb_plic_pending_321`; bench input `tb_tdr_dbg_ctrl_clock_stop_en` (`tdr_dbg_ctrl_clock_stop_en_i`), driven on `clk_smc_i` falling edges; bench signals `rst_primary_smc_clk_no`, `tb_rst_warm_smc_clk_n` and `tb_fuse_sense_done`
 
 *Run mode*: one testlist entry in `testlists/cpu.toml`; groups `all`, `hosted`; `run_modes` `smoke`;
 `timeout_sec` 1800; tags `ci`; seed 1; tool Verilator (cocotb).
@@ -58775,13 +58775,14 @@ Drive `smc_dfd_cla_irq_w2c_release_test_seq`. Each checker below is a named comp
 *Randomization*: RAND-NONE: directed, every stimulus value is pinned by the entry and the sequence
 draws nothing from the seed.
 
-*Objective*: The CLA halt-clock request is held until the SMC primary reset. `hw/sys/smc/doc/dfd.adoc` states: "A halt-clock action sets a request that is held until the SMC primary reset: `CDbgEapStatus`, `EnableEap`, `EnableCla` and `DisableGlobalClockHalt` do not release it, and the mask and `tdr_dbg_ctrl_clock_stop_en_i` gate the output without clearing it."
+*Objective*: The CLA halt-clock request is held until the SMC primary reset. `hw/sys/smc/doc/dfd.adoc` states: "A halt-clock action sets a request that is held until the SMC primary reset: `CDbgEapStatus`, `EnableEap`, `EnableCla` and `DisableGlobalClockHalt` do not release it, and the mask and `tdr_dbg_ctrl_clock_stop_en_i` gate the output without clearing it." The same paragraph states: "a change of the enable reaches the output on the fourth `clk_smc_i` rising edge after it".
 
 *Test Coverage*:
 
 * The CLA is armed with `DEBUG_CTRL.xtrig_clk_halt_mask` bit 0 set and `Action0` of node 0 pair 0 is walked under an activating relation until `tb_cla_halt_clock_global` rises (`smc_dfd_cla_action_seq_utils`), and the first code that raises it has to be 1, the clock-halt code of `hw/sys/smc/doc/dfd.adoc` (Action Codes).
 * The four controls `dfd.adoc` names are taken away one at a time: the pair is moved to a relation that did not fire, the W2C write clears `CDbgEapStatus.Node0Eap0`, `EnableEap` is cleared, `DisableGlobalClockHalt` is set and `EnableCla` is cleared. The request must read 1 after each. The `CDbgNode0Eap0` write that drops the action and every `CDbgClaCtrlStatus` write are read back, and `Action0`, `LogicalOp`, `EnableCla`, `EnableEap` and `DisableGlobalClockHalt` must read as written (`dfd_cla.rdl`: each is `sw = rw`), so each sample is taken with its control removed.
 * `xtrig_clk_halt_mask` bit 0 is cleared and set again with the request held; `DEBUG_CTRL` is read back as written both times (`dfx_ctrl_status.rdl`: both written fields are `sw = rw`).
+* With the request held and the mask set, `tdr_dbg_ctrl_clock_stop_en_i` is raised, cleared and raised again, each change midway between two `clk_smc_i` rising edges. `tb_cla_clock_stop` is sampled at the change and after each of the next six rising edges, and `tb_cla_halt_clock_global` must read 1 at each of those edges. After the first rise, `tb_plic_pending_321` (PLIC source 321, raw bit 320, `interrupts.adoc`) must read 1. The enable is cleared before the reset.
 * The SMC primary reset is applied through the cool-reset pin (`clk_rst.adoc`: the filtered pin request feeds the primary reset), the mask bit, the `CDbgNode0Eap0` pair and the control word of the last hold sample are written again and read back, and the request must read 0. `DEBUG_CTRL`, `CDbgNode0Eap0` and `CDbgClaCtrlStatus` hold the same values at the sample before the reset and at the sample after it; `CDbgEapStatus`, the fourth register the leaf writes, takes only the W2C write, and `Node0Eap0` reads 0 after that write and at the sample after the reset.
 
 *Test Procedure*:
@@ -58797,13 +58798,14 @@ Drive `smc_dfd_cla_clock_halt_hold_test_seq`. Each checker below is a named comp
 |`CHK-CLA-ACTION-CODE` |The first `Action0` code, walked upward from 0, after which `tb_cla_halt_clock_global` reads 1 is 1, the clock-halt code of `hw/sys/smc/doc/dfd.adoc` (Action Codes); a request raised by code 0, or first raised by any other code, fails it
 |`CHK-CLA-CLOCK-HALT-HOLD` |`tb_cla_halt_clock_global` reads 1 at each of five samples: after the action dropped, after the W2C write (with `CDbgEapStatus.Node0Eap0` read as 0), after `EnableEap` was cleared, after `DisableGlobalClockHalt` was set and after `EnableCla` was cleared, with `CDbgNode0Eap0` and each of the four `CDbgClaCtrlStatus` writes up to the last sample read back as written; a 0 at any sample, or a control bit that does not read as written, fails it
 |`CHK-CLA-CLOCK-HALT-MASK-GATE` |With the request held, `tb_cla_halt_clock_global` reads 0 with `xtrig_clk_halt_mask` bit 0 clear and 1 with it set again; a request still passed with the bit clear, or one that does not return, fails it
+|`CHK-CLA-CLOCK-STOP-EN-SYNC` |For each of the three enable changes, `tb_cla_clock_stop` reads the old value at the change and after `clk_smc_i` rising edges 1 to 3, and the new value after edges 4 to 6; `tb_cla_halt_clock_global` reads 1 after each edge; `tb_plic_pending_321` reads 1 within four further edges of the first rise. An output that follows the enable before the fourth edge, or that does not follow it at that edge, fails it
 |`CHK-CLA-CLOCK-HALT-PRIMARY-RESET` |After the cool-reset pin has taken `rst_primary_smc_clk_no` low and high, with `xtrig_clk_halt_mask` bit 0, the `CDbgNode0Eap0` pair and the control word of the last hold sample written again and read back, `tb_cla_halt_clock_global` reads 0 on 20 of 20 `clk_smc_i` cycles and at the sample after them, where `CDbgEapStatus.Node0Eap0` also reads 0; a request that survives the reset fails it
 |===
 
 
-*Pass Criteria*: `CHK-CLA-ACTION-CODE`, `CHK-CLA-CLOCK-HALT-HOLD`, `CHK-CLA-CLOCK-HALT-MASK-GATE` and `CHK-CLA-CLOCK-HALT-PRIMARY-RESET` hold after their compares and every sequence assert holds. Enrolled in: `all`, `hosted`.
+*Pass Criteria*: `CHK-CLA-ACTION-CODE`, `CHK-CLA-CLOCK-HALT-HOLD`, `CHK-CLA-CLOCK-HALT-MASK-GATE`, `CHK-CLA-CLOCK-STOP-EN-SYNC` and `CHK-CLA-CLOCK-HALT-PRIMARY-RESET` hold after their compares and every sequence assert holds. Enrolled in: `all`, `hosted`.
 
-*Scope limit*: The bench ties `tdr_dbg_ctrl_clock_stop_en_i` low, so the gate by that input and the clocks-stopped output (`tb_cla_clock_stop` is logged, not compared) are not graded. That the probed `halt_clock_global_or_o` is the request ANDed with `xtrig_clk_halt_mask` bit 0, ahead of the gate by `tdr_dbg_ctrl_clock_stop_en_i`, is read from the RTL (`smc_dfd_wrap.sv`): it is an implementation fact, not a document statement. The expected values come from `dfd.adoc`. Only node 0 pair 0 is fired and only the global halt request is observed; `DisableLocalClockHalt` stays 1. Of the resets, only the primary reset through the cool-reset pin is applied.
+*Scope limit*: The enable is driven only with the request held and the mask set, so the output is graded against the enable and not against the request or the mask; RTL simulation shows the synchronizer depth and the output register, not metastability. That the probed `halt_clock_global_or_o` is the request ANDed with `xtrig_clk_halt_mask` bit 0, ahead of the gate by `tdr_dbg_ctrl_clock_stop_en_i`, is read from the RTL (`smc_dfd_wrap.sv`): it is an implementation fact, not a document statement. The expected values come from `dfd.adoc`. Only node 0 pair 0 is fired and only the global halt request is observed; `DisableLocalClockHalt` stays 1. Of the resets, only the primary reset through the cool-reset pin is applied.
 '''''
 
 [[sec-610-smc_ext_irq_upper_walk_test]]

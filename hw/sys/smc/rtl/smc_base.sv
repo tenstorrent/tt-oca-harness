@@ -387,7 +387,8 @@ module smc_base #(
   );
 
   // The CLA holds its clock-stop request until primary reset, so the PLIC gets a one-cycle
-  // pulse on each rise rather than a level software cannot clear.
+  // pulse on each rise rather than a level software cannot clear. The input is a clk_smc_i flop
+  // in u_smc_dfd_wrap, so it needs no synchronizer here.
   prim_edge_detector #(
     .Width     (1),
     .ResetValue(1'b0),

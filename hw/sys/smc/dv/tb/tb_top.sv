@@ -1553,7 +1553,7 @@ module smc_uvm_top
         .cla_ext_action_custom_o    (cla_ext_action_custom),
         .xtrigger_ss_o              (),
         .xtrigger_ss_i              ('0),
-        .tdr_dbg_ctrl_clock_stop_en_i (1'b0),
+        .tdr_dbg_ctrl_clock_stop_en_i (tb_tdr_dbg_ctrl_clock_stop_en),
         .tdr_dbg_ctrl_clocks_stopped_by_cla_o (),
         .ext_debug_bus_i            (ext_debug_bus_tb),
         // DFT scan controls: cocotb drives tb_test_en_i (default 0 in bring-up) and
@@ -6400,6 +6400,7 @@ module smc_uvm_top
     // Telemetry reset follows the cold reset; external debug bus idle at 0.
     assign tb_rst_telemetry_hold = 1'b0;
     assign tb_ext_debug_bus      = '0;
+    assign tb_tdr_dbg_ctrl_clock_stop_en = 1'b0;
 
     // Telemetry ATB receivers quiet with AFREADY high.
     assign tb_telemetry0_atdata  = '0;

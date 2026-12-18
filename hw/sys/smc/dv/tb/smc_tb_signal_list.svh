@@ -162,6 +162,9 @@
 // bit at any level other than 1, an undriven port included, reaches the DUT
 // as 0, which is the idle level of the port.
 `SMC_TB_IN(logic [511:0], tb_ext_debug_bus)
+// DEBUG_CONTROL CLA clock-stop enable (smc_wrapper.tdr_dbg_ctrl_clock_stop_en_i),
+// asynchronous to every SMC clock. Idle 0.
+`SMC_TB_IN(logic, tb_tdr_dbg_ctrl_clock_stop_en)
 
 // SPI octal-flash pad lift (U2-1/U2-2). Cocotb drives tb_spi_* as the
 // external SPI host into the padring mux; flash MISO returns via
@@ -737,7 +740,7 @@
 `SMC_TB_OUT(logic, tb_sep_wdt_irq_sync)
 `SMC_TB_OUT(logic, tb_cla_interrupt)
 // The CLA clock-stop status and the term behind it. The status output is
-// ANDed with tdr_dbg_ctrl_clock_stop_en_i, which this tb ties low.
+// that term gated by tb_tdr_dbg_ctrl_clock_stop_en.
 `SMC_TB_OUT(logic, tb_cla_clock_stop)
 `SMC_TB_OUT(logic, tb_cla_halt_clock_global)
 // The CLA cross-trigger lanes at the DFD wrapper output, after the
