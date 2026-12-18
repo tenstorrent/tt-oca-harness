@@ -1399,8 +1399,10 @@ Exceptions (a closed set):
   the `tb_top` handle before the rise; targets 0 and 1 ignore both, and
   targets 5 and 6 ignore the lane. The counters of target 7 run on the gated
   clock of the 32-bit health test, which stops while
-  `CTRL.BYPASS_ENTROPY_COMPRESSOR` is 1, so their copy-mismatch flag
-  registers only with the compressor on. A selection that names no counter forces
+  `CTRL.BYPASS_ENTROPY_COMPRESSOR` is 1 except for the one clock of a
+  `CTRL.MODULE_ENABLE` 0-to-1 transition
+  (`hw/ip/entropy_source/doc/architecture.adoc:47-48`), so their copy-mismatch
+  flag registers only with the compressor on or at that clock. A selection that names no counter forces
   nothing, and a bit index at or above the counter width (4, 16 or 32 bits)
   flips no bit. Software cannot move one copy of a counter, so the error has
   no frontdoor. The inputs and both variables are 0 by default, so a leaf
