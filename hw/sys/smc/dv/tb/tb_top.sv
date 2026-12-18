@@ -1973,6 +1973,25 @@ module smc_uvm_top
     assign tb_plic_enables0_w0  = `SMC_PLIC.enables_0_0;
     assign tb_plic_claim0       = `SMC_PLIC.claimer_0;
     assign tb_plic_complete0    = `SMC_PLIC.completer_0;
+
+    // Cluster front bus toward the system bus, for smc_map_fcov's Debug Module
+    // system-bus points. The front-bus crossbar puts the Debug Module's
+    // system-bus master on source id 5'h10.
+    `define SMC_FBUS_XING u_dut.u_smc.u_smc_cpu_wrapper.u_smc_cpu.u_digital_top.fbus
+    assign tb_dm_sba_a_valid   = `SMC_FBUS_XING.auto_bus_xing_out_a_valid;
+    assign tb_dm_sba_a_ready   = `SMC_FBUS_XING.auto_bus_xing_out_a_ready;
+    assign tb_dm_sba_a_opcode  = `SMC_FBUS_XING.auto_bus_xing_out_a_bits_opcode;
+    assign tb_dm_sba_a_source  = `SMC_FBUS_XING.auto_bus_xing_out_a_bits_source;
+    assign tb_dm_sba_a_address = `SMC_FBUS_XING.auto_bus_xing_out_a_bits_address;
+    assign tb_dm_sba_a_data    = `SMC_FBUS_XING.auto_bus_xing_out_a_bits_data;
+    assign tb_dm_sba_a_mask    = `SMC_FBUS_XING.auto_bus_xing_out_a_bits_mask;
+    assign tb_dm_sba_d_valid   = `SMC_FBUS_XING.auto_bus_xing_out_d_valid;
+    assign tb_dm_sba_d_ready   = `SMC_FBUS_XING.auto_bus_xing_out_d_ready;
+    assign tb_dm_sba_d_source  = `SMC_FBUS_XING.auto_bus_xing_out_d_bits_source;
+    assign tb_dm_sba_d_denied  = `SMC_FBUS_XING.auto_bus_xing_out_d_bits_denied;
+    assign tb_dm_sba_d_corrupt = `SMC_FBUS_XING.auto_bus_xing_out_d_bits_corrupt;
+    assign tb_dm_sba_d_data    = `SMC_FBUS_XING.auto_bus_xing_out_d_bits_data;
+    `undef SMC_FBUS_XING
     assign tb_plic_completer_dev = `SMC_PLIC.completerDev;
     // The PLIC's pending_N and priority_N registers hold source N + 1, since
     // source 0 is reserved.
@@ -2799,7 +2818,19 @@ module smc_uvm_top
         .jtag_rready_i  (jtag_axi_rready),
         .jtag_rlast_i   (jtag_axi_rlast),
         .lc_state_i     (tb_lc_state),
-        .region_size_i  (smc_region_size),
+        .dm_a_valid_i   (tb_dm_sba_a_valid),
+        .dm_a_ready_i   (tb_dm_sba_a_ready),
+        .dm_a_opcode_i  (tb_dm_sba_a_opcode),
+        .dm_a_source_i  (tb_dm_sba_a_source),
+        .dm_a_address_i (tb_dm_sba_a_address),
+        .dm_a_data_i    (tb_dm_sba_a_data),
+        .dm_a_mask_i    (tb_dm_sba_a_mask),
+        .dm_d_valid_i   (tb_dm_sba_d_valid),
+        .dm_d_ready_i   (tb_dm_sba_d_ready),
+        .dm_d_source_i  (tb_dm_sba_d_source),
+        .dm_d_denied_i  (tb_dm_sba_d_denied),
+        .dm_d_corrupt_i (tb_dm_sba_d_corrupt),
+        .dm_d_data_i    (tb_dm_sba_d_data),
         .ext_active_i   (tb_axil_external_active)
     );
 
