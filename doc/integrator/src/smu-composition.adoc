@@ -492,6 +492,9 @@ wired internally within the SMU.
 |`jtag_bsr_host_scan_out_o` |output |1 |SMU external port
 |===
 
+xref:ocah-docs:ip:jtag_ptap/doc/index.adoc#ptap-bsr-select[PTAP TAP controller]
+gives when `select` of `jtag_bsr_host_scan_ctrl_o` is high.
+
 === I/O STAP Interface
 
 [cols="<30%,<10%,<15%,<45%",options="header"]
@@ -684,7 +687,8 @@ Each exposed lane _i_ takes its configuration from `CFG.XTRIG_INT_CT_MODE[i]`, a
 `cross_trigger_port_pkg::ctp_int_cfg_t`. A `ctp_int_cfg_t` is 18 bits, packed
 as `mode` in bits 17:16 (`2'b00` wire-OR, `2'b01` point-to-point, `2'b10`
 toggle) above `stretch_mult` in bits 15:0, and lane _i_ occupies bits
-18·_i_ + 17 to 18·_i_ of the packed array. Its `mode` field selects the protocol
+18·_i_ + 17 to 18·_i_ of the packed array. The `mode` field of a
+`ctp_int_cfg_t` selects the protocol
 on the lane, and its `stretch_mult` field sets the pulse stretch in wire-OR mode
 and the hold in toggle mode:
 

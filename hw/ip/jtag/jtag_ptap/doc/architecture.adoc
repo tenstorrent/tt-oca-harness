@@ -179,12 +179,15 @@ Moore machine outputs. The capture, shift, test-logic-reset and TDO output
 enable signals are decoded from the current state and registered on the falling
 edge of TCK, so they are stable before the next rising edge samples data.
 
+[[ptap-bsr-select]]
 The DR scan select is high in SELECT_DR_SCAN, CAPTURE_DR, SHIFT_DR, EXIT1_DR,
 PAUSE_DR, EXIT2_DR, UPDATE_DR and SELECT_IR_SCAN, and the IR scan select is
 high in the other eight states. Both are decoded combinationally from the
-current state. The `select` of `jtag_bsr_host_scan_ctrl_o` is the DR scan select
-while an enabled boundary-scan instruction is in the instruction register, and
-0 otherwise. An N-bit DR scan from Run-Test/Idle back to Run-Test/Idle without
+current state. The `select` of `bsr_host_scan_ctrl_o` is the DR scan select
+while EXTEST or SAMPLE/PRELOAD is in the instruction register and boundary scan
+is enabled, or while EXTEST_TRAIN, EXTEST_PULSE or INTEST is and that
+instruction is also enabled. It is 0 for every other instruction, CLAMP and
+HIGHZ included. An N-bit DR scan from Run-Test/Idle back to Run-Test/Idle without
 a pause holds it high for N + 4 TCK cycles. A pause, or a next scan that leaves
 Update-DR through Select-DR-Scan, holds it high longer.
 
@@ -393,7 +396,8 @@ selectively enable support for each instruction. Any disabled instruction has
 the same behavior as the BYPASS instruction.
 
 Any boundary scan instruction that selects the BSRs shifts their contents out
-on TDO. The Programmer's Guide gives the
+on TDO. <<ptap-bsr-select>> gives when `select` of the boundary-scan host
+interface is high. The Programmer's Guide gives the
 ifdef::backend-html5[]
 xref:ocah-programmer-guide::index.adoc#dtp-ptap-tdr-access[TDR access sequence]
 endif::backend-html5[]
@@ -762,7 +766,7 @@ registers that have a function in a JTAG2AXI bridge.
 
 |0x3A
 |sbaddress1
-|Address bits 63:32, for a bridge with an address wider than 32 bits.
+|Address bits 63:32, for a bridge with an address wider than 32 bits. Resets to 0.
 
 |0x3C
 |sbdata0
@@ -770,10 +774,10 @@ registers that have a function in a JTAG2AXI bridge.
 
 |0x3D
 |sbdata1
-|Data bits 63:32, for a bridge with a 64-bit data width.
+|Data bits 63:32, for a bridge with a 64-bit data width. Resets to 0.
 |===
 
-The geometry of a bridge is in `sbcs`: `sbasize` gives the address width, and
+While `dmactive` is 1, the geometry of a bridge is in `sbcs`: `sbasize` gives the address width, and
 the `sbaccess*` bits give the access sizes, of which the largest is the data
 width. When `sbautoincrement` is 1, the address advances by the access size
 after each access that completes without an error. After an access that ends
@@ -914,8 +918,8 @@ read data is `0xBADCAB1E` in each 32 bits. The debugger sees `sbcs.sberror` = 2
 for each access.
 
 The DTMCS register, the DMI register and the Debug Module registers stay
-accessible while a bridge is disabled, so `sbcs` still gives the geometry of the
-bridge.
+accessible while a bridge is disabled, so while `dmactive` is 1, `sbcs` still
+gives the geometry of the bridge.
 
 A disable does not clear the system-bus registers of a bridge (`sbcs`,
 `sbaddress0`, `sbaddress1`, `sbdata0`, `sbdata1`). A write of `dmactive` = 0
