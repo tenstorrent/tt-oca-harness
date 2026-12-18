@@ -2028,7 +2028,7 @@ class smu_sep_reset_inflight_test_seq(smu_axi_in_sep_aperture_test_seq):
     async def _bite(self, jtag) -> None:
         self._enter("BITE", "S10", "bus-fault status, watchdog bite with traffic outstanding")
         dut = self.dut
-        req = hier(smu_scope(dut), "sep_wdt_timer_rst_req")
+        req = hier(smu_scope(dut), "u_sep_dtp_wrap.sep_wdt_timer_rst_req")
         wdt_rst = hier(smu_scope(dut), "rst_wdt_n")
         await self._halt(jtag, "s10")
         await self._install_stub(jtag)

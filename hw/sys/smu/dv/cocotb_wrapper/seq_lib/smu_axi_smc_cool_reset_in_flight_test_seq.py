@@ -160,8 +160,8 @@ LINKS = (
     ("xbar_sep_in", f"{XBAR}.sep_in_req_o", f"{XBAR}.sep_in_resp_i"),
     (
         "iwc_sep",
-        "u_dut.u_smu.u_sep_dtp_wrap.gen_sep.sep_smn_inbound_axi_req",
-        "u_dut.u_smu.u_sep_dtp_wrap.gen_sep.sep_smn_inbound_axi_resp",
+        "u_dut.u_smu.u_sep_dtp_wrap.sep_smn_inbound_axi_req",
+        "u_dut.u_smu.u_sep_dtp_wrap.sep_smn_inbound_axi_resp",
     ),
     ("xbar_smc_in", f"{XBAR}.smc_in_req_o", f"{XBAR}.smc_in_resp_i"),
     ("iwc_smc", "u_dut.u_smu.smc_sys_axi_in_req", "u_dut.u_smu.smc_sys_axi_in_resp"),
@@ -172,8 +172,8 @@ LINKS = (
     ("xbar_sep_out", f"{XBAR}.sep_out_req_i", f"{XBAR}.sep_out_resp_o"),
     (
         "sep_to_smc",
-        "u_dut.u_smu.u_sep_dtp_wrap.gen_sep.sep_ext_to_smc_axi_req",
-        "u_dut.u_smu.u_sep_dtp_wrap.gen_sep.sep_ext_to_smc_axi_resp",
+        "u_dut.u_smu.u_sep_dtp_wrap.sep_ext_to_smc_axi_req",
+        "u_dut.u_smu.u_sep_dtp_wrap.sep_ext_to_smc_axi_resp",
     ),
 )
 # Links read on every edge; any VALID on them opens a sampling window of

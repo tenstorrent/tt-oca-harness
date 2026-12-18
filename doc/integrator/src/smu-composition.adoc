@@ -52,6 +52,18 @@ wrapper layer, and the IP integration modules.
 .SMU Integration Components
 image::smu-integration-components.svg[SMU Integration Components,scaledwidth=100.0%]
 
+[[smu-sep-dtp-wrap]]
+=== SMC and sep_dtp_wrap Partitions
+
+`smu` instantiates two modules: `smc` and `sep_dtp_wrap` (instance
+`u_sep_dtp_wrap`). `sep_dtp_wrap` holds the DTP, the SEP when `CFG.SEP` is 1,
+the SMU AXI crossbar, the inbound register slice and the AXI ID-width
+converters. `smu` connects the two modules with wires and adds no logic, so an
+adopter that places the SMC and the rest of the SMU in separate physical
+partitions can instantiate `smc` and `sep_dtp_wrap` directly, with the
+connections `smu.sv` makes. `sep_dtp_wrap` takes the same `CFG` or `CFG_IDX`
+and `ic_reset_ext_t` parameters as `smu`.
+
 === IP Integration Modules
 
 `smc_ip_integration.sv` demonstrates integration of SMC-side technology

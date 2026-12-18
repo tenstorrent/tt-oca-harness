@@ -6,8 +6,10 @@
 //
 // smu instantiates this module beside smc and joins the two with wires only, so an integrator
 // can place smc and sep_dtp_wrap in separate physical partitions by instantiating both directly
-// with the same connections as smu. Every smc_* port connects to the smc port of the same
-// function; the remaining ports are smu ports. When CFG.SEP is 0 there is no SEP or crossbar:
+// with the same connections as smu. Every smc_* and sep_*_o port that smu does not have connects
+// to the smc port of the same function. The resets, powergood_stable_i and
+// ext_boot_seq_done_qual_i take the smu nets that also feed smc. The remaining ports are smu
+// ports. When CFG.SEP is 0 there is no SEP or crossbar:
 // the SMC reaches the external AXI ports through ID-width converters, and the SEP-side outputs
 // are tied off. When CFG.JTAG_ENABLE is 0 the SMC and SEP JTAG controls come from an external
 // JTAG block instead of the DTP.
@@ -15,8 +17,12 @@
 `include "ocah_assert.svh"
 
 module sep_dtp_wrap #(
-  parameter smu_pkg::smu_cfg_t CFG = smu_pkg::SmuConfigs[0],  // SMU configuration, as the smu
-                                                              // CFG.
+  parameter int unsigned CFG_IDX = 0,  // Selects the smu_pkg::SmuConfigs preset that CFG
+                                       // defaults to, as the smu CFG_IDX.
+  parameter smu_pkg::smu_cfg_t CFG = smu_pkg::SmuConfigs[CFG_IDX],  // SMU configuration, as the
+                                                                    // smu CFG; set directly, it
+                                                                    // takes precedence over
+                                                                    // CFG_IDX.
   parameter type  ic_reset_ext_t = jtag_tap_pkg::jtag_ic_reset_default_t,  // External IC_RESET
                                                                            // TDR slice type, as
                                                                            // the smu
@@ -202,6 +208,8 @@ module sep_dtp_wrap #(
                                                                // external JTAG block.
   output logic  smc_stap_tdi_o,                 // TDI to the SMC CPU debug TAP.
   input  logic  smc_stap_tdo_i,                 // SMC CPU debug TAP TDO.
+  output logic  smc_cpu_jtag_reset_o,           // Active-high SMC CPU debug TAP reset, the
+                                                // inverse of smc_stap_tap_ctrl_o.trst_n.
 
   output smc_pkg::jtag_smc_reset_ctrl_t  smc_jtag_reset_ctrl_o,  // SMC IC_RESET overrides.
   output logic  smc_boot_stall_jtag_ovrd_o,     // Boot-stall JTAG override.
@@ -230,7 +238,7 @@ module sep_dtp_wrap #(
                                                 // the SMC.
   output logic [sep_pkg::NumMailboxes-1:0]  sep_mailbox_interrupts_o,  // SEP mailbox interrupts
                                                                        // to the SMC.
-  output logic  sep_wdt_timer_rst_req_o,        // SEP watchdog reset request to the SMC.
+  output logic  sep_wdt_reset_no,               // Active-low SEP watchdog reset to the SMC.
   output logic  sep_security_disable_o,         // SEP security disable to the SMC.
   output logic [383:0]  sep_ext_debug_bus_o,    // SEP debug bus, the low 384 bits of the SMC
                                                 // ext_debug_bus_i; 0 when CFG.SEP is 0.
@@ -363,6 +371,26 @@ module sep_dtp_wrap #(
 
   smu_axi_xbar_pkg::axi_56_64_req_t   smu_axi_in_cut_req;
   smu_axi_xbar_pkg::axi_56_64_resp_t  smu_axi_in_cut_resp;
+
+  // SEP outbound and inbound AXI, and the SEP-to-SMC port
+  sep_pkg::sep_system_peripherals_outbound_axi_req_t   sep_smn_outbound_axi_req;
+  sep_pkg::sep_system_peripherals_outbound_axi_resp_t  sep_smn_outbound_axi_resp;
+  sep_pkg::sep_system_peripherals_internal_axi_req_t   sep_smn_inbound_axi_req;
+  sep_pkg::sep_system_peripherals_internal_axi_resp_t  sep_smn_inbound_axi_resp;
+  sep_pkg::sep_system_peripherals_internal_axi_req_t   sep_ext_to_smc_axi_req;
+  sep_pkg::sep_system_peripherals_internal_axi_resp_t  sep_ext_to_smc_axi_resp;
+
+  // Crossbar target ports (10-bit ID, before ID-width conversion)
+  smu_axi_xbar_pkg::axi_out_req_t   xbar_to_sep_req;
+  smu_axi_xbar_pkg::axi_out_resp_t  xbar_to_sep_resp;
+  smu_axi_xbar_pkg::axi_out_req_t   xbar_to_smc_req;
+  smu_axi_xbar_pkg::axi_out_resp_t  xbar_to_smc_resp;
+
+  logic [2*smc_pkg::LcStateWidth-1:0]  sep_lc_state;
+  logic                                sep_wdt_timer_rst_req;
+
+  assign sep_wdt_reset_no     = ~sep_wdt_timer_rst_req;
+  assign smc_cpu_jtag_reset_o = ~smc_stap_tap_ctrl_o.trst_n;
 
   //--------------------------------------------------------------------------
   // DTP Instantiation
@@ -552,22 +580,6 @@ module sep_dtp_wrap #(
 
   if (CFG.SEP) begin : gen_sep
 
-    // SEP outbound and inbound AXI, and the SEP-to-SMC port
-    sep_pkg::sep_system_peripherals_outbound_axi_req_t   sep_smn_outbound_axi_req;
-    sep_pkg::sep_system_peripherals_outbound_axi_resp_t  sep_smn_outbound_axi_resp;
-    sep_pkg::sep_system_peripherals_internal_axi_req_t   sep_smn_inbound_axi_req;
-    sep_pkg::sep_system_peripherals_internal_axi_resp_t  sep_smn_inbound_axi_resp;
-    sep_pkg::sep_system_peripherals_internal_axi_req_t   sep_ext_to_smc_axi_req;
-    sep_pkg::sep_system_peripherals_internal_axi_resp_t  sep_ext_to_smc_axi_resp;
-
-    // Crossbar target ports (10-bit ID, before ID-width conversion)
-    smu_axi_xbar_pkg::axi_out_req_t   xbar_to_sep_req;
-    smu_axi_xbar_pkg::axi_out_resp_t  xbar_to_sep_resp;
-    smu_axi_xbar_pkg::axi_out_req_t   xbar_to_smc_req;
-    smu_axi_xbar_pkg::axi_out_resp_t  xbar_to_smc_resp;
-
-    logic [2*smc_pkg::LcStateWidth-1:0]  sep_lc_state;
-
     // ==================================================================
     // SEP Instantiation
     // ==================================================================
@@ -590,7 +602,7 @@ module sep_dtp_wrap #(
       .dbg_rstb_i                    (powergood_stable_i),
       .wdt_rst_ni                    (rst_wdt_ni),
 
-      .wdt_timer_rst_req_o           (sep_wdt_timer_rst_req_o),
+      .wdt_timer_rst_req_o           (sep_wdt_timer_rst_req),
 
       .jtag_tck_i                    (dtp_sep_stap_tap_ctrl.tck),
       .jtag_tms_i                    (dtp_sep_stap_tap_ctrl.tms),
@@ -893,7 +905,7 @@ module sep_dtp_wrap #(
     assign lc_sigint_err_o   = sep_ras_o.lc_sigint_err | smc_lc_sigint_err_i;
 
     assign sep_mailbox_interrupts_o = '0;
-    assign sep_wdt_timer_rst_req_o  = 1'b0;
+    assign sep_wdt_timer_rst_req  = 1'b0;
 
     // SMC dedicated SEP port tie-off (no incoming transactions from SEP)
     assign smc_sep_axi_in_req_o = '0;

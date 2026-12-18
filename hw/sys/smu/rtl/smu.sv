@@ -508,6 +508,7 @@ module smu #(
   prim_jtag_pkg::jtag_tap_ctrl_t  dtp_smc_stap_tap_ctrl;
   logic  dtp_smc_stap_tdo;
   logic  smc_stap_tdo_to_dtp;
+  logic  smc_cpu_jtag_reset;
 
   smc_pkg::jtag_smc_reset_ctrl_t  jtag_smc_reset_ctrl;
   logic  boot_stall_jtag_ovrd;
@@ -523,9 +524,10 @@ module smu #(
   logic  ext_boot_seq_done_qual;
 
   logic [sep_pkg::NumMailboxes-1:0]  sep_mailbox_interrupts;
-  logic  sep_wdt_timer_rst_req;
+  logic  sep_wdt_reset_n;
   logic  sep_security_disable;
   logic [383:0]  sep_ext_debug_bus;
+  logic [511:0]  ext_debug_bus;
 
   logic        sep_spi_enable;
   logic        sep_spi_clk;
@@ -549,6 +551,11 @@ module smu #(
   /* verilator lint_on UNUSEDSIGNAL */
 
   assign powergood_stable_o = powergood_stable;
+
+  assign ext_debug_bus = {
+        ext_debug_bus_i,
+        sep_ext_debug_bus
+    };
 
   //--------------------------------------------------------------------------
   // SMC Instantiation
@@ -641,7 +648,7 @@ module smu #(
     .smc_region_size_o                   (smc_region_size_o),
     .smc_ext_interrupts_i                (smc_ext_interrupts_padded),
     .sep_mailbox_interrupts_i            (sep_mailbox_interrupts),
-    .sep_wdt_reset_n_i                   (~sep_wdt_timer_rst_req),
+    .sep_wdt_reset_n_i                   (sep_wdt_reset_n),
     .smc_fuse_sense_done_o               (smc_fuse_sense_done_o),
     .smc_fuse_reset_n_delayed_o          (smc_fuse_reset_n_delayed_o),
     .boot_stall_jtag_ovrd_i              (boot_stall_jtag_ovrd),
@@ -688,7 +695,7 @@ module smu #(
     .tdr_dbg_ctrl_clocks_stopped_by_cla_o (tdr_dbg_ctrl_clocks_stopped_by_cla),
     .trace_mem_req_o                     (trace_mem_req_o),
     .trace_mem_resp_i                    (trace_mem_resp_i),
-    .ext_debug_bus_i                     ({ext_debug_bus_i, sep_ext_debug_bus}),
+    .ext_debug_bus_i                     (ext_debug_bus),
     .test_en_i                           (test_en_i),
     .scan_rst_ni                         (scan_rst_ni),
     .mem_repair_done_i                   (mem_repair_done_i),
@@ -703,7 +710,7 @@ module smu #(
     .smc_cpu_jtag_TMS_i              (dtp_smc_stap_tap_ctrl.tms),
     .smc_cpu_jtag_TDI_i              (dtp_smc_stap_tdo),
     .smc_cpu_jtag_TDO_data_o         (smc_stap_tdo_to_dtp),
-    .smc_cpu_jtag_reset_i            (~dtp_smc_stap_tap_ctrl.trst_n),
+    .smc_cpu_jtag_reset_i            (smc_cpu_jtag_reset),
     .smc_cpu_jtag_mfr_id_i           (CFG.JTAG_IDCODE_MFR_ID),
     .smc_cpu_jtag_part_number_i      (CFG.JTAG_IDCODE_PART_NUM),
     .smc_cpu_jtag_version_i          (CFG.JTAG_IDCODE_SI_REV),
@@ -832,6 +839,7 @@ module smu #(
     .smc_stap_tap_ctrl_o              (dtp_smc_stap_tap_ctrl),
     .smc_stap_tdi_o                   (dtp_smc_stap_tdo),
     .smc_stap_tdo_i                   (smc_stap_tdo_to_dtp),
+    .smc_cpu_jtag_reset_o             (smc_cpu_jtag_reset),
     .smc_jtag_reset_ctrl_o            (jtag_smc_reset_ctrl),
     .smc_boot_stall_jtag_ovrd_o       (boot_stall_jtag_ovrd),
     .smc_boot_stall_jtag_val_o        (boot_stall_jtag_val),
@@ -846,7 +854,7 @@ module smu #(
     .smc_lc_sigint_err_i              (smc_ras_o.lc_sigint_err),
     .ext_boot_seq_done_qual_i         (ext_boot_seq_done_qual),
     .sep_mailbox_interrupts_o         (sep_mailbox_interrupts),
-    .sep_wdt_timer_rst_req_o          (sep_wdt_timer_rst_req),
+    .sep_wdt_reset_no                 (sep_wdt_reset_n),
     .sep_security_disable_o           (sep_security_disable),
     .sep_ext_debug_bus_o              (sep_ext_debug_bus),
     .sep_spi_enable_o                 (sep_spi_enable),

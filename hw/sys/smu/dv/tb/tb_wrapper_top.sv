@@ -179,7 +179,7 @@ module smu_wrapper_uvm_top
   assign dtp_smc_dbg_ar_valid_o = u_dut.u_smu.dtp_axi_smc_dbg_req.ar_valid;
   assign dtp_smc_dbg_aw_cache_o = u_dut.u_smu.dtp_axi_smc_dbg_req.aw.cache;
   assign dtp_smc_dbg_ar_cache_o = u_dut.u_smu.dtp_axi_smc_dbg_req.ar.cache;
-  assign smc_lc_state_in_o    = 8'(u_dut.u_smu.u_sep_dtp_wrap.gen_sep.sep_lc_state);
+  assign smc_lc_state_in_o    = 8'(u_dut.u_smu.u_sep_dtp_wrap.sep_lc_state);
 
   always_ff @(posedge clk_smu or negedge rst_cold_ni) begin
     if (!rst_cold_ni) begin
@@ -296,10 +296,10 @@ module smu_wrapper_uvm_top
       8'h01 << ({1'b0, lc_sigint_inject_i[2:1]} + (lc_sigint_inject_i[3] ? 3'd0 : 3'd4));
   always @(posedge clk_smu) begin
     if (lc_sigint_inject_armed && lc_sigint_inject_i[0] === 1'b1) begin
-      force u_dut.u_smu.u_sep_dtp_wrap.gen_sep.sep_lc_state = lc_state_pre_inject ^ lc_sigint_inject_flip;
+      force u_dut.u_smu.u_sep_dtp_wrap.sep_lc_state = lc_state_pre_inject ^ lc_sigint_inject_flip;
     end else begin
-      lc_state_pre_inject <= u_dut.u_smu.u_sep_dtp_wrap.gen_sep.sep_lc_state;
-      release u_dut.u_smu.u_sep_dtp_wrap.gen_sep.sep_lc_state;
+      lc_state_pre_inject <= u_dut.u_smu.u_sep_dtp_wrap.sep_lc_state;
+      release u_dut.u_smu.u_sep_dtp_wrap.sep_lc_state;
     end
   end
 
@@ -1371,10 +1371,10 @@ module smu_wrapper_uvm_top
       smc_xbar_in_ar_count_o <= '0;
       smc_xbar_in_aw_count_o <= '0;
     end else begin
-      if (u_dut.u_smu.u_sep_dtp_wrap.gen_sep.xbar_to_smc_req.ar_valid && u_dut.u_smu.u_sep_dtp_wrap.gen_sep.xbar_to_smc_resp.ar_ready) begin
+      if (u_dut.u_smu.u_sep_dtp_wrap.xbar_to_smc_req.ar_valid && u_dut.u_smu.u_sep_dtp_wrap.xbar_to_smc_resp.ar_ready) begin
         smc_xbar_in_ar_count_o <= smc_xbar_in_ar_count_o + 32'd1;
       end
-      if (u_dut.u_smu.u_sep_dtp_wrap.gen_sep.xbar_to_smc_req.aw_valid && u_dut.u_smu.u_sep_dtp_wrap.gen_sep.xbar_to_smc_resp.aw_ready) begin
+      if (u_dut.u_smu.u_sep_dtp_wrap.xbar_to_smc_req.aw_valid && u_dut.u_smu.u_sep_dtp_wrap.xbar_to_smc_resp.aw_ready) begin
         smc_xbar_in_aw_count_o <= smc_xbar_in_aw_count_o + 32'd1;
       end
       if (u_dut.u_smu.u_sep_dtp_wrap.gen_sep.sep_out_xbar_req.aw_valid &&
@@ -1393,14 +1393,14 @@ module smu_wrapper_uvm_top
                 u_dut.u_smu.u_sep_dtp_wrap.gen_sep.smc_out_xbar_resp.ar_ready) begin
         smc_smn_out_ar_count_o <= smc_smn_out_ar_count_o + 32'd1;
       end
-      if (u_dut.u_smu.u_sep_dtp_wrap.gen_sep.xbar_to_sep_req.aw_valid && u_dut.u_smu.u_sep_dtp_wrap.gen_sep.xbar_to_sep_resp.aw_ready) begin
+      if (u_dut.u_smu.u_sep_dtp_wrap.xbar_to_sep_req.aw_valid && u_dut.u_smu.u_sep_dtp_wrap.xbar_to_sep_resp.aw_ready) begin
         sep_xbar_in_aw_count_o <= sep_xbar_in_aw_count_o + 32'd1;
-        sep_xbar_in_aw_user_o  <= 12'(u_dut.u_smu.u_sep_dtp_wrap.gen_sep.xbar_to_sep_req.aw.user);
-        sep_xbar_in_aw_addr_o  <= 56'(u_dut.u_smu.u_sep_dtp_wrap.gen_sep.xbar_to_sep_req.aw.addr);
+        sep_xbar_in_aw_user_o  <= 12'(u_dut.u_smu.u_sep_dtp_wrap.xbar_to_sep_req.aw.user);
+        sep_xbar_in_aw_addr_o  <= 56'(u_dut.u_smu.u_sep_dtp_wrap.xbar_to_sep_req.aw.addr);
       end
-      if (u_dut.u_smu.u_sep_dtp_wrap.gen_sep.xbar_to_sep_req.ar_valid && u_dut.u_smu.u_sep_dtp_wrap.gen_sep.xbar_to_sep_resp.ar_ready) begin
+      if (u_dut.u_smu.u_sep_dtp_wrap.xbar_to_sep_req.ar_valid && u_dut.u_smu.u_sep_dtp_wrap.xbar_to_sep_resp.ar_ready) begin
         sep_xbar_in_ar_count_o <= sep_xbar_in_ar_count_o + 32'd1;
-        sep_xbar_in_ar_addr_o  <= 56'(u_dut.u_smu.u_sep_dtp_wrap.gen_sep.xbar_to_sep_req.ar.addr);
+        sep_xbar_in_ar_addr_o  <= 56'(u_dut.u_smu.u_sep_dtp_wrap.xbar_to_sep_req.ar.addr);
       end
     end
   end
@@ -2256,17 +2256,17 @@ module smu_wrapper_uvm_top
   logic xbar_sep_out_arvalid_w, xbar_sep_out_arready_w;
   logic [55:0] xbar_sep_out_awaddr_w, xbar_sep_out_araddr_w;
 
-  assign alias_awvalid_w = u_dut.u_smu.u_sep_dtp_wrap.gen_sep.sep_ext_to_smc_axi_req.aw_valid;
-  assign alias_awready_w = u_dut.u_smu.u_sep_dtp_wrap.gen_sep.sep_ext_to_smc_axi_resp.aw_ready;
-  assign alias_awaddr_w = 56'(u_dut.u_smu.u_sep_dtp_wrap.gen_sep.sep_ext_to_smc_axi_req.aw.addr);
-  assign alias_arvalid_w = u_dut.u_smu.u_sep_dtp_wrap.gen_sep.sep_ext_to_smc_axi_req.ar_valid;
-  assign alias_arready_w = u_dut.u_smu.u_sep_dtp_wrap.gen_sep.sep_ext_to_smc_axi_resp.ar_ready;
-  assign alias_araddr_w = 56'(u_dut.u_smu.u_sep_dtp_wrap.gen_sep.sep_ext_to_smc_axi_req.ar.addr);
-  assign alias_bvalid_w = u_dut.u_smu.u_sep_dtp_wrap.gen_sep.sep_ext_to_smc_axi_resp.b_valid;
-  assign alias_bready_w = u_dut.u_smu.u_sep_dtp_wrap.gen_sep.sep_ext_to_smc_axi_req.b_ready;
-  assign alias_rvalid_w = u_dut.u_smu.u_sep_dtp_wrap.gen_sep.sep_ext_to_smc_axi_resp.r_valid;
-  assign alias_rready_w = u_dut.u_smu.u_sep_dtp_wrap.gen_sep.sep_ext_to_smc_axi_req.r_ready;
-  assign alias_rlast_w = u_dut.u_smu.u_sep_dtp_wrap.gen_sep.sep_ext_to_smc_axi_resp.r.last;
+  assign alias_awvalid_w = u_dut.u_smu.u_sep_dtp_wrap.sep_ext_to_smc_axi_req.aw_valid;
+  assign alias_awready_w = u_dut.u_smu.u_sep_dtp_wrap.sep_ext_to_smc_axi_resp.aw_ready;
+  assign alias_awaddr_w = 56'(u_dut.u_smu.u_sep_dtp_wrap.sep_ext_to_smc_axi_req.aw.addr);
+  assign alias_arvalid_w = u_dut.u_smu.u_sep_dtp_wrap.sep_ext_to_smc_axi_req.ar_valid;
+  assign alias_arready_w = u_dut.u_smu.u_sep_dtp_wrap.sep_ext_to_smc_axi_resp.ar_ready;
+  assign alias_araddr_w = 56'(u_dut.u_smu.u_sep_dtp_wrap.sep_ext_to_smc_axi_req.ar.addr);
+  assign alias_bvalid_w = u_dut.u_smu.u_sep_dtp_wrap.sep_ext_to_smc_axi_resp.b_valid;
+  assign alias_bready_w = u_dut.u_smu.u_sep_dtp_wrap.sep_ext_to_smc_axi_req.b_ready;
+  assign alias_rvalid_w = u_dut.u_smu.u_sep_dtp_wrap.sep_ext_to_smc_axi_resp.r_valid;
+  assign alias_rready_w = u_dut.u_smu.u_sep_dtp_wrap.sep_ext_to_smc_axi_req.r_ready;
+  assign alias_rlast_w = u_dut.u_smu.u_sep_dtp_wrap.sep_ext_to_smc_axi_resp.r.last;
   assign xbar_sep_out_awvalid_w = u_dut.u_smu.u_sep_dtp_wrap.gen_sep.sep_out_xbar_req.aw_valid;
   assign xbar_sep_out_awready_w = u_dut.u_smu.u_sep_dtp_wrap.gen_sep.sep_out_xbar_resp.aw_ready;
   assign xbar_sep_out_awaddr_w = 56'(u_dut.u_smu.u_sep_dtp_wrap.gen_sep.sep_out_xbar_req.aw.addr);
@@ -2931,8 +2931,8 @@ module smu_wrapper_uvm_top
     .ID_WIDTH   (6)
   ) u_sep_to_smc_axi_sva (            // SEP dedicated SMC port, outside the crossbar
     .en_i (`SMU_AXI_SVA_ON),
-    `SMU_AXI_SVA_PORTS(u_dut.u_smu.u_sep_dtp_wrap.gen_sep.sep_ext_to_smc_axi_req,
-                       u_dut.u_smu.u_sep_dtp_wrap.gen_sep.sep_ext_to_smc_axi_resp)
+    `SMU_AXI_SVA_PORTS(u_dut.u_smu.u_sep_dtp_wrap.sep_ext_to_smc_axi_req,
+                       u_dut.u_smu.u_sep_dtp_wrap.sep_ext_to_smc_axi_resp)
   );
 
   ocah_axi_sva #(
@@ -2975,8 +2975,8 @@ module smu_wrapper_uvm_top
     if (`SMU_AXI_SVA_ON && `SMU_AXI_HS(`SMU_AXI_XBAR.ext_out_req_o,
                                        `SMU_AXI_XBAR.ext_out_resp_i))
       axi_hs_xbar_ext_out <= axi_hs_xbar_ext_out + 1;
-    if (`SMU_AXI_SVA_ON && `SMU_AXI_HS(u_dut.u_smu.u_sep_dtp_wrap.gen_sep.sep_ext_to_smc_axi_req,
-                                       u_dut.u_smu.u_sep_dtp_wrap.gen_sep.sep_ext_to_smc_axi_resp))
+    if (`SMU_AXI_SVA_ON && `SMU_AXI_HS(u_dut.u_smu.u_sep_dtp_wrap.sep_ext_to_smc_axi_req,
+                                       u_dut.u_smu.u_sep_dtp_wrap.sep_ext_to_smc_axi_resp))
       axi_hs_sep_to_smc <= axi_hs_sep_to_smc + 1;
     if (`SMU_AXI_SVA_ON && `SMU_AXI_HS(u_dut.u_smu.dtp_axi_smc_dbg_req,
                                        u_dut.u_smu.dtp_axi_smc_dbg_resp))
@@ -2999,7 +2999,7 @@ module smu_wrapper_uvm_top
   `SMU_AXI_STALL(xbar_ext_out, `SMU_AXI_SVA_ON,
                 `SMU_AXI_XBAR.ext_out_req_o, `SMU_AXI_XBAR.ext_out_resp_i)
   `SMU_AXI_STALL(sep_to_smc, `SMU_AXI_SVA_ON,
-                u_dut.u_smu.u_sep_dtp_wrap.gen_sep.sep_ext_to_smc_axi_req, u_dut.u_smu.u_sep_dtp_wrap.gen_sep.sep_ext_to_smc_axi_resp)
+                u_dut.u_smu.u_sep_dtp_wrap.sep_ext_to_smc_axi_req, u_dut.u_smu.u_sep_dtp_wrap.sep_ext_to_smc_axi_resp)
   `SMU_AXI_STALL(dtp_dbg, `SMU_AXI_SVA_ON,
                 u_dut.u_smu.dtp_axi_smc_dbg_req, u_dut.u_smu.dtp_axi_smc_dbg_resp)
 `ifndef VERILATOR
@@ -3107,9 +3107,9 @@ module smu_wrapper_uvm_top
     .ID_WIDTH          (6),
     .MASTER_SYNC_RESET (1'b1)
   ) u_sep_to_smc_sep_rst_axi_sva (    // SEP dedicated SMC port, on sep_reset_n
-    .en_i (`SMU_AXI_SEP_RST_ON(u_dut.u_smu.u_sep_dtp_wrap.gen_sep.sep_ext_to_smc_axi_req)),
-    `SMU_AXI_SVA_RST_PORTS(u_dut.u_smu.u_sep_dtp_wrap.gen_sep.sep_ext_to_smc_axi_req,
-                           u_dut.u_smu.u_sep_dtp_wrap.gen_sep.sep_ext_to_smc_axi_resp, sep_reset_n)
+    .en_i (`SMU_AXI_SEP_RST_ON(u_dut.u_smu.u_sep_dtp_wrap.sep_ext_to_smc_axi_req)),
+    `SMU_AXI_SVA_RST_PORTS(u_dut.u_smu.u_sep_dtp_wrap.sep_ext_to_smc_axi_req,
+                           u_dut.u_smu.u_sep_dtp_wrap.sep_ext_to_smc_axi_resp, sep_reset_n)
   );
 
   ocah_axi_sva #(
@@ -3120,8 +3120,8 @@ module smu_wrapper_uvm_top
     .ID_WIDTH        (6)
   ) u_iwc_sep_axi_sva (               // ID-width converter output toward the SEP
     .en_i (`SMU_AXI_SVA_ON),
-    `SMU_AXI_SVA_INJ_PORTS(u_dut.u_smu.u_sep_dtp_wrap.gen_sep.sep_smn_inbound_axi_req,
-                           u_dut.u_smu.u_sep_dtp_wrap.gen_sep.sep_smn_inbound_axi_resp)
+    `SMU_AXI_SVA_INJ_PORTS(u_dut.u_smu.u_sep_dtp_wrap.sep_smn_inbound_axi_req,
+                           u_dut.u_smu.u_sep_dtp_wrap.sep_smn_inbound_axi_resp)
   );
 
   ocah_axi_sva #(
@@ -3270,8 +3270,8 @@ module smu_wrapper_uvm_top
     .aclk    (clk_smu_i),
     .aresetn (rst_primary_smc_clk_n_o),
     .en_i    (`SMU_AXI_SVA_ON),
-    `SMU_AXI_DATA_PORTS(u_dut.u_smu.u_sep_dtp_wrap.gen_sep.sep_ext_to_smc_axi_req,
-                        u_dut.u_smu.u_sep_dtp_wrap.gen_sep.sep_ext_to_smc_axi_resp)
+    `SMU_AXI_DATA_PORTS(u_dut.u_smu.u_sep_dtp_wrap.sep_ext_to_smc_axi_req,
+                        u_dut.u_smu.u_sep_dtp_wrap.sep_ext_to_smc_axi_resp)
   );
 
   smu_axi_data_known_sva #(
@@ -3300,9 +3300,9 @@ module smu_wrapper_uvm_top
   ) u_sep_to_smc_sep_rst_data_sva (
     .aclk    (clk_smu_i),
     .aresetn (sep_reset_n),
-    .en_i    (`SMU_AXI_SEP_RST_ON(u_dut.u_smu.u_sep_dtp_wrap.gen_sep.sep_ext_to_smc_axi_req)),
-    `SMU_AXI_DATA_PORTS(u_dut.u_smu.u_sep_dtp_wrap.gen_sep.sep_ext_to_smc_axi_req,
-                        u_dut.u_smu.u_sep_dtp_wrap.gen_sep.sep_ext_to_smc_axi_resp)
+    .en_i    (`SMU_AXI_SEP_RST_ON(u_dut.u_smu.u_sep_dtp_wrap.sep_ext_to_smc_axi_req)),
+    `SMU_AXI_DATA_PORTS(u_dut.u_smu.u_sep_dtp_wrap.sep_ext_to_smc_axi_req,
+                        u_dut.u_smu.u_sep_dtp_wrap.sep_ext_to_smc_axi_resp)
   );
 
   smu_axi_data_known_sva #(
@@ -3312,8 +3312,8 @@ module smu_wrapper_uvm_top
     .aclk    (clk_smu_i),
     .aresetn (rst_primary_smc_clk_n_o),
     .en_i    (`SMU_AXI_SVA_ON),
-    `SMU_AXI_DATA_PORTS(u_dut.u_smu.u_sep_dtp_wrap.gen_sep.sep_smn_inbound_axi_req,
-                        u_dut.u_smu.u_sep_dtp_wrap.gen_sep.sep_smn_inbound_axi_resp)
+    `SMU_AXI_DATA_PORTS(u_dut.u_smu.u_sep_dtp_wrap.sep_smn_inbound_axi_req,
+                        u_dut.u_smu.u_sep_dtp_wrap.sep_smn_inbound_axi_resp)
   );
 
   smu_axi_data_known_sva #(
@@ -3409,12 +3409,12 @@ module smu_wrapper_uvm_top
     if (`SMU_AXI_SEP_RST_ON(`SMU_AXI_XBAR.sep_in_req_o)
         && `SMU_AXI_HS(`SMU_AXI_XBAR.sep_in_req_o, `SMU_AXI_XBAR.sep_in_resp_i))
       axi_hs_xbar_sep_in_sep_rst <= axi_hs_xbar_sep_in_sep_rst + 1;
-    if (`SMU_AXI_SEP_RST_ON(u_dut.u_smu.u_sep_dtp_wrap.gen_sep.sep_ext_to_smc_axi_req)
-        && `SMU_AXI_HS(u_dut.u_smu.u_sep_dtp_wrap.gen_sep.sep_ext_to_smc_axi_req,
-                       u_dut.u_smu.u_sep_dtp_wrap.gen_sep.sep_ext_to_smc_axi_resp))
+    if (`SMU_AXI_SEP_RST_ON(u_dut.u_smu.u_sep_dtp_wrap.sep_ext_to_smc_axi_req)
+        && `SMU_AXI_HS(u_dut.u_smu.u_sep_dtp_wrap.sep_ext_to_smc_axi_req,
+                       u_dut.u_smu.u_sep_dtp_wrap.sep_ext_to_smc_axi_resp))
       axi_hs_sep_to_smc_sep_rst <= axi_hs_sep_to_smc_sep_rst + 1;
-    if (`SMU_AXI_SVA_ON && `SMU_AXI_HS(u_dut.u_smu.u_sep_dtp_wrap.gen_sep.sep_smn_inbound_axi_req,
-                                       u_dut.u_smu.u_sep_dtp_wrap.gen_sep.sep_smn_inbound_axi_resp))
+    if (`SMU_AXI_SVA_ON && `SMU_AXI_HS(u_dut.u_smu.u_sep_dtp_wrap.sep_smn_inbound_axi_req,
+                                       u_dut.u_smu.u_sep_dtp_wrap.sep_smn_inbound_axi_resp))
       axi_hs_iwc_sep <= axi_hs_iwc_sep + 1;
     if (`SMU_AXI_SVA_ON && `SMU_AXI_HS(u_dut.u_smu.smc_sys_axi_in_req,
                                        u_dut.u_smu.smc_sys_axi_in_resp))
@@ -3434,10 +3434,10 @@ module smu_wrapper_uvm_top
   end
   `SMU_AXI_STALL(xbar_sep_in_sep_rst, `SMU_AXI_SEP_RST_ON(`SMU_AXI_XBAR.sep_in_req_o),
                 `SMU_AXI_XBAR.sep_in_req_o, `SMU_AXI_XBAR.sep_in_resp_i)
-  `SMU_AXI_STALL(sep_to_smc_sep_rst, `SMU_AXI_SEP_RST_ON(u_dut.u_smu.u_sep_dtp_wrap.gen_sep.sep_ext_to_smc_axi_req),
-                u_dut.u_smu.u_sep_dtp_wrap.gen_sep.sep_ext_to_smc_axi_req, u_dut.u_smu.u_sep_dtp_wrap.gen_sep.sep_ext_to_smc_axi_resp)
+  `SMU_AXI_STALL(sep_to_smc_sep_rst, `SMU_AXI_SEP_RST_ON(u_dut.u_smu.u_sep_dtp_wrap.sep_ext_to_smc_axi_req),
+                u_dut.u_smu.u_sep_dtp_wrap.sep_ext_to_smc_axi_req, u_dut.u_smu.u_sep_dtp_wrap.sep_ext_to_smc_axi_resp)
   `SMU_AXI_STALL(iwc_sep, `SMU_AXI_SVA_ON,
-                u_dut.u_smu.u_sep_dtp_wrap.gen_sep.sep_smn_inbound_axi_req, u_dut.u_smu.u_sep_dtp_wrap.gen_sep.sep_smn_inbound_axi_resp)
+                u_dut.u_smu.u_sep_dtp_wrap.sep_smn_inbound_axi_req, u_dut.u_smu.u_sep_dtp_wrap.sep_smn_inbound_axi_resp)
   `SMU_AXI_STALL(iwc_smc, `SMU_AXI_SVA_ON,
                 u_dut.u_smu.smc_sys_axi_in_req, u_dut.u_smu.smc_sys_axi_in_resp)
   `SMU_AXI_STALL(incut, `SMU_AXI_SVA_ON,

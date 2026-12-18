@@ -41,7 +41,7 @@ if { [info procs apply_modprefix] eq "" } {
 # =====================================================================================================================
 
 waive_violation -add {SMU_SETUP_RESET_ASSERT_MISSING_sep_wdt_loop} \
-    -comment {PRIMARY and the SEP watchdog timer resets (SEP_WDT_RESET_N and its WDT-clock sync RST_WDT_AON_CLK_N) reset the SEP watchdog request flop, whose output smu.sv inverts into rst_ext_wdt_ni. Asserting them clears that request, so they reach the reset pin of the SMC watchdog stretcher and synchronizer (wdt_reset_n) with the deasserted value by design: a watchdog request is cleared by the reset it causes, and the stretcher is reset only by the requests.} \
+    -comment {PRIMARY and the SEP watchdog timer resets (SEP_WDT_RESET_N and its WDT-clock sync RST_WDT_AON_CLK_N) reset the SEP watchdog request flop, whose output sep_dtp_wrap inverts into rst_ext_wdt_ni. Asserting them clears that request, so they reach the reset pin of the SMC watchdog stretcher and synchronizer (wdt_reset_n) with the deasserted value by design: a watchdog request is cleared by the reset it causes, and the stretcher is reset only by the requests.} \
     -filter [apply_modprefix [apply_prefix {((ReasonInfoList:ReasonInfo:ReasonCode == "WRONG_ASSERT_VALUE") OR (ReasonInfoList:ReasonInfo:ReasonCode == "BLOCKED_ASSERT_VALUE")) AND ((SeqObject =~ "${PREFIX}u_smc/u_smc_peripherals/u_smc_reset_unit/u_smc_reset_sync/u_rst_wdt_smc_sync/*") OR (SeqObject =~ "${PREFIX}u_smc/u_smc_peripherals/u_smc_reset_unit/u_smc_reset_ctrl/u_wdt_reset_stretcher_n0_scan/*")) AND ((ResetInfoList:ResetInfo:ResetName == "PRIMARY_RESET_N") OR (ResetInfoList:ResetInfo:ResetName == "PRIMARY_RESET_N_SMC_CLK") OR (ResetInfoList:ResetInfo:ResetName == "SEP_WDT_RESET_N") OR (ResetInfoList:ResetInfo:ResetName == "RST_WDT_AON_CLK_N"))}]] \
     -app { rdc } -tag { SETUP_RESET_ASSERT_MISSING } -user { nbetik } -timestamp { 16-09-2026 12:50:22 }
 
@@ -64,13 +64,13 @@ waive_violation -add {SMU_RDC_CORRUPT_jtag_dtp_stap_to_smc_dtm} \
     -app { rdc } -tag { RDC_CORRUPT_OBSERVED } -user { nbetik } -timestamp { 16-09-2026 12:50:22 }
 
 waive_violation -add {SMU_RDC_CORRUPT_dtp_dbg_disable_sync_to_smc_dtm} \
-    -comment {The DTP dbg_disable synchronizers are reset to disabled by pwr_on_rst_ni (POWERGOOD_STABLE_N), which the PTAP also ANDs into TRST; the STAPs pass TRST to their hosts and smu.sv inverts the SMC STAP host TRST into JTAG_RESET, so the SMC DTM TAP state machine is asynchronously reset at the same instant and held in Test-Logic-Reset. The other destinations are reset-less 1149.1 IR and DR chain bits, which shift only outside Test-Logic-Reset and are reloaded at Capture before any shift-out.} \
+    -comment {The DTP dbg_disable synchronizers are reset to disabled by pwr_on_rst_ni (POWERGOOD_STABLE_N), which the PTAP also ANDs into TRST; the STAPs pass TRST to their hosts and sep_dtp_wrap inverts the SMC STAP host TRST into JTAG_RESET, so the SMC DTM TAP state machine is asynchronously reset at the same instant and held in Test-Logic-Reset. The other destinations are reset-less 1149.1 IR and DR chain bits, which shift only outside Test-Logic-Reset and are reloaded at Capture before any shift-out.} \
     -filter [apply_modprefix [apply_prefix {(RdcSourceResets:ResetName == "POWERGOOD_STABLE_N") AND (SrcObject =~ "${PREFIX}u_sep_dtp_wrap/u_dtp/gen_jtag.u_jtag_intf_unit/gen_dbg_disable_sync_n0_scan[*].u_dbg_disable_sync_n0_scan/*") AND (DestObject =~ "${PREFIX}u_smc/u_smc_cpu_wrapper/u_smc_cpu/u_digital_top/dtm/*") AND ((RdcDestResets:DestResetInfo:ResetName == "'no-reset'") OR (RdcDestResets:DestResetInfo:ResetName == "JTAG_RESET")) AND (DestClockInfoList:DestClockInfo:ClockName == "JTAG_TCK")}]] \
     -exact_match {RdcSourceResets:ResetName} \
     -app { rdc } -tag { RDC_CORRUPT_OBSERVED } -user { nboettcher } -timestamp { 30-11-2026 15:20:00 }
 
 waive_violation -add {SMU_RDC_CORRUPT_jtag_smc_dtm_to_dtp_stap} \
-    -comment {SMC cluster DTM tdoReg (JTAG_RESET = the STAP host trst_n inverted in smu.sv) into the DTP SMC-STAP SIB scan_data (reset-less, JTAG_TCK): the same chain-wide TRST resets the STAP and its SIB at the same instant, and scan_data is reloaded at Capture-DR before any shift-out (same pattern as ocah_dtp_RDC_CORRUPT_OBSERVED_jtag_stap_scan_data).} \
+    -comment {SMC cluster DTM tdoReg (JTAG_RESET = the STAP host trst_n inverted in sep_dtp_wrap) into the DTP SMC-STAP SIB scan_data (reset-less, JTAG_TCK): the same chain-wide TRST resets the STAP and its SIB at the same instant, and scan_data is reloaded at Capture-DR before any shift-out (same pattern as ocah_dtp_RDC_CORRUPT_OBSERVED_jtag_stap_scan_data).} \
     -filter [apply_modprefix [apply_prefix {(RdcSourceResets:ResetName == "JTAG_RESET") AND (SrcObject =~ "${PREFIX}u_smc/u_smc_cpu_wrapper/u_smc_cpu/u_digital_top/dtm/*") AND (DestObject =~ "${PREFIX}u_sep_dtp_wrap/u_dtp/gen_jtag.u_jtag_intf_unit/gen_stap_smc_dbg.u_stap_smc_dbg/*") AND ((RdcDestResets:DestResetInfo:ResetName == "'no-reset'") OR (RdcDestResets:DestResetInfo:ResetName == "trst_n_combined") OR (RdcDestResets:DestResetInfo:ResetName == "stap_smc_dbg_rst")) AND (DestClockInfoList:DestClockInfo:ClockName == "JTAG_TCK")}]] \
     -app { rdc } -tag { RDC_CORRUPT_OBSERVED } -user { nbetik } -timestamp { 16-09-2026 12:50:22 }
 
@@ -97,7 +97,7 @@ waive_violation -add {SMU_SETUP_CLOCK_UNUSED_JTAG_OUTPUT_TCK} \
 
 # Reset-tree edges that cross a block boundary, so neither block's RESET_OVERLAP class waiver owns them.
 waive_violation -add {SMU_SETUP_RESET_OVERLAP_CROSS_BLOCK_TREE} \
-    -comment {DTP trst_n_combined is passed through the PTAP TAP controller and the SMC STAP to smc_cpu_jtag_reset_i, where smu.sv inverts it into the active-high JTAG_RESET. One declared reset reaching the root of another is the reset tree by construction.} \
+    -comment {DTP trst_n_combined is passed through the PTAP TAP controller and the SMC STAP to smc_cpu_jtag_reset_i, where sep_dtp_wrap inverts it into the active-high JTAG_RESET. One declared reset reaching the root of another is the reset tree by construction.} \
     -filter [apply_modprefix [apply_prefix {(SrcRstInfo:ResetName == "trst_n_combined") AND (DesRstInfo:ResetName == "JTAG_RESET")}]] \
     -app { rdc } -tag { SETUP_RESET_OVERLAP } -user { nbetik } -timestamp { 17-09-2026 00:00:00 }
 
