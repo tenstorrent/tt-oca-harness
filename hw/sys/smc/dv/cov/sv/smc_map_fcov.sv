@@ -739,10 +739,10 @@ module smc_map_fcov (
   // crossbar gives its input 0, `coupler_from_debug_sb`, the single source id
   // 5'h10 (`{muxState_0, 4'h0}` in TLXbar_fbus_i2_o1). The cores' own
   // accesses do not cross the front bus, and the AXI slave port's ids are
-  // 0..15. The cluster maps the units at the same
-  // addresses as the SMC map (the cluster DTS: PLIC at 0xC400_0000, CLINT at
-  // 0xC800_0000, bus-error units at 0xC801_0000 + N * 0x1000), so the
-  // windows stay offsets from the local alias.
+  // 0..15. The cluster maps the units at the same addresses as the SMC map
+  // (the cluster DTS: PLIC at 0xC400_0000, CLINT at 0xC800_0000, bus-error
+  // units at 0xC801_0000 + N * 0x1000), so the windows stay offsets from the
+  // local alias.
   //
   // TileLink allows one transaction in flight per source id, so the request
   // latched on A is the one its D completes. A completion counts when D
@@ -825,7 +825,8 @@ module smc_map_fcov (
   wire plic_en_disabled_e = plic_en_win_wr && (dm_wr_lane_mask == 4'hF)
       && (dm_wr_lane == 32'h0000_0000);
   // The read-back point needs the read to be of the word the last zero write
-  // went to. Any other write to that word in between drops the latch.
+  // went to. Any other error-free Debug Module write that starts in that word
+  // in between drops the latch.
   logic plic_zero_wr_valid_q;
   logic [55:2] plic_zero_wr_word_q;
   wire plic_other_wr_same_word = dm_wr_okay && (dm_addr_q[55:2] == plic_zero_wr_word_q);
