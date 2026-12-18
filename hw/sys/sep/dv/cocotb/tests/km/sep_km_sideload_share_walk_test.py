@@ -883,20 +883,27 @@ class sep_km_sideload_share_walk_test(sep_base_test):
         sw = self.walk.hmac_sw[r]
         digest = await self.hmac.run_keyed_mac(list(self.walk.hmac_msg))
         golden_sw = hmac_sha256_words(sw, self.walk.hmac_msg, key_word_rev=False, key_be=True)
-        golden_k = hmac_sha256_words(self.walk.keys[r][KM_DEST_HMAC], self.walk.hmac_msg)
-        assert golden_sw != golden_k, "test construction error: SW key golden == delivered golden"
+        # Round 1 delivers K2 to HMAC after the round key (CHK-REFUSE-KEEP), so
+        # K2 is the last delivered key there.
+        golden_round = hmac_sha256_words(self.walk.keys[r][KM_DEST_HMAC], self.walk.hmac_msg)
+        golden_k = hmac_sha256_words(self.refuse_k2, self.walk.hmac_msg) if r == 0 else golden_round
+        assert golden_sw not in (golden_k, golden_round), (
+            "test construction error: SW key golden == a delivered-key golden"
+        )
         assert digest == golden_sw, (
             f"CHK-HMAC-CLR-{tag} FAIL: after the shred the digest is not HMAC-SHA256 of the "
             f"software key, so KEY_VALID did not clear: digest={[hex(w) for w in digest]} "
             f"sw_golden={[hex(w) for w in golden_sw]}"
-            + (" (equals the delivered-key golden)" if digest == golden_k else "")
+            + (" (equals the last delivered-key golden)" if digest == golden_k else "")
+            + (" (equals the round-key golden)" if digest == golden_round else "")
         )
         self.logger.info(
             "CHK-HMAC-CLR-%d PASS: digest == HMAC-SHA256(SW key, msg) golden d[0]=0x%08x; "
-            "delivered-key golden d[0]=0x%08x",
+            "last delivered-key golden d[0]=0x%08x; round-key golden d[0]=0x%08x",
             tag,
             digest[0],
             golden_k[0],
+            golden_round[0],
         )
 
         # OTBN: reading a share whose key is not valid sets KEY_INVALID.
@@ -1269,6 +1276,7 @@ class sep_km_sideload_share_walk_test(sep_base_test):
             while w in (0, k1[KM_DEST_AES][i], k1[KM_DEST_HMAC][i]):
                 w = rng.getrandbits(32)
             k2.append(w)
+        self.refuse_k2 = k2
         pt, msg = self.walk.aes_pt, self.walk.hmac_msg
         aes_k1 = aes256_ecb_encrypt_words(k1[KM_DEST_AES], pt)
         aes_k2 = aes256_ecb_encrypt_words(k2, pt)

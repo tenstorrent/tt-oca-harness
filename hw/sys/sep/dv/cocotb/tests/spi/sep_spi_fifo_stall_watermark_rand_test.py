@@ -60,7 +60,8 @@ Checkers:
                    258 words and the segment ends. Control: sck toggles before
                    RXFULL.
   CHK-SPI-WM       TXWM reads 0 at TX_WATERMARK 0 and 1 at the TX depth plus 1,
-                   at each occupancy up to the full FIFO. RXWM equals
+                   at each graded occupancy q (0, 1, Wt-1, Wt and the TX
+                   depth). RXWM equals
                    (RXQD >= RX_WATERMARK) one below and one above RX_WATERMARK
                    0, 1 and a drawn mid value, and reads 0 when a drain takes
                    RXQD to RX_WATERMARK minus 1. Control: TX_WATERMARK 1 with
@@ -171,7 +172,7 @@ Checkers:
                    buffers for the sck, csb, and sd lines."
                    (spi_host.hjson:222). Control: one pad sample before the
                    first CONTROL write that sets OUTPUT_EN reads cs_oe =
-                   sck_oe = 0 (``doc/integrator/src/smu-sep.adoc:381-382``:
+                   sck_oe = 0 (``doc/integrator/src/smu-sep.adoc:427-428``:
                    the host "drives no pad until software sets its
                    ``CONTROL.OUTPUT_EN``"), else CTRL-MISSING. One clean
                    frame (Tx then Rx, CSAAT) at the same width follows and is

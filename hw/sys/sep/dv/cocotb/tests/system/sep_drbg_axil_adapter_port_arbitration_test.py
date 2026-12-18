@@ -213,6 +213,10 @@ class sep_drbg_axil_adapter_port_arbitration_test(sep_base_test):
         # cells below are only evidence once this passes.
         ctl = await veh.run_control()
         for half, obs in ctl.items():
+            assert not obs["x_cycles"], (
+                f"CHK-PORT-CONTROL FAIL: the lone {half} saw X or Z on the adapter port "
+                f"channel probe ({veh.summary(obs)}), so its handshakes are not known"
+            )
             assert obs["retired"], (
                 f"CHK-PORT-CONTROL FAIL: the lone {half} did not retire at the "
                 f"adapter port ({veh.summary(obs)}); with no channel overlap "
@@ -257,9 +261,10 @@ class sep_drbg_axil_adapter_port_arbitration_test(sep_base_test):
             obs = await veh.run_order(order, aw_off, w_off, ar_off)
             summary = veh.summary(obs)
 
-            if obs["presented"] != order:
+            if obs["presented"] != order or obs["x_cycles"]:
                 stim_fails.append(
-                    f"[{order}] port presented {obs['presented']} for offsets "
+                    f"[{order}] port presented {obs['presented']} with "
+                    f"{obs['x_cycles']} X/Z cycles for offsets "
                     f"aw+{aw_off} w+{w_off} ar+{ar_off}; {summary}"
                 )
                 self.logger.error("CHK-PORT-STIM FAIL: %s", stim_fails[-1])

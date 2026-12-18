@@ -60,7 +60,7 @@ CHK-TRNG-UNOWNED covers the TRNG window, which SEP forwards whole to an
 adopter endpoint. The reference integration connects no external TRNG, so no
 offset owns a register and every access must be refused: never OKAY, never
 the value of a neighbouring ESRC register, and no ESRC register moved.
-``hw/sys/sep/doc/memory_map.adoc:89-91`` states the code for that case: the
+``hw/sys/sep/doc/memory_map.adoc:91-93`` states the code for that case: the
 window ends in a DECERR slave, so a single-beat read or write answers DECERR,
 refuses the access and never aliases onto a live register. Each TRNG probe is
 graded against that code, and each TRNG read against the read word
@@ -70,7 +70,7 @@ answers DECERR, 0xBADCAB1E / DECERR") states code and word, and the
 ``OCAH_SEP_DECERR`` define of the same file states the same DECERR response.
 The leaf reads code and word from that note through the
 generated ``regs/gen/py/sep_memory_map.py`` and checks that the code agrees with
-``memory_map.adoc:89-91``.
+``memory_map.adoc:91-93``.
 
 CTRL-TRNG-ALIAS-ARMED (bench control, after the snapshot): a directed TRNG
 write anchor sits at the offset of the ESRC read-write register
@@ -182,13 +182,18 @@ snapshot value then goes back.
 
 CHK-CI-NARROW-DEAD: byte (offsets 1 and 3) and halfword (offset 2) reads and
 writes past the extent of AES, ABR, CSRNG, EDN, ESRC, the KM mailbox and the
-lifecycle block (in CSRNG and EDN, in the miss page) answer the memory-map code
-of the word, a read the bytes of the stated read word at its offset, and no
-live register moves. CHK-CI-NARROW-TRNG: the same shapes in the TRNG window
-answer DECERR and the bytes of ``0xBADCAB1E`` (``memory_map.adoc:89-91``: a
-single-beat access with no TRNG fitted). CTRL-CI-NARROW-ISSUE: each of these
-requests shows its byte or halfword AxSIZE on the AW or AR handshake of the
-m_axi pins.
+lifecycle block (in CSRNG and EDN, in the miss page) are refused (a code other
+than OKAY) and no live register moves. Where the memory map gives the word
+SLVERR, the access answers SLVERR: a generated register block answers SLVERR
+to an access past its last register (``hw/sys/sep/doc/memory_map.adoc:83-84``).
+CHK-CI-NARROW-TRNG: the same shapes in the TRNG window answer DECERR
+(``memory_map.adoc:91-93``: single-beat reads and writes with no TRNG fitted).
+The map cells state the answer to a 32-bit access only
+(``doc/trm/src/memory_map.adoc:72-73``), so the code of a narrow access to a
+DECERR word and the read lanes of every narrow access are logged on
+OBS-CI-NARROW-DEAD / OBS-CI-NARROW-TRNG with that open spec question.
+CTRL-CI-NARROW-ISSUE: each of these requests shows its byte or halfword AxSIZE
+on the AW or AR handshake of the m_axi pins.
 
 OBS-CI-NARROW-LIVE: byte and halfword reads of a live register of every crypto
 leg (OTBN, AES, HMAC, KMAC, CSRNG, EDN, ESRC, KM mailbox, lifecycle, ABR) and a
@@ -196,12 +201,19 @@ read of the HMAC message FIFO window. No specification states the answer to a
 sub-word access to a crypto register, so code and data are logged.
 CHK-CI-COMPLETE: every one of them completes.
 
-CTRL-CI-WSTRB / CHK-CI-WSTRB: with every read-write bit of the CSRNG and EDN
-``INTR_ENABLE`` set (CTRL), a byte write to lanes 1, 2 and 3 and a halfword
-write to lanes 2-3, each with all data bits set, leaves the read-write bits of
-the unstrobed lanes set (``hw/sys/sep/doc/fabric.adoc:24-26``: write strobes
-reach the register). OBS-CI-WSTRB logs the strobed lanes and the write code.
-The register then gets its snapshot value back.
+CTRL-CI-WSTRB / CHK-CI-WSTRB-FULL / CHK-CI-WSTRB: both ports sit behind the DRBG
+lane adapter, which forwards a write only with WSTRB ``0x0F`` or ``0xF0`` and
+answers any other access with SLVERR and no downstream request
+(``hw/ip/drbg/doc/architecture.adoc:74-87``). Before each write every
+read-write bit of the CSRNG and EDN ``INTR_ENABLE`` is set from the LSU and read
+back (CTRL-CI-WSTRB seen; lane 0 must hold a read-write bit, so a forwarded
+write of 0 there is seen). A full-lane write of 0 (AxSIZE 2; ``INTR_ENABLE``
+has address bit [2] set, so WSTRB ``0xF0``) answers OKAY and clears every
+read-write bit (CHK-CI-WSTRB-FULL), so the port is shown to forward a write. A
+byte write of 0 to each of lanes 0, 1, 2 and 3 and a halfword write of 0 to
+lanes 2-3 each answer SLVERR and leave every read-write bit set (CHK-CI-WSTRB).
+OBS-CI-WSTRB logs the strobed lanes. The register then gets its snapshot value
+back.
 
 CHK-CI-ID: CPU-LSU accesses with the LSU's own attributes on every AxID 0 to 7
 in a seeded order (the LSU master carries 3-bit IDs, ``hw/sys/sep/doc/cpu.adoc``),
@@ -382,13 +394,13 @@ def _trng_unowned_expect() -> tuple[dict[str, int], int]:
 
 
 # Code per channel and read word of an unowned TRNG-window offset with no
-# external TRNG connected. hw/sys/sep/doc/memory_map.adoc:89-91 states the
+# external TRNG connected. hw/sys/sep/doc/memory_map.adoc:91-93 states the
 # DECERR code in prose; the leaf checks that the note agrees.
 TRNG_UNOWNED_RESP, TRNG_UNOWNED_RDATA = _trng_unowned_expect()
 if TRNG_UNOWNED_RESP != {"r": RESP_DECERR, "w": RESP_DECERR}:
     raise RuntimeError(
         f"sep_memory_map.py TRNG note codes {TRNG_UNOWNED_RESP} disagree with the DECERR "
-        "of hw/sys/sep/doc/memory_map.adoc:89-91"
+        "of hw/sys/sep/doc/memory_map.adoc:91-93"
     )
 # Windows where the row-cell sampler also takes an LSU write cell (the SPI
 # controller past extent and the TRNG window); elsewhere the cell is a read.
@@ -463,8 +475,8 @@ _CI_LIVE = ("otbn", "aes", "csrng", "edn", "entropy_src", "km_mailbox", "lifecyc
 _CI_LIVE_EXTRA = ("HMAC_REG_MAP_BASE_ADDR", "KMAC_REG_MAP_BASE_ADDR")
 # (AxSIZE, byte offset in the word) of each narrow transfer.
 _CI_NARROW_SHAPES = ((0, 1), (0, 3), (1, 2))
-# (AxSIZE, byte offset) of each strobed write; byte lane 0 stays unstrobed.
-_CI_WSTRB_SHAPES = ((0, 1), (0, 2), (0, 3), (1, 2))
+# (AxSIZE, byte offset) of each sub-word write.
+_CI_WSTRB_SHAPES = ((0, 0), (0, 1), (0, 2), (0, 3), (1, 2))
 _CI_ATTR_SALT = 0x4349_4154
 # Read-write crypto-port registers of the ID and attribute accesses. Every
 # field is sw=rw with no hardware write in the RDL, so a read returns the last
@@ -1359,26 +1371,50 @@ class sep_fabric_deadspace_decode_test(sep_base_test):
         for name in _CI_NARROW_DEAD + ("trng",):
             win = cfg.windows[name]
             chk = "CHK-CI-NARROW-TRNG" if win.adopter else "CHK-CI-NARROW-DEAD"
+            obs = "OBS-CI-NARROW-TRNG" if win.adopter else "OBS-CI-NARROW-DEAD"
             results = []
+            cells = []
             for size, off in _CI_NARROW_SHAPES:
                 word = 4 * rng.randrange(miss_lo(win) // 4, win.dead_hi // 4)
                 for op in ("r", "w"):
-                    want, data = self._ci_window_expect(win, word + off, op, size)
+                    cell, cell_data = self._ci_window_expect(win, word + off, op, size)
+                    # The code is graded where a size-free sentence states it:
+                    # the TRNG DECERR slave and SLVERR past a register block.
+                    want = cell if win.adopter or cell == RESP_SLVERR else None
                     wdata = rng.getrandbits(8 << size)
                     req = CiReq(
-                        op, word + off, size, wdata, rng.randrange(CI_ID_SPACE), want, data, name
+                        op, word + off, size, wdata, rng.randrange(CI_ID_SPACE), want, None, name
                     )
                     results.append(await bus.issue(req))
+                    cells.append((cell, cell_data))
             self._ci_issue_ctl("CTRL-CI-NARROW-ISSUE", name, results)
+            for r, (cell, cell_data) in zip(results, cells, strict=True):
+                lanes = "-" if cell_data is None else f"0x{cell_data:0{2 * r.req.nbytes}x}"
+                self.logger.info(
+                    "%s LOG: %s; 32-bit map cell %s, read word lanes %s; open spec question: "
+                    "the code and read data of a byte or halfword access past the extent "
+                    "(doc/trm/src/memory_map.adoc:72-73 states a 32-bit access only)",
+                    obs,
+                    r.fmt(),
+                    _rname(cell),
+                    lanes,
+                )
             fails = [f for r in results if (f := r.fail())]
+            fails += [
+                f"{r.req.fmt()} answered OKAY; a narrow access past the extent must be refused"
+                for r in results
+                if not r.timed_out and r.resp == RESP_OKAY
+            ]
             fails += await dead.changed_registers(win, snaps[name], f"m_axi narrow {name}")
             self._ci_raise(chk, fails, f"{name} narrow finding(s)")
+            n_code = sum(1 for r in results if r.req.want_resp is not None)
             self.logger.info(
-                "%s PASS: %s %d narrow accesses past the extent answered the memory-map code "
-                "and read-word lanes, no live register moved: %s",
+                "%s PASS: %s %d narrow accesses past the extent were refused (%d answered the "
+                "stated code), no live register moved: %s",
                 chk,
                 name,
                 len(results),
+                n_code,
                 "; ".join(r.fmt() for r in results),
             )
         # Narrow reads of live registers and of the HMAC message FIFO window.
@@ -1414,50 +1450,65 @@ class sep_fabric_deadspace_decode_test(sep_base_test):
     async def _ci_wstrb(
         self, bus: SepCryptoIcBus, cfg: SepDeadspaceCfg, dead: SepDeadspace, snaps: dict
     ) -> None:
-        """CTRL-CI-WSTRB / CHK-CI-WSTRB: an unstrobed byte lane keeps its value."""
-        for name, ip in _CI_INTR_ENABLE.items():
-            addr = cfg.windows[name].base + dict(ot_reg_offsets(ip))["INTR_ENABLE"]
-            mask = word_rw_mask(addr)
-            before = snaps[name][addr]
+        """CTRL-CI-WSTRB / CHK-CI-WSTRB-FULL / CHK-CI-WSTRB: the DRBG lane adapter
+        forwards a full-lane write and refuses a sub-word write."""
+
+        async def prime(name: str, addr: int, mask: int, shape: str) -> None:
             await dead._access(SepAxiOp.WRITE, addr, wdata=mask)
             presp, primed, pto = await dead._access(SepAxiOp.READ, addr)
             if pto or presp != RESP_OKAY or primed & mask != mask:
                 msg = (
                     f"CTRL-CI-WSTRB FAIL: CTRL-MISSING {name} INTR_ENABLE wrote 0x{mask:08x}, "
-                    f"read 0x{primed:08x} resp={presp}"
+                    f"read 0x{primed:08x} resp={presp} before {shape}"
                 )
                 self.logger.error(msg)
                 raise AssertionError(msg)
+            self.logger.info("CTRL-CI-WSTRB seen: %s primed 0x%08x before %s", name, primed, shape)
+
+        for name, ip in _CI_INTR_ENABLE.items():
+            addr = cfg.windows[name].base + dict(ot_reg_offsets(ip))["INTR_ENABLE"]
+            mask = word_rw_mask(addr)
+            before = snaps[name][addr]
+            if not mask & 0xFF:
+                msg = f"CTRL-CI-WSTRB FAIL: CTRL-MISSING {name} INTR_ENABLE has no read-write bit in lane 0"
+                self.logger.error(msg)
+                raise AssertionError(msg)
+            await prime(name, addr, mask, "the full-lane write")
+            res = await bus.issue(CiReq("w", addr, 2, 0, 0, None, None, f"{name}-intr-enable-full"))
+            rresp, got, rto = await dead._access(SepAxiOp.READ, addr)
+            self._grade(
+                not res.timed_out
+                and res.resp == RESP_OKAY
+                and not rto
+                and rresp == RESP_OKAY
+                and got & mask == 0,
+                "CHK-CI-WSTRB-FULL",
+                f"{res.fmt()} WSTRB 0x{0xF0 if addr & 4 else 0x0F:02x} expected OKAY; "
+                f"read-back 0x{got:08x} resp={rresp}: read-write bits 0x{got & mask:08x} "
+                "expected 0x00000000",
+                False,
+            )
             for size, off in _CI_WSTRB_SHAPES:
+                await prime(name, addr, mask, f"size={size} off={off}")
                 strobed = ((1 << (8 << size)) - 1) << (8 * off)
-                keep = mask & ~strobed & 0xFFFF_FFFF
-                if not keep:
-                    msg = f"CTRL-CI-WSTRB FAIL: CTRL-MISSING {name} size={size} off={off} no read-write bit outside the strobed lanes"
-                    self.logger.error(msg)
-                    raise AssertionError(msg)
-                req = CiReq(
-                    "w",
-                    addr + off,
-                    size,
-                    (1 << (8 << size)) - 1,
-                    0,
-                    None,
-                    None,
-                    f"{name}-intr-enable",
+                res = await bus.issue(
+                    CiReq("w", addr + off, size, 0, 0, None, None, f"{name}-intr-enable")
                 )
-                res = await bus.issue(req)
                 rresp, got, rto = await dead._access(SepAxiOp.READ, addr)
-                want = mask & keep
                 self.logger.info(
                     "OBS-CI-WSTRB LOG: %s strobed lanes read 0x%08x",
                     res.fmt(),
                     got & strobed,
                 )
                 self._grade(
-                    not res.timed_out and not rto and rresp == RESP_OKAY and got & keep == want,
+                    not res.timed_out
+                    and res.resp == RESP_SLVERR
+                    and not rto
+                    and rresp == RESP_OKAY
+                    and got & mask == mask,
                     "CHK-CI-WSTRB",
-                    f"{res.fmt()} read-back 0x{got:08x} resp={rresp}: unstrobed read-write bits "
-                    f"0x{got & keep:08x} expected 0x{want:08x}",
+                    f"{res.fmt()} expected SLVERR; read-back 0x{got:08x} resp={rresp}: "
+                    f"read-write bits 0x{got & mask:08x} expected 0x{mask:08x}",
                     False,
                 )
             await dead._access(SepAxiOp.WRITE, addr, wdata=before)

@@ -510,6 +510,56 @@ https://docs.tenstorrent.com/tt-oca-harness/ocah-docs/latest/dtp/clk_rst.html#dt
 endif::backend-pdf[]
 gives the TDR slice order.
 
+[[dtp-ic-reset-gated-ports]]
+===== Gated Ports
+
+In the SMU, a debug level gates most overrides
+(<<dtp-ic-reset-gated-ports-table>>). While the level is closed, the port
+follows its functional reset, whatever the TDR holds. The SMC cold and cool
+overrides are not gated: they act in each lifecycle state.
+
+[[dtp-ic-reset-gated-ports-table]]
+[cols="<45%,<30%,<25%",options="header"]
+.Gated IC_RESET overrides in the SMU
+|===
+|Overrides |Debug level |STAP of the same level
+
+|SMC fuse and warm resets, the 32 subsystem cold resets and the 32 subsystem
+warm resets
+|Case 2 (`stap_smc`)
+|SMC debug STAP
+
+|Each SEP slice port: SEP main reset and the per-IP resets
+|Case 3 (`stap_sep`)
+|SEP debug STAP
+
+|External slice
+|The levels of `CFG.JTAG_IC_RESET_EXT_GATE`, Case 2 (`stap_smc`) in each SMU
+preset
+|SMC debug STAP, with the preset value
+|===
+
+Security disable opens each debug level, and with it each gated port. The
+gate closes when the level closes: at the SMU clock (`clk_smu_i`) edge of the
+change, or with no clock edge at a primary reset. It opens at the `clk_smu_i`
+edge at which the level opens. The SMC ports and the SEP main reset port follow
+the gate at once. The 7 SEP per-IP ports follow the gate 2 `clk_smu_i` edges
+later, because the SEP reset controller synchronizes their selects; at a
+primary reset, they follow their functional reset at once. The timing of an
+external port is that of its consumer.
+
+The gate masks the override; it does not clear the TDR. The rules for a tool
+that uses a gated port are:
+
+* A pair in the TDR has no effect while the level is closed. It acts at the
+  edge at which the level opens, so write the pair after the level opens.
+* A pair in the TDR acts again when the level opens. A primary reset closes
+  each level but does not reset the TDR, so a held pair acts again when the
+  levels open after the reset. To prevent this, write `reset_enable` back to 1
+  before the level opens.
+* The IC_RESET readback shows the written value, not its effect. Use the
+  level of the port to know if a written pair acts.
+
 [[dtp-boot-stall-override]]
 ==== Boot-Stall Override
 
@@ -533,7 +583,9 @@ failure analysis, in a lifecycle state that permits SEP core debug:
 . Hold the SEP CPU in reset with the SEP main-reset IC_RESET override
   (<<dtp-ic-reset-overrides>>). The override does not reset the TAP. To
   redirect the first start after a SEP cold reset, set the override before the
-  cold reset.
+  cold reset. The SEP debug level gates that override
+  (<<dtp-ic-reset-gated-ports>>), and the SEP Core Debug STAP also needs that
+  level.
 . Wait until fuse sensing completes.
 . Drive five TCK cycles with TMS high. The TAP leaves reset on the second TCK
   rising edge after SEP core debug becomes permitted, so the first two TCK edges

@@ -67,15 +67,17 @@ Checks:
                        the ICCM range in the DCCM region fault; codes
                        ``physical-memory-protection.md`` "Exceptions"
                        ``:102-107``; ICCM and DCCM
-                       share region 12, ``hw/sys/sep/doc/memory_map.adoc:41-43``).
+                       share region 12, ``hw/sys/sep/doc/memory_map.adoc:42-44``).
                        Control: the DCCM pair reads K, writes V2 and reads V2.
   CHK-EXT-READ-NMI   : the LSU read at 0x2000_0100 raises exactly one NMI
                        between the EXT_B and EXT_E markers, with mcause
                        0xF000_0001 (load bus error) and mdseac 0x2000_0100
-                       (the extension port answers DECERR, SEP_TB_ARCH.adoc
-                       "AXI Extension port responder"; NMI mcause values, VeeR
-                       EL2 PRM linked from cpu.adoc). Control: the read is on
-                       PR-EXT.
+                       (the extension port answers DECERR: an unused port is
+                       tied to DECERR, hw/sys/sep/doc/port_table.adoc
+                       axi_extension_axi_resp_i, and the bench does so,
+                       SEP_TB_ARCH.adoc "AXI Extension port responder"; NMI
+                       mcause values, VeeR EL2 PRM linked from cpu.adoc).
+                       Control: the read is on PR-EXT.
   CHK-LSU-ICCM-WE    : no ICCM write enable on PR-TCM during the LSU store.
                        Control: the DMA copy of an SRAM word to another ICCM
                        word shows the ICCM write enable.
@@ -298,7 +300,7 @@ U_DMA_CSR = sym("SECURE_DMA_REG_MAP_BASE_ADDR")
 # bits 27:25 set. Both are outside the boot ROM and the SRAM, so the IFU demux
 # answers them with DECERR.
 U_HI = (0x1008_0000, 0x1E00_0000)
-EXT_ADDR = 0x2000_0100  # extension port read of step 6
+EXT_ADDR = sym("SEP_EXTERNAL_REG_MAP_BASE_ADDR") + 0x100  # extension port read of step 6
 NMI_LOAD_BUS_ERROR = 0xF000_0001
 OUT_ADDR = MBX  # outbound port store of step 6 (the console address)
 OUT_VAL = 0x5EC0_0006

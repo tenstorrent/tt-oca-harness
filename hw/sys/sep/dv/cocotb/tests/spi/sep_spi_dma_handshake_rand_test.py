@@ -139,8 +139,9 @@ Checkers:
   CHK-HS-STOP     re-trigger leg, GO=1: after the trigger fell, a second Rx
                   segment raises it again and the engine moves at least one more
                   chunk; the moved chunks equal the RX stream (the first segment,
-                  then the second, each from flash address 0, compared order-free
-                  against the flash-model bytes) and the words after them keep
+                  then the second, each from flash address 0, compared word by
+                  word, in the ByteOrder = 1 order, against the flash-model
+                  bytes) and the words after them keep
                   their sentinel. "In response to the assertion of an
                   enabled bit of the `lsio_trigger_i` input, the DMA controller
                   will proceed to transfer an entire chunk of data from the
@@ -169,8 +170,11 @@ Checkers:
   CHK-HS-DATA     handshake run: the n chunks the DMA moved, read from the
                   destination over the frontdoor, carry the flash bytes at
                   address 0 in the ByteOrder = 1 order, word for word and
-                  in order. Control: the reference words are distinct
-                  (``ref_distinct``), so a chunk in the wrong place fails.
+                  in order. Controls: the reference words are distinct
+                  (``ref_distinct``), so a chunk in the wrong place fails; and
+                  HANDSHAKE_INTR_ENABLE.MASK, drawn off its reset value, reads
+                  back as written after the fill (``mask_rb``), so a lost mask
+                  write fails.
   CHK-HS-TRIG-EQ  trigger cell: with RXQD = W_eq-1 the trigger probe is low and
                   did not rise; the next word makes RXQD = W_eq, and the probe
                   rises once, after the last sample edge of that word, and reads
@@ -363,7 +367,7 @@ clear-unaligned runs):
   CHK-DMA-CLR-BUSERR clear-error run: the interrupt-clear run with
                   INTR_SRC_ADDR_0 at the base of the AXI extension aperture,
                   which leaves SEP on the extension port
-                  (``hw/sys/sep/doc/fabric.adoc:169-172``) that the bench ties
+                  (``hw/sys/sep/doc/fabric.adoc:172-175``) that the bench ties
                   to DECERR (``hw/sys/sep/doc/port_table.adoc:126``). The clear
                   write shows an AW at that address on the DMA master tap with
                   a DECERR B response; STATUS.ERROR reads 1 and
@@ -439,6 +443,7 @@ from env.sep_fcov_gate import (
 )
 from env.sep_field_compare import field_compare
 from env.sep_seeded_rng import SepSeededRng
+from env.sep_spec_tables import agg_from_pic
 from env.sep_spi_lane_responder import SepSpiByteOrder, spi_lane_fcov, word_image
 from env.sep_spi_pad_sampler import SepSpiPadSampler, SpiPadTimeout
 from env.sep_spi_scoreboard import SepSpiScoreboard
@@ -572,6 +577,7 @@ HS_ENABLE_MASK = SECURE_DMA.field_mask("CONTROL", "hardware_handshake_enable")
 INTR_EN_CHUNK = SECURE_DMA.field_mask("INTR_ENABLE", "dma_chunk_done")
 INTR_EN_DONE = SECURE_DMA.field_mask("INTR_ENABLE", "dma_done")
 HS_MASK_FIELD = SECURE_DMA.field_mask("HANDSHAKE_INTR_ENABLE", "mask")
+HS_MASK_RESET = SECURE_DMA.reset32("HANDSHAKE_INTR_ENABLE") & HS_MASK_FIELD
 
 # OcahSpiFlash READ: opcode 0x03 then a 24-bit address, sent low byte of the
 # TXDATA word first. Address 0.
@@ -651,6 +657,9 @@ class _Cfg:
         self.chunk = 4 * r.randrange(1, 5)  # C: 4..16, multiple of 4
         self.n = r.randrange(2, 9)  # chunk count 2..8
         self.mask_hi = r.getrandbits(10)  # HANDSHAKE_INTR_ENABLE.MASK bits 10:1
+        # A mask equal to the RDL reset cannot show by readback that its write landed.
+        while self.mask_on & HS_MASK_FIELD == HS_MASK_RESET:
+            self.mask_hi = r.getrandbits(10)
         self.n_stop = r.randrange(1, self.n)  # 1..n-1
         self.clkdiv = r.randrange(0, 8)
         self.wm = r.randrange(self.chunk // 4, 8)  # W: C/4..7
@@ -778,7 +787,7 @@ class sep_spi_dma_handshake_rand_test(sep_base_test):
         self.wire.monitor.clear_history()
         sb = SepSpiScoreboard(self.wire, self.flash, self.logger, seed=self.cfg_.seed)
         self.sess = _Session(tag, sum(self.wire.tally.values()), sb)
-        # MUTATION hook (step 14, item 7): skip the next line for one tag; the
+        # Negative-control hook: skip the next line for one tag; the
         # zero-frame rule of CHK-SPI-SESSION-FRAMES fails.
         await self.wire.monitor.start()
 
@@ -1209,7 +1218,7 @@ class sep_spi_dma_handshake_rand_test(sep_base_test):
         w = cfg.eq_wm
         await self._cold_reset("trigger")
         # Spec rule: trigger = RXQD >= RX_WATERMARK (TX_WATERMARK 0 keeps the TX term low).
-        # MUTATION hook (step 14, item 5): set ``rule_wm = w + 1``; the level
+        # Negative-control hook: set ``rule_wm = w + 1``; the level
         # expected at RXQD == W turns 0 and CHK-HS-TRIG-EQ fails.
         rule_wm = w
         exp_below = int(w - 1 >= rule_wm)
@@ -1604,7 +1613,7 @@ class sep_spi_dma_handshake_rand_test(sep_base_test):
         if rb != (0x1, 0x1, CLR_ERR_ADDR) or trig_high < 1:
             self._ctrl_missing("CHK-DMA-CLR-BUSERR", ctrl)
         line = (
-            f"contract=fabric.adoc:169-172,port_table.adoc:126,secure_dma.rdl:ERROR_CODE "
+            f"contract=fabric.adoc:172-175,port_table.adoc:126,secure_dma.rdl:ERROR_CODE "
             f"clear_addr=0x{CLR_ERR_ADDR:08x} clear_aw={len(idx)} "
             f"clear_b_resp={','.join(str(r) for r in resp) or '-'} "
             f"expect_resp={AXI_RESP_DECERR} error={st.error} "
@@ -1710,10 +1719,8 @@ class sep_spi_dma_handshake_rand_test(sep_base_test):
                 rb_bad.append(f"{name}=0x{got:x}/0x{v:x}")
         # HANDSHAKE_INTR_ENABLE holds a value off its reset value before GO, so
         # its reset read after the rst_ni pulse shows a value that the reset cleared.
-        hs_reset = SECURE_DMA.reset32("HANDSHAKE_INTR_ENABLE") & HS_MASK_FIELD
+        hs_reset = HS_MASK_RESET
         walk_mask = cfg.mask_on & HS_MASK_FIELD
-        while walk_mask == hs_reset:
-            walk_mask = (0x001 | rng.getrandbits(10) << 1) & HS_MASK_FIELD
         await dma.wr(HANDSHAKE_INTR_ENABLE, walk_mask)
         hs_rb = await dma.rd(HANDSHAKE_INTR_ENABLE) & HS_MASK_FIELD
         bound = cfg.seg_clks(rx_bytes)
@@ -1927,7 +1934,7 @@ class sep_spi_dma_handshake_rand_test(sep_base_test):
             if delivered != data:
                 self._fail("CHK-HS-LANE-RX", line)
             self._pass("CHK-HS-LANE-RX", line)
-            # MUTATION hook (step 14, item 11d): for lanes == 2 register
+            # Negative-control hook: for lanes == 2 register
             # ``delivered`` with one byte flipped (XOR 0xFF); the byte count
             # stays the same, so CHK-SPI-SB-RX fails on the x2 byte compare.
             self._expect_rx(
@@ -1998,7 +2005,10 @@ class sep_spi_dma_handshake_rand_test(sep_base_test):
         self.tw = SepBitWatch(dut.spi_lsio_trigger_probe_o, {"trig": 0}).start()
         self.trig = self.tw
         self.busy = SepBitWatch(dut.dma_busy_probe_o, {"busy": 0}).start()
-        self.irq = SepBitWatch(dut.sep_internal_interrupts_probe_o, {"chunk": 9, "done": 8}).start()
+        self.irq = SepBitWatch(
+            dut.sep_internal_interrupts_probe_o,
+            {"chunk": agg_from_pic("DMA chunk done"), "done": agg_from_pic("DMA transfer done")},
+        ).start()
         self.pads = SepSpiPadSampler(keep_edges=False).start()
         self.spi = SepSpiHostOps(self, clock=self.pads.now)
         self.dma = SepDmaOps(self)
@@ -2212,7 +2222,7 @@ class sep_spi_dma_handshake_rand_test(sep_base_test):
         # Golden of CHK-HS-DATA: the flash bytes at address 0, in stream order.
         fb = cfg.flash_bytes()
         golden = fb[: 4 * nw]
-        # MUTATION hook (step 14, item 2): reverse the chunk order of ``golden``
+        # Negative-control hook: reverse the chunk order of ``golden``
         # (chunks of cfg.chunk bytes); CHK-HS-DATA fails.
         ref_img = word_image(ref[:nw], self.order.order)
         ref_match = sum(1 for i in range(0, 4 * nw, 4) if ref_img[i : i + 4] == golden[i : i + 4])
@@ -2271,16 +2281,21 @@ class sep_spi_dma_handshake_rand_test(sep_base_test):
             if (await self.mem.read(last_addr, 1))[0] != self.sentinel:
                 break
         t_fill = self.tw.clk - t_go
+        # The MASK write of this run differs from its reset value (draw), so this
+        # read-back after the fill shows the write landed; it does not move the
+        # GO-to-poll timing.
+        mask_rb = await self.dma.rd(HANDSHAKE_INTR_ENABLE) & HS_MASK_FIELD
+        mask_exp = cfg.mask_on & HS_MASK_FIELD
         dest = await self.mem.read(HS_DST, nw)
         got = self._rx_bytes(dest, golden, "handshake")
         mismatch = [i for i in range(nw) if got[4 * i : 4 * i + 4] != golden[4 * i : 4 * i + 4]]
         line = (
             f"width=x1 bytes={4 * nw} words={nw} chunks={cfg.n} chunk={cfg.chunk} wm={cfg.wm} "
-            f"mask=0x{cfg.mask_on:03x} mismatch={len(mismatch)} "
+            f"mask_rb=0x{mask_rb:03x} mask_exp=0x{mask_exp:03x} mismatch={len(mismatch)} "
             f"first_mismatch_word={mismatch[0] if mismatch else '-'} ref_distinct={ref_distinct} "
             f"dest={','.join(f'{w:08x}' for w in dest)}"
         )
-        if not ref_distinct:
+        if not ref_distinct or mask_rb != mask_exp:
             self._ctrl_missing("CHK-HS-DATA", line)
         if mismatch:
             self._fail("CHK-HS-DATA", line)

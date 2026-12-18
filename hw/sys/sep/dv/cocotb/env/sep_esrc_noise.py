@@ -46,9 +46,7 @@ async def esrc_noise_task(
     failure is reproducible rather than a new sequence each run.
     """
     if not hasattr(dut, "esrc_noise_ext_i"):
-        if logger:
-            logger.warning("no esrc_noise_ext_i port; entropy source will see no noise")
-        return
+        raise RuntimeError("no esrc_noise_ext_i port; the entropy source would see no noise")
 
     gen = EntropyNoiseModel()
     gen.configure(mode, seed_base=seed_base)

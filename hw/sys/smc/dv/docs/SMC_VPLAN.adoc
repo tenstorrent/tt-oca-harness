@@ -1794,8 +1794,8 @@ shared bus, and each instance raises its own `tb_i2c_irq` bit for `CMD_COMPLETE`
 `FIFO_CTRL.FMTRST` and a written 1 to `BUS_TIMEOUT` is run with and without an `ENABLEHOST` toggle,
 and the START, `CMD_COMPLETE` and FDATA consumption that follow are recorded.
 |`smc_i2c_intr_output_path_test` |3 |`INTR_ENABLE` qualifies `INTR_STATE` into each instance's
-`tb_i2c_irq` bit, the three instances stay independent, and the neighbouring peripheral and CPU
-interrupt bits do not move.
+`i2c_interrupt_o` lane and `tb_i2c_irq` bit, the three instances stay independent, and the
+neighbouring peripheral and CPU interrupt bits do not move.
 |`smc_i2c_intr_test_state_test` |3 |`INTR_TEST` forces and releases the seven status bits, latches the
 thirteen event bits until a written 1 clears them, and a clear on one instance leaves the others
 alone.
@@ -22869,7 +22869,7 @@ states.
 *Randomization*: RAND-NONE: directed, every stimulus value is pinned by the entry and the sequence
 draws nothing from the seed.
 
-*Objective*: The UART 16550 is clocked from `clk_periph_i`: an all-zero frame holds TX low for nine bit times of 16 x (DIVISOR + 1) peripheral-clock periods, within two peripheral clocks.
+*Objective*: The UART 16550 is clocked from `clk_periph_i`: an all-zero frame holds TX low for nine bit times of 16 x DIVISOR peripheral-clock periods, within two peripheral clocks.
 
 *Test Coverage*:
 
@@ -41668,7 +41668,8 @@ values.
 
 *BFM / Model*: ocah_axi_vip (AXI) on SYS_IN (SEP_IN frontdoor only, no bus traffic and no I2C
 protocol VIP); `INTR_STATE`, `INTR_ENABLE`, `INTR_TEST` of I2C instances 0-2;
-`SMC_BASE_CONFIG.CLOCK_GATE_CONTROL.i2c_cg_en`; probes `tb_i2c_irq[2:0]` (instance n on bit n),
+`SMC_BASE_CONFIG.CLOCK_GATE_CONTROL.i2c_cg_en`; probes `tb_i2c_interrupt[2:0]` (the
+`i2c_interrupt_o` port, instance n on bit n), `tb_i2c_irq[2:0]` (instance n on bit n),
 `tb_peripheral_interrupts` (I2C on bits 23-25, neighbours on bits 22 and 26) and
 `tb_cpu_interrupts` (I2C on IDs 279-281, neighbours on IDs 278 and 282, whole vector scanned);
 clock `clk_smc_i`.
@@ -41680,8 +41681,8 @@ clock `clk_smc_i`.
 draws nothing from the seed.
 
 *Objective*: `INTR_ENABLE` qualifies `INTR_STATE` into each instance's
-`tb_i2c_irq` bit, the three instances stay independent, and the neighbouring peripheral and CPU
-interrupt bits do not move.
+`i2c_interrupt_o` lane and `tb_i2c_irq` bit, the three instances stay independent, and the
+neighbouring peripheral and CPU interrupt bits do not move.
 
 *Test Coverage*:
 
@@ -41690,6 +41691,8 @@ interrupt bits do not move.
   (`i2c.rdl`, `interrupts.adoc` I2C interrupts 0-2).
 * An enabled `INTR_TEST.CMD_COMPLETE` of instance n raises `tb_i2c_irq[n]` alone within 512 cycles
   and a W1C with the enable cleared drops it (`interrupts.adoc`, I2C `index.adoc`).
+* The same raise drives `i2c_interrupt_o` to exactly `1 << n` and the W1C drops it to 0, so each
+  port lane carries its own instance (SMC `port_table.adoc`).
 * A pending bit B stays invisible while only a different bit A is enabled and appears once B is
   enabled, for three bit pairs (`i2c.rdl` per-field `INTR_ENABLE`).
 * Three instances forced together read 0b111 and clearing them in either order steps down 0b110,
@@ -41709,10 +41712,11 @@ interrupt bits do not move.
 . Require `tb_i2c_irq` and `tb_cpu_interrupts[281:279]` 0 and `INTR_ENABLE` 0 on all instances; for
   each instance write the all-ones enable, read it back, record `tb_i2c_irq`, write 0 and read 0;
   wait for `tb_i2c_irq` 0.
-. For n = 0, 1, 2: enable `CMD_COMPLETE`, raise it through `INTR_TEST`, poll `tb_i2c_irq[n]` to 1
-  within 512 cycles, require the other two bits 0 and the peripheral neighbours at baseline, record
-  the CPU vector bits that are high, W1C `CMD_COMPLETE`, clear the enable, poll the bit to 0 and
-  require `INTR_STATE.CMD_COMPLETE` 0.
+. For n = 0, 1, 2: enable `CMD_COMPLETE`, raise it through `INTR_TEST`, poll `tb_i2c_interrupt` to
+  `1 << n` and then `tb_i2c_irq[n]` to 1, each within 512 cycles, require `tb_i2c_interrupt` still
+  `1 << n`, the other two `tb_i2c_irq` bits 0 and the peripheral neighbours at baseline, record the
+  CPU vector bits that are high, W1C `CMD_COMPLETE`, clear the enable, poll `tb_i2c_interrupt` to 0
+  and then the `tb_i2c_irq` bit to 0, and require `INTR_STATE.CMD_COMPLETE` 0.
 . Raise `CMD_COMPLETE` of instance 0 with its enable 0, sample `tb_i2c_irq[0]` for 64 cycles and
   read `INTR_STATE`; set the enable and observe the rise; clear the enable and observe the level
   after 512 cycles; W1C and require `CMD_COMPLETE` 0.
@@ -41747,6 +41751,11 @@ and each `tb_i2c_irq` bit later rises in step 3, so the zero is fail-capable.
 `tb_i2c_irq[n]` reads 1 within 512 cycles, the other two bits read 0 and peripheral bits 22 and 26
 equal the baseline; after the W1C and the enable cleared `tb_i2c_irq[n]` reads 0 with `CMD_COMPLETE`
 clear.
+|`CHK-I2C-IRQ-PORT-ONEHOT` |After an enabled `INTR_TEST.CMD_COMPLETE` of instance n
+`tb_i2c_interrupt` reads exactly `1 << n` within 512 cycles and still reads it once `tb_i2c_irq[n]`
+is 1, for n = 0, 1, 2.
+|`CHK-I2C-IRQ-PORT-FALL` |After the W1C with the enable cleared `tb_i2c_interrupt` reads 0 within
+512 cycles, before `tb_i2c_irq[n]` is polled to 0, for n = 0, 1, 2.
 |`CHK-I2C-CPU-VEC-RAISE-OBS` |The `tb_cpu_interrupts` bit indices that read 1 while instance n's
 output is high are measured and printed for n = 0, 1, 2 without comparing.
 |`CHK-I2C-ENABLE-MASK-OBS` |The `tb_i2c_irq[0]` level with the state pending and the enable 0, after
@@ -41769,7 +41778,8 @@ in steps 3, 6 and 8 equals the step 1 baseline, and `CMD_COMPLETE` reads clear o
 printed after its steps.
 |===
 
-*Pass Criteria*: `CHK-I2C-IRQ-RESET-LOW`, `CHK-I2C-IRQ-PERIPH-ONEHOT`, `CHK-I2C-PAIR-MASK`,
+*Pass Criteria*: `CHK-I2C-IRQ-RESET-LOW`, `CHK-I2C-IRQ-PERIPH-ONEHOT`, `CHK-I2C-IRQ-PORT-ONEHOT`,
+`CHK-I2C-IRQ-PORT-FALL`, `CHK-I2C-PAIR-MASK`,
 `CHK-I2C-IRQ-THREE-INDEPENDENT`, `CHK-I2C-INSTANCE-INTR-ISOLATION`, `CHK-I2C-CPU-NEIGHBOURS` and
 `CHK-NONVAC` hold after their compares and every sequence assert holds; `CHK-I2C-CPU-VEC-RAISE-OBS`,
 `CHK-I2C-ENABLE-MASK-OBS` and the latency values of `CHK-I2C-CPU-VEC-FALL-OBS` record measurements
@@ -46517,11 +46527,11 @@ draws nothing from the seed.
 *Test Coverage*:
 
 * Divisors 1 and 8 x the 16 WLS/STB/PEN/EPS combinations (stick parity excluded), 32 in all, with `MCR.LOOP` clear so the frames leave on pad 12 and enter on pad 11. Under `MCR.LOOP` the transmitter and receiver share one setting and every combination deframes the same byte, so the divisor, stop-bit and parity axes would be unfalsifiable there.
-* TX pad: three queued bytes are decoded at simulation-time resolution on `tb_uart0_tx_from_dut` -- start bit, every data bit, parity bit and stop bit sampled at their bit centres -- and the shortest interval between consecutive start bits is compared with `(1 + data + parity + stop) x 16 x (DLL + 1)` `clk_periph_i` periods, with the stop count 1 or 2 per `LCR.STB` (`uart_16550_main.rdl`: "The transmitter always sends 2 stop bits", 5-bit words included, so the two 5-bit `STB` = 1 formats are pinned to 2 and a 1.5-stop-bit frame, half a bit shorter, fails) and the word length and parity polarity per `LCR.WLS`/`LCR.PEN`/`LCR.EPS`. Each axis moves that measurement, so a DUT ignoring `DLL`, `STB`, `PEN` or `EPS` fails.
+* TX pad: three queued bytes are decoded at simulation-time resolution on `tb_uart0_tx_from_dut` -- start bit, every data bit, parity bit and stop bit sampled at their bit centres -- and the shortest interval between consecutive start bits is compared with `(1 + data + parity + stop) x 16 x DLL` `clk_periph_i` periods, with the stop count 1 or 2 per `LCR.STB` (`uart_16550_main.rdl`: "The transmitter always sends 2 stop bits", 5-bit words included, so the two 5-bit `STB` = 1 formats are pinned to 2 and a 1.5-stop-bit frame, half a bit shorter, fails) and the word length and parity polarity per `LCR.WLS`/`LCR.PEN`/`LCR.EPS`. Each axis moves that measurement, so a DUT ignoring `DLL`, `STB`, `PEN` or `EPS` fails.
 * RX pad: one frame in the same format is driven on `tb_uart0_rx_ext_drive` and read back through `RBR` with `LSR` clear of OE/PE/FE/BI.
 * Error detectors: at each divisor a frame with the wrong parity bit raises `LSR.PE` and a frame with a low stop bit raises `LSR.FE`, both cleared again after the character is popped, so the no-error compares rest on detectors shown to fire in the same run.
 * The second stop bit of a 5-bit word (`uart_16550_main.rdl` `LCR.STB`: "with 5-bit words the receiver checks only the first"): at each divisor a 5-bit `STB` = 1 frame driven with its first stop bit high and its second low is received with `LSR.FE` clear and the right byte, and the same frame as an 8-bit word raises `FE`. Characters the receiver starts on that low bit afterwards are logged, not compared.
-* Glitch rejection (`architecture.adoc`: the receiver "takes a majority of three consecutive samples, rejecting single-cycle glitches"): at divisor 1 (32 `clk_periph_i` per bit) a low pulse of one `clk_periph_i` is driven at each of the 32 offsets of data bit 3 of 0x5A, one frame per offset, and every frame reads back 0x5A with no LSR error. A pulse over the middle half of the same bit reads back with the bit cleared, which places the sample point inside the swept offsets, and a one-clock pulse on the idle line leaves `LSR` with no character and no error after two frame times.
+* Glitch rejection (`architecture.adoc`: the receiver "takes a majority of three consecutive samples, rejecting single-cycle glitches"): at divisor 1 (16 `clk_periph_i` per bit) a low pulse of one `clk_periph_i` is driven at each of the 16 offsets of data bit 3 of 0x5A, one frame per offset, and every frame reads back 0x5A with no LSR error. A pulse over the middle half of the same bit reads back with the bit cleared, which places the sample point inside the swept offsets, and a one-clock pulse on the idle line leaves `LSR` with no character and no error after two frame times.
 
 *Test Procedure*:
 
@@ -46537,9 +46547,9 @@ Drive `smc_uart_baud_word_parity_format_test_seq`: ungate the UART clock and ena
 |`CHK-UART-BAUD-FMT` |One per combination: the three TX pad frames decoded to the queued bytes masked to the word length with the parity bit matching `EPS`, the shortest start-to-start interval equals one frame of the programmed format within two baud ticks, no interval is shorter than a frame, and the RX pad frame read back exactly through `RBR` with no LSR error (`smc_uart_baud_word_parity_format_test_seq.py`)
 |`CHK-UART-FMT-FE-ASSERTS` |At each divisor a frame with a low stop bit sets `LSR.FE` with `DR`, and `FE` is clear after the pop (`smc_uart_baud_word_parity_format_test_seq.py`)
 |`CHK-UART-FMT-PE-ASSERTS` |At each divisor an 8E1 frame with the parity bit inverted sets `LSR.PE` with `DR`, and `PE` is clear after the pop (`smc_uart_baud_word_parity_format_test_seq.py`)
-|`CHK-UART-RX-GLITCH-REJECT` |32 frames at divisor 1, each with a one-`clk_periph_i` low pulse at a different offset of a data bit carrying a 1, all read back intact with no LSR error; the half-bit control pulse clears the bit; a one-clock pulse on the idle line starts nothing (`smc_uart_baud_word_parity_format_test_seq.py`)
+|`CHK-UART-RX-GLITCH-REJECT` |16 frames at divisor 1, each with a one-`clk_periph_i` low pulse at a different offset of a data bit carrying a 1, all read back intact with no LSR error; the half-bit control pulse clears the bit; a one-clock pulse on the idle line starts nothing (`smc_uart_baud_word_parity_format_test_seq.py`)
 |`CHK-UART-STB5-SECOND-STOP-IGNORED` |At each divisor a 5-bit `STB` = 1 frame with a low second stop bit reads back with `DR` set, no PE/FE/BI and the driven byte; the 8-bit control raises `FE` (`smc_uart_baud_word_parity_format_test_seq.py`)
-|`CHK-UART-STB5-TX-STOP-LENGTH` |For the two 5-bit `STB` = 1 formats at each divisor the start-to-start interval equals `(1 + 5 + parity + 2) x 16 x (DLL + 1)` `clk_periph_i` within two baud ticks; 1.5 stop bits, 8 ticks shorter, is outside the tolerance (`smc_uart_baud_word_parity_format_test_seq.py`)
+|`CHK-UART-STB5-TX-STOP-LENGTH` |For the two 5-bit `STB` = 1 formats at each divisor the start-to-start interval equals `(1 + 5 + parity + 2) x 16 x DLL` `clk_periph_i` within two baud ticks; 1.5 stop bits, 8 ticks shorter, is outside the tolerance (`smc_uart_baud_word_parity_format_test_seq.py`)
 |===
 
 
@@ -47082,7 +47092,7 @@ the interrupt is printed; every character reads back in order; the states A to D
   of the fill, and the 32 `RBR` reads equal the written sequence in order. Upper bound
   (`architecture.adoc`, FIFO Protection and Line Errors, and Transmit and Receive Paths: an
   overrun drops the newly received character and sets `LSR.OE`): 33 characters sent with no `RBR`
-  read, then `TEMT` plus one frame (divisor + 1) later `LSR.OE` must have been seen, exactly 32
+  read, then `TEMT` plus one frame later `LSR.OE` must have been seen, exactly 32
   `RBR` reads must return the first 32 characters, and `LSR.DR` must read 0 after them. A 33rd `THR`
   write while 32 are queued
   is issued and its response, the later `LSR` and the number of characters readable are printed
@@ -47127,7 +47137,7 @@ the interrupt is printed; every character reads back in order; the states A to D
   none or only the first backlog character. Stamp S2 and print the line.
 . Error injection. Point: UART0 `THR` and the receive FIFO in loopback. Kind: 33 characters sent
   with no `RBR` read (a receive overrun), then a 33rd `THR` write while 32 are queued. Expected
-  response: after `TEMT` and one frame (divisor + 1) `LSR.OE` has been seen, exactly 32 `RBR`
+  response: after `TEMT` and one frame `LSR.OE` has been seen, exactly 32 `RBR`
   reads return the first 32 characters and `DR` reads clear after them; the response to the 33rd
   write, the later `LSR` and the readable count are printed without a compare. Before the
   injection, write 32 characters without polling and require `THRE` 0; wait for `TEMT` and `DR`,
@@ -48270,7 +48280,7 @@ part of the claim. Enrolled in: `all`, `hosted`.
 wrapper `CTRL.UART_EN` and the UART0 registers `DLL` and `DLM` (read and written with `LCR.DLAB`
 set), `LCR`, `IER`, `FCR`, `MCR` (`MCR.LOOP` clear, so frames enter on the RX pad), `LSR` and `RBR`;
 the existing bench hook `tb_uart0_rx_ext_drive`, which drives each frame bit by bit on the UART0 RX
-pad (pad 11) at the bit time 16 x (divisor + 1) peripheral clock periods (`uart_16550_dl.rdl`,
+pad (pad 11) at the bit time 16 x divisor peripheral clock periods (`uart_16550_dl.rdl`,
 `DLL`; the peripheral clock period read from the environment configuration); every draw from a
 `random.Random` stream seeded from `RANDOM_SEED`
 
@@ -51131,6 +51141,7 @@ draws nothing from the seed.
 * The sdata pad is held low, which `interface.adoc` "AVSBus Slave Subframe" makes a valid frame with slave acknowledgment 0, so the controller takes the accept path rather than the retry path.
 * The single-cycle end-of-subframe and post-resync launch states are not directly observable: `cur_state_debug_o` reaches the bench through two handshake data synchronizers, which forward the value they hold when a transfer opens. Their effect is checked instead.
 * The slave response word of the three-command legs is not compared: the readback register reads 0 both for the all-zero subframe and for an empty FIFO.
+* While the idle gate holds the pad clock still, the target has no clock edge to launch sdata from, so the slave interrupt is signalled with an sdata fall 7919 ps after a register read completes, at no fixed phase of any bench clock.
 * With the reply driver on sdata and `AVS_CFG_0.MAX_RETRIES` at 0, AVS_CMD 0x08052E18 and 0x18052E18 (CmdGroup 1, commit then hold write, CMD_DATA 0xA5C3) and 0x0002D1E0 (CmdGroup 0, CMD_DATA 0x5A3C) are captured on `avs_mdata_o`; the CRC-3 bits [2:0] of each subframe must equal the remainder of its bits [31:3] times x^3 over x^3 + x + 1 (`architecture.adoc`, CRC Verification Engine), and the most-significant-first shift order is logged.
 * A reply with slave acknowledgment 0, StatusResponse 0b00010 and data 0xFFFF is sent once with each of the eight CRC-3 codes against a broadcast commit write; `architecture.adoc` "CRC Verification Engine" lets exactly one pass the check and update `AVS_LATEST_SLAVE_SUBFRAME` and `AVS_SLAVE_STATUS`. `AVS_SLAVE_ISSUED_INTERRUPT` is logged after that reply and after `AVS_INTERRUPT_CLEAR` = 0x1, not compared.
 * A StatusResponse-0 reply is swept over the codes until one is accepted, which clears `AVS_SLAVE_STATUS` bit 1.
@@ -51160,6 +51171,7 @@ Drive `smc_avsbus_frame_transaction_test_seq`. Each checker below is a named com
 |`CHK-AVS-CMD-STROBE-IGNORED` |An AVS_CMD write with only byte lane 0 strobed goes out as a master subframe carrying the whole written word in [29:3], bits [29:8] included, and lands one readback entry (`memmap.adoc`: the window ignores write strobes and pushes the whole 32-bit write data word)
 |`CHK-AVS-CRC3-ACCEPT` |The one CRC code of eight the controller accepts for the StatusResponse-bit-1 reply, and the first code it accepts for the status-0 reply, each equal the model's remainder for that reply; the seven other codes of the first reply were rejected
 |`CHK-AVS-IDLE-CLOCK-STOPS` |With STOP_AVS_CLOCK_ON_IDLE set, RESYNC_INTERVAL at its maximum and `tb_avsbus_cur_state_debug` in AVS_IDLE, `tb_avs_clk_from_dut` shows zero edges over 2048 clk_smc_i cycles while AVS_NORMAL_STATUS still answers AVS_BUS_IS_IDLE; with the bit cleared the same window shows at least 8 edges (`architecture.adoc` "Clock Generation and Management")
+|`CHK-AVS-IDLE-GATED-SLAVE-INTERRUPT` |With the pad clock gated in AVS_IDLE, sdata released high and AVS_INTERRUPT_CLEAR = 0x1, AVS_SLAVE_ISSUED_INTERRUPT reads 0 and stays 0 over 2048 clk_smc_i cycles; an sdata fall at no fixed bench-clock phase then sets it, with `tb_avs_clk_from_dut` showing no edge until it reads 1
 |`CHK-AVS-READBACK-NARROW-POPS` |A 1-byte read of AVS_READBACK pops one entry, occupancy 3 to 2 (`memmap.adoc`: the FIFO pops on any read, whatever the access width)
 |`CHK-AVS-SLAVE-STATUS-BIT1` |Exactly one of the eight CRC-3 codes latches the StatusResponse-bit-1 reply into AVS_LATEST_SLAVE_SUBFRAME (bit 25 = 1), with AVS_SLAVE_STATUS 0x00000002 and AVS_READBACK [28:24] = 0b00010; the next accepted StatusResponse-0 reply leaves AVS_SLAVE_STATUS bit 1 at 0
 |`CHK-AVS-SLAVE-BAD-CRC` |Every rejected code of the MAX_RETRIES = 0 legs leaves AVS_LATEST_SLAVE_SUBFRAME and AVS_SLAVE_STATUS at their prior values; with MAX_RETRIES = 1 a rejected reply costs one retry (TOTAL_RETRIES + 1, two identical master subframes) and the accepted retry reply updates LATEST
@@ -51170,7 +51182,7 @@ Drive `smc_avsbus_frame_transaction_test_seq`. Each checker below is a named com
 |`CHK-NONVAC` |The fence BRINGUP < AVS_GRP1_SUBFRAME < AVS_GRP0_SUBFRAME < AVS_CMD_STROBE < AVS_SLAVE_BIT1 < AVS_SLAVE_BIT1_CLEAR < AVS_SLAVE_BAD_CRC < AVS_BAD_CRC_EXHAUST < AVS_BAD_CRC_TWO_RETRIES follows the three-command legs, with strictly increasing stamps and each checker line inside its own step
 |===
 
-*Pass Criteria*: all twenty checkers hold after their compares and every sequence assert holds. Enrolled in: `all`, `hosted`.
+*Pass Criteria*: all twenty-one checkers hold after their compares and every sequence assert holds. Enrolled in: `all`, `hosted`.
 
 *Scope limit*: The single-cycle end-of-subframe and post-resync launch states are not directly
 observable, because the debug state reaches the bench through two handshake data synchronizers;
@@ -54576,7 +54588,7 @@ specification states.
 
 *Source Module*: `smc_i3c_irq_route_test`
 
-*BFM / Model*: SEP_IN AXI driver (no external VIP); bench probe `tb_i3c_irq`, the `peripheral_interrupts[17:12]` slice, sampled on `clk_smc_i`; bench signal `tb_fuse_sense_done`
+*BFM / Model*: SEP_IN AXI driver (no external VIP); bench probes `tb_i3c_irq`, the `peripheral_interrupts[17:12]` slice, and `tb_i3c_interrupt`, the `i3c_interrupt_o` port, sampled on `clk_smc_i`; bench signal `tb_fuse_sense_done`
 
 *Run mode*: one testlist entry in `testlists/fabric.toml`; groups `all`, `hosted`; `run_modes` `smoke`;
 `timeout_sec` 1800; tags `ci`, `fabric`, `i3c`; seed 1; tool Verilator (cocotb).
@@ -54584,16 +54596,16 @@ specification states.
 *Randomization*: RAND-NONE: directed, every stimulus value is pinned by the entry and the sequence
 draws nothing from the seed.
 
-*Objective*: Each of the six I3C instances' interrupts reaches its own peripheral-interrupt bit, 12 to 17, as `hw/ip/i3ccore_wrap/doc/index.adoc` states and `smc_peripherals.sv` wires.
+*Objective*: Each of the six I3C instances' interrupts reaches its own peripheral-interrupt bit, 12 to 17, as `hw/ip/i3ccore_wrap/doc/index.adoc` states and `smc_peripherals.sv` wires, and its own `i3c_interrupt_o` lane.
 
 *Test Coverage*:
 
 * The core's controller interrupt is the PIO interrupt: a `PIO_INTR_STATUS` bit takes its next value while its `PIO_INTR_STATUS_ENABLE` bit is set and raises the line while its `PIO_INTR_SIGNAL_ENABLE` bit is set, and the matching `PIO_INTR_FORCE` bit forces that interrupt (`pio_registers.rdl`), so a force raises the status and the line with no bus traffic.
-* On each instance in turn the response-ready status and signal are enabled and `RESP_READY_FORCE` written; `RESP_READY_STAT` must read 1 and `tb_i3c_irq` must read exactly the instance's own bit within the poll bound. Clearing the force must drop the status and every line. The response queue is empty throughout, so nothing but the force sets the bit, and the other five instances stay at reset while one is driven, so a line that follows the wrong instance or two lines that move together fails the one-hot compare.
+* On each instance in turn the response-ready status and signal are enabled and `RESP_READY_FORCE` written; `RESP_READY_STAT` must read 1 and `tb_i3c_irq` must read exactly the instance's own bit within the poll bound. The `i3c_interrupt_o` lanes must read the same one-hot value before `tb_i3c_irq` does and while it does. Clearing the force must drop the status and every line of both. The response queue is empty throughout, so nothing but the force sets the bit, and the other five instances stay at reset while one is driven, so a line that follows the wrong instance or two lines that move together fails the one-hot compare.
 
 *Test Procedure*:
 
-Drive `smc_i3c_irq_route_test_seq`. Each checker below is a named compare the DUT can fail; a token is emitted only after that compare holds.
+Drive `smc_i3c_irq_route_test_seq`. On each instance it polls `tb_i3c_interrupt` to `1 << n` before polling `tb_i3c_irq`, and to 0 before polling `tb_i3c_irq` to 0 after the force is cleared. Each checker below is a named compare the DUT can fail; a token is emitted only after that compare holds.
 
 *Checkers*:
 
@@ -54601,9 +54613,10 @@ Drive `smc_i3c_irq_route_test_seq`. Each checker below is a named compare the DU
 |===
 |Checker |Description
 |`CHK-I3C-IRQ-ROUTE` |One line per instance: with the lines all low and the status clear beforehand, `RESP_READY_FORCE` with the status and signal enables set raised `RESP_READY_STAT` and `tb_i3c_irq` read exactly `1 << n` (peripheral interrupt 12 + n) within the bound, and clearing the force dropped the status and every line; any other line, a missing line or a line that stays fails it
+|`CHK-I3C-IRQ-PORT-ROUTE` |One line per instance: `RESP_READY_FORCE` raised `tb_i3c_interrupt` to exactly `1 << n` within the bound, it still read `1 << n` once `tb_i3c_irq` did, and clearing the force dropped every lane; a lane of another instance, a missing lane or a lane that stays fails it
 |===
 
-*Pass Criteria*: `CHK-I3C-IRQ-ROUTE` holds on all six instances and every sequence assert holds. Enrolled in: `all`, `hosted`.
+*Pass Criteria*: `CHK-I3C-IRQ-ROUTE` and `CHK-I3C-IRQ-PORT-ROUTE` hold on all six instances and every sequence assert holds. Enrolled in: `all`, `hosted`.
 
 *Scope limit*: The force path is the stimulus; no bus transfer raises the interrupt here. The PLIC's own claim of the line is proven by the firmware leaves that run on the CPU.
 
@@ -54971,8 +54984,8 @@ draws nothing from the seed.
 *Test Coverage*:
 
 * The register path from SEP_IN to UART0 crosses into the UART clock, so its length depends on the run's clock periods. It is measured first: a write setting `LCR.SET_BREAK` drives the TX pad low one clock after it takes effect.
-* THR write on the empty clock. With divisor 1 and 8N1, two bytes are queued and the transmit FIFO empties as the second moves to the transmitter, 288 clocks after the first byte's start bit reaches the TX pad. A third THR write is placed at each of two clocks either side of that clock. `uart_core.sv` clears the THR-empty interrupt's cleared flag on the empty clock and sets it on a THR write, so the on-clock write leaves a byte queued with the flag clear. With the TX pad wired back to RX, all three bytes of every point must arrive in order.
-* FCR write on the timeout clock. The bench drives a byte on the RX pad, and the timeout count reaches its limit of 40 bit ticks 1589 clocks after the start bit begins. A write clearing `FCR.FIFO_ENABLE` is placed at each of two clocks either side of that clock. After each point the FIFO is enabled again and a byte driven on RX must read back intact.
+* THR write on the empty clock. With divisor 1 and 8N1, two bytes are queued and the transmit FIFO empties as the second moves to the transmitter, 144 clocks after the first byte's start bit reaches the TX pad. A third THR write is placed at each of two clocks either side of that clock. `uart_core.sv` clears the THR-empty interrupt's cleared flag on the empty clock and sets it on a THR write, so the on-clock write leaves a byte queued with the flag clear. With the TX pad wired back to RX, all three bytes of every point must arrive in order.
+* FCR write on the timeout clock. The bench drives a byte on the RX pad, and the timeout count reaches its limit of 40 bit ticks 797 clocks after the start bit begins. A write clearing `FCR.FIFO_ENABLE` is placed at each of two clocks either side of that clock. After each point the FIFO is enabled again and a byte driven on RX must read back intact.
 
 *Test Procedure*:
 
@@ -58708,7 +58721,7 @@ Drive `smc_dfd_cla_irq_plic_source_test_seq`. Each checker below is a named comp
 
 *Pass Criteria*: `CHK-CLA-ACTION-CODE` and `CHK-CLA-IRQ-PLIC-322` hold after their compares and every sequence assert holds. Enrolled in: `all`, `hosted`.
 
-*Scope limit*: The hold and release of the line around the W2C write are the subject of `smc_dfd_cla_irq_w2c_release_test` (<<sec-609-smc_dfd_cla_irq_w2c_release_test>>) and are not graded here. Source 321 can only read 0 on this bench, which ties `tdr_dbg_ctrl_clock_stop_en_i` low.
+*Scope limit*: The hold and release of the line around the W2C write are the subject of `smc_dfd_cla_irq_w2c_release_test` (<<sec-609-smc_dfd_cla_irq_w2c_release_test>>) and are not graded here. Source 321 can only read 0 in this leaf, which holds `tdr_dbg_ctrl_clock_stop_en_i` low.
 '''''
 
 [[sec-609-smc_dfd_cla_irq_w2c_release_test]]
@@ -58767,7 +58780,7 @@ Drive `smc_dfd_cla_irq_w2c_release_test_seq`. Each checker below is a named comp
 
 *Source Module*: `smc_dfd_cla_clock_halt_hold_test`
 
-*BFM / Model*: ocah_axi_vip (AXI) on SEP_IN, 8-byte accesses to the CLA registers, 4-byte accesses to `DEBUG_CTRL`; the reset agent (`env.reset_agent`) for the cool-reset pin; bench probes `tb_cla_halt_clock_global` (the wrapper's `halt_clock_global_or_o`) and `tb_cla_clock_stop`; bench signals `rst_primary_smc_clk_no`, `tb_rst_warm_smc_clk_n` and `tb_fuse_sense_done`
+*BFM / Model*: ocah_axi_vip (AXI) on SEP_IN, 8-byte accesses to the CLA registers, 4-byte accesses to `DEBUG_CTRL`; the reset agent (`env.reset_agent`) for the cool-reset pin; bench probes `tb_cla_halt_clock_global` (the wrapper's `halt_clock_global_or_o`), `tb_cla_clock_stop` and `tb_plic_pending_321`; bench input `tb_tdr_dbg_ctrl_clock_stop_en` (`tdr_dbg_ctrl_clock_stop_en_i`), driven on `clk_smc_i` falling edges; bench signals `rst_primary_smc_clk_no`, `tb_rst_warm_smc_clk_n` and `tb_fuse_sense_done`
 
 *Run mode*: one testlist entry in `testlists/cpu.toml`; groups `all`, `hosted`; `run_modes` `smoke`;
 `timeout_sec` 1800; tags `ci`; seed 1; tool Verilator (cocotb).
@@ -58775,13 +58788,14 @@ Drive `smc_dfd_cla_irq_w2c_release_test_seq`. Each checker below is a named comp
 *Randomization*: RAND-NONE: directed, every stimulus value is pinned by the entry and the sequence
 draws nothing from the seed.
 
-*Objective*: The CLA halt-clock request is held until the SMC primary reset. `hw/sys/smc/doc/dfd.adoc` states: "A halt-clock action sets a request that is held until the SMC primary reset: `CDbgEapStatus`, `EnableEap`, `EnableCla` and `DisableGlobalClockHalt` do not release it, and the mask and `tdr_dbg_ctrl_clock_stop_en_i` gate the output without clearing it."
+*Objective*: The CLA halt-clock request is held until the SMC primary reset. `hw/sys/smc/doc/dfd.adoc` states: "A halt-clock action sets a request that is held until the SMC primary reset: `CDbgEapStatus`, `EnableEap`, `EnableCla` and `DisableGlobalClockHalt` do not release it, and the mask and `tdr_dbg_ctrl_clock_stop_en_i` gate the output without clearing it." The same paragraph states: "a change of the enable reaches the output on the fourth `clk_smc_i` rising edge after it".
 
 *Test Coverage*:
 
 * The CLA is armed with `DEBUG_CTRL.xtrig_clk_halt_mask` bit 0 set and `Action0` of node 0 pair 0 is walked under an activating relation until `tb_cla_halt_clock_global` rises (`smc_dfd_cla_action_seq_utils`), and the first code that raises it has to be 1, the clock-halt code of `hw/sys/smc/doc/dfd.adoc` (Action Codes).
 * The four controls `dfd.adoc` names are taken away one at a time: the pair is moved to a relation that did not fire, the W2C write clears `CDbgEapStatus.Node0Eap0`, `EnableEap` is cleared, `DisableGlobalClockHalt` is set and `EnableCla` is cleared. The request must read 1 after each. The `CDbgNode0Eap0` write that drops the action and every `CDbgClaCtrlStatus` write are read back, and `Action0`, `LogicalOp`, `EnableCla`, `EnableEap` and `DisableGlobalClockHalt` must read as written (`dfd_cla.rdl`: each is `sw = rw`), so each sample is taken with its control removed.
 * `xtrig_clk_halt_mask` bit 0 is cleared and set again with the request held; `DEBUG_CTRL` is read back as written both times (`dfx_ctrl_status.rdl`: both written fields are `sw = rw`).
+* With the request held and the mask set, `tdr_dbg_ctrl_clock_stop_en_i` is raised, cleared and raised again, each change midway between two `clk_smc_i` rising edges. `tb_cla_clock_stop` is sampled at the change and after each of the next six rising edges, and `tb_cla_halt_clock_global` must read 1 at each of those edges. After the first rise, `tb_plic_pending_321` (PLIC source 321, raw bit 320, `interrupts.adoc`) must read 1. The enable is cleared before the reset.
 * The SMC primary reset is applied through the cool-reset pin (`clk_rst.adoc`: the filtered pin request feeds the primary reset), the mask bit, the `CDbgNode0Eap0` pair and the control word of the last hold sample are written again and read back, and the request must read 0. `DEBUG_CTRL`, `CDbgNode0Eap0` and `CDbgClaCtrlStatus` hold the same values at the sample before the reset and at the sample after it; `CDbgEapStatus`, the fourth register the leaf writes, takes only the W2C write, and `Node0Eap0` reads 0 after that write and at the sample after the reset.
 
 *Test Procedure*:
@@ -58797,13 +58811,14 @@ Drive `smc_dfd_cla_clock_halt_hold_test_seq`. Each checker below is a named comp
 |`CHK-CLA-ACTION-CODE` |The first `Action0` code, walked upward from 0, after which `tb_cla_halt_clock_global` reads 1 is 1, the clock-halt code of `hw/sys/smc/doc/dfd.adoc` (Action Codes); a request raised by code 0, or first raised by any other code, fails it
 |`CHK-CLA-CLOCK-HALT-HOLD` |`tb_cla_halt_clock_global` reads 1 at each of five samples: after the action dropped, after the W2C write (with `CDbgEapStatus.Node0Eap0` read as 0), after `EnableEap` was cleared, after `DisableGlobalClockHalt` was set and after `EnableCla` was cleared, with `CDbgNode0Eap0` and each of the four `CDbgClaCtrlStatus` writes up to the last sample read back as written; a 0 at any sample, or a control bit that does not read as written, fails it
 |`CHK-CLA-CLOCK-HALT-MASK-GATE` |With the request held, `tb_cla_halt_clock_global` reads 0 with `xtrig_clk_halt_mask` bit 0 clear and 1 with it set again; a request still passed with the bit clear, or one that does not return, fails it
+|`CHK-CLA-CLOCK-STOP-EN-SYNC` |For each of the three enable changes, `tb_cla_clock_stop` reads the old value at the change and after `clk_smc_i` rising edges 1 to 3, and the new value after edges 4 to 6; `tb_cla_halt_clock_global` reads 1 after each edge; `tb_plic_pending_321` reads 1 within four further edges of the first rise. An output that follows the enable before the fourth edge, or that does not follow it at that edge, fails it
 |`CHK-CLA-CLOCK-HALT-PRIMARY-RESET` |After the cool-reset pin has taken `rst_primary_smc_clk_no` low and high, with `xtrig_clk_halt_mask` bit 0, the `CDbgNode0Eap0` pair and the control word of the last hold sample written again and read back, `tb_cla_halt_clock_global` reads 0 on 20 of 20 `clk_smc_i` cycles and at the sample after them, where `CDbgEapStatus.Node0Eap0` also reads 0; a request that survives the reset fails it
 |===
 
 
-*Pass Criteria*: `CHK-CLA-ACTION-CODE`, `CHK-CLA-CLOCK-HALT-HOLD`, `CHK-CLA-CLOCK-HALT-MASK-GATE` and `CHK-CLA-CLOCK-HALT-PRIMARY-RESET` hold after their compares and every sequence assert holds. Enrolled in: `all`, `hosted`.
+*Pass Criteria*: `CHK-CLA-ACTION-CODE`, `CHK-CLA-CLOCK-HALT-HOLD`, `CHK-CLA-CLOCK-HALT-MASK-GATE`, `CHK-CLA-CLOCK-STOP-EN-SYNC` and `CHK-CLA-CLOCK-HALT-PRIMARY-RESET` hold after their compares and every sequence assert holds. Enrolled in: `all`, `hosted`.
 
-*Scope limit*: The bench ties `tdr_dbg_ctrl_clock_stop_en_i` low, so the gate by that input and the clocks-stopped output (`tb_cla_clock_stop` is logged, not compared) are not graded. That the probed `halt_clock_global_or_o` is the request ANDed with `xtrig_clk_halt_mask` bit 0, ahead of the gate by `tdr_dbg_ctrl_clock_stop_en_i`, is read from the RTL (`smc_dfd_wrap.sv`): it is an implementation fact, not a document statement. The expected values come from `dfd.adoc`. Only node 0 pair 0 is fired and only the global halt request is observed; `DisableLocalClockHalt` stays 1. Of the resets, only the primary reset through the cool-reset pin is applied.
+*Scope limit*: The enable is driven only with the request held and the mask set, so the output is graded against the enable and not against the request or the mask; RTL simulation shows the synchronizer depth and the output register, not metastability. That the probed `halt_clock_global_or_o` is the request ANDed with `xtrig_clk_halt_mask` bit 0, ahead of the gate by `tdr_dbg_ctrl_clock_stop_en_i`, is read from the RTL (`smc_dfd_wrap.sv`): it is an implementation fact, not a document statement. The expected values come from `dfd.adoc`. Only node 0 pair 0 is fired and only the global halt request is observed; `DisableLocalClockHalt` stays 1. Of the resets, only the primary reset through the cool-reset pin is applied.
 '''''
 
 [[sec-610-smc_ext_irq_upper_walk_test]]

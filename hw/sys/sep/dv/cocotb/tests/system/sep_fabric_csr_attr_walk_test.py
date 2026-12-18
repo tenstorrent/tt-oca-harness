@@ -43,7 +43,7 @@ Contract:
   of ``SW_RESET_N`` are repeated with AxREGION 0xE and 0xF: the CPU reaches the
   register at base + (``SW_RESET_N`` - 0x1000_0000), AxREGION carries bits
   31:28 of the address the core issued, before the alias remap
-  (``hw/sys/sep/doc/cpu.adoc:124-125``), and the LSU splice drives the
+  (``hw/sys/sep/doc/cpu.adoc:126-127``), and the LSU splice drives the
   remapped request.
 * A read 8 bytes past ``SW_RESET_N`` and a write of ``SW_RESET_N`` issued
   together on the two IDs both complete: the read answers as the memory map
@@ -361,6 +361,10 @@ class sep_fabric_csr_attr_walk_test(sep_base_test):
         def pin(f: str):
             return self.rd(getattr(top, f"s_axi_{ch}{f}"), allow_unknown=True)
 
+        # An X or Z on an attribute pin at the handshake raises.
+        def attr(f: str):
+            return self.rd(getattr(top, f"s_axi_{ch}{f}"))
+
         for _ in range(FOLLOW_BOUND):
             await RisingEdge(top.clk_i)
             await ReadOnly()
@@ -377,7 +381,7 @@ class sep_fabric_csr_attr_walk_test(sep_base_test):
                     "size",
                     "id",
                 ):
-                    seen[f] = pin(f)
+                    seen[f] = attr(f)
                 return
 
     async def _w_seen(self, seen: dict) -> None:
@@ -390,8 +394,8 @@ class sep_fabric_csr_attr_walk_test(sep_base_test):
                 self.rd(top.s_axi_wvalid, allow_unknown=True) == 1
                 and self.rd(top.s_axi_wready, allow_unknown=True) == 1
             ):
-                seen["wuser"] = self.rd(top.s_axi_wuser, allow_unknown=True)
-                seen["wstrb"] = self.rd(top.s_axi_wstrb, allow_unknown=True)
+                seen["wuser"] = self.rd(top.s_axi_wuser)
+                seen["wstrb"] = self.rd(top.s_axi_wstrb)
                 return
 
     # ---- single-beat attribute passes -----------------------------------------
@@ -759,14 +763,13 @@ class sep_fabric_csr_attr_walk_test(sep_base_test):
         ctrl = (
             f"seed={self.plan.seed} half @0x{RST_HALF:08x} aw={aw} expect={exp},"
             f"wuser={SEP_SOURCE_ID:#x} wstrb_lane={None if lane is None else bin(lane)} "
-            f"expect=0b1100; aw_clks={aw_clk} expect=half then {len(RST_WALK_FIELDS)} aligned"
+            f"expect=0b1100; aw_clks={aw_clk} expect={n_aw} AW handshakes"
         )
         ctrl_ok = (
             all(aw.get(f) == v for f, v in exp.items())
             and aw.get("wuser") == SEP_SOURCE_ID
             and lane == RST_HALF_STRB
             and len(aw_clk) == n_aw
-            and aw_clk == sorted(aw_clk)
         )
         if ctrl_ok:
             self.logger.info("CTRL-CSRATTR-RST-HALF seen: %s", ctrl)

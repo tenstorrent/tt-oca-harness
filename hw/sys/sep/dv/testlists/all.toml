@@ -192,6 +192,7 @@ tests = [
     "sep_fabric_filter_match_priority_rand_test",
     "sep_boot_rom_aperture_sweep_test",
     "sep_boot_rom_parity_test",
+    "sep_cpu_ndmreset_quiesce_test",
     "sep_mailbox_datapath_walk_test",
     "sep_debug_master_target_matrix_test_sba",
     "sep_debug_master_target_matrix_test_sba_sepdbg_open",
@@ -468,6 +469,7 @@ tests = [
     "sep_cpu_reset_entry_test_rma_sip",
     "sep_cpu_reset_entry_test_rma_sip_wdt_store",
     "sep_cpu_rstvec_dbg_closed_test",
+    "sep_cpu_ndmreset_quiesce_test",
     "sep_debug_master_target_matrix_test",
     "sep_boot_rom_aperture_sweep_test",
     "sep_boot_rom_parity_test",
@@ -1148,7 +1150,7 @@ tests = [
 # entries, sep_tcm_dma_aperture_ecc_test and the
 # sep_debug_master_target_matrix_test_sba entries).
 name = "phase3_memory_boot_reset"
-expected_count = 35
+expected_count = 36
 tests = [
     "sep_boot_release_terms_test",
     "sep_boot_release_terms_test_smc_hold",
@@ -1166,6 +1168,7 @@ tests = [
     "sep_cpu_reset_entry_test_rma_sip",
     "sep_cpu_reset_entry_test_rma_sip_wdt_store",
     "sep_cpu_rstvec_dbg_closed_test",
+    "sep_cpu_ndmreset_quiesce_test",
     "sep_secure_tm_strap_sampling_test",
     "sep_cpu_ctrl_reg_shape_test",
     "sep_timer_clock_contract_test",

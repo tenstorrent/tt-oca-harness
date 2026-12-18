@@ -55,11 +55,14 @@ WINDOW_HOLD_CYCLES = 2
 class sep_axi_id_routing_test(sep_base_test):
     """Concurrent reads on distinct AXI IDs land on their own requests."""
 
-    async def _watch_rid_order(self, order: list[int]) -> None:
-        """Append the RID of each last R beat on the LSU port, in arrival order."""
+    async def _watch_ids(self, ar_ids: list[int], order: list[int]) -> None:
+        """Append the ARID of each AR handshake and the RID of each last R beat
+        on the LSU port, in handshake order."""
         dut = cocotb.top
         while True:
             await RisingEdge(dut.clk_i)
+            if _hs(dut.s_axi_arvalid, dut.s_axi_arready):
+                ar_ids.append(int(dut.s_axi_arid.value))
             if _hs(dut.s_axi_rvalid, dut.s_axi_rready) and _bit(dut.s_axi_rlast):
                 order.append(int(dut.s_axi_rid.value))
 
@@ -99,8 +102,9 @@ class sep_axi_id_routing_test(sep_base_test):
         # in flight for the fabric to place.
         ids = list(range(SCRATCH_WORDS))
         open_graded_window(TEST, self.logger)
+        ar_ids: list[int] = []
         rid_order: list[int] = []
-        order_watch = cocotb.start_soon(self._watch_rid_order(rid_order))
+        order_watch = cocotb.start_soon(self._watch_ids(ar_ids, rid_order))
         results = await idr.concurrent_reads(ids)
         await ClockCycles(cocotb.top.clk_i, WINDOW_HOLD_CYCLES)
         order_watch.kill()
@@ -168,24 +172,24 @@ class sep_axi_id_routing_test(sep_base_test):
         )
 
         # --- CHK-ID-TOP -------------------------------------------------------
-        # A breadth guard on the stimulus, not a second routing claim: the
-        # routing compare above already covers every ID it was given, so what
-        # this grades is that the set GIVEN reached the top of the ID field.
-        # An ID field carried in too few bits only shows up as a data mismatch
-        # if a read was actually issued on the top ID, and a future edit that
-        # shortened the ID list would leave CHK-ID-ROUTE passing over a subset
-        # with nothing to say so.
-        issued = sorted(axi_id for axi_id, _, _, _ in results)
+        # The IDs as the bus carried them: one AR handshake and one last R beat
+        # per ID of the whole 0..ID_MAX field on the LSU port pins. An ID field
+        # carried in too few bits only shows up as a data mismatch if a read
+        # was actually issued on the top ID, so the set on the bus must reach
+        # it; and a response whose RID was truncated or swapped leaves an ID
+        # missing or repeated among the R beats.
+        full = list(range(ID_MAX + 1))
         self._grade(
-            issued == list(range(ID_MAX + 1)),
-            f"CHK-ID-TOP FAIL: the reads covered IDs {issued}, not the whole "
-            f"0..{ID_MAX} field the port carries. CHK-ID-ROUTE only compares the "
-            "IDs it was given, so a short list would pass it while leaving the "
-            "top of the ID field unexercised",
+            sorted(ar_ids) == full and sorted(rid_order) == full,
+            f"CHK-ID-TOP FAIL: the LSU port carried ARIDs {ar_ids} and last-beat "
+            f"RIDs {rid_order}; each must hold every ID of the 0..{ID_MAX} field "
+            "exactly once",
         )
         self.logger.info(
-            "CHK-ID-TOP PASS: the routing compare covered every ID 0..%d the "
-            "port's field carries, so no ID slot was left unexercised",
+            "CHK-ID-TOP PASS: the LSU port carried ARIDs %s and last-beat RIDs %s, "
+            "each every ID 0..%d once",
+            ar_ids,
+            rid_order,
             ID_MAX,
         )
         close_graded_window(self.logger)

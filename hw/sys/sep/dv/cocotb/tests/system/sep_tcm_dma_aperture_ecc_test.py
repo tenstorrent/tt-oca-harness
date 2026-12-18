@@ -126,8 +126,9 @@ Checkers:
                  ERROR_CODE (CTRL-TCM-SOC-TWIN), and the range registers read
                  back (CTRL-TCM-SOC-RANGE-RB); ERROR_CODE reads 0 after the STATUS
                  clear before each start (CTRL-TCM-SOC-PRE), and ADDR_SPACE_ID
-                 (src_asid and dst_asid), SRC_ADDR_HI, DST_ADDR_HI and
-                 TRANSFER_WIDTH read back as drawn before GO
+                 (src_asid and dst_asid), SRC_ADDR_LO, SRC_ADDR_HI, DST_ADDR_LO,
+                 DST_ADDR_HI and TRANSFER_WIDTH read back as drawn before GO, and
+                 CONTROL.OPCODE reads back the drawn opcode after GO
                  (CTRL-TCM-SOC-PROG, every start of the leg), else CTRL-MISSING.
   CHK-TCM-SOC-TIED  each start that selects a tied-off address space and passes
                  the configuration checks (the two in-range twins, SYS_ADDR to
@@ -1345,19 +1346,33 @@ class sep_tcm_dma_aperture_ecc_test(sep_base_test):
             chunk=0 if kind == "size_err" else nbytes,
             width_enc=WIDTH_OF[nbytes],
         )
-        # ADDR_SPACE_ID, SRC_ADDR_HI, DST_ADDR_HI and TRANSFER_WIDTH read back as
-        # drawn before GO (sw=rw in secure_dma.rdl).
+        # ADDR_SPACE_ID, the four address words and TRANSFER_WIDTH read back as drawn
+        # before GO, and CONTROL.OPCODE reads back the opcode after GO (sw=rw in
+        # secure_dma.rdl). OPCODE resets to COPY and a COPY into a tied-off target also
+        # never completes, so a lost OPCODE or address word gives the same verdict.
         written = {**written, "ADDR_SPACE_ID": asid_word(sa, da)}
         prog = []
-        for reg in ("ADDR_SPACE_ID", "SRC_ADDR_HI", "DST_ADDR_HI", "TRANSFER_WIDTH"):
+        for reg in (
+            "ADDR_SPACE_ID",
+            "SRC_ADDR_LO",
+            "SRC_ADDR_HI",
+            "DST_ADDR_LO",
+            "DST_ADDR_HI",
+            "TRANSFER_WIDTH",
+        ):
             mask = _D.mask32(reg)
             got = await self.dma.rd(_D.addr(reg)) & mask
             prog.append((reg, got, written[reg] & mask))
+        await self.dma.go(opcode=op)
+        op_mask = _D.field_mask("CONTROL", "opcode")
+        got_op = (await self.dma.rd(_D.addr("CONTROL")) & op_mask) >> _D.field_lsb(
+            "CONTROL", "opcode"
+        )
+        prog.append(("OPCODE", got_op, op))
         line = f"{name} " + " ".join(f"{n.lower()}=0x{g:x}/0x{w:x}" for n, g, w in prog)
         if any(g != w for _, g, w in prog):
             self._missing("CTRL-TCM-SOC-PROG", line)
         self.logger.info("CTRL-TCM-SOC-PROG: %s", line)
-        await self.dma.go(opcode=op)
         window = self.dma.done_bound(nbytes)
         res = {"window": window}
         if kind.endswith("_err") or kind == "zf_hi":

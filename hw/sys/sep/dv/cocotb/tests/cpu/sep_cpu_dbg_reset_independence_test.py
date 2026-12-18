@@ -21,7 +21,9 @@ import pyuvm
 from cocotb.triggers import ClockCycles
 from sep_base_test import sep_base_test
 
-# Cycles to let the combinational/async reset path settle after a reset-input edge.
+# Cycles to let the reset path settle after a reset-input edge. The path is
+# combinational: hw/sys/sep/doc/reset_controller.adoc gives sep_cpu_reset_no as
+# sep_reset_n ANDed with wdt_rst_ni.
 _SETTLE = 5
 
 
@@ -55,7 +57,9 @@ class sep_cpu_dbg_reset_independence_test(sep_base_test):
         self.logger.info("CHK-BASELINE PASS: both reset observables released with dbg_rstb_i high")
 
         # CHK-LIVE: a real reset source (wdt_rst_ni_i low) MUST drop sep_cpu_reset_n,
-        # proving the observable is live rather than stuck at 1.
+        # proving the observable is live rather than stuck at 1. The expected levels
+        # are those of hw/sys/sep/doc/clk_rst.adoc, CPU reset row: the watchdog reset
+        # restarts the CPU without asserting sep_reset_n.
         dut.wdt_rst_ni_i.value = 0
         await ClockCycles(dut.clk_i, _SETTLE)
         await self._check_reset(

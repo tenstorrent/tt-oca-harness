@@ -36,7 +36,9 @@ module avsbus_controller #(
   input  logic            avs_sdata_i,                      // AVS slave data in.
                                                             // Serial response from the target
                                                             // device, sampled on the falling
-                                                            // strobe of the AVS clock.
+                                                            // strobe of the AVS clock. The idle
+                                                            // interrupt detection samples it
+                                                            // through a synchronizer.
   output logic            avs_mdata_o,                      // AVS master data out.
                                                             // Serial command transmission, driven
                                                             // on the rising strobe of the AVS
@@ -200,6 +202,10 @@ module avsbus_controller #(
   logic [7:0] avs_retry_countdown;
   logic [1:0] avs_sdata_interrupt_detect;
   logic clear_avs_slave_issued_interrupt_pending;
+  logic avs_sdata_synced;
+  logic [2:0] fall_strobe_q;
+  logic interrupt_window;
+  logic [2:0] interrupt_window_q;
   logic avs_max_retries_attempted;
   logic avs_retry_condition_detected;
 
@@ -1114,11 +1120,7 @@ module avsbus_controller #(
                     (cur_state == AVS_END_1ST_SUBFRAME ||
                      cur_state == AVS_RETRY_END_XMIT_SUBFRAME) &&
                      avs_sdata_capture[31:30] == 2'b00
-                ) || (
-                    (cur_state == AVS_IDLE ||
-                     cur_state == AVS_SLAVE_RESYNC ||
-                     cur_state == AVS_LAUNCH_FRAME_POST_RESYNC) && avs_sdata_interrupt_detect == 2'b00
-               )))
+                ) || avs_sdata_interrupt_detect == 2'b00))
    begin
       R_avs_interrupt_F_avs_slave_issued_interrupt <= 1'b1;
     end else if (rise_strobe && (clear_avs_slave_issued_interrupt_pending ||
@@ -1210,15 +1212,30 @@ module avsbus_controller #(
 
 
   // To detect 2 back-to-back '0' bits from slave during IDLE or RESYNC, indicating
-  // an interrupt:
+  // an interrupt. A slave can pull avs_sdata_i low while the bus clock is stopped, so the
+  // sample is synchronized; the fall strobe and the window are delayed by the synchronizer
+  // depth, so the detector takes the value avs_sdata_i had at each fall strobe:
+  prim_sync3 u_avs_sdata_sync (
+    .clk_i(clk_reg_i),
+    .d_i  (avs_sdata_i),
+    .q_o  (avs_sdata_synced)
+  );
+
+  assign interrupt_window = cur_state == AVS_IDLE ||
+                            cur_state == AVS_SLAVE_RESYNC ||
+                            cur_state == AVS_LAUNCH_FRAME_POST_RESYNC;
+
+  `OCAH_FFSRN(fall_strobe_q, {fall_strobe_q[1:0], fall_strobe}, '0, clk_reg_i,
+              reset_n_apb_clk_syncd)
+  `OCAH_FFSRN(interrupt_window_q, {interrupt_window_q[1:0], interrupt_window}, '0, clk_reg_i,
+              reset_n_apb_clk_syncd)
+
   always_ff @(posedge clk_reg_i) begin
     if (~reset_n_apb_clk_syncd) begin
       avs_sdata_interrupt_detect <= 2'b11;
-    end else if (fall_strobe && (cur_state == AVS_IDLE ||
-                cur_state == AVS_SLAVE_RESYNC ||
-                cur_state == AVS_LAUNCH_FRAME_POST_RESYNC)) begin
-      avs_sdata_interrupt_detect <= {avs_sdata_interrupt_detect[0], avs_sdata_i};
-    end else if (fall_strobe && R_avs_interrupt_F_avs_slave_issued_interrupt) begin
+    end else if (fall_strobe_q[2] && interrupt_window_q[2]) begin
+      avs_sdata_interrupt_detect <= {avs_sdata_interrupt_detect[0], avs_sdata_synced};
+    end else if (fall_strobe_q[2] && R_avs_interrupt_F_avs_slave_issued_interrupt) begin
       // Reset once an interrupt has been detected:
       avs_sdata_interrupt_detect <= 2'b11;
     end

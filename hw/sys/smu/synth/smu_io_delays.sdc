@@ -106,10 +106,13 @@ set_input_delay  [expr $clock_periods(TELEMETRYCLK_PERIOD)*$io_budget(default)] 
 set_input_delay  [expr $clock_periods(ck_feedthru_PERIOD)*$io_budget(default)]  -clock [get_clock ck_feedthru] [get_ports {smc_ext_interrupts_i*}] -add_delay
 set_output_delay [expr $clock_periods(SYSCLK_PERIOD)*$io_budget(default)]       -clock [get_clock SMUCLK] [get_ports {smc_ext_mailbox_interrupts_o*}] -add_delay
 # `gpio_interrupt_o*` comes from the SMUCLK register plane like the interrupt
-# outputs above; `uart_interrupt_o*` is the UART's own interrupt, which the
-# PERIPHERALCLK UART core drives directly.
+# outputs above; `uart_interrupt_o*`, `i2c_interrupt_o*` and `i3c_interrupt_o*`
+# are the UART, I2C and I3C cores' own interrupts, which those PERIPHERALCLK
+# cores drive directly.
 set_output_delay [expr $clock_periods(SYSCLK_PERIOD)*$io_budget(default)]       -clock [get_clock SMUCLK] [get_ports {gpio_interrupt_o*}] -add_delay
 set_output_delay [expr $clock_periods(PERIPHERALCLK_PERIOD)*$io_budget(default)] -clock [get_clock PERIPHERALCLK] [get_ports {uart_interrupt_o*}] -add_delay
+set_output_delay [expr $clock_periods(PERIPHERALCLK_PERIOD)*$io_budget(default)] -clock [get_clock PERIPHERALCLK] [get_ports {i2c_interrupt_o*}] -add_delay
+set_output_delay [expr $clock_periods(PERIPHERALCLK_PERIOD)*$io_budget(default)] -clock [get_clock PERIPHERALCLK] [get_ports {i3c_interrupt_o*}] -add_delay
 
 # efuse
 set_output_delay [expr $clock_periods(SYSCLK_PERIOD)*$io_budget(default)]       -clock [get_clock SMUCLK] [get_ports {smc_shadow_regs_o*}] -add_delay
@@ -276,6 +279,18 @@ set_output_delay $jtag_io_ext -clock [get_clock JTAG_TCK] [get_ports {jtag_ptap_
 # outputs above. Width follows `ic_reset_ext_t`; the integrator carries the SEP
 # xSPI reset overrides here, so the wildcard must stay a wildcard.
 set_output_delay $jtag_io_ext -clock [get_clock JTAG_TCK] [get_ports {jtag_ic_reset_ext_o*}] -add_delay
+
+# TAP side of an external JTAG block (read only when CFG.JTAG_ENABLE is 0)
+set_input_delay  $jtag_io_ext -clock [get_clock JTAG_TCK] [get_ports {jtag_clock_stop_i jtag_cla_clock_stop_en_i jtag_boot_stall_ovrd_i jtag_boot_stall_i}] -add_delay
+set_input_delay  $jtag_io_ext -clock [get_clock JTAG_TCK] [get_ports {jtag_ic_reset_smc_i* jtag_ic_reset_sep_i*}] -add_delay
+set_input_delay  $jtag_io_ext -clock [get_clock JTAG_TCK] [filter_collection [get_ports {jtag_*_dmi_tdr_i* jtag_*_cpu_client_tap_ctrl_i*}] {name !~ "*tck*"}] -add_delay
+set_input_delay  $jtag_io_ext -clock [get_clock JTAG_TCK] -clock_fall [get_ports {jtag_*_cpu_client_tdi_i}] -add_delay
+set_output_delay $jtag_io_ext -clock [get_clock JTAG_TCK] [get_ports {jtag_*_dmi_tdr_o* jtag_*_cpu_client_tdo_o}] -add_delay
+# Levels and resets toward the external JTAG block: its synchronizers and reset inputs take them.
+# Each is bounded from its launch clock, like lc_state_o and rst_cold_stable_ref_clk_no.
+set_output_delay [expr $clock_periods(ck_feedthru_PERIOD)*$io_budget(default)]  -clock [get_clock ck_feedthru] [get_ports dtp_cla_clock_stop_o] -add_delay
+set_output_delay [expr $clock_periods(SYSCLK_PERIOD)*$io_budget(default)]       -clock [get_clock SMUCLK] [get_ports {sep_dbg_disable_o*}] -add_delay
+set_output_delay [expr $clock_periods(REFCLK_PERIOD)*$io_budget(default)]       -clock [get_clock REFCLK] [get_ports powergood_stable_o] -add_delay
 
 # DTP Clock Stop Output
 set_output_delay [expr $clock_periods(SYSCLK_PERIOD)*$io_budget(default)]       -clock [get_clock SMUCLK] [get_ports dtp_stop_clks_o] -add_delay

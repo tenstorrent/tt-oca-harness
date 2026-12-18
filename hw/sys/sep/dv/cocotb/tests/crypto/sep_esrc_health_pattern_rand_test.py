@@ -6,10 +6,10 @@ Contract (``hw/ip/entropy_source/doc/architecture.adoc`` Health Testing and SHA-
 Whitening; ``hw/ip/entropy_source/regs/gen/adoc/entropy_source.adoc``):
   * Each of the 12 generators runs the repetition, adaptive-proportion (APT) and
     Markov testers on its own byte stream, with one shared set of limits and
-    one shared window (architecture.adoc:122, :124, :126). A failure latches
+    one shared window (architecture.adoc:123, :125, :127). A failure latches
     ``GENERATOR_n_HEALTH_STATUS`` with the ``HEALTH_TEST_STATUS`` allocation:
     bit 0 repetition, bit 3 APT, bits 4 and 5 Markov high and low
-    (architecture.adoc:126; entropy_source.adoc:423).
+    (architecture.adoc:127; entropy_source.adoc:423).
   * ``HEALTH_TEST_CTRL.ENABLE`` bits 0, 1 and 2 enable the repetition, APT and
     Markov testers; disabling a tester clears its state (entropy_source.adoc:256).
   * ``REPETITION_LIMIT`` is the maximum run, ``PROB_01_THRESHOLD`` the maximum and
@@ -28,14 +28,14 @@ Whitening; ``hw/ip/entropy_source/regs/gen/adoc/entropy_source.adoc``):
     ``APT_HI_TOTAL_FAILS`` non-zero (entropy_source.adoc:67, :326); which tester
     instances that counter counts is not stated.
   * The BIW stage computes y = a*b + c in GF(2^8) on the 12 lane bytes
-    (architecture.adoc:115), so constant-zero lanes give a zero 32-bit word: its
+    (architecture.adoc:116), so constant-zero lanes give a zero 32-bit word: its
     one count and alternation count are 0, below the maximum one count
     (``APT_PROPORTION_1BIT``, entropy_source.rdl:394) and the maximum alternation
     count (``PROB_01_THRESHOLD``, entropy_source.rdl:340). No high-side test fails:
-    ``HEALTH_TEST_STATUS`` bit 4 (architecture.adoc:126), ``APT_HI_TOTAL_FAILS`` and
+    ``HEALTH_TEST_STATUS`` bit 4 (architecture.adoc:127), ``APT_HI_TOTAL_FAILS`` and
     ``MARKOV_HI_TOTAL_FAILS`` (entropy_source.rdl:831, :851) stay 0.
   * With whitening on, 16 input words give 8 digest words
-    (architecture.adoc:142; entropy_source.adoc:104).
+    (architecture.adoc:143; entropy_source.adoc:104).
 
 Run mode: no_cpu (``lsu_stub_all_live``), real fuse sense of a TEST_DEV image
 with ``SIP_DIS`` = ``SYS_DIS`` = 0, ``+esrc_noise_force``. SW_RESET_N baseline 0x20: only the TRNG domain runs. The
@@ -211,7 +211,7 @@ Checkers:
                    carries a = T - 17 ones inside the first window after the
                    release. At the first wrap, bit 3 of GENERATOR_k_HEALTH_STATUS
                    reads 0: the TRNG reset clears the tester state and counters
-                   (architecture.adoc:220-221, :226-227; reset_controller.adoc:
+                   (architecture.adoc:217-219, :223-224; reset_controller.adoc:
                    203-204). At most 17 strobes come before the decorrelator bypass
                    acts, so the window holds at most a + 17 = T ones. ENABLE bit 1
                    stays 1 from the p ones to the grade, so no tester clear acts.
@@ -249,7 +249,8 @@ Checkers:
                    APT_HI in window b) after each full window: architecture.adoc:116
                    groups the 12 bytes into three sets of four but does not state
                    which lanes form a, b and c, and entropy_source.rdl:792-794 does
-                   not state which tester instance the watermark tracks.
+                   not state which tester instance the watermark tracks. The open
+                   specification question is the BIW byte-to-input map.
 Logged only: INFO-HT-FULL-TOTALS, the five total-fail counters before and after
 each full window (not graded: entropy_source.rdl:820-867 do not state which tester
 instances the totals count; no open specification question).
@@ -265,10 +266,9 @@ INTR_STATUS.HEALTH_TEST_FAILED before and after the constant-zero windows of
 CHK-ESRC-HT-BYPASS (not graded: entropy_source.rdl:840-847, :860-867 do not state
 which testers feed the totals, and the per-generator testers still see the stuck
 lanes in bypass; no open specification question).
-OBS-ESRC-HT-STICKY-ANY, ALERT_SUMMARY_FAIL_COUNTS.ANY_FAIL_COUNT before the bypass
-write and after the wrap of CHK-ESRC-HT-STICKY: no text states whether a window
-whose failure latched before the bypass counts as a failing window. No
-specification question: the count is diagnostic only.
+INFO-ESRC-HT-STICKY-ANY, ALERT_SUMMARY_FAIL_COUNTS.ANY_FAIL_COUNT before the bypass
+write and after the wrap of CHK-ESRC-HT-STICKY (diagnostic, not graded; no open
+specification question).
 """
 
 from __future__ import annotations
@@ -523,7 +523,7 @@ P_PROB_10 = _fbp("MARKOV_TEST_PROB_THRESHOLDS", "PROB_10_THRESHOLD")
 # Clocks the leaf holds an FCOV leg pass label before it writes 0.
 LEG_LABEL_CLKS = 2
 
-# Status bit allocation (architecture.adoc:126).
+# Status bit allocation (architecture.adoc:127).
 BIT_REP, BIT_APT, BIT_MKV_HI, BIT_MKV_LO = 0, 3, 4, 5
 GRADED_BITS = (1 << BIT_REP) | (1 << BIT_APT) | (1 << BIT_MKV_HI) | (1 << BIT_MKV_LO)
 TRIP_BIT = {"rep": BIT_REP, "mkv_hi": BIT_MKV_HI, "mkv_lo": BIT_MKV_LO}
@@ -582,7 +582,6 @@ class Bursts(LanePattern):
 
 
 # Reset limits of the window 2048 (the RDL reset column).
-RESET_APT_1BIT = _freset("APT_PROPORTION_1BIT", "LIMIT")
 RESET_REP_LIMIT = _freset("HEALTH_TEST_CTRL", "REPETITION_LIMIT")
 
 
@@ -850,11 +849,38 @@ class sep_esrc_health_pattern_rand_test(sep_base_test):
             await self._rd(A_FIFO_RDATA)
         raise AssertionError(f"ESRC FIFO_STATUS.LEVEL not 0 after {DRAIN_POPS} pops")
 
-    async def _write_reset_limits(self) -> None:
-        await self._wr(A_APT_1BIT, ENTROPY_SOURCE.value("APT_PROPORTION_1BIT"))
-        await self._wr(A_APT_LO, ENTROPY_SOURCE.value("APT_PROPORTION_LO"))
-        await self._wr(A_MARKOV, ENTROPY_SOURCE.value("MARKOV_TEST_PROB_THRESHOLDS"))
+    async def _write_reset_limits(self, leg: str) -> dict[str, int]:
+        """Write the RDL reset limits, read them back and require the reset values.
+
+        Returns the readback (APT_PROPORTION_1BIT.LIMIT, APT_PROPORTION_LO.LIMIT,
+        the MARKOV_TEST_PROB_THRESHOLDS word and REPETITION_LIMIT).
+        """
+        regs = {
+            "apt_1bit": (A_APT_1BIT, "APT_PROPORTION_1BIT"),
+            "apt_lo": (A_APT_LO, "APT_PROPORTION_LO"),
+            "markov": (A_MARKOV, "MARKOV_TEST_PROB_THRESHOLDS"),
+        }
+        for addr, reg in regs.values():
+            await self._wr(addr, ENTROPY_SOURCE.value(reg))
         await self._ht_ctrl(rep_limit=RESET_REP_LIMIT)
+        rb = {}
+        ok = True
+        for key, (addr, reg) in regs.items():
+            mask = ENTROPY_SOURCE.mask(reg)
+            rb[key] = (await self._rd(addr)) & mask
+            ok = ok and rb[key] == ENTROPY_SOURCE.value(reg) & mask
+        rb["rep_limit"] = ((await self._rd(A_HT_CTRL)) & M_REP_LIMIT) >> P_REP_LIMIT
+        ok = ok and rb["rep_limit"] == RESET_REP_LIMIT
+        self.chk.ctrl(
+            "HT-RESET-LIMITS",
+            ok,
+            leg=leg,
+            apt_1bit=f"0x{rb['apt_1bit']:x}",
+            apt_lo=f"0x{rb['apt_lo']:x}",
+            markov=f"0x{rb['markov']:x}",
+            rep_limit=rb["rep_limit"],
+        )
+        return rb
 
     # --- word-counted waits ----------------------------------------------------
     def _word_bound(self, count: int, window: int) -> int:
@@ -1079,7 +1105,7 @@ class sep_esrc_health_pattern_rand_test(sep_base_test):
     async def _wait_wrap(self, window: int) -> int:
         """The noise word index at the next clock where ``esrc_window_wrap_o`` reads 1.
 
-        Sampled only while the ESRC and its APT tester are enabled. Bound: one window
+        Sampled only while the ESRC is enabled. Bound: one window
         of strobes plus two.
         """
         dut = cocotb.top
@@ -1746,7 +1772,7 @@ class sep_esrc_health_pattern_rand_test(sep_base_test):
             totals=list(t0.values()),
             intr_health_failed=int(bool(i0)),
         )
-        await self._write_reset_limits()
+        lim = await self._write_reset_limits("zero")
         open_graded_window(TEST, self.logger)
         await self._pattern_window([Stuck(0)] * NUM_LANES, 3 * w, w)
         s1, t1, i1 = await self._top_regs()
@@ -1765,6 +1791,9 @@ class sep_esrc_health_pattern_rand_test(sep_base_test):
             f"{t1['MARKOV_LO_TOTAL_FAILS']}",
             intr_health_failed=int(bool(i1)),
             ctrl_before=f"0x{s0:02x}",
+            apt_lo_limit=f"0x{lim['apt_lo']:x}",
+            markov_thresholds=f"0x{lim['markov']:x}",
+            rep_limit=lim["rep_limit"],
         )
         bit4 = (s1 >> BIT_MKV_HI) & 1
         self.chk.ok(
@@ -1784,7 +1813,7 @@ class sep_esrc_health_pattern_rand_test(sep_base_test):
     async def _presha(self, status: int, repcnt_total: int, window: int) -> None:
         """Whitener input words against digest words over a span between quiet clocks.
 
-        architecture.adoc:142: 16 input words give 8 digest words. The tap
+        architecture.adoc:143: 16 input words give 8 digest words. The tap
         (``env/sep_esrc_sha_tap.py``) traces every clock from the drained FIFO until
         PRESHA_PUSHES + PRESHA_TAIL input words; between its first and last quiet clock
         2 x output words == INPUT_COUNT(first) + input words - INPUT_COUNT(last).
@@ -1855,7 +1884,7 @@ class sep_esrc_health_pattern_rand_test(sep_base_test):
         try:
             await self._start(w, ctrl_fields={"BYPASS_ENTROPY_COMPRESSOR": 1})
             ctrl = await self._rd(A_CTRL)
-            await self._write_reset_limits()
+            await self._write_reset_limits("presha")
             enable = ((await self._rd(A_HT_CTRL)) & M_HT_ENABLE) >> P_HT_ENABLE
             s_start = (await self._rd(A_HT_STATUS)) & M_HT_STATUS
             await self._wr(A_HT_STATUS, s_start)
@@ -1920,12 +1949,12 @@ class sep_esrc_health_pattern_rand_test(sep_base_test):
         HEALTH_TEST_STATUS latches its failure bits until a write of one
         (entropy_source.rdl:352), so bit 0 still reads 1 after that wrap, and reads 0
         after a write of one to it (CHK-ESRC-HT-STICKY). ANY_FAIL_COUNT across the
-        wrap is OBS-ESRC-HT-STICKY-ANY.
+        wrap is INFO-ESRC-HT-STICKY-ANY.
         """
         w = RESET_WINDOW
         try:
             await self._start(w)
-            await self._write_reset_limits()
+            await self._write_reset_limits("sticky")
             await self._ht_ctrl(enable=HT_EN_REP)
             open_graded_window(TEST, self.logger)
             wrap0 = await self._wait_wrap(w)
@@ -1972,7 +2001,7 @@ class sep_esrc_health_pattern_rand_test(sep_base_test):
             expect_bit0_after_w1c=0,
             window=w,
         )
-        self.chk.obs("ESRC-HT-STICKY-ANY", any_fail_before=any_pre, any_fail_after=any_post)
+        self.chk.info("ESRC-HT-STICKY-ANY", any_fail_before=any_pre, any_fail_after=any_post)
 
     async def _ones_leg(self, apt_hi_zero: int | None) -> None:
         """Constant ones with the compressor in use and whitening off."""
@@ -1983,7 +2012,7 @@ class sep_esrc_health_pattern_rand_test(sep_base_test):
         s0 = (await self._rd(A_HT_STATUS)) & M_HT_STATUS
         a0 = (await self._rd(A_TOTALS["APT_HI_TOTAL_FAILS"])) & M_TOTAL
         self.chk.ctrl("HT-TOP-ONE", s0 == 0 and a0 == 0, status=f"0x{s0:02x}", apt_hi_total=a0)
-        await self._write_reset_limits()
+        lim = await self._write_reset_limits("one")
         # entropy_source.adoc:336: zero disables the low-side test, so bit 3 of
         # HEALTH_TEST_STATUS can come only from the 32-bit high side.
         await self._wr(A_APT_LO, ENTROPY_SOURCE.value("APT_PROPORTION_LO", LIMIT=0))
@@ -2034,7 +2063,7 @@ class sep_esrc_health_pattern_rand_test(sep_base_test):
             fifo_word=f"0x{fifo_word:08x}",
             ones_lanes=bin(fifo_word).count("1"),
             window=w,
-            apt_hi_limit=RESET_APT_1BIT,
+            apt_hi_limit=(lim["apt_1bit"] & M_APT_1BIT) >> P_APT_1BIT,
             status=f"0x{s1:02x}",
             apt_hi_total=a1,
             ctrl_before=f"0x{s0:02x}",

@@ -67,7 +67,7 @@ memory ports pass straight through to per-instance vectors on the
 `i3ccore_wrapper` boundary. In the SMC `recovery_payload_available_o`,
 `recovery_image_activated_o`, `peripheral_reset_o` and `escalated_reset_o` are
 left unconnected, `peripheral_reset_done_i` is tied low, and the interrupts
-reach peripheral interrupts 12 to 17.
+reach peripheral interrupts 12 to 17 and the SMC's `i3c_interrupt_o`.
 
 The register map below reproduces the upstream SystemRDL descriptions; those
 under `I3C_EC` are upstream's own rather than MIPI I3C HCI text. The fields below

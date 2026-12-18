@@ -54,7 +54,7 @@ Checks (one PASS line per mode cell, each with ``mode=<cpol><cpha><fullcyc>``):
   ``vendor/lowRISC/opentitan/upstream/hw/ip/spi_host/data/spi_host.hjson:222-224``
   (CONTROL.OUTPUT_EN): "Enable the SPI host output buffers for the sck, csb,
   and sd lines." Control: before the bring-up CONTROL write sets OUTPUT_EN,
-  both enables read 0 (``doc/integrator/src/smu-sep.adoc:381-382``: the host
+  both enables read 0 (``doc/integrator/src/smu-sep.adoc:427-428``: the host
   "drives no pad until software sets its ``CONTROL.OUTPUT_EN``"), else
   CTRL-MISSING.
 * CHK-SPI-PERIOD: every sck period of the graded pair is 2*(CLKDIV+1) clocks.
@@ -589,11 +589,11 @@ class sep_spi_pad_timing_cfg_rand_test(sep_base_test):
         self.logger.info("CHK-SPI-CTRL-OE PASS %s", line_oe)
         self.ran.add("CHK-SPI-CTRL-OE")
         self.logger.info(
-            "CHK-SPI-IDLE-LEVEL PASS seed=%d cpol=%d level=%d windows=%d control_toggles=%d "
+            "CHK-SPI-IDLE-LEVEL PASS seed=%d cpol=%d level=%s windows=%d control_toggles=%d "
             "mode=%s width=x%d",
             seed,
             c.cpol,
-            c.cpol,
+            sorted(levels),
             len(highs),
             min(toggles),
             c.mode,
@@ -610,12 +610,12 @@ class sep_spi_pad_timing_cfg_rand_test(sep_base_test):
         if not periods or bad:
             raise AssertionError(f"CHK-SPI-PERIOD FAIL {line}")
         self.logger.info(
-            "CHK-SPI-PERIOD PASS seed=%d clkdiv=%d periods=%d period_clk=%d expect=%d mode=%s "
+            "CHK-SPI-PERIOD PASS seed=%d clkdiv=%d periods=%d period_clk=%s expect=%d mode=%s "
             "width=x%d",
             seed,
             c.a,
             len(periods),
-            exp_p,
+            sorted(set(periods)),
             exp_p,
             c.mode,
             w,

@@ -50,7 +50,7 @@ Checkers:
                      and en bit. INTR_ENABLE.kmac_err reads its reset value 0
                      (kmac.adoc line 67) before the start, and vector bit 22 (KMAC
                      error, source 23, ``hw/sys/sep/doc/interrupts.adoc`` lines
-                     138-139) is high on no clock from the ``CMD.start`` write to
+                     145-147) is high on no clock from the ``CMD.start`` write to
                      the end of the hold: the enable is 0, so the raised kmac_err
                      raises no interrupt (kmac.adoc line 67: "Enable interrupt
                      when INTR_STATE.kmac_err is set"). The kmac_err read of 1 in
@@ -193,6 +193,7 @@ from env.sep_chk_log import SepChkLog
 from env.sep_fcov_gate import close_graded_window, open_graded_window, set_kmac_unsup_pass
 from env.sep_kmac_golden import encode_string, right_encode, sha3
 from env.sep_seeded_rng import SepSeededRng
+from env.sep_spec_tables import agg_from_pic
 from sep_base_test import sep_base_test
 from sep_reg_meta import KMAC
 from seq_lib.sep_axi_access_seq import SepAxiAccessSeq
@@ -230,8 +231,7 @@ _DONE = KMAC.field_mask("INTR_STATE", "kmac_done")
 _ERR = KMAC.field_mask("INTR_STATE", "kmac_err")
 _KMAC_INTR_ENABLE = KMAC.addr("INTR_ENABLE")
 _ERR_EN = KMAC.field_mask("INTR_ENABLE", "kmac_err")
-# hw/sys/sep/doc/interrupts.adoc lines 138-139: KMAC error is source 23, vector bit 22.
-_VEC_KMAC_ERR = 22
+_VEC_KMAC_ERR = agg_from_pic("KMAC error")
 _INTR_MASK = KMAC.mask32("INTR_STATE")
 _ERR_CODE_MASK = KMAC.field_mask("ERR_CODE", "err_code")
 _CMD_ERR_PROCESSED = KMAC.field_mask("CMD", "err_processed")
@@ -746,7 +746,7 @@ class sep_kmac_unsupported_cfg_inject_test(sep_base_test):
         digest = await self.kmac.read_digest(_RECOVER_DIGEST_WORDS)
         await self._wr(KMAC_CMD, KMAC_CMD_DONE)
         err_after = _bits(await self._rd(KMAC_INTR_STATE), _ERR)
-        # FIPS 202 SHA3-256 (kmac.hjson line 264), little-endian STATE words.
+        # FIPS 202 SHA3-256 (kmac.hjson lines 257-258), little-endian STATE words.
         gold = sha3(msg, _RECOVER_STRENGTH)
         golden = [int.from_bytes(gold[i : i + 4], "little") for i in range(0, len(gold), 4)]
         match = digest == golden
@@ -782,7 +782,8 @@ class sep_kmac_unsupported_cfg_inject_test(sep_base_test):
         """Step 7: each unsupported cell with en bit 1 reaches absorb."""
         bound = _ERR_BOUND_MULT * t_clean
         for mode, strength in plan.enabled:
-            pre_intr, pre_code, _ = await self._arm_cell(mode, strength, 1)
+            pre_intr, pre_code, cfg_rb = await self._arm_cell(mode, strength, 1)
+            cfg_exp = _cfg_word(mode, strength, 1) & _CFG_CELL_MASK
             t0 = self._now_clk()
             await self._wr(KMAC_CMD, KMAC_CMD_START)
             seen, status, clk = await self._poll(KMAC_STATUS, _ABSORB, t0, bound)
@@ -792,6 +793,7 @@ class sep_kmac_unsupported_cfg_inject_test(sep_base_test):
             en_ok = self._grade(
                 "KMAC-UNSUP-EN",
                 seen
+                and (cfg_rb & _CFG_CELL_MASK) == cfg_exp
                 and (pre_intr & _ERR) == 0
                 and (pre_code & _ERR_CODE_MASK) == 0
                 and _bits(intr, _ERR) == 1
@@ -799,6 +801,8 @@ class sep_kmac_unsupported_cfg_inject_test(sep_base_test):
                 mode=mode,
                 kstrength=strength,
                 en_unsup=1,
+                cfg=f"0x{cfg_rb & _CFG_CELL_MASK:08x}",
+                cfg_exp=f"0x{cfg_exp:08x}",
                 absorb=_bits(status, _ABSORB),
                 absorb_clk=clk,
                 bound=bound,

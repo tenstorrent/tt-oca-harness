@@ -31,16 +31,17 @@ on every ``clk_i`` rising edge for the whole leaf.
 
 Checkers:
   CHK-STM-CAPTURE  in leg D with the match present and the strap at 1,
-                   ``secure_tm_o`` first reads 1, with ``sep_fuse_sense_done_o``
-                   low, no later than the sample after the second rising ``clk_i``
-                   edge after the ``rst_ni`` release (the bench drives ``rst_ni``
-                   as the wrapper cold reset), and keeps 1 after the strap flips
-                   to 0. The texts disagree on the edge (``test_mode.adoc``: the
-                   second rising edge; ``security_disable.adoc``: one cycle after
-                   release; ``lifecycle_controller.adoc``: on release), so the edge
-                   is logged as ``OBS-STM-CAPTURE-EDGE`` and the bound is graded.
-                   Control: in leg D0 (no match) ``secure_tm_o`` reads 0 at the same cycle and follows the
-                   strap only at sense completion.
+                   ``secure_tm_o`` reads 1 within the sense time of the release
+                   (the bench drives ``rst_ni`` as the wrapper cold reset), with
+                   ``sep_fuse_sense_done_o`` low at that sample, and keeps 1 after
+                   the strap flips to 0. CHK-STM-CAPTURE-EDGE grades the capture
+                   edge itself.
+                   Control: in leg D0 (no match) ``secure_tm_o`` reads 0 at the same
+                   cycle and follows the strap only at sense completion.
+  CHK-STM-CAPTURE-EDGE in the same boot ``secure_tm_o`` first reads 1 at the sample
+                   after the second rising ``clk_i`` edge after the ``rst_ni`` release
+                   (``hw/sys/sep/doc/test_mode.adoc:28``: the strap is sampled on the
+                   second rising clock edge after wrapper cold-reset release).
   CHK-STM-RETAIN   in legs B, C and D ``secure_tm_o`` keeps its value on every
                    sample through every event and after every strap change. In
                    leg B the strap reads 0 and ``secure_tm_o`` holds 1 through
@@ -75,7 +76,7 @@ Checkers:
                    windows does; ``:26`` the cold-reset clear). The strap is
                    ``secure_tm_req_i`` (``test_mode.adoc:16-17``,
                    ``port_table.adoc:123``), driven by the bench pin
-                   ``test_en_strap_i`` (``tb_top.sv:677``). The text gives no
+                   ``test_en_strap_i`` (``tb_top.sv``, ``.secure_tm_req_i (test_en_strap_i)``). The text gives no
                    capture edge, so the edge is not graded. The strap at the
                    rise must read 1, so the captured value differs from the
                    cleared value; the line prints the strap, the expected
@@ -109,7 +110,7 @@ Checkers:
                    strap at 1, the leaf waits ``_LATER_SENSE_MULT`` x ``T_sense``
                    more clocks with no further stimulus, and
                    ``sep_fuse_sense_done_o`` reads 0 on every sample of the wait
-                   (``security_disable.adoc:50-54``: while a SEC_DIS match holds,
+                   (``security_disable.adoc:51-55``: while a SEC_DIS match holds,
                    fuse sensing does not complete).
                    Control: ``lcc_security_disable_probe_o`` reads 1 on every
                    sample of the whole wait, so the match holds sensing off
@@ -125,8 +126,9 @@ Checkers:
                    wait reads 1 and fails.
 
 ``OBS-STM-CLEAR-NOCLK`` logs ``secure_tm_o`` after leg A when ``rst_ni`` falls with
-``clk_i`` stopped (strap 1); a reset release and a sense with the strap at 1 follow
-before leg B. The leg-E token match is a control (``CTRL-STM-E-TOKEN``, code and
+``clk_i`` stopped (strap 1): whether the clear takes effect with the clock stopped is
+an open specification question. A reset release and a sense with the strap at 1
+follow before leg B. The leg-E token match is a control (``CTRL-STM-E-TOKEN``, code and
 ``security_disable``). The leg-A and leg-D0 sense captures are also the controls
 of CHK-STM-CLEAR, CHK-STM-RETAIN and CHK-STM-CAPTURE (``CTRL-STM-LEGA``,
 ``CTRL-STM-D0``).
@@ -179,9 +181,8 @@ _MATCH_LSB = EFUSE_MMR.field_lsb("TOKEN_MATCH", "token_match_status")
 
 _HOLD = 256
 _RST_LOW = 20
-# Latest rising clk_i edge after the cold-reset release on which the early capture may
-# sample the strap: test_mode.adoc says the second rising edge, security_disable.adoc and
-# the programmer's guide one cycle after release, lifecycle_controller.adoc on release.
+# The rising clk_i edge after the cold-reset release on which the early capture samples
+# the strap (hw/sys/sep/doc/test_mode.adoc:28).
 _CAPTURE_EDGE = 2
 # clk_i periods the clock stays stopped around the rst_ni fall of the no-clock clear.
 _NOCLK_PERIODS = 8
@@ -225,6 +226,7 @@ class sep_secure_tm_strap_sampling_test(sep_base_test):
 
     required_evidence = (
         "CHK-STM-CAPTURE",
+        "CHK-STM-CAPTURE-EDGE",
         "CHK-STM-RETAIN",
         "CHK-STM-CLEAR",
         "CHK-STM-LATE",
@@ -342,7 +344,7 @@ class sep_secure_tm_strap_sampling_test(sep_base_test):
             f"bound={_STM_BOUND} "
             f"zero_before_rise={sum(1 for v in pre if v == 0)}/{len(pre)} "
             f"held={sum(1 for v in held if v == strap)}/{len(held)} next_rst_fall={nxt} "
-            f"strap_pin=secure_tm_req_i(tb_top.sv:677 test_en_strap_i) {_SENSE_CAPTURE_CONTRACT}"
+            f"strap_pin=secure_tm_req_i(tb_top.sv .secure_tm_req_i(test_en_strap_i)) {_SENSE_CAPTURE_CONTRACT}"
         )
         assert (
             strap == 1
@@ -377,8 +379,8 @@ class sep_secure_tm_strap_sampling_test(sep_base_test):
         """``rst_ni`` falls while ``clk_i`` is stopped, strap 1; logged only.
 
         ``OBS-STM-CLEAR-NOCLK``: ``secure_tm_o`` before the fall and while ``rst_ni``
-        is low with no ``clk_i`` edge. The specification does not state whether the
-        clear needs a clock edge. The clock then restarts, the reset is released
+        is low with no ``clk_i`` edge. The clear timing with the clock stopped is an
+        open specification question. The clock then restarts, the reset is released
         with the strap at 1, and the sense brings ``secure_tm_o`` back to 1.
         """
         dut = cocotb.top
@@ -567,7 +569,7 @@ class sep_secure_tm_strap_sampling_test(sep_base_test):
         """CHK-STM-LATER-SENSE and CHK-STM-LATER-HOLD after the leg-D hold.
 
         With the match present, ``sep_fuse_sense_done_o`` reads 0 on every sample of
-        ``_LATER_SENSE_MULT`` x ``T_sense`` clocks (``security_disable.adoc:50-54``).
+        ``_LATER_SENSE_MULT`` x ``T_sense`` clocks (``security_disable.adoc:51-55``).
         The control is that ``security_disable`` reads 1 on every sample of the
         whole bound; otherwise no sense is held off and the check is vacuous.
         With no sampling event in the wait, ``secure_tm_o`` reads ``held``, the
@@ -598,7 +600,7 @@ class sep_secure_tm_strap_sampling_test(sep_base_test):
         )
         self.logger.info(
             "CHK-STM-LATER-SENSE PASS: %s sense_done=0 on every sample "
-            "security_disable.adoc:50-54(Fuse_Sensing_and_the_Shadow_Map)",
+            "security_disable.adoc:51-55(Fuse_Sensing_and_the_Shadow_Map)",
             line,
         )
         straps = self._window(h0, end, "strap")
@@ -614,7 +616,7 @@ class sep_secure_tm_strap_sampling_test(sep_base_test):
         )
         self.logger.info(
             "CHK-STM-LATER-HOLD PASS: %s secure_tm_o=%s on every sample "
-            "test_mode.adoc:27-30(Entry_and_Exit) security_disable.adoc:50-54",
+            "test_mode.adoc:27-30(Entry_and_Exit) security_disable.adoc:51-55",
             hold,
             held,
         )
@@ -913,7 +915,7 @@ class sep_secure_tm_strap_sampling_test(sep_base_test):
 
         # Leg D, strap 1: early capture with the match present.
         _a, rel = await self._cold_reset()
-        await self._until(rel + 2)
+        await self._until(rel + _CAPTURE_EDGE)
         self._require_match(rel, rel, "CHK-STM-CAPTURE", "strap=1 release")
         cap = None
         while self._now() <= rel + t_sense:
@@ -931,15 +933,16 @@ class sep_secure_tm_strap_sampling_test(sep_base_test):
             "match_present=0 at this boot"
         )
         # Sample rel holds the release; sample rel + k is read after the k-th rising edge
-        # after it. Every text places the capture at or before the second edge; which
-        # edge is open, so the edge is logged and the bound is graded.
-        self.logger.info(
-            "OBS-STM-CAPTURE-EDGE: match_present=1 strap=1 secure_tm_o=1 first at release+%d",
-            cap - rel,
+        # after it.
+        assert cap - rel == _CAPTURE_EDGE, (
+            f"CHK-STM-CAPTURE-EDGE FAIL: match_present=1 strap=1: secure_tm_o first read 1 "
+            f"at release+{cap - rel}, expected release+{_CAPTURE_EDGE}"
         )
-        assert cap <= rel + _CAPTURE_EDGE, (
-            f"CHK-STM-CAPTURE FAIL: match_present=1 strap=1: secure_tm_o first read 1 at "
-            f"release+{cap - rel}, later than release+{_CAPTURE_EDGE}"
+        self.logger.info(
+            "CHK-STM-CAPTURE-EDGE PASS: match_present=1 strap=1 secure_tm_o=1 first at "
+            "release+%d (expected release+%d)",
+            cap - rel,
+            _CAPTURE_EDGE,
         )
         await self._until(cap + c)
         dut.test_en_strap_i.value = 0

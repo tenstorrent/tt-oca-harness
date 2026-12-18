@@ -76,7 +76,7 @@ Requirements; ``doc/integrator/src/smu-sep.adoc``, ``dbg_disable_o`` polarity):
                     word and of ``EFUSE_PROGRAM_CTRL``, a JTAG write to ``SIP_DIS`` and
                     a JTAG write to ``EFUSE_READ_REQ_TIMEOUT`` answer SLVERR and
                     change nothing at the frontdoor (``hw/ip/efuse/doc/architecture.adoc:357``:
-                    a decode integrity error is a restricted state, ``:378-380``: a SEP
+                    a decode integrity error is a restricted state, ``:382-384``: a SEP
                     JTAG access outside the MMR space in a restricted state is blocked
                     with an SLVERR response); the token word
                     writes, the token word read, the go and the match read answer
@@ -103,19 +103,26 @@ Requirements; ``doc/integrator/src/smu-sep.adoc``, ``dbg_disable_o`` polarity):
                     ``otp_fuse_controller.adoc``, Shadow Register and JTAG Access
                     Control). In RMA_CHIPLET this is the positive probe of the SLVERR
                     under the inject.
+  CHK-LC-PORT-SIGINT in each epoch ``lc_state_o`` (``lc_state_probe_o``) reads the
+                    complementary shadow codeword ``{~n, n}`` of the staged nibble:
+                    the port is the differentially encoded LC_STATE shadow
+                    (``doc/integrator/src/smu-sep.adoc:287``), which the decoder-input
+                    inject does not reach.
+  CHK-LC-SIGINT-RELEASE once, after the first epoch of the first walk: when the inject falls the
+                    decoder input holds no broken pair, ``sep_ras_o.lc_sigint_err`` reads
+                    0 within the bound, and ``FEAT_CTRL`` and ``lcc_feat_ctrl_probe_o``
+                    both equal the profile row of the walk: the error is raised on a
+                    non-complementary codeword (``lifecycle_controller.adoc:42-43``).
+  CHK-LC-SIGINT-FILTER under the filter-side inject (leg C and its read part)
+                    ``sep_ras_o.lc_sigint_err`` reads 0: the lifecycle decoder input
+                    keeps a complementary codeword (``lifecycle_controller.adoc:42-43``).
 
-Nothing is graded after an inject input falls: the specification states no release
-of ``sep_ras_o.lc_sigint_err``. After the first epoch of the walk the leaf logs
-``sep_ras_o.lc_sigint_err``, ``FEAT_CTRL`` and ``lcc_feat_ctrl_probe_o``
-(``OBS-LC-SIGINT-RELEASE``). An epoch that finds the error still 1 or
+An epoch that finds the error still 1 or
 ``lcc_feat_ctrl_probe_o`` off the row of its walk first restores a clean start: a cold
 reset and, in the demoted walk, the demotion write again (``INFO-SIGINT-RESTORE``).
 ``CTRL-SIGINT-FRESH`` is the bench control of that start: the error at 0 and the probe at
 the row of the walk. Each DEMOTE write response is logged (``OBS-LCC-WR-RESP``), not
-graded. The value of ``lc_state_o`` in each epoch is logged
-(``OBS-LC-PORT-SIGINT``): no text states the port under the error.
-``sep_ras_o.lc_sigint_err`` under the filter-side inject is logged
-(``OBS-LC-SIGINT-FILTER``) and not graded. In the read part of leg C the clocks
+graded. In the read part of leg C the clocks
 from the inject fall to the filter error at 0 are logged (``OBS-JTAG-SIGINT-RELEASE``).
 """
 
@@ -206,6 +213,9 @@ class sep_lcc_state_codeword_rand_test(sep_base_test):
         "CHK-FUSE-DFT-CLASS",
         "CHK-SIGINT-SECDIS",
         "CHK-JTAG-SIGINT",
+        "CHK-LC-PORT-SIGINT",
+        "CHK-LC-SIGINT-RELEASE",
+        "CHK-LC-SIGINT-FILTER",
     )
 
     # -- samples -------------------------------------------------------------
@@ -351,7 +361,8 @@ class sep_lcc_state_codeword_rand_test(sep_base_test):
         dbg = {k: self._port(f"dbg_disable_{k}_o") for k in DBG_DISABLE_FIELDS}
         fuse = self._fuse_ports()
         pv = dut.lc_state_probe_o.value
-        port = f"0x{int(pv):02x}" if pv.is_resolvable else str(pv)
+        port_v = int(pv) if pv.is_resolvable else None
+        port = f"0x{port_v:02x}" if port_v is not None else str(pv)
         await RisingEdge(dut.clk_i)
         st["stop"] = True
         self._set_pin(dut, "lc_sigint_inject_i", 0)
@@ -359,6 +370,7 @@ class sep_lcc_state_codeword_rand_test(sep_base_test):
             await task
         await RisingEdge(dut.clk_i)
         released = await wait_bit(self, "lcc_sigint_err_probe_o", 0, SIGINT_BOUND)
+        rel_dec = self._dec_broken()
 
         self.walk_count += 1
         if applied is not None:
@@ -403,7 +415,8 @@ class sep_lcc_state_codeword_rand_test(sep_base_test):
             first_bad=st["pair_bad"] or "none",
             ctl=walk["pair_ctl"],
         )
-        self.chk.obs("LC-PORT-SIGINT", **cell, port=port, legal=f"0x{(~n & 0xF) << 4 | n:02x}")
+        legal = (~n & 0xF) << 4 | n
+        self.chk.ok("LC-PORT-SIGINT", port_v == legal, **cell, port=port, legal=f"0x{legal:02x}")
         tag = f"{mask:x}/{value}/{walk['dem_label']}"
         self.epoch_fuse.append((tag, fuse))
         self.epoch_dbg.append((tag, dbg))
@@ -425,11 +438,20 @@ class sep_lcc_state_codeword_rand_test(sep_base_test):
             self.release_logged = True
             await RisingEdge(dut.clk_i)
             rel_feat, rel_probe = await self._feat()
-            self.chk.obs(
+            rel_sigint = self._port("lcc_sigint_err_probe_o")
+            self.chk.ok(
                 "LC-SIGINT-RELEASE",
+                released is not None
+                and rel_dec is not None
+                and rel_dec[0] == 0
+                and rel_sigint == 0
+                and rel_feat == walk["pre_exp"]
+                and rel_probe == walk["pre_exp"],
                 **cell,
                 release_clks=released if released is not None else "none",
-                sigint=self._port("lcc_sigint_err_probe_o"),
+                broken_pairs="x" if rel_dec is None else f"0x{rel_dec[0]:x}",
+                sigint=rel_sigint,
+                exp_feat=f"0x{walk['pre_exp']:016x}",
                 feat=f"0x{rel_feat:016x}",
                 probe=f"0x{rel_probe:016x}",
             )
@@ -794,7 +816,8 @@ class sep_lcc_state_codeword_rand_test(sep_base_test):
                 reason="jtag_filter_lc_sigint_err_probe_o stayed 0 under the inject",
                 bound=SIGINT_BOUND,
             )
-        self.chk.obs("LC-SIGINT-FILTER", lc_sigint_err=bit(self, "lcc_sigint_err_probe_o"))
+        filter_sigint = bit(self, "lcc_sigint_err_probe_o")
+        self.chk.ok("LC-SIGINT-FILTER", filter_sigint == 0, lc_sigint_err=filter_sigint)
         sip_before = await self.fd.rd64(sip_addr)
 
         def line(tgt: str, op: str, exp: str, resp: int, ok: bool, sip_now: int, **extra) -> None:
@@ -861,10 +884,11 @@ class sep_lcc_state_codeword_rand_test(sep_base_test):
             "rd",
             "allow",
             resp,
-            True,
+            data == words[order[0]],
             sip_after,
             addr=f"0x{first:08x}",
             data=f"0x{data:08x}",
+            exp_data=f"0x{words[order[0]]:08x}",
         )
         resp, _ = await self._jtag(write=True, addr=TOKEN_EOP_ADDR, wdata=GO_MASK[CH_SIP])
         line("eop", "wr", "allow", resp, True, sip_after, addr=f"0x{TOKEN_EOP_ADDR:08x}")
@@ -935,7 +959,8 @@ class sep_lcc_state_codeword_rand_test(sep_base_test):
                 reason="jtag_filter_lc_sigint_err_probe_o stayed 0 under the inject",
                 bound=SIGINT_BOUND,
             )
-        self.chk.obs("LC-SIGINT-FILTER", lc_sigint_err=bit(self, "lcc_sigint_err_probe_o"))
+        filter_sigint = bit(self, "lcc_sigint_err_probe_o")
+        self.chk.ok("LC-SIGINT-FILTER", filter_sigint == 0, lc_sigint_err=filter_sigint)
         reads = (
             ("shadow", shadow, RESP_SLVERR, None),
             ("ifctl", PROGRAM_CTRL_ADDR, RESP_SLVERR, None),

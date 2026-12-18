@@ -78,8 +78,8 @@ FCR_RX_RESET = uart_16550_wo_u32("UART_16550_MAIN_WO__FCR__FIFO_ENABLE_bm") | ua
 
 #: Divisor latch value of the graded instances.
 DIVISOR = 1
-#: Upper bound of one bit time in peripheral clock periods: 16 samples of DIVISOR + 1 periods.
-BIT_PERIPH_CLOCKS = 16 * (DIVISOR + 1)
+#: Upper bound of one bit time in peripheral clock periods: 16 samples of DIVISOR periods.
+BIT_PERIPH_CLOCKS = 16 * DIVISOR
 #: Bit times the RX pad is held low: four 8N1 frames of ten bits.
 BREAK_BITS = 40
 #: `clk_smc_i` cycles a pad bus may take to follow a register write, and the length of a hold.

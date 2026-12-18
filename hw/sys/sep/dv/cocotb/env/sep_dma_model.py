@@ -172,9 +172,10 @@ class DmaZeroFill:
 
     A transfer of more than one chunk has a ``chunk`` that is a multiple of
     the width, so only the last beat of the transfer can be narrower than the
-    width. A destination that does not increment is limited to one chunk: at a
-    chunk end with INCREMENT=0 and WRAP=0 the engine advances DST_ADDR by
-    CHUNK_DATA_SIZE.
+    width. A destination with INCREMENT=0 and WRAP=0 is limited to one chunk: at
+    a chunk end in that mode the engine advances DST_ADDR by CHUNK_DATA_SIZE
+    (``hw/sys/sep/doc/dma.adoc:29-32``). INCREMENT=0 with WRAP=1 holds
+    the address over every chunk.
     """
 
     dst_base: int
@@ -192,8 +193,8 @@ class DmaZeroFill:
             raise ValueError(f"chunk {self.chunk} of a multi-chunk transfer is a multiple of {w}")
         if self.dst_base % w:
             raise ValueError(f"dst base 0x{self.dst_base:x} is not aligned to {w}")
-        if not self.dst_inc and self.chunk < self.total:
-            raise ValueError("a fixed destination is limited to one chunk")
+        if not self.dst_inc and not self.dst_wrap and self.chunk < self.total:
+            raise ValueError("INCREMENT=0 with WRAP=0 is limited to one chunk")
 
     @property
     def w(self) -> int:

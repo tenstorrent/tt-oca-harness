@@ -5,7 +5,8 @@
 `hw/ip/i3ccore_wrap/doc/index.adoc` states that the six instances' interrupts
 reach peripheral interrupts 12 to 17, and `smc_peripherals.sv` places
 `i3c_irqs_smc_clk` on `peripheral_interrupts_o[17:12]`. The bench lifts that
-slice as `tb_i3c_irq`.
+slice as `tb_i3c_irq`, and the `i3c_interrupt_o` port, the same interrupts before
+the peripheral CDC, as `tb_i3c_interrupt`.
 
 The core's controller interrupt is the PIO interrupt: each `PIO_INTR_STATUS`
 bit takes its next value while its `PIO_INTR_STATUS_ENABLE` bit is set and
@@ -14,8 +15,9 @@ matching `PIO_INTR_FORCE` bit forces that interrupt (`pio_registers.rdl`), so
 a force raises the status and the line without bus traffic. On each instance
 in turn the leaf enables the response-ready status
 and signal, writes `RESP_READY_FORCE`, requires `RESP_READY_STAT` to read 1 and
-`tb_i3c_irq` to read exactly the instance's own bit within the poll bound, then
-clears the force and requires the status and every bit low again. The response
+`tb_i3c_interrupt` and `tb_i3c_irq` to read exactly the instance's own bit within
+the poll bound, then clears the force and requires the status and every bit of
+both low again. The response
 queue is empty throughout, so nothing but the force sets the bit. The other
 five instances stay at reset while one is driven, so a line that follows the
 wrong instance, or two lines that move together, fails the one-hot compare.
@@ -76,34 +78,35 @@ def _pio(name: str, inst: int) -> int:
 
 
 class smc_i3c_irq_route_test_seq(SmcCsrSeq):
-    """Force the PIO response-ready interrupt on each instance and watch the PLIC lines."""
+    """Force the PIO response-ready interrupt on each instance; watch the port and PLIC lines."""
 
     def __init__(self, name: str = "smc_i3c_irq_route_test_seq") -> None:
         super().__init__(name)
         self.routed: list[int] = []
 
     @staticmethod
-    def _lines() -> int:
-        value = cocotb.top.tb_i3c_irq.value
-        assert value.is_resolvable, f"tb_i3c_irq is not resolvable: {value}"
+    def _lines(probe: str = "tb_i3c_irq") -> int:
+        value = getattr(cocotb.top, probe).value
+        assert value.is_resolvable, f"{probe} is not resolvable: {value}"
         return int(value)
 
-    async def _wait_lines(self, label: str, want: int) -> int:
+    async def _wait_lines(self, label: str, want: int, probe: str = "tb_i3c_irq") -> int:
         lines = -1
         for _ in range(POLL_LIMIT):
             await ClockCycles(cocotb.top.clk_smc_i, POLL_CYCLES)
-            lines = self._lines()
+            lines = self._lines(probe)
             if lines == want:
                 return lines
         raise AssertionError(
-            f"{label}: tb_i3c_irq reads 0b{lines:06b} after {POLL_LIMIT * POLL_CYCLES} clk_smc_i "
+            f"{label}: {probe} reads 0b{lines:06b} after {POLL_LIMIT * POLL_CYCLES} clk_smc_i "
             f"cycles, expected 0b{want:06b}"
         )
 
     async def _leg(self, inst: int) -> None:
         label = f"I3C{inst}"
-        quiet = self._lines()
-        assert quiet == 0, f"{label}: tb_i3c_irq reads 0b{quiet:06b} before any force"
+        for probe in ("tb_i3c_interrupt", "tb_i3c_irq"):
+            quiet = self._lines(probe)
+            assert quiet == 0, f"{label}: {probe} reads 0b{quiet:06b} before any force"
         status = await self.csr_read(f"{label}_PIO_INTR_IDLE", _pio("PIO_INTR_STATUS", inst))
         assert status & RESP_READY_STAT == 0, (
             f"{label}: PIO_INTR_STATUS=0x{status:08x} reports a response before any force"
@@ -120,13 +123,20 @@ class smc_i3c_irq_route_test_seq(SmcCsrSeq):
             f"{label}: PIO_INTR_STATUS=0x{status:08x} after RESP_READY_FORCE with the status "
             f"enable set; the force is ORed into the status"
         )
+        await self._wait_lines(f"{label}_PORT_FORCED", 1 << inst, "tb_i3c_interrupt")
         await self._wait_lines(f"{label}_FORCED", 1 << inst)
+        port = self._lines("tb_i3c_interrupt")
+        assert port == 1 << inst, (
+            f"{label}: tb_i3c_interrupt reads 0b{port:06b} while tb_i3c_irq is high, expected "
+            f"0b{1 << inst:06b}"
+        )
         await self.csr_write(f"{label}_PIO_RELEASE", _pio("PIO_INTR_FORCE", inst), 0)
         status = await self.csr_read(f"{label}_PIO_INTR_RELEASED", _pio("PIO_INTR_STATUS", inst))
         assert status & RESP_READY_STAT == 0, (
             f"{label}: PIO_INTR_STATUS=0x{status:08x} keeps the response-ready bit after the "
             f"force is cleared with the response queue empty"
         )
+        await self._wait_lines(f"{label}_PORT_RELEASED", 0, "tb_i3c_interrupt")
         await self._wait_lines(f"{label}_RELEASED", 0)
         await self.csr_write(f"{label}_PIO_SIG_OFF", _pio("PIO_INTR_SIGNAL_ENABLE", inst), 0)
         await self.csr_write(f"{label}_PIO_SE_OFF", _pio("PIO_INTR_STATUS_ENABLE", inst), 0)
@@ -140,6 +150,13 @@ class smc_i3c_irq_route_test_seq(SmcCsrSeq):
             f"{1 << inst:06b}",
             12 + inst,
             POLL_LIMIT * POLL_CYCLES,
+        )
+        cocotb.log.info(
+            "CHK-I3C-IRQ-PORT-ROUTE: I3C%d RESP_READY_FORCE raised tb_i3c_interrupt "
+            "(i3c_interrupt_o) to exactly 0b%s, held while tb_i3c_irq read the same bit, and "
+            "clearing the force dropped every port lane",
+            inst,
+            f"{1 << inst:06b}",
         )
 
     async def body(self) -> None:

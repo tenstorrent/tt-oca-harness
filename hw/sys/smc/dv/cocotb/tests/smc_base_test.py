@@ -1367,6 +1367,8 @@ class smc_base_test(uvm_test):
             dut.tb_boot_stall_jtag_val_i.value = 0
         if hasattr(dut, "tb_sep_wdt_reset_n"):
             dut.tb_sep_wdt_reset_n.value = 1
+        if hasattr(dut, "tb_tdr_dbg_ctrl_clock_stop_en"):
+            dut.tb_tdr_dbg_ctrl_clock_stop_en.value = 0
         if hasattr(dut, "tb_ndmreset_request"):
             dut.tb_ndmreset_request.value = 0
         if hasattr(dut, "tb_isolate_sequence_trigger"):
