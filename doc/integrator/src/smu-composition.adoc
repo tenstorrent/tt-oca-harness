@@ -185,7 +185,7 @@ boundary also escapes the filter entries of the page it enters.
 Cache attributes::
 AxCACHE does not limit single-beat access to a 32-bit register block. A 64-bit
 beat to such a block is split into 32-bit accesses to the registers it covers,
-whatever its AxCACHE.
+low word first, whatever its AxCACHE, so the access is not atomic.
 
 The SEP and SMC filters decide what a request may reach from two attributes
 that cross the SMU boundary: its security state in AxPROT[1] (NS) and its
