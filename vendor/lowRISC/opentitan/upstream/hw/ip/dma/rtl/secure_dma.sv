@@ -799,7 +799,7 @@ module secure_dma
 
         DmaAddrSetup: begin
           capture_transfer_width = 1'b1;
-          capture_addr           = 1'b1;
+          capture_addr           = (transfer_byte_q < reg2hw.total_data_size.q);
           capture_be             = 1'b1;
           sha2_consumed_d        = 1'b0;
           // A zero fill clears the data register, which may still hold the last word of an
@@ -954,8 +954,8 @@ module secure_dma
             next_error[DmaSrcAddrErr] = 1'b1;
           end
 
-          // A start with no bytes left fails without a read of the source or a write of the
-          // destination, whatever the opcode; a transfer reaches this state only with bytes left
+          // A start with no bytes left captures no address and fails without a read of the source
+          // or a write of the destination, whatever the opcode; every later beat has bytes left
           if (transfer_byte_q >= reg2hw.total_data_size.q) begin
             next_error[DmaSizeErr] = 1'b1;
           end
