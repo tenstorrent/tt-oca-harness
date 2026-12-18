@@ -66,6 +66,15 @@ minor release it updates.
   `prim_axi_to_axil_dw` narrows these paths and marks such a single beat
   modifiable, so it is two 32-bit accesses, low word first, and is not atomic.
   A burst keeps its AxCACHE (#4323).
+- A `CTRL.MODULE_ENABLE` clear and set with health testing enabled did not
+  restart entropy source startup health testing. The shared window counter, the
+  health-test counts and the latched mid-window failure carried over from before
+  the clear, so `MAIN_SM_STATUS.BOOT_PHASE_DONE` set, and entropy was released,
+  after less than one window of samples taken after the set. The 0-to-1
+  transition now clears them, and `BOOT_PHASE_DONE` needs one complete passing
+  window after it. `REPETITION_TEST_COUNT`, `APT_PATTERN_COUNT_1BIT`,
+  `APT_PATTERN_COUNT_2BIT` and `MARKOV_TEST_COUNTS_0` restart from their
+  cleared values at the transition (#4486).
 - The UART reception timeout stayed pending after a receive FIFO reset or a
   change of `FCR.FIFO_ENABLE`, and `IER.ERBFI` did not mask it. Both now clear
   it, and `IER.ERBFI` enables it, so `ITR.TRTI` forces it only while `ERBFI` is
