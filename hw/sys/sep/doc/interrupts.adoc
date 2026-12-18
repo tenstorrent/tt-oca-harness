@@ -34,7 +34,8 @@ The PIC supports 255 external sources. Slots 1–43 are individually assigned to
 specific peripherals and subsystems connected to the SEP, including both
 SEP-internal blocks (crypto engines, DMA, entropy) and cross-block sources
 (SMC mailboxes, SPI). Slots 44–255 are reserved for chip-level external inputs
-passed in at the SEP block boundary.
+passed in at the SEP block boundary. Bit _i_ of `extintsrc_req_i` is PIC source
+44 + _i_, so the 212 external inputs fill sources 44 to 255 in order.
 
 <<sep-pic-source-assignments-table>> lists the assigned PIC sources and the range
 reserved for chip-level inputs.

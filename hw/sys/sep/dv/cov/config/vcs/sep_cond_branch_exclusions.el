@@ -620,7 +620,7 @@ Block 60 "2397383519" "data_intg = {tlul_pkg::DATA_INTG_WIDTH {1'b1}};"
 
 CHECKSUM: "3661006289 3087401473"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_trng.u_entropy_source_s3c_scan.u_biw_obs_fifo
-ANNOTATION: "SEP-ESRC-FIFO-INPUT-TIE: entropy_source ties clr_i to 1'b0 (hw/ip/entropy_source/rtl/entropy_source.sv:497) and entropy_churn_enable_i to 1'b0 (hw/ip/entropy_source/rtl/entropy_source.sv:499) on this entropy_fifo instance, so the condition rows that need a 1 on a tied input and the churn true arm cannot occur. NOT waived: the push, pop, full, empty and counter-error terms, and churn_addr/churn_entry/churn_data."
+ANNOTATION: "SEP-ESRC-FIFO-INPUT-TIE: entropy_source ties clr_i to 1'b0 (hw/ip/entropy_source/rtl/entropy_source.sv:499) and entropy_churn_enable_i to 1'b0 (hw/ip/entropy_source/rtl/entropy_source.sv:501) on this entropy_fifo instance, so the condition rows that need a 1 on a tied input and the churn true arm cannot occur. NOT waived: the push, pop, full, empty and counter-error terms, and churn_addr/churn_entry/churn_data."
 Condition 1 "3834167469" "(push_i & ((~full_prim)) & ((~counter_err)) & ((~clr_i))) 1 -1" (4 "1110")
 Condition 2 "750180934" "(pop_i & ((~empty_prim)) & ((~counter_err)) & ((~clr_i))) 1 -1" (4 "1110")
 Condition 3 "3059300984" "(push_i & full_prim & ((~clr_i))) 1 -1" (3 "110")
@@ -629,22 +629,22 @@ Condition 5 "3888848529" "(entropy_churn_enable_i ? ((wdata_i ^ churn_data)) : w
 
 CHECKSUM: "3661006289 3240782908"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_trng.u_entropy_source_s3c_scan.u_biw_obs_fifo
-ANNOTATION: "SEP-ESRC-FIFO-INPUT-TIE: entropy_source ties clr_i to 1'b0 (hw/ip/entropy_source/rtl/entropy_source.sv:497) and entropy_churn_enable_i to 1'b0 (hw/ip/entropy_source/rtl/entropy_source.sv:499) on this entropy_fifo instance, so the condition rows that need a 1 on a tied input and the churn true arm cannot occur. NOT waived: the push, pop, full, empty and counter-error terms, and churn_addr/churn_entry/churn_data."
+ANNOTATION: "SEP-ESRC-FIFO-INPUT-TIE: entropy_source ties clr_i to 1'b0 (hw/ip/entropy_source/rtl/entropy_source.sv:499) and entropy_churn_enable_i to 1'b0 (hw/ip/entropy_source/rtl/entropy_source.sv:501) on this entropy_fifo instance, so the condition rows that need a 1 on a tied input and the churn true arm cannot occur. NOT waived: the push, pop, full, empty and counter-error terms, and churn_addr/churn_entry/churn_data."
 Branch 0 "651385209" "entropy_churn_enable_i" (0) "entropy_churn_enable_i 1"
 
 CHECKSUM: "3661006289 3087401473"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_trng.u_entropy_source_s3c_scan.u_noise_obs_fifo
-ANNOTATION: "SEP-ESRC-FIFO-INPUT-TIE: entropy_source ties entropy_churn_enable_i to 1'b0 (hw/ip/entropy_source/rtl/entropy_source.sv:629) on this entropy_fifo instance, so the condition rows that need a 1 on a tied input and the churn true arm cannot occur. NOT waived: clr_i and its flush condition rows, which follow noise_obs_flush; the push, pop, full, empty and counter-error terms, and churn_addr/churn_entry/churn_data."
+ANNOTATION: "SEP-ESRC-FIFO-INPUT-TIE: entropy_source ties entropy_churn_enable_i to 1'b0 (hw/ip/entropy_source/rtl/entropy_source.sv:631) on this entropy_fifo instance, so the condition rows that need a 1 on a tied input and the churn true arm cannot occur. NOT waived: clr_i and its flush condition rows, which follow noise_obs_flush; the push, pop, full, empty and counter-error terms, and churn_addr/churn_entry/churn_data."
 Condition 5 "3888848529" "(entropy_churn_enable_i ? ((wdata_i ^ churn_data)) : wdata_i) 1 -1" (2 "1")
 
 CHECKSUM: "3661006289 3240782908"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_trng.u_entropy_source_s3c_scan.u_noise_obs_fifo
-ANNOTATION: "SEP-ESRC-FIFO-INPUT-TIE: entropy_source ties entropy_churn_enable_i to 1'b0 (hw/ip/entropy_source/rtl/entropy_source.sv:629) on this entropy_fifo instance, so the condition rows that need a 1 on a tied input and the churn true arm cannot occur. NOT waived: clr_i and its flush condition rows, which follow noise_obs_flush; the push, pop, full, empty and counter-error terms, and churn_addr/churn_entry/churn_data."
+ANNOTATION: "SEP-ESRC-FIFO-INPUT-TIE: entropy_source ties entropy_churn_enable_i to 1'b0 (hw/ip/entropy_source/rtl/entropy_source.sv:631) on this entropy_fifo instance, so the condition rows that need a 1 on a tied input and the churn true arm cannot occur. NOT waived: clr_i and its flush condition rows, which follow noise_obs_flush; the push, pop, full, empty and counter-error terms, and churn_addr/churn_entry/churn_data."
 Branch 0 "651385209" "entropy_churn_enable_i" (0) "entropy_churn_enable_i 1"
 
 CHECKSUM: "3661006289 3087401473"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_trng.u_entropy_source_s3c_scan.u_entropy_fifo
-ANNOTATION: "SEP-ESRC-FIFO-INPUT-TIE: entropy_source ties clr_i to 1'b0 (hw/ip/entropy_source/rtl/entropy_source.sv:449) on this entropy_fifo instance, so the condition rows that need a 1 on a tied input and the churn true arm cannot occur. NOT waived: entropy_churn_enable_i and the churn arm, which follow the FIFO_CTRL CSR; the push, pop, full, empty and counter-error terms, and churn_addr/churn_entry/churn_data."
+ANNOTATION: "SEP-ESRC-FIFO-INPUT-TIE: entropy_source ties clr_i to 1'b0 (hw/ip/entropy_source/rtl/entropy_source.sv:451) on this entropy_fifo instance, so the condition rows that need a 1 on a tied input and the churn true arm cannot occur. NOT waived: entropy_churn_enable_i and the churn arm, which follow the FIFO_CTRL CSR; the push, pop, full, empty and counter-error terms, and churn_addr/churn_entry/churn_data."
 Condition 1 "3834167469" "(push_i & ((~full_prim)) & ((~counter_err)) & ((~clr_i))) 1 -1" (4 "1110")
 Condition 2 "750180934" "(pop_i & ((~empty_prim)) & ((~counter_err)) & ((~clr_i))) 1 -1" (4 "1110")
 Condition 3 "3059300984" "(push_i & full_prim & ((~clr_i))) 1 -1" (3 "110")
@@ -652,7 +652,7 @@ Condition 4 "1666963403" "(pop_i & empty_prim & ((~clr_i))) 1 -1" (3 "110")
 
 CHECKSUM: "502612092 1061221744"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_trng.u_entropy_source_s3c_scan.u_sha256_whitener
-ANNOTATION: "SEP-ESRC-WHITENER-READY-TIE: entropy_source ties whitened_ready_i of the SHA-256 whitener to 1'b1 (hw/ip/entropy_source/rtl/entropy_source.sv:434), so in the output phase the implicit else of if (whitened_ready_i) (hw/ip/entropy_source/rtl/entropy_sha256_whitener.sv:138) cannot run: arm 0,1,0 of the branch at :121. NOT waived: the other nine arms, which the bypass, output-ready, input and hashing phases reach."
+ANNOTATION: "SEP-ESRC-WHITENER-READY-TIE: entropy_source ties whitened_ready_i of the SHA-256 whitener to 1'b1 (hw/ip/entropy_source/rtl/entropy_source.sv:436), so in the output phase the implicit else of if (whitened_ready_i) (hw/ip/entropy_source/rtl/entropy_sha256_whitener.sv:138) cannot run: arm 0,1,0 of the branch at :121. NOT waived: the other nine arms, which the bypass, output-ready, input and hashing phases reach."
 Branch 1 "3906817518" "bypass_mode" (2) "bypass_mode 0,1,0,-,-,-,-,-"
 
 CHECKSUM: "2492943877 1464796812"

@@ -292,8 +292,8 @@ OTBN.
 
 The SEP host reaches the engine's own registers on a separate path: the
 crypto interconnect demultiplexes the 64-bit AXI4 host bus in `u_axi_demux`,
-converts it to 32 bits in `u_<eng>_axi_dw_converter` and to AXI4-Lite in
-`u_<eng>_axi_to_axi_lite`, and passes it through `u_<eng>_host_isolate`, and the
+converts it to 32-bit AXI4-Lite in `u_<eng>_axi_to_axi_lite`, and passes it
+through `u_<eng>_host_isolate`, and the
 wrapper bridges it to the engine's TL-UL port. `isolate_req_i` from
 `sep_reset_ctrl` drives both isolation stages. The host path does not reach
 the key registers, and the KM path does not reach the engine's control

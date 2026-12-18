@@ -695,172 +695,172 @@ Toggle p0 "logic p0[7:0]"
 
 CHECKSUM: "3661006289 2996815061"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_trng.u_entropy_source_s3c_scan.u_biw_obs_fifo
-ANNOTATION: "SEP-ESRC-FIFO-INPUT-TIE: entropy_source ties clr_i to 1'b0 (hw/ip/entropy_source/rtl/entropy_source.sv:497) and entropy_churn_enable_i to 1'b0 (hw/ip/entropy_source/rtl/entropy_source.sv:499) on this entropy_fifo instance, so both input ports hold 0. NOT waived: the push, pop, full, empty and counter-error signals, and churn_addr/churn_entry/churn_data."
+ANNOTATION: "SEP-ESRC-FIFO-INPUT-TIE: entropy_source ties clr_i to 1'b0 (hw/ip/entropy_source/rtl/entropy_source.sv:499) and entropy_churn_enable_i to 1'b0 (hw/ip/entropy_source/rtl/entropy_source.sv:501) on this entropy_fifo instance, so both input ports hold 0. NOT waived: the push, pop, full, empty and counter-error signals, and churn_addr/churn_entry/churn_data."
 Toggle clr_i "logic clr_i"
 Toggle entropy_churn_enable_i "logic entropy_churn_enable_i"
 
 CHECKSUM: "3661006289 2996815061"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_trng.u_entropy_source_s3c_scan.u_noise_obs_fifo
-ANNOTATION: "SEP-ESRC-FIFO-INPUT-TIE: entropy_source ties entropy_churn_enable_i to 1'b0 (hw/ip/entropy_source/rtl/entropy_source.sv:629) on this entropy_fifo instance, so this input port holds 0. NOT waived: clr_i, which follows noise_obs_flush; the push, pop, full, empty and counter-error signals, and churn_addr/churn_entry/churn_data."
+ANNOTATION: "SEP-ESRC-FIFO-INPUT-TIE: entropy_source ties entropy_churn_enable_i to 1'b0 (hw/ip/entropy_source/rtl/entropy_source.sv:631) on this entropy_fifo instance, so this input port holds 0. NOT waived: clr_i, which follows noise_obs_flush; the push, pop, full, empty and counter-error signals, and churn_addr/churn_entry/churn_data."
 Toggle entropy_churn_enable_i "logic entropy_churn_enable_i"
 
 CHECKSUM: "3661006289 2996815061"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_trng.u_entropy_source_s3c_scan.u_entropy_fifo
-ANNOTATION: "SEP-ESRC-FIFO-INPUT-TIE: entropy_source ties clr_i to 1'b0 (hw/ip/entropy_source/rtl/entropy_source.sv:449) on this entropy_fifo instance, so this input port holds 0. NOT waived: entropy_churn_enable_i, which follows the FIFO_CTRL CSR; the push, pop, full, empty and counter-error signals, and churn_addr/churn_entry/churn_data."
+ANNOTATION: "SEP-ESRC-FIFO-INPUT-TIE: entropy_source ties clr_i to 1'b0 (hw/ip/entropy_source/rtl/entropy_source.sv:451) on this entropy_fifo instance, so this input port holds 0. NOT waived: entropy_churn_enable_i, which follows the FIFO_CTRL CSR; the push, pop, full, empty and counter-error signals, and churn_addr/churn_entry/churn_data."
 Toggle clr_i "logic clr_i"
 
 CHECKSUM: "502612092 3660477044"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_trng.u_entropy_source_s3c_scan.u_sha256_whitener
-ANNOTATION: "SEP-ESRC-WHITENER-READY-TIE: entropy_source ties whitened_ready_i of the SHA-256 whitener to 1'b1. hw/ip/entropy_source/rtl/entropy_source.sv:434. NOT waived: whitened_valid_o and the whitened data."
+ANNOTATION: "SEP-ESRC-WHITENER-READY-TIE: entropy_source ties whitened_ready_i of the SHA-256 whitener to 1'b1. hw/ip/entropy_source/rtl/entropy_source.sv:436. NOT waived: whitened_valid_o and the whitened data."
 Toggle whitened_ready_i "logic whitened_ready_i"
 
-CHECKSUM: "3940099621 918996338"
+CHECKSUM: "4133791563 494729951"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_trng.u_entropy_source_s3c_scan.u_generator_complex.gen_ecmplx[0].u_generator.u_health_test
-ANNOTATION: "SEP-ESRC-HT-STATUS-RSVD: entropy_health_test builds status_o with literal 1'b0 in bits [7:6] and [2:1] (hw/ip/entropy_source/rtl/entropy_health_test.sv:119-121,125-126), so those bits hold 0 at every DATA_WIDTH. NOT waived: bit 0 (repetition-count fail), bit 3 (adaptive-proportion fail) and bits [5:4] (Markov fails), which a failing noise stream sets (:122-124,127)."
+ANNOTATION: "SEP-ESRC-HT-STATUS-RSVD: entropy_health_test builds status_o with literal 1'b0 in bits [7:6] and [2:1] (hw/ip/entropy_source/rtl/entropy_health_test.sv:121-123,127-128), so those bits hold 0 at every DATA_WIDTH. NOT waived: bit 0 (repetition-count fail), bit 3 (adaptive-proportion fail) and bits [5:4] (Markov fails), which a failing noise stream sets (:124-126,129)."
 Toggle status_o [7:6] "logic status_o[7:0]"
 Toggle status_o [2:1] "logic status_o[7:0]"
 
-CHECKSUM: "3940099621 918996338"
+CHECKSUM: "4133791563 494729951"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_trng.u_entropy_source_s3c_scan.u_generator_complex.gen_ecmplx[1].u_generator.u_health_test
-ANNOTATION: "SEP-ESRC-HT-STATUS-RSVD: entropy_health_test builds status_o with literal 1'b0 in bits [7:6] and [2:1] (hw/ip/entropy_source/rtl/entropy_health_test.sv:119-121,125-126), so those bits hold 0 at every DATA_WIDTH. NOT waived: bit 0 (repetition-count fail), bit 3 (adaptive-proportion fail) and bits [5:4] (Markov fails), which a failing noise stream sets (:122-124,127)."
+ANNOTATION: "SEP-ESRC-HT-STATUS-RSVD: entropy_health_test builds status_o with literal 1'b0 in bits [7:6] and [2:1] (hw/ip/entropy_source/rtl/entropy_health_test.sv:121-123,127-128), so those bits hold 0 at every DATA_WIDTH. NOT waived: bit 0 (repetition-count fail), bit 3 (adaptive-proportion fail) and bits [5:4] (Markov fails), which a failing noise stream sets (:124-126,129)."
 Toggle status_o [7:6] "logic status_o[7:0]"
 Toggle status_o [2:1] "logic status_o[7:0]"
 
-CHECKSUM: "3940099621 918996338"
+CHECKSUM: "4133791563 494729951"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_trng.u_entropy_source_s3c_scan.u_generator_complex.gen_ecmplx[2].u_generator.u_health_test
-ANNOTATION: "SEP-ESRC-HT-STATUS-RSVD: entropy_health_test builds status_o with literal 1'b0 in bits [7:6] and [2:1] (hw/ip/entropy_source/rtl/entropy_health_test.sv:119-121,125-126), so those bits hold 0 at every DATA_WIDTH. NOT waived: bit 0 (repetition-count fail), bit 3 (adaptive-proportion fail) and bits [5:4] (Markov fails), which a failing noise stream sets (:122-124,127)."
+ANNOTATION: "SEP-ESRC-HT-STATUS-RSVD: entropy_health_test builds status_o with literal 1'b0 in bits [7:6] and [2:1] (hw/ip/entropy_source/rtl/entropy_health_test.sv:121-123,127-128), so those bits hold 0 at every DATA_WIDTH. NOT waived: bit 0 (repetition-count fail), bit 3 (adaptive-proportion fail) and bits [5:4] (Markov fails), which a failing noise stream sets (:124-126,129)."
 Toggle status_o [7:6] "logic status_o[7:0]"
 Toggle status_o [2:1] "logic status_o[7:0]"
 
-CHECKSUM: "3940099621 918996338"
+CHECKSUM: "4133791563 494729951"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_trng.u_entropy_source_s3c_scan.u_generator_complex.gen_ecmplx[3].u_generator.u_health_test
-ANNOTATION: "SEP-ESRC-HT-STATUS-RSVD: entropy_health_test builds status_o with literal 1'b0 in bits [7:6] and [2:1] (hw/ip/entropy_source/rtl/entropy_health_test.sv:119-121,125-126), so those bits hold 0 at every DATA_WIDTH. NOT waived: bit 0 (repetition-count fail), bit 3 (adaptive-proportion fail) and bits [5:4] (Markov fails), which a failing noise stream sets (:122-124,127)."
+ANNOTATION: "SEP-ESRC-HT-STATUS-RSVD: entropy_health_test builds status_o with literal 1'b0 in bits [7:6] and [2:1] (hw/ip/entropy_source/rtl/entropy_health_test.sv:121-123,127-128), so those bits hold 0 at every DATA_WIDTH. NOT waived: bit 0 (repetition-count fail), bit 3 (adaptive-proportion fail) and bits [5:4] (Markov fails), which a failing noise stream sets (:124-126,129)."
 Toggle status_o [7:6] "logic status_o[7:0]"
 Toggle status_o [2:1] "logic status_o[7:0]"
 
-CHECKSUM: "3940099621 918996338"
+CHECKSUM: "4133791563 494729951"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_trng.u_entropy_source_s3c_scan.u_generator_complex.gen_ecmplx[4].u_generator.u_health_test
-ANNOTATION: "SEP-ESRC-HT-STATUS-RSVD: entropy_health_test builds status_o with literal 1'b0 in bits [7:6] and [2:1] (hw/ip/entropy_source/rtl/entropy_health_test.sv:119-121,125-126), so those bits hold 0 at every DATA_WIDTH. NOT waived: bit 0 (repetition-count fail), bit 3 (adaptive-proportion fail) and bits [5:4] (Markov fails), which a failing noise stream sets (:122-124,127)."
+ANNOTATION: "SEP-ESRC-HT-STATUS-RSVD: entropy_health_test builds status_o with literal 1'b0 in bits [7:6] and [2:1] (hw/ip/entropy_source/rtl/entropy_health_test.sv:121-123,127-128), so those bits hold 0 at every DATA_WIDTH. NOT waived: bit 0 (repetition-count fail), bit 3 (adaptive-proportion fail) and bits [5:4] (Markov fails), which a failing noise stream sets (:124-126,129)."
 Toggle status_o [7:6] "logic status_o[7:0]"
 Toggle status_o [2:1] "logic status_o[7:0]"
 
-CHECKSUM: "3940099621 918996338"
+CHECKSUM: "4133791563 494729951"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_trng.u_entropy_source_s3c_scan.u_generator_complex.gen_ecmplx[5].u_generator.u_health_test
-ANNOTATION: "SEP-ESRC-HT-STATUS-RSVD: entropy_health_test builds status_o with literal 1'b0 in bits [7:6] and [2:1] (hw/ip/entropy_source/rtl/entropy_health_test.sv:119-121,125-126), so those bits hold 0 at every DATA_WIDTH. NOT waived: bit 0 (repetition-count fail), bit 3 (adaptive-proportion fail) and bits [5:4] (Markov fails), which a failing noise stream sets (:122-124,127)."
+ANNOTATION: "SEP-ESRC-HT-STATUS-RSVD: entropy_health_test builds status_o with literal 1'b0 in bits [7:6] and [2:1] (hw/ip/entropy_source/rtl/entropy_health_test.sv:121-123,127-128), so those bits hold 0 at every DATA_WIDTH. NOT waived: bit 0 (repetition-count fail), bit 3 (adaptive-proportion fail) and bits [5:4] (Markov fails), which a failing noise stream sets (:124-126,129)."
 Toggle status_o [7:6] "logic status_o[7:0]"
 Toggle status_o [2:1] "logic status_o[7:0]"
 
-CHECKSUM: "3940099621 918996338"
+CHECKSUM: "4133791563 494729951"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_trng.u_entropy_source_s3c_scan.u_generator_complex.gen_ecmplx[6].u_generator.u_health_test
-ANNOTATION: "SEP-ESRC-HT-STATUS-RSVD: entropy_health_test builds status_o with literal 1'b0 in bits [7:6] and [2:1] (hw/ip/entropy_source/rtl/entropy_health_test.sv:119-121,125-126), so those bits hold 0 at every DATA_WIDTH. NOT waived: bit 0 (repetition-count fail), bit 3 (adaptive-proportion fail) and bits [5:4] (Markov fails), which a failing noise stream sets (:122-124,127)."
+ANNOTATION: "SEP-ESRC-HT-STATUS-RSVD: entropy_health_test builds status_o with literal 1'b0 in bits [7:6] and [2:1] (hw/ip/entropy_source/rtl/entropy_health_test.sv:121-123,127-128), so those bits hold 0 at every DATA_WIDTH. NOT waived: bit 0 (repetition-count fail), bit 3 (adaptive-proportion fail) and bits [5:4] (Markov fails), which a failing noise stream sets (:124-126,129)."
 Toggle status_o [7:6] "logic status_o[7:0]"
 Toggle status_o [2:1] "logic status_o[7:0]"
 
-CHECKSUM: "3940099621 918996338"
+CHECKSUM: "4133791563 494729951"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_trng.u_entropy_source_s3c_scan.u_generator_complex.gen_ecmplx[7].u_generator.u_health_test
-ANNOTATION: "SEP-ESRC-HT-STATUS-RSVD: entropy_health_test builds status_o with literal 1'b0 in bits [7:6] and [2:1] (hw/ip/entropy_source/rtl/entropy_health_test.sv:119-121,125-126), so those bits hold 0 at every DATA_WIDTH. NOT waived: bit 0 (repetition-count fail), bit 3 (adaptive-proportion fail) and bits [5:4] (Markov fails), which a failing noise stream sets (:122-124,127)."
+ANNOTATION: "SEP-ESRC-HT-STATUS-RSVD: entropy_health_test builds status_o with literal 1'b0 in bits [7:6] and [2:1] (hw/ip/entropy_source/rtl/entropy_health_test.sv:121-123,127-128), so those bits hold 0 at every DATA_WIDTH. NOT waived: bit 0 (repetition-count fail), bit 3 (adaptive-proportion fail) and bits [5:4] (Markov fails), which a failing noise stream sets (:124-126,129)."
 Toggle status_o [7:6] "logic status_o[7:0]"
 Toggle status_o [2:1] "logic status_o[7:0]"
 
-CHECKSUM: "3940099621 918996338"
+CHECKSUM: "4133791563 494729951"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_trng.u_entropy_source_s3c_scan.u_generator_complex.gen_ecmplx[8].u_generator.u_health_test
-ANNOTATION: "SEP-ESRC-HT-STATUS-RSVD: entropy_health_test builds status_o with literal 1'b0 in bits [7:6] and [2:1] (hw/ip/entropy_source/rtl/entropy_health_test.sv:119-121,125-126), so those bits hold 0 at every DATA_WIDTH. NOT waived: bit 0 (repetition-count fail), bit 3 (adaptive-proportion fail) and bits [5:4] (Markov fails), which a failing noise stream sets (:122-124,127)."
+ANNOTATION: "SEP-ESRC-HT-STATUS-RSVD: entropy_health_test builds status_o with literal 1'b0 in bits [7:6] and [2:1] (hw/ip/entropy_source/rtl/entropy_health_test.sv:121-123,127-128), so those bits hold 0 at every DATA_WIDTH. NOT waived: bit 0 (repetition-count fail), bit 3 (adaptive-proportion fail) and bits [5:4] (Markov fails), which a failing noise stream sets (:124-126,129)."
 Toggle status_o [7:6] "logic status_o[7:0]"
 Toggle status_o [2:1] "logic status_o[7:0]"
 
-CHECKSUM: "3940099621 918996338"
+CHECKSUM: "4133791563 494729951"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_trng.u_entropy_source_s3c_scan.u_generator_complex.gen_ecmplx[9].u_generator.u_health_test
-ANNOTATION: "SEP-ESRC-HT-STATUS-RSVD: entropy_health_test builds status_o with literal 1'b0 in bits [7:6] and [2:1] (hw/ip/entropy_source/rtl/entropy_health_test.sv:119-121,125-126), so those bits hold 0 at every DATA_WIDTH. NOT waived: bit 0 (repetition-count fail), bit 3 (adaptive-proportion fail) and bits [5:4] (Markov fails), which a failing noise stream sets (:122-124,127)."
+ANNOTATION: "SEP-ESRC-HT-STATUS-RSVD: entropy_health_test builds status_o with literal 1'b0 in bits [7:6] and [2:1] (hw/ip/entropy_source/rtl/entropy_health_test.sv:121-123,127-128), so those bits hold 0 at every DATA_WIDTH. NOT waived: bit 0 (repetition-count fail), bit 3 (adaptive-proportion fail) and bits [5:4] (Markov fails), which a failing noise stream sets (:124-126,129)."
 Toggle status_o [7:6] "logic status_o[7:0]"
 Toggle status_o [2:1] "logic status_o[7:0]"
 
-CHECKSUM: "3940099621 918996338"
+CHECKSUM: "4133791563 494729951"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_trng.u_entropy_source_s3c_scan.u_generator_complex.gen_ecmplx[10].u_generator.u_health_test
-ANNOTATION: "SEP-ESRC-HT-STATUS-RSVD: entropy_health_test builds status_o with literal 1'b0 in bits [7:6] and [2:1] (hw/ip/entropy_source/rtl/entropy_health_test.sv:119-121,125-126), so those bits hold 0 at every DATA_WIDTH. NOT waived: bit 0 (repetition-count fail), bit 3 (adaptive-proportion fail) and bits [5:4] (Markov fails), which a failing noise stream sets (:122-124,127)."
+ANNOTATION: "SEP-ESRC-HT-STATUS-RSVD: entropy_health_test builds status_o with literal 1'b0 in bits [7:6] and [2:1] (hw/ip/entropy_source/rtl/entropy_health_test.sv:121-123,127-128), so those bits hold 0 at every DATA_WIDTH. NOT waived: bit 0 (repetition-count fail), bit 3 (adaptive-proportion fail) and bits [5:4] (Markov fails), which a failing noise stream sets (:124-126,129)."
 Toggle status_o [7:6] "logic status_o[7:0]"
 Toggle status_o [2:1] "logic status_o[7:0]"
 
-CHECKSUM: "3940099621 918996338"
+CHECKSUM: "4133791563 494729951"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_trng.u_entropy_source_s3c_scan.u_generator_complex.gen_ecmplx[11].u_generator.u_health_test
-ANNOTATION: "SEP-ESRC-HT-STATUS-RSVD: entropy_health_test builds status_o with literal 1'b0 in bits [7:6] and [2:1] (hw/ip/entropy_source/rtl/entropy_health_test.sv:119-121,125-126), so those bits hold 0 at every DATA_WIDTH. NOT waived: bit 0 (repetition-count fail), bit 3 (adaptive-proportion fail) and bits [5:4] (Markov fails), which a failing noise stream sets (:122-124,127)."
+ANNOTATION: "SEP-ESRC-HT-STATUS-RSVD: entropy_health_test builds status_o with literal 1'b0 in bits [7:6] and [2:1] (hw/ip/entropy_source/rtl/entropy_health_test.sv:121-123,127-128), so those bits hold 0 at every DATA_WIDTH. NOT waived: bit 0 (repetition-count fail), bit 3 (adaptive-proportion fail) and bits [5:4] (Markov fails), which a failing noise stream sets (:124-126,129)."
 Toggle status_o [7:6] "logic status_o[7:0]"
 Toggle status_o [2:1] "logic status_o[7:0]"
 
-CHECKSUM: "3940099621 4093860122"
+CHECKSUM: "4133791563 352841235"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_trng.u_entropy_source_s3c_scan.u_health_test
-ANNOTATION: "SEP-ESRC-HT-STATUS-RSVD: entropy_health_test builds status_o with literal 1'b0 in bits [7:6] and [2:1] (hw/ip/entropy_source/rtl/entropy_health_test.sv:119-121,125-126), so those bits hold 0 at every DATA_WIDTH. NOT waived: bit 0 (repetition-count fail), bit 3 (adaptive-proportion fail) and bits [5:4] (Markov fails), which a failing noise stream sets (:122-124,127)."
+ANNOTATION: "SEP-ESRC-HT-STATUS-RSVD: entropy_health_test builds status_o with literal 1'b0 in bits [7:6] and [2:1] (hw/ip/entropy_source/rtl/entropy_health_test.sv:121-123,127-128), so those bits hold 0 at every DATA_WIDTH. NOT waived: bit 0 (repetition-count fail), bit 3 (adaptive-proportion fail) and bits [5:4] (Markov fails), which a failing noise stream sets (:124-126,129)."
 Toggle status_o [7:6] "logic status_o[7:0]"
 Toggle status_o [2:1] "logic status_o[7:0]"
 
-CHECKSUM: "2832130859 3464770531"
+CHECKSUM: "1247870310 2768240994"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_trng.u_entropy_source_s3c_scan.u_generator_complex.gen_ecmplx[0].u_generator
-ANNOTATION: "SEP-ESRC-HT-STATUS-RSVD: entropy_generator connects test_status_o only to the status_o of its u_health_test (hw/ip/entropy_source/rtl/entropy_generator.sv:121-123,142), whose bits [7:6] and [2:1] are literal 1'b0 (hw/ip/entropy_source/rtl/entropy_health_test.sv:119-121,125-126), so those bits hold 0. NOT waived: test_status_o bits 0, 3 and [5:4], which the health-test failures set."
+ANNOTATION: "SEP-ESRC-HT-STATUS-RSVD: entropy_generator connects test_status_o only to the status_o of its u_health_test (hw/ip/entropy_source/rtl/entropy_generator.sv:123-125,145), whose bits [7:6] and [2:1] are literal 1'b0 (hw/ip/entropy_source/rtl/entropy_health_test.sv:121-123,127-128), so those bits hold 0. NOT waived: test_status_o bits 0, 3 and [5:4], which the health-test failures set."
 Toggle test_status_o [7:6] "logic test_status_o[7:0]"
 Toggle test_status_o [2:1] "logic test_status_o[7:0]"
 
-CHECKSUM: "2832130859 3464770531"
+CHECKSUM: "1247870310 2768240994"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_trng.u_entropy_source_s3c_scan.u_generator_complex.gen_ecmplx[1].u_generator
-ANNOTATION: "SEP-ESRC-HT-STATUS-RSVD: entropy_generator connects test_status_o only to the status_o of its u_health_test (hw/ip/entropy_source/rtl/entropy_generator.sv:121-123,142), whose bits [7:6] and [2:1] are literal 1'b0 (hw/ip/entropy_source/rtl/entropy_health_test.sv:119-121,125-126), so those bits hold 0. NOT waived: test_status_o bits 0, 3 and [5:4], which the health-test failures set."
+ANNOTATION: "SEP-ESRC-HT-STATUS-RSVD: entropy_generator connects test_status_o only to the status_o of its u_health_test (hw/ip/entropy_source/rtl/entropy_generator.sv:123-125,145), whose bits [7:6] and [2:1] are literal 1'b0 (hw/ip/entropy_source/rtl/entropy_health_test.sv:121-123,127-128), so those bits hold 0. NOT waived: test_status_o bits 0, 3 and [5:4], which the health-test failures set."
 Toggle test_status_o [7:6] "logic test_status_o[7:0]"
 Toggle test_status_o [2:1] "logic test_status_o[7:0]"
 
-CHECKSUM: "2832130859 3464770531"
+CHECKSUM: "1247870310 2768240994"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_trng.u_entropy_source_s3c_scan.u_generator_complex.gen_ecmplx[2].u_generator
-ANNOTATION: "SEP-ESRC-HT-STATUS-RSVD: entropy_generator connects test_status_o only to the status_o of its u_health_test (hw/ip/entropy_source/rtl/entropy_generator.sv:121-123,142), whose bits [7:6] and [2:1] are literal 1'b0 (hw/ip/entropy_source/rtl/entropy_health_test.sv:119-121,125-126), so those bits hold 0. NOT waived: test_status_o bits 0, 3 and [5:4], which the health-test failures set."
+ANNOTATION: "SEP-ESRC-HT-STATUS-RSVD: entropy_generator connects test_status_o only to the status_o of its u_health_test (hw/ip/entropy_source/rtl/entropy_generator.sv:123-125,145), whose bits [7:6] and [2:1] are literal 1'b0 (hw/ip/entropy_source/rtl/entropy_health_test.sv:121-123,127-128), so those bits hold 0. NOT waived: test_status_o bits 0, 3 and [5:4], which the health-test failures set."
 Toggle test_status_o [7:6] "logic test_status_o[7:0]"
 Toggle test_status_o [2:1] "logic test_status_o[7:0]"
 
-CHECKSUM: "2832130859 3464770531"
+CHECKSUM: "1247870310 2768240994"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_trng.u_entropy_source_s3c_scan.u_generator_complex.gen_ecmplx[3].u_generator
-ANNOTATION: "SEP-ESRC-HT-STATUS-RSVD: entropy_generator connects test_status_o only to the status_o of its u_health_test (hw/ip/entropy_source/rtl/entropy_generator.sv:121-123,142), whose bits [7:6] and [2:1] are literal 1'b0 (hw/ip/entropy_source/rtl/entropy_health_test.sv:119-121,125-126), so those bits hold 0. NOT waived: test_status_o bits 0, 3 and [5:4], which the health-test failures set."
+ANNOTATION: "SEP-ESRC-HT-STATUS-RSVD: entropy_generator connects test_status_o only to the status_o of its u_health_test (hw/ip/entropy_source/rtl/entropy_generator.sv:123-125,145), whose bits [7:6] and [2:1] are literal 1'b0 (hw/ip/entropy_source/rtl/entropy_health_test.sv:121-123,127-128), so those bits hold 0. NOT waived: test_status_o bits 0, 3 and [5:4], which the health-test failures set."
 Toggle test_status_o [7:6] "logic test_status_o[7:0]"
 Toggle test_status_o [2:1] "logic test_status_o[7:0]"
 
-CHECKSUM: "2832130859 3464770531"
+CHECKSUM: "1247870310 2768240994"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_trng.u_entropy_source_s3c_scan.u_generator_complex.gen_ecmplx[4].u_generator
-ANNOTATION: "SEP-ESRC-HT-STATUS-RSVD: entropy_generator connects test_status_o only to the status_o of its u_health_test (hw/ip/entropy_source/rtl/entropy_generator.sv:121-123,142), whose bits [7:6] and [2:1] are literal 1'b0 (hw/ip/entropy_source/rtl/entropy_health_test.sv:119-121,125-126), so those bits hold 0. NOT waived: test_status_o bits 0, 3 and [5:4], which the health-test failures set."
+ANNOTATION: "SEP-ESRC-HT-STATUS-RSVD: entropy_generator connects test_status_o only to the status_o of its u_health_test (hw/ip/entropy_source/rtl/entropy_generator.sv:123-125,145), whose bits [7:6] and [2:1] are literal 1'b0 (hw/ip/entropy_source/rtl/entropy_health_test.sv:121-123,127-128), so those bits hold 0. NOT waived: test_status_o bits 0, 3 and [5:4], which the health-test failures set."
 Toggle test_status_o [7:6] "logic test_status_o[7:0]"
 Toggle test_status_o [2:1] "logic test_status_o[7:0]"
 
-CHECKSUM: "2832130859 3464770531"
+CHECKSUM: "1247870310 2768240994"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_trng.u_entropy_source_s3c_scan.u_generator_complex.gen_ecmplx[5].u_generator
-ANNOTATION: "SEP-ESRC-HT-STATUS-RSVD: entropy_generator connects test_status_o only to the status_o of its u_health_test (hw/ip/entropy_source/rtl/entropy_generator.sv:121-123,142), whose bits [7:6] and [2:1] are literal 1'b0 (hw/ip/entropy_source/rtl/entropy_health_test.sv:119-121,125-126), so those bits hold 0. NOT waived: test_status_o bits 0, 3 and [5:4], which the health-test failures set."
+ANNOTATION: "SEP-ESRC-HT-STATUS-RSVD: entropy_generator connects test_status_o only to the status_o of its u_health_test (hw/ip/entropy_source/rtl/entropy_generator.sv:123-125,145), whose bits [7:6] and [2:1] are literal 1'b0 (hw/ip/entropy_source/rtl/entropy_health_test.sv:121-123,127-128), so those bits hold 0. NOT waived: test_status_o bits 0, 3 and [5:4], which the health-test failures set."
 Toggle test_status_o [7:6] "logic test_status_o[7:0]"
 Toggle test_status_o [2:1] "logic test_status_o[7:0]"
 
-CHECKSUM: "2832130859 3464770531"
+CHECKSUM: "1247870310 2768240994"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_trng.u_entropy_source_s3c_scan.u_generator_complex.gen_ecmplx[6].u_generator
-ANNOTATION: "SEP-ESRC-HT-STATUS-RSVD: entropy_generator connects test_status_o only to the status_o of its u_health_test (hw/ip/entropy_source/rtl/entropy_generator.sv:121-123,142), whose bits [7:6] and [2:1] are literal 1'b0 (hw/ip/entropy_source/rtl/entropy_health_test.sv:119-121,125-126), so those bits hold 0. NOT waived: test_status_o bits 0, 3 and [5:4], which the health-test failures set."
+ANNOTATION: "SEP-ESRC-HT-STATUS-RSVD: entropy_generator connects test_status_o only to the status_o of its u_health_test (hw/ip/entropy_source/rtl/entropy_generator.sv:123-125,145), whose bits [7:6] and [2:1] are literal 1'b0 (hw/ip/entropy_source/rtl/entropy_health_test.sv:121-123,127-128), so those bits hold 0. NOT waived: test_status_o bits 0, 3 and [5:4], which the health-test failures set."
 Toggle test_status_o [7:6] "logic test_status_o[7:0]"
 Toggle test_status_o [2:1] "logic test_status_o[7:0]"
 
-CHECKSUM: "2832130859 3464770531"
+CHECKSUM: "1247870310 2768240994"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_trng.u_entropy_source_s3c_scan.u_generator_complex.gen_ecmplx[7].u_generator
-ANNOTATION: "SEP-ESRC-HT-STATUS-RSVD: entropy_generator connects test_status_o only to the status_o of its u_health_test (hw/ip/entropy_source/rtl/entropy_generator.sv:121-123,142), whose bits [7:6] and [2:1] are literal 1'b0 (hw/ip/entropy_source/rtl/entropy_health_test.sv:119-121,125-126), so those bits hold 0. NOT waived: test_status_o bits 0, 3 and [5:4], which the health-test failures set."
+ANNOTATION: "SEP-ESRC-HT-STATUS-RSVD: entropy_generator connects test_status_o only to the status_o of its u_health_test (hw/ip/entropy_source/rtl/entropy_generator.sv:123-125,145), whose bits [7:6] and [2:1] are literal 1'b0 (hw/ip/entropy_source/rtl/entropy_health_test.sv:121-123,127-128), so those bits hold 0. NOT waived: test_status_o bits 0, 3 and [5:4], which the health-test failures set."
 Toggle test_status_o [7:6] "logic test_status_o[7:0]"
 Toggle test_status_o [2:1] "logic test_status_o[7:0]"
 
-CHECKSUM: "2832130859 3464770531"
+CHECKSUM: "1247870310 2768240994"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_trng.u_entropy_source_s3c_scan.u_generator_complex.gen_ecmplx[8].u_generator
-ANNOTATION: "SEP-ESRC-HT-STATUS-RSVD: entropy_generator connects test_status_o only to the status_o of its u_health_test (hw/ip/entropy_source/rtl/entropy_generator.sv:121-123,142), whose bits [7:6] and [2:1] are literal 1'b0 (hw/ip/entropy_source/rtl/entropy_health_test.sv:119-121,125-126), so those bits hold 0. NOT waived: test_status_o bits 0, 3 and [5:4], which the health-test failures set."
+ANNOTATION: "SEP-ESRC-HT-STATUS-RSVD: entropy_generator connects test_status_o only to the status_o of its u_health_test (hw/ip/entropy_source/rtl/entropy_generator.sv:123-125,145), whose bits [7:6] and [2:1] are literal 1'b0 (hw/ip/entropy_source/rtl/entropy_health_test.sv:121-123,127-128), so those bits hold 0. NOT waived: test_status_o bits 0, 3 and [5:4], which the health-test failures set."
 Toggle test_status_o [7:6] "logic test_status_o[7:0]"
 Toggle test_status_o [2:1] "logic test_status_o[7:0]"
 
-CHECKSUM: "2832130859 3464770531"
+CHECKSUM: "1247870310 2768240994"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_trng.u_entropy_source_s3c_scan.u_generator_complex.gen_ecmplx[9].u_generator
-ANNOTATION: "SEP-ESRC-HT-STATUS-RSVD: entropy_generator connects test_status_o only to the status_o of its u_health_test (hw/ip/entropy_source/rtl/entropy_generator.sv:121-123,142), whose bits [7:6] and [2:1] are literal 1'b0 (hw/ip/entropy_source/rtl/entropy_health_test.sv:119-121,125-126), so those bits hold 0. NOT waived: test_status_o bits 0, 3 and [5:4], which the health-test failures set."
+ANNOTATION: "SEP-ESRC-HT-STATUS-RSVD: entropy_generator connects test_status_o only to the status_o of its u_health_test (hw/ip/entropy_source/rtl/entropy_generator.sv:123-125,145), whose bits [7:6] and [2:1] are literal 1'b0 (hw/ip/entropy_source/rtl/entropy_health_test.sv:121-123,127-128), so those bits hold 0. NOT waived: test_status_o bits 0, 3 and [5:4], which the health-test failures set."
 Toggle test_status_o [7:6] "logic test_status_o[7:0]"
 Toggle test_status_o [2:1] "logic test_status_o[7:0]"
 
-CHECKSUM: "2832130859 3464770531"
+CHECKSUM: "1247870310 2768240994"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_trng.u_entropy_source_s3c_scan.u_generator_complex.gen_ecmplx[10].u_generator
-ANNOTATION: "SEP-ESRC-HT-STATUS-RSVD: entropy_generator connects test_status_o only to the status_o of its u_health_test (hw/ip/entropy_source/rtl/entropy_generator.sv:121-123,142), whose bits [7:6] and [2:1] are literal 1'b0 (hw/ip/entropy_source/rtl/entropy_health_test.sv:119-121,125-126), so those bits hold 0. NOT waived: test_status_o bits 0, 3 and [5:4], which the health-test failures set."
+ANNOTATION: "SEP-ESRC-HT-STATUS-RSVD: entropy_generator connects test_status_o only to the status_o of its u_health_test (hw/ip/entropy_source/rtl/entropy_generator.sv:123-125,145), whose bits [7:6] and [2:1] are literal 1'b0 (hw/ip/entropy_source/rtl/entropy_health_test.sv:121-123,127-128), so those bits hold 0. NOT waived: test_status_o bits 0, 3 and [5:4], which the health-test failures set."
 Toggle test_status_o [7:6] "logic test_status_o[7:0]"
 Toggle test_status_o [2:1] "logic test_status_o[7:0]"
 
-CHECKSUM: "2832130859 3464770531"
+CHECKSUM: "1247870310 2768240994"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_trng.u_entropy_source_s3c_scan.u_generator_complex.gen_ecmplx[11].u_generator
-ANNOTATION: "SEP-ESRC-HT-STATUS-RSVD: entropy_generator connects test_status_o only to the status_o of its u_health_test (hw/ip/entropy_source/rtl/entropy_generator.sv:121-123,142), whose bits [7:6] and [2:1] are literal 1'b0 (hw/ip/entropy_source/rtl/entropy_health_test.sv:119-121,125-126), so those bits hold 0. NOT waived: test_status_o bits 0, 3 and [5:4], which the health-test failures set."
+ANNOTATION: "SEP-ESRC-HT-STATUS-RSVD: entropy_generator connects test_status_o only to the status_o of its u_health_test (hw/ip/entropy_source/rtl/entropy_generator.sv:123-125,145), whose bits [7:6] and [2:1] are literal 1'b0 (hw/ip/entropy_source/rtl/entropy_health_test.sv:121-123,127-128), so those bits hold 0. NOT waived: test_status_o bits 0, 3 and [5:4], which the health-test failures set."
 Toggle test_status_o [7:6] "logic test_status_o[7:0]"
 Toggle test_status_o [2:1] "logic test_status_o[7:0]"
 
@@ -2877,7 +2877,7 @@ Toggle csrng_hw_rsp[1].csrng_rsp_ack "logic csrng_hw_rsp[1].csrng_rsp_ack"
 
 CHECKSUM: "1467750527 2932327455"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_trng
-ANNOTATION: "SEP-REGBLOCK-RESP-BIT0: the PeakRDL AXI4-Lite cpuif of entropy_source_reg assigns s_axil_bresp/s_axil_rresp only 2'b10 or 2'b00 (hw/ip/entropy_source/regs/gen/sv/entropy_source_reg.sv:209-214); hw/ip/entropy_source/rtl/entropy_source.sv:764,772 and hw/sys/sep/rtl/sep_trng.sv:132,140 wire them to esrc_axil_resp_o, so bit 0 holds 0. NOT waived: bit 1, the reachable SLVERR of this error-decoding block."
+ANNOTATION: "SEP-REGBLOCK-RESP-BIT0: the PeakRDL AXI4-Lite cpuif of entropy_source_reg assigns s_axil_bresp/s_axil_rresp only 2'b10 or 2'b00 (hw/ip/entropy_source/regs/gen/sv/entropy_source_reg.sv:209-214); hw/ip/entropy_source/rtl/entropy_source.sv:766,774 and hw/sys/sep/rtl/sep_trng.sv:132,140 wire them to esrc_axil_resp_o, so bit 0 holds 0. NOT waived: bit 1, the reachable SLVERR of this error-decoding block."
 Toggle esrc_axil_resp_o.r.resp [0] "logic esrc_axil_resp_o.r.resp[1:0]"
 Toggle esrc_axil_resp_o.b.resp [0] "logic esrc_axil_resp_o.b.resp[1:0]"
 
@@ -3802,7 +3802,7 @@ Toggle kmac_axil_isolated_resp.b.resp [0] "logic kmac_axil_isolated_resp.b.resp[
 
 CHECKSUM: "3424552452 3281994511"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_crypto_axi_interconnect
-ANNOTATION: "SEP-CRYPTO-ESRC-RESP0-CONST: resp[0] on the ESRC host leg. The entropy_source register block answers 2'b10 or 2'b00 only (entropy_source_reg.sv:210-214), through entropy_source.sv:764,772, sep_trng.sv:132,140 and sep_crypto.sv:433,460 into the interconnect axi_to_axi_lite, which reflects it and adds only SLVERR (same sources as SEP-CRYPTO-HOSTLEG-RESP0-CONST). NOT waived: resp[1], the esrc_axi32_resp id bits, w_ready, and sep_crypto_axi_resps[10] (downsizer slave side)."
+ANNOTATION: "SEP-CRYPTO-ESRC-RESP0-CONST: resp[0] on the ESRC host leg. The entropy_source register block answers 2'b10 or 2'b00 only (entropy_source_reg.sv:210-214), through entropy_source.sv:766,774, sep_trng.sv:132,140 and sep_crypto.sv:433,460 into the interconnect axi_to_axi_lite, which reflects it and adds only SLVERR (same sources as SEP-CRYPTO-HOSTLEG-RESP0-CONST). NOT waived: resp[1], the esrc_axi32_resp id bits, w_ready, and sep_crypto_axi_resps[10] (downsizer slave side)."
 Toggle esrc_axil_isolated_resp_i.r.resp [0] "logic esrc_axil_isolated_resp_i.r.resp[1:0]"
 Toggle esrc_axil_isolated_resp_i.b.resp [0] "logic esrc_axil_isolated_resp_i.b.resp[1:0]"
 Toggle esrc_axi32_resp.r.resp [0] "logic esrc_axi32_resp.r.resp[1:0]"
@@ -3812,7 +3812,7 @@ Toggle esrc_conv_axil_resp.b.resp [0] "logic esrc_conv_axil_resp.b.resp[1:0]"
 
 CHECKSUM: "3996545397 2005163953"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto
-ANNOTATION: "SEP-CRYPTO-ESRC-RESP0-CONST: resp[0] on the ESRC host leg. The entropy_source register block answers 2'b10 or 2'b00 only (entropy_source_reg.sv:210-214), through entropy_source.sv:764,772, sep_trng.sv:132,140 and sep_crypto.sv:433,460 into the interconnect axi_to_axi_lite, which reflects it and adds only SLVERR (same sources as SEP-CRYPTO-HOSTLEG-RESP0-CONST). NOT waived: resp[1], the esrc_axi32_resp id bits, w_ready, and sep_crypto_axi_resps[10] (downsizer slave side)."
+ANNOTATION: "SEP-CRYPTO-ESRC-RESP0-CONST: resp[0] on the ESRC host leg. The entropy_source register block answers 2'b10 or 2'b00 only (entropy_source_reg.sv:210-214), through entropy_source.sv:766,774, sep_trng.sv:132,140 and sep_crypto.sv:433,460 into the interconnect axi_to_axi_lite, which reflects it and adds only SLVERR (same sources as SEP-CRYPTO-HOSTLEG-RESP0-CONST). NOT waived: resp[1], the esrc_axi32_resp id bits, w_ready, and sep_crypto_axi_resps[10] (downsizer slave side)."
 Toggle esrc_axil_isolated_resp.r.resp [0] "logic esrc_axil_isolated_resp.r.resp[1:0]"
 Toggle esrc_axil_isolated_resp.b.resp [0] "logic esrc_axil_isolated_resp.b.resp[1:0]"
 

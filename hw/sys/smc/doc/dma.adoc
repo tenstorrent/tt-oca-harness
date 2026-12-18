@@ -140,7 +140,8 @@ half, and no `STATUS` or `DONE` register shares a 64-bit word with a
 Source, destination, length, strides, repetitions and `CONFIG` are registers
 shared by all software contexts, with no configuration-lock register. The 64-bit
 fields use low/high 32-bit register halves, which the register path does not
-update atomically.
+update atomically. The register path marks each single-beat access modifiable,
+so a 64-bit access is two 32-bit accesses.
 
 [[smc-dma-transfer-parameters-table]]
 [cols="2,1,1,3",options="header"]

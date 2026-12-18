@@ -76,43 +76,14 @@ module sep_wdt_wrap (
     .sync_rst_no (rst_wdt_aon_clk_n)
   );
 
-  sep_pkg::sep_32_32_6_12_axi_req_t  sep_wdt_tlul_axi_req;
-  sep_pkg::sep_32_32_6_12_axi_resp_t sep_wdt_tlul_axi_resp;
-
   // AXI request with offset-adjusted address for register interface
-  sep_pkg::sep_32_32_6_12_axi_req_t  sep_wdt_tlul_axi_req_offset;
-
-  axi_dw_converter #(
-    .AxiMaxReads         (16),
-    .AxiSlvPortDataWidth (sep_pkg::SEP_32_64_6_12_DATA_WIDTH),
-    .AxiMstPortDataWidth (sep_pkg::SEP_32_32_6_12_DATA_WIDTH),
-    .AxiAddrWidth        (sep_pkg::SEP_32_64_6_12_ADDR_WIDTH),
-    .AxiIdWidth          (sep_pkg::SEP_32_64_6_12_ID_WIDTH),
-    .aw_chan_t           (sep_pkg::sep_32_64_6_12_axi_aw_chan_t),
-    .slv_w_chan_t        (sep_pkg::sep_32_64_6_12_axi_w_chan_t),
-    .mst_w_chan_t        (sep_pkg::sep_32_32_6_12_axi_w_chan_t),
-    .b_chan_t            (sep_pkg::sep_32_64_6_12_axi_b_chan_t),
-    .ar_chan_t           (sep_pkg::sep_32_64_6_12_axi_ar_chan_t),
-    .slv_r_chan_t        (sep_pkg::sep_32_64_6_12_axi_r_chan_t),
-    .mst_r_chan_t        (sep_pkg::sep_32_32_6_12_axi_r_chan_t),
-    .axi_slv_req_t       (sep_pkg::sep_32_64_6_12_axi_req_t),
-    .axi_slv_resp_t      (sep_pkg::sep_32_64_6_12_axi_resp_t),
-    .axi_mst_req_t       (sep_pkg::sep_32_32_6_12_axi_req_t),
-    .axi_mst_resp_t      (sep_pkg::sep_32_32_6_12_axi_resp_t)
-  ) u_wdt_axi_dw_converter (
-    .clk_i               (clk_i),
-    .rst_ni              (rst_ni),
-    .slv_req_i           (sep_wdt_axi_req_i),
-    .slv_resp_o          (sep_wdt_axi_resp_o),
-    .mst_req_o           (sep_wdt_tlul_axi_req),
-    .mst_resp_i          (sep_wdt_tlul_axi_resp)
-  );
+  sep_pkg::sep_32_64_6_12_axi_req_t sep_wdt_axi_req_offset;
 
   // Convert absolute address to offset by subtracting base address
   always_comb begin
-    sep_wdt_tlul_axi_req_offset         = sep_wdt_tlul_axi_req;
-    sep_wdt_tlul_axi_req_offset.ar.addr = sep_wdt_tlul_axi_req.ar.addr - sep_top_addrmap_pkg::SEP_TOP_WDT_TIMER_BASE_ADDR;
-    sep_wdt_tlul_axi_req_offset.aw.addr = sep_wdt_tlul_axi_req.aw.addr - sep_top_addrmap_pkg::SEP_TOP_WDT_TIMER_BASE_ADDR;
+    sep_wdt_axi_req_offset         = sep_wdt_axi_req_i;
+    sep_wdt_axi_req_offset.ar.addr = sep_wdt_axi_req_i.ar.addr - sep_top_addrmap_pkg::SEP_TOP_WDT_TIMER_BASE_ADDR;
+    sep_wdt_axi_req_offset.aw.addr = sep_wdt_axi_req_i.aw.addr - sep_top_addrmap_pkg::SEP_TOP_WDT_TIMER_BASE_ADDR;
   end
 
   tlul_pkg::tl_h2d_t tl_d_i;
@@ -125,24 +96,35 @@ module sep_wdt_wrap (
   sep_pkg::sep_32_32_axil_resp_t wdt_axi_lite_resp;
 
   // Stage 1: AXI to AXI-Lite conversion
-  axi_to_axi_lite #(
-    .AxiAddrWidth    (sep_pkg::SEP_32_32_6_12_ADDR_WIDTH),
-    .AxiDataWidth    (sep_pkg::SEP_32_32_6_12_DATA_WIDTH),
-    .AxiIdWidth      (sep_pkg::SEP_32_32_6_12_ID_WIDTH),
-    .AxiUserWidth    (sep_pkg::SEP_32_32_6_12_USER_WIDTH),
-    .AxiMaxWriteTxns (2),
-    .AxiMaxReadTxns  (2),
-    .full_req_t      (sep_pkg::sep_32_32_6_12_axi_req_t),
-    .full_resp_t     (sep_pkg::sep_32_32_6_12_axi_resp_t),
-    .lite_req_t      (sep_pkg::sep_32_32_axil_req_t),
-    .lite_resp_t     (sep_pkg::sep_32_32_axil_resp_t)
+  prim_axi_to_axil_dw #(
+    .AXI_DATA_WIDTH  (sep_pkg::SEP_32_64_6_12_DATA_WIDTH),
+    .AXIL_DATA_WIDTH (sep_pkg::SEP_32_32_6_12_DATA_WIDTH),
+    .ADDR_WIDTH      (sep_pkg::SEP_32_64_6_12_ADDR_WIDTH),
+    .ID_WIDTH        (sep_pkg::SEP_32_64_6_12_ID_WIDTH),
+    .USER_WIDTH      (sep_pkg::SEP_32_32_6_12_USER_WIDTH),
+    .MAX_READS       (16),
+    .MAX_WRITE_TXNS  (2),
+    .MAX_READ_TXNS   (2),
+    .aw_chan_t       (sep_pkg::sep_32_64_6_12_axi_aw_chan_t),
+    .ar_chan_t       (sep_pkg::sep_32_64_6_12_axi_ar_chan_t),
+    .b_chan_t        (sep_pkg::sep_32_64_6_12_axi_b_chan_t),
+    .axi_w_chan_t    (sep_pkg::sep_32_64_6_12_axi_w_chan_t),
+    .axi_r_chan_t    (sep_pkg::sep_32_64_6_12_axi_r_chan_t),
+    .narrow_w_chan_t (sep_pkg::sep_32_32_6_12_axi_w_chan_t),
+    .narrow_r_chan_t (sep_pkg::sep_32_32_6_12_axi_r_chan_t),
+    .axi_req_t       (sep_pkg::sep_32_64_6_12_axi_req_t),
+    .axi_resp_t      (sep_pkg::sep_32_64_6_12_axi_resp_t),
+    .narrow_req_t    (sep_pkg::sep_32_32_6_12_axi_req_t),
+    .narrow_resp_t   (sep_pkg::sep_32_32_6_12_axi_resp_t),
+    .axil_req_t      (sep_pkg::sep_32_32_axil_req_t),
+    .axil_resp_t     (sep_pkg::sep_32_32_axil_resp_t)
   ) u_wdt_axi_to_axi_lite (
-    .clk_i       (clk_i),
-    .rst_ni      (rst_ni),
-    .slv_req_i   (sep_wdt_tlul_axi_req_offset),
-    .slv_resp_o  (sep_wdt_tlul_axi_resp),
-    .mst_req_o   (axi_lite_req),
-    .mst_resp_i  (axi_lite_resp)
+    .clk_i      (clk_i),
+    .rst_ni     (rst_ni),
+    .slv_req_i  (sep_wdt_axi_req_offset),
+    .slv_resp_o (sep_wdt_axi_resp_o),
+    .mst_req_o  (axi_lite_req),
+    .mst_resp_i (axi_lite_resp)
   );
 
   // Stage 2: the timer's window
