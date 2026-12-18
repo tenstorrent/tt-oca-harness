@@ -782,8 +782,8 @@ of the first start hold for the whole transfer. Every start takes
 The chunk that completes `TOTAL_DATA_SIZE` sets `STATUS.DONE` instead of
 `STATUS.CHUNK_DONE`; write no `GO` after it. A start with no bytes left, by
 `GO=1` alone after that chunk or after lowering `TOTAL_DATA_SIZE` to the bytes
-already moved or below, ends in `SIZE_ERROR` without a read or a write,
-whatever the opcode.
+already moved or below, ends in `SIZE_ERROR` without a read of the source or
+a write of the destination, whatever the opcode.
 
 [[sep-dma-zero-fill-procedure]]
 To zero a memory region, program the transfer as for a copy with these

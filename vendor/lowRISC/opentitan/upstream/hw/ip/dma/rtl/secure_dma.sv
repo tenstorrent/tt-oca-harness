@@ -954,8 +954,8 @@ module secure_dma
             next_error[DmaSrcAddrErr] = 1'b1;
           end
 
-          // A start with no bytes left fails without a read or a write, whatever the opcode; within
-          // a transfer this state is reached only with bytes left
+          // A start with no bytes left fails without a read of the source or a write of the
+          // destination, whatever the opcode; a transfer reaches this state only with bytes left
           if (transfer_byte_q >= reg2hw.total_data_size.q) begin
             next_error[DmaSizeErr] = 1'b1;
           end

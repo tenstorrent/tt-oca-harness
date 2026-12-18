@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
 # A start with no bytes left, such as GO with INITIAL_TRANSFER clear after the last chunk, ends in
-# SIZE_ERROR without a read or a write, whatever the opcode.
+# SIZE_ERROR without a read of the source or a write of the destination, whatever the opcode.
 
 diff --git a/hw/ip/dma/rtl/secure_dma.sv b/hw/ip/dma/rtl/secure_dma.sv
 index b43058c819..1eadac2d99 100644
@@ -11,8 +11,8 @@ index b43058c819..1eadac2d99 100644
              next_error[DmaSrcAddrErr] = 1'b1;
            end
  
-+          // A start with no bytes left fails without a read or a write, whatever the opcode; within
-+          // a transfer this state is reached only with bytes left
++          // A start with no bytes left fails without a read of the source or a write of the
++          // destination, whatever the opcode; a transfer reaches this state only with bytes left
 +          if (transfer_byte_q >= reg2hw.total_data_size.q) begin
 +            next_error[DmaSizeErr] = 1'b1;
 +          end
