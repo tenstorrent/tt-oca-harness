@@ -267,8 +267,8 @@ BL1's permitted load span.
 |Boot ROM |`0x10040000` |64 KiB |BL0 code, `.rodata`, ROM metadata (version + self-hash), and
 the load image (LMA) of `.data`. Execute/read only. `rom.ld` fails the link when the image does not
 fit, and the build prints the headroom left (`[bootrom] debug ROM: N of 65536 bytes used`); with
-the PQC and hybrid verify paths the debug build uses 58,260 bytes (7,276 bytes headroom) and
-the release build 44,268 (21,268).
+the PQC and hybrid verify paths the debug build uses 58,564 bytes (6,972 bytes headroom) and
+the release build 44,480 (21,056).
 |Secure DMA |`0x10800000` |4 KiB |DMA engine registers.
 |Watchdog timer |`0x10801000` |4 KiB |Not armed by BL0 (BL1 owns it).
 |SEP cold scratch |`0x10802000` |— |`cold_scratch[n]` at `0x10802000 + 8·n`; reads 0 after a
