@@ -117,6 +117,11 @@ waive_violation -add {SMU_CDC_GLITCH_CTRL_dtp} \
     -filter [apply_modprefix [apply_prefix {(GlitchDestInfo:DestObject =~ "${PREFIX}u_dtp/gen_jtag.u_jtag_intf_unit/u_jtag_ptap/u_jtag_debug_ctrl_reg/u_cla_clock_stop_sync/*") AND (ContainerInstance == "${BLOCKINST}")}]] \
     -app { cdc } -tag { CDC_GLITCH_CTRL } -user { nbetik } -timestamp { 27-08-2026 17:22:38 }
 
+waive_violation -add {SMU_CDC_UNSYNC_NOSCHEME_dtp_cla_clock_stop_out} \
+    -comment {dtp_cla_clock_stop_o carries the SMC clocks-stopped level (an SMUCLK flop) out to an external JTAG block; the port contract makes the receiver synchronize it to TCK, as u_cla_clock_stop_sync does in the internal DTP build. It is a level held until primary reset.} \
+    -filter [apply_modprefix [apply_prefix {(DestObject == "${PREFIX}dtp_cla_clock_stop_o") AND (DestObjectType == "primary output") AND (SrcObject == "${PREFIX}u_smc/u_smc_base/u_internal_regs/u_smc_dfd_wrap/tdr_dbg_ctrl_clocks_stopped_by_cla_o/Q") AND (ReasonInfoList:ReasonInfo:ReasonCode == "NO_SYNC_METHOD") AND (ContainerInstance == "${BLOCKINST}")}]] \
+    -exact_match {SrcObject} -app { cdc } -tag { CDC_UNSYNC_NOSCHEME } -user { nboettcher } -timestamp { 18-12-2026 14:00:00 }
+
 # DTP CLA-clock-stop status sync: xtrig_clk_stop_req / SMC clocks-stopped flop ->
 # u_cla_clock_stop_sync (JTAG_TCK). Sync present; signed off in DTP block.
 waive_violation -add {SMU_CDC_UNSYNC_CTRL_dtp_clock_stop} \
