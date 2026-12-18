@@ -41,7 +41,8 @@ Randomization (``SepSeededRng`` from the run seed, drawn before any stimulus):
 the ``balanced`` masks and permutation, the order of the three toggle moments,
 the fall instant of each moment (a fraction of the clean boot time of the same
 seed), the ``RAW_ENABLE`` value of each toggle leg and the one positions of the
-window-fail pattern (8 of 64 words on lanes 0-5, 56 of 64 on lanes 6-11).
+window-fail pattern (8 of 64 words on lanes 0-9, at disjoint positions on
+lanes 0-3 and 4-7, and 56 of 64 on lanes 10-11).
 
 Checkers:
   CHK-BOOT-CLEAN    every poll with a level above 0 reads BOOT_PHASE_DONE = 1.
@@ -237,15 +238,17 @@ TRANSIENT_WINDOWS = 4
 BOOT_DONE_MARGIN = 64
 MAX_POPS = 4 * 64
 PRE_CLEAN_MAX = 16
-# Window-fail pattern of the boot and after_boot moments: lanes 0-5 carry
-# WF_LOW_ONES ones per 64 words (W/8 per window, below the clean APT_PROPORTION_LO
-# of W/4), lanes 6-11 carry WF_HIGH_ONES (7W/8, above the clean APT_PROPORTION_1BIT
-# of 3W/4). Every run is shorter than 64 words, far below REPETITION_LIMIT, and the
-# clean Markov limits pass every count, so only the two adaptive-proportion totals
-# count.
+# Window-fail pattern of the boot and after_boot moments. The 32-bit tester reads
+# the BIW output (architecture.adoc:116, :123): byte k = a*b + c in GF(2^8), with
+# a, b and c the bytes of lanes k, k+4 and k+8 (entropy_generator_complex.sv,
+# gen_biw). Lanes 0-3 and 4-7 carry WF_LOW_ONES ones per 64 words at disjoint
+# positions, so a*b is 0 and byte k is the byte of lane k+8. Lanes 8-9 carry
+# WF_LOW_ONES (W/8 per window, below the clean APT_PROPORTION_LO of W/4), lanes
+# 10-11 WF_HIGH_ONES (7W/8, above the clean APT_PROPORTION_1BIT of 3W/4). Every run is shorter than 64 words, far below
+# REPETITION_LIMIT, and the clean Markov limits pass every count, so only the two
+# adaptive-proportion totals count.
 WF_LOW_ONES = 8
 WF_HIGH_ONES = 56
-WF_LOW_LANES = NUM_LANES // 2
 
 
 @dataclass(frozen=True)
@@ -283,9 +286,13 @@ def draw_plan(seed: int) -> Plan:
     after_boot_pm = rng.randrange(0, 1001)
     bad_pattern_pm = rng.randrange(0, 1001)
     raw = (rng.getrandbits(1), rng.getrandbits(1), rng.getrandbits(1))
-    low = Ones("low", frozenset(rng.sample(range(PERIOD), WF_LOW_ONES)))
+    low_a = frozenset(rng.sample(range(PERIOD), WF_LOW_ONES))
+    low_b = frozenset(rng.sample([n for n in range(PERIOD) if n not in low_a], WF_LOW_ONES))
+    low_c = Ones("low_c", frozenset(rng.sample(range(PERIOD), WF_LOW_ONES)))
     high = Ones("high", frozenset(rng.sample(range(PERIOD), WF_HIGH_ONES)))
-    window_fail = (low,) * WF_LOW_LANES + (high,) * (NUM_LANES - WF_LOW_LANES)
+    window_fail = (
+        (Ones("low_a", low_a),) * 4 + (Ones("low_b", low_b),) * 4 + (low_c,) * 2 + (high,) * 2
+    )
     return Plan(
         seed, balanced, tuple(order), boot_pm, after_boot_pm, bad_pattern_pm, raw, window_fail
     )
