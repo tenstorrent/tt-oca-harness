@@ -159,6 +159,9 @@ static uint32_t status_read(void) {
 }
 
 uint32_t fake_abr_read32(uint32_t addr) {
+    if (addr == SEP_TOP_SEP_RESET_CTRL_SW_RESET_N_BASE_ADDR) {
+        return g_fake.sw_reset_n;
+    }
     if (addr < ABR_BASE || addr >= ABR_BASE + ABR_EXTENT || (addr & 3u) != 0u) {
         ++g_fake.out_of_window_accesses;
         return 0u;
@@ -214,6 +217,12 @@ static void zeroize(void) {
 }
 
 void fake_abr_write32(uint32_t addr, uint32_t value) {
+    if (addr == SEP_TOP_SEP_RESET_CTRL_SW_RESET_N_BASE_ADDR) {
+        if (!g_fake.reset_stuck) {
+            g_fake.sw_reset_n = value;
+        }
+        return;
+    }
     if (addr < ABR_BASE || addr >= ABR_BASE + ABR_EXTENT || (addr & 3u) != 0u) {
         ++g_fake.out_of_window_accesses;
         return;

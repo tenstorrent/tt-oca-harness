@@ -116,9 +116,12 @@ OBJS := $(BUILD_DIR)/vector.o $(BUILD_DIR)/rom_main.o $(BUILD_DIR)/rom_metadata.
 	$(BUILD_DIR)/rsa_3072_app_otbn.o \
 	$(BUILD_DIR)/abr_driver.o
 
-# The Adams Bridge ML-DSA-87 driver builds with warnings fatal. Its host tests are
-# under tests/host (make host-test).
-$(BUILD_DIR)/abr_driver.o: CFLAGS += -Wall -Wextra -Werror
+# These sources build with warnings fatal: the Adams Bridge ML-DSA-87 driver and
+# the manifest signature, decryption, staging and measurement paths. Their host
+# tests are under tests/host (make host-test).
+WERROR_OBJS := abr_driver aes_driver hmac_sha256 kdf measurement oca_boot oca_platform \
+	oca_vrec rom_main rsa_verify sep_dma sep_ot_spi
+$(patsubst %,$(BUILD_DIR)/%.o,$(WERROR_OBJS)): CFLAGS += -Wall -Wextra -Werror
 
 # Compile every validator source so new format support is not silently omitted.
 # Keep its objects in a separate directory because the library and ROM both
@@ -423,6 +426,8 @@ OCA_IMAGES := \
 	pqc_boot \
 	mldsa87_boot \
 	mldsa87_untrusted_boot \
+	mldsa87_otp_key_boot \
+	mldsa87_sip_key1_boot \
 	hybrid_boot \
 	hybrid_pqc_untrusted_boot \
 	ecdsa_boot \

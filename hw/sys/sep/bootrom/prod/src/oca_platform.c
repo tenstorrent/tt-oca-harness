@@ -120,11 +120,11 @@ static oca_result_t plat_sha256(const uint8_t *msg, size_t msg_len, uint8_t out_
     // A wedged or timed-out HMAC core is not a hash mismatch, and no other
     // manifest slot can get past it, so it halts rather than failing the slot.
     const int rc = sha256(msg, (uint32_t)msg_len, out_digest);
+    const uint32_t rc2 = harden_u32((uint32_t)rc);
     if (rc != 0) {
         rom_crypto_fault_halt(ROM_ENGINE_HMAC, (uint32_t)rc);
     }
-    // Re-derived from rc, so a skipped halt still fails closed.
-    return harden_u32((uint32_t)rc) == 0u ? OCA_OK : OCA_FAIL_CALLBACK_UNAVAILABLE;
+    return rc2 == 0u ? OCA_OK : OCA_FAIL_CALLBACK_UNAVAILABLE;
 }
 
 // -- signature verification -------------------------------------------------
@@ -148,6 +148,14 @@ static bool rsa_signature_in_range(const uint8_t *s, const uint8_t *n) {
     }
     return carry < 0;
 }
+
+#if defined(DEBUG) && defined(__riscv)
+static inline uint32_t read_mcycle(void) {
+    uint32_t cycles;
+    __asm__ volatile("csrr %0, mcycle" : "=r"(cycles));
+    return cycles;
+}
+#endif
 
 // The verdict the ROM asks the ML-DSA driver to return for a valid signature. Fixed,
 // so it needs no entropy, and none of the values the driver refuses as a token.
@@ -181,38 +189,59 @@ static oca_result_t verify_pqc(const oca_crypto_blob_t *signature,
     }
     // The layout fixes the signed region, and the driver needs a length that no
     // unauthenticated field chose.
+    const uint32_t len2 = harden_u32((uint32_t)signed_region_len);
     if (signed_region_len != OCA_PQC_SIGNED_REGION_END) {
         rom_crypto_fault_halt(ROM_ENGINE_ABR, (uint32_t)ABR_DRV_ERR_PARAM);
     }
-    if (harden_u32((uint32_t)signed_region_len) != OCA_PQC_SIGNED_REGION_END) {
+    if (len2 != OCA_PQC_SIGNED_REGION_END) {
+        return OCA_FAIL_SIGNATURE;
+    }
+
+    const int rel = abr_drv_release_reset();
+    const uint32_t rel2 = harden_u32((uint32_t)rel);
+    if (rel != ABR_DRV_OK) {
+        rom_crypto_fault_halt(ROM_ENGINE_ABR, (uint32_t)rel);
+    }
+    if (rel2 != (uint32_t)ABR_DRV_OK) {
         return OCA_FAIL_SIGNATURE;
     }
 
     const int id = abr_drv_check_identity();
+    const uint32_t id2 = harden_u32((uint32_t)id);
     if (id != ABR_DRV_OK) {
         rom_crypto_fault_halt(ROM_ENGINE_ABR, (uint32_t)id);
     }
-    if (harden_u32((uint32_t)id) != (uint32_t)ABR_DRV_OK) {
+    if (id2 != (uint32_t)ABR_DRV_OK) {
         return OCA_FAIL_SIGNATURE;
     }
 
     uint32_t verdict = ~OCA_PQC_PASS_TOKEN;
     abr_drv_diag_t diag;
     diag.stage = ABR_DRV_STAGE_ARGS;
+#if defined(DEBUG) && defined(__riscv)
+    const uint32_t verify_start = read_mcycle();
+#endif
     const int rc =
         abr_mldsa87_verify(public_key->bytes, signature->bytes, signed_region,
                            (uint32_t)signed_region_len, OCA_PQC_PASS_TOKEN, &verdict, &diag);
+#if defined(DEBUG) && defined(__riscv)
+    simputshex32("MLDSA_CYCLES=", read_mcycle() - verify_start);
+#endif
 
-    if (rc == ABR_DRV_OK && verdict == OCA_PQC_PASS_TOKEN &&
-        harden_u32((uint32_t)rc) == (uint32_t)ABR_DRV_OK &&
-        harden_u32(verdict) == OCA_PQC_PASS_TOKEN) {
+    // Laundered before any test, so the second evaluation reads the values rather
+    // than constants the first one proved; the token too, or the compiler compares
+    // verdict2 with verdict, which the first test has already equated to it.
+    const uint32_t rc2 = harden_u32((uint32_t)rc);
+    const uint32_t verdict2 = harden_u32(verdict);
+    const uint32_t token2 = harden_u32(OCA_PQC_PASS_TOKEN);
+    if (rc == ABR_DRV_OK && verdict == OCA_PQC_PASS_TOKEN && rc2 == (uint32_t)ABR_DRV_OK &&
+        verdict2 == token2) {
         vrec_set_pqc();
         simputs("MLDSA_VERIFY_OK\n");
         return OCA_OK;
     }
-    if (rc == ABR_DRV_ERR_SIG_INVALID &&
-        harden_u32((uint32_t)rc) == (uint32_t)ABR_DRV_ERR_SIG_INVALID &&
-        verdict != OCA_PQC_PASS_TOKEN && harden_u32(verdict) != OCA_PQC_PASS_TOKEN &&
+    if (rc == ABR_DRV_ERR_SIG_INVALID && rc2 == (uint32_t)ABR_DRV_ERR_SIG_INVALID &&
+        verdict != OCA_PQC_PASS_TOKEN && verdict2 != OCA_PQC_PASS_TOKEN &&
         invalid_signature_stage(diag.stage)) {
         return OCA_FAIL_SIGNATURE;
     }
@@ -286,11 +315,12 @@ static oca_result_t plat_verify_signature(const oca_crypto_blob_t *signature,
     }
 
     const int rc = rsa_3072_verify(digest, signature->bytes, public_key->bytes);
-    if (rc == RSA_VERIFY_OK && harden_u32((uint32_t)rc) == (uint32_t)RSA_VERIFY_OK) {
+    const uint32_t rc2 = harden_u32((uint32_t)rc);
+    if (rc == RSA_VERIFY_OK && rc2 == (uint32_t)RSA_VERIFY_OK) {
         vrec_set_classic();
         return OCA_OK;
     }
-    if (rc == RSA_VERIFY_MISMATCH && harden_u32((uint32_t)rc) == (uint32_t)RSA_VERIFY_MISMATCH) {
+    if (rc == RSA_VERIFY_MISMATCH && rc2 == (uint32_t)RSA_VERIFY_MISMATCH) {
         return OCA_FAIL_SIGNATURE;
     }
     // The backup slot is verified by the same OTBN, so a fault halts.
@@ -357,6 +387,13 @@ static oca_result_t plat_decrypt_payload(const oca_decrypt_input_t *in,
         return OCA_FAIL_INVALID_ARG;
     }
 
+    // A read-locked bank reads as a non-zero sentinel, which would pass the
+    // empty-bank check below and derive a key from it.
+    if (fuse_read_locked(SEP_EFUSE_MAP__LOCKS__CLASS_KEY_READ_LOCK_bp)) {
+        simputs("DECRYPT_CLASS_KEY_LOCKED\n");
+        return OCA_FAIL_NO_PROVISIONED_SECRET;
+    }
+
     uint8_t secret[OCA_CLASS_KEY_BYTES];
     fuse_read_bytes(SEP_TOP_SEP_EFUSE_WRAP_SEP_EFUSE_MAP_CLASS_KEY_BASE_ADDR, secret,
                     OCA_CLASS_KEY_BYTES);
@@ -381,11 +418,12 @@ static oca_result_t plat_decrypt_payload(const oca_decrypt_input_t *in,
     // engines; the key material is cleared before the halt reports anything.
     // aes_init() takes nothing from the manifest, so any failure is a fault.
     int rc = aes_init();
+    const uint32_t init2 = harden_u32((uint32_t)rc);
     if (rc != AES_OK) {
         explicit_memzero(secret, sizeof secret);
         rom_crypto_fault_halt(ROM_ENGINE_AES, (uint32_t)rc);
     }
-    if (harden_u32((uint32_t)rc) != (uint32_t)AES_OK) {
+    if (init2 != (uint32_t)AES_OK) {
         explicit_memzero(secret, sizeof secret);
         return OCA_FAIL_DECRYPT;
     }
@@ -483,64 +521,40 @@ static uint32_t oca_flags_low32(const uint8_t *f) {
     return (uint32_t)f[0] | ((uint32_t)f[1] << 8) | ((uint32_t)f[2] << 16) | ((uint32_t)f[3] << 24);
 }
 
-// Resolve an OTP key slot to its digest bank, that bank's LOCKS read lock and its
-// signature class. Returns false for a slot that names no OTP bank.
+// Each OTP key slot: its digest bank, that bank's LOCKS read lock and its
+// signature class.
+#define OTP_SLOT(n, bank, pqc) \
+    { \
+        (n), (pqc), SEP_TOP_SEP_EFUSE_WRAP_SEP_EFUSE_MAP_##bank##_BASE_ADDR, \
+            SEP_EFUSE_MAP__LOCKS__##bank##_READ_LOCK_bp \
+    }
+static const struct {
+    uint8_t slot;
+    bool pqc;
+    uint32_t addr;
+    uint32_t lock;
+} k_otp_slots[] = {
+    OTP_SLOT(16u, CHIPLET_PUBK_HASH0, false),    OTP_SLOT(17u, CHIPLET_PUBK_HASH1, false),
+    OTP_SLOT(18u, CHIPLET_PUBK_PQC_HASH0, true), OTP_SLOT(19u, CHIPLET_PUBK_PQC_HASH1, true),
+    OTP_SLOT(20u, SIP_PUBK_HASH0, false),        OTP_SLOT(21u, SIP_PUBK_PQC_HASH0, true),
+    OTP_SLOT(22u, SYS_PUBK_HASH, false),         OTP_SLOT(23u, SYS_PUBK_PQC_HASH, true),
+    OTP_SLOT(24u, SIP_PUBK_HASH1, false),        OTP_SLOT(25u, SIP_PUBK_PQC_HASH1, true),
+};
+#undef OTP_SLOT
+
+// Resolve an OTP key slot to its bank, lock and class. Returns false for a slot
+// that names no OTP bank.
 static bool otp_key_digest_addr(uint32_t slot, uint32_t *out_addr, uint32_t *out_lock,
                                 oca_key_algorithm_t *out_class) {
-    *out_class = OCA_KEY_ALGO_CLASSIC;
-    switch (slot) {
-    case 16u:
-        *out_addr = SEP_TOP_SEP_EFUSE_WRAP_SEP_EFUSE_MAP_CHIPLET_PUBK_HASH0_BASE_ADDR;
-        *out_lock = SEP_EFUSE_MAP__LOCKS__CHIPLET_PUBK_HASH0_READ_LOCK_bp;
-        return true;
-    case 17u:
-        *out_addr = SEP_TOP_SEP_EFUSE_WRAP_SEP_EFUSE_MAP_CHIPLET_PUBK_HASH1_BASE_ADDR;
-        *out_lock = SEP_EFUSE_MAP__LOCKS__CHIPLET_PUBK_HASH1_READ_LOCK_bp;
-        return true;
-    case 20u:
-        *out_addr = SEP_TOP_SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SIP_PUBK_HASH0_BASE_ADDR;
-        *out_lock = SEP_EFUSE_MAP__LOCKS__SIP_PUBK_HASH0_READ_LOCK_bp;
-        return true;
-    case 22u:
-        *out_addr = SEP_TOP_SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SYS_PUBK_HASH_BASE_ADDR;
-        *out_lock = SEP_EFUSE_MAP__LOCKS__SYS_PUBK_HASH_READ_LOCK_bp;
-        return true;
-    // SIP_PUBK_HASH1 is a real bank in the RDL (@0x260) but the VP eFuse model
-    // has no register there yet, so a run selecting slot 24 reads reserved space
-    // rather than a provisioned digest. Mapped for correctness against silicon;
-    // not exercisable on sep-vp until the model is re-synced.
-    case 24u:
-        *out_addr = SEP_TOP_SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SIP_PUBK_HASH1_BASE_ADDR;
-        *out_lock = SEP_EFUSE_MAP__LOCKS__SIP_PUBK_HASH1_READ_LOCK_bp;
-        return true;
-    default:
-        break;
+    for (uint32_t i = 0u; i < sizeof(k_otp_slots) / sizeof(k_otp_slots[0]); ++i) {
+        if (k_otp_slots[i].slot == slot) {
+            *out_addr = k_otp_slots[i].addr;
+            *out_lock = k_otp_slots[i].lock;
+            *out_class = k_otp_slots[i].pqc ? OCA_KEY_ALGO_PQC : OCA_KEY_ALGO_CLASSIC;
+            return true;
+        }
     }
-    *out_class = OCA_KEY_ALGO_PQC;
-    switch (slot) {
-    case 18u:
-        *out_addr = SEP_TOP_SEP_EFUSE_WRAP_SEP_EFUSE_MAP_CHIPLET_PUBK_PQC_HASH0_BASE_ADDR;
-        *out_lock = SEP_EFUSE_MAP__LOCKS__CHIPLET_PUBK_PQC_HASH0_READ_LOCK_bp;
-        return true;
-    case 19u:
-        *out_addr = SEP_TOP_SEP_EFUSE_WRAP_SEP_EFUSE_MAP_CHIPLET_PUBK_PQC_HASH1_BASE_ADDR;
-        *out_lock = SEP_EFUSE_MAP__LOCKS__CHIPLET_PUBK_PQC_HASH1_READ_LOCK_bp;
-        return true;
-    case 21u:
-        *out_addr = SEP_TOP_SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SIP_PUBK_PQC_HASH0_BASE_ADDR;
-        *out_lock = SEP_EFUSE_MAP__LOCKS__SIP_PUBK_PQC_HASH0_READ_LOCK_bp;
-        return true;
-    case 23u:
-        *out_addr = SEP_TOP_SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SYS_PUBK_PQC_HASH_BASE_ADDR;
-        *out_lock = SEP_EFUSE_MAP__LOCKS__SYS_PUBK_PQC_HASH_READ_LOCK_bp;
-        return true;
-    case 25u:
-        *out_addr = SEP_TOP_SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SIP_PUBK_PQC_HASH1_BASE_ADDR;
-        *out_lock = SEP_EFUSE_MAP__LOCKS__SIP_PUBK_PQC_HASH1_READ_LOCK_bp;
-        return true;
-    default:
-        return false;
-    }
+    return false;
 }
 
 // The number of public key bytes the class's anchor digest covers, or 0 when the
@@ -685,21 +699,36 @@ static oca_result_t plat_is_key_authorized(const oca_crypto_blob_t *public_key,
 
     uint8_t digest[32];
     const int rc = sha256(public_key->bytes, hashed_bytes, digest);
+    const uint32_t rc2 = harden_u32((uint32_t)rc);
     if (rc != 0) {
         simputs("PUBK_HASH_TIMEOUT\n");
         rom_crypto_fault_halt(ROM_ENGINE_HMAC, (uint32_t)rc);
     }
-    if (harden_u32((uint32_t)rc) != 0u) {
+    if (rc2 != 0u) {
         return OCA_FAIL_CALLBACK_UNAVAILABLE;
     }
 
     // Constant time: the anchor is not secret, but the comparison is
     // attacker-driven and an early exit leaks how much of a forged key matched.
+    // The manifest carries its own key, so this is the only check that binds it
+    // to the device. It runs twice: the second pass goes in reverse over
+    // laundered bytes, with a laundered bound, and must count all 32 bytes.
     uint32_t diff = 0u;
     for (uint32_t i = 0; i < 32u; ++i) {
         diff |= (uint32_t)(digest[i] ^ anchor[i]);
     }
+    uint32_t diff2 = 0u;
+    uint32_t n2 = 0u;
+    for (uint32_t i = harden_u32(32u); i-- > 0u;) {
+        diff2 |= harden_u32(digest[i]) ^ harden_u32(anchor[i]);
+        ++n2;
+    }
+    const uint32_t diff_h = harden_u32(diff);
     if (diff != 0u) {
+        simputs("PUBK_UNAUTHORIZED\n");
+        return OCA_FAIL_ROOT_KEY_UNAUTHORIZED;
+    }
+    if (diff2 != 0u || n2 != 32u || diff_h != 0u) {
         simputs("PUBK_UNAUTHORIZED\n");
         return OCA_FAIL_ROOT_KEY_UNAUTHORIZED;
     }
@@ -711,6 +740,7 @@ static oca_result_t plat_is_key_authorized(const oca_crypto_blob_t *public_key,
 
 static oca_hw_result_t plat_get_identity_bytes(oca_id_kind_t field, uint8_t out[32]) {
     uint32_t base;
+    uint32_t lock;
 
     if (out == NULL) {
         return OCA_HW_ERROR;
@@ -718,15 +748,22 @@ static oca_hw_result_t plat_get_identity_bytes(oca_id_kind_t field, uint8_t out[
     switch (field) {
     case OCA_ID_CHIPLET:
         base = SEP_TOP_SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SEP_CHIPLET_ID_BASE_ADDR;
+        lock = SEP_EFUSE_MAP__LOCKS__SEP_CHIPLET_ID_READ_LOCK_bp;
         break;
     case OCA_ID_PACKAGE:
         base = SEP_TOP_SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SEP_SIP_ID_BASE_ADDR;
+        lock = SEP_EFUSE_MAP__LOCKS__SEP_SIP_ID_READ_LOCK_bp;
         break;
     case OCA_ID_SYSTEM:
         base = SEP_TOP_SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SEP_SYS_ID_BASE_ADDR;
+        lock = SEP_EFUSE_MAP__LOCKS__SEP_SYS_ID_READ_LOCK_bp;
         break;
     default:
         return OCA_HW_ERROR;
+    }
+    if (fuse_read_locked(lock)) {
+        simputs("IDENTITY_LOCKED\n");
+        return OCA_HW_UNAVAILABLE;
     }
     fuse_read_bytes(base, out, OCA_IDENTITY_BYTES);
     return OCA_HW_OK;
@@ -869,10 +906,11 @@ static oca_result_t plat_get_signature_cohort_enforce(uint8_t out[8]) {
         return OCA_FAIL_INVALID_ARG;
     }
     const bool locked = fuse_read_locked(SEP_EFUSE_MAP__LOCKS__REQUIRED_ALGS_READ_LOCK_bp);
+    const uint32_t locked2 = harden_u32((uint32_t)locked);
     if (locked) {
         rom_posture_halt(SEP_EFUSE_MAP__LOCKS__REQUIRED_ALGS_READ_LOCK_bp);
     }
-    if (harden_u32((uint32_t)locked) != 0u) {
+    if (locked2 != 0u) {
         return OCA_FAIL_CALLBACK_UNAVAILABLE;
     }
 
@@ -880,10 +918,11 @@ static oca_result_t plat_get_signature_cohort_enforce(uint8_t out[8]) {
         mmio_read32(SEP_TOP_SEP_EFUSE_WRAP_SEP_EFUSE_MAP_REQUIRED_ALGS_BASE_ADDR);
     const uint32_t algs = (required & SEP_EFUSE_MAP__REQUIRED_ALGS__CHIPLET_ALGS_bm) >>
                           SEP_EFUSE_MAP__REQUIRED_ALGS__CHIPLET_ALGS_bp;
+    const uint32_t algs2 = harden_u32(algs);
     if ((algs & ~OCA_COHORT_KNOWN_BITS) != 0u) {
         rom_posture_halt(algs);
     }
-    if ((harden_u32(algs) & ~OCA_COHORT_KNOWN_BITS) != 0u) {
+    if ((algs2 & ~OCA_COHORT_KNOWN_BITS) != 0u) {
         return OCA_FAIL_CALLBACK_UNAVAILABLE;
     }
 
@@ -918,6 +957,10 @@ static oca_result_t plat_get_security_version(uint8_t out[16]) {
     // BL1_VERSION is a 32-byte bank; only its low 16 bytes map onto OCA's
     // 128-bit field. Anything set above bit 127 cannot be expressed and is not
     // read.
+    if (fuse_read_locked(SEP_EFUSE_MAP__LOCKS__BL1_VERSION_READ_LOCK_bp)) {
+        simputs("BL1_VERSION_LOCKED\n");
+        return OCA_FAIL_CALLBACK_UNAVAILABLE;
+    }
     fuse_read_bytes(SEP_TOP_SEP_EFUSE_WRAP_SEP_EFUSE_MAP_BL1_VERSION_BASE_ADDR, out, 16u);
 
     // The device's side of the rollback comparison. The verdict is a single

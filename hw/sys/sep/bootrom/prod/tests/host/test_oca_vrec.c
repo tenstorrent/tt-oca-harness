@@ -51,6 +51,23 @@ oca_result_t oca_validate_manifest(const uint8_t *body, size_t body_length,
     return s_step.rc;
 }
 
+// The device posture the ROM reads again after the validator accepts.
+static oca_secure_bool_t s_active;
+static oca_secure_bool_t s_disabled;
+
+static oca_secure_bool_t posture_active(void) {
+    return s_active;
+}
+
+static oca_secure_bool_t posture_disabled(void) {
+    return s_disabled;
+}
+
+static const oca_callbacks_t s_cb = {
+    .is_secure_boot_active = posture_active,
+    .is_secure_boot_disabled = posture_disabled,
+};
+
 static uint8_t s_body[OCA_OFF_SECURE_BOOT_CONTROL + 1u];
 static oca_validation_context_t s_vctx;
 static volatile oca_result_t s_rc;
@@ -92,7 +109,7 @@ static void unsigned_step(uint8_t control) {
 static void call_validate(void) {
     memset(&s_vctx, 0, sizeof(s_vctx));
     uint8_t classes = 0xEEu;
-    s_rc = rom_oca_validate_manifest(s_body, sizeof(s_body), NULL, &s_vctx, &classes);
+    s_rc = rom_oca_validate_manifest(s_body, sizeof(s_body), &s_cb, &s_vctx, &classes);
     s_sig_classes = classes;
 }
 
@@ -101,6 +118,8 @@ void test_fixture_reset(void) {
     memset(s_body, 0, sizeof(s_body));
     memset(&s_step, 0, sizeof(s_step));
     s_validate_calls = 0;
+    s_active = OCA_SECURE_FALSE;
+    s_disabled = OCA_SECURE_FALSE;
     s_rc = OCA_OK;
     s_sig_classes = 0xEEu;
 }
@@ -247,6 +266,31 @@ TEST(corrupt_secure_boot_enabled_halts) {
     expect_incoherent();
 }
 
+TEST(unsigned_boot_on_a_mandating_posture_halts) {
+    s_active = OCA_SECURE_TRUE;
+    unsigned_step(0x00u);
+    expect_incoherent();
+}
+
+TEST(unsigned_boot_with_secure_boot_disabled_is_accepted) {
+    s_active = OCA_SECURE_TRUE;
+    s_disabled = OCA_SECURE_TRUE;
+    unsigned_step(0x00u);
+    expect_accepted(0u);
+}
+
+TEST(secure_boot_on_a_mandating_posture_is_accepted) {
+    s_active = OCA_SECURE_TRUE;
+    secure_step(0x03u);
+    expect_accepted(OCA_SIG_CLASS_CLASSIC);
+}
+
+TEST(corrupt_posture_halts) {
+    s_active = (oca_secure_bool_t)0xA5A5A5A4u;
+    secure_step(0x03u);
+    expect_incoherent();
+}
+
 TEST(validator_failure_passes_through_unchecked) {
     secure_step(0x07u);
     s_step.set_classic = 0;
@@ -301,6 +345,10 @@ int main(void) {
     RUN_TEST(control_byte_disagreement_halts);
     RUN_TEST(unauthenticated_secure_boot_halts);
     RUN_TEST(corrupt_secure_boot_enabled_halts);
+    RUN_TEST(unsigned_boot_on_a_mandating_posture_halts);
+    RUN_TEST(unsigned_boot_with_secure_boot_disabled_is_accepted);
+    RUN_TEST(secure_boot_on_a_mandating_posture_is_accepted);
+    RUN_TEST(corrupt_posture_halts);
     RUN_TEST(validator_failure_passes_through_unchecked);
     RUN_TEST(word_set_before_validation_does_not_count);
     RUN_TEST(word_from_a_failed_slot_does_not_survive);

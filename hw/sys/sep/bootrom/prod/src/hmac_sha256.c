@@ -41,8 +41,12 @@
 // Internal helpers
 // ---------------------------------------------------------------------------
 
-// Wait for hmac_done interrupt or hmac_idle status.
-// Returns 0 on success, HMAC_ERR_TIMEOUT on timeout.
+// Wait for the hmac_done interrupt after hash_process.
+// Returns 0 when hmac_done or hmac_err is set, HMAC_ERR_TIMEOUT otherwise.
+//
+// STATUS.hmac_idle is not completion: an operation whose command never reached
+// the IP leaves it idle with no digest computed, and the DIGEST registers then
+// hold whatever the last wipe left. Only hmac_done says the digest was produced.
 static int wait_for_completion(void) {
     for (int i = 0; i < HMAC_TIMEOUT; ++i) {
         hmac__INTR_STATE_t intr;
@@ -53,10 +57,7 @@ static int wait_for_completion(void) {
             mmio_write32(SEP_TOP_HMAC_INTR_STATE_BASE_ADDR, clear.w);
             return 0;
         }
-
-        hmac__STATUS_t sts;
-        sts.w = mmio_read32(SEP_TOP_HMAC_STATUS_BASE_ADDR);
-        if (sts.f.hmac_idle) {
+        if (intr.f.hmac_err) {
             return 0;
         }
     }
@@ -65,11 +66,9 @@ static int wait_for_completion(void) {
 
 // Check whether the IP rejected the operation.
 //
-// This cannot be folded into wait_for_completion(). A rejected operation never
-// starts, so STATUS.hmac_idle stays asserted and the wait returns success
-// immediately -- the caller then reads whatever the DIGEST registers happen to
-// hold and treats it as a real digest. The only signal that separates "finished"
-// from "never ran" is INTR_STATE.hmac_err, so it has to be read on its own.
+// A rejected operation never starts and never raises hmac_done; the only signal
+// is INTR_STATE.hmac_err, which wait_for_completion() stops on without
+// reporting, so every wait is followed by this check.
 // ERR_CODE names the cause (SwInvalidConfig, SwHashStartWhenShaDisabled, ...).
 static int check_no_error(void) {
     hmac__INTR_STATE_t intr;

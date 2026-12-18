@@ -71,6 +71,10 @@ typedef struct {
     uint32_t stage;         // abr_drv_stage_e
 } abr_drv_diag_t;
 
+// Release the accelerator's SEP soft reset, which a CPU-only reset preserves, and
+// read it back. ABR_DRV_OK or ABR_DRV_ERR_STATE.
+int abr_drv_release_reset(void);
+
 // Check the ML-DSA name and version registers. ABR_DRV_OK or ABR_DRV_ERR_IDENTITY.
 int abr_drv_check_identity(void);
 

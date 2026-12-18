@@ -50,7 +50,8 @@ void vrec_set_pqc(void);
 // Clears the record, then runs oca_validate_manifest(). An OCA_OK result is
 // checked before it is returned: under secure boot the record must hold exactly
 // the classes secure_boot_control enforces, and vctx must agree and say the
-// manifest was authenticated; without secure boot the record must be empty. Any
+// manifest was authenticated; without secure boot the record must be empty, and
+// cb's posture reporters must not put secure boot in force on their own. Any
 // mismatch halts with ROM_ERR_VERDICT_INCOHERENT. *sig_classes is then set from
 // the record, 0 without secure boot. Any other result is returned unchanged and
 // leaves *sig_classes alone.

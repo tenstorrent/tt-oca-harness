@@ -179,6 +179,45 @@ TEST(rom_key_digest_mismatch_is_unauthorized) {
     ASSERT_EQ_INT(g_halt.count, 0);
 }
 
+// Either pass of the compare refuses a key whose digest differs in one byte.
+TEST(rom_key_digest_single_byte_mismatch_is_unauthorized) {
+    static const uint32_t positions[] = {0u, 17u, 31u};
+    for (uint32_t i = 0; i < sizeof(positions) / sizeof(positions[0]); ++i) {
+        test_fixture_reset();
+        key_setup(ROM_KEY_SLOT);
+        memset(s_anchor, 0xC3, sizeof(s_anchor));
+        memcpy(fake_rom_key_digests[ROM_KEY_SLOT], s_anchor, sizeof(s_anchor));
+        s_anchor[positions[i]] ^= 0x01u;
+        fake_hmac_digest(0, s_anchor);
+        ASSERT_EQ_INT(s_cb->is_key_authorized(&s_key, s_select), OCA_FAIL_ROOT_KEY_UNAUTHORIZED);
+    }
+}
+
+TEST(identity_read_locked_is_unavailable) {
+    static const struct {
+        oca_id_kind_t kind;
+        uint32_t lock;
+    } fields[] = {
+        {OCA_ID_CHIPLET, SEP_EFUSE_MAP__LOCKS__SEP_CHIPLET_ID_READ_LOCK_bp},
+        {OCA_ID_PACKAGE, SEP_EFUSE_MAP__LOCKS__SEP_SIP_ID_READ_LOCK_bp},
+        {OCA_ID_SYSTEM, SEP_EFUSE_MAP__LOCKS__SEP_SYS_ID_READ_LOCK_bp},
+    };
+    uint8_t id[32];
+    for (uint32_t i = 0; i < sizeof(fields) / sizeof(fields[0]); ++i) {
+        test_fixture_reset();
+        ASSERT_EQ_INT(s_cb->get_identity_bytes(fields[i].kind, id), OCA_HW_OK);
+        fake_fuses_set_lock(fields[i].lock);
+        ASSERT_EQ_INT(s_cb->get_identity_bytes(fields[i].kind, id), OCA_HW_UNAVAILABLE);
+    }
+}
+
+TEST(security_version_read_locked_is_unavailable) {
+    uint8_t version[16];
+    ASSERT_EQ_INT(s_cb->get_security_version(version), OCA_OK);
+    fake_fuses_set_lock(SEP_EFUSE_MAP__LOCKS__BL1_VERSION_READ_LOCK_bp);
+    ASSERT_EQ_INT(s_cb->get_security_version(version), OCA_FAIL_CALLBACK_UNAVAILABLE);
+}
+
 TEST(rom_key_digest_fault_halts) {
     key_setup(ROM_KEY_SLOT);
     memset(s_anchor, 0xC3, sizeof(s_anchor));
@@ -706,6 +745,14 @@ TEST(pqc_verify_driver_errors_halt_with_the_raw_code) {
     }
 }
 
+TEST(pqc_verify_reset_held_halts_before_the_identity_check) {
+    pqc_verify_setup();
+    g_abr_drv.release_rc = ABR_DRV_ERR_STATE;
+    expect_abr_halt(1, (uint32_t)ABR_DRV_ERR_STATE);
+    ASSERT_EQ_INT(g_abr_drv.identity_calls, 0);
+    ASSERT_EQ_INT(g_abr_drv.verify_calls, 0);
+}
+
 TEST(pqc_verify_identity_failure_halts_before_verifying) {
     pqc_verify_setup();
     g_abr_drv.identity_rc = ABR_DRV_ERR_IDENTITY;
@@ -982,6 +1029,16 @@ TEST(decrypt_input_errors_fail_the_slot) {
     }
 }
 
+// A read-locked CLASS_KEY reads as a sentinel, so it must never reach the KDF.
+TEST(decrypt_read_locked_class_key_is_refused) {
+    decrypt_setup();
+    fake_fuses_set_lock(SEP_EFUSE_MAP__LOCKS__CLASS_KEY_READ_LOCK_bp);
+    ASSERT_EQ_INT(run_until_halt(call_decrypt), 1);
+    ASSERT_EQ_INT(s_decrypt_rc, OCA_FAIL_NO_PROVISIONED_SECRET);
+    ASSERT_EQ_INT(g_rom.kdf_calls, 0);
+    ASSERT_EQ_INT(g_halt.count, 0);
+}
+
 // aes_init takes no input from the manifest, so any failure is the engine's.
 TEST(decrypt_aes_init_fault_halts_before_the_kdf) {
     static const int faults[] = {-1, -3, 1};
@@ -1022,6 +1079,9 @@ int main(void) {
     RUN_TEST(signed_region_hash_fault_halts);
     RUN_TEST(rom_key_digest_matches_authorizes);
     RUN_TEST(rom_key_digest_mismatch_is_unauthorized);
+    RUN_TEST(rom_key_digest_single_byte_mismatch_is_unauthorized);
+    RUN_TEST(identity_read_locked_is_unavailable);
+    RUN_TEST(security_version_read_locked_is_unavailable);
     RUN_TEST(rom_key_digest_fault_halts);
     RUN_TEST(otp_key_digest_fault_halts);
     RUN_TEST(cohort_reports_chiplet_algs_as_the_root_nibble);
@@ -1050,6 +1110,7 @@ int main(void) {
     RUN_TEST(pqc_verify_incoherent_invalid_signature_halts);
     RUN_TEST(pqc_verify_ok_without_the_pass_verdict_halts);
     RUN_TEST(pqc_verify_driver_errors_halt_with_the_raw_code);
+    RUN_TEST(pqc_verify_reset_held_halts_before_the_identity_check);
     RUN_TEST(pqc_verify_identity_failure_halts_before_verifying);
     RUN_TEST(pqc_verify_wrong_region_length_halts);
     RUN_TEST(pqc_verify_shape_mismatch_fails_before_the_accelerator);
@@ -1062,6 +1123,7 @@ int main(void) {
     RUN_TEST(classical_verify_faults_halt_with_the_raw_code);
     RUN_TEST(decrypt_bad_padding_fails_the_slot);
     RUN_TEST(decrypt_input_errors_fail_the_slot);
+    RUN_TEST(decrypt_read_locked_class_key_is_refused);
     RUN_TEST(decrypt_aes_init_fault_halts_before_the_kdf);
     RUN_TEST(decrypt_aes_fault_halts_with_the_key_cleared);
     RUN_TEST(decrypt_kdf_fault_halts_with_the_secret_cleared);

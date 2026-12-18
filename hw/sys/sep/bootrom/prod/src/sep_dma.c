@@ -205,7 +205,8 @@ void sep_dma_abort(void) {
                       : 0u;
     }
     const uint32_t control = dma_read(SEP_TOP_SECURE_DMA_CONTROL_BASE_ADDR);
-    if (settled < 2u || (control & SECURE_DMA__CONTROL__GO_bm) != 0u || harden_u32(settled) < 2u) {
+    const uint32_t settled2 = harden_u32(settled);
+    if (settled < 2u || (control & SECURE_DMA__CONTROL__GO_bm) != 0u || settled2 < 2u) {
         rom_dma_stuck_halt(status);
     }
 }

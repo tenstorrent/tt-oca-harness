@@ -21,6 +21,7 @@ void lock_fuse_secrets(void) {
     // LOCKS register is SET_ONLY: writing 1 bits sets them, 0 bits are ignored.
     // No need to read-modify-write — just write the bits we want to set.
     mmio_write32(SEP_TOP_SEP_EFUSE_WRAP_SEP_EFUSE_MAP_LOCKS_BASE_ADDR, FUSE_SECRET_READ_LOCK_MASK);
+    mmio_fence();
 }
 
 bool check_fuse_secrets_locked(void) {

@@ -214,6 +214,12 @@ _Static_assert(ROM_ERR_CRYPTO_HW_FAULT_KDF - ROM_ERR_CRYPTO_HW_FAULT_OTBN ==
                    ROM_ENGINE_KDF - ROM_ENGINE_OTBN,
                "crypto fault codes must follow the engine id order");
 
+void rom_lock_and_scrub(void) {
+    rom_mask_interrupts();
+    lock_fuse_secrets();
+    rom_clear_staging_sram();
+}
+
 // Fuse secrets stay readable until [S25], so a fault halt locks them before it
 // reports anything.
 static void rom_fault_halt_begin(uint16_t msg) {
@@ -414,6 +420,7 @@ static void rom_manifest_validate_lock(const struct boot_straps *straps, uint32_
     uint32_t mfst_err = rom_manifest_boot(straps, spi_status);
     if (mfst_err != 0u) {
         simputshex32("MANIFEST_BOOT_FAIL=", mfst_err);
+        rom_lock_and_scrub();
         rom_err_fail(mfst_err);
     }
 

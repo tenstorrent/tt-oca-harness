@@ -102,13 +102,15 @@ static inline void simputsdec24(const char *msg, uint32_t val) {
 
 #else
 
-#define simputs(str) ((void)0)
-#define simputhex16(val) ((void)0)
-#define simputhex32(val) ((void)0)
-#define simputdec24(decval) ((void)0)
-#define simputshex16(msg, val) ((void)0)
-#define simputshex32(msg, val) ((void)0)
-#define simputsdec24(msg, val) ((void)0)
+// sizeof names each argument without evaluating it, so a value read only to be
+// printed is still a use and a register read in an argument is never performed.
+#define simputs(str) ((void)sizeof((str) + 0))
+#define simputhex16(val) ((void)sizeof((val) + 0))
+#define simputhex32(val) ((void)sizeof((val) + 0))
+#define simputdec24(decval) ((void)sizeof((decval) + 0))
+#define simputshex16(msg, val) ((void)sizeof((msg) + 0), (void)sizeof((val) + 0))
+#define simputshex32(msg, val) ((void)sizeof((msg) + 0), (void)sizeof((val) + 0))
+#define simputsdec24(msg, val) ((void)sizeof((msg) + 0), (void)sizeof((val) + 0))
 
 #endif
 

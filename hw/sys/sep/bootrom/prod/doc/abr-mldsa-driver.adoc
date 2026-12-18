@@ -6,10 +6,10 @@
 
 `src/abr_driver.c` verifies a pure ML-DSA-87 signature (FIPS 204 ML-DSA.Verify,
 empty context, no pre-hash) on the Adams Bridge accelerator, with the message
-streamed to it. It is the sequence the ROM will use for post-quantum manifest
-signatures. The ROM build compiles it with warnings fatal and links it, and the SEP
-firmware test `abr_mldsa87_verify_test` runs it on the virtual platform and in RTL
-simulation.
+streamed to it. The ROM uses it to verify post-quantum manifest signatures (see
+<<sep-prod-rom-abr-mldsa-boot>>). The ROM build compiles it with warnings fatal,
+and the SEP firmware test `abr_mldsa87_verify_test` runs it on the virtual
+platform and in RTL simulation.
 
 [[sep-prod-rom-abr-mldsa-api]]
 === Interface
@@ -28,6 +28,11 @@ diagnostics block reports the bytes streamed, whether VALID rose before
 `MSG_STREAM_READY`, whether `MLDSA_VERIFY_RES` was `~c~` or zero, the
 command-done count, the STATUS value that ended a wait or failed a check, and the
 stage where the call ended (`abr_drv_stage_e`, whose values are fixed).
+|`abr_drv_release_reset()`
+|Sets `ABR_SW_RST_N` in the SEP reset controller's `SW_RESET_N` and reads it
+back. A CPU-only reset preserves that register, so software before the ROM can
+leave the accelerator in reset. `ABR_DRV_OK`, or `ABR_DRV_ERR_STATE` when the
+bit does not read back set.
 |`abr_drv_check_identity()`
 |Compares the ML-DSA name and version registers with the RTL's "MLDSA-87" and
 "2.0.1". The verify runs it before touching the accelerator.
@@ -54,6 +59,49 @@ that must stop part-way. They are functions only in a build that defines
 * The pass token is not 0, 0xFFFFFFFF or the driver's verdict key,
   `ABR_DRV_VERDICT_KEY`.
 * Nothing else uses the accelerator during the call.
+
+[[sep-prod-rom-abr-mldsa-boot]]
+=== Boot-path caller
+
+`verify_pqc()` in `src/oca_platform.c` is the only caller. The validator reaches
+it through the signature callback for a key whose `key_algorithm` is PQC, after
+the key has been authorized. It meets each precondition as follows:
+
+* The manifest is staged in SEP SRAM, which no inbound master can write while
+  BL0 runs (see the memory-security section), and the key, signature and signed
+  region are read from that copy.
+* The key authorized is the same buffer the driver streams: the authorization
+  callback hashes `public_key->bytes` in place.
+* The message length is the layout's fixed `OCA_PQC_SIGNED_REGION_END`, checked
+  twice; a manifest cannot choose it.
+* The pass token is the fixed `OCA_PQC_PASS_TOKEN`, which a static assertion
+  keeps clear of the three values the driver refuses.
+* BL0 has confirmed the entropy source before the call, and nothing else drives
+  the accelerator during boot.
+
+The caller runs `abr_drv_release_reset()` and then `abr_drv_check_identity()`
+first. An accelerator that stays in reset, or does not identify as ML-DSA-87
+2.0.1, halts the boot rather than failing the slot.
+
+The verdict is read as follows:
+
+* *Accepted* only when the driver returns `ABR_DRV_OK` and the verdict word
+  equals the pass token, each checked twice. The caller then writes the PQC
+  record word (see the boot-flow section).
+* *Refused*, failing the slot, only when the driver returns
+  `ABR_DRV_ERR_SIG_INVALID` at a stage where an invalid signature can be
+  detected: the arguments (a challenge the driver refuses before loading
+  anything), the stream wait (VALID before the message was requested), or the
+  verdict.
+* Every other outcome is a device fault and halts with `ROM_ENGINE_ABR`:
+  the driver's code when it reports one, otherwise the stage where the call
+  ended.
+
+The debug ROM reads `mcycle` around the call and prints the count as
+`MLDSA_CYCLES=`. One accepted verify of the 4627-byte signature over the signed
+region takes 1,273,035 cycles in RTL simulation, and the ML-DSA DV tests fail
+any call that takes more than 1,591,294 cycles, the measured count plus 25%. The
+release ROM carries no timing check.
 
 [[sep-prod-rom-abr-mldsa-sequence]]
 === Verify sequence
@@ -168,5 +216,10 @@ regions differ by fewer than four bytes.
   RTL simulation.
 * `sep_abr_cmd_drop_test`: with every ML-DSA command dropped in RTL simulation, the
   driver refuses at its preload check.
+* Boot-path tests: `sep_mldsa87_*` and `sep_hybrid_*` in `rom_fw.toml` boot PQC
+  and hybrid manifests in RTL simulation, refuse bad or untrusted signatures, and
+  halt on a dropped command, a malformed signature the driver cannot account for,
+  and a wrong identity. `virtual_platform/tests/bootcode/testlist/pqc_signature.toml`
+  and `hybrid_signature.toml` cover the manifest outcomes on the virtual platform.
 * A release ROM build checks that its image carries no part of either ML-DSA-87 test
   key, or of the RSA-3072 test keys (`tools/check_release_image.py`).

@@ -9,6 +9,7 @@
 #include "abr_driver.h"
 #include "abr_driver_internal.h"
 #include "fake_abr.h"
+#include "sep_reset_ctrl.h"
 #include "unit_helpers.h"
 
 int g_unit_total;
@@ -419,6 +420,16 @@ TEST(maximum_length_is_accepted) {
     ASSERT_EQ_INT(s_diag.bytes_written, ABR_MLDSA87_MAX_MSG_BYTES);
 }
 
+TEST(reset_is_released) {
+    ASSERT_EQ_INT(abr_drv_release_reset(), ABR_DRV_OK);
+    ASSERT_TRUE((g_fake.sw_reset_n & SEP_RESET_CTRL__SW_RESET_N__ABR_SW_RST_N_bm) != 0u);
+}
+
+TEST(reset_held_is_reported) {
+    g_fake.reset_stuck = 1;
+    ASSERT_EQ_INT(abr_drv_release_reset(), ABR_DRV_ERR_STATE);
+}
+
 TEST(identity_matches) {
     ASSERT_EQ_INT(abr_drv_check_identity(), ABR_DRV_OK);
 }
@@ -549,6 +560,8 @@ int main(void) {
     RUN_TEST(zeroize_mid_stream_then_verify);
     RUN_TEST(bad_arguments);
     RUN_TEST(maximum_length_is_accepted);
+    RUN_TEST(reset_is_released);
+    RUN_TEST(reset_held_is_reported);
     RUN_TEST(identity_matches);
     RUN_TEST(identity_mismatch);
     RUN_TEST(no_single_lost_write_passes_a_different_input);

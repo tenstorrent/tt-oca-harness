@@ -19,6 +19,7 @@
 #include "harden.h"
 #include "rom_mmio.h"
 #include "sep_addr.h"
+#include "sep_reset_ctrl.h"
 
 // Register fields, from the vendored abr_reg.rdl (MLDSA_CTRL, MLDSA_STATUS and the
 // interrupt block's status registers).
@@ -86,6 +87,16 @@ ABR_DRV_STEP void abr_drv_ctx_init(abr_drv_ctx_t *ctx) {
     ctx->diag.done_count = 0u;
     ctx->diag.status = 0u;
     ctx->diag.stage = ABR_DRV_STAGE_ARGS;
+}
+
+int abr_drv_release_reset(void) {
+    const uint32_t rst = mmio_read32(SEP_TOP_SEP_RESET_CTRL_SW_RESET_N_BASE_ADDR);
+    mmio_write32(SEP_TOP_SEP_RESET_CTRL_SW_RESET_N_BASE_ADDR,
+                 rst | SEP_RESET_CTRL__SW_RESET_N__ABR_SW_RST_N_bm);
+    mmio_fence();
+    const uint32_t back = mmio_read32(SEP_TOP_SEP_RESET_CTRL_SW_RESET_N_BASE_ADDR);
+    return (back & SEP_RESET_CTRL__SW_RESET_N__ABR_SW_RST_N_bm) != 0u ? ABR_DRV_OK
+                                                                      : ABR_DRV_ERR_STATE;
 }
 
 int abr_drv_check_identity(void) {

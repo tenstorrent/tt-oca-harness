@@ -39,11 +39,12 @@ static inline int ranges_overlap(size_t r1_start, size_t r1_size, size_t r2_star
 }
 
 /**
- * Zero out a memory region (compiler barrier prevents elision).
+ * Zero out a memory region. The barrier takes p as an input, so the stores stay
+ * even when the buffer is a local that is never read again.
  */
 static inline void explicit_memzero(uint8_t *p, size_t size) {
     for (size_t i = 0; i < size; ++i) p[i] = 0;
-    __asm__ volatile("" ::: "memory");
+    __asm__ volatile("" : : "r"(p) : "memory");
 }
 
 /**

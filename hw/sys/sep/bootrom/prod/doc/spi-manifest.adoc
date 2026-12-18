@@ -45,7 +45,8 @@ register 8, and adds that offset to the SEP-visible SMC SRAM base.
 
 === Manifest layout
 
-The manifest is an OCA classic manifest with a 4096-byte body. Bytes
+A manifest is either OCA classic, with a 4096-byte body, or OCA PQC, with a
+36864-byte body; the magic word tells them apart. In an OCA classic manifest, bytes
 `[0, 3172)` are the signed region -- everything from the magic through the
 four-byte `0xCA` trailer at offset 3168 -- which both the RSA signature and the
 manifest hash cover. Bytes `[3172, 4096)` are the unsigned tail holding the
@@ -54,6 +55,36 @@ is in that tail it is attacker-controlled even on a validly signed manifest, so
 the ROM bounds it against the region the slot may reach rather than trusting it.
 The payload begins with a `PTOC` header followed by the image entries and their
 image data.
+
+An OCA PQC manifest carries both classes' signing fields. Its signed region is
+bytes `[0, 5903)`, which the classical signature, the ML-DSA-87 signature and the
+manifest hash all cover; the classical signature sits at offset 5903 and the
+ML-DSA-87 signature at 6495, in the unsigned tail. `secure_boot_control` names
+which classes the manifest enforces: classical, PQC or both (hybrid). Its layout
+header is `oca_layout_pqc.h`, beside the classic one.
+
+==== Key slots
+
+`public_key_select_classic` and `public_key_select_pqc` are slot bitmaps, and a
+manifest selects exactly one slot per enforced class. The slots are numbered as
+the bits of `CHIPLET_PUBK_REVOKE`, so revoking slot _N_ and selecting slot _N_
+name the same key:
+
+[cols="1,2,3",options="header"]
+|===
+|Slots |Class |Anchor
+|0-5 |classical |ROM digest table (`key_digests.c`)
+|8-13 |PQC |ROM PQC digest table
+|16, 17 |classical |`CHIPLET_PUBK_HASH0`, `CHIPLET_PUBK_HASH1`
+|18, 19 |PQC |`CHIPLET_PUBK_PQC_HASH0`, `CHIPLET_PUBK_PQC_HASH1`
+|20, 22, 24 |classical |`SIP_PUBK_HASH0`, `SYS_PUBK_HASH`, `SIP_PUBK_HASH1`
+|21, 23, 25 |PQC |`SIP_PUBK_PQC_HASH0`, `SYS_PUBK_PQC_HASH`, `SIP_PUBK_PQC_HASH1`
+|===
+
+Slots 6, 7, 14, 15 and 26-31 are reserved. A slot is looked up only in its own
+class's rows, so a classical key never resolves to a PQC anchor. An OTP bank's
+`LOCKS` read lock is checked before the bank is read: a locked bank refuses the
+slot as unavailable, and so does a locked `CHIPLET_PUBK_REVOKE`.
 
 The format and its numeric constants come from the OCA specification and its
 layout header, `tools/tt-oca-manifest/validators/oca/lib/oca_layout_classic.h`,
@@ -71,8 +102,9 @@ For each selected slot, BL0 performs this sequence:
   reject an unsupported header or a body that exceeds the staging area.
 . Read the body and run manifest validation: verify its hash, determine the
   secure-boot state, apply selected lifecycle and identity constraints, check
-  rollback and root-key authorization/revocation, and verify RSA-3072 when
-  secure boot is active.
+  rollback and root-key authorization/revocation, and verify each enforced
+  signature -- RSA-3072 on OTBN, ML-DSA-87 on Adams Bridge -- when secure boot is
+  active.
 . Resolve and bounds-check the untrusted payload offset, reject the resolved
   source unless it is 8-byte aligned, then stage the payload.
 . Verify the stored payload hash, decrypt an encrypted payload, and verify the

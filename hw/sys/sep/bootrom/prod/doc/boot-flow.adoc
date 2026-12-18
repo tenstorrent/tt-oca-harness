@@ -57,12 +57,18 @@ else (no)
   :Wait for SMC-staged manifest;
 endif
 :Stage and validate manifest and payload;
+if (Device fault or unreadable posture?) then (yes)
+  :Lock fuse secrets, report,\nand clear SEP SRAM;
+  :WFI forever;
+  stop
+endif
 if (Selected image valid?) then (yes)
 else (no)
   if (Another SPI slot remains?) then (yes)
     :Clear staging SRAM and reinitialize SPI;
     :Try the other slot;
   else (no)
+    :Lock fuse secrets and\nclear SEP SRAM;
     :Record terminal failure;
     :WFI forever;
     stop
@@ -136,3 +142,43 @@ A trap takes a separate path. `trap_handler_c()` writes the failure verdict
 alone, so neither `bl0_state` nor the machine-readable status word records a
 trap-terminated boot. <<sep-prod-rom-status-errors>> describes both trap
 vectors.
+
+=== Manifest signatures
+
+Secure boot is in force when the lifecycle enforces it with `SECURE_BOOT_DIS`
+clear, or when the manifest sets the secure-boot flag in
+`secure_boot_control`. The same byte names the signature classes the manifest
+enforces: classical (RSA-3072), PQC (ML-DSA-87), or both.
+
+* *Class dispatch.* The signature and key-authorization callbacks take the
+  class from the key's `key_algorithm`, never from its primitive type. A
+  classical key is authorized against the classical ROM slots or a classical
+  OTP bank and verified on OTBN; a PQC key against the PQC slots or a PQC bank,
+  and verified on Adams Bridge. A slot is looked up only in its own class's
+  band.
+* *Hybrid.* A manifest that enforces both classes is accepted only if both
+  signatures verify. The classical signature is checked first, so a hybrid
+  manifest with a bad RSA signature never reaches Adams Bridge.
+* *Device posture.* Under secure boot, `REQUIRED_ALGS.chiplet_algs` names the
+  classes the device demands. A manifest that does not enforce a demanded class
+  is refused for that slot.
+* *Verified-class record.* Each signature callback writes a record word for
+  its class after its own verdict check passes. Once the validator accepts the
+  manifest, `rom_oca_validate_manifest()` checks, twice over laundered copies,
+  that the record, the validator's context and the manifest's enforced classes
+  agree, and that a device whose posture alone puts secure boot in force
+  (`is_secure_boot_active` true, `is_secure_boot_disabled` false) was
+  validated with secure boot in force. Any disagreement means a signature check
+  or the secure-boot determination was skipped or faulted, and the ROM halts
+  with `ROM_ERR_VERDICT_INCOHERENT`. The agreed set is
+  `sig_classes`, reported in the status stream and measured into the
+  boot-state record.
+
+A refused manifest -- a bad signature, an unauthorized, revoked or read-locked
+key, a missing demanded class -- fails its slot, and the ROM tries the next
+one. A device fault, or a device posture the ROM cannot read, halts on the
+first slot instead: the backup would be judged by the same engine or the same
+fuse, so falling over to it cannot recover the boot. The status section lists
+each halt and its status words. When the last slot is refused, the ROM locks
+the fuse secrets and clears SEP SRAM before it stops, so a payload decrypted
+for a slot that later failed does not remain readable.

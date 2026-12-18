@@ -118,6 +118,7 @@
 // error would report the wrong cause. Policy lives here, once, rather than at
 // each crypto init that depends on it.
 __attribute__((noreturn)) static void entropy_fail(void) {
+    rom_lock_and_scrub();
     report_status(STATUS_TYPE_ERROR, SEP_MSG_ENTROPY_INIT_FAILED);
     rom_err_fail_ext(ROM_ERR_ENTROPY_INIT_FAILED);
 }

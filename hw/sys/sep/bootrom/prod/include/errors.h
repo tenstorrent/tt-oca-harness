@@ -112,20 +112,25 @@ enum rom_crypto_engine {
     ROM_ENGINE_KDF = 5,
 };
 
+// Masks interrupts, locks the fuse secrets and zeroes SEP SRAM, which can hold a
+// decrypted payload. Defined in rom_main.c.
+void rom_lock_and_scrub(void);
+
 // Halts for device faults, which no other manifest slot can get past. Each
 // masks interrupts, locks the fuse secrets, reports, zeroes SEP SRAM and stops
 // through rom_err_fail_ext(). Raw values are reported in one 16-bit INFO_EXT
-// word. Defined in rom_main.c.
+// word. Defined in rom_main.c, where they do not return; they are declared here
+// without noreturn so the compiler keeps each caller's fail-closed return.
 //
 // ERROR CRYPTO_HW_FAULT, INFO_EXT engine, INFO_EXT raw driver error or ABR diag
 // stage; fatal ROM_ERR_CRYPTO_HW_FAULT_<engine>.
-__attribute__((noreturn)) void rom_crypto_fault_halt(enum rom_crypto_engine engine, uint32_t raw);
+void rom_crypto_fault_halt(enum rom_crypto_engine engine, uint32_t raw);
 // ERROR SIGNATURE_POSTURE_INVALID, INFO_EXT raw; fatal ROM_ERR_SIGNATURE_POSTURE.
-__attribute__((noreturn)) void rom_posture_halt(uint32_t raw);
+void rom_posture_halt(uint32_t raw);
 // ERROR CRYPTO_HW_FAULT, INFO_EXT raw; fatal ROM_ERR_VERDICT_INCOHERENT.
-__attribute__((noreturn)) void rom_verdict_incoherent_halt(uint32_t raw);
+void rom_verdict_incoherent_halt(uint32_t raw);
 // ERROR DMA_ERROR, INFO_EXT secure DMA STATUS; fatal ROM_ERR_DMA_ABORT_STUCK.
-__attribute__((noreturn)) void rom_dma_stuck_halt(uint32_t status);
+void rom_dma_stuck_halt(uint32_t status);
 
 // ── Final verdict channel: cold_scratch[0] ──
 // Only the terminal outcome goes here, so one read gives one answer. It is

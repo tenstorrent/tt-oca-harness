@@ -11,8 +11,8 @@ TT_OCA_MANIFEST_DIR ?= $(OCA_CONFIG_MK_DIR)/tools/tt-oca-manifest
 OCA_LIB_DIR  := $(TT_OCA_MANIFEST_DIR)/validators/oca/lib
 OCA_LIB_SRCS := $(wildcard $(OCA_LIB_DIR)/*.c)
 
-# PQC enables OCAP geometry but not PQC signature verification; native PQC
-# signatures remain unsupported. Disable it only to reduce ROM size.
+# OCA_SUPPORT_PQC enables the OCAP layout, which carries the ML-DSA-87 key and
+# signature; a ROM built without it cannot boot a PQC or hybrid manifest.
 OCA_SUPPORT_CLASSIC ?= 1
 OCA_SUPPORT_PQC     ?= 1
 OCA_TOC_MAX_IMAGES  ?= 32

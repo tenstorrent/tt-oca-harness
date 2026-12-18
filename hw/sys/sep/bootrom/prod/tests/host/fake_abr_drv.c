@@ -10,10 +10,16 @@ fake_abr_drv_t g_abr_drv;
 void fake_abr_drv_reset(void) {
     memset(&g_abr_drv, 0, sizeof(g_abr_drv));
     g_abr_drv.identity_rc = ABR_DRV_OK;
+    g_abr_drv.release_rc = ABR_DRV_OK;
     g_abr_drv.zeroize_rc = ABR_DRV_OK;
     g_abr_drv.verify_rc = ABR_DRV_OK;
     g_abr_drv.verdict_pass = 1;
     g_abr_drv.diag.stage = ABR_DRV_STAGE_DONE;
+}
+
+int abr_drv_release_reset(void) {
+    ++g_abr_drv.release_calls;
+    return g_abr_drv.release_rc;
 }
 
 int abr_drv_check_identity(void) {

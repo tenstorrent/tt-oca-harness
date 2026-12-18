@@ -217,6 +217,8 @@ The SEP CPU is a RISC-V VeeR EL2 core:
 modular-exponentiation program for manifest signature verification (<<sec:secure_boot>>).
 |HMAC (SHA-256) |`0x10911000` (FIFO `0x10912000`) |All SHA-256 hashing: crypto self-test,
 manifest hash, payload hashes, measurements; HMAC mode is the PRF for the payload KDF.
+|Adams Bridge |`0x10940000` |ML-DSA-87 signature verification for PQC and hybrid manifests
+(<<sec:secure_boot>>).
 |AES |`0x10910000` |AES-256-CBC in-place payload decryption (<<sec:payload>>).
 |Secure DMA |`0x10800000` |Bulk copies: flash→SRAM manifest/payload transfer, SMC SRAM reads.
 |SEP efuse map |`0x10930800` |Shadow registers for LC_STATE, SBOOT_DIS, CLASS_KEY,
@@ -263,7 +265,10 @@ slot attempts (<<sec:retry>>). Every clear is a secure DMA zero fill, which writ
 without reading memory, so all 256 KiB are available to the manifest body, the payload and
 BL1's permitted load span.
 |Boot ROM |`0x10040000` |64 KiB |BL0 code, `.rodata`, ROM metadata (version + self-hash), and
-the load image (LMA) of `.data`. Execute/read only.
+the load image (LMA) of `.data`. Execute/read only. `rom.ld` fails the link when the image does not
+fit, and the build prints the headroom left (`[bootrom] debug ROM: N of 65536 bytes used`); with
+the PQC and hybrid verify paths the debug build uses 58,260 bytes (7,276 bytes headroom) and
+the release build 44,268 (21,268).
 |Secure DMA |`0x10800000` |4 KiB |DMA engine registers.
 |Watchdog timer |`0x10801000` |4 KiB |Not armed by BL0 (BL1 owns it).
 |SEP cold scratch |`0x10802000` |— |`cold_scratch[n]` at `0x10802000 + 8·n`; reads 0 after a
@@ -1661,8 +1666,8 @@ fuses (unselected bytes = `0xA5`).
 <<tbl:lc_states>>).
 |148–164 |8 ea |`version_range_*` |Min/max version window constraints.
 |172 |2 |`demotion_control` |Demotion directive pairs (<<sec:demotion>>).
-|182 |1 |`secure_boot_control` |bit 0 `secure_boot_enforced`, bit 1 `secure_boot_classic`
-(<<sec:secure_boot>>).
+|182 |1 |`secure_boot_control` |bit 0 `secure_boot_enforced`, bit 1 `secure_boot_classic`,
+bit 2 `secure_boot_pqc` (<<sec:secure_boot>>).
 |191 |2 |`manifest_security_control` |u16 LE. Device-state update suppression, honored only
 under secure boot: bit 0 = security version, bit 1 = ROOT-key revocation, bit 4 =
 cohort-enforce, bit 5 = class-revoke. Bits 3:2 (verifier-key state) are defined by the format
@@ -1786,7 +1791,8 @@ tabulated in <<sec:security_inventory>>.
   must map to a set bit in the applicable `lifecycle_*_states` mask (mapping per
   <<tbl:lc_states>>). [[req-SEP-ROM-MAN-040]]*[SEP-ROM-MAN-040]* A selected constraint whose
   device-side value cannot be read shall fail the check — "unavailable" is a failure, never a
-  silent pass.
+  silent pass. An ID fuse or `BL1_VERSION` whose read-lock bit is set is unavailable: the ROM
+  checks the lock before the read and never compares the locked-read sentinel.
 * *Payload TOC:* structural validation per <<sec:payload>>.
 
 === Payload Staging and Image Placement
@@ -2139,9 +2145,11 @@ end group
 
 === Root Key Model
 
-Eleven classical root-key slots are resolvable by this ROM generation -- six embedded in
-the ROM image and five held in eFuse -- addressed through the manifest's
-128-bit `public_key_select_classic` bitmap. Only the low 32 bits are assigned. The
+Twenty-two root-key slots are resolvable by this ROM generation: eleven classical
+(RSA-3072) and eleven PQC (ML-DSA-87), each class with six slots embedded in the ROM image
+and five held in eFuse. A manifest addresses them through the 128-bit
+`public_key_select_classic` and `public_key_select_pqc` bitmaps, one per class it enforces.
+Only the low 32 bits are assigned. The
 numbering is shared with `CHIPLET_PUBK_REVOKE`, so one bit index names one key in both the
 manifest and the revocation fuse; the fuse contributes 32 undifferentiated bits and the
 manifest a bitmap, so this ROM's resolution code (`oca_platform.c`) is what assigns either
@@ -2164,6 +2172,10 @@ a debug build, public keys from a directory that ships empty for a release build
 |_reserved_ |bits 6–7 |— |Reserved: the top two slots of the ROM classical octet are not
 assignable by this generation. Selecting one is refused as `PUBK_SLOT_RESERVED`, which
 states that the slot is not a key rather than that this part does not hold it.
+|ROM PQC key 0–5 |bits 8–13 |SHA-256 digests embedded in the ROM image
+(`key_digests.c`, 6 entries) |As the classical ROM keys, over the whole ML-DSA-87 public
+key. A debug build anchors the ML-DSA-87 test key in slot 8; a release build anchors none,
+so every PQC ROM slot is unprovisioned.
 |_reserved_ |bits 14–15 |— |Reserved, as bits 6–7, for the ROM PQC octet [13:8].
 |`CHIPLET_PUBK_HASH0` / `HASH1` |bits 16 / 17 |eFuse bank, 32 B each |Field programmable:
 fusing the SHA-256 digest of an RSA-3072 public key enables the slot. An all-zero
@@ -2171,30 +2183,48 @@ fusing the SHA-256 digest of an RSA-3072 public key enables the slot. An all-zer
 |`SIP_PUBK_HASH0` |bit 20 |eFuse bank, 32 B |SiP-owner anchor. As above.
 |`SYS_PUBK_HASH` |bit 22 |eFuse bank, 32 B |System-owner anchor. As above.
 |`SIP_PUBK_HASH1` |bit 24 |eFuse bank, 32 B |SiP owner's second anchor. As above.
+|`CHIPLET_PUBK_PQC_HASH0` / `HASH1` |bits 18 / 19 |eFuse bank, 32 B each |As the classical
+chiplet banks, for the SHA-256 of an ML-DSA-87 public key.
+|`SIP_PUBK_PQC_HASH0` |bit 21 |eFuse bank, 32 B |SiP-owner PQC anchor. As above.
+|`SYS_PUBK_PQC_HASH` |bit 23 |eFuse bank, 32 B |System-owner PQC anchor. As above.
+|`SIP_PUBK_PQC_HASH1` |bit 25 |eFuse bank, 32 B |SiP owner's second PQC anchor. As above.
 |===
 
-Bits 8–13 and the odd bits interleaved above (18, 19, 21, 23, 25) name PQC key slots. This
-ROM generation verifies classical signatures only -- PQC support is deferred to a later
-release that adds combined classical + PQC signing -- so a manifest selecting one of those is
-refused as an unsupported variant rather than resolved — handing a key to a verifier that
-cannot check it would fail later under a code blaming the signature rather than the
-algorithm. Bits [31:26] are reserved; selecting one is refused.
+A slot is resolved only within its own class: `public_key_select_classic` may name only
+classical slots and `public_key_select_pqc` only PQC slots, and the class comes from the
+key's `key_algorithm`, never from its primitive type. A key whose primitive, encoding or
+length does not match its class is refused as unauthorized. Bits [31:26] are reserved;
+selecting one is refused. An eFuse bank's `LOCKS` read lock is checked before the bank is
+read, and a locked bank refuses the slot as unavailable rather than being read as empty.
 
-[[req-SEP-ROM-SB-045]]*[SEP-ROM-SB-045]* `public_key_select_classic` shall resolve to
-*exactly one* slot. A selector with more than one bit set is ambiguous about which anchor
+The anchor digest is defined per class, and fuse provisioning must compute the same value:
+
+* *Classical:* SHA-256 over the 384-byte big-endian RSA-3072 modulus only. The exponent is
+  not hashed because it is pinned: the signature callback refuses any key whose exponent is
+  not F4 (65537), and the OTBN application hard-wires F4. Modulus and exponent are therefore
+  bound together, by the digest and by that pin.
+* *PQC:* SHA-256 over the whole 2592-byte raw ML-DSA-87 public key, as encoded in the
+  manifest. The 32-byte fuse banks hold it unchanged, and the manifest field's padding past
+  the key must be zero.
+
+[[req-SEP-ROM-SB-045]]*[SEP-ROM-SB-045]* `public_key_select_classic`, and
+`public_key_select_pqc` when the manifest enforces the PQC class, shall each resolve to
+*exactly one* slot of their class. A selector with more than one bit set is ambiguous about which anchor
 applies and shall be rejected rather than resolved to any of them.
 
-The manifest carries the full public key (`public_key_classic`); the ROM stores or fuses only
-digests. [[req-SEP-ROM-SB-050]]*[SEP-ROM-SB-050]* The ROM shall verify that the SHA-256
-digest of the presented public key matches the digest of exactly one authorized slot — a slot
-whose bit is set in `public_key_select_classic` — using a constant-time comparison, before
-the key is used for signature verification. A presented key matching no authorized slot
+The manifest carries the full public key of each class (`public_key_classic`,
+`public_key_pqc`); the ROM stores or fuses only digests. [[req-SEP-ROM-SB-050]]*[SEP-ROM-SB-050]*
+For each class it enforces, the ROM shall verify that the anchor digest of the presented
+public key matches the digest of exactly one authorized slot — a slot whose bit is set in
+that class's `public_key_select_*` bitmap — using a constant-time comparison, before the key
+is used for signature verification. A presented key matching no authorized slot
 shall be rejected.
 
 === Key Revocation
 
 [[req-SEP-ROM-SB-060]]*[SEP-ROM-SB-060]* The effective revocation set shall be the bitwise
-OR of the manifest's `public_key_classic_revoke` bitmap and the device-stored revocation
+OR of the manifest's revocation bitmap for the key's class (`public_key_classic_revoke` or
+`public_key_pqc_revoke`) and the device-stored revocation
 state (`CHIPLET_PUBK_REVOKE` fuse), and a selected key whose slot is revoked shall be
 rejected *before* signature verification is attempted (`OCA_FAIL_ROOT_KEY_REVOKED`).
 
@@ -2217,6 +2247,11 @@ directly into the low word of the 128-bit revocation bitmap.
 |`SIP_PUBK_HASH0` |20 |20
 |`SYS_PUBK_HASH` |22 |22
 |`SIP_PUBK_HASH1` |24 |24
+|ROM PQC key 0–5 |8–13 |8–13
+|`CHIPLET_PUBK_PQC_HASH0` / `HASH1` |18 / 19 |18 / 19
+|`SIP_PUBK_PQC_HASH0` |21 |21
+|`SYS_PUBK_PQC_HASH` |23 |23
+|`SIP_PUBK_PQC_HASH1` |25 |25
 |===
 
 WARNING: A one-to-one mapping is a security property, not a convenience. If the select and
@@ -2247,11 +2282,17 @@ not be added to it.
 
 === Signature Verification
 
-[[req-SEP-ROM-SB-090]]*[SEP-ROM-SB-090]* The only signature type this ROM shall accept is
-`0x01` — RSASSA-PKCS1-v1_5, RSA-3072, SHA-256 — over the signed region `[0, 3172)`. ECDSA
-P-256 (`0x05`) is defined by the format but shall be rejected by this ROM generation.
+[[req-SEP-ROM-SB-090]]*[SEP-ROM-SB-090]* The only classical signature type this ROM shall
+accept is `0x01` — RSASSA-PKCS1-v1_5, RSA-3072, SHA-256 — and the only PQC signature type
+`0x33` — pure ML-DSA-87 (FIPS 204, empty context). Both cover the signed region: `[0, 3172)`
+of an OCA classic manifest, `[0, 5903)` of an OCA PQC manifest. A hybrid manifest is
+accepted only when both its signatures verify. ECDSA P-256 (`0x05`) is defined by the format
+but shall be rejected by this ROM generation.
 
-Verification runs on the OTBN coprocessor: the ROM loads the embedded RSA-3072
+ML-DSA-87 verification runs on Adams Bridge, which streams the signed region and returns a
+verdict word; the boot path and its fault handling are described in the ML-DSA driver
+section of the implementation documentation. RSA-3072 verification runs on the OTBN
+coprocessor: the ROM loads the embedded RSA-3072
 modular-exponentiation program into OTBN IMEM/DMEM, supplies the modulus, signature, and
 expected digest, executes with a timeout, and compares the recovered PKCS#1 v1.5 encoding
 against the SHA-256 digest of the signed region.
@@ -2287,8 +2328,15 @@ required after it, is the signal that separates "finished" from "never started".
 shall additionally reject a result bit-identical to the signature it supplied, since
 `sig^e mod n` cannot equal `sig` for a value that also parses as that block.
 
+A signature value of 0, 1, or _n_ − 1 and above is refused before OTBN starts
+(`RSA_SIG_RANGE`): `s^e mod n` is then 0, 1 or _n_ − 1, which needs no private key. A
+signature that fails both PKCS#1 v1.5 comparisons fails the slot. Every other verify
+outcome -- an OTBN error, a result that equals the supplied signature, or comparisons that
+disagree -- is a device fault and halts the boot, since the backup slot is verified by the
+same engine.
+
 [[fig:key_select_revoke]]
-.Key authorization, revocation, and verification
+.Key authorization, revocation, and verification (classical class; the PQC class follows the same steps against the PQC slots, with ML-DSA-87 on Adams Bridge)
 [plantuml,key-select-revoke,svg]
 ----
 @startuml
@@ -3595,22 +3643,23 @@ field by field. |<<sec:manifest>>
 `STATUS_RPT` and every later C-path fuse consumer. |<<sec:fuses>>
 |Peripheral/bus reset |*stub* |`rom_peripheral_reset()` reports `PERIPH_RST_TODO` and
 performs no resets. |<<sec:cpu_init>>
-|ROM key digests |*gated* |`key_digests.c` is generated at build time, always as SHA-256
-over the public modulus. `BUILD_TYPE` picks the source: private test keys in
+|ROM key digests |*gated* |`key_digests.c` is generated at build time, as SHA-256 over
+the RSA-3072 public modulus for the classical slots and over the whole ML-DSA-87 public key
+for the PQC slots. `BUILD_TYPE` picks the source: private test keys in
 `tests/signing_keys/` for debug, public keys in `release_signing_keys/` for release. That
 directory ships empty, so a release build stops until an adopter provisions production keys
 before mask finalization. |<<sec:secure_boot>>
 |ECDSA P-256 |*by design* |Defined by the format, rejected by this ROM generation.
 |<<sec:secure_boot>>
-|PQC signatures and key slots |*deferred* |Deferred to a later release, which adds combined
-classical + PQC signing. In this generation PQC manifest geometry is parsed, but PQC
-signatures and PQC key slots are refused as an unsupported variant rather than accepted
-unverified. |<<sec:secure_boot>>
-|Multi-signer / co-signer verification |*deferred* |Deferred to the same later release.
-This generation verifies a single classical RSA-3072 signature against one root key; the
-verifier and co-signer keys that populate the `REQUIRED_SIGNERS` and `REQUIRED_ALGS` fuse
-fields arrive with it. Neither fuse field is read by this ROM. See the Life Cycle
-Controller chapter's Secure-Boot Signing Model. |<<sec:secure_boot>>
+|PQC and hybrid signatures |*implemented* |ML-DSA-87 on Adams Bridge for PQC-only
+manifests, and RSA-3072 plus ML-DSA-87 for hybrid manifests, against the PQC ROM and eFuse
+key slots (<<tbl:key_slots>>). Under secure boot `REQUIRED_ALGS.chiplet_algs` names the
+classes the device demands of the ROOT key. |<<sec:secure_boot>>
+|Multi-signer / co-signer verification |*deferred* |Deferred to a later release. This
+generation verifies the ROOT key's signatures only; the verifier and co-signer keys, and
+the `REQUIRED_SIGNERS` fuse field and the non-ROOT entities of `REQUIRED_ALGS`, are not read
+by this ROM. See the Life Cycle Controller chapter's Secure-Boot Signing Model.
+|<<sec:secure_boot>>
 |OTP-fuse SPI profile select |*gated* |Deliberately unimplemented pending OTP-usage
 evaluation (research R13); boot never depends on programmed fuses. |<<sec:spi>>
 |Strap-bit definition duplication |*hygiene* |Strap bit positions defined in both

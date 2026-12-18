@@ -52,6 +52,7 @@ typedef struct {
     int done_sts_sticks;      // writes clearing notif_cmd_done_sts are ignored
     int done_count_sticks;    // writes to the done counter are ignored
     int identity_bad;         // MLDSA_VERSION reads a different value
+    int reset_stuck;          // writes to SW_RESET_N are ignored
 
     int err_sts_sticks;        // writes clearing error_internal_sts are ignored
     int err_count_sticks;      // writes to the error counter are ignored
@@ -67,6 +68,7 @@ typedef struct {
     int verify_commands;
     int bad_width_accesses;
     int out_of_window_accesses;
+    uint32_t sw_reset_n; // SEP_RESET_CTRL.SW_RESET_N
     int msg_outside_stream;
     int strobe_outside_stream;
     int fence_count;

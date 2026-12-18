@@ -82,6 +82,62 @@ Other terminal firmware errors are defined next to their owning implementation
 or in `include/errors.h`. These registries, rather than this document, are the
 source of numeric values.
 
+=== Device-fault halts
+
+A fault in an engine that every manifest slot depends on is not a refused
+manifest: the backup slot would be hashed, verified or decrypted by the same
+engine, so falling over to it cannot recover the boot. These paths halt on the
+first slot instead of reporting `MANIFEST_ERR_*`. Each halt masks interrupts,
+read-locks the fuse secrets before it reports anything, publishes its status
+words, zeroes SEP SRAM and stops through `rom_err_fail()`. Raw values fit one
+16-bit `INFO_EXT` word.
+
+[cols="2,4,2",options="header"]
+|===
+|Cause |Status words, in order |Terminal error
+
+|OTBN, Adams Bridge, HMAC, AES or KDF engine fault
+|ERROR `SEP_MSG_CRYPTO_HW_FAULT`, `INFO_EXT` engine id
+(`enum rom_crypto_engine`), `INFO_EXT` raw driver code, or the Adams Bridge
+driver's stage for an ML-DSA verdict the driver cannot account for
+|`ROM_ERR_CRYPTO_HW_FAULT_<engine>`
+
+|`REQUIRED_ALGS` read-locked or carrying a cohort bit the ROM does not implement
+|ERROR `SEP_MSG_SIGNATURE_POSTURE_INVALID`, `INFO_EXT` the lock bit position or
+the cohort value
+|`ROM_ERR_SIGNATURE_POSTURE`
+
+|The validator's verdict and the ROM's own record of the verified signature
+classes disagree, or the validator found secure boot not in force on a device
+whose posture puts it in force
+|ERROR `SEP_MSG_CRYPTO_HW_FAULT`, `INFO_EXT` raw
+|`ROM_ERR_VERDICT_INCOHERENT`
+
+|A staging DMA abort that never drains
+|ERROR `SEP_MSG_DMA_ERROR`, `INFO_EXT` the DMA status
+|`ROM_ERR_DMA_ABORT_STUCK`
+|===
+
+Two other stops apply the same lock and clear, before their status words:
+a failed entropy bring-up (ERROR `SEP_MSG_ENTROPY_INIT_FAILED`, terminal
+`ROM_ERR_ENTROPY_INIT_FAILED`), and the end of a boot whose every manifest slot
+was refused (the last slot's ERROR verdict and ERROR
+`SEP_MSG_MANIFEST_LOAD_FAILED`, already reported, terminal the last slot's
+boot error).
+
+A signature that is simply wrong, a revoked or unauthorized key, and a
+manifest that lacks a class the device demands are manifest verdicts, not
+faults: they refuse the slot and the ROM tries the next one. A device that
+demands a class the manifest does not carry reports WARN
+`SEP_MSG_SIGNATURE_COHORT_REQUIRED` for that slot.
+
+=== Signature classes
+
+An accepted secure boot reports INFO `SEP_MSG_SIGNATURE_VALIDATED` followed by
+an `INFO_EXT` word holding the verified signature classes: `0x0001` classical,
+`0x0002` PQC, `0x0003` hybrid. The same value is the `sig_classes` byte of the
+boot-state record (see the BL1 handoff section).
+
 Memory-repair and MBIST failure can occur before the C runtime and
 `bl0_state` exist. That path records the raw DFX word in SMC scratch register
 10, leaves a terminal status in `cold_scratch[1]`, and stops without relying on

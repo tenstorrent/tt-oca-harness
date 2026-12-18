@@ -20,6 +20,7 @@
 typedef struct {
     // --- script --------------------------------------------------------------
     int identity_rc;
+    int release_rc;
     int zeroize_rc;
     int verify_rc;
     int verdict_pass; // *verdict = pass_token if set, else verdict_value
@@ -28,6 +29,7 @@ typedef struct {
 
     // --- record --------------------------------------------------------------
     uint32_t identity_calls;
+    uint32_t release_calls;
     uint32_t zeroize_calls;
     uint32_t verify_calls;
     const uint8_t *last_public_key;

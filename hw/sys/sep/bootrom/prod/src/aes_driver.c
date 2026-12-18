@@ -163,6 +163,16 @@ static void aes_cleanup(void) {
     mmio_write32(SEP_TOP_AES_TRIGGER_BASE_ADDR, trig.w);
 }
 
+// The core acts on the clear trigger only when idle, and its error state is
+// terminal, so after a failed operation the key can still be in the core. Holding
+// the block in reset clears it; aes_init() releases it again.
+static void aes_hold_reset(void) {
+    const uint32_t rst = mmio_read32(SEP_TOP_SEP_RESET_CTRL_SW_RESET_N_BASE_ADDR);
+    mmio_write32(SEP_TOP_SEP_RESET_CTRL_SW_RESET_N_BASE_ADDR,
+                 rst & ~(uint32_t)SEP_RESET_CTRL__SW_RESET_N__AES_SW_RST_N_bm);
+    mmio_fence();
+}
+
 // ---------------------------------------------------------------------------
 // Public API
 // ---------------------------------------------------------------------------
@@ -281,6 +291,7 @@ int aes_cbc_decrypt(uint8_t *data, uint32_t len, const uint8_t *key, uint32_t ke
 fail:
     simputs("AES_DEC_FAIL\n");
     aes_cleanup();
+    aes_hold_reset();
     return rc;
 }
 
