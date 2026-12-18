@@ -1617,6 +1617,11 @@ A level interrupt can assert as soon as it is enabled if the selected level is
 already present. The block has no pending-event queue or software-clear bit:
 handle or mask the condition at its source.
 
+The interrupt detector is not gated by the pad receiver enable. Keep
+`DATA_CTRL.interrupt_enable` clear while the pin's receiver is disabled,
+whichever owner disables it, including an LSIO function that drives the pin as
+an output.
+
 [[smc-gpio-lsio]]
 ===== Selecting and Reclaiming LSIO
 
