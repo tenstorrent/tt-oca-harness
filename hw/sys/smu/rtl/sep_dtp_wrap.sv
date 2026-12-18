@@ -4,9 +4,9 @@
 // Hold the SMU units outside the SMC: the DTP, the optional SEP, the SMU AXI crossbar, the
 // inbound boundary cut and the ID-width converters.
 //
-// smu instantiates this module beside smc and joins the two with wires only, so an integrator
-// can place smc and sep_dtp_wrap in separate physical partitions by instantiating both directly
-// with the same connections as smu. Every smc_* and sep_*_o port that smu does not have connects
+// Elaborated only under smu, which instantiates it beside smc and joins the two with wires only,
+// so u_smc and u_sep_dtp_wrap can be separate physical partitions of smu. Integrate smu, not
+// this module. Every smc_* and sep_*_o port that smu does not have connects
 // to the smc port of the same function. The resets, powergood_stable_i and
 // ext_boot_seq_done_qual_i take the smu nets that also feed smc. The remaining ports are smu
 // ports. When CFG.SEP is 0 there is no SEP or crossbar:
@@ -17,12 +17,8 @@
 `include "ocah_assert.svh"
 
 module sep_dtp_wrap #(
-  parameter int unsigned CFG_IDX = 0,  // Selects the smu_pkg::SmuConfigs preset that CFG
-                                       // defaults to, as the smu CFG_IDX.
-  parameter smu_pkg::smu_cfg_t CFG = smu_pkg::SmuConfigs[CFG_IDX],  // SMU configuration, as the
-                                                                    // smu CFG; set directly, it
-                                                                    // takes precedence over
-                                                                    // CFG_IDX.
+  parameter smu_pkg::smu_cfg_t CFG = smu_pkg::SmuConfigs[0],  // SMU configuration; smu passes
+                                                              // its CFG.
   parameter type  ic_reset_ext_t = jtag_tap_pkg::jtag_ic_reset_default_t,  // External IC_RESET
                                                                            // TDR slice type, as
                                                                            // the smu
