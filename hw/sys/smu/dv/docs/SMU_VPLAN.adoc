@@ -601,6 +601,7 @@ read "3, parked", and none is); the Scenario column is the one-line intent.
 |`smu_smc_boundary_lane_sweep_mbx_test` |smu |3 |Each outbound mailbox raises its own `smc_ext_mailbox_interrupts_o` lane and clearing its IRQEN retires that lane alone, for every mailbox the SMC header enumerates.
 |`smu_smc_boundary_lane_sweep_gpio_lo_test` |smu |3 |The lower half of the GPIO pads, armed as active-high levels, raises exactly its `gpio_interrupt_o` lanes and its `DATA_CTRL.PAD2CORE` mirrors, and both follow the pads back down; under every bit pattern of a pad's index in the half it raises exactly the lanes of the pads it drives, so no two pads of the half can trade lanes.
 |`smu_smc_boundary_lane_sweep_gpio_hi_test` |smu |3 |The upper half of the GPIO pads, armed as active-high levels, raises exactly its `gpio_interrupt_o` lanes and its `DATA_CTRL.PAD2CORE` mirrors, and both follow the pads back down; under every bit pattern of a pad's index in the half it raises exactly the lanes of the pads it drives, so no two pads of the half can trade lanes.
+|`smu_smc_boundary_lane_sweep_i2c_i3c_test` |smu |3 |Each I2C instance raises its own `i2c_interrupt_o` lane from an enabled `INTR_TEST.CMD_COMPLETE` and each I3C instance its own `i3c_interrupt_o` lane from `PIO_INTR_FORCE.RESP_READY_FORCE`, and each retires that lane alone, for every instance the SMC header enumerates.
 |`smu_smc_efuse_shadow_sense_reset_test` |smu |3 |After a real SMC fuse sense, `smc_shadow_regs_o` carries the sensed eFuse image at every register offset `smc_addr.h` gives the map, and it reads the zero every `smc_efuse_map.rdl` field resets to while `rst_cold_ni` is held; the image programs every fuse bit, so both samples are taken on the full width of the port.
 |`smu_telemetry_atb_capture_test` |smu |2 |One complete ATB telemetry message entered at the wrapper pins is captured by each receiver and read back, the ATB flush handshake completes at the pins, and the port applies backpressure when its receiver stops.
 |`smu_smc_peripheral_irq_test` |smu |2 |The raw GPIO and UART interrupt vectors `port_table.adoc` brings out of the wrapper follow their sources both ways.
@@ -8023,7 +8024,7 @@ In standard mode SD[0] carries host-to-device data and SD[1] device-to-host data
 
 * `smu_smc_boundary_io_test` proves each of these contracts on one or two lanes. This anchor takes the same contracts across every lane, so no lane of any of these buses rests on a neighbour's result.
 * The 256 external interrupt lanes on the external-interrupt slice of `cpu_interrupts_o`; the 32 isolation-request and 32 subsystem-configuration lanes of the reset unit; and the four UART interrupt lanes.
-* The lane sweep is split over four leaves so each fits its own timeout, one sequence (`seq_lib/smu_smc_boundary_lane_sweep_seq.py`) running the legs each leaf names: this anchor; the 32 outbound mailbox interrupt lanes in `smu_smc_boundary_lane_sweep_mbx_test` (<<sec-224-smu_smc_boundary_lane_sweep_mbx_test>>); and the 67 GPIO pads, one half each, in `smu_smc_boundary_lane_sweep_gpio_lo_test` (<<sec-225-smu_smc_boundary_lane_sweep_gpio_lo_test>>) and `smu_smc_boundary_lane_sweep_gpio_hi_test` (<<sec-226-smu_smc_boundary_lane_sweep_gpio_hi_test>>).
+* The lane sweep is split over five leaves so each fits its own timeout, one sequence (`seq_lib/smu_smc_boundary_lane_sweep_seq.py`) running the legs each leaf names: this anchor; the 32 outbound mailbox interrupt lanes in `smu_smc_boundary_lane_sweep_mbx_test` (<<sec-224-smu_smc_boundary_lane_sweep_mbx_test>>); the 67 GPIO pads, one half each, in `smu_smc_boundary_lane_sweep_gpio_lo_test` (<<sec-225-smu_smc_boundary_lane_sweep_gpio_lo_test>>) and `smu_smc_boundary_lane_sweep_gpio_hi_test` (<<sec-226-smu_smc_boundary_lane_sweep_gpio_hi_test>>); and the three I2C and six I3C interrupt lanes in `smu_smc_boundary_lane_sweep_i2c_i3c_test` (<<sec-228-smu_smc_boundary_lane_sweep_i2c_i3c_test>>).
 * Every lane count comes from the generated SMC register header -- the UART instance count and the reset-unit field widths -- or from the DV-owned port table in `seq_lib/smu_compose_helpers.py`, and the bench-side width is required to match it before any lane is driven, so a narrowed port fails rather than reducing the sweep.
 * Each group ends in an aggregate that states its lane count, so a bus that never moved fails on the count rather than passing on an empty sweep.
 * `smc_global_base_o` and `smc_region_size_o` are out of scope: the SMC aperture routes the bench's own JTAG2AXI accesses, and `smc_base_config.rdl` constrains `REGION_SIZE.size` to a non-zero power of two that `LOCAL_BASE` is aligned to, so no all-lanes sweep of either port is a legal stimulus.
@@ -12747,6 +12748,52 @@ grade.
 
 '''''
 
+[[sec-228-smu_smc_boundary_lane_sweep_i2c_i3c_test]]
+===== 228 `smu_smc_boundary_lane_sweep_i2c_i3c_test`
+
+*Phase*: 3
+
+*Area*: SMU_WRAPPER
+
+*Source Module*: `smu_smc_boundary_lane_sweep_i2c_i3c_test` (`cocotb_wrapper/tests/`; the sequence `smu_smc_boundary_lane_sweep_seq` in `cocotb_wrapper/seq_lib/`)
+
+*BFM / Model*: `ocah_jtag_vip` (SMC fabric JTAG2AXI for the CSR reads and writes); `elaboration` firmware mode
+
+*Run mode*: one testlist entry (`testlists/all.toml`, `--dut smu`); groups `smc_under_smu`, `hosted`, `all`; `timeout_sec` 3600; tags `smc`, `sep`, `p0`, `real_rtl`; run mode `sep_rtl` (`+skip_fuse_sense` with the shadow preloads); firmware `elaboration` (mode `elaboration`); seed 1 (`reseed` 1, so one seed per regression); tool Verilator on `target = "compile_smu_chiplet"`; plusargs `+expected_sep=1`.
+
+*Randomization*: RAND-NONE: directed, the leaf walks every I2C and then every I3C instance in index order in every run and the seed selects nothing.
+
+*Objective*: Each I2C instance raises its own `i2c_interrupt_o` lane from an enabled `INTR_TEST.CMD_COMPLETE` and each I3C instance its own `i3c_interrupt_o` lane from `PIO_INTR_FORCE.RESP_READY_FORCE`, and each retires that lane alone, for every instance the SMC header enumerates. Part of the lane sweep of `smu_smc_boundary_lane_sweep_test` (<<sec-106-smu_smc_boundary_lane_sweep_test>>).
+
+*Test Coverage*:
+
+* `smu_smc_boundary_lane_sweep_test` covers the other SMC-facing buses; this leaf takes the three I2C and six I3C interrupt lanes (I3C[1] included), so that each leaf of the sweep fits its timeout.
+* The lane counts come from `SMC_TOP_SMC_I2C_WRAP_I2C_NUM` and `SMC_TOP_OCA_I3C_WRAP_I3C_CSR_NUM` in the generated SMC register header, and the bench width of each port is required to match before any instance is raised.
+* Each step compares the whole port, so a neighbouring lane that moves fails it; the aggregates require every lane raised and retired once.
+
+*Test Procedure*:
+
+[arabic]
+. Read `CLOCK_GATE_CONTROL` and require `I2C_CG_EN` clear, then require `i2c_interrupt_o` all low.
+. For each I2C instance in turn, set `INTR_ENABLE.CMD_COMPLETE` and write `INTR_TEST.CMD_COMPLETE`, and require exactly that bit of `i2c_interrupt_o` high; write 1 to `INTR_STATE.CMD_COMPLETE`, clear the enable, and require `i2c_interrupt_o` all low.
+. Read `CLOCK_GATE_CONTROL` and require `I3C_CG_EN` clear, then require `i3c_interrupt_o` all low.
+. For each I3C instance in turn, set `PIO_INTR_STATUS_ENABLE.RESP_READY_STAT_EN` and `PIO_INTR_SIGNAL_ENABLE.RESP_READY_SIGNAL_EN` and write `PIO_INTR_FORCE.RESP_READY_FORCE`, and require exactly that bit of `i3c_interrupt_o` high; clear the force and both enables, and require `i3c_interrupt_o` all low.
+
+*Checkers*:
+
+[cols="1,2",options="header",]
+|===
+|Checker |Description
+|`CHK-SMU-LANE-I2C-IRQ` |with the I2C clock gate read open, each of the three I2C instances raises i2c_interrupt_o on its own lane from an enabled INTR_TEST.CMD_COMPLETE and retires that lane on the INTR_STATE write-1-to-clear
+|`CHK-SMU-LANE-I3C-IRQ` |with the I3C clock gate read open, each of the six I3C instances raises i3c_interrupt_o on its own lane from PIO_INTR_FORCE.RESP_READY_FORCE with the response-ready status and signal enables set, and retires that lane when the force is cleared
+|===
+
+*Pass Criteria*: every checker above holds and the scoreboard reports zero errors. Enrolled in: `all`, `smc_under_smu`, `hosted`.
+
+*Scope limit*: None stated.
+
+'''''
+
 [[smu-vplan-phase3]]
 === Phase 3 Tests
 
@@ -13038,6 +13085,10 @@ Every Phase 3 stimulus that has a legal matrix is a pure function of the run see
 |SMU_WRAPPER
 |RAND-NONE
 |none; directed: the five crypto domains are walked in a fixed order with eight read streams each in every run; the seed sets only the bench clock periods and reset timing (`randomize_timing` in the base test) and selects no point.
+|`smu_smc_boundary_lane_sweep_i2c_i3c_test` (228)
+|SMU_WRAPPER
+|RAND-NONE
+|none; directed: the leaf walks every I2C and every I3C instance in index order in every run and the seed selects nothing.
 |`smu_axi_in_attribute_sweep_test` (107)
 |SMU_WRAPPER
 |RAND-NONE

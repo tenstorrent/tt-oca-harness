@@ -55,7 +55,9 @@ Checks:
                       stream) is the IMG-H MAGIC, not RESP_KM_READY.
   CHK-HO-REGS         IRQ_ENABLE 0, KM_IRQ_ENABLE 0, IRQ_ENTRY_ADDR 0x10,
                       IRQ_ENTRY_LOCK 0, CPU IRQ mask bits 3 to 5 set,
-                      SRAM_EXEC_MODE.enable 1 at the jump.
+                      SRAM_EXEC_MODE.enable 1 at the jump. Control:
+                      CTRL-HO-IRQEN-PRE, IRQ_ENABLE non-zero on KM-CSR just
+                      before the handover command.
   CHK-HO-NOIRQ        every IRQ_STATUS bit and every SRAM_WRITE_LOCK_VIOLATION
                       bit reads 0 at the jump.
   CHK-HO-ENTRY        x5 = 0x8000, every other reported GPR 0.
@@ -64,6 +66,8 @@ Checks:
   CHK-HO-KPV-LOCK     every registered slot has lock_use and reads 0 with
                       AXI_SLVERR; every other slot has CTRL 0.
   CHK-HO-SIDELOAD     no bank key_valid and no shared-key key_valid at the jump.
+                      Control: CTRL-HO-BANK-VALID, the KM-VALID bank bits just
+                      before the handover command equal the completed transfers.
   CHK-HO-SK-WORDS     the eight shared-key KEY words read 0 at the jump of the
                       pass that hands over with the shared key pending.
   CHK-HO-SIDELOAD-BUS every (share, word) address of the eight bank windows is
@@ -188,9 +192,12 @@ KEM_GAP = 200
 # __km_fw_load_limit, the exclusive top of the CMD_SRAM_LOAD_EXEC image. The
 # specification gives the formula (STACK - __rom_max_stack) & ~0x3FF and delegates
 # the value to the linker symbol (hw/ip/key_manager/doc/firmware.adoc:261-263,
-# :1156-1161, :1319-1324; hw/ip/key_manager/approm/prod/link/km_sram_layout.ld:90-92).
-# 0xD800 is the value of __km_fw_load_limit in the built KM ROM ELF, where the
-# firmware build sets __rom_max_stack with --defsym (km_sram_layout.ld:81-84).
+# :1156-1161, :1319-1324; hw/ip/key_manager/approm/prod/link/km_sram_layout.ld:91-92).
+# STACK is ADDR(.data), which the linker places from the linked .data and .bss
+# sizes, so the source alone does not give the value. 0xD800 is the value of
+# __km_fw_load_limit in the built KM ROM ELF, with __rom_max_stack = 0x600 from
+# the firmware build (hw/ip/key_manager/approm/prod/toolchain.mk:35). A moved
+# limit fails CHK-SIZE-MID, which logs the limit on every leg.
 KM_FW_LOAD_LIMIT = 0xD800
 
 # Directed ML-KEM seed of the register KEYGEN that gives the encapsulation key
@@ -1054,6 +1061,13 @@ class sep_km_handover_rand_test(sep_base_test):
             registered,
             {k: word_digest([v]) for k, v in exp.staged_secret_val0.items()},
         )
+        # The pre-states that CHK-HO-SIDELOAD and CHK-HO-REGS grade against: the
+        # engine banks hold exactly the keys the ROM reported transferred, and the
+        # boot left IRQ_ENABLE non-zero, so a zero after the jump is a change.
+        bank = self._bank_valid()
+        self.chk.ctrl("HO-BANK-VALID", bank == done, pass_no=no, tap=_hx(bank), completed=_hx(done))
+        irq_en = self.rd_known(cocotb.top.km_csr_irq_enable_o)
+        self.chk.ctrl("HO-IRQEN-PRE", irq_en != 0, pass_no=no, irq_enable=_hx(irq_en))
         await self._handover_pass(exp, via_load=(no == 1), junk=p.junk if no == 1 else [])
 
     # --- scenario -------------------------------------------------------------------------

@@ -10,7 +10,9 @@ it grades.
 
 The engine applies NO initial value and NO final inversion -- both belong to
 the caller -- so :func:`step` and :func:`word_update` return the raw chaining
-state. ``init``/``xorout`` appear only in :func:`crc32c` and :func:`crc8_rohc`,
+state, and a word update consumes its operand as four bytes, [7:0] first
+(hw/ip/key_manager/doc/architecture.adoc, "CRC Accelerator"; the CRC-32C
+parameters are hw/ip/key_manager/doc/firmware.adoc, "CRC-32C"). ``init``/``xorout`` appear only in :func:`crc32c` and :func:`crc8_rohc`,
 which exist to anchor this file against published check values.
 
 A golden derived as "four byte steps", compared against

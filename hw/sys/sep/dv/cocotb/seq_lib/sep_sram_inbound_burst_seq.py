@@ -45,7 +45,8 @@ OVERLAY_MAX_BYTES = 64
 EXCL_MAX_LOG2_BEATS = 4
 # CPU-LSU words written into each burst's span before it is read back.
 LSU_POKES = 2
-# CPU-LSU spot reads of each burst's span besides the first and last beat.
+# CPU-LSU spot reads of each burst's span besides the first and last beat (each
+# drawn from the beats no CPU-LSU poke wrote).
 LSU_SPOT_READS = 2
 N_CASES = 12
 # AXI4 AxSIZE for an 8-byte beat.
@@ -173,9 +174,13 @@ class SepSramInboundCfg:
                 addr = rng.choice(free)
                 free.remove(addr)
                 c.pokes.append((addr, rng.getrandbits(WORD_BITS)))
-            spots = {beat_addrs[0], beat_addrs[-1]}
+            # Spots grade inbound-written beats only. The overlay beats are never
+            # poked, so every case has at least one.
+            poked = {addr for addr, _ in c.pokes}
+            inbound = [b for b in beat_addrs if b not in poked]
+            spots = {b for b in (beat_addrs[0], beat_addrs[-1]) if b not in poked}
             for _ in range(LSU_SPOT_READS):
-                spots.add(rng.choice(beat_addrs))
+                spots.add(rng.choice(inbound))
             c.spots = sorted(spots)
             self.cases.append(c)
 

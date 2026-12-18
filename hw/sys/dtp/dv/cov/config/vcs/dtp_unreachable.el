@@ -4,7 +4,7 @@
 // ExclMode: default
 //==================================================
 CHECKSUM: "699282644 1603406225"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit
 ANNOTATION: "VC_COV_UNR"
 Toggle 0to1 axi_smc_dbg_req_o.ar.user [0] "logic axi_smc_dbg_req_o.ar.user[11:0]"
 ANNOTATION: "VC_COV_UNR"
@@ -880,7 +880,7 @@ Toggle 0to1 axil_xtrig_resp_o.r.data [30] "logic axil_xtrig_resp_o.r.data[31:0]"
 ANNOTATION: "VC_COV_UNR"
 Toggle 1to0 axil_xtrig_resp_o.r.data [30] "logic axil_xtrig_resp_o.r.data[31:0]"
 CHECKSUM: "3607478386 2118739395"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap
 ANNOTATION: "VC_COV_UNR"
 Toggle 0to1 axi_smc_dbg_req_o.ar.user [0] "logic axi_smc_dbg_req_o.ar.user[11:0]"
 ANNOTATION: "VC_COV_UNR"
@@ -1338,7 +1338,7 @@ Toggle 0to1 gen_ic_reset_ext_pack.ext_width_probe.ovrd [0] "logic gen_ic_reset_e
 ANNOTATION: "VC_COV_UNR"
 Toggle 1to0 gen_ic_reset_ext_pack.ext_width_probe.ovrd [0] "logic gen_ic_reset_ext_pack.ext_width_probe.ovrd[0:0]"
 CHECKSUM: "3340710904 905016626"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.gen_stap_io.u_stap_io.u_sib_mux_pre
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.gen_stap_io.u_stap_io.u_sib_mux_pre
 ANNOTATION: "VC_COV_UNR"
 Condition 2 "3490646261" "(client_scan_ctrl_i.capture_en && client_scan_ctrl_i.select && ((!security_disable_i))) 1 -1" (2 "101")
 ANNOTATION: "VC_COV_UNR"
@@ -1346,7 +1346,7 @@ Condition 3 "1947639602" "(client_scan_ctrl_i.shift_en && client_scan_ctrl_i.sel
 ANNOTATION: "VC_COV_UNR"
 Condition 4 "2255044721" "(client_scan_ctrl_i.update_en && client_scan_ctrl_i.select && ((!security_disable_i))) 1 -1" (2 "101")
 CHECKSUM: "3340710904 905016626"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.gen_stap_smc_dbg.u_stap_smc_dbg.u_sib_mux_pre
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.gen_stap_smc_dbg.u_stap_smc_dbg.u_sib_mux_pre
 ANNOTATION: "VC_COV_UNR"
 Condition 2 "3490646261" "(client_scan_ctrl_i.capture_en && client_scan_ctrl_i.select && ((!security_disable_i))) 1 -1" (2 "101")
 ANNOTATION: "VC_COV_UNR"
@@ -1354,7 +1354,7 @@ Condition 3 "1947639602" "(client_scan_ctrl_i.shift_en && client_scan_ctrl_i.sel
 ANNOTATION: "VC_COV_UNR"
 Condition 4 "2255044721" "(client_scan_ctrl_i.update_en && client_scan_ctrl_i.select && ((!security_disable_i))) 1 -1" (2 "101")
 CHECKSUM: "3340710904 905016626"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.gen_stap_sep_dbg.u_stap_sep_dbg.u_sib_mux_pre
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.gen_stap_sep_dbg.u_stap_sep_dbg.u_sib_mux_pre
 ANNOTATION: "VC_COV_UNR"
 Condition 2 "3490646261" "(client_scan_ctrl_i.capture_en && client_scan_ctrl_i.select && ((!security_disable_i))) 1 -1" (2 "101")
 ANNOTATION: "VC_COV_UNR"
@@ -1362,7 +1362,7 @@ Condition 3 "1947639602" "(client_scan_ctrl_i.shift_en && client_scan_ctrl_i.sel
 ANNOTATION: "VC_COV_UNR"
 Condition 4 "2255044721" "(client_scan_ctrl_i.update_en && client_scan_ctrl_i.select && ((!security_disable_i))) 1 -1" (2 "101")
 CHECKSUM: "3340710904 905016626"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.gen_extra_staps.gen_extra_stap[0].u_stap_extra.u_sib_mux_pre
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.gen_extra_staps.gen_extra_stap[0].u_stap_extra.u_sib_mux_pre
 ANNOTATION: "VC_COV_UNR"
 Condition 2 "3490646261" "(client_scan_ctrl_i.capture_en && client_scan_ctrl_i.select && ((!security_disable_i))) 1 -1" (2 "101")
 ANNOTATION: "VC_COV_UNR"
@@ -1370,7 +1370,7 @@ Condition 3 "1947639602" "(client_scan_ctrl_i.shift_en && client_scan_ctrl_i.sel
 ANNOTATION: "VC_COV_UNR"
 Condition 4 "2255044721" "(client_scan_ctrl_i.update_en && client_scan_ctrl_i.select && ((!security_disable_i))) 1 -1" (2 "101")
 CHECKSUM: "1500014860 1643469273"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.gen_stap_io.u_stap_io.u_sib_mux_pre.u_scan_reg
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.gen_stap_io.u_stap_io.u_sib_mux_pre.u_scan_reg
 ANNOTATION: "VC_COV_UNR"
 Condition 4 "3551495771" "(scan_ctrl_i.select && scan_ctrl_i.capture_en) 1 -1" (1 "01")
 ANNOTATION: "VC_COV_UNR"
@@ -1378,7 +1378,7 @@ Condition 5 "4176682219" "(scan_ctrl_i.select && scan_ctrl_i.shift_en) 1 -1" (1 
 ANNOTATION: "VC_COV_UNR"
 Condition 6 "1954631650" "(scan_ctrl_i.select && scan_ctrl_i.update_en) 1 -1" (1 "01")
 CHECKSUM: "1500014860 1643469273"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.gen_stap_smc_dbg.u_stap_smc_dbg.u_sib_mux_pre.u_scan_reg
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.gen_stap_smc_dbg.u_stap_smc_dbg.u_sib_mux_pre.u_scan_reg
 ANNOTATION: "VC_COV_UNR"
 Condition 4 "3551495771" "(scan_ctrl_i.select && scan_ctrl_i.capture_en) 1 -1" (1 "01")
 ANNOTATION: "VC_COV_UNR"
@@ -1386,7 +1386,7 @@ Condition 5 "4176682219" "(scan_ctrl_i.select && scan_ctrl_i.shift_en) 1 -1" (1 
 ANNOTATION: "VC_COV_UNR"
 Condition 6 "1954631650" "(scan_ctrl_i.select && scan_ctrl_i.update_en) 1 -1" (1 "01")
 CHECKSUM: "1500014860 1643469273"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.gen_stap_sep_dbg.u_stap_sep_dbg.u_sib_mux_pre.u_scan_reg
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.gen_stap_sep_dbg.u_stap_sep_dbg.u_sib_mux_pre.u_scan_reg
 ANNOTATION: "VC_COV_UNR"
 Condition 4 "3551495771" "(scan_ctrl_i.select && scan_ctrl_i.capture_en) 1 -1" (1 "01")
 ANNOTATION: "VC_COV_UNR"
@@ -1394,7 +1394,7 @@ Condition 5 "4176682219" "(scan_ctrl_i.select && scan_ctrl_i.shift_en) 1 -1" (1 
 ANNOTATION: "VC_COV_UNR"
 Condition 6 "1954631650" "(scan_ctrl_i.select && scan_ctrl_i.update_en) 1 -1" (1 "01")
 CHECKSUM: "1500014860 1643469273"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.gen_extra_staps.gen_extra_stap[0].u_stap_extra.u_sib_mux_pre.u_scan_reg
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.gen_extra_staps.gen_extra_stap[0].u_stap_extra.u_sib_mux_pre.u_scan_reg
 ANNOTATION: "VC_COV_UNR"
 Condition 4 "3551495771" "(scan_ctrl_i.select && scan_ctrl_i.capture_en) 1 -1" (1 "01")
 ANNOTATION: "VC_COV_UNR"
@@ -1402,7 +1402,7 @@ Condition 5 "4176682219" "(scan_ctrl_i.select && scan_ctrl_i.shift_en) 1 -1" (1 
 ANNOTATION: "VC_COV_UNR"
 Condition 6 "1954631650" "(scan_ctrl_i.select && scan_ctrl_i.update_en) 1 -1" (1 "01")
 CHECKSUM: "3607478386 474035900"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap
 ANNOTATION: "VC_COV_UNR"
 Condition 20 "632465468" "(stap_select && (dr_scan_ctrl.select | ir_scan_ctrl.select)) 1 -1" (2 "10")
 ANNOTATION: "VC_COV_UNR"
@@ -54580,7 +54580,7 @@ Toggle 0to1 gen_slv_port_demux[0].decerr_resp.b.id "logic gen_slv_port_demux[0].
 ANNOTATION: "VC_COV_UNR"
 Toggle 1to0 gen_slv_port_demux[0].decerr_resp.b.id "logic gen_slv_port_demux[0].decerr_resp.b.id"
 CHECKSUM: "2223618541 350726135"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi
 ANNOTATION: "VC_COV_UNR"
 Toggle 0to1 axi_req_o.ar.user [0] "logic axi_req_o.ar.user[11:0]"
 ANNOTATION: "VC_COV_UNR"
@@ -57318,7 +57318,7 @@ Toggle 0to1 gen_axi.cut_req.aw.id [1] "logic gen_axi.cut_req.aw.id[1:0]"
 ANNOTATION: "VC_COV_UNR"
 Toggle 1to0 gen_axi.cut_req.aw.id [1] "logic gen_axi.cut_req.aw.id[1:0]"
 CHECKSUM: "2319321983 1501795485"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_err_slv
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_err_slv
 ANNOTATION: "VC_COV_UNR"
 Toggle 0to1 slv_req_i.ar.user [0] "logic slv_req_i.ar.user[11:0]"
 ANNOTATION: "VC_COV_UNR"
@@ -59008,7 +59008,7 @@ Toggle 1to0 r_current_beat [5] "logic r_current_beat[7:0]"
 ANNOTATION: "VC_COV_UNR"
 Toggle 1to0 r_current_beat [6] "logic r_current_beat[7:0]"
 CHECKSUM: "2257758500 2569352361"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_target_cut
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_target_cut
 ANNOTATION: "VC_COV_UNR"
 Toggle 0to1 slv_req_i.ar.user [0] "logic slv_req_i.ar.user[11:0]"
 ANNOTATION: "VC_COV_UNR"
@@ -59790,7 +59790,7 @@ Toggle 0to1 mst_req_o.aw.id [1] "logic mst_req_o.aw.id[1:0]"
 ANNOTATION: "VC_COV_UNR"
 Toggle 1to0 mst_req_o.aw.id [1] "logic mst_req_o.aw.id[1:0]"
 CHECKSUM: "1099449187 3912847222"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.g_axi.u_axi_from_mem.i_axi_lite_from_mem
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.g_axi.u_axi_from_mem.i_axi_lite_from_mem
 ANNOTATION: "VC_COV_UNR"
 Toggle 0to1 axi_req_o.ar.prot [0] "logic axi_req_o.ar.prot[2:0]"
 ANNOTATION: "VC_COV_UNR"
@@ -59824,7 +59824,7 @@ Toggle 0to1 w_sent_d "logic w_sent_d"
 ANNOTATION: "VC_COV_UNR"
 Toggle 1to0 w_sent_d "logic w_sent_d"
 CHECKSUM: "3378501250 269203385"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_demux_simple
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_demux_simple
 ANNOTATION: "VC_COV_UNR"
 Toggle 0to1 slv_req_i.ar.user [0] "logic slv_req_i.ar.user[11:0]"
 ANNOTATION: "VC_COV_UNR"
@@ -61410,25 +61410,25 @@ Toggle 0to1 genblk1.w_open [1] "logic genblk1.w_open[1:0]"
 ANNOTATION: "VC_COV_UNR"
 Toggle 1to0 genblk1.w_open [1] "logic genblk1.w_open[1:0]"
 CHECKSUM: "2067303634 605823615"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_demux_simple.genblk1.gen_aw_id_counter.i_aw_id_counter.gen_counters[1].i_in_flight_cnt
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_demux_simple.genblk1.gen_aw_id_counter.i_aw_id_counter.gen_counters[1].i_in_flight_cnt
 ANNOTATION: "VC_COV_UNR"
 Toggle 0to1 delta_i [1] "logic delta_i[1:0]"
 ANNOTATION: "VC_COV_UNR"
 Toggle 1to0 delta_i [1] "logic delta_i[1:0]"
 CHECKSUM: "2067303634 605823615"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_demux_simple.genblk1.gen_ar_id_counter.i_ar_id_counter.gen_counters[1].i_in_flight_cnt
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_demux_simple.genblk1.gen_ar_id_counter.i_ar_id_counter.gen_counters[1].i_in_flight_cnt
 ANNOTATION: "VC_COV_UNR"
 Toggle 0to1 delta_i [1] "logic delta_i[1:0]"
 ANNOTATION: "VC_COV_UNR"
 Toggle 1to0 delta_i [1] "logic delta_i[1:0]"
 CHECKSUM: "2067303634 605823615"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_demux_simple.genblk1.gen_ar_id_counter.i_ar_id_counter.gen_counters[0].i_in_flight_cnt
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_demux_simple.genblk1.gen_ar_id_counter.i_ar_id_counter.gen_counters[0].i_in_flight_cnt
 ANNOTATION: "VC_COV_UNR"
 Toggle 0to1 delta_i [1] "logic delta_i[1:0]"
 ANNOTATION: "VC_COV_UNR"
 Toggle 1to0 delta_i [1] "logic delta_i[1:0]"
 CHECKSUM: "2067303634 605823615"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_demux_simple.genblk1.gen_aw_id_counter.i_aw_id_counter.gen_counters[0].i_in_flight_cnt
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_demux_simple.genblk1.gen_aw_id_counter.i_aw_id_counter.gen_counters[0].i_in_flight_cnt
 ANNOTATION: "VC_COV_UNR"
 Toggle 0to1 delta_i [1] "logic delta_i[1:0]"
 ANNOTATION: "VC_COV_UNR"
@@ -61458,7 +61458,7 @@ Toggle 0to1 counter_d [2] "logic counter_d[2:0]"
 ANNOTATION: "VC_COV_UNR"
 Toggle 1to0 counter_d [2] "logic counter_d[2:0]"
 CHECKSUM: "2067303634 605823615"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_demux_simple.genblk1.i_counter_open_w.i_counter
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_demux_simple.genblk1.i_counter_open_w.i_counter
 ANNOTATION: "VC_COV_UNR"
 Toggle 0to1 overflow_o "logic overflow_o"
 ANNOTATION: "VC_COV_UNR"
@@ -61484,7 +61484,7 @@ Toggle 1to0 counter_d [1] "logic counter_d[2:0]"
 ANNOTATION: "VC_COV_UNR"
 Toggle 1to0 counter_d [2] "logic counter_d[2:0]"
 CHECKSUM: "2067303634 3505892315"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_err_slv.i_r_counter.i_counter
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_err_slv.i_r_counter.i_counter
 ANNOTATION: "VC_COV_UNR"
 Toggle 0to1 d_i [0] "logic d_i[7:0]"
 ANNOTATION: "VC_COV_UNR"
@@ -61590,7 +61590,7 @@ Toggle 1to0 counter_q [6] "logic counter_q[8:0]"
 ANNOTATION: "VC_COV_UNR"
 Toggle 1to0 counter_q [8] "logic counter_q[8:0]"
 CHECKSUM: "920778460 3458432184"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_demux_simple.genblk1.gen_ar_id_counter.i_ar_id_counter
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_demux_simple.genblk1.gen_ar_id_counter.i_ar_id_counter
 ANNOTATION: "VC_COV_UNR"
 Toggle 0to1 lookup_axi_id_i [0] "logic lookup_axi_id_i[0:0]"
 ANNOTATION: "VC_COV_UNR"
@@ -61618,7 +61618,7 @@ Toggle 0to1 gen_counters[1].cnt_delta [1] "logic gen_counters[1].cnt_delta[1:0]"
 ANNOTATION: "VC_COV_UNR"
 Toggle 1to0 gen_counters[1].cnt_delta [1] "logic gen_counters[1].cnt_delta[1:0]"
 CHECKSUM: "920778460 3458432184"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_demux_simple.genblk1.gen_aw_id_counter.i_aw_id_counter
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_demux_simple.genblk1.gen_aw_id_counter.i_aw_id_counter
 ANNOTATION: "VC_COV_UNR"
 Toggle 0to1 lookup_axi_id_i [0] "logic lookup_axi_id_i[0:0]"
 ANNOTATION: "VC_COV_UNR"
@@ -61654,7 +61654,7 @@ Toggle 0to1 gen_counters[0].in_flight [1] "logic gen_counters[0].in_flight[1:0]"
 ANNOTATION: "VC_COV_UNR"
 Toggle 1to0 gen_counters[0].in_flight [1] "logic gen_counters[0].in_flight[1:0]"
 CHECKSUM: "439235353 1257727916"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux
 ANNOTATION: "VC_COV_UNR"
 Toggle 0to1 slv_req_i.ar.user [0] "logic slv_req_i.ar.user[11:0]"
 ANNOTATION: "VC_COV_UNR"
@@ -63624,29 +63624,29 @@ Toggle 0to1 slv_req_cut.aw.id [1] "logic slv_req_cut.aw.id[1:0]"
 ANNOTATION: "VC_COV_UNR"
 Toggle 1to0 slv_req_cut.aw.id [1] "logic slv_req_cut.aw.id[1:0]"
 CHECKSUM: "2067303634 3362614254"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_demux_simple.genblk1.gen_ar_id_counter.i_ar_id_counter.gen_counters[1].i_in_flight_cnt
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_demux_simple.genblk1.gen_ar_id_counter.i_ar_id_counter.gen_counters[1].i_in_flight_cnt
 ANNOTATION: "VC_COV_UNR"
 Block 8 "3906489475" "counter_d = 3'((counter_q + delta_i));"
 CHECKSUM: "2067303634 3362614254"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_demux_simple.genblk1.gen_aw_id_counter.i_aw_id_counter.gen_counters[1].i_in_flight_cnt
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_demux_simple.genblk1.gen_aw_id_counter.i_aw_id_counter.gen_counters[1].i_in_flight_cnt
 ANNOTATION: "VC_COV_UNR"
 Block 8 "3906489475" "counter_d = 3'((counter_q + delta_i));"
 CHECKSUM: "920778460 2120125984"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_demux_simple.genblk1.gen_aw_id_counter.i_aw_id_counter
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_demux_simple.genblk1.gen_aw_id_counter.i_aw_id_counter
 ANNOTATION: "vcs_gen_start:i=1:vcs_gen_end:VC_COV_UNR"
 Block 18 "197606003" "gen_counters[1].cnt_en = 1'b1;"
 CHECKSUM: "920778460 2120125984"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_demux_simple.genblk1.gen_ar_id_counter.i_ar_id_counter
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_demux_simple.genblk1.gen_ar_id_counter.i_ar_id_counter
 ANNOTATION: "vcs_gen_start:i=1:vcs_gen_end:VC_COV_UNR"
 Block 18 "197606003" "gen_counters[1].cnt_en = 1'b1;"
 CHECKSUM: "1554000969 591658620"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_err_slv.i_w_fifo
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_err_slv.i_w_fifo
 ANNOTATION: "VC_COV_UNR"
 Block 7 "2119285330" "write_pointer_n = (write_pointer_q + 1);"
 ANNOTATION: "VC_COV_UNR"
 Block 13 "31198963" "read_pointer_n = (read_pointer_q + 1);"
 CHECKSUM: "1554000969 591658620"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.g_axi.u_axi_from_mem.i_axi_lite_from_mem.i_fifo_rsp_mux
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.g_axi.u_axi_from_mem.i_axi_lite_from_mem.i_fifo_rsp_mux
 ANNOTATION: "VC_COV_UNR"
 Block 7 "2119285330" "write_pointer_n = (write_pointer_q + 1);"
 ANNOTATION: "VC_COV_UNR"
@@ -63654,7 +63654,7 @@ Block 13 "31198963" "read_pointer_n = (read_pointer_q + 1);"
 ANNOTATION: "VC_COV_UNR"
 Block 17 "45301810" "status_cnt_n = status_cnt_q;"
 CHECKSUM: "1554000969 591658620"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_err_slv.i_r_fifo
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_err_slv.i_r_fifo
 ANNOTATION: "VC_COV_UNR"
 Block 7 "2119285330" "write_pointer_n = (write_pointer_q + 1);"
 ANNOTATION: "VC_COV_UNR"
@@ -63662,11 +63662,11 @@ Block 13 "31198963" "read_pointer_n = (read_pointer_q + 1);"
 ANNOTATION: "VC_COV_UNR"
 Block 17 "45301810" "status_cnt_n = status_cnt_q;"
 CHECKSUM: "1554000969 2624672833"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_err_slv.i_b_fifo
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_err_slv.i_b_fifo
 ANNOTATION: "VC_COV_UNR"
 Block 17 "45301810" "status_cnt_n = status_cnt_q;"
 CHECKSUM: "3808474005 1418816839"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_resp.i_cc_cdc_2phase_clearable.i_src.i_cdc_reset_ctrlr_half
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_resp.i_cc_cdc_2phase_clearable.i_src.i_cdc_reset_ctrlr_half
 ANNOTATION: "VC_COV_UNR"
 Block 6 "2264545159" "initiator_state_d = CLEAR;"
 ANNOTATION: "VC_COV_UNR"
@@ -63680,7 +63680,7 @@ Block 25 "92639233" "initiator_isolate_out = 1'b1;"
 ANNOTATION: "VC_COV_UNR"
 Block 26 "3803788988" "initiator_state_d = POST_CLEAR;"
 CHECKSUM: "3808474005 1418816839"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_req.i_cc_cdc_2phase_clearable.i_dst.i_cdc_reset_ctrlr_half
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_req.i_cc_cdc_2phase_clearable.i_dst.i_cdc_reset_ctrlr_half
 ANNOTATION: "VC_COV_UNR"
 Block 6 "2264545159" "initiator_state_d = CLEAR;"
 ANNOTATION: "VC_COV_UNR"
@@ -63694,7 +63694,7 @@ Block 25 "92639233" "initiator_isolate_out = 1'b1;"
 ANNOTATION: "VC_COV_UNR"
 Block 26 "3803788988" "initiator_state_d = POST_CLEAR;"
 CHECKSUM: "3808474005 972448348"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_resp.i_cc_cdc_2phase_clearable.i_src.i_cdc_reset_ctrlr_half
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_resp.i_cc_cdc_2phase_clearable.i_src.i_cdc_reset_ctrlr_half
 Fsm initiator_state_q "972448348"
 ANNOTATION: "VC_COV_UNR"
 State WAIT_CLEAR_ACK "6"
@@ -63709,7 +63709,7 @@ Transition WAIT_CLEAR_ACK->ISOLATE "6->1"
 ANNOTATION: "VC_COV_UNR"
 Transition WAIT_ISOLATE_ACK->ISOLATE "3->1"
 CHECKSUM: "3808474005 972448348"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_req.i_cc_cdc_2phase_clearable.i_dst.i_cdc_reset_ctrlr_half
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_req.i_cc_cdc_2phase_clearable.i_dst.i_cdc_reset_ctrlr_half
 Fsm initiator_state_q "972448348"
 ANNOTATION: "VC_COV_UNR"
 State WAIT_CLEAR_ACK "6"
@@ -63724,7 +63724,7 @@ Transition WAIT_CLEAR_ACK->ISOLATE "6->1"
 ANNOTATION: "VC_COV_UNR"
 Transition WAIT_ISOLATE_ACK->ISOLATE "3->1"
 CHECKSUM: "1120457320 439817582"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.g_axi.u_axi_from_mem
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.g_axi.u_axi_from_mem
 ANNOTATION: "VC_COV_UNR"
 Toggle 0to1 axi_req_o.ar.user [0] "logic axi_req_o.ar.user[11:0]"
 ANNOTATION: "VC_COV_UNR"
@@ -64170,7 +64170,7 @@ Toggle 0to1 axi_lite_req.aw.prot [2] "logic axi_lite_req.aw.prot[2:0]"
 ANNOTATION: "VC_COV_UNR"
 Toggle 1to0 axi_lite_req.aw.prot [2] "logic axi_lite_req.aw.prot[2:0]"
 CHECKSUM: "1882028386 733560508"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.u_dm_csrs
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.u_dm_csrs
 ANNOTATION: "VC_COV_UNR"
 Toggle 0to1 hartinfo_i[0].dataaddr [0] "logic hartinfo_i[0].dataaddr[11:0]"
 ANNOTATION: "VC_COV_UNR"
@@ -66876,7 +66876,7 @@ Toggle 0to1 resp_queue_full "logic resp_queue_full"
 ANNOTATION: "VC_COV_UNR"
 Toggle 1to0 resp_queue_full "logic resp_queue_full"
 CHECKSUM: "1554000969 3449518960"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_err_slv.i_b_fifo
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_err_slv.i_b_fifo
 ANNOTATION: "VC_COV_UNR"
 Toggle 0to1 data_i [0] "logic data_i[1:0]"
 ANNOTATION: "VC_COV_UNR"
@@ -66910,7 +66910,7 @@ Toggle mem_q [1][0] "logic [1:0][1:0]mem_q"
 ANNOTATION: "VC_COV_UNR"
 Toggle mem_q [1][1] "logic [1:0][1:0]mem_q"
 CHECKSUM: "1554000969 3132735220"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_err_slv.i_w_fifo
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_err_slv.i_w_fifo
 ANNOTATION: "VC_COV_UNR"
 Toggle 0to1 data_i [0] "logic data_i[1:0]"
 ANNOTATION: "VC_COV_UNR"
@@ -66952,7 +66952,7 @@ Toggle mem_q [0][0] "logic [0:0][1:0]mem_q"
 ANNOTATION: "VC_COV_UNR"
 Toggle mem_q [0][1] "logic [0:0][1:0]mem_q"
 CHECKSUM: "1554000969 583887245"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_err_slv.i_r_fifo
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_err_slv.i_r_fifo
 ANNOTATION: "VC_COV_UNR"
 Toggle 0to1 data_i.len [0] "logic data_i.len[7:0]"
 ANNOTATION: "VC_COV_UNR"
@@ -67130,7 +67130,7 @@ Toggle 0to1 mem_q[0].id [1] "logic mem_q[0].id[1:0]"
 ANNOTATION: "VC_COV_UNR"
 Toggle 1to0 mem_q[0].id [1] "logic mem_q[0].id[1:0]"
 CHECKSUM: "1554000969 341928890"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.g_axi.u_axi_from_mem.i_axi_lite_from_mem.i_fifo_rsp_mux
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.g_axi.u_axi_from_mem.i_axi_lite_from_mem.i_fifo_rsp_mux
 ANNOTATION: "VC_COV_UNR"
 Toggle 0to1 read_pointer_n [0] "logic read_pointer_n[0:0]"
 ANNOTATION: "VC_COV_UNR"
@@ -67148,13 +67148,13 @@ Toggle 0to1 write_pointer_q [0] "logic write_pointer_q[0:0]"
 ANNOTATION: "VC_COV_UNR"
 Toggle 1to0 write_pointer_q [0] "logic write_pointer_q[0:0]"
 CHECKSUM: "920778460 93150915"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_demux_simple.genblk1.gen_ar_id_counter.i_ar_id_counter
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_demux_simple.genblk1.gen_ar_id_counter.i_ar_id_counter
 ANNOTATION: "vcs_gen_start:i=0:vcs_gen_end:VC_COV_UNR"
 Condition 4 "1383761534" "(gen_counters[0].overflow | (gen_counters[0].in_flight >= cnt_t'(MaxTrans))) 1 -1" (3 "10")
 ANNOTATION: "vcs_gen_start:i=1:vcs_gen_end:VC_COV_UNR"
 Condition 5 "1399763183" "(gen_counters[1].overflow | (gen_counters[1].in_flight >= cnt_t'(MaxTrans))) 1 -1" (2 "01")
 CHECKSUM: "3808474005 1883099037"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_req.i_cc_cdc_2phase_clearable.i_src.i_cdc_reset_ctrlr_half
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_req.i_cc_cdc_2phase_clearable.i_src.i_cdc_reset_ctrlr_half
 ANNOTATION: "VC_COV_UNR"
 Branch 0 "2699411035" "initiator_state_q" (7) "initiator_state_q WAIT_ISOLATE_ACK ,-,-,-,-,0,-,-,-,-,-,-,-,-"
 ANNOTATION: "VC_COV_UNR"
@@ -67170,7 +67170,7 @@ Branch 0 "2699411035" "initiator_state_q" (10) "initiator_state_q CLEAR ,-,-,-,-
 ANNOTATION: "VC_COV_UNR"
 Branch 0 "2699411035" "initiator_state_q" (14) "initiator_state_q WAIT_CLEAR_ACK ,-,-,-,-,-,-,-,-,-,1,-,-,-"
 CHECKSUM: "3808474005 1883099037"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_req.i_cc_cdc_2phase_clearable.i_dst.i_cdc_reset_ctrlr_half
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_req.i_cc_cdc_2phase_clearable.i_dst.i_cdc_reset_ctrlr_half
 ANNOTATION: "VC_COV_UNR"
 Branch 0 "2699411035" "initiator_state_q" (2) "initiator_state_q ISOLATE ,-,1,-,-,-,-,-,-,-,-,-,-,-"
 ANNOTATION: "VC_COV_UNR"
@@ -67184,7 +67184,7 @@ Branch 0 "2699411035" "initiator_state_q" (14) "initiator_state_q WAIT_CLEAR_ACK
 ANNOTATION: "VC_COV_UNR"
 Branch 0 "2699411035" "initiator_state_q" (15) "initiator_state_q WAIT_CLEAR_ACK ,-,-,-,-,-,-,-,-,-,0,-,-,-"
 CHECKSUM: "3808474005 1883099037"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_resp.i_cc_cdc_2phase_clearable.i_src.i_cdc_reset_ctrlr_half
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_resp.i_cc_cdc_2phase_clearable.i_src.i_cdc_reset_ctrlr_half
 ANNOTATION: "VC_COV_UNR"
 Branch 0 "2699411035" "initiator_state_q" (2) "initiator_state_q ISOLATE ,-,1,-,-,-,-,-,-,-,-,-,-,-"
 ANNOTATION: "VC_COV_UNR"
@@ -67198,7 +67198,7 @@ Branch 0 "2699411035" "initiator_state_q" (14) "initiator_state_q WAIT_CLEAR_ACK
 ANNOTATION: "VC_COV_UNR"
 Branch 0 "2699411035" "initiator_state_q" (15) "initiator_state_q WAIT_CLEAR_ACK ,-,-,-,-,-,-,-,-,-,0,-,-,-"
 CHECKSUM: "3808474005 1883099037"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_resp.i_cc_cdc_2phase_clearable.i_dst.i_cdc_reset_ctrlr_half
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_resp.i_cc_cdc_2phase_clearable.i_dst.i_cdc_reset_ctrlr_half
 ANNOTATION: "VC_COV_UNR"
 Branch 0 "2699411035" "initiator_state_q" (7) "initiator_state_q WAIT_ISOLATE_ACK ,-,-,-,-,0,-,-,-,-,-,-,-,-"
 ANNOTATION: "VC_COV_UNR"
@@ -67214,7 +67214,7 @@ Branch 0 "2699411035" "initiator_state_q" (10) "initiator_state_q CLEAR ,-,-,-,-
 ANNOTATION: "VC_COV_UNR"
 Branch 0 "2699411035" "initiator_state_q" (14) "initiator_state_q WAIT_CLEAR_ACK ,-,-,-,-,-,-,-,-,-,1,-,-,-"
 CHECKSUM: "1882028386 2372730558"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.u_dm_csrs
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.u_dm_csrs
 ANNOTATION: "VC_COV_UNR"
 Branch 5 "3822405144" "((dmi_req_ready_o && dmi_req_valid_i) && (dtm_op == DTM_READ))" (3) "((dmi_req_ready_o && dmi_req_valid_i) && (dtm_op == DTM_READ)) 1,Data0 DataEnd ,0,-,0,-,-,-,-,-"
 ANNOTATION: "VC_COV_UNR"
@@ -67232,11 +67232,11 @@ Branch 6 "3190827736" "((dmi_req_ready_o && dmi_req_valid_i) && (dtm_op == DTM_W
 ANNOTATION: "VC_COV_UNR"
 Branch 6 "3190827736" "((dmi_req_ready_o && dmi_req_valid_i) && (dtm_op == DTM_WRITE))" (25) "((dmi_req_ready_o && dmi_req_valid_i) && (dtm_op == DTM_WRITE)) 1,ProgBuf0 ProgBufEnd ,-,-,-,-,-,-,-,-,-,-,-,-,-,0,-,0,-,-,-,-,-,-"
 CHECKSUM: "3935008079 2480264884"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.u_dm_sba
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.u_dm_sba
 ANNOTATION: "VC_COV_UNR"
 Branch 2 "2053208814" "state_q" (8) "state_q Read ,-,-,-,-,0,-,-,-,-,-,-,-,-"
 CHECKSUM: "439235353 1717786697"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux
 ANNOTATION: "VC_COV_UNR"
 Condition 1 "759823732" "(slv_aw_ready_chan & slv_aw_ready_sel) 1 -1" (1 "01")
 ANNOTATION: "VC_COV_UNR"
@@ -67254,7 +67254,7 @@ Condition 4 "3895307199" "(slv_ar_valid_chan & slv_ar_valid_sel) 1 -1" (1 "01")
 ANNOTATION: "VC_COV_UNR"
 Condition 4 "3895307199" "(slv_ar_valid_chan & slv_ar_valid_sel) 1 -1" (2 "10")
 CHECKSUM: "1882028386 1196213289"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.u_dm_csrs
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.u_dm_csrs
 ANNOTATION: "VC_COV_UNR"
 Condition 1 "944653461" "(dmcontrol_write_resumereq && ((!dmcontrol_write_haltreq)) && dmcontrol_write_hart_valid && SelectableHarts[dmcontrol_write_hart]) 1 -1" (4 "1110")
 ANNOTATION: "VC_COV_UNR"
@@ -67292,15 +67292,15 @@ Condition 40 "2988540976" "(dmi_req_ready_o && dmi_req_valid_i && (dtm_op == DTM
 ANNOTATION: "VC_COV_UNR"
 Condition 45 "2503849736" "(dmi_resp_ready_i & ((~resp_queue_empty))) 1 -1" (1 "01")
 CHECKSUM: "2393566253 4118206563"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.u_rst_clk_sync.u_sync_reset.u_sync_rst_n_bypass.u_mux
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.u_rst_clk_sync.u_sync_reset.u_sync_rst_n_bypass.u_mux
 ANNOTATION: "VC_COV_UNR"
 Condition 1 "3202969680" "((a0_i & a1_i) | (b0_i & b1_i) | (c0_i & c1_i)) 1 -1" (2 "001")
 CHECKSUM: "2393566253 4118206563"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.u_rst_tck_sync.u_sync_reset.u_sync_rst_n_bypass.u_mux
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.u_rst_tck_sync.u_sync_reset.u_sync_rst_n_bypass.u_mux
 ANNOTATION: "VC_COV_UNR"
 Condition 1 "3202969680" "((a0_i & a1_i) | (b0_i & b1_i) | (c0_i & c1_i)) 1 -1" (2 "001")
 CHECKSUM: "1142212628 3707239692"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_ar_spill_reg
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_ar_spill_reg
 ANNOTATION: "VC_COV_UNR"
 Toggle 0to1 data_i.user [0] "logic data_i.user[11:0]"
 ANNOTATION: "VC_COV_UNR"
@@ -67622,7 +67622,7 @@ Toggle 0to1 data_o.id [1] "logic data_o.id[1:0]"
 ANNOTATION: "VC_COV_UNR"
 Toggle 1to0 data_o.id [1] "logic data_o.id[1:0]"
 CHECKSUM: "1142212628 3707239692"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_target_cut.i_reg_ar
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_target_cut.i_reg_ar
 ANNOTATION: "VC_COV_UNR"
 Toggle 0to1 data_i.user [0] "logic data_i.user[11:0]"
 ANNOTATION: "VC_COV_UNR"
@@ -67940,7 +67940,7 @@ Toggle 0to1 data_o.id [1] "logic data_o.id[1:0]"
 ANNOTATION: "VC_COV_UNR"
 Toggle 1to0 data_o.id [1] "logic data_o.id[1:0]"
 CHECKSUM: "1142212628 863474896"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_aw_spill_reg
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_aw_spill_reg
 ANNOTATION: "VC_COV_UNR"
 Toggle 0to1 data_i.user [0] "logic data_i.user[11:0]"
 ANNOTATION: "VC_COV_UNR"
@@ -68310,7 +68310,7 @@ Toggle 0to1 data_o.id [1] "logic data_o.id[1:0]"
 ANNOTATION: "VC_COV_UNR"
 Toggle 1to0 data_o.id [1] "logic data_o.id[1:0]"
 CHECKSUM: "1142212628 863474896"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_target_cut.i_reg_aw
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_target_cut.i_reg_aw
 ANNOTATION: "VC_COV_UNR"
 Toggle 0to1 data_i.user [0] "logic data_i.user[11:0]"
 ANNOTATION: "VC_COV_UNR"
@@ -68676,7 +68676,7 @@ Toggle 0to1 data_o.id [1] "logic data_o.id[1:0]"
 ANNOTATION: "VC_COV_UNR"
 Toggle 1to0 data_o.id [1] "logic data_o.id[1:0]"
 CHECKSUM: "1142212628 1040497014"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_w_spill_reg
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_w_spill_reg
 ANNOTATION: "VC_COV_UNR"
 Toggle 0to1 data_i.user [0] "logic data_i.user[11:0]"
 ANNOTATION: "VC_COV_UNR"
@@ -68782,7 +68782,7 @@ Toggle 0to1 data_o.last "logic data_o.last"
 ANNOTATION: "VC_COV_UNR"
 Toggle 1to0 data_o.last "logic data_o.last"
 CHECKSUM: "1142212628 1040497014"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_target_cut.i_reg_w
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_target_cut.i_reg_w
 ANNOTATION: "VC_COV_UNR"
 Toggle 0to1 data_i.user [0] "logic data_i.user[11:0]"
 ANNOTATION: "VC_COV_UNR"
@@ -68884,7 +68884,7 @@ Toggle 0to1 data_o.user [11] "logic data_o.user[11:0]"
 ANNOTATION: "VC_COV_UNR"
 Toggle 1to0 data_o.user [11] "logic data_o.user[11:0]"
 CHECKSUM: "3407443006 178603382"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_demux_simple.genblk1.i_b_mux
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_demux_simple.genblk1.i_b_mux
 ANNOTATION: "VC_COV_UNR"
 Toggle 0to1 gen_arbiter.gen_int_rr.gen_fair_arb.upper_idx [0] "logic gen_arbiter.gen_int_rr.gen_fair_arb.upper_idx[0:0]"
 ANNOTATION: "VC_COV_UNR"
@@ -68894,7 +68894,7 @@ Toggle 0to1 gen_arbiter.gen_int_rr.gen_fair_arb.lower_empty "logic gen_arbiter.g
 ANNOTATION: "VC_COV_UNR"
 Toggle 1to0 gen_arbiter.gen_int_rr.gen_fair_arb.lower_empty "logic gen_arbiter.gen_int_rr.gen_fair_arb.lower_empty"
 CHECKSUM: "3407443006 178603382"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_demux_simple.genblk1.i_r_mux
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_demux_simple.genblk1.i_r_mux
 ANNOTATION: "VC_COV_UNR"
 Toggle 0to1 gen_arbiter.gen_int_rr.gen_fair_arb.upper_idx [0] "logic gen_arbiter.gen_int_rr.gen_fair_arb.upper_idx[0:0]"
 ANNOTATION: "VC_COV_UNR"
@@ -68904,7 +68904,7 @@ Toggle 0to1 gen_arbiter.gen_int_rr.gen_fair_arb.lower_empty "logic gen_arbiter.g
 ANNOTATION: "VC_COV_UNR"
 Toggle 1to0 gen_arbiter.gen_int_rr.gen_fair_arb.lower_empty "logic gen_arbiter.gen_int_rr.gen_fair_arb.lower_empty"
 CHECKSUM: "3808474005 1347896746"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_req.i_cc_cdc_2phase_clearable.i_src.i_cdc_reset_ctrlr_half
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_req.i_cc_cdc_2phase_clearable.i_src.i_cdc_reset_ctrlr_half
 ANNOTATION: "VC_COV_UNR"
 Condition 3 "3860344540" "(receiver_phase_req && receiver_phase_pending_q) 1 -1" (1 "01")
 ANNOTATION: "VC_COV_UNR"
@@ -68922,7 +68922,7 @@ Condition 4 "3915868073" "(receiver_phase_req && receiver_phase_pending_q && iso
 ANNOTATION: "VC_COV_UNR"
 Condition 5 "3117672186" "(receiver_phase_req && receiver_phase_pending_q && clear_ack_i) 1 -1" (1 "011")
 CHECKSUM: "3808474005 1347896746"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_req.i_cc_cdc_2phase_clearable.i_dst.i_cdc_reset_ctrlr_half
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_req.i_cc_cdc_2phase_clearable.i_dst.i_cdc_reset_ctrlr_half
 ANNOTATION: "VC_COV_UNR"
 Condition 1 "3212245207" "(initiator_phase_transition_ack && isolate_ack_i) 1 -1" (2 "10")
 ANNOTATION: "VC_COV_UNR"
@@ -68938,7 +68938,7 @@ Condition 5 "3117672186" "(receiver_phase_req && receiver_phase_pending_q && cle
 ANNOTATION: "VC_COV_UNR"
 Condition 6 "3006312777" "(receiver_phase_req && receiver_phase_pending_q) 1 -1" (1 "01")
 CHECKSUM: "3808474005 1347896746"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_resp.i_cc_cdc_2phase_clearable.i_src.i_cdc_reset_ctrlr_half
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_resp.i_cc_cdc_2phase_clearable.i_src.i_cdc_reset_ctrlr_half
 ANNOTATION: "VC_COV_UNR"
 Condition 1 "3212245207" "(initiator_phase_transition_ack && isolate_ack_i) 1 -1" (2 "10")
 ANNOTATION: "VC_COV_UNR"
@@ -68954,7 +68954,7 @@ Condition 5 "3117672186" "(receiver_phase_req && receiver_phase_pending_q && cle
 ANNOTATION: "VC_COV_UNR"
 Condition 6 "3006312777" "(receiver_phase_req && receiver_phase_pending_q) 1 -1" (1 "01")
 CHECKSUM: "3808474005 1347896746"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_resp.i_cc_cdc_2phase_clearable.i_dst.i_cdc_reset_ctrlr_half
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_resp.i_cc_cdc_2phase_clearable.i_dst.i_cdc_reset_ctrlr_half
 ANNOTATION: "VC_COV_UNR"
 Condition 3 "3860344540" "(receiver_phase_req && receiver_phase_pending_q) 1 -1" (1 "01")
 ANNOTATION: "VC_COV_UNR"
@@ -68972,7 +68972,7 @@ Condition 4 "3915868073" "(receiver_phase_req && receiver_phase_pending_q && iso
 ANNOTATION: "VC_COV_UNR"
 Condition 5 "3117672186" "(receiver_phase_req && receiver_phase_pending_q && clear_ack_i) 1 -1" (1 "011")
 CHECKSUM: "3935008079 3123322159"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.u_dm_sba
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.u_dm_sba
 ANNOTATION: "VC_COV_UNR"
 Toggle 0to1 sbaccess_mask [7] "logic sbaccess_mask[55:0]"
 ANNOTATION: "VC_COV_UNR"
@@ -69378,31 +69378,31 @@ Toggle 0to1 addr_incr [55] "logic addr_incr[55:0]"
 ANNOTATION: "VC_COV_UNR"
 Toggle 1to0 addr_incr [55] "logic addr_incr[55:0]"
 CHECKSUM: "2319321983 839981001"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_err_slv
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_err_slv
 ANNOTATION: "VC_COV_UNR"
 Branch 2 "2620844533" "r_busy_q" (1) "r_busy_q 1,1,0,-"
 ANNOTATION: "VC_COV_UNR"
 Branch 0 "2042187233" "((!w_fifo_empty) && (!b_fifo_full))" (1) "((!w_fifo_empty) && (!b_fifo_full)) 1,0"
 CHECKSUM: "2067303634 1848073302"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_demux_simple.genblk1.gen_aw_id_counter.i_aw_id_counter.gen_counters[1].i_in_flight_cnt
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_demux_simple.genblk1.gen_aw_id_counter.i_aw_id_counter.gen_counters[1].i_in_flight_cnt
 ANNOTATION: "VC_COV_UNR"
 Branch 0 "1780351735" "load_i" (2) "load_i 0,1,0"
 CHECKSUM: "2067303634 1848073302"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_demux_simple.genblk1.gen_ar_id_counter.i_ar_id_counter.gen_counters[1].i_in_flight_cnt
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_demux_simple.genblk1.gen_ar_id_counter.i_ar_id_counter.gen_counters[1].i_in_flight_cnt
 ANNOTATION: "VC_COV_UNR"
 Branch 0 "1780351735" "load_i" (2) "load_i 0,1,0"
 CHECKSUM: "1554000969 2202196727"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.u_dm_csrs.i_fifo.i_cc_fifo
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.u_dm_csrs.i_fifo.i_cc_fifo
 ANNOTATION: "VC_COV_UNR"
 Branch 3 "2210493212" "((FallThrough && (status_cnt_q == 2'b0)) && push_i)" (1) "((FallThrough && (status_cnt_q == 2'b0)) && push_i) 1,0"
 CHECKSUM: "1554000969 2202196727"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_err_slv.i_b_fifo
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_err_slv.i_b_fifo
 ANNOTATION: "VC_COV_UNR"
 Branch 2 "3174745807" "(((push_i && pop_i) && (~full_o)) && (~empty_o))" (0) "(((push_i && pop_i) && (~full_o)) && (~empty_o)) 1"
 ANNOTATION: "VC_COV_UNR"
 Branch 3 "2210493212" "((FallThrough && (status_cnt_q == 2'b0)) && push_i)" (1) "((FallThrough && (status_cnt_q == 2'b0)) && push_i) 1,0"
 CHECKSUM: "1554000969 2876521876"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.g_axi.u_axi_from_mem.i_axi_lite_from_mem.i_fifo_rsp_mux
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.g_axi.u_axi_from_mem.i_axi_lite_from_mem.i_fifo_rsp_mux
 ANNOTATION: "VC_COV_UNR"
 Branch 0 "2755705648" "(push_i && (~full_o))" (1) "(push_i && (~full_o)) 1,0"
 ANNOTATION: "VC_COV_UNR"
@@ -69412,13 +69412,13 @@ Branch 2 "3174745807" "(((push_i && pop_i) && (~full_o)) && (~empty_o))" (0) "((
 ANNOTATION: "VC_COV_UNR"
 Branch 3 "822907671" "((FallThrough && (status_cnt_q == 1'b0)) && push_i)" (1) "((FallThrough && (status_cnt_q == 1'b0)) && push_i) 1,0"
 CHECKSUM: "1554000969 2876521876"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_err_slv.i_w_fifo
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_err_slv.i_w_fifo
 ANNOTATION: "VC_COV_UNR"
 Branch 0 "2755705648" "(push_i && (~full_o))" (1) "(push_i && (~full_o)) 1,0"
 ANNOTATION: "VC_COV_UNR"
 Branch 1 "648026959" "(pop_i && (~empty_o))" (1) "(pop_i && (~empty_o)) 1,0"
 CHECKSUM: "1554000969 2876521876"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_err_slv.i_r_fifo
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_err_slv.i_r_fifo
 ANNOTATION: "VC_COV_UNR"
 Branch 0 "2755705648" "(push_i && (~full_o))" (1) "(push_i && (~full_o)) 1,0"
 ANNOTATION: "VC_COV_UNR"
@@ -69428,19 +69428,19 @@ Branch 2 "3174745807" "(((push_i && pop_i) && (~full_o)) && (~empty_o))" (0) "((
 ANNOTATION: "VC_COV_UNR"
 Branch 3 "822907671" "((FallThrough && (status_cnt_q == 1'b0)) && push_i)" (1) "((FallThrough && (status_cnt_q == 1'b0)) && push_i) 1,0"
 CHECKSUM: "920778460 2815861845"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_demux_simple.genblk1.gen_aw_id_counter.i_aw_id_counter
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_demux_simple.genblk1.gen_aw_id_counter.i_aw_id_counter
 ANNOTATION: "vcs_gen_start:i=1:vcs_gen_end:VC_COV_UNR"
 Branch 5 "2162352242" "{push_en[1], inject_en[1], pop_en[1]}" (2) "{push_en[1], inject_en[1], pop_en[1]} 3'b100 "
 ANNOTATION: "vcs_gen_start:i=1:vcs_gen_end:VC_COV_UNR"
 Branch 6 "4267890938" "(!rst_ni)" (1) "(!rst_ni) 0,1"
 CHECKSUM: "920778460 2815861845"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_demux_simple.genblk1.gen_ar_id_counter.i_ar_id_counter
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_demux_simple.genblk1.gen_ar_id_counter.i_ar_id_counter
 ANNOTATION: "vcs_gen_start:i=1:vcs_gen_end:VC_COV_UNR"
 Branch 5 "2162352242" "{push_en[1], inject_en[1], pop_en[1]}" (2) "{push_en[1], inject_en[1], pop_en[1]} 3'b100 "
 ANNOTATION: "vcs_gen_start:i=1:vcs_gen_end:VC_COV_UNR"
 Branch 6 "4267890938" "(!rst_ni)" (1) "(!rst_ni) 0,1"
 CHECKSUM: "1336120779 809972182"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.g_axi.u_axi_from_mem.i_axi_lite_to_axi
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.g_axi.u_axi_from_mem.i_axi_lite_to_axi
 ANNOTATION: "VC_COV_UNR"
 Toggle 0to1 slv_req_lite_i.ar.prot [0] "logic slv_req_lite_i.ar.prot[2:0]"
 ANNOTATION: "VC_COV_UNR"
@@ -69886,7 +69886,7 @@ Toggle 0to1 mst_req_o.aw.id [1] "logic mst_req_o.aw.id[1:0]"
 ANNOTATION: "VC_COV_UNR"
 Toggle 1to0 mst_req_o.aw.id [1] "logic mst_req_o.aw.id[1:0]"
 CHECKSUM: "2592736307 755487532"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_demux_simple.genblk1.i_b_mux.gen_arbiter.gen_int_rr.gen_fair_arb.i_lzc_upper
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_demux_simple.genblk1.i_b_mux.gen_arbiter.gen_int_rr.gen_fair_arb.i_lzc_upper
 ANNOTATION: "VC_COV_UNR"
 Toggle 0to1 cnt_o [0] "logic cnt_o[0:0]"
 ANNOTATION: "VC_COV_UNR"
@@ -69904,7 +69904,7 @@ Toggle gen_lzc.index_nodes [0][0] "logic [1:0][0:0]gen_lzc.index_nodes"
 ANNOTATION: "VC_COV_UNR"
 Toggle gen_lzc.index_nodes [1][0] "logic [1:0][0:0]gen_lzc.index_nodes"
 CHECKSUM: "2592736307 755487532"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_demux_simple.genblk1.i_b_mux.gen_arbiter.gen_int_rr.gen_fair_arb.i_lzc_lower
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_demux_simple.genblk1.i_b_mux.gen_arbiter.gen_int_rr.gen_fair_arb.i_lzc_lower
 ANNOTATION: "VC_COV_UNR"
 Toggle gen_lzc.index_lut [0][0] "logic [1:0][0:0]gen_lzc.index_lut"
 ANNOTATION: "VC_COV_UNR"
@@ -69916,7 +69916,7 @@ Toggle 1to0 gen_lzc.sel_nodes [1] "logic gen_lzc.sel_nodes[1:0]"
 ANNOTATION: "VC_COV_UNR"
 Toggle gen_lzc.index_nodes [1][0] "logic [1:0][0:0]gen_lzc.index_nodes"
 CHECKSUM: "2592736307 755487532"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_demux_simple.genblk1.i_r_mux.gen_arbiter.gen_int_rr.gen_fair_arb.i_lzc_upper
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_demux_simple.genblk1.i_r_mux.gen_arbiter.gen_int_rr.gen_fair_arb.i_lzc_upper
 ANNOTATION: "VC_COV_UNR"
 Toggle 0to1 cnt_o [0] "logic cnt_o[0:0]"
 ANNOTATION: "VC_COV_UNR"
@@ -69934,7 +69934,7 @@ Toggle gen_lzc.index_nodes [0][0] "logic [1:0][0:0]gen_lzc.index_nodes"
 ANNOTATION: "VC_COV_UNR"
 Toggle gen_lzc.index_nodes [1][0] "logic [1:0][0:0]gen_lzc.index_nodes"
 CHECKSUM: "2592736307 755487532"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_demux_simple.genblk1.i_r_mux.gen_arbiter.gen_int_rr.gen_fair_arb.i_lzc_lower
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_demux_simple.genblk1.i_r_mux.gen_arbiter.gen_int_rr.gen_fair_arb.i_lzc_lower
 ANNOTATION: "VC_COV_UNR"
 Toggle gen_lzc.index_lut [0][0] "logic [1:0][0:0]gen_lzc.index_lut"
 ANNOTATION: "VC_COV_UNR"
@@ -69946,7 +69946,7 @@ Toggle 1to0 gen_lzc.sel_nodes [1] "logic gen_lzc.sel_nodes[1:0]"
 ANNOTATION: "VC_COV_UNR"
 Toggle gen_lzc.index_nodes [1][0] "logic [1:0][0:0]gen_lzc.index_nodes"
 CHECKSUM: "232971007 1190461836"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi
 ANNOTATION: "VC_COV_UNR"
 Toggle 0to1 o_axi_req.ar.user [0] "logic o_axi_req.ar.user[11:0]"
 ANNOTATION: "VC_COV_UNR"
@@ -70768,7 +70768,7 @@ Toggle 0to1 dmi_req_ready "logic dmi_req_ready"
 ANNOTATION: "VC_COV_UNR"
 Toggle 1to0 dmi_req_ready "logic dmi_req_ready"
 CHECKSUM: "2319321983 1521198537"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_err_slv
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_err_slv
 ANNOTATION: "VC_COV_UNR"
 Condition 2 "2058021569" "(err_req.w_valid && err_req.w.last) 1 -1" (2 "10")
 ANNOTATION: "VC_COV_UNR"
@@ -70780,7 +70780,7 @@ Condition 2 "2058021569" "(err_req.w_valid && err_req.w.last) 1 -1" (1 "01")
 ANNOTATION: "VC_COV_UNR"
 Condition 5 "567201484" "(err_req.aw_valid & ((~w_fifo_full))) 1 -1" (2 "10")
 CHECKSUM: "3378501250 2888643789"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_demux_simple
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_demux_simple
 ANNOTATION: "VC_COV_UNR"
 Condition 13 "3605060057" "(slv_resp_o.r_valid & slv_req_i.r_ready & slv_resp_o.r.last) 1 -1" (1 "011")
 ANNOTATION: "VC_COV_UNR"
@@ -70794,7 +70794,7 @@ Condition 3 "954344603" "((genblk1.w_open == '0) || (genblk1.w_select == slv_aw_
 ANNOTATION: "VC_COV_UNR"
 Condition 6 "1867133722" "(((!genblk1.aw_select_occupied)) || (slv_aw_select_i == genblk1.lookup_aw_select)) 1 -1" (1 "00")
 CHECKSUM: "1554000969 1113470831"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.u_dm_csrs.i_fifo.i_cc_fifo
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.u_dm_csrs.i_fifo.i_cc_fifo
 ANNOTATION: "VC_COV_UNR"
 Condition 1 "3544627547" "(push_i && ((~full_o))) 1 -1" (2 "10")
 ANNOTATION: "VC_COV_UNR"
@@ -70810,7 +70810,7 @@ Condition 5 "4268026192" "(push_i && pop_i && ((~full_o)) && ((~empty_o))) 1 -1"
 ANNOTATION: "VC_COV_UNR"
 Condition 7 "2342881732" "(status_cnt_q == FifoDepth[(UsageWidth - 1):0]) 1 -1" (2 "1")
 CHECKSUM: "1554000969 1113470831"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_err_slv.i_b_fifo
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_err_slv.i_b_fifo
 ANNOTATION: "VC_COV_UNR"
 Condition 1 "3544627547" "(push_i && ((~full_o))) 1 -1" (2 "10")
 ANNOTATION: "VC_COV_UNR"
@@ -70820,7 +70820,7 @@ Condition 5 "4268026192" "(push_i && pop_i && ((~full_o)) && ((~empty_o))) 1 -1"
 ANNOTATION: "VC_COV_UNR"
 Condition 5 "4268026192" "(push_i && pop_i && ((~full_o)) && ((~empty_o))) 1 -1" (5 "1111")
 CHECKSUM: "1554000969 2299028823"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.g_axi.u_axi_from_mem.i_axi_lite_from_mem.i_fifo_rsp_mux
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.g_axi.u_axi_from_mem.i_axi_lite_from_mem.i_fifo_rsp_mux
 ANNOTATION: "VC_COV_UNR"
 Condition 2 "2732119959" "(write_pointer_q == (FifoDepth[0] - 1)) 1 -1" (1 "0")
 ANNOTATION: "VC_COV_UNR"
@@ -70836,7 +70836,7 @@ Condition 5 "4268026192" "(push_i && pop_i && ((~full_o)) && ((~empty_o))) 1 -1"
 ANNOTATION: "VC_COV_UNR"
 Condition 5 "4268026192" "(push_i && pop_i && ((~full_o)) && ((~empty_o))) 1 -1" (5 "1111")
 CHECKSUM: "1554000969 2299028823"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_err_slv.i_r_fifo
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_err_slv.i_r_fifo
 ANNOTATION: "VC_COV_UNR"
 Condition 1 "3544627547" "(push_i && ((~full_o))) 1 -1" (2 "10")
 ANNOTATION: "VC_COV_UNR"
@@ -70856,7 +70856,7 @@ Condition 3 "906770606" "(pop_i && ((~empty_o))) 1 -1" (2 "10")
 ANNOTATION: "VC_COV_UNR"
 Condition 5 "4268026192" "(push_i && pop_i && ((~full_o)) && ((~empty_o))) 1 -1" (4 "1110")
 CHECKSUM: "1554000969 1642620095"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_err_slv.i_w_fifo
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_err_slv.i_w_fifo
 ANNOTATION: "VC_COV_UNR"
 Condition 1 "3544627547" "(push_i && ((~full_o))) 1 -1" (2 "10")
 ANNOTATION: "VC_COV_UNR"
@@ -70872,7 +70872,7 @@ Condition 5 "4268026192" "(push_i && pop_i && ((~full_o)) && ((~empty_o))) 1 -1"
 ANNOTATION: "VC_COV_UNR"
 Condition 6 "1152284820" "(FallThrough && (status_cnt_q == 1'b0) && push_i) 1 -1" (1 "-01")
 CHECKSUM: "1504530725 4201349682"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_err_slv.i_r_counter
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_err_slv.i_r_counter
 ANNOTATION: "VC_COV_UNR"
 Toggle 0to1 d_i [0] "logic d_i[7:0]"
 ANNOTATION: "VC_COV_UNR"
@@ -70942,7 +70942,7 @@ Toggle 1to0 q_o [6] "logic q_o[7:0]"
 ANNOTATION: "VC_COV_UNR"
 Toggle 1to0 overflow_o "logic overflow_o"
 CHECKSUM: "1504530725 3376208848"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_demux_simple.genblk1.i_counter_open_w
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_demux_simple.genblk1.i_counter_open_w
 ANNOTATION: "VC_COV_UNR"
 Toggle 0to1 overflow_o "logic overflow_o"
 ANNOTATION: "VC_COV_UNR"
@@ -70952,7 +70952,7 @@ Toggle 1to0 q_o [1] "logic q_o[1:0]"
 ANNOTATION: "VC_COV_UNR"
 Toggle 1to0 overflow_o "logic overflow_o"
 CHECKSUM: "3613859551 2093905878"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_w_spill_reg.spill_register_flushable_i
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_w_spill_reg.spill_register_flushable_i
 ANNOTATION: "VC_COV_UNR"
 Toggle 0to1 data_i.user [0] "logic data_i.user[11:0]"
 ANNOTATION: "VC_COV_UNR"
@@ -71058,7 +71058,7 @@ Toggle 0to1 data_o.last "logic data_o.last"
 ANNOTATION: "VC_COV_UNR"
 Toggle 1to0 data_o.last "logic data_o.last"
 CHECKSUM: "3613859551 2712815393"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_target_cut.i_reg_w.spill_register_flushable_i
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_target_cut.i_reg_w.spill_register_flushable_i
 ANNOTATION: "VC_COV_UNR"
 Toggle 0to1 data_i.user [0] "logic data_i.user[11:0]"
 ANNOTATION: "VC_COV_UNR"
@@ -71256,7 +71256,7 @@ Toggle 0to1 gen_spill_reg.b_data_q.user [11] "logic gen_spill_reg.b_data_q.user[
 ANNOTATION: "VC_COV_UNR"
 Toggle 1to0 gen_spill_reg.b_data_q.user [11] "logic gen_spill_reg.b_data_q.user[11:0]"
 CHECKSUM: "3613859551 3068962318"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_aw_spill_reg.spill_register_flushable_i
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_aw_spill_reg.spill_register_flushable_i
 ANNOTATION: "VC_COV_UNR"
 Toggle 0to1 data_i.user [0] "logic data_i.user[11:0]"
 ANNOTATION: "VC_COV_UNR"
@@ -71994,7 +71994,7 @@ Toggle 0to1 gen_spill_reg.b_data_q.id [1] "logic gen_spill_reg.b_data_q.id[1:0]"
 ANNOTATION: "VC_COV_UNR"
 Toggle 1to0 gen_spill_reg.b_data_q.id [1] "logic gen_spill_reg.b_data_q.id[1:0]"
 CHECKSUM: "3613859551 3068962318"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_target_cut.i_reg_aw.spill_register_flushable_i
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_target_cut.i_reg_aw.spill_register_flushable_i
 ANNOTATION: "VC_COV_UNR"
 Toggle 0to1 data_i.user [0] "logic data_i.user[11:0]"
 ANNOTATION: "VC_COV_UNR"
@@ -72720,7 +72720,7 @@ Toggle 1to0 gen_spill_reg.b_data_q.id [1] "logic gen_spill_reg.b_data_q.id[1:0]"
 ANNOTATION: "VC_COV_UNR"
 Toggle 1to0 gen_spill_reg.b_data_q.size [2] "logic gen_spill_reg.b_data_q.size[2:0]"
 CHECKSUM: "3613859551 403543203"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_ar_spill_reg.spill_register_flushable_i
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_ar_spill_reg.spill_register_flushable_i
 ANNOTATION: "VC_COV_UNR"
 Toggle 0to1 data_i.user [0] "logic data_i.user[11:0]"
 ANNOTATION: "VC_COV_UNR"
@@ -73362,7 +73362,7 @@ Toggle 0to1 gen_spill_reg.b_data_q.id [1] "logic gen_spill_reg.b_data_q.id[1:0]"
 ANNOTATION: "VC_COV_UNR"
 Toggle 1to0 gen_spill_reg.b_data_q.id [1] "logic gen_spill_reg.b_data_q.id[1:0]"
 CHECKSUM: "3613859551 403543203"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_target_cut.i_reg_ar.spill_register_flushable_i
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_target_cut.i_reg_ar.spill_register_flushable_i
 ANNOTATION: "VC_COV_UNR"
 Toggle 0to1 data_i.user [0] "logic data_i.user[11:0]"
 ANNOTATION: "VC_COV_UNR"
@@ -73992,57 +73992,57 @@ Toggle 0to1 gen_spill_reg.b_data_q.id [1] "logic gen_spill_reg.b_data_q.id[1:0]"
 ANNOTATION: "VC_COV_UNR"
 Toggle 1to0 gen_spill_reg.b_data_q.id [1] "logic gen_spill_reg.b_data_q.id[1:0]"
 CHECKSUM: "2551958735 1614252707"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_req.i_cc_cdc_2phase_clearable.i_src.i_cdc_reset_ctrlr_half.i_state_transition_cdc_dst
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_req.i_cc_cdc_2phase_clearable.i_src.i_cdc_reset_ctrlr_half.i_state_transition_cdc_dst
 ANNOTATION: "VC_COV_UNR"
 Branch 1 "1017304395" "state_q" (0) "state_q IDLE ,1,1,-,-"
 CHECKSUM: "2551958735 1614252707"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_req.i_cc_cdc_2phase_clearable.i_dst.i_cdc_reset_ctrlr_half.i_state_transition_cdc_dst
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_req.i_cc_cdc_2phase_clearable.i_dst.i_cdc_reset_ctrlr_half.i_state_transition_cdc_dst
 ANNOTATION: "VC_COV_UNR"
 Branch 1 "1017304395" "state_q" (0) "state_q IDLE ,1,1,-,-"
 CHECKSUM: "2551958735 1614252707"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_resp.i_cc_cdc_2phase_clearable.i_src.i_cdc_reset_ctrlr_half.i_state_transition_cdc_dst
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_resp.i_cc_cdc_2phase_clearable.i_src.i_cdc_reset_ctrlr_half.i_state_transition_cdc_dst
 ANNOTATION: "VC_COV_UNR"
 Branch 1 "1017304395" "state_q" (0) "state_q IDLE ,1,1,-,-"
 CHECKSUM: "2551958735 1614252707"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_resp.i_cc_cdc_2phase_clearable.i_dst.i_cdc_reset_ctrlr_half.i_state_transition_cdc_dst
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_resp.i_cc_cdc_2phase_clearable.i_dst.i_cdc_reset_ctrlr_half.i_state_transition_cdc_dst
 ANNOTATION: "VC_COV_UNR"
 Branch 1 "1017304395" "state_q" (0) "state_q IDLE ,1,1,-,-"
 CHECKSUM: "2319321983 839981001"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_security_err_slv.u_axi_err_slv
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_security_err_slv.u_axi_err_slv
 ANNOTATION: "VC_COV_UNR"
 Branch 2 "2620844533" "r_busy_q" (1) "r_busy_q 1,1,0,-"
 ANNOTATION: "VC_COV_UNR"
 Branch 2 "2620844533" "r_busy_q" (2) "r_busy_q 1,0,-,-"
 CHECKSUM: "1554000969 2202196727"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dm_csrs.i_fifo.i_cc_fifo
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dm_csrs.i_fifo.i_cc_fifo
 ANNOTATION: "VC_COV_UNR"
 Branch 3 "2210493212" "((FallThrough && (status_cnt_q == 2'b0)) && push_i)" (1) "((FallThrough && (status_cnt_q == 2'b0)) && push_i) 1,0"
 CHECKSUM: "1554000969 2202196727"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_security_demux.gen_demux.i_w_fifo
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_security_demux.gen_demux.i_w_fifo
 ANNOTATION: "VC_COV_UNR"
 Branch 2 "3174745807" "(((push_i && pop_i) && (~full_o)) && (~empty_o))" (0) "(((push_i && pop_i) && (~full_o)) && (~empty_o)) 1"
 ANNOTATION: "VC_COV_UNR"
 Branch 3 "2210493212" "((FallThrough && (status_cnt_q == 2'b0)) && push_i)" (1) "((FallThrough && (status_cnt_q == 2'b0)) && push_i) 1,0"
 CHECKSUM: "1554000969 2202196727"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_security_demux.gen_demux.i_b_fifo
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_security_demux.gen_demux.i_b_fifo
 ANNOTATION: "VC_COV_UNR"
 Branch 2 "3174745807" "(((push_i && pop_i) && (~full_o)) && (~empty_o))" (0) "(((push_i && pop_i) && (~full_o)) && (~empty_o)) 1"
 ANNOTATION: "VC_COV_UNR"
 Branch 3 "2210493212" "((FallThrough && (status_cnt_q == 2'b0)) && push_i)" (1) "((FallThrough && (status_cnt_q == 2'b0)) && push_i) 1,0"
 CHECKSUM: "1554000969 2202196727"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_security_demux.gen_demux.i_r_fifo
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_security_demux.gen_demux.i_r_fifo
 ANNOTATION: "VC_COV_UNR"
 Branch 2 "3174745807" "(((push_i && pop_i) && (~full_o)) && (~empty_o))" (0) "(((push_i && pop_i) && (~full_o)) && (~empty_o)) 1"
 ANNOTATION: "VC_COV_UNR"
 Branch 3 "2210493212" "((FallThrough && (status_cnt_q == 2'b0)) && push_i)" (1) "((FallThrough && (status_cnt_q == 2'b0)) && push_i) 1,0"
 CHECKSUM: "1554000969 2202196727"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_security_err_slv.u_axi_err_slv.i_b_fifo
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_security_err_slv.u_axi_err_slv.i_b_fifo
 ANNOTATION: "VC_COV_UNR"
 Branch 2 "3174745807" "(((push_i && pop_i) && (~full_o)) && (~empty_o))" (0) "(((push_i && pop_i) && (~full_o)) && (~empty_o)) 1"
 ANNOTATION: "VC_COV_UNR"
 Branch 3 "2210493212" "((FallThrough && (status_cnt_q == 2'b0)) && push_i)" (1) "((FallThrough && (status_cnt_q == 2'b0)) && push_i) 1,0"
 CHECKSUM: "1554000969 2876521876"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.g_axi_lite.u_axi_lite_from_mem.i_fifo_rsp_mux
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.g_axi_lite.u_axi_lite_from_mem.i_fifo_rsp_mux
 ANNOTATION: "VC_COV_UNR"
 Branch 0 "2755705648" "(push_i && (~full_o))" (1) "(push_i && (~full_o)) 1,0"
 ANNOTATION: "VC_COV_UNR"
@@ -74052,7 +74052,7 @@ Branch 2 "3174745807" "(((push_i && pop_i) && (~full_o)) && (~empty_o))" (0) "((
 ANNOTATION: "VC_COV_UNR"
 Branch 3 "822907671" "((FallThrough && (status_cnt_q == 1'b0)) && push_i)" (1) "((FallThrough && (status_cnt_q == 1'b0)) && push_i) 1,0"
 CHECKSUM: "1554000969 2876521876"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_security_err_slv.u_axi_err_slv.i_w_fifo
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_security_err_slv.u_axi_err_slv.i_w_fifo
 ANNOTATION: "VC_COV_UNR"
 Branch 0 "2755705648" "(push_i && (~full_o))" (1) "(push_i && (~full_o)) 1,0"
 ANNOTATION: "VC_COV_UNR"
@@ -74062,7 +74062,7 @@ Branch 2 "3174745807" "(((push_i && pop_i) && (~full_o)) && (~empty_o))" (0) "((
 ANNOTATION: "VC_COV_UNR"
 Branch 3 "822907671" "((FallThrough && (status_cnt_q == 1'b0)) && push_i)" (0) "((FallThrough && (status_cnt_q == 1'b0)) && push_i) 1,1"
 CHECKSUM: "1554000969 2876521876"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_security_err_slv.u_axi_err_slv.i_r_fifo
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_security_err_slv.u_axi_err_slv.i_r_fifo
 ANNOTATION: "VC_COV_UNR"
 Branch 0 "2755705648" "(push_i && (~full_o))" (1) "(push_i && (~full_o)) 1,0"
 ANNOTATION: "VC_COV_UNR"
@@ -74072,7 +74072,7 @@ Branch 2 "3174745807" "(((push_i && pop_i) && (~full_o)) && (~empty_o))" (0) "((
 ANNOTATION: "VC_COV_UNR"
 Branch 3 "822907671" "((FallThrough && (status_cnt_q == 1'b0)) && push_i)" (1) "((FallThrough && (status_cnt_q == 1'b0)) && push_i) 1,0"
 CHECKSUM: "1304773357 1950199550"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge
 ANNOTATION: "VC_COV_UNR"
 Block 36 "268988779" "state_d = IDLE;"
 ANNOTATION: "VC_COV_UNR"
@@ -74086,15 +74086,15 @@ Block 48 "3372295096" "error_d = DMI_OP_FAILED;"
 ANNOTATION: "VC_COV_UNR"
 Block 59 "2483691471" "tdr_status = DMI_OP_FAILED;"
 CHECKSUM: "1554000969 2624672833"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_security_err_slv.u_axi_err_slv.i_b_fifo
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_security_err_slv.u_axi_err_slv.i_b_fifo
 ANNOTATION: "VC_COV_UNR"
 Block 17 "45301810" "status_cnt_n = status_cnt_q;"
 CHECKSUM: "1554000969 2624672833"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_security_demux.gen_demux.i_r_fifo
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_security_demux.gen_demux.i_r_fifo
 ANNOTATION: "VC_COV_UNR"
 Block 17 "45301810" "status_cnt_n = status_cnt_q;"
 CHECKSUM: "1554000969 591658620"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_security_err_slv.u_axi_err_slv.i_w_fifo
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_security_err_slv.u_axi_err_slv.i_w_fifo
 ANNOTATION: "VC_COV_UNR"
 Block 7 "2119285330" "write_pointer_n = (write_pointer_q + 1);"
 ANNOTATION: "VC_COV_UNR"
@@ -74104,15 +74104,15 @@ Block 17 "45301810" "status_cnt_n = status_cnt_q;"
 ANNOTATION: "VC_COV_UNR"
 Block 21 "2541132538" "status_cnt_n = status_cnt_q;"
 CHECKSUM: "1554000969 2624672833"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_security_demux.gen_demux.i_b_fifo
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_security_demux.gen_demux.i_b_fifo
 ANNOTATION: "VC_COV_UNR"
 Block 17 "45301810" "status_cnt_n = status_cnt_q;"
 CHECKSUM: "1554000969 2624672833"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_security_demux.gen_demux.i_w_fifo
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_security_demux.gen_demux.i_w_fifo
 ANNOTATION: "VC_COV_UNR"
 Block 17 "45301810" "status_cnt_n = status_cnt_q;"
 CHECKSUM: "1554000969 591658620"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_security_err_slv.u_axi_err_slv.i_r_fifo
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_security_err_slv.u_axi_err_slv.i_r_fifo
 ANNOTATION: "VC_COV_UNR"
 Block 7 "2119285330" "write_pointer_n = (write_pointer_q + 1);"
 ANNOTATION: "VC_COV_UNR"
@@ -74120,7 +74120,7 @@ Block 13 "31198963" "read_pointer_n = (read_pointer_q + 1);"
 ANNOTATION: "VC_COV_UNR"
 Block 17 "45301810" "status_cnt_n = status_cnt_q;"
 CHECKSUM: "1554000969 591658620"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.g_axi_lite.u_axi_lite_from_mem.i_fifo_rsp_mux
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.g_axi_lite.u_axi_lite_from_mem.i_fifo_rsp_mux
 ANNOTATION: "VC_COV_UNR"
 Block 7 "2119285330" "write_pointer_n = (write_pointer_q + 1);"
 ANNOTATION: "VC_COV_UNR"
@@ -74128,7 +74128,7 @@ Block 13 "31198963" "read_pointer_n = (read_pointer_q + 1);"
 ANNOTATION: "VC_COV_UNR"
 Block 17 "45301810" "status_cnt_n = status_cnt_q;"
 CHECKSUM: "3935008079 954099273"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dm_sba
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dm_sba
 ANNOTATION: "VC_COV_UNR"
 Toggle 0to1 sbaccess_mask [7] "logic sbaccess_mask[31:0]"
 ANNOTATION: "VC_COV_UNR"
@@ -74346,7 +74346,7 @@ Toggle 0to1 addr_incr [31] "logic addr_incr[31:0]"
 ANNOTATION: "VC_COV_UNR"
 Toggle 1to0 addr_incr [31] "logic addr_incr[31:0]"
 CHECKSUM: "1099449187 2525561151"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.g_axi_lite.u_axi_lite_from_mem
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.g_axi_lite.u_axi_lite_from_mem
 ANNOTATION: "VC_COV_UNR"
 Toggle 0to1 axi_req_o.ar.prot [0] "logic axi_req_o.ar.prot[2:0]"
 ANNOTATION: "VC_COV_UNR"
@@ -74384,7 +74384,7 @@ Toggle 0to1 w_sent_d "logic w_sent_d"
 ANNOTATION: "VC_COV_UNR"
 Toggle 1to0 w_sent_d "logic w_sent_d"
 CHECKSUM: "1504530725 4201349682"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_security_err_slv.u_axi_err_slv.i_r_counter
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_security_err_slv.u_axi_err_slv.i_r_counter
 ANNOTATION: "VC_COV_UNR"
 Toggle 0to1 d_i [0] "logic d_i[7:0]"
 ANNOTATION: "VC_COV_UNR"
@@ -74454,7 +74454,7 @@ Toggle 0to1 overflow_o "logic overflow_o"
 ANNOTATION: "VC_COV_UNR"
 Toggle 1to0 overflow_o "logic overflow_o"
 CHECKSUM: "2067303634 3505892315"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_security_err_slv.u_axi_err_slv.i_r_counter.i_counter
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_security_err_slv.u_axi_err_slv.i_r_counter.i_counter
 ANNOTATION: "VC_COV_UNR"
 Toggle 0to1 d_i [0] "logic d_i[7:0]"
 ANNOTATION: "VC_COV_UNR"
@@ -74560,7 +74560,7 @@ Toggle 0to1 counter_q [8] "logic counter_q[8:0]"
 ANNOTATION: "VC_COV_UNR"
 Toggle 1to0 counter_q [8] "logic counter_q[8:0]"
 CHECKSUM: "1554000969 4225640602"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_security_err_slv.u_axi_err_slv.i_r_fifo
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_security_err_slv.u_axi_err_slv.i_r_fifo
 ANNOTATION: "VC_COV_UNR"
 Toggle 0to1 data_i.len [0] "logic data_i.len[7:0]"
 ANNOTATION: "VC_COV_UNR"
@@ -74722,7 +74722,7 @@ Toggle 0to1 mem_q[0].id [0] "logic mem_q[0].id[0:0]"
 ANNOTATION: "VC_COV_UNR"
 Toggle 1to0 mem_q[0].id [0] "logic mem_q[0].id[0:0]"
 CHECKSUM: "1554000969 2581331393"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_security_demux.gen_demux.i_b_fifo
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_security_demux.gen_demux.i_b_fifo
 ANNOTATION: "VC_COV_UNR"
 Toggle 0to1 full_o "logic full_o"
 ANNOTATION: "VC_COV_UNR"
@@ -74740,7 +74740,7 @@ Toggle 0to1 status_cnt_q [1] "logic status_cnt_q[1:0]"
 ANNOTATION: "VC_COV_UNR"
 Toggle 1to0 status_cnt_q [1] "logic status_cnt_q[1:0]"
 CHECKSUM: "1554000969 2581331393"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_security_demux.gen_demux.i_r_fifo
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_security_demux.gen_demux.i_r_fifo
 ANNOTATION: "VC_COV_UNR"
 Toggle 0to1 full_o "logic full_o"
 ANNOTATION: "VC_COV_UNR"
@@ -74758,7 +74758,7 @@ Toggle 0to1 status_cnt_q [1] "logic status_cnt_q[1:0]"
 ANNOTATION: "VC_COV_UNR"
 Toggle 1to0 status_cnt_q [1] "logic status_cnt_q[1:0]"
 CHECKSUM: "1554000969 2581331393"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_security_demux.gen_demux.i_w_fifo
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_security_demux.gen_demux.i_w_fifo
 ANNOTATION: "VC_COV_UNR"
 Toggle 0to1 full_o "logic full_o"
 ANNOTATION: "VC_COV_UNR"
@@ -74776,7 +74776,7 @@ Toggle 0to1 status_cnt_q [1] "logic status_cnt_q[1:0]"
 ANNOTATION: "VC_COV_UNR"
 Toggle 1to0 status_cnt_q [1] "logic status_cnt_q[1:0]"
 CHECKSUM: "1554000969 341928890"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.g_axi_lite.u_axi_lite_from_mem.i_fifo_rsp_mux
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.g_axi_lite.u_axi_lite_from_mem.i_fifo_rsp_mux
 ANNOTATION: "VC_COV_UNR"
 Toggle 0to1 read_pointer_n [0] "logic read_pointer_n[0:0]"
 ANNOTATION: "VC_COV_UNR"
@@ -74794,7 +74794,7 @@ Toggle 0to1 write_pointer_q [0] "logic write_pointer_q[0:0]"
 ANNOTATION: "VC_COV_UNR"
 Toggle 1to0 write_pointer_q [0] "logic write_pointer_q[0:0]"
 CHECKSUM: "1554000969 2581331393"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_security_err_slv.u_axi_err_slv.i_b_fifo
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_security_err_slv.u_axi_err_slv.i_b_fifo
 ANNOTATION: "VC_COV_UNR"
 Toggle 0to1 full_o "logic full_o"
 ANNOTATION: "VC_COV_UNR"
@@ -74828,7 +74828,7 @@ Toggle mem_q [0][0] "logic [1:0][0:0]mem_q"
 ANNOTATION: "VC_COV_UNR"
 Toggle mem_q [1][0] "logic [1:0][0:0]mem_q"
 CHECKSUM: "1882028386 2334667940"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dm_csrs
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dm_csrs
 ANNOTATION: "VC_COV_UNR"
 Toggle 0to1 hartinfo_i[0].dataaddr [0] "logic hartinfo_i[0].dataaddr[11:0]"
 ANNOTATION: "VC_COV_UNR"
@@ -77546,7 +77546,7 @@ Toggle 0to1 resp_queue_full "logic resp_queue_full"
 ANNOTATION: "VC_COV_UNR"
 Toggle 1to0 resp_queue_full "logic resp_queue_full"
 CHECKSUM: "3808474005 1347896746"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_req.i_cc_cdc_2phase_clearable.i_src.i_cdc_reset_ctrlr_half
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_req.i_cc_cdc_2phase_clearable.i_src.i_cdc_reset_ctrlr_half
 ANNOTATION: "VC_COV_UNR"
 Condition 1 "3212245207" "(initiator_phase_transition_ack && isolate_ack_i) 1 -1" (2 "10")
 ANNOTATION: "VC_COV_UNR"
@@ -77564,7 +77564,7 @@ Condition 5 "3117672186" "(receiver_phase_req && receiver_phase_pending_q && cle
 ANNOTATION: "VC_COV_UNR"
 Condition 6 "3006312777" "(receiver_phase_req && receiver_phase_pending_q) 1 -1" (1 "01")
 CHECKSUM: "3808474005 1347896746"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_req.i_cc_cdc_2phase_clearable.i_dst.i_cdc_reset_ctrlr_half
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_req.i_cc_cdc_2phase_clearable.i_dst.i_cdc_reset_ctrlr_half
 ANNOTATION: "VC_COV_UNR"
 Condition 1 "3212245207" "(initiator_phase_transition_ack && isolate_ack_i) 1 -1" (2 "10")
 ANNOTATION: "VC_COV_UNR"
@@ -77580,7 +77580,7 @@ Condition 5 "3117672186" "(receiver_phase_req && receiver_phase_pending_q && cle
 ANNOTATION: "VC_COV_UNR"
 Condition 6 "3006312777" "(receiver_phase_req && receiver_phase_pending_q) 1 -1" (1 "01")
 CHECKSUM: "3808474005 1347896746"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_resp.i_cc_cdc_2phase_clearable.i_src.i_cdc_reset_ctrlr_half
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_resp.i_cc_cdc_2phase_clearable.i_src.i_cdc_reset_ctrlr_half
 ANNOTATION: "VC_COV_UNR"
 Condition 1 "3212245207" "(initiator_phase_transition_ack && isolate_ack_i) 1 -1" (2 "10")
 ANNOTATION: "VC_COV_UNR"
@@ -77596,7 +77596,7 @@ Condition 5 "3117672186" "(receiver_phase_req && receiver_phase_pending_q && cle
 ANNOTATION: "VC_COV_UNR"
 Condition 6 "3006312777" "(receiver_phase_req && receiver_phase_pending_q) 1 -1" (1 "01")
 CHECKSUM: "3808474005 1347896746"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_resp.i_cc_cdc_2phase_clearable.i_dst.i_cdc_reset_ctrlr_half
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_resp.i_cc_cdc_2phase_clearable.i_dst.i_cdc_reset_ctrlr_half
 ANNOTATION: "VC_COV_UNR"
 Condition 1 "3212245207" "(initiator_phase_transition_ack && isolate_ack_i) 1 -1" (2 "10")
 ANNOTATION: "VC_COV_UNR"
@@ -77614,11 +77614,11 @@ Condition 5 "3117672186" "(receiver_phase_req && receiver_phase_pending_q && cle
 ANNOTATION: "VC_COV_UNR"
 Condition 6 "3006312777" "(receiver_phase_req && receiver_phase_pending_q) 1 -1" (1 "01")
 CHECKSUM: "1099449187 1390117890"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.g_axi_lite.u_axi_lite_from_mem
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.g_axi_lite.u_axi_lite_from_mem
 ANNOTATION: "VC_COV_UNR"
 Condition 1 "3672804803" "(mem_req_i && ((!fifo_full))) 1 -1" (2 "10")
 CHECKSUM: "1882028386 1196213289"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dm_csrs
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dm_csrs
 ANNOTATION: "VC_COV_UNR"
 Condition 1 "944653461" "(dmcontrol_write_resumereq && ((!dmcontrol_write_haltreq)) && dmcontrol_write_hart_valid && SelectableHarts[dmcontrol_write_hart]) 1 -1" (4 "1110")
 ANNOTATION: "VC_COV_UNR"
@@ -77656,15 +77656,15 @@ Condition 40 "2988540976" "(dmi_req_ready_o && dmi_req_valid_i && (dtm_op == DTM
 ANNOTATION: "VC_COV_UNR"
 Condition 45 "2503849736" "(dmi_resp_ready_i & ((~resp_queue_empty))) 1 -1" (1 "01")
 CHECKSUM: "2393566253 4118206563"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_rst_clk_sync.u_sync_reset.u_sync_rst_n_bypass.u_mux
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_rst_clk_sync.u_sync_reset.u_sync_rst_n_bypass.u_mux
 ANNOTATION: "VC_COV_UNR"
 Condition 1 "3202969680" "((a0_i & a1_i) | (b0_i & b1_i) | (c0_i & c1_i)) 1 -1" (2 "001")
 CHECKSUM: "2393566253 4118206563"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_rst_tck_sync.u_sync_reset.u_sync_rst_n_bypass.u_mux
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_rst_tck_sync.u_sync_reset.u_sync_rst_n_bypass.u_mux
 ANNOTATION: "VC_COV_UNR"
 Condition 1 "3202969680" "((a0_i & a1_i) | (b0_i & b1_i) | (c0_i & c1_i)) 1 -1" (2 "001")
 CHECKSUM: "2223618541 3897460212"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi
 ANNOTATION: "VC_COV_UNR"
 Toggle 0to1 axi_req_o.ar.prot [0] "logic axi_req_o.ar.prot[2:0]"
 ANNOTATION: "VC_COV_UNR"
@@ -77910,7 +77910,7 @@ Toggle 0to1 gen_axi_lite.demux_resp[1].b.resp [1] "logic gen_axi_lite.demux_resp
 ANNOTATION: "VC_COV_UNR"
 Toggle 1to0 gen_axi_lite.demux_resp[1].b.resp [1] "logic gen_axi_lite.demux_resp[1].b.resp[1:0]"
 CHECKSUM: "2319321983 865757187"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_security_err_slv.u_axi_err_slv
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_security_err_slv.u_axi_err_slv
 ANNOTATION: "VC_COV_UNR"
 Toggle 0to1 slv_req_i.ar.user "logic slv_req_i.ar.user"
 ANNOTATION: "VC_COV_UNR"
@@ -78908,7 +78908,7 @@ Toggle 0to1 r_current_beat [7] "logic r_current_beat[7:0]"
 ANNOTATION: "VC_COV_UNR"
 Toggle 1to0 r_current_beat [7] "logic r_current_beat[7:0]"
 CHECKSUM: "184167852 2569679982"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_security_err_slv
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_security_err_slv
 ANNOTATION: "VC_COV_UNR"
 Toggle 0to1 axil_req_i.ar.prot [0] "logic axil_req_i.ar.prot[2:0]"
 ANNOTATION: "VC_COV_UNR"
@@ -79518,17 +79518,17 @@ Toggle 0to1 axi_resp.b.id "logic axi_resp.b.id"
 ANNOTATION: "VC_COV_UNR"
 Toggle 1to0 axi_resp.b.id "logic axi_resp.b.id"
 CHECKSUM: "2551958735 3839436018"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_req.i_cc_cdc_2phase_clearable.i_src.i_cdc_reset_ctrlr_half.i_state_transition_cdc_dst
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_req.i_cc_cdc_2phase_clearable.i_src.i_cdc_reset_ctrlr_half.i_state_transition_cdc_dst
 Fsm state_q "3839436018"
 ANNOTATION: "VC_COV_UNR"
 Transition IDLE->WAIT_REQ_DEASSERT "0->2"
 CHECKSUM: "2551958735 3839436018"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_req.i_cc_cdc_2phase_clearable.i_dst.i_cdc_reset_ctrlr_half.i_state_transition_cdc_dst
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_req.i_cc_cdc_2phase_clearable.i_dst.i_cdc_reset_ctrlr_half.i_state_transition_cdc_dst
 Fsm state_q "3839436018"
 ANNOTATION: "VC_COV_UNR"
 Transition IDLE->WAIT_REQ_DEASSERT "0->2"
 CHECKSUM: "3808474005 972448348"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_resp.i_cc_cdc_2phase_clearable.i_dst.i_cdc_reset_ctrlr_half
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_resp.i_cc_cdc_2phase_clearable.i_dst.i_cdc_reset_ctrlr_half
 Fsm initiator_state_q "972448348"
 ANNOTATION: "VC_COV_UNR"
 State WAIT_CLEAR_ACK "6"
@@ -79539,7 +79539,7 @@ Transition CLEAR->POST_CLEAR "4->7"
 ANNOTATION: "VC_COV_UNR"
 Transition ISOLATE->CLEAR "1->4"
 CHECKSUM: "3808474005 972448348"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_req.i_cc_cdc_2phase_clearable.i_dst.i_cdc_reset_ctrlr_half
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_req.i_cc_cdc_2phase_clearable.i_dst.i_cdc_reset_ctrlr_half
 Fsm initiator_state_q "972448348"
 ANNOTATION: "VC_COV_UNR"
 State WAIT_CLEAR_ACK "6"
@@ -79550,7 +79550,7 @@ Transition CLEAR->POST_CLEAR "4->7"
 ANNOTATION: "VC_COV_UNR"
 Transition ISOLATE->CLEAR "1->4"
 CHECKSUM: "3808474005 972448348"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_resp.i_cc_cdc_2phase_clearable.i_src.i_cdc_reset_ctrlr_half
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_resp.i_cc_cdc_2phase_clearable.i_src.i_cdc_reset_ctrlr_half
 Fsm initiator_state_q "972448348"
 ANNOTATION: "VC_COV_UNR"
 State WAIT_CLEAR_ACK "6"
@@ -79561,7 +79561,7 @@ Transition CLEAR->POST_CLEAR "4->7"
 ANNOTATION: "VC_COV_UNR"
 Transition ISOLATE->CLEAR "1->4"
 CHECKSUM: "3808474005 972448348"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_req.i_cc_cdc_2phase_clearable.i_src.i_cdc_reset_ctrlr_half
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_req.i_cc_cdc_2phase_clearable.i_src.i_cdc_reset_ctrlr_half
 Fsm initiator_state_q "972448348"
 ANNOTATION: "VC_COV_UNR"
 State WAIT_CLEAR_ACK "6"
@@ -79572,17 +79572,17 @@ Transition CLEAR->POST_CLEAR "4->7"
 ANNOTATION: "VC_COV_UNR"
 Transition ISOLATE->CLEAR "1->4"
 CHECKSUM: "2551958735 3839436018"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_resp.i_cc_cdc_2phase_clearable.i_dst.i_cdc_reset_ctrlr_half.i_state_transition_cdc_dst
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_resp.i_cc_cdc_2phase_clearable.i_dst.i_cdc_reset_ctrlr_half.i_state_transition_cdc_dst
 Fsm state_q "3839436018"
 ANNOTATION: "VC_COV_UNR"
 Transition IDLE->WAIT_REQ_DEASSERT "0->2"
 CHECKSUM: "2551958735 3839436018"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_resp.i_cc_cdc_2phase_clearable.i_src.i_cdc_reset_ctrlr_half.i_state_transition_cdc_dst
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_resp.i_cc_cdc_2phase_clearable.i_src.i_cdc_reset_ctrlr_half.i_state_transition_cdc_dst
 Fsm state_q "3839436018"
 ANNOTATION: "VC_COV_UNR"
 Transition IDLE->WAIT_REQ_DEASSERT "0->2"
 CHECKSUM: "1554000969 4009310277"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_security_err_slv.u_axi_err_slv.i_w_fifo
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_security_err_slv.u_axi_err_slv.i_w_fifo
 ANNOTATION: "VC_COV_UNR"
 Toggle 0to1 data_i [0] "logic data_i[0:0]"
 ANNOTATION: "VC_COV_UNR"
@@ -79612,7 +79612,7 @@ Toggle mem_n "logic [0:0][0:0]mem_n"
 ANNOTATION: "VC_COV_UNR"
 Toggle mem_q "logic [0:0][0:0]mem_q"
 CHECKSUM: "232971007 1700146514"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi
 ANNOTATION: "VC_COV_UNR"
 Toggle 0to1 o_axi_req.ar.prot [0] "logic o_axi_req.ar.prot[2:0]"
 ANNOTATION: "VC_COV_UNR"
@@ -79646,7 +79646,7 @@ Toggle 0to1 dmi_req_ready "logic dmi_req_ready"
 ANNOTATION: "VC_COV_UNR"
 Toggle 1to0 dmi_req_ready "logic dmi_req_ready"
 CHECKSUM: "1336120779 652491955"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_security_err_slv.u_axi_lite_to_axi
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_security_err_slv.u_axi_lite_to_axi
 ANNOTATION: "VC_COV_UNR"
 Toggle 0to1 slv_req_lite_i.ar.prot [0] "logic slv_req_lite_i.ar.prot[2:0]"
 ANNOTATION: "VC_COV_UNR"
@@ -80256,23 +80256,23 @@ Toggle 0to1 mst_resp_i.b.id "logic mst_resp_i.b.id"
 ANNOTATION: "VC_COV_UNR"
 Toggle 1to0 mst_resp_i.b.id "logic mst_resp_i.b.id"
 CHECKSUM: "2551958735 2961713895"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_resp.i_cc_cdc_2phase_clearable.i_dst.i_cdc_reset_ctrlr_half.i_state_transition_cdc_dst
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_resp.i_cc_cdc_2phase_clearable.i_dst.i_cdc_reset_ctrlr_half.i_state_transition_cdc_dst
 ANNOTATION: "VC_COV_UNR"
 Block 8 "1917079536" "state_d = WAIT_REQ_DEASSERT;"
 CHECKSUM: "2551958735 2961713895"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_req.i_cc_cdc_2phase_clearable.i_src.i_cdc_reset_ctrlr_half.i_state_transition_cdc_dst
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_req.i_cc_cdc_2phase_clearable.i_src.i_cdc_reset_ctrlr_half.i_state_transition_cdc_dst
 ANNOTATION: "VC_COV_UNR"
 Block 8 "1917079536" "state_d = WAIT_REQ_DEASSERT;"
 CHECKSUM: "2551958735 2961713895"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_req.i_cc_cdc_2phase_clearable.i_dst.i_cdc_reset_ctrlr_half.i_state_transition_cdc_dst
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_req.i_cc_cdc_2phase_clearable.i_dst.i_cdc_reset_ctrlr_half.i_state_transition_cdc_dst
 ANNOTATION: "VC_COV_UNR"
 Block 8 "1917079536" "state_d = WAIT_REQ_DEASSERT;"
 CHECKSUM: "2551958735 2961713895"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_resp.i_cc_cdc_2phase_clearable.i_src.i_cdc_reset_ctrlr_half.i_state_transition_cdc_dst
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_resp.i_cc_cdc_2phase_clearable.i_src.i_cdc_reset_ctrlr_half.i_state_transition_cdc_dst
 ANNOTATION: "VC_COV_UNR"
 Block 8 "1917079536" "state_d = WAIT_REQ_DEASSERT;"
 CHECKSUM: "3808474005 1418816839"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_resp.i_cc_cdc_2phase_clearable.i_dst.i_cdc_reset_ctrlr_half
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_resp.i_cc_cdc_2phase_clearable.i_dst.i_cdc_reset_ctrlr_half
 ANNOTATION: "VC_COV_UNR"
 Block 6 "2264545159" "initiator_state_d = CLEAR;"
 ANNOTATION: "VC_COV_UNR"
@@ -80288,7 +80288,7 @@ Block 25 "92639233" "initiator_isolate_out = 1'b1;"
 ANNOTATION: "VC_COV_UNR"
 Block 26 "3803788988" "initiator_state_d = POST_CLEAR;"
 CHECKSUM: "3808474005 1418816839"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_resp.i_cc_cdc_2phase_clearable.i_src.i_cdc_reset_ctrlr_half
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_resp.i_cc_cdc_2phase_clearable.i_src.i_cdc_reset_ctrlr_half
 ANNOTATION: "VC_COV_UNR"
 Block 6 "2264545159" "initiator_state_d = CLEAR;"
 ANNOTATION: "VC_COV_UNR"
@@ -80302,7 +80302,7 @@ Block 25 "92639233" "initiator_isolate_out = 1'b1;"
 ANNOTATION: "VC_COV_UNR"
 Block 26 "3803788988" "initiator_state_d = POST_CLEAR;"
 CHECKSUM: "3808474005 1418816839"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_req.i_cc_cdc_2phase_clearable.i_dst.i_cdc_reset_ctrlr_half
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_req.i_cc_cdc_2phase_clearable.i_dst.i_cdc_reset_ctrlr_half
 ANNOTATION: "VC_COV_UNR"
 Block 6 "2264545159" "initiator_state_d = CLEAR;"
 ANNOTATION: "VC_COV_UNR"
@@ -80316,7 +80316,7 @@ Block 25 "92639233" "initiator_isolate_out = 1'b1;"
 ANNOTATION: "VC_COV_UNR"
 Block 26 "3803788988" "initiator_state_d = POST_CLEAR;"
 CHECKSUM: "3808474005 1418816839"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_req.i_cc_cdc_2phase_clearable.i_src.i_cdc_reset_ctrlr_half
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_req.i_cc_cdc_2phase_clearable.i_src.i_cdc_reset_ctrlr_half
 ANNOTATION: "VC_COV_UNR"
 Block 6 "2264545159" "initiator_state_d = CLEAR;"
 ANNOTATION: "VC_COV_UNR"
@@ -80332,7 +80332,7 @@ Block 25 "92639233" "initiator_isolate_out = 1'b1;"
 ANNOTATION: "VC_COV_UNR"
 Block 26 "3803788988" "initiator_state_d = POST_CLEAR;"
 CHECKSUM: "1099449187 3222105822"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.g_axi_lite.u_axi_lite_from_mem
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.g_axi_lite.u_axi_lite_from_mem
 ANNOTATION: "VC_COV_UNR"
 Block 6 "1821882863" "w_sent_d = 1'b1;"
 ANNOTATION: "VC_COV_UNR"
@@ -80346,7 +80346,7 @@ Block 14 "2147080772" "w_sent_d = 1'b0;"
 ANNOTATION: "VC_COV_UNR"
 Block 16 "1923783516" "aw_sent_d = 1'b0;"
 CHECKSUM: "1304773357 4044974379"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge
 ANNOTATION: "VC_COV_UNR"
 Branch 1 "2613312233" "state_q" (17) "state_q default,-,-,-,-,-,-,-,-,-,1"
 ANNOTATION: "VC_COV_UNR"
@@ -80360,7 +80360,7 @@ Branch 5 "2829816747" "(error_dmi_op_failed && (error_q == DMI_NO_ERROR))" (0) "
 ANNOTATION: "VC_COV_UNR"
 Branch 8 "161404862" "(((error_q == DMI_NO_ERROR) && (!error_dmi_busy)) && (!error_dmi_op_failed))" (1) "(((error_q == DMI_NO_ERROR) && (!error_dmi_busy)) && (!error_dmi_op_failed)) 0,1"
 CHECKSUM: "892486002 1823425425"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_security_demux
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_security_demux
 ANNOTATION: "VC_COV_UNR"
 Toggle 0to1 slv_req_i.ar.prot [0] "logic slv_req_i.ar.prot[2:0]"
 ANNOTATION: "VC_COV_UNR"
@@ -80666,7 +80666,7 @@ Toggle 0to1 gen_demux.slv_ar_chan_select_out_flat.ar.prot [2] "logic gen_demux.s
 ANNOTATION: "VC_COV_UNR"
 Toggle 1to0 gen_demux.slv_ar_chan_select_out_flat.ar.prot [2] "logic gen_demux.slv_ar_chan_select_out_flat.ar.prot[2:0]"
 CHECKSUM: "1142212628 932814001"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_security_demux.gen_demux.i_ar_spill_reg
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_security_demux.gen_demux.i_ar_spill_reg
 ANNOTATION: "VC_COV_UNR"
 Toggle 0to1 ready_o "logic ready_o"
 ANNOTATION: "VC_COV_UNR"
@@ -80696,23 +80696,23 @@ Toggle 0to1 data_o.ar.prot [2] "logic data_o.ar.prot[2:0]"
 ANNOTATION: "VC_COV_UNR"
 Toggle 1to0 data_o.ar.prot [2] "logic data_o.ar.prot[2:0]"
 CHECKSUM: "2551958735 1970522128"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_req.i_cc_cdc_2phase_clearable.i_src.i_cdc_reset_ctrlr_half.i_state_transition_cdc_dst
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_req.i_cc_cdc_2phase_clearable.i_src.i_cdc_reset_ctrlr_half.i_state_transition_cdc_dst
 ANNOTATION: "VC_COV_UNR"
 Condition 2 "716559830" "(output_ready == 1'b1) 1 -1" (2 "1")
 CHECKSUM: "2551958735 1970522128"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_req.i_cc_cdc_2phase_clearable.i_dst.i_cdc_reset_ctrlr_half.i_state_transition_cdc_dst
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_req.i_cc_cdc_2phase_clearable.i_dst.i_cdc_reset_ctrlr_half.i_state_transition_cdc_dst
 ANNOTATION: "VC_COV_UNR"
 Condition 2 "716559830" "(output_ready == 1'b1) 1 -1" (2 "1")
 CHECKSUM: "2551958735 1970522128"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_resp.i_cc_cdc_2phase_clearable.i_src.i_cdc_reset_ctrlr_half.i_state_transition_cdc_dst
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_resp.i_cc_cdc_2phase_clearable.i_src.i_cdc_reset_ctrlr_half.i_state_transition_cdc_dst
 ANNOTATION: "VC_COV_UNR"
 Condition 2 "716559830" "(output_ready == 1'b1) 1 -1" (2 "1")
 CHECKSUM: "2551958735 1970522128"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_resp.i_cc_cdc_2phase_clearable.i_dst.i_cdc_reset_ctrlr_half.i_state_transition_cdc_dst
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_resp.i_cc_cdc_2phase_clearable.i_dst.i_cdc_reset_ctrlr_half.i_state_transition_cdc_dst
 ANNOTATION: "VC_COV_UNR"
 Condition 2 "716559830" "(output_ready == 1'b1) 1 -1" (2 "1")
 CHECKSUM: "892486002 2490271250"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_security_demux
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_security_demux
 ANNOTATION: "VC_COV_UNR"
 Condition 1 "2206722324" "(((!gen_demux.w_fifo_full)) && gen_demux.slv_aw_valid) 1 -1" (1 "01")
 ANNOTATION: "VC_COV_UNR"
@@ -80742,7 +80742,7 @@ Condition 22 "929561192" "(((~gen_demux.r_fifo_empty)) & gen_demux.slv_r_ready &
 ANNOTATION: "vcs_gen_start:i=1:vcs_gen_end:VC_COV_UNR"
 Condition 24 "1467348619" "(((~gen_demux.r_fifo_empty)) & gen_demux.slv_r_ready & (gen_demux.r_select == select_t'(1))) 1 -1" (2 "101")
 CHECKSUM: "2319321983 1521198537"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_security_err_slv.u_axi_err_slv
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_security_err_slv.u_axi_err_slv
 ANNOTATION: "VC_COV_UNR"
 Condition 1 "423765036" "(((!w_fifo_empty)) && ((!b_fifo_full))) 1 -1" (2 "10")
 ANNOTATION: "VC_COV_UNR"
@@ -80752,7 +80752,7 @@ Condition 3 "572478155" "(r_current_beat == '0) 1 -1" (1 "0")
 ANNOTATION: "VC_COV_UNR"
 Condition 4 "502139181" "(r_current_beat == '0) 1 -1" (1 "0")
 CHECKSUM: "1554000969 1113470831"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dm_csrs.i_fifo.i_cc_fifo
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dm_csrs.i_fifo.i_cc_fifo
 ANNOTATION: "VC_COV_UNR"
 Condition 1 "3544627547" "(push_i && ((~full_o))) 1 -1" (2 "10")
 ANNOTATION: "VC_COV_UNR"
@@ -80768,7 +80768,7 @@ Condition 5 "4268026192" "(push_i && pop_i && ((~full_o)) && ((~empty_o))) 1 -1"
 ANNOTATION: "VC_COV_UNR"
 Condition 7 "2342881732" "(status_cnt_q == FifoDepth[(UsageWidth - 1):0]) 1 -1" (2 "1")
 CHECKSUM: "1554000969 1113470831"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_security_demux.gen_demux.i_w_fifo
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_security_demux.gen_demux.i_w_fifo
 ANNOTATION: "VC_COV_UNR"
 Condition 1 "3544627547" "(push_i && ((~full_o))) 1 -1" (2 "10")
 ANNOTATION: "VC_COV_UNR"
@@ -80780,7 +80780,7 @@ Condition 5 "4268026192" "(push_i && pop_i && ((~full_o)) && ((~empty_o))) 1 -1"
 ANNOTATION: "VC_COV_UNR"
 Condition 7 "2342881732" "(status_cnt_q == FifoDepth[(UsageWidth - 1):0]) 1 -1" (2 "1")
 CHECKSUM: "1554000969 1113470831"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_security_demux.gen_demux.i_b_fifo
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_security_demux.gen_demux.i_b_fifo
 ANNOTATION: "VC_COV_UNR"
 Condition 1 "3544627547" "(push_i && ((~full_o))) 1 -1" (2 "10")
 ANNOTATION: "VC_COV_UNR"
@@ -80796,7 +80796,7 @@ Condition 5 "4268026192" "(push_i && pop_i && ((~full_o)) && ((~empty_o))) 1 -1"
 ANNOTATION: "VC_COV_UNR"
 Condition 7 "2342881732" "(status_cnt_q == FifoDepth[(UsageWidth - 1):0]) 1 -1" (2 "1")
 CHECKSUM: "1554000969 1113470831"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_security_demux.gen_demux.i_r_fifo
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_security_demux.gen_demux.i_r_fifo
 ANNOTATION: "VC_COV_UNR"
 Condition 1 "3544627547" "(push_i && ((~full_o))) 1 -1" (2 "10")
 ANNOTATION: "VC_COV_UNR"
@@ -80810,7 +80810,7 @@ Condition 5 "4268026192" "(push_i && pop_i && ((~full_o)) && ((~empty_o))) 1 -1"
 ANNOTATION: "VC_COV_UNR"
 Condition 7 "2342881732" "(status_cnt_q == FifoDepth[(UsageWidth - 1):0]) 1 -1" (2 "1")
 CHECKSUM: "1554000969 1113470831"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_security_err_slv.u_axi_err_slv.i_b_fifo
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_security_err_slv.u_axi_err_slv.i_b_fifo
 ANNOTATION: "VC_COV_UNR"
 Condition 1 "3544627547" "(push_i && ((~full_o))) 1 -1" (2 "10")
 ANNOTATION: "VC_COV_UNR"
@@ -80824,7 +80824,7 @@ Condition 5 "4268026192" "(push_i && pop_i && ((~full_o)) && ((~empty_o))) 1 -1"
 ANNOTATION: "VC_COV_UNR"
 Condition 7 "2342881732" "(status_cnt_q == FifoDepth[(UsageWidth - 1):0]) 1 -1" (2 "1")
 CHECKSUM: "1554000969 2299028823"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.g_axi_lite.u_axi_lite_from_mem.i_fifo_rsp_mux
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.g_axi_lite.u_axi_lite_from_mem.i_fifo_rsp_mux
 ANNOTATION: "VC_COV_UNR"
 Condition 2 "2732119959" "(write_pointer_q == (FifoDepth[0] - 1)) 1 -1" (1 "0")
 ANNOTATION: "VC_COV_UNR"
@@ -80840,7 +80840,7 @@ Condition 5 "4268026192" "(push_i && pop_i && ((~full_o)) && ((~empty_o))) 1 -1"
 ANNOTATION: "VC_COV_UNR"
 Condition 5 "4268026192" "(push_i && pop_i && ((~full_o)) && ((~empty_o))) 1 -1" (5 "1111")
 CHECKSUM: "1554000969 2299028823"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_security_err_slv.u_axi_err_slv.i_r_fifo
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_security_err_slv.u_axi_err_slv.i_r_fifo
 ANNOTATION: "VC_COV_UNR"
 Condition 1 "3544627547" "(push_i && ((~full_o))) 1 -1" (2 "10")
 ANNOTATION: "VC_COV_UNR"
@@ -80860,7 +80860,7 @@ Condition 5 "4268026192" "(push_i && pop_i && ((~full_o)) && ((~empty_o))) 1 -1"
 ANNOTATION: "VC_COV_UNR"
 Condition 5 "4268026192" "(push_i && pop_i && ((~full_o)) && ((~empty_o))) 1 -1" (5 "1111")
 CHECKSUM: "1554000969 1642620095"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_security_err_slv.u_axi_err_slv.i_w_fifo
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_security_err_slv.u_axi_err_slv.i_w_fifo
 ANNOTATION: "VC_COV_UNR"
 Condition 1 "3544627547" "(push_i && ((~full_o))) 1 -1" (2 "10")
 ANNOTATION: "VC_COV_UNR"
@@ -80878,11 +80878,11 @@ Condition 5 "4268026192" "(push_i && pop_i && ((~full_o)) && ((~empty_o))) 1 -1"
 ANNOTATION: "VC_COV_UNR"
 Condition 6 "1152284820" "(FallThrough && (status_cnt_q == 1'b0) && push_i) 1 -1" (1 "-01")
 CHECKSUM: "3613859551 904922332"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_security_demux.gen_demux.i_aw_spill_reg.spill_register_flushable_i
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_security_demux.gen_demux.i_aw_spill_reg.spill_register_flushable_i
 ANNOTATION: "VC_COV_UNR"
 Condition 3 "865928603" "(valid_i && ready_o && ((!flush_i))) 1 -1" (2 "101")
 CHECKSUM: "3613859551 904922332"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_security_demux.gen_demux.i_ar_spill_reg.spill_register_flushable_i
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_security_demux.gen_demux.i_ar_spill_reg.spill_register_flushable_i
 ANNOTATION: "VC_COV_UNR"
 Condition 3 "865928603" "(valid_i && ready_o && ((!flush_i))) 1 -1" (2 "101")
 ANNOTATION: "VC_COV_UNR"
@@ -80890,7 +80890,7 @@ Condition 5 "3543091471" "(gen_spill_reg.a_full_q && ((!gen_spill_reg.b_full_q))
 ANNOTATION: "VC_COV_UNR"
 Condition 9 "2303825733" "(((!gen_spill_reg.a_full_q)) || ((!gen_spill_reg.b_full_q))) 1 -1" (1 "00")
 CHECKSUM: "3808474005 1883099037"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_req.i_cc_cdc_2phase_clearable.i_src.i_cdc_reset_ctrlr_half
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_req.i_cc_cdc_2phase_clearable.i_src.i_cdc_reset_ctrlr_half
 ANNOTATION: "VC_COV_UNR"
 Branch 0 "2699411035" "initiator_state_q" (2) "initiator_state_q ISOLATE ,-,1,-,-,-,-,-,-,-,-,-,-,-"
 ANNOTATION: "VC_COV_UNR"
@@ -80906,7 +80906,7 @@ Branch 0 "2699411035" "initiator_state_q" (14) "initiator_state_q WAIT_CLEAR_ACK
 ANNOTATION: "VC_COV_UNR"
 Branch 0 "2699411035" "initiator_state_q" (15) "initiator_state_q WAIT_CLEAR_ACK ,-,-,-,-,-,-,-,-,-,0,-,-,-"
 CHECKSUM: "3808474005 1883099037"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_req.i_cc_cdc_2phase_clearable.i_dst.i_cdc_reset_ctrlr_half
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_req.i_cc_cdc_2phase_clearable.i_dst.i_cdc_reset_ctrlr_half
 ANNOTATION: "VC_COV_UNR"
 Branch 0 "2699411035" "initiator_state_q" (2) "initiator_state_q ISOLATE ,-,1,-,-,-,-,-,-,-,-,-,-,-"
 ANNOTATION: "VC_COV_UNR"
@@ -80920,7 +80920,7 @@ Branch 0 "2699411035" "initiator_state_q" (14) "initiator_state_q WAIT_CLEAR_ACK
 ANNOTATION: "VC_COV_UNR"
 Branch 0 "2699411035" "initiator_state_q" (15) "initiator_state_q WAIT_CLEAR_ACK ,-,-,-,-,-,-,-,-,-,0,-,-,-"
 CHECKSUM: "3808474005 1883099037"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_resp.i_cc_cdc_2phase_clearable.i_src.i_cdc_reset_ctrlr_half
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_resp.i_cc_cdc_2phase_clearable.i_src.i_cdc_reset_ctrlr_half
 ANNOTATION: "VC_COV_UNR"
 Branch 0 "2699411035" "initiator_state_q" (2) "initiator_state_q ISOLATE ,-,1,-,-,-,-,-,-,-,-,-,-,-"
 ANNOTATION: "VC_COV_UNR"
@@ -80934,7 +80934,7 @@ Branch 0 "2699411035" "initiator_state_q" (14) "initiator_state_q WAIT_CLEAR_ACK
 ANNOTATION: "VC_COV_UNR"
 Branch 0 "2699411035" "initiator_state_q" (15) "initiator_state_q WAIT_CLEAR_ACK ,-,-,-,-,-,-,-,-,-,0,-,-,-"
 CHECKSUM: "3808474005 1883099037"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_resp.i_cc_cdc_2phase_clearable.i_dst.i_cdc_reset_ctrlr_half
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_resp.i_cc_cdc_2phase_clearable.i_dst.i_cdc_reset_ctrlr_half
 ANNOTATION: "VC_COV_UNR"
 Branch 0 "2699411035" "initiator_state_q" (2) "initiator_state_q ISOLATE ,-,1,-,-,-,-,-,-,-,-,-,-,-"
 ANNOTATION: "VC_COV_UNR"
@@ -80950,7 +80950,7 @@ Branch 0 "2699411035" "initiator_state_q" (14) "initiator_state_q WAIT_CLEAR_ACK
 ANNOTATION: "VC_COV_UNR"
 Branch 0 "2699411035" "initiator_state_q" (15) "initiator_state_q WAIT_CLEAR_ACK ,-,-,-,-,-,-,-,-,-,0,-,-,-"
 CHECKSUM: "1099449187 1503751780"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.g_axi_lite.u_axi_lite_from_mem
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.g_axi_lite.u_axi_lite_from_mem
 ANNOTATION: "VC_COV_UNR"
 Branch 1 "572359293" "(mem_req_i && (!fifo_full))" (1) "(mem_req_i && (!fifo_full)) 1,0,2'b00 ,2'b01 ,-,-"
 ANNOTATION: "VC_COV_UNR"
@@ -80964,7 +80964,7 @@ Branch 1 "572359293" "(mem_req_i && (!fifo_full))" (8) "(mem_req_i && (!fifo_ful
 ANNOTATION: "VC_COV_UNR"
 Branch 1 "572359293" "(mem_req_i && (!fifo_full))" (9) "(mem_req_i && (!fifo_full)) 1,0,default,-,-,-"
 CHECKSUM: "1882028386 2372730558"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dm_csrs
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dm_csrs
 ANNOTATION: "VC_COV_UNR"
 Branch 5 "3822405144" "((dmi_req_ready_o && dmi_req_valid_i) && (dtm_op == DTM_READ))" (3) "((dmi_req_ready_o && dmi_req_valid_i) && (dtm_op == DTM_READ)) 1,Data0 DataEnd ,0,-,0,-,-,-,-,-"
 ANNOTATION: "VC_COV_UNR"
@@ -80982,11 +80982,11 @@ Branch 6 "3190827736" "((dmi_req_ready_o && dmi_req_valid_i) && (dtm_op == DTM_W
 ANNOTATION: "VC_COV_UNR"
 Branch 6 "3190827736" "((dmi_req_ready_o && dmi_req_valid_i) && (dtm_op == DTM_WRITE))" (25) "((dmi_req_ready_o && dmi_req_valid_i) && (dtm_op == DTM_WRITE)) 1,ProgBuf0 ProgBufEnd ,-,-,-,-,-,-,-,-,-,-,-,-,-,0,-,0,-,-,-,-,-,-"
 CHECKSUM: "3935008079 2480264884"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dm_sba
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dm_sba
 ANNOTATION: "VC_COV_UNR"
 Branch 2 "2053208814" "state_q" (8) "state_q Read ,-,-,-,-,0,-,-,-,-,-,-,-,-"
 CHECKSUM: "3613859551 3659926832"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_security_demux.gen_demux.i_ar_spill_reg.spill_register_flushable_i
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_security_demux.gen_demux.i_ar_spill_reg.spill_register_flushable_i
 ANNOTATION: "VC_COV_UNR"
 Toggle 0to1 ready_o "logic ready_o"
 ANNOTATION: "VC_COV_UNR"
@@ -81044,7 +81044,7 @@ Toggle 0to1 gen_spill_reg.b_data_q.ar.prot [2] "logic gen_spill_reg.b_data_q.ar.
 ANNOTATION: "VC_COV_UNR"
 Toggle 1to0 gen_spill_reg.b_data_q.ar.prot [2] "logic gen_spill_reg.b_data_q.ar.prot[2:0]"
 CHECKSUM: "3613859551 3189210979"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_security_demux.gen_demux.i_aw_spill_reg.spill_register_flushable_i
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_security_demux.gen_demux.i_aw_spill_reg.spill_register_flushable_i
 ANNOTATION: "VC_COV_UNR"
 Toggle 0to1 data_i.aw.prot [0] "logic data_i.aw.prot[2:0]"
 ANNOTATION: "VC_COV_UNR"
@@ -81098,7 +81098,7 @@ Toggle 0to1 gen_spill_reg.b_data_q.aw.prot [2] "logic gen_spill_reg.b_data_q.aw.
 ANNOTATION: "VC_COV_UNR"
 Toggle 1to0 gen_spill_reg.b_data_q.aw.prot [2] "logic gen_spill_reg.b_data_q.aw.prot[2:0]"
 CHECKSUM: "1142212628 545427594"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_security_demux.gen_demux.i_aw_spill_reg
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_security_demux.gen_demux.i_aw_spill_reg
 ANNOTATION: "VC_COV_UNR"
 Toggle 0to1 data_i.aw.prot [0] "logic data_i.aw.prot[2:0]"
 ANNOTATION: "VC_COV_UNR"
@@ -81124,12 +81124,12 @@ Toggle 0to1 data_o.aw.prot [2] "logic data_o.aw.prot[2:0]"
 ANNOTATION: "VC_COV_UNR"
 Toggle 1to0 data_o.aw.prot [2] "logic data_o.aw.prot[2:0]"
 CHECKSUM: "2551958735 3839436018"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_resp.i_cc_cdc_2phase_clearable.i_dst.i_cdc_reset_ctrlr_half.i_state_transition_cdc_dst
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_resp.i_cc_cdc_2phase_clearable.i_dst.i_cdc_reset_ctrlr_half.i_state_transition_cdc_dst
 Fsm state_q "3839436018"
 ANNOTATION: "VC_COV_UNR"
 Transition IDLE->WAIT_REQ_DEASSERT "0->2"
 CHECKSUM: "3808474005 972448348"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_req.i_cc_cdc_2phase_clearable.i_dst.i_cdc_reset_ctrlr_half
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_req.i_cc_cdc_2phase_clearable.i_dst.i_cdc_reset_ctrlr_half
 Fsm initiator_state_q "972448348"
 ANNOTATION: "VC_COV_UNR"
 State WAIT_CLEAR_ACK "6"
@@ -81140,7 +81140,7 @@ Transition CLEAR->POST_CLEAR "4->7"
 ANNOTATION: "VC_COV_UNR"
 Transition ISOLATE->CLEAR "1->4"
 CHECKSUM: "3808474005 972448348"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_req.i_cc_cdc_2phase_clearable.i_src.i_cdc_reset_ctrlr_half
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_req.i_cc_cdc_2phase_clearable.i_src.i_cdc_reset_ctrlr_half
 Fsm initiator_state_q "972448348"
 ANNOTATION: "VC_COV_UNR"
 State WAIT_CLEAR_ACK "6"
@@ -81151,7 +81151,7 @@ Transition CLEAR->POST_CLEAR "4->7"
 ANNOTATION: "VC_COV_UNR"
 Transition ISOLATE->CLEAR "1->4"
 CHECKSUM: "3808474005 972448348"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_resp.i_cc_cdc_2phase_clearable.i_dst.i_cdc_reset_ctrlr_half
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_resp.i_cc_cdc_2phase_clearable.i_dst.i_cdc_reset_ctrlr_half
 Fsm initiator_state_q "972448348"
 ANNOTATION: "VC_COV_UNR"
 State WAIT_CLEAR_ACK "6"
@@ -81162,7 +81162,7 @@ Transition CLEAR->POST_CLEAR "4->7"
 ANNOTATION: "VC_COV_UNR"
 Transition ISOLATE->CLEAR "1->4"
 CHECKSUM: "3808474005 972448348"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_resp.i_cc_cdc_2phase_clearable.i_src.i_cdc_reset_ctrlr_half
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_resp.i_cc_cdc_2phase_clearable.i_src.i_cdc_reset_ctrlr_half
 Fsm initiator_state_q "972448348"
 ANNOTATION: "VC_COV_UNR"
 State WAIT_CLEAR_ACK "6"
@@ -81173,22 +81173,22 @@ Transition CLEAR->POST_CLEAR "4->7"
 ANNOTATION: "VC_COV_UNR"
 Transition ISOLATE->CLEAR "1->4"
 CHECKSUM: "2551958735 3839436018"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_resp.i_cc_cdc_2phase_clearable.i_src.i_cdc_reset_ctrlr_half.i_state_transition_cdc_dst
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_resp.i_cc_cdc_2phase_clearable.i_src.i_cdc_reset_ctrlr_half.i_state_transition_cdc_dst
 Fsm state_q "3839436018"
 ANNOTATION: "VC_COV_UNR"
 Transition IDLE->WAIT_REQ_DEASSERT "0->2"
 CHECKSUM: "2551958735 3839436018"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_req.i_cc_cdc_2phase_clearable.i_src.i_cdc_reset_ctrlr_half.i_state_transition_cdc_dst
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_req.i_cc_cdc_2phase_clearable.i_src.i_cdc_reset_ctrlr_half.i_state_transition_cdc_dst
 Fsm state_q "3839436018"
 ANNOTATION: "VC_COV_UNR"
 Transition IDLE->WAIT_REQ_DEASSERT "0->2"
 CHECKSUM: "2551958735 3839436018"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_req.i_cc_cdc_2phase_clearable.i_dst.i_cdc_reset_ctrlr_half.i_state_transition_cdc_dst
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_req.i_cc_cdc_2phase_clearable.i_dst.i_cdc_reset_ctrlr_half.i_state_transition_cdc_dst
 Fsm state_q "3839436018"
 ANNOTATION: "VC_COV_UNR"
 Transition IDLE->WAIT_REQ_DEASSERT "0->2"
 CHECKSUM: "2319321983 865757187"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_security_err_slv.u_axi_err_slv
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_security_err_slv.u_axi_err_slv
 ANNOTATION: "VC_COV_UNR"
 Toggle 0to1 slv_req_i.ar.user "logic slv_req_i.ar.user"
 ANNOTATION: "VC_COV_UNR"
@@ -82186,7 +82186,7 @@ Toggle 0to1 r_current_beat [7] "logic r_current_beat[7:0]"
 ANNOTATION: "VC_COV_UNR"
 Toggle 1to0 r_current_beat [7] "logic r_current_beat[7:0]"
 CHECKSUM: "184167852 2569679982"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_security_err_slv
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_security_err_slv
 ANNOTATION: "VC_COV_UNR"
 Toggle 0to1 axil_req_i.ar.prot [0] "logic axil_req_i.ar.prot[2:0]"
 ANNOTATION: "VC_COV_UNR"
@@ -82796,7 +82796,7 @@ Toggle 0to1 axi_resp.b.id "logic axi_resp.b.id"
 ANNOTATION: "VC_COV_UNR"
 Toggle 1to0 axi_resp.b.id "logic axi_resp.b.id"
 CHECKSUM: "1882028386 2334667940"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dm_csrs
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dm_csrs
 ANNOTATION: "VC_COV_UNR"
 Toggle 0to1 hartinfo_i[0].dataaddr [0] "logic hartinfo_i[0].dataaddr[11:0]"
 ANNOTATION: "VC_COV_UNR"
@@ -85514,7 +85514,7 @@ Toggle 0to1 resp_queue_full "logic resp_queue_full"
 ANNOTATION: "VC_COV_UNR"
 Toggle 1to0 resp_queue_full "logic resp_queue_full"
 CHECKSUM: "1554000969 2581331393"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_security_err_slv.u_axi_err_slv.i_b_fifo
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_security_err_slv.u_axi_err_slv.i_b_fifo
 ANNOTATION: "VC_COV_UNR"
 Toggle 0to1 full_o "logic full_o"
 ANNOTATION: "VC_COV_UNR"
@@ -85548,7 +85548,7 @@ Toggle mem_q [0][0] "logic [1:0][0:0]mem_q"
 ANNOTATION: "VC_COV_UNR"
 Toggle mem_q [1][0] "logic [1:0][0:0]mem_q"
 CHECKSUM: "1554000969 2581331393"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_security_demux.gen_demux.i_b_fifo
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_security_demux.gen_demux.i_b_fifo
 ANNOTATION: "VC_COV_UNR"
 Toggle 0to1 full_o "logic full_o"
 ANNOTATION: "VC_COV_UNR"
@@ -85566,7 +85566,7 @@ Toggle 0to1 status_cnt_q [1] "logic status_cnt_q[1:0]"
 ANNOTATION: "VC_COV_UNR"
 Toggle 1to0 status_cnt_q [1] "logic status_cnt_q[1:0]"
 CHECKSUM: "1554000969 2581331393"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_security_demux.gen_demux.i_w_fifo
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_security_demux.gen_demux.i_w_fifo
 ANNOTATION: "VC_COV_UNR"
 Toggle 0to1 full_o "logic full_o"
 ANNOTATION: "VC_COV_UNR"
@@ -85584,7 +85584,7 @@ Toggle 0to1 status_cnt_q [1] "logic status_cnt_q[1:0]"
 ANNOTATION: "VC_COV_UNR"
 Toggle 1to0 status_cnt_q [1] "logic status_cnt_q[1:0]"
 CHECKSUM: "1554000969 2581331393"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_security_demux.gen_demux.i_r_fifo
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_security_demux.gen_demux.i_r_fifo
 ANNOTATION: "VC_COV_UNR"
 Toggle 0to1 full_o "logic full_o"
 ANNOTATION: "VC_COV_UNR"
@@ -85602,7 +85602,7 @@ Toggle 0to1 status_cnt_q [1] "logic status_cnt_q[1:0]"
 ANNOTATION: "VC_COV_UNR"
 Toggle 1to0 status_cnt_q [1] "logic status_cnt_q[1:0]"
 CHECKSUM: "1554000969 341928890"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.g_axi_lite.u_axi_lite_from_mem.i_fifo_rsp_mux
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.g_axi_lite.u_axi_lite_from_mem.i_fifo_rsp_mux
 ANNOTATION: "VC_COV_UNR"
 Toggle 0to1 read_pointer_n [0] "logic read_pointer_n[0:0]"
 ANNOTATION: "VC_COV_UNR"
@@ -85620,7 +85620,7 @@ Toggle 0to1 write_pointer_q [0] "logic write_pointer_q[0:0]"
 ANNOTATION: "VC_COV_UNR"
 Toggle 1to0 write_pointer_q [0] "logic write_pointer_q[0:0]"
 CHECKSUM: "1554000969 4225640602"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_security_err_slv.u_axi_err_slv.i_r_fifo
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_security_err_slv.u_axi_err_slv.i_r_fifo
 ANNOTATION: "VC_COV_UNR"
 Toggle 0to1 data_i.len [0] "logic data_i.len[7:0]"
 ANNOTATION: "VC_COV_UNR"
@@ -85782,7 +85782,7 @@ Toggle 0to1 mem_q[0].id [0] "logic mem_q[0].id[0:0]"
 ANNOTATION: "VC_COV_UNR"
 Toggle 1to0 mem_q[0].id [0] "logic mem_q[0].id[0:0]"
 CHECKSUM: "1554000969 4009310277"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_security_err_slv.u_axi_err_slv.i_w_fifo
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_security_err_slv.u_axi_err_slv.i_w_fifo
 ANNOTATION: "VC_COV_UNR"
 Toggle 0to1 data_i [0] "logic data_i[0:0]"
 ANNOTATION: "VC_COV_UNR"
@@ -85812,7 +85812,7 @@ Toggle mem_n "logic [0:0][0:0]mem_n"
 ANNOTATION: "VC_COV_UNR"
 Toggle mem_q "logic [0:0][0:0]mem_q"
 CHECKSUM: "1504530725 4201349682"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_security_err_slv.u_axi_err_slv.i_r_counter
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_security_err_slv.u_axi_err_slv.i_r_counter
 ANNOTATION: "VC_COV_UNR"
 Toggle 0to1 d_i [0] "logic d_i[7:0]"
 ANNOTATION: "VC_COV_UNR"
@@ -85882,7 +85882,7 @@ Toggle 0to1 overflow_o "logic overflow_o"
 ANNOTATION: "VC_COV_UNR"
 Toggle 1to0 overflow_o "logic overflow_o"
 CHECKSUM: "1099449187 3222105822"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.g_axi_lite.u_axi_lite_from_mem
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.g_axi_lite.u_axi_lite_from_mem
 ANNOTATION: "VC_COV_UNR"
 Block 6 "1821882863" "w_sent_d = 1'b1;"
 ANNOTATION: "VC_COV_UNR"
@@ -85896,23 +85896,23 @@ Block 14 "2147080772" "w_sent_d = 1'b0;"
 ANNOTATION: "VC_COV_UNR"
 Block 16 "1923783516" "aw_sent_d = 1'b0;"
 CHECKSUM: "2551958735 2961713895"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_req.i_cc_cdc_2phase_clearable.i_src.i_cdc_reset_ctrlr_half.i_state_transition_cdc_dst
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_req.i_cc_cdc_2phase_clearable.i_src.i_cdc_reset_ctrlr_half.i_state_transition_cdc_dst
 ANNOTATION: "VC_COV_UNR"
 Block 8 "1917079536" "state_d = WAIT_REQ_DEASSERT;"
 CHECKSUM: "2551958735 2961713895"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_req.i_cc_cdc_2phase_clearable.i_dst.i_cdc_reset_ctrlr_half.i_state_transition_cdc_dst
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_req.i_cc_cdc_2phase_clearable.i_dst.i_cdc_reset_ctrlr_half.i_state_transition_cdc_dst
 ANNOTATION: "VC_COV_UNR"
 Block 8 "1917079536" "state_d = WAIT_REQ_DEASSERT;"
 CHECKSUM: "2551958735 2961713895"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_resp.i_cc_cdc_2phase_clearable.i_src.i_cdc_reset_ctrlr_half.i_state_transition_cdc_dst
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_resp.i_cc_cdc_2phase_clearable.i_src.i_cdc_reset_ctrlr_half.i_state_transition_cdc_dst
 ANNOTATION: "VC_COV_UNR"
 Block 8 "1917079536" "state_d = WAIT_REQ_DEASSERT;"
 CHECKSUM: "2551958735 2961713895"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_resp.i_cc_cdc_2phase_clearable.i_dst.i_cdc_reset_ctrlr_half.i_state_transition_cdc_dst
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_resp.i_cc_cdc_2phase_clearable.i_dst.i_cdc_reset_ctrlr_half.i_state_transition_cdc_dst
 ANNOTATION: "VC_COV_UNR"
 Block 8 "1917079536" "state_d = WAIT_REQ_DEASSERT;"
 CHECKSUM: "1554000969 591658620"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_security_err_slv.u_axi_err_slv.i_w_fifo
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_security_err_slv.u_axi_err_slv.i_w_fifo
 ANNOTATION: "VC_COV_UNR"
 Block 7 "2119285330" "write_pointer_n = (write_pointer_q + 1);"
 ANNOTATION: "VC_COV_UNR"
@@ -85922,7 +85922,7 @@ Block 17 "45301810" "status_cnt_n = status_cnt_q;"
 ANNOTATION: "VC_COV_UNR"
 Block 21 "2541132538" "status_cnt_n = status_cnt_q;"
 CHECKSUM: "1554000969 591658620"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.g_axi_lite.u_axi_lite_from_mem.i_fifo_rsp_mux
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.g_axi_lite.u_axi_lite_from_mem.i_fifo_rsp_mux
 ANNOTATION: "VC_COV_UNR"
 Block 7 "2119285330" "write_pointer_n = (write_pointer_q + 1);"
 ANNOTATION: "VC_COV_UNR"
@@ -85930,15 +85930,15 @@ Block 13 "31198963" "read_pointer_n = (read_pointer_q + 1);"
 ANNOTATION: "VC_COV_UNR"
 Block 17 "45301810" "status_cnt_n = status_cnt_q;"
 CHECKSUM: "1554000969 2624672833"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_security_demux.gen_demux.i_w_fifo
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_security_demux.gen_demux.i_w_fifo
 ANNOTATION: "VC_COV_UNR"
 Block 17 "45301810" "status_cnt_n = status_cnt_q;"
 CHECKSUM: "1554000969 2624672833"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_security_demux.gen_demux.i_r_fifo
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_security_demux.gen_demux.i_r_fifo
 ANNOTATION: "VC_COV_UNR"
 Block 17 "45301810" "status_cnt_n = status_cnt_q;"
 CHECKSUM: "1554000969 591658620"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_security_err_slv.u_axi_err_slv.i_r_fifo
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_security_err_slv.u_axi_err_slv.i_r_fifo
 ANNOTATION: "VC_COV_UNR"
 Block 7 "2119285330" "write_pointer_n = (write_pointer_q + 1);"
 ANNOTATION: "VC_COV_UNR"
@@ -85946,7 +85946,7 @@ Block 13 "31198963" "read_pointer_n = (read_pointer_q + 1);"
 ANNOTATION: "VC_COV_UNR"
 Block 17 "45301810" "status_cnt_n = status_cnt_q;"
 CHECKSUM: "1304773357 1950199550"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge
 ANNOTATION: "VC_COV_UNR"
 Block 36 "268988779" "state_d = IDLE;"
 ANNOTATION: "VC_COV_UNR"
@@ -85960,15 +85960,15 @@ Block 48 "3372295096" "error_d = DMI_OP_FAILED;"
 ANNOTATION: "VC_COV_UNR"
 Block 59 "2483691471" "tdr_status = DMI_OP_FAILED;"
 CHECKSUM: "1554000969 2624672833"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_security_demux.gen_demux.i_b_fifo
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_security_demux.gen_demux.i_b_fifo
 ANNOTATION: "VC_COV_UNR"
 Block 17 "45301810" "status_cnt_n = status_cnt_q;"
 CHECKSUM: "1554000969 2624672833"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_security_err_slv.u_axi_err_slv.i_b_fifo
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_security_err_slv.u_axi_err_slv.i_b_fifo
 ANNOTATION: "VC_COV_UNR"
 Block 17 "45301810" "status_cnt_n = status_cnt_q;"
 CHECKSUM: "3808474005 1418816839"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_resp.i_cc_cdc_2phase_clearable.i_dst.i_cdc_reset_ctrlr_half
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_resp.i_cc_cdc_2phase_clearable.i_dst.i_cdc_reset_ctrlr_half
 ANNOTATION: "VC_COV_UNR"
 Block 6 "2264545159" "initiator_state_d = CLEAR;"
 ANNOTATION: "VC_COV_UNR"
@@ -85984,7 +85984,7 @@ Block 25 "92639233" "initiator_isolate_out = 1'b1;"
 ANNOTATION: "VC_COV_UNR"
 Block 26 "3803788988" "initiator_state_d = POST_CLEAR;"
 CHECKSUM: "3808474005 1418816839"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_resp.i_cc_cdc_2phase_clearable.i_src.i_cdc_reset_ctrlr_half
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_resp.i_cc_cdc_2phase_clearable.i_src.i_cdc_reset_ctrlr_half
 ANNOTATION: "VC_COV_UNR"
 Block 6 "2264545159" "initiator_state_d = CLEAR;"
 ANNOTATION: "VC_COV_UNR"
@@ -85998,7 +85998,7 @@ Block 25 "92639233" "initiator_isolate_out = 1'b1;"
 ANNOTATION: "VC_COV_UNR"
 Block 26 "3803788988" "initiator_state_d = POST_CLEAR;"
 CHECKSUM: "3808474005 1418816839"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_req.i_cc_cdc_2phase_clearable.i_dst.i_cdc_reset_ctrlr_half
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_req.i_cc_cdc_2phase_clearable.i_dst.i_cdc_reset_ctrlr_half
 ANNOTATION: "VC_COV_UNR"
 Block 6 "2264545159" "initiator_state_d = CLEAR;"
 ANNOTATION: "VC_COV_UNR"
@@ -86012,7 +86012,7 @@ Block 25 "92639233" "initiator_isolate_out = 1'b1;"
 ANNOTATION: "VC_COV_UNR"
 Block 26 "3803788988" "initiator_state_d = POST_CLEAR;"
 CHECKSUM: "3808474005 1418816839"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_req.i_cc_cdc_2phase_clearable.i_src.i_cdc_reset_ctrlr_half
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_req.i_cc_cdc_2phase_clearable.i_src.i_cdc_reset_ctrlr_half
 ANNOTATION: "VC_COV_UNR"
 Block 6 "2264545159" "initiator_state_d = CLEAR;"
 ANNOTATION: "VC_COV_UNR"
@@ -86028,7 +86028,7 @@ Block 25 "92639233" "initiator_isolate_out = 1'b1;"
 ANNOTATION: "VC_COV_UNR"
 Block 26 "3803788988" "initiator_state_d = POST_CLEAR;"
 CHECKSUM: "1099449187 2525561151"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.g_axi_lite.u_axi_lite_from_mem
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.g_axi_lite.u_axi_lite_from_mem
 ANNOTATION: "VC_COV_UNR"
 Toggle 0to1 axi_req_o.ar.prot [0] "logic axi_req_o.ar.prot[2:0]"
 ANNOTATION: "VC_COV_UNR"
@@ -86066,7 +86066,7 @@ Toggle 0to1 w_sent_d "logic w_sent_d"
 ANNOTATION: "VC_COV_UNR"
 Toggle 1to0 w_sent_d "logic w_sent_d"
 CHECKSUM: "2067303634 3505892315"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_security_err_slv.u_axi_err_slv.i_r_counter.i_counter
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_security_err_slv.u_axi_err_slv.i_r_counter.i_counter
 ANNOTATION: "VC_COV_UNR"
 Toggle 0to1 d_i [0] "logic d_i[7:0]"
 ANNOTATION: "VC_COV_UNR"
@@ -86172,11 +86172,11 @@ Toggle 0to1 counter_q [8] "logic counter_q[8:0]"
 ANNOTATION: "VC_COV_UNR"
 Toggle 1to0 counter_q [8] "logic counter_q[8:0]"
 CHECKSUM: "3613859551 904922332"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_security_demux.gen_demux.i_aw_spill_reg.spill_register_flushable_i
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_security_demux.gen_demux.i_aw_spill_reg.spill_register_flushable_i
 ANNOTATION: "VC_COV_UNR"
 Condition 3 "865928603" "(valid_i && ready_o && ((!flush_i))) 1 -1" (2 "101")
 CHECKSUM: "3613859551 904922332"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_security_demux.gen_demux.i_ar_spill_reg.spill_register_flushable_i
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_security_demux.gen_demux.i_ar_spill_reg.spill_register_flushable_i
 ANNOTATION: "VC_COV_UNR"
 Condition 3 "865928603" "(valid_i && ready_o && ((!flush_i))) 1 -1" (2 "101")
 ANNOTATION: "VC_COV_UNR"
@@ -86184,7 +86184,7 @@ Condition 5 "3543091471" "(gen_spill_reg.a_full_q && ((!gen_spill_reg.b_full_q))
 ANNOTATION: "VC_COV_UNR"
 Condition 9 "2303825733" "(((!gen_spill_reg.a_full_q)) || ((!gen_spill_reg.b_full_q))) 1 -1" (1 "00")
 CHECKSUM: "3808474005 1883099037"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_req.i_cc_cdc_2phase_clearable.i_src.i_cdc_reset_ctrlr_half
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_req.i_cc_cdc_2phase_clearable.i_src.i_cdc_reset_ctrlr_half
 ANNOTATION: "VC_COV_UNR"
 Branch 0 "2699411035" "initiator_state_q" (2) "initiator_state_q ISOLATE ,-,1,-,-,-,-,-,-,-,-,-,-,-"
 ANNOTATION: "VC_COV_UNR"
@@ -86200,7 +86200,7 @@ Branch 0 "2699411035" "initiator_state_q" (14) "initiator_state_q WAIT_CLEAR_ACK
 ANNOTATION: "VC_COV_UNR"
 Branch 0 "2699411035" "initiator_state_q" (15) "initiator_state_q WAIT_CLEAR_ACK ,-,-,-,-,-,-,-,-,-,0,-,-,-"
 CHECKSUM: "3808474005 1883099037"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_req.i_cc_cdc_2phase_clearable.i_dst.i_cdc_reset_ctrlr_half
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_req.i_cc_cdc_2phase_clearable.i_dst.i_cdc_reset_ctrlr_half
 ANNOTATION: "VC_COV_UNR"
 Branch 0 "2699411035" "initiator_state_q" (2) "initiator_state_q ISOLATE ,-,1,-,-,-,-,-,-,-,-,-,-,-"
 ANNOTATION: "VC_COV_UNR"
@@ -86214,7 +86214,7 @@ Branch 0 "2699411035" "initiator_state_q" (14) "initiator_state_q WAIT_CLEAR_ACK
 ANNOTATION: "VC_COV_UNR"
 Branch 0 "2699411035" "initiator_state_q" (15) "initiator_state_q WAIT_CLEAR_ACK ,-,-,-,-,-,-,-,-,-,0,-,-,-"
 CHECKSUM: "3808474005 1883099037"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_resp.i_cc_cdc_2phase_clearable.i_src.i_cdc_reset_ctrlr_half
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_resp.i_cc_cdc_2phase_clearable.i_src.i_cdc_reset_ctrlr_half
 ANNOTATION: "VC_COV_UNR"
 Branch 0 "2699411035" "initiator_state_q" (2) "initiator_state_q ISOLATE ,-,1,-,-,-,-,-,-,-,-,-,-,-"
 ANNOTATION: "VC_COV_UNR"
@@ -86228,7 +86228,7 @@ Branch 0 "2699411035" "initiator_state_q" (14) "initiator_state_q WAIT_CLEAR_ACK
 ANNOTATION: "VC_COV_UNR"
 Branch 0 "2699411035" "initiator_state_q" (15) "initiator_state_q WAIT_CLEAR_ACK ,-,-,-,-,-,-,-,-,-,0,-,-,-"
 CHECKSUM: "3808474005 1883099037"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_resp.i_cc_cdc_2phase_clearable.i_dst.i_cdc_reset_ctrlr_half
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_resp.i_cc_cdc_2phase_clearable.i_dst.i_cdc_reset_ctrlr_half
 ANNOTATION: "VC_COV_UNR"
 Branch 0 "2699411035" "initiator_state_q" (2) "initiator_state_q ISOLATE ,-,1,-,-,-,-,-,-,-,-,-,-,-"
 ANNOTATION: "VC_COV_UNR"
@@ -86244,7 +86244,7 @@ Branch 0 "2699411035" "initiator_state_q" (14) "initiator_state_q WAIT_CLEAR_ACK
 ANNOTATION: "VC_COV_UNR"
 Branch 0 "2699411035" "initiator_state_q" (15) "initiator_state_q WAIT_CLEAR_ACK ,-,-,-,-,-,-,-,-,-,0,-,-,-"
 CHECKSUM: "1099449187 1503751780"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.g_axi_lite.u_axi_lite_from_mem
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.g_axi_lite.u_axi_lite_from_mem
 ANNOTATION: "VC_COV_UNR"
 Branch 1 "572359293" "(mem_req_i && (!fifo_full))" (1) "(mem_req_i && (!fifo_full)) 1,0,2'b00 ,2'b01 ,-,-"
 ANNOTATION: "VC_COV_UNR"
@@ -86258,7 +86258,7 @@ Branch 1 "572359293" "(mem_req_i && (!fifo_full))" (8) "(mem_req_i && (!fifo_ful
 ANNOTATION: "VC_COV_UNR"
 Branch 1 "572359293" "(mem_req_i && (!fifo_full))" (9) "(mem_req_i && (!fifo_full)) 1,0,default,-,-,-"
 CHECKSUM: "1882028386 2372730558"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dm_csrs
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dm_csrs
 ANNOTATION: "VC_COV_UNR"
 Branch 5 "3822405144" "((dmi_req_ready_o && dmi_req_valid_i) && (dtm_op == DTM_READ))" (3) "((dmi_req_ready_o && dmi_req_valid_i) && (dtm_op == DTM_READ)) 1,Data0 DataEnd ,0,-,0,-,-,-,-,-"
 ANNOTATION: "VC_COV_UNR"
@@ -86276,11 +86276,11 @@ Branch 6 "3190827736" "((dmi_req_ready_o && dmi_req_valid_i) && (dtm_op == DTM_W
 ANNOTATION: "VC_COV_UNR"
 Branch 6 "3190827736" "((dmi_req_ready_o && dmi_req_valid_i) && (dtm_op == DTM_WRITE))" (25) "((dmi_req_ready_o && dmi_req_valid_i) && (dtm_op == DTM_WRITE)) 1,ProgBuf0 ProgBufEnd ,-,-,-,-,-,-,-,-,-,-,-,-,-,0,-,0,-,-,-,-,-,-"
 CHECKSUM: "3935008079 2480264884"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dm_sba
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dm_sba
 ANNOTATION: "VC_COV_UNR"
 Branch 2 "2053208814" "state_q" (8) "state_q Read ,-,-,-,-,0,-,-,-,-,-,-,-,-"
 CHECKSUM: "1304773357 4044974379"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge
 ANNOTATION: "VC_COV_UNR"
 Branch 1 "2613312233" "state_q" (17) "state_q default,-,-,-,-,-,-,-,-,-,1"
 ANNOTATION: "VC_COV_UNR"
@@ -86294,7 +86294,7 @@ Branch 5 "2829816747" "(error_dmi_op_failed && (error_q == DMI_NO_ERROR))" (0) "
 ANNOTATION: "VC_COV_UNR"
 Branch 8 "161404862" "(((error_q == DMI_NO_ERROR) && (!error_dmi_busy)) && (!error_dmi_op_failed))" (1) "(((error_q == DMI_NO_ERROR) && (!error_dmi_busy)) && (!error_dmi_op_failed)) 0,1"
 CHECKSUM: "892486002 1823425425"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_security_demux
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_security_demux
 ANNOTATION: "VC_COV_UNR"
 Toggle 0to1 slv_req_i.ar.prot [0] "logic slv_req_i.ar.prot[2:0]"
 ANNOTATION: "VC_COV_UNR"
@@ -86600,7 +86600,7 @@ Toggle 0to1 gen_demux.slv_ar_chan_select_out_flat.ar.prot [2] "logic gen_demux.s
 ANNOTATION: "VC_COV_UNR"
 Toggle 1to0 gen_demux.slv_ar_chan_select_out_flat.ar.prot [2] "logic gen_demux.slv_ar_chan_select_out_flat.ar.prot[2:0]"
 CHECKSUM: "1142212628 932814001"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_security_demux.gen_demux.i_ar_spill_reg
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_security_demux.gen_demux.i_ar_spill_reg
 ANNOTATION: "VC_COV_UNR"
 Toggle 0to1 ready_o "logic ready_o"
 ANNOTATION: "VC_COV_UNR"
@@ -86630,7 +86630,7 @@ Toggle 0to1 data_o.ar.prot [2] "logic data_o.ar.prot[2:0]"
 ANNOTATION: "VC_COV_UNR"
 Toggle 1to0 data_o.ar.prot [2] "logic data_o.ar.prot[2:0]"
 CHECKSUM: "1142212628 545427594"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_security_demux.gen_demux.i_aw_spill_reg
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_security_demux.gen_demux.i_aw_spill_reg
 ANNOTATION: "VC_COV_UNR"
 Toggle 0to1 data_i.aw.prot [0] "logic data_i.aw.prot[2:0]"
 ANNOTATION: "VC_COV_UNR"
@@ -86656,7 +86656,7 @@ Toggle 0to1 data_o.aw.prot [2] "logic data_o.aw.prot[2:0]"
 ANNOTATION: "VC_COV_UNR"
 Toggle 1to0 data_o.aw.prot [2] "logic data_o.aw.prot[2:0]"
 CHECKSUM: "3935008079 954099273"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dm_sba
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dm_sba
 ANNOTATION: "VC_COV_UNR"
 Toggle 0to1 sbaccess_mask [7] "logic sbaccess_mask[31:0]"
 ANNOTATION: "VC_COV_UNR"
@@ -86874,7 +86874,7 @@ Toggle 0to1 addr_incr [31] "logic addr_incr[31:0]"
 ANNOTATION: "VC_COV_UNR"
 Toggle 1to0 addr_incr [31] "logic addr_incr[31:0]"
 CHECKSUM: "3808474005 1347896746"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_req.i_cc_cdc_2phase_clearable.i_src.i_cdc_reset_ctrlr_half
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_req.i_cc_cdc_2phase_clearable.i_src.i_cdc_reset_ctrlr_half
 ANNOTATION: "VC_COV_UNR"
 Condition 1 "3212245207" "(initiator_phase_transition_ack && isolate_ack_i) 1 -1" (2 "10")
 ANNOTATION: "VC_COV_UNR"
@@ -86892,7 +86892,7 @@ Condition 5 "3117672186" "(receiver_phase_req && receiver_phase_pending_q && cle
 ANNOTATION: "VC_COV_UNR"
 Condition 6 "3006312777" "(receiver_phase_req && receiver_phase_pending_q) 1 -1" (1 "01")
 CHECKSUM: "3808474005 1347896746"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_req.i_cc_cdc_2phase_clearable.i_dst.i_cdc_reset_ctrlr_half
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_req.i_cc_cdc_2phase_clearable.i_dst.i_cdc_reset_ctrlr_half
 ANNOTATION: "VC_COV_UNR"
 Condition 1 "3212245207" "(initiator_phase_transition_ack && isolate_ack_i) 1 -1" (2 "10")
 ANNOTATION: "VC_COV_UNR"
@@ -86908,7 +86908,7 @@ Condition 5 "3117672186" "(receiver_phase_req && receiver_phase_pending_q && cle
 ANNOTATION: "VC_COV_UNR"
 Condition 6 "3006312777" "(receiver_phase_req && receiver_phase_pending_q) 1 -1" (1 "01")
 CHECKSUM: "3808474005 1347896746"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_resp.i_cc_cdc_2phase_clearable.i_src.i_cdc_reset_ctrlr_half
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_resp.i_cc_cdc_2phase_clearable.i_src.i_cdc_reset_ctrlr_half
 ANNOTATION: "VC_COV_UNR"
 Condition 1 "3212245207" "(initiator_phase_transition_ack && isolate_ack_i) 1 -1" (2 "10")
 ANNOTATION: "VC_COV_UNR"
@@ -86924,7 +86924,7 @@ Condition 5 "3117672186" "(receiver_phase_req && receiver_phase_pending_q && cle
 ANNOTATION: "VC_COV_UNR"
 Condition 6 "3006312777" "(receiver_phase_req && receiver_phase_pending_q) 1 -1" (1 "01")
 CHECKSUM: "3808474005 1347896746"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_resp.i_cc_cdc_2phase_clearable.i_dst.i_cdc_reset_ctrlr_half
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_resp.i_cc_cdc_2phase_clearable.i_dst.i_cdc_reset_ctrlr_half
 ANNOTATION: "VC_COV_UNR"
 Condition 1 "3212245207" "(initiator_phase_transition_ack && isolate_ack_i) 1 -1" (2 "10")
 ANNOTATION: "VC_COV_UNR"
@@ -86942,11 +86942,11 @@ Condition 5 "3117672186" "(receiver_phase_req && receiver_phase_pending_q && cle
 ANNOTATION: "VC_COV_UNR"
 Condition 6 "3006312777" "(receiver_phase_req && receiver_phase_pending_q) 1 -1" (1 "01")
 CHECKSUM: "1099449187 1390117890"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.g_axi_lite.u_axi_lite_from_mem
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.g_axi_lite.u_axi_lite_from_mem
 ANNOTATION: "VC_COV_UNR"
 Condition 1 "3672804803" "(mem_req_i && ((!fifo_full))) 1 -1" (2 "10")
 CHECKSUM: "1882028386 1196213289"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dm_csrs
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dm_csrs
 ANNOTATION: "VC_COV_UNR"
 Condition 1 "944653461" "(dmcontrol_write_resumereq && ((!dmcontrol_write_haltreq)) && dmcontrol_write_hart_valid && SelectableHarts[dmcontrol_write_hart]) 1 -1" (4 "1110")
 ANNOTATION: "VC_COV_UNR"
@@ -86984,31 +86984,31 @@ Condition 40 "2988540976" "(dmi_req_ready_o && dmi_req_valid_i && (dtm_op == DTM
 ANNOTATION: "VC_COV_UNR"
 Condition 45 "2503849736" "(dmi_resp_ready_i & ((~resp_queue_empty))) 1 -1" (1 "01")
 CHECKSUM: "2393566253 4118206563"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_rst_clk_sync.u_sync_reset.u_sync_rst_n_bypass.u_mux
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_rst_clk_sync.u_sync_reset.u_sync_rst_n_bypass.u_mux
 ANNOTATION: "VC_COV_UNR"
 Condition 1 "3202969680" "((a0_i & a1_i) | (b0_i & b1_i) | (c0_i & c1_i)) 1 -1" (2 "001")
 CHECKSUM: "2393566253 4118206563"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_rst_tck_sync.u_sync_reset.u_sync_rst_n_bypass.u_mux
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_rst_tck_sync.u_sync_reset.u_sync_rst_n_bypass.u_mux
 ANNOTATION: "VC_COV_UNR"
 Condition 1 "3202969680" "((a0_i & a1_i) | (b0_i & b1_i) | (c0_i & c1_i)) 1 -1" (2 "001")
 CHECKSUM: "2551958735 1970522128"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_req.i_cc_cdc_2phase_clearable.i_src.i_cdc_reset_ctrlr_half.i_state_transition_cdc_dst
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_req.i_cc_cdc_2phase_clearable.i_src.i_cdc_reset_ctrlr_half.i_state_transition_cdc_dst
 ANNOTATION: "VC_COV_UNR"
 Condition 2 "716559830" "(output_ready == 1'b1) 1 -1" (2 "1")
 CHECKSUM: "2551958735 1970522128"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_req.i_cc_cdc_2phase_clearable.i_dst.i_cdc_reset_ctrlr_half.i_state_transition_cdc_dst
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_req.i_cc_cdc_2phase_clearable.i_dst.i_cdc_reset_ctrlr_half.i_state_transition_cdc_dst
 ANNOTATION: "VC_COV_UNR"
 Condition 2 "716559830" "(output_ready == 1'b1) 1 -1" (2 "1")
 CHECKSUM: "2551958735 1970522128"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_resp.i_cc_cdc_2phase_clearable.i_src.i_cdc_reset_ctrlr_half.i_state_transition_cdc_dst
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_resp.i_cc_cdc_2phase_clearable.i_src.i_cdc_reset_ctrlr_half.i_state_transition_cdc_dst
 ANNOTATION: "VC_COV_UNR"
 Condition 2 "716559830" "(output_ready == 1'b1) 1 -1" (2 "1")
 CHECKSUM: "2551958735 1970522128"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_resp.i_cc_cdc_2phase_clearable.i_dst.i_cdc_reset_ctrlr_half.i_state_transition_cdc_dst
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_resp.i_cc_cdc_2phase_clearable.i_dst.i_cdc_reset_ctrlr_half.i_state_transition_cdc_dst
 ANNOTATION: "VC_COV_UNR"
 Condition 2 "716559830" "(output_ready == 1'b1) 1 -1" (2 "1")
 CHECKSUM: "892486002 2490271250"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_security_demux
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_security_demux
 ANNOTATION: "VC_COV_UNR"
 Condition 1 "2206722324" "(((!gen_demux.w_fifo_full)) && gen_demux.slv_aw_valid) 1 -1" (1 "01")
 ANNOTATION: "VC_COV_UNR"
@@ -87038,7 +87038,7 @@ Condition 22 "929561192" "(((~gen_demux.r_fifo_empty)) & gen_demux.slv_r_ready &
 ANNOTATION: "vcs_gen_start:i=1:vcs_gen_end:VC_COV_UNR"
 Condition 24 "1467348619" "(((~gen_demux.r_fifo_empty)) & gen_demux.slv_r_ready & (gen_demux.r_select == select_t'(1))) 1 -1" (2 "101")
 CHECKSUM: "2319321983 1521198537"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_security_err_slv.u_axi_err_slv
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_security_err_slv.u_axi_err_slv
 ANNOTATION: "VC_COV_UNR"
 Condition 1 "423765036" "(((!w_fifo_empty)) && ((!b_fifo_full))) 1 -1" (2 "10")
 ANNOTATION: "VC_COV_UNR"
@@ -87048,7 +87048,7 @@ Condition 3 "572478155" "(r_current_beat == '0) 1 -1" (1 "0")
 ANNOTATION: "VC_COV_UNR"
 Condition 4 "502139181" "(r_current_beat == '0) 1 -1" (1 "0")
 CHECKSUM: "1554000969 1113470831"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dm_csrs.i_fifo.i_cc_fifo
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dm_csrs.i_fifo.i_cc_fifo
 ANNOTATION: "VC_COV_UNR"
 Condition 1 "3544627547" "(push_i && ((~full_o))) 1 -1" (2 "10")
 ANNOTATION: "VC_COV_UNR"
@@ -87064,7 +87064,7 @@ Condition 5 "4268026192" "(push_i && pop_i && ((~full_o)) && ((~empty_o))) 1 -1"
 ANNOTATION: "VC_COV_UNR"
 Condition 7 "2342881732" "(status_cnt_q == FifoDepth[(UsageWidth - 1):0]) 1 -1" (2 "1")
 CHECKSUM: "1554000969 1113470831"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_security_demux.gen_demux.i_w_fifo
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_security_demux.gen_demux.i_w_fifo
 ANNOTATION: "VC_COV_UNR"
 Condition 1 "3544627547" "(push_i && ((~full_o))) 1 -1" (2 "10")
 ANNOTATION: "VC_COV_UNR"
@@ -87076,7 +87076,7 @@ Condition 5 "4268026192" "(push_i && pop_i && ((~full_o)) && ((~empty_o))) 1 -1"
 ANNOTATION: "VC_COV_UNR"
 Condition 7 "2342881732" "(status_cnt_q == FifoDepth[(UsageWidth - 1):0]) 1 -1" (2 "1")
 CHECKSUM: "1554000969 1113470831"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_security_demux.gen_demux.i_b_fifo
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_security_demux.gen_demux.i_b_fifo
 ANNOTATION: "VC_COV_UNR"
 Condition 1 "3544627547" "(push_i && ((~full_o))) 1 -1" (2 "10")
 ANNOTATION: "VC_COV_UNR"
@@ -87092,7 +87092,7 @@ Condition 5 "4268026192" "(push_i && pop_i && ((~full_o)) && ((~empty_o))) 1 -1"
 ANNOTATION: "VC_COV_UNR"
 Condition 7 "2342881732" "(status_cnt_q == FifoDepth[(UsageWidth - 1):0]) 1 -1" (2 "1")
 CHECKSUM: "1554000969 1113470831"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_security_demux.gen_demux.i_r_fifo
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_security_demux.gen_demux.i_r_fifo
 ANNOTATION: "VC_COV_UNR"
 Condition 1 "3544627547" "(push_i && ((~full_o))) 1 -1" (2 "10")
 ANNOTATION: "VC_COV_UNR"
@@ -87106,7 +87106,7 @@ Condition 5 "4268026192" "(push_i && pop_i && ((~full_o)) && ((~empty_o))) 1 -1"
 ANNOTATION: "VC_COV_UNR"
 Condition 7 "2342881732" "(status_cnt_q == FifoDepth[(UsageWidth - 1):0]) 1 -1" (2 "1")
 CHECKSUM: "1554000969 1113470831"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_security_err_slv.u_axi_err_slv.i_b_fifo
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_security_err_slv.u_axi_err_slv.i_b_fifo
 ANNOTATION: "VC_COV_UNR"
 Condition 1 "3544627547" "(push_i && ((~full_o))) 1 -1" (2 "10")
 ANNOTATION: "VC_COV_UNR"
@@ -87120,7 +87120,7 @@ Condition 5 "4268026192" "(push_i && pop_i && ((~full_o)) && ((~empty_o))) 1 -1"
 ANNOTATION: "VC_COV_UNR"
 Condition 7 "2342881732" "(status_cnt_q == FifoDepth[(UsageWidth - 1):0]) 1 -1" (2 "1")
 CHECKSUM: "1554000969 2299028823"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.g_axi_lite.u_axi_lite_from_mem.i_fifo_rsp_mux
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.g_axi_lite.u_axi_lite_from_mem.i_fifo_rsp_mux
 ANNOTATION: "VC_COV_UNR"
 Condition 2 "2732119959" "(write_pointer_q == (FifoDepth[0] - 1)) 1 -1" (1 "0")
 ANNOTATION: "VC_COV_UNR"
@@ -87136,7 +87136,7 @@ Condition 5 "4268026192" "(push_i && pop_i && ((~full_o)) && ((~empty_o))) 1 -1"
 ANNOTATION: "VC_COV_UNR"
 Condition 5 "4268026192" "(push_i && pop_i && ((~full_o)) && ((~empty_o))) 1 -1" (5 "1111")
 CHECKSUM: "1554000969 2299028823"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_security_err_slv.u_axi_err_slv.i_r_fifo
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_security_err_slv.u_axi_err_slv.i_r_fifo
 ANNOTATION: "VC_COV_UNR"
 Condition 1 "3544627547" "(push_i && ((~full_o))) 1 -1" (2 "10")
 ANNOTATION: "VC_COV_UNR"
@@ -87156,7 +87156,7 @@ Condition 5 "4268026192" "(push_i && pop_i && ((~full_o)) && ((~empty_o))) 1 -1"
 ANNOTATION: "VC_COV_UNR"
 Condition 5 "4268026192" "(push_i && pop_i && ((~full_o)) && ((~empty_o))) 1 -1" (5 "1111")
 CHECKSUM: "1554000969 1642620095"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_security_err_slv.u_axi_err_slv.i_w_fifo
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_security_err_slv.u_axi_err_slv.i_w_fifo
 ANNOTATION: "VC_COV_UNR"
 Condition 1 "3544627547" "(push_i && ((~full_o))) 1 -1" (2 "10")
 ANNOTATION: "VC_COV_UNR"
@@ -87174,7 +87174,7 @@ Condition 5 "4268026192" "(push_i && pop_i && ((~full_o)) && ((~empty_o))) 1 -1"
 ANNOTATION: "VC_COV_UNR"
 Condition 6 "1152284820" "(FallThrough && (status_cnt_q == 1'b0) && push_i) 1 -1" (1 "-01")
 CHECKSUM: "1336120779 652491955"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_security_err_slv.u_axi_lite_to_axi
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_security_err_slv.u_axi_lite_to_axi
 ANNOTATION: "VC_COV_UNR"
 Toggle 0to1 slv_req_lite_i.ar.prot [0] "logic slv_req_lite_i.ar.prot[2:0]"
 ANNOTATION: "VC_COV_UNR"
@@ -87784,7 +87784,7 @@ Toggle 0to1 mst_resp_i.b.id "logic mst_resp_i.b.id"
 ANNOTATION: "VC_COV_UNR"
 Toggle 1to0 mst_resp_i.b.id "logic mst_resp_i.b.id"
 CHECKSUM: "232971007 1700146514"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi
 ANNOTATION: "VC_COV_UNR"
 Toggle 0to1 o_axi_req.ar.prot [0] "logic o_axi_req.ar.prot[2:0]"
 ANNOTATION: "VC_COV_UNR"
@@ -87818,7 +87818,7 @@ Toggle 0to1 dmi_req_ready "logic dmi_req_ready"
 ANNOTATION: "VC_COV_UNR"
 Toggle 1to0 dmi_req_ready "logic dmi_req_ready"
 CHECKSUM: "2223618541 3897460212"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi
 ANNOTATION: "VC_COV_UNR"
 Toggle 0to1 axi_req_o.ar.prot [0] "logic axi_req_o.ar.prot[2:0]"
 ANNOTATION: "VC_COV_UNR"
@@ -88064,57 +88064,57 @@ Toggle 0to1 gen_axi_lite.demux_resp[1].b.resp [1] "logic gen_axi_lite.demux_resp
 ANNOTATION: "VC_COV_UNR"
 Toggle 1to0 gen_axi_lite.demux_resp[1].b.resp [1] "logic gen_axi_lite.demux_resp[1].b.resp[1:0]"
 CHECKSUM: "2551958735 1614252707"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_req.i_cc_cdc_2phase_clearable.i_src.i_cdc_reset_ctrlr_half.i_state_transition_cdc_dst
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_req.i_cc_cdc_2phase_clearable.i_src.i_cdc_reset_ctrlr_half.i_state_transition_cdc_dst
 ANNOTATION: "VC_COV_UNR"
 Branch 1 "1017304395" "state_q" (0) "state_q IDLE ,1,1,-,-"
 CHECKSUM: "2551958735 1614252707"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_req.i_cc_cdc_2phase_clearable.i_dst.i_cdc_reset_ctrlr_half.i_state_transition_cdc_dst
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_req.i_cc_cdc_2phase_clearable.i_dst.i_cdc_reset_ctrlr_half.i_state_transition_cdc_dst
 ANNOTATION: "VC_COV_UNR"
 Branch 1 "1017304395" "state_q" (0) "state_q IDLE ,1,1,-,-"
 CHECKSUM: "2551958735 1614252707"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_resp.i_cc_cdc_2phase_clearable.i_src.i_cdc_reset_ctrlr_half.i_state_transition_cdc_dst
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_resp.i_cc_cdc_2phase_clearable.i_src.i_cdc_reset_ctrlr_half.i_state_transition_cdc_dst
 ANNOTATION: "VC_COV_UNR"
 Branch 1 "1017304395" "state_q" (0) "state_q IDLE ,1,1,-,-"
 CHECKSUM: "2551958735 1614252707"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_resp.i_cc_cdc_2phase_clearable.i_dst.i_cdc_reset_ctrlr_half.i_state_transition_cdc_dst
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_resp.i_cc_cdc_2phase_clearable.i_dst.i_cdc_reset_ctrlr_half.i_state_transition_cdc_dst
 ANNOTATION: "VC_COV_UNR"
 Branch 1 "1017304395" "state_q" (0) "state_q IDLE ,1,1,-,-"
 CHECKSUM: "2319321983 839981001"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_security_err_slv.u_axi_err_slv
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_security_err_slv.u_axi_err_slv
 ANNOTATION: "VC_COV_UNR"
 Branch 2 "2620844533" "r_busy_q" (1) "r_busy_q 1,1,0,-"
 ANNOTATION: "VC_COV_UNR"
 Branch 2 "2620844533" "r_busy_q" (2) "r_busy_q 1,0,-,-"
 CHECKSUM: "1554000969 2202196727"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dm_csrs.i_fifo.i_cc_fifo
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dm_csrs.i_fifo.i_cc_fifo
 ANNOTATION: "VC_COV_UNR"
 Branch 3 "2210493212" "((FallThrough && (status_cnt_q == 2'b0)) && push_i)" (1) "((FallThrough && (status_cnt_q == 2'b0)) && push_i) 1,0"
 CHECKSUM: "1554000969 2202196727"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_security_demux.gen_demux.i_w_fifo
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_security_demux.gen_demux.i_w_fifo
 ANNOTATION: "VC_COV_UNR"
 Branch 2 "3174745807" "(((push_i && pop_i) && (~full_o)) && (~empty_o))" (0) "(((push_i && pop_i) && (~full_o)) && (~empty_o)) 1"
 ANNOTATION: "VC_COV_UNR"
 Branch 3 "2210493212" "((FallThrough && (status_cnt_q == 2'b0)) && push_i)" (1) "((FallThrough && (status_cnt_q == 2'b0)) && push_i) 1,0"
 CHECKSUM: "1554000969 2202196727"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_security_demux.gen_demux.i_b_fifo
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_security_demux.gen_demux.i_b_fifo
 ANNOTATION: "VC_COV_UNR"
 Branch 2 "3174745807" "(((push_i && pop_i) && (~full_o)) && (~empty_o))" (0) "(((push_i && pop_i) && (~full_o)) && (~empty_o)) 1"
 ANNOTATION: "VC_COV_UNR"
 Branch 3 "2210493212" "((FallThrough && (status_cnt_q == 2'b0)) && push_i)" (1) "((FallThrough && (status_cnt_q == 2'b0)) && push_i) 1,0"
 CHECKSUM: "1554000969 2202196727"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_security_demux.gen_demux.i_r_fifo
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_security_demux.gen_demux.i_r_fifo
 ANNOTATION: "VC_COV_UNR"
 Branch 2 "3174745807" "(((push_i && pop_i) && (~full_o)) && (~empty_o))" (0) "(((push_i && pop_i) && (~full_o)) && (~empty_o)) 1"
 ANNOTATION: "VC_COV_UNR"
 Branch 3 "2210493212" "((FallThrough && (status_cnt_q == 2'b0)) && push_i)" (1) "((FallThrough && (status_cnt_q == 2'b0)) && push_i) 1,0"
 CHECKSUM: "1554000969 2202196727"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_security_err_slv.u_axi_err_slv.i_b_fifo
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_security_err_slv.u_axi_err_slv.i_b_fifo
 ANNOTATION: "VC_COV_UNR"
 Branch 2 "3174745807" "(((push_i && pop_i) && (~full_o)) && (~empty_o))" (0) "(((push_i && pop_i) && (~full_o)) && (~empty_o)) 1"
 ANNOTATION: "VC_COV_UNR"
 Branch 3 "2210493212" "((FallThrough && (status_cnt_q == 2'b0)) && push_i)" (1) "((FallThrough && (status_cnt_q == 2'b0)) && push_i) 1,0"
 CHECKSUM: "1554000969 2876521876"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.g_axi_lite.u_axi_lite_from_mem.i_fifo_rsp_mux
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.g_axi_lite.u_axi_lite_from_mem.i_fifo_rsp_mux
 ANNOTATION: "VC_COV_UNR"
 Branch 0 "2755705648" "(push_i && (~full_o))" (1) "(push_i && (~full_o)) 1,0"
 ANNOTATION: "VC_COV_UNR"
@@ -88124,7 +88124,7 @@ Branch 2 "3174745807" "(((push_i && pop_i) && (~full_o)) && (~empty_o))" (0) "((
 ANNOTATION: "VC_COV_UNR"
 Branch 3 "822907671" "((FallThrough && (status_cnt_q == 1'b0)) && push_i)" (1) "((FallThrough && (status_cnt_q == 1'b0)) && push_i) 1,0"
 CHECKSUM: "1554000969 2876521876"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_security_err_slv.u_axi_err_slv.i_w_fifo
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_security_err_slv.u_axi_err_slv.i_w_fifo
 ANNOTATION: "VC_COV_UNR"
 Branch 0 "2755705648" "(push_i && (~full_o))" (1) "(push_i && (~full_o)) 1,0"
 ANNOTATION: "VC_COV_UNR"
@@ -88134,7 +88134,7 @@ Branch 2 "3174745807" "(((push_i && pop_i) && (~full_o)) && (~empty_o))" (0) "((
 ANNOTATION: "VC_COV_UNR"
 Branch 3 "822907671" "((FallThrough && (status_cnt_q == 1'b0)) && push_i)" (0) "((FallThrough && (status_cnt_q == 1'b0)) && push_i) 1,1"
 CHECKSUM: "1554000969 2876521876"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_security_err_slv.u_axi_err_slv.i_r_fifo
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_security_err_slv.u_axi_err_slv.i_r_fifo
 ANNOTATION: "VC_COV_UNR"
 Branch 0 "2755705648" "(push_i && (~full_o))" (1) "(push_i && (~full_o)) 1,0"
 ANNOTATION: "VC_COV_UNR"
@@ -88144,7 +88144,7 @@ Branch 2 "3174745807" "(((push_i && pop_i) && (~full_o)) && (~empty_o))" (0) "((
 ANNOTATION: "VC_COV_UNR"
 Branch 3 "822907671" "((FallThrough && (status_cnt_q == 1'b0)) && push_i)" (1) "((FallThrough && (status_cnt_q == 1'b0)) && push_i) 1,0"
 CHECKSUM: "3613859551 3659926832"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_security_demux.gen_demux.i_ar_spill_reg.spill_register_flushable_i
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_security_demux.gen_demux.i_ar_spill_reg.spill_register_flushable_i
 ANNOTATION: "VC_COV_UNR"
 Toggle 0to1 ready_o "logic ready_o"
 ANNOTATION: "VC_COV_UNR"
@@ -88202,7 +88202,7 @@ Toggle 0to1 gen_spill_reg.b_data_q.ar.prot [2] "logic gen_spill_reg.b_data_q.ar.
 ANNOTATION: "VC_COV_UNR"
 Toggle 1to0 gen_spill_reg.b_data_q.ar.prot [2] "logic gen_spill_reg.b_data_q.ar.prot[2:0]"
 CHECKSUM: "3613859551 3189210979"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_security_demux.gen_demux.i_aw_spill_reg.spill_register_flushable_i
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_security_demux.gen_demux.i_aw_spill_reg.spill_register_flushable_i
 ANNOTATION: "VC_COV_UNR"
 Toggle 0to1 data_i.aw.prot [0] "logic data_i.aw.prot[2:0]"
 ANNOTATION: "VC_COV_UNR"
@@ -88256,51 +88256,51 @@ Toggle 0to1 gen_spill_reg.b_data_q.aw.prot [2] "logic gen_spill_reg.b_data_q.aw.
 ANNOTATION: "VC_COV_UNR"
 Toggle 1to0 gen_spill_reg.b_data_q.aw.prot [2] "logic gen_spill_reg.b_data_q.aw.prot[2:0]"
 CHECKSUM: "2551958735 1614252707"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_req.i_cc_cdc_2phase_clearable.i_src.i_cdc_reset_ctrlr_half.i_state_transition_cdc_dst
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_req.i_cc_cdc_2phase_clearable.i_src.i_cdc_reset_ctrlr_half.i_state_transition_cdc_dst
 ANNOTATION: "VC_COV_UNR"
 Branch 1 "1017304395" "state_q" (0) "state_q IDLE ,1,1,-,-"
 CHECKSUM: "2551958735 1614252707"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_req.i_cc_cdc_2phase_clearable.i_dst.i_cdc_reset_ctrlr_half.i_state_transition_cdc_dst
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_req.i_cc_cdc_2phase_clearable.i_dst.i_cdc_reset_ctrlr_half.i_state_transition_cdc_dst
 ANNOTATION: "VC_COV_UNR"
 Branch 1 "1017304395" "state_q" (0) "state_q IDLE ,1,1,-,-"
 CHECKSUM: "2551958735 1614252707"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_resp.i_cc_cdc_2phase_clearable.i_src.i_cdc_reset_ctrlr_half.i_state_transition_cdc_dst
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_resp.i_cc_cdc_2phase_clearable.i_src.i_cdc_reset_ctrlr_half.i_state_transition_cdc_dst
 ANNOTATION: "VC_COV_UNR"
 Branch 1 "1017304395" "state_q" (0) "state_q IDLE ,1,1,-,-"
 CHECKSUM: "2551958735 1614252707"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_resp.i_cc_cdc_2phase_clearable.i_dst.i_cdc_reset_ctrlr_half.i_state_transition_cdc_dst
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_resp.i_cc_cdc_2phase_clearable.i_dst.i_cdc_reset_ctrlr_half.i_state_transition_cdc_dst
 ANNOTATION: "VC_COV_UNR"
 Branch 1 "1017304395" "state_q" (0) "state_q IDLE ,1,1,-,-"
 CHECKSUM: "1345153873 1989221782"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_resp.i_cc_cdc_2phase_clearable.i_src
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_resp.i_cc_cdc_2phase_clearable.i_src
 ANNOTATION: "VC_COV_UNR"
 Condition 1 "2668315612" "(src_valid_i & ((!src_isolate_req))) 1 -1" (2 "10")
 CHECKSUM: "2551958735 1970522128"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_req.i_cc_cdc_2phase_clearable.i_src.i_cdc_reset_ctrlr_half.i_state_transition_cdc_dst
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_req.i_cc_cdc_2phase_clearable.i_src.i_cdc_reset_ctrlr_half.i_state_transition_cdc_dst
 ANNOTATION: "VC_COV_UNR"
 Condition 2 "716559830" "(output_ready == 1'b1) 1 -1" (2 "1")
 CHECKSUM: "2551958735 1970522128"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_req.i_cc_cdc_2phase_clearable.i_dst.i_cdc_reset_ctrlr_half.i_state_transition_cdc_dst
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_req.i_cc_cdc_2phase_clearable.i_dst.i_cdc_reset_ctrlr_half.i_state_transition_cdc_dst
 ANNOTATION: "VC_COV_UNR"
 Condition 2 "716559830" "(output_ready == 1'b1) 1 -1" (2 "1")
 CHECKSUM: "2551958735 1970522128"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_resp.i_cc_cdc_2phase_clearable.i_src.i_cdc_reset_ctrlr_half.i_state_transition_cdc_dst
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_resp.i_cc_cdc_2phase_clearable.i_src.i_cdc_reset_ctrlr_half.i_state_transition_cdc_dst
 ANNOTATION: "VC_COV_UNR"
 Condition 2 "716559830" "(output_ready == 1'b1) 1 -1" (2 "1")
 CHECKSUM: "2551958735 1970522128"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_resp.i_cc_cdc_2phase_clearable.i_dst.i_cdc_reset_ctrlr_half.i_state_transition_cdc_dst
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_resp.i_cc_cdc_2phase_clearable.i_dst.i_cdc_reset_ctrlr_half.i_state_transition_cdc_dst
 ANNOTATION: "VC_COV_UNR"
 Condition 2 "716559830" "(output_ready == 1'b1) 1 -1" (2 "1")
 CHECKSUM: "2634975564 3023703989"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_req.i_cc_cdc_2phase_clearable.i_dst
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_req.i_cc_cdc_2phase_clearable.i_dst
 ANNOTATION: "VC_COV_UNR"
 Condition 1 "2617280946" "(dst_ready_i & ((!dst_isolate_req))) 1 -1" (1 "01")
 CHECKSUM: "2634975564 3023703989"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_resp.i_cc_cdc_2phase_clearable.i_dst
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_resp.i_cc_cdc_2phase_clearable.i_dst
 ANNOTATION: "VC_COV_UNR"
 Condition 2 "361907913" "(dst_valid & ((!dst_isolate_req))) 1 -1" (2 "10")
 CHECKSUM: "1304773357 4144165569"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.u_dmi_tdr_bridge
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.u_dmi_tdr_bridge
 ANNOTATION: "VC_COV_UNR"
 Toggle 0to1 i_dmi_req_ready "logic i_dmi_req_ready"
 ANNOTATION: "VC_COV_UNR"
@@ -88310,7 +88310,7 @@ Toggle 0to1 error_dmi_op_failed "logic error_dmi_op_failed"
 ANNOTATION: "VC_COV_UNR"
 Toggle 1to0 error_dmi_op_failed "logic error_dmi_op_failed"
 CHECKSUM: "1554000969 1778482054"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.u_dm_csrs.i_fifo.i_cc_fifo
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.u_dm_csrs.i_fifo.i_cc_fifo
 ANNOTATION: "VC_COV_UNR"
 Toggle 0to1 full_o "logic full_o"
 ANNOTATION: "VC_COV_UNR"
@@ -88328,39 +88328,39 @@ Toggle 0to1 status_cnt_q [1] "logic status_cnt_q[1:0]"
 ANNOTATION: "VC_COV_UNR"
 Toggle 1to0 status_cnt_q [1] "logic status_cnt_q[1:0]"
 CHECKSUM: "3072487905 3578022211"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_req.i_cc_cdc_2phase_clearable
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_req.i_cc_cdc_2phase_clearable
 ANNOTATION: "VC_COV_UNR"
 Toggle 0to1 dst_ready_i "logic dst_ready_i"
 ANNOTATION: "VC_COV_UNR"
 Toggle 1to0 dst_ready_i "logic dst_ready_i"
 CHECKSUM: "507902387 4230085963"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_resp.i_cc_cdc_2phase_clearable.i_src.i_src
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_resp.i_cc_cdc_2phase_clearable.i_src.i_src
 ANNOTATION: "VC_COV_UNR"
 Condition 1 "340281680" "(valid_i && ready_o) 1 -1" (2 "10")
 CHECKSUM: "2465700344 3910493786"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_req.i_cc_cdc_2phase_clearable.i_dst.i_dst
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_req.i_cc_cdc_2phase_clearable.i_dst.i_dst
 ANNOTATION: "VC_COV_UNR"
 Condition 2 "3486592575" "((req_synced != req_synced_q1) && ((!valid_o))) 1 -1" (2 "10")
 CHECKSUM: "2465700344 3910493786"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_resp.i_cc_cdc_2phase_clearable.i_dst.i_dst
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_resp.i_cc_cdc_2phase_clearable.i_dst.i_dst
 ANNOTATION: "VC_COV_UNR"
 Condition 1 "2253990315" "(valid_o && ready_i) 1 -1" (2 "10")
 ANNOTATION: "VC_COV_UNR"
 Condition 2 "3486592575" "((req_synced != req_synced_q1) && ((!valid_o))) 1 -1" (2 "10")
 CHECKSUM: "2634975564 1863449243"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_req.i_cc_cdc_2phase_clearable.i_dst
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_req.i_cc_cdc_2phase_clearable.i_dst
 ANNOTATION: "VC_COV_UNR"
 Toggle 0to1 dst_ready_i "logic dst_ready_i"
 ANNOTATION: "VC_COV_UNR"
 Toggle 1to0 dst_ready_i "logic dst_ready_i"
 CHECKSUM: "2356481204 4150542472"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_req
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_req
 ANNOTATION: "VC_COV_UNR"
 Toggle 0to1 dst_ready_i "logic dst_ready_i"
 ANNOTATION: "VC_COV_UNR"
 Toggle 1to0 dst_ready_i "logic dst_ready_i"
 CHECKSUM: "3202105233 1661730437"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.u_dm_csrs.i_fifo
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.u_dm_csrs.i_fifo
 ANNOTATION: "VC_COV_UNR"
 Toggle 0to1 full_o "logic full_o"
 ANNOTATION: "VC_COV_UNR"
@@ -88370,43 +88370,43 @@ Toggle 0to1 usage [1] "logic usage[1:0]"
 ANNOTATION: "VC_COV_UNR"
 Toggle 1to0 usage [1] "logic usage[1:0]"
 CHECKSUM: "2551958735 2961713895"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_resp.i_cc_cdc_2phase_clearable.i_dst.i_cdc_reset_ctrlr_half.i_state_transition_cdc_dst
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_resp.i_cc_cdc_2phase_clearable.i_dst.i_cdc_reset_ctrlr_half.i_state_transition_cdc_dst
 ANNOTATION: "VC_COV_UNR"
 Block 8 "1917079536" "state_d = WAIT_REQ_DEASSERT;"
 CHECKSUM: "2551958735 2961713895"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_resp.i_cc_cdc_2phase_clearable.i_src.i_cdc_reset_ctrlr_half.i_state_transition_cdc_dst
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_resp.i_cc_cdc_2phase_clearable.i_src.i_cdc_reset_ctrlr_half.i_state_transition_cdc_dst
 ANNOTATION: "VC_COV_UNR"
 Block 8 "1917079536" "state_d = WAIT_REQ_DEASSERT;"
 CHECKSUM: "2551958735 2961713895"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_req.i_cc_cdc_2phase_clearable.i_dst.i_cdc_reset_ctrlr_half.i_state_transition_cdc_dst
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_req.i_cc_cdc_2phase_clearable.i_dst.i_cdc_reset_ctrlr_half.i_state_transition_cdc_dst
 ANNOTATION: "VC_COV_UNR"
 Block 8 "1917079536" "state_d = WAIT_REQ_DEASSERT;"
 CHECKSUM: "2551958735 2961713895"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_req.i_cc_cdc_2phase_clearable.i_src.i_cdc_reset_ctrlr_half.i_state_transition_cdc_dst
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_req.i_cc_cdc_2phase_clearable.i_src.i_cdc_reset_ctrlr_half.i_state_transition_cdc_dst
 ANNOTATION: "VC_COV_UNR"
 Block 8 "1917079536" "state_d = WAIT_REQ_DEASSERT;"
 CHECKSUM: "2551958735 3839436018"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_req.i_cc_cdc_2phase_clearable.i_src.i_cdc_reset_ctrlr_half.i_state_transition_cdc_dst
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_req.i_cc_cdc_2phase_clearable.i_src.i_cdc_reset_ctrlr_half.i_state_transition_cdc_dst
 Fsm state_q "3839436018"
 ANNOTATION: "VC_COV_UNR"
 Transition IDLE->WAIT_REQ_DEASSERT "0->2"
 CHECKSUM: "2551958735 3839436018"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_req.i_cc_cdc_2phase_clearable.i_dst.i_cdc_reset_ctrlr_half.i_state_transition_cdc_dst
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_req.i_cc_cdc_2phase_clearable.i_dst.i_cdc_reset_ctrlr_half.i_state_transition_cdc_dst
 Fsm state_q "3839436018"
 ANNOTATION: "VC_COV_UNR"
 Transition IDLE->WAIT_REQ_DEASSERT "0->2"
 CHECKSUM: "2551958735 3839436018"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_resp.i_cc_cdc_2phase_clearable.i_src.i_cdc_reset_ctrlr_half.i_state_transition_cdc_dst
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_resp.i_cc_cdc_2phase_clearable.i_src.i_cdc_reset_ctrlr_half.i_state_transition_cdc_dst
 Fsm state_q "3839436018"
 ANNOTATION: "VC_COV_UNR"
 Transition IDLE->WAIT_REQ_DEASSERT "0->2"
 CHECKSUM: "2551958735 3839436018"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_resp.i_cc_cdc_2phase_clearable.i_dst.i_cdc_reset_ctrlr_half.i_state_transition_cdc_dst
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_resp.i_cc_cdc_2phase_clearable.i_dst.i_cdc_reset_ctrlr_half.i_state_transition_cdc_dst
 Fsm state_q "3839436018"
 ANNOTATION: "VC_COV_UNR"
 Transition IDLE->WAIT_REQ_DEASSERT "0->2"
 CHECKSUM: "3808474005 972448348"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_req.i_cc_cdc_2phase_clearable.i_src.i_cdc_reset_ctrlr_half
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_req.i_cc_cdc_2phase_clearable.i_src.i_cdc_reset_ctrlr_half
 Fsm initiator_state_q "972448348"
 ANNOTATION: "VC_COV_UNR"
 State WAIT_CLEAR_ACK "6"
@@ -88417,7 +88417,7 @@ Transition CLEAR->POST_CLEAR "4->7"
 ANNOTATION: "VC_COV_UNR"
 Transition ISOLATE->CLEAR "1->4"
 CHECKSUM: "3808474005 972448348"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_resp.i_cc_cdc_2phase_clearable.i_dst.i_cdc_reset_ctrlr_half
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_resp.i_cc_cdc_2phase_clearable.i_dst.i_cdc_reset_ctrlr_half
 Fsm initiator_state_q "972448348"
 ANNOTATION: "VC_COV_UNR"
 State WAIT_CLEAR_ACK "6"
@@ -88428,12 +88428,12 @@ Transition CLEAR->POST_CLEAR "4->7"
 ANNOTATION: "VC_COV_UNR"
 Transition ISOLATE->CLEAR "1->4"
 CHECKSUM: "1304773357 683629534"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.u_dmi_tdr_bridge
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.u_dmi_tdr_bridge
 Fsm error_q "376896241"
 ANNOTATION: "VC_COV_UNR"
 State DMI_OP_FAILED "2"
 CHECKSUM: "3808474005 1418816839"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_req.i_cc_cdc_2phase_clearable.i_src.i_cdc_reset_ctrlr_half
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_req.i_cc_cdc_2phase_clearable.i_src.i_cdc_reset_ctrlr_half
 ANNOTATION: "VC_COV_UNR"
 Block 6 "2264545159" "initiator_state_d = CLEAR;"
 ANNOTATION: "VC_COV_UNR"
@@ -88449,7 +88449,7 @@ Block 25 "92639233" "initiator_isolate_out = 1'b1;"
 ANNOTATION: "VC_COV_UNR"
 Block 26 "3803788988" "initiator_state_d = POST_CLEAR;"
 CHECKSUM: "3808474005 1418816839"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_resp.i_cc_cdc_2phase_clearable.i_dst.i_cdc_reset_ctrlr_half
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_resp.i_cc_cdc_2phase_clearable.i_dst.i_cdc_reset_ctrlr_half
 ANNOTATION: "VC_COV_UNR"
 Block 6 "2264545159" "initiator_state_d = CLEAR;"
 ANNOTATION: "VC_COV_UNR"
@@ -88465,7 +88465,7 @@ Block 25 "92639233" "initiator_isolate_out = 1'b1;"
 ANNOTATION: "VC_COV_UNR"
 Block 26 "3803788988" "initiator_state_d = POST_CLEAR;"
 CHECKSUM: "1304773357 2696130769"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.u_dmi_tdr_bridge
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.u_dmi_tdr_bridge
 ANNOTATION: "VC_COV_UNR"
 Condition 10 "976283104" "(error_dmi_op_failed && (error_q == DMI_NO_ERROR)) 1 -1" (2 "10")
 ANNOTATION: "VC_COV_UNR"
@@ -88479,7 +88479,7 @@ Condition 14 "3446910153" "((error_q == DMI_OP_FAILED) || error_dmi_op_failed) 1
 ANNOTATION: "VC_COV_UNR"
 Condition 15 "4184438011" "(error_q == DMI_OP_FAILED) 1 -1" (2 "1")
 CHECKSUM: "1304773357 1950199550"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.u_dmi_tdr_bridge
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.u_dmi_tdr_bridge
 ANNOTATION: "VC_COV_UNR"
 Block 20 "2249246203" "data_d = DataFailed;"
 ANNOTATION: "VC_COV_UNR"
@@ -88493,7 +88493,7 @@ Block 48 "3372295096" "error_d = DMI_OP_FAILED;"
 ANNOTATION: "VC_COV_UNR"
 Block 59 "2483691471" "tdr_status = DMI_OP_FAILED;"
 CHECKSUM: "1304773357 4044974379"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.u_dmi_tdr_bridge
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.u_dmi_tdr_bridge
 ANNOTATION: "VC_COV_UNR"
 Branch 1 "2613312233" "state_q" (7) "state_q WAIT_READ_VALID ,-,-,-,-,1,DTM_ERR ,-,-,-,-"
 ANNOTATION: "VC_COV_UNR"
@@ -88507,21 +88507,21 @@ Branch 5 "2829816747" "(error_dmi_op_failed && (error_q == DMI_NO_ERROR))" (0) "
 ANNOTATION: "VC_COV_UNR"
 Branch 8 "161404862" "(((error_q == DMI_NO_ERROR) && (!error_dmi_busy)) && (!error_dmi_op_failed))" (1) "(((error_q == DMI_NO_ERROR) && (!error_dmi_busy)) && (!error_dmi_op_failed)) 0,1"
 CHECKSUM: "507902387 4230085963"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_resp.i_cc_cdc_2phase_clearable.i_src.i_src
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_resp.i_cc_cdc_2phase_clearable.i_src.i_src
 ANNOTATION: "VC_COV_UNR"
 Condition 1 "340281680" "(valid_i && ready_o) 1 -1" (2 "10")
 CHECKSUM: "2465700344 3910493786"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_req.i_cc_cdc_2phase_clearable.i_dst.i_dst
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_req.i_cc_cdc_2phase_clearable.i_dst.i_dst
 ANNOTATION: "VC_COV_UNR"
 Condition 2 "3486592575" "((req_synced != req_synced_q1) && ((!valid_o))) 1 -1" (2 "10")
 CHECKSUM: "2465700344 3910493786"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_resp.i_cc_cdc_2phase_clearable.i_dst.i_dst
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_resp.i_cc_cdc_2phase_clearable.i_dst.i_dst
 ANNOTATION: "VC_COV_UNR"
 Condition 1 "2253990315" "(valid_o && ready_i) 1 -1" (2 "10")
 ANNOTATION: "VC_COV_UNR"
 Condition 2 "3486592575" "((req_synced != req_synced_q1) && ((!valid_o))) 1 -1" (2 "10")
 CHECKSUM: "1304773357 2696130769"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge
 ANNOTATION: "VC_COV_UNR"
 Condition 10 "976283104" "(error_dmi_op_failed && (error_q == DMI_NO_ERROR)) 1 -1" (2 "10")
 ANNOTATION: "VC_COV_UNR"
@@ -88535,24 +88535,24 @@ Condition 14 "3446910153" "((error_q == DMI_OP_FAILED) || error_dmi_op_failed) 1
 ANNOTATION: "VC_COV_UNR"
 Condition 15 "4184438011" "(error_q == DMI_OP_FAILED) 1 -1" (2 "1")
 CHECKSUM: "2634975564 1863449243"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_req.i_cc_cdc_2phase_clearable.i_dst
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_req.i_cc_cdc_2phase_clearable.i_dst
 ANNOTATION: "VC_COV_UNR"
 Toggle 0to1 dst_ready_i "logic dst_ready_i"
 ANNOTATION: "VC_COV_UNR"
 Toggle 1to0 dst_ready_i "logic dst_ready_i"
 CHECKSUM: "2356481204 4150542472"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_req
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_req
 ANNOTATION: "VC_COV_UNR"
 Toggle 0to1 dst_ready_i "logic dst_ready_i"
 ANNOTATION: "VC_COV_UNR"
 Toggle 1to0 dst_ready_i "logic dst_ready_i"
 CHECKSUM: "1304773357 683629534"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge
 Fsm error_q "376896241"
 ANNOTATION: "VC_COV_UNR"
 State DMI_OP_FAILED "2"
 CHECKSUM: "1304773357 4144165569"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge
 ANNOTATION: "VC_COV_UNR"
 Toggle 0to1 i_dmi_req_ready "logic i_dmi_req_ready"
 ANNOTATION: "VC_COV_UNR"
@@ -88562,7 +88562,7 @@ Toggle 0to1 error_dmi_op_failed "logic error_dmi_op_failed"
 ANNOTATION: "VC_COV_UNR"
 Toggle 1to0 error_dmi_op_failed "logic error_dmi_op_failed"
 CHECKSUM: "1554000969 1778482054"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dm_csrs.i_fifo.i_cc_fifo
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dm_csrs.i_fifo.i_cc_fifo
 ANNOTATION: "VC_COV_UNR"
 Toggle 0to1 full_o "logic full_o"
 ANNOTATION: "VC_COV_UNR"
@@ -88580,25 +88580,25 @@ Toggle 0to1 status_cnt_q [1] "logic status_cnt_q[1:0]"
 ANNOTATION: "VC_COV_UNR"
 Toggle 1to0 status_cnt_q [1] "logic status_cnt_q[1:0]"
 CHECKSUM: "3072487905 3578022211"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_req.i_cc_cdc_2phase_clearable
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_req.i_cc_cdc_2phase_clearable
 ANNOTATION: "VC_COV_UNR"
 Toggle 0to1 dst_ready_i "logic dst_ready_i"
 ANNOTATION: "VC_COV_UNR"
 Toggle 1to0 dst_ready_i "logic dst_ready_i"
 CHECKSUM: "1345153873 1989221782"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_resp.i_cc_cdc_2phase_clearable.i_src
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_resp.i_cc_cdc_2phase_clearable.i_src
 ANNOTATION: "VC_COV_UNR"
 Condition 1 "2668315612" "(src_valid_i & ((!src_isolate_req))) 1 -1" (2 "10")
 CHECKSUM: "2634975564 3023703989"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_req.i_cc_cdc_2phase_clearable.i_dst
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_req.i_cc_cdc_2phase_clearable.i_dst
 ANNOTATION: "VC_COV_UNR"
 Condition 1 "2617280946" "(dst_ready_i & ((!dst_isolate_req))) 1 -1" (1 "01")
 CHECKSUM: "2634975564 3023703989"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_resp.i_cc_cdc_2phase_clearable.i_dst
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_resp.i_cc_cdc_2phase_clearable.i_dst
 ANNOTATION: "VC_COV_UNR"
 Condition 2 "361907913" "(dst_valid & ((!dst_isolate_req))) 1 -1" (2 "10")
 CHECKSUM: "3202105233 1661730437"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dm_csrs.i_fifo
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dm_csrs.i_fifo
 ANNOTATION: "VC_COV_UNR"
 Toggle 0to1 full_o "logic full_o"
 ANNOTATION: "VC_COV_UNR"
@@ -88608,24 +88608,24 @@ Toggle 0to1 usage [1] "logic usage[1:0]"
 ANNOTATION: "VC_COV_UNR"
 Toggle 1to0 usage [1] "logic usage[1:0]"
 CHECKSUM: "1304773357 683629534"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge
 Fsm error_q "376896241"
 ANNOTATION: "VC_COV_UNR"
 State DMI_OP_FAILED "2"
 CHECKSUM: "1345153873 1989221782"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_resp.i_cc_cdc_2phase_clearable.i_src
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_resp.i_cc_cdc_2phase_clearable.i_src
 ANNOTATION: "VC_COV_UNR"
 Condition 1 "2668315612" "(src_valid_i & ((!src_isolate_req))) 1 -1" (2 "10")
 CHECKSUM: "2634975564 3023703989"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_req.i_cc_cdc_2phase_clearable.i_dst
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_req.i_cc_cdc_2phase_clearable.i_dst
 ANNOTATION: "VC_COV_UNR"
 Condition 1 "2617280946" "(dst_ready_i & ((!dst_isolate_req))) 1 -1" (1 "01")
 CHECKSUM: "2634975564 3023703989"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_resp.i_cc_cdc_2phase_clearable.i_dst
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_resp.i_cc_cdc_2phase_clearable.i_dst
 ANNOTATION: "VC_COV_UNR"
 Condition 2 "361907913" "(dst_valid & ((!dst_isolate_req))) 1 -1" (2 "10")
 CHECKSUM: "1304773357 4144165569"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge
 ANNOTATION: "VC_COV_UNR"
 Toggle 0to1 i_dmi_req_ready "logic i_dmi_req_ready"
 ANNOTATION: "VC_COV_UNR"
@@ -88635,7 +88635,7 @@ Toggle 0to1 error_dmi_op_failed "logic error_dmi_op_failed"
 ANNOTATION: "VC_COV_UNR"
 Toggle 1to0 error_dmi_op_failed "logic error_dmi_op_failed"
 CHECKSUM: "1554000969 1778482054"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dm_csrs.i_fifo.i_cc_fifo
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dm_csrs.i_fifo.i_cc_fifo
 ANNOTATION: "VC_COV_UNR"
 Toggle 0to1 full_o "logic full_o"
 ANNOTATION: "VC_COV_UNR"
@@ -88653,39 +88653,39 @@ Toggle 0to1 status_cnt_q [1] "logic status_cnt_q[1:0]"
 ANNOTATION: "VC_COV_UNR"
 Toggle 1to0 status_cnt_q [1] "logic status_cnt_q[1:0]"
 CHECKSUM: "3072487905 3578022211"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_req.i_cc_cdc_2phase_clearable
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_req.i_cc_cdc_2phase_clearable
 ANNOTATION: "VC_COV_UNR"
 Toggle 0to1 dst_ready_i "logic dst_ready_i"
 ANNOTATION: "VC_COV_UNR"
 Toggle 1to0 dst_ready_i "logic dst_ready_i"
 CHECKSUM: "2634975564 1863449243"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_req.i_cc_cdc_2phase_clearable.i_dst
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_req.i_cc_cdc_2phase_clearable.i_dst
 ANNOTATION: "VC_COV_UNR"
 Toggle 0to1 dst_ready_i "logic dst_ready_i"
 ANNOTATION: "VC_COV_UNR"
 Toggle 1to0 dst_ready_i "logic dst_ready_i"
 CHECKSUM: "2356481204 4150542472"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_req
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_req
 ANNOTATION: "VC_COV_UNR"
 Toggle 0to1 dst_ready_i "logic dst_ready_i"
 ANNOTATION: "VC_COV_UNR"
 Toggle 1to0 dst_ready_i "logic dst_ready_i"
 CHECKSUM: "507902387 4230085963"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_resp.i_cc_cdc_2phase_clearable.i_src.i_src
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_resp.i_cc_cdc_2phase_clearable.i_src.i_src
 ANNOTATION: "VC_COV_UNR"
 Condition 1 "340281680" "(valid_i && ready_o) 1 -1" (2 "10")
 CHECKSUM: "2465700344 3910493786"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_req.i_cc_cdc_2phase_clearable.i_dst.i_dst
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_req.i_cc_cdc_2phase_clearable.i_dst.i_dst
 ANNOTATION: "VC_COV_UNR"
 Condition 2 "3486592575" "((req_synced != req_synced_q1) && ((!valid_o))) 1 -1" (2 "10")
 CHECKSUM: "2465700344 3910493786"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_resp.i_cc_cdc_2phase_clearable.i_dst.i_dst
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_resp.i_cc_cdc_2phase_clearable.i_dst.i_dst
 ANNOTATION: "VC_COV_UNR"
 Condition 1 "2253990315" "(valid_o && ready_i) 1 -1" (2 "10")
 ANNOTATION: "VC_COV_UNR"
 Condition 2 "3486592575" "((req_synced != req_synced_q1) && ((!valid_o))) 1 -1" (2 "10")
 CHECKSUM: "1304773357 2696130769"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge
 ANNOTATION: "VC_COV_UNR"
 Condition 10 "976283104" "(error_dmi_op_failed && (error_q == DMI_NO_ERROR)) 1 -1" (2 "10")
 ANNOTATION: "VC_COV_UNR"
@@ -88699,7 +88699,7 @@ Condition 14 "3446910153" "((error_q == DMI_OP_FAILED) || error_dmi_op_failed) 1
 ANNOTATION: "VC_COV_UNR"
 Condition 15 "4184438011" "(error_q == DMI_OP_FAILED) 1 -1" (2 "1")
 CHECKSUM: "3202105233 1661730437"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dm_csrs.i_fifo
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dm_csrs.i_fifo
 ANNOTATION: "VC_COV_UNR"
 Toggle 0to1 full_o "logic full_o"
 ANNOTATION: "VC_COV_UNR"
@@ -88709,15 +88709,15 @@ Toggle 0to1 usage [1] "logic usage[1:0]"
 ANNOTATION: "VC_COV_UNR"
 Toggle 1to0 usage [1] "logic usage[1:0]"
 CHECKSUM: "3613859551 3650453797"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_aw_spill_reg.spill_register_flushable_i
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_aw_spill_reg.spill_register_flushable_i
 ANNOTATION: "VC_COV_UNR"
 Condition 3 "865928603" "(valid_i && ready_o && ((!flush_i))) 1 -1" (2 "101")
 CHECKSUM: "3613859551 1943977081"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_aw_select_spill_reg.spill_register_flushable_i
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_aw_select_spill_reg.spill_register_flushable_i
 ANNOTATION: "VC_COV_UNR"
 Condition 3 "865928603" "(valid_i && ready_o && ((!flush_i))) 1 -1" (2 "101")
 CHECKSUM: "920778460 93150915"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_demux_simple.genblk1.gen_aw_id_counter.i_aw_id_counter
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_demux_simple.genblk1.gen_aw_id_counter.i_aw_id_counter
 ANNOTATION: "vcs_gen_start:i=0:vcs_gen_end:VC_COV_UNR"
 Condition 4 "1383761534" "(gen_counters[0].overflow | (gen_counters[0].in_flight >= cnt_t'(MaxTrans))) 1 -1" (2 "01")
 ANNOTATION: "vcs_gen_start:i=0:vcs_gen_end:VC_COV_UNR"
@@ -88727,7 +88727,7 @@ Condition 5 "1399763183" "(gen_counters[1].overflow | (gen_counters[1].in_flight
 ANNOTATION: "vcs_gen_start:i=1:vcs_gen_end:VC_COV_UNR"
 Condition 5 "1399763183" "(gen_counters[1].overflow | (gen_counters[1].in_flight >= cnt_t'(MaxTrans))) 1 -1" (3 "10")
 CHECKSUM: "1099449187 1503751780"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.g_axi.u_axi_from_mem.i_axi_lite_from_mem
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.g_axi.u_axi_from_mem.i_axi_lite_from_mem
 ANNOTATION: "VC_COV_UNR"
 Branch 1 "572359293" "(mem_req_i && (!fifo_full))" (1) "(mem_req_i && (!fifo_full)) 1,0,2'b00 ,2'b01 ,-,-"
 ANNOTATION: "VC_COV_UNR"
@@ -88741,7 +88741,7 @@ Branch 1 "572359293" "(mem_req_i && (!fifo_full))" (8) "(mem_req_i && (!fifo_ful
 ANNOTATION: "VC_COV_UNR"
 Branch 1 "572359293" "(mem_req_i && (!fifo_full))" (9) "(mem_req_i && (!fifo_full)) 1,0,default,-,-,-"
 CHECKSUM: "1099449187 3222105822"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.g_axi.u_axi_from_mem.i_axi_lite_from_mem
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.g_axi.u_axi_from_mem.i_axi_lite_from_mem
 ANNOTATION: "VC_COV_UNR"
 Block 6 "1821882863" "w_sent_d = 1'b1;"
 ANNOTATION: "VC_COV_UNR"
@@ -88755,6 +88755,6 @@ Block 14 "2147080772" "w_sent_d = 1'b0;"
 ANNOTATION: "VC_COV_UNR"
 Block 16 "1923783516" "aw_sent_d = 1'b0;"
 CHECKSUM: "1099449187 1390117890"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.g_axi.u_axi_from_mem.i_axi_lite_from_mem
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.g_axi.u_axi_from_mem.i_axi_lite_from_mem
 ANNOTATION: "VC_COV_UNR"
 Condition 1 "3672804803" "(mem_req_i && ((!fifo_full))) 1 -1" (2 "10")

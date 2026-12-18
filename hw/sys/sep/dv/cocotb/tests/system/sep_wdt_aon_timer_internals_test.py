@@ -370,11 +370,10 @@ class sep_wdt_aon_timer_internals_test(sep_base_test):
     async def _chk_reference_counter(self) -> None:
         """CHK-REFCNT-RUNS on SEP_CPU_CTRL.REFERENCE_COUNTER.
 
-        The counter is the one piece of SEP that runs on clk_ref_i rather than
-        clk_i: prim_refclk_count_w_cdc counts on the reference edge and
-        resynchronises the value across to clk_i for the CSR read. Both halves
-        of that crossing are dark whenever the reference clock is not driven,
-        and a frozen counter reads as a perfectly stable CSR.
+        hw/sys/sep/doc/clk_rst.adoc:24: clk_ref_i is the "free-running reference
+        clock counted by REFERENCE_COUNTER; the count crosses into clk_i for
+        software access". A frozen counter reads as a stable CSR, so two reads
+        400 core clocks apart must differ.
         """
         first = await self._read_refcnt()
         await ClockCycles(cocotb.top.clk_i, 400)
@@ -1015,9 +1014,11 @@ class sep_wdt_aon_timer_internals_test(sep_base_test):
     async def _chk_intr_test(self) -> None:
         """CHK-INTR-TEST: INTR_TEST.wkup_timer_expired forces INTR_STATE.wkup_expired.
 
-        The wakeup counter is disabled and zeroed first, so nothing but the INTR_TEST
-        write can raise the status bit (aon_timer.sv drives prim_intr_hw from
-        reg2hw.intr_test). W1C then clears it again.
+        vendor/lowRISC/opentitan/upstream/hw/ip/aon_timer/doc/registers.md:243:
+        INTR_TEST.wkup_timer_expired "Write 1 to force wkup_timer_expired
+        interrupt"; INTR_STATE.wkup_timer_expired is rw1c (:225). The wakeup
+        counter is disabled and zeroed first, so nothing but the INTR_TEST write
+        can raise the status bit. W1C then clears it again.
         """
         await self.wdt.write(WKUP_CTRL, 0)  # counter off: the set below is attributable
         await self.wdt.write(WKUP_COUNT_HI, 0)

@@ -196,7 +196,7 @@ class SepJtagDmi:
     def dmi_bits(self) -> int:
         return self.abits + 34
 
-    async def _shift_dr_known(self, value: int, width: int, what: str) -> int:
+    async def shift_dr_known(self, value: int, width: int, what: str) -> int:
         """``shift_dr`` back to Run-Test/Idle; raise when a captured bit is X or Z."""
         self._tdo.unknown.clear()
         cap = await self.tap.shift_dr(value, width, back_to_rti=True)
@@ -209,7 +209,7 @@ class SepJtagDmi:
 
     async def read_dtmcs(self) -> int:
         await self.tap.shift_ir(IR_DTMCS, IR_WIDTH, back_to_rti=False)
-        return await self._shift_dr_known(0, DTMCS_BITS, "dtmcs scan")
+        return await self.shift_dr_known(0, DTMCS_BITS, "dtmcs scan")
 
     async def dmi_reset(self) -> None:
         """Write ``dtmcs.dmireset`` (bit 16) to clear a sticky DMI error."""
@@ -226,7 +226,7 @@ class SepJtagDmi:
 
     async def _dmi_scan(self, addr: int, data: int, op: int) -> tuple[int, int]:
         await self.tap.shift_ir(IR_DMI, IR_WIDTH, back_to_rti=False)
-        cap = await self._shift_dr_known(
+        cap = await self.shift_dr_known(
             self._pack(addr, data, op), self.dmi_bits, f"dmi scan addr=0x{addr:02x} op={op}"
         )
         return self._unpack(cap)

@@ -1,21 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
 
-// Give a PTAP DTMCS TDR and DMI TDR access to an AXI4 or AXI4-Lite manager port.
+// Give the DMI TDR I/O of a JTAG2AXI bridge access to an AXI4 or AXI4-Lite manager port.
 //
-// The DMI TDR is the 41-bit RISC-V debug dmi register with abits = 7. It drives tdr2axi, whose
-// Debug Module registers and System Bus Access engine issue the AXI transfers. The DTMCS TDR
-// is the 32-bit dtmcs register a RISC-V debugger reads before it uses dmi:
-//
-//   [31:18] zero   [17] dmihardreset (ignored)   [16] dmireset (write 1)   [15] zero
-//   [14:12] idle   [11:10] dmistat   [9:4] abits   [3:0] version
-//
-// A DTMCS update with dmireset set gives tdr2axi one update with op 3, its clear of the sticky
-// DMI status. That update carries the address and data tdr2axi currently holds, because
-// tdr2axi loads both fields on every update it accepts while idle.
-//
-// The two TDR cells reset from the scan control; tdr2axi resets from rst_ni only, which it
-// synchronizes into each of its clock domains.
+// The DMI TDR is the 41-bit RISC-V debug dmi register with abits = 7. jtag_dmi_tdr holds it
+// and the DTMCS TDR, and drives dmi_tdr_i. tdr2axi, whose Debug Module registers and System
+// Bus Access engine issue the AXI transfers, takes dmi_tdr_i and returns the capture value on
+// dmi_tdr_o. tdr2axi resets from rst_ni only, which it synchronizes into each of its clock
+// domains.
 //
 // security_disable_i steers every request of the bridge to an error slave that completes it
 // with DECERR, so no transfer reaches axi_req_o while the bridge is disabled. The select
@@ -26,7 +18,8 @@
 // The AXI4 manager port has a register slice on every channel.
 
 module jtag_dmi2axi
-  import prim_jtag_pkg::jtag_scan_ctrl_t;
+  import jtag_tap_pkg::dmi_tdr_req_t;
+  import jtag_tap_pkg::dmi_tdr_rsp_t;
 #(
   parameter bit IS_AXI4_LITE = 1'b0,  // 1: AXI4-Lite manager port; 0: AXI4 manager port.
   parameter int unsigned AXI_ID_WIDTH = 1,  // AXI ID width of the manager port; AXI4 only.
@@ -38,11 +31,8 @@ module jtag_dmi2axi
                                      // width is 32 or 64.
   parameter type axi_resp_t = logic  // Response type of the manager port.
 ) (
-  input  jtag_scan_ctrl_t dtmcs_scan_ctrl_i,  // DR scan control with select for the DTMCS TDR.
-  input  jtag_scan_ctrl_t dmi_scan_ctrl_i,  // DR scan control with select for the DMI TDR.
-  input  logic            scan_in_i,  // Scan data in (TDI) of both TDRs.
-  output logic            dtmcs_scan_out_o,  // Scan data out of the DTMCS TDR.
-  output logic            dmi_scan_out_o,  // Scan data out of the DMI TDR.
+  input  dmi_tdr_req_t    dmi_tdr_i,  // TCK, strobes and update value of the DMI TDR.
+  output dmi_tdr_rsp_t    dmi_tdr_o,  // Capture value of the DMI TDR, in the TCK domain.
 
   input  logic            clk_i,  // AXI clock.
   input  logic            rst_ni,  // Async reset of the bridge, active-low. A system reset
@@ -59,17 +49,6 @@ module jtag_dmi2axi
 
   `include "ocah_assert.svh"
   `include "axi/typedef.svh"
-
-  localparam int unsigned DmiWidth = 41;
-  localparam int unsigned DtmcsWidth = 32;
-  localparam int unsigned DtmcsDmiresetBit = 16;
-
-  localparam logic [3:0] DtmcsVersion = 4'd1;  // Debug specification 0.13 and 1.0.
-  localparam logic [5:0] DtmcsAbits = 6'd7;
-  // A DMI operation crosses two clock domains in each direction and needs more Run-Test/Idle
-  // cycles than the field can state, so the hint is the largest value.
-  localparam logic [2:0] DtmcsIdle = 3'd7;
-  localparam logic [1:0] DmiOpClear = 2'd3;
 
   localparam int unsigned DemuxTarget = 0;
   localparam int unsigned DemuxErrSlv = 1;
@@ -96,61 +75,16 @@ module jtag_dmi2axi
   localparam data_t ErrSlvReadData = data_t'(64'hBADCAB1E_BADCAB1E);
 
   //--------------------------------------------------------------------------
-  // TDR cells (TCK domain)
-  //--------------------------------------------------------------------------
-  logic [DmiWidth-1:0] dmi_capture, dmi_update, dmi_bridge_tdr;
-  logic [DtmcsWidth-1:0] dtmcs_capture, dtmcs_update;
-  logic dmi_update_en, dmi_capture_en, dtmcs_dmireset;
-
-  assign dtmcs_capture = {
-    14'h0, 1'b0, 1'b0, 1'b0, DtmcsIdle, dmi_capture[1:0], DtmcsAbits, DtmcsVersion
-  };
-
-  prim_jtag_scan_reg #(
-    .WIDTH(DtmcsWidth)
-  ) u_dtmcs_scan_reg (
-    .scan_ctrl_i(dtmcs_scan_ctrl_i),
-    .scan_in_i  (scan_in_i),
-    .scan_out_o (dtmcs_scan_out_o),
-    .data_in_i  (dtmcs_capture),
-    .data_out_o (dtmcs_update)
-  );
-
-  prim_jtag_scan_reg #(
-    .WIDTH(DmiWidth)
-  ) u_dmi_scan_reg (
-    .scan_ctrl_i(dmi_scan_ctrl_i),
-    .scan_in_i  (scan_in_i),
-    .scan_out_o (dmi_scan_out_o),
-    .data_in_i  (dmi_capture),
-    .data_out_o (dmi_update)
-  );
-
-  // The update registers load on the falling TCK edge inside Update-DR, so each strobe below
-  // is high with stable data for the one rising TCK edge that leaves Update-DR.
-  assign dmi_capture_en = dmi_scan_ctrl_i.select && dmi_scan_ctrl_i.capture_en;
-  assign dmi_update_en = dmi_scan_ctrl_i.select && dmi_scan_ctrl_i.update_en;
-  assign dtmcs_dmireset = dtmcs_scan_ctrl_i.select && dtmcs_scan_ctrl_i.update_en &&
-                          dtmcs_update[DtmcsDmiresetBit];
-
-  assign dmi_bridge_tdr = dtmcs_dmireset ? {dmi_capture[DmiWidth-1:2], DmiOpClear} : dmi_update;
-
-  logic unused_dtmcs_update;
-  assign unused_dtmcs_update = ^{
-    dtmcs_update[DtmcsWidth-1:DtmcsDmiresetBit+1], dtmcs_update[DtmcsDmiresetBit-1:0]
-  };
-
-  //--------------------------------------------------------------------------
   // Security select (clk_i domain)
   //--------------------------------------------------------------------------
   logic bridge_requesting;
-  logic security_select_q;
+  logic security_select_q_n0_scan;
 
   always_ff @(posedge clk_i or negedge rst_ni) begin
     if (!rst_ni) begin
-      security_select_q <= 1'b1;
+      security_select_q_n0_scan <= 1'b1;
     end else if (!bridge_requesting) begin
-      security_select_q <= security_disable_i;
+      security_select_q_n0_scan <= security_disable_i;
     end
   end
 
@@ -178,11 +112,11 @@ module jtag_dmi2axi
       .i_arst_n         (rst_ni),
       .i_test_mode      (test_en_i),
       .i_arst_scan_n    (scan_rst_ni),
-      .i_tck            (dmi_scan_ctrl_i.tck),
-      .i_dmi_tdr        (dmi_bridge_tdr),
-      .i_dmi_tdr_capture(dmi_capture_en),
-      .i_dmi_tdr_update (dmi_update_en || dtmcs_dmireset),
-      .o_dmi_tdr        (dmi_capture),
+      .i_tck            (dmi_tdr_i.tck),
+      .i_dmi_tdr        (dmi_tdr_i.tdr),
+      .i_dmi_tdr_capture(dmi_tdr_i.capture),
+      .i_dmi_tdr_update (dmi_tdr_i.update),
+      .o_dmi_tdr        (dmi_tdr_o),
       .o_axi_req        (bridge_req),
       .i_axi_rsp        (bridge_resp)
     );
@@ -203,8 +137,8 @@ module jtag_dmi2axi
       .clk_i          (clk_i),
       .rst_ni         (rst_ni),
       .slv_req_i      (bridge_req),
-      .slv_aw_select_i(security_select_q),
-      .slv_ar_select_i(security_select_q),
+      .slv_aw_select_i(security_select_q_n0_scan),
+      .slv_ar_select_i(security_select_q_n0_scan),
       .slv_resp_o     (bridge_resp),
       .mst_reqs_o     (demux_req),
       .mst_resps_i    (demux_resp)
@@ -254,11 +188,11 @@ module jtag_dmi2axi
       .i_arst_n         (rst_ni),
       .i_test_mode      (test_en_i),
       .i_arst_scan_n    (scan_rst_ni),
-      .i_tck            (dmi_scan_ctrl_i.tck),
-      .i_dmi_tdr        (dmi_bridge_tdr),
-      .i_dmi_tdr_capture(dmi_capture_en),
-      .i_dmi_tdr_update (dmi_update_en || dtmcs_dmireset),
-      .o_dmi_tdr        (dmi_capture),
+      .i_tck            (dmi_tdr_i.tck),
+      .i_dmi_tdr        (dmi_tdr_i.tdr),
+      .i_dmi_tdr_capture(dmi_tdr_i.capture),
+      .i_dmi_tdr_update (dmi_tdr_i.update),
+      .o_dmi_tdr        (dmi_tdr_o),
       .o_axi_req        (bridge_req),
       .i_axi_rsp        (bridge_resp)
     );
@@ -284,8 +218,8 @@ module jtag_dmi2axi
       .rst_ni         (rst_ni),
       .sel_hash_i     (2'd0),
       .slv_req_i      (bridge_req),
-      .slv_aw_select_i(security_select_q),
-      .slv_ar_select_i(security_select_q),
+      .slv_aw_select_i(security_select_q_n0_scan),
+      .slv_ar_select_i(security_select_q_n0_scan),
       .slv_resp_o     (bridge_resp),
       .mst_reqs_o     (demux_req),
       .mst_resps_i    (demux_resp)

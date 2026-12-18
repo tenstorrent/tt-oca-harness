@@ -142,7 +142,7 @@ counts the CPU trace retirements of the ``minstret`` block. It grades:
 * ``tb_dmi_uncore_rdata`` walks 0x5555_5555, 0xAAAA_AAAA, 0xFFFF_FFFF and 0
   during the halt spin. The input has no consumer while
   ``dmi_uncore_enable_i`` is 0 (``hw/sys/sep/doc/port_table.adoc``, DMI rows),
-  so the walk is logged (``OBS-DMI-UNCORE-RDATA``) and not graded.
+  so the walk is logged (``INFO-DMI-UNCORE-RDATA``) and not graded.
 
 Expected values come from the drawn stimulus, the ISA model and the PRM,
 never from a DUT read. cpu run mode, ``+skip_fuse_sense``, Verilator and VCS.
@@ -969,7 +969,7 @@ class sep_cpu_isa_pmp_csr_test(sep_base_test):
             await self._drive(PIN_DMI_RDATA, v)
             await RisingEdge(dut.clk_i)
         self.logger.info(
-            "OBS-DMI-UNCORE-RDATA LOG walk=%s: no consumer while dmi_uncore_enable_i=0 "
+            "INFO-DMI-UNCORE-RDATA LOG walk=%s: no consumer while dmi_uncore_enable_i=0 "
             "(port_table.adoc DMI rows); not graded",
             ",".join(f"0x{v:08x}" for v in DMI_RDATA_WALK),
         )

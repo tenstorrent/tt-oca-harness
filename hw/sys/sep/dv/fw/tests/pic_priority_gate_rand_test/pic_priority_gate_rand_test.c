@@ -20,7 +20,7 @@
 //                            winner handler runs
 //   CHK-NEVER                the never value does not deliver; effective 1 does
 //   CHK-NEVER-MEIP           an enabled, asserted source at the never value
-//                            reads 1 in meip (VeeR EL2 PRM interrupts.md:159,
+//                            reads 1 in meip (VeeR EL2 PRM interrupts.md:162-163,
 //                            step 5 before the priority step 6)
 //   CHK-MIE-LIVE             the mie write lands (control)
 //   CHK-MIP-IDLE             mip.MTIP and mip.MSIP read 0
@@ -1414,7 +1414,7 @@ static void leg_timer_pin(void) {
 }
 
 // Software pin (hw/sys/sep/doc/interrupts.adoc:304-305: the soft_int pin
-// drives mip.MSIP; :261: the pin bypasses the PIC; RISC-V privileged spec
+// drives mip.MSIP; :274: the pin bypasses the PIC; RISC-V privileged spec
 // section 3.1.9: a pending MSIP with mie.MSIE 0 takes no trap). The host
 // drives soft_int_i on each REQ sint line. mcgc.picio 1 reports disabled
 // sources in meip, so a pin routed into a PIC source changes a meip bit. No

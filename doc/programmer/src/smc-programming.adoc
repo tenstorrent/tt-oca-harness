@@ -1031,7 +1031,7 @@ void uart_configure_nofifo(void) {
     write32(UART_REG_LCR, uart_config | UART_LCR_DLAB);
 
     // Calculate clock divisor for the intended baud rate, rounded to nearest.
-    uint16_t divisor = (CLOCK_FREQUENCY + 8 * TARGET_BAUD) / (16 * TARGET_BAUD) - 1;
+    uint16_t divisor = (CLOCK_FREQUENCY + 8 * TARGET_BAUD) / (16 * TARGET_BAUD);
 
     // Write divisor bytes to DLL and DLM.
     write32(UART_REG_DLL, (uint32_t)((uint8_t)divisor));
@@ -1083,7 +1083,7 @@ void uart_configure_fifo(void) {
     write32(UART_REG_LCR, uart_config | UART_LCR_DLAB);
 
     // Calculate clock divisor for the intended baud rate, rounded to nearest.
-    uint16_t divisor = (CLOCK_FREQUENCY + 8 * TARGET_BAUD) / (16 * TARGET_BAUD) - 1;
+    uint16_t divisor = (CLOCK_FREQUENCY + 8 * TARGET_BAUD) / (16 * TARGET_BAUD);
 
     // Write divisor bytes to DLL and DLM.
     write32(UART_REG_DLL, (uint32_t)((uint8_t)divisor));
@@ -1118,14 +1118,14 @@ void uart_write_fifo(const char *str) {
   finish, and serialize accesses so that no other context uses `THR`, `RBR` or
   `IER` while `DLAB` selects the divisor view.
 . Choose a supported frame format in `LCR`. Compute
-  `divisor = round(clock_frequency / (16 * baud_rate)) - 1`, and check that it is
-  in the usable range 1 to 65535. The resulting rate is
-  `clock_frequency / (16 * (divisor + 1))`.
+  `divisor = round(clock_frequency / (16 * baud_rate))`, and check that it is in
+  the usable range 1 to 65535. The resulting rate is
+  `clock_frequency / (16 * divisor)`.
 . Set `LCR.DLAB`, preserving the frame format.
 . Write `DLL` and then `DLM`, then clear `DLAB` before any data or `IER`
   access. The two divisor writes are not an atomic update.
 
-At 50 MHz, 115200 baud gives divisor 26 (`0x001A`) and an actual rate of
+At 50 MHz, 115200 baud gives divisor 27 (`0x001B`) and an actual rate of
 `50000000 / (16 * 27)`, approximately 115741 baud. Divisor zero disables both
 the transmitter and the receiver; it is not the highest-speed setting.
 
@@ -1141,7 +1141,7 @@ void uart_set_baud(uint32_t clock_frequency, uint32_t baud) {
     while (!(read32(UART_REG_LSR) & UART_LSR_TEMT));
 
     uint32_t lcr = read32(UART_REG_LCR) & ~UART_LCR_DLAB;
-    uint32_t divisor = (clock_frequency + 8 * baud) / (16 * baud) - 1;
+    uint32_t divisor = (clock_frequency + 8 * baud) / (16 * baud);
 
     write32(UART_REG_LCR, lcr | UART_LCR_DLAB);
     write32(UART_REG_DLL, divisor & 0xFF);
@@ -2202,7 +2202,8 @@ subsystem requires; the reset unit does not time the warm reset.
 . Clear the hold bits.
 
 A JTAG IC_RESET override can replace any subsystem's cold or warm reset, as
-<<dtp-ic-reset-overrides>> describes.
+<<dtp-ic-reset-overrides>> describes. The SMC debug level gates these overrides
+(<<dtp-ic-reset-gated-ports>>).
 
 .Subsystem reset example C definitions.
 [source,sourceCode,c]

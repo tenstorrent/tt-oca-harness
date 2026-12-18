@@ -368,7 +368,7 @@ class sep_lcc_demote_feat_ctrl_matrix_test(sep_base_test):
 
         locked = SepLccDemoteSeq(group=group, value=DEMOTE_LOCK_BIT)
         await self.start_seq(locked)
-        lock_set = f"{tag} demote={locked.demote} lock={locked.lock}"
+        lock_set = f"{tag} demote={int(locked.demote)} lock={int(locked.lock)}"
         assert locked.demote == 0 and locked.lock == 1, (
             f"CTRL-DEMOTE-LOCK-SET FAIL: {lock_set} (expected demote=0 lock=1)"
         )
@@ -379,7 +379,7 @@ class sep_lcc_demote_feat_ctrl_matrix_test(sep_base_test):
         wdata = DEMOTE_BIT | (1 << mark)
         resp = await fd.wr_graded_by_readback(DEMOTE_ADDR[group], wdata)
         self.logger.info(
-            "OBS-LCC-WR-RESP reg=DEMOTE_%d op=set_demote applied=0 wdata=0x%08x resp=%d",
+            "OBS-LCC-WR-RESP reg=DEMOTE_%d op=set_demote wdata=0x%08x resp=%d",
             group,
             wdata,
             resp,

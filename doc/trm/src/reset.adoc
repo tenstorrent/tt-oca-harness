@@ -115,6 +115,19 @@ Each port carries an override-enable bit and an active-low reset value. The
 Integrator Guide records the SMU port map, including how to size the external
 slice.
 
+The DTP of the SMU gates the overrides with the debug levels of the SEP
+lifecycle controller. The SMC cold and cool overrides act in each lifecycle state. The
+SMC debug level (`stap_smc`) gates the SMC fuse, warm and subsystem overrides
+and, by default, the external slice. The SEP debug level (`stap_sep`) gates
+the SEP slice. While a level is closed, the gated override enables are 0 and
+each reset follows its functional source. A primary reset closes each level
+with no clock edge. The SEP per-IP resets follow 2 SMU clock (`clk_smu_i`)
+edges later, or at once at a primary reset, because the SEP reset controller
+synchronizes their selects. The gate is in the DTP, after the select of the
+inputs of an external JTAG block, so it is the same when an external JTAG block
+holds the TAP. The Integrator Guide gives the level of each
+port.
+
 For the detailed reset controller design, sequencing FSM, reset register
 interface, and clock-reset interaction, refer to the Clock and Reset Management
 chapter:

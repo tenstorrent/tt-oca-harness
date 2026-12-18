@@ -20,6 +20,9 @@ observes an AXI error response only as the sticky ``IRQ_STATUS.AXI_SLVERR`` /
   CHK-KM-ROM-UNCHANGED        the ROM word reads ROM_PROBE_WORD before the
                               store and after it.
   CHK-KM-ROM-WRITE-ERR        the store sets IRQ_STATUS.ROM_WRITE_ERR.
+  CTRL-KM-ROM-WRITE-ERR-ATTRIB  the SLVERR and DECERR rows, which run the same
+                              KM SRAM store and polls but no ROM store, leave
+                              ROM_WRITE_ERR clear.
   CHK-KM-ROM-WRITE-NO-AXI-ERR the store leaves IRQ_STATUS.AXI_SLVERR and
                               AXI_DECERR clear.
 
@@ -99,6 +102,16 @@ class sep_km_rom_write_err_test(sep_base_test):
             "(IRQ_STATUS=0x%08x) and the image ran on",
             slv,
         )
+        assert slv & IRQ_ROM_WRITE_ERR == 0, (
+            f"CTRL-KM-ROM-WRITE-ERR-ATTRIB FAIL: IRQ_STATUS=0x{slv:08x} ({irq_names(slv)}) "
+            "after the KPV-store row, which runs the same KM SRAM store and IRQ_STATUS "
+            "polls as the ROM row but no ROM store; ROM_WRITE_ERR set without a ROM write"
+        )
+        self.logger.info(
+            "CTRL-KM-ROM-WRITE-ERR-ATTRIB PASS: row=KPV-store ROM_WRITE_ERR clear "
+            "(IRQ_STATUS=0x%08x), so the SRAM store and polls do not set it",
+            slv,
+        )
 
         img.require_clean(words, W_DEC_CLEAN, "the ROM-growth load", "CHK-KM-DECERR-LIVE")
         dec = words[W_DEC_IRQ]
@@ -110,6 +123,16 @@ class sep_km_rom_write_err_test(sep_base_test):
         self.logger.info(
             "CHK-KM-DECERR-LIVE PASS: load from the Reserved ROM-growth row set "
             "IRQ_STATUS.AXI_DECERR (IRQ_STATUS=0x%08x)",
+            dec,
+        )
+        assert dec & IRQ_ROM_WRITE_ERR == 0, (
+            f"CTRL-KM-ROM-WRITE-ERR-ATTRIB FAIL: IRQ_STATUS=0x{dec:08x} ({irq_names(dec)}) "
+            "after the ROM-growth-load row, which runs the same KM SRAM store and IRQ_STATUS "
+            "polls as the ROM row but no ROM store; ROM_WRITE_ERR set without a ROM write"
+        )
+        self.logger.info(
+            "CTRL-KM-ROM-WRITE-ERR-ATTRIB PASS: row=ROM-growth-load ROM_WRITE_ERR clear "
+            "(IRQ_STATUS=0x%08x), so the SRAM store and polls do not set it",
             dec,
         )
 

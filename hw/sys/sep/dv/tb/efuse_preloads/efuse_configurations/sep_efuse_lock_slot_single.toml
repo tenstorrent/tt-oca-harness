@@ -10,7 +10,10 @@
 # Used by sep_efuse_lock_slot_matrix_rand_test_single.
 
 [LOCKS]
-value = 0x4
+value = 0x80000020004
+
+[LOCKS_SPARE]
+value = 0x180001
 
 [LC_STATE]
 value = 0xf0

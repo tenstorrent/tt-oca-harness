@@ -27,7 +27,7 @@
 #include "sep_reset.h"
 
 #define SEP_CLOCK_GATE_CTRL SEP_TOP_SEP_CPU_CTRL_CLOCK_GATE_CTRL_BASE_ADDR
-#define SEP_CLOCK_GATE_ENTROPY SEP_CPU_CTRL__CLOCK_GATE_CTRL_reset
+#define SEP_CLOCK_GATE_RESET_VALUE SEP_CPU_CTRL__CLOCK_GATE_CTRL_reset
 #define SEP_EXT_TRNG_SRC_SEL SEP_TOP_SEP_CPU_CTRL_EXT_TRNG_SRC_SEL_BASE_ADDR
 #define SEP_ESRC_CTRL SEP_TOP_ENTROPY_SOURCE_CTRL_BASE_ADDR
 #define SEP_ESRC_FIFO_CTRL SEP_TOP_ENTROPY_SOURCE_FIFO_CTRL_BASE_ADDR
@@ -97,7 +97,7 @@ static inline void sep_entropy_wr(uint32_t addr, uint32_t value) {
 // Program a freshly reset entropy complex without touching SW_RESET_N: alarm
 // recovery must keep consumers quiesced while reinitializing.
 static inline void sep_entropy_program_after_reset(void) {
-    sep_entropy_wr(SEP_CLOCK_GATE_CTRL, SEP_CLOCK_GATE_ENTROPY);
+    sep_entropy_wr(SEP_CLOCK_GATE_CTRL, SEP_CLOCK_GATE_RESET_VALUE);
     sep_entropy_wr(SEP_EXT_TRNG_SRC_SEL, 0x0);
     sep_entropy_wr(SEP_ESRC_RING_OSC_ENABLE, SEP_RING_OSC_SAMPLECLK_ONLY);
     sep_entropy_wr(SEP_ESRC_DECORRELATOR_CTRL, SEP_DECOR_CTRL_DIV64);
