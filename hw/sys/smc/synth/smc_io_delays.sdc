@@ -163,6 +163,12 @@ set_input_delay  [expr $clock_periods(SYSCLK_PERIOD)*$io_budget(sram_rsp)]      
 # reset and constant thereafter, so no arrival window needs reserving. Zero
 # keeps the port timed rather than exempted.
 set_input_delay 0 -clock [get_clock ck_feedthru] [get_ports chiplet_is_primary_i] -add_delay
+
+# Core boot address straps
+# Quasi-static: settled before primary reset releases and held until it next
+# asserts, so no arrival window needs reserving.
+set_input_delay 0 -clock [get_clock ck_feedthru] [get_ports smc_core_reset_vector_strap_valid_i] -add_delay
+set_input_delay 0 -clock [get_clock ck_feedthru] [get_ports {smc_core_reset_vector_strap_i*}] -add_delay
 set_output_delay [expr $clock_periods(SYSCLK_PERIOD)*$io_budget(default)]       -clock [get_clock SMCCLK] [get_ports {timer_count_o*}] -add_delay
 
 # DFD

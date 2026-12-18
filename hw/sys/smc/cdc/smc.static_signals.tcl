@@ -53,6 +53,10 @@ _smc_static_port {lc_state_i}
 _smc_static_port {smc_disable_sram_auto_init_i}
 _smc_static_port {chiplet_is_primary_i}
 
+# Core boot address straps, settled before primary reset releases and held until it next asserts
+_smc_static_port {smc_core_reset_vector_strap_valid_i}
+_smc_static_port {smc_core_reset_vector_strap_i}
+
 # controlled by internal register, expected to set once during boot and not expected to change frequently
 _smc_static_port {smc_region_size_o*}
 

@@ -271,6 +271,7 @@ module cpu_ctrl_reg (
         is_valid_rw = '1; // No valid RW check
         for(int i0=0; i0<4; i0++) begin
             decoded_reg_strb.RESET_VECTOR[i0] = cpuif_req_masked & (cpuif_addr == 12'h0 + (12)'(i0) * 12'h8);
+            is_external |= cpuif_req_masked & (cpuif_addr == 12'h0 + (12)'(i0) * 12'h8);
             is_valid_addr |= cpuif_req_masked & (cpuif_addr == 12'h0 + (12)'(i0) * 12'h8);
         end
         decoded_reg_strb.RESET_CTRL = cpuif_req_masked & (cpuif_addr == 12'h20);
@@ -363,12 +364,6 @@ module cpu_ctrl_reg (
     // Field logic
     //--------------------------------------------------------------------------
     typedef struct {
-        struct {
-            struct {
-                logic [55:0] next;
-                logic load_next;
-            } vector;
-        } RESET_VECTOR[4];
         struct {
             struct {
                 logic [15:0] next;
@@ -467,11 +462,6 @@ module cpu_ctrl_reg (
     typedef struct {
         struct {
             struct {
-                logic [55:0] value;
-            } vector;
-        } RESET_VECTOR[4];
-        struct {
-            struct {
                 logic [15:0] value;
             } pre_reset_count;
             struct {
@@ -549,29 +539,11 @@ module cpu_ctrl_reg (
     field_storage_t field_storage;
 
     for(genvar i0=0; i0<4; i0++) begin
-        // Field: cpu_ctrl.RESET_VECTOR[].vector
-        always_comb begin
-            automatic logic [55:0] next_c;
-            automatic logic load_next_c;
-            next_c = field_storage.RESET_VECTOR[i0].vector.value;
-            load_next_c = '0;
-            if(decoded_reg_strb.RESET_VECTOR[i0] && decoded_req_is_wr) begin // SW write
-                next_c = (field_storage.RESET_VECTOR[i0].vector.value & ~decoded_wr_biten[55:0]) | (decoded_wr_data[55:0] & decoded_wr_biten[55:0]);
-                load_next_c = '1;
-            end
-            field_combo.RESET_VECTOR[i0].vector.next = next_c;
-            field_combo.RESET_VECTOR[i0].vector.load_next = load_next_c;
-        end
-        always_ff @(posedge clk or negedge arst_n) begin
-            if(~arst_n) begin
-                field_storage.RESET_VECTOR[i0].vector.value <= 56'hc0040000;
-            end else begin
-                if(field_combo.RESET_VECTOR[i0].vector.load_next) begin
-                    field_storage.RESET_VECTOR[i0].vector.value <= field_combo.RESET_VECTOR[i0].vector.next;
-                end
-            end
-        end
-        assign hwif_out.RESET_VECTOR[i0].vector.value = field_storage.RESET_VECTOR[i0].vector.value;
+        // External register: cpu_ctrl.RESET_VECTOR[]
+        assign hwif_out.RESET_VECTOR[i0].req = decoded_reg_strb.RESET_VECTOR[i0];
+        assign hwif_out.RESET_VECTOR[i0].req_is_wr = decoded_req_is_wr;
+        assign hwif_out.RESET_VECTOR[i0].wr_data = decoded_wr_data;
+        assign hwif_out.RESET_VECTOR[i0].wr_biten = decoded_wr_biten;
     end
     // External register: cpu_ctrl.RESET_CTRL
     assign hwif_out.RESET_CTRL.req = decoded_reg_strb.RESET_CTRL;
@@ -1007,6 +979,9 @@ module cpu_ctrl_reg (
     always_comb begin
         automatic logic wr_ack;
         wr_ack = '0;
+        for(int i0=0; i0<4; i0++) begin
+            wr_ack |= hwif_in.RESET_VECTOR[i0].wr_ack;
+        end
         wr_ack |= hwif_in.RESET_CTRL.wr_ack;
         for(int i0=0; i0<4; i0++) begin
             wr_ack |= hwif_in.SEMA[i0].wr_ack;
@@ -1024,6 +999,9 @@ module cpu_ctrl_reg (
     always_comb begin
         automatic logic rd_ack;
         rd_ack = '0;
+        for(int i0=0; i0<4; i0++) begin
+            rd_ack |= hwif_in.RESET_VECTOR[i0].rd_ack;
+        end
         rd_ack |= hwif_in.RESET_CTRL.rd_ack;
         for(int i0=0; i0<4; i0++) begin
             rd_ack |= hwif_in.SEMA[i0].rd_ack;
@@ -1055,7 +1033,7 @@ module cpu_ctrl_reg (
         readback_data_var = '0;
         for(int i0=0; i0<4; i0++) begin
             if(rd_mux_addr == 12'h0 + (12)'(i0) * 12'h8) begin
-                readback_data_var[55:0] = field_storage.RESET_VECTOR[i0].vector.value;
+                readback_data_var = hwif_in.RESET_VECTOR[i0].rd_data;
             end
         end
         if(rd_mux_addr == 12'h20) begin

@@ -14,20 +14,26 @@ extern "C" {
 #include <assert.h>
 
 // reg - cpu_ctrl::RESET_VECTOR
-// Boot address of core n, one register per core. Core n starts fetching here each
-// time its reset releases, including the release when a warm reset ends, so a
-// write takes effect at that core's next reset release; bit 0 is ignored. The
-// register is on the primary reset and keeps its value across a warm reset.
+// Boot address of core n, one register per core. Until software writes it, the
+// register reads the boot address the integration selects; the reset value is the
+// address used when the integration selects none. Core n starts fetching here
+// each time its reset releases, including the release when a warm reset ends, so
+// a write takes effect at that core's next reset release; bit 0 is ignored. A
+// written value survives a warm reset, and a cold or cool reset returns the
+// register to the selected address.
 #define CPU_CTRL__RESET_VECTOR__VECTOR_bm 0xffffffffffffff
 #define CPU_CTRL__RESET_VECTOR__VECTOR_bp 0
 #define CPU_CTRL__RESET_VECTOR__VECTOR_bw 56
 #define CPU_CTRL__RESET_VECTOR__VECTOR_reset 0xc0040000
 typedef union {
     struct __attribute__ ((__packed__)) {
-        // Boot address of core n, one register per core. Core n starts fetching here each
-        // time its reset releases, including the release when a warm reset ends, so a
-        // write takes effect at that core's next reset release; bit 0 is ignored. The
-        // register is on the primary reset and keeps its value across a warm reset.
+        // Boot address of core n, one register per core. Until software writes it, the
+        // register reads the boot address the integration selects; the reset value is the
+        // address used when the integration selects none. Core n starts fetching here
+        // each time its reset releases, including the release when a warm reset ends, so
+        // a write takes effect at that core's next reset release; bit 0 is ignored. A
+        // written value survives a warm reset, and a cold or cool reset returns the
+        // register to the selected address.
         uint64_t vector :56;
         uint64_t :8;
     } f;

@@ -11,6 +11,17 @@ package cpu_ctrl_reg_pkg;
     localparam CPU_CTRL_REG_SIZE = 'h2c0;
 
     typedef struct packed {
+        logic [7:0] _reserved_63_56;
+        logic [55:0] vector;
+    } cpu_ctrl__RESET_VECTOR__external__fields__in_t;
+
+    typedef struct {
+        logic rd_ack;
+        cpu_ctrl__RESET_VECTOR__external__fields__in_t rd_data;
+        logic wr_ack;
+    } cpu_ctrl__RESET_VECTOR__external__in_t;
+
+    typedef struct packed {
         logic [38:0] _reserved_63_25;
         logic debug_reset_n_n0_scan;
         logic [14:0] _reserved_23_9;
@@ -131,6 +142,7 @@ package cpu_ctrl_reg_pkg;
     } cpu_ctrl__SEMA__external__in_t;
 
     typedef struct {
+        cpu_ctrl__RESET_VECTOR__external__in_t RESET_VECTOR[4];
         cpu_ctrl__RESET_CTRL__external__in_t RESET_CTRL;
         cpu_ctrl__CORE_RESET_PULSE_COUNT__in_t CORE_RESET_PULSE_COUNT;
         cpu_ctrl__RESET_TIMEOUT__in_t RESET_TIMEOUT;
@@ -144,13 +156,17 @@ package cpu_ctrl_reg_pkg;
         cpu_ctrl__SEMA__external__in_t SEMA[4];
     } cpu_ctrl__in_t;
 
-    typedef struct {
-        logic [55:0] value;
-    } cpu_ctrl__RESET_VECTOR__vector__out_t;
+    typedef struct packed {
+        logic [7:0] _reserved_63_56;
+        logic [55:0] vector;
+    } cpu_ctrl__RESET_VECTOR__external__fields__out_t;
 
     typedef struct {
-        cpu_ctrl__RESET_VECTOR__vector__out_t vector;
-    } cpu_ctrl__RESET_VECTOR__out_t;
+        logic req;
+        logic req_is_wr;
+        cpu_ctrl__RESET_VECTOR__external__fields__out_t wr_data;
+        cpu_ctrl__RESET_VECTOR__external__fields__out_t wr_biten;
+    } cpu_ctrl__RESET_VECTOR__external__out_t;
 
     typedef struct packed {
         logic [38:0] _reserved_63_25;
@@ -301,7 +317,7 @@ package cpu_ctrl_reg_pkg;
     } cpu_ctrl__DUMMY_ROM_NULL__out_t;
 
     typedef struct {
-        cpu_ctrl__RESET_VECTOR__out_t RESET_VECTOR[4];
+        cpu_ctrl__RESET_VECTOR__external__out_t RESET_VECTOR[4];
         cpu_ctrl__RESET_CTRL__external__out_t RESET_CTRL;
         cpu_ctrl__CORE_RESET_PULSE_COUNT__out_t CORE_RESET_PULSE_COUNT;
         cpu_ctrl__RESET_TIMEOUT__out_t RESET_TIMEOUT;

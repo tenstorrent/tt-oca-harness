@@ -50,7 +50,7 @@
 <table>
 <tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
 <tr><td>63:56</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
-<tr><td>55:0</td><td>vector</td><td>RW</td><td>0xC0040000</td><td>Boot address of core n, one register per core. Core n starts fetching here each<br>time its reset releases, including the release when a warm reset ends, so a<br>write takes effect at that core&#x27;s next reset release; bit 0 is ignored. The<br>register is on the primary reset and keeps its value across a warm reset.</td></tr>
+<tr><td>55:0</td><td>vector</td><td>RW</td><td>0xC0040000</td><td>Boot address of core n, one register per core. Until software writes it, the<br>register reads the boot address the integration selects; the reset value is the<br>address used when the integration selects none. Core n starts fetching here<br>each time its reset releases, including the release when a warm reset ends, so<br>a write takes effect at that core&#x27;s next reset release; bit 0 is ignored. A<br>written value survives a warm reset, and a cold or cool reset returns the<br>register to the selected address.</td></tr>
 </table>
 <h3 id="RESET_CTRL">RESET_CTRL</h3>
 <table>
