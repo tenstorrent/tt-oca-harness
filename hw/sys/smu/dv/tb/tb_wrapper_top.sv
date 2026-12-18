@@ -1046,7 +1046,8 @@ module smu_wrapper_uvm_top
   // SEP cold_scratch[0..3]: the verdict, the last status, the detail and the warning slot.
   // Explicit per-index assigns: a cross-hierarchy indexed XMR is not portable.
 `define SMU_SEP_COLD_SCRATCH(i) \
-    u_dut.u_smu.gen_sep.u_sep.u_sep_system_peripherals.u_sep_system_csr.u_sep_scratch_reg_cold \
+    u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_sep.u_sep_system_peripherals.u_sep_system_csr \
+        .u_sep_scratch_reg_cold \
         .field_storage.SCRATCH[i].data.value
   assign sep_cold_scratch_0_o = `SMU_SEP_COLD_SCRATCH(0);
   assign sep_cold_scratch_1_o = `SMU_SEP_COLD_SCRATCH(1);
@@ -1081,7 +1082,8 @@ module smu_wrapper_uvm_top
   // the number pushed. Port 0 is the SEP's outbound port, port 1 the inbound port the SMC
   // writes through the SEP aperture.
 `define SMU_SEP_MBOX0 \
-    u_dut.u_smu.gen_sep.u_sep.u_sep_system_peripherals.u_sep_axil_mailbox.gen_mailbox[0] \
+    u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_sep.u_sep_system_peripherals.u_sep_axil_mailbox \
+        .gen_mailbox[0] \
         .u_axi_lite_mailbox
   logic [1:0][3:0][31:0] sep_mbox0_log;
   logic [1:0][7:0]       sep_mbox0_count;
