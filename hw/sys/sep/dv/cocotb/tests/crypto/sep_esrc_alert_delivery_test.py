@@ -20,11 +20,15 @@ HEALTH_TEST_STATUS and every per-generator status byte latch bit 0
 (repetition; every lane is held at 0), and MAIN_SM_STATUS.ERR must stay 0
 so PERSISTENT_FAILURE is attributable to AlertHang rather than to a counter or
 state fault. The health tests run from reset on the stuck noise, so before the
-sweep ``CTRL-HT-CLEAR`` disables them and W1C-clears every status latch they set
-since reset; the trip re-enables them. ``INFO-HT-RSVD`` logs the reserved bits 1:2 and 6:7 of
-HEALTH_TEST_STATUS and of the per-generator status bytes: the RDL allocates them
-and states no value. An opening INTR_TEST sweep, before the trip, drives each interrupt
-source the RDL defines on its own, from ``INTR_STATUS`` = 0 and PIC source 16 at 0.
+sweep ``CTRL-HT-CLEAR`` disables them, cycles CTRL.MODULE_ENABLE 0 then 1 (read back
+under ``CTRL-MODULE-OFF`` and ``CTRL-MODULE-ON``) so the alert counters can start the
+trip below saturation, and W1C-clears every status latch they set since reset; the
+trip re-enables them. ``CTRL-TRIP-BASELINE`` reads MAIN_SM_STATUS.ALERT and ERR,
+HEALTH_TEST_STATUS and the generator bytes as 0 after the sweep and before the arm,
+with no write to them in between, so a latch read 1 at the trip was set by the trip.
+``INFO-HT-RSVD`` logs the reserved bits 1:2 and 6:7 of HEALTH_TEST_STATUS and of the
+per-generator status bytes: the RDL allocates them and states no value. An opening
+INTR_TEST sweep, before the trip, drives each interrupt source the RDL defines on its own, from ``INTR_STATUS`` = 0 and PIC source 16 at 0.
 Each source must set only its own bit and clear on W1C, which leaves ``INTR_STATUS``
 = 0 and PIC source 16 at 0. While the source is set with every enable set, PIC source
 16 is graded 1: for ``PERSISTENT_FAILURE`` under ``CHK-INTR-TEST``, and for each other
@@ -62,9 +66,11 @@ from env.sep_seeded_rng import SepSeededRng
 from sep_base_test import sep_base_test
 from sep_reg_meta import ENTROPY_SOURCE
 from seq_lib.sep_esrc_alert_seq import (
+    ALERT_BIT,
     ALERT_FAIL_MAX,
     ALERT_MASK,
     ANY_FAIL_SLACK,
+    ERR_BIT,
     ERR_MASK,
     GENERATOR_HEALTH_ADDR,
     HEALTH_RSVD_MASK,
@@ -130,12 +136,24 @@ class sep_esrc_alert_delivery_test(sep_base_test):
         INTR_STATUS.HEALTH_TEST_FAILED, HEALTH_TEST_STATUS and the per-generator
         status bytes before bring-up ends. "Disabling a test clears its state", so
         with ENABLE = 0 no fail signal re-drives a latch and W1C clears it. The
-        trip re-enables the tests, so its bit-0 latch grades start from 0.
+        trip re-enables the tests, so its bit-0 latch grades start from 0. Before
+        the W1C, a CTRL.MODULE_ENABLE 0-to-1 cycle restarts the failure counts.
         """
         await esrc.disable_health_tests()
         await self._check_field(
             esrc, "CTRL-HT-OFF", ESRC_HEALTH_TEST_CTRL, "HEALTH_TEST_CTRL", "ENABLE", 0
         )
+        # The reset-on tests saturate the 4-bit ALERT_FAIL_COUNTS lanes. A
+        # CTRL.MODULE_ENABLE 0-to-1 transition restarts startup health testing
+        # (hw/ip/entropy_source/doc/architecture.adoc:125) and the
+        # <lane>_TOTAL_FAILS counts (entropy_source.rdl:821). The spec states no
+        # clear of ALERT_FAIL_COUNTS, so the trip grades its rise only from a
+        # baseline below saturation and does not grade the clear. With every
+        # test off until the arm, no failure moves a count before the arm.
+        await esrc.set_module_enable(0)
+        await self._check_field(esrc, "CTRL-MODULE-OFF", ESRC_CTRL, "CTRL", "MODULE_ENABLE", 0)
+        await esrc.set_module_enable(1)
+        await self._check_field(esrc, "CTRL-MODULE-ON", ESRC_CTRL, "CTRL", "MODULE_ENABLE", 1)
         st = await esrc.read_intr()
         ht = await esrc.read_health_status()
         gen = await esrc.read_generator_health()
@@ -307,6 +325,25 @@ class sep_esrc_alert_delivery_test(sep_base_test):
             f"PERSISTENT_FAILURE 0x{PF_MASK:08x}"
         )
         self.logger.info("CTRL-PF-ENABLE PASS: INTR_ENABLE reads 0x%08x", en)
+        # ALERT, ERR and the health-status latches are sticky (entropy_source.rdl
+        # MAIN_SM_STATUS, HEALTH_TEST_STATUS), and the sweep and the pair walk pulse
+        # PERSISTENT_FAILURE and HEALTH_TEST_FAILED. With these read 0 here and no
+        # write since CTRL-HT-CLEAR, a latch read 1 at the trip was set by the trip.
+        sm = await esrc.read_main_sm()
+        ht = await esrc.read_health_status()
+        gen = await esrc.read_generator_health()
+        text = (
+            f"MAIN_SM_STATUS.ALERT={(sm & ALERT_MASK) >> ALERT_BIT} "
+            f"MAIN_SM_STATUS.ERR={(sm & ERR_MASK) >> ERR_BIT} HEALTH_TEST_STATUS=0x{ht:02x} "
+            f"generators={[f'0x{v:02x}' for v in gen]}"
+        )
+        assert (sm & (ALERT_MASK | ERR_MASK)) == 0 and ht == 0 and not any(gen), (
+            f"CTRL-TRIP-BASELINE FAIL: {text} before the arm, expected all 0; a latch "
+            "set before the trip makes the trip grades of it vacuous"
+        )
+        self.logger.info(
+            "CTRL-TRIP-BASELINE PASS: %s before the arm, no write to them since CTRL-HT-CLEAR", text
+        )
         # <lane>_TOTAL_FAILS clears only on a MODULE_ENABLE rising edge
         # (entropy_source.rdl), and nothing from CTRL-HT-CLEAR to the trip pulses
         # it, so the trip is attributed by the growth from this snapshot.
@@ -402,8 +439,7 @@ class sep_esrc_alert_delivery_test(sep_base_test):
         # -- so the total must cover the alert counter. The reverse does not
         # hold: an accepted passing window ends the alert sequence, so a lane's
         # alert counter can return to zero while its total keeps the history.
-        # The total also holds the failures of the reset-on tests, so the trip
-        # grades its rise over the pre-arm baseline, not its value.
+        # The trip grades each rise over the pre-arm baseline, not a value.
         totals = await esrc.read_total_fails()
         rep_growth = totals["REPCNT"] - totals_before["REPCNT"]
         assert rep_growth > 0, (

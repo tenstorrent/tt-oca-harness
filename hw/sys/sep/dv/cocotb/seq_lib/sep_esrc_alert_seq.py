@@ -135,6 +135,12 @@ class SepEsrcAlert(SepAxiRegDriver):
         await self._wr(ESRC_DECORRELATOR_CTRL, DECOR_CTRL_DIV8)
         await self._wr(ESRC_RING_OSC_ENABLE, RING_OSC_ALL_ON)
 
+    async def set_module_enable(self, value: int) -> None:
+        """Write CTRL.MODULE_ENABLE and keep every other CTRL field as read."""
+        meta = ENTROPY_SOURCE.fields("CTRL")["MODULE_ENABLE"]
+        ctrl = await self._rd(ESRC_CTRL)
+        await self._wr(ESRC_CTRL, (ctrl & ~meta["bm"]) | ((value << meta["bp"]) & meta["bm"]))
+
     async def leave_alert_hang(self) -> None:
         await self._wr(
             ESRC_CTRL,

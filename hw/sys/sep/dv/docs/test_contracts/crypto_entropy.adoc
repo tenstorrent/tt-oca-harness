@@ -1978,10 +1978,10 @@ and the alert bookkeeping the RDL defines is read at that trip. An opening
 
 [arabic]
 . Bring up in `no_cpu` and confirm that the forced noise is routed. Require ALERT, PERSISTENT_FAILURE and PIC source 16 at 0 (CHK-NO-ALERT).
-. Set `HEALTH_TEST_CTRL.ENABLE=0` and read it back as 0 (CTRL-HT-OFF). Log the `INTR_STATUS`, `HEALTH_TEST_STATUS` and per-generator status latches set since reset (INFO-HT-RESET-LATCH), W1C them, and require each at 0 and PIC source 16 at 0 (CTRL-HT-CLEAR).
+. Set `HEALTH_TEST_CTRL.ENABLE=0` and read it back as 0 (CTRL-HT-OFF). Write `CTRL.MODULE_ENABLE` 0 and read it back as 0 (CTRL-MODULE-OFF), then write it 1 and read it back as 1 (CTRL-MODULE-ON). Log the `INTR_STATUS`, `HEALTH_TEST_STATUS` and per-generator status latches set since reset (INFO-HT-RESET-LATCH), W1C them, and require each at 0 and PIC source 16 at 0 (CTRL-HT-CLEAR).
 . From the clean pre-trip state, with every enable set, pulse each `INTR_TEST` source on its own: require `INTR_STATUS` = 0 and PIC source 16 at 0 before the pulse and only the bit of the source set after it; require PIC source 16 at 1 (CHK-INTR-TEST for `PERSISTENT_FAILURE`, CHK-INTR-TEST-PIC16 for each other source); write 1 to the bit and require `INTR_STATUS` = 0 and PIC source 16 at 0 (CHK-INTR-TEST).
 . Pair walk. For each source as the target i, in a drawn order, with a partner j other than i (one target gets `PERSISTENT_FAILURE` as j, the other partners are drawn): require `INTR_STATUS` = 0 and PIC source 16 at 0; write the bits of i and j to `INTR_TEST` and require exactly those two bits set; write 1 to bit i and require `INTR_STATUS` to hold bit j only; require PIC source 16 at 1 (CHK-INTR-PAIR-W1C when j is `PERSISTENT_FAILURE`, CHK-INTR-PAIR-PIC16 otherwise); write 1 to bit j and require `INTR_STATUS` = 0 and PIC source 16 at 0 (CHK-INTR-PAIR-W1C).
-. Enable only PERSISTENT_FAILURE and read `INTR_ENABLE` back (CTRL-PF-ENABLE). With the health tests still off, read and log the five total-failure counters (CTRL-FAIL-ATTRIB-SNAPSHOT), then read `ALERT_SUMMARY_FAIL_COUNTS.ANY_FAIL_COUNT` and `ALERT_FAIL_COUNTS`; log the three as the pre-arm baseline (INFO-TRIP-BASELINE). Arm a short window, read back `ALERT_THRESHOLD`, `HEALTH_TEST_WINDOW_SIZE` and `HEALTH_TEST_CTRL` (CTRL-ALERT-ARM), and hold the forced noise stuck until it trips `ALERT_THRESHOLD`, reading `ANY_FAIL_COUNT` at every poll (CHK-ALERT, CHK-PERSISTENT-FAILURE, CHK-PIC-16, CHK-SM-ERR-ZERO).
+. Enable only PERSISTENT_FAILURE and read `INTR_ENABLE` back (CTRL-PF-ENABLE). With the health tests still off, require `MAIN_SM_STATUS.ALERT`, `MAIN_SM_STATUS.ERR`, `HEALTH_TEST_STATUS` and the twelve `GENERATOR_n_HEALTH_STATUS` bytes at 0 with no write of 1 since CTRL-HT-CLEAR (CTRL-TRIP-BASELINE), then read and log the five total-failure counters (CTRL-FAIL-ATTRIB-SNAPSHOT), then read `ALERT_SUMMARY_FAIL_COUNTS.ANY_FAIL_COUNT` and `ALERT_FAIL_COUNTS`; log the three as the pre-arm baseline (INFO-TRIP-BASELINE). Arm a short window, read back `ALERT_THRESHOLD`, `HEALTH_TEST_WINDOW_SIZE` and `HEALTH_TEST_CTRL` (CTRL-ALERT-ARM), and hold the forced noise stuck until it trips `ALERT_THRESHOLD`, reading `ANY_FAIL_COUNT` at every poll (CHK-ALERT, CHK-PERSISTENT-FAILURE, CHK-PIC-16, CHK-SM-ERR-ZERO).
 . Grade the `ANY_FAIL_COUNT` poll samples (CTRL-ANY-FAIL-START, CHK-ANY-FAIL-WINDOWS), then read the alert counters and the health-test latch at the trip (CHK-ANY-FAIL-WINDOWS, CHK-FAIL-ATTRIB, CHK-HT-STATUS, CHK-GEN-HEALTH).
 . Leave AlertHang and read `CTRL.MODULE_ENABLE` back as 0 (CTRL-MODULE-OFF), then W1C the ALERT and PERSISTENT_FAILURE bits (CHK-W1C).
 . Set `HEALTH_TEST_CTRL.ENABLE=0` and read it back as 0 (CTRL-HT-OFF), then W1C every latched health-test bit (CHK-HT-STATUS).
@@ -2015,7 +2015,11 @@ exactly once (`pf_sources` = 1). Evidence: `CHK-INTR-TEST PASS: all <n> INTR_TES
 |CTRL-PF-ENABLE
 |Not a counted check. After the write that enables only `PERSISTENT_FAILURE`, `INTR_ENABLE` reads back that bit alone, so CHK-PIC-16 rests on the enable it names. A readback that differs fails the leaf.
 |CTRL-MODULE-OFF
-|Not a counted check. After the write of `CTRL.MODULE_ENABLE` = 0, the field reads back 0 before the W1C of CHK-W1C. A readback that differs fails the leaf.
+|Not a counted check. After each write of `CTRL.MODULE_ENABLE` = 0, the field reads back 0: the 0 half of the enable cycle at step 2, and before the W1C of CHK-W1C. A readback that differs fails the leaf.
+|CTRL-MODULE-ON
+|Not a counted check. After the write of `CTRL.MODULE_ENABLE` = 1 at step 2, the field reads back 1, so the enable cycle is a 0-to-1 transition. That transition restarts startup health testing (`hw/ip/entropy_source/doc/architecture.adoc:125`) and the `<lane>_TOTAL_FAILS` counts ("since the last CTRL.MODULE_ENABLE rising edge", `hw/ip/entropy_source/regs/entropy_source.rdl:821`) with every health test off, The spec states no clear of `ALERT_FAIL_COUNTS`; CHK-FAIL-ATTRIB grades the rise of `ALERT_FAIL_COUNTS.REPCNT_FAIL_COUNT` only when its pre-arm baseline is below saturation, and the clear of the counters is not graded. A readback that differs fails the leaf. Evidence: `CTRL-MODULE-ON PASS: CTRL.MODULE_ENABLE reads 0x1`.
+|CTRL-TRIP-BASELINE
+|Not a counted check. After the `INTR_TEST` sweep and the pair walk, which pulse `PERSISTENT_FAILURE` and `HEALTH_TEST_FAILED`, and before the arm, `MAIN_SM_STATUS.ALERT`, `MAIN_SM_STATUS.ERR`, `HEALTH_TEST_STATUS` and each `GENERATOR_n_HEALTH_STATUS` byte read 0, with no write of 1 to them since CTRL-HT-CLEAR. ALERT and ERR are sticky and cleared only by a write of 1 or the reset (`hw/ip/entropy_source/regs/entropy_source.rdl:638-651`, `hw/ip/entropy_source/doc/architecture.adoc:137`), and `HEALTH_TEST_STATUS` is a sticky write-one-to-clear latch (`hw/ip/entropy_source/regs/entropy_source.rdl:351-359`), so a bit read 1 at the trip was set after this read: CHK-ALERT, CHK-HT-STATUS and CHK-GEN-HEALTH grade the trip, not a latch set by `INTR_TEST`, and an `ERR` set before the arm fails here rather than at CHK-SM-ERR-ZERO. A nonzero read fails the leaf. Evidence: `CTRL-TRIP-BASELINE PASS: MAIN_SM_STATUS.ALERT=0 MAIN_SM_STATUS.ERR=0 HEALTH_TEST_STATUS=0x00 generators=[...] before the arm, no write to them since CTRL-HT-CLEAR`.
 |CTRL-HT-OFF
 |Not a counted check. After each write of `HEALTH_TEST_CTRL.ENABLE` = 0, the field reads back 0 before the W1C that follows: the reset-latch clear of CTRL-HT-CLEAR and the health-status W1C of CHK-HT-STATUS. A readback that differs fails the leaf.
 |CTRL-HT-CLEAR
@@ -2055,9 +2059,9 @@ Evidence: `CHK-ANY-FAIL-WINDOWS PASS: ANY_FAIL_COUNT stepped +1 per change over 
 (CTRL-FAIL-ATTRIB-SNAPSHOT) to its value at the trip, attributing the trip to the
 repetition test under stuck noise with `REPETITION_LIMIT` = 5. The
 total counts "since the last CTRL.MODULE_ENABLE rising edge"
-(`hw/ip/entropy_source/regs/entropy_source.rdl:821`) and so also holds the
-failures of the reset-on tests; the health tests are off from CTRL-HT-CLEAR to the
-arm, so only trip-time failures move it. `ALERT_FAIL_COUNTS.REPCNT_FAIL_COUNT` is
+(`hw/ip/entropy_source/regs/entropy_source.rdl:821`); the enable cycle of
+CTRL-MODULE-ON restarts it, and the health tests are off from CTRL-HT-CLEAR to the
+arm, so only trip-time failures move it from the baseline. `ALERT_FAIL_COUNTS.REPCNT_FAIL_COUNT` is
 graded above its pre-arm baseline when that baseline is below the 4-bit
 saturation value 15; a baseline of 15 cannot rise, and the leaf logs both values
 (`INFO-ALERT-REPCNT`). Each lane's 32-bit total
