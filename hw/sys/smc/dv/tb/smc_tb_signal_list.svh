@@ -239,6 +239,10 @@
 `SMC_TB_OUT(logic [2:0], tb_i2c_irq)
 // The six I3C instances' PLIC lines (smc_peripherals.sv peripheral_interrupts[17:12]).
 `SMC_TB_OUT(logic [smc_config_pkg::NumI3c-1:0], tb_i3c_irq)
+// The I2C and I3C interrupt ports, one lane per instance on the peripheral clock;
+// tb_i2c_irq and tb_i3c_irq above are the same interrupts as the PLIC sees them.
+`SMC_TB_OUT(logic [smc_config_pkg::NumI2c-1:0], tb_i2c_interrupt)
+`SMC_TB_OUT(logic [smc_config_pkg::NumI3c-1:0], tb_i3c_interrupt)
 `SMC_TB_OUT(logic, tb_mailbox_irq_any)
 `SMC_TB_OUT(logic, tb_avsbus_irq)
 `SMC_TB_OUT(logic, tb_telemetry_irq_any)

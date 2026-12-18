@@ -519,11 +519,17 @@ module smc #(
   output logic [smc_pkg::NumGpioWraps-1:0]  gpio_interrupt_o,    // Interrupt from each GPIO
                                                                  // interface, active-high,
                                                                  // in the SMC clock domain.
-  output logic [smc_config_pkg::NumUart-1:0] uart_interrupt_o   // UART interrupt from each
-                                                                // UART on the peripheral
-                                                                // clock, excluding UART
-                                                                // error and log-engine
-                                                                // interrupts.
+  output logic [smc_config_pkg::NumUart-1:0] uart_interrupt_o,   // UART interrupt from each
+                                                                 // UART on the peripheral
+                                                                 // clock, excluding UART
+                                                                 // error and log-engine
+                                                                 // interrupts.
+  output logic [smc_config_pkg::NumI2c-1:0]  i2c_interrupt_o,    // I2C interrupt from each
+                                                                 // I2C instance on the
+                                                                 // peripheral clock.
+  output logic [smc_config_pkg::NumI3c-1:0]  i3c_interrupt_o     // I3C interrupt from each
+                                                                 // I3C instance on the
+                                                                 // peripheral clock.
 );
 
   //////////////
@@ -945,6 +951,8 @@ module smc #(
 
     .gpio_interrupt_o                      (gpio_interrupt_o),
     .uart_interrupt_o                      (uart_interrupt_o),
+    .i2c_interrupt_o                       (i2c_interrupt_o),
+    .i3c_interrupt_o                       (i3c_interrupt_o),
     .uart_intg_err_o                       (uart_intg_err),
     .i2c_intg_err_o                        (i2c_intg_err),
 

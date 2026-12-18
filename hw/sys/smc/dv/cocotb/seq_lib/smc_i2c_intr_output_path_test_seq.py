@@ -6,9 +6,10 @@
 
 Frontdoor only, one reset, no bus traffic. `CMD_COMPLETE` is raised through the
 `singlepulse` `INTR_TEST` field of instance n (n = 0, 1, 2) and observed on
-`tb_i2c_irq[n]` (peripheral interrupts 23 to 25) and on `tb_cpu_interrupts`
-(IDs 279 to 281). S4 and S10 print the enable-mask levels and the write-to-output latency
-without comparing them; S8 compares CPU IDs 279 to 281 (interrupts.adoc).
+`tb_i2c_interrupt[n]` (the `i2c_interrupt_o` port), on `tb_i2c_irq[n]` (peripheral
+interrupts 23 to 25) and on `tb_cpu_interrupts` (IDs 279 to 281). S4 and S10 print the
+enable-mask levels and the write-to-output latency without comparing them; S8 compares
+CPU IDs 279 to 281 (interrupts.adoc).
 """
 
 from __future__ import annotations
@@ -74,6 +75,8 @@ STEPS = ["S1", "S2", "S3", "S4", "S5", "S6", "S7", "S8", "S9", "S10"]
 CHK_STEPS = {
     "CHK-I2C-IRQ-RESET-LOW": ("S2", "S3"),
     "CHK-I2C-IRQ-PERIPH-ONEHOT": ("S3",),
+    "CHK-I2C-IRQ-PORT-ONEHOT": ("S3",),
+    "CHK-I2C-IRQ-PORT-FALL": ("S3",),
     "CHK-I2C-CPU-VEC-RAISE-OBS": ("S3",),
     "CHK-I2C-ENABLE-MASK-OBS": ("S4", "S10"),
     "CHK-I2C-PAIR-MASK": ("S5",),
@@ -91,7 +94,7 @@ def _is_event(n_reg: int, name: str) -> bool:
 
 
 class smc_i2c_intr_output_path_test_seq(SmcCsrSeq):
-    """INTR_ENABLE and INTR_TEST to tb_i2c_irq, tb_peripheral_interrupts, tb_cpu_interrupts."""
+    """INTR_ENABLE and INTR_TEST to tb_i2c_interrupt, tb_i2c_irq and the interrupt vectors."""
 
     def __init__(self, name: str = "smc_i2c_intr_output_path_test_seq") -> None:
         super().__init__(name)
@@ -105,6 +108,11 @@ class smc_i2c_intr_output_path_test_seq(SmcCsrSeq):
     def _irq_vec(self, dut) -> int:
         sig = dut.tb_i2c_irq.value
         assert sig.is_resolvable, "tb_i2c_irq is X/Z"
+        return int(sig) & 0x7
+
+    def _port_vec(self, dut) -> int:
+        sig = dut.tb_i2c_interrupt.value
+        assert sig.is_resolvable, "tb_i2c_interrupt is X/Z"
         return int(sig) & 0x7
 
     def _cpu_vec(self, dut) -> int:
@@ -155,6 +163,19 @@ class smc_i2c_intr_output_path_test_seq(SmcCsrSeq):
         raise AssertionError(
             f"{label}: tb_i2c_irq&0x{mask:x} still 0x{got:x}, expected 0x{want:x}, after "
             f"{bound} clk_smc_i cycles"
+        )
+
+    async def _wait_port(self, dut, want: int, label: str) -> int:
+        """Poll tb_i2c_interrupt == want; return the cycle count at which it held."""
+        got = self._port_vec(dut)
+        for cyc in range(IRQ_BOUND):
+            got = self._port_vec(dut)
+            if got == want:
+                return cyc
+            await ClockCycles(dut.clk_smc_i, 1)
+        raise AssertionError(
+            f"{label}: tb_i2c_interrupt still 0b{got:03b}, expected 0b{want:03b}, after "
+            f"{IRQ_BOUND} clk_smc_i cycles"
         )
 
     async def _observe_irq(self, dut, n: int, want: int, bound: int = IRQ_BOUND):
@@ -249,12 +270,24 @@ class smc_i2c_intr_output_path_test_seq(SmcCsrSeq):
         raise_lat: list[int] = []
         cpu_sets: list[str] = []
         onehot_parts: list[str] = []
+        port_rise_parts: list[str] = []
+        port_fall_parts: list[str] = []
         for n in range(_NUM_I2C):
             others = 0x7 & ~(1 << n)
             await self.csr_write(f"INTR_ENABLE_CC_{n}", INTR_ENABLE[n], cc_enable)
             cpu_before = self._cpu_vec(dut)
             await self._force(n, CMD_COMPLETE, "S3")
+            port_lat = await self._wait_port(dut, 1 << n, f"S3 port raise {n}")
             lat = await self._wait_irq(dut, 1 << n, 1 << n, f"S3 raise {n}")
+            port = self._port_vec(dut)
+            assert port == 1 << n, (
+                f"S3 n={n}: tb_i2c_interrupt 0b{port:03b} while tb_i2c_irq[{n}] is high, "
+                f"expected 0b{1 << n:03b}"
+            )
+            port_rise_parts.append(
+                f"n={n} tb_i2c_interrupt=0b{port:03b} port_lat_cycles={port_lat} "
+                f"plic_lat_cycles={lat}"
+            )
             raise_lat.append(lat)
             assert (self._irq_vec(dut) & others) == 0, (
                 f"S3 n={n}: other tb_i2c_irq bits 0b{self._irq_vec(dut) & others:03b} "
@@ -276,7 +309,12 @@ class smc_i2c_intr_output_path_test_seq(SmcCsrSeq):
             cpu_sets.append(f"n={n}: window279-281={window} all_set={cpu_hits}")
             await self._w1c(n, CMD_COMPLETE, "S3")
             await self.csr_write(f"INTR_ENABLE_OFF_{n}", INTR_ENABLE[n], 0)
+            port_fall = await self._wait_port(dut, 0, f"S3 port fall {n}")
             fall = await self._wait_irq(dut, 1 << n, 0, f"S3 fall {n}")
+            port_fall_parts.append(
+                f"n={n} tb_i2c_interrupt=0b{self._port_vec(dut):03b} "
+                f"port_fall_cycles={port_fall} plic_fall_cycles={fall}"
+            )
             st = await self._state(n, "S3CLR")
             assert (st & cc_state) == 0, f"S3 n={n}: CMD_COMPLETE still set 0x{st:x} after W1C"
             onehot_parts.append(
@@ -292,6 +330,8 @@ class smc_i2c_intr_output_path_test_seq(SmcCsrSeq):
         )
         self._chk("CHK-I2C-IRQ-RESET-LOW", reset_low)
         self._chk("CHK-I2C-IRQ-PERIPH-ONEHOT", "; ".join(onehot_parts))
+        self._chk("CHK-I2C-IRQ-PORT-ONEHOT", "; ".join(port_rise_parts))
+        self._chk("CHK-I2C-IRQ-PORT-FALL", "; ".join(port_fall_parts))
         self._chk("CHK-I2C-CPU-VEC-RAISE-OBS", "; ".join(cpu_sets))
 
         # S4: INTR_ENABLE as a mask over a pending state (observation only, the specification

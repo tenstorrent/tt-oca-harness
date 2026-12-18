@@ -2242,6 +2242,7 @@ tests = [
   "smu_smc_boundary_lane_sweep_mbx_test",
   "smu_smc_boundary_lane_sweep_gpio_lo_test",
   "smu_smc_boundary_lane_sweep_gpio_hi_test",
+  "smu_smc_boundary_lane_sweep_i2c_i3c_test",
   "smu_smc_gpio_pad_output_test",
   "smu_smc_efuse_shadow_sense_reset_test",
   "smu_smc_cool_reset_pin_test",
@@ -4298,6 +4299,7 @@ tests = [
   "smu_smc_boundary_lane_sweep_mbx_test",
   "smu_smc_boundary_lane_sweep_gpio_lo_test",
   "smu_smc_boundary_lane_sweep_gpio_hi_test",
+  "smu_smc_boundary_lane_sweep_i2c_i3c_test",
   "smu_smc_gpio_pad_output_test",
   "smu_smc_efuse_shadow_sense_reset_test",
   "smu_smc_cool_reset_pin_test",
@@ -4399,7 +4401,7 @@ tests = [
   "smu_lc_disable_vector_matrix_prod_sip_sys_test",
   "smu_lc_disable_vector_matrix_prod_all_test",
 ]
-expected_count = 173
+expected_count = 174
 
 # The VCS run of record of the AXI protocol checkers in tb_wrapper_top.sv: the
 # leaves that drive the checked links, all but one of which name a checker with a
@@ -4553,6 +4555,7 @@ tests = [
   "smu_smc_boundary_lane_sweep_mbx_test",
   "smu_smc_boundary_lane_sweep_gpio_lo_test",
   "smu_smc_boundary_lane_sweep_gpio_hi_test",
+  "smu_smc_boundary_lane_sweep_i2c_i3c_test",
   "smu_smc_gpio_pad_output_test",
   "smu_smc_efuse_shadow_sense_reset_test",
   "smu_smc_cool_reset_pin_test",
@@ -4655,7 +4658,7 @@ tests = [
   "smu_axi_sep_lsu_initiator_stall_test",
   "smu_axi_sep_reset_in_flight_test",
 ]
-expected_count = 222
+expected_count = 223
 
 # Real SEP DV firmware as one group, so the firmware-driven leaves can be run
 # on their own. Every leaf here is also in `all`.
@@ -5113,9 +5116,10 @@ args = [
 
 # Every lane of the multi-lane SMC-facing wrapper buses, so each bit of each
 # is driven both ways against the SMC register that owns it. The sweep is
-# split over four leaves so each fits its own timeout: this one takes the
+# split over five leaves so each fits its own timeout: this one takes the
 # external interrupt, isolation-request, subsystem-configuration and UART
-# lanes; the mailbox lanes and each half of the GPIO pads follow.
+# lanes; the mailbox lanes, each half of the GPIO pads, and the I2C and I3C
+# interrupt lanes follow.
 [[tests]]
 name = "smu_smc_boundary_lane_sweep_test"
 module = "smu_smc_boundary_lane_sweep_test"
@@ -5194,6 +5198,29 @@ target = "compile_smu_chiplet"
 firmware = { name = "elaboration", mode = "elaboration" }
 seed = 1
 timeout_sec = 7200
+tags = ["smc", "sep", "p0", "real_rtl"]
+run_modes = ["sep_rtl"]
+args = [
+  "+expected_sep=1",
+  "+smc_efuse_hex=smc_efuse_default.hex",
+  "+sep_efuse_hex=sep_efuse_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
+  "+sep_itcm_hex=sep_itcm_default.hex",
+  "+sep_dtcm_hex=sep_dtcm_default.hex",
+  # +skip_fuse_sense: the claim is a boundary interface, not an eFuse word.
+  "+skip_fuse_sense",
+  "+smc_shadow_reg_preload={repo_root}/hw/sys/smc/dv/assets/default_efuse_shadow_reg.preload",
+  "+sep_shadow_reg_preload={repo_root}/hw/sys/smu/dv/assets/default_sep_efuse_shadow_reg.preload",
+]
+
+# The I2C and I3C interrupt lanes of the SMC boundary lane sweep.
+[[tests]]
+name = "smu_smc_boundary_lane_sweep_i2c_i3c_test"
+module = "smu_smc_boundary_lane_sweep_i2c_i3c_test"
+target = "compile_smu_chiplet"
+firmware = { name = "elaboration", mode = "elaboration" }
+seed = 1
+timeout_sec = 3600
 tags = ["smc", "sep", "p0", "real_rtl"]
 run_modes = ["sep_rtl"]
 args = [

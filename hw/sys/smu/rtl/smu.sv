@@ -402,7 +402,9 @@ module smu #(
                                                 // is 0. Signals must be 16-bit aligned within it.
 
   output logic [smc_pkg::NumGpioWraps-1:0]   gpio_interrupt_o,  // GPIO wrap interrupt outputs.
-  output logic [smc_config_pkg::NumUart-1:0] uart_interrupt_o  // UART interrupt outputs.
+  output logic [smc_config_pkg::NumUart-1:0] uart_interrupt_o,  // UART interrupt outputs.
+  output logic [smc_config_pkg::NumI2c-1:0]  i2c_interrupt_o,   // I2C interrupt outputs.
+  output logic [smc_config_pkg::NumI3c-1:0]  i3c_interrupt_o    // I3C interrupt outputs.
 );
 
   `include "axi/assign.svh"
@@ -860,7 +862,9 @@ module smu #(
     .i3c_rlt_mem_sink_o              (i3c_rlt_mem_sink_o),
 
     .gpio_interrupt_o                (gpio_interrupt_o),
-    .uart_interrupt_o                (uart_interrupt_o)
+    .uart_interrupt_o                (uart_interrupt_o),
+    .i2c_interrupt_o                 (i2c_interrupt_o),
+    .i3c_interrupt_o                 (i3c_interrupt_o)
   );
 
   //--------------------------------------------------------------------------
