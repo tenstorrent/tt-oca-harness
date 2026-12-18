@@ -648,6 +648,8 @@ module smc_uvm_top
     logic sync_irq;
     logic [smc_pkg::NumGpioWraps-1:0]     gpio_interrupt;
     logic [smc_config_pkg::NumUart-1:0]   uart_interrupt;
+    logic [smc_config_pkg::NumI2c-1:0]    i2c_interrupt;
+    logic [smc_config_pkg::NumI3c-1:0]    i3c_interrupt;
     // Boundary ports observed only by the cov/sv functional-coverage modules.
     logic                                  rst_primary_periph_clk_n;
     smc_efuse_pkg::efuse_map_t             shadow_regs;
@@ -1553,7 +1555,7 @@ module smc_uvm_top
         .cla_ext_action_custom_o    (cla_ext_action_custom),
         .xtrigger_ss_o              (),
         .xtrigger_ss_i              ('0),
-        .tdr_dbg_ctrl_clock_stop_en_i (1'b0),
+        .tdr_dbg_ctrl_clock_stop_en_i (tb_tdr_dbg_ctrl_clock_stop_en),
         .tdr_dbg_ctrl_clocks_stopped_by_cla_o (),
         .ext_debug_bus_i            (ext_debug_bus_tb),
         // DFT scan controls: cocotb drives tb_test_en_i (default 0 in bring-up) and
@@ -1580,6 +1582,8 @@ module smc_uvm_top
         .smc_cpu_jtag_version_i     (4'h1),
         .gpio_interrupt_o           (gpio_interrupt),
         .uart_interrupt_o           (uart_interrupt),
+        .i2c_interrupt_o            (i2c_interrupt),
+        .i3c_interrupt_o            (i3c_interrupt),
         .efuse_debug_bus_o          ()
     );
 
@@ -1749,6 +1753,8 @@ module smc_uvm_top
     assign tb_uart_irq_combined = u_dut.u_smc.peripheral_interrupts[21:18];
     assign tb_i2c_irq = u_dut.u_smc.peripheral_interrupts[25:23];
     assign tb_i3c_irq = u_dut.u_smc.peripheral_interrupts[12 +: smc_config_pkg::NumI3c];
+    assign tb_i2c_interrupt = i2c_interrupt;
+    assign tb_i3c_interrupt = i3c_interrupt;
     assign tb_mailbox_irq_any = |u_dut.u_smc.peripheral_interrupts[7:0];
     assign tb_avsbus_irq      = u_dut.u_smc.peripheral_interrupts[22];
     assign tb_telemetry_irq_any = |u_dut.u_smc.peripheral_interrupts[10:8];
@@ -6400,6 +6406,7 @@ module smc_uvm_top
     // Telemetry reset follows the cold reset; external debug bus idle at 0.
     assign tb_rst_telemetry_hold = 1'b0;
     assign tb_ext_debug_bus      = '0;
+    assign tb_tdr_dbg_ctrl_clock_stop_en = 1'b0;
 
     // Telemetry ATB receivers quiet with AFREADY high.
     assign tb_telemetry0_atdata  = '0;
@@ -6706,6 +6713,8 @@ module smc_dual_inst
         .gated_clk_periph_i3c_o     (),
         .gpio_interrupt_o           (),
         .uart_interrupt_o           (),
+        .i2c_interrupt_o            (),
+        .i3c_interrupt_o            (),
         .efuse_debug_bus_o          ()
     );
 

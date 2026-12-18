@@ -308,7 +308,24 @@ Observation probe groups:
   build. No frontdoor shows a DMI request that the enable gates block. Read-only;
   owners `sep_debug_master_target_matrix_test` (CHK-DMI-GATE, CHK-DMI-UNCORE),
   `sep_cpu_reset_entry_test` (the `dmcontrol` write strobe that ends the
-  hold window of CHK-NDMRESET-RESTART).
+  hold window of CHK-NDMRESET-RESTART), `sep_cpu_ndmreset_quiesce_test` (the
+  `dmcontrol` write strobe that starts the wait of CHK-NDM-HOLD and
+  CHK-NDM-TIMEOUT).
+  `cpu_ndmreset_probe_o`, the core reset and debug halt state, the
+  debug-module halt request to the core and the LSU and IFU channels at the
+  core (bit 6 `core_rst_l`, bit 5 `dec_tlu_dbg_halted` and bit 7
+  `dbg_halt_req` of `u_sep_cpu.u_el2_veer_wrapper.veer`; bits 4:0 AW VALID, AW
+  READY, W VALID, W READY and B VALID and bits 11:8 AR VALID, AR READY, R VALID
+  and R LAST of `u_sep_cpu.lsu_axi_req_raw` and `u_sep_cpu.lsu_axi_resp_raw`;
+  bits 15:12 AR VALID, AR READY, R VALID and R LAST of
+  `u_sep_cpu.ifu_axi_req_raw` and `u_sep_cpu.ifu_axi_resp_raw`; bits 33:16 the
+  LSU AW, B, AR and R IDs and the IFU AR and R IDs, three bits each), tied to 1
+  in bit 6 and 0 in the others on the CPU stub build. No register shows when
+  the debug module resets the core, when it sends the core a halt request, or
+  which LSU and IFU beats the core has issued at that clock. Read-only; owner
+  `sep_cpu_ndmreset_quiesce_test` (CHK-NDM-HOLD, CHK-NDM-QUIESCE,
+  CHK-NDM-EARLY-CLEAR, CHK-NDM-TIMEOUT, CHK-NDM-CPU-RESET, CHK-NDM-HALTREQ,
+  CHK-NDM-HALT-PULSE, CHK-NDM-DM-CLEAR, CHK-NDM-NO-STALE).
   `dmi_active_probe_o`, the wrapper output `dmi_active`. No register shows
   it. Read-only; owner `sep_debug_master_target_matrix_test`, which counts
   its rises and high clocks while the DTM is on and grades the high clocks
@@ -1809,15 +1826,21 @@ Exceptions (a closed set):
   offer completes) while the requests are still accepted;
   `smn_outbound_rd_slverr_i`, sampled at the AR handshake, makes that read
   answer SLVERR. Both are 0 by default, and the responder then answers OKAY at
-  once. A held response also holds a firmware console store, so no CPU leaf
-  raises the hold. The responder state and the DUT nets the checkers read are
+  once. A held response also holds a firmware console store, so the only CPU
+  leaf that raises the hold is `sep_cpu_ndmreset_quiesce_test`, which uses the
+  held store as its stimulus and grades no console output while the hold is
+  on. The responder state and the DUT nets the checkers read are
   not forced. Owners: `sep_cpu_bridge_fault_matrix_rand_test` (CHK-HOST,
   CHK-DMA-HOST-HOLD, CHK-DMA-CLR, CHK-RACE), `sep_cpu_ctrl_timeout_inert_rand_test`
   (CHK-STALL-REAL, CHK-TO-INERT), and `sep_outbound_contention_rand_test` and
   `sep_outbound_stall_saturation_test` for `smn_outbound_resp_hold_i` (every
   checker of each leaf, listed with the request-side hooks below), and
   `sep_dma_transfer_matrix_rand_test` for `smn_outbound_resp_hold_i`
-  (INFO-DMA-BEAT-HOLD, one logged run).
+  (INFO-DMA-BEAT-HOLD, one logged run), and
+  `sep_cpu_ndmreset_quiesce_test` for `smn_outbound_resp_hold_i` (CHK-NDM-TIMEOUT:
+  the held B and R responses keep core accesses in progress, so the core does
+  not halt; CHK-NDM-HOLD and CHK-NDM-QUIESCE in leg R: a held load and store
+  keep the core from halting until the release).
   Request-side hooks, both 0 by default: `smn_outbound_ready_stall_i`
   (3 bits) holds AW READY (bit 0), W READY (bit 1) and AR READY (bit 2) of the
   responder low while the bit is high, and `smn_outbound_rd_addr_data_i`
@@ -1834,6 +1857,10 @@ Exceptions (a closed set):
   CHK-LSU-DMA-OVERLAP, CHK-NONVAC, CHK-TIMEOUT-PATHS; its forward legs drive
   the stall and the hold directly: CHK-FWD-STALL, CHK-FWD-COLL, CHK-FWD-DMA,
   CHK-FWD-DMA-LSU),
+  `sep_cpu_ndmreset_quiesce_test` (CHK-NDM-HOLD, CHK-NDM-QUIESCE,
+  CHK-NDM-EARLY-CLEAR, CHK-NDM-CPU-RESET, CHK-NDM-HALTREQ and CHK-NDM-DM-CLEAR: bit 1 of
+  `smn_outbound_ready_stall_i` keeps core stores in progress while the debug
+  module waits for the halt),
   `sep_outbound_stall_saturation_test` (every checker: the READY stall mask and
   the hold set the delays and the hold and limit sessions, and
   `smn_outbound_rd_addr_data_i` is 1 for the whole leaf, so the read data of

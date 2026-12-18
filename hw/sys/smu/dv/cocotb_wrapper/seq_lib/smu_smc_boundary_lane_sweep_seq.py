@@ -24,13 +24,19 @@ ways and each aggregate names the number of lanes it expects:
   compare. ``PAD2CORE`` is read with the half all high and all low.
 * ``uart_interrupt_o``, each UART instance raising and retiring its own lane
   through ``IER.ETBEI`` and the ``IIR`` read.
+* ``i2c_interrupt_o``, each I2C instance raising its own lane through an
+  enabled ``INTR_TEST.CMD_COMPLETE`` and retiring it with the ``INTR_STATE``
+  write-1-to-clear.
+* ``i3c_interrupt_o``, each I3C instance raising its own lane through
+  ``PIO_INTR_FORCE.RESP_READY_FORCE`` with the response-ready status and signal
+  enables set, and retiring it by clearing the force.
 
 Every lane count comes from the generated SMC register header or from the
 DV-owned port table in ``seq_lib.smu_compose_helpers``, and every compare
 reads a DUT-produced value -- an SMC CSR read-back or a wrapper output --
 never the value the bench drove.
 
-The legs are split across four leaves so that each fits its own timeout; the
+The legs are split across five leaves so that each fits its own timeout; the
 leaf picks its legs and, for the GPIO leg, its half of the pads:
 
 * ``smu_smc_boundary_lane_sweep_test``: S1 external interrupts, S2 isolation
@@ -41,6 +47,7 @@ leaf picks its legs and, for the GPIO leg, its half of the pads:
   half of the pads. Each half arms and drives only its own pads and requires
   every ``gpio_interrupt_o`` lane of the other half to stay low, so the two
   leaves together cover every pad.
+* ``smu_smc_boundary_lane_sweep_i2c_i3c_test``: S7 I2C, S8 I3C.
 
 A leaf names its legs, and a leaf that runs the GPIO leg names its half; there
 is no default for either, so no leaf runs a leg or a half by accident.
@@ -61,6 +68,8 @@ from ocah_jtag_vip import OcahJtagState
 from seq_lib.smu_addr_map import mailbox_u32, reset_unit_u32, smc_addr, smc_indexed_addr
 from seq_lib.smu_boundary_regs import (
     gpio_intf_u32,
+    i2c_u32,
+    oca_i3c_wrap_bm,
     smc_base_config_u32,
     smc_outbound_mailbox_count,
     uart_iir_interrupt_id,
@@ -95,6 +104,8 @@ SS_CONFIG_RESET = reset_unit_u32("RESET_UNIT__SS_CONFIG__SS_CONFIG_reset")
 MBX_LANES = smc_outbound_mailbox_count()
 GPIO_LANES = smc_addr("SMC_TOP_GPIO_INTF_WRAP_GPIO_INTF_DATA_CTRL_NUM")
 UART_LANES = smc_addr("SMC_TOP_SMC_UART_WRAP_UART_LOG_ENGINE_WRAP_UART_NUM")
+I2C_LANES = smc_addr("SMC_TOP_SMC_I2C_WRAP_I2C_NUM")
+I3C_LANES = smc_addr("SMC_TOP_OCA_I3C_WRAP_I3C_CSR_NUM")
 
 IRQEN_WTIRQ = mailbox_u32("AXIL_MAILBOX__IRQEN__WTIRQ_bm")
 # One push takes the outbound write FIFO above the WIRQT reset threshold.
@@ -120,6 +131,20 @@ IIR_ID_BP = uart_main_u32("UART_16550_MAIN__IIR__INTERRUPT_ID_bp")
 # uart_16550_main.rdl IIR.INTERRUPT_ID field description.
 IIR_ID_THRE = uart_iir_interrupt_id("Transmitter Holding Register Empty")
 UART_CG_EN_BM = smc_base_config_u32("SMC_BASE_CONFIG__CLOCK_GATE_CONTROL__UART_CG_EN_bm")
+I2C_CG_EN_BM = smc_base_config_u32("SMC_BASE_CONFIG__CLOCK_GATE_CONTROL__I2C_CG_EN_bm")
+I3C_CG_EN_BM = smc_base_config_u32("SMC_BASE_CONFIG__CLOCK_GATE_CONTROL__I3C_CG_EN_bm")
+
+I2C_INTR_STATE_SYM = "SMC_TOP_SMC_I2C_WRAP_I2C_INTR_STATE_BASE_ADDR"
+I2C_INTR_ENABLE_SYM = "SMC_TOP_SMC_I2C_WRAP_I2C_INTR_ENABLE_BASE_ADDR"
+I2C_INTR_TEST_SYM = "SMC_TOP_SMC_I2C_WRAP_I2C_INTR_TEST_BASE_ADDR"
+I2C_CMD_COMPLETE_STATE_BM = i2c_u32("I2C__INTR_STATE__CMD_COMPLETE_bm")
+I2C_CMD_COMPLETE_ENABLE_BM = i2c_u32("I2C__INTR_ENABLE__CMD_COMPLETE_bm")
+I2C_CMD_COMPLETE_TEST_BM = i2c_u32("I2C__INTR_TEST__CMD_COMPLETE_bm")
+
+I3C_PIO_SYM = "SMC_TOP_OCA_I3C_WRAP_I3C_CSR_PIOCONTROL_{}_BASE_ADDR"
+I3C_RESP_READY_STAT_EN_BM = oca_i3c_wrap_bm("PIO_INTR_STATUS_ENABLE__RESP_READY_STAT_EN")
+I3C_RESP_READY_SIGNAL_EN_BM = oca_i3c_wrap_bm("PIO_INTR_SIGNAL_ENABLE__RESP_READY_SIGNAL_EN")
+I3C_RESP_READY_FORCE_BM = oca_i3c_wrap_bm("PIO_INTR_FORCE__RESP_READY_FORCE")
 
 SYNC_CYCLES = 32
 CSR_SETTLE_CYCLES = 4
@@ -135,7 +160,18 @@ LEG_SS_CONFIG = "ss_config"
 LEG_MBX_IRQ = "mbx_irq"
 LEG_GPIO = "gpio"
 LEG_UART_IRQ = "uart_irq"
-ALL_LEGS = (LEG_EXT_IRQ, LEG_ISOLATE_REQ, LEG_SS_CONFIG, LEG_MBX_IRQ, LEG_GPIO, LEG_UART_IRQ)
+LEG_I2C_IRQ = "i2c_irq"
+LEG_I3C_IRQ = "i3c_irq"
+ALL_LEGS = (
+    LEG_EXT_IRQ,
+    LEG_ISOLATE_REQ,
+    LEG_SS_CONFIG,
+    LEG_MBX_IRQ,
+    LEG_GPIO,
+    LEG_UART_IRQ,
+    LEG_I2C_IRQ,
+    LEG_I3C_IRQ,
+)
 
 GPIO_HALF_LO = "lo"
 GPIO_HALF_HI = "hi"
@@ -252,6 +288,8 @@ class smu_smc_boundary_lane_sweep_seq:
             LEG_MBX_IRQ: self._mailbox_interrupt_lanes,
             LEG_GPIO: self._gpio_lanes,
             LEG_UART_IRQ: self._uart_interrupt_lanes,
+            LEG_I2C_IRQ: self._i2c_interrupt_lanes,
+            LEG_I3C_IRQ: self._i3c_interrupt_lanes,
         }
         self.log.info(f"lane sweep legs={','.join(self.legs)} gpio_half={self.gpio_half}")
         for leg in self.legs:
@@ -624,4 +662,112 @@ class smu_smc_boundary_lane_sweep_seq:
             (bin(rose).count("1"), bin(fell).count("1")),
             (lanes, lanes),
             evidence="CHK-SMU-LANE-UART-IRQ",
+        )
+
+    # ------------------------------------------------------------------
+    # S7 and S8: every I2C and I3C instance on its own interrupt lane.
+    # ------------------------------------------------------------------
+    async def _peripheral_interrupt_lanes(
+        self, *, port: str, lanes: int, cg_en_bm: int, evidence: str, raise_lane, retire_lane
+    ) -> None:
+        """Raise and retire each lane of ``port`` alone; the clock gate must be open."""
+        dut = self.dut
+        probe = f"tb_{port.removesuffix('_o')}"
+        lanes = self._lane_count(probe, lanes, port)
+        rose = 0
+        fell = 0
+
+        cg = await self._rd32(CLOCK_GATE_CONTROL, "CLOCK_GATE_CONTROL")
+        self.sb.expect_eq(f"the clock gate of {port} is open", cg & cg_en_bm, 0, evidence=evidence)
+        self.sb.expect_eq(
+            f"{port}[{lanes - 1}:0] clear before any instance is raised",
+            self._sample(probe),
+            0,
+            evidence=evidence,
+        )
+
+        for idx in range(lanes):
+            bit = 1 << idx
+            await raise_lane(idx)
+            await ClockCycles(dut.clk_periph_i, SYNC_CYCLES)
+            self.sb.expect_eq(
+                f"raising instance {idx} drives {port}[{idx}] alone",
+                self._sample(probe),
+                bit,
+                evidence=evidence,
+            )
+            rose |= bit
+            await retire_lane(idx)
+            await ClockCycles(dut.clk_periph_i, SYNC_CYCLES)
+            self.sb.expect_eq(
+                f"retiring instance {idx} clears {port}[{idx}]",
+                self._sample(probe),
+                0,
+                evidence=evidence,
+            )
+            fell |= bit
+
+        self.sb.expect_eq(
+            f"every one of the {lanes} {port} lanes was raised and retired on its own",
+            (bin(rose).count("1"), bin(fell).count("1")),
+            (lanes, lanes),
+            evidence=evidence,
+        )
+
+    async def _i2c_interrupt_lanes(self) -> None:
+        async def raise_lane(idx: int) -> None:
+            enable = smc_indexed_addr(I2C_INTR_ENABLE_SYM, idx)
+            await self._wr32(enable, I2C_CMD_COMPLETE_ENABLE_BM, f"I2C{idx} INTR_ENABLE")
+            test = smc_indexed_addr(I2C_INTR_TEST_SYM, idx)
+            await self._wr32(test, I2C_CMD_COMPLETE_TEST_BM, f"I2C{idx} INTR_TEST")
+
+        async def retire_lane(idx: int) -> None:
+            state = smc_indexed_addr(I2C_INTR_STATE_SYM, idx)
+            await self._wr32(state, I2C_CMD_COMPLETE_STATE_BM, f"I2C{idx} INTR_STATE")
+            await self._wr32(smc_indexed_addr(I2C_INTR_ENABLE_SYM, idx), 0, f"I2C{idx} INTR_ENABLE")
+
+        await self._peripheral_interrupt_lanes(
+            port="i2c_interrupt_o",
+            lanes=I2C_LANES,
+            cg_en_bm=I2C_CG_EN_BM,
+            evidence="CHK-SMU-LANE-I2C-IRQ",
+            raise_lane=raise_lane,
+            retire_lane=retire_lane,
+        )
+
+    async def _i3c_interrupt_lanes(self) -> None:
+        def pio(reg: str, idx: int) -> int:
+            return smc_indexed_addr(I3C_PIO_SYM.format(reg), idx)
+
+        async def raise_lane(idx: int) -> None:
+            await self._wr32(
+                pio("PIO_INTR_STATUS_ENABLE", idx),
+                I3C_RESP_READY_STAT_EN_BM,
+                f"I3C{idx} PIO_INTR_STATUS_ENABLE",
+            )
+            await self._wr32(
+                pio("PIO_INTR_SIGNAL_ENABLE", idx),
+                I3C_RESP_READY_SIGNAL_EN_BM,
+                f"I3C{idx} PIO_INTR_SIGNAL_ENABLE",
+            )
+            await self._wr32(
+                pio("PIO_INTR_FORCE", idx), I3C_RESP_READY_FORCE_BM, f"I3C{idx} PIO_INTR_FORCE"
+            )
+
+        async def retire_lane(idx: int) -> None:
+            await self._wr32(pio("PIO_INTR_FORCE", idx), 0, f"I3C{idx} PIO_INTR_FORCE")
+            await self._wr32(
+                pio("PIO_INTR_SIGNAL_ENABLE", idx), 0, f"I3C{idx} PIO_INTR_SIGNAL_ENABLE"
+            )
+            await self._wr32(
+                pio("PIO_INTR_STATUS_ENABLE", idx), 0, f"I3C{idx} PIO_INTR_STATUS_ENABLE"
+            )
+
+        await self._peripheral_interrupt_lanes(
+            port="i3c_interrupt_o",
+            lanes=I3C_LANES,
+            cg_en_bm=I3C_CG_EN_BM,
+            evidence="CHK-SMU-LANE-I3C-IRQ",
+            raise_lane=raise_lane,
+            retire_lane=retire_lane,
         )
