@@ -146,13 +146,15 @@ module smc_padring #(
                                                          // instance's SDA pad.
   output logic [smc_config_pkg::NumI2c-1:0] i2c_smbus_n_o,   // SMBus suspend, active-low,
                                                              // sampled from the pad in
-                                                             // target mode; zero in
-                                                             // controller mode.
+                                                             // target mode; held high
+                                                             // (deasserted) in controller
+                                                             // mode.
   output logic [smc_config_pkg::NumI2c-1:0] i2c_smbus_alert_n_o,   // SMBus alert,
                                                                    // active-low, sampled
                                                                    // from the pad in
-                                                                   // controller mode; zero
-                                                                   // in target mode.
+                                                                   // controller mode; held
+                                                                   // high (deasserted) in
+                                                                   // target mode.
   input  logic [smc_config_pkg::NumI2c-1:0] i2c_scl_oen_i,   // Open-drain SCL control,
                                                              // active-low: low pulls the
                                                              // pad low, high releases it

@@ -579,9 +579,10 @@
 // j_axi). This is the DUT's real `axil_sep_otp_jtag_*` port (efuse_axil:
 // addr32/data32) -- the debug/JTAG path into the eFuse interface controller,
 // which arbitrates with the CPU's eFuse-MMR path at the eFuse AXI-Lite mux and
-// is LC-state-gated (in PROD/RMA_SIP the JTAG path may read/write only the MMR
-// token region; a shadow/CSR access is routed to an error slave -> 0xbadcab1e).
-// Used by `sep_efuse_jtag_axil_el2_cpu_mux_test`. Idle for every other test.
+// is LC-state-gated (outside TEST_DEV and RMA_CHIPLET, and on an LC_STATE
+// integrity error, the JTAG path may read/write only the MMR token region; a
+// shadow/CSR access is routed to an error slave -> SLVERR, 0xbadcab1e).
+// Idle unless a test drives it.
 // ------------------------------------------------------------------
 `SEP_TB_IN(logic [31:0], j_axi_awaddr)
 `SEP_TB_IN(logic [2:0], j_axi_awprot)
@@ -725,6 +726,7 @@
 // through the responder's backdoor, not through a probe port.
 `SEP_TB_OUT(logic [31:0], smc_addr_violations_o)
 `SEP_TB_OUT(logic [31:0], km_rom_req_count_o)
+`SEP_TB_OUT(logic [31:0], km_rom_req_x_count_o)
 `SEP_TB_OUT(logic [31:0], km_sram_req_count_o)
 `SEP_TB_OUT(logic [31:0], km_sram_write_count_o)
 `SEP_TB_OUT(logic [31:0], km_cpu_fetch_count_o)
@@ -740,12 +742,13 @@
 `SEP_TB_OUT(logic [31:0], km_rom_ready_off_target_count_o)
 `SEP_TB_OUT(logic [31:0], km_sram_ready_off_target_count_o)
 `SEP_TB_OUT(logic [31:0], km_axi_ready_off_target_count_o)
-// KM CPU AXI-adapter write capture, reset with the bench reset: the address
-// and strobes of the last adapter write handshake (valid, ready and a non-zero
-// strobe in one clock), and the count of those handshakes whose strobes are
-// not 4'hf. Observation-only. User: sep_km_key_bank_register_rand_test.
+// KM CPU AXI-adapter write capture, reset with the bench reset: the address,
+// strobes and AXI W data of the last adapter write handshake (valid, ready and
+// a non-zero strobe in one clock), and the count of those handshakes whose
+// strobes are not 4'hf. Observation-only. Users: docs/SEP_TB_ARCH.adoc.
 `SEP_TB_OUT(logic [31:0], km_axi_wr_addr_o)
 `SEP_TB_OUT(logic [3:0], km_axi_wr_strb_o)
+`SEP_TB_OUT(logic [31:0], km_axi_wr_data_o)
 `SEP_TB_OUT(logic [31:0], km_axi_subword_wr_count_o)
 `SEP_TB_OUT(logic [31:0], km_sram_word0_o)
 // KM SRAM words 0..97 from the real macro array, word i at [32*i +: 32]. Sized
@@ -926,6 +929,7 @@
 `SEP_TB_OUT(logic [347:0], esrc_decor_sr_o)  // CHK1 sync: 12x29 raw decorrelator ff_stage
 `SEP_TB_OUT(logic, esrc_decor_valid_o)  // CHK2 chain: per-sample BIW/decor valid strobe
 `SEP_TB_OUT(logic, esrc_whiten_push_o)  // CHK2 chain: SHA-whitener accepted-word strobe
+`SEP_TB_OUT(logic [31:0], esrc_whiten_data_o)  // CHK2_sha: SHA-whitener input word
 `SEP_TB_OUT(logic, esrc_compress_vld_o)  // CHK2: compressor output valid
 `SEP_TB_OUT(logic [31:0], esrc_compress_data_o)  // CHK2: compressor output word
 `SEP_TB_OUT(logic, drbg_seed_valid_o)  // seed accumulated/presented to CSRNG
@@ -1184,6 +1188,10 @@
 `SEP_TB_OUT(logic [13:0], iso_slv_r_hs_probe_o)
 `SEP_TB_OUT(logic [27:0], iso_slv_bresp_probe_o)
 `SEP_TB_OUT(logic [27:0], iso_slv_rresp_probe_o)
+// AXI IDs at the slave side of the host_abr isolate stage (stage 4), the one full
+// AXI4 stage: AW, AR, B and R ID in that order. The stage may return responses of
+// different IDs out of request order, so a response is matched to its request by ID.
+`SEP_TB_OUT(logic [23:0], iso_abr_host_id_probe_o)
 // Watchdog timer-domain reset (u_sep_wdt_wrap.rst_wdt_aon_clk_n, rst_aon_ni of the AON
 // timer).
 `SEP_TB_OUT(logic, aon_rst_n_probe_o)
@@ -1216,6 +1224,15 @@
 // mux (u_sep_cpu.u_el2_veer_wrapper): bit 8 dmi_en, bit 7 dmi_wr_en, bits 6:0
 // dmi_addr. Read-only. Tied to 0 on the CPU stub build.
 `SEP_TB_OUT(logic [8:0], dmi_req_probe_o)
+// Core side of a dmcontrol.ndmreset: bit 6 core_rst_l and bit 5 dec_tlu_dbg_halted of
+// u_el2_veer_wrapper.veer, bits 4:0 the LSU master AW VALID, AW READY, W VALID, W READY
+// and B VALID at the core (u_sep_cpu.lsu_axi_req_raw / lsu_axi_resp_raw; the core holds
+// B READY and R READY at 1). Bit 7 the debug-module halt request to the core
+// (veer.dbg_halt_req). Bits 11:8 the LSU AR VALID, AR READY, R VALID and R LAST; bits
+// 15:12 the same for the IFU master (u_sep_cpu.ifu_axi_req_raw / ifu_axi_resp_raw).
+// Bits 33:16, three bits each from the low end: LSU AW ID, LSU B ID, LSU AR ID, LSU R
+// ID, IFU AR ID, IFU R ID. Read-only. Bit 6 is 1 and the others 0 on the CPU stub build.
+`SEP_TB_OUT(logic [33:0], cpu_ndmreset_probe_o)
 // dmi_active output of sep (frontdoor DUT output).
 `SEP_TB_OUT(logic, dmi_active_probe_o)
 // Read source of SEP_CPU_CTRL.TIMEOUT_INTERRUPT.reserved (sw=r, hw=w, no storage):

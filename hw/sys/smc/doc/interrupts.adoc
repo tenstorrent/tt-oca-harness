@@ -445,9 +445,9 @@ EAP's `CDbgEapStatus` W2C bit is then written.
 
 |`323`
 |Zeroer transfer complete
-|Falling-edge pulse when Zeroer busy deasserts
+|One-cycle pulse when Zeroer busy deasserts with `CTRL_STATUS.INT_EN` set
 |`smc_base.sv` drives this bit from `zeroer_intp`; `zeroer.sv` generates
-`zeroer_intp_o` on the falling edge of `zeroer_busy_o`.
+`zeroer_intp_o` on the falling edge of `zeroer_busy_o`, gated by `CTRL_STATUS.INT_EN`.
 
 |`[327:324]`
 |Reserved
@@ -481,6 +481,8 @@ The six I3C entries are connected through the peripheral CDC block. The AVSBus
 and external-watchdog indications are also synchronized into the SMC domain.
 Do not infer pulse-capture guarantees merely from the presence of a synchronizer.
 DMA and zeroer completion indications are busy-falling pulses, not counted queues.
+The I2C and I3C interrupts also leave the SMC unsynchronized on
+`i2c_interrupt_o` and `i3c_interrupt_o`.
 
 == Software Handling
 

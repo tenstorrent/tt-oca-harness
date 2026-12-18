@@ -111,13 +111,15 @@ Checkers:
                    bit reads 0, then a read: CTRL reads 0xB on all 64 slots and
                    the store never answers DECERR. AXI allows a merge of the
                    strobed lanes, a whole-word write or SLVERR with no change
-                   (IHI 0022 Issue H.c, B1.1, "Write strobes"); each gives 0xB.
-                   Merged: lane 1 is RSVD (31:4, sw = r, ``km_kpv.rdl``). Whole
-                   word: lane 0 carries 0xF, whose lock_write, lock_use and seal
-                   are set already (``onwrite = woset``) and whose erase on a
+                   (IHI 0022 Issue H.c, B1.1, "Write strobes"); each must give
+                   0xB. Merged: lane 1 is RSVD (31:4, sw = r, ``km_kpv.rdl``).
+                   Whole word: the W data the tb write capture
+                   (``km_axi_wr_data_o``) observed for the store, written to the
+                   woset fields, which are set already, and an erase on a
                    sealed slot leaves it retired (``architecture.adoc:427-431``;
-                   "repeating the erase changes nothing", ``:458-461``). The
-                   line counts the SLVERR answers. Control:
+                   "repeating the erase changes nothing", ``:458-461``). A store
+                   whose W data was not observed fails. The line counts the
+                   SLVERR answers and logs the observed W data. Control:
                    CTRL-KPV-SUBWORD-LAND (below).
   CHK-KPV-RESET    CTRL of the 12 drawn slots reads 0 after the power-up cold
                    reset, after a warm reset (SW_RESET_N bit 0) that follows
@@ -140,17 +142,15 @@ Checkers:
   CHK-KPV-SCR-SUBWORD  a byte or halfword store to KPV_SCRAMBLER_CTRL leaves the
                    register unchanged and answers OKAY or SLVERR. Before the
                    scrambler step: stores to lanes 1 to 3 (RSVD 31:2, sw = r) whose
-                   data has bits 1:0 at 0, so a store that writes the whole bus
-                   word also writes 0 over ENABLE = LOCK = 0. After the ENABLE
-                   write and before the LOCK write: a byte store of 0x01 to lane 1,
-                   whose bus word writes ENABLE = 1 and LOCK = 0 (``woset``) over
-                   0x1. After the lock: stores of 0 that cover lane 0 and a byte
+                   data has bits 1:0 at 0. After the ENABLE write and before the
+                   LOCK write: a byte store of 0x01 to lane 1 over 0x1. After the lock: stores of 0 that cover lane 0 and a byte
                    store of 0x03 to lane 1 (``swwel``, "When LOCK=1, SW write does
                    not update"; LOCK ``woset``; ``km_kpv.rdl``). AXI allows a merge
                    of the strobed lanes or a whole-word write (IHI 0022 Issue H.c,
                    B1.1, "Write strobes"); the leaf derives the values each allows
-                   from the field rules, and each store leaves the same value
-                   either way. OBS-KPV-SCR-SUBWORD logs each
+                   from the field rules and, for the whole word, from the W data
+                   the tb write capture (``km_axi_wr_data_o``) observed for the
+                   store; a store whose W data was not observed fails. OBS-KPV-SCR-SUBWORD logs each
                    response. Control CTRL-KPV-SCR-SUBWORD-STATE: ENABLE and LOCK
                    read 0 before the first set, ENABLE alone 1 before the second
                    and both 1 before the third.
@@ -257,11 +257,12 @@ _ERASE_WARM_SALT = 0x4552_5357 << 32
 
 # Sub-word KPV_SCRAMBLER_CTRL stores (byte offset, size, data). Before the
 # lock: lanes 1 to 3, whose bits are RSVD (31:2, sw = r), with data whose bits
-# 1:0 are 0, so a store that writes the whole bus word writes ENABLE = LOCK = 0
-# over a register that reads 0. With ENABLE = 1 and LOCK = 0: a lane-1 store
-# whose whole word writes ENABLE = 1 and a 0 to LOCK (woset). After the lock:
-# stores of 0 (swwel, "When LOCK=1, SW write does not update") and a lane-1
-# store whose whole word writes 1 to LOCK.
+# 1:0 are 0, so a whole-word write of data repeated on every lane writes
+# ENABLE = LOCK = 0 over a register that reads 0. With ENABLE = 1 and LOCK = 0:
+# a lane-1 store whose repeated data writes ENABLE = 1 and a 0 to LOCK (woset).
+# After the lock: stores of 0 (swwel, "When LOCK=1, SW write does not update")
+# and a lane-1 store whose repeated data writes 1 to LOCK. The grade uses the
+# W data the tb write capture observed.
 _SCR_CTRL_SUBWORD = ((1, 1, 0xFC), (3, 1, 0xFC), (2, 2, 0xFCFC))
 _SCR_CTRL_SUBWORD_ENABLED = ((1, 1, 0x01),)
 _SCR_CTRL_SUBWORD_LOCKED = ((0, 1, 0x00), (0, 2, 0x0000), (2, 2, 0x0000), (1, 1, 0x03))
@@ -302,14 +303,14 @@ _WRITES_PER_OP = {kp.OP_WR: 1, kp.OP_WR2: 2, kp.OP_STB: 1}
 _KPV_PORT = 1 << 0
 
 # Byte store (byte offset, size, data) to CTRL lane 1, whose bits are RSVD
-# (31:4, sw = r). The bus word carries the data on every lane, so lane 0 holds
-# 0xF: a store that writes the whole word sets lock_write, lock_use, erase and
-# seal (woset).
+# (31:4, sw = r). When the W data repeats it on every lane, lane 0 holds 0xF:
+# a store that writes the whole word sets lock_write, lock_use, erase and seal
+# (woset).
 _CTRL_SUBWORD = (1, 1, 0x0F)
 
 
-def _h(v: int) -> str:
-    return f"0x{v:08x}"
+def _h(v: int | None) -> str:
+    return "X" if v is None else f"0x{v:08x}"
 
 
 def _hk(v: int) -> str:
@@ -322,14 +323,18 @@ _CTRL_TAP_W = m.CTRL_FIELDS.bit_length()
 _ERASE_TAP_ALL = sum(m.ERASE << (_CTRL_TAP_W * s) for s in range(m.N_SLOTS))
 
 
-def _ctrl_after_store(before: int, off: int, size: int, data: int) -> set[int]:
+def _ctrl_after_store(before: int, off: int, size: int, data: int, bus: int | None) -> set[int]:
     """CTRL values AXI allows once a sub-word store to CTRL and its erase end.
 
-    Lanes merged, or the whole bus word written (woset fields; an erase that
-    completes on a sealed slot retires it, on an unsealed slot clears CTRL,
-    ``architecture.adoc:427-431``), or SLVERR with no change.
+    Lanes merged, or the observed W data ``bus`` written as a whole word
+    (woset fields; an erase that completes on a sealed slot retires it, on an
+    unsealed slot clears CTRL, ``architecture.adoc:427-431``), or SLVERR with
+    no change. With no whole-word outcome (W data not observed, or without
+    the store data on its strobed lanes) the set is empty, so the grade fails.
     """
-    merged, whole = kp.stb_outcomes(before, m.ctrl_addr(0) + off, size, data, m.CTRL_FIELDS)
+    merged, whole = kp.stb_outcomes(before, m.ctrl_addr(0) + off, size, data, m.CTRL_FIELDS, bus)
+    if whole is None:
+        return set()
     out = {before}
     for v in (before | merged, before | whole):
         if v & m.ERASE:
@@ -338,15 +343,20 @@ def _ctrl_after_store(before: int, off: int, size: int, data: int) -> set[int]:
     return out
 
 
-def _scr_after_store(before: int, off: int, size: int, data: int) -> set[int]:
+def _scr_after_store(before: int, off: int, size: int, data: int, bus: int | None) -> set[int]:
     """KPV_SCRAMBLER_CTRL values AXI allows after a sub-word store to it.
 
-    Lanes merged or the whole bus word written, with the field rules of
-    ``km_kpv.rdl`` (ENABLE ``swwel`` on LOCK; LOCK ``woset``), or SLVERR with
-    no change.
+    Lanes merged or the observed W data ``bus`` written as a whole word, with
+    the field rules of ``km_kpv.rdl`` (ENABLE ``swwel`` on LOCK; LOCK
+    ``woset``), or SLVERR with no change. With no whole-word outcome (W data
+    not observed, or without the store data on its strobed lanes) the set is
+    empty, so the grade fails.
     """
+    outcomes = kp.stb_outcomes(before, m.SCR_CTRL + off, size, data, m.SCR_FIELDS, bus)
+    if outcomes[1] is None:
+        return set()
     out = {before}
-    for v in kp.stb_outcomes(before, m.SCR_CTRL + off, size, data, m.SCR_FIELDS):
+    for v in outcomes:
         en = before if before & m.SCR_LOCK else v
         out.add((en & m.SCR_ENABLE) | ((before | v) & m.SCR_LOCK))
     return out
@@ -457,6 +467,26 @@ class sep_km_kpv_rand_test(sep_base_test):
             await ReadOnly()
             n["aw"] += self.rd(top.km_cpu_axi_port_aw_hs_o, _KPV_PORT)
             n["w"] += self.rd(top.km_cpu_axi_port_w_hs_o, _KPV_PORT)
+
+    async def _count_landed(self, name: str, groups: list[list[kp.PokeOp]], run, **tag):
+        """Await ``run`` while counting KPV-port write handshakes; every write of
+        ``groups`` must reach the port (CTRL-<name>)."""
+        n_wr = sum(_WRITES_PER_OP.get(op.code, 0) for g in groups for op in g)
+        hs = {"aw": 0, "w": 0}
+        counter = cocotb.start_soon(self._count_kpv_writes(hs))
+        try:
+            out = await run
+        finally:
+            counter.cancel()
+        self.chk.ctrl(
+            name,
+            hs["aw"] == n_wr and hs["w"] == n_wr,
+            writes=n_wr,
+            aw_hs=hs["aw"],
+            w_hs=hs["w"],
+            **tag,
+        )
+        return out
 
     async def _run_groups(self, groups: list[list[kp.PokeOp]]) -> list[list[kp.PokeResult]]:
         """Run op groups packed into as few lists as fit; a group never splits."""
@@ -811,7 +841,13 @@ class sep_km_kpv_rand_test(sep_base_test):
                 [kp.wr(a, f | rsvd)],
                 [kp.rd(a)],
             ]
-            res = await self._watched(_Watch(s), groups)
+            res = await self._count_landed(
+                "KPV-RSVD-WR-LANDED",
+                groups,
+                self._watched(_Watch(s), groups),
+                slot=s,
+                field=m.FIELD_NAME[f],
+            )
             self._erase_done(res[0], s)
             start, rd_rsvd, rd_f = (res[k][0].value for k in (1, 3, 5))
             for v in (start, rd_rsvd, rd_f):
@@ -855,7 +891,13 @@ class sep_km_kpv_rand_test(sep_base_test):
             if lock:
                 groups += [[kp.wr(a, 0)], [kp.rd(a)]]
             groups += [wf, [kp.rd(a)], wf, [kp.rd(a)], wf, [kp.rd(a)], [kp.wr(a, g)], [kp.rd(a)]]
-            res, rises = await self._erase_rises(s, self._watched(_Watch(s), groups))
+            res, rises = await self._count_landed(
+                "KPV-CTRLW-LANDED",
+                groups,
+                self._erase_rises(s, self._watched(_Watch(s), groups)),
+                slot=s,
+                field=m.FIELD_NAME[f],
+            )
             self._erase_done(res[0], s)
             vals = []
             wr_n = wr_ok = 0
@@ -1285,14 +1327,18 @@ class sep_km_kpv_rand_test(sep_base_test):
             known = prev.known and after.known and st.flags_known
             slv, dec = (st.slv, st.dec) if known else (None, None)
             rsvd = prev.value & ~m.SCR_FIELDS
-            allowed = {rsvd | v for v in _scr_after_store(self._scr(prev.value), off, size, data)}
+            bus = self.poke.bus_word(st)
+            allowed = {
+                rsvd | v for v in _scr_after_store(self._scr(prev.value), off, size, data, bus)
+            }
             self.chk.ok(
                 "KPV-SCR-SUBWORD",
-                known and not dec and after.value in allowed,
+                known and bus is not None and not dec and after.value in allowed,
                 phase=phase,
                 offset=off,
                 size=size,
                 data=_h(data),
+                w_data=_h(bus),
                 slverr=slv,
                 decerr=dec,
                 before=_h(prev.value),
@@ -1454,7 +1500,6 @@ class sep_km_kpv_rand_test(sep_base_test):
         # CTRL after each write of the walk, in order.
         expect = (0, both, both, 0, m.SEALED, m.SEALED, m.RETIRED)
         off, size, data = _CTRL_SUBWORD
-        allowed = _ctrl_after_store(m.RETIRED, off, size, data)
         want = m.RETIRED
         tag = {"phase": phase} if phase else {}
         groups = []
@@ -1497,6 +1542,7 @@ class sep_km_kpv_rand_test(sep_base_test):
         )
         ok = changed = race = 0
         sub_ok = sub_slv = 0
+        buses: set[str] = set()
         bad = []
         sub_bad = []
         end = []
@@ -1522,11 +1568,24 @@ class sep_km_kpv_rand_test(sep_base_test):
             st, after = r[n_walk], r[-1]
             self._ctrl(after.value)
             sub_slv += bool(st.flags_known and st.slv)
-            if st.flags_known and st.dec == 0 and after.known and after.value == want:
+            bus = self.poke.bus_word(st)
+            buses.add(_h(bus))
+            allowed = _ctrl_after_store(m.RETIRED, off, size, data, bus)
+            if (
+                bus is not None
+                and allowed == {want}
+                and st.flags_known
+                and st.dec == 0
+                and after.known
+                and after.value == want
+            ):
                 sub_ok += 1
             elif len(sub_bad) < 4:
                 rdata = _h(after.value) if after.known else "X"
-                sub_bad.append(f"{s}:dec={st.dec if st.flags_known else 'X'}:rdata={rdata}")
+                sub_bad.append(
+                    f"{s}:w_data={_h(bus)}:allowed={'/'.join(_h(v) for v in sorted(allowed))}"
+                    f":dec={st.dec if st.flags_known else 'X'}:rdata={rdata}"
+                )
         n = len(slots)
         self.chk.info("KPV-CYCLE-RACE", slots=n, erase_seen=race, **tag)
         self.controls[control] = self.chk.ctrl(
@@ -1543,12 +1602,12 @@ class sep_km_kpv_rand_test(sep_base_test):
         )
         self.chk.ok(
             "KPV-CTRL-SUBWORD",
-            allowed == {want} and sub_ok == n,
+            sub_ok == n,
             slots=n,
             offset=off,
             size=size,
             data=_h(data),
-            allowed="/".join(_h(v) for v in sorted(allowed)),
+            w_data="/".join(sorted(buses)),
             expect=_h(want),
             ok=sub_ok,
             slverr=sub_slv,

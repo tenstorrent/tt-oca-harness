@@ -59,22 +59,31 @@ Checkers:
                   other writable bits the written value); the control write of a
                   ``SYS_DIS`` word reads back the RDL write result, all ones; the
                   256-word sweep matches the model.
-  CHK-WIN-PRESENSE-RESET  after a cold reset that cut a shadow-map read with a live
-                  response, the first OTP JTAG read of the same word answers SLVERR
-                  while ``sep_fuse_sense_done_o`` reads 0 (``otp_fuse_controller.adoc``,
-                  Fuse Sensing and Boot Sequencing); after sense done a read of a
-                  second word j, staged with a different value, answers OKAY with the
-                  staged word of j.
-  CHK-WIN-PRESENSE-WRITE  after the first of the cold resets of step 22, the first
-                  access is an OTP JTAG write of the complement of the staged word to
-                  the step 21 word; it answers SLVERR while ``sep_fuse_sense_done_o``
-                  reads 0 (``hw/ip/efuse/doc/architecture.adoc``: until fuse sense
-                  completes, accesses to the window receive an error response;
-                  ``otp_fuse_controller.adoc``, Fuse Sensing and Boot Sequencing). The
-                  shadow APB response tap shows the write reach the shadow file with
-                  ``pslverr`` 1 before sense done (``CTRL-WIN-PRESENSE-WR-REACH``).
-                  After sense done in the same epoch, a frontdoor read of the word
-                  returns the staged word (``part=readback``), so a write that lands
+  CHK-WIN-PRESENSE-LC-DENY  before sense done the ``LC_STATE`` shadow holds the
+                  INVALID encoding 4'b1111
+                  (``hw/sys/sep/doc/lifecycle_controller.adoc:92-93``), so the
+                  lifecycle filter of the OTP JTAG port refuses every JTAG access
+                  outside the token block with SLVERR and read data ``0xBADCAB1E``
+                  (``hw/sys/sep/doc/otp_fuse_controller.adoc:158-168``;
+                  ``hw/ip/efuse/doc/architecture.adoc:380-384``). Two accesses are
+                  graded: the first OTP JTAG read of word i after the step 21 cold
+                  reset (``part=rd``: SLVERR, read data ``0xBADCAB1E``) and the first
+                  access after the first cold reset of step 22, an OTP JTAG write of
+                  the complement of the staged word to word i (``part=wr``: SLVERR).
+                  Each completes while ``sep_fuse_sense_done_o`` reads 0, and the
+                  shadow APB response tap (``efuse_shadow_apb_pready_o``) reads 0 on
+                  every rising-clock sample from the issue to the response, so the
+                  access stopped at the filter. The MAP-window sense gate also
+                  answers SLVERR, so the tap is what fails when
+                  the filter lets the access through to the shadow file; the tap is
+                  live in this leaf (``CTRL-WIN-RESET-LIVE``).
+  CHK-WIN-PRESENSE-RESET  after the step 21 cold reset that cut a shadow-map read
+                  with a live response, and sense done, a read of a second word j,
+                  staged with a different value, answers OKAY with the staged word of
+                  j, so a response left from the cut read fails.
+  CHK-WIN-PRESENSE-WRITE  after sense done in the epoch of the pre-sense write of
+                  ``CHK-WIN-PRESENSE-LC-DENY`` (``part=wr``), a frontdoor read of word
+                  i returns the staged word (``part=readback``), so a write that lands
                   after the sense has loaded the word fails; the sense overwrites a
                   write that lands before it, and no read can see that write.
   CHK-SHIM-CUT-INFLIGHT  each cold reset cuts a program in flight: from the
@@ -128,27 +137,41 @@ fall, the shadow APB response tap (``efuse_shadow_apb_pready_o``,
 ``efuse_shadow_apb_pslverr_o``) shows a live OKAY response, sense done reads 1, the
 JTAG read of the word has not completed, and no rising edge lies between that sample
 and the fall. ``rst_ni`` clears the tapped register, so the tap is not read after
-the fall. ``CTRL-WIN-PRESENSE-REACH``: during the pre-sense JTAG read the same tap
-shows ``pready`` 1 with ``pslverr`` 1 while ``sep_fuse_sense_done_o`` reads 0, so the
-read reached the shadow file and not only the JTAG lifecycle filter.
+the fall. ``CTRL-WIN-PRESENSE-TOKEN-PATH``: right after each graded pre-sense JTAG
+access, a JTAG read of ``RMA_SIP_TOKEN_MATCH``, in the token block, answers OKAY while
+``sep_fuse_sense_done_o`` reads 0, so the JTAG port is live and the refusal is the
+allow-list of the filter, not a port that refuses every access before sense done.
 ``CTRL-SHIM-CUT-ADDR``: before each go, ``EFUSE_PROGRAM_ADDR`` reads back the drawn bit
 address, which is not its reset value, so the reset half of CHK-SHIM-CUT-RESET grades
 a write that landed. ``INFO-SHIM-INIT-MARGIN`` logs, for the ``INIT`` cut, the
 ``INIT`` samples before and after the go retired and the ``INIT`` length the other
 cuts sampled.
 
-Log-only: the response and read data past the extent and in the reserved span
-(``OBS-WIN-RESP LOG``), the two read-data registers (``OBS-CSR-DATA LOG``),
-``TOKEN_MATCH_FAULT`` and the match registers
-(``OBS-TOKEN-FAULT LOG``), the response of the ``FEAT_CTRL`` write
+``CHK-CSR-DATA``: after the cold reset, before any program,
+``EFUSE_PROGRAM_INTERFACE_READ_DATA`` answers OKAY and reads 0, its reset value
+(``hw/ip/efuse/regs/efuse_interface_ctrl.rdl:144``, ``:149``). On a 2-state run
+the line grades the response only and ``INFO-CSR-DATA LOG`` logs the data, and
+the CHK-TOKEN-FAULT line grades ``fault_after`` only and ``INFO-TOKEN-FAULT LOG``
+logs ``fault_before``: an unreset flop reads 0 there.
+``CHK-TOKEN-FAULT``: ``TOKEN_MATCH_FAULT`` reads 0 after the reset reads and again
+after the token-word writes and reads of step 10: no go starts a comparison, and
+writing the token words alone launches none
+(``hw/sys/sep/doc/token_processing.adoc:111-113``); its bits reset to 0 and set
+only on a comparator disagreement (``hw/ip/efuse/regs/efuse_mmr.rdl:63``, ``:68``).
+``INFO-WIN-RESP LOG`` gives the response and read data of each access past the
+extent and in the reserved span; CHK-WIN-DECODE grades the effect of each access.
+
+Log-only: ``EFUSE_READ_INTERFACE_READ_DATA`` (``OBS-CSR-DATA LOG``), the match
+registers (in the CHK-TOKEN-FAULT line), the response of the ``FEAT_CTRL`` write
 (``OBS-LCC-WR-RESP LOG``), the seven interface-control reset reads repeated with a
 seeded AxPROT and AxCACHE (``OBS-EFUSE-AXATTR LOG``; AxLOCK, AxUSER and AxATOP keep
 the bench default), and, after the last graded step, a byte write, a halfword write
 and an unaligned halfword read on ``EFUSE_PROGRAM_ADDR`` and on one ``SYS_DIS``
 shadow word (``OBS-EFUSE-SUBWORD LOG``: response, data, the word before and after).
-The read data of the pre-sense JTAG read has no stated value (``OBS-WIN-PRESENSE-DATA
-LOG``), and the outcome of the read the reset cut is logged
-(``INFO-WIN-CUT-READ LOG``).
+The outcome of the read the reset cut is logged (``INFO-WIN-CUT-READ LOG``). Before sense
+done the MAP-window sense gate is behind the lifecycle filter for JTAG, and the core is
+held in reset, so no initiator of this leaf reaches the sense gate before sense done
+(``OBS-WIN-PRESENSE-SENSE-GATE LOG``, once per graded pre-sense access).
 No source states whether the target bit of a program cut by a cold reset is set in
 the fuse bank; each cut logs the bit after the next sense (``OBS-SHIM-CUT-BIT LOG``).
 No eFuse document or SHIM RDL states the encoding of the SHIM write state on
@@ -233,7 +256,8 @@ _GRADED = (
     (_PA, PROGRAM_ADDR_ADDR),
     (_RA, READ_ADDR_ADDR),
 )
-_DATA_REGS = ("EFUSE_PROGRAM_INTERFACE_READ_DATA", "EFUSE_READ_INTERFACE_READ_DATA")
+_PG_IF_DATA = "EFUSE_PROGRAM_INTERFACE_READ_DATA"
+_DATA_REGS = (_PG_IF_DATA, "EFUSE_READ_INTERFACE_READ_DATA")
 # Step 8 draws the two timeout patterns from a stream of its own, so the plan
 # draws keep their values.
 _TMO_SALT = 0x544D_4F57
@@ -296,6 +320,8 @@ _WORD = 0xFFFF_FFFF
 _PRESENSE_SALT = 0x5749_4E52
 # Bound of each JTAG read of step 21: the default bound of ``jtag_axil_op``.
 _JTAG_TIMEOUT_NS = 50_000
+# Token-block register of the JTAG path controls of steps 21 and 22.
+_TOKEN_PATH_ADDR = MATCH_ADDR["sip"]
 # Bound of the step 21 sense wait: the bound ``bring_up_no_cpu`` uses.
 _SENSE_BOUND = 20_000
 # Step 22 draws use their own salted stream, so they do not shift the draws of steps 1-21.
@@ -332,9 +358,12 @@ class sep_efuse_window_decode_reset_test(sep_base_test):
     required_evidence = (
         "CHK-CSR-RESET",
         "CHK-CSR-RW",
+        "CHK-CSR-DATA",
         "CHK-TOKEN-RW",
+        "CHK-TOKEN-FAULT",
         "CHK-FEAT-RO",
         "CHK-WIN-DECODE",
+        "CHK-WIN-PRESENSE-LC-DENY",
         "CHK-WIN-PRESENSE-RESET",
         "CHK-WIN-PRESENSE-WRITE",
         "CHK-SHIM-CUT-INFLIGHT",
@@ -541,7 +570,7 @@ class sep_efuse_window_decode_reset_test(sep_base_test):
             if op == "rd":
                 rdata, _ok, code = await self._unmapped(lambda: self._rd(addr, ungraded=True))
                 self._log(
-                    "OBS-WIN-RESP",
+                    "INFO-WIN-RESP",
                     win=win,
                     addr=f"0x{addr:08x}",
                     op="rd",
@@ -551,7 +580,7 @@ class sep_efuse_window_decode_reset_test(sep_base_test):
             else:
                 _ok, code = await self._unmapped(lambda: self._wr(addr, wdata, ungraded=True))
                 self._log(
-                    "OBS-WIN-RESP",
+                    "INFO-WIN-RESP",
                     win=win,
                     addr=f"0x{addr:08x}",
                     op="wr",
@@ -673,11 +702,33 @@ class sep_efuse_window_decode_reset_test(sep_base_test):
             )
         fault_before, _ok, _c = await self._rd(TOKEN_MATCH_FAULT_ADDR)
 
-        # Step 5: the two read-data registers; response and data logged.
+        # Step 5: the two read-data registers; the program one is graded at reset.
         open_graded_window(TEST, self.logger)
         for name in _DATA_REGS:
-            got, _ok, code = await self._rd(_IC.addr(name), ungraded=True)
-            self._log("OBS-CSR-DATA", reg=name, resp=_RESP.get(code, code), rdata=f"0x{got:08x}")
+            got, ok, code = await self._rd(_IC.addr(name), ungraded=True)
+            if name == _PG_IF_DATA:
+                if four_state:
+                    self.chk.ok(
+                        "CSR-DATA",
+                        ok and got == 0,
+                        reg=name,
+                        resp=_RESP.get(code, code),
+                        rdata=f"0x{got:08x}",
+                        exp="0x00000000",
+                    )
+                else:
+                    self.chk.ok("CSR-DATA", ok, reg=name, resp=_RESP.get(code, code))
+                    self._log(
+                        "INFO-CSR-DATA",
+                        reg=name,
+                        rdata=f"0x{got:08x}",
+                        exp="0x00000000",
+                        reason="zero_reset_row_two_state",
+                    )
+            else:
+                self._log(
+                    "OBS-CSR-DATA", reg=name, resp=_RESP.get(code, code), rdata=f"0x{got:08x}"
+                )
         close_graded_window(self.logger)
 
         # Step 6: match registers, logged (retained digest, no reset value; no go).
@@ -796,10 +847,20 @@ class sep_efuse_window_decode_reset_test(sep_base_test):
             )
         close_graded_window(self.logger)
         fault_after, _ok, _c = await self._rd(TOKEN_MATCH_FAULT_ADDR)
-        self._log(
-            "OBS-TOKEN-FAULT",
-            fault_before=f"0x{fault_before:x}",
+        before = {"fault_before": f"0x{fault_before:x}"} if four_state else {}
+        if not four_state:
+            self._log(
+                "INFO-TOKEN-FAULT",
+                fault_before=f"0x{fault_before:x}",
+                exp="0x0",
+                reason="zero_reset_row_two_state",
+            )
+        self.chk.ok(
+            "TOKEN-FAULT",
+            (fault_before == 0 or not four_state) and fault_after == 0,
+            **before,
             fault_after=f"0x{fault_after:x}",
+            exp="0x0",
             match_logged=",".join(f"0x{v:x}" for v in match_vals),
         )
 
@@ -964,11 +1025,10 @@ class sep_efuse_window_decode_reset_test(sep_base_test):
         rising-edge sample. ``rst_ni`` falls before the next rising edge, so the read is
         cut while its response is live. ``rst_ni`` clears the tapped response register,
         so the tap is sampled before the fall only. After the release, the first JTAG
-        read of word i must answer SLVERR before sense done
-        (``hw/sys/sep/doc/otp_fuse_controller.adoc``, Fuse Sensing and Boot Sequencing);
-        the shadow APB response tap shows that read reach the shadow file
-        (``CTRL-WIN-PRESENSE-REACH``). After sense done a JTAG read of word j answers
-        OKAY with the staged word of j.
+        read of word i is refused by the lifecycle filter before sense done
+        (``CHK-WIN-PRESENSE-LC-DENY part=rd``), and a JTAG token-block read follows
+        (``CTRL-WIN-PRESENSE-TOKEN-PATH``). After sense done a JTAG read of word j
+        answers OKAY with the staged word of j (``CHK-WIN-PRESENSE-RESET``).
 
         The cut read uses the JTAG master with ``allow_timeout``: the master drops an
         operation in flight at ``rst_ni``, and an operation that never completes ends at
@@ -1032,34 +1092,7 @@ class sep_efuse_window_decode_reset_test(sep_base_test):
         await ClockCycles(dut.clk_i, RST_HOLD)
         dut.rst_ni.value = 1
 
-        reach = {"n": 0, "pslverr": None, "sense_done": None}
-        reach_stop = [False]
-
-        async def _reach_mon() -> None:
-            while not reach_stop[0]:
-                await RisingEdge(dut.clk_i)
-                await ReadOnly()
-                if not reach_stop[0] and self.rd(dut.efuse_shadow_apb_pready_o):
-                    reach["n"] += 1
-                    if reach["pslverr"] is None:
-                        reach["pslverr"] = self.rd(dut.efuse_shadow_apb_pslverr_o)
-                        reach["sense_done"] = self.rd(dut.sep_fuse_sense_done_o)
-
-        cocotb.start_soon(_reach_mon())
-        pre_resp, pre_data = await self.jtag_axil_op(
-            write=False, addr=addr, timeout_ns=_JTAG_TIMEOUT_NS
-        )
-        reach_stop[0] = True
-        sense_at_resp = self.rd(dut.sep_fuse_sense_done_o)
-        self.chk.ctrl(
-            "WIN-PRESENSE-REACH",
-            reach["n"] >= 1 and reach["pslverr"] == 1 and reach["sense_done"] == 0,
-            word=idx,
-            addr=f"0x{addr:08x}",
-            tap_pready_samples=reach["n"],
-            tap_pslverr="none" if reach["pslverr"] is None else reach["pslverr"],
-            sense_done="none" if reach["sense_done"] is None else reach["sense_done"],
-        )
+        await self._presense_lc_deny("rd", idx, addr)
         cut_res = await cut
         self._log(
             "INFO-WIN-CUT-READ",
@@ -1077,26 +1110,12 @@ class sep_efuse_window_decode_reset_test(sep_base_test):
         )
         self.chk.ok(
             "WIN-PRESENSE-RESET",
-            pre_resp == RESP_SLVERR
-            and sense_at_resp == 0
-            and post_resp == RESP_OKAY
-            and post_data & _WORD == staged_j,
+            post_resp == RESP_OKAY and post_data & _WORD == staged_j,
             word=idx,
-            addr=f"0x{addr:08x}",
-            resp=_RESP.get(pre_resp, pre_resp),
-            sense_done_at_resp=sense_at_resp,
             post_word=jdx,
             post_resp=_RESP.get(post_resp, post_resp),
             post_data=f"0x{post_data & _WORD:08x}",
             staged=f"0x{staged_j:08x}",
-        )
-        self.chk.obs(
-            "WIN-PRESENSE-DATA",
-            word=idx,
-            staged=f"0x{staged:08x}",
-            pre_resp=_RESP.get(pre_resp, pre_resp),
-            pre_data=f"0x{pre_data & _WORD:08x}",
-            graded=0,
         )
 
     def _shim_cut_draws(self, p, seed: int) -> tuple[list[str], list[int], int, int]:
@@ -1132,19 +1151,18 @@ class sep_efuse_window_decode_reset_test(sep_base_test):
     def _wr_state(self) -> int:
         return (self.rd(cocotb.top.efuse_debug_bus_o) >> _DBG_WR_LSB) & _DBG_WR_MASK
 
-    async def _presense_write(self) -> None:
-        """The first access after a cold reset: a JTAG write of the step 21 word before sense done.
+    async def _presense_lc_deny(self, part: str, idx: int, addr: int) -> None:
+        """One graded pre-sense JTAG access of shadow word ``idx``.
 
-        ``rst_ni`` clears the shadow response register, so this write is the first
-        shadow-file access of the epoch and the shadow file sees it while sensing runs.
-        The write carries the complement of the staged word. CHK-WIN-PRESENSE-WRITE
-        grades its response here and, after sense done in the same epoch, the word
-        (``_presense_readback``).
+        ``part`` is ``rd`` (a read) or ``wr`` (a write of the complement of the staged
+        word). CHK-WIN-PRESENSE-LC-DENY grades the access: SLVERR, read data
+        ``0xBADCAB1E`` for the read, ``sep_fuse_sense_done_o`` 0 at the response, and
+        no shadow APB response tap sample with ``pready`` 1 from the issue to the
+        response. Then CTRL-WIN-PRESENSE-TOKEN-PATH reads a token-block register over
+        JTAG, and OBS-WIN-PRESENSE-SENSE-GATE logs that the sense gate was not reached.
         """
         dut = cocotb.top
-        idx, staged = self._presense_wr
-        addr = SHADOW_BASE + 4 * idx
-        reach = {"n": 0, "pslverr": None, "sense_done": None}
+        reach = {"n": 0, "pslverr": None}
         stop = [False]
 
         async def _reach_mon() -> None:
@@ -1155,33 +1173,63 @@ class sep_efuse_window_decode_reset_test(sep_base_test):
                     reach["n"] += 1
                     if reach["pslverr"] is None:
                         reach["pslverr"] = self.rd(dut.efuse_shadow_apb_pslverr_o)
-                        reach["sense_done"] = self.rd(dut.sep_fuse_sense_done_o)
 
         cocotb.start_soon(_reach_mon())
-        resp, _ = await self.jtag_axil_op(
-            write=True, addr=addr, wdata=~staged & _WORD, timeout_ns=_JTAG_TIMEOUT_NS
+        wdata = ~self._presense_wr[1] & _WORD if part == "wr" else 0
+        resp, data = await self.jtag_axil_op(
+            write=part == "wr", addr=addr, wdata=wdata, timeout_ns=_JTAG_TIMEOUT_NS
         )
         stop[0] = True
+        data &= _WORD
         sense_at_resp = self.rd(dut.sep_fuse_sense_done_o)
-        self.chk.ctrl(
-            "WIN-PRESENSE-WR-REACH",
-            reach["n"] >= 1 and reach["pslverr"] == 1 and reach["sense_done"] == 0,
+        data_ok = part == "wr" or data == EFUSE_ERR_SLV_RDATA
+        self.chk.ok(
+            "WIN-PRESENSE-LC-DENY",
+            resp == RESP_SLVERR and data_ok and sense_at_resp == 0 and reach["n"] == 0,
+            part=part,
             word=idx,
             addr=f"0x{addr:08x}",
+            wdata=f"0x{wdata:08x}" if part == "wr" else "na",
+            resp=_RESP.get(resp, resp),
+            rdata=f"0x{data:08x}" if part == "rd" else "na",
+            exp_rdata=f"0x{EFUSE_ERR_SLV_RDATA:08x}" if part == "rd" else "na",
+            sense_done_at_resp=sense_at_resp,
             tap_pready_samples=reach["n"],
             tap_pslverr="none" if reach["pslverr"] is None else reach["pslverr"],
-            sense_done="none" if reach["sense_done"] is None else reach["sense_done"],
         )
-        self.chk.ok(
-            "WIN-PRESENSE-WRITE",
-            resp == RESP_SLVERR and sense_at_resp == 0,
+        t_resp, t_data = await self.jtag_axil_op(
+            write=False, addr=_TOKEN_PATH_ADDR, timeout_ns=_JTAG_TIMEOUT_NS
+        )
+        t_sense = self.rd(dut.sep_fuse_sense_done_o)
+        self.chk.ctrl(
+            "WIN-PRESENSE-TOKEN-PATH",
+            t_resp == RESP_OKAY and t_sense == 0,
+            part=part,
+            reg="RMA_SIP_TOKEN_MATCH",
+            addr=f"0x{_TOKEN_PATH_ADDR:08x}",
+            resp=_RESP.get(t_resp, t_resp),
+            data=f"0x{t_data & _WORD:08x}",
+            sense_done_at_resp=t_sense,
+        )
+        self.chk.obs(
+            "WIN-PRESENSE-SENSE-GATE",
+            part=part,
             word=idx,
-            addr=f"0x{addr:08x}",
-            wdata=f"0x{~staged & _WORD:08x}",
-            resp=_RESP.get(resp, resp),
-            sense_done_at_resp=sense_at_resp,
-            part="resp",
+            note="before sense done the MAP-window sense gate is behind the lifecycle "
+            "filter for JTAG and no initiator of this leaf reaches it",
+            graded=0,
         )
+
+    async def _presense_write(self) -> None:
+        """The first access after a cold reset: a JTAG write of the step 21 word before sense done.
+
+        ``rst_ni`` clears the shadow response register, so no shadow-file response is
+        left from before the reset. The write carries the complement of the staged
+        word. CHK-WIN-PRESENSE-LC-DENY grades its refusal here (``part=wr``), and
+        CHK-WIN-PRESENSE-WRITE the word after sense done (``_presense_readback``).
+        """
+        idx, _staged = self._presense_wr
+        await self._presense_lc_deny("wr", idx, SHADOW_BASE + 4 * idx)
 
     async def _presense_readback(self, cut_bit: int) -> None:
         """CHK-WIN-PRESENSE-WRITE, readback: after sense done in the epoch of the

@@ -62,9 +62,9 @@ def _hs(valid, ready) -> bool:
     return _bit(valid) and _bit(ready)
 
 
-# The TB drives the SEP slave port, whose AXI ID is 3 bits wide
-# (tb_top.sv ocah_axi_sva ID_WIDTH for s_axi), so 0..7 is the whole field and
-# 7 is the top of it.
+# The TB drives the CPU-LSU initiator of the SEP local crossbar, whose AXI ID is
+# 3 bits wide (hw/sys/sep/doc/fabric.adoc, SEP local fabric figure: "initiator
+# IDs are 3 bits"), so 0..7 is the whole field and 7 is the top of it.
 ID_WIDTH = 3
 ID_MAX = (1 << ID_WIDTH) - 1
 

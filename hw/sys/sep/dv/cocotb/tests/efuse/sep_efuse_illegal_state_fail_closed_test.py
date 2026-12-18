@@ -48,7 +48,8 @@ The leaf also grades the read-error lifecycle on the same interface:
   EFUSE_READ_REQ_TIMEOUT retires with the error set, and the next legal read,
   of a different spare word staged with a different value, completes with no
   error and that word's sensed value, not the timed-out word; a second
-  timed-out read sets the error again (CTRL-READ-ERR-SET), and a retry of the
+  timed-out read sets the error again (CTRL-READ-ERR-SET), the error still reads
+  1 after the cleanup writes (CTRL-READ-ERR-RETRY-ENTRY), and a retry of the
   timed-out word completes with no error and its sensed value
   (CHK-READ-ERR-TIMEOUT-ARMED, -TIMEOUT, -CLEAR-REQUEST, -CLEAR-SUCCESS);
 * with secure_tm latched, a read retires with the error set and zero data
@@ -249,9 +250,16 @@ class sep_efuse_illegal_state_fail_closed_test(sep_base_test):
         _, _, _, data = await self._read_probe()
         rd_data = await self._csr(SepAxiOp.READ, _READ_DATA)
         assert data == rd_data == self._sensed_recovery_word, (
-            f"CHK-READ-ERR-TIMEOUT-ARMED FAIL: the read before the armed read left "
+            "CHK-READ-ERR-TIMEOUT-ARMED FAIL: CTRL-MISSING READ-ERR-ARMED-PRE: "
+            "the read before the armed read left "
             f"data={data:#010x} read_data={rd_data:#010x}, expected the recovery word "
             f"{self._sensed_recovery_word:#010x}"
+        )
+        self.logger.info(
+            "CTRL-READ-ERR-ARMED-PRE seen: data=%#010x read_data=%#010x exp=%#010x",
+            data,
+            rd_data,
+            self._sensed_recovery_word,
         )
 
         # With the timeout enabled at its reset count, a read completes
@@ -261,8 +269,8 @@ class sep_efuse_illegal_state_fail_closed_test(sep_base_test):
         await self._timed_out_read("CHK-READ-ERR-TIMEOUT")
 
         # The next legal read after the timed-out one completes with no error
-        # and the sensed word of its own address (architecture.adoc:102-107;
-        # efuse_interface_ctrl.rdl:127, :133; smc-programming.adoc:1831-1835).
+        # and the sensed word of its own address (architecture.adoc:108-113;
+        # efuse_interface_ctrl.rdl:127, :133; smc-programming.adoc:1860-1866).
         # It reads the recovery word, not the timed-out control word, so the
         # two expected words differ. The error of the timed-out read is the
         # precondition. When the flag clears is not stated; it is logged.
@@ -308,6 +316,16 @@ class sep_efuse_illegal_state_fail_closed_test(sep_base_test):
         await self._timed_out_read("CTRL-READ-ERR-SET")
         await self._csr(SepAxiOp.WRITE, _READ_TIMEOUT, 0)
         await self._csr(SepAxiOp.WRITE, _READ_CTRL, 0)
+        # The retry must enter with the error still set, or its clear proves nothing.
+        _, _, err_before, _ = await self._read_probe()
+        assert err_before == 1, (
+            f"CTRL-MISSING READ-ERR-RETRY-ENTRY: efuse_read_error_o={err_before} after the "
+            "cleanup writes and before the retry go, expected 1"
+        )
+        self.logger.info(
+            "CTRL-READ-ERR-RETRY-ENTRY seen: efuse_read_error_o=%d before the retry go",
+            err_before,
+        )
         held = await self._kick_and_catch("read", self._control_word * 32)
         assert held, (
             "CHK-READ-ERR-CLEAR-SUCCESS FAIL: the read interface presented no bank "
@@ -322,7 +340,7 @@ class sep_efuse_illegal_state_fail_closed_test(sep_base_test):
         rd_busy = int(bool(ctrl & _RD_BUSY))
         rd_status = int(bool(ctrl & _RD_STATUS))
         fields = (
-            f"addr={self._control_word * 32:#x} err_before=1 done={done} busy={busy} "
+            f"addr={self._control_word * 32:#x} err_before={err_before} done={done} busy={busy} "
             f"err={err} read_done={rd_done} read_busy={rd_busy} read_status={rd_status} "
             f"data={data:#010x} read_data={rd_data:#010x} exp={sensed:#010x}"
         )
@@ -337,7 +355,7 @@ class sep_efuse_illegal_state_fail_closed_test(sep_base_test):
         """A read of the control word that outlives its timeout budget sets the error.
 
         It retires with done and the error set (efuse_interface_ctrl.rdl:133;
-        smc-programming.adoc:1796-1798). The budget is short enough that the
+        smc-programming.adoc:1799, 1821-1823). The budget is short enough that the
         SHIM cannot answer inside it, and the read must present its bank
         command, so the timeout decides the outcome.
         """
@@ -458,7 +476,11 @@ class sep_efuse_illegal_state_fail_closed_test(sep_base_test):
         await self._csr(SepAxiOp.WRITE, _READ_CTRL, 0)
         self.logger.info(
             "CHK-READ-ERR-BLOCKED PASS: a read refused while secure_tm is latched "
-            "retires with error set and zero data"
+            "retires with error set and zero data: done=%d busy=%d err=%d data=%#010x",
+            done,
+            busy,
+            err,
+            data,
         )
 
     async def _assert_program_alive(self, bit_offset: int) -> None:
@@ -870,7 +892,8 @@ class sep_efuse_illegal_state_fail_closed_test(sep_base_test):
         # Last, because it latches secure_tm and a resense does not undo that
         # for the legs above.
         await self._read_blocked_by_secure_tm()
-        self.logger.info(
-            "illegal-state ALL CHECKS PASS: both FSMs, both injected codes, both "
-            "interfaces live before and after the injections"
+        self.result_pass(
+            "sep_efuse_illegal_state_fail_closed_test",
+            self.random_seed(),
+            len(self.required_evidence),
         )

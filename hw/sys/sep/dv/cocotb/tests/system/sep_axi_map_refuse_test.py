@@ -15,18 +15,23 @@ grades refusal only, so DECERR and SLVERR both satisfy the check and the split
 is counted and logged. OKAY, EXOKAY and a timeout fail it.
 
 CHK-MAP-REFUSE-DATA: a refused read returns none of the live words sampled on
-the same bus (the live-bus control, SW_RESET_N, boot-ROM word 0). A refused
-access never reaches a unit, so a refused read that hands back live data has
-reached one. The sampled set is named in ``seq_lib/sep_axi_map_refuse_seq.py``.
+the same bus (the live-bus control, SW_RESET_N, boot-ROM word 0). A refusal is
+the decoder's DECERR or the past-extent SLVERR of the unit, never a live word
+of another register (doc/trm/src/memory_map.adoc:83-92,
+hw/sys/sep/doc/memory_map.adoc:83-85), so a refused read that hands back live
+data has aliased onto it. The sampled set is named in
+``seq_lib/sep_axi_map_refuse_seq.py``.
 
 CHK-OKAY is the live-bus control: a known-mapped CSR on the same bus returns
 OKAY and its generated reset value. Without it a wedged or dead bus would
 refuse every probe and read as a clean pass.
 
-Scope: this walks the gaps BETWEEN block windows.
-``sep_fabric_deadspace_decode_test`` walks the dead tail INSIDE a window, and
-owns the write-alias check that a refused write left no live register changed.
-Neither subsumes the other.
+Scope: this walks the reserved rows of the decode table, the gaps between
+block windows and the reserved space just above each live block. Some probes
+answer DECERR and some SLVERR (a past-extent access); the check grades refusal
+only. ``sep_fabric_deadspace_decode_test`` walks the dead tail inside a window
+and owns the write-alias check that a refused write left no live register
+changed. Neither subsumes the other.
 """
 
 from __future__ import annotations

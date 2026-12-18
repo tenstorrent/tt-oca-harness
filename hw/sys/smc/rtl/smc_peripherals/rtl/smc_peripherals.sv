@@ -333,6 +333,10 @@ module smc_peripherals #(
                                                                  // the peripheral clock,
                                                                  // without the error and
                                                                  // log-engine sources.
+  output logic [smc_config_pkg::NumI2c-1:0]  i2c_interrupt_o,    // Per-I2C interrupt on the
+                                                                 // peripheral clock.
+  output logic [smc_config_pkg::NumI3c-1:0]  i3c_interrupt_o,    // Per-I3C interrupt on the
+                                                                 // peripheral clock.
   output logic                               uart_intg_err_o,    // OR of the UART FIFO and
                                                                  // holding-register integrity
                                                                  // errors, on the SMC clock.
@@ -1347,7 +1351,7 @@ module smc_peripherals #(
 
   `OCAH_ASSERT_STATIC(
       SupplementaryFuseWindow_A,
-      SUPPLEMENTARY_FUSE.WORDS == 0 || (SUPPLEMENTARY_FUSE.BASE % 4 == 0 && SUPPLEMENTARY_FUSE.BASE >= EFUSE_SHIM_SIZE && 64'(SUPPLEMENTARY_FUSE.BASE) + 4 * SUPPLEMENTARY_FUSE.WORDS <= 64'(smc_pkg::SmcExternalWindowSize)),
+      SUPPLEMENTARY_FUSE.WORDS == 0 || (SUPPLEMENTARY_FUSE.BASE % 4 == 0 && SUPPLEMENTARY_FUSE.BASE >= EFUSE_SHIM_SIZE && 64'(SUPPLEMENTARY_FUSE.BASE) + 4 * SUPPLEMENTARY_FUSE.WORDS <= smc_top_window_pkg::SMC_TOP_SMC_EXTERNAL_WINDOW_SIZE),
       "SUPPLEMENTARY_FUSE.BASE must be word aligned with the window in smc_external at or above EFUSE_SHIM_SIZE")
   `OCAH_ASSERT_STATIC(
       SupplementaryFuseWords_A,
@@ -1411,8 +1415,13 @@ module smc_peripherals #(
     .q_o(fuse_reset_n_delayed_o)
   );
 
-  // choose JTAG override for boot stall if available
-  assign boot_stall_combined = boot_stall_jtag_ovrd_i ? boot_stall_jtag_val_i : boot_stall_from_bp;
+  // Glitch-free while both inputs are 1, so a select change cannot release the sticky stall.
+  prim_rst_mux2_hf_n u_boot_stall_ovrd_mux (
+    .rst0_ni (boot_stall_from_bp),
+    .rst1_ni (boot_stall_jtag_val_i),
+    .sel_i   (boot_stall_jtag_ovrd_i),
+    .rst_no  (boot_stall_combined)
+  );
 
   logic boot_stall_combined_smc_clk;
   prim_sync3 u_boot_stall_combined_sync (
@@ -1679,6 +1688,8 @@ module smc_peripherals #(
   // async assignment to top level ports
   assign gpio_interrupt_o = gpio_interrupt;
   assign uart_interrupt_o = uart_irq_periph_clk;
+  assign i2c_interrupt_o  = i2c_irqs_periph_clk;
+  assign i3c_interrupt_o  = i3c_irqs_periph_clk;
 
   assign gated_clk_periph_i3c_o = gated_clk_periph_i3c;
   assign rst_primary_periph_clk_no = rst_primary_periph_clk_n;

@@ -86,7 +86,7 @@ ALL64 = (1 << 64) - 1
 DEADSPACE_RDATA = 0xBADCAB1E
 WINDOW_GROUP = 16
 
-# S1: family -> (IP-XACT path of the reference register, documented count).
+# S1: family -> (RDL path of the reference register, documented count).
 # A "{}" marks the instance index.
 FAMILIES = (
     ("alias_remap", "smc_alias_remap_wrap/alias_remap[{}]/REGION/region_start", 8),
@@ -133,7 +133,7 @@ def _timer(reg: str, field: str) -> int:
 ALIAS_ATTRS_FIELDS = _alias_attrs("VALID") | _alias_attrs("CACHEABLE") | _alias_attrs("OFFSET")
 ORMP_FIELDS = _ormp_attrs("VALID") | _ormp_attrs("OFFSET")
 
-# S13: (family, IP-XACT path of region_attrs, declared fields).
+# S13: (family, RDL path of region_attrs, declared fields).
 VALID_LANE_FAMILIES = (
     ("alias", "smc_alias_remap_wrap/alias_remap[{}]/REGION/region_attrs", ALIAS_ATTRS_FIELDS),
     ("mmode", "smc_mmode_remap_wrap/output_remap[{}]/REGION/region_attrs", ORMP_FIELDS),

@@ -27,9 +27,12 @@ The host also grades the direction:
                   inbound PIC sources.
   CHK-SMC-LINE  : no inbound pending interrupt appears on smc_mailbox_interrupt_o,
                   and the outbound channel-0 push leaves exactly bit 0 set.
+  CTRL-DIRECTION-PUSH : the firmware enables only the outbound write threshold
+                  and reads IRQS.WTIRQ 0 before and 1 after the push, so the push
+                  landed; both checks above require it, else CTRL-MISSING.
 
 Half-zero legs (the half of WRITE_DATA that a 32-bit store does not write):
-``doc/programmer/src/sep-smc-common.adoc:435-437`` states that SEP writes to
+``doc/programmer/src/sep-smc-common.adoc:440-443`` states that SEP writes to
 the mailbox write zeroes to the half of the data register not written, and
 ``hw/ip/axi_lite_mailbox_unit/regs/axil_mailbox.rdl:24-26`` states that byte
 lanes whose strobe is 0 are pushed as 0. After the direction leg the firmware
@@ -385,6 +388,12 @@ class sep_mailbox_plic_test(sep_base_test):
         # half-zero legs push into outbound FIFOs whose interrupt enable keeps
         # its reset value, and the bench pops each entry.
         console = self.sb.console_text()
+        # Positive control: the outbound push landed (WTIRQ 0 -> 1 read back by the
+        # firmware), so bit 0 below is the push and not a left-over level.
+        assert "CTRL-DIRECTION-PUSH PASS:" in console, (
+            "CTRL-MISSING DIRECTION-PUSH: the firmware did not show the outbound "
+            f"push landing, so CHK-DIRECTION and CHK-SMC-LINE prove nothing. Console was:\n{console}"
+        )
         assert "CHK-DIRECTION PASS:" in console, (
             "firmware console has no CHK-DIRECTION line, so the outbound push "
             f"never ran or reached the CPU. Console was:\n{console}"

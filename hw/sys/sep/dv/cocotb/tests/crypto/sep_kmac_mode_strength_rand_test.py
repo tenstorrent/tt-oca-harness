@@ -250,7 +250,7 @@ class sep_kmac_mode_strength_rand_test(sep_base_test):
             seed,
             " ".join(
                 f"{k}=match{res[k].matches}/mismatch{res[k].mismatches}"
-                for k in ("CHK1_decor", "CHK2_compress", "CHK3_seed", "CHK4_genbits")
+                for k in ("CHK1_decor", "CHK2_sha", "CHK3_seed", "CHK4_genbits")
             ),
         )
         route = res["CHK5_kmac"]

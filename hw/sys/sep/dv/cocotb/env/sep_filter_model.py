@@ -34,8 +34,26 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from sep_reg_meta import RegBlock
+
+
+def _dbw_reset(block: RegBlock) -> int:
+    """FILTER_CONFIG.data_bus_width reset value of one filter instance."""
+    lsb = block.field_lsb("FILTER_CONFIG", "data_bus_width")
+    mask = block.field_mask("FILTER_CONFIG", "data_bus_width")
+    return (block.reset32("FILTER_CONFIG") & mask) >> lsb
+
+
+_DBW = {
+    _dbw_reset(RegBlock(f"{side}_FILTER_CTRL_WRAP_FILTER_CTRL_0_"))
+    for side in ("INBOUND", "OUTBOUND")
+}
+if len(_DBW) != 1:
+    raise RuntimeError(f"filter_ctrl.rdl: inbound and outbound data_bus_width differ: {_DBW}")
+
 GRANULE_4K = 0x1000
-GRANULE_8B = 0x8
+# allow_burst 0 granule: 2^data_bus_width bytes (filter_ctrl.rdl START_ADDR).
+GRANULE_BUS = 1 << _DBW.pop()
 # The 56-bit SEP global address; the fabric models and hooks take it from here.
 ADDR_MASK = (1 << 56) - 1
 
@@ -66,7 +84,7 @@ class FilterEntry:
 
     @property
     def granule(self) -> int:
-        return GRANULE_4K if self.allow_burst else GRANULE_8B
+        return GRANULE_4K if self.allow_burst else GRANULE_BUS
 
     @property
     def widened(self) -> tuple[int, int]:

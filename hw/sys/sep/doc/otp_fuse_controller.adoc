@@ -27,8 +27,8 @@ eight spare fields start at `0x2F0`, in the middle of a row; the seven rows
 that hold only spare fields are drawn as one band.
 
 NOTE: <<sep-otp-fuse-bank-diagram>> shows the fuse map of the 1.0 release, the
-map of <<sep-fuse-fields-table>>. The RDL and the register reference generated
-from it implement the 0.5 map. <<fuse-fields>> lists the differences.
+map of <<sep-fuse-fields-table>>. <<fuse-fields>> lists how it differs from the
+0.5 map.
 
 <<sep-efuse-interface-diagram>> shows the controller boundary and the
 technology-specific fuse interface.
@@ -158,8 +158,9 @@ The fuse block’s internal space, including the fuse-programming configuration
 space, is accessible through both a JTAG interface and an AXI interface, as
 shown in the figure, and each interface has its own access control. In addition
 to the shadow-register access control defined by <<sep-fuse-fields-table>>, the
-JTAG port shall be further restricted: in the PROD and RMA_SIP states it may
-reach only the eFuse MMR token block. That block is the three token-input arrays
+JTAG port shall be further restricted: in every LC_STATE except TEST_DEV and
+RMA_CHIPLET, and on an LC_STATE integrity error, it may reach only the eFuse MMR
+token block. The token block is the three token-input arrays
 (RMA_SIP_TOKEN_I, RMA_CHIPLET_TOKEN_I and SEC_DISABLE_TOKEN_I), the TOKEN_EOP
 register that triggers a match, and the three match-status registers. Every
 other JTAG access to the fuse block — the shadow registers, the interface
@@ -242,9 +243,9 @@ Slot numbers select lock bits; they are neither OTP word offsets nor register
 addresses. Access permissions remain subject to the lock and lifecycle rules above.
 
 NOTE: <<sep-fuse-fields-table>> and <<sep-otp-fuse-bank-diagram>> give the fuse
-map of the 1.0 release. The RDL, the register reference generated from it at
-the end of this chapter, and the released 0.5 RTL, ROM and DV implement the
-0.5 map, which differs in five places: `REQUIRED_SIGNERS` and
+map of the 1.0 release, which the RDL and the register reference generated from
+it at the end of this chapter implement. The 0.5 release implements the 0.5
+map, which differs in five places: `REQUIRED_SIGNERS` and
 `REQUIRED_ALGS` are 32 bits each, there are nine spare fields of 256 bits
 each, there is no `SIGNATURE_REVOKE`, there is no `VERIFIER_REVOKE` or
 `VERIFIER_VERSION`, and `PUBK_REVOKE` is named `CHIPLET_PUBK_REVOKE`. Slots

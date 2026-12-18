@@ -48,7 +48,12 @@ follows the console live (``env/sep_fw_console``: graded window on ``M G`` /
                of the leg release only after both instances passed this check.
 * CHK-SRC0     (firmware) source 0 never sets and never takes a handler, in the
                all-ones and the level active-low legs; control: the source 1
-               handler runs once.
+               handler runs once. Each leg holds for ``HOLD_ITERS`` iterations;
+               the firmware measures that window in mcycle (``hold_cycles``),
+               and the same-cell pend latency (``cell_cycles`` on
+               ``CTRL-SRC0-CELL``) and the source 1 delivery latency to the
+               handler entry (``w_cycles``) must be below it, so a latency at or
+               above the hold window fails the leg.
 * CHK-PIC-STORE (host) the writes that CHK-HOLE, CHK-ENTRY0, CHK-GWCLR0 and
                CHK-SRC0 grade by an unchanged or 0 read reach the PIC: two
                writes on ``pic_wr_probe_o`` at each drawn hole offset in the

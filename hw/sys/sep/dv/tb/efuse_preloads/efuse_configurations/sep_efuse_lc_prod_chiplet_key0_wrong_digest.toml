@@ -28,7 +28,7 @@
 # The decoy is non-zero: a zero fuse would produce PUBK_OTP_EMPTY, a different
 # rejection reason and a different testcase.
 #
-# CHIPLET_PUBK_REVOKE bit 0 revokes ROM development key 0, exactly as in every
+# PUBK_REVOKE bit 0 revokes ROM development key 0, exactly as in every
 # other member of this family: it is the ROM-key-arm counterfactual, inert on a
 # correct ROM because the manifest selects a fused key. Bits 16 and 17
 # (CHIPLET_PUBK_HASH0/1) stay CLEAR so the digest comparison is the only refusal.
@@ -54,6 +54,6 @@
   # SHA-256(dev0 RSA-3072 modulus) = a771ca6337a8f5c21a6ec994647e3aa09cfda7d2037d61bbecdf032b848250f6, little-endian
   value = 0xf65082842b03dfecbb617d03d2a7fd9ca03a7e6494c96e1ac2f5a83763ca71a7
 
-[CHIPLET_PUBK_REVOKE]
-  [CHIPLET_PUBK_REVOKE.fields.select]
+[PUBK_REVOKE]
+  [PUBK_REVOKE.fields.select]
   value = 0x00000001   # bit 0 = ROM dev key 0; bits 16/17 CLEAR

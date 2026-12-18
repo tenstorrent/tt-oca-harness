@@ -43,8 +43,9 @@
 //   INFO-ZERO-DCCM-MISALIGN: a 4-byte-wide fill of 8 bytes to the DCCM buffer
 //                         2 bytes above a word boundary; STATUS, ERROR_CODE,
 //                         DMA_BUS_ERR_STATUS and the first four buffer words
-//                         are logged. Not graded; no open specification
-//                         question. Its control
+//                         are logged. Not graded: the outcome is an open
+//                         specification question, because dma.adoc:122-125
+//                         and dma.adoc:99-100 disagree. Its control
 //                         CTRL-ZERO-DCCM-MISALIGN requires DMA_BUS_ERR_STATUS
 //                         0 before the fill, the destination inside DCCM, 2
 //                         bytes above a word boundary, and the fill ended

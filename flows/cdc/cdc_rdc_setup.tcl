@@ -75,9 +75,10 @@ configure_cdc_nff_sync -depth 2 -detect_insufficient_depth_nff true
 # configure_ip_block -type {cdc} tells SpyGlass to treat these as verified
 # CDC modules — skip internal analysis but understand they perform CDC.
 # Use explicit module names, not wildcards, to avoid accidental matching.
+# List only modules the harness elaborates: VC rejects a name with no module behind it
+# (CDC_SETUP_IGNORE_COMMAND), and a rejected line hides a real setup error among them.
 
-# AXI CDC chain: axi_cdc_intf → axi_cdc → axi_cdc_src/dst → cc_cdc_fifo_gray_*
-configure_ip_block -names [cdc_mod {axi_cdc_intf}] -type {cdc}
+# AXI CDC chain: axi_cdc → axi_cdc_src/dst → cc_cdc_fifo_gray_src/dst
 configure_ip_block -names [cdc_mod {axi_cdc}] -type {cdc}
 configure_ip_block -names [cdc_mod {axi_cdc_src}] -type {cdc}
 configure_ip_block -names [cdc_mod {axi_cdc_dst}] -type {cdc}
@@ -87,14 +88,11 @@ configure_ip_block -names [cdc_mod {axi_cdc_dst}] -type {cdc}
 # configure_ip_block -names {apb_cdc_intf} -type {cdc}
 
 # CDC FIFO primitives (common_cells library)
-configure_ip_block -names [cdc_mod {cc_cdc_fifo_gray}] -type {cdc}
 configure_ip_block -names [cdc_mod {cc_cdc_fifo_gray_src}] -type {cdc}
 configure_ip_block -names [cdc_mod {cc_cdc_fifo_gray_dst}] -type {cdc}
 
 # Clearable variants of common_cells CDC suite
-configure_ip_block -names [cdc_mod {cc_cdc_reset_ctrlr}] -type {cdc}
 configure_ip_block -names [cdc_mod {cc_cdc_reset_ctrlr_half}] -type {cdc}
-configure_ip_block -names [cdc_mod {cc_cdc_4phase}] -type {cdc}
 configure_ip_block -names [cdc_mod {cc_cdc_4phase_src}] -type {cdc}
 configure_ip_block -names [cdc_mod {cc_cdc_4phase_dst}] -type {cdc}
 configure_ip_block -names [cdc_mod {cc_cdc_2phase_clearable}] -type {cdc}

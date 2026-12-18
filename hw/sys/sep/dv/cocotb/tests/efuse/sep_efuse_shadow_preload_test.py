@@ -8,9 +8,12 @@ shadow file takes in place of the sense (``doc/integrator/src/defines.adoc``, ``
 the ``+sep_shadow_reg_preload`` row). The testlist entry stages the committed default image.
 
 ``CHK-PRELOAD-MAP`` grades every software-readable shadow word over AXI against the
-golden ``SepEfuseImage`` built from the same file: ``LC_STATE`` differential-encoded, every
-other field verbatim (``hw/sys/sep/doc/otp_fuse_controller.adoc``, eFuse sensing and the
-fuse fields table). The same check requires ``sep_fuse_sense_done_o`` = 1 and at least one
+preloaded file word, verbatim. No text states an encoding on the preload path, so the
+staged ``LC_STATE`` word is already in the ``{~raw, raw}`` form of a sensed shadow
+(``hw/sys/sep/doc/otp_fuse_controller.adoc``, fuse fields table, row ``LC_STATE``), and
+the leaf fails as a test bug when a golden word differs from its file word. A verbatim
+copy and an encoding copy give the same value for that word, so the check does not grade
+the encoding. The same check requires ``sep_fuse_sense_done_o`` = 1 and at least one
 graded word whose golden differs from the zero fill of a skip without a preload, so a run
 in which the preload did not load cannot pass.
 """
@@ -42,6 +45,12 @@ class sep_efuse_shadow_preload_test(sep_base_test):
             assert name in cocotb.plusargs, f"CHK-PRELOAD-MAP FAIL: +{name} is not set"
         path = Path(str(cocotb.plusargs[_PLUSARG]))
         img = _golden(path)
+        raw = img.words
+        recoded = [i for i in range(len(raw)) if img.shadow_word(i) != raw[i] & 0xFFFF_FFFF]
+        assert not recoded, (
+            f"test bug: {path.name} words {recoded} are not in their shadow form, so the "
+            "golden is not the file word"
+        )
         fill = SepEfuseImage()
         seq = sep_efuse_shadow_check_seq(img, name="preload_check_seq", check_sense_status=False)
         words = sum(len(img.expected_field(n)) for n in seq.field_names)

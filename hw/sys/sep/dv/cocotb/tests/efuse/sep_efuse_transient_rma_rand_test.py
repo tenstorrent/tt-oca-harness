@@ -54,7 +54,8 @@ RMA_SIP already set, so the SIP match does not fall through: after W the
 channels at Match before and after W (``otp_fuse_controller.adoc``, row
 ``TRANSIENT_RMA_EN``). The script ends both matches. A lone SIP match right
 after it lands RMA_SIP without a reset (CHK-TRANSIENT-AFTER-BLOCK): the update
-follows each token match (``otp_fuse_controller.adoc:238-244``) and the block
+follows each token match (``otp_fuse_controller.adoc:301-307``, row
+``TRANSIENT_RMA_EN``) and the block
 covers only a SIP match made while the chiplet match is held. A lone CHIPLET
 match after that lands RMA_CHIPLET without a reset
 (CHK-TRANSIENT-AFTER-BLOCK-CHP), so the blocked CHIPLET match of the script does
@@ -103,7 +104,7 @@ start from the sensed state.
 Every ``LC_STATE`` shadow read is graded as the whole 32-bit word: ``{~r, r}``
 in bits [7:0] and, in the reserved bits [31:8], the staged word's 0: a read of
 those bits returns what the fuse word or the last write left in them
-(``hw/sys/sep/regs/blocks/sep_efuse_map/sep_efuse_map.rdl:594``), the staged
+(``hw/sys/sep/regs/blocks/sep_efuse_map/sep_efuse_map.rdl:613``), the staged
 word holds 0 there, and the transient update writes only [7:0].
 
 Leg B (TEST_DEV image with the enable at 0): a program of ``LC_STATE`` bit 1 with
@@ -112,18 +113,21 @@ same program with RMA_SIP matched lands. A program of bit 2 with only RMA_SIP
 matched is refused (a control of the open refusal, ``role=control``); with
 RMA_CHIPLET matched it lands. The bus response of the go write of each refused
 program is not graded: no specification text states the response of a go write
-that the token gate refuses. OBS-IF-RMA-REQ-ERR logs, after each refused program,
-the response code (``go_resp``), the interface status word
-with ``efuse_req_error``, ``efuse_program_addr_error`` and
-``efuse_read_addr_error``, and ``EFUSE_PROGRAM_CTRL`` with its busy, done and
-status bits, as the refused program leaves them W clocks after the go and
-before ``efuse_req_error_clear``. No check reads the record.
+that the token gate refuses. CHK-IF-RMA-REQ-ERR grades, after each refused
+program, ``EFUSE_PROGRAM_CTRL`` as the refused program leaves it W clocks after
+the go: ``program_busy`` 0, ``program_done`` 1 and ``program_status`` 1
+(``hw/ip/efuse/regs/efuse_interface_ctrl.rdl:76``: a refused request issues no
+command and completes at once with ``program_done`` 1 and ``program_status`` 1;
+``:90``: it leaves ``program_done`` set). OBS-IF-RMA-REQ-ERR logs the response
+code (``go_resp``) and the interface status word with ``efuse_req_error``,
+``efuse_program_addr_error`` and ``efuse_read_addr_error``, read before
+``efuse_req_error_clear``.
 
 Leg B, before the resense of bit 1: a program of bit 2 with RMA_CHIPLET matched
 while bit 1 is in the OTP but not yet sensed is refused (CHK-PROG-LC-RESENSE: no
 program command within W, OTP word unchanged). The controller takes bit 1 from the
 fuses at the last sense, so bit 2 needs a cold reset after bit 1 lands
-(``doc/programmer/src/sep-programming.adoc``, RMA token matching).
+(``doc/programmer/src/sep-programming.adoc``, section Token Matching).
 
 Leg B, after the resense of bit 1 and before the bit-2 programs: a SEC_DIS match and a
 cold reset with the token kept hold off the sense (``hw/sys/sep/doc/security_disable.adoc``,
@@ -140,7 +144,10 @@ SEC_DIS and the CHIPLET Match after the resense with no new go, from the digest 
 under SEC_DIS left. CTRL-PROG-LC-SECDIS-HOLD shows the SEC_DIS match, the release, and
 SEC_DIS 1 with sense not done before the token and after the program;
 CTRL-PROG-LC-SECDIS-GO shows the go reached ``EFUSE_PROGRAM_CTRL``.
-OBS-PROG-LC-SECDIS-STATUS logs the CHIPLET code and the interface status. A SEC_DIS
+CHK-PROG-LC-SECDIS-IDLE requires sense not done before the token write and grades
+the CHIPLET code W clocks after its go under SEC_DIS as Idle ``0x00``: RMA results
+remain idle until fuse sensing completes (``hw/sys/sep/doc/token_processing.adoc:98-99``).
+OBS-PROG-LC-SECDIS-STATUS logs the interface status of the refused program. A SEC_DIS
 mismatch go, a cold reset and a CHIPLET mismatch go end the step (CTRL-PROG-LC-SECDIS-END: SEC_DIS 0, the
 resensed ``LC_STATE`` shadow word equal to the one before the step, CHIPLET at
 Mismatch after its mismatch go). The step runs with the graded coverage window closed.
@@ -148,10 +155,12 @@ Mismatch after its mismatch go). The step runs with the graded coverage window c
 Last step, starts PROD and TEST_DEV without leg B: a program of bit 2 with
 RMA_CHIPLET matched (CTRL-PROG-LC-ORDER-MATCH) and bit 1 clear is refused
 (CHK-PROG-LC-ORDER ``step=clear``): ``otp_fuse_controller.adoc`` (row ``LC_STATE``)
-requires bit 1 in the pre-write state. The CHIPLET match then ends, a shadow write
-with RMA_SIP matched sets bit 1 in the ``LC_STATE`` shadow, the SIP match ends and
-the CHIPLET match is presented again (CTRL-PROG-LC-ORDER-SHADOW grades the codes and
-the whole shadow word), and the same program is still refused (CHK-PROG-LC-ORDER ``step=shadow``): the controller reads
+requires bit 1 in the pre-write state. The CHIPLET match then ends, a sensed
+``TRANSIENT_RMA_EN`` of 1 is written to 0 (CTRL-PROG-LC-ORDER-EN-ZERO) so that no
+match updates the shadow, a shadow write with RMA_SIP matched sets bit 1 in the
+``LC_STATE`` shadow, the SIP match ends and the CHIPLET match is presented again
+(CTRL-PROG-LC-ORDER-SHADOW grades the codes and the whole shadow word before the
+write, after it and right before the go), and the same program is still refused (CHK-PROG-LC-ORDER ``step=shadow``): the controller reads
 bit 1 from the fuses as sensed, not from the shadow
 (``doc/programmer/src/sep-programming.adoc``). A refusal is no program command within
 W and the OTP word equal to the staged word. CTRL-PROG-LC-ORDER-GO: the request fields
@@ -173,7 +182,8 @@ a later SIP step; leg S and the held-SIP step hold it on purpose.
 Checkers: CHK-TRANSIENT, CHK-TRANSIENT-NOBURN, CHK-TRANSIENT-RESET (every
 leaf); CHK-TRANSIENT-SIMUL, CHK-TRANSIENT-AFTER-BLOCK and
 CHK-TRANSIENT-AFTER-BLOCK-CHP (leg S); CHK-PROG-LC and CHK-PROG-LC-RESENSE (leg B);
-CHK-PROG-LC-SECDIS (leg B); CHK-PROG-LC-ORDER (last step). Controls: CTRL-WINDOW-CTL,
+CHK-PROG-LC-SECDIS, CHK-PROG-LC-SECDIS-IDLE and CHK-IF-RMA-REQ-ERR (leg B);
+CHK-PROG-LC-ORDER (last step). Controls: CTRL-WINDOW-CTL,
 CTRL-TRMA-SIP-HELD, CTRL-TRMA-SIP-HELD-END, CTRL-TRMA-EN-ZERO, CTRL-TRMA-EN-RISE,
 CTRL-TRMA-EN-RISE-END,
 CTRL-TRANSIENT-EN (the sensed ``TRANSIENT_RMA_EN`` shadow equals the staged
@@ -216,6 +226,7 @@ from env.sep_efuse_image import LC_FIELD_MASK, LC_RAW_WIDTH, lc_encode
 from env.sep_efuse_plan import (
     CH_CHIPLET,
     CH_SIP,
+    CODE_IDLE,
     CODE_MATCH,
     CODE_MISMATCH,
     NARROW_USED,
@@ -283,8 +294,8 @@ _LC_WORD = field_word("LC_STATE")
 _EN_MASK = NARROW_USED["TRANSIENT_RMA_EN"]
 _EN_WORD = field_word("TRANSIENT_RMA_EN")
 _EN_ADDR = shadow_addr("TRANSIENT_RMA_EN")
-# Raw LC_STATE bits a token match sets (otp_fuse_controller.adoc:222-230;
-# lifecycle_controller.adoc:88-90): bit 1 with an RMA_SIP match, bit 2 with an
+# Raw LC_STATE bits a token match sets (otp_fuse_controller.adoc:283-293,
+# row LC_STATE; lifecycle_controller.adoc:88-90): bit 1 with an RMA_SIP match, bit 2 with an
 # RMA_CHIPLET match from a state with bit 1 set.
 _LC_SIP_BIT = 1
 _LC_CHP_BIT = 2
@@ -343,7 +354,7 @@ def _hex2(code: int | None) -> str:
 def _lc_word(raw: int) -> int:
     """Whole LC_STATE shadow word for raw state ``raw``: ``{~raw, raw}`` in [7:0], 0 in
     the reserved bits [31:8]. Those bits read what the fuse word or the last write left
-    in them (``hw/sys/sep/regs/blocks/sep_efuse_map/sep_efuse_map.rdl:594``); the staged
+    in them (``hw/sys/sep/regs/blocks/sep_efuse_map/sep_efuse_map.rdl:613``); the staged
     word holds 0 there and the transient update writes only [7:0]."""
     return lc_encode(raw)
 
@@ -385,6 +396,10 @@ def _snap_fields(tag: str, got: dict[str, int | None]) -> dict[str, str]:
 @pyuvm.test()
 class sep_efuse_transient_rma_rand_test(sep_base_test):
     """Transient RMA shadow update, no burn, reset restore and the LC_STATE program gate."""
+
+    # A +sep_efuse_preload entry names the t=0 image of its pinned plan; the base
+    # test fails CTRL-EFUSE-PRELOAD-IMAGE when the image differs from that file.
+    efuse_preload_is_image = True
 
     required_evidence = ("CHK-TRANSIENT", "CHK-TRANSIENT-NOBURN", "CHK-TRANSIENT-RESET")
 
@@ -479,6 +494,7 @@ class sep_efuse_transient_rma_rand_test(sep_base_test):
             probe_feat="x" if got["probe_feat"] is None else f"0x{got['probe_feat']:016x}",
             exp_state=lc_state_class(raw),
             profile=exp_feat.log(),
+            go_to_shadow_clks="none" if self.lc_change_clks is None else self.lc_change_clks,
         )
 
     def _grade_reset(
@@ -486,18 +502,22 @@ class sep_efuse_transient_rma_rand_test(sep_base_test):
         leg: str,
         codes: dict[str, int | None],
         after: dict[str, int | None],
-        updated: bool,
+        raw_upd: int,
         pre_reset_word: int,
     ) -> bool:
         """CHK-TRANSIENT-RESET: after a cold reset the sense restores the staged state.
 
         Every match of the leg ended with a Mismatch go before the reset; the whole
-        LC_STATE word, its probe, FEAT_CTRL and its probe equal the staged state; and
-        when the leg updated the shadow, the byte before the reset differs from the
-        staged byte (otp_fuse_controller.adoc:9-11, :238-240).
+        LC_STATE word read after the last Mismatch go and just before the reset
+        equals the updated golden ``raw_upd``; after the reset the whole LC_STATE
+        word, its probe, FEAT_CTRL and its probe equal the staged state; and when
+        the leg updated the shadow, the byte before the reset differs from the
+        staged byte (otp_fuse_controller.adoc:8-11, :301-307, row TRANSIENT_RMA_EN).
         """
         p = self.plan
         raw0 = p.lc_raw & _LC_RAW_MASK
+        updated = raw_upd != raw0
+        exp_pre_word = _lc_word(raw_upd)
         exp_word = _lc_word(raw0)
         staged_byte = lc_encode(raw0)
         staged_feat = feat_ctrl_profile(raw0, p.sip_dis, p.sys_dis)
@@ -505,6 +525,7 @@ class sep_efuse_transient_rma_rand_test(sep_base_test):
         pre_byte = pre_reset_word & LC_FIELD_MASK
         ok = (
             all(c == CODE_MISMATCH for c in codes.values())
+            and pre_reset_word == exp_pre_word
             and after["word"] == exp_word
             and probe_byte == staged_byte
             and after["feat"] == staged_feat.value
@@ -523,8 +544,14 @@ class sep_efuse_transient_rma_rand_test(sep_base_test):
             got_feat=f"0x{after['feat']:016x}",
             probe_feat="x" if after["probe_feat"] is None else f"0x{after['probe_feat']:016x}",
             updated=int(updated),
+            exp_pre_reset_word=f"0x{exp_pre_word:08x}",
+            shadow_pre_reset_word=f"0x{pre_reset_word:08x}",
             shadow_pre_reset=f"0x{pre_byte:02x}",
         )
+
+    async def _pre_reset_word(self) -> int:
+        """Frontdoor LC_STATE shadow word after the last Mismatch go of a leg."""
+        return await self.fd.rd(shadow_addr("LC_STATE"))
 
     # ------------------------------------------------------------------ steps
 
@@ -584,9 +611,30 @@ class sep_efuse_transient_rma_rand_test(sep_base_test):
                 label=label,
                 code=f"0x{pre:02x}",
             )
+        dut = cocotb.top
+        lc_pre = probe_word(sig_bits(dut.efuse_shadow_probe_o), _LC_WORD)
         await token_go(self.fd.wr, ch)
+        self.lc_change_clks = None
+        self.lc_watch_gen += 1
+        cocotb.start_soon(self._watch_lc_change(lc_pre, self.lc_watch_gen))
         code, _n = await poll_code(self.fd.rd, ch, max_reads=_POLL_READS, until=until)
         return code
+
+    async def _watch_lc_change(self, lc_pre: int | None, gen: int) -> None:
+        """Clocks from the go write to the first change of the LC_STATE shadow probe.
+
+        Bounded by 4 W, and ends at the next go; ``lc_change_clks`` stays None when
+        the word does not change.
+        """
+        dut = cocotb.top
+        for n in range(1, 4 * self.w + 1):
+            await RisingEdge(dut.clk_i)
+            await ReadOnly()
+            if gen != self.lc_watch_gen:
+                return
+            if probe_word(sig_bits(dut.efuse_shadow_probe_o), _LC_WORD) != lc_pre:
+                self.lc_change_clks = n
+                return
 
     async def _match(self, ch: str, label: str) -> int | None:
         code = await self._present(ch, RIGHT_TOKEN[ch], CODE_MATCH, label)
@@ -691,9 +739,22 @@ class sep_efuse_transient_rma_rand_test(sep_base_test):
             exp_addr=f"0x{program_addr_word(bit_addr):08x}",
         )
 
-    def _obs_refused(self, bit: int, res: dict) -> None:
-        """OBS-IF-RMA-REQ-ERR: status, program control and go response of a refused program."""
+    def _grade_refused(self, bit: int, res: dict) -> None:
+        """CHK-IF-RMA-REQ-ERR: a program the token gate refuses ends with busy 0, done 1
+        and status 1 (``efuse_interface_ctrl.rdl:76``, ``:90``). OBS-IF-RMA-REQ-ERR logs
+        the interface status word and the go response, which no text states."""
         st = res["status"]
+        self._grade(
+            "IF-RMA-REQ-ERR",
+            (res["busy"], res["done"], res["pstatus"]) == (0, 1, 1),
+            plan_seed=self.plan_seed,
+            bit=bit,
+            pctl=f"0x{res['pctl']:08x}",
+            busy=res["busy"],
+            done=res["done"],
+            program_status=res["pstatus"],
+            exp="busy0/done1/status1",
+        )
         self.chk.obs(
             "IF-RMA-REQ-ERR",
             plan_seed=self.plan_seed,
@@ -703,10 +764,6 @@ class sep_efuse_transient_rma_rand_test(sep_base_test):
             req_error=int(bool(st & _REQ_ERR)),
             prog_addr_err=int(bool(st & _PROG_ADDR_ERR)),
             rd_addr_err=int(bool(st & _RD_ADDR_ERR)),
-            pctl=f"0x{res['pctl']:08x}",
-            busy=res["busy"],
-            done=res["done"],
-            program_status=res["pstatus"],
             go_resp=res["go_resp"],
         )
 
@@ -790,6 +847,8 @@ class sep_efuse_transient_rma_rand_test(sep_base_test):
         staged_word = p.image.words[_LC_WORD] & 0xFFFF_FFFF
         staged_byte = lc_encode(raw0)
         self.staging_seen: set[str] = set()
+        self.lc_change_clks: int | None = None
+        self.lc_watch_gen = 0
         self.golden = type(p.image)()
         self.golden.words = list(p.image.words)
 
@@ -880,7 +939,6 @@ class sep_efuse_transient_rma_rand_test(sep_base_test):
             raw = _transient_next(raw, ch, en)
             if self._grade_transient(k, ch, code, raw, got):
                 await self._label(TR_PASS_TRANSIENT)
-        shadow_pre_reset = got["word"]
         for ch in (CH_SIP, CH_CHIPLET):
             if await self.fd.match(ch) == CODE_MATCH:
                 pre_reset_codes[_CH_NAME[ch]] = await self._mismatch(ch, f"a.end.{_CH_NAME[ch]}")
@@ -900,9 +958,10 @@ class sep_efuse_transient_rma_rand_test(sep_base_test):
         # The leg-A reset runs in the window: cp_reset_restore holds the restore
         # at the sense rise, and CHK-TRANSIENT-RESET releases it.
         self._stop_if_held("TRANSIENT-RESET", pre_reset_codes, leg="a")
+        shadow_pre_reset = await self._pre_reset_word()
         await self.pulse_rst_ni()
         after = await self._lc_and_feat()
-        if self._grade_reset("a", pre_reset_codes, after, raw != raw0, shadow_pre_reset):
+        if self._grade_reset("a", pre_reset_codes, after, raw, shadow_pre_reset):
             await self._label(TR_PASS_RESET)
         if en == 1 and start == ST_RMA_SIP and CH_CHIPLET in script:
             await self._chiplet_after_reset(raw0)
@@ -935,7 +994,8 @@ class sep_efuse_transient_rma_rand_test(sep_base_test):
 
         Leg A moved the shadow from RMA_SIP to RMA_CHIPLET, and the cold reset
         restored RMA_SIP. The update follows each token match
-        (``otp_fuse_controller.adoc:238-244``; ``token_processing.adoc:178-184``),
+        (``otp_fuse_controller.adoc:301-307``, row ``TRANSIENT_RMA_EN``;
+        ``token_processing.adoc:180-186``),
         so the CHIPLET match after the reset sets bit 2 again (CHK-TRANSIENT
         ``step=a_rst_chp``). The match ends, and a cold reset restores the sensed
         state (CHK-TRANSIENT-RESET ``leg=a_rst_chp``).
@@ -948,22 +1008,26 @@ class sep_efuse_transient_rma_rand_test(sep_base_test):
             await self._label(TR_PASS_TRANSIENT)
         codes = {_CH_NAME[CH_CHIPLET]: await self._mismatch(CH_CHIPLET, "a_rst.chp_end")}
         self._stop_if_held("TRANSIENT-RESET", codes, leg="a_rst_chp")
+        pre_reset_word = await self._pre_reset_word()
         await self.pulse_rst_ni()
         after = await self._lc_and_feat()
-        if self._grade_reset("a_rst_chp", codes, after, True, got["word"]):
+        if self._grade_reset("a_rst_chp", codes, after, raw, pre_reset_word):
             await self._label(TR_PASS_RESET)
 
     async def _prog_order(self, raw0: int, staged_word: int, leg_b: bool) -> None:
         """CHK-PROG-LC-ORDER: a bit-2 program with RMA_CHIPLET matched and bit 1 not sensed.
 
         ``otp_fuse_controller.adoc`` (row ``LC_STATE``) requires bit 1 in the
-        pre-write state, and ``doc/programmer/src/sep-programming.adoc`` (RMA token
-        matching) takes bit 1 from the fuses at the last sense. ``step=clear``: bit 1
-        is clear in the fuses and in the shadow, and the program is refused.
-        ``step=shadow``: with the CHIPLET match ended, a shadow write with RMA_SIP
-        matched sets bit 1 in the ``LC_STATE`` shadow only; after the SIP match ends
-        and the CHIPLET match is presented again (CTRL-PROG-LC-ORDER-SHADOW), the
-        program is still refused. A refusal is no program command within W and the OTP word equal to
+        pre-write state, and ``doc/programmer/src/sep-programming.adoc`` (section
+        Token Matching) takes bit 1 from the fuses at the last sense. ``step=clear``:
+        bit 1 is clear in the fuses and in the shadow, and the program is refused.
+        ``step=shadow``: with the CHIPLET match ended and the ``TRANSIENT_RMA_EN``
+        shadow at 0 (a sensed 1 is written to 0, CTRL-PROG-LC-ORDER-EN-ZERO), the
+        shadow reads the start word with RMA_SIP matched, and a shadow write sets
+        bit 1 in the ``LC_STATE`` shadow only; after the SIP match ends and the
+        CHIPLET match is presented again, the shadow still reads the written word
+        right before the go (CTRL-PROG-LC-ORDER-SHADOW), and the program is still
+        refused. A refusal is no program command within W and the OTP word equal to
         the staged word. CTRL-PROG-LC-ORDER-MATCH shows the RMA_CHIPLET match, and
         CTRL-PROG-LC-ORDER-GO shows each go write reached ``EFUSE_PROGRAM_CTRL``. The
         step runs last, with the graded window closed, because a landed bit changes
@@ -980,28 +1044,40 @@ class sep_efuse_transient_rma_rand_test(sep_base_test):
         self._grade_order_refused("clear", go_clear, clear, staged_word, code)
 
         # The CHIPLET match ends before bit 1 reaches the shadow, so no held match
-        # acts on the shadow word that the control grades.
+        # acts on the shadow word that the control grades. With the enable at 0 no
+        # match updates LC_STATE, so the shadow write alone sets bit 1.
         chp_mid = await self._mismatch(CH_CHIPLET, "o.chp_mid")
+        if self.en:
+            await self._en_zero("PROG-LC-ORDER-EN-ZERO")
+        lc_addr = shadow_addr("LC_STATE")
         sip = await self._match(CH_SIP, "o.sip")
+        start_shadow = _lc_word(raw0)
+        pre_wr = await self.fd.rd(lc_addr)
         exp_shadow = _lc_word(raw0 | (1 << _LC_SIP_BIT))
-        wr_resp = await self.fd.wr_graded_by_readback(shadow_addr("LC_STATE"), exp_shadow)
-        shadow = await self.fd.rd(shadow_addr("LC_STATE"))
+        wr_resp = await self.fd.wr_graded_by_readback(lc_addr, exp_shadow)
+        shadow = await self.fd.rd(lc_addr)
         sip_end = await self._mismatch(CH_SIP, "o.sip_end")
         chp_code = await self._match(CH_CHIPLET, "o.chp2")
+        pre_go = await self.fd.rd(lc_addr)
         self._ctrl(
             "PROG-LC-ORDER-SHADOW",
             chp_mid == CODE_MISMATCH
             and sip == CODE_MATCH
+            and pre_wr == start_shadow
             and shadow == exp_shadow
             and sip_end == CODE_MISMATCH
-            and chp_code == CODE_MATCH,
+            and chp_code == CODE_MATCH
+            and pre_go == exp_shadow,
             chp_mid=_hex2(chp_mid),
             sip_code=_hex2(sip),
+            pre_wr=f"0x{pre_wr:08x}",
+            start_shadow=f"0x{start_shadow:08x}",
             shadow=f"0x{shadow:08x}",
             exp_shadow=f"0x{exp_shadow:08x}",
             wr_resp=wr_resp,
             sip_end=_hex2(sip_end),
             chp_code=_hex2(chp_code),
+            pre_go=f"0x{pre_go:08x}",
         )
         sh = await self._program(_LC_BIT2, go_by_readback=True)
         go_sh = self._go_issued(2, _LC_BIT2, sh, name="PROG-LC-ORDER-GO")
@@ -1039,8 +1115,9 @@ class sep_efuse_transient_rma_rand_test(sep_base_test):
         (CHK-TRANSIENT ``step=simul_chp``). The SIP match that follows while the
         CHIPLET match is held does not fall through to RMA_SIP: after W the whole
         LC_STATE word, its probe and FEAT_CTRL keep the start state
-        (otp_fuse_controller.adoc:238-244). Both channels read Match after the SIP
-        match and the CHIPLET channel still reads Match after W, in the same line, so
+        (otp_fuse_controller.adoc:301-307, row TRANSIENT_RMA_EN). Both channels read
+        Match after the SIP match and the CHIPLET channel still reads Match after W, in
+        the same line, so
         a script that never held both cannot pass. SIP ends first, then CHIPLET;
         an end go that does not reach Mismatch ends the leaf before the cold
         reset of the twin script.
@@ -1113,7 +1190,8 @@ class sep_efuse_transient_rma_rand_test(sep_base_test):
 
         First, right after the simultaneous script, a lone SIP match must land
         RMA_SIP without a reset (CHK-TRANSIENT-AFTER-BLOCK,
-        ``otp_fuse_controller.adoc:238-244``). After its Mismatch go a lone
+        ``otp_fuse_controller.adoc:301-307``, row ``TRANSIENT_RMA_EN``). After its
+        Mismatch go a lone
         CHIPLET match must then land RMA_CHIPLET without a reset
         (CHK-TRANSIENT-AFTER-BLOCK-CHP): the CHIPLET match blocked in the
         simultaneous script does not use up the CHIPLET update. Both Mismatch
@@ -1167,12 +1245,13 @@ class sep_efuse_transient_rma_rand_test(sep_base_test):
         got = await self._lc_and_feat()
         if self._grade_transient("simul_twin", CH_SIP, twin, _transient_next(raw0, CH_SIP, 1), got):
             await self._label(TR_PASS_TRANSIENT)
-        pre_reset_word = got["word"]
         codes = {"twin_sip": await self._mismatch(CH_SIP, f"{tag}.sip_end")}
         self._stop_if_held("TRANSIENT-RESET", codes, leg="simul")
+        pre_reset_word = await self._pre_reset_word()
         await self.pulse_rst_ni()
         after = await self._lc_and_feat()
-        if self._grade_reset("simul", codes, after, True, pre_reset_word):
+        raw_twin = _transient_next(raw0, CH_SIP, 1)
+        if self._grade_reset("simul", codes, after, raw_twin, pre_reset_word):
             await self._label(TR_PASS_RESET)
 
     async def _sip_held(self, raw0: int) -> None:
@@ -1239,6 +1318,27 @@ class sep_efuse_transient_rma_rand_test(sep_base_test):
         await self.pulse_rst_ni()
         self._reopen_window()
 
+    async def _en_zero(self, ctrl: str) -> int:
+        """Write the ``TRANSIENT_RMA_EN`` shadow from 1 to 0, other bits as read.
+
+        ``ctrl``: the frontdoor reads 1 before the write, and the frontdoor and the
+        probe read 0 after it. Returns the write response.
+        """
+        keep = ~_EN_MASK & 0xFFFF_FFFF
+        en_word = await self.fd.rd(_EN_ADDR)
+        resp = await self.fd.wr_graded_by_readback(_EN_ADDR, en_word & keep)
+        zero_fd = await self.fd.rd(_EN_ADDR) & _EN_MASK
+        zero_probe = self._en_probe()
+        self._ctrl(
+            ctrl,
+            (en_word & _EN_MASK) == 1 and zero_fd == 0 and zero_probe == 0,
+            en_before=en_word & _EN_MASK,
+            wr_resp=resp_name(resp),
+            en_fd=zero_fd,
+            en_probe=zero_probe,
+        )
+        return resp
+
     async def _en_rise(self, raw0: int) -> None:
         """OBS-TRMA-EN-RISE-HELD: a held match when ``TRANSIENT_RMA_EN`` goes from 0 to 1.
 
@@ -1267,20 +1367,7 @@ class sep_efuse_transient_rma_rand_test(sep_base_test):
         tag = "e1"
         keep = ~_EN_MASK & 0xFFFF_FFFF
         close_graded_window(self.logger)
-        zero_resp = None
-        if self.en:
-            en_word = await self.fd.rd(_EN_ADDR)
-            zero_resp = await self.fd.wr_graded_by_readback(_EN_ADDR, en_word & keep)
-            zero_fd = await self.fd.rd(_EN_ADDR) & _EN_MASK
-            zero_probe = self._en_probe()
-            self._ctrl(
-                "TRMA-EN-ZERO",
-                (en_word & _EN_MASK) == 1 and zero_fd == 0 and zero_probe == 0,
-                en_before=en_word & _EN_MASK,
-                wr_resp=resp_name(zero_resp),
-                en_fd=zero_fd,
-                en_probe=zero_probe,
-            )
+        zero_resp = await self._en_zero("TRMA-EN-ZERO") if self.en else None
         code = await self._match(ch, f"{tag}.{_CH_NAME[ch]}")
         await ClockCycles(dut.clk_i, self.w)
         held_pre = await self.fd.match(ch)
@@ -1414,9 +1501,12 @@ class sep_efuse_transient_rma_rand_test(sep_base_test):
         Match before the reset, the override released both reset probes, and SEC_DIS
         reads 1 with sense not done before the token and after the program.
         CTRL-PROG-LC-SECDIS-GO: the go reached ``EFUSE_PROGRAM_CTRL``.
-        OBS-PROG-LC-SECDIS-STATUS logs the CHIPLET code and the interface status: no
-        text states the code of an RMA channel before sense done or the status of a
-        refused program. The SEC_DIS channel then gets ``TOKEN_OTHER``, the override
+        CHK-PROG-LC-SECDIS-IDLE: sense done reads 0 before the token write, and the
+        CHIPLET code read W clocks after its go is Idle ``0x00``
+        (``token_processing.adoc:98-99``: RMA results remain idle until fuse sensing
+        completes). OBS-PROG-LC-SECDIS-STATUS logs the
+        interface status: no text states the status of a refused program under
+        SEC_DIS. The SEC_DIS channel then gets ``TOKEN_OTHER``, the override
         is cleared and a cold reset senses the fuses again. The digest and its valid
         bit survive reset, and a retained digest gives a result again once sense is
         done (``token_processing.adoc``, Token Submission and Reset Persistence); the
@@ -1442,6 +1532,15 @@ class sep_efuse_transient_rma_rand_test(sep_base_test):
         await token_go(self.fd.wr, CH_CHIPLET)
         await ClockCycles(dut.clk_i, self.w)
         chp = await self.fd.match(CH_CHIPLET)
+        self._grade(
+            "PROG-LC-SECDIS-IDLE",
+            chp == CODE_IDLE and done_pre == 0,
+            chp_code=_hex2(chp),
+            exp=_hex2(CODE_IDLE),
+            sense_done=done_pre,
+            exp_sense_done=0,
+            w_cycles=self.w,
+        )
         res = await self._program(_LC_BIT2, go_by_readback=True, read_word=False)
         sd_post, done_post = await self._sd_sense()
         go = self._go_issued(2, _LC_BIT2, res, name="PROG-LC-SECDIS-GO")
@@ -1475,7 +1574,6 @@ class sep_efuse_transient_rma_rand_test(sep_base_test):
         self.chk.obs(
             "PROG-LC-SECDIS-STATUS",
             plan_seed=self.plan_seed,
-            chp_code=_hex2(chp),
             status=f"0x{st:08x}",
             req_error=int(bool(st & _REQ_ERR)),
             prog_addr_err=int(bool(st & _PROG_ADDR_ERR)),
@@ -1565,7 +1663,7 @@ class sep_efuse_transient_rma_rand_test(sep_base_test):
         self._leg_b_code("b1.chp", await self._match(CH_CHIPLET, "b1.chp"), CODE_MATCH)
         ref1 = await self._program(_LC_BIT1, go_by_readback=True)
         go1 = self._go_issued(1, _LC_BIT1, ref1)
-        self._obs_refused(1, ref1)
+        self._grade_refused(1, ref1)
         self.refused_programs += 1
         shadow_ref1 = await self.fd.rd(shadow_addr("LC_STATE"))
         self._leg_b_code(
@@ -1684,7 +1782,7 @@ class sep_efuse_transient_rma_rand_test(sep_base_test):
         ref2 = await self._program(_LC_BIT2, go_by_readback=True)
         self._reopen_window()
         go2 = self._go_issued(2, _LC_BIT2, ref2)
-        self._obs_refused(2, ref2)
+        self._grade_refused(2, ref2)
         self.refused_programs += 1
         shadow_ref2 = await self.fd.rd(shadow_addr("LC_STATE"))
 

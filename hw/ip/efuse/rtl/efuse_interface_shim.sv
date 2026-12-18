@@ -6,6 +6,7 @@
 // Hosts SHIM CSRs on fuse_bank_ctrl_*.
 // Sequences fuse_command_req_i onto efuse_model_otp_* APB, waiting the programmed bank init
 // time before each command; debug_bus_o exposes shim state.
+// A started command runs to its end. If its request is withdrawn first, it sends no response.
 // The APB macro interface is foundry-specific in real integrations.
 
 `include "ocah_registers.svh"
@@ -65,6 +66,10 @@ module efuse_interface_shim #(
   logic [3:0] efuse_write_strob;
   logic [7:0] efuse_write_byte;
   efuse_data_t efuse_write_word;
+
+  // A started command owns the bank until its FSM is idle again, whether or not its request
+  // is still asserted.
+  logic read_active, write_active;
 
 
 
@@ -177,7 +182,8 @@ module efuse_interface_shim #(
 
     unique case (efuse_read_state_q)
       ST_READ_IDLE: begin
-        if (fuse_command_req_i.valid && fuse_command_req_i.command == efuse_pkg::FUSE_COMMAND_READ) begin
+        if (fuse_command_req_i.valid && !write_active &&
+            fuse_command_req_i.command == efuse_pkg::FUSE_COMMAND_READ) begin
           outstanding_accesses_read_d = fuse_command_req_i.read_word_count;
           fuse_bank_init_cycles_count_set_en_r = 1'b0;    // Allow counter to start counting
           fuse_bank_init_cycles_count_commit_en_r = 1'b1;
@@ -318,6 +324,9 @@ module efuse_interface_shim #(
 
   logic write_pslverr_d, write_pslverr_q;  // Write-phase PSLVERR, reported with the read-back.
 
+  // Bit address of the running program, held from its start.
+  logic [$bits(fuse_command_req_i.address)-1:0] write_bit_address_d, write_bit_address_q;
+
 
 
   ///////////////////////
@@ -349,14 +358,17 @@ module efuse_interface_shim #(
 
     write_readback_phase_en = write_readback_phase_en_flopped;
     write_pslverr_d = write_pslverr_q;
+    write_bit_address_d = write_bit_address_q;
 
     unique case (efuse_write_state_q)
 
       ST_WRITE_IDLE: begin
-        if (fuse_command_req_i.valid && fuse_command_req_i.command == efuse_pkg::FUSE_COMMAND_PROGRAM) begin
+        if (fuse_command_req_i.valid && !read_active &&
+            fuse_command_req_i.command == efuse_pkg::FUSE_COMMAND_PROGRAM) begin
           fuse_bank_init_cycles_count_set_en_w = 1'b0;    // Allow counter to start counting
           fuse_bank_init_cycles_count_commit_en_w = 1'b1;
           write_pslverr_d = 1'b0;
+          write_bit_address_d = fuse_command_req_i.address;
           efuse_write_state_d = ST_WRITE_INIT;
         end
       end
@@ -489,6 +501,22 @@ module efuse_interface_shim #(
            EfuseApbReqDefault, clk_i, rst_ni)
   `OCAH_FF(write_readback_phase_en_flopped, write_readback_phase_en, 1'b0, clk_i, rst_ni)
   `OCAH_FF(write_pslverr_q, write_pslverr_d, 1'b0, clk_i, rst_ni)
+  `OCAH_FF(write_bit_address_q, write_bit_address_d, '0, clk_i, rst_ni)
+
+  assign read_active = efuse_read_state_q != ST_READ_IDLE;
+  assign write_active = efuse_write_state_q != ST_WRITE_IDLE;
+
+  // A command whose request falls or changes while its FSM is busy sends no further response.
+  // The controller takes any response as the answer to the command it has pending, and ends
+  // that command on status alone, so the whole response is held at its default.
+  logic command_held, command_withdrawn_d, command_withdrawn_q;
+
+  assign command_held = fuse_command_req_i.valid && (fuse_command_req_i.command ==
+      (write_active ? efuse_pkg::FUSE_COMMAND_PROGRAM : efuse_pkg::FUSE_COMMAND_READ));
+  assign command_withdrawn_d = (read_active || write_active) &&
+      (command_withdrawn_q || !command_held);
+
+  `OCAH_FF(command_withdrawn_q, command_withdrawn_d, 1'b0, clk_i, rst_ni)
 
   ///////////////////////////////////////////////////////////////
   // Demux between read and write generated macro requests
@@ -496,14 +524,14 @@ module efuse_interface_shim #(
 
   // Multiplex read and write requests to single fuse model interface
   always_comb begin
-    if (fuse_command_req_i.command == efuse_pkg::FUSE_COMMAND_READ) begin
+    if (!write_active) begin
       efuse_model_otp_req_o = apb_fuse_bank_req_read_flopped;
       apb_fuse_bank_resp_r = efuse_model_otp_resp_i;
 
       apb_fuse_bank_resp_w = EfuseApbRespDefault;
       apb_fuse_bank_resp_w_readback = EfuseApbRespDefault;
 
-    end else begin  // FUSE_COMMAND_PROGRAM
+    end else begin
       if (write_readback_phase_en_flopped) begin
         // Read-back phase: route the read-back request to the fuse model.
         efuse_model_otp_req_o = apb_fuse_bank_req_write_readback_flopped;
@@ -521,8 +549,12 @@ module efuse_interface_shim #(
   end
 
   // Multiplex the command responses back to the command interface.
-  assign fuse_command_resp_o = (fuse_command_req_i.command == efuse_pkg::FUSE_COMMAND_READ) ?
-                                 fuse_command_resp_r : fuse_command_resp_w;
+  always_comb begin
+    fuse_command_resp_o = write_active ? fuse_command_resp_w : fuse_command_resp_r;
+    if (command_withdrawn_q || !command_held) begin
+      fuse_command_resp_o = FuseCommandRespDefault;
+    end
+  end
 
 
   // Calculate APB address for bank, must convert from bit to byte address
@@ -530,13 +562,13 @@ module efuse_interface_shim #(
   logic [1:0] byte_in_word;
 
   always_comb begin
-    efuse_addr_byte_address = fuse_command_req_i.address >> 3;
+    efuse_addr_byte_address = write_bit_address_q >> 3;
 
-    bit_in_word = fuse_command_req_i.address % 32;
+    bit_in_word = write_bit_address_q % 32;
 
     efuse_write_word = 1 << bit_in_word;
 
-    byte_in_word = fuse_command_req_i.address / 8;
+    byte_in_word = write_bit_address_q / 8;
     efuse_write_strob = 4'b0001 << byte_in_word;
   end
 

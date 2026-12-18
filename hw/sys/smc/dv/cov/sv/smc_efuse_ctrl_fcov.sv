@@ -526,13 +526,15 @@ module smc_efuse_ctrl_fcov #(
   // from the response code and the blocked-read word.
   // ------------------------------------------------------------------
   localparam int unsigned LcHalf = LC_STATE_WIDTH / 2;
-  // architecture.adoc, Lifecycle State (LC_STATE) Effects: the encodings the
-  // owner drives (TEST_DEV 0x0, PROD 0x1, RMA_SOP 0x2, RMA_CHIPLET 0x6,
-  // PROD_END 0x8) and the error slave's read data.
+  // architecture.adoc, Lifecycle State (LC_STATE) Effects: the encodings
+  // (TEST_DEV 0x0, PROD 0x1, RMA_SIP 0x2 and 0x3, RMA_CHIPLET 0x6 and 0x7,
+  // PROD_END 0x8, INVALID all others) and the error slave's read data.
   localparam logic [LcHalf-1:0] LcTestDev = LcHalf'(4'h0);
   localparam logic [LcHalf-1:0] LcProd = LcHalf'(4'h1);
   localparam logic [LcHalf-1:0] LcRmaSop = LcHalf'(4'h2);
+  localparam logic [LcHalf-1:0] LcRmaSopAlt = LcHalf'(4'h3);
   localparam logic [LcHalf-1:0] LcRmaChiplet = LcHalf'(4'h6);
+  localparam logic [LcHalf-1:0] LcRmaChipletAlt = LcHalf'(4'h7);
   localparam logic [LcHalf-1:0] LcProdEnd = LcHalf'(4'h8);
   localparam logic [31:0] BlockedWord = 32'hBADCAB1E;
   localparam logic [2:0] ImgTestDev = 3'd0;
@@ -542,6 +544,7 @@ module smc_efuse_ctrl_fcov #(
   localparam logic [2:0] ImgProdEnd = 3'd4;
   localparam logic [2:0] ImgInvalid = 3'd5;
   localparam logic [2:0] ImgNone = 3'd6;
+  localparam logic [2:0] ImgUndefined = 3'd7;
   localparam logic [1:0] OpWrite = 2'd0;
   localparam logic [1:0] OpReadOutside = 2'd1;
   localparam logic [1:0] OpReadIdentity = 2'd2;
@@ -558,15 +561,16 @@ module smc_efuse_ctrl_fcov #(
     case (raw)
       LcTestDev: return ImgTestDev;
       LcProd: return ImgProd;
-      LcRmaSop: return ImgRmaSop;
-      LcRmaChiplet: return ImgRmaChiplet;
+      LcRmaSop, LcRmaSopAlt: return ImgRmaSop;
+      LcRmaChiplet, LcRmaChipletAlt: return ImgRmaChiplet;
       LcProdEnd: return ImgProdEnd;
-      default: return ImgNone;
+      default: return ImgUndefined;
     endcase
   endfunction
 
   wire [2:0] lc_img = lc_image(lc_valid, lc_p);
-  wire lc_restricted = (lc_img == ImgProd) || (lc_img == ImgRmaSop);
+  // JTAG is open only in TEST_DEV and RMA_CHIPLET.
+  wire lc_restricted = (lc_img != ImgTestDev) && (lc_img != ImgRmaChiplet);
 
   wire ej_aw_acc = (ej_awvalid_i === 1'b1) && (ej_awready_i === 1'b1);
   wire ej_b_acc = (ej_bvalid_i === 1'b1) && (ej_bready_i === 1'b1);
@@ -591,18 +595,19 @@ module smc_efuse_ctrl_fcov #(
 
   wire ej_w_in_map = (56'(ej_waddr_q) >= MapBase) && (56'(ej_waddr_q) < MapEnd);
   wire [1:0] ej_r_op = ej_read_op(ej_raddr_q);
-  wire ej_wr_blocked = (ej_bresp_i === 2'b11);
+  wire ej_wr_blocked = (ej_bresp_i === 2'b10);
   wire ej_wr_allowed = (ej_bresp_i === 2'b00);
-  wire ej_rd_blocked = (ej_rresp_i === 2'b11) && (ej_rdata_i === BlockedWord);
+  wire ej_rd_blocked = (ej_rresp_i === 2'b10) && (ej_rdata_i === BlockedWord);
   wire ej_rd_allowed = (ej_rresp_i === 2'b00);
 
-  // The stated verdict: PROD and RMA_SOP block the write and the outside
-  // read and allow the identity read; the other encoded images allow all
-  // three. The fallback image's cells are recorded whatever the response.
-  wire ej_wr_e = gate_on && ej_b_acc && ej_w_in_map && lc_agree && (lc_img != ImgNone);
+  // The stated verdict: every legal image except TEST_DEV and RMA_CHIPLET
+  // blocks the write and the outside read and allows the identity read;
+  // TEST_DEV and RMA_CHIPLET allow all three. The fallback image's cells are
+  // recorded whatever the response.
+  wire ej_wr_e = gate_on && ej_b_acc && ej_w_in_map && lc_agree;
   wire ej_wr_graded = ej_wr_e && ((lc_img == ImgInvalid)
       || (lc_restricted ? ej_wr_blocked : ej_wr_allowed));
-  wire ej_rd_e = gate_on && ej_r_acc && (ej_r_op != OpNone) && lc_agree && (lc_img != ImgNone);
+  wire ej_rd_e = gate_on && ej_r_acc && (ej_r_op != OpNone) && lc_agree;
   wire ej_rd_expect_block = lc_restricted && (ej_r_op == OpReadOutside);
   wire ej_rd_graded = ej_rd_e && ((lc_img == ImgInvalid)
       || (ej_rd_expect_block ? ej_rd_blocked : ej_rd_allowed));
@@ -844,7 +849,7 @@ module smc_efuse_ctrl_fcov #(
 
   covergroup smc_efuse_jtag_lc_cg with function sample (logic [2:0] img, logic [1:0] op, logic err);
     option.per_instance = 1;
-    // {image, operation}: 15 cells and the 3 recorded fallback bins.
+    // {image, operation}: 18 cells and the 3 recorded fallback bins.
     cp_image_op: coverpoint {
       img, op
     } {
@@ -853,6 +858,7 @@ module smc_efuse_ctrl_fcov #(
       `SMC_EJL_OP_BINS(rma_sop, ImgRmaSop)
       `SMC_EJL_OP_BINS(rma_chiplet, ImgRmaChiplet)
       `SMC_EJL_OP_BINS(prod_end, ImgProdEnd)
+      `SMC_EJL_OP_BINS(undefined, ImgUndefined)
       `SMC_EJL_OP_BINS(rec_invalid, ImgInvalid)
     }
     // A blocked read returning the stated word.

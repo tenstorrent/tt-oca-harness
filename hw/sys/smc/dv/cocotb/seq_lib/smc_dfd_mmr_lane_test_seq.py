@@ -51,8 +51,14 @@ _CLA_ADDRMAP = "smc_cla"
 _BLOCKS = ("dst", "dst_sink", "funnel")
 # Registers of the three blocks the byte sweep leaves out: the sink's RAM data
 # port, whose read has a side effect on the RAM read side. Everything else the
-# generated map declares in the three blocks is swept.
+# generated map declares in the three blocks is swept. Each name has to be a
+# register of one of the three blocks: a name the map does not have would leave
+# nothing out, and the register it once meant would be swept.
 _NOT_SWEPT = ("Trdstramdata",)
+# Swept DST, DST-sink and funnel registers the generated map declares. The literal access floor
+# of the test file (``min_csr_accesses``) already fails a run on a map that lost one; this floor
+# fails before the sweep is counted and names the number of registers. A larger map passes.
+_MIN_SWEPT = 23
 # Unmapped offsets, relative to each block's first register: inside the hole
 # between the DST's last low register and its trace configuration register,
 # inside the hole between the sink's implementation and window registers, and
@@ -104,13 +110,22 @@ def _block_registers() -> dict[str, tuple[RdlReg, ...]]:
 
 @lru_cache(maxsize=1)
 def _swept() -> tuple[RdlReg, ...]:
+    declared = {r.path.rsplit("/", 1)[1] for b in _BLOCKS for r in _block_registers()[b]}
+    stale = sorted(set(_NOT_SWEPT) - declared)
+    assert not stale, (
+        f"registers named as not swept that the generated map does not declare in "
+        f"{list(_BLOCKS)}: {', '.join(stale)}"
+    )
     regs = tuple(
         r
         for b in _BLOCKS
         for r in _block_registers()[b]
         if r.path.rsplit("/", 1)[1] not in _NOT_SWEPT
     )
-    assert regs, f"the generated map carries no registers to sweep across {list(_BLOCKS)}"
+    assert len(regs) >= _MIN_SWEPT, (
+        f"the generated map carries {len(regs)} registers to sweep across {list(_BLOCKS)}, "
+        f"fewer than the {_MIN_SWEPT} this sweep was written against"
+    )
     return regs
 
 
@@ -234,12 +249,14 @@ class smc_dfd_mmr_lane_test_seq(SmcCsrSeq):
             f"the byte sweep wrote {self.byte_written} of the {len(regs)} writable registers"
         )
         cocotb.log.info(
-            "CHK-DFD-MMR-BYTE: every one of the %d DST, DST-sink and funnel registers other than "
+            "CHK-DFD-MMR-BYTE: every one of the %d DST, DST-sink and funnel registers (min=%d) "
+            "other than "
             "the "
             "sink's RAM data port took a one-byte write of its low byte's complement and "
             "changed no other byte (%d ignored the write, %d took it in their writable bits), "
             "then was written back whole and read back",
             len(regs),
+            _MIN_SWEPT,
             self.byte_dropped,
             self.byte_taken,
         )

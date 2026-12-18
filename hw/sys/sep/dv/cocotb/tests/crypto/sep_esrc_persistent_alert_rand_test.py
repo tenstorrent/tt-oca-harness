@@ -2,7 +2,7 @@
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
 """ESRC persistent-failure threshold: trip, no trip, gap, disable, halt and exit.
 
-Contract (``hw/ip/entropy_source/doc/architecture.adoc:136`` and ``:138``;
+Contract (``hw/ip/entropy_source/doc/architecture.adoc:137`` and ``:139``;
 ``hw/ip/entropy_source/regs/gen/adoc/entropy_source.adoc:71``, ``:140``,
 ``:209``, ``:409``, ``:411``, ``:728``, ``:762``):
   * ``ALERT_SUMMARY_FAIL_COUNTS.ANY_FAIL_COUNT`` counts consecutive failing
@@ -12,11 +12,11 @@ Contract (``hw/ip/entropy_source/doc/architecture.adoc:136`` and ``:138``;
   * A threshold of 0 disables the comparator; the counter keeps counting.
   * AlertHang lasts until a reset or until ``CTRL.MODULE_ENABLE`` is cleared.
     A write of one clears the sticky bits and does not resume the output.
-  * The TRNG reset is a full-IP reset (``architecture.adoc:227``), so
+  * The TRNG reset is a full-IP reset (``architecture.adoc:223-224``), so
     ``ALERT_THRESHOLD`` reads its reset value after it.
   * ``MAIN_SM_STATUS.ERR`` (``entropy_source.rdl:650``, RW1C, reset 0x0)
     latches a health-test counter integrity error and clears on a reset of the
-    block (``architecture.adoc:136``).
+    block (``architecture.adoc:137``).
     ``INTR_STATUS.PERSISTENT_FAILURE`` (``entropy_source.rdl:143``, reset 0x0)
     also indicates a health-test counter error.
 
@@ -50,9 +50,9 @@ Shards (``env/sep_shard.py``): shard 1 is the reset leg and the threshold
 blocks; shard 2 is the reset leg and the ERR leg; shard 3 is the reset leg and
 the threshold blocks 0, 5 and 7, with no no-trip leg, and it does not grade
 CHK-PF-NOTRIP and CHK-PF-TRIP-HOLD: it logs ``INFO-BLOCKED CHK-PF-TRIP-HOLD``
-at each trip, with the reason, and releases no cell by them. Shard 1 and the entry
-without ``+sep_shard`` grade both. The entry without
-``+sep_shard`` runs every leg, the ERR leg last.
+at each trip, with the reason, and releases no cell by them. The entry without
+``+sep_shard`` grades both; it runs every leg, the ERR leg last. No testlist entry
+runs shard 1.
 
 Checkers:
   CHK-PF-RESET    ALERT_THRESHOLD reads 0x4 after a TRNG reset that follows a
@@ -135,8 +135,10 @@ Checkers:
                   copy of the ``REPCNT_TOTAL_FAILS`` counter differs from the
                   other in one drawn bit, ``docs/SEP_TB_ARCH.adoc``), a wait of
                   SM_ERR_WAIT_CLKS clocks, and ONE read: ERR reads 1. With
-                  INTR_ENABLE written to all ones before the leg,
-                  PERSISTENT_FAILURE reads 0 before the inject and 1 after it.
+                  INTR_ENABLE written to all ones before the leg and read
+                  back as all ones (CTRL-SM-ERR-INTR-EN, also on every target
+                  leg), PERSISTENT_FAILURE reads 0 before the inject and 1
+                  after it.
                   ``leg=reset_clears``: a second inject in the other drawn
                   bit, ERR reads 1, a TRNG reset (the inject drops before the
                   release), and ERR reads 0 and PERSISTENT_FAILURE reads 0.
@@ -243,7 +245,7 @@ count is taken at the issue of the read, so the read latency is not in the
 bound. A DUT that keeps the count one more clean window fails.
 Exact burst of n failing windows: ANY_FAIL_COUNT reads 0, then stuck0 from
 the next strobe and back-to-back reads of ANY_FAIL_COUNT. ANY_FAIL_COUNT counts
-one failing window at each window wrap (``architecture.adoc:136``), so the
+one failing window at each window wrap (``architecture.adoc:137``), so the
 first read of n - 1 comes just after the wrap that starts window n (word o).
 A window that holds no stuck word passes (the clean-window rule below), so the
 first failing window ends at word 1 or later and the wrap that ends failing
@@ -252,7 +254,7 @@ and CHK-PF-NOTRIP fail with ``reason=early:count_<n - 1>`` when o <= (n - 2) x W
 (``wrap_obs`` = [word of the read before, o], ``expect_wrap_word_gt``).
 Every stuck word extends the zero run of every lane, so the run is above
 REPETITION_LIMIT = 200 from word 201 (``entropy_source.adoc`` REPETITION_LIMIT:
-the test fails above the limit; ``architecture.adoc:124``). The window that holds
+the test fails above the limit; ``architecture.adoc:125``). The window that holds
 word 201 fails and ends at or before word 200 + W; each later stuck window fails
 too (its run stays above the limit, and its lanes hold 0 ones, under the APT low
 limit W/4). So the wrap that ends failing window n - 1 comes at or before word
@@ -331,6 +333,7 @@ from env.sep_fcov_gate import (
 )
 from env.sep_seeded_rng import SepSeededRng
 from env.sep_shard import sep_shard
+from env.sep_spec_tables import agg_from_pic
 from env.sep_trial_wait import TrialTimeout, poll_until
 from sep_base_test import sep_base_test
 from sep_reg_meta import ENTROPY_SOURCE, sym
@@ -354,6 +357,7 @@ from seq_lib.sep_esrc_clean_start_seq import (
 )
 
 TEST = "sep_esrc_persistent_alert_rand_test"
+_ESRC_IRQ = agg_from_pic("Entropy source IRQ")
 
 ESRC_SHA256_STATUS = sym("ENTROPY_SOURCE_SHA256_STATUS_REG_ADDR")
 ESRC_ALERT_FAIL_COUNTS = sym("ENTROPY_SOURCE_ALERT_FAIL_COUNTS_REG_ADDR")
@@ -371,7 +375,7 @@ T_SHARD3 = (5, 7)
 WINDOWS = (256, 512)
 GAPS = (2, 3, 4)
 DISABLE_WINDOWS = 10
-STREAM_STROBES = 24  # three digests of 8 words (architecture.adoc:142)
+STREAM_STROBES = 24  # three digests of 8 words (architecture.adoc:143)
 HANG_WRAPS = 2  # clean window wraps the leaf waits for in AlertHang
 
 
@@ -533,7 +537,7 @@ CTRL_GATED = ("PF-RESET", "PF-TRIP-COUNT", "PF-NOTRIP", "PF-CONSEC", "PF-DISABLE
 STUCK0 = [Stuck(0)] * NUM_LANES
 STUCK1 = [Stuck(1)] * NUM_LANES
 # The break words that end a stuck0 burst. The BIW stage computes y = a*b + c in
-# GF(2^8) over three sets of four lanes (architecture.adoc:115). All lanes at 1
+# GF(2^8) over three sets of four lanes (architecture.adoc:116). All lanes at 1
 # give 0xFF*0xFF + 0xFF, which leaves some stream bits at 0, so one break word
 # does not end every stream-bit run. Then one word per set with that set at 1
 # and the other two at 0: in the word of the addend set every stream byte reads
@@ -848,9 +852,21 @@ class sep_esrc_persistent_alert_rand_test(sep_base_test):
         close_graded_window(self.logger)
 
     def _pic16(self) -> int:
-        """PIC source 16: vector bit 15 of the internal interrupt probe, X fails."""
-        v = self.rd_known(cocotb.top.sep_internal_interrupts_probe_o, mask=1 << 15)
-        return (v >> 15) & 1
+        """Entropy source IRQ bit of the internal interrupt probe, X fails."""
+        v = self.rd_known(cocotb.top.sep_internal_interrupts_probe_o, mask=1 << _ESRC_IRQ)
+        return (v >> _ESRC_IRQ) & 1
+
+    async def _enable_all_intr(self, **fields) -> None:
+        """INTR_ENABLE = all ones, read back; the SM-ERR legs claim all interrupts enabled."""
+        await self._wr(ESRC_INTR_ENABLE, INTR_ENABLE_ALL)
+        en = (await self._rd(ESRC_INTR_ENABLE)) & INTR_ENABLE_ALL
+        self.chk.ctrl(
+            "SM-ERR-INTR-EN",
+            en == INTR_ENABLE_ALL,
+            **fields,
+            intr_enable=f"0x{en:x}",
+            expect=f"0x{INTR_ENABLE_ALL:x}",
+        )
 
     async def _disable_pic16(self) -> dict:
         """The PIC16 part of CHK-PF-DISABLE: INTR_ENABLE = PERSISTENT_FAILURE only,
@@ -1317,7 +1333,7 @@ class sep_esrc_persistent_alert_rand_test(sep_base_test):
             count_before=r["count_before"],
         )
         # The cells of the trip are released only when the peak is exactly T, the
-        # count of the failing windows (architecture.adoc:136); the check itself
+        # count of the failing windows (architecture.adoc:137); the check itself
         # grades the trip, and CHK-PF-TRIP-HOLD grades the peak.
         exact = r["peak"] == thr
         if not exact:
@@ -1404,9 +1420,7 @@ class sep_esrc_persistent_alert_rand_test(sep_base_test):
         """In shard 3, log an ungraded check as INFO-BLOCKED and return True."""
         if name not in self.ungraded:
             return False
-        self.chk.blocked(
-            name, "shard 3 does not grade it; shard 1 and the entry without +sep_shard grade it"
-        )
+        self.chk.blocked(name, "shard 3 does not grade it; the entry without +sep_shard grades it")
         return True
 
     def _flush_trip_hold(self) -> None:
@@ -2025,7 +2039,7 @@ class sep_esrc_persistent_alert_rand_test(sep_base_test):
 
         Golden: entropy_source.rdl:650 (ERR, RW1C, reset 0x0: it latches a
         health-test counter integrity error; a reset of the block clears it) and
-        architecture.adoc:136 (the full entropy-source reset clears it). The main
+        architecture.adoc:137 (the full entropy-source reset clears it). The main
         state machine stays in its error state until the reset, so the ERR legs
         run last.
         """
@@ -2041,7 +2055,7 @@ class sep_esrc_persistent_alert_rand_test(sep_base_test):
         # then one read of each. A poll would pair two reads after the inject and is
         # not used. The interrupt enables are written before the window opens, so
         # PIC source 16 follows each status bit (common rule "ESRC interrupt status").
-        await self._wr(ESRC_INTR_ENABLE, INTR_ENABLE_ALL)
+        await self._enable_all_intr(leg="set")
         open_graded_window(TEST, self.logger)
         err0, w0 = await self._err_read()
         pf0 = await self._pf_read()
@@ -2172,7 +2186,7 @@ class sep_esrc_persistent_alert_rand_test(sep_base_test):
                     )
                 self._grade_lane_walk(passed)
                 return
-            await self._wr(ESRC_INTR_ENABLE, INTR_ENABLE_ALL)
+            await self._enable_all_intr(leg="set", target=leg.target)
             compressor_ok = True
             if leg.target == "top_ht":
                 await self._wr(ESRC_CTRL, CTRL_OFF_COMPRESSOR_ON)
@@ -2299,6 +2313,7 @@ class sep_esrc_persistent_alert_rand_test(sep_base_test):
         )
         self._ctrl("SM-ERR-W0", err0 == 0 and err2 == 1, err_before_force=err0, err_before=err2)
         await self._wr(ESRC_MAIN_SM_STATUS, SM_W0)
+        wr_resp = "OKAY"
         err_w0, w_w0 = await self._err_read()
         await self._grade(
             "SM-ERR-W0",
@@ -2307,6 +2322,7 @@ class sep_esrc_persistent_alert_rand_test(sep_base_test):
             err_before=err2,
             expect_err_before=1,
             wr=f"0x{SM_W0:08x}",
+            wr_resp=wr_resp,
             err=err_w0,
             expect_err=1,
             word=f"0x{w_w0:08x}",

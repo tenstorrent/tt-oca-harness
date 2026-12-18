@@ -80,10 +80,15 @@ OR-merged with the writes of the leaf).
                     used"). The random sequence draws ``rsvd.<k>`` writes of one
                     bit k in [63:2]. The model holds the marker bits of
                     CHK-DEMOTE-MARK. The write response is not graded.
-                    A write of both bits while ``lock`` is 0 has no stated demote
-                    golden: its demote bit is logged (``OBS-DEMOTE-LOCK-ONE-WRITE``,
-                    every both-bits write) and the model takes the readback; the lock
-                    bit and ``FEAT_CTRL`` stay graded.
+                    A write of both bits while ``lock`` is 0 sets ``demote`` and
+                    ``lock`` together in the model, so this check grades that
+                    ``demote`` bit too.
+  CHK-DEMOTE-LOCK-ONE-WRITE
+                    leg B: after each write of both bits made while ``lock`` is 0,
+                    the register reads ``demote`` 1 and ``lock`` 1: while ``lock`` is
+                    zero firmware can set ``demote``, and the lock can commit a
+                    demoted state (``lifecycle_controller.adoc:437-441``). A write of
+                    both bits with ``lock`` already 1 logs no line of this check.
   CHK-DEMOTE-ENC    leg B: each output pair is complementary, the pair of a demoted
                     register differs from the undemoted reference pair and an
                     undemoted register keeps it, and each lock probe equals the lock
@@ -105,7 +110,7 @@ OR-merged with the writes of the leaf).
                     (``otp_bank_probe_o``) and no program command reaches
                     ``efuse_shim_command_req_o`` from the first check cycle to the end
                     of the forced block. Control: a frontdoor program of a 0 bit of
-                    the first ``SPARE8`` word shows one program command with its
+                    the first word of the last spare shows one program command with its
                     address, a bank diff of that bit only, and the bit in the shadow
                     after the next sense.
   CHK-RMA-BYPASS    leg D: in RMA_SIP and RMA_CHIPLET both disable shadows read the
@@ -301,6 +306,10 @@ def gate_bound_graded(p) -> bool:
 class sep_lcc_feat_ctrl_state_matrix_rand_test(StrapHold, sep_base_test):
     """FEAT_CTRL, demotion, disable-vector owners and DFT fuse ports follow the profile."""
 
+    # A +sep_efuse_preload entry names the t=0 image of its pinned plan; the base
+    # test fails CTRL-EFUSE-PRELOAD-IMAGE when the image differs from that file.
+    efuse_preload_is_image = True
+
     required_evidence = (
         "CHK-FEAT-CELL",
         "CHK-LC-STATE-PORT",
@@ -352,10 +361,9 @@ class sep_lcc_feat_ctrl_state_matrix_rand_test(StrapHold, sep_base_test):
     def _apply_op(self, reg: int, op: str) -> None:
         """RW1S golden (sep_lifecycle_ctrl.adoc DEMOTE_1/2; lifecycle_controller.adoc,
         Programming and Locking): demote sets only while lock is 0, lock always sets,
-        a zero write changes nothing. A write of both bits sets lock; its demote bit is
-        stated only when lock is already 1 (no change). With lock 0 the demote bit is
-        open: ``_cycle`` takes it from the readback."""
-        self.open_demote = None
+        a zero write changes nothing. A write of both bits with lock 0 sets both
+        (lifecycle_controller.adoc:437-441); with lock 1 it changes nothing."""
+        self.both_unlocked = None
         if op.startswith("rsvd."):
             self.rsvd[reg] |= _op_value(op) & RSVD_MASK
         elif op == "demote" and not self.dem[reg][1]:
@@ -364,7 +372,8 @@ class sep_lcc_feat_ctrl_state_matrix_rand_test(StrapHold, sep_base_test):
             self.dem[reg][1] = 1
         elif op == "both":
             if not self.dem[reg][1]:
-                self.open_demote = reg
+                self.both_unlocked = reg
+                self.dem[reg][0] = 1
             self.dem[reg][1] = 1
 
     async def _feat(self) -> tuple[int, int]:
@@ -404,7 +413,7 @@ class sep_lcc_feat_ctrl_state_matrix_rand_test(StrapHold, sep_base_test):
         self.cfg.reset_done.set()
         self.sip_m, self.sys_m = self.p.sip_dis, self.p.sys_dis
         self.dem = {1: [0, 0], 2: [0, 0]}
-        self.open_demote: int | None = None
+        self.both_unlocked: int | None = None
         self.rsvd = {1: 0, 2: 0}
         self.sdis = 0
 
@@ -715,30 +724,23 @@ class sep_lcc_feat_ctrl_state_matrix_rand_test(StrapHold, sep_base_test):
         diff = self.bank.diff_since(self.snap)
         progs = self.shim.programs_since(self.otp_mark)
         got = {1: r1, 2: r2}
-        ungraded = {1: 0, 2: 0}
-        if op == "both":
-            self.chk.obs(
+        if op == "both" and self.both_unlocked is not None:
+            self.chk.ok(
                 "DEMOTE-LOCK-ONE-WRITE",
+                got[reg] & (DEMOTE_BIT | LOCK_BIT) == DEMOTE_BIT | LOCK_BIT,
                 reg=reg,
-                pre_lock=int(self.open_demote is None),
+                pre_lock=0,
                 demote_rd=int(bool(got[reg] & DEMOTE_BIT)),
                 lock_rd=int(bool(got[reg] & LOCK_BIT)),
                 feat=f"0x{feat:016x}",
                 probe=f"0x{probe:016x}",
             )
-        if self.open_demote is not None:
-            # The demote bit of a both-bits write with lock 0 has no stated golden: the
-            # model takes the readback, and the lock bit and FEAT_CTRL stay graded.
-            self.dem[self.open_demote][0] = int(bool(got[self.open_demote] & DEMOTE_BIT))
-            ungraded[self.open_demote] = DEMOTE_BIT
-            self.open_demote = None
+            self.both_unlocked = None
         row = self._golden()
         exp = {1: self._dem_value(1), 2: self._dem_value(2)}
         self.chk.ok(
             "DEMOTE-STEP",
-            all((got[r] ^ exp[r]) & ~ungraded[r] == 0 for r in (1, 2))
-            and feat == row.value
-            and probe == row.value,
+            all(got[r] == exp[r] for r in (1, 2)) and feat == row.value and probe == row.value,
             step=step,
             reg=reg if reg is not None else "na",
             op=OP_NAME.get(op, op) if op else "none",
@@ -943,10 +945,10 @@ class sep_lcc_feat_ctrl_state_matrix_rand_test(StrapHold, sep_base_test):
         self.logger.info("INFO-LEG-B vector before reset=0x%x (forced)", self._vec())
         await self._reset_check("forced")
 
-        # Control program: one 0 bit of the first SPARE8 word.
+        # Control program: one 0 bit of the first word of the last spare.
         close_graded_window(self.logger)
         ctl = leg["ctl_bit"]
-        w = field_word("SPARE8")
+        w = field_word(ctl["field"])
         staged = self.p.image.words[w]
         mark = self.shim.mark()
         await self.fd.wr(PROGRAM_ADDR_ADDR, program_addr_word(ctl["addr"]))
@@ -963,7 +965,7 @@ class sep_lcc_feat_ctrl_state_matrix_rand_test(StrapHold, sep_base_test):
         img.words[w] |= 1 << ctl["bit"]
         self.write_efuse_image(img)
         await self._cold_reset()
-        spare8 = shadow_word(self, w)
+        spare = shadow_word(self, w)
         lcw = shadow_word(self, LC_WORD_IDX)
         self.otp_after_sense.append(lcw)
         diff = self.bank.diff_since(self.snap)
@@ -979,7 +981,7 @@ class sep_lcc_feat_ctrl_state_matrix_rand_test(StrapHold, sep_base_test):
                 for x in self.otp_after_sense
             )
             and done is not None
-            and spare8 == staged | (1 << ctl["bit"])
+            and spare == staged | (1 << ctl["bit"])
             and ctl_cmd == 1
             and diff_is_exactly(diff, ctl["addr"]),
             lc_shadow=f"0x{self.ref_lcw:x}",
@@ -989,8 +991,8 @@ class sep_lcc_feat_ctrl_state_matrix_rand_test(StrapHold, sep_base_test):
             violations=len(self.otp_bad),
             first_violation=self.otp_bad[0] if self.otp_bad else "none",
             ctl_bit=ctl["bit"],
-            ctl_spare8_staged=f"0x{staged:08x}",
-            ctl_spare8=f"0x{spare8:08x}",
+            ctl_spare_staged=f"0x{staged:08x}",
+            ctl_spare=f"0x{spare:08x}",
             ctl_cmd=ctl_cmd,
             ctl_cmds=len(progs),
             ctl_done_reads=done if done is not None else "timeout",
@@ -1333,7 +1335,7 @@ class sep_lcc_feat_ctrl_state_matrix_rand_test(StrapHold, sep_base_test):
         self.fd = SepEfuseFd(self)
         self.sip_m, self.sys_m = p.sip_dis, p.sys_dis
         self.dem = {1: [0, 0], 2: [0, 0]}
-        self.open_demote: int | None = None
+        self.both_unlocked: int | None = None
         self.rsvd = {1: 0, 2: 0}
         self.sdis = 0
         self.ref_pairs = None

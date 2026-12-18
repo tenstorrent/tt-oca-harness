@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
-"""The SEP reset releases only after all three boot terms; the shadow map refuses reads before sensing.
+"""The SEP reset releases only after all three boot terms; JTAG reaches only the token block before sensing.
 
 Contract (``hw/sys/sep/doc/reset_controller.adoc``, SEP Reset Controller;
 ``hw/sys/sep/doc/clk_rst.adoc``, Reset Architecture;
@@ -13,15 +13,22 @@ Contract (``hw/sys/sep/doc/reset_controller.adoc``, SEP Reset Controller;
   order, and rise after the last of the three terms.
 * ``SMC_FUSE_SENSE_STATUS`` follows the level of ``smc_fuse_sense_done_i``.
 * ``SEP_FUSE_SENSE_STATUS`` (``sep_fuse_sense_done``, R, reset 0x0) indicates the
-  fuse sense status of SEP. No specification line states the field value after
-  sensing, so it is logged (``OBS-SENSE-STATUS-DONE``) and not graded. The register
+  fuse sense status of SEP; the field name and description at
+  ``sep_cpu_ctrl.rdl:257-261`` give 1 = done, so it reads 1 after sensing
+  (``CHK-SENSE-STATUS-DONE``). The register
   block is reset by ``sep_reset_n`` (``reset_controller.adoc``, ``sep_reset_no``
   resets the system peripherals), and no specification line states that it
-  answers a read while sensing runs, so the leaf issues no read of it before
-  the release and logs ``INFO-SENSE-STATUS-PRE`` instead.
-* From the ``rst_ni`` release until ``sep_fuse_sense_done_o`` rises, a read of
-  the shadow map answers SLVERR. After sensing the same word reads OKAY with the
-  staged word.
+  answers a read while ``sep_reset_n`` holds the block in reset during
+  sensing, so the leaf issues no read of it before the release and logs
+  ``INFO-SENSE-STATUS-PRE`` instead.
+* From the ``rst_ni`` release until ``sep_fuse_sense_done_o`` rises, the
+  ``LC_STATE`` shadow holds the INVALID encoding 4'b1111
+  (``hw/sys/sep/doc/lifecycle_controller.adoc:92-93``), so the lifecycle filter of
+  the OTP JTAG port lets JTAG reach only the eFuse MMR token block: every other
+  JTAG access to the fuse block completes with SLVERR and read data
+  ``0xBADCAB1E`` (``hw/sys/sep/doc/otp_fuse_controller.adoc:158-168``;
+  ``hw/ip/efuse/doc/architecture.adoc:380-384``). After sensing the same
+  shadow-map word reads OKAY with the staged word.
 
 Each leaf runs three cold boots with a real sense of a staged image: a
 calibration boot (graded window closed) that measures the sense time T in
@@ -47,26 +54,35 @@ Checkers:
                     ``ext_boot_seq_done_i`` rises.
   CHK-SMC-FOLLOW    every 64-bit poll of ``SMC_FUSE_SENSE_STATUS`` reads the
                     bench SMC input level: 0 in the hold leaf, 1 in the normal
-                    leaf; bits 63:1 are masked and logged.
-  CHK-PRESENSE      every window probe (a JTAG read of a shadow-map word)
-                    whose R handshake falls while ``sep_fuse_sense_done_o`` is
-                    0 answers SLVERR; each epoch has at least one such probe.
-                    Control in the same window (CTRL-PRESENSE-PATH): a JTAG
-                    read of ``EFUSE_INTERFACE_CTRL_STATUS``, right after probe
-                    1, answers OKAY with ``sep_fuse_sense_done_o`` and
-                    ``sep_reset_n`` both 0. ``otp_fuse_controller.adoc``
-                    (Shadow Register and JTAG Access Control) restricts JTAG
-                    only in PROD and RMA_SIP, which the held INVALID state
-                    before sensing is not; outside the token block the
-                    restricted states refuse the interface control registers
-                    too, so the read is not a token-block read. The register
-                    sits behind the same AXI-Lite to APB bridge as the MAP
-                    window, and only the MAP window answers SLVERR before
-                    sensing (``otp_fuse_controller.adoc``: "Until then, APB
-                    accesses to the MAP window return SLVERR"). A lifecycle
-                    filter or bridge that refused non-token JTAG reads before
-                    sensing fails here, so the SLVERR is the shadow-map
-                    refusal.
+                    leaf; bits 63:1 are masked.
+  CHK-PRESENSE-LC-DENY  the JTAG read of ``EFUSE_INTERFACE_CTRL_STATUS``,
+                    right after probe 1, answers SLVERR with read data
+                    ``0xBADCAB1E`` while ``sep_fuse_sense_done_o`` and
+                    ``sep_reset_n`` are both 0, and every window probe (a JTAG
+                    read of a shadow-map word) whose R handshake falls while
+                    ``sep_fuse_sense_done_o`` is 0 answers SLVERR with read data
+                    ``0xBADCAB1E``; each epoch has at least one such probe
+                    (``otp_fuse_controller.adoc:158-168``: outside the token
+                    block, JTAG in a state other than TEST_DEV and RMA_CHIPLET
+                    completes with SLVERR and ``0xBADCAB1E``). Only the MAP
+                    window has a sense gate (``otp_fuse_controller.adoc:109``:
+                    "Until then, APB accesses to the MAP window return
+                    SLVERR"), so only the lifecycle filter refuses the
+                    interface control read: a filter that lets the held INVALID
+                    state through answers it OKAY and fails here. The shadow-map
+                    probes alone cannot tell the filter from the sense gate,
+                    which also answers SLVERR.
+                    Control in the same window (CTRL-PRESENSE-TOKEN-PATH): a
+                    JTAG read of ``RMA_SIP_TOKEN_MATCH``, in the token block,
+                    right after the interface control read, answers OKAY with
+                    ``sep_fuse_sense_done_o`` and ``sep_reset_n`` both 0, so the
+                    JTAG port is live and the refusal is the allow-list of the
+                    filter, not a port that refuses every access before sensing.
+  OBS-PRESENSE-SENSE-GATE  per epoch: before sensing, the MAP-window sense gate
+                    is behind the lifecycle filter for JTAG, and the core load
+                    path issues nothing before the release, so no initiator of
+                    this leaf reaches the sense gate before sensing. The line
+                    grades nothing.
   CHK-PRESENSE-CTL  after both taps rise, the same words read OKAY with the
                     staged word of the image (the golden is the staged image,
                     not a DUT read). Words staged 0 stay graded, and each epoch
@@ -77,10 +93,14 @@ Checkers:
                     ``_REL_BOUND`` ``clk_i`` cycles, one 64-bit read of
                     ``SEP_FUSE_SENSE_STATUS`` per epoch and the final polls
                     complete within the bound, and the port reads 1 around
-                    each read. The response code, the field
-                    ``sep_fuse_sense_done`` and the reserved bits 63:1 have no
-                    stated value after sensing: they are logged
-                    (``OBS-SENSE-STATUS-DONE``), not graded.
+                    each read. The field ``sep_fuse_sense_done``
+                    reads 1 on each read (``CHK-SENSE-STATUS-DONE``; field
+                    name and description at
+                    ``hw/sys/sep/regs/blocks/sep_cpu_ctrl/sep_cpu_ctrl.rdl:257-261``).
+                    The response code and the reserved bits 63:1 have no
+                    stated value after sensing and ride on the PASS line; the
+                    code is not graded by itself, but a refusing response
+                    that returns field 0 fails CHK-SENSE-STATUS-DONE.
 
 Controls: in BOOT_FIRST, BOOT_WITH_RST and BOOT_MID the sensing is the last
 term, so those cells are controls of CHK-REL-GATE. The post-sense reads of
@@ -96,7 +116,7 @@ Environment bounds (not from the specification): the tap rise after the last
 term within ``_REL_BOUND`` ``clk_i`` cycles, sensing within ``_SENSE_BOUND``
 cycles of the release, and the bench SMC input high within ``_SMC_BOUND`` cycles.
 The calibration boot also measures L, the worst issue-to-response latency of
-``_CAL_PROBES`` shadow-map reads. A drawn probe clock is capped so that the last
+``_CAL_PROBES`` shadow-map reads and one token-block read. A drawn probe clock is capped so that the last
 pre-release probe issues by release + T-1-L and the cap of each earlier one
 is L cycles before the cap of the next, so the probes stay inside the reset
 window. Each probe response is checked to land before the ``sep_reset_n`` rise.
@@ -104,7 +124,8 @@ window. Each probe response is checked to land before the ``sep_reset_n`` rise.
 Masters: the SEP core is held in reset until sensing completes
 (``reset_controller.adoc``), so its load path issues nothing before the
 release. Every read before the release (the calibration probes, the window
-probes and the path control) runs on the OTP JTAG port, which
+probes, the interface control read and the token-block read) runs on the OTP JTAG
+port, which
 ``otp_fuse_controller.adoc`` merges into the same AXI-Lite to APB path as the
 functional port. Every read after the release runs on the core load path.
 
@@ -131,8 +152,9 @@ from env.sep_lcc_golden import (
     lc_state_name,
 )
 from env.sep_seeded_rng import SepSeededRng
+from env.sep_spec_tables import EFUSE_ERR_SLV_RDATA
 from sep_base_test import sep_base_test
-from sep_reg_meta import EFUSE_INTERFACE_CTRL, SEP_CPU_CTRL
+from sep_reg_meta import EFUSE_INTERFACE_CTRL, EFUSE_MMR, SEP_CPU_CTRL
 from seq_lib.sep_axi_access_seq import SepAxiAccessSeq
 
 TEST = "sep_boot_release_terms_test"
@@ -149,6 +171,7 @@ SMC_APERTURE_SIZE = 0x0100_0000
 SEP_STATUS = SEP_CPU_CTRL.addr("SEP_FUSE_SENSE_STATUS")
 SEP_FIELD = SEP_CPU_CTRL.field_mask("SEP_FUSE_SENSE_STATUS", "sep_fuse_sense_done")
 IF_STATUS_ADDR = EFUSE_INTERFACE_CTRL.addr("EFUSE_INTERFACE_CTRL_STATUS")
+TOKEN_MATCH_ADDR = EFUSE_MMR.addr("RMA_SIP_TOKEN_MATCH")
 
 BOOT_FIRST = "BOOT_FIRST"
 BOOT_WITH_RST = "BOOT_WITH_RST"
@@ -213,19 +236,21 @@ class _Epoch:
         self.rec: list[dict] = []
         self.probes: list[dict] = []
         self.ctl: dict = {}
+        self.tok: dict = {}
 
 
 @pyuvm.test()
 class sep_boot_release_terms_test(sep_base_test):
-    """sep_reset_n waits for rst_ni, sensing and ext_boot_seq_done_i; the map refuses reads before sensing."""
+    """sep_reset_n waits for rst_ni, sensing and ext_boot_seq_done_i; JTAG reaches only the token block first."""
 
     required_evidence = (
         "CHK-REL-GATE",
         "CHK-REL-HOLD",
         "CHK-SMC-FOLLOW",
-        "CHK-PRESENSE",
+        "CHK-PRESENSE-LC-DENY",
         "CHK-PRESENSE-CTL",
         "CHK-SENSE-STATUS",
+        "CHK-SENSE-STATUS-DONE",
     )
 
     # -- draws -------------------------------------------------------------
@@ -345,14 +370,16 @@ class sep_boot_release_terms_test(sep_base_test):
         return t
 
     async def _cal_probes(self, out: list[int]) -> None:
-        """JTAG shadow-map reads of the calibration boot: issue-to-response latency in clk_i cycles.
+        """JTAG reads of the calibration boot: issue-to-response latency in clk_i cycles.
 
-        Ungraded (window closed). The latency places the pre-release probes of
-        the epochs so that each completes before ``sep_reset_n`` rises.
+        Ungraded (window closed): ``_CAL_PROBES`` shadow-map reads and one
+        token-block read. The worst latency places the pre-release reads of the
+        epochs so that each completes before ``sep_reset_n`` rises.
         """
         await RisingEdge(cocotb.top.clk_i)
         for i in range(_CAL_PROBES):
             out.append(await self._timed_read(SHADOW_BASE + 4 * i))
+        out.append(await self._timed_read(TOKEN_MATCH_ADDR))
 
     async def _timed_read(self, addr: int) -> int:
         """One JTAG read of ``addr``; keeps (resp, data) in ``_last`` and returns its latency.
@@ -378,14 +405,15 @@ class sep_boot_release_terms_test(sep_base_test):
             ep.probes[i]["resp"] = resp
             ep.probes[i]["data"] = data & 0xFFFF_FFFF
             if i == 0:
-                # Path control: a JTAG read of an interface control register,
-                # outside the token block and behind the same AXI-Lite to APB
-                # bridge, right after the first probe.
-                ep.ctl = {"issued": self._k}
-                ep.ctl["lat"] = await self._timed_read(IF_STATUS_ADDR)
-                resp, data = self._last
-                ep.ctl["resp"] = resp
-                ep.ctl["data"] = data & 0xFFFF_FFFF
+                # Right after the first probe: a JTAG read of an interface control
+                # register, outside the token block and without a sense gate, then
+                # a JTAG read of a token-block register.
+                for key, addr in (("ctl", IF_STATUS_ADDR), ("tok", TOKEN_MATCH_ADDR)):
+                    rd = {"issued": self._k, "lat": await self._timed_read(addr)}
+                    resp, data = self._last
+                    rd["resp"] = resp
+                    rd["data"] = data & 0xFFFF_FFFF
+                    setattr(ep, key, rd)
 
     async def _run_epoch(self, ep: _Epoch, t_cal: int) -> None:
         dut = cocotb.top
@@ -421,8 +449,8 @@ class sep_boot_release_terms_test(sep_base_test):
         cap = release_k + self.cutoff
         for i in range(len(probe_k) - 1, -1, -1):
             probe_k[i] = min(probe_k[i], cap)
-            # The path control read runs between probe 0 and probe 1.
-            cap -= self.lat * (2 if i == 1 else 1)
+            # The interface control and token-block reads run between probe 0 and probe 1.
+            cap -= self.lat * (3 if i == 1 else 1)
         assert probe_k[0] > release_k, "test error: probe caps reach the release clock"
         ep.probes = [{"word": idx, "target": k} for idx, k in zip(ep.words, probe_k)]
         events = [Event() for _ in ep.words]
@@ -623,40 +651,66 @@ class sep_boot_release_terms_test(sep_base_test):
     def _grade_presense(self, ep: _Epoch) -> None:
         rec = ep.rec
         hs = [i for i, r in enumerate(rec) if r["r_hs"]]
-        assert len(hs) == len(ep.probes) + 1, (
-            f"CHK-PRESENSE FAIL: epoch={ep.kind} saw {len(hs)} R handshakes on the JTAG port for "
-            f"{len(ep.probes)} probes and the path control read"
+        assert len(hs) == len(ep.probes) + 2, (
+            f"CHK-PRESENSE-LC-DENY FAIL: epoch={ep.kind} saw {len(hs)} R handshakes on the JTAG "
+            f"port for {len(ep.probes)} probes, the interface control read and the token-block read"
         )
-        # R handshake order: probe 0, the path control read, probes 1 to N-1.
+        # R handshake order: probe 0, the interface control read, the token-block
+        # read, probes 1 to N-1.
         ctl_cyc = hs.pop(1)
+        tok_cyc = hs.pop(1)
         c = ep.ctl
         c_ok = (
-            c["resp"] == RESP_OKAY
-            and rec[ctl_cyc]["rresp"] == RESP_OKAY
+            c["resp"] == RESP_SLVERR
+            and c["data"] == EFUSE_ERR_SLV_RDATA
+            and rec[ctl_cyc]["rresp"] == RESP_SLVERR
             and rec[ctl_cyc]["done"] == 0
             and rec[ctl_cyc]["sep"] == 0
         )
         assert c_ok, (
-            f"CTRL-PRESENSE-PATH FAIL: epoch={ep.kind} path control EFUSE_INTERFACE_CTRL_STATUS "
-            f"@0x{IF_STATUS_ADDR:08x} resp={_RESP_NAME.get(c['resp'], c['resp'])} at "
-            f"sample {ctl_cyc} sense_done={rec[ctl_cyc]['done']} sep_reset_n={rec[ctl_cyc]['sep']}; "
-            "expected OKAY inside the pre-sense window"
+            f"CHK-PRESENSE-LC-DENY FAIL: epoch={ep.kind} JTAG EFUSE_INTERFACE_CTRL_STATUS "
+            f"@0x{IF_STATUS_ADDR:08x} resp={_RESP_NAME.get(c['resp'], c['resp'])} "
+            f"data=0x{c['data']:08x} at sample {ctl_cyc} sense_done={rec[ctl_cyc]['done']} "
+            f"sep_reset_n={rec[ctl_cyc]['sep']}; expected SLVERR with 0x{EFUSE_ERR_SLV_RDATA:08x} "
+            "from the lifecycle filter inside the pre-sense window"
         )
         self.logger.info(
-            "CTRL-PRESENSE-PATH: epoch=%s JTAG EFUSE_INTERFACE_CTRL_STATUS @0x%08x resp=OKAY data=0x%08x "
-            "issued=%d resp_cyc=%d done_at_resp=0 sep_reset_n_at_resp=0",
+            "CHK-PRESENSE-LC-DENY PASS: epoch=%s target=EFUSE_INTERFACE_CTRL_STATUS @0x%08x "
+            "resp=SLVERR data=0x%08x issued=%d resp_cyc=%d done_at_resp=0 sep_reset_n_at_resp=0",
             ep.kind,
             IF_STATUS_ADDR,
             c["data"],
             c["issued"],
             ctl_cyc,
         )
+        t = ep.tok
+        t_ok = (
+            t["resp"] == RESP_OKAY
+            and rec[tok_cyc]["rresp"] == RESP_OKAY
+            and rec[tok_cyc]["done"] == 0
+            and rec[tok_cyc]["sep"] == 0
+        )
+        assert t_ok, (
+            f"CTRL-PRESENSE-TOKEN-PATH FAIL: epoch={ep.kind} JTAG RMA_SIP_TOKEN_MATCH "
+            f"@0x{TOKEN_MATCH_ADDR:08x} resp={_RESP_NAME.get(t['resp'], t['resp'])} at sample "
+            f"{tok_cyc} sense_done={rec[tok_cyc]['done']} sep_reset_n={rec[tok_cyc]['sep']}; "
+            "expected OKAY inside the pre-sense window"
+        )
+        self.logger.info(
+            "CTRL-PRESENSE-TOKEN-PATH: epoch=%s JTAG RMA_SIP_TOKEN_MATCH @0x%08x resp=OKAY "
+            "data=0x%08x issued=%d resp_cyc=%d done_at_resp=0 sep_reset_n_at_resp=0",
+            ep.kind,
+            TOKEN_MATCH_ADDR,
+            t["data"],
+            t["issued"],
+            tok_cyc,
+        )
         self._obs_sense_pre(ep, ctl_cyc)
         hits = 0
         for i, (p, cyc) in enumerate(zip(ep.probes, hs)):
             assert rec[cyc]["rresp"] == p["resp"], (
-                f"CHK-PRESENSE FAIL: epoch={ep.kind} probe{i} handshake rresp={rec[cyc]['rresp']} "
-                f"but the master returned resp={p['resp']}"
+                f"CHK-PRESENSE-LC-DENY FAIL: epoch={ep.kind} probe{i} handshake "
+                f"rresp={rec[cyc]['rresp']} but the master returned resp={p['resp']}"
             )
             p["cyc"] = cyc
             # Placement precondition: each probe answers before the sep_reset_n
@@ -687,21 +741,31 @@ class sep_boot_release_terms_test(sep_base_test):
                     rec[cyc]["done"],
                 )
                 continue
-            assert p["resp"] == RESP_SLVERR, (
-                f"CHK-PRESENSE FAIL: epoch={ep.kind} probe{i} word={p['word']} cyc={cyc} "
+            assert p["resp"] == RESP_SLVERR and p["data"] == EFUSE_ERR_SLV_RDATA, (
+                f"CHK-PRESENSE-LC-DENY FAIL: epoch={ep.kind} probe{i} word={p['word']} cyc={cyc} "
                 f"resp={_RESP_NAME.get(p['resp'], p['resp'])} data=0x{p['data']:08x} with "
-                "sep_fuse_sense_done_o=0, expected SLVERR"
+                f"sep_fuse_sense_done_o=0, expected SLVERR with 0x{EFUSE_ERR_SLV_RDATA:08x}"
             )
             hits += 1
             self.logger.info(
-                "CHK-PRESENSE PASS: epoch=%s hit=%d cyc=%d word=%d resp=SLVERR done_at_resp=0",
+                "CHK-PRESENSE-LC-DENY PASS: epoch=%s hit=%d cyc=%d word=%d resp=SLVERR data=0x%08x "
+                "done_at_resp=0",
                 ep.kind,
                 i,
                 cyc,
                 p["word"],
+                p["data"],
             )
         assert hits >= 1, (
-            f"CHK-PRESENSE FAIL: epoch={ep.kind} no probe answered inside the pre-sense window"
+            f"CHK-PRESENSE-LC-DENY FAIL: epoch={ep.kind} no probe answered inside the pre-sense "
+            "window"
+        )
+        self.logger.info(
+            "OBS-PRESENSE-SENSE-GATE epoch=%s probes_in_window=%d: before sensing the MAP-window "
+            "sense gate is behind the lifecycle filter for JTAG, and the core load path issues "
+            "nothing before the release, so no initiator reaches the sense gate (graded=0)",
+            ep.kind,
+            hits,
         )
 
     @staticmethod
@@ -713,13 +777,14 @@ class sep_boot_release_terms_test(sep_base_test):
         """INFO-SENSE-STATUS-PRE: the pre-sense value of SEP_FUSE_SENSE_STATUS is not read.
 
         The register block is reset by ``sep_reset_n``, and no specification
-        line states that it answers a read while sensing runs, so the leaf
-        issues no read of it before the release. The line logs the port and
-        reset levels at the path control read; it grades nothing.
+        line states that it answers a read while ``sep_reset_n`` holds the
+        block in reset during sensing, so the leaf issues no read of it before
+        the release. The line logs the port and reset levels at the interface
+        control read; it grades nothing.
         """
         self.logger.info(
             "INFO-SENSE-STATUS-PRE: epoch=%s no SEP_FUSE_SENSE_STATUS read while sensing runs; "
-            "at the path control read (sample %d) sense_done=%s sep_reset_n=%s (not scored)",
+            "at the interface control read (sample %d) sense_done=%s sep_reset_n=%s (not scored)",
             ep.kind,
             cyc,
             ep.rec[cyc]["done"],
@@ -731,9 +796,12 @@ class sep_boot_release_terms_test(sep_base_test):
 
         The reads start after ``sep_fuse_sense_done_o`` held 1 on ``_REL_BOUND``
         consecutive ``clk_i`` edges; the port must read 1 before and after
-        every read, and every read must complete. No TT text states the
-        response code or the field value after sensing, so both are logged in
-        ``OBS-SENSE-STATUS-DONE``.
+        every read, and every read must complete. CHK-SENSE-STATUS-DONE: the
+        ``sep_fuse_sense_done`` field reads 1 on every read (field name and
+        description at hw/sys/sep/regs/blocks/sep_cpu_ctrl/sep_cpu_ctrl.rdl:257-261).
+        The response code and the reserved bits have no stated value and are
+        logged on the PASS line. The code is not graded by itself, but a
+        refusing response that returns field 0 fails CHK-SENSE-STATUS-DONE.
         """
         dut = cocotb.top
         for c in range(_REL_BOUND):
@@ -766,6 +834,12 @@ class sep_boot_release_terms_test(sep_base_test):
             )
             words.append(word)
             resps.append(_RESP_NAME.get(seq.resp_code, str(seq.resp_code)))
+            done_field = word & SEP_FIELD
+            assert done_field == SEP_FIELD, (
+                f"CHK-SENSE-STATUS-DONE FAIL: at {tag} poll {i} sep_fuse_sense_done "
+                f"field=0x{done_field:x} want 0x{SEP_FIELD:x} "
+                f"(SEP_FUSE_SENSE_STATUS=0x{word:016x})"
+            )
         self.logger.info(
             "CHK-SENSE-STATUS PASS: %s phase=post_sense polls=%d completed=%d port=1 settle=%d",
             tag,
@@ -774,12 +848,13 @@ class sep_boot_release_terms_test(sep_base_test):
             _REL_BOUND,
         )
         self.logger.info(
-            "OBS-SENSE-STATUS-DONE: %s resp=%s field_mask=0x%x field=%s word=%s (not scored)",
+            "CHK-SENSE-STATUS-DONE PASS: at %s sep_fuse_sense_done field=%s want=0x%x "
+            "SEP_FUSE_SENSE_STATUS=%s resp=%s",
             tag,
-            ",".join(resps),
-            SEP_FIELD,
             ",".join(f"0x{v:x}" for v in sorted({w & SEP_FIELD for w in words})),
+            SEP_FIELD,
             ",".join(f"0x{v:016x}" for v in sorted(set(words))),
+            ",".join(resps),
         )
 
     def _ensure_nonzero_word(self, rng: SepSeededRng, image) -> None:
@@ -877,11 +952,12 @@ class sep_boot_release_terms_test(sep_base_test):
             )
             values.append(seq.rdata & SMC_FIELD)
         self.logger.info(
-            "CHK-SMC-FOLLOW PASS: leaf=%s polls=%d smc_status=%d control_other_leaf=%d "
-            "field_mask=0x%x",
+            "CHK-SMC-FOLLOW PASS: leaf=%s polls=%d smc_status=%d read_fields=%s "
+            "control_other_leaf=%d field_mask=0x%x",
             "hold" if hold else "normal",
             len(values),
             expect,
+            [f"0x{v:x}" for v in sorted(set(values))],
             1 - expect,
             SMC_FIELD,
         )

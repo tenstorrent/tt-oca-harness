@@ -18,7 +18,7 @@ from cocotb.triggers import ClockCycles, RisingEdge
 from cocotb.utils import get_sim_time
 from env.smc_sys_axi_agent import SmcSysAxiItem, SmcSysAxiOp
 
-from .smc_addr_map import smc_addr
+from .smc_addr_map import LOCAL_BASE_RESET, generated_window, smc_addr
 from .smc_csr_seq_utils import SmcCsrSeq
 from .smc_efuse_vip_utils import EFUSE_BANK_INIT_TIME_RESET
 
@@ -26,9 +26,13 @@ EXT_BASE = smc_addr("SMC_TOP_SMC_EXTERNAL_BASE_ADDR")
 SUPP_BASE = smc_addr("SMC_TOP_SMC_EXTERNAL_SUPPLEMENTARY_BASE_ADDR")
 STRAPS_LO = smc_addr("SMC_TOP_SMC_EXTERNAL_MANDATORY_STRAPS_STRAPS_LO_BASE_ADDR")
 MANDATORY_BEYOND_SHIM_OFFSET = STRAPS_LO - EXT_BASE
-# Window-top stimulus addresses (4 MiB window, extent not pinned).
-WINDOW_LAST_WORD = EXT_BASE + 0x3F_FFF8
-WINDOW_PAST = EXT_BASE + 0x40_0000
+# Window-top stimulus addresses: the last 64-bit word of the window the generated map gives
+# smc_external, and the first word past it.
+WINDOW_PAST = LOCAL_BASE_RESET + generated_window("smc_external")[1] + 1
+WINDOW_LAST_WORD = WINDOW_PAST - 8
+assert WINDOW_PAST - EXT_BASE > smc_addr("SMC_TOP_SMC_EXTERNAL_SIZE"), (
+    "external window ends inside its registers"
+)
 
 AXI_RESP_OKAY = 0
 AXI_RESP_DECERR = 3

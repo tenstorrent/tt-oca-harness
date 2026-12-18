@@ -2,11 +2,14 @@
 // SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
 //
 // Formal top for sep_syscsr_filter.sby: one per-filter lock demux with its
-// filter_ctrl_reg and its SLVERR error slave, with the parameters and connections of
-// gen_outbound_filter_reg in hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv
-// (MaxTrans 1). gen_inbound_filter_reg is the same text with inbound_* names, and genvar f only
-// indexes the arrays, so one instance stands for all 32 outbound and 16 inbound filters. The
-// per-filter demux slave request is a free input; in sep_system_csr it comes from the outbound
+// filter_ctrl_reg and its SLVERR error slave, with the demux parameters (MaxTrans 1) and the
+// demux, filter_ctrl_reg and error-slave connections of gen_outbound_filter_reg in
+// hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv. gen_inbound_filter_reg is the
+// same text with inbound_* names, and genvar f only indexes the arrays, so one instance stands
+// for all 32 outbound and 16 inbound filters. The per-entry cc_stream_throttle in front of the
+// demux in sep_system_csr is not modelled: slv_req_i drives the demux directly, so an AW can
+// reach the demux while an earlier write of the entry waits for its B. The demux slave request
+// is a free input; in sep_system_csr it comes through that throttle from the outbound
 // (MaxTrans 16) or inbound (MaxTrans 1) filter demux, which a free input over-approximates.
 // hwif_in (the filter status) is a free input, as the filter's status port is. Only assumption:
 // rst_ni low in the first cycle.

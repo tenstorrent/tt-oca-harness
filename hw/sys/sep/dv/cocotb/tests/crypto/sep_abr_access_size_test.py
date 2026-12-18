@@ -200,7 +200,7 @@ from typing import Any
 
 import cocotb
 import pyuvm
-from cocotb.triggers import ClockCycles, RisingEdge
+from cocotb.triggers import ClockCycles, ReadOnly, RisingEdge
 from env.sep_axi_agent import SepAxiOp
 from env.sep_decode_resp import Expected, expected_unbacked, sep_map_row
 from env.sep_fabric_common import SEP_SOURCE_ID, lsu_attrs
@@ -299,7 +299,7 @@ PARTIAL_RUNS: tuple[tuple[int, int, int], ...] = (
 PIPE_DEPTH = 3
 # The sideband leg drives the SMN inbound master: its AW/W attributes are
 # whatever the system sends, while the CPU LSU issues only the AxCACHE and
-# AxREGION values cpu.adoc:120-124 lists.
+# AxREGION values cpu.adoc:122-126 lists.
 EXT = "m_axi"
 # AxCACHE bits the sideband leg draws. Bit 1 (modifiable) stays set: AMBA AXI
 # IHI 0022 Issue E A4.4 reserves every encoding with bit 1 clear and bit 3 or 2
@@ -593,6 +593,19 @@ class SepAbrAccessSizeCfg:
         )
 
 
+async def _capture_axsize(channel: str) -> int:
+    """AxSIZE on the ``s_axi`` DUT port at the next AR or AW handshake (``"ar"`` or ``"aw"``)."""
+    dut = cocotb.top
+    size = getattr(dut, f"{BUS}_{channel}size")
+    valid = getattr(dut, f"{BUS}_{channel}valid")
+    ready = getattr(dut, f"{BUS}_{channel}ready")
+    while True:
+        await RisingEdge(dut.clk_i)
+        await ReadOnly()
+        if valid.value == 1 and ready.value == 1:
+            return int(size.value)
+
+
 @pyuvm.test()
 class sep_abr_access_size_test(sep_base_test):
     """ABR 64-bit, narrow and partial-strobe accesses follow [[abr-access-size]]."""
@@ -740,16 +753,38 @@ class sep_abr_access_size_test(sep_base_test):
     async def _rd(
         self, addr: int, nbytes: int = 4, size: int = 2, *, expect: int = RESP_OKAY
     ) -> AbrAccess:
+        ax = cocotb.start_soon(_capture_axsize("ar")) if size == 3 else None
         acc = await self._one(AbrAccess(BUS, "rd", addr, nbytes, size), expect)
+        self._check_axsize(ax, "ar", size, acc)
         self.logger.info("INFO-ABR-SIZE %s", acc.describe())
         return acc
 
     async def _wr(
         self, addr: int, data: int, nbytes: int = 4, size: int = 2, *, expect: int = RESP_OKAY
     ) -> AbrAccess:
+        ax = cocotb.start_soon(_capture_axsize("aw")) if size == 3 else None
         acc = await self._one(AbrAccess(BUS, "wr", addr, nbytes, size, wdata=data), expect)
+        self._check_axsize(ax, "aw", size, acc)
         self.logger.info("INFO-ABR-SIZE %s strb=0x%02x", acc.describe(), _strobe(addr, nbytes))
         return acc
+
+    def _check_axsize(self, task, channel: str, size: int, acc: AbrAccess) -> None:
+        """CTRL-ABR-SIZE-AX: the AxSIZE the DUT port carried equals the issued ``size``."""
+        if task is None:
+            return
+        seen = take_handshake(task)
+        self.logger.info(
+            "CTRL-ABR-SIZE-AX seen: %s %s issued_size=%d port_size=%s",
+            channel,
+            acc.describe(),
+            size,
+            seen,
+        )
+        if seen != size:
+            raise AssertionError(
+                f"CTRL-MISSING ABR-SIZE-AX: {channel} {acc.describe()} issued AxSIZE={size}, "
+                f"s_axi_{channel}size at the handshake was {seen}"
+            )
 
     async def _rd_beat(
         self, addr: int, nbytes: int, size: int, *, expect: int = RESP_OKAY
@@ -1468,9 +1503,9 @@ class sep_abr_access_size_test(sep_base_test):
     async def _sideband_legs(self, cfg: SepAbrAccessSizeCfg) -> None:
         # --- CHK-ABR-SIDEBAND-WR ----------------------------------------------
         # The inbound filter matches only NS and the source ID
-        # (hw/sys/sep/doc/fabric.adoc:250-252), the filters ignore AxUSER[11:4]
+        # (hw/sys/sep/doc/fabric.adoc:254-256), the filters ignore AxUSER[11:4]
         # and WUSER carries no defined attribute
-        # (doc/integrator/src/smu-composition.adoc:205-208).
+        # (doc/integrator/src/smu-composition.adoc:207-210).
         # adams_bridge.adoc:67 (a 32-bit access writes one register) and
         # :90-91 (no permission check) state no attribute condition; the
         # counter is sw = rw over 32 bits (abr_reg.rdl intr_count_t, lines
@@ -1673,10 +1708,10 @@ class sep_abr_access_size_test(sep_base_test):
         """One access through the SEP sequencer of ``acc.bus``; ``burst`` None keeps INCR.
 
         On s_axi it carries the LSU attributes cpu.adoc states for a side-effect
-        region (``lsu_attrs``): AxPROT 0b001 (cpu.adoc:83-92), AxCACHE 0b0000 and
-        AxREGION = address[31:28] (:120-123), and SepSourceId in AxUSER (:48-49).
+        region (``lsu_attrs``): AxPROT 0b001 (cpu.adoc:85-94), AxCACHE 0b0000 and
+        AxREGION = address[31:28] (:122-125), and SepSourceId in AxUSER (:48-49).
         WUSER carries SepSourceId as bench shaping: it has no defined attribute
-        (doc/integrator/src/smu-composition.adoc:206-208). On m_axi it carries
+        (doc/integrator/src/smu-composition.adoc:208-210). On m_axi it carries
         the AxUSER, AxPROT, AxLOCK, AxCACHE, AxQOS, AxREGION and WUSER of ``sb``;
         an absent key keeps the VIP default, and the caller grades the access.
         ``tap=False`` skips CTRL-ABR-AHB-TAP, for an access whose landing no
@@ -1761,7 +1796,7 @@ class sep_abr_access_size_test(sep_base_test):
         # crypto.adoc:173-179 and adams_bridge.adoc:105-110: the demux answers
         # an access whose AxLEN is non-zero with DECERR on every beat, and no
         # beat reaches an accelerator. fabric.adoc:38-39 lets only the System
-        # Interface (m_axi) issue bursts; :261-262 make the entry admit them.
+        # Interface (m_axi) issue bursts; :265-266 make the entry admit them.
         regs = {r.addr: r for r in (GLOBAL_INTR_EN, ERROR_INTR_EN)}
         beats = _wrap_beats(cfg.wrap_start)
         rid, wid = cfg.wrap_ids
