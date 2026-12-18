@@ -1094,7 +1094,7 @@ Toggle cpu_tcm_axi_req.aw.id [5] "logic cpu_tcm_axi_req.aw.id[5:0]"
 // ---- SEP-WDT-TL-ECHO: WDT TL-UL response echo of a2t literals ----
 CHECKSUM: "965159419 3192810177"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_wdt_wrap
-ANNOTATION: "SEP-WDT-TL-ECHO: hw/common/axi/axi_lite_to_tlul.sv:126-127 drive a_source '0 and a_size 2; tlul_adapter_reg.sv:118-123,176-177 hold them in reqid_q/reqsz_q (reset 0) and echo them as d_source/d_size; d_opcode = rspop_q is AccessAck or AccessAckData (:120,125,174; tlul_pkg.sv:24-25), so d_opcode[2:1] = 0; rsp_intg (tlul_rsp_intg_gen.sv:39-43) bit 3 = ~(d_size[0] ^ d_opcode[2]) and bit 6 = d_opcode[1] (vendor/lowRISC/opentitan/upstream/hw/ip/prim/rtl/prim_secded_inv_64_57_enc.sv:17,20-21); path aon_timer_reg_top.sv:94-103, sep_wdt_wrap.sv:190-191,206-207. Stays graded: d_size[1], rsp_intg[0,1,2,4,5] (d_error, d_opcode[0]), d_data, d_error, d_valid."
+ANNOTATION: "SEP-WDT-TL-ECHO: hw/common/axi/axi_lite_to_tlul.sv:126-127 drive a_source '0 and a_size 2; tlul_adapter_reg.sv:118-123,176-177 hold them in reqid_q/reqsz_q (reset 0) and echo them as d_source/d_size; d_opcode = rspop_q is AccessAck or AccessAckData (:120,125,174; tlul_pkg.sv:24-25), so d_opcode[2:1] = 0; rsp_intg (tlul_rsp_intg_gen.sv:39-43) bit 3 = ~(d_size[0] ^ d_opcode[2]) and bit 6 = d_opcode[1] (vendor/lowRISC/opentitan/upstream/hw/ip/prim/rtl/prim_secded_inv_64_57_enc.sv:17,20-21); path aon_timer_reg_top.sv:94-103, sep_wdt_wrap.sv:190-191,207-208. Stays graded: d_size[1], rsp_intg[0,1,2,4,5] (d_error, d_opcode[0]), d_data, d_error, d_valid."
 Toggle tl_d_o.d_user.rsp_intg [3] "logic tl_d_o.d_user.rsp_intg[6:0]"
 Toggle tl_d_o.d_user.rsp_intg [6] "logic tl_d_o.d_user.rsp_intg[6:0]"
 Toggle tl_d_o.d_source [7:0] "logic tl_d_o.d_source[7:0]"
@@ -1102,7 +1102,7 @@ Toggle tl_d_o.d_size [0] "logic tl_d_o.d_size[1:0]"
 
 CHECKSUM: "2565666193 502296590"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_wdt_wrap.u_wdt_axi_lite_to_tlul
-ANNOTATION: "SEP-WDT-TL-ECHO: hw/common/axi/axi_lite_to_tlul.sv:126-127 drive a_source '0 and a_size 2; tlul_adapter_reg.sv:118-123,176-177 hold them in reqid_q/reqsz_q (reset 0) and echo them as d_source/d_size; d_opcode = rspop_q is AccessAck or AccessAckData (:120,125,174; tlul_pkg.sv:24-25), so d_opcode[2:1] = 0; rsp_intg (tlul_rsp_intg_gen.sv:39-43) bit 3 = ~(d_size[0] ^ d_opcode[2]) and bit 6 = d_opcode[1] (vendor/lowRISC/opentitan/upstream/hw/ip/prim/rtl/prim_secded_inv_64_57_enc.sv:17,20-21); path aon_timer_reg_top.sv:94-103, sep_wdt_wrap.sv:190-191,206-207. Stays graded: d_size[1], rsp_intg[0,1,2,4,5] (d_error, d_opcode[0]), d_data, d_error, d_valid."
+ANNOTATION: "SEP-WDT-TL-ECHO: hw/common/axi/axi_lite_to_tlul.sv:126-127 drive a_source '0 and a_size 2; tlul_adapter_reg.sv:118-123,176-177 hold them in reqid_q/reqsz_q (reset 0) and echo them as d_source/d_size; d_opcode = rspop_q is AccessAck or AccessAckData (:120,125,174; tlul_pkg.sv:24-25), so d_opcode[2:1] = 0; rsp_intg (tlul_rsp_intg_gen.sv:39-43) bit 3 = ~(d_size[0] ^ d_opcode[2]) and bit 6 = d_opcode[1] (vendor/lowRISC/opentitan/upstream/hw/ip/prim/rtl/prim_secded_inv_64_57_enc.sv:17,20-21); path aon_timer_reg_top.sv:94-103, sep_wdt_wrap.sv:190-191,207-208. Stays graded: d_size[1], rsp_intg[0,1,2,4,5] (d_error, d_opcode[0]), d_data, d_error, d_valid."
 Toggle tl_i.d_user.rsp_intg [3] "logic tl_i.d_user.rsp_intg[6:0]"
 Toggle tl_i.d_user.rsp_intg [6] "logic tl_i.d_user.rsp_intg[6:0]"
 Toggle tl_i.d_source [7:0] "logic tl_i.d_source[7:0]"
