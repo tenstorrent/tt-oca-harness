@@ -1070,6 +1070,54 @@ tests = [
     "sep_rom_selfcheck_compare_forced_test",
     "sep_rom_stack_top_pass_test",
     "sep_rom_stack_top_mismatch_test",
+    # A crypto engine fault halts with secrets locked and SRAM cleared; it never
+    # fails the slot over to the backup.
+    "sep_otbn_cmd_drop_halt_test",
+    "sep_aes_hw_fault_test_reset",
+    "sep_aes_hw_fault_test_ctrl",
+    "sep_kdf_hw_fault_test",
+    "sep_rom_hmac_manifest_fault_test",
+    "sep_dma_abort_stuck_test",
+    # ML-DSA-87 boot through Adams Bridge: acceptance, refusals, driver faults and
+    # malformed signatures that must refuse the slot rather than halt.
+    "sep_mldsa87_boot_test",
+    "sep_mldsa87_invalid_signature_test",
+    "sep_mldsa87_untrusted_key_test",
+    "sep_mldsa87_abr_cmd_drop_test",
+    "sep_mldsa87_abr_identity_test",
+    "sep_mldsa87_smc_sram_boot_test",
+    "sep_mldsa87_malformed_sig_test_hint",
+    "sep_mldsa87_malformed_sig_test_hint_order",
+    "sep_mldsa87_malformed_sig_test_hint_padding",
+    "sep_mldsa87_malformed_sig_test_z",
+    "sep_mldsa87_malformed_sig_test_challenge_zero",
+    "sep_mldsa87_malformed_sig_test_challenge_ones",
+    # Hybrid manifests need both signatures and both keys.
+    "sep_hybrid_boot_test",
+    "sep_hybrid_classical_invalid_test",
+    "sep_hybrid_pqc_invalid_test",
+    "sep_hybrid_classical_key_untrusted_test",
+    "sep_hybrid_pqc_key_untrusted_test",
+    # REQUIRED_ALGS: the signature classes the device demands under secure boot.
+    "sep_required_algs_rsvd_halt_test",
+    "sep_required_algs_locked_halt_test",
+    "sep_required_algs_pqc_classical_refused_test",
+    "sep_required_algs_both_test_pqc",
+    "sep_required_algs_both_test_hybrid",
+    "sep_required_algs_pqc_non_secure_test_unsigned",
+    "sep_required_algs_pqc_non_secure_test_classical",
+    # Key anchors: OTP banks, revocation per family, and read-locked fuse fields.
+    "sep_mldsa87_revoked_test",
+    "sep_mldsa87_classical_revoked_boots_test",
+    "sep_mldsa87_otp_slot_test_18",
+    "sep_mldsa87_otp_slot_test_25",
+    "sep_classical_otp_slot24_test",
+    "sep_mldsa87_bank_locked_test",
+    "sep_pubk_revoke_locked_test",
+    # Staging isolation and the PROD debug posture during verification.
+    "sep_inbound_sram_write_blocked_test",
+    "sep_prod_lc_sep_debug_unset_test",
+    "sep_prod_lc_sep_debug_demoted_test",
 ]
 
 [[groups]]
