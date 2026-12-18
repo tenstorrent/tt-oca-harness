@@ -56,7 +56,8 @@ read started together with the TRNG reset write, with one word in the pool.
 stays responsive (``reset_controller.adoc``), so the read completes; a DATA read pops
 the word or, on an empty pool, returns SLVERR (``entropy_pool.adoc``), so the response
 is SLVERR or OKAY with the sent pair. Control: one word in the pool, the read address
-handshake at or before the reset rise and the response not before it.
+handshake at or before the reset rise and the R handshake of the read on the DUT
+``s_axi`` port not before it.
 ``INFO-XRST-POOL-DATA-INFLIGHT`` logs which of the two outcomes occurs, the data and the
 clocks from the read address handshake to the reset rise and from the rise to the
 response (no text states which outcome wins the race).
@@ -77,12 +78,18 @@ Checkers:
                    pool packer holds a half-packed word (one beat of a pair) when
                    the reset asserts.
   CHK-XRST-CLIENT  before the reset each word a client accepts and each OTBN RND
-                   word is a sent word; the AES and KMAC results equal the goldens.
+                   word is a sent word, and the acknowledge and word of the
+                   client lane read no X/Z; the AES and KMAC results equal the
+                   goldens.
   CHK-XRST-CLIENT-CLEAR  per client: the request pending in the clear stays 1 with no
                    acknowledge while the driver offers stream-1 words (tvalid = 1),
                    and both vectors read no X/Z there; after the release it is
                    acknowledged with words sent after the clear; no client accepts
-                   a word offered before the set-up clear; the
+                   a word offered before the set-up clear; the client lane reads
+                   no X/Z request or acknowledge before the rise and no X/Z
+                   acknowledge or word after the release, and no lane reads an
+                   X/Z acknowledge or word from the start of the stale-word
+                   set-up on; the
                    results equal the goldens. Controls: the same client was
                    acknowledged in the pre-reset leg, the held beat shows on at
                    least one clock of the clear, and at least one stale word is
@@ -370,9 +377,10 @@ class Row:
     ev: int | None  # ext_trng_tvalid_o[2:0]
     er: int | None  # ext_trng_tready_o[2:0]
     ed: int | None  # ext_trng_tdata_o[95:0]
-    creq: int | None  # crypto_edn_req_o[3:0]
-    cack: int | None  # crypto_edn_ack_o[3:0]
-    cbus: int | None  # crypto_edn_bus_o[127:0]
+    # Per client lane (index = CLIENT_BIT), so an X/Z on one lane hides no other.
+    creq: tuple[int | None, ...]  # crypto_edn_req_o[3:0]
+    cack: tuple[int | None, ...]  # crypto_edn_ack_o[3:0]
+    cbus: tuple[int | None, ...]  # crypto_edn_bus_o[127:0]
 
 
 class _Trace:
@@ -432,6 +440,10 @@ class _Trace:
             )
             self.pool_quiet = 0 if pool_event else self.pool_quiet + 1
             if self.recording:
+                req = _bitstr(d.crypto_edn_req_o)
+                ack = _bitstr(d.crypto_edn_ack_o)
+                bus = _bitstr(d.crypto_edn_bus_o)
+                lanes = range(len(CLIENTS))
                 self.rows.append(
                     Row(
                         self.clk,
@@ -439,9 +451,9 @@ class _Trace:
                         ev,
                         er,
                         _known(d.ext_trng_tdata_o),
-                        _known(d.crypto_edn_req_o),
-                        _known(d.crypto_edn_ack_o),
-                        _known(d.crypto_edn_bus_o),
+                        tuple(_lane(req, c, 1) for c in lanes),
+                        tuple(_lane(ack, c, 1) for c in lanes),
+                        tuple(_lane(bus, c, 32) for c in lanes),
                     )
                 )
 
@@ -450,9 +462,13 @@ def xfers(rows: list[Row], i: int) -> list[Row]:
     return [r for r in rows if _bit(r.ev, i) == 1 and _bit(r.er, i) == 1]
 
 
-def acked(rows: list[Row], client: int) -> list[int | None]:
-    """Words that client ``client`` accepts (its acknowledge with its word probe)."""
-    return [_word(r.cbus, client) for r in rows if _bit(r.cack, client) == 1]
+def acked(rows: list[Row], client: int) -> tuple[list[int | None], int]:
+    """Words that client ``client`` accepts (its acknowledge with its word probe), and
+    the number of clocks with an X/Z acknowledge, or an X/Z word at an acknowledge, on
+    its lane."""
+    words = [r.cbus[client] for r in rows if r.cack[client] == 1]
+    xz = sum(1 for r in rows if r.cack[client] is None) + words.count(None)
+    return words, xz
 
 
 class _ClearHoldMon:
@@ -820,7 +836,7 @@ class sep_trng_ext_sink_reset_rand_test(sep_base_test):
                 reason = f"timeout:{client}:{exc}"
             rows = self.trace.end()
             await self._stop_feeders()
-            words = acked(rows, bit)
+            words, xz = acked(rows, bit)
             checked = list(words) + list(res.get("rnd_words", []))
             members = sum(1 for w in checked if w in self.sent_s)
             self.ack_before[client] = len(words)
@@ -828,13 +844,18 @@ class sep_trng_ext_sink_reset_rand_test(sep_base_test):
                 "client": client,
                 "words_in_sent_set": f"{members}/{len(checked)}",
                 "acks": len(words),
+                "xz": xz,
                 "result==golden": _golden_field(client, res),
             }
             if reason:
                 fields["reason"] = reason
             self.chk.ok(
                 "XRST-CLIENT",
-                not reason and len(words) >= 1 and members == len(checked) and res["golden_ok"],
+                not reason
+                and len(words) >= 1
+                and xz == 0
+                and members == len(checked)
+                and res["golden_ok"],
                 **fields,
             )
         close_graded_window(self.logger)
@@ -1052,7 +1073,8 @@ class sep_trng_ext_sink_reset_rand_test(sep_base_test):
         ar: dict[str, int] = {}
 
         async def watch_ar() -> None:
-            while True:
+            """Clock of the pool AR handshake, then of the R handshake of its ID."""
+            while "clk" not in ar:
                 await RisingEdge(dut.clk_i)
                 await ReadOnly()
                 if (
@@ -1061,7 +1083,17 @@ class sep_trng_ext_sink_reset_rand_test(sep_base_test):
                     and self.rd(dut.s_axi_araddr, allow_unknown=True) == POOL_POP
                 ):
                     ar["clk"] = self.trace.clk
+                    ar["id"] = self.rd(dut.s_axi_arid, allow_unknown=True)
+            while True:
+                if (
+                    self.rd(dut.s_axi_rvalid, allow_unknown=True) == 1
+                    and self.rd(dut.s_axi_rready, allow_unknown=True) == 1
+                    and self.rd(dut.s_axi_rid, allow_unknown=True) == ar["id"]
+                ):
+                    ar["r_clk"] = self.trace.clk
                     return
+                await RisingEdge(dut.clk_i)
+                await ReadOnly()
 
         watcher = cocotb.start_soon(watch_ar())
         pop = cocotb.start_soon(self.pool.access(POOL_POP, allow_timeout=True))
@@ -1070,7 +1102,6 @@ class sep_trng_ext_sink_reset_rand_test(sep_base_test):
         await rise
         t_rise = self.trace.clk
         await self._until(lambda: pop.done(), SETTLE_CAP)
-        t_resp = self.trace.clk if pop.done() else None
         await RisingEdge(dut.clk_i)
         await self.swrst.release("trng")
         await self._wait_probe(0, "trng reset fall")
@@ -1078,11 +1109,13 @@ class sep_trng_ext_sink_reset_rand_test(sep_base_test):
         seq = await pop
         _kill(watcher)
         t_ar = ar.get("clk")
+        t_resp = ar.get("r_clk")
         self.chk.ctrl(
             "XRST-POOL-INFLIGHT",
             level == 1 and t_ar is not None and t_ar <= t_rise
-            and (t_resp is None or t_resp >= t_rise),
+            and (t_resp >= t_rise if t_resp is not None else bool(seq.timed_out)),
             level_before=level, ar_to_rise_clk=t_rise - t_ar if t_ar is not None else "na",
+            rise_to_r_clk=t_resp - t_rise if t_resp is not None else "na",
         )  # fmt: skip
         pair = (w << 32) | w
         data = (seq.rdata or 0) & 0xFFFF_FFFF_FFFF_FFFF
@@ -1162,9 +1195,9 @@ class sep_trng_ext_sink_reset_rand_test(sep_base_test):
         )
         if client == "otbn_rnd":
             rows = self.trace.snapshot()
-            urnd_at_begin = _bit(rows[0].creq, 3) if rows else None
-            r3 = next((r.clk for r in rows if _bit(r.creq, 3) == 1), None)
-            r2 = next((r.clk for r in rows if _bit(r.creq, 2) == 1), None)
+            urnd_at_begin = rows[0].creq[3] if rows else None
+            r3 = next((r.clk for r in rows if r.creq[3] == 1), None)
+            r2 = next((r.clk for r in rows if r.creq[2] == 1), None)
             self.chk.ctrl("XRST-URNDFIRST", urnd_at_begin == 0, urnd_at_begin=urnd_at_begin)
             self.chk.ok(
                 "XRST-URNDFIRST",
@@ -1191,12 +1224,15 @@ class sep_trng_ext_sink_reset_rand_test(sep_base_test):
         await self._wait_probe(1, "trng reset rise")
         rows_pre = self.trace.snapshot()
         req_k = max(
-            (k for k, r in enumerate(rows_pre) if _bit(r.creq, bit) == 1 and (
-                k == 0 or _bit(rows_pre[k - 1].creq, bit) != 1)),
+            (k for k, r in enumerate(rows_pre) if r.creq[bit] == 1 and (
+                k == 0 or rows_pre[k - 1].creq[bit] != 1)),
             default=0,
         )  # fmt: skip
-        served = any(_bit(r.cack, bit) == 1 for r in rows_pre[req_k:]) or (
-            _bit(rows_pre[-1].creq, bit) != 1 if rows_pre else True
+        # An X/Z request or acknowledge of this client before the rise hides whether
+        # its request was served: it fails the check.
+        xz_pre = sum(1 for r in rows_pre if r.creq[bit] is None or r.cack[bit] is None)
+        served = any(r.cack[bit] == 1 for r in rows_pre[req_k:]) or (
+            rows_pre[-1].creq[bit] != 1 if rows_pre else True
         )
         # The source's own reset with the sink reset drops a beat still held from
         # before the rise. From then on the Q feeder keeps one post-clear word offered
@@ -1239,12 +1275,22 @@ class sep_trng_ext_sink_reset_rand_test(sep_base_test):
         rise = next((k for k, r in enumerate(setup_rows) if r.ta == 1), len(setup_rows))
         before_rise = setup_rows[:rise]
         stale_in = sum(1 for r in xfers(before_rise, 1) if _word(r.ed, 1) in stale)
-        taken = [w for c in range(len(CLIENTS)) for w in acked(before_rise, c)]
+        taken_acks = [acked(before_rise, c) for c in range(len(CLIENTS))]
+        taken = [w for words, _ in taken_acks for w in words]
         stale_buffered = stale_in - sum(1 for w in taken if w in stale)
         later = setup_rows[rise:] + rows
-        stale_served = sum(
-            1 for c in range(len(CLIENTS)) for w in acked(later, c) if w in before_setup
-        )  # fmt: skip
+        later_acks = [acked(later, c) for c in range(len(CLIENTS))]
+        stale_served = sum(1 for words, _ in later_acks for w in words if w in before_setup)
+        # An X/Z acknowledge or word on any lane hides a taken or a served stale word.
+        stale_xz = sum(xz for _, xz in taken_acks + later_acks)
+        if xz_pre or stale_xz:
+            if t_end is None:
+                _kill(task)
+            self.chk.ok(
+                "XRST-CLIENT-CLEAR", False, client=client, xz_before_rise=xz_pre,
+                stale_xz=stale_xz, attempt=attempt, reason="xz",
+            )  # fmt: skip
+            return False
         if served:
             self.chk.info(
                 "XRST-SERVED", client=client, attempt=attempt, done=int(t_end is not None)
@@ -1270,14 +1316,14 @@ class sep_trng_ext_sink_reset_rand_test(sep_base_test):
         clear = [r for r in rows if r.ta == 1]
         last_clear = max((k for k, r in enumerate(rows) if r.ta == 1), default=len(rows) - 1)
         post = rows[last_clear + 1 :]
-        req_in = int(bool(clear) and all(_bit(r.creq, bit) == 1 for r in clear))
-        ack_in = int(any(_bit(r.cack, bit) == 1 for r in clear))
-        # An X/Z on the request or acknowledge vector in the clear is not "no
-        # acknowledge": every such clock fails the check.
-        xz_in = sum(1 for r in clear if r.cack is None or r.creq is None)
+        req_in = int(bool(clear) and all(r.creq[bit] == 1 for r in clear))
+        ack_in = int(any(r.cack[bit] == 1 for r in clear))
+        # An X/Z on any lane of the request or acknowledge vector in the clear is not
+        # "no acknowledge": every such clock fails the check.
+        xz_in = sum(1 for r in clear if None in r.cack or None in r.creq)
         # Clocks of the clear with the held stream-1 beat offered (tvalid = 1).
         tvalid_in = sum(1 for r in clear if _bit(r.ev, 1) == 1)
-        words = acked(post, bit)
+        words, xz_post = acked(post, bit)
         rnd_words = list(res.get("rnd_words", []))
         fresh = all(w in q and w not in self.sent_s for w in words) and all(
             w in q for w in rnd_words
@@ -1294,6 +1340,7 @@ class sep_trng_ext_sink_reset_rand_test(sep_base_test):
             "ack_in_clear": ack_in,
             "tvalid_in_clear": tvalid_in,
             "xz_in_clear": xz_in,
+            "xz_post": xz_post,
             "stale_buffered": stale_buffered,
             "stale_served": stale_served,
             "ack_after_release": int(len(words) >= 1),
@@ -1314,6 +1361,7 @@ class sep_trng_ext_sink_reset_rand_test(sep_base_test):
             and not ack_in
             and tvalid_in >= 1
             and xz_in == 0
+            and xz_post == 0
             and stale_buffered >= 1
             and stale_served == 0
             and words

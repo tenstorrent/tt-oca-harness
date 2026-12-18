@@ -26,6 +26,8 @@
 // System clk_i/rst_n_i clock and reset the JTAG2AXI bridges, which TRST and Test-Logic-Reset
 // do not reset; pwr_on_rst_ni is ANDed with trst_n for the JTAG logic
 // and for the TRST forwarded on host_tap_ctrl_o.
+//
+// Each JTAG2AXI bridge is a jtag_dmi_tdr (the DTMCS and DMI TDRs) and a jtag_dmi2axi core.
 
 module jtag_ptap
     import prim_jtag_pkg::jtag_tap_ctrl_t;
@@ -797,16 +799,26 @@ module jtag_ptap
 
     // SMC OTP AXI-Lite JTAG2AXI bridge
     if (SMC_DBG_ENABLE) begin : gen_smc_otp_jtag2axi
-        jtag_dmi2axi #(
-            .IS_AXI4_LITE (1'b1),
-            .axi_req_t    (smc_otp_axil_req_t),
-            .axi_resp_t   (smc_otp_axil_resp_t)
-        ) u_smc_otp_jtag2axi (
+        jtag_tap_pkg::dmi_tdr_req_t dmi_tdr_req;
+        jtag_tap_pkg::dmi_tdr_rsp_t dmi_tdr_rsp;
+
+        jtag_dmi_tdr u_smc_otp_jtag2axi_tdr (
             .dtmcs_scan_ctrl_i  (smc_otp_jtag2axi_dtmcs_scan_ctrl),
             .dmi_scan_ctrl_i    (smc_otp_jtag2axi_scan_ctrl),
             .scan_in_i          (client_tdi_i),
             .dtmcs_scan_out_o   (smc_otp_jtag2axi_dtmcs_scan_out),
             .dmi_scan_out_o     (smc_otp_jtag2axi_scan_out),
+            .dmi_tdr_o          (dmi_tdr_req),
+            .dmi_tdr_i          (dmi_tdr_rsp)
+        );
+
+        jtag_dmi2axi #(
+            .IS_AXI4_LITE (1'b1),
+            .axi_req_t    (smc_otp_axil_req_t),
+            .axi_resp_t   (smc_otp_axil_resp_t)
+        ) u_smc_otp_jtag2axi (
+            .dmi_tdr_i          (dmi_tdr_req),
+            .dmi_tdr_o          (dmi_tdr_rsp),
 
             .clk_i              (clk_i),
             .rst_ni             (rst_n_i),
@@ -826,16 +838,26 @@ module jtag_ptap
 
     // SEP OTP AXI-Lite JTAG2AXI bridge
     if (SEP_DBG_ENABLE) begin : gen_sep_otp_jtag2axi
-        jtag_dmi2axi #(
-            .IS_AXI4_LITE (1'b1),
-            .axi_req_t    (sep_otp_axil_req_t),
-            .axi_resp_t   (sep_otp_axil_resp_t)
-        ) u_sep_otp_jtag2axi (
+        jtag_tap_pkg::dmi_tdr_req_t dmi_tdr_req;
+        jtag_tap_pkg::dmi_tdr_rsp_t dmi_tdr_rsp;
+
+        jtag_dmi_tdr u_sep_otp_jtag2axi_tdr (
             .dtmcs_scan_ctrl_i  (sep_otp_jtag2axi_dtmcs_scan_ctrl),
             .dmi_scan_ctrl_i    (sep_otp_jtag2axi_scan_ctrl),
             .scan_in_i          (client_tdi_i),
             .dtmcs_scan_out_o   (sep_otp_jtag2axi_dtmcs_scan_out),
             .dmi_scan_out_o     (sep_otp_jtag2axi_scan_out),
+            .dmi_tdr_o          (dmi_tdr_req),
+            .dmi_tdr_i          (dmi_tdr_rsp)
+        );
+
+        jtag_dmi2axi #(
+            .IS_AXI4_LITE (1'b1),
+            .axi_req_t    (sep_otp_axil_req_t),
+            .axi_resp_t   (sep_otp_axil_resp_t)
+        ) u_sep_otp_jtag2axi (
+            .dmi_tdr_i          (dmi_tdr_req),
+            .dmi_tdr_o          (dmi_tdr_rsp),
 
             .clk_i              (clk_i),
             .rst_ni             (rst_n_i),
@@ -855,6 +877,19 @@ module jtag_ptap
 
     // SMC fabric AXI JTAG2AXI bridge
     if (SMC_DBG_ENABLE) begin : gen_smc_jtag2axi
+        jtag_tap_pkg::dmi_tdr_req_t dmi_tdr_req;
+        jtag_tap_pkg::dmi_tdr_rsp_t dmi_tdr_rsp;
+
+        jtag_dmi_tdr u_smc_jtag2axi_tdr (
+            .dtmcs_scan_ctrl_i  (smc_jtag2axi_dtmcs_scan_ctrl),
+            .dmi_scan_ctrl_i    (smc_jtag2axi_scan_ctrl),
+            .scan_in_i          (client_tdi_i),
+            .dtmcs_scan_out_o   (smc_jtag2axi_dtmcs_scan_out),
+            .dmi_scan_out_o     (smc_jtag2axi_scan_out),
+            .dmi_tdr_o          (dmi_tdr_req),
+            .dmi_tdr_i          (dmi_tdr_rsp)
+        );
+
         jtag_dmi2axi #(
             .IS_AXI4_LITE   (1'b0),
             .AXI_ID_WIDTH   ($bits(axi_smc_dbg_req_o.aw.id)),
@@ -862,11 +897,8 @@ module jtag_ptap
             .axi_req_t      (smc_jtag_axi_req_t),
             .axi_resp_t     (smc_jtag_axi_resp_t)
         ) u_smc_jtag2axi (
-            .dtmcs_scan_ctrl_i  (smc_jtag2axi_dtmcs_scan_ctrl),
-            .dmi_scan_ctrl_i    (smc_jtag2axi_scan_ctrl),
-            .scan_in_i          (client_tdi_i),
-            .dtmcs_scan_out_o   (smc_jtag2axi_dtmcs_scan_out),
-            .dmi_scan_out_o     (smc_jtag2axi_scan_out),
+            .dmi_tdr_i          (dmi_tdr_req),
+            .dmi_tdr_o          (dmi_tdr_rsp),
 
             .clk_i              (clk_i),
             .rst_ni             (rst_n_i),

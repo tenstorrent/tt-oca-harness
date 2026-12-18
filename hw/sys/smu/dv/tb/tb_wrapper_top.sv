@@ -1494,9 +1494,9 @@ module smu_wrapper_uvm_top
   assign dtp_cla_clock_stop_en = u_dut.u_smu.dtp_cla_clock_stop_en;
   assign tb_bsr_select = bsr_ctrl_w.select;
   assign tb_smc_jtag2axi_security_disable =
-        u_dut.u_smu.u_dtp.u_jtag_intf_unit.u_jtag_ptap.smc_jtag2axi_security_disable;
+        u_dut.u_smu.u_dtp.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.smc_jtag2axi_security_disable;
   assign tb_otp_jtag2axi_security_disable =
-        u_dut.u_smu.u_dtp.u_jtag_intf_unit.u_jtag_ptap.smc_otp_jtag2axi_security_disable;
+        u_dut.u_smu.u_dtp.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.smc_otp_jtag2axi_security_disable;
 
   // ------------------------------------------------------------------
   // External SMN AXI4 egress: the shared slave agent answers on u_axi_out_if

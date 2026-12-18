@@ -9,6 +9,12 @@
 #
 # Used by sep_efuse_lock_slot_matrix_rand_test_chain.
 
+[LOCKS]
+value = 0x140000010000
+
+[LOCKS_SPARE]
+value = 0x40000
+
 [LC_STATE]
 value = 0xf0
 

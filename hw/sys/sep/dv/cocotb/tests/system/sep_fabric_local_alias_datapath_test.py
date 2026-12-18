@@ -49,6 +49,11 @@ from seq_lib.sep_fabric_local_alias_seq import (
 
 DBG_LANE_LSB = 192
 DBG_LANE_MSB = 207
+# Written to the source word before the region is programmed, so CHK-VALID-GATE
+# compares the gated read against a nonzero value of that word and not against
+# its reset 0, which many other words also read. 4 KiB aligned: no granule
+# rounding (filter_ctrl.rdl start_addr).
+SRC_SENTINEL = 0x5A5A_A000
 
 
 def out_pair(addr: int) -> tuple[int, int]:
@@ -70,12 +75,23 @@ class sep_fabric_local_alias_datapath_test(sep_base_test):
         self.logger.info("local-alias datapath: %s", cfg.summary())
         await self.bring_up_no_cpu()
 
+        alias = SepLocalAlias(self)
+        await alias._wr(cfg.access_addr, SRC_SENTINEL)
         pre = alias_probe_seq(cfg.access_addr)
         await self.start_seq(pre)
         assert pre.resp_ok, f"source 0x{cfg.access_addr:08x} resp not OKAY before remap"
         src_pre = pre.rdata & 0xFFFF_FFFF
+        sentinel = (
+            f"addr=0x{cfg.access_addr:08x} wrote=0x{SRC_SENTINEL:08x} read=0x{src_pre:08x} "
+            f"marker=0x{cfg.marker:08x} parked=0x{cfg.parked:08x}"
+        )
+        # CHK-VALID-GATE needs the source word at a value no reset word shares
+        # with it by chance and that differs from both CLOCK_GATE_CTRL values.
+        if src_pre != SRC_SENTINEL or src_pre in (cfg.marker, cfg.parked):
+            self.logger.error("CTRL-MISSING VALID-GATE-SENTINEL: %s", sentinel)
+            raise AssertionError(f"CTRL-MISSING VALID-GATE-SENTINEL: {sentinel}")
+        self.logger.info("CTRL-VALID-GATE-SENTINEL seen: %s", sentinel)
 
-        alias = SepLocalAlias(self)
         await alias._wr(cfg.expect_addr, cfg.marker)
         identity = alias_probe_seq(cfg.expect_addr)
         await self.start_seq(identity)
@@ -303,6 +319,28 @@ class sep_fabric_local_alias_datapath_test(sep_base_test):
                 c.expect_addr,
             )
             lanes.append(self._lane())
+        # The second-region read must follow CLOCK_GATE_CTRL when only the
+        # identity address changes, as the first region's CHK-OFFSET does: a
+        # read that lands on another word reading the marker does not see it.
+        await alias._wr(cfg.expect_addr, cfg.parked)
+        follow = alias_probe_seq(sib.access_addr)
+        await self.start_seq(follow)
+        assert follow.resp_ok, f"CHK-OFFSET FAIL: remapped 0x{sib.access_addr:08x} resp not OKAY"
+        follow_data = follow.rdata & 0xFFFF_FFFF
+        assert follow_data == cfg.parked, (
+            f"CHK-OFFSET FAIL: after identity CLOCK_GATE_CTRL was set to 0x{cfg.parked:08x}, "
+            f"region {sib.region} read 0x{sib.access_addr:08x} returned 0x{follow_data:08x} "
+            f"-- the aliased read does not track CLOCK_GATE_CTRL"
+        )
+        self.logger.info(
+            "CHK-OFFSET PASS: region %d read 0x%08x tracks identity CLOCK_GATE_CTRL 0x%08x "
+            "across an identity-only write (0x%08x then 0x%08x)",
+            sib.region,
+            sib.access_addr,
+            sib.expect_addr,
+            cfg.marker,
+            follow_data,
+        )
         await alias._wr(sib.access_addr, cfg.marker)
         rd = alias_probe_seq(sib.access_addr)
         await self.start_seq(rd)

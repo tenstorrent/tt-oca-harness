@@ -17,6 +17,7 @@ any real failure, which is what makes the aggregate slot provable per source.
 
 from __future__ import annotations
 
+from env.sep_spec_tables import agg_from_pic
 from sep_reg_meta import ENTROPY_SOURCE, sym
 
 from seq_lib.sep_axi_reg_driver import SepAxiRegDriver
@@ -46,8 +47,7 @@ ERR_MASK = ENTROPY_SOURCE.fields("MAIN_SM_STATUS")["ERR"]["bm"]
 PF_BIT = PF_MASK.bit_length() - 1
 ALERT_BIT = ALERT_MASK.bit_length() - 1
 ERR_BIT = ERR_MASK.bit_length() - 1
-# Aggregator slot, not an RDL CSR field: no symbol exists for it.
-IRQ_AGG_IDX = 15  # PIC source 16
+IRQ_AGG_IDX = agg_from_pic("Entropy source IRQ")
 TRIP_WINDOW = 64
 # Three failing windows, not one. entropy_source.rdl ALERT_THRESHOLD.THRESHOLD is
 # the "number of consecutive failing windows that triggers the alert", and

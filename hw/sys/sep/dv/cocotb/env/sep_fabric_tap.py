@@ -439,6 +439,24 @@ class SepFabricTap:
         return [b.fields.get("addr") for b in self.since(mark, ch)]
 
 
+def write_pairs(tap: SepFabricTap) -> list[tuple[TapBeat, TapBeat | None]]:
+    """Every AW of the tap with its B (None when no B came), paired by AXI ID in order."""
+    open_aw: dict[int | None, list[int]] = {}
+    pairs: list[list] = []
+    for beat in tap.since(0):
+        if beat.ch == "aw":
+            open_aw.setdefault(beat.id, []).append(len(pairs))
+            pairs.append([beat, None])
+        elif beat.ch == "b":
+            queue = open_aw.get(beat.id)
+            if not queue:
+                raise AssertionError(
+                    f"{tap.name} B with id={beat.id} at {beat.t_ps} ps has no open AW"
+                )
+            pairs[queue.pop(0)][1] = beat
+    return [(aw, b) for aw, b in pairs]
+
+
 AXPROT_GRADING_CHK = {"lsu": "CHK-CPU-AXPROT", "ifu": "CHK-IFU-AXPROT"}
 
 

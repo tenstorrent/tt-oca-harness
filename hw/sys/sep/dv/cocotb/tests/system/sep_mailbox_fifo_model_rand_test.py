@@ -102,6 +102,7 @@ from env.sep_mbox_pair_model import (
     popcount,
 )
 from env.sep_seeded_rng import SepSeededRng
+from env.sep_spec_tables import agg_from_pic
 from sep_base_test import sep_base_test
 from sep_reg_meta import AXIL_MAILBOX_OUTBOUND_0 as MBX_REGS
 from seq_lib.sep_fabric_filter_bank_seq import SepFilterBank
@@ -155,7 +156,7 @@ GATE_CELLS = (("wtirq", "out"), ("rtirq", "out"), ("wtirq", "in"), ("rtirq", "in
 SETTLE_BOUND = 200
 QUIET_CLKS = 12
 EXPECTED_WIDTH = 8
-KM_BIT = 14
+KM_BIT = agg_from_pic("KM mailbox IRQ")
 
 
 class Ctx:
@@ -966,7 +967,7 @@ class sep_mailbox_fifo_model_rand_test(sep_base_test):
         dut: Any = cocotb.top
         self.w_in = SepBitWatch(
             dut.sep_internal_interrupts_probe_o,
-            {**{f"in{m}": m for m in range(8)}, "km": KM_BIT},
+            {**{f"in{m}": agg_from_pic(f"Mailbox interrupt {m}") for m in range(8)}, "km": KM_BIT},
         ).start()
         self.w_out = SepBitWatch(
             dut.smc_mailbox_interrupt_o, {f"o{m}": m for m in range(8)}

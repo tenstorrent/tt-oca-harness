@@ -2013,14 +2013,14 @@ class sep_km_command_set_rand_test(sep_base_test):
                 rc, arg = await self.km.recv_resp_cmd(cmd, seq, require_arg=True)
                 await self.km.check_outbound_empty(f"POST-RAW-0x{cmd:02x}")
             else:
-                rc, arg = await self.km.send_raw_expect_rc(cmd, payload)
+                rc, arg = await self._resp_cmd(cmd, payload)
             if case not in graded_arg:
                 self.logger.info(
-                    "INFO-CMD-ARG-EDGE LOG cmd=0x%02x case=%s code=%d arg=0x%08x",
+                    "INFO-CMD-ARG-EDGE LOG cmd=0x%02x case=%s code=%d arg=%s",
                     cmd,
                     case,
                     rc,
-                    arg,
+                    _arg_str(arg),
                 )
                 continue
             exp_arg = graded_arg[case]

@@ -282,6 +282,7 @@ class sep_sram_inbound_burst_attr_test(sep_base_test):
             "rlast": 0,
             "strb": 0,
             "xpath": 0,
+            "xpath_poked": 0,
             "excl": 0,
         }
         self.excl_resps: set[int] = set()
@@ -333,9 +334,13 @@ class sep_sram_inbound_burst_attr_test(sep_base_test):
             self.n["strb"],
         )
         self.logger.info(
-            "CHK-SRAM-IN-XPATH PASS: %d CPU-LSU spot reads matched the inbound "
-            "writes, and every inbound read returned the %d CPU-LSU-written words",
+            "CHK-SRAM-IN-XPATH PASS: %d CPU-LSU spot reads of inbound-written beats "
+            "(at least one in each of %d cases) matched the inbound writes, %d spot "
+            "reads of CPU-LSU-poked beats, and every inbound read returned the %d "
+            "CPU-LSU-written words",
             self.n["xpath"],
+            len(cfg.cases),
+            self.n["xpath_poked"],
             sum(len(c.pokes) for c in cfg.cases),
         )
 
@@ -803,6 +808,8 @@ class sep_sram_inbound_burst_attr_test(sep_base_test):
         if a.locked:
             self.n["excl"] += 1
             self.excl_resps.update(resps)
+            for r in resps:
+                self.tally.graded_resp(a, r)
         got = [(seq.rdata >> (WORD_BITS * i)) & MASK64 for i in range(c.beats)]
         beat_addr = [c.start + i * BEAT_BYTES for i in range(c.beats)]
 
@@ -837,6 +844,7 @@ class sep_sram_inbound_burst_attr_test(sep_base_test):
         self.n["rd_beats"] += c.beats
 
         # CPU-LSU spot reads of what the inbound master wrote.
+        n_inbound = 0
         for addr in c.spots:
             g = await self._lsu_read(addr)
             exp = self.model.word(addr)
@@ -846,7 +854,17 @@ class sep_sram_inbound_burst_attr_test(sep_base_test):
                     f"case {c.idx} CPU-LSU read @0x{addr:08x} = {_w(g)}, expected "
                     f"{_w(exp)}; xor={_w(g ^ exp)}",
                 )
-            self.n["xpath"] += 1
+            if addr in poked:
+                self.n["xpath_poked"] += 1
+            else:
+                n_inbound += 1
+        if n_inbound == 0:
+            bad += self._miss(
+                "CHK-SRAM-IN-XPATH",
+                f"case {c.idx}: no CPU-LSU spot read of an inbound-written beat "
+                f"(spots {[hex(x) for x in c.spots]}, poked {sorted(hex(x) for x in poked)})",
+            )
+        self.n["xpath"] += n_inbound
         self.logger.info(
             "case %d: %d-beat burst + overlay + %d CPU-LSU words: %d data mismatch(es) (read %s)",
             c.idx,
