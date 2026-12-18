@@ -58,7 +58,7 @@ boundary, including one 72-bit port for each scratchpad bank.
 |Microarchitecture |In-order, 5-stage pipeline
 |Privilege Levels |M/S/U
 |Phys. Address |56 bits
-|Reset Vector |Per-core, independently configurable (56b)
+|Reset Vector |Per-core, independently configurable (56b); boot value selected by integration straps
 |========================================================
 
 [[cache-and-memory-hierarchy]]
@@ -214,12 +214,21 @@ endif::backend-html5[]
 
 `CPU_CTRL.RESET_CTRL` provides per-core reset controls and reset-pulse
 requests, plus separate uncore and debug-module reset controls. Each core has
-a 56-bit `RESET_VECTOR` register, reset to the boot ROM base `0xC004_0000`.
-The wrapper supplies these values to the generated cluster, and a core starts
-at its `RESET_VECTOR`, with bit 0 ignored, each time its reset releases,
+a 56-bit `RESET_VECTOR` register. Until software writes it after a primary
+(cold or cool) reset, it reads the boot address two integration straps select:
+with `smc_core_reset_vector_strap_valid_i` at 0, the boot ROM base
+`0xC004_0000`; at 1, the address on `smc_core_reset_vector_strap_i`. The straps
+settle before primary reset releases and hold until it next asserts. A write
+survives a warm reset, and a primary reset returns the register to the selected
+address. Writing 1 to `RESET_VECTOR_LOCK` makes every later `RESET_VECTOR` write
+a no-op that completes with OKAY, until the next primary reset clears the lock;
+a warm reset keeps the lock and the locked values. Software sets the lock only
+once it has finished writing `RESET_VECTOR`: in the SMU, not before SEP BL1 has
+restored `RESET_VECTOR[0]`. The wrapper supplies these values to the generated cluster, and a core
+starts at its `RESET_VECTOR`, with bit 0 ignored, each time its reset releases,
 including when a warm reset ends. While warm reset is asserted, the wrapper
-drives `0xC004_0000` instead; the cores are held in reset then, so that value
-is not a start address.
+drives the strap-selected address instead; the cores are held in reset then, so
+that value is not a start address.
 
 Individual core reset clears the core's private L1 cache and TileLink client
 state without resetting the shared coherence manager. While a core is held in
@@ -578,8 +587,8 @@ ifdef::backend-pdf[]
 endif::backend-pdf[]
 ). Separate control does not make debug memory accesses independent of cluster
 reset or boundary isolation.
-Per-core boot addresses are controlled by the `RESET_VECTOR` registers
-described above.
+Per-core boot addresses are controlled by the boot address straps and the
+`RESET_VECTOR` registers described above.
 
 The system bus access engine of the Debug Module is reset with the uncore,
 while its DMI registers are not. A system bus access requested while the

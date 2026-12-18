@@ -29,5 +29,9 @@ create_static -name [get_ports {smc_disable_sram_auto_init_i}]
 # Primary chiplet / boot-master mode strap. Quasi-static after fuse sense.
 create_static -name [get_ports {chiplet_is_primary_i}]
 
+# SMC core boot address straps, settled before primary reset releases and held until it next asserts.
+create_static -name [get_ports {smc_core_reset_vector_strap_valid_i}]
+create_static -name [get_ports {smc_core_reset_vector_strap_i}]
+
 # SEP TEST_EN strap, captured once at boot.
 create_static -name [get_ports {secure_tm_req_i}]

@@ -6189,6 +6189,8 @@ localparam int unsigned SMC_CPU_CTRL_CORE_RESET_PULSE_COUNT_REG_OFFSET          
 localparam int unsigned SMC_CPU_CTRL_CORE_RESET_PULSE_COUNT_REG_ADDR                                              = 32'hC0039028;
 localparam int unsigned SMC_CPU_CTRL_RESET_TIMEOUT_REG_OFFSET                                                     = 32'h00000030;
 localparam int unsigned SMC_CPU_CTRL_RESET_TIMEOUT_REG_ADDR                                                       = 32'hC0039030;
+localparam int unsigned SMC_CPU_CTRL_RESET_VECTOR_LOCK_REG_OFFSET                                                 = 32'h00000038;
+localparam int unsigned SMC_CPU_CTRL_RESET_VECTOR_LOCK_REG_ADDR                                                   = 32'hC0039038;
 localparam int unsigned SMC_CPU_CTRL_REFERENCE_COUNTER_REG_OFFSET                                                 = 32'h00000040;
 localparam int unsigned SMC_CPU_CTRL_REFERENCE_COUNTER_REG_ADDR                                                   = 32'hC0039040;
 localparam int unsigned SMC_CPU_CTRL_WDT_TIMEOUT_REG_OFFSET                                                       = 32'h00000050;
@@ -11162,6 +11164,7 @@ localparam longint unsigned CPU_CTRL_RESET_VECTOR_REG_DEFAULT                   
 localparam longint unsigned CPU_CTRL_RESET_CTRL_REG_DEFAULT                                                       = 64'h000000000000010F;
 localparam longint unsigned CPU_CTRL_CORE_RESET_PULSE_COUNT_REG_DEFAULT                                           = 64'h0000000F00100008;
 localparam longint unsigned CPU_CTRL_RESET_TIMEOUT_REG_DEFAULT                                                    = 64'h0000000000000000;
+localparam longint unsigned CPU_CTRL_RESET_VECTOR_LOCK_REG_DEFAULT                                                = 64'h0000000000000000;
 localparam longint unsigned CPU_CTRL_REFERENCE_COUNTER_REG_DEFAULT                                                = 64'h0000000000000000;
 localparam longint unsigned CPU_CTRL_WDT_TIMEOUT_REG_DEFAULT                                                      = 32'h00004000;
 localparam longint unsigned CPU_CTRL_WDT_TIMEOUT_RESET_REG_DEFAULT                                                = 32'h00000000;
@@ -13468,6 +13471,9 @@ localparam     int unsigned CPU_CTRL_RESET_TIMEOUT_RESET_APPLIED_SHIFT          
 
 localparam longint unsigned CPU_CTRL_RESET_TIMEOUT_RESET_TIMEOUT_MASK                                             = 64'h1000000000;
 localparam     int unsigned CPU_CTRL_RESET_TIMEOUT_RESET_TIMEOUT_SHIFT                                            = 36;
+
+localparam longint unsigned CPU_CTRL_RESET_VECTOR_LOCK_RESET_VECTOR_LOCK_MASK                                     = 64'h1;
+localparam     int unsigned CPU_CTRL_RESET_VECTOR_LOCK_RESET_VECTOR_LOCK_SHIFT                                    = 0;
 
 localparam longint unsigned CPU_CTRL_REFERENCE_COUNTER_RC_MASK                                                    = 64'hFFFFFFFFFFFFFFFF;
 localparam     int unsigned CPU_CTRL_REFERENCE_COUNTER_RC_SHIFT                                                   = 0;
@@ -19273,6 +19279,12 @@ typedef struct packed {
     logic [0:0]   timeout_mode ;
     logic [15:0]   timeout_value ;
 } cpu_ctrl_reset_timeout_reg_t;
+
+
+
+typedef struct packed {
+    logic [0:0]   reset_vector_lock ;
+} cpu_ctrl_reset_vector_lock_reg_t;
 
 
 

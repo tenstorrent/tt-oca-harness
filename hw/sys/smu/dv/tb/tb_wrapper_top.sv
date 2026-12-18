@@ -1810,6 +1810,8 @@ module smu_wrapper_uvm_top
     .smc_init_mem_done_o,
     .chiplet_is_primary_i (~tb_chiplet_secondary),
     .timer_count_o (tb_timer_count),
+    .smc_core_reset_vector_strap_valid_i (1'b0),
+    .smc_core_reset_vector_strap_i (56'h0),
 
     .test_en_i (1'b0),
     .scan_rst_ni (1'b1),

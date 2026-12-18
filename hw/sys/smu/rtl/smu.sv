@@ -365,6 +365,9 @@ module smu #(
   input  logic  chiplet_is_primary_i,           // Chiplet is the OCTS primary for the system timer.
   output logic [63:0]  timer_count_o,           // System timer count toward OCTS consumers.
 
+  input  logic  smc_core_reset_vector_strap_valid_i,  // SMC core boot address select: high takes smc_core_reset_vector_strap_i, low takes 0xC0040000; settles before primary reset releases and holds until it next asserts.
+  input  logic [55:0]  smc_core_reset_vector_strap_i,  // SMC core boot address while smc_core_reset_vector_strap_valid_i is high; bit 0 is ignored; held like the valid.
+
   output trace_mem_pkg::SinkMemPktIn_s [tn_pkg::TRC_RAM_INSTANCES-1:0]  trace_mem_req_o,  // Trace-memory sink requests.
   input  trace_mem_pkg::SinkMemPktOut_s [tn_pkg::TRC_RAM_INSTANCES-1:0]  trace_mem_resp_i,  // Trace-memory sink responses.
 
@@ -931,6 +934,8 @@ module smu #(
     .smc_init_mem_done_o                 (smc_init_mem_done_o),
     .chiplet_is_primary_i                (chiplet_is_primary_i),
     .timer_count_o                       (timer_count_o),
+    .smc_core_reset_vector_strap_valid_i (smc_core_reset_vector_strap_valid_i),
+    .smc_core_reset_vector_strap_i       (smc_core_reset_vector_strap_i),
 
     .jtag_reset_ctrl_i                   (jtag_smc_reset_ctrl),
 
