@@ -380,6 +380,20 @@ args = [
 ]
 
 [[tests]]
+# A dmcontrol.ndmreset written while a CPU store is in flight halts the core first and
+# resets it once the store has completed; a core that cannot halt is reset after the
+# debug module's bounded wait.
+name = "sep_cpu_ndmreset_quiesce_test"
+module = "cpu.sep_cpu_ndmreset_quiesce_test"
+seed = 1
+timeout_sec = 1800
+tags = ["reset", "cpu", "jtag", "debug", "subsystem"]
+run_modes = ["cpu"]
+args = [
+  "+sep_efuse_preload={repo_root}/hw/sys/sep/dv/tb/efuse_preloads/efuse_configurations/sep_efuse_lc_test_dev.toml",
+]
+
+[[tests]]
 # dmi_core_enable_i gates the debug-module core accesses, dmi_uncore_enable_i gates the
 # uncore outputs, and dbg_rstb_i resets the debug module only. The core runs a ROM spin
 # loop.

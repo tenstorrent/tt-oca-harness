@@ -32,7 +32,7 @@ role = "unreachable"
 path = "dtp_unreachable.el"
 apply_phase = "report"
 args = ["-elfile", "{path}"]
-sha256 = "a3afe2a9d6ac2184761b1fb2b086025d9c67eb3baf6ef3ee500fddc0d16604dc"
+sha256 = "4a5bdda03b2a5c94ead0c991ea40d045c10e66e3e99f7e9f466729522337cc17"
 
 # The points the bench reaches by no stimulus the DTP's interface contract
 # allows, each with the fact that rules it out: the SMC fabric response ID
@@ -49,4 +49,4 @@ role = "waive"
 path = "dtp_waivers.el"
 apply_phase = "report"
 args = ["-elfile", "{path}"]
-sha256 = "63dba802203cd73f6be316d3949af7c16a95fc49cd54df9f69d2f2c93a7a6f19"
+sha256 = "5a812bd50415157e340e2635ca8f904ab24bb766de10c80fb3463181b95c1a5a"
