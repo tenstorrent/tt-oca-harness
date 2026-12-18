@@ -4626,7 +4626,7 @@ Toggle dbg_disable_o.smc_otp_jtag2axi "logic dbg_disable_o.smc_otp_jtag2axi"
 
 CHECKSUM: "2065038596 2178609424"
 INSTANCE: sep_uvm_top.u_dut.u_sep
-ANNOTATION: "SEP-DMA-PROT-SIZE-UCOPY: dma_axi_req comes only from the secure DMA host port through axi_lite_to_axi and the upsizer. hw/sys/sep/rtl/sep_dma_wrap.sv:85,313-315 set AxPROT to DmaAxProt = 3'b001, so prot[2:1] is 0; vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:36,43,60 set AxSIZE to clog2(32/8) = 2, so size[0] and size[2] are 0; the upsizer idles at '0. NOT waived: prot[0], size[1], addr, id and the handshakes."
+ANNOTATION: "SEP-DMA-PROT-SIZE-UCOPY: dma_axi_req comes only from the secure DMA host port through axi_lite_to_axi and the upsizer. hw/sys/sep/rtl/sep_dma_wrap.sv:85,314-316 set AxPROT to DmaAxProt = 3'b001, so prot[2:1] is 0; vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:36,43,60 set AxSIZE to clog2(32/8) = 2, so size[0] and size[2] are 0; the upsizer idles at '0. NOT waived: prot[0], size[1], addr, id and the handshakes."
 Toggle dma_axi_req.ar.prot [2:1] "logic dma_axi_req.ar.prot[2:0]"
 Toggle dma_axi_req.ar.size [0] "logic dma_axi_req.ar.size[2:0]"
 Toggle dma_axi_req.ar.size [2] "logic dma_axi_req.ar.size[2:0]"
@@ -4724,7 +4724,7 @@ Toggle sram_rsp.r.user "logic sram_rsp.r.user[11:0]"
 
 CHECKSUM: "2065038596 2178609424"
 INSTANCE: sep_uvm_top.u_dut.u_sep
-ANNOTATION: "SEP-XBAR-TCM-DMA-ONLY-UCOPY: crossbar target 0 (cpu_tcm) is reached only by the DMA initiator: bit 0 is clear in the lsu, dbg and ext rows and set in the dma row (hw/sys/sep/rtl/crossbars/sep_local_axi_xbar_pkg.sv:140-145). The DMA request fields are literals: vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:36-67 (burst FIXED, len, lock, qos, region, atop, user, id '0, size 2) and hw/sys/sep/rtl/sep_dma_wrap.sv:85,313-315,328-329 (prot 3'b001, cache 0). The crossbar prepends the initiator index, so id[4:3] moves and id[5] stays 0. Same chain as SEP-XBAR-TARGET-TIED. NOT waived: addr, prot[0], size[1], id[4:3], w.last and the handshakes."
+ANNOTATION: "SEP-XBAR-TCM-DMA-ONLY-UCOPY: crossbar target 0 (cpu_tcm) is reached only by the DMA initiator: bit 0 is clear in the lsu, dbg and ext rows and set in the dma row (hw/sys/sep/rtl/crossbars/sep_local_axi_xbar_pkg.sv:140-145). The DMA request fields are literals: vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:36-67 (burst FIXED, len, lock, qos, region, atop, user, id '0, size 2) and hw/sys/sep/rtl/sep_dma_wrap.sv:85,314-316,329-330 (prot 3'b001, cache 0). The crossbar prepends the initiator index, so id[4:3] moves and id[5] stays 0. Same chain as SEP-XBAR-TARGET-TIED. NOT waived: addr, prot[0], size[1], id[4:3], w.last and the handshakes."
 Toggle cpu_tcm_axi_req.aw.atop "logic cpu_tcm_axi_req.aw.atop[5:0]"
 
 CHECKSUM: "2065038596 2178609424"
