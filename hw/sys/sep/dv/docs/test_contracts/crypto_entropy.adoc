@@ -6176,7 +6176,7 @@ AxUSER (`:48-49`). WUSER carries `SepSourceId` as bench shaping: it has no defin
 |CTRL-ABR-SIDEBAND-AW
 |Reach control. The AW fields (user, region, qos, prot, cache, lock) and WUSER at the `m_axi` handshake equal the draw.
 |CHK-ABR-SIDEBAND-WR
-|Each sideband write answers OKAY and `error_internal_intr_count_r` (`sw = rw`, `integration/rdl/sep/abr_reg.rdl:624-654`) reads back the value written; each value differs from the one the register held before. Source: `adams_bridge.adoc:67`, `:90-91`; `hw/sys/sep/doc/fabric.adoc:255-257`; `doc/integrator/src/smu-composition.adoc:207-210`.
+|Each sideband write answers OKAY and `error_internal_intr_count_r` (`sw = rw`, `integration/rdl/sep/abr_reg.rdl:624-654`) reads back the value written; each value differs from the one the register held before. Source: `adams_bridge.adoc:67`, `:90-91`; `hw/sys/sep/doc/fabric.adoc:255-257`; `doc/integrator/src/smu-composition.adoc:212-215`.
 |CHK-ABR-SIDEBAND-LOCK
 |An AWLOCK=1 32-bit write with no exclusive read before it answers OKAY. Source: `adams_bridge.adoc:53`; AMBA AXI IHI 0022 Issue E A7.2.3 and A7.2.5 (response), A7.2.4 (exclusive-legal address).
 |CTRL-ABR-SIDEBAND-LOCK-AW

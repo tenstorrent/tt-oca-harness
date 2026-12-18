@@ -471,7 +471,7 @@ Checks:
                   writes ``wval`` back, the debug-master read ends with
                   ``sberror`` 0 and returns ``wval``, and the probe still reads
                   it. With SEP core debug permitted the debug module takes DMI
-                  requests (``hw/sys/sep/doc/cpu.adoc:296-300``,
+                  requests (``hw/sys/sep/doc/cpu.adoc:302-306``,
                   ``hw/sys/sep/doc/port_table.adoc:48``). ``_sepdbg_closed``
                   grades CHK-TAP-HELD in its place.
 
