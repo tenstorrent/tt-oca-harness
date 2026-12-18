@@ -232,10 +232,12 @@ m_axi pins.
 CHK-CI-WIDE-NONMOD: a 64-bit single beat (AxSIZE 3, AxLEN 0) with AxCACHE 0,
 which is not modifiable, reaches each 32-bit register block behind a 64-to-32
 narrowing as two 32-bit accesses, one per register, and answers OKAY
-(``hw/sys/sep/doc/crypto.adoc``, the interconnect marks each single-beat host
-access modifiable; ``watchdog.adoc``, ``dma.adoc`` and ``spi.adoc``, the same
-for the watchdog, secure DMA and SPI host ports; ``otp_fuse_controller.adoc``
-and ``hw/ip/efuse/doc/architecture.adoc``, the eFuse interface controller).
+(``hw/sys/sep/doc/crypto.adoc:88-91``, ``watchdog.adoc:19`` and
+``dma.adoc:60-61``: each single-beat access is marked modifiable, so a 64-bit
+access to a register pair is two 32-bit accesses; ``spi.adoc:54``: an 8-byte
+access is split into two 4-byte accesses; ``adams_bridge.adoc:68-69`` and
+``hw/ip/efuse/doc/architecture.adoc:32``: a 64-bit access is two 32-bit
+accesses, low word first).
 One read-write register pair per narrowing that m_axi reaches: KMAC
 ``PREFIX_1``/``PREFIX_2`` (crypto interconnect), ``EFUSE_PROGRAM_REQ_TIMEOUT``/
 ``EFUSE_PROGRAM_ADDR`` (eFuse wrapper), the Adams Bridge global and error
