@@ -11,14 +11,6 @@
 // are listed; the ANNOTATION before each block states the fact.
 //==================================================
 
-CHECKSUM: "521771762 485106105"
-ANNOTATION: "SMC-B15-ROM-LOADER-ERROR-ARMS: a property of this bench, not of the design. The CPU cluster's external ROM loader reads +rom_bin64 or +rom_hex in a simulation-only initial block, opens the named file and loads it; every graded SMC testlist entry passes +rom_hex with an image that exists, so the arms that report a missing file or no plusarg at all are bench misconfigurations the $error names, not paths of the design. The +rom_bin64 arm stays graded: the holdout production-ROM run mode passes it. A graded entry without a ROM plusarg, or one naming a missing file, retires the class."
-MODULE: OCAH4CORECluster_rom_ext
-Branch 0 "1137474691" "$value$plusargs(\"rom_bin64=%s\", rom_mem_path)" (1) "$value$plusargs(\"rom_bin64=%s\", rom_mem_path) 1,0,-,-"
-Branch 0 "1137474691" "$value$plusargs(\"rom_bin64=%s\", rom_mem_path)" (3) "$value$plusargs(\"rom_bin64=%s\", rom_mem_path) 0,-,1,0"
-Branch 0 "1137474691" "$value$plusargs(\"rom_bin64=%s\", rom_mem_path)" (4) "$value$plusargs(\"rom_bin64=%s\", rom_mem_path) 0,-,0,-"
-Branch 1 "785626954" "(!file_loaded)" (0) "(!file_loaded) 1"
-
 CHECKSUM: "3775597833 2443394120"
 ANNOTATION: "SMC-P10-PACKET-SHORTER-THAN-BANK: a bank spans BANK_DATA_WIDTH_IN_BYTES bytes, 32 at this instantiation, and the packetizer is elaborated with PACKET_WIDTH_IN_BYTES = VLT_PACKET_WIDTH / 8, which a 64-bit debug bus makes 10, so one write cannot both start at or below a bank's first byte and end past its last; the term asking whether it does is false for the life of the design. The two sibling terms of the same condition are reachable and stay graded."
 MODULE: accumulator_bank
@@ -51,10 +43,8 @@ ANNOTATION: "SMC-REGBLOCK-A2-NOERROR: the block is generated without an address 
 ANNOTATION: "SMC-REGBLOCK-C4-STROBE-CARRIES-DIRECTION: PeakRDL folds the access direction into the decode strobe of a read-only or write-only register, and into the req it presents for an external one, so the strobe or req is never high in the other direction. A row that needs it high in that direction, in the block or in the logic that consumes the req, cannot occur. avsbus_controller ANDs its AVS_CMD and AVS_READBACK reqs with req_is_wr and its negation, which PeakRDL latches from pwrite in the setup phase, and its AXI-Lite bridge holds pwrite from setup through access, so those enables carry the pwrite of the transfer in flight. The test rewrites each strobe, req or enable as itself and its direction, and takes a row only when that makes it unsatisfiable."
 ANNOTATION: "SMC-C6-EARLIER-ARM-TAKES: an else arm or a later else-if runs only when the tests before it fail, and a statement inside an arm only when that arm's test holds, so a row of its condition that an earlier or enclosing test already decides is never evaluated. smc_cpu_ctrl_wrap reloads each core's second-stage watchdog count while reset_wdt_count is high, and reset_wdt_count includes the negated first-stage timeout, so the decrement test runs only with that timeout high; vlt_packet_compression takes a timestamp packet without a grant first and sets packet_lost only inside its timestamp-retry arm; avsbus_controller takes a retry with a countdown above zero first; efuse_shadow_regs takes a setup-only write outside the lifecycle-state field first; the I2C controller takes a disabled host, a lost start and a disable mid-transaction first, and the bus monitor a disabled monitor; and the iDMA channel coupler takes a ready first AW, and the read path a non-last beat, first."
 ANNOTATION: "SMC-C8-APB-PHASE-ORDER: the APB bridges in front of these blocks, axi_lite_to_apb in the local crossbar and in avsbus_controller and prim_axi_lite_to_apb_single ahead of the eFuse demux, drive penable only together with psel and hold the request from setup through access until pready; apb_demux gates psel and penable with one select, and mmrs passes psel through the MMR interface clamp P13 holds at zero. apb2mmr raises pready only from psel, penable and rsp_vld, and mmr_req_ctrl answers MMR_PIPE_LAT cycles after a grant the setup phase raises at the earliest and grants nothing more until then, so no response meets a setup phase. A row that needs penable without psel, pready without penable, or a response in the setup phase cannot occur."
-ANNOTATION: "SMC-C11-AVS-IRQ-DETECT-REARM: avsbus_controller shifts the slave-interrupt detector only on negedges and changes state only on posedges, sets the interrupt flag at any posedge that sees an idle or resync state with the detector at 00, and re-arms the detector to 11 at the next negedge once the state has left those states with the flag set; so no posedge sees the detector at 00 outside them."
 MODULE: avsbus_controller
 Condition 16 "45492393" "(avs_retry_condition_detected && (avs_retry_countdown == 8'b0)) 1 -1" (2 "10")
-Condition 46 "855346021" "(((cur_state == AVS_IDLE) || (cur_state == AVS_SLAVE_RESYNC) || (cur_state == AVS_LAUNCH_FRAME_POST_RESYNC)) && (avs_sdata_interrupt_detect == 2'b0)) 1 -1" (1 "01")
 Condition 69 "688776685" "(psel & penable) 1 -1" (1 "01")
 Condition 71 "1133592924" "(pwrite & R_avs_normal_status_F_cmd_fifo_full & R_avs_cmd_wr_en) 1 -1" (1 "011")
 Condition 72 "4077019754" "(((~pwrite)) & apb_readback_buf_empty & R_avs_readback_rd_en) 1 -1" (1 "011")
@@ -218,7 +208,7 @@ Condition 16 "1362647026" "((eap_status_w2c == 1'b1) && (eap_status_w2c_dly == 1
 
 CHECKSUM: "724319045 3392260149"
 ANNOTATION: "SMC-P22-DFD-CONTROL-TIED: smc_dfd_wrap ties the DFD top's i_critical_signal_hold, i_timestamp and every CLA, DST, DST-sink and funnel fuse and clock disable to zero, and its i_sdtrig_control to TRIG_TRACE_NONE. So the warm-reset override terms, the fuse and clock-disable terms and extensions, the CLA time-match event (a timestamp of zero never reaches a nonzero match value) and the DST sdtrig start and stop hold zero, and a row or path that needs one of them high cannot occur."
-ANNOTATION: "SMC-B8-DFD-BENCH-INPUTS-TIED: a property of this bench, not of the design. The testbench ties the SMC's xtrigger_ss_i and tdr_dbg_ctrl_clock_stop_en_i to zero in both instances, and they reach the CLA crosstrigger input and the DFD clock-stop gate unchanged. The CLA crosstrigger edge, the timestamp load it arms and the TDR clock-stop term therefore hold zero here. Bench ports that drive those inputs retire the class."
+ANNOTATION: "SMC-B8-DFD-BENCH-INPUTS-TIED: a property of this bench, not of the design. The testbench ties the SMC's xtrigger_ss_i to zero in both instances, and it reaches the CLA crosstrigger input unchanged. The CLA crosstrigger edge and the timestamp load it arms therefore hold zero here. A bench port that drives that input retires the class."
 MODULE: core_logic_analyzer
 Condition 4 "1736850090" "(time_match_event & ClactrlstatusMmr.EnableEap) 1 -1" (2 "10")
 Condition 4 "1736850090" "(time_match_event & ClactrlstatusMmr.EnableEap) 1 -1" (3 "11")
@@ -290,11 +280,6 @@ Condition 4 "3950667315" "(dst_inst[0].sdtrig_dst_trace_stop & dst_inst[0].Trdst
 Condition 7 "2549274228" "(dst_inst[0].trig_control_e == TRIG_TRACE_ON) 1 -1" (2 "1")
 Condition 8 "2297543608" "(dst_inst[0].trig_control_e == TRIG_TRACE_OFF) 1 -1" (2 "1")
 
-CHECKSUM: "3909792058 519855108"
-ANNOTATION: "SMC-P6-LC-STATE-OFF: smc_efuse_wrapper instantiates the eFuse with HAS_LC_STATE = 0, so the lifecycle-state arms of the interface controller, the shadow registers, their access control and the guard are never entered and the RMA token comparisons they hold have no access that can reach them. The fuse-sense, security-disable and image-lock terms outside those arms stay graded."
-MODULE: efuse_guard
-Condition 13 "1172051810" "(pro_read_intf_rm_lc_state_write_lock || pro_read_intf_lock_lc_state_write) 1 -1" (2 "01")
-
 CHECKSUM: "3909792058 282695681"
 ANNOTATION: "SMC-P6-LC-STATE-OFF: smc_efuse_wrapper instantiates the eFuse with HAS_LC_STATE = 0, so the lifecycle-state arms of the interface controller, the shadow registers, their access control and the guard are never entered and the RMA token comparisons they hold have no access that can reach them. The fuse-sense, security-disable and image-lock terms outside those arms stay graded."
 MODULE: efuse_guard
@@ -304,12 +289,6 @@ CHECKSUM: "4223574656 3008384933"
 ANNOTATION: "SMC-REGBLOCK-A11-APB-ACK-FIRST-ACTIVE-CYCLE: the APB cpuif raises is_active and its request on the same edge, and these blocks ack every request in that cycle: the eFuse interface block has no external register and no stall, and the AVSBus block's external registers ack from their own request with external_pending never set (A8). is_active is therefore never high without an ack."
 MODULE: efuse_interface_ctrl_reg
 Condition 1 "612230268" "(cpuif_rd_ack || cpuif_wr_ack) 1 -1" (1 "00")
-
-CHECKSUM: "2585843499 1130749731"
-ANNOTATION: "SMC-C10-VALID-WITH-COMMAND: efuse_program_interface sets the request's program command and its valid on the same cycle and clears both together to the all-zero default, and the read and sense requesters issue only READ, so efuse_interface_shim never sees a program command without valid."
-ANNOTATION: "SMC-B12-BANK-MODEL-NO-SLVERR: a property of this bench, not of the design. smc_ip_integration answers the eFuse shim with efuse_bank_model, whose register block drives pslverr from cpuif errors tied to zero, so no read, program or read-back returns SLVERR and the sense status stays zero; the model's injected program failures corrupt the data, which the read-back mismatch term still grades. A bank model or macro that can return SLVERR retires the class."
-MODULE: efuse_interface_shim
-Condition 9 "3774810071" "(apb_fuse_bank_resp_w_readback.pslverr || ((apb_fuse_bank_resp_w_readback.prdata & efuse_write_word) != efuse_write_word)) 1 -1" (3 "10")
 
 CHECKSUM: "1528449775 3798676833"
 ANNOTATION: "SMC-P29-FIELD-MAP-LOCKS: smc_efuse_pkg's field map gives every field WriteUnlock and ReadUnlock save the LOCKS meta-field, which is WriteSetOnly under the all-ones index the lock lookups never lock, and an unmapped address reads a lock of zero. No address carries the write-lock or read-lock code or lock bit 3, and a set-only address is never hardware write-locked."
@@ -323,8 +302,6 @@ CHECKSUM: "2178061540 1556768378"
 ANNOTATION: "SMC-P6-LC-STATE-OFF: smc_efuse_wrapper instantiates the eFuse with HAS_LC_STATE = 0, so the lifecycle-state arms of the interface controller, the shadow registers, their access control and the guard are never entered and the RMA token comparisons they hold have no access that can reach them. The fuse-sense, security-disable and image-lock terms outside those arms stay graded."
 ANNOTATION: "SMC-B6-SIM-ONLY-FUSE-BYPASS: a property of this bench and its policy, not of the design. efuse_shadow_regs reads the +skip_fuse_sense plusarg in simulation-only initial blocks and ties sim_skip_fuse_sense to zero outside simulation; with the plusarg set, the shadow registers take a preload file or zeros in place of the sensed fuse image. The DV policy (section 1.6) forbids a skipped fuse sense as evidence, and no SMC testlist entry passes the plusarg, so the plusarg arms, the preload flag the initial block sets only with sim_skip_fuse_sense high, and every row or path that needs either high never run here. A policy change admitting the plusarg retires the class."
 MODULE: efuse_shadow_regs
-Condition 1 "2693873921" "((sim_skip_fuse_sense == 1'b1) && (preload_plusarg_found == 1'b0)) 1 -1" (2 "10")
-Condition 1 "2693873921" "((sim_skip_fuse_sense == 1'b1) && (preload_plusarg_found == 1'b0)) 1 -1" (3 "11")
 Condition 34 "2369594287" "(apb_req_psel_i && apb_req_penable_i) 1 -1" (1 "01")
 Condition 39 "4110763142" "(sim_skip_fuse_sense && ((!fuse_sense_done))) 1 -1" (2 "10")
 Condition 39 "4110763142" "(sim_skip_fuse_sense && ((!fuse_sense_done))) 1 -1" (3 "11")
@@ -332,8 +309,6 @@ Condition 40 "789197781" "(((!preloading)) && ((!fuse_sense_done)) && ((!securit
 Condition 41 "1788877034" "(((!preloading)) && ((!sensing))) 1 -1" (1 "01")
 Condition 42 "4061622140" "(shadow_ready && shadow_reg_access && apb_req_pwrite_i && ((!addr_out_of_range)) && ((!apb_resp_q.pready))) 1 -1" (1 "01111")
 Condition 42 "4061622140" "(shadow_ready && shadow_reg_access && apb_req_pwrite_i && ((!addr_out_of_range)) && ((!apb_resp_q.pready))) 1 -1" (4 "11101")
-Condition 2 "4011173503" "(sim_skip_fuse_sense == 1'b1) 1 -1" (2 "1")
-Condition 3 "1907892326" "(preload_plusarg_found == 1'b0) 1 -1" (1 "0")
 
 CHECKSUM: "2178061540 3659721141"
 ANNOTATION: "SMC-P6-LC-STATE-OFF: smc_efuse_wrapper instantiates the eFuse with HAS_LC_STATE = 0, so the lifecycle-state arms of the interface controller, the shadow registers, their access control and the guard are never entered and the RMA token comparisons they hold have no access that can reach them. The fuse-sense, security-disable and image-lock terms outside those arms stay graded."
@@ -344,14 +319,12 @@ Branch 0 "372284962" "secure_tm_i" (0) "secure_tm_i 1"
 Branch 1 "3274679000" "$test$plusargs(\"skip_fuse_sense\")" (0) "$test$plusargs(\"skip_fuse_sense\") 1"
 Branch 2 "3908413232" "HAS_LC_STATE" (1) "HAS_LC_STATE 1,0,-"
 Branch 2 "3908413232" "HAS_LC_STATE" (2) "HAS_LC_STATE 0,-,1"
-Branch 3 "1280424184" "((sim_skip_fuse_sense == 1'b1) && (preload_plusarg_found == 1'b0))" (0) "((sim_skip_fuse_sense == 1'b1) && (preload_plusarg_found == 1'b0)) 1"
 Branch 6 "3248863938" "HAS_LC_STATE" (2) "HAS_LC_STATE 1,0,1,0,-,-,-,-,-,-,-,-,-"
 Branch 6 "3248863938" "HAS_LC_STATE" (8) "HAS_LC_STATE 1,0,0,-,0,1,0,-,-,-,-,-,-"
 Branch 6 "3248863938" "HAS_LC_STATE" (10) "HAS_LC_STATE 1,0,0,-,0,0,-,-,-,1,0,1,-"
 Branch 6 "3248863938" "HAS_LC_STATE" (12) "HAS_LC_STATE 1,0,0,-,0,0,-,-,-,1,0,0,0"
 Branch 6 "3248863938" "HAS_LC_STATE" (13) "HAS_LC_STATE 1,0,0,-,0,0,-,-,-,0,-,-,-"
 Branch 12 "1973957639" "(!rst_ni)" (1) "(!rst_ni) 0,1,-"
-Branch 13 "1089450009" "(!rst_ni)" (11) "(!rst_ni) 0,0,0,-,-,-,-,0,-,1,1,0,-,-"
 
 CHECKSUM: "1147255362 2271730998"
 ANNOTATION: "SMC-D1-SINGLE-OUTSTANDING-DEMUX: each of these register blocks sits directly behind an axi_lite_demux with MaxTrans of one. The demux raises a port's AR valid only while its R FIFO is not full, pushes that FIFO at the AR handshake and pops it at the R handshake, and raises W valid only while its B FIFO, pushed at the W handshake and popped at B, is not full. The block answers R or B only after the accept that empties its AR or W holding register, so each AR and W arrives with the register empty and ready high: the valid-without-ready rows of AR and W cannot occur. The write-only UART map takes no reads, and its demux's W FIFO holds an AW's select until that AW's W is taken while its B FIFO holds each W back until the previous B, so when the next AW can first arrive the block holds the previous AW and W with no response in flight and accepts them that cycle, and an accept never meets a response ack. The zeroer's axi_to_axi_lite gates AW and AR on depth-one ID FIFOs, pushed at the handshake and popped at B or R, so its second AW or AR arrives only after the block answered the first. Behind two or more MaxTrans-1 stages in series, the filter, log-engine and UART blocks see the next AW only two cycles after W is taken, while a held read defers the write accept by one cycle at most. In front of cpu_ctrl and the zeroer, axi_to_axi_lite's burst splitter demux sizes its per-ID counters as idx_width(MaxTrans), one bit for a MaxTrans of two or less, so it admits one transaction at a time and passes the next AW, AR or W only after the previous response, when the block's holding registers are empty."
@@ -537,12 +510,6 @@ Condition 5 "2554685946" "(wdt_timeout_cluster_i[1] && (cycle_count[1] != 32'b0)
 Condition 7 "1916832996" "(wdt_timeout_cluster_i[2] && (cycle_count[2] != 32'b0)) 1 -1" (1 "01")
 Condition 9 "442641941" "(wdt_timeout_cluster_i[3] && (cycle_count[3] != 32'b0)) 1 -1" (1 "01")
 
-CHECKSUM: "415319206 2394443816"
-ANNOTATION: "SMC-C15-UNSIGNED-WRAP-DECODE: the padring decodes its GPIO window with a 32-bit subtraction from a base of 0xC0003000, so an address below the base wraps to at least 0x3FFFD000 and its index is far above the 65 GPIO wraps; the in-window test never passes below the base."
-MODULE: smc_padring
-Condition 1 "4002909003" "((axil_req_i.aw.addr >= GPIO_INTF_BASE_ADDR) && (((axil_req_i.aw.addr - GPIO_INTF_BASE_ADDR) >> 4) < smc_pkg::NumGpioWraps)) 1 -1" (1 "01")
-Condition 2 "3990162209" "((axil_req_i.ar.addr >= GPIO_INTF_BASE_ADDR) && (((axil_req_i.ar.addr - GPIO_INTF_BASE_ADDR) >> 4) < smc_pkg::NumGpioWraps)) 1 -1" (1 "01")
-
 CHECKSUM: "4027335339 4066947135"
 ANNOTATION: "SMC-D1-SINGLE-OUTSTANDING-DEMUX: each of these register blocks sits directly behind an axi_lite_demux with MaxTrans of one. The demux raises a port's AR valid only while its R FIFO is not full, pushes that FIFO at the AR handshake and pops it at the R handshake, and raises W valid only while its B FIFO, pushed at the W handshake and popped at B, is not full. The block answers R or B only after the accept that empties its AR or W holding register, so each AR and W arrives with the register empty and ready high: the valid-without-ready rows of AR and W cannot occur. The write-only UART map takes no reads, and its demux's W FIFO holds an AW's select until that AW's W is taken while its B FIFO holds each W back until the previous B, so when the next AW can first arrive the block holds the previous AW and W with no response in flight and accepts them that cycle, and an accept never meets a response ack. The zeroer's axi_to_axi_lite gates AW and AR on depth-one ID FIFOs, pushed at the handshake and popped at B or R, so its second AW or AR arrives only after the block answered the first. Behind two or more MaxTrans-1 stages in series, the filter, log-engine and UART blocks see the next AW only two cycles after W is taken, while a held read defers the write accept by one cycle at most. In front of cpu_ctrl and the zeroer, axi_to_axi_lite's burst splitter demux sizes its per-ID counters as idx_width(MaxTrans), one bit for a MaxTrans of two or less, so it admits one transaction at a time and passes the next AW, AR or W only after the previous response, when the block's holding registers are empty."
 ANNOTATION: "SMC-D2-W-FOLLOWS-AW: each of these register blocks is driven directly by an axi_lite_demux master port, which raises W valid only once the select its AW pushed is in the W FIFO and holds that AW valid until its handshake. The block keeps awready and wready equal except while it holds an AW without its W, so a W is never taken before its AW and the W holding register is never full with the AW register empty. cpu_ctrl and the zeroer take W only with its AW: the splitter demux routes W when that AW is handled, the ID FIFO in front of the block clears on the same B, and the block, empty by then, takes the AW in that cycle."
@@ -556,8 +523,6 @@ ANNOTATION: "SMC-P31-OCTS-CREDIT-SPEC: the system timer's register specification
 ANNOTATION: "SMC-C5-SIGNAL-IDENTITY: the source defines one signal from another, so a row that needs them apart cannot occur. A pair is taken only where VCS cannot score it in a zero-time delta: either one process writes both sides, or the condition sits in a clocked process, which samples settled values. cla_arithmetic_compare derives compare_equal and below_compare_int in one always_comb from the same masked value, so they are never high together; efuse_shadow_reg_access_control raises write_locked_o in the same always_comb only on the arm that forwards no request, so the shadow registers never see a forwarded write with it high. In clocked processes, uart_core assigns tx_enable and rx_enable the same expression and forms thr_rready from a term that includes thr_rvalid, and system_timer_octs_core forms credit_gen_pulse with enable as one of its terms. The test rewrites the dependent signal in those terms and takes a row only when that makes it unsatisfiable."
 ANNOTATION: "SMC-C13-COUNTER-VALID-PAIRED: the iDMA write unit resets its beat counter and its valid flag together, loads them together, and clears the flag in the cycle the counter steps from one to zero, so with the flag low the counter is zero. The system timer holds its count at zero until a start or sync load, and either one sets its sticky enable on the same edge, so with the enable low the count is zero too."
 MODULE: system_timer_octs_core
-Condition 8 "807256412" "(enable && credit_gen_pulse && (pulse_active == PULSE_IDLE)) 1 -1" (1 "011")
-Condition 8 "807256412" "(enable && credit_gen_pulse && (pulse_active == PULSE_IDLE)) 1 -1" (3 "110")
 Condition 15 "2786861643" "(is_primary_i && enable && (credit_counter_q == (reg_credit_val_i - 1))) 1 -1" (2 "101")
 Condition 24 "3308100124" "(enable && (timer_count_q > 64'b0)) 1 -1" (1 "01")
 

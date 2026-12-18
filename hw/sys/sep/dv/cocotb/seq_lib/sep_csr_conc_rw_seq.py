@@ -394,6 +394,14 @@ class SepCsrConcRw:
                 f"CTRL-CSR-CONC-OVERLAP FAIL: {tag}: master handshakes aw={aw} ar={ar} "
                 f"b={b} r={r}; the write and the read were not outstanding together"
             )
+        self.test.logger.info(
+            "CTRL-CSR-CONC-OVERLAP PASS: %s aw=%d ar=%d b=%d r=%d (ar<b and aw<r)",
+            tag,
+            aw,
+            ar,
+            b,
+            r,
+        )
         self.model[a.addr] = value
         rdata = int.from_bytes(bytes(rres.data_bytes)[:4], "little")
         if rd_exp is None:
@@ -457,6 +465,12 @@ class SepCsrConcRw:
                 f"CTRL-CSR-CONC-OVERLAP FAIL: {tag}: second AW handshake {aw2}, first B "
                 f"handshake {b1}; the second write was not issued before the first response"
             )
+        self.test.logger.info(
+            "CTRL-CSR-CONC-OVERLAP PASS: %s aw2=%d b1=%d (second AW before first B)",
+            tag,
+            aw2,
+            b1,
+        )
         self.model[a.addr] = x1
         self.model[b.addr] = x2
         for reg in dict.fromkeys((a, b)):

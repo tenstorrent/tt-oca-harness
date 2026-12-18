@@ -54,6 +54,9 @@ Tests
   TX and RX bring-up through the line engines, system loopback with a random
   line format including the modem fold-back, and the interrupt test register
   raising every source.
+* `uart_16550_baud_divisor_test` — bit period on tx of exactly 16 x DL clocks
+  for several divisor latch values, including one with a non-zero DLM, and a
+  character held while DL = 0 that starts once DL = 1.
 * `uart_16550_fifo_test` — TX and RX FIFO bursts, and DMA-ready pacing in
   mode 0 and mode 1 through the loopback.
 * `uart_16550_modem_test` — modem control outputs, modem status and delta
@@ -67,8 +70,8 @@ Tests
   loopback stick-parity assertion in `uart_16550_interrupt_test` moves to
   the external-line form and this leaf moves into `testlists/all.toml`.
 * `uart_16550_timeout_latch_release_test` — release of a latched reception
-  timeout by FIFO_ENABLE=0; the receiver FIFO reset and IER=0 legs are
-  observed only. Held out in `testlists/holdout.toml`.
+  timeout by FIFO_ENABLE=0 and by a receiver FIFO reset, and its masking by
+  IER.ERBFI.
 
 Expected behavior is taken from `../doc/architecture.adoc` and the three
 register maps under `../regs/`. The UART is also exercised inside the SMC

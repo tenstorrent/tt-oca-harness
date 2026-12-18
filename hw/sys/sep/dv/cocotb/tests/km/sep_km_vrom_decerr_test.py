@@ -7,11 +7,12 @@ no_cpu / +skip_fuse_sense / +km_rom_hex=km_rom_bus_err.parhex. Not
 
 Contract. The memory-map summary in ``hw/ip/key_manager/regs/key_manager.rdl``
 does not list VROM and ends with "Every other address | Reserved/Unmapped |
-DECERR". The KM CPU wrapper (``hw/ip/key_manager/rtl/picorv32_wrapper.sv``)
-decodes 0x1000_0000-0x1000_FFFF as VROM only when ``OCAH_KM_VROM`` is defined,
-a simulation-only define that SEP DV does not set, so the load reaches the AXI
-crossbar like any other unmapped address. This leaf grades that summary: a
-load from 0x1000_0000 must complete and answer DECERR. The KM CPU observes
+DECERR". ``hw/ip/key_manager/doc/architecture.adoc:685-689``: only a
+simulation build that defines ``OCAH_KM_VROM`` decodes the VROM window
+0x1000_0000-0x1000_FFFF; "Without the define the window is an unmapped
+address: a load or store answers DECERR". SEP DV does not set the define. This
+leaf grades that contract: a load from 0x1000_0000 must complete and answer
+DECERR. The KM CPU observes
 DECERR only as the sticky ``IRQ_STATUS.AXI_DECERR`` bit (``km_csr.rdl``).
 
 The image stores PRE_MARKER to KM SRAM word 0 just before the load and

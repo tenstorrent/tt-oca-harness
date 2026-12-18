@@ -67,8 +67,9 @@ Checkers:
   CHK-KMBOX-FLUSH  per flush cell (KM or SEP flush, FIFOs both empty, one
                    non-empty, both non-empty): KM flush: both FIFOs read empty
                    on both sides and KM_CTRL.flush reads 0; SEP flush: the
-                   outbound FIFO reads empty on both sides (inbound depth and
-                   SEP_CTRL.flush logged, control=1). The peer flushed-by-other
+                   outbound FIFO reads empty on both sides and SEP_CTRL.flush
+                   reads 0 (``sep_flush_cleared``); the inbound depth is logged
+                   (control=1). The peer flushed-by-other
                    bit sets, a write of 0 keeps it and a write of 1 clears it.
   CHK-KMBOX-IRQ    per enable run (S and its complement): in every check cycle
                    the CPU IRQ 4 handler count rises exactly when the OR of
@@ -120,7 +121,11 @@ Checkers:
 
 Controls (CTRL lines; a missing one fails the leaf): the level bits move at
 the first FIFO event; the three bits read 0 and KM_CTRL reads the pass value
-before each error pass; the outbound FIFO is full before the overflow; the
+before each error pass; the KM mailbox port of the KM crossbar
+(``km_cpu_axi_port_aw_hs_o``/``km_cpu_axi_port_w_hs_o`` bit 3) takes exactly
+the image's mailbox stores of each error pass, 6 for underflow and 8 + DEPTH
+for overflow, so the write of 0 to KM_IRQ_STATUS reached the mailbox
+(CTRL-KMBOX-ERR-WRITES); the outbound FIFO is full before the overflow; the
 peer bit reads 0 and the depths read the fill before each flush; KM_CTRL and
 IRQ_STATUS read the interrupt-phase values; the line is low with no source
 before each run, the outbound FIFO is full at its start, each source raises
@@ -187,7 +192,7 @@ from pathlib import Path
 
 import cocotb
 import pyuvm
-from cocotb.triggers import ClockCycles, ReadOnly, RisingEdge
+from cocotb.triggers import ClockCycles, FallingEdge, ReadOnly, RisingEdge
 from env import sep_km_img_param as kip
 from env.sep_axi_agent import SepAxiOp
 from env.sep_chk_log import SepChkLog, word_digest
@@ -229,6 +234,12 @@ _RACE_D_MAX = 4_096
 _RACE_HOST_UNIT = 4  # host clocks per step below d = 0
 _RACE_SALT = 0x5243_4531
 _LABEL_CLKS = 2
+_MBOX_PORT = 1 << 3  # KM-AXIV bit of the KM mailbox port of the KM crossbar
+# KM mailbox stores of one error pass of the image, from its release by the
+# host sync to its PH_ERR publish. Underflow: KM_CTRL, KM_STATUS, KM_IRQ_STATUS,
+# the write of 0 and the write of 1 to KM_IRQ_STATUS, KM_STATUS. Overflow: the
+# same six plus the DEPTH-word fill and two KM_WRITE_DATA overflow words.
+_ERR_MBOX_WRITES = {"udf": 6, "ovf": 8 + m.DEPTH}
 
 
 def _km_addr(name: str) -> int:
@@ -300,7 +311,17 @@ class sep_km_mailbox_km_side_rand_test(sep_base_test):
         return seq.resp_code
 
     async def _sync(self) -> None:
+        self.mbox_wr_at_sync = dict(self.mbox_wr)
         await self._sep_wr(KM_MBOX_WRITE_DATA, m.SYNC_WORD)
+
+    async def _count_mbox_writes(self) -> None:
+        """Count the AW and W handshakes of the KM mailbox port, once per clock."""
+        top = cocotb.top
+        while True:
+            await FallingEdge(top.clk_i)
+            await ReadOnly()
+            self.mbox_wr["aw"] += bool(self.rd(top.km_cpu_axi_port_aw_hs_o, _MBOX_PORT))
+            self.mbox_wr["w"] += bool(self.rd(top.km_cpu_axi_port_w_hs_o, _MBOX_PORT))
 
     def _irq_agg(self) -> int:
         """The KM mailbox line of the SEP interrupt aggregator."""
@@ -399,6 +420,8 @@ class sep_km_mailbox_km_side_rand_test(sep_base_test):
         self.bus_bad: list[str] = []
         self.flushed_irq_done = False
         self.sticky_pre = 0
+        self.mbox_wr = {"aw": 0, "w": 0}
+        self.mbox_wr_at_sync = dict(self.mbox_wr)
         self._check_image(seed)
 
         # Step 1: no_cpu bring-up with fuse sense skipped, KM release.
@@ -407,6 +430,7 @@ class sep_km_mailbox_km_side_rand_test(sep_base_test):
         await self._wait_sep_reset_n()
         self.swrst = SepSwReset(self)
         await self.swrst.release("km")
+        mbox_counter = cocotb.start_soon(self._count_mbox_writes())
 
         await self._step_reset()
         open_graded_window(TEST, self.logger)
@@ -418,6 +442,7 @@ class sep_km_mailbox_km_side_rand_test(sep_base_test):
         await self._step_flush()
         await self._step_race()
         await self._step_irq()
+        mbox_counter.cancel()
         close_graded_window(self.logger)
         await self._step_end()
         self._ready_tap()
@@ -797,6 +822,17 @@ class sep_km_mailbox_km_side_rand_test(sep_base_test):
                 raise AssertionError(
                     f"IMG-MBOX-KM error pass {r[:3]}, host {[idx, int(ovf), resp]}"
                 )
+            aw = self.mbox_wr["aw"] - self.mbox_wr_at_sync["aw"]
+            w = self.mbox_wr["w"] - self.mbox_wr_at_sync["w"]
+            self._ctrl(
+                "KMBOX-ERR-WRITES",
+                aw == _ERR_MBOX_WRITES[cond] and w == _ERR_MBOX_WRITES[cond],
+                condition=cond,
+                resp=resp,
+                writes=_ERR_MBOX_WRITES[cond],
+                aw_hs=aw,
+                w_hs=w,
+            )
             self._ctrl(
                 "KMBOX-ERR-PRE",
                 not (r[4] & st_bit) and not (r[5] & irq_bit) and not (r[6] & m.CSR_SLVERR),
@@ -1075,7 +1111,7 @@ class sep_km_mailbox_km_side_rand_test(sep_base_test):
                     sep_out_depth=sep_post_d[0],
                     control_km_in_depth=km_post[1],
                     control_sep_in_depth=sep_post_d[1],
-                    control_sep_flush_bit=int(bool(sep_ctrl_last & m.S_CTRL_FLUSH)),
+                    sep_flush_cleared=int(poll_ok),
                     flushed_seen=r[11],
                 )
                 self.chk.info("KMBOX-FLUSH-TIME", init=init, cell=cell, sep_ctrl_polls=polls)

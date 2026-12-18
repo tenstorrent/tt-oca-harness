@@ -22,7 +22,8 @@ Probes: ``HOST-MBX`` (``SEP_STATUS``, ``SEP_READ_DATA``, ``SEP_IRQ_STATUS``),
 ``KM-ISO`` (the three KM isolated probes), ``KM-COUNT`` (``km_rom_req_count_o``),
 ``dbg_sep_reset_n_o`` (in ``pulse_rst_ni``) and the read-only tap ``KM-CSR``
 (``km_csr_cold_boot_done_o``, ``km_csr_scrambler_key_wr_count_o``,
-``km_csr_scrambler_ctrl_o``), and ``KM-AXIV`` (``km_cpu_axi_valid_o``, the KM
+``km_csr_scrambler_ctrl_o``), the read-only tap ``KM-OUTFIFO``
+(``km_outfifo_depth_o``), and ``KM-AXIV`` (``km_cpu_axi_valid_o``, the KM
 CPU AXI master valids, ``km_cpu_axi_ready_o``, the readies of the same
 channels, ``km_cpu_rst_n_o``, the KM CPU reset, and the slave side of the KM
 crossbar, one bit per master port: ``km_cpu_axi_port_ar_hs_o`` and
@@ -39,10 +40,11 @@ Checks:
                   clocks of the release; a boot that misses the bound fails the
                   leaf at that boot
   CHK-BOOT-ORDER  at both cold boots COLD_BOOT_DONE reads 0 while the KM is held
-                  and rises before the first host read that shows the READY word
+                  and rises before the clock at which the READY word enters the
+                  outbound FIFO (``KM-OUTFIFO``)
   CHK-BOOT-ORDER-WARM
                   at every warm boot COLD_BOOT_DONE reads 1 while the KM is held
-                  and after the READY word (``reset_controller.adoc:97,183``;
+                  and after the READY word (``reset_controller.adoc:99,187``;
                   ``km_csr.rdl:697,701``; ``architecture.adoc:1128``)
   CHK-BOOT-FLUSH  at each warm reset of the warm-reset leg: the FIFOs keep their
                   words while the KM is held (every stale write OKAY, inbound depth
@@ -281,26 +283,35 @@ class _Boot:
     in_after: int
     boot_clk: int
     ready_cycle: int
+    push_cycle: int | None
     rise_cycle: int | None
     scr_count0: int
 
 
 class _Watch:
-    """Clock counter and the COLD_BOOT_DONE rise (KM-CSR), sampled in ReadOnly every clock."""
+    """Clock counter, the COLD_BOOT_DONE rise (KM-CSR) and the first outbound push
+    (KM-OUTFIFO), sampled in ReadOnly every clock."""
 
     def __init__(self, test: sep_base_test) -> None:
         self.test = test
         self.clk = cocotb.top.clk_i
         self.cbd = cocotb.top.km_csr_cold_boot_done_o
+        self.outd = cocotb.top.km_outfifo_depth_o
         self.cyc = 0
         self.rise: int | None = None
+        self.push: int | None = None
+        self._parked = 0
         self._armed = False
 
     def start(self) -> None:
         cocotb.start_soon(self._run())
 
-    def arm(self) -> None:
+    def arm(self, parked_out: int) -> None:
+        """Record the next COLD_BOOT_DONE rise, and the first clock at which the
+        outbound depth leaves both 0 and ``parked_out`` (the depth held over the reset)."""
         self.rise = None
+        self.push = None
+        self._parked = parked_out
         self._armed = True
 
     async def _run(self) -> None:
@@ -309,8 +320,17 @@ class _Watch:
             await ReadOnly()
             self.cyc += 1
             # An unknown flag reads 0, so a missing rise fails CHK-BOOT-ORDER.
-            if self._armed and self.test.rd(self.cbd, allow_unknown=True):
+            if not self._armed:
+                continue
+            if self.rise is None and self.test.rd(self.cbd, allow_unknown=True):
                 self.rise = self.cyc
+            # An unknown depth reads 0, so it records no push.
+            if self.push is None and self.test.rd(self.outd, allow_unknown=True) not in (
+                0,
+                self._parked,
+            ):
+                self.push = self.cyc
+            if self.rise is not None and self.push is not None:
                 self._armed = False
 
 
@@ -861,7 +881,7 @@ class sep_km_boot_reset_rand_test(sep_base_test):
         """
         scr0, _ = await self._scr()
         self.boot_tries += 1
-        self.watch.arm()
+        self.watch.arm(parked_out)
         await self.swrst.release("km")
         t_rel = self.watch.cyc
         while True:
@@ -869,6 +889,7 @@ class sep_km_boot_reset_rand_test(sep_base_test):
             if out_d not in (0, parked_out):
                 ready_cycle = self.watch.cyc
                 rise = self.watch.rise
+                push = self.watch.push
                 break
             if self.watch.cyc - t_rel > READY_BOUND_CLK:
                 self.chk.ok(
@@ -900,6 +921,7 @@ class sep_km_boot_reset_rand_test(sep_base_test):
             in_after=in_after,
             boot_clk=ready_cycle - t_rel,
             ready_cycle=ready_cycle,
+            push_cycle=push,
             rise_cycle=rise,
             scr_count0=scr0,
         )
@@ -941,21 +963,29 @@ class sep_km_boot_reset_rand_test(sep_base_test):
     def _boot_order(self, b: _Boot, held: int) -> None:
         """CHK-BOOT-ORDER at a cold boot."""
         # The flag reads 0 while the KM is held, so a rise after the arm is this
-        # boot setting it; a flag already 1 while held fails the check.
+        # boot setting it; a flag already 1 while held fails the check. The grade
+        # is against the clock at which RESP_KM_READY enters the outbound FIFO.
+        ok = (
+            held == 0
+            and b.rise_cycle is not None
+            and b.push_cycle is not None
+            and b.rise_cycle < b.push_cycle
+        )
         self.chk.ok(
             "BOOT-ORDER",
-            held == 0 and b.rise_cycle is not None and b.rise_cycle < b.ready_cycle,
+            ok,
             boot="cold",
             tag=b.tag,
             held=held,
             cold_boot_done_cycle=b.rise_cycle if b.rise_cycle is not None else "none",
+            ready_push_cycle=b.push_cycle if b.push_cycle is not None else "none",
             ready_visible_cycle=b.ready_cycle,
         )
 
     def _boot_order_warm(self, tag: str, cbd_held: int, cbd_ready: int) -> None:
         """CHK-BOOT-ORDER-WARM: a KM warm reset keeps COLD_BOOT_DONE at 1.
 
-        ``hw/sys/sep/doc/reset_controller.adoc:97,183``: SW_RESET_N bit 0 drives the
+        ``hw/sys/sep/doc/reset_controller.adoc:99,187``: SW_RESET_N bit 0 drives the
         KM warm reset; ``hw/ip/key_manager/regs/km_csr.rdl:697,701``: the bit stays
         set until the next cold reset; ``hw/ip/key_manager/doc/architecture.adoc:1128``:
         on a warm reset ``COLD_BOOT_DONE`` already reads 1. The cold-boot reference

@@ -10,6 +10,61 @@ minor release it updates.
 
 ## [Unreleased]
 
+### Added
+
+- SMC and SMU outputs `i2c_interrupt_o[NumI2c-1:0]` and
+  `i3c_interrupt_o[NumI3c-1:0]`: each I2C and I3C instance's interrupt, raw on
+  the peripheral clock like `uart_interrupt_o`, so another CPU can take an
+  instance's interrupt. The SMC PLIC sources are unchanged (#4483).
+- External JTAG block build: `smu_cfg_t.JTAG_ENABLE` and the `dtp` parameter
+  `JTAG_ENABLE` (default 1). With 0 (presets `ExtJtagCfg` at `CFG_IDX` 2 and
+  `ExtJtagNoSepCfg` at `CFG_IDX` 3), the DTP holds no TAP, STAP, SIB or TDR, and
+  keeps the cross-trigger network and the three JTAG2AXI bridge cores. 21 new
+  `smu` ports and 20 new `dtp` ports carry the DEBUG_CONTROL controls, the
+  IC_RESET overrides, the DMI TDR I/O of the bridges, the SMC and SEP CPU debug
+  TAPs, `sep_dbg_disable_o` (from flops that reset to closed) and
+  `powergood_stable_o`. The new inputs have no declared default. Their closed
+  value is 0, except the `.val` half of the two IC_RESET slices, which is all
+  ones. The adopter supplies the external JTAG block for this build; the
+  harness has none. `hw/top/smu_wrapper.sv` ties the new inputs to their closed
+  values.
+- `jtag_dmi_tdr` holds the DTMCS and DMI TDRs of a JTAG2AXI bridge;
+  `jtag_dmi2axi` is the bridge core and takes the DMI TDR I/O
+  (`jtag_tap_pkg::dmi_tdr_req_t`, `dmi_tdr_rsp_t`).
+
+### Changed
+
+- The UART divides its clock by the divisor latch value, as a 16550 does: the
+  rate is `clock / (16 * DL)` for DL = {`DLM`, `DLL`} of 1 or more, and DL = 1
+  gives the maximum, `clock / 16`. It divided by DL + 1 before, so firmware that
+  subtracts 1 from the divisor it computes must stop doing so; a fixed divisor
+  now runs faster (twice as fast at DL = 1). DL = 0 still disables the
+  transmitter and the receiver (#4475).
+- The DTP JTAG interface unit is `u_dtp.gen_jtag.u_jtag_intf_unit`, and the
+  DTMCS and DMI TDRs of each JTAG2AXI bridge are `u_<bridge>_jtag2axi_tdr`. The
+  debug-disable select register of each bridge core is
+  `security_select_q_n0_scan`.
+- The DTP gates the JTAG IC_RESET overrides with the lifecycle debug levels of
+  `dbg_disable_i`, after the select of the external JTAG block inputs, in both
+  builds. `stap_smc` gates the SMC fuse, warm and subsystem cold and warm
+  overrides (new `dtp` parameter `JTAG_IC_RESET_SMC_GATE`), and `stap_sep`
+  gates each SEP override. The new field `smu_cfg_t.JTAG_IC_RESET_EXT_GATE`,
+  which `smu` passes to the new `dtp` parameter `JTAG_IC_RESET_EXT_GATE`,
+  selects the levels that gate the external slice: `stap_smc` in each preset.
+  The IC_RESET outputs of `dtp` are thus gated also when `dtp` is used alone;
+  its default `JTAG_IC_RESET_SMC_GATE` gates no SMC override. The SMC cold and
+  cool overrides stay open in each lifecycle state. While a level is closed, the
+  gated override enables are 0. The TDR keeps its value, so a held override
+  acts again when the level opens. The Security Disable Recovery must match the
+  token before the `sep_reset_n` override can act.
+
+### Fixed
+
+- The UART reception timeout stayed pending after a receive FIFO reset or a
+  change of `FCR.FIFO_ENABLE`, and `IER.ERBFI` did not mask it. Both now clear
+  it, and `IER.ERBFI` enables it, so `ITR.TRTI` forces it only while `ERBFI` is
+  set (#4476).
+
 ## [0.8.0] - 2026-12-15 (Beta)
 
 ### Added

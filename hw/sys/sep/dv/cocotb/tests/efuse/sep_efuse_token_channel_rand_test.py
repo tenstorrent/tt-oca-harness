@@ -27,7 +27,9 @@ Persistence, Implementation Requirements; ``hw/ip/efuse/regs/gen/adoc/efuse_mmr.
 
 Independence cell, once per channel: every channel settles to the verdict opposite
 to the new verdict V of the go channel, then with no go each other array takes a
-token that gives V (CTRL-TOKEN-INDEP-PEND reads it at the word tap). A go that also
+token that gives V (CTRL-TOKEN-INDEP-PEND reads it at the word tap;
+CTRL-TOKEN-INDEP-ARMED reads all eight words back at the frontdoor and every other
+channel still at its held code). A go that also
 starts another channel re-hashes that array to V, and a result copied into another
 channel is V, so either changes a held code that CHK-TOKEN-INDEP requires unchanged.
 
@@ -74,12 +76,12 @@ After the SEC_DIS Mismatch of the walk, ``security_disable_o`` reads 0, and it
 read 1 before that go (CHK-SDIS-AFTER-FOREIGN; ``token_processing.adoc``, Post
 Token Matching Handling: SEC_DIS acts while its match holds).
 
-Go while busy (``token_processing.adoc:107-108``, no submission queue). The leg
+Go while busy (``token_processing.adoc:108-109``, no submission queue). The leg
 runs on every channel, the drawn channel first and then the other two in channel
 order. On its channel the leg times a single go: T is the ``clk_i`` cycles from the B
 handshake of the go to the comparator rails showing a verdict
 (``token_cmp_match_{p,n}_o``, all three pairs opposite and in agreement,
-``token_processing.adoc:132-133``). It then writes the right token, goes, and
+``token_processing.adoc:133-134``). It then writes the right token, goes, and
 writes a second go with the words unchanged so that its B handshake lands at a
 drawn delay in [T/4 + T/8, 3T/4 - T/8] after the first. The verdict comes at
 T after the first go (+/- 4 cycles), is Match, and the rails and every
@@ -100,8 +102,8 @@ no specification states the layout of the digest in the shadow words) and is the
 control ``CTRL-TOKEN-DIGEST-LAYOUT`` of the hold, idle-first and later legs, which
 need that held Match.
 
-CHK-TOKEN-CODES grades every match-register read of the leaf, the multi-go and
-refill cells included, once after the last read.
+CHK-TOKEN-CODES ``scope=leaf`` grades every match-register read of the leaf, the
+multi-go and refill cells included, after the last read.
 
 Checkers: CHK-TOKEN, CHK-TOKEN-CODES, CHK-TOKEN-HOLD, CHK-TOKEN-INDEP,
 CHK-NORESET, CHK-TOKEN-RETAIN, CHK-TOKEN-PRESENSE, CHK-TOKEN-GWB, CHK-TOKEN-HMAC,
@@ -256,7 +258,7 @@ class _RailWatch:
     Each ``clk_i`` rising edge advances ``cyc``; ``trans`` lists (cyc, state) at
     each state change. The state is ``CODE_MATCH`` when every copy shows p 1 and
     n 0, ``CODE_MISMATCH`` when every copy shows p 0 and n 1 (all pairs opposite
-    and in agreement, ``token_processing.adoc:132-133``), None for any other
+    and in agreement, ``token_processing.adoc:133-134``), None for any other
     known value and -1 for an X or Z bit.
     """
 
@@ -1008,6 +1010,22 @@ class sep_efuse_token_channel_rand_test(sep_base_test):
                 go=_CH_NAME[c],
                 held=",".join(f"{_CH_NAME[ch]}:0x{v:02x}" for ch, v in held.items()),
                 pend_code=f"0x{exp:02x}",
+            )
+            # The pending words read back at the frontdoor, and with no go every other
+            # channel still reads its held code.
+            landed = dict.fromkeys(others, 0)
+            for ch in others:
+                want = token_words(_verdict_token(ch, exp))
+                for k, addr in enumerate(TOKEN_ARRAY_ADDR[ch]):
+                    landed[ch] += int(await self._rd(addr) == want[k])
+            armed = {ch: await self._code(ch) for ch in others}
+            ind_tok_ok &= self._ctrl(
+                "TOKEN-INDEP-ARMED",
+                all(armed[ch] == held[ch] and landed[ch] == 8 for ch in others),
+                go=_CH_NAME[c],
+                held=",".join(f"0x{held[ch]:02x}" for ch in others),
+                armed=",".join(f"0x{armed[ch]:02x}" for ch in others),
+                words_landed=",".join(f"{_CH_NAME[ch]}:{landed[ch]}/8" for ch in others),
             )
             self._resume(tag_ind)
             run, ok = await self._graded_go(c, tok, exp, shape, f"ind.{c}.go")

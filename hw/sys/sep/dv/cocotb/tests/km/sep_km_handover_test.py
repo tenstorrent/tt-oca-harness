@@ -149,9 +149,13 @@ class sep_km_handover_test(sep_base_test):
         # flush can set it again.
         await self.km.write_irq_status(1 << KM_IRQ_FLUSHED_BY_KM)
         irq = await self.km.read_irq_status()
-        assert not irq & (1 << KM_IRQ_FLUSHED_BY_KM), (
-            f"CHK-COMMIT FAIL: FLUSHED_BY_KM still set after W1C before the stream "
-            f"(SEP_IRQ_STATUS=0x{irq:08x})"
+        if irq & (1 << KM_IRQ_FLUSHED_BY_KM):
+            raise AssertionError(
+                "CTRL-MISSING COMMIT-CLR: FLUSHED_BY_KM=1 after W1C before the stream "
+                f"(SEP_IRQ_STATUS=0x{irq:08x})"
+            )
+        self.logger.info(
+            "CTRL-COMMIT-CLR PASS: FLUSHED_BY_KM=0 after W1C (SEP_IRQ_STATUS=0x%08x)", irq
         )
         await self.km.post_raw_words(list(_MUTABLE_FW_BLOB_SMALL) + [_blob_crc()])
         for _ in range(20_000):

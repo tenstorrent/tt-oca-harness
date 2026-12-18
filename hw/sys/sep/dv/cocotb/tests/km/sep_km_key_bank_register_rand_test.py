@@ -88,7 +88,7 @@ Checks (each anchored on a POKE readback or the POKE handler count):
                    reset the shared-key KEY_CTRL.key_valid and the 8 KEY words
                    also read 0. "Each engine wrapper, ``u_sep_trng`` and the Key
                    Manager crossbar are reset by their ``gated_rst_ni`` bit"
-                   (``hw/sys/sep/doc/reset_controller.adoc:131-132``);
+                   (``hw/sys/sep/doc/reset_controller.adoc:133-134``);
                    ``KEY_VALID`` ``reset = 1'b0`` (``aes_wrapper_key.rdl:75``,
                    the same field in each wrapper), shared-key ``KEY``
                    ``reset = 32'h0`` and ``KEY_VALID`` ``reset = 1'b0``
@@ -102,13 +102,13 @@ Checks (each anchored on a POKE readback or the POKE handler count):
   CHK-BANK-RST-OTHERS after each engine ``SW_RESET_N`` park and release, the
                    banks of every other engine still read KEY_CTRL.key_valid 1:
                    the ``gated_rst_ni`` bit of an engine resets that engine's
-                   wrapper only (``reset_controller.adoc:131-132``)
+                   wrapper only (``reset_controller.adoc:133-134``)
   CHK-KM-PARK      POKE image (``km_rom_poke``, no boot shred): the eight
                    KEY_CTRL.key_valid bits read the same after a KM
                    ``SW_RESET_N`` park and release as before it. The KM warm
                    reset does not list the engine banks
                    (``hw/ip/key_manager/doc/architecture.adoc:155-173``,
-                   ``reset_controller.adoc:183-187``), and only a rising edge
+                   ``reset_controller.adoc:187-191``), and only a rising edge
                    of ``wipe_state_i`` or a CPU trap clears them
                    (``architecture.adoc:513-519``). Its control
                    ``CTRL-KM-PARK-LIVE`` requires the set writes accepted and
@@ -124,7 +124,7 @@ Checks (each anchored on a POKE readback or the POKE handler count):
                    (``hw/ip/key_manager/regs/gen/adoc/memory_map.adoc``, last
                    window ends at 0x0001_CFFF), it is outside the VROM window
                    (``architecture.adoc:685-689``), and an access no component
-                   owns is refused with DECERR (``doc/trm/src/memory_map.adoc:89-91``);
+                   owns is refused with DECERR (``doc/trm/src/memory_map.adoc:90-92``);
                    the KM CPU sees the error only in IRQ_STATUS
                    (``hw/ip/key_manager/doc/index.adoc:63``). Its control
                    ``CTRL-KM-UNMAP-REACH`` requires the KM AXI-adapter write
@@ -135,9 +135,9 @@ Checks (each anchored on a POKE readback or the POKE handler count):
                    engine's first KEY_CTRL returns read data 0x1501A7ED and
                    sets IRQ_STATUS.AXI_SLVERR and not AXI_DECERR: the engine
                    reset isolates its Key Manager key path
-                   (``hw/sys/sep/doc/reset_controller.adoc:154``), and a new
+                   (``hw/sys/sep/doc/reset_controller.adoc:156``), and a new
                    transaction on an isolated path completes with SLVERR and
-                   read data 0x1501A7ED (``reset_controller.adoc:140-142``).
+                   read data 0x1501A7ED (``reset_controller.adoc:142-144``).
                    Its control ``CTRL-KM-ISO-RD-HELD`` requires the key-path
                    isolate-complete bit (``crypto_isolated_probe_o``,
                    ``km_<engine>``) to read 1 before and after the load
@@ -168,17 +168,19 @@ Checks (each anchored on a POKE readback or the POKE handler count):
                    value. The outcomes of an OKAY store are the strobed lanes
                    merged or the whole bus word written (IHI0022, AXI4-Lite
                    "Write strobes"; ``kp.stb_outcomes`` for the ``sw = rw``
-                   fields). With byte lane 0 off and data bit 0 = 1 on a field
-                   that reads 1, both give 1: the IRQ_ENABLE store with the
-                   enable 1 and the bank KEY_CTRL store with key_valid 1
-                   (``sw = rw``, ``<engine>_wrapper_key.rdl:71,76``,
-                   ``abr_wrapper_key.rdl:70,75,184,187``), 9 stores; the line
-                   gives the graded count. A store answered with an error is not
-                   graded: IHI0022 does not state the register value after it.
-                   With no such store answered OKAY the run logs
+                   fields); the whole word is the W data the tb write capture
+                   (``km_axi_wr_data_o``) observed for the store, and a store
+                   whose W data was not observed, or lacks the store data on
+                   its strobed lanes, fails. Every store whose two outcomes
+                   agree under the observed W data is graded (``sw = rw``,
+                   ``<engine>_wrapper_key.rdl:71,76``,
+                   ``abr_wrapper_key.rdl:70,75,184,187``); the line gives the
+                   count. Control CTRL-KEYCSR-SUBWORD-KEEP-REACH: at least one
+                   store has agreeing outcomes. A store answered with an error
+                   is not graded: IHI0022 does not state the register value
+                   after it. With no agreeing store answered OKAY the run logs
                    ``INFO-KEYCSR-SUBWORD-KEEP`` and does not require the check.
-                   The other 11 stores have two allowed values and are logged
-                   only
+                   The stores whose outcomes differ are logged only
 
 Key-CSR no-op leg (after the ML-KEM delivery that sets up the reset leg; own
 ``SepSeededRng`` stream, the run seed XOR a leg salt). The POKE image makes one
@@ -192,7 +194,7 @@ AXI-adapter write capture to show exactly these 20 stores with their strobes;
 writes to the shared-key KEY_CTRL and IRQ_STATUS (strobes 0xf) in their order;
 ``CTRL-KEYCSR-STATE`` requires the field state before each store and the
 restored state after the leg. ``OBS-KEYCSR-SUBWORD`` logs per store the field
-read before and after, the data bit 0 on byte lane 0, the two outcome values
+read before and after, the observed W data of the store, the two outcome values
 and the store response; the response is not graded. The KM key buses are
 AXI4-Lite (``hw/sys/sep/doc/crypto.adoc:28,37,92``,
 ``hw/ip/key_manager/doc/architecture.adoc:29,288,313``), and the AXI4-Lite
@@ -239,7 +241,7 @@ Shards (``env/sep_shard.py``): without ``+sep_shard`` the leaf runs every leg
 and grades every check. ``+sep_shard=2`` (testlist entry
 ``sep_km_key_bank_register_rand_test``) runs every leg too; its step 6 grades
 CHK-BANK-SK-CONSUME and logs the KEY words after the consume and after the
-refused set (``OBS-SK-WORDS``) without CHK-BANK-SK-SW. ``+sep_shard=1``
+refused set (``INFO-SK-WORDS``) without CHK-BANK-SK-SW. ``+sep_shard=1``
 (entry ``sep_km_key_bank_register_rand_test_sk_sw``) runs steps 2 to 7, the
 same steps in the same order as the full leaf, and is the entry that grades
 CHK-BANK-SK-SW. Both the run without a shard and shard 2 grade the key-CSR
@@ -247,7 +249,7 @@ no-op leg, CHK-BANK-RST, CHK-BANK-RST-OTHERS, CHK-KM-PARK, CHK-KM-UNMAP-DECERR
 and CHK-KM-ISO-RD.
 
 Logged only: the share-read responses; the reserved KEY_CTRL bits of the eight
-banks at reset; the shared-key words before the consume (``OBS-SK-WORDS``,
+banks at reset; the shared-key words before the consume (``INFO-SK-WORDS``,
 ``phase=before_consume``); the shared-key KEY_CTRL and IRQ_STATUS after an
 engine reset (``INFO-BANK-RST``) and after a KM PARK (``INFO-KM-PARK``).
 """
@@ -336,7 +338,7 @@ _SRAM_EXEC_ENABLE = _KM_CSR.fields("SRAM_EXEC_MODE_REG")["ENABLE"]["bm"]
 _KEYCSR_SALT = 0x4B43_5352
 _KEYCSR_LANES = ((1, 1), (1, 2), (1, 3), (2, 2))
 # Key-bus legs. Read data of a new transaction on an isolated path
-# (hw/sys/sep/doc/reset_controller.adoc:140-142).
+# (hw/sys/sep/doc/reset_controller.adoc:142-144).
 _ISO_DATA = 0x1501_A7ED
 # Bits [31:29] and [27:17] set and bit 28 clear: past the last KM window
 # (0x0001_CFFF) and outside the VROM window (0x1000_0000-0x1000_FFFF).
@@ -395,8 +397,8 @@ def _nonzero_at(words) -> list[int]:
     return [i for i, w in enumerate(words) if w]
 
 
-def _h(v: int) -> str:
-    return f"0x{v:08x}"
+def _h(v: int | None) -> str:
+    return "X" if v is None else f"0x{v:08x}"
 
 
 def _v(v: int) -> str:
@@ -451,9 +453,9 @@ def _decode_state(res: list[kp.PokeResult]) -> dict:
 
 def _keycsr_store(rng: SepSeededRng, word: int, bit0: int) -> tuple[int, int, int]:
     """(addr, data, size) of one KM CPU ``sb``/``sh`` into ``word`` whose strobes
-    leave byte lane 0 off. The CPU puts the low ``size`` bytes of ``data`` on
-    every lane group (``kp.stb_bus_word``), so byte lane 0 carries data bit 0
-    unstrobed; it is ``bit0``, and the strobed lanes carry non-zero data."""
+    leave byte lane 0 off. Data bit 0 is ``bit0``, so W data that repeats the
+    store data on every lane carries it on the unstrobed byte lane 0, and the
+    strobed lanes carry non-zero data."""
     size, off = rng.choice(_KEYCSR_LANES)
     bits = 8 * size
     data = rng.getrandbits(bits) | 1 if bit0 else rng.randrange(1, 1 << (bits - 1)) << 1
@@ -466,19 +468,24 @@ def _lanes(addr: int, size: int) -> int:
 
 
 def _keycsr_outcomes(
-    onwrite: str, before: int, addr: int, size: int, data: int, field: int
-) -> tuple[int, int]:
+    onwrite: str, before: int, addr: int, size: int, data: int, field: int, bus: int | None
+) -> tuple[int, int | None]:
     """(lanes merged, whole bus word written) of ``field`` after one store.
 
     ``onwrite`` is the field's RDL write action: ``rw`` (plain), ``woclr`` (a 1
-    clears) or ``wzc`` (a 0 clears).
+    clears) or ``wzc`` (a 0 clears). The whole word is the observed W data
+    ``bus`` of the store; it is None when that write was not observed or its
+    strobed lanes do not carry the store data.
     """
     if onwrite == "rw":
-        return kp.stb_outcomes(before, addr, size, data, field)
-    word, lm = kp.stb_bus_word(data, size), kp.stb_lane_mask(addr, size)
+        return kp.stb_outcomes(before, addr, size, data, field, bus)
+    lane, lm = kp.stb_lane_data(addr, size, data), kp.stb_lane_mask(addr, size)
+    w = None if bus is None or bus & lm != lane else bus
     if onwrite == "woclr":
-        return before & ~(word & lm) & field, before & ~word & field
-    return before & (word | ~lm) & field, before & word & field
+        whole = None if w is None else before & ~w & field
+        return before & ~lane & field, whole
+    whole = None if w is None else before & w & field
+    return before & (lane | ~lm) & field, whole
 
 
 def _resp(r: kp.PokeResult) -> str:
@@ -907,7 +914,9 @@ class sep_km_key_bank_register_rand_test(sep_base_test):
         ]
         r = await self._run(ops)
         pre = tuple(r[1].data)
-        self.chk.obs("SK-WORDS", phase="before_consume", words_sha=word_digest(pre))
+        self.chk.info(
+            "SK-WORDS", chk="CHK-SK-WORDS", phase="before_consume", words_sha=word_digest(pre)
+        )
         self._control(
             "SK-PRE-CONSUME",
             bool(r[0].value & pl.SK_VALID) and any(pre) and _ok(r[0]) and _ok(r[1]),
@@ -935,8 +944,13 @@ class sep_km_key_bank_register_rand_test(sep_base_test):
             set_km_sk_pass(label, self.logger)
             await ClockCycles(self.dut.clk_i, _LABEL_CLKS)
         if not grade_words:
-            self.chk.obs("SK-WORDS", phase="after_consume", nonzero_at=_nonzero_at(r[4].data))
-            self.chk.obs("SK-WORDS", phase="after_set", nonzero_at=_nonzero_at(r[7].data))
+            sk_sw = "CHK-BANK-SK-SW (_sk_sw entry)"
+            self.chk.info(
+                "SK-WORDS", chk=sk_sw, phase="after_consume", nonzero_at=_nonzero_at(r[4].data)
+            )
+            self.chk.info(
+                "SK-WORDS", chk=sk_sw, phase="after_set", nonzero_at=_nonzero_at(r[7].data)
+            )
             return
         # Zeroize: the words read 0 after the consume and stay 0 after the
         # refused set.
@@ -1525,10 +1539,14 @@ class sep_km_key_bank_register_rand_test(sep_base_test):
         rsvd_bad, keep_bad, keep_n, keep_graded = [], [], 0, 0
         for name, onwrite, pre, (a, d, size), st, rb, field, rsvd in rows:
             before = pre.value & field
-            merged, whole = _keycsr_outcomes(onwrite, before, a, size, d, field)
+            bus = self.poke.bus_word(st)
+            merged, whole = _keycsr_outcomes(onwrite, before, a, size, d, field, bus)
             got = rb.value & field
             keep = "two_values"
-            if merged == whole:
+            if whole is None:
+                keep = "w_data_unobserved"
+                keep_bad.append(f"{name}:w_data=X")
+            elif merged == whole:
                 keep_n += 1
                 keep = "graded" if _ok(st) else "not_graded_error_response"
                 if keep == "graded":
@@ -1543,9 +1561,9 @@ class sep_km_key_bank_register_rand_test(sep_base_test):
                 offset=a & 3,
                 size=size,
                 data=f"0x{d:x}",
-                lane0_bit0=kp.stb_bus_word(d, size) & 1,
+                w_data=_h(bus),
                 lanes_merged=int(bool(merged)),
-                whole_word=int(bool(whole)),
+                whole_word="X" if whole is None else int(bool(whole)),
                 store_resp=_resp(st),
                 keep=keep,
             )
@@ -1563,15 +1581,14 @@ class sep_km_key_bank_register_rand_test(sep_base_test):
             bad=rsvd_bad or "none",
         )
         # IHI0022 AXI4-Lite "Write strobes": an OKAY store used the strobes or
-        # wrote the whole word. Byte lane 0 carries data bit 0
-        # (vendor/tenstorrent/tt-picorv32/upstream/picorv32.sv:459,468).
+        # wrote the whole word, the W data the tb write capture observed.
         keep_fields = dict(
             stores=keep_n,
-            expect_stores=1 + pl.N_BANKS,
             graded=keep_graded,
             not_graded_error=keep_n - keep_graded,
         )
-        if keep_n == 1 + pl.N_BANKS and keep_graded == 0:
+        self._control("KEYCSR-SUBWORD-KEEP-REACH", keep_n >= 1, **keep_fields)
+        if keep_n >= 1 and keep_graded == 0 and not keep_bad:
             self.chk.info("KEYCSR-SUBWORD-KEEP", reason="no_okay_store", **keep_fields)
             self.required_evidence = tuple(
                 e for e in self.required_evidence if e != "CHK-KEYCSR-SUBWORD-KEEP"
@@ -1579,7 +1596,7 @@ class sep_km_key_bank_register_rand_test(sep_base_test):
         else:
             self._grade(
                 "KEYCSR-SUBWORD-KEEP",
-                keep_n == 1 + pl.N_BANKS and not keep_bad,
+                keep_n >= 1 and not keep_bad,
                 contract="key_manager/regs/<engine>_wrapper_key.rdl:71,76;"
                 "abr_wrapper_key.rdl:70,75,184,187;IHI0022 AXI4-Lite Write strobes",
                 bad=keep_bad or "none",
@@ -1607,7 +1624,7 @@ class sep_km_key_bank_register_rand_test(sep_base_test):
                 and f is not None
                 and f.clean
                 and (f.slv, f.dec) == (exp_slv, exp_dec),
-                contract="trm/src/memory_map.adoc:89-91;key_manager/doc/index.adoc:63;"
+                contract="trm/src/memory_map.adoc:90-92;key_manager/doc/index.adoc:63;"
                 "key_manager/regs/gen/adoc/memory_map.adoc;key_manager/doc/architecture.adoc:685-689",
                 op=op,
                 addr=_h(addr),
@@ -1643,7 +1660,7 @@ class sep_km_key_bank_register_rand_test(sep_base_test):
         self._grade(
             "KM-ISO-RD",
             r.known and f is not None and f.clean and (f.slv, f.dec) == (1, 0) and r.value == exp,
-            contract="sep/doc/reset_controller.adoc:140-142,154;key_manager/doc/index.adoc:63",
+            contract="sep/doc/reset_controller.adoc:142-144,156;key_manager/doc/index.adoc:63",
             eng=eng,
             addr=_h(addr),
             rdata=_h(r.value),
@@ -1723,7 +1740,7 @@ class sep_km_key_bank_register_rand_test(sep_base_test):
             self._grade(
                 "BANK-RST",
                 own_cleared and (not abr or sk_cleared) and after["ok"],
-                contract="sep/doc/reset_controller.adoc:131-132,"
+                contract="sep/doc/reset_controller.adoc:133-134,"
                 "key_manager/regs/aes_wrapper_key.rdl:75,key_manager/regs/abr_wrapper_key.rdl:103,129",
                 eng=eng,
                 sw_reset_n_bit=SW_RESET_N_BIT[eng],
@@ -1736,12 +1753,12 @@ class sep_km_key_bank_register_rand_test(sep_base_test):
                 how=how,
             )
             # The gated_rst_ni bit of an engine resets that engine's wrapper only
-            # (hw/sys/sep/doc/reset_controller.adoc:131-132).
+            # (hw/sys/sep/doc/reset_controller.adoc:133-134).
             others = pl.ALL_BANKS & ~own
             self._grade(
                 "BANK-RST-OTHERS",
                 (after["vec"] & others) == others and after["ok"],
-                contract="sep/doc/reset_controller.adoc:131-132",
+                contract="sep/doc/reset_controller.adoc:133-134",
                 eng=eng,
                 before=_v(before["vec"]),
                 after=_v(after["vec"]),
@@ -1796,13 +1813,13 @@ class sep_km_key_bank_register_rand_test(sep_base_test):
         after = _decode_state(await self._run(_state_ops(words=False)))
         # POKE image: no boot shred runs. The KM warm reset does not list the engine
         # banks (hw/ip/key_manager/doc/architecture.adoc:155-173,
-        # hw/sys/sep/doc/reset_controller.adoc:183-187); only a rising edge of
+        # hw/sys/sep/doc/reset_controller.adoc:187-191); only a rising edge of
         # wipe_state_i or a CPU trap clears them (architecture.adoc:513-519).
         self._grade(
             "KM-PARK",
             after["vec"] == before and after["ok"],
             contract="key_manager/doc/architecture.adoc:155-173,513-519;"
-            "sep/doc/reset_controller.adoc:183-187",
+            "sep/doc/reset_controller.adoc:187-191",
             image="km_rom_poke",
             before=_v(before),
             after=_v(after["vec"]),

@@ -17975,9 +17975,11 @@ module sep_fcov (
       bins entry[] = {[4'd0 : 4'd15]};
     }
     cp_mrac_no_perm: coverpoint s.mp_v iff (s.mp_v) {bins umode_denied_mcause5 = {1'b1};}
-    // Owner sep_cpu_reset_entry_test.
+    // Owner sep_cpu_reset_entry_test. A SEP cold reset resets the TDR
+    // (hw/sys/sep/doc/cpu.adoc, Reset Vector), so no start after an rst_ni
+    // fall is at a programmed vector.
     cp_rstvec_persist: coverpoint s.rp iff (s.rp_v) {
-      bins wdt_rst_ni = {2'd0}; bins dbg_rstb_i = {2'd1}; bins rst_ni = {2'd2};
+      bins wdt_rst_ni = {2'd0}; bins dbg_rstb_i = {2'd1}; ignore_bins rst_ni = {2'd2};
     }
   endgroup
 
@@ -22225,7 +22227,8 @@ module sep_fcov (
   // cp_rstvec_persist: the first retired instruction after a CPU reset
   // release is at the programmed reset-vector TDR value (not the boot ROM
   // base), after a reset event that is not a TAP reset (hw/sys/sep/doc/cpu.adoc,
-  // reset vector persists until rewritten or a TAP reset). Class: 2 an
+  // reset vector persists until rewritten or a TAP reset; a SEP cold reset
+  // resets it, so class 2 is an ignore_bins). Class: 2 an
   // rst_ni fall, else 1 a dbg_rstb_i pulse, else 0 a wdt_rst_ni fall since
   // the previous first fetch. Owner sep_cpu_reset_entry_test. The class of
   // the latest release is held as pending and samples only when

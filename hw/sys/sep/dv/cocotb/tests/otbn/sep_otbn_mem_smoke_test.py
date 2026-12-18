@@ -9,7 +9,9 @@ lasts the whole no_cpu smoke, the result is logged under the OTBN wipe-state
 memory access exception (docs/test_contracts/smoke_uvm.adoc). The
 response codes, the readbacks and the SRAM request and write counters are
 logged on one INFO-OTBN-MEM-BUSY-ACCESS record. CTRL-OTBN-MEM-PRECOND fails the
-leaf unless STATUS reads BUSY_SEC_WIPE_INT before the accesses.
+leaf unless STATUS reads BUSY_SEC_WIPE_INT before the accesses, and
+CTRL-OTBN-MEM-DECODE fails it if any of the four accesses returns DECERR, so
+each access decodes to the IMEM or DMEM window.
 Run mode: no_cpu with +skip_fuse_sense.
 """
 

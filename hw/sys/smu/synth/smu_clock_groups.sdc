@@ -44,11 +44,17 @@ if {[llength $smu_i3c_mem_gen_clks] > 0} {
     cdc_group_extra PERIPHERALCLK $smu_i3c_mem_gen_clks
 }
 unset -nocomplain smu_i3c_mem_gen_clks
-set smu_tck_gen_clks {JTAG_STAP_IO_TCK JTAG_STAP_EXTRA_TCK JTAG_BSR_TCK JTAG_STAP_SCAN_TCK JTAG_DFD_TCK JTAG_DFT_SECURE_TCK JTAG_DFT_TCK}
+set smu_tck_gen_clks {}
+if {$smu_jtag_enable} {
+    set smu_tck_gen_clks {JTAG_STAP_IO_TCK JTAG_STAP_EXTRA_TCK JTAG_BSR_TCK JTAG_STAP_SCAN_TCK JTAG_DFD_TCK JTAG_DFT_SECURE_TCK JTAG_DFT_TCK}
+}
 foreach_in_collection c [get_clocks JTAG_TCK_* -quiet] {
     lappend smu_tck_gen_clks [get_object_name $c]
 }
-cdc_group_extra JTAG_TCK $smu_tck_gen_clks
+if {[llength $smu_tck_gen_clks] > 0} {
+    cdc_group_extra JTAG_TCK $smu_tck_gen_clks
+}
+set smu_jtag_async_grp [concat JTAG_TCK $smu_tck_gen_clks]
 unset -nocomplain smu_tck_gen_clks
 
 if {!$smu_inherit_children} {
@@ -57,7 +63,7 @@ if {!$smu_inherit_children} {
         {SMUCLK SMUCLK_*} \
         $smu_periph_async_grp \
         {TELEMETRYCLK} \
-        {JTAG_TCK JTAG_STAP_IO_TCK JTAG_STAP_EXTRA_TCK JTAG_BSR_TCK JTAG_STAP_SCAN_TCK JTAG_DFD_TCK JTAG_DFT_SECURE_TCK JTAG_DFT_TCK JTAG_TCK_*} \
+        $smu_jtag_async_grp \
         {SEP_WDT_CLK} \
         {ENTROPY_ROSC_CLK ENTROPY_SCLK_FROM_ROSC_*} \
         {ENTROPY_SHARED_RO ENTROPY_SCLK_FROM_SHARED_RO_*} \

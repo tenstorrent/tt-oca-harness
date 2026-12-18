@@ -29,6 +29,10 @@ _TELEMETRY_RECEIVER_H = (
     _REPO_ROOT / "hw" / "ip" / "telemetry_receiver" / "regs" / "gen" / "c" / "telemetry_receiver.h"
 )
 _GPIO_INTF_H = _REPO_ROOT / "hw" / "ip" / "gpio" / "regs" / "gen" / "c" / "gpio_intf.h"
+_I2C_H = _REPO_ROOT / "hw" / "ip" / "i2c" / "regs" / "gen" / "c" / "i2c.h"
+_OCA_I3C_WRAP_H = (
+    _REPO_ROOT / "hw" / "ip" / "i3ccore_wrap" / "regs" / "gen" / "c" / "oca_i3c_wrap.h"
+)
 _UART_MAIN_C = _REPO_ROOT / "hw" / "ip" / "uart" / "uart_16550" / "regs" / "gen" / "c"
 _UART_MAIN_RDL = _REPO_ROOT / "hw" / "ip" / "uart" / "uart_16550" / "regs" / "uart_16550_main.rdl"
 _CROSS_TRIGGER_C = (
@@ -47,6 +51,7 @@ _CROSS_TRIGGER_NETWORK_ADDR_H = (
     / "cross_trigger_network_addr.h"
 )
 
+_HEX_DEFINE_RE = re.compile(r"^#define\s+(\w+)\s+(0x[0-9A-Fa-f]+)\s*$", re.M)
 # One-index: #define NAME(i) (0xBASE + (i * 0xSTRIDE) )
 _INDEXED1_RE = re.compile(
     r"^\s*#define\s+(\w+_BASE_ADDR)\(\w+\)\s+"
@@ -112,6 +117,26 @@ def telemetry_receiver_u32(symbol: str) -> int:
 def gpio_intf_u32(symbol: str) -> int:
     """Return a ``GPIO_INTF__*`` integer ``#define``."""
     return c_header_u32(_GPIO_INTF_H, symbol)
+
+
+def i2c_u32(symbol: str) -> int:
+    """Return an ``I2C__*`` integer ``#define``."""
+    return c_header_u32(_I2C_H, symbol)
+
+
+@lru_cache(maxsize=8)
+def oca_i3c_wrap_bm(reg_field: str) -> int:
+    """Return the ``<REG>__<FIELD>_bm`` mask of the I3C core's PIO registers.
+
+    The generated names carry the register block's parameter string, so the
+    define is found by its suffix, which must match exactly one of them.
+    """
+    suffix = f"__{reg_field}_bm"
+    text = _OCA_I3C_WRAP_H.read_text(encoding="utf-8")
+    found = [int(value, 0) for name, value in _HEX_DEFINE_RE.findall(text) if name.endswith(suffix)]
+    if len(found) != 1:
+        raise KeyError(f"{len(found)} defines end in {suffix} in {_OCA_I3C_WRAP_H}, expected one")
+    return found[0]
 
 
 def uart_main_u32(symbol: str) -> int:

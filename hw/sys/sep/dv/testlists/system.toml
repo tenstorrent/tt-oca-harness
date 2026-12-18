@@ -3,6 +3,12 @@
 
 schema_version = 1
 
+# A cpu run-mode entry that skips fuse sense and boots firmware through the reset-vector
+# TDR also preloads the eFuse shadow with tb/efuse_preloads/sep_efuse_lc_test_dev.hex
+# (+sep_shadow_reg_preload). The CPU uses the TDR value only while the life-cycle state
+# permits SEP core debug; TEST_DEV permits it, the skip-sense reset decode (INVALID) does
+# not. See docs/SEP_TB_ARCH.adoc, sep-standin-skip-fuse-sense.
+
 [[tests]]
 name = "sep_axi_smoke_test"
 # One VPLAN scenario, two implementations: cocotb module vs SV-UVM class (+UVM_TESTNAME).
@@ -119,7 +125,7 @@ args = ["+skip_fuse_sense"]
 
 [[tests]]
 # Peer RX half of the mailbox: the external SMN master fills the receive FIFO, and a
-# 4-byte READ_DATA at either half pops one whole entry (fabric.adoc).
+# 4-byte READ_DATA at either half pops one whole entry (hw/sys/sep/doc/mailbox.adoc).
 name = "sep_mailbox_peer_rx_rirqt_test"
 module = "system.sep_mailbox_peer_rx_rirqt_test"
 seed = 1
@@ -135,7 +141,8 @@ args = ["+skip_fuse_sense"]
 name = "sep_mailbox_datapath_walk_test"
 module = "system.sep_mailbox_datapath_walk_test"
 seed = 1
-# No reseed: every run walks every mailbox, bit and direction; the seed selects only strobe runs.
+# No reseed: every run walks every mailbox, bit and direction; the seed selects the mailbox
+# order, the walk start bit, the strobe runs and data, and the inbound request attributes.
 timeout_sec = 1800
 tags = ["mailbox", "axil_mailbox", "fifo", "fabric", "inbound", "system", "subsystem"]
 run_modes = ["no_cpu"]
@@ -263,7 +270,10 @@ seed = 1
 timeout_sec = 900
 tags = ["boot", "cpu", "dma", "system", "subsystem"]
 run_modes = ["cpu"]
-args = ["+skip_fuse_sense"]
+args = [
+  "+skip_fuse_sense",
+  "+sep_shadow_reg_preload={repo_root}/hw/sys/sep/dv/tb/efuse_preloads/sep_efuse_lc_test_dev.hex",
+]
 
 [[tests]]
 name = "sep_clock_uvm_wdt_rst_input_reset_path_test"
@@ -282,7 +292,9 @@ args = ["+skip_fuse_sense"]
 name = "sep_irq_ip_to_aggregator_test"
 module = { cocotb = "system.sep_irq_ip_to_aggregator_test", uvm = "sep_irq_ip_to_aggregator_test" }
 seed = 1
-# No reseed: every run walks every source and enable cell; the seed selects only two mixed masks.
+# No reseed: every run walks every source and enable cell; the seed selects the block, source
+# and cell order, the mixed and corner mask trials with their clear masks, and the ESRC
+# disable, probe and pair draws.
 timeout_sec = 900
 tags = ["interrupt", "aggregator", "csrng", "edn", "system", "subsystem"]
 run_modes = ["no_cpu"]
@@ -323,7 +335,10 @@ seed = 1
 timeout_sec = 3300
 tags = ["reset", "wdt", "nmi", "cpu", "system", "subsystem", "sep_ras"]
 run_modes = ["cpu"]
-args = ["+skip_fuse_sense"]
+args = [
+  "+skip_fuse_sense",
+  "+sep_shadow_reg_preload={repo_root}/hw/sys/sep/dv/tb/efuse_preloads/sep_efuse_lc_test_dev.hex",
+]
 
 [[tests]]
 # CLOCK_GATE_CTRL storage. sep_cpu_ctrl implements pka_cg_enable[0:0] only, and the RTL
@@ -423,7 +438,7 @@ args = ["+skip_fuse_sense", "+sep_ext_trng_axil_responder", "+sep_trng_errslv_as
 
 [[tests]]
 # Reserved rows of hw/sys/sep/doc/memory_map.adoc between block windows are refused. The
-# expectation is spec-derived; the crossbar decode table is a logged cross-check only.
+# expectation is spec-derived; a monitor DECERR count cross-checks the master's.
 name = "sep_axi_map_refuse_test"
 module = "system.sep_axi_map_refuse_test"
 seed = 1
@@ -686,6 +701,7 @@ timeout_sec = 1200
 tags = ["fabric", "decode", "memory_map", "system", "subsystem", "sep_spec_log", "logs_open_spec_value", "grades_spec_rst_timer"]
 run_modes = ["no_cpu"]
 target = "lsu_stub_all_live"
+args = ["+sep_ext_port_responder"]
 
 [[tests]]
 # Secure DMA copy and hash matrix: widths, address modes, chunks, beat shape on the DMA master and the destination image. The seed draws the transfer.

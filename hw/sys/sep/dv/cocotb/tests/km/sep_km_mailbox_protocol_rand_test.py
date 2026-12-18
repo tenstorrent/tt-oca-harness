@@ -30,8 +30,9 @@ a known value.
 Checkers:
   CHK-HELD     SW_RESET_N bit 0 reads 0: KM is held, so no firmware peer
   CHK-IDLE     reset STATUS and IRQ_STATUS match the empty golden
-  CHK-UFL      empty SEP_READ_DATA -> SLVERR, data 0, outbound_underflow
-               latches in STATUS and IRQ_STATUS
+  CHK-UFL      empty SEP_READ_DATA -> SLVERR, outbound_underflow latches in
+               STATUS and IRQ_STATUS. The read data has no stated value and
+               is logged (OBS-MBX-UFL-DATA, spec question Q-MBX-09)
   CHK-CTRL     a 32-bit SEP_CTRL write immediately after that underflow is
                OKAY and reads back; the register is not the FIFO error path.
                A 64-bit write beat at SEP_CTRL returns SLVERR or DECERR
@@ -499,21 +500,29 @@ class sep_km_mailbox_protocol_rand_test(sep_base_test):
             "CHK-IDLE PASS: empty STATUS/IRQ_STATUS match the golden; aggregator [14]=0"
         )
 
+    def _obs_ufl_data(self, mode: str, data: int) -> None:
+        # architecture.adoc and km_mailbox_sep.rdl state the response and the
+        # sticky bit of an empty READ_DATA, not its data, so the data is logged.
+        self.logger.info(
+            "OBS-MBX-UFL-DATA %s data=0x%08x (spec question Q-MBX-09: no source "
+            "states the read data of an empty READ_DATA)",
+            mode,
+            data,
+        )
+
     async def _chk_underflow(self) -> None:
-        # The data half of this check expects 0 on an error beat; the driver
-        # packs X/Z as 0, so the bus monitor checks this beat's lanes too.
+        # The driver packs X/Z as 0, so the bus monitor checks this beat's lanes.
         mon = self.env.axi_monitor
         mon.open_error_rdata_window()
         try:
             resp, data = await self.mb.read_data_raw(expect_error=True)
         finally:
             mon.close_error_rdata_window()
-        assert resp == RESP_SLVERR and not data, (
-            f"CHK-UFL FAIL: empty READ_DATA resp={resp} data=0x{data:08x}, expected SLVERR and 0"
-        )
+        assert resp == RESP_SLVERR, f"CHK-UFL FAIL: empty READ_DATA resp={resp}, expected SLVERR"
+        self._obs_ufl_data("resp-mode=SLVERR", data)
         await self._expect_status("CHK-UFL", inbound_depth=0, outbound_underflow=1)
         await self._expect_irq("CHK-UFL", inbound_depth=0, outbound_underflow=1)
-        self.logger.info("CHK-UFL PASS: empty READ_DATA -> SLVERR + 0, outbound_underflow latched")
+        self.logger.info("CHK-UFL PASS: empty READ_DATA -> SLVERR, outbound_underflow latched")
 
         # Register-block write, not a FIFO pop: must stay OKAY after underflow.
         # This 32-bit write is also the positive control for the 64-bit leg:
@@ -598,10 +607,10 @@ class sep_km_mailbox_protocol_rand_test(sep_base_test):
         )
 
         resp, data = await self.mb.read_data_raw()
-        assert resp == RESP_OKAY and not data, (
-            f"CHK-UFL-RESP FAIL: empty READ_DATA with resp-mode=OKAY returned "
-            f"resp={resp} data=0x{data:08x}"
+        assert resp == RESP_OKAY, (
+            f"CHK-UFL-RESP FAIL: empty READ_DATA with resp-mode=OKAY returned resp={resp}"
         )
+        self._obs_ufl_data("resp-mode=OKAY", data)
         await self._expect_status("CHK-UFL-RESP", inbound_depth=0, outbound_underflow=1)
         await self._expect_irq("CHK-UFL-RESP", inbound_depth=0, outbound_underflow=1)
         self.logger.info(

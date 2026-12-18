@@ -3,6 +3,10 @@
 
 _Legend: Where no Default entry is shown in Description / Default, the original port reference specifies N/A — those ports have no integrator-supplied default; connect as directed by Description._
 
+With `JTAG_ENABLE = 0` the DTP holds no TAP. It then synchronizes only the `smc_jtag2axi`, `smc_otp_jtag2axi` and `sep_otp_jtag2axi` fields of `dbg_disable_i`, and ignores the JTAG pin, I/O STAP and extra STAP inputs. It drives the SMC and SEP debug STAP outputs, the IC_RESET slices, the boot-stall outputs and `cla_clock_stop_en_o` from the inputs of the external JTAG block, and the external IC_RESET slice with `.ovrd` at 0 and `.val` at all ones. It drives constant values on the other JTAG pin, STAP and scan outputs: 0, with `jtag_ptap_state_o` at `TEST_LOGIC_RESET` and `jtag_ptap_inst_decoded_o` at the IDCODE instruction.
+
+In both builds, the IC_RESET override gate of the DTP is after this select. While a `dbg_disable_i` level is 1 (closed), the DTP holds the `.ovrd` bits that the level gates at 0: `stap_smc` gates the bits of `jtag_ic_reset_smc_o` that `JTAG_IC_RESET_SMC_GATE` selects, `stap_sep` gates each bit of `jtag_ic_reset_sep_o`, and the levels that `JTAG_IC_RESET_EXT_GATE` selects gate each bit of `jtag_ic_reset_ext_o`. The gate does not change `.val`. It has no flop and no synchronizer.
+
 <<dtp-port-declaration-table>> lists the DTP boundary ports, their dimensions, and their
 connections.
 
@@ -22,7 +26,7 @@ endif::backend-html5[]
 |`clk_i` |`logic` |In |1 |System clock for cross trigger logic and JTAG2AXI bridges. |System clock
 |`rst_n_i` |`logic` |In |1 |System reset (active low). Resets the cross trigger logic and the JTAG2AXI bridges; does not affect the TAP controller. |System reset
 |`pwr_on_rst_ni` |`logic` |In |1 |Power-on reset for JTAG state machine (active low, asynchronous). |Power-on reset
-|`dbg_disable_i` |`sep_lifecycle_ctrl_pkg::dbg_disable_t` |In |- |Per-path lifecycle controls for disabling debug and test interfaces. Active-high (1 = path disabled). DTP synchronizes the STAP and iJTAG fields into the JTAG TCK domain and the JTAG2AXI fields into the `clk_i` domain. |SEP lifecycle controller or adopter-equivalent policy source
+|`dbg_disable_i` |`sep_lifecycle_ctrl_pkg::dbg_disable_t` |In |- |Per-path lifecycle controls for disabling debug and test interfaces. Active-high (1 = path disabled). DTP synchronizes the STAP and iJTAG fields into the JTAG TCK domain and the JTAG2AXI fields into the `clk_i` domain. The IC_RESET override gate and `sep_dmi_core_enable_o` use the levels with no synchronizer: drive each field from an off-scan flop that a primary reset sets to 1. |SEP lifecycle controller or adopter-equivalent policy source
 
 |`jtag_ptap_client_tap_ctrl_i` |`jtag_tap_ctrl_t` |In |- |Primary JTAG TAP control (TCK, TMS, TRST_N). |External JTAG pads
 |`jtag_ptap_client_tdi_i` |`logic` |In |1 |Primary JTAG TDI. |External JTAG pads
@@ -38,14 +42,14 @@ endif::backend-html5[]
 |`jtag_stap_io_host_tdo_o` |`logic` |Out |1 |I/O STAP TDO. |I/O STAP host
 |`jtag_stap_io_host_tdo_oen_o` |`logic` |Out |1 |I/O STAP TDO output enable. |I/O STAP host
 
-|`jtag_stap_smc_host_tap_ctrl_o` |`jtag_tap_ctrl_t` |Out |- |SMC debug STAP TAP control. If `JTAG_SMC_DBG_ENABLE=0`, only `.tck` is driven; `.tms` is 0 and `.trst_n` is 0, so TRST is asserted and a TAP connected to the port is held in Test-Logic-Reset. |SMC JTAG port
+|`jtag_stap_smc_host_tap_ctrl_o` |`jtag_tap_ctrl_t` |Out |- |SMC debug STAP TAP control; `jtag_smc_cpu_client_tap_ctrl_i` when `JTAG_ENABLE = 0`. If `JTAG_SMC_DBG_ENABLE=0`, only `.tck` is driven; `.tms` is 0 and `.trst_n` is 0, so TRST is asserted and a TAP connected to the port is held in Test-Logic-Reset. |SMC JTAG port
 |`jtag_stap_smc_host_tdi_i` |`logic` |In |1 |SMC debug STAP TDI (from SMC TDO). Default: Tie to '0 if unused. |SMC JTAG port
-|`jtag_stap_smc_host_tdo_o` |`logic` |Out |1 |SMC debug STAP TDO (to SMC TDI). |SMC JTAG port
+|`jtag_stap_smc_host_tdo_o` |`logic` |Out |1 |SMC debug STAP TDO (to SMC TDI); `jtag_smc_cpu_client_tdi_i` when `JTAG_ENABLE = 0`. |SMC JTAG port
 |`jtag_stap_smc_host_tdo_oen_o` |`logic` |Out |1 |SMC debug STAP TDO output enable. |SMC JTAG port
 
-|`jtag_stap_sep_host_tap_ctrl_o` |`jtag_tap_ctrl_t` |Out |- |SEP debug STAP TAP control. If `JTAG_SEP_DBG_ENABLE=0`, only `.tck` is driven; `.tms` is 0 and `.trst_n` is 0, so TRST is asserted and a TAP connected to the port is held in Test-Logic-Reset. |SEP JTAG port
+|`jtag_stap_sep_host_tap_ctrl_o` |`jtag_tap_ctrl_t` |Out |- |SEP debug STAP TAP control; `jtag_sep_cpu_client_tap_ctrl_i` when `JTAG_ENABLE = 0`. If `JTAG_SEP_DBG_ENABLE=0`, only `.tck` is driven; `.tms` is 0 and `.trst_n` is 0, so TRST is asserted and a TAP connected to the port is held in Test-Logic-Reset. |SEP JTAG port
 |`jtag_stap_sep_host_tdi_i` |`logic` |In |1 |SEP debug STAP TDI (from SEP TDO). Default: Tie to '0 if unused. |SEP JTAG port
-|`jtag_stap_sep_host_tdo_o` |`logic` |Out |1 |SEP debug STAP TDO (to SEP TDI). |SEP JTAG port
+|`jtag_stap_sep_host_tdo_o` |`logic` |Out |1 |SEP debug STAP TDO (to SEP TDI); `jtag_sep_cpu_client_tdi_i` when `JTAG_ENABLE = 0`. |SEP JTAG port
 |`jtag_stap_sep_host_tdo_oen_o` |`logic` |Out |1 |SEP debug STAP TDO output enable. |SEP JTAG port
 
 |`jtag_stap_extra_host_tap_ctrl_o` |`jtag_tap_ctrl_t` |Out |`[JtagNumExtraStapPorts-1:0]` |Extra STAP TAP control array. If `JTAG_NUM_EXTRA_STAPS=0`, the single padded element drives only `.tck`; its `.tms` is 0 and its `.trst_n` is 0, so TRST is asserted and a TAP connected to it is held in Test-Logic-Reset. |Extra STAP hosts
@@ -79,14 +83,14 @@ endif::backend-html5[]
 |`axil_sep_otp_jtag_resp_i` |`sep_otp_axil_resp_t` |In |- |SEP OTP debug AXI-Lite response. Default: tie to '0 if disabled. |SEP `axil_sep_otp_jtag_resp_o`
 
 |`stop_clks_o` |`logic` |Out |1 |Clock stop output from JTAG DEBUG_CONTROL or CLA clock-stop requests via CTN. |PLL clock gates
-|`cla_clock_stop_en_o` |`logic` |Out |1 |CLA clock stop enable from DEBUG_CONTROL register. |Clock control logic
+|`cla_clock_stop_en_o` |`logic` |Out |1 |CLA clock stop enable from DEBUG_CONTROL register; `jtag_cla_clock_stop_en_i` when `JTAG_ENABLE = 0`. |Clock control logic
 
-|`jtag_boot_stall_ovrd_o` |`logic` |Out |1 |JTAG boot stall override enable. |Boot control
-|`jtag_boot_stall_o` |`logic` |Out |1 |JTAG boot stall value when override is asserted. |Boot control
+|`jtag_boot_stall_ovrd_o` |`logic` |Out |1 |JTAG boot stall override enable; `jtag_boot_stall_ovrd_i` when `JTAG_ENABLE = 0`. |Boot control
+|`jtag_boot_stall_o` |`logic` |Out |1 |JTAG boot stall value when override is asserted; `jtag_boot_stall_i` when `JTAG_ENABLE = 0`. |Boot control
 
-|`jtag_ic_reset_smc_o` |`ic_reset_smc_t` |Out |`$bits(ic_reset_smc_t)` |SMC IC_RESET override slice. Struct contains `.ovrd` (override enables) and `.val` (active-low override values), each sized to match the corresponding SMC reset control struct. Tied to '0 when `JTAG_IC_RESET_SMC_ENABLE=0`. |SMC `jtag_smc_reset_ctrl_i`
-|`jtag_ic_reset_sep_o` |`ic_reset_sep_t` |Out |`$bits(ic_reset_sep_t)` |SEP IC_RESET override slice. Struct contains `.ovrd` (override enables) and `.val` (active-low override values), each sized to match the corresponding SEP reset control struct. Tied to '0 when `JTAG_IC_RESET_SEP_ENABLE=0`. |SEP `jtag_sep_reset_ctrl_i`
-|`jtag_ic_reset_ext_o` |`ic_reset_ext_t` |Out |`$bits(ic_reset_ext_t)` |External IC_RESET override slice. Struct contains `.ovrd` (override enables) and `.val` (active-low override values), each sized per integrator-defined type. Tied to '0 when `JTAG_IC_RESET_EXT_ENABLE=0`. |Integrator-defined reset overrides for logic outside the SMU
+|`jtag_ic_reset_smc_o` |`ic_reset_smc_t` |Out |`$bits(ic_reset_smc_t)` |SMC IC_RESET override slice. Struct contains `.ovrd` (override enables) and `.val` (active-low override values), each sized to match the corresponding SMC reset control struct. Tied to '0 when `JTAG_IC_RESET_SMC_ENABLE=0`. `jtag_ic_reset_smc_i` when `JTAG_ENABLE = 0`. Each `.ovrd` bit that `JTAG_IC_RESET_SMC_GATE` selects is 0 while `dbg_disable_i.stap_smc` is 1. |SMC `jtag_smc_reset_ctrl_i`
+|`jtag_ic_reset_sep_o` |`ic_reset_sep_t` |Out |`$bits(ic_reset_sep_t)` |SEP IC_RESET override slice. Struct contains `.ovrd` (override enables) and `.val` (active-low override values), each sized to match the corresponding SEP reset control struct. Tied to '0 when `JTAG_IC_RESET_SEP_ENABLE=0`. `jtag_ic_reset_sep_i` when `JTAG_ENABLE = 0`. Each `.ovrd` bit is 0 while `dbg_disable_i.stap_sep` is 1. |SEP `jtag_sep_reset_ctrl_i`
+|`jtag_ic_reset_ext_o` |`ic_reset_ext_t` |Out |`$bits(ic_reset_ext_t)` |External IC_RESET override slice. Struct contains `.ovrd` (override enables) and `.val` (active-low override values), each sized per integrator-defined type. Tied to '0 when `JTAG_IC_RESET_EXT_ENABLE=0`. Each `.ovrd` bit is 0 while a level that `JTAG_IC_RESET_EXT_GATE` selects is 1. |Integrator-defined reset overrides for logic outside the SMU
 
 |`jtag_ptap_state_o` |`tap_state_e` |Out |- |Current PTAP TAP state. |Debug infrastructure
 |`jtag_ptap_inst_decoded_o` |`jtag_instruction_decoded_e` |Out |- |Current decoded PTAP instruction. |Debug infrastructure
@@ -117,6 +121,27 @@ endif::backend-html5[]
 |`xtrig_ctp_ack_out_dout_en_o` |`logic` |Out |`[XTRIG_NUM_CTP-1:0]` |CTP ack-out output enable. |GPIO pad ring
 |`xtrig_ctp_ack_out_din_i` |`logic` |In |`[XTRIG_NUM_CTP-1:0]` |CTP ack-out data input. Default: tie to '0 if unused. |GPIO pad ring
 |`xtrig_ctp_ack_out_din_en_o` |`logic` |Out |`[XTRIG_NUM_CTP-1:0]` |CTP ack-out input enable. |GPIO pad ring
+
+|`jtag_clock_stop_i` |`logic` |In |1 |DEBUG_CONTROL clock stop from an external JTAG block, in its TCK domain. Read only when `JTAG_ENABLE = 0`. Tie-off: '0. |External JTAG block
+|`cla_clock_stop_o` |`logic` |Out |1 |OR of the clock-stop request lanes, combinational. Synchronize it to TCK before a DEBUG_CONTROL capture. Driven in both builds. |External JTAG block
+|`jtag_smc_dmi_tdr_i` |`jtag_tap_pkg::dmi_tdr_req_t` |In |44 |SMC fabric JTAG2AXI DMI TDR I/O: `.tck`, `.capture`, `.update` and the 41-bit update value `.tdr`. Read only when `JTAG_ENABLE = 0`. Tie-off: '0. |External JTAG block
+|`jtag_smc_dmi_tdr_o` |`jtag_tap_pkg::dmi_tdr_rsp_t` |Out |41 |SMC fabric JTAG2AXI DMI capture value, in the TCK domain of `jtag_smc_dmi_tdr_i`. 0 when `JTAG_ENABLE = 1`. |External JTAG block
+|`jtag_smc_otp_dmi_tdr_i` |`jtag_tap_pkg::dmi_tdr_req_t` |In |44 |SMC OTP JTAG2AXI DMI TDR I/O, as `jtag_smc_dmi_tdr_i`. Tie-off: '0. |External JTAG block
+|`jtag_smc_otp_dmi_tdr_o` |`jtag_tap_pkg::dmi_tdr_rsp_t` |Out |41 |SMC OTP JTAG2AXI DMI capture value, as `jtag_smc_dmi_tdr_o`. |External JTAG block
+|`jtag_sep_otp_dmi_tdr_i` |`jtag_tap_pkg::dmi_tdr_req_t` |In |44 |SEP OTP JTAG2AXI DMI TDR I/O, as `jtag_smc_dmi_tdr_i`. Tie-off: '0. |External JTAG block
+|`jtag_sep_otp_dmi_tdr_o` |`jtag_tap_pkg::dmi_tdr_rsp_t` |Out |41 |SEP OTP JTAG2AXI DMI capture value, as `jtag_smc_dmi_tdr_o`. |External JTAG block
+|`jtag_cla_clock_stop_en_i` |`logic` |In |1 |DEBUG_CONTROL CLA clock-stop enable, TCK domain. Read only when `JTAG_ENABLE = 0`. Tie-off: '0. |External JTAG block
+|`jtag_boot_stall_ovrd_i` |`logic` |In |1 |DEBUG_CONTROL boot-stall override, TCK domain. Read only when `JTAG_ENABLE = 0`. Tie-off: '0. |External JTAG block
+|`jtag_boot_stall_i` |`logic` |In |1 |DEBUG_CONTROL boot stall, applied while `jtag_boot_stall_ovrd_i` is 1. Read only when `JTAG_ENABLE = 0`. Tie-off: '0. |External JTAG block
+|`jtag_ic_reset_smc_i` |`ic_reset_smc_t` |In |`$bits(ic_reset_smc_t)` |SMC slice of the IC_RESET overrides (`.ovrd`, `.val`), TCK domain. Read only when `JTAG_ENABLE = 0`. The DTP gates it as the SMC slice of its own TDR. Tie-off: `.ovrd = '0`, `.val = '1`. |External JTAG block
+|`jtag_ic_reset_sep_i` |`ic_reset_sep_t` |In |`$bits(ic_reset_sep_t)` |SEP slice of the IC_RESET overrides, as `jtag_ic_reset_smc_i`. Tie-off: `.ovrd = '0`, `.val = '1`. |External JTAG block
+|`jtag_smc_cpu_client_tap_ctrl_i` |`jtag_tap_ctrl_t` |In |- |SMC CPU debug TAP control; `.tck` is a clock root. Read only when `JTAG_ENABLE = 0`. Tie-off: '0. |External JTAG block
+|`jtag_smc_cpu_client_tdi_i` |`logic` |In |1 |SMC CPU debug TAP TDI. Tie-off: '0. |External JTAG block
+|`jtag_smc_cpu_client_tdo_o` |`logic` |Out |1 |SMC CPU debug TAP TDO, from `jtag_stap_smc_host_tdi_i`; 0 when `JTAG_ENABLE = 1`. |External JTAG block
+|`jtag_sep_cpu_client_tap_ctrl_i` |`jtag_tap_ctrl_t` |In |- |SEP CPU debug TAP control, as `jtag_smc_cpu_client_tap_ctrl_i`. Tie-off: '0. |External JTAG block
+|`jtag_sep_cpu_client_tdi_i` |`logic` |In |1 |SEP CPU debug TAP TDI. Tie-off: '0. |External JTAG block
+|`jtag_sep_cpu_client_tdo_o` |`logic` |Out |1 |SEP CPU debug TAP TDO, from `jtag_stap_sep_host_tdi_i`; 0 when `JTAG_ENABLE = 1`. |External JTAG block
+|`sep_dmi_core_enable_o` |`logic` |Out |1 |1 lets the SEP DMI reach the SEP core debug module: always when `JTAG_ENABLE = 1`, else only while `dbg_disable_i.stap_sep` is 0. Combinational from `dbg_disable_i`. |SEP `dmi_core_enable_i`
 
 |`test_en_i` |`logic` |In |1 |DFT test-mode enable (active high) for the JTAG2AXI bridges. With `JTAG_TEST_RST_BYPASS_ENABLE=1`, also selects the combined TRST for the PTAP scan-control resets `rst_n` and `chrst_n`. Default: 0 in functional mode. |DFT controller
 |`scan_rst_ni` |`logic` |In |1 |DFT scan reset (active low). Resets the JTAG2AXI bridges while `test_en_i` is 1. No other DTP logic has a reset synchronizer, so `rst_n_i` must arrive scan-controlled. |DFT controller, or tie high

@@ -73,8 +73,8 @@ Checks (HOST-UNREC unless marked):
                      when it is read (``firmware.adoc``, "0x56 -
                      RESP_ABR_SHARED_KEY_READY" and "Main Event Loop"). In a
                      HOST-UNREC leaf that frame is a precondition.
-  CHK-WIPE-STATUS    (both) the real wipe sets IRQ_STATUS.WIPE_STATE (control:
-                     0 before the KM_WIPE_CTRL write).
+  CHK-WIPE-STATUS    (both) IRQ_STATUS.WIPE_STATE reads 1 after the trap of the
+                     real-wipe point (control: 0 before the KM_WIPE_CTRL write).
   CHK-TRAP-HELD      (both) bit 30 stays high and a CMD_STAT gets no answer.
                      (control CTRL-TRAP-STAT-QUEUED: at every trap window the
                      inbound depth rises with the posted CMD_STAT frame.)
@@ -377,7 +377,9 @@ W_FACTOR = 8  # AES window = 8 x the duration of the first AES output of the lea
 AES_FIRST_BOUND = 80_000
 AES_POLL_GAP = 20
 DRBG_REQ_WORDS = 128  # CMD_KEY_GENERATE size of the DRBG stall point
-EXT_KM = 0  # external stream and EXT_TRNG_SRC_SEL bit of the KM path
+EXT_KM = 0  # external TRNG stream index of the KM path
+# EXT_TRNG_SRC_SEL bit of the KM stream: sel bit N selects stream N (sep_cpu_ctrl.rdl).
+EXT_KM_SEL_BIT = SEP_CPU_CTRL.field_lsb("EXT_TRNG_SRC_SEL", "sel") + EXT_KM
 EXT_DRAIN_BOUND = 20_000  # clocks for the last offered external beat to transfer
 
 # Fixed witness stimulus. The second message differs from the first, so a
@@ -1713,9 +1715,11 @@ class sep_km_fault_inject_rand_test(sep_base_test):
                 aes_w_clk=self.aes_w_clk,
             )
         self._shred_first(pre, watch, "real_wipe")
-        # The wipe-state edge sets the sticky IRQ_STATUS.WIPE_STATE
-        # (architecture.adoc, "Wipe State"; km_csr.rdl IRQ_STATUS), and the
-        # fatal handler leaves it set (firmware.adoc, "Interrupt Priority").
+        # The wipe event (wipe_state_i | cpu_trap, architecture.adoc:513) sets the
+        # sticky IRQ_STATUS.WIPE_STATE (km_csr.rdl IRQ_STATUS), and the fatal
+        # handler leaves it set (firmware.adoc, "Interrupt Priority"). The sample
+        # follows the trap, so it does not tell the wipe-input edge from the trap;
+        # the fault code -1 (CHK-FATAL-WIPE) ties the fault to the wipe input.
         wipe_bit = 1 << pl.IRQ_BIT["wipe_state"]
         self.chk.ok(
             "WIPE-STATUS",
@@ -1748,7 +1752,7 @@ class sep_km_fault_inject_rand_test(sep_base_test):
         top.km_irqset_mask_i.value = mask
         top.km_irqset_arm_i.value = 1
         rose = await self._wait_rise(watch, f"HK-IRQSET {names}")
-        fired = self.rd(top.km_irqset_fired_o, allow_unknown=True)
+        fired = self.rd(top.km_irqset_fired_o)
         frames = await self._drain()
         high, answered, _wf = await self._trap_window(pre.w_clk, point)
         status = self._csr_status()
@@ -1819,7 +1823,7 @@ class sep_km_fault_inject_rand_test(sep_base_test):
             sent = await self._send(KM_CMD_STAT, [])
             for _ in range(STAT_POLLS):
                 await ClockCycles(top.clk_i, POLL)
-                if self.rd(top.km_par_fired_o, allow_unknown=True):
+                if self.rd(top.km_par_fired_o):
                     rstrb = self.rd(top.km_par_rstrb_o, allow_unknown=True)
                     if (rstrb >> lane) & 1:
                         return True, True
@@ -2171,8 +2175,8 @@ class sep_km_fault_inject_rand_test(sep_base_test):
         # and its enable set, so the shared-clock point needs both.
         csr_en = self.rd_known(top.km_csr_irq_enable_o) & csr_bit
         rose = await self._wait_rise(watch, f"HK-CPUIRQ line {line}")
-        fired = self.rd(top.km_cpuirq_fired_o, allow_unknown=True)
-        csr_fired = self.rd(top.km_irqset_fired_o, allow_unknown=True) if csr_src else 1
+        fired = self.rd(top.km_cpuirq_fired_o)
+        csr_fired = self.rd(top.km_irqset_fired_o) if csr_src else 1
         csr_st = self._csr_status() & csr_bit
         frames = await self._drain()
         await ClockCycles(top.clk_i, 16)
@@ -2360,7 +2364,7 @@ class sep_km_fault_inject_rand_test(sep_base_test):
         and no reset follows it before the fault."""
         top = cocotb.top
         sel = await self._cpu_ctrl_rd("EXT_TRNG_SRC_SEL")
-        stop = sel | (1 << EXT_KM)  # the KM stream takes the external input
+        stop = sel | (1 << EXT_KM_SEL_BIT)  # the KM stream takes the external input
         ext = SepExtTrngStream(top, logger=self.logger).start(streams=(EXT_KM,))
         feed = _ExtFeed(ext, lambda: self.rd_known(top.km_cpu_rst_n_o))
 

@@ -7,7 +7,9 @@ asserts only some byte lanes. The addressed bytes must take the new value and
 every other byte of the word must be bit-identical to what was there before.
 A shadow copy of the word is kept in Python and compared after each write, so
 a conversion stage that widens the strobe, drops it, or writes the whole beat
-fails here rather than looking like a normal write.
+fails here rather than looking like a normal write. The AW handshake of each
+narrow write on the ``s_axi`` port must carry the issued address and
+``AxSIZE`` (CTRL-STROBE-AW), so the compare grades a write of the drawn size.
 
 **Memory windows.** The OTBN DMEM and IMEM windows sit behind an SRAM-style
 adapter. In the no_cpu run OTBN stays in its post-reset internal wipe, where
@@ -23,12 +25,13 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+import cocotb
 from env.sep_axi_agent import SepAxiOp
 from env.sep_decode_resp import RESP_CODE
 from env.sep_seeded_rng import SepSeededRng
 from sep_reg_meta import sym
 
-from seq_lib.sep_axi_access_seq import SepAxiAccessSeq
+from seq_lib.sep_axi_access_seq import SepAxiAccessSeq, capture_addr_handshake, take_handshake
 from seq_lib.sep_otbn_mem_smoke_seq import (
     OTBN_ADDR_STATUS,
     OTBN_STATUS_BUSY_SEC_WIPE_INT,
@@ -134,6 +137,7 @@ class SepAxiStrobeWindow:
     def __init__(self, test) -> None:
         self.test = test
         self.narrow_ok = 0
+        self.narrow_aw_ok = 0
         self.otbn_status = 0
 
     # The readback masks to 32 bits, which is the whole of the addressed
@@ -195,7 +199,23 @@ class SepAxiStrobeWindow:
         Runs after ``stage`` returned None for the same ``w``.
         """
         nbytes = SIZE_BYTES[w.size]
+        aw_task = cocotb.start_soon(capture_addr_handshake("aw"))
         resp = await self._wr(w.addr + w.byte_off, w.value, size=w.size)
+        aw = take_handshake(aw_task)
+        if aw is None or aw["addr"] != w.addr + w.byte_off or aw["size"] != w.size:
+            msg = (
+                f"CTRL-MISSING STROBE-AW: issued addr=0x{w.addr + w.byte_off:08x} "
+                f"size={w.size} ({nbytes}B), s_axi AW handshake {aw}"
+            )
+            self.test.logger.error(msg)
+            raise AssertionError(msg)
+        self.narrow_aw_ok += 1
+        self.test.logger.info(
+            "CTRL-STROBE-AW seen: addr=0x%08x size=%d (%dB) at the s_axi AW handshake",
+            aw["addr"],
+            aw["size"],
+            nbytes,
+        )
         if resp != RESP_OKAY:
             return f"narrow write 0x{w.addr + w.byte_off:08x} size={nbytes}B resp={resp}"
         resp, after = await self._rd(w.addr)

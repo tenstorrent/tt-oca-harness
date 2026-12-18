@@ -88,7 +88,7 @@ Checkers (printed as ``CHK-<NAME>: <fields>`` after the exact comparison and
   CHK-ATTR-SRC-ID   that AxUSER[3:0] equals SEP's ID, 0xF
                     (``doc/integrator/src/smu-composition.adoc``, SEP row), and
                     AxUSER[11:4] is 0 (reserved, driven as 0 on
-                    ``smu_axi_out``, ``smu-composition.adoc:205-206``); the
+                    ``smu_axi_out``, ``smu-composition.adoc:207-208``); the
                     line gives the values seen and the request count.
   CHK-ATTR-PROT     AxPROT of every LSU and DMA request at PR-OUT: bits 0
                     and 2 as issued, NS 1 (the inverse of address bit 55).
@@ -96,8 +96,11 @@ Checkers (printed as ``CHK-<NAME>: <fields>`` after the exact comparison and
                     at least one LSU request and one DMA request outstanding
                     at the port at once (the reach of the concurrent phases);
                     whether such a pair shares an AxID is logged only.
-  CHK-NONVAC        the ordered fence of the phases.
-  CHK-TIMEOUT-PATHS each bounded wait (a transaction, a DMA DONE wait) logs
+
+Bench guards, not counted as checks (a failed guard fails the leaf):
+  GUARD-NONVAC      the ordered fence of the phases.
+  GUARD-TIMEOUT-PATHS
+                    each bounded wait (a transaction, a DMA DONE wait) logs
                     its bound and raises on expiry; every one has a measured
                     use and each use is within its bound. Fixed windows
                     cannot expire and are logged as INFO-WAIT only.
@@ -252,8 +255,6 @@ CHECKS = (
     "CHK-ATTR-USER",
     "CHK-ATTR-PROT",
     "CHK-LSU-DMA-OVERLAP",
-    "CHK-NONVAC",
-    "CHK-TIMEOUT-PATHS",
 )
 
 

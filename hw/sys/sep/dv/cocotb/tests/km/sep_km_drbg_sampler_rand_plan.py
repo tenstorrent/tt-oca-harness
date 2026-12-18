@@ -121,6 +121,7 @@ def status_write(**fields: int) -> int:
 # CFG.RSVD (15:1) is sw = rw (km_drbg_sampler.rdl), so a word write keeps it.
 CFG_PREFETCH = _f(KM_SMP, "CFG_REG", "PREFETCH")["bm"]
 CFG_RSVD = _f(KM_SMP, "CFG_REG", "RSVD")["bm"]
+CFG_TIMEOUT = _f(KM_SMP, "CFG_REG", "TIMEOUT")["bm"]
 
 
 def status_after_write(before: int, data: int, lanes: int) -> int:
