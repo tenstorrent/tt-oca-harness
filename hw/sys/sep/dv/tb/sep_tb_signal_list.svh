@@ -1221,6 +1221,15 @@
 // mux (u_sep_cpu.u_el2_veer_wrapper): bit 8 dmi_en, bit 7 dmi_wr_en, bits 6:0
 // dmi_addr. Read-only. Tied to 0 on the CPU stub build.
 `SEP_TB_OUT(logic [8:0], dmi_req_probe_o)
+// Core side of a dmcontrol.ndmreset: bit 6 core_rst_l and bit 5 dec_tlu_dbg_halted of
+// u_el2_veer_wrapper.veer, bits 4:0 the LSU master AW VALID, AW READY, W VALID, W READY
+// and B VALID at the core (u_sep_cpu.lsu_axi_req_raw / lsu_axi_resp_raw; the core holds
+// B READY and R READY at 1). Bit 7 the debug-module halt request to the core
+// (veer.dbg_halt_req). Bits 11:8 the LSU AR VALID, AR READY, R VALID and R LAST; bits
+// 15:12 the same for the IFU master (u_sep_cpu.ifu_axi_req_raw / ifu_axi_resp_raw).
+// Bits 33:16, three bits each from the low end: LSU AW ID, LSU B ID, LSU AR ID, LSU R
+// ID, IFU AR ID, IFU R ID. Read-only. Bit 6 is 1 and the others 0 on the CPU stub build.
+`SEP_TB_OUT(logic [33:0], cpu_ndmreset_probe_o)
 // dmi_active output of sep (frontdoor DUT output).
 `SEP_TB_OUT(logic, dmi_active_probe_o)
 // Read source of SEP_CPU_CTRL.TIMEOUT_INTERRUPT.reserved (sw=r, hw=w, no storage):

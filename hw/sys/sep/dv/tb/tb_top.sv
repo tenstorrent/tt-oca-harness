@@ -1901,6 +1901,40 @@ module sep_uvm_top
 `else
     assign dmi_req_probe_o = '0;
 `endif
+    // Core reset, debug halt state, debug-module halt request and the LSU and IFU
+    // channels of the core; the CPU stub has none.
+`ifndef SEP_CPU_STUB
+`define SEP_NDM_VEER `SEP_CORE.u_sep_cpu.u_el2_veer_wrapper.veer
+`define SEP_NDM_CPU `SEP_CORE.u_sep_cpu
+    assign cpu_ndmreset_probe_o = {
+        `SEP_NDM_CPU.ifu_axi_resp_raw.r.id,
+        `SEP_NDM_CPU.ifu_axi_req_raw.ar.id,
+        `SEP_NDM_CPU.lsu_axi_resp_raw.r.id,
+        `SEP_NDM_CPU.lsu_axi_req_raw.ar.id,
+        `SEP_NDM_CPU.lsu_axi_resp_raw.b.id,
+        `SEP_NDM_CPU.lsu_axi_req_raw.aw.id,
+        `SEP_NDM_CPU.ifu_axi_resp_raw.r.last,
+        `SEP_NDM_CPU.ifu_axi_resp_raw.r_valid,
+        `SEP_NDM_CPU.ifu_axi_resp_raw.ar_ready,
+        `SEP_NDM_CPU.ifu_axi_req_raw.ar_valid,
+        `SEP_NDM_CPU.lsu_axi_resp_raw.r.last,
+        `SEP_NDM_CPU.lsu_axi_resp_raw.r_valid,
+        `SEP_NDM_CPU.lsu_axi_resp_raw.ar_ready,
+        `SEP_NDM_CPU.lsu_axi_req_raw.ar_valid,
+        `SEP_NDM_VEER.dbg_halt_req,
+        `SEP_NDM_VEER.core_rst_l,
+        `SEP_NDM_VEER.dec_tlu_dbg_halted,
+        `SEP_NDM_CPU.lsu_axi_req_raw.aw_valid,
+        `SEP_NDM_CPU.lsu_axi_resp_raw.aw_ready,
+        `SEP_NDM_CPU.lsu_axi_req_raw.w_valid,
+        `SEP_NDM_CPU.lsu_axi_resp_raw.w_ready,
+        `SEP_NDM_CPU.lsu_axi_resp_raw.b_valid
+    };
+`undef SEP_NDM_CPU
+`undef SEP_NDM_VEER
+`else
+    assign cpu_ndmreset_probe_o = 34'h40;
+`endif
     // Read source of TIMEOUT_INTERRUPT.reserved, the value a register read returns.
 `define SEP_SYS_CSR `SEP_CORE.u_sep_system_peripherals.u_sep_system_csr
     assign timeout_interrupt_probe_o =

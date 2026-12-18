@@ -16,8 +16,8 @@ extern "C" {
 // reg - uart_16550_dl::DLL
 // Divisor Latch Least Significant Byte Register
 // Divisor Latch Least Significant Byte. Baud rate is calculated as
-// `baud_rate = system_clock_frequency / (16 * (divisor + 1))`. When the divisor is set
-// to `0`, the transmitter and receiver logic are disabled.
+// `baud_rate = system_clock_frequency / (16 * divisor)`. When the divisor is set to
+// `0`, the transmitter and receiver logic are disabled.
 #define UART_16550_DL__DLL__DLL_bm 0xff
 #define UART_16550_DL__DLL__DLL_bp 0
 #define UART_16550_DL__DLL__DLL_bw 8
@@ -25,8 +25,8 @@ extern "C" {
 typedef union {
     struct __attribute__ ((__packed__)) {
         // Divisor Latch Least Significant Byte. Baud rate is calculated as
-        // `baud_rate = system_clock_frequency / (16 * (divisor + 1))`. When the divisor is set
-        // to `0`, the transmitter and receiver logic are disabled.
+        // `baud_rate = system_clock_frequency / (16 * divisor)`. When the divisor is set to
+        // `0`, the transmitter and receiver logic are disabled.
         uint32_t DLL :8;
         uint32_t :24;
     } f;
@@ -36,8 +36,8 @@ typedef union {
 // reg - uart_16550_dl::DLM
 // Divisor Latch Most Significant Byte Register
 // Divisor Latch Most Significant Byte. Baud rate is calculated as
-// `baud_rate = system_clock_frequency / (16 * (divisor + 1))`. When the divisor is set
-// to `0`, the transmitter and receiver logic are disabled.
+// `baud_rate = system_clock_frequency / (16 * divisor)`. When the divisor is set to
+// `0`, the transmitter and receiver logic are disabled.
 #define UART_16550_DL__DLM__DLM_bm 0xff
 #define UART_16550_DL__DLM__DLM_bp 0
 #define UART_16550_DL__DLM__DLM_bw 8
@@ -45,8 +45,8 @@ typedef union {
 typedef union {
     struct __attribute__ ((__packed__)) {
         // Divisor Latch Most Significant Byte. Baud rate is calculated as
-        // `baud_rate = system_clock_frequency / (16 * (divisor + 1))`. When the divisor is set
-        // to `0`, the transmitter and receiver logic are disabled.
+        // `baud_rate = system_clock_frequency / (16 * divisor)`. When the divisor is set to
+        // `0`, the transmitter and receiver logic are disabled.
         uint32_t DLM :8;
         uint32_t :24;
     } f;
