@@ -119,7 +119,7 @@ typedef union {
 #define SMC_BASE_CONFIG__CLOCK_GATE_CONTROL__I2C_CG_EN_bp 11
 #define SMC_BASE_CONFIG__CLOCK_GATE_CONTROL__I2C_CG_EN_bw 1
 #define SMC_BASE_CONFIG__CLOCK_GATE_CONTROL__I2C_CG_EN_reset 0x0
-// Clock gate enable for UART. While set, every new access to the SMC_UART_WRAP window answers SLVERR with read data 0xBADCAB1E, and the UART peripheral clock stops once every access already handed to the peripheral has completed.
+// Clock gate enable for UART. While set, every new access to the SMC_UART_WRAP window answers SLVERR with read data 0xBADCAB1E, and the UART peripheral clock stops once every access already handed to the peripheral has completed and no log-engine fetch is outstanding.
 #define SMC_BASE_CONFIG__CLOCK_GATE_CONTROL__UART_CG_EN_bm 0x1000
 #define SMC_BASE_CONFIG__CLOCK_GATE_CONTROL__UART_CG_EN_bp 12
 #define SMC_BASE_CONFIG__CLOCK_GATE_CONTROL__UART_CG_EN_bw 1
@@ -160,7 +160,7 @@ typedef union {
         uint64_t avs_cg_en :1;
         // Clock gate enable for I2C. While set, every new access to the SMC_I2C_WRAP window answers SLVERR with read data 0xBADCAB1E, and the I2C peripheral clock stops once every access already handed to the peripheral has completed.
         uint64_t i2c_cg_en :1;
-        // Clock gate enable for UART. While set, every new access to the SMC_UART_WRAP window answers SLVERR with read data 0xBADCAB1E, and the UART peripheral clock stops once every access already handed to the peripheral has completed.
+        // Clock gate enable for UART. While set, every new access to the SMC_UART_WRAP window answers SLVERR with read data 0xBADCAB1E, and the UART peripheral clock stops once every access already handed to the peripheral has completed and no log-engine fetch is outstanding.
         uint64_t uart_cg_en :1;
         // Clock gate enable for telemetry. While set, every new access to the SMC_TELEMETRY_RECEIVER_WRAP window answers SLVERR with read data 0xBADCAB1E, and the telemetry receiver clocks stop once every access already handed to the peripheral has completed.
         uint64_t telemetry_cg_en :1;

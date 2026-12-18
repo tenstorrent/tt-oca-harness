@@ -120,7 +120,7 @@ addrmap smc_base_config {
         field {
             sw=rw;
             hw=r;
-            desc="Clock gate enable for UART. While set, every new access to the SMC_UART_WRAP window answers SLVERR with read data 0xBADCAB1E, and the UART peripheral clock stops once every access already handed to the peripheral has completed.";
+            desc="Clock gate enable for UART. While set, every new access to the SMC_UART_WRAP window answers SLVERR with read data 0xBADCAB1E, and the UART peripheral clock stops once every access already handed to the peripheral has completed and no log-engine fetch is outstanding.";
         } uart_cg_en [12:12] = 0x0;
 
         field {

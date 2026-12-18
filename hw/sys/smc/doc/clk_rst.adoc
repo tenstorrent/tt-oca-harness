@@ -73,10 +73,10 @@ of waiting on a register block whose clock has stopped. The leg is
 redirected as soon as the `CLOCK_GATE_CONTROL` write completes; an access
 already handed to the peripheral finishes there. The access gate counts
 those accesses, and the peripheral's clocks stop only once none is
-outstanding, so a clock never stops partway through an access. A log-engine
-fetch the UART has issued is not counted: if the UART clock stops while one is
-outstanding, its handshakes are held and the fetch completes when the clock
-restarts. Clearing the enable restarts the clocks at once.
+outstanding, so a clock never stops partway through an access. The log engines
+are bus masters on the UART clock, so that clock also waits until their fetch
+port has no request presented and none awaiting its response. Clearing the
+enable restarts the clocks at once.
 
 `u_avs_clk_periph_gater` drives the `clk_reg_i` port of
 `u_avsbus_controller`, the only clock it takes. The controller divides that

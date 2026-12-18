@@ -9142,7 +9142,7 @@ Software masks those registers with this value. The maximum is 32.</ipxact:descr
           </ipxact:field>
           <ipxact:field>
             <ipxact:name>uart_cg_en</ipxact:name>
-            <ipxact:description>Clock gate enable for UART. While set, every new access to the SMC_UART_WRAP window answers SLVERR with read data 0xBADCAB1E, and the UART peripheral clock stops once every access already handed to the peripheral has completed.</ipxact:description>
+            <ipxact:description>Clock gate enable for UART. While set, every new access to the SMC_UART_WRAP window answers SLVERR with read data 0xBADCAB1E, and the UART peripheral clock stops once every access already handed to the peripheral has completed and no log-engine fetch is outstanding.</ipxact:description>
             <ipxact:bitOffset>12</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
