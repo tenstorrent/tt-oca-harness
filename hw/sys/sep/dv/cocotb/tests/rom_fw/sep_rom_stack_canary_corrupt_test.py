@@ -20,8 +20,9 @@ block that ends at that branch.
 * CTRL-SLOT1-ENROLLED: the completion wait ends on a read of INTR_STATE.hmac_done or
   STATUS.hmac_idle set between the entry of the slot-1 enrollment and its INFO_EXT slot-1 word,
   before the halt.
-* OBS-CANARY-WRITE: the ROM's canary store with the BL0_STATE_INIT and CRYPTO_INIT_CHECK words,
-  since its [S19] position is disputed against the stage map.
+* OBS-CANARY-WRITE: the count and first and last times of the ROM's stores into the canary word,
+  with the BL0_STATE_INIT and CRYPTO_INIT_CHECK words, since its [S19] position is disputed
+  against the stage map.
 * The fatal outcome of sep_rom_fatal_code_base with code 0xF001, measured from the flip,
   bl0_state.error_code included.
 
@@ -125,14 +126,17 @@ class sep_rom_stack_canary_corrupt_test(sep_rom_fatal_code_base):
             wait_ends=len(done),
         )
         bottom = self.img.syms["__stack_bottom"]
+        # The ROM writes the canary a byte at a time, so any store into its four bytes counts.
         writes = [
             r
             for r in obs.retires
-            if is_store(r.insn) and r.mem_addr == bottom and r.mem_data == CANARY
+            if is_store(r.insn) and r.mem_addr is not None and bottom <= r.mem_addr < bottom + 4
         ]
         chk.obs(
             "CANARY-WRITE",
-            write_ps=ps(writes[0].t_ps if writes else None),
+            stores=len(writes),
+            first_ps=ps(writes[0].t_ps if writes else None),
+            last_ps=ps(writes[-1].t_ps if writes else None),
             bl0_state_init_ps=ps(first_msg_t(obs.status, "BL0_STATE_INIT")),
             crypto_init_check_ps=ps(first_msg_t(obs.status, "CRYPTO_INIT_CHECK")),
         )
