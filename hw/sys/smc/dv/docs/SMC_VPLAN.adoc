@@ -22869,7 +22869,7 @@ states.
 *Randomization*: RAND-NONE: directed, every stimulus value is pinned by the entry and the sequence
 draws nothing from the seed.
 
-*Objective*: The UART 16550 is clocked from `clk_periph_i`: an all-zero frame holds TX low for nine bit times of 16 x (DIVISOR + 1) peripheral-clock periods, within two peripheral clocks.
+*Objective*: The UART 16550 is clocked from `clk_periph_i`: an all-zero frame holds TX low for nine bit times of 16 x DIVISOR peripheral-clock periods, within two peripheral clocks.
 
 *Test Coverage*:
 
@@ -46517,11 +46517,11 @@ draws nothing from the seed.
 *Test Coverage*:
 
 * Divisors 1 and 8 x the 16 WLS/STB/PEN/EPS combinations (stick parity excluded), 32 in all, with `MCR.LOOP` clear so the frames leave on pad 12 and enter on pad 11. Under `MCR.LOOP` the transmitter and receiver share one setting and every combination deframes the same byte, so the divisor, stop-bit and parity axes would be unfalsifiable there.
-* TX pad: three queued bytes are decoded at simulation-time resolution on `tb_uart0_tx_from_dut` -- start bit, every data bit, parity bit and stop bit sampled at their bit centres -- and the shortest interval between consecutive start bits is compared with `(1 + data + parity + stop) x 16 x (DLL + 1)` `clk_periph_i` periods, with the stop count 1 or 2 per `LCR.STB` (`uart_16550_main.rdl`: "The transmitter always sends 2 stop bits", 5-bit words included, so the two 5-bit `STB` = 1 formats are pinned to 2 and a 1.5-stop-bit frame, half a bit shorter, fails) and the word length and parity polarity per `LCR.WLS`/`LCR.PEN`/`LCR.EPS`. Each axis moves that measurement, so a DUT ignoring `DLL`, `STB`, `PEN` or `EPS` fails.
+* TX pad: three queued bytes are decoded at simulation-time resolution on `tb_uart0_tx_from_dut` -- start bit, every data bit, parity bit and stop bit sampled at their bit centres -- and the shortest interval between consecutive start bits is compared with `(1 + data + parity + stop) x 16 x DLL` `clk_periph_i` periods, with the stop count 1 or 2 per `LCR.STB` (`uart_16550_main.rdl`: "The transmitter always sends 2 stop bits", 5-bit words included, so the two 5-bit `STB` = 1 formats are pinned to 2 and a 1.5-stop-bit frame, half a bit shorter, fails) and the word length and parity polarity per `LCR.WLS`/`LCR.PEN`/`LCR.EPS`. Each axis moves that measurement, so a DUT ignoring `DLL`, `STB`, `PEN` or `EPS` fails.
 * RX pad: one frame in the same format is driven on `tb_uart0_rx_ext_drive` and read back through `RBR` with `LSR` clear of OE/PE/FE/BI.
 * Error detectors: at each divisor a frame with the wrong parity bit raises `LSR.PE` and a frame with a low stop bit raises `LSR.FE`, both cleared again after the character is popped, so the no-error compares rest on detectors shown to fire in the same run.
 * The second stop bit of a 5-bit word (`uart_16550_main.rdl` `LCR.STB`: "with 5-bit words the receiver checks only the first"): at each divisor a 5-bit `STB` = 1 frame driven with its first stop bit high and its second low is received with `LSR.FE` clear and the right byte, and the same frame as an 8-bit word raises `FE`. Characters the receiver starts on that low bit afterwards are logged, not compared.
-* Glitch rejection (`architecture.adoc`: the receiver "takes a majority of three consecutive samples, rejecting single-cycle glitches"): at divisor 1 (32 `clk_periph_i` per bit) a low pulse of one `clk_periph_i` is driven at each of the 32 offsets of data bit 3 of 0x5A, one frame per offset, and every frame reads back 0x5A with no LSR error. A pulse over the middle half of the same bit reads back with the bit cleared, which places the sample point inside the swept offsets, and a one-clock pulse on the idle line leaves `LSR` with no character and no error after two frame times.
+* Glitch rejection (`architecture.adoc`: the receiver "takes a majority of three consecutive samples, rejecting single-cycle glitches"): at divisor 1 (16 `clk_periph_i` per bit) a low pulse of one `clk_periph_i` is driven at each of the 16 offsets of data bit 3 of 0x5A, one frame per offset, and every frame reads back 0x5A with no LSR error. A pulse over the middle half of the same bit reads back with the bit cleared, which places the sample point inside the swept offsets, and a one-clock pulse on the idle line leaves `LSR` with no character and no error after two frame times.
 
 *Test Procedure*:
 
@@ -46537,9 +46537,9 @@ Drive `smc_uart_baud_word_parity_format_test_seq`: ungate the UART clock and ena
 |`CHK-UART-BAUD-FMT` |One per combination: the three TX pad frames decoded to the queued bytes masked to the word length with the parity bit matching `EPS`, the shortest start-to-start interval equals one frame of the programmed format within two baud ticks, no interval is shorter than a frame, and the RX pad frame read back exactly through `RBR` with no LSR error (`smc_uart_baud_word_parity_format_test_seq.py`)
 |`CHK-UART-FMT-FE-ASSERTS` |At each divisor a frame with a low stop bit sets `LSR.FE` with `DR`, and `FE` is clear after the pop (`smc_uart_baud_word_parity_format_test_seq.py`)
 |`CHK-UART-FMT-PE-ASSERTS` |At each divisor an 8E1 frame with the parity bit inverted sets `LSR.PE` with `DR`, and `PE` is clear after the pop (`smc_uart_baud_word_parity_format_test_seq.py`)
-|`CHK-UART-RX-GLITCH-REJECT` |32 frames at divisor 1, each with a one-`clk_periph_i` low pulse at a different offset of a data bit carrying a 1, all read back intact with no LSR error; the half-bit control pulse clears the bit; a one-clock pulse on the idle line starts nothing (`smc_uart_baud_word_parity_format_test_seq.py`)
+|`CHK-UART-RX-GLITCH-REJECT` |16 frames at divisor 1, each with a one-`clk_periph_i` low pulse at a different offset of a data bit carrying a 1, all read back intact with no LSR error; the half-bit control pulse clears the bit; a one-clock pulse on the idle line starts nothing (`smc_uart_baud_word_parity_format_test_seq.py`)
 |`CHK-UART-STB5-SECOND-STOP-IGNORED` |At each divisor a 5-bit `STB` = 1 frame with a low second stop bit reads back with `DR` set, no PE/FE/BI and the driven byte; the 8-bit control raises `FE` (`smc_uart_baud_word_parity_format_test_seq.py`)
-|`CHK-UART-STB5-TX-STOP-LENGTH` |For the two 5-bit `STB` = 1 formats at each divisor the start-to-start interval equals `(1 + 5 + parity + 2) x 16 x (DLL + 1)` `clk_periph_i` within two baud ticks; 1.5 stop bits, 8 ticks shorter, is outside the tolerance (`smc_uart_baud_word_parity_format_test_seq.py`)
+|`CHK-UART-STB5-TX-STOP-LENGTH` |For the two 5-bit `STB` = 1 formats at each divisor the start-to-start interval equals `(1 + 5 + parity + 2) x 16 x DLL` `clk_periph_i` within two baud ticks; 1.5 stop bits, 8 ticks shorter, is outside the tolerance (`smc_uart_baud_word_parity_format_test_seq.py`)
 |===
 
 
@@ -47082,7 +47082,7 @@ the interrupt is printed; every character reads back in order; the states A to D
   of the fill, and the 32 `RBR` reads equal the written sequence in order. Upper bound
   (`architecture.adoc`, FIFO Protection and Line Errors, and Transmit and Receive Paths: an
   overrun drops the newly received character and sets `LSR.OE`): 33 characters sent with no `RBR`
-  read, then `TEMT` plus one frame (divisor + 1) later `LSR.OE` must have been seen, exactly 32
+  read, then `TEMT` plus one frame later `LSR.OE` must have been seen, exactly 32
   `RBR` reads must return the first 32 characters, and `LSR.DR` must read 0 after them. A 33rd `THR`
   write while 32 are queued
   is issued and its response, the later `LSR` and the number of characters readable are printed
@@ -47127,7 +47127,7 @@ the interrupt is printed; every character reads back in order; the states A to D
   none or only the first backlog character. Stamp S2 and print the line.
 . Error injection. Point: UART0 `THR` and the receive FIFO in loopback. Kind: 33 characters sent
   with no `RBR` read (a receive overrun), then a 33rd `THR` write while 32 are queued. Expected
-  response: after `TEMT` and one frame (divisor + 1) `LSR.OE` has been seen, exactly 32 `RBR`
+  response: after `TEMT` and one frame `LSR.OE` has been seen, exactly 32 `RBR`
   reads return the first 32 characters and `DR` reads clear after them; the response to the 33rd
   write, the later `LSR` and the readable count are printed without a compare. Before the
   injection, write 32 characters without polling and require `THRE` 0; wait for `TEMT` and `DR`,
@@ -48270,7 +48270,7 @@ part of the claim. Enrolled in: `all`, `hosted`.
 wrapper `CTRL.UART_EN` and the UART0 registers `DLL` and `DLM` (read and written with `LCR.DLAB`
 set), `LCR`, `IER`, `FCR`, `MCR` (`MCR.LOOP` clear, so frames enter on the RX pad), `LSR` and `RBR`;
 the existing bench hook `tb_uart0_rx_ext_drive`, which drives each frame bit by bit on the UART0 RX
-pad (pad 11) at the bit time 16 x (divisor + 1) peripheral clock periods (`uart_16550_dl.rdl`,
+pad (pad 11) at the bit time 16 x divisor peripheral clock periods (`uart_16550_dl.rdl`,
 `DLL`; the peripheral clock period read from the environment configuration); every draw from a
 `random.Random` stream seeded from `RANDOM_SEED`
 
@@ -54971,8 +54971,8 @@ draws nothing from the seed.
 *Test Coverage*:
 
 * The register path from SEP_IN to UART0 crosses into the UART clock, so its length depends on the run's clock periods. It is measured first: a write setting `LCR.SET_BREAK` drives the TX pad low one clock after it takes effect.
-* THR write on the empty clock. With divisor 1 and 8N1, two bytes are queued and the transmit FIFO empties as the second moves to the transmitter, 288 clocks after the first byte's start bit reaches the TX pad. A third THR write is placed at each of two clocks either side of that clock. `uart_core.sv` clears the THR-empty interrupt's cleared flag on the empty clock and sets it on a THR write, so the on-clock write leaves a byte queued with the flag clear. With the TX pad wired back to RX, all three bytes of every point must arrive in order.
-* FCR write on the timeout clock. The bench drives a byte on the RX pad, and the timeout count reaches its limit of 40 bit ticks 1589 clocks after the start bit begins. A write clearing `FCR.FIFO_ENABLE` is placed at each of two clocks either side of that clock. After each point the FIFO is enabled again and a byte driven on RX must read back intact.
+* THR write on the empty clock. With divisor 1 and 8N1, two bytes are queued and the transmit FIFO empties as the second moves to the transmitter, 144 clocks after the first byte's start bit reaches the TX pad. A third THR write is placed at each of two clocks either side of that clock. `uart_core.sv` clears the THR-empty interrupt's cleared flag on the empty clock and sets it on a THR write, so the on-clock write leaves a byte queued with the flag clear. With the TX pad wired back to RX, all three bytes of every point must arrive in order.
+* FCR write on the timeout clock. The bench drives a byte on the RX pad, and the timeout count reaches its limit of 40 bit ticks 797 clocks after the start bit begins. A write clearing `FCR.FIFO_ENABLE` is placed at each of two clocks either side of that clock. After each point the FIFO is enabled again and a byte driven on RX must read back intact.
 
 *Test Procedure*:
 
