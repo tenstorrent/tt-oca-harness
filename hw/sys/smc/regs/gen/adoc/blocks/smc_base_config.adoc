@@ -50,7 +50,7 @@ Base-address, region-size, per-block clock-gating enable, and interrupt configur
 |===
 | Bits | Field | Access | Reset | Description
 | 63:32 | `Reserved` | - | - a| Reserved
-| 31:0 | `size` | R | 0x1000000 a| Region size for SMC resources: 16MB (0x100_0000), fixed. It sizes both the local alias window at LOCAL_BASE and the global aperture at GLOBAL_BASE, so GLOBAL_BASE must be aligned to it. An inbound access at or above BASE + this size answers DECERR. The M-mode and Xvisor remap windows start at BASE + 0x100_0000, just past the window.
+| 31:0 | `size` | R | 0x1000000 a| Region size for SMC resources: 16MB (0x100_0000), fixed. It sizes both the local alias window at LOCAL_BASE and the global aperture at GLOBAL_BASE, so GLOBAL_BASE must be aligned to it. An inbound access at or above BASE + this size answers DECERR. The M-mode and Xvisor remap windows start at BASE + 0x100_0000, just past the window. On both copies their remap region is (addr - 0xC100_0000)[22:20] for M-mode and (addr - 0xC180_0000)[22:20] for Xvisor. The global copy uses the same regions as the local copy only while GLOBAL_BASE is 8 MiB-aligned, which this alignment ensures.
 |===
 
 [#reg-{regmap-instance}-smc_base_config-CLOCK_GATE_CONTROL]
