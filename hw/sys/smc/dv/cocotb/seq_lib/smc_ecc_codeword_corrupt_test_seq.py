@@ -14,6 +14,11 @@ and the CPU raises cluster_ded_o (smc_4core_cpu.sv flops
 |{io_errors_uncorrectable_valid, uncorrectable_2} into it). The contrast across
 the two vehicles is the evidence: same location, benign at one bit and fatal at
 two.
+The two-bit vehicle also reads the poked word once over SEP_IN, which reaches
+the scratchpad through the CPU cluster front port, and requires SLVERR on that
+beat: the scratchpad TLRAM marks an uncorrectable read corrupt and the front
+port's AXI4ToTL bridge answers a corrupt or denied beat SLVERR. No document
+states the code; it is graded from the generated RTL, cited at the check.
 DOES NOT DEFEND: that the single-bit fault was actually corrected. No
 correctable-error counter is exposed at this boundary, only the absence of DED.
 Rocket ECC syndrome CSRs and RAS recovery policy are out of scope.
@@ -23,7 +28,9 @@ from __future__ import annotations
 
 import cocotb
 from cocotb.triggers import ClockCycles, RisingEdge
+from env.smc_sys_axi_agent import SmcSysAxiItem, SmcSysAxiOp
 
+from .smc_addr_map import SPM_MEMORY_BASE
 from .smc_cpu_vip_utils import (
     CPU_RESET_VECTOR_SCRATCH,
     _hold_cpu_boot_plusarg,
@@ -31,6 +38,7 @@ from .smc_cpu_vip_utils import (
 )
 from .smc_csr_seq_utils import SmcCsrSeq
 from .smc_ecc_poke_utils import ecc_poke, ecc_poke_idle
+from .smc_scratch_residency_utils import scratch_banks_read, snapshot_scratch_bank_reads
 
 # Bank0 entry 0 is the first 8 bytes of the scratch image -- offset 0 is where
 # every field of the smc_scratch_map_pkg decode reads zero -- so the
@@ -40,6 +48,9 @@ _SCRATCH_BOUND_CYCLES = 400_000
 _DED_BOUND_CYCLES = 400_000
 # How long DED must stay clear before a single-bit fault is called benign.
 _DED_QUIET_CYCLES = 20_000
+# SEP_IN address of bank0 entry 0: the scratchpad window starts at that word.
+_POKED_WORD_ADDR = SPM_MEMORY_BASE
+_SLVERR = 2
 
 
 class smc_ecc_codeword_corrupt_test_seq(SmcCsrSeq):
@@ -89,6 +100,44 @@ class smc_ecc_codeword_corrupt_test_seq(SmcCsrSeq):
             f"{_DED_BOUND_CYCLES} cycles of a 2-bit codeword corruption"
         )
 
+    async def _read_poked_word_slverr(self) -> None:
+        """One SEP_IN read of the two-bit word; the beat must answer SLVERR.
+
+        The read reaches the scratchpad through the cluster front port
+        (smc_local_xbar.sv sends SPM_ROM_MEMORY_BASE up to the end of the SPM
+        to that port), so u_cpu_front_axi_sva samples the beat. The code is graded from the RTL:
+        OCAH4CORECluster_TLRAM.sv:309 drives d_bits_corrupt on an uncorrectable
+        read, and OCAH4CORECluster_AXI4ToTL.sv:250 answers
+        {denied | corrupt, 1'b0}, which is SLVERR and never DECERR.
+        """
+        item = SmcSysAxiItem("rd_SPM_BANK0_ENTRY0_TWO_BITS")
+        item.op = SmcSysAxiOp.READ
+        item.addr = _POKED_WORD_ADDR
+        item.length = 8
+        item.allow_error = True
+        before = snapshot_scratch_bank_reads()
+        await self.start_item(item)
+        await self.finish_item(item)
+        self.accesses += 1
+        touched = scratch_banks_read(before, snapshot_scratch_bank_reads())
+        assert 0 in touched, (
+            f"SEP_IN read of 0x{_POKED_WORD_ADDR:x} advanced bank read counters {touched}, "
+            "not bank 0: it did not read the poked word"
+        )
+        assert item.resp_code == _SLVERR, (
+            f"SEP_IN read of the two-bit word at 0x{_POKED_WORD_ADDR:x} answered "
+            f"RRESP {item.resp_code}, want SLVERR ({_SLVERR}) for an uncorrectable "
+            "scratchpad read"
+        )
+        cocotb.log.info(
+            "CHK-ECC-CODEWORD-DED-SLVERR: SEP_IN 8-byte read of bank0 entry %d at 0x%x "
+            "with two stored bits flipped answered RRESP %d (SLVERR); bank reads %s",
+            _POKE_ENTRY,
+            _POKED_WORD_ADDR,
+            item.resp_code,
+            touched,
+        )
+
     async def body(self) -> None:
         dut = cocotb.top
         clk = dut.clk_smc_i
@@ -134,6 +183,7 @@ class smc_ecc_codeword_corrupt_test_seq(SmcCsrSeq):
                 reads,
                 ded_cycles,
             )
+            await self._read_poked_word_slverr()
         else:
             reads = await self._wait_scratch_reads_gt(scratch_base)
             await ClockCycles(clk, _DED_QUIET_CYCLES)
