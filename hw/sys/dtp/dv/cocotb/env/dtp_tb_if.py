@@ -8,9 +8,10 @@ downstream-TAP ``ocah_jtag_if`` instances, and one active plus one passive
 ``ocah_axi_if`` per DTP bus. ``DtpTbIf`` holds those hierarchical handles,
 resolves DTP observables by their flat names across the three domain
 interfaces, drives and samples the lifecycle debug disables by field name,
-and binds the shared AXI VIP at each bus's real geometry through
-``OcahAxiConfig``. The SV-UVM twin is the set of ``virtual`` interface
-handles ``dtp_env`` publishes; the member names are identical.
+drives the inputs of the DUT for an external JTAG block, and binds the
+shared AXI VIP at each bus's real geometry through ``OcahAxiConfig``. The
+SV-UVM twin is the set of ``virtual`` interface handles ``dtp_env``
+publishes; the member names are identical.
 """
 
 from __future__ import annotations
@@ -24,7 +25,12 @@ from cocotb.triggers import FallingEdge, Timer
 from ocah_axi_vip import OcahAxiBus, OcahAxiConfig, OcahAxiProtocol
 
 from .dtp_dbg_disable import DBG_DISABLE_FIELDS, full_dbg_disable, validate_dbg_disable
-from .dtp_dv_cfg import DTP_NUM_CLK_STOP_REQ, DV_CFG_PARITY
+from .dtp_dv_cfg import (
+    DTP_NUM_CLK_STOP_REQ,
+    DTP_NUM_SEP_IC_RESET,
+    DTP_NUM_SMC_IC_RESET,
+    DV_CFG_PARITY,
+)
 from .dtp_stap_3dcr_model import STAP_ORDER
 from .dtp_types import (
     DTP_OTP_AXIL_ADDR_WIDTH,
@@ -36,13 +42,34 @@ from .dtp_types import (
     JTAG2AXI_TARGETS,
 )
 
-__all__ = ["DtpTbIf"]
+__all__ = ["EXT_JTAG_INPUT_TIE_OFFS", "DtpTbIf"]
 
 # ocah_jtag_if member names for the VIP's logical JTAG signal names; the
 # other five members carry the logical names themselves.
 JTAG_SIGNAL_MAP: dict[str, str] = {"trst": "trst_n"}
 
 _DBG_DISABLE_PREFIX = "dbg_disable_"
+
+# The dtp_tb_if members that drive the inputs of the DUT for an external JTAG
+# block, and their tie-off values (DTP port table): 0, except each IC_RESET
+# slice .val at all ones.
+EXT_JTAG_INPUT_TIE_OFFS: dict[str, int] = {
+    "ext_jtag_clock_stop": 0,
+    "ext_jtag_cla_clock_stop_en": 0,
+    "ext_jtag_boot_stall_ovrd": 0,
+    "ext_jtag_boot_stall": 0,
+    "ext_jtag_ic_reset_smc_ovrd": 0,
+    "ext_jtag_ic_reset_smc_val": (1 << DTP_NUM_SMC_IC_RESET) - 1,
+    "ext_jtag_ic_reset_sep_ovrd": 0,
+    "ext_jtag_ic_reset_sep_val": (1 << DTP_NUM_SEP_IC_RESET) - 1,
+    "ext_jtag_smc_dmi_tdr_req": 0,
+    "ext_jtag_smc_otp_dmi_tdr_req": 0,
+    "ext_jtag_sep_otp_dmi_tdr_req": 0,
+    "ext_jtag_smc_cpu_client_tap_ctrl": 0,
+    "ext_jtag_smc_cpu_client_tdi": 0,
+    "ext_jtag_sep_cpu_client_tap_ctrl": 0,
+    "ext_jtag_sep_cpu_client_tdi": 0,
+}
 
 # Flat observable names that map onto a member of a different name (or of the
 # primary-TAP interface).
@@ -144,6 +171,13 @@ class DtpTbIf:
         self._clk_driver.stop()
         self._clk_driver = Clock(self.clk, period_ns, unit="ns")
         self._clk_driver.start(start_high=False)
+
+    async def wait_clk_falling_edge(self) -> None:
+        """Return at a falling edge of clk, so a level driven in that time step meets no
+        rising edge of clk before ReadOnly. clk must run."""
+        if int(self.ctrl.clk_stop.value) == 1:
+            raise RuntimeError("clk_stop is 1: clk is held low and no falling edge follows")
+        await FallingEdge(self.clk)
 
     async def stop_clk(self) -> None:
         """Hold clk low from its next falling edge until ``resume_clk``; ``clk_stop`` is
@@ -258,6 +292,20 @@ class DtpTbIf:
             raise RuntimeError(
                 f"dtp_dv_cfg.py disagrees with dtp_dv_cfg_pkg.sv (observed, expected): {mismatches}"
             )
+
+    # --- ports for an external JTAG block ---------------------------------------
+    def ext_jtag_input_widths(self) -> dict[str, int]:
+        """Bit width of each input of the DUT for an external JTAG block, by member name."""
+        return {name: len(getattr(self.ctrl, name)) for name in EXT_JTAG_INPUT_TIE_OFFS}
+
+    def set_ext_jtag_inputs(self, values: Mapping[str, int]) -> None:
+        """Drive the named inputs of the DUT for an external JTAG block; the others keep
+        their state."""
+        unknown = set(values) - set(EXT_JTAG_INPUT_TIE_OFFS)
+        if unknown:
+            raise ValueError(f"unknown external JTAG block input(s): {sorted(unknown)}")
+        for name, value in values.items():
+            getattr(self.ctrl, name).value = value
 
     # --- JTAG2AXI bridge ports --------------------------------------------------
     def arm_reset_on_read(self, target: str, *, cycles: int = 1) -> None:

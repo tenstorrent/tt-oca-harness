@@ -59,7 +59,7 @@ interface dtp_scan_if;
   logic jtag_stap_host_scan_out;
 
   // Forwarded STAP TAP pins per host port (driven by tb_top from the DUT's
-  // per-port tap_ctrl struct and TDO enable).
+  // per-port tap_ctrl struct and TDO enable, and for SMC and SEP the TDO).
   logic jtag_stap_io_tms;
   logic jtag_stap_io_tck;
   logic jtag_stap_io_trst_n;
@@ -68,10 +68,12 @@ interface dtp_scan_if;
   logic jtag_stap_smc_tck;
   logic jtag_stap_smc_trst_n;
   logic jtag_stap_smc_tdo_oen;
+  logic jtag_stap_smc_tdo;
   logic jtag_stap_sep_tms;
   logic jtag_stap_sep_tck;
   logic jtag_stap_sep_trst_n;
   logic jtag_stap_sep_tdo_oen;
+  logic jtag_stap_sep_tdo;
   logic jtag_stap_extra0_tms;
   logic jtag_stap_extra0_tck;
   logic jtag_stap_extra0_trst_n;

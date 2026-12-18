@@ -198,7 +198,7 @@ Executable membership is resolved from the testlists; each group's
 |`jtag2axi` |F4 credit set: Test Procedures section 2
 |`scan` |F3 credit set: Test Procedures section 3
 |`xtrig` |F5 credit set: Test Procedures section 4
-|`dbg_disable` |Cross-cutting lifecycle-gating closure: the scan matrix test, every directed scan-side gating scenario, and the JTAG2AXI bridge-disable scenario; every member also belongs to `scan` or `jtag2axi`, so the group adds closure, not names
+|`dbg_disable` |Cross-cutting lifecycle-gating closure: the scan matrix test, every directed scan-side gating scenario, the JTAG2AXI bridge-disable scenario, and the IC_RESET gate scenario; every member also belongs to `scan`, `jtag2axi`, or `debug_tdr`, so the group adds closure, not names
 |`all` |Every canonical scenario, the union of the five credit sets; on the `default` target, the `regress.yml` denominator
 |===
 
@@ -267,10 +267,11 @@ with `<target>` expand over `smc_axi`, `smc_otp_axi`, and `sep_otp_axi`.
 |F1.5 Boundary-scan instructions: SAMPLE/PRELOAD, EXTEST, INTEST, CLAMP, HIGHZ, EXTEST_TRAIN, EXTEST_PULSE; with boundary scan disabled, JTAG_CAPS reports the enables clear and the boundary-scan instructions leave the boundary-scan select low and return the TDO of BYPASS |`dtp_jtag_sample_preload_test`, `dtp_jtag_extest_test`, `dtp_jtag_intest_test`, `dtp_jtag_clamp_test`, `dtp_jtag_highz_test`, `dtp_jtag_ac_extest_train_test`, `dtp_jtag_ac_extest_pulse_test`, `dtp_jtag_bsr_disabled_test` |basic_jtag |`cg_jtag_instruction` `cp_opcode` boundary-scan opcodes; `cg_dr_scan` `cp_dr_instruction` boundary-scan bins |`CHK-BSR-LOOPBACK`, `CHK-BSR-SELECT`, `CHK-BSR-SCAN-CTRL`, `CHK-BSR-RTI`, `CHK-BYPASS-DELAY`, `CHK-SCAN-IR-LEN`, `CHK-SCAN-DR-LEN`, `CHK-SCAN-COUNT` cross-check against the DUT's exported TAP state, `CHK-IR-DECODE`, `CHK-CAPS` on the `bsr_disabled` build |YES, against the compact identity BSR loopback in `tb_top`; not a boundary-cell model
 |F1.6 RUNBIST; TMP CLAMP_HOLD and CLAMP_RELEASE |`dtp_jtag_runbist_test`, `dtp_jtag_clamp_hold_test`, `dtp_jtag_clamp_release_test` |basic_jtag |`cg_jtag_instruction` `cp_opcode`; `cg_dr_scan` `cp_dr_instruction` `runbist`, `clamp_hold`, and `clamp_release`; `cg_instruction_gate` `cx_gate_disabled` RUNBIST bins; `cg_tmp` `cp_change` and `cp_bypass` |`CHK-RUNBIST-RESPONSE`, `CHK-RUNBIST-DR-LEN`, `CHK-DFT-RUNBIST`, `CHK-DFT-SIB-SELECT`, `CHK-DFT-SCAN-CTRL`, `CHK-TMP-PERSIST`, `CHK-BSR-SELECT`, `CHK-BSR-SCAN-CTRL`, `CHK-BSR-LOOPBACK`, `CHK-BYPASS-DELAY`, `CHK-IR-DECODE` |YES
 |F2.1 TMP_STATUS: reset value, persistence across the system reset and Test-Logic-Reset, the TMP conditional reset `chrst_n`, BYPASS escape and recovery |`dtp_jtag_tmp_status_register_smoke_test`, `dtp_jtag_tmp_status_chrst_n_in_persistence_test`, `dtp_jtag_tmp_status_bypass_escape_test` |debug_tdr; smoke also carries `dtp_jtag_tmp_status_register_smoke_test` |`cg_tmp` `cp_read_value`, `cp_read_match`, `cp_change`, `cp_bypass`, `cp_tlr`, and `cp_sys_reset` |`CHK-TMP-PERSIST`, `CHK-TMP-ESCAPE`, `CHK-TMP-CHRST`, `CHK-DBG-TDR`, `CHK-BYPASS-DELAY`, `CHK-RESET-COUNT`, `CHK-TAP-RESET-TLR` in both realizations |YES
-|F2.2 IC_RESET: per-port `reset_control` and `reset_enable`, `reset_hold` across Test-Logic-Reset, TRST clears the hold; outputs on `jtag_ic_reset_{smc,sep,ext}_o` |`dtp_jtag_ic_reset_test` |debug_tdr |`cg_ic_reset` `cp_smc`, `cp_sep`, `cp_ext`, `cp_hold`, and `cp_reset` |`CHK-DBG-TDR`, `CHK-DBG-PIN`, `CHK-TAP-RESET-TLR` in both realizations |YES for this instantiation, which enables all three slices
+|F2.2 IC_RESET: per-port `reset_control` and `reset_enable`, `reset_hold` across Test-Logic-Reset, TRST clears the hold; outputs on `jtag_ic_reset_{smc,sep,ext}_o`; the lifecycle gate: when `dbg_disable_i.stap_sep` is 1, the SEP `.ovrd` is 0; when `stap_smc` is 1, the SMC `.ovrd` bits that `JTAG_IC_RESET_SMC_GATE` selects are 0; when a level that `JTAG_IC_RESET_EXT_GATE` selects is 1, the external `.ovrd` is 0. Each gate acts in the time step the level changes. `.val`, the TDR and its capture do not change, so an override acts again when its level clears |`dtp_jtag_ic_reset_test`, `dtp_jtag_ic_reset_gate_test` |debug_tdr; the gate test also dbg_disable |`cg_ic_reset` `cp_smc`, `cp_sep`, `cp_ext`, `cp_hold`, and `cp_reset`; for the gate, no covergroup: the code coverage of the gate terms in `dtp` |`CHK-DBG-TDR`, `CHK-DBG-PIN`, `CHK-TAP-RESET-TLR` in both realizations; `CHK-IC-RESET-GATE` (each slice output in the time step that drives a level vector and after it settles) |YES for this instantiation, which enables all three slices and gates the SMC slice with `stap_smc` and the external slice with `stap_smc` alone
 |F2.3 DEBUG_CONTROL clock stop: `jtag_clock_stop` and CLA requests OR into the registered `stop_clks_o`; `cla_clock_stop` readback reflects CLA requests alone; `cla_clock_stop_en` exported |`dtp_dbg_ctrl_clk_stop_jtag_clock_stop_test`, `dtp_dbg_ctrl_clk_stop_cla_clock_stop_test`, `dtp_dbg_ctrl_clk_stop_random_clock_stop_test` |debug_tdr |`cg_debug_control` `cp_jtag_stop`, `cp_cla_en`, `x_readback`, and `cp_reset`; `cg_clock_stop` `cp_stop_clks` and `x_aggregation` |`CHK-DBG-TDR`, `CHK-DBG-PIN` (`stop_clks` polled), `CHK-DBG-STOP-EDGE` (the `tb_top` `stop_clks_o` change counters), `CHK-TAP-RESET-TLR` in both realizations |YES; also the F5.7 credit
 |F2.4 DEBUG_CONTROL boot stall: override and stall combinations and their interaction with clock stop |`dtp_dbg_ctrl_boot_stall_test` |debug_tdr |`cg_debug_control` `cp_boot` and `x_boot_clock_stop` |`CHK-DBG-TDR`, `CHK-DBG-PIN`, `CHK-TAP-RESET-TLR` in both realizations |YES
 |F2.5 Capability TDR is read-only and stable: JTAG_CAPS |`dtp_dbg_jtag_caps_test` |debug_tdr |`cg_caps_tdr` `cp_pattern`, `cp_after`, and `cp_stability` |`CHK-CAPS`, `CHK-CAPS-RO`, `CHK-TAP-RESET-TLR` in both realizations |YES
+|F2.6 Ports for an external JTAG block in the default build (`JTAG_ENABLE` 1): the DTP reads none of the `jtag_*_i` inputs for that block, so DEBUG_CONTROL, IC_RESET, the boot-stall outputs and `stop_clks_o` follow the TDRs of the DTP TAP, no bridge starts an AXI request, and the SMC and SEP STAP host pins do not follow the CPU client inputs; the DMI TDR responses and the CPU client TDO outputs are 0; `sep_dmi_core_enable_o` is 1 at every `dbg_disable_i` value; `cla_clock_stop_o` is the OR of the clock-stop request lanes |`dtp_ext_jtag_ports_test`; `dtp_jtag_ic_reset_gate_test` for `sep_dmi_core_enable_o` |debug_tdr |No covergroup; the code coverage of the `JTAG_ENABLE` 1 port terms in `dtp` |`CHK-EXT-JTAG-PORTS` (each output above under all-ones, tie-off and seeded random inputs, the STAP host pins with the CPU client inputs inverted, and the request-VALID counts of the three bridge ports), `CHK-DBG-PIN` (`cla_clock_stop_o`, and `sep_dmi_core_enable_o` at each level vector of the gate test) in both realizations |YES for the default build
 |F3.1 iJTAG SIB network: DFT secure, DFT non-secure, and DFD chains; every SIB pattern; host scan outputs resolved from reset |`dtp_ijtag_sib_all_off_test`, `dtp_ijtag_sib_all_on_test`, `dtp_ijtag_sib_random_test` |scan; smoke also carries `dtp_ijtag_sib_all_on_test` |`cg_ijtag_sib` `cp_pattern`, `cp_access`, and `cp_instr` |`CHK-SCAN-RESET` host scan outputs before the first scan, `CHK-SCAN-WIN` temporal windows, `CHK-SCAN-LEN` marker latency, `CHK-SCAN-CHAIN` captured SIB states and instrument registers against the SIB model |YES, against the 4/5/6-bit instrument stubs behind the SIBs in `tb_top`
 |F3.2 iJTAG instrument access follows `dft_secure`, `dft_nonsecure`, and `dfd` |`dtp_ijtag_dft_test`, `dtp_ijtag_dfd_test` |scan, dbg_disable |`cg_ijtag_sib` `cp_dft_secure`, `cp_dft_nonsecure`, `cp_dfd`, and `x_gating`; `cg_dbg_disable_scan` `x_cell` for `dft_secure`, `dft_nonsecure`, and `dfd` |`CHK-SCAN-WIN` quiet windows |YES
 |F3.3 STAP selection through composed TAP_3DCR scans for the I/O, SMC, SEP, and extra ports; the selected port forwards, a gated port parks in Test-Logic-Reset |`dtp_3dcr_stap_sel_ds_test`, `dtp_3dcr_stap_sel_smc_test`, `dtp_3dcr_stap_sel_sep_test`, `dtp_3dcr_stap_sel_extra_test` |scan, dbg_disable |`cg_stap_3dcr` `x_type_sib`, `x_type_forwarded`, and `x_config`; `cg_dbg_disable_scan` `x_cell` and `x_sequence` for `stap_io`, `stap_smc`, `stap_sep`, and `stap_extra` |`CHK-DS-IDCODE`, `CHK-DS-TDR-READBACK`, `CHK-DS-TDR-HOLD`, `CHK-DS-PARKED-TLR`, `CHK-DS-TDR-RESUME`, `CHK-SLAVE-DR-UPDATE`, `CHK-SCAN-CHAIN`, `CHK-SCAN-WIN` |YES, against behavioral downstream TAPs
@@ -345,6 +346,8 @@ with `<target>` expand over `smc_axi`, `smc_otp_axi`, and `sep_otp_axi`.
 |`dtp_dbg_ctrl_clk_stop_cla_clock_stop_test` |`ocah_jtag_vip` |CLA clock-stop request/readback
 |`dtp_dbg_ctrl_clk_stop_random_clock_stop_test` |`ocah_jtag_vip` |Directed and seeded-random clock-stop combinations
 |`dtp_dbg_ctrl_boot_stall_test` |`ocah_jtag_vip` |Boot-stall override combinations and interactions
+|`dtp_jtag_ic_reset_gate_test` |`ocah_jtag_vip` |IC_RESET overrides under the lifecycle gate levels
+|`dtp_ext_jtag_ports_test` |`ocah_jtag_vip` |Ports for an external JTAG block in the default build
 |===
 
 ==== JTAG2AXI Scenarios
@@ -1604,6 +1607,98 @@ c. CLA_CLOCK_STOP readback == OR of `xtrig_clk_stop_req_i` only.
 |===
 
 *Pass Criteria*: Each boot-stall pin follows its DEBUG_CONTROL field, both stay independent of the clock-stop fields, and both deassert when the register is cleared, with zero scoreboard/reference-model errors.
+
+'''''
+
+[[sec-110-dtp_jtag_ic_reset_gate_test]]
+===== 1.10 `dtp_jtag_ic_reset_gate_test`
+
+*BFM / Model*: `ocah_jtag_vip`
+
+*Objective*: The lifecycle gate of the IC_RESET overrides
+
+*Test Coverage*:
+
+* In this bench, `dbg_disable_i.stap_sep` gates the SEP slice. `stap_smc` gates the SMC slice and the external slice, through `IcResetSmcGate` and `IcResetExtGate` in `tb/dtp_dv_cfg_pkg.sv`
+* A closed level holds the `.ovrd` of its slice at 0 in the time step that drives the level. The gate has no flop and no synchronizer, so it needs no TCK or `clk_i` edge
+* A closed level does not change `.val`, the IC_RESET TDR or its capture. When the level clears, the override acts again with no new TDR write
+* The levels that gate no slice leave every override as the TDR sets it
+* Seeded random IC_RESET writes and level vectors, in a random order
+* `sep_dmi_core_enable_o` is 1 at every level vector in the default build
+
+*Test Procedure*:
+
+[arabic]
+. Reset the TAP, clear every level, and verify the default IC_RESET outputs.
+. Write IC_RESET with `reset_hold` = 1, and with `reset_enable` = 0 and `reset_control` = 0 in every slice.
+a. Verify every `.ovrd` = 1 and every `.val` = 0.
+. For each directed level vector (each gating level alone, every gating level, every other level, and every level):
+a. Drive the vector at a falling edge of `clk_i`, so that no rising edge shares its time step. Verify the slice outputs and `sep_dmi_core_enable_o` in that time step.
+b. Verify the same outputs again after the vector settles.
+c. Read IC_RESET back and verify that it holds the written image.
+d. Clear every level and verify that the overrides act again.
+. For each seeded random iteration, draw an IC_RESET image, a level vector and an order.
+a. Drive the levels before or after the IC_RESET write, and verify the outputs at each step.
+b. Read IC_RESET back and verify that it holds the written image.
+. Restore the IC_RESET default, clear every level, and verify the default outputs.
+
+*Checkers*:
+
+[cols=",",options="header",]
+|===
+|Checker |Description
+|`ic_reset_gate_chk` |For each slice, `.ovrd` = `!reset_enable` when its level is 0, and `.ovrd` = 0 when its level is 1. `.val` = `reset_control` at every level. The checker judges each output in the drive time step and after it settles (`CHK-IC-RESET-GATE`)
+|`ic_reset_gate_tdr_chk` |The IC_RESET readback under each level vector equals the written image (`CHK-DBG-TDR`)
+|`sep_dmi_core_enable_chk` |`sep_dmi_core_enable_o` = 1 at every level vector (`CHK-DBG-PIN`)
+|===
+
+*Pass Criteria*: Each gating level holds its overrides at 0 from the time step that sets it, and releases them when it clears. `.val` and the TDR do not change, and there are zero scoreboard/reference-model errors.
+
+'''''
+
+[[sec-111-dtp_ext_jtag_ports_test]]
+===== 1.11 `dtp_ext_jtag_ports_test`
+
+*BFM / Model*: `ocah_jtag_vip`
+
+*Objective*: The ports for an external JTAG block in the default build
+
+*Test Coverage*:
+
+* Every `jtag_*_i` input for an external JTAG block, driven through `dtp_tb_if`. These inputs are the DEBUG_CONTROL and IC_RESET inputs, the 3 DMI TDR requests, and the CPU client TAP controls and TDI
+* With `JTAG_ENABLE` = 1, no input for the external block reaches an output. DEBUG_CONTROL, the boot-stall outputs, IC_RESET and `stop_clks_o` follow the TDRs of the DTP TAP. No bridge starts an AXI request
+* The SMC and SEP STAP host pins do not change when the CPU client inputs change. With `JTAG_ENABLE` = 0, these inputs drive the pins
+* The DMI TDR responses and the CPU client TDO outputs are 0, and `sep_dmi_core_enable_o` is 1
+* `cla_clock_stop_o` is the OR of the clock-stop request lanes
+
+*Test Procedure*:
+
+[arabic]
+. Reset the TAP, clear every level, and record the request-VALID counts of the three bridge ports.
+. Drive every input at all ones, with the TDRs at their reset values.
+a. Verify every output.
+b. Invert the CPU client inputs at a falling edge of `clk_i`. Verify that no STAP host pin changes in that time step or after system clock cycles, then restore the inputs.
+. Tie every input off, set every clock-stop request line, and write non-default DEBUG_CONTROL and IC_RESET values.
+a. Verify every output and the STAP host pins, as in step 2.
+. For each seeded random iteration, drive random inputs, DEBUG_CONTROL and IC_RESET images, and a request vector.
+a. Verify every output and the STAP host pins, as in step 2.
+. Verify that no request-VALID count changed.
+. Tie the inputs off, restore the TDRs, and clear the requests.
+a. Verify every output and the STAP host pins, as in step 2.
+
+*Checkers*:
+
+[cols=",",options="header",]
+|===
+|Checker |Description
+|`ext_jtag_inputs_ignored_chk` |`stop_clks_o`, `cla_clock_stop_en_o`, the boot-stall outputs and the IC_RESET outputs follow the TDRs of the DTP TAP and the request lines, whatever the inputs for the external block (`CHK-EXT-JTAG-PORTS`)
+|`ext_jtag_outputs_constant_chk` |The DMI TDR responses and the CPU client TDO outputs are 0 and `sep_dmi_core_enable_o` is 1 (`CHK-EXT-JTAG-PORTS`)
+|`ext_jtag_stap_host_pins_chk` |The TMS, TCK, TRST_N and TDO host pins of the SMC and SEP STAPs do not change when the CPU client inputs are inverted, in that time step or after system clock cycles (`CHK-EXT-JTAG-PORTS`)
+|`ext_jtag_no_bridge_request_chk` |The request-VALID counts of the three bridge ports do not change (`CHK-EXT-JTAG-PORTS`)
+|`cla_clock_stop_chk` |`cla_clock_stop_o` = 1 exactly when a clock-stop request line is 1 (`CHK-DBG-PIN`)
+|===
+
+*Pass Criteria*: The outputs depend only on the DTP TAP and the request lines. The outputs for the external block keep their constant values, no bridge starts a request, and there are zero scoreboard/reference-model errors.
 
 '''''
 
@@ -4941,11 +5036,11 @@ The simulation groups below come from `testlists/all.toml` and the per-area list
 |`smoke` |`dtp_sanity_test`, `dtp_jtag_idcode_test`, `dtp_jtag_tmp_status_register_smoke_test`, `dtp_ijtag_sib_all_on_test`, `dtp_jtag2axi_smc_axi_single_write_read_test`, `dtp_xtrig_wire_or_test` |Fast gate: one basic scenario per feature area
 |`functional` |`dtp_sanity_test`, `dtp_jtag_idcode_test`, and `dtp_jtag2axi_smc_axi_single_write_read_test` |Fast functional regression
 |`basic_jtag` |The Smoke and Basic JTAG scenarios |TAP, instruction, reset, BSR-loopback, boundary-scan-disabled, and TMP smoke coverage
-|`debug_tdr` |The TMP_STATUS, IC_RESET, DEBUG_CONTROL, and JTAG_CAPS tests |Debug TDR coverage
+|`debug_tdr` |The TMP_STATUS, IC_RESET, DEBUG_CONTROL, and JTAG_CAPS tests, and the test of the ports for an external JTAG block |Debug TDR coverage
 |`all` |Every scenario-expanded test but `dtp_jtag2axi_openocd_test`, which needs OpenOCD, and the held-out leaves (`expected_count`-pinned in `testlists/all.toml`) |Full OCAH DTP regression
 |`jtag2axi` |The System Bus Access write and read-back scenario of each bridge, and the DTMCS and DMI status, Debug Module activation, System Bus Access size, System Bus Access error, back-pressure, debug-disable, reset, busy, isolation, and clock-ratio scenarios of all three |AXI/AXI-Lite bridge, DMI status, Debug Module activation, access size, access error, port timing, bridge-disable, reset, busy, decode, isolation, and Run-Test/Idle coverage
 |`scan` |STAP, 3DCR, and iJTAG scenarios |IEEE 1838 and IEEE 1687 coverage
-|`dbg_disable` |The scan debug-disable matrix test, every scan-side directed gating test, and the JTAG2AXI debug-disable test |Per-field scan-side `dbg_disable_t` closure (16-cell coverage contract) and the three JTAG2AXI bridge disables
+|`dbg_disable` |The scan debug-disable matrix test, every scan-side directed gating test, the JTAG2AXI debug-disable test, and the IC_RESET gate test |Per-field scan-side `dbg_disable_t` closure (16-cell coverage contract), the three JTAG2AXI bridge disables, and the IC_RESET override gate
 |`xtrig` |XTRIG, CTP, and CTM scenarios |Cross-trigger and CSR coverage
 |`rtl_issue` |`dtp_jtag2axi_dm_sbcs_zero_field_test` and `dtp_jtag2axi_dm_sbdata1_absent_test`, from `testlists/holdout.toml` |Reproducers of filed RTL defects, outside `all` (<<dtp-held-out-testcases>>)
 |===

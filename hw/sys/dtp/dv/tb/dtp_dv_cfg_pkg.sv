@@ -145,6 +145,12 @@ package dtp_dv_cfg_pkg;
   // The SMC override that dbg_disable_i.stap_smc gates (dtp JTAG_IC_RESET_SMC_GATE). The one
   // bench SMC override stands for a gated SMC override, such as the SMC fuse or warm override.
   localparam ic_reset_smc_t IcResetSmcGate = '{ovrd: '1, val: '0};
+  // The levels that gate the external slice (dtp JTAG_IC_RESET_EXT_GATE), as in each SMU
+  // configuration.
+  localparam sep_lifecycle_ctrl_pkg::dbg_disable_t IcResetExtGate = '{
+      stap_smc: 1'b1,
+      default: 1'b0
+  };
 
   // JTAG2AXI bridge geometry.
   localparam int unsigned SmcAxiAddrWidth = 56;

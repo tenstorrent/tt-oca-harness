@@ -23,9 +23,9 @@
 //     stop_clks change counters.
 //
 // All comparisons land named family evidence (CHK-DBG-TDR / CHK-DBG-PIN /
-// CHK-DBG-STOP-EDGE / CHK-CAPS / CHK-CAPS-RO plus the shared TMP ids and
-// CHK-TMP-CHRST), so the group honors the +DTP_JTAG_FAMILY_CHECKER_NEGATIVE
-// falsifiability hook.
+// CHK-DBG-STOP-EDGE / CHK-CAPS / CHK-CAPS-RO / CHK-IC-RESET-GATE plus the
+// shared TMP ids and CHK-TMP-CHRST), so the group honors the
+// +DTP_JTAG_FAMILY_CHECKER_NEGATIVE falsifiability hook.
 
 class dtp_debug_tdr_base_test_seq extends dtp_jtag_base_test_seq;
   `uvm_object_utils(dtp_debug_tdr_base_test_seq)
@@ -213,7 +213,7 @@ class dtp_debug_tdr_base_test_seq extends dtp_jtag_base_test_seq;
     end
   endtask
 
-  // --- pin observables through dtp_tb_if -----------------------------------
+  // --- pin observables through dtp_tb_if and dtp_scan_if --------------------
   // An X on a debug observable is an error once per name per pass: a zero
   // expectation would otherwise absorb it.
   function bit [63:0] sample_dbg_signal(string name);
@@ -229,6 +229,21 @@ class dtp_debug_tdr_base_test_seq extends dtp_jtag_base_test_seq;
       "jtag_ic_reset_sep_ctrl_n": sampled = 64'(tb_vif.jtag_ic_reset_sep_ctrl_n);
       "jtag_ic_reset_ext_ovrd":   sampled = 64'(tb_vif.jtag_ic_reset_ext_ovrd);
       "jtag_ic_reset_ext_ctrl_n": sampled = 64'(tb_vif.jtag_ic_reset_ext_ctrl_n);
+      "cla_clock_stop":           sampled = 64'(tb_vif.cla_clock_stop);
+      "sep_dmi_core_enable":      sampled = 64'(tb_vif.sep_dmi_core_enable);
+      "ext_jtag_smc_dmi_tdr_rsp": sampled = 64'(tb_vif.ext_jtag_smc_dmi_tdr_rsp);
+      "ext_jtag_smc_otp_dmi_tdr_rsp": sampled = 64'(tb_vif.ext_jtag_smc_otp_dmi_tdr_rsp);
+      "ext_jtag_sep_otp_dmi_tdr_rsp": sampled = 64'(tb_vif.ext_jtag_sep_otp_dmi_tdr_rsp);
+      "ext_jtag_smc_cpu_client_tdo": sampled = 64'(tb_vif.ext_jtag_smc_cpu_client_tdo);
+      "ext_jtag_sep_cpu_client_tdo": sampled = 64'(tb_vif.ext_jtag_sep_cpu_client_tdo);
+      "jtag_stap_smc_tms": sampled = 64'(scan_vif.jtag_stap_smc_tms);
+      "jtag_stap_smc_tck": sampled = 64'(scan_vif.jtag_stap_smc_tck);
+      "jtag_stap_smc_trst_n": sampled = 64'(scan_vif.jtag_stap_smc_trst_n);
+      "jtag_stap_smc_tdo": sampled = 64'(scan_vif.jtag_stap_smc_tdo);
+      "jtag_stap_sep_tms": sampled = 64'(scan_vif.jtag_stap_sep_tms);
+      "jtag_stap_sep_tck": sampled = 64'(scan_vif.jtag_stap_sep_tck);
+      "jtag_stap_sep_trst_n": sampled = 64'(scan_vif.jtag_stap_sep_trst_n);
+      "jtag_stap_sep_tdo": sampled = 64'(scan_vif.jtag_stap_sep_tdo);
       default: begin
         `uvm_fatal(get_type_name(), $sformatf("unknown debug observable '%s'", name))
         sampled = '0;
@@ -239,6 +254,37 @@ class dtp_debug_tdr_base_test_seq extends dtp_jtag_base_test_seq;
       `uvm_error(get_type_name(), $sformatf("debug observable %s sampled X", name))
     end
     return sampled;
+  endfunction
+
+  // The DTP IC_RESET override gate (DTP clock and reset section): per slice,
+  // in icr_port_e order, 1 while a lifecycle level closes the gate of its
+  // override. stap_smc gates the SMC override that the bench's
+  // JTAG_IC_RESET_SMC_GATE selects, stap_sep the SEP slice, and the levels of
+  // JTAG_IC_RESET_EXT_GATE the external slice.
+  static function bit [IcResetPorts-1:0] ic_reset_gate_closed(
+      sep_lifecycle_ctrl_pkg::dbg_disable_t levels);
+    bit [IcResetPorts-1:0] closed;
+    closed[ICR_SMC] = levels.stap_smc && dtp_dv_cfg_pkg::IcResetSmcGate.ovrd[0];
+    closed[ICR_SEP] = levels.stap_sep;
+    closed[ICR_EXT] = |(levels & dtp_dv_cfg_pkg::IcResetExtGate);
+    return closed;
+  endfunction
+
+  // The flattened slice outputs of an IC_RESET image under the lifecycle
+  // levels: a slice's .ovrd is the inverted reset_enable while its gate is
+  // open and 0 while it is closed; its .val is reset_control either way.
+  static function void expected_ic_reset_outputs(
+      bit [IcResetPorts-1:0] reset_enable, bit [IcResetPorts-1:0] reset_control,
+      sep_lifecycle_ctrl_pkg::dbg_disable_t levels, output bit [63:0] expected[string]);
+    string       port_names[3]   = '{"smc", "sep", "ext"};
+    int unsigned port_indices[3] = '{int'(ICR_SMC), int'(ICR_SEP), int'(ICR_EXT)};
+    bit [IcResetPorts-1:0] closed = ic_reset_gate_closed(levels);
+    foreach (port_names[p]) begin
+      int unsigned idx = port_indices[p];
+      string prefix = {"jtag_ic_reset_", port_names[p]};
+      expected[{prefix, "_ovrd"}] = 64'(!reset_enable[idx] && !closed[idx]);
+      expected[{prefix, "_ctrl_n"}] = 64'(reset_control[idx]);
+    end
   endfunction
 
   // Single-sample observable compare through the family recorder.
@@ -292,14 +338,14 @@ class dtp_debug_tdr_base_test_seq extends dtp_jtag_base_test_seq;
   // fixed latency. The final sample lands the evidence either way (a
   // mismatch after the budget records a FAIL).
   task wait_for_signal_value(string name, bit expected, input int unsigned cycles = 6,
-                             input string context_s = "");
+                             input string context_s = "", input string check_id = "CHK-DBG-PIN");
     bit [63:0] last;
     for (int unsigned cycle = 0; cycle <= cycles; cycle++) begin
       last = sample_dbg_signal(name);
       if (last == 64'(expected)) break;
       if (cycle < cycles) wait_sys_cycles(1);
     end
-    family_check("CHK-DBG-PIN", name, last, 64'(expected), context_s);
+    family_check(check_id, name, last, 64'(expected), context_s);
   endtask
 
   // Drive the CLA clock-stop request vector exposed through dtp_tb_if.

@@ -158,6 +158,15 @@ module tb_top
   logic jtag_ic_reset_sep_ctrl_n;
   logic jtag_ic_reset_ext_ovrd;
   logic jtag_ic_reset_ext_ctrl_n;
+  logic cla_clock_stop;
+  logic sep_dmi_core_enable;
+
+  // Outputs of the DUT for an external JTAG block.
+  jtag_tap_pkg::dmi_tdr_rsp_t ext_jtag_smc_dmi_tdr_rsp;
+  jtag_tap_pkg::dmi_tdr_rsp_t ext_jtag_smc_otp_dmi_tdr_rsp;
+  jtag_tap_pkg::dmi_tdr_rsp_t ext_jtag_sep_otp_dmi_tdr_rsp;
+  logic                       ext_jtag_smc_cpu_client_tdo;
+  logic                       ext_jtag_sep_cpu_client_tdo;
 
   // SMC AXI request-VALID-high cycle counters for no-activity security checks.
   logic [31:0] smc_axi_awvalid_count;
@@ -556,10 +565,9 @@ module tb_top
   dtp_dv_cfg_pkg::ic_reset_ext_t jtag_ic_reset_ext;
   sep_lifecycle_ctrl_pkg::dbg_disable_t dbg_disable;
 
-  // Closed values of the external JTAG block IC_RESET slices: no override, and each value at
-  // reset not asserted, the reset value of the IC_RESET TDR.
-  localparam dtp_dv_cfg_pkg::ic_reset_smc_t JtagIcResetSmcClosed = '{ovrd: '0, val: '1};
-  localparam dtp_dv_cfg_pkg::ic_reset_sep_t JtagIcResetSepClosed = '{ovrd: '0, val: '1};
+  // The IC_RESET slices of the external JTAG block, from dtp_tb_if.
+  dtp_dv_cfg_pkg::ic_reset_smc_t ext_jtag_ic_reset_smc;
+  dtp_dv_cfg_pkg::ic_reset_sep_t ext_jtag_ic_reset_sep;
 
   // The extra0 STAP nets, the one-bit IC_RESET nets and the 2-bit slices that
   // drive m_axi_bid and m_axi_rid fix these values.
@@ -1146,6 +1154,7 @@ module tb_top
     .ic_reset_sep_t           (dtp_dv_cfg_pkg::ic_reset_sep_t),
     .ic_reset_ext_t           (dtp_dv_cfg_pkg::ic_reset_ext_t),
     .JTAG_IC_RESET_SMC_GATE   (dtp_dv_cfg_pkg::IcResetSmcGate),
+    .JTAG_IC_RESET_EXT_GATE   (dtp_dv_cfg_pkg::IcResetExtGate),
     .smc_jtag_axi_req_t       (dtp_dv_cfg_pkg::smc_axi_req_t),
     .smc_jtag_axi_resp_t      (dtp_dv_cfg_pkg::smc_axi_resp_t),
     .smc_otp_axil_req_t       (dtp_dv_cfg_pkg::otp_axil_req_t),
@@ -1243,30 +1252,29 @@ module tb_top
     .jtag_ptap_state_o                (jtag_ptap_state),
     .jtag_ptap_inst_decoded_o         (jtag_ptap_inst_decoded),
 
-    // Ports for an external JTAG block, used only with JTAG_ENABLE at 0: inputs at closed
-    // values, outputs open
-    .jtag_clock_stop_i                (1'b0),
-    .jtag_cla_clock_stop_en_i         (1'b0),
-    .jtag_boot_stall_ovrd_i           (1'b0),
-    .jtag_boot_stall_i                (1'b0),
-    .jtag_ic_reset_smc_i              (JtagIcResetSmcClosed),
-    .jtag_ic_reset_sep_i              (JtagIcResetSepClosed),
-    .jtag_smc_dmi_tdr_i               ('0),
-    .jtag_smc_dmi_tdr_o               (),
-    .jtag_smc_otp_dmi_tdr_i           ('0),
-    .jtag_smc_otp_dmi_tdr_o           (),
-    .jtag_sep_otp_dmi_tdr_i           ('0),
-    .jtag_sep_otp_dmi_tdr_o           (),
-    .jtag_smc_cpu_client_tap_ctrl_i   ('0),
-    .jtag_smc_cpu_client_tdi_i        (1'b0),
-    .jtag_smc_cpu_client_tdo_o        (),
-    .jtag_sep_cpu_client_tap_ctrl_i   ('0),
-    .jtag_sep_cpu_client_tdi_i        (1'b0),
-    .jtag_sep_cpu_client_tdo_o        (),
+    // Ports for an external JTAG block, driven and observed through dtp_tb_if
+    .jtag_clock_stop_i                (u_tb_if.ext_jtag_clock_stop),
+    .jtag_cla_clock_stop_en_i         (u_tb_if.ext_jtag_cla_clock_stop_en),
+    .jtag_boot_stall_ovrd_i           (u_tb_if.ext_jtag_boot_stall_ovrd),
+    .jtag_boot_stall_i                (u_tb_if.ext_jtag_boot_stall),
+    .jtag_ic_reset_smc_i              (ext_jtag_ic_reset_smc),
+    .jtag_ic_reset_sep_i              (ext_jtag_ic_reset_sep),
+    .jtag_smc_dmi_tdr_i               (u_tb_if.ext_jtag_smc_dmi_tdr_req),
+    .jtag_smc_dmi_tdr_o               (ext_jtag_smc_dmi_tdr_rsp),
+    .jtag_smc_otp_dmi_tdr_i           (u_tb_if.ext_jtag_smc_otp_dmi_tdr_req),
+    .jtag_smc_otp_dmi_tdr_o           (ext_jtag_smc_otp_dmi_tdr_rsp),
+    .jtag_sep_otp_dmi_tdr_i           (u_tb_if.ext_jtag_sep_otp_dmi_tdr_req),
+    .jtag_sep_otp_dmi_tdr_o           (ext_jtag_sep_otp_dmi_tdr_rsp),
+    .jtag_smc_cpu_client_tap_ctrl_i   (u_tb_if.ext_jtag_smc_cpu_client_tap_ctrl),
+    .jtag_smc_cpu_client_tdi_i        (u_tb_if.ext_jtag_smc_cpu_client_tdi),
+    .jtag_smc_cpu_client_tdo_o        (ext_jtag_smc_cpu_client_tdo),
+    .jtag_sep_cpu_client_tap_ctrl_i   (u_tb_if.ext_jtag_sep_cpu_client_tap_ctrl),
+    .jtag_sep_cpu_client_tdi_i        (u_tb_if.ext_jtag_sep_cpu_client_tdi),
+    .jtag_sep_cpu_client_tdo_o        (ext_jtag_sep_cpu_client_tdo),
 
     // Outputs in both JTAG_ENABLE builds
-    .cla_clock_stop_o                 (),
-    .sep_dmi_core_enable_o            (),
+    .cla_clock_stop_o                 (cla_clock_stop),
+    .sep_dmi_core_enable_o            (sep_dmi_core_enable),
 
     // Cross-trigger CSR AXI-Lite subordinate <- shared AXI-Lite master
     .axil_xtrig_req_i                 (axil_xtrig_req),
@@ -1758,6 +1766,23 @@ module tb_top
   assign u_tb_if.jtag_ic_reset_ext_ovrd   = jtag_ic_reset_ext_ovrd;
   assign u_tb_if.jtag_ic_reset_ext_ctrl_n = jtag_ic_reset_ext_ctrl_n;
 
+  // External JTAG block ports and the outputs of both builds.
+  assign ext_jtag_ic_reset_smc = '{
+      ovrd: u_tb_if.ext_jtag_ic_reset_smc_ovrd,
+      val: u_tb_if.ext_jtag_ic_reset_smc_val
+  };
+  assign ext_jtag_ic_reset_sep = '{
+      ovrd: u_tb_if.ext_jtag_ic_reset_sep_ovrd,
+      val: u_tb_if.ext_jtag_ic_reset_sep_val
+  };
+  assign u_tb_if.cla_clock_stop               = cla_clock_stop;
+  assign u_tb_if.sep_dmi_core_enable          = sep_dmi_core_enable;
+  assign u_tb_if.ext_jtag_smc_dmi_tdr_rsp     = ext_jtag_smc_dmi_tdr_rsp;
+  assign u_tb_if.ext_jtag_smc_otp_dmi_tdr_rsp = ext_jtag_smc_otp_dmi_tdr_rsp;
+  assign u_tb_if.ext_jtag_sep_otp_dmi_tdr_rsp = ext_jtag_sep_otp_dmi_tdr_rsp;
+  assign u_tb_if.ext_jtag_smc_cpu_client_tdo  = ext_jtag_smc_cpu_client_tdo;
+  assign u_tb_if.ext_jtag_sep_cpu_client_tdo  = ext_jtag_sep_cpu_client_tdo;
+
   // Scan-network observables: iJTAG SIB scan controls, STAP forwarding
   // pins, and the extended STAP host scan controls for the scan-scenario
   // temporal windows.
@@ -1780,8 +1805,10 @@ module tb_top
   assign u_scan_if.jtag_stap_io_tdo_oen       = jtag_stap_io_tdo_oen;
   assign u_scan_if.jtag_stap_smc_tms          = jtag_stap_smc_tms;
   assign u_scan_if.jtag_stap_smc_tdo_oen      = jtag_stap_smc_tdo_oen;
+  assign u_scan_if.jtag_stap_smc_tdo          = jtag_stap_smc_tdo;
   assign u_scan_if.jtag_stap_sep_tms          = jtag_stap_sep_tms;
   assign u_scan_if.jtag_stap_sep_tdo_oen      = jtag_stap_sep_tdo_oen;
+  assign u_scan_if.jtag_stap_sep_tdo          = jtag_stap_sep_tdo;
   assign u_scan_if.jtag_stap_extra0_tms       = jtag_stap_extra0_tms;
   assign u_scan_if.jtag_stap_extra0_tdo_oen   = jtag_stap_extra0_tdo_oen;
   assign u_scan_if.jtag_stap_host_select      = jtag_stap_host_select;
