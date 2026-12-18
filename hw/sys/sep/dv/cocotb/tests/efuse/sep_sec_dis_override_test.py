@@ -15,8 +15,14 @@ sec_dis=1)`` (all features on). A later mismatch drops ``sec_dis`` and restores
 the fail-closed PROD golden. The test does not force ``sec_dis``.
 
 hw/sys/sep/doc/security_disable.adoc: a match does not release the SEP
-reset. The IC_RESET ``sep_reset_n`` override is an independent step: it
-releases both reset probes and leaves feature control closed. The match
+reset. At the SEP boundary the ``sep_reset_n`` override input selects the
+JTAG value in place of the sense-gated reset
+(hw/sys/sep/doc/reset_controller.adoc:45-46, :53), and the token-match gate of the
+override is the ``stap_sep`` level in the SMU, outside SEP
+(reset_controller.adoc:176-181; hw/sys/dtp/doc/clk_rst.adoc:114-120). So the
+override input with no match releases both reset probes, and feature control
+stays closed, because before sensing completes the lifecycle state is INVALID
+(hw/sys/sep/doc/lifecycle_controller.adoc:147-148). The match
 then opens feature control without waiting for sensing
 (hw/sys/sep/doc/token_processing.adoc) and leaves the reset held. Clearing
 the override returns both probes to 0.
@@ -103,7 +109,8 @@ INFO-SECDIS-DBG-BUS and OBS-DTP-PORT-LEVEL are log lines):
 
   CHK-LC-STATE-PORT      first clk_i edge after the rst_ni release, sense open:
                          lc_state_o == LC_STATE reset value 0x0F (INVALID)
-  CHK-OVR-ALONE          the IC_RESET override alone releases the reset, FEAT_CTRL closed
+  CHK-OVR-ALONE          before any match, the SEP override input releases the reset,
+                         FEAT_CTRL closed
   CHK-DBG-DISABLE        sense open: every gated dbg_disable path 1 and the ungated
                          paths 0 before the token; every path 0 under the match
   CHK-DBG-DISABLE-LATENCY  every clk_i edge from before the match to two edges
@@ -719,10 +726,12 @@ class sep_sec_dis_override_test(sep_base_test):
             )
 
     async def _check_override_alone(self) -> None:
-        """The override releases reset and leaves feature control closed.
+        """The override input releases reset and leaves feature control closed.
 
-        hw/sys/sep/doc/security_disable.adoc: the override and the token match
-        are independent. This step runs before any match.
+        hw/sys/sep/doc/reset_controller.adoc:45-46: the SEP override mux selects
+        the JTAG value, and :53 ANDs it into the CPU reset. The token-match
+        gate is upstream of the SEP port
+        (reset_controller.adoc:176-181). This step runs before any match.
         """
         self._require_sense_open("CHK-OVR-ALONE", sec_dis=0)
         self._drive_sep_reset_override(1, 1)

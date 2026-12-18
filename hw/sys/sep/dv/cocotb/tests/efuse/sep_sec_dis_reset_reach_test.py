@@ -4,9 +4,13 @@
 
 RANDCFG: the seed draws the image fields other than ``LC_STATE`` (PROD), ``SIP_DIS``
 and ``SYS_DIS``, which are fixed; every graded golden depends only on those three.
-Real fuse sense (no ``+skip_fuse_sense``). No token match:
-hw/sys/sep/doc/security_disable.adoc says the override alone releases the
-reset and leaves life-cycle control closed.
+Real fuse sense (no ``+skip_fuse_sense``). No token match. At the SEP boundary
+the ``sep_reset_n`` override selects the JTAG value in place of the sense-gated
+reset (hw/sys/sep/doc/reset_controller.adoc:45-46, :53); the token-match gate of the
+override is the ``stap_sep`` level in the SMU, outside SEP
+(reset_controller.adoc:176-181; hw/sys/dtp/doc/clk_rst.adoc:114-120). Before
+sensing completes the lifecycle state is INVALID, so feature control stays
+closed (hw/sys/sep/doc/lifecycle_controller.adoc:147-148).
 
 The stimulus is ``jtag_ic_reset_reg`` driving the SEP reset-control port.
 The port programmed is ``sep_reset_n`` from the integrator SEP-slice table.
