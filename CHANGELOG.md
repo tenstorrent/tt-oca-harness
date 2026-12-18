@@ -140,6 +140,13 @@ minor release it updates.
   [S28], the reset stub checks that `sp` equals `__stack_top` and halts with
   `ROM_ERR_STACK_TOP_MISMATCH` (`0xF00A`) on a mismatch. SEP-ROM-HOFF-020 names
   the check point and the error code (#4301).
+- `smu`, `smc` and `sep`, and `smu_wrapper`, `smc_wrapper` and `sep_wrapper`,
+  gain a `test_cg_en_i` input, the clock-gate test enable, which forces the
+  clock gates open. `test_en_i` keeps the reset bypass, clock-mux selects and
+  the other test-mode controls, and the SEP VeeR core clock gates, which share
+  the core `scan_mode`. Tie `test_cg_en_i` to `test_en_i` to keep the previous
+  behaviour. `zeroer` and `idma_wrapper` take `test_cg_en_i` in place of
+  `test_en_i`; `entropy_source` takes it beside `test_en_i`.
 
 ### Changed
 
@@ -539,6 +546,11 @@ minor release it updates.
 
 ### Fixed
 
+- The SMC CPU clock gates (core, data cache, FPU, instruction cache, PTW in
+  each tile), the SEP CPU clock gates and the SMC debug-bus-mux clock gates
+  had their test enable tied low, so test mode did not reach them. The SMC CPU
+  and debug-bus-mux gates now take `test_cg_en_i` and the SEP CPU gates take
+  `test_en_i`, which force the clock through in test mode.
 - OTBN `UrndNoReseedOnReset_A` failed on the clock edge where OTBN's reset
   asserted, as every SEP reset of a running OTBN does, although `seed_en_q`
   was correctly 0. Simulations that reset a running SEP had to turn it off

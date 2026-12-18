@@ -1,0 +1,84 @@
+tt_debug_bus_mux: drive the debug-bus-mux clock gate TE from DFT test mode
+
+The DbmGatedClock test enable was tied low, so in test mode the gated
+debug-bus-mux flops lost their clock whenever the functional enable was
+low. Add a te input to tt_debug_bus_mux and carry i_test_icg_en down to
+it through cla_wrapper and mux_sel.
+
+Recorded as a patch so the hand-mirrored upstream/ tree stays
+reproducible from the vendored spec plus patches/ applied in order.
+diff --git a/rtl/cla/tt_debug_bus_mux.sv b/rtl/cla/tt_debug_bus_mux.sv
+index 50ac15c08..6e25984c9 100644
+--- a/rtl/cla/tt_debug_bus_mux.sv
++++ b/rtl/cla/tt_debug_bus_mux.sv
+@@ -20,7 +20,8 @@ import tt_dbm_pkg::*;
+    output logic                                                  debug_clken,
+ 
+    input  logic                                                  clk,
+-   input  logic                                                  reset_n
++   input  logic                                                  reset_n,
++   input  logic                                                  te                 // DFT test enable; forces the gated clock on
+ );
+ 
+ //for 0                <= lane < NUM_OUTPUT_LANES-1, debug_signals_in[lane] can only be output on debug_bus_out[lane] ("STATIC" lanes)
+@@ -116,7 +117,7 @@ generic_dff_clr #(
+     .out   (enable_mode_d2)
+ );
+ 
+-      generic_ccg #(.HYST_EN(0)) DbmGatedClock (.out_clk(ccg_clk), .clk(clk), .en(dbm_active), .rst_n(reset_n), .force_en('0), .hyst('0), .te('0));
++      generic_ccg #(.HYST_EN(0)) DbmGatedClock (.out_clk(ccg_clk), .clk(clk), .en(dbm_active), .rst_n(reset_n), .force_en('0), .hyst('0), .te(te));
+ 
+ //unpack mux selects
+ ////today the struct has 8 segments of width 8 bits. those could probably both be parameterized in the future
+diff --git a/rtl/cla_wrapper.sv b/rtl/cla_wrapper.sv
+index 816beafd5..f0019aa07 100644
+--- a/rtl/cla_wrapper.sv
++++ b/rtl/cla_wrapper.sv
+@@ -16,6 +16,7 @@ module cla_wrapper
+     localparam TIMESTAMP_UPPER_WIDTH = 56,
+     localparam TIMESTAMP_LOWER_WIDTH = 8
+ )(
++    input  logic i_test_icg_en,
+     // Gated clock / reset / clamp from clk_rst_wrapper (per-instance)
+     input  logic [NUM_CLA_INST-1:0] cla_gated_clock,
+     input  logic [NUM_CLA_INST-1:0] cla_gated_reset_n,
+@@ -107,6 +108,7 @@ module cla_wrapper
+             .clk					(cla_gated_clock[ii]),
+             .i_reset_n				(cla_gated_reset_n[ii]),
+             .reset_n_warm_ovrride (cla_gated_reset_n_warm_ovrride[ii]),
++            .i_test_icg_en			(i_test_icg_en),
+             .debug_signals_in		(i_debug_bus_signals[ii]),
+             .Time_Tick				(i_cla_time_tick[ii]),
+             .DbgMuxSelMmr			(DebugMuxSelMmr[ii]),
+diff --git a/rtl/mux_sel.sv b/rtl/mux_sel.sv
+index e4f6f93dc..7c566dfb7 100644
+--- a/rtl/mux_sel.sv
++++ b/rtl/mux_sel.sv
+@@ -14,6 +14,7 @@ import cla_pkg::*;
+     input logic clk,
+     input logic i_reset_n,
+     input logic reset_n_warm_ovrride,
++    input logic i_test_icg_en,
+ 
+     //Input to debug Bus Mux
+     input logic [NUM_INPUT_LANES-1:0][LANE_WIDTH-1:0] debug_signals_in,
+@@ -127,6 +128,7 @@ import cla_pkg::*;
+ 		) debug_bus_mux (
+ 			.clk(clk),
+ 			.reset_n(reset_n_warm_ovrride),
++			.te(i_test_icg_en),
+ 			.debug_signals_in(debug_signals_in_mux),
+ 			.debug_bus_out(debug_bus),
+ 			.debug_clken(debug_clken),
+diff --git a/rtl/top/dfd_top_cla_dst_apb.sv b/rtl/top/dfd_top_cla_dst_apb.sv
+index 8d4a37188..867e1a5fb 100644
+--- a/rtl/top/dfd_top_cla_dst_apb.sv
++++ b/rtl/top/dfd_top_cla_dst_apb.sv
+@@ -349,6 +349,7 @@ module dfd_top_cla_dst_apb
+     .OCTS_TS_OUTPUT(OCTS_TS_OUTPUT),
+     .TIMESTAMP_SYNC_SCHEME(TIMESTAMP_SYNC_SCHEME)
+   ) cla_wrapper (
++    .i_test_icg_en(i_test_icg_en),
+     .i_cla_time_tick(i_cla_time_tick),
+     .i_cla_xtrigger(i_cla_xtrigger),
+     .i_debug_bus_signals(i_debug_bus_signals),

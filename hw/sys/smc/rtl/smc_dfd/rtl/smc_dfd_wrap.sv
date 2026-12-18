@@ -81,9 +81,10 @@ module smc_dfd_wrap #(
                                                                                            // external trace RAMs to
                                                                                            // the DST trace sink.
 
-  input  logic test_en_i,               // Active-high DFT test-mode enable: forces the DFD clock
-                                        // gates on and selects scan_rst_ni as the DFD IP and
-                                        // reference-counter reset.
+  input  logic test_en_i,               // Active-high DFT test-mode enable: selects scan_rst_ni as
+                                        // the DFD IP and reference-counter reset.
+  input  logic test_cg_en_i,            // Active-high clock-gate test enable: forces the DFD clock
+                                        // gates on, so APB accesses reach the DFD IP.
   input  logic scan_rst_ni              // Active-low scan reset used by the DFD IP and the
                                         // reference-clock reset synchronizer in test mode.
 );
@@ -127,7 +128,7 @@ module smc_dfd_wrap #(
     .rst_n(rst_primary_ni),
     .en(~dfd_enables_i.dfd_cg_en),
     .force_en(dfd_enables_i.dfd_force_clk_en),
-    .te(test_en_i),
+    .te(test_cg_en_i),
     .hyst(1'b0)
   );
 
@@ -139,7 +140,7 @@ module smc_dfd_wrap #(
   // port. A transfer already passed to the DFD IP still hangs if the clock stops before it
   // completes.
   assign apb_err_sel = apb_smc_dfd_reg_req_i.penable ? apb_err_sel_q :
-      dfd_enables_i.dfd_cg_en & ~dfd_enables_i.dfd_force_clk_en & ~test_en_i;
+      dfd_enables_i.dfd_cg_en & ~dfd_enables_i.dfd_force_clk_en & ~test_cg_en_i;
   `OCAH_FF(apb_err_sel_q, apb_err_sel, 1'b0, clk_smc_i, rst_primary_ni)
 
   apb_demux #(
@@ -176,6 +177,7 @@ module smc_dfd_wrap #(
     ) u_debug_bus_mux_l3 (
       .clk                 (clk_gated_i),
       .reset_n             (rst_primary_ni),
+      .te                  (test_cg_en_i),
       .debug_signals_in    (debug_bus_i[LaneWidth*8*i -1:LaneWidth*8*(i-1)]),
       .debug_bus_out       (debug_bus_l3[LaneWidth*4*i -1:LaneWidth*4*(i-1)]),
       .debug_clken         (/* UNUSED */),
@@ -199,6 +201,7 @@ module smc_dfd_wrap #(
     ) u_debug_bus_mux_l2 (
       .clk                 (clk_gated_i),
       .reset_n             (rst_primary_ni),
+      .te                  (test_cg_en_i),
       .debug_signals_in    (debug_bus_l3[LaneWidth*8*i -1:LaneWidth*8*(i-1)]),
       .debug_bus_out       (debug_bus_l2[LaneWidth*4*i -1:LaneWidth*4*(i-1)]),
       .debug_clken         (/* UNUSED */),
@@ -297,7 +300,7 @@ module smc_dfd_wrap #(
     .i_funnel_func_clamp                    ('0),
 
     // DFT
-    .i_test_icg_en                          (test_en_i),
+    .i_test_icg_en                          (test_cg_en_i),
     .i_test_reset_en                        (test_en_i),
     .i_test_reset_n                         (scan_rst_ni),
 

@@ -110,8 +110,8 @@ module idma_wrapper #(
                                                             // synchronously, so deassert it
                                                             // synchronously to clk_i.
 
-  input  logic test_en_i,                                   // Scan test enable, active-high; forces
-                                                            // both clock gates open.
+  input  logic test_cg_en_i,                                // Clock-gate test enable, active-high;
+                                                            // forces both clock gates open.
   output logic dma_busy_o,                                  // High while a command is queued or in
                                                             // a 2D midend, or a backend has a
                                                             // request pending, a transfer active or
@@ -221,7 +221,7 @@ module idma_wrapper #(
 
     .kick_i          (~cg_enable_i | dma_busy), // continuously kick to keep clock awake when not gating
 
-    .test_clk_en_i   (test_en_i),
+    .test_clk_en_i   (test_cg_en_i),
     .hysteresis_i    (cg_hysteresis_i),
     .clk_active_o    (frontend_clk_active_o),
     .gated_clk_o     (frontend_clock),
@@ -236,7 +236,7 @@ module idma_wrapper #(
     .busy_i(dma_busy),      // when dma busy, enable the clock
     .enable_i(1'b1),
     .kick_i(~cg_enable_i | dma_busy),  // ungate at once on work; always on when cg is not enabled
-    .test_clk_en_i(test_en_i),
+    .test_clk_en_i(test_cg_en_i),
     .hysteresis_i(cg_hysteresis_i),
     .clk_active_o(clk_active),
     .gated_clk_o(local_clock)

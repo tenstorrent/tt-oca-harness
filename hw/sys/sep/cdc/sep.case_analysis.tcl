@@ -25,6 +25,7 @@ proc _sep_case { value pattern } {
 
 # TODO: Create a separate DFT-mode CDC scenario with these set to 1 to get full coverage of the override reset path through the mux
 _sep_case 0 {test_en_i}
+_sep_case 0 {test_cg_en_i}
 _sep_case 0 {scan_rst_ni}
 
 # JTAG reset overrides: a debugger drives these at run time (two DR scans of the IC_RESET

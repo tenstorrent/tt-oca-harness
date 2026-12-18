@@ -20,7 +20,8 @@ import tt_dbm_pkg::*;
    output logic                                                  debug_clken,
 
    input  logic                                                  clk,
-   input  logic                                                  reset_n
+   input  logic                                                  reset_n,
+   input  logic                                                  te                 // DFT test enable; forces the gated clock on
 );
 
 //for 0                <= lane < NUM_OUTPUT_LANES-1, debug_signals_in[lane] can only be output on debug_bus_out[lane] ("STATIC" lanes)
@@ -116,7 +117,7 @@ generic_dff_clr #(
     .out   (enable_mode_d2)
 );
 
-      generic_ccg #(.HYST_EN(0)) DbmGatedClock (.out_clk(ccg_clk), .clk(clk), .en(dbm_active), .rst_n(reset_n), .force_en('0), .hyst('0), .te('0));
+      generic_ccg #(.HYST_EN(0)) DbmGatedClock (.out_clk(ccg_clk), .clk(clk), .en(dbm_active), .rst_n(reset_n), .force_en('0), .hyst('0), .te(te));
 
 //unpack mux selects
 ////today the struct has 8 segments of width 8 bits. those could probably both be parameterized in the future

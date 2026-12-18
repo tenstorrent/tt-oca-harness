@@ -43,7 +43,9 @@ module sep_dma_wrap #(
   input  logic                                      clk_i,  // System clock.
   input  logic                                      rst_ni,  // Active-low reset.
 
-  input  logic                                      test_en_i,  // DFT test-enable (scan-enable).
+  input  logic                                      test_cg_en_i,  // Clock-gate test enable; drives the
+                                                                   // secure_dma scanmode_i, which only
+                                                                   // opens its clock gate.
 
   input  secure_dma_pkg::lsio_trigger_t             lsio_trigger_i,  // Peripheral handshake signalling that data is ready for the DMA to transfer.
   output logic                                      intr_dma_done_o,  // Secure DMA transfer-done interrupt.
@@ -147,7 +149,7 @@ module sep_dma_wrap #(
   ) u_secure_dma (
     .clk_i                  (clk_i),
     .rst_ni                 (rst_ni),
-    .scanmode_i             (prim_mubi_pkg::mubi4_bool_to_mubi(test_en_i)),
+    .scanmode_i             (prim_mubi_pkg::mubi4_bool_to_mubi(test_cg_en_i)),
 
     .lsio_trigger_i         (lsio_trigger_i),
     .intr_dma_done_o        (intr_dma_done_o),

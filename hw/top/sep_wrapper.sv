@@ -54,6 +54,7 @@ module sep_wrapper
   input  logic cpu_run_req_i,
 
   input  logic test_en_i,
+  input  logic test_cg_en_i,
   input  logic scan_rst_ni,
 
   input  logic ext_boot_seq_done_i,
@@ -208,6 +209,7 @@ module sep_wrapper
     .cpu_halt_req_i,
     .cpu_run_req_i,
     .test_en_i,
+    .test_cg_en_i,
     .scan_rst_ni,
     .ext_boot_seq_done_i,
     .dmi_core_enable_i   (dmi_core_enable),

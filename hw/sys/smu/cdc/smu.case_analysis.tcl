@@ -9,11 +9,12 @@
 # (smc.case_analysis.tcl / sep.case_analysis.tcl re-anchored via cdc_port_or_pin) in
 # hw/sys/smu/cdc/smu.cdc_rdc.tcl.
 
-# Pin to the same functional/non-scan values the blocks use (test_en_i/scan_rst_ni = 0).
+# Pin to the same functional/non-scan values the blocks use (test_en_i/test_cg_en_i/scan_rst_ni = 0).
 if { [info procs cdc_is_block_top] eq "" } {
     source $::env(GIT_ROOT)/flows/synth/constraints/hier_reuse_procs.tcl
 }
 if { [cdc_ports_pinned] } {
     set_case_analysis 0 [get_ports {test_en_i}]
+    set_case_analysis 0 [get_ports {test_cg_en_i}]
     set_case_analysis 0 [get_ports {scan_rst_ni}]
 }

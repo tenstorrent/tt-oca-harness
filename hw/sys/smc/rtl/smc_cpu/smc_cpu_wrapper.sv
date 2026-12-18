@@ -157,8 +157,8 @@ module smc_cpu_wrapper #(
   input  wire logic rom_flip_endianness_i,  // High byte-reverses each ROM word returned to the
                                             // cluster.
 
-  input  wire logic test_en_i,          // Scan test mode enable for the cluster debug clock gate
-                                        // and the cluster reset bypasses.
+  input  wire logic test_en_i,          // Scan test mode enable for the cluster reset bypasses.
+  input  wire logic test_cg_en_i,       // Clock-gate test enable for the cluster clock gates.
 
   input  wire logic        smc_cpu_jtag_TCK_i,  // JTAG test clock for the cluster debug transport
                                                 // module.
@@ -313,6 +313,7 @@ module smc_cpu_wrapper #(
     .mem_zero_state_debug_o       (mem_zero_state_debug_o),
 
     .test_en_i                    (test_en_i),
+    .test_cg_en_i                 (test_cg_en_i),
     .scan_rst_ni                  (scan_rst_ni)
   );
 

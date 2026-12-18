@@ -34,8 +34,9 @@ module entropy_source
 (
     input       logic        clk_i,     // System clock.
     input       logic        rst_ni,    // Active-low asynchronous reset.
-    input       logic        test_en_i, // DFT test mode; forces the health-test clock gate open
-                                           // and holds the rings off.
+    input       logic        test_en_i, // DFT test mode; holds the rings off.
+    input       logic        test_cg_en_i,  // Clock-gate test enable; forces the health-test
+                                            // clock gate open.
     input       logic        fifo_access_en_i,  // FIFO access gate; low refuses reads and
                                                 // capture of the three readable FIFOs.
 
@@ -390,7 +391,7 @@ module entropy_source
     prim_clock_gating u_health_test_clk_gate (
         .clk_i  (clk_i),
         .en_i   (health_test_enable),
-        .test_en_i (test_en_i),
+        .test_en_i (test_cg_en_i),
         .clk_o  (health_test_clk)
     );
 

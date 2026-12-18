@@ -150,6 +150,7 @@ module entropy_source_tb_top (
     .clk_i                 (clk),
     .rst_ni                (rst_n),
     .test_en_i             (1'b0),
+    .test_cg_en_i          (1'b0),
     .fifo_access_en_i      (dut_fifo_access_en),
     .s_axil_awvalid_i      (axil_awvalid),
     .s_axil_awready_o      (axil_awready),

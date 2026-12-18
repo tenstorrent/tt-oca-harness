@@ -18,8 +18,8 @@ module smc_data_accelerator_wrap #(
   input  logic                                             clk_i,  // SMC core clock.
   input  logic                                             rst_ni,  // Primary reset, active-low, synchronized to
                                                                     // the SMC core clock.
-  input  logic                                             test_en_i,  // Scan test mode enable, active-high;
-                                                                       // forwarded to the DMA and the zeroer.
+  input  logic                                             test_cg_en_i,  // Clock-gate test enable, active-high;
+                                                                          // forwarded to the DMA and the zeroer.
 
   input  logic                                             dma_cg_en_i,  // Enables idle clock gating of the
                                                                          // DMA front end when high; while low
@@ -189,7 +189,7 @@ module smc_data_accelerator_wrap #(
     .clk_i                              (clk_i),
     .rst_ni                             (rst_ni),
 
-    .test_en_i                          (test_en_i),
+    .test_cg_en_i                       (test_cg_en_i),
 
     .dma_busy_o                         (dma_busy_o),
     .dma_frontend_busy_o                (dma_frontend_busy_o),
@@ -224,7 +224,7 @@ module smc_data_accelerator_wrap #(
   ) u_zeroer (
     .clk_i                              (clk_i),
     .rst_ni                             (rst_ni),
-    .test_en_i                          (test_en_i),
+    .test_cg_en_i                       (test_cg_en_i),
 
     .cg_enable_i                        (zeroer_cg_en_i),
     .cg_hysteresis_i                    (cg_hysteresis_i),

@@ -16,6 +16,7 @@ module cla_wrapper
     localparam TIMESTAMP_UPPER_WIDTH = 56,
     localparam TIMESTAMP_LOWER_WIDTH = 8
 )(
+    input  logic i_test_icg_en,
     // Gated clock / reset / clamp from clk_rst_wrapper (per-instance)
     input  logic [NUM_CLA_INST-1:0] cla_gated_clock,
     input  logic [NUM_CLA_INST-1:0] cla_gated_reset_n,
@@ -107,6 +108,7 @@ module cla_wrapper
             .clk					(cla_gated_clock[ii]),
             .i_reset_n				(cla_gated_reset_n[ii]),
             .reset_n_warm_ovrride (cla_gated_reset_n_warm_ovrride[ii]),
+            .i_test_icg_en			(i_test_icg_en),
             .debug_signals_in		(i_debug_bus_signals[ii]),
             .Time_Tick				(i_cla_time_tick[ii]),
             .DbgMuxSelMmr			(DebugMuxSelMmr[ii]),

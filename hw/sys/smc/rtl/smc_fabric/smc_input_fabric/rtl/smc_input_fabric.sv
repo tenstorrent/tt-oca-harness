@@ -26,7 +26,9 @@ module smc_input_fabric #(
   input  logic rst_ni,                  // Primary reset, active-low, synchronized to the SMC core
                                         // clock.
   input  logic test_en_i,               // Scan test mode enable, active-high; forwarded to the ID
-                                        // converters and forces the filter clock gate on.
+                                        // converters.
+  input  logic test_cg_en_i,            // Clock-gate test enable, active-high; forces the filter
+                                        // clock gate on.
   input  logic scan_rst_ni,             // Scan reset, active-low; not used in this module.
 
   input  logic                filter_axi_cg_en_i,  // Enables clock gating of the system inbound
@@ -480,7 +482,7 @@ module smc_input_fabric #(
 
     .kick_i          (~filter_axi_cg_en_i), // continuously kick to keep clock awake when not gating
 
-    .test_clk_en_i   (test_en_i),
+    .test_clk_en_i   (test_cg_en_i),
     .hysteresis_i    (cg_hysteresis_i),
     .clk_active_o    (sys_in_filter_clk_active_o),
     .gated_clk_o     (filter_clk),

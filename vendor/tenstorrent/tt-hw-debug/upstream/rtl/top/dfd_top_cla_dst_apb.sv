@@ -349,6 +349,7 @@ module dfd_top_cla_dst_apb
     .OCTS_TS_OUTPUT(OCTS_TS_OUTPUT),
     .TIMESTAMP_SYNC_SCHEME(TIMESTAMP_SYNC_SCHEME)
   ) cla_wrapper (
+    .i_test_icg_en(i_test_icg_en),
     .i_cla_time_tick(i_cla_time_tick),
     .i_cla_xtrigger(i_cla_xtrigger),
     .i_debug_bus_signals(i_debug_bus_signals),
