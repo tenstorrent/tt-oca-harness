@@ -43,6 +43,8 @@ module entropy_generator #(
 
   input       logic [2:0]              test_enable_i,  // Health-test enables: bit 0 repetition, bit
                                                        // 1 APT, bit 2 Markov.
+  input       logic                    test_clear_i,  // Clears the health-test counts and previous
+                                                      // samples.
   input       logic [7:0]              repetition_limit_i,  // Repetition-count failure threshold.
   input       logic [15:0]             proportion_limit_1bit_i,  // APT high threshold on the
                                                                  // per-bit ones count per window.
@@ -126,6 +128,7 @@ module entropy_generator #(
     .entropy_i                    (entropy_byte_o),
     .entropy_valid_i              (entropy_byte_valid_o),
     .enable_i                     (test_enable_i),
+    .clear_i                      (test_clear_i),
     .repetition_limit_i,
     .proportion_limit_1bit_i,
     .proportion_limit_lo_i,

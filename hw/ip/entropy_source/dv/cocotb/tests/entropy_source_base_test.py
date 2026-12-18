@@ -53,6 +53,7 @@ class EntropySourceTb:
         dut.health_entropy.value = 0
         dut.health_valid.value = 0
         dut.health_enable.value = 0
+        dut.health_clear.value = 0
         dut.health_repetition_limit.value = 0xFF
         dut.health_apt_hi_limit.value = 0xFFFF
         dut.health_apt_lo_limit.value = 0
