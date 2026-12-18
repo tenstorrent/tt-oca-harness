@@ -35,7 +35,7 @@ Only"; ``vendor/lowRISC/opentitan/overlay/regs/secure_dma/regs/gen/adoc/secure_d
   pair sends the high word with no byte strobe; the AES, HMAC, KMAC, OTBN,
   watchdog and Secure DMA register bridges each store the low word and answer
   the high word OKAY with no store and no latch (``hw/sys/sep/doc/crypto.adoc``, Crypto Register-Bridge Faults;
-  ``hw/sys/sep/doc/watchdog.adoc``, Bus Interface; ``hw/sys/sep/doc/dma.adoc:61``;
+  ``hw/sys/sep/doc/watchdog.adoc``, Bus Interface; ``hw/sys/sep/doc/dma.adoc:62``;
   ``hw/sys/sep/regs/blocks/sep_cpu_ctrl/sep_cpu_ctrl.rdl``, ``PERIPH_BUS_ERR_STATUS``
   and ``DMA_BUS_ERR_STATUS.reg_path_err``);
 * the vector bit of each of sources 41, 42 and 43 rises in the run

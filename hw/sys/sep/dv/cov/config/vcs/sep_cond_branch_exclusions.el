@@ -422,7 +422,7 @@ Branch 10 "2160096988" "ENABLE_DATA_INTG_GEN" (1) "ENABLE_DATA_INTG_GEN 0"
 
 CHECKSUM: "19608585 1288181950"
 MODULE: tlul_to_axi_lite
-ANNOTATION: "TLUL2AXI-INTG-GEN-PARAM: the only SEP instance (hw/sys/sep/rtl/sep_dma_wrap.sv:299-300) passes ENABLE_DATA_INTG_GEN, set to 1 at hw/sys/sep/rtl/sep.sv:1197, to ENABLE_RSP_INTG_GEN and ENABLE_DATA_INTG_GEN, so the else arms at hw/common/axi/tlul_to_axi_lite.sv:275/:285 are elaboration-dead. NOT waived: the generate-on arms at :265/:280."
+ANNOTATION: "TLUL2AXI-INTG-GEN-PARAM: the only SEP instance (hw/sys/sep/rtl/sep_dma_wrap.sv:280-281) passes ENABLE_DATA_INTG_GEN, set to 1 at hw/sys/sep/rtl/sep.sv:1197, to ENABLE_RSP_INTG_GEN and ENABLE_DATA_INTG_GEN, so the else arms at hw/common/axi/tlul_to_axi_lite.sv:275/:285 are elaboration-dead. NOT waived: the generate-on arms at :265/:280."
 Branch 15 "3993283767" "ENABLE_RSP_INTG_GEN" (1) "ENABLE_RSP_INTG_GEN 0"
 Branch 16 "2160096988" "ENABLE_DATA_INTG_GEN" (1) "ENABLE_DATA_INTG_GEN 0"
 
@@ -902,7 +902,7 @@ Branch 6 "1232936151" "efuse_write_state_q" (14) "efuse_write_state_q default,-,
 // ---- SEP-DMA-CTN-INTG-COND: CTN response integrity error term of the DMA alert ----
 CHECKSUM: "1531021405 3353008322"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_dma_wrap.u_secure_dma
-ANNOTATION: "SEP-DMA-CTN-INTG-COND: vendor/lowRISC/opentitan/upstream/hw/ip/dma/rtl/secure_dma.sv:225-228 ORs dma_ctn_tlul_rsp_intg_err into alerts[0]. That term is intg_err_o of u_dma_ctn_tlul_host (secure_dma.sv:279, :296), whose tl_i is ctn_tl_d2h_i (secure_dma.sv:298). hw/sys/sep/rtl/sep_dma_wrap.sv:172 connects ctn_tl_d2h_i to ctn_tl_d2h, and sep_dma_wrap.sv:388 assigns ctn_tl_d2h.d_valid = 1'b0. hw/common/tlul/rtl/tlul_adapter_host.sv:155 drives intg_err_o = intg_err_q | intg_err; intg_err is err_o of tlul_rsp_intg_chk (tlul_adapter_host.sv:135), which hw/common/tlul/rtl/tlul_rsp_intg_chk.sv:47 gates with tl_i.d_valid (0), and intg_err_q resets to 0 and sets only on intg_err (tlul_adapter_host.sv:141-146). So dma_ctn_tlul_rsp_intg_err is 0 from reset. The same tie-off is SEP-DMA-CTN-TIED in sep_unreachable_exclusions.el. Excluded: only the vector in which the CTN term alone is 1. NOT waived: the reg_intg_error, dma_host_tlul_rsp_intg_err and dma_state_error vectors and the all-zero vector."
+ANNOTATION: "SEP-DMA-CTN-INTG-COND: vendor/lowRISC/opentitan/upstream/hw/ip/dma/rtl/secure_dma.sv:225-228 ORs dma_ctn_tlul_rsp_intg_err into alerts[0]. That term is intg_err_o of u_dma_ctn_tlul_host (secure_dma.sv:279, :296), whose tl_i is ctn_tl_d2h_i (secure_dma.sv:298). hw/sys/sep/rtl/sep_dma_wrap.sv:172 connects ctn_tl_d2h_i to ctn_tl_d2h, and sep_dma_wrap.sv:369 assigns ctn_tl_d2h.d_valid = 1'b0. hw/common/tlul/rtl/tlul_adapter_host.sv:155 drives intg_err_o = intg_err_q | intg_err; intg_err is err_o of tlul_rsp_intg_chk (tlul_adapter_host.sv:135), which hw/common/tlul/rtl/tlul_rsp_intg_chk.sv:47 gates with tl_i.d_valid (0), and intg_err_q resets to 0 and sets only on intg_err (tlul_adapter_host.sv:141-146). So dma_ctn_tlul_rsp_intg_err is 0 from reset. The same tie-off is SEP-DMA-CTN-TIED in sep_unreachable_exclusions.el. Excluded: only the vector in which the CTN term alone is 1. NOT waived: the reg_intg_error, dma_host_tlul_rsp_intg_err and dma_state_error vectors and the all-zero vector."
 Condition 167 "3374595260" "(reg_intg_error || dma_host_tlul_rsp_intg_err || dma_ctn_tlul_rsp_intg_err || dma_state_error) 1 -1" (3 "0010")
 
 // ---- SEP-DMA-SYS-WRSP-COND: SYS write response terms ----
