@@ -5,7 +5,7 @@
 Contract (``hw/ip/entropy_source/regs/gen/adoc/entropy_source.adoc``, ``INTR_STATUS``,
 ``FIFO_CTRL``, ``FIFO_STATUS``, ``FIFO_RDATA``; ``hw/ip/entropy_source/doc/architecture.adoc``,
 Output FIFO):
-  * The main FIFO has 64 entries (architecture.adoc:146). ``LEVEL`` counts the valid
+  * The main FIFO has 64 entries (architecture.adoc:147). ``LEVEL`` counts the valid
     words and ``RPTR``/``WPTR`` move modulo 64 (entropy_source.adoc:231-235). A write
     while full is discarded and sets ``FIFO_OVERFLOW`` (entropy_source.adoc:144).
   * With ``FIFO_CTRL.ENABLE`` = 0 writes stop and reads continue
@@ -14,9 +14,9 @@ Output FIFO):
   * ``ENTROPY_CHURN_ENABLE`` XORs each incoming word with the entry 32 positions
     ahead of the write pointer (entropy_source.adoc:219).
   * The stream port carries each word as it is written into the FIFO
-    (architecture.adoc:148).
+    (architecture.adoc:149).
   * A parity error on a read word, or a pointer-copy mismatch, sets
-    ``INTR_STATUS.FIFO_ERROR``, which clears by write-one (architecture.adoc:146;
+    ``INTR_STATUS.FIFO_ERROR``, which clears by write-one (architecture.adoc:147;
     entropy_source.adoc:146).
   * A source whose ``INTR_ENABLE`` bit is 0 raises no interrupt
     (``hw/ip/entropy_source/regs/entropy_source.rdl``:168-210): with every enable bit 0,
@@ -29,7 +29,7 @@ Output FIFO):
   * The BIW and raw-noise observe FIFOs use the same FIFO as the main FIFO, with
     the same byte parity and pointer-pair checks, and a parity or pointer error
     in any of the three sets ``INTR_STATUS.FIFO_ERROR`` (architecture.adoc:190-192).
-  * The TRNG reset is a full-IP reset (architecture.adoc:225-228), and
+  * The TRNG reset is a full-IP reset (architecture.adoc:223-224), and
     ``INTR_STATUS`` resets to 0 (entropy_source.rdl:117-123).
 
 Run mode: no_cpu (``lsu_stub_all_live``), real fuse sense of a TEST_DEV image
@@ -65,7 +65,7 @@ Checkers:
                          inside read A or read B, 1 <= L(A) <= 62 and L(A) + t <= 64 (no
                          word can be discarded): L(B) == L(A) - 1 + t
                          (entropy_source.rdl FIFO_STATUS.LEVEL, FIFO_RDATA, FIFO_CTRL.ENABLE;
-                         architecture.adoc:148). Controls: CTRL-FIFO-POP-LIVE, graded
+                         architecture.adoc:149). Controls: CTRL-FIFO-POP-LIVE, graded
                          windows per L(A) class {1, mid, 62} and per kind {pop_only
                          (t = 0), push_pop (t >= 1)}, each above 0.
   CHK-FIFO-ORDER         64 popped words == 64 consecutive stream words at one d in 0..8.
@@ -119,7 +119,7 @@ Checkers:
   CHK-FIFO-TRNG-RESET    a TRNG reset taken with ENABLE = 1, LEVEL >= H and the producer
                          live gives LEVEL = 0, WPTR = 0, RPTR = 0 (the RDL reset values)
                          at the first FIFO_STATUS read after release
-                         (``hw/ip/entropy_source/doc/architecture.adoc``:221-222, :225-228
+                         (``hw/ip/entropy_source/doc/architecture.adoc``:221-224
                          "This is a full-IP reset"; entropy_source.rdl FIFO_STATUS);
                          one FIFO_RDATA pop before the reset moves RPTR off 0;
                          control: CTRL-FIFO-TRNG-RESET, ENABLE reads 1 and
@@ -131,7 +131,7 @@ Checkers:
   CHK-FIFO-PTR-RESET     after a pointer-copy error whose inject has dropped (the copies
                          stay apart, so FIFO_ERROR reads 1 after its write-one clear), a
                          TRNG reset gives FIFO_ERROR = 0 at the first INTR_STATUS read
-                         after release (architecture.adoc:225-228, entropy_source.rdl
+                         after release (architecture.adoc:223-224, entropy_source.rdl
                          FIFO_ERROR reset 0), with no inject held; ``fifo=main`` after the
                          pointer trial, and ``fifo=biw`` / ``fifo=noise`` after
                          CHK-FIFO-OBS-PTR. Control: CTRL-FIFO-PTR-RESET, FIFO_ERROR
@@ -223,7 +223,7 @@ TEST = "sep_esrc_fifo_flow_rand_test"
 
 PARK = ("otbn", "aes", "hmac", "kmac", "abr")
 WINDOW = 2048
-DEPTH = 64  # architecture.adoc:146
+DEPTH = 64  # architecture.adoc:147
 PTR_MOD = 64
 STREAM_WINDOW_GAPS = 2  # the full-FIFO stream window spans this many fill word gaps
 ORDER_MAX_OFFSET = 8
@@ -684,7 +684,7 @@ class sep_esrc_fifo_flow_rand_test(sep_base_test):
             cur = _status(await self._rd(ESRC_FIFO_STATUS))
             bad += cur != (prev[0] - 1, prev[1], (prev[2] + 1) % PTR_MOD)
             prev = cur
-        # The stream port offers words whatever FIFO_CTRL.ENABLE is (architecture.adoc:150):
+        # The stream port offers words whatever FIFO_CTRL.ENABLE is (architecture.adoc:151):
         # the window stays open until one word is offered, and then LEVEL and WPTR must hold.
         bound = self._word_bound()
         t0 = self._now()

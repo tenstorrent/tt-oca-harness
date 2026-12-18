@@ -4,9 +4,10 @@
 
 A combined-per-group `[RAND-REP]` for the OT SPI host control plane: register R/W,
 TX FIFO, command queue, interrupts, error handling, watermark and enable/disable.
-Not covered, because nothing here checks them: the clock configuration (CFG.CLKDIV
-is R/W-walked but no transfer runs at a programmed divider) and the RX FIFO (the
-only RX touch is the empty-FIFO read that triggers UNDERFLOW). Drives the upstream
+The legs below run segments at CONFIGOPTS CLKDIV 1 and at a drawn CLKDIV of 1 to 3,
+and read RXDATA to move the RX FIFO levels (RXWM, RXFULL, UNDERFLOW). The SCK period
+at a programmed divider is graded by ``sep_spi_pad_timing_cfg_rand_test``, not
+here. Drives the upstream
 OpenTitan spi_host CSRs (@0x10B0_0000, NUM_CS=1) directly over the CPU-LSU AXI splice
 (no_cpu, no firmware, no flash BFM).
 This is the host control plane, distinct from `sep_spi_ot_flash_cmd_rand_test`
@@ -128,9 +129,6 @@ Checks (each emits a positive CHK-X PASS line; assert fails the test on a bad DU
                   STATUS half is the neighbour the 64-to-32 downsizer would
                   present as WSTRB==0; the wrapper acks that beat locally.
 
-RXWM is covered by the RX-path tests (`sep_spi_ot_flash_cmd_rand_test` /
-`sep_spi_ot_dma_rx_test`).
-
 The checks above run first, with the graded FCOV window closed except around the
 ALERT_TEST write of CHK-SPI-ALERT-TEST (open from the write to the end of its
 sample window, for the ``periph_bus_err_spi`` bin of ``sep_ras_cg``; the leaf
@@ -221,7 +219,7 @@ and CSID 0, and read the pads through ``env/sep_spi_pad_sampler.py``.
                       completes that half locally with OKAY and sends no
                       TL-UL request; forwarding it would set
                       ERROR_STATUS.ACCESSINVAL (hw/sys/sep/doc/spi.adoc:54-58;
-                      hw/sys/sep/regs/gen/ipxact/sep.xml:20368-20369). With
+                      ACCESSINVAL in hw/sys/sep/regs/gen/ipxact/sep.xml). With
                       ERROR_STATUS and INTR_STATE 0 before the write, the
                       ERROR_ENABLE half lands, TXQD stays 0, INTR_STATE reads
                       0 (no error event, hw/sys/sep/doc/spi.adoc:79; no event
@@ -247,9 +245,11 @@ and CSID 0, and read the pads through ``env/sep_spi_pad_sampler.py``.
                       with an invalid width (speed) ... will trigger a
                       ERROR_STATUS.CMDINVAL error event"; :601 "They will also
                       halt the IP until the corresponding bit is cleared".
-                      Neither depends on SPIEN. T is a reference Dummy segment
-                      of the same sck count, run just before on the same
-                      sampler, so a dead sck tap fails that reference.
+                      Neither depends on SPIEN. T is the chip-select window of
+                      a reference Dummy segment of the same sck count;
+                      CHK-SPI-SPIEN, run just before on the same sampler,
+                      grades the sck edge counts, so a dead sck tap fails
+                      there.
                       Control (CTRL-SPI-CMDINVAL-SPIEN1, else CTRL-MISSING):
                       CONTROL reads SPIEN=1 and ERROR_STATUS reads 0 before
                       the reserved COMMAND. Control
@@ -1058,8 +1058,13 @@ class sep_spi_ot_host_csr_irq_rand_test(sep_base_test):
         await self._pbe_clear()
         pre = await self._pbe()
         ist_pre = await self.spi.rd(INTR_STATE)
-        steps = [self._pbe_text("pre", pre), f"intr_state_pre=0x{ist_pre:x}"]
-        ok = pre == (0, 0, 0) and ist_pre == 0
+        ien = await self.spi.rd(INTR_ENABLE)
+        steps = [
+            self._pbe_text("pre", pre),
+            f"intr_state_pre=0x{ist_pre:x}",
+            f"intr_enable_rb=0x{ien:x}",
+        ]
+        ok = pre == (0, 0, 0) and ist_pre == 0 and ien == INTR_STATE_MASK
         resp: list[int] = []
 
         async def inject() -> None:

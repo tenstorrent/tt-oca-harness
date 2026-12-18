@@ -74,6 +74,35 @@ _KMAC_HJSON = (
 )
 
 
+def _enum_end(text: str, open_at: int) -> int:
+    """Index of the ``]`` that closes the list opened at ``open_at``. Brackets inside
+    quoted or triple-quoted strings (markdown links in a ``desc``) do not count."""
+    if open_at < 0:
+        return -1
+    depth = 0
+    i = open_at
+    while i < len(text):
+        if text.startswith("'''", i):
+            i = text.find("'''", i + 3)
+            if i < 0:
+                return -1
+            i += 3
+            continue
+        c = text[i]
+        if c == '"':
+            i = text.find('"', i + 1)
+            if i < 0:
+                return -1
+        elif c == "[":
+            depth += 1
+        elif c == "]":
+            depth -= 1
+            if depth == 0:
+                return i
+        i += 1
+    return -1
+
+
 def _hjson_enum(reg: str, field: str, need: tuple[str, ...]) -> dict[str, int]:
     """Name -> value of the ``reg``.``field`` enum in kmac.hjson. Raises if ``need`` is not parsed."""
     text = _KMAC_HJSON.read_text(encoding="utf-8")
@@ -81,7 +110,7 @@ def _hjson_enum(reg: str, field: str, need: tuple[str, ...]) -> dict[str, int]:
     m = re.compile(rf'name:\s*"?{field}"?\s').search(text, at) if at >= 0 else None
     fld = m.start() if m else -1
     start = text.find("enum:", fld) if fld >= 0 else -1
-    end = text.find("]", start) if start >= 0 else -1
+    end = _enum_end(text, text.find("[", start)) if start >= 0 else -1
     body = text[start:end] if end >= 0 else ""
     codes = {n: int(v, 0) for v, n in re.findall(r'value:\s*"(\w+)"\s*name:\s*"(\w+)"', body)}
     if not set(need) <= set(codes):
@@ -105,6 +134,11 @@ def kmac_cmd_codes() -> dict[str, int]:
     return _hjson_enum("CMD", "cmd", ("start", "process", "done"))
 
 
+def kmac_entropy_modes() -> dict[str, int]:
+    """Name -> value of the CFG_SHADOWED.entropy_mode enum in kmac.hjson."""
+    return _hjson_enum("CFG_SHADOWED", "entropy_mode", ("idle_mode", "edn_mode", "sw_mode"))
+
+
 _CMD_LSB = KMAC.field_lsb("CMD", "cmd")
 KMAC_CMD_CODES = kmac_cmd_codes()
 KMAC_CMD_START = KMAC_CMD_CODES["start"] << _CMD_LSB
@@ -114,7 +148,7 @@ KMAC_CMD_DONE = KMAC_CMD_CODES["done"] << _CMD_LSB
 # ERR_CODE: bits 31:24 hold the error code (kmac.rdl ERR_CODE). The code values
 # are the "Error Report" table of the OpenTitan KMAC Theory of Operation, which
 # hw/sys/sep/doc/kmac.adoc names as the authority for the core:
-# https://opentitan.org/book/hw/ip/kmac/doc/theory_of_operation.html#error-report
+# vendor/lowRISC/opentitan/upstream/hw/ip/kmac/doc/theory_of_operation.md:721
 KMAC_ERR_CODE_SHIFT = 24
 KMAC_ERR_KEY_NOT_VALID = 0x01  # sideloaded key not ready in KMAC mode
 

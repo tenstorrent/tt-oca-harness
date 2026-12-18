@@ -24,7 +24,9 @@ SRAM_WORD_BYTES = 8
 SRAM_WORDS = sym("SEP_SRAM_MEM_SIZE") // SRAM_WORD_BYTES
 SRAM_DATA_MASK = (1 << 64) - 1
 
-# Data-bit masks of the eight check bits, from prim_secded_72_64_enc.
+# Data-bit masks of the eight check bits. The SRAM stores Hsiao SECDED check bits
+# from prim_secded_pkg (hw/ip/memory_interface/README.adoc, ECC); the masks are
+# those of prim_secded_72_64_enc.
 _SRAM_ECC_MASKS = (
     0xB9000000001FFFFF,
     0x5E00000FFFE0003F,

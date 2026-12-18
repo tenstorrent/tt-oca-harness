@@ -22,7 +22,7 @@ reported unreachable and does not count as this leaf.
 
 CHK-CONCURRENT-ARB: at the adapter port, AR handshakes only after both AW
 and W have handshaken. The adapter accepts a read only when neither write
-half is pending.
+half is pending (hw/ip/drbg/doc/architecture.adoc:90).
 
 CHK-CONCURRENT-LAND: both accesses retire and the write lands. The check is
 a bounded timeout plus a data compare, so a hang that `ASSERT_KNOWN` would
@@ -119,6 +119,12 @@ class sep_drbg_axil_concurrent_base(sep_base_test):
             if miss is not None:
                 fail(f"CHK-CONCURRENT-{'LAND' if shot else 'CAL'} FAIL: {miss}")
 
+            if walk.x_cycles:
+                fail(
+                    f"CHK-CONCURRENT-STIM FAIL: {cfg.lane} {cfg.order} saw {walk.x_cycles} "
+                    f"X/Z cycles on the adapter port channel probe ({walk.observation}), so "
+                    f"its handshake cycles are not known"
+                )
             if walk.unreachable is not None:
                 fail(
                     f"CHK-CONCURRENT-STIM FAIL: {cfg.lane} {cfg.order} never reached "

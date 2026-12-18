@@ -167,10 +167,18 @@ class ImageRuleTest(unittest.TestCase):
                         self.assertEqual(
                             img.field_int(name) & ~used, 0, f"{name} sets an unused bit"
                         )
-                    if test != P.T_POLICY_LOCK:
-                        self.assertEqual(
-                            (img.field_int("LOCKS_SPARE") & ~rsvd.get("LOCKS_SPARE", 0)) >> 18, 0
-                        )
+                    # LOCKS_SPARE bits above slot 42 are unassigned slots and stay 0.
+                    # Only the plans that burn policy locks may set bits [21:18], the
+                    # lock bits of policy slots 41 and 42; every other plan keeps them 0.
+                    spare_lsb = (
+                        2 * len(P.LOCK_SLOTS) - 64
+                        if test in (P.T_LOCK_SLOT, P.T_POLICY_LOCK)
+                        else 18
+                    )
+                    self.assertEqual(
+                        (img.field_int("LOCKS_SPARE") & ~rsvd.get("LOCKS_SPARE", 0)) >> spare_lsb,
+                        0,
+                    )
                     if test not in (
                         P.T_FIELD_LAYOUT,
                         P.T_IF_STATUS,
@@ -276,7 +284,10 @@ class ImageRuleTest(unittest.TestCase):
             if not free:
                 fails.append(seed)
             self.assertEqual(free, p.leg["shadow_write_twin_free"])
+            # The sense loads policy-slot lock bits as 0, so a burned policy write-lock
+            # leaves the twin shadow-writable; only the sensed lock bits can block it.
             lock_bits = p.image.field_int("LOCKS") | (p.image.field_int("LOCKS_SPARE") << 64)
+            lock_bits &= ~P.POLICY_LOCK_VECTOR
             for s in free:
                 self.assertFalse(lock_bits >> P.write_lock_bit(s) & 1, (seed, s))
         self.assertEqual(fails, [])
@@ -376,6 +387,22 @@ class ImageRuleTest(unittest.TestCase):
             locks = p.image.field_int("LOCKS") | (p.image.field_int("LOCKS_SPARE") << 64)
             self.assertEqual(locks, (1 << (2 * len(P.LOCK_SLOTS))) - 1)
         self.assertGreater(exempt, 0, "no seed of 1..400 drew the exempt cell")
+
+    def test_every_lock_slot_leaf_burns_a_policy_lock_bit(self) -> None:
+        """Every lock-slot leaf burns at least one policy lock bit for the sense to zero.
+
+        The exempt leaf burns every lock bit, policy slots included; every other kind
+        draws at least one policy lock bit.
+        """
+        kinds = set()
+        for seed in range(1, 401):
+            p = P.plan(P.T_LOCK_SLOT, seed)
+            kind = p.leg["kind"]
+            kinds.add(kind)
+            locks = p.image.field_int("LOCKS") | (p.image.field_int("LOCKS_SPARE") << 64)
+            with self.subTest(seed=seed, kind=kind):
+                self.assertNotEqual(locks & P.POLICY_LOCK_VECTOR, 0)
+        self.assertEqual(kinds, {k for k, _w in P.LOCK_KINDS})
 
     def test_slot_40_draws_cover_spare7_and_spare7_hi(self) -> None:
         self.assertEqual(P.slot_fields("SPARE7"), ("SPARE7", "SPARE7_HI"))

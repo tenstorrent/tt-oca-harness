@@ -197,7 +197,7 @@ Checkers:
                   (``hw/sys/sep/regs/include/sep_memory_map.rdl:29``, the HMAC
                   hole response; the response is the answer at the inbound
                   AXI port,
-                  ``hw/sys/sep/doc/memory_map.adoc:69-72``). The read runs with
+                  ``hw/sys/sep/doc/memory_map.adoc:71-74``). The read runs with
                   the owner window closed.
 
 Watchdog leg on the SMN inbound master (``m_axi``), last, with the owner
@@ -1612,7 +1612,8 @@ class sep_cpu_bridge_fault_matrix_rand_test(sep_base_test):
         exp = expected_unbacked(self.c.si_hole, "r")
         line = (
             f"init=si block=hmac addr=0x{self.c.si_hole:08x} resp={RESP_NAME.get(resp, resp)} "
-            f"rdata=0x{rdata:08x} expect={RESP_NAME.get(exp.resp, exp.resp)}/0x{exp.rdata:08x}"
+            f"rdata=0x{rdata:08x} expect={RESP_NAME.get(exp.resp, exp.resp)}/0x{exp.rdata:08x} "
+            f"({exp.cell})"
         )
         if (resp, rdata) != (exp.resp, exp.rdata):
             self._fail("CHK-BRIDGE-HOLE-SI", line)

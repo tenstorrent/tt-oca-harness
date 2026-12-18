@@ -3,13 +3,24 @@
 """Lock slots 1 to 42, the lock exemptions, the lock order, program rounds and version flags.
 
 Contract: slot n has its write-lock at ``LOCKS`` bit 2n and its read-lock at bit
-2n+1 (slots 32 to 42 in ``LOCKS_SPARE`` bits 2(n-32) and 2(n-32)+1). The plan stages
-no lock fuse on the six policy slots, whose lock pairs sense as 0. A write-lock
+2n+1 (slots 32 to 42 in ``LOCKS_SPARE`` bits 2(n-32) and 2(n-32)+1). A write-lock
 stops programs of its field and shadow writes; a read-lock stops the shadow read and
 a read-interface request on the field, which sets ``efuse_req_error``. The sense
 fills a locked shadow. ``LOCKS``, ``LOCKS_SPARE`` and ``LC_STATE`` stay readable with
 every assigned lock bit burned. A programmed bit reaches the shadow only at the next
 sense, a burned bit never clears, and a burned version flag stays set.
+
+The sense loads the lock bits of the six signing-policy slots as 0, whatever the
+fuse holds; their read-lock bits never block a read, their write-lock takes effect
+only as a runtime write of the ``LOCKS`` or ``LOCKS_SPARE`` shadow, and on
+``REQUIRED_SIGNERS`` or ``REQUIRED_ALGS`` it blocks fuse programming only
+(``otp_fuse_controller.adoc:128-138``). The slots are 8, 21, 22, 32, 41 and 42
+(``PUBK_REVOKE``, ``REQUIRED_SIGNERS``, ``REQUIRED_ALGS``, ``SIGNATURE_REVOKE``,
+``VERIFIER_REVOKE``, ``VERIFIER_VERSION``; ``otp_fuse_controller.adoc:272-275`` and
+the fuse fields table; ``sep_efuse_map.rdl:156, 337, 350, 486, 576, 586``). Every
+leaf image burns at least one of these lock bits in the fuses (the exempt cell burns
+all of them), no leg treats a policy slot as locked, and CHK-LOCK-POLICY-ZERO grades
+the sensed bits after every sense.
 Sources: ``hw/sys/sep/doc/otp_fuse_controller.adoc`` (sections Shadow Register and
 JTAG Access Control, Fuse Programming and RMA Authorization, Shadow Register Updates
 and Test-Mode Protection, Fuse Fields, Anti-Rollback Security-Version Flags);
@@ -99,14 +110,14 @@ Checkers:
                     slot does not return the staged word, while the sensed-shadow
                     output holds the staged word and the staged word is not 0
                     (``otp_fuse_controller.adoc:115-116``: a read-lock blocks JTAG
-                    reads of the shadow; ``lifecycle_controller.adoc:812-819``: in
+                    reads of the shadow; ``lifecycle_controller.adoc:820-828``: in
                     TEST_DEV the JTAG path reaches the whole shadow map). The
                     locked read completes with SLVERR and read data ``0xBADCAB1E``
                     (``otp_fuse_controller.adoc:117-120``).
   CHK-LOCK-JTAG-WR  lock leg, two lines (``part=shadow_write``, ``part=program``),
                     TEST_DEV JTAG writes after CHK-LOCK-JTAG-RD
                     (``otp_fuse_controller.adoc:115-119``, ``:157-161``, ``:172-174``;
-                    ``lifecycle_controller.adoc:812-819``: in TEST_DEV the JTAG path
+                    ``lifecycle_controller.adoc:820-828``: in TEST_DEV the JTAG path
                     reaches the shadow map and the program controls, enforcement is
                     per-field ``LOCKS``). Shadow write: a JTAG write of the shadow word
                     with one drawn used 0 bit set, to a drawn word of a write-locked
@@ -133,8 +144,9 @@ Checkers:
                     ``go_resp`` (the response of the program go write); no specification text
                     states them.
   CHK-LOCK-EXEMPT   exempt cell: ``LC_STATE``, ``LOCKS`` and ``LOCKS_SPARE`` read their
-                    staged values, less the policy-slot lock bits that sense as 0,
-                    through the frontdoor with every assigned lock bit burned, and a read-interface request on ``LC_STATE`` bit 0
+                    staged values through the frontdoor with every assigned lock bit
+                    burned, except the signing-policy lock bits, which read 0, and a
+                    read-interface request on ``LC_STATE`` bit 0
                     (``path=read_if``) ends with ``efuse_req_error`` 0, ``read_done`` 1,
                     ``read_busy`` 0, ``read_status`` 0 and
                     ``EFUSE_READ_INTERFACE_READ_DATA`` equal to the staged ``LC_STATE``
@@ -151,7 +163,7 @@ Checkers:
                     ``{~r, r}`` with r = PROD (4'b0001, bit 0) or PROD_END
                     (4'b1000, bit 3), and ``FEAT_CTRL`` and its probe equal the
                     profile row of r (``otp_fuse_controller.adoc:9-11, 117-118,
-                    219-220``; ``lifecycle_controller.adoc:118-131``;
+                    215-216``; ``lifecycle_controller.adoc:118-131``;
                     ``sep_efuse_map.adoc`` ``LC_STATE``).
   CHK-LOCK-EXEMPT-WR exempt cell, before the program of CHK-LOCK-EXEMPT-PROG: a
                     frontdoor write of ``LC_STATE`` bit 0 or bit 3 (drawn), with no
@@ -192,6 +204,13 @@ Checkers:
                     of the runtime-written bits on ``LC_STATE`` is not graded; the
                     exempt cell grades the burned bits (CHK-LOCK-EXEMPT).
                     Control: both bits read 0 before.
+  CHK-LOCK-POLICY-ZERO every leaf, after every sense: the lock bits of the six
+                    signing-policy slots 8, 21, 22, 32, 41 and 42 (``LOCKS`` bits
+                    [17:16] and [45:42], ``LOCKS_SPARE`` bits [1:0] and [21:18]) read
+                    0 at the sensed-shadow output, whatever the fuse holds
+                    (``otp_fuse_controller.adoc:128-131, 272-275``).
+                    ``CTRL-LOCK-POLICY-STAGED``: the golden fuse content burns at least
+                    one of them, so a sense that copies the fuse fails.
   CHK-PROG-ROUND    chain leg, per round: the frontdoor word is unchanged after the
                     program, the program reads ``program_busy`` 0, ``program_done``
                     1 and ``efuse_req_error`` 0, and the bank gains exactly the bit; after the resense all
@@ -211,8 +230,9 @@ Checkers:
                     the bank gains exactly that bit, ``efuse_req_error`` 0,
                     ``program_done`` 1 and ``program_status`` 0 (No Error). A
                     read-lock blocks reads and a write-lock blocks programming; the
-                    two locks act independently (``otp_fuse_controller.adoc:115-116,
-                    286-287, 297, 307``; ``hw/ip/efuse/doc/architecture.adoc:255-257``;
+                    two locks act independently (``otp_fuse_controller.adoc:115-116``
+                    and the fuse fields table rows ``CHIPLET_UID``, ``SIP_UID``, ``SYS_UID``;
+                    ``hw/ip/efuse/doc/architecture.adoc:256-257``;
                     ``efuse_interface_ctrl.rdl:96-97`` ``program_status``). Every
                     other leaf logs ``CHK-UID-RDLOCK-PROG N/A`` with the reason (the
                     leaf kind, or ``no_unlocked_uid_slot``); a lock leg whose UID
@@ -223,8 +243,8 @@ landed program twins of the lock leg (``CTRL-LOCK-CELL-RD-TWIN``,
 ``CTRL-LOCK-CELL-PROG-TWIN``); every accepted read and landed program of the same
 leaf, sampled in the same window by the same sampler, shows valid and ``psel`` 1 on
 at least one edge (``CTRL-GUARD-NOPULSE-LIVE``, one line per request kind); an
-unlocked shadow-write field is the twin of a blocked shadow write (``CTRL-LOCK-CELL-WR-TWIN``; the plan trap filter leaves at
-least one of slots 3, 4, 21 and 22 without a write-lock in every lock leaf); the single-bit image has its own
+unlocked shadow-write field is the twin of a blocked shadow write (``CTRL-LOCK-CELL-WR-TWIN``; the lock leg draws no lock for
+the policy slots 21 and 22, so every lock leaf has one); the single-bit image has its own
 twin slot; the exempt cell has the ``CLASS_KEY`` blocked request (read interface and
 frontdoor read, the frontdoor read graded as in CHK-LOCK-CELL) and the ``LOCKS``
 accepted request (``CTRL-LOCK-EXEMPT-RL``, ``CTRL-LOCK-EXEMPT-TWIN``); the order cell
@@ -279,9 +299,16 @@ the shadow-write part runs), ``jtag_wlock_prog_locked``, ``jtag_wlock_prog_locke
 Observations: ``OBS-LOCK-CELL-WR-RESP`` and ``OBS-LOCK-ORDER-RESP`` log the response
 of a legal shadow write, which the specification does not state.
 
-Time: W is ``_W_MULT`` times the sense time measured at the first sense. A program
-or read-interface request waits the full W with no early exit, then reads its
-status. Every sense wait is bounded by ``_SENSE_BOUND`` clocks; a timeout fails the
+Time: W is ``_W_MULT`` times the sense time measured at the first sense. After the
+go of a program or read-interface request the leaf reads the control register by
+frontdoor, back to back, until the done flag is 1 and the busy flag is 0
+(``hw/ip/efuse/regs/efuse_interface_ctrl.rdl:76``, ``:90`` for a program and
+``:115``, ``:127`` for a read: an accepted request ends with done set, and a refused
+one completes at once with done 1). ``CTRL-IF-DONE seen`` logs
+the poll count and the clocks from the go; a request still busy or not done after W
+clocks logs ``CTRL-MISSING IF-DONE`` and fails the leaf. The request then waits out
+the rest of W, so every count and bank compare of a request covers the full W,
+and reads its status. Every sense wait is bounded by ``_SENSE_BOUND`` clocks; a timeout fails the
 check that the step feeds.
 
 Run mode: no_cpu (``lsu_stub_all_live``), real fuse sense. RAND-REP (lock leg,
@@ -419,6 +446,7 @@ _EVIDENCE = {
     "order": ("CHK-LOCK-ORDER", "CHK-LOCK-SLOT0-STORE"),
     "chain": ("CHK-PROG-ROUND", "CHK-PROG-VERSION"),
 }
+_EVIDENCE = {k: (*v, "CHK-LOCK-POLICY-ZERO") for k, v in _EVIDENCE.items()}
 _KIND_CHECK = {k: v[0] for k, v in _EVIDENCE.items()}
 # Pinned cells: plan seed, the leaf kind the cell needs and the leg values it pins.
 _PIN = {
@@ -466,6 +494,27 @@ def _hexw(words: list[int]) -> str:
     return ":".join(f"{w:08x}" for w in words)
 
 
+def _policy_mask(name: str, k: int) -> int:
+    """Signing-policy lock bits in word ``k`` of ``name``; 0 outside the lock vector.
+
+    Word v of the 96-bit lock vector is ``LOCKS`` word v (v < 2) or ``LOCKS_SPARE``.
+    """
+    base = {"LOCKS": 0, "LOCKS_SPARE": field_n_words("LOCKS")}.get(name)
+    if base is None:
+        return 0
+    return (POLICY_LOCK_MASK >> (WORD_BITS * (base + k))) & _WORD
+
+
+def _mismatched_words(got: list[int], ref: list[int]) -> list[int]:
+    """Indexes of the 256 shadow words that differ from ``ref``, outside the
+    signing-policy lock bits: CHK-LOCK-POLICY-ZERO grades those bits."""
+    keep = [_WORD] * 256
+    for name in ("LOCKS", "LOCKS_SPARE"):
+        for k in range(field_n_words(name)):
+            keep[field_word(name) + k] &= ~_policy_mask(name, k)
+    return [i for i in range(256) if (got[i] ^ ref[i]) & keep[i]]
+
+
 def _hexf(name: str, words: list[int], prefix: str = "") -> str:
     """``_hexw`` of a field's words; a secret or token-digest field shows only ``sha:<word_digest>``."""
     hidden = name in SECRET_FIELDS or name in DIGEST_FIELDS
@@ -475,6 +524,10 @@ def _hexf(name: str, words: list[int], prefix: str = "") -> str:
 @pyuvm.test()
 class sep_efuse_lock_slot_matrix_rand_test(sep_base_test):
     """Lock slots, exemptions, lock order, program rounds and version flags per leaf kind."""
+
+    # A +sep_efuse_preload entry names the t=0 image of its pinned plan; the base
+    # test fails CTRL-EFUSE-PRELOAD-IMAGE when the image differs from that file.
+    efuse_preload_is_image = True
 
     # The leaf kind sets the checks; run_scenario names them before the first DUT read.
     required_evidence: tuple[str, ...] = ()
@@ -625,7 +678,28 @@ class sep_efuse_lock_slot_matrix_rand_test(sep_base_test):
             clock.stop()
             self._grade(check, False, step="sense", first=first, reason=str(exc)[:240])
             raise
+        self._policy_zero(check, first)
         return clock.clocks
+
+    def _policy_zero(self, check: str, first: bool) -> None:
+        """CHK-LOCK-POLICY-ZERO and CTRL-LOCK-POLICY-STAGED after one sense."""
+        golden = self._efuse_compare_image
+        masks, staged, sensed = [], [], []
+        for name in ("LOCKS", "LOCKS_SPARE"):
+            w0 = field_word(name)
+            for k, got in enumerate(self._probe(name)):
+                m = _policy_mask(name, k)
+                masks.append(m)
+                staged.append(golden.words[w0 + k] & m)
+                sensed.append(got & m)
+        fields = {
+            "step": check,
+            "first": first,
+            "mask": f"0x{_hexw(masks)}",
+            "staged": f"0x{_hexw(staged)}",
+        }
+        self._control("LOCK-POLICY-STAGED", any(staged), **fields)
+        self._grade("LOCK-POLICY-ZERO", not any(sensed), sensed=f"0x{_hexw(sensed)}", **fields)
 
     # --- read and program interface (entry step 1) -------------------------------
     async def _req_err_now(self) -> int:
@@ -635,6 +709,51 @@ class sep_efuse_lock_slot_matrix_rand_test(sep_base_test):
         """Write-one clear of the three flags; returns ``efuse_req_error`` read back after it."""
         await self._wr(STATUS_ADDR, _CLEAR3)
         return await self._req_err_now()
+
+    async def _wait_done(self, ctrl_addr: int, busy: int, done: int, what: str) -> int:
+        """Poll ``ctrl_addr`` by frontdoor back to back from the go until done is 1 and
+        busy is 0, then let the rest of the W window elapse; returns the poll count.
+
+        A request that is still busy, or not done, when W clocks have passed is a
+        liveness failure (``hw/ip/efuse/regs/efuse_interface_ctrl.rdl:76``, ``:90``
+        for a program, ``:115``, ``:127`` for a read: every request, refused or not,
+        ends with the done flag set). The window always lasts the full W, so
+        every count over it covers the same clocks.
+        """
+        clocks = 0
+
+        async def _count() -> None:
+            nonlocal clocks
+            while True:
+                await RisingEdge(cocotb.top.clk_i)
+                clocks += 1
+
+        counter = cocotb.start_soon(_count())
+        polls = 0
+        try:
+            while True:
+                ctrl = await self._rd32(ctrl_addr)
+                polls += 1
+                if _bit(ctrl, done) and not _bit(ctrl, busy):
+                    break
+                if clocks >= self.w:
+                    raise AssertionError(
+                        f"CTRL-MISSING IF-DONE: {what}: busy={_bit(ctrl, busy)} "
+                        f"done={_bit(ctrl, done)} after {polls} polls in w={self.w} clocks"
+                    )
+            seen = clocks
+        finally:
+            counter.cancel()
+        self.logger.info(
+            "CTRL-IF-DONE seen: %s done=1 busy=0 at poll %d, %d clocks after the go (w=%d)",
+            what,
+            polls,
+            seen,
+            self.w,
+        )
+        if seen < self.w:
+            await ClockCycles(cocotb.top.clk_i, self.w - seen)
+        return polls
 
     async def _read_if(self, bit_addr: int, *, data: bool = False) -> dict[str, Any]:
         """Read bit ``bit_addr`` through the read interface: go, full W, status, disable.
@@ -655,7 +774,9 @@ class sep_efuse_lock_slot_matrix_rand_test(sep_base_test):
         await require_addr_readback(self._rd32, READ_ADDR_ADDR, addr)
         start = self._pulse_mark()
         await self._wr(READ_CTRL_ADDR, read_ctrl_word())
-        await ClockCycles(cocotb.top.clk_i, self.w)
+        polls = await self._wait_done(
+            READ_CTRL_ADDR, _RD_BUSY, _RD_DONE, f"read bit_addr={bit_addr}"
+        )
         ctrl = await self._rd32(READ_CTRL_ADDR)
         st = await self._rd32(STATUS_ADDR)
         rdata = await self._rd32(_RD_DATA_ADDR) if data else None
@@ -670,6 +791,7 @@ class sep_efuse_lock_slot_matrix_rand_test(sep_base_test):
             "pre_done": _bit(pre_ctrl, _RD_DONE),
             "pre_status": _bit(pre_ctrl, _RD_STATUS),
             "clr_req_err": "na",
+            "polls": polls,
         }
         if data:
             r["pre_data"] = pre_data
@@ -695,7 +817,9 @@ class sep_efuse_lock_slot_matrix_rand_test(sep_base_test):
         await write(PROGRAM_ADDR_ADDR, addr)
         await require_addr_readback(self._rd32, PROGRAM_ADDR_ADDR, addr)
         go_resp = await write(PROGRAM_CTRL_ADDR, program_ctrl_word())
-        await ClockCycles(cocotb.top.clk_i, self.w)
+        polls = await self._wait_done(
+            PROGRAM_CTRL_ADDR, _PG_BUSY, _PG_DONE, f"program bit_addr={bit_addr}"
+        )
         progs = self.shim.programs_since(mark) if mark is not None else None
         diff = self.bank.diff_since(snap)
         ctrl = await self._rd32(PROGRAM_CTRL_ADDR)
@@ -712,6 +836,7 @@ class sep_efuse_lock_slot_matrix_rand_test(sep_base_test):
             "progs": progs,
             "clr_req_err": "na",
             "go_resp": go_resp,
+            "polls": polls,
         }
         if r["req_err"]:
             r["clr_req_err"] = await self._clear_status()
@@ -1388,7 +1513,7 @@ class sep_efuse_lock_slot_matrix_rand_test(sep_base_test):
     async def _jtag_wlock(self) -> None:
         """JTAG shadow write and JTAG program of a write-locked field, each with a twin
         on a field without a write-lock (``otp_fuse_controller.adoc:115-119``,
-        ``:172-174``; ``lifecycle_controller.adoc:812-819``).
+        ``:172-174``; ``lifecycle_controller.adoc:820-828``).
 
         A layout with no write-locked shadow-write word that has a used 0 bit
         (``no_wlocked_field``) or no twin word that has one (``no_twin_bit``) logs the
@@ -1558,19 +1683,21 @@ class sep_efuse_lock_slot_matrix_rand_test(sep_base_test):
             req_err=lk["req_err"],
         )
         self._open_window()
-
-        # The policy-slot lock bits sense as 0 whatever the fuse holds; word v of the
-        # 96-bit lock vector is LOCKS word v (v < 2) or LOCKS_SPARE.
-        def lock_word(v: int) -> int:
-            return _WORD & ~(POLICY_LOCK_MASK >> (WORD_BITS * v))
-
-        sensed = {"LC_STATE": [_WORD], "LOCKS": [lock_word(0), lock_word(1)]}
-        sensed["LOCKS_SPARE"] = [lock_word(2)]
-        locks_all = got["LOCKS"][0] == sensed["LOCKS"]
-        ok = self._control("LOCK-EXEMPT-ALL-BURNED", locks_all, locks=_hexw(got["LOCKS"][0]))
+        # The sense loads the signing-policy lock bits as 0 whatever the fuse holds.
+        policy = {
+            name: [_policy_mask(name, k) for k in range(field_n_words(name))]
+            for name in ("LC_STATE", "LOCKS", "LOCKS_SPARE")
+        }
+        locks_all = got["LOCKS"][0] == [_WORD & ~m for m in policy["LOCKS"]]
+        ok = self._control(
+            "LOCK-EXEMPT-ALL-BURNED",
+            locks_all,
+            locks=_hexw(got["LOCKS"][0]),
+            policy_mask=_hexw(policy["LOCKS"]),
+        )
         for name in ("LC_STATE", "LOCKS", "LOCKS_SPARE"):
             w0 = field_word(name)
-            exp = [img.words[w0 + k] & sensed[name][k] for k in range(field_n_words(name))]
+            exp = [img.words[w0 + k] & ~m & _WORD for k, m in enumerate(policy[name])]
             words, bad = got[name]
             ok &= self._grade(
                 "LOCK-EXEMPT",
@@ -1578,6 +1705,7 @@ class sep_efuse_lock_slot_matrix_rand_test(sep_base_test):
                 target=name,
                 exp=f"0x{_hexw(exp)}",
                 got=f"0x{_hexw(words)}",
+                policy_mask=f"0x{_hexw(policy[name])}",
                 resp=bad,
                 ctl_field="CLASS_KEY",
                 ctl_req_err=ck["req_err"],
@@ -1893,7 +2021,7 @@ class sep_efuse_lock_slot_matrix_rand_test(sep_base_test):
         ref = [w & _WORD for w in p.image.words]
         # Step 12: the first compare of all 256 sensed words with the staged image.
         first = self._probe_all()
-        mism = [i for i in range(256) if first[i] != ref[i]]
+        mism = _mismatched_words(first, ref)
         self.first_mismatch = len(mism)
         if mism:
             self._grade(
@@ -1966,7 +2094,7 @@ class sep_efuse_lock_slot_matrix_rand_test(sep_base_test):
         set_shadow_golden(self, self.plan.image, words=ref)
         await self._sense("CHK-PROG-ROUND")
         sensed = self._probe_all()
-        mism = [i for i in range(256) if sensed[i] != ref[i]]
+        mism = _mismatched_words(sensed, ref)
         fd = await self._rd32(shadow_addr(name, rnd["word"]))
         sip = ref[field_word("SIP_DIS")] | (ref[field_word("SIP_DIS") + 1] << 32)
         sys_ = ref[field_word("SYS_DIS")] | (ref[field_word("SYS_DIS") + 1] << 32)
