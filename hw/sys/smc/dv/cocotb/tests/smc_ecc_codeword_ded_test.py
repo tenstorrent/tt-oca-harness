@@ -16,7 +16,7 @@ from smc_base_test import smc_base_test
 class smc_ecc_codeword_ded_test(smc_base_test):
     """Two flipped codeword bits: the CPU raises cluster_ded_o."""
 
-    required_evidence = ("CHK-ECC-CODEWORD-DED", "CHK-ECC-CODEWORD-DED-SLVERR")
+    required_evidence = ("CHK-ECC-CODEWORD-DED", "CHK-ECC-CODEWORD-DED-ERR-RESP")
     min_evidence = 2
 
     auto_protocol_vip = False
@@ -36,5 +36,8 @@ class smc_ecc_codeword_ded_test(smc_base_test):
             # as a protocol VIP check it cannot be.
             auto_evidence=True,
             proxy=False,
-            details="scratch bank0 codeword ^= 2 bits before boot; cluster_ded_o asserts on the reset-vector fetch; a SEP_IN read of the word answers SLVERR",
+            details=(
+                "scratch bank0 codeword ^= 2 bits before boot; cluster_ded_o asserts on "
+                "the reset-vector fetch; a SEP_IN read of the word answers an error response"
+            ),
         )
