@@ -35,14 +35,14 @@ fabric, narrowed to 32-bit AXI and converted to AXI4-Lite
 (hw/sys/sep/doc/crypto.adoc:85-91, hmac.adoc:25-26, kmac.adoc:25 with
 aes.adoc:29), so a narrow read returns the addressed bytes of the register
 (IHI 0022 A3.4.3), and "A narrow read inside a register returns OKAY"
-(hw/sys/sep/regs/blocks/sep_cpu_ctrl/sep_cpu_ctrl.rdl:403-408,
+(hw/sys/sep/regs/blocks/sep_cpu_ctrl/sep_cpu_ctrl.rdl:410-415,
 PERIPH_BUS_ERR_STATUS description). Each access
-carries the LSU attributes cpu.adoc states: AxPROT 0b001 (cpu.adoc:83-92),
-AxCACHE 0b0000, the LSU value for a side-effect region (cpu.adoc:120-122; crt0
+carries the LSU attributes cpu.adoc states: AxPROT 0b001 (cpu.adoc:85-94),
+AxCACHE 0b0000, the LSU value for a side-effect region (cpu.adoc:122-124; crt0
 marks the crypto region side-effect), AxREGION address[31:28]
-(cpu.adoc:122-123), and ``SEP_SOURCE_ID`` in AxUSER (cpu.adoc:48-49). WUSER
+(cpu.adoc:124-125), and ``SEP_SOURCE_ID`` in AxUSER (cpu.adoc:48-49). WUSER
 carries ``SEP_SOURCE_ID`` as bench shaping: it has no defined attribute
-(doc/integrator/src/smu-composition.adoc:206-208). Each read is one beat at its
+(doc/integrator/src/smu-composition.adoc:208-210). Each read is one beat at its
 exact address and size, as the LSU issues it to a side-effect region.
 
   CHK-CRYPTO-NARROW-RD : an HMAC ``CFG`` byte read at +1 returns bits [15:8]
@@ -67,12 +67,12 @@ exact address and size, as the LSU issues it to a side-effect region.
                    is set after the partial write, so the clear below has a
                    latched bit to clear: the bit latches on "a partial write: a
                    byte strobe that misses a byte the register owns"
-                   (sep_cpu_ctrl.rdl:403-406). The line logs the write response.
+                   (sep_cpu_ctrl.rdl:410-413). The line logs the write response.
   CHK-CRYPTO-NARROW-BUSERR-CLEAR : after a write of
                    ``PERIPH_BUS_ERR_CLEAR.kmac``, the KMAC bit of
                    ``PERIPH_BUS_ERR_STATUS`` reads 0: the bit "is held until the
                    matching PERIPH_BUS_ERR_CLEAR bit is written"
-                   (sep_cpu_ctrl.rdl:403-408; crypto.adoc:156-159).
+                   (sep_cpu_ctrl.rdl:410-415; crypto.adoc:156-159).
   OBS-KMAC-MSGFIFO-RD : one 4-byte read of the KMAC MSG_FIFO window
                    (``KMAC_MSG_FIFO_MEM_BASE_ADDR``) after the clear. kmac.rdl
                    declares the window and the OpenTitan register text calls it

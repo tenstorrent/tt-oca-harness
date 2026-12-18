@@ -60,7 +60,7 @@ CHK-TRNG-UNOWNED covers the TRNG window, which SEP forwards whole to an
 adopter endpoint. The reference integration connects no external TRNG, so no
 offset owns a register and every access must be refused: never OKAY, never
 the value of a neighbouring ESRC register, and no ESRC register moved.
-``hw/sys/sep/doc/memory_map.adoc:89-91`` states the code for that case: the
+``hw/sys/sep/doc/memory_map.adoc:91-93`` states the code for that case: the
 window ends in a DECERR slave, so a single-beat read or write answers DECERR,
 refuses the access and never aliases onto a live register. Each TRNG probe is
 graded against that code, and each TRNG read against the read word
@@ -70,7 +70,7 @@ answers DECERR, 0xBADCAB1E / DECERR") states code and word, and the
 ``OCAH_SEP_DECERR`` define of the same file states the same DECERR response.
 The leaf reads code and word from that note through the
 generated ``regs/gen/py/sep_memory_map.py`` and checks that the code agrees with
-``memory_map.adoc:89-91``.
+``memory_map.adoc:91-93``.
 
 CTRL-TRNG-ALIAS-ARMED (bench control, after the snapshot): a directed TRNG
 write anchor sits at the offset of the ESRC read-write register
@@ -185,11 +185,11 @@ writes past the extent of AES, ABR, CSRNG, EDN, ESRC, the KM mailbox and the
 lifecycle block (in CSRNG and EDN, in the miss page) are refused (a code other
 than OKAY) and no live register moves. Where the memory map gives the word
 SLVERR, the access answers SLVERR: a generated register block answers SLVERR
-to an access past its last register (``hw/sys/sep/doc/memory_map.adoc:81-82``).
+to an access past its last register (``hw/sys/sep/doc/memory_map.adoc:83-84``).
 CHK-CI-NARROW-TRNG: the same shapes in the TRNG window answer DECERR
-(``memory_map.adoc:89-91``: single-beat reads and writes with no TRNG fitted).
+(``memory_map.adoc:91-93``: single-beat reads and writes with no TRNG fitted).
 The map cells state the answer to a 32-bit access only
-(``doc/trm/src/memory_map.adoc:71-72``), so the code of a narrow access to a
+(``doc/trm/src/memory_map.adoc:72-73``), so the code of a narrow access to a
 DECERR word and the read lanes of every narrow access are logged on
 OBS-CI-NARROW-DEAD / OBS-CI-NARROW-TRNG with that open spec question.
 CTRL-CI-NARROW-ISSUE: each of these requests shows its byte or halfword AxSIZE
@@ -394,13 +394,13 @@ def _trng_unowned_expect() -> tuple[dict[str, int], int]:
 
 
 # Code per channel and read word of an unowned TRNG-window offset with no
-# external TRNG connected. hw/sys/sep/doc/memory_map.adoc:89-91 states the
+# external TRNG connected. hw/sys/sep/doc/memory_map.adoc:91-93 states the
 # DECERR code in prose; the leaf checks that the note agrees.
 TRNG_UNOWNED_RESP, TRNG_UNOWNED_RDATA = _trng_unowned_expect()
 if TRNG_UNOWNED_RESP != {"r": RESP_DECERR, "w": RESP_DECERR}:
     raise RuntimeError(
         f"sep_memory_map.py TRNG note codes {TRNG_UNOWNED_RESP} disagree with the DECERR "
-        "of hw/sys/sep/doc/memory_map.adoc:89-91"
+        "of hw/sys/sep/doc/memory_map.adoc:91-93"
     )
 # Windows where the row-cell sampler also takes an LSU write cell (the SPI
 # controller past extent and the TRNG window); elsewhere the cell is a read.
@@ -1393,7 +1393,7 @@ class sep_fabric_deadspace_decode_test(sep_base_test):
                 self.logger.info(
                     "%s LOG: %s; 32-bit map cell %s, read word lanes %s; open spec question: "
                     "the code and read data of a byte or halfword access past the extent "
-                    "(doc/trm/src/memory_map.adoc:71-72 states a 32-bit access only)",
+                    "(doc/trm/src/memory_map.adoc:72-73 states a 32-bit access only)",
                     obs,
                     r.fmt(),
                     _rname(cell),

@@ -29,6 +29,12 @@ external CTPs, 10 internal CTs (8 exposed), and 9 clock-stop requests (8
 exposed). `XTRIG_INT_CT_MODE` and every `JTAG_*` enable are set at the
 instantiation as shown below.
 
+`JTAG_ENABLE` (`smu_cfg_t.JTAG_ENABLE` in the SMU) selects where the JTAG logic
+is. With 1 (`DefaultCfg`, `NoSepCfg`), the DTP holds the primary TAP, the STAPs,
+the iJTAG SIBs and every TDR. With 0 (`ExtJtagCfg` at `CFG_IDX = 2`,
+`ExtJtagNoSepCfg` at `CFG_IDX = 3`), an external JTAG block holds them. See
+<<dtp-external-jtag-block>>.
+
 Include the DTP in your build using Bender target `dtp`, which pulls in the DTP
 RTL together with the JTAG and cross-trigger IPs it instantiates. The legacy
 filelist `hw/sys/dtp/rtl/config/dtp.f` covers only the JTAG portion of the
@@ -114,8 +120,8 @@ STAP's select bit, or reset the chain, before clearing the PTAP select bit. The
 select bit updates at Update-DR, so it is set in a TAP_3DCR scan of its own
 before a scan that opens STAP SIBs or writes STAP 3DCRs.
 
-Both the SMC and SEP debug STAP host interfaces are internal to the SMU and are
-not exported on the SMU boundary. The SMU wires the SMC debug STAP host outputs
+With `JTAG_ENABLE = 1`, both the SMC and SEP debug STAP host interfaces are
+internal to the SMU and are not exported on the SMU boundary. The SMU wires the SMC debug STAP host outputs
 to the SMC CPU/system JTAG ports (`smc_cpu_jtag_*`) when
 `JTAG_SMC_DBG_ENABLE=1`; when disabled, the DTP bypasses this STAP in the
 secondary scan chain and drives the internal host outputs low. The SEP debug
@@ -137,6 +143,224 @@ TCK inside the DTP. Each field is active-high (1 = path disabled).
 
 The full set of debug-disable-gated paths, including the iJTAG chains and the
 JTAG2AXI bridges, is tabulated in the DTP JTAG integration section of the TRM.
+
+[[dtp-external-jtag-block]]
+== External JTAG block (`JTAG_ENABLE = 0`)
+
+With `CFG.JTAG_ENABLE = 0`, the DTP has no TAP. An external JTAG block of the
+adopter is in the module that instantiates `smu`, and holds the primary TAP, the
+instruction register, the TDRs (IDCODE, BYPASS, 3DCR, TMP, IC_RESET,
+DEBUG_CONTROL, JTAG_CAPS, and the DTMCS and DMI TDRs of the three JTAG2AXI
+bridges), the STAPs, the iJTAG SIBs and the boundary-scan control. The DTP keeps
+the cross-trigger network and the three JTAG2AXI bridge cores (`jtag_dmi2axi`).
+Each bridge core takes the TDR I/O of its DMI TDR through an SMU port.
+
+The harness gives no external JTAG block for this build. With `CFG_IDX = 2` or
+`3`, the adopter supplies the external JTAG block that drives the ports below
+and applies the security gates of the duty list. `hw/top/smu_wrapper.sv` ties
+each of these SMU inputs to its tie-off value in each build, so with
+`CFG_IDX = 2` or `3` it has no JTAG access.
+
+`ExtJtagCfg` and `ExtJtagNoSepCfg` are reference configurations. A product
+sets its own SEC_DIS token digest and `SEP_SEC_DISABLE_TOKEN_INSECURE_OK` at 0,
+as the xref:checklist.adoc#soc-integration-checklist[SoC Integration Checklist]
+requires.
+
+=== Ports
+
+The SMU port table lists the ports. They are in these groups:
+
+[cols="<30%,<70%",options="header"]
+|===
+|Group |Ports
+|DEBUG_CONTROL |`jtag_clock_stop_i`, `jtag_cla_clock_stop_en_i`, `jtag_boot_stall_ovrd_i`, `jtag_boot_stall_i`, `dtp_cla_clock_stop_o`
+|IC_RESET |`jtag_ic_reset_smc_i`, `jtag_ic_reset_sep_i`
+|JTAG2AXI TDR I/O |`jtag_smc_dmi_tdr_i/_o`, `jtag_smc_otp_dmi_tdr_i/_o`, `jtag_sep_otp_dmi_tdr_i/_o`
+|CPU debug TAPs |`jtag_smc_cpu_client_tap_ctrl_i`, `_tdi_i`, `_tdo_o`; `jtag_sep_cpu_client_tap_ctrl_i`, `_tdi_i`, `_tdo_o`
+|Levels and reset |`sep_dbg_disable_o`, `powergood_stable_o`
+|===
+
+The SMU also gives `lc_state_o`, `feat_ctrl_o`, `secure_tm_o`,
+`sep_fuse_dft_disable_o` and `smc_fuse_dft_disable_o` in both builds.
+
+The JTAG pin ports of the SMU (primary TAP, boundary scan, I/O and extra STAPs,
+STAP scan, the three iJTAG host ports, `jtag_ptap_state_o`,
+`jtag_ptap_inst_decoded_o`, `jtag_ic_reset_ext_o`) stay. The SMU ignores their
+inputs and drives constant values on their outputs: 0, the state
+`TEST_LOGIC_RESET`, the IDCODE instruction, and `.ovrd = 0`, `.val` all ones
+on `jtag_ic_reset_ext_o`. Connect the pins to the external JTAG block.
+
+=== Tie-off values
+
+All zeros is the closed value of each new input, except the `.val` half of the
+two IC_RESET slices, which is all ones. The inputs have no declared default. A
+wrapper connects each input that the external JTAG block drives and ties each
+other input to its value below.
+
+[cols="<35%,<15%,<50%",options="header"]
+|===
+|Input |Value |Effect of the value
+|`jtag_clock_stop_i` |`1'b0` |No clock-stop request.
+|`jtag_cla_clock_stop_en_i` |`1'b0` |The CLA clock stop is not armed.
+|`jtag_boot_stall_ovrd_i`, `jtag_boot_stall_i` |`1'b0` |The boot-stall pad stays the source.
+|`jtag_ic_reset_smc_i`, `jtag_ic_reset_sep_i` |`.ovrd = '0`, `.val = '1` |`.ovrd = 0` selects the functional resets. `.val` all ones (reset not asserted) is the reset value of the IC_RESET TDR.
+|`jtag_*_dmi_tdr_i` |`'0` |No TCK edge and no strobe: no DMI operation.
+|`jtag_*_cpu_client_tap_ctrl_i` |`'0` |`trst_n = 0` holds the CPU debug TAP in reset.
+|`jtag_*_cpu_client_tdi_i` |`1'b0` |No data.
+|===
+
+=== Integrator duties
+
+The external JTAG block is a part of the security boundary of the chiplet. The
+SMU gives the lifecycle levels on `sep_dbg_disable_o`. In this configuration the
+external JTAG block applies the lifecycle levels to the debug TAPs and to its
+own paths. The external JTAG block must:
+
+. Gate the SMC CPU debug TAP ports with `stap_smc`, the SEP CPU debug TAP ports
+  with `stap_sep`, and each of its own paths with the level of that path
+  (`stap_io`, `stap_extra`, `stap_host`, `dfd`, `dft_nonsecure`, `dft_secure`).
+  A level of 1 is closed. For a TAP port, closed is: no select, no update of
+  its control register, TMS held and TDO low. For a SIB, closed is: forced
+  closed, no update, scan data low and enables low. A gate on the select only
+  is not sufficient.
+. Put each level that it uses through a synchronizer of two or more flops in
+  the clock domain of its gate, with the reset value closed and
+  `powergood_stable_o` as reset. Keep these flops and the gates off each scan
+  chain, and give no test mode a bypass of them. A gate of a reset override or
+  of a clock-stop control acts from the level, also when TCK does not run:
+  a synchronizer on TCK only is not sufficient for these gates.
+. Not gate the two OTP bridge TDR ports (`jtag_smc_otp_dmi_tdr_*`,
+  `jtag_sep_otp_dmi_tdr_*`) with a level. Their TAP instructions and TDRs stay
+  operative in each lifecycle state.
+. Drive each new input from a flop whose reset value is its tie-off value, with
+  a TCK and strobes that have no glitch on the TDR ports.
+. Change the `.val` bit of a reset override first, and its `.ovrd` bit in a
+  later update. Never change both in the same update: the override mux
+  (`prim_rst_mux2_hf_n`) has no glitch only while its select changes alone.
+. Implement the DTMCS TDR, and give the `dmireset` update (op 3) with the held
+  address and data (`{dmi_tdr_o[40:2], 2'b11}`), as `jtag_dmi_tdr` does.
+. Synchronize `dtp_cla_clock_stop_o` to TCK before its DEBUG_CONTROL capture.
+. Reset the TAP and its registers only from `powergood_stable_o` and TRST,
+  and clear each `.ovrd` bit of the reset overrides on either. Hold TRST
+  asserted at power-up.
+. Supply its own test-mode bypass of its TAP resets if it needs one.
+. Connect no reset override, clock stop or debug TAP port of one die to a
+  different die.
+
+The DTP of the SMU gates the overrides of `jtag_ic_reset_smc_i` and
+`jtag_ic_reset_sep_i` with the gate of the build with `CFG.JTAG_ENABLE = 1`
+(xref:smu-composition.adoc#smu-ic-reset-gate[Lifecycle gate of the overrides]):
+
+[cols="<60%,<40%",options="header"]
+|===
+|`.ovrd` bits |Level
+|`fuse_reset_n_ovrd`, `warm_reset_n_ovrd`, `ss_cold_reset_n_ovrd` and `ss_warm_reset_n_ovrd` of `jtag_ic_reset_smc_i` |`stap_smc`
+|Each `.ovrd` bit of `jtag_ic_reset_sep_i` |`stap_sep`
+|`cold_reset_n_ovrd` and `cool_reset_n_ovrd` of `jtag_ic_reset_smc_i` |None: open in each lifecycle state
+|===
+
+While a level is 1 (closed), the SMU holds each `.ovrd` bit that the level
+gates at 0, and the reset follows its functional source. Thus a level that
+closes also releases an override that is held. The gate does not change `.val`.
+A pair that the external JTAG block holds acts again when its level opens. The
+cold and cool overrides assert the primary reset, which closes each level, so
+they have no gate.
+
+The IC_RESET slice of the external JTAG block does not enter the harness; the
+integrator gates it.
+
+The adopter must gate these functions, in the external JTAG block or in the
+module that instantiates `smu`:
+
+* The DEBUG_CONTROL clock stop: `jtag_clock_stop_i` and
+  `jtag_cla_clock_stop_en_i`.
+* The boot stall: `jtag_boot_stall_ovrd_i`, with `jtag_boot_stall_i`.
+
+Each of these gates takes a lifecycle level from `sep_dbg_disable_o`. Each
+level is closed out of reset, except the two OTP bridge levels, which are
+always 0. The security policy of the adopter chooses the level of each gate and
+any lifecycle state condition of the gate. While the chosen level is 1 (closed), hold each
+gated bit at 0. Thus a level that closes also releases an override that is
+held. Each gate acts from the level, also when TCK does not run: a
+synchronizer on TCK only is not sufficient for these gates. The synchronizer,
+reset and scan rules above also apply to these gates. The SMC loads the boot
+stall only while the primary reset is asserted, and each of these levels is
+closed in that time.
+Thus a level gate on the boot stall prevents a boot stall from JTAG.
+
+With `CFG.SEP = 0`, each level is 0 (open): no lifecycle level gates a debug or
+test path of the external JTAG block, and the SMU gate of the IC_RESET
+overrides is open. This is also true for
+`ExtJtagNoSepCfg`. For this configuration, `dtp` gives an elaboration warning in
+Verilator and in each tool that does not define `SYNTHESIS`.
+
+The SMU keeps these protections in both builds:
+
+* The debug-disable gate of each JTAG2AXI bridge core in the DTP: a `clk_i`
+  synchronizer of its level, with the reset value 1 and off scan, and an error
+  slave. For the SMC fabric bridge, this gate is a second gate behind the
+  external JTAG block: while `smc_jtag2axi` is 1, the bridge core answers each
+  AXI access with DECERR and sends no request to its target, whatever DMI
+  operations the external JTAG block gives. With `CFG.SEP = 0`, `smc_jtag2axi`
+  is 0, and this gate is open.
+* The lifecycle filters of the SMC and SEP eFuse wrappers on the two OTP
+  bridges, and the eFuse field locks.
+* The lifecycle gate of the SMC and SEP IC_RESET overrides by `stap_smc` and
+  `stap_sep`.
+* The synchronizers and the hazard-free multiplexers of the reset overrides and
+  the boot stall, and the reset roots that have no override.
+* The scan exclusion of the `_n0_scan` flops.
+* With `CFG.SEP = 0`, the error subordinate on the SEP OTP bridge.
+* With `CFG.JTAG_ENABLE = 0`, the SEP DMI reaches the SEP core only while
+  `stap_sep` is open.
+
+The SMU cannot find an error of the external JTAG block that opens a gated path.
+Run your verification of the gates on the external JTAG block and on each gate
+of the adopter after each generation of the external JTAG block.
+
+=== JTAG2AXI bridge cores
+
+Each `jtag_*_dmi_tdr_i` port carries TCK, the capture and update strobes and
+the DMI update value to the `tdr2axi` bridge of its core. Thus the external JTAG
+block has full read and write access to the DMI of each bridge core: DTMCS
+operations and each Debug Module register of the core. The core has no gate on
+the DMI side.
+
+The Debug Module of a bridge core has no hart. Its only access with an effect
+outside the core is a System Bus Access on the AXI port of the core, and each
+such access goes through the debug-disable gate of the core.
+
+The core resets only from the primary reset (`rst_n_i` of the DTP), and in
+test mode from `scan_rst_ni`. TRST and the TAP reset of the external JTAG block
+do not reset it. After the primary reset, the TCK side of the core needs three
+TCK edges before it accepts a DMI operation. The `dmireset` update clears a DMI
+error, and `dmcontrol.dmactive` = 0 resets the Debug Module. A System Bus
+Access that does not complete needs the primary reset.
+
+=== Token input and recovery
+
+Token input by JTAG and the Security Disable Recovery procedure use the SEP OTP
+bridge port `jtag_sep_otp_dmi_tdr_i` and the SEP IC_RESET slice
+`jtag_ic_reset_sep_i`. An integration that ties these ports, as
+`hw/top/smu_wrapper.sv` does with `CFG_IDX = 2` or `3`, has token input by SEP
+software only and no Security Disable Recovery.
+
+The token match and the cold reset open `stap_sep`. The DTP of the SMU gates
+the SEP reset overrides with `stap_sep`, so the order of the Security Disable
+Recovery procedure is mandatory. Write the `sep_reset_n` override after the cold reset
+is released and `stap_sep` is open. While `stap_sep` is closed, the override
+has no effect, and the SEP reset stays asserted.
+
+=== Constraints
+
+Set the Tcl variables `smu_jtag_enable` (for the SMU constraints) or
+`dtp_jtag_enable` (for the DTP constraints) to 0 for this build. One clock,
+`JTAG_TCK`, then goes on the TCK of the three `jtag_*_dmi_tdr_i` ports and of
+the two `jtag_*_cpu_client_tap_ctrl_i` ports, and the TCK passthroughs to the
+JTAG pin outputs do not exist. `sep_dbg_disable_o` (SMU clock),
+`powergood_stable_o` (reference clock) and `dtp_cla_clock_stop_o`
+(feedthrough) have output delays in both builds, and the external JTAG block
+synchronizes them.
 
 == DTP Port Interface
 

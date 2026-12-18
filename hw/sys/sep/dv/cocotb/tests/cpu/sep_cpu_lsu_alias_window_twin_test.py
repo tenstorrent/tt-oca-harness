@@ -65,17 +65,17 @@ host grades the printed values against the seeded values and the RDL:
   value written; CTRL-LSU-MRAC logs the four read-backs with their written
   values before the beats are graded. Every raw LSU beat (PR-CPU-LSU-ATTR) carries AxCACHE
   ``0b0000`` when the ``mrac`` side-effect bit of its region is set and
-  ``0b1111`` otherwise (``hw/sys/sep/doc/cpu.adoc:120-122``); the cacheable
+  ``0b1111`` otherwise (``hw/sys/sep/doc/cpu.adoc:122-124``); the cacheable
   bit takes no part in the golden. The ``mrac`` of a beat is the leg value for
   the attribute accesses and the crt0 value for every other beat. Each
   attribute access shows at least one beat on each of its channels. One line
   per attribute beat and one summary line for the other beats.
 * CHK-LSU-AXREGION: every raw LSU beat carries AxREGION equal to bits [31:28]
   of its address, the address before the alias remap
-  (``hw/sys/sep/doc/cpu.adoc:123-124``). One summary line.
+  (``hw/sys/sep/doc/cpu.adoc:125-126``). One summary line.
 * CHK-TWIN-MOVED-BUSERR: with the window at B, before the seed writes, the
   firmware loads from, stores to, and fetches at reset-base alias addresses
-  below B, each armed by its own handler (``hw/sys/sep/doc/cpu.adoc:68-74``).
+  below B, each armed by its own handler (``hw/sys/sep/doc/cpu.adoc:70-76``).
   The load takes exactly one NMI with ``mcause`` ``0xF000_0001``, the store
   exactly one with ``mcause`` ``0xF000_0000``; ``mdseac`` holds the access
   address (VeeR EL2 PRM, ``memory-map.md``, delegated by ``cpu.adoc``). The
@@ -85,13 +85,13 @@ host grades the printed values against the seeded values and the RDL:
   arrives while no access is armed.
 * CHK-TWIN-UNMAPPED: with the window back at its reset base, the firmware
   loads from and stores to the alias ``0xDF00_0000``, each armed. The window
-  rewrites it to ``0x1F00_0000`` (``hw/sys/sep/doc/cpu.adoc:50-51, 59-66``), a
+  rewrites it to ``0x1F00_0000`` (``hw/sys/sep/doc/cpu.adoc:50-51, 59-68``), a
   Reserved row that answers DECERR on reads and writes
   (``hw/sys/sep/regs/include/sep_memory_map.rdl``, ``OCAH_SEP_DECERR`` gap
   response; generated map, row ``0x1200_0000``-``0x1FFF_FFFF``). The load takes
   exactly one NMI with ``mcause`` ``0xF000_0001``, the store exactly one with
   ``mcause`` ``0xF000_0000``, and ``mdseac`` holds ``0xDF00_0000``
-  (``hw/sys/sep/doc/cpu.adoc:70-73``; VeeR EL2 PRM, ``memory-map.md``). On
+  (``hw/sys/sep/doc/cpu.adoc:72-75``; VeeR EL2 PRM, ``memory-map.md``). On
   PR-LSU-XBAR the request leaves the LSU demux as one AR and one AW at
   ``0x1F00_0000``, and the R and B beat with the ID of each answers DECERR.
 * CTRL-TWIN-UNMAPPED: the raw LSU port (PR-CPU-LSU-ATTR) shows one AR and one
@@ -199,7 +199,7 @@ _ATTR_NEUTRAL_OFF = 0x48
 _MRAC_BOOT = 0xA8AA_AAAA
 _MRAC_CACHEABLE = 0xA4AA_AAAA
 _MRAC_NEUTRAL = 0xA0AA_AAAA
-# hw/sys/sep/doc/cpu.adoc:120-122: LSU AxCACHE per the mrac side-effect bit.
+# hw/sys/sep/doc/cpu.adoc:122-124: LSU AxCACHE per the mrac side-effect bit.
 _AXCACHE_SIDE_EFFECT = 0b0000
 _AXCACHE_OTHER = 0b1111
 
@@ -208,7 +208,7 @@ _AXCACHE_OTHER = 0b1111
 _CODE_OFF = 0x80
 _BUSERR_CTL_MARK = 0xC7A1_1E55
 _CODE_RET_VAL = 42
-# hw/sys/sep/doc/cpu.adoc:68-74: bus-error NMI causes; an instruction access
+# hw/sys/sep/doc/cpu.adoc:70-76: bus-error NMI causes; an instruction access
 # fault is mcause 0x0000_0001 (VeeR EL2 PRM, adaptations.md, table "Machine
 # Cause Register", at the veer_el2 rev in Bender.yml).
 _MCAUSE_NMI_LOAD = 0xF000_0001
@@ -562,7 +562,7 @@ class sep_cpu_lsu_alias_window_twin_test(sep_base_test):
             line = (
                 f"kind={kind} ch={b.ch} beat={b.seq} addr=0x{b.addr:08x} region=0x{region:x} "
                 f"mrac=0x{mrac:08x} cache={'X' if b.cache is None else f'0b{b.cache:04b}'} "
-                f"expect=0b{exp:04b} (cpu.adoc:120-122)"
+                f"expect=0b{exp:04b} (cpu.adoc:122-124)"
             )
             if b.cache != exp:
                 fails.append(f"CHK-LSU-AXCACHE-MRAC FAIL: {line}")
@@ -576,7 +576,7 @@ class sep_cpu_lsu_alias_window_twin_test(sep_base_test):
                 got = "X" if b.region is None else f"0x{b.region:x}"
                 fails.append(
                     f"CHK-LSU-AXREGION FAIL: ch={b.ch} beat={b.seq} addr=0x{b.addr:08x} "
-                    f"region={got} expect=0x{region:x} (cpu.adoc:123-124)"
+                    f"region={got} expect=0x{region:x} (cpu.adoc:125-126)"
                 )
         fails += [
             f"CHK-LSU-AXCACHE-MRAC FAIL: no raw LSU {ch} beat for the {legs[a][0]} access "
@@ -592,12 +592,12 @@ class sep_cpu_lsu_alias_window_twin_test(sep_base_test):
             )
         self.logger.info(
             "CHK-LSU-AXCACHE-MRAC PASS: other beats count=%d mrac=0x%08x mismatches=0 "
-            "(cpu.adoc:120-122)",
+            "(cpu.adoc:122-124)",
             other,
             _MRAC_BOOT,
         )
         self.logger.info(
-            "CHK-LSU-AXREGION PASS: beats=%d mismatches=0 (cpu.adoc:123-124)",
+            "CHK-LSU-AXREGION PASS: beats=%d mismatches=0 (cpu.adoc:125-126)",
             len(cpu_attr.beats),
         )
 
@@ -652,7 +652,7 @@ class sep_cpu_lsu_alias_window_twin_test(sep_base_test):
                 f"kind={kind} base=0x{base:08x} addr=0x{addr:08x} expect_addr=0x{out[kind]:08x} "
                 f"n={n} mcause=0x{mcause:08x} expect_mcause=0x{cause:08x} mdseac=0x{mdseac:08x} "
                 f"mepc=0x{mepc:08x} scratch=0x{after:08x} expect_scratch=0x{_BUSERR_CTL_MARK:08x} "
-                "(cpu.adoc:68-74)"
+                "(cpu.adoc:70-76)"
             )
             ok = (
                 addr == where == out[kind]
@@ -715,7 +715,7 @@ class sep_cpu_lsu_alias_window_twin_test(sep_base_test):
                 f"kind={kind} addr=0x{addr:08x} expect_addr=0x{_UNMAPPED_ALIAS:08x} n={n} "
                 f"mcause=0x{mcause:08x} expect_mcause=0x{cause:08x} mdseac=0x{mdseac:08x} "
                 f"xbar_{ch}@0x{_UNMAPPED_DIRECT:08x}={n_req} xbar_resp={resp} "
-                f"expect_resp={_RESP_DECERR} (cpu.adoc:59-66,70-73; sep_memory_map.rdl gap DECERR)"
+                f"expect_resp={_RESP_DECERR} (cpu.adoc:59-68,72-75; sep_memory_map.rdl gap DECERR)"
             )
             ok = (
                 addr == mdseac == _UNMAPPED_ALIAS

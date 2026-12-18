@@ -46,8 +46,8 @@ stop, the OKAY map read and the feature override are logged controls here.
 
 Class C also grades ``CHK-SDIS-FIRST-CYCLE`` on the first ``clk_i`` edge after
 the release of the cold reset under the match: ``security_disable_o`` = 1
-(``hw/sys/sep/doc/security_disable.adoc:62-64``, a match established before a
-cold reset holds from cold-reset release), sense done 0 (``:63-64``, sensing does
+(``hw/sys/sep/doc/security_disable.adoc:63-65``, a match established before a
+cold reset holds from cold-reset release), sense done 0 (``:64-65``, sensing does
 not start), and ``lc_state_o`` the ``4'b1111`` encoding
 (``hw/sys/sep/doc/otp_fuse_controller.adoc:81-82``, the logical ``LC_STATE``
 output stays ``4'b1111`` until sensing completes). The line also logs

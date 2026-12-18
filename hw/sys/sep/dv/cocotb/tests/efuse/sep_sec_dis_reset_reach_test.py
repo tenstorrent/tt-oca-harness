@@ -25,7 +25,7 @@ stuck at zero.
 In the same released window, with sensing still open, a 64-bit read of
 ``SEP_FUSE_SENSE_STATUS`` answers OKAY and its ``sep_fuse_sense_done`` field
 reads 0 (CHK-SENSE-STATUS-PRE,
-hw/sys/sep/regs/blocks/sep_cpu_ctrl/sep_cpu_ctrl.rdl:250-254: the field
+hw/sys/sep/regs/blocks/sep_cpu_ctrl/sep_cpu_ctrl.rdl:257-261: the field
 indicates the SEP fuse sense status). Sense done reads 0 before and after the
 read; otherwise the window closed and the check reports WINDOW-CLOSED.
 """
@@ -51,7 +51,7 @@ from seq_lib.sep_sw_reset_seq import (
 
 _MAX_SENSE_CYCLES = 20_000
 _SENSE_DONE_MASK = SEP_CPU_CTRL.field_mask("SEP_FUSE_SENSE_STATUS", "sep_fuse_sense_done")
-# hw/sys/sep/regs/blocks/sep_cpu_ctrl/sep_cpu_ctrl.rdl:250-254: the field shows the
+# hw/sys/sep/regs/blocks/sep_cpu_ctrl/sep_cpu_ctrl.rdl:257-261: the field shows the
 # SEP fuse sense status. The polarity comes from the field name sep_fuse_sense_done
 # and its reset value 0, so it reads 0 while sensing runs.
 _SENSE_RUNNING_FIELD = 0
@@ -178,7 +178,7 @@ class sep_sec_dis_reset_reach_test(sep_base_test):
         The TDR keeps ``sep_reset_n`` released and no token is presented, so the
         read reaches ``sep_cpu_ctrl`` while the sense is still in progress. The
         ``sep_fuse_sense_done`` field indicates the SEP fuse sense status
-        (sep_cpu_ctrl.rdl:250-254), so with sense open it reads 0.
+        (sep_cpu_ctrl.rdl:257-261), so with sense open it reads 0.
         """
         label = "CHK-SENSE-STATUS-PRE"
         self._require_sense_open(label)

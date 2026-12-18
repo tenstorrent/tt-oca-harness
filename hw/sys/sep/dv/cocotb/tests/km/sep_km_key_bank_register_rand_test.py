@@ -88,7 +88,7 @@ Checks (each anchored on a POKE readback or the POKE handler count):
                    reset the shared-key KEY_CTRL.key_valid and the 8 KEY words
                    also read 0. "Each engine wrapper, ``u_sep_trng`` and the Key
                    Manager crossbar are reset by their ``gated_rst_ni`` bit"
-                   (``hw/sys/sep/doc/reset_controller.adoc:131-132``);
+                   (``hw/sys/sep/doc/reset_controller.adoc:133-134``);
                    ``KEY_VALID`` ``reset = 1'b0`` (``aes_wrapper_key.rdl:75``,
                    the same field in each wrapper), shared-key ``KEY``
                    ``reset = 32'h0`` and ``KEY_VALID`` ``reset = 1'b0``
@@ -102,13 +102,13 @@ Checks (each anchored on a POKE readback or the POKE handler count):
   CHK-BANK-RST-OTHERS after each engine ``SW_RESET_N`` park and release, the
                    banks of every other engine still read KEY_CTRL.key_valid 1:
                    the ``gated_rst_ni`` bit of an engine resets that engine's
-                   wrapper only (``reset_controller.adoc:131-132``)
+                   wrapper only (``reset_controller.adoc:133-134``)
   CHK-KM-PARK      POKE image (``km_rom_poke``, no boot shred): the eight
                    KEY_CTRL.key_valid bits read the same after a KM
                    ``SW_RESET_N`` park and release as before it. The KM warm
                    reset does not list the engine banks
                    (``hw/ip/key_manager/doc/architecture.adoc:155-173``,
-                   ``reset_controller.adoc:183-187``), and only a rising edge
+                   ``reset_controller.adoc:187-191``), and only a rising edge
                    of ``wipe_state_i`` or a CPU trap clears them
                    (``architecture.adoc:509-515``). Its control
                    ``CTRL-KM-PARK-LIVE`` requires the set writes accepted and
@@ -124,7 +124,7 @@ Checks (each anchored on a POKE readback or the POKE handler count):
                    (``hw/ip/key_manager/regs/gen/adoc/memory_map.adoc``, last
                    window ends at 0x0001_CFFF), it is outside the VROM window
                    (``architecture.adoc:681-685``), and an access no component
-                   owns is refused with DECERR (``doc/trm/src/memory_map.adoc:89-91``);
+                   owns is refused with DECERR (``doc/trm/src/memory_map.adoc:90-92``);
                    the KM CPU sees the error only in IRQ_STATUS
                    (``hw/ip/key_manager/doc/index.adoc:63``). Its control
                    ``CTRL-KM-UNMAP-REACH`` requires the KM AXI-adapter write
@@ -135,9 +135,9 @@ Checks (each anchored on a POKE readback or the POKE handler count):
                    engine's first KEY_CTRL returns read data 0x1501A7ED and
                    sets IRQ_STATUS.AXI_SLVERR and not AXI_DECERR: the engine
                    reset isolates its Key Manager key path
-                   (``hw/sys/sep/doc/reset_controller.adoc:154``), and a new
+                   (``hw/sys/sep/doc/reset_controller.adoc:156``), and a new
                    transaction on an isolated path completes with SLVERR and
-                   read data 0x1501A7ED (``reset_controller.adoc:140-142``).
+                   read data 0x1501A7ED (``reset_controller.adoc:142-144``).
                    Its control ``CTRL-KM-ISO-RD-HELD`` requires the key-path
                    isolate-complete bit (``crypto_isolated_probe_o``,
                    ``km_<engine>``) to read 1 before and after the load
@@ -338,7 +338,7 @@ _SRAM_EXEC_ENABLE = _KM_CSR.fields("SRAM_EXEC_MODE_REG")["ENABLE"]["bm"]
 _KEYCSR_SALT = 0x4B43_5352
 _KEYCSR_LANES = ((1, 1), (1, 2), (1, 3), (2, 2))
 # Key-bus legs. Read data of a new transaction on an isolated path
-# (hw/sys/sep/doc/reset_controller.adoc:140-142).
+# (hw/sys/sep/doc/reset_controller.adoc:142-144).
 _ISO_DATA = 0x1501_A7ED
 # Bits [31:29] and [27:17] set and bit 28 clear: past the last KM window
 # (0x0001_CFFF) and outside the VROM window (0x1000_0000-0x1000_FFFF).
@@ -1624,7 +1624,7 @@ class sep_km_key_bank_register_rand_test(sep_base_test):
                 and f is not None
                 and f.clean
                 and (f.slv, f.dec) == (exp_slv, exp_dec),
-                contract="trm/src/memory_map.adoc:89-91;key_manager/doc/index.adoc:63;"
+                contract="trm/src/memory_map.adoc:90-92;key_manager/doc/index.adoc:63;"
                 "key_manager/regs/gen/adoc/memory_map.adoc;key_manager/doc/architecture.adoc:681-685",
                 op=op,
                 addr=_h(addr),
@@ -1660,7 +1660,7 @@ class sep_km_key_bank_register_rand_test(sep_base_test):
         self._grade(
             "KM-ISO-RD",
             r.known and f is not None and f.clean and (f.slv, f.dec) == (1, 0) and r.value == exp,
-            contract="sep/doc/reset_controller.adoc:140-142,154;key_manager/doc/index.adoc:63",
+            contract="sep/doc/reset_controller.adoc:142-144,156;key_manager/doc/index.adoc:63",
             eng=eng,
             addr=_h(addr),
             rdata=_h(r.value),
@@ -1740,7 +1740,7 @@ class sep_km_key_bank_register_rand_test(sep_base_test):
             self._grade(
                 "BANK-RST",
                 own_cleared and (not abr or sk_cleared) and after["ok"],
-                contract="sep/doc/reset_controller.adoc:131-132,"
+                contract="sep/doc/reset_controller.adoc:133-134,"
                 "key_manager/regs/aes_wrapper_key.rdl:75,key_manager/regs/abr_wrapper_key.rdl:103,129",
                 eng=eng,
                 sw_reset_n_bit=SW_RESET_N_BIT[eng],
@@ -1753,12 +1753,12 @@ class sep_km_key_bank_register_rand_test(sep_base_test):
                 how=how,
             )
             # The gated_rst_ni bit of an engine resets that engine's wrapper only
-            # (hw/sys/sep/doc/reset_controller.adoc:131-132).
+            # (hw/sys/sep/doc/reset_controller.adoc:133-134).
             others = pl.ALL_BANKS & ~own
             self._grade(
                 "BANK-RST-OTHERS",
                 (after["vec"] & others) == others and after["ok"],
-                contract="sep/doc/reset_controller.adoc:131-132",
+                contract="sep/doc/reset_controller.adoc:133-134",
                 eng=eng,
                 before=_v(before["vec"]),
                 after=_v(after["vec"]),
@@ -1813,13 +1813,13 @@ class sep_km_key_bank_register_rand_test(sep_base_test):
         after = _decode_state(await self._run(_state_ops(words=False)))
         # POKE image: no boot shred runs. The KM warm reset does not list the engine
         # banks (hw/ip/key_manager/doc/architecture.adoc:155-173,
-        # hw/sys/sep/doc/reset_controller.adoc:183-187); only a rising edge of
+        # hw/sys/sep/doc/reset_controller.adoc:187-191); only a rising edge of
         # wipe_state_i or a CPU trap clears them (architecture.adoc:509-515).
         self._grade(
             "KM-PARK",
             after["vec"] == before and after["ok"],
             contract="key_manager/doc/architecture.adoc:155-173,509-515;"
-            "sep/doc/reset_controller.adoc:183-187",
+            "sep/doc/reset_controller.adoc:187-191",
             image="km_rom_poke",
             before=_v(before),
             after=_v(after["vec"]),

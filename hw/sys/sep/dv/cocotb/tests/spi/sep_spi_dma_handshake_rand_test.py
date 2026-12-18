@@ -367,7 +367,7 @@ clear-unaligned runs):
   CHK-DMA-CLR-BUSERR clear-error run: the interrupt-clear run with
                   INTR_SRC_ADDR_0 at the base of the AXI extension aperture,
                   which leaves SEP on the extension port
-                  (``hw/sys/sep/doc/fabric.adoc:168-171``) that the bench ties
+                  (``hw/sys/sep/doc/fabric.adoc:171-174``) that the bench ties
                   to DECERR (``hw/sys/sep/doc/port_table.adoc:126``). The clear
                   write shows an AW at that address on the DMA master tap with
                   a DECERR B response; STATUS.ERROR reads 1 and
@@ -1613,7 +1613,7 @@ class sep_spi_dma_handshake_rand_test(sep_base_test):
         if rb != (0x1, 0x1, CLR_ERR_ADDR) or trig_high < 1:
             self._ctrl_missing("CHK-DMA-CLR-BUSERR", ctrl)
         line = (
-            f"contract=fabric.adoc:168-171,port_table.adoc:126,secure_dma.rdl:ERROR_CODE "
+            f"contract=fabric.adoc:171-174,port_table.adoc:126,secure_dma.rdl:ERROR_CODE "
             f"clear_addr=0x{CLR_ERR_ADDR:08x} clear_aw={len(idx)} "
             f"clear_b_resp={','.join(str(r) for r in resp) or '-'} "
             f"expect_resp={AXI_RESP_DECERR} error={st.error} "

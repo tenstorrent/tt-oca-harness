@@ -106,9 +106,9 @@ class sep_firmware_primary_invalid_public_key_selection_test(sep_primary_fail_ba
             f"manifest when the device carries no security flags, and that is what "
             f"keeps this verdict attributable to the check under test"
         )
-        revoke = image.field_int("CHIPLET_PUBK_REVOKE")
+        revoke = image.field_int("PUBK_REVOKE")
         assert revoke == 0, (
-            f"CHIPLET_PUBK_REVOKE is 0x{revoke:x}, expected 0: the backup selects "
+            f"PUBK_REVOKE is 0x{revoke:x}, expected 0: the backup selects "
             f"ROM slot 0 and must be able to use it, or nothing would boot"
         )
 

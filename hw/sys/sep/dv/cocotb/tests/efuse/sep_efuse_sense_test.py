@@ -32,7 +32,7 @@ sensing has completed, and requires ``lc_state_o`` on that clock to equal the se
 
 ``CHK-SHADOW-PRESENSE-WITHHELD`` grades the shadow map gate that the description of
 ``hw/sys/sep/doc/assets/sep-token-processing.svg`` (the figure of
-``hw/sys/sep/doc/token_processing.adoc:165``) states: the gate passes the shadow registers
+``hw/sys/sep/doc/token_processing.adoc:166``) states: the gate passes the shadow registers
 downstream once fuse sensing is done or ``security_disable_o`` is high, and otherwise drives
 zero. For the three public identity fields ``SEP_CHIPLET_ID``, ``SEP_SIP_ID`` and
 ``SEP_SYS_ID``, the Key Manager OTP input (taps ``km_otp_sep_*_id_o``, ``{~value, value}``)

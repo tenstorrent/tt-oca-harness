@@ -37,14 +37,29 @@ EL2 debug module exists only in the full ``sep_cpu``:
   done, the ``SYS_DIS.sep_debug`` shadow read by the bench LSU master equals the
   plusarg, and SIP_DBG, CHIPLET_DBG and ``SIP_DIS`` read 0. CTRL-DBG-SEPDBG-SBA:
   both accesses completed and ``sbcs.sbbusy`` reads 0. CHK-DBG-SEPDBG-SBA: in
-  both images the write and the read end with ``sberror`` 0, SRAM word 0 reads
-  the written value by its probe and the read returns it, because the DMI core
-  aperture takes no lifecycle check of its own (``hw/sys/sep/doc/cpu.adoc``,
-  Debug; ``hw/sys/sep/doc/port_table.adoc``, ``dmi_core_enable_i``). The line
-  also logs ``dbg_disable_stap_sep_o`` and the raw ``FEAT_CTRL``. The SBA matrix
-  and the later legs do not run.
+  ``_sepdbg_open`` the write and the read end with ``sberror`` 0, SRAM word 0
+  reads the written value by its probe and the read returns it, because with
+  SEP core debug permitted the debug module takes DMI requests
+  (``hw/sys/sep/doc/cpu.adoc``, Debug; ``hw/sys/sep/doc/port_table.adoc``,
+  ``dmi_core_enable_i``). The line also logs ``dbg_disable_stap_sep_o`` and the
+  raw ``FEAT_CTRL``. The SBA matrix and the later legs do not run. In
+  ``_sepdbg_closed`` SEP core debug is disabled, so the TAP is held in reset:
+  after the TRST pulse the leaf grades CHK-TAP-HELD in place of CHK-DTMCS and
+  runs neither steps 2 to 4 nor the two accesses.
 
 Checks:
+  CHK-TAP-HELD  : (``_sepdbg_closed`` only) over five TMS-high TCK cycles, an IR
+                  scan of the ``dtmcs`` instruction and a 32-bit DR scan,
+                  ``jtag_tdoEn_o`` reads 0 and ``dbg_disable_stap_sep_o`` reads
+                  1 on every ``clk_i`` sample, with at least that many
+                  ``jtag_tck_i`` rises: the TAP with the DMI transport is held
+                  in reset while SEP core debug is disabled (cpu.adoc Reset
+                  Vector; dtp-programming.adoc, SEP Reset Vector Redirect), so
+                  no scan reaches Shift-IR or Shift-DR, the only states in
+                  which TDO is enabled (IEEE 1149.1, listed at
+                  doc/trm/src/referenced-documents.adoc:75;
+                  port_table.adoc:33). Control: the
+                  ``_sepdbg_open`` entry, with debug open, passes CHK-DTMCS.
   CHK-DTMCS     : the first ``dtmcs`` read after the TAP reset is 0x0000_0071:
                   version 1, abits 7, dmistat 0, idle 0 (EL2 Programmer's
                   Reference Manual, linked from ``hw/sys/sep/doc/cpu.adoc``,
@@ -117,9 +132,10 @@ Checks:
                   On PR-DBG-SB the AW and AR address equal the issued address,
                   AxSIZE is 0 or 1, AxLEN 0, the W strobes are the bytes of the
                   access, ID bits [2:1] are 0; ``sberror`` reads 0 after both
-                  (RISC-V Debug Specification 0.13, ``sbcs.sbaccess`` and
-                  ``sbdata0``: the bits above the access width are unspecified;
-                  AMBA AXI IHI 0022, narrow transfers and write strobes).
+                  (VeeR EL2 PRM ``debugging.md`` at the Bender pin bff44253,
+                  ``sbcs`` and ``sbdata0`` tables: ``sbaccess`` 0 is 8 bits and
+                  1 is 16 bits, and the bits above the access width are not
+                  stated; AMBA AXI IHI 0022, narrow transfers and write strobes).
   CHK-DBG-SB-SIZE: (entry S) ``sbcs`` reads ``sbaccess128`` 0 and
                   ``sbaccess64``/``32``/``16``/``8`` 1 (EL2 PRM ``sbcs``
                   table, upstream ``tt-Cores-VeeR-EL2`` ``docs/source/debugging.md``
@@ -127,9 +143,10 @@ Checks:
                   not vendored). A read (``sbreadonaddr``)
                   and a write of a drawn word at SRAM word 0 with ``sbaccess`` =
                   4 (128 bits) each end with ``sberror`` 4, show no beat on
-                  PR-DBG-SB and leave SRAM word 0 unchanged (RISC-V Debug
-                  Specification 0.13, ``sbcs.sbaccess``: an unsupported size
-                  is not performed and sets ``sberror`` to 4). Control:
+                  PR-DBG-SB and leave SRAM word 0 unchanged (VeeR EL2 PRM
+                  ``debugging.md`` at bff44253, ``sbcs`` table: an access of a
+                  size that is not supported is not performed and sets
+                  ``sberror`` to 4). Control:
                   CTRL-DBG-SB-SIZE-CLEAR, an ``sbcs`` write of ``sbaccess`` 3
                   with W1C reads ``sberror`` 0.
   CHK-DBG-TRIG  : (entry C, trigger leg) an ``mcontrol`` execute trigger on the
@@ -204,8 +221,8 @@ Checks:
                   pair shows a rewritten address.
   CHK-ALIAS-OUTSIDE: (entry S) the OLD and BELOW addresses lie in 0xD000_0000
                   to 0xFFFF_FFFF outside the window at B, so they reach no
-                  target (``hw/sys/sep/doc/cpu.adoc:68-74``; the window runs
-                  from B to 0xFFFF_FFFF, ``:59-66`` and the
+                  target (``hw/sys/sep/doc/cpu.adoc:70-76``; the window runs
+                  from B to 0xFFFF_FFFF, ``:59-68`` and the
                   ``SEP_LOCAL_BASE_ADDR`` description,
                   ``hw/sys/sep/regs/blocks/sep_cpu_ctrl/sep_cpu_ctrl.rdl``):
                   ``sberror`` is not 0 after the write and after the read,
@@ -241,10 +258,10 @@ Checks:
                   bench responder set to OKAY and once to SLVERR. Each access
                   leaves once on PR-EXT at the issued address (AR with ARLEN 0
                   and ARSIZE 3, or AW and one W beat with the written data and
-                  all strobes) (``hw/sys/sep/doc/fabric.adoc:168-171``), and the
+                  all strobes) (``hw/sys/sep/doc/fabric.adoc:171-174``), and the
                   PR-DBG-SB R or B beat carries the code the port returned, and
                   the R beat its word (``hw/sys/sep/regs/include/sep_memory_map.rdl:50``
-                  ADOPTER, ``doc/trm/src/memory_map.adoc:187``: the
+                  ADOPTER, ``doc/trm/src/memory_map.adoc:188``: the
                   adopter's implementation answers). ``sberror`` is 0 for OKAY
                   and not 0 for SLVERR; an OKAY read returns the word in
                   ``sbdata``. The reply on PR-EXT-RSP is the bench value (CTL).
@@ -257,7 +274,7 @@ Checks:
                   debug-master accesses end with ``sberror`` 0. The
                   register is one 32-bit RW field
                   (``hw/ip/efuse/dv/models/regs/efuse_shim_ctrl.rdl``;
-                  ``hw/sys/sep/doc/memory_map.adoc:160-166``); the debug master
+                  ``hw/sys/sep/doc/memory_map.adoc:164-170``); the debug master
                   reaches ``efuse_shim``
                   (``hw/sys/sep/doc/assets/sep_axi_connectivity.svg:159-164``).
                   After the instance the bench LSU master writes the RDL reset
@@ -267,7 +284,7 @@ Checks:
                   write of two drawn words to one drawn word of the extension
                   window each leave once on PR-EXT at the issued address with
                   one W beat of the written data and all strobes
-                  (``hw/sys/sep/doc/fabric.adoc:168-171``); ``sberror`` is 0
+                  (``hw/sys/sep/doc/fabric.adoc:171-174``); ``sberror`` is 0
                   and the LSU write answers OKAY, the responder code
                   (``hw/sys/sep/regs/include/sep_memory_map.rdl:50``, ADOPTER). The AWID
                   of each on PR-EXT is logged on OBS-DBGID-EXT: no
@@ -277,7 +294,7 @@ Checks:
                   read and then a bench LSU 64-bit read of one drawn word of the
                   extension window each leave once on PR-EXT as one AR at the
                   issued address and no AW
-                  (``hw/sys/sep/doc/fabric.adoc:168-171``), and each returns its
+                  (``hw/sys/sep/doc/fabric.adoc:171-174``), and each returns its
                   reply word: in ``sbdata`` with ``sberror`` 0, and in the LSU R
                   beat with RRESP OKAY, the responder code
                   (``hw/sys/sep/regs/include/sep_memory_map.rdl:50``, ADOPTER).
@@ -298,7 +315,7 @@ Checks:
                   one AR at the register for the debug-master read and
                   PR-LSU-XBAR one AR at the register for the LSU read after it.
   CHK-DBGID-POOL-WR: (entry S, initiator-mix leg) with one inbound filter
-                  entry admitting the 8 bytes of the entropy-pool ``STATUS``
+                  entry programmed to admit the 8 bytes of the entropy-pool ``STATUS``
                   (read and write allowed, ``allow_ns`` 0, AxPROT 0), 64-bit
                   writes of drawn words to ``STATUS`` by the debug master, the
                   bench LSU master, the SMN-inbound master and the bench LSU
@@ -306,11 +323,15 @@ Checks:
                   SLVERR and the debug-master write ends with ``sberror`` not 0
                   (``hw/sys/sep/doc/entropy_pool.adoc:38-39``; ``sberror`` as
                   for CHK-DBG-POOL-WR), the SMN-inbound write shows one AW at
-                  ``STATUS`` on PR-XEXT (it passed the filter into the local
-                  crossbar, ``hw/sys/sep/doc/fabric.adoc:66-77``;
+                  ``STATUS`` on PR-XEXT (it reached the local crossbar,
+                  ``hw/sys/sep/doc/fabric.adoc:66-77``;
                   ``sep_axi_connectivity.svg:146-151``), and the bench LSU
                   reads of ``STATUS`` before and after the writes agree on the
                   fields. Each word differs from the first read on the fields.
+                  Entry S preloads the TEST_DEV shadow, in which
+                  ``feat_ctrl.sep_debug`` is 1, so the inbound filter is
+                  skipped (``hw/sys/sep/rtl/sep.sv:1087``) and no term grades
+                  the filter entry.
   CHK-DBGID-POOL-RD: (entry S, initiator-mix leg) an SMN-inbound 64-bit read of
                   ``STATUS`` shows one AR at ``STATUS`` on PR-XEXT and returns
                   the ``STATUS`` fields of the bench LSU reads before and after
@@ -328,14 +349,20 @@ Checks:
                   ``sep_axi_connectivity.svg:128-129``). CTRL-DBG-ABR-PRE: the
                   bench LSU master reads the reset value 0 before the write, so
                   the write changes the register.
-  CHK-DBG-ABR-RD: (entry S, ABR leg) a debug-master 32-bit read of the register
-                  shows one AR at the register and one R beat OKAY on
-                  PR-DBG-SB, ``sberror`` reads 0, and the R-beat lane and
-                  ``sbdata`` both carry the drawn word on the field mask. Before
-                  the read, a debug-master write to SRAM word 0 leaves
-                  ``sbdata0`` at a sentinel that differs from the drawn word on
-                  the field mask, so read data that never reaches ``sbdata``
-                  fails the check. CTRL-DBG-ABR-REACH: PR-DBG-SB shows exactly that AW and that
+  CHK-DBG-ABR-RD: (entry S, ABR leg) the bench LSU master writes a second
+                  drawn word that differs from the first and from the reset
+                  value on the field mask, and ``sbdata0`` read over the DMI
+                  (no read trigger set) still holds the whole first word and
+                  differs from the second on the field mask. A debug-master
+                  write to SRAM word 0 then leaves ``sbdata0`` at a sentinel
+                  that differs from the second word on every bit of the field
+                  mask, with ``sberror`` 0. A
+                  debug-master 32-bit read of the register then shows one AR at
+                  the register and one R beat OKAY on PR-DBG-SB, ``sberror``
+                  reads 0, and the R-beat lane and ``sbdata`` both carry the
+                  second word on the field mask, so a read that leaves
+                  ``sbdata`` unchanged fails.
+                  CTRL-DBG-ABR-REACH: PR-DBG-SB shows exactly that AW and that
                   AR, and PR-LSU-XBAR shows no AR or AW in the ABR aperture over
                   the two debug-master windows, so the debug master issued both
                   accesses. The leg writes the reset value back after the
@@ -363,8 +390,8 @@ Checks:
                   ``{O[55:19], a[18:0]}`` with AxUSER 0 in all 12 bits (``OTHERS``)
                   and NS 1 (AP) or the inverse of bit 55 of the remapped address
                   (STEE), and the W beat carries the written word
-                  (``hw/sys/sep/doc/fabric.adoc:185-188``, ``:323-324``,
-                  ``:329``). The reply on PR-OUT-RSP is the bench outbound
+                  (``hw/sys/sep/doc/fabric.adoc:188-191``, ``:327-328``,
+                  ``:333``). The reply on PR-OUT-RSP is the bench outbound
                   responder's (CTRL-DBG-REMAP-RSP: one B beat, or one R beat with
                   ``last`` 1, that answers OKAY).
   CHK-DBG-REMAP-SBERROR: (entry S) for each remap access whose CTRL-DBG-REMAP-RSP
@@ -376,7 +403,7 @@ Checks:
                   the next 8-byte granule of each region (local address bit 3
                   inverted) matches no enabled outbound filter entry (every
                   entry resets disabled, ``hw/ip/axi_filter/regs/filter_ctrl.rdl``),
-                  so the filter blocks it (``hw/sys/sep/doc/fabric.adoc:248-253``):
+                  so the filter blocks it (``hw/sys/sep/doc/fabric.adoc:252-257``):
                   no AR or AW leaves on PR-OUT, no reply on PR-OUT-RSP, one R beat
                   on PR-DBG-SB answers DECERR
                   (``hw/ip/axi_filter/doc/index.adoc:148-153``) and ``sberror``
@@ -385,9 +412,9 @@ Checks:
                   4-byte read and write of HMAC ``MSG_LENGTH_LOWER`` each show
                   one R or B beat on PR-DBG-SB that answers SLVERR, the R beat
                   carries 0x1501A7ED in the 32-bit lane of the access, and
-                  ``sberror`` is not 0 (``hw/sys/sep/doc/reset_controller.adoc:140-142``:
+                  ``sberror`` is not 0 (``hw/sys/sep/doc/reset_controller.adoc:142-144``:
                   new transactions on an isolated path complete with SLVERR and
-                  that read data; the HMAC host path is isolated, ``:154``;
+                  that read data; the HMAC host path is isolated, ``:156``;
                   the debug master reaches ``sep_crypto``,
                   ``hw/sys/sep/doc/assets/sep_axi_connectivity.svg:129``).
   CHK-DBG-SBA-REG: (entry S) 64-bit debug-master read and write of
@@ -406,7 +433,7 @@ Checks:
                   ``onwrite = woset``,
                   ``hw/sys/sep/regs/blocks/sep_lifecycle_ctrl/sep_lifecycle_ctrl.rdl:22-45``).
                   The debug master reaches the system CSRs and ``sep_crypto``
-                  (``hw/sys/sep/doc/fabric.adoc:290``;
+                  (``hw/sys/sep/doc/fabric.adoc:294``;
                   ``sep_axi_connectivity.svg:129``, ``:136``).
   CHK-DBG-SBA-CRYPTO: (entry S) the debug master reaches every crypto-port
                   target (``sep_axi_connectivity.svg:129``). For the read-write
@@ -423,30 +450,30 @@ Checks:
                   PR-DBG-SB. A debug-master write of 0 to AES ``ALERT_TEST`` shows
                   one B beat on PR-DBG-SB that answers OKAY and ``sberror`` 0. A
                   read and a write of the TRNG window base, which answers DECERR
-                  with no TRNG fitted (``hw/sys/sep/doc/memory_map.adoc:89-91``;
+                  with no TRNG fitted (``hw/sys/sep/doc/memory_map.adoc:91-93``;
                   read word 0xBADCAB1E, TRNG note of ``sep_memory_map.rdl``) each
                   show one R or B beat with that code, the read that word in the
                   32-bit lane of the access, and ``sberror`` not 0. A read and a
                   write of a drawn word of the Reserved row after the OTBN window
                   each show one AR or AW at that word and one R or B beat on
                   PR-DBG-SB; the memory-map cell is stated at the SEP inbound AXI
-                  port (``hw/sys/sep/doc/memory_map.adoc:69-72``),
+                  port (``hw/sys/sep/doc/memory_map.adoc:71-74``),
                   so OBS-DBG-SBA-CRYPTO-HOLE logs the code, the read lane and
                   ``sberror`` of the debug master.
   CHK-DBG-AXPROT: (entry S) every AR and AW of each debug-master instance on
                   PR-DBG-SB carries AxPROT 0b001
                   (``hw/sys/sep/doc/cpu.adoc``, table ``sep-cpu-axprot-table``).
                   An instance whose debug master only writes carries no AR.
-  CHK-DBG-SEPDBG-SBA: (entry S_SEPDBG, both images) the debug-master write of
-                  ``wval`` to SRAM word 0 ends with ``sberror`` 0 and the probe
-                  reads ``wval``; the sentinel write ends with ``sberror`` 0 and
-                  the probe reads the sentinel; after the bench LSU master
+  CHK-DBG-SEPDBG-SBA: (entry S_SEPDBG, ``_sepdbg_open``) the debug-master write
+                  of ``wval`` to SRAM word 0 ends with ``sberror`` 0 and the
+                  probe reads ``wval``; the sentinel write ends with ``sberror``
+                  0 and the probe reads the sentinel; after the bench LSU master
                   writes ``wval`` back, the debug-master read ends with
                   ``sberror`` 0 and returns ``wval``, and the probe still reads
-                  it. The DMI core aperture takes no lifecycle check of its own
-                  (``hw/sys/sep/doc/cpu.adoc:288-291``,
-                  ``hw/sys/sep/doc/port_table.adoc:48``), so ``SYS_DIS.sep_debug``
-                  changes nothing.
+                  it. With SEP core debug permitted the debug module takes DMI
+                  requests (``hw/sys/sep/doc/cpu.adoc:295-299``,
+                  ``hw/sys/sep/doc/port_table.adoc:48``). ``_sepdbg_closed``
+                  grades CHK-TAP-HELD in its place.
 
 The expected values are the drawn write values, the addresses of the generated
 register map and the rules of the specification; no expected value is read
@@ -466,8 +493,8 @@ targets, the size order of each SRAM target, every write value (redrawn while
 it equals the value before the write), the LSU value ``new`` of each access
 (redrawn while it equals the write value in the graded bits), the set-up value
 of SRAM word 0, the moved base B (16 MiB aligned, 0xD100_0000 to 0xFF00_0000:
-every legal base other than the reset value, ``hw/sys/sep/doc/cpu.adoc:59-66``;
-the specification states no alignment, and 16 MiB keeps the moved alias of SRAM
+every legal base other than the reset value, ``hw/sys/sep/doc/cpu.adoc:59-68``;
+4 KiB is required, and 16 MiB keeps the moved alias of SRAM
 word 0 inside the window, which ends at 0xFFFF_FFFF and shortens as B rises,
 while the reset alias and B - 8 stay below it), the size order of the
 moved-alias leg and, per outside access, its 32-bit write value (redrawn while
@@ -500,8 +527,10 @@ regression.
 
 VCS only (``tools = ["vcs"]``), ``+skip_fuse_sense`` except the two SEP_DBG
 access entries, which sense their preload image and compare the sensed
-shadow to it (CHK-SENSE-BACKDOOR). The leaf fails on a build without the full
-``sep_cpu``.
+shadow to it (CHK-SENSE-BACKDOOR). Entries C and S also preload the shadow
+with the TEST_DEV image (``+sep_shadow_reg_preload``): the core debug TAP is
+held in reset while SEP core debug is disabled, as it is at the skip-sense
+reset decode. The leaf fails on a build without the full ``sep_cpu``.
 """
 
 from __future__ import annotations
@@ -546,7 +575,9 @@ from env.sep_jtag_dmi import (
     DMCONTROL_DMACTIVE,
     DMCONTROL_HALTREQ,
     DMCONTROL_RESUMEREQ,
+    DTMCS_BITS,
     IR_DMI,
+    IR_DTMCS,
     IR_WIDTH,
     PIN_MAP,
     SBCS_SBACCESS_LSB,
@@ -609,8 +640,8 @@ WDOG_EN = _WDT.field_mask("WDOG_CTRL", "enable")
 WDOG_PAUSE = _WDT.field_mask("WDOG_CTRL", "pause_in_sleep")
 # Bark and bite thresholds of the debug-halt leg: no count of the leaf reaches them.
 WDOG_FAR = 0xFFFF_FFFF
-COUNT_MASK = 0xFFFF_FFFF
-# dmstatus fields (RISC-V Debug Specification 0.13, Debug Module, dmstatus).
+COUNT_MASK = _WDT.field_mask("WDOG_COUNT", "count")
+# dmstatus fields (VeeR EL2 PRM debugging.md at the Bender pin bff44253, dmstatus table).
 DMSTATUS_ALLHALTED = 1 << 9
 DMSTATUS_ALLRESUMEACK = 1 << 17
 _HMAC = RegBlock("HMAC")
@@ -623,7 +654,7 @@ ROM_BASE = sym("SEP_BOOT_ROM_MEM_BASE_ADDR")
 SRAM_WORD = sym("SEP_SRAM_MEM_BASE_ADDR")  # SRAM word 0: sram_word0_probe_o
 # hw/sys/sep/doc/memory_map.adoc: 0xD000_0000 aliases 0x1000_0000; the alias of a
 # direct address is the window base plus its offset from 0x1000_0000.
-ALIAS_TARGET = 0x1000_0000
+ALIAS_TARGET = sym("SEP_TOP_REG_MAP_BASE_ADDR")
 LOCAL_BASE_ADDR = _CPU_CTRL.addr("SEP_LOCAL_BASE_ADDR")
 LOCAL_BASE_RESET = _CPU_CTRL.reset("SEP_LOCAL_BASE_ADDR")
 OLD_ALIAS = LOCAL_BASE_RESET + (SRAM_WORD - ALIAS_TARGET)
@@ -631,7 +662,7 @@ if SRAM_WORD % 8:
     raise RuntimeError("SRAM word 0 is not 8-byte aligned")
 
 # Moved window base B (16 MiB aligned in [MOVED_LO, MOVED_HI]). The window runs
-# from B to WINDOW_END and does not wrap (hw/sys/sep/doc/cpu.adoc:59-66).
+# from B to WINDOW_END and does not wrap (hw/sys/sep/doc/cpu.adoc:59-68).
 WINDOW_END = 0xFFFF_FFFF
 MOVED_ALIGN = 0x0100_0000
 MOVED_LO = LOCAL_BASE_RESET + MOVED_ALIGN
@@ -687,12 +718,12 @@ APPENDED_TARGETS = (
 POOL_STATUS = sym("ENTROPY_POOL_STATUS_REG_ADDR")
 POOL_STATUS_MASK = _POOL.mask("STATUS")
 
-# Extension window above the eFuse shim (hw/sys/sep/doc/fabric.adoc:168-171).
+# Extension window above the eFuse shim (hw/sys/sep/doc/fabric.adoc:171-174).
 EXT_BASE = sym("SEP_EXTERNAL_REG_MAP_BASE_ADDR")
 EXT_FIRST = (EXT_BASE + sym("SEP_EXTERNAL_EFUSE_SHIM_CTRL_REG_MAP_SIZE") + 7) & ~7
 EXT_LAST = EXT_BASE + sym("SEP_EXTERNAL_REG_MAP_SIZE") - 8
 # The eFuse SHIM register at the base of the external window: one 32-bit RW field
-# (hw/ip/efuse/dv/models/regs/efuse_shim_ctrl.rdl; hw/sys/sep/doc/memory_map.adoc:160-166).
+# (hw/ip/efuse/dv/models/regs/efuse_shim_ctrl.rdl; hw/sys/sep/doc/memory_map.adoc:164-170).
 SHIM_WORD = sym("SEP_EXTERNAL_EFUSE_SHIM_CTRL_REG_MAP_BASE_ADDR")
 SHIM_RESET = sym("EFUSE_SHIM_CTRL_EFUSE_BANK_INIT_TIME_REG_DEFAULT") & 0xFFFF_FFFF
 WORD32 = 0xFFFF_FFFF
@@ -737,7 +768,7 @@ HOLE_LAST = 0x108F_FFF8
 DMA_PAST = sym("SECURE_DMA_REG_MAP_BASE_ADDR") + sym("SECURE_DMA_REG_MAP_SIZE")
 HMAC_RST_FIELD = SEP_RESET_CTRL.field_mask("SW_RESET_N", "hmac_sw_rst_n")
 # A new transaction on an isolated path completes SLVERR with this read data in
-# each 32-bit word (hw/sys/sep/doc/reset_controller.adoc:140-142).
+# each 32-bit word (hw/sys/sep/doc/reset_controller.adoc:142-144).
 ISO_DATA = 0x1501_A7ED
 # Every DEMOTE_2 field is sw=rw with onwrite=woset
 # (hw/sys/sep/regs/blocks/sep_lifecycle_ctrl/sep_lifecycle_ctrl.rdl:22-45), so a
@@ -771,12 +802,12 @@ AES_ALERT_TEST = sym("AES_ALERT_TEST_REG_ADDR")
 # The Reserved row between the OTBN window and AES.
 CRYPTO_HOLE = sym("OTBN_REG_MAP_BASE_ADDR") + sym("OTBN_REG_MAP_SIZE")
 CRYPTO_HOLE_WORDS = (sym("AES_REG_MAP_BASE_ADDR") - CRYPTO_HOLE) // 4
-# With no TRNG fitted the TRNG window answers DECERR (hw/sys/sep/doc/memory_map.adoc:89-91)
+# With no TRNG fitted the TRNG window answers DECERR (hw/sys/sep/doc/memory_map.adoc:91-93)
 # and the read word 0xBADCAB1E (TRNG note of sep_memory_map.rdl).
 TRNG_BASE = sym("TRNG_REG_MAP_BASE_ADDR")
 TRNG_RDATA = 0xBADC_AB1E
 
-# AP and STEE output remap (hw/sys/sep/doc/fabric.adoc:185-188, :323-324).
+# AP and STEE output remap (hw/sys/sep/doc/fabric.adoc:188-191, :323-324).
 REMAP_OFFSET_FIELD = SEP_REMAP_WRAP_AP_OUTPUT_REMAP_OUTPUT_REMAP_0.field_mask(
     "REGION_REGION_ATTRS", "offset"
 )
@@ -784,7 +815,7 @@ REMAP_VALID_FIELD = SEP_REMAP_WRAP_AP_OUTPUT_REMAP_OUTPUT_REMAP_0.field_mask(
     "REGION_REGION_ATTRS", "valid"
 )
 REGION_MASK = (1 << IDX_START) - 1
-ADDR_BITS = 56  # the outbound address width (hw/sys/sep/doc/fabric.adoc:179-180)
+ADDR_BITS = 56  # the outbound address width (hw/sys/sep/doc/fabric.adoc:182-183)
 # (path, region window base, remap CSR base, outbound filter pair)
 REMAP_PATHS = (
     ("ap", AP_REGION_BASE, AP_BASE, (0, 1)),
@@ -811,8 +842,8 @@ def _lsu_shape(addr: int, size: int, write: bool = False) -> dict:
 
 # Narrow and unsupported-size system-bus legs (entry S). Byte offsets in SRAM
 # word 0 are odd, halfword offsets are 2 or 6, so the two accesses set both
-# low address bits (RISC-V Debug Specification 0.13, sbcs.sbaccess: 0 is 8-bit,
-# 1 is 16-bit; sbaddress aligned to the size).
+# low address bits (VeeR EL2 PRM debugging.md at the Bender pin bff44253, sbcs
+# table: sbaccess 0 is 8-bit, 1 is 16-bit; sbaddress aligned to the size).
 SB_BYTE_OFFS = (1, 3, 5, 7)
 SB_HALF_OFFS = (2, 6)
 _SB_DRAW_SALT = 0x5342_4E41
@@ -825,8 +856,8 @@ SBCS_SBACCESS_MASK = 0x7 << SBCS_SBACCESS_LSB
 # four = 1.
 SBCS_SBACCESS128 = 1 << 4
 SBCS_SBACCESS_LE64 = 0xF
-# sbcs.sberror 4: an access of unsupported size was requested (RISC-V Debug
-# Specification 0.13, sbcs).
+# sbcs.sberror 4: an access of unsupported size was requested (VeeR EL2 PRM
+# debugging.md at the Bender pin bff44253, sbcs table).
 SBERROR_SIZE = 4
 
 # Trigger leg (entry C). CSR numbers and mcontrol fields: VeeR EL2 PRM
@@ -954,6 +985,7 @@ class sep_debug_master_target_matrix_test(sep_base_test):
         # entry C the core owns the LSU.
         self.entry_c = "cpu_boot" in cocotb.plusargs
         self.gate_obs = "sep_dbg_gate_obs" in cocotb.plusargs
+        self.tap_held = False
         self.build_env = not self.entry_c
         super().build_phase()
 
@@ -1285,6 +1317,9 @@ class sep_debug_master_target_matrix_test(sep_base_test):
         if self.tck_phase_ps:
             await Timer(self.tck_phase_ps, units="ps")
         await self.dmi.trst_pulse(tck_cycles=TRST_TCK)
+        if self.tap_held:
+            await self._tap_held()
+            return
         await tap.goto_state("RUN_TEST_IDLE")
         await tap.shift_ir(IR_DMI, IR_WIDTH, back_to_rti=True)
         dtmcs = await self.dmi.read_dtmcs()
@@ -1713,9 +1748,9 @@ class sep_debug_master_target_matrix_test(sep_base_test):
     async def _sb_size_leg(self) -> None:
         """CHK-DBG-SB-SIZE: a read and a write with ``sbaccess`` = 4 (128 bits) do not run.
 
-        RISC-V Debug Specification 0.13, ``sbcs.sbaccess``: an unsupported size
-        when the DM starts a bus access means the access is not performed and
-        ``sberror`` is set to 4. 128 bits is unsupported: ``sbcs.sbaccess128``
+        VeeR EL2 PRM ``debugging.md`` at bff44253, ``sbcs`` table: an
+        unsupported size when the DM starts a bus access means the access is
+        not performed and ``sberror`` is set to 4. 128 bits is unsupported: ``sbcs.sbaccess128``
         = 0 (EL2 PRM ``sbcs`` table, cited at ``SBCS_SBACCESS128``). Graded: the
         capability bits, ``sberror`` 4 after each attempt, no beat on PR-DBG-SB
         and SRAM word 0 unchanged (the write word differs from it).
@@ -2383,8 +2418,13 @@ class sep_debug_master_target_matrix_test(sep_base_test):
         wvals = [self._pool_word(prng, before) for _ in range(4)]
         self.logger.info("INFO-DRAW mix_pool_writes=%s", ",".join(f"0x{v:016x}" for v in wvals))
         await self._inst_open(reads=False)
+        sb_m = self.sb_tap.mark()
         werr = await self.dmi.sba_write(POOL_STATUS, wvals[0], size=8)
         await ClockCycles(clk, SETTLE)
+        sb_aw = self._beats(self.sb_tap, sb_m, "aw")
+        sb_w = self._beats(self.sb_tap, sb_m, "w")
+        sb_b = self._beats(self.sb_tap, sb_m, "b")
+        sb_bresp = sb_b[0].resp if len(sb_b) == 1 else None
         r_lsu1, _ = await self._acc(SepAxiOp.WRITE, POOL_STATUS, wvals[1])
         m = xext.mark()
         r_si, _ = await self._acc(SepAxiOp.WRITE, POOL_STATUS, wvals[2], si=True)
@@ -2396,11 +2436,19 @@ class sep_debug_master_target_matrix_test(sep_base_test):
         self._grade(
             "CHK-DBGID-POOL-WR",
             werr != 0
+            and len(sb_aw) == 1
+            and sb_aw[0].addr == POOL_STATUS
+            and len(sb_w) == 1
+            and sb_w[0].data == wvals[0]
+            and sb_bresp == RESP_SLVERR
             and (r_lsu1, r_si, r_lsu2) == (RESP_SLVERR,) * 3
             and len(x_aw) == 1
             and x_aw[0].addr == POOL_STATUS
             and stable.ok,
             f"addr=0x{POOL_STATUS:08x} order=dbg,lsu,si,lsu sberror={werr} "
+            f"dbg_aw={len(sb_aw)} dbg_aw_addr={_h(sb_aw[0].addr if sb_aw else None, 8)} "
+            f"dbg_w={len(sb_w)} dbg_wdata={_h(sb_w[0].data if sb_w else None)} "
+            f"dbg_bresp={_h(sb_bresp, 1)} "
             f"bresp_lsu={r_lsu1} bresp_si={r_si} bresp_lsu2={r_lsu2} "
             f"expect_bresp={RESP_SLVERR} xext_aw={len(x_aw)} "
             f"xext_addr={_h(x_aw[0].addr if x_aw else None, 8)} lsu_before={_h(before)} "
@@ -2438,7 +2486,7 @@ class sep_debug_master_target_matrix_test(sep_base_test):
         """CHK-DBG-ABR-WR, CHK-DBG-ABR-RD and CTRL-DBG-ABR-REACH on ABR ``global_intr_en_r``.
 
         A debug-master write and read of the register, each in its own tap window;
-        the bench LSU reads before, between and after the windows. The register
+        the bench LSU accesses lie before, between and after the windows. The register
         returns to its reset value whatever the outcome.
         """
         clk = cocotb.top.clk_i
@@ -2447,7 +2495,11 @@ class sep_debug_master_target_matrix_test(sep_base_test):
         while not wval & ABR_GIE_MASK:
             wval = rng.getrandbits(32)
         want = wval & ABR_GIE_MASK
-        self.logger.info("INFO-DRAW abr_global_intr_en=0x%08x", wval)
+        rval = rng.getrandbits(32)
+        while not (rval ^ wval) & ABR_GIE_MASK or not (rval ^ ABR_GIE_RESET) & ABR_GIE_MASK:
+            rval = rng.getrandbits(32)
+        rwant = rval & ABR_GIE_MASK
+        self.logger.info("INFO-DRAW abr_global_intr_en=0x%08x read_word=0x%08x", wval, rval)
         try:
             pre = await self._lsu(SepAxiOp.READ, ABR_GIE, lsu_shape=True)
             self._ctrl(
@@ -2478,7 +2530,10 @@ class sep_debug_master_target_matrix_test(sep_base_test):
                 f"resp={_h(bresp, 1)} sberror={werr} lsu_rb=0x{lsu_rb:08x} "
                 f"expect=0x{want:08x} field_mask=0x{ABR_GIE_MASK:x}",
             )
-            sentinel, serr = await self._sbdata_sentinel(want, ABR_GIE_MASK)
+            await self._lsu(SepAxiOp.WRITE, ABR_GIE, rval, lsu_shape=True)
+            # sba_write leaves sbreadondata 0, so this DMI read starts no bus read.
+            sb_pre = await self.dmi.dmi_read(DM_SBDATA0)
+            sentinel, serr = await self._sbdata_sentinel(rwant, ABR_GIE_MASK)
             sb_m, lx_m = self.sb_tap.mark(), self.lx_tap.mark()
             rd, rerr = await self.dmi.sba_read(ABR_GIE, size=4)
             await ClockCycles(clk, SETTLE)
@@ -2497,15 +2552,18 @@ class sep_debug_master_target_matrix_test(sep_base_test):
                 and rresp == RESP_OKAY
                 and rerr == 0
                 and rdata is not None
-                and (rdata ^ want) & ABR_GIE_MASK == 0
-                and (sbdata ^ want) & ABR_GIE_MASK == 0
-                and serr == 0,
+                and (sb_pre & WORD32) == wval
+                and (sb_pre ^ rwant) & ABR_GIE_MASK != 0
+                and serr == 0
+                and (rdata ^ rwant) & ABR_GIE_MASK == 0
+                and (sbdata ^ rwant) & ABR_GIE_MASK == 0,
                 f"dbg read addr=0x{ABR_GIE:08x} ar_beats={len(ar)} "
                 f"ar_addr={_h(ar[0].addr if ar else None, 8)} r_beats={len(rr)} "
                 f"resp={_h(rresp, 1)} sberror={rerr} r_lane={_h(rdata, 8)} "
-                f"sbdata=0x{sbdata:08x} sentinel=0x{sentinel:08x} sentinel_sberror={serr} "
-                f"lsu_before=0x{lsu_rb:08x} expect=0x{want:08x} "
-                f"field_mask=0x{ABR_GIE_MASK:x}",
+                f"sbdata_pre=0x{sb_pre:08x} expect_pre=0x{wval:08x} "
+                f"sentinel=0x{sentinel:08x} sentinel_sberror={serr} sbdata=0x{sbdata:08x} "
+                f"lsu_wr=0x{rval:08x} "
+                f"expect=0x{rwant:08x} field_mask=0x{ABR_GIE_MASK:x}",
             )
             lx_ar = self._abr_hits(w_lx + r_lx, "ar")
             lx_aw = self._abr_hits(w_lx + r_lx, "aw")
@@ -2649,7 +2707,7 @@ class sep_debug_master_target_matrix_test(sep_base_test):
         return live_rom, live_tcm
 
     async def _crypto_leg(self) -> None:
-        """Step 20a: debug-master accesses of every crypto-port target in one instance.
+        """Step 21: debug-master accesses of every crypto-port target in one instance.
 
         CHK-DBG-SBA-CRYPTO grades, for each read-write target, a debug-master
         write of a drawn word that the bench LSU master then reads back under the
@@ -2783,7 +2841,7 @@ class sep_debug_master_target_matrix_test(sep_base_test):
         await self._inst_close(0)
 
     async def _sba_info_leg(self) -> None:
-        """Step 21: debug-master read and write of six targets in one instance.
+        """Step 22: debug-master read and write of six targets in one instance.
 
         CHK-DBG-AXPROT grades the AR and AW beats of the instance.
         CHK-DBG-SBA-ISO grades both accesses of ISOLATED (HMAC in software
@@ -3104,13 +3162,63 @@ class sep_debug_master_target_matrix_test(sep_base_test):
         await self.dout_tap.stop()
 
     # ------------------------------------------------ entry S_SEPDBG, SEP_DBG access
+    async def _tap_held(self) -> None:
+        """CHK-TAP-HELD: with SEP core debug disabled no scan reaches Shift-IR or Shift-DR.
+
+        The EL2 debug TAP with the DMI transport is in reset while SEP core
+        debug is disabled (hw/sys/sep/doc/cpu.adoc, Reset Vector;
+        doc/programmer/src/dtp-programming.adoc, SEP Reset Vector Redirect).
+        A TAP in reset stays in Test-Logic-Reset, so ``jtag_tdoEn_o``, which is
+        1 only in Shift-DR and Shift-IR (IEEE 1149.1, listed at
+        doc/trm/src/referenced-documents.adoc:75; port_table.adoc:33), reads 0 over five
+        TMS-high clocks, an IR scan of the ``dtmcs`` instruction and a 32-bit DR
+        scan. The captured DR bits are logged only.
+        """
+        dut = cocotb.top
+        tap = self.dmi.tap
+        t = {"samples": 0, "en_not0": 0, "dis_not1": 0, "tck_rises": 0}
+        done = False
+
+        async def _sample() -> None:
+            prev = None
+            while not done:
+                await RisingEdge(dut.clk_i)
+                await ReadOnly()
+                t["samples"] += 1
+                t["en_not0"] += str(dut.jtag_tdoEn_o.value) != "0"
+                t["dis_not1"] += str(dut.dbg_disable_stap_sep_o.value) != "1"
+                tck = str(dut.jtag_tck_i.value)
+                t["tck_rises"] += prev == "0" and tck == "1"
+                prev = tck
+
+        cocotb.start_soon(_sample())
+        await self.dmi.tlr()
+        await tap.goto_state("RUN_TEST_IDLE")
+        await tap.shift_ir(IR_DTMCS, IR_WIDTH, back_to_rti=False)
+        cap = await tap.shift_dr(0, DTMCS_BITS, back_to_rti=True)
+        await RisingEdge(dut.clk_i)
+        done = True
+        await RisingEdge(dut.clk_i)
+        min_rises = 5 + IR_WIDTH + DTMCS_BITS
+        self._grade(
+            "CHK-TAP-HELD",
+            t["samples"] > 0
+            and t["en_not0"] == 0
+            and t["dis_not1"] == 0
+            and t["tck_rises"] >= min_rises,
+            f"samples={t['samples']} tdoen_not0={t['en_not0']} "
+            f"dbg_disable_stap_sep_o_not1={t['dis_not1']} tck_rises={t['tck_rises']} "
+            f"expect tdoen_not0=0 dbg_disable_stap_sep_o_not1=0 tck_rises>={min_rises}",
+        )
+        self.logger.info("INFO-TAP-HELD-CAPTURE dtmcs_scan=%s (not graded)", cap)
+
     async def _sepdbg_gate(self) -> None:
         """One debug-master write and read of SRAM word 0 with the sensed SEP_DBG image.
 
-        The sense of the image is a control. The DMI core aperture takes no
-        lifecycle check of its own, so CHK-DBG-SEPDBG-SBA grades the same result
-        in both images: ``sberror`` 0, and the written value in SRAM word 0 and
-        in the read data. Between the write and the read a debug-master sentinel
+        The sense of the image is a control. In the open image the debug module
+        takes DMI requests, so CHK-DBG-SEPDBG-SBA grades ``sberror`` 0 and the
+        written value in SRAM word 0 and in the read data. The closed image holds
+        the TAP in reset; CHK-TAP-HELD grades it and no access runs. Between the write and the read a debug-master sentinel
         write leaves ``sbdata0`` and SRAM word 0 at ``~wval`` and the bench LSU
         master writes ``wval`` back, so a read that does not reload ``sbdata0``
         returns the sentinel.
@@ -3140,6 +3248,12 @@ class sep_debug_master_target_matrix_test(sep_base_test):
             f"sip_debug={sip_dbg} chiplet_dbg={chiplet_dbg} sip_dis=0x{sip_dis:016x} "
             f"core_en=1 uncore_en=0 sense_done={done} expect={self.gate_expect}",
         )
+        if self.tap_held:
+            self.logger.info(
+                "INFO-DBG-SEPDBG-GATE image=closed: no debug-master access, the TAP is held "
+                "in reset (CHK-TAP-HELD)"
+            )
+            return
         before = self._probe(4)
         wval = self.rng.getrandbits(32)
         while wval == before:
@@ -3608,13 +3722,18 @@ class sep_debug_master_target_matrix_test(sep_base_test):
                     f"+sep_dbg_gate_obs needs +sep_dbg_gate_expect=0 or 1, got {expect!r}"
                 )
             self.gate_expect = int(expect)
+            self.tap_held = self.gate_expect == 1
             self.required_evidence = (
-                "CHK-DTMCS",
-                "CHK-DMI-GATE",
-                "CHK-DMI-ACTIVE",
-                "CHK-DMI-ACTIVE-IDLE",
-                "CHK-SENSE-BACKDOOR",
-                "CHK-DBG-SEPDBG-SBA",
+                ("CHK-TAP-HELD", "CHK-SENSE-BACKDOOR")
+                if self.tap_held
+                else (
+                    "CHK-DTMCS",
+                    "CHK-DMI-GATE",
+                    "CHK-DMI-ACTIVE",
+                    "CHK-DMI-ACTIVE-IDLE",
+                    "CHK-SENSE-BACKDOOR",
+                    "CHK-DBG-SEPDBG-SBA",
+                )
             )
             entry = "S_SEPDBG"
         else:
@@ -3666,7 +3785,8 @@ class sep_debug_master_target_matrix_test(sep_base_test):
             self.uncore_never = True
             first = await self._wait_retire(0, "first retirement after the cold reset")
             self.logger.info("CTRL-RETIRE: first retirement seen (count %d)", first)
-        await self._gate()
+        if not self.tap_held:
+            await self._gate()
         if self.entry_c:
             await self._uncore_never()
             ctl = await self._uncore_control()

@@ -129,7 +129,7 @@ volatile uint32_t g_p[P_COUNT] = {
 
 // ---- Address map ----
 #define SRAM SEP_TOP_SEP_SRAM_BASE_ADDR
-#define ALIAS SEP_CPU_CTRL__SEP_LOCAL_BASE_ADDR__ADDR_reset
+#define ALIAS SEP_CPU_CTRL__SEP_LOCAL_BASE_ADDR_reset
 #define SCRATCH SEP_TOP_SEP_SCRATCH_WRAP_SCRATCH_COLD_BASE_ADDR
 #define WDT_REGWEN SEP_TOP_WDT_TIMER_WDOG_REGWEN_BASE_ADDR
 #define AES_AUX_REGWEN SEP_TOP_AES_CTRL_AUX_REGWEN_BASE_ADDR
@@ -175,7 +175,7 @@ volatile uint32_t g_p[P_COUNT] = {
 #define POOL_LEVEL(st) \
     (((st)&SEP_ENTROPY_POOL__STATUS__FIFO_LEVEL_bm) >> SEP_ENTROPY_POOL__STATUS__FIFO_LEVEL_bp)
 // EXT_TRNG_SRC_SEL bit 2 selects the source of stream 2, the entropy pool fill
-// (integration/rdl/sep/sep_cpu_ctrl.rdl:316-318; hw/sys/sep/doc/trng.adoc:96-97).
+// (integration/rdl/sep/sep_cpu_ctrl.rdl:323-325; hw/sys/sep/doc/trng.adoc:96-97).
 // With bit 2 at 1 the internal endpoint is backpressured (trng.adoc:106-107), so
 // only the words the test sends on the external stream 2 reach the pool.
 #define EXT_SEL SEP_TOP_SEP_CPU_CTRL_EXT_TRNG_SRC_SEL_BASE_ADDR
@@ -1290,7 +1290,7 @@ static void nc_legs(void) {
         wr(d, ~v1);
         // The read-back of the staged complement shows the destination did not
         // already hold the value the copy must write.
-        uint32_t stage = rd(d);
+        uint32_t staged = rd(d);
         mark('C', "nc_km_rd");
         e = nc_run(KM_IRQ_ENABLE, d);
         wr(KM_IRQ_ENABLE, e1);
@@ -1302,7 +1302,7 @@ static void nc_legs(void) {
         kv("ec", g_isr_ec);
         kv("dst", rd(d));
         kv("src_v", v1);
-        kv("stage", stage);
+        kv("staged", staged);
         end();
         if (e == 2u)
             timed_out = 1;

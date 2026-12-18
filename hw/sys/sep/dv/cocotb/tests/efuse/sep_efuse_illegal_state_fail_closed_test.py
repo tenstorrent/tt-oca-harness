@@ -269,8 +269,8 @@ class sep_efuse_illegal_state_fail_closed_test(sep_base_test):
         await self._timed_out_read("CHK-READ-ERR-TIMEOUT")
 
         # The next legal read after the timed-out one completes with no error
-        # and the sensed word of its own address (architecture.adoc:102-107;
-        # efuse_interface_ctrl.rdl:127, :133; smc-programming.adoc:1844-1845).
+        # and the sensed word of its own address (architecture.adoc:108-113;
+        # efuse_interface_ctrl.rdl:127, :133; smc-programming.adoc:1860-1866).
         # It reads the recovery word, not the timed-out control word, so the
         # two expected words differ. The error of the timed-out read is the
         # precondition. When the flag clears is not stated; it is logged.
@@ -355,7 +355,7 @@ class sep_efuse_illegal_state_fail_closed_test(sep_base_test):
         """A read of the control word that outlives its timeout budget sets the error.
 
         It retires with done and the error set (efuse_interface_ctrl.rdl:133;
-        smc-programming.adoc:1789, 1809-1811). The budget is short enough that the
+        smc-programming.adoc:1799, 1821-1823). The budget is short enough that the
         SHIM cannot answer inside it, and the read must present its bank
         command, so the timeout decides the outcome.
         """

@@ -60,8 +60,8 @@ OTP_ONE_PAST = sym("SEP_EFUSE_WRAP_EFUSE_MMR_REG_MAP_BASE_ADDR") + sym(
 )
 
 # Live words a refused read must not return. A refusal is the decoder's DECERR
-# or the past-extent SLVERR of the unit (doc/trm/src/memory_map.adoc:82-91,
-# hw/sys/sep/doc/memory_map.adoc:81-83), never a live word of another register,
+# or the past-extent SLVERR of the unit (doc/trm/src/memory_map.adoc:83-92,
+# hw/sys/sep/doc/memory_map.adoc:83-85), never a live word of another register,
 # so a refused read that hands back one of these values has aliased onto it.
 # The set is the live-bus control plus the first word of the two blocks that
 # directed read anchors sit directly above: the reset controller (anchor

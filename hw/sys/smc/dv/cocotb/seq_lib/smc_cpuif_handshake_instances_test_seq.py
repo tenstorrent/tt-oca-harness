@@ -325,7 +325,7 @@ def _indexed(sym: str, path: str, idx: int) -> RdlReg:
     offset = rdl_contract(path.format(0)).addr - base0
     addr = smc_indexed_addr(sym, idx) + offset
     assert addr == reg.addr, (
-        f"{reg.path}: smc_addr.h places it at 0x{addr:x}, the IP-XACT map at 0x{reg.addr:x}"
+        f"{reg.path}: smc_addr.h places it at 0x{addr:x}, smc_reg.py at 0x{reg.addr:x}"
     )
     return reg
 

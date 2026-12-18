@@ -179,7 +179,7 @@ def _unreachable() -> tuple[tuple[str, int], ...]:
     initiator has no connection to CPU TCM, Reset Ctrl or System Periph (which
     holds the AP/STEE remap regions), and the Boot ROM path serves only CPU IFI
     and LSU. ICCM, DCCM and the PIC are SEP CPU resources that no crossbar
-    target reaches. ``hw/sys/sep/doc/memory_map.adoc:104-108`` ("Units
+    target reaches. ``hw/sys/sep/doc/memory_map.adoc:108-112`` ("Units
     Unreachable from the Inbound Port") states that the Boot ROM, Reset
     Control, ICCM, DCCM, PIC and AP/STEE remap regions answer DECERR to any
     external access.

@@ -21,7 +21,7 @@ Checkers:
                       not graded.
   CHK-SENSE-STATUS-DONE  at CHK-SENSE-SHADOW and at CHK-W1S-PERSIST, the
                       sep_fuse_sense_done field of SEP_FUSE_SENSE_STATUS reads 1
-                      after sense-done (sep_cpu_ctrl.rdl:250-254: the field
+                      after sense-done (sep_cpu_ctrl.rdl:257-261: the field
                       indicates the SEP fuse sense status).
   CHK-PRE-SENSE-OPEN  FEAT_CTRL reads the fail-closed zero before sense-done and
                       the image golden after it.
@@ -81,7 +81,7 @@ from seq_lib.sep_lcc_inbound_filter_gating_seq import SepLccFeatCtrlCheckSeq
 TEST = "sep_efuse_image_test"
 _MAX_SENSE_CYCLES = 20_000
 
-# hw/sys/sep/regs/blocks/sep_cpu_ctrl/sep_cpu_ctrl.rdl:250-254: the field indicates
+# hw/sys/sep/regs/blocks/sep_cpu_ctrl/sep_cpu_ctrl.rdl:257-261: the field indicates
 # the SEP fuse sense status. The polarity comes from the field name
 # sep_fuse_sense_done and its reset value 0, so it reads 1 after sense-done
 # (CHK-SENSE-STATUS-DONE).
@@ -147,7 +147,7 @@ class sep_efuse_image_test(sep_base_test):
 
         CHK-SENSE-STATUS-DONE: the ``sep_fuse_sense_done`` field of
         ``SEP_FUSE_SENSE_STATUS`` reads 1 after sense-done
-        (hw/sys/sep/regs/blocks/sep_cpu_ctrl/sep_cpu_ctrl.rdl:250-254). The
+        (hw/sys/sep/regs/blocks/sep_cpu_ctrl/sep_cpu_ctrl.rdl:257-261). The
         reserved bits have no stated reset and are not graded.
         """
         seq = _ShadowStatusSeq(img)

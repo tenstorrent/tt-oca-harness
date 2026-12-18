@@ -110,7 +110,7 @@ Checkers:
                    strap at 1, the leaf waits ``_LATER_SENSE_MULT`` x ``T_sense``
                    more clocks with no further stimulus, and
                    ``sep_fuse_sense_done_o`` reads 0 on every sample of the wait
-                   (``security_disable.adoc:50-54``: while a SEC_DIS match holds,
+                   (``security_disable.adoc:51-55``: while a SEC_DIS match holds,
                    fuse sensing does not complete).
                    Control: ``lcc_security_disable_probe_o`` reads 1 on every
                    sample of the whole wait, so the match holds sensing off
@@ -569,7 +569,7 @@ class sep_secure_tm_strap_sampling_test(sep_base_test):
         """CHK-STM-LATER-SENSE and CHK-STM-LATER-HOLD after the leg-D hold.
 
         With the match present, ``sep_fuse_sense_done_o`` reads 0 on every sample of
-        ``_LATER_SENSE_MULT`` x ``T_sense`` clocks (``security_disable.adoc:50-54``).
+        ``_LATER_SENSE_MULT`` x ``T_sense`` clocks (``security_disable.adoc:51-55``).
         The control is that ``security_disable`` reads 1 on every sample of the
         whole bound; otherwise no sense is held off and the check is vacuous.
         With no sampling event in the wait, ``secure_tm_o`` reads ``held``, the
@@ -600,7 +600,7 @@ class sep_secure_tm_strap_sampling_test(sep_base_test):
         )
         self.logger.info(
             "CHK-STM-LATER-SENSE PASS: %s sense_done=0 on every sample "
-            "security_disable.adoc:50-54(Fuse_Sensing_and_the_Shadow_Map)",
+            "security_disable.adoc:51-55(Fuse_Sensing_and_the_Shadow_Map)",
             line,
         )
         straps = self._window(h0, end, "strap")
@@ -616,7 +616,7 @@ class sep_secure_tm_strap_sampling_test(sep_base_test):
         )
         self.logger.info(
             "CHK-STM-LATER-HOLD PASS: %s secure_tm_o=%s on every sample "
-            "test_mode.adoc:27-30(Entry_and_Exit) security_disable.adoc:50-54",
+            "test_mode.adoc:27-30(Entry_and_Exit) security_disable.adoc:51-55",
             hold,
             held,
         )

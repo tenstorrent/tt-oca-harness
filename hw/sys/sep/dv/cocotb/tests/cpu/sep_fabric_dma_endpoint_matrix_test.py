@@ -29,7 +29,7 @@ model of the staged data and the fabric taps:
 * CHK-CPU-SRC-ID  AxUSER[3:0] of those SMU-path DMA beats and of the CPU store
                   equals SEP's ID, 0xF (``doc/integrator/src/smu-composition.adoc``,
                   SEP row), and AxUSER[11:4] is 0 (reserved, driven as 0 on
-                  ``smu_axi_out``, ``smu-composition.adoc:205-206``); the line
+                  ``smu_axi_out``, ``smu-composition.adoc:207-208``); the line
                   gives the values seen and the beat count.
 * CHK-DMA-EP-REG  SCRATCH[0], SPI CSID and SEP_SW_DEBUG at a fixed address in
                   both directions; the SW_RESET_N read: the DMA copy and the
@@ -94,6 +94,8 @@ model of the staged data and the fabric taps:
                   destination equals the value the CPU read before the GO; the
                   CPU first changes the word, and CTRL-DMA-KM-MBOX-RD-LIVE fails
                   the leaf unless that value differs from the reset value 0.
+                  CTRL-DMA-KM-MBOX-RD-STAGED fails the leaf unless the CPU read
+                  of the staged destination is the complement of that value.
                   On each leg the DMA master tap shows the AW or AR at the
                   ``SEP_IRQ_ENABLE`` address.
 * CHK-DMA-FILT-RANGE every outbound filter entry of the out_setup and stack
@@ -282,7 +284,7 @@ REG_ADDR = (SCRATCH, RegBlock("SPI_CONTROLLER").addr("CSID"), SEP_CPU_CTRL.addr(
 REG_NAME = ("scratch0", "spi_csid", "sep_sw_debug")
 SW_RESET_N = RegBlock("SEP_RESET_CTRL").addr("SW_RESET_N")
 # EXT_TRNG_SRC_SEL.sel bit 2 selects the source of stream 2, the entropy pool
-# fill (integration/rdl/sep/sep_cpu_ctrl.rdl:316-318); the firmware writes it
+# fill (integration/rdl/sep/sep_cpu_ctrl.rdl:323-325); the firmware writes it
 # alone before the pool leg.
 EXT_SEL_POOL = (1 << 2) & SEP_CPU_CTRL.field_mask("EXT_TRNG_SRC_SEL", "sel")
 # Equal pool-level reads in a row that end the firmware settle poll (the
@@ -1230,7 +1232,7 @@ class sep_fabric_dma_endpoint_matrix_test(sep_base_test):
         # Transaction Routing); the AP path sets OTHERS, graded on all AxUSER
         # bits, and the SMU path sets SEP's ID: SepSrcIdGrade grades it as 0xF and
         # one value on every SMU-path beat, with AxUSER[11:4] 0. The SMC
-        # aperture keeps the initiator's source ID (fabric.adoc:325), so the
+        # aperture keeps the initiator's source ID (fabric.adoc:329), so the
         # DMA beats on PR-SMC give the AxUSER the DMA master drives, and the
         # SMU-path beats are graded against that measured value.
         smc = [
@@ -1823,14 +1825,13 @@ class sep_fabric_dma_endpoint_matrix_test(sep_base_test):
         (hw/ip/key_manager/regs/km_mailbox_sep.rdl:279-332): the write leg reads
         back the written value and the restore gives the value before; the read
         leg copies the CPU value into a destination staged at its complement,
-        read back before GO (CTRL-DMA-KM-MBOX-RD-STAGE);
+        read back before GO (CTRL-DMA-KM-MBOX-RD-STAGED);
         the firmware first changes the word, so that value differs from the
         reset value 0.
         The DMA master tap shows the leg's AW (write) or AR (read) at the
         SEP_IRQ_ENABLE address, so a copy from another word cannot pass.
         """
         _t_go, t_irq = self._go_and_irq(leg_i)
-        leg = tgt[3:]
         ch = "aw" if tgt == "km_wr" else "ar"
         at_word = [b for b in getattr(self._dma_ev(leg_i), ch) if b.addr == KM_MBOX_IRQ_ENABLE]
         if tgt == "km_wr":
@@ -1848,26 +1849,30 @@ class sep_fabric_dma_endpoint_matrix_test(sep_base_test):
             data_ok = r["readback"] == r["written"] and r["restored"] == r["before"]
             expect = "readback equal to the written value and restored equal to the value before"
         else:
-            vals = f"cpu_value=0x{r['src_v']:08x} dst_value=0x{r['dst']:08x}"
+            vals = (
+                f"cpu_value=0x{r['src_v']:08x} staged=0x{r['staged']:08x} "
+                f"dst_value=0x{r['dst']:08x}"
+            )
             # A copy of the reset value 0 also passes a read answered by a zero hole.
             if r["src_v"] == 0:
                 msg = f"CTRL-MISSING DMA-KM-MBOX-RD-LIVE: {vals}; expected cpu_value != 0"
                 self.logger.error(msg)
                 raise AssertionError(msg)
             self.logger.info("CTRL-DMA-KM-MBOX-RD-LIVE seen: %s", vals)
-            # The destination held the complement before GO, so a DMA read that
-            # writes nothing cannot leave the compared value there.
-            staged = ~r["src_v"] & 0xFFFF_FFFF
-            stage_line = f"leg={leg} stage=0x{r['stage']:08x} expect=0x{staged:08x}"
-            if r["stage"] != staged:
-                msg = f"CTRL-MISSING DMA-KM-MBOX-RD-STAGE: {stage_line}"
+            # The destination already holds the write leg's value, which equals the
+            # CPU value, so a lost staging write would let a DMA that moves nothing pass.
+            if r["staged"] != (~r["src_v"] & 0xFFFF_FFFF):
+                msg = (
+                    f"CTRL-MISSING DMA-KM-MBOX-RD-STAGED: {vals}; expected staged equal to "
+                    "the complement of cpu_value"
+                )
                 self.logger.error(msg)
                 raise AssertionError(msg)
-            self.logger.info("CTRL-DMA-KM-MBOX-RD-STAGE PASS: %s", stage_line)
+            self.logger.info("CTRL-DMA-KM-MBOX-RD-STAGED seen: %s", vals)
             data_ok = r["dst"] == r["src_v"]
             expect = "the destination equal to the CPU read of SEP_IRQ_ENABLE"
         line = (
-            f"leg={leg} word=SEP_IRQ_ENABLE end={end} irq={int(t_irq is not None)} "
+            f"leg={tgt} word=SEP_IRQ_ENABLE end={end} irq={int(t_irq is not None)} "
             f"dma_status=0x{r['st']:08x} error_code=0x{r['ec']:08x} {vals} "
             f"dma_{ch}_at_word={len(at_word)}"
         )
@@ -1889,7 +1894,7 @@ class sep_fabric_dma_endpoint_matrix_test(sep_base_test):
         depth a pop that the fill replaces leaves the level unchanged, so the
         leg needs a level of 1 or more and below the depth before the GO.
         Stream 2, the pool fill, selects the external source from the entropy
-        bring-up on (integration/rdl/sep/sep_cpu_ctrl.rdl:316-318), so the
+        bring-up on (integration/rdl/sep/sep_cpu_ctrl.rdl:323-325), so the
         internal endpoint is backpressured (hw/sys/sep/doc/trng.adoc:106-107)
         and only the words this test sends on the external stream 2 reach the
         pool: POOL_WORDS_PER_ENTRY times a drawn count below POOL_DEPTH. The

@@ -469,24 +469,43 @@ module sep_uvm_top
         $display("[SEP OSS DV] Reset-vector TDR programmed to 0x%08x", vector);
     endtask
 
-    // The vendored VeeR tap has no reset-vector TDR, so this JTAG sequence
-    // shifts into a nonexistent register and is inert. The reset vector reaches
-    // the CPU through the wrapper's direct `rst_vec` input (connected from
-    // rst_vec_i in the DUT instantiation below).
-    // The one-shot runs while the primary reset is asserted, before the cocotb
-    // CPU-boot flow releases reset. It polls on the clock edge rather than a
-    // bare level `wait`: a cocotb (VPI)-driven rst_vec_i update does not
-    // reliably re-trigger a `wait` under Verilator, so the one-shot could fire
-    // late (after reset release). It fires exactly once on the first clock where
-    // reset is asserted and rst_vec_i is a known non-zero entry (clocks start
-    // while rst_ni is still low, so the window is always seen).
+    // The core takes its reset vector from the reset-vector TDR (IR 0x18), and only
+    // while SEP core debug is permitted. While dbg_disable_o.stap_sep is 1 the TAP is
+    // held in reset and the core starts at the Boot ROM base, and a SEP cold reset
+    // clears the TDR (hw/sys/sep/doc/cpu.adoc, Reset Vector). After each rst_ni
+    // assertion this block shifts rst_vec_i into the TDR on the first clock where
+    // stap_sep reads 0 and sep_cpu_reset_n still reads 0: SEP core debug opens one
+    // clk_i edge after fuse sensing completes, the CPU reset releases at least four
+    // edges after it, and the shift takes 163 ps (54 TCK cycles of 3 ps after a 1 ps
+    // TRST pulse), less than one clk_i period. A life-cycle state that keeps SEP core
+    // debug disabled leaves the TDR at its reset value; the block then logs that it
+    // did not shift. With jtag_bench_own_i = 1 the leaf owns the TAP pins, so the
+    // block shifts nothing and logs that. It polls on the clock edge rather than a
+    // bare level `wait`: a cocotb (VPI)-driven rst_vec_i update does not reliably
+    // re-trigger a `wait` under Verilator.
     initial begin : init_reset_vector_tdr
         if ($test$plusargs("cpu_boot")) begin
             forever begin
                 @(posedge clk_i);
-                if ((rst_ni === 1'b0) && !$isunknown(rst_vec_i) && (rst_vec_i !== '0)) begin
-                    program_reset_vector_tdr({rst_vec_i, 1'b0});
-                    break;
+                if (rst_ni !== 1'b0) continue;
+                forever begin
+                    @(posedge clk_i);
+                    if (sep_cpu_reset_n_o === 1'b1) begin
+                        if (!$isunknown(rst_vec_i) && (rst_vec_i !== '0))
+                            $display("[SEP OSS DV] Reset-vector TDR not programmed: %s=%b %s",
+                                     "stap_sep", dbg_disable_stap_sep_o,
+                                     "at the CPU reset release");
+                        break;
+                    end
+                    if ($isunknown(rst_vec_i) || (rst_vec_i === '0)) continue;
+                    if ((rst_ni === 1'b1) && (dbg_disable_stap_sep_o === 1'b0)) begin
+                        if (jtag_bench_own_i === 1'b1)
+                            $display("[SEP OSS DV] Reset-vector TDR not programmed: %s",
+                                     "jtag_bench_own_i=1, the leaf owns the core TAP pins");
+                        else
+                            program_reset_vector_tdr({rst_vec_i, 1'b0});
+                        break;
+                    end
                 end
             end
         end
@@ -497,8 +516,7 @@ module sep_uvm_top
     // master). Real memory macros + generic efuse model are internal (no
     // mem/efuse responder buses). SPI leaves the wrapper as the sep_io_pkg
     // struct pair (sep_io_spi_req_o / sep_io_spi_rsp_i); the TB bridges it to
-    // the scalar pad ports below. The reset vector is a direct rst_vec input
-    // (the vendored VeeR tap has no reset-vector TDR).
+    // the scalar pad ports below.
     // ------------------------------------------------------------------
     sep_io_pkg::sep_io_spi_req_t sep_io_spi_req_w;
     bit         spi_four_lane_q;
@@ -1830,6 +1848,13 @@ module sep_uvm_top
     `SEP_TB_ISO_SLV(12, u_abr_key_isolate)
     `SEP_TB_ISO_SLV(13, u_km_efuse_isolate)
 `undef SEP_TB_ISO_SLV
+    // AW, AR, B and R ID of the host_abr stage. Read-only XMR of the same ports.
+    assign iso_abr_host_id_probe_o = {
+        `SEP_ISO_IC.u_abr_host_isolate.slv_resp_o.r.id,
+        `SEP_ISO_IC.u_abr_host_isolate.slv_resp_o.b.id,
+        `SEP_ISO_IC.u_abr_host_isolate.slv_req_i.ar.id,
+        `SEP_ISO_IC.u_abr_host_isolate.slv_req_i.aw.id
+    };
 `undef SEP_ISO_IC
     // Watchdog timer-domain reset and the two Key Manager reset conditioner
     // outputs. Read-only XMRs.
@@ -1893,6 +1918,40 @@ module sep_uvm_top
     };
 `else
     assign dmi_req_probe_o = '0;
+`endif
+    // Core reset, debug halt state, debug-module halt request and the LSU and IFU
+    // channels of the core; the CPU stub has none.
+`ifndef SEP_CPU_STUB
+`define SEP_NDM_VEER `SEP_CORE.u_sep_cpu.u_el2_veer_wrapper.veer
+`define SEP_NDM_CPU `SEP_CORE.u_sep_cpu
+    assign cpu_ndmreset_probe_o = {
+        `SEP_NDM_CPU.ifu_axi_resp_raw.r.id,
+        `SEP_NDM_CPU.ifu_axi_req_raw.ar.id,
+        `SEP_NDM_CPU.lsu_axi_resp_raw.r.id,
+        `SEP_NDM_CPU.lsu_axi_req_raw.ar.id,
+        `SEP_NDM_CPU.lsu_axi_resp_raw.b.id,
+        `SEP_NDM_CPU.lsu_axi_req_raw.aw.id,
+        `SEP_NDM_CPU.ifu_axi_resp_raw.r.last,
+        `SEP_NDM_CPU.ifu_axi_resp_raw.r_valid,
+        `SEP_NDM_CPU.ifu_axi_resp_raw.ar_ready,
+        `SEP_NDM_CPU.ifu_axi_req_raw.ar_valid,
+        `SEP_NDM_CPU.lsu_axi_resp_raw.r.last,
+        `SEP_NDM_CPU.lsu_axi_resp_raw.r_valid,
+        `SEP_NDM_CPU.lsu_axi_resp_raw.ar_ready,
+        `SEP_NDM_CPU.lsu_axi_req_raw.ar_valid,
+        `SEP_NDM_VEER.dbg_halt_req,
+        `SEP_NDM_VEER.core_rst_l,
+        `SEP_NDM_VEER.dec_tlu_dbg_halted,
+        `SEP_NDM_CPU.lsu_axi_req_raw.aw_valid,
+        `SEP_NDM_CPU.lsu_axi_resp_raw.aw_ready,
+        `SEP_NDM_CPU.lsu_axi_req_raw.w_valid,
+        `SEP_NDM_CPU.lsu_axi_resp_raw.w_ready,
+        `SEP_NDM_CPU.lsu_axi_resp_raw.b_valid
+    };
+`undef SEP_NDM_CPU
+`undef SEP_NDM_VEER
+`else
+    assign cpu_ndmreset_probe_o = 34'h40;
 `endif
     // Read source of TIMEOUT_INTERRUPT.reserved, the value a register read returns.
 `define SEP_SYS_CSR `SEP_CORE.u_sep_system_peripherals.u_sep_system_csr
@@ -2984,8 +3043,10 @@ module sep_uvm_top
     // token_cmp_fault_copy_i picks the copy k of a collapse or disagree
     // pattern as a one-hot bit: copy 0 when the select is 0, undriven or
     // unknown, copy 1 for 2'b01, copy 2 for 2'b10. 2'b11 forces nothing. At
-    // copy 0 the two patterns force 110/000 and 110/001. The common-mode
-    // patterns ignore the select.
+    // copy 0 the two patterns force 110/000 and 110/001. The common-mode and
+    // all-copies collapse patterns ignore the select. An all-copies collapse
+    // (3'b101 both rails 0, 3'b110 both rails 1) leaves the three copies in
+    // agreement, so only the collapsed-pair detector can raise the fault.
     logic [2:0] token_cmp_copy_bit;
     logic       token_cmp_copy_ok;
     always_comb begin
@@ -3020,6 +3081,14 @@ module sep_uvm_top
         end else if (token_cmp_fault_inject_i === 3'b100) begin
             token_cmp_force_p = 3'b111;
             token_cmp_force_n = 3'b000;
+            token_cmp_do_force = 1'b1;
+        end else if (token_cmp_fault_inject_i === 3'b101) begin
+            token_cmp_force_p = 3'b000;
+            token_cmp_force_n = 3'b000;
+            token_cmp_do_force = 1'b1;
+        end else if (token_cmp_fault_inject_i === 3'b110) begin
+            token_cmp_force_p = 3'b111;
+            token_cmp_force_n = 3'b111;
             token_cmp_do_force = 1'b1;
         end
     end

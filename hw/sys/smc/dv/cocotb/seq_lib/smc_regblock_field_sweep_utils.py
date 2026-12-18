@@ -3,11 +3,12 @@
 """Per-instance register cycles against the generated RDL contract.
 
 The blocks these helpers drive are instantiated more than once in the SMC
-register map, and the generated IP-XACT export declares each register once. So
+register map, and the RDL declares each of their registers once. So
 the *contract* of a register -- width, field positions, reset, software-access
 type -- comes from :mod:`seq_lib.smc_rdl_regmap`, while the *address* of every
 instance comes from that register's indexed ``smc_addr.h`` macro. Instance 0
-has to agree between the two generated views or :func:`reg_instances` raises.
+has to agree between the two generated views (``smc_reg.py``, which the
+contract is read from, and ``smc_addr.h``) or :func:`reg_instances` raises.
 
 :meth:`SmcRegblockFieldSweepSeq.granule_cycle` is the cycle the sweeps drive on
 one instance:
@@ -55,12 +56,12 @@ def reg_instances(
 ) -> tuple[RegInstance, ...]:
     """Every instance of ``path``, addressed through the indexed ``symbol`` macro.
 
-    ``path`` is the IP-XACT hierarchy of the register, which carries the
+    ``path`` is the RDL hierarchy of the register, which carries the
     contract. ``symbol`` is the ``SMC_TOP_*_BASE_ADDR(idx)`` macro of the same
     register in ``smc_addr.h`` and ``count_symbol`` its companion ``*_NUM``.
     ``py_symbol`` is the per-instance ``*_REG_ADDR`` name in ``smc_reg.py``,
     with ``{index}`` where the instance number goes; every address is compared
-    against it, so the three generated views of the same RDL have to agree.
+    against it, so the two generated views of the same RDL have to agree.
     """
     reg = rdl_contract(path)
     count = smc_addr(count_symbol)
@@ -75,7 +76,7 @@ def reg_instances(
         )
         out.append(RegInstance(f"{path}[{index}]", reg, addr, index))
     assert out[0].addr == reg.addr, (
-        f"{path}: the IP-XACT map places instance 0 at 0x{reg.addr:08x} and "
+        f"{path}: smc_reg.py places instance 0 at 0x{reg.addr:08x} and "
         f"{symbol}(0) resolves to 0x{out[0].addr:08x}, so the generated views of "
         f"the same RDL do not agree on this register"
     )
@@ -85,9 +86,8 @@ def reg_instances(
 def single_reg_instance(path: str) -> RegInstance:
     """The one instance of a register the address map instantiates once.
 
-    :func:`smc_rdl_regmap.rdl_register` already compares the IP-XACT address
-    against the register's own ``*_REG_ADDR`` symbol in ``smc_reg.py``, so the
-    two generated views have to agree before the caller sees the address.
+    :func:`smc_rdl_regmap.rdl_register` takes the address from the register's
+    own ``*_REG_ADDR`` symbol in ``smc_reg.py`` and refuses a path that has none.
     """
     reg = rdl_register(path)
     return RegInstance(path, reg, reg.addr, 0)
@@ -98,7 +98,7 @@ def array_reg_instances(
 ) -> tuple[RegInstance, ...]:
     """Every element of a register array inside one copy of its register file.
 
-    The IP-XACT export declares the array once, under the first copy of the
+    The register map lists the declared array once, under the first copy of the
     register file, so element ``e`` of copy ``n`` sits ``n`` strides above the
     declared element address. ``py_symbol`` names the per-copy, per-element
     ``*_REG_ADDR`` symbol in ``smc_reg.py``, with ``{index}`` for the copy and
@@ -110,7 +110,7 @@ def array_reg_instances(
         addr = reg.addr + outer_index * stride
         mapped = smc_reg_addr(py_symbol.format(index=outer_index, element=element))
         assert addr == mapped, (
-            f"{path}[{outer_index}][{element}]: the IP-XACT element at 0x{reg.addr:08x} plus "
+            f"{path}[{outer_index}][{element}]: the declared element at 0x{reg.addr:08x} plus "
             f"{outer_index} strides of 0x{stride:x} gives 0x{addr:08x}, smc_reg.py says "
             f"0x{mapped:08x}"
         )

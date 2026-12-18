@@ -10,11 +10,11 @@ running on the KM CPU can present a transaction to them.
 
 Contract (hw/sys/sep/doc/crypto.adoc:94-95, hw/sys/sep/doc/reset_controller.adoc):
 
-  * :140-142 new transactions on an isolated path complete with SLVERR and
+  * :142-144 new transactions on an isolated path complete with SLVERR and
     read data 0x1501A7ED in each 32-bit word;
-  * :144 a domain's reset asserts once all of its paths report isolated;
-  * :145 the release reopens the paths;
-  * :155 the Key Manager domain isolates all five key paths and the eFuse path.
+  * :147 a domain's reset asserts once all of its paths report isolated;
+  * :148 the release reopens the paths;
+  * :157 the Key Manager domain isolates all five key paths and the eFuse path.
 
 The ROM is an access server: per inbound mailbox word it stores 0 to, or
 loads from, the KM bus address in the word and publishes the IRQ_STATUS AXI
@@ -109,7 +109,7 @@ PARK_MARK = 0xFF
 PARK_WORD = 0
 # KM SRAM word1 after a store leg (km_rom_iso.S STORE_MARK).
 STORE_MARK = 0x5A5A_A5A5
-# Read data of a new transaction on an isolated path (reset_controller.adoc:140-142).
+# Read data of a new transaction on an isolated path (reset_controller.adoc:142-144).
 ISO_READ_DATA = 0x1501_A7ED
 AXI_ERR_BITS = AXI_SLVERR | AXI_DECERR
 
@@ -119,7 +119,7 @@ _LOAD_MASK = 0xFFFF_FFFF << 32
 _MAX_KM_CYCLES = 60_000
 _MAX_ISO_CYCLES = 2_000
 
-# Bench isolate stages of the Key Manager domain (reset_controller.adoc:155,
+# Bench isolate stages of the Key Manager domain (reset_controller.adoc:157,
 # "All five key paths and the eFuse path").
 KM_DOMAIN_PATHS = ("km_otbn", "km_aes", "km_hmac", "km_kmac", "km_abr", "km_efuse")
 KM_DOMAIN_MASK = sum(1 << ISO_BENCH.index(p) for p in KM_DOMAIN_PATHS)

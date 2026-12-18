@@ -3,6 +3,12 @@
 
 schema_version = 1
 
+# A cpu run-mode entry that skips fuse sense and boots firmware through the reset-vector
+# TDR also preloads the eFuse shadow with tb/efuse_preloads/sep_efuse_lc_test_dev.hex
+# (+sep_shadow_reg_preload). The CPU uses the TDR value only while the life-cycle state
+# permits SEP core debug; TEST_DEV permits it, the skip-sense reset decode (INVALID) does
+# not. See docs/SEP_TB_ARCH.adoc, sep-standin-skip-fuse-sense.
+
 # Crypto and entropy scenarios. Each test contract is in docs/SEP_VPLAN.adoc.
 
 [[tests]]
@@ -114,7 +120,11 @@ run_modes = ["cpu"]
 # +esrc_noise_force: the AES leg reseeds its masking PRNG from crypto-EDN, and
 # the firmware brings the entropy stack up itself. Under Verilator the ESRC ring
 # oscillators do not self-oscillate, so the raw noise comes from the testbench.
-args = ["+skip_fuse_sense", "+esrc_noise_force"]
+args = [
+  "+skip_fuse_sense",
+  "+sep_shadow_reg_preload={repo_root}/hw/sys/sep/dv/tb/efuse_preloads/sep_efuse_lc_test_dev.hex",
+  "+esrc_noise_force",
+]
 
 [[tests]]
 name = "sep_otbn_fw_control_flow_test"
@@ -124,7 +134,11 @@ seed = 1
 timeout_sec = 1800
 tags = ["boot", "cpu", "crypto", "otbn", "subsystem"]
 run_modes = ["cpu"]
-args = ["+skip_fuse_sense", "+esrc_noise_force"]
+args = [
+  "+skip_fuse_sense",
+  "+sep_shadow_reg_preload={repo_root}/hw/sys/sep/dv/tb/efuse_preloads/sep_efuse_lc_test_dev.hex",
+  "+esrc_noise_force",
+]
 
 [[tests]]
 # KMAC-family mode x strength breadth (RAND-REP). KMAC masking reseeds from EDN,

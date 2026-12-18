@@ -52,12 +52,7 @@ runtime:
     failure_level: error
 ui:
   bundle:
-    # Pinned 2026-07-24 to the latest antora-ui-default commit at the time
-    # (0e38223a) -- antora-ui-default has no tags/releases, so a commit SHA
-    # is the pin mechanism here rather than a version number. To bump
-    # later: find the new latest commit on
-    # https://gitlab.com/antora/antora-ui-default and swap the SHA below.
-    url: https://gitlab.com/antora/antora-ui-default/-/jobs/artifacts/0e38223adfd81eb74d4b1779e158f8ad05ff8923/raw/build/ui-bundle.zip?job=bundle-stable
+    url: https://gitlab.com/antora/antora-ui-default/-/jobs/artifacts/HEAD/raw/build/ui-bundle.zip?job=bundle-stable
     snapshot: true
   supplemental_files: ./doc/ui-supplemental
 antora:

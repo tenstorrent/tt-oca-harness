@@ -14,7 +14,7 @@ response: inside the extent, past it, and in a reserved row between apertures.
 probe the refusal checkers grade is not a refusal there.
 
 The map's response columns state how SEP answers "as seen at its inbound AXI
-port" (hw/sys/sep/doc/memory_map.adoc:69-72). The leaf therefore walks every
+port" (hw/sys/sep/doc/memory_map.adoc:71-74). The leaf therefore walks every
 probe and tail twice: first on the CPU-LSU splice, then on the SMN inbound
 master (m_axi). The cell checks below (the refusal checks, CHK-ARRAY-TAIL,
 CHK-UNMAPPED-CODE, CHK-CPU-CTRL-BASE-CODE) grade the m_axi walk. On the
@@ -46,17 +46,17 @@ timeout).
 CHK-UNMAPPED-LSU-CODE: every CPU-LSU probe and tail access whose cell a spec
 text states for every initiator answers that cell, and no CPU-LSU access times
 out. Those cells are the peripheral crossbar's DECERR span outside the mailbox
-and system CSR pages (hw/sys/sep/doc/fabric.adoc:143-150: the SEP_LOCAL
+and system CSR pages (hw/sys/sep/doc/fabric.adoc:145-152: the SEP_LOCAL
 initiator reaches the same decode), the SPI controller page past its extent
 (sep_memory_map.rdl:47-48), and the SLVERR a generated register block gives
-past its last register (hw/sys/sep/doc/memory_map.adoc:81-82). The config
+past its last register (hw/sys/sep/doc/memory_map.adoc:83-84). The config
 refuses to build if a cell in the DECERR span is not DECERR in the map.
 
 CHK-SYSCSR-HOLE-DECODE: a system-CSR hole or reserved-row probe reaches the
 system-CSR AXI-Lite port exactly when it lies in the scratch page or a system
 CSR page. The peripheral crossbar sends those pages whole to the system CSR
 block and answers the rest of 0x10A0_8000-0x10A4_FFFF itself
-(hw/sys/sep/doc/fabric.adoc:145-150, hw/sys/sep/doc/memory_map.adoc:109-110).
+(hw/sys/sep/doc/fabric.adoc:147-152, hw/sys/sep/doc/memory_map.adoc:113-114).
 The page bounds are the unit rows of the generated map. The walk must watch
 probes of both kinds. A watched write and read of SEP_NMI_VEC must each show
 their handshake at that port, so a watcher that sees nothing fails.
@@ -64,9 +64,9 @@ their handshake at that port, so a watcher that sees nothing fails.
 CHK-SYS-RESERVED-NO-LOOPBACK: no system-CSR hole probe and no reserved-row
 probe in 0x10A0_8000-0x10A4_FFFF arrives at the local crossbar's ext initiator.
 The peripheral crossbar answers that span itself with DECERR
-(hw/sys/sep/doc/fabric.adoc:146-150), so none of those probes returns there.
+(hw/sys/sep/doc/fabric.adoc:148-152), so none of those probes returns there.
 The peripheral crossbar forwards every other address below 0x4000_0000 to the
-ext initiator (fabric.adoc:150-152), and no text states which local-crossbar
+ext initiator (fabric.adoc:152-154), and no text states which local-crossbar
 target takes a reserved address above that span, so each such probe's arrival
 or non-arrival is logged as OBS-SYS-RESERVED-ROUTE with that open spec
 question. The walk must grade at least one probe. A watched write and read of
@@ -96,7 +96,7 @@ extents, reads cover both 32-bit lanes of the bus. The monitor lane-checks the
 read data of every error response for X/Z, so an unknown payload fails instead
 of reading as zero; every such read must have been lane-checked. The golden is
 the memory-map RDL, hw/sys/sep/regs/include/sep_memory_map.rdl;
-hw/sys/sep/doc/fabric.adoc:148-150 states DECERR for the
+hw/sys/sep/doc/fabric.adoc:150-152 states DECERR for the
 addresses of 0x10A0_8000-0x10A4_FFFF outside the mailbox and system CSR pages.
 The eFuse token span past the efuse_mmr extent answers SLVERR, 0x0
 (hw/sys/sep/doc/otp_fuse_controller.adoc:51-52). The first two
@@ -118,7 +118,7 @@ register, CLOCK_GATE_CTRL, inside the unit's decoded extent. After the graded
 walks the leaf reads it on m_axi, writes PROBE_WDATA and reads it again: each access
 completes with OKAY and both reads return 0x0. The golden is the SEP hole
 response, hw/sys/sep/regs/include/sep_memory_map.rdl:16 (OKAY, 0x0 / OKAY,
-defined at :11), and doc/trm/src/memory_map.adoc:171-172 (the Hole in Extent
+defined at :11), and doc/trm/src/memory_map.adoc:172-173 (the Hole in Extent
 column covers an unbacked offset inside the decoded extent) with :83-84 (an
 OKAY read returns the listed data and a write has no effect). The word is not
 an in-extent hole probe, so CHK-UNMAPPED-CODE does not grade it. The same
@@ -506,7 +506,7 @@ class sep_unmapped_access_policy_test(sep_base_test):
             ),
             "CHK-UNMAPPED-LSU-CODE": (
                 f"{w.n_lsu} CPU-LSU access(es) whose cell holds for every initiator "
-                "(fabric.adoc:143-150 DECERR span, SPI controller page, past-extent SLVERR) "
+                "(fabric.adoc:145-152 DECERR span, SPI controller page, past-extent SLVERR) "
                 f"answered the map, {w.n_obs_rdata} of the reads graded on the response "
                 f"code only with the read data logged as OBS; {w.n_obs} other CPU-LSU "
                 f"cell(s) logged as OBS, {w.n_obs_match} of them matching the map"
@@ -685,7 +685,7 @@ class sep_unmapped_access_policy_test(sep_base_test):
                     self.logger.info(
                         "OBS-SYS-RESERVED-ROUTE: %s %s the local crossbar's ext initiator; "
                         "open spec question: which local-crossbar target takes a reserved "
-                        "address above 0x10A4_FFFF (hw/sys/sep/doc/fabric.adoc:146-152)",
+                        "address above 0x10A4_FFFF (hw/sys/sep/doc/fabric.adoc:148-154)",
                         where,
                         "arrived at" if r.ext_reached else "did not arrive at",
                     )

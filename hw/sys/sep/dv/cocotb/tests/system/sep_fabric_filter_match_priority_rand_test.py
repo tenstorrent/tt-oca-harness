@@ -42,7 +42,7 @@ Legs:
   outbound, two wildcard probes with distinct LSU AxUSER values read SEP's
   source ID off PR-OUT (graded as one value for both and equal to SEP's ID,
   0xF, ``doc/integrator/src/smu-composition.adoc`` SEP row, with the reserved
-  AxUSER[11:4] 0, ``smu-composition.adoc:205-206``: CHK-FILT-SRC-ID),
+  AxUSER[11:4] 0, ``smu-composition.adoc:207-208``: CHK-FILT-SRC-ID),
   and the exact and
   mismatch cells then take that ID as stimulus, so they grade that the
   outbound filter matches ``src_id`` against the replaced AxUSER[3:0];

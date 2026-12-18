@@ -648,6 +648,8 @@ module smc_uvm_top
     logic sync_irq;
     logic [smc_pkg::NumGpioWraps-1:0]     gpio_interrupt;
     logic [smc_config_pkg::NumUart-1:0]   uart_interrupt;
+    logic [smc_config_pkg::NumI2c-1:0]    i2c_interrupt;
+    logic [smc_config_pkg::NumI3c-1:0]    i3c_interrupt;
     // Boundary ports observed only by the cov/sv functional-coverage modules.
     logic                                  rst_primary_periph_clk_n;
     smc_efuse_pkg::efuse_map_t             shadow_regs;
@@ -1338,6 +1340,34 @@ module smc_uvm_top
     assign tb_cpu_scratch_read_count  = `CPU_MEM_DV.scratch_ram_read_count_q;
     assign tb_cpu_scratch_bank_read_count = `CPU_MEM_DV.scratch_ram_bank_read_count_q;
     assign tb_cpu_scratch_write_count = `CPU_MEM_DV.scratch_ram_write_count_q;
+
+    // Narrow-store lane counts: one per register block, taken at the block's internal write
+    // request (after its AXI4-Lite port). A request counts when its bit enables cover exactly one
+    // 32-bit half and the write data on the other half is all ones. A stalled request counts
+    // once, in the cycle the block accepts it.
+`define SMC_NARROW_ONES_COUNT(NAME, REG)                                                   \
+    logic [31:0] NAME``_q;                                                                 \
+    always_ff @(posedge REG.clk or negedge REG.arst_n) begin                               \
+        if (!REG.arst_n) begin                                                             \
+            NAME``_q <= '0;                                                                \
+        end else if (REG.cpuif_req && REG.cpuif_req_is_wr && !REG.cpuif_req_stall_wr &&    \
+                     ((REG.cpuif_wr_biten == 64'hFFFF_FFFF_0000_0000 &&                    \
+                       REG.cpuif_wr_data[31:0] == 32'hFFFF_FFFF) ||                        \
+                      (REG.cpuif_wr_biten == 64'h0000_0000_FFFF_FFFF &&                    \
+                       REG.cpuif_wr_data[63:32] == 32'hFFFF_FFFF))) begin                  \
+            NAME``_q <= NAME``_q + 32'd1;                                                  \
+        end                                                                                \
+    end                                                                                    \
+    assign NAME = NAME``_q;
+    `SMC_NARROW_ONES_COUNT(tb_narrow_ones_cpu_ctrl_count,
+                           u_dut.u_smc.u_smc_cpu_wrapper.u_smc_cpu_ctrl_wrap.u_cpu_ctrl_reg)
+    `SMC_NARROW_ONES_COUNT(
+        tb_narrow_ones_base_config_count,
+        u_dut.u_smc.u_smc_base.u_internal_regs.u_smc_base_config_wrap.u_smc_base_config_reg)
+    `SMC_NARROW_ONES_COUNT(
+        tb_narrow_ones_dfx_ctrl_count,
+        u_dut.u_smc.u_smc_base.u_internal_regs.u_smc_dfx_ctrl_status_wrap.u_dfx_ctrl_status_reg)
+`undef SMC_NARROW_ONES_COUNT
     assign tb_cpu_dcache_write_count  = `CPU_MEM_DV.dcache_data_write_count_q;
     assign tb_cpu_fw_mailbox          = `CPU_MEM_DV.fw_mailbox_q;
     assign tb_cpu_fw_mailbox_valid    = `CPU_MEM_DV.fw_mailbox_valid_q;
@@ -1525,7 +1555,7 @@ module smc_uvm_top
         .cla_ext_action_custom_o    (cla_ext_action_custom),
         .xtrigger_ss_o              (),
         .xtrigger_ss_i              ('0),
-        .tdr_dbg_ctrl_clock_stop_en_i (1'b0),
+        .tdr_dbg_ctrl_clock_stop_en_i (tb_tdr_dbg_ctrl_clock_stop_en),
         .tdr_dbg_ctrl_clocks_stopped_by_cla_o (),
         .ext_debug_bus_i            (ext_debug_bus_tb),
         // DFT scan controls: cocotb drives tb_test_en_i (default 0 in bring-up) and
@@ -1552,6 +1582,8 @@ module smc_uvm_top
         .smc_cpu_jtag_version_i     (4'h1),
         .gpio_interrupt_o           (gpio_interrupt),
         .uart_interrupt_o           (uart_interrupt),
+        .i2c_interrupt_o            (i2c_interrupt),
+        .i3c_interrupt_o            (i3c_interrupt),
         .efuse_debug_bus_o          ()
     );
 
@@ -1721,6 +1753,8 @@ module smc_uvm_top
     assign tb_uart_irq_combined = u_dut.u_smc.peripheral_interrupts[21:18];
     assign tb_i2c_irq = u_dut.u_smc.peripheral_interrupts[25:23];
     assign tb_i3c_irq = u_dut.u_smc.peripheral_interrupts[12 +: smc_config_pkg::NumI3c];
+    assign tb_i2c_interrupt = i2c_interrupt;
+    assign tb_i3c_interrupt = i3c_interrupt;
     assign tb_mailbox_irq_any = |u_dut.u_smc.peripheral_interrupts[7:0];
     assign tb_avsbus_irq      = u_dut.u_smc.peripheral_interrupts[22];
     assign tb_telemetry_irq_any = |u_dut.u_smc.peripheral_interrupts[10:8];
@@ -2039,6 +2073,7 @@ module smc_uvm_top
     assign tb_zeroer_outstanding = `SMC_ZEROER.outstanding_reqs;
     assign tb_zeroer_dest_addr   = `SMC_ZEROER.dest_addr;
     assign tb_zeroer_size        = `SMC_ZEROER.size;
+    assign tb_zeroer_int_en      = `SMC_ZEROER.int_en;
     assign tb_zeroer_trigger     = `SMC_ZEROER.status_swacc[1];
     assign tb_zeroer_status_read = `SMC_ZEROER.status_swacc[0];
     assign tb_zeroer_strb_dest   = `SMC_ZEROER.u_zeroer_reg.decoded_reg_strb.DEST_ADDR;
@@ -6371,6 +6406,7 @@ module smc_uvm_top
     // Telemetry reset follows the cold reset; external debug bus idle at 0.
     assign tb_rst_telemetry_hold = 1'b0;
     assign tb_ext_debug_bus      = '0;
+    assign tb_tdr_dbg_ctrl_clock_stop_en = 1'b0;
 
     // Telemetry ATB receivers quiet with AFREADY high.
     assign tb_telemetry0_atdata  = '0;
@@ -6677,6 +6713,8 @@ module smc_dual_inst
         .gated_clk_periph_i3c_o     (),
         .gpio_interrupt_o           (),
         .uart_interrupt_o           (),
+        .i2c_interrupt_o            (),
+        .i3c_interrupt_o            (),
         .efuse_debug_bus_o          ()
     );
 

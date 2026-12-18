@@ -35,7 +35,12 @@ seed = 1
 timeout_sec = 900
 tags = ["km", "efuse", "subsystem", "cpu"]
 run_modes = ["cpu"]
-args = ["+km_rom_hex=km_rom_coexist.parhex"]
+args = [
+  "+km_rom_hex=km_rom_coexist.parhex",
+  # The sensed state disables SEP core debug, so the CPU starts at the Boot ROM
+  # base; this ROM image jumps to the ICCM base.
+  "+sep_boot_rom_image=sep_boot_rom_iccm_jump.hex",
+]
 
 [[tests]]
 # KM -> OTBN sideload consume-proof KAT on a known 384-bit key, frontdoor only.
@@ -76,7 +81,13 @@ reseed = 1
 timeout_sec = 3600
 tags = ["km", "aes", "cpu", "subsystem", "entropy", "sep_spec_log"]
 run_modes = ["cpu"]
-args = ["+esrc_noise_force", "+km_rom_hex=rom_main.rom.parhex"]
+args = [
+  "+esrc_noise_force",
+  "+km_rom_hex=rom_main.rom.parhex",
+  # The sensed state disables SEP core debug, so the CPU starts at the Boot ROM
+  # base; this ROM image jumps to the ICCM base.
+  "+sep_boot_rom_image=sep_boot_rom_iccm_jump.hex",
+]
 
 [[tests]]
 # KM -> HMAC sideload consume-proof KAT on a known 256-bit key, frontdoor only.

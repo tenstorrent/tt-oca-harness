@@ -113,7 +113,8 @@ three of the SMC base configuration registers:
 * `GLOBAL_BASE` (read-write, defaults to `0x4000_0000`): The
   system-level base address. Firmware must program this during early boot
   to match the adopter's system address assignment, enabling the SMC to
-  issue outbound transactions using global system addresses.
+  issue outbound transactions using global system addresses outside the SMC
+  window.
 * `REGION_SIZE` (read-only, `0x0100_0000` / 16 MiB): The size of both the
   local alias window and the global aperture, used by the SMC input fabric's
   local/global split, SMU-level routing and SEP-to-SMC decode. An access from
@@ -453,14 +454,24 @@ Both operations follow these rules:
 byte addressing the macro uses; the reference SHIM shifts it right by three.
 * *One command at a time.* `valid` is a level, not a strobe. The controller
 holds `valid` and the whole request payload stable from the cycle it issues a
-command until it has received the response, so the SHIM may sample the payload
-at any point while the command runs.
+command until it has received the response, unless it withdraws the command
+as described below. Capture the payload when the command starts: after a
+withdrawal the request is all zeros or carries the next command.
 * *When `valid` falls.* After a firmware read or program, `valid` falls in the
 cycle after the response strobe. After sensing it stays high until
 `fuse_sense_done` moves the arbiter to the firmware path, two cycles after the
-last strobe; do not treat that still-asserted request as a second read. The
-controller also withdraws `valid` without waiting for a response in these
-cases, and the SHIM must abandon the command it had started:
+last strobe; do not treat that still-asserted request as a second read.
+* *Withdrawn commands.* The controller withdraws `valid` without waiting for a
+response in the two cases below. Two rules then bind the SHIM. It must send no
+response for that command, neither `valid` nor `status`: the controller cannot
+tell which command a response belongs to, and takes a late one as the answer to
+the next command. It must run the next command from its start, and only when the
+SHIM is idle again; `valid` is a level, so a command issued in the meantime
+waits and is not lost. How the macro access of the withdrawn command ends is the
+SHIM's choice, and the controller does not depend on it. Prefer to let it end in
+the macro's own time over cutting a program short. The reference SHIM completes
+the bank access, sends no response and then takes the next command. It reports
+nothing about a withdrawn program, so firmware should read that bit back.
 ** a firmware read or program timeout expires{asterisk}
 ** firmware changes the read or program enable, where program takes priority
 over read{asterisk}
@@ -736,12 +747,21 @@ External interrupt sources visible to the adopter are `smc_ext_interrupts_i` (SM
 external interrupt input vector, width `NUM_INT_TO_SMC`),
 `smc_ext_mailbox_interrupts_o` (outbound mailbox notifications, width
 `NumMailboxes`), `gpio_interrupt_o` (GPIO edge/level events, width
-`NumGpioWraps`), and `uart_interrupt_o` (UART TX/RX events, width `NumUart`).
+`NumGpioWraps`), `uart_interrupt_o` (UART TX/RX events, width `NumUart`),
+`i2c_interrupt_o` (one per I2C instance, width `NumI2c`) and `i3c_interrupt_o`
+(one per I3C instance, width `NumI3c`).
 Drive `smc_ext_interrupts_i` as an active-high level or as a pulse that stays
 high long enough to be sampled on `clk_smc`. The pin is three-flop
 synchronized; a short asynchronous pulse can be lost. There is no
 edge-triggered mode. For the full PLIC source map see the SMC Technical
 Reference Manual.
+
+`uart_interrupt_o`, `i2c_interrupt_o` and `i3c_interrupt_o` are on the
+peripheral clock. Each bit is combinational from the instance's interrupt
+flops and can glitch, so synchronize it at the consumer. Each line also reaches
+the SMC PLIC; when another CPU owns the instance, keep that PLIC source disabled
+in SMC firmware. While the instance's peripheral clock gate is closed, its line
+holds its last level.
 
 == Telemetry and Debug Integration
 

@@ -112,14 +112,14 @@ required checks; it grades nothing). Each walk names its required checks
 Every graded cell grades LC_STATE[7:0] against ``{~raw, raw}`` of the golden
 state. Every write cell, graded or not, grades ``CHK-LC-WR-NIBBLE``: bits [7:4] of
 the readback word equal the complement of its bits [3:0], whatever nibble the write
-carried in bits [7:4] (``hw/sys/sep/doc/otp_fuse_controller.adoc:283-284``: the
+carried in bits [7:4] (``hw/sys/sep/doc/otp_fuse_controller.adoc:284-285``: the
 shadow encodes the state as ``{~raw[3:0], raw[3:0]}``). No text states the response
 of an LC_STATE write, so the line logs ``resp=`` and no check grades it.
 Every graded cell grades ``CHK-LC-STATE-PORT``: the ``lc_state_o`` port (tap
 ``lc_state_probe_o``) equals LC_STATE[7:0] at ``efuse_shadow_probe_o`` and
 ``{~raw, raw}`` of the cell's golden state. ``doc/integrator/src/smu-sep.adoc:278``
 gives ``lc_state_o`` as the differentially encoded LC_STATE shadow, and
-``hw/sys/sep/doc/otp_fuse_controller.adoc`` (fuse fields table, row ``LC_STATE``) gives that encoding as
+``hw/sys/sep/doc/otp_fuse_controller.adoc:283-285`` (fuse fields table, row ``LC_STATE``) gives that encoding as
 ``{~raw[3:0], raw[3:0]}`` in bits [7:0].
 Every write cell also carries, in LC_STATE[31:8], one bit that no earlier write
 or the sensed word set; ``CTRL-LC-WR-LANDED`` requires that bit in the readback,

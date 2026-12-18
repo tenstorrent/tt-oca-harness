@@ -104,8 +104,8 @@ Checkers (log shape ``CHK-<ID> PASS|FAIL seed=<n> ...``):
                       reset value 0.
   CHK-DMA-ALIAS-FORM  three copies (widths 1, 2, 4; drawn side, mode and
                       chunking; a fixed side runs one chunk) and one SHA-2 run
-                      programmed in the local-alias form (``fabric.adoc:161-162``,
-                      ``memory_map.adoc:38``): image, AR/AW addresses and
+                      programmed in the local-alias form (``fabric.adoc:163-164``,
+                      ``memory_map.adoc:39``): image, AR/AW addresses and
                       WSTRB, or the digest, equal the direct-form golden
                       (``env/sep_dma_model.DmaXfer``, hashlib). Control (else
                       CTRL-MISSING): SEP_LOCAL_BASE_ADDR reads its reset value.
@@ -113,11 +113,13 @@ Checkers (log shape ``CHK-<ID> PASS|FAIL seed=<n> ...``):
                       the local-alias form of a drawn 8-byte-aligned
                       SEP_LOCAL_BASE_ADDR V1 (top nibble D, bits [27:25] not
                       all 0) and V2 (top nibble E, bits [27:3] the complement
-                      of V1): the register reads back each value and then the
-                      reset value after the restore (``sep_cpu_ctrl.rdl``,
-                      sw = rw), and image, AR/AW addresses and WSTRB equal the
-                      direct-form golden (``cpu.adoc:59-66``,
-                      ``fabric.adoc:161-162``).
+                      of V1): the register reads back each value with bits
+                      [11:0] cleared, the base being a multiple of 4 KiB, and
+                      then the reset value after the restore
+                      (``sep_cpu_ctrl.rdl``, sw = rw); the copies use the held
+                      base, and image, AR/AW addresses and WSTRB equal the
+                      direct-form golden (``cpu.adoc:59-68``,
+                      ``fabric.adoc:163-164``).
   CHK-DMA-FIXED-CHUNK a copy of two chunks of a drawn 4 to 64 bytes at width 4,
                       source INCREMENT=0 and WRAP=0, destination INCREMENT=1,
                       with the source programmed in a drawn direct or alias
@@ -164,7 +166,11 @@ Checkers (log shape ``CHK-<ID> PASS|FAIL seed=<n> ...``):
                       cannot pass on the CHUNK_DONE it found.
   CHK-DMA-RO-HOLD     after each Leg D continuation run: each SHA2_DIGEST word
                       v reads v after a write of ~v (``sw = r``); the write
-                      response is logged.
+                      response is logged. Control, else CTRL-MISSING
+                      (CTRL-DMA-RO-HOLD-AW): the writes show exactly one AW
+                      handshake at each SHA2_DIGEST offset, in order, on the
+                      DMA CSR target port (PR-DMACSR), so a write that does not reach
+                      its word cannot pass on the value it found.
   CHK-DMA-NOGO        CONTROL with INITIAL_TRANSFER=1 and GO=0: no AR or AW,
                       no BUSY rise and BUSY=0, DONE unchanged over 2000 clocks
                       (``dma.adoc:83-84``). Controls: CTRL-DMA-NOGO-WR, CONTROL
@@ -564,6 +570,9 @@ BLOCKSTOP_SPLIT = 2
 REBASE_TOPS = (0xD, 0xE)
 # Bits [27:3]; bits [2:0] stay 0 so each 64-bit beat keeps its lanes.
 REBASE_MID = 0x0FFF_FFF8
+# SEP_LOCAL_BASE_ADDR is a multiple of 4 KiB (sep_cpu_ctrl.rdl description): bits
+# [11:0] read as zero and ignore writes. Taken from the text, not the field mask.
+LOCAL_BASE_GRANULE = 0x1000
 # Copy sizes of the narrow-width and large copies. The narrow-width totals
 # stay at or below NARROW_TOTAL_MAX. CHK-DMA-SIZE-LARGE grades the large copy
 # (above NARROW_TOTAL_MAX, up to LARGE_TOTAL_MAX); no text states a maximum
@@ -578,8 +587,8 @@ DMA_CSR_BASE = sym("SECURE_DMA_REG_MAP_BASE_ADDR")
 DMA_CSR_LAST = DMA_CSR_BASE + sym("SECURE_DMA_REG_MAP_SIZE") - 1
 IN_ENTRY = 0
 # Local alias: the window at SEP_LOCAL_BASE_ADDR reaches 0x1000_0000, the SEP
-# SRAM base (hw/sys/sep/doc/fabric.adoc:161-162; "0xD000_0000 aliases
-# 0x1000_0000", hw/sys/sep/doc/memory_map.adoc:38).
+# SRAM base (hw/sys/sep/doc/fabric.adoc:163-164; "0xD000_0000 aliases
+# 0x1000_0000", hw/sys/sep/doc/memory_map.adoc:39).
 LOCAL_ALIAS = SEP_CPU_CTRL.reset("SEP_LOCAL_BASE_ADDR")
 LOCAL_BASE_REG = SEP_CPU_CTRL.addr("SEP_LOCAL_BASE_ADDR")
 # SHA2_DIGEST_0[16] reset value (secure_dma.rdl SHA2_DIGEST_0, sw = r).
@@ -3114,8 +3123,9 @@ class sep_dma_transfer_matrix_rand_test(sep_base_test):
 
         SHA2_DIGEST_0[16] is ``sw = r`` (``secure_dma.adoc`` SHA2_DIGEST_0). No
         text states the response of a write to it, so the response is logged.
-        CTRL-DMA-RO-HOLD-WR requires each write to reach the DMA CSR port: one
-        AW handshake on PR-DMACSR at each of the DIGEST_WORDS word offsets.
+        CTRL-DMA-RO-HOLD-AW requires each write to reach its word: one AW
+        handshake on PR-DMACSR at each of the DIGEST_WORDS word offsets, in
+        order, and no other AW.
         """
         ops = self.ops
         before = await ops.read_digest(DIGEST_WORDS)
@@ -3127,13 +3137,15 @@ class sep_dma_transfer_matrix_rand_test(sep_base_test):
         aw = [b.addr for b in self.csr_tap.since(m_csr, "aw")]
         want = [(DIGEST_BASE + 4 * i) & 0xFFF for i in range(DIGEST_WORDS)]
         got = [a & 0xFFF if a is not None else None for a in aw]
+        per_word = [got.count(o) for o in want]
         ctrl = (
-            f"aw_count={len(aw)} expect={DIGEST_WORDS} "
+            f"aw={len(aw)} expect={DIGEST_WORDS} per_word={per_word} "
+            f"expect_per_word=1 words={DIGEST_WORDS} "
             f"aw_offsets={','.join(f'0x{a:03x}' if a is not None else 'x' for a in got)} {tag}"
         )
         if got != want:
-            self._ctrl_missing("CTRL-DMA-RO-HOLD-WR", ctrl)
-        self.logger.info("CTRL-DMA-RO-HOLD-WR PASS seed=%d %s", self.seed, ctrl)
+            self._ctrl_missing("CTRL-DMA-RO-HOLD-AW", ctrl)
+        self.logger.info("CTRL-DMA-RO-HOLD-AW PASS seed=%d %s", self.seed, ctrl)
         after = await ops.read_digest(DIGEST_WORDS)
         changed = [
             f"{i}:0x{a:08x}/0x{b:08x}" for i, (a, b) in enumerate(zip(after, before)) if a != b
@@ -3253,13 +3265,14 @@ class sep_dma_transfer_matrix_rand_test(sep_base_test):
             base = (top << 28) | bits
             await self._local_base(SepAxiOp.WRITE, base)
             got = await self._local_base(SepAxiOp.READ) & M32
-            src = base + (x.src_base - SRAM_BASE)
-            dst = base + (x.dst_base - SRAM_BASE)
+            held = base & ~(LOCAL_BASE_GRANULE - 1)
+            src = held + (x.src_base - SRAM_BASE)
+            dst = held + (x.dst_base - SRAM_BASE)
             meas = await self._cell_measure(cd, src=src, dst=dst, tag_extra=" form=rebase")
             ev = meas["rec"].ev
             addr_mm, strb_mm, _ = self._beat_mm(x, ev)
             ok = (
-                got == base
+                got == held
                 and meas["mism"] == 0
                 and meas["guard_ok"]
                 and meas["src_ok"]
@@ -3271,7 +3284,7 @@ class sep_dma_transfer_matrix_rand_test(sep_base_test):
             self._pass(
                 "CHK-DMA-ALIAS-REBASE",
                 ok,
-                f"base=0x{base:08x} readback=0x{got:08x} cell={cell_name(cd.cell)} "
+                f"base=0x{base:08x} readback=0x{got:08x} expect_readback=0x{held:08x} cell={cell_name(cd.cell)} "
                 f"enc={cd.enc} n={cd.n} chunk={cd.chunk} prog_src=0x{src:08x} "
                 f"prog_dst=0x{dst:08x} mem_mismatch={meas['mism']} "
                 f"guard_ok={meas['guard_ok']} addr_mismatch={addr_mm} strb_mismatch={strb_mm} "

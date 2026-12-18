@@ -22,7 +22,7 @@ observes the BITE reset request on the ``sep`` output ``wdt_timer_rst_req_o``.
 
 Store-response contract. The CPU LSU passes the AXI B response of a store to the core. A
 store that ends with a bus error is reported as a bus-error NMI with ``mcause`` = 0xF000_0000
-(``hw/sys/sep/doc/cpu.adoc:72-73``). ``mdseac`` captures the address of the store and stays
+(``hw/sys/sep/doc/cpu.adoc:74-75``). ``mdseac`` captures the address of the store and stays
 locked until software writes ``mdeau`` (VeeR EL2 Programmer's Reference Manual, chapter
 "Memory Map": section "Imprecise Bus Error Non-Maskable Interrupt" and the register
 sections "D-Bus First Error Address Capture Register (mdseac)" and "D-Bus Error Address
@@ -135,7 +135,7 @@ _WIRE_LINE_RE = re.compile(
 _WRITABLE_SUFFIX = " reset wire OK, writable after release"
 _BANNER = "SEP reset+WDT sanity test"
 
-# Store-response legs. Bus-error NMI mcause values (hw/sys/sep/doc/cpu.adoc:72-73):
+# Store-response legs. Bus-error NMI mcause values (hw/sys/sep/doc/cpu.adoc:74-75):
 # 0xF000_0000 is a store bus error and 0xF000_0001 a load bus error.
 _MCAUSE_STORE_BUS_ERR = 0xF000_0000
 _MCAUSE_LOAD_BUS_ERR = 0xF000_0001

@@ -107,7 +107,7 @@ _ESRC_CTRL_RSVD0 = ENTROPY_SOURCE.fields("CTRL")["RSVD0"]["bm"]
 # (entropy_source.rdl CTRL).
 _ESRC_CTRL_DS_LSB = 1 << ENTROPY_SOURCE.fields("CTRL")["DOWNSAMPLE_RATE"]["bp"]
 # Read data of a new transaction on an isolated path: SLVERR with 0x1501A7ED in
-# each 32-bit word (hw/sys/sep/doc/reset_controller.adoc:140-142). No generated
+# each 32-bit word (hw/sys/sep/doc/reset_controller.adoc:142-144). No generated
 # constant holds it.
 ISO_DATA = 0x1501_A7ED
 
@@ -557,7 +557,7 @@ class sep_trng_reset_recovery_test(sep_base_test):
         # AR and one R handshake of each stage belong to its drain read. A read
         # the stage accepted before its isolate request rose, and whose answer
         # completes after that rise, is accepted traffic the isolate must drain
-        # (reset_controller.adoc:143).
+        # (reset_controller.adoc:145).
         stage_states = []
         stage_text = []
         stage_ar_req = []
@@ -586,7 +586,7 @@ class sep_trng_reset_recovery_test(sep_base_test):
             int.from_bytes(bytes(response.data), "little") for response in drain_responses
         ]
         # An accepted read drains OKAY; a read the isolate did not accept gets
-        # the isolated answer (reset_controller.adoc:140-142, :156).
+        # the isolated answer (reset_controller.adoc:142-144, :158).
         refused_data = [
             data for code, data in zip(drain_codes, drain_data, strict=True) if code == RESP_SLVERR
         ]
@@ -596,7 +596,7 @@ class sep_trng_reset_recovery_test(sep_base_test):
         # no text fixes at this point, so their OKAY data is logged only.
         # A read the stage accepted strictly after its isolate request rose is a
         # new transaction: SLVERR with the isolated read data
-        # (reset_controller.adoc:140-142). An AR in the cycle the request rises
+        # (reset_controller.adoc:142-144). An AR in the cycle the request rises
         # is logged only: no text states which side of the request it falls on.
         new_bad = []
         for name, state, (ar, req), code, data in zip(
@@ -613,7 +613,7 @@ class sep_trng_reset_recovery_test(sep_base_test):
                 self.logger.info(
                     "OBS-TRNG-DRAIN-SAME-CYCLE: %s ar@%d req@%d resp=%d data=0x%08x; open spec "
                     "question: whether an AR accepted in the cycle the isolate request rises "
-                    "is a new transaction (reset_controller.adoc:140-143)",
+                    "is a new transaction (reset_controller.adoc:142-145)",
                     name,
                     ar,
                     req,

@@ -32,7 +32,7 @@ The host also grades the direction:
                   landed; both checks above require it, else CTRL-MISSING.
 
 Half-zero legs (the half of WRITE_DATA that a 32-bit store does not write):
-``doc/programmer/src/sep-smc-common.adoc:438-441`` states that SEP writes to
+``doc/programmer/src/sep-smc-common.adoc:440-443`` states that SEP writes to
 the mailbox write zeroes to the half of the data register not written, and
 ``hw/ip/axi_lite_mailbox_unit/regs/axil_mailbox.rdl:24-26`` states that byte
 lanes whose strobe is 0 are pushed as 0. After the direction leg the firmware

@@ -245,7 +245,7 @@ def funnel_register(name: str) -> RdlReg:
 
 
 def dfd_register(path: str) -> RdlReg:
-    """One register of the SMC DFX control block, by its IP-XACT path."""
+    """One register of the SMC DFX control block, by its RDL hierarchy path."""
     return rdl_register(path)
 
 

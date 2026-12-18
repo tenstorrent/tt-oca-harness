@@ -17,16 +17,16 @@ Wrapper Address Map; ``hw/sys/sep/doc/otp_fuse_controller.adoc:158-160``: JTAG a
 reach the same internal space).
 
 A JTAG read and a JTAG write of ``EFUSE_BANK_INIT_TIME``, the shim window, answer OKAY
-(CHK-JTAG-SHIM-ALLOW), the positive control of the PROD and RMA_SIP deny in
+(CHK-JTAG-SHIM-ALLOW), the positive control of the restricted-state deny in
 ``sep_efuse_jtag_access_rand_test``, and the JTAG read-back after the write returns the
 written value (CTRL-JTAG-SHIM-WRITE), so a JTAG write that reaches the shim register
 shows at the read-back. The first JTAG read, before any write to the shim, returns the
 RDL reset value (CHK-JTAG-SHIM-ALLOW-DATA;
 ``hw/ip/efuse/dv/models/regs/efuse_shim_ctrl.rdl:18``, placed in the SEP map by
-``hw/sys/sep/doc/memory_map.adoc:160-166``). The leaf writes the RDL reset value back.
+``hw/sys/sep/doc/memory_map.adoc:164-170``). The leaf writes the RDL reset value back.
 
 Only the ``EFUSE_SHIM_SIZE`` bytes of the shim window reach the shim
-(``hw/sys/sep/doc/memory_map.adoc:160-164``; ``hw/ip/efuse/doc/interface.adoc:56-59``:
+(``hw/sys/sep/doc/memory_map.adoc:164-168``; ``hw/ip/efuse/doc/interface.adoc:56-59``:
 the wrapper merges JTAG accesses to the shim window). JTAG writes of the complement of
 the shim register value to the page words above and to 8-byte-aligned addresses outside
 the page and the shim window leave the JTAG read-back of ``EFUSE_BANK_INIT_TIME``

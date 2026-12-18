@@ -539,6 +539,8 @@ module smu_wrapper_uvm_top
   logic secure_tm_w;
   logic [smc_pkg::NumGpioWraps-1:0]   gpio_interrupt_w;
   logic [smc_config_pkg::NumUart-1:0] uart_interrupt_w;
+  logic [smc_config_pkg::NumI2c-1:0]  i2c_interrupt_w;
+  logic [smc_config_pkg::NumI3c-1:0]  i3c_interrupt_w;
 
   always_comb begin
     smc_ext_interrupts_w = '0;
@@ -555,6 +557,8 @@ module smu_wrapper_uvm_top
   assign tb_smc_wdt_second_timeout = smc_ras_w.wdt_second_timeout;
   assign tb_gpio_interrupt         = gpio_interrupt_w;
   assign tb_uart_interrupt         = uart_interrupt_w;
+  assign tb_i2c_interrupt          = i2c_interrupt_w;
+  assign tb_i3c_interrupt          = i3c_interrupt_w;
 
   always_comb begin
     for (int ss = 0; ss < 32; ss++) begin
@@ -1490,9 +1494,9 @@ module smu_wrapper_uvm_top
   assign dtp_cla_clock_stop_en = u_dut.u_smu.dtp_cla_clock_stop_en;
   assign tb_bsr_select = bsr_ctrl_w.select;
   assign tb_smc_jtag2axi_security_disable =
-        u_dut.u_smu.u_dtp.u_jtag_intf_unit.u_jtag_ptap.smc_jtag2axi_security_disable;
+        u_dut.u_smu.u_dtp.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.smc_jtag2axi_security_disable;
   assign tb_otp_jtag2axi_security_disable =
-        u_dut.u_smu.u_dtp.u_jtag_intf_unit.u_jtag_ptap.smc_otp_jtag2axi_security_disable;
+        u_dut.u_smu.u_dtp.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.smc_otp_jtag2axi_security_disable;
 
   // ------------------------------------------------------------------
   // External SMN AXI4 egress: the shared slave agent answers on u_axi_out_if
@@ -1834,6 +1838,8 @@ module smu_wrapper_uvm_top
     .ext_debug_bus_i ('0),
     .gpio_interrupt_o (gpio_interrupt_w),
     .uart_interrupt_o (uart_interrupt_w),
+    .i2c_interrupt_o (i2c_interrupt_w),
+    .i3c_interrupt_o (i3c_interrupt_w),
     .sep_efuse_debug_bus_o (),
     .smc_efuse_debug_bus_o (),
 

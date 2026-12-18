@@ -12,7 +12,7 @@ The expected cells come from the ``ocah_*`` annotations of
 ``hw/sys/sep/regs/include/sep_memory_map.rdl`` (hole and past-extent responses,
 through ``env.sep_decode_resp``) and the register allocation of the generated
 register header (``seq_lib.sep_row_response_seq``). The map states each cell for a
-32-bit access at the inbound AXI port (``hw/sys/sep/doc/memory_map.adoc:69-72``),
+32-bit access at the inbound AXI port (``hw/sys/sep/doc/memory_map.adoc:71-74``),
 so every
 graded single beat uses AxSIZE 2 in both halves of the 64-bit data bus; an
 AxSIZE 3 access is logged (``INFO-ROW-SIZE3``) and not graded, except the
@@ -66,7 +66,7 @@ reads back.
 
 CHK-ROW-KM-BASE: one SI read of the mailbox base word ``SEP_WRITE_DATA``
 (``hw/ip/key_manager/regs/km_mailbox_sep.rdl:37``) does not answer DECERR: the
-mailbox register block owns its whole page (``doc/trm/src/memory_map.adoc:89-91,
+mailbox register block owns its whole page (``doc/trm/src/memory_map.adoc:90-92,
 100-101``). The response code and data of this read of a write-only register are
 not specified and are logged on ``INFO-ROW-KM-BASE``, not graded.
 
@@ -151,8 +151,8 @@ at byte offset 2 of the watchdog ``WKUP_THOLD_LO`` word answer OKAY, and the
 writes of the same shapes answer SLVERR. "A narrow read inside a register
 returns OKAY"; a partial write, "a byte strobe that misses a byte the register
 owns", gets a TL-UL error and "the faulting access also received SLVERR
-synchronously" (``hw/sys/sep/regs/blocks/sep_cpu_ctrl/sep_cpu_ctrl.rdl:403-408``;
-the watchdog block is ``PERIPH_BUS_ERR_STATUS.wdt``, ``:458``). The word after the
+synchronously" (``hw/sys/sep/regs/blocks/sep_cpu_ctrl/sep_cpu_ctrl.rdl:410-415``;
+the watchdog block is ``PERIPH_BUS_ERR_STATUS.wdt``, ``:465``). The word after the
 write and the other sub-word targets are logged (``INFO-REG-SUBWORD``). Control
 CTRL-REG-SUBWORD-SHAPE: the LSU (``s_axi``) read address handshake of each shape
 carries the byte address and AxSIZE 0 or 1, since a 32-bit read also answers
@@ -211,9 +211,9 @@ drawn address.
 CHK-ROW-SIZE3: an SI AxSIZE 3 read and write at the last register of the
 entropy source block (its register extent is 4 mod 8, so the upper half of the
 beat lies past the extent) answer SLVERR on RRESP and on BRESP
-(``hw/sys/sep/doc/memory_map.adoc:81-83``: a generated register block answers
+(``hw/sys/sep/doc/memory_map.adoc:83-85``: a generated register block answers
 SLVERR past its last register, "a 64-bit access to the last register of a
-block with 32-bit registers" included; ``doc/trm/src/memory_map.adoc:138-145``).
+block with 32-bit registers" included; ``doc/trm/src/memory_map.adoc:139-146``).
 The leaf derives the cell from the generated register allocation and fails
 when that extent is not 4 mod 8. The 64-bit read data has no stated value and
 is logged on ``INFO-ROW-SIZE3 kind=straddle``, as is an AES straddle read at its
@@ -247,7 +247,7 @@ and direction is graded on the same rules. OBS-ROW-REGPAGE-BURST: the per-beat
 response codes and read data of every register-page burst and exclusive access
 are logged, not graded: register regions accept single beats only, and the later
 beats of a burst "may be answered with errors or reach other registers"
-(``hw/sys/sep/doc/memory_map.adoc:95-99``), and no SEP document states whether a
+(``hw/sys/sep/doc/memory_map.adoc:97-101``), and no SEP document states whether a
 register target has an exclusive monitor. OBS-ROW-REGPAGE-KEEP: for each write
 burst in the unbacked rest, the LSU snapshot of the stable registers of its page
 before and after the burst, and their difference, are logged, not graded.
@@ -266,7 +266,7 @@ Target attribute leg (after the register-page legs, window closed). The leg adds
 with ``allow_ns`` 0) and entries 3 and 4 over the SEP External window (``allow_ns``
 1 and 0), and resets all three after it. Each access draws AxPROT (both NS
 values), AxUSER (all bits; AxUSER[11:4] are reserved and the filters ignore them,
-``doc/integrator/src/smu-composition.adoc:205-208``), AxQOS, AxREGION, AxID and
+``doc/integrator/src/smu-composition.adoc:207-210``), AxQOS, AxREGION, AxID and
 WUSER and then inverts them; AxCACHE takes a complementary non-reserved pair and
 AxLOCK is 0. The rounds alternate the two sets, so every field bit moves both ways
 on each target. The leg's filter model (``env/sep_filter_model.py``) gives the
@@ -277,7 +277,7 @@ DMA, timer, OTBN, HMAC, KMAC, CSRNG, EDN, entropy source, eFuse wrapper and ABR
 targets: four drawn-attribute writes land (RDL write result), and four
 drawn-attribute reads return the model value.
 CHK-ROW-ATTR-CELL: drawn-attribute reads and writes of a TRNG window word answer
-DECERR with 0xBADCAB1E (``hw/sys/sep/doc/memory_map.adoc:85-92``, generated map
+DECERR with 0xBADCAB1E (``hw/sys/sep/doc/memory_map.adoc:87-94``, generated map
 note 7), of a Reserved row inside the crypto region answer the generated Reserved
 cell, entropy pool writes of AxSIZE 3, 0, 1 and 2 answer SLVERR
 (``hw/sys/sep/doc/entropy_pool.adoc:38-39``) and an unmapped pool read answers
@@ -288,7 +288,7 @@ its code is adopter-defined and logged (OBS-ROW-EXT-RESP).
 CHK-ROW-EXT-SHIM: drawn-attribute SI writes of the shim word's own value and SI
 reads of it never leave on the extension port, and the SI read and the LSU read
 after each access return the value the LSU read before them
-(``hw/sys/sep/doc/memory_map.adoc:160-166``); codes logged (OBS-ROW-EXT-SHIM-RESP).
+(``hw/sys/sep/doc/memory_map.adoc:164-170``); codes logged (OBS-ROW-EXT-SHIM-RESP).
 CTRL-ROW-EXT-ADDR29: the local crossbar's ext initiator sees AWADDR[29] set and
 then clear. CTRL-ROW-TGT-RAND: every access of the leg ran.
 
@@ -303,7 +303,7 @@ CHK-ROW-TGT-W: an SI write of the complement of a register word, with each
 attribute set, answers OKAY and the LSU read-back equals the RDL write result,
 which differs from the word before. The targets are a DMA and a watchdog
 register, the SPI host ``CSID``, a crypto register and the eFuse shim
-``EFUSE_BANK_INIT_TIME`` (``hw/sys/sep/doc/memory_map.adoc:160-165``). The SI
+``EFUSE_BANK_INIT_TIME`` (``hw/sys/sep/doc/memory_map.adoc:164-169``). The SI
 read after each write is graded by CHK-ROW. CTRL-ROW-ATTR: the SI handshake
 carried the set. CTRL-ROW-TGT-NONZERO: for a row whose live word must read
 non-zero, at least one graded target-leg read of each register expects a
@@ -319,14 +319,14 @@ word answers SLVERR with zero data (``hw/sys/sep/doc/entropy_pool.adoc:38-39,
 46-48``), after a 64-bit STATUS probe that answers OKAY.
 
 CHK-ROW-TGT-TRNG: with no TRNG fitted, SI single-beat reads and writes (32-bit
-and 1-byte) with each set answer DECERR (``hw/sys/sep/doc/memory_map.adoc:85-91``).
+and 1-byte) with each set answer DECERR (``hw/sys/sep/doc/memory_map.adoc:87-93``).
 CTRL-ROW-TGT-TRNG: the bench TRNG responder is off and each access shows one
 PR-TRNG handshake; its AxPROT is logged.
 
 CHK-ROW-TGT-EXT: SI single beats and INCR (AxLEN n and its complement), WRAP and
 FIXED bursts to the extension port window leave on PR-EXT once with the issued
-address, AxLEN, AxSIZE and AxBURST (``hw/sys/sep/doc/fabric.adoc:149-152,
-168-171``) and the issued AxCACHE (``hw/sys/sep/doc/cpu.adoc:124-125``), and the
+address, AxLEN, AxSIZE and AxBURST (``hw/sys/sep/doc/fabric.adoc:151-154,
+168-171``) and the issued AxCACHE (``hw/sys/sep/doc/cpu.adoc:126-127``), and the
 initiator receives the port's response codes beat for beat. The bench responder
 answers each request with a seeded code: each burst shape answers SLVERR in one
 direction and OKAY in the other, and each single beat draws OKAY or SLVERR.
@@ -396,7 +396,7 @@ SI reads of the word issued together while RREADY is held each answer OKAY with
 the fourth word, and the LSU reads it (writes with one AxID complete in issue
 order, IHI 0022 A6) (``EFUSE_BANK_INIT_TIME`` is one 32-bit RW field,
 ``hw/ip/efuse/dv/models/regs/efuse_shim_ctrl.rdl``;
-``hw/sys/sep/doc/memory_map.adoc:160-165``). An SI write of the value before
+``hw/sys/sep/doc/memory_map.adoc:164-169``). An SI write of the value before
 then answers OKAY and the LSU reads it back.
 CHK-ROW-EXT-HOLD: four SI writes and then four SI reads of the extension port
 word, each batch issued together with one AxID while BREADY or RREADY is held,
@@ -404,7 +404,7 @@ each leave on PR-EXT once at the issued address. The bench extension port
 responder (``+sep_ext_port_responder``) answers the k-th port write and the k-th
 port read with a seeded code, OKAY or SLVERR with both present; the port
 returns those codes and the initiator receives them in issue order
-(``hw/sys/sep/doc/fabric.adoc:168-171``; one AxID keeps the responses in order,
+(``hw/sys/sep/doc/fabric.adoc:171-174``; one AxID keeps the responses in order,
 IHI 0022 A6).
 CTRL-ROW-SHIM-HOLD and CTRL-ROW-EXT-HOLD: on the ``m_axi`` pins at least three
 accesses of each batch were outstanding together and a response waited on
@@ -594,7 +594,7 @@ _LIVE_STAGE_SALT = 0x4C56_5354
 _WRAP_SALT = 0x5752_4150
 # Straddle cells: an AxSIZE 3 access at the last 32-bit register of a block whose
 # register extent is 4 mod 8, so the upper half lies past that extent.
-# hw/sys/sep/doc/memory_map.adoc:81-83 states SLVERR for a block generated from
+# hw/sys/sep/doc/memory_map.adoc:83-85 states SLVERR for a block generated from
 # SystemRDL (entropy source); the AES block is bridged to TL-UL, so its read is
 # logged only and it takes no write (its last register is shadowed).
 STRADDLE_GRADED = ("esrc",)
@@ -688,7 +688,7 @@ assert WDT_TIMER.field_mask("INTR_TEST", "wdog_timer_bark") == WDT_BARK
 TRNG_BASE = sep_reg.TRNG_REG_MAP_BASE_ADDR
 TRNG_SIZE = sep_reg.TRNG_REG_MAP_SIZE
 # With no adopter TRNG fitted the TRNG window answers DECERR with 0xBADCAB1E
-# (hw/sys/sep/doc/memory_map.adoc:85-92; generated map note 7).
+# (hw/sys/sep/doc/memory_map.adoc:87-94; generated map note 7).
 TRNG_RESP, TRNG_RDATA = RESP_DECERR, 0xBADC_AB1E
 # AXI4 AxCACHE pairs whose two values are both non-reserved and complement each
 # other (IHI 0022 A4.4), so every bit moves both ways.
@@ -730,8 +730,8 @@ SUBWORD_TARGETS = (
     ("sw_reset_n", rr.SW_RESET_N, False),
 )
 # A narrow read inside a peripheral register answers OKAY and a partial write
-# answers SLVERR (hw/sys/sep/regs/blocks/sep_cpu_ctrl/sep_cpu_ctrl.rdl:403-408;
-# the watchdog block is PERIPH_BUS_ERR_STATUS.wdt, :458).
+# answers SLVERR (hw/sys/sep/regs/blocks/sep_cpu_ctrl/sep_cpu_ctrl.rdl:410-415;
+# the watchdog block is PERIPH_BUS_ERR_STATUS.wdt, :465).
 SUBWORD_GRADED = "wdt_wkup_thold_lo"
 # Sub-word targets whose unstrobed lanes are not graded: the word holds fields
 # that hardware writes, or the RDL properties do not state the access.
@@ -755,7 +755,7 @@ _CKSUM_ORDERS = ("little", "big")
 TGT_SECURE_ENTRY = 1
 TGT_EXT_ENTRY = 2
 # A word of the external window above the eFuse shim window, sent out on the AXI
-# extension port (hw/sys/sep/doc/fabric.adoc:168-171), aligned for a 16-beat WRAP.
+# extension port (hw/sys/sep/doc/fabric.adoc:171-174), aligned for a 16-beat WRAP.
 EXT_PORT_ADDR = EXT_BASE + 0x100
 SRAM_BASE = sep_reg.SEP_SRAM_MEM_BASE_ADDR
 SRAM_SIZE = sep_reg.SEP_SRAM_MEM_SIZE
@@ -3168,7 +3168,7 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
         The target field is ``sw = rw`` in its RDL, and the inbound filter
         matches on the address, AxPROT[1], the source ID in AxUSER[3:0] and AxLEN only
         (``hw/ip/axi_filter/doc/index.adoc``, Match, Then Permit;
-        ``doc/integrator/src/smu-composition.adoc:205-208``), so no other drawn field
+        ``doc/integrator/src/smu-composition.adoc:207-210``), so no other drawn field
         changes the access. Each write
         answers OKAY and the LSU read-back is the RDL write result of the complement
         of the previous value.
@@ -3275,7 +3275,7 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
         OBS-ROW-REGPAGE-BURST: the per-beat codes and read data. Register regions
         accept single beats only and "the later beats of a burst to a register
         region may be answered with errors or reach other registers"
-        (``hw/sys/sep/doc/memory_map.adoc:95-99``), so no beat value is graded.
+        (``hw/sys/sep/doc/memory_map.adoc:97-101``), so no beat value is graded.
         OBS-ROW-REGPAGE-KEEP (write wholly in the unbacked rest): the LSU
         snapshot of the stable registers of the page before and after the burst.
         Only the SI master issues these bursts (``fabric.adoc:37-39``).
@@ -3700,7 +3700,7 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
         for op in (SepAxiOp.WRITE, SepAxiOp.READ):
             write = op is SepAxiOp.WRITE
             for row, addr, cite in (
-                ("trng", trng, "memory_map.adoc:85-92"),
+                ("trng", trng, "memory_map.adoc:87-94"),
                 ("crypto_rsvd", rsvd, "sep_memory_map.rdl Reserved row"),
             ):
                 cell = rr.expected_cell(addr, "w" if write else "r") if row != "trng" else None
@@ -3736,11 +3736,11 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
 
         CHK-ROW-EXT-FWD: each SI access above the shim leaves on the extension
         port once with the issued address (``hw/sys/sep/doc/memory_map.adoc``, SEP
-        External row: the adopter's implementation answers; ``fabric.adoc:139-151``,
+        External row: the adopter's implementation answers; ``fabric.adoc:139-153``,
         the inbound path forwards addresses below 0x4000_0000 into the local
         fabric). OBS-ROW-EXT-RESP: the response is adopter-defined, so its code is
         logged. CHK-ROW-EXT-SHIM: SI accesses to the shim word never leave on the
-        extension port (``hw/sys/sep/doc/memory_map.adoc:160-166``: the shim window
+        extension port (``hw/sys/sep/doc/memory_map.adoc:164-170``: the shim window
         is forwarded unchanged to the SHIM). Each SI write flips the lowest
         ``sw = rw`` bit of the word, and the LSU read after it returns the RDL write
         result; each SI read and the LSU read after it return the current value. The
@@ -3989,7 +3989,7 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
     ) -> None:
         """INFO-ROW-TGT-BURST: INCR, WRAP and FIXED SI bursts from ``start``, the
         writes carrying zeros. No text states the response of a burst to a register
-        region (hw/sys/sep/doc/memory_map.adoc:96-100); CHK-SI-ID-ECHO grades the
+        region (hw/sys/sep/doc/memory_map.adoc:98-102); CHK-SI-ID-ECHO grades the
         BID and RID of each one."""
         n, ncomp = self._tgt_lens()
         shapes = ((AXI_INCR, n), (AXI_INCR, ncomp), (AXI_WRAP, 15), (AXI_FIXED, 3))
@@ -4092,7 +4092,7 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
 
     async def _tgt_trng(self, vecs: list[dict[str, int]]) -> None:
         """CHK-ROW-TGT-TRNG: with no TRNG fitted the TRNG window answers DECERR to
-        single-beat reads and writes (hw/sys/sep/doc/memory_map.adoc:85-91): an SI
+        single-beat reads and writes (hw/sys/sep/doc/memory_map.adoc:87-93): an SI
         read, a 32-bit write and a 1-byte write with each vector. Control
         CTRL-ROW-TGT-TRNG: the bench TRNG responder is off, and each access shows
         one PR-TRNG address handshake; its AxPROT is logged."""
@@ -4139,8 +4139,8 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
         once with the issued address, AxLEN, AxSIZE and AxBURST: the inbound
         crossbar forwards it with its address truncated and its ID reduced, and
         the local crossbar sends it out on the extension port
-        (hw/sys/sep/doc/fabric.adoc:149-152, 168-171). AxCACHE is the issued value
-        (hw/sys/sep/doc/cpu.adoc:124-125). No text states AxUSER or AxPROT at the
+        (hw/sys/sep/doc/fabric.adoc:151-154, 171-174). AxCACHE is the issued value
+        (hw/sys/sep/doc/cpu.adoc:126-127). No text states AxUSER or AxPROT at the
         port: OBS-ROW-TGT-EXT-ATTR logs them against the issued values. The
         initiator receives the response codes the port returns, beat for beat (the
         SEP External row is adopter-defined, hw/sys/sep/doc/memory_map.adoc). The

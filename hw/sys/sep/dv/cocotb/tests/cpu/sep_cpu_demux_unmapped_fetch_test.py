@@ -67,7 +67,7 @@ Checks:
                        the ICCM range in the DCCM region fault; codes
                        ``physical-memory-protection.md`` "Exceptions"
                        ``:102-107``; ICCM and DCCM
-                       share region 12, ``hw/sys/sep/doc/memory_map.adoc:41-43``).
+                       share region 12, ``hw/sys/sep/doc/memory_map.adoc:42-44``).
                        Control: the DCCM pair reads K, writes V2 and reads V2.
   CHK-EXT-READ-NMI   : the LSU read at 0x2000_0100 raises exactly one NMI
                        between the EXT_B and EXT_E markers, with mcause

@@ -65,7 +65,7 @@ reset (``sep_reg_meta.word_has_unreset_field``); the generated ``_REG_DEFAULT``
 reads 0 for a field without one and is not used for this.
 
 The map's response columns state how SEP answers "as seen at its inbound AXI
-port" (``hw/sys/sep/doc/memory_map.adoc:69-72``), so the leaf grades every
+port" (``hw/sys/sep/doc/memory_map.adoc:71-74``), so the leaf grades every
 probe and tail cell on the SMN inbound master (m_axi). One inbound filter
 entry, ``ADMIT_ENTRY``, admits that master to every probed address; it is
 programmed from the CPU-LSU splice, which the filter does not see. On the
@@ -148,7 +148,7 @@ PAGE = 0x1_0000
 
 # The peripheral crossbar answers every address of this span outside the
 # mailbox and system CSR pages with DECERR, for its inbound and its SEP_LOCAL
-# initiator alike (hw/sys/sep/doc/fabric.adoc:143-150).
+# initiator alike (hw/sys/sep/doc/fabric.adoc:145-152).
 PERIPH_DECERR_SPAN = (0x10A0_8000, 0x10A4_FFFF)
 
 # The inbound filter entry that admits the SMN inbound master to the probes.
@@ -235,8 +235,8 @@ GROUP_INEXTENT = "in_extent_hole"
 # local crossbar's ext initiator. The peripheral crossbar sends the scratch page
 # and each system CSR page whole to the system CSR block, answers the rest of
 # 0x10A0_8000-0x10A4_FFFF itself with DECERR, and forwards other addresses below
-# 0x4000_0000 to the ext initiator (hw/sys/sep/doc/fabric.adoc:145-152,
-# hw/sys/sep/doc/memory_map.adoc:109-111).
+# 0x4000_0000 to the ext initiator (hw/sys/sep/doc/fabric.adoc:147-154,
+# hw/sys/sep/doc/memory_map.adoc:113-115).
 LITE_WATCHED = (GROUP_SYSCSR, GROUP_RESERVED)
 
 
@@ -244,7 +244,7 @@ def loopback_refused(group: str, addr: int) -> bool:
     """Whether a watched probe at ``addr`` must not reach the ext initiator.
 
     The peripheral crossbar answers 0x10A0_8000-0x10A4_FFFF itself
-    (hw/sys/sep/doc/fabric.adoc:146-150), so a system-CSR hole or a reserved
+    (hw/sys/sep/doc/fabric.adoc:148-152), so a system-CSR hole or a reserved
     address in that span never returns to the ext initiator. No text states
     which local-crossbar target takes a reserved address above that span, so
     its arrival at the ext initiator is logged only.
@@ -279,7 +279,7 @@ def reaches_syscsr(addr: int) -> bool:
 
 
 # Read data of the SLVERR that a vendored block's wrapper gives for the rest of
-# its 4 KiB page (doc/trm/src/memory_map.adoc:101-104, Address Ownership).
+# its 4 KiB page (doc/trm/src/memory_map.adoc:102-105, Address Ownership).
 WRAPPER_PAST_RDATA = 0xBADCAB1E
 
 
@@ -296,13 +296,13 @@ def lsu_spec_source(addr: int, e: Expected, group: str | None) -> tuple[str, boo
     """
     lo, hi = PERIPH_DECERR_SPAN
     if lo <= addr <= hi and not reaches_syscsr(addr):
-        return "fabric.adoc:143-150", False
+        return "fabric.adoc:145-152", False
     if group == GROUP_SPI:
         return "sep_memory_map.rdl:47-48", True
     if e.column == "Past Extent" and e.resp == RESP_SLVERR:
         if e.rdata == WRAPPER_PAST_RDATA:
-            return "doc/trm/src/memory_map.adoc:101-104", True
-        return "memory_map.adoc:81-82", False
+            return "doc/trm/src/memory_map.adoc:102-105", True
+        return "memory_map.adoc:83-84", False
     return None
 
 
@@ -868,7 +868,7 @@ class SepUnmappedCfg:
 
     def _build_admit(self) -> None:
         """The window of ``ADMIT_ENTRY``: from its slot's programmed START_ADDR to the
-        last probed word, every address below 0x4000_0000 (memory_map.adoc:111-113)."""
+        last probed word, every address below 0x4000_0000 (memory_map.adoc:115-117)."""
         start = next(
             w.value
             for w in self.live

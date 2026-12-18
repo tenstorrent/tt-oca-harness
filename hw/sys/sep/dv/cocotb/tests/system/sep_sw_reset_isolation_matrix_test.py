@@ -21,7 +21,8 @@ and answer as in the memory map while a domain is isolated.
 Leg C (``+sep_swiso_km_key_beat`` only). For each of the five destinations of
 the Key Manager key path, a key-share write that the destination's key path
 accepted before its isolate request rose gets its response before the
-destination reset asserts; the response code is not stated. Before the
+destination reset asserts, and the response is OKAY (key_manager.rdl:212-213:
+only an unmapped offset inside a window answers SLVERR). Before the
 destinations, the Key Manager CPU loads from and stores to an address that no
 row of the Key Manager CPU memory map holds. Each access answers DECERR, which
 the CPU does not see: it sets ``IRQ_STATUS.AXI_DECERR`` and not
@@ -66,8 +67,10 @@ read and one more 4-byte write of the probe of D (for TRNG the ESRC probe), so
 the stage first sees them after the rise. The TRNG pass always carries at
 least one host read; a TRNG pass with no host traffic is not run.
 Leg C runs after leg B with the POKE Key Manager image. The image first runs
-one list: a load from ``KM_UNMAPPED_ADDR`` (address bits 31:29 and 27:17 set),
-a store of a drawn word to it, and a load of KMCSR ``VERSION``. Each reporting
+one list: a load from and a store of a drawn word to ``KM_UNMAPPED_ADDR``
+(address bits 31:29 and 27:17 set), the same at ``KM_UNMAPPED_ALIAS`` (that
+address with the low bits of KMCSR ``VERSION``), and a load of KMCSR
+``VERSION``. Each reporting
 op clears ``AXI_SLVERR`` and ``AXI_DECERR`` before its access. For each destination,
 in an order drawn from its own seeded stream, the image stores the drawn
 non-zero words of KEY_SHARE0 and KEY_SHARE1 (the generated
@@ -120,7 +123,9 @@ Checkers (log shape ``CHK-<ID> PASS|FAIL: ...``):
   CHK-SWRST-WORD    after the RDL reset value is written back, a 4-byte
                     LSU-shaped read of ``SW_RESET_N`` (AxCACHE 0, AxPROT 0b001,
                     AxLEN 0) answers OKAY with bits 6:0 equal to the written
-                    fields.
+                    fields. Control ``CTRL-SWRST-WORD-BUS``: the s_axi AR
+                    handshake of that read carries exactly that shape; any
+                    other shape stops the leaf.
   CHK-SWRST-SCOPE   ``ip_rst_n[6:1]`` are stable on every cycle of the
                     reserved-only leg and the unrelated registers keep their
                     value. Control: the first subset step moves a tap.
@@ -136,15 +141,27 @@ Checkers (log shape ``CHK-<ID> PASS|FAIL: ...``):
   CHK-ISO-WR-SLVERR HMAC, TRNG: every write of the isolated window completes
                     SLVERR while ``ip_rst_n[D]`` is still low; a window
                     without a write fails.
-  CHK-ISO-REL       the isolate-complete bits of D fall within the allowance of
-                    the ``ip_rst_n[D]`` rise; the probe reads its RDL default.
+  CHK-ISO-REL       the ``ip_rst_n[D]`` rise and the isolate-complete fall of
+                    D both follow the release write of D, inside the wait
+                    bound. The first read of D's probe, issued when the
+                    release write's response returns with no wait on the
+                    taps, answers OKAY with its RDL default, and so does
+                    the read after the release. No order or cycle bound
+                    between the two edges is graded.
   CHK-ISO-NEVER     the drawn never-isolated port answers as in the memory map
                     in the isolated window. The TRNG pass also reads the
                     external TRNG window on every seed, graded the same way.
-  CHK-ISO-PAIR      in each pair pass each victim isolates before its tap falls,
-                    and its tap rises only after its own write of 1. The
-                    second release write goes out the drawn gap after the tap
-                    of the first victim rises.
+  CHK-ISO-PAIR      in each pair pass each victim's tap falls at or after the
+                    cycle its host isolate-complete bits are high,
+                    and its tap rises and its isolate-complete bits fall only
+                    after its own write of 1. The first read of each
+                    victim's probe after its release write's response
+                    answers OKAY with its RDL default. In both pair passes
+                    the second release write waits until the first victim's
+                    tap has risen. In the first pair pass it then goes out
+                    after the drawn gap; in the second pair pass it also
+                    waits for the first write's response, and the second
+                    victim's tap still reads 0 at that point.
   CHK-ISO-ORDER     OTBN, AES, Key Manager: the tap falls at or after the cycle
                     all isolate-complete bits of D are high (HMAC, KMAC, Adams
                     Bridge and TRNG log ``CTRL-ISO-ORDER``).
@@ -161,7 +178,7 @@ Checkers (log shape ``CHK-<ID> PASS|FAIL: ...``):
                     isolate-complete taps reads ESRC 1, CSRNG 1 and EDN 0
                     while the held EDN read has no response at the master
                     and the slave side of the EDN host stage has more AR
-                    than R handshakes (reset_controller.adoc:204-207,
+                    than R handshakes (reset_controller.adoc:208-211,
                     Resetting the TRNG: the TRNG reset waits until all three
                     host paths report isolated).
   CHK-ISO-DRAIN-RESP OTBN, AES, TRNG: at the slave side of the host isolate stage
@@ -217,28 +234,36 @@ Checkers (log shape ``CHK-<ID> PASS|FAIL: ...``):
   CHK-ISO-KEY-DRAIN leg C, every destination: every key-share write that the
                     slave side of the destination's key-path isolate stage
                     accepted before the isolate request rose has its B there
-                    on a clock before ``ip_rst_n[D]`` falls. The B codes and
-                    the isolate-complete rise are logged only. Control
+                    on a clock before ``ip_rst_n[D]`` falls, and each of those
+                    B codes is OKAY (key_manager.rdl:212-213: SLVERR only for
+                    an unmapped offset inside a window). The isolate-complete
+                    rise is logged only. Control
                     ``CTRL-KEY-BEAT-INFLIGHT``: on the graded attempt at least
                     one of those writes has no B yet when the request rises;
                     a destination with no such attempt fails the leaf. A
                     Key Manager AW that is valid and not ready at the rise is
                     logged only (``INFO-KEY-BEAT-ATTEMPT``).
   CHK-KM-UNMAPPED-DECERR leg C: the load and the store at ``KM_UNMAPPED_ADDR``
-                    each set ``IRQ_STATUS.AXI_DECERR`` and not ``AXI_SLVERR``.
-                    The loaded word is logged only
+                    and at ``KM_UNMAPPED_ALIAS`` each set
+                    ``IRQ_STATUS.AXI_DECERR`` and not ``AXI_SLVERR``. The low
+                    17 bits of ``KM_UNMAPPED_ALIAS`` select KMCSR ``VERSION``,
+                    so a crossbar that drops the high bits answers OKAY there.
+                    The loaded words are logged only
                     (``OBS-KM-UNMAPPED-RDATA``). Control
-                    ``CTRL-KM-UNMAPPED-REACH``: the list completes with three
-                    results, the address is outside every Key Manager CPU map
-                    row, and ``IRQ_STATUS`` reads neither bit after the clear
-                    before each of the three accesses (the clear before the
-                    store and before the ``VERSION`` load follows a DECERR).
-  CHK-KM-UNMAPPED-RECOVER leg C: the ``VERSION`` load after the store
+                    ``CTRL-KM-UNMAPPED-REACH``: the list completes with five
+                    results, both addresses are outside every Key Manager CPU
+                    map row, the low bits of ``KM_UNMAPPED_ALIAS`` fall in the
+                    map row of ``VERSION``, and ``IRQ_STATUS`` reads neither
+                    bit after the clear before each of the five accesses.
+  CHK-KM-UNMAPPED-RECOVER leg C: the ``VERSION`` load after the stores
                     returns the ``VERSION`` reset value and sets neither bit.
 
-Environment choices (logged): the release allowance of CHK-ISO-REL
-(``REL_ALLOW`` clocks), the TRNG RREADY hold after the request (``TRNG_HOLD``
-clocks) and the bound of every wait.
+Environment choices (logged): the TRNG RREADY hold after the request
+(``TRNG_HOLD`` clocks) and the bound of every wait. The specification says reset
+and isolation are released together and states no order or cycle bound between
+the two edges, so CHK-ISO-REL and
+CHK-ISO-PAIR grade no bound on the skew and each sample logs its signed skew as
+``OBS-ISO-REL-SKEW``.
 
 Run mode: no_cpu (``lsu_stub_all_live``), ``+skip_fuse_sense``, with the Key
 Manager ROM image the open Key Manager tests stage (``km_rom``,
@@ -330,6 +355,10 @@ def _mask(names) -> int:
 
 TABLE = {d: _mask(HOST[d] + KEYP[d]) for d in (*DOMS, "km")}
 HOST_MASK = {d: _mask(HOST[d]) for d in (*DOMS, "km")}
+# The host_abr stage is the one full AXI4 isolate stage; iso_abr_host_id_probe_o
+# carries its AW, AR, B and R ID, ID_STAGE_W bits each (sep_tb_signal_list.svh).
+ID_STAGE = X["host_abr"]
+ID_STAGE_W = 6
 KM_SET = TABLE["km"]  # bench indices 8 to 13
 # Isolate request paths that follow one SW_RESET_N field alone (the key paths of a
 # domain follow its own field and the Key Manager field both).
@@ -379,8 +408,11 @@ KEY_WIN = {d: _key_window(p) for d, p in _KEY_SHARE_PREFIX.items()}
 # the drawn beat, in attempt order.
 KEY_BEAT_DELTAS = (0, 1, -1, 2, -2, 3, -3, 4)
 KEY_BEAT_SALT = 0x4B42_4541
-# Leg C: the Key Manager CPU address with bits 31:29 and 27:17 set.
+# Leg C: the Key Manager CPU address with bits 31:29 and 27:17 set, and the same
+# address with the low bits of KMCSR VERSION, so a crossbar that drops the high
+# address bits lands on a live register.
 KM_UNMAPPED_ADDR = 0xEFFE_0000
+KM_UNMAPPED_ALIAS = KM_UNMAPPED_ADDR | int(_KM_REG.KMCSR_VERSION_REG_ADDR)
 KM_UNMAPPED_SALT = 0x4B55_4E4D
 
 _BY_NAME = {p.name: p for p in PROBES}
@@ -450,7 +482,19 @@ NEVER = {
 }
 
 # Environment choices, clk_i cycles.
-REL_ALLOW = 4  # isolate-complete fall against the ip_rst_n rise (CHK-ISO-REL)
+AR_SHAPE_FIELDS = ("addr", "len", "size", "prot", "cache")
+REL_SETTLE = 6  # clocks after the last release edge before a pass is graded
+
+
+def _released_after(aw, rise, afall) -> bool:
+    """The ip_rst_n rise and the isolate-complete fall both follow the release write.
+
+    reset_controller.adoc: firmware writes 1 and reset and isolation are released
+    together. No order or cycle bound between the two edges is graded.
+    """
+    return None not in (aw, rise, afall) and rise > aw and afall > aw
+
+
 TAP_BOUND = 4_000
 DRAIN_BOUND = 4_000
 TRNG_HOLD = 64  # RREADY hold of the TRNG pass after its isolate request reads 1
@@ -513,6 +557,8 @@ class PassDraw:
     writes: list[tuple[int, int, int]]  # (size, addr, data)
     hold: int
     never: str
+    # The second release write also waits for the first write's response, with no gap.
+    rel_held: bool = False
 
 
 class Plan:
@@ -571,6 +617,8 @@ class Plan:
             order = "fwd" if (i == 0) == first_fwd else "rev"
             gap = rng.randrange(0, 9)
             self.passes[f"pair{i}"] = self._pass_draw(rng, f"pair{i}", (a, b), order, gap)
+        self.passes["pair1"].rel_held = True
+        self.lines.append("DRAW legB pass=pair1 release=held")
         self.km_hold = rng.randrange(1, 201)
         self.lines.append(f"DRAW legB km hold={self.km_hold}")
         self.passes["trng"] = self._pass_draw(rng, "trng", ("trng",), "single", 0)
@@ -675,6 +723,38 @@ def high_lane_ports(reads) -> dict[str, bool]:
     return out
 
 
+def pairing(st: dict) -> str:
+    """``id`` when every stage handshake carries an AXI ID, else ``position``."""
+    return "position" if any(None in st[f"{ch}id"] for ch in IsoSlvLog.CH) else "id"
+
+
+def stage_responses(st: dict, req: str, n: int) -> tuple[list, list]:
+    """Response clock and code at the stage for each of the first ``n`` ``req`` handshakes.
+
+    ``req`` is ``"aw"`` or ``"ar"``. An AXI-Lite stage answers in order per
+    channel, so the k-th response closes the k-th request. A full AXI4 stage
+    answers in order per ID only, so a response closes the oldest open request
+    of its ID. None marks a request with no response.
+    """
+    rsp = "b" if req == "aw" else "r"
+    clks, codes = st[rsp], st[f"{rsp}resp"]
+    req_ids, rsp_ids = st[f"{req}id"][:n], st[f"{rsp}id"]
+    if None in req_ids or None in rsp_ids:
+        return (
+            [clks[k] if k < len(clks) else None for k in range(n)],
+            [codes[k] if k < len(codes) else "none" for k in range(n)],
+        )
+    out_c: list = [None] * n
+    out_r: list = ["none"] * n
+    taken = [False] * n
+    for c, code, axi_id in zip(clks, codes, rsp_ids):
+        k = next((k for k in range(n) if not taken[k] and req_ids[k] == axi_id), None)
+        if k is not None:
+            taken[k] = True
+            out_c[k], out_r[k] = c, code
+    return out_c, out_r
+
+
 class IsoSlvLog:
     """Per-clock record of the isolate-stage slave-side taps, in the bench index.
 
@@ -683,7 +763,8 @@ class IsoSlvLog:
     clock with valid and ready high, so every high clock is recorded. On the same
     edges it records the clocks on which ``iso_slv_ar_valid_probe_o`` or
     ``iso_slv_aw_valid_probe_o`` is high and the clocks and AWID on which
-    ``s_axi_awvalid`` is high. ``clk`` counts
+    ``s_axi_awvalid`` is high. For the one full AXI4 stage, ``host_abr``, each
+    handshake also carries its AXI ID from ``iso_abr_host_id_probe_o``. ``clk`` counts
     the sampled edges from ``start``. While ``km_on`` is set it also records, per
     clock, the Key Manager key-path ports whose AW is valid and not ready
     (``km_key_aw_{valid,ready}_o``, port i = bench stage 8 + i).
@@ -694,7 +775,7 @@ class IsoSlvLog:
     def __init__(self, dut) -> None:
         self.dut = dut
         self.clk = 0
-        self.ev: list[tuple[int, str, int, int]] = []  # (clk, ch, bench stage, resp)
+        self.ev: list[tuple[int, str, int, int, int | None]] = []  # (clk, ch, stage, resp, id)
         self.arv: list[tuple[int, int]] = []  # (clk, stages with AR valid high)
         self.awsv: list[tuple[int, int]] = []  # (clk, stages with AW valid high)
         self.awv: list[tuple[int, int]] = []  # (clk, s_axi AWID) while AWVALID is high
@@ -706,6 +787,7 @@ class IsoSlvLog:
         d = self.dut
         sig = {ch: getattr(d, f"iso_slv_{ch}_hs_probe_o") for ch in self.CH}
         resp = {"b": d.iso_slv_bresp_probe_o, "r": d.iso_slv_rresp_probe_o}
+        id_lsb = {ch: ID_STAGE_W * i for i, ch in enumerate(self.CH)}
         while True:
             await RisingEdge(d.clk_i)
             await ReadOnly()
@@ -737,7 +819,19 @@ class IsoSlvLog:
                 for x in range(ISO_WIDTH):
                     if (v >> x) & 1:
                         code = (codes >> (2 * x)) & 3 if codes >= 0 else -1
-                        self.ev.append((self.clk, ch, x, code))
+                        axi_id = None
+                        if x == ID_STAGE:
+                            bits = str(d.iso_abr_host_id_probe_o.value)
+                            field = bits[
+                                len(bits) - id_lsb[ch] - ID_STAGE_W : len(bits) - id_lsb[ch]
+                            ]
+                            if not set(field) <= {"0", "1"}:
+                                raise AssertionError(
+                                    f"iso_abr_host_id_probe_o {ch} ID field is {field} on a "
+                                    f"{ch} handshake at clock {self.clk}"
+                                )
+                            axi_id = int(field, 2)
+                        self.ev.append((self.clk, ch, x, code, axi_id))
             if self.km_on:
                 kv, kr = d.km_key_aw_valid_o.value, d.km_key_aw_ready_o.value
                 if not (kv.is_resolvable and kr.is_resolvable):
@@ -756,14 +850,18 @@ class IsoSlvLog:
             self._task = None
 
     def since(self, start: int, stages: int, off: int) -> dict[str, list]:
-        """Handshake clocks (tap clock) of ``stages`` after ``start``, per channel."""
-        out: dict[str, list] = {ch: [] for ch in self.CH}
+        """Handshake clocks (tap clock) of ``stages`` after ``start``, per channel.
+
+        ``<ch>id`` holds the AXI ID of each handshake (None on an AXI-Lite stage).
+        """
+        out: dict[str, list] = {k: [] for ch in self.CH for k in (ch, f"{ch}id")}
         out["bresp"], out["rresp"] = [], []
-        for c, ch, x, code in self.ev:
+        for c, ch, x, code, axi_id in self.ev:
             tc = c - off
             if tc <= start or not (stages >> x) & 1:
                 continue
             out[ch].append(tc)
+            out[f"{ch}id"].append(axi_id)
             if ch in ("b", "r"):
                 out[f"{ch}resp"].append(RESP_NAME.get(code, code))
         return out
@@ -995,6 +1093,7 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
         dut = cocotb.top
         while True:
             await RisingEdge(dut.clk_i)
+            await ReadOnly()
             if dut.s_axi_wvalid.value == 1 and dut.s_axi_wready.value == 1:
                 beats.append(
                     (
@@ -1003,6 +1102,15 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
                         self.rd(dut.s_axi_wdata, allow_unknown=True),
                     )
                 )
+
+    async def _watch_ar(self, out: list) -> None:
+        """Record addr, len, size, prot and cache of every s_axi AR handshake."""
+        dut = cocotb.top
+        while True:
+            await RisingEdge(dut.clk_i)
+            await ReadOnly()
+            if dut.s_axi_arvalid.value == 1 and dut.s_axi_arready.value == 1:
+                out.append({f: self.rd(getattr(dut, f"s_axi_ar{f}")) for f in AR_SHAPE_FIELDS})
 
     async def _hi32_store(self, acc, data: int, fields: int, leg: str) -> SepAxiAccessSeq:
         """A 4-byte store of ``data`` to bits 63:32 of SW_RESET_N with the complement
@@ -1080,19 +1188,32 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
         )
         await self._lsu_acc(SepAxiOp.WRITE, SW, 4, SW_DEFAULT)
         self.sw = SW_DEFAULT & SW_FIELDS
-        ar_task = cocotb.start_soon(capture_ax("ar", "s_axi"))
-        rd = await self._lsu_acc(SepAxiOp.READ, SW, 4)
-        self._ar_shape_ctl(
-            "CTRL-SWRST-WORD-AR",
-            [(4, SW, take_handshake(ar_task))],
-            {"cache": lsu_attrs(SW, 2)["cache"], "prot": AXPROT_LSU},
+        ar: list = []
+        watch = cocotb.start_soon(self._watch_ar(ar))
+        try:
+            rd = await self._lsu_acc(SepAxiOp.READ, SW, 4)
+        finally:
+            watch.kill()
+        want = {
+            "addr": SW,
+            "len": 0,
+            "size": 2,
+            "prot": AXPROT_LSU,
+            "cache": lsu_attrs(SW, 2)["cache"],
+        }
+        self._ctl(
+            "CTRL-SWRST-WORD-BUS",
+            ar == [want],
+            f"s_axi_ar={ar} expected=[{want}]",
         )
+        bus = ar[0]
         expect = self.sw
         fields = int(rd.rdata) & SW_FIELDS
         self._chk(
             "CHK-SWRST-WORD",
             rd.resp_code == RESP_OKAY and fields == expect,
-            f"addr=0x{SW:08x} size=4 cache=0x{lsu_attrs(SW, 2)['cache']:x} "
+            f"addr=0x{bus['addr']:08x} arsize={bus['size']} arlen={bus['len']} "
+            f"arprot=0b{bus['prot']:03b} arcache=0x{bus['cache']:x} "
             f"resp={RESP_NAME.get(rd.resp_code, rd.resp_code)} "
             f"readback_fields=0b{fields:07b} expect_fields=0b{expect:07b}",
         )
@@ -1128,6 +1249,22 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
     def _ip(self, i: int) -> int:
         return self.rd_known(getattr(cocotb.top, IP_RST_PORTS[i]))
 
+    def _obs_skew(self, dom: str, name: str, rise, afall) -> None:
+        """Signed release skew of one CHK-ISO-REL or CHK-ISO-PAIR sample.
+
+        The specification says reset and isolation are released together and
+        states neither the sign nor the bound of the skew.
+        """
+        skew = afall - rise if afall is not None and rise is not None else "na"
+        self.logger.info(
+            "OBS-ISO-REL-SKEW: dom=%s pass=%s rst_rise=%s ack_fall=%s ack_fall-rst_rise=%s",
+            dom,
+            name,
+            rise,
+            afall,
+            skew,
+        )
+
     async def _wait_ip(self, i: int, level: int, what: str) -> None:
         try:
             await self.taps.ip_rst[i].wait_level(level, TAP_BOUND)
@@ -1150,9 +1287,8 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
         for line in self.plan.lines:
             self.logger.info(line)
         self.logger.info(
-            "ENV rel_allow=%d tap_bound=%d drain_bound=%d trng_hold=%d km_bound=%d "
+            "ENV tap_bound=%d drain_bound=%d trng_hold=%d km_bound=%d "
             "key_beat_aw_bound=%d key_beat_list_bound=%d (clk_i cycles) leg_c=%d",
-            REL_ALLOW,
             TAP_BOUND,
             DRAIN_BOUND,
             TRNG_HOLD,
@@ -1170,6 +1306,9 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
         self.late_fail: list[str] = []
         self.post_reach: dict[str, int] = {"hmac": 0, "kmac": 0, "abr": 0}
         self.wr_okay: set[str] = set()  # domains whose probe write answered OKAY
+        self.rel_held_low: dict[str, int] = {}  # held pair: second tap at first rise
+        # pass -> victim -> first probe read after its release write's response
+        self.rel_first: dict[str, dict[str, tuple[bool, str]]] = {}
         self.pd = SepResetProbeDriver(self)
         self.axi = self.env.axi_agent.driver.axi
         self.hold = SepAxiReadyHold(self, "s_axi")
@@ -1261,7 +1400,7 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
         before = await self._sw_read64()
         fields = before & SW_FIELDS
         m = self.taps.mark()
-        n_resp = 0
+        n_writes = n_resp = 0
         for shape in ("w64", "hi32", "lo32"):
             rs = self.plan.rsvd_leg[shape]
             if shape == "w64":
@@ -1273,12 +1412,14 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
             else:
                 seq = await self._acc(SepAxiOp.WRITE, SW, 4, (rs << RSVD_LSB) | fields)
                 hi = rs
-            n_resp += 1
+            n_writes += 1
+            n_resp += seq.resp_code >= 0
             rb = await self._sw_read64()
             self._chk(
                 "CHK-SWRST-RSVD",
                 (rb & SW_FIELDS) == fields,
-                f"leg=rsvd shape={shape} n=1 writes responses=1 (resp={RESP_NAME[seq.resp_code]}) "
+                f"leg=rsvd shape={shape} writes={n_writes} responses={n_resp} "
+                f"(resp={RESP_NAME[seq.resp_code]}) "
                 f"hi=0x{hi:x} written_fields=0b{fields:07b} readback_fields=0b{rb & SW_FIELDS:07b} "
                 f"readback_resp=OKAY",
             )
@@ -1720,29 +1861,47 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
         # The i-th release write is the i-th ID-0 AW handshake after this count, so
         # each victim is graded against its own write.
         rel_base = len(view.beats("aw", (SW_ID,)))
-        # The second release goes out ``pd.gap`` clocks after the tap of the first
-        # victim reads 1, so a tap that rises on the write of the other victim rises
-        # before its own write at any gap. The tap of the second victim at that
-        # clock is logged.
+        # The second release goes out only after the tap of the first victim reads 1,
+        # so a tap that rises on the write of the other victim rises before its own
+        # write. A held pair also waits for the first write's response and grades
+        # the second victim's tap at that clock (its field is still 0); the other
+        # pair waits ``pd.gap`` clocks more and logs that tap.
         other_at_rise = None
         for i, v in enumerate(rel_order):
             if i:
                 first = rel_order[0]
+                if pd.rel_held:
+                    await rel_evs[0].wait()
                 await self._wait_ip(IPRST[first], 1, f"pass={pd.name} {first} release")
-                other_at_rise = self.taps.ip_rst[IPRST[v]].level()
-                await self._cycles(pd.gap)
+                other_at_rise = self._ip(IPRST[v])
+                if pd.rel_held:
+                    self.rel_held_low[pd.name] = other_at_rise
+                else:
+                    await self._cycles(pd.gap)
             self.sw |= 1 << IPRST[v]
             rel_marks.append((v, rel_base + i))
             rel_evs.append(self._sw_issue(self.sw))
         for ev in rel_evs:
             await ev.wait()
+        # The first access to each victim is read after the release write responses,
+        # and its ip_rst_n is already high when that read returns. Only the first read
+        # has no wait on the reset or isolate taps before it, as firmware uses an engine
+        # after the write. In a pair pass the second victim's read follows the first
+        # read, and in a held pair the first victim's reset is waited high before the
+        # second release write.
+        first = {}
+        for v in rel_order:
+            ok, desc = await self._expect(PROBES_B[v][0], PROBES_B[v][0].reset)
+            rst_hi = self._ip(IPRST[v])
+            first[v] = (ok and rst_hi == 1, f"{desc} ip_rst_n_at_return={rst_hi}")
+        self.rel_first[pd.name] = first
         for v in victims:
             await self._wait_ip(IPRST[v], 1, f"pass={pd.name} {v} release")
         set_all = 0
         for v in victims:
             set_all |= TABLE[v]
         await self._wait_ack(set_all & ~baseline, 0, f"pass={pd.name} isolate-complete release")
-        await self._cycles(REL_ALLOW + 2)
+        await self._cycles(REL_SETTLE)
         await self._grade_pass(pd, view, host_evs, fall, rel_marks, win, baseline, other_at_rise)
 
     async def _hold_until_iso_req(self, pd: PassDraw, view: PassView, host_evs) -> None:
@@ -1909,9 +2068,10 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
         #  isolate answer, normal response) per stage transaction.
         txns = []
         stage_only_post = 0
+        r_clk, r_code = stage_responses(st, "ar", len(stg_r))
+        b_clk, b_code = stage_responses(st, "aw", len(stg_w))
         for k, (c, f) in enumerate(zip(stg_r, first_valid(stg_r, "ar"))):
-            code = st["rresp"][k] if k < len(st["rresp"]) else "none"
-            rsp = st["r"][k] if k < len(st["r"]) else None
+            code, rsp = r_code[k], r_clk[k]
             data = rdata[k] if k < len(rdata) else None
             txt = f"rd:valid={f}:hs={c}:resp_cycle={rsp}:{code}:" + (
                 "none" if data is None else f"0x{data:08x}"
@@ -1921,8 +2081,7 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
             txns.append((f, c, rsp, txt, iso, normal))
         for k, (c, f) in enumerate(zip(stg_w, first_valid(stg_w, "aw"))):
             sf = wr_first[k] if k < len(wr_first) else None
-            code = st["bresp"][k] if k < len(st["bresp"]) else "none"
-            rsp = st["b"][k] if k < len(st["b"]) else None
+            code, rsp = b_code[k], b_clk[k]
             txt = f"wr:valid={f}:saxi_valid={sf}:hs={c}:resp_cycle={rsp}:{code}"
             stage_only_post += sf is not None and sf <= reqrise < f
             txns.append((f, c, rsp, txt, code == slverr, code == okay))
@@ -1978,7 +2137,7 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
             f"mapped={int(mapped)} pre_count={len(pre)} ambiguous_count={len(amb)} "
             f"post_count={len(post)} wr_post_saxi_before_rise={stage_only_post} cells=[{','.join(cells)}] "
             f"mismatched=[{','.join(bad)}] graded_terms={'all' if graded else 'post,order'} "
-            "wr_graded_on=bresp "
+            f"wr_graded_on=bresp pairing={pairing(st)} "
             f"rd_exp=0x{rd_exp:08x} rd_mask=0x{probe.mask:08x} "
             f"exp=pre:OKAY+rd_exp,"
             f"ambiguous:SLVERR+0x{ISO_DATA:08X}|OKAY+rd_exp_before_ack_and_rst,"
@@ -2051,13 +2210,14 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
         )
         # CHK-ISO-DRAIN at the isolate stages of D (slave side): every transaction a
         # stage accepted before the isolate request rose has its response there
-        # before ip_rst_n[D] falls. AXI-Lite stages answer in order per channel, so
-        # the k-th response of a channel closes its k-th accepted transaction.
+        # before ip_rst_n[D] falls. stage_responses closes each accepted
+        # transaction with its own response.
         st = self.isolog.since(view.m["iso_req"].clk, DRAIN_MASK[d], self.iso_off)
         acc_r = [c for c in st["ar"] if c < reqrise]
         acc_w = [c for c in st["aw"] if c < reqrise]
-        rsp_r = st["r"][: len(acc_r)]
-        rsp_w = st["b"][: len(acc_w)]
+        pair_r = [p for p in zip(*stage_responses(st, "ar", len(acc_r))) if p[0] is not None]
+        pair_w = [p for p in zip(*stage_responses(st, "aw", len(acc_w))) if p[0] is not None]
+        rsp_r, rsp_w = [c for c, _ in pair_r], [c for c, _ in pair_w]
         open_r = sum(1 for c in rsp_r if c >= reqrise) + len(acc_r) - len(rsp_r)
         open_w = sum(1 for c in rsp_w if c >= reqrise) + len(acc_w) - len(rsp_w)
         late = [c for c in rsp_r + rsp_w if c >= fall[d]]
@@ -2069,7 +2229,8 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
             f"dom={d} pass={name} accepted={accepted} completed={completed} "
             f"inflight_at_iso_req={inflight} iso_req_cycle={reqrise} rst_assert_cycle={fall[d]} "
             f"stage_accept_cycles=r:{acc_r},w:{acc_w} stage_resp_cycles=r:{rsp_r},w:{rsp_w} "
-            f"stage_resp_codes=r:{st['rresp'][: len(acc_r)]},w:{st['bresp'][: len(acc_w)]}"
+            f"stage_resp_codes=r:{[r for _, r in pair_r]},w:{[r for _, r in pair_w]} "
+            f"pairing={pairing(st)}"
         )
         if graded:
             if inflight == 0:
@@ -2162,14 +2323,17 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
         for v in pd.victims:
             for p in PROBES_B[v]:
                 post_ok.setdefault(v, []).append(await self._expect(p, p.reset))
+        for v in pd.victims:
+            self._obs_skew(v, pd.name, rel[v][1], rel[v][2])
         if len(pd.victims) == 1:
             aw_c, rise, afall = rel[d]
-            delta = abs(afall - rise) if (afall is not None and rise is not None) else None
             probe_ok = all(ok for ok, _ in post_ok[d])
+            first_ok, first_desc = self.rel_first[pd.name][d]
             self._chk(
                 "CHK-ISO-REL",
-                delta is not None and delta <= REL_ALLOW and probe_ok,
-                f"dom={d} rst_rise={rise} ack_fall={afall} abs_delta={delta} allow={REL_ALLOW} "
+                _released_after(aw_c, rise, afall) and first_ok and probe_ok,
+                f"dom={d} release_aw={aw_c} rst_rise={rise} ack_fall={afall} "
+                f"first_access_ok={int(first_ok)} ({first_desc}) "
                 f"probe_default={int(probe_ok)} {'; '.join(desc for _, desc in post_ok[d])}",
             )
         else:
@@ -2177,15 +2341,12 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
                 host_hi[v] is not None and fall[v] is not None and fall[v] >= host_hi[v]
                 for v in pd.victims
             )
-            both_rel = all(
-                rel[v][0] is not None
-                and rel[v][1] is not None
-                and rel[v][1] > rel[v][0]
-                and rel[v][2] is not None
-                and abs(rel[v][2] - rel[v][1]) <= REL_ALLOW
-                for v in pd.victims
-            )
+            both_rel = all(_released_after(*rel[v]) for v in pd.victims)
             probe_ok = all(ok for v in pd.victims for ok, _ in post_ok[v])
+            first = self.rel_first[pd.name]
+            first_ok = all(first[v][0] for v in pd.victims)
+            held_low = self.rel_held_low.get(pd.name)
+            held_ok = not pd.rel_held or held_low == 0
             self.logger.info(
                 "INFO-ISO-PAIR-ORDER: victims=%s falls=%s rises=%s",
                 ",".join(pd.victims),
@@ -2194,16 +2355,23 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
             )
             self._chk(
                 "CHK-ISO-PAIR",
-                both_iso and both_rel and probe_ok and win["sibling_ok"],
+                both_iso and both_rel and first_ok and held_ok and probe_ok and win["sibling_ok"],
                 f"victims={','.join(pd.victims)} both_isolated={int(both_iso)} "
                 f"both_released={int(both_rel)} other_tap_at_first_rise={other_at_rise} "
-                f"write_order={pd.order} gap={pd.gap} "
+                f"write_order={pd.order} "
+                + (
+                    f"release=held second_low_at_first_rise={held_low} "
+                    if pd.rel_held
+                    else f"gap={pd.gap} "
+                )
                 + " ".join(
                     f"{v}:host_iso={host_hi[v]},fall={fall[v]},rel_aw={rel[v][0]},"
                     f"rise={rel[v][1]},ack_fall={rel[v][2]}"
                     for v in pd.victims
                 )
-                + f" allow={REL_ALLOW} probes_default={int(probe_ok)} "
+                + f" first_access_ok={int(first_ok)} ("
+                + "; ".join(first[v][1] for v in pd.victims)
+                + f") probes_default={int(probe_ok)} "
                 f"sibling_retained={int(win['sibling_ok'])}",
             )
         # CHK-ISO-RESP / INFO-ISO-RESP.
@@ -2246,7 +2414,7 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
             )
             + f" graded_slverr={win['slverr'] if graded else 0}"
             f"{('/' + str(win['n'])) if graded else ''} "
-            f"other_size_data=[{';'.join(win['other'])}] control_okay={int(written_absent)} "
+            f"other_size_data=[{';'.join(win['other'])}] "
             f"written_absent={int(written_absent)} in_window={int(win['still_low'])}",
         )
         if d in ("hmac", "trng"):
@@ -2308,7 +2476,7 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
         self.sw |= KM_BIT
         await self._wait_ip(IPRST["km"], 1, "km pass release")
         await self._wait_ack(KM_SET, 0, "km pass isolate-complete release")
-        await self._cycles(REL_ALLOW + 2)
+        await self._cycles(REL_SETTLE)
         aw = view.beats("aw", (SW_ID,))
         first_write = aw[0][0]
         rose = view.req_rose()
@@ -2328,11 +2496,11 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
         rise = view.ip_rise_after(IPRST["km"], fall)
         afall = view.ack_fall(KM_SET, fall)
         rel_aw = aw[aw_idx][0] if aw_idx < len(aw) else None
-        delta = abs(afall - rise) if (afall is not None and rise is not None) else None
+        self._obs_skew("km", "km", rise, afall)
         self._chk(
             "CHK-ISO-REL",
-            delta is not None and delta <= REL_ALLOW and a is not None and rise > rel_aw,
-            f"dom=km rst_rise={rise} ack_fall={afall} abs_delta={delta} allow={REL_ALLOW} "
+            _released_after(rel_aw, rise, afall) and a is not None,
+            f"dom=km release_aw={rel_aw} rst_rise={rise} ack_fall={afall} "
             f"control_ack_rise_cycle={a} before rst_assert_cycle={fall} release_aw={rel_aw}",
         )
 
@@ -2388,33 +2556,43 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
             self._ctl("CTRL-KEY-BEAT-INFLIGHT", True, hit["vals"])
             acc, rsp, fall = hit["acc"], hit["rsp"], hit["fall"]
             before = sum(1 for c in rsp if c < fall)
+            # A key-share word is a mapped offset of its window, so each drained write
+            # answers OKAY (key_manager.rdl:212-213: SLVERR only for an unmapped
+            # offset inside a window).
+            okay = sum(1 for c in hit["codes"] if c == "OKAY")
             self._chk(
                 "CHK-ISO-KEY-DRAIN",
-                len(rsp) == len(acc) and before == len(acc),
-                hit["vals"] + f" responses_before_rst={before}/{len(acc)} {hit['logged']}",
+                len(rsp) == len(acc) and before == len(acc) and okay == len(acc),
+                hit["vals"]
+                + f" responses_before_rst={before}/{len(acc)} okay={okay}/{len(acc)} "
+                + hit["logged"],
             )
             graded += 1
         self.logger.info("INFO-KEY-BEAT-COUNT: destinations=%d graded=%d", len(order), graded)
 
     async def _leg_km_unmapped(self, poke, kp) -> None:
-        """Leg C: Key Manager CPU load and store at an address no KM map row holds."""
-        addr = KM_UNMAPPED_ADDR
+        """Leg C: Key Manager CPU loads and stores at addresses no KM map row holds."""
+        addrs = (KM_UNMAPPED_ADDR, KM_UNMAPPED_ALIAS)
         rows = _KM_MAP.VIEWS["km-cpu"]["rows"]
-        owner = [r["label"] for r in rows if r["base"] <= addr <= r["end"]]
+
+        def holders(a: int) -> list[str]:
+            return [r["label"] for r in rows if r["base"] <= a <= r["end"]]
+
         wdata = SepSeededRng(self.seed ^ KM_UNMAPPED_SALT).getrandbits(32)
         ver_addr = int(_KM_REG.KMCSR_VERSION_REG_ADDR)
         ver_want = int(_KM_REG.KM_CSR_VERSION_REG_REG_DEFAULT)
+        # The register the low 17 bits of each address select in the KM CPU map.
+        low = {a: holders(a & 0x1_FFFF) for a in addrs}
         self.logger.info(
-            "DRAW legC unmapped addr=0x%08x wdata=0x%08x version_addr=0x%08x",
-            addr,
+            "DRAW legC unmapped addrs=%s wdata=0x%08x version_addr=0x%08x low_bits_hit=%s",
+            ",".join(f"0x{a:08x}" for a in addrs),
             wdata,
             ver_addr,
+            ",".join(f"0x{a & 0x1_FFFF:05x}:{low[a] or 'none'}" for a in addrs),
         )
-        res = await poke.run(
-            [kp.rd(addr), kp.wr(addr, wdata), kp.rd(ver_addr)],
-            timeout_cycles=KEY_BEAT_LIST_BOUND,
-        )
-        names = ("ld", "st", "version")
+        ops = [op for a in addrs for op in (kp.rd(a), kp.wr(a, wdata))] + [kp.rd(ver_addr)]
+        res = await poke.run(ops, timeout_cycles=KEY_BEAT_LIST_BOUND)
+        names = [f"{n}@0x{a:08x}" for a in addrs for n in ("ld", "st")] + ["version"]
         flags = [r.flags[0] if r.flags_known else None for r in res]
         vals = " ".join(
             f"{n}:pre_slv={f.pre_slv},pre_dec={f.pre_dec},slv={f.slv},dec={f.dec}"
@@ -2422,24 +2600,32 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
             else f"{n}:flags_unknown"
             for n, f in zip(names, flags)
         )
+        owner = {a: holders(a) for a in addrs}
         self._ctl(
             "CTRL-KM-UNMAPPED-REACH",
-            len(res) == len(names) and not owner and all(f is not None and f.clean for f in flags),
-            f"addr=0x{addr:08x} map_rows_holding={owner or 'none'} results={len(res)} {vals}",
+            len(res) == len(names)
+            and not any(owner.values())
+            and low[KM_UNMAPPED_ALIAS] == holders(ver_addr) != []
+            and all(f is not None and f.clean for f in flags),
+            " ".join(f"addr=0x{a:08x} map_rows_holding={owner[a] or 'none'}" for a in addrs)
+            + f" alias_low_bits=0x{KM_UNMAPPED_ALIAS & 0x1_FFFF:05x}:{low[KM_UNMAPPED_ALIAS]}"
+            f" (KMCSR VERSION 0x{ver_addr:05x}) results={len(res)} {vals}",
         )
-        ld, st, ver = flags
+        *acc, ver = flags
         self._chk(
             "CHK-KM-UNMAPPED-DECERR",
-            all(f.dec == 1 and f.slv == 0 for f in (ld, st)),
-            f"addr=0x{addr:08x} wdata=0x{wdata:08x} {vals}; expected dec=1 slv=0 on ld and st",
+            all(f.dec == 1 and f.slv == 0 for f in acc),
+            f"addrs={','.join(f'0x{a:08x}' for a in addrs)} wdata=0x{wdata:08x} {vals}; "
+            "expected dec=1 slv=0 on every ld and st",
         )
-        self.logger.info(
-            "OBS-KM-UNMAPPED-RDATA: load of 0x%08x returned 0x%08x", addr, res[0].value
-        )
+        for k, a in enumerate(addrs):
+            self.logger.info(
+                "OBS-KM-UNMAPPED-RDATA: load of 0x%08x returned 0x%08x", a, res[2 * k].value
+            )
         self._chk(
             "CHK-KM-UNMAPPED-RECOVER",
-            res[2].value == ver_want and ver.dec == 0 and ver.slv == 0,
-            f"version 0x{ver_addr:08x}=0x{res[2].value:08x} expected 0x{ver_want:08x} "
+            res[-1].value == ver_want and ver.dec == 0 and ver.slv == 0,
+            f"version 0x{ver_addr:08x}=0x{res[-1].value:08x} expected 0x{ver_want:08x} "
             f"slv={ver.slv} dec={ver.dec} expected 0 and 0",
         )
 
@@ -2558,6 +2744,7 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
             "logged": logged,
             "acc": acc,
             "rsp": rsp,
+            "codes": st["bresp"][: len(acc)],
             "fall": fall,
             "brief": brief,
         }

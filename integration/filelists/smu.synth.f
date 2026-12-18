@@ -638,6 +638,7 @@ vendor/lowRISC/opentitan/upstream/hw/ip/otbn/rtl/otbn_vec_shifter.sv
 vendor/lowRISC/opentitan/upstream/hw/ip/otbn/rtl/otbn_vec_transposer.sv
 vendor/lowRISC/opentitan/upstream/hw/ip/otbn/rtl/otbn_reg_top.sv
 vendor/lowRISC/opentitan/../../../hw/sys/sep/regs/gen/sv/sep_addrmap_pkg.sv
+vendor/lowRISC/opentitan/../../../hw/sys/sep/regs/gen/sv/sep_window_pkg.sv
 vendor/lowRISC/opentitan/../../../hw/sys/sep/rtl/sep_pkg.sv
 vendor/lowRISC/opentitan/../../../hw/sys/sep/rtl/sep_crypto_pkg.sv
 vendor/lowRISC/opentitan/upstream/hw/ip/otbn/rtl/otbn.sv
@@ -793,6 +794,7 @@ hw/ip/uart/uart_wrap/regs/gen/sv/uart_wrap_addrmap_pkg.sv
 // Package(tt-oca-harness) Target(smc)
 hw/ip/zeroer/regs/gen/sv/zeroer_ctrl_addrmap_pkg.sv
 hw/sys/smc/regs/gen/sv/smc_addrmap_pkg.sv
+hw/sys/smc/regs/gen/sv/smc_window_pkg.sv
 // Package(tt-oca-harness) Target(any(sep, smc))
 hw/ip/avsbus_controller/regs/gen/sv/avsbus_controller_reg_pkg.sv
 hw/ip/avsbus_controller/rtl/avsbus_controller_pkg.sv
@@ -1137,6 +1139,7 @@ hw/ip/jtag/jtag_ptap/rtl/jtag_byp_reg.sv
 hw/ip/jtag/jtag_ptap/rtl/jtag_caps_reg.sv
 hw/ip/jtag/jtag_ptap/rtl/jtag_debug_ctrl_reg.sv
 hw/ip/jtag/jtag_ptap/rtl/jtag_dmi2axi.sv
+hw/ip/jtag/jtag_ptap/rtl/jtag_dmi_tdr.sv
 hw/ip/jtag/jtag_ptap/rtl/jtag_ic_reset_reg.sv
 hw/ip/jtag/jtag_ptap/rtl/jtag_idcode_reg.sv
 hw/ip/jtag/jtag_ptap/rtl/jtag_inst_reg.sv

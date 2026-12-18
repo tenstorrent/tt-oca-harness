@@ -16,7 +16,7 @@ from typing import List, Optional
 
 import cocotb
 from env.sep_efuse_field_map import spec_secret_regs
-from env.sep_efuse_image import WORD_BITS, WORD_MASK, SepEfuseImage, policy_lock_mask
+from env.sep_efuse_image import WORD_BITS, WORD_MASK, SepEfuseImage
 
 
 def check_efuse_shadow_backdoor(
@@ -36,12 +36,6 @@ def check_efuse_shadow_backdoor(
     asserted the four KM-secret fields read zero (hw/sys/sep/doc/otp_fuse_controller.adoc:
     "read as zero downstream while SECURE_TM is 1"), from a non-zero staged value;
     other words still match the golden.
-
-    The lock bits of the signing-policy slots are left out of the compare: the sense
-    loads them as 0 whatever the fuse holds (hw/sys/sep/doc/otp_fuse_controller.adoc,
-    Shadow Register and JTAG Access Control), so the staged image is not their golden.
-    ``sep_efuse_lock_slot_matrix_rand_test`` grades them (CHK-LOCK-POLICY-ZERO). Every
-    other lock bit is graded exactly.
     """
     if dut is None:
         dut = cocotb.top
@@ -90,13 +84,8 @@ def check_efuse_shadow_backdoor(
             exp = image.shadow_word(widx)
             if got is None:
                 errors.append(f"{name}[{k}] word{widx}: sensed X/Z (expected 0x{exp:08x})")
-                continue
-            policy = policy_lock_mask(name, k)
-            if (got & ~policy) != (exp & ~policy):
-                errors.append(
-                    f"{name}[{k}] word{widx}: sensed 0x{got:08x} != expected 0x{exp:08x} "
-                    f"(policy-slot mask 0x{policy:08x})"
-                )
+            elif got != exp:
+                errors.append(f"{name}[{k}] word{widx}: sensed 0x{got:08x} != expected 0x{exp:08x}")
     for e in errors:
         logger.error("EFUSE BACKDOOR FAIL: %s", e)
     # A compare of zero words proves nothing. A whole-image compare must also

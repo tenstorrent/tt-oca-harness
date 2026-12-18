@@ -7,7 +7,7 @@ source [file join $script_dir common.tcl]
 # The prim cells instantiate technology cells, whose definitions come from Liberty.
 source [file join $script_dir init_tech.tcl]
 
-yosys read_slang --top $top_design -f $sv_flist \
+yosys read_slang --top $top_design {*}$top_params -f $sv_flist \
     --single-unit --keep-hierarchy \
     --allow-use-before-declare --ignore-assertions \
     --unroll-limit=100000 --error-limit=100 \

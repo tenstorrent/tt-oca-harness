@@ -8,9 +8,10 @@ only that remapped address in the outbound filter. A CPU-LSU access of the
 programmed window returns OKAY (translated beat). A second region, left
 invalid so its beat passes through untranslated, returns DECERR (forbidden
 beat). Disabling the allow entry turns the same translated access DECERR
-(CHK-FILTER-DISABLE). After the entry is enabled again the translated access
-answers OKAY (CTRL-FILTER-REENABLE), and then a same-region neighbour outside
-the one-beat allow answers DECERR. CSR R/W stays in sep_fabric_remap_filter_csr_bank_test.
+(CHK-FILTER-DISABLE). Enabling the entry again reads back entry_enabled
+set and turns the same access OKAY (CHK-FILTER-REENABLE) before the DECERR
+probes, and a same-region neighbour outside the one-beat allow answers
+DECERR. CSR R/W stays in sep_fabric_remap_filter_csr_bank_test.
 
 Run mode: no_cpu with +skip_fuse_sense: remap and the outbound filter do not depend on
 sense. Outbound filter skip is tied off in RTL.
@@ -20,6 +21,7 @@ from __future__ import annotations
 
 import pyuvm
 from sep_base_test import sep_base_test
+from seq_lib.sep_fabric_csr_bank_seq import F_ENTRY_ENABLED
 from seq_lib.sep_outbound_remap_seq import (
     N_REGIONS,
     OUTFILT_N_ENTRIES,
@@ -75,18 +77,21 @@ class sep_fabric_output_remap_datapath_proxy_test(sep_base_test):
             cfg.access_addr,
         )
         await remap.set_filter_enable(cfg, True)
-        # The DROP probes expect DECERR, which a lost re-enable also gives, so the
-        # allow-listed access must answer OKAY again before them.
-        reopen = remap_probe_seq(cfg.access_addr, expect_error=False)
-        await self.start_seq(reopen)
-        reopen_line = (
-            f"{cfg.bank} r{cfg.region} access 0x{cfg.access_addr:08x} resp={reopen.resp_code} "
-            f"after the allow entry was enabled again"
+        cfg_lo = await remap.read_filter_config(cfg)
+        reopened = remap_probe_seq(cfg.access_addr, expect_error=False)
+        await self.start_seq(reopened)
+        assert cfg_lo & F_ENTRY_ENABLED and reopened.resp_code == RESP_OKAY, (
+            f"CHK-FILTER-REENABLE FAIL: entry {cfg.entry} FILTER_CONFIG=0x{cfg_lo:08x} "
+            f"after the enable write, access 0x{cfg.access_addr:08x} resp={reopened.resp_code}; "
+            f"expected entry_enabled set and OKAY"
         )
-        if reopen.resp_code != RESP_OKAY:
-            self.logger.error("CTRL-MISSING FILTER-REENABLE: %s", reopen_line)
-            raise AssertionError(f"CTRL-MISSING FILTER-REENABLE: {reopen_line}")
-        self.logger.info("CTRL-FILTER-REENABLE seen: %s", reopen_line)
+        self.logger.info(
+            "CHK-FILTER-REENABLE PASS: entry %d FILTER_CONFIG=0x%08x entry_enabled=1, "
+            "access 0x%08x -> OKAY",
+            cfg.entry,
+            cfg_lo,
+            cfg.access_addr,
+        )
 
         self.env.axi_monitor.arm_expected_decerr(1)
         bad = remap_probe_seq(cfg.forbidden_addr, expect_error=True)

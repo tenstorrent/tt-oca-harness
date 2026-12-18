@@ -149,7 +149,7 @@ Checkers:
                   and DRBG_ERR 0. The pulse is seen on the reset-sequencer
                   probes: the TRNG gated reset is low for at least one clock,
                   every such clock has the three TRNG host paths isolated and
-                  the KM warm reset low (reset_controller.adoc:204-207, 225-227),
+                  the KM warm reset low (reset_controller.adoc:208-211, 229-231),
                   and it is high before and after the pulse. Control: before the
                   pulse the producer offers a beat (TVALID 1) that the held
                   sampler does not take (TREADY 0).
