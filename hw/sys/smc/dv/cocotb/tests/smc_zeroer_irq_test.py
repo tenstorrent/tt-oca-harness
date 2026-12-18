@@ -27,12 +27,13 @@ class smc_zeroer_irq_test(smc_base_test):
     required_evidence = (
         "CHK-NONVAC",
         "CHK-ZEROER-IRQ-AFTER-LAST-B",
+        "CHK-ZEROER-IRQ-INT-EN-CLEAR-AFTER-RISE",
         "CHK-ZEROER-IRQ-NONE-WHEN-DISABLED",
         "CHK-ZEROER-IRQ-ONE-PULSE",
         "CHK-ZEROER-IRQ-TWO-JOBS",
         "CHK-ZEROER-IRQ-ZERO-SIZE-WIDTH",
     )
-    min_evidence = 6
+    min_evidence = 7
 
     auto_protocol_vip = False
 
