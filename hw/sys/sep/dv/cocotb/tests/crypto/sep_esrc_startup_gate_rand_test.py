@@ -83,15 +83,13 @@ Checkers:
                     the rise: a disable and re-enable restarts startup health
                     testing (``vendor/lowRISC/opentitan/upstream/hw/ip/entropy_src/
                     doc/theory_of_operation.md``:47), so the gate waits a new
-                    whole window, not the old one resumed. Failures after the rise count
-                    again by contract (stuck samples still in the pipeline at
-                    the bad_pattern moment), so the counters at BOOT_PHASE_DONE
-                    are logged as INFO-BOOT-COUNTERS only. At the bad_pattern
-                    moment HEALTH_TEST_CTRL.ENABLE goes 0 then 7 after the fall
-                    (it clears the tester run state, RDL :314), so a stale stuck0
-                    sample after the rise cannot extend the run past the limit
-                    before the read; the totals after that clear are the "before"
-                    of the graded edge.
+                    whole window, not the old one resumed. The rise clears the counts and
+                    previous samples of every test (``architecture.adoc:125``), so
+                    a stuck0 sample still in the pipeline at the bad_pattern
+                    moment starts a new run far below the repetition limit:
+                    REPCNT_TOTAL_FAILS reads 0 again when BOOT_PHASE_DONE reads 1
+                    (``rep_at_boot_done``). The other four counters at
+                    BOOT_PHASE_DONE are logged as INFO-BOOT-COUNTERS only.
                     At the boot and after_boot moments the window-fail pattern
                     runs until APT_HI_TOTAL_FAILS and APT_LO_TOTAL_FAILS read
                     above 0, then ``balanced`` (at the boot moment from t0, so
@@ -102,7 +100,7 @@ Checkers:
                     Control: IDLE 0 before the fall; the boot moment reads
                     BOOT_PHASE_DONE 0 last; boot and after_boot read both APT
                     totals above 0 (leg=window_fail); bad_pattern reads REPCNT
-                    above 0, and above 0 again after the tester clear.
+                    above 0 before the fall.
   CHK-BOOT-TRANSIENT clean start with ``RAW_ENABLE`` 0; strobes W/4 to W/4 +
                     REPETITION_LIMIT + 8 after the enable carry stuck0, then the lanes
                     return to ``balanced``, so the run ends before strobe W/2 and only
@@ -125,7 +123,7 @@ Checkers:
                     holds the first stuck0 strobe fails and ends by stuck_first + W,
                     and the gate opens after one passing boot window
                     (``hw/ip/entropy_source/doc/architecture.adoc``:40-41; the enable
-                    restarts startup testing, :227-228). The two-window rule of
+                    restarts startup testing, :125, :227-228). The two-window rule of
                     ``vendor/lowRISC/opentitan/upstream/hw/ip/entropy_src/doc/
                     theory_of_operation.md``:41-46 is the FIPS startup test, which
                     this block has no register to select. A gate that waits for two
@@ -794,42 +792,6 @@ class sep_esrc_startup_gate_rand_test(sep_base_test):
             fields["reason"] = f"timeout:boot_done bound={HOLD_FACTOR * self.t_boot}"
         self.chk.ok("BOOT-RESTART", idle_ok and done_ok and not nonzero, **fields)
 
-    async def _clear_tester_runs(
-        self, moment: str, before: dict[str, int] | None
-    ) -> dict[str, int]:
-        """Clear the tester run state with MODULE_ENABLE = 0; return the totals after it.
-
-        At the bad_pattern moment the stuck0 run of every lane is far above the
-        repetition limit, and stuck0 samples are still in the pipeline at the fall. A
-        stale sample that reaches the repetition test after the rise extends that run
-        and counts a failure since the rise, by contract, before the bus read of the
-        totals can return. "Disabling a test clears its state"
-        (``hw/ip/entropy_source/regs/entropy_source.rdl:314``, HEALTH_TEST_CTRL.ENABLE),
-        so ENABLE = 0 then 7 drops the run before the rise; a stale sample then opens a
-        run of a few samples, far below the limit. The totals are read again after
-        the clear: they are the "before" of the graded edge, and the control needs
-        REPCNT_TOTAL_FAILS still above 0 (the clear of the tester run is not the clear
-        of the total counter that the rise grades).
-        """
-        lim = clean_limits(WINDOW)
-        for enable in (0, ENTROPY_SOURCE.fields("HEALTH_TEST_CTRL")["ENABLE"]["reset"]):
-            await self._wr(
-                ESRC_HEALTH_TEST_CTRL,
-                ENTROPY_SOURCE.value(
-                    "HEALTH_TEST_CTRL", ENABLE=enable, REPETITION_LIMIT=lim.repetition
-                ),
-            )
-        after_clear = await self._totals()
-        self.chk.ctrl(
-            "BOOT-TOGGLE",
-            after_clear["rep"] > 0,
-            moment=moment,
-            leg="tester_clear",
-            total_fails_at_fall=self._fmt_totals(before),
-            total_fails_after_clear=self._fmt_totals(after_clear),
-        )
-        return after_clear
-
     async def _window_fail(self, moment: str, bound: int) -> str:
         """Drive the window-fail pattern until both adaptive-proportion totals read
         above 0, then ``balanced``; returns a timeout reason or ""."""
@@ -933,8 +895,6 @@ class sep_esrc_startup_gate_rand_test(sep_base_test):
             reason = f"timeout:idle bound={idle_bound}"
         # MODULE_ENABLE = 0: the immediate change returns every lane to balanced.
         self.noise.set_lanes(list(plan.balanced), immediate=True)
-        if moment == "bad_pattern":
-            before = await self._clear_tester_runs(moment, before)
         await self._enable(1)
         rise_mark = self.noise.mark()
         # REPCNT_TOTAL_FAILS is read first, before the first strobe after the rise;
@@ -953,6 +913,10 @@ class sep_esrc_startup_gate_rand_test(sep_base_test):
         # theory_of_operation.md:47), so after a fall inside the boot window the gate
         # waits a whole new window: an old window resumed after the rise opens it sooner.
         one_window = moment != "boot" or done_words >= WINDOW - BOOT_RISE_SLACK
+        # Stale samples reach the testers after the rise, before BOOT_PHASE_DONE. The
+        # rise clears the counts and previous samples of every test (architecture.adoc
+        # :125), so they start a new run far below the repetition limit, and
+        # REPCNT_TOTAL_FAILS reads 0 at BOOT_PHASE_DONE.
         at_done = await self._totals()
         self.chk.info(
             "BOOT-COUNTERS", leg=f"toggle_{moment}", at_boot_done=self._fmt_totals(at_done)
@@ -975,6 +939,7 @@ class sep_esrc_startup_gate_rand_test(sep_base_test):
             "total_fails_after_rise": self._fmt_totals(after),
             "graded": graded,
             "nonzero_after_rise": len(nonzero),
+            "rep_at_boot_done": at_done["rep"],
         }
         if reason:
             fields["reason"] = reason
@@ -986,7 +951,8 @@ class sep_esrc_startup_gate_rand_test(sep_base_test):
             and done_ok
             and one_window
             and graded
-            and not nonzero,
+            and not nonzero
+            and at_done["rep"] == 0,
             **fields,
         )
 

@@ -57,9 +57,9 @@ TRIP_WINDOW = 64
 # and no denomination -- windows, per-test pulses, or per-lane events -- is
 # distinguishable at a count of one.
 TRIP_THRESHOLD = 3
-# Windows keep accumulating between the trip and the poll that observes it, so
-# the upper bound carries slack. It stays far below the per-test pulse rate the
-# same run produces, which is what rejects a counter denominated in events.
+# Windows keep accumulating between the trip and the read after it, so the upper
+# bound carries slack. The bound is coarse: the per-poll +1 steps the test grades
+# are what reject a counter that adds one per failing test.
 ANY_FAIL_SLACK = 8
 
 # entropy_source.rdl INTR_TEST: every source the register defines, each a
@@ -97,6 +97,9 @@ HEALTH_RSVD_MASK = HEALTH_STATUS_MASK & ~HEALTH_LANE_MASK
 FAIL_LANES = ("REPCNT", "APT_HI", "APT_LO", "MARKOV_HI", "MARKOV_LO")
 TOTAL_FAILS_ADDR = {lane: sym(f"ENTROPY_SOURCE_{lane}_TOTAL_FAILS_REG_ADDR") for lane in FAIL_LANES}
 ALERT_FAIL_FIELD = {lane: f"{lane}_FAIL_COUNT" for lane in FAIL_LANES}
+_REPCNT_ALERT = ENTROPY_SOURCE.fields("ALERT_FAIL_COUNTS")["REPCNT_FAIL_COUNT"]
+# Saturation value of the 4-bit alert counter: a baseline already here cannot rise.
+ALERT_FAIL_MAX = _REPCNT_ALERT["bm"] >> _REPCNT_ALERT["bp"]
 
 # entropy_source.rdl instantiates one health-status register per generator.
 GENERATOR_HEALTH_ADDR = tuple(

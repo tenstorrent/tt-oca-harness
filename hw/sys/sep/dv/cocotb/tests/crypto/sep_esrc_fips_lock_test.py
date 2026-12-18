@@ -37,10 +37,11 @@ INTR_ENABLE field "Enables the <cause> interrupt", entropy_source.rdl:173-208).
 Control: CTRL-LOCK-INTR-IDLE, the status bit reads 0
 RELATCH_CLKS clocks after a W1C, before the pulse, so no live cause sets it again.
 
-The FIPS_LOCK write and the pre-lock reserved CTRL write grade their OKAY B
-response in the same CHK line. The observe-tap writes before the lock and the
-post-unlock tap set grade only that a B response arrived, with the code on the
-same line: no TT text states it. A write the
+The FIPS_LOCK writes and the pre-lock reserved CTRL write grade an OKAY B
+response in the same CHK line: the SEP fabric is AXI4 (hw/sys/sep/doc/fabric.adoc:20),
+and AXI defines BRESP OKAY as a normal access success. The observe-tap writes
+before the lock and the post-unlock tap set grade only that a B response
+arrived, and log the code on the same line. A write the
 lock refuses has no stated B code: its CHK line grades only that a B response
 arrived, so a write that never reached the DUT fails, and logs the code as
 INFO-POST-LOCK-RESP, INFO-ENABLE-LOCKED-RESP or INFO-CTRL-RSVD-LOCKED-RESP.
