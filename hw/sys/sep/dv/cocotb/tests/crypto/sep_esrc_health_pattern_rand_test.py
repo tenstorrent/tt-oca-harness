@@ -74,6 +74,24 @@ Checkers:
                    five limit fields read back the clean limits of W with the
                    trip limit of the trial, before the pattern starts.
   CHK-HT-OTHERS    the other 11 generator statuses read 0 in the same trial.
+  CHK-HT-APT-LO-ALL
+                   window W = 1024, the bias30 pattern of the plan on all 12 lanes
+                   (19W/64 ones per window on every lane: the pattern repeats every
+                   64 words and W is a multiple of 64), then APT_PROPORTION_LO =
+                   13W/32 with the other limits clean: after two windows, of the
+                   bits {0,3,4,5} exactly bit 3 is set in every generator (part
+                   trip). APT_PROPORTION_LO is the minimum allowed per-lane one
+                   count at the window boundary (entropy_source.rdl:404), each
+                   generator tests its own byte (architecture.adoc:123) with BYPASS
+                   and the mask 0xFF, so every bit of the byte is the lane bit
+                   (architecture.adoc:108), and the APT tester compares the minimum
+                   per-bit count with the low threshold (architecture.adoc:125).
+                   Then, with every tester off, a write of 1 to the set bits of each
+                   status clears it (part w1c). Controls (CTRL-HT-APT-LO-ALL): the
+                   12 statuses read 0 after two windows of the pattern at the clean
+                   low limit W/4 (part clean), the five limit fields read back
+                   (part limits), and the statuses do not change when the testers
+                   are disabled (part hold).
   CHK-HT-ENABLE    with ENABLE bit 1 clear the same bias trial latches no bit 3
                    (control CTRL-HT-ENABLE-APT-CFG: the trip limit and ENABLE = 5
                    read back before the pattern starts);
@@ -387,7 +405,8 @@ FULL_WATERMARK = {"a": MARKOV_HI, "b": APT_HI}
 
 # Shards (env/sep_shard.py). Every group starts with its own TRNG reset.
 # 1: both pattern trials and the APT enable leg, which repeats the first trial,
-#    then the window-length leg and the reset-window leg.
+#    then the all-generator APT low leg, the window-length leg and the
+#    reset-window leg.
 # 2: the repetition enable leg and the limit trials, which its grade reads (the
 #    Markov-high trial also grades the Markov-high counters), then the all-off
 #    leg and the threshold copy leg.
@@ -401,6 +420,7 @@ SHARD_EVIDENCE = {
         "CHK-HT-OTHERS",
         "CHK-HT-W1C",
         "CHK-HT-ENABLE",
+        "CHK-HT-APT-LO-ALL",
         "CHK-HT-WINDOW-LEN",
         "CHK-HT-RESET-WINDOW",
     ),
@@ -719,6 +739,7 @@ class sep_esrc_health_pattern_rand_test(sep_base_test):
         "CHK-HT-OTHERS",
         "CHK-HT-ENABLE",
         "CHK-HT-W1C",
+        "CHK-HT-APT-LO-ALL",
         "CHK-HT-PRESHA",
         "CHK-HT-LIMIT",
         "CHK-HT-TOP-ZERO",
@@ -776,6 +797,7 @@ class sep_esrc_health_pattern_rand_test(sep_base_test):
                 None,
                 tester="apt",
             )
+            await self._guard(self._apt_lo_all_leg(), ("HT-APT-LO-ALL",), None)
             await self._guard(self._window_len_leg(), ("HT-WINDOW-LEN",), None)
             await self._guard(self._reset_window_leg(), ("HT-RESET-WINDOW",), None)
         if runs(2):
@@ -1109,6 +1131,80 @@ class sep_esrc_health_pattern_rand_test(sep_base_test):
             gen_status=f"0x{gk:02x}",
             ctrl_enabled_trips=int(ctrl_tripped),
         )
+
+    # --- all-generator APT low leg ---------------------------------------------------
+    async def _apt_lo_all_leg(self) -> None:
+        """CHK-HT-APT-LO-ALL: the bias30 pattern on all 12 lanes, below a shared low limit."""
+        w = LIMIT_WINDOW
+        b30 = next(t for t in self.plan.trials if t.name == "bias30")
+        lo = PatternTrial("bias30", b30.lane, w, b30.pattern)
+        clean = clean_limits(w)
+        await self._start(w)
+        await self._pattern_window([lo.pattern] * NUM_LANES, 2 * w, w)
+        pre = await self._gen_statuses()
+        self.chk.ctrl(
+            "HT-APT-LO-ALL",
+            all(s == 0 for s in pre),
+            part="clean",
+            apt_lo=clean.apt_lo,
+            ones=lo.stat,
+            gen_status_all=[f"0x{s:02x}" for s in pre],
+        )
+        open_graded_window(TEST, self.logger)
+        await self._write_trip_limit(lo)
+        lim = await self._limits()
+        want = {k: getattr(clean, k) for k, _, _ in LIMIT_FIELDS}
+        want["apt_lo"] = lo.limit
+        self.chk.ctrl(
+            "HT-APT-LO-ALL",
+            lim == want,
+            part="limits",
+            **lim,
+            expect="_".join(str(v) for v in want.values()),
+        )
+        start = self._bytes_on()
+        mark = self.noise.mark()
+        await self._wait_words(2 * w, w)
+        self._bytes_off(start)
+        words = self.noise.words_since(mark)
+        st = await self._gen_statuses()
+        stray = 0
+        for s in st:
+            stray |= s & GRADED_BITS & ~(1 << BIT_APT)
+        self.chk.ok(
+            "HT-APT-LO-ALL",
+            all(s & GRADED_BITS == 1 << BIT_APT for s in st),
+            part="trip",
+            window=w,
+            limit=lo.limit,
+            ones=lo.stat,
+            words=words,
+            gen_status_all=[f"0x{s:02x}" for s in st],
+            other_bits=f"0x{stray:02x}",
+        )
+        # Every tester is off for the write-one clear, so no window end latches a bit
+        # between the write and the read.
+        await self._ht_ctrl(enable=0)
+        hold = await self._gen_statuses()
+        self.chk.ctrl(
+            "HT-APT-LO-ALL",
+            hold == st,
+            part="hold",
+            gen_status_all=[f"0x{s:02x}" for s in hold],
+        )
+        for addr, s in zip(A_GEN_STATUS, hold):
+            if s:
+                await self._wr(addr, s)
+        after = await self._gen_statuses()
+        self.chk.ok(
+            "HT-APT-LO-ALL",
+            any(hold) and all(s == 0 for s in after),
+            part="w1c",
+            before=[f"0x{s:02x}" for s in hold],
+            after=[f"0x{s:02x}" for s in after],
+        )
+        await self._ht_ctrl(enable=7)
+        close_graded_window(self.logger)
 
     # --- window-length and reset-window legs ----------------------------------------
     async def _apt_only(self, limit: int) -> None:
