@@ -29,8 +29,10 @@ boot, follows the console live (``env/sep_fw_console``: graded window on
   reads, not graded, and ``mie_at_bark``, graded by ``CHK-NMI-ENTRY``; no open
   specification question.
 * CHK-NMI-NOPIC (firmware) each of the eight meip words read in the NMI
-  handler equals the same word read before the bark, with the six excluded
-  idle bits masked; the pending source
+  handler equals the same word read before the bark, with the shared excluded
+  idle bits masked except the WDT alert source, which stays graded: the WDT
+  bark goes to the NMI pin, not the PIC (hw/sys/sep/doc/interrupts.adoc,
+  source table); the pending source
   delivers once after its gate opens (case a and the drawn case).
 * CHK-BARK-VEC (host) with SEP_NMI_VEC at its RDL reset value the first retired
   PC after the loop is 0xC000_0100 and the stub prints ``M0`` (control leg);
@@ -101,7 +103,7 @@ from env.sep_fcov_gate import (
     set_pic_fw_pass,
 )
 from env.sep_fw_console import SepFwConsole
-from env.sep_pic_map import meip_idle_mask_words, never_value
+from env.sep_pic_map import EXCLUDED_IDLE_SOURCES, meip_words, never_value, pic
 from env.sep_seeded_rng import SepSeededRng
 from sep_base_test import sep_base_test
 from sep_reg_meta import RegBlock, sym
@@ -118,6 +120,9 @@ _MAX_RUN_CYCLES = 8_000_000
 _NO_BOOT_CYCLES = 80_000
 
 _CPU_CTRL = RegBlock("SEP_CPU_CTRL")
+# The CHK-NMI-NOPIC mask: the shared idle sources except the WDT alert, so a bark
+# that also raised PIC source 13 fails the before-to-handler compare.
+_NOPIC_IDLE_MASK = meip_words(s for s in EXCLUDED_IDLE_SOURCES if s != pic("WDT alert"))
 VEC_RESET = _CPU_CTRL.reset("SEP_NMI_VEC") & _CPU_CTRL.mask("SEP_NMI_VEC")
 LOCK_RESET = _CPU_CTRL.reset("SEP_NMI_VEC_LOCK") & _CPU_CTRL.mask("SEP_NMI_VEC_LOCK")
 VEC_MASK = _CPU_CTRL.mask("SEP_NMI_VEC")
@@ -262,7 +267,7 @@ class NmiCfg:
             *self.barks,
             WAIT_ITERS,
             HOLD_ITERS,
-            *meip_idle_mask_words(),
+            *_NOPIC_IDLE_MASK,
             self.nest_bark,
             self.held_bark,
         ]

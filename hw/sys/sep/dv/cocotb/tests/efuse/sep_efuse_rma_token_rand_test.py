@@ -45,9 +45,10 @@ a spare field with no write lock in the image is programmed through
 accepts that program, so it is logged, not graded (``OBS-PROG-RMA LOG``: the bit
 at ``otp_bank_probe_o`` before and after, the bank diff, ``program_status`` and
 ``efuse_req_error``). The bit as the bank then holds it goes into the image, so
-the later senses compare every other shadow word against the image. When that
-program is refused, a cold-reset resense follows, so ``program_done`` is 0 before
-the CHIPLET walk.
+the later senses compare every other shadow word against the image. A resense
+follows, as after every other program of the leaf, so the CHIPLET walk starts with
+``program_done`` and ``program_status`` at 0 (``CTRL-PROG-FRESH`` requires both 0
+before each wrong-token program).
 
 Last, a cold reset cuts a hash in progress on each of the three token
 channels (RMA_SIP, RMA_CHIPLET, SEC_DISABLE). Each cut starts from a completed
@@ -67,6 +68,14 @@ On the RMA channels the same go cut after the hash ends reads the retained
 Match (CTRL-HASH-CUT-RUNS), so the go starts a hash that runs. A full legal
 hash afterwards matches the FIPS 180-4 digest and a wrong-token hash drops
 SEC_DIS again (CHK-HASH-CUT-RECOVER).
+
+The valid SIP retry after the collapse and each presentation of the hash-cut
+recovery read the match status once right after the go write's response, with
+no clock wait, and that read must be Idle ``0x00`` (CTRL-TOKEN-GO-IDLE): a start
+clears the retained digest validity, so the comparison returns Idle while the
+new digest is unavailable (``hw/sys/sep/doc/token_processing.adoc:109-111``). The
+code each of these graded presentations returns is therefore the result of its
+own go.
 
 The end-to-end LC stitch is graded by lcc/sep_efuse_lcc_lc_state_stitch_test.
 Real fuse sense. Starts in PROD so the SIP then CHIPLET walk is W1S-legal.
@@ -211,7 +220,7 @@ class sep_efuse_rma_token_rand_test(sep_base_test):
             seq.observed_feat,
         )
 
-    async def _check_fresh(self, bit: int, name: str, site: str) -> None:
+    async def _check_fresh(self, bit: int, name: str, site: str, both_zero: bool = False) -> None:
         """CTRL-PROG-FRESH: the state before a program expected refused cannot pass it.
 
         ``program_done`` resets to 0, is cleared when a go is accepted, and a refused
@@ -219,6 +228,7 @@ class sep_efuse_rma_token_rand_test(sep_base_test):
         (``hw/ip/efuse/regs/efuse_interface_ctrl.rdl``, ``EFUSE_PROGRAM_CTRL``). With
         ``program_done`` 0 or ``program_status`` 0 before the go, a poll that ends on
         done with status 1 reads the refusal of this go, not one left from before.
+        With ``both_zero``, both bits must read 0: a resense precedes the go.
         """
         rd = SepAxiAccessSeq(f"pre_{site}_pctl", op=SepAxiOp.READ, addr=_PROGRAM_CTRL)
         await self.start_seq(rd)
@@ -228,8 +238,10 @@ class sep_efuse_rma_token_rand_test(sep_base_test):
             f"{name} site={site} LC_STATE bit {bit} program_done={done} "
             f"program_status={status} pctl=0x{rd.rdata:08x} resp_ok={int(rd.resp_ok)}"
         )
-        if not rd.resp_ok or (done and status):
-            msg = f"{line} (want program_done 0 or program_status 0 before the go)"
+        stale = (done or status) if both_zero else (done and status)
+        if not rd.resp_ok or stale:
+            want = "both 0" if both_zero else "program_done 0 or program_status 0"
+            msg = f"{line} (want {want} before the go)"
             self.logger.error("CTRL-PROG-FRESH FAIL: %s", msg)
             raise AssertionError(f"CTRL-PROG-FRESH FAIL: {msg}")
         self.logger.info("CTRL-PROG-FRESH PASS: %s", line)
@@ -247,7 +259,7 @@ class sep_efuse_rma_token_rand_test(sep_base_test):
 
         bad = SepRmaTokenMatchSeq(kind, token ^ 1)
         await self.start_seq(bad)
-        await self._check_fresh(bit, name, "mismatch")
+        await self._check_fresh(bit, name, "mismatch", both_zero=True)
         locked = sep_efuse_otp_program_seq(bit, expect_err=True)
         await self.start_seq(locked)
         # The exact mismatch code, not "not a match": the redundancy-fault code
@@ -269,7 +281,7 @@ class sep_efuse_rma_token_rand_test(sep_base_test):
 
         good = SepRmaTokenMatchSeq(kind, token)
         await self.start_seq(good)
-        # token_processing.adoc:52, :127: a new start clears validity, so a wrong-token
+        # token_processing.adoc:52, :128: a new start clears validity, so a wrong-token
         # hash after the match revokes the program authorization.
         rehash = SepRmaTokenMatchSeq(kind, token ^ 1)
         await self.start_seq(rehash)
@@ -369,10 +381,6 @@ class sep_efuse_rma_token_rand_test(sep_base_test):
             image.words[addr >> 5] |= 1 << (addr & 31)
             self._spare_landed = (addr >> 5, 1 << (addr & 31))
             self.write_efuse_image(image)
-        if prog.program_err:
-            # A refused program leaves program_done and program_status set; a cold
-            # reset returns program_done to 0 before the CHIPLET walk.
-            await self.resense(max_cycles=_MAX_SENSE_CYCLES)
 
     def _irq39(self) -> int:
         mask = 1 << IRQ_TOKEN_MATCH_FAULT
@@ -391,8 +399,8 @@ class sep_efuse_rma_token_rand_test(sep_base_test):
     async def _wr_fault(self, data: int) -> int:
         """Write ``data`` to TOKEN_MATCH_FAULT; CHK-FAULT-WR-RESP grades that its owner answers.
 
-        The register is owned by the eFuse block (doc/trm/src/memory_map.adoc:124-125), so
-        DECERR, the no-owner response (:89-91), is wrong whichever response the owner
+        The register is owned by the eFuse block (doc/trm/src/memory_map.adoc:125-126), so
+        DECERR, the no-owner response (:90-92), is wrong whichever response the owner
         gives. Without this grade a write that never reached the block passes the
         sticky check as a read-only field does. Every field is ``sw = r``
         (hw/ip/efuse/regs/efuse_mmr.rdl:62-81), but no text states whether the owner
@@ -442,6 +450,27 @@ class sep_efuse_rma_token_rand_test(sep_base_test):
         )
         return seq.match_code
 
+    def _check_go_idle(self, seq: SepRmaTokenMatchSeq, where: str) -> None:
+        """CTRL-TOKEN-GO-IDLE: the status read right after the go reads Idle.
+
+        ``hw/sys/sep/doc/token_processing.adoc:109-111``: starting a hash clears the
+        retained digest validity, so the comparison returns Idle while the new digest
+        is unavailable. An Idle first read shows that the code the poll then returns
+        comes from this go and not from an earlier result.
+        """
+        if seq.first_code != CODE_IDLE:
+            raise AssertionError(
+                f"CTRL-TOKEN-GO-IDLE FAIL: {where} first status read after the go "
+                f"returned 0x{seq.first_code:02x}, want Idle 0x{CODE_IDLE:02x}"
+            )
+        self.logger.info(
+            "CTRL-TOKEN-GO-IDLE seen: %s first status read after the go = 0x%02x (Idle), "
+            "final code=0x%02x",
+            where,
+            seq.first_code,
+            seq.match_code,
+        )
+
     async def _set_inject(self, mode: int, sel: int = TOKEN_CMP_SEL_SIP) -> None:
         cocotb.top.token_cmp_fault_sel_i.value = sel
         cocotb.top.token_cmp_fault_inject_i.value = mode
@@ -453,9 +482,9 @@ class sep_efuse_rma_token_rand_test(sep_base_test):
         """Force a unanimous legal pair on a finished RMA_SIP compare; grade no fault.
 
         The pair rules hold when comparison is valid
-        (``token_processing.adoc:132-133``), so the fault check means something
+        (``token_processing.adoc:133-134``), so the fault check means something
         only on a valid comparison. A terminal code proves one (Idle ``0x00`` is
-        no valid comparison, ``:118``), and it holds until the next go. The
+        no valid comparison, ``:119``), and it holds until the next go. The
         token is presented with the inject off, then the inject forces the other
         legal code with no new go. A status read equal
         to the forced code proves the forced pair reached the gated rails of a
@@ -550,7 +579,10 @@ class sep_efuse_rma_token_rand_test(sep_base_test):
         await self._set_inject(TOKEN_CMP_INJECT_OFF)
 
         pre = await self._present_sip(sip_token ^ 1)
-        code = await self._present_sip(sip_token)
+        retry = SepRmaTokenMatchSeq(TOKEN_RMA_SIP, sip_token, read_first=True)
+        await self.start_seq(retry)
+        self._check_go_idle(retry, "RMA_SIP valid retry after the collapse")
+        code = retry.match_code
         assert pre == TOKEN_MISMATCH and code == TOKEN_MATCH, (
             f"CTRL-STICKY-RETRY-FRESH FAIL: wrong-token hash code 0x{pre:02x} "
             f"(want 0x{TOKEN_MISMATCH:02x}), then valid retry code 0x{code:02x} "
@@ -646,6 +678,7 @@ class sep_efuse_rma_token_rand_test(sep_base_test):
             image.words[word] |= mask
         self.write_efuse_image(image)
         await self.resense(max_cycles=_MAX_SENSE_CYCLES)
+        await self._check_lc(image, LC_RMA_CHIP_1, "cold-resense")
 
     async def _disagree_from_reset(self, cfg: SepRmaTokenCfg) -> None:
         """A two-instance disagreement sets the SIP fault bit and raises irq39.
@@ -694,7 +727,7 @@ class sep_efuse_rma_token_rand_test(sep_base_test):
         the rail level the seed draws and RMA_CHIPLET at the other level. Each
         collapse is forced on a finished compare with no new go, so the
         comparison is valid when the rails collapse
-        (``token_processing.adoc:132-133``): the legal token for the RMA
+        (``token_processing.adoc:133-134``): the legal token for the RMA
         channels, a wrong token for SEC_DISABLE, which must stay clear. Both
         rails at 1 already read as the error code, so the fault bit, not the
         code, separates a detector that fires.
@@ -1062,8 +1095,9 @@ class sep_efuse_rma_token_rand_test(sep_base_test):
 
             # Golden: SHA-256 (FIPS 180-4) of the legal token, staged in the OTP
             # image for the RMA channels and bound by the bench for SEC_DIS.
-            good = SepRmaTokenMatchSeq(kind, legal)
+            good = SepRmaTokenMatchSeq(kind, legal, read_first=True)
             await self.start_seq(good)
+            self._check_go_idle(good, f"{name} legal hash after the cuts")
             sec_on = self._sec_dis()
             want_on = 1 if kind == TOKEN_SEC_DISABLE else 0
             assert good.match_code == TOKEN_MATCH and sec_on == want_on, (
@@ -1073,8 +1107,9 @@ class sep_efuse_rma_token_rand_test(sep_base_test):
             )
             sec_off = 0
             if kind == TOKEN_SEC_DISABLE:
-                drop = SepRmaTokenMatchSeq(kind, legal ^ 1)
+                drop = SepRmaTokenMatchSeq(kind, legal ^ 1, read_first=True)
                 await self.start_seq(drop)
+                self._check_go_idle(drop, f"{name} wrong-token hash after the match")
                 sec_off = self._sec_dis()
                 assert drop.match_code == TOKEN_MISMATCH and sec_off == 0, (
                     f"CHK-HASH-CUT-RECOVER FAIL: {name} wrong-token hash after the match "
@@ -1102,6 +1137,8 @@ class sep_efuse_rma_token_rand_test(sep_base_test):
 
         await self._mismatch_then_match(image, TOKEN_RMA_SIP, cfg.sip_token)
         await self._rma_spare_program(image, cfg.seed)
+        await self.resense(max_cycles=_MAX_SENSE_CYCLES)
+        await self._check_lc(image, image.lc_raw(), "post-spare")
         await self._mismatch_then_match(image, TOKEN_RMA_CHIPLET, cfg.chiplet_token)
 
         self.logger.info(

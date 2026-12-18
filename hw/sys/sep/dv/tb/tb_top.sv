@@ -4370,6 +4370,8 @@ module sep_uvm_top
     // sample ONLY on this strobe, else its SHA 16:1 blocks misframe after block 0.
     assign esrc_whiten_push_o   = `SEP_ESRC.u_sha256_whitener.sha_fifo_valid
                                 & `SEP_ESRC.u_sha256_whitener.sha_fifo_ready;
+    // The word the whitener hashes on that strobe (monitor only).
+    assign esrc_whiten_data_o   = `SEP_ESRC.u_sha256_whitener.sha_fifo_data.data;
     assign esrc_compress_vld_o  = `SEP_ESRC.entropy_stream_vld_o;
     assign esrc_compress_data_o = `SEP_ESRC.entropy_stream_data_o;
     assign drbg_seed_valid_o    = `SEP_DRBG.u_csrng_seed_adapter.seed_queue_valid_o;
@@ -4817,6 +4819,7 @@ module sep_uvm_top
     // Every KM request is accepted and OTBN req=enable, so a count of the request strobe is
     // a count of accepted accesses (km uses .req/.we; otbn uses .enable/.write).
     logic [31:0] km_rom_req_cnt_q, km_sram_req_cnt_q, km_sram_wr_cnt_q, km_cpu_fetch_cnt_q;
+    logic [31:0] km_rom_req_x_cnt_q;
     logic [31:0] km_kmcsr_irq_entry_cnt_q;
     logic        km_kmcsr_eoi_q;
     logic [31:0] otbn_imem_req_cnt_q, otbn_imem_wr_cnt_q;
@@ -4824,6 +4827,7 @@ module sep_uvm_top
     always_ff @(posedge clk_i or negedge rst_n_int) begin
         if (!rst_n_int) begin
             km_rom_req_cnt_q    <= '0;
+            km_rom_req_x_cnt_q  <= '0;
             km_sram_req_cnt_q   <= '0;
             km_sram_wr_cnt_q    <= '0;
             km_cpu_fetch_cnt_q  <= '0;
@@ -4835,6 +4839,10 @@ module sep_uvm_top
             otbn_dmem_wr_cnt_q  <= '0;
         end else begin
             if (u_dut.km_rom_mem_req.req)  km_rom_req_cnt_q  <= km_rom_req_cnt_q + 32'd1;
+            // Clocks on which the KM ROM request strobe is X or Z. A 2-state simulator
+            // always counts 0.
+            if ($isunknown(u_dut.km_rom_mem_req.req))
+                km_rom_req_x_cnt_q <= km_rom_req_x_cnt_q + 32'd1;
             // A KM CPU instruction fetch that completes, whatever its target. A ROM
             // fetch that the lockout blocks reaches no ROM request but counts here.
             if (`SEP_CORE.u_sep_crypto.u_key_manager_s3c_scan.u_cpu.mem_valid &&
@@ -4865,6 +4873,7 @@ module sep_uvm_top
         end
     end
     assign km_rom_req_count_o      = km_rom_req_cnt_q;
+    assign km_rom_req_x_count_o    = km_rom_req_x_cnt_q;
     assign km_sram_req_count_o     = km_sram_req_cnt_q;
     assign km_sram_write_count_o   = km_sram_wr_cnt_q;
     assign km_cpu_fetch_count_o    = km_cpu_fetch_cnt_q;
@@ -4899,14 +4908,15 @@ module sep_uvm_top
     // 2 AXI adapter): km_ready_on_q counts the clocks with the source ready
     // high while the CPU request is valid for that source, km_ready_off_q the
     // clocks with the source ready high while it is not. The AXI-adapter write
-    // capture holds the address and strobes of the last write handshake of the
-    // adapter; km_axi_subword_wr_cnt_q counts the handshakes whose strobes are
-    // not 4'hf. Monitor-only.
+    // capture holds the address, strobes and AXI W data of the last write
+    // handshake of the adapter; km_axi_subword_wr_cnt_q counts the handshakes
+    // whose strobes are not 4'hf. Monitor-only.
 `define KM_RDY_CPU `SEP_CORE.u_sep_crypto.u_key_manager_s3c_scan.u_cpu
     logic [2:0]       km_src_sel, km_src_rdy;
     logic [2:0][31:0] km_ready_on_q, km_ready_off_q;
     logic [31:0]      km_axi_wr_addr_q, km_axi_subword_wr_cnt_q;
     logic [3:0]       km_axi_wr_strb_q;
+    logic [31:0]      km_axi_wr_data_q;
     assign km_src_sel = {`KM_RDY_CPU.is_periph_addr, `KM_RDY_CPU.is_sram_addr,
                          `KM_RDY_CPU.is_rom_addr} & {3{`KM_RDY_CPU.mem_valid}};
     assign km_src_rdy = {`KM_RDY_CPU.axi_adapter_mem_ready, `KM_RDY_CPU.sram_mem_ready,
@@ -4917,6 +4927,7 @@ module sep_uvm_top
             km_ready_off_q          <= '0;
             km_axi_wr_addr_q        <= '0;
             km_axi_wr_strb_q        <= '0;
+            km_axi_wr_data_q        <= '0;
             km_axi_subword_wr_cnt_q <= '0;
         end else begin
             for (int s = 0; s < 3; s++) begin
@@ -4929,6 +4940,7 @@ module sep_uvm_top
                 (|`KM_RDY_CPU.axi_adapter_mem_wstrb)) begin
                 km_axi_wr_addr_q <= `KM_RDY_CPU.axi_adapter_mem_addr;
                 km_axi_wr_strb_q <= `KM_RDY_CPU.axi_adapter_mem_wstrb;
+                km_axi_wr_data_q <= `KM_RDY_CPU.mem_axi_wdata;
                 if (`KM_RDY_CPU.axi_adapter_mem_wstrb != 4'hf)
                     km_axi_subword_wr_cnt_q <= km_axi_subword_wr_cnt_q + 32'd1;
             end
@@ -4943,6 +4955,7 @@ module sep_uvm_top
     assign km_axi_ready_off_target_count_o  = km_ready_off_q[2];
     assign km_axi_wr_addr_o                 = km_axi_wr_addr_q;
     assign km_axi_wr_strb_o                 = km_axi_wr_strb_q;
+    assign km_axi_wr_data_o                 = km_axi_wr_data_q;
     assign km_axi_subword_wr_count_o        = km_axi_subword_wr_cnt_q;
 
     // KM SRAM word 0: peek the real macro array. The KM SRAM is one unscrambled

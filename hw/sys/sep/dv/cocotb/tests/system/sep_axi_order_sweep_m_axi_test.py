@@ -19,13 +19,13 @@ s_axi, which has no inbound filter.
 CTRL-SI-BACKPRESSURE, CHK-SI-BACKPRESSURE: after the sweep, each allow window
 takes up to six writes and then six reads on distinct IDs, issued together
 while BREADY (writes) or RREADY (reads) is held low for a seeded 48 to 96
-clocks. The control requires at least three requests accepted before the first
-response and at least one response cycle waiting on the master, so the
-responses queued inside the fabric. The check requires every B and R on its
-own ID with OKAY, RLAST on each read beat, and every register reading back its
-written value under the RDL write mask. AXI lets a master hold BREADY and
-RREADY low (IHI 0022 A3.2.1); the CPU-LSU splice never does, so this leg runs on
-m_axi only.
+clocks. The control requires at least three requests (or every request of a
+smaller group) accepted before the first response and at least one response
+cycle waiting on the master, so the responses queued inside the fabric. The
+check requires every B and R on its own ID with OKAY, RLAST on each read beat,
+and every register reading back its written value under the RDL write mask.
+AXI lets a master hold BREADY and RREADY low (IHI 0022 A3.2.1); the CPU-LSU
+splice never does, so this leg runs on m_axi only.
 
 After the walk, with the same allow windows open, the inbound backpressure leg
 runs. The SMN inbound master models an external AXI master, so holding RREADY

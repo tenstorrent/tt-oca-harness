@@ -1213,9 +1213,9 @@ class SepDeadspace:
 # path to the CSRNG, EDN and TRNG windows takes in while its responses are
 # held, so the request channel back-pressures.
 CI_HELD_REQUESTS = 48
-# Requests the fabric must accept while the response channel is held. The
-# CSRNG and EDN page converters and their miss responders track four
-# transactions (hw/sys/sep/rtl/sep_crypto_axi_interconnect.sv, MAX_TRANS).
+# Bench reach threshold, not a specification value: CTRL-CI-HELD needs at least
+# this many requests accepted before the held response channel is released, so
+# the graded responses come from requests that queued behind a held ready.
 CI_HELD_FLOOR = 4
 CI_HELD_HOLD_RANGE = (48, 97)
 # Clocks to wait for the first response to be presented and not taken.

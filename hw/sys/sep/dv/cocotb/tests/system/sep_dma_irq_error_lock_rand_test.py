@@ -180,7 +180,10 @@ drawn non-zero ADDR_HI with A and its complement with the complement of A; CTN
 is a 32-bit space, so its ADDR_HI is 0. The tied-side address is aligned to
 the 4-byte width, as SRC_ADDR_LO and DST_ADDR_LO require
 (``secure_dma.rdl:73-74``, ``:90-92``), and the SRAM side stays inside the
-enabled range.
+enabled range. Before GO each tied-side address trial reads back
+ADDR_SPACE_ID and the tied side's ADDR_LO and ADDR_HI under their RDL field
+masks; a value other than the one written is CTRL-MISSING
+CTRL-DMA-L5-TIED-ADDR.
 These trials skip the CFG_REGWEN writes. No STATUS read of the window shows
 DONE. The window is ``done_bound`` STATUS reads of the copy size; its control
 is the same copy with both ASID 0x7 from a cold reset, which must show DONE
@@ -230,7 +233,9 @@ simulator.
 Checkers:
   CHK-DMA-IRQ       per L1 trial: the three lines against the gate model, with
                     the twin of the same event in the same seed; the copy ended
-                    with DONE=1 (the zero-size trial with ERROR=1).
+                    with DONE=1 (the zero-size trial with ERROR=1). Control
+                    (CTRL-DMA-IRQ-EN, else CTRL-MISSING): INTR_ENABLE reads
+                    back the value written, masked to its fields, before GO.
   CHK-DMA-IRQ-SINGLE per single-chunk L1 trial: no STATUS read shows
                     CHUNK_DONE, INTR_STATE.DMA_CHUNK_DONE reads 0 and source 10
                     stays low. Control: the multi-chunk trial with
@@ -290,7 +295,7 @@ Checkers:
   INFO-DMA-ERR-PREC  a copy with the drawn reserved opcode from a source in the
                     AXI extension aperture outside the eFuse shim CSR window,
                     which goes "out of SEP on the AXI extension port"
-                    (``hw/sys/sep/doc/fabric.adoc:168-171``), tied to DECERR
+                    (``hw/sys/sep/doc/fabric.adoc:171-174``), tied to DECERR
                     when unused (``hw/sys/sep/doc/port_table.adoc:126``): the
                     end, STATUS, ERROR_CODE with BUS_ERROR and OPCODE_ERROR and
                     the AR and AW counts, logged. The controller checks the
@@ -470,6 +475,7 @@ from env.sep_hmac_golden import digest_words, sha2_bytes
 from env.sep_lcc_golden import LC_PROD
 from env.sep_seeded_rng import SepSeededRng
 from env.sep_shard import sep_shard
+from env.sep_spec_tables import agg_from_pic
 from sep_base_test import sep_base_test
 from sep_reg_meta import sym
 from seq_lib.sep_dma_ops import (
@@ -515,7 +521,6 @@ TEST = "sep_dma_irq_error_lock_rand_test"
 SRAM_BASE = sym("SEP_SRAM_MEM_BASE_ADDR")
 SRAM_SIZE = sym("SEP_SRAM_MEM_SIZE")
 SRAM_LIMIT = SRAM_BASE + SRAM_SIZE - 1
-ASID_SEP = asid_word(7, 7)
 
 EVENTS = ("done", "chunk", "error")
 EVENT_BIT = {
@@ -601,8 +606,8 @@ _REGWEN_ALL = REGWEN_MASK >> _REGWEN_LSB
 REGWEN_TRUE = (_D.reset32("RANGE_REGWEN") & REGWEN_MASK) >> _REGWEN_LSB
 REGWEN_FALSE = ~REGWEN_TRUE & _REGWEN_ALL
 UNLOCK_VALUES = (REGWEN_TRUE, _REGWEN_ALL, REGWEN_FALSE, 0)
-# L3 far ranges: the BASE bits that no BASE inside the SEP SRAM sets, drawn and
-# then complemented.
+# L3 far ranges: the BASE bits that the two far ranges draw and then complement;
+# _far_ranges keeps each drawn range outside the SEP SRAM.
 FAR_BASE_MASK = (0xFFF << 18) | (1 << 14)
 RANGE_BASE_RESET = _D.reset32("ENABLED_MEMORY_RANGE_BASE")
 ADDR_HI_ALL = _D.mask32("SRC_ADDR_HI")
@@ -619,6 +624,8 @@ _ASID_CODES = dma_asid_codes()
 ASID_OT = _ASID_CODES["OT_ADDR"]
 ASID_SYS = _ASID_CODES["SYS_ADDR"]
 ASID_CTN = _ASID_CODES["SOC_ADDR"]
+# ADDR_SPACE_ID with OT_ADDR on both sides.
+ASID_SEP = asid_word(ASID_OT, ASID_OT)
 ASID_TIEOFF = (("src", ASID_SYS), ("src", ASID_CTN), ("dst", ASID_SYS), ("dst", ASID_CTN))
 # L5 tied-side address trials of each tied ASID: (side, address, first source
 # word complemented). ``a`` is the drawn address A and ``not_a`` its aligned
@@ -1003,11 +1010,12 @@ class sep_dma_irq_error_lock_rand_test(sep_base_test):
     # ---- L1 ------------------------------------------------------------------
     async def _l1_trial(
         self, event: str, en: int
-    ) -> tuple[tuple[int, int, int], int, tuple[int, str], int, DmaStatus]:
+    ) -> tuple[tuple[int, int, int], int, tuple[int, str], int, DmaStatus, int]:
         """One L1 trial.
 
         Returns (lines, INTR_STATE at the end, (INTR_STATE of the event, where
-        it was read), STATUS reads with CHUNK_DONE, last STATUS). The event read
+        it was read), STATUS reads with CHUNK_DONE, last STATUS, INTR_ENABLE
+        read after its write). The event read
         of the multi-chunk copy is taken at its first CHUNK_DONE stop, before
         the CHUNK_DONE W1C (``first_chunk_done``); when the copy ends without
         that stop, and for the other events, it is the read at the end (``end``).
@@ -1024,6 +1032,11 @@ class sep_dma_irq_error_lock_rand_test(sep_base_test):
         await self._base_config(max(total, 4) // 4)
         open_graded_window(TEST, self.logger)
         await ops.wr(INTR_ENABLE, en)
+        en_rd = await ops.rd(INTR_ENABLE)
+        en_line = f"event={event} intr_en_written=0x{en:x} intr_en_read=0x{en_rd:x}"
+        if en_rd != en & INTR_EN_ALL:
+            self._ctrl_missing("CTRL-DMA-IRQ-EN", en_line)
+        self.logger.info("CTRL-DMA-IRQ-EN seen seed=%d %s", c.seed, en_line)
         await ops.program_transfer(src=c.src, dst=c.dst, total=total, chunk=chunk)
         m = self.irq.mark()
         await ops.go(opcode=OP_COPY, initial=1)
@@ -1087,7 +1100,7 @@ class sep_dma_irq_error_lock_rand_test(sep_base_test):
             st.fmt(),
         )
         ev = (istate, "end") if first_chunk is None else (first_chunk, "first_chunk_done")
-        return lines, istate, ev, chunk_reads, st
+        return lines, istate, ev, chunk_reads, st, en_rd
 
     async def _leg_l1(self) -> None:
         c = self.cfg_t
@@ -1095,6 +1108,7 @@ class sep_dma_irq_error_lock_rand_test(sep_base_test):
         ends: dict[tuple[str, int], DmaStatus] = {}
         single: dict[int, tuple[int, int]] = {}
         ev_state: dict[tuple[str, int], tuple[int, str]] = {}
+        en_read: dict[tuple[str, int], int] = {}
         for event, en in c.trials:
             (
                 got[(event, en)],
@@ -1102,6 +1116,7 @@ class sep_dma_irq_error_lock_rand_test(sep_base_test):
                 ev_state[(event, en)],
                 chunk_reads,
                 ends[(event, en)],
+                en_read[(event, en)],
             ) = await self._l1_trial(event, en)
             if event == "done":
                 single[en] = (istate, chunk_reads)
@@ -1113,7 +1128,8 @@ class sep_dma_irq_error_lock_rand_test(sep_base_test):
             st = ends[(event, en)]
             end_ok = st.error if event == "error" else st.done
             line = (
-                f"intr_en=0x{en:x} event={event} src9={a} src10={b} src11={z} "
+                f"intr_en=0x{en:x} intr_en_read=0x{en_read[(event, en)]:x} "
+                f"event={event} src9={a} src10={b} src11={z} "
                 f"expect={'/'.join(_bits(x) for x in exp)} twin={'/'.join(map(str, twin))} "
                 f"done={st.done} error={st.error}"
             )
@@ -2316,7 +2332,7 @@ class sep_dma_irq_error_lock_rand_test(sep_base_test):
         )
         self.l5_written = {"ADDR_SPACE_ID": asid, **written}
         self.l5_rb = {
-            r: (written[r] & _D.mask32(r), (await ops.rd(_D.addr(r))) & _D.mask32(r))
+            r: (self.l5_written[r] & _D.mask32(r), (await ops.rd(_D.addr(r))) & _D.mask32(r))
             for r in readback
         }
         await ops.go(opcode=OP_COPY, initial=1)
@@ -2424,7 +2440,9 @@ class sep_dma_irq_error_lock_rand_test(sep_base_test):
         if flip:
             await self.mem.fill(c.src, [~c.words[0] & ALL_ONES])
         open_graded_window(TEST, self.logger)
-        rb_regs = (f"{side.upper()}_ADDR_LO", f"{side.upper()}_ADDR_HI") if addrs else ()
+        rb_regs = (
+            ("ADDR_SPACE_ID", f"{side.upper()}_ADDR_LO", f"{side.upper()}_ADDR_HI") if addrs else ()
+        )
         if flip:
             w0 = (await self.mem.read(c.src, 1))[0]
         st, tie_done_at, err_reads, window = await self._l5_copy(word, addrs, rb_regs)
@@ -2671,7 +2689,12 @@ class sep_dma_irq_error_lock_rand_test(sep_base_test):
         self.ops.POLL_PER_KIB = POLL_PER_KIB
         self.mem = SepMemWords(self)
         self.irq = SepBitWatch(
-            cocotb.top.sep_internal_interrupts_probe_o, {"src9": 8, "src10": 9, "src11": 10}
+            cocotb.top.sep_internal_interrupts_probe_o,
+            {
+                "src9": agg_from_pic("DMA transfer done"),
+                "src10": agg_from_pic("DMA chunk done"),
+                "src11": agg_from_pic("DMA error"),
+            },
         ).start()
         self.busy = SepBitWatch(cocotb.top.dma_busy_probe_o, {"busy": 0}).start()
         await ClockCycles(cocotb.top.clk_i, 2)

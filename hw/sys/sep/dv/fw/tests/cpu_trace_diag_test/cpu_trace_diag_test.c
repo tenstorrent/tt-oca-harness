@@ -97,7 +97,8 @@ int main(void) {
         sep_mbx_putc('\n');
     }
 
-    // CHK-TRAP: exactly one breakpoint trap, taken at the ebreak.
+    // CHK-TRAP: exactly one breakpoint trap, taken at the ebreak. mcause 3 is the
+    // breakpoint exception (VeeR EL2 PRM section 14.2 Table 14.3, section 18 Table 18.1).
     if (g_trap_count != 1u || g_trap_mcause != 3u) {
         sep_mbx_puts("FAIL: trap count=");
         sep_mbx_puthex(g_trap_count);

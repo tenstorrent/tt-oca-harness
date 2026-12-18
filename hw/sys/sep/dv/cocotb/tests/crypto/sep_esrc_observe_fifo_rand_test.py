@@ -7,18 +7,18 @@ Contract (``hw/ip/entropy_source/regs/gen/adoc/entropy_source.adoc``, ``NOISE_OB
 ``INTR_STATUS``, ``FIPS_LOCK``; ``hw/ip/entropy_source/doc/architecture.adoc``,
 Entropy Source):
   * The noise observe FIFO sees the stream before the boot gate; the BIW observe
-    FIFO captures after startup (architecture.adoc:42-43, :182, :186).
+    FIFO captures after startup (architecture.adoc:42-43, :183, :187).
   * ``LANE_SEL`` 0 to 11 selects the lane, other values select lane 0, and a lane
     change flushes (entropy_source.adoc:825). A word holds 32 LSB-first
     pre-decorrelator samples of the selected lane (entropy_source.adoc:851).
   * A ``FLUSH`` write discards the buffered words (entropy_source.adoc:827).
   * A word offered while full is discarded and sets ``NOISE_OBS_OVERFLOW`` or
     ``BIW_OBS_OVERFLOW``, which clear by write-one (entropy_source.adoc:134, :136).
-    The observe FIFOs use the same FIFO as the output FIFO (architecture.adoc:189),
+    The observe FIFOs use the same FIFO as the output FIFO (architecture.adoc:190),
     whose overflow is a write discarded while full (entropy_source.rdl:129): a full
     observe FIFO keeps its words and discards the incoming word.
   * ``FIPS_LOCK.LOCK`` prevents changes of both ``RAW_ENABLE`` fields
-    (entropy_source.rdl:926, :987, :1034; architecture.adoc:243-245).
+    (entropy_source.rdl:926, :987, :1034; architecture.adoc:240-242).
 
 Run mode: no_cpu (``lsu_stub_all_live``), real fuse sense of a TEST_DEV image
 with ``SIP_DIS`` = ``SYS_DIS`` = 0, ``+esrc_noise_force``. ``SW_RESET_N`` baseline 0x20. Every set-up selects the
@@ -67,7 +67,7 @@ Checkers:
                     words). A lane change lowers LEVEL.
   CHK-OBS-OVERFLOW  plateau D = 64, overflow bit 1, LEVEL D after two fill times, W1C
                     clears. D: the observe FIFOs use the same FIFO as the 64-entry
-                    output FIFO (architecture.adoc:189, :146).
+                    output FIFO (architecture.adoc:190, :147).
                     Control: the overflow bit reads 0 before the leg and 1 after
                     the drain, before the write-one.
   CHK-OBS-LOCK      locked at 1: L + 2 words delivered, last two noise words equal the
@@ -131,7 +131,7 @@ Checkers:
                     the predicted set, at least one, each inside kept words 1 to 63
                     and with bit k unequal to bit k - 1.
   CHK-OBS-POP-LEVEL with RAW_ENABLE read back 0 on both observe FIFOs after the overflow
-                    leg (capture stops, architecture.adoc:182, :186): each
+                    leg (capture stops, architecture.adoc:183, :187): each
                     NOISE_OBS_RDATA / BIW_OBS_RDATA pop lowers that FIFO's LEVEL by
                     exactly 1 (entropy_source.rdl NOISE_OBS_RDATA, BIW_OBS_RDATA:
                     "Returns and removes"), for every pop of the drain. In the same
@@ -139,10 +139,10 @@ Checkers:
                     value, and (WPTR - RPTR) mod 64 equals LEVEL mod 64 at every
                     status read (NOISE_OBS_STATUS, BIW_OBS_STATUS WPTR and RPTR; the
                     observe FIFOs use the same 64-entry FIFO as the output FIFO,
-                    architecture.adoc:189, :146).
+                    architecture.adoc:190, :147).
   CHK-OBS-BIW-DRAIN same drain: the BIW observe FIFO reads LEVEL 64 before the first
-                    pop and reads LEVEL 0 after exactly 64 pops (architecture.adoc:189,
-                    :146: the same 64-entry FIFO as the output FIFO).
+                    pop and reads LEVEL 0 after exactly 64 pops (architecture.adoc:190,
+                    :147: the same 64-entry FIFO as the output FIFO).
 Logged only: ``INFO-OBS-EMPTY-READ`` logs, as the last action of the leaf and for both
 observe FIFOs at LEVEL 0 with capture off, RDATA and LEVEL, WPTR and RPTR before and
 after one RDATA read (no text states the result of a read of an empty observe FIFO).
@@ -184,6 +184,7 @@ from seq_lib.sep_axi_reg_driver import SepAxiRegDriver
 from seq_lib.sep_esrc_bringup_seq import (
     ESRC_ALERT_THRESHOLD,
     ESRC_BIW_OBS_CTRL,
+    ESRC_CTRL,
     ESRC_DECORRELATOR_CTRL,
     ESRC_FIFO_CTRL,
     ESRC_FIPS_LOCK,
@@ -234,7 +235,7 @@ DRAW_TRIES = 16
 FIFO_DEPTH_MAX = 64
 ALL_ONES = 0xFFFF_FFFF
 # Observe FIFO depth: the observe FIFOs use the same FIFO as the output FIFO
-# (hw/ip/entropy_source/doc/architecture.adoc:189), which holds 64 entries (:146).
+# (hw/ip/entropy_source/doc/architecture.adoc:190), which holds 64 entries (:147).
 OBS_FIFO_DEPTH = 64
 # Words of the overflow sequence: two more than the drain bound.
 OVF_SEQ_WORDS = FIFO_DEPTH_MAX + 2
@@ -1041,6 +1042,8 @@ class sep_esrc_observe_fifo_rand_test(sep_base_test):
         count (the control) before the window with capture on is graded.
         """
         await self._setup(ctrl_fields={"SHA256_WHITENING_ENABLE": 0})
+        # The field resets to 1, so the leg is graded only on a readback of 0.
+        whiten_rb = _get(await self._rd(ESRC_CTRL), "CTRL", "SHA256_WHITENING_ENABLE")
         await self._wr(ESRC_FIFO_CTRL, _val("FIFO_CTRL", ENABLE=0))
         bound = 2 * (MAIN_STROBES + 1) * self._period()
         off_a = await self._words_over_strobes(MAIN_STROBES, bound)
@@ -1053,7 +1056,8 @@ class sep_esrc_observe_fifo_rand_test(sep_base_test):
         await self._wr(ESRC_BIW_OBS_CTRL, _val("BIW_OBS_CTRL", RAW_ENABLE=0))
         self.chk.ctrl(
             "OBS-MAIN",
-            off_a is not None and off_a == off_b and off_a > 0,
+            off_a is not None and off_a == off_b and off_a > 0 and whiten_rb == 0,
+            sha256_whitening_enable_rb=whiten_rb,
             words_off_a=off_a,
             words_off_b=off_b,
             strobes=MAIN_STROBES,

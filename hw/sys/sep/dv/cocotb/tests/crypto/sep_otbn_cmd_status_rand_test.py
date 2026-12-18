@@ -119,7 +119,10 @@ Checkers:
                        the line rises after ``INTR_ENABLE.done`` is set and
                        falls after it is cleared (``otbn.adoc`` :44).
   CHK-OTBN-CMD-IGNORE  an unrecognised ``CMD`` at IDLE starts nothing for
-                       4 x t_cmd; a ``CMD`` write at 0x01 leaves ``STATUS`` 0x01.
+                       4 x t_cmd; a ``CMD`` write at 0x01 leaves ``STATUS`` 0x01,
+                       and the status probe shows no 0x02 (and no X) from the
+                       first such ``SEC_WIPE_DMEM`` write to the first IDLE after
+                       the TRNG release (``probe_to_0x02``).
                        The line logs the B response of each ignored write;
                        no text states its code, so the code is not graded.
                        Control ``CTRL-OTBN-CMD-IGNORE-REACH``: each B at 0x01
@@ -295,7 +298,7 @@ Checkers:
                        long as the LOCKED window (the fatal alert "can only be cleared
                        by resetting OTBN", ToO:314; the gated crypto reset and
                        ``otbn_sw_rst_n`` reset OTBN, ``hw/sys/sep/doc/reset_controller.adoc``
-                       :62-68, :98). The rise count in the LOCKED window is the control
+                       :62-68, :100). The rise count in the LOCKED window is the control
                        that a window of that length sees the repeat.
                        IMEM_INTG_VIOLATION "Data read from the instruction memory
                        failed the integrity checks." is fatal (ToO:261-263); "A
@@ -490,7 +493,7 @@ from env.sep_fcov_gate import (
 from env.sep_rv32_asm import A0, ECALL, RA, ZERO, add, addi, csrw, jal, jalr, lw
 from env.sep_seeded_rng import SepSeededRng
 from env.sep_shard import sep_shard
-from env.sep_spec_tables import ot_rdl_table_code
+from env.sep_spec_tables import agg_from_pic, ot_rdl_table_code
 from sep_base_test import sep_base_test
 from sep_reg_meta import OTBN
 from seq_lib.sep_axi_access_seq import SepAxiAccessSeq
@@ -597,8 +600,7 @@ def sw_kind_progs(kind: int, off: int) -> tuple[tuple[int, ...], tuple[int, ...]
     return (loopi(0, 1), NOP, ECALL), (loopi(1, 1), NOP, ECALL)
 
 
-# Vector bit 29 is PIC source 30, OTBN done (interrupts.adoc:22, :172-174).
-VEC_OTBN_DONE = 29
+VEC_OTBN_DONE = agg_from_pic("OTBN done")
 
 # DMEM layout of the compute program: [0] = a, [4] = b, [8] = result.
 DMEM_A, DMEM_B, DMEM_RES = 0x0, 0x4, 0x8
@@ -1707,29 +1709,19 @@ class sep_otbn_cmd_status_rand_test(sep_base_test):
         st_after_ctrl: list[int] = []
         st_after_cmd: list[int] = []
         ctrl_bresps: list[str] = []
+        bresps: list[str] = []
+        t_cmd0 = 0
         if busy:
             for _ in range(p.k):
                 ctrl_bresps.append(await self._wr_b(A_CTRL, M_CTRL_SWERR, refused=True))
                 ctrl_reads.append(await self._rd(A_CTRL, M_CTRL_SWERR))
                 st_after_ctrl.append(await self._rd(A_STATUS, M_STATUS))
-            bresps: list[str] = []
+            t_cmd0 = _now_ps()
             for _ in range(p.j):
                 bresps.append(await self._wr_b(A_CMD, CMD_SEC_WIPE_DMEM, refused=True))
                 st_after_cmd.append(await self._rd(A_STATUS, M_STATUS))
             self._reach("OTBN-BUSYWR", ctrl_bresps, reg="CTRL", writes=p.k)
             self._reach("OTBN-CMD-IGNORE", bresps, reg="CMD", writes=p.j)
-            if self._grade(
-                "OTBN-CMD-IGNORE",
-                all(s == ST_BUSY_EXECUTE for s in st_after_cmd),
-                case="busy_wipe",
-                cmd=f"0x{CMD_SEC_WIPE_DMEM:02x}",
-                status=",".join(f"0x{s:02x}" for s in st_after_cmd),
-                done="n/a",
-                window_clk="n/a",
-                writes=p.j,
-                bresp=",".join(bresps),
-            ):
-                await self._pass_label(OTBN_CMD_PASS_IGNORE)
             err_bresp = await self._wr_b(A_ERR_BITS, p.errbits_v, refused=True)
             err_busy = await self._rd(A_ERR_BITS, M_ERR_BITS)
             st_err_busy = await self._rd(A_STATUS, M_STATUS)
@@ -1745,10 +1737,35 @@ class sep_otbn_cmd_status_rand_test(sep_base_test):
             )
 
         # Steps 21-22: release the TRNG reset, bring the chain up, finish.
+        t_rel = _now_ps()
         await self.swrst.release("trng")
         await self._bring_up_chain({"otbn_rnd": "observe"})
         self._open_window()
         idle, ivals, _ = await self._wait_idle(_OUTER_CLK, gap=4)
+        if busy:
+            # The status probe from the first busy CMD write to the first IDLE after
+            # the release: an ignored SEC_WIPE_DMEM never shows 0x02 there.
+            moves = self.status_t.since(t_cmd0)
+            t_idle = next((c.t_ps for c in moves if c.t_ps >= t_rel and c.value == ST_IDLE), None)
+            moves = [c for c in moves if t_idle is None or c.t_ps <= t_idle]
+            wipes = sum(1 for c in moves if c.value == ST_BUSY[CMD_SEC_WIPE_DMEM])
+            unknown = sum(1 for c in moves if c.value is None)
+            if self._grade(
+                "OTBN-CMD-IGNORE",
+                all(s == ST_BUSY_EXECUTE for s in st_after_cmd) and wipes == 0 and unknown == 0,
+                case="busy_wipe",
+                cmd=f"0x{CMD_SEC_WIPE_DMEM:02x}",
+                status=",".join(f"0x{s:02x}" for s in st_after_cmd),
+                done="n/a",
+                window_clk="n/a",
+                writes=p.j,
+                bresp=",".join(bresps),
+                probe_to_0x02=wipes,
+                probe_x=unknown,
+                probe_end="idle" if t_idle is not None else "no_idle",
+                probe=",".join("X" if c.value is None else f"0x{c.value:02x}" for c in moves),
+            ):
+                await self._pass_label(OTBN_CMD_PASS_IGNORE)
         err = await self._rd(A_ERR_BITS, M_ERR_BITS)
         # Bit 6 (two equal EDN words) is a chance outcome: logged, not graded.
         self.chk.info("OTBN-BUSYWR-RNDREP", rnd_rep_chk_fail=int(bool(err & M_ERR_RND_REP)))
@@ -2484,13 +2501,13 @@ class sep_otbn_cmd_status_rand_test(sep_base_test):
         p = self.plan
         dut = cocotb.top
         close_graded_window(self.logger)
-        arc_ok, arc = await self._reset_otbn("iba")
         alert = SepBitWatch(
             dut.crypto_alert_pulse_probe_o,
             {f"a{i}": i for i in OTBN_ALERT_IDX},
             name="otbn_alert_iba",
         ).start()
         m_pre = alert.mark()
+        arc_ok, arc = await self._reset_otbn("iba")
         await self._clear_done()
         prog = OTBN_RND_PROG
         await self.otbn.load_program(prog)

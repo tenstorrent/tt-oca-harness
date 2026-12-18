@@ -691,8 +691,8 @@ args = ["+esrc_noise_force", "+sep_shard=2", "+sep_esrc_cc_assert_waive"]
 [[tests]]
 # Shard 3 of sep_esrc_persistent_alert_rand_test: the ALERT_THRESHOLD reset leg and the
 # threshold blocks 0, 5 and 7 on every seed, with no no-trip leg. It grades every check
-# of those legs except CHK-PF-TRIP-HOLD, which shard 1 and the entry without the
-# plusarg grade (env/sep_shard.py).
+# of those legs except CHK-PF-TRIP-HOLD, which the entry without the plusarg
+# grades (env/sep_shard.py).
 name = "sep_esrc_persistent_alert_rand_test_shard3"
 module = "crypto.sep_esrc_persistent_alert_rand_test"
 seed = 1

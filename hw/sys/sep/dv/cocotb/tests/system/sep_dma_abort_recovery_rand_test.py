@@ -258,7 +258,6 @@ VALID_POLL_BOUND = 200
 # Draws of the SHA abort point and the in-flight reset point come from this salted
 # stream, so the per-seed values of the main stream do not move.
 LATE_SALT = 0x5A_A5_93_0E
-# FIPS 180-4 SHA-256 example message (56 bytes, two blocks after padding).
 # Abort-phase leg: its own draw stream, transfer size, AR anchor and draw counts.
 PHASE_SALT = 0x0FA5_E0AB
 PHASE_DRAWS = 12
@@ -286,6 +285,7 @@ POINT_RESET_REGS = (
     "RANGE_VALID",
 )
 DELTA_BOUND = 8
+# FIPS 180-4 SHA-256 example message (56 bytes, two blocks after padding).
 FIPS_MSG56 = b"abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq"
 _TAP_F = {name: (lsb, width) for name, lsb, width in TAP_FIELDS}
 _TAP_CH = ("ar", "aw", "w", "b")
