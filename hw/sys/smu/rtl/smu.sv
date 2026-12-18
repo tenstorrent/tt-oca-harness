@@ -1017,7 +1017,10 @@ module smu #(
   `OCAH_FF(smu_ports_isolated_q, smu_axi_in_isolated_q && (&smu_out_isolated), 1'b1, clk_smu_i,
            rst_primary_smc_clk_no)
 
+  // ext_in reaches both sep_in and smc_in, each with at least 16 IDs outstanding per
+  // channel (SMU TRM, Ordering and Outstanding Requests).
   axi_isolate #(
+    .NumPending          (32),
     .TerminateTransaction(1'b0),
     .AtopSupport         (1'b0),
     .AxiAddrWidth        ($bits(smu_axi_xbar_pkg::axi_56_64_addr_t)),

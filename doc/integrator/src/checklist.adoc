@@ -70,6 +70,11 @@ xref:smu.adoc#sep-integration[SEP Integration]
 |xref:smu.adoc#smu-axi-boundary-contract[AXI boundary contract]
 
 |[ ]
+|Stop traffic to the SEP aperture before asserting the JTAG SEP reset override; a request sent while the SEP boots waits until its reset releases, holding back its channel
+|Debug flows reviewed for traffic to the SEP aperture when the override is asserted; boot flows tolerate the wait before the SEP reset releases
+|xref:smu.adoc#smu-axi-boundary-contract[AXI boundary contract]
+
+|[ ]
 |Replace the default SEC_DIS token digest with one that is not all zeros or all ones, the digest of the adopter's own HSM-held token
 |Product configuration elaborates with `SEP_SEC_DISABLE_TOKEN_INSECURE_OK` at 0; gate-level simulation of the post-layout netlist: a match with the product token
 |xref:smu-sep.adoc#sep-sec-dis-token-digest[SEC_DIS Token Digest]
@@ -143,6 +148,11 @@ ifdef::backend-pdf[]
 |[ ]
 |Keep BREADY and RREADY asserted on `smu_axi_in`, answer every outbound request, and do not route `smu_axi_out` back into `smu_axi_in`, so the isolation sequence can drain the SMU ports
 |Fabric review; isolation sequence ending in `seq_ack` with traffic on the SMU ports
+|<<smu-axi-boundary-contract,AXI boundary contract>>
+
+|[ ]
+|Stop traffic to the SEP aperture before asserting the JTAG SEP reset override; a request sent while the SEP boots waits until its reset releases, holding back its channel
+|Debug flows reviewed for traffic to the SEP aperture when the override is asserted; boot flows tolerate the wait before the SEP reset releases
 |<<smu-axi-boundary-contract,AXI boundary contract>>
 
 |[ ]

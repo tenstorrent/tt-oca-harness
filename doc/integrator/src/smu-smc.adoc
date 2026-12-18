@@ -238,6 +238,9 @@ The `smc_external_req_o` and `smc_external_resp_i` signals form a 32-bit
 AXI-Lite interface to the adopter's own peripheral register maps. Any
 technology- or product-specific block that SMC firmware needs to reach sits
 behind this window rather than on a dedicated per-peripheral port.
+The window sits behind the 64-to-32-bit conversion of the SMC local crossbar,
+so a 64-bit access reaches it as two 32-bit accesses, and in a write whose
+strobes select one word the other access carries no strobes.
 
 The window is the recommended home for the control/status registers of logic
 that the SMC must configure or monitor but that the SMC itself does not

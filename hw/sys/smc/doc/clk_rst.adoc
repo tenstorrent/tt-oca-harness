@@ -73,7 +73,9 @@ of waiting on a register block whose clock has stopped. The leg is
 redirected as soon as the `CLOCK_GATE_CONTROL` write completes; an access
 already handed to the peripheral finishes there. The access gate counts
 those accesses, and the peripheral's clocks stop only once none is
-outstanding, so a clock never stops partway through an access. Clearing the
+outstanding, so a clock never stops partway through an access. The log engines
+are bus masters on the UART clock, so that clock also waits until their fetch
+port has no request presented and none awaiting its response. Clearing the
 enable restarts the clocks at once.
 
 A write that completes with `SLVERR` under the gate is discarded: the

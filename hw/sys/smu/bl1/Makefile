@@ -72,7 +72,9 @@ BOOT_IMAGES := \
 	smu_bl1_wrong_challenge_image:secure:$(SEP_BIN)/sep_bl1.bin:$(FIX_BIN)/smc_bl1_wrong_challenge.bin \
 	smu_bl1_self_modify_image:secure:$(SEP_BIN)/sep_bl1.bin:$(FIX_BIN)/smc_bl1_self_modify.bin \
 	smu_bl1_silent_image:secure:$(SEP_BIN)/sep_bl1_confirm_short.bin:$(FIX_BIN)/smc_bl1_silent.bin \
-	smu_bl1_park_short_image:secure:$(SEP_BIN)/sep_bl1_park_short.bin:$(SMC_BIN)/smc_bl1.bin
+	smu_bl1_park_short_image:secure:$(SEP_BIN)/sep_bl1_park_short.bin:$(SMC_BIN)/smc_bl1.bin \
+	smu_bl1_silent_non_secure_image:non_secure:$(SEP_BIN)/sep_bl1_confirm_short.bin:$(FIX_BIN)/smc_bl1_silent.bin \
+	smu_bl1_park_short_non_secure_image:non_secure:$(SEP_BIN)/sep_bl1_park_short.bin:$(SMC_BIN)/smc_bl1.bin
 
 IMAGE_DIR := $(BUILD_DIR)/$(BUILD_TYPE)/images
 ECC_HEX_ORIGIN := 2000
@@ -94,6 +96,10 @@ images: ensure-pack-deps
 	      configs/smu_bl1_$$cfg.yaml > $(IMAGE_DIR)/$$name.payload.yaml || exit 1; \
 	  sed -e "s|config: configs/smu_bl1_secure.yaml|config: $(IMAGE_DIR)/$$name.payload.yaml|" \
 	      configs/smu_bl1_image.yaml > $(IMAGE_DIR)/$$name.yaml || exit 1; \
+	  for want in "\"$$sep\"" "\"$$smc\"" "config: $(IMAGE_DIR)/$$name.payload.yaml"; do \
+	    cat $(IMAGE_DIR)/$$name.payload.yaml $(IMAGE_DIR)/$$name.yaml | grep -qF "$$want" || { \
+	      echo "error: $$name: the packed configuration does not name $$want" >&2; exit 1; }; \
+	  done; \
 	  (cd $(BL1_SMU_DIR) && $(PACK_RUN) --config $(IMAGE_DIR)/$$name.yaml \
 	      --out $(IMAGE_DIR)/$$name.bin) > $(IMAGE_DIR)/$$name.pack.log 2>&1 || { \
 	    cat $(IMAGE_DIR)/$$name.pack.log >&2; exit 1; }; \

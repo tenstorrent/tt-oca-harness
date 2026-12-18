@@ -131,7 +131,7 @@
 <h3 id="ISOLATE_REQ_FLR_RESET_COUNTER_VALUE">ISOLATE_REQ_FLR_RESET_COUNTER_VALUE</h3>
 <table>
 <tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
-<tr><td>31:0</td><td>isolate_req_flr_reset_counter_value</td><td>RW</td><td>0x0</td><td>Isolation sequence hold M: the number of reference clock cycles cool_reset_n stays<br>asserted. A value of 0 prevents the sequence from starting, whatever<br>ISOLATE_REQ_FLR_COUNTER_VALUE holds. Cleared only by the cold reset; survives the<br>cool reset.</td></tr>
+<tr><td>31:0</td><td>isolate_req_flr_reset_counter_value</td><td>RW</td><td>0x0</td><td>Isolation sequence hold M: the number of reference clock cycles cool_reset_n stays<br>asserted. While it is 0 a trigger still sets ISOLATE_REQ_SMC_REG, so the isolation<br>requests are raised, but no timeout count runs and no cool reset is asserted,<br>whatever ISOLATE_REQ_FLR_COUNTER_VALUE holds. Cleared only by the cold reset;<br>survives the cool reset.</td></tr>
 </table>
 <h3 id="ISOLATE_REQ_ACK_CAPTURE">ISOLATE_REQ_ACK_CAPTURE</h3>
 <table>

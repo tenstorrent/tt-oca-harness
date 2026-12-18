@@ -76,10 +76,10 @@ SEP runs, only the JTAG `sep_reset_n` override asserts that reset. The override
 takes priority over isolation: it asserts at once and does not wait for the port
 to drain. A request in flight on the port when it asserts, or arriving in the
 few cycles before the port isolates, is dropped and never completes, and in the
-SMU the ID-width converter in front of the port keeps its ID outstanding. A
-read in flight also keeps the port's reads isolated, and a write in flight its
-writes, until the next primary reset.
-These losses are accepted for a debug reset. After the release, the inbound
+SMU the ID-width converter in front of the port keeps its ID outstanding; only a
+primary reset clears it. A read in flight also keeps the port's reads isolated,
+and a write in flight its writes, until the next primary reset. These losses are
+accepted for a debug reset. After the SEP reset releases, the inbound
 filter answers every request with DECERR until SEP firmware enables a matching
 entry or SEP-scope debug bypasses the filter. The `sep_ext_to_smc_axi` output
 provides a dedicated AXI path for SEP-to-SMC transactions, connecting to the

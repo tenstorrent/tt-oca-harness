@@ -109,7 +109,7 @@ Entropy-source configuration, status, and data registers.
 | 7:5 | `Reserved` | - | - a| Reserved
 | 4 | `AUTOTUNE_ENABLE` | RW | 0x0 a| Enables per-generator automatic detuning after a lane health-test failure. FIPS_LOCK.LOCK prevents software changes.
 | 3:2 | `Reserved` | - | - a| Reserved
-| 1 | `MODULE_ENABLE` | RW | 0x1 a| Enables startup health testing and entropy output. Clearing this field holds the main state machine idle. FIPS_LOCK.LOCK prevents software changes.
+| 1 | `MODULE_ENABLE` | RW | 0x1 a| Enables startup health testing and entropy output. A rising edge, with or without CTRL.BYPASS_ENTROPY_COMPRESSOR set, restarts startup health testing: it clears the health-test window counter, the counts and previous samples of the per-generator and 32-bit health tests, and the latched mid-window failure. Clearing this field holds the main state machine idle. FIPS_LOCK.LOCK prevents software changes.
 | 0 | `RSVD0` | R | 0x0 a| Reserved; reads zero and ignores writes.
 |===
 
