@@ -10,6 +10,22 @@ minor release it updates.
 
 ## [Unreleased]
 
+### Changed
+
+- The UART divides its clock by the divisor latch value, as a 16550 does: the
+  rate is `clock / (16 * DL)` for DL = {`DLM`, `DLL`} of 1 or more, and DL = 1
+  gives the maximum, `clock / 16`. It divided by DL + 1 before, so firmware that
+  subtracts 1 from the divisor it computes must stop doing so; a fixed divisor
+  now runs faster (twice as fast at DL = 1). DL = 0 still disables the
+  transmitter and the receiver (#4475).
+
+### Fixed
+
+- The UART reception timeout stayed pending after a receive FIFO reset or a
+  change of `FCR.FIFO_ENABLE`, and `IER.ERBFI` did not mask it. Both now clear
+  it, and `IER.ERBFI` enables it, so `ITR.TRTI` forces it only while `ERBFI` is
+  set (#4476).
+
 ## [0.8.0] - 2026-12-15 (Beta)
 
 ### Added

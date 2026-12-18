@@ -44,16 +44,17 @@ class smc_uart_irq_sources_priority_test(smc_base_test):
         "CHK-UART-IRQ-GATE-MODEM",
         "CHK-UART-IRQ-GATE-RDR",
         "CHK-UART-IRQ-GATE-THRE",
-        "CHK-UART-IRQ-MAP-TIMEOUT",
+        "CHK-UART-IRQ-GATE-TIMEOUT",
         "CHK-UART-IRQ-PRI-FIFO_vs_LSR",
         "CHK-UART-IRQ-PRI-LSR_vs_RDR",
         "CHK-UART-IRQ-PRI-LSR_vs_TO",
         "CHK-UART-IRQ-PRI-RDR_vs_THRE",
         "CHK-UART-IRQ-PRI-THRE_vs_MODEM",
         "CHK-UART-IRQ-PRI-TO_vs_RDR",
+        "CHK-UART-IRQ-REL-TIMEOUT",
         "CHK-UART-MSR-SINGLE-DELTA",
     )
-    min_evidence = 16
+    min_evidence = 17
 
     auto_protocol_vip = False
 

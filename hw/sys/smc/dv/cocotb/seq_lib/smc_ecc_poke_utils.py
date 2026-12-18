@@ -47,6 +47,7 @@ ECC_CONTROLS = frozenset(
         "EXTRA_DCACHE_CORE",
         "PLANT_DED_DCACHE_SEC",
         "SKIP_DCACHE_CLEAN_SEC",
+        "STORE_DCACHE_CLEAN_SEC",
     }
 )
 _used_controls: list[str] = []
