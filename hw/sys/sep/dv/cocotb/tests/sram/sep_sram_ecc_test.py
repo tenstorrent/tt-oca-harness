@@ -47,7 +47,7 @@ Checks (each logs a PASS or FAIL line; the leaf fails once after the last leg):
                         write (``hw/ip/memory_interface/README.adoc``, ECC: the
                         write-back is skipped when a write to the same word was issued
                         after the read).
-  CHK-SRAM-ECC-LATE     after the last race attempt, the macro word of each UE leg
+  CHK-SRAM-ECC-LATE     after the last race attempt, the macro word of each uncorrectable leg
                         still holds its word with the two flipped bits, and the rises
                         of each RAS field from the first leg to then equal the sum the
                         legs and race attempts expect, so a write-back or a pulse that

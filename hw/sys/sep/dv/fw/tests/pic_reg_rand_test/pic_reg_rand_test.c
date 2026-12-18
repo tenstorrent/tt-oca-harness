@@ -813,8 +813,8 @@ int main(void) {
     uint32_t b1 = (g_ctrl_meip0 >> SRC_CTRL) & 1u;
     uint32_t b0 = g_ctrl_meip0 & 1u;
     uint32_t w_cyc = g_ctrl_cyc - raise_t0;
-    int pass_c = g_ctrl_runs == 1u && b1 == 1u && b0 == 0u && g_count_runs == 0u &&
-                 w_cyc < hold_cyc;
+    int pass_c =
+        g_ctrl_runs == 1u && b1 == 1u && b0 == 0u && g_count_runs == 0u && w_cyc < hold_cyc;
     rec_chk("SRC0", pass_c);
     rec_num("control_runs", g_ctrl_runs);
     rec_num("ctrl_meip_bit1", b1);

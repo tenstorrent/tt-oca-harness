@@ -41,9 +41,9 @@ of the base test (``_finalize_evidence``, which ``run_phase`` calls after
 there. Each FAIL and each missing control is also appended to
 ``test.env.scoreboard.errors``, which ``SepScoreboard.check_phase`` fails on.
 
-A ``CHK-<NAME> PASS`` line is the evidence the base test counts
-(``_EvidenceFilter`` in ``tests/sep_base_test.py``); a FAIL, CTRL or OBS line
-is not. The prefix set is defined in
+A record whose message begins with ``CHK-<NAME> PASS`` is the evidence the
+base test counts (``_EvidenceFilter`` in ``tests/sep_base_test.py``); a FAIL,
+CTRL, OBS or INFO record is not, even when it quotes a PASS. The prefix set is defined in
 ``hw/sys/sep/dv/docs/SEP_TB_ARCH.adoc``, section "Log line prefixes".
 Names are upper case: ``[A-Z0-9_-]``, with or without the ``CHK-`` prefix. Field values print as given: ``bool`` as 0/1, ``int`` in decimal, a
 list as ``[a,b]``; pass a register value as a string, e.g. ``f"0x{v:08x}"``.
@@ -63,10 +63,12 @@ from typing import Any
 
 _NAME = re.compile(r"^[A-Z0-9][A-Z0-9_-]*$")
 
-# The evidence record ``_EvidenceFilter`` in ``tests/sep_base_test.py`` counts. The
-# lookahead ends an ID only where no ID character follows, so a FAIL of
-# ``CHK-HT-PASS`` records nothing rather than a passing ``CHK-HT-``.
-CHK_PASS_RE = re.compile(r"\b(CHK-[A-Z0-9_-]+)(?![A-Z0-9_-])\s*(?:\([^)]*\)\s*)?(PASS|OK)\b")
+# The evidence record ``_EvidenceFilter`` in ``tests/sep_base_test.py`` counts,
+# applied with ``match`` to the record message: the check token is the head of
+# the message, so a PASS quoted inside a FAIL, INFO or console-dump record earns
+# nothing. The lookahead ends an ID only where no ID character follows, so a
+# FAIL of ``CHK-HT-PASS`` records nothing rather than a passing ``CHK-HT-``.
+CHK_PASS_RE = re.compile(r"(CHK-[A-Z0-9_-]+)(?![A-Z0-9_-])\s*(?:\([^)]*\)\s*)?(PASS|OK)\b")
 
 
 def _name(name: str) -> str:
@@ -238,10 +240,16 @@ if __name__ == "__main__":
         ("CHK-HT-PASS FAIL: x=1", []),
         ("CHK-STORE-OK-QUIET FAIL: x=1", []),
         ("CHK-STORE-OK-QUIET PASS", ["CHK-STORE-OK-QUIET"]),
-        ("CHK-FOO FAIL: CHK-BAR PASS", ["CHK-BAR"]),
+        ("CHK-FOO PASS seed=1 frames=3", ["CHK-FOO"]),
+        ("CHK-FOO FAIL: CHK-BAR PASS", []),
+        ("INFO-EDN-LEAD kmac trial; CHK-KMAC-DRAIN-ORDER PASS: host_iso=1", []),
+        ("firmware console: 'banner\\nCHK-PROGRAM/CHK-READ PASS: PP'", []),
+        ("CHK-PROGRAM/CHK-READ PASS (firmware)", []),
+        ("[tag] CHK-FOO PASS", []),
         ("CTRL-FOO PASS", []),
     )
     for _line, _want in _CASES:
-        _got = [m[0] for m in CHK_PASS_RE.findall(_line)]
+        _m = CHK_PASS_RE.match(_line)
+        _got = [_m[1]] if _m else []
         assert _got == _want, f"{_line!r}: got {_got}, want {_want}"
     print(f"sep_chk_log self-test PASS ({len(_CASES)} cases)")

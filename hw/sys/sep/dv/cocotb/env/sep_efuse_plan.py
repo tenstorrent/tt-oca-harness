@@ -2024,8 +2024,8 @@ def plan_lock_slot_matrix(seed: int) -> SepEfusePlan:
             )
             layout[s] = d.choice(f"lock_kind.{s}", kinds)
         # The CHK-LOCK-CELL control needs an unblocked shadow write on another slot of
-        # the leaf; the policy slots of REQUIRED_SIGNERS and REQUIRED_ALGS never draw a
-        # lock, so the leaf always has one.
+        # the leaf; the policy slots of REQUIRED_SIGNERS and REQUIRED_ALGS draw no layout
+        # lock and the sense loads their fuse lock bits as 0, so the leaf always has one.
         shadow_slots = [SLOT_OF_FIELD[f] for f in _SHADOW_WRITE_FIELDS]
         leg["shadow_write_twin_free"] = [
             s for s in shadow_slots if layout.get(s) not in (_LOCK_KIND_W, _LOCK_KIND_WR)

@@ -97,7 +97,8 @@ _SRAM_INIT_MARGIN = 8
 class _EvidenceFilter(logging.Filter):
     """Collect the named evidence a test emits, by watching its own log.
 
-    Tests already report each graded contract as ``CHK-<ID> PASS``. Reading the
+    Tests already report each graded contract as a record that begins with
+    ``CHK-<ID> PASS``; a PASS quoted later in a record is not counted. Reading the
     records as they pass keeps that the single source of the ID -- a separate
     call to register the check could drift from the line the log actually
     carries, and then the summary would describe a check nobody ran.
@@ -147,8 +148,9 @@ class _EvidenceFilter(logging.Filter):
             message = record.getMessage()
         except Exception:  # a broken format string is the caller's failure, not ours
             return True
-        for check_id, _status in self._CHK.findall(message):
-            self.seen.add(check_id)
+        match = self._CHK.match(message)
+        if match:
+            self.seen.add(match[1])
         return True
 
 

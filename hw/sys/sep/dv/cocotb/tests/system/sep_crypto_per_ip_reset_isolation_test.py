@@ -2455,7 +2455,7 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
             "%s %s trial (delay %d): edn_ack on %d cycle(s) of %d released and %d "
             "asserted-reset cycle(s) of the cancel window; request live at "
             "the cancel %s; committed and not yet acknowledged at the cancel "
-            "start %s%s; graded window %s",
+            "start %s; graded window %s",
             _info_name(tag),
             eng.name,
             delay,
@@ -2464,12 +2464,17 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
             res["reset_cycles"],
             {b: int(v) for b, v in res["live"].items()},
             {b: f"0x{w:08x}" for b, (_c, w) in res["committed"].items()} or "none",
-            ""
-            if res["fall_iso"] is None
-            else f"; CHK-KMAC-DRAIN-ORDER PASS: host_iso={res['fall_iso'][0]} "
-            f"km_iso={res['fall_iso'][1]} on the cycle the gated reset fell",
             "open" if graded else "closed",
         )
+        if res["fall_iso"] is not None:
+            self.logger.info(
+                "CHK-KMAC-DRAIN-ORDER PASS: %s %s trial (delay %d): host_iso=%d km_iso=%d "
+                "on the cycle the gated reset fell",
+                tag,
+                eng.name,
+                delay,
+                *res["fall_iso"],
+            )
         self.logger.info(
             "INFO-EDN-CANCEL-BUS: %s %s trial: edn_bus %s on the cancel start, "
             "non-zero on %d of %d cancel-window cycles (no stated value)",
