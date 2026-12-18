@@ -16,6 +16,12 @@ minor release it updates.
   change of `FCR.FIFO_ENABLE`, and `IER.ERBFI` did not mask it. Both now clear
   it, and `IER.ERBFI` enables it, so `ITR.TRTI` forces it only while `ERBFI` is
   set (#4476).
+- Secure DMA: a start with no bytes left, `GO` with `INITIAL_TRANSFER` clear
+  after the chunk that completes `TOTAL_DATA_SIZE` or after `TOTAL_DATA_SIZE` is
+  lowered to the bytes already moved, moved one more beat for a copy or a
+  hardware-handshake start and set `DONE`, and for SHA-256/384/512 hung until
+  `ABORT` or changed the digest. It now ends in `ERROR_CODE.SIZE_ERROR` before
+  any read, write or SHA input, whatever the opcode (#4497).
 
 ## [0.8.0] - 2026-12-15 (Beta)
 
