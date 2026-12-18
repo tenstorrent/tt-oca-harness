@@ -1,0 +1,17 @@
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
+
+# PROD with REQUIRED_ALGS read-locked (LOCKS bit 45) and chiplet_algs clear.
+# A read-locked field cannot report what the device demands, so the ROM must
+# halt on SIGNATURE_POSTURE_INVALID before reading it. chiplet_algs is clear so
+# that only the lock can explain the halt.
+#
+# Used by sep_required_algs_locked_halt_test.
+
+[LC_STATE]
+  [LC_STATE.fields.lc_state]
+  value = 0xE1   # PROD (raw=0x1)
+
+[LOCKS]
+  [LOCKS.fields.required_algs_read_lock]
+  value = 0x1

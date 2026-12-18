@@ -1095,3 +1095,179 @@ markers = [
   "Bits 6 and 7 are reserved ROM slots that plat_is_key_authorized refuses before revocation, so they cannot refuse a selection; this draw does not isolate them.",
   "Not covered: OTP anchor revocation bits 20, 22 and 24, and status-channel quiescence after the verdict.",
 ]
+
+[[testcase]]
+name = "sep_mldsa87_pubkey_rom_8_revoked_key_test"
+family = "pubkey_revocation"
+classification = "vp-equivalent"
+image = "mldsa87"
+base_ini = "secure"
+boot = "primary"
+observation = "complete"
+timeout = 240
+expect_verdict = "FAILED"
+pytest_markers = ["needs_debug"]
+efuse = { chiplet_pubk_revoke = 0x100 }
+image_asserts = [
+  { field = { name = "OFF_PUBLIC_KEY_SELECT_PQC", slot = "primary", size = 2, value = 0x100 } },
+  { field = { name = "OFF_PUBLIC_KEY_SELECT_PQC", slot = "backup", size = 2, value = 0x100 } },
+  { range = [0x0, "end"], same_as = "mldsa87" },
+]
+expect = [
+  "LC=PROD",
+  "MANIFEST_PRIMARY",
+  "PUBK_SEL=0x00000008",
+  "PUBK_AUTHORIZED",
+  "PUBK_REVOKE=0x00000100",
+  "MANIFEST_ERR=0x00030016",
+  "MANIFEST_BACKUP",
+  "PUBK_SEL=0x00000008",
+  "PUBK_AUTHORIZED",
+  "PUBK_REVOKE=0x00000100",
+  "MANIFEST_ERR=0x00030016",
+  "MANIFEST_ALL_FAILED",
+  "MANIFEST_BOOT_FAIL=0x00030016",
+  "[VP] SIMULATION OF THE TEST FAILED",
+]
+forbid = [
+  "FUSE_VER=",
+  "MLDSA_VERIFY_OK",
+  "RSA_EXEC",
+  "MANIFEST_OK",
+  "PAYLOAD_OK",
+  "BL1_COPIED",
+  "SBOOT_OFF",
+  "[VP] SIMULATION OF THE TEST PASSED",
+]
+expect_counts = { "MANIFEST_PRIMARY" = 1, "MANIFEST_BACKUP" = 1, "PUBK_SEL=0x00000008" = 2, "PUBK_AUTHORIZED" = 2, "PUBK_REVOKE=0x00000100" = 2, "MANIFEST_ERR=0x00030016" = 2, "MANIFEST_ALL_FAILED" = 1 }
+terminal_token = "MANIFEST_BOOT_FAIL=0x00030016"
+expect_status = ["INFO 0x004c", "WARN 0x000c", "INFO 0x004c", "WARN 0x000c", "ERROR 0x000c", "ERROR 0x0213"]
+forbid_status = ["ERROR 0x009f", "INFO 0x0091"]
+markers = [
+  "Both slots of oca_mldsa87_boot select ROM PQC key slot 8, so CHIPLET_PUBK_REVOKE bit 8 refuses both with REVOKED_KEY (WARN 0x000c) before any ML-DSA verify.",
+]
+
+[[testcase]]
+name = "sep_mldsa87_classical_rom_0_revoked_boots_test"
+family = "pubkey_revocation"
+classification = "vp-equivalent"
+image = "mldsa87"
+base_ini = "secure"
+boot = "primary"
+observation = "complete"
+timeout = 240
+expect_verdict = "PASSED"
+pytest_markers = ["needs_debug"]
+efuse = { chiplet_pubk_revoke = 0x1 }
+image_asserts = [
+  { range = [0x0, "end"], same_as = "mldsa87" },
+]
+expect = [
+  "LC=PROD",
+  "MANIFEST_PRIMARY",
+  "PUBK_SEL=0x00000008",
+  "PUBK_AUTHORIZED",
+  "PUBK_REVOKE=0x00000001",
+  "MLDSA_VERIFY_OK",
+  "MANIFEST_OK",
+  "PAYLOAD_OK",
+  "BL1_COPIED",
+  "GO!",
+]
+forbid = [
+  "RSA_EXEC",
+  "MANIFEST_ERR=",
+  "MANIFEST_BACKUP",
+  "MANIFEST_ALL_FAILED",
+  "SBOOT_OFF",
+]
+expect_counts = { "MANIFEST_PRIMARY" = 1, "PUBK_AUTHORIZED" = 1, "PUBK_REVOKE=0x00000001" = 1, "MLDSA_VERIFY_OK" = 1, "MANIFEST_OK" = 1 }
+expect_status = ["INFO 0x004c", "INFO 0x0053", "INFO 0x0055", "INFO 0x0091", "INFO_EXT 0x0002"]
+forbid_status = ["WARN 0x000c", "ERROR 0x0213"]
+markers = [
+  "Revoking classical ROM slot 0 does not reach the PQC family: the PQC-only image on slot 8 boots.",
+]
+
+[[testcase]]
+name = "sep_classical_pqc_rom_8_revoked_boots_test"
+family = "pubkey_revocation"
+classification = "vp-equivalent"
+image = "signed"
+base_ini = "secure"
+boot = "primary"
+observation = "complete"
+timeout = 180
+expect_verdict = "PASSED"
+pytest_markers = ["needs_debug"]
+efuse = { chiplet_pubk_revoke = 0x100 }
+image_asserts = [
+  { range = [0x0, "end"], same_as = "signed" },
+]
+expect = [
+  "LC=PROD",
+  "MANIFEST_PRIMARY",
+  "PUBK_SEL=0x00000000",
+  "PUBK_AUTHORIZED",
+  "PUBK_REVOKE=0x00000100",
+  "RSA_VERIFY_OK",
+  "MANIFEST_OK",
+  "PAYLOAD_OK",
+  "BL1_COPIED",
+  "GO!",
+]
+forbid = [
+  "MLDSA_VERIFY_OK",
+  "MANIFEST_ERR=",
+  "MANIFEST_BACKUP",
+  "MANIFEST_ALL_FAILED",
+  "SBOOT_OFF",
+]
+expect_counts = { "MANIFEST_PRIMARY" = 1, "PUBK_AUTHORIZED" = 1, "PUBK_REVOKE=0x00000100" = 1, "RSA_VERIFY_OK" = 1, "MANIFEST_OK" = 1 }
+expect_status = ["INFO 0x004c", "INFO 0x0053", "INFO 0x0055", "INFO 0x0091", "INFO_EXT 0x0001"]
+forbid_status = ["WARN 0x000c", "ERROR 0x0213"]
+markers = [
+  "Revoking PQC ROM slot 8 does not reach the classical family: the classical image on slot 0 boots.",
+]
+
+[[testcase]]
+name = "sep_hybrid_pqc_rom_8_revoked_key_test"
+family = "pubkey_revocation"
+classification = "vp-equivalent"
+image = "hybrid"
+base_ini = "secure"
+boot = "primary"
+observation = "complete"
+timeout = 240
+expect_verdict = "FAILED"
+pytest_markers = ["needs_debug"]
+efuse = { chiplet_pubk_revoke = 0x100 }
+image_asserts = [
+  { range = [0x0, "end"], same_as = "hybrid" },
+]
+expect = [
+  "LC=PROD",
+  "MANIFEST_PRIMARY",
+  "PUBK_SEL=0x00000008",
+  "MANIFEST_ERR=0x00030016",
+  "MANIFEST_BACKUP",
+  "PUBK_SEL=0x00000008",
+  "MANIFEST_ERR=0x00030016",
+  "MANIFEST_ALL_FAILED",
+  "MANIFEST_BOOT_FAIL=0x00030016",
+  "[VP] SIMULATION OF THE TEST FAILED",
+]
+forbid = [
+  "MLDSA_VERIFY_OK",
+  "MANIFEST_OK",
+  "PAYLOAD_OK",
+  "BL1_COPIED",
+  "SBOOT_OFF",
+  "[VP] SIMULATION OF THE TEST PASSED",
+]
+expect_counts = { "MANIFEST_PRIMARY" = 1, "MANIFEST_BACKUP" = 1, "MANIFEST_ERR=0x00030016" = 2, "MANIFEST_ALL_FAILED" = 1 }
+terminal_token = "MANIFEST_BOOT_FAIL=0x00030016"
+expect_status = ["INFO 0x004c", "WARN 0x000c", "INFO 0x004c", "WARN 0x000c", "ERROR 0x000c", "ERROR 0x0213"]
+forbid_status = ["ERROR 0x009f", "INFO 0x0091"]
+markers = [
+  "The hybrid image needs both its classical key (ROM slot 0) and its PQC key (ROM slot 8); revoking slot 8 refuses both slots even though the classical key is intact.",
+]

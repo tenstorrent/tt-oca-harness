@@ -1,0 +1,22 @@
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
+
+# PROD with SECURE_BOOT_DIS set and REQUIRED_ALGS.chiplet_algs = 0x2. Secure
+# boot is not in effect by lifecycle, so an unsigned manifest boots and the
+# demand is never read; a manifest that sets the secure-boot flag itself brings
+# the demand back, and a classical-only one is refused with
+# SIGNATURE_COHORT_REQUIRED.
+#
+# Used by sep_required_algs_pqc_non_secure_test.
+
+[LC_STATE]
+  [LC_STATE.fields.lc_state]
+  value = 0xE1   # PROD (raw=0x1)
+
+[SBOOT_DIS]
+  [SBOOT_DIS.fields.disable_secure_boot]
+  value = 0x1
+
+[REQUIRED_ALGS]
+  [REQUIRED_ALGS.fields.chiplet_algs]
+  value = 0x2

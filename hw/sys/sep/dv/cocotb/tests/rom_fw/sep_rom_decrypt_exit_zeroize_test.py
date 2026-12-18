@@ -99,6 +99,7 @@ from env.sep_rom_observer import STORE_LAG_MAX_CYCLES, SepRomObserver, load_rom_
 from env.sep_rv32_trace_decode import INSN_MRET, funct3, is_store, opcode, rd_of
 from env.sep_tcm_flip import DATA_BITS, DCCM_BASE, DCCM_BYTES
 from ocah_spi_vip import OcahSpiFlash
+from rom_fw.sep_mldsa87_boot_base import c_value, msg, status_word
 from rom_fw.sep_rom_observe_base import ROM_BASE, RUN_PULSE_CYCLES, sep_rom_observe_base
 
 _SEP_ROOT = Path(__file__).resolve().parents[4]
@@ -134,12 +135,14 @@ _MSG_DECRYPTION_START = 0x0040
 _MSG_DECRYPTION_END = 0x0042
 _MSG_DECRYPTION_FAILED = 0x001A
 _MSG_HMAC_FIFO_TIMEOUT = 0x022A
-_ERROR = 0x0F
-_INFO_EXT = 0x81
-_MSG_CRYPTO_HW_FAULT = 0x009F
-_MSG_RING_INVALID = 0x0079
-# ROM_ENGINE_AES and ROM_ENGINE_KDF (errors.h).
-_ENGINE = {"aes_init_fail": 4, "aes_dec_fail": 4, "kdf_fail": 5}
+_HW_FAULT = status_word("ERROR", msg("CRYPTO_HW_FAULT"))
+_RING_INVALID = status_word("ERROR", msg("STATUS_REPORTING_INVALID"))
+_AES_ENGINE = status_word("INFO_EXT", c_value("errors.h", "ROM_ENGINE_AES"))
+_ENGINE = {
+    "aes_init_fail": _AES_ENGINE,
+    "aes_dec_fail": _AES_ENGINE,
+    "kdf_fail": status_word("INFO_EXT", c_value("errors.h", "ROM_ENGINE_KDF")),
+}
 _VERDICT_FAIL = 0xDEADBEEF
 
 _AES_RST_RDBK = "aes_sw_rst_readback_inject_i"
@@ -542,8 +545,9 @@ class sep_rom_decrypt_exit_zeroize_test(sep_rom_observe_base):
         ]
         pre = [r for r in stores if r.t_ps < t_b]
         post = [r for r in stores if r.t_ps >= t_b]
-        # A zero store retired before t_b may land after the cut; the snapshot
-        # then misses a clear, never gains one, so it cannot hide a residue.
+        # A zero store retired before t_b whose address is unresolved may land
+        # after the cut; the snapshot then lacks that clear and only shows more
+        # residue.
         unknown = [
             r
             for r in stores
@@ -635,32 +639,15 @@ class sep_rom_decrypt_exit_zeroize_test(sep_rom_observe_base):
             for t, w in _code_words(status, _MSG_DECRYPTION_FAILED)
             if t_out is not None and t >= t_out
         ]
-        after = [
-            w
-            for t, w in status
-            if t_out is not None and t >= t_out and w != _BL0 | _ERROR << 24 | _MSG_RING_INVALID
-        ]
-        fault = next(
-            (
-                i
-                for i, w in enumerate(after)
-                if w >> 24 == _ERROR and w & 0xFFFF == _MSG_CRYPTO_HW_FAULT
-            ),
-            None,
-        )
+        after = [w for t, w in status if t_out is not None and t >= t_out and w != _RING_INVALID]
+        fault = next((i for i, w in enumerate(after) if w == _HW_FAULT), None)
         engine = after[fault + 1] if fault is not None and fault + 1 < len(after) else None
         lines = [(t, line) for t, line in obs.console if within(t)]
         marks = {k: any(m in line for _, line in lines) for k, m in _MARKERS.items()}
         if self.exit_kind == "success":
             exit_ok = bool(ends) and not failed
         else:
-            exit_ok = (
-                not ends
-                and not failed
-                and engine is not None
-                and engine >> 24 == _INFO_EXT
-                and engine & 0xFFFF == _ENGINE[self.exit_kind]
-            )
+            exit_ok = not ends and not failed and engine == _ENGINE[self.exit_kind]
         exit_ok = exit_ok and bool(starts) and marks[self.exit_kind] and sum(marks.values()) == 1
         chk.ctrl(
             "EXIT-TAKEN",

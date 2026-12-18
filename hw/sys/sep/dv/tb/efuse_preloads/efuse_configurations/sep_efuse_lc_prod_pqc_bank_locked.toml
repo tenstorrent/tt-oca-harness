@@ -1,0 +1,22 @@
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
+
+# As sep_efuse_lc_prod_pqc_bank_chiplet0.toml with CHIPLET_PUBK_PQC_HASH0
+# read-locked (LOCKS bit 47). The digest is programmed, so only the lock can
+# explain a refusal: a read-locked anchor cannot be compared, and the ROM must
+# refuse the slot rather than read the bank.
+#
+# Used by sep_mldsa87_bank_locked_test.
+
+[LC_STATE]
+  [LC_STATE.fields.lc_state]
+  value = 0xE1   # PROD (raw=0x1)
+
+[CHIPLET_PUBK_PQC_HASH0]
+  [CHIPLET_PUBK_PQC_HASH0.fields.key_hash]
+  # SHA-256(ML-DSA-87 test public key) = ee5e14032a8472629fcb875396a9a82b1f86380f088b8cadfcef8405816defff, little-endian
+  value = 0xffef6d810584effcad8c8b080f38861f2ba8a9965387cb9f6272842a03145eee
+
+[LOCKS]
+  [LOCKS.fields.chiplet_pubk_pqc_hash0_read_lock]
+  value = 0x1

@@ -120,6 +120,10 @@ SUCCESS_MARKERS = ("PUBK_AUTHORIZED", "MLDSA_VERIFY_OK", "MANIFEST_OK", "PAYLOAD
 NEVER = ("RSA_EXEC", "RSA_VERIFY_OK", "SBOOT_OFF", "MANIFEST_ALL_FAILED", "MANIFEST_BOOT_FAIL=")
 
 _HANDOFF = "BL1_JUMP="
+# mcycle cycles one abr_mldsa87_verify() call may take: the 1_273_035 cycles measured on
+# sep_mldsa87_boot_test plus 25%. The debug ROM prints each call's count as MLDSA_CYCLES=.
+MLDSA_VERIFY_CYCLE_BUDGET = 1_591_294
+_MLDSA_CYCLES = re.compile(r"MLDSA_CYCLES=0x([0-9a-fA-F]{8})")
 _MAX_RUN_CYCLES = 60_000_000
 _PROGRESS_EVERY = 500_000
 
@@ -149,6 +153,12 @@ class sep_mldsa87_boot_base(sep_base_test):
     # True for a member whose boot must end in a ROM halt with a FAIL verdict
     # instead of a BL1 handoff; check_halt() then replaces check_boot().
     halts: bool = False
+    # SBOOT_DIS.disable_secure_boot the preload must carry.
+    expected_sboot_dis: int = 0
+    # Fuse fields the preload must carry, by register name: a value, or None for any
+    # non-zero value. The fields a member's outcome depends on, so a preload that
+    # did not stage them fails here rather than passing for another reason.
+    expected_fuses: dict[str, int | None] = {}
 
     def mutate_flash_image(self, buf: bytearray) -> bytearray:
         return buf
@@ -162,18 +172,23 @@ class sep_mldsa87_boot_base(sep_base_test):
     def check_halt(self, console: list[str]) -> None:
         """Hook for checks after a ROM halt. Default is a no-op."""
 
+    @staticmethod
+    def _check_contract(obj) -> None:
+        oc.assert_known(
+            obj.required_markers + obj.forbidden_markers + tuple(obj.marker_counts),
+            getattr(obj, "__name__", type(obj).__name__),
+        )
+
     @classmethod
     def check_contract(cls) -> None:
-        oc.assert_known(
-            cls.required_markers + cls.forbidden_markers + tuple(cls.marker_counts), cls.__name__
-        )
+        cls._check_contract(cls)
 
     # --- scenario ------------------------------------------------------------
     async def run_scenario(self) -> None:
         dut = cocotb.top
         from ocah_spi_vip import OcahSpiFlash
 
-        self.check_contract()
+        self._check_contract(self)
         assert self.required_markers and self.expected_status, (
             f"{type(self).__name__} declares no required markers or status words"
         )
@@ -183,9 +198,19 @@ class sep_mldsa87_boot_base(sep_base_test):
         image = self.select_efuse_image(default_preload=str(self.efuse_preload))
         lc = image.lc_raw()
         assert lc == _LC_PROD, f"LC_STATE raw is 0x{lc:x}; PROD keeps secure boot in force"
-        assert image.field_int("SBOOT_DIS") & SBOOT_DIS_MASK == 0, "SBOOT_DIS is set"
+        sboot_dis = image.field_int("SBOOT_DIS") & SBOOT_DIS_MASK
+        assert sboot_dis == self.expected_sboot_dis, (
+            f"SBOOT_DIS is {sboot_dis}, expected {self.expected_sboot_dis}"
+        )
+        for field, want in self.expected_fuses.items():
+            got = image.field_int(field)
+            ok = got != 0 if want is None else got == want
+            assert ok, (
+                f"{field} is 0x{got:x} in the staged preload, expected "
+                f"{'non-zero' if want is None else hex(want)}"
+            )
         self._lc_state = lc
-        self._sboot_dis = 0
+        self._sboot_dis = sboot_dis
         self.write_efuse_image(image)
 
         console: list[str] = []
@@ -321,6 +346,19 @@ class sep_mldsa87_boot_base(sep_base_test):
             )
         self.logger.info("CHK-MLDSA-STATUS PASS: %s", [hex(v) for v in self.expected_status])
 
+        # CHK-MLDSA-CYCLES: every ML-DSA-87 verify finished within the budget, and an
+        # accepted signature reported its count.
+        cycles = [int(m.group(1), 16) for line in console for m in _MLDSA_CYCLES.finditer(line)]
+        if any("MLDSA_VERIFY_OK" in line for line in console):
+            assert cycles, f"no MLDSA_CYCLES= for an accepted ML-DSA verify. Console: {console}"
+        over = [c for c in cycles if c > MLDSA_VERIFY_CYCLE_BUDGET]
+        assert not over, (
+            f"ML-DSA-87 verify took {over} cycles, over the {MLDSA_VERIFY_CYCLE_BUDGET} budget"
+        )
+        self.logger.info(
+            "CHK-MLDSA-CYCLES PASS: %s within %d", cycles or "none", MLDSA_VERIFY_CYCLE_BUDGET
+        )
+
         # CHK-MLDSA-ABR-CMD: the accelerator ran exactly the verifies the slots called for.
         if self.abr_cmds_before_backup is not None:
             assert cmds_at_backup == self.abr_cmds_before_backup, (
@@ -340,13 +378,15 @@ class sep_mldsa87_boot_base(sep_base_test):
             return
 
         # CHK-MLDSA-ZEROIZE: the engine was zeroized after its last command and before
-        # BL1 took over, so no key, signature or message state outlives the ROM.
+        # BL1 took over, so no key, signature or message state outlives the ROM. A boot
+        # that issued no command leaves the engine nothing to clear.
         assert handoff_cycle is not None, f"ROM never printed {_HANDOFF}. Console: {console}"
-        last_cmd = cmd_cycles[-1] if cmd_cycles else -1
-        assert any(last_cmd < z <= handoff_cycle for z in zeroize_cycles), (
-            f"no Adams Bridge zeroize between the last ML-DSA command (cycle {last_cmd}) and "
-            f"{_HANDOFF} (cycle {handoff_cycle}); zeroize at {zeroize_cycles}"
-        )
-        self.logger.info("CHK-MLDSA-ZEROIZE PASS: zeroize before %s", _HANDOFF)
+        if cmd_cycles:
+            last_cmd = cmd_cycles[-1]
+            assert any(last_cmd < z <= handoff_cycle for z in zeroize_cycles), (
+                f"no Adams Bridge zeroize between the last ML-DSA command (cycle {last_cmd}) "
+                f"and {_HANDOFF} (cycle {handoff_cycle}); zeroize at {zeroize_cycles}"
+            )
+            self.logger.info("CHK-MLDSA-ZEROIZE PASS: zeroize before %s", _HANDOFF)
 
         self.check_boot(console)

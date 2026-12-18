@@ -57,6 +57,20 @@ Anything not stated in a config is zero. Registers and fields are validated
 against the generated register map, so a name the RDL does not define is an error
 rather than a silently-zero field.
 
+## Signature posture (REQUIRED_ALGS)
+
+`REQUIRED_ALGS.chiplet_algs` is the signature cohort the device demands of the
+ROOT key: bit 0 classical, bit 1 PQC. The ROM reads it only when secure boot is
+in effect, and halts on a reserved bit or a read lock.
+
+| config | image |
+|--------|-------|
+| `sep_efuse_lc_prod_required_algs_pqc.toml` | PROD, `chiplet_algs` = 0x2 |
+| `sep_efuse_lc_prod_required_algs_both.toml` | PROD, `chiplet_algs` = 0x3 |
+| `sep_efuse_lc_prod_required_algs_rsvd.toml` | PROD, `chiplet_algs` bit 2 set |
+| `sep_efuse_lc_prod_required_algs_locked.toml` | PROD, `LOCKS.required_algs_read_lock` (bit 45) set |
+| `sep_efuse_lc_prod_sboot_dis_required_algs_pqc.toml` | PROD, `SECURE_BOOT_DIS` set, `chiplet_algs` = 0x2 |
+
 ## Not generated from TOML
 
 `../sep_efuse_default.hex` is a seeded-random vector snapshot, not a declarative

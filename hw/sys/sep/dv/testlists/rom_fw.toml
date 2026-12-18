@@ -626,6 +626,259 @@ args = [
 ]
 
 [[tests]]
+# chiplet_algs bit 2 is a cohort the ROM does not implement: SIGNATURE_POSTURE_INVALID halt
+# on the first slot, no backup.
+name = "sep_required_algs_rsvd_halt_test"
+module = "rom_fw.sep_required_algs_rsvd_halt_test"
+target = "rom_boot"
+firmware = { name = "boot_rom", mode = "boot_rom" }
+seed = 1
+timeout_sec = 3600
+tags = ["boot", "rom", "spi", "secure", "posture", "negative", "error", "cpu", "subsystem"]
+run_modes = ["cpu"]
+args = [
+  "+sep_boot_rom_image={repo_root}/hw/sys/sep/bootrom/prod/build/boot_rom.vmem",
+  "+sep_boot_from_spi",
+  "+sep_efuse_preload={repo_root}/hw/sys/sep/dv/tb/efuse_preloads/efuse_configurations/sep_efuse_lc_prod_required_algs_rsvd.toml",
+  "+esrc_noise_force",
+]
+
+[[tests]]
+# REQUIRED_ALGS read-locked (LOCKS bit 45): SIGNATURE_POSTURE_INVALID halt on the first slot,
+# no backup.
+name = "sep_required_algs_locked_halt_test"
+module = "rom_fw.sep_required_algs_locked_halt_test"
+target = "rom_boot"
+firmware = { name = "boot_rom", mode = "boot_rom" }
+seed = 1
+timeout_sec = 3600
+tags = ["boot", "rom", "spi", "secure", "posture", "negative", "error", "cpu", "subsystem"]
+run_modes = ["cpu"]
+args = [
+  "+sep_boot_rom_image={repo_root}/hw/sys/sep/bootrom/prod/build/boot_rom.vmem",
+  "+sep_boot_from_spi",
+  "+sep_efuse_preload={repo_root}/hw/sys/sep/dv/tb/efuse_preloads/efuse_configurations/sep_efuse_lc_prod_required_algs_locked.toml",
+  "+esrc_noise_force",
+]
+
+[[tests]]
+# PQC demanded (chiplet_algs 0x2) on PROD: both classical-only slots refused with
+# SIGNATURE_COHORT_REQUIRED before any key is authorized.
+name = "sep_required_algs_pqc_classical_refused_test"
+module = "rom_fw.sep_required_algs_pqc_classical_refused_test"
+target = "rom_boot"
+firmware = { name = "boot_rom", mode = "boot_rom" }
+seed = 1
+timeout_sec = 3600
+tags = ["boot", "rom", "spi", "secure", "posture", "negative", "error", "cpu", "subsystem"]
+run_modes = ["cpu"]
+args = [
+  "+sep_boot_rom_image={repo_root}/hw/sys/sep/bootrom/prod/build/boot_rom.vmem",
+  "+sep_boot_from_spi",
+  "+sep_efuse_preload={repo_root}/hw/sys/sep/dv/tb/efuse_preloads/efuse_configurations/sep_efuse_lc_prod_required_algs_pqc.toml",
+  "+esrc_noise_force",
+]
+
+[[tests]]
+# Both classes demanded (0x3): both PQC-only slots refused with SIGNATURE_COHORT_REQUIRED before
+# any ML-DSA command.
+name = "sep_required_algs_both_test_pqc"
+module = "rom_fw.sep_required_algs_both_test"
+target = "rom_boot"
+firmware = { name = "boot_rom", mode = "boot_rom" }
+seed = 1
+timeout_sec = 21600
+tags = ["boot", "rom", "spi", "secure", "posture", "negative", "error", "cpu", "subsystem"]
+run_modes = ["cpu"]
+args = [
+  "+sep_boot_rom_image={repo_root}/hw/sys/sep/bootrom/prod/build/boot_rom.vmem",
+  "+sep_boot_from_spi",
+  "+sep_efuse_preload={repo_root}/hw/sys/sep/dv/tb/efuse_preloads/efuse_configurations/sep_efuse_lc_prod_required_algs_both.toml",
+  "+esrc_noise_force",
+  "+sep_required_algs_image=pqc",
+]
+
+[[tests]]
+# Both classes demanded (0x3): the hybrid primary verifies on OTBN and Adams Bridge and boots.
+name = "sep_required_algs_both_test_hybrid"
+module = "rom_fw.sep_required_algs_both_test"
+target = "rom_boot"
+firmware = { name = "boot_rom", mode = "boot_rom" }
+seed = 1
+timeout_sec = 21600
+tags = ["boot", "rom", "spi", "secure", "posture", "crypto", "pqc", "rsa", "cpu", "subsystem"]
+run_modes = ["cpu"]
+args = [
+  "+sep_boot_rom_image={repo_root}/hw/sys/sep/bootrom/prod/build/boot_rom.vmem",
+  "+sep_boot_from_spi",
+  "+sep_efuse_preload={repo_root}/hw/sys/sep/dv/tb/efuse_preloads/efuse_configurations/sep_efuse_lc_prod_required_algs_both.toml",
+  "+esrc_noise_force",
+  "+sep_required_algs_image=hybrid",
+]
+
+[[tests]]
+# SECURE_BOOT_DIS with PQC demanded: the unsigned image boots and the demand is never read.
+name = "sep_required_algs_pqc_non_secure_test_unsigned"
+module = "rom_fw.sep_required_algs_pqc_non_secure_test"
+target = "rom_boot"
+firmware = { name = "boot_rom", mode = "boot_rom" }
+seed = 1
+timeout_sec = 3600
+tags = ["boot", "rom", "spi", "posture", "cpu", "subsystem"]
+run_modes = ["cpu"]
+args = [
+  "+sep_boot_rom_image={repo_root}/hw/sys/sep/bootrom/prod/build/boot_rom.vmem",
+  "+sep_boot_from_spi",
+  "+sep_efuse_preload={repo_root}/hw/sys/sep/dv/tb/efuse_preloads/efuse_configurations/sep_efuse_lc_prod_sboot_dis_required_algs_pqc.toml",
+  "+esrc_noise_force",
+  "+sep_required_algs_image=unsigned",
+]
+
+[[tests]]
+# SECURE_BOOT_DIS with PQC demanded: a classical image that sets the secure-boot flag brings the
+# demand back and both slots are refused with SIGNATURE_COHORT_REQUIRED.
+name = "sep_required_algs_pqc_non_secure_test_classical"
+module = "rom_fw.sep_required_algs_pqc_non_secure_test"
+target = "rom_boot"
+firmware = { name = "boot_rom", mode = "boot_rom" }
+seed = 1
+timeout_sec = 3600
+tags = ["boot", "rom", "spi", "secure", "posture", "negative", "error", "cpu", "subsystem"]
+run_modes = ["cpu"]
+args = [
+  "+sep_boot_rom_image={repo_root}/hw/sys/sep/bootrom/prod/build/boot_rom.vmem",
+  "+sep_boot_from_spi",
+  "+sep_efuse_preload={repo_root}/hw/sys/sep/dv/tb/efuse_preloads/efuse_configurations/sep_efuse_lc_prod_sboot_dis_required_algs_pqc.toml",
+  "+esrc_noise_force",
+  "+sep_required_algs_image=classical",
+]
+
+[[tests]]
+# ROM PQC slot 8 revoked (CHIPLET_PUBK_REVOKE bit 8): both slots of oca_mldsa87_boot refused as
+# REVOKED_KEY before any ML-DSA command.
+name = "sep_mldsa87_revoked_test"
+module = "rom_fw.sep_mldsa87_revoked_test"
+target = "rom_boot"
+firmware = { name = "boot_rom", mode = "boot_rom" }
+seed = 1
+timeout_sec = 21600
+tags = ["boot", "rom", "spi", "secure", "revocation", "negative", "error", "cpu", "subsystem"]
+run_modes = ["cpu"]
+args = [
+  "+sep_boot_rom_image={repo_root}/hw/sys/sep/bootrom/prod/build/boot_rom.vmem",
+  "+sep_boot_from_spi",
+  "+sep_efuse_preload={repo_root}/hw/sys/sep/dv/tb/efuse_preloads/efuse_configurations/sep_efuse_lc_prod_pubk_revoke8.toml",
+  "+esrc_noise_force",
+]
+
+[[tests]]
+# Classical ROM slot 0 revoked: the revocation does not cross families, and the PQC-only image on
+# ROM PQC slot 8 boots.
+name = "sep_mldsa87_classical_revoked_boots_test"
+module = "rom_fw.sep_mldsa87_classical_revoked_boots_test"
+target = "rom_boot"
+firmware = { name = "boot_rom", mode = "boot_rom" }
+seed = 1
+timeout_sec = 21600
+tags = ["boot", "rom", "spi", "secure", "crypto", "pqc", "cpu", "subsystem"]
+run_modes = ["cpu"]
+args = [
+  "+sep_boot_rom_image={repo_root}/hw/sys/sep/bootrom/prod/build/boot_rom.vmem",
+  "+sep_boot_from_spi",
+  "+sep_efuse_preload={repo_root}/hw/sys/sep/dv/tb/efuse_preloads/efuse_configurations/sep_efuse_lc_prod_pubk_revoke0.toml",
+  "+esrc_noise_force",
+]
+
+[[tests]]
+# ML-DSA-87 anchored on OTP slot 18 (CHIPLET_PUBK_PQC_HASH0): authorized from the fuse bank, boots.
+name = "sep_mldsa87_otp_slot_test_18"
+module = "rom_fw.sep_mldsa87_otp_slot_test"
+target = "rom_boot"
+firmware = { name = "boot_rom", mode = "boot_rom" }
+seed = 1
+timeout_sec = 21600
+tags = ["boot", "rom", "spi", "secure", "crypto", "pqc", "cpu", "subsystem", "otp_key"]
+run_modes = ["cpu"]
+args = [
+  "+sep_boot_rom_image={repo_root}/hw/sys/sep/bootrom/prod/build/boot_rom.vmem",
+  "+sep_boot_from_spi",
+  "+sep_efuse_preload={repo_root}/hw/sys/sep/dv/tb/efuse_preloads/efuse_configurations/sep_efuse_lc_prod_pqc_bank_chiplet0.toml",
+  "+esrc_noise_force",
+  "+sep_mldsa87_otp_slot=18",
+]
+
+[[tests]]
+# ML-DSA-87 anchored on OTP slot 25 (SIP_PUBK_PQC_HASH1): authorized from the fuse bank, boots.
+name = "sep_mldsa87_otp_slot_test_25"
+module = "rom_fw.sep_mldsa87_otp_slot_test"
+target = "rom_boot"
+firmware = { name = "boot_rom", mode = "boot_rom" }
+seed = 1
+timeout_sec = 21600
+tags = ["boot", "rom", "spi", "secure", "crypto", "pqc", "cpu", "subsystem", "otp_key"]
+run_modes = ["cpu"]
+args = [
+  "+sep_boot_rom_image={repo_root}/hw/sys/sep/bootrom/prod/build/boot_rom.vmem",
+  "+sep_boot_from_spi",
+  "+sep_efuse_preload={repo_root}/hw/sys/sep/dv/tb/efuse_preloads/efuse_configurations/sep_efuse_lc_prod_pqc_bank_sip1.toml",
+  "+esrc_noise_force",
+  "+sep_mldsa87_otp_slot=25",
+]
+
+[[tests]]
+# RSA-3072 anchored on OTP slot 24 (SIP_PUBK_HASH1): authorized from the fuse bank, boots.
+name = "sep_classical_otp_slot24_test"
+module = "rom_fw.sep_classical_otp_slot24_test"
+target = "rom_boot"
+firmware = { name = "boot_rom", mode = "boot_rom" }
+seed = 1
+timeout_sec = 14400
+tags = ["boot", "rom", "spi", "secure", "crypto", "otbn", "rsa", "otp_key", "cpu", "subsystem"]
+run_modes = ["cpu"]
+args = [
+  "+sep_boot_rom_image={repo_root}/hw/sys/sep/bootrom/prod/build/boot_rom.vmem",
+  "+sep_boot_from_spi",
+  "+sep_efuse_preload={repo_root}/hw/sys/sep/dv/tb/efuse_preloads/efuse_configurations/sep_efuse_lc_prod_sip_key1.toml",
+  "+esrc_noise_force",
+]
+
+[[tests]]
+# CHIPLET_PUBK_PQC_HASH0 read-locked (LOCKS bit 47): both slot-18 manifests refused with
+# CALLBACK_UNAVAILABLE, the bank never read.
+name = "sep_mldsa87_bank_locked_test"
+module = "rom_fw.sep_mldsa87_bank_locked_test"
+target = "rom_boot"
+firmware = { name = "boot_rom", mode = "boot_rom" }
+seed = 1
+timeout_sec = 21600
+tags = ["boot", "rom", "spi", "secure", "revocation", "negative", "error", "cpu", "subsystem"]
+run_modes = ["cpu"]
+args = [
+  "+sep_boot_rom_image={repo_root}/hw/sys/sep/bootrom/prod/build/boot_rom.vmem",
+  "+sep_boot_from_spi",
+  "+sep_efuse_preload={repo_root}/hw/sys/sep/dv/tb/efuse_preloads/efuse_configurations/sep_efuse_lc_prod_pqc_bank_locked.toml",
+  "+esrc_noise_force",
+]
+
+[[tests]]
+# CHIPLET_PUBK_REVOKE read-locked (LOCKS bit 17): both slots refused with CALLBACK_UNAVAILABLE,
+# never read as nothing revoked.
+name = "sep_pubk_revoke_locked_test"
+module = "rom_fw.sep_pubk_revoke_locked_test"
+target = "rom_boot"
+firmware = { name = "boot_rom", mode = "boot_rom" }
+seed = 1
+timeout_sec = 21600
+tags = ["boot", "rom", "spi", "secure", "revocation", "negative", "error", "cpu", "subsystem"]
+run_modes = ["cpu"]
+args = [
+  "+sep_boot_rom_image={repo_root}/hw/sys/sep/bootrom/prod/build/boot_rom.vmem",
+  "+sep_boot_from_spi",
+  "+sep_efuse_preload={repo_root}/hw/sys/sep/dv/tb/efuse_preloads/efuse_configurations/sep_efuse_lc_prod_pubk_revoke_locked.toml",
+  "+esrc_noise_force",
+]
+
+[[tests]]
 # Hybrid primary (RSA-3072 and ML-DSA-87): both verify, SIGNATURE_VALIDATED with sig_classes 0x03.
 name = "sep_hybrid_boot_test"
 module = "rom_fw.sep_hybrid_boot_test"
@@ -726,6 +979,42 @@ args = [
   "+sep_efuse_preload={repo_root}/hw/sys/sep/dv/tb/efuse_preloads/efuse_configurations/sep_efuse_lc_prod.toml",
   "+esrc_noise_force",
   "+sep_mldsa87_malformed_sig=hint",
+]
+
+[[tests]]
+# Primary ML-DSA-87 hint indices out of order: WARN INVALID_SIGNATURE, never CRYPTO_HW_FAULT; the backup boots.
+name = "sep_mldsa87_malformed_sig_test_hint_order"
+module = "rom_fw.sep_mldsa87_malformed_sig_test"
+target = "rom_boot"
+firmware = { name = "boot_rom", mode = "boot_rom" }
+seed = 1
+timeout_sec = 21600
+tags = ["boot", "rom", "spi", "secure", "crypto", "pqc", "error", "cpu", "subsystem"]
+run_modes = ["cpu"]
+args = [
+  "+sep_boot_rom_image={repo_root}/hw/sys/sep/bootrom/prod/build/boot_rom.vmem",
+  "+sep_boot_from_spi",
+  "+sep_efuse_preload={repo_root}/hw/sys/sep/dv/tb/efuse_preloads/efuse_configurations/sep_efuse_lc_prod.toml",
+  "+esrc_noise_force",
+  "+sep_mldsa87_malformed_sig=hint_order",
+]
+
+[[tests]]
+# Primary ML-DSA-87 hint padding non-zero: WARN INVALID_SIGNATURE, never CRYPTO_HW_FAULT; the backup boots.
+name = "sep_mldsa87_malformed_sig_test_hint_padding"
+module = "rom_fw.sep_mldsa87_malformed_sig_test"
+target = "rom_boot"
+firmware = { name = "boot_rom", mode = "boot_rom" }
+seed = 1
+timeout_sec = 21600
+tags = ["boot", "rom", "spi", "secure", "crypto", "pqc", "error", "cpu", "subsystem"]
+run_modes = ["cpu"]
+args = [
+  "+sep_boot_rom_image={repo_root}/hw/sys/sep/bootrom/prod/build/boot_rom.vmem",
+  "+sep_boot_from_spi",
+  "+sep_efuse_preload={repo_root}/hw/sys/sep/dv/tb/efuse_preloads/efuse_configurations/sep_efuse_lc_prod.toml",
+  "+esrc_noise_force",
+  "+sep_mldsa87_malformed_sig=hint_padding",
 ]
 
 [[tests]]

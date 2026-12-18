@@ -80,6 +80,7 @@ def test_every_oca_result_name_has_the_listed_code(code, name):
         ("OCA_FAIL_SIGNATURE", "SEP_MSG_INVALID_SIGNATURE", 0x000E),
         ("OCA_FAIL_SECURE_BOOT_INVARIANT", "SEP_MSG_MANIFEST_SECURE_BOOT", 0x008D),
         ("OCA_FAIL_SIGNATURE_CLASS_CONTROL", "SEP_MSG_MANIFEST_SECURE_BOOT", 0x008D),
+        ("OCA_FAIL_CALLBACK_UNAVAILABLE", "SEP_MSG_MANIFEST_LOAD_FAILED", 0x0213),
     ],
 )
 def test_result_resolves_to_the_status_symbol(result, status_name, status):

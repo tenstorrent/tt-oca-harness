@@ -56,10 +56,13 @@ Global rules:
 | `PUBK_REVOKE_LOCKED` | `plat_get_root_key_revocation` | `CHIPLET_PUBK_REVOKE` is read-locked; reports `CALLBACK_UNAVAILABLE` |
 | `REQUIRED_ALGS_ROOT=` | `plat_get_signature_cohort_enforce` | The ROOT cohort the device requires, under secure boot only |
 | `FUSE_VER=` | `plat_get_security_version` | The raw low 32 bits, printed after revocation |
+| `BL1_VERSION_LOCKED` | `plat_get_security_version` | `BL1_VERSION` is read-locked; reports `CALLBACK_UNAVAILABLE` without reading the bank |
+| `IDENTITY_LOCKED` | `plat_get_identity_bytes` | The selected ID fuse is read-locked; the identity check reports `CALLBACK_UNAVAILABLE` |
 | `RSA_EXEC` `RSA_EXEC_FAIL` `RSA_CMP1` `RSA_CMP2` | `rsa_3072_verify` | |
 | `RSA_SIG_RANGE` | `plat_verify_signature` | The signature is 0, 1 or at least n - 1; refused before OTBN with `0x0003000e` |
 | `RSA_PKCS1_FAIL` `RSA_INOUT_UNCHANGED` `RSA_VERIFY_OK` | `rsa_3072_verify` | A mismatch reports `0x0003000e`; `RSA_INOUT_UNCHANGED` or a split comparison halts on `CRYPTO_HW_FAULT` (OTBN) |
 | `MLDSA_VERIFY_OK` | `plat_verify_signature` | Prints when the ML-DSA-87 verdict is accepted; a refused PQC signature reports `0x0003000e` |
+| `MLDSA_CYCLES=` | `verify_pqc` | Debug builds only: `mcycle` cycles spent in `abr_mldsa87_verify()` |
 | `RSA_OTBN_INIT_FAIL` `RSA_OTBN_LOAD_FAIL` | `rsa_3072_verify` | |
 | `OTBN_ERR=` | `otbn_execute` | |
 | `OTBN_RST_FAIL` | `otbn_init` | |
@@ -67,6 +70,7 @@ Global rules:
 | `KDF_FAIL` | `plat_decrypt_payload` | An engine fault halts on `CRYPTO_HW_FAULT` (KDF) |
 | `KDF_HMAC_FAIL` | `oca_derive_payload_key` | |
 | `DECRYPT_OK` | `plat_decrypt_payload` | Printed only after the PKCS#7 check passes |
+| `DECRYPT_CLASS_KEY_LOCKED` | `plat_decrypt_payload` | `CLASS_KEY` is read-locked; reports `0x0003001e` without reading the bank |
 | `HMAC_FIFO_TIMEOUT` `HMAC_OP_REJECTED` `HMAC_START_REJECTED` `HMAC_ERR_CODE=` | `hmac_sha256`, `check_no_error` | A hash timeout reports `0x0003000f` |
 | `SHA_FIFO_TIMEOUT` `SHA_OP_REJECTED` `SHA_START_REJECTED` | `sha256` | A hash timeout reports `0x0003000f` |
 | `PRE_JUMP` | `jump_to_bl1` | |

@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
+
+# PROD with REQUIRED_ALGS.chiplet_algs = 0x2: the device demands a PQC signature
+# from the ROOT key, so under secure boot a classical-only manifest is refused
+# with SIGNATURE_COHORT_REQUIRED and a PQC-only or hybrid manifest boots.
+#
+# Used by sep_required_algs_pqc_classical_refused_test.
+
+[LC_STATE]
+  [LC_STATE.fields.lc_state]
+  value = 0xE1   # PROD (raw=0x1)
+
+[REQUIRED_ALGS]
+  [REQUIRED_ALGS.fields.chiplet_algs]
+  value = 0x2

@@ -1,0 +1,18 @@
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
+
+# PROD lifecycle with ROM PQC public-key slot 8 revoked.
+#
+# CHIPLET_PUBK_REVOKE.select[13:8] is the ROM PQC key bitmap; 0x100 revokes slot
+# 8, the slot the ML-DSA-87 test images select, and nothing else. A classical
+# image on ROM slot 0 is unaffected.
+#
+# Used by sep_mldsa87_revoked_test.
+
+[LC_STATE]
+  [LC_STATE.fields.lc_state]
+  value = 0xE1   # PROD (raw=0x1)
+
+[CHIPLET_PUBK_REVOKE]
+  [CHIPLET_PUBK_REVOKE.fields.select]
+  value = 0x100   # bit 8 -> ROM PQC public-key slot 8 revoked

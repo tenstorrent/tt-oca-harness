@@ -1,0 +1,17 @@
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
+
+# PROD lifecycle with CHIPLET_PUBK_REVOKE read-locked (LOCKS bit 17) and no
+# revocation programmed. A locked revocation word cannot say which keys are
+# withdrawn, so the ROM must refuse the slot rather than read it as "nothing
+# revoked".
+#
+# Used by sep_pubk_revoke_locked_test.
+
+[LC_STATE]
+  [LC_STATE.fields.lc_state]
+  value = 0xE1   # PROD (raw=0x1)
+
+[LOCKS]
+  [LOCKS.fields.chiplet_pubk_revoke_read_lock]
+  value = 0x1

@@ -1,0 +1,17 @@
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
+
+# PROD lifecycle with the dev0 RSA-3072 key anchored in SIP_PUBK_HASH1, OTP key
+# slot 24. Little-endian as in sep_efuse_lc_prod_chiplet_key0.toml.
+# oca_sip_key_boot selects slot 24, so it boots only if the ROM reads this bank.
+#
+# Used by sep_classical_otp_slot24_test.
+
+[LC_STATE]
+  [LC_STATE.fields.lc_state]
+  value = 0xE1   # PROD (raw=0x1)
+
+[SIP_PUBK_HASH1]
+  [SIP_PUBK_HASH1.fields.key_hash]
+  # SHA-256(dev0 RSA-3072 modulus) = a771ca6337a8f5c21a6ec994647e3aa09cfda7d2037d61bbecdf032b848250f6, little-endian
+  value = 0xf65082842b03dfecbb617d03d2a7fd9ca03a7e6494c96e1ac2f5a83763ca71a7

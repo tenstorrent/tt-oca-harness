@@ -1,0 +1,21 @@
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
+
+# PROD lifecycle with the ML-DSA-87 test key anchored in CHIPLET_PUBK_PQC_HASH0,
+# OTP key slot 18.
+#
+# The value is the little-endian serialisation of the digest, as in
+# sep_efuse_lc_prod_chiplet_key0.toml: fuse_read_bytes() takes byte 0 from the
+# LSB of word 0. oca_mldsa87_otp_key_boot selects slot 18, so it boots only if
+# the ROM reads this bank.
+#
+# Used by sep_mldsa87_otp_slot18_test.
+
+[LC_STATE]
+  [LC_STATE.fields.lc_state]
+  value = 0xE1   # PROD (raw=0x1)
+
+[CHIPLET_PUBK_PQC_HASH0]
+  [CHIPLET_PUBK_PQC_HASH0.fields.key_hash]
+  # SHA-256(ML-DSA-87 test public key) = ee5e14032a8472629fcb875396a9a82b1f86380f088b8cadfcef8405816defff, little-endian
+  value = 0xffef6d810584effcad8c8b080f38861f2ba8a9965387cb9f6272842a03145eee

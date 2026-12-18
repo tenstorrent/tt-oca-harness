@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
+
+# PROD lifecycle with the ML-DSA-87 test key anchored in SIP_PUBK_PQC_HASH1, OTP
+# key slot 25. Little-endian as in sep_efuse_lc_prod_pqc_bank_chiplet0.toml.
+#
+# Used by sep_mldsa87_otp_slot25_test.
+
+[LC_STATE]
+  [LC_STATE.fields.lc_state]
+  value = 0xE1   # PROD (raw=0x1)
+
+[SIP_PUBK_PQC_HASH1]
+  [SIP_PUBK_PQC_HASH1.fields.key_hash]
+  # SHA-256(ML-DSA-87 test public key) = ee5e14032a8472629fcb875396a9a82b1f86380f088b8cadfcef8405816defff, little-endian
+  value = 0xffef6d810584effcad8c8b080f38861f2ba8a9965387cb9f6272842a03145eee

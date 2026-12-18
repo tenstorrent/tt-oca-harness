@@ -1,0 +1,17 @@
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
+
+# PROD with chiplet_algs bit 2 set, a cohort bit the ROM does not implement.
+# The device's required cohort is then unknown and no other slot can resolve
+# it, so the ROM must halt on SIGNATURE_POSTURE_INVALID rather than boot or try
+# the backup.
+#
+# Used by sep_required_algs_rsvd_halt_test.
+
+[LC_STATE]
+  [LC_STATE.fields.lc_state]
+  value = 0xE1   # PROD (raw=0x1)
+
+[REQUIRED_ALGS]
+  [REQUIRED_ALGS.fields.chiplet_algs]
+  value = 0x4

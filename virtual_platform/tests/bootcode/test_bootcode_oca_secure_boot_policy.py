@@ -25,8 +25,8 @@ fuse map the model did not apply fails here rather than passing for another reas
 import dv_env
 import pytest
 from sepvp import paths
-from sepvp.config import SimConfig
 from sepvp.harness import SEP_STATUS_ERROR_RE
+from shared import spawn_primary
 
 pytestmark = pytest.mark.bootcode
 
@@ -52,21 +52,6 @@ def _both_slots(raw, case):
     for slot in ("primary", "backup"):
         case.mutate(buf, slot)
     return bytes(buf)
-
-
-def _run(vp, elf, image, otp, name):
-    t = vp(
-        SimConfig(
-            name=name,
-            elf=str(elf),
-            flash_image=str(image),
-            otp=otp,
-            boot="primary",
-            boot_timeout=TIMEOUT,
-        )
-    )
-    t.spawn()
-    return t
 
 
 def _expect_posture(t, lc, debug_locked):
@@ -131,7 +116,7 @@ def test_prod_refuses_manifest_missing_secure_boot_field(
     shared_case = shared.CASES[case]
     img = tmp_path / f"{case}.bin"
     img.write_bytes(_both_slots(oca_images["signed"].read_bytes(), shared_case))
-    t = _run(vp, bootcode_elf, img, PROD, f"oca_sb_{case}")
+    t = spawn_primary(vp, bootcode_elf, img, PROD, f"oca_sb_{case}", TIMEOUT)
     _expect_posture(t, "PROD", debug_locked=False)
     _expect_refused(t, per_slot, shared_case.boot_error, shared_case.status_name, forbidden)
     t.close()
@@ -153,7 +138,9 @@ def test_debug_locked_part_refuses_unsigned(vp, bootcode_elf, oca_images, case, 
     The unsigned image names no signature class, so with secure boot in force the
     determination refuses both slots with OCA_FAIL_SIGNATURE_CLASS_CONTROL.
     """
-    t = _run(vp, bootcode_elf, oca_images["unsigned"], otp, f"oca_dbg_lock_{case}")
+    t = spawn_primary(
+        vp, bootcode_elf, oca_images["unsigned"], otp, f"oca_dbg_lock_{case}", TIMEOUT
+    )
     _expect_posture(t, lc, debug_locked=True)
     t.expect_status("SEP_MSG_SBOOT_DBG_LOCK", type="INFO", timeout=TIMEOUT)
     _expect_refused(
@@ -168,12 +155,13 @@ def test_debug_locked_part_refuses_unsigned(vp, bootcode_elf, oca_images, case, 
 
 def test_debug_locked_rma_sip_part_boots_signed(vp, bootcode_elf, oca_images):
     """Enforcement on a debug-locked RMA_SiP part still admits a validly signed image."""
-    t = _run(
+    t = spawn_primary(
         vp,
         bootcode_elf,
         oca_images["signed"],
         RMA_SIP_SIP_LOCK,
         "oca_dbg_lock_rma_sip_signed",
+        TIMEOUT,
     )
     _expect_posture(t, "RMA_SIP", debug_locked=True)
     t.expect_status("SEP_MSG_SBOOT_DBG_LOCK", type="INFO", timeout=TIMEOUT)
@@ -201,7 +189,9 @@ def test_manifest_optional_rma_part_boots_unsigned(
     vp, bootcode_elf, oca_images, case, lc, otp, debug_locked
 ):
     """An RMA part the debug lock does not govern boots an unsigned image unverified."""
-    t = _run(vp, bootcode_elf, oca_images["unsigned"], otp, f"oca_unsigned_{case}")
+    t = spawn_primary(
+        vp, bootcode_elf, oca_images["unsigned"], otp, f"oca_unsigned_{case}", TIMEOUT
+    )
     _expect_posture(t, lc, debug_locked=debug_locked)
     errors = [SEP_STATUS_ERROR_RE, "SBOOT_DBG_LOCK"]
     t.expect_status("SEP_MSG_MANIFEST_VALIDATED", type="INFO", timeout=TIMEOUT)

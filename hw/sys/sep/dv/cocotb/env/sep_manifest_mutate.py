@@ -124,6 +124,10 @@ _FIELDS = {
     K.OCAC_MAGIC: {
         **_CLASSIC_CLASS_FIELDS,
         "secure_boot_control": (K.OFF_SECURE_BOOT_CONTROL, 1),
+        "signature_cohort_enforce": (
+            K.OFF_SIGNATURE_COHORT_ENFORCE,
+            K.LEN_SIGNATURE_COHORT_ENFORCE,
+        ),
         "manifest_description": (K.OFF_MANIFEST_DESCRIPTION, K.MANIFEST_DESCRIPTION_SIZE),
         "signature_classic": (K.OFF_SIGNATURE_CLASSIC, K.SIGNATURE_CLASSIC_SIZE),
         "manifest_hash": (K.OFF_MANIFEST_HASH, HASH_FIELD_SIZE),
@@ -131,6 +135,10 @@ _FIELDS = {
     K.OCAP_MAGIC: {
         **_CLASSIC_CLASS_FIELDS,
         "secure_boot_control": (K.OFF_SECURE_BOOT_CONTROL, 1),
+        "signature_cohort_enforce": (
+            K.OFF_SIGNATURE_COHORT_ENFORCE,
+            K.LEN_SIGNATURE_COHORT_ENFORCE,
+        ),
         "manifest_description": (K.OFF_MANIFEST_DESCRIPTION, K.MANIFEST_DESCRIPTION_SIZE),
         "signature_type_pqc": (K.OFF_SIGNATURE_TYPE_PQC, 1),
         "signature_encoding_pqc": (K.OFF_SIGNATURE_ENCODING_PQC, 1),
@@ -535,17 +543,22 @@ def rom_status_name_for_result(boot_error: int) -> str:
 
     want = boot_error & 0xFF
     pending: list[str] = []
+    fallback = None
     for line in m.group(1).splitlines():
-        case = re.search(r"case\s+(OCA_FAIL_[A-Z0-9_]+)\s*:", line)
+        case = re.search(r"case\s+(OCA_FAIL_[A-Z0-9_]+)\s*:|\bdefault\s*:", line)
         if case:
-            pending.append(case.group(1))
+            pending.append(case.group(1) or "default")
             continue
         ret = re.search(r"return\s+(SEP_MSG_[A-Z0-9_]+)\s*;", line)
         if ret:
             for name in pending:
-                if oca_result(name) == want:
+                if name == "default":
+                    fallback = ret.group(1)
+                elif oca_result(name) == want:
                     return ret.group(1)
             pending = []
+    if fallback is not None:
+        return fallback
     raise AssertionError(
         f"status_for_result() maps no OCA_FAIL_* with value {want} "
         f"(from boot error {boot_error:#010x})"

@@ -48,3 +48,21 @@ def expect_secondary_chiplet(test, timeout=120):
 def expect_manifest_load_failed(test, timeout=120):
     """Production ERROR raised when no SMC/SPI manifest is available (negative path)."""
     return test.expect_status("SEP_MSG_MANIFEST_LOAD_FAILED", type="ERROR", timeout=timeout)
+
+
+def spawn_primary(vp, elf, image, otp, name, timeout):
+    """Spawn a primary-chiplet boot of ``image`` on the fuse map ``otp``."""
+    from sepvp.config import SimConfig
+
+    t = vp(
+        SimConfig(
+            name=name,
+            elf=str(elf),
+            flash_image=str(image),
+            otp=otp,
+            boot="primary",
+            boot_timeout=timeout,
+        )
+    )
+    t.spawn()
+    return t

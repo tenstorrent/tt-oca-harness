@@ -37,6 +37,7 @@ import cocotb
 import pyuvm
 from cocotb.triggers import RisingEdge
 from env import sep_manifest_mutate as mm
+from env import sep_oca_console as oc
 from env.sep_efuse_image import LC_TEST_DEV, SepEfuseImage
 from env.sep_esrc_noise import esrc_noise_task
 from env.sep_rom_console import log_scratch_cold, rom_console_task
@@ -293,8 +294,10 @@ class sep_otbn_no_op_bypass_test(sep_base_test):
                 f"ROM printed {marker}: it treated an OTBN that never ran as a bad "
                 f"signature and went on. Console: {console}"
             )
-        assert sum(line.strip() == _RSA_EXEC for line in console) == 1, (
-            f"{_RSA_EXEC} printed more than once: a second slot reached OTBN. Console: {console}"
+        rsa_execs = oc.count(console, _RSA_EXEC)
+        assert rsa_execs == 1, (
+            f"{_RSA_EXEC} printed {rsa_execs} times, expected once for the primary. "
+            f"Console: {console}"
         )
         words = [w for w in status_seq if w != _RING_INVALID]
         assert words[-len(_FAULT_SEQUENCE) :] == _FAULT_SEQUENCE, (

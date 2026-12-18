@@ -68,6 +68,9 @@ OCA_ECDSA_IMAGE = BOOTCODE_DIR / "build" / "oca_ecdsa_boot.bin"
 OCA_DER_IMAGE = BOOTCODE_DIR / "build" / "oca_der_boot.bin"
 OCA_AES128_IMAGE = BOOTCODE_DIR / "build" / "oca_aes128_boot.bin"
 OCA_SIP_KEY_IMAGE = BOOTCODE_DIR / "build" / "oca_sip_key_boot.bin"
+# ML-DSA-87 anchored on OTP slots 18 (CHIPLET_PUBK_PQC_HASH0) and 25 (SIP_PUBK_PQC_HASH1).
+OCA_MLDSA87_OTP_KEY_IMAGE = BOOTCODE_DIR / "build" / "oca_mldsa87_otp_key_boot.bin"
+OCA_MLDSA87_SIP_KEY1_IMAGE = BOOTCODE_DIR / "build" / "oca_mldsa87_sip_key1_boot.bin"
 OCA_MULTI_IMAGE = BOOTCODE_DIR / "build" / "oca_multi_image_boot.bin"
 OCA_NO_BL1_IMAGE = BOOTCODE_DIR / "build" / "oca_no_bl1_boot.bin"
 # ROM key slots 1-5, one image per slot, each signed by its own key. Slot 0 is
@@ -103,6 +106,8 @@ OCA_IMAGE_PATHS = {
     "der": OCA_DER_IMAGE,
     "aes128": OCA_AES128_IMAGE,
     "sip_key": OCA_SIP_KEY_IMAGE,
+    "mldsa87_otp_key": OCA_MLDSA87_OTP_KEY_IMAGE,
+    "mldsa87_sip_key1": OCA_MLDSA87_SIP_KEY1_IMAGE,
     "multi": OCA_MULTI_IMAGE,
     "no_bl1": OCA_NO_BL1_IMAGE,
     **{f"rom_key{n}": OCA_ROM_KEY_IMAGES[n] for n in range(1, 6)},
