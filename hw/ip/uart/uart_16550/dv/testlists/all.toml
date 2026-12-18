@@ -16,6 +16,14 @@ tags = ["smoke", "ci", "uart"]
 run_modes = ["smoke"]
 
 [[tests]]
+name = "uart_16550_baud_divisor_test"
+module = { cocotb = "uart_16550_baud_divisor_test" }
+seed = 1
+timeout_sec = 600
+tags = ["smoke", "ci", "uart"]
+run_modes = ["smoke"]
+
+[[tests]]
 name = "uart_16550_fifo_test"
 module = { cocotb = "uart_16550_fifo_test" }
 seed = 1
@@ -49,12 +57,13 @@ run_modes = ["functional"]
 
 [[groups]]
 name = "smoke"
-tests = ["uart_16550_sanity_test"]
+tests = ["uart_16550_sanity_test", "uart_16550_baud_divisor_test"]
 
 [[groups]]
 name = "all"
 tests = [
   "uart_16550_sanity_test",
+  "uart_16550_baud_divisor_test",
   "uart_16550_fifo_test",
   "uart_16550_modem_test",
   "uart_16550_interrupt_test",

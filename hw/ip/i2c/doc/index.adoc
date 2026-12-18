@@ -77,7 +77,7 @@ Every per-instance port of `i2c_wrap` is a vector with one bit, or for
 instance 0 drives. The DMA ready outputs are `controller_tx_ready_o`,
 `controller_rx_ready_o`, `target_tx_ready_o` and `target_rx_ready_o`; the SMC
 leaves them unconnected. It routes `i2c_irq_o` to peripheral interrupts 23 to
-25.
+25 and to the SMC's `i2c_interrupt_o`.
 
 `i2c_fifo_intg_err_o` is the OR of an instance's four FIFO integrity errors: a
 pointer mismatch in a hardened FIFO counter, or a parity mismatch on the entry

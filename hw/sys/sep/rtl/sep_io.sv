@@ -49,60 +49,35 @@ module sep_io (
   // AXI-Lite Demux //
   ////////////////////
 
-  sep_pkg::sep_32_32_6_12_axi_req_t  axi_req;
-  sep_pkg::sep_32_32_6_12_axi_resp_t axi_resp;
-
-  axi_dw_converter #(
-    .AxiMaxReads         (16),
-    .AxiSlvPortDataWidth (sep_pkg::SEP_32_64_6_12_DATA_WIDTH),  // 64-bit (input from crossbar)
-    .AxiMstPortDataWidth (sep_io_pkg::DataWidth),             // 32-bit (output to AXI-Lite)
-    .AxiAddrWidth        (sep_pkg::SEP_32_64_6_12_ADDR_WIDTH),
-    .AxiIdWidth          (sep_pkg::SEP_32_64_6_12_ID_WIDTH),
-    .aw_chan_t           (sep_pkg::sep_32_64_6_12_axi_aw_chan_t),
-    .mst_w_chan_t        (sep_pkg::sep_32_32_6_12_axi_w_chan_t),        // 32-bit master (output)
-    .slv_w_chan_t        (sep_pkg::sep_32_64_6_12_axi_w_chan_t),        // 64-bit slave (input)
-    .b_chan_t            (sep_pkg::sep_32_64_6_12_axi_b_chan_t),
-    .ar_chan_t           (sep_pkg::sep_32_64_6_12_axi_ar_chan_t),
-    .mst_r_chan_t        (sep_pkg::sep_32_32_6_12_axi_r_chan_t),        // 32-bit master (output)
-    .slv_r_chan_t        (sep_pkg::sep_32_64_6_12_axi_r_chan_t),        // 64-bit slave (input)
-    .axi_mst_req_t       (sep_pkg::sep_32_32_6_12_axi_req_t),           // 32-bit master (output)
-    .axi_mst_resp_t      (sep_pkg::sep_32_32_6_12_axi_resp_t),          // 32-bit master (input)
-    .axi_slv_req_t       (sep_pkg::sep_32_64_6_12_axi_req_t),           // 64-bit slave (input)
-    .axi_slv_resp_t      (sep_pkg::sep_32_64_6_12_axi_resp_t)           // 64-bit slave (output)
-  ) u_axi_dw_converter (
-    .clk_i,
-    .rst_ni,
-    .slv_req_i           (sep_io_axi_req_i),
-    .slv_resp_o          (sep_io_axi_resp_o),
-    .mst_req_o           (axi_req),
-    .mst_resp_i          (axi_resp)
-  );
-
-  axi_to_axi_lite #(
-    .AxiAddrWidth    (sep_io_pkg::AddrWidth),
-    .AxiDataWidth    (sep_io_pkg::DataWidth),
-    .AxiIdWidth      (sep_pkg::SEP_32_32_6_12_ID_WIDTH),
-    .AxiUserWidth    (sep_pkg::SEP_32_32_6_12_USER_WIDTH),
-    .AxiMaxWriteTxns (16),
-    .AxiMaxReadTxns  (16),
-    .FullBW          (1'b0),
-    .FallThrough     (1'b1),
-    .SpillAw         (1'b0),
-    .SpillW          (1'b0),
-    .SpillB          (1'b0),
-    .SpillAr         (1'b0),
-    .SpillR          (1'b0),
-    .full_req_t      (sep_pkg::sep_32_32_6_12_axi_req_t),
-    .full_resp_t     (sep_pkg::sep_32_32_6_12_axi_resp_t),
-    .lite_req_t      (sep_io_pkg::axil_req_t),
-    .lite_resp_t     (sep_io_pkg::axil_resp_t)
+  prim_axi_to_axil_dw #(
+    .AXI_DATA_WIDTH  (sep_pkg::SEP_32_64_6_12_DATA_WIDTH),
+    .AXIL_DATA_WIDTH (sep_io_pkg::DataWidth),
+    .ADDR_WIDTH      (sep_pkg::SEP_32_64_6_12_ADDR_WIDTH),
+    .ID_WIDTH        (sep_pkg::SEP_32_64_6_12_ID_WIDTH),
+    .USER_WIDTH      (sep_pkg::SEP_32_32_6_12_USER_WIDTH),
+    .MAX_READS       (16),
+    .MAX_WRITE_TXNS  (16),
+    .MAX_READ_TXNS   (16),
+    .aw_chan_t       (sep_pkg::sep_32_64_6_12_axi_aw_chan_t),
+    .ar_chan_t       (sep_pkg::sep_32_64_6_12_axi_ar_chan_t),
+    .b_chan_t        (sep_pkg::sep_32_64_6_12_axi_b_chan_t),
+    .axi_w_chan_t    (sep_pkg::sep_32_64_6_12_axi_w_chan_t),
+    .axi_r_chan_t    (sep_pkg::sep_32_64_6_12_axi_r_chan_t),
+    .narrow_w_chan_t (sep_pkg::sep_32_32_6_12_axi_w_chan_t),
+    .narrow_r_chan_t (sep_pkg::sep_32_32_6_12_axi_r_chan_t),
+    .axi_req_t       (sep_pkg::sep_32_64_6_12_axi_req_t),
+    .axi_resp_t      (sep_pkg::sep_32_64_6_12_axi_resp_t),
+    .narrow_req_t    (sep_pkg::sep_32_32_6_12_axi_req_t),
+    .narrow_resp_t   (sep_pkg::sep_32_32_6_12_axi_resp_t),
+    .axil_req_t      (sep_io_pkg::axil_req_t),
+    .axil_resp_t     (sep_io_pkg::axil_resp_t)
   ) u_axi_to_axi_lite (
     .clk_i,
     .rst_ni,
-    .slv_req_i       (axi_req),
-    .slv_resp_o      (axi_resp),
-    .mst_req_o       (axil_req),
-    .mst_resp_i      (axil_resp)
+    .slv_req_i  (sep_io_axi_req_i),
+    .slv_resp_o (sep_io_axi_resp_o),
+    .mst_req_o  (axil_req),
+    .mst_resp_i (axil_resp)
   );
 
   localparam logic [31:0] SpiWindowBase[1] = '{

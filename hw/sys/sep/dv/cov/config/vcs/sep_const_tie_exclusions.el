@@ -2204,7 +2204,7 @@ Toggle sep_reset_ctrl_resp.b.id [5] "logic sep_reset_ctrl_resp.b.id[5:0]"
 // ---- SEP-ESRC-HEALTH-STATUS-RSVD (toggle) ----
 CHECKSUM: "5682980 2539581268"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_trng.u_entropy_source_s3c_scan.u_entropy_source_reg
-ANNOTATION: "SEP-ESRC-HEALTH-STATUS-RSVD: bits [2:1] and [7:6] of HEALTH_TEST_STATUS.HEALTH_STATUS and GENERATOR_0..11_HEALTH_STATUS.STATUS hold 0. Source: hw/ip/entropy_source/rtl/entropy_health_test.sv:119-127 assigns status_o = {1'b0,1'b0,markov_lo,markov_hi,apt,1'b0,1'b0,repcnt}. The aggregate instance u_health_test (entropy_source.sv:396-422) drives health_status, wired to hwif_in HEALTH_TEST_STATUS.HEALTH_STATUS.next at entropy_source.sv:955; each generator lane's entropy_generator u_health_test (entropy_generator.sv:121-142) drives test_status_o, passed by entropy_generator_complex.sv:162-173,247 and entropy_source.sv:344 to GENERATOR_k_HEALTH_STATUS.STATUS.next at entropy_source.sv:965-976. In the generated field logic (hw/ip/entropy_source/regs/gen/sv/entropy_source_reg.sv:2209-2229 and :2513-2534 for lane 0, same form per lane) storage resets to 8'h0, a software write only clears (storage & ~(wr_data & biten)), and the hw path ORs hwif_in.next, so field_combo.next and field_storage.value of those bits stay 0. RDL hw/ip/entropy_source/regs/entropy_source.rdl:423-436 reserves bits 1-2 and 6-7. NOT waived: bits 0 and [5:3] of every field (repcnt, APT, Markov hi and lo), which tests raise and clear, and the load_next nets."
+ANNOTATION: "SEP-ESRC-HEALTH-STATUS-RSVD: bits [2:1] and [7:6] of HEALTH_TEST_STATUS.HEALTH_STATUS and GENERATOR_0..11_HEALTH_STATUS.STATUS hold 0. Source: hw/ip/entropy_source/rtl/entropy_health_test.sv:121-129 assigns status_o = {1'b0,1'b0,markov_lo,markov_hi,apt,1'b0,1'b0,repcnt}. The aggregate instance u_health_test (entropy_source.sv:397-424) drives health_status, wired to hwif_in HEALTH_TEST_STATUS.HEALTH_STATUS.next at entropy_source.sv:957; each generator lane's entropy_generator u_health_test (entropy_generator.sv:123-145) drives test_status_o, passed by entropy_generator_complex.sv:165-176,251 and entropy_source.sv:345 to GENERATOR_k_HEALTH_STATUS.STATUS.next at entropy_source.sv:967-978. In the generated field logic (hw/ip/entropy_source/regs/gen/sv/entropy_source_reg.sv:2209-2229 and :2513-2534 for lane 0, same form per lane) storage resets to 8'h0, a software write only clears (storage & ~(wr_data & biten)), and the hw path ORs hwif_in.next, so field_combo.next and field_storage.value of those bits stay 0. RDL hw/ip/entropy_source/regs/entropy_source.rdl:423-436 reserves bits 1-2 and 6-7. NOT waived: bits 0 and [5:3] of every field (repcnt, APT, Markov hi and lo), which tests raise and clear, and the load_next nets."
 Toggle hwif_in.HEALTH_TEST_STATUS.HEALTH_STATUS.next [2:1] "logic hwif_in.HEALTH_TEST_STATUS.HEALTH_STATUS.next[7:0]"
 Toggle hwif_in.HEALTH_TEST_STATUS.HEALTH_STATUS.next [7:6] "logic hwif_in.HEALTH_TEST_STATUS.HEALTH_STATUS.next[7:0]"
 Toggle field_combo.HEALTH_TEST_STATUS.HEALTH_STATUS.next [2:1] "logic field_combo.HEALTH_TEST_STATUS.HEALTH_STATUS.next[7:0]"
@@ -2339,7 +2339,7 @@ Branch 173 "3703417618" "(~arst_n)" (2) "(~arst_n) 0,0"
 // ---- SEP-ESRC-DBGMON-PAD-ZERO (toggle) ----
 CHECKSUM: "2772326459 59897119"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_trng.u_entropy_source_s3c_scan.u_debug_monitor
-ANNOTATION: "SEP-ESRC-DBGMON-PAD-ZERO: hw/ip/entropy_source/rtl/entropy_source.sv:369-370 connects signal_i as {32'h0, entropy_stream_uncompressed (NRings x 8 = 96 bits, :97), 32'h0, whitened_data (32, :129), entropy_stream (32, :96), 4'h0, sample_clk_monitor (NRings = 12, :101), 4'h0, noise_bit_monitor (12, :100)}, so signal_i[15:12], [31:28], [127:96] and [255:224] are literal 0. hw/ip/entropy_source/rtl/entropy_debug_monitor.sv:48 assigns select_signal = select_signal_binary_decode & signal_i, so the same bits of select_signal are 0. NOT waived: the other signal_i and select_signal bits, the decode, and select_signal_i, which a SELECT_SIGNAL write moves."
+ANNOTATION: "SEP-ESRC-DBGMON-PAD-ZERO: hw/ip/entropy_source/rtl/entropy_source.sv:370-371 connects signal_i as {32'h0, entropy_stream_uncompressed (NRings x 8 = 96 bits, :97), 32'h0, whitened_data (32, :129), entropy_stream (32, :96), 4'h0, sample_clk_monitor (NRings = 12, :101), 4'h0, noise_bit_monitor (12, :100)}, so signal_i[15:12], [31:28], [127:96] and [255:224] are literal 0. hw/ip/entropy_source/rtl/entropy_debug_monitor.sv:48 assigns select_signal = select_signal_binary_decode & signal_i, so the same bits of select_signal are 0. NOT waived: the other signal_i and select_signal bits, the decode, and select_signal_i, which a SELECT_SIGNAL write moves."
 Toggle signal_i [15:12] "logic signal_i[255:0]"
 Toggle signal_i [31:28] "logic signal_i[255:0]"
 Toggle signal_i [127:96] "logic signal_i[255:0]"
@@ -2352,9 +2352,9 @@ Toggle select_signal [255:224] "logic select_signal[255:0]"
 // SEP ESRC top (entropy_source): input-independent constants.
 
 // ---- SEP-ESRC-HEALTH-STATUS-RSVD (toggle, entropy_source) ----
-CHECKSUM: "3238778741 1965542205"
+CHECKSUM: "1067995842 1965542205"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_trng.u_entropy_source_s3c_scan
-ANNOTATION: "SEP-ESRC-HEALTH-STATUS-RSVD: hw/ip/entropy_source/rtl/entropy_health_test.sv:119-128 drives status_o[7:6] and [2:1] with 1'b0. health_status is the status_o of the 32-bit health test (entropy_source.sv:422), and generator_N_test_status is the status_o of lane N's health test (entropy_generator.sv:142, entropy_generator_complex.sv:247,162-173, entropy_source.sv:344-355); entropy_source.sv:955,965-976 copy them to the HEALTH_STATUS next nets. NOT waived: bits 0 and [5:3] of every net."
+ANNOTATION: "SEP-ESRC-HEALTH-STATUS-RSVD: hw/ip/entropy_source/rtl/entropy_health_test.sv:121-130 drives status_o[7:6] and [2:1] with 1'b0. health_status is the status_o of the 32-bit health test (entropy_source.sv:424), and generator_N_test_status is the status_o of lane N's health test (entropy_generator.sv:145, entropy_generator_complex.sv:251,165-176, entropy_source.sv:345-356); entropy_source.sv:957,967-978 copy them to the HEALTH_STATUS next nets. NOT waived: bits 0 and [5:3] of every net."
 Toggle reg_in.HEALTH_TEST_STATUS.HEALTH_STATUS.next [7:6] "logic reg_in.HEALTH_TEST_STATUS.HEALTH_STATUS.next[7:0]"
 Toggle reg_in.HEALTH_TEST_STATUS.HEALTH_STATUS.next [2:1] "logic reg_in.HEALTH_TEST_STATUS.HEALTH_STATUS.next[7:0]"
 Toggle health_status [7:6] "logic health_status[7:0]"
@@ -2409,31 +2409,31 @@ Toggle generator_11_test_status [7:6] "logic generator_11_test_status[7:0]"
 Toggle generator_11_test_status [2:1] "logic generator_11_test_status[7:0]"
 
 // ---- SEP-ESRC-AXIL-RESP-LSB (toggle) ----
-CHECKSUM: "3238778741 1965542205"
+CHECKSUM: "1067995842 1965542205"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_trng.u_entropy_source_s3c_scan
-ANNOTATION: "SEP-ESRC-AXIL-RESP-LSB: hw/ip/entropy_source/regs/gen/sv/entropy_source_reg.sv:209-215 sets s_axil_bresp and s_axil_rresp to the literal 2'b10 or 2'b00, so bit 0 is 0. entropy_source.sv:764,772 connect them to s_axil_bresp_o and s_axil_rresp_o. NOT waived: bit 1 of both ports."
+ANNOTATION: "SEP-ESRC-AXIL-RESP-LSB: hw/ip/entropy_source/regs/gen/sv/entropy_source_reg.sv:209-215 sets s_axil_bresp and s_axil_rresp to the literal 2'b10 or 2'b00, so bit 0 is 0. entropy_source.sv:766,774 connect them to s_axil_bresp_o and s_axil_rresp_o. NOT waived: bit 1 of both ports."
 Toggle s_axil_bresp_o [0] "logic s_axil_bresp_o[1:0]"
 Toggle s_axil_rresp_o [0] "logic s_axil_rresp_o[1:0]"
 
 // ---- SEP-ESRC-WATERMARK-NUM-ENC (toggle) ----
-CHECKSUM: "3238778741 1965542205"
+CHECKSUM: "1067995842 1965542205"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_trng.u_entropy_source_s3c_scan
-ANNOTATION: "SEP-ESRC-WATERMARK-NUM-ENC: entropy_source.sv:1097-1103 forwards the register value to ht_watermark_num_d only when it matches one of the watermark_test_e values 4'h0 to 4'h4 (:156-162), and the default arm gives REPCNT_HI (4'h0); :1108 registers it with reset REPCNT_HI (4'h0), and :1111 copies ht_watermark_num_d to HT_WATERMARK_NUM.WATERMARK_NUM.next. Bit 3 is 0 on all three nets. NOT waived: bits [2:0], ht_watermark_num_reg_if and the register value."
+ANNOTATION: "SEP-ESRC-WATERMARK-NUM-ENC: entropy_source.sv:1100-1106 forwards the register value to ht_watermark_num_d only when it matches one of the watermark_test_e values 4'h0 to 4'h4 (:156-162), and the default arm gives REPCNT_HI (4'h0); :1111 registers it with reset REPCNT_HI (4'h0), and :1114 copies ht_watermark_num_d to HT_WATERMARK_NUM.WATERMARK_NUM.next. Bit 3 is 0 on all three nets. NOT waived: bits [2:0], ht_watermark_num_reg_if and the register value."
 Toggle ht_watermark_num_d [3] "logic ht_watermark_num_d[3:0]"
 Toggle ht_watermark_num_q [3] "logic ht_watermark_num_q[3:0]"
 Toggle reg_in.HT_WATERMARK_NUM.WATERMARK_NUM.next [3] "logic reg_in.HT_WATERMARK_NUM.WATERMARK_NUM.next[3:0]"
 
 // ---- SEP-ESRC-MONITOR-EXT-PAD (toggle) ----
-CHECKSUM: "3238778741 1965542205"
+CHECKSUM: "1067995842 1965542205"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_trng.u_entropy_source_s3c_scan
-ANNOTATION: "SEP-ESRC-MONITOR-EXT-PAD: entropy_source.sv:546-547 extend the NRings-bit noise_bit_monitor and sample_clk_monitor (NRings = 12, entropy_source_pkg.sv:22) to 16 bits with literal zeros, so bits [15:12] are 0. NOT waived: bits [11:0]."
+ANNOTATION: "SEP-ESRC-MONITOR-EXT-PAD: entropy_source.sv:548-549 extend the NRings-bit noise_bit_monitor and sample_clk_monitor (NRings = 12, entropy_source_pkg.sv:22) to 16 bits with literal zeros, so bits [15:12] are 0. NOT waived: bits [11:0]."
 Toggle noise_bit_monitor_ext [15:12] "logic noise_bit_monitor_ext[15:0]"
 Toggle sample_clk_monitor_ext [15:12] "logic sample_clk_monitor_ext[15:0]"
 
 // ---- SEP-ESRC-REC-APT-LUT (toggle) ----
-CHECKSUM: "3238778741 1965542205"
+CHECKSUM: "1067995842 1965542205"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_trng.u_entropy_source_s3c_scan
-ANNOTATION: "SEP-ESRC-REC-APT-LUT: hw/ip/entropy_source/rtl/entropy_source_rec_thresh_lut.sv:21-1050 sets apt_limit from literals whose largest value is 16'd1024 (entry 8'h00) and default 16'd0, so bits [15:11] are 0. entropy_source.sv:869-876 connect it to rec_apt_limit and RECOMMENDED_THRESHOLDS.APT_LIMIT.next. NOT waived: bits [10:0] and the RCT limit."
+ANNOTATION: "SEP-ESRC-REC-APT-LUT: hw/ip/entropy_source/rtl/entropy_source_rec_thresh_lut.sv:21-1050 sets apt_limit from literals whose largest value is 16'd1024 (entry 8'h00) and default 16'd0, so bits [15:11] are 0. entropy_source.sv:871-878 connect it to rec_apt_limit and RECOMMENDED_THRESHOLDS.APT_LIMIT.next. NOT waived: bits [10:0] and the RCT limit."
 Toggle rec_apt_limit [15:11] "logic rec_apt_limit[15:0]"
 Toggle reg_in.RECOMMENDED_THRESHOLDS.APT_LIMIT.next [15:11] "logic reg_in.RECOMMENDED_THRESHOLDS.APT_LIMIT.next[15:0]"
 

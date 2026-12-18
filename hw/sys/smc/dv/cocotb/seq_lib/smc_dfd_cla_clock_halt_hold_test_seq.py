@@ -29,16 +29,24 @@ The action that raises the request is found by walking `Action0` upward from
 0, and the first code that raises it has to be 1, the clock-halt code of
 `dfd.adoc` Action Codes (`CHK-CLA-ACTION-CODE`).
 
-The bench ties `tdr_dbg_ctrl_clock_stop_en_i` low, so the request is observed
-on the wrapper's `halt_clock_global_or_o` with `DEBUG_CTRL.xtrig_clk_halt_mask`
-bit 0 set; the clocks-stopped output is outside this leaf. The mask is cleared
-at the end.
+The request is observed on the wrapper's `halt_clock_global_or_o` with
+`DEBUG_CTRL.xtrig_clk_halt_mask` bit 0 set and `tdr_dbg_ctrl_clock_stop_en_i`
+low. With the request held and the mask set, the leaf then drives the enable
+from `tb_tdr_dbg_ctrl_clock_stop_en` midway between two `clk_smc_i` rising
+edges. The same paragraph of `dfd.adoc` synchronizes the enable into
+`clk_smc_i` and registers the clocks-stopped output there, so a change of the
+enable reaches the output on the fourth `clk_smc_i` rising edge after it. The
+leaf requires the output to read the old value until that edge and the new one
+from it, for a rise, a fall and a second rise, with the request held
+throughout. After the first rise PLIC source 321 (raw bit 320, `interrupts.adoc`)
+has to read pending (`CHK-CLA-CLOCK-STOP-EN-SYNC`). The enable and the mask are
+cleared at the end.
 """
 
 from __future__ import annotations
 
 import cocotb
-from cocotb.triggers import ClockCycles, RisingEdge
+from cocotb.triggers import ClockCycles, FallingEdge, ReadOnly, RisingEdge
 from env.smc_reset_item import SmcResetItem, SmcResetOp
 
 from .smc_cla_regmap import cla_field
@@ -53,6 +61,11 @@ from .smc_reset_seq_base import SmcResetSeqBase
 CHK_HOLD = "CHK-CLA-CLOCK-HALT-HOLD"
 CHK_MASK = "CHK-CLA-CLOCK-HALT-MASK-GATE"
 CHK_RESET = "CHK-CLA-CLOCK-HALT-PRIMARY-RESET"
+CHK_EN_SYNC = "CHK-CLA-CLOCK-STOP-EN-SYNC"
+# dfd.adoc: the enable reaches the clocks-stopped output on this clk_smc_i
+# rising edge after it changes.
+_EN_SYNC_EDGE = 4
+_PENDING_POLLS = 4
 # dfx_ctrl_status.rdl DEBUG_CTRL.xtrig_clk_halt_mask: bit 0 passes the halt request.
 _HALT_MASK_LOWEST = 0x1
 # clk_ref_i edges. The assert bound exceeds the cool reset's 32-sample
@@ -165,6 +178,31 @@ class smc_dfd_cla_clock_halt_hold_test_seq(SmcResetSeqBase, SmcDfdClaActionSeq):
         await self._fields_readback(self._eap(), {"Action0": action, "LogicalOp": op}, label)
         self.pair_readbacks += 1
 
+    async def _enable_step(self, value: int) -> list[int]:
+        """Drive the enable on a clk_smc_i falling edge; sample the output per edge."""
+        await FallingEdge(cocotb.top.clk_smc_i)
+        cocotb.top.tb_tdr_dbg_ctrl_clock_stop_en.value = value
+        await ReadOnly()
+        trace = [self._pin("tb_cla_clock_stop")]
+        for _ in range(_EN_SYNC_EDGE + 2):
+            await RisingEdge(cocotb.top.clk_smc_i)
+            await ReadOnly()
+            trace.append(self._pin("tb_cla_clock_stop"))
+            assert self._pin("tb_cla_halt_clock_global") == 1, (
+                f"{CHK_EN_SYNC} FAIL: halt_clock_global_or_o fell with the enable at {value}; "
+                f"dfd.adoc: the enable gates the output without clearing the request"
+            )
+        want = [1 - value] * _EN_SYNC_EDGE + [value] * 3
+        line = f"OBS-CLA-CLOCK-STOP-EN enable={value} clock_stop_o per edge={trace}"
+        cocotb.log.info(line)
+        self.samples.append(line)
+        assert trace == want, (
+            f"{CHK_EN_SYNC} FAIL: tb_cla_clock_stop read {trace} from the enable change to "
+            f"clk_smc_i rising edge {_EN_SYNC_EDGE + 2} after the enable went to {value}, want "
+            f"{want}; dfd.adoc synchronizes the enable into clk_smc_i and registers the output"
+        )
+        return trace
+
     async def _cool_reset(self) -> None:
         await self._send(SmcResetOp.COOL_RST_LO, item_name="cool_rst_lo")
         await self._await_level("rst_primary_smc_clk_no", 0, _COOL_ASSERT_BOUND_REF, "ASSERT")
@@ -233,6 +271,35 @@ class smc_dfd_cla_clock_halt_hold_test_seq(SmcResetSeqBase, SmcDfdClaActionSeq):
             "with it set again; DEBUG_CTRL read back as written both times",
             CHK_MASK,
         )
+
+        # The enable, driven between clk_smc_i edges, reaches the output only
+        # through the synchronizer and the output register.
+        assert self._pin("tb_cla_clock_stop") == 0, "clocks-stopped output 1 with the enable low"
+        await self._enable_step(1)
+        pending = 0
+        for _ in range(_PENDING_POLLS):
+            pending = self._pin("tb_plic_pending_321")
+            if pending == 1:
+                break
+            await RisingEdge(cocotb.top.clk_smc_i)
+            await ReadOnly()
+        assert pending == 1, (
+            f"{CHK_EN_SYNC} FAIL: tb_plic_pending_321 still {pending} {_PENDING_POLLS} clk_smc_i "
+            f"edges after the clocks-stopped output rose"
+        )
+        await self._enable_step(0)
+        await self._enable_step(1)
+        cocotb.log.info(
+            "%s PASS: with the request held and xtrig_clk_halt_mask bit 0 set, the "
+            "clocks-stopped output followed each enable change driven between clk_smc_i edges "
+            "on clk_smc_i rising edge %d after it, for a rise, a fall and a second rise, and "
+            "PLIC source 321 read pending after the first rise (%s)",
+            CHK_EN_SYNC,
+            _EN_SYNC_EDGE,
+            "; ".join(self.samples[-3:]),
+        )
+        await FallingEdge(cocotb.top.clk_smc_i)
+        cocotb.top.tb_tdr_dbg_ctrl_clock_stop_en.value = 0
 
         # The SMC primary reset, then the mask, the pair and the control word of
         # the last hold sample, each read back.

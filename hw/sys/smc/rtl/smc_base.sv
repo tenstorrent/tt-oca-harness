@@ -387,12 +387,12 @@ module smc_base #(
   );
 
   // The CLA holds its clock-stop request until primary reset, so the PLIC gets a one-cycle
-  // pulse on each rise rather than a level software cannot clear. The request comes from a
-  // DTP debug-control TDR bit on JTAG_TCK, so it is synchronized into clk_smc_i first.
+  // pulse on each rise rather than a level software cannot clear. The input is a clk_smc_i flop
+  // in u_smc_dfd_wrap, so it needs no synchronizer here.
   prim_edge_detector #(
     .Width     (1),
     .ResetValue(1'b0),
-    .EnSync    (1'b1)
+    .EnSync    (1'b0)
   ) u_cla_clocks_stopped_edge (
     .clk_i            (clk_smc_i),
     .rst_ni           (rst_primary_smc_clk_ni),

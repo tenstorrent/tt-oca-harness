@@ -35,6 +35,12 @@ a window, ``AVS_NORMAL_STATUS`` must still answer, and clearing the bit must
 bring the edges back; ``AVS_CFG_0.RESYNC_INTERVAL`` is held at its maximum
 over that window so the periodic resync does not restart the clock.
 
+While the pad clock is still, the target has no clock edge to launch sdata
+from, so it signals an interrupt asynchronously: with sdata released high,
+``AVS_SLAVE_ISSUED_INTERRUPT`` cleared and seen to stay clear, sdata falls at
+an instant tied to no bench clock, and the interrupt must set again with the
+pad clock still showing no edge.
+
 ``memmap.adoc`` states that ``AVS_READBACK`` "pops the readback FIFO on any
 read, whatever the access width", so the first of the three responses is
 popped with a one-byte read and the occupancy must still fall by one.
@@ -93,8 +99,10 @@ bit-by-bit responder of ``smc_avsbus_slave_reply_test``, with
 
 from __future__ import annotations
 
+from collections.abc import Awaitable
+
 import cocotb
-from cocotb.triggers import ClockCycles, Edge
+from cocotb.triggers import ClockCycles, Edge, Timer
 from cocotb.utils import get_sim_time
 
 from .smc_addr_map import smc_addr
@@ -188,6 +196,9 @@ SETTLE_POLL_LIMIT = 60
 # in it.
 IDLE_CLOCK_WINDOW = 2048
 IDLE_CLOCK_MIN_EDGES = 8
+# Delay before the gated-idle sdata fall: a prime number of picoseconds, so the
+# edge lands at no fixed phase of any bench clock.
+SDATA_ASYNC_DELAY_PS = 7919
 RESYNC_INTERVAL_BP = avs_field("AVSBUS_CONTROLLER__AVS_CFG_0__RESYNC_INTERVAL_bp")
 RESYNC_INTERVAL_MAX = RESYNC_INTERVAL_BM >> RESYNC_INTERVAL_BP
 AVS_IDLE_CODE = AVS_STATE["AVS_IDLE"]
@@ -353,8 +364,11 @@ class smc_avsbus_frame_transaction_test_seq(SmcCsrSeq):
             f"{bound} clk_smc_i cycles; last code {previous}"
         )
 
-    async def _count_pad_clock_edges(self) -> int:
-        """Edges of the AVS clock at the pad over IDLE_CLOCK_WINDOW clk_smc_i cycles."""
+    async def _count_pad_clock_edges(self, window: Awaitable | None = None) -> int:
+        """Edges of the AVS clock at the pad while ``window`` runs.
+
+        The default window is IDLE_CLOCK_WINDOW clk_smc_i cycles.
+        """
         dut = cocotb.top
         edges = 0
 
@@ -365,7 +379,7 @@ class smc_avsbus_frame_transaction_test_seq(SmcCsrSeq):
                 edges += 1
 
         task = cocotb.start_soon(count())
-        await ClockCycles(dut.clk_smc_i, IDLE_CLOCK_WINDOW)
+        await (ClockCycles(dut.clk_smc_i, IDLE_CLOCK_WINDOW) if window is None else window)
         task.kill()
         return edges
 
@@ -385,6 +399,7 @@ class smc_avsbus_frame_transaction_test_seq(SmcCsrSeq):
             f"showed {gated} edges over {IDLE_CLOCK_WINDOW} clk_smc_i cycles; the idle gate must "
             f"hold it still"
         )
+        await self._gated_slave_interrupt_leg()
         ungated = cfg1 & ~STOP_AVS_CLOCK_ON_IDLE_BM
         await self.csr_write("AVS_CFG_1_IDLE_UNGATED", AVS_CFG_1, ungated)
         await self.csr_read("AVS_CFG_1_IDLE_UNGATED_RB", AVS_CFG_1, expected=ungated)
@@ -406,6 +421,54 @@ class smc_avsbus_frame_transaction_test_seq(SmcCsrSeq):
             status,
             running,
             RESYNC_INTERVAL_MAX,
+        )
+
+    async def _wait_slave_issued(self, label: str, want: bool) -> int:
+        intr = 0
+        for _ in range(SETTLE_POLL_LIMIT):
+            intr = await self.csr_read(label, AVS_INTERRUPT)
+            if bool(intr & SLAVE_ISSUED_BM) == want:
+                return intr
+            await ClockCycles(cocotb.top.clk_smc_i, SETTLE_POLL_CYCLES)
+        raise AssertionError(
+            f"{label}: AVS_SLAVE_ISSUED_INTERRUPT did not read {int(want)} within "
+            f"{SETTLE_POLL_LIMIT * SETTLE_POLL_CYCLES} clk_smc_i cycles (0x{intr:08x})"
+        )
+
+    async def _gated_slave_interrupt_leg(self) -> None:
+        """Signal a slave interrupt while the idle gate holds the pad clock still."""
+        dut = cocotb.top
+        set_avs_sdata(1)
+        await ClockCycles(dut.clk_smc_i, SETTLE_POLL_CYCLES)
+        await self.csr_write("GATED_INT_CLEAR", AVS_INTERRUPT_CLEAR, CLEAR_SLAVE_ISSUED)
+        await self._wait_slave_issued("GATED_INT_CLEARED", want=False)
+        await ClockCycles(dut.clk_smc_i, IDLE_CLOCK_WINDOW)
+        held = await self.csr_read("GATED_INT_HELD", AVS_INTERRUPT)
+        assert not held & SLAVE_ISSUED_BM, (
+            f"with sdata high on a gated idle bus AVS_SLAVE_ISSUED_INTERRUPT set again "
+            f"(0x{held:08x}); nothing should raise it"
+        )
+
+        raised = 0
+
+        async def fall_and_raise() -> None:
+            nonlocal raised
+            await Timer(SDATA_ASYNC_DELAY_PS, unit="ps")
+            set_avs_sdata(0)
+            raised = await self._wait_slave_issued("GATED_INT_RAISED", want=True)
+
+        edges = await self._count_pad_clock_edges(fall_and_raise())
+        assert edges == 0, (
+            f"the AVS clock at the pad showed {edges} edges while the gated idle bus took the "
+            f"slave interrupt; the leg needs the clock held still"
+        )
+        cocotb.log.info(
+            "CHK-AVS-IDLE-GATED-SLAVE-INTERRUPT: with the pad clock gated in AVS_IDLE, sdata "
+            "high left AVS_SLAVE_ISSUED_INTERRUPT clear over %d clk_smc_i cycles (0x%08x), and "
+            "an sdata fall at no fixed clock phase set it (0x%08x) with no pad clock edge",
+            IDLE_CLOCK_WINDOW,
+            held,
+            raised,
         )
 
     def _check_fsm_path(self) -> None:

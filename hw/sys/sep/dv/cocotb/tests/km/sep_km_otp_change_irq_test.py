@@ -44,9 +44,10 @@ if OTP_CHANGE != OTP_CHANGE_EN:
     )
 
 KM_UNREC_BIT = agg_from_pic("KM unrecoverable error")
-# A handler that returns to the main loop answers CMD_STAT in far fewer clocks than this.
+# Clocks for IRQ_STATUS.otp_change to read 0 after the handler.
 RETIRE_CLKS = 5000
-# recv_frame waits ``timeout`` polls of 20 clocks.
+# CMD_STAT bound, per frame word: recv_frame waits up to this many polls of the
+# outbound FIFO for each word, each poll a 20-clock gap plus one bus read.
 _STAT_POLLS = RETIRE_CLKS // 20
 
 TEST = "sep_km_otp_change_irq_test"

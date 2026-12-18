@@ -122,8 +122,9 @@ SUBWORD_ALL = ((2, 2, 0xFFFF), (0, 1, 0xFF), (1, 1, 0xFF), (3, 1, 0xFF))
 # "SRAM scrambling ... survives warm reset").
 SUBWORD_SCR_CTRL = ((1, 1, 0xFC), (3, 1, 0xFC), (2, 2, 0xFFFC))
 SUBWORD_RECOV = ((1, 1, 0xFE), (3, 1, 0xFE), (2, 2, 0xFFFE))
-# IRQ_SET stores: data with bits 5:4 at 0 on every lane, so the store sets
-# neither AXI_SLVERR nor AXI_DECERR and the response report stays readable.
+# IRQ_SET stores: data whose every byte has bits 5:4 at 0, so the strobed
+# lanes set neither AXI_SLVERR nor AXI_DECERR. A whole-word write takes the
+# other lanes from the observed W data, which the grade reads.
 SUBWORD_IRQ_SET = ((2, 2, 0xFFCF), (0, 1, 0xCF), (1, 1, 0xCF), (3, 1, 0xCF))
 # RECOVERABLE_ERR stores over a set field: all-ones data, so lanes merged and
 # whole word written both keep RECOVERABLE_ERR at 1 (sw = rw; RSVD sw = r).
@@ -243,6 +244,7 @@ MBOX_KM_WSEP_FIELDS = field_mask(KM_MBX, "WRITE_SEPARATOR_REG")
 MBOX_KM_IRQ_EN_FIELDS = field_mask(KM_MBX, "IRQ_ENABLE_REG")
 MBOX_KM_IRQ_IN_UFL = bm(KM_MBX, "IRQ_STATUS_REG", "INBOUND_UNDERFLOW")
 MBOX_KM_CTRL_FIELDS = field_mask(KM_MBX, "CTRL_REG")
+MBOX_KM_CTRL_FLUSH = bm(KM_MBX, "CTRL_REG", "FLUSH")
 # The outbound word the KM writes with WRITE_SEPARATOR.SET at 1.
 MBOX_SEP_WORD = 0x4D53_0001
 KM_MBX_SEP = CHeaderRegBlock(

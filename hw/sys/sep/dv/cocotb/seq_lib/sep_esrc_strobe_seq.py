@@ -25,12 +25,21 @@ them. CTRL-ESRC-JUNK-LANES samples the W beat on ``s_axi`` and requires the ones
 on every unstrobed lane of every byte store. CTRL-ESRC-STORE-SHAPE samples the
 AW beat of every byte store on ``s_axi`` and requires the store address and
 AWSIZE 0 (1 for a halfword); it logs the count of each AWSIZE it saw.
+CTRL-ESRC-STORE-WSTRB samples the same W beat and requires WSTRB to strobe
+exactly the addressed byte lanes, so every store, a keep-only store included,
+is shown on the bus with the lanes it claims. A byte store whose lane holds no
+graded bit (the lane-1 stores to FIFO_CTRL, BIW_OBS_CTRL and NOISE_OBS_CTRL) is
+graded only on the fields it must keep. Each one is followed by a sentinel byte
+store to lane 0 of the same register that flips its lowest graded bit, which
+must read back flipped with the other graded bits kept
+(CTRL-ESRC-KEEP-SENTINEL): a byte store into that register is shown to land.
 FIPS_LOCK.LOCK stays 0 until the last step of the leg: the lock makes every
 compared field ignore writes (``entropy_source.rdl`` ``swwel``), so a lock read as 1 before the leg is a bench-state failure. A byte
 store of 0x01 to lane 0 of FIPS_LOCK, with ones on the other lanes, is the last
 access of the leg and must read LOCK back as 1 (CTRL-ESRC-FIPS-LOCK-SET; LOCK
-``woset``, "Write one to set the configuration lock"). It shows that the lane-1
-store of CHK-ESRC-FIPS-LOCK-HOLD grades a bit that takes a strobed write of one.
+``woset``, "Write one to set the configuration lock"). It is the sentinel of the
+lane-1 store of CHK-ESRC-FIPS-LOCK-HOLD: a byte store into FIPS_LOCK lands, and
+LOCK takes a strobed write of one.
 Only hardware reset clears the lock, so nothing after it writes the block.
 
 INTR_TEST is single-pulse write-only: a 1 pulses the interrupt source, which
@@ -57,10 +66,11 @@ Failure and AlertHang). CTRL.MODULE_ENABLE is then cleared, which leaves
 AlertHang and keeps the sticky ALERT, so hardware does not set it again. A byte
 store of 0xFF to lane 0, with ones on lane 1, must leave ALERT and ERR as they
 read before it (CHK-ESRC-W1C-LANE; CTRL-ESRC-SM-ALERT-SET requires ALERT set
-before the store). A full-word write of one to ALERT and ERR must then read
-ALERT 0 (CTRL-ESRC-SM-ALERT-W1C; "Write one or reset the block to clear"), and
-the lane-0 store is graded only after that control: a bit that ignored every
-write would keep its value under any store. Clearing CTRL.MODULE_ENABLE "holds
+before the store). A lane-1 byte store of one to ALERT and ERR, with ones on the
+other lanes, must then read ALERT 0 (CTRL-ESRC-SM-ALERT-W1C; "Write one or
+reset the block to clear"). It is the sentinel of the lane-0 store: a byte
+store into MAIN_SM_STATUS lands, and the lane-0 store is graded only after that
+control: a bit that ignored every write would keep its value under any store. Clearing CTRL.MODULE_ENABLE "holds
 the main state machine idle" (``entropy_source.rdl`` CTRL), so no new entry into
 the alert path sets ALERT between the clear and its read. Every register the trip
 programs then returns to its reset value. CTRL.MODULE_ENABLE stays 0 at the end
@@ -87,9 +97,11 @@ that never reaches the block would also leave RPTR in place. No specification
 line states whether that response is OKAY or SLVERR, so it is logged only, as is
 the response of a read of INTR_TEST.
 
-DEBUG_CTRL takes every SELECT_SIGNAL value 0..255, each with SELECT_FREQ_DIV
-set to the value modulo 8, and each write reads back as written (read-write
-fields in ``entropy_source.rdl``). The selected and divided monitor signal has
+DEBUG_CTRL takes every SELECT_SIGNAL value from 255 down to 0, each with
+SELECT_FREQ_DIV set to the value modulo 8, and each write reads back as written
+(read-write fields in ``entropy_source.rdl``). The walk goes down from the
+all-ones value, so every write changes a graded bit, each SELECT_SIGNAL bit is
+cleared at least once, and the value 0 is written over a nonzero value. The selected and divided monitor signal has
 no observer: ``hw/sys/sep/rtl/sep_trng.sv`` leaves ``signal_monitor_o`` open,
 so only the register readback is graded.
 
@@ -291,6 +303,12 @@ _WALK_BITS: tuple[tuple[str, str, tuple[int, ...]], ...] = (
 )
 
 
+def _keep_only(s: EsrcStore) -> bool:
+    """The store's lanes hold no graded bit, so only the kept fields are graded."""
+    lanes = ((1 << (8 * s.nbytes)) - 1) << (8 * s.lane)
+    return not graded_mask(esrc_addr(s.reg)) & lanes
+
+
 def differ(value: int, prior: int, graded: int) -> int:
     """``value`` with its lowest graded bit flipped when its graded bits equal
     ``prior``'s, so a lost write changes the read-back."""
@@ -349,6 +367,10 @@ class SepEsrcStrobe:
         self.junk_seen = 0
         self.shape_seen = 0
         self.shape_bad = ""
+        self.strb_seen = 0
+        self.strb_bad = ""
+        self.sentinels = 0
+        self.sentinel_bad: list[str] = []
         self.aw_sizes: dict[int, int] = {}
         self.rw_overlaps = 0
 
@@ -391,13 +413,22 @@ class SepEsrcStrobe:
         if not seq.resp_ok:
             raise AssertionError(f"ESRC write @0x{addr:08x} resp={seq.resp_code} not OKAY")
         self.junk_stores += 1
+        want_strb = ((1 << nbytes) - 1) << (addr & 0x7)
         if cap.done():
             wdata, wstrb = cap.result()
             unst = _unstrobed(wstrb)
             if wstrb and unst and wdata & unst == JUNK & unst:
                 self.junk_seen += 1
+            if wstrb == want_strb:
+                self.strb_seen += 1
+            elif not self.strb_bad:
+                self.strb_bad = (
+                    f"first miss WSTRB 0x{wstrb:02x}, want 0x{want_strb:02x} for the store"
+                    f" at 0x{addr:08x}"
+                )
         else:
             cap.cancel()
+            self.strb_bad = self.strb_bad or f"no W handshake for the store at 0x{addr:08x}"
         want_size = nbytes.bit_length() - 1
         if cap_aw.done():
             awaddr, awsize = cap_aw.result()
@@ -432,6 +463,31 @@ class SepEsrcStrobe:
                 self.shape_seen,
                 n,
                 sizes,
+            )
+        if self.strb_seen != n or not n:
+            missing.append(
+                f"CTRL-MISSING ESRC-STORE-WSTRB: {self.strb_seen} of {n} byte stores strobed"
+                f" exactly the addressed lanes on s_axi; {self.strb_bad}"
+            )
+        else:
+            self.log.info(
+                "CTRL-ESRC-STORE-WSTRB seen: %d of %d byte stores strobed exactly the addressed"
+                " lanes on s_axi",
+                self.strb_seen,
+                n,
+            )
+        want_sent = sum(1 for s in self.cfg.stores if _keep_only(s))
+        if self.sentinel_bad or self.sentinels != want_sent or not want_sent:
+            missing.append(
+                f"CTRL-MISSING ESRC-KEEP-SENTINEL: {self.sentinels} of {want_sent} lane-0"
+                f" sentinel stores flipped their bit; {'; '.join(self.sentinel_bad[:4])}"
+            )
+        else:
+            self.log.info(
+                "CTRL-ESRC-KEEP-SENTINEL seen: %d of %d lane-0 sentinel stores after a keep-only"
+                " store flipped their bit and kept the others",
+                self.sentinels,
+                want_sent,
             )
         if self.junk_seen != n or not n:
             missing.append(
@@ -522,6 +578,8 @@ class SepEsrcStrobe:
                 got,
                 mask,
             )
+            if _keep_only(s):
+                await self._keep_sentinel(s.reg, addr, got, mask)
         if self.merge_ok != len(self.cfg.stores):
             self._fail(
                 f"CHK-ESRC-STROBE FAIL: {self.merge_ok} of {len(self.cfg.stores)} byte stores matched"
@@ -531,6 +589,26 @@ class SepEsrcStrobe:
                 "CHK-ESRC-STROBE PASS: %d byte store(s) kept every field outside their lane",
                 self.merge_ok,
             )
+
+    async def _keep_sentinel(self, reg: str, addr: int, cur: int, mask: int) -> None:
+        """A lane-0 byte store that flips the lowest graded bit of lane 0 of ``reg``."""
+        data = differ_on_lane(cur & 0xFF, cur, mask, 0)
+        await self._wr(addr, data, 1)
+        got = await self._rd(addr)
+        want = expected_after_store(addr, cur, data, 0, 1)
+        if (got ^ want) & mask or not (got ^ cur) & mask & 0xFF:
+            self.sentinel_bad.append(
+                f"{reg} 0x{cur:08x} store 0x{data:02x}@lane0 read 0x{got:08x} want 0x{want:08x}"
+            )
+            return
+        self.sentinels += 1
+        self.log.info(
+            "CTRL-ESRC-KEEP-SENTINEL: %s 0x%08x store 0x%02x@lane0 read 0x%08x",
+            reg,
+            cur,
+            data,
+            got,
+        )
 
     async def _fips_lock_store(self) -> None:
         """A byte store to lane 1 of FIPS_LOCK leaves LOCK (bit 0, woset) at 0."""
@@ -670,7 +748,7 @@ class SepEsrcStrobe:
         )
         await self._wr(sm, MAIN_SM_LANE0_DATA, 1)
         after = await self._rd(sm)
-        await self._wr(sm, keep)
+        await self._wr(sm + 1, keep >> 8, 1)
         cleared = await self._rd(sm)
         _w, intr = register_fields(esrc_addr("INTR_STATUS"))
         await self._wr(esrc_addr("INTR_STATUS"), sum(f.mask for f in intr))
@@ -679,14 +757,13 @@ class SepEsrcStrobe:
         if cleared & alert:
             raise AssertionError(
                 f"CTRL-MISSING ESRC-SM-ALERT-W1C: MAIN_SM_STATUS 0x{before:08x} -> 0x{cleared:08x}"
-                f" after a full-word write of 0x{keep:08x}, expected ALERT 0"
+                f" after store 0x{keep >> 8:02x}@lane1, expected ALERT 0"
             )
         self.log.info(
-            "CTRL-ESRC-SM-ALERT-W1C seen: MAIN_SM_STATUS 0x%08x -> 0x%08x after a full-word"
-            " write of 0x%08x",
+            "CTRL-ESRC-SM-ALERT-W1C seen: MAIN_SM_STATUS 0x%08x -> 0x%08x after store 0x%02x@lane1",
             before,
             cleared,
-            keep,
+            keep >> 8,
         )
         if (before ^ after) & keep:
             self._fail(
@@ -834,7 +911,7 @@ class SepEsrcStrobe:
         count = (sel_m >> sel_lsb) + 1
         div_count = (div_m >> div_lsb) + 1
         ok = 0
-        for sel in range(count):
+        for sel in range(count - 1, -1, -1):
             want = (sel << sel_lsb) | ((sel % div_count) << div_lsb)
             await self._wr(addr, want)
             got = await self._rd(addr)

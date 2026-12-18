@@ -6,7 +6,7 @@ Contract. SEP uses an AXI4 fabric (hw/sys/sep/doc/fabric.adoc:20, "SEP uses a
 hierarchical AXI4 crossbar fabric"; doc/starting/src/guidelines.adoc:24-25,
 "System interconnect is implemented with AMBA standard buses. AXI4 ..."). Under
 the AMBA AXI handshake rule (as the bench checker states it,
-hw/common/dv/vip/ocah_axi_vip/sva/ocah_axi_sva.sv:152-153), an AR transfer occurs only
+hw/common/dv/vip/ocah_axi_vip/sva/ocah_axi_sva.sv:161-163), an AR transfer occurs only
 in a cycle where ARVALID and ARREADY are both high, and a master that asserts
 ARVALID keeps it high, with the AR payload stable, until that cycle. The boot-ROM
 mux serves the VeeR EL2 instruction-fetch (IFU) and load/store (LSU) AXI ports
