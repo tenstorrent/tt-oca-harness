@@ -21,12 +21,10 @@ The SMC side prints on ``[SMC_VCONSOLE]``: the SMC Boot ROM and, in debug builds
 
 from __future__ import annotations
 
-import hashlib
+import importlib.util
 import re
-import struct
+import sys
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
-from pathlib import Path
 
 from sepvp.judges import (
     JudgeError,
@@ -36,18 +34,40 @@ from sepvp.judges import (
     _tail,
     console_tokens,
 )
+from sepvp.paths import OCAH_ROOT
 from sepvp.run_result import RunResult
+
+
+def _load_bl1_expect():
+    path = OCAH_ROOT / "hw/sys/smu/bl1/test/bl1_expect.py"
+    spec = importlib.util.spec_from_file_location("bl1_expect", path)
+    module = importlib.util.module_from_spec(spec)
+    # Registered first: a dataclass looks its module up while the module runs.
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+# The expectations shared with the RTL bench's checks.
+bl1_expect = _load_bl1_expect()
+BOOT_STATUSES = bl1_expect.BOOT_STATUSES
+BL1_FW_ID = bl1_expect.BL1_FW_ID
+RECORD_KIND_FAILURE = bl1_expect.RECORD_KIND_FAILURE
+RECORD_KIND_STAGED = bl1_expect.RECORD_KIND_STAGED
+SmcImage = bl1_expect.SmcImage
+header_defines = bl1_expect.header_defines
+pcr_extend = bl1_expect.pcr_extend
+read_addresses = bl1_expect.read_addresses
+slot2_failed_after_release = bl1_expect.slot2_failed_after_release
+slot2_staged = bl1_expect.slot2_staged
+smc_image = bl1_expect.smc_image
+smc_record = bl1_expect.smc_record
 
 _BL1_STATUS_RE = re.compile(
     r"^\[SEP_STATUS\]\s+-\s+BL1\s+\S+\s+0x[0-9a-fA-F]{4}\s+SEP_BL1_(?P<name>\w+)\s*$"
 )
 _SMC_CONSOLE_PREFIX = "[SMC_VCONSOLE] "
 _REPORT_RE = re.compile(r"^(?P<key>BL1_[A-Z0-9_]+)=(?P<value>\S+)$")
-_DEFINE_RE = re.compile(r"^#define\s+(?P<name>\w+)\s+(?P<value>0x[0-9a-fA-F]+|\d+)u?\b")
-
-DIGEST_BYTES = 32
-RECORD_KIND_STAGED = 1
-RECORD_KIND_FAILURE = 2
 
 
 def bl1_statuses(raw: str) -> list[str]:
@@ -77,66 +97,6 @@ def bl1_report(raw: str) -> dict[str, str]:
         if match:
             report[match.group("key")] = match.group("value").lower()
     return report
-
-
-def header_defines(path: Path, prefix: str) -> dict[str, int]:
-    """The ``#define <prefix>* <number>`` lines of a C header."""
-    values = {}
-    for line in Path(path).read_text().splitlines():
-        match = _DEFINE_RE.match(line.strip())
-        if match and match.group("name").startswith(prefix):
-            values[match.group("name")] = int(match.group("value"), 0)
-    return values
-
-
-def read_addresses(path: Path) -> dict[str, int]:
-    """The ``NAME 0xVALUE`` lines the SMU image build writes to ``scenario_addrs.txt``."""
-    addresses = {}
-    for line in Path(path).read_text().splitlines():
-        if line.strip():
-            name, value = line.split()
-            addresses[name] = int(value, 16)
-    return addresses
-
-
-@dataclass(frozen=True)
-class SmcImage:
-    """The SMC BL1 image as its TOC entry describes it."""
-
-    type: bytes
-    load_addr: int
-    entry_point: int
-    data: bytes
-
-
-def smc_record(image: SmcImage, kind: int, error: int = 0) -> bytes:
-    """The 76-byte slot-2 record: a staged image, or a post-release failure."""
-    digest = (
-        hashlib.sha256(image.data).digest() if kind == RECORD_KIND_STAGED else bytes(DIGEST_BYTES)
-    )
-    return struct.pack(
-        "<16sQQII32sI",
-        image.type,
-        image.load_addr,
-        image.entry_point,
-        len(image.data),
-        kind,
-        digest,
-        error,
-    )
-
-
-def pcr_extend(pcr: bytes, record: bytes) -> bytes:
-    """``SHA256(pcr || SHA256(record))``, the SEP ROM's soft-PCR construction."""
-    return hashlib.sha256(pcr + hashlib.sha256(record).digest()).digest()
-
-
-def slot2_staged(image: SmcImage) -> bytes:
-    return pcr_extend(bytes(DIGEST_BYTES), smc_record(image, RECORD_KIND_STAGED))
-
-
-def slot2_failed_after_release(image: SmcImage, error: int) -> bytes:
-    return pcr_extend(slot2_staged(image), smc_record(image, RECORD_KIND_FAILURE, error))
 
 
 def _report_value(report: Mapping[str, str], key: str) -> str:

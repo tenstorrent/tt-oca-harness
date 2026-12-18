@@ -10,6 +10,7 @@
 #include <stdio.h>
 
 #include "bl0_state.h"
+#include "bl1_state.h"
 #include "sep_addr.h"
 #include "sep_bl1_status.h"
 #include "smu_bl1_contract.h"
@@ -31,6 +32,14 @@ int main(void) {
     put("BL0_SECURE_BOOT_SHIFT", secure_boot % 4u * 8u);
     put("BL0_SBOOT_DIS_SHIFT", sboot_dis % 4u * 8u);
     put("BL0_LC_STATE", BL0_STATE_ADDR + offsetof(struct bl0_state, lc_state));
+    // What the RTL tests read back from DCCM after a run, and where DCCM starts.
+    put("DCCM_BASE", OROM_DCCM_BASE);
+    put("BL0_SOFT_PCR", BL0_STATE_ADDR + offsetof(struct bl0_state, soft_pcr));
+    put("BL1_STATE_SOFT_PCR", BL1_STATE_ADDR + offsetof(struct bl1_state, soft_pcr));
+    put("BL1_STATE_RECORD", BL1_STATE_ADDR + offsetof(struct bl1_state, smc_bl1_record));
+    put("BL1_STATE_ERROR", BL1_STATE_ADDR + offsetof(struct bl1_state, error));
+    put("BL1_STATE_DETAIL", BL1_STATE_ADDR + offsetof(struct bl1_state, detail));
+    put("BL1_STATE_WARNINGS", BL1_STATE_ADDR + offsetof(struct bl1_state, warnings));
     put("SMC_RESET_CTRL", SMU_BL1_SEP_VIEW(SMU_BL1_SMC_RESET_CTRL));
     put("SMC_SCRATCH_STATUS_BUFFER",
         SMU_BL1_SEP_VIEW(SMU_BL1_SMC_SCRATCH(SMU_BL1_SCRATCH_STATUS_BUFFER)));
