@@ -21,9 +21,9 @@ from seq_lib.smu_jtag_helpers import (
 )
 from seq_lib.smu_lifecycle_table import LC_STATE_NO_LCC
 
-MAP_BASE = smc_addr("SMC_TOP_SMC_EFUSE_MAP_BASE_ADDR")
-MAP_SIZE = smc_addr("SMC_TOP_SMC_EFUSE_MAP_SIZE")
-RESERVED_SYM = "SMC_TOP_SMC_EFUSE_MAP_SPARE_BASE_ADDR"
+MAP_BASE = smc_addr("SMC_TOP_SMC_EFUSE_WRAP_SMC_EFUSE_MAP_BASE_ADDR")
+MAP_SIZE = smc_addr("SMC_TOP_SMC_EFUSE_WRAP_SMC_EFUSE_MAP_SIZE")
+RESERVED_SYM = "SMC_TOP_SMC_EFUSE_WRAP_SMC_EFUSE_MAP_SPARE_BASE_ADDR"
 # Three distinct SPARE entries; all are 8-byte-aligned (stride 0x20).
 RESERVED_IDX = (1, 2, 3)
 PATTERNS = (0xA11C_E001, 0xB22D_F112, 0xC33E_0223)
@@ -141,7 +141,7 @@ class smu_dtp_otp_smc_complete_rw_test_seq:
         if lc != LC_STATE_NO_LCC:
             raise AssertionError(
                 f"lc_state_o=0x{lc:02x} want 0x{LC_STATE_NO_LCC:02x} "
-                "(PROD would steer eFuse JTAG demux to err_slv)"
+                "(a restricted state would steer eFuse JTAG demux to err_slv)"
             )
         if sigint != 0:
             raise AssertionError(f"lc_sigint_err_o={sigint} want 0 (demux err_slv)")

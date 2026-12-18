@@ -71,13 +71,20 @@
 // Bit 0 arms it, bits [2:1] select the LC_STATE bit and bit 3 the rail
 // (0 = n rail, 1 = p rail); a drive of 1 is the n rail of bit 0.
 `SMU_TB_IN(logic [3:0], lc_sigint_inject_i)
-// DTP JTAG2AXI traffic into the SMC. dbg_disable.smc_jtag2axi stops the
-// bridge from launching a transaction at all (jtag2axi.sv: the update is
-// gated by `!security_disable_i`), so counting AW/AR here is how a test
-// tells "debug is gated" from "the signal merely says so".
+// DTP JTAG2AXI traffic into the SMC. dbg_disable.smc_jtag2axi steers every
+// request of the bridge to its error slave, so none reaches this port, and
+// counting AW/AR here is how a test tells "debug is gated" from "the signal
+// merely says so".
 `SMU_TB_OUT(logic [31:0], dtp_smc_dbg_aw_count_o)
 `SMU_TB_OUT(logic [31:0], dtp_smc_dbg_ar_count_o)
 `SMU_TB_OUT(logic [31:0], dtp_smc_dbg_b_count_o)
+// The same port's R handshakes of last beats, and the BRESP and RRESP of the
+// last B and R handshakes. System Bus Access reports SLVERR and DECERR alike
+// as sberror 2, so the response code a target returns to the bridge is
+// observable only here.
+`SMU_TB_OUT(logic [31:0], dtp_smc_dbg_r_count_o)
+`SMU_TB_OUT(logic [1:0], dtp_smc_dbg_bresp_o)
+`SMU_TB_OUT(logic [1:0], dtp_smc_dbg_rresp_o)
 // The same port's request VALIDs, sampled on every clock so a test can tell
 // a closed bridge from a tap that never resolves.
 `SMU_TB_OUT(logic, dtp_smc_dbg_aw_valid_o)
@@ -130,6 +137,30 @@
 `SMU_TB_OUT(logic [31:0], smc_scratch_6_o)
 `SMU_TB_OUT(logic [31:0], smc_scratch_7_o)
 `SMU_TB_OUT(logic [31:0], smc_scratch_10_o)
+// SMU first-stage boot observation: SEP cold_scratch[0..3]; the SMC coordination scratch
+// registers, RESET_CTRL and each hart's last retired PC; the first four words pushed through
+// each port of SEP mailbox 0 and their count; and one SEP DCCM word by byte offset.
+`SMU_TB_OUT(logic [31:0], sep_cold_scratch_0_o)
+`SMU_TB_OUT(logic [31:0], sep_cold_scratch_1_o)
+`SMU_TB_OUT(logic [31:0], sep_cold_scratch_2_o)
+`SMU_TB_OUT(logic [31:0], sep_cold_scratch_3_o)
+`SMU_TB_OUT(logic [31:0], smc_scratch_1_o)
+`SMU_TB_OUT(logic [31:0], smc_scratch_2_o)
+`SMU_TB_OUT(logic [31:0], smc_scratch_3_o)
+`SMU_TB_OUT(logic [31:0], smc_scratch_8_o)
+`SMU_TB_OUT(logic [31:0], smc_scratch_9_o)
+`SMU_TB_OUT(logic [31:0], smc_reset_ctrl_o)
+`SMU_TB_OUT(logic, smc_core0_pulse_start_o)
+`SMU_TB_OUT(logic [63:0], smc_hart_pc_0_o)
+`SMU_TB_OUT(logic [63:0], smc_hart_pc_1_o)
+`SMU_TB_OUT(logic [63:0], smc_hart_pc_2_o)
+`SMU_TB_OUT(logic [63:0], smc_hart_pc_3_o)
+`SMU_TB_OUT(logic [127:0], sep_mbox0_out_log_o)
+`SMU_TB_OUT(logic [7:0], sep_mbox0_out_count_o)
+`SMU_TB_OUT(logic [127:0], sep_mbox0_in_log_o)
+`SMU_TB_OUT(logic [7:0], sep_mbox0_in_count_o)
+`SMU_TB_IN(logic [16:0], tb_sep_dccm_rd_off_i)
+`SMU_TB_OUT(logic [31:0], tb_sep_dccm_rd_data_o)
 `SMU_TB_OUT(logic [31:0], smc_scratch_read_count_o)
 `SMU_TB_OUT(logic [31:0], smc_scratch_write_count_dv_o)
 `SMU_TB_OUT(logic [31:0], smc_scratch_write_count_o)
@@ -195,7 +226,7 @@
 `SMU_TB_OUT(logic [31:0], sep_ap_reg0_aw_count_o)  // reaches region 0's register block
 `SMU_TB_OUT(logic [31:0], sep_csr_aw_count_o)  // reaches sep_system_csr at all
 `SMU_TB_OUT(logic [55:0], sep_csr_last_aw_addr_o)  // ...and with what address
-`SMU_TB_OUT(logic [31:0], sep_csr_errslv_aw_count_o)  // ...or was classified ERR_SLV
+`SMU_TB_OUT(logic [31:0], sep_csr_errslv_aw_count_o)  // ...or missed every window
 `SMU_TB_OUT(logic [31:0], smu_axi_out_write_count_o)
 `SMU_TB_OUT(logic [31:0], smu_axi_out_read_count_o)
 // $bits of the ID and user fields of the smu AXI boundary ports, one byte per
@@ -337,6 +368,8 @@
 `SMU_TB_OUT(logic [15:0], sep_cla_custom_o)
 `SMU_TB_OUT(logic, sep_mpc_reset_run_o)
 `SMU_TB_OUT(logic, sep_mpc_debug_run_o)
+`SMU_TB_OUT(logic, sep_mpc_debug_halt_o)
+`SMU_TB_OUT(logic, sep_cpu_halt_req_o)
 `SMU_TB_OUT(logic, sep_cpu_run_req_o)
 `SMU_TB_OUT(logic, sep_halt_status_o)
 `SMU_TB_OUT(logic, sep_debug_mode_o)
@@ -414,6 +447,9 @@
 `SMU_TB_IN(logic [sep_pkg::NUM_EXTERNAL_IRQS-1:0], tb_sep_ext_interrupts)
 `SMU_TB_IN(logic [3:0], tb_smc_ndmreset_request)
 `SMU_TB_IN(logic, tb_isolate_sequence_trigger)
+// Isolation acknowledges (smu_wrapper.isolate_req_ack_i). Idle 0: the
+// isolation sequence waits the full ISOLATE_REQ_FLR_COUNTER_VALUE.
+`SMU_TB_IN(logic [31:0], tb_isolate_req_ack)
 `SMU_TB_IN(logic, tb_mem_repair_abort)
 `SMU_TB_IN(logic, tb_mbist_abort)
 // Active-high holds on the boundary straps the wrapper otherwise sees
@@ -444,6 +480,8 @@
 `SMU_TB_OUT(logic, tb_smc_wdt_second_timeout)
 `SMU_TB_OUT(logic [smc_pkg::NumGpioWraps-1:0], tb_gpio_interrupt)
 `SMU_TB_OUT(logic [smc_config_pkg::NumUart-1:0], tb_uart_interrupt)
+`SMU_TB_OUT(logic [smc_config_pkg::NumI2c-1:0], tb_i2c_interrupt)
+`SMU_TB_OUT(logic [smc_config_pkg::NumI3c-1:0], tb_i3c_interrupt)
 // GPIO pin 0 pad drive, weak so a core output still wins, matching the
 // boot-stall strap drive on pin 57 below.
 `SMU_TB_IN(logic, tb_gpio0_drive_en)

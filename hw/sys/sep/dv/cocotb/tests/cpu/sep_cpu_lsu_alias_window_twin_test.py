@@ -62,19 +62,20 @@ host grades the printed values against the seeded values and the RDL:
   and loads from the alias of the same word, then sets region ``0xD`` neither
   cacheable nor side-effect, stores to and loads from the alias of a second
   SRAM word, and restores the crt0 ``mrac``. Each ``mrac`` read-back equals the
-  value written. Every raw LSU beat (PR-CPU-LSU-ATTR) carries AxCACHE
+  value written; CTRL-LSU-MRAC logs the four read-backs with their written
+  values before the beats are graded. Every raw LSU beat (PR-CPU-LSU-ATTR) carries AxCACHE
   ``0b0000`` when the ``mrac`` side-effect bit of its region is set and
-  ``0b1111`` otherwise (``hw/sys/sep/doc/cpu.adoc:120-122``); the cacheable
+  ``0b1111`` otherwise (``hw/sys/sep/doc/cpu.adoc:122-124``); the cacheable
   bit takes no part in the golden. The ``mrac`` of a beat is the leg value for
   the attribute accesses and the crt0 value for every other beat. Each
   attribute access shows at least one beat on each of its channels. One line
   per attribute beat and one summary line for the other beats.
 * CHK-LSU-AXREGION: every raw LSU beat carries AxREGION equal to bits [31:28]
   of its address, the address before the alias remap
-  (``hw/sys/sep/doc/cpu.adoc:123-124``). One summary line.
+  (``hw/sys/sep/doc/cpu.adoc:125-126``). One summary line.
 * CHK-TWIN-MOVED-BUSERR: with the window at B, before the seed writes, the
   firmware loads from, stores to, and fetches at reset-base alias addresses
-  below B, each armed by its own handler (``hw/sys/sep/doc/cpu.adoc:68-74``).
+  below B, each armed by its own handler (``hw/sys/sep/doc/cpu.adoc:70-76``).
   The load takes exactly one NMI with ``mcause`` ``0xF000_0001``, the store
   exactly one with ``mcause`` ``0xF000_0000``; ``mdseac`` holds the access
   address (VeeR EL2 PRM, ``memory-map.md``, delegated by ``cpu.adoc``). The
@@ -82,6 +83,19 @@ host grades the printed values against the seeded values and the RDL:
   fault) and ``mepc`` at the fetch address. The scratch word still holds the
   control marker after the store, so the store did not reach it. No NMI
   arrives while no access is armed.
+* CHK-TWIN-UNMAPPED: with the window back at its reset base, the firmware
+  loads from and stores to the alias ``0xDF00_0000``, each armed. The window
+  rewrites it to ``0x1F00_0000`` (``hw/sys/sep/doc/cpu.adoc:50-51, 59-68``), a
+  Reserved row that answers DECERR on reads and writes
+  (``hw/sys/sep/regs/include/sep_memory_map.rdl``, ``OCAH_SEP_DECERR`` gap
+  response; generated map, row ``0x1200_0000``-``0x1FFF_FFFF``). The load takes
+  exactly one NMI with ``mcause`` ``0xF000_0001``, the store exactly one with
+  ``mcause`` ``0xF000_0000``, and ``mdseac`` holds ``0xDF00_0000``
+  (``hw/sys/sep/doc/cpu.adoc:72-75``; VeeR EL2 PRM, ``memory-map.md``). On
+  PR-LSU-XBAR the request leaves the LSU demux as one AR and one AW at
+  ``0x1F00_0000``, and the R and B beat with the ID of each answers DECERR.
+* CTRL-TWIN-UNMAPPED: the raw LSU port (PR-CPU-LSU-ATTR) shows one AR and one
+  AW at ``0xDF00_0000``, so the accesses reach the alias remap.
 * CTRL-TWIN-MOVED-BUSERR: in the same leg, before the faulting accesses, a
   store and a load through the moved alias of the scratch word and a call of a
   two-word SRAM routine through its moved alias complete with no NMI and no
@@ -185,7 +199,7 @@ _ATTR_NEUTRAL_OFF = 0x48
 _MRAC_BOOT = 0xA8AA_AAAA
 _MRAC_CACHEABLE = 0xA4AA_AAAA
 _MRAC_NEUTRAL = 0xA0AA_AAAA
-# hw/sys/sep/doc/cpu.adoc:120-122: LSU AxCACHE per the mrac side-effect bit.
+# hw/sys/sep/doc/cpu.adoc:122-124: LSU AxCACHE per the mrac side-effect bit.
 _AXCACHE_SIDE_EFFECT = 0b0000
 _AXCACHE_OTHER = 0b1111
 
@@ -194,16 +208,24 @@ _AXCACHE_OTHER = 0b1111
 _CODE_OFF = 0x80
 _BUSERR_CTL_MARK = 0xC7A1_1E55
 _CODE_RET_VAL = 42
-# hw/sys/sep/doc/cpu.adoc:68-74: bus-error NMI causes; an instruction access
-# fault is exception code 1 (RISC-V privileged specification, mcause).
+# hw/sys/sep/doc/cpu.adoc:70-76: bus-error NMI causes; an instruction access
+# fault is mcause 0x0000_0001 (VeeR EL2 PRM, adaptations.md, table "Machine
+# Cause Register", at the veer_el2 rev in Bender.yml).
 _MCAUSE_NMI_LOAD = 0xF000_0001
 _MCAUSE_NMI_STORE = 0xF000_0000
 _MCAUSE_IFETCH_ACCESS = 0x1
 _WINDOW_TOP = 0xFFFF_FFFF
+# Unmapped-alias leg. Must equal UNMAPPED_OFF of the firmware. At the reset base
+# the alias rewrites to a Reserved row of the SEP Local region, which answers
+# DECERR (hw/sys/sep/regs/include/sep_memory_map.rdl, OCAH_SEP_DECERR).
+_UNMAPPED_OFF = 0x0F00_0000
+_UNMAPPED_ALIAS = _WINDOW_BASE + _UNMAPPED_OFF
+_UNMAPPED_DIRECT = _LOCAL_BASE + _UNMAPPED_OFF
+_RESP_DECERR = 0b11
 
 # Unit class -> (direct address, writable). The firmware reads the same words.
 _UNITS: dict[str, tuple[int, bool]] = {
-    "scratch": (sym("SEP_SCRATCH_COLD_SCRATCH_3__REG_ADDR"), True),
+    "scratch": (sym("SEP_SCRATCH_WRAP_SCRATCH_COLD_SCRATCH_3__REG_ADDR"), True),
     "aes_word": (sym("AES_CTRL_SHADOWED_REG_ADDR"), False),
     "sys_csr": (sym("SEP_CPU_CTRL_SEP_VERSION_ID_REG_ADDR"), False),
     "spi_word": (sym("SPI_CONTROLLER_CSID_REG_ADDR"), True),
@@ -239,6 +261,9 @@ _RE_BUSERR = re.compile(
     rf" mepc={_HEX} scratch={_HEX}"
 )
 _RE_BUSERR_RESTORE = re.compile(rf"TWIN-BUSERR-RESTORE readback={_HEX}")
+_RE_UNMAPPED = re.compile(
+    rf"TWIN-UNMAPPED kind=(ld|st) addr={_HEX} n={_HEX} mcause={_HEX} addr_csr={_HEX}"
+)
 _RE_NMI_STRAY = re.compile(rf"TWIN-NMI-STRAY n={_HEX} mcause={_HEX}")
 
 # Moved window base B: 16 MiB aligned in [_MOVED_LO, _MOVED_HI]. The range keeps
@@ -344,6 +369,7 @@ class sep_cpu_lsu_alias_window_twin_test(sep_base_test):
         "CHK-LSU-AXCACHE-MRAC",
         "CHK-LSU-AXREGION",
         "CHK-TWIN-MOVED-BUSERR",
+        "CHK-TWIN-UNMAPPED",
     )
 
     def build_phase(self) -> None:
@@ -445,6 +471,7 @@ class sep_cpu_lsu_alias_window_twin_test(sep_base_test):
             self._check_params(console)
             self._check_attr(console, cpu_attr)
             self._check_buserr(console)
+            self._check_unmapped(console, cpu_attr)
             self._check_twin(console, sram)
             self._check_twin_wr(console)
             self._check_twin_moved(console)
@@ -502,6 +529,20 @@ class sep_cpu_lsu_alias_window_twin_test(sep_base_test):
             assert got == exp, (
                 f"CHK-LSU-AXCACHE-MRAC FAIL: mrac {kind} read back 0x{got:08x}, written 0x{exp:08x}"
             )
+        # The beat grading below takes the mrac of each leg from the written
+        # value; these read-backs show each write landed before its leg.
+        self.logger.info(
+            "CTRL-LSU-MRAC PASS: side_effect rb=0x%08x wr=0x%08x cacheable rb=0x%08x wr=0x%08x "
+            "neutral rb=0x%08x wr=0x%08x restored rb=0x%08x wr=0x%08x",
+            mrac_se,
+            _MRAC_BOOT,
+            mrac_c,
+            _MRAC_CACHEABLE,
+            mrac_n,
+            _MRAC_NEUTRAL,
+            mrac_rst,
+            _MRAC_BOOT,
+        )
         legs = {
             word: ("side_effect", _MRAC_BOOT),
             alias: ("cacheable", _MRAC_CACHEABLE),
@@ -521,7 +562,7 @@ class sep_cpu_lsu_alias_window_twin_test(sep_base_test):
             line = (
                 f"kind={kind} ch={b.ch} beat={b.seq} addr=0x{b.addr:08x} region=0x{region:x} "
                 f"mrac=0x{mrac:08x} cache={'X' if b.cache is None else f'0b{b.cache:04b}'} "
-                f"expect=0b{exp:04b} (cpu.adoc:120-122)"
+                f"expect=0b{exp:04b} (cpu.adoc:122-124)"
             )
             if b.cache != exp:
                 fails.append(f"CHK-LSU-AXCACHE-MRAC FAIL: {line}")
@@ -535,7 +576,7 @@ class sep_cpu_lsu_alias_window_twin_test(sep_base_test):
                 got = "X" if b.region is None else f"0x{b.region:x}"
                 fails.append(
                     f"CHK-LSU-AXREGION FAIL: ch={b.ch} beat={b.seq} addr=0x{b.addr:08x} "
-                    f"region={got} expect=0x{region:x} (cpu.adoc:123-124)"
+                    f"region={got} expect=0x{region:x} (cpu.adoc:125-126)"
                 )
         fails += [
             f"CHK-LSU-AXCACHE-MRAC FAIL: no raw LSU {ch} beat for the {legs[a][0]} access "
@@ -551,12 +592,12 @@ class sep_cpu_lsu_alias_window_twin_test(sep_base_test):
             )
         self.logger.info(
             "CHK-LSU-AXCACHE-MRAC PASS: other beats count=%d mrac=0x%08x mismatches=0 "
-            "(cpu.adoc:120-122)",
+            "(cpu.adoc:122-124)",
             other,
             _MRAC_BOOT,
         )
         self.logger.info(
-            "CHK-LSU-AXREGION PASS: beats=%d mismatches=0 (cpu.adoc:123-124)",
+            "CHK-LSU-AXREGION PASS: beats=%d mismatches=0 (cpu.adoc:125-126)",
             len(cpu_attr.beats),
         )
 
@@ -611,7 +652,7 @@ class sep_cpu_lsu_alias_window_twin_test(sep_base_test):
                 f"kind={kind} base=0x{base:08x} addr=0x{addr:08x} expect_addr=0x{out[kind]:08x} "
                 f"n={n} mcause=0x{mcause:08x} expect_mcause=0x{cause:08x} mdseac=0x{mdseac:08x} "
                 f"mepc=0x{mepc:08x} scratch=0x{after:08x} expect_scratch=0x{_BUSERR_CTL_MARK:08x} "
-                "(cpu.adoc:68-74)"
+                "(cpu.adoc:70-76)"
             )
             ok = (
                 addr == where == out[kind]
@@ -637,6 +678,54 @@ class sep_cpu_lsu_alias_window_twin_test(sep_base_test):
             f"last mcause=0x{stray_mc:08x}"
         )
         self.logger.info("CHK-TWIN-MOVED-BUSERR PASS: restored=0x%08x stray_nmi=0", restored)
+
+    def _check_unmapped(self, console: str, cpu_attr: SepFabricTap) -> None:
+        """CTRL-TWIN-UNMAPPED, then CHK-TWIN-UNMAPPED."""
+        raw = {
+            ch: [b for b in cpu_attr.since(0, ch) if b.addr == _UNMAPPED_ALIAS]
+            for ch in ("ar", "aw")
+        }
+        line = (
+            f"alias=0x{_UNMAPPED_ALIAS:08x} raw_ar={len(raw['ar'])} raw_aw={len(raw['aw'])} "
+            "expect=1,1"
+        )
+        assert len(raw["ar"]) == 1 and len(raw["aw"]) == 1, f"CTRL-MISSING TWIN-UNMAPPED: {line}"
+        self.logger.info("CTRL-TWIN-UNMAPPED PASS: %s", line)
+
+        xbar = self._lsu_split["PR-LSU-XBAR"]
+        port = {}
+        for ch, rsp in (("ar", "r"), ("aw", "b")):
+            reqs = [b for b in xbar.since(0, ch) if b.addr == _UNMAPPED_DIRECT]
+            resp = None
+            if len(reqs) == 1:
+                later = [
+                    b for b in xbar.since(0, rsp) if b.seq > reqs[0].seq and b.id == reqs[0].id
+                ]
+                resp = later[0].resp if later else None
+            port[ch] = (len(reqs), resp)
+
+        recs = {
+            r.group(1): [int(x, 16) for x in r.groups()[1:]] for r in _RE_UNMAPPED.finditer(console)
+        }
+        for kind, cause, ch in (("ld", _MCAUSE_NMI_LOAD, "ar"), ("st", _MCAUSE_NMI_STORE, "aw")):
+            assert kind in recs, f"CHK-TWIN-UNMAPPED FAIL: no TWIN-UNMAPPED kind={kind} line"
+            addr, n, mcause, mdseac = recs[kind]
+            n_req, resp = port[ch]
+            line = (
+                f"kind={kind} addr=0x{addr:08x} expect_addr=0x{_UNMAPPED_ALIAS:08x} n={n} "
+                f"mcause=0x{mcause:08x} expect_mcause=0x{cause:08x} mdseac=0x{mdseac:08x} "
+                f"xbar_{ch}@0x{_UNMAPPED_DIRECT:08x}={n_req} xbar_resp={resp} "
+                f"expect_resp={_RESP_DECERR} (cpu.adoc:59-68,72-75; sep_memory_map.rdl gap DECERR)"
+            )
+            ok = (
+                addr == mdseac == _UNMAPPED_ALIAS
+                and n == 1
+                and mcause == cause
+                and n_req == 1
+                and resp == _RESP_DECERR
+            )
+            assert ok, f"CHK-TWIN-UNMAPPED FAIL: {line}"
+            self.logger.info("CHK-TWIN-UNMAPPED PASS: %s", line)
 
     def _check_single_beat(self) -> None:
         """CHK-CPU-SINGLE-BEAT: AxLEN 0 on every LSU AR and AW after the split."""

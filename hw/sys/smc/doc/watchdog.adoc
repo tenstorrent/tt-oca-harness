@@ -32,8 +32,20 @@ reset is triggered.
 Watchdog monitoring can be disabled during debugging to prevent false
 triggers, supporting uninterrupted development and troubleshooting.
 
+`COUNT` increments on every clock cycle, from its current value, starting the
+cycle after the enabling write updates `CTRL`; `wdogscale` only shifts the
+value compared with `CMP`. With only `wdogcoreawake` set, counting also waits
+for the two-flop synchronizer of the core reset. The time from the write's bus
+handshake to the `CTRL` update depends on the SMC fabric path and is
+implementation-defined.
+
 The watchdog interrupt is `CTRL.wdogip0`. Hardware sets it on every cycle the
 scaled count is at or above `CMP`, so it cannot be cleared while that holds.
+The scaled count is `SCALED_COUNT`, the low 16 bits of `COUNT` shifted right
+by `CTRL.wdogscale`, and it wraps to 0 every 2^16+wdogscale^ counts. A count
+left running past that point ends the condition by itself: `wdogip0` stays set
+but can then be cleared without a feed, and a reset request already latched
+through `wdogrsten` stays latched.
 Feeding the watchdog resets the count but leaves `wdogip0` set. The
 ifdef::backend-html5[]
 xref:ocah-programmer-guide::index.adoc#smc-watchdog-clear[watchdog interrupt clear sequence]
@@ -68,8 +80,18 @@ endif::backend-html5[]
 
 === Memory Map
 
-Register offsets are relative to the block base in the subsystem memory map.
-The detailed map below defines each register and its fields.
+The four watchdogs share one 4 KiB page, placed by the wrapper below. Register
+offsets are relative to each watchdog's base, and the detailed map below
+defines each register and its fields.
+
+ifdef::backend-html5[]
+++++
+include::partial$smc/regs/gen/html/blocks/smc_cluster_wdt_wrap.html[]
+++++
+endif::backend-html5[]
+ifdef::backend-pdf[]
+include::../regs/gen/adoc/blocks/smc_cluster_wdt_wrap.adoc[leveloffset=+2]
+endif::backend-pdf[]
 
 === Detailed Register Map
 

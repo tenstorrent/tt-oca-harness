@@ -9,8 +9,9 @@ not a live alias of the neighbouring registers. Not a full dead-space walk.
 
 Bring-up holds the CPU off. Expected offsets/resets/masks come from
 env/sep_reg_meta.py and the ABR / pool seq constants; see sep_address_map_seq.
-The eFuse-shim window boundary must select the shim port for its first word and
-leave SEP on the next word (CHK-EXT-DEMUX-BOUND); the PR-EXT tap shows that
+The first word of the eFuse-shim window must answer other than DECERR with no
+AR on the extension port, and the next word must leave SEP on the extension port
+(CHK-EXT-DEMUX-BOUND); the PR-EXT tap shows that
 next word's read on the extension port (CTRL-EXT-DEMUX-PORT) and no read of
 the first word there (CTRL-EXT-DEMUX-SHIM). The PR-OUT tap shows that no
 fabric-walk read leaves on the outbound port, and that a read of an SMU-aperture
@@ -315,10 +316,12 @@ class sep_address_map_test(sep_base_test):
             sw_after,
         )
 
-        # CHK-EXT-DEMUX-BOUND. ext_demux_decode() in sep.sv is Tenstorrent-owned
-        # decode on an adopter-owned aperture: the first word selects the eFuse
-        # shim port and the next word answers DECERR. The two responses must
-        # differ. CTRL-EXT-DEMUX-PORT shows on the PR-EXT tap that the next word
+        # CHK-EXT-DEMUX-BOUND. The local crossbar's efuse_shim rule is Tenstorrent-owned
+        # decode on an adopter-owned aperture: the first word answers other than
+        # DECERR and puts no AR on the extension port, and the next word answers
+        # DECERR. This leaf does not show which local target answered the first
+        # word; sep_fabric_extension_port_window_test CHK-EXT-SHIM-BURST grades
+        # the shim contents. CTRL-EXT-DEMUX-PORT shows on the PR-EXT tap that the next word
         # leaves SEP on the extension port and that the port answers it DECERR.
         # The value behind the shim is adopter owned and is not graded.
         off = EFUSE_SHIM_BASE + EFUSE_SHIM_SIZE
@@ -385,12 +388,12 @@ class sep_address_map_test(sep_base_test):
         )
         assert inside.resp_code != RESP_DECERR, (
             f"CHK-EXT-DEMUX-BOUND FAIL: read 0x{EFUSE_SHIM_BASE:08x} also answered "
-            f"DECERR, so the shim port was never selected and the decode boundary "
+            f"DECERR, so the decode boundary "
             f"is not proven -- both addresses took the external path"
         )
         self.logger.info(
-            "CHK-EXT-DEMUX-BOUND PASS: 0x%08x selected the shim port (resp=%d) "
-            "and 0x%08x answered DECERR on the extension port (resp=%d); the %d-byte "
+            "CHK-EXT-DEMUX-BOUND PASS: 0x%08x answered other than DECERR (resp=%d) "
+            "with no AR on the extension port, and 0x%08x answered DECERR on the extension port (resp=%d); the %d-byte "
             "window boundary is graded, the adopter value is not",
             EFUSE_SHIM_BASE,
             inside.resp_code,

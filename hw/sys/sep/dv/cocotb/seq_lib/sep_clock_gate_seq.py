@@ -2,11 +2,11 @@
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
 """CLOCK_GATE_CTRL placeholder driver.
 
-sep_cpu_ctrl.rdl implements one bit, pka_cg_enable[0:0], and RTL sinks it into
-an unused net. This driver is the single source of truth for that storage walk,
-for the unimplemented-bit readback of both 32-bit halves of the 64-bit register,
-and for the witness CSRs that stay reachable with the bit 0 and 1 -- a
-decode-and-storage contract, not a live per-IP gate.
+sep_cpu_ctrl.rdl implements one bit, pka_cg_enable[0:0], and describes it as a
+reserved PKA clock-gate enable that is not yet implemented. This driver is the
+single source of truth for that storage walk, for the unimplemented-bit readback
+of both 32-bit halves of the 64-bit register, and for the witness CSR reads with
+the bit 0 and 1 -- a decode-and-storage contract, not a live per-IP gate.
 """
 
 from __future__ import annotations
@@ -22,13 +22,6 @@ from seq_lib.sep_otbn_seq import OTBN_ADDR_STATUS
 
 CLOCK_GATE_CTRL = SEP_CPU_CTRL.addr("CLOCK_GATE_CTRL")
 CLOCK_GATE_MASK = SEP_CPU_CTRL.mask32("CLOCK_GATE_CTRL")
-# Every bit the register may store, reserved STORAGE fields included -- see
-# mask_all() in env/sep_reg_meta.py, which exists because a field named `reserved`
-# can still be real read/write storage. CLOCK_GATE_CTRL declares only
-# pka_cg_enable[0:0] and no reserved storage, so here this equals the implemented
-# mask. That is the contract the all-ones write proves: every other bit of both
-# 32-bit halves is unimplemented and must not store.
-CLOCK_GATE_STORAGE_MASK = SEP_CPU_CTRL.mask32_all("CLOCK_GATE_CTRL")
 CLOCK_GATE_CTRL_HI = CLOCK_GATE_CTRL + 4
 
 SW_DEBUG = sym("SEP_CPU_CTRL_SEP_SW_DEBUG_REG_ADDR")

@@ -37,14 +37,15 @@ CHK-WIDTH (1B/2B/4B), CHK-DONE-RW1C, CHK-ERR-OPCODE
 raising the ERROR_CODE bit of its misaligned side and no non-address bit, then a
 recovery copy; the other address bit is logged as INFO-ERR-ADDR-OTHER), CHK-HOSTINTG
 (DMA-issued command under dma_host_intg_inject_i -> exclusive host_path_err
-+ aggregator [41], CLEAR, recovery copy), CHK-HOSTFABRIC (fabric DECERR dest
--> exclusive host_path_err with the pin low, CLEAR, recovery), CHK-ERR-ASID (unencoded
++ aggregator [41], CLEAR, recovery copy), CHK-HOSTFABRIC (past-extent dest,
+non-OKAY response -> exclusive host_path_err with the pin low, CLEAR, recovery),
+CHK-ERR-ASID (unencoded
 ASID), CHK-ERR-SIZE (unencoded width), CHK-ICCM (SRAM->ICCM->SRAM round trip). The
 scoreboard also checks the banner + ICCM execution. Every ERROR_CODE compare grades the
 named fields. CHK-RESET grades the named fields of each register.
 
 CHK-RAS-DMA_HOST_INTG_ERR grades ``sep_ras_o.dma_host_intg_err`` on the bench tap
-``sep_ras_probe_o`` against ``hw/sys/sep/doc/dma.adoc:69-71`` ("The register and host bridges
+``sep_ras_probe_o`` against ``hw/sys/sep/doc/dma.adoc:71-73`` ("The register and host bridges
 latch faults on ``dma_reg_bus_err_o`` and ``dma_host_intg_err_o``, cleared through
 ``DMA_BUS_ERR_CLEAR``") as four checks, each on its own line:
 CHK-RAS-DMA_HOST_INTG_ERR-IDLE (0 on every clock from the CPU release to
@@ -54,8 +55,16 @@ clear pulse of the host-path latch, across the pin release) and -CLEAR (a fall w
 ``_PIC_POLL`` clocks of that pulse). Each logs PASS or FAIL; the leaf raises once after
 all four are logged. INFO-RAS-DMA_HOST_INTG_ERR-DELAY logs the rise delay: not graded; no open
 specification question. INFO-RAS-DMA_HOST_INTG_ERR-FALL logs the fall delay: graded by
-CHK-RAS-DMA_HOST_INTG_ERR-CLEAR; no open specification question. The field in the fabric-DECERR
+CHK-RAS-DMA_HOST_INTG_ERR-CLEAR; no open specification question. The field in the past-extent
 leg is logged only (INFO-RAS-DMA_HOST_INTG_ERR-FABRIC): no document states it.
+
+OBS-DMA-PAST-EXTENT-RESP logs the BRESP of the DMA write to the first word past the
+DMA CSR window, read on ``dma_axi_req_probe_o`` (``env/sep_dma_tap.py``): logged
+only, open specification question. CHK-HOSTFABRIC grades a non-OKAY response
+through ``host_path_err``; no source states the code a past-extent cell returns to
+the DMA master. The line gives the first B handshake after the first AW to that
+word, and every B up to the next AW outside the past-extent words; BRESP X or Z
+logs as ``xz``, and no AW to that word by the firmware end logs ``not_seen``.
 
 CTRL-HOSTINTG-ARM-PIN requires ``dma_host_intg_inject_i`` = 1 on the clock of the
 firmware control read of DMA_BUS_ERR_STATUS before GO and of the read after the
@@ -92,6 +101,7 @@ from cocotb.triggers import ClockCycles, ReadOnly, RisingEdge
 from cocotb.utils import get_sim_time
 from env.sep_bit_watch import BitMark, BitWatchTimeout, SepBitWatch
 from env.sep_boot_scoreboard import SepBootScoreboard
+from env.sep_dma_tap import SepDmaTap
 from env.sep_dtcm_param_patch import patch_param_block
 from env.sep_fabric_tap import SepFabricTap
 from env.sep_fcov_gate import (
@@ -129,6 +139,8 @@ _PIC_POLL = 200_000
 _DMA_PATH_BITS = (1 << IRQ_DMA_HOST_PATH) | (1 << IRQ_DMA_REG_PATH)
 # DMA_BUS_ERR_STATUS is alone in its 8-byte word of the 64-bit LSU port.
 _STATUS_WORD = sym("SEP_CPU_CTRL_DMA_BUS_ERR_STATUS_REG_ADDR") // 8
+# First word past the DMA CSR window: the destination of the CHK-HOSTFABRIC copy.
+_PAST_EXTENT = sym("SECURE_DMA_REG_MAP_BASE_ADDR") + sym("SECURE_DMA_REG_MAP_SIZE")
 
 # The firmware check that grades each error leg, and the cp_error_class_exclusive
 # cells those legs hold. A cell is released only after that PASS line is found.
@@ -200,6 +212,7 @@ class sep_dma_basic_test(sep_base_test):
         self._ras_logged: set[str] = set()
         self._ras_chk = RasChkLines(self.logger, self.random_seed())
         self._status_reads: list[tuple[int, int | None]] = []
+        self._dma_tap: SepDmaTap | None = None
 
     def _stage_dtcm(self) -> str:
         cfg = SepDmaBasicCfg.from_seed(self.random_seed())
@@ -302,7 +315,7 @@ class sep_dma_basic_test(sep_base_test):
         drop_ps = get_sim_time("ps")
         self.logger.info("STEP host-intg: dma_host_intg_inject_i=0")
 
-        # The latch is sticky until DMA_BUS_ERR_CLEAR (hw/sys/sep/doc/dma.adoc:69-71):
+        # The latch is sticky until DMA_BUS_ERR_CLEAR (hw/sys/sep/doc/dma.adoc:71-73):
         # bit 41 holds 1 after the pin falls, through the firmware STATUS read that
         # precedes the CLEAR write (CHK-HOSTINTG-HELD).
         held_clocks = 0
@@ -373,7 +386,7 @@ class sep_dma_basic_test(sep_base_test):
         )
 
     async def _check_host_fabric_pin(self) -> None:
-        """Require the integrity inject pin low at the fabric-DECERR arm."""
+        """Require the integrity inject pin low at the past-extent arm."""
         dut = cocotb.top
         for _ in range(_MAX_RUN_CYCLES):
             if "CHK-HOSTFABRIC-ARM" in self.sb.console_text():
@@ -420,6 +433,8 @@ class sep_dma_basic_test(sep_base_test):
         self._ras_task = cocotb.start_soon(self._check_ras_host_intg(self._ras.mark()))
         self._lsu_tap = SepFabricTap("PR-LSU-XBAR").start()
         self._status_task = cocotb.start_soon(self._sample_status_reads(self._lsu_tap))
+        self._dma_tap = SepDmaTap(xz_fail=False).start()
+        self._dma_mark = self._dma_tap.mark()
 
     def _ras_verdict(self, half: str, ok: bool, **fields) -> None:
         self._ras_logged.add(half)
@@ -520,6 +535,44 @@ class sep_dma_basic_test(sep_base_test):
         )
         await self._ras.stop()
         await self._pulse.stop()
+
+    async def _log_past_extent_resp(self) -> None:
+        """Log OBS-DMA-PAST-EXTENT-RESP; it never fails the leaf."""
+        why = "no DMA write to the address by the firmware end"
+        bresp, b_all = "not_seen", []
+        tap = self._dma_tap
+        if tap is None:
+            why = "the CPU was not released"
+        else:
+            await tap.stop()
+            if tap.clk > self._dma_mark.clk:
+                ev = tap.since(self._dma_mark)
+                hi = _PAST_EXTENT + self._dma_cfg.nbytes
+                first = next((a for a in ev.aw if a.addr == _PAST_EXTENT), None)
+                if first is not None:
+                    end = next(
+                        (
+                            a.clk
+                            for a in ev.aw
+                            if a.clk > first.clk and not (_PAST_EXTENT <= (a.addr or 0) < hi)
+                        ),
+                        None,
+                    )
+                    b_all = [
+                        "xz" if b.resp is None else b.resp
+                        for b in ev.b
+                        if b.clk >= first.clk and (end is None or b.clk < end)
+                    ]
+                    bresp = str(b_all[0]) if b_all else "not_seen"
+                    why = "" if b_all else "no B handshake after the AW"
+        self.logger.info(
+            "OBS-DMA-PAST-EXTENT-RESP bresp=%s addr=0x%08x b_all=%s%s: the response code "
+            "of a past-extent cell to the DMA master is not stated by the spec",
+            bresp,
+            _PAST_EXTENT,
+            b_all,
+            f" ({why})" if why else "",
+        )
 
     def _class_release_mask(self, console: str) -> int:
         """CHK-ERR-CLASS: every firmware check that grades an error leg printed its PASS line."""
@@ -630,6 +683,7 @@ class sep_dma_basic_test(sep_base_test):
             if self._ras_task is not None:
                 self._status_task.cancel()
                 await self._lsu_tap.stop()
+            await self._log_past_extent_resp()
             mask = self._parse_console()
             if self._ras_chk.fails:
                 raise AssertionError(

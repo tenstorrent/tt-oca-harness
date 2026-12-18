@@ -6,12 +6,13 @@ Statements graded, from `hw/ip/system_timer_octs/doc/interface.adoc` (OCTS Synch
 Interface), `architecture.adoc` (OCTS credit management; Pulse Generation and Clock
 Crossing) and `regs/system_timer_octs.rdl` (TIMER_GPIO_ENABLE):
 
-* a PRIMARY asserts `timer_sync_load_o` for `CTRL.PULSE_WIDTH` cycles when START is written
-  and `timer_cnt_credit_o` for `CTRL.PULSE_WIDTH` cycles every `CTRL.CREDIT_VAL` cycles; a
+* a running PRIMARY asserts `timer_sync_load_o` for `CTRL.PULSE_WIDTH` cycles when its count
+  reaches a newly written preset, in the cycle the count equals the preset, and
+  `timer_cnt_credit_o` for `CTRL.PULSE_WIDTH` cycles every `CTRL.CREDIT_VAL` cycles; a
   `PULSE_WIDTH` of zero is treated as one;
-* START clears the primary's interval counter;
-* the pulse FSM accepts triggers only while idle and does not queue them: START reloads the
-  count while an active pulse prevents a new load pulse;
+* on a match the count is not reloaded and the credit interval does not restart;
+* each generator drops, rather than queues, a trigger that arrives while its own pulse is
+  high, and a dropped match leaves the primary's count unchanged;
 * any synchronization input is ignored in PRIMARY mode; in SECONDARY mode the outputs remain
   inactive;
 * `TIMER_GPIO_ENABLE.GPIO_ENABLE` enables the GPIO pad LSIO interface for the timer, which
@@ -25,8 +26,13 @@ The bench samples `tb_octs_sync_load_from_dut` (pad 55 data), `tb_octs_cnt_credi
 count step are cycle counts of that trace. The role masks are graded where each sentence
 places them: a SECONDARY's outputs at the timer ports and at the pads; a PRIMARY's inputs by
 the count, with the pulses that reached the timer's input ports reported, since the padring
-disables the pad receivers of a PRIMARY before the timer masks a synchronized edge. A START's landing cycle is read from the trace as the cycle the count reloads to
-the preset, so no leg depends on the latency of the AXI write that carries it.
+disables the pad receivers of a PRIMARY before the timer masks a synchronized edge. A match's
+cycle is read from the trace as the cycle the count equals the preset, so no leg depends on
+the latency of the AXI writes that carry the preset.
+
+The timer runs from the SECONDARY phase's load on, so every PRIMARY leg raises its load
+pulse with a preset match. `CTRL` changes only raise `CREDIT_VAL` and `PULSE_WIDTH`, which
+keeps both above the counters they bound.
 
 The SECONDARY phase runs first: switching a chiplet to SECONDARY with a live count would
 leave the count ahead of the expected count the sync pulse sets.
@@ -47,12 +53,10 @@ from .smc_octs_dual_sync_test_seq import (
     _OCTS_H,
     _OCTS_PRESET_HI,
     _OCTS_PRESET_LO,
-    _OCTS_START,
     _OCTS_STATUS,
     _OCTS_STATUS_MODE,
     _OCTS_STATUS_RUNNING,
     _OCTS_TIMER_GPIO_ENABLE,
-    _OCTS_TIMER_START,
 )
 from .smc_octs_sync_bfm import drive_secondary_sync_then_credits, pulse_high
 from .smc_pad_table import pad_index
@@ -69,28 +73,33 @@ REG_DRIVES_ONE = (
     | (1 << gpio_intf_u32("GPIO_INTF__DATA_CTRL__ENABLE_RX_TX_bp"))
     | gpio_intf_u32("GPIO_INTF__DATA_CTRL__CORE2PAD_bm")
 )
-#: The preset every START reloads; the count runs well past it between starts, so a reload
-#: is the one cycle the trace drops.
+#: The preset the SECONDARY phase loads.
 PRESET = 0x100
 SHORT_CREDIT = 0x10
 LONG_CREDIT = 0xFF
-#: (CREDIT_VAL, PULSE_WIDTH, high run the document gives) graded on both pads.
+#: (CREDIT_VAL, PULSE_WIDTH, high run the document gives) graded on both pads, in the order
+#: that only raises either field.
 PULSE_SETTINGS = (
+    (SHORT_CREDIT, 0, 1),
     (SHORT_CREDIT, 2, 2),
     (SHORT_CREDIT, 7, 7),
-    (SHORT_CREDIT, 0, 1),
-    (LONG_CREDIT, 2, 2),
+    (LONG_CREDIT, 7, 7),
 )
-#: The pulse that covers most of a LONG_CREDIT interval, so a START written on a credit rise
-#: lands inside it.
+#: The pulse that covers most of a LONG_CREDIT interval, so a second match lands inside it.
 WIDE_PULSE = 0xF0
 INJECT_PULSES = 3
 INJECT_WIDTH = 4
+#: clk_smc_i cycles for an injected credit to cross the pad and the synchronizer.
+CREDIT_SETTLE_CYCLES = 16
 INJECT_GAP = 20
-#: Rises a bounded trace wait may take: a reload after a completed START write, a credit rise
-#: after a START, a pad level after a DATA_CTRL write.
-TRACE_BOUND = 2 * LONG_CREDIT + 32
-START_ATTEMPTS = 4
+#: Counts a preset is written ahead of the live count, above the two AXI writes that carry it.
+MATCH_AHEAD = 0x100
+#: Counts between the two presets of the no-queue leg: the second match lands inside the
+#: first one's WIDE_PULSE.
+IN_PULSE_AHEAD = 200
+#: Rises a bounded trace wait may take: two credit rises after a CTRL write, a match after a
+#: preset write, a pad level after a DATA_CTRL write.
+TRACE_BOUND = 3 * LONG_CREDIT + 32
 #: Cycles the SECONDARY outputs are watched for after the inject, in credit intervals.
 QUIET_INTERVALS = 4
 
@@ -165,23 +174,27 @@ class _OctsTrace:
                 start = None
         return out
 
-    def reload_after(self, mark: int) -> int | None:
-        """The first cycle after `mark` at which the count drops."""
-        for i in range(mark + 1, self.cycle):
-            if self.count[i] < self.count[i - 1]:
+    def first_at(self, target: int, lo: int) -> int | None:
+        """The first cycle at or after `lo` at which the count equals `target`."""
+        for i in range(lo, self.cycle):
+            if self.count[i] == target:
                 return i
         return None
 
+    def off_course(self, lo: int, hi: int) -> list[tuple[int, int]]:
+        """(cycle, step) of every count step in (lo, hi] that is not +1."""
+        steps = ((i, self.count[i] - self.count[i - 1]) for i in range(lo + 1, hi + 1))
+        return [(i, d) for i, d in steps if d != 1]
+
 
 class smc_octs_pulse_timing_test_seq(SmcCsrSeq):
-    """Grade the OCTS pulse widths, credit spacing, START rules, role masks and pad enable."""
+    """Grade the OCTS pulse widths, credit spacing, match rules, role masks and pad enable."""
 
     def __init__(self, name: str = "smc_octs_pulse_timing_test_seq") -> None:
         super().__init__(name)
         self.chk_seen: set[str] = set()
         self.waits: list[str] = []
-        self.dropped_starts = 0
-        self.sync_runs_per_start = 0
+        self.matches = 0
 
     def _chk(self, token: str, text: str) -> None:
         cocotb.log.info("%s: %s", token, text)
@@ -234,30 +247,32 @@ class smc_octs_pulse_timing_test_seq(SmcCsrSeq):
         hi = await self.csr_read(f"{label}_HI", _OCTS_COUNT_HI)
         return (hi << 32) | lo
 
-    async def _start(self, label: str, trace: _OctsTrace) -> int:
-        """Write START and return the trace cycle at which the count reloaded."""
-        mark = trace.cycle
-        await self.csr_write(label, _OCTS_TIMER_START, _OCTS_START)
-        reload = await self._await_trace(f"{label} reload", trace, lambda t: t.reload_after(mark))
-        assert trace.count[reload] == PRESET, (
-            f"{label}: the count reloaded to 0x{trace.count[reload]:x} at trace cycle {reload}, "
-            f"not to the preset 0x{PRESET:x}"
+    async def _match(
+        self, label: str, trace: _OctsTrace, target: int | None = None
+    ) -> tuple[int, int]:
+        """Write a preset ahead of the count; return it and the trace cycle the count equals it."""
+        if target is None:
+            target = trace.count[-1] + MATCH_AHEAD
+        await self.csr_write(f"{label}_LO", _OCTS_PRESET_LO, target & 0xFFFF_FFFF)
+        await self.csr_write(f"{label}_HI", _OCTS_PRESET_HI, target >> 32)
+        written = trace.cycle
+        assert trace.count[-1] < target, (
+            f"{label}: the count is 0x{trace.count[-1]:x} when the TIMER_PRESET_HI write returns, "
+            f"at or past the preset 0x{target:x}; the leg needs the preset ahead of the count"
         )
-        return reload
+        match = await self._await_trace(
+            f"{label} match", trace, lambda t: t.first_at(target, written - 1)
+        )
+        self.matches += 1
+        return target, match
 
-    async def _start_outside_credit_pulse(self, label: str, trace: _OctsTrace) -> int:
-        """Write START until one lands while no credit pulse is out; returns its reload cycle.
-
-        A START written during a credit pulse reloads the count and emits no load pulse, the
-        rule `_pulse_no_queue` grades; a width leg needs the other case.
-        """
-        for attempt in range(START_ATTEMPTS):
-            reload = await self._start(f"{label}_{attempt}", trace)
-            if not trace.credit[reload - 1]:
-                return reload
-            self.dropped_starts += 1
-        raise AssertionError(
-            f"{label}: every one of {START_ATTEMPTS} STARTs landed in a credit pulse"
+    async def _credit_rise(self, label: str, trace: _OctsTrace, nth: int = 1) -> int:
+        """The trace cycle of the `nth` credit rise on the pad after this call."""
+        mark = trace.cycle
+        return await self._await_trace(
+            label,
+            trace,
+            lambda t: (t.rises(t.credit, mark, t.cycle - 1)[nth - 1 : nth] or [None])[0],
         )
 
     # ---- legs --------------------------------------------------------------------------------
@@ -273,7 +288,7 @@ class smc_octs_pulse_timing_test_seq(SmcCsrSeq):
         assert all(state[f"tb_lsio_interface_select[{p}]"] == 0 for p in (SYNC_PAD, CREDIT_PAD)), (
             f"pads {SYNC_PAD}/{CREDIT_PAD} LSIO-selected with TIMER_GPIO_ENABLE clear: {state}"
         )
-        await self.csr_write("CTRL_ENTRY", _OCTS_CTRL, _ctrl(SHORT_CREDIT, 2))
+        await self.csr_write("CTRL_ENTRY", _OCTS_CTRL, _ctrl(SHORT_CREDIT, 1))
         await self.csr_write("PRESET_LO", _OCTS_PRESET_LO, PRESET)
         await self.csr_write("PRESET_HI", _OCTS_PRESET_HI, 0)
 
@@ -304,14 +319,16 @@ class smc_octs_pulse_timing_test_seq(SmcCsrSeq):
         await drive_secondary_sync_then_credits(
             dut, clk, pulse_width=INJECT_WIDTH, num_credits=2, credit_gap_cycles=SHORT_CREDIT + 4
         )
+        await ClockCycles(clk, SHORT_CREDIT + CREDIT_SETTLE_CYCLES)
         count = await self._read_count("COUNT_SECONDARY")
         status = await self.csr_read("STATUS_SECONDARY_RUN", _OCTS_STATUS)
         assert status & _OCTS_STATUS_RUNNING, (
             f"STATUS=0x{status:08x}: the injected sync did not start the SECONDARY"
         )
-        lo, hi = PRESET + SHORT_CREDIT, PRESET + 2 * SHORT_CREDIT + 16
-        assert lo <= count <= hi, (
-            f"SECONDARY COUNT 0x{count:x} after a sync and 2 credits, expected [0x{lo:x}, 0x{hi:x}]"
+        want = PRESET + 3 * SHORT_CREDIT
+        assert count == want, (
+            f"SECONDARY COUNT 0x{count:x} after a sync and 2 credits, expected PRESET + 3 * "
+            f"CREDIT_VAL = 0x{want:x}"
         )
         await ClockCycles(clk, QUIET_INTERVALS * SHORT_CREDIT)
         end = trace.cycle
@@ -334,7 +351,7 @@ class smc_octs_pulse_timing_test_seq(SmcCsrSeq):
         self._chk(
             "CHK-OCTS-SECONDARY-OUTPUTS-QUIET",
             f"SECONDARY strap, sync then 2 credits injected on pads {SYNC_PAD}/{CREDIT_PAD}: "
-            f"RUNNING=1, COUNT=0x{count:x} in [0x{lo:x}, 0x{hi:x}]; over the {end - mark} clk_smc_i "
+            f"RUNNING=1, COUNT=0x{count:x} = PRESET + 3 * CREDIT_VAL; over the {end - mark} clk_smc_i "
             f"from the inject to {QUIET_INTERVALS} x CREDIT_VAL 0x{SHORT_CREDIT:x} past it, the "
             f"timer's sync_load/credit outputs high on {core_high} samples and pad data high on "
             f"{high} samples, {rises} rises; core2pad_en[{SYNC_PAD}]="
@@ -364,19 +381,26 @@ class smc_octs_pulse_timing_test_seq(SmcCsrSeq):
         assert all(owned[f"tb_core2pad_en_o[{p}]"] == 1 for p in (SYNC_PAD, CREDIT_PAD)), (
             f"DATA_CTRL did not take pads {SYNC_PAD}/{CREDIT_PAD} with the select clear: {owned}"
         )
-        reload = await self._start("START_PADS_OFF", trace)
+        preset, match = await self._match("MATCH_PADS_OFF", trace)
         status = await self.csr_read("STATUS_PADS_OFF", _OCTS_STATUS)
-        assert status & _OCTS_STATUS_RUNNING, f"STATUS=0x{status:08x} after START"
+        assert status & _OCTS_STATUS_RUNNING, f"STATUS=0x{status:08x} under the PRIMARY strap"
         await ClockCycles(clk, 2 * SHORT_CREDIT)
         end = trace.cycle
-        low = (end - reload) * 2 - sum(trace.sync[reload:end]) - sum(trace.credit[reload:end])
-        off_rises = len(trace.rises(trace.sync, reload - 1, end - 1)) + len(
-            trace.rises(trace.credit, reload - 1, end - 1)
+        low = (end - match) * 2 - sum(trace.sync[match:end]) - sum(trace.credit[match:end])
+        off_rises = len(trace.rises(trace.sync, match - 1, end - 1)) + len(
+            trace.rises(trace.credit, match - 1, end - 1)
+        )
+        core_load = trace.port_high("tb_octs_core_sync_load_out", match, end)
+        core_credit = trace.port_high("tb_octs_core_credit_out", match, end)
+        assert core_load and core_credit, (
+            f"the timer's own outputs were high on {core_load} (sync load) and {core_credit} "
+            f"(credit) samples over {end - match} clk_smc_i from the preset match at trace cycle "
+            f"{match}; the leg needs both pulses behind the pads it grades"
         )
         assert low == 0 and off_rises == 0, (
             f"with TIMER_GPIO_ENABLE clear the timer reached pads {SYNC_PAD}/{CREDIT_PAD}: data "
-            f"low on {low} samples, {off_rises} rises over {end - reload} clk_smc_i after the "
-            f"START at trace cycle {reload}, although DATA_CTRL holds both pads at 1"
+            f"low on {low} samples, {off_rises} rises over {end - match} clk_smc_i after the "
+            f"preset match at trace cycle {match}, although DATA_CTRL holds both pads at 1"
         )
 
         await self.csr_write("GPIO_ENABLE_SET2", _OCTS_TIMER_GPIO_ENABLE, _OCTS_GPIO_ENABLE)
@@ -398,7 +422,7 @@ class smc_octs_pulse_timing_test_seq(SmcCsrSeq):
         sync_high = sum(trace.sync[mark:end])
         assert len(credit_rises) >= 2 and sync_high == 0, (
             f"with TIMER_GPIO_ENABLE set pad {CREDIT_PAD} showed {len(credit_rises)} credit rises "
-            f"(need >= 2) and pad {SYNC_PAD} was high on {sync_high} samples with no START, over "
+            f"(need >= 2) and pad {SYNC_PAD} was high on {sync_high} samples with no match, over "
             f"{end - mark} clk_smc_i, although DATA_CTRL holds both pads at 1"
         )
         await self.csr_write("SYNC_PAD_RESTORE", SYNC_DATA_CTRL, 0)
@@ -407,8 +431,10 @@ class smc_octs_pulse_timing_test_seq(SmcCsrSeq):
             "CHK-OCTS-GPIO-ENABLE-PADS",
             f"GPIO_ENABLE=1 SECONDARY: select[{SYNC_PAD}:{CREDIT_PAD}]=1, core2pad_en=0/0, "
             f"pad2core_en=1/1; GPIO_ENABLE=0 PRIMARY: select=0/0, DATA_CTRL=0x{REG_DRIVES_ONE:x} "
-            f"took both pads (core2pad_en=1/1) and a START at trace cycle {reload} left them at 1 "
-            f"({low} low samples, {off_rises} rises over {2 * SHORT_CREDIT} clk_smc_i); "
+            f"took both pads (core2pad_en=1/1) and a match of preset 0x{preset:x} at trace cycle "
+            f"{match} left them at 1 ({low} low samples, {off_rises} rises over "
+            f"{2 * SHORT_CREDIT} clk_smc_i) while the timer's own sync-load and credit outputs "
+            f"were high on {core_load} and {core_credit} samples; "
             f"GPIO_ENABLE=1 PRIMARY: select=1/1, core2pad_en=1/1, pad2core_en=0/0, pad "
             f"{CREDIT_PAD} carried {len(credit_rises)} credit rises and pad {SYNC_PAD} stayed 0 "
             f"over {end - mark} clk_smc_i with DATA_CTRL still 0x{REG_DRIVES_ONE:x}; "
@@ -424,83 +450,85 @@ class smc_octs_pulse_timing_test_seq(SmcCsrSeq):
             ctrl = _ctrl(credit, pulse)
             await self.csr_write(f"CTRL_{label}", _OCTS_CTRL, ctrl)
             await self.csr_read(f"CTRL_{label}_RB", _OCTS_CTRL, expected=ctrl)
-            reload = await self._start_outside_credit_pulse(f"START_{label}", trace)
+            settled = await self._credit_rise(f"{label} second credit rise", trace, nth=2)
+            preset, match = await self._match(f"MATCH_{label}", trace)
             await ClockCycles(clk, 3 * credit + want + 4)
             end = trace.cycle - 1
-            sync_runs = trace.runs(trace.sync, reload - 1, end)
-            credit_runs = trace.runs(trace.credit, reload, end)
-            credit_rises = trace.rises(trace.credit, reload, end)
-            assert sync_runs and sync_runs[0][0] == reload, (
-                f"{label}: no load pulse starts at the reload cycle {reload}; runs {sync_runs}"
-            )
-            assert [n for _, n in sync_runs] == [want], (
-                f"{label}: load pulse high runs {[n for _, n in sync_runs]} clk_smc_i after the START "
-                f"at {reload}, expected one run of {want} (PULSE_WIDTH {pulse})"
+            sync_runs = trace.runs(trace.sync, settled, end)
+            credit_runs = trace.runs(trace.credit, settled, end)
+            credit_rises = trace.rises(trace.credit, settled - 1, end)
+            assert sync_runs == [(match, want)], (
+                f"{label}: load pulse (start, length) runs {sync_runs} between trace cycles "
+                f"{settled} and {end}, expected one run of {want} (PULSE_WIDTH {pulse}) that "
+                f"starts at {match}, the cycle the count equals the preset 0x{preset:x}"
             )
             assert len(credit_runs) >= 2 and all(n == want for _, n in credit_runs), (
                 f"{label}: credit pulse high runs {[n for _, n in credit_runs]} clk_smc_i, expected "
                 f">= 2 runs of {want} (PULSE_WIDTH {pulse})"
             )
             gaps = [b - a for a, b in zip(credit_rises, credit_rises[1:])]
-            assert credit_rises[0] - reload == credit and all(g == credit for g in gaps), (
-                f"{label}: credit rises at {credit_rises} after the START at {reload}: first at "
-                f"+{credit_rises[0] - reload}, spacings {gaps}, expected every one == CREDIT_VAL "
-                f"{credit}"
+            after = [r for r in credit_rises if r > match]
+            assert len(after) >= 2 and all(g == credit for g in gaps), (
+                f"{label}: credit rises at {credit_rises} around the match at {match}: spacings "
+                f"{gaps}, expected every one == CREDIT_VAL {credit} and >= 2 rises after the match"
             )
-            self.sync_runs_per_start += 1
+            off = trace.off_course(settled, end)
+            assert not off, (
+                f"{label}: the count left its +1 course at (cycle, step) {off[:8]} around the "
+                f"match at {match}; a match does not reload the count"
+            )
             widths.append(
-                f"PW {pulse}: load {sync_runs[0][1]}, credit {[n for _, n in credit_runs]}"
+                f"PW {pulse}: load {sync_runs[0][1]} from the match at {match}, credit "
+                f"{sorted({n for _, n in credit_runs})}"
             )
             periods.append(
-                f"CREDIT_VAL 0x{credit:02x}: first +{credit_rises[0] - reload}, spacings {gaps}"
+                f"CREDIT_VAL 0x{credit:02x}: {len(gaps)} spacings {sorted(set(gaps))}, match "
+                f"{(match - credit_rises[0]) % credit} cycles into an interval"
             )
         self._chk(
             "CHK-OCTS-PULSE-WIDTH",
-            "high run of every load and credit pulse in clk_smc_i == PULSE_WIDTH, 0 -> 1: "
-            + "; ".join(widths)
-            + f"; {self.dropped_starts} STARTs landed in a credit pulse and were repeated",
+            "high run of every load and credit pulse in clk_smc_i == PULSE_WIDTH, 0 -> 1, the "
+            "load pulse rising in the cycle the count equals the preset: " + "; ".join(widths),
         )
         self._chk(
             "CHK-OCTS-CREDIT-PERIOD",
-            "credit rises spaced CREDIT_VAL clk_smc_i, the first one CREDIT_VAL after the START: "
-            + "; ".join(periods),
+            "credit rises spaced CREDIT_VAL clk_smc_i before and after a preset match, the count "
+            "stepping +1 through it: " + "; ".join(periods),
         )
 
-    async def _start_clears_interval(self, trace: _OctsTrace) -> None:
+    async def _match_keeps_interval(self, trace: _OctsTrace) -> None:
         clk = cocotb.top.clk_smc_i
-        credit, pulse = LONG_CREDIT, 2
-        ctrl = _ctrl(credit, pulse)
-        await self.csr_write("CTRL_INTERVAL", _OCTS_CTRL, ctrl)
-        mark = trace.cycle
-        last = await self._await_trace(
-            "INTERVAL credit rise",
-            trace,
-            lambda t: (t.rises(t.credit, mark, t.cycle - 1) or [None])[0],
+        credit, pulse = PULSE_SETTINGS[-1][:2]
+        phase = credit // 3
+        last = await self._credit_rise("INTERVAL credit rise", trace)
+        preset, match = await self._match(
+            "MATCH_INTERVAL", trace, trace.count[last] + credit + phase
         )
-        await ClockCycles(clk, credit // 3)
-        reload = await self._start("START_INTERVAL", trace)
-        assert not trace.credit[reload - 1], (
-            f"the START landed at {reload} inside a credit pulse (rise {last}); no load pulse"
+        assert match == last + credit + phase, (
+            f"the count 0x{trace.count[last]:x} at the credit rise {last} reached the preset "
+            f"0x{preset:x} at trace cycle {match}, not {credit + phase} cycles later"
         )
-        phase = (reload - last) % credit
-        assert phase, (
-            f"the START landed at {reload}, on the old credit phase (rise {last}, CREDIT_VAL "
-            f"{credit}); the leg cannot tell a cleared interval from an untouched one"
-        )
-        old_next = last + credit * ((reload - last + credit - 1) // credit)
         await ClockCycles(clk, credit + pulse + 4)
         end = trace.cycle - 1
-        rises = trace.rises(trace.credit, reload, end)
-        assert rises and rises[0] == reload + credit and rises[0] != old_next, (
-            f"after the START at {reload} ({phase} cycles into an interval that began at {last}) "
-            f"the credit rises are {rises}: expected the first at {reload + credit} (START + "
-            f"CREDIT_VAL), the old phase would have given {old_next}"
+        rises = trace.rises(trace.credit, last, end)
+        sync_rises = trace.rises(trace.sync, last, end)
+        off = trace.off_course(last, end)
+        assert sync_rises == [match], (
+            f"load pulse rises {sync_rises} after the credit rise at {last}, expected one at the "
+            f"match cycle {match}"
         )
+        assert rises == [last + credit, last + 2 * credit], (
+            f"after the match at {match} ({phase} cycles into the interval that began at "
+            f"{last + credit}) the credit rises are {rises}: expected {last + credit} and "
+            f"{last + 2 * credit}; a restarted interval would have pulsed at {match + credit}"
+        )
+        assert not off, f"the count left its +1 course at (cycle, step) {off[:8]} around the match"
         self._chk(
-            "CHK-OCTS-START-CLEARS-INTERVAL",
-            f"CREDIT_VAL 0x{credit:02x}: credit rise at {last}, START landed at {reload} "
-            f"({phase} cycles into the interval), next credit at {rises[0]} == START + CREDIT_VAL; "
-            f"the untouched interval would have pulsed at {old_next}",
+            "CHK-OCTS-MATCH-KEEPS-INTERVAL",
+            f"CREDIT_VAL 0x{credit:02x}: credit rise at {last}, preset 0x{preset:x} matched at "
+            f"{match} ({phase} cycles into the next interval) with one load pulse, next credit at "
+            f"{rises[1]} == the interval's own phase; a restarted interval would have pulsed at "
+            f"{match + credit}; all {end - last} count steps == 1",
         )
 
     async def _pulse_no_queue(self, trace: _OctsTrace) -> None:
@@ -509,54 +537,42 @@ class smc_octs_pulse_timing_test_seq(SmcCsrSeq):
         ctrl = _ctrl(credit, pulse)
         await self.csr_write("CTRL_WIDE", _OCTS_CTRL, ctrl)
         await self.csr_read("CTRL_WIDE_RB", _OCTS_CTRL, expected=ctrl)
-        mark = trace.cycle
-        rise = await self._await_trace(
-            "WIDE credit rise",
-            trace,
-            lambda t: (t.rises(t.credit, mark, t.cycle - 1) or [None])[0],
-        )
-        reload = await self._start("START_IN_PULSE", trace)
-        before = trace.count[reload - 1]
-        assert trace.credit[reload - 1] and reload - rise < pulse, (
-            f"the START landed at {reload}, outside the credit pulse that rose at {rise} "
-            f"(width {pulse}); the no-queue rule needs a START inside a pulse"
+        first, rise = await self._match("MATCH_WIDE", trace)
+        second, inside = await self._match("MATCH_IN_PULSE", trace, first + IN_PULSE_AHEAD)
+        await self.csr_read("MATCH_IN_PULSE_LO_RB", _OCTS_PRESET_LO, expected=second & 0xFFFF_FFFF)
+        await self.csr_read("MATCH_IN_PULSE_HI_RB", _OCTS_PRESET_HI, expected=second >> 32)
+        assert trace.sync[inside - 1] and inside - rise < pulse, (
+            f"the second preset 0x{second:x} matched at {inside}, outside the load pulse that "
+            f"rose at {rise} (width {pulse}); the no-queue rule needs a match inside a pulse"
         )
         await ClockCycles(clk, credit + pulse + 8)
         end = trace.cycle - 1
-        sync_high = sum(trace.sync[rise : end + 1])
-        credit_runs = trace.runs(trace.credit, rise - 1, end)
-        credit_rises = trace.rises(trace.credit, reload, end)
-        assert sync_high == 0, (
-            f"the START at {reload}, {reload - rise} cycles into the credit pulse of {pulse}, "
-            f"drove pad {SYNC_PAD} high on {sync_high} samples; a trigger during a pulse is not "
-            f"queued"
+        sync_runs = trace.runs(trace.sync, rise - 1, end)
+        credit_high = sum(trace.credit[rise : rise + pulse])
+        off = trace.off_course(rise, end)
+        assert sync_runs == [(rise, pulse)], (
+            f"load pulse (start, length) runs {sync_runs} from the first match at {rise} to "
+            f"{end}: expected the one run ({rise}, {pulse}); the second match at {inside}, "
+            f"{inside - rise} cycles into it, is dropped, not queued"
         )
-        assert credit_runs and credit_runs[0] == (rise, pulse), (
-            f"the credit pulse under the START ran {credit_runs[:1]} (start, length), expected "
-            f"({rise}, {pulse})"
-        )
-        assert credit_rises and credit_rises[0] == reload + credit, (
-            f"credit rises after the in-pulse START at {reload}: {credit_rises}, expected the "
-            f"first at {reload + credit}"
-        )
-        assert before > PRESET, (
-            f"count 0x{before:x} the cycle before the START is not above the preset"
+        assert not off, (
+            f"the count left its +1 course at (cycle, step) {off[:8]} around the dropped match at "
+            f"{inside}"
         )
         self._chk(
             "CHK-OCTS-PULSE-NO-QUEUE",
-            f"CREDIT_VAL 0x{credit:02x} PULSE_WIDTH 0x{pulse:02x}: START landed at {reload}, "
-            f"{reload - rise} cycles into the credit pulse that rose at {rise}: count reloaded "
-            f"0x{before:x} -> 0x{PRESET:x}, pad {SYNC_PAD} high on {sync_high} samples over "
-            f"{end - rise} clk_smc_i, the credit pulse ran {credit_runs[0][1]} cycles, next credit "
-            f"at {credit_rises[0]} == START + CREDIT_VAL; {self.sync_runs_per_start} STARTs "
-            f"outside a pulse each gave one load pulse",
+            f"CREDIT_VAL 0x{credit:02x} PULSE_WIDTH 0x{pulse:02x}: preset 0x{first:x} matched at "
+            f"{rise} and its load pulse ran {sync_runs[0][1]} cycles; preset 0x{second:x} matched "
+            f"at {inside}, {inside - rise} cycles into that pulse, and pad {SYNC_PAD} showed no "
+            f"second pulse over the {end - rise} clk_smc_i watched; all count steps == 1; pad "
+            f"{CREDIT_PAD} was high on {credit_high} samples under the load pulse; "
+            f"{self.matches - 1} matches outside a load pulse each raised the load output",
         )
 
     async def _primary_ignores_inputs(self, trace: _OctsTrace) -> None:
         dut = cocotb.top
         clk = dut.clk_smc_i
-        credit, pulse = SHORT_CREDIT, 2
-        await self.csr_write("CTRL_INJECT", _OCTS_CTRL, _ctrl(credit, pulse))
+        credit = SHORT_CREDIT
         mark = trace.cycle
         for _ in range(INJECT_PULSES):
             await pulse_high(dut.tb_octs_sync_load_ext, clk, INJECT_WIDTH, INJECT_GAP)
@@ -565,8 +581,7 @@ class smc_octs_pulse_timing_test_seq(SmcCsrSeq):
         dut.tb_octs_cnt_credit_ext.value = 0
         await ClockCycles(clk, 2 * credit)
         end = trace.cycle - 1
-        deltas = [trace.count[i] - trace.count[i - 1] for i in range(mark + 1, end + 1)]
-        off = [(mark + 1 + i, d) for i, d in enumerate(deltas) if d != 1]
+        off = trace.off_course(mark, end)
         status = await self.csr_read("STATUS_INJECT", _OCTS_STATUS)
         assert not off, (
             f"PRIMARY count left its +1 course at (cycle, step) {off[:8]} while {INJECT_PULSES} "
@@ -588,7 +603,7 @@ class smc_octs_pulse_timing_test_seq(SmcCsrSeq):
             "CHK-OCTS-PRIMARY-IGNORES-INPUTS",
             f"PRIMARY running, {INJECT_PULSES} sync and {INJECT_PULSES} credit pulses of "
             f"{INJECT_WIDTH} clk_smc_i injected on pads {SYNC_PAD}/{CREDIT_PAD}: all "
-            f"{len(deltas)} count steps == 1 (count 0x{trace.count[mark]:x} -> "
+            f"{end - mark} count steps == 1 (count 0x{trace.count[mark]:x} -> "
             f"0x{trace.count[end]:x}), STATUS=0x{status:08x}, own credit rises {len(rises)} "
             f"spaced {sorted(set(gaps))}; the timer's sync_load/credit input ports were high on "
             f"{reached} samples (the padring disables a PRIMARY's pad receivers); the same pins "
@@ -611,10 +626,10 @@ class smc_octs_pulse_timing_test_seq(SmcCsrSeq):
             await self._entry()
             secondary = await self._secondary_phase(trace)
             await self._gpio_enable_pads(trace, secondary)
-            await self._pulse_width_and_period(trace)
-            await self._start_clears_interval(trace)
-            await self._pulse_no_queue(trace)
             await self._primary_ignores_inputs(trace)
+            await self._pulse_width_and_period(trace)
+            await self._match_keeps_interval(trace)
+            await self._pulse_no_queue(trace)
             self._timeout_paths(trace)
         finally:
             trace.stop = True

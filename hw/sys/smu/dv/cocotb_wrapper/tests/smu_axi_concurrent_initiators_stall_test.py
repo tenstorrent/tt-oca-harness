@@ -11,9 +11,12 @@ reads and writes ext_out, and the ext_in master sends requests to neither
 aperture while the ext_out responder withholds READY and delays B and R. Then
 interleaved IDs through both converters, the smc_out and ext_in forwarding
 cells, the ext_in DECERR cell, the aperture edges at the reset sizes, the 57-bit
-carry, the 32-bit SEP size edge and a reprogram with a read in flight. An SMC
-request into the SMC aperture stays inside the SMC, so that DECERR cell is
-printed as not drivable. The SEP aperture registers are written over the SEP
+carry, the edge of the fixed size above 2^32, a size write that must change
+nothing (SEP_REGION_SIZE is read-only) and a base reprogram with a read in
+flight. An SMC
+request issued into the SMC aperture stays inside the SMC and this leaf
+programs no output remap, so it does not drive that DECERR cell and prints it
+as not drivable. The SEP aperture registers are written over the SEP
 debug module's system bus; no SEP traffic is driven. Observation is passive.
 VCS is the run of record; the bench checkers print their CHK-AXI-SVA lines at
 final, and on another simulator the leaf prints INFO-RUN-MODE.

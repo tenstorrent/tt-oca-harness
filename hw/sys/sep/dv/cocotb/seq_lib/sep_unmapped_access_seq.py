@@ -13,13 +13,15 @@ the write response.
 This module builds the address sets that sit next to live registers but own
 none, and that no other leaf probes:
 
-* system-CSR holes: the gaps between the remap, filter and SEP CPU control
-  blocks, the space past the SEP CPU control extent, and the gaps around the
-  cold and warm scratch banks;
+* system-CSR holes: the unbacked words of the scratch, remap, filter and SEP
+  CPU control pages next to their registers, and the reserved words between
+  those pages;
 * the reserved row above SEP CPU control, walked one 64 KiB page at a time;
-* the upper half of the mailbox page, past the mailbox extent;
+* the reserved row above the mailbox pages, one mailbox image up;
 * the space past each eFuse sibling block (interface control, token MMR);
-* the space past the SPI host extent, to the end of its aperture;
+* the space past the SPI host extent, to the end of its aperture: the first two
+  words lie in the span the SPI controller answers itself (the Past Extent
+  note of its row), the rest past it;
 * a hole inside an extent: one word between two mailbox sub-blocks and one
   word between two SEP CPU control registers, each read, written and read
   again;
@@ -29,7 +31,8 @@ none, and that no other leaf probes:
 An array's extent is ``SEP_TOP_<ARRAY>_TOTAL_SIZE`` from the generated
 ``hw/sys/sep/regs/gen/c/sep_addr.h``: the RDL allocates the whole stride to
 every slot, the last one included, so every slot tail is inside the extent and
-reads zero with OKAY. The array's aperture in the map must equal that size.
+reads zero with OKAY. The array's Decoded Extent in the map must equal that
+size.
 
 ``sep_memory_map.rdl`` sets ``ocah_full_stride_extent`` on these arrays, so the map's
 Decoded Extent is the full allocation and the map states OKAY with zero for
@@ -57,9 +60,18 @@ A live word is read before its write, so the closing restore can write the
 pre-test value back. A word with a field that has no RDL reset (the eFuse token
 input words, ``hw/ip/efuse/regs/efuse_mmr.rdl`` RMA_TOKEN_I and
 SEC_DISABLE_TOKEN_I) has no value before its first write, so it is written
-first and is not restored. The generated IP-XACT states which fields carry a
+first and is not restored. The generated register header states which fields carry a
 reset (``sep_reg_meta.word_has_unreset_field``); the generated ``_REG_DEFAULT``
 reads 0 for a field without one and is not used for this.
+
+The map's response columns state how SEP answers "as seen at its inbound AXI
+port" (``hw/sys/sep/doc/memory_map.adoc:71-74``), so the leaf grades every
+probe and tail cell on the SMN inbound master (m_axi). One inbound filter
+entry, ``ADMIT_ENTRY``, admits that master to every probed address; it is
+programmed from the CPU-LSU splice, which the filter does not see. On the
+CPU-LSU path only the cells whose spec text holds for every initiator are
+graded (``lsu_spec_source``); the leaf logs the other LSU cells as
+``OBS-UNMAPPED-LSU``.
 """
 
 from __future__ import annotations
@@ -67,7 +79,13 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from env.sep_axi_agent import SepAxiOp
-from env.sep_decode_resp import Expected, expected_unbacked, logical_region, sep_map_row
+from env.sep_decode_resp import (
+    Expected,
+    expected_unbacked,
+    logical_region,
+    sep_map_row,
+    sep_memory_map,
+)
 from env.sep_spec_tables import mailbox_depth
 from sep_reg_meta import (
     EFUSE_INTERFACE_CTRL,
@@ -78,7 +96,7 @@ from sep_reg_meta import (
     block_names,
     block_size,
     indexed_block_count,
-    iter_ipxact_registers,
+    iter_register_fields,
     register_fields,
     sep_addr_define,
     sym,
@@ -92,7 +110,14 @@ from seq_lib.sep_fabric_csr_bank_seq import (
     ALIAS_END_MASK,
     ALIAS_REGIONS,
     AP_BASE,
+    F_ALLOW_NS,
+    F_ENTRY_ENABLED,
+    F_READ_ALLOWED,
+    F_WRITE_ALLOWED,
+    FILTER_CONFIG,
+    FILTER_END_ADDR,
     FILTER_START_ADDR,
+    FILTER_STRIDE,
     INFILT_BASE,
     INFILT_ENTRIES,
     OUTFILT_BASE,
@@ -120,6 +145,16 @@ PROBE_WDATA = 0x4141_4140
 
 # Reserved-row walk granularity. A DV stimulus spacing, not a register value.
 PAGE = 0x1_0000
+
+# The peripheral crossbar answers every address of this span outside the
+# mailbox and system CSR pages with DECERR, for its inbound and its SEP_LOCAL
+# initiator alike (hw/sys/sep/doc/fabric.adoc:145-152).
+PERIPH_DECERR_SPAN = (0x10A0_8000, 0x10A4_FFFF)
+
+# The inbound filter entry that admits the SMN inbound master to the probes.
+# Its START_ADDR keeps the programmed live value of that slot, which lies
+# below every probe, so only END_ADDR and FILTER_CONFIG change.
+ADMIT_ENTRY = INFILT_ENTRIES - 1
 
 
 def _pow2_ceil(n: int) -> int:
@@ -196,11 +231,80 @@ REFUSE_GROUPS = (
 # of them, so this group is graded by CHK-UNMAPPED-CODE only, not by a refusal
 # checker.
 GROUP_INEXTENT = "in_extent_hole"
-# Groups whose probes reach the system-CSR AXI-Lite port when the system CSR is
-# the point that refuses. The Lite handshake is logged for these. The local
-# crossbar's ext initiator is watched for the same probes: an access that
-# sep_system_peripherals does not decode returns to the local crossbar there.
+# Groups whose probes are watched at the system-CSR AXI-Lite port and at the
+# local crossbar's ext initiator. The peripheral crossbar sends the scratch page
+# and each system CSR page whole to the system CSR block, answers the rest of
+# 0x10A0_8000-0x10A4_FFFF itself with DECERR, and forwards other addresses below
+# 0x4000_0000 to the ext initiator (hw/sys/sep/doc/fabric.adoc:147-154,
+# hw/sys/sep/doc/memory_map.adoc:113-115).
 LITE_WATCHED = (GROUP_SYSCSR, GROUP_RESERVED)
+
+
+def loopback_refused(group: str, addr: int) -> bool:
+    """Whether a watched probe at ``addr`` must not reach the ext initiator.
+
+    The peripheral crossbar answers 0x10A0_8000-0x10A4_FFFF itself
+    (hw/sys/sep/doc/fabric.adoc:148-152), so a system-CSR hole or a reserved
+    address in that span never returns to the ext initiator. No text states
+    which local-crossbar target takes a reserved address above that span, so
+    its arrival at the ext initiator is logged only.
+    """
+    lo, hi = PERIPH_DECERR_SPAN
+    return group == GROUP_SYSCSR or lo <= addr <= hi
+
+
+# The pages the peripheral crossbar sends whole to the system CSR block, as the
+# unit rows of the generated map (sep-components view keys).
+SYSCSR_PAGE_KEYS = (
+    "main:sep_scratch_wrap",
+    "main:sep_remap_wrap",
+    "main:outbound_filter_ctrl_wrap",
+    "main:inbound_filter_ctrl_wrap",
+    "main:sep_cpu_ctrl",
+)
+
+
+def _syscsr_pages() -> tuple[tuple[int, int], ...]:
+    """``(base, end)`` of each page in ``SYSCSR_PAGE_KEYS``, from the generated map."""
+    rows = {r["key"]: r for r in sep_memory_map.VIEWS["sep-components"]["rows"]}
+    return tuple((rows[k]["base"], rows[k]["end"]) for k in SYSCSR_PAGE_KEYS)
+
+
+SYSCSR_PAGES = _syscsr_pages()
+
+
+def reaches_syscsr(addr: int) -> bool:
+    """Whether the peripheral crossbar sends ``addr`` to the system CSR block."""
+    return any(base <= addr <= end for base, end in SYSCSR_PAGES)
+
+
+# Read data of the SLVERR that a vendored block's wrapper gives for the rest of
+# its 4 KiB page (doc/trm/src/memory_map.adoc:102-105, Address Ownership).
+WRAPPER_PAST_RDATA = 0xBADCAB1E
+
+
+def lsu_spec_source(addr: int, e: Expected, group: str | None) -> tuple[str, bool] | None:
+    """The spec text that states the cell of ``addr`` for the CPU-LSU path too, or None.
+
+    The map cells are the inbound-port view. Three kinds of cell are stated for
+    every initiator: the peripheral crossbar's DECERR span, the SPI controller
+    page (the controller answers past its extent itself), and the SLVERR a
+    register block gives past its last register. The flag says whether that text
+    also states the read data: the SPI page row, and the SLVERR with
+    ``WRAPPER_PAST_RDATA`` of a vendored block's wrapper. The DECERR span and a
+    generated block's SLVERR state the response code only.
+    """
+    lo, hi = PERIPH_DECERR_SPAN
+    if lo <= addr <= hi and not reaches_syscsr(addr):
+        return "fabric.adoc:145-152", False
+    if group == GROUP_SPI:
+        return "sep_memory_map.rdl:47-48", True
+    if e.column == "Past Extent" and e.resp == RESP_SLVERR:
+        if e.rdata == WRAPPER_PAST_RDATA:
+            return "doc/trm/src/memory_map.adoc:102-105", True
+        return "memory_map.adoc:83-84", False
+    return None
+
 
 # First word of the External row of the SEP CPU logical map. The local crossbar
 # sends it to sep_system_peripherals, whose peripheral crossbar forwards an
@@ -217,7 +321,7 @@ TOKEN_MATCH_FAULT_RESET = EFUSE_MMR.reset32("TOKEN_MATCH_FAULT")
 _ARRAYS = (
     (
         "local_master_alias_remap_ctrl",
-        "LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP",
+        "SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP",
         ALIAS_REGIONS,
     ),
     ("outbound_filter_ctrl", "OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL", OUTFILT_ENTRIES),
@@ -281,10 +385,10 @@ class SepUnmappedCfg:
             if bases[-1] + stride > bases[0] + total:
                 raise RuntimeError(f"{name}: the last slot stride ends past TOTAL_SIZE 0x{total:x}")
             row = sep_map_row(bases[0])
-            if row.base != bases[0] or row.end - row.base + 1 != total:
+            if row.base != bases[0] or row.extent != total:
                 raise RuntimeError(
-                    f"{name}: map row {row.unit} 0x{row.base:08x}-0x{row.end:08x} is not the "
-                    f"array aperture base 0x{bases[0]:08x} + TOTAL_SIZE 0x{total:x}"
+                    f"{name}: map row {row.unit} at 0x{row.base:08x} has Decoded Extent "
+                    f"0x{row.extent:x}, not the array base 0x{bases[0]:08x} + TOTAL_SIZE 0x{total:x}"
                 )
             extent_end = bases[0] + total
             self.array_extent[name] = (bases[0], total)
@@ -293,7 +397,7 @@ class SepUnmappedCfg:
                 # One distinct, non-zero programmed word per slot. The alias
                 # remap uses REGION_END (4 KB-aligned, valid stays clear); the
                 # filters use START_ADDR (entry_enabled stays clear).
-                if prefix == "LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP":
+                if prefix == "SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP":
                     addr = base + ALIAS_END
                     value = ((0x40 + i) << 12) & ALIAS_END_MASK
                 else:
@@ -315,7 +419,7 @@ class SepUnmappedCfg:
                     )
             # The first word past the array aperture. It is a refusal point only
             # where no other RDL block owns it: the word past the alias-remap
-            # array is AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP[0], a live word.
+            # array is SEP_REMAP_WRAP_AP_OUTPUT_REMAP_OUTPUT_REMAP[0], a live word.
             ap_end = bases[0] + total
             if _rdl_owner(ap_end) is None:
                 self.tails.append(
@@ -333,12 +437,12 @@ class SepUnmappedCfg:
     def _build_syscsr(self) -> None:
         g = GROUP_SYSCSR
         ap_last = REMAP_REGIONS - 1
-        ap_end = _slot_base("AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP", ap_last) + _slot_size(
-            "AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP", ap_last
+        ap_end = _slot_base("SEP_REMAP_WRAP_AP_OUTPUT_REMAP_OUTPUT_REMAP", ap_last) + _slot_size(
+            "SEP_REMAP_WRAP_AP_OUTPUT_REMAP_OUTPUT_REMAP", ap_last
         )
-        stee_end = _slot_base("STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP", ap_last) + _slot_size(
-            "STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP", ap_last
-        )
+        stee_end = _slot_base(
+            "SEP_REMAP_WRAP_STEE_OUTPUT_REMAP_OUTPUT_REMAP", ap_last
+        ) + _slot_size("SEP_REMAP_WRAP_STEE_OUTPUT_REMAP_OUTPUT_REMAP", ap_last)
         remap_img = ALIAS_BASE + _pow2_ceil(stee_end - ALIAS_BASE)
         out_last = OUTFILT_ENTRIES - 1
         out_img = OUTFILT_BASE + _pow2_ceil(
@@ -364,13 +468,13 @@ class SepUnmappedCfg:
             ("ap_output_remap[0]", AP_BASE, 0x00A5_A000),
             (
                 f"ap_output_remap[{ap_last}]",
-                _slot_base("AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP", ap_last),
+                _slot_base("SEP_REMAP_WRAP_AP_OUTPUT_REMAP_OUTPUT_REMAP", ap_last),
                 0x00C7_C000,
             ),
             ("stee_output_remap[0]", STEE_BASE, 0x00B6_B000),
             (
                 f"stee_output_remap[{ap_last}]",
-                _slot_base("STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP", ap_last),
+                _slot_base("SEP_REMAP_WRAP_STEE_OUTPUT_REMAP_OUTPUT_REMAP", ap_last),
                 0x00D8_D000,
             ),
         ):
@@ -386,27 +490,27 @@ class SepUnmappedCfg:
         # Scratch banks: the first and last SCRATCH word of each bank. A bank's
         # extent is its RDL size, so the word one extent up from SCRATCH_0 is
         # the first word past that bank.
-        cold = RegBlock("SEP_SCRATCH_COLD")
-        warm = RegBlock("SEP_SCRATCH_WARM")
-        cold_base = sym("SEP_SCRATCH_COLD_REG_MAP_BASE_ADDR")
-        warm_base = sym("SEP_SCRATCH_WARM_REG_MAP_BASE_ADDR")
-        cold_end = cold_base + block_size("SEP_SCRATCH_COLD")
-        warm_end = warm_base + block_size("SEP_SCRATCH_WARM")
+        cold = RegBlock("SEP_SCRATCH_WRAP_SCRATCH_COLD")
+        warm = RegBlock("SEP_SCRATCH_WRAP_SCRATCH_WARM")
+        cold_base = sym("SEP_SCRATCH_WRAP_SCRATCH_COLD_REG_MAP_BASE_ADDR")
+        warm_base = sym("SEP_SCRATCH_WRAP_SCRATCH_WARM_REG_MAP_BASE_ADDR")
+        cold_end = cold_base + block_size("SEP_SCRATCH_WRAP_SCRATCH_COLD")
+        warm_end = warm_base + block_size("SEP_SCRATCH_WRAP_SCRATCH_WARM")
         scratch_img = cold_base + _pow2_ceil(warm_end - cold_base)
-        scratch_last = _scratch_count("SEP_SCRATCH_COLD") - 1
-        if _scratch_count("SEP_SCRATCH_WARM") - 1 != scratch_last:
+        scratch_last = _scratch_count("SEP_SCRATCH_WRAP_SCRATCH_COLD") - 1
+        if _scratch_count("SEP_SCRATCH_WRAP_SCRATCH_WARM") - 1 != scratch_last:
             raise RuntimeError("cold and warm scratch banks differ in SCRATCH count")
         for label, blk, reg, value in (
-            ("sep_scratch_cold.SCRATCH_0", cold, "SCRATCH_0_", 0x5C01_D000),
+            ("sep_scratch_wrap.scratch_cold.SCRATCH_0", cold, "SCRATCH_0_", 0x5C01_D000),
             (
-                f"sep_scratch_cold.SCRATCH_{scratch_last}",
+                f"sep_scratch_wrap.scratch_cold.SCRATCH_{scratch_last}",
                 cold,
                 f"SCRATCH_{scratch_last}_",
                 0x5C01_D0F7,
             ),
-            ("sep_scratch_warm.SCRATCH_0", warm, "SCRATCH_0_", 0x5CA2_3000),
+            ("sep_scratch_wrap.scratch_warm.SCRATCH_0", warm, "SCRATCH_0_", 0x5CA2_3000),
             (
-                f"sep_scratch_warm.SCRATCH_{scratch_last}",
+                f"sep_scratch_wrap.scratch_warm.SCRATCH_{scratch_last}",
                 warm,
                 f"SCRATCH_{scratch_last}_",
                 0x5CA2_30F7,
@@ -430,6 +534,7 @@ class SepUnmappedCfg:
             (warm_base - 4, "last word before the warm scratch bank"),
             (warm_end, "warm scratch SCRATCH_0, one bank extent up"),
             (scratch_img - 4, "last word below one scratch-pair image up"),
+            (scratch_img, "cold scratch SCRATCH_0, one scratch-pair image up"),
         ):
             for op in ("r", "w"):
                 self.probes.append(Probe(g, addr, op, note))
@@ -454,7 +559,7 @@ class SepUnmappedCfg:
         g = GROUP_MBOX
         mb_base = sym("AXIL_MAILBOX_REG_MAP_BASE_ADDR")
         upper = mb_base + _pow2_ceil(block_size("AXIL_MAILBOX"))
-        upper_end = ALIAS_BASE  # next RDL block after the mailbox page
+        upper_end = ALIAS_BASE  # next RDL block after the reserved row
         n_in = indexed_block_count("AXIL_MAILBOX_INBOUND_MAILBOX")
         out0 = RegBlock("AXIL_MAILBOX_OUTBOUND_MAILBOX_0")
         in_last = RegBlock(f"AXIL_MAILBOX_INBOUND_MAILBOX_{n_in - 1}")
@@ -497,18 +602,18 @@ class SepUnmappedCfg:
                 ("r", "w"),
                 f"inbound mailbox {n_in - 1} WIRQT, one mailbox image up",
             ),
-            (upper + (upper_end - upper) // 2, ("r", "w"), "middle of the upper half"),
-            (upper_end - 4, ("r", "w"), "last word of the mailbox page"),
+            (upper + (upper_end - upper) // 2, ("r", "w"), "middle of the reserved row"),
+            (upper_end - 4, ("r", "w"), "last word of the reserved row"),
         ):
             for op in ops:
                 self.probes.append(Probe(g, addr, op, note))
 
     # --- eFuse siblings ----------------------------------------------------
     def _build_efuse(self) -> None:
-        ctrl_base = sym("EFUSE_INTERFACE_CTRL_REG_MAP_BASE_ADDR")
-        ctrl_end = ctrl_base + block_size("EFUSE_INTERFACE_CTRL")
-        mmr_base = sym("EFUSE_MMR_REG_MAP_BASE_ADDR")
-        mmr_end = mmr_base + block_size("EFUSE_MMR")
+        ctrl_base = sym("SEP_EFUSE_WRAP_EFUSE_INTERFACE_CTRL_REG_MAP_BASE_ADDR")
+        ctrl_end = ctrl_base + block_size("SEP_EFUSE_WRAP_EFUSE_INTERFACE_CTRL")
+        mmr_base = sym("SEP_EFUSE_WRAP_EFUSE_MMR_REG_MAP_BASE_ADDR")
+        mmr_end = mmr_base + block_size("SEP_EFUSE_WRAP_EFUSE_MMR")
         # The two siblings sit in equal windows in the generated map, so the
         # spacing of their bases is the window size of each.
         window = mmr_base - ctrl_base
@@ -540,8 +645,12 @@ class SepUnmappedCfg:
                 LiveWord("efuse_mmr.TOKEN_MATCH_FAULT", TOKEN_MATCH_FAULT),
             )
         )
-        ctrl_img = _pow2_ceil(block_size("EFUSE_INTERFACE_CTRL"))
-        mmr_img = _pow2_ceil(block_size("EFUSE_MMR"))
+        # The map states a refusal for every word of each sibling's window past
+        # its registers. An image probe is a live word plus the next power of two
+        # at or above the extent, inside that window: a decoder that drops the
+        # address bits above the extent returns the live word there.
+        ctrl_img = _pow2_ceil(block_size("SEP_EFUSE_WRAP_EFUSE_INTERFACE_CTRL"))
+        mmr_img = _pow2_ceil(block_size("SEP_EFUSE_WRAP_EFUSE_MMR"))
         # The map states one read word past this extent. Probe both 32-bit lanes of
         # the 64-bit bus: the first word past the extent, and the first word past
         # it with the other value of address bit 2.
@@ -555,15 +664,9 @@ class SepUnmappedCfg:
         ):
             for op in ("r", "w"):
                 self.probes.append(Probe(GROUP_EFUSE_CTRL, addr, op, note))
-        # The token span past the efuse_mmr extent, 0x1093_0574 to 0x1093_05FF,
-        # answers DECERR with read data 0xBADCAB1E:
-        # hw/sys/sep/regs/include/sep_memory_map.rdl:52 (efuse_mmr past-extent
-        # response; the sibling efuse_interface_ctrl answers SLVERR at :49)
-        # states it, and CHK-UNMAPPED-CODE grades it.
-        # hw/sys/sep/doc/otp_fuse_controller.adoc:44-47 gives SLVERR up to "the
-        # end of the last register window", which can mean the last token
-        # register (0x1093_0573) or the aperture end (0x1093_05FF), so the
-        # leaf also logs each code of the span as OBS-EFUSE-TOKEN-PAST-CODE.
+        # The token window past the efuse_mmr extent, 0x1093_0474 to 0x1093_07FF,
+        # answers SLVERR with read data 0x0: hw/sys/sep/doc/otp_fuse_controller.adoc:51-52
+        # (the MMR block past its last register).
         for addr, note in (
             (mmr_end, "first word past the efuse_mmr extent (after TOKEN_MATCH_FAULT)"),
             (mmr_base + mmr_img + tok0, "RMA_SIP_TOKEN_I[0], one extent image up"),
@@ -590,6 +693,7 @@ class SepUnmappedCfg:
                 LiveWord("spi_controller.CONFIGOPTS", spi.addr("CONFIGOPTS")),
             )
         )
+        self.spi_note_words = {end, end + 4}
         img = _pow2_ceil(block_size("SPI_CONTROLLER"))
         for addr, note in (
             (end, "first word past the spi_controller extent"),
@@ -607,7 +711,7 @@ class SepUnmappedCfg:
         # gap response (ocah_gap_resp,
         # hw/ip/axi_lite_mailbox_unit/regs/axil_mailbox_sep_wrap.rdl:35,
         # SLVERR, 0x0 / SLVERR). The SEP CPU control word answers the SEP hole
-        # response (ocah_hole_resp, hw/sys/sep/regs/include/sep_memory_map.rdl:13,
+        # response (ocah_hole_resp, hw/sys/sep/regs/include/sep_memory_map.rdl:16,
         # OKAY, 0x0 / OKAY). Each word is read, written with PROBE_WDATA and
         # read again; the second read shows the write was discarded. Each unit
         # is probed on both 32-bit lanes of the bus.
@@ -627,19 +731,19 @@ class SepUnmappedCfg:
             for op in ("r", "w", "r"):
                 self.probes.append(Probe(g, addr, op, note))
         # Offset 0 of SEP CPU control lies below its first register,
-        # CLOCK_GATE_CTRL. hw/sys/sep/regs/include/sep_memory_map.rdl:13
+        # CLOCK_GATE_CTRL. hw/sys/sep/regs/include/sep_memory_map.rdl:16
         # states the hole response (OKAY, 0x0 / OKAY). The leaf grades it as
         # CHK-CPU-CTRL-BASE-CODE outside the graded walk.
         self.cpu_ctrl_base = sym("SEP_CPU_CTRL_REG_MAP_BASE_ADDR")
 
     def _self_check(self) -> None:
         backed = {
-            a + 4 * i
-            for a, width, _f in iter_ipxact_registers()
-            for i in range(max(1, width // 32))
+            a + 4 * i for a, width, _f in iter_register_fields() for i in range(max(1, width // 32))
         }
         for p in self.probes:
             e = self.expect[(p.addr, p.op)] = expected_unbacked(p.addr, p.op)
+            if e.latch and p.addr not in self.spi_note_words:
+                raise RuntimeError(f"{_probe_desc(p)}: the map states it also latches {e.latch}")
             if p.group == GROUP_INEXTENT:
                 if e.column != "Hole in Extent" or p.addr in backed:
                     raise RuntimeError(
@@ -713,6 +817,11 @@ class SepUnmappedCfg:
             later = self.probes[self.probes.index(p) + 1 :]
             if not any(q.addr == p.addr and q.op == "r" for q in later):
                 raise RuntimeError(f"{_probe_desc(p)}: no read follows the write")
+        watched = {reaches_syscsr(p.addr) for p in self.probes if p.group in LITE_WATCHED}
+        if watched != {False, True}:
+            raise RuntimeError(
+                "the watched probes must include words inside and outside the system CSR pages"
+            )
         for g in (GROUP_EFUSE_CTRL, GROUP_SPI):
             lanes = {p.addr & 0x4 for p in self.probes if p.group == g and p.op == "r"}
             if lanes != {0, 4}:
@@ -723,6 +832,58 @@ class SepUnmappedCfg:
                 f"TOKEN_MATCH_FAULT 0x{TOKEN_MATCH_FAULT:08x} is not the last word of "
                 f"the efuse_mmr extent (ends 0x{self.mmr_end - 1:08x})"
             )
+        self._build_lsu_sources()
+        self._build_admit()
+
+    def _build_lsu_sources(self) -> None:
+        """``lsu_source[(addr, op)]``: the spec text that grades the cell on the CPU-LSU path,
+        and whether that text also states the read data (``lsu_rdata``).
+
+        A cell with no such text is an observation there. A cell in the
+        peripheral crossbar's DECERR span must be DECERR in the map, or the map
+        and fabric.adoc disagree and the leaf refuses to build.
+        """
+        groups = {p.addr: p.group for p in self.probes}
+        self.lsu_source: dict[tuple[int, str], str] = {}
+        self.lsu_rdata: set[tuple[int, str]] = set()
+        lo, hi = PERIPH_DECERR_SPAN
+        for (addr, op), e in self.expect.items():
+            hit = lsu_spec_source(addr, e, groups.get(addr))
+            if hit is None:
+                continue
+            src, states_rdata = hit
+            if lo <= addr <= hi and not reaches_syscsr(addr) and e.resp != RESP_DECERR:
+                raise RuntimeError(
+                    f"{op} 0x{addr:08x}: fabric.adoc states DECERR, the map states "
+                    f"{e.cell!r} ({e.row}, {e.column})"
+                )
+            self.lsu_source[(addr, op)] = src
+            if states_rdata:
+                self.lsu_rdata.add((addr, op))
+        if (self.mmr_end, "r") not in self.lsu_source:
+            raise RuntimeError(
+                f"the first word past TOKEN_MATCH_FAULT 0x{self.mmr_end:08x} has no "
+                "initiator-independent cell, so CHK-TOKEN-FAULT-EXTENT cannot grade it on the LSU"
+            )
+
+    def _build_admit(self) -> None:
+        """The window of ``ADMIT_ENTRY``: from its slot's programmed START_ADDR to the
+        last probed word, every address below 0x4000_0000 (memory_map.adoc:115-117)."""
+        start = next(
+            w.value
+            for w in self.live
+            if w.addr == INFILT_BASE + ADMIT_ENTRY * FILTER_STRIDE + FILTER_START_ADDR
+        )
+        addrs = [p.addr for p in self.probes] + [t.addr for t in self.tails]
+        addrs.append(self.cpu_ctrl_base)
+        end = max(addrs) & ~0x7
+        if start > min(addrs) or end >= 0x4000_0000:
+            raise RuntimeError(
+                f"inbound admit window 0x{start:08x}..0x{end | 0x7:08x} does not hold every "
+                f"probe 0x{min(addrs):08x}..0x{max(addrs):08x} below 0x4000_0000"
+            )
+        self.admit_start = start
+        self.admit_end = end
 
     @property
     def probe_watch(self) -> list[int]:
@@ -743,6 +904,9 @@ class SepUnmappedCfg:
         )
         n_in = sum(1 for t in self.tails if t.in_extent)
         return (
+            f"lsu-graded-cells={len(self.lsu_source)} of {len(self.expect)} "
+            f"inbound-admit=entry{ADMIT_ENTRY}:0x{self.admit_start:08x}.."
+            f"0x{self.admit_end | 0x7:08x} "
             f"live={len(self.live)} programmed={len(self.programmed)} "
             f"no-rdl-reset={len(self.unreset)} "
             f"probes={len(self.probes)} [{per}] tails={len(self.tails)} "
@@ -778,24 +942,31 @@ class SepUnmappedAccess:
         self.pre: dict[int, int] = {}
         self.names = {w.addr: w.name for w in cfg.live}
         self.decerr_reported = 0
+        # DECERR reads the SMN inbound master reported.
+        self.ext_decerr_reads = 0
         # Error-response reads, and how many of them the monitor lane-checked.
         self.err_reads = 0
         self.err_reads_lane_checked = 0
+        self._admit_orig: dict[int, int] = {}
 
     async def access(
-        self, op: str, addr: int, *, wdata: int = 0, may_refuse: bool
+        self, op: str, addr: int, *, wdata: int = 0, may_refuse: bool, ext: bool = False
     ) -> tuple[int, int, bool]:
         """One 32-bit single. ``may_refuse`` grades the response here, not in the scoreboard.
 
-        A DECERR credit is armed around every such access and handed back
-        unless a DECERR beat consumed it, the way the dead-space probe does it.
+        ``ext`` issues it on the SMN inbound master (m_axi) instead of the
+        CPU-LSU splice. On the LSU a DECERR credit is armed around every such
+        access and handed back unless a DECERR beat consumed it, the way the
+        dead-space probe does it; the m_axi monitor does not fail on DECERR.
         """
-        mon = self.test.env.axi_monitor
+        env = self.test.env
+        mon = env.ext_axi_monitor if ext else env.axi_monitor
         axi_op = SepAxiOp.WRITE if op == "w" else SepAxiOp.READ
         kwargs = {}
         check_err_lanes = may_refuse and op == "r"
-        if may_refuse:
+        if may_refuse and not ext:
             mon.arm_expected_decerr(1)
+        if may_refuse:
             if op == "w":
                 kwargs["allow_unverified_write_resp"] = True
             else:
@@ -815,7 +986,10 @@ class SepUnmappedAccess:
             # the caller grades that data.
             mon.open_error_rdata_window()
         try:
-            await self.test.start_seq(seq)
+            if ext:
+                await self.test.start_ext_seq(seq)
+            else:
+                await self.test.start_seq(seq)
         finally:
             if check_err_lanes:
                 mon.close_error_rdata_window()
@@ -823,12 +997,116 @@ class SepUnmappedAccess:
             self.err_reads += 1
             if mon.r_beats_lane_checked > checked0:
                 self.err_reads_lane_checked += 1
-        if may_refuse:
+        if ext:
+            if op == "r" and not seq.timed_out and seq.resp_code == RESP_DECERR:
+                self.ext_decerr_reads += 1
+        elif may_refuse:
             if seq.timed_out or seq.resp_code != RESP_DECERR:
                 mon.release_expected_decerr(1)
             else:
                 self.decerr_reported += 1
         return seq.resp_code, seq.rdata & 0xFFFF_FFFF, seq.timed_out
+
+    def _admit_words(self) -> tuple[int, int, int, int]:
+        """START_ADDR hi, END_ADDR lo and hi, FILTER_CONFIG lo of ``ADMIT_ENTRY``."""
+        slot = INFILT_BASE + ADMIT_ENTRY * FILTER_STRIDE
+        return (
+            slot + FILTER_START_ADDR + 4,
+            slot + FILTER_END_ADDR,
+            slot + FILTER_END_ADDR + 4,
+            slot + FILTER_CONFIG,
+        )
+
+    async def open_inbound(self) -> list[str]:
+        """Admit the SMN inbound master to every probe through ``ADMIT_ENTRY``.
+
+        The entry is programmed from the CPU-LSU splice. Its START_ADDR keeps
+        the slot's programmed live value. The words it changes are re-read and
+        the snapshot takes their new values, so a probe write that moves one is
+        still seen. Returns CTRL-MISSING reasons: the entry must read back
+        enabled with read and write allowed and the programmed END_ADDR, a
+        programmed system-CSR word must read back its value through m_axi, and
+        every higher-priority entry (0 to ``ADMIT_ENTRY`` - 1; the lowest
+        matching entry wins) must read back disabled or with a range that does
+        not overlap the window.
+        """
+        cfg = self.cfg
+        words = self._admit_words()
+        self._admit_orig = {a: self.snap[a] for a in words if a in self.snap}
+        # allow_ns matches the m_axi default AxPROT (non-secure); src_id 0 matches all.
+        cfg_word = F_ENTRY_ENABLED | F_ALLOW_NS | F_READ_ALLOWED | F_WRITE_ALLOWED
+        fails: list[str] = []
+        for addr, data in zip(words, (0, cfg.admit_end, 0, cfg_word)):
+            resp, _d, to = await self.access("w", addr, wdata=data, may_refuse=False)
+            if to or resp != RESP_OKAY:
+                fails.append(f"admit word 0x{addr:08x} write resp={resp} timed_out={to}")
+        for addr in words:
+            resp, val, to = await self.access("r", addr, may_refuse=False)
+            if to or resp != RESP_OKAY:
+                fails.append(f"admit word 0x{addr:08x} read resp={resp} timed_out={to}")
+                continue
+            if addr in self.snap:
+                self.snap[addr] = val
+            if addr == words[1] and (val & ~0x7) != cfg.admit_end:
+                fails.append(f"END_ADDR read 0x{val:08x}, programmed 0x{cfg.admit_end:08x}")
+            if addr == words[3] and (val & cfg_word) != cfg_word:
+                fails.append(f"FILTER_CONFIG read 0x{val:08x}, programmed 0x{cfg_word:08x}")
+        win_lo, win_hi = cfg.admit_start, cfg.admit_end | 0x7
+        shadow: list[str] = []
+        for e in range(ADMIT_ENTRY):
+            slot = INFILT_BASE + e * FILTER_STRIDE
+            got: dict[int, int] = {}
+            for off in (
+                FILTER_CONFIG,
+                FILTER_START_ADDR,
+                FILTER_START_ADDR + 4,
+                FILTER_END_ADDR,
+                FILTER_END_ADDR + 4,
+            ):
+                r, v, t = await self.access("r", slot + off, may_refuse=False)
+                if t or r != RESP_OKAY:
+                    fails.append(f"entry {e} word +0x{off:02x} read resp={r} timed_out={t}")
+                    break
+                got[off] = v
+            if len(got) < 5 or not got[FILTER_CONFIG] & F_ENTRY_ENABLED:
+                continue
+            lo = (got[FILTER_START_ADDR] | got[FILTER_START_ADDR + 4] << 32) & ~0x7
+            hi = (got[FILTER_END_ADDR] | got[FILTER_END_ADDR + 4] << 32) | 0x7
+            shadow.append(f"{e}:0x{lo:x}..0x{hi:x}")
+            if lo <= win_hi and hi >= win_lo:
+                fails.append(
+                    f"entry {e} is enabled (FILTER_CONFIG 0x{got[FILTER_CONFIG]:08x}) on "
+                    f"0x{lo:x}..0x{hi:x}, which overlaps the admit window and takes priority"
+                )
+        w = cfg.lite_ctrl
+        resp, val, to = await self.access("r", w.addr, may_refuse=True, ext=True)
+        if to or resp != RESP_OKAY or val != w.value:
+            fails.append(
+                f"m_axi read of {w.name} 0x{w.addr:08x} answered resp={RESP_NAME.get(resp, resp)} "
+                f"rdata=0x{val:08x} timed_out={to}; programmed 0x{w.value:08x}"
+            )
+        self.log.info(
+            "CTRL-UNMAPPED-INBOUND-ADMIT %s: entry %d admits m_axi r+w on 0x%08x..0x%08x; "
+            "m_axi read of %s answered resp=%s rdata=0x%08x; enabled higher-priority "
+            "entries, none overlapping: [%s]",
+            "PASS" if not fails else "FAIL",
+            ADMIT_ENTRY,
+            win_lo,
+            win_hi,
+            w.name,
+            RESP_NAME.get(resp, resp),
+            val,
+            " ".join(shadow),
+        )
+        return fails
+
+    async def close_inbound(self) -> None:
+        """Write the pre-test words of ``ADMIT_ENTRY`` back, FILTER_CONFIG first,
+        and return their snapshot to those values."""
+        for addr in reversed(self._admit_words()):
+            if addr in self._admit_orig:
+                await self.access("w", addr, wdata=self._admit_orig[addr], may_refuse=False)
+                self.snap[addr] = self._admit_orig[addr]
 
     async def lite_control(self) -> list[str]:
         """Watch one write and one read of a programmed system-CSR word.
@@ -949,13 +1227,15 @@ class SepUnmappedAccess:
                 return w.name
         return None
 
-    async def probe(self, p: Probe) -> ProbeResult:
-        watch = p.group in LITE_WATCHED
+    async def probe(self, p: Probe, *, ext: bool = False) -> ProbeResult:
+        watch = p.group in LITE_WATCHED and not ext
         if watch:
             task, lite = self.test.watch_sys_csr_lite(write=p.op == "w")
             ext_task, ext = self.test.watch_xbar_ext_in(write=p.op == "w")
         try:
-            resp, rdata, to = await self.access(p.op, p.addr, wdata=PROBE_WDATA, may_refuse=True)
+            resp, rdata, to = await self.access(
+                p.op, p.addr, wdata=PROBE_WDATA, may_refuse=True, ext=ext
+            )
         finally:
             if watch:
                 task.kill()
@@ -971,7 +1251,7 @@ class SepUnmappedAccess:
         return res
 
     async def tail(
-        self, t: TailWord, op: str
+        self, t: TailWord, op: str, *, ext: bool = False
     ) -> tuple[int, int, bool, tuple[str, ...], tuple[int, int, bool] | None]:
         """One access to a tail word.
 
@@ -980,13 +1260,13 @@ class SepUnmappedAccess:
         return that ``(resp, rdata, timed_out)``: the extent rule discards the
         write, so the re-read must answer OKAY with zero.
         """
-        resp, rdata, to = await self.access(op, t.addr, wdata=PROBE_WDATA, may_refuse=True)
+        resp, rdata, to = await self.access(op, t.addr, wdata=PROBE_WDATA, may_refuse=True, ext=ext)
         changed: tuple[str, ...] = ()
         reread: tuple[int, int, bool] | None = None
         if op == "w":
             changed = tuple(await self.compare(t.neighbours))
             if t.in_extent:
-                reread = await self.access("r", t.addr, may_refuse=True)
+                reread = await self.access("r", t.addr, may_refuse=True, ext=ext)
         return resp, rdata, to, changed, reread
 
     async def restore(self) -> None:

@@ -29,8 +29,9 @@ score ``dbg_disable.dft_secure`` against Case 3 of the DTP gating ladder
 (hw/sys/sep/dv/docs/SEP_VPLAN.adoc, "Debug-disable gating ladder"): the strap
 is not a term, so the bit must not follow ``secure_tm``. With the strap high,
 two program attempts of the next LC_STATE bit are refused
-(CHK-SECURE-TM-PROG-BLOCK), and each completes with ``program_done`` = 1 and
-``program_status`` = 1 (CHK-STM-PROG-BLOCK-STATUS). The strap is then
+(CHK-SECURE-TM-PROG-BLOCK), and each completes with ``program_busy`` = 0,
+``program_done`` = 1 and ``program_status`` = 1 (CHK-STM-PROG-BLOCK-STATUS,
+``efuse_interface_ctrl.rdl:76``, ``:90``). The strap is then
 lowered; the rest of the walk runs at ``secure_tm=0`` so LC_STATE programming
 is not blocked by ``efuse_guard``.
 
@@ -38,9 +39,11 @@ is not blocked by ``efuse_guard``.
 The test injects a broken pair at the LCC decoder input through the tb_top
 ``lc_sigint_inject_i`` port after the walk. Observation is the DUT
 ``sep_ras_o.lc_sigint_err`` probe plus an AXI ``FEAT_CTRL`` readback of 0 (fail-closed).
-No document states what follows the release of the inject, so after the inject
-falls the leaf logs ``sep_ras_o.lc_sigint_err``, ``FEAT_CTRL`` and
-``lcc_feat_ctrl_probe_o`` (``OBS-LC-SIGINT-RELEASE``) and grades nothing.
+After the inject falls the decoder input is a complementary pair again, so
+``lc_sigint_err`` falls to 0 within a bound of clocks (the line logs
+``release_clks``), and then ``FEAT_CTRL`` and ``lcc_feat_ctrl_probe_o`` both equal
+the profile decode of the last state with the image's ``SIP_DIS`` and ``SYS_DIS``
+(CHK-LC-SIGINT-RELEASE, ``hw/sys/sep/doc/lifecycle_controller.adoc:42-43``).
 
 FCOV owner window (``env/sep_fcov_gate.py``): it opens after the eFuse image is
 staged and before the first sense, and closes after the last state check of the
@@ -58,11 +61,12 @@ import hashlib
 
 import cocotb
 import pyuvm
-from cocotb.triggers import ClockCycles
+from cocotb.triggers import ClockCycles, RisingEdge
 from env.sep_axi_agent import SepAxiItem, SepAxiOp
 from env.sep_efuse_field_map import spec_secret_regs
 from env.sep_efuse_image import LC_WORD_IDX, SepEfuseImage
-from env.sep_efuse_test_lib import SepEfuseFd
+from env.sep_efuse_plan import feat_ctrl_profile
+from env.sep_efuse_test_lib import SepEfuseFd, wait_bit
 from env.sep_fcov_gate import (
     close_graded_window,
     open_graded_window,
@@ -92,6 +96,9 @@ from seq_lib.sep_lcc_stitch_check_seq import sep_lcc_stitch_check_seq
 TEST = "sep_efuse_lcc_lc_state_stitch_test"
 
 _MAX_SENSE_CYCLES = 20_000
+# Clocks from the inject fall to lc_sigint_err at 0 (a bound: no text states a
+# latency). A timeout fails CHK-LC-SIGINT-RELEASE.
+_SIGINT_BOUND = 200
 
 # otp_fuse_controller.adoc names the Key Manager secret fields that the stitch
 # grades for disconnect; spec_secret_regs() returns them. (The SECURE_TM program
@@ -113,20 +120,21 @@ _PG_ADDR = EFUSE_INTERFACE_CTRL.field_mask("EFUSE_PROGRAM_ADDR", "efuse_addr")
 _PG_DATA = EFUSE_INTERFACE_CTRL.field_mask("EFUSE_PROGRAM_CTRL", "efuse_data")
 _PG_GO = EFUSE_INTERFACE_CTRL.field_mask("EFUSE_PROGRAM_CTRL", "efuse_program_go")
 _PG_ENABLE = EFUSE_INTERFACE_CTRL.field_mask("EFUSE_PROGRAM_CTRL", "program_enable")
+_PG_BUSY = EFUSE_INTERFACE_CTRL.field_mask("EFUSE_PROGRAM_CTRL", "program_busy")
 _PG_DONE = EFUSE_INTERFACE_CTRL.field_mask("EFUSE_PROGRAM_CTRL", "program_done")
 _PG_STATUS = EFUSE_INTERFACE_CTRL.field_mask("EFUSE_PROGRAM_CTRL", "program_status")
-_RMA_SIP_TOKEN_I = sym("EFUSE_MMR_RMA_SIP_TOKEN_I_0__REG_ADDR")
-_RMA_CHIPLET_TOKEN_I = sym("EFUSE_MMR_RMA_CHIPLET_TOKEN_I_0__REG_ADDR")
-_TOKEN_EOP = sym("EFUSE_MMR_TOKEN_EOP_REG_ADDR")
-_RMA_SIP_TOKEN_MATCH = sym("EFUSE_MMR_RMA_SIP_TOKEN_MATCH_REG_ADDR")
-_RMA_CHIPLET_TOKEN_MATCH = sym("EFUSE_MMR_RMA_CHIPLET_TOKEN_MATCH_REG_ADDR")
+_RMA_SIP_TOKEN_I = sym("SEP_EFUSE_WRAP_EFUSE_MMR_RMA_SIP_TOKEN_I_0__REG_ADDR")
+_RMA_CHIPLET_TOKEN_I = sym("SEP_EFUSE_WRAP_EFUSE_MMR_RMA_CHIPLET_TOKEN_I_0__REG_ADDR")
+_TOKEN_EOP = sym("SEP_EFUSE_WRAP_EFUSE_MMR_TOKEN_EOP_REG_ADDR")
+_RMA_SIP_TOKEN_MATCH = sym("SEP_EFUSE_WRAP_EFUSE_MMR_RMA_SIP_TOKEN_MATCH_REG_ADDR")
+_RMA_CHIPLET_TOKEN_MATCH = sym("SEP_EFUSE_WRAP_EFUSE_MMR_RMA_CHIPLET_TOKEN_MATCH_REG_ADDR")
 # Match-status encoding is a periphs.adoc value the RDL does not express; take the
 # shared DV-owned constant rather than a second copy of it. The field it lands in
 # is generated, so the mask comes from the export.
 _TOKEN_MATCH_STATUS = EFUSE_MMR.field_mask("TOKEN_MATCH", "token_match_status")
 
-_RMA_SIP_TOKEN_DIGEST = sym("SEP_EFUSE_MAP_RMA_SIP_TOKEN_DIGEST_REG_ADDR")
-_RMA_CHIPLET_TOKEN_DIGEST = sym("SEP_EFUSE_MAP_RMA_CHIPLET_TOKEN_DIGEST_REG_ADDR")
+_RMA_SIP_TOKEN_DIGEST = sym("SEP_EFUSE_WRAP_SEP_EFUSE_MAP_RMA_SIP_TOKEN_DIGEST_REG_ADDR")
+_RMA_CHIPLET_TOKEN_DIGEST = sym("SEP_EFUSE_WRAP_SEP_EFUSE_MAP_RMA_CHIPLET_TOKEN_DIGEST_REG_ADDR")
 # otp_fuse_controller.adoc: LC_STATE starts at bit 96. efuse_guard gates program addresses BASE+1
 # (RMA_SIP token) and BASE+2 (RMA_CHIPLET token) on a token match.
 # LC_WORD_IDX * 32 so the program address tracks the generated LC_STATE word.
@@ -160,6 +168,7 @@ class _lcc_otp_program_seq(pyuvm.uvm_sequence):
         # PROGRAM_CTRL word at the completion of each attempt, in attempt order.
         # An attempt that does not complete adds no entry.
         self.attempt_status: list[int] = []
+        self.attempt_pre: list[int] = []
         # EFUSE_PROGRAM_ADDR read back after the last address write.
         self.addr_readback: int | None = None
         self.addr_written: int | None = None
@@ -245,6 +254,7 @@ class _lcc_otp_program_seq(pyuvm.uvm_sequence):
                     f"0x{self.addr_readback:08x} after write 0x{addr:08x} "
                     f"(OTP bit {self.bit_addr})"
                 )
+            self.attempt_pre.append(await self._read(_EFUSE_PROGRAM_CTRL, "program_status_pre"))
             await self._write(_EFUSE_PROGRAM_CTRL, wdata, "program_ctrl")
 
             for _ in range(200):
@@ -540,8 +550,8 @@ class sep_efuse_lcc_lc_state_stitch_test(sep_base_test):
                 # the LC_STATE shadow still equals the image without the bit.
                 # CHK-STM-PROG-BLOCK-STATUS: a blocked program start completes with
                 # an error without issuing a command (hw/ip/efuse/doc/architecture.adoc,
-                # Fuse Command Blocking), so each attempt ends with program_done = 1
-                # and program_status = 1 (efuse_interface_ctrl.rdl, EFUSE_PROGRAM_CTRL).
+                # Fuse Command Blocking), so each attempt ends with program_busy = 0,
+                # program_done = 1 and program_status = 1 (efuse_interface_ctrl.rdl:76).
                 # Both errors come from the block: the one-shot injection fails a bank
                 # write, and a blocked start writes nothing to the bank, so the
                 # injection fails the first real program after the strap drops.
@@ -553,20 +563,32 @@ class sep_efuse_lcc_lc_state_stitch_test(sep_base_test):
                     if blocked.addr_readback != blocked.addr_written:
                         raise
                     done_err = _PG_DONE | _PG_STATUS
-                    ends = [st & done_err for st in blocked.attempt_status]
+                    busy_done_err = _PG_BUSY | done_err
+                    pre = [st & done_err for st in blocked.attempt_pre]
+                    ends = [st & busy_done_err for st in blocked.attempt_status]
                     statuses = ",".join(f"0x{st:08x}" for st in blocked.attempt_status)
-                    self.logger.info("OBS-STM-PROG-BLOCK-STATUS: attempts=[%s] (%s)", statuses, exc)
-                    if ends != [done_err] * blocked.max_attempts:
+                    pres = ",".join(f"0x{st:08x}" for st in blocked.attempt_pre)
+                    # The first attempt starts from the cleared state after the
+                    # re-sense, so it shows its own completion. The second starts with
+                    # program_done set by the first; a refused go leaves it set and
+                    # sets program_status (efuse_interface_ctrl.rdl:76, :90).
+                    if (
+                        len(pre) != 2
+                        or pre[0] != 0
+                        or len(ends) != 2
+                        or any(end != done_err for end in ends)
+                    ):
                         raise AssertionError(
-                            "CHK-STM-PROG-BLOCK-STATUS FAIL: each of the "
-                            f"{blocked.max_attempts} blocked attempts must complete with "
-                            f"program_done=1 program_status=1; completed attempts "
-                            f"status=[{statuses}] ({exc})"
+                            "CHK-STM-PROG-BLOCK-STATUS FAIL: both blocked attempts must "
+                            "complete with program_busy=0 program_done=1 program_status=1, "
+                            "the first from program_done=0 program_status=0; "
+                            f"pre=[{pres}] status=[{statuses}] ({exc})"
                         )
                     self.logger.info(
-                        "CHK-STM-PROG-BLOCK-STATUS PASS: %d blocked attempts completed "
-                        "with program_done=1 program_status=1 status=[%s]",
-                        blocked.max_attempts,
+                        "CHK-STM-PROG-BLOCK-STATUS PASS: both blocked attempts completed "
+                        "with program_busy=0 program_done=1 program_status=1, the first "
+                        "from program_done=0 program_status=0; pre=[%s] status=[%s]",
+                        pres,
                         statuses,
                     )
                     self._secure_tm_prog_blocked = True
@@ -653,18 +675,45 @@ class sep_efuse_lcc_lc_state_stitch_test(sep_base_test):
             prev_raw=prev_raw,
         )
         cocotb.top.lc_sigint_inject_i.value = 0
-        await ClockCycles(cocotb.top.clk_i, 2)
-        sigint = str(cocotb.top.lcc_sigint_err_probe_o.value)
+        released = await wait_bit(self, "lcc_sigint_err_probe_o", 0, _SIGINT_BOUND)
+        # wait_bit returns in the read-only phase; leave it before the AXI read.
+        await RisingEdge(cocotb.top.clk_i)
+        feat = await SepEfuseFd(self).feat_ctrl()
+        sigint_v = cocotb.top.lcc_sigint_err_probe_o.value
+        sigint = str(sigint_v)
         probe_v = cocotb.top.lcc_feat_ctrl_probe_o.value
         probe = f"0x{int(probe_v):016x}" if probe_v.is_resolvable else str(probe_v)
-        feat = await SepEfuseFd(self).feat_ctrl()
+        golden = feat_ctrl_profile(
+            last_raw, image.field_int("SIP_DIS"), image.field_int("SYS_DIS")
+        ).value
+        release_clks = "none" if released is None else released
+        # The decoder input is a complementary pair again, so no integrity error
+        # holds and the decode follows the state (lifecycle_controller.adoc:42-43).
+        if (
+            released is None
+            or not sigint_v.is_resolvable
+            or int(sigint_v) != 0
+            or not probe_v.is_resolvable
+            or int(probe_v) != golden
+            or feat != golden
+        ):
+            raise AssertionError(
+                f"CHK-LC-SIGINT-RELEASE FAIL: lc_state={lc_state_name(last_raw)} "
+                f"release_clks={release_clks} (bound {_SIGINT_BOUND}) after the inject fell: "
+                f"lcc_sigint_err_probe_o={sigint} (expected 0), FEAT_CTRL=0x{feat:016x} "
+                f"lcc_feat_ctrl_probe_o={probe} (expected profile 0x{golden:016x})"
+            )
         self.logger.info(
-            "OBS-LC-SIGINT-RELEASE lc_state=%s clocks_after_release=2 "
-            "lcc_sigint_err_probe_o=%s feat_ctrl=0x%016x lcc_feat_ctrl_probe_o=%s",
+            "CHK-LC-SIGINT-RELEASE PASS: lc_state=%s release_clks=%s bound=%d "
+            "lcc_sigint_err_probe_o=%s FEAT_CTRL=0x%016x lcc_feat_ctrl_probe_o=%s "
+            "(profile 0x%016x)",
             lc_state_name(last_raw),
+            release_clks,
+            _SIGINT_BOUND,
             sigint,
             feat,
             probe,
+            golden,
         )
 
         assert self._total_program_retries >= 1, (

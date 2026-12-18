@@ -30,8 +30,10 @@
 -module pll_wrap
 -module pvt_wrap
 -module smc_axi_data_known_sva
+-module smc_cpu_ctrl_mutex_sva
 -module smc_cpu_mem_dv
 -module smc_dual_inst
+-module smc_reset_sva
 -module smc_uvm_top
 
 // cpu subtree
@@ -333,7 +335,6 @@
 -module AXI_LITE_DV
 -module AXI_STREAM_BUS
 -module AXI_STREAM_BUS_DV
--module REG_BUS
 -module apb_cdc
 -module apb_cdc_intf
 -module apb_demux
@@ -461,7 +462,6 @@
 -module axi_to_mem_intf
 -module axi_to_mem_split
 -module axi_to_mem_split_intf
--module axi_to_reg_v2
 -module axi_xbar
 -module axi_xbar_intf
 -module axi_xbar_unmuxed
@@ -469,9 +469,6 @@
 -module axi_xp_intf
 -module axi_zero_mem
 -module mem_stream_to_banks_detailed
--module periph_to_reg
--module reg_demux
--module reg_mux
 -module stream_fifo_delay_dyn
 
 // library cells
@@ -625,6 +622,7 @@
 -module plru_tree
 -module popcount
 -module prim_ag_clk_mux
+-module prim_alert_receiver
 -module prim_alert_sender
 -module prim_and2
 -module prim_apb_arb
@@ -638,6 +636,7 @@
 -module prim_axi_user_override
 -module prim_axi_user_override_struct
 -module prim_axil_access_gate
+-module prim_axil_addr_demux
 -module prim_axil_addr_fixer
 -module prim_axil_prot_filter
 -module prim_bin2gray
@@ -672,22 +671,31 @@
 -module prim_jtag_scan_reg
 -module prim_jtag_sib_mux_post
 -module prim_jtag_sib_mux_pre
+-module prim_onehot_check
 -module prim_pad_shim
 -module prim_pad_wrapper
 -module prim_pipe_stage
 -module prim_pipe_stages
 -module prim_prog_clk_div_posedge
 -module prim_pulse_signal
+-module prim_pulse_sync
 -module prim_ram_1p
 -module prim_ram_1p_adv
 -module prim_ram_2p
 -module prim_refclk_count_w_cdc
+-module prim_reg_cdc
+-module prim_reg_cdc_arb
+-module prim_reg_we_check
 -module prim_rev_cell
 -module prim_rom
 -module prim_rst_mux2_hf_n
 -module prim_rst_sync
 -module prim_sec_anchor_buf
 -module prim_sec_anchor_flop
+-module prim_secded_inv_39_32_dec
+-module prim_secded_inv_39_32_enc
+-module prim_secded_inv_64_57_dec
+-module prim_secded_inv_64_57_enc
 -module prim_subreg
 -module prim_subreg_arb
 -module prim_subreg_ext
@@ -744,6 +752,7 @@ begin line+cond+fsm+branch+tgl
 -module smc_clk_fcov
 -module smc_cpu_fcov
 -module smc_dma_fcov
+-module smc_efuse_ctrl_fcov
 -module smc_efuse_fcov
 -module smc_fabric_fcov
 -module smc_filt_fcov
@@ -751,6 +760,8 @@ begin line+cond+fsm+branch+tgl
 -module smc_int_fcov
 -module smc_iso_fcov
 -module smc_map_fcov
+-module smc_map_row_fcov
+-module smc_mutex_fcov
 -module smc_periph_fcov
 -module smc_reset_fcov
 -module smc_rst_seq_fcov

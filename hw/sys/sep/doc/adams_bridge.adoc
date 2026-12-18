@@ -14,10 +14,14 @@ Algorithms:
 * ML-DSA-87 (FIPS 204) -- key generation, signature generation and verification
 * ML-KEM-1024 (FIPS 203) -- key generation, encapsulation and decapsulation
 
-ML-DSA is the post-quantum signature path intended for secure boot: each owner
-may be provisioned with an ML-DSA root public key alongside its classical key,
-with `REQUIRED_SIGNERS` selecting which owners must sign and `REQUIRED_ALGS`
-selecting, per owner, which of the two algorithms it must sign with (see
+ML-DSA-87 is the post-quantum signature path intended for secure boot, and the
+only post-quantum signature algorithm the SEP hardware provides. Each owner
+may be provisioned with an ML-DSA root public key alongside its classical key.
+In the secure-boot signing model, every signature a manifest declares is
+verified; `REQUIRED_SIGNERS` sets which co-signers a manifest shall carry and
+which owner each belongs to, and `REQUIRED_ALGS` sets, for each signer, the
+minimum it shall sign with: a classical signature, a post-quantum one, or both
+(see
 ifdef::backend-html5[]
 xref:sep:lifecycle_controller.adoc#life-cycle-controller-lcc-life-cycle-controller-lcc[Life Cycle Controller (LCC)]). SEP ROM does not use
 endif::backend-html5[]
@@ -54,7 +58,8 @@ design, so its bus pipeline ends in AHB-lite rather than TL-UL.
 converts it to AXI4-lite, and drives `abr_top` through `axi_lite_to_ahb`, which
 issues one single AHB transfer at a time and returns its response before it
 accepts the next access. The wrapper is port `SEP_CRYPTO_AXI_ABR` of the crypto
-demux and occupies a 64 kB aperture at `0x1094_0000`.
+demux and occupies a 52 kB aperture at `0x1094_0000`, from the base of the
+register map to the end of the last 4 kB page it reaches.
 
 [[abr-access-size,ABR access size]]
 Every ABR register is 32 bits wide, and the aperture is accessed in words:
@@ -78,9 +83,9 @@ of masters. They are performed one at a time, and each returns the value of the
 address it names.
 
 [[abr-aperture-decode]]
-The crypto demux decodes the aperture only as far as the register map extends.
+The wrapper decodes the aperture only as far as the register map extends.
 It forwards an offset inside that extent to ABR and answers every access past
-it with DECERR itself, whatever its size or strobes.
+it with SLVERR and read data `0xBADCAB1E` itself, whatever its size or strobes.
 
 Inside the extent there is no further decode. The vendored register block
 consumes every offset bit and applies no address-validity or permission check,

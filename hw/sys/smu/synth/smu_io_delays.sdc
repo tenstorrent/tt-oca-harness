@@ -106,10 +106,13 @@ set_input_delay  [expr $clock_periods(TELEMETRYCLK_PERIOD)*$io_budget(default)] 
 set_input_delay  [expr $clock_periods(ck_feedthru_PERIOD)*$io_budget(default)]  -clock [get_clock ck_feedthru] [get_ports {smc_ext_interrupts_i*}] -add_delay
 set_output_delay [expr $clock_periods(SYSCLK_PERIOD)*$io_budget(default)]       -clock [get_clock SMUCLK] [get_ports {smc_ext_mailbox_interrupts_o*}] -add_delay
 # `gpio_interrupt_o*` comes from the SMUCLK register plane like the interrupt
-# outputs above; `uart_interrupt_o*` is the UART's own interrupt, which the
-# PERIPHERALCLK UART core drives directly.
+# outputs above; `uart_interrupt_o*`, `i2c_interrupt_o*` and `i3c_interrupt_o*`
+# are the UART, I2C and I3C cores' own interrupts, which those PERIPHERALCLK
+# cores drive directly.
 set_output_delay [expr $clock_periods(SYSCLK_PERIOD)*$io_budget(default)]       -clock [get_clock SMUCLK] [get_ports {gpio_interrupt_o*}] -add_delay
 set_output_delay [expr $clock_periods(PERIPHERALCLK_PERIOD)*$io_budget(default)] -clock [get_clock PERIPHERALCLK] [get_ports {uart_interrupt_o*}] -add_delay
+set_output_delay [expr $clock_periods(PERIPHERALCLK_PERIOD)*$io_budget(default)] -clock [get_clock PERIPHERALCLK] [get_ports {i2c_interrupt_o*}] -add_delay
+set_output_delay [expr $clock_periods(PERIPHERALCLK_PERIOD)*$io_budget(default)] -clock [get_clock PERIPHERALCLK] [get_ports {i3c_interrupt_o*}] -add_delay
 
 # efuse
 set_output_delay [expr $clock_periods(SYSCLK_PERIOD)*$io_budget(default)]       -clock [get_clock SMUCLK] [get_ports {smc_shadow_regs_o*}] -add_delay
@@ -141,7 +144,7 @@ set_output_delay [expr $clock_periods(SYSCLK_PERIOD)*$io_budget(default)]       
 set_output_delay [expr $clock_periods(SYSCLK_PERIOD)*$io_budget(default)]       -clock [get_clock SMUCLK] [get_ports sync_irq_o] -add_delay
 
 # will transition once to indicate status of POR DFX logic
-cdc_pinned_port_delay set_input_delay  [expr $clock_periods(ck_feedthru_PERIOD)*$io_budget(default)]  -clock [get_clock ck_feedthru] [get_ports {ext_boot_seq_done_i}] -add_delay
+set_input_delay  [expr $clock_periods(ck_feedthru_PERIOD)*$io_budget(default)]  -clock [get_clock ck_feedthru] [get_ports {ext_boot_seq_done_i}] -add_delay
 set_input_delay  [expr $clock_periods(ck_feedthru_PERIOD)*$io_budget(default)]  -clock [get_clock ck_feedthru] [get_ports {mem_repair_done_i}] -add_delay
 set_input_delay  [expr $clock_periods(ck_feedthru_PERIOD)*$io_budget(default)]  -clock [get_clock ck_feedthru] [get_ports {mem_repair_success_i}] -add_delay
 set_input_delay  [expr $clock_periods(ck_feedthru_PERIOD)*$io_budget(default)]  -clock [get_clock ck_feedthru] [get_ports {mem_repair_abort_i}] -add_delay
@@ -277,6 +280,18 @@ set_output_delay $jtag_io_ext -clock [get_clock JTAG_TCK] [get_ports {jtag_ptap_
 # xSPI reset overrides here, so the wildcard must stay a wildcard.
 set_output_delay $jtag_io_ext -clock [get_clock JTAG_TCK] [get_ports {jtag_ic_reset_ext_o*}] -add_delay
 
+# TAP side of an external JTAG block (read only when CFG.JTAG_ENABLE is 0)
+set_input_delay  $jtag_io_ext -clock [get_clock JTAG_TCK] [get_ports {jtag_clock_stop_i jtag_cla_clock_stop_en_i jtag_boot_stall_ovrd_i jtag_boot_stall_i}] -add_delay
+set_input_delay  $jtag_io_ext -clock [get_clock JTAG_TCK] [get_ports {jtag_ic_reset_smc_i* jtag_ic_reset_sep_i*}] -add_delay
+set_input_delay  $jtag_io_ext -clock [get_clock JTAG_TCK] [filter_collection [get_ports {jtag_*_dmi_tdr_i* jtag_*_cpu_client_tap_ctrl_i*}] {name !~ "*tck*"}] -add_delay
+set_input_delay  $jtag_io_ext -clock [get_clock JTAG_TCK] -clock_fall [get_ports {jtag_*_cpu_client_tdi_i}] -add_delay
+set_output_delay $jtag_io_ext -clock [get_clock JTAG_TCK] [get_ports {jtag_*_dmi_tdr_o* jtag_*_cpu_client_tdo_o}] -add_delay
+# Levels and resets toward the external JTAG block: its synchronizers and reset inputs take them.
+# Each is bounded from its launch clock, like lc_state_o and rst_cold_stable_ref_clk_no.
+set_output_delay [expr $clock_periods(ck_feedthru_PERIOD)*$io_budget(default)]  -clock [get_clock ck_feedthru] [get_ports dtp_cla_clock_stop_o] -add_delay
+set_output_delay [expr $clock_periods(SYSCLK_PERIOD)*$io_budget(default)]       -clock [get_clock SMUCLK] [get_ports {sep_dbg_disable_o*}] -add_delay
+set_output_delay [expr $clock_periods(REFCLK_PERIOD)*$io_budget(default)]       -clock [get_clock REFCLK] [get_ports powergood_stable_o] -add_delay
+
 # DTP Clock Stop Output
 set_output_delay [expr $clock_periods(SYSCLK_PERIOD)*$io_budget(default)]       -clock [get_clock SMUCLK] [get_ports dtp_stop_clks_o] -add_delay
 
@@ -334,7 +349,7 @@ set_input_delay  [expr $clock_periods(SYSCLK_PERIOD)*$io_budget(sram_rsp)]      
 set_output_delay [expr $clock_periods(SYSCLK_PERIOD)*$io_budget(mem_req)]       -clock [get_clock SMUCLK] [filter_collection [get_ports {sep_boot_rom_req_o*}] {full_name !~ ".*clk.*"}] -add_delay
 set_input_delay  [expr $clock_periods(SYSCLK_PERIOD)*$io_budget(rom_rsp)]       -clock [get_clock SMUCLK] [get_ports {sep_boot_rom_rsp_i*}] -add_delay
 
-set_output_delay [expr $clock_periods(SYSCLK_PERIOD)*$io_budget(mem_req)]       -clock [get_clock SMUCLK] [remove_from_collection [get_ports {sep_cpu_tcm_req_o*}] [get_ports {sep_cpu_tcm_req_o*clk}]] -add_delay
+set_output_delay [expr $clock_periods(SYSCLK_PERIOD)*$io_budget(mem_req)]       -clock [get_clock SMUCLK] [remove_from_collection [get_ports {sep_cpu_tcm_req_o*}] [get_ports -quiet [packed_clk_ports sep_cpu_tcm_req_o 1]]] -add_delay
 set_input_delay  [expr $clock_periods(SYSCLK_PERIOD)*$io_budget(sram_rsp)]       -clock [get_clock SMUCLK] [get_ports {sep_cpu_tcm_rsp_i*}] -add_delay
 
 set_output_delay [expr $clock_periods(SYSCLK_PERIOD)*$io_budget(mem_req)]       -clock [get_clock SMUCLK] [filter_collection [get_ports {sep_crypto_pka_imem_sram_req_o*}] {full_name !~ ".*clk.*"}] -add_delay
@@ -418,10 +433,11 @@ set_input_delay  [expr $clock_periods(ck_feedthru_PERIOD)*$io_budget(default)]  
 # exposes neither spi_clk_i nor the spi_rxd_o / spi_rxds_o read ports the SPI
 # sections reference, so those pads fall through to the generic ck_feedthru
 # model that file applies.
-# Applied whenever SMC is elaborated: that file anchors the block's own ports, so
-# a flat replay of the SMC child under its prefix skips it and this is the one place
-# the pads are timed.
-if {$smu_full_hier} {
+# That file anchors the block's own ports, so a flat replay of the SMC child under
+# its prefix skips it. Its AVS delays reference AVS_CLK_FROM_PERIPHERALCLK_GPIO, which exists
+# here only when SMU owns its children's clocks; when SMU inherits them (the CDC/RDC
+# flows) smu.pad_boundary.tcl applies the file after creating that clock.
+if {$smu_full_hier && $smu_owns_child_copies} {
     set gpio_sys_clk SMUCLK
     source [file normalize [file join [file dirname [info script]] \
         ../../smc/synth/smc_gpio_io_delays.sdc]]

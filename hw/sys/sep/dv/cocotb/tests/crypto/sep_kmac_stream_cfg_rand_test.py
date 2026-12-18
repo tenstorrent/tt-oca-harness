@@ -14,7 +14,7 @@ write in big-endian byte order and leaves a one-byte write unchanged
 word and keeps the word order (kmac.adoc lines 152-156). With
 ``INTR_ENABLE.kmac_done`` set, the completion sets ``INTR_STATE.kmac_done``
 and vector bit 20 (source 21) rises (kmac.adoc lines 57 and 69;
-``hw/sys/sep/doc/interrupts.adoc`` lines 129-131; ``hw/sys/sep/doc/kmac.adoc``
+``hw/sys/sep/doc/interrupts.adoc`` lines 137-139; ``hw/sys/sep/doc/kmac.adoc``
 line 40). ``CFG_REGWEN`` resets to 1 (kmac.adoc line 102) and the contents of
 ``CFG_SHADOWED`` cannot change while the KMAC is in operation (kmac.hjson
 lines 354-358). The digest golden is FIPS 202 (``env/sep_kmac_golden.py``).
@@ -39,7 +39,7 @@ Checkers:
                       of the last ``INTR_STATE`` read that showed
                       ``kmac_done`` = 0 (the ``CMD.process`` write mark when
                       the first read already shows 1), and at most the rise
-                      bound (``_IDLE_MULT`` x t_start) after the mark of the
+                      bound (``_IDLE_MULT`` x t_process) after the mark of the
                       ``CMD.process`` write. ``INTR_STATE`` is polled from the
                       process write with no ``STATUS`` read in between.
   CHK-KMAC-DONE-W1C   after ``kmac_done`` read 1, a write of 1 to
@@ -177,8 +177,11 @@ every check and control of that cell passed, the leaf writes the pass label
 
 Time bounds: t_start is the clean start time of the warm-up hash, from the
 ``CMD.start`` write to the read that shows absorb. The idle window and the
-start wait are ``_IDLE_MULT`` x t_start. The hash waits use the outer limit
-``_OUTER_CLK`` and log the measured clocks.
+start wait are ``_IDLE_MULT`` x t_start. t_process is the clean process time of
+the warm-up hash, from the mark of the ``CMD.process`` write to the rise of
+vector bit 20, and the rise bound of CHK-KMAC-DONE-LINE is ``_IDLE_MULT`` x
+t_process. The hash waits use the outer limit ``_OUTER_CLK`` and log the
+measured clocks.
 
 Run mode: no_cpu (``lsu_stub_all_live``), ``+skip_fuse_sense
 +esrc_noise_force``. RAND-REP: the seed draws the cell order, the message
@@ -203,6 +206,7 @@ from env.sep_decode_resp import RESP_CODE
 from env.sep_fcov_gate import close_graded_window, open_graded_window, set_kmac_stream_pass
 from env.sep_kmac_golden import sha3, shake
 from env.sep_seeded_rng import SepSeededRng
+from env.sep_spec_tables import agg_from_pic
 from sep_base_test import sep_base_test
 from sep_reg_meta import KMAC, sym
 from seq_lib.sep_axi_access_seq import SepAxiAccessSeq
@@ -267,8 +271,7 @@ _PREFIX_STRIDE = sym("KMAC_PREFIX_1__REG_ADDR") - KMAC_PREFIX_0
 _PREFIX_COUNT = (sym("KMAC_PREFIX_10__REG_ADDR") - KMAC_PREFIX_0) // _PREFIX_STRIDE + 1
 _PREFIX_FIELD = KMAC.field_mask("PREFIX", "prefix_0")
 
-# hw/sys/sep/doc/interrupts.adoc lines 129-131: KMAC done is source 21, bit 20.
-_VEC_KMAC_DONE = 20
+_VEC_KMAC_DONE = agg_from_pic("KMAC done")
 
 # The six legal (mode, strength) pairs of the walk.
 _PAIRS = (
@@ -700,9 +703,11 @@ class sep_kmac_stream_cfg_rand_test(sep_base_test):
             ),
         )
 
-        t_start = await self._warm_up()
+        t_start, t_process = await self._warm_up()
         window = _IDLE_MULT * t_start
+        rise_bound = _IDLE_MULT * t_process
         self.chk.info("T-START", t_start=t_start, window_clk=window)
+        self.chk.info("T-PROCESS", t_process=t_process, rise_bound=rise_bound)
 
         self._open()
         for cell in plan.cells:
@@ -714,7 +719,7 @@ class sep_kmac_stream_cfg_rand_test(sep_base_test):
                 await self._regwen_gated_twin(seed, plan)
                 self._open()
             try:
-                await self._run_cell(seed, cell, window, rg)
+                await self._run_cell(seed, cell, window, rise_bound, rg)
             except CellTimeout:
                 self._close()
                 await self._reset_kmac()
@@ -731,8 +736,8 @@ class sep_kmac_stream_cfg_rand_test(sep_base_test):
         assert self.drbg_sb.report()
         self.chk.finish()
 
-    async def _warm_up(self) -> int:
-        """Step 3: one SHA3-256 hash of one byte that no check grades; returns t_start."""
+    async def _warm_up(self) -> tuple[int, int]:
+        """Step 3: one SHA3-256 hash of one byte that no check grades; returns t_start, t_process."""
         await self._reset_kmac()
         await self._write_cfg(_cfg_word("sha3", 256))
         t0 = self._now_clk()
@@ -741,7 +746,13 @@ class sep_kmac_stream_cfg_rand_test(sep_base_test):
         if not ok:
             raise AssertionError(f"warm-up: no absorb within {_OUTER_CLK} clocks (0x{status:x})")
         await self.kmac._push_msg_bytes(b"\x5a")
+        await self._wr(_KMAC_INTR_ENABLE, _DONE_EN)
+        mark = self.vec.mark()
         await self._wr(KMAC_CMD, KMAC_CMD_PROCESS)
+        try:
+            t_process = await self.vec.wait_rise(mark, _OUTER_CLK, "kmac_done") - mark.clk
+        except BitWatchTimeout as exc:
+            raise AssertionError(f"warm-up: no kmac_done rise within {_OUTER_CLK} clocks") from exc
         ok, status, _ = await self._poll(KMAC_STATUS, _SQUEEZE, _SQUEEZE, t0, _OUTER_CLK)
         if not ok:
             raise AssertionError(f"warm-up: no squeeze within {_OUTER_CLK} clocks (0x{status:x})")
@@ -763,9 +774,11 @@ class sep_kmac_stream_cfg_rand_test(sep_base_test):
             done_after_w1c=_bits(intr, _DONE),
             intr_state=f"0x{intr:08x}",
         )
-        return t_start
+        return t_start, t_process
 
-    async def _run_cell(self, seed: int, cell: Cell, window: int, rg: Plan | None = None) -> None:
+    async def _run_cell(
+        self, seed: int, cell: Cell, window: int, rise_bound: int, rg: Plan | None = None
+    ) -> None:
         """Steps 4-15 of one cell; ``rg`` is the plan on the CHK-KMAC-REGWEN-GATED cell."""
         tag = dict(
             seed=seed,
@@ -913,10 +926,10 @@ class sep_kmac_stream_cfg_rand_test(sep_base_test):
         rise_clk = None
         if seen:
             try:
-                rise_clk = await self.vec.wait_rise(mark, window, "kmac_done")
+                rise_clk = await self.vec.wait_rise(mark, rise_bound, "kmac_done")
             except BitWatchTimeout:
                 rise_clk = None
-        in_order = rise_clk is not None and lower.clk <= rise_clk <= mark.clk + window
+        in_order = rise_clk is not None and lower.clk <= rise_clk <= mark.clk + rise_bound
         self._ok(
             "KMAC-DONE-LINE",
             vec_before == 0 and seen and in_order,
@@ -929,7 +942,7 @@ class sep_kmac_stream_cfg_rand_test(sep_base_test):
             lower_clk=lower.clk,
             lower_src=lower_src,
             process_clk=mark.clk,
-            rise_bound=window,
+            rise_bound=rise_bound,
             **({} if seen else {"reason": "timeout", "bound": _OUTER_CLK}),
         )
         if not seen:

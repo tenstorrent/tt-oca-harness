@@ -222,7 +222,7 @@ class smc_sideband_protocol_smoke_test_seq(SmcCsrSeq):
             await self.csr_read_decerr_zero(name, addr)
             cocotb.log.info(
                 "CHK-AVS-READBACK-EMPTY-FIFO-READ: 0x%08x resp=SLVERR/DECERR and "
-                "rdata == 0 (rdata == 0 per memmap.adoc:95 'Empty FIFO, no "
+                "rdata == 0 (rdata == 0 per memmap.adoc:97 'Empty FIFO, no "
                 "response data'; the error response is this SEP_IN integration's "
                 "empty-readback termination, NOT a document-cited property)",
                 addr,

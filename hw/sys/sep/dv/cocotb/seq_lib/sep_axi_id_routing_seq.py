@@ -40,7 +40,7 @@ from seq_lib.sep_axi_reg_driver import SepAxiRegDriver
 # comes from its own generated symbol: the registers are 64-bit and sit on an
 # 8-byte stride, so a base-plus-4*index walk addresses the upper half of every
 # other one and reads zero there.
-SCRATCH_ADDRS = tuple(sym(f"SEP_SCRATCH_COLD_SCRATCH_{i}__REG_ADDR") for i in range(8))
+SCRATCH_ADDRS = tuple(sym(f"SEP_SCRATCH_WRAP_SCRATCH_COLD_SCRATCH_{i}__REG_ADDR") for i in range(8))
 SCRATCH_WORDS = len(SCRATCH_ADDRS)
 
 RESP_OKAY = 0
@@ -62,9 +62,9 @@ def _hs(valid, ready) -> bool:
     return _bit(valid) and _bit(ready)
 
 
-# The TB drives the SEP slave port, whose AXI ID is 3 bits wide
-# (tb_top.sv ocah_axi_sva ID_WIDTH for s_axi), so 0..7 is the whole field and
-# 7 is the top of it.
+# The TB drives the CPU-LSU initiator of the SEP local crossbar, whose AXI ID is
+# 3 bits wide (hw/sys/sep/doc/fabric.adoc, SEP local fabric figure: "initiator
+# IDs are 3 bits"), so 0..7 is the whole field and 7 is the top of it.
 ID_WIDTH = 3
 ID_MAX = (1 << ID_WIDTH) - 1
 

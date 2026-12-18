@@ -57,7 +57,11 @@ Bit 0 of `xtrig_clk_halt_mask` in the DFX CSRs masks the CLA cross-trigger
 and halt-clock outputs, with every cross-trigger lane masked together; bits
 15:1 have no effect. The clocks-stopped output also requires
 `tdr_dbg_ctrl_clock_stop_en_i`; it drives a DTP clock-stop request, and its
-rising edge pulses a CPU interrupt. A halt-clock action sets a request that
+rising edge pulses a CPU interrupt. A three-stage synchronizer brings
+`tdr_dbg_ctrl_clock_stop_en_i`, which is asynchronous to the SMC, into
+`clk_smc_i`, and the output is registered on `clk_smc_i`: a change of the
+enable reaches the output on the fourth `clk_smc_i` rising edge after it, and
+a change of the masked request on the next rising edge. A halt-clock action sets a request that
 is held until the SMC primary reset: `CDbgEapStatus`, `EnableEap`,
 `EnableCla` and `DisableGlobalClockHalt` do not release it, and the mask and
 `tdr_dbg_ctrl_clock_stop_en_i` gate the output without clearing it. The debug interrupt drives a CPU
@@ -107,8 +111,8 @@ reserved lanes, read 0. No lane carries the SMC CPU program counter.
 |6 |AXI lane: `axi_data_accel`
 |7 |AXI-Lite lane: `axil_peripherals`
 |8 |AXI-Lite lane: `axil_log_engine`
-|9 |[2:0] zeroer FSM, [5:3] CPU scratch RAM zero-fill FSM, [7:6] OCTS pulse
-FSM, [8] iDMA frontend busy, [9] iDMA backend busy
+|9 |[2:0] zeroer FSM, [5:3] CPU scratch RAM zero-fill FSM, [6] OCTS sync-load
+pulse, [7] OCTS credit pulse, [8] iDMA frontend busy, [9] iDMA backend busy
 |10 to 12 |I2C 0 to 2, one lane each: [4:0] controller FSM, [9:5] target
 FSM, [11:10] bus monitor
 |13 |eFuse: [1:0] read FSM, [3:2] program FSM, [5:4] sense FSM
@@ -353,7 +357,8 @@ acknowledges are tied to 0.
 |Clock halt (`tdr_dbg_ctrl_clocks_stopped_by_cla_o`) |DTP clock-stop lane 0.
 It is the held clock-halt request ANDed with `xtrig_clk_halt_mask` bit 0 and
 with `tdr_dbg_ctrl_clock_stop_en_i`, which bit 2, `cla_clock_stop_en`, of the
-DTP's `DEBUG_CONTROL` JTAG test data register drives.
+DTP's `DEBUG_CONTROL` JTAG test data register drives, and is registered on
+`clk_smc_i`.
 |Custom action bits 0 to 4 (`cla_ext_action_custom_o`) |SEP CPU debug
 controls: 0 `mpc_debug_halt_req`, 1 `mpc_debug_run_req`, 2 inverted onto
 `mpc_reset_run_req` so that 1 starts the SEP CPU in debug mode out of reset,

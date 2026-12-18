@@ -44,6 +44,9 @@ SOURCE_PATHS = (
     "hw/sys/sep/bootrom/prod/tests/signing_keys/mldsa87_test_private_key.pem",
     "hw/sys/sep/regs/gen/c",
     "hw/sys/sep/dv/models/regs/gen/c",
+    # sep_smu_cpu_ctrl_core_reset_access's extra include directories (fw.mk).
+    "hw/sys/smu/bl1/include",
+    "hw/sys/smc/regs/gen/c",
     "hw/ip/*/dv/models/regs/gen/c",
     "hw/ip/*/*/dv/models/regs/gen/c",
     "hw/ip/*/regs/gen/c",

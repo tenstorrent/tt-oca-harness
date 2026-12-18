@@ -142,6 +142,10 @@ package dtp_dv_cfg_pkg;
     logic [NumExtIcReset-1:0] val;
   } ic_reset_ext_t;
 
+  // The SMC override that dbg_disable_i.stap_smc gates (dtp JTAG_IC_RESET_SMC_GATE). The one
+  // bench SMC override stands for a gated SMC override, such as the SMC fuse or warm override.
+  localparam ic_reset_smc_t IcResetSmcGate = '{ovrd: '1, val: '0};
+
   // JTAG2AXI bridge geometry.
   localparam int unsigned SmcAxiAddrWidth = 56;
   localparam int unsigned SmcAxiDataWidth = 64;
@@ -149,13 +153,6 @@ package dtp_dv_cfg_pkg;
   localparam int unsigned SmcAxiUserWidth = 12;
   localparam int unsigned OtpAxilAddrWidth = 32;
   localparam int unsigned OtpAxilDataWidth = 32;
-
-  localparam logic [1:0] SmcOtpRdPlDepth = 2'd2;
-  localparam logic [1:0] SmcOtpWrPlDepth = 2'd1;
-  localparam logic [1:0] SepOtpRdPlDepth = 2'd3;
-  localparam logic [1:0] SepOtpWrPlDepth = 2'd2;
-  localparam logic [1:0] SmcRdPlDepth = 2'd3;
-  localparam logic [1:0] SmcWrPlDepth = 2'd0;
 
   typedef logic [SmcAxiAddrWidth-1:0] smc_axi_addr_t;
   typedef logic [SmcAxiIdWidth-1:0] smc_axi_id_t;

@@ -23,12 +23,41 @@ existence:
 A clean character runs first on the same path, so the flags are the difference
 the disagreement makes.
 
-The third leg is the receive trigger level, which `uart_core.sv` builds from
-`ECR.RCVR_TRIGGER_MS2B` and `FCR.RCVR_TRIGGER` together and compares against
-the depth the FIFO was built with. The other leaves program levels the design
-supports; this one programs a level above the depth, where the
-watermark can never be reached. With the FIFOs on and a character waiting,
-`LSR.DR` has to report it while the received-data-ready interrupt stays away.
+The third leg is the receive trigger level, which `uart_16550_main.rdl`
+(`ECR.RCVR_TRIGGER_MS2B`) builds from `ECR.RCVR_TRIGGER_MS2B` and
+`FCR.RCVR_TRIGGER` together: "The Received Data Ready interrupt asserts while
+the receive FIFO holds at least the selected number of characters. A level
+above the receive FIFO depth, and any combined value above `0xB`, never
+asserts it." The other leaves program levels the design supports; this one
+programs combined level 0x5, 64 characters, above the depth
+(`hw/sys/smc/doc/periphs.adoc`: `smc_config_pkg::UartRxFifoDepth` is 32 for
+the SMC).
+
+Four characters are sent with the FIFOs on and the combined level at 0x1, four
+characters, and IIR has to report Received Data Ready: the four are held and
+the interrupt is enabled. `ECR.RCVR_TRIGGER_MS2B` is then written 1, which
+makes the combined level 0x5, and read back, and IIR must not report Received
+Data Ready although the same four characters are still held; the four are
+read out afterwards and `LSR.DR` reads 0 after the fourth. An ECR write that
+did not land leaves the level at four characters and fails the leg. Four
+characters do not separate a level clamped to the FIFO depth from one that
+never asserts; that takes a full FIFO. `FCR.RCVR_TRIGGER` is write-only, so
+the two level names rest on that write: with it dropped the levels are 0x0 and
+0x4, one and 32 characters, and four characters pass both compares the same
+way. The step the leg shows is the `ECR.RCVR_TRIGGER_MS2B` one.
+
+Bench bound: the first IIR read follows the transmitter's `LSR.TEMT`, which
+`architecture.adoc` ties to the serializer only; no document bounds how long
+after it the receiver holds the last character. A read that comes before the
+fourth character is held fails the leg, it cannot pass it, and the failure
+text says so.
+
+Bench bound: `architecture.adoc` (Interrupt Priority and Service) puts the
+receive timeout, raised when the occupancy "has not changed for roughly four
+character times" and enabled by IER.ERBFI, above Received Data Ready in IIR. Both
+IIR reads have to fall before it. A timeout ID at either read fails the leg
+with a message that says the premise changed; it is never read as the absence
+of Received Data Ready.
 """
 
 from __future__ import annotations
@@ -74,6 +103,8 @@ LCR_PEN = _field_mask(_UART_H, "UART_16550_MAIN__LCR__PEN_bm")
 LCR_EPS = _field_mask(_UART_H, "UART_16550_MAIN__LCR__EPS_bm")
 MCR_RTS = _field_mask(_UART_H, "UART_16550_MAIN__MCR__RTS_bm")
 LSR_DR = _field_mask(_UART_H, "UART_16550_MAIN__LSR__DR_bm")
+LSR_TEMT = _field_mask(_UART_H, "UART_16550_MAIN__LSR__TEMT_bm")
+ECR_TRIGGER_MS2B = _field_mask(_UART_H, "UART_16550_MAIN__ECR__RCVR_TRIGGER_MS2B_bm")
 LSR_PE = _field_mask(_UART_H, "UART_16550_MAIN__LSR__PE_bm")
 LSR_FE = _field_mask(_UART_H, "UART_16550_MAIN__LSR__FE_bm")
 LSR_BI = _field_mask(_UART_H, "UART_16550_MAIN__LSR__BI_bm")
@@ -99,11 +130,20 @@ CLEAN_BYTE = 0x55
 #: bit, while one framing five reads only the low five bits.
 FRAMING_BYTE = 0x81
 FRAMING_FIVE_BITS = FRAMING_BYTE & 0x1F
-#: A trigger level above the receive FIFO depth: 0x5 selects 64 entries, which
-#: no FIFO in this configuration has.
+#: A trigger level above the receive FIFO depth: 0x5 selects 64 entries, and
+#: `hw/sys/smc/doc/periphs.adoc` gives `smc_config_pkg::UartRxFifoDepth` 32 for
+#: the SMC.
 UNSUPPORTED_RXILVL = 0x5
 
+#: The combined level with `ECR.RCVR_TRIGGER_MS2B` at 0 and the same
+#: `FCR.RCVR_TRIGGER`: 0x1, four characters (`uart_16550_main.rdl`).
+SUPPORTED_RXILVL = UNSUPPORTED_RXILVL & 0x3
+RXILVL_CHARS = 4
+RXILVL_BYTES = tuple(CLEAN_BYTE + i for i in range(RXILVL_CHARS))
+
 _INTR_RDR = 0x2
+#: Receive timeout (`uart_16550_main.rdl` IIR.INTERRUPT_ID).
+_INTR_TIMEOUT = 0x6
 POLL_LIMIT = 512
 POLL_NS = 100
 
@@ -247,41 +287,102 @@ class smc_uart_rbr_error_path_test_seq(SmcCsrSeq):
         )
 
         # ---- A trigger level the FIFO is not deep enough for ----------------
+        assert SUPPORTED_RXILVL == 0x1, "the control level has to select four characters"
         rx = self._regs(RX_UART)
-        await self.csr_write(
-            "RXILVL_ECR", rx["ecr"], (UNSUPPORTED_RXILVL >> 2) << ECR_TRIGGER_MS2B_BP
+        ecr_hi = (UNSUPPORTED_RXILVL >> 2) << ECR_TRIGGER_MS2B_BP
+        await self.csr_write("RXILVL_ECR_LOW", rx["ecr"], 0)
+        tx = await self._program(
+            TX_UART, "RXILVL_TX", wls=WLS_8, pen=False, eps=True, fifo=FCR_FIFO_ENABLE
         )
-        tx = await self._program(TX_UART, "RXILVL_TX", wls=WLS_8, pen=False, eps=True, fifo=0)
         rx = await self._program(
             RX_UART,
             "RXILVL_RX",
             wls=WLS_8,
             pen=False,
             eps=True,
-            fifo=FCR_FIFO_ENABLE | ((UNSUPPORTED_RXILVL & 0x3) << FCR_RCVR_TRIGGER_BP),
+            fifo=FCR_FIFO_ENABLE | (SUPPORTED_RXILVL << FCR_RCVR_TRIGGER_BP),
         )
-        await self.csr_write("RXILVL_SEND", tx["rbr"], CLEAN_BYTE)
+        ecr = await self.csr_read("RXILVL_ECR_LOW_RB", rx["ecr"])
+        assert ecr & ECR_TRIGGER_MS2B == 0, (
+            f"ECR reads 0x{ecr:08x} after RCVR_TRIGGER_MS2B was written 0"
+        )
+        for i, byte in enumerate(RXILVL_BYTES):
+            await self.csr_write(f"RXILVL_SEND{i}", tx["rbr"], byte)
         lsr = await self._await_lsr(rx, "RXILVL", LSR_DR)
         assert lsr & LSR_DR, (
-            f"no character reached the receiver with a trigger level above the FIFO depth "
-            f"(LSR=0x{lsr:08x})"
+            f"no character reached the receiver with the FIFOs on (LSR=0x{lsr:08x})"
         )
+        # Bench bound: the transmitter reports empty once the last character has left
+        # (architecture.adoc: TEMT "requires the serializer to be idle"). No document bounds
+        # the receiver's latency after it, so the level-0x1 read below can come before the
+        # fourth character is held; that fails the leg and cannot pass it.
+        sent = await self._await_lsr(tx, "RXILVL_TEMT", LSR_TEMT)
+        assert sent & LSR_TEMT, f"the transmitter never emptied (LSR=0x{sent:08x})"
+        iir_low = await self.csr_read("RXILVL_IIR_LEVEL4", rx["iir"])
+        await self.csr_write("RXILVL_ECR", rx["ecr"], ecr_hi)
         iir = await self.csr_read("RXILVL_IIR", rx["iir"])
-        pending = (iir & IIR_INTERRUPT_PENDING) == 0
-        ident = (iir & IIR_INTERRUPT_ID) >> IIR_INTERRUPT_ID_BP
-        assert not (pending and ident == _INTR_RDR), (
-            f"the received-data-ready interrupt is pending (IIR=0x{iir:08x}) with the trigger "
-            f"level set above the FIFO depth; the watermark it counts against can never be "
-            f"reached"
+        ecr = await self.csr_read("RXILVL_ECR_RB", rx["ecr"])
+
+        def _id(word: int) -> int | None:
+            if word & IIR_INTERRUPT_PENDING:
+                return None
+            return (word & IIR_INTERRUPT_ID) >> IIR_INTERRUPT_ID_BP
+
+        for tag, word in (("level 0x1", iir_low), (f"level 0x{UNSUPPORTED_RXILVL:x}", iir)):
+            assert _id(word) != _INTR_TIMEOUT, (
+                f"bench bound: IIR=0x{word:08x} reports the receive timeout at the {tag} read; "
+                f"architecture.adoc ranks it above Received Data Ready, so the read cannot "
+                f"show whether Received Data Ready is asserted. The premise that both reads "
+                f"fall inside roughly four character times of the last character changed"
+            )
+        assert _id(iir_low) == _INTR_RDR, (
+            f"IIR=0x{iir_low:08x} with the combined trigger level at 0x{SUPPORTED_RXILVL:x} "
+            f"(four characters) and {RXILVL_CHARS} characters sent; uart_16550_main.rdl asserts "
+            f"Received Data Ready while the FIFO holds at least the selected number. Bench "
+            f"bound: the read follows the transmitter's LSR.TEMT and the receiver's latency "
+            f"after it is not documented, so either the premise that four characters were "
+            f"held by this read changed (bench timing), or the DUT did not assert Received "
+            f"Data Ready at the four-character level"
         )
-        await self.csr_read("RXILVL_POP", rx["rbr"])
+        assert _id(iir) != _INTR_RDR, (
+            f"the received-data-ready interrupt is pending (IIR=0x{iir:08x}) with the combined "
+            f"trigger level at 0x{UNSUPPORTED_RXILVL:x}, above the FIFO depth; "
+            f"uart_16550_main.rdl says such a level never asserts it"
+        )
+        assert ecr & ECR_TRIGGER_MS2B == ecr_hi, (
+            f"ECR reads 0x{ecr:08x} after RCVR_TRIGGER_MS2B was written "
+            f"{UNSUPPORTED_RXILVL >> 2}; the level was not moved above the FIFO depth"
+        )
+        popped = []
+        for i in range(RXILVL_CHARS):
+            held = await self.csr_read(f"RXILVL_LSR{i}", rx["lsr"])
+            assert held & LSR_DR, (
+                f"LSR.DR clear before character {i} of {RXILVL_CHARS} was read out "
+                f"(LSR=0x{held:08x}); the FIFO held fewer than the four the two IIR reads rest on"
+            )
+            popped.append((await self.csr_read(f"RXILVL_POP{i}", rx["rbr"])) & 0xFF)
+        assert tuple(popped) == RXILVL_BYTES, (
+            f"the receiver returned {[hex(b) for b in popped]}, sent "
+            f"{[hex(b) for b in RXILVL_BYTES]}"
+        )
+        empty = await self.csr_read("RXILVL_LSR_EMPTY", rx["lsr"])
+        assert empty & LSR_DR == 0, (
+            f"LSR.DR still set after {RXILVL_CHARS} characters were read out (LSR=0x{empty:08x})"
+        )
         await self.csr_write("RXILVL_ECR_RESTORE", rx["ecr"], 0)
+        await self.csr_read("RXILVL_ECR_RESTORE_RB", rx["ecr"], expected=0)
         cocotb.log.info(
-            "CHK-UART-RXILVL-UNSUPPORTED: with the receive trigger level programmed to 0x%x, "
-            "which selects more entries than the FIFO holds, a character still reached the "
-            "receiver (LSR=0x%08x) and the received-data-ready interrupt stayed away "
-            "(IIR=0x%08x)",
+            "CHK-UART-RXILVL-UNSUPPORTED: with %d characters held and the combined receive "
+            "trigger level at 0x%x (four characters) IIR=0x%08x reported Received Data Ready; "
+            "with ECR.RCVR_TRIGGER_MS2B written %d and read back (ECR=0x%08x), combined level "
+            "0x%x, above the FIFO depth, IIR=0x%08x did not report it; the %d characters were "
+            "then read out in order and LSR.DR read 0",
+            RXILVL_CHARS,
+            SUPPORTED_RXILVL,
+            iir_low,
+            UNSUPPORTED_RXILVL >> 2,
+            ecr,
             UNSUPPORTED_RXILVL,
-            lsr,
             iir,
+            RXILVL_CHARS,
         )

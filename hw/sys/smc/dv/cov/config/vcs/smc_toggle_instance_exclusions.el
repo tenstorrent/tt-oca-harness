@@ -104,15 +104,15 @@
 // ATOP-ZERO (bench, whole signal): bench scope for the inbound ports: no AXI initiator in this
 // bench issues an atomic. hw/sys/smc/dv/tb/tb_top.sv ties AWATOP to zero on the SEP, system and
 // JTAG ports (:858, :911, :964), the CPU MMIO port ties it (smc_4core_cpu.sv:517), the iDMA
-// legalizer (idma_generated.sv:4025), the zeroer (zeroer.sv:454) and the log engine's
+// legalizer (idma_generated.sv:4025), the zeroer (zeroer.sv:420) and the log engine's
 // axi_lite_to_axi (axi_lite_to_axi.sv:40-47, default zero) issue none, and every SMC fabric is
-// built with ATOPs or AtopSupport at zero (smc_local_xbar.sv:179, smc_input_fabric.sv:317,
+// built with ATOPs or AtopSupport at zero (smc_local_xbar.sv:171, smc_input_fabric.sv:317,
 // smc_output_fabric.sv:233). Retired by an initiator that issues atomics, or a bench port that
 // drives AWATOP.
 //
 // EXT-IRQ-TIED (bench, bit window): bench scope: hw/sys/smc/dv/tb/tb_top.sv:1294 drives
 // smc_ext_interrupts_i[255:17] with {(NumExtInterrupts-17){1'b0}}, so external interrupt sources
-// 17 to 255 are zero; smc_base.sv:351-364 synchronizes them through u_ext_interrupts_sync3 into
+// 17 to 255 are zero; smc_base.sv:353-366 synchronizes them through u_ext_interrupts_sync3 into
 // cpu_interrupts_o[255:0], which reaches the CPU unchanged. Bits [255:17] of those nets and the
 // data nets of the synchronizer cells for those bits are left out; their clocks and resets, and
 // sources 2 to 16, which have a bench pin, stay graded. Retired by bench pins on external
@@ -137,153 +137,6 @@
 // Reviewer: DE + DV peer. Retired by a leaf that drives those values, or the vector becoming fully
 // covered.
 //==================================================
-
-CHECKSUM: "1270392881 4190224076"
-ANNOTATION: "ModuleName: ocah_axi_sva"
-INSTANCE: smc_uvm_top.u_ar_ctrl_axil_sva
-ANNOTATION: "SMC-PARTIAL-VECTOR: bench scope: the vector toggles on this bench; its untoggled bits wait on data values no enrolled leaf drives. Retired by a leaf that drives those values, or the vector becoming fully covered."
-Toggle awaddr [29:17] "net awaddr[31:0]"
-Toggle awaddr [15:14] "net awaddr[31:0]"
-Toggle awaddr [12:8] "net awaddr[31:0]"
-Toggle awaddr [1:0] "net awaddr[31:0]"
-Toggle araddr [29:17] "net araddr[31:0]"
-Toggle araddr [15:14] "net araddr[31:0]"
-Toggle araddr [12:8] "net araddr[31:0]"
-Toggle rdata [62:60] "net rdata[63:0]"
-Toggle rdata [11:0] "net rdata[63:0]"
-
-CHECKSUM: "3051021016 643332060"
-ANNOTATION: "ModuleName: smc_axi_data_known_sva"
-INSTANCE: smc_uvm_top.u_ar_ctrl_data_sva
-ANNOTATION: "SMC-PARTIAL-VECTOR: bench scope: the vector toggles on this bench; its untoggled bits wait on data values no enrolled leaf drives. Retired by a leaf that drives those values, or the vector becoming fully covered."
-Toggle rdata [62:60] "net rdata[63:0]"
-Toggle rdata [11:0] "net rdata[63:0]"
-
-CHECKSUM: "1270392881 4190224076"
-ANNOTATION: "ModuleName: ocah_axi_sva"
-INSTANCE: smc_uvm_top.u_base_config_axil_sva
-ANNOTATION: "SMC-PARTIAL-VECTOR: bench scope: the vector toggles on this bench; its untoggled bits wait on data values no enrolled leaf drives. Retired by a leaf that drives those values, or the vector becoming fully covered."
-Toggle awaddr [29:17] "net awaddr[31:0]"
-Toggle awaddr [15:7] "net awaddr[31:0]"
-Toggle awaddr [0] "net awaddr[31:0]"
-Toggle araddr [29:17] "net araddr[31:0]"
-Toggle araddr [15:7] "net araddr[31:0]"
-Toggle araddr [1:0] "net araddr[31:0]"
-Toggle rdata [63:40] "net rdata[63:0]"
-Toggle rdata [34] "net rdata[63:0]"
-
-CHECKSUM: "3051021016 643332060"
-ANNOTATION: "ModuleName: smc_axi_data_known_sva"
-INSTANCE: smc_uvm_top.u_base_config_data_sva
-ANNOTATION: "SMC-PARTIAL-VECTOR: bench scope: the vector toggles on this bench; its untoggled bits wait on data values no enrolled leaf drives. Retired by a leaf that drives those values, or the vector becoming fully covered."
-Toggle rdata [63:40] "net rdata[63:0]"
-Toggle rdata [34] "net rdata[63:0]"
-
-CHECKSUM: "1270392881 4095343746"
-ANNOTATION: "ModuleName: ocah_axi_sva"
-INSTANCE: smc_uvm_top.u_cpu_front_axi_sva
-ANNOTATION: "SMC-PARTIAL-VECTOR: bench scope: the vector toggles on this bench; its untoggled bits wait on data values no enrolled leaf drives. Retired by a leaf that drives those values, or the vector becoming fully covered."
-Toggle awaddr [29:28] "net awaddr[31:0]"
-Toggle awaddr [25:22] "net awaddr[31:0]"
-Toggle awsize [2] "net awsize[2:0]"
-Toggle bresp [0] "net bresp[1:0]"
-Toggle araddr [29:28] "net araddr[31:0]"
-Toggle araddr [25:22] "net araddr[31:0]"
-Toggle arsize [2] "net arsize[2:0]"
-Toggle rresp [0] "net rresp[1:0]"
-
-CHECKSUM: "3051021016 643332060"
-ANNOTATION: "ModuleName: smc_axi_data_known_sva"
-INSTANCE: smc_uvm_top.u_cpu_front_data_sva
-ANNOTATION: "SMC-PARTIAL-VECTOR: bench scope: the vector toggles on this bench; its untoggled bits wait on data values no enrolled leaf drives. Retired by a leaf that drives those values, or the vector becoming fully covered."
-Toggle rresp [0] "net rresp[1:0]"
-
-CHECKSUM: "1270392881 148553864"
-ANNOTATION: "ModuleName: ocah_axi_sva"
-INSTANCE: smc_uvm_top.u_cpu_mmio_axi_sva
-ANNOTATION: "SMC-PARTIAL-VECTOR: bench scope: the vector toggles on this bench; its untoggled bits wait on data values no enrolled leaf drives. Retired by a leaf that drives those values, or the vector becoming fully covered."
-Toggle awaddr [55:32] "net awaddr[55:0]"
-Toggle awaddr [29:18] "net awaddr[55:0]"
-Toggle awaddr [1:0] "net awaddr[55:0]"
-Toggle awsize [2] "net awsize[2:0]"
-Toggle awburst [1] "net awburst[1:0]"
-Toggle awprot [2] "net awprot[2:0]"
-Toggle awprot [0] "net awprot[2:0]"
-Toggle arid [0] "net arid[2:0]"
-Toggle araddr [55:32] "net araddr[55:0]"
-Toggle araddr [29:18] "net araddr[55:0]"
-Toggle araddr [1:0] "net araddr[55:0]"
-Toggle arlen [7:3] "net arlen[7:0]"
-Toggle arsize [2] "net arsize[2:0]"
-Toggle arburst [1] "net arburst[1:0]"
-Toggle arprot [2] "net arprot[2:0]"
-Toggle arprot [0] "net arprot[2:0]"
-
-CHECKSUM: "1270392881 148553864"
-ANNOTATION: "ModuleName: ocah_axi_sva"
-INSTANCE: smc_uvm_top.u_cpu_mmio_uncore_rst_axi_sva
-ANNOTATION: "SMC-PARTIAL-VECTOR: bench scope: the vector toggles on this bench; its untoggled bits wait on data values no enrolled leaf drives. Retired by a leaf that drives those values, or the vector becoming fully covered."
-Toggle awaddr [55:32] "net awaddr[55:0]"
-Toggle awaddr [29:18] "net awaddr[55:0]"
-Toggle awaddr [1:0] "net awaddr[55:0]"
-Toggle awsize [2] "net awsize[2:0]"
-Toggle awburst [1] "net awburst[1:0]"
-Toggle awprot [2] "net awprot[2:0]"
-Toggle awprot [0] "net awprot[2:0]"
-Toggle arid [0] "net arid[2:0]"
-Toggle araddr [55:32] "net araddr[55:0]"
-Toggle araddr [29:18] "net araddr[55:0]"
-Toggle araddr [1:0] "net araddr[55:0]"
-Toggle arlen [7:3] "net arlen[7:0]"
-Toggle arsize [2] "net arsize[2:0]"
-Toggle arburst [1] "net arburst[1:0]"
-Toggle arprot [2] "net arprot[2:0]"
-Toggle arprot [0] "net arprot[2:0]"
-
-CHECKSUM: "1270392881 4190224076"
-ANNOTATION: "ModuleName: ocah_axi_sva"
-INSTANCE: smc_uvm_top.u_dfx_csr_axil_sva
-ANNOTATION: "SMC-PARTIAL-VECTOR: bench scope: the vector toggles on this bench; its untoggled bits wait on data values no enrolled leaf drives. Retired by a leaf that drives those values, or the vector becoming fully covered."
-Toggle awaddr [29:16] "net awaddr[31:0]"
-Toggle awaddr [14] "net awaddr[31:0]"
-Toggle awaddr [10:5] "net awaddr[31:0]"
-Toggle awaddr [0] "net awaddr[31:0]"
-Toggle araddr [29:16] "net araddr[31:0]"
-Toggle araddr [14] "net araddr[31:0]"
-Toggle araddr [10:5] "net araddr[31:0]"
-Toggle araddr [1:0] "net araddr[31:0]"
-
-CHECKSUM: "1270392881 145298351"
-ANNOTATION: "ModuleName: ocah_axi_sva"
-INSTANCE: smc_uvm_top.u_dma_axi_sva
-ANNOTATION: "SMC-PARTIAL-VECTOR: bench scope: the vector toggles on this bench; its untoggled bits wait on data values no enrolled leaf drives. Retired by a leaf that drives those values, or the vector becoming fully covered."
-Toggle awid [2:0] "net awid[3:0]"
-Toggle awaddr [2:0] "net awaddr[55:0]"
-Toggle awsize [2] "net awsize[2:0]"
-Toggle awburst [1] "net awburst[1:0]"
-Toggle arid [3] "net arid[3:0]"
-Toggle arid [1:0] "net arid[3:0]"
-Toggle araddr [2:0] "net araddr[55:0]"
-Toggle arsize [2] "net arsize[2:0]"
-Toggle arburst [1] "net arburst[1:0]"
-Toggle rid [3] "net rid[3:0]"
-
-CHECKSUM: "1270392881 4095343746"
-ANNOTATION: "ModuleName: ocah_axi_sva"
-INSTANCE: smc_uvm_top.u_dma_ctrl_axi_sva
-ANNOTATION: "SMC-PARTIAL-VECTOR: bench scope: the vector toggles on this bench; its untoggled bits wait on data values no enrolled leaf drives. Retired by a leaf that drives those values, or the vector becoming fully covered."
-Toggle 1to0 awid [7] "net awid[7:0]"
-Toggle awaddr [29:18] "net awaddr[31:0]"
-Toggle awaddr [14:10] "net awaddr[31:0]"
-Toggle awaddr [0] "net awaddr[31:0]"
-Toggle awsize [2] "net awsize[2:0]"
-Toggle awburst [1] "net awburst[1:0]"
-Toggle bresp [0] "net bresp[1:0]"
-Toggle araddr [29:18] "net araddr[31:0]"
-Toggle araddr [14:10] "net araddr[31:0]"
-Toggle arlen [7:1] "net arlen[7:0]"
-Toggle arsize [2] "net arsize[2:0]"
-Toggle arburst [1] "net arburst[1:0]"
 
 CHECKSUM: "2075133029 1299267110"
 ANNOTATION: "ModuleName: prim_flop_3sync"
@@ -6875,9 +6728,6 @@ CHECKSUM: "466729736 1690141417"
 ANNOTATION: "ModuleName: zeroer"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_smc_data_accelerator_wrap.u_zeroer
 ANNOTATION: "SMC-T8-DMA-ZEROER-PORTS-ONLY: the iDMA wrapper and the zeroer is graded on its ports, as design engineering reviewed; the nets inside it and beneath it are excluded while uncovered. Retired by design engineering withdrawing the review of the unit."
-Toggle zeroer_ctrl_axil_req.aw.addr [1:0] "logic zeroer_ctrl_axil_req.aw.addr[4:0]"
-Toggle zeroer_ctrl_axil_resp.r.resp "logic zeroer_ctrl_axil_resp.r.resp[1:0]"
-Toggle zeroer_ctrl_axil_resp.b.resp "logic zeroer_ctrl_axil_resp.b.resp[1:0]"
 Toggle outstanding_reqs [31:3] "logic outstanding_reqs[31:0]"
 Toggle cur_size [63:18] "logic cur_size[63:0]"
 Toggle nxt_size [63:18] "logic nxt_size[63:0]"
@@ -7158,7 +7008,6 @@ ANNOTATION: "ModuleName: OCAH4CORECluster_AsyncResetSynchronizerPrimitiveShiftRe
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_cpu_wrapper.u_smc_cpu.u_digital_top.tlDM.dmInner.dmInner.hartIsInResetSync_0_debug_hartReset_0.output_chain
 ANNOTATION: "SMC-T7-CPU-PORTS-ONLY: the CPU wrapper and its ROM bridge is graded on its ports, as design engineering reviewed; the nets inside it and beneath it are excluded while uncovered. Retired by design engineering withdrawing the review of the unit."
 Toggle io_q "net io_q"
-Toggle io_rstbypass "net io_rstbypass"
 Toggle io_rst_synced "net io_rst_synced"
 
 CHECKSUM: "764602783 1722098560"
@@ -7170,20 +7019,11 @@ Toggle q_d "logic q_d"
 Toggle q_dd "logic q_dd"
 Toggle q_ddd "logic q_ddd"
 
-CHECKSUM: "2393566253 943148981"
-ANNOTATION: "ModuleName: prim_ao222"
-INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_cpu_wrapper.u_smc_cpu.u_digital_top.tlDM.dmInner.dmInner.hartIsInResetSync_0_debug_hartReset_0.output_chain.u_rstbypass.u_mux
-ANNOTATION: "SMC-T7-CPU-PORTS-ONLY: the CPU wrapper and its ROM bridge is graded on its ports, as design engineering reviewed; the nets inside it and beneath it are excluded while uncovered. Retired by design engineering withdrawing the review of the unit."
-Toggle b0_i "net b0_i"
-Toggle c0_i "net c0_i"
-Toggle out_o "net out_o"
-
 CHECKSUM: "2902110235 4159070744"
 ANNOTATION: "ModuleName: OCAH4CORECluster_AsyncResetSynchronizerPrimitiveShiftReg_d3_i0"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_cpu_wrapper.u_smc_cpu.u_digital_top.tlDM.dmInner.dmInner.hartIsInResetSync_1_debug_hartReset_1.output_chain
 ANNOTATION: "SMC-T7-CPU-PORTS-ONLY: the CPU wrapper and its ROM bridge is graded on its ports, as design engineering reviewed; the nets inside it and beneath it are excluded while uncovered. Retired by design engineering withdrawing the review of the unit."
 Toggle io_q "net io_q"
-Toggle io_rstbypass "net io_rstbypass"
 Toggle io_rst_synced "net io_rst_synced"
 
 CHECKSUM: "764602783 1722098560"
@@ -7195,20 +7035,11 @@ Toggle q_d "logic q_d"
 Toggle q_dd "logic q_dd"
 Toggle q_ddd "logic q_ddd"
 
-CHECKSUM: "2393566253 943148981"
-ANNOTATION: "ModuleName: prim_ao222"
-INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_cpu_wrapper.u_smc_cpu.u_digital_top.tlDM.dmInner.dmInner.hartIsInResetSync_1_debug_hartReset_1.output_chain.u_rstbypass.u_mux
-ANNOTATION: "SMC-T7-CPU-PORTS-ONLY: the CPU wrapper and its ROM bridge is graded on its ports, as design engineering reviewed; the nets inside it and beneath it are excluded while uncovered. Retired by design engineering withdrawing the review of the unit."
-Toggle b0_i "net b0_i"
-Toggle c0_i "net c0_i"
-Toggle out_o "net out_o"
-
 CHECKSUM: "2902110235 4159070744"
 ANNOTATION: "ModuleName: OCAH4CORECluster_AsyncResetSynchronizerPrimitiveShiftReg_d3_i0"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_cpu_wrapper.u_smc_cpu.u_digital_top.tlDM.dmInner.dmInner.hartIsInResetSync_2_debug_hartReset_2.output_chain
 ANNOTATION: "SMC-T7-CPU-PORTS-ONLY: the CPU wrapper and its ROM bridge is graded on its ports, as design engineering reviewed; the nets inside it and beneath it are excluded while uncovered. Retired by design engineering withdrawing the review of the unit."
 Toggle io_q "net io_q"
-Toggle io_rstbypass "net io_rstbypass"
 Toggle io_rst_synced "net io_rst_synced"
 
 CHECKSUM: "764602783 1722098560"
@@ -7220,20 +7051,11 @@ Toggle q_d "logic q_d"
 Toggle q_dd "logic q_dd"
 Toggle q_ddd "logic q_ddd"
 
-CHECKSUM: "2393566253 943148981"
-ANNOTATION: "ModuleName: prim_ao222"
-INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_cpu_wrapper.u_smc_cpu.u_digital_top.tlDM.dmInner.dmInner.hartIsInResetSync_2_debug_hartReset_2.output_chain.u_rstbypass.u_mux
-ANNOTATION: "SMC-T7-CPU-PORTS-ONLY: the CPU wrapper and its ROM bridge is graded on its ports, as design engineering reviewed; the nets inside it and beneath it are excluded while uncovered. Retired by design engineering withdrawing the review of the unit."
-Toggle b0_i "net b0_i"
-Toggle c0_i "net c0_i"
-Toggle out_o "net out_o"
-
 CHECKSUM: "2902110235 4159070744"
 ANNOTATION: "ModuleName: OCAH4CORECluster_AsyncResetSynchronizerPrimitiveShiftReg_d3_i0"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_cpu_wrapper.u_smc_cpu.u_digital_top.tlDM.dmInner.dmInner.hartIsInResetSync_3_debug_hartReset_3.output_chain
 ANNOTATION: "SMC-T7-CPU-PORTS-ONLY: the CPU wrapper and its ROM bridge is graded on its ports, as design engineering reviewed; the nets inside it and beneath it are excluded while uncovered. Retired by design engineering withdrawing the review of the unit."
 Toggle io_q "net io_q"
-Toggle io_rstbypass "net io_rstbypass"
 Toggle io_rst_synced "net io_rst_synced"
 
 CHECKSUM: "764602783 1722098560"
@@ -7245,21 +7067,12 @@ Toggle q_d "logic q_d"
 Toggle q_dd "logic q_dd"
 Toggle q_ddd "logic q_ddd"
 
-CHECKSUM: "2393566253 943148981"
-ANNOTATION: "ModuleName: prim_ao222"
-INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_cpu_wrapper.u_smc_cpu.u_digital_top.tlDM.dmInner.dmInner.hartIsInResetSync_3_debug_hartReset_3.output_chain.u_rstbypass.u_mux
-ANNOTATION: "SMC-T7-CPU-PORTS-ONLY: the CPU wrapper and its ROM bridge is graded on its ports, as design engineering reviewed; the nets inside it and beneath it are excluded while uncovered. Retired by design engineering withdrawing the review of the unit."
-Toggle b0_i "net b0_i"
-Toggle c0_i "net c0_i"
-Toggle out_o "net out_o"
-
 CHECKSUM: "2902110235 4159070744"
 ANNOTATION: "ModuleName: OCAH4CORECluster_AsyncResetSynchronizerPrimitiveShiftReg_d3_i0"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_cpu_wrapper.u_smc_cpu.u_digital_top.tlDM.dmInner.dmactive_synced_dmInner_io_innerCtrl_sink.sink_valid_0.io_out_source_valid_0.output_chain
 ANNOTATION: "SMC-T7-CPU-PORTS-ONLY: the CPU wrapper and its ROM bridge is graded on its ports, as design engineering reviewed; the nets inside it and beneath it are excluded while uncovered. Retired by design engineering withdrawing the review of the unit."
 Toggle 0to1 reset "net reset"
 Toggle 1to0 io_q "net io_q"
-Toggle 1to0 io_rstbypass "net io_rstbypass"
 Toggle 1to0 io_rst_synced "net io_rst_synced"
 Toggle 1to0 reset_n "net reset_n"
 
@@ -7273,14 +7086,6 @@ Toggle 1to0 q_d "logic q_d"
 Toggle 1to0 q_dd "logic q_dd"
 Toggle 1to0 q_ddd "logic q_ddd"
 
-CHECKSUM: "2393566253 943148981"
-ANNOTATION: "ModuleName: prim_ao222"
-INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_cpu_wrapper.u_smc_cpu.u_digital_top.tlDM.dmInner.dmactive_synced_dmInner_io_innerCtrl_sink.sink_valid_0.io_out_source_valid_0.output_chain.u_rstbypass.u_mux
-ANNOTATION: "SMC-T7-CPU-PORTS-ONLY: the CPU wrapper and its ROM bridge is graded on its ports, as design engineering reviewed; the nets inside it and beneath it are excluded while uncovered. Retired by design engineering withdrawing the review of the unit."
-Toggle 1to0 b0_i "net b0_i"
-Toggle 1to0 c0_i "net c0_i"
-Toggle 1to0 out_o "net out_o"
-
 CHECKSUM: "2902110235 4159070744"
 ANNOTATION: "ModuleName: OCAH4CORECluster_AsyncResetSynchronizerPrimitiveShiftReg_d3_i0"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_cpu_wrapper.u_smc_cpu.u_digital_top.tlDM.dmInner.dmactive_synced_dmInner_io_innerCtrl_sink.sink_valid_1.io_out_source_valid_0.output_chain
@@ -7288,7 +7093,6 @@ ANNOTATION: "SMC-T7-CPU-PORTS-ONLY: the CPU wrapper and its ROM bridge is graded
 Toggle 0to1 reset "net reset"
 Toggle 1to0 io_d "net io_d"
 Toggle 1to0 io_q "net io_q"
-Toggle 1to0 io_rstbypass "net io_rstbypass"
 Toggle 1to0 io_rst_synced "net io_rst_synced"
 Toggle 1to0 reset_n "net reset_n"
 
@@ -7303,14 +7107,6 @@ Toggle 1to0 q_d "logic q_d"
 Toggle 1to0 q_dd "logic q_dd"
 Toggle 1to0 q_ddd "logic q_ddd"
 
-CHECKSUM: "2393566253 943148981"
-ANNOTATION: "ModuleName: prim_ao222"
-INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_cpu_wrapper.u_smc_cpu.u_digital_top.tlDM.dmInner.dmactive_synced_dmInner_io_innerCtrl_sink.sink_valid_1.io_out_source_valid_0.output_chain.u_rstbypass.u_mux
-ANNOTATION: "SMC-T7-CPU-PORTS-ONLY: the CPU wrapper and its ROM bridge is graded on its ports, as design engineering reviewed; the nets inside it and beneath it are excluded while uncovered. Retired by design engineering withdrawing the review of the unit."
-Toggle 1to0 b0_i "net b0_i"
-Toggle 1to0 c0_i "net c0_i"
-Toggle 1to0 out_o "net out_o"
-
 CHECKSUM: "2902110235 4159070744"
 ANNOTATION: "ModuleName: OCAH4CORECluster_AsyncResetSynchronizerPrimitiveShiftReg_d3_i0"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_cpu_wrapper.u_smc_cpu.u_digital_top.tlDM.dmInner.dmactive_synced_dmInner_io_innerCtrl_sink.source_extend.io_out_source_valid_0.output_chain
@@ -7318,7 +7114,6 @@ ANNOTATION: "SMC-T7-CPU-PORTS-ONLY: the CPU wrapper and its ROM bridge is graded
 Toggle 0to1 reset "net reset"
 Toggle 1to0 io_d "net io_d"
 Toggle 1to0 io_q "net io_q"
-Toggle 1to0 io_rstbypass "net io_rstbypass"
 Toggle 1to0 io_rst_synced "net io_rst_synced"
 Toggle 1to0 reset_n "net reset_n"
 
@@ -7333,21 +7128,12 @@ Toggle 1to0 q_d "logic q_d"
 Toggle 1to0 q_dd "logic q_dd"
 Toggle 1to0 q_ddd "logic q_ddd"
 
-CHECKSUM: "2393566253 943148981"
-ANNOTATION: "ModuleName: prim_ao222"
-INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_cpu_wrapper.u_smc_cpu.u_digital_top.tlDM.dmInner.dmactive_synced_dmInner_io_innerCtrl_sink.source_extend.io_out_source_valid_0.output_chain.u_rstbypass.u_mux
-ANNOTATION: "SMC-T7-CPU-PORTS-ONLY: the CPU wrapper and its ROM bridge is graded on its ports, as design engineering reviewed; the nets inside it and beneath it are excluded while uncovered. Retired by design engineering withdrawing the review of the unit."
-Toggle 1to0 b0_i "net b0_i"
-Toggle 1to0 c0_i "net c0_i"
-Toggle 1to0 out_o "net out_o"
-
 CHECKSUM: "2902110235 4159070744"
 ANNOTATION: "ModuleName: OCAH4CORECluster_AsyncResetSynchronizerPrimitiveShiftReg_d3_i0"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_cpu_wrapper.u_smc_cpu.u_digital_top.tlDM.dmInner.dmactive_synced_dmInner_io_innerCtrl_sink.source_valid.io_out_source_valid_0.output_chain
 ANNOTATION: "SMC-T7-CPU-PORTS-ONLY: the CPU wrapper and its ROM bridge is graded on its ports, as design engineering reviewed; the nets inside it and beneath it are excluded while uncovered. Retired by design engineering withdrawing the review of the unit."
 Toggle 1to0 io_d "net io_d"
 Toggle 1to0 io_q "net io_q"
-Toggle 1to0 io_rstbypass "net io_rstbypass"
 Toggle 1to0 io_rst_synced "net io_rst_synced"
 
 CHECKSUM: "764602783 1722098560"
@@ -7360,21 +7146,12 @@ Toggle 1to0 q_d "logic q_d"
 Toggle 1to0 q_dd "logic q_dd"
 Toggle 1to0 q_ddd "logic q_ddd"
 
-CHECKSUM: "2393566253 943148981"
-ANNOTATION: "ModuleName: prim_ao222"
-INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_cpu_wrapper.u_smc_cpu.u_digital_top.tlDM.dmInner.dmactive_synced_dmInner_io_innerCtrl_sink.source_valid.io_out_source_valid_0.output_chain.u_rstbypass.u_mux
-ANNOTATION: "SMC-T7-CPU-PORTS-ONLY: the CPU wrapper and its ROM bridge is graded on its ports, as design engineering reviewed; the nets inside it and beneath it are excluded while uncovered. Retired by design engineering withdrawing the review of the unit."
-Toggle 1to0 b0_i "net b0_i"
-Toggle 1to0 c0_i "net c0_i"
-Toggle 1to0 out_o "net out_o"
-
 CHECKSUM: "2902110235 4159070744"
 ANNOTATION: "ModuleName: OCAH4CORECluster_AsyncResetSynchronizerPrimitiveShiftReg_d3_i0"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_cpu_wrapper.u_smc_cpu.u_digital_top.tlDM.dmInner.dmactive_synced_dmactive_synced_dmactiveSync.output_chain
 ANNOTATION: "SMC-T7-CPU-PORTS-ONLY: the CPU wrapper and its ROM bridge is graded on its ports, as design engineering reviewed; the nets inside it and beneath it are excluded while uncovered. Retired by design engineering withdrawing the review of the unit."
 Toggle 1to0 io_d "net io_d"
 Toggle 1to0 io_q "net io_q"
-Toggle 1to0 io_rstbypass "net io_rstbypass"
 Toggle 1to0 io_rst_synced "net io_rst_synced"
 
 CHECKSUM: "764602783 1722098560"
@@ -7387,14 +7164,6 @@ Toggle 1to0 q_d "logic q_d"
 Toggle 1to0 q_dd "logic q_dd"
 Toggle 1to0 q_ddd "logic q_ddd"
 
-CHECKSUM: "2393566253 943148981"
-ANNOTATION: "ModuleName: prim_ao222"
-INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_cpu_wrapper.u_smc_cpu.u_digital_top.tlDM.dmInner.dmactive_synced_dmactive_synced_dmactiveSync.output_chain.u_rstbypass.u_mux
-ANNOTATION: "SMC-T7-CPU-PORTS-ONLY: the CPU wrapper and its ROM bridge is graded on its ports, as design engineering reviewed; the nets inside it and beneath it are excluded while uncovered. Retired by design engineering withdrawing the review of the unit."
-Toggle 1to0 b0_i "net b0_i"
-Toggle 1to0 c0_i "net c0_i"
-Toggle 1to0 out_o "net out_o"
-
 CHECKSUM: "2902110235 4159070744"
 ANNOTATION: "ModuleName: OCAH4CORECluster_AsyncResetSynchronizerPrimitiveShiftReg_d3_i0"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_cpu_wrapper.u_smc_cpu.u_digital_top.tlDM.dmInner.dmiXing.nodeIn_d_source.sink_extend.io_out_source_valid_0.output_chain
@@ -7402,7 +7171,6 @@ ANNOTATION: "SMC-T7-CPU-PORTS-ONLY: the CPU wrapper and its ROM bridge is graded
 Toggle 0to1 reset "net reset"
 Toggle 1to0 io_d "net io_d"
 Toggle 1to0 io_q "net io_q"
-Toggle 1to0 io_rstbypass "net io_rstbypass"
 Toggle 1to0 io_rst_synced "net io_rst_synced"
 Toggle 1to0 reset_n "net reset_n"
 
@@ -7417,21 +7185,12 @@ Toggle 1to0 q_d "logic q_d"
 Toggle 1to0 q_dd "logic q_dd"
 Toggle 1to0 q_ddd "logic q_ddd"
 
-CHECKSUM: "2393566253 943148981"
-ANNOTATION: "ModuleName: prim_ao222"
-INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_cpu_wrapper.u_smc_cpu.u_digital_top.tlDM.dmInner.dmiXing.nodeIn_d_source.sink_extend.io_out_source_valid_0.output_chain.u_rstbypass.u_mux
-ANNOTATION: "SMC-T7-CPU-PORTS-ONLY: the CPU wrapper and its ROM bridge is graded on its ports, as design engineering reviewed; the nets inside it and beneath it are excluded while uncovered. Retired by design engineering withdrawing the review of the unit."
-Toggle 1to0 b0_i "net b0_i"
-Toggle 1to0 c0_i "net c0_i"
-Toggle 1to0 out_o "net out_o"
-
 CHECKSUM: "2902110235 4159070744"
 ANNOTATION: "ModuleName: OCAH4CORECluster_AsyncResetSynchronizerPrimitiveShiftReg_d3_i0"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_cpu_wrapper.u_smc_cpu.u_digital_top.tlDM.dmInner.dmiXing.nodeIn_d_source.sink_valid.io_out_source_valid_0.output_chain
 ANNOTATION: "SMC-T7-CPU-PORTS-ONLY: the CPU wrapper and its ROM bridge is graded on its ports, as design engineering reviewed; the nets inside it and beneath it are excluded while uncovered. Retired by design engineering withdrawing the review of the unit."
 Toggle 1to0 io_d "net io_d"
 Toggle 1to0 io_q "net io_q"
-Toggle 1to0 io_rstbypass "net io_rstbypass"
 Toggle 1to0 io_rst_synced "net io_rst_synced"
 
 CHECKSUM: "764602783 1722098560"
@@ -7444,21 +7203,12 @@ Toggle 1to0 q_d "logic q_d"
 Toggle 1to0 q_dd "logic q_dd"
 Toggle 1to0 q_ddd "logic q_ddd"
 
-CHECKSUM: "2393566253 943148981"
-ANNOTATION: "ModuleName: prim_ao222"
-INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_cpu_wrapper.u_smc_cpu.u_digital_top.tlDM.dmInner.dmiXing.nodeIn_d_source.sink_valid.io_out_source_valid_0.output_chain.u_rstbypass.u_mux
-ANNOTATION: "SMC-T7-CPU-PORTS-ONLY: the CPU wrapper and its ROM bridge is graded on its ports, as design engineering reviewed; the nets inside it and beneath it are excluded while uncovered. Retired by design engineering withdrawing the review of the unit."
-Toggle 1to0 b0_i "net b0_i"
-Toggle 1to0 c0_i "net c0_i"
-Toggle 1to0 out_o "net out_o"
-
 CHECKSUM: "2902110235 4159070744"
 ANNOTATION: "ModuleName: OCAH4CORECluster_AsyncResetSynchronizerPrimitiveShiftReg_d3_i0"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_cpu_wrapper.u_smc_cpu.u_digital_top.tlDM.dmInner.dmiXing.nodeIn_d_source.source_valid_0.io_out_source_valid_0.output_chain
 ANNOTATION: "SMC-T7-CPU-PORTS-ONLY: the CPU wrapper and its ROM bridge is graded on its ports, as design engineering reviewed; the nets inside it and beneath it are excluded while uncovered. Retired by design engineering withdrawing the review of the unit."
 Toggle 0to1 reset "net reset"
 Toggle 1to0 io_q "net io_q"
-Toggle 1to0 io_rstbypass "net io_rstbypass"
 Toggle 1to0 io_rst_synced "net io_rst_synced"
 Toggle 1to0 reset_n "net reset_n"
 
@@ -7472,14 +7222,6 @@ Toggle 1to0 q_d "logic q_d"
 Toggle 1to0 q_dd "logic q_dd"
 Toggle 1to0 q_ddd "logic q_ddd"
 
-CHECKSUM: "2393566253 943148981"
-ANNOTATION: "ModuleName: prim_ao222"
-INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_cpu_wrapper.u_smc_cpu.u_digital_top.tlDM.dmInner.dmiXing.nodeIn_d_source.source_valid_0.io_out_source_valid_0.output_chain.u_rstbypass.u_mux
-ANNOTATION: "SMC-T7-CPU-PORTS-ONLY: the CPU wrapper and its ROM bridge is graded on its ports, as design engineering reviewed; the nets inside it and beneath it are excluded while uncovered. Retired by design engineering withdrawing the review of the unit."
-Toggle 1to0 b0_i "net b0_i"
-Toggle 1to0 c0_i "net c0_i"
-Toggle 1to0 out_o "net out_o"
-
 CHECKSUM: "2902110235 4159070744"
 ANNOTATION: "ModuleName: OCAH4CORECluster_AsyncResetSynchronizerPrimitiveShiftReg_d3_i0"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_cpu_wrapper.u_smc_cpu.u_digital_top.tlDM.dmInner.dmiXing.nodeIn_d_source.source_valid_1.io_out_source_valid_0.output_chain
@@ -7487,7 +7229,6 @@ ANNOTATION: "SMC-T7-CPU-PORTS-ONLY: the CPU wrapper and its ROM bridge is graded
 Toggle 0to1 reset "net reset"
 Toggle 1to0 io_d "net io_d"
 Toggle 1to0 io_q "net io_q"
-Toggle 1to0 io_rstbypass "net io_rstbypass"
 Toggle 1to0 io_rst_synced "net io_rst_synced"
 Toggle 1to0 reset_n "net reset_n"
 
@@ -7502,21 +7243,12 @@ Toggle 1to0 q_d "logic q_d"
 Toggle 1to0 q_dd "logic q_dd"
 Toggle 1to0 q_ddd "logic q_ddd"
 
-CHECKSUM: "2393566253 943148981"
-ANNOTATION: "ModuleName: prim_ao222"
-INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_cpu_wrapper.u_smc_cpu.u_digital_top.tlDM.dmInner.dmiXing.nodeIn_d_source.source_valid_1.io_out_source_valid_0.output_chain.u_rstbypass.u_mux
-ANNOTATION: "SMC-T7-CPU-PORTS-ONLY: the CPU wrapper and its ROM bridge is graded on its ports, as design engineering reviewed; the nets inside it and beneath it are excluded while uncovered. Retired by design engineering withdrawing the review of the unit."
-Toggle 1to0 b0_i "net b0_i"
-Toggle 1to0 c0_i "net c0_i"
-Toggle 1to0 out_o "net out_o"
-
 CHECKSUM: "2902110235 4159070744"
 ANNOTATION: "ModuleName: OCAH4CORECluster_AsyncResetSynchronizerPrimitiveShiftReg_d3_i0"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_cpu_wrapper.u_smc_cpu.u_digital_top.tlDM.dmInner.dmiXing.nodeOut_a_sink.sink_valid_0.io_out_source_valid_0.output_chain
 ANNOTATION: "SMC-T7-CPU-PORTS-ONLY: the CPU wrapper and its ROM bridge is graded on its ports, as design engineering reviewed; the nets inside it and beneath it are excluded while uncovered. Retired by design engineering withdrawing the review of the unit."
 Toggle 0to1 reset "net reset"
 Toggle 1to0 io_q "net io_q"
-Toggle 1to0 io_rstbypass "net io_rstbypass"
 Toggle 1to0 io_rst_synced "net io_rst_synced"
 Toggle 1to0 reset_n "net reset_n"
 
@@ -7530,14 +7262,6 @@ Toggle 1to0 q_d "logic q_d"
 Toggle 1to0 q_dd "logic q_dd"
 Toggle 1to0 q_ddd "logic q_ddd"
 
-CHECKSUM: "2393566253 943148981"
-ANNOTATION: "ModuleName: prim_ao222"
-INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_cpu_wrapper.u_smc_cpu.u_digital_top.tlDM.dmInner.dmiXing.nodeOut_a_sink.sink_valid_0.io_out_source_valid_0.output_chain.u_rstbypass.u_mux
-ANNOTATION: "SMC-T7-CPU-PORTS-ONLY: the CPU wrapper and its ROM bridge is graded on its ports, as design engineering reviewed; the nets inside it and beneath it are excluded while uncovered. Retired by design engineering withdrawing the review of the unit."
-Toggle 1to0 b0_i "net b0_i"
-Toggle 1to0 c0_i "net c0_i"
-Toggle 1to0 out_o "net out_o"
-
 CHECKSUM: "2902110235 4159070744"
 ANNOTATION: "ModuleName: OCAH4CORECluster_AsyncResetSynchronizerPrimitiveShiftReg_d3_i0"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_cpu_wrapper.u_smc_cpu.u_digital_top.tlDM.dmInner.dmiXing.nodeOut_a_sink.sink_valid_1.io_out_source_valid_0.output_chain
@@ -7545,7 +7269,6 @@ ANNOTATION: "SMC-T7-CPU-PORTS-ONLY: the CPU wrapper and its ROM bridge is graded
 Toggle 0to1 reset "net reset"
 Toggle 1to0 io_d "net io_d"
 Toggle 1to0 io_q "net io_q"
-Toggle 1to0 io_rstbypass "net io_rstbypass"
 Toggle 1to0 io_rst_synced "net io_rst_synced"
 Toggle 1to0 reset_n "net reset_n"
 
@@ -7560,14 +7283,6 @@ Toggle 1to0 q_d "logic q_d"
 Toggle 1to0 q_dd "logic q_dd"
 Toggle 1to0 q_ddd "logic q_ddd"
 
-CHECKSUM: "2393566253 943148981"
-ANNOTATION: "ModuleName: prim_ao222"
-INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_cpu_wrapper.u_smc_cpu.u_digital_top.tlDM.dmInner.dmiXing.nodeOut_a_sink.sink_valid_1.io_out_source_valid_0.output_chain.u_rstbypass.u_mux
-ANNOTATION: "SMC-T7-CPU-PORTS-ONLY: the CPU wrapper and its ROM bridge is graded on its ports, as design engineering reviewed; the nets inside it and beneath it are excluded while uncovered. Retired by design engineering withdrawing the review of the unit."
-Toggle 1to0 b0_i "net b0_i"
-Toggle 1to0 c0_i "net c0_i"
-Toggle 1to0 out_o "net out_o"
-
 CHECKSUM: "2902110235 4159070744"
 ANNOTATION: "ModuleName: OCAH4CORECluster_AsyncResetSynchronizerPrimitiveShiftReg_d3_i0"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_cpu_wrapper.u_smc_cpu.u_digital_top.tlDM.dmInner.dmiXing.nodeOut_a_sink.source_extend.io_out_source_valid_0.output_chain
@@ -7575,7 +7290,6 @@ ANNOTATION: "SMC-T7-CPU-PORTS-ONLY: the CPU wrapper and its ROM bridge is graded
 Toggle 0to1 reset "net reset"
 Toggle 1to0 io_d "net io_d"
 Toggle 1to0 io_q "net io_q"
-Toggle 1to0 io_rstbypass "net io_rstbypass"
 Toggle 1to0 io_rst_synced "net io_rst_synced"
 Toggle 1to0 reset_n "net reset_n"
 
@@ -7590,21 +7304,12 @@ Toggle 1to0 q_d "logic q_d"
 Toggle 1to0 q_dd "logic q_dd"
 Toggle 1to0 q_ddd "logic q_ddd"
 
-CHECKSUM: "2393566253 943148981"
-ANNOTATION: "ModuleName: prim_ao222"
-INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_cpu_wrapper.u_smc_cpu.u_digital_top.tlDM.dmInner.dmiXing.nodeOut_a_sink.source_extend.io_out_source_valid_0.output_chain.u_rstbypass.u_mux
-ANNOTATION: "SMC-T7-CPU-PORTS-ONLY: the CPU wrapper and its ROM bridge is graded on its ports, as design engineering reviewed; the nets inside it and beneath it are excluded while uncovered. Retired by design engineering withdrawing the review of the unit."
-Toggle 1to0 b0_i "net b0_i"
-Toggle 1to0 c0_i "net c0_i"
-Toggle 1to0 out_o "net out_o"
-
 CHECKSUM: "2902110235 4159070744"
 ANNOTATION: "ModuleName: OCAH4CORECluster_AsyncResetSynchronizerPrimitiveShiftReg_d3_i0"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_cpu_wrapper.u_smc_cpu.u_digital_top.tlDM.dmInner.dmiXing.nodeOut_a_sink.source_valid.io_out_source_valid_0.output_chain
 ANNOTATION: "SMC-T7-CPU-PORTS-ONLY: the CPU wrapper and its ROM bridge is graded on its ports, as design engineering reviewed; the nets inside it and beneath it are excluded while uncovered. Retired by design engineering withdrawing the review of the unit."
 Toggle 1to0 io_d "net io_d"
 Toggle 1to0 io_q "net io_q"
-Toggle 1to0 io_rstbypass "net io_rstbypass"
 Toggle 1to0 io_rst_synced "net io_rst_synced"
 
 CHECKSUM: "764602783 1722098560"
@@ -7617,21 +7322,12 @@ Toggle 1to0 q_d "logic q_d"
 Toggle 1to0 q_dd "logic q_dd"
 Toggle 1to0 q_ddd "logic q_ddd"
 
-CHECKSUM: "2393566253 943148981"
-ANNOTATION: "ModuleName: prim_ao222"
-INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_cpu_wrapper.u_smc_cpu.u_digital_top.tlDM.dmInner.dmiXing.nodeOut_a_sink.source_valid.io_out_source_valid_0.output_chain.u_rstbypass.u_mux
-ANNOTATION: "SMC-T7-CPU-PORTS-ONLY: the CPU wrapper and its ROM bridge is graded on its ports, as design engineering reviewed; the nets inside it and beneath it are excluded while uncovered. Retired by design engineering withdrawing the review of the unit."
-Toggle 1to0 b0_i "net b0_i"
-Toggle 1to0 c0_i "net c0_i"
-Toggle 1to0 out_o "net out_o"
-
 CHECKSUM: "2902110235 4159070744"
 ANNOTATION: "ModuleName: OCAH4CORECluster_AsyncResetSynchronizerPrimitiveShiftReg_d3_i0"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_cpu_wrapper.u_smc_cpu.u_digital_top.tlDM.dmOuter.asource.nodeIn_d_sink.sink_valid_0.io_out_source_valid_0.output_chain
 ANNOTATION: "SMC-T7-CPU-PORTS-ONLY: the CPU wrapper and its ROM bridge is graded on its ports, as design engineering reviewed; the nets inside it and beneath it are excluded while uncovered. Retired by design engineering withdrawing the review of the unit."
 Toggle 0to1 reset "net reset"
 Toggle 1to0 io_q "net io_q"
-Toggle 1to0 io_rstbypass "net io_rstbypass"
 Toggle 1to0 io_rst_synced "net io_rst_synced"
 Toggle 1to0 reset_n "net reset_n"
 
@@ -7645,14 +7341,6 @@ Toggle 1to0 q_d "logic q_d"
 Toggle 1to0 q_dd "logic q_dd"
 Toggle 1to0 q_ddd "logic q_ddd"
 
-CHECKSUM: "2393566253 943148981"
-ANNOTATION: "ModuleName: prim_ao222"
-INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_cpu_wrapper.u_smc_cpu.u_digital_top.tlDM.dmOuter.asource.nodeIn_d_sink.sink_valid_0.io_out_source_valid_0.output_chain.u_rstbypass.u_mux
-ANNOTATION: "SMC-T7-CPU-PORTS-ONLY: the CPU wrapper and its ROM bridge is graded on its ports, as design engineering reviewed; the nets inside it and beneath it are excluded while uncovered. Retired by design engineering withdrawing the review of the unit."
-Toggle 1to0 b0_i "net b0_i"
-Toggle 1to0 c0_i "net c0_i"
-Toggle 1to0 out_o "net out_o"
-
 CHECKSUM: "2902110235 4159070744"
 ANNOTATION: "ModuleName: OCAH4CORECluster_AsyncResetSynchronizerPrimitiveShiftReg_d3_i0"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_cpu_wrapper.u_smc_cpu.u_digital_top.tlDM.dmOuter.asource.nodeIn_d_sink.sink_valid_1.io_out_source_valid_0.output_chain
@@ -7660,7 +7348,6 @@ ANNOTATION: "SMC-T7-CPU-PORTS-ONLY: the CPU wrapper and its ROM bridge is graded
 Toggle 0to1 reset "net reset"
 Toggle 1to0 io_d "net io_d"
 Toggle 1to0 io_q "net io_q"
-Toggle 1to0 io_rstbypass "net io_rstbypass"
 Toggle 1to0 io_rst_synced "net io_rst_synced"
 Toggle 1to0 reset_n "net reset_n"
 
@@ -7675,14 +7362,6 @@ Toggle 1to0 q_d "logic q_d"
 Toggle 1to0 q_dd "logic q_dd"
 Toggle 1to0 q_ddd "logic q_ddd"
 
-CHECKSUM: "2393566253 943148981"
-ANNOTATION: "ModuleName: prim_ao222"
-INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_cpu_wrapper.u_smc_cpu.u_digital_top.tlDM.dmOuter.asource.nodeIn_d_sink.sink_valid_1.io_out_source_valid_0.output_chain.u_rstbypass.u_mux
-ANNOTATION: "SMC-T7-CPU-PORTS-ONLY: the CPU wrapper and its ROM bridge is graded on its ports, as design engineering reviewed; the nets inside it and beneath it are excluded while uncovered. Retired by design engineering withdrawing the review of the unit."
-Toggle 1to0 b0_i "net b0_i"
-Toggle 1to0 c0_i "net c0_i"
-Toggle 1to0 out_o "net out_o"
-
 CHECKSUM: "2902110235 4159070744"
 ANNOTATION: "ModuleName: OCAH4CORECluster_AsyncResetSynchronizerPrimitiveShiftReg_d3_i0"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_cpu_wrapper.u_smc_cpu.u_digital_top.tlDM.dmOuter.asource.nodeIn_d_sink.source_extend.io_out_source_valid_0.output_chain
@@ -7690,7 +7369,6 @@ ANNOTATION: "SMC-T7-CPU-PORTS-ONLY: the CPU wrapper and its ROM bridge is graded
 Toggle 0to1 reset "net reset"
 Toggle 1to0 io_d "net io_d"
 Toggle 1to0 io_q "net io_q"
-Toggle 1to0 io_rstbypass "net io_rstbypass"
 Toggle 1to0 io_rst_synced "net io_rst_synced"
 Toggle 1to0 reset_n "net reset_n"
 
@@ -7705,14 +7383,6 @@ Toggle 1to0 q_d "logic q_d"
 Toggle 1to0 q_dd "logic q_dd"
 Toggle 1to0 q_ddd "logic q_ddd"
 
-CHECKSUM: "2393566253 943148981"
-ANNOTATION: "ModuleName: prim_ao222"
-INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_cpu_wrapper.u_smc_cpu.u_digital_top.tlDM.dmOuter.asource.nodeIn_d_sink.source_extend.io_out_source_valid_0.output_chain.u_rstbypass.u_mux
-ANNOTATION: "SMC-T7-CPU-PORTS-ONLY: the CPU wrapper and its ROM bridge is graded on its ports, as design engineering reviewed; the nets inside it and beneath it are excluded while uncovered. Retired by design engineering withdrawing the review of the unit."
-Toggle 1to0 b0_i "net b0_i"
-Toggle 1to0 c0_i "net c0_i"
-Toggle 1to0 out_o "net out_o"
-
 CHECKSUM: "2902110235 4159070744"
 ANNOTATION: "ModuleName: OCAH4CORECluster_AsyncResetSynchronizerPrimitiveShiftReg_d3_i0"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_cpu_wrapper.u_smc_cpu.u_digital_top.tlDM.dmOuter.asource.nodeIn_d_sink.source_valid.io_out_source_valid_0.output_chain
@@ -7720,7 +7390,6 @@ ANNOTATION: "SMC-T7-CPU-PORTS-ONLY: the CPU wrapper and its ROM bridge is graded
 Toggle 0to1 reset "net reset"
 Toggle 1to0 io_d "net io_d"
 Toggle 1to0 io_q "net io_q"
-Toggle 1to0 io_rstbypass "net io_rstbypass"
 Toggle 1to0 io_rst_synced "net io_rst_synced"
 Toggle 1to0 reset_n "net reset_n"
 
@@ -7734,14 +7403,6 @@ Toggle 1to0 q_o "net q_o"
 Toggle 1to0 q_d "logic q_d"
 Toggle 1to0 q_dd "logic q_dd"
 Toggle 1to0 q_ddd "logic q_ddd"
-
-CHECKSUM: "2393566253 943148981"
-ANNOTATION: "ModuleName: prim_ao222"
-INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_cpu_wrapper.u_smc_cpu.u_digital_top.tlDM.dmOuter.asource.nodeIn_d_sink.source_valid.io_out_source_valid_0.output_chain.u_rstbypass.u_mux
-ANNOTATION: "SMC-T7-CPU-PORTS-ONLY: the CPU wrapper and its ROM bridge is graded on its ports, as design engineering reviewed; the nets inside it and beneath it are excluded while uncovered. Retired by design engineering withdrawing the review of the unit."
-Toggle 1to0 b0_i "net b0_i"
-Toggle 1to0 c0_i "net c0_i"
-Toggle 1to0 out_o "net out_o"
 
 CHECKSUM: "2902110235 4159070744"
 ANNOTATION: "ModuleName: OCAH4CORECluster_AsyncResetSynchronizerPrimitiveShiftReg_d3_i0"
@@ -7776,7 +7437,6 @@ ANNOTATION: "SMC-T7-CPU-PORTS-ONLY: the CPU wrapper and its ROM bridge is graded
 Toggle 0to1 reset "net reset"
 Toggle 1to0 io_d "net io_d"
 Toggle 1to0 io_q "net io_q"
-Toggle 1to0 io_rstbypass "net io_rstbypass"
 Toggle 1to0 io_rst_synced "net io_rst_synced"
 Toggle 1to0 reset_n "net reset_n"
 
@@ -7791,14 +7451,6 @@ Toggle 1to0 q_d "logic q_d"
 Toggle 1to0 q_dd "logic q_dd"
 Toggle 1to0 q_ddd "logic q_ddd"
 
-CHECKSUM: "2393566253 943148981"
-ANNOTATION: "ModuleName: prim_ao222"
-INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_cpu_wrapper.u_smc_cpu.u_digital_top.tlDM.dmOuter.asource.nodeOut_a_source.sink_extend.io_out_source_valid_0.output_chain.u_rstbypass.u_mux
-ANNOTATION: "SMC-T7-CPU-PORTS-ONLY: the CPU wrapper and its ROM bridge is graded on its ports, as design engineering reviewed; the nets inside it and beneath it are excluded while uncovered. Retired by design engineering withdrawing the review of the unit."
-Toggle 1to0 b0_i "net b0_i"
-Toggle 1to0 c0_i "net c0_i"
-Toggle 1to0 out_o "net out_o"
-
 CHECKSUM: "2902110235 4159070744"
 ANNOTATION: "ModuleName: OCAH4CORECluster_AsyncResetSynchronizerPrimitiveShiftReg_d3_i0"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_cpu_wrapper.u_smc_cpu.u_digital_top.tlDM.dmOuter.asource.nodeOut_a_source.sink_valid.io_out_source_valid_0.output_chain
@@ -7806,7 +7458,6 @@ ANNOTATION: "SMC-T7-CPU-PORTS-ONLY: the CPU wrapper and its ROM bridge is graded
 Toggle 0to1 reset "net reset"
 Toggle 1to0 io_d "net io_d"
 Toggle 1to0 io_q "net io_q"
-Toggle 1to0 io_rstbypass "net io_rstbypass"
 Toggle 1to0 io_rst_synced "net io_rst_synced"
 Toggle 1to0 reset_n "net reset_n"
 
@@ -7821,21 +7472,12 @@ Toggle 1to0 q_d "logic q_d"
 Toggle 1to0 q_dd "logic q_dd"
 Toggle 1to0 q_ddd "logic q_ddd"
 
-CHECKSUM: "2393566253 943148981"
-ANNOTATION: "ModuleName: prim_ao222"
-INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_cpu_wrapper.u_smc_cpu.u_digital_top.tlDM.dmOuter.asource.nodeOut_a_source.sink_valid.io_out_source_valid_0.output_chain.u_rstbypass.u_mux
-ANNOTATION: "SMC-T7-CPU-PORTS-ONLY: the CPU wrapper and its ROM bridge is graded on its ports, as design engineering reviewed; the nets inside it and beneath it are excluded while uncovered. Retired by design engineering withdrawing the review of the unit."
-Toggle 1to0 b0_i "net b0_i"
-Toggle 1to0 c0_i "net c0_i"
-Toggle 1to0 out_o "net out_o"
-
 CHECKSUM: "2902110235 4159070744"
 ANNOTATION: "ModuleName: OCAH4CORECluster_AsyncResetSynchronizerPrimitiveShiftReg_d3_i0"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_cpu_wrapper.u_smc_cpu.u_digital_top.tlDM.dmOuter.asource.nodeOut_a_source.source_valid_0.io_out_source_valid_0.output_chain
 ANNOTATION: "SMC-T7-CPU-PORTS-ONLY: the CPU wrapper and its ROM bridge is graded on its ports, as design engineering reviewed; the nets inside it and beneath it are excluded while uncovered. Retired by design engineering withdrawing the review of the unit."
 Toggle 0to1 reset "net reset"
 Toggle 1to0 io_q "net io_q"
-Toggle 1to0 io_rstbypass "net io_rstbypass"
 Toggle 1to0 io_rst_synced "net io_rst_synced"
 Toggle 1to0 reset_n "net reset_n"
 
@@ -7849,14 +7491,6 @@ Toggle 1to0 q_d "logic q_d"
 Toggle 1to0 q_dd "logic q_dd"
 Toggle 1to0 q_ddd "logic q_ddd"
 
-CHECKSUM: "2393566253 943148981"
-ANNOTATION: "ModuleName: prim_ao222"
-INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_cpu_wrapper.u_smc_cpu.u_digital_top.tlDM.dmOuter.asource.nodeOut_a_source.source_valid_0.io_out_source_valid_0.output_chain.u_rstbypass.u_mux
-ANNOTATION: "SMC-T7-CPU-PORTS-ONLY: the CPU wrapper and its ROM bridge is graded on its ports, as design engineering reviewed; the nets inside it and beneath it are excluded while uncovered. Retired by design engineering withdrawing the review of the unit."
-Toggle 1to0 b0_i "net b0_i"
-Toggle 1to0 c0_i "net c0_i"
-Toggle 1to0 out_o "net out_o"
-
 CHECKSUM: "2902110235 4159070744"
 ANNOTATION: "ModuleName: OCAH4CORECluster_AsyncResetSynchronizerPrimitiveShiftReg_d3_i0"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_cpu_wrapper.u_smc_cpu.u_digital_top.tlDM.dmOuter.asource.nodeOut_a_source.source_valid_1.io_out_source_valid_0.output_chain
@@ -7864,7 +7498,6 @@ ANNOTATION: "SMC-T7-CPU-PORTS-ONLY: the CPU wrapper and its ROM bridge is graded
 Toggle 0to1 reset "net reset"
 Toggle 1to0 io_d "net io_d"
 Toggle 1to0 io_q "net io_q"
-Toggle 1to0 io_rstbypass "net io_rstbypass"
 Toggle 1to0 io_rst_synced "net io_rst_synced"
 Toggle 1to0 reset_n "net reset_n"
 
@@ -7879,14 +7512,6 @@ Toggle 1to0 q_d "logic q_d"
 Toggle 1to0 q_dd "logic q_dd"
 Toggle 1to0 q_ddd "logic q_ddd"
 
-CHECKSUM: "2393566253 943148981"
-ANNOTATION: "ModuleName: prim_ao222"
-INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_cpu_wrapper.u_smc_cpu.u_digital_top.tlDM.dmOuter.asource.nodeOut_a_source.source_valid_1.io_out_source_valid_0.output_chain.u_rstbypass.u_mux
-ANNOTATION: "SMC-T7-CPU-PORTS-ONLY: the CPU wrapper and its ROM bridge is graded on its ports, as design engineering reviewed; the nets inside it and beneath it are excluded while uncovered. Retired by design engineering withdrawing the review of the unit."
-Toggle 1to0 b0_i "net b0_i"
-Toggle 1to0 c0_i "net c0_i"
-Toggle 1to0 out_o "net out_o"
-
 CHECKSUM: "2902110235 4159070744"
 ANNOTATION: "ModuleName: OCAH4CORECluster_AsyncResetSynchronizerPrimitiveShiftReg_d3_i0"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_cpu_wrapper.u_smc_cpu.u_digital_top.tlDM.dmOuter.dmactiveAck_dmactiveAckSync.output_chain
@@ -7894,7 +7519,6 @@ ANNOTATION: "SMC-T7-CPU-PORTS-ONLY: the CPU wrapper and its ROM bridge is graded
 Toggle 0to1 reset "net reset"
 Toggle 1to0 io_d "net io_d"
 Toggle 1to0 io_q "net io_q"
-Toggle 1to0 io_rstbypass "net io_rstbypass"
 Toggle 1to0 io_rst_synced "net io_rst_synced"
 Toggle 1to0 reset_n "net reset_n"
 
@@ -7908,14 +7532,6 @@ Toggle 1to0 q_o "net q_o"
 Toggle 1to0 q_d "logic q_d"
 Toggle 1to0 q_dd "logic q_dd"
 Toggle 1to0 q_ddd "logic q_ddd"
-
-CHECKSUM: "2393566253 943148981"
-ANNOTATION: "ModuleName: prim_ao222"
-INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_cpu_wrapper.u_smc_cpu.u_digital_top.tlDM.dmOuter.dmactiveAck_dmactiveAckSync.output_chain.u_rstbypass.u_mux
-ANNOTATION: "SMC-T7-CPU-PORTS-ONLY: the CPU wrapper and its ROM bridge is graded on its ports, as design engineering reviewed; the nets inside it and beneath it are excluded while uncovered. Retired by design engineering withdrawing the review of the unit."
-Toggle 1to0 b0_i "net b0_i"
-Toggle 1to0 c0_i "net c0_i"
-Toggle 1to0 out_o "net out_o"
 
 CHECKSUM: "2902110235 4159070744"
 ANNOTATION: "ModuleName: OCAH4CORECluster_AsyncResetSynchronizerPrimitiveShiftReg_d3_i0"
@@ -7937,7 +7553,6 @@ ANNOTATION: "SMC-T7-CPU-PORTS-ONLY: the CPU wrapper and its ROM bridge is graded
 Toggle 0to1 reset "net reset"
 Toggle 1to0 io_d "net io_d"
 Toggle 1to0 io_q "net io_q"
-Toggle 1to0 io_rstbypass "net io_rstbypass"
 Toggle 1to0 io_rst_synced "net io_rst_synced"
 Toggle 1to0 reset_n "net reset_n"
 
@@ -7952,14 +7567,6 @@ Toggle 1to0 q_d "logic q_d"
 Toggle 1to0 q_dd "logic q_dd"
 Toggle 1to0 q_ddd "logic q_ddd"
 
-CHECKSUM: "2393566253 943148981"
-ANNOTATION: "ModuleName: prim_ao222"
-INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_cpu_wrapper.u_smc_cpu.u_digital_top.tlDM.dmOuter.io_innerCtrl_source.sink_extend.io_out_source_valid_0.output_chain.u_rstbypass.u_mux
-ANNOTATION: "SMC-T7-CPU-PORTS-ONLY: the CPU wrapper and its ROM bridge is graded on its ports, as design engineering reviewed; the nets inside it and beneath it are excluded while uncovered. Retired by design engineering withdrawing the review of the unit."
-Toggle 1to0 b0_i "net b0_i"
-Toggle 1to0 c0_i "net c0_i"
-Toggle 1to0 out_o "net out_o"
-
 CHECKSUM: "2902110235 4159070744"
 ANNOTATION: "ModuleName: OCAH4CORECluster_AsyncResetSynchronizerPrimitiveShiftReg_d3_i0"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_cpu_wrapper.u_smc_cpu.u_digital_top.tlDM.dmOuter.io_innerCtrl_source.sink_valid.io_out_source_valid_0.output_chain
@@ -7967,7 +7574,6 @@ ANNOTATION: "SMC-T7-CPU-PORTS-ONLY: the CPU wrapper and its ROM bridge is graded
 Toggle 0to1 reset "net reset"
 Toggle 1to0 io_d "net io_d"
 Toggle 1to0 io_q "net io_q"
-Toggle 1to0 io_rstbypass "net io_rstbypass"
 Toggle 1to0 io_rst_synced "net io_rst_synced"
 Toggle 1to0 reset_n "net reset_n"
 
@@ -7982,21 +7588,12 @@ Toggle 1to0 q_d "logic q_d"
 Toggle 1to0 q_dd "logic q_dd"
 Toggle 1to0 q_ddd "logic q_ddd"
 
-CHECKSUM: "2393566253 943148981"
-ANNOTATION: "ModuleName: prim_ao222"
-INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_cpu_wrapper.u_smc_cpu.u_digital_top.tlDM.dmOuter.io_innerCtrl_source.sink_valid.io_out_source_valid_0.output_chain.u_rstbypass.u_mux
-ANNOTATION: "SMC-T7-CPU-PORTS-ONLY: the CPU wrapper and its ROM bridge is graded on its ports, as design engineering reviewed; the nets inside it and beneath it are excluded while uncovered. Retired by design engineering withdrawing the review of the unit."
-Toggle 1to0 b0_i "net b0_i"
-Toggle 1to0 c0_i "net c0_i"
-Toggle 1to0 out_o "net out_o"
-
 CHECKSUM: "2902110235 4159070744"
 ANNOTATION: "ModuleName: OCAH4CORECluster_AsyncResetSynchronizerPrimitiveShiftReg_d3_i0"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_cpu_wrapper.u_smc_cpu.u_digital_top.tlDM.dmOuter.io_innerCtrl_source.source_valid_0.io_out_source_valid_0.output_chain
 ANNOTATION: "SMC-T7-CPU-PORTS-ONLY: the CPU wrapper and its ROM bridge is graded on its ports, as design engineering reviewed; the nets inside it and beneath it are excluded while uncovered. Retired by design engineering withdrawing the review of the unit."
 Toggle 0to1 reset "net reset"
 Toggle 1to0 io_q "net io_q"
-Toggle 1to0 io_rstbypass "net io_rstbypass"
 Toggle 1to0 io_rst_synced "net io_rst_synced"
 Toggle 1to0 reset_n "net reset_n"
 
@@ -8010,14 +7607,6 @@ Toggle 1to0 q_d "logic q_d"
 Toggle 1to0 q_dd "logic q_dd"
 Toggle 1to0 q_ddd "logic q_ddd"
 
-CHECKSUM: "2393566253 943148981"
-ANNOTATION: "ModuleName: prim_ao222"
-INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_cpu_wrapper.u_smc_cpu.u_digital_top.tlDM.dmOuter.io_innerCtrl_source.source_valid_0.io_out_source_valid_0.output_chain.u_rstbypass.u_mux
-ANNOTATION: "SMC-T7-CPU-PORTS-ONLY: the CPU wrapper and its ROM bridge is graded on its ports, as design engineering reviewed; the nets inside it and beneath it are excluded while uncovered. Retired by design engineering withdrawing the review of the unit."
-Toggle 1to0 b0_i "net b0_i"
-Toggle 1to0 c0_i "net c0_i"
-Toggle 1to0 out_o "net out_o"
-
 CHECKSUM: "2902110235 4159070744"
 ANNOTATION: "ModuleName: OCAH4CORECluster_AsyncResetSynchronizerPrimitiveShiftReg_d3_i0"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_cpu_wrapper.u_smc_cpu.u_digital_top.tlDM.dmOuter.io_innerCtrl_source.source_valid_1.io_out_source_valid_0.output_chain
@@ -8025,7 +7614,6 @@ ANNOTATION: "SMC-T7-CPU-PORTS-ONLY: the CPU wrapper and its ROM bridge is graded
 Toggle 0to1 reset "net reset"
 Toggle 1to0 io_d "net io_d"
 Toggle 1to0 io_q "net io_q"
-Toggle 1to0 io_rstbypass "net io_rstbypass"
 Toggle 1to0 io_rst_synced "net io_rst_synced"
 Toggle 1to0 reset_n "net reset_n"
 
@@ -8039,14 +7627,6 @@ Toggle 1to0 q_o "net q_o"
 Toggle 1to0 q_d "logic q_d"
 Toggle 1to0 q_dd "logic q_dd"
 Toggle 1to0 q_ddd "logic q_ddd"
-
-CHECKSUM: "2393566253 943148981"
-ANNOTATION: "ModuleName: prim_ao222"
-INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_cpu_wrapper.u_smc_cpu.u_digital_top.tlDM.dmOuter.io_innerCtrl_source.source_valid_1.io_out_source_valid_0.output_chain.u_rstbypass.u_mux
-ANNOTATION: "SMC-T7-CPU-PORTS-ONLY: the CPU wrapper and its ROM bridge is graded on its ports, as design engineering reviewed; the nets inside it and beneath it are excluded while uncovered. Retired by design engineering withdrawing the review of the unit."
-Toggle 1to0 b0_i "net b0_i"
-Toggle 1to0 c0_i "net c0_i"
-Toggle 1to0 out_o "net out_o"
 
 CHECKSUM: "764602783 1722098560"
 ANNOTATION: "ModuleName: prim_flop_3sync_r"
@@ -8095,18 +7675,6 @@ Toggle field_combo.AVS_INTERRUPT_CLEAR.CLEAR_AVS_SLAVE_ISSUED_INTERRUPT.load_nex
 Toggle rd_mux_addr [1:0] "logic rd_mux_addr[6:0]"
 Toggle pending_rd_addr [1:0] "logic pending_rd_addr[6:0]"
 Toggle readback_err "logic readback_err"
-
-CHECKSUM: "119279593 1109661701"
-ANNOTATION: "ModuleName: avsbus_async_fifo"
-INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_avsbus_controller.u_cmd_async_fifo_inst
-ANNOTATION: "SMC-T10-CDC-SYNC-PORTS-ONLY: the peripheral clock-domain crossings and the synchronizer cells is graded on its ports, as design engineering reviewed; the nets inside it and beneath it are excluded while uncovered. Retired by design engineering withdrawing the review of the unit."
-Toggle full_slots [4] "logic full_slots[4:0]"
-
-CHECKSUM: "119279593 1109661701"
-ANNOTATION: "ModuleName: avsbus_async_fifo"
-INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_avsbus_controller.u_readasync_back_fifo_inst
-ANNOTATION: "SMC-T10-CDC-SYNC-PORTS-ONLY: the peripheral clock-domain crossings and the synchronizer cells is graded on its ports, as design engineering reviewed; the nets inside it and beneath it are excluded while uncovered. Retired by design engineering withdrawing the review of the unit."
-Toggle full_slots [4] "logic full_slots[4:0]"
 
 CHECKSUM: "292929645 2218073687"
 ANNOTATION: "ModuleName: i2c"
@@ -11372,210 +10940,6 @@ Toggle q_d "logic q_d"
 Toggle q_dd "logic q_dd"
 Toggle q_ddd "logic q_ddd"
 
-CHECKSUM: "3725904770 2920411870"
-ANNOTATION: "ModuleName: sync"
-INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_peripherals_cdc.u_log_engine_axi_cdc.i_axi_cdc_dst.i_cdc_fifo_gray_dst_aw.gen_sync[0].i_sync
-ANNOTATION: "SMC-T10-CDC-SYNC-PORTS-ONLY: the peripheral clock-domain crossings and the synchronizer cells is graded on its ports, as design engineering reviewed; the nets inside it and beneath it are excluded while uncovered. Retired by design engineering withdrawing the review of the unit."
-Toggle serial_i "logic serial_i[0:0]"
-Toggle serial_o "logic serial_o[0:0]"
-
-CHECKSUM: "764602783 1722098560"
-ANNOTATION: "ModuleName: prim_flop_3sync_r"
-INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_peripherals_cdc.u_log_engine_axi_cdc.i_axi_cdc_dst.i_cdc_fifo_gray_dst_aw.gen_sync[0].i_sync.gen_tt_sync3_async_clr.u_prim_sync3r.u_sync3r[0]
-ANNOTATION: "SMC-T10-CDC-SYNC-PORTS-ONLY: the peripheral clock-domain crossings and the synchronizer cells is graded on its ports, as design engineering reviewed; the nets inside it and beneath it are excluded while uncovered. Retired by design engineering withdrawing the review of the unit."
-Toggle d_i "net d_i"
-Toggle q_o "net q_o"
-Toggle q_d "logic q_d"
-Toggle q_dd "logic q_dd"
-Toggle q_ddd "logic q_ddd"
-
-CHECKSUM: "3725904770 2920411870"
-ANNOTATION: "ModuleName: sync"
-INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_peripherals_cdc.u_log_engine_axi_cdc.i_axi_cdc_dst.i_cdc_fifo_gray_dst_aw.gen_sync[1].i_sync
-ANNOTATION: "SMC-T10-CDC-SYNC-PORTS-ONLY: the peripheral clock-domain crossings and the synchronizer cells is graded on its ports, as design engineering reviewed; the nets inside it and beneath it are excluded while uncovered. Retired by design engineering withdrawing the review of the unit."
-Toggle serial_i "logic serial_i[0:0]"
-Toggle serial_o "logic serial_o[0:0]"
-
-CHECKSUM: "764602783 1722098560"
-ANNOTATION: "ModuleName: prim_flop_3sync_r"
-INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_peripherals_cdc.u_log_engine_axi_cdc.i_axi_cdc_dst.i_cdc_fifo_gray_dst_aw.gen_sync[1].i_sync.gen_tt_sync3_async_clr.u_prim_sync3r.u_sync3r[0]
-ANNOTATION: "SMC-T10-CDC-SYNC-PORTS-ONLY: the peripheral clock-domain crossings and the synchronizer cells is graded on its ports, as design engineering reviewed; the nets inside it and beneath it are excluded while uncovered. Retired by design engineering withdrawing the review of the unit."
-Toggle d_i "net d_i"
-Toggle q_o "net q_o"
-Toggle q_d "logic q_d"
-Toggle q_dd "logic q_dd"
-Toggle q_ddd "logic q_ddd"
-
-CHECKSUM: "3725904770 2920411870"
-ANNOTATION: "ModuleName: sync"
-INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_peripherals_cdc.u_log_engine_axi_cdc.i_axi_cdc_dst.i_cdc_fifo_gray_dst_w.gen_sync[0].i_sync
-ANNOTATION: "SMC-T10-CDC-SYNC-PORTS-ONLY: the peripheral clock-domain crossings and the synchronizer cells is graded on its ports, as design engineering reviewed; the nets inside it and beneath it are excluded while uncovered. Retired by design engineering withdrawing the review of the unit."
-Toggle serial_i "logic serial_i[0:0]"
-Toggle serial_o "logic serial_o[0:0]"
-
-CHECKSUM: "764602783 1722098560"
-ANNOTATION: "ModuleName: prim_flop_3sync_r"
-INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_peripherals_cdc.u_log_engine_axi_cdc.i_axi_cdc_dst.i_cdc_fifo_gray_dst_w.gen_sync[0].i_sync.gen_tt_sync3_async_clr.u_prim_sync3r.u_sync3r[0]
-ANNOTATION: "SMC-T10-CDC-SYNC-PORTS-ONLY: the peripheral clock-domain crossings and the synchronizer cells is graded on its ports, as design engineering reviewed; the nets inside it and beneath it are excluded while uncovered. Retired by design engineering withdrawing the review of the unit."
-Toggle d_i "net d_i"
-Toggle q_o "net q_o"
-Toggle q_d "logic q_d"
-Toggle q_dd "logic q_dd"
-Toggle q_ddd "logic q_ddd"
-
-CHECKSUM: "3725904770 2920411870"
-ANNOTATION: "ModuleName: sync"
-INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_peripherals_cdc.u_log_engine_axi_cdc.i_axi_cdc_dst.i_cdc_fifo_gray_dst_w.gen_sync[1].i_sync
-ANNOTATION: "SMC-T10-CDC-SYNC-PORTS-ONLY: the peripheral clock-domain crossings and the synchronizer cells is graded on its ports, as design engineering reviewed; the nets inside it and beneath it are excluded while uncovered. Retired by design engineering withdrawing the review of the unit."
-Toggle serial_i "logic serial_i[0:0]"
-Toggle serial_o "logic serial_o[0:0]"
-
-CHECKSUM: "764602783 1722098560"
-ANNOTATION: "ModuleName: prim_flop_3sync_r"
-INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_peripherals_cdc.u_log_engine_axi_cdc.i_axi_cdc_dst.i_cdc_fifo_gray_dst_w.gen_sync[1].i_sync.gen_tt_sync3_async_clr.u_prim_sync3r.u_sync3r[0]
-ANNOTATION: "SMC-T10-CDC-SYNC-PORTS-ONLY: the peripheral clock-domain crossings and the synchronizer cells is graded on its ports, as design engineering reviewed; the nets inside it and beneath it are excluded while uncovered. Retired by design engineering withdrawing the review of the unit."
-Toggle d_i "net d_i"
-Toggle q_o "net q_o"
-Toggle q_d "logic q_d"
-Toggle q_dd "logic q_dd"
-Toggle q_ddd "logic q_ddd"
-
-CHECKSUM: "3725904770 2920411870"
-ANNOTATION: "ModuleName: sync"
-INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_peripherals_cdc.u_log_engine_axi_cdc.i_axi_cdc_dst.i_cdc_fifo_gray_src_b.gen_sync[0].i_sync
-ANNOTATION: "SMC-T10-CDC-SYNC-PORTS-ONLY: the peripheral clock-domain crossings and the synchronizer cells is graded on its ports, as design engineering reviewed; the nets inside it and beneath it are excluded while uncovered. Retired by design engineering withdrawing the review of the unit."
-Toggle serial_i "logic serial_i[0:0]"
-Toggle serial_o "logic serial_o[0:0]"
-
-CHECKSUM: "764602783 1722098560"
-ANNOTATION: "ModuleName: prim_flop_3sync_r"
-INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_peripherals_cdc.u_log_engine_axi_cdc.i_axi_cdc_dst.i_cdc_fifo_gray_src_b.gen_sync[0].i_sync.gen_tt_sync3_async_clr.u_prim_sync3r.u_sync3r[0]
-ANNOTATION: "SMC-T10-CDC-SYNC-PORTS-ONLY: the peripheral clock-domain crossings and the synchronizer cells is graded on its ports, as design engineering reviewed; the nets inside it and beneath it are excluded while uncovered. Retired by design engineering withdrawing the review of the unit."
-Toggle d_i "net d_i"
-Toggle q_o "net q_o"
-Toggle q_d "logic q_d"
-Toggle q_dd "logic q_dd"
-Toggle q_ddd "logic q_ddd"
-
-CHECKSUM: "3725904770 2920411870"
-ANNOTATION: "ModuleName: sync"
-INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_peripherals_cdc.u_log_engine_axi_cdc.i_axi_cdc_dst.i_cdc_fifo_gray_src_b.gen_sync[1].i_sync
-ANNOTATION: "SMC-T10-CDC-SYNC-PORTS-ONLY: the peripheral clock-domain crossings and the synchronizer cells is graded on its ports, as design engineering reviewed; the nets inside it and beneath it are excluded while uncovered. Retired by design engineering withdrawing the review of the unit."
-Toggle serial_i "logic serial_i[0:0]"
-Toggle serial_o "logic serial_o[0:0]"
-
-CHECKSUM: "764602783 1722098560"
-ANNOTATION: "ModuleName: prim_flop_3sync_r"
-INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_peripherals_cdc.u_log_engine_axi_cdc.i_axi_cdc_dst.i_cdc_fifo_gray_src_b.gen_sync[1].i_sync.gen_tt_sync3_async_clr.u_prim_sync3r.u_sync3r[0]
-ANNOTATION: "SMC-T10-CDC-SYNC-PORTS-ONLY: the peripheral clock-domain crossings and the synchronizer cells is graded on its ports, as design engineering reviewed; the nets inside it and beneath it are excluded while uncovered. Retired by design engineering withdrawing the review of the unit."
-Toggle d_i "net d_i"
-Toggle q_o "net q_o"
-Toggle q_d "logic q_d"
-Toggle q_dd "logic q_dd"
-Toggle q_ddd "logic q_ddd"
-
-CHECKSUM: "3725904770 2920411870"
-ANNOTATION: "ModuleName: sync"
-INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_peripherals_cdc.u_log_engine_axi_cdc.i_axi_cdc_src.i_cdc_fifo_gray_dst_b.gen_sync[0].i_sync
-ANNOTATION: "SMC-T10-CDC-SYNC-PORTS-ONLY: the peripheral clock-domain crossings and the synchronizer cells is graded on its ports, as design engineering reviewed; the nets inside it and beneath it are excluded while uncovered. Retired by design engineering withdrawing the review of the unit."
-Toggle serial_i "logic serial_i[0:0]"
-Toggle serial_o "logic serial_o[0:0]"
-
-CHECKSUM: "764602783 1722098560"
-ANNOTATION: "ModuleName: prim_flop_3sync_r"
-INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_peripherals_cdc.u_log_engine_axi_cdc.i_axi_cdc_src.i_cdc_fifo_gray_dst_b.gen_sync[0].i_sync.gen_tt_sync3_async_clr.u_prim_sync3r.u_sync3r[0]
-ANNOTATION: "SMC-T10-CDC-SYNC-PORTS-ONLY: the peripheral clock-domain crossings and the synchronizer cells is graded on its ports, as design engineering reviewed; the nets inside it and beneath it are excluded while uncovered. Retired by design engineering withdrawing the review of the unit."
-Toggle d_i "net d_i"
-Toggle q_o "net q_o"
-Toggle q_d "logic q_d"
-Toggle q_dd "logic q_dd"
-Toggle q_ddd "logic q_ddd"
-
-CHECKSUM: "3725904770 2920411870"
-ANNOTATION: "ModuleName: sync"
-INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_peripherals_cdc.u_log_engine_axi_cdc.i_axi_cdc_src.i_cdc_fifo_gray_dst_b.gen_sync[1].i_sync
-ANNOTATION: "SMC-T10-CDC-SYNC-PORTS-ONLY: the peripheral clock-domain crossings and the synchronizer cells is graded on its ports, as design engineering reviewed; the nets inside it and beneath it are excluded while uncovered. Retired by design engineering withdrawing the review of the unit."
-Toggle serial_i "logic serial_i[0:0]"
-Toggle serial_o "logic serial_o[0:0]"
-
-CHECKSUM: "764602783 1722098560"
-ANNOTATION: "ModuleName: prim_flop_3sync_r"
-INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_peripherals_cdc.u_log_engine_axi_cdc.i_axi_cdc_src.i_cdc_fifo_gray_dst_b.gen_sync[1].i_sync.gen_tt_sync3_async_clr.u_prim_sync3r.u_sync3r[0]
-ANNOTATION: "SMC-T10-CDC-SYNC-PORTS-ONLY: the peripheral clock-domain crossings and the synchronizer cells is graded on its ports, as design engineering reviewed; the nets inside it and beneath it are excluded while uncovered. Retired by design engineering withdrawing the review of the unit."
-Toggle d_i "net d_i"
-Toggle q_o "net q_o"
-Toggle q_d "logic q_d"
-Toggle q_dd "logic q_dd"
-Toggle q_ddd "logic q_ddd"
-
-CHECKSUM: "3725904770 2920411870"
-ANNOTATION: "ModuleName: sync"
-INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_peripherals_cdc.u_log_engine_axi_cdc.i_axi_cdc_src.i_cdc_fifo_gray_src_aw.gen_sync[0].i_sync
-ANNOTATION: "SMC-T10-CDC-SYNC-PORTS-ONLY: the peripheral clock-domain crossings and the synchronizer cells is graded on its ports, as design engineering reviewed; the nets inside it and beneath it are excluded while uncovered. Retired by design engineering withdrawing the review of the unit."
-Toggle serial_i "logic serial_i[0:0]"
-Toggle serial_o "logic serial_o[0:0]"
-
-CHECKSUM: "764602783 1722098560"
-ANNOTATION: "ModuleName: prim_flop_3sync_r"
-INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_peripherals_cdc.u_log_engine_axi_cdc.i_axi_cdc_src.i_cdc_fifo_gray_src_aw.gen_sync[0].i_sync.gen_tt_sync3_async_clr.u_prim_sync3r.u_sync3r[0]
-ANNOTATION: "SMC-T10-CDC-SYNC-PORTS-ONLY: the peripheral clock-domain crossings and the synchronizer cells is graded on its ports, as design engineering reviewed; the nets inside it and beneath it are excluded while uncovered. Retired by design engineering withdrawing the review of the unit."
-Toggle d_i "net d_i"
-Toggle q_o "net q_o"
-Toggle q_d "logic q_d"
-Toggle q_dd "logic q_dd"
-Toggle q_ddd "logic q_ddd"
-
-CHECKSUM: "3725904770 2920411870"
-ANNOTATION: "ModuleName: sync"
-INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_peripherals_cdc.u_log_engine_axi_cdc.i_axi_cdc_src.i_cdc_fifo_gray_src_aw.gen_sync[1].i_sync
-ANNOTATION: "SMC-T10-CDC-SYNC-PORTS-ONLY: the peripheral clock-domain crossings and the synchronizer cells is graded on its ports, as design engineering reviewed; the nets inside it and beneath it are excluded while uncovered. Retired by design engineering withdrawing the review of the unit."
-Toggle serial_i "logic serial_i[0:0]"
-Toggle serial_o "logic serial_o[0:0]"
-
-CHECKSUM: "764602783 1722098560"
-ANNOTATION: "ModuleName: prim_flop_3sync_r"
-INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_peripherals_cdc.u_log_engine_axi_cdc.i_axi_cdc_src.i_cdc_fifo_gray_src_aw.gen_sync[1].i_sync.gen_tt_sync3_async_clr.u_prim_sync3r.u_sync3r[0]
-ANNOTATION: "SMC-T10-CDC-SYNC-PORTS-ONLY: the peripheral clock-domain crossings and the synchronizer cells is graded on its ports, as design engineering reviewed; the nets inside it and beneath it are excluded while uncovered. Retired by design engineering withdrawing the review of the unit."
-Toggle d_i "net d_i"
-Toggle q_o "net q_o"
-Toggle q_d "logic q_d"
-Toggle q_dd "logic q_dd"
-Toggle q_ddd "logic q_ddd"
-
-CHECKSUM: "3725904770 2920411870"
-ANNOTATION: "ModuleName: sync"
-INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_peripherals_cdc.u_log_engine_axi_cdc.i_axi_cdc_src.i_cdc_fifo_gray_src_w.gen_sync[0].i_sync
-ANNOTATION: "SMC-T10-CDC-SYNC-PORTS-ONLY: the peripheral clock-domain crossings and the synchronizer cells is graded on its ports, as design engineering reviewed; the nets inside it and beneath it are excluded while uncovered. Retired by design engineering withdrawing the review of the unit."
-Toggle serial_i "logic serial_i[0:0]"
-Toggle serial_o "logic serial_o[0:0]"
-
-CHECKSUM: "764602783 1722098560"
-ANNOTATION: "ModuleName: prim_flop_3sync_r"
-INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_peripherals_cdc.u_log_engine_axi_cdc.i_axi_cdc_src.i_cdc_fifo_gray_src_w.gen_sync[0].i_sync.gen_tt_sync3_async_clr.u_prim_sync3r.u_sync3r[0]
-ANNOTATION: "SMC-T10-CDC-SYNC-PORTS-ONLY: the peripheral clock-domain crossings and the synchronizer cells is graded on its ports, as design engineering reviewed; the nets inside it and beneath it are excluded while uncovered. Retired by design engineering withdrawing the review of the unit."
-Toggle d_i "net d_i"
-Toggle q_o "net q_o"
-Toggle q_d "logic q_d"
-Toggle q_dd "logic q_dd"
-Toggle q_ddd "logic q_ddd"
-
-CHECKSUM: "3725904770 2920411870"
-ANNOTATION: "ModuleName: sync"
-INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_peripherals_cdc.u_log_engine_axi_cdc.i_axi_cdc_src.i_cdc_fifo_gray_src_w.gen_sync[1].i_sync
-ANNOTATION: "SMC-T10-CDC-SYNC-PORTS-ONLY: the peripheral clock-domain crossings and the synchronizer cells is graded on its ports, as design engineering reviewed; the nets inside it and beneath it are excluded while uncovered. Retired by design engineering withdrawing the review of the unit."
-Toggle serial_i "logic serial_i[0:0]"
-Toggle serial_o "logic serial_o[0:0]"
-
-CHECKSUM: "764602783 1722098560"
-ANNOTATION: "ModuleName: prim_flop_3sync_r"
-INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_peripherals_cdc.u_log_engine_axi_cdc.i_axi_cdc_src.i_cdc_fifo_gray_src_w.gen_sync[1].i_sync.gen_tt_sync3_async_clr.u_prim_sync3r.u_sync3r[0]
-ANNOTATION: "SMC-T10-CDC-SYNC-PORTS-ONLY: the peripheral clock-domain crossings and the synchronizer cells is graded on its ports, as design engineering reviewed; the nets inside it and beneath it are excluded while uncovered. Retired by design engineering withdrawing the review of the unit."
-Toggle d_i "net d_i"
-Toggle q_o "net q_o"
-Toggle q_d "logic q_d"
-Toggle q_dd "logic q_dd"
-Toggle q_ddd "logic q_ddd"
-
 CHECKSUM: "3686622945 3438420412"
 ANNOTATION: "ModuleName: telemetry_receiver_wrap"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_telemetry_receiver_wrap
@@ -11616,23 +10980,6 @@ Toggle axil_reqs[2].aw.addr [11:10] "logic axil_reqs[2].aw.addr[31:0]"
 Toggle 1to0 axil_reqs[2].aw.addr [31:30] "logic axil_reqs[2].aw.addr[31:0]"
 Toggle 1to0 axil_reqs[2].aw.addr [15] "logic axil_reqs[2].aw.addr[31:0]"
 Toggle 1to0 axil_reqs[2].aw.addr [12] "logic axil_reqs[2].aw.addr[31:0]"
-Toggle axil_reqs[3].r_ready "logic axil_reqs[3].r_ready"
-Toggle axil_reqs[3].ar_valid "logic axil_reqs[3].ar_valid"
-Toggle axil_reqs[3].ar.addr [29:16] "logic axil_reqs[3].ar.addr[31:0]"
-Toggle axil_reqs[3].ar.addr [14:13] "logic axil_reqs[3].ar.addr[31:0]"
-Toggle axil_reqs[3].ar.addr [11:10] "logic axil_reqs[3].ar.addr[31:0]"
-Toggle 1to0 axil_reqs[3].ar.addr [31:30] "logic axil_reqs[3].ar.addr[31:0]"
-Toggle 1to0 axil_reqs[3].ar.addr [15] "logic axil_reqs[3].ar.addr[31:0]"
-Toggle 1to0 axil_reqs[3].ar.addr [12] "logic axil_reqs[3].ar.addr[31:0]"
-Toggle axil_reqs[3].b_ready "logic axil_reqs[3].b_ready"
-Toggle axil_reqs[3].w_valid "logic axil_reqs[3].w_valid"
-Toggle axil_reqs[3].aw_valid "logic axil_reqs[3].aw_valid"
-Toggle axil_reqs[3].aw.addr [29:16] "logic axil_reqs[3].aw.addr[31:0]"
-Toggle axil_reqs[3].aw.addr [14:13] "logic axil_reqs[3].aw.addr[31:0]"
-Toggle axil_reqs[3].aw.addr [11:10] "logic axil_reqs[3].aw.addr[31:0]"
-Toggle 1to0 axil_reqs[3].aw.addr [31:30] "logic axil_reqs[3].aw.addr[31:0]"
-Toggle 1to0 axil_reqs[3].aw.addr [15] "logic axil_reqs[3].aw.addr[31:0]"
-Toggle 1to0 axil_reqs[3].aw.addr [12] "logic axil_reqs[3].aw.addr[31:0]"
 Toggle axil_resps[0].r.resp "logic axil_resps[0].r.resp[1:0]"
 Toggle axil_resps[0].ar_ready "logic axil_resps[0].ar_ready"
 Toggle axil_resps[0].b.resp "logic axil_resps[0].b.resp[1:0]"
@@ -11642,14 +10989,6 @@ Toggle axil_resps[1].b.resp "logic axil_resps[1].b.resp[1:0]"
 Toggle axil_resps[2].r.resp "logic axil_resps[2].r.resp[1:0]"
 Toggle axil_resps[2].ar_ready "logic axil_resps[2].ar_ready"
 Toggle axil_resps[2].b.resp "logic axil_resps[2].b.resp[1:0]"
-Toggle axil_resps[3].r_valid "logic axil_resps[3].r_valid"
-Toggle axil_resps[3].r.resp "logic axil_resps[3].r.resp[1:0]"
-Toggle axil_resps[3].r.data "logic axil_resps[3].r.data[31:0]"
-Toggle axil_resps[3].ar_ready "logic axil_resps[3].ar_ready"
-Toggle axil_resps[3].b_valid "logic axil_resps[3].b_valid"
-Toggle axil_resps[3].b.resp "logic axil_resps[3].b.resp[1:0]"
-Toggle axil_resps[3].w_ready "logic axil_resps[3].w_ready"
-Toggle axil_resps[3].aw_ready "logic axil_resps[3].aw_ready"
 Toggle gen_telemetry_receivers[0].at_req_telemetry.atid [6] "logic gen_telemetry_receivers[0].at_req_telemetry.atid[6:0]"
 Toggle gen_telemetry_receivers[0].at_req_telemetry.atid [3:2] "logic gen_telemetry_receivers[0].at_req_telemetry.atid[6:0]"
 Toggle 1to0 gen_telemetry_receivers[0].at_req_telemetry.atid [5:4] "logic gen_telemetry_receivers[0].at_req_telemetry.atid[6:0]"
@@ -12397,10 +11736,6 @@ Toggle csr_axil_reqs[2].ar.addr [29:15] "logic csr_axil_reqs[2].ar.addr[31:0]"
 Toggle csr_axil_reqs[2].ar.addr [12:10] "logic csr_axil_reqs[2].ar.addr[31:0]"
 Toggle csr_axil_reqs[2].aw.addr [29:15] "logic csr_axil_reqs[2].aw.addr[31:0]"
 Toggle csr_axil_reqs[2].aw.addr [12:10] "logic csr_axil_reqs[2].aw.addr[31:0]"
-Toggle csr_axil_reqs[3].ar.addr [29:15] "logic csr_axil_reqs[3].ar.addr[31:0]"
-Toggle csr_axil_reqs[3].ar.addr [12:10] "logic csr_axil_reqs[3].ar.addr[31:0]"
-Toggle csr_axil_reqs[3].aw.addr [29:15] "logic csr_axil_reqs[3].aw.addr[31:0]"
-Toggle csr_axil_reqs[3].aw.addr [12:10] "logic csr_axil_reqs[3].aw.addr[31:0]"
 Toggle csr_axil_resps[0].r.resp "logic csr_axil_resps[0].r.resp[1:0]"
 Toggle csr_axil_resps[0].r.data [31:8] "logic csr_axil_resps[0].r.data[31:0]"
 Toggle csr_axil_resps[0].b.resp "logic csr_axil_resps[0].b.resp[1:0]"
@@ -12411,9 +11746,6 @@ Toggle csr_axil_resps[2].r.resp "logic csr_axil_resps[2].r.resp[1:0]"
 Toggle csr_axil_resps[2].r.data [31:1] "logic csr_axil_resps[2].r.data[31:0]"
 Toggle csr_axil_resps[2].ar_ready "logic csr_axil_resps[2].ar_ready"
 Toggle csr_axil_resps[2].b.resp "logic csr_axil_resps[2].b.resp[1:0]"
-Toggle csr_axil_resps[3].r.resp "logic csr_axil_resps[3].r.resp[1:0]"
-Toggle csr_axil_resps[3].r.data "logic csr_axil_resps[3].r.data[31:0]"
-Toggle csr_axil_resps[3].b.resp "logic csr_axil_resps[3].b.resp[1:0]"
 Toggle uart_axil_resp.r.resp "logic uart_axil_resp.r.resp[1:0]"
 Toggle uart_axil_resp.r.data [31:8] "logic uart_axil_resp.r.data[31:0]"
 Toggle uart_axil_resp.ar_ready "logic uart_axil_resp.ar_ready"
@@ -12506,19 +11838,6 @@ Toggle csr_axil_reqs[2].aw.addr [0] "logic csr_axil_reqs[2].aw.addr[31:0]"
 Toggle 1to0 csr_axil_reqs[2].aw.addr [31:30] "logic csr_axil_reqs[2].aw.addr[31:0]"
 Toggle 1to0 csr_axil_reqs[2].aw.addr [14:13] "logic csr_axil_reqs[2].aw.addr[31:0]"
 Toggle 1to0 csr_axil_reqs[2].aw.addr [10] "logic csr_axil_reqs[2].aw.addr[31:0]"
-Toggle csr_axil_reqs[3].ar.addr [29:15] "logic csr_axil_reqs[3].ar.addr[31:0]"
-Toggle csr_axil_reqs[3].ar.addr [12:11] "logic csr_axil_reqs[3].ar.addr[31:0]"
-Toggle csr_axil_reqs[3].ar.addr [7] "logic csr_axil_reqs[3].ar.addr[31:0]"
-Toggle 1to0 csr_axil_reqs[3].ar.addr [31:30] "logic csr_axil_reqs[3].ar.addr[31:0]"
-Toggle 1to0 csr_axil_reqs[3].ar.addr [14:13] "logic csr_axil_reqs[3].ar.addr[31:0]"
-Toggle 1to0 csr_axil_reqs[3].ar.addr [10] "logic csr_axil_reqs[3].ar.addr[31:0]"
-Toggle csr_axil_reqs[3].aw.addr [29:15] "logic csr_axil_reqs[3].aw.addr[31:0]"
-Toggle csr_axil_reqs[3].aw.addr [12:11] "logic csr_axil_reqs[3].aw.addr[31:0]"
-Toggle csr_axil_reqs[3].aw.addr [7] "logic csr_axil_reqs[3].aw.addr[31:0]"
-Toggle csr_axil_reqs[3].aw.addr [0] "logic csr_axil_reqs[3].aw.addr[31:0]"
-Toggle 1to0 csr_axil_reqs[3].aw.addr [31:30] "logic csr_axil_reqs[3].aw.addr[31:0]"
-Toggle 1to0 csr_axil_reqs[3].aw.addr [14:13] "logic csr_axil_reqs[3].aw.addr[31:0]"
-Toggle 1to0 csr_axil_reqs[3].aw.addr [10] "logic csr_axil_reqs[3].aw.addr[31:0]"
 Toggle csr_axil_resps[0].r.resp "logic csr_axil_resps[0].r.resp[1:0]"
 Toggle csr_axil_resps[0].r.data [31:8] "logic csr_axil_resps[0].r.data[31:0]"
 Toggle csr_axil_resps[0].b.resp "logic csr_axil_resps[0].b.resp[1:0]"
@@ -12529,9 +11848,6 @@ Toggle csr_axil_resps[2].r.resp "logic csr_axil_resps[2].r.resp[1:0]"
 Toggle csr_axil_resps[2].r.data [31:1] "logic csr_axil_resps[2].r.data[31:0]"
 Toggle csr_axil_resps[2].ar_ready "logic csr_axil_resps[2].ar_ready"
 Toggle csr_axil_resps[2].b.resp "logic csr_axil_resps[2].b.resp[1:0]"
-Toggle csr_axil_resps[3].r.resp "logic csr_axil_resps[3].r.resp[1:0]"
-Toggle csr_axil_resps[3].r.data "logic csr_axil_resps[3].r.data[31:0]"
-Toggle csr_axil_resps[3].b.resp "logic csr_axil_resps[3].b.resp[1:0]"
 Toggle uart_axil_req.ar.prot [2] "logic uart_axil_req.ar.prot[2:0]"
 Toggle uart_axil_req.ar.prot [0] "logic uart_axil_req.ar.prot[2:0]"
 Toggle uart_axil_req.aw.prot [2] "logic uart_axil_req.aw.prot[2:0]"
@@ -13286,21 +12602,6 @@ Toggle csr_axil_reqs[2].aw.addr [0] "logic csr_axil_reqs[2].aw.addr[31:0]"
 Toggle 1to0 csr_axil_reqs[2].aw.addr [31:30] "logic csr_axil_reqs[2].aw.addr[31:0]"
 Toggle 1to0 csr_axil_reqs[2].aw.addr [14:13] "logic csr_axil_reqs[2].aw.addr[31:0]"
 Toggle 1to0 csr_axil_reqs[2].aw.addr [11] "logic csr_axil_reqs[2].aw.addr[31:0]"
-Toggle csr_axil_reqs[3].ar.addr [29:15] "logic csr_axil_reqs[3].ar.addr[31:0]"
-Toggle csr_axil_reqs[3].ar.addr [12] "logic csr_axil_reqs[3].ar.addr[31:0]"
-Toggle csr_axil_reqs[3].ar.addr [10] "logic csr_axil_reqs[3].ar.addr[31:0]"
-Toggle csr_axil_reqs[3].ar.addr [7] "logic csr_axil_reqs[3].ar.addr[31:0]"
-Toggle 1to0 csr_axil_reqs[3].ar.addr [31:30] "logic csr_axil_reqs[3].ar.addr[31:0]"
-Toggle 1to0 csr_axil_reqs[3].ar.addr [14:13] "logic csr_axil_reqs[3].ar.addr[31:0]"
-Toggle 1to0 csr_axil_reqs[3].ar.addr [11] "logic csr_axil_reqs[3].ar.addr[31:0]"
-Toggle csr_axil_reqs[3].aw.addr [29:15] "logic csr_axil_reqs[3].aw.addr[31:0]"
-Toggle csr_axil_reqs[3].aw.addr [12] "logic csr_axil_reqs[3].aw.addr[31:0]"
-Toggle csr_axil_reqs[3].aw.addr [10] "logic csr_axil_reqs[3].aw.addr[31:0]"
-Toggle csr_axil_reqs[3].aw.addr [7] "logic csr_axil_reqs[3].aw.addr[31:0]"
-Toggle csr_axil_reqs[3].aw.addr [0] "logic csr_axil_reqs[3].aw.addr[31:0]"
-Toggle 1to0 csr_axil_reqs[3].aw.addr [31:30] "logic csr_axil_reqs[3].aw.addr[31:0]"
-Toggle 1to0 csr_axil_reqs[3].aw.addr [14:13] "logic csr_axil_reqs[3].aw.addr[31:0]"
-Toggle 1to0 csr_axil_reqs[3].aw.addr [11] "logic csr_axil_reqs[3].aw.addr[31:0]"
 Toggle csr_axil_resps[0].r.resp "logic csr_axil_resps[0].r.resp[1:0]"
 Toggle csr_axil_resps[0].r.data [31:8] "logic csr_axil_resps[0].r.data[31:0]"
 Toggle csr_axil_resps[0].b.resp "logic csr_axil_resps[0].b.resp[1:0]"
@@ -13311,9 +12612,6 @@ Toggle csr_axil_resps[2].r.resp "logic csr_axil_resps[2].r.resp[1:0]"
 Toggle csr_axil_resps[2].r.data [31:1] "logic csr_axil_resps[2].r.data[31:0]"
 Toggle csr_axil_resps[2].ar_ready "logic csr_axil_resps[2].ar_ready"
 Toggle csr_axil_resps[2].b.resp "logic csr_axil_resps[2].b.resp[1:0]"
-Toggle csr_axil_resps[3].r.resp "logic csr_axil_resps[3].r.resp[1:0]"
-Toggle csr_axil_resps[3].r.data "logic csr_axil_resps[3].r.data[31:0]"
-Toggle csr_axil_resps[3].b.resp "logic csr_axil_resps[3].b.resp[1:0]"
 Toggle uart_axil_req.ar.prot "logic uart_axil_req.ar.prot[2:0]"
 Toggle uart_axil_req.aw.prot [2] "logic uart_axil_req.aw.prot[2:0]"
 Toggle uart_axil_req.aw.prot [0] "logic uart_axil_req.aw.prot[2:0]"
@@ -14066,19 +13364,6 @@ Toggle csr_axil_reqs[2].aw.addr [0] "logic csr_axil_reqs[2].aw.addr[31:0]"
 Toggle 1to0 csr_axil_reqs[2].aw.addr [31:30] "logic csr_axil_reqs[2].aw.addr[31:0]"
 Toggle 1to0 csr_axil_reqs[2].aw.addr [14:13] "logic csr_axil_reqs[2].aw.addr[31:0]"
 Toggle 1to0 csr_axil_reqs[2].aw.addr [11:10] "logic csr_axil_reqs[2].aw.addr[31:0]"
-Toggle csr_axil_reqs[3].ar.addr [29:15] "logic csr_axil_reqs[3].ar.addr[31:0]"
-Toggle csr_axil_reqs[3].ar.addr [12] "logic csr_axil_reqs[3].ar.addr[31:0]"
-Toggle csr_axil_reqs[3].ar.addr [7] "logic csr_axil_reqs[3].ar.addr[31:0]"
-Toggle 1to0 csr_axil_reqs[3].ar.addr [31:30] "logic csr_axil_reqs[3].ar.addr[31:0]"
-Toggle 1to0 csr_axil_reqs[3].ar.addr [14:13] "logic csr_axil_reqs[3].ar.addr[31:0]"
-Toggle 1to0 csr_axil_reqs[3].ar.addr [11:10] "logic csr_axil_reqs[3].ar.addr[31:0]"
-Toggle csr_axil_reqs[3].aw.addr [29:15] "logic csr_axil_reqs[3].aw.addr[31:0]"
-Toggle csr_axil_reqs[3].aw.addr [12] "logic csr_axil_reqs[3].aw.addr[31:0]"
-Toggle csr_axil_reqs[3].aw.addr [7] "logic csr_axil_reqs[3].aw.addr[31:0]"
-Toggle csr_axil_reqs[3].aw.addr [0] "logic csr_axil_reqs[3].aw.addr[31:0]"
-Toggle 1to0 csr_axil_reqs[3].aw.addr [31:30] "logic csr_axil_reqs[3].aw.addr[31:0]"
-Toggle 1to0 csr_axil_reqs[3].aw.addr [14:13] "logic csr_axil_reqs[3].aw.addr[31:0]"
-Toggle 1to0 csr_axil_reqs[3].aw.addr [11:10] "logic csr_axil_reqs[3].aw.addr[31:0]"
 Toggle csr_axil_resps[0].r.resp "logic csr_axil_resps[0].r.resp[1:0]"
 Toggle csr_axil_resps[0].r.data [31:8] "logic csr_axil_resps[0].r.data[31:0]"
 Toggle csr_axil_resps[0].b.resp "logic csr_axil_resps[0].b.resp[1:0]"
@@ -14089,9 +13374,6 @@ Toggle csr_axil_resps[2].r.resp "logic csr_axil_resps[2].r.resp[1:0]"
 Toggle csr_axil_resps[2].r.data [31:1] "logic csr_axil_resps[2].r.data[31:0]"
 Toggle csr_axil_resps[2].ar_ready "logic csr_axil_resps[2].ar_ready"
 Toggle csr_axil_resps[2].b.resp "logic csr_axil_resps[2].b.resp[1:0]"
-Toggle csr_axil_resps[3].r.resp "logic csr_axil_resps[3].r.resp[1:0]"
-Toggle csr_axil_resps[3].r.data "logic csr_axil_resps[3].r.data[31:0]"
-Toggle csr_axil_resps[3].b.resp "logic csr_axil_resps[3].b.resp[1:0]"
 Toggle uart_axil_req.ar.prot "logic uart_axil_req.ar.prot[2:0]"
 Toggle uart_axil_req.aw.prot [2] "logic uart_axil_req.aw.prot[2:0]"
 Toggle uart_axil_req.aw.prot [0] "logic uart_axil_req.aw.prot[2:0]"
@@ -15001,362 +14283,3 @@ Toggle RW0_rdata [50] "net RW0_rdata[93:0]"
 Toggle RW0_rdata [5:2] "net RW0_rdata[93:0]"
 Toggle 1to0 RW0_rdata [47] "net RW0_rdata[93:0]"
 Toggle 0to1 RW0_rdata [1] "net RW0_rdata[93:0]"
-
-CHECKSUM: "1270392881 1365008249"
-ANNOTATION: "ModuleName: ocah_axi_sva"
-INSTANCE: smc_uvm_top.u_efuse_bank_axil_sva
-ANNOTATION: "SMC-PARTIAL-VECTOR: bench scope: the vector toggles on this bench; its untoggled bits wait on data values no enrolled leaf drives. Retired by a leaf that drives those values, or the vector becoming fully covered."
-Toggle awaddr [29:23] "net awaddr[31:0]"
-Toggle awaddr [21:3] "net awaddr[31:0]"
-Toggle awaddr [1:0] "net awaddr[31:0]"
-Toggle awprot [2] "net awprot[2:0]"
-Toggle awprot [0] "net awprot[2:0]"
-Toggle wdata [31:8] "net wdata[31:0]"
-Toggle bresp [0] "net bresp[1:0]"
-Toggle araddr [29:23] "net araddr[31:0]"
-Toggle araddr [21:7] "net araddr[31:0]"
-Toggle araddr [1:0] "net araddr[31:0]"
-Toggle arprot [2] "net arprot[2:0]"
-Toggle arprot [0] "net arprot[2:0]"
-Toggle rdata [31:8] "net rdata[31:0]"
-Toggle rresp [0] "net rresp[1:0]"
-
-CHECKSUM: "3051021016 2863780994"
-ANNOTATION: "ModuleName: smc_axi_data_known_sva"
-INSTANCE: smc_uvm_top.u_efuse_bank_data_sva
-ANNOTATION: "SMC-PARTIAL-VECTOR: bench scope: the vector toggles on this bench; its untoggled bits wait on data values no enrolled leaf drives. Retired by a leaf that drives those values, or the vector becoming fully covered."
-Toggle wdata [31:8] "net wdata[31:0]"
-Toggle gen_w_data_known.strobed_wdata [31:8] "logic gen_w_data_known.strobed_wdata[31:0]"
-
-CHECKSUM: "1270392881 1365008249"
-ANNOTATION: "ModuleName: ocah_axi_sva"
-INSTANCE: smc_uvm_top.u_external_axil_sva
-ANNOTATION: "SMC-PARTIAL-VECTOR: bench scope: the vector toggles on this bench; its untoggled bits wait on data values no enrolled leaf drives. Retired by a leaf that drives those values, or the vector becoming fully covered."
-Toggle awaddr [29:23] "net awaddr[31:0]"
-Toggle awaddr [21:15] "net awaddr[31:0]"
-Toggle awaddr [1:0] "net awaddr[31:0]"
-Toggle 1to0 awaddr [31:30] "net awaddr[31:0]"
-Toggle 1to0 awaddr [22] "net awaddr[31:0]"
-Toggle 1to0 wstrb [1:0] "net wstrb[3:0]"
-Toggle araddr [29:23] "net araddr[31:0]"
-Toggle 1to0 araddr [21:15] "net araddr[31:0]"
-Toggle rdata [30] "net rdata[31:0]"
-Toggle rdata [26] "net rdata[31:0]"
-Toggle rdata [24] "net rdata[31:0]"
-Toggle rdata [21] "net rdata[31:0]"
-Toggle rdata [17:16] "net rdata[31:0]"
-Toggle rdata [14] "net rdata[31:0]"
-Toggle rdata [12] "net rdata[31:0]"
-Toggle rdata [10] "net rdata[31:0]"
-Toggle rdata [7:5] "net rdata[31:0]"
-Toggle rdata [0] "net rdata[31:0]"
-
-CHECKSUM: "3051021016 2863780994"
-ANNOTATION: "ModuleName: smc_axi_data_known_sva"
-INSTANCE: smc_uvm_top.u_external_data_sva
-ANNOTATION: "SMC-PARTIAL-VECTOR: bench scope: the vector toggles on this bench; its untoggled bits wait on data values no enrolled leaf drives. Retired by a leaf that drives those values, or the vector becoming fully covered."
-Toggle 1to0 wstrb [1:0] "net wstrb[3:0]"
-
-CHECKSUM: "1270392881 4110310092"
-ANNOTATION: "ModuleName: ocah_axi_sva"
-INSTANCE: smc_uvm_top.u_filtered_sys_axi_sva
-ANNOTATION: "SMC-PARTIAL-VECTOR: bench scope: the vector toggles on this bench; its untoggled bits wait on data values no enrolled leaf drives. Retired by a leaf that drives those values, or the vector becoming fully covered."
-Toggle awsize [2] "net awsize[2:0]"
-Toggle arsize [2] "net arsize[2:0]"
-
-CHECKSUM: "1270392881 4190224076"
-ANNOTATION: "ModuleName: ocah_axi_sva"
-INSTANCE: smc_uvm_top.u_infilt_ctrl_axil_sva
-ANNOTATION: "SMC-PARTIAL-VECTOR: bench scope: the vector toggles on this bench; its untoggled bits wait on data values no enrolled leaf drives. Retired by a leaf that drives those values, or the vector becoming fully covered."
-Toggle awaddr [29:17] "net awaddr[31:0]"
-Toggle awaddr [15] "net awaddr[31:0]"
-Toggle awaddr [13] "net awaddr[31:0]"
-Toggle awaddr [11:9] "net awaddr[31:0]"
-Toggle araddr [29:17] "net araddr[31:0]"
-Toggle araddr [15] "net araddr[31:0]"
-Toggle araddr [13] "net araddr[31:0]"
-Toggle araddr [11:9] "net araddr[31:0]"
-Toggle rdata [62:56] "net rdata[63:0]"
-
-CHECKSUM: "3051021016 643332060"
-ANNOTATION: "ModuleName: smc_axi_data_known_sva"
-INSTANCE: smc_uvm_top.u_infilt_ctrl_data_sva
-ANNOTATION: "SMC-PARTIAL-VECTOR: bench scope: the vector toggles on this bench; its untoggled bits wait on data values no enrolled leaf drives. Retired by a leaf that drives those values, or the vector becoming fully covered."
-Toggle rdata [62:56] "net rdata[63:0]"
-
-CHECKSUM: "1270392881 139376097"
-ANNOTATION: "ModuleName: ocah_axi_sva"
-INSTANCE: smc_uvm_top.u_jtag_in_axi_sva
-ANNOTATION: "SMC-PARTIAL-VECTOR: bench scope: the vector toggles on this bench; its untoggled bits wait on data values no enrolled leaf drives. Retired by a leaf that drives those values, or the vector becoming fully covered."
-Toggle awaddr [55:41] "net awaddr[55:0]"
-Toggle awaddr [36] "net awaddr[55:0]"
-Toggle awsize [2] "net awsize[2:0]"
-Toggle araddr [55:41] "net araddr[55:0]"
-Toggle araddr [39:38] "net araddr[55:0]"
-Toggle araddr [36:34] "net araddr[55:0]"
-Toggle 1to0 araddr [27] "net araddr[55:0]"
-Toggle arsize [2] "net arsize[2:0]"
-
-CHECKSUM: "3981058862 3593189099"
-ANNOTATION: "ModuleName: smc_axi_order_fcov"
-INSTANCE: smc_uvm_top.u_jtag_in_order_fcov
-ANNOTATION: "SMC-PARTIAL-VECTOR: bench scope: the vector toggles on this bench; its untoggled bits wait on data values no enrolled leaf drives. Retired by a leaf that drives those values, or the vector becoming fully covered."
-Toggle cyc_q [31:23] "logic cyc_q[31:0]"
-Toggle 1to0 cyc_q [22] "logic cyc_q[31:0]"
-Toggle aw_t_q [31:19] "logic aw_t_q[31:0]"
-Toggle aw_t [31:19] "net aw_t[31:0]"
-Toggle wpq_cnt_q [4:2] "logic wpq_cnt_q[4:0]"
-Toggle wpq_cnt_d [4:2] "logic wpq_cnt_d[4:0]"
-Toggle b_idx [3] "logic b_idx[3:0]"
-Toggle unst_seq [15:8] "logic unst_seq[15:0]"
-Toggle r_idx [3] "logic r_idx[3:0]"
-
-CHECKSUM: "1270392881 4110310092"
-ANNOTATION: "ModuleName: ocah_axi_sva"
-INSTANCE: smc_uvm_top.u_local_out_axi_sva
-ANNOTATION: "SMC-PARTIAL-VECTOR: bench scope: the vector toggles on this bench; its untoggled bits wait on data values no enrolled leaf drives. Retired by a leaf that drives those values, or the vector becoming fully covered."
-Toggle awsize [2] "net awsize[2:0]"
-Toggle 1to0 bid [4] "net bid[5:0]"
-Toggle arid [3] "net arid[5:0]"
-Toggle arsize [2] "net arsize[2:0]"
-Toggle rid [3] "net rid[5:0]"
-Toggle 1to0 rid [4] "net rid[5:0]"
-
-CHECKSUM: "1270392881 2021864635"
-ANNOTATION: "ModuleName: ocah_axi_sva"
-INSTANCE: smc_uvm_top.u_log_engine_axil_sva
-ANNOTATION: "SMC-PARTIAL-VECTOR: bench scope: the vector toggles on this bench; its untoggled bits wait on data values no enrolled leaf drives. Retired by a leaf that drives those values, or the vector becoming fully covered."
-Toggle araddr [55:32] "net araddr[55:0]"
-Toggle araddr [29:26] "net araddr[55:0]"
-Toggle araddr [24:20] "net araddr[55:0]"
-Toggle araddr [18] "net araddr[55:0]"
-Toggle araddr [16] "net araddr[55:0]"
-Toggle araddr [9] "net araddr[55:0]"
-Toggle 1to0 araddr [25] "net araddr[55:0]"
-Toggle 1to0 araddr [15] "net araddr[55:0]"
-Toggle 1to0 araddr [13] "net araddr[55:0]"
-Toggle 1to0 araddr [11] "net araddr[55:0]"
-Toggle arprot [2] "net arprot[2:0]"
-Toggle arprot [0] "net arprot[2:0]"
-Toggle 1to0 arprot [1] "net arprot[2:0]"
-
-CHECKSUM: "1270392881 4190224076"
-ANNOTATION: "ModuleName: ocah_axi_sva"
-INSTANCE: smc_uvm_top.u_mailbox_axil_sva
-ANNOTATION: "SMC-PARTIAL-VECTOR: bench scope: the vector toggles on this bench; its untoggled bits wait on data values no enrolled leaf drives. Retired by a leaf that drives those values, or the vector becoming fully covered."
-Toggle awaddr [29:18] "net awaddr[31:0]"
-Toggle awaddr [1:0] "net awaddr[31:0]"
-Toggle 1to0 awaddr [31:30] "net awaddr[31:0]"
-Toggle bresp [0] "net bresp[1:0]"
-Toggle araddr [29:18] "net araddr[31:0]"
-Toggle araddr [1] "net araddr[31:0]"
-Toggle 1to0 araddr [10:7] "net araddr[31:0]"
-Toggle 1to0 araddr [0] "net araddr[31:0]"
-Toggle rresp [0] "net rresp[1:0]"
-
-CHECKSUM: "3051021016 643332060"
-ANNOTATION: "ModuleName: smc_axi_data_known_sva"
-INSTANCE: smc_uvm_top.u_mailbox_data_sva
-ANNOTATION: "SMC-PARTIAL-VECTOR: bench scope: the vector toggles on this bench; its untoggled bits wait on data values no enrolled leaf drives. Retired by a leaf that drives those values, or the vector becoming fully covered."
-Toggle rresp [0] "net rresp[1:0]"
-
-CHECKSUM: "1270392881 1365008249"
-ANNOTATION: "ModuleName: ocah_axi_sva"
-INSTANCE: smc_uvm_top.u_misc_warm_axil_sva
-ANNOTATION: "SMC-PARTIAL-VECTOR: bench scope: the vector toggles on this bench; its untoggled bits wait on data values no enrolled leaf drives. Retired by a leaf that drives those values, or the vector becoming fully covered."
-Toggle awaddr [29:14] "net awaddr[31:0]"
-Toggle awaddr [12] "net awaddr[31:0]"
-Toggle awaddr [10] "net awaddr[31:0]"
-Toggle araddr [29:14] "net araddr[31:0]"
-Toggle araddr [12] "net araddr[31:0]"
-Toggle araddr [10] "net araddr[31:0]"
-
-CHECKSUM: "1270392881 4190224076"
-ANNOTATION: "ModuleName: ocah_axi_sva"
-INSTANCE: smc_uvm_top.u_mr_ctrl_axil_sva
-ANNOTATION: "SMC-PARTIAL-VECTOR: bench scope: the vector toggles on this bench; its untoggled bits wait on data values no enrolled leaf drives. Retired by a leaf that drives those values, or the vector becoming fully covered."
-Toggle awaddr [29:17] "net awaddr[31:0]"
-Toggle awaddr [15:14] "net awaddr[31:0]"
-Toggle awaddr [11:6] "net awaddr[31:0]"
-Toggle awaddr [1:0] "net awaddr[31:0]"
-Toggle 1to0 awaddr [2] "net awaddr[31:0]"
-Toggle araddr [29:17] "net araddr[31:0]"
-Toggle araddr [15:14] "net araddr[31:0]"
-Toggle araddr [11:6] "net araddr[31:0]"
-Toggle rdata [62:56] "net rdata[63:0]"
-
-CHECKSUM: "3051021016 643332060"
-ANNOTATION: "ModuleName: smc_axi_data_known_sva"
-INSTANCE: smc_uvm_top.u_mr_ctrl_data_sva
-ANNOTATION: "SMC-PARTIAL-VECTOR: bench scope: the vector toggles on this bench; its untoggled bits wait on data values no enrolled leaf drives. Retired by a leaf that drives those values, or the vector becoming fully covered."
-Toggle rdata [62:56] "net rdata[63:0]"
-
-CHECKSUM: "1270392881 1365008249"
-ANNOTATION: "ModuleName: ocah_axi_sva"
-INSTANCE: smc_uvm_top.u_otp_jtag_axil_sva
-ANNOTATION: "SMC-PARTIAL-VECTOR: bench scope: the vector toggles on this bench; its untoggled bits wait on data values no enrolled leaf drives. Retired by a leaf that drives those values, or the vector becoming fully covered."
-Toggle awaddr [29:16] "net awaddr[31:0]"
-Toggle awaddr [11:5] "net awaddr[31:0]"
-Toggle awaddr [1] "net awaddr[31:0]"
-Toggle 1to0 awaddr [31:30] "net awaddr[31:0]"
-Toggle 1to0 awaddr [15:12] "net awaddr[31:0]"
-Toggle wdata [30] "net wdata[31:0]"
-Toggle 1to0 wdata [31] "net wdata[31:0]"
-Toggle 1to0 wdata [29] "net wdata[31:0]"
-Toggle araddr [29:16] "net araddr[31:0]"
-Toggle araddr [11:10] "net araddr[31:0]"
-Toggle araddr [1:0] "net araddr[31:0]"
-Toggle 1to0 araddr [31:30] "net araddr[31:0]"
-Toggle 1to0 araddr [15:12] "net araddr[31:0]"
-Toggle rdata [24] "net rdata[31:0]"
-Toggle rdata [21] "net rdata[31:0]"
-Toggle rdata [16] "net rdata[31:0]"
-Toggle rdata [10] "net rdata[31:0]"
-Toggle 1to0 rdata [17] "net rdata[31:0]"
-Toggle 1to0 rdata [7] "net rdata[31:0]"
-
-CHECKSUM: "3051021016 1102699614"
-ANNOTATION: "ModuleName: smc_axi_data_known_sva"
-INSTANCE: smc_uvm_top.u_otp_jtag_data_sva
-ANNOTATION: "SMC-PARTIAL-VECTOR: bench scope: the vector toggles on this bench; its untoggled bits wait on data values no enrolled leaf drives. Retired by a leaf that drives those values, or the vector becoming fully covered."
-Toggle rdata [24] "net rdata[31:0]"
-Toggle rdata [21] "net rdata[31:0]"
-Toggle rdata [16] "net rdata[31:0]"
-Toggle rdata [10] "net rdata[31:0]"
-Toggle 1to0 rdata [17] "net rdata[31:0]"
-Toggle 1to0 rdata [7] "net rdata[31:0]"
-
-CHECKSUM: "1270392881 4190224076"
-ANNOTATION: "ModuleName: ocah_axi_sva"
-INSTANCE: smc_uvm_top.u_outfilt_ctrl_axil_sva
-ANNOTATION: "SMC-PARTIAL-VECTOR: bench scope: the vector toggles on this bench; its untoggled bits wait on data values no enrolled leaf drives. Retired by a leaf that drives those values, or the vector becoming fully covered."
-Toggle awaddr [29:17] "net awaddr[31:0]"
-Toggle awaddr [15] "net awaddr[31:0]"
-Toggle awaddr [12:9] "net awaddr[31:0]"
-Toggle araddr [29:17] "net araddr[31:0]"
-Toggle araddr [15] "net araddr[31:0]"
-Toggle araddr [12:9] "net araddr[31:0]"
-Toggle rdata [62:56] "net rdata[63:0]"
-
-CHECKSUM: "3051021016 643332060"
-ANNOTATION: "ModuleName: smc_axi_data_known_sva"
-INSTANCE: smc_uvm_top.u_outfilt_ctrl_data_sva
-ANNOTATION: "SMC-PARTIAL-VECTOR: bench scope: the vector toggles on this bench; its untoggled bits wait on data values no enrolled leaf drives. Retired by a leaf that drives those values, or the vector becoming fully covered."
-Toggle rdata [62:56] "net rdata[63:0]"
-
-CHECKSUM: "1270392881 1365008249"
-ANNOTATION: "ModuleName: ocah_axi_sva"
-INSTANCE: smc_uvm_top.u_periph_axil_sva
-ANNOTATION: "SMC-PARTIAL-VECTOR: bench scope: the vector toggles on this bench; its untoggled bits wait on data values no enrolled leaf drives. Retired by a leaf that drives those values, or the vector becoming fully covered."
-Toggle awaddr [29:23] "net awaddr[31:0]"
-Toggle awaddr [21:18] "net awaddr[31:0]"
-Toggle araddr [29:23] "net araddr[31:0]"
-
-CHECKSUM: "1270392881 159512957"
-ANNOTATION: "ModuleName: ocah_axi_sva"
-INSTANCE: smc_uvm_top.u_sep_in_axi_sva
-ANNOTATION: "SMC-PARTIAL-VECTOR: bench scope: the vector toggles on this bench; its untoggled bits wait on data values no enrolled leaf drives. Retired by a leaf that drives those values, or the vector becoming fully covered."
-Toggle awaddr [51] "net awaddr[55:0]"
-Toggle awaddr [46] "net awaddr[55:0]"
-Toggle awsize [2] "net awsize[2:0]"
-Toggle araddr [51] "net araddr[55:0]"
-Toggle araddr [46] "net araddr[55:0]"
-Toggle arsize [2] "net arsize[2:0]"
-
-CHECKSUM: "3981058862 4105979252"
-ANNOTATION: "ModuleName: smc_axi_order_fcov"
-INSTANCE: smc_uvm_top.u_sep_in_order_fcov
-ANNOTATION: "SMC-PARTIAL-VECTOR: bench scope: the vector toggles on this bench; its untoggled bits wait on data values no enrolled leaf drives. Retired by a leaf that drives those values, or the vector becoming fully covered."
-Toggle cyc_q [31:23] "logic cyc_q[31:0]"
-Toggle 1to0 cyc_q [22] "logic cyc_q[31:0]"
-Toggle aw_t_q [31:21] "logic aw_t_q[31:0]"
-Toggle 1to0 aw_t_q [20] "logic aw_t_q[31:0]"
-Toggle aw_t [31:21] "net aw_t[31:0]"
-Toggle 1to0 aw_t [20] "net aw_t[31:0]"
-Toggle wpq_cnt_q [4:2] "logic wpq_cnt_q[4:0]"
-Toggle wpq_cnt_d [4:2] "logic wpq_cnt_d[4:0]"
-Toggle b_idx [3:2] "logic b_idx[3:0]"
-Toggle unst_seq [15] "logic unst_seq[15:0]"
-Toggle r_idx [3] "logic r_idx[3:0]"
-
-CHECKSUM: "1270392881 4110310092"
-ANNOTATION: "ModuleName: ocah_axi_sva"
-INSTANCE: smc_uvm_top.u_sep_remap_axi_sva
-ANNOTATION: "SMC-PARTIAL-VECTOR: bench scope: the vector toggles on this bench; its untoggled bits wait on data values no enrolled leaf drives. Retired by a leaf that drives those values, or the vector becoming fully covered."
-Toggle awsize [2] "net awsize[2:0]"
-Toggle arsize [2] "net arsize[2:0]"
-
-CHECKSUM: "1270392881 159512957"
-ANNOTATION: "ModuleName: ocah_axi_sva"
-INSTANCE: smc_uvm_top.u_sys_in_axi_sva
-ANNOTATION: "SMC-PARTIAL-VECTOR: bench scope: the vector toggles on this bench; its untoggled bits wait on data values no enrolled leaf drives. Retired by a leaf that drives those values, or the vector becoming fully covered."
-Toggle awaddr [48] "net awaddr[55:0]"
-Toggle awaddr [46] "net awaddr[55:0]"
-Toggle awaddr [43:42] "net awaddr[55:0]"
-Toggle awsize [2] "net awsize[2:0]"
-Toggle araddr [48] "net araddr[55:0]"
-Toggle araddr [46] "net araddr[55:0]"
-Toggle araddr [43:42] "net araddr[55:0]"
-Toggle arsize [2] "net arsize[2:0]"
-
-CHECKSUM: "3981058862 4105979252"
-ANNOTATION: "ModuleName: smc_axi_order_fcov"
-INSTANCE: smc_uvm_top.u_sys_in_order_fcov
-ANNOTATION: "SMC-PARTIAL-VECTOR: bench scope: the vector toggles on this bench; its untoggled bits wait on data values no enrolled leaf drives. Retired by a leaf that drives those values, or the vector becoming fully covered."
-Toggle cyc_q [31:23] "logic cyc_q[31:0]"
-Toggle 1to0 cyc_q [22] "logic cyc_q[31:0]"
-Toggle aw_t_q [31:18] "logic aw_t_q[31:0]"
-Toggle 1to0 aw_t_q [17] "logic aw_t_q[31:0]"
-Toggle aw_t [31:18] "net aw_t[31:0]"
-Toggle 1to0 aw_t [17] "net aw_t[31:0]"
-Toggle wpq_cnt_q [4:2] "logic wpq_cnt_q[4:0]"
-Toggle wpq_cnt_d [4:2] "logic wpq_cnt_d[4:0]"
-Toggle b_idx [3] "logic b_idx[3:0]"
-Toggle unst_seq [15:7] "logic unst_seq[15:0]"
-Toggle r_idx [3:2] "logic r_idx[3:0]"
-
-CHECKSUM: "1270392881 157703987"
-ANNOTATION: "ModuleName: ocah_axi_sva"
-INSTANCE: smc_uvm_top.u_sys_out_axi_sva
-ANNOTATION: "SMC-PARTIAL-VECTOR: bench scope: the vector toggles on this bench; its untoggled bits wait on data values no enrolled leaf drives. Retired by a leaf that drives those values, or the vector becoming fully covered."
-Toggle awid [4] "net awid[7:0]"
-Toggle awid [2] "net awid[7:0]"
-Toggle awsize [2] "net awsize[2:0]"
-Toggle awburst [1] "net awburst[1:0]"
-Toggle bid [4] "net bid[7:0]"
-Toggle bid [2] "net bid[7:0]"
-Toggle arid [3] "net arid[7:0]"
-Toggle arsize [2] "net arsize[2:0]"
-Toggle arburst [1] "net arburst[1:0]"
-Toggle rid [3] "net rid[7:0]"
-
-CHECKSUM: "1270392881 159512957"
-ANNOTATION: "ModuleName: ocah_axi_sva"
-INSTANCE: smc_uvm_top.u_to_output_axi_sva
-ANNOTATION: "SMC-PARTIAL-VECTOR: bench scope: the vector toggles on this bench; its untoggled bits wait on data values no enrolled leaf drives. Retired by a leaf that drives those values, or the vector becoming fully covered."
-Toggle awsize [2] "net awsize[2:0]"
-Toggle bid [4] "net bid[5:0]"
-Toggle bid [2] "net bid[5:0]"
-Toggle arid [3] "net arid[5:0]"
-Toggle arsize [2] "net arsize[2:0]"
-Toggle rid [3] "net rid[5:0]"
-
-CHECKSUM: "1270392881 4190224076"
-ANNOTATION: "ModuleName: ocah_axi_sva"
-INSTANCE: smc_uvm_top.u_xr_ctrl_axil_sva
-ANNOTATION: "SMC-PARTIAL-VECTOR: bench scope: the vector toggles on this bench; its untoggled bits wait on data values no enrolled leaf drives. Retired by a leaf that drives those values, or the vector becoming fully covered."
-Toggle awaddr [29:17] "net awaddr[31:0]"
-Toggle awaddr [15] "net awaddr[31:0]"
-Toggle awaddr [13:6] "net awaddr[31:0]"
-Toggle awaddr [1:0] "net awaddr[31:0]"
-Toggle 1to0 awaddr [2] "net awaddr[31:0]"
-Toggle araddr [29:17] "net araddr[31:0]"
-Toggle araddr [15] "net araddr[31:0]"
-Toggle araddr [13:6] "net araddr[31:0]"
-Toggle rdata [62:56] "net rdata[63:0]"
-
-CHECKSUM: "3051021016 643332060"
-ANNOTATION: "ModuleName: smc_axi_data_known_sva"
-INSTANCE: smc_uvm_top.u_xr_ctrl_data_sva
-ANNOTATION: "SMC-PARTIAL-VECTOR: bench scope: the vector toggles on this bench; its untoggled bits wait on data values no enrolled leaf drives. Retired by a leaf that drives those values, or the vector becoming fully covered."
-Toggle rdata [62:56] "net rdata[63:0]"

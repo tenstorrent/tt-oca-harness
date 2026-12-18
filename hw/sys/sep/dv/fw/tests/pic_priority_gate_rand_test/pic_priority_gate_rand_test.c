@@ -20,7 +20,7 @@
 //                            winner handler runs
 //   CHK-NEVER                the never value does not deliver; effective 1 does
 //   CHK-NEVER-MEIP           an enabled, asserted source at the never value
-//                            reads 1 in meip (VeeR EL2 PRM interrupts.md:159,
+//                            reads 1 in meip (VeeR EL2 PRM interrupts.md:162-163,
 //                            step 5 before the priority step 6)
 //   CHK-MIE-LIVE             the mie write lands (control)
 //   CHK-MIP-IDLE             mip.MTIP and mip.MSIP read 0
@@ -37,7 +37,7 @@
 //                            stays pending with no entry; one level higher it
 //                            nests once; meicidpl holds the level of the
 //                            claimed source with no meicpct write (fast
-//                            interrupt redirect, PRM sections 8.6.1, 8.12.9;
+//                            interrupt redirect, PRM sections 9.6.1, 9.12.9;
 //                            hw/sys/sep/doc/interrupts.adoc:400 names the
 //                            fast-interrupt path of this core)
 //   CHK-TIMER-PIN            the timer_int pin drives mip.MTIP: with mie.MTIE 0
@@ -189,14 +189,14 @@ volatile uint32_t g_prm[P_WORDS] = {
 #define MIP_MEIP (1u << 11)
 #define MIE_WRITE (MIE_MEIE | MIE_MTIE | MIE_MSIE)
 #define MCAUSE_IRQ 0x80000000u
-#define MCAUSE_ECALL_M 11u // EL2 PRM table 13.3: environment call from M-mode
-// EL2 PRM table 13.3 (named by hw/sys/sep/doc/cpu.adoc): machine timer interrupt.
+#define MCAUSE_ECALL_M 11u // EL2 PRM table 14.3: environment call from M-mode
+// EL2 PRM table 14.3 (named by hw/sys/sep/doc/cpu.adoc): machine timer interrupt.
 #define MCAUSE_MTI (MCAUSE_IRQ | 7u)
 #define LOG_MAX 64u
 #define SRC_CTRL 1u
 
 // meicidpl, the priority level of the claimed source (VeeR EL2 PRM section
-// 8.12.9, cited at hw/sys/sep/doc/cpu.adoc:22-23).
+// 9.12.9, cited at hw/sys/sep/doc/cpu.adoc:22-23).
 #define CSR_MEICIDPL 0xBCB
 // Internal timer CSRs (VeeR EL2 PRM chapter 6, cited at hw/sys/sep/doc/cpu.adoc:22-23).
 #define CSR_MITCNT0 0x7D2
@@ -205,8 +205,8 @@ volatile uint32_t g_prm[P_WORDS] = {
 #define CSR_MITCNT1 0x7D5
 #define CSR_MITB1 0x7D6
 #define CSR_MITCTL1 0x7D7
-// mcgc and its picio bit (VeeR EL2 PRM table 12.2, reset 1). With picio 1 the
-// meipX registers report a disabled source that is pending (PRM 8.9, 8.12.3).
+// mcgc and its picio bit (VeeR EL2 PRM table 13.2, reset 1). With picio 1 the
+// meipX registers report a disabled source that is pending (PRM 9.9, 9.12.3).
 #define CSR_MCGC 0x7F8
 #define MCGC_PICIO (1u << 9)
 #define MITCTL_ENABLE 1u // mitctl.enable, bit 0
@@ -1337,7 +1337,7 @@ static int wait_msip(uint32_t want) {
     return 0;
 }
 
-// mie.MEIE gate (EL2 PRM section 8.6.1, named by hw/sys/sep/doc/cpu.adoc: an
+// mie.MEIE gate (EL2 PRM section 9.6.1, named by hw/sys/sep/doc/cpu.adoc: an
 // external interrupt is taken once one is pending and the meie bit of mie and
 // the mie bit of mstatus are set): the source pending at an open PIC gate with
 // mstatus.MIE 1 and mie.MEIE 0 does not deliver; mie.MEIE 1 delivers it once.
@@ -1376,8 +1376,8 @@ static void leg_mie_meie(void) {
 }
 
 // Timer pin (hw/sys/sep/doc/interrupts.adoc:304: the timer_int pin drives
-// mip.MTIP; EL2 PRM tables 13.1 and 13.2: mie.mtie enables and mip.mtip
-// reports the machine timer interrupt; table 13.3: mcause 0x8000_0007). The
+// mip.MTIP; EL2 PRM tables 14.1 and 14.2: mie.mtie enables and mip.mtip
+// reports the machine timer interrupt; table 14.3: mcause 0x8000_0007). The
 // host drives timer_int_i on each REQ tint line.
 static void leg_timer_pin(void) {
     mstatus_mie(0);
@@ -1414,7 +1414,7 @@ static void leg_timer_pin(void) {
 }
 
 // Software pin (hw/sys/sep/doc/interrupts.adoc:304-305: the soft_int pin
-// drives mip.MSIP; :261: the pin bypasses the PIC; RISC-V privileged spec
+// drives mip.MSIP; :274: the pin bypasses the PIC; RISC-V privileged spec
 // section 3.1.9: a pending MSIP with mie.MSIE 0 takes no trap). The host
 // drives soft_int_i on each REQ sint line. mcgc.picio 1 reports disabled
 // sources in meip, so a pin routed into a PIC source changes a meip bit. No

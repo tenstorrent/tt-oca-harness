@@ -2,8 +2,8 @@
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
 """Does the SMC ROM interface carry an instruction stream on this wrapper?
 
-Every toolchain-free leaf on this bench loads the zero-filled
-``smc_rom_default.hex``, so ``smc_rom_intf_rsp.rdata`` never leaves 0 and the
+Every toolchain-free leaf on this bench loads the all-zero default SMC ROM
+image, so ``smc_rom_intf_rsp.rdata`` never leaves 0 and the
 ROM read port between smc_ip_integration's macro and the SMC CPU is only ever
 observed idle. The one leaf that does boot the SMC CPU from a real image,
 smu_smc_smoke_test, links its ROM with the RISC-V toolchain and is therefore
@@ -72,9 +72,9 @@ class SmuSmcRomBootMinPassSeq:
     async def run(self) -> None:
         sb = self.test.env.scoreboard
 
-        rom_hex = cocotb.plusargs.get("smc_rom_hex") or cocotb.plusargs.get("rom_hex")
-        assert rom_hex is not None, "+smc_rom_hex / +rom_hex is required: it names the image"
-        self.log.info("SMC ROM image under test: %s", rom_hex)
+        rom_image = cocotb.plusargs.get("smc_rom_image")
+        assert rom_image is not None, "+smc_rom_image is required: it names the image"
+        self.log.info("SMC ROM image under test: %s", rom_image)
 
         first_reads = self._rd("smc_rom_read_count_o")
         rom_reads = first_reads

@@ -8,6 +8,10 @@ held in reset does not isolate the cluster boundary, so the other cores' MMIO
 accesses and L2 frontend traffic continue (cpu.adoc:256-258): the parked reads
 complete with OKAY and RLAST, a non-cluster register answers OKAY on both
 ports, and after the release every link answers a fresh access with OKAY.
+Before the core reset the MSIP bits of harts 1-3 are set through the Debug
+Module's system bus access, since the CLINT lies above the fixed 16 MiB inbound
+aperture; RESET_CTRL is read back after the Debug Module opens and differs from
+its setup value in debug_reset_n only.
 
 Leg B pulses the SEP watchdog reset input. The watchdog reset term holds the
 warm reset for 32 reference clock cycles after the input releases
@@ -45,14 +49,17 @@ from .smc_cpu_vip_utils import (
     CPU_FW_SUCCESS_MAGIC,
     check_cpu_firmware_boot_contract,
 )
+from .smc_dm_sba_utils import OPEN_WAITS, SBBUSY_BOUND, SmcDmSba
 from .smc_output_fabric_vip_utils import OUTPUT_FABRIC_ADDR, output_fabric_pass_all_cfg_seq
 
 RESET_CTRL = smc_addr("SMC_TOP_SMC_CPU_CTRL_RESET_CTRL_BASE_ADDR")
 CORE0_N = cpu_ctrl_u32("CPU_CTRL__RESET_CTRL__CORE0_RESET_N_N0_SCAN_bm")
+DEBUG_RESET_N = cpu_ctrl_u32("CPU_CTRL__RESET_CTRL__DEBUG_RESET_N_N0_SCAN_bm")
 BASE_CONFIG_REG = smc_addr("SMC_TOP_SMC_BASE_CONFIG_REGION_SIZE_BASE_ADDR")
-# The CLINT lies outside the inbound aperture at the reset REGION_SIZE; 256 MiB covers it,
-# as smc_clint_register_test widens it.
-REGION_SIZE_256M = 0x1000_0000
+# The CLINT lies above the fixed 16 MiB inbound aperture (REGION_SIZE is read-only), so the MSIP
+# writes go through the Debug Module's system bus access from inside the cluster.
+# System bus accesses: three MSIP writes and their three read-backs.
+SBA_ACCESS_FLOOR = 6
 SPM_BASE = smc_addr("SMC_TOP_SPM_MEMORY_BASE_ADDR")
 SCRATCH_COLD_0 = smc_indexed_addr("SMC_TOP_SMC_MISC_WRAP_SCRATCH_COLD_SCRATCH_BASE_ADDR", 0)
 SCRATCH_COLD_1 = smc_indexed_addr("SMC_TOP_SMC_MISC_WRAP_SCRATCH_COLD_SCRATCH_BASE_ADDR", 1)
@@ -236,6 +243,7 @@ class smc_axi_partial_reset_open_txn_test_seq(output_fabric_pass_all_cfg_seq):
         self.leg_b_answered = 0
         self.leg_a_counts: dict[str, int] = {}
         self.leg_b_counts: dict[str, int] = {}
+        self._sba: SmcDmSba | None = None
 
     # ------------------------------------------------------------------
     # Bookkeeping
@@ -511,13 +519,35 @@ class smc_axi_partial_reset_open_txn_test_seq(output_fabric_pass_all_cfg_seq):
         # set here, before the core reset, so no cluster request is made while
         # it is held. SCRATCH_0 is cleared so the PASS store after the release
         # is this run's.
-        await self.csr_write("REGION_SIZE_256M", BASE_CONFIG_REG, REGION_SIZE_256M)
-        await self.csr_read("REGION_SIZE_256M_RB", BASE_CONFIG_REG, expected=REGION_SIZE_256M)
+        # The CLINT is reached through the Debug Module's system bus. Opening it writes
+        # RESET_CTRL with the cores and the uncore released and the Debug Module reset
+        # released; the read-back must differ from the setup value in debug_reset_n only,
+        # so core 0 and the uncore are where the setup left them.
+        await self.csr_read("REGION_SIZE_FIXED", BASE_CONFIG_REG, expected=REGION_SIZE_RESET)
+        self._sba = SmcDmSba(self, "smc_axi_partial_reset_sba")
+        await self._sba.open()
+        reset_ctrl_open = await self.csr_read("RESET_CTRL_SBA_OPEN", RESET_CTRL, length=8)
+        assert reset_ctrl_open == reset_ctrl | DEBUG_RESET_N, (
+            f"opening the Debug Module changed RESET_CTRL beyond debug_reset_n: setup "
+            f"0x{reset_ctrl:x}, after open 0x{reset_ctrl_open:x}"
+        )
+        reset_ctrl = reset_ctrl_open
         for hart in (1, 2, 3):
-            await self.csr_write(f"MSIP{hart}_SET", CLINT_MSIP[hart], 1)
-            await self.csr_read(f"MSIP{hart}_SET_RB", CLINT_MSIP[hart], expected=1)
-        await self.csr_write("REGION_SIZE_RESTORE", BASE_CONFIG_REG, REGION_SIZE_RESET)
-        await self.csr_read("REGION_SIZE_RESTORE_RB", BASE_CONFIG_REG, expected=REGION_SIZE_RESET)
+            await self._sba.write(f"MSIP{hart}_SET", CLINT_MSIP[hart], 1)
+            msip = await self._sba.read(f"MSIP{hart}_SET_RB", CLINT_MSIP[hart])
+            assert msip == 1, f"MSIP{hart} read 0x{msip:x} after a write of 1: {self._sba.last}"
+        assert self._sba.accesses >= SBA_ACCESS_FLOOR, (
+            f"{self._sba.accesses} system bus accesses issued, floor {SBA_ACCESS_FLOOR}"
+        )
+        cocotb.log.info(
+            "INFO-WAIT: debug_module_bringup %s; system_bus_access bound=%dsbcs-reads "
+            "accesses=%d max_polls=%d last %s",
+            OPEN_WAITS,
+            SBBUSY_BOUND,
+            self._sba.accesses,
+            self._sba.max_polls,
+            self._sba.last,
+        )
         await self.csr_write("LEGA_SCRATCH0_CLEAR", CPU_CTRL_SCRATCH_0, 0)
         await self.csr_read("LEGA_SCRATCH0_CLEAR_RB", CPU_CTRL_SCRATCH_0, expected=0)
         dut.tb_sep_axi_r_hold.value = 1
@@ -816,7 +846,13 @@ class smc_axi_partial_reset_open_txn_test_seq(output_fabric_pass_all_cfg_seq):
         self._stage("reconcile")
 
         # S11
-        self._chk("CHK-TIMEOUT-PATHS", f"waits={self.waits} expired={self.expired}")
+        assert self._sba is not None
+        self._chk(
+            "CHK-TIMEOUT-PATHS",
+            f"waits={self.waits} expired={self.expired} system_bus_accesses={self._sba.accesses} "
+            f"(each bounded at {SBBUSY_BOUND} sbcs reads, at most {self._sba.max_polls} used; "
+            f"Debug Module bring-up {OPEN_WAITS})",
+        )
         assert self.expired == 0
         order = [s for s, _ in self.stamps]
         assert order == list(STAGES), f"stage order {order}, want {list(STAGES)}"

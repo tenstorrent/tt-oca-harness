@@ -27,6 +27,11 @@
 // ATB telemetry, JTAG, ...) is passed straight through; see
 // hw/top/README.md.
 //
+// The TAP-side inputs of smu for an external JTAG block are tied to their closed values in each
+// configuration. With CFG.JTAG_ENABLE at 0 (CFG_IDX 2 and 3), smu has no TAP and this wrapper
+// has no external JTAG block, so that build has no JTAG access. An adopter of that build connects
+// its own external JTAG block to these smu ports.
+//
 // This is a reference integration example, provided for adopters to
 // substitute with their own vendor IP/macros.
 //
@@ -40,6 +45,8 @@ module smu_wrapper #(
   parameter type  ic_reset_ext_t = jtag_tap_pkg::jtag_ic_reset_default_t,
   parameter bit   SUPPLEMENTARY_FUSE_EXAMPLE = 1'b1,  // Set to replace the CFG supplementary fuse region
   // with the example map.
+  parameter SEP_BOOT_ROM_INIT_FILE = "",  // SEP boot ROM $readmemh image; "" loads none.
+  parameter SMC_ROM_INIT_FILE = "",  // SMC CPU ROM $readmemh image; "" loads none.
 
   localparam int unsigned  XtrigNumCtp          = CFG.XTRIG_NUM_CTP,
   localparam int unsigned  XtrigNumIntCt        = CFG.XTRIG_NUM_INT_CT,
@@ -269,6 +276,8 @@ module smu_wrapper #(
 
   output logic [smc_pkg::NumGpioWraps-1:0]   gpio_interrupt_o,
   output logic [smc_config_pkg::NumUart-1:0] uart_interrupt_o,
+  output logic [smc_config_pkg::NumI2c-1:0]  i2c_interrupt_o,
+  output logic [smc_config_pkg::NumI3c-1:0]  i3c_interrupt_o,
 
   // eFuse debug buses (internal shim state, surfaced for DV visibility)
   output logic [15:0] sep_efuse_debug_bus_o,
@@ -390,6 +399,11 @@ module smu_wrapper #(
       CFG
   ) : CFG;
 
+  // Closed values of the IC_RESET slices: no override, and each value at reset not asserted,
+  // the reset value of the IC_RESET TDR.
+  localparam smc_pkg::jtag_smc_reset_ctrl_t JtagIcResetSmcClosed = '{ovrd: '0, val: '1};
+  localparam sep_pkg::jtag_sep_reset_ctrl_t JtagIcResetSepClosed = '{ovrd: '0, val: '1};
+
   smu #(
     .CFG            (SmuCfg),
     .ic_reset_ext_t (ic_reset_ext_t)
@@ -431,6 +445,28 @@ module smu_wrapper #(
     .jtag_ptap_state_o,
     .jtag_ptap_inst_decoded_o,
     .jtag_ic_reset_ext_o,
+    // TAP side of an external JTAG block: closed values, outputs open
+    .jtag_clock_stop_i              (1'b0),
+    .jtag_cla_clock_stop_en_i       (1'b0),
+    .jtag_boot_stall_ovrd_i         (1'b0),
+    .jtag_boot_stall_i              (1'b0),
+    .dtp_cla_clock_stop_o           (),
+    .jtag_ic_reset_smc_i            (JtagIcResetSmcClosed),
+    .jtag_ic_reset_sep_i            (JtagIcResetSepClosed),
+    .jtag_smc_dmi_tdr_i             ('0),
+    .jtag_smc_dmi_tdr_o             (),
+    .jtag_smc_otp_dmi_tdr_i         ('0),
+    .jtag_smc_otp_dmi_tdr_o         (),
+    .jtag_sep_otp_dmi_tdr_i         ('0),
+    .jtag_sep_otp_dmi_tdr_o         (),
+    .jtag_smc_cpu_client_tap_ctrl_i ('0),
+    .jtag_smc_cpu_client_tdi_i      (1'b0),
+    .jtag_smc_cpu_client_tdo_o      (),
+    .jtag_sep_cpu_client_tap_ctrl_i ('0),
+    .jtag_sep_cpu_client_tdi_i      (1'b0),
+    .jtag_sep_cpu_client_tdo_o      (),
+    .sep_dbg_disable_o              (),
+    .powergood_stable_o             (),
     .xtrig_ctm_src_req_o,
     .xtrig_ctm_src_ack_i,
     .xtrig_ctm_dst_req_i,
@@ -522,6 +558,8 @@ module smu_wrapper #(
     .ext_debug_bus_i,
     .gpio_interrupt_o,
     .uart_interrupt_o,
+    .i2c_interrupt_o,
+    .i3c_interrupt_o,
     .abr_mem_req_o (abr_mem_req),
     .abr_mem_rsp_i (abr_mem_rsp),
 
@@ -600,7 +638,9 @@ module smu_wrapper #(
   // SMC IP Integration  //
   /////////////////////////
 
-  smc_ip_integration u_smc_ip_integration (
+  smc_ip_integration #(
+    .ROM_INIT_FILE(SMC_ROM_INIT_FILE)
+  ) u_smc_ip_integration (
     .clk_ref_o    (clk_ref),
     .clk_sys_o    (clk_sys),
     .clk_periph_o (clk_periph),
@@ -654,8 +694,9 @@ module smu_wrapper #(
   /////////////////////////
 
   sep_ip_integration #(
-    .EXT_TRNG_NUM_AXIS (CFG.EXT_TRNG_NUM_AXIS),
-    .ABR_MASKING_EN    (CFG.SEP_ABR_MASKING_EN)
+    .EXT_TRNG_NUM_AXIS  (CFG.EXT_TRNG_NUM_AXIS),
+    .ABR_MASKING_EN     (CFG.SEP_ABR_MASKING_EN),
+    .BOOT_ROM_INIT_FILE (SEP_BOOT_ROM_INIT_FILE)
   ) u_sep_ip_integration (
     .clk_i  (clk_sys),
     .rst_ni (rst_primary_smc_clk_no),

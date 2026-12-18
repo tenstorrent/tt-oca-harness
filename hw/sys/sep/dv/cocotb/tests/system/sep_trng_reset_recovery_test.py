@@ -23,7 +23,9 @@ reconfigure ESRC, CSRNG, and EDN before using entropy.
 
 CHK-TRNG-DRAIN requires at least one drain read that its isolate stage
 accepted before the stage isolate request rose and answered after that rise,
-and each such read completes OKAY.
+and each such read completes OKAY. A read the stage accepted strictly after its
+isolate request rose completes SLVERR with data 0x1501A7ED; a read accepted in
+the cycle the request rises is logged as OBS-TRNG-DRAIN-SAME-CYCLE only.
 
 FCOV: the graded window of this leaf opens right before the drain reads and
 closes after CHK-TRNG-FRESH; a FAIL closes it first. The cp_trng_drain answers
@@ -100,8 +102,12 @@ _SRC_SEL_FILL = 0x0
 _SRC_SEL_PARKED = (_SRC_SEL_RESET | _POOL_STREAM_BIT) & ~0x1
 _FIPS_LOCK_BIT = ENTROPY_SOURCE.fields("FIPS_LOCK")["LOCK"]["bm"]
 _ESRC_CTRL_RSVD0 = ENTROPY_SOURCE.fields("CTRL")["RSVD0"]["bm"]
+# Writable neighbour carried in the same CTRL write as RSVD0, so the write is
+# shown to land. DOWNSAMPLE_RATE acts only while BIW extraction is bypassed
+# (entropy_source.rdl CTRL).
+_ESRC_CTRL_DS_LSB = 1 << ENTROPY_SOURCE.fields("CTRL")["DOWNSAMPLE_RATE"]["bp"]
 # Read data of a new transaction on an isolated path: SLVERR with 0x1501A7ED in
-# each 32-bit word (hw/sys/sep/doc/reset_controller.adoc:141-143). No generated
+# each 32-bit word (hw/sys/sep/doc/reset_controller.adoc:142-144). No generated
 # constant holds it.
 ISO_DATA = 0x1501_A7ED
 
@@ -145,6 +151,19 @@ class sep_trng_reset_recovery_test(sep_base_test):
             val = sig.value
             if not val.is_resolvable or int(val) != 0:
                 self._seed_high += 1
+
+    async def _seed_at_reset_fall(self) -> int | None:
+        """``drbg_seed_valid_o`` on the last clk_i edge before the TRNG gated reset
+        falls: 1 pending, 0 not pending, None unresolvable (X counts as not pending)."""
+        top = cocotb.top
+        last: int | None = None
+        while True:
+            await RisingEdge(top.clk_i)
+            await ReadOnly()
+            if int(top.trng_gated_rst_n_probe_o.value) == 0:
+                return last
+            val = top.drbg_seed_valid_o.value
+            last = int(val) if val.is_resolvable else None
 
     async def _watch_drain_stages(self) -> None:
         """Record per TRNG host isolate stage the clk_i cycles of its request, AR and R handshakes.
@@ -344,12 +363,46 @@ class sep_trng_reset_recovery_test(sep_base_test):
             "pool level is 0 just before the TRNG reset, so the reset has no queued "
             "word to scrub and CHK-TRNG-STALE cannot prove a scrub"
         )
+        # DATA is the last entropy-pool read before the reset, and the pool keeps
+        # at least one queued word: the reset then clears a non-empty pool while
+        # the aperture still decodes the DATA offset. EDN is disabled and the
+        # packer holds one 32-bit word, so nothing refills the pool. A DATA read
+        # of a non-empty pool pops one word with OKAY
+        # (hw/sys/sep/doc/entropy_pool.adoc:31-33).
+        last_pop = SepAxiAccessSeq(
+            "trng_pool_last_pop",
+            op=SepAxiOp.READ,
+            addr=POOL_POP,
+            length=8,
+            allow_ungraded_read_resp=True,
+        )
+        await self.start_seq(last_pop)
+        queued_level = pre_reset_level - 1
+        self._grade(
+            "CHK-TRNG-POOL-LIVE",
+            pre_reset_level >= 2 and last_pop.resp_code == RESP_OKAY,
+            f"pool level {pre_reset_level} before the last DATA pop, pop resp="
+            f"{last_pop.resp_code} expected={RESP_OKAY} (OKAY), so {queued_level} "
+            "queued word(s) remain for the TRNG reset to scrub; expected level >= 2",
+        )
 
+        # CHK-TRNG-NO-EARLY-SEED covers a seed queue that keeps its seed through
+        # the reset, so a seed is pending toward CSRNG when the reset asserts.
+        # EDN is disabled, so no reseed command consumes it.
+        if not await self.wait_seed_ready():
+            msg = (
+                "CTRL-MISSING TRNG-SEED-PENDING: drbg_seed_valid_o did not rise before "
+                "the TRNG reset"
+            )
+            self.logger.error(msg)
+            raise AssertionError(msg)
+        # The wait returns in ReadOnly, where no value can be written.
+        await NextTimeStep()
         set_trng_drain_pass(False, self.logger)
         open_graded_window(TEST, self.logger)
         try:
             fresh_level = await self._graded_reset_recovery(
-                resets, csrng_ie, edn_ie, csrng_ie_set, edn_ie_set, pre_reset_level
+                resets, csrng_ie, edn_ie, csrng_ie_set, edn_ie_set, queued_level
             )
         except BaseException:
             # A failure may resume from ReadOnly, where no value can be written.
@@ -368,7 +421,7 @@ class sep_trng_reset_recovery_test(sep_base_test):
             "0 after it, %d after recovery; stale read rejected, fresh data delivered "
             "before consumers restored",
             initial_level,
-            pre_reset_level,
+            queued_level,
             fresh_level,
         )
 
@@ -401,10 +454,12 @@ class sep_trng_reset_recovery_test(sep_base_test):
         late = sorted(
             (slot, addr) for addr, slot in zip(drain_addrs, slots, strict=True) if slot != 0
         )
-        assert self._packer_depth() == 1, (
-            "packer depth was not 1 immediately before the TRNG reset; "
+        depth_before = self._packer_depth()
+        assert depth_before == 1, (
+            f"packer depth was {depth_before}, not 1, immediately before the TRNG reset; "
             "CHK-TRNG-PACKER requires a parked half-packed word"
         )
+        seed_at_fall = cocotb.start_soon(self._seed_at_reset_fall())
         reset_task = cocotb.start_soon(resets.park("trng"))
 
         async def _issue_late() -> None:
@@ -451,7 +506,6 @@ class sep_trng_reset_recovery_test(sep_base_test):
             await Timer(1, units="ps")
         else:
             raise AssertionError("coordinated TRNG reset did not assert")
-
         # A 2-flop synchronizer samples the inverted TRNG reset and drives
         # trng_reset_active (hw/sys/sep/doc/crypto.adoc:110-111). Edge 0 is the
         # rising clk_i edge after which the gated reset first reads low; the
@@ -474,6 +528,19 @@ class sep_trng_reset_recovery_test(sep_base_test):
             f"{clear_expected} (2-flop synchronizer)",
         )
 
+        # The watcher returns on the edge the gated reset first reads low, so it is
+        # done here and the await does not resume this coroutine in ReadOnly.
+        assert seed_at_fall.done(), "the reset-fall watcher did not see the TRNG reset fall"
+        pending = await seed_at_fall
+        if pending != 1:
+            msg = (
+                f"CTRL-MISSING TRNG-SEED-PENDING: seed_valid={pending} on the last clk_i edge "
+                "before the TRNG reset fall, expected 1"
+            )
+            self.logger.error(msg)
+            raise AssertionError(msg)
+        self.logger.info("CTRL-TRNG-SEED-PENDING seen: seed_valid=1 at the TRNG reset fall")
+
         await reset_task
         await late_task
         # Grade in address order: ESRC, CSRNG, EDN.
@@ -490,9 +557,10 @@ class sep_trng_reset_recovery_test(sep_base_test):
         # AR and one R handshake of each stage belong to its drain read. A read
         # the stage accepted before its isolate request rose, and whose answer
         # completes after that rise, is accepted traffic the isolate must drain
-        # (reset_controller.adoc:144).
+        # (reset_controller.adoc:145).
         stage_states = []
         stage_text = []
+        stage_ar_req = []
         for name, log in zip(("esrc", "csrng", "edn"), self._stage_log, strict=True):
             assert log["req"] is not None and len(log["ar"]) == 1 and len(log["r"]) == 1, (
                 f"{name} isolate stage: request cycle {log['req']}, AR handshakes {log['ar']}, "
@@ -506,6 +574,7 @@ class sep_trng_reset_recovery_test(sep_base_test):
             else:
                 state = "new"
             stage_states.append(state)
+            stage_ar_req.append((ar, req))
             stage_text.append(f"{name}:req@{req} ar@{ar} r@{r} {state}")
         drain_codes = [worst_resp(getattr(response, "resp", None)) for response in drain_responses]
         drained_codes = [
@@ -517,7 +586,7 @@ class sep_trng_reset_recovery_test(sep_base_test):
             int.from_bytes(bytes(response.data), "little") for response in drain_responses
         ]
         # An accepted read drains OKAY; a read the isolate did not accept gets
-        # the isolated answer (reset_controller.adoc:141-143, :157).
+        # the isolated answer (reset_controller.adoc:142-144, :158).
         refused_data = [
             data for code, data in zip(drain_codes, drain_data, strict=True) if code == RESP_SLVERR
         ]
@@ -525,7 +594,39 @@ class sep_trng_reset_recovery_test(sep_base_test):
         # returns the RDL reset of that read-only register (entropy_source.rdl
         # COMPONENT_ID). The INTR_STATE reads return live interrupt state that
         # no text fixes at this point, so their OKAY data is logged only.
+        # A read the stage accepted strictly after its isolate request rose is a
+        # new transaction: SLVERR with the isolated read data
+        # (reset_controller.adoc:142-144). An AR in the cycle the request rises
+        # is logged only: no text states which side of the request it falls on.
+        new_bad = []
+        for name, state, (ar, req), code, data in zip(
+            ("esrc", "csrng", "edn"),
+            stage_states,
+            stage_ar_req,
+            drain_codes,
+            drain_data,
+            strict=True,
+        ):
+            if state != "new":
+                continue
+            if ar == req:
+                self.logger.info(
+                    "OBS-TRNG-DRAIN-SAME-CYCLE: %s ar@%d req@%d resp=%d data=0x%08x; open spec "
+                    "question: whether an AR accepted in the cycle the isolate request rises "
+                    "is a new transaction (reset_controller.adoc:142-145)",
+                    name,
+                    ar,
+                    req,
+                    code,
+                    data,
+                )
+            elif code != RESP_SLVERR or data != ISO_DATA:
+                new_bad.append(f"{name}:resp={code} data=0x{data:08x}")
         cid_golden = ENTROPY_SOURCE.reset("COMPONENT_ID")
+        # The forwarding term rests on the ESRC COMPONENT_ID read, so the ESRC
+        # stage must be the drained one; a run where it answered before its
+        # isolate request rose grades no forwarded read.
+        esrc_drained = stage_states[0] == "drained"
         cid_bad = [
             data
             for addr, code, data in zip(drain_addrs, drain_codes, drain_data, strict=True)
@@ -536,26 +637,39 @@ class sep_trng_reset_recovery_test(sep_base_test):
             len(drain_codes) == 3
             and all(code in (RESP_OKAY, RESP_SLVERR) for code in drain_codes)
             and len(drained_codes) > 0
+            and esrc_drained
             and all(code == RESP_OKAY for code in drained_codes)
             and all(data == ISO_DATA for data in refused_data)
+            and not new_bad
             and not cid_bad,
             f"slots={list(slots)} reads={len(drain_codes)} codes={drain_codes} "
             f"data=[{','.join(f'0x{data:08x}' for data in drain_data)}] "
             f"okay={drain_codes.count(RESP_OKAY)} slverr={len(refused_data)} "
             f"stages=[{', '.join(stage_text)}] "
-            f"drained={len(drained_codes)} "
+            f"drained={len(drained_codes)} esrc_drained={int(esrc_drained)}/1 "
+            f"new_bad=[{', '.join(new_bad)}] "
             f"expected: 3 reads, each OKAY or SLVERR, at least one read drained "
-            f"(stage AR before its isolate request rose, R after it), each drained read OKAY, "
+            f"(stage AR before its isolate request rose, R after it), the ESRC read drained, "
+            f"each drained read OKAY, "
+            f"each new read (stage AR after its isolate request rose) SLVERR with data "
+            f"0x{ISO_DATA:08x}, "
             f"each SLVERR with data 0x{ISO_DATA:08x}, "
             f"an OKAY ESRC COMPONENT_ID read with data 0x{cid_golden:08x}",
         )
         set_trng_drain_pass(True, self.logger)
 
         await ClockCycles(cocotb.top.clk_i, 20)
-        assert self._packer_depth() == 0, "TRNG reset did not scrub the half-packed entropy word"
+        depth_after = self._packer_depth()
+        assert depth_after == 0, (
+            f"TRNG reset did not scrub the half-packed entropy word: packer depth "
+            f"{depth_before} before the reset, {depth_after} after; expected 1 before, 0 after"
+        )
         self.logger.info(
             "CHK-TRNG-PACKER PASS: the parked half-packed entropy word was scrubbed "
-            "by the coordinated reset"
+            "by the coordinated reset: packer depth %d before the reset, %d after; "
+            "expected 1 before, 0 after",
+            depth_before,
+            depth_after,
         )
 
         # Once the coordinated reset is active, each internal CSR isolate must
@@ -607,7 +721,7 @@ class sep_trng_reset_recovery_test(sep_base_test):
 
         # From here to the generator enable the reset domain is held or
         # released but not reinitialized, so ESRC presents no seed
-        # (hw/sys/sep/doc/trng.adoc:201-203).
+        # (hw/sys/sep/doc/trng.adoc:198-199).
         self._seed_clocks = 0
         self._seed_high = 0
         seed_watch = cocotb.start_soon(self._watch_seed())
@@ -691,23 +805,48 @@ class sep_trng_reset_recovery_test(sep_base_test):
         )
 
         # CTRL[0] is reserved RAZ/WI: it reads 0, a write of 1 is ignored,
-        # and neighboring fields do not move.
+        # and the other fields take only what the same write carries. The write
+        # also flips DOWNSAMPLE_RATE bit 0 (FIPS_LOCK is clear here), so the
+        # read-back shows that this write landed (CTRL-TRNG-RSVD0-LANDED).
         esrc_ctrl = (await self._read(ESRC_CTRL)).rdata & 0xFFFF_FFFF
         assert (esrc_ctrl & _ESRC_CTRL_RSVD0) == 0, (
             f"reserved ESRC CTRL[0] is not RAZ before the write: 0x{esrc_ctrl:x}"
         )
-        await self._write(ESRC_CTRL, esrc_ctrl | _ESRC_CTRL_RSVD0)
+        esrc_ctrl_want = esrc_ctrl ^ _ESRC_CTRL_DS_LSB
+        await self._write(ESRC_CTRL, esrc_ctrl_want | _ESRC_CTRL_RSVD0)
         esrc_ctrl_after = (await self._read(ESRC_CTRL)).rdata & 0xFFFF_FFFF
+        landed = (esrc_ctrl_after & _ESRC_CTRL_DS_LSB) == (esrc_ctrl_want & _ESRC_CTRL_DS_LSB)
+        if not landed:
+            msg = (
+                f"CTRL-MISSING TRNG-RSVD0-LANDED: CTRL 0x{esrc_ctrl:x}, wrote "
+                f"0x{esrc_ctrl_want | _ESRC_CTRL_RSVD0:x}, read 0x{esrc_ctrl_after:x}: the "
+                "DOWNSAMPLE_RATE bit 0 carried in the RSVD0 write did not land"
+            )
+            self.logger.error(msg)
+            raise AssertionError(msg)
+        self.logger.info(
+            "CTRL-TRNG-RSVD0-LANDED seen: CTRL 0x%x -> wrote 0x%x -> read 0x%x "
+            "(DOWNSAMPLE_RATE bit 0 landed)",
+            esrc_ctrl,
+            esrc_ctrl_want | _ESRC_CTRL_RSVD0,
+            esrc_ctrl_after,
+        )
         assert (esrc_ctrl_after & _ESRC_CTRL_RSVD0) == 0, (
             f"reserved ESRC CTRL[0] took a write of 1: 0x{esrc_ctrl_after:x}"
         )
-        assert esrc_ctrl_after == esrc_ctrl, (
-            f"writing reserved ESRC CTRL[0] changed neighboring fields: "
-            f"0x{esrc_ctrl:x} -> 0x{esrc_ctrl_after:x}"
+        assert esrc_ctrl_after == esrc_ctrl_want, (
+            f"writing reserved ESRC CTRL[0] changed other fields: wrote "
+            f"0x{esrc_ctrl_want | _ESRC_CTRL_RSVD0:x} over 0x{esrc_ctrl:x}, read "
+            f"0x{esrc_ctrl_after:x}, expected 0x{esrc_ctrl_want:x}"
+        )
+        await self._write(ESRC_CTRL, esrc_ctrl)
+        esrc_ctrl_restored = (await self._read(ESRC_CTRL)).rdata & 0xFFFF_FFFF
+        assert esrc_ctrl_restored == esrc_ctrl, (
+            f"ESRC CTRL did not restore to 0x{esrc_ctrl:x}: read 0x{esrc_ctrl_restored:x}"
         )
         self.logger.info(
             "CHK-TRNG-CSR-RESET PASS: ESRC FIPS_LOCK cleared, CSRNG INTR_ENABLE "
-            "0x%x->0x%x and EDN 0x%x->0x%x returned to reset, CTRL[0] RAZ then WI",
+            "0x%x->0x%x and EDN 0x%x->0x%x returned to reset, CTRL[0] RAZ then WI on a landed write",
             csrng_ie_set,
             csrng_ie_after,
             edn_ie_set,
@@ -750,6 +889,8 @@ class sep_trng_reset_recovery_test(sep_base_test):
             )
         await self.start_seq(SepEsrcEnableGeneratorsSeq("esrc_restart_gens"))
         fresh_seed = await self.wait_seed_ready()
+        # The wait returns in ReadOnly; a FAIL below writes the FCOV gate.
+        await NextTimeStep()
         assert fresh_seed, "ESRC did not produce a fresh seed after reset"
         self._grade(
             "CHK-TRNG-NO-EARLY-SEED",

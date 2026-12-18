@@ -3,16 +3,16 @@
 """ESRC read-only registers, the TRNG-reset restore, the MODULE_ENABLE lock and INTR_STATUS.
 
 Contract (``hw/ip/entropy_source/regs/gen/adoc/entropy_source.adoc``, golden lines cited
-per check; ``hw/ip/entropy_source/doc/architecture.adoc:225-228``, Reset):
+per check; ``hw/ip/entropy_source/doc/architecture.adoc:217-228``, Reset):
   * A write of the complement of the value read to a read-only ESRC register leaves its
     field bits unchanged (access R, for example ``COMPONENT_ID``, :91-95) and answers
     OKAY or SLVERR; a DECERR means the write reached no block
     (``hw/sys/sep/doc/crypto.adoc:177-179``).
   * A TRNG reset is a full-IP reset: every unlocked read-write field outside ``CTRL``
-    reads its RDL reset value after it (architecture.adoc:220-223).
+    reads its RDL reset value after it (architecture.adoc:221-224).
   * The same reset returns the read-write status and alert latches to their RDL reset
     values: "all entropy-source CSRs and ``FIPS_LOCK`` return to reset values"
-    (architecture.adoc:227).
+    (architecture.adoc:224).
   * Once ``FIPS_LOCK.LOCK`` is set (:752), a write of ``CTRL.MODULE_ENABLE`` = 0 is
     ignored (:112): ``MAIN_SM_STATUS.IDLE`` (:412) reads 0 and ``FIFO_STATUS.LEVEL``
     (:235) rises after a drain. Without the lock the same write stops the module.
@@ -21,8 +21,9 @@ per check; ``hw/ip/entropy_source/doc/architecture.adoc:225-228``, Reset):
     write to ``INTR_TEST`` leaves ``INTR_ENABLE`` unchanged (:128-148, :152-172,
     :176-196).
   * PIC source 16 (bit 15 of ``sep_internal_interrupts``, ``hw/sys/sep/doc/interrupts.adoc``
-    :22-24, :109-111) carries the persistent-failure interrupt
-    (``hw/ip/entropy_source/regs/entropy_source.rdl``:193): with every enable set it rises
+    :22-24, :109-111) carries the entropy source interrupt, the OR over the eight causes of
+    ``INTR_STATUS`` AND ``INTR_ENABLE`` (``hw/ip/entropy_source/regs/entropy_source.rdl``
+    :173-208): with every enable set it rises
     from 0 when ``INTR_TEST`` sets every defined bit, ``PERSISTENT_FAILURE`` included, and
     falls to 0 when a write of one clears every bit (entropy_source.rdl:108-166, :212-262).
     For any enable mask it reads 1 exactly when ``INTR_TEST & INTR_ENABLE`` has a defined
@@ -30,12 +31,13 @@ per check; ``hw/ip/entropy_source/doc/architecture.adoc:225-228``, Reset):
   * An ``INTR_STATUS`` bit set by ``INTR_TEST`` latches whatever its ``INTR_ENABLE`` bit:
     the status fields are ``level intr; woclr`` with no enable or mask property
     (entropy_source.rdl:110-165).
-  * An ``rst_ni`` pulse resets the register block and the FIFOs (architecture.adoc:220-222):
+  * An ``rst_ni`` pulse resets the register block and the FIFOs (architecture.adoc:217-219):
     the first reads after it give the RDL reset values of ``FIFO_STATUS.LEVEL`` (:286),
     ``INTR_STATUS`` (:108-166), every ``GENERATOR_k_HEALTH_STATUS`` (:426-556) and ``CTRL``
     (:34-76).
 
-Run mode: no_cpu (``lsu_stub_all_live``), ``+skip_fuse_sense``, ``+esrc_noise_force``.
+Run mode: no_cpu (``lsu_stub_all_live``), real fuse sense of a TEST_DEV image with
+``SIP_DIS`` = ``SYS_DIS`` = 0, ``+esrc_noise_force``.
 ``SW_RESET_N`` baseline 0x20: the TRNG is released, the Key Manager and every engine
 are held. The noise model drives ``balanced`` on all 12 lanes from before the first
 TRNG reset release to the end of the leaf.
@@ -72,7 +74,7 @@ Checkers:
   CHK-ESRC-VOLATILE every read-write status and alert latch (``INTR_STATUS``, the
                     thirteen ``*_HEALTH_STATUS`` fields, ``MAIN_SM_STATUS.ALERT`` and
                     ``ERR``) reads its RDL reset value at its first read after the TRNG
-                    reset (architecture.adoc:227). Control: an ``INTR_TEST`` write of
+                    reset (architecture.adoc:224). Control: an ``INTR_TEST`` write of
                     the eight defined bits before the reset, and every ``INTR_STATUS``
                     bit reads 1 before the reset. The health and alert latches read 0
                     before the reset too, so only the eight ``INTR_STATUS`` bits are
@@ -111,7 +113,7 @@ Checkers:
                     pattern driver keeps the ``balanced`` lanes through the pulse.
 t_ref is the clocks from the end of a drain to the 24th word of the entropy stream
 (``esrc_compress_vld_o``); with whitening on a digest gives 8 stream words
-(architecture.adoc:142), so 24 words span two whole digest periods.
+(architecture.adoc:143), so 24 words span two whole digest periods.
 """
 
 from __future__ import annotations
@@ -394,6 +396,7 @@ class sep_esrc_csr_rw_walk_rand_test(sep_base_test):
 
     async def run_scenario(self) -> None:
         dut = cocotb.top
+        self.write_esrc_fifo_access_image()
         await self.bring_up_no_cpu(park=BASELINE_PARK)
         self.logger.info("BASELINE sw_reset_n=0x%02x", self.swrst.value)
         seed = self.random_seed()

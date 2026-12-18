@@ -11,21 +11,20 @@ JTAG_PUBLIC_IDENTITY, "the JTAG-public exception window" (``smc_efuse_map.rdl``;
 no writes at all"). On the SEP, JTAG may reach only the eFuse MMR token block
 -- the token-input arrays, TOKEN_EOP and the match-status registers -- and
 every other access completes with an error response
-(``hw/sys/sep/doc/otp_fuse_controller.adoc``). Neither chapter names the AXI
-response code, so a refusal is checked as SLVERR or DECERR, and the code is
-recorded.
+(``hw/sys/sep/doc/otp_fuse_controller.adoc``). The chapters give SLVERR as that
+response; System Bus Access reports SLVERR and DECERR as one bus error, so a
+refusal is checked as a bus error, and the status is recorded.
 
 S1: an SMC OTP read and write of MAP SPARE[0] are refused, the read with
-    0xBADCAB1E, and a read of JTAG_PUBLIC_IDENTITY word 0 returns SUCCESS.
+    0xBADCAB1E, and a read of JTAG_PUBLIC_IDENTITY word 0 returns SUCCESS with
+    the word the SMC shadow image holds there (the image leaves the identity
+    read lock clear).
 S2: a SEP OTP read and write of MAP SPARE0 are refused, the read with
     0xBADCAB1E, and a write of a security-disable token word and a read of the
     token match status, both in the eFuse MMR token block, return SUCCESS.
 S3: the cool reset pin holds the SMC in reset while it is asserted, and after
     the release an SMC OTP read of JTAG_PUBLIC_IDENTITY word 0 again returns
-    SUCCESS.
-S4: an SMC OTP series read of JTAG_PUBLIC_IDENTITY word 0 with pipeline depth
-    3, so the bridge issues three reads ahead of the data shifts, completes
-    with SUCCESS.
+    SUCCESS with that word.
 """
 
 from __future__ import annotations
@@ -34,46 +33,34 @@ import cocotb
 from cocotb.triggers import ClockCycles, RisingEdge
 from ocah_jtag_vip import OcahJtagState
 
-from seq_lib.smu_addr_map import c_header_u32, smc_addr
-from seq_lib.smu_dtp_sep_dm_sba_test_seq import _indexed_addr
+from seq_lib.smu_addr_map import c_header_u32
 from seq_lib.smu_jtag_helpers import (
     DTP_DEFAULT_IDCODE,
     J2A_OP_READ,
     J2A_OP_WRITE,
-    J2A_STATUS_BUSY,
-    J2A_STATUS_DECERR,
-    J2A_STATUS_SLVERR,
     J2A_STATUS_SUCCESS,
-    SMC_OTP_AXSIZE_4B,
     SMC_OTP_ERR_DECODE_DATA,
     make_smu_jtag_tap,
-    otp_jtag2axi_series_no_incr_read,
-    pack_otp_single_op,
-    require_jtag_tdo_resolved,
-    unpack_otp_single_op,
 )
 from seq_lib.smu_lifecycle_table import lc_raw_from_shadow_preload, lc_state_name
 from seq_lib.smu_otp_bridges_under_dbg_disable_seq import (
     _SEP_ADDR_H,
-    OTP_POLL,
+    REFUSED,
     SEP_EFUSE_SPARE0,
+    SEP_MMR_WORD,
     SMC_EFUSE_SPARE0,
+    SMC_PUBLIC_IDENTITY,
     SmuOtpBridgesUnderDbgDisableSeq,
+    _verdict,
+    smc_public_identity_word_from_preload,
 )
 
-SMC_PUBLIC_IDENTITY = smc_addr("SMC_TOP_SMC_EFUSE_MAP_JTAG_PUBLIC_IDENTITY_BASE_ADDR")
-SEP_MMR_WORD = _indexed_addr("SEP_TOP_EFUSE_MMR_SEC_DISABLE_TOKEN_I_BASE_ADDR", 0)
-SEP_MMR_STATUS = c_header_u32(_SEP_ADDR_H, "SEP_TOP_EFUSE_MMR_SEC_DISABLE_TOKEN_MATCH_BASE_ADDR")
+SEP_MMR_STATUS = c_header_u32(
+    _SEP_ADDR_H, "SEP_TOP_SEP_EFUSE_WRAP_EFUSE_MMR_SEC_DISABLE_TOKEN_MATCH_BASE_ADDR"
+)
 PATTERN = 0x0BAD_F00D
-SERIES_DEPTH = 3
 COOL_RESET_HOLD_REF_CYCLES = 256
 SMC_RESET_BOUND_REF_CYCLES = 8192
-REFUSED = "refused"
-
-
-def _verdict(status: int) -> int | str:
-    """Fold the two AXI error responses into one verdict; keep every other status."""
-    return REFUSED if status in (J2A_STATUS_SLVERR, J2A_STATUS_DECERR) else status
 
 
 class smu_otp_prod_error_resp_seq(SmuOtpBridgesUnderDbgDisableSeq):
@@ -81,22 +68,7 @@ class smu_otp_prod_error_resp_seq(SmuOtpBridgesUnderDbgDisableSeq):
 
     def __init__(self, test) -> None:
         super().__init__(test)
-        self.steps = {"S1": False, "S2": False, "S3": False, "S4": False}
-
-    async def _otp_op(self, jtag, reg: str, op: int, addr: int, data: int = 0):
-        raw = pack_otp_single_op(op, addr, data, wstrb=0xF, size=SMC_OTP_AXSIZE_4B)
-        await jtag.write(reg, raw)
-        require_jtag_tdo_resolved(f"{reg} issue @0x{addr:08x}")
-        await ClockCycles(self.dut.clk_smu_i, 32)
-        status, rdata = J2A_STATUS_BUSY, 0
-        for _ in range(OTP_POLL):
-            capt = await jtag.read(reg, shift_value=0)
-            require_jtag_tdo_resolved(f"{reg} poll @0x{addr:08x}")
-            status, rdata = unpack_otp_single_op(capt)
-            if status != J2A_STATUS_BUSY:
-                break
-            await ClockCycles(self.dut.clk_smu_i, 16)
-        return status, int(rdata) & 0xFFFF_FFFF
+        self.steps = {"S1": False, "S2": False, "S3": False}
 
     async def _smc_reset(self) -> int:
         """Hold the cool reset pin; return the SMC reset seen while it is held."""
@@ -116,6 +88,7 @@ class smu_otp_prod_error_resp_seq(SmuOtpBridgesUnderDbgDisableSeq):
         preload = cocotb.plusargs.get("sep_shadow_reg_preload")
         state = lc_state_name(lc_raw_from_shadow_preload(str(preload)))
         assert state == "PROD", f"this leaf needs the PROD shadow image, got {state}"
+        identity = smc_public_identity_word_from_preload()
         await self._await_posture_settled()
 
         jtag = make_smu_jtag_tap(self.dut, self.cfg.jtag_period_ns)
@@ -127,23 +100,31 @@ class smu_otp_prod_error_resp_seq(SmuOtpBridgesUnderDbgDisableSeq):
         if idcode != DTP_DEFAULT_IDCODE:
             raise AssertionError(f"TAP not answering: IDCODE 0x{idcode:08x}")
 
-        smc = "SMC_OTP_AXI_SINGLE_OP"
+        smc = "smc_otp"
         raw = (
             await self._otp_op(jtag, smc, J2A_OP_READ, SMC_EFUSE_SPARE0),
             (await self._otp_op(jtag, smc, J2A_OP_WRITE, SMC_EFUSE_SPARE0, PATTERN))[0],
-            (await self._otp_op(jtag, smc, J2A_OP_READ, SMC_PUBLIC_IDENTITY))[0],
+            await self._otp_op(jtag, smc, J2A_OP_READ, SMC_PUBLIC_IDENTITY),
         )
         self._log_chk("OBSERVATION CHK-OTP-PROD-SMC-REFUSED status", raw)
-        observed = ((_verdict(raw[0][0]), raw[0][1]), _verdict(raw[1]), _verdict(raw[2]))
+        observed = (
+            (_verdict(raw[0][0]), raw[0][1]),
+            _verdict(raw[1]),
+            (_verdict(raw[2][0]), raw[2][1]),
+        )
         sb.expect_eq(
             "CHK-OTP-PROD-SMC-REFUSED",
             observed,
-            ((REFUSED, SMC_OTP_ERR_DECODE_DATA), REFUSED, J2A_STATUS_SUCCESS),
+            (
+                (REFUSED, SMC_OTP_ERR_DECODE_DATA),
+                REFUSED,
+                (J2A_STATUS_SUCCESS, identity),
+            ),
             evidence="CHK-OTP-PROD-SMC-REFUSED",
         )
         self.steps["S1"] = True
 
-        sep = "SEP_OTP_AXI_SINGLE_OP"
+        sep = "sep_otp"
         raw = (
             await self._otp_op(jtag, sep, J2A_OP_READ, SEP_EFUSE_SPARE0),
             (await self._otp_op(jtag, sep, J2A_OP_WRITE, SEP_EFUSE_SPARE0, PATTERN))[0],
@@ -173,27 +154,15 @@ class smu_otp_prod_error_resp_seq(SmuOtpBridgesUnderDbgDisableSeq):
 
         held = await self._smc_reset()
         await ClockCycles(self.dut.clk_smu_i, 200)
-        after = (await self._otp_op(jtag, smc, J2A_OP_READ, SMC_PUBLIC_IDENTITY))[0]
+        after = await self._otp_op(jtag, smc, J2A_OP_READ, SMC_PUBLIC_IDENTITY)
         self._log_chk("CHK-OTP-PROD-SMC-RESET", (held, after))
         sb.expect_eq(
             "CHK-OTP-PROD-SMC-RESET",
             (held, after),
-            (0, J2A_STATUS_SUCCESS),
+            (0, (J2A_STATUS_SUCCESS, identity)),
             evidence="CHK-OTP-PROD-SMC-RESET",
         )
         self.steps["S3"] = True
-
-        series = await otp_jtag2axi_series_no_incr_read(
-            jtag, SMC_PUBLIC_IDENTITY, pipeline_depth=SERIES_DEPTH
-        )
-        self._log_chk("CHK-OTP-PROD-SMC-SERIES", series)
-        sb.expect_eq(
-            "CHK-OTP-PROD-SMC-SERIES",
-            series[0],
-            J2A_STATUS_SUCCESS,
-            evidence="CHK-OTP-PROD-SMC-SERIES",
-        )
-        self.steps["S4"] = True
 
     def _log_chk(self, name: str, observed) -> None:
         self.log.info("%s %s", name, observed)

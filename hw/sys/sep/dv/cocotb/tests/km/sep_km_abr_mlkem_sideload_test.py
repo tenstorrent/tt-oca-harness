@@ -387,7 +387,7 @@ class sep_km_abr_mlkem_sideload_test(sep_base_test):
 
         No specification states the read value or the read response of
         MLKEM_SHARED_KEY after a vault-sourced ENCAPS
-        (hw/sys/sep/doc/adams_bridge.adoc:151-157 states the Key Manager path
+        (hw/sys/sep/doc/adams_bridge.adoc:156-162 states the Key Manager path
         only), so a non-OKAY response is logged, not failed. Each read holds one
         DECERR credit on the base AXI monitor, released when the response is not
         DECERR. A read that does not complete still fails the leaf.
@@ -657,7 +657,7 @@ class sep_km_abr_mlkem_sideload_test(sep_base_test):
 
         # The shared key of the vault-sourced ENCAPS is logged, not graded: no
         # spec states the read value or the read response of MLKEM_SHARED_KEY
-        # after it (hw/sys/sep/doc/adams_bridge.adoc:151-157).
+        # after it (hw/sys/sep/doc/adams_bridge.adoc:156-162).
         nonzero_at = [i for i, w in enumerate(sk_km) if w]
         self.logger.info(
             "OBS-KEM-SK-CONFIDENTIAL LOG words_zero=%d nonzero_at=%s words_sha=%s resp=[%s]",
@@ -861,9 +861,9 @@ class sep_km_abr_mlkem_sideload_test(sep_base_test):
         )
 
         # Quiet window: a KM that sends one frame per interrupt edge or per
-        # queued frame sends a second notification here. The window scales with
-        # the measured notification latency, so a second frame of the same
-        # latency falls inside it.
+        # queued frame sends a second notification here. The window lasts at
+        # least _REARM_QUIET_MIN_POLLS polls, and at least _REARM_QUIET_LAT_X
+        # times the time from the ENCAPS readback to the notification.
         latency_ns = t_notify - t_valid
         t_end = get_sim_time("ns") + _REARM_QUIET_LAT_X * latency_ns
         polls = 0
@@ -875,7 +875,7 @@ class sep_km_abr_mlkem_sideload_test(sep_base_test):
             await ClockCycles(cocotb.top.clk_i, _REARM_QUIET_GAP)
         self.logger.info(
             "INFO-KEM-SK-REARM frame order (logged, not graded): %s; notification latency "
-            "%.0f ns after ENCAPS VALID; quiet window %d polls",
+            "%.0f ns after the ENCAPS readback; quiet window %d polls",
             order,
             latency_ns,
             polls,

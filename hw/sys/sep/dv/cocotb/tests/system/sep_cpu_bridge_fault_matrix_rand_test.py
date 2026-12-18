@@ -29,7 +29,7 @@ Only"; ``vendor/lowRISC/opentitan/overlay/regs/secure_dma/regs/gen/adoc/secure_d
   bit on ``sep_ras_probe_o``, and the status read after the wait grades it;
 * a partial write (a byte strobe that misses a byte the register owns) to an
   AES or watchdog register answers SLVERR and latches that block's bit alone
-  (``hw/sys/sep/regs/blocks/sep_cpu_ctrl/sep_cpu_ctrl.rdl:395-399``); the register
+  (``hw/sys/sep/regs/blocks/sep_cpu_ctrl/sep_cpu_ctrl.rdl:410-414``); the register
   value after it is logged as ``OBS-PARTIAL-KEPT`` and not graded;
 * the vector bit of each of sources 41, 42 and 43 rises in the run
   (``hw/sys/sep/doc/interrupts.adoc:22-23`` "Bit ``i`` of that vector is PIC
@@ -91,7 +91,7 @@ Checkers:
                   ``threshold[31:0] = 0x0``). No specification sentence states
                   the register value after the refused write, so the read after
                   it is logged as ``OBS-PARTIAL-KEPT`` and not graded. Sources:
-                  ``sep_cpu_ctrl.rdl:395-399`` "a partial write: a byte strobe
+                  ``sep_cpu_ctrl.rdl:410-414`` "a partial write: a byte strobe
                   that misses a byte the register owns ... also received
                   SLVERR"; ``hw/sys/sep/doc/crypto.adoc:155-161`` (AES bridge
                   bit); ``hw/sys/sep/doc/watchdog.adoc:19`` (watchdog bridge);
@@ -142,17 +142,17 @@ Checkers:
                   after the host-path fault, a write of 1 to DMA STATUS.ERROR
                   reads ERROR = 0 and leaves host_path_err = 1 and source 42
                   (vector bit 41) high. Sources:
-                  ``hw/sys/sep/regs/blocks/sep_cpu_ctrl/sep_cpu_ctrl.rdl:349-351``
+                  ``hw/sys/sep/regs/blocks/sep_cpu_ctrl/sep_cpu_ctrl.rdl:364-366``
                   "Secure DMA bridge fault status. Each bit is latched in
                   hardware and held until the corresponding DMA_BUS_ERR_CLEAR
                   write. These bits also drive dedicated PIC sources.";
                   ``hw/sys/sep/doc/interrupts.adoc:245-246`` source 42 "DMA
                   host-path integrity/bus fault";
-                  ``hw/sys/sep/doc/dma.adoc:133-134`` "Status completion and
+                  ``hw/sys/sep/doc/dma.adoc:135-136`` "Status completion and
                   error bits are write-one-to-clear". Control: the next cell
                   (``cell=host_only`` of CHK-DMA-CLR) writes 1 to
                   DMA_BUS_ERR_CLEAR and needs host_path_err = 0 and source 42
-                  low (``sep_cpu_ctrl.rdl:380-381`` "Writing 1 emits a single-cycle
+                  low (``sep_cpu_ctrl.rdl:395-396`` "Writing 1 emits a single-cycle
                   clear pulse to both latches").
   CHK-RACE        a same-cycle fault and clear leaves the latch set. The
                   whole status register is graded: for a peripheral latch,
@@ -167,11 +167,62 @@ Checkers:
   CHK-BRIDGE-HOLE-SI
                   an SI 32-bit read of a drawn unbacked HMAC word, through an
                   inbound entry that allows it, answers SLVERR with 0xFFFFFFFF
-                  (``hw/sys/sep/regs/include/sep_memory_map.rdl:32``, the HMAC
+                  (``hw/sys/sep/regs/include/sep_memory_map.rdl:29``, the HMAC
                   hole response; the response is the answer at the inbound
                   AXI port,
-                  ``hw/sys/sep/doc/memory_map.adoc:68-71``). The read runs with
+                  ``hw/sys/sep/doc/memory_map.adoc:71-74``). The read runs with
                   the owner window closed.
+
+Watchdog leg on the SMN inbound master (``m_axi``), last, with the owner
+window closed. Inbound filter entry 0 allows reads and writes on the watchdog
+4 KiB page and is written back to its RDL reset afterwards. Every access is a
+single-beat INCR access with AxSIZE 2. The watchdog stays disabled
+(``WDOG_CTRL.enable`` and ``WKUP_CTRL.enable`` reset 0), so the threshold
+registers it writes are plain storage. Every value is a seed draw, an earlier
+write of the leg or the RDL reset 0 (``integration/rdl/sep/aon_timer.rdl:38``,
+``:45``, ``:86``, ``:93``). The latches of ``sep_ras_o`` stay under the
+per-clock compare through the leg.
+
+  CHK-WDT-MAXI-EXCL
+                  an exclusive read (ARLOCK = 1) and an exclusive write
+                  (AWLOCK = 1) with one ID and no other access between them to
+                  ``WDOG_BITE_THOLD``: the exclusive read returns the stored
+                  value, and a normal read then answers OKAY with the value of
+                  the exclusive write (AMBA AXI protocol specification
+                  (IHI 0022 Issue E), A7.2: with no access between them the
+                  exclusive write updates the location, with or without
+                  exclusive support at the slave). No SEP document states whether the
+                  watchdog supports exclusive access, so the response codes of
+                  the exclusive read and write are logged as
+                  ``OBS-WDT-MAXI-EXCL-RESP`` and not graded. The register is
+                  then written back to its RDL reset and read back. Control
+                  ``CTRL-WDT-MAXI-LOCK``: the AR and AW handshakes on ``m_axi``
+                  carry ARLOCK = 1 and AWLOCK = 1.
+  CHK-WDT-MAXI-HOLD
+                  with BREADY held low on ``m_axi``, ``WDT_HOLD_PER_REG``
+                  writes to each of ``WDOG_BARK_THOLD``, ``WDOG_BITE_THOLD``,
+                  ``WKUP_THOLD_HI`` and ``WKUP_THOLD_LO``, one drawn ID per
+                  register, all answer OKAY after the release; with RREADY held
+                  low, as many reads answer OKAY with the last value written to
+                  their register (IHI 0022 Issue E, A3.2.1: a source holds VALID
+                  until READY; A6, transaction ordering: accesses with one ID to
+                  one address take effect and respond in issue order).
+                  The four registers are then written back to their RDL reset
+                  and read back. Control ``CTRL-WDT-MAXI-HOLD``: responses
+                  wait with READY low for at least half of ``WDT_HOLD_QUEUE``
+                  clocks, and after the release each ID has one response per
+                  access.
+                  The number of accesses issued and the waiting clocks are
+                  logged as ``INFO-WDT-MAXI-HOLD`` and not graded.
+  CHK-WDT-MAXI-HOLE
+                  a write and a read of a drawn word of the watchdog page past
+                  its 64-byte register window: the write answers SLVERR, the
+                  read answers SLVERR with read data 0xBADCAB1E, and the four
+                  hold registers then read back their last written value
+                  (``hw/sys/sep/doc/watchdog.adoc:19``: the demux "answers the
+                  rest of the 4 KiB page with SLVERR and read data
+                  0xBADCAB1E"; ``hw/sys/sep/regs/include/sep_memory_map.rdl:23``,
+                  the Past Extent cell of the watchdog row).
 
 FCOV: the owner window is open over each graded instance. The pass label
 ``bfault_pass`` (``env/sep_fcov_gate.set_bfault_pass``) is written 0 at the
@@ -193,7 +244,7 @@ the DMA register-bridge fault, a level sticky until DMA_BUS_ERR_CLEAR;
 ``periph_bus_err[i]`` is the register-bridge fault of block ``i`` of
 ``periph_bus_err_e`` (aes 0, hmac 1, kmac 2, otbn 3, csrng 4, edn 5, wdt 6), a
 level sticky until its PERIPH_BUS_ERR_CLEAR bit. A write of 1 is the clear
-(``sep_cpu_ctrl.rdl:380-381``, ``:398-399``, ``:465-466``). The leaf compares the bench tap
+(``sep_cpu_ctrl.rdl:395-396``, ``:413-414``, ``:480-481``). The leaf compares the bench tap
 ``sep_ras_probe_o`` (``env/sep_ras_map``) on every clock with its latch model
 (the faults it drove minus the bits it cleared), per field and per block bit
 of ``periph_bus_err_e``, never through the PERIPH_BUS_ERR_STATUS field mask.
@@ -244,8 +295,9 @@ import cocotb
 import pyuvm
 from cocotb.triggers import ClockCycles, NextTimeStep, ReadOnly, RisingEdge
 from env.sep_axi_agent import SepAxiOp
+from env.sep_axi_chan_mon import SepAxiChanMon, SepAxiReadyHold
 from env.sep_bit_watch import pic_vector_watch
-from env.sep_decode_resp import sep_map_row
+from env.sep_decode_resp import expected_unbacked, sep_map_row
 from env.sep_fabric_tap import SepFabricTap
 from env.sep_fcov_gate import (
     close_graded_window,
@@ -259,6 +311,7 @@ from env.sep_filter_model import FilterEntry
 from env.sep_pic_map import vec_bit
 from env.sep_ras_map import PERIPH_BUS_ERR_BLOCKS, RasChkLines, check_tap_width, ras_bit
 from env.sep_seeded_rng import SepSeededRng
+from ocah_axi_vip import worst_resp
 from sep_base_test import sep_base_test
 from sep_reg_meta import (
     AES,
@@ -272,7 +325,7 @@ from sep_reg_meta import (
     sym,
 )
 from sep_reg_meta import sep_reg as _sep_reg
-from seq_lib.sep_axi_access_seq import SepAxiAccessSeq
+from seq_lib.sep_axi_access_seq import SepAxiAccessSeq, take_handshake
 from seq_lib.sep_dma_ops import (
     _D,
     ST_BUSY,
@@ -296,12 +349,10 @@ from seq_lib.sep_irq_aggregator_seq import (
     kmac_reg_unmapped_addr,
     otbn_reg_unmapped_addr,
 )
+from seq_lib.sep_sram_inbound_burst_seq import capture_ax
 
 TEST = "sep_cpu_bridge_fault_matrix_rand_test"
 RESP_OKAY, RESP_SLVERR, RESP_DECERR = 0, 2, 3
-# HMAC hole response: SLVERR, read data 0xFFFFFFFF
-# (hw/sys/sep/regs/include/sep_memory_map.rdl:32).
-SI_HOLE_RDATA = 0xFFFF_FFFF
 RESP_NAME = {0: "OKAY", 1: "EXOKAY", 2: "SLVERR", 3: "DECERR"}
 
 # Blocks with a fault/clear pulse pair on sep_cpu_ctrl_err_pulse_probe_o that
@@ -373,13 +424,28 @@ PARTIAL_BLOCKS = tuple(PARTIAL_REG)
 # the register clock domain crossing and completes in a few watchdog clocks.
 WDT_CLK_RATIO = 8
 
+# Watchdog leg on the SMN inbound master. The registers are plain storage while
+# WDOG_CTRL.enable and WKUP_CTRL.enable hold their reset 0.
+WDT_ROW = sep_map_row(sym("WDT_TIMER_REG_MAP_BASE_ADDR"))
+WDT_EXCL_REG = "WDOG_BITE_THOLD"
+WDT_HOLD_REGS = ("WDOG_BARK_THOLD", "WDOG_BITE_THOLD", "WKUP_THOLD_HI", "WKUP_THOLD_LO")
+# The inbound ID remapper keeps four IDs with four accesses each in flight, so
+# one ID per register and five accesses per ID outnumber it and the held
+# responses back up from the m_axi pins to the watchdog port.
+WDT_HOLD_PER_REG = 5
+WDT_HOLD_QUEUE = 256  # clocks the hold lasts after the first response waits
+WDT_HOLD_FILL = 4_000  # clocks for the first response to reach the held pins
+WDT_HOLD_DRAIN = 40_000  # clocks for the set to complete after the release
+WDT_ACC_BOUND = 4_000  # clocks for one unheld m_axi access
+_WDT_MAXI_SALT = 0x5744_544D
+
 # Register blocks outside the PERIPH_BUS_ERR_STATUS bits, by generated
 # block name. Their unbacked word is a drawn in-extent hole where the generated
 # memory map gives the window one, else the first word past the extent.
 OTHER_BLOCKS = (
     ("esrc", "ENTROPY_SOURCE"),
     ("km", "KM_MAILBOX_SEP"),
-    ("otp", "EFUSE_INTERFACE_CTRL"),
+    ("otp", "SEP_EFUSE_WRAP_EFUSE_INTERFACE_CTRL"),
     ("lc", "SEP_LIFECYCLE_CTRL"),
     ("abr", "ABR"),
 )
@@ -750,6 +816,9 @@ class sep_cpu_bridge_fault_matrix_rand_test(sep_base_test):
         "CHK-HOST",
         "CHK-DMA-HOST-HOLD",
         "CHK-RACE",
+        "CHK-WDT-MAXI-EXCL",
+        "CHK-WDT-MAXI-HOLD",
+        "CHK-WDT-MAXI-HOLE",
         *(f"CHK-{name}-{h}" for name, _ in RAS_LATCH.values() for h in RAS_HALVES),
     )
 
@@ -787,6 +856,9 @@ class sep_cpu_bridge_fault_matrix_rand_test(sep_base_test):
             "CHK-LATCH": n_blk,
             "CHK-OR": n_blk,
             "CHK-BRIDGE-HOLE-SI": 1,
+            "CHK-WDT-MAXI-EXCL": 1,
+            "CHK-WDT-MAXI-HOLD": 3,
+            "CHK-WDT-MAXI-HOLE": 1,
             "CHK-CLR-READ0": 1,
             "CHK-DMA-CLR": 4,
             "CTRL-DMA-CLR-WR0-TAKEN": 3,
@@ -1227,7 +1299,9 @@ class sep_cpu_bridge_fault_matrix_rand_test(sep_base_test):
             self._pass("CHK-OR", orl)
             await self._release()
 
-    async def _info_hole(self, init: str, block: str, addr: int, access) -> tuple[int, int]:
+    async def _info_hole(
+        self, init: str, block: str, addr: int, access, expect: str = ""
+    ) -> tuple[int, int]:
         """INFO-BRIDGE-HOLE: one unbacked-word read and the fault latch state around it.
 
         No line states whether a fault in a block outside the
@@ -1246,7 +1320,7 @@ class sep_cpu_bridge_fault_matrix_rand_test(sep_base_test):
             pulse |= v
         self.logger.info(
             "INFO-BRIDGE-HOLE init=%s block=%s addr=0x%08x resp=%s rdata=0x%08x "
-            "periph_status=0x%x vec42=%d err_pulse=0x%x%s",
+            "periph_status=0x%x vec42=%d err_pulse=0x%x%s%s",
             init,
             block,
             addr,
@@ -1255,6 +1329,7 @@ class sep_cpu_bridge_fault_matrix_rand_test(sep_base_test):
             st & PERIPH_MASK,
             self._b(vec, 42),
             pulse,
+            f" map={expect}" if expect else "",
             " chk=CHK-BRIDGE-HOLE-SI" if init == "si" else "",
         )
         new = st & PERIPH_MASK & ~before
@@ -1270,15 +1345,20 @@ class sep_cpu_bridge_fault_matrix_rand_test(sep_base_test):
         self.ras.suspend(hole_off)
         mon = self.env.axi_monitor
         for name, (_kind, addr) in self.c.other.items():
+            exp = expected_unbacked(addr, "r")
 
-            async def _lsu(addr: int = addr) -> tuple[int, int]:
-                mon.arm_expected_decerr(1)
+            # A DECERR credit only where the map states DECERR, so a DECERR
+            # elsewhere fails on the bus monitor.
+            async def _lsu(addr: int = addr, decerr: bool = exp.resp == RESP_DECERR):
+                if decerr:
+                    mon.arm_expected_decerr(1)
                 resp, rdata = await self._acc(SepAxiOp.READ, addr)
-                if resp != RESP_DECERR:
+                if decerr and resp != RESP_DECERR:
                     mon.release_expected_decerr(1)
                 return resp, rdata
 
-            await self._info_hole("lsu", name, addr, _lsu)
+            expect = f"{RESP_NAME[exp.resp]}/0x{exp.rdata:08x}"
+            await self._info_hole("lsu", name, addr, _lsu, expect)
         ibank = SepFilterBank(self, "in")
         await ibank.program(
             0,
@@ -1311,11 +1391,13 @@ class sep_cpu_bridge_fault_matrix_rand_test(sep_base_test):
             return seq.resp_code, seq.rdata & 0xFFFF_FFFF
 
         resp, rdata = await self._info_hole("si", "hmac", self.c.si_hole, _si)
+        exp = expected_unbacked(self.c.si_hole, "r")
         line = (
             f"init=si block=hmac addr=0x{self.c.si_hole:08x} resp={RESP_NAME.get(resp, resp)} "
-            f"rdata=0x{rdata:08x} expect=SLVERR/0x{SI_HOLE_RDATA:08x}"
+            f"rdata=0x{rdata:08x} expect={RESP_NAME.get(exp.resp, exp.resp)}/0x{exp.rdata:08x} "
+            f"({exp.cell})"
         )
-        if (resp, rdata) != (RESP_SLVERR, SI_HOLE_RDATA):
+        if (resp, rdata) != (exp.resp, exp.rdata):
             self._fail("CHK-BRIDGE-HOLE-SI", line)
         self._pass("CHK-BRIDGE-HOLE-SI", line)
         await ibank.restore_reset(0)
@@ -1895,6 +1977,247 @@ class sep_cpu_bridge_fault_matrix_rand_test(sep_base_test):
             d = nd
         self._fail("CHK-RACE", f"kind=dma coincident=0 after {len(tried)} trials")
 
+    # ---- watchdog on the SMN inbound master ------------------------------------------
+    async def _xm(
+        self, chk: str, op: str, addr: int, data: int = 0, *, axi_id: int = 0, lock: int = 0
+    ) -> tuple[int, int]:
+        """One single-beat 32-bit ``m_axi`` access; (response, read data).
+
+        ``op`` is "rd" or "wr". A missing response within WDT_ACC_BOUND clocks fails ``chk``.
+        """
+        drv = self.env.ext_axi_agent.driver.axi.driver
+        if op == "wr":
+            ev = drv.init_write(addr, data, awid=axi_id, size=2, lock=lock)
+        else:
+            ev = drv.init_read(addr, 4, arid=axi_id, size=2, lock=lock)
+        for _ in range(WDT_ACC_BOUND):
+            if ev.is_set():
+                break
+            await RisingEdge(cocotb.top.clk_i)
+        if not ev.is_set() or ev.data is None:
+            self._fail(
+                chk,
+                f"m_axi {op} 0x{addr:08x} id={axi_id} lock={lock}: no response "
+                f"within {WDT_ACC_BOUND} clocks",
+            )
+        rdata = int.from_bytes(bytes(ev.data.data), "little") & 0xFFFF_FFFF if op == "rd" else 0
+        return worst_resp(ev.data.resp), rdata
+
+    async def _wdt_rw(self, chk: str, name: str, value: int) -> str | None:
+        """Write ``value`` to watchdog register ``name`` and read it back; None when
+        both answer OKAY and the read returns it, else the row of the miss."""
+        addr, mask = WDT_TIMER.addr(name), WDT_TIMER.mask32(name)
+        bresp = (await self._xm(chk, "wr", addr, value))[0]
+        rresp, got = await self._xm(chk, "rd", addr)
+        if bresp == RESP_OKAY and rresp == RESP_OKAY and (got & mask) == (value & mask):
+            return None
+        return (
+            f"{name} bresp={RESP_NAME.get(bresp, bresp)} rresp={RESP_NAME.get(rresp, rresp)} "
+            f"rdata=0x{got & mask:08x} expect=0x{value & mask:08x}"
+        )
+
+    async def _wdt_excl(self, rng: SepSeededRng) -> None:
+        chk = "CHK-WDT-MAXI-EXCL"
+        addr, mask = WDT_TIMER.addr(WDT_EXCL_REG), WDT_TIMER.mask32(WDT_EXCL_REG)
+        pre = rng.randrange(1, mask)
+        new = ~pre & mask
+        lock_id = rng.randrange(1 << len(cocotb.top.m_axi_arid))
+        tag = f"reg={WDT_EXCL_REG} @0x{addr:08x} id={lock_id}"
+        bresp = (await self._xm(chk, "wr", addr, pre, axi_id=lock_id))[0]
+        if bresp != RESP_OKAY:
+            self._fail(
+                chk, f"{tag} setup write pre=0x{pre:08x} bresp={RESP_NAME.get(bresp, bresp)}"
+            )
+        ar_task = cocotb.start_soon(capture_ax("ar", "m_axi"))
+        rresp, rdata = await self._xm(chk, "rd", addr, axi_id=lock_id, lock=1)
+        ar = take_handshake(ar_task) or {}
+        aw_task = cocotb.start_soon(capture_ax("aw", "m_axi"))
+        bresp = (await self._xm(chk, "wr", addr, new, axi_id=lock_id, lock=1))[0]
+        aw = take_handshake(aw_task) or {}
+        nresp, got = await self._xm(chk, "rd", addr, axi_id=lock_id)
+        ctrl = f"{tag} arlock={ar.get('lock')} awlock={aw.get('lock')} expect=1,1"
+        if ar.get("lock") != 1 or aw.get("lock") != 1:
+            self._ctrl_missing(f"CTRL-WDT-MAXI-LOCK {ctrl}")
+        self.logger.info("CTRL-WDT-MAXI-LOCK seen seed=%d %s", self.c.seed, ctrl)
+        restore = await self._wdt_rw(chk, WDT_EXCL_REG, WDT_TIMER.reset32(WDT_EXCL_REG))
+        line = (
+            f"{tag} pre=0x{pre:08x} rdata=0x{rdata & mask:08x} rresp={RESP_NAME.get(rresp, rresp)} "
+            f"wdata=0x{new:08x} bresp={RESP_NAME.get(bresp, bresp)} readback=0x{got & mask:08x} "
+            f"nresp={RESP_NAME.get(nresp, nresp)} restore={restore or 'ok'} "
+            "expect=rdata==pre,readback==wdata,nresp=OKAY"
+        )
+        self.logger.info(
+            "OBS-WDT-MAXI-EXCL-RESP LOG seed=%d %s rresp=%s bresp=%s",
+            self.c.seed,
+            tag,
+            RESP_NAME.get(rresp, rresp),
+            RESP_NAME.get(bresp, bresp),
+        )
+        if (
+            nresp != RESP_OKAY
+            or (rdata & mask) != (pre & mask)
+            or (got & mask) != (new & mask)
+            or restore is not None
+        ):
+            self._fail(chk, line)
+        self._pass(chk, line)
+
+    async def _wdt_held(self, mon: SepAxiChanMon, hold, ch: str, plan: list) -> list:
+        """Issue ``plan`` ((register, ID, value) per access) with ``ch`` READY held.
+
+        Returns (register, ID, value, response, read data) per access.
+        """
+        drv = self.env.ext_axi_agent.driver.axi.driver
+        mark = mon.mark()
+        wait0 = mon.waiting_clocks(ch)
+
+        def issue() -> list:
+            if ch == "b":
+                return [drv.init_write(WDT_TIMER.addr(r), v, awid=i, size=2) for r, i, v in plan]
+            return [drv.init_read(WDT_TIMER.addr(r), 4, arid=i, size=2) for r, i, _ in plan]
+
+        evs = await self.run_held_response_set(
+            mon,
+            hold,
+            ch,
+            issue,
+            fill_cap=WDT_HOLD_FILL,
+            queue_clocks=WDT_HOLD_QUEUE,
+            drain_cap=WDT_HOLD_DRAIN,
+            guard="CHK-WDT-MAXI-HOLD",
+        )
+        await ClockCycles(cocotb.top.clk_i, 2)
+        waited = mon.waiting_clocks(ch) - wait0
+        beats = mon.since(mark, ch)
+        ids = sorted({i for _, i, _ in plan})
+        per_id = {i: sum(1 for b in beats if b.axi_id == i) for i in ids}
+        want = {i: sum(1 for _, j, _ in plan if j == i) for i in ids}
+        self.logger.info(
+            "INFO-WDT-MAXI-HOLD seed=%d ch=%s issued=%d waiting_clocks=%d per_id=%s",
+            self.c.seed,
+            ch,
+            len(plan),
+            waited,
+            per_id,
+        )
+        ctrl = (
+            f"ch={ch} waiting_clocks={waited} per_id={per_id} expect>={WDT_HOLD_QUEUE // 2},{want}"
+        )
+        if waited < WDT_HOLD_QUEUE // 2 or per_id != want:
+            self._ctrl_missing(f"CTRL-WDT-MAXI-HOLD {ctrl}")
+        self.logger.info("CTRL-WDT-MAXI-HOLD seen seed=%d %s", self.c.seed, ctrl)
+        out = []
+        for (r, i, v), ev in zip(plan, evs):
+            if ev.data is None:
+                self._fail(
+                    "CHK-WDT-MAXI-HOLD", f"ch={ch} {r} id={i}: the master dropped the access"
+                )
+            got = int.from_bytes(bytes(ev.data.data), "little") & 0xFFFF_FFFF if ch == "r" else 0
+            out.append((r, i, v, worst_resp(ev.data.resp), got))
+        return out
+
+    async def _wdt_hold(self, rng: SepSeededRng) -> dict[str, int]:
+        """CHK-WDT-MAXI-HOLD under a held BREADY, then a held RREADY; returns the last
+        value written to each register."""
+        chk = "CHK-WDT-MAXI-HOLD"
+        width = len(cocotb.top.m_axi_awid)
+        ids = dict(zip(WDT_HOLD_REGS, rng.sample(range(1 << width), len(WDT_HOLD_REGS))))
+        writes = [
+            (r, ids[r], rng.randrange(1, WDT_TIMER.mask32(r) + 1))
+            for _ in range(WDT_HOLD_PER_REG)
+            for r in WDT_HOLD_REGS
+        ]
+        final = {r: v for r, _, v in writes}
+        self.logger.info(
+            "INFO-DRAW wdt_maxi_hold ids=%s final=%s",
+            ids,
+            {r: f"0x{v:08x}" for r, v in final.items()},
+        )
+        mon = SepAxiChanMon("m_axi").start()
+        hold = SepAxiReadyHold(self, "m_axi")
+        try:
+            wr = await self._wdt_held(mon, hold, "b", writes)
+            reads = [(r, ids[r], final[r]) for _ in range(WDT_HOLD_PER_REG) for r in WDT_HOLD_REGS]
+            rd = await self._wdt_held(mon, hold, "r", reads)
+        finally:
+            hold.release_all()
+            await mon.stop()
+        for ch, res in (("b", wr), ("r", rd)):
+            rows, ok = [], True
+            for r, i, v, resp, got in res:
+                mask = WDT_TIMER.mask32(r)
+                good = resp == RESP_OKAY and (ch == "b" or (got & mask) == (v & mask))
+                ok = ok and good
+                data = "" if ch == "b" else f",rdata=0x{got & mask:08x},expect=0x{v & mask:08x}"
+                rows.append(f"[{r} id={i} resp={RESP_NAME.get(resp, resp)}{data}]")
+            line = f"ch={ch} accesses={len(res)} expect=OKAY " + " ".join(rows)
+            if not ok:
+                self._fail(chk, line)
+            self._pass(chk, line)
+        return final
+
+    async def _wdt_hole(self, rng: SepSeededRng, final: dict[str, int]) -> None:
+        chk = "CHK-WDT-MAXI-HOLE"
+        page_end = WDT_ROW.end + 1
+        addr = WDT_ROW.past_from + 4 * rng.randrange((page_end - WDT_ROW.past_from) // 4)
+        wdata = rng.randrange(1, 1 << 32)
+        exp_w, exp_r = expected_unbacked(addr, "w"), expected_unbacked(addr, "r")
+        bresp = (await self._xm(chk, "wr", addr, wdata))[0]
+        ext = self.env.ext_axi_monitor
+        ext.open_error_rdata_window()
+        try:
+            rresp, rdata = await self._xm(chk, "rd", addr)
+        finally:
+            ext.close_error_rdata_window()
+        kept = []
+        for r, v in final.items():
+            resp, got = await self._xm(chk, "rd", WDT_TIMER.addr(r))
+            mask = WDT_TIMER.mask32(r)
+            if resp != RESP_OKAY or (got & mask) != (v & mask):
+                kept.append(
+                    f"{r} resp={RESP_NAME.get(resp, resp)} rdata=0x{got & mask:08x} "
+                    f"expect=0x{v & mask:08x}"
+                )
+        line = (
+            f"addr=0x{addr:08x} wdata=0x{wdata:08x} bresp={RESP_NAME.get(bresp, bresp)} "
+            f"rresp={RESP_NAME.get(rresp, rresp)} rdata=0x{rdata:08x} "
+            f"expect={RESP_NAME[exp_w.resp]},{RESP_NAME[exp_r.resp]}/0x{exp_r.rdata:08x} "
+            f"window_kept={kept or 'all ' + str(len(final))}"
+        )
+        if bresp != exp_w.resp or (rresp, rdata) != (exp_r.resp, exp_r.rdata) or kept:
+            self._fail(chk, line)
+        self._pass(chk, line)
+
+    async def _leg_wdt_maxi(self) -> None:
+        """CHK-WDT-MAXI-EXCL, CHK-WDT-MAXI-HOLD and CHK-WDT-MAXI-HOLE on ``m_axi``."""
+        close_graded_window(self.logger)
+        rng = SepSeededRng(self.c.seed ^ _WDT_MAXI_SALT)
+        ibank = SepFilterBank(self, "in")
+        await ibank.program(
+            0,
+            FilterEntry(
+                start=WDT_ROW.base,
+                end=WDT_ROW.end,
+                enabled=True,
+                read_allowed=True,
+                write_allowed=True,
+                allow_ns=True,
+            ),
+        )
+        await self._wdt_excl(rng)
+        final = await self._wdt_hold(rng)
+        await self._wdt_hole(rng, final)
+        fails = []
+        for r in WDT_HOLD_REGS:
+            row = await self._wdt_rw("CHK-WDT-MAXI-HOLD", r, WDT_TIMER.reset32(r))
+            if row:
+                fails.append(row)
+        line = f"restore regs={','.join(WDT_HOLD_REGS)} expect=OKAY,RDL reset {fails or 'all ok'}"
+        if fails:
+            self._fail("CHK-WDT-MAXI-HOLD", line)
+        self._pass("CHK-WDT-MAXI-HOLD", line)
+        await ibank.restore_reset(0)
+
     # ---- sep_ras_o latches -----------------------------------------------------------
     def _ras_grade(self) -> None:
         """Log each CHK-RAS-<FIELD>-<HALF> check per latch, then the INFO-RAS lines."""
@@ -1972,6 +2295,7 @@ class sep_cpu_bridge_fault_matrix_rand_test(sep_base_test):
             await self._race_periph(b)
         await self._race_dma()
         await self._leg_src_rise()
+        await self._leg_wdt_maxi()
         exp = self._expected_counts()
         diff = {k: (self.counts.get(k, 0), n) for k, n in exp.items() if self.counts.get(k, 0) != n}
         diff.update({k: (n, 0) for k, n in self.counts.items() if k not in exp})

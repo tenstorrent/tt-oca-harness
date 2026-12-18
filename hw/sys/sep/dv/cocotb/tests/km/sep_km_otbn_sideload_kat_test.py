@@ -16,7 +16,7 @@ catch any truncation, word-swap, or share-defeat bug.
 Checkers:
   CHK0       boot KM on real DRBG -> RESP_KM_READY
   CHK-A      CMD_KEY_LOAD known key (frontdoor; wrapper shares are write-only)
-  CHK-B      CMD_KEY_TRANSFER rc=0 to OTBN
+  CHK-B      CMD_KEY_TRANSFER rc=0 to OTBN, handle and destination echoed
   CHK-ISO    SW_RESET_N read-back before the transfer: of the four non-ABR
              sideload engines only the OTBN bit is released (register state only)
   CHK-C      OTBN EXECUTE -> IDLE, ERR_BITS == 0
@@ -25,7 +25,8 @@ Checkers:
              DMEM; host asserts share0/share1 are non-trivial, differ, neither equals
              the key, and share0^share1 == K -- 2-share masking proven NOT defeated,
              frontdoor
-  CHK1..CHK4 strict golden proof via the DRBG scoreboard;
+  CHK1..CHK4 strict DRBG scoreboard stage checks (CHK1 decorrelator golden;
+             each later stage from the DUT output of the stage before it);
              CHK5 is alive/observed (not bit-exact, since the pull order is firmware/
              secure-wipe-driven, not golden-predictable). Two real EDN consumers are
              witnessed off one DRBG:
@@ -96,12 +97,14 @@ class sep_km_otbn_sideload_kat_test(sep_base_test):
         # through fuse sense. HMAC is parked too for key-bus isolation. KM owns
         # CSRNG/EDN once entropy is up; OTBN is released later for the transfer.
 
-        # Shared entropy bring-up with the STRICT golden scoreboard so this test
-        # proves CHK1..CHK4 itself (decorrelator/compressor/seed/genbits), not just
+        # Shared entropy bring-up with the STRICT DRBG scoreboard so this test
+        # proves CHK1..CHK4 itself (decorrelator, SHA conditioning, seed,
+        # CTR_DRBG genbits), not just
         # "entropy alive". score_km="observe": CHK5_km golden-match needs a
         # predictable KM consumption sequence, which real rom_main does not provide;
-        # this mode still requires real post-mux KM tvalid&&tready beats. Fork the
-        # concurrent FIFO_RDATA drain so CHK2 is scored without ESRC FIFO overflow.
+        # this mode still requires real post-mux KM tvalid&&tready beats. The PROD
+        # image leaves ENTROPY_DBG disabled, so CHK2_compress does not run
+        # (INFO-CHK2-FIFO-TRANSPORT) and start_fifo_drain forks no drain.
         # OTBN is released later (release("otbn")) and runs the key-dump; its post-op
         # secure wipe refreshes URND from the crypto EDN leg (entropy_muxed_req[1] ->
         # drbg_axis_edn_adapter -> crypto_edn[3]=OTBN-URND). Score that sink in observe
@@ -156,9 +159,19 @@ class sep_km_otbn_sideload_kat_test(sep_base_test):
         )
 
         # CHK-B: sideload the handle's key to the OTBN wrapper.
-        rc, _ = await self.km.key_transfer(handle=handle, dest=KM_DEST_OTBN)
-        assert rc == 0, f"CMD_KEY_TRANSFER returned rc={rc} (expected 0)"
-        self.logger.info("CHK-B PASS: CMD_KEY_TRANSFER rc=0 (key sideloaded to OTBN)")
+        # The success argument carries KEY_HANDLE [7:0] and DEST_ENGINE [15:8]
+        # (hw/ip/key_manager/doc/firmware.adoc:504-506, figure at :513).
+        rc, arg = await self.km.key_transfer(handle=handle, dest=KM_DEST_OTBN)
+        echo = (arg & 0xFF, (arg >> 8) & 0xFF)
+        assert rc == 0 and echo == (handle, KM_DEST_OTBN), (
+            f"CMD_KEY_TRANSFER rc={rc} arg=0x{arg:08x} (expected rc 0, "
+            f"handle 0x{handle:02x}, dest 0x{KM_DEST_OTBN:02x})"
+        )
+        self.logger.info(
+            "CHK-B PASS: CMD_KEY_TRANSFER rc=0 handle=0x%02x dest=0x%02x (key sideloaded to OTBN)",
+            echo[0],
+            echo[1],
+        )
 
         # CHK-C: OTBN runs the key-dump program cleanly (IDLE, no error bits).
         await self.otbn.load_program()
@@ -185,9 +198,11 @@ class sep_km_otbn_sideload_kat_test(sep_base_test):
         self.logger.info("CHK-E PASS: KM->OTBN sideload KAT, high-WDR padding == 0")
 
         # CHK-F: 2-share masking non-degeneracy (frontdoor). The keydump
-        # also wrote OTBN's raw KEY_S0/S1 WSRs (the shares) to DMEM. Prove the
-        # masking is real and not defeated: shares non-trivial, distinct, neither
-        # equals the key, and share0 ^ share1 reconstructs the known key.
+        # also wrote OTBN's raw KEY_S0/S1 WSRs (the shares) to DMEM. Each engine
+        # receives two key shares whose XOR is the key, the first a DRBG mask
+        # (hw/ip/key_manager/doc/architecture.adoc:403-404): shares non-trivial,
+        # distinct, neither equals the key, and share0 ^ share1 reconstructs the
+        # known key.
         assert [a ^ b for a, b in zip(s0, s1)] == kat, (
             "share0 ^ share1 != known key at words "
             f"{diff_words([a ^ b for a, b in zip(s0, s1)], kat)}"
@@ -205,7 +220,7 @@ class sep_km_otbn_sideload_kat_test(sep_base_test):
 
         # CHK1..CHK4 + entropy health: the whole flow ran on real DRBG entropy.
         # Stop the FIFO drain, then the strict scoreboard's report() raises on any
-        # golden mismatch or under-evidence stream (CHK1..CHK4 bit-exact; CHK5_km
+        # stage mismatch or under-evidence stream (CHK1..CHK4; CHK5_km
         # observed alive per score_km="observe" above). Also assert the CSRNG/EDN
         # error + recoverable-alert regs stayed zero across the run.
         await self.stop_fifo_drain()

@@ -73,7 +73,7 @@ pulse, so it executes no floating-point instruction.
 == Challenge and confirmation
 
 SMC BL1 reaches SEP mailbox 0's inbound port through the SEP aperture of the SMC address map,
-at the aperture base plus `0x10A0_0800`. The aperture base is set by the integrator;
+at the aperture base plus `0x00A0_0800`. The aperture base is set by the integrator;
 `SMU_BL1_SEP_APERTURE` defaults to `0x5000_0000`.
 
 . It programs SMC outbound filter entry 0 over the inbound port's 2 KiB block: read and

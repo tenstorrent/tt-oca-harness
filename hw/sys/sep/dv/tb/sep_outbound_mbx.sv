@@ -36,6 +36,12 @@
 //   * rd_slverr_i, sampled at the AR handshake, makes every R beat of that
 //     read answer SLVERR; the beats carry the read data of the run ({~a, a}
 //     under rd_addr_data_i, else 0).
+//   * rresp_i, sampled at the AR handshake, is the RRESP of every beat of that
+//     read when rd_slverr_i is 0. bresp_i, sampled at the last W beat of a
+//     burst, is the BRESP of that burst. EXOKAY is not a legal code here: no
+//     SEP master issues an exclusive access.
+//   * rsp_user_i is the BUSER and RUSER of every response while it is VALID.
+//   * rdata_xor_i is XORed into the RDATA of every beat.
 //
 // Request-side control (both inputs 0 by default, which accepts at once and
 // returns zero read data):
@@ -68,6 +74,11 @@ module sep_outbound_mbx
   // Request-side control: hold AW, W and AR READY low; address-derived read data.
   input  wire logic [2:0] ready_stall_i,
   input  wire logic rd_addr_data_i,
+  // Response fields: B and R codes, response user, read-data XOR mask.
+  input  wire logic [1:0] bresp_i,
+  input  wire logic [1:0] rresp_i,
+  input  wire sep_pkg::sep_56_64_8_12_axi_user_t rsp_user_i,
+  input  wire logic [63:0] rdata_xor_i,
   // Decoded firmware-console observables (read by cocotb via tb_top).
   output logic       fw_done_o,
   output logic       fw_pass_o,
@@ -104,7 +115,7 @@ module sep_outbound_mbx
     logic [1:0]     burst;
     logic [Idw-1:0] id;
     logic [7:0]     len;
-    logic           err;
+    logic [1:0]     code;
   } rburst_t;
 
   function automatic logic [Aw-1:0] next_addr(input wburst_t b);
@@ -131,6 +142,7 @@ module sep_outbound_mbx
   logic [Pw-1:0] aw_rd_q, aw_wr_q;
   logic [Pw:0]    aw_cnt_q;
   logic [Idw-1:0] b_fifo[Depth];
+  logic [1:0]     b_code_fifo[Depth];
   logic [Pw-1:0] b_rd_q, b_wr_q;
   logic [Pw:0]    b_cnt_q;
   logic           w_active_q;
@@ -199,12 +211,14 @@ module sep_outbound_mbx
     resp_o.w_ready  = w_known && (b_cnt_q < wr_limit) && !ready_stall_i[1];
     resp_o.b_valid  = b_valid_q || (b_queued && !resp_hold_i);
     resp_o.b.id     = b_queued ? b_fifo[b_rd_q] : '0;
-    resp_o.b.resp   = 2'b00;  // OKAY
+    resp_o.b.resp   = b_queued ? b_code_fifo[b_rd_q] : 2'b00;
+    resp_o.b.user   = resp_o.b_valid ? rsp_user_i : '0;
     resp_o.ar_ready = (ar_cnt_q < rd_limit) && !ready_stall_i[2];
     resp_o.r_valid  = r_valid_q || (r_queued && !resp_hold_i);
     resp_o.r.id     = r_queued ? r_head.id : '0;
-    resp_o.r.data   = rd_addr_data_i ? {~r_word_lo, r_word_lo} : '0;
-    resp_o.r.resp   = (r_queued && r_head.err) ? 2'b10 : 2'b00;  // SLVERR under rd_slverr_i
+    resp_o.r.data   = (rd_addr_data_i ? {~r_word_lo, r_word_lo} : '0) ^ rdata_xor_i;
+    resp_o.r.resp   = r_queued ? r_head.code : 2'b00;
+    resp_o.r.user   = resp_o.r_valid ? rsp_user_i : '0;
     resp_o.r.last   = r_queued && r_last;
   end
 
@@ -261,6 +275,7 @@ module sep_outbound_mbx
       // B FIFO.
       if (b_push) begin
         b_fifo[b_wr_q] <= w_burst.id;
+        b_code_fifo[b_wr_q] <= bresp_i;
         b_wr_q <= b_wr_q + 1'b1;
       end
       if (b_pop) b_rd_q <= b_rd_q + 1'b1;
@@ -269,7 +284,8 @@ module sep_outbound_mbx
       // AR FIFO.
       if (ar_fire) begin
         ar_fifo[ar_wr_q] <= '{addr: req_i.ar.addr, size: req_i.ar.size, burst: req_i.ar.burst,
-                              id: req_i.ar.id, len: req_i.ar.len, err: rd_slverr_i};
+                              id: req_i.ar.id, len: req_i.ar.len,
+                              code: rd_slverr_i ? 2'b10 : rresp_i};
         ar_wr_q <= ar_wr_q + 1'b1;
       end
       if (ar_pop) ar_rd_q <= ar_rd_q + 1'b1;

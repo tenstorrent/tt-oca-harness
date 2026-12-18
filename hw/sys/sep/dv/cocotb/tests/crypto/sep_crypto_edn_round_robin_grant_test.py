@@ -64,7 +64,7 @@ Checkers:
   CHK-EDN-ARB-RR   the client arbiter is round-robin ("distributes words to
                    native clients 0 = AES, 1 = KMAC, 2 = OTBN RND, 3 = OTBN URND,
                    using round-robin arbitration", ``hw/sys/sep/doc/trng.adoc``
-                   :92-93): from the external-stream words to the end of the KMAC
+                   :94-95): from the external-stream words to the end of the KMAC
                    client, on
                    the request and grant vectors of the arbiter, no client k is
                    granted again while another client j has requested on every
@@ -181,8 +181,11 @@ _KMAC_S = b"crypto EDN four-client"
 _KMAC_MIN_BEATS = 4
 _POOL_MIN_BEATS = 16
 # One OTBN RND CSR read pulls a 256-bit EDN word, i.e. eight 32-bit beats, so the
-# RND routing floor is OTBN_RND_READS x this -- the sink's whole stimulus.
+# RND routing floor is programs x OTBN_RND_READS x this -- the sink's whole stimulus.
 _EDN_BEATS_PER_RND_READ = 8
+# RND programs whose reads the DRBG serves after enable_chk5: the program held
+# across the EDN enable and the graded program after it.
+_RND_PROGRAMS_SCORED = 2
 _DUAL_REQ_CYCLES = 50_000
 # Enough consecutive grants to log the grant order, and the floor below
 # which the sample says nothing. Literals, so the asserts do not move with the
@@ -528,7 +531,7 @@ class sep_crypto_edn_round_robin_grant_test(sep_base_test):
 
         # Same entropy bring-up as the other no_cpu consumers, split so the
         # grant monitor is not running during wait_seed_ready.
-        cfg = SepEntropyCfg()
+        cfg = SepEntropyCfg(chk2_source=self.esrc_chk2_source())
         self.entropy_cfg = cfg
         self.drbg_sb = SepDrbgScoreboard(
             dut,
@@ -627,8 +630,8 @@ class sep_crypto_edn_round_robin_grant_test(sep_base_test):
         )
 
         # --- OTBN RND, the fourth adapter client -----------------------------
-        # The RND program started before the EDN enable ends on internal words;
-        # the next run is the routing and consume proof of RND.
+        # The RND program held across the EDN enable takes its words from the
+        # DRBG; the next run is the routing and consume proof of RND.
         await otbn.wait_idle("post-held-rnd-prog", timeout=8_000)
         await otbn.load_program(OTBN_RND_PROG)
         await otbn.start_execute()
@@ -721,8 +724,9 @@ class sep_crypto_edn_round_robin_grant_test(sep_base_test):
         # it is independent of the thing it bounds.
         #
         #   RND   the one real bound: derived from this test's own stimulus,
-        #         OTBN_RND_READS CSR reads of _EDN_BEATS_PER_RND_READ beats
-        #         each. A DUT that routed part of that and starved fails it.
+        #         _RND_PROGRAMS_SCORED programs of OTBN_RND_READS CSR reads of
+        #         _EDN_BEATS_PER_RND_READ beats each. A DUT that routed part of
+        #         that and starved fails it.
         #   AES,  non-vacuity floors only. They are constants: above zero, so a
         #   URND  sink that took nothing fails, and below the traffic every
         #   KMAC, seed produces, so a seed change does not trip them. They do
@@ -738,19 +742,24 @@ class sep_crypto_edn_round_robin_grant_test(sep_base_test):
         # with a digest matching the Keccak golden if its masking reseed was short.
         # The pool has nothing else here, and deriving its floor needs the
         # EDN-beats-per-pool-seed ratio -- a design fact this test does not own.
+        rnd_floor = _RND_PROGRAMS_SCORED * OTBN_RND_READS * _EDN_BEATS_PER_RND_READ
         self.drbg_sb.set_min_matches(
             CHK5_aes=_GRANT_MIN_SAMPLES,
             CHK5_otbn_urnd=_GRANT_MIN_SAMPLES,
-            CHK5_otbn_rnd=OTBN_RND_READS * _EDN_BEATS_PER_RND_READ,
+            CHK5_otbn_rnd=rnd_floor,
             CHK5_kmac=_KMAC_MIN_BEATS,
             CHK5_pool=_POOL_MIN_BEATS,
         )
         self.logger.info(
-            "INFO-ROUTING-FLOORS: rnd>=%d (derived from stimulus); aes>=%d "
+            "INFO-ROUTING-FLOORS: rnd>=%d (%d programs x %d reads x %d beats, "
+            "derived from stimulus); aes>=%d "
             "urnd>=%d kmac>=%d pool>=%d (non-vacuity only, NOT starvation "
             "bounds). Diagnostic, not a floor: %d AES and %d URND grants were "
             "observed on crypto_edn_ack_o.",
-            OTBN_RND_READS * _EDN_BEATS_PER_RND_READ,
+            rnd_floor,
+            _RND_PROGRAMS_SCORED,
+            OTBN_RND_READS,
+            _EDN_BEATS_PER_RND_READ,
             _GRANT_MIN_SAMPLES,
             _GRANT_MIN_SAMPLES,
             _KMAC_MIN_BEATS,

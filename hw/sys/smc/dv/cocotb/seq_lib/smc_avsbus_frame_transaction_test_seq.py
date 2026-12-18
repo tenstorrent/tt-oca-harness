@@ -35,6 +35,12 @@ a window, ``AVS_NORMAL_STATUS`` must still answer, and clearing the bit must
 bring the edges back; ``AVS_CFG_0.RESYNC_INTERVAL`` is held at its maximum
 over that window so the periodic resync does not restart the clock.
 
+While the pad clock is still, the target has no clock edge to launch sdata
+from, so it signals an interrupt asynchronously: with sdata released high,
+``AVS_SLAVE_ISSUED_INTERRUPT`` cleared and seen to stay clear, sdata falls at
+an instant tied to no bench clock, and the interrupt must set again with the
+pad clock still showing no edge.
+
 ``memmap.adoc`` states that ``AVS_READBACK`` "pops the readback FIFO on any
 read, whatever the access width", so the first of the three responses is
 popped with a one-byte read and the occupancy must still fall by one.
@@ -65,13 +71,38 @@ bit-by-bit responder of ``smc_avsbus_slave_reply_test``, with
 * a StatusResponse-0 reply is swept over the codes until one is accepted, which
   must be the model's code and must clear ``AVS_SLAVE_STATUS`` bit 1,
 * with ``MAX_RETRIES`` at 1 a rejected code is answered by one retry of the
-  same subframe, and only the accepted retry reply updates the status latch.
+  same subframe, and the status latch reads the accepted retry reply
+  afterwards; the latch is compared only once it equals that reply, so this
+  leg does not show the rejected first reply stayed out of it,
+* with ``MAX_RETRIES`` still at 1 two rejected replies in a row end the
+  command: ``interface.adoc`` gives "``MAX_RETRIES`` + 1 attempts in all", so
+  exactly two identical master subframes go out, ``TOTAL_RETRIES`` rises by 1,
+  ``MAX_RETRIES_ATTEMPTED_INT`` (cleared and read 0 before the command) reads
+  1, one readback entry is delivered, and ``AVS_LATEST_SLAVE_SUBFRAME`` and
+  ``AVS_SLAVE_STATUS`` keep their values; the rejected replies carry a
+  StatusResponse other than the latched one, so a rejected reply that reached
+  the latch would change it,
+* with ``MAX_RETRIES`` at 2 the same two rejected replies followed by an
+  accepted one cost exactly two retries: three identical master subframes,
+  ``TOTAL_RETRIES`` up by 2, ``MAX_RETRIES_ATTEMPTED_INT`` (cleared before)
+  still 0, the latch reads the accepted reply, ``AVS_SLAVE_STATUS`` reads 0
+  (the accepted reply carries SlaveAck 0 and StatusResponse 0, the two fields
+  the register description gives it; the register is read before the command
+  and must not already be 0), and the one readback entry equals the accepted
+  reply on the five ``AVS_READBACK`` fields ``SLAVE_ACK``, ``CONST0``,
+  ``STATUS_RESPONSE``, ``CMD_DATA`` and ``CRC``: ``architecture.adoc`` pushes
+  "A reply that is valid and passes CRC" into the readback FIFO, ``CONST0``
+  (bit 29) is 0 in a valid frame, and the two rejected replies differ from the
+  accepted one in the CRC field. Bits 7:3 of the entry have no field and are
+  not compared.
 """
 
 from __future__ import annotations
 
+from collections.abc import Awaitable
+
 import cocotb
-from cocotb.triggers import ClockCycles, Edge
+from cocotb.triggers import ClockCycles, Edge, Timer
 from cocotb.utils import get_sim_time
 
 from .smc_addr_map import smc_addr
@@ -165,6 +196,9 @@ SETTLE_POLL_LIMIT = 60
 # in it.
 IDLE_CLOCK_WINDOW = 2048
 IDLE_CLOCK_MIN_EDGES = 8
+# Delay before the gated-idle sdata fall: a prime number of picoseconds, so the
+# edge lands at no fixed phase of any bench clock.
+SDATA_ASYNC_DELAY_PS = 7919
 RESYNC_INTERVAL_BP = avs_field("AVSBUS_CONTROLLER__AVS_CFG_0__RESYNC_INTERVAL_bp")
 RESYNC_INTERVAL_MAX = RESYNC_INTERVAL_BM >> RESYNC_INTERVAL_BP
 AVS_IDLE_CODE = AVS_STATE["AVS_IDLE"]
@@ -183,6 +217,10 @@ READBACK_FIELDS = (
     | avs_field("AVSBUS_CONTROLLER__AVS_READBACK__CMD_DATA_bm")
     | avs_field("AVSBUS_CONTROLLER__AVS_READBACK__CRC_bm")
 )
+# Every field of AVS_READBACK. The two-retry leg compares on all five: its
+# accepted reply is a valid frame, where the register description gives CONST0
+# (bit 29) as 0. Bits 7:3 have no field.
+READBACK_ALL_FIELDS = READBACK_FIELDS | avs_field("AVSBUS_CONTROLLER__AVS_READBACK__CONST0_bm")
 INTR_SOURCES = (
     "AVS_SLAVE_ISSUED_INTERRUPT",
     "CMD_FIFO_FULL_INT",
@@ -226,6 +264,9 @@ STATUS_ZERO_REPLY = reply(0, 0b00000, 0xFFFF)
 SLAVE_STATUS_BIT1 = STATUS_BIT1 << avs_field(
     "AVSBUS_CONTROLLER__AVS_SLAVE_STATUS__AVS_SLAVE_STATUS_RESPONSE_bp"
 )
+# AVS_SLAVE_STATUS after an accepted STATUS_ZERO_REPLY: the register description gives it the
+# SlaveAck and the StatusResponse of the most recent slave subframe, and both are 0 in that reply.
+SLAVE_STATUS_ZERO = 0
 CRC_CODES = 8
 CRC3_MASK = 0x7
 
@@ -323,8 +364,11 @@ class smc_avsbus_frame_transaction_test_seq(SmcCsrSeq):
             f"{bound} clk_smc_i cycles; last code {previous}"
         )
 
-    async def _count_pad_clock_edges(self) -> int:
-        """Edges of the AVS clock at the pad over IDLE_CLOCK_WINDOW clk_smc_i cycles."""
+    async def _count_pad_clock_edges(self, window: Awaitable | None = None) -> int:
+        """Edges of the AVS clock at the pad while ``window`` runs.
+
+        The default window is IDLE_CLOCK_WINDOW clk_smc_i cycles.
+        """
         dut = cocotb.top
         edges = 0
 
@@ -335,7 +379,7 @@ class smc_avsbus_frame_transaction_test_seq(SmcCsrSeq):
                 edges += 1
 
         task = cocotb.start_soon(count())
-        await ClockCycles(dut.clk_smc_i, IDLE_CLOCK_WINDOW)
+        await (ClockCycles(dut.clk_smc_i, IDLE_CLOCK_WINDOW) if window is None else window)
         task.kill()
         return edges
 
@@ -355,6 +399,7 @@ class smc_avsbus_frame_transaction_test_seq(SmcCsrSeq):
             f"showed {gated} edges over {IDLE_CLOCK_WINDOW} clk_smc_i cycles; the idle gate must "
             f"hold it still"
         )
+        await self._gated_slave_interrupt_leg()
         ungated = cfg1 & ~STOP_AVS_CLOCK_ON_IDLE_BM
         await self.csr_write("AVS_CFG_1_IDLE_UNGATED", AVS_CFG_1, ungated)
         await self.csr_read("AVS_CFG_1_IDLE_UNGATED_RB", AVS_CFG_1, expected=ungated)
@@ -376,6 +421,54 @@ class smc_avsbus_frame_transaction_test_seq(SmcCsrSeq):
             status,
             running,
             RESYNC_INTERVAL_MAX,
+        )
+
+    async def _wait_slave_issued(self, label: str, want: bool) -> int:
+        intr = 0
+        for _ in range(SETTLE_POLL_LIMIT):
+            intr = await self.csr_read(label, AVS_INTERRUPT)
+            if bool(intr & SLAVE_ISSUED_BM) == want:
+                return intr
+            await ClockCycles(cocotb.top.clk_smc_i, SETTLE_POLL_CYCLES)
+        raise AssertionError(
+            f"{label}: AVS_SLAVE_ISSUED_INTERRUPT did not read {int(want)} within "
+            f"{SETTLE_POLL_LIMIT * SETTLE_POLL_CYCLES} clk_smc_i cycles (0x{intr:08x})"
+        )
+
+    async def _gated_slave_interrupt_leg(self) -> None:
+        """Signal a slave interrupt while the idle gate holds the pad clock still."""
+        dut = cocotb.top
+        set_avs_sdata(1)
+        await ClockCycles(dut.clk_smc_i, SETTLE_POLL_CYCLES)
+        await self.csr_write("GATED_INT_CLEAR", AVS_INTERRUPT_CLEAR, CLEAR_SLAVE_ISSUED)
+        await self._wait_slave_issued("GATED_INT_CLEARED", want=False)
+        await ClockCycles(dut.clk_smc_i, IDLE_CLOCK_WINDOW)
+        held = await self.csr_read("GATED_INT_HELD", AVS_INTERRUPT)
+        assert not held & SLAVE_ISSUED_BM, (
+            f"with sdata high on a gated idle bus AVS_SLAVE_ISSUED_INTERRUPT set again "
+            f"(0x{held:08x}); nothing should raise it"
+        )
+
+        raised = 0
+
+        async def fall_and_raise() -> None:
+            nonlocal raised
+            await Timer(SDATA_ASYNC_DELAY_PS, unit="ps")
+            set_avs_sdata(0)
+            raised = await self._wait_slave_issued("GATED_INT_RAISED", want=True)
+
+        edges = await self._count_pad_clock_edges(fall_and_raise())
+        assert edges == 0, (
+            f"the AVS clock at the pad showed {edges} edges while the gated idle bus took the "
+            f"slave interrupt; the leg needs the clock held still"
+        )
+        cocotb.log.info(
+            "CHK-AVS-IDLE-GATED-SLAVE-INTERRUPT: with the pad clock gated in AVS_IDLE, sdata "
+            "high left AVS_SLAVE_ISSUED_INTERRUPT clear over %d clk_smc_i cycles (0x%08x), and "
+            "an sdata fall at no fixed clock phase set it (0x%08x) with no pad clock edge",
+            IDLE_CLOCK_WINDOW,
+            held,
+            raised,
         )
 
     def _check_fsm_path(self) -> None:
@@ -925,6 +1018,169 @@ class smc_avsbus_frame_transaction_test_seq(SmcCsrSeq):
         )
         self._stamp("AVS_SLAVE_BAD_CRC")
 
+        # S6B: budget 1, two rejected replies in a row; the command ends without an accept.
+        bad_a = (cleared_code + 1) % CRC_CODES
+        bad_b = (cleared_code + 2) % CRC_CODES
+        rejected = (STATUS_ZERO_REPLY | bad_a, STATUS_ZERO_REPLY | bad_b)
+        await self.csr_write("S6B_INTR_CLEAR", AVS_INTERRUPT_CLEAR, CLEAR_ALL)
+        intr_before = await self.csr_read("S6B_INTR_BEFORE", AVS_INTERRUPT)
+        assert not intr_before & MAX_RETRIES_ATTEMPTED_BM, (
+            f"S6B: MAX_RETRIES_ATTEMPTED_INT still set after its clear (0x{intr_before:08x})"
+        )
+        retries_before = await self._total_retries("S6B_BEFORE")
+        latest_before = await self.csr_read("S6B_LATEST_BEFORE", AVS_LATEST)
+        status_before = await self.csr_read("S6B_SLAVE_STATUS_BEFORE", AVS_SLAVE_STATUS)
+        assert latest_before not in rejected, (
+            f"S6B: LATEST 0x{latest_before:08x} already equals a reply this leg rejects"
+        )
+        mon = AvsMdataMonitor()
+        mon.start()
+        self.driver.replies.extend(rejected)
+        await self.csr_write("S6B_CMD", AVS_CMD, REPLY_LEG_COMMAND)
+        await self._wait_readback_occupancy_at_least("S6B_FILL", 1)
+        await self._wait_bus_idle("S6B")
+        popped_b = await self._drain("S6B")
+        mon.stop()
+        self._replies_consumed("S6B")
+        retries_after = await self._total_retries("S6B_AFTER")
+        intr_after = await self.csr_read("S6B_INTR_AFTER", AVS_INTERRUPT)
+        latest = await self.csr_read("S6B_LATEST", AVS_LATEST)
+        status = await self.csr_read("S6B_SLAVE_STATUS", AVS_SLAVE_STATUS)
+        frames_b = self._raw_frames(mon.bits)
+        assert len(frames_b) == 2 and frames_b[0] == frames_b[1], (
+            f"S6B: master subframes {[f'0x{f:08x}' for f in frames_b]}; MAX_RETRIES=1 allows "
+            f"the command and one retry, two identical subframes, against two rejected replies"
+        )
+        assert frames_b[0] & ~CRC3_MASK == expected_master_subframe(REPLY_LEG_COMMAND), (
+            f"S6B: master subframe 0x{frames_b[0]:08x} is not AVS_CMD 0x{REPLY_LEG_COMMAND:08x}"
+        )
+        assert retries_after - retries_before == 1, (
+            f"S6B: TOTAL_RETRIES {retries_before} -> {retries_after}; two rejected replies with "
+            f"MAX_RETRIES=1 cost exactly one retry"
+        )
+        assert intr_after & MAX_RETRIES_ATTEMPTED_BM, (
+            f"S6B: MAX_RETRIES_ATTEMPTED_INT clear after the last allowed retry was rejected "
+            f"(AVS_INTERRUPT 0x{intr_after:08x})"
+        )
+        assert (latest, status) == (latest_before, status_before), (
+            f"S6B: two rejected replies changed LATEST 0x{latest_before:08x} -> 0x{latest:08x} "
+            f"or AVS_SLAVE_STATUS 0x{status_before:08x} -> 0x{status:08x}"
+        )
+        assert len(popped_b) == 1, (
+            f"S6B: {len(popped_b)} readback entries for one exhausted command, expected 1: "
+            f"{[f'0x{w:08x}' for w in popped_b]}"
+        )
+        self._chk(
+            "AVS_BAD_CRC_EXHAUST",
+            "CHK-AVS-BAD-CRC-EXHAUST",
+            "MAX_RETRIES=1, rejected replies %s: %d identical master subframes %s, "
+            "TOTAL_RETRIES %d -> %d, MAX_RETRIES_ATTEMPTED_INT %d -> %d (AVS_INTERRUPT 0x%08x), "
+            "LATEST stayed 0x%08x and AVS_SLAVE_STATUS stayed 0x%08x, one readback entry %s "
+            "(content logged only)"
+            % (
+                ",".join(f"0x{w:08x}" for w in rejected),
+                len(frames_b),
+                ",".join(f"0x{f:08x}" for f in frames_b),
+                retries_before,
+                retries_after,
+                int(bool(intr_before & MAX_RETRIES_ATTEMPTED_BM)),
+                int(bool(intr_after & MAX_RETRIES_ATTEMPTED_BM)),
+                intr_after,
+                latest,
+                status,
+                ",".join(f"0x{w:08x}" for w in popped_b),
+            ),
+        )
+        self._stamp("AVS_BAD_CRC_EXHAUST")
+
+        # S6C: budget 2, the same two rejected replies, then an accepted one.
+        accepted_reply = STATUS_ZERO_REPLY | cleared_code
+        await self._set_max_retries("S6C", 2)
+        await self.csr_write("S6C_INTR_CLEAR", AVS_INTERRUPT_CLEAR, CLEAR_ALL)
+        intr_before = await self.csr_read("S6C_INTR_BEFORE", AVS_INTERRUPT)
+        assert not intr_before & MAX_RETRIES_ATTEMPTED_BM, (
+            f"S6C: MAX_RETRIES_ATTEMPTED_INT still set after its clear (0x{intr_before:08x})"
+        )
+        retries_before = await self._total_retries("S6C_BEFORE")
+        latest_before = await self.csr_read("S6C_LATEST_BEFORE", AVS_LATEST)
+        assert latest_before != accepted_reply, (
+            f"S6C: LATEST already held 0x{accepted_reply:08x} before S6C"
+        )
+        status_before = await self.csr_read("S6C_SLAVE_STATUS_BEFORE", AVS_SLAVE_STATUS)
+        assert status_before != SLAVE_STATUS_ZERO, (
+            f"S6C: AVS_SLAVE_STATUS already read 0x{SLAVE_STATUS_ZERO:08x} before S6C, so the "
+            f"compare after the accepted reply could not tell an update from no update"
+        )
+        mon = AvsMdataMonitor()
+        mon.start()
+        self.driver.replies.extend((*rejected, accepted_reply))
+        await self.csr_write("S6C_CMD", AVS_CMD, REPLY_LEG_COMMAND)
+        await self._wait_readback_occupancy_at_least("S6C_FILL", 1)
+        await self._wait_bus_idle("S6C")
+        popped_c = await self._drain("S6C")
+        mon.stop()
+        self._replies_consumed("S6C")
+        retries_after = await self._total_retries("S6C_AFTER")
+        intr_after = await self.csr_read("S6C_INTR_AFTER", AVS_INTERRUPT)
+        latest = await self.csr_read("S6C_LATEST", AVS_LATEST)
+        status = await self.csr_read("S6C_SLAVE_STATUS", AVS_SLAVE_STATUS)
+        frames_c = self._raw_frames(mon.bits)
+        assert len(frames_c) == 3 and frames_c[0] == frames_c[1] == frames_c[2], (
+            f"S6C: master subframes {[f'0x{f:08x}' for f in frames_c]}; two rejected replies "
+            f"with MAX_RETRIES=2 are the command and two retries, three identical subframes"
+        )
+        assert frames_c[0] & ~CRC3_MASK == expected_master_subframe(REPLY_LEG_COMMAND), (
+            f"S6C: master subframe 0x{frames_c[0]:08x} is not AVS_CMD 0x{REPLY_LEG_COMMAND:08x}"
+        )
+        assert retries_after - retries_before == 2, (
+            f"S6C: TOTAL_RETRIES {retries_before} -> {retries_after}; two rejected replies with "
+            f"MAX_RETRIES=2 cost exactly two retries"
+        )
+        assert not intr_after & MAX_RETRIES_ATTEMPTED_BM, (
+            f"S6C: MAX_RETRIES_ATTEMPTED_INT set although the second retry was accepted "
+            f"(AVS_INTERRUPT 0x{intr_after:08x})"
+        )
+        assert latest == accepted_reply, (
+            f"S6C: LATEST 0x{latest:08x} after the accepted second retry, expected "
+            f"0x{accepted_reply:08x}"
+        )
+        assert status == SLAVE_STATUS_ZERO, (
+            f"S6C: AVS_SLAVE_STATUS 0x{status:08x} after the accepted reply, which carries "
+            f"SlaveAck 0 and StatusResponse 0; expected 0x{SLAVE_STATUS_ZERO:08x}"
+        )
+        assert len(popped_c) == 1, (
+            f"S6C: {len(popped_c)} readback entries for one command, expected 1: "
+            f"{[f'0x{w:08x}' for w in popped_c]}"
+        )
+        assert popped_c[0] & READBACK_ALL_FIELDS == accepted_reply & READBACK_ALL_FIELDS, (
+            f"S6C: readback entry 0x{popped_c[0]:08x} is not the accepted reply "
+            f"0x{accepted_reply:08x} on the five AVS_READBACK fields "
+            f"0x{READBACK_ALL_FIELDS:08x}"
+        )
+        self._chk(
+            "AVS_BAD_CRC_TWO_RETRIES",
+            "CHK-AVS-BAD-CRC-TWO-RETRIES",
+            "MAX_RETRIES=2, rejected replies %s then accepted 0x%08x: %d identical master "
+            "subframes %s, TOTAL_RETRIES %d -> %d, MAX_RETRIES_ATTEMPTED_INT stayed %d "
+            "(AVS_INTERRUPT 0x%08x), LATEST 0x%08x -> 0x%08x, AVS_SLAVE_STATUS=0x%08x, "
+            "readback popped %s"
+            % (
+                ",".join(f"0x{w:08x}" for w in rejected),
+                accepted_reply,
+                len(frames_c),
+                ",".join(f"0x{f:08x}" for f in frames_c),
+                retries_before,
+                retries_after,
+                int(bool(intr_after & MAX_RETRIES_ATTEMPTED_BM)),
+                intr_after,
+                latest_before,
+                latest,
+                status,
+                ",".join(f"0x{w:08x}" for w in popped_c),
+            ),
+        )
+        self._stamp("AVS_BAD_CRC_TWO_RETRIES")
+
         await self._set_max_retries("END", fifo_field(self.cfg0, MAX_RETRIES_BM, MAX_RETRIES_BP))
         await self.csr_write("END_INTR_CLEAR", AVS_INTERRUPT_CLEAR, CLEAR_ALL)
         self.driver.stop()
@@ -938,6 +1194,21 @@ class smc_avsbus_frame_transaction_test_seq(SmcCsrSeq):
             % (len(self.waits), "; ".join(f"{n} bound={b} last={s}" for n, b, s in self.waits)),
         )
         self._check_fence()
+
+    async def _wait_bus_idle(self, label: str) -> None:
+        """Poll AVS_NORMAL_STATUS until the bus is idle and no retry is in progress."""
+        bound = SETTLE_POLL_LIMIT * SETTLE_POLL_CYCLES
+        normal = -1
+        for _ in range(SETTLE_POLL_LIMIT):
+            await ClockCycles(cocotb.top.clk_smc_i, SETTLE_POLL_CYCLES)
+            normal = await self.csr_read(f"{label}_NORMAL_IDLE_POLL", AVS_NORMAL_STATUS)
+            if normal & AVS_BUS_IS_IDLE_BM and not normal & MASTER_IS_RETRYING_BM:
+                self.waits.append((f"bus_idle_{label}", bound, f"normal=0x{normal:08x}"))
+                return
+        raise AssertionError(
+            f"{label}: AVS_NORMAL_STATUS 0x{normal:08x} never showed the bus idle with no retry "
+            f"in progress within {bound} clk_smc_i cycles"
+        )
 
     async def _wait_readback_occupancy_at_least(self, label: str, wanted: int) -> int:
         occupied = -1
@@ -976,6 +1247,8 @@ class smc_avsbus_frame_transaction_test_seq(SmcCsrSeq):
             "AVS_SLAVE_BIT1",
             "AVS_SLAVE_BIT1_CLEAR",
             "AVS_SLAVE_BAD_CRC",
+            "AVS_BAD_CRC_EXHAUST",
+            "AVS_BAD_CRC_TWO_RETRIES",
         ]
         assert terms == order, f"fence terms {terms} out of order, expected {order}"
         times = [t for _, t in self.stamps]

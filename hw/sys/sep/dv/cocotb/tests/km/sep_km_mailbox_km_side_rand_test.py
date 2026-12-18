@@ -26,8 +26,9 @@ Conditioning", "Mailbox Transport", "Key Manager CPU Interrupt Processing";
 Mailbox KM Side", "KM_READ_DATA", "KM_STATUS", "KM_IRQ_STATUS",
 "KM_IRQ_ENABLE", "KM_CTRL", "KM_WRITE_SEPARATOR";
 ``hw/ip/key_manager/regs/gen/adoc/km_mailbox_sep.adoc``, sections
-"SEP_READ_DATA", "SEP_CTRL". Field masks and reset values come from the
-generated RDL headers (``sep_km_mailbox_km_side_rand_model.py``).
+"SEP_READ_DATA", "SEP_STATUS", "SEP_IRQ_STATUS", "SEP_IRQ_ENABLE", "SEP_CTRL".
+Field masks and reset values come from the generated RDL headers
+(``sep_km_mailbox_km_side_rand_model.py``).
 
 Checkers:
   CHK-KMBOX-RST    after reset KM_STATUS reads its RDL reset (0x5), KM_CTRL,
@@ -66,8 +67,9 @@ Checkers:
   CHK-KMBOX-FLUSH  per flush cell (KM or SEP flush, FIFOs both empty, one
                    non-empty, both non-empty): KM flush: both FIFOs read empty
                    on both sides and KM_CTRL.flush reads 0; SEP flush: the
-                   outbound FIFO reads empty on both sides (inbound depth and
-                   SEP_CTRL.flush logged, control=1). The peer flushed-by-other
+                   outbound FIFO reads empty on both sides and SEP_CTRL.flush
+                   reads 0 (``sep_flush_cleared``); the inbound depth is logged
+                   (control=1). The peer flushed-by-other
                    bit sets, a write of 0 keeps it and a write of 1 clears it.
   CHK-KMBOX-IRQ    per enable run (S and its complement): in every check cycle
                    the CPU IRQ 4 handler count rises exactly when the OR of
@@ -87,11 +89,32 @@ Checkers:
   CHK-KMBOX-OVR-STS KM_STATUS.inbound_overflow reads 0 before the overruns, 1
                    after them and after each of the 16 pops, and 0 after a
                    write of 1 (``km_mailbox_km.rdl``: sticky, write 1 to clear).
+  CHK-KMBOX-SEP-IRQ  the SEP-facing mailbox line of the interrupt aggregator
+                   follows SEP_IRQ_STATUS AND SEP_IRQ_ENABLE (``km_mailbox_sep.rdl``
+                   SEP_IRQ_ENABLE: "Enable interrupt to SEP when ..."). In outbound
+                   pass 0 the line reads 0 with SEP_IRQ_ENABLE 0 while the outbound
+                   FIFO holds the words, 1 with only outbound_read_data_avail_en
+                   set, 0 once the host has drained the FIFO (the level bit,
+                   "1 = data available, 0 = empty"), and 0 after the enable is
+                   written back to 0. In the first KM flush cell, with only
+                   flushed_by_km_en set, the line reads 0 before the flush, 1 after
+                   it and after a write of 0 to SEP_IRQ_STATUS, and 0 after the
+                   write of 1 to flushed_by_km.
+  CHK-KMBOX-SEP-STICKY per error pass: the SEP_STATUS copy of the KM-side error
+                   (inbound_underflow for a KM read of the empty inbound FIFO,
+                   outbound_overflow for a KM write to the full outbound FIFO)
+                   reads 1 after the access, whatever the response mode, stays 1
+                   after a write of 0 and reads 0 after a write of 1
+                   (``km_mailbox_sep.rdl`` SEP_STATUS: "Sticky, write 1 to clear").
   CHK-NONVAC       every control of the checks above was seen.
 
 Controls (CTRL lines; a missing one fails the leaf): the level bits move at
 the first FIFO event; the three bits read 0 and KM_CTRL reads the pass value
-before each error pass; the outbound FIFO is full before the overflow; the
+before each error pass; the KM mailbox port of the KM crossbar
+(``km_cpu_axi_port_aw_hs_o``/``km_cpu_axi_port_w_hs_o`` bit 3) takes exactly
+the image's mailbox stores of each error pass, 6 for underflow and 8 + DEPTH
+for overflow, so the write of 0 to KM_IRQ_STATUS reached the mailbox
+(CTRL-KMBOX-ERR-WRITES); the outbound FIFO is full before the overflow; the
 peer bit reads 0 and the depths read the fill before each flush; KM_CTRL and
 IRQ_STATUS read the interrupt-phase values; the line is low with no source
 before each run, the outbound FIFO is full at its start, each source raises
@@ -104,7 +127,10 @@ inbound_overflow_resp 0 and OKAY with it 1, and SEP_CTRL reads the mode
 written (CTRL-KMBOX-OVR-RESP); the first popped word is the first fill word
 (CTRL-KMBOX-OVR-HEAD); KMCSR IRQ_STATUS shows no
 AXI_DECERR at any publish of the image and no AXI_SLVERR outside the error
-passes, so no counted KM readback had an error response.
+passes, so no counted KM readback had an error response; the SEP_IRQ_STATUS
+flushed_by_km bit of the interrupt cell reads 1, 1, 0 (CTRL-KMBOX-SEP-IRQ-PEER);
+the SEP_STATUS sticky bit reads 0 in a SEP_STATUS read just before the
+synchronisation that releases each error pass (CTRL-KMBOX-SEP-STICKY-PRE).
 
 Log only: the read data of the empty reads, the KM_IRQ_STATUS bit after the
 KM_STATUS clear and the response of the second error access
@@ -155,7 +181,7 @@ from pathlib import Path
 
 import cocotb
 import pyuvm
-from cocotb.triggers import ClockCycles, ReadOnly, RisingEdge
+from cocotb.triggers import ClockCycles, FallingEdge, ReadOnly, RisingEdge
 from env import sep_km_img_param as kip
 from env.sep_axi_agent import SepAxiOp
 from env.sep_chk_log import SepChkLog, word_digest
@@ -166,8 +192,12 @@ from km import sep_km_mailbox_km_side_rand_model as m
 from sep_base_test import sep_base_test
 from seq_lib.sep_axi_access_seq import SepAxiAccessSeq
 from seq_lib.sep_km_mailbox_seq import (
+    KM_IRQ_EN_FLUSHED_BY_KM,
+    KM_IRQ_EN_OUTBOUND_DATA_AVAIL,
     KM_MBOX_BASE,
     KM_MBOX_CTRL,
+    KM_MBOX_IRQ_AGG,
+    KM_MBOX_IRQ_ENABLE,
     KM_MBOX_IRQ_STATUS,
     KM_MBOX_READ_DATA,
     KM_MBOX_STATUS,
@@ -193,6 +223,12 @@ _RACE_D_MAX = 4_096
 _RACE_HOST_UNIT = 4  # host clocks per step below d = 0
 _RACE_SALT = 0x5243_4531
 _LABEL_CLKS = 2
+_MBOX_PORT = 1 << 3  # KM-AXIV bit of the KM mailbox port of the KM crossbar
+# KM mailbox stores of one error pass of the image, from its release by the
+# host sync to its PH_ERR publish. Underflow: KM_CTRL, KM_STATUS, KM_IRQ_STATUS,
+# the write of 0 and the write of 1 to KM_IRQ_STATUS, KM_STATUS. Overflow: the
+# same six plus the DEPTH-word fill and two KM_WRITE_DATA overflow words.
+_ERR_MBOX_WRITES = {"udf": 6, "ovf": 8 + m.DEPTH}
 
 
 def _km_addr(name: str) -> int:
@@ -216,6 +252,8 @@ _REQUIRED = (
     "CHK-KMBOX-IRQ",
     "CHK-KMBOX-OVR-DRAIN",
     "CHK-KMBOX-OVR-STS",
+    "CHK-KMBOX-SEP-IRQ",
+    "CHK-KMBOX-SEP-STICKY",
     "CHK-NONVAC",
 )
 
@@ -261,7 +299,29 @@ class sep_km_mailbox_km_side_rand_test(sep_base_test):
         return seq.resp_code
 
     async def _sync(self) -> None:
+        self.mbox_wr_at_sync = dict(self.mbox_wr)
         await self._sep_wr(KM_MBOX_WRITE_DATA, m.SYNC_WORD)
+
+    async def _count_mbox_writes(self) -> None:
+        """Count the AW and W handshakes of the KM mailbox port, once per clock."""
+        top = cocotb.top
+        while True:
+            await FallingEdge(top.clk_i)
+            await ReadOnly()
+            self.mbox_wr["aw"] += bool(self.rd(top.km_cpu_axi_port_aw_hs_o, _MBOX_PORT))
+            self.mbox_wr["w"] += bool(self.rd(top.km_cpu_axi_port_w_hs_o, _MBOX_PORT))
+
+    def _irq_agg(self) -> int:
+        """The KM mailbox line of the SEP interrupt aggregator."""
+        vec = self.rd_known(cocotb.top.sep_internal_interrupts_probe_o, mask=1 << KM_MBOX_IRQ_AGG)
+        return (vec >> KM_MBOX_IRQ_AGG) & 1
+
+    async def _agg_after(self, enable: int) -> int:
+        """Write SEP_IRQ_ENABLE, read it back, return the aggregator line."""
+        await self._sep_wr(KM_MBOX_IRQ_ENABLE, enable)
+        if await self._sep_rd(KM_MBOX_IRQ_ENABLE) != enable:
+            raise AssertionError(f"SEP_IRQ_ENABLE did not read back {_h(enable)}")
+        return self._irq_agg()
 
     def _word(self, i: int, *, allow_unknown: bool = False) -> int:
         mask = m.WORD << (32 * i)
@@ -346,6 +406,10 @@ class sep_km_mailbox_km_side_rand_test(sep_base_test):
         self.mb = m.Mailbox()
         self.bus_seen = 0
         self.bus_bad: list[str] = []
+        self.flushed_irq_done = False
+        self.sticky_pre = 0
+        self.mbox_wr = {"aw": 0, "w": 0}
+        self.mbox_wr_at_sync = dict(self.mbox_wr)
         self._check_image(seed)
 
         # Step 1: no_cpu bring-up with fuse sense skipped, KM release.
@@ -354,6 +418,7 @@ class sep_km_mailbox_km_side_rand_test(sep_base_test):
         await self._wait_sep_reset_n()
         self.swrst = SepSwReset(self)
         await self.swrst.release("km")
+        mbox_counter = cocotb.start_soon(self._count_mbox_writes())
 
         await self._step_reset()
         open_graded_window(TEST, self.logger)
@@ -365,6 +430,7 @@ class sep_km_mailbox_km_side_rand_test(sep_base_test):
         await self._step_flush()
         await self._step_race()
         await self._step_irq()
+        mbox_counter.cancel()
         close_graded_window(self.logger)
         await self._step_end()
         self._ready_tap()
@@ -482,11 +548,25 @@ class sep_km_mailbox_km_side_rand_test(sep_base_test):
                 raise AssertionError(f"IMG-MBOX-KM outbound pass {r[0]} n={r[1]}, host {k} n={n}")
             for i, w in enumerate(words):
                 self.mb.outb.push(w, sep=i == n - 1)
+            if k == 0:
+                avail = [self._irq_agg(), await self._agg_after(1 << KM_IRQ_EN_OUTBOUND_DATA_AVAIL)]
             got, seps = [], []
             for _ in range(n):
                 got.append(await self._sep_rd(KM_MBOX_READ_DATA))
                 seps.append(m.fld(await self._sep_rd(KM_MBOX_STATUS), m.S_OUT_SEP))
             final = await self._sep_rd(KM_MBOX_STATUS)
+            if k == 0:
+                avail += [self._irq_agg(), await self._agg_after(0)]
+                self.chk.ok(
+                    "KMBOX-SEP-IRQ",
+                    avail == [0, 1, 0, 0],
+                    source="outbound_read_data_avail",
+                    words=n,
+                    line_disabled=avail[0],
+                    line_enabled=avail[1],
+                    line_drained=avail[2],
+                    line_after_disable=avail[3],
+                )
             model = [self.mb.outb.pop() for _ in range(n)]
             equal = sum(1 for a, b in zip(got, model) if a == b)
             depth = m.fld(r[4], m.ST_OUT_DEPTH)
@@ -711,6 +791,7 @@ class sep_km_mailbox_km_side_rand_test(sep_base_test):
             words=m.DEPTH - 1,
             out_empty_after=m.fld(s_end, m.S_OUT_EMPTY),
         )
+        self.sticky_pre = await self._sep_rd(KM_MBOX_STATUS)
         await self._sync()
 
     # Steps 6 to 8.
@@ -729,6 +810,17 @@ class sep_km_mailbox_km_side_rand_test(sep_base_test):
                 raise AssertionError(
                     f"IMG-MBOX-KM error pass {r[:3]}, host {[idx, int(ovf), resp]}"
                 )
+            aw = self.mbox_wr["aw"] - self.mbox_wr_at_sync["aw"]
+            w = self.mbox_wr["w"] - self.mbox_wr_at_sync["w"]
+            self._ctrl(
+                "KMBOX-ERR-WRITES",
+                aw == _ERR_MBOX_WRITES[cond] and w == _ERR_MBOX_WRITES[cond],
+                condition=cond,
+                resp=resp,
+                writes=_ERR_MBOX_WRITES[cond],
+                aw_hs=aw,
+                w_hs=w,
+            )
             self._ctrl(
                 "KMBOX-ERR-PRE",
                 not (r[4] & st_bit) and not (r[5] & irq_bit) and not (r[6] & m.CSR_SLVERR),
@@ -826,12 +918,39 @@ class sep_km_mailbox_km_side_rand_test(sep_base_test):
                 km_irq_after_status_clear=int(bool(r[18] & irq_bit)),
                 slverr_second=int(bool(r[15] & m.CSR_SLVERR)),
             )
+            await self._sep_sticky(cond, m.S_OUT_OVF if ovf else m.S_IN_UDF, resp)
             for i in (4, 9, 13, 16, 17):
                 self._rsvd("KM_STATUS", r[i], m.ST_FIELDS)
             for i in (5, 10, 11, 12, 18):
                 self._rsvd("KM_IRQ_STATUS", r[i], m.IRQ_FIELDS)
             self._rsvd("KM_CTRL", r[3], m.CTRL_FIELDS)
+            self.sticky_pre = await self._sep_rd(KM_MBOX_STATUS)
             await self._sync()
+
+    async def _sep_sticky(self, cond: str, bit: int, resp: int) -> None:
+        """SEP_STATUS copy of the KM-side error: set, kept by a write of 0, cleared by 1.
+
+        ``km_mailbox_sep.rdl`` SEP_STATUS inbound_underflow / outbound_overflow:
+        "Sticky, write 1 to clear". The KM-side read of the empty inbound FIFO or
+        write to the full outbound FIFO is the only access that can set them.
+        """
+        reads = [await self._sep_rd(KM_MBOX_STATUS)]
+        for wv in (0, bit):
+            await self._sep_wr(KM_MBOX_STATUS, wv)
+            reads.append(await self._sep_rd(KM_MBOX_STATUS))
+        bits = [int(bool(v & bit)) for v in reads]
+        pre = int(bool(self.sticky_pre & bit))
+        self._ctrl("KMBOX-SEP-STICKY-PRE", pre == 0, condition=cond, before_access=pre)
+        self.chk.ok(
+            "KMBOX-SEP-STICKY",
+            bits == [1, 1, 0],
+            condition=cond,
+            resp=resp,
+            after_access=bits[0],
+            after_write_0=bits[1],
+            after_write_1=bits[2],
+            sep_status=_h(reads[0]),
+        )
 
     # Step 9.
     def _cell_fill(self, cell: int) -> tuple[int, int]:
@@ -858,6 +977,9 @@ class sep_km_mailbox_km_side_rand_test(sep_base_test):
             if init == "km":
                 await self._sep_wr(KM_MBOX_IRQ_STATUS, m.S_FLUSHED_BY_KM)
                 peer_pre = await self._sep_rd(KM_MBOX_IRQ_STATUS)
+                irq_leg = not self.flushed_irq_done
+                if irq_leg:
+                    line = [await self._agg_after(1 << KM_IRQ_EN_FLUSHED_BY_KM)]
                 if in_fill:
                     for w in p.in_flush[cell]:
                         await self._sep_wr(KM_MBOX_WRITE_DATA, w)
@@ -874,6 +996,22 @@ class sep_km_mailbox_km_side_rand_test(sep_base_test):
                         await self._sep_wr(KM_MBOX_IRQ_STATUS, wv)
                     peer.append(
                         int(bool(await self._sep_rd(KM_MBOX_IRQ_STATUS) & m.S_FLUSHED_BY_KM))
+                    )
+                    if irq_leg:
+                        line.append(self._irq_agg())
+                if irq_leg:
+                    await self._agg_after(0)
+                    self.flushed_irq_done = True
+                    self._ctrl("KMBOX-SEP-IRQ-PEER", peer == [1, 1, 0], cell=cell, peer=peer)
+                    self.chk.ok(
+                        "KMBOX-SEP-IRQ",
+                        line == [0, 1, 1, 0],
+                        source="flushed_by_km",
+                        cell=cell,
+                        line_before_flush=line[0],
+                        line_flushed=line[1],
+                        line_after_write_0=line[2],
+                        line_after_w1c=line[3],
                     )
                 peer_pre_bit = int(bool(peer_pre & m.S_FLUSHED_BY_KM))
                 polls = None
@@ -961,7 +1099,7 @@ class sep_km_mailbox_km_side_rand_test(sep_base_test):
                     sep_out_depth=sep_post_d[0],
                     control_km_in_depth=km_post[1],
                     control_sep_in_depth=sep_post_d[1],
-                    control_sep_flush_bit=int(bool(sep_ctrl_last & m.S_CTRL_FLUSH)),
+                    sep_flush_cleared=int(poll_ok),
                     flushed_seen=r[11],
                 )
                 self.chk.info("KMBOX-FLUSH-TIME", init=init, cell=cell, sep_ctrl_polls=polls)

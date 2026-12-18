@@ -77,8 +77,11 @@ if {![info exists gpio_sys_clk]} { set gpio_sys_clk SMCCLK }
 # SPI is timed against SMC's own spi_clk_i and read back on its spi_rxd_o /
 # spi_rxds_o / spi_mem_rebar_ipad_o ports. Neither survives above SMC, so the
 # SPI sections apply only where SPICLK is defined; elsewhere those pads take
-# the sourcing file's own model.
-set gpio_spi_timed [expr {[sizeof_collection [get_clocks -quiet SPICLK]] > 0}]
+# the sourcing file's own model. A parent that defines its own SPICLK without
+# those ports sets gpio_spi_timed to 0 before sourcing this file.
+if {![info exists gpio_spi_timed]} {
+    set gpio_spi_timed [expr {[sizeof_collection [get_clocks -quiet SPICLK]] > 0}]
+}
 
 # Block-top only: these delays anchor the block's own ports. Replayed under a parent
 # they are internal nets whose launch and capture domains come from the real fabric.
@@ -86,7 +89,6 @@ if {[cdc_is_block_top]} {
 
 # Budget reserved outside the block, per interface.
 set uart_ext_max       [expr $clock_periods(PERIPHERALCLK_PERIOD) * 0.4]
-set avs_refclk_ext_max [expr $clock_periods(REFCLK_PERIOD)        * 0.4]
 set avs_periph_ext_max [expr $clock_periods(PERIPHERALCLK_PERIOD) * 0.4]
 
 # Delay window each pad hop must land in. Ports it bounds keep a zero I/O
@@ -349,20 +351,16 @@ foreach bit $i2c_bits {
 ########################################################
 # AVS -- GPIO 49-51
 ########################################################
-# MDATA = avs_mdata_i, launched source-synchronous to the AVS clock on GPIO 49.
-# The two source modes are logically exclusive, so both are stamped and the
-# tool picks the active one. MDATA is the only data bit of the interface, so it
-# has nothing to skew against and carries no data check. core2pad_o[49] is the
-# emitted AVS clock and takes no output delay.
-set_output_delay -max $avs_refclk_ext_max -clock [get_clock AVS_CLK_FROM_REFCLK_GPIO]        [get_ports {core2pad_o[50]}] -add_delay
-set_output_delay -min 0                   -clock [get_clock AVS_CLK_FROM_REFCLK_GPIO]        [get_ports {core2pad_o[50]}] -add_delay
+# MDATA (core2pad_o[50]) is launched by a PERIPHERALCLK flop and timed against the AVS
+# clock on GPIO 49. The flop only loads on a rise strobe, but no multicycle path is set,
+# so the check spans one PERIPHERALCLK period and the budget is a share of that period.
+# core2pad_o[49] carries the AVS clock and takes no output delay.
 set_output_delay -max $avs_periph_ext_max -clock [get_clock AVS_CLK_FROM_PERIPHERALCLK_GPIO] [get_ports {core2pad_o[50]}] -add_delay
 set_output_delay -min 0                   -clock [get_clock AVS_CLK_FROM_PERIPHERALCLK_GPIO] [get_ports {core2pad_o[50]}] -add_delay
 
-# CLOCK and MDATA observe inputs (49-50) and SDATA (51) flop in the AVS divider
-# clock domain; the legal mux modes give each two possible roots.
-set_input_delay [expr $clock_periods(REFCLK_PERIOD)*$io_budget(default)]        -clock [get_clock AVS_CLK_DIV_CLK_O_FROM_REFCLK]        [smc_gpio_ports pad2core_i $avs_obs_in_bits] -add_delay
-set_input_delay [expr $clock_periods(PERIPHERALCLK_PERIOD)*$io_budget(default)] -clock [get_clock AVS_CLK_DIV_CLK_O_FROM_PERIPHERALCLK] [smc_gpio_ports pad2core_i $avs_obs_in_bits] -add_delay
+# The CLOCK and MDATA observe inputs (49-50) and SDATA (51) are captured by PERIPHERALCLK
+# flops, timed against the AVS clock on GPIO 49.
+set_input_delay [expr $clock_periods(PERIPHERALCLK_PERIOD)*$io_budget(default)] -clock [get_clock AVS_CLK_FROM_PERIPHERALCLK_GPIO] [smc_gpio_ports pad2core_i $avs_obs_in_bits] -add_delay
 
 ########################################################
 # Fixed-domain pads with no protocol section

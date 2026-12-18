@@ -10,6 +10,7 @@ import os
 import cocotb
 from cocotb.clock import Clock
 from cocotb.triggers import ClockCycles, FallingEdge, RisingEdge
+from models.entropy_noise_model import EntropyNoiseModel
 from ocah_axi_vip import OcahAxiLiteMasterAgent
 
 CLK_PERIOD_NS = 10
@@ -38,6 +39,9 @@ class EntropySourceTb:
         dut.dut_entropy_inject_data.value = 0
         dut.dut_entropy_inject_uncompressed.value = 0
         dut.dut_generator_fault_inject.value = 0
+        dut.dut_fifo_access_en.value = 1
+        dut.dut_rosc_noise_inject_enable.value = 1
+        dut.dut_rosc_noise_inject.value = 0
 
         dut.fifo_push.value = 0
         dut.fifo_pop.value = 0
@@ -49,6 +53,7 @@ class EntropySourceTb:
         dut.health_entropy.value = 0
         dut.health_valid.value = 0
         dut.health_enable.value = 0
+        dut.health_clear.value = 0
         dut.health_repetition_limit.value = 0xFF
         dut.health_apt_hi_limit.value = 0xFFFF
         dut.health_apt_lo_limit.value = 0
@@ -80,9 +85,17 @@ class EntropySourceTb:
         dut.debug_select_div.value = 0
         dut.tune_health_error.value = 0
 
+    async def _drive_rosc_noise(self) -> None:
+        noise = EntropyNoiseModel()
+        noise.configure("unbiased", seed_base=random_seed())
+        while True:
+            await FallingEdge(self.dut.clk)
+            self.dut.dut_rosc_noise_inject.value = noise.step_all()
+
     async def start(self, *, disable_dut: bool = True) -> None:
         self._initialize_inputs()
         cocotb.start_soon(Clock(self.dut.clk, CLK_PERIOD_NS, unit="ns").start())
+        cocotb.start_soon(self._drive_rosc_noise())
         cocotb.start_soon(
             Clock(
                 self.dut.rosc_sample_clk,

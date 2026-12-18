@@ -48,7 +48,12 @@ follows the console live (``env/sep_fw_console``: graded window on ``M G`` /
                of the leg release only after both instances passed this check.
 * CHK-SRC0     (firmware) source 0 never sets and never takes a handler, in the
                all-ones and the level active-low legs; control: the source 1
-               handler runs once.
+               handler runs once. Each leg holds for ``HOLD_ITERS`` iterations;
+               the firmware measures that window in mcycle (``hold_cycles``),
+               and the same-cell pend latency (``cell_cycles`` on
+               ``CTRL-SRC0-CELL``) and the source 1 delivery latency to the
+               handler entry (``w_cycles``) must be below it, so a latency at or
+               above the hold window fails the leg.
 * CHK-PIC-STORE (host) the writes that CHK-HOLE, CHK-ENTRY0, CHK-GWCLR0 and
                CHK-SRC0 grade by an unchanged or 0 read reach the PIC: two
                writes on ``pic_wr_probe_o`` at each drawn hole offset in the
@@ -62,7 +67,7 @@ follows the console live (``env/sep_fw_console``: graded window on ``M G`` /
                ``meigwclr`` after the all-ones write, ``meigwclr`` in each
                CHK-GWCLR0 read, and the reset reads of the ``meipl``, ``meie``,
                ``meigwctrl`` and ``meigwclr`` groups and of ``mpiccfg`` (VeeR
-               EL2 PRM at tt-Cores-VeeR-EL2@07a51d817,
+               EL2 PRM at tt-Cores-VeeR-EL2@bff442536,
                ``docs/source/interrupts.md`` "PIC Control/Status Registers"
                ``:415``: reserved bits are hardwired to 0; the Reserved rows
                of each register section, ``mpiccfg`` ``:443-447``,
@@ -662,7 +667,7 @@ class sep_pic_reg_rand_test(sep_base_test):
                     )
             x_part = "x_free=1"
         self.logger.info(
-            "CHK-PIC-RSVD PASS: contract=PRM tt-Cores-VeeR-EL2@07a51d817 interrupts.md "
+            "CHK-PIC-RSVD PASS: contract=PRM tt-Cores-VeeR-EL2@bff442536 interrupts.md "
             "'PIC Control/Status Registers' :415 seed=%d regs=%d rsvd=0 %s",
             self.tcfg.seed,
             len(regs),

@@ -11,7 +11,7 @@ from smc_base_test import smc_base_test
 
 @pyuvm.test()
 class smc_clint_register_test(smc_base_test):
-    """Drive the CLINT registers over SEP_IN beside the exported CLINT probes."""
+    """Drive the CLINT registers over the system bus beside the exported CLINT probes."""
 
     required_evidence = (
         "CHK-CLINT-MSIP",

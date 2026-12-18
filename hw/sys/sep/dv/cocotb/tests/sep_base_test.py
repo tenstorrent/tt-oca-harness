@@ -15,7 +15,6 @@ import inspect
 import json
 import logging
 import os
-import re
 import shutil
 import sys
 from pathlib import Path
@@ -61,6 +60,8 @@ for _path in (_COCOTB_ROOT, _OSS_HW_ROOT / "common" / "dv" / "vip"):
     if _path_str not in sys.path:
         sys.path.insert(0, _path_str)
 
+from dv_sim_prestage import BOOT_ROM_RECORD_FILE
+from env.sep_chk_log import CHK_PASS_RE
 from env.sep_cpu_trace_monitor import SepCpuTraceMonitor
 from env.sep_efuse_image import SepEfuseImage
 from env.sep_env import SepEnv
@@ -96,7 +97,8 @@ _SRAM_INIT_MARGIN = 8
 class _EvidenceFilter(logging.Filter):
     """Collect the named evidence a test emits, by watching its own log.
 
-    Tests already report each graded contract as ``CHK-<ID> PASS``. Reading the
+    Tests already report each graded contract as a record that begins with
+    ``CHK-<ID> PASS``; a PASS quoted later in a record is not counted. Reading the
     records as they pass keeps that the single source of the ID -- a separate
     call to register the check could drift from the line the log actually
     carries, and then the summary would describe a check nobody ran.
@@ -104,7 +106,7 @@ class _EvidenceFilter(logging.Filter):
     Never filters: every record is returned unchanged.
     """
 
-    _CHK = re.compile(r"\b(CHK-[A-Z0-9_-]+)\b\s*(?:\([^)]*\)\s*)?(PASS|OK)\b")
+    _CHK = CHK_PASS_RE
 
     # IDs excluded from `own`, which is what a floor grades; `observed` counts
     # them. These are the records the base class emits for every firmware boot
@@ -116,7 +118,7 @@ class _EvidenceFilter(logging.Filter):
     BASE_IDS: frozenset[str] = frozenset(
         {
             "CHK-FW-IDENTITY",
-            "CHK-FW-CONSOLE",
+            "CHK-FW-MBX-PASS",
             "CHK-VERDICT",
             "CHK-ALERTS-ZERO",
             "CHK-KM-SRAM",
@@ -146,15 +148,15 @@ class _EvidenceFilter(logging.Filter):
             message = record.getMessage()
         except Exception:  # a broken format string is the caller's failure, not ours
             return True
-        for check_id, _status in self._CHK.findall(message):
-            self.seen.add(check_id)
+        match = self._CHK.match(message)
+        if match:
+            self.seen.add(match[1])
         return True
 
 
 # Every file-path plusarg the SEP bench and its models consume, the
 # path_plusarg_guard list of tb/tb_top.sv.
 FILE_PLUSARGS: tuple[str, ...] = (
-    "sep_boot_rom_hex",
     "sep_sram_hex",
     "km_rom_hex",
     "sep_efuse_hex",
@@ -237,6 +239,14 @@ class sep_base_test(uvm_test):
     # an assert already sat in front of it.
     required_evidence: tuple[str, ...] = ()
     min_evidence = 0
+
+    # Set by a test whose testlist entry states that its ``+sep_efuse_preload``
+    # file is the image the test builds and writes. The first write_efuse_image
+    # in the run then fails unless the image equals the staged file word for
+    # word. An image that select_efuse_image loaded from the plusarg
+    # and that is still unchanged is graded the same way without this flag;
+    # other preload users write an image they build themselves.
+    efuse_preload_is_image = False
 
     @staticmethod
     def random_seed() -> int:
@@ -352,6 +362,7 @@ class sep_base_test(uvm_test):
         # compare, a new image cannot reach the OTP (write_efuse_image raises).
         self._efuse_otp_loaded = False
         self._efuse_sense_checked = False
+        self._efuse_preload_compared = False
         self.logger.info(
             "SEP timing: sys_clk_period=%s ns ref_clk_period=%s ns",
             self.cfg.sys_clk_period_ns,
@@ -481,6 +492,10 @@ class sep_base_test(uvm_test):
         # plusarg inside the generic efuse model.
         self._set_if_exists(dut, "i_cpu_run_req_i", 0)
         self._set_if_exists(dut, "tcm_load_i", 0)
+        self._set_if_exists(dut, "tb_mpc_debug_halt_req", 0)
+        self._set_if_exists(dut, "tb_mpc_debug_run_req", 0)
+        self._set_if_exists(dut, "tb_cpu_halt_req", 0)
+        self._set_if_exists(dut, "tb_dmi_uncore_rdata", 0)
         # WDT reset input deasserted by default (sep_cpu_reset_n then follows
         # sep_reset_n); the wdt-reset-path test pulses it low itself.
         self._set_if_exists(dut, "wdt_rst_ni_i", 1)
@@ -556,6 +571,7 @@ class sep_base_test(uvm_test):
             "km_strm_wd_mode_i",
             "km_strm_pat_arm_i",
             "km_strm_pat_data_i",
+            "km_drbg_wd_waive_i",
             "km_sram_peek_addr_i",
             "km_irqset_arm_i",
             "km_irqset_mask_i",
@@ -579,7 +595,11 @@ class sep_base_test(uvm_test):
         self._set_if_exists(dut, "smn_outbound_ready_stall_i", 0)
         self._set_if_exists(dut, "smn_outbound_rd_addr_data_i", 0)
         # Mailbox lane inject off (docs/SEP_TB_ARCH.adoc).
-        for pin in ("mbox_lane_inject_arm_i", "mbox_lane_inject_mbx_i", "mbox_lane_inject_data_i"):
+        for pin in (
+            "mbox_lane_inject_arm_i",
+            "mbox_lane_inject_mbx_i",
+            "mbox_lane_inject_data_i",
+        ):
             self._set_if_exists(dut, pin, 0)
         # DFT pins in functional mode, DMI enables off, the core TAP pins on the
         # tb_top registers, and the TCM and ROM bit-flip injects and the runtime
@@ -770,7 +790,11 @@ class sep_base_test(uvm_test):
         term that another coroutine releases within ``hold_bound`` cycles passes.
         """
         dut = cocotb.top
-        done, memif_rst_n, clk = dut.pr_sram_init_done_o, dut.pr_sram_memif_rst_n_o, dut.clk_i
+        done, memif_rst_n, clk = (
+            dut.pr_sram_init_done_o,
+            dut.pr_sram_memif_rst_n_o,
+            dut.clk_i,
+        )
         while str(done.value) != "1":
             in_reset = str(memif_rst_n.value) != "1"
             bound = hold_bound if in_reset else _SRAM_INIT_CLOCKS + _SRAM_INIT_MARGIN
@@ -1190,7 +1214,8 @@ class sep_base_test(uvm_test):
                 )
             if cycle >= no_boot_cycles and mon.trace_count == 0:
                 self.logger.error(
-                    "core retired no instructions in %d cycles; aborting", no_boot_cycles
+                    "core retired no instructions in %d cycles; aborting",
+                    no_boot_cycles,
                 )
                 break
         if sb.console:
@@ -1199,13 +1224,15 @@ class sep_base_test(uvm_test):
             if gate_on_scratch:
                 self.logger.info("CHK-VERDICT PASS: firmware completed through cold_scratch[0]")
             else:
-                self.logger.info("CHK-FW-CONSOLE PASS: firmware mailbox completion with PASS magic")
+                self.logger.info(
+                    "CHK-FW-MBX-PASS PASS: firmware mailbox completion with PASS magic"
+                )
         if not (sb.fw_done and sb.fw_pass):
             # Hang, no-boot, run-cycle exhaustion, or firmware FAIL: put the
             # symbolized backtrace in the log, then fail here, so no later step
             # of the leaf runs against firmware that did not pass. A leaf that
             # expects a refusal clears sb.expect_fw_pass and grades it itself.
-            mon.dump_diagnostics(logging.ERROR)
+            mon.dump_diagnostics(logging.ERROR if sb.expect_fw_pass else logging.INFO)
             if sb.expect_fw_pass:
                 raise AssertionError(
                     f"boot poll ended without firmware PASS: done={int(sb.fw_done)} "
@@ -1232,6 +1259,7 @@ class sep_base_test(uvm_test):
             preload = cocotb.plusargs.get("sep_efuse_preload")
             path = str(default_preload if preload in (None, "", True) else preload)
             image = SepEfuseImage().load(path)
+            image.preload_words = list(image.words)
             self.logger.info("[efuse] selected preload image: %s", path)
             return image
 
@@ -1248,6 +1276,46 @@ class sep_base_test(uvm_test):
             image.lc_raw(),
         )
         return image
+
+    def _compare_staged_preload(self, path: str, image) -> None:
+        """Compare the first image written in a preload run with the file staged at ``path``.
+
+        Graded (``CTRL-EFUSE-PRELOAD-IMAGE``) when ``efuse_preload_is_image``
+        is set or when ``image`` is the unchanged image select_efuse_image
+        loaded from the plusarg: a missing staged file or any differing word
+        fails. Any other image logs ``INFO-EFUSE-PRELOAD`` with the count of
+        differing words.
+        """
+        self._efuse_preload_compared = True
+        graded = self.efuse_preload_is_image or (
+            getattr(image, "preload_words", None) == image.words
+        )
+        staged = cocotb.plusargs.get("sep_efuse_preload") or "default"
+        try:
+            words = SepEfuseImage().load_hex(path).words
+        except (OSError, ValueError) as exc:
+            if graded:
+                msg = f"CTRL-MISSING CTRL-EFUSE-PRELOAD-IMAGE: no staged image at {path} ({exc})"
+                self.logger.error(msg)
+                raise AssertionError(msg) from exc
+            self.logger.info("INFO-EFUSE-PRELOAD staged=%s no staged image at %s", staged, path)
+            return
+        diff = [i for i, (a, b) in enumerate(zip(words, image.words)) if a != b]
+        fields = (
+            f"staged={staged} words_differ={len(diff)}/{len(words)} "
+            f"first={','.join(str(i) for i in diff[:8]) or '-'}"
+        )
+        if not graded:
+            self.logger.info("INFO-EFUSE-PRELOAD %s (not graded)", fields)
+            return
+        if diff:
+            msg = (
+                f"CTRL-EFUSE-PRELOAD-IMAGE FAIL: the first image the test wrote "
+                f"differs from the +sep_efuse_preload file the testlist names: {fields}"
+            )
+            self.logger.error(msg)
+            raise AssertionError(msg)
+        self.logger.info("CTRL-EFUSE-PRELOAD-IMAGE PASS: %s", fields)
 
     def write_efuse_image(self, image) -> str:
         """Write an eFuse OTP image to ``<run_cwd>/out/sep_efuse.hex``.
@@ -1267,6 +1335,9 @@ class sep_base_test(uvm_test):
         path = os.path.join(out_dir, "sep_efuse.hex")
         loaded = self._efuse_otp_loaded or str(cocotb.top.rst_ni.value) == "1"
         if loaded:
+            if "sep_efuse_preload" in cocotb.plusargs and not self._efuse_preload_compared:
+                # No write preceded the load, so the file on disk is the staged one.
+                self._compare_staged_preload(path, image)
             tmp = f"{path}.after_load.{os.getpid()}"
             image.write_hex(tmp)
             try:
@@ -1292,6 +1363,8 @@ class sep_base_test(uvm_test):
                 "this image is the post-sense golden only (same_as_loaded_file=%d)",
                 int(same),
             )
+        elif "sep_efuse_preload" in cocotb.plusargs and not self._efuse_preload_compared:
+            self._compare_staged_preload(path, image)
         image.write_hex(path)
         # The CWD copy above (loaded by the responder) lives in the test dir and
         # is overwritten every run. Archive a per-run copy under the run output
@@ -1346,15 +1419,18 @@ class sep_base_test(uvm_test):
             )
         return n
 
-    def watch_sys_csr_lite(self, *, write: bool) -> tuple[object, list[int]]:
+    def watch_sys_csr_lite(
+        self, *, write: bool, rsp: bool = False
+    ) -> tuple[object, list[int | None]]:
         """Record system-CSR AXI-Lite handshakes until the caller kills the task.
 
         Returns ``(task, addrs)``. ``addrs`` is appended in place while the
         task runs, one entry per AW (``write``) or AR handshake at the
         ``sys_csr_axil_*`` observation ports. Lite has no AxLEN; each handshake
-        is one converted single.
+        is one converted single. With ``rsp``, each B (``write``) or R
+        handshake also appends ``None``, after the request of the same clock.
         """
-        return self._watch_handshakes("sys_csr_axil", write=write)
+        return self._watch_handshakes("sys_csr_axil", write=write, rsp=rsp)
 
     def watch_xbar_ext_in(self, *, write: bool) -> tuple[object, list[int]]:
         """Record AW (``write``) or AR handshakes at the local crossbar's ``ext``
@@ -1365,13 +1441,18 @@ class sep_base_test(uvm_test):
         """
         return self._watch_handshakes("xbar_ext_in", write=write)
 
-    def _watch_handshakes(self, port: str, *, write: bool) -> tuple[object, list[int]]:
+    def _watch_handshakes(
+        self, port: str, *, write: bool, rsp: bool = False
+    ) -> tuple[object, list[int | None]]:
         dut = cocotb.top
         ch = "aw" if write else "ar"
         valid = getattr(dut, f"{port}_{ch}valid_o")
         ready = getattr(dut, f"{port}_{ch}ready_o")
         addr = getattr(dut, f"{port}_{ch}addr_o")
-        addrs: list[int] = []
+        rch = "b" if write else "r"
+        rvalid = getattr(dut, f"{port}_{rch}valid_o") if rsp else None
+        rready = getattr(dut, f"{port}_{rch}ready_o") if rsp else None
+        addrs: list[int | None] = []
 
         async def _mon() -> None:
             while True:
@@ -1379,6 +1460,8 @@ class sep_base_test(uvm_test):
                 await ReadOnly()
                 if self.rd_known(valid) and self.rd_known(ready):
                     addrs.append(self.rd_known(addr) & 0xFFFF_FFFF)
+                if rsp and self.rd_known(rvalid) and self.rd_known(rready):
+                    addrs.append(None)
 
         return cocotb.start_soon(_mon()), addrs
 
@@ -1391,6 +1474,44 @@ class sep_base_test(uvm_test):
         DEMOTE_1).
         """
         await seq.start(self.env.ext_axi_agent.sequencer)
+
+    async def run_held_response_set(
+        self,
+        mon,
+        hold,
+        ch: str,
+        issue: Callable[[], list],
+        *,
+        fill_cap: int,
+        queue_clocks: int,
+        drain_cap: int,
+        guard: str,
+    ) -> list:
+        """Issue requests with response channel ``ch`` READY held, then release it.
+
+        ``hold`` is a ``SepAxiReadyHold`` and ``mon`` a running ``SepAxiChanMon`` of
+        the same master. ``issue()`` starts the requests and returns their events.
+        READY stays low until a response waits on it (bounded by ``fill_cap``
+        clocks), then ``queue_clocks`` more so later requests queue behind it. The
+        set must complete within ``drain_cap`` clocks of the release, or the test
+        fails with ``guard``. Returns the events.
+        """
+        hold.hold(ch)
+        try:
+            evs = issue()
+            await mon.wait_valid_waiting(ch, fill_cap)
+            await ClockCycles(cocotb.top.clk_i, queue_clocks)
+        finally:
+            hold.release(ch)
+        for _ in range(drain_cap):
+            if all(ev.is_set() for ev in evs):
+                return evs
+            await RisingEdge(cocotb.top.clk_i)
+        done = sum(1 for ev in evs if ev.is_set())
+        raise AssertionError(
+            f"{guard} FAIL: {ch}-hold set: {done}/{len(evs)} completed within "
+            f"{drain_cap} clocks of the release"
+        )
 
     # --- SEP-OTP JTAG AXI-Lite master (j_axi) ---------------------------------
     # The DUT's real axil_sep_otp_jtag port, brought out flat as j_axi_* in
@@ -1420,8 +1541,8 @@ class sep_base_test(uvm_test):
         resp_code is the AXI response (OKAY=0, SLVERR=2, DECERR=3; -1 if
         unreadable). A non-completing access (wedge) fails the test rather than
         hanging silently. Uses the common VIP ``*_result`` API with
-        ``check_response=False`` so a denied access returns DECERR instead of
-        raising.
+        ``check_response=False`` so a denied access returns its response code instead
+        of raising.
         """
         m = self.jtag_axil_master()
         kwargs = {"check_response": False, "timeout_ns": timeout_ns}
@@ -1695,11 +1816,14 @@ class sep_base_test(uvm_test):
         scoreboard (also ``self.drbg_sb``), which drives deterministic ESRC noise.
 
         The caller does the consumer-specific steps afterwards: FIFO drain, ``wait_genbits``,
-        and consumer release. ``cfg`` defaults to ``SepEntropyCfg()``.
+        and consumer release. ``cfg`` defaults to ``SepEntropyCfg()`` with CHK2 on
+        ``esrc_chk2_source()``.
 
         ``strict=True`` makes the scoreboard ``report()`` raise on any golden
-        mismatch or under-evidence stream. ``score_km`` defaults to True for
-        bit-exact CHK5_km golden-match. Set ``score_km="observe"`` for a consumer
+        mismatch or under-evidence stream. ``score_km`` defaults to True:
+        CHK5_km grades every Key Manager word as a member of the CHK4-verified
+        genbits words and logs the beat order as OBS-KM-BEAT-ORDER (open
+        specification question). Set ``score_km="observe"`` for a consumer
         whose pull order is not golden-predictable (e.g. real ``rom_main``): CHK1..CHK4
         stay strict, and CHK5 requires real KM tvalid&&tready beats without a
         bit-exact value compare.
@@ -1724,7 +1848,7 @@ class sep_base_test(uvm_test):
         )
 
         if cfg is None:
-            cfg = SepEntropyCfg()
+            cfg = SepEntropyCfg(chk2_source=self.esrc_chk2_source())
         self.entropy_cfg = cfg
         self.drbg_sb = SepDrbgScoreboard(
             cocotb.top,
@@ -1747,6 +1871,34 @@ class sep_base_test(uvm_test):
         self.drbg_sb.enable_chk5()
         await self.start_seq(SepEsrcEnableEdnSeq("esrc_enable_edn"))
         return self.drbg_sb
+
+    def esrc_chk2_source(self) -> str:
+        """CHK2 source for this run: ``"fifo"`` (the ``FIFO_RDATA`` drain) where the
+        undemoted lifecycle golden enables ENTROPY_DBG, and so the ESRC FIFO reads
+        (``hw/sys/sep/doc/trng.adoc``, sep-entropy-fifo-access), else ``"backdoor"``.
+
+        A run that stages no eFuse image uses ``+skip_fuse_sense``: its LC_STATE
+        decodes INVALID, so ``FEAT_CTRL`` is 0 and the bit is disabled.
+        """
+        from env.sep_lcc_golden import ENTROPY_DBG_BIT, feat_ctrl_expected
+
+        image = self._efuse_compare_image
+        if image is None:
+            return "backdoor"
+        feat = feat_ctrl_expected(
+            image.lc_raw(), image.field_int("SIP_DIS"), image.field_int("SYS_DIS")
+        )
+        return "fifo" if (feat >> ENTROPY_DBG_BIT) & 1 else "backdoor"
+
+    def write_esrc_fifo_access_image(self) -> None:
+        """Write a TEST_DEV eFuse image with both disable vectors 0, whose lifecycle
+        golden enables ENTROPY_DBG, for a leaf that captures or reads the ESRC FIFOs.
+        """
+        from env.sep_lcc_golden import LC_TEST_DEV
+
+        self.write_efuse_image(
+            self.select_efuse_image(lc_raw=LC_TEST_DEV, fixed={"SIP_DIS": 0, "SYS_DIS": 0})
+        )
 
     # --- CHK2 frontdoor: concurrent ESRC FIFO_RDATA drain ---------------------
     # Shared by entropy tests so the FIFO never overflows during a long genbits
@@ -1968,6 +2120,13 @@ class sep_base_test(uvm_test):
             val = cocotb.plusargs[key]
             plus_parts.append(f"+{key}" if val is True or val == "" else f"+{key}={val}")
         self.logger.info("RUN-IDENTITY-PLUSARGS: %s", " ".join(plus_parts) or "(none)")
+        # The pre-sim hook records the source and the staged init file of the boot ROM.
+        record = Path(os.getcwd()) / BOOT_ROM_RECORD_FILE
+        if record.is_file():
+            for line in record.read_text().splitlines():
+                self.logger.info("RUN-IDENTITY-BOOT-ROM: %s", line)
+        else:
+            self.logger.info("RUN-IDENTITY-BOOT-ROM: %s missing", record)
         # KM ROM is loaded by tb_backdoor_mem from +km_rom_hex. A path-only
         # plusarg cannot join those bytes, so the staged file is hashed. The
         # c_compile log line KM-ROM-IDENTITY (sep_sim_cfg.toml
@@ -1981,7 +2140,10 @@ class sep_base_test(uvm_test):
             if os.path.isfile(km_path):
                 digest, nbytes = self._sha256_file(km_path)
                 self.logger.info(
-                    "RUN-IDENTITY-FW: km_rom=%s sha256=%s bytes=%d", km_path, digest, nbytes
+                    "RUN-IDENTITY-FW: km_rom=%s sha256=%s bytes=%d",
+                    km_path,
+                    digest,
+                    nbytes,
                 )
             else:
                 self.logger.info("RUN-IDENTITY-FW: km_rom=%s missing -- bytes not hashed", km_path)

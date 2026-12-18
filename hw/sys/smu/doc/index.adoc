@@ -39,8 +39,32 @@ ifdef::backend-pdf[]
 * *Debug and Test Ports (DTP)* — {smu-dtp-desc} See <<debug-test-ports>>.
 endif::backend-pdf[]
 
+[[smu-primary-reset-release]]
 These three subsystems share a single primary clock domain (`clk_smu_i`) and
-are released from reset by the SMC's reset unit in a controlled sequence.
+one primary reset, `rst_primary_smc_clk_no`, which the SMC's reset unit
+generates. The SMC primary domain, the DTP, the SEP's early infrastructure and
+the SMU AXI crossbar leave that reset together, on the same `clk_smu_i` edge.
+The SEP's early infrastructure includes its local AXI crossbar, its OTP
+controller and its watchdog register path, and senses the SEP fuses. The rest
+of the SEP, its processor included, stays in reset until that sensing completes
+and the boot-sequence-done signal, as the SMC qualifies it, is set. The SMC
+cores stay in reset until their own release conditions hold, so the two
+processors start at independent times. <<smu-clocks-and-resets>> shows the
+reset distribution,
+ifdef::backend-html5[]
+xref:sep:clk_rst.adoc#sep-clocks-and-resets[SEP Clocks and Resets]
+endif::backend-html5[]
+ifdef::backend-pdf[]
+<<sep-clocks-and-resets,SEP Clocks and Resets>>
+endif::backend-pdf[]
+gives the SEP's reset boundaries, and the
+ifdef::backend-html5[]
+xref:ocah-programmer-guide::index.adoc#smu-boot-hardware[SMU Boot Specification]
+endif::backend-html5[]
+ifdef::backend-pdf[]
+https://docs.tenstorrent.com/tt-oca-harness/ocah-programmer-guide/latest/index.html#smu-boot-hardware[SMU Boot Specification]
+endif::backend-pdf[]
+gives each processor's release conditions.
 Platform-wide clock, power and reset behaviour is described in the
 ifdef::backend-html5[]
 xref:ROOT:clock_domains.adoc[Clock Domains] chapter.
@@ -143,14 +167,134 @@ goes, as <<smu-axi-crossbar-routing-table>> shows.
 * An `ext_in` request that matches neither aperture returns `DECERR`, because
   `ext_in` is not connected to `ext_out`.
 
+[[smu-axi-crossbar-decerr]]
 The crossbar generates each `DECERR` response itself; the request reaches no
-subordinate.
+subordinate. A read answered this way returns `ARLEN` + 1 beats. Each beat has
+`RRESP` set to `DECERR` and `RDATA` set to `0xBADC_AB1E_BADC_AB1E`, so a 32-bit
+read of either half of the data bus returns `0xBADCAB1E`, and `RLAST` is set on
+the last beat. A write answered this way accepts all its write data and then
+returns one write response with `BRESP` set to `DECERR`. A `DECERR` response
+depends on no subordinate, so it completes once the initiator accepts it. Each
+source of `DECERR` responses accepts at least one read and one write before it
+waits for the initiator to accept a response.
+
+The SMC input fabric decodes a request after its alias remap. A request whose
+address is then in the SMC window, at the local or the global base, is served
+inside the SMC and does not leave on `smc_out`. The SMC output remaps translate
+a request after that decision. An M-mode or Xvisor remap region whose offset
+lies in the SMC aperture gives the request an address in the SMC aperture. If
+the SMC outbound filter passes the request, it leaves on `smc_out` and the
+crossbar answers it with `DECERR`. See
+ifdef::backend-html5[]
+xref:smc:fabric.adoc#smc-fabric-privilege-controlled-remapping[SMC Output Remapping].
+endif::backend-html5[]
+ifdef::backend-pdf[]
+<<smc-fabric-privilege-controlled-remapping,SMC Output Remapping>>.
+endif::backend-pdf[]
+
+After its alias remap, the SEP sends a request for the SMC aperture to the SMC
+over its dedicated SEP-to-SMC port, not `sep_out`. The SEP compares an address
+with the SMC aperture in 56 bits, so when the aperture ends at the top of the
+56-bit address space, as it does at a global base of `0xFF_FFFF_FF00_0000`, the
+SEP matches no request to it and the request leaves on `sep_out` instead. The
+crossbar then routes it to `smc_in`. An AP or STEE output remap
+region whose offset lies in the SMC aperture gives the request an address in the
+SMC aperture. If the SEP outbound filter passes the request, it leaves on
+`sep_out` and the crossbar routes it to `smc_in`. See
+ifdef::backend-html5[]
+xref:sep:fabric.adoc#sep-output-fabric-diagram[SEP output fabric].
+endif::backend-html5[]
+ifdef::backend-pdf[]
+<<sep-output-fabric-diagram,SEP output fabric>>.
+endif::backend-pdf[]
 
 The crossbar routes a burst by its start address and does not check its
 encoding. An illegal AXI4 burst on `ext_in` -- a WRAP burst with `AxLEN` 0, the
 reserved `AxBURST` encoding, or an INCR burst that crosses a 4 KiB boundary --
 is forwarded unchanged, and its effect is set by the target. The driver of
 `smu_axi_in` must issue only legal bursts.
+
+[[smu-axi-crossbar-ordering]]
+=== Ordering and Outstanding Requests
+
+The crossbar keeps the AXI ordering of each initiator: responses to requests
+with the same ID return in the order of the requests. On each of the read and
+write channels, it sends the requests of one initiator with one ID to one
+subordinate at a time, and a `DECERR` response counts as a subordinate. A
+request whose ID has requests on its channel outstanding at another subordinate
+waits until they complete. A write request also waits while an earlier write of
+the same initiator to another subordinate has write data still to pass.
+
+The crossbar takes the read requests of each initiator in order, and its write
+requests in order. A request that waits under these rules, or at the limit for
+one ID or for open writes of its initiator, holds back every later request on
+the same channel from the same initiator, whatever its subordinate. A request
+that its subordinate does not accept, or that waits at a limit of its
+subordinate, does so once the register stages toward that subordinate are full.
+A stalled `ext_out` therefore, once those stages are full, also holds back the
+later `sep_out` requests to `smc_in` and the later `smc_out` requests to
+`sep_in`. It holds back no request of another initiator to another subordinate.
+
+Each subordinate grants waiting initiators in turn: a waiting request is granted
+before a second request of any other initiator. The exception is the first grant
+on each of the read and write channels of `sep_in` after a primary reset: if it
+goes to `smc_out`, the next request of `smc_out` can also be granted before a
+request of `ext_in` that has waited since then. Each subordinate takes write
+data in the order it granted the writes, so a granted write whose data is late
+holds back the write data of later writes from the other initiators to that
+subordinate.
+
+Responses with different IDs can return in any order, and read data beats with
+different IDs can interleave. Each subordinate returns its responses to all
+initiators in one stream, so an initiator that does not accept a response holds
+back the later responses of that subordinate to the other initiators.
+
+The SMU accepts the following outstanding requests before it stalls a request
+for capacity. A subordinate can stall earlier.
+
+* At least 8 reads and 8 writes with one ID from each initiator.
+* At least 16 read IDs and 16 write IDs at each of `sep_in` and `smc_in`,
+  shared by the initiators that reach it.
+* At least 8 writes from each initiator, and 8 writes to each subordinate,
+  whose write data has not all passed.
+
+Beyond these numbers the SMU can stall every ID on an initiator's read or write
+channel. The register stages inside the crossbar and the ID-width converters,
+and the latency they add, are implementation-defined. When `CFG.SEP` is 0, the
+ID-width converter in front of the SMC keeps the order of each ID and accepts
+the outstanding requests above.
+
+[[smu-axi-crossbar-sep-reset]]
+=== Requests While the SEP Is in Reset
+
+The SEP is in reset while its boot-qualified reset (`sep_reset_n`) is asserted:
+after each primary reset until boot qualification releases it, and while the
+JTAG SEP reset override holds it. The SEP's resets do not reset the crossbar,
+the ID-width converter in front of `sep_in` or the register slice on
+`smu_axi_in` (<<smu-clocks-and-resets>>). While the SEP is in reset:
+
+* `SEP_GLOBAL_BASE_ADDR` holds its reset value 0, so the SEP aperture is
+  `[0x0000_0000, 0x0100_0000)`. A request to the aperture programmed before the
+  reset takes the miss column of <<smu-axi-crossbar-routing-table>>.
+* The SEP's inbound port holds AWREADY, WREADY and ARREADY high, accepts every
+  request and write beat that reaches `sep_in`, and discards it without a
+  response. A read that had returned part of its data receives only the beats
+  already inside the SMU, and never its last beat.
+* A discarded request never completes, and the crossbar and the ID-width
+  converter keep it outstanding. A later request of the same initiator with the
+  same ID on the same channel to another subordinate waits under the rules of
+  <<smu-axi-crossbar-ordering>>. One to `sep_in` does not wait: once the SEP
+  reset has released, the initiator receives the response to it as the response
+  to the oldest discarded request with that ID, and the later request stays
+  outstanding. Releasing the SEP reset does not answer or clear a discarded
+  request; only a primary reset does.
+* On each of the read and write channels, at most 8 discarded requests share
+  one ID of one initiator, at most 16 distinct IDs are discarded in all, and at
+  most 8 further requests of each initiator wait inside the SMU behind them.
+  A request toward `sep_in` that waits at one of these limits waits until a
+  primary reset. At the limit for one ID, every later request on its channel
+  from its initiator waits with it; at the limit of 16 IDs, they wait once the
+  register stages toward `sep_in` are full.
 
 [[smu-clocks-and-resets]]
 == Clocks and Resets
@@ -169,6 +313,38 @@ Active-low resets use the `_ni`, `_no` or `trst_n` suffixes; the SMC CPU JTAG
 reset is active-high, so `dtp_smc_stap_tap_ctrl.trst_n` passes through an
 inverter. <<smu-reset-distribution>> shows reset distribution within the SMU,
 not the reset logic inside each subsystem.
+
+`smu_axi_in` enters the SMU through a register slice in both `CFG.SEP`
+configurations. The slice registers each of the five channels, the payload and
+VALID as well as READY, so each channel takes one `clk_smu_i` cycle through it
+and no `smu_axi_in` output depends combinationally on a `smu_axi_in` input.
+
+The register slice, the crossbar and the AXI ID-width converters run on
+`clk_smu_i` and are reset only by `rst_primary_smc_clk_no`; see
+<<smu-axi-crossbar-sep-reset>> for the SEP's resets. The crossbar and the
+ID-width converters in front of `sep_in` and `smc_in` exist only when `CFG.SEP`
+is 1; when it is 0, ID-width converters connect the SMC to `smu_axi_in` and
+`smu_axi_out`. A cold reset, an incoming cool reset, or the cool reset of the
+isolation sequence that a function-level reset starts asserts the primary
+reset; see
+ifdef::backend-html5[]
+xref:smc:clk_rst.adoc#smc-reset-sources-and-characteristics-table[SMC reset sources and effects]
+and
+xref:smc:clk_rst.adoc#smc-function-level-reset[Isolation Sequence and Cool Reset].
+endif::backend-html5[]
+ifdef::backend-pdf[]
+<<smc-reset-sources-and-characteristics-table>> and <<smc-function-level-reset>>.
+endif::backend-pdf[]
+A primary reset discards every transaction inside the register slice, the
+crossbar and the ID-width converters without a response:
+
+* While `rst_primary_smc_clk_no` is asserted, `smu_axi_in` holds AWREADY, WREADY
+  and ARREADY high, discards every beat it accepts and presents no response.
+* A request or response that the SMU presents when the reset asserts can be
+  withdrawn before its handshake.
+* After the release, the SMU returns no response on `smu_axi_in` to a request
+  accepted before the reset. A response on `smu_axi_out` to a request issued
+  before the reset must not reach the SMU after the release.
 
 The order in which these resets release the SEP and the SMC cores, and the boot that
 follows from power-on until SMC BL1 runs, is specified in the Programmer's Guide's

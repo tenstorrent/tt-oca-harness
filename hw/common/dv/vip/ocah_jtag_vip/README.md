@@ -25,8 +25,10 @@ drive TMS/TDI while TCK is low, sample TDO in that low phase before the rising
 edge, then raise TCK so the target captures inputs and advances its TAP state.
 Sampling after the rising edge is invalid on the final scan bit because that
 edge also exits `SHIFT_IR` or `SHIFT_DR`. The cocotb driver samples in the
-`ReadOnly` phase and advances to the next timestep before driving TCK, avoiding
-simulator-dependent stale reads.
+`ReadOnly` phase midway through the rest of the low phase, avoiding
+simulator-dependent stale reads, and raises TCK on a timer, so each rising edge
+falls half a period after the falling edge whatever else the simulator
+schedules.
 
 ## Cocotb Checker Evidence
 

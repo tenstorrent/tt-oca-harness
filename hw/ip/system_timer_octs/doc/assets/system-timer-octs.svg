@@ -3,7 +3,7 @@
 <!-- SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc. -->
 <svg xmlns="http://www.w3.org/2000/svg" width="1040" height="766" viewBox="0 0 1040 766" role="img" aria-labelledby="title desc">
 <title id="title">System Timer OCTS</title>
-<desc id="desc">The system_timer_octs block holds the timer core u_timer_core and its register block u_reg. The inbound timer_sync_load_i and timer_cnt_credit_i pulses are each flopped in clk_i and pass through a prim_edge_detector, u_sync_load_detector and u_credit_cnt_detector, which synchronizes them with two flops and detects the rising edge; an AND gate with is_primary_i on an inverted input masks each resulting pulse in PRIMARY mode. The sticky enable flop is set through an OR gate by START or the sync-load pulse and holds itself set. In SECONDARY mode both pulses reset the credit tracking, which holds cur_credits and the expected count and reports credits_left, the expected count and credit_expired_o. The 64-bit count timer_count_q loads the preset, advances by one in PRIMARY mode, and in SECONDARY mode advances by STEP while credits are left or jumps to the expected count plus CREDIT_VAL on a credit pulse; it drives timer_count_o. In PRIMARY mode the credit counter runs from 0 to CREDIT_VAL-1 and the pulse state machine drives timer_sync_load_o after START and timer_cnt_credit_o at each credit period, each for PULSE_WIDTH cycles. In the wrapper a flop loads the maximum of its own value and credit_expired_o for CREDIT_EXPIRED. The AXI-Lite register block supplies START, CTRL and the preset, reads back mode, running and count, and drives timer_gpio_enable_o.</desc>
+<desc id="desc">The system_timer_octs block holds the timer core u_timer_core and its register block u_reg. The inbound timer_sync_load_i and timer_cnt_credit_i pulses are each flopped in clk_i and pass through a prim_edge_detector, u_sync_load_detector and u_credit_cnt_detector, which synchronizes them with two flops and detects the rising edge; an AND gate with is_primary_i on an inverted input masks each resulting pulse in PRIMARY mode. The sticky enable flop is set through an OR gate by START or the sync-load pulse and holds itself set. In SECONDARY mode both pulses feed the sync and credit tracking, which drops sync-load pulses once SYNCED is set and credit pulses during a load, holds the SYNCED flop, the load guard, cur_credits and the expected count, and reports a load, credits_left, the expected count and credit_expired_o. The 64-bit count timer_count_q loads the preset, advances by one in PRIMARY mode, and in SECONDARY mode advances by STEP while credits are left or jumps to the expected count plus CREDIT_VAL on a credit pulse; it drives timer_count_o and the pulse generators. In PRIMARY mode the credit counter runs from 0 to CREDIT_VAL-1 and the pulse generators drive timer_sync_load_o after START or a preset match and timer_cnt_credit_o at each credit period, each for PULSE_WIDTH cycles. In the wrapper a flop loads the maximum of its own value and credit_expired_o for CREDIT_EXPIRED. The AXI-Lite register block supplies START, RESYNC, CTRL, the preset and the preset commit, reads back mode, running, SYNCED and count, and drives timer_gpio_enable_o.</desc>
 <defs>
 <marker id="ae" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="9" refX="7" refY="4.5" orient="auto"><path d="M0,0 L10,4.5 L0,9 Z" fill="#103525"/></marker>
 <marker id="as" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="9" refX="3" refY="4.5" orient="auto"><path d="M10,0 L0,4.5 L10,9 Z" fill="#103525"/></marker>
@@ -117,8 +117,9 @@ text { font-family: Arial, sans-serif; font-size: 15px; fill: #484848; }
 <circle cx="468" cy="175" r="3.5" fill="#5b6670"/>
 <text class="s" x="14" y="232" text-anchor="start">is_primary_i</text>
 <rect class="core" x="206" y="290" width="264" height="130" rx="6"/>
-<text class="t" x="338" y="350" text-anchor="middle">Credit tracking</text>
-<text class="s" x="338" y="370" text-anchor="middle">cur_credits, expected count</text>
+<text class="t" x="338" y="343" text-anchor="middle">Sync and credit tracking</text>
+<text class="s" x="338" y="372" text-anchor="middle">SYNCED, load guard,</text>
+<text class="s" x="338" y="388" text-anchor="middle">cur_credits, expected count</text>
 <path class="sigo" d="M511.5,88 L653.75,88"/>
 <circle cx="540" cy="88" r="3.5" fill="#5b6670"/>
 <path class="sigo" d="M540,88 L540,320 L474,320"/>
@@ -143,22 +144,26 @@ text { font-family: Arial, sans-serif; font-size: 15px; fill: #484848; }
 <text class="s" x="720" y="203" text-anchor="middle">preset, +1, +STEP, or</text>
 <text class="s" x="720" y="219" text-anchor="middle">expected + CREDIT_VAL</text>
 <path class="sigo" d="M470,385 L580,385 L580,210 L596,210"/>
-<text class="s" x="478" y="405" text-anchor="start">credits_left,</text>
-<text class="s" x="478" y="421" text-anchor="start">expected</text>
+<text class="s" x="478" y="405" text-anchor="start">load,</text>
+<text class="s" x="478" y="421" text-anchor="start">credits_left,</text>
+<text class="s" x="478" y="437" text-anchor="start">expected</text>
 <path class="sigo" d="M840,190 L1030,190"/>
 <text class="s" x="1030" y="182" text-anchor="end">timer_count_o</text>
+<circle cx="860" cy="190" r="3.5" fill="#5b6670"/>
+<path class="sigo" d="M860,190 L860,362 L834,362"/>
 <rect class="core" x="610" y="272" width="220" height="46" rx="6"/>
 <text class="t" x="720" y="291.5" text-anchor="middle">Credit counter</text>
 <text class="s" x="720" y="308.5" text-anchor="middle">0 to CREDIT_VAL-1</text>
-<path class="sigo" d="M720,318 L720,352"/>
-<rect class="core" x="610" y="356" width="220" height="64" rx="6"/>
-<text class="t" x="720" y="376" text-anchor="middle">Pulse FSM</text>
-<text class="s" x="720" y="393" text-anchor="middle">IDLE, SYNC_LOAD, CREDIT</text>
-<text class="s" x="720" y="410" text-anchor="middle">PULSE_WIDTH cycles</text>
-<path class="sigo" d="M830,376 L1030,376"/>
-<text class="s" x="1030" y="370" text-anchor="end">timer_sync_load_o</text>
-<path class="sigo" d="M830,402 L1030,402"/>
-<text class="s" x="1030" y="396" text-anchor="end">timer_cnt_credit_o</text>
+<path class="sigo" d="M720,318 L720,348"/>
+<rect class="core" x="610" y="352" width="220" height="74" rx="6"/>
+<text class="t" x="720" y="370" text-anchor="middle">Pulse generators</text>
+<text class="s" x="720" y="386" text-anchor="middle">sync load: START, preset match</text>
+<text class="s" x="720" y="402" text-anchor="middle">credit: credit counter</text>
+<text class="s" x="720" y="418" text-anchor="middle">PULSE_WIDTH cycles each</text>
+<path class="sigo" d="M830,384 L1030,384"/>
+<text class="s" x="1030" y="378" text-anchor="end">timer_sync_load_o</text>
+<path class="sigo" d="M830,408 L1030,408"/>
+<text class="s" x="1030" y="402" text-anchor="end">timer_cnt_credit_o</text>
 <path class="sigo" d="M420,420 L420,493"/>
 <text class="s" x="428" y="468" text-anchor="start">credit_expired_o</text>
 <rect class="fabric" x="385" y="496" width="70" height="34" rx="4"/>
@@ -174,8 +179,10 @@ text { font-family: Arial, sans-serif; font-size: 15px; fill: #484848; }
 <text class="s" x="520" y="595" text-anchor="middle">TIMER_START, CTRL, TIMER_PRESET_LO/HI, STATUS, TIMER_COUNT_LO/HI,</text>
 <text class="s" x="520" y="613" text-anchor="middle">CREDIT_EXPIRED, TIMER_GPIO_ENABLE</text>
 <path class="sig" d="M720,484 L720,551"/>
-<text class="s" x="728" y="506" text-anchor="start">START, CTRL, preset</text>
-<text class="s" x="728" y="522" text-anchor="start">mode, running, count</text>
+<text class="s" x="728" y="499" text-anchor="start">START, RESYNC, CTRL,</text>
+<text class="s" x="728" y="514" text-anchor="start">preset, preset commit</text>
+<text class="s" x="728" y="529" text-anchor="start">mode, running, synced,</text>
+<text class="s" x="728" y="544" text-anchor="start">count</text>
 <path class="axil" d="M10,590 L170,590"/>
 <text class="s" x="14" y="582" text-anchor="start">AXI-Lite</text>
 <path class="sigo" d="M870,590 L1030,590"/>

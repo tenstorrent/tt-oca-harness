@@ -71,6 +71,7 @@ ESRC_MIN_ENTROPY_H = sym("ENTROPY_SOURCE_MIN_ENTROPY_H_REG_ADDR")
 ESRC_RECOMMENDED_THRESHOLDS = sym("ENTROPY_SOURCE_RECOMMENDED_THRESHOLDS_REG_ADDR")
 ESRC_ALERT_FAIL_COUNTS = sym("ENTROPY_SOURCE_ALERT_FAIL_COUNTS_REG_ADDR")
 ESRC_BIW_OBS_CTRL = sym("ENTROPY_SOURCE_BIW_OBS_CTRL_REG_ADDR")
+ESRC_NOISE_OBS_CTRL = sym("ENTROPY_SOURCE_NOISE_OBS_CTRL_REG_ADDR")
 CSRNG_CTRL = sym("CSRNG_CTRL_REG_ADDR")
 CSRNG_ERR_CODE = sym("CSRNG_ERR_CODE_REG_ADDR")
 CSRNG_RECOV_ALERT = sym("CSRNG_RECOV_ALERT_STS_REG_ADDR")
@@ -118,9 +119,9 @@ EDN_CTRL_BOOT = EDN.value(
 def csrng_cmd(*, acmd: int, flag0: int = 0x9, clen: int = 0, glen: int = 0) -> int:
     """CSRNG command word: {8'h0, glen[11:0], flag0[3:0], clen[3:0], acmd[3:0]}.
 
-    ``flag0=0x9`` is the OpenTitan ``kMultiBitBool4True`` encoding (use real
-    entropy). Field layout is the CSRNG application-command word, not an RDL
-    register; ``csrng_generate_cmd`` uses the same packing.
+    ``flag0=0x9`` is MuBi4 False: use the entropy source. Field layout is the
+    CSRNG application-command word, not an RDL register; ``csrng_generate_cmd``
+    uses the same packing.
     """
     return ((glen & 0xFFF) << 12) | ((flag0 & 0xF) << 8) | ((clen & 0xF) << 4) | (acmd & 0xF)
 
@@ -212,6 +213,16 @@ class SepEntropyCfg:
     # DRBG whatever its value. 0 closes the FIFO_RDATA read path, so CHK2 then needs
     # chk2_source="backdoor" (the FIFO input tap) because the FIFO stays empty.
     fifo_enable: int = 1
+    # RAW_ENABLE of BIW_OBS_CTRL and NOISE_OBS_CTRL. FIPS_LOCK at the end of the
+    # bring-up locks both, so a leaf that needs observe capture sets them here.
+    obs_raw_enable: int = 0
+    # BIW_OBS_CTRL.RAW_ENABLE alone, with the noise observe FIFO left off.
+    biw_obs_enable: int = 0
+    # RING_OSC_CTRL.SAMPLE_CLK_SELECT; None keeps the reset value. A clear bit puts
+    # the lane on the external sample clock: the ring oscillators do not toggle in
+    # simulation, so a lane on the internal clock gives the noise observe FIFO no
+    # sample.
+    sample_clk_select: int | None = None
     # CTRL.BYPASS_ENTROPY_COMPRESSOR: the twelve decorrelator bytes go to the FIFO
     # and the seed stream as three words, with no BIW or SHA stage.
     compressor_bypass: bool = False
@@ -289,11 +300,12 @@ async def _wr(seq, addr: int, data: int) -> None:
     await seq.finish_item(item)
 
 
-async def _rd(seq, addr: int) -> int:
+async def _rd(seq, addr: int, size: int | None = None) -> int:
     item = SepAxiItem(f"esrc_rd_0x{addr:08x}")
     item.op = SepAxiOp.READ
     item.addr = addr
     item.length = 4
+    item.size = size
     await seq.start_item(item)
     await seq.finish_item(item)
     return item.rdata
@@ -331,8 +343,20 @@ class SepEsrcConfigSeq(uvm_sequence):
             await _wr(self, SW_RESET_N, saved_sw_reset_n)
         await _wr(self, EXT_TRNG_SRC_SEL, cfg.ext_trng_src_sel)
         await _wr(self, ESRC_RING_OSC_ENABLE, RING_OSC_SAMPLECLK_ONLY)  # generators off
+        if cfg.sample_clk_select is not None:
+            await _wr(
+                self,
+                ESRC_RING_OSC_CTRL,
+                ENTROPY_SOURCE.value("RING_OSC_CTRL", SAMPLE_CLK_SELECT=cfg.sample_clk_select),
+            )
         await _wr(self, ESRC_DECORRELATOR_CTRL, cfg.decor_ctrl)
         await _wr(self, ESRC_FIFO_CTRL, cfg.fifo_ctrl)
+        if cfg.obs_raw_enable or cfg.biw_obs_enable:
+            await _wr(self, ESRC_BIW_OBS_CTRL, ENTROPY_SOURCE.value("BIW_OBS_CTRL", RAW_ENABLE=1))
+        if cfg.obs_raw_enable:
+            await _wr(
+                self, ESRC_NOISE_OBS_CTRL, ENTROPY_SOURCE.value("NOISE_OBS_CTRL", RAW_ENABLE=1)
+            )
         await _wr(self, ESRC_HEALTH_TEST_CTRL, cfg.health_ctrl)
         if cfg.window_size is not None:
             await _wr(self, ESRC_HEALTH_TEST_WINDOW_SIZE, cfg.window_size)
@@ -391,18 +415,29 @@ class SepEsrcRegSeq(uvm_sequence):
 
     ``reg`` is the RDL register name; the address comes from the generated
     top-level export. ``rdata`` holds the readback after the sequence runs.
+    ``size`` is the AXI AxSIZE of the read (2 for a 32-bit beat); None uses the
+    64-bit bus width, so a read of an 8-byte-aligned register also reads the
+    register 4 bytes above it.
     """
 
-    def __init__(self, name: str = "esrc_reg", *, reg: str, wdata: int | None = None) -> None:
+    def __init__(
+        self,
+        name: str = "esrc_reg",
+        *,
+        reg: str,
+        wdata: int | None = None,
+        size: int | None = None,
+    ) -> None:
         super().__init__(name)
         self.addr = sym(f"ENTROPY_SOURCE_{reg}_REG_ADDR")
         self.wdata = wdata
+        self.size = size
         self.rdata = -1
 
     async def body(self) -> None:
         if self.wdata is not None:
             await _wr(self, self.addr, self.wdata)
-        self.rdata = await _rd(self, self.addr)
+        self.rdata = await _rd(self, self.addr, self.size)
 
 
 class SepEsrcFifoReadPathSeq(uvm_sequence):

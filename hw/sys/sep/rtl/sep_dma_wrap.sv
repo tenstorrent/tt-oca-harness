@@ -4,7 +4,10 @@
 // Bridge AXI register and host ports onto the secure_dma TileLink UL core.
 //
 // Register path: 64-bit AXI is downsized to 32 bits, rebased by subtracting
-// SEP_TOP_SECURE_DMA_BASE_ADDR, converted to AXI-Lite and then to TL-UL. Master path:
+// SEP_TOP_SECURE_DMA_BASE_ADDR, converted to AXI-Lite and then to TL-UL. Between the two
+// bridges a demux passes the 2^secure_dma_reg_pkg::BlockAw bytes the DMA decodes and answers
+// the rest of the page with SLVERR and read data 0xBADCAB1E. Inside that window the DMA answers
+// an offset that holds no register with SLVERR and read data 0xFFFFFFFF. Master path:
 // TL-UL is converted to AXI-Lite, then to AXI with AxCACHE 0 and AxPROT 3'b001 (privileged,
 // secure, data), upsized to 64 bits, and passed through a window remap that rewrites addresses in
 // [sep_local_base_addr_i, sep_local_base_addr_i + 0x3000_0000) to 0x1000_0000 plus the offset.
@@ -15,7 +18,10 @@
 // dma_reg_bus_err_o and dma_host_intg_err_o stick until dma_err_clr_i; a fault arriving in
 // the same cycle as the clear still latches. They are not cleared by a CPU-only reset
 // (sep_cpu_reset_n is a subset of this block's rst_ni), so firmware must treat an
-// assertion at boot as possibly stale.
+// assertion at boot as possibly stale. An access to an offset in the DMA's window that holds
+// no register sets dma_reg_bus_err_o; an access the demux answers does not.
+
+`include "ocah_assert.svh"
 
 module sep_dma_wrap #(
   parameter int unsigned REG_ADDR_WIDTH = 32,  // Width of SECURE_DMA_REG_MAP_BASE_ADDR only; unused
@@ -86,15 +92,14 @@ module sep_dma_wrap #(
   tlul_pkg::tl_h2d_t tl_d_i;
   tlul_pkg::tl_d2h_t tl_d_o;
 
-  sep_pkg::sep_32_32_6_12_axi_req_t  axi32_slv_req;
-  sep_pkg::sep_32_32_6_12_axi_resp_t axi32_slv_resp;
-
   // AXI request with offset-adjusted address for register interface
-  sep_pkg::sep_32_32_6_12_axi_req_t  axi32_slv_req_offset;
+  sep_pkg::sep_32_64_6_12_axi_req_t reg_req_offset;
 
   // AXI-Lite intermediate signals for register path
   sep_pkg::sep_32_32_axil_req_t  axi_lite_slv_req;
   sep_pkg::sep_32_32_axil_resp_t axi_lite_slv_resp;
+  sep_pkg::sep_32_32_axil_req_t  axi_lite_reg_req;
+  sep_pkg::sep_32_32_axil_resp_t axi_lite_reg_resp;
 
   // DMA SEP Master interface signals (AXI Master)
   tlul_pkg::tl_h2d_t host_tl_h_o;
@@ -173,58 +178,69 @@ module sep_dma_wrap #(
   // AXI to TL-UL Conversion (Register Interface) //
   ///////////////////////////////////////////////////
 
-  axi_dw_downsizer #(
-    .AxiMaxReads         (8),
-    .AxiSlvPortDataWidth (sep_pkg::SEP_32_64_6_12_DATA_WIDTH),
-    .AxiMstPortDataWidth (DataWidth32),
-    .AxiAddrWidth        (sep_pkg::SEP_32_64_6_12_ADDR_WIDTH),
-    .AxiIdWidth          (sep_pkg::SEP_32_64_6_12_ID_WIDTH),
-    .aw_chan_t           (sep_pkg::sep_32_64_6_12_axi_aw_chan_t),
-    .mst_w_chan_t        (sep_pkg::sep_32_32_6_12_axi_w_chan_t),
-    .slv_w_chan_t        (sep_pkg::sep_32_64_6_12_axi_w_chan_t),
-    .b_chan_t            (sep_pkg::sep_32_64_6_12_axi_b_chan_t),
-    .ar_chan_t           (sep_pkg::sep_32_64_6_12_axi_ar_chan_t),
-    .mst_r_chan_t        (sep_pkg::sep_32_32_6_12_axi_r_chan_t),
-    .slv_r_chan_t        (sep_pkg::sep_32_64_6_12_axi_r_chan_t),
-    .axi_mst_req_t       (sep_pkg::sep_32_32_6_12_axi_req_t),
-    .axi_mst_resp_t      (sep_pkg::sep_32_32_6_12_axi_resp_t),
-    .axi_slv_req_t       (sep_pkg::sep_32_64_6_12_axi_req_t),
-    .axi_slv_resp_t      (sep_pkg::sep_32_64_6_12_axi_resp_t)
-  ) u_axi_dw_downsizer_reg (
-    .clk_i      (clk_i),
-    .rst_ni     (rst_ni),
-    .slv_req_i  (reg_req_i),
-    .slv_resp_o (reg_resp_o),
-    .mst_req_o  (axi32_slv_req),
-    .mst_resp_i (axi32_slv_resp)
-  );
-
   // Convert absolute address to offset by subtracting base address
   always_comb begin
-    axi32_slv_req_offset         = axi32_slv_req;
-    axi32_slv_req_offset.ar.addr = axi32_slv_req.ar.addr - sep_top_addrmap_pkg::SEP_TOP_SECURE_DMA_BASE_ADDR;
-    axi32_slv_req_offset.aw.addr = axi32_slv_req.aw.addr - sep_top_addrmap_pkg::SEP_TOP_SECURE_DMA_BASE_ADDR;
+    reg_req_offset         = reg_req_i;
+    reg_req_offset.ar.addr = reg_req_i.ar.addr - sep_top_addrmap_pkg::SEP_TOP_SECURE_DMA_BASE_ADDR;
+    reg_req_offset.aw.addr = reg_req_i.aw.addr - sep_top_addrmap_pkg::SEP_TOP_SECURE_DMA_BASE_ADDR;
   end
 
-  // Convert AXI to AXI-Lite (after data width conversion)
-  axi_to_axi_lite #(
-    .AxiAddrWidth    (sep_pkg::SEP_32_32_6_12_ADDR_WIDTH),
-    .AxiDataWidth    (sep_pkg::SEP_32_32_6_12_DATA_WIDTH),
-    .AxiIdWidth      (sep_pkg::SEP_32_32_6_12_ID_WIDTH),
-    .AxiUserWidth    (sep_pkg::SEP_32_32_6_12_USER_WIDTH),
-    .AxiMaxWriteTxns (4),
-    .AxiMaxReadTxns  (4),
-    .full_req_t      (sep_pkg::sep_32_32_6_12_axi_req_t),
-    .full_resp_t     (sep_pkg::sep_32_32_6_12_axi_resp_t),
-    .lite_req_t      (sep_pkg::sep_32_32_axil_req_t),
-    .lite_resp_t     (sep_pkg::sep_32_32_axil_resp_t)
+  prim_axi_to_axil_dw #(
+    .AXI_DATA_WIDTH  (sep_pkg::SEP_32_64_6_12_DATA_WIDTH),
+    .AXIL_DATA_WIDTH (DataWidth32),
+    .ADDR_WIDTH      (sep_pkg::SEP_32_64_6_12_ADDR_WIDTH),
+    .ID_WIDTH        (sep_pkg::SEP_32_64_6_12_ID_WIDTH),
+    .USER_WIDTH      (sep_pkg::SEP_32_32_6_12_USER_WIDTH),
+    .MAX_READS       (8),
+    .MAX_WRITE_TXNS  (4),
+    .MAX_READ_TXNS   (4),
+    .aw_chan_t       (sep_pkg::sep_32_64_6_12_axi_aw_chan_t),
+    .ar_chan_t       (sep_pkg::sep_32_64_6_12_axi_ar_chan_t),
+    .b_chan_t        (sep_pkg::sep_32_64_6_12_axi_b_chan_t),
+    .axi_w_chan_t    (sep_pkg::sep_32_64_6_12_axi_w_chan_t),
+    .axi_r_chan_t    (sep_pkg::sep_32_64_6_12_axi_r_chan_t),
+    .narrow_w_chan_t (sep_pkg::sep_32_32_6_12_axi_w_chan_t),
+    .narrow_r_chan_t (sep_pkg::sep_32_32_6_12_axi_r_chan_t),
+    .axi_req_t       (sep_pkg::sep_32_64_6_12_axi_req_t),
+    .axi_resp_t      (sep_pkg::sep_32_64_6_12_axi_resp_t),
+    .narrow_req_t    (sep_pkg::sep_32_32_6_12_axi_req_t),
+    .narrow_resp_t   (sep_pkg::sep_32_32_6_12_axi_resp_t),
+    .axil_req_t      (sep_pkg::sep_32_32_axil_req_t),
+    .axil_resp_t     (sep_pkg::sep_32_32_axil_resp_t)
   ) u_axi_to_axi_lite_reg (
+    .clk_i      (clk_i),
+    .rst_ni     (rst_ni),
+    .slv_req_i  (reg_req_offset),
+    .slv_resp_o (reg_resp_o),
+    .mst_req_o  (axi_lite_slv_req),
+    .mst_resp_i (axi_lite_slv_resp)
+  );
+
+  localparam logic [31:0] RegWindowBase[1] = '{32'h0};
+  localparam logic [31:0] RegWindowSize[1] = '{32'(1) << secure_dma_reg_pkg::BlockAw};
+
+  prim_axil_addr_demux #(
+    .AXI_ADDR_WIDTH (sep_pkg::SEP_32_32_6_12_ADDR_WIDTH),
+    .AXI_DATA_WIDTH (sep_pkg::SEP_32_32_6_12_DATA_WIDTH),
+    .NUM_RANGES     (1),
+    .RANGE_BASE     (RegWindowBase),
+    .RANGE_SIZE     (RegWindowSize),
+    .MISS_RESP      (axi_pkg::RESP_SLVERR),
+    .MAX_TRANS      (4),
+    .aw_chan_t      (sep_pkg::sep_32_32_axil_aw_chan_t),
+    .w_chan_t       (sep_pkg::sep_32_32_axil_w_chan_t),
+    .b_chan_t       (sep_pkg::sep_32_32_axil_b_chan_t),
+    .ar_chan_t      (sep_pkg::sep_32_32_axil_ar_chan_t),
+    .r_chan_t       (sep_pkg::sep_32_32_axil_r_chan_t),
+    .axil_req_t     (sep_pkg::sep_32_32_axil_req_t),
+    .axil_resp_t    (sep_pkg::sep_32_32_axil_resp_t)
+  ) u_reg_addr_demux (
     .clk_i       (clk_i),
     .rst_ni      (rst_ni),
-    .slv_req_i   (axi32_slv_req_offset),
-    .slv_resp_o  (axi32_slv_resp),
-    .mst_req_o   (axi_lite_slv_req),
-    .mst_resp_i  (axi_lite_slv_resp)
+    .slv_req_i   (axi_lite_slv_req),
+    .slv_resp_o  (axi_lite_slv_resp),
+    .mst_reqs_o  (axi_lite_reg_req),
+    .mst_resps_i (axi_lite_reg_resp)
   );
 
   // Convert AXI-Lite to TL-UL
@@ -240,8 +256,8 @@ module sep_dma_wrap #(
   ) u_axi_lite_to_tlul_reg (
     .clk_i           (clk_i),
     .rst_ni          (rst_ni),
-    .axi_lite_req_i  (axi_lite_slv_req),
-    .axi_lite_rsp_o  (axi_lite_slv_resp),
+    .axi_lite_req_i  (axi_lite_reg_req),
+    .axi_lite_rsp_o  (axi_lite_reg_resp),
     .tl_o            (tl_d_i),
     .tl_i            (tl_d_o),
     .err_o           (dma_reg_bus_err_o),
@@ -381,5 +397,10 @@ module sep_dma_wrap #(
   end
 
   assign dma_alert_o = (|dma_alert_pulse) | (|dma_alert_integ_fail);
+
+  `OCAH_ASSERT_STATIC(
+      DmaRegMapFitsWindow_A,
+      sep_top_addrmap_pkg::SEP_TOP_SECURE_DMA_SIZE <= (64'd1 << secure_dma_reg_pkg::BlockAw),
+      "The secure DMA register map is larger than the window its register top decodes")
 
 endmodule

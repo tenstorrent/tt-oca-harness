@@ -17,7 +17,17 @@ S1: with one entry matching secure and one matching non-secure traffic over
     Only ``prot[1]`` takes part in the match, so ``prot[0]`` and ``prot[2]``
     cannot change the outcome.
 S2: AxREGION, AxQOS and AxCACHE at 0x0 and 0xF and AxLOCK at 0 and 1 leave
-    the response and the data unchanged, on AR and on AW.
+    the response and the data unchanged, on AR and on AW. The cells are 4-byte
+    transfers (AxSIZE 2). The probe registers sit behind the 64-to-32-bit
+    width converter of the SMC local crossbar (``fabric.adoc``,
+    "Dual-Network Architecture": the converters in front of the 32-bit
+    peripheral port mark each single-beat access modifiable, so a 64-bit access is two
+    32-bit accesses). After the cells, 8-byte transfers with AxCACHE 0x0, each
+    one address phase at the port: a read of VERSION_LO/VERSION_HI is OKAY
+    with both reset values; a write of two words to the first two
+    SCRATCH_COLD words is OKAY and 32-bit reads return each word in its own
+    register; a read of that pair, after 32-bit writes of two other words,
+    is OKAY with both words in their halves.
 S3: AxSIZE 0..3 on the 64-bit port each return the byte slice of the
     VERSION_LO RDL reset value that the size selects.
 S4: with ``allow_burst = 0`` the granule is the 8-byte data bus and only
@@ -25,14 +35,23 @@ S4: with ``allow_burst = 0`` the granule is the 8-byte data bus and only
     DECERR while AxLEN 0 at the same address is admitted.
 S5: under the same entries the denial is independent of AxBURST: FIXED, INCR
     and WRAP multi-beat transfers are all denied.
-S6: shrinking SMC BASE_CONFIG.REGION_SIZE puts the adopter external window
-    outside the local aperture, so a JTAG2AXI write to it leaves the chiplet
-    on ``smu_axi_out``. The bench responder's memory must hold the written
-    word and the B response must come back OKAY through the chiplet.
-S7: REGION_SIZE written back to its reset value regrows the aperture, reaches
-    ``smc_region_size_o`` and reads back. REGION_SIZE at zero is not driven here:
-    it closes the local window JTAG2AXI programs through, and
-    ``smu_xbar_zero_aperture_test`` drives it over the SEP debug bus.
+S6: a JTAG2AXI write to the first address above the local aperture and its
+    two output remap windows leaves the chiplet on ``smu_axi_out``
+    (``fabric.adoc``, "Fabric Topology": the 8 MiB M-mode window at
+    0x0100_0000 and the 8 MiB Xvisor window at 0x0180_0000 go through their
+    output remaps, every other address goes straight through, and the
+    outbound filter passes traffic that matches no entry). The bench
+    responder's memory must hold the written word and the B response must
+    come back OKAY through the chiplet. Before it, a write of the size that
+    would end the local aperture at the adopter external window is offered to
+    BASE_CONFIG.REGION_SIZE: the write answers ``OKAY`` and has no effect
+    (``memmap.adoc``, "Generated Register Blocks"), so ``smc_region_size_o``
+    keeps the RDL reset value. The leg that reached ``smu_axi_out`` through a
+    shrunk aperture is unreachable: ``smc_base_config.rdl`` gives
+    REGION_SIZE.size ``sw = r``.
+S7: after the outbound write REGION_SIZE still reads its RDL reset value and
+    ``smc_region_size_o`` still carries it, also after a write of the reset
+    value itself.
 
 AxATOP is not driven: ``tb/tb_wrapper_top.sv`` ties ``smu_axi_in_req.aw.atop``
 to ``'0`` and the package has no ATOP driver, so this leaf makes no ATOP
@@ -48,6 +67,7 @@ from ocah_axi_vip import PROT_NONSECURE, RESP_OKAY, resp_name, worst_resp
 from ocah_jtag_vip import OcahJtagState
 
 from seq_lib.smu_addr_map import (
+    SMC_CHIP_CONFIG_VERSION_HI_RESET,
     SMC_CHIP_CONFIG_VERSION_LO,
     SMC_CHIP_CONFIG_VERSION_LO_RESET,
     filter_ctrl_bm,
@@ -74,6 +94,7 @@ from seq_lib.smu_tb_pins import smc_primary_reset, smu_axi_in_prefix
 
 VERSION_LO = SMC_CHIP_CONFIG_VERSION_LO
 VERSION_LO_RESET = SMC_CHIP_CONFIG_VERSION_LO_RESET
+VERSION_RESET = (SMC_CHIP_CONFIG_VERSION_HI_RESET << 32) | VERSION_LO_RESET
 SCRATCH_COLD = smc_addr("SMC_TOP_SMC_MISC_WRAP_SCRATCH_COLD_BASE_ADDR")
 
 _IN_CFG = "SMC_TOP_SMC_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_FILTER_CONFIG_BASE_ADDR"
@@ -142,6 +163,12 @@ BURST_TYPE_BEATS = 4
 
 SCRATCH_PROT_BASE = 0x5A00_0000
 SCRATCH_QUAL_BASE = 0x5B00_0000
+SCRATCH_WIDE_HELD_LO = 0x3C5A_0F01
+SCRATCH_WIDE_HELD_HI = 0xC3A5_F0FE
+SCRATCH_WIDE_WR_LO = 0x6E17_A55A
+SCRATCH_WIDE_WR_HI = 0x91E8_5AA5
+SCRATCH_WIDE_RD_LO = 0x2D4B_7896
+SCRATCH_WIDE_RD_HI = 0xD2B4_8769
 SCRATCH_SINGLE = 0x5C5C_A5A5
 OUTBOUND_PATTERN = 0x5D5D_B6B6
 
@@ -154,12 +181,23 @@ REGION_SIZE_ADDR = smc_addr("SMC_TOP_SMC_BASE_CONFIG_REGION_SIZE_BASE_ADDR")
 REGION_SIZE_RESET = smc_base_config_u32("SMC_BASE_CONFIG__REGION_SIZE__SIZE_reset")
 LOCAL_BASE_RESET = smc_base_config_u32("SMC_BASE_CONFIG__LOCAL_BASE__BASE_reset")
 # hw/sys/smc/doc/memmap.adoc, "AXI-Lite External Window": the window sits at
-# SMC BASE + 0x040_0000 and passes what no block claims through to the adopter
-# external port. Ending the local aperture at the window base makes it the
-# first address the SMC routes out of the chiplet.
+# SMC BASE + 0x040_0000. This is the size that would end the local aperture at
+# the window base; REGION_SIZE is read-only, so S6 offers it and requires it
+# to be refused.
 EXTERNAL_BASE = smc_addr("SMC_TOP_SMC_EXTERNAL_BASE_ADDR")
 REGION_SIZE_SHRUNK = EXTERNAL_BASE - LOCAL_BASE_RESET
-OUTBOUND_TARGET = EXTERNAL_BASE
+# hw/sys/smc/doc/fabric.adoc, "Fabric Topology": the 8 MiB M-mode window at
+# 0x0100_0000 and the 8 MiB Xvisor window at 0x0180_0000 above the base go
+# through their output remaps; every other address goes straight through.
+REMAP_WINDOWS_START = 0x0100_0000
+REMAP_WINDOWS_END = 0x0180_0000 + 0x0080_0000
+# The first address above the local aperture and its two remap windows.
+OUTBOUND_TARGET = LOCAL_BASE_RESET + REMAP_WINDOWS_END
+# AxSIZE of the S2 qualifier cells: one 32-bit beat, which the 64-to-32-bit
+# width converter in front of the probe registers forwards without a split.
+QUAL_AXSIZE = 2
+# AxSIZE of the S2 full-width read: the whole 64-bit beat.
+FULL_WIDTH_AXSIZE = 3
 
 
 def _require_probe_map() -> None:
@@ -184,9 +222,17 @@ def _require_probe_map() -> None:
             REGION_SIZE_SHRUNK > 0
             and (REGION_SIZE_SHRUNK & (REGION_SIZE_SHRUNK - 1)) == 0
             and LOCAL_BASE_RESET % REGION_SIZE_SHRUNK == 0,
-            "shrunk REGION_SIZE is not a power of two LOCAL_BASE is aligned to",
+            "offered REGION_SIZE is not a power of two LOCAL_BASE is aligned to",
         ),
-        (REGION_SIZE_SHRUNK < REGION_SIZE_RESET, "shrunk REGION_SIZE does not shrink the reset"),
+        (REGION_SIZE_SHRUNK < REGION_SIZE_RESET, "offered REGION_SIZE is not below the reset"),
+        (
+            REGION_SIZE_RESET == REMAP_WINDOWS_START,
+            "the remap windows do not start where the fixed local aperture ends",
+        ),
+        (
+            OUTBOUND_TARGET >= LOCAL_BASE_RESET + REGION_SIZE_RESET,
+            "the outbound target is inside the local aperture",
+        ),
         (OUTBOUND_TARGET % 8 == 0, "the outbound target is not 8-byte aligned"),
     )
     bad = [msg for ok, msg in facts if not ok]
@@ -468,7 +514,7 @@ class smu_axi_in_attribute_sweep_test_seq:
         writes = {}
         for idx, (field, value) in enumerate(QUALIFIER_CELLS):
             cell = f"{field}=0x{value:x}"
-            attrs = {field: value}
+            attrs = {field: value, "size": QUAL_AXSIZE}
             resp, data = await self._read(master, VERSION_LO, label=f"s2_rd_{cell}", **attrs)
             reads[cell] = (resp_name(resp), data & 0xFFFF_FFFF)
             payload = SCRATCH_QUAL_BASE | idx
@@ -481,7 +527,6 @@ class smu_axi_in_attribute_sweep_test_seq:
             "CHK-AXIIN-ATTR-QUAL 8 of 8 qualifier reads are OKAY with the VERSION_LO reset value",
             reads,
             {f"{f}=0x{v:x}": ("OKAY", VERSION_LO_RESET) for f, v in QUALIFIER_CELLS},
-            evidence="CHK-AXIIN-ATTR-QUAL",
         )
         sb.expect_eq(
             "CHK-AXIIN-ATTR-QUAL 8 of 8 qualifier writes are OKAY and land in SCRATCH_COLD",
@@ -496,7 +541,83 @@ class smu_axi_in_attribute_sweep_test_seq:
             (ar_count.take(), aw_count.take()),
             (16, 8),
         )
+        await self._check_full_width_non_modifiable(master, sb, ar_count, aw_count)
         self.s2_ok = True
+
+    async def _check_full_width_non_modifiable(self, master, sb, ar_count, aw_count) -> None:
+        """S2: an 8-byte non-modifiable beat reaches both 32-bit registers it covers.
+
+        The qualifier cells above run at AxSIZE 2. These are 8-byte beats with
+        AxCACHE 0x0 to 32-bit registers behind the 64-to-32-bit converter.
+        Every word below differs from the other word of its pair and from the
+        word its register held, so a dropped, stale, copied or swapped half
+        fails.
+        """
+        full = {"cache": 0x0, "size": FULL_WIDTH_AXSIZE}
+        scratch_hi = SCRATCH_COLD + 4
+        resp, data = await self._read(
+            master, VERSION_LO, label="s2_rd_full_width_cache0", length=8, **full
+        )
+        self._log(
+            f"CHK-AXIIN-ATTR-QUAL full-width cache=0x0 size={FULL_WIDTH_AXSIZE} (8B) "
+            f"read VERSION resp={resp_name(resp)} data=0x{data:016x}"
+        )
+        sb.expect_eq(
+            "CHK-AXIIN-ATTR-QUAL the 8-byte AxCACHE 0x0 read of VERSION_LO/VERSION_HI is OKAY "
+            "with both reset values on one AR address phase",
+            (resp_name(resp), data, ar_count.take()),
+            ("OKAY", VERSION_RESET, 1),
+            evidence="CHK-AXIIN-ATTR-QUAL",
+        )
+
+        held = (SCRATCH_WIDE_HELD_LO, SCRATCH_WIDE_HELD_HI)
+        for addr, word in zip((SCRATCH_COLD, scratch_hi), held):
+            await self._write(master, addr, word, label=f"s2_wide_hold@0x{addr:08x}")
+        aw_count.take()
+        wresp, _ = await self._ax(
+            master,
+            write=True,
+            addr=SCRATCH_COLD,
+            payload=((SCRATCH_WIDE_WR_HI << 32) | SCRATCH_WIDE_WR_LO).to_bytes(8, "little"),
+            label="s2_wr_full_width_cache0",
+            **full,
+        )
+        aw_wide = aw_count.take()
+        landed = [
+            await self._read(master, addr, label=f"s2_wide_rb@0x{addr:08x}")
+            for addr in (SCRATCH_COLD, scratch_hi)
+        ]
+        landed = [(resp_name(r), d & 0xFFFF_FFFF) for r, d in landed]
+        self._log(
+            f"CHK-AXIIN-ATTR-QUAL full-width cache=0x0 write resp={resp_name(wresp)} "
+            f"32-bit read-back lo={landed[0]} hi={landed[1]}"
+        )
+        sb.expect_eq(
+            "CHK-AXIIN-ATTR-QUAL the 8-byte AxCACHE 0x0 write is OKAY on one AW address phase "
+            "and lands each word in its own SCRATCH_COLD register",
+            (resp_name(wresp), landed, aw_wide),
+            ("OKAY", [("OKAY", SCRATCH_WIDE_WR_LO), ("OKAY", SCRATCH_WIDE_WR_HI)], 1),
+            evidence="CHK-AXIIN-ATTR-QUAL",
+        )
+
+        for addr, word in zip((SCRATCH_COLD, scratch_hi), (SCRATCH_WIDE_RD_LO, SCRATCH_WIDE_RD_HI)):
+            await self._write(master, addr, word, label=f"s2_wide_load@0x{addr:08x}")
+        ar_count.take()
+        resp, data = await self._read(
+            master, SCRATCH_COLD, label="s2_rd_full_width_cache0_scratch", length=8, **full
+        )
+        self._log(
+            f"CHK-AXIIN-ATTR-QUAL full-width cache=0x0 read SCRATCH_COLD resp={resp_name(resp)} "
+            f"data=0x{data:016x}"
+        )
+        sb.expect_eq(
+            "CHK-AXIIN-ATTR-QUAL the 8-byte AxCACHE 0x0 read of two SCRATCH_COLD words is OKAY "
+            "with each word in its half on one AR address phase",
+            (resp_name(resp), data, ar_count.take()),
+            ("OKAY", (SCRATCH_WIDE_RD_HI << 32) | SCRATCH_WIDE_RD_LO, 1),
+            evidence="CHK-AXIIN-ATTR-QUAL",
+        )
+        aw_count.take()
 
     async def _step_size(self, master, sb, ar_count) -> None:
         """S3: every legal AxSIZE returns the byte slice of VERSION_LO it selects."""
@@ -661,16 +782,23 @@ class smu_axi_in_attribute_sweep_test_seq:
         """S6: an SMC write above the local aperture leaves the chiplet and is answered."""
         size_at_reset = await self._j2a_rd32(jtag, REGION_SIZE_ADDR, "REGION_SIZE")
         sb.expect_eq(
-            "CHK-AXIOUT-WRITE REGION_SIZE reads its RDL reset value before the shrink",
+            "CHK-AXIOUT-WRITE REGION_SIZE reads its RDL reset value before the refused write",
             size_at_reset,
             REGION_SIZE_RESET,
         )
-        await self._j2a_wr32(jtag, REGION_SIZE_ADDR, REGION_SIZE_SHRUNK, "REGION_SIZE_SHRINK")
+        # _j2a_wr32 requires the JTAG2AXI SUCCESS status: a write to a
+        # read-only register answers OKAY (memmap.adoc, "Generated Register
+        # Blocks").
+        await self._j2a_wr32(jtag, REGION_SIZE_ADDR, REGION_SIZE_SHRUNK, "REGION_SIZE_REFUSED")
         await ClockCycles(self.dut.clk_smu_i, 64)
         sb.expect_eq(
-            "CHK-AXIOUT-WRITE the shrunk REGION_SIZE reaches the SMC broadcast port",
-            self._sample_int("smc_region_size_o"),
-            REGION_SIZE_SHRUNK,
+            "CHK-AXIOUT-WRITE the refused REGION_SIZE leaves the SMC broadcast port and the "
+            "readback at the RDL reset value",
+            (
+                self._sample_int("smc_region_size_o"),
+                await self._j2a_rd32(jtag, REGION_SIZE_ADDR, "REGION_SIZE_REFUSED_RB"),
+            ),
+            (REGION_SIZE_RESET, REGION_SIZE_RESET),
         )
 
         baseline = self._sample_int("smu_axi_out_write_count_o")
@@ -723,24 +851,31 @@ class smu_axi_in_attribute_sweep_test_seq:
         )
         self.s6_ok = True
 
-    async def _step_region_size_regrow(self, jtag, sb) -> None:
-        """S7: REGION_SIZE regrown to its reset value after the shrink."""
-        await self._j2a_wr32(jtag, REGION_SIZE_ADDR, REGION_SIZE_RESET, "REGION_SIZE_REGROW")
-        await ClockCycles(self.dut.clk_smu_i, 64)
+    async def _step_region_size_held(self, jtag, sb) -> None:
+        """S7: REGION_SIZE holds its reset value after the outbound write."""
         sb.expect_eq(
-            "CHK-SMCMAP-SIZE the regrown REGION_SIZE reaches the SMC broadcast port",
-            self._sample_int("smc_region_size_o"),
-            REGION_SIZE_RESET,
+            "CHK-SMCMAP-SIZE REGION_SIZE holds its RDL reset value on the SMC broadcast port "
+            "and by readback after the outbound write",
+            (
+                self._sample_int("smc_region_size_o"),
+                await self._j2a_rd32(jtag, REGION_SIZE_ADDR, "REGION_SIZE_HELD_RB"),
+            ),
+            (REGION_SIZE_RESET, REGION_SIZE_RESET),
             evidence="CHK-SMCMAP-SIZE",
         )
+        await self._j2a_wr32(jtag, REGION_SIZE_ADDR, REGION_SIZE_RESET, "REGION_SIZE_RESET_VALUE")
+        await ClockCycles(self.dut.clk_smu_i, 64)
         sb.expect_eq(
-            "CHK-SMCMAP-SIZE REGION_SIZE reads back its reset value after the regrow",
-            await self._j2a_rd32(jtag, REGION_SIZE_ADDR, "REGION_SIZE_REGROW_RB"),
-            REGION_SIZE_RESET,
+            "CHK-SMCMAP-SIZE REGION_SIZE holds its RDL reset value after a write of that value",
+            (
+                self._sample_int("smc_region_size_o"),
+                await self._j2a_rd32(jtag, REGION_SIZE_ADDR, "REGION_SIZE_RESET_VALUE_RB"),
+            ),
+            (REGION_SIZE_RESET, REGION_SIZE_RESET),
             evidence="CHK-SMCMAP-SIZE",
         )
         self._log(
-            f"CHK-SMCMAP-SIZE: shrunk 0x{REGION_SIZE_SHRUNK:x} -> reset 0x{REGION_SIZE_RESET:x} "
+            f"CHK-SMCMAP-SIZE: offered 0x{REGION_SIZE_SHRUNK:x}, held 0x{REGION_SIZE_RESET:x} "
             "on smc_region_size_o"
         )
         self.s7_ok = True
@@ -799,4 +934,4 @@ class smu_axi_in_attribute_sweep_test_seq:
         await self._disable_entry(jtag, 1)
         await self._disable_entry(jtag, 0)
         await self._step_outbound_write(jtag, sb)
-        await self._step_region_size_regrow(jtag, sb)
+        await self._step_region_size_held(jtag, sb)

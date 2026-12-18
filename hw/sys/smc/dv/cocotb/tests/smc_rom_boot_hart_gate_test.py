@@ -19,8 +19,8 @@ the entry prologue every call executes. The csrw address comes from the staged p
 The DFT status lines stay at their passing posture, so hart 0 runs both checks to completion.
 
 Plusargs:
-    +rom_bin64=<image>        target production ROM               (required)
-    +bfm_rom_hex=<image>      occp_sanity controller image        (required)
+    +smc_rom_image=<image>    target production ROM               (required)
+    +smc_bfm_rom_image=<image> occp_sanity controller image        (required)
 """
 
 from __future__ import annotations
@@ -53,10 +53,10 @@ _DIS_LINE = re.compile(r"^\s*([0-9a-f]+):\s+[0-9a-f]+\s+(\S+)\s*(.*)$")
 
 def _trap_vector_install_pc(entry: tuple[int, int]) -> int:
     """Address of the _enter `csrw mtvec,t0` that follows the load of early_trap_vector."""
-    rom = required_plusarg("rom_bin64", CASE)
+    rom = required_plusarg("smc_rom_image", CASE)
     dis = Path(Path(rom).name.removesuffix(".bin64") + ".dis")
     if not dis.exists():
-        raise AssertionError(f"no staged disassembly {dis} for +rom_bin64={rom}")
+        raise AssertionError(f"no staged disassembly {dis} for +smc_rom_image={rom}")
     loaded = False
     found: list[int] = []
     for line in dis.read_text().splitlines():

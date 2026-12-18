@@ -12,11 +12,13 @@ RREADY withheld, and a SEP CPU egress store toward a stalled ext_out are
 outstanding. The JTAG2AXI write and read toward the SEP SRAM issued before the
 hold complete before the fall: the bridge holds one operation and drives its
 own BREADY and RREADY, so the leaf prints INFO-CELL-NOT-DRIVABLE for that cell.
-The JTAG2AXI read issued during the hold is accepted on sep_in and gets no
-response; no checker expects one, and that read and the JTAG2AXI read after the
-release are observations of an open spec question (whether a request accepted
-before a reset completes or is withdrawn). The response check on dtp_dbg covers
-both reads and the bridge writes after the release.
+No request enters the SEP aperture during the hold, and that cell is not
+drivable either: the bridge has no access timeout, so a read the held SEP leaves
+unanswered keeps it busy until the primary reset, which the leaf holds high.
+The JTAG2AXI write and read to ext_out during the hold are observed, and the
+JTAG2AXI read after the release is an observation of an open spec question
+(whether a request accepted before a reset completes or is withdrawn). The
+response check on dtp_dbg covers every bridge access.
 The SEP-originated traffic is the ICCM stub of smu_sep_reset_inflight_test
 under the debug module, plus the debug module's system bus. Nothing
 SEP-driven is pending at the fall, so the SEP-driven VALIDs the leaf samples

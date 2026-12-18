@@ -33,8 +33,8 @@ the primary SMC ROM leave its OCCP loop only on its own terminal paths, a scratc
 or a successful hand-off, so that entry must neither park hart 0 nor end OCCP service.
 
 Plusargs:
-    +rom_bin64=<image>        target production ROM               (required)
-    +bfm_rom_hex=<image>      controller rom-mode image           (required)
+    +smc_rom_image=<image>    target production ROM               (required)
+    +smc_bfm_rom_image=<image> controller rom-mode image           (required)
     +sep_rb_case=<name>       label for log and assertion text    (default: module name)
     +sep_rb_entries=<n>       entries to write                    (default: random 1..512)
     +sep_rb_terminal          lead with the named entries; needs +FORCE_STATUS_REPORTING
@@ -215,8 +215,8 @@ async def _check_terminal(dut, harness: SmcDualHarness, dut_csr: DualCsr, bfm_cs
 async def smc_sep_ring_buffer_test(harness: SmcDualHarness) -> None:
     dut = harness.dut
 
-    required_plusarg("rom_bin64", "smc_sep_ring_buffer_test")
-    controller_image = required_plusarg("bfm_rom_hex", "smc_sep_ring_buffer_test")
+    required_plusarg("smc_rom_image", "smc_sep_ring_buffer_test")
+    controller_image = required_plusarg("smc_bfm_rom_image", "smc_sep_ring_buffer_test")
     case = str(cocotb.plusargs.get("sep_rb_case") or "smc_sep_ring_buffer_test")
     poll_iters, poll_source = _poll_iterations()
 

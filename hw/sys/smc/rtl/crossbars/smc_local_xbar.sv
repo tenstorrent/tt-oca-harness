@@ -5,14 +5,15 @@
 //
 // Connects the system, SEP and local initiators from the SMC input fabric to local SMC
 // targets over full AXI, without atomic operations. The CSR targets are converted on the
-// way out: the internal-register port to 64-bit AXI-Lite, the peripheral port to 32-bit
-// AXI-Lite and the DFD port to 32-bit APB. Addresses outside every rule, including gaps
-// between CPU-cluster resources, receive DECERR.
+// way out: the internal-register and CPU-control ports to 64-bit AXI-Lite, the peripheral
+// port to 32-bit AXI-Lite and the DFD port to 32-bit APB. Addresses outside every rule,
+// including gaps between CPU-cluster resources, receive DECERR.
 // Address rules are built here from smc_top_addrmap_pkg; types and crossbar
 // configuration come from smc_local_xbar_pkg.
 
 `include "axi/typedef.svh"
 `include "axi/assign.svh"
+`include "ocah_assert.svh"
 
 module smc_local_xbar
   import smc_local_xbar_pkg::axi64_req_t;
@@ -43,27 +44,31 @@ module smc_local_xbar
   output axi64_resp_t local_in_resp_o,  // Response to the input fabric's local port.
 
   output axi_out_req_t  front_port_req_o,  // Request to the CPU cluster front port for the
-                                           // core watchdogs, CPU control, SPM ROM and SPM,
-                                           // PLIC, CLINT and core bus-error units.
+                                           // core watchdogs, SPM ROM and SPM, PLIC, CLINT
+                                           // and core bus-error units.
   input  axi_out_resp_t front_port_resp_i,  // Response from the CPU cluster front port.
 
-  output axi_out_req_t  data_accel_ctrl_req_o,  // Request for the DMA and zeroer control
-                                                // windows of the data accelerator.
+  output axi_out_req_t  data_accel_ctrl_req_o,  // Request for the data accelerator's
+                                                // control page, which holds the DMA
+                                                // control window.
   input  axi_out_resp_t data_accel_ctrl_resp_i,  // Response from the data accelerator
                                                  // control port.
 
   output axi_lite64_req_t  local_reg_req_o,  // Request to the internal CSR crossbar for the
-                                             // base config through mailbox windows and the
-                                             // DFX control window.
+                                             // base config through mailbox windows, the
+                                             // zeroer and DFX control included.
   input  axi_lite64_resp_t local_reg_resp_i,  // Response from the internal CSR crossbar.
 
   output axi_lite32_req_t  periph_reg_req_o,  // Request to the peripheral CSR crossbar for
-                                              // the reset unit through DTP control windows,
-                                              // the PWM, the I3C wrapper and smc_external.
+                                              // the reset unit through the miscellaneous
+                                              // registers, the I3C wrapper and smc_external.
   input  axi_lite32_resp_t periph_reg_resp_i,  // Response from the peripheral CSR crossbar.
 
   output apb32_req_t  smc_dfd_reg_req_o,  // Request for the SMC CLA window.
-  input  apb32_resp_t smc_dfd_reg_resp_i  // Response from the SMC CLA.
+  input  apb32_resp_t smc_dfd_reg_resp_i,  // Response from the SMC CLA.
+
+  output axi_lite64_req_t  cpu_ctrl_req_o,  // Request for the CPU control register window.
+  input  axi_lite64_resp_t cpu_ctrl_resp_i  // Response from the CPU control registers.
 );
 
   // ===========================================================================
@@ -74,25 +79,25 @@ module smc_local_xbar
   // hart-facing window has no rule: only the cluster's harts may reach it.
   localparam smc_local_xbar_pkg::addr_rule_t [smc_local_xbar_pkg::NumAddrRules-1:0] AddrMap = '{
     '{idx: 0,
-      start_addr: 32'(smc_top_addrmap_pkg::SMC_TOP_SMC_CLUSTER_CORE0_WDT_BASE_ADDR),
-      end_addr:   33'(smc_top_addrmap_pkg::SMC_TOP_SMC_CLUSTER_CORE0_WDT_BASE_ADDR
-                    + smc_top_addrmap_pkg::SMC_TOP_SMC_CLUSTER_CORE0_WDT_SIZE)},
+      start_addr: 32'(smc_top_addrmap_pkg::SMC_TOP_SMC_CLUSTER_WDT_WRAP_CORE0_WDT_BASE_ADDR),
+      end_addr:   33'(smc_top_addrmap_pkg::SMC_TOP_SMC_CLUSTER_WDT_WRAP_CORE0_WDT_BASE_ADDR
+                    + smc_top_addrmap_pkg::SMC_TOP_SMC_CLUSTER_WDT_WRAP_CORE0_WDT_SIZE)},
     '{idx: 0,
-      start_addr: 32'(smc_top_addrmap_pkg::SMC_TOP_SMC_CLUSTER_CORE1_WDT_BASE_ADDR),
-      end_addr:   33'(smc_top_addrmap_pkg::SMC_TOP_SMC_CLUSTER_CORE1_WDT_BASE_ADDR
-                    + smc_top_addrmap_pkg::SMC_TOP_SMC_CLUSTER_CORE1_WDT_SIZE)},
+      start_addr: 32'(smc_top_addrmap_pkg::SMC_TOP_SMC_CLUSTER_WDT_WRAP_CORE1_WDT_BASE_ADDR),
+      end_addr:   33'(smc_top_addrmap_pkg::SMC_TOP_SMC_CLUSTER_WDT_WRAP_CORE1_WDT_BASE_ADDR
+                    + smc_top_addrmap_pkg::SMC_TOP_SMC_CLUSTER_WDT_WRAP_CORE1_WDT_SIZE)},
     '{idx: 0,
-      start_addr: 32'(smc_top_addrmap_pkg::SMC_TOP_SMC_CLUSTER_CORE2_WDT_BASE_ADDR),
-      end_addr:   33'(smc_top_addrmap_pkg::SMC_TOP_SMC_CLUSTER_CORE2_WDT_BASE_ADDR
-                    + smc_top_addrmap_pkg::SMC_TOP_SMC_CLUSTER_CORE2_WDT_SIZE)},
+      start_addr: 32'(smc_top_addrmap_pkg::SMC_TOP_SMC_CLUSTER_WDT_WRAP_CORE2_WDT_BASE_ADDR),
+      end_addr:   33'(smc_top_addrmap_pkg::SMC_TOP_SMC_CLUSTER_WDT_WRAP_CORE2_WDT_BASE_ADDR
+                    + smc_top_addrmap_pkg::SMC_TOP_SMC_CLUSTER_WDT_WRAP_CORE2_WDT_SIZE)},
     '{idx: 0,
-      start_addr: 32'(smc_top_addrmap_pkg::SMC_TOP_SMC_CLUSTER_CORE3_WDT_BASE_ADDR),
-      end_addr:   33'(smc_top_addrmap_pkg::SMC_TOP_SMC_CLUSTER_CORE3_WDT_BASE_ADDR
-                    + smc_top_addrmap_pkg::SMC_TOP_SMC_CLUSTER_CORE3_WDT_SIZE)},
-    '{idx: 0,
+      start_addr: 32'(smc_top_addrmap_pkg::SMC_TOP_SMC_CLUSTER_WDT_WRAP_CORE3_WDT_BASE_ADDR),
+      end_addr:   33'(smc_top_addrmap_pkg::SMC_TOP_SMC_CLUSTER_WDT_WRAP_CORE3_WDT_BASE_ADDR
+                    + smc_top_addrmap_pkg::SMC_TOP_SMC_CLUSTER_WDT_WRAP_CORE3_WDT_SIZE)},
+    '{idx: 5,
       start_addr: 32'(smc_top_addrmap_pkg::SMC_TOP_SMC_CPU_CTRL_BASE_ADDR),
       end_addr:   33'(smc_top_addrmap_pkg::SMC_TOP_SMC_CPU_CTRL_BASE_ADDR
-                    + smc_top_addrmap_pkg::SMC_TOP_SMC_CPU_CTRL_SIZE)},
+                    + smc_top_window_pkg::SMC_TOP_SMC_CPU_CTRL_WINDOW_SIZE)},
     '{idx: 0,
       start_addr: 32'(smc_top_addrmap_pkg::SMC_TOP_SPM_ROM_MEMORY_BASE_ADDR),
       end_addr:   33'(smc_top_addrmap_pkg::SMC_TOP_SPM_MEMORY_BASE_ADDR
@@ -124,42 +129,32 @@ module smc_local_xbar
     '{idx: 1,
       start_addr: 32'(smc_top_addrmap_pkg::SMC_TOP_DMA_CTRL_BASE_ADDR),
       end_addr:   33'(smc_top_addrmap_pkg::SMC_TOP_DMA_CTRL_BASE_ADDR
-                    + smc_top_addrmap_pkg::SMC_TOP_DMA_CTRL_SIZE)},
-    '{idx: 1,
-      start_addr: 32'(smc_top_addrmap_pkg::SMC_TOP_ZEROER_CTRL_BASE_ADDR),
-      end_addr:   33'(smc_top_addrmap_pkg::SMC_TOP_ZEROER_CTRL_BASE_ADDR
-                    + smc_top_addrmap_pkg::SMC_TOP_ZEROER_CTRL_SIZE)},
+                    + smc_top_window_pkg::SMC_TOP_DMA_CTRL_WINDOW_SIZE)},
     // The internal and peripheral child xbars reject holes within these
     // generated aggregate bounds.
     '{idx: 2,
       start_addr: 32'(smc_top_addrmap_pkg::SMC_TOP_SMC_BASE_CONFIG_BASE_ADDR),
       end_addr:   33'(smc_top_addrmap_pkg::SMC_TOP_SMC_MAILBOX_BASE_ADDR
-                    + smc_top_addrmap_pkg::SMC_TOP_SMC_MAILBOX_SIZE)},
-    '{idx: 2,
-      start_addr: 32'(smc_top_addrmap_pkg::SMC_TOP_DFX_CTRL_BASE_ADDR),
-      end_addr:   33'(smc_top_addrmap_pkg::SMC_TOP_DFX_CTRL_BASE_ADDR
-                    + smc_top_addrmap_pkg::SMC_TOP_DFX_CTRL_SIZE)},
+                    + smc_top_window_pkg::SMC_TOP_SMC_MAILBOX_WINDOW_SIZE)},
     '{idx: 3,
       start_addr: 32'(smc_top_addrmap_pkg::SMC_TOP_SMC_RESET_UNIT_BASE_ADDR),
-      end_addr:   33'(smc_top_addrmap_pkg::SMC_TOP_DTP_CTRL_REG_BASE_ADDR
-                    + smc_top_addrmap_pkg::SMC_TOP_DTP_CTRL_REG_SIZE)},
+      end_addr:   33'(smc_top_addrmap_pkg::SMC_TOP_SMC_MISC_WRAP_BASE_ADDR
+                    + smc_top_window_pkg::SMC_TOP_SMC_MISC_WRAP_WINDOW_SIZE)},
     '{idx: 3,
       start_addr: 32'(smc_top_addrmap_pkg::SMC_TOP_OCA_I3C_WRAP_BASE_ADDR),
       end_addr:   33'(smc_top_addrmap_pkg::SMC_TOP_OCA_I3C_WRAP_BASE_ADDR
                     + smc_top_addrmap_pkg::SMC_TOP_OCA_I3C_WRAP_SIZE)},
     '{idx: 3,
-      start_addr: 32'(smc_top_addrmap_pkg::SMC_TOP_SMC_PWM_BASE_ADDR),
-      end_addr:   33'(smc_top_addrmap_pkg::SMC_TOP_SMC_PWM_BASE_ADDR
-                    + smc_top_addrmap_pkg::SMC_TOP_SMC_PWM_SIZE)},
-    '{idx: 3,
       start_addr: 32'(smc_top_addrmap_pkg::SMC_TOP_SMC_EXTERNAL_BASE_ADDR),
       end_addr:   33'(smc_top_addrmap_pkg::SMC_TOP_SMC_EXTERNAL_BASE_ADDR
-                    + smc_pkg::SmcExternalWindowSize)},
+                    + smc_top_window_pkg::SMC_TOP_SMC_EXTERNAL_WINDOW_SIZE)},
     '{idx: 4,
       start_addr: 32'(smc_top_addrmap_pkg::SMC_TOP_SMC_CLA_BASE_ADDR),
       end_addr:   33'(smc_top_addrmap_pkg::SMC_TOP_SMC_CLA_BASE_ADDR
                     + smc_top_addrmap_pkg::SMC_TOP_SMC_CLA_SIZE)}
   };
+
+  `OCAH_ASSERT_XBAR_PAGE_OWNER(gen_page_owner, AddrMap)
 
   // ===========================================================================
   // Input Protocol/Width Conversion (to match crossbar)
@@ -182,8 +177,8 @@ module smc_local_xbar
   // ===========================================================================
   // Crossbar
   // ===========================================================================
-  smc_local_xbar_pkg::xbar_mst_req_t  [4:0] xbar_mst_req;
-  smc_local_xbar_pkg::xbar_mst_resp_t [4:0] xbar_mst_resp;
+  smc_local_xbar_pkg::xbar_mst_req_t  [5:0] xbar_mst_req;
+  smc_local_xbar_pkg::xbar_mst_resp_t [5:0] xbar_mst_resp;
 
   axi_xbar #(
     .Cfg          (smc_local_xbar_pkg::XbarCfg),
@@ -279,8 +274,6 @@ module smc_local_xbar
   // Signal declarations
   smc_local_xbar_pkg::xbar_out_periph_reg_req_t  xbar_out_periph_reg_req;
   smc_local_xbar_pkg::xbar_out_periph_reg_resp_t xbar_out_periph_reg_resp;
-  smc_local_xbar_pkg::periph_reg_stage1_req_t  periph_reg_stage1_req;
-  smc_local_xbar_pkg::periph_reg_stage1_resp_t periph_reg_stage1_resp;
   smc_local_xbar_pkg::periph_reg_req_t  periph_reg_req;
   smc_local_xbar_pkg::periph_reg_resp_t periph_reg_resp;
 
@@ -289,51 +282,35 @@ module smc_local_xbar
   assign xbar_mst_resp[3] = xbar_out_periph_reg_resp;
 
   // Conversion instances
-  // AXI Data Width Converter: 64-bit -> 32-bit
-  axi_dw_converter #(
-    .AxiMaxReads         (8),
-    .AxiSlvPortDataWidth (64),
-    .AxiMstPortDataWidth (32),
-    .AxiAddrWidth        (32),
-    .AxiIdWidth          (8),
-    .aw_chan_t           (smc_local_xbar_pkg::periph_reg_stage1_aw_chan_t),
-    .mst_w_chan_t        (smc_local_xbar_pkg::periph_reg_stage1_w_chan_t),
-    .slv_w_chan_t        (smc_local_xbar_pkg::xbar_out_periph_reg_w_chan_t),
-    .b_chan_t            (smc_local_xbar_pkg::periph_reg_stage1_b_chan_t),
-    .ar_chan_t           (smc_local_xbar_pkg::periph_reg_stage1_ar_chan_t),
-    .mst_r_chan_t        (smc_local_xbar_pkg::periph_reg_stage1_r_chan_t),
-    .slv_r_chan_t        (smc_local_xbar_pkg::xbar_out_periph_reg_r_chan_t),
-    .axi_mst_req_t       (smc_local_xbar_pkg::periph_reg_stage1_req_t),
-    .axi_mst_resp_t      (smc_local_xbar_pkg::periph_reg_stage1_resp_t),
-    .axi_slv_req_t       (smc_local_xbar_pkg::xbar_out_periph_reg_req_t),
-    .axi_slv_resp_t      (smc_local_xbar_pkg::xbar_out_periph_reg_resp_t)
-  ) u_periph_reg_dw_1 (
+  // 64-bit AXI to 32-bit AXI-Lite
+  prim_axi_to_axil_dw #(
+    .AXI_DATA_WIDTH  (64),
+    .AXIL_DATA_WIDTH (32),
+    .ADDR_WIDTH      (32),
+    .ID_WIDTH        (8),
+    .USER_WIDTH      (12),
+    .MAX_READS       (8),
+    .MAX_WRITE_TXNS  (8),
+    .MAX_READ_TXNS   (8),
+    .FALL_THROUGH    (1'b0),
+    .aw_chan_t       (smc_local_xbar_pkg::periph_reg_stage1_aw_chan_t),
+    .ar_chan_t       (smc_local_xbar_pkg::periph_reg_stage1_ar_chan_t),
+    .b_chan_t        (smc_local_xbar_pkg::periph_reg_stage1_b_chan_t),
+    .axi_w_chan_t    (smc_local_xbar_pkg::xbar_out_periph_reg_w_chan_t),
+    .axi_r_chan_t    (smc_local_xbar_pkg::xbar_out_periph_reg_r_chan_t),
+    .narrow_w_chan_t (smc_local_xbar_pkg::periph_reg_stage1_w_chan_t),
+    .narrow_r_chan_t (smc_local_xbar_pkg::periph_reg_stage1_r_chan_t),
+    .axi_req_t       (smc_local_xbar_pkg::xbar_out_periph_reg_req_t),
+    .axi_resp_t      (smc_local_xbar_pkg::xbar_out_periph_reg_resp_t),
+    .narrow_req_t    (smc_local_xbar_pkg::periph_reg_stage1_req_t),
+    .narrow_resp_t   (smc_local_xbar_pkg::periph_reg_stage1_resp_t),
+    .axil_req_t      (smc_local_xbar_pkg::periph_reg_req_t),
+    .axil_resp_t     (smc_local_xbar_pkg::periph_reg_resp_t)
+  ) u_periph_reg_a2l_2 (
     .clk_i      (clk_i),
     .rst_ni     (rst_ni),
     .slv_req_i  (xbar_out_periph_reg_req),
     .slv_resp_o (xbar_out_periph_reg_resp),
-    .mst_req_o  (periph_reg_stage1_req),
-    .mst_resp_i (periph_reg_stage1_resp)
-  );
-
-  // AXI to AXI-Lite Protocol Converter
-  axi_to_axi_lite #(
-    .AxiAddrWidth    (32),
-    .AxiDataWidth    (32),
-    .AxiIdWidth      (8),
-    .AxiUserWidth    (12),
-    .AxiMaxWriteTxns (8),
-    .AxiMaxReadTxns  (8),
-    .FallThrough     (1'b0),
-    .full_req_t      (smc_local_xbar_pkg::periph_reg_stage1_req_t),
-    .full_resp_t     (smc_local_xbar_pkg::periph_reg_stage1_resp_t),
-    .lite_req_t      (smc_local_xbar_pkg::periph_reg_req_t),
-    .lite_resp_t     (smc_local_xbar_pkg::periph_reg_resp_t)
-  ) u_periph_reg_a2l_2 (
-    .clk_i      (clk_i),
-    .rst_ni     (rst_ni),
-    .slv_req_i  (periph_reg_stage1_req),
-    .slv_resp_o (periph_reg_stage1_resp),
     .mst_req_o  (periph_reg_req),
     .mst_resp_i (periph_reg_resp)
   );
@@ -349,8 +326,6 @@ module smc_local_xbar
   // Signal declarations
   smc_local_xbar_pkg::xbar_out_smc_dfd_reg_req_t  xbar_out_smc_dfd_reg_req;
   smc_local_xbar_pkg::xbar_out_smc_dfd_reg_resp_t xbar_out_smc_dfd_reg_resp;
-  smc_local_xbar_pkg::smc_dfd_reg_stage1_req_t  smc_dfd_reg_stage1_req;
-  smc_local_xbar_pkg::smc_dfd_reg_stage1_resp_t smc_dfd_reg_stage1_resp;
   smc_local_xbar_pkg::smc_dfd_reg_stage2_req_t  smc_dfd_reg_stage2_req;
   smc_local_xbar_pkg::smc_dfd_reg_stage2_resp_t smc_dfd_reg_stage2_resp;
   smc_local_xbar_pkg::smc_dfd_reg_req_t  smc_dfd_reg_req;
@@ -361,51 +336,35 @@ module smc_local_xbar
   assign xbar_mst_resp[4] = xbar_out_smc_dfd_reg_resp;
 
   // Conversion instances
-  // AXI Data Width Converter: 64-bit -> 32-bit
-  axi_dw_converter #(
-    .AxiMaxReads         (8),
-    .AxiSlvPortDataWidth (64),
-    .AxiMstPortDataWidth (32),
-    .AxiAddrWidth        (32),
-    .AxiIdWidth          (8),
-    .aw_chan_t           (smc_local_xbar_pkg::smc_dfd_reg_stage1_aw_chan_t),
-    .mst_w_chan_t        (smc_local_xbar_pkg::smc_dfd_reg_stage1_w_chan_t),
-    .slv_w_chan_t        (smc_local_xbar_pkg::xbar_out_smc_dfd_reg_w_chan_t),
-    .b_chan_t            (smc_local_xbar_pkg::smc_dfd_reg_stage1_b_chan_t),
-    .ar_chan_t           (smc_local_xbar_pkg::smc_dfd_reg_stage1_ar_chan_t),
-    .mst_r_chan_t        (smc_local_xbar_pkg::smc_dfd_reg_stage1_r_chan_t),
-    .slv_r_chan_t        (smc_local_xbar_pkg::xbar_out_smc_dfd_reg_r_chan_t),
-    .axi_mst_req_t       (smc_local_xbar_pkg::smc_dfd_reg_stage1_req_t),
-    .axi_mst_resp_t      (smc_local_xbar_pkg::smc_dfd_reg_stage1_resp_t),
-    .axi_slv_req_t       (smc_local_xbar_pkg::xbar_out_smc_dfd_reg_req_t),
-    .axi_slv_resp_t      (smc_local_xbar_pkg::xbar_out_smc_dfd_reg_resp_t)
-  ) u_smc_dfd_reg_dw_1 (
+  // 64-bit AXI to 32-bit AXI-Lite
+  prim_axi_to_axil_dw #(
+    .AXI_DATA_WIDTH  (64),
+    .AXIL_DATA_WIDTH (32),
+    .ADDR_WIDTH      (32),
+    .ID_WIDTH        (8),
+    .USER_WIDTH      (12),
+    .MAX_READS       (8),
+    .MAX_WRITE_TXNS  (8),
+    .MAX_READ_TXNS   (8),
+    .FALL_THROUGH    (1'b0),
+    .aw_chan_t       (smc_local_xbar_pkg::smc_dfd_reg_stage1_aw_chan_t),
+    .ar_chan_t       (smc_local_xbar_pkg::smc_dfd_reg_stage1_ar_chan_t),
+    .b_chan_t        (smc_local_xbar_pkg::smc_dfd_reg_stage1_b_chan_t),
+    .axi_w_chan_t    (smc_local_xbar_pkg::xbar_out_smc_dfd_reg_w_chan_t),
+    .axi_r_chan_t    (smc_local_xbar_pkg::xbar_out_smc_dfd_reg_r_chan_t),
+    .narrow_w_chan_t (smc_local_xbar_pkg::smc_dfd_reg_stage1_w_chan_t),
+    .narrow_r_chan_t (smc_local_xbar_pkg::smc_dfd_reg_stage1_r_chan_t),
+    .axi_req_t       (smc_local_xbar_pkg::xbar_out_smc_dfd_reg_req_t),
+    .axi_resp_t      (smc_local_xbar_pkg::xbar_out_smc_dfd_reg_resp_t),
+    .narrow_req_t    (smc_local_xbar_pkg::smc_dfd_reg_stage1_req_t),
+    .narrow_resp_t   (smc_local_xbar_pkg::smc_dfd_reg_stage1_resp_t),
+    .axil_req_t      (smc_local_xbar_pkg::smc_dfd_reg_stage2_req_t),
+    .axil_resp_t     (smc_local_xbar_pkg::smc_dfd_reg_stage2_resp_t)
+  ) u_smc_dfd_reg_a2l_2 (
     .clk_i      (clk_i),
     .rst_ni     (rst_ni),
     .slv_req_i  (xbar_out_smc_dfd_reg_req),
     .slv_resp_o (xbar_out_smc_dfd_reg_resp),
-    .mst_req_o  (smc_dfd_reg_stage1_req),
-    .mst_resp_i (smc_dfd_reg_stage1_resp)
-  );
-
-  // AXI to AXI-Lite Protocol Converter
-  axi_to_axi_lite #(
-    .AxiAddrWidth    (32),
-    .AxiDataWidth    (32),
-    .AxiIdWidth      (8),
-    .AxiUserWidth    (12),
-    .AxiMaxWriteTxns (8),
-    .AxiMaxReadTxns  (8),
-    .FallThrough     (1'b0),
-    .full_req_t      (smc_local_xbar_pkg::smc_dfd_reg_stage1_req_t),
-    .full_resp_t     (smc_local_xbar_pkg::smc_dfd_reg_stage1_resp_t),
-    .lite_req_t      (smc_local_xbar_pkg::smc_dfd_reg_stage2_req_t),
-    .lite_resp_t     (smc_local_xbar_pkg::smc_dfd_reg_stage2_resp_t)
-  ) u_smc_dfd_reg_a2l_2 (
-    .clk_i      (clk_i),
-    .rst_ni     (rst_ni),
-    .slv_req_i  (smc_dfd_reg_stage1_req),
-    .slv_resp_o (smc_dfd_reg_stage1_resp),
     .mst_req_o  (smc_dfd_reg_stage2_req),
     .mst_resp_i (smc_dfd_reg_stage2_resp)
   );
@@ -443,5 +402,29 @@ module smc_local_xbar
   // Chain to output port connection
   assign smc_dfd_reg_req_o = smc_dfd_reg_req;
   assign smc_dfd_reg_resp = smc_dfd_reg_resp_i;
+
+  // ---------------------------------------------------------------------------
+  // Output: cpu_ctrl (AXI4_LITE, 64-bit)
+  // ---------------------------------------------------------------------------
+  // Conversion chain: axi_to_axi_lite
+  axi_to_axi_lite #(
+    .AxiAddrWidth    (32),
+    .AxiDataWidth    (64),
+    .AxiIdWidth      (8),
+    .AxiUserWidth    (12),
+    .AxiMaxWriteTxns (2),
+    .AxiMaxReadTxns  (2),
+    .full_req_t      (smc_local_xbar_pkg::xbar_mst_req_t),
+    .full_resp_t     (smc_local_xbar_pkg::xbar_mst_resp_t),
+    .lite_req_t      (smc_local_xbar_pkg::axi_lite64_req_t),
+    .lite_resp_t     (smc_local_xbar_pkg::axi_lite64_resp_t)
+  ) u_cpu_ctrl_a2l_1 (
+    .clk_i      (clk_i),
+    .rst_ni     (rst_ni),
+    .slv_req_i  (xbar_mst_req[5]),
+    .slv_resp_o (xbar_mst_resp[5]),
+    .mst_req_o  (cpu_ctrl_req_o),
+    .mst_resp_i (cpu_ctrl_resp_i)
+  );
 
 endmodule : smc_local_xbar

@@ -12,12 +12,12 @@ from smc_base_test import smc_base_test
 
 @pyuvm.test()
 class smc_octs_dual_sync_test(smc_base_test):
-    """U4-5: SECONDARY start ignored and pad inject + PRIMARY start and sync/credit pad edges."""
+    """U4-5: SECONDARY start ignored and pad inject + PRIMARY match and sync/credit pad edges."""
 
     required_evidence = (
         "CHK-NONVAC",
         "CHK-OCTS-DUAL-SYNC",
-        "CHK-OCTS-PRI-START",
+        "CHK-OCTS-PRI-MATCH",
         "CHK-OCTS-SEC-MODE",
         "CHK-OCTS-SEC-START-IGNORED",
         "CHK-TIMEOUT-PATHS",

@@ -13,7 +13,9 @@ Modifications; ``hw/sys/sep/doc/crypto.adoc``, Key Manager Key Delivery;
     digest is "wrong but repeatable" (hmac.adoc:54-56); whether it differs from
     the digest of the matching key_length is logged only (INFO-KEYSEL-MISMATCH).
   * key_length = Key_None with hmac_en = 1 raises a configuration error at
-    start and leaves DIGEST unchanged.
+    start and leaves DIGEST unchanged. The leg writes an all-zero key_length
+    field, which maps to Key_None (hmac.hjson:329, "Unsupported/invalid values
+    and all-zero values are mapped to Key_None").
   * AES ignores the delivered key while CTRL_SHADOWED.sideload = 0 and reports
     no error; it uses the delivered key while sideload = 1.
   * Two engines that hold two different delivered keys each use their own key.
@@ -65,7 +67,7 @@ Checkers:
                             window of NOKEY_WINDOW_FACTOR x t_side clocks shows
                             OUTPUT_VALID = 0 (``hw/ip/key_manager/doc/firmware.adoc``
                             :1798, Shred: "Clear `key_valid`, then overwrite both
-                            shares"; ``hw/ip/key_manager/doc/architecture.adoc``:291,
+                            shares"; ``hw/ip/key_manager/doc/architecture.adoc``:288,
                             the shares and KEY_CTRL.KEY_VALID drive the engine's
                             sideload port; ``crypto.adoc``:191-192, "while it is 0
                             the destination has no valid key or seed";
@@ -77,7 +79,10 @@ Checkers:
                             K_a in t_side clocks; STATUS before the block reads
                             OUTPUT_VALID = 0, IDLE = 1 and INPUT_READY = 1, and
                             every STATUS read after the DATA_IN writes reads
-                            INPUT_READY = 0 (``aes.hjson`` STATUS.INPUT_READY).
+                            INPUT_READY = 0 (``aes.hjson`` STATUS.INPUT_READY);
+                            CTRL_SHADOWED reads back KEY_LEN = AES_256 and
+                            SIDELOAD = 1 after the pair, where the key-size leg
+                            left 128 or 192 (CTRL-KEYSEL-AES-NOKEY-CTRL).
 The digest of a mismatched length above 128 bits has no stated value:
 ``hmac.adoc`` (OCAH Modifications) calls it "wrong but repeatable" but does not
 state the padding below the delivered key. Its compare with the matching-length
@@ -117,6 +122,7 @@ from env.sep_crypto_kat_rows import (
 from env.sep_fcov_gate import close_graded_window, open_graded_window
 from env.sep_hmac_golden import SepDigestOrder, digest_order, hmac_sha2_bytes
 from env.sep_seeded_rng import SepSeededRng
+from env.sep_spec_tables import agg_from_pic
 from env.sep_trial_wait import TrialTimeout
 from sep_base_test import sep_base_test
 from sep_reg_meta import AES, HMAC, sym
@@ -181,7 +187,7 @@ MISMATCHED = (
     (512, 512),
     (512, 1024),
 )
-VEC_ALERT_BIT = 32  # source 33, Crypto alert (hw/sys/sep/doc/interrupts.adoc)
+VEC_ALERT_BIT = agg_from_pic("Crypto alert")
 
 ST_IDLE = AES.field_mask("STATUS", "idle")
 ST_OV = AES.field_mask("STATUS", "output_valid")
@@ -290,6 +296,10 @@ def draw_plan(seed: int) -> Plan:
         seed, kh, ka, kd, ks, tuple(decoy), bytes(msg), aes_bits, aes_mode, tuple(order),
         none_sha, alert_field, side_bits,
     )  # fmt: skip
+
+
+def _aes_ctrl_field(word: int, field: str) -> int:
+    return (word & AES.field_mask("CTRL_SHADOWED", field)) >> AES.field_lsb("CTRL_SHADOWED", field)
 
 
 @pyuvm.test()
@@ -608,7 +618,9 @@ class sep_crypto_delivered_key_select_rand_test(sep_base_test):
         """Key_None with hmac_en = 1; returns the hmac_err value seen (or -1)."""
         sha = self.plan.none_sha
         cfg = build_cfg(hmac_en=False, sha_bits=sha) | HMAC.field_mask("CFG", "hmac_en")
-        assert cfg & HMAC.field_mask("CFG", "key_length") == 0, "Key_None field not 0"
+        assert cfg & HMAC.field_mask("CFG", "key_length") == 0, (
+            "key_length field not all-zero (all-zero maps to Key_None, hmac.hjson:329)"
+        )
         err = -1
         pre_err = -1
         err_code = -1
@@ -803,6 +815,16 @@ class sep_crypto_delivered_key_select_rand_test(sep_base_test):
             await self.aes._wr(AES_CTRL_SHADOWED, ctrl)
             await self.aes._wr(AES_CTRL_SHADOWED, ctrl)
             await self._aes_wait(ST_IDLE, ST_IDLE, WAIT_LIMIT, "nokey_idle_after_ctrl")
+            # The key-size leg left KEY_LEN at 128 or 192, so a lost pair keeps a
+            # configuration this readback rejects.
+            ctrl_rb = await self.aes._rd(AES_CTRL_SHADOWED)
+            self.chk.ctrl(
+                "KEYSEL-AES-NOKEY-CTRL",
+                _aes_ctrl_field(ctrl_rb, "key_len") == AES_KEY_LEN_256
+                and _aes_ctrl_field(ctrl_rb, "sideload") == 1,
+                ctrl_rb=f"0x{ctrl_rb:x}",
+                ctrl_written=f"0x{ctrl:x}",
+            )
             await self.aes._wr(AES_TRIGGER, AES_TRIGGER_DATA_OUT_CLEAR)
             await self._aes_wait(ST_IDLE, ST_IDLE, WAIT_LIMIT, "nokey_idle_after_clear")
             base = await self.aes._rd(AES_STATUS)

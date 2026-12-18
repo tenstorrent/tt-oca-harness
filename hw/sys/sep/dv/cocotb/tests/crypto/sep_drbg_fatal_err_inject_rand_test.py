@@ -70,13 +70,17 @@ Checkers:
                     and at least one clock of vector bit 32.
   CHK-DRBG-RESUME   at every set-up, after the TRNG reset (one domain: ESRC, CSRNG,
                     EDN, endpoint queues; ``hw/sys/sep/doc/trng.adoc``, reset), a
-                    strict DRBG scoreboard (CHK2 from the conditioner output tap)
-                    grades the data the chain makes again: the EDN Instantiate gets
-                    ``CMD_ACK``, and the report has no mismatch with at least 8
-                    decorrelator words, 4 conditioner words and one CSRNG seed equal
-                    to its golden of 12 conditioner words (``hw/sys/sep/doc/trng.adoc``,
-                    seed packer). Count line: the set-ups that follow the reset leg
-                    of a source-bit cell and pass equal the cell count (12).
+                    strict DRBG scoreboard grades the data the chain makes again:
+                    the EDN Instantiate gets ``CMD_ACK``, and the report has no
+                    mismatch with at least 8 decorrelator words and one CSRNG seed
+                    equal to 12 DUT conditioned words from the conditioner output
+                    tap, packed in order (``hw/sys/sep/doc/trng.adoc``, seed
+                    packer). CHK2_sha grades each conditioned word against the
+                    SHA-256 (FIPS 180-4) of the whitener input tap; the FIFO
+                    transport is not run (INFO-CHK2-FIFO-TRANSPORT). Count line:
+                    the set-ups that follow
+                    the reset leg of a source-bit cell and pass equal the cell
+                    count (12).
                     Control ``CTRL-DRBG-RESUME``: a write-one clear of EDN
                     ``edn_cmd_req_done`` and of the CSRNG non-fatal ``INTR_STATE``
                     bits reads them 0, so CHK-EDN-FIFO13 reads ``INTR_STATE`` 0 from
@@ -115,7 +119,7 @@ check on its own line (``CHK-RAS-<FIELD>-BOOT``, ``-IDLE``, ``-RISE``, ``-MODE2`
   CHK-RAS-EDN_FATAL-FIFO: the EDN FIFO errors are fatal
   (``vendor/lowRISC/opentitan/overlay/regs/edn/regs/gen/adoc/edn.adoc:321,326``)
   and a fatal error repeats ``edn_fatal`` until reset
-  (``hw/sys/sep/rtl/sep_pkg.sv:512-513``, delegated by ``port_table.adoc:131``).
+  (``hw/sys/sep/rtl/sep_pkg.sv:501-504``, delegated by ``port_table.adoc:131``).
   In each EDN FIFO-error cell the field rises at least twice from the
   ERR_CODE_TEST write to the end of the cell window, before its TRNG reset. In
   each EDN FIFO trial it rises at least twice from the word-14 write to the
@@ -161,6 +165,7 @@ from env.sep_chk_log import SepChkLog
 from env.sep_fcov_gate import close_graded_window, open_graded_window, set_drbg_fatal_pass
 from env.sep_ras_map import check_tap_width, ras_bit
 from env.sep_seeded_rng import SepSeededRng
+from env.sep_spec_tables import agg_from_pic
 from sep_base_test import sep_base_test
 from sep_reg_meta import CSRNG, EDN, sym
 from seq_lib.sep_axi_reg_driver import SepAxiRegDriver
@@ -211,8 +216,8 @@ SW_CMD_POLLS = 400
 # Non-fatal interrupt state bits that the resume Instantiate can set.
 EDN_NONFATAL = EDN.fields("INTR_STATE")["EDN_CMD_REQ_DONE"]["bm"]
 CSRNG_NONFATAL = CSRNG.mask("INTR_STATE") & ~CSRNG.fields("INTR_STATE")["CS_FATAL_ERR"]["bm"]
-# Strict resume report: CHK2 scores the conditioner output tap, because no
-# FIFO drain runs in this leaf.
+# Strict resume report: the conditioned words come from the conditioner output
+# tap, because no FIFO drain runs in this leaf.
 RESUME_CFG = SepEntropyCfg(chk2_source="backdoor")
 
 
@@ -296,9 +301,11 @@ EDN_CMD_FIFO = {
     "reseed": (sym("EDN_RESEED_CMD_REG_ADDR"), EDN.fields("ERR_CODE")["SFIFO_RESCMD_ERR"]),
     "generate": (sym("EDN_GENERATE_CMD_REG_ADDR"), EDN.fields("ERR_CODE")["SFIFO_GENCMD_ERR"]),
 }
-# interrupts.adoc: source N is vector bit N-1; CSRNG fatal error 27, EDN fatal
-# error 29, Crypto alert 33.
-VEC_BITS = {"cs_fatal": 26, "edn_fatal": 28, "alert": 32}
+VEC_BITS = {
+    "cs_fatal": agg_from_pic("CSRNG fatal error"),
+    "edn_fatal": agg_from_pic("EDN fatal error"),
+    "alert": agg_from_pic("Crypto alert"),
+}
 # sep_ras_o field of the fatal alert of each unit (port_table.adoc:131).
 RAS_FIELD = {"csrng": "csrng_fatal", "edn": "edn_fatal"}
 # Monitor tap edn_cmd_fifo_depth_o: the level of each EDN command FIFO, 4 bits each.
@@ -593,7 +600,7 @@ class sep_drbg_fatal_err_inject_rand_test(sep_base_test):
             "cmd_sts": (sts & ED_STS_STS["bm"]) >> ED_STS_STS["bp"],
             "report_clean": int(clean),
             "chk1_match": res["CHK1_decor"].matches,
-            "chk2_match": res["CHK2_compress"].matches,
+            "chk2_sha_match": res["CHK2_sha"].matches,
             "chk3_match": chk3,
             "chk3_mismatch": res["CHK3_seed"].mismatches,
         }

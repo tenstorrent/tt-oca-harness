@@ -65,10 +65,10 @@ FIFO_DEPTH = 32
 # FCR.RCVR_TRIGGER}), the fill count in [level + 1, 32] below level 32 so that occupancies
 # below, at and above the level all occur (32 at level 32, the only occupancy at the level,
 # where nothing lies above it), and the read gap (full drain, or a partial drain before the
-# refill). ID 2 is compared absent below the level and pending above it
-# (uart_16550/doc/architecture.adoc, service table: drain RBR below the trigger to clear it);
-# at the level it is printed, because smc-programming.adoc ("more than this amount") and that
-# table differ there by one character and no owner has ruled between them.
+# refill). ID 2 is compared absent below the level and pending at and above it
+# (uart_16550/doc/architecture.adoc, service table: drain RBR below the trigger to clear it;
+# smc-programming.adoc: "While the receive FIFO contains at least this many characters, the
+# UART asserts the Received Data Ready interrupt").
 # After a full drain neither ID 2 nor the receive timeout ID 6 can be pending (the same table:
 # the timeout needs data in the FIFO), so that IIR read is compared; after a partial drain the
 # timeout source can preempt ID 2, so that read and the one after the refill are printed.
@@ -277,7 +277,7 @@ class smc_uart_fifo_control_depth_test_seq(SmcCsrSeq):
             f"S2: after FIFO_ENABLE 0 then 1 LSR=0x{after:08x}, expected DR=0 and THRE=1"
         )
         await self._wait_temt("S2_CHANGE")
-        await ClockCycles(cocotb.top.clk_periph, OVERSAMPLE * FRAME_BITS * (self.divisor + 1))
+        await ClockCycles(cocotb.top.clk_periph, OVERSAMPLE * FRAME_BITS * self.divisor)
         late = await self._lsr("S2_LSR_LATE")
         iir = await self._iir("S2_IIR")
         assert late & LSR_THRE, f"S2: a frame after TEMT LSR=0x{late:08x}, expected THRE=1"
@@ -323,7 +323,7 @@ class smc_uart_fifo_control_depth_test_seq(SmcCsrSeq):
         self.lsr_seen = 0
         await self._send("S3_OVER", over)
         await self._wait_temt("S3_OVER")
-        await ClockCycles(cocotb.top.clk_periph, OVERSAMPLE * FRAME_BITS * (self.divisor + 1))
+        await ClockCycles(cocotb.top.clk_periph, OVERSAMPLE * FRAME_BITS * self.divisor)
         self.lsr_seen |= await self._lsr("S3_LSR_OVER")
         assert self.lsr_seen & LSR_OE, (
             f"S3: no overrun after {len(over)} characters with no RBR read "
@@ -458,10 +458,10 @@ class smc_uart_fifo_control_depth_test_seq(SmcCsrSeq):
     async def _drawn_trigger(self) -> str:
         """Fill the receive FIFO to the drawn count under the drawn level; compare IIR per char.
 
-        Below the level no received-data interrupt (ID 2) is pending and above it one is
-        (architecture.adoc service table: ID 2 is cleared by draining RBR below the trigger);
-        at the level the pending state is printed, since smc-programming.adoc ("more than this
-        amount") and that table differ there by one character. Then the drawn read gap: a full
+        Below the level no received-data interrupt (ID 2) is pending; at the level and above
+        it one is (architecture.adoc service table: ID 2 is cleared by draining RBR below the
+        trigger; smc-programming.adoc: asserted while the FIFO "contains at least this many
+        characters"). Then the drawn read gap: a full
         drain, after which neither ID 2 nor the receive timeout ID 6 may be pending (compared), or
         a partial one, after which the interrupt is printed; a one-character refill with its
         interrupt printed, and a final drain.
@@ -488,7 +488,11 @@ class smc_uart_fifo_control_depth_test_seq(SmcCsrSeq):
                 )
                 above += 1
             else:
-                at_level = f"{'pending' if pending else 'not pending'}, IIR {iir_text(iir)}"
+                assert pending, (
+                    f"S7 drawn: no ID 2 pending at occupancy {n} equal to the level "
+                    f"{self.level} (IIR {iir_text(iir)})"
+                )
+                at_level = f"pending, IIR {iir_text(iir)}"
         assert at_level is not None, (
             f"S7 drawn: fill {self.fill} below the level {self.level}, the level not reached"
         )
@@ -515,7 +519,7 @@ class smc_uart_fifo_control_depth_test_seq(SmcCsrSeq):
         return (
             f"drawn=seed {self.seed} level {self.level} (code {self.code}) fill {self.fill}: "
             f"ID 2 absent at {below} occupancies below the level and present at {above} above "
-            f"it (compared), {at_level} at the level (printed); "
+            f"it and {at_level} at the level (compared); "
             f"read gap "
             f"{self.gap}: {self.drain_part} of {self.fill} drained, IIR after the gap "
             f"{iir_text(after_gap)} ({gap_note}), after a one-character refill "

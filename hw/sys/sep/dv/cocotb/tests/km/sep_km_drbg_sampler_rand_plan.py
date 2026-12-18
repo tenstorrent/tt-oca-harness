@@ -92,9 +92,13 @@ ST_PREFETCHED = _ST["PREFETCHED"]["bm"]
 ST_TIMEOUT_ERR = _ST["TIMEOUT_ERR"]["bm"]
 ST_STREAM_ERR = _ST["STREAM_ERR"]["bm"]
 ST_STICKY = ST_TIMEOUT_ERR | ST_STREAM_ERR
+ST_COUNT_BAD = _ST["COUNT_BAD"]["bm"]
+ST_COUNT_GOOD = _ST["COUNT_GOOD"]["bm"]
 # The four one-bit fields DRBG_READY, PREFETCHED, TIMEOUT_ERR and STREAM_ERR.
 ST_FLAGS = ST_DRBG_READY | ST_PREFETCHED | ST_TIMEOUT_ERR | ST_STREAM_ERR
 COUNT_BAD_MAX = (1 << _ST["COUNT_BAD"]["bw"]) - 1
+# The byte lane of STATUS that holds COUNT_BAD.
+ST_COUNT_BAD_LANE = _ST["COUNT_BAD"]["bp"] // 8
 COUNT_GOOD_MAX = (1 << _ST["COUNT_GOOD"]["bw"]) - 1
 TIMEOUT_MAX = (1 << _f(KM_SMP, "CFG_REG", "TIMEOUT")["bw"]) - 1
 
@@ -111,6 +115,27 @@ def status_write(**fields: int) -> int:
     for name, v in fields.items():
         meta = _ST[name]
         out |= (v << meta["bp"]) & meta["bm"]
+    return out
+
+
+# CFG.RSVD (15:1) is sw = rw (km_drbg_sampler.rdl), so a word write keeps it.
+CFG_PREFETCH = _f(KM_SMP, "CFG_REG", "PREFETCH")["bm"]
+CFG_RSVD = _f(KM_SMP, "CFG_REG", "RSVD")["bm"]
+CFG_TIMEOUT = _f(KM_SMP, "CFG_REG", "TIMEOUT")["bm"]
+
+
+def status_after_write(before: int, data: int, lanes: int) -> int:
+    """STATUS after a write of ``data`` to the byte lanes set in ``lanes``.
+
+    TIMEOUT_ERR and STREAM_ERR clear where a strobed data bit is 1; COUNT_BAD
+    and COUNT_GOOD clear to 0 when their strobed data is non-zero
+    (km_drbg_sampler.rdl, STATUS). DRBG_READY and PREFETCHED keep ``before``.
+    ``lanes`` covers each count field whole or not at all.
+    """
+    out = before & ~(data & lanes & ST_STICKY)
+    for bm in (ST_COUNT_BAD, ST_COUNT_GOOD):
+        if data & lanes & bm:
+            out &= ~bm
     return out
 
 
@@ -147,7 +172,9 @@ PREFETCH_WINDOW_CLKS = 1024
 BAD_LOOP_READS = COUNT_BAD_MAX + 3
 GOOD_LOOP_READS = COUNT_GOOD_MAX + 5
 EXTRA_READS = 2
-GOOD_SAT_ONE_IN = 3
+# A draw whose value no leg uses. It holds the stream position, so the draws
+# after it keep their seed-to-value mapping.
+SPARE_DRAW_N = 3
 STRM_CASES = (("b", RESET_T), ("c", 1), ("d", 2))
 PULSE_DELAY_MAX = 63
 PDATA_READS = 3
@@ -160,7 +187,6 @@ class Plan:
     seed: int
     t_drawn: int
     t_order: list[int]
-    good_sat: bool
     pulse_delay: int
     draws: list[tuple[str, object]] = field(default_factory=list)
 
@@ -170,13 +196,12 @@ def draw_plan(rng: SepSeededRng, seed: int) -> Plan:
     t_drawn = rng.randrange(DRAWN_T_RANGE[0], DRAWN_T_RANGE[1] + 1)
     order = [*FORCED_STALLED_T, t_drawn, RESET_T]
     rng.shuffle(order)
-    good_sat = rng.randrange(GOOD_SAT_ONE_IN) == 0
+    rng.randrange(SPARE_DRAW_N)
     pulse_delay = rng.randrange(PULSE_DELAY_MAX + 1)
-    plan = Plan(seed, t_drawn, order, good_sat, pulse_delay)
+    plan = Plan(seed, t_drawn, order, pulse_delay)
     plan.draws = [
         ("t_drawn", t_drawn),
         ("t_order", ",".join(str(t) for t in order)),
-        ("good_sat", int(good_sat)),
         ("pulse_delay_case_a", pulse_delay),
     ]
     return plan
@@ -211,7 +236,7 @@ def pack_seq(beats: list[Beat]) -> tuple[list[int], int]:
     """The four bytes a DATA read takes from ``beats`` in beat order, and the bytes it drops.
 
     Each beat gives its TSTRB-selected bytes, lanes 0 to 3 in order; bytes
-    past the fourth are dropped (architecture.adoc:828-831). A TSTRB 0x0 beat
+    past the fourth are dropped (architecture.adoc:826-829). A TSTRB 0x0 beat
     gives no byte. The text does not state where each byte lands in the word.
     """
     got: list[int] = []
@@ -258,6 +283,9 @@ class ExtPlan:
     pack_patterns: list[list[Beat]]
     strm_drop: tuple[int, int]
     strm_pulses: list[tuple[int, int]]
+    asm_rst_beat: Beat
+    asm_rst_word: int
+    held_wd: tuple[int, int]
     draws: list[tuple[str, object]] = field(default_factory=list)
 
 
@@ -324,7 +352,22 @@ def draw_ext_plan(seed: int) -> ExtPlan:
     ]
     rng.shuffle(delays)
     pulses = [(k, rng.getrandbits(32)) for k in delays]
-    plan = ExtPlan(irq_t, to_asm_t, to_asm_beat, pre, gaps, pack_patterns, drop, pulses)
+    asm_rst_beat = _beat(rng, _strb(rng, rng.randrange(1, WORD_BYTES)))
+    asm_rst_word = rng.getrandbits(32)
+    held_wd = (rng.getrandbits(32), rng.getrandbits(32))
+    plan = ExtPlan(
+        irq_t,
+        to_asm_t,
+        to_asm_beat,
+        pre,
+        gaps,
+        pack_patterns,
+        drop,
+        pulses,
+        asm_rst_beat,
+        asm_rst_word,
+        held_wd,
+    )
     plan.draws = [
         ("irq_gate_t", irq_t),
         ("to_asm_t", to_asm_t),
@@ -335,5 +378,6 @@ def draw_ext_plan(seed: int) -> ExtPlan:
         ("pack_beats", sum(len(p) for p in pack_patterns)),
         ("strm_drop_gap", drop[1]),
         ("strm_pulse_delays", ",".join(str(k) for k, _ in pulses)),
+        ("asm_rst_strb", f"0x{asm_rst_beat[1]:x}"),
     ]
     return plan

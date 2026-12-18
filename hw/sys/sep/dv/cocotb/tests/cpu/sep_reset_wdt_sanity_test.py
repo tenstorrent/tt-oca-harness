@@ -11,20 +11,22 @@ The reset_wdt_sanity firmware:
     probe is writable again after release;
   * checks that a write and a read to an unmapped fabric gap each raise a D-bus-error NMI
     (count == 2), the load's with the load-bus-error ``mcause`` and its address in ``mdseac``;
-  * stores to a target that answers DECERR (the reset-controller gap) and to one that answers
-    SLVERR (the read-only entropy pool), and reports the NMI count, ``mcause`` and ``mdseac`` of
-    each; then stores to an OKAY register (OTBN ``INTR_ENABLE``) and restores it, and reports
+  * stores to a target that answers DECERR (the Reserved gap past the reset-controller page)
+    and to one that answers SLVERR (the read-only entropy pool), and reports the NMI count,
+    ``mcause`` and ``mdseac`` of each; then stores to an OKAY register (OTBN ``INTR_ENABLE``) and restores it, and reports
     the NMI count and the readback;
   * exercises WDT bark -> NMI, pet, disable-freeze and re-bark, then lets the WDT run to BITE.
 
 fw/startup/crt0.s emits PASS/FAIL magic from main()'s return code. After PASS the test also
 observes the BITE reset request on the ``sep`` output ``wdt_timer_rst_req_o``.
 
-Store-response contract. The CPU LSU passes the AXI B response of a store to the core. The
-VeeR EL2 Programmer's Reference Manual (linked from ``hw/sys/sep/doc/cpu.adoc``) states that a
-store that ends with a bus error is reported as an imprecise non-maskable interrupt with
-``mcause`` = 0xF000_0000 (store bus error), that ``mdseac`` captures the address of the store
-and stays locked until software writes ``mdeau``. The B response of each store is read on the
+Store-response contract. The CPU LSU passes the AXI B response of a store to the core. A
+store that ends with a bus error is reported as a bus-error NMI with ``mcause`` = 0xF000_0000
+(``hw/sys/sep/doc/cpu.adoc:74-75``). ``mdseac`` captures the address of the store and stays
+locked until software writes ``mdeau`` (VeeR EL2 Programmer's Reference Manual, chapter
+"Memory Map": section "Imprecise Bus Error Non-Maskable Interrupt" and the register
+sections "D-Bus First Error Address Capture Register (mdseac)" and "D-Bus Error Address
+Unlock Register (mdeau)"). The B response of each store is read on the
 PR-LSU-XBAR tap (``env/sep_fabric_tap.py``, the LSU demux port to the local crossbar): the
 tap runs from the CPU release to the firmware verdict, and each B is paired with its AW by
 AXI ID in issue order. A store is found by the 64-bit word of its address (the LSU aligns
@@ -35,8 +37,8 @@ AWADDR to 8 bytes outside side-effect regions). This test grades, from the firmw
                      store address, which also equals the address the testbench derives
                      from the register map. A missing AW or B, a wrong BRESP, a store that
                      completes with no NMI (nmi=0), or a wrong ``mcause`` or ``mdseac``
-                     fails. Targets: ``hw/sys/sep/regs/sep.rdl`` (reset-controller aperture:
-                     DECERR write response past its one register) and
+                     fails. Targets: ``hw/sys/sep/regs/gen/adoc/memory_map.adoc`` (the
+                     Reserved row past the reset-controller page: DECERR) and
                      ``hw/sys/sep/doc/entropy_pool.adoc`` (a write to any offset ends with
                      BRESP=SLVERR).
   CHK-STORE-OK-QUIET the OKAY store and its restore (the two AWs to the OKAY word after
@@ -99,7 +101,8 @@ import pyuvm
 from cocotb.triggers import ReadOnly, RisingEdge
 from env.sep_bit_watch import BitMark, BitWatchTimeout, SepBitWatch
 from env.sep_boot_scoreboard import SepBootScoreboard
-from env.sep_fabric_tap import SepFabricTap, TapBeat
+from env.sep_decode_resp import RESP_CODE, expected_unbacked, sep_map_row
+from env.sep_fabric_tap import SepFabricTap, TapBeat, write_pairs
 from env.sep_fcov_gate import close_graded_window, open_graded_window
 from env.sep_ras_map import RasChkLines, check_tap_width, ras_bit
 from sep_base_test import sep_base_test
@@ -132,22 +135,21 @@ _WIRE_LINE_RE = re.compile(
 _WRITABLE_SUFFIX = " reset wire OK, writable after release"
 _BANNER = "SEP reset+WDT sanity test"
 
-# Store-response legs. VeeR EL2 Programmer's Reference Manual (linked from
-# hw/sys/sep/doc/cpu.adoc), non-maskable interrupt mcause values: 0xF000_0000 is
-# a store bus error and 0xF000_0001 a load bus error.
+# Store-response legs. Bus-error NMI mcause values (hw/sys/sep/doc/cpu.adoc:74-75):
+# 0xF000_0000 is a store bus error and 0xF000_0001 a load bus error.
 _MCAUSE_STORE_BUS_ERR = 0xF000_0000
 _MCAUSE_LOAD_BUS_ERR = 0xF000_0001
-# Store address of each error-response leg, from the register map: the word past
-# the reset-controller register (its aperture answers DECERR past the register,
-# hw/sys/sep/regs/sep.rdl) and the entropy pool STATUS register (any write is
-# SLVERR, hw/sys/sep/doc/entropy_pool.adoc).
-_RESET_CTRL_END = sym("SEP_RESET_CTRL_REG_MAP_BASE_ADDR") + sym("SEP_RESET_CTRL_REG_MAP_SIZE")
+# Store address of each error-response leg, from the memory map: the first word
+# of the Reserved row past the reset-controller page (DECERR) and the entropy
+# pool STATUS register (any write is SLVERR, hw/sys/sep/doc/entropy_pool.adoc).
 _STORE_ERR_ADDR = {
-    "DECERR": SEP_RESET_CTRL_SW_RESET_N + 0x8,
+    "DECERR": sep_map_row(SEP_RESET_CTRL_SW_RESET_N).end + 1,
     "SLVERR": sym("ENTROPY_POOL_STATUS_REG_ADDR"),
 }
-if _STORE_ERR_ADDR["DECERR"] < _RESET_CTRL_END:
-    raise RuntimeError("the DECERR store address is inside the reset-controller register map")
+# The DECERR store and the CHK-BADADDR load 8 bytes above it.
+for _addr, _op in ((_STORE_ERR_ADDR["DECERR"], "w"), (_STORE_ERR_ADDR["DECERR"] + 0x8, "r")):
+    if expected_unbacked(_addr, _op).resp != RESP_CODE["DECERR"]:
+        raise RuntimeError(f"0x{_addr:08x}: the memory map states no DECERR here")
 _OKAY_ADDR = sym("OTBN_INTR_ENABLE_REG_ADDR")
 # The value the restore store writes: the RDL reset of OTBN INTR_ENABLE.
 _OKAY_RESET = OTBN.reset("INTR_ENABLE")
@@ -592,24 +594,6 @@ class sep_reset_wdt_sanity_test(sep_base_test):
         )
 
     @staticmethod
-    def _write_pairs(tap: SepFabricTap) -> list[tuple[TapBeat, TapBeat | None]]:
-        """Every AW of the tap with its B (None when no B came), paired by AXI ID in order."""
-        open_aw: dict[int | None, list[int]] = {}
-        pairs: list[list] = []
-        for beat in tap.since(0):
-            if beat.ch == "aw":
-                open_aw.setdefault(beat.id, []).append(len(pairs))
-                pairs.append([beat, None])
-            elif beat.ch == "b":
-                queue = open_aw.get(beat.id)
-                if not queue:
-                    raise AssertionError(
-                        f"PR-LSU-XBAR B with id={beat.id} at {beat.t_ps} ps has no open AW"
-                    )
-                pairs[queue.pop(0)][1] = beat
-        return [(aw, b) for aw, b in pairs]
-
-    @staticmethod
     def _to(pairs: list[tuple[TapBeat, TapBeat | None]], addr: int) -> list:
         """The pairs whose AW is in the 64-bit word of ``addr``.
 
@@ -654,7 +638,7 @@ class sep_reset_wdt_sanity_test(sep_base_test):
 
     def _grade_store_responses(self, console: str, tap: SepFabricTap) -> None:
         """Grade the firmware store-response records and the bus B responses."""
-        pairs = self._write_pairs(tap)
+        pairs = write_pairs(tap)
         recs = [m.groups() for m in _STORE_ERR_RE.finditer(console)]
         kinds = sorted(r[0] for r in recs)
         assert kinds == sorted(_STORE_ERR_ADDR), (

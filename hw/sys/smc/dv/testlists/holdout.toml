@@ -35,10 +35,11 @@ schema_version = 1
 #     `hosted` because those groups do not run the UVM framework. Each group is
 #     named for the verification scope it exercises (`csr_uvm_extended`,
 #     `wdt_uvm_extended`, `cg_uvm_extended`, `mailbox_uvm_extended`,
-#     `reset_uvm_extended`) and runs on demand.
+#     `reset_uvm_extended`, `zeroer_uvm_extended`) and runs on demand.
 #     `uvm_extended` (not scope-named) collects the UVM leaves that run on Verilator or VCS;
 #     the two left out of it are kept on VCS, a four-state simulator, because each samples
-#     DUT taps on every clock of its watch window with `$isunknown` as a check term of its own.
+#     DUT taps on every clock of its watch window with `$isunknown` as a check term of its own,
+#     and `zeroer_uvm_extended` runs on VCS only.
 #
 # `ci` marks the leaves a hosted runner can run to PASS; no entry here carries
 # it.
@@ -65,20 +66,6 @@ expect_fail_match = "CHK-WARM-DOMAIN-ACCESS-IN-RESET FAIL"
 args = ["+smc_misc_warm_in_reset_assertoff"]
 
 [[tests]]
-# The CLA global clock-halt request is a set-only flop (cla_action_gen.sv)
-# cleared by the SMC primary reset alone; the W2C, EnableEap and
-# DisableGlobalClockHalt do not reach it, where the wrapper port, dfd.adoc and
-# dfd_cla.rdl describe a level that follows the action.
-name = "smc_dfd_cla_clock_halt_release_test"
-module = "smc_dfd_cla_clock_halt_release_test"
-seed = 1
-timeout_sec = 1800
-tags = ["rtl_issue"]
-run_modes = ["smoke"]
-expect_fail = "the CLA clock-halt request stays asserted after the action drops and DisableGlobalClockHalt is set"
-expect_fail_match = "CHK-CLA-CLOCK-HALT-RELEASE FAIL"
-
-[[tests]]
 name = "smc_prod_rom_occp_ready_test"
 module = "smc_prod_rom_occp_ready_test"
 seed = 1
@@ -90,28 +77,9 @@ firmware = { name = "prod_rom", mode = "bootrom" }
 # RESET_VECTOR before any core fetches (same first-boot path as SMC_002).
 # Real fuse sense (no +skip_fuse_sense): the ROM reads straps and fuses itself.
 args = [
-    "+rom_bin64=prod_rom.bin64",
+    "+smc_rom_image=prod_rom.bin64",
     "+smc_hold_cpu_boot",
 ]
-
-[[tests]]
-# An FLR edge that lands while the cool-reset hold counter is running restarts
-# the pre-reset counter (smc_cool_reset_wrap.sv: flr_counter_state is IDLE
-# during the hold), and when that count outlasts the hold rst_cool_no pulses a
-# second time; clk_rst.adoc states the sequencer is not a queue of overlapping
-# FLR requests. The arm leg measures the single-request pulse first.
-name = "smc_flr_hold_edge_requeue_test"
-module = "smc_flr_hold_edge_requeue_test"
-seed = 1
-timeout_sec = 1800
-tags = ["rtl_issue"]
-run_modes = ["smoke"]
-expect_fail = "an FLR edge inside the cool-reset hold starts a second cool pulse after the first"
-expect_fail_match = "CHK-FLR-NO-REQUEUE FAIL: .*a second fall [0-9]+ edges after the third edge"
-# The second cool pulse also fires the bench's one-pulse-per-FLR-edge
-# assertion, which on Verilator would stop the run before this leaf's own
-# check line; the plusarg holds that one assertion off here.
-args = ["+smc_flr_requeue_assertoff"]
 
 [[tests]]
 # Observation leaf: the FLR pre-delay is N+1 clk_ref_i cycles, the
@@ -322,12 +290,10 @@ tests = [
 [[groups]]
 # Filed-defect reproducers; the weekly tier's own row.
 name = "rtl_issue"
-expected_count = 4
+expected_count = 2
 tests = [
     "smc_warm_domain_access_during_reset_test",
-    "smc_dfd_cla_clock_halt_release_test",
     "smc_spm_write_cut_by_warm_reset_test",
-    "smc_flr_hold_edge_requeue_test",
 ]
 
 [[groups]]
@@ -345,3 +311,19 @@ expected_count = 1
 tests = [
     "smc_flr_counter_timing_obs_test",
 ]
+
+[[tests]]
+# Checks held W/B cool-reset interruption, register defaults and fresh recovery.
+name = "smc_zeroer_reset_during_operation_test"
+module = { uvm = "smc_zeroer_reset_during_operation_test" }
+seed = 1
+timeout_sec = 1800
+tools = ["vcs"]
+run_modes = ["smoke"]
+tags = ["uvm", "zeroer", "reset"]
+
+[[groups]]
+# On-demand Zeroer cool-reset and recovery scenarios.
+name = "zeroer_uvm_extended"
+expected_count = 1
+tests = ["smc_zeroer_reset_during_operation_test"]

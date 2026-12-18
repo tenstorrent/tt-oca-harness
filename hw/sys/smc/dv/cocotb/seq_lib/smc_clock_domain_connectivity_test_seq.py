@@ -1,12 +1,12 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
-"""The UART 16550 runs on clk_periph_i: its bit time is 16 x (DIVISOR + 1) peripheral clocks.
+"""The UART 16550 runs on clk_periph_i: its bit time is 16 x DIVISOR peripheral clocks.
 
 ``clk_rst.adoc`` (The Peripheral Clock Domain) lists the UART 16550 among the
 controllers that "operate within this clock domain" and notes that the
 peripheral register crossbar runs on the SMC clock with a CDC bridge into the
 peripheral clock downstream. The 16550 baud generator divides its clock by
-16 x (DIVISOR + 1) per bit, so a frame of all-zero data bits keeps TX low for
+16 x DIVISOR per bit, so a frame of all-zero data bits keeps TX low for
 exactly nine bit times (start plus eight data bits) before the stop bit. That
 low pulse is timestamped on ``tb_uart0_tx_from_dut`` at simulation-time
 resolution and compared with nine bit times of the run's ``clk_periph_i``
@@ -17,8 +17,9 @@ tolerance.
 Only the UART cell of the peripheral-clock scenario is closed here. AVSBus,
 I2C and I3C timing needs their bus protocols in flight; the PLL wrapper is a
 behavioural model in this bench (no reference-clock consumer to observe) and
-``rst_telemetry_ni`` is tied to the cold reset in ``tb_top``, so those cells
-are named and left open.
+this leaf does not drive the telemetry reset, which
+``smc_telemetry_reset_hold_test`` holds on its own, so those cells are named
+and left open here.
 """
 
 from __future__ import annotations
@@ -42,7 +43,7 @@ LCR_DLAB = 0x80
 LCR_8N1 = 0x03
 UART_DIVISOR = 0x000F
 UART_TX_BYTE = 0x00
-# 16550: 16 baud-generator ticks per bit, generator divides by DIVISOR + 1.
+# 16550: 16 baud-generator ticks per bit, generator divides by DIVISOR.
 TICKS_PER_BIT = 16
 # Start bit plus eight zero data bits.
 LOW_BITS = 9
@@ -71,9 +72,9 @@ class smc_clock_domain_connectivity_test_seq(SmcCsrSeq):
         periph_ps = int(round(self.cfg.periph_clk_period_ns * 1000))
         smc_ps = int(round(self.cfg.smc_clk_period_ns * 1000))
         assert periph_ps != smc_ps, "the run's clock periods must differ for the domain compare"
-        bit_ps = TICKS_PER_BIT * (UART_DIVISOR + 1) * periph_ps
+        bit_ps = TICKS_PER_BIT * UART_DIVISOR * periph_ps
         self.expected_ps = LOW_BITS * bit_ps
-        self.smc_alias_ps = LOW_BITS * TICKS_PER_BIT * (UART_DIVISOR + 1) * smc_ps
+        self.smc_alias_ps = LOW_BITS * TICKS_PER_BIT * UART_DIVISOR * smc_ps
         self.tolerance_ps = TOLERANCE_PERIPH_CLOCKS * periph_ps
         assert abs(self.smc_alias_ps - self.expected_ps) > self.tolerance_ps
 
@@ -131,5 +132,5 @@ class smc_clock_domain_connectivity_test_seq(SmcCsrSeq):
             "CHK-CLOCK-DOMAIN-NOT-CLOSED: avsbus-on-clk-periph, i2c-on-clk-periph, "
             "i3c-on-clk-periph (bus protocol not driven here); clk-ref-reaches-pll-wrapper (PLL "
             "wrapper is a behavioural model in this bench); telemetry-reset-asserted/released "
-            "(rst_telemetry_ni tied to the cold reset in tb_top)"
+            "(not driven by this leaf; smc_telemetry_reset_hold_test holds rst_telemetry_ni)"
         )

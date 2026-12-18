@@ -36,8 +36,8 @@ endif::backend-html5[]
 |`sep_axi_in_resp_o` |`smc_sep_in_56_64_6_12_axi_resp_t` |Output |- |SEP AXI response. |Input Fabric → SEP |N/A, leave floating if unused
 |`output_axi_req_o` |`smc_sys_out_56_64_8_12_axi_req_t` |Output |- |Filtered and remapped AXI output request (56-bit addr, 64-bit data, 8-bit ID, 12-bit user). |Output Fabric → External system resources |N/A, leave floating if unused
 |`output_axi_resp_i` |`smc_sys_out_56_64_8_12_axi_resp_t` |Input |- |Filtered and remapped AXI output response. |External system resources → Output Fabric |N/A, tie to '0 if unused
-|`efuse_bank_ctrl_req_o` |`smc_pkg::smc_axil_32_32_req_t` |Output |- |eFuse bank control AXI-Lite request. |eFuse controller → eFuse Shim |N/A
-|`efuse_bank_ctrl_resp_i` |`smc_pkg::smc_axil_32_32_resp_t` |Input |- |eFuse bank control AXI-Lite response. |eFuse Shim → eFuse controller |N/A
+|`efuse_bank_ctrl_req_o` |`smc_pkg::smc_axil_32_32_req_t` |Output |- |eFuse bank control AXI-Lite request. |eFuse wrapper → eFuse Shim |N/A
+|`efuse_bank_ctrl_resp_i` |`smc_pkg::smc_axil_32_32_resp_t` |Input |- |eFuse bank control AXI-Lite response. |eFuse Shim → eFuse wrapper |N/A
 |`efuse_shim_command_req_o` |`smc_efuse_pkg::fuse_command_req_t` |Output |- |eFuse command interface request. |eFuse controller → eFuse Shim |N/A
 |`efuse_shim_command_resp_i` |`smc_efuse_pkg::fuse_command_resp_t` |Input |- |eFuse command interface response. |eFuse Shim → eFuse controller |N/A
 |`shadow_regs_o` |`smc_efuse_pkg::efuse_map_t` |Output |- |eFuse shadow register output. |eFuse controller → External systems |N/A
@@ -78,13 +78,15 @@ endif::backend-html5[]
 |`isolate_req_ack_i` |`logic` |Input |`[31:0]` |Isolation acknowledge from 32 subsystems; bit i high ends the isolation sequence's wait for subsystem i. Lower it before `isolate_req_o[i]` falls. |32 subsystems → Reset Unit |Tie to '0 if unused
 |`isolate_req_o` |`logic` |Output |`[31:0]` |Isolation request output for 32 subsystems. |Reset Unit → 32 subsystems |N/A
 |`ss_reset_complete_i` |`logic` |Input |`[31:0]` |Subsystem reset completion status. |32 subsystems → Reset Unit |32'hFFFFFFFF
-|`ss_config_o` |`logic` |Output |`[31:0]` |Subsystem configuration output. |Reset Unit → 32 subsystems |N/A
+|`ss_config_o` |`logic` |Output |`[31:0]` |Subsystem configuration output; the `SS_CONFIG` register itself. `SS_CONFIG_LOCK` blocks writes and does not gate the output. Resets to 0 with the primary reset. |Reset Unit → 32 subsystems |N/A
 |`ss_reset_ctrl_o` |`smc_reset_unit_pkg::reset_ctrl_t` |Output |`[31:0]` |Subsystem reset control output array. |Reset Unit → 32 subsystems |N/A
 |`sync_irq_o` |`logic` |Output |1 |Software-controlled global synchronisation bit (`SYNC_REG.sync` in the reset unit). Not an interrupt aggregate output. |Reset unit → External |N/A
 |`gpio_interrupt_o` |`logic` |Output |`[NumGpioWraps-1:0]` |Raw GPIO interrupt vector from the padring, one bit per GPIO wrap (bonded + unbonded). Software reads GPIO status registers to identify the interrupt source. Already OR-reduced into `peripheral_interrupts_o[29:28]` internally. |`smc_padring` → external consumers |N/A, leave floating if unused
 |`uart_interrupt_o` |`logic` |Output |`[NumUart-1:0]` |Raw UART interrupt outputs, one bit per UART instance, in the peripheral clock domain. Already aggregated into `peripheral_interrupts_o[21:18]` internally via CDC. |`uart_wrap` → external consumers |N/A, leave floating if unused
-|`smc_rom_intf_req_o` |`rom_req_t` |Output |- |ROM memory interface request. Width depends on CPU cluster configuration |CPU cluster → Boot ROM |N/A
-|`smc_rom_intf_rsp_i` |`rom_rsp_t` |Input |- |ROM memory interface response. Width depends on CPU cluster configuration |Boot ROM → CPU cluster |N/A
+|`i2c_interrupt_o` |`logic` |Output |`[NumI2c-1:0]` |Raw I2C interrupt outputs, one bit per I2C instance, in the peripheral clock domain. Each bit is a combinational OR of the instance's enabled interrupt-state flops and can glitch; a consumer in another clock domain synchronizes it. The same interrupts reach `peripheral_interrupts_o[25:23]` (PLIC IDs 279-281) through a synchronizer. |`i2c_wrap` → external consumers |N/A, leave floating if unused
+|`i3c_interrupt_o` |`logic` |Output |`[NumI3c-1:0]` |Raw I3C interrupt outputs, one bit per I3C instance, in the peripheral clock domain. Each bit is a combinational OR of the instance's enabled interrupt-state flops and can glitch; a consumer in another clock domain synchronizes it. The same interrupts reach `peripheral_interrupts_o[17:12]` (PLIC IDs 268-273) through a synchronizer. |`i3ccore_wrapper` → external consumers |N/A, leave floating if unused
+|`smc_rom_intf_req_o` |`rom_req_t` |Output |- |ROM memory interface request. Width depends on CPU cluster configuration. Members and bit positions: SMC Boot ROM chapter, SMC ROM request and response members table. |CPU cluster → Boot ROM |N/A
+|`smc_rom_intf_rsp_i` |`rom_rsp_t` |Input |- |ROM memory interface response. Width depends on CPU cluster configuration. Members and bit positions: SMC Boot ROM chapter, SMC ROM request and response members table. |Boot ROM → CPU cluster |N/A
 |`smc_scratch_ram_intf_req_o` |`scratch_ram_req_t` |Output |`[NUM_SRAM_BANKS2-1:0]` |Scratch RAM interface requests. Width depends on CPU cluster configuration |CPU cluster → Scratch RAM banks |N/A
 |`smc_scratch_ram_intf_rsp_i` |`scratch_ram_rsp_t` |Input |`[NUM_SRAM_BANKS2-1:0]` |Scratch RAM interface responses. Width depends on CPU cluster configuration |Scratch RAM banks → CPU cluster |N/A
 |`smc_l1_icache_tag_intf_req_o` |`l1_icache_tag_req_t` |Output |`[NumIcacheTagBanks-1:0]` |L1 I-cache tag interface requests. Width depends on CPU cluster configuration |CPU cluster → L1 I-cache tag banks |N/A
@@ -101,8 +103,8 @@ endif::backend-html5[]
 |`timer_count_o` |`logic` |Output |`[63:0]` |64-bit system timer count output for Open Chiplet Time Synchronization (OCTS). |System Timer OCTS → External systems |N/A
 |`jtag_reset_ctrl_i` |`smc_pkg::jtag_smc_reset_ctrl_t` |Input |- |Typed reset-override control struct carrying all SMC reset override enables and active-low values. Driven by DTP via JTAG IC_RESET. Tie all enables to 0 when not used. |DTP → SMC reset unit |All enables 0
 |`cla_gpio_enable_o` |`logic` |Output |1 |CLA GPIO enable output. |DFD controller → CLA |N/A
-|`tdr_dbg_ctrl_clock_stop_en_i` |`logic` |Input |1 |DEBUG_CONTROL CLA clock-stop enable. |DTP → DFD |1'b0
-|`tdr_dbg_ctrl_clocks_stopped_by_cla_o` |`logic` |Output |1 |CLA clock-halt request, set by a halt-clock action and held until primary reset, under enable; its rising edge pulses `cpu_interrupts_o[NumExtInterrupts+64]` (internal interrupt 0), bit 320. |DFD → DTP / interrupt |N/A
+|`tdr_dbg_ctrl_clock_stop_en_i` |`logic` |Input |1 |DEBUG_CONTROL CLA clock-stop enable. Asynchronous; synchronized into `clk_smc_i`. |DTP → DFD |1'b0
+|`tdr_dbg_ctrl_clocks_stopped_by_cla_o` |`logic` |Output |1 |CLA clock-halt request, set by a halt-clock action and held until primary reset, under enable, registered on `clk_smc_i`; its rising edge pulses `cpu_interrupts_o[NumExtInterrupts+64]` (internal interrupt 0), bit 320. |DFD → DTP / interrupt |N/A
 |`xtrigger_ss_i` |`smc_pkg::xtrigger_t` |Input |- |Cross-trigger subsystem input. SMU drives from `dtp_xtrig_ctm_src_req[1:0]`. Internal SMU connection; not an SMU external port. |SMU internal: DTP `xtrig_ctm_src_req_o[1:0]` → SMC |N/A
 |`xtrigger_ss_o` |`smc_pkg::xtrigger_t` |Output |- |Cross-trigger subsystem output. SMU routes to `dtp_xtrig_ctm_dst_req[1:0]`. Internal SMU connection; not an SMU external port. |SMU internal: SMC → DTP `xtrig_ctm_dst_req_i[1:0]` |N/A
 |`trace_mem_req_o` |`dfd_trace_mem_pkg::SinkMemPktIn_s` |Output |`[TRC_RAM_INSTANCES-1:0]` |Trace memory interface requests. |DFD controller → Trace memory |N/A, leave floating if unused

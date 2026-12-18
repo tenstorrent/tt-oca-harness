@@ -13,30 +13,65 @@ response: inside the extent, past it, and in a reserved row between apertures.
 ``env/sep_decode_resp.py`` imports the view; the config refuses to build if a
 probe the refusal checkers grade is not a refusal there.
 
+The map's response columns state how SEP answers "as seen at its inbound AXI
+port" (hw/sys/sep/doc/memory_map.adoc:71-74). The leaf therefore walks every
+probe and tail twice: first on the CPU-LSU splice, then on the SMN inbound
+master (m_axi). The cell checks below (the refusal checks, CHK-ARRAY-TAIL,
+CHK-UNMAPPED-CODE, CHK-CPU-CTRL-BASE-CODE) grade the m_axi walk. On the
+CPU-LSU walk a cell is graded only where a spec text states it for every
+initiator (CHK-UNMAPPED-LSU-CODE); the leaf logs every other CPU-LSU cell as
+OBS-UNMAPPED-LSU with the inbound-port cell next to it.
+
+CTRL-UNMAPPED-INBOUND-ADMIT: inbound filter entry ADMIT_ENTRY admits m_axi
+reads and writes from its slot's programmed START_ADDR to the last probed word.
+It is programmed from the CPU-LSU splice and must read back enabled with read
+and write allowed and the programmed END_ADDR, and an m_axi read of
+SEP_NMI_VEC must return its programmed value with OKAY. A filter that refuses
+the walk would answer its own DECERR; this control shows the walk reaches the
+fabric behind the filter. The leaf stops with CTRL-MISSING otherwise. The
+entry's changed words take their new values in the snapshot during the walk
+and are written back before the closing compare.
+
 CHK-UNMAPPED-LIVE is the positive control. Every programmed live word next to a
 probed hole is written with a distinct value and must read it back OKAY, so the
 bus reaches each block and a write or read alias is visible. A live word whose
-RDL field has no reset (the generated IP-XACT gives it no reset element) has no
+RDL field has no reset (the generated register header records none for it) has no
 value before its first write, so it is written before any read of it.
 
 CHK-SYSCSR-HOLE-REFUSE, CHK-SYS-RESERVED-REFUSE, CHK-MBOX-UPPER-REFUSE,
 CHK-EFUSE-CTRL-PAST-REFUSE, CHK-EFUSE-MMR-PAST-REFUSE and CHK-SPI-PAST-REFUSE:
-every read and write in that set is refused (never OKAY, never a timeout).
+every m_axi read and write in that set is refused (never OKAY, never a
+timeout).
 
-CHK-SYSCSR-HOLE-DECODE: no system-CSR hole or reserved-row probe reaches the
-system-CSR AXI-Lite port. The system-peripherals crossbar refuses them itself,
-so a write answers DECERR rather than the SLVERR the AXI-Lite converter makes of
-any write error behind it. A watched write and read of SEP_NMI_VEC must each
-show their handshake at that port, so a watcher that sees nothing fails.
+CHK-UNMAPPED-LSU-CODE: every CPU-LSU probe and tail access whose cell a spec
+text states for every initiator answers that cell, and no CPU-LSU access times
+out. Those cells are the peripheral crossbar's DECERR span outside the mailbox
+and system CSR pages (hw/sys/sep/doc/fabric.adoc:145-152: the SEP_LOCAL
+initiator reaches the same decode), the SPI controller page past its extent
+(sep_memory_map.rdl:47-48), and the SLVERR a generated register block gives
+past its last register (hw/sys/sep/doc/memory_map.adoc:83-84). The config
+refuses to build if a cell in the DECERR span is not DECERR in the map.
 
-CHK-SYS-RESERVED-NO-LOOPBACK: no system-CSR hole or reserved-row probe arrives
-at the local crossbar's ext initiator. The peripheral crossbar forwards an
-address outside the mailbox and system CSR windows back to that initiator
-(``hw/sys/sep/doc/fabric.adoc``), so a reserved address the local crossbar sends
-to sep_system_peripherals returns there instead of being refused at its first
-decode. A watched write and read of the first External address, which takes
-that route, must each show their handshake at the ext initiator, so a watcher
-that sees nothing fails.
+CHK-SYSCSR-HOLE-DECODE: a system-CSR hole or reserved-row probe reaches the
+system-CSR AXI-Lite port exactly when it lies in the scratch page or a system
+CSR page. The peripheral crossbar sends those pages whole to the system CSR
+block and answers the rest of 0x10A0_8000-0x10A4_FFFF itself
+(hw/sys/sep/doc/fabric.adoc:147-152, hw/sys/sep/doc/memory_map.adoc:113-114).
+The page bounds are the unit rows of the generated map. The walk must watch
+probes of both kinds. A watched write and read of SEP_NMI_VEC must each show
+their handshake at that port, so a watcher that sees nothing fails.
+
+CHK-SYS-RESERVED-NO-LOOPBACK: no system-CSR hole probe and no reserved-row
+probe in 0x10A0_8000-0x10A4_FFFF arrives at the local crossbar's ext initiator.
+The peripheral crossbar answers that span itself with DECERR
+(hw/sys/sep/doc/fabric.adoc:148-152), so none of those probes returns there.
+The peripheral crossbar forwards every other address below 0x4000_0000 to the
+ext initiator (fabric.adoc:152-154), and no text states which local-crossbar
+target takes a reserved address above that span, so each such probe's arrival
+or non-arrival is logged as OBS-SYS-RESERVED-ROUTE with that open spec
+question. The walk must grade at least one probe. A watched write and read of
+the first External address, which takes that route, must each show their
+handshake at the ext initiator, so a watcher that sees nothing fails.
 
 CHK-TOKEN-FAULT-EXTENT: TOKEN_MATCH_FAULT, the last register the RDL gives the
 eFuse token MMR, reads OKAY with its RDL reset, and the first word after it is
@@ -61,43 +96,46 @@ extents, reads cover both 32-bit lanes of the bus. The monitor lane-checks the
 read data of every error response for X/Z, so an unknown payload fails instead
 of reading as zero; every such read must have been lane-checked. The golden is
 the memory-map RDL, hw/sys/sep/regs/include/sep_memory_map.rdl;
-hw/sys/sep/doc/fabric.adoc:143-146 states the DECERR class between the
-register blocks of the system CSR windows. The eFuse token span past the
-efuse_mmr extent answers DECERR, 0xBADCAB1E
-(hw/sys/sep/regs/include/sep_memory_map.rdl:52; the sibling
-efuse_interface_ctrl answers SLVERR at :49).
-hw/sys/sep/doc/otp_fuse_controller.adoc:44-47 gives SLVERR up to "the end of
-the last register window", which can mean the last token register
-(0x1093_0573) or the aperture end (0x1093_05FF), so the leaf also logs each
-code of the span as OBS-EFUSE-TOKEN-PAST-CODE.
+hw/sys/sep/doc/fabric.adoc:150-152 states DECERR for the
+addresses of 0x10A0_8000-0x10A4_FFFF outside the mailbox and system CSR pages.
+The eFuse token span past the efuse_mmr extent answers SLVERR, 0x0
+(hw/sys/sep/doc/otp_fuse_controller.adoc:51-52). The first two
+words past the SPI host extent answer SLVERR with read data 0xFFFFFFFF and the
+rest of its page SLVERR, 0xBADCAB1E (sep_memory_map.rdl:47-48, the past-extent
+response and its note). Those two words also
+latch PERIPH_BUS_ERR_STATUS.spi, which sep_irq_ip_to_aggregator_test grades; no
+other probe lies in a span whose note latches a bus-error flag.
 The in-extent holes, one word between two mailbox sub-blocks and one between
 two SEP CPU control registers on each bus lane, are read, written and read
 again. The mailbox word answers the gap response of the mailbox wrapper
 (ocah_gap_resp, hw/ip/axi_lite_mailbox_unit/regs/axil_mailbox_sep_wrap.rdl:35,
 SLVERR, 0x0) and the SEP CPU control word the SEP hole response (ocah_hole_resp,
-hw/sys/sep/regs/include/sep_memory_map.rdl:13, OKAY, 0x0), so the second read
+hw/sys/sep/regs/include/sep_memory_map.rdl:16, OKAY, 0x0), so the second read
 shows the write was discarded.
 
 CHK-CPU-CTRL-BASE-CODE: offset 0 of SEP CPU control lies below its first
 register, CLOCK_GATE_CTRL, inside the unit's decoded extent. After the graded
-walk the leaf reads it, writes PROBE_WDATA and reads it again: each access
+walks the leaf reads it on m_axi, writes PROBE_WDATA and reads it again: each access
 completes with OKAY and both reads return 0x0. The golden is the SEP hole
-response, hw/sys/sep/regs/include/sep_memory_map.rdl:13 (OKAY, 0x0 / OKAY,
-defined at :8), and doc/trm/src/memory_map.adoc:80-81 (the Hole in Extent
-column covers an unbacked offset inside the decoded extent) with :114-115 (an
+response, hw/sys/sep/regs/include/sep_memory_map.rdl:16 (OKAY, 0x0 / OKAY,
+defined at :11), and doc/trm/src/memory_map.adoc:172-173 (the Hole in Extent
+column covers an unbacked offset inside the decoded extent) with :83-84 (an
 OKAY read returns the listed data and a write has no effect). The word is not
-an in-extent hole probe, so CHK-UNMAPPED-CODE does not grade it.
+an in-extent hole probe, so CHK-UNMAPPED-CODE does not grade it. The same
+accesses on the CPU-LSU splice are logged as OBS-UNMAPPED-LSU.
 
-CHK-UNMAPPED-NO-ALIAS: no refused read returns a programmed value, no probe
-write moves a watched live word, and a closing re-read of every live word
-matches the snapshot.
+CHK-UNMAPPED-NO-ALIAS: on either master, no refused read returns a programmed
+value and no probe write moves a watched live word, and a closing re-read of
+every live word matches the snapshot.
 
-CHK-UNMAPPED-PINS: the DECERR beats the bus monitor saw equal the DECERR
-responses the master reported.
+CHK-UNMAPPED-PINS: the DECERR beats the s_axi monitor saw equal the DECERR
+responses the CPU-LSU master reported, and the DECERR R beats the m_axi monitor
+saw equal the DECERR reads the inbound master reported.
 
-FCOV gate: the window of this leaf opens right before the probe walk, only
-when no check has failed before it, and closes after the tail walk, before the
-closing re-read and the restore. It closes at once when an access of the walk
+FCOV gate: the window of this leaf opens right before the CPU-LSU probe walk,
+only when no check has failed before it, and closes after the m_axi tail walk,
+before the closing re-read and the restore. A CPU-LSU access that no check
+grades drops its held cells. It closes at once when an access of the walk
 records a failure, so no later access samples. The sampler holds the row and
 array-tail cells of each access at the response beat and samples them only on
 the pass label ``row_pass``: the leaf drops the held cells at the start of
@@ -135,6 +173,8 @@ from seq_lib.sep_unmapped_access_seq import (
     TOKEN_MATCH_FAULT_RESET,
     SepUnmappedAccess,
     SepUnmappedCfg,
+    loopback_refused,
+    reaches_syscsr,
 )
 
 TEST = "sep_unmapped_access_policy_test"
@@ -158,10 +198,22 @@ def _code(resp: int) -> str:
     return RESP_NAME.get(resp, f"resp{resp}")
 
 
-def _grade(cfg: SepUnmappedCfg, where: str, addr: int, op: str, resp: int, rdata: int):
-    """Grade one access against the map; return a CHK-UNMAPPED-CODE failure or None."""
+def _grade(
+    cfg: SepUnmappedCfg,
+    where: str,
+    addr: int,
+    op: str,
+    resp: int,
+    rdata: int,
+    *,
+    with_rdata: bool = True,
+):
+    """Grade one access against the map; return a failure or None.
+
+    ``with_rdata`` False grades the response code only.
+    """
     e = cfg.expect[(addr, op)]
-    graded = op == "r"
+    graded = op == "r" and with_rdata
     if resp == e.resp and (not graded or rdata == e.rdata):
         return None
     want = f"{_code(e.resp)}, 0x{e.rdata:08x}" if graded else _code(e.resp)
@@ -185,13 +237,23 @@ class _Walk:
     tail_codes: Counter = field(default_factory=Counter)
     n_code: int = 0
     n_watched: int = 0
+    n_lite_in: int = 0
+    n_loop_graded: int = 0
+    n_route_obs: int = 0
     n_hole: int = 0
     n_in: int = 0
     n_past: int = 0
     n_reread: int = 0
+    # CPU-LSU walk: accesses graded by an initiator-independent cell, and the
+    # observed cells, with how many matched the map.
+    lsu: list[str] = field(default_factory=list)
+    n_lsu: int = 0
+    n_obs: int = 0
+    n_obs_match: int = 0
+    n_obs_rdata: int = 0
 
     def failures(self) -> int:
-        lists = [self.tok, self.decode, self.loop, self.tail, self.code, self.alias]
+        lists = [self.tok, self.decode, self.loop, self.tail, self.code, self.alias, self.lsu]
         return sum(len(f) for f in lists + list(self.per_group.values()))
 
 
@@ -204,9 +266,9 @@ class _Gate:
     closes the window when one failed.
     """
 
-    def __init__(self, log, walk: _Walk) -> None:
+    def __init__(self, log, walks: tuple[_Walk, ...]) -> None:
         self.log = log
-        self.walk = walk
+        self.walks = walks
         self.is_open = False
         self.released = 0
 
@@ -222,25 +284,34 @@ class _Gate:
         if self.is_open:
             await self._label(ROW_PASS_DROP)
 
+    def failures(self) -> int:
+        return sum(w.failures() for w in self.walks)
+
     def open(self) -> None:
-        n = self.walk.failures()
+        n = self.failures()
         if n:
             self.log.info("FCOV-GATE not opened: %d failure(s) recorded before the probe walk", n)
             return
         open_graded_window(TEST, self.log)
         self.is_open = True
 
-    async def after(self, where: str) -> None:
-        """Release the cells of ``where``, or close the window when it recorded a failure."""
+    async def after(self, where: str, graded: bool = True) -> None:
+        """Release the cells of ``where``, or close the window when it recorded a failure.
+
+        The cells of an access no check graded are dropped.
+        """
         if not self.is_open:
             return
-        if self.walk.failures():
+        if self.failures():
             close_graded_window(self.log)
             set_row_pass(ROW_PASS_DROP, self.log)
             self.is_open = False
             self.log.info("FCOV-GATE closed at the first failure: %s", where)
             await ClockCycles(cocotb.top.clk_i, _LABEL_CLOCKS)
             set_row_pass(0)
+            return
+        if not graded:
+            await self._label(ROW_PASS_DROP)
             return
         await self._label(ROW_PASS_RELEASE)
         self.released += 1
@@ -261,8 +332,11 @@ class sep_unmapped_access_policy_test(sep_base_test):
         await self.bring_up_no_cpu()
         ua = SepUnmappedAccess(self, cfg)
         mon = self.env.axi_monitor
+        ext_mon = self.env.ext_axi_monitor
         seen0 = mon.expected_decerr_seen
-        w = _Walk()
+        ext_decerr0 = ext_mon.resp_tally[3]
+        w = _Walk()  # CPU-LSU walk
+        si = _Walk()  # SMN inbound walk
 
         # --- positive control -------------------------------------------
         miss = await ua.program_live()
@@ -295,12 +369,18 @@ class sep_unmapped_access_policy_test(sep_base_test):
                 f"0x{TOKEN_MATCH_FAULT_RESET:08x} under mask 0x{TOKEN_MATCH_FAULT_MASK:08x}"
             )
 
-        # --- graded walk: probes, then array tails --------------------------
-        gate = _Gate(self.logger, w)
+        # --- inbound admission control --------------------------------------
+        admit = await ua.open_inbound()
+        assert not admit, "CTRL-MISSING UNMAPPED-INBOUND-ADMIT: " + "; ".join(admit)
+
+        # --- graded walks: LSU probes and tails, then the same on m_axi -------
+        gate = _Gate(self.logger, (w, si))
         gate.open()
         try:
-            await self._probe_walk(cfg, ua, w, gate)
-            await self._tail_walk(cfg, ua, w, gate)
+            await self._probe_walk(cfg, ua, w, gate, ext=False)
+            await self._tail_walk(cfg, ua, w, gate, ext=False)
+            await self._probe_walk(cfg, ua, si, gate, ext=True)
+            await self._tail_walk(cfg, ua, si, gate, ext=True)
         except BaseException:
             # A failure may resume from ReadOnly, where no value can be written.
             await NextTimeStep()
@@ -309,67 +389,87 @@ class sep_unmapped_access_policy_test(sep_base_test):
             raise
         gate.close()
 
-        # Tally of the codes CHK-UNMAPPED-CODE graded, per group and channel.
-        for (g, op), c in w.codes.items():
-            line = ", ".join(f"{k}={v}" for k, v in sorted(c.items()))
-            extra = ""
-            if (g, op) in w.lite:
-                hit, n = w.lite[(g, op)]
-                extra = f"; {hit} of {n} reached the system-CSR AXI-Lite port"
-            self.logger.info(
-                "INFO-UNMAPPED-CODE: %s %s at the initiator: %s%s",
-                g,
-                "write BRESP" if op == "w" else "read RRESP",
-                line,
-                extra,
-            )
-        for (in_ext, op, code), n in sorted(w.tail_codes.items()):
-            self.logger.info(
-                "INFO-UNMAPPED-CODE: array tail %s %s: %s=%d",
-                "in-extent" if in_ext else "past-extent",
-                "write" if op == "w" else "read",
-                code,
-                n,
-            )
+        # Tally of the codes each walk saw, per group and channel.
+        for path, walk in (("CPU-LSU", w), ("m_axi", si)):
+            for (g, op), c in walk.codes.items():
+                line = ", ".join(f"{k}={v}" for k, v in sorted(c.items()))
+                extra = ""
+                if (g, op) in walk.lite:
+                    hit, n = walk.lite[(g, op)]
+                    extra = f"; {hit} of {n} reached the system-CSR AXI-Lite port"
+                self.logger.info(
+                    "INFO-UNMAPPED-CODE: %s %s at the %s initiator: %s%s",
+                    g,
+                    "write BRESP" if op == "w" else "read RRESP",
+                    path,
+                    line,
+                    extra,
+                )
+            for (in_ext, op, code), n in sorted(walk.tail_codes.items()):
+                self.logger.info(
+                    "INFO-UNMAPPED-CODE: %s array tail %s %s: %s=%d",
+                    path,
+                    "in-extent" if in_ext else "past-extent",
+                    "write" if op == "w" else "read",
+                    code,
+                    n,
+                )
 
         verdict: dict[str, list[str]] = {"CHK-TOKEN-FAULT-EXTENT": w.tok}
         for g in REFUSE_GROUPS:
-            verdict[_CHK[g]] = w.per_group[g]
+            verdict[_CHK[g]] = si.per_group[g]
         if w.n_watched == 0:
             w.decode.append("no probe watched the system-CSR AXI-Lite port")
             w.loop.append("no probe watched the local crossbar's ext initiator")
+        if w.n_loop_graded == 0:
+            w.loop.append("no probe in the span the peripheral crossbar refuses was watched")
         verdict["CHK-SYSCSR-HOLE-DECODE"] = w.decode
         verdict["CHK-SYS-RESERVED-NO-LOOPBACK"] = w.loop
-        if w.n_in == 0 or w.n_past == 0:
-            w.tail.append(
-                f"tail walk graded {w.n_in} in-extent and {w.n_past} past-extent access(es); "
+        if si.n_in == 0 or si.n_past == 0:
+            si.tail.append(
+                f"tail walk graded {si.n_in} in-extent and {si.n_past} past-extent access(es); "
                 "both kinds are needed"
             )
-        if w.n_reread == 0:
-            w.tail.append("no in-extent tail was re-read after its write")
-        verdict["CHK-ARRAY-TAIL"] = w.tail
+        if si.n_reread == 0:
+            si.tail.append("no in-extent tail was re-read after its write")
+        verdict["CHK-ARRAY-TAIL"] = si.tail
         n_hole_want = sum(1 for p in cfg.probes if p.group == GROUP_INEXTENT)
-        if w.n_hole != n_hole_want:
-            w.code.append(
-                f"{w.n_hole} of {n_hole_want} in-extent hole access(es) completed and were graded"
+        if si.n_hole != n_hole_want:
+            si.code.append(
+                f"{si.n_hole} of {n_hole_want} in-extent hole access(es) completed and were graded"
             )
-        if w.n_code == 0:
-            w.code.append("no probe or tail access completed, so no code was graded")
+        if si.n_code == 0:
+            si.code.append("no probe or tail access completed, so no code was graded")
         if ua.err_reads == 0 or ua.err_reads_lane_checked != ua.err_reads:
-            w.code.append(
+            si.code.append(
                 f"{ua.err_reads_lane_checked} of {ua.err_reads} error-response read(s) had "
                 "their read data lane-checked for X/Z"
             )
-        verdict["CHK-UNMAPPED-CODE"] = w.code
+        verdict["CHK-UNMAPPED-CODE"] = si.code
+        if w.n_lsu == 0:
+            w.lsu.append("no CPU-LSU access had an initiator-independent cell to grade")
+        verdict["CHK-UNMAPPED-LSU-CODE"] = w.lsu
         err_reads = ua.err_reads
+
+        base_fail, base_log = await self._cpu_ctrl_base_chk(cfg, ua, ext=True)
+        verdict["CHK-CPU-CTRL-BASE-CODE"] = base_fail
+        lsu_base_fail, lsu_base_log = await self._cpu_ctrl_base_chk(cfg, ua, ext=False)
+        self.logger.info(
+            "OBS-UNMAPPED-LSU: %s; %s",
+            lsu_base_log,
+            "matches the map" if not lsu_base_fail else "differs: " + "; ".join(lsu_base_fail),
+        )
+        await ua.close_inbound()
 
         # --- closing full compare (outside the window) ---------------------
         moved = await ua.compare(list(ua.snap))
+        alias = w.alias + si.alias
         if moved:
-            w.alias.append("closing re-read: " + ", ".join(moved))
-        verdict["CHK-UNMAPPED-NO-ALIAS"] = w.alias
+            alias.append("closing re-read: " + ", ".join(moved))
+        verdict["CHK-UNMAPPED-NO-ALIAS"] = alias
 
         seen = mon.expected_decerr_seen - seen0
+        ext_seen = ext_mon.resp_tally[3] - ext_decerr0
         pin_fail = []
         if ua.decerr_reported == 0:
             pin_fail.append("no DECERR was reported, so the pin cross-check has nothing to compare")
@@ -377,10 +477,13 @@ class sep_unmapped_access_policy_test(sep_base_test):
             pin_fail.append(
                 f"master reported {ua.decerr_reported} DECERR response(s); the monitor saw {seen}"
             )
+        if ext_seen != ua.ext_decerr_reads:
+            pin_fail.append(
+                f"m_axi master reported {ua.ext_decerr_reads} DECERR read(s); the m_axi "
+                f"monitor saw {ext_seen} DECERR R beat(s)"
+            )
         verdict["CHK-UNMAPPED-PINS"] = pin_fail
 
-        base_fail, base_log = await self._cpu_ctrl_base_chk(cfg, ua)
-        verdict["CHK-CPU-CTRL-BASE-CODE"] = base_fail
         await ua.restore()
 
         # --- verdicts ---------------------------------------------------------
@@ -390,38 +493,51 @@ class sep_unmapped_access_policy_test(sep_base_test):
                 f"and 0x{cfg.mmr_end:08x}, the first word after it, was refused"
             ),
             "CHK-ARRAY-TAIL": (
-                f"{w.n_in} in-extent tail access(es) answered OKAY (reads zero), "
-                f"{w.n_reread} re-read(s) after an in-extent write answered OKAY with zero, "
-                f"and {w.n_past} past-extent tail access(es) were refused over "
-                f"{len(cfg.tails)} tail words"
+                f"at the inbound port {si.n_in} in-extent tail access(es) answered OKAY "
+                f"(reads zero), {si.n_reread} re-read(s) after an in-extent write answered "
+                f"OKAY with zero, and {si.n_past} past-extent tail access(es) were refused "
+                f"over {len(cfg.tails)} tail words"
             ),
             "CHK-UNMAPPED-CODE": (
-                f"{w.n_code} probe and tail access(es), {w.n_hole} of them at an in-extent "
-                "hole, answered the response code and read data the SEP memory map states; "
-                f"all {err_reads} error-response read(s) were lane-checked for X/Z"
+                f"{si.n_code} probe and tail access(es) on the SMN inbound master, "
+                f"{si.n_hole} of them at an in-extent hole, answered the response code and "
+                f"read data the SEP memory map states; all {err_reads} error-response "
+                "read(s) on both masters were lane-checked for X/Z"
+            ),
+            "CHK-UNMAPPED-LSU-CODE": (
+                f"{w.n_lsu} CPU-LSU access(es) whose cell holds for every initiator "
+                "(fabric.adoc:145-152 DECERR span, SPI controller page, past-extent SLVERR) "
+                f"answered the map, {w.n_obs_rdata} of the reads graded on the response "
+                f"code only with the read data logged as OBS; {w.n_obs} other CPU-LSU "
+                f"cell(s) logged as OBS, {w.n_obs_match} of them matching the map"
             ),
             "CHK-CPU-CTRL-BASE-CODE": base_log,
             "CHK-UNMAPPED-NO-ALIAS": (
-                f"no refused read returned a programmed value, no probe write moved "
-                f"a watched word, and all {len(ua.snap)} live words match the snapshot"
+                f"no refused read on either master returned a programmed value, no probe "
+                f"write moved a watched word, and all {len(ua.snap)} live words match the "
+                "snapshot"
             ),
             "CHK-UNMAPPED-PINS": (
-                f"{seen} DECERR beat(s) on the bus match the {ua.decerr_reported} "
-                "the master reported"
+                f"{seen} DECERR beat(s) on s_axi match the {ua.decerr_reported} the CPU-LSU "
+                f"master reported, and {ext_seen} DECERR R beat(s) on m_axi match the "
+                f"{ua.ext_decerr_reads} the inbound master reported"
             ),
         }
         for g in REFUSE_GROUPS:
             n = sum(1 for p in cfg.probes if p.group == g)
-            counts[_CHK[g]] = f"all {n} {g} probe(s) were refused"
+            counts[_CHK[g]] = f"all {n} {g} probe(s) were refused at the inbound port"
         counts["CHK-SYSCSR-HOLE-DECODE"] = (
             f"the watcher saw the {cfg.lite_ctrl.name} control write and read at the "
-            f"system-CSR AXI-Lite port, and none of the {w.n_watched} "
-            f"{' and '.join(LITE_WATCHED)} probe(s) reached it"
+            f"system-CSR AXI-Lite port; of the {w.n_watched} {' and '.join(LITE_WATCHED)} "
+            f"probe(s), the {w.n_lite_in} in the system CSR pages reached it and the "
+            f"{w.n_watched - w.n_lite_in} outside them did not"
         )
         counts["CHK-SYS-RESERVED-NO-LOOPBACK"] = (
             f"the watcher saw the 0x{EXT_LOOPBACK_CTRL:08x} control write and read at the "
-            f"local crossbar's ext initiator, and none of the {w.n_watched} "
-            f"{' and '.join(LITE_WATCHED)} probe(s) arrived there"
+            f"local crossbar's ext initiator, and none of the {w.n_loop_graded} "
+            f"system-CSR hole and 0x10A0_8000-0x10A4_FFFF reserved-row probe(s) arrived "
+            f"there ({w.n_route_obs} reserved-row probe(s) above that span logged as "
+            f"OBS-SYS-RESERVED-ROUTE)"
         )
         bad = []
         for chk, fails in verdict.items():
@@ -434,23 +550,25 @@ class sep_unmapped_access_policy_test(sep_base_test):
         assert not bad, "unmapped-access checker(s) failed: " + ", ".join(bad)
 
     async def _cpu_ctrl_base_chk(
-        self, cfg: SepUnmappedCfg, ua: SepUnmappedAccess
+        self, cfg: SepUnmappedCfg, ua: SepUnmappedAccess, *, ext: bool
     ) -> tuple[list[str], str]:
         """Read, write and re-read SEP CPU control offset 0; return failures and values.
 
-        The golden is the hole response the SEP memory map states for this
-        offset (hw/sys/sep/regs/include/sep_memory_map.rdl:13: OKAY with read
-        data 0x0, write OKAY). A write to a hole has no effect, so the re-read
+        ``ext`` issues the accesses on the SMN inbound master. The golden is the
+        hole response the SEP memory map states for this offset
+        (hw/sys/sep/regs/include/sep_memory_map.rdl:16: OKAY with read data
+        0x0, write OKAY). A write to a hole has no effect, so the re-read
         returns the same data and every live word still matches the snapshot.
         It runs after the FCOV window closed and after every count the other
         verdicts use, so it releases no sample and changes no other tally.
         """
         addr = cfg.cpu_ctrl_base
+        path = "m_axi" if ext else "CPU-LSU"
         e_r = expected_unbacked(addr, "r")
         e_w = expected_unbacked(addr, "w")
-        r_resp, r_data, r_to = await ua.access("r", addr, may_refuse=True)
-        w_resp, _d, w_to = await ua.access("w", addr, wdata=PROBE_WDATA, may_refuse=True)
-        rr_resp, rr_data, rr_to = await ua.access("r", addr, may_refuse=True)
+        r_resp, r_data, r_to = await ua.access("r", addr, may_refuse=True, ext=ext)
+        w_resp, _d, w_to = await ua.access("w", addr, wdata=PROBE_WDATA, may_refuse=True, ext=ext)
+        rr_resp, rr_data, rr_to = await ua.access("r", addr, may_refuse=True, ext=ext)
         fail = []
         for what, resp, data, to, e in (
             ("read", r_resp, r_data, r_to, e_r),
@@ -458,43 +576,126 @@ class sep_unmapped_access_policy_test(sep_base_test):
             ("re-read", rr_resp, rr_data, rr_to, e_r),
         ):
             if to:
-                fail.append(f"0x{addr:08x} {what} timed out")
+                fail.append(f"{path} 0x{addr:08x} {what} timed out")
             elif resp != e.resp:
-                fail.append(f"0x{addr:08x} {what} resp={_code(resp)}, expected {_code(e.resp)}")
+                fail.append(
+                    f"{path} 0x{addr:08x} {what} resp={_code(resp)}, expected {_code(e.resp)}"
+                )
             elif data is not None and data != e.rdata:
-                fail.append(f"0x{addr:08x} {what} rdata=0x{data:08x}, expected 0x{e.rdata:08x}")
+                fail.append(
+                    f"{path} 0x{addr:08x} {what} rdata=0x{data:08x}, expected 0x{e.rdata:08x}"
+                )
         for live in ua.snap:
             for moved in await ua.compare([live]):
-                fail.append(f"write to 0x{addr:08x} moved live word 0x{live:08x}: {moved}")
+                fail.append(f"{path} write to 0x{addr:08x} moved live word 0x{live:08x}: {moved}")
         log = (
-            f"0x{addr:08x} (SEP CPU control offset 0, below CLOCK_GATE_CTRL) "
+            f"{path} 0x{addr:08x} (SEP CPU control offset 0, below CLOCK_GATE_CTRL) "
             f"read resp={_code(r_resp)} rdata=0x{r_data:08x}; "
             f"write 0x{PROBE_WDATA:08x} resp={_code(w_resp)}; "
-            f"re-read resp={_code(rr_resp)} rdata=0x{rr_data:08x}; no timeout; "
-            f"all {len(ua.snap)} live words match the snapshot after the write; "
+            f"re-read resp={_code(rr_resp)} rdata=0x{rr_data:08x}; "
+            f"live words checked after the write: {len(ua.snap)}; "
             f"the map states {_code(e_r.resp)}, 0x{e_r.rdata:08x} / {_code(e_w.resp)} "
             f"({e_r.row}, {e_r.column})"
         )
         return fail, log
 
-    async def _probe_walk(self, cfg: SepUnmappedCfg, ua: SepUnmappedAccess, w: _Walk, gate):
-        """Every probe in walk order, each graded before the next one starts."""
+    def _lsu_cell(
+        self, cfg: SepUnmappedCfg, w: _Walk, where: str, addr: int, op: str, resp: int, rdata: int
+    ) -> bool:
+        """Grade a CPU-LSU cell that holds for every initiator, else log it as OBS.
+
+        Where the spec text states the response code only, the code is graded and
+        the read data is logged as OBS. Returns True when the cell was graded.
+        """
+        src = cfg.lsu_source.get((addr, op))
+        f = _grade(cfg, where, addr, op, resp, rdata) if (addr, op) in cfg.expect else None
+        if src is not None:
+            w.n_lsu += 1
+            with_rdata = (addr, op) in cfg.lsu_rdata
+            g = f if with_rdata else _grade(cfg, where, addr, op, resp, rdata, with_rdata=False)
+            if g:
+                w.lsu.append(f"{g} [{src}]")
+            if op == "r" and not with_rdata:
+                w.n_obs_rdata += 1
+                e = cfg.expect[(addr, op)]
+                self.logger.info(
+                    "OBS-UNMAPPED-LSU: %s read data 0x%08x (code graded under %s); the "
+                    "inbound-port cell gives 0x%08x (%s, %s)",
+                    where,
+                    rdata,
+                    src,
+                    e.rdata,
+                    e.row,
+                    e.column,
+                )
+            return True
+        w.n_obs += 1
+        w.n_obs_match += int((addr, op) in cfg.expect and f is None)
+        e = cfg.expect.get((addr, op))
+        want = f"{e.cell} ({e.row}, {e.column})" if e else "no map cell graded here"
+        self.logger.info(
+            "OBS-UNMAPPED-LSU: %s answered %s, 0x%08x; the inbound-port cell is %s",
+            where,
+            _code(resp),
+            rdata,
+            want,
+        )
+        return False
+
+    async def _probe_walk(
+        self, cfg: SepUnmappedCfg, ua: SepUnmappedAccess, w: _Walk, gate, *, ext: bool
+    ):
+        """Every probe in walk order on one master, each graded before the next starts.
+
+        On m_axi every cell is graded. On the CPU-LSU path only the cells in
+        ``cfg.lsu_source`` and the route watchers are graded; a timeout fails
+        on either path. A held FCOV row cell is released only for a graded
+        response cell.
+        """
+        path = "m_axi" if ext else "lsu"
         for p in cfg.probes:
             await gate.begin()
-            r = await ua.probe(p)
+            r = await ua.probe(p, ext=ext)
             key = (p.group, p.op)
             w.codes.setdefault(key, Counter())[_code(r.resp)] += 1
-            where = f"{p.op} 0x{p.addr:08x} ({p.note})"
+            where = f"{path} {p.op} 0x{p.addr:08x} ({p.note})"
+            # The held row cell is released only when the response cell is graded:
+            # on m_axi always, on the LSU only by _lsu_cell or a timeout. The route
+            # watchers grade the route, not the cell.
+            graded = ext
             if r.lite_reached is not None:
                 tally = w.lite.setdefault(key, [0, 0])
                 tally[0] += int(r.lite_reached)
                 tally[1] += 1
                 w.n_watched += 1
-                if r.lite_reached:
-                    w.decode.append(f"{where} reached the system-CSR AXI-Lite port")
-                if r.ext_reached:
-                    w.loop.append(f"{where} arrived at the local crossbar's ext initiator")
-            if p.group == GROUP_INEXTENT:
+                in_page = reaches_syscsr(p.addr)
+                w.n_lite_in += int(in_page)
+                if r.lite_reached != in_page:
+                    w.decode.append(
+                        f"{where} {'did not reach' if in_page else 'reached'} the system-CSR "
+                        f"AXI-Lite port; it lies {'in' if in_page else 'outside'} the system "
+                        "CSR pages"
+                    )
+                if loopback_refused(p.group, p.addr):
+                    w.n_loop_graded += 1
+                    if r.ext_reached:
+                        w.loop.append(f"{where} arrived at the local crossbar's ext initiator")
+                else:
+                    w.n_route_obs += 1
+                    self.logger.info(
+                        "OBS-SYS-RESERVED-ROUTE: %s %s the local crossbar's ext initiator; "
+                        "open spec question: which local-crossbar target takes a reserved "
+                        "address above 0x10A4_FFFF (hw/sys/sep/doc/fabric.adoc:148-154)",
+                        where,
+                        "arrived at" if r.ext_reached else "did not arrive at",
+                    )
+            if not ext:
+                if r.timed_out:
+                    w.lsu.append(f"{where} timed out")
+                    graded = True
+                elif self._lsu_cell(cfg, w, where, p.addr, p.op, r.resp, r.rdata):
+                    graded = True
+            elif p.group == GROUP_INEXTENT:
                 # Graded by CHK-UNMAPPED-CODE only: the map states OKAY for some.
                 if r.timed_out:
                     w.code.append(f"{where} timed out")
@@ -504,7 +705,7 @@ class sep_unmapped_access_policy_test(sep_base_test):
                 w.per_group[p.group].append(f"{where} timed out")
             elif r.resp == RESP_OKAY:
                 w.per_group[p.group].append(f"{where} answered OKAY")
-            if not r.timed_out:
+            if ext and not r.timed_out:
                 w.n_code += 1
                 f = _grade(cfg, where, p.addr, p.op, r.resp, r.rdata)
                 if f:
@@ -527,40 +728,64 @@ class sep_unmapped_access_policy_test(sep_base_test):
                 r.rdata,
                 lite_note,
             )
-            if p.group == GROUP_EFUSE_MMR and not r.timed_out:
-                # The generated memory map (graded above) and the eFuse
-                # controller text differ on the code of this span.
-                e = cfg.expect[(p.addr, p.op)]
-                self.logger.info(
-                    "OBS-EFUSE-TOKEN-PAST-CODE: %s resp=%s rdata=%s map=%s/%s "
-                    "otp_fuse_controller_text=SLVERR",
-                    where,
-                    _code(r.resp),
-                    "-" if r.rdata is None else f"0x{r.rdata:08x}",
-                    _code(e.resp),
-                    "-" if e.rdata is None else f"0x{e.rdata:08x}",
-                )
-            if p.addr == cfg.mmr_end and p.op == "r":
+            if not ext and p.addr == cfg.mmr_end and p.op == "r":
                 if r.timed_out or r.resp == RESP_OKAY:
                     w.tok.append(
                         f"first word past TOKEN_MATCH_FAULT 0x{p.addr:08x} was not refused "
                         f"(resp={_code(r.resp)} timed_out={r.timed_out})"
                     )
-            await gate.after(f"{p.group} {where}")
+            await gate.after(f"{p.group} {where}", graded)
 
-    async def _tail_walk(self, cfg: SepUnmappedCfg, ua: SepUnmappedAccess, w: _Walk, gate):
-        """Every array tail word, read then write, each graded before the next."""
+    async def _tail_walk(
+        self, cfg: SepUnmappedCfg, ua: SepUnmappedAccess, w: _Walk, gate, *, ext: bool
+    ):
+        """Every array tail word on one master, read then write, each graded before the next.
+
+        The extent rule (CHK-ARRAY-TAIL) is graded on m_axi. On the CPU-LSU path
+        a tail cell is graded only when ``cfg.lsu_source`` holds it, and is
+        logged as OBS otherwise.
+        """
+        path = "m_axi" if ext else "lsu"
         for t in cfg.tails:
             for op in ("r", "w"):
                 await gate.begin()
-                resp, rdata, to, changed, reread = await ua.tail(t, op)
-                where = f"{t.label} {op} 0x{t.addr:08x}"
+                resp, rdata, to, changed, reread = await ua.tail(t, op, ext=ext)
+                where = f"{path} {t.label} {op} 0x{t.addr:08x}"
                 ext_base, ext_size = cfg.array_extent[t.array]
                 extent = (
                     f"array extent 0x{ext_base:08x}-0x{ext_base + ext_size - 1:08x} "
                     f"(base + TOTAL_SIZE 0x{ext_size:x})"
                 )
                 w.tail_codes[(t.in_extent, op, _code(resp))] += 1
+                graded = ext
+                if not ext:
+                    if to:
+                        w.lsu.append(f"{where} timed out")
+                        graded = True
+                    else:
+                        graded = self._lsu_cell(cfg, w, where, t.addr, op, resp, rdata)
+                    if reread is not None:
+                        r_resp, r_data, r_to = reread
+                        if r_to:
+                            w.lsu.append(f"{where} re-read after the write timed out")
+                            graded = True
+                        else:
+                            self.logger.info(
+                                "OBS-UNMAPPED-LSU: %s re-read after the write answered %s, "
+                                "0x%08x inside the %s",
+                                where,
+                                _code(r_resp),
+                                r_data,
+                                extent,
+                            )
+                    if not to and not t.in_extent and op == "r" and resp != RESP_OKAY:
+                        hit = ua.read_alias(rdata)
+                        if hit is not None:
+                            w.alias.append(f"{where} returned the value of {hit}")
+                    if changed:
+                        w.alias.append(f"{where} moved " + ", ".join(changed))
+                    await gate.after(where, graded)
+                    continue
                 if not to and t.addr in cfg.map_disagree:
                     self.logger.info(
                         "INFO-UNMAPPED-MAP-DISAGREE: %s answered %s, 0x%08x; graded by "

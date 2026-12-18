@@ -210,13 +210,24 @@ typedef union {
 } sep_cpu_ctrl__SEP_TEST_CTRL_t;
 
 // reg - sep_cpu_ctrl::SEP_GLOBAL_BASE_ADDR
-#define SEP_CPU_CTRL__SEP_GLOBAL_BASE_ADDR__ADDR_bm 0xffffffffffffff
-#define SEP_CPU_CTRL__SEP_GLOBAL_BASE_ADDR__ADDR_bp 0
-#define SEP_CPU_CTRL__SEP_GLOBAL_BASE_ADDR__ADDR_bw 56
+// Base of the SEP aperture in the chiplet-global address map; offset n of the
+// aperture reaches SEP-local 0x1000_0000 + n. The base is a multiple of 4 KiB:
+// bits [11:0] read as zero and ignore writes, so a written value is rounded
+// down. An inbound burst that does not cross a 4 KiB boundary of the global map
+// then does not cross one in the SEP-local map.
+#define SEP_CPU_CTRL__SEP_GLOBAL_BASE_ADDR__ADDR_bm 0xfffffffffff000
+#define SEP_CPU_CTRL__SEP_GLOBAL_BASE_ADDR__ADDR_bp 12
+#define SEP_CPU_CTRL__SEP_GLOBAL_BASE_ADDR__ADDR_bw 44
 #define SEP_CPU_CTRL__SEP_GLOBAL_BASE_ADDR__ADDR_reset 0x0
 typedef union {
     struct __attribute__ ((__packed__)) {
-        uint64_t addr :56;
+        uint64_t :12;
+        // Base of the SEP aperture in the chiplet-global address map; offset n of the
+        // aperture reaches SEP-local 0x1000_0000 + n. The base is a multiple of 4 KiB:
+        // bits [11:0] read as zero and ignore writes, so a written value is rounded
+        // down. An inbound burst that does not cross a 4 KiB boundary of the global map
+        // then does not cross one in the SEP-local map.
+        uint64_t addr :44;
         uint64_t :8;
     } f;
     uint64_t w;
@@ -228,32 +239,53 @@ typedef union {
 // bits [55:32] are ignored. Legal values are 0xD000_0000 to 0xFFFF_FFFF; other
 // values overlap fixed SEP regions and are not supported. Keeping the reset value
 // is recommended. The window ends at 0xFFFF_FFFF and does not wrap, so a higher
-// base shortens it. An address outside the window is not translated.
-#define SEP_CPU_CTRL__SEP_LOCAL_BASE_ADDR__ADDR_bm 0xffffffffffffff
-#define SEP_CPU_CTRL__SEP_LOCAL_BASE_ADDR__ADDR_bp 0
-#define SEP_CPU_CTRL__SEP_LOCAL_BASE_ADDR__ADDR_bw 56
-#define SEP_CPU_CTRL__SEP_LOCAL_BASE_ADDR__ADDR_reset 0xd0000000
+// base shortens it. An address outside the window is not translated. The base is
+// a multiple of 4 KiB, the same rule as SEP_GLOBAL_BASE_ADDR: bits [11:0] read as
+// zero and ignore writes, so a written value is rounded down.
+#define SEP_CPU_CTRL__SEP_LOCAL_BASE_ADDR__ADDR_bm 0xfffffffffff000
+#define SEP_CPU_CTRL__SEP_LOCAL_BASE_ADDR__ADDR_bp 12
+#define SEP_CPU_CTRL__SEP_LOCAL_BASE_ADDR__ADDR_bw 44
+#define SEP_CPU_CTRL__SEP_LOCAL_BASE_ADDR__ADDR_reset 0xd0000
 typedef union {
     struct __attribute__ ((__packed__)) {
+        uint64_t :12;
         // Base of the local alias window, which CPU and secure DMA accesses reach as
         // 0x1000_0000 onwards. Only bits [31:0] are used;
         // bits [55:32] are ignored. Legal values are 0xD000_0000 to 0xFFFF_FFFF; other
         // values overlap fixed SEP regions and are not supported. Keeping the reset value
         // is recommended. The window ends at 0xFFFF_FFFF and does not wrap, so a higher
-        // base shortens it. An address outside the window is not translated.
-        uint64_t addr :56;
+        // base shortens it. An address outside the window is not translated. The base is
+        // a multiple of 4 KiB, the same rule as SEP_GLOBAL_BASE_ADDR: bits [11:0] read as
+        // zero and ignore writes, so a written value is rounded down.
+        uint64_t addr :44;
         uint64_t :8;
     } f;
     uint64_t w;
 } sep_cpu_ctrl__SEP_LOCAL_BASE_ADDR_t;
 
 // reg - sep_cpu_ctrl::SEP_REGION_SIZE
+// Size in bytes of the SEP aperture at SEP_GLOBAL_BASE_ADDR: 16MB (0x100_0000),
+// fixed. The SMU crossbar routes [SEP_GLOBAL_BASE_ADDR, SEP_GLOBAL_BASE_ADDR +
+// this size) to the SEP, and offset n of that range reaches SEP-local
+// 0x1000_0000 + n, so the aperture covers SEP-local 0x1000_0000 through
+// 0x10FF_FFFF. The AP and STEE remap regions start at SEP-local 0x1100_0000,
+// just past the aperture. A SEP_GLOBAL_BASE_ADDR aligned to 16MB is
+// recommended: the aperture then fits one naturally aligned region, such as
+// a single PMP NAPOT entry.
 #define SEP_CPU_CTRL__SEP_REGION_SIZE__SIZE_bm 0xffffffff
 #define SEP_CPU_CTRL__SEP_REGION_SIZE__SIZE_bp 0
 #define SEP_CPU_CTRL__SEP_REGION_SIZE__SIZE_bw 32
 #define SEP_CPU_CTRL__SEP_REGION_SIZE__SIZE_reset 0x1000000
 typedef union {
     struct __attribute__ ((__packed__)) {
+        // Size in bytes of the SEP aperture at SEP_GLOBAL_BASE_ADDR: 16MB (0x100_0000),
+        // fixed. The SMU crossbar routes [SEP_GLOBAL_BASE_ADDR, SEP_GLOBAL_BASE_ADDR +
+        // this size) to the SEP, and offset n of that range reaches SEP-local
+        // 0x1000_0000 + n, so the aperture covers SEP-local 0x1000_0000 through
+        // 0x10FF_FFFF. The AP and STEE remap regions start at SEP-local 0x1100_0000,
+        // just past the aperture. A SEP_GLOBAL_BASE_ADDR aligned to 16MB is
+        // recommended: the aperture then fits one naturally aligned region, such as
+        // a single PMP NAPOT entry.
         uint64_t size :32;
         uint64_t :32;
     } f;

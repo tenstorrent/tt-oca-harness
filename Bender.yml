@@ -13,6 +13,7 @@ dependencies:
   idma: { path: "vendor/pulp-platform/idma" }
   opentitan: { path: "vendor/lowRISC/opentitan" }
   picorv32: { path: "vendor/tenstorrent/tt-picorv32" }
+  riscv-dbg: { path: "vendor/pulp-platform/riscv-dbg" }
   pdk_ihp_sg13g2: { path: "flows/synth/pdk/ihp-sg13g2" }
 
 # Third-party IP vendored under vendor/<org>/<pkg>/upstream via `bender vendor init`.
@@ -176,26 +177,13 @@ vendor_package:
       - "src"
       - "include"
 
-  # idma: vendored src with in-place edits; generated bundle lives in overlay/.
+  # idma: vendored src; generated bundle lives in overlay/.
   - name: idma
     target_dir: "vendor/pulp-platform/idma/upstream"
-    upstream: { git: "https://github.com/tenstorrent/tt-iDMA.git", rev: "5b97eeaa1774f873a9f405f3e51a944a1f88446d" }
+    upstream: { git: "https://github.com/tenstorrent/tt-iDMA.git", rev: "b7c2efd0b5e53fcf95814133a6df611b5ac70f37" }
     include_from_upstream:
       - "src"
     patch_dir: "vendor/pulp-platform/idma/patches"
-
-  # UNBENT bus error unit (pulp-platform/unbent), Solderpad 0.51.
-  # AXI wrapper path only; OBI wrapper intentionally excluded.
-  - name: unbent
-    target_dir: "vendor/pulp-platform/unbent/upstream"
-    upstream: { git: "https://github.com/tenstorrent-forks/unbent.git", rev: "2df7a3f0307739d3813cf77db8228720b39a94f8" }
-    include_from_upstream:
-      - "LICENSE"
-      - "src/bus_err_unit_reg_pkg.sv"
-      - "src/bus_err_unit_bare.sv"
-      - "src/bus_err_unit_reg_top.sv"
-      - "src/bus_err_unit.sv"
-      - "src/axi_err_unit_wrap.sv"
 
   - name: axi_stream
     target_dir: "vendor/pulp-platform/axi_stream/upstream"
@@ -206,7 +194,7 @@ vendor_package:
       - "test"
     patch_dir: "vendor/pulp-platform/axi_stream/patches"
 
-  # obi/register_interface: pruned to the sources tt-oca instantiates.
+  # obi: pruned to the sources tt-oca instantiates.
   - name: obi
     target_dir: "vendor/pulp-platform/obi/upstream"
     upstream: { git: "https://github.com/tenstorrent/tt-obi.git", rev: "717e89c00f56426c7f3b9eb402c79ec9e8012d17" }
@@ -215,18 +203,19 @@ vendor_package:
       - "include/obi/typedef.svh"
     patch_dir: "vendor/pulp-platform/obi/patches"
 
-  - name: register_interface
-    target_dir: "vendor/pulp-platform/register_interface/upstream"
-    upstream: { git: "https://github.com/tenstorrent/tt-register_interface.git", rev: "d6e1d4cdaab7870f4faf3f88a1c788eaf5ac129d" }
+  # riscv-dbg: the tdr2axi TDR-to-AXI bridge and the Debug Module register and System Bus
+  # Access sources it instantiates. The rev is on the fork branch tt/master.
+  - name: riscv-dbg
+    target_dir: "vendor/pulp-platform/riscv-dbg/upstream"
+    upstream: { git: "https://github.com/tenstorrent/tt-riscv-dbg.git", rev: "cc29f4e8a6e00e63711e528b4ec0ef5ee47eb414" }
     include_from_upstream:
-      - "src/reg_intf.sv"
-      - "src/reg_demux.sv"
-      - "src/reg_mux.sv"
-      - "src/periph_to_reg.sv"
-      - "src/axi_to_reg_v2.sv"
-      - "include/register_interface/typedef.svh"
-      - "include/register_interface/assign.svh"
-    patch_dir: "vendor/pulp-platform/register_interface/patches"
+      - "LICENSE"
+      - "src/dm_pkg.sv"
+      - "src/dm_csrs.sv"
+      - "src/dm_sba.sv"
+      - "src/tdr2axi"
+      - "doc/tdr2axi.md"
+    patch_dir: "vendor/pulp-platform/riscv-dbg/patches"
 
   # Adams Bridge post-quantum engine (ML-DSA-87 / ML-KEM-1024).
   # RTL reachable from abr_top and reference figures for the SEP documentation;
@@ -292,7 +281,7 @@ vendor_package:
   # VeeR EL2 core; config snapshots live in overlay/.
   - name: veer_el2
     target_dir: "vendor/chipsalliance/Cores-VeeR-EL2/upstream"
-    upstream: { git: "https://github.com/tenstorrent/tt-Cores-VeeR-EL2.git", rev: "07a51d817c5042f57850e931a1fb5e6a557a9333" }
+    upstream: { git: "https://github.com/tenstorrent/tt-Cores-VeeR-EL2.git", rev: "bff442536229078a8bc7ae8e0154b54834c9016d" }
     include_from_upstream:
       - "design"
       - "configs"
@@ -302,7 +291,7 @@ vendor_package:
 
   - name: picorv32
     target_dir: "vendor/tenstorrent/tt-picorv32/upstream"
-    upstream: { git: "https://github.com/tenstorrent/tt-picorv32.git", rev: "9cc836f58580d59d90e8a764382aa78acb14d399" }
+    upstream: { git: "https://github.com/tenstorrent/tt-picorv32.git", rev: "194e7084245f3dcf72e1ad9eac0794a8a1eb49a0" }
     include_from_upstream:
       - "picorv32.sv"
       - "picorv32_axi.sv"
@@ -356,7 +345,7 @@ vendor_package:
   # this tree supplies its own through i3ccore_wrap.
   - name: i3c-core
     target_dir: "vendor/chipsalliance/i3c-core/upstream"
-    upstream: { git: "https://github.com/tenstorrent/tt-i3c-core.git", rev: "288f00ea21caf929b17ec1234abc3317b7ec071f" }
+    upstream: { git: "https://github.com/tenstorrent/tt-i3c-core.git", rev: "c8d06d4b4f960300dab09b7afcaf0b5e1fb47ba0" }
     include_from_upstream:
       - "LICENSE"
       - "src"
@@ -387,7 +376,7 @@ vendor_package:
 
   - name: i3c-core-cocotbext-i3c
     target_dir: "vendor/chipsalliance/i3c-core/upstream/third_party/cocotbext-i3c"
-    upstream: { git: "https://github.com/antmicro/cocotbext-i3c.git", rev: "6456315697d980ba59ff09448b89941346a3ce16" }
+    upstream: { git: "https://github.com/antmicro/cocotbext-i3c.git", rev: "60747c9067a92357e5745b04f6b52378b0e31155" }
     include_from_upstream:
       - "LICENSE"
       - "pyproject.toml"
@@ -490,6 +479,7 @@ sources:
   - target: smc
     files:
       - hw/sys/smc/regs/gen/sv/smc_addrmap_pkg.sv
+      - hw/sys/smc/regs/gen/sv/smc_window_pkg.sv
   - target: any(sep, smc)
     files:
       - hw/ip/avsbus_controller/regs/gen/sv/avsbus_controller_reg_pkg.sv
@@ -629,9 +619,8 @@ sources:
     files:
       - hw/sys/smu/rtl/smu_axi_xbar_pkg.sv
       - hw/sys/smu/rtl/smu_pkg.sv
-  - target: any(sep, smc, entropy_source)
+  - target: any(sep, smc)
     files:
-      - hw/common/axi/axi4lite_intf.sv
       - hw/common/axi/axi_cg_snoop.sv
   # axi_lite_to_ahb compiles inside SEP and standalone in its unit bench under
   # hw/common/axi/dv (target `axi_lite_to_ahb`).
@@ -648,6 +637,13 @@ sources:
   - target: any(dtp, sep, smc, key_manager, uart, system_timer_octs, entropy_source)
     files:
       - hw/common/ocah_prim/rtl/prim_clkmux4.sv
+  # prim_axil_addr_demux and the error responder it uses compile inside the subsystems and
+  # standalone in the unit bench under hw/common/ocah_prim/dv (target
+  # `prim_axil_addr_demux`).
+  - target: any(dtp, sep, smc, key_manager, uart, system_timer_octs, prim_axil_addr_demux)
+    files:
+      - hw/common/ocah_prim/rtl/prim_axi_lite_err_slv.sv
+      - hw/common/ocah_prim/rtl/prim_axil_addr_demux.sv
   - target: any(dtp, sep, smc, key_manager, uart, system_timer_octs)
     files:
       - hw/common/ocah_prim/rtl/prim_ag_clk_mux.sv
@@ -661,8 +657,8 @@ sources:
       - hw/common/ocah_prim/rtl/prim_axi_addr_fixer.sv
       - hw/common/ocah_prim/rtl/prim_axi_id_converter.sv
       - hw/common/ocah_prim/rtl/prim_axi_id_prepend_wrap.sv
-      - hw/common/ocah_prim/rtl/prim_axi_lite_err_slv.sv
       - hw/common/ocah_prim/rtl/prim_axi_lite_to_apb_single.sv
+      - hw/common/ocah_prim/rtl/prim_axi_to_axil_dw.sv
       - hw/common/ocah_prim/rtl/prim_axi_user_override.sv
       - hw/common/ocah_prim/rtl/prim_axil_access_gate.sv
       - hw/common/ocah_prim/rtl/prim_axil_addr_fixer.sv
@@ -759,8 +755,8 @@ sources:
     files:
       - hw/ip/avsbus_controller/regs/gen/sv/avsbus_controller_reg.sv
       - hw/ip/avsbus_controller/rtl/avsbus_controller.sv
-      - hw/ip/avsbus_controller/rtl/submodules/avsbus_async_fifo.sv
       - hw/ip/avsbus_controller/rtl/submodules/avsbus_crc3.sv
+      - hw/ip/avsbus_controller/rtl/submodules/avsbus_strobe_gen.sv
       - hw/ip/axi_alias_remap/regs/gen/sv/alias_remap_reg.sv
       - hw/ip/axi_alias_remap/rtl/axi_alias_remap.sv
       - hw/ip/axi_alias_remap/rtl/axi_alias_remap_wrap.sv
@@ -921,17 +917,18 @@ sources:
       - hw/ip/idma_wrapper/rtl/idma_wrapper.sv
   - target: dtp
     files:
-      - hw/ip/jtag/jtag2axi/rtl/jtag2axi.sv
+      - hw/common/rstgen_bypass.sv
       - hw/ip/jtag/jtag_intf_unit/rtl/jtag_intf_unit.sv
       - hw/ip/jtag/jtag_ptap/rtl/jtag_3dcr_reg.sv
       - hw/ip/jtag/jtag_ptap/rtl/jtag_byp_reg.sv
       - hw/ip/jtag/jtag_ptap/rtl/jtag_caps_reg.sv
       - hw/ip/jtag/jtag_ptap/rtl/jtag_debug_ctrl_reg.sv
+      - hw/ip/jtag/jtag_ptap/rtl/jtag_dmi2axi.sv
+      - hw/ip/jtag/jtag_ptap/rtl/jtag_dmi_tdr.sv
       - hw/ip/jtag/jtag_ptap/rtl/jtag_ic_reset_reg.sv
       - hw/ip/jtag/jtag_ptap/rtl/jtag_idcode_reg.sv
       - hw/ip/jtag/jtag_ptap/rtl/jtag_inst_reg.sv
       - hw/ip/jtag/jtag_ptap/rtl/jtag_inv_byp_reg.sv
-      - hw/ip/jtag/jtag_ptap/rtl/jtag_jtag2axi_caps_reg.sv
       - hw/ip/jtag/jtag_ptap/rtl/jtag_ptap.sv
       - hw/ip/jtag/jtag_ptap/rtl/jtag_tap_ctrlr.sv
       - hw/ip/jtag/jtag_ptap/rtl/jtag_tmp.sv

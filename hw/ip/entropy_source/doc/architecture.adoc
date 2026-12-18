@@ -45,7 +45,7 @@ output select takes the whitener output, or, when
 `CTRL.BYPASS_ENTROPY_COMPRESSOR` is set, the twelve uncompressed decorrelator
 bytes as three 32-bit words (<<entropy-source-bypass-packing,packing order>>), downsampled by
 `CTRL.DOWNSAMPLE_RATE`. The 32-bit
-health test is clock-gated off in that mode. The register block configures every
+health test is clock-gated off in that mode, except for the clock of a `CTRL.MODULE_ENABLE` 0-to-1 transition, which clears it. The register block configures every
 stage; its connections to individual stages are not drawn. The debug monitor
 routes one of 256 internal signals to `signal_monitor_o`.
 
@@ -122,7 +122,7 @@ With `CTRL.BYPASS_ENTROPY_COMPRESSOR` set, the BIW stage is skipped and each sel
 
 Health tests operate at two levels. Each of the 12 `entropy_generator` instances runs an 8-bit `entropy_health_test` on its individual decorrelated output. At the top level, a second 32-bit `entropy_health_test` instance monitors the post-BIW (or post-bypass) stream.
 
-The health test wrapper instantiates three OpenTitan-derived test modules. The repetition count test (`entropy_src_repcnt_ht`) tracks consecutive identical values per bit lane and flags when a threshold is exceeded. The adaptive proportion test (`entropy_src_adaptp_ht`) accumulates per-bit ones counts within a configurable window and compares the maximum and minimum lane counts against high and low thresholds. The Markov test (`entropy_src_markov_ht`) counts bit-pair transitions and compares to high and low thresholds at window boundaries. Window synchronization is driven by a `prim_count` counter in the `entropy_generator_complex`.
+The health test wrapper instantiates three OpenTitan-derived test modules. The repetition count test (`entropy_src_repcnt_ht`) tracks consecutive identical values per bit lane and flags when a threshold is exceeded. The adaptive proportion test (`entropy_src_adaptp_ht`) accumulates per-bit ones counts within a configurable window and compares the maximum and minimum lane counts against high and low thresholds. The Markov test (`entropy_src_markov_ht`) counts bit-pair transitions and compares to high and low thresholds at window boundaries. Window synchronization is driven by a `prim_count` counter in the `entropy_generator_complex`. A `CTRL.MODULE_ENABLE` 0-to-1 transition restarts startup health testing: it clears that counter, the counts and previous samples of every test at both levels, and the latch that holds a mid-window failure until the window ends, so `MAIN_SM_STATUS.BOOT_PHASE_DONE` sets only after one complete passing window of samples taken after the transition. While `MODULE_ENABLE` is 0 and a `HEALTH_TEST_CTRL.ENABLE` bit is set, the window counter and the enabled tests keep running.
 
 Health test thresholds, enable bits, and window sizes are all programmable through the CSR interface. Test status is reported as an 8-bit vector where bit 0 indicates a repetition count failure, bit 3 an adaptive proportion failure, and bits 4-5 Markov high/low failures.
 
@@ -161,8 +161,8 @@ that must not leave the block in the field. The output FIFO holds the words
 that seed the DRBG. The two observe FIFOs hold entropy ahead of conditioning,
 which SP 800-90B treats as a validation-time interface that may be disabled in
 the field. `FIPS_LOCK` freezes their capture enables until reset, but only once
-it is set. A single access enable from the integration gates all three in
-hardware, whatever the register configuration holds.
+it is set. A single access enable from the integration, `fifo_access_en_i`,
+gates all three in hardware, whatever the register configuration holds.
 
 <<entropy-source-fifo-table>> lists the three FIFOs and the condition under
 which each captures while access is enabled.
@@ -211,10 +211,6 @@ the lifecycle controller, as the
 ifdef::backend-html5[xref:sep:trng.adoc#sep-entropy-fifo-access[SEP TRNG chapter]]
 ifdef::backend-pdf[<<sep-entropy-fifo-access,SEP TRNG chapter>>]
 describes.
-
-NOTE: The access enable is specified ahead of the hardware. Until the RTL
-implements it, the three FIFOs are always accessible, subject only to
-`FIPS_LOCK`.
 
 == Reset
 

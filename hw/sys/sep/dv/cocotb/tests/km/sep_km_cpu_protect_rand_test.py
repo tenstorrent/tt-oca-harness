@@ -20,7 +20,8 @@ error", and the whole vector for CHK-SRC31-EXCL), the SEP output field
 ``sep_ras_o.km_uncorrectable``, ``KM-COUNT`` (``km_rom_req_count_o``,
 ``km_cpu_fetch_count_o``), ``dbg_sep_reset_n_o``, and the read-only taps ``KM-VALID``
 (``km_engine_key_valid_o``), ``KM-KPV`` (``km_kpv_words_o``, the plain-reset
-control of CHK-TRAP-WIPE) and ``KM-CSR`` (``km_csr_irq_status_o``). No inject.
+control of CHK-TRAP-WIPE), ``KM-CSR`` (``km_csr_irq_status_o``) and ``KM-INFIFO``
+(``km_infifo_head_o``, the inbound head word of CHK-TRAP-SCOPE). No inject.
 
 Port golden: ``hw/sys/sep/doc/interrupts.adoc:177-179`` (source 31, "KM
 unrecoverable error", "also exported as a SEP output port") and
@@ -80,6 +81,11 @@ Checks:
   CHK-REGION         region r locked runs (C2); region r + 1 is refused (C3).
   CHK-EXEC-RST       after a warm and a cold reset following C2 the enable reads
                      0 and the ROM word reads back.
+  CHK-EXEC-W1S-LANE  C2: a byte store to lane 1 of SRAM_EXEC_MODE (data 0x01,
+                     WSTRB 0x2) with ENABLE set leaves it at 1 and
+                     never answers DECERR: lanes merged, whole word written and
+                     SLVERR with no change (IHI 0022 Issue H.c, B1.1, "Write
+                     strobes") all keep the woset bit (km_csr.rdl SRAM_EXEC_MODE)
   CHK-NONVAC         each "stays 0" check has a hit of the same signal elsewhere
                      in the leaf.
 
@@ -240,6 +246,8 @@ SRC31_SAME_CLOCK = vec_mask([pic("Crypto alert")])
 
 # --- test parameters ----------------------------------------------------------
 WINDOW_CLKS = 5000  # observation window (contract test parameter)
+# Loads of the handler count before the normal-interrupt control gives up.
+_CNT_POLL_LOADS = 256
 SETTLE_CLKS = 4  # clocks after the PIC bit 30 rise before the fetch-count baseline
 TRAP_RISE_BOUND = 400_000  # bounded wait for the trap after the trap list starts
 JUMP_BOUND = 400_000  # bounded wait for the image to reach its jump
@@ -676,6 +684,7 @@ class sep_km_cpu_protect_rand_test(sep_base_test):
         "CHK-LOCKOUT-ORDER",
         "CHK-REGION",
         "CHK-EXEC-RST",
+        "CHK-EXEC-W1S-LANE",
         "CHK-NONVAC",
     )
 
@@ -951,8 +960,14 @@ class sep_km_cpu_protect_rand_test(sep_base_test):
             seen[0],
             seen[1],
         )
+        for s, c in zip(w.slots, ctrl, strict=True):
+            assert c & KPV_LOCKS[w.locks[s]], (
+                f"CHK-TRAP-WIPE FAIL: witness slot {s} CTRL=0x{c:x} after the {w.locks[s]} "
+                "write; the lock did not set, so the wipe is not shown on a locked slot"
+            )
         return {
             "kpv_nonzero_before": int(all(v == KPV_SLOT_WORDS for v in nonzero)),
+            "witness_locked": 1,
             "control_w0": seen[0],
             "control_w1": seen[1],
         }
@@ -1172,14 +1187,17 @@ class sep_km_cpu_protect_rand_test(sep_base_test):
             f"CHK-TRAP-WIPE FAIL: kind={kind}: a witness slot read back fewer than "
             f"{KPV_SLOT_WORDS} non-zero words before the trap; the control is not met"
         )
+        assert ctl["witness_locked"] == 1, (
+            f"CHK-TRAP-WIPE FAIL: kind={kind}: the witness slot locks were not read back set"
+        )
         assert kpv_nonzero == 0, (
             f"CHK-TRAP-WIPE FAIL: kind={kind} reset={reset}: {kpv_nonzero} of {KPV_WORDS} KPV "
             f"words read non-zero after the reset (OR 0x{kpv_or:08x}); the trap did not wipe "
             "the KPV"
         )
         self.logger.info(
-            "CHK-TRAP-WIPE PASS: kind=%s reset=%s kpv_nonzero_before=1 kpv_nonzero_after_reset=0 "
-            "slv=0 dec=0 plain_reset_kept=1",
+            "CHK-TRAP-WIPE PASS: kind=%s reset=%s kpv_nonzero_before=1 witness_locked=1 "
+            "kpv_nonzero_after_reset=0 slv=0 dec=0 plain_reset_kept=1",
             kind,
             reset,
         )
@@ -1211,7 +1229,7 @@ class sep_km_cpu_protect_rand_test(sep_base_test):
     async def _plain_reset_kpv_control(self, kind: str) -> None:
         """Control of CHK-TRAP-WIPE: a reset with no trap keeps the KPV words.
 
-        architecture.adoc:474 ("Key and Policy Vault (KPV)"): cold or warm reset
+        architecture.adoc:471 ("Key and Policy Vault (KPV)"): cold or warm reset
         alone does not overwrite their contents. One slot per lock kind of the
         trap witnesses (lock_write, lock_use, seal) is written, read back,
         locked, and reset with no trap. A zero after a trap and the same kind of
@@ -1287,7 +1305,8 @@ class sep_km_cpu_protect_rand_test(sep_base_test):
             kp.arm([kp.IRQ_LINE_KMCSR], kp.ACT_CLEAR),
             kp.wr(IRQ_ENABLE_A, EN_OTP_CHANGE),
             kp.wr(IRQ_SET_A, SET_OTP_CHANGE),
-            kp.delay(4),
+            # Wait, bounded, for the handler count of the KMCSR line to leave 0.
+            kp.poll(kp.sram_addr(kp.W_CNT3), 0xFFFF_FFFF, 0, _CNT_POLL_LOADS, ne=True),
             kp.cnt(kp.IRQ_LINE_KMCSR),
             kp.rd(IRQ_STATUS_A),
             kp.disarm(),
@@ -1297,6 +1316,7 @@ class sep_km_cpu_protect_rand_test(sep_base_test):
             kp.exec_(kp.EX_CRC8_ROHC, a0, a1),
         ]
         res = await self.poke.run(ops)
+        cnt_poll_loads = res[4].data[1]
         entries = res[5].value
         status = self._field(res[6].value, IRQ_DEFINED, "IRQ_STATUS after the handler", self.logger)
         crc = [r.value for r in res[9:12]]
@@ -1322,7 +1342,9 @@ class sep_km_cpu_protect_rand_test(sep_base_test):
             "image waits for a list; the KM CPU stopped"
         )
         self.logger.info(
-            "CHK-TRAP-CTRL PASS: control=1 irq_entries=1 legal_crc=3 err_o=0 rom_req_delta=%d",
+            "CHK-TRAP-CTRL PASS: control=1 irq_entries=1 cnt_poll_loads=%d legal_crc=3 err_o=0 "
+            "rom_req_delta=%d",
+            cnt_poll_loads,
             rom1 - rom0,
         )
 
@@ -1332,9 +1354,9 @@ class sep_km_cpu_protect_rand_test(sep_base_test):
         EXEC runs its entry with every CPU interrupt masked (``km_rom_poke.S``, op
         EXEC), so the illegal instruction takes the PicoRV32 trap state: the CPU
         halts and ``unrecoverable_err_o`` asserts. Golden:
-        ``hw/ip/key_manager/doc/architecture.adoc:781-785`` (illegal instruction
-        with its interrupt masked), ``:532-533`` and ``:744-746`` (the trap halts
-        the CPU and asserts ``unrecoverable_err_o``), ``:1063-1066`` (custom0
+        ``hw/ip/key_manager/doc/architecture.adoc:778-782`` (illegal instruction
+        with its interrupt masked), ``:529-530`` and ``:741-743`` (the trap halts
+        the CPU and asserts ``unrecoverable_err_o``), ``:1060-1063`` (custom0
         encodings other than the CRC ones take illegal-instruction handling), and
         ``hw/ip/key_manager/doc/assets/km-architecture.svg:97`` (RV32EMC).
         """
@@ -1681,6 +1703,8 @@ class sep_km_cpu_protect_rand_test(sep_base_test):
             kp.rd(SRAM_EXEC_MODE_A),
             kp.wr(p.rom_addr, p.rom_store),
             kp.rd(IRQ_STATUS_A),
+            kp.stb(SRAM_EXEC_MODE_A + 1, 0x01, 1),
+            kp.rd(SRAM_EXEC_MODE_A),
             kp.wr(IRQ_STATUS_A, IRQ_DEFINED),
             *self._sentinel_ops(sentinel),
             kp.rd(kp.sram_addr(W_P + 6)),
@@ -1694,7 +1718,9 @@ class sep_km_cpu_protect_rand_test(sep_base_test):
         en_pre = self._field(res[6].value, EXEC_ENABLE, "C2 SRAM_EXEC_MODE", self.logger)
         st_pre = res[7]
         irq_st = self._field(res[8].value, IRQ_DEFINED, "C2 IRQ_STATUS", self.logger)
-        pre_ok = self._sentinel_ok(res, 10, sentinel) and res[16].value == sentinel
+        lane_st = res[9]
+        en_lane = self._field(res[10].value, EXEC_ENABLE, "C2 SRAM_EXEC_MODE", self.logger)
+        pre_ok = self._sentinel_ok(res, 12, sentinel) and res[18].value == sentinel
         self.logger.info(
             "LOG C2 before the lockout: enable_after_w0=%d store slv=%d dec=%d rom_write_err=%d "
             "control=1",
@@ -1709,6 +1735,24 @@ class sep_km_cpu_protect_rand_test(sep_base_test):
         irq_rd = self._field(pw[3], IRQ_DEFINED, "P IRQ_STATUS after the ROM read", self.logger)
         irq_wr = self._field(pw[4], IRQ_DEFINED, "P IRQ_STATUS after the ROM store", self.logger)
         en_post = self._field(pw[5], EXEC_ENABLE, "P SRAM_EXEC_MODE", self.logger)
+
+        # CHK-EXEC-W1S-LANE: lanes merged, whole word written and SLVERR with no
+        # change all keep a set woset bit: a write of 0 to it has no effect.
+        assert en_pre and lane_st.flags_known and lane_st.dec == 0 and en_lane, (
+            f"CHK-EXEC-W1S-LANE FAIL: C2: SRAM_EXEC_MODE.enable before={en_pre} "
+            f"after={en_lane} after a lane-1 store of 0x01 (dec={lane_st.dec})"
+        )
+        self.logger.info(
+            "CHK-EXEC-W1S-LANE PASS: case=C2 leg=%s before=%d after=%d lane_mask=0x%x "
+            "st_slv=%d st_dec=%d",
+            leg,
+            en_pre,
+            en_lane,
+            # WSTRB of the store: one bit per byte lane of stb_lane_mask.
+            sum(1 << b for b in range(4) if (kp.stb_lane_mask(1, 1) >> (8 * b)) & 0xFF),
+            lane_st.slv,
+            lane_st.dec,
+        )
 
         # CHK-EXEC-OK: ROM before the lockout, then the locked region r.
         assert pre_ok, "CHK-EXEC-OK FAIL: C2: a P result word did not hold the sentinel"
@@ -1752,6 +1796,12 @@ class sep_km_cpu_protect_rand_test(sep_base_test):
             f"CHK-LOCKOUT FAIL: C2: IRQ_STATUS=0x{irq_rd:03x} ({irq_text(irq_rd)}) after a ROM "
             "read after the lockout; ROM_ACCESS_VIOLATION is clear"
         )
+        # P clears IRQ_STATUS before the ROM read, so ROM_WRITE_ERR in P word 3
+        # is a bit carried from an earlier store.
+        assert not irq_rd & IRQ_ROM_WRITE_ERR, (
+            f"CHK-LOCKOUT FAIL: C2: IRQ_STATUS=0x{irq_rd:03x} ({irq_text(irq_rd)}) after the "
+            "ROM read and before the ROM store; ROM_WRITE_ERR is already set"
+        )
         assert irq_wr & IRQ_ROM_WRITE_ERR and not irq_wr & IRQ_ROM_ACC_VIOL, (
             f"CHK-LOCKOUT FAIL: C2: IRQ_STATUS=0x{irq_wr:03x} ({irq_text(irq_wr)}) after a ROM "
             "store after the lockout; expected ROM_WRITE_ERR and no ROM_ACCESS_VIOLATION"
@@ -1765,7 +1815,8 @@ class sep_km_cpu_protect_rand_test(sep_base_test):
             "after the lockout"
         )
         self.logger.info(
-            "CHK-LOCKOUT PASS: rom_rd=0 rom_acc_viol=1 rom_wr_err=1 slv=0 dec=0 enable=1 leg=%s",
+            "CHK-LOCKOUT PASS: rom_rd=0 rom_acc_viol=1 rom_wr_err_pre=0 rom_wr_err=1 slv=0 "
+            "dec=0 enable=1 leg=%s",
             leg,
         )
         self.c2_rom_pre = rom_pre

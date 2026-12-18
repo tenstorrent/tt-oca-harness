@@ -382,13 +382,14 @@ module sep_fcov (
   input wire                 sep_wdt_reset_n_i, // sep_wdt_reset_n (watchdog timer reset)
   input wire [1:0]           km_cond_rst_n_i,   // {rst_cold_aasd_n, rst_warm_sync_n}
   input wire [1:0]           refcnt_rst_n_i,    // reference counter {clk_ref_i, clk_i} reset
-  input wire                 efuse_rst_n_i,     // u_efuse_interface_controller.u_reset_n_sync.q_o
+  input wire                 efuse_rst_n_i,     // u_efuse_interface_controller.u_reset_n_sync.sync_rst_no
   input sep_pkg::jtag_sep_reset_ctrl_t jtag_rst_ctrl_i,  // after the pin-or-TDR mux
   input wire [30:0]          dmi_rst_vec_i,     // reset-vector TDR, bits 31:1
   // u_sep_wdt_wrap adapter stages.
   input sep_pkg::sep_32_32_6_12_axi_req_t  wdt_axi_req_i,
-  input sep_pkg::sep_32_32_6_12_axi_req_t  wdt_axi_off_req_i,
   input sep_pkg::sep_32_32_6_12_axi_resp_t wdt_axi_resp_i,
+  input sep_pkg::sep_32_64_6_12_axi_req_t  wdt_axi_off_req_i,
+  input sep_pkg::sep_32_64_6_12_axi_resp_t wdt_axi_off_resp_i,
   input sep_pkg::sep_32_32_axil_req_t      wdt_axil_req_i,
   input sep_pkg::sep_32_32_axil_resp_t     wdt_axil_resp_i,
   input tlul_pkg::tl_h2d_t                 wdt_tl_h2d_i,
@@ -864,10 +865,10 @@ module sep_fcov (
   localparam logic [31:0] BootRomEnd = BootRomBase + 32'(SEP_TOP_SEP_BOOT_ROM_SIZE);
   localparam logic [31:0] SpiBase = SPI_CONTROLLER_REG_MAP_BASE_ADDR;
   localparam logic [31:0] SpiEnd = SpiBase + SPI_CONTROLLER_REG_MAP_SIZE;
-  localparam logic [31:0] ColdBase = SEP_SCRATCH_COLD_REG_MAP_BASE_ADDR;
-  localparam logic [31:0] ColdEnd = ColdBase + SEP_SCRATCH_COLD_REG_MAP_SIZE;
-  localparam logic [31:0] WarmBase = SEP_SCRATCH_WARM_REG_MAP_BASE_ADDR;
-  localparam logic [31:0] WarmEnd = WarmBase + SEP_SCRATCH_WARM_REG_MAP_SIZE;
+  localparam logic [31:0] ColdBase = SEP_SCRATCH_WRAP_SCRATCH_COLD_REG_MAP_BASE_ADDR;
+  localparam logic [31:0] ColdEnd = ColdBase + SEP_SCRATCH_WRAP_SCRATCH_COLD_REG_MAP_SIZE;
+  localparam logic [31:0] WarmBase = SEP_SCRATCH_WRAP_SCRATCH_WARM_REG_MAP_BASE_ADDR;
+  localparam logic [31:0] WarmEnd = WarmBase + SEP_SCRATCH_WRAP_SCRATCH_WARM_REG_MAP_SIZE;
 
   // Inbound filter entry bank: 16 RDL array entries at a fixed stride.
   localparam logic [31:0] FiltBase = INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_0__REG_MAP_BASE_ADDR;
@@ -1135,15 +1136,15 @@ module sep_fcov (
 
   // The remap and filter banks are arrays of RDL entries; each window runs
   // from entry 0 to the end of the last entry.
-  localparam logic [31:0] AliasBankBase = LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_0__REG_MAP_BASE_ADDR;
-  localparam logic [31:0] AliasBankEnd = LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_15__REG_MAP_BASE_ADDR +
-      LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_0__REG_MAP_SIZE;
-  localparam logic [31:0] ApBankBase = AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_0__REG_MAP_BASE_ADDR;
-  localparam logic [31:0] ApBankEnd = AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_15__REG_MAP_BASE_ADDR +
-      AP_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_0__REG_MAP_SIZE;
-  localparam logic [31:0] SteeBankBase = STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_0__REG_MAP_BASE_ADDR;
-  localparam logic [31:0] SteeBankEnd = STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_15__REG_MAP_BASE_ADDR +
-      STEE_OUTPUT_REMAP_CTRL_WRAP_OUTPUT_REMAP_0__REG_MAP_SIZE;
+  localparam logic [31:0] AliasBankBase = SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_0__REG_MAP_BASE_ADDR;
+  localparam logic [31:0] AliasBankEnd = SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_15__REG_MAP_BASE_ADDR +
+      SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_0__REG_MAP_SIZE;
+  localparam logic [31:0] ApBankBase = SEP_REMAP_WRAP_AP_OUTPUT_REMAP_OUTPUT_REMAP_0__REG_MAP_BASE_ADDR;
+  localparam logic [31:0] ApBankEnd = SEP_REMAP_WRAP_AP_OUTPUT_REMAP_OUTPUT_REMAP_15__REG_MAP_BASE_ADDR +
+      SEP_REMAP_WRAP_AP_OUTPUT_REMAP_OUTPUT_REMAP_0__REG_MAP_SIZE;
+  localparam logic [31:0] SteeBankBase = SEP_REMAP_WRAP_STEE_OUTPUT_REMAP_OUTPUT_REMAP_0__REG_MAP_BASE_ADDR;
+  localparam logic [31:0] SteeBankEnd = SEP_REMAP_WRAP_STEE_OUTPUT_REMAP_OUTPUT_REMAP_15__REG_MAP_BASE_ADDR +
+      SEP_REMAP_WRAP_STEE_OUTPUT_REMAP_OUTPUT_REMAP_0__REG_MAP_SIZE;
   localparam logic [31:0] OutFiltBankBase = OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_0__REG_MAP_BASE_ADDR;
   localparam logic [31:0] OutFiltBankEnd = OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_31__REG_MAP_BASE_ADDR +
       OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_0__REG_MAP_SIZE;
@@ -1156,8 +1157,8 @@ module sep_fcov (
     if (in_blk(a, SEP_CPU_CTRL_REG_MAP_BASE_ADDR, SEP_CPU_CTRL_REG_MAP_SIZE)) return BLK_CPU_CTRL;
     if (in_blk(a, SECURE_DMA_REG_MAP_BASE_ADDR, SECURE_DMA_REG_MAP_SIZE)) return BLK_DMA;
     if (in_blk(a, WDT_TIMER_REG_MAP_BASE_ADDR, WDT_TIMER_REG_MAP_SIZE)) return BLK_WDT;
-    if (in_blk(a, ColdBase, SEP_SCRATCH_COLD_REG_MAP_SIZE)) return BLK_SCRATCH_COLD;
-    if (in_blk(a, WarmBase, SEP_SCRATCH_WARM_REG_MAP_SIZE)) return BLK_SCRATCH_WARM;
+    if (in_blk(a, ColdBase, SEP_SCRATCH_WRAP_SCRATCH_COLD_REG_MAP_SIZE)) return BLK_SCRATCH_COLD;
+    if (in_blk(a, WarmBase, SEP_SCRATCH_WRAP_SCRATCH_WARM_REG_MAP_SIZE)) return BLK_SCRATCH_WARM;
     if (in_blk(a, SEP_RESET_CTRL_REG_MAP_BASE_ADDR, SEP_RESET_CTRL_REG_MAP_SIZE))
       return BLK_RESET_CTRL;
     if (in_blk(a, OTBN_REG_MAP_BASE_ADDR, OTBN_REG_MAP_SIZE)) return BLK_OTBN;
@@ -1171,11 +1172,22 @@ module sep_fcov (
       return BLK_LIFECYCLE;
     if (in_blk(a, KM_MAILBOX_SEP_REG_MAP_BASE_ADDR, KM_MAILBOX_SEP_REG_MAP_SIZE))
       return BLK_KM_MBOX;
-    if (in_blk(a, SEP_EFUSE_MAP_REG_MAP_BASE_ADDR, SEP_EFUSE_MAP_REG_MAP_SIZE))
+    if (in_blk(
+            a,
+            SEP_EFUSE_WRAP_SEP_EFUSE_MAP_REG_MAP_BASE_ADDR,
+            SEP_EFUSE_WRAP_SEP_EFUSE_MAP_REG_MAP_SIZE
+        ))
       return BLK_EFUSE_MAP;
-    if (in_blk(a, EFUSE_INTERFACE_CTRL_REG_MAP_BASE_ADDR, EFUSE_INTERFACE_CTRL_REG_MAP_SIZE))
+    if (in_blk(
+            a,
+            SEP_EFUSE_WRAP_EFUSE_INTERFACE_CTRL_REG_MAP_BASE_ADDR,
+            SEP_EFUSE_WRAP_EFUSE_INTERFACE_CTRL_REG_MAP_SIZE
+        ))
       return BLK_EFUSE_CTRL;
-    if (in_blk(a, EFUSE_MMR_REG_MAP_BASE_ADDR, EFUSE_MMR_REG_MAP_SIZE)) return BLK_EFUSE_MMR;
+    if (in_blk(
+            a, SEP_EFUSE_WRAP_EFUSE_MMR_REG_MAP_BASE_ADDR, SEP_EFUSE_WRAP_EFUSE_MMR_REG_MAP_SIZE
+        ))
+      return BLK_EFUSE_MMR;
     if (in_blk(a, ABR_REG_MAP_BASE_ADDR, ABR_REG_MAP_SIZE)) return BLK_ABR;
     if (in_blk(a, ENTROPY_POOL_REG_MAP_BASE_ADDR, ENTROPY_POOL_REG_MAP_SIZE)) return BLK_POOL;
     if (in_blk(a, AXIL_MAILBOX_REG_MAP_BASE_ADDR, AXIL_MAILBOX_REG_MAP_SIZE)) return BLK_AXIL_MBOX;
@@ -1585,7 +1597,7 @@ module sep_fcov (
   wire [3:0] dma_opcode_w = (wr_data & SECURE_DMA_CONTROL_OPCODE_MASK) >>
       SECURE_DMA_CONTROL_OPCODE_SHIFT;
   // The engine takes OPCODE at the first start of a transfer and keeps it for
-  // its later chunks (hw/sys/sep/doc/dma.adoc:83-84). A GO with
+  // its later chunks (hw/sys/sep/doc/dma.adoc:85-86). A GO with
   // INITIAL_TRANSFER 0 carries the opcode of the last GO with INITIAL_TRANSFER
   // 1 since reset (its own opcode when there was none).
   wire dma_go_init = dma_go && ((wr_data & SECURE_DMA_CONTROL_INITIAL_TRANSFER_MASK) != 32'h0);
@@ -3114,7 +3126,7 @@ module sep_fcov (
   // Programming a write-locked field is a LEGAL software action with a
   // specified outcome (refused), not a fault injection -- the same class as a
   // read-only register. sep_efuse_program_lock_matrix_test walks
-  // unlocked-program then lock-then-reject on EACH of SPARE0..SPARE8 in order,
+  // unlocked-program then lock-then-reject on EACH of SPARE0..SPARE7 in order,
   // so the whole cross is filled by ONE seed; only the bit offset inside a
   // spare is seeded.
   //
@@ -3122,26 +3134,28 @@ module sep_fcov (
   // the EFUSE_PROGRAM_CTRL write with PROGRAM_GO starts the program of that
   // bit, and the outcome reads back as PROGRAM_DONE or PROGRAM_STATUS (the
   // refusal).
-  localparam logic [31:0] EfuseProgCtrl = EFUSE_INTERFACE_CTRL_EFUSE_PROGRAM_CTRL_REG_ADDR;
-  localparam logic [31:0] EfuseProgAddr = EFUSE_INTERFACE_CTRL_EFUSE_PROGRAM_ADDR_REG_ADDR;
-  // Two lock bits per spare, and the assigned spare locks end where the RDL
-  // reserved field of LOCKS_SPARE starts: 9 spares, slots 32-40
-  // (otp_fuse_controller.adoc).
+  localparam logic [31:0] EfuseProgCtrl = SEP_EFUSE_WRAP_EFUSE_INTERFACE_CTRL_EFUSE_PROGRAM_CTRL_REG_ADDR;
+  localparam logic [31:0] EfuseProgAddr = SEP_EFUSE_WRAP_EFUSE_INTERFACE_CTRL_EFUSE_PROGRAM_ADDR_REG_ADDR;
+  // Two lock bits per spare: 8 spares, slots 33-40 (otp_fuse_controller.adoc).
   localparam int unsigned LockBitsPerSlot = 2;
   localparam int unsigned SpareCount =
-      SEP_EFUSE_MAP_LOCKS_SPARE_SPARE_LOCK_RSVD_SHIFT / LockBitsPerSlot;
+      (SEP_EFUSE_MAP_LOCKS_SPARE_SPARE7_WRITE_LOCK_SHIFT -
+       SEP_EFUSE_MAP_LOCKS_SPARE_SPARE0_WRITE_LOCK_SHIFT) / LockBitsPerSlot + 1;
   // Wide enough to index every spare; a narrower index would wrap the last
   // spare onto spare 0 and fill its bins with the wrong field.
   localparam int unsigned SpareIdxW = $clog2(SpareCount);
   // Spare k occupies SPARE_STRIDE bytes of the shadow map, so its OTP bit
   // range starts at (byte offset / 4) * 32 bits.
-  localparam int unsigned SpareStrideB  = SEP_EFUSE_MAP_SPARE1_REG_OFFSET -
-                                          SEP_EFUSE_MAP_SPARE0_REG_OFFSET;
-  localparam int unsigned SpareBitBase = (SEP_EFUSE_MAP_SPARE0_REG_OFFSET / 4) * 32;
+  localparam int unsigned SpareStrideB  = SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SPARE1_REG_OFFSET -
+                                          SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SPARE0_REG_OFFSET;
+  localparam int unsigned SpareBitBase = (SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SPARE0_REG_OFFSET / 4) * 32;
   localparam int unsigned SpareBitSpan = (SpareStrideB / 4) * 32;
-  // Slot 32+k owns spare k's write lock at bit 2*(32+k) of the LOCKS vector,
-  // which is where LOCKS_SPARE starts (otp_fuse_controller.adoc, sep_efuse_pkg).
-  localparam int unsigned SpareLockBase = (SEP_EFUSE_MAP_LOCKS_SPARE_REG_OFFSET / 4) * 32;
+  // spare7 is shorter than the stride; VERIFIER_REVOKE follows it.
+  localparam int unsigned SpareBitEnd = (SEP_EFUSE_WRAP_SEP_EFUSE_MAP_VERIFIER_REVOKE_REG_OFFSET / 4) * 32;
+  // Slot 33+k owns spare k's write lock at bit 2*(33+k) of the LOCKS vector
+  // (otp_fuse_controller.adoc, sep_efuse_pkg).
+  localparam int unsigned SpareLockBase = (SEP_EFUSE_WRAP_SEP_EFUSE_MAP_LOCKS_SPARE_REG_OFFSET / 4) * 32 +
+      SEP_EFUSE_MAP_LOCKS_SPARE_SPARE0_WRITE_LOCK_SHIFT;
 
   wire        efuse_prog_go = wr_ev && (aw_addr_q == EfuseProgCtrl) &&
       ((wr_data & EFUSE_INTERFACE_CTRL_EFUSE_PROGRAM_CTRL_EFUSE_PROGRAM_GO_MASK) != 32'h0);
@@ -3162,7 +3176,7 @@ module sep_fcov (
 
   // Which spare a targeted OTP bit belongs to, and whether it is a lock bit.
   wire        prog_is_spare = (efuse_prog_bit >= SpareBitBase) &&
-      (efuse_prog_bit < (SpareBitBase + SpareCount * SpareBitSpan));
+      (efuse_prog_bit < SpareBitEnd);
   wire [SpareIdxW-1:0] prog_spare_idx = (efuse_prog_bit - SpareBitBase) / SpareBitSpan;
   wire        prog_is_lock = (efuse_prog_bit >= SpareLockBase) &&
       (efuse_prog_bit < (SpareLockBase + SpareCount * LockBitsPerSlot)) &&
@@ -3276,7 +3290,7 @@ module sep_fcov (
   wire       demote_2_set = ef_demoted(demote_2_i, ef_dclr2, ef_dclr_v);
 
   // --- Lifecycle ---------------------------------------------------------
-  wire       lc_read = rd_ev && (ar_addr_q == SEP_EFUSE_MAP_LC_STATE_REG_ADDR);
+  wire       lc_read = rd_ev && (ar_addr_q == SEP_EFUSE_WRAP_SEP_EFUSE_MAP_LC_STATE_REG_ADDR);
   wire [3:0] lc_raw  = rd_data[3:0];
   // The shadow word carries {~raw, raw}. Requiring the complement means a
   // stuck-at or half-sensed word lands in no bin instead of scoring one.
@@ -3312,7 +3326,7 @@ module sep_fcov (
       sec_dis_release_seen_q;
   wire rd_cmpl = !in_reset && r_hs && (ar_out_q == 4'd1) && !r_multi_q;
   wire sec_dis_map_rd = rd_cmpl && sense_open && sec_dis_on &&
-      (ar_addr_q == SEP_EFUSE_MAP_LC_STATE_REG_ADDR);
+      (ar_addr_q == SEP_EFUSE_WRAP_SEP_EFUSE_MAP_LC_STATE_REG_ADDR);
   // SW_RESET_N is in the sep_reset_n domain. An OKAY read while sensing is
   // still open means the override has released that domain.
   wire sec_dis_reach_rd = rd_okay && sense_open && (cpu_reset_n_i === 1'b1) &&
@@ -4492,7 +4506,7 @@ module sep_fcov (
   // 11 km_kmac and 12 km_abr of iso_ack_i and of the iso_slv_* taps carry the
   // Key Manager paths (hw/sys/sep/doc/crypto.adoc:93-95). A store terminates
   // when the B response of its stage is SLVERR while the stage reports
-  // isolated (hw/sys/sep/doc/reset_controller.adoc:141-143: new transactions
+  // isolated (hw/sys/sep/doc/reset_controller.adoc:140-142: new transactions
   // on an isolated path complete with SLVERR). Destination code: 0 aes,
   // 1 kmac, 2 otbn, 3 abr.
   wire kiso_own = (graded_owner == FcovOwnSepKmIsolateTerminationTest);
@@ -4523,7 +4537,7 @@ module sep_fcov (
   // (sep_reset_n high, Key Manager override off) while an engine domain is out
   // of reset. It may fall only when the five Key Manager key paths and the
   // eFuse path (stages 8 to 13) report isolated
-  // (hw/sys/sep/doc/reset_controller.adoc:145, :156).
+  // (hw/sys/sep/doc/reset_controller.adoc:144, :155).
   logic kiso_km_rst_q;
   always_ff @(posedge clk_i) kiso_km_rst_q <= (ip_rst_n_i[0] !== 1'b0);
   wire kiso_km_fall = !in_reset && kiso_km_rst_q && (ip_rst_n_i[0] === 1'b0) &&
@@ -4728,11 +4742,11 @@ module sep_fcov (
     option.name = "sep_efuse_program_lock_cg";
     cp_field: coverpoint spare {bins spare[] = {[0 : SpareCount - 1]};}
     cp_lock: coverpoint locked {bins unlocked = {1'b0}; bins locked = {1'b1};}
-    // 18 cells, all walked by one seed: the owning test programs then locks
-    // then re-programs each of the nine spares in order.
+    // 16 cells, all walked by one seed: the owning test programs then locks
+    // then re-programs each of the eight spares in order.
     x_field_lock: cross cp_field, cp_lock;
     // The outcome is its own coverpoint, not a third cross dimension: crossing
-    // it would declare 18 cells that only a broken DUT could fill, and the
+    // it would declare 16 cells that only a broken DUT could fill, and the
     // program/reject contract belongs to the test's checker.
     cp_outcome: coverpoint rejected {
       bins programmed = {1'b0}; bins refused = {1'b1};
@@ -5214,7 +5228,7 @@ module sep_fcov (
   localparam logic [2:0] SelStee = 3'(sep_pkg::SEP_EXT_STEE_REMAP);
   localparam logic [2:0] SelLocal = 3'(sep_pkg::SEP_LOCAL);
 
-  // Address classes (hw/sys/sep/regs/sep.rdl:57-183;
+  // Address classes (hw/sys/sep/regs/sep.rdl:54-167;
   // hw/sys/sep/regs/include/sep_cpu_logical.rdl:22-35; hw/sys/sep/doc/memory_map.adoc).
   localparam logic [31:0] FSramBase = 32'(SEP_TOP_SEP_SRAM_BASE_ADDR);
   localparam logic [31:0] FSramEnd = 32'(SEP_TOP_SEP_SRAM_BASE_ADDR + SEP_TOP_SEP_SRAM_SIZE - 1);
@@ -5231,9 +5245,9 @@ module sep_fcov (
   localparam logic [31:0] FExtFirst = FShimLast + 32'd1;
   // Unit classes by aperture: the scratch banks, the system CSRs (alias remap
   // control to CPU control) and the mailboxes.
-  localparam logic [31:0] FScrBase = FapBaseSepScratchCold;
-  localparam logic [31:0] FScrLast = FapLastSepScratchWarm;
-  localparam logic [31:0] FSysBase = FapBaseLocalMasterAliasRemapCtrl;
+  localparam logic [31:0] FScrBase = FapBaseScratchCold;
+  localparam logic [31:0] FScrLast = FapLastScratchWarm;
+  localparam logic [31:0] FSysBase = FapBaseLocalMasterAliasRemap;
   localparam logic [31:0] FSysLast = FapLastSepCpuCtrl;
   localparam logic [31:0] FMbxBase = FapBaseAxilMailbox;
   localparam logic [31:0] FMbxLast = FapLastAxilMailbox;
@@ -5246,6 +5260,10 @@ module sep_fcov (
   // local crossbar and answers DECERR at or above it (fabric.adoc, "Fabric
   // Topology", input fabric).
   localparam logic [55:0] FXbarLimit = 56'h4000_0000;
+  // Offset n of the inbound SEP_REGION_SIZE window at SEP_GLOBAL_BASE_ADDR
+  // reaches this SEP-local address plus n (fabric.adoc, "Fabric Topology",
+  // input fabric, and "Address Remapping").
+  localparam logic [55:0] FSepLocalTarget = 56'h1000_0000;
   localparam logic [31:0] FExtTopWord = FExtEnd - 32'd7;
   localparam logic [31:0] FDmaCsrBase = SECURE_DMA_REG_MAP_BASE_ADDR;
   localparam logic [31:0] FDmaCsrEnd = SECURE_DMA_REG_MAP_BASE_ADDR + SECURE_DMA_REG_MAP_SIZE - 1;
@@ -5535,9 +5553,10 @@ module sep_fcov (
   assign si_f = f_eval(in_f, 16, si_c.addr, si_dir_w, si_c.prot[1], si_c.user, si_c.len);
 
   // Inbound aperture: rebase of the SEP_REGION_SIZE window at
-  // SEP_GLOBAL_BASE_ADDR to 0 (hw/sys/sep/doc/fabric.adoc, Fabric Topology).
+  // SEP_GLOBAL_BASE_ADDR onto FSepLocalTarget (hw/sys/sep/doc/fabric.adoc,
+  // Fabric Topology).
   wire         si_in_win = (si_c.addr >= sep_base_i) && (si_c.addr < (sep_base_i + sep_size_i));
-  wire  [55:0] si_local  = si_in_win ? (si_c.addr - sep_base_i) : si_c.addr;
+  wire  [55:0] si_local  = si_in_win ? (FSepLocalTarget + si_c.addr - sep_base_i) : si_c.addr;
   wire  [55:0] si_off    = si_c.addr - sep_base_i;
   wire         si_in_win_ar = (in_req_i.ar.addr >= sep_base_i) &&
                               (in_req_i.ar.addr < (sep_base_i + sep_size_i));
@@ -5956,8 +5975,8 @@ module sep_fcov (
   logic [2:0] ap_burst;
   // SPI host burst of the System Interface: per read beat before the last,
   // whether the beats inside the 56-byte extent answered OKAY and the beats
-  // past it did not (hw/sys/sep/doc/peripheral_subsystem.adoc, error responder of
-  // sep_io). One read in flight.
+  // past it did not (hw/sys/sep/doc/peripheral_subsystem.adoc:43-45: sep_io
+  // answers the rest of the SPI host page with SLVERR). One read in flight.
   logic [31:0] spb_start_q;
   logic [2:0]  spb_size_q;
   logic [8:0]  spb_beat_q;
@@ -5979,7 +5998,8 @@ module sep_fcov (
       spb_in_ok_q <= 1'b0;
       spb_past_bad_q <= 1'b0;
     end else if (si_ar_hs) begin
-      spb_start_q     <= si_in_win_ar ? 32'(in_req_i.ar.addr - sep_base_i) : in_req_i.ar.addr[31:0];
+      spb_start_q     <= si_in_win_ar ? 32'(FSepLocalTarget + in_req_i.ar.addr - sep_base_i) :
+                                        in_req_i.ar.addr[31:0];
       spb_size_q      <= in_req_i.ar.size;
       spb_beat_q      <= '0;
       spb_in_ok_q     <= 1'b1;
@@ -6021,7 +6041,7 @@ module sep_fcov (
     if ((si_c.addr == (sep_base_i + sep_size_i)) && (si_resp == FRespDecerr)) ap_out_cls = 3'd1;
     if ((si_c.addr == (sep_base_i - 56'd1)) && (si_resp == FRespDecerr)) ap_out_cls = 3'd2;
     if (si_c.xb) begin
-      if (si_in_win && (si_c.xb_addr == 32'(si_c.addr - sep_base_i))) ap_tr_cls = 3'd1;
+      if (si_in_win && (si_c.xb_addr == 32'(FSepLocalTarget + si_off))) ap_tr_cls = 3'd1;
       if (!si_in_win && (si_c.xb_addr == si_c.addr[31:0])) ap_tr_cls = 3'd2;
     end
     if ((si_local < FXbarLimit) && si_c.xb) ap_lim_cls = 3'd1;
@@ -6097,7 +6117,7 @@ module sep_fcov (
   logic [1:0] fx_writeback = '0;     // 1 fired_one_granule, 2 suppressed_multi_granule
   logic [1:0] fx_dbw = '0;           // 1 in, 2 out
   logic [1:0] fx_locked_write = '0;  // 1 in_cfg_lo, 2 in_cfg_hi
-  logic [1:0] fx_locked_range = '0;  // 1 start, 2 end
+  logic [1:0] fx_locked_range = '0;  // 1 start, 2 end, 3 unused word
 
   // Pass label of sep_fabric_row_response_matrix_test (owner 231),
   // sep_unmapped_access_policy_test (owner 755) and
@@ -6546,17 +6566,19 @@ module sep_fcov (
       bins out_fallthrough_allow = {4'b1_100};
       bins out_no_match = {4'b1_101};
     }
-    // A DECERR write to FILTER_CONFIG of a locked inbound entry, then a read
+    // A SLVERR write to FILTER_CONFIG of a locked inbound entry, then a read
     // that equals the value read before the write (owner
     // sep_fabric_inbound_filter_rule_matrix_test).
     cp_locked_write: coverpoint fx_locked_write iff (fx_locked_write != 2'd0) {
-      bins in_cfg_lo_decerr_kept = {2'd1}; bins in_cfg_hi_decerr_lock_kept = {2'd2};
+      bins in_cfg_lo_slverr_kept = {2'd1}; bins in_cfg_hi_slverr_lock_kept = {2'd2};
     }
-    // The same for START_ADDR and END_ADDR of a locked entry (owner
-    // sep_fabric_slot_csr_strobe_rand_test), sampled on the rise of
-    // slot_lock_pass.
+    // The same for START_ADDR, END_ADDR and the unused word after END_ADDR
+    // of a locked entry (owner sep_fabric_slot_csr_strobe_rand_test), sampled
+    // on the rise of slot_lock_pass.
     cp_locked_range_write: coverpoint fx_locked_range iff (fx_locked_range != 2'd0) {
-      bins start_decerr_kept = {2'd1}; bins end_decerr_kept = {2'd2};
+      bins start_slverr_kept = {2'd1};
+      bins end_slverr_kept = {2'd2};
+      bins hole_slverr_kept = {2'd3};
     }
   endgroup
 
@@ -6841,7 +6863,7 @@ module sep_fcov (
     cp_filter_csr_write: coverpoint fx_filter_csr_write iff (fx_filter_csr_write != 2'd0) {
       bins unlocked_lo_lands = {2'd1};
       bins unlocked_hi_lands = {2'd2};
-      bins locked_decerr_unchanged = {2'd3};
+      bins locked_slverr_unchanged = {2'd3};
     }
     // {write, latched TRANSFER_WIDTH} of each DMA AR and AW handshake with
     // AxLEN = 0.
@@ -6888,15 +6910,16 @@ module sep_fcov (
   // sep_aperture_reserved_access_cg: the address-map row cells. The memory
   // coverage area extends this group with its own coverpoints.
   //
-  // Rows and cells are the SEP memory map (hw/sys/sep/regs/sep.rdl:57-183 and the
+  // Rows and cells are the SEP memory map (hw/sys/sep/regs/sep.rdl:54-167 and the
   // aperture sizes of hw/sys/sep/regs/include/sep_memory_map.rdl):
   // {base, end, decoded extent}.
   // The base and the decoded extent of a unit row come from
-  // sep_top_addrmap_pkg, sep_reg.svh or sep_fcov_crypto_reg_addrs.svh; the aperture end of each row and the
-  // Reserved rows (13..20, 21..27) have no generated symbol and are copied
-  // from those RDL lines. Row 36 is a placeholder that matches no address.
+  // sep_top_addrmap_pkg, sep_reg.svh or sep_fcov_crypto_reg_addrs.svh; the
+  // aperture end of each row, the Reserved rows and the Past Extent cells
+  // (row_past, row_near) have no generated symbol and are copied from those
+  // RDL lines. Rows 15 and 36 are placeholders that match no address.
   // ---------------------------------------------------------------------
-  localparam int unsigned NRows = 38;
+  localparam int unsigned NRows = 42;
   localparam logic [31:0] RowBase[NRows] = '{
       32'(SEP_TOP_SECURE_DMA_BASE_ADDR),
       32'(SEP_TOP_WDT_TIMER_BASE_ADDR),
@@ -6913,69 +6936,77 @@ module sep_fcov (
       32'(SEP_TOP_ABR_BASE_ADDR),
       32'h1005_0000,
       32'h1080_4000,
-      32'h1091_4000,
+      32'hFFFF_FFFF,
       32'h1092_1000,
-      32'h1093_0600,
-      32'h1096_0000,
-      32'h10C0_0000,
+      32'h1093_1000,
+      32'h1095_1000,
+      32'h10B0_1000,
       32'h1200_0000,
-      32'h1080_2040,
-      32'h1080_20C0,
+      32'h1094_D000,
+      32'h1080_2100,
       32'h10A1_0280,
       32'h10A1_0380,
-      32'h10A2_0400,
-      32'h10A2_1200,
+      32'h1090_C000,
+      32'h10A2_2000,
       32'h10A3_2000,
       32'(AXIL_MAILBOX_REG_MAP_BASE_ADDR),
-      32'(EFUSE_INTERFACE_CTRL_REG_MAP_BASE_ADDR),
-      32'(EFUSE_MMR_REG_MAP_BASE_ADDR),
-      FapBaseLocalMasterAliasRemapCtrl,
-      FapBaseOutboundFilterCtrl,
+      32'(SEP_EFUSE_WRAP_EFUSE_INTERFACE_CTRL_REG_MAP_BASE_ADDR),
+      32'(SEP_EFUSE_WRAP_EFUSE_MMR_REG_MAP_BASE_ADDR),
+      FapBaseLocalMasterAliasRemap,
+      FapBaseOutboundFilterCtrlWrap,
       32'(INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_0__REG_MAP_BASE_ADDR),
       32'(SEP_CPU_CTRL_REG_MAP_BASE_ADDR),
       32'(SPI_CONTROLLER_REG_MAP_BASE_ADDR),
       32'hFFFF_FFFF,
-      32'(SEP_TOP_TRNG_BASE_ADDR)
+      32'(SEP_TOP_TRNG_BASE_ADDR),
+      32'h1091_9000,
+      32'h10A0_8000,
+      32'(SEP_SCRATCH_WRAP_SCRATCH_COLD_REG_MAP_BASE_ADDR),
+      32'(SEP_SCRATCH_WRAP_SCRATCH_WARM_REG_MAP_BASE_ADDR)
   };
   localparam logic [31:0] RowEnd[NRows] = '{
       32'h1080_0FFF,
       32'h1080_1FFF,
       32'h1080_3FFF,
-      32'h1090_FFFF,
+      32'h1090_BFFF,
       32'h1091_0FFF,
       32'h1091_2FFF,
       32'h1091_3FFF,
-      32'h1091_57FF,
       32'h1091_5FFF,
+      32'h1091_4FFF,
       32'h1091_6FFF,
-      32'h1091_FFFF,
+      32'h1091_8FFF,
       32'h1092_0FFF,
-      32'h1094_FFFF,
+      32'h1094_CFFF,
       32'h107F_FFFF,
       32'h108F_FFFF,
-      32'h1091_4FFF,
+      32'h0000_0000,
       32'h1092_FFFF,
       32'h1093_FFFF,
       32'h109F_FFFF,
       32'h10FF_FFFF,
       32'h1FFF_FFFF,
-      32'h1080_207F,
+      32'h1094_FFFF,
       32'h1080_2FFF,
       32'h10A1_02FF,
       32'h10A1_FFFF,
-      32'h10A2_0FFF,
+      32'h1090_FFFF,
       32'h10A2_FFFF,
       32'h10AF_FFFF,
-      32'h10A0_FFFF,
-      32'h1093_04FF,
-      32'h1093_05FF,
+      32'h10A0_7FFF,
+      32'h1093_03FF,
+      32'h1093_07FF,
       32'h10A1_01FF,
-      32'h10A2_03FF,
-      32'h10A2_11FF,
+      32'h10A2_0FFF,
+      32'h10A2_1FFF,
       32'h10A3_1FFF,
-      32'h10BF_FFFF,
+      32'h10B0_0FFF,
       32'h0000_0000,
-      32'h1091_7FFF
+      32'h1091_7FFF,
+      32'h1091_FFFF,
+      32'h10A0_FFFF,
+      32'h1080_207F,
+      32'h1080_20FF
   };
   localparam logic [31:0] RowExt[NRows] = '{
       32'(SEP_TOP_SECURE_DMA_SIZE),
@@ -7007,25 +7038,58 @@ module sep_fcov (
       32'h0,
       32'h0,
       32'(AXIL_MAILBOX_REG_MAP_SIZE),
-      32'(EFUSE_INTERFACE_CTRL_REG_MAP_SIZE),
-      32'(EFUSE_MMR_REG_MAP_SIZE),
-      32'(SEP_TOP_LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_TOTAL_SIZE),
+      32'(SEP_EFUSE_WRAP_EFUSE_INTERFACE_CTRL_REG_MAP_SIZE),
+      32'(SEP_EFUSE_WRAP_EFUSE_MMR_REG_MAP_SIZE),
+      32'(SEP_TOP_SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_TOTAL_SIZE),
       32'(SEP_TOP_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_TOTAL_SIZE),
       32'(SEP_TOP_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_TOTAL_SIZE),
       32'(SEP_CPU_CTRL_REG_MAP_SIZE),
       32'(SPI_CONTROLLER_REG_MAP_SIZE),
       32'h0,
-      32'h0
+      32'h0,
+      32'h0,
+      32'h0,
+      32'(SEP_SCRATCH_WRAP_SCRATCH_COLD_REG_MAP_SIZE),
+      32'(SEP_SCRATCH_WRAP_SCRATCH_WARM_REG_MAP_SIZE)
   };
   // Row ids: 0 DMA, 1 WDT, 2 reset control, 3 OTBN, 4 AES, 5 HMAC, 6 KMAC,
   // 7 CSRNG, 8 EDN, 9 entropy source, 10 LC, 11 KM mailbox, 12 ABR,
-  // 13..20 and 21..27 the Reserved rows, 28 AXI-Lite mailbox, 29 eFuse
-  // interface control, 30 eFuse token registers, 31 alias remap array,
-  // 32 outbound filter array, 33 inbound filter array, 34 SEP CPU control,
-  // 35 SPI host, 36 none, 37 External TRNG with no TRNG fitted.
+  // 13, 14, 16..27, 38 and 39 the Reserved rows, 15 none, 28 AXI-Lite
+  // mailbox, 29 eFuse interface control, 30 eFuse token registers, 31 alias
+  // remap array, 32 outbound filter array, 33 inbound filter array, 34 SEP
+  // CPU control, 35 SPI host, 36 none, 37 External TRNG with no TRNG fitted,
+  // 40 cold scratch, 41 warm scratch.
   function automatic int row_of(input logic [31:0] a);
     for (int r = 0; r < NRows; r++) if (in_rng(a, RowBase[r], RowEnd[r])) return r;
     return -1;
+  endfunction
+
+  function automatic bit row_rsvd(input int r);
+    return ((r >= 13) && (r <= 27)) || (r == 38) || (r == 39);
+  endfunction
+
+  // Past Extent cell of a unit row: {stated, response, read data}. A row
+  // that is not stated has no Past Extent cell with a bin.
+  function automatic logic [34:0] row_past(input int r);
+    unique case (r)
+      0, 1, 4, 7, 8, 12, 35: return {1'b1, FRespSlverr, 32'hBADC_AB1E};
+      2, 9, 10, 11, 28, 29, 30, 34, 40, 41: return {1'b1, FRespSlverr, 32'h0};
+      32, 33: return {1'b1, FRespDecerr, 32'hBADC_AB1E};
+      default: return '0;
+    endcase
+  endfunction
+
+  // Offset of the end of a Past Extent note span: from the end of the extent
+  // up to this offset the unit answers the Past Extent response with read
+  // data 0xFFFFFFFF. 0 for a row with no such note.
+  function automatic logic [31:0] row_near(input int r);
+    unique case (r)
+      0: return 32'h200;
+      1, 35: return 32'h40;
+      4: return 32'h100;
+      7, 8: return 32'h80;
+      default: return 32'h0;
+    endcase
   endfunction
 
   // Array slot tail: the words of a slot stride past the slot's registers.
@@ -7034,49 +7098,42 @@ module sep_fcov (
     return ((a - base) % stride) >= size;
   endfunction
 
-  // cp_row_cell code {row[5:0], kind[1:0]}: kind 0 reserved, 1 hole, 2 past,
-  // 3 live. The response and the 32-bit data lane equal the cell. The SPI
-  // host past-extent write takes code {36, 2}, so its read and write are
-  // separate bins.
+  // cp_row_cell code {row[5:0], kind[1:0]}: kind 0 a Reserved row, or the
+  // Past Extent note span of a unit row; 1 hole, 2 past, 3 live. The response
+  // and the 32-bit data lane equal the cell. The SPI host past-extent writes
+  // take row 36, so its reads and writes are separate bins.
   function automatic logic [7:0] row_cell(input logic [31:0] a, input logic wr,
                                           input logic [1:0] resp, input logic [31:0] lane);
     int r;
     bit is_reg;
     bit refused;
+    bit zero_okay;
     r = row_of(a);
     if (r < 0) return 8'hFF;
     refused = (resp == FRespDecerr) && (wr || (lane == 32'hBADC_AB1E));
-    if ((r >= 13) && (r <= 27)) return refused ? 8'({6'(r), 2'd0}) : 8'hFF;
+    if (row_rsvd(r)) return refused ? 8'({6'(r), 2'd0}) : 8'hFF;
     if (r == 37) return (refused && (trng_rsp_on_i !== 1'b1)) ? 8'({6'(r), 2'd0}) : 8'hFF;
+    if (a >= RowBase[r] + RowExt[r]) begin
+      logic [34:0] pc;
+      bit near;
+      pc   = row_past(r);
+      near = (a < RowBase[r] + row_near(r));
+      if (pc[34] && (resp == pc[33:32]) && (wr || (lane == (near ? 32'hFFFF_FFFF : pc[31:0]))))
+        return 8'({((r == 35) && wr) ? 6'd36 : 6'(r), near ? 2'd0 : 2'd2});
+      return 8'hFF;
+    end
+    zero_okay = (resp == FRespOkay) && (wr || (lane == 32'h0));
     if (r >= 28) begin
-      bit past;
-      bit zero_okay;
-      past      = (a >= RowBase[r] + RowExt[r]);
-      zero_okay = (resp == FRespOkay) && (wr || (lane == 32'h0));
       unique case (r)
         28: begin
-          if ((resp == FRespSlverr) && (wr || (lane == 32'h0)))
-            return 8'({6'(r), past ? 2'd2 : 2'd1});
-        end
-        29: begin
-          if (past && (resp == FRespSlverr) && (wr || (lane == 32'hBADC_AB1E)))
-            return 8'({6'(r), 2'd2});
-        end
-        30, 34: begin
-          if (past && refused) return 8'({6'(r), 2'd2});
-          if ((r == 34) && zero_okay && in_rng(
-                  a,
-                  SEP_CPU_CTRL_PERIPH_BUS_ERR_CLEAR_REG_ADDR + 32'd8,
-                  SEP_CPU_CTRL_SEP_VERSION_ID_REG_ADDR - 32'd1
-              ))
-            return 8'({6'(r), 2'd1});
+          if ((resp == FRespSlverr) && (wr || (lane == 32'h0))) return 8'({6'(r), 2'd1});
         end
         31: begin
           if (zero_okay && slot_tail(
                   a,
                   RowBase[r],
-                  32'(SEP_TOP_LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_STRIDE),
-                  32'(SEP_TOP_LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_SIZE)
+                  32'(SEP_TOP_SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_STRIDE),
+                  32'(SEP_TOP_SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_SIZE)
               ))
             return 8'({6'(r), 2'd1});
         end
@@ -7089,23 +7146,24 @@ module sep_fcov (
               ))
             return 8'({6'(r), 2'd1});
         end
-        35: begin
-          if (past && refused) return wr ? 8'({6'd36, 2'd2}) : 8'({6'(r), 2'd2});
+        34: begin
+          if (zero_okay && in_rng(
+                  a,
+                  SEP_CPU_CTRL_PERIPH_BUS_ERR_CLEAR_REG_ADDR + 32'd8,
+                  SEP_CPU_CTRL_SEP_VERSION_ID_REG_ADDR - 32'd1
+              ))
+            return 8'({6'(r), 2'd1});
         end
         default: ;
       endcase
       return 8'hFF;
     end
-    if (a >= RowBase[r] + RowExt[r]) begin
-      if ((resp == FRespDecerr) && (wr || (lane == 32'hBADC_AB1E))) return 8'({5'(r), 2'd2});
-      return 8'hFF;
-    end
     is_reg = (r inside {3, 5, 6, 9, 12}) ? fcov_crypto_reg_addr({a[31:2], 2'b00}) : 1'b1;
-    if (is_reg) return (!wr && (resp == FRespOkay)) ? 8'({5'(r), 2'd3}) : 8'hFF;
+    if (is_reg) return (!wr && (resp == FRespOkay)) ? 8'({6'(r), 2'd3}) : 8'hFF;
     if (r inside {3, 5, 6}) begin
-      if ((resp == FRespSlverr) && (wr || (lane == 32'hFFFF_FFFF))) return 8'({5'(r), 2'd1});
+      if ((resp == FRespSlverr) && (wr || (lane == 32'hFFFF_FFFF))) return 8'({6'(r), 2'd1});
     end else if (r inside {9, 12}) begin
-      if ((resp == FRespOkay) && (wr || (lane == 32'h0))) return 8'({5'(r), 2'd1});
+      if (zero_okay) return 8'({6'(r), 2'd1});
     end
     return 8'hFF;
   endfunction
@@ -7136,40 +7194,51 @@ module sep_fcov (
     option.per_instance = 1;
     option.name = "sep_aperture_reserved_access_cg";
     cp_row_cell: coverpoint row_c iff (own) {
-      bins rsvd_10802040 = {8'd84};
-      bins rsvd_108020c0 = {8'd88};
+      bins rsvd_1094d000 = {8'd84};
+      bins rsvd_10802100 = {8'd88};
       bins rsvd_10a10280 = {8'd92};
       bins rsvd_10a10380 = {8'd96};
-      bins rsvd_10a20400 = {8'd100};
-      bins rsvd_10a21200 = {8'd104};
+      bins rsvd_1090c000 = {8'd100};
+      bins rsvd_10a22000 = {8'd104};
       bins rsvd_10a32000 = {8'd108};
+      bins rsvd_10919000 = {8'd152};
+      bins rsvd_10a08000 = {8'd156};
       bins hole_mbox = {8'd113};
       bins past_mbox = {8'd114};
       bins past_efuse_ctrl = {8'd118};
       bins past_efuse_token = {8'd122};
       bins hole_alias_remap = {8'd125};
       bins hole_filter = {8'd129, 8'd133};
+      bins past_filter = {8'd130, 8'd134};
       bins hole_cpu_ctrl = {8'd137};
+      bins past_cpu_ctrl = {8'd138};
+      bins near_spi_rd = {8'd140};
+      bins near_spi_wr = {8'd144};
       bins past_spi_rd = {8'd142};
       bins past_spi_wr = {8'd146};
       bins trng_unowned = {8'd148};
+      bins past_scratch_cold = {8'd162};
+      bins past_scratch_warm = {8'd166};
       bins rsvd_10050000 = {8'd52};
       bins rsvd_10804000 = {8'd56};
-      bins rsvd_10914000 = {8'd60};
       bins rsvd_10921000 = {8'd64};
-      bins rsvd_10930600 = {8'd68};
-      bins rsvd_10960000 = {8'd72};
-      bins rsvd_10c00000 = {8'd76};
+      bins rsvd_10931000 = {8'd68};
+      bins rsvd_10951000 = {8'd72};
+      bins rsvd_10b01000 = {8'd76};
       bins rsvd_12000000 = {8'd80};
       bins hole_otbn = {8'd13};
       bins hole_hmac = {8'd21};
       bins hole_kmac = {8'd25};
       bins hole_esrc = {8'd37};
       bins hole_abr = {8'd49};
+      bins near_dma = {8'd0};
+      bins near_wdt = {8'd4};
+      bins near_aes = {8'd16};
+      bins near_csrng = {8'd28};
+      bins near_edn = {8'd32};
       bins past_dma = {8'd2};
       bins past_wdt = {8'd6};
       bins past_reset_ctrl = {8'd10};
-      bins past_otbn = {8'd14};
       bins past_aes = {8'd18};
       bins past_csrng = {8'd30};
       bins past_edn = {8'd34};
@@ -7214,22 +7283,25 @@ module sep_fcov (
     } iff (own) {
       `SEP_FCOV_ROW_SI(rsvd_10050000, 8'd52)
       `SEP_FCOV_ROW_SI(rsvd_10804000, 8'd56)
-      `SEP_FCOV_ROW_SI(rsvd_10914000, 8'd60)
       `SEP_FCOV_ROW_SI(rsvd_10921000, 8'd64)
-      `SEP_FCOV_ROW_SI(rsvd_10930600, 8'd68)
-      `SEP_FCOV_ROW_SI(rsvd_10960000, 8'd72)
-      `SEP_FCOV_ROW_SI(rsvd_10c00000, 8'd76)
+      `SEP_FCOV_ROW_SI(rsvd_10931000, 8'd68)
+      `SEP_FCOV_ROW_SI(rsvd_10951000, 8'd72)
+      `SEP_FCOV_ROW_SI(rsvd_10b01000, 8'd76)
       `SEP_FCOV_ROW_SI(rsvd_12000000, 8'd80)
       `SEP_FCOV_ROW_SI(hole_otbn, 8'd13)
       `SEP_FCOV_ROW_SI(hole_hmac, 8'd21)
       `SEP_FCOV_ROW_SI(hole_kmac, 8'd25)
       `SEP_FCOV_ROW_SI(hole_esrc, 8'd37)
       `SEP_FCOV_ROW_SI(hole_abr, 8'd49)
+      `SEP_FCOV_ROW_SI(near_dma, 8'd0)
+      `SEP_FCOV_ROW_SI(near_wdt, 8'd4)
+      `SEP_FCOV_ROW_SI(near_aes, 8'd16)
+      `SEP_FCOV_ROW_SI(near_csrng, 8'd28)
+      `SEP_FCOV_ROW_SI(near_edn, 8'd32)
       `SEP_FCOV_ROW_SI(past_dma, 8'd2)
       `SEP_FCOV_ROW_SI(past_wdt, 8'd6)
       bins past_reset_ctrl_lsu_r = {{8'd10, 2'b00}};
       bins past_reset_ctrl_lsu_w = {{8'd10, 2'b01}};
-      `SEP_FCOV_ROW_SI(past_otbn, 8'd14)
       `SEP_FCOV_ROW_SI(past_aes, 8'd18)
       `SEP_FCOV_ROW_SI(past_csrng, 8'd30)
       `SEP_FCOV_ROW_SI(past_edn, 8'd34)
@@ -7372,7 +7444,7 @@ module sep_fcov (
     cp_lane_refuse: coverpoint x.lr iff (x.lr_v) {
       bins csrng_narrow_wr = {1'b0}; bins edn_narrow_wr = {1'b1};
     }
-    // ABR access rules (hw/sys/sep/doc/adams_bridge.adoc:59-108).
+    // ABR access rules (hw/sys/sep/doc/adams_bridge.adoc:64-113).
     x_abr_access: coverpoint x.aa iff (x.aa_v) {
       bins rd32 = {4'd0};
       bins wr32 = {4'd1};
@@ -7406,7 +7478,7 @@ module sep_fcov (
       bins csrng = {1'b0}; bins edn = {1'b1};
     }
     // Concurrent ABR traffic of the CPU-LSU and the SMN-inbound masters
-    // (adams_bridge.adoc:76-78).
+    // (adams_bridge.adoc:81-83).
     x_abr_concurrent: coverpoint x.ac iff (x.ac_v) {
       bins two_masters_rd_2 = {3'b00_0};
       bins two_masters_rd_3_to_6 = {3'b00_1};
@@ -7727,8 +7799,8 @@ module sep_fcov (
   function automatic logic [3:0] twin_class(input logic [31:0] a);
     if (in_rng(
             a,
-            32'(SEP_TOP_SEP_SCRATCH_COLD_BASE_ADDR),
-            32'(SEP_TOP_SEP_SCRATCH_COLD_BASE_ADDR + SEP_TOP_SEP_SCRATCH_COLD_SIZE - 1)
+            32'(SEP_TOP_SEP_SCRATCH_WRAP_SCRATCH_COLD_BASE_ADDR),
+            32'(SEP_TOP_SEP_SCRATCH_WRAP_SCRATCH_COLD_BASE_ADDR + SEP_TOP_SEP_SCRATCH_WRAP_SCRATCH_COLD_SIZE - 1)
         ))
       return 4'd1;
     if ({a[31:2], 2'b00} == AES_CTRL_SHADOWED_REG_ADDR) return 4'd2;
@@ -8470,7 +8542,8 @@ module sep_fcov (
   endfunction
 
   // Filter register of an LSU address: {valid, out, idx[4:0], reg[1:0]};
-  // reg 0 FILTER_CONFIG, 1 START_ADDR, 2 END_ADDR.
+  // reg 0 FILTER_CONFIG, 1 START_ADDR, 2 END_ADDR, 3 the unused word after
+  // END_ADDR.
   typedef struct packed {
     logic       v;
     logic       out;
@@ -8501,6 +8574,9 @@ module sep_fcov (
     end else if (off == FFiltEnd) begin
       f.v = 1'b1;
       f.r = 2'd2;
+    end else if (off == FFiltEnd + 32'd8) begin
+      f.v = 1'b1;
+      f.r = 2'd3;
     end
     return f;
   endfunction
@@ -8703,7 +8779,7 @@ module sep_fcov (
         else if ((fx_dwp_resp_q == FRespOkay) && ((fx_rl & fx_dwp_s_q & 8'hF0) != 8'h00) &&
                  ((lq_rdata[63:32] & m[63:32]) == (fx_dwp_d_q[63:32] & m[63:32])))
           c_filter_csr_write = 2'd2;
-        else if ((fx_dwp_resp_q == FRespDecerr) && fx_dwp_lock_q && ((fx_rl & fx_dwp_s_q) != 8'h00) &&
+        else if ((fx_dwp_resp_q == FRespSlverr) && fx_dwp_lock_q && ((fx_rl & fx_dwp_s_q) != 8'h00) &&
                  ((lq_rdata & m) == ({8'h00, fx_dwp_snap_q} & m)))
           c_filter_csr_write = 2'd3;
       end
@@ -8720,12 +8796,12 @@ module sep_fcov (
             ) && slot_tail(
                 lq_a,
                 RowBase[31],
-                32'(SEP_TOP_LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_STRIDE),
-                32'(SEP_TOP_LOCAL_MASTER_ALIAS_REMAP_CTRL_WRAP_ALIAS_REMAP_SIZE)
+                32'(SEP_TOP_SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_STRIDE),
+                32'(SEP_TOP_SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_SIZE)
             ))
           c_array_tail = 3'd1;
         if (z && in_rng(
-                lq_a, RowBase[33], RowEnd[33]
+                lq_a, RowBase[33], RowBase[33] + RowExt[33] - 32'd1
             ) && slot_tail(
                 lq_a,
                 RowBase[33],
@@ -8734,7 +8810,7 @@ module sep_fcov (
             ))
           c_array_tail = 3'd2;
         if (z && in_rng(
-                lq_a, RowBase[32], RowEnd[32]
+                lq_a, RowBase[32], RowBase[32] + RowExt[32] - 32'd1
             ) && slot_tail(
                 lq_a,
                 RowBase[32],
@@ -8743,8 +8819,8 @@ module sep_fcov (
             ))
           c_array_tail = 3'd3;
         if ((lq_resp == FRespDecerr) && (lq_dir_w || (fx_lane32 == 32'hBADC_AB1E))) begin
-          if (lq_a == FapLastApOutputRemapCtrl + 32'd1) c_array_tail = 3'd4;
-          if (lq_a == FapLastSteeOutputRemapCtrl + 32'd1) c_array_tail = 3'd5;
+          if (lq_a == FapLastApOutputRemap + 32'd1) c_array_tail = 3'd4;
+          if (lq_a == FapLastSteeOutputRemap + 32'd1) c_array_tail = 3'd5;
         end
       end
       // Output-remap pass-through read.
@@ -8755,7 +8831,7 @@ module sep_fcov (
         logic bst, same;
         logic [63:0] m;
         // Write-back of a range write.
-        if (own_ifwin && (fx_f.r != 2'd0)) begin
+        if (own_ifwin && (fx_f.r inside {2'd1, 2'd2})) begin
           sw   = fx_f.out ? out_sw_q[fx_f.idx] : in_sw_q[fx_f.idx[3:0]];
           ew   = fx_f.out ? out_ew_q[fx_f.idx] : in_ew_q[fx_f.idx[3:0]];
           bst   = fx_f.out ? out_f[fx_f.idx].burst : in_f[fx_f.idx[3:0]].burst;
@@ -8788,14 +8864,14 @@ module sep_fcov (
   end
 
   // Pass label of cp_locked_range_write (owner
-  // sep_fabric_slot_csr_strobe_rand_test). The cell of a refused START_ADDR or
-  // END_ADDR write whose read-back kept the written lanes is held and samples
-  // only when slot_lock_pass rises inside the window of that leaf: the leaf
-  // writes 0 when it opens the window for one refused write, and 1 after the
-  // DECERR response, the read-back of the written lanes and the whole read of
-  // every register of the entry passed, holds it two clocks and writes 0. A
-  // FAIL closes the window; a window close or a reset drops the held cell. It
-  // gates a sample; it is never a DUT value and drives nothing.
+  // sep_fabric_slot_csr_strobe_rand_test). The cell of a refused START_ADDR,
+  // END_ADDR or unused-word write whose read-back kept the written lanes is
+  // held and samples only when slot_lock_pass rises inside the window of that
+  // leaf: the leaf writes 0 when it opens the window for one refused write, and
+  // 1 after the SLVERR response, the read-back of the written lanes and the
+  // whole read of every register of the entry passed, holds it two clocks and
+  // writes 0. A FAIL closes the window; a window close or a reset drops the
+  // held cell. It gates a sample; it is never a DUT value and drives nothing.
   int unsigned slot_lock_pass = 0;
   logic        fx_slk_pass_q = 1'b0;
   logic [1:0]  fx_slk_pend_q = '0;
@@ -8988,7 +9064,7 @@ module sep_fcov (
           end
           // Filter register writes.
           if (fx_f.v) begin
-            if ((lq_resp == FRespDecerr) && fx_lr_v_q && (fx_lr_w_q == lq_a[31:3]) &&
+            if ((lq_resp == FRespSlverr) && fx_lr_v_q && (fx_lr_w_q == lq_a[31:3]) &&
                 ((fx_f.r != 2'd0) || fx_f.out || filt_locked_i[fx_f.idx[3:0]])) begin
               fx_lk_v_q   <= 1'b1;
               fx_lk_f_q   <= fx_f;
@@ -12996,7 +13072,7 @@ module sep_fcov (
       bins mie0_released = {3'b1_10};
     }
     // A tie at the highest effective priority goes to the lowest source ID
-    // (VeeR EL2 PRM section 8.3.3).
+    // (VeeR EL2 PRM section 9.3.3).
     cp_winner: coverpoint s.win iff (s.win_v) {
       bins n2 = {4'b0_1_00};
       bins n3 = {4'b0_1_01};
@@ -13310,12 +13386,12 @@ module sep_fcov (
       bins mie1_taken = {2'b11};
     }
     cp_deferred_release: coverpoint s.dr_v iff (s.dr_v) {bins delivered = {1'b1};}
-    // Threshold meipt (VeeR EL2 PRM section 8.12.5): a source delivers only
+    // Threshold meipt (VeeR EL2 PRM section 9.12.5): a source delivers only
     // at an effective priority strictly above the threshold.
     cp_threshold: coverpoint s.th iff (s.th_v) {
       bins p_eq_t_held = {1'b0}; bins p_eq_t1_delivered = {1'b1};
     }
-    // Nesting through meicurpl (PRM section 8.8): inside a handler a source
+    // Nesting through meicurpl (PRM section 9.8): inside a handler a source
     // at the current level stays pending and a higher level preempts once.
     cp_nest: coverpoint s.ns iff (s.ns_v) {
       bins same_level_blocked = {1'b0}; bins higher_level_nested = {1'b1};
@@ -14107,8 +14183,9 @@ module sep_fcov (
   wire [6:0] pbe_val = rd_data[6:0];
   wire [1:0] dbe_val = rd_data[1:0];
   // {hit, status bit} of an LSU address on the peripheral register bridge:
-  // 0 aes, 1 hmac, 2 kmac, 3 otbn, 6 wdt. CSRNG (4) and EDN (5) answer
-  // through the DRBG adapter, so no CPU access reaches their bridge bit.
+  // 0 aes, 1 hmac, 2 kmac, 3 otbn, 6 wdt. The owner faults no CSRNG (4) or
+  // EDN (5) word; sep_irq_ip_to_aggregator_test grades those two latches
+  // (sep_ras_cg).
   function automatic logic [3:0] flt_blk(input logic [31:0] a);
     if (in_blk(a, AES_REG_MAP_BASE_ADDR, AES_REG_MAP_SIZE)) return 4'b1_000;
     if (in_blk(a, HMAC_REG_MAP_BASE_ADDR, HMAC_REG_MAP_SIZE)) return 4'b1_001;
@@ -14158,7 +14235,8 @@ module sep_fcov (
       bins kmac = {3'd2};
       bins otbn = {3'd3};
       bins wdt = {3'd6};
-      ignore_bins no_stated_bridge_error = {3'd4, 3'd5};
+      // csrng and edn: the owner faults neither block.
+      ignore_bins not_faulted_by_owner = {3'd4, 3'd5};
     }
     cp_set_size: coverpoint s.ss iff (s.ss_v) {
       bins one = {3'd1}; bins two = {3'd2}; bins three = {3'd3};
@@ -15172,8 +15250,9 @@ module sep_fcov (
   wire  out_b_hs = (out_resp_i.b_valid === 1'b1) && (out_req_i.b_ready === 1'b1);
   wire  out_r_end = (out_resp_i.r_valid === 1'b1) && (out_req_i.r_ready === 1'b1) &&
       (out_resp_i.r.last === 1'b1);
-  wire [31:0] xs_addr = xs_rd ? si_rd_q.addr[31:0] - sep_base_i[31:0] :
-      si_wr_q.addr[31:0] - sep_base_i[31:0];
+  wire [55:0] xs_ga = xs_rd ? si_rd_q.addr : si_wr_q.addr;
+  wire [31:0] xs_addr = ((xs_ga >= sep_base_i) && (xs_ga < (sep_base_i + sep_size_i))) ?
+      32'(FSepLocalTarget + xs_ga - sep_base_i) : xs_ga[31:0];
   wire [31:0] ls_addr = ls_wait_r ? ar_addr_q : aw_addr_q;
   function automatic logic [2:0] stall_ls(input logic [31:0] a, input logic rd);
     if ((a >= MbxBase) && (a < MbxEnd)) return 3'd2;
@@ -16883,7 +16962,7 @@ module sep_fcov (
   localparam logic [31:0] MrTrngLo = TRNG_APERTURE_MEM_BASE_ADDR;
   localparam logic [31:0] MrTrngHi = TRNG_APERTURE_MEM_BASE_ADDR + TRNG_APERTURE_MEM_SIZE;
   localparam logic [31:0] MrPoolStatus = ENTROPY_POOL_STATUS_REG_ADDR;
-  localparam logic [31:0] MrEfStatus = EFUSE_INTERFACE_CTRL_EFUSE_INTERFACE_CTRL_STATUS_REG_ADDR;
+  localparam logic [31:0] MrEfStatus = SEP_EFUSE_WRAP_EFUSE_INTERFACE_CTRL_EFUSE_INTERFACE_CTRL_STATUS_REG_ADDR;
   localparam logic [31:0] MrClkGate = SEP_CPU_CTRL_CLOCK_GATE_CTRL_REG_ADDR;
   localparam logic [31:0] MrSwDbg = SEP_CPU_CTRL_SEP_SW_DEBUG_REG_ADDR;
   // Isolated-window read data (hw/sys/sep/doc/reset_controller.adoc,
@@ -17327,8 +17406,9 @@ module sep_fcov (
       illegal_bins regwen1_ignored = {3'd3};
       bins wdt_reset_regwen1_write_lands = {3'd4};
     }
-    // Stage: 0 sep_wdt_tlul_axi_req, 1 sep_wdt_tlul_axi_req_offset,
-    // 2 axi_lite_req, 3 tl_d_i.
+    // Stage: 0 u_wdt_axi_to_axi_lite.narrow_req (after the 64-to-32
+    // converter), 1 sep_wdt_axi_req_offset (after the base subtraction, on the
+    // 64-bit port), 2 axi_lite_req, 3 tl_d_i.
     cp_adapt_stage: coverpoint s.ad iff (s.ad_v) {
       bins dw_conv_low = {3'b00_0};
       bins dw_conv_high = {3'b00_1};
@@ -17769,7 +17849,7 @@ module sep_fcov (
     // with the client's request live on the last released clock, no
     // acknowledge on that clock and through the reset, and a committed word is
     // not acknowledged to any client afterwards
-    // (hw/sys/sep/doc/reset_controller.adoc:163-167). No text states the bus
+    // (hw/sys/sep/doc/reset_controller.adoc:162-166). No text states the bus
     // of a cancelled endpoint, so the cell does not read it.
     cp_sw_rst_edn_cancel: coverpoint s.ec iff (s.ec_v) {
       bins aes = {3'b0_00};
@@ -17897,9 +17977,11 @@ module sep_fcov (
       bins entry[] = {[4'd0 : 4'd15]};
     }
     cp_mrac_no_perm: coverpoint s.mp_v iff (s.mp_v) {bins umode_denied_mcause5 = {1'b1};}
-    // Owner sep_cpu_reset_entry_test.
+    // Owner sep_cpu_reset_entry_test. A SEP cold reset resets the TDR
+    // (hw/sys/sep/doc/cpu.adoc, Reset Vector), so no start after an rst_ni
+    // fall is at a programmed vector.
     cp_rstvec_persist: coverpoint s.rp iff (s.rp_v) {
-      bins wdt_rst_ni = {2'd0}; bins dbg_rstb_i = {2'd1}; bins rst_ni = {2'd2};
+      bins wdt_rst_ni = {2'd0}; bins dbg_rstb_i = {2'd1}; ignore_bins rst_ni = {2'd2};
     }
   endgroup
 
@@ -18871,7 +18953,9 @@ module sep_fcov (
       mr_j_ar <= 32'(jtag_req_i.ar.addr);
     if (!mr_rst) mr_pw_v <= '0;
     else if (mr_own_rel && mr_j_r && !mr_secdis && !mr_fuse && in_blk(
-            mr_j_ar, SEP_EFUSE_MAP_REG_MAP_BASE_ADDR, SEP_EFUSE_MAP_REG_MAP_SIZE
+            mr_j_ar,
+            SEP_EFUSE_WRAP_SEP_EFUSE_MAP_REG_MAP_BASE_ADDR,
+            SEP_EFUSE_WRAP_SEP_EFUSE_MAP_REG_MAP_SIZE
         )) begin
       mr_boot_t e;
       e      = '0;
@@ -18884,7 +18968,9 @@ module sep_fcov (
         mr_pw_wp             <= mr_pw_wp + 4'd1;
       end
     end else if (mr_own_rel && r_any && !mr_secdis && in_blk(
-            ar_addr_q, SEP_EFUSE_MAP_REG_MAP_BASE_ADDR, SEP_EFUSE_MAP_REG_MAP_SIZE
+            ar_addr_q,
+            SEP_EFUSE_WRAP_SEP_EFUSE_MAP_REG_MAP_BASE_ADDR,
+            SEP_EFUSE_WRAP_SEP_EFUSE_MAP_REG_MAP_SIZE
         )) begin
       logic hit;
       hit = 1'b0;
@@ -20072,9 +20158,9 @@ module sep_fcov (
           (wdt_axi_req_i.aw_valid && wdt_axi_resp_i.aw_ready);
       hi[0] = (wdt_axi_req_i.ar_valid && wdt_axi_resp_i.ar_ready) ?
           wdt_axi_req_i.ar.addr[2] : wdt_axi_req_i.aw.addr[2];
-      hs[1] = (wdt_axi_off_req_i.ar_valid && wdt_axi_resp_i.ar_ready) ||
-          (wdt_axi_off_req_i.aw_valid && wdt_axi_resp_i.aw_ready);
-      hi[1] = (wdt_axi_off_req_i.ar_valid && wdt_axi_resp_i.ar_ready) ?
+      hs[1] = (wdt_axi_off_req_i.ar_valid && wdt_axi_off_resp_i.ar_ready) ||
+          (wdt_axi_off_req_i.aw_valid && wdt_axi_off_resp_i.aw_ready);
+      hi[1] = (wdt_axi_off_req_i.ar_valid && wdt_axi_off_resp_i.ar_ready) ?
           wdt_axi_off_req_i.ar.addr[2] : wdt_axi_off_req_i.aw.addr[2];
       hs[2] = (wdt_axil_req_i.ar_valid && wdt_axil_resp_i.ar_ready) ||
           (wdt_axil_req_i.aw_valid && wdt_axil_resp_i.aw_ready);
@@ -21870,7 +21956,7 @@ module sep_fcov (
     if (in_rng(a, FapBaseWdtTimer, FapLastWdtTimer)) return 4'd2;
     if (in_rng(a, FapBaseHmac, FapLastHmac)) return 4'd3;
     if ({a[31:2], 2'b00} == SEP_CPU_CTRL_SEP_SW_DEBUG_REG_ADDR) return 4'd4;
-    if (in_rng(a, FapBaseSepScratchCold, FapLastSepScratchCold)) return 4'd5;
+    if (in_rng(a, FapBaseScratchCold, FapLastScratchCold)) return 4'd5;
     if (in_rng(a, FapBaseSecureDma, FapLastSecureDma)) return 4'd6;
     if ({a[31:3], 3'b000} == SEP_RESET_CTRL_SW_RESET_N_REG_ADDR) return 4'd7;
     if ({a[31:2], 2'b00} == SPI_CONTROLLER_CSID_REG_ADDR) return 4'd8;
@@ -22143,7 +22229,8 @@ module sep_fcov (
   // cp_rstvec_persist: the first retired instruction after a CPU reset
   // release is at the programmed reset-vector TDR value (not the boot ROM
   // base), after a reset event that is not a TAP reset (hw/sys/sep/doc/cpu.adoc,
-  // reset vector persists until rewritten or a TAP reset). Class: 2 an
+  // reset vector persists until rewritten or a TAP reset; a SEP cold reset
+  // resets it, so class 2 is an ignore_bins). Class: 2 an
   // rst_ni fall, else 1 a dbg_rstb_i pulse, else 0 a wdt_rst_ni fall since
   // the previous first fetch. Owner sep_cpu_reset_entry_test. The class of
   // the latest release is held as pending and samples only when
@@ -22292,9 +22379,10 @@ module sep_fcov (
   logic [1:0] mm_in_aw_burst, mm_in_ar_burst;
   function automatic logic mm_in_sram(input logic [55:0] a);
     logic [55:0] off;
-    // The SEP-local address: an address in the SEP global window has the
-    // window base removed, as the inbound remap does.
-    off = ((a >= sep_base_i) && (a < (sep_base_i + sep_size_i))) ? (a - sep_base_i) : a;
+    // The SEP-local address: offset n of the SEP global window is
+    // FSepLocalTarget + n, as the inbound remap does.
+    off = ((a >= sep_base_i) && (a < (sep_base_i + sep_size_i))) ?
+        (FSepLocalTarget + a - sep_base_i) : a;
     return (off >= 56'(SramBase)) && (off < 56'(SramEnd));
   endfunction
   function automatic logic mm_fw(input logic [1:0] b);
@@ -24863,7 +24951,7 @@ module sep_fcov (
       bins modified_signature_z = {2'd3};
     }
     // A command written while VALID 1 and READY 0 leaves VALID 1 and READY 0
-    // (hw/sys/sep/doc/adams_bridge.adoc:186-190; integration/rdl/sep/abr_reg.rdl:77).
+    // (hw/sys/sep/doc/adams_bridge.adoc:191-195; integration/rdl/sep/abr_reg.rdl:77).
     cp_parked_cmd: coverpoint s.pk iff (s.pk_v) {
       bins mldsa_ignored = {1'b0}; bins mlkem_ignored = {1'b1};
     }
@@ -28240,7 +28328,7 @@ module sep_fcov (
   // ---------------------------------------------------------------------
   localparam logic [31:0] CxAbrBase = ABR_REG_MAP_BASE_ADDR;
   localparam logic [31:0] CxAbrExtEnd = ABR_REG_MAP_BASE_ADDR + ABR_REG_MAP_SIZE;
-  localparam logic [31:0] CxAbrApEnd = ABR_REG_MAP_BASE_ADDR + 32'h0001_0000;
+  localparam logic [31:0] CxAbrApEnd = FapLastAbr + 32'd1;
   function automatic logic cxb_in_abr(input logic [31:0] a);
     return (a >= CxAbrBase) && (a < CxAbrApEnd);
   endfunction
@@ -28399,7 +28487,8 @@ module sep_fcov (
     if (cy_own_abrsz && cxb_rd1 && cxb_in_abr(ar_addr_q)) begin
       x = '0;
       if (ar_addr_q >= CxAbrExtEnd) begin
-        if (lsu_r_resp_i == FRespDecerr) begin
+        if ((lsu_r_resp_i == FRespSlverr) &&
+            ((ar_addr_q[2] ? lsu_r_data_i[63:32] : lsu_r_data_i[31:0]) === 32'hBADC_AB1E)) begin
           x.aa   = 4'd10;
           x.aa_v = 1'b1;
         end
@@ -28438,7 +28527,7 @@ module sep_fcov (
       own = aw_addr_q[2] ? hi : lo;
       x = '0;
       if (aw_addr_q >= CxAbrExtEnd) begin
-        if (lsu_b_resp_i == FRespDecerr) begin
+        if (lsu_b_resp_i == FRespSlverr) begin
           x.aa   = ((lo == 2'd2) || (hi == 2'd2)) ? 4'd12 : 4'd11;
           x.aa_v = 1'b1;
         end
@@ -34780,6 +34869,9 @@ module sep_fcov (
   wire ef_own_tf = (graded_owner == FcovOwnSepEfuseTokenFaultMatrixTest);
   wire ef_own_ifs = (graded_owner == FcovOwnSepEfuseInterfaceStatusRandTest);
   wire ef_own_lock = (graded_owner == FcovOwnSepEfuseLockSlotMatrixRandTest);
+  // Owns only the JTAG REQUIRED_SIGNERS and REQUIRED_ALGS cells of
+  // x_shadow_write_lock.
+  wire ef_own_plk = (graded_owner == FcovOwnSepEfusePolicyLockTest);
   wire ef_own_stm = (graded_owner == FcovOwnSepEfuseSecureTmMatrixRandTest);
   wire ef_own_jtag = (graded_owner == FcovOwnSepEfuseJtagAccessRandTest);
   wire ef_own_sdt = (graded_owner == FcovOwnSepSecDisTimingRandTest);
@@ -34797,54 +34889,56 @@ module sep_fcov (
   localparam int unsigned EfProgN = 64;  // x_prog_lifecycle N
   localparam int unsigned EfLatchWin = 4096;  // digest replacement after release
 
-  // Windows of 0x1093_0000 to 0x1093_FFFF (memory_map.adoc): shadow map,
-  // interface control, its unused tail, token registers, the span between the
-  // token registers and 0x1093_0600 (not declared), reserved.
+  // Windows of 0x1093_0000 to 0x1093_FFFF (memory_map.adoc): the eFuse
+  // wrapper page holds the interface control, the token registers and the
+  // shadow map, each with the words past its register extent; the Reserved row
+  // runs from the end of that 4 KiB page to the ABR aperture.
   localparam logic [2:0] EfWShadow = 3'd0;
   localparam logic [2:0] EfWCtrlIn = 3'd1;
   localparam logic [2:0] EfWCtrlPast = 3'd2;
   localparam logic [2:0] EfWTokIn = 3'd3;
-  localparam logic [2:0] EfWTokGap = 3'd4;
+  localparam logic [2:0] EfWTokPast = 3'd4;
   localparam logic [2:0] EfWRsvd = 3'd5;
+  localparam logic [2:0] EfWMapPast = 3'd6;
   localparam logic [2:0] EfWNone = 3'd7;
-  localparam logic [31:0] EfMapBase = SEP_EFUSE_MAP_REG_MAP_BASE_ADDR;
-  localparam logic [31:0] EfMapEnd = EfMapBase + SEP_EFUSE_MAP_REG_MAP_SIZE;
-  localparam logic [31:0] EfCtrlBase = EFUSE_INTERFACE_CTRL_REG_MAP_BASE_ADDR;
-  localparam logic [31:0] EfCtrlEnd = EfCtrlBase + EFUSE_INTERFACE_CTRL_REG_MAP_SIZE;
-  localparam logic [31:0] EfMmrBase = EFUSE_MMR_REG_MAP_BASE_ADDR;
-  localparam logic [31:0] EfMmrEnd = EfMmrBase + EFUSE_MMR_REG_MAP_SIZE;
-  localparam logic [31:0] EfRsvdBase = EfMapBase + 32'h0000_0600;
-  localparam logic [31:0] EfRsvdHigh = EfMapBase + 32'h0000_1000;
-  localparam logic [31:0] EfWinEnd = EfMapBase + 32'h0001_0000;
+  localparam logic [31:0] EfMapBase = SEP_EFUSE_WRAP_SEP_EFUSE_MAP_REG_MAP_BASE_ADDR;
+  localparam logic [31:0] EfMapEnd = EfMapBase + SEP_EFUSE_WRAP_SEP_EFUSE_MAP_REG_MAP_SIZE;
+  localparam logic [31:0] EfCtrlBase = SEP_EFUSE_WRAP_EFUSE_INTERFACE_CTRL_REG_MAP_BASE_ADDR;
+  localparam logic [31:0] EfCtrlEnd = EfCtrlBase + SEP_EFUSE_WRAP_EFUSE_INTERFACE_CTRL_REG_MAP_SIZE;
+  localparam logic [31:0] EfMmrBase = SEP_EFUSE_WRAP_EFUSE_MMR_REG_MAP_BASE_ADDR;
+  localparam logic [31:0] EfMmrEnd = EfMmrBase + SEP_EFUSE_WRAP_EFUSE_MMR_REG_MAP_SIZE;
+  localparam logic [31:0] EfRsvdBase = EfCtrlBase + 32'h0000_1000;
+  localparam logic [31:0] EfWinEnd = 32'(SEP_TOP_ABR_BASE_ADDR);
 
   function automatic logic [2:0] ef_win(input logic [31:0] a);
     if (in_win(a, EfMapBase, EfMapEnd)) return EfWShadow;
     if (in_win(a, EfCtrlBase, EfCtrlEnd)) return EfWCtrlIn;
     if (in_win(a, EfCtrlEnd, EfMmrBase)) return EfWCtrlPast;
     if (in_win(a, EfMmrBase, EfMmrEnd)) return EfWTokIn;
-    if (in_win(a, EfMmrEnd, EfRsvdBase)) return EfWTokGap;
+    if (in_win(a, EfMmrEnd, EfMapBase)) return EfWTokPast;
+    if (in_win(a, EfMapEnd, EfRsvdBase)) return EfWMapPast;
     if (in_win(a, EfRsvdBase, EfWinEnd)) return EfWRsvd;
     return EfWNone;
   endfunction
 
   // Register addresses of the interface control and token blocks.
-  localparam logic [31:0] EfStatus = EFUSE_INTERFACE_CTRL_EFUSE_INTERFACE_CTRL_STATUS_REG_ADDR;
-  localparam logic [31:0] EfPgCtrl = EFUSE_INTERFACE_CTRL_EFUSE_PROGRAM_CTRL_REG_ADDR;
-  localparam logic [31:0] EfRdCtrl = EFUSE_INTERFACE_CTRL_EFUSE_READ_CTRL_REG_ADDR;
-  localparam logic [31:0] EfPgAddr = EFUSE_INTERFACE_CTRL_EFUSE_PROGRAM_ADDR_REG_ADDR;
-  localparam logic [31:0] EfRdAddr = EFUSE_INTERFACE_CTRL_EFUSE_READ_ADDR_REG_ADDR;
-  localparam logic [31:0] EfPgData = EFUSE_INTERFACE_CTRL_EFUSE_PROGRAM_INTERFACE_READ_DATA_REG_ADDR;
-  localparam logic [31:0] EfRdData = EFUSE_INTERFACE_CTRL_EFUSE_READ_INTERFACE_READ_DATA_REG_ADDR;
-  localparam logic [31:0] EfRdTmo = EFUSE_INTERFACE_CTRL_EFUSE_READ_REQ_TIMEOUT_REG_ADDR;
-  localparam logic [31:0] EfPgTmo = EFUSE_INTERFACE_CTRL_EFUSE_PROGRAM_REQ_TIMEOUT_REG_ADDR;
-  localparam logic [31:0] EfTokSip = EFUSE_MMR_RMA_SIP_TOKEN_I_0__REG_ADDR;
-  localparam logic [31:0] EfTokChip = EFUSE_MMR_RMA_CHIPLET_TOKEN_I_0__REG_ADDR;
-  localparam logic [31:0] EfTokSec = EFUSE_MMR_SEC_DISABLE_TOKEN_I_0__REG_ADDR;
-  localparam logic [31:0] EfTokEop = EFUSE_MMR_TOKEN_EOP_REG_ADDR;
-  localparam logic [31:0] EfMatchSip = EFUSE_MMR_RMA_SIP_TOKEN_MATCH_REG_ADDR;
-  localparam logic [31:0] EfMatchChip = EFUSE_MMR_RMA_CHIPLET_TOKEN_MATCH_REG_ADDR;
-  localparam logic [31:0] EfMatchSec = EFUSE_MMR_SEC_DISABLE_TOKEN_MATCH_REG_ADDR;
-  localparam logic [31:0] EfMatchFault = EFUSE_MMR_TOKEN_MATCH_FAULT_REG_ADDR;
+  localparam logic [31:0] EfStatus = SEP_EFUSE_WRAP_EFUSE_INTERFACE_CTRL_EFUSE_INTERFACE_CTRL_STATUS_REG_ADDR;
+  localparam logic [31:0] EfPgCtrl = SEP_EFUSE_WRAP_EFUSE_INTERFACE_CTRL_EFUSE_PROGRAM_CTRL_REG_ADDR;
+  localparam logic [31:0] EfRdCtrl = SEP_EFUSE_WRAP_EFUSE_INTERFACE_CTRL_EFUSE_READ_CTRL_REG_ADDR;
+  localparam logic [31:0] EfPgAddr = SEP_EFUSE_WRAP_EFUSE_INTERFACE_CTRL_EFUSE_PROGRAM_ADDR_REG_ADDR;
+  localparam logic [31:0] EfRdAddr = SEP_EFUSE_WRAP_EFUSE_INTERFACE_CTRL_EFUSE_READ_ADDR_REG_ADDR;
+  localparam logic [31:0] EfPgData = SEP_EFUSE_WRAP_EFUSE_INTERFACE_CTRL_EFUSE_PROGRAM_INTERFACE_READ_DATA_REG_ADDR;
+  localparam logic [31:0] EfRdData = SEP_EFUSE_WRAP_EFUSE_INTERFACE_CTRL_EFUSE_READ_INTERFACE_READ_DATA_REG_ADDR;
+  localparam logic [31:0] EfRdTmo = SEP_EFUSE_WRAP_EFUSE_INTERFACE_CTRL_EFUSE_READ_REQ_TIMEOUT_REG_ADDR;
+  localparam logic [31:0] EfPgTmo = SEP_EFUSE_WRAP_EFUSE_INTERFACE_CTRL_EFUSE_PROGRAM_REQ_TIMEOUT_REG_ADDR;
+  localparam logic [31:0] EfTokSip = SEP_EFUSE_WRAP_EFUSE_MMR_RMA_SIP_TOKEN_I_0__REG_ADDR;
+  localparam logic [31:0] EfTokChip = SEP_EFUSE_WRAP_EFUSE_MMR_RMA_CHIPLET_TOKEN_I_0__REG_ADDR;
+  localparam logic [31:0] EfTokSec = SEP_EFUSE_WRAP_EFUSE_MMR_SEC_DISABLE_TOKEN_I_0__REG_ADDR;
+  localparam logic [31:0] EfTokEop = SEP_EFUSE_WRAP_EFUSE_MMR_TOKEN_EOP_REG_ADDR;
+  localparam logic [31:0] EfMatchSip = SEP_EFUSE_WRAP_EFUSE_MMR_RMA_SIP_TOKEN_MATCH_REG_ADDR;
+  localparam logic [31:0] EfMatchChip = SEP_EFUSE_WRAP_EFUSE_MMR_RMA_CHIPLET_TOKEN_MATCH_REG_ADDR;
+  localparam logic [31:0] EfMatchSec = SEP_EFUSE_WRAP_EFUSE_MMR_SEC_DISABLE_TOKEN_MATCH_REG_ADDR;
+  localparam logic [31:0] EfMatchFault = SEP_EFUSE_WRAP_EFUSE_MMR_TOKEN_MATCH_FAULT_REG_ADDR;
   localparam logic [31:0] EfDemote1 = SEP_LIFECYCLE_CTRL_DEMOTE_1_REG_ADDR;
   localparam logic [31:0] EfDemote2 = SEP_LIFECYCLE_CTRL_DEMOTE_2_REG_ADDR;
 
@@ -34872,72 +34966,74 @@ module sep_fcov (
   localparam int unsigned EfFuseBits = sep_efuse_pkg::NumEfuseBits;
 
   // Shadow word index of each field: byte offset / 4 (sep_efuse_map.adoc).
-  localparam int unsigned EfWLocks = SEP_EFUSE_MAP_LOCKS_REG_OFFSET / 4;
-  localparam int unsigned EfWLocksSp = SEP_EFUSE_MAP_LOCKS_SPARE_REG_OFFSET / 4;
-  localparam int unsigned EfWLc = SEP_EFUSE_MAP_LC_STATE_REG_OFFSET / 4;
-  localparam int unsigned EfWSboot = SEP_EFUSE_MAP_SBOOT_DIS_REG_OFFSET / 4;
-  localparam int unsigned EfWTrans = SEP_EFUSE_MAP_TRANSIENT_RMA_EN_REG_OFFSET / 4;
-  localparam int unsigned EfWSipDis = SEP_EFUSE_MAP_SIP_DIS_REG_OFFSET / 4;
-  localparam int unsigned EfWSysDis = SEP_EFUSE_MAP_SYS_DIS_REG_OFFSET / 4;
-  localparam int unsigned EfWSipDig = SEP_EFUSE_MAP_RMA_SIP_TOKEN_DIGEST_REG_OFFSET / 4;
-  localparam int unsigned EfWChipDig = SEP_EFUSE_MAP_RMA_CHIPLET_TOKEN_DIGEST_REG_OFFSET / 4;
-  localparam int unsigned EfWRevoke = SEP_EFUSE_MAP_CHIPLET_PUBK_REVOKE_REG_OFFSET / 4;
-  localparam int unsigned EfWBl1 = SEP_EFUSE_MAP_BL1_VERSION_REG_OFFSET / 4;
-  localparam int unsigned EfWBl2 = SEP_EFUSE_MAP_BL2_VERSION_REG_OFFSET / 4;
-  localparam int unsigned EfWStatusRpt = SEP_EFUSE_MAP_STATUS_RPT_REG_OFFSET / 4;
-  localparam int unsigned EfWSysclk = SEP_EFUSE_MAP_SYSCLK_FREQ_MHZ_REG_OFFSET / 4;
-  localparam int unsigned EfWSigners = SEP_EFUSE_MAP_REQUIRED_SIGNERS_REG_OFFSET / 4;
-  localparam int unsigned EfWAlgs = SEP_EFUSE_MAP_REQUIRED_ALGS_REG_OFFSET / 4;
-  // CHIPLET_PUBK_REVOKE uses bits 25:0 (sep_efuse_map.adoc, CHIPLET_PUBK_REVOKE).
+  localparam int unsigned EfWLocks = SEP_EFUSE_WRAP_SEP_EFUSE_MAP_LOCKS_REG_OFFSET / 4;
+  localparam int unsigned EfWLocksSp = SEP_EFUSE_WRAP_SEP_EFUSE_MAP_LOCKS_SPARE_REG_OFFSET / 4;
+  localparam int unsigned EfWLc = SEP_EFUSE_WRAP_SEP_EFUSE_MAP_LC_STATE_REG_OFFSET / 4;
+  localparam int unsigned EfWSboot = SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SBOOT_DIS_REG_OFFSET / 4;
+  localparam int unsigned EfWTrans = SEP_EFUSE_WRAP_SEP_EFUSE_MAP_TRANSIENT_RMA_EN_REG_OFFSET / 4;
+  localparam int unsigned EfWSipDis = SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SIP_DIS_REG_OFFSET / 4;
+  localparam int unsigned EfWSysDis = SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SYS_DIS_REG_OFFSET / 4;
+  localparam int unsigned EfWSipDig = SEP_EFUSE_WRAP_SEP_EFUSE_MAP_RMA_SIP_TOKEN_DIGEST_REG_OFFSET / 4;
+  localparam int unsigned EfWChipDig = SEP_EFUSE_WRAP_SEP_EFUSE_MAP_RMA_CHIPLET_TOKEN_DIGEST_REG_OFFSET / 4;
+  localparam int unsigned EfWRevoke = SEP_EFUSE_WRAP_SEP_EFUSE_MAP_PUBK_REVOKE_REG_OFFSET / 4;
+  localparam int unsigned EfWBl1 = SEP_EFUSE_WRAP_SEP_EFUSE_MAP_BL1_VERSION_REG_OFFSET / 4;
+  localparam int unsigned EfWBl2 = SEP_EFUSE_WRAP_SEP_EFUSE_MAP_BL2_VERSION_REG_OFFSET / 4;
+  localparam int unsigned EfWStatusRpt = SEP_EFUSE_WRAP_SEP_EFUSE_MAP_STATUS_RPT_REG_OFFSET / 4;
+  localparam int unsigned EfWSysclk = SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SYSCLK_FREQ_MHZ_REG_OFFSET / 4;
+  localparam int unsigned EfWSigners = SEP_EFUSE_WRAP_SEP_EFUSE_MAP_REQUIRED_SIGNERS_REG_OFFSET / 4;
+  localparam int unsigned EfWAlgs = SEP_EFUSE_WRAP_SEP_EFUSE_MAP_REQUIRED_ALGS_REG_OFFSET / 4;
+  // PUBK_REVOKE uses bits 25:0 (sep_efuse_map.adoc, PUBK_REVOKE).
   localparam logic [31:0] EfRevokeAll = 32'h03FF_FFFF;
 
   // Lock slot n starts at EfSlotOff[n] and ends at EfSlotOff[n+1]
-  // (sep_efuse_map.adoc, LOCKS and LOCKS_SPARE: slot 0 LC_STATE to slot 40
-  // spare8, in RDL field order). The LOCKS words are not a slot.
-  localparam int unsigned EfSlots = 41;
-  localparam logic [10:0] EfSlotOff[42] = '{
-      11'(SEP_EFUSE_MAP_LC_STATE_REG_OFFSET),
-      11'(SEP_EFUSE_MAP_SBOOT_DIS_REG_OFFSET),
-      11'(SEP_EFUSE_MAP_TRANSIENT_RMA_EN_REG_OFFSET),
-      11'(SEP_EFUSE_MAP_SIP_DIS_REG_OFFSET),
-      11'(SEP_EFUSE_MAP_SYS_DIS_REG_OFFSET),
-      11'(SEP_EFUSE_MAP_RMA_SIP_TOKEN_DIGEST_REG_OFFSET),
-      11'(SEP_EFUSE_MAP_RMA_CHIPLET_TOKEN_DIGEST_REG_OFFSET),
-      11'(SEP_EFUSE_MAP_CLASS_KEY_REG_OFFSET),
-      11'(SEP_EFUSE_MAP_CHIPLET_PUBK_REVOKE_REG_OFFSET),
-      11'(SEP_EFUSE_MAP_BL1_VERSION_REG_OFFSET),
-      11'(SEP_EFUSE_MAP_BL2_VERSION_REG_OFFSET),
-      11'(SEP_EFUSE_MAP_CHIPLET_UID_REG_OFFSET),
-      11'(SEP_EFUSE_MAP_SIP_PUBK_HASH0_REG_OFFSET),
-      11'(SEP_EFUSE_MAP_SIP_UID_REG_OFFSET),
-      11'(SEP_EFUSE_MAP_SYS_PUBK_HASH_REG_OFFSET),
-      11'(SEP_EFUSE_MAP_SYS_UID_REG_OFFSET),
-      11'(SEP_EFUSE_MAP_STATUS_RPT_REG_OFFSET),
-      11'(SEP_EFUSE_MAP_ROM_CTL_REG_OFFSET),
-      11'(SEP_EFUSE_MAP_SYSCLK_FREQ_MHZ_REG_OFFSET),
-      11'(SEP_EFUSE_MAP_CHIPLET_PUBK_HASH0_REG_OFFSET),
-      11'(SEP_EFUSE_MAP_CHIPLET_PUBK_HASH1_REG_OFFSET),
-      11'(SEP_EFUSE_MAP_REQUIRED_SIGNERS_REG_OFFSET),
-      11'(SEP_EFUSE_MAP_REQUIRED_ALGS_REG_OFFSET),
-      11'(SEP_EFUSE_MAP_CHIPLET_PUBK_PQC_HASH0_REG_OFFSET),
-      11'(SEP_EFUSE_MAP_CHIPLET_PUBK_PQC_HASH1_REG_OFFSET),
-      11'(SEP_EFUSE_MAP_SIP_PUBK_PQC_HASH0_REG_OFFSET),
-      11'(SEP_EFUSE_MAP_SYS_PUBK_PQC_HASH_REG_OFFSET),
-      11'(SEP_EFUSE_MAP_SIP_PUBK_HASH1_REG_OFFSET),
-      11'(SEP_EFUSE_MAP_SIP_PUBK_PQC_HASH1_REG_OFFSET),
-      11'(SEP_EFUSE_MAP_SEP_CHIPLET_ID_REG_OFFSET),
-      11'(SEP_EFUSE_MAP_SEP_SIP_ID_REG_OFFSET),
-      11'(SEP_EFUSE_MAP_SEP_SYS_ID_REG_OFFSET),
-      11'(SEP_EFUSE_MAP_SPARE0_REG_OFFSET),
-      11'(SEP_EFUSE_MAP_SPARE1_REG_OFFSET),
-      11'(SEP_EFUSE_MAP_SPARE2_REG_OFFSET),
-      11'(SEP_EFUSE_MAP_SPARE3_REG_OFFSET),
-      11'(SEP_EFUSE_MAP_SPARE4_REG_OFFSET),
-      11'(SEP_EFUSE_MAP_SPARE5_REG_OFFSET),
-      11'(SEP_EFUSE_MAP_SPARE6_REG_OFFSET),
-      11'(SEP_EFUSE_MAP_SPARE7_REG_OFFSET),
-      11'(SEP_EFUSE_MAP_SPARE8_REG_OFFSET),
-      11'(SEP_EFUSE_MAP_REG_MAP_SIZE)
+  // (sep_efuse_map.adoc, LOCKS and LOCKS_SPARE: slot 0 LC_STATE to slot 42
+  // VERIFIER_VERSION, in RDL field order). The LOCKS words are not a slot.
+  localparam int unsigned EfSlots = 43;
+  localparam logic [10:0] EfSlotOff[44] = '{
+      11'(SEP_EFUSE_WRAP_SEP_EFUSE_MAP_LC_STATE_REG_OFFSET),
+      11'(SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SBOOT_DIS_REG_OFFSET),
+      11'(SEP_EFUSE_WRAP_SEP_EFUSE_MAP_TRANSIENT_RMA_EN_REG_OFFSET),
+      11'(SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SIP_DIS_REG_OFFSET),
+      11'(SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SYS_DIS_REG_OFFSET),
+      11'(SEP_EFUSE_WRAP_SEP_EFUSE_MAP_RMA_SIP_TOKEN_DIGEST_REG_OFFSET),
+      11'(SEP_EFUSE_WRAP_SEP_EFUSE_MAP_RMA_CHIPLET_TOKEN_DIGEST_REG_OFFSET),
+      11'(SEP_EFUSE_WRAP_SEP_EFUSE_MAP_CLASS_KEY_REG_OFFSET),
+      11'(SEP_EFUSE_WRAP_SEP_EFUSE_MAP_PUBK_REVOKE_REG_OFFSET),
+      11'(SEP_EFUSE_WRAP_SEP_EFUSE_MAP_BL1_VERSION_REG_OFFSET),
+      11'(SEP_EFUSE_WRAP_SEP_EFUSE_MAP_BL2_VERSION_REG_OFFSET),
+      11'(SEP_EFUSE_WRAP_SEP_EFUSE_MAP_CHIPLET_UID_REG_OFFSET),
+      11'(SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SIP_PUBK_HASH0_REG_OFFSET),
+      11'(SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SIP_UID_REG_OFFSET),
+      11'(SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SYS_PUBK_HASH_REG_OFFSET),
+      11'(SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SYS_UID_REG_OFFSET),
+      11'(SEP_EFUSE_WRAP_SEP_EFUSE_MAP_STATUS_RPT_REG_OFFSET),
+      11'(SEP_EFUSE_WRAP_SEP_EFUSE_MAP_ROM_CTL_REG_OFFSET),
+      11'(SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SYSCLK_FREQ_MHZ_REG_OFFSET),
+      11'(SEP_EFUSE_WRAP_SEP_EFUSE_MAP_CHIPLET_PUBK_HASH0_REG_OFFSET),
+      11'(SEP_EFUSE_WRAP_SEP_EFUSE_MAP_CHIPLET_PUBK_HASH1_REG_OFFSET),
+      11'(SEP_EFUSE_WRAP_SEP_EFUSE_MAP_REQUIRED_SIGNERS_REG_OFFSET),
+      11'(SEP_EFUSE_WRAP_SEP_EFUSE_MAP_REQUIRED_ALGS_REG_OFFSET),
+      11'(SEP_EFUSE_WRAP_SEP_EFUSE_MAP_CHIPLET_PUBK_PQC_HASH0_REG_OFFSET),
+      11'(SEP_EFUSE_WRAP_SEP_EFUSE_MAP_CHIPLET_PUBK_PQC_HASH1_REG_OFFSET),
+      11'(SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SIP_PUBK_PQC_HASH0_REG_OFFSET),
+      11'(SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SYS_PUBK_PQC_HASH_REG_OFFSET),
+      11'(SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SIP_PUBK_HASH1_REG_OFFSET),
+      11'(SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SIP_PUBK_PQC_HASH1_REG_OFFSET),
+      11'(SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SEP_CHIPLET_ID_REG_OFFSET),
+      11'(SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SEP_SIP_ID_REG_OFFSET),
+      11'(SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SEP_SYS_ID_REG_OFFSET),
+      11'(SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SIGNATURE_REVOKE_REG_OFFSET),
+      11'(SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SPARE0_REG_OFFSET),
+      11'(SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SPARE1_REG_OFFSET),
+      11'(SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SPARE2_REG_OFFSET),
+      11'(SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SPARE3_REG_OFFSET),
+      11'(SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SPARE4_REG_OFFSET),
+      11'(SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SPARE5_REG_OFFSET),
+      11'(SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SPARE6_REG_OFFSET),
+      11'(SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SPARE7_REG_OFFSET),
+      11'(SEP_EFUSE_WRAP_SEP_EFUSE_MAP_VERIFIER_REVOKE_REG_OFFSET),
+      11'(SEP_EFUSE_WRAP_SEP_EFUSE_MAP_VERIFIER_VERSION_REG_OFFSET),
+      11'(SEP_EFUSE_WRAP_SEP_EFUSE_MAP_REG_MAP_SIZE)
   };
   localparam logic [5:0] EfNoSlot = 6'd63;
   localparam logic [5:0] EfSlotSipDis = 6'd3;
@@ -34948,7 +35044,8 @@ module sep_fcov (
   localparam logic [5:0] EfSlotSysUid = 6'd15;
   localparam logic [5:0] EfSlotSigners = 6'd21;
   localparam logic [5:0] EfSlotAlgs = 6'd22;
-  localparam logic [5:0] EfSlotSpare0 = 6'd32;
+  localparam logic [5:0] EfSlotSpare0 = 6'd33;
+  localparam logic [5:0] EfSlotSpare7 = 6'd40;
 
   function automatic logic [5:0] ef_slot_of(input logic [10:0] off);
     for (int s = 0; s < EfSlots; s++) begin
@@ -35094,7 +35191,7 @@ module sep_fcov (
     logic [2:0] wn;
     logic wn_v;  // cp_window: window class
     logic rz;
-    logic rz_v;  // cp_rsvd_zone: 0 low, 1 high
+    logic rz_v;  // cp_rsvd_zone: 0 page past extent, 1 Reserved row
     logic [5:0] wr;
     logic wr_v;  // x_win_op_resp: {ignored, window, 0 rd / 1 wr, OKAY}
     logic [3:0] sf;
@@ -35112,15 +35209,16 @@ module sep_fcov (
   covergroup sep_efuse_map_geometry_cg with function sample (ef_geo_t s);
     option.per_instance = 1;
     option.name = "sep_efuse_map_geometry_cg";
-    // The span between the token registers and 0x1093_0600 is not declared.
     cp_window: coverpoint s.wn iff (s.wn_v) {
       bins shadow = {EfWShadow};
       bins ctrl_in = {EfWCtrlIn};
       bins ctrl_past = {EfWCtrlPast};
       bins tok_in = {EfWTokIn};
+      bins tok_past = {EfWTokPast};
+      bins map_past = {EfWMapPast};
       bins rsvd = {EfWRsvd};
     }
-    cp_rsvd_zone: coverpoint s.rz iff (s.rz_v) {bins low = {1'b0}; bins high = {1'b1};}
+    cp_rsvd_zone: coverpoint s.rz iff (s.rz_v) {bins page_past = {1'b0}; bins rsvd_row = {1'b1};}
     // Sampled with fuse_sense_done_i high, for the in-extent windows only.
     // The ignored accesses are those whose response no source states: a
     // shadow write, a read-locked shadow read, a STATUS write, a write to an
@@ -35140,7 +35238,7 @@ module sep_fcov (
       bins lc_state = {4'd0};
       bins sboot_dis = {4'd1};
       bins transient_rma_en = {4'd2};
-      bins chiplet_pubk_revoke = {4'd3};
+      bins pubk_revoke = {4'd3};
       bins status_rpt = {4'd4};
       bins sysclk_freq_mhz = {4'd6};
       bins required_signers = {4'd7};
@@ -35481,8 +35579,8 @@ module sep_fcov (
     logic pv_v;  // cp_prog_visibility
     logic [2:0] rc;
     logic rc_v;  // cp_round_count
-    logic [2:0] lp;
-    logic lp_v;  // x_lc_prog_gate: {bit 2, other channel only, landed}
+    logic [3:0] lp;
+    logic lp_v;  // x_lc_prog_gate: {bit 2, other channel only, bit 1 not sensed, landed}
     logic [1:0] xw;
     logic xw_v;  // x_exempt_write
     logic [2:0] lf;
@@ -35492,14 +35590,24 @@ module sep_fcov (
   covergroup sep_efuse_lock_policy_cg with function sample (ef_lock_t s);
     option.per_instance = 1;
     option.name = "sep_efuse_lock_policy_cg";
-    // Lock clear: the program lands; lock set: it is refused.
+    // Slots 1 to 42. Lock clear: the program lands; lock set: it is refused.
+    // policy_wlock: the write-lock of a policy slot (8, 21, 22, 32, 41, 42) is
+    // set only at run time, and the owner programs no policy field under it;
+    // sep_efuse_policy_lock_test grades that refusal (CHK-POLICY-WLOCK-PROG).
     x_slot_prog: coverpoint s.sp iff (s.sp_v) {
-      bins cells[] = {[8'd0 : 8'd79]}; illegal_bins wrong_outcome = {[8'd128 : 8'd207]};
+      bins cells[] = {[8'd0 : 8'd83]};
+      ignore_bins policy_wlock = {8'd15, 8'd41, 8'd43, 8'd63, 8'd81, 8'd83};
+      illegal_bins wrong_outcome = {[8'd128 : 8'd211]};
     }
-    // Lock clear: the frontdoor read returns the sensed word; lock set: the
-    // read-interface request sets efuse_req_error.
+    // Slots 1 to 42. Lock clear: the frontdoor read returns the sensed word;
+    // lock set: the read-interface request sets efuse_req_error.
+    // policy_rlock: the read-lock bit of a policy slot always reads 0;
+    // sep_efuse_policy_lock_test grades it (CHK-POLICY-RLOCK-TIED,
+    // CHK-POLICY-RLOCK-NOEFFECT).
     x_slot_read: coverpoint s.sr iff (s.sr_v) {
-      bins cells[] = {[8'd0 : 8'd79]}; illegal_bins wrong_outcome = {[8'd128 : 8'd207]};
+      bins cells[] = {[8'd0 : 8'd83]};
+      ignore_bins policy_rlock = {8'd15, 8'd41, 8'd43, 8'd63, 8'd81, 8'd83};
+      illegal_bins wrong_outcome = {[8'd128 : 8'd211]};
     }
     // Kind 0 none, 1 write, 2 read, 3 write and read; op 0 program, 1 read;
     // source 0 frontdoor, 1 JTAG. The JTAG cells are the programs of the
@@ -35525,8 +35633,11 @@ module sep_fcov (
       bins secret_field = {1'b0}; bins other_field = {1'b1};
     }
     // Field 0 SIP_DIS, 1 SYS_DIS, 2 REQUIRED_SIGNERS, 3 REQUIRED_ALGS: lock
-    // clear changes the shadow (OR), lock set leaves it unchanged. Source 0
-    // frontdoor (cells), 1 JTAG (jtag_cells).
+    // clear writes the shadow (OR, REQUIRED_SIGNERS takes the write data). Lock
+    // set leaves SIP_DIS and SYS_DIS unchanged and writes REQUIRED_SIGNERS and
+    // REQUIRED_ALGS. Source 0 frontdoor (cells), 1 JTAG (jtag_cells).
+    // JTAG cells 13 and 15 (REQUIRED_SIGNERS and REQUIRED_ALGS, write-lock set)
+    // come from sep_efuse_policy_lock_test.
     x_shadow_write_lock: coverpoint s.sw iff (s.sw_v) {
       bins cells[] = {[5'd0 : 5'd7]};
       bins jtag_cells[] = {[5'd8 : 5'd15]};
@@ -35544,10 +35655,11 @@ module sep_fcov (
     cp_round_count: coverpoint s.rc iff (s.rc_v) {bins k[] = {[3'd1 : 3'd4]};}
     // (bit 2, other channel matched only) is not a bin.
     x_lc_prog_gate: coverpoint s.lp iff (s.lp_v) {
-      bins bit1_own_landed = {3'b0_0_1};
-      bins bit1_other_refused = {3'b0_1_0};
-      bins bit2_own_landed = {3'b1_0_1};
-      illegal_bins wrong_outcome = {3'b0_0_0, 3'b0_1_1, 3'b1_0_0};
+      bins bit1_own_landed = {4'b0_0_0_1};
+      bins bit1_other_refused = {4'b0_1_0_0};
+      bins bit2_own_landed = {4'b1_0_0_1};
+      bins bit2_own_unsensed_refused = {4'b1_0_1_0};
+      illegal_bins wrong_outcome = {4'b0_0_0_0, 4'b0_1_0_1, 4'b1_0_0_0, 4'b1_0_1_1};
     }
     // LC_STATE bit 0 or bit 3 programmed from TEST_DEV with every lock bit
     // burned: the program lands and the resensed LC_STATE reads PROD or
@@ -36012,15 +36124,15 @@ module sep_fcov (
 
   typedef struct packed {
     logic [2:0] st;
-    logic st_v;  // cp_state: 0 PROD, 1 RMA_SIP, 2 integrity error, 3 PROD_END, 4 RMA_CHIPLET
+    logic st_v;  // cp_state: 0 PROD, 1 RMA_SIP, 2 integrity error, 3 PROD_END, 4 RMA_CHIPLET, 5 INVALID
     logic [2:0] cl;
     logic cl_v;  // cp_class
     logic rp;
     logic rp_v;  // cp_resp: 0 OKAY, 1 not OKAY
-    logic [5:0] so;
+    logic [6:0] so;
     logic so_v;  // x_state_class_op: {bad, state * 8 + class-op}
-    logic gi;
-    logic gi_v;  // cp_gate_independent_of_feat: 0 PROD, 1 RMA_SIP
+    logic [2:0] gi;
+    logic gi_v;  // cp_gate_independent_of_feat: the state
     logic [1:0] jr;
     logic jr_v;  // x_jtag_rlock
     logic [1:0] jp;
@@ -36036,6 +36148,7 @@ module sep_fcov (
       bins integrity_error = {3'd2};
       bins prod_end = {3'd3};
       bins rma_chiplet = {3'd4};
+      bins invalid = {3'd5};
     }
     // TOKEN_MATCH_FAULT is not declared.
     cp_class: coverpoint s.cl iff (s.cl_v) {
@@ -36046,14 +36159,16 @@ module sep_fcov (
       bins match_reg = {3'd4};
     }
     cp_resp: coverpoint s.rp iff (s.rp_v) {bins okay = {1'b0}; bins not_okay = {1'b1};}
-    // Class-op 0 token word read, 1 token word write, 2 TOKEN_EOP write,
-    // 3 match read (allowed, OKAY); 4 shadow read, 5 shadow write, 6 control
-    // read, 7 control write (denied, not OKAY).
+    // States PROD, RMA_SIP, integrity error, PROD_END and INVALID (RMA_CHIPLET,
+    // 4, has no cell). Class-op 0 token word read, 1 token word write, 2
+    // TOKEN_EOP write, 3 match read (allowed, OKAY); 4 shadow read, 5 shadow
+    // write, 6 control read, 7 control write (denied, not OKAY).
     x_state_class_op: coverpoint s.so iff (s.so_v) {
-      bins cells[] = {[6'd0 : 6'd23]}; illegal_bins wrong_response = {[6'd32 : 6'd55]};
+      bins cells[] = {[7'd0 : 7'd31], [7'd40 : 7'd47]};
+      illegal_bins wrong_response = {[7'd64 : 7'd95], [7'd104 : 7'd111]};
     }
     cp_gate_independent_of_feat: coverpoint s.gi iff (s.gi_v) {
-      bins prod = {1'b0}; bins rma_sip = {1'b1};
+      bins prod = {3'd0}; bins rma_sip = {3'd1}; bins prod_end = {3'd3}; bins invalid = {3'd5};
     }
     // TEST_DEV JTAG read of a shadow word with a non-zero staged value: a
     // read-locked word does not return the staged value (0); its unlocked
@@ -36064,14 +36179,16 @@ module sep_fcov (
       bins twin_okay_equal = {2'd1};
       illegal_bins locked_data_equal = {2'd2};
     }
-    // JTAG access from the reset release to the sense-done rise: a shadow-map
-    // read is not OKAY (0); a program go sends no PROGRAM command before the
-    // rise (1). An OKAY map read (2) or a command (3) is illegal.
+    // JTAG access from the reset release to the sense-done rise, LC_STATE
+    // INVALID: a shadow-map read answers SLVERR with 0xBADCAB1E (0); a program
+    // go answers SLVERR and no PROGRAM command reaches the shim before the rise
+    // (1). Any other map read (2), or a go with another response or a command
+    // (3), is illegal.
     x_jtag_presense: coverpoint s.jp iff (s.jp_v) {
       bins map_rd_refused = {2'd0};
-      bins prog_no_command = {2'd1};
-      illegal_bins map_rd_okay = {2'd2};
-      illegal_bins prog_command = {2'd3};
+      bins prog_go_refused = {2'd1};
+      illegal_bins map_rd_not_refused = {2'd2};
+      illegal_bins prog_go_not_refused = {2'd3};
     }
   endgroup
 
@@ -36110,8 +36227,14 @@ module sep_fcov (
   wire [63:0] ef_sip_dis = efuse_shadow_i[32*EfWSipDis+:64];
   wire [63:0] ef_sys_dis = efuse_shadow_i[32*EfWSysDis+:64];
   wire ef_trans_en = efuse_shadow_i[32*EfWTrans];
-  // Assigned lock bits: LOCKS [63:0] and LOCKS_SPARE [17:0] (sep_efuse_map.adoc).
-  wire ef_all_locked = (ef_locks == '1) && (ef_locks_sp[17:0] == '1);
+  // Every assigned lock bit (LOCKS [63:0], LOCKS_SPARE [21:0]) that a fuse can
+  // set. Sensing loads the lock pairs of the policy slots 8, 21, 22, 32, 41 and
+  // 42 as 0, and their read-locks always read 0 (otp_fuse_controller.adoc,
+  // Shadow Register and JTAG Access Control), so those bits are don't-care.
+  localparam logic [63:0] EfPolicyLocks = (64'h3 << 16) | (64'hF << 42);
+  localparam logic [21:0] EfPolicyLocksSp = 22'h3 | (22'hF << 18);
+  wire ef_all_locked = ((ef_locks | EfPolicyLocks) == '1) &&
+      ((ef_locks_sp[21:0] | EfPolicyLocksSp) == '1);
 
   function automatic logic ef_wlock(input logic [5:0] s);
     if (s < 6'd32) return ef_locks[2*s];
@@ -36309,8 +36432,8 @@ module sep_fcov (
     end
   end
 
-  // Held samples of the interface status, lock slot, token channel, secure test
-  // mode and shim response leaves. While the window of one of those leaves is
+  // Held samples of the interface status, lock slot, policy lock, token channel,
+  // secure test mode and shim response leaves. While the window of one of those leaves is
   // open, a sample of sep_efuse_if_status_cg, sep_efuse_lock_policy_cg,
   // sep_token_channel_cg, sep_efuse_secure_tm_cg, sep_efuse_jtag_policy_cg,
   // sep_efuse_field_value_cg, sep_efuse_map_geometry_cg or
@@ -36332,7 +36455,7 @@ module sep_fcov (
   int unsigned ef_hold_tag = 0;
   int unsigned ef_hold_pass = 0;
   int unsigned ef_hold_pass_q = 0;
-  wire ef_hold_own = ef_own_ifs || ef_own_lock || ef_own_tch || ef_own_stm || ef_own_shim;
+  wire ef_hold_own = ef_own_ifs || ef_own_lock || ef_own_plk || ef_own_tch || ef_own_stm || ef_own_shim;
   wire ef_hold_tf = ef_own_tf;
   ef_ifs_t ef_hq_ifs[$];
   int unsigned ef_ht_ifs[$];
@@ -36407,13 +36530,13 @@ module sep_fcov (
     ill = '0;
     // x_slot_prog, x_slot_read, x_kind_op, x_shadow_write_lock, x_lc_prog_gate,
     // x_exempt_write and cp_locked_field_irq illegal_bins.
-    if (e.sp_v && (e.sp inside {[8'd128 : 8'd207]})) begin
+    if (e.sp_v && (e.sp inside {[8'd128 : 8'd211]})) begin
       ill.sp = e.sp;
       ill.sp_v = 1'b1;
       e.sp_v = 1'b0;
       e.sp = '0;
     end
-    if (e.sr_v && (e.sr inside {[8'd128 : 8'd207]})) begin
+    if (e.sr_v && (e.sr inside {[8'd128 : 8'd211]})) begin
       ill.sr = e.sr;
       ill.sr_v = 1'b1;
       e.sr_v = 1'b0;
@@ -36431,7 +36554,7 @@ module sep_fcov (
       e.sw_v = 1'b0;
       e.sw = '0;
     end
-    if (e.lp_v && (e.lp inside {3'b0_0_0, 3'b0_1_1, 3'b1_0_0})) begin
+    if (e.lp_v && (e.lp inside {4'b0_0_0_0, 4'b0_1_0_1, 4'b1_0_0_0, 4'b1_0_1_1})) begin
       ill.lp = e.lp;
       ill.lp_v = 1'b1;
       e.lp_v = 1'b0;
@@ -36564,7 +36687,7 @@ module sep_fcov (
     end
     ill = '0;
     // x_state_class_op, x_jtag_rlock and x_jtag_presense illegal_bins.
-    if (e.so_v && (e.so inside {[6'd32 : 6'd55]})) begin
+    if (e.so_v && e.so[6]) begin
       ill.so = e.so;
       ill.so_v = 1'b1;
       e.so_v = 1'b0;
@@ -36824,7 +36947,7 @@ module sep_fcov (
         e.lf_v = 1'b1;
       end
       default: begin
-        e.lp = v[2:0];
+        e.lp = v[3:0];
         e.lp_v = 1'b1;
       end
     endcase
@@ -37026,7 +37149,7 @@ module sep_fcov (
     off = 11'(a - EfMapBase);
     if (ef_own_win) begin
       ef_geo(0, 6'(w));
-      if (w == EfWRsvd) ef_geo(1, 6'(a >= EfRsvdHigh));
+      if (w inside {EfWCtrlPast, EfWTokPast, EfWMapPast, EfWRsvd}) ef_geo(1, 6'(w == EfWRsvd));
       if ((fuse_sense_done_i === 1'b1) && (w inside {EfWShadow, EfWCtrlIn, EfWTokIn})) begin
         ign = ((w == EfWShadow) && wr) || ((w == EfWShadow) && !wr && ef_rlock(ef_slot_of(off))) ||
             (wr && (a == EfStatus)) || (wr && (a inside {EfPgData, EfRdData, EfMatchSip,
@@ -37063,14 +37186,14 @@ module sep_fcov (
     // The used-bit leg reads each narrow register with a 32-bit OKAY read.
     if (ef_own_fld && !wr && ok && (size == 3'd2) && (fuse_sense_done_i === 1'b1)) begin
       case (a)
-        SEP_EFUSE_MAP_LC_STATE_REG_ADDR: ef_geo(3, 6'd0);
-        SEP_EFUSE_MAP_SBOOT_DIS_REG_ADDR: ef_geo(3, 6'd1);
-        SEP_EFUSE_MAP_TRANSIENT_RMA_EN_REG_ADDR: ef_geo(3, 6'd2);
-        SEP_EFUSE_MAP_CHIPLET_PUBK_REVOKE_REG_ADDR: ef_geo(3, 6'd3);
-        SEP_EFUSE_MAP_STATUS_RPT_REG_ADDR: ef_geo(3, 6'd4);
-        SEP_EFUSE_MAP_SYSCLK_FREQ_MHZ_REG_ADDR: ef_geo(3, 6'd6);
-        SEP_EFUSE_MAP_REQUIRED_SIGNERS_REG_ADDR: ef_geo(3, 6'd7);
-        SEP_EFUSE_MAP_REQUIRED_ALGS_REG_ADDR: ef_geo(3, 6'd8);
+        SEP_EFUSE_WRAP_SEP_EFUSE_MAP_LC_STATE_REG_ADDR: ef_geo(3, 6'd0);
+        SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SBOOT_DIS_REG_ADDR: ef_geo(3, 6'd1);
+        SEP_EFUSE_WRAP_SEP_EFUSE_MAP_TRANSIENT_RMA_EN_REG_ADDR: ef_geo(3, 6'd2);
+        SEP_EFUSE_WRAP_SEP_EFUSE_MAP_PUBK_REVOKE_REG_ADDR: ef_geo(3, 6'd3);
+        SEP_EFUSE_WRAP_SEP_EFUSE_MAP_STATUS_RPT_REG_ADDR: ef_geo(3, 6'd4);
+        SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SYSCLK_FREQ_MHZ_REG_ADDR: ef_geo(3, 6'd6);
+        SEP_EFUSE_WRAP_SEP_EFUSE_MAP_REQUIRED_SIGNERS_REG_ADDR: ef_geo(3, 6'd7);
+        SEP_EFUSE_WRAP_SEP_EFUSE_MAP_REQUIRED_ALGS_REG_ADDR: ef_geo(3, 6'd8);
         default: ;
       endcase
     end
@@ -37466,6 +37589,15 @@ module sep_fcov (
   logic ef_pg_stmk = 1'b0;  // secure_tm_i known at the go
   logic ef_pg_clean = 1'b0;  // the four status flags known and 0 at the AW of the go
   logic [1:0] ef_pg_tok = '0;  // {RMA_CHIPLET, RMA_SIP} matched at the go
+  logic ef_pg_unsensed = 1'b0;  // LC_STATE bit 1 not set at the last sense, at the go
+  // LC_STATE bit 1 as the last sense loaded it: taken at the sense-done rise and
+  // cleared by reset. A shadow write or a transient update does not change it, and
+  // with the sense held off it stays clear.
+  logic ef_sip_sensed = 1'b0;
+  always @(posedge clk_i) begin
+    if (in_reset) ef_sip_sensed <= 1'b0;
+    else if (ef_sensed && !ef_sensed_q) ef_sip_sensed <= (efuse_lc_raw_i[1] === 1'b1);
+  end
   logic ef_pg_seen = 1'b0;
   logic [31:0] ef_pg_pre = '0;  // sensed word of the target before the program
   logic ef_pg_lock_open = 1'b0;  // waits for the STATUS read that ends it
@@ -37536,7 +37668,7 @@ module sep_fcov (
   int unsigned ef_xw_req = 0;
   logic ef_xw_req_bit3 = 1'b0;
   // Pending legal cells of x_lc_prog_gate (see ef_prog_lock_end).
-  logic [2:0] ef_lp_pend = '0;
+  logic [3:0] ef_lp_pend = '0;
   // Lock policy, if-status and secure test mode sampling of a program end.
   task automatic ef_prog_lock_end();
     logic [5:0] s, sn;
@@ -37565,26 +37697,29 @@ module sep_fcov (
       if (landed && !ef_pg_pre[ef_pg_addr[4:0]] && (ef_word(off) === ef_pg_pre)) ef_lk(8, 8'd0);
     end
     // x_lc_prog_gate: LC_STATE bit 1 is gated by the RMA_SIP match, bit 2 by
-    // the RMA_CHIPLET match (otp_fuse_controller.adoc, Fuse Programming and
-    // RMA Authorization).
-    // The same qualification: only the token gate can refuse the program.
+    // the RMA_CHIPLET match and by bit 1 set at the last sense
+    // (otp_fuse_controller.adoc, Fuse Programming and RMA Authorization).
+    // The same qualification: only the token gate and, for bit 2, the sensed
+    // bit 1 can refuse the program.
     // A legal cell is held as pending (bit 0 bit 1 own landed, bit 1 bit 1
-    // other refused, bit 2 bit 2 own landed) and samples on the rise of tr_pass
-    // bit 3; a wrong outcome samples at once.
+    // other refused, bit 2 bit 2 own landed, bit 3 bit 2 own with bit 1 not
+    // sensed refused) and samples on the rise of tr_pass bit 3; a wrong outcome
+    // samples at once.
     if (ef_own_tr && ef_pg_data && ef_pg_en && !ef_pg_rqe && ef_pg_sensed && ef_pg_stmk &&
         !ef_pg_stm) begin
-      if (ef_pg_addr == 16'(SEP_EFUSE_MAP_LC_STATE_REG_OFFSET * 8 + 1)) begin
+      if (ef_pg_addr == 16'(SEP_EFUSE_WRAP_SEP_EFUSE_MAP_LC_STATE_REG_OFFSET * 8 + 1)) begin
         if (ef_pg_tok[0]) begin
           if (landed) ef_lp_pend[0] <= 1'b1;
-          else ef_lk(10, {5'd0, 1'b0, 1'b0, landed});
+          else ef_lk(10, {4'd0, 1'b0, 1'b0, 1'b0, landed});
         end else if (ef_pg_tok[1]) begin
           if (!landed) ef_lp_pend[1] <= 1'b1;
-          else ef_lk(10, {5'd0, 1'b0, 1'b1, landed});
+          else ef_lk(10, {4'd0, 1'b0, 1'b1, 1'b0, landed});
         end
-      end else if (ef_pg_addr == 16'(SEP_EFUSE_MAP_LC_STATE_REG_OFFSET * 8 + 2)) begin
+      end else if (ef_pg_addr == 16'(SEP_EFUSE_WRAP_SEP_EFUSE_MAP_LC_STATE_REG_OFFSET * 8 + 2)) begin
         if (ef_pg_tok[1]) begin
-          if (landed) ef_lp_pend[2] <= 1'b1;
-          else ef_lk(10, {5'd0, 1'b1, 1'b0, landed});
+          if (!ef_pg_unsensed && landed) ef_lp_pend[2] <= 1'b1;
+          else if (ef_pg_unsensed && !landed) ef_lp_pend[3] <= 1'b1;
+          else ef_lk(10, {4'd0, 1'b1, 1'b0, ef_pg_unsensed, landed});
         end
       end
     end
@@ -37592,13 +37727,13 @@ module sep_fcov (
     // burned a program of bit 0 or bit 3 from TEST_DEV lands.
     if (ef_own_lock && ef_pg_data && ef_pg_en && !ef_pg_rqe && ef_pg_sensed && ef_pg_stmk &&
         !ef_pg_stm && ef_all_locked && (ef_lc == EfTd) &&
-        ((ef_pg_addr == 16'(SEP_EFUSE_MAP_LC_STATE_REG_OFFSET * 8)) ||
-         (ef_pg_addr == 16'(SEP_EFUSE_MAP_LC_STATE_REG_OFFSET * 8 + 3)))) begin
+        ((ef_pg_addr == 16'(SEP_EFUSE_WRAP_SEP_EFUSE_MAP_LC_STATE_REG_OFFSET * 8)) ||
+         (ef_pg_addr == 16'(SEP_EFUSE_WRAP_SEP_EFUSE_MAP_LC_STATE_REG_OFFSET * 8 + 3)))) begin
       if (!landed) begin
         ef_lk(11, 8'd2);
       end else begin
         ef_xw_req <= ef_xw_req + 1;
-        ef_xw_req_bit3 <= (ef_pg_addr == 16'(SEP_EFUSE_MAP_LC_STATE_REG_OFFSET * 8 + 3));
+        ef_xw_req_bit3 <= (ef_pg_addr == 16'(SEP_EFUSE_WRAP_SEP_EFUSE_MAP_LC_STATE_REG_OFFSET * 8 + 3));
       end
     end
   endtask
@@ -37621,8 +37756,9 @@ module sep_fcov (
       ef_lp_pend <= '0;
     end else if (tr_pass_rise[3] && (ef_lp_pend != '0)) begin
       if (ef_lp_pend[0]) ef_lk(10, 8'b0000_0001);
-      if (ef_lp_pend[1]) ef_lk(10, 8'b0000_0010);
-      if (ef_lp_pend[2]) ef_lk(10, 8'b0000_0101);
+      if (ef_lp_pend[1]) ef_lk(10, 8'b0000_0100);
+      if (ef_lp_pend[2]) ef_lk(10, 8'b0000_1001);
+      if (ef_lp_pend[3]) ef_lk(10, 8'b0000_1010);
       ef_lp_pend <= '0;
     end
     if (in_reset) begin
@@ -37650,6 +37786,7 @@ module sep_fcov (
         ef_pg_rqe <= ef_aw_flags[0] || ef_aw_flx;
         ef_pg_clean <= !ef_aw_flx && !ef_aw_rderr && (ef_aw_flags == 3'b000);
         ef_pg_tok <= {tok_chp_i == EfCodeMatch, tok_sip_i == EfCodeMatch};
+        ef_pg_unsensed <= !ef_sip_sensed;
         ef_pg_seen <= ef_aw_pcmd_v && (13'(ef_pg_addr_q) == ef_aw_pcmd_addr) &&
             (ef_pg_addr_q < 32'(EfFuseBits));
         ef_pg_pre <= ef_aw_shadow[32*(ef_pg_addr_q[12:5])+:32];
@@ -37700,9 +37837,9 @@ module sep_fcov (
           off = ef_pg_addr[12:3];
           s = ef_slot_of({1'b0, off});
           cls = 3'd7;
-          if (off < 10'(SEP_EFUSE_MAP_LC_STATE_REG_OFFSET)) cls = 3'd3;
+          if (off < 10'(SEP_EFUSE_WRAP_SEP_EFUSE_MAP_LC_STATE_REG_OFFSET)) cls = 3'd3;
           else if (s inside {EfSlotSipDis, EfSlotSysDis}) cls = 3'd2;
-          else if ((s >= EfSlotSpare0) && (s < 6'(EfSlots))) cls = 3'd4;
+          else if ((s >= EfSlotSpare0) && (s <= EfSlotSpare7)) cls = 3'd4;
           else if ((s != 6'd0) && (s != EfNoSlot) && ((EfSlotOff[s+1] - EfSlotOff[s]) == 11'd32))
             cls = 3'd0;
           else if ((s != 6'd0) && (s != EfNoSlot) && ((EfSlotOff[s+1] - EfSlotOff[s]) == 11'd4))
@@ -37870,10 +38007,10 @@ module sep_fcov (
           end
         end
         if (ef_all_locked && (ef_word(off[9:0]) != 32'h0) && (rd_data == ef_word(off[9:0]))) begin
-          if (ar_addr_q == SEP_EFUSE_MAP_LC_STATE_REG_ADDR) ef_lk(4, 8'd0);
-          if (ar_addr_q inside {SEP_EFUSE_MAP_LOCKS_REG_ADDR, SEP_EFUSE_MAP_LOCKS_REG_ADDR + 32'd4})
+          if (ar_addr_q == SEP_EFUSE_WRAP_SEP_EFUSE_MAP_LC_STATE_REG_ADDR) ef_lk(4, 8'd0);
+          if (ar_addr_q inside {SEP_EFUSE_WRAP_SEP_EFUSE_MAP_LOCKS_REG_ADDR, SEP_EFUSE_WRAP_SEP_EFUSE_MAP_LOCKS_REG_ADDR + 32'd4})
             ef_lk(4, 8'd1);
-          if (ar_addr_q == SEP_EFUSE_MAP_LOCKS_SPARE_REG_ADDR) ef_lk(4, 8'd2);
+          if (ar_addr_q == SEP_EFUSE_WRAP_SEP_EFUSE_MAP_LOCKS_SPARE_REG_ADDR) ef_lk(4, 8'd2);
         end
       end
       if (ef_own_stm && (secure_tm_i === 1'b1) && (f != 3'd4)) begin
@@ -37895,6 +38032,8 @@ module sep_fcov (
   // x_shadow_wr_block: a frontdoor or JTAG write B of a protection shadow word
   // (LOCKS, LOCKS_SPARE, SIP_DIS, SYS_DIS) that sets at least one bit absent
   // from the sensed shadow at its AW, with sense done and a known secure_tm_i.
+  // A JTAG write counts only in TEST_DEV and RMA_CHIPLET with no filter
+  // integrity error, the states in which JTAG reaches the shadow registers.
   // The next frontdoor read of that address gives the outcome (whole word:
   // strap 1 == before, strap 0 == before | written bits; a response that is not
   // OKAY or an X or Z bit is a wrong outcome). A wrong outcome samples at the
@@ -37913,12 +38052,13 @@ module sep_fcov (
   logic [31:0] ef_sw_jaw = '0, ef_sw_jw = '0, ef_sw_jpre = '0;
   function automatic logic [2:0] ef_sw_target(input logic [31:0] a);
     if (a[1:0] != 2'd0) return 3'd4;
-    if ((a >= SEP_EFUSE_MAP_LOCKS_REG_ADDR) && (a < SEP_EFUSE_MAP_LOCKS_SPARE_REG_ADDR))
+    if ((a >= SEP_EFUSE_WRAP_SEP_EFUSE_MAP_LOCKS_REG_ADDR) && (a < SEP_EFUSE_WRAP_SEP_EFUSE_MAP_LOCKS_SPARE_REG_ADDR))
       return 3'd0;
-    if ((a >= SEP_EFUSE_MAP_LOCKS_SPARE_REG_ADDR) && (a < SEP_EFUSE_MAP_LC_STATE_REG_ADDR))
+    if ((a >= SEP_EFUSE_WRAP_SEP_EFUSE_MAP_LOCKS_SPARE_REG_ADDR) && (a < SEP_EFUSE_WRAP_SEP_EFUSE_MAP_LC_STATE_REG_ADDR))
       return 3'd1;
-    if ((a >= SEP_EFUSE_MAP_SIP_DIS_REG_ADDR) && (a < SEP_EFUSE_MAP_SYS_DIS_REG_ADDR)) return 3'd2;
-    if ((a >= SEP_EFUSE_MAP_SYS_DIS_REG_ADDR) && (a < SEP_EFUSE_MAP_RMA_SIP_TOKEN_DIGEST_REG_ADDR))
+    if ((a >= SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SIP_DIS_REG_ADDR) && (a < SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SYS_DIS_REG_ADDR))
+      return 3'd2;
+    if ((a >= SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SYS_DIS_REG_ADDR) && (a < SEP_EFUSE_WRAP_SEP_EFUSE_MAP_RMA_SIP_TOKEN_DIGEST_REG_ADDR))
       return 3'd3;
     return 3'd4;
   endfunction
@@ -37948,7 +38088,8 @@ module sep_fcov (
       pre = fd_b ? ef_aw_shadow[32*off[9:2]+:32] : ef_sw_jpre;
       tg = ef_sw_target(a);
       ef_sw_v <= ef_own_stm && (fuse_sense_done_i === 1'b1) && !$isunknown(secure_tm_i) &&
-          (tg != 3'd4) && !$isunknown({d, pre}) && ((d & ~pre) != 32'h0);
+          (tg != 3'd4) && !$isunknown({d, pre}) && ((d & ~pre) != 32'h0) &&
+          (!src || ((ef_lc inside {EfTd, EfRc}) && (jtag_filt_sigint_i === 1'b0)));
       ef_sw_cell <= {tg[1:0], src, secure_tm_i === 1'b1};
       ef_sw_addr <= a;
       ef_sw_pre <= pre;
@@ -38036,11 +38177,11 @@ module sep_fcov (
     end else if (j_b) begin
       ef_jg_v <= 1'b0;
       ef_jsw_v <= 1'b0;
-      if (ef_own_lock && ef_ja_ok) begin
+      if ((ef_own_lock || ef_own_plk) && ef_ja_ok) begin
         pa = 16'(ef_sw_jw & EfPgAddrMask);
         s = ef_slot_of({1'b0, pa[12:3]});
         // Program go with program_enable and data 1 to a fuse bit of a field.
-        if (!ef_ja_rqe && (ef_sw_jaw == EfPgCtrl) && !$isunknown(
+        if (ef_own_lock && !ef_ja_rqe && (ef_sw_jaw == EfPgCtrl) && !$isunknown(
                 jtag_resp_i.b.resp
             ) && !$isunknown(
                 ef_sw_jw
@@ -38055,13 +38196,14 @@ module sep_fcov (
           ef_jg_cnt <= 0;
         end
         // Shadow write of a new bit to SIP_DIS, SYS_DIS, REQUIRED_SIGNERS or
-        // REQUIRED_ALGS.
+        // REQUIRED_ALGS; the policy-lock owner samples the last two only.
         off = 11'(ef_sw_jaw - EfMapBase);
         s = ef_slot_of(off);
         if ((ef_win(
                 ef_sw_jaw
-            ) == EfWShadow) && (s inside {EfSlotSipDis, EfSlotSysDis, EfSlotSigners, EfSlotAlgs}) &&
-                !$isunknown(
+            ) == EfWShadow) &&
+                (ef_own_lock ? (s inside {EfSlotSipDis, EfSlotSysDis, EfSlotSigners, EfSlotAlgs}) :
+                 (s inside {EfSlotSigners, EfSlotAlgs})) && !$isunknown(
                 {ef_sw_jw, ef_sw_jpre}
             ) && ((ef_sw_jw & ~ef_sw_jpre) != 32'h0)) begin
           ef_jsw_v <= 1'b1;
@@ -38090,7 +38232,11 @@ module sep_fcov (
         now = ef_word(ef_jsw_off);
         wl = ef_jsw_wl;
         ef_lk(6, 8'({
-              wl ? (now !== ef_jsw_pre) : (now !== (ef_jsw_pre | ef_jsw_data)), 1'b1, ef_jsw_f, wl
+              (wl && !ef_jsw_f[1]) ? (now !== ef_jsw_pre) :
+              (now !== ((ef_jsw_f == 2'd2) ? ef_jsw_data : (ef_jsw_pre | ef_jsw_data))),
+              1'b1,
+              ef_jsw_f,
+              wl
               }));
       end
     end
@@ -38184,19 +38330,22 @@ module sep_fcov (
         wl = (s < 6'd32) ? ef_pw_shadow[32*EfWLocks+2*s] :
             (s < 6'(EfSlots)) ? ef_pw_shadow[32*EfWLocksSp+2*(s-6'd32)] : 1'b0;
         f = (s == EfSlotSipDis) ? 2'd0 : (s == EfSlotSysDis) ? 2'd1 : (s == EfSlotSigners) ? 2'd2 : 2'd3;
-        // An open write lands as the OR of the shadow and the write data; a locked
-        // write leaves the shadow unchanged. Any other value, or an X or Z bit
-        // after the write, is a wrong outcome for either lock value.
+        // An open write lands as the OR of the shadow and the write data (the
+        // write data for the plain read-write REQUIRED_SIGNERS); a locked write
+        // leaves the SIP_DIS or SYS_DIS shadow unchanged and lands on
+        // REQUIRED_SIGNERS or REQUIRED_ALGS (f[1]). Any other value, or an X or Z
+        // bit after the write, is a wrong outcome for either lock value.
         if (ef_own_lock && (s inside {EfSlotSipDis, EfSlotSysDis, EfSlotSigners, EfSlotAlgs}) &&
             !$isunknown(
                 pre
             ) && !$isunknown(
                 ef_pw_data
             ) && ((ef_pw_data & ~pre) != 32'h0)) begin
-          wr_ok = wl ? (now === pre) : (now === (pre | ef_pw_data));
+          wr_ok = (wl && !f[1]) ? (now === pre) :
+              (now === ((f == 2'd2) ? ef_pw_data : (pre | ef_pw_data)));
           ef_lk(6, 8'({!wr_ok, 1'b0, f, wl}));
           if (!wl && wr_ok) ef_lk(7, 8'd0);
-          if (wl && wr_ok) ef_lk(7, 8'd1);
+          if (wl && !f[1] && wr_ok) ef_lk(7, 8'd1);
         end
         // A write that clears a set lock bit leaves every set bit set.
         if (ef_own_lock && (s == EfNoSlot) && (pre != 32'h0) && ((ef_pw_data & pre) != pre) &&
@@ -38936,8 +39085,9 @@ module sep_fcov (
   end
 
   // ---------------------------------------------------------------------
-  // sep_efuse_jtag_policy_cg: completion of a JTAG AXI-Lite access, class
-  // from the address. The policy before sense done is not declared.
+  // sep_efuse_jtag_policy_cg: completion of a JTAG AXI-Lite access after sense
+  // done, class from the address. x_jtag_presense covers the window before
+  // sense done.
   // ---------------------------------------------------------------------
   logic [31:0] ef_j_aw = '0, ef_j_ar = '0;
   always @(posedge clk_i) begin
@@ -38973,10 +39123,10 @@ module sep_fcov (
       cl = in_win(a, EfMapBase, EfMapEnd) ? 3'd0 : in_win(a, EfCtrlBase, EfCtrlEnd) ? 3'd1 :
           in_win(a, EfTokSip, EfTokEop) ? 3'd2 : (a == EfTokEop) ? 3'd3 :
           in_win(a, EfMatchSip, EfMatchFault) ? 3'd4 : 3'd7;
-      // 7: no cell (integrity error outside TEST_DEV, TEST_DEV, INVALID).
+      // 7: no cell (integrity error outside TEST_DEV, TEST_DEV).
       st = ((jtag_filt_sigint_i === 1'b1) && (ef_lc == EfTd)) ? 3'd2 :
           (jtag_filt_sigint_i === 1'b1) ? 3'd7 : (ef_lc == EfProd) ? 3'd0 : (ef_lc == EfRs) ? 3'd1 :
-          (ef_lc == EfPe) ? 3'd3 : (ef_lc == EfRc) ? 3'd4 : 3'd7;
+          (ef_lc == EfPe) ? 3'd3 : (ef_lc == EfRc) ? 3'd4 : (ef_lc == EfInv) ? 3'd5 : 3'd7;
       case (cl)
         3'd2: cop = wr ? 3'd1 : 3'd0;
         3'd3: cop = 3'd2;  // TOKEN_EOP read is not declared
@@ -38986,16 +39136,18 @@ module sep_fcov (
         default: cop = 3'd7;
       endcase
       allowed = (cop < 3'd4);
-      // PROD_END and RMA_CHIPLET: cp_state only, for the secure test mode
-      // matrix owner. The class, response and cross points keep the
-      // restricted states and the integrity error.
+      // PROD_END and RMA_CHIPLET for the secure test mode matrix owner:
+      // cp_state only. The class, response and cross points take the
+      // restricted states of the JTAG access owner and the integrity error of
+      // the codeword owner.
       if ((cl != 3'd7) && ((st == 3'd3) || (st == 3'd4)) && ef_own_stm) begin
         je = '0;
         je.st = st;
         je.st_v = 1'b1;
         ef_put_jtg(je);
       end
-      if ((cl != 3'd7) && (st <= 3'd2) && ((st == 3'd2) ? ef_own_cw : ef_own_jtag)) begin
+      if ((cl != 3'd7) && ((st == 3'd2) ? ef_own_cw : ((st inside {3'd0, 3'd1, 3'd3, 3'd5}) &&
+          ef_own_jtag))) begin
         je = '0;
         je.st = st;
         je.st_v = 1'b1;
@@ -39004,10 +39156,10 @@ module sep_fcov (
         je.rp = !ok;
         je.rp_v = !rx;
         if (!((cl == 3'd3) && !wr) && !((cl == 3'd4) && wr)) begin
-          je.so = {rx || (allowed ? !ok : ok), 5'(st * 8) + 5'(cop)};
+          je.so = {rx || (allowed ? !ok : ok), 6'(st * 8) + 6'(cop)};
           je.so_v = 1'b1;
         end
-        je.gi = st[0];
+        je.gi = st;
         je.gi_v = allowed && ok && (st != 3'd2) && (feat_ctrl_i[47:0] == 48'h0);
         ef_put_jtg(je);
       end
@@ -39279,7 +39431,7 @@ module sep_fcov (
       ef_xw_bit3 <= ef_xw_req_bit3;
     end else if (ef_xw_pend) begin
       if (ef_sense_rise) ef_xw_sensed <= 1'b1;
-      if (ef_xw_sensed && rd_okay && (ar_addr_q == SEP_EFUSE_MAP_LC_STATE_REG_ADDR)) begin
+      if (ef_xw_sensed && rd_okay && (ar_addr_q == SEP_EFUSE_WRAP_SEP_EFUSE_MAP_LC_STATE_REG_ADDR)) begin
         r = ef_xw_bit3 ? 4'b1000 : 4'b0001;
         if (ef_own_lock) begin
           if (rd_data == {24'h0, ~r, r}) begin
@@ -39414,7 +39566,7 @@ module sep_fcov (
 
   // x_jtag_rlock and x_jtag_presense.
   logic [31:0] ef_jw_data = '0;
-  logic ef_jp_arm = 1'b0, ef_jp_cmd = 1'b0;
+  logic ef_jp_arm = 1'b0, ef_jp_cmd = 1'b0, ef_jp_bad = 1'b0;
   always @(posedge clk_i) begin
     ef_jtg_t je;
     logic [31:0] a, st, rdj;
@@ -39430,7 +39582,7 @@ module sep_fcov (
       if (in_win(a, EfMapBase, EfMapEnd)) begin
         if (pre_sense_q_win && ef_own_ifs) begin
           je = '0;
-          je.jp = (jtag_resp_i.r.resp === AxiOkay) ? 2'd2 : 2'd0;
+          je.jp = ((jtag_resp_i.r.resp === AxiSlverr) && (rdj === 32'hBADC_AB1E)) ? 2'd0 : 2'd2;
           je.jp_v = 1'b1;
           ef_put_jtg(je);
         end
@@ -39452,24 +39604,28 @@ module sep_fcov (
         end
       end
     end
+    // A pre-sense JTAG program go arms on its B; the lifecycle filter refuses
+    // it with SLVERR (LC_STATE holds INVALID), and any other response is bad.
     if ((jtag_resp_i.b_valid === 1'b1) && (jtag_req_i.b_ready === 1'b1) && (ef_j_aw == EfPgCtrl) &&
-        (jtag_resp_i.b.resp === AxiOkay) && pre_sense_q_win &&
-        ((ef_jw_data & EfPgGoMask) != 32'h0)) begin
+        pre_sense_q_win && ((ef_jw_data & EfPgGoMask) != 32'h0)) begin
       ef_jp_arm <= 1'b1;
       ef_jp_cmd <= 1'b0;
+      ef_jp_bad <= (jtag_resp_i.b.resp !== AxiSlverr);
     end else if (ef_jp_arm) begin
       if (ef_sense_rise) begin
         if (ef_own_ifs) begin
           je = '0;
-          je.jp = (ef_jp_cmd || ef_cmd_pg || ef_ps_prog) ? 2'd3 : 2'd1;
+          je.jp = (ef_jp_bad || ef_jp_cmd || ef_cmd_pg || ef_ps_prog) ? 2'd3 : 2'd1;
           je.jp_v = 1'b1;
           ef_put_jtg(je);
           // The core is held in reset until sensing completes, so a pre-sense
-          // program go comes from JTAG: it is also the pre_sense_prog case of
-          // cp_case and x_case_cmd, whose window starts at the reset release
-          // (ef_ps_prog).
-          ef_ifs(0, 7'd0);
-          ef_ifs(3, {4'd0, 2'd0, ef_jp_cmd || ef_cmd_pg || ef_ps_prog});
+          // program go comes from JTAG: a refused one is also the pre_sense_prog
+          // case of cp_case and x_case_cmd, whose window starts at the reset
+          // release (ef_ps_prog).
+          if (!ef_jp_bad) begin
+            ef_ifs(0, 7'd0);
+            ef_ifs(3, {4'd0, 2'd0, ef_jp_cmd || ef_cmd_pg || ef_ps_prog});
+          end
         end
         ef_jp_arm <= 1'b0;
       end else if (in_reset) begin
@@ -39674,7 +39830,7 @@ module sep_fcov (
       ef_st_td <= (lc_raw == LcTestDev);
     end
     if (!in_reset && ef_cmd_pg && ef_st_td &&
-        (16'(ef_cmd_addr) == 16'(SEP_EFUSE_MAP_LC_STATE_REG_OFFSET * 8))) begin
+        (16'(ef_cmd_addr) == 16'(SEP_EFUSE_WRAP_SEP_EFUSE_MAP_LC_STATE_REG_OFFSET * 8))) begin
       ef_st_prog <= 1'b1;
       ef_st_sensed <= 1'b0;
     end else if (ef_sense_rise && ef_st_prog) begin
@@ -40058,7 +40214,7 @@ module sep_fcov (
   localparam logic [1:0] KmSlverr = 2'b10;
   localparam logic [1:0] KmDecerr = 2'b11;
 
-  // --- KM memory map (hw/ip/key_manager/regs/key_manager.rdl:57-203) ---
+  // --- KM memory map (hw/ip/key_manager/regs/key_manager.rdl:57-204) ---
   localparam logic [31:0] KmRomBase = 32'(key_manager_addrmap_pkg::KEY_MANAGER_ROM_BASE_ADDR);
   localparam logic [31:0] KmRomEnd = KmRomBase + 32'(key_manager_addrmap_pkg::KEY_MANAGER_ROM_SIZE);
   localparam logic [31:0] KmSramBase = 32'(key_manager_addrmap_pkg::KEY_MANAGER_SRAM_BASE_ADDR);
@@ -40092,7 +40248,7 @@ module sep_fcov (
   localparam logic [31:0] KmHmacBase =
       32'(key_manager_addrmap_pkg::KEY_MANAGER_HMAC_WRAPPER_KEY_BASE_ADDR);
   localparam logic [31:0] KmAbrBase = 32'(key_manager_addrmap_pkg::KEY_MANAGER_ABR_WRAPPER_KEY_BASE_ADDR);
-  // VROM window base (hw/ip/key_manager/doc/architecture.adoc:682-683).
+  // VROM window base (hw/ip/key_manager/doc/architecture.adoc:679-680).
   localparam logic [31:0] KmVromBase = 32'h1000_0000;
   // KMCSR registers.
   localparam logic [31:0] KmCsrVersion =
@@ -40171,9 +40327,9 @@ module sep_fcov (
   };
   localparam logic [31:0] KmBadcab = 32'hBADC_AB1E;
   // eFuse program control (efuse_interface_ctrl.adoc), at its SEP address.
-  localparam logic [31:0] KmEfPgCtrl = EFUSE_INTERFACE_CTRL_EFUSE_PROGRAM_CTRL_REG_ADDR;
+  localparam logic [31:0] KmEfPgCtrl = SEP_EFUSE_WRAP_EFUSE_INTERFACE_CTRL_EFUSE_PROGRAM_CTRL_REG_ADDR;
   localparam logic [31:0] KmEfPgGo = EFUSE_INTERFACE_CTRL_EFUSE_PROGRAM_CTRL_EFUSE_PROGRAM_GO_MASK;
-  localparam logic [31:0] KmEfPgAddr = EFUSE_INTERFACE_CTRL_EFUSE_PROGRAM_ADDR_REG_ADDR;
+  localparam logic [31:0] KmEfPgAddr = SEP_EFUSE_WRAP_EFUSE_INTERFACE_CTRL_EFUSE_PROGRAM_ADDR_REG_ADDR;
   // DRBG sampler DATA-read states (architecture.adoc, table "Key Manager
   // DRBG sampler states"): idle, request, byte assembly, respond, timeout,
   // stream error.
@@ -40899,16 +41055,16 @@ module sep_fcov (
       bins strap_stable_while_km_runs = {2'd2};
     }
     // {class (0 shadow map, 1 interface control, 2 token registers, 3 gap
-    // 0x1141C, 4 gap 0x11574, 5 reserved 0x11600), response (0 OKAY, 1 SLVERR
-    // with 0xBADCAB1E)}.
+    // 0x11024, 4 gap 0x11474, 5 gap 0x11C00), response (0 OKAY, 1 SLVERR with
+    // read data 0xBADCAB1E in class 0 and gap 5, 0x0 in gaps 3 and 4)}.
     cp_efw_read_class: coverpoint v[3:0] iff (pt == 5'd7) {
       bins shadow_okay = {4'b000_0};
       bins shadow_slverr = {4'b000_1};
       bins ctrl_okay = {4'b001_0};
       bins token_okay = {4'b010_0};
-      bins gap_1141c_slverr = {4'b011_1};
-      bins gap_11574_slverr = {4'b100_1};
-      bins reserved_11600_slverr = {4'b101_1};
+      bins gap_11024_slverr = {4'b011_1};
+      bins gap_11474_slverr = {4'b100_1};
+      bins gap_11c00_slverr = {4'b101_1};
       ignore_bins no_such_response = {4'b001_1, 4'b010_1, 4'b011_0, 4'b100_0, 4'b101_0};
     }
     // {path (0 KM, 1 host), class (0 unlocked spare, 1 write-locked field, 2
@@ -40945,7 +41101,6 @@ module sep_fcov (
       bins efuse_map = {5'd5};
       bins efuse_ctrl = {5'd6};
       bins efuse_token = {5'd7};
-      bins rsv_11600 = {5'd8};
       bins kpv = {5'd9};
       bins kmcsr = {5'd10};
       bins rsv_14800 = {5'd11};
@@ -40963,8 +41118,8 @@ module sep_fcov (
       bins rsv_1c800 = {5'd23};
       bins vrom = {5'd24};
     }
-    // {outcome (0 DECERR on reserved, 1 SLVERR past extent, 2 SLVERR with
-    // 0xBADCAB1E in an eFuse gap), direction (0 read, 1 write)}.
+    // {outcome (0 DECERR on reserved, 1 SLVERR past extent, 2 SLVERR in an
+    // eFuse gap), direction (0 read, 1 write)}.
     cp_if_decode_outcome: coverpoint v[2:0] iff (pt == 5'd1) {
       bins reserved_decerr_rd = {3'b00_0};
       bins reserved_decerr_wr = {3'b00_1};
@@ -40981,7 +41136,7 @@ module sep_fcov (
       bins rom[] = {7'h00, 7'h01, 7'h04};
       bins sram[] = {7'h08, 7'h09, 7'h0C};
       bins mailbox[] = {7'h11, 7'h13, 7'h14};
-      bins efuse_map[] = {7'h18, 7'h19, 7'h1C};
+      bins efuse_map[] = {7'h18, 7'h19, 7'h1B, 7'h1C};
       bins efuse_ctrl[] = {7'h20, 7'h21, 7'h23, 7'h24};
       bins efuse_token[] = {7'h28, 7'h29, 7'h2B, 7'h2C};
       bins kpv[] = {7'h30, 7'h31, 7'h33, 7'h34};
@@ -40992,8 +41147,8 @@ module sep_fcov (
       bins kmac[] = {7'h59, 7'h5B, 7'h5C};
       bins hmac[] = {7'h61, 7'h63, 7'h64};
       bins abr[] = {7'h6A, 7'h69, 7'h6B, 7'h6C};
-      ignore_bins class_not_in_row = {7'h02, 7'h03, 7'h0A, 7'h0B, 7'h12, 7'h1A, 7'h1B, 7'h22,
-                                      7'h2A, 7'h32, 7'h42, 7'h43, 7'h4A, 7'h52, 7'h5A, 7'h62};
+      ignore_bins class_not_in_row = {7'h02, 7'h03, 7'h0A, 7'h0B, 7'h12, 7'h1A, 7'h22, 7'h2A,
+                                      7'h32, 7'h42, 7'h43, 7'h4A, 7'h52, 7'h5A, 7'h62};
     }
     cp_if_efuse_remap: coverpoint v[0] iff (pt == 5'd3) {
       bins low12_equal_km_offset = {1'b0}; bins upper_constant_over_three_maps = {1'b1};
@@ -42241,8 +42396,8 @@ module sep_fcov (
       logic [1:0] m;
       ea = 32'(km_efuse_req_i.ar.addr);
       ka = kx_rstart ? 32'(km_axi_req_i.ar.addr) : kx_raddr;
-      m = km_in(ka, KmEfMapBase, 32'(key_manager_addrmap_pkg::KEY_MANAGER_OTP_EFUSE_MAP_SIZE)) ? 2'd0 :
-          km_in(ka, KmEfCtrlBase, 32'h100) ? 2'd1 : 2'd2;
+      m = km_in(ka, KmEfMapBase, 32'h800) ? 2'd0 :
+          km_in(ka, KmEfCtrlBase, 32'h400) ? 2'd1 : 2'd2;
       if (ea[11:0] == ka[11:0]) km_remap_ok[0] <= 1'b1;
       if ((km_remap_seen != 3'b000) && (ea[31:12] != km_remap_hi)) km_remap_bad <= 1'b1;
       km_remap_hi <= ea[31:12];
@@ -42285,9 +42440,9 @@ module sep_fcov (
       32'(key_manager_addrmap_pkg::KEY_MANAGER_ROM_SIZE),
       32'(key_manager_addrmap_pkg::KEY_MANAGER_SRAM_SIZE),
       32'h20,
-      32'(key_manager_addrmap_pkg::KEY_MANAGER_OTP_EFUSE_MAP_SIZE),
-      32'h100,
-      32'h100,
+      32'h800,
+      32'h400,
+      32'h400,
       32'h2000,
       32'h800,
       32'(key_manager_addrmap_pkg::KEY_MANAGER_DRBG_SAMPLER_SIZE),
@@ -42368,8 +42523,7 @@ module sep_fcov (
     // Reserved windows: from the end of the span of one row to the base of
     // the next. The KM aperture end has no package symbol.
     if (km_rng(a, KmRomBase + KmRowSpan[0], KmSramBase)) return 5'd1;
-    if (km_rng(a, KmMbxBase + KmRowSpan[2], KmEfMapBase)) return 5'd4;
-    if (km_rng(a, KmEfMmrBase + KmRowSpan[5], KmKpvBase)) return 5'd8;
+    if (km_rng(a, KmMbxBase + KmRowSpan[2], KmEfCtrlBase)) return 5'd4;
     if (km_rng(a, KmCsrBase + KmRowSpan[7], KmSmpBase)) return 5'd11;
     if (km_rng(a, KmSmpBase + KmRowSpan[8], KmOtbnBase)) return 5'd13;
     if (km_rng(a, KmOtbnBase + KmRowSpan[9], KmAesBase)) return 5'd19;
@@ -42384,13 +42538,18 @@ module sep_fcov (
     return w inside {5'd1, 5'd4, 5'd11, 5'd13, 5'd19, 5'd20, 5'd21, 5'd22, 5'd23};
   endfunction
 
-  // eFuse gap of an address: 1 0x1141C to 0x114FF, 2 0x11574 to 0x115FF,
-  // 3 0x11600 to 0x11FFF, 0 none.
+  // eFuse gap of an address: 1 0x11024 to 0x113FF, 2 0x11474 to 0x117FF,
+  // 3 0x11C00 to 0x11FFF, 0 none.
   function automatic logic [1:0] km_ef_gap(logic [31:0] a);
-    if (km_rng(a, KmEfCtrlBase + KmRowExt[4], KmEfMmrBase)) return 2'd1;
+    if (km_rng(a, KmEfCtrlBase + KmRowExt[4], KmEfCtrlBase + KmRowSpan[4])) return 2'd1;
     if (km_rng(a, KmEfMmrBase + KmRowExt[5], KmEfMmrBase + KmRowSpan[5])) return 2'd2;
-    if (km_rng(a, KmEfMmrBase + KmRowSpan[5], KmKpvBase)) return 2'd3;
+    if (km_rng(a, KmEfMapBase + KmRowExt[3], KmEfMapBase + KmRowSpan[3])) return 2'd3;
     return 2'd0;
+  endfunction
+
+  // Read data of a SLVERR in eFuse gap g (memory_map.adoc).
+  function automatic logic [31:0] km_ef_gap_data(logic [1:0] g);
+    return (g == 2'd3) ? KmBadcab : 32'h0;
   endfunction
 
   // Past-extent or hole address of a non-eFuse decoded row.
@@ -42426,12 +42585,12 @@ module sep_fcov (
   //
   // Window and offset class: a cell is seen when a KM data access completes
   // in the owner window with the response that the owner grades for its
-  // address: DECERR in a reserved window outside the eFuse window, SLVERR
-  // with 0xBADCAB1E on a read in an eFuse gap, SLVERR with 0x0 on a read in
-  // a hole or past the extent of a non-eFuse row, OKAY at any other decoded
-  // word, and the completion on the KM CPU memory bus for ROM and SRAM. A
-  // seen cell samples only when the pass label km_xbar_pass rises inside
-  // the owner window, and only when the label holds the bit of that cell:
+  // address: DECERR in a reserved window, SLVERR with km_ef_gap_data() on a
+  // read in an eFuse gap, SLVERR with 0x0 on a read in a hole or past the
+  // extent of a non-eFuse row, OKAY at any other decoded word, and the
+  // completion on the KM CPU memory bus for ROM and SRAM. A seen cell samples
+  // only when the pass label km_xbar_pass rises inside the owner window, and
+  // only when the label holds the bit of that cell:
   // sep_km_crossbar_efuse_window_rand_test writes 0 before its decode walk
   // and, after CHK-XBAR, CHK-XBAR-RSV, CHK-XBAR-EFUSE and CHK-XBAR-SIZE pass,
   // bit {row, class} of each graded offset cell in [127:0] and bit 128 + w
@@ -42498,7 +42657,7 @@ module sep_fcov (
       gap = km_ef_gap(a);
       r = km_row(a);
       if (km_rsv_window(win)) ok = (rsp == KmDecerr);
-      else if (gap != 2'd0) ok = (rsp == KmSlverr) && (kw_ev || (kr_data == KmBadcab));
+      else if (gap != 2'd0) ok = (rsp == KmSlverr) && (kw_ev || (kr_data == km_ef_gap_data(gap)));
       else if (km_past(a)) ok = (rsp == KmSlverr) && (kw_ev || (kr_data == 32'h0));
       else ok = (rsp == KmOkay);
       if (ok && (win != 5'h1F) && !(r inside {4'd0, 4'd1})) begin
@@ -42520,7 +42679,9 @@ module sep_fcov (
         km_dec_cls <= 2'd0;
         km_dec_wr <= kw_ev;
       end else if ((gap != 2'd0) && ((kw_ev ? kw_resp : kr_resp) == KmSlverr) &&
-                   (kw_ev || (kr_data == KmBadcab))) begin
+                   (kw_ev || (kr_data == km_ef_gap_data(
+              gap
+          )))) begin
         km_dec_pend <= 1'b1;
         km_dec_cls <= 2'd2;
         km_dec_wr <= kw_ev;
@@ -42537,16 +42698,17 @@ module sep_fcov (
          ((km_dec_cls != 2'd0) && (km_irq_status_i[KmIrqSlverr] === 1'b1))))
       km_dec_ok[{km_dec_cls, km_dec_wr}] <= 1'b1;
     // eFuse read class.
-    if (kr_ev && km_own_xbar && km_rng(kr_addr, KmEfMapBase, KmKpvBase)) begin
+    if (kr_ev && km_own_xbar && km_rng(kr_addr, KmEfCtrlBase, KmKpvBase)) begin
       logic [2:0] cls;
       logic ok_rsp;
       gap = km_ef_gap(kr_addr);
-      cls = km_in(kr_addr, KmEfMapBase, KmRowSpan[3]) ? 3'd0 :
-            (gap == 2'd1) ? 3'd3 : (gap == 2'd2) ? 3'd4 : (gap == 2'd3) ? 3'd5 :
+      cls = (gap == 2'd1) ? 3'd3 : (gap == 2'd2) ? 3'd4 : (gap == 2'd3) ? 3'd5 :
+            km_in(kr_addr, KmEfMapBase, KmRowSpan[3]) ? 3'd0 :
             km_in(kr_addr, KmEfCtrlBase, KmRowSpan[4]) ? 3'd1 : 3'd2;
       ok_rsp = (kr_resp == KmOkay);
       if (ok_rsp) km_rc_ok[{cls, 1'b0}] <= 1'b1;
-      else if ((kr_resp == KmSlverr) && (kr_data == KmBadcab)) km_rc_ok[{cls, 1'b1}] <= 1'b1;
+      else if ((gap != 2'd0) && (kr_resp == KmSlverr) && (kr_data == km_ef_gap_data(gap)))
+        km_rc_ok[{cls, 1'b1}] <= 1'b1;
     end
   end
 
@@ -43514,52 +43676,54 @@ module sep_fcov (
   // write lock is the <FIELD>_WRITE_LOCK bit of LOCKS or LOCKS_SPARE
   // (sep_efuse_map.adoc). The lock vector is the sensed shadow from OTP bit
   // 8 * LOCKS REG_OFFSET.
-  localparam int unsigned KmEfFields = 41;
+  localparam int unsigned KmEfFields = 43;
   localparam int unsigned KmEfSpareLockOfs =
-      (SEP_EFUSE_MAP_LOCKS_SPARE_REG_OFFSET - SEP_EFUSE_MAP_LOCKS_REG_OFFSET) * 8;
+      (SEP_EFUSE_WRAP_SEP_EFUSE_MAP_LOCKS_SPARE_REG_OFFSET - SEP_EFUSE_WRAP_SEP_EFUSE_MAP_LOCKS_REG_OFFSET) * 8;
   localparam int unsigned KmEfFieldOff[KmEfFields+1] = '{
-      SEP_EFUSE_MAP_LC_STATE_REG_OFFSET,
-      SEP_EFUSE_MAP_SBOOT_DIS_REG_OFFSET,
-      SEP_EFUSE_MAP_TRANSIENT_RMA_EN_REG_OFFSET,
-      SEP_EFUSE_MAP_SIP_DIS_REG_OFFSET,
-      SEP_EFUSE_MAP_SYS_DIS_REG_OFFSET,
-      SEP_EFUSE_MAP_RMA_SIP_TOKEN_DIGEST_REG_OFFSET,
-      SEP_EFUSE_MAP_RMA_CHIPLET_TOKEN_DIGEST_REG_OFFSET,
-      SEP_EFUSE_MAP_CLASS_KEY_REG_OFFSET,
-      SEP_EFUSE_MAP_CHIPLET_PUBK_REVOKE_REG_OFFSET,
-      SEP_EFUSE_MAP_BL1_VERSION_REG_OFFSET,
-      SEP_EFUSE_MAP_BL2_VERSION_REG_OFFSET,
-      SEP_EFUSE_MAP_CHIPLET_UID_REG_OFFSET,
-      SEP_EFUSE_MAP_SIP_PUBK_HASH0_REG_OFFSET,
-      SEP_EFUSE_MAP_SIP_UID_REG_OFFSET,
-      SEP_EFUSE_MAP_SYS_PUBK_HASH_REG_OFFSET,
-      SEP_EFUSE_MAP_SYS_UID_REG_OFFSET,
-      SEP_EFUSE_MAP_STATUS_RPT_REG_OFFSET,
-      SEP_EFUSE_MAP_ROM_CTL_REG_OFFSET,
-      SEP_EFUSE_MAP_SYSCLK_FREQ_MHZ_REG_OFFSET,
-      SEP_EFUSE_MAP_CHIPLET_PUBK_HASH0_REG_OFFSET,
-      SEP_EFUSE_MAP_CHIPLET_PUBK_HASH1_REG_OFFSET,
-      SEP_EFUSE_MAP_REQUIRED_SIGNERS_REG_OFFSET,
-      SEP_EFUSE_MAP_REQUIRED_ALGS_REG_OFFSET,
-      SEP_EFUSE_MAP_CHIPLET_PUBK_PQC_HASH0_REG_OFFSET,
-      SEP_EFUSE_MAP_CHIPLET_PUBK_PQC_HASH1_REG_OFFSET,
-      SEP_EFUSE_MAP_SIP_PUBK_PQC_HASH0_REG_OFFSET,
-      SEP_EFUSE_MAP_SYS_PUBK_PQC_HASH_REG_OFFSET,
-      SEP_EFUSE_MAP_SIP_PUBK_HASH1_REG_OFFSET,
-      SEP_EFUSE_MAP_SIP_PUBK_PQC_HASH1_REG_OFFSET,
-      SEP_EFUSE_MAP_SEP_CHIPLET_ID_REG_OFFSET,
-      SEP_EFUSE_MAP_SEP_SIP_ID_REG_OFFSET,
-      SEP_EFUSE_MAP_SEP_SYS_ID_REG_OFFSET,
-      SEP_EFUSE_MAP_SPARE0_REG_OFFSET,
-      SEP_EFUSE_MAP_SPARE1_REG_OFFSET,
-      SEP_EFUSE_MAP_SPARE2_REG_OFFSET,
-      SEP_EFUSE_MAP_SPARE3_REG_OFFSET,
-      SEP_EFUSE_MAP_SPARE4_REG_OFFSET,
-      SEP_EFUSE_MAP_SPARE5_REG_OFFSET,
-      SEP_EFUSE_MAP_SPARE6_REG_OFFSET,
-      SEP_EFUSE_MAP_SPARE7_REG_OFFSET,
-      SEP_EFUSE_MAP_SPARE8_REG_OFFSET,
-      SEP_EFUSE_MAP_SPARE8_REG_OFFSET + SpareStrideB
+      SEP_EFUSE_WRAP_SEP_EFUSE_MAP_LC_STATE_REG_OFFSET,
+      SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SBOOT_DIS_REG_OFFSET,
+      SEP_EFUSE_WRAP_SEP_EFUSE_MAP_TRANSIENT_RMA_EN_REG_OFFSET,
+      SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SIP_DIS_REG_OFFSET,
+      SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SYS_DIS_REG_OFFSET,
+      SEP_EFUSE_WRAP_SEP_EFUSE_MAP_RMA_SIP_TOKEN_DIGEST_REG_OFFSET,
+      SEP_EFUSE_WRAP_SEP_EFUSE_MAP_RMA_CHIPLET_TOKEN_DIGEST_REG_OFFSET,
+      SEP_EFUSE_WRAP_SEP_EFUSE_MAP_CLASS_KEY_REG_OFFSET,
+      SEP_EFUSE_WRAP_SEP_EFUSE_MAP_PUBK_REVOKE_REG_OFFSET,
+      SEP_EFUSE_WRAP_SEP_EFUSE_MAP_BL1_VERSION_REG_OFFSET,
+      SEP_EFUSE_WRAP_SEP_EFUSE_MAP_BL2_VERSION_REG_OFFSET,
+      SEP_EFUSE_WRAP_SEP_EFUSE_MAP_CHIPLET_UID_REG_OFFSET,
+      SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SIP_PUBK_HASH0_REG_OFFSET,
+      SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SIP_UID_REG_OFFSET,
+      SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SYS_PUBK_HASH_REG_OFFSET,
+      SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SYS_UID_REG_OFFSET,
+      SEP_EFUSE_WRAP_SEP_EFUSE_MAP_STATUS_RPT_REG_OFFSET,
+      SEP_EFUSE_WRAP_SEP_EFUSE_MAP_ROM_CTL_REG_OFFSET,
+      SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SYSCLK_FREQ_MHZ_REG_OFFSET,
+      SEP_EFUSE_WRAP_SEP_EFUSE_MAP_CHIPLET_PUBK_HASH0_REG_OFFSET,
+      SEP_EFUSE_WRAP_SEP_EFUSE_MAP_CHIPLET_PUBK_HASH1_REG_OFFSET,
+      SEP_EFUSE_WRAP_SEP_EFUSE_MAP_REQUIRED_SIGNERS_REG_OFFSET,
+      SEP_EFUSE_WRAP_SEP_EFUSE_MAP_REQUIRED_ALGS_REG_OFFSET,
+      SEP_EFUSE_WRAP_SEP_EFUSE_MAP_CHIPLET_PUBK_PQC_HASH0_REG_OFFSET,
+      SEP_EFUSE_WRAP_SEP_EFUSE_MAP_CHIPLET_PUBK_PQC_HASH1_REG_OFFSET,
+      SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SIP_PUBK_PQC_HASH0_REG_OFFSET,
+      SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SYS_PUBK_PQC_HASH_REG_OFFSET,
+      SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SIP_PUBK_HASH1_REG_OFFSET,
+      SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SIP_PUBK_PQC_HASH1_REG_OFFSET,
+      SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SEP_CHIPLET_ID_REG_OFFSET,
+      SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SEP_SIP_ID_REG_OFFSET,
+      SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SEP_SYS_ID_REG_OFFSET,
+      SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SIGNATURE_REVOKE_REG_OFFSET,
+      SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SPARE0_REG_OFFSET,
+      SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SPARE1_REG_OFFSET,
+      SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SPARE2_REG_OFFSET,
+      SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SPARE3_REG_OFFSET,
+      SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SPARE4_REG_OFFSET,
+      SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SPARE5_REG_OFFSET,
+      SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SPARE6_REG_OFFSET,
+      SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SPARE7_REG_OFFSET,
+      SEP_EFUSE_WRAP_SEP_EFUSE_MAP_VERIFIER_REVOKE_REG_OFFSET,
+      SEP_EFUSE_WRAP_SEP_EFUSE_MAP_VERIFIER_VERSION_REG_OFFSET,
+      SEP_EFUSE_WRAP_SEP_EFUSE_MAP_REG_MAP_SIZE
   };
   localparam int unsigned KmEfFieldWlock[KmEfFields] = '{
       SEP_EFUSE_MAP_LOCKS_LC_STATE_WRITE_LOCK_SHIFT,
@@ -43570,7 +43734,7 @@ module sep_fcov (
       SEP_EFUSE_MAP_LOCKS_RMA_SIP_TOKEN_DIGEST_WRITE_LOCK_SHIFT,
       SEP_EFUSE_MAP_LOCKS_RMA_CHIPLET_TOKEN_DIGEST_WRITE_LOCK_SHIFT,
       SEP_EFUSE_MAP_LOCKS_CLASS_KEY_WRITE_LOCK_SHIFT,
-      SEP_EFUSE_MAP_LOCKS_CHIPLET_PUBK_REVOKE_WRITE_LOCK_SHIFT,
+      SEP_EFUSE_MAP_LOCKS_PUBK_REVOKE_WRITE_LOCK_SHIFT,
       SEP_EFUSE_MAP_LOCKS_BL1_VERSION_WRITE_LOCK_SHIFT,
       SEP_EFUSE_MAP_LOCKS_BL2_VERSION_WRITE_LOCK_SHIFT,
       SEP_EFUSE_MAP_LOCKS_CHIPLET_UID_WRITE_LOCK_SHIFT,
@@ -43594,6 +43758,7 @@ module sep_fcov (
       SEP_EFUSE_MAP_LOCKS_SEP_CHIPLET_ID_WRITE_LOCK_SHIFT,
       SEP_EFUSE_MAP_LOCKS_SEP_SIP_ID_WRITE_LOCK_SHIFT,
       SEP_EFUSE_MAP_LOCKS_SEP_SYS_ID_WRITE_LOCK_SHIFT,
+      KmEfSpareLockOfs + SEP_EFUSE_MAP_LOCKS_SPARE_SIGNATURE_REVOKE_WRITE_LOCK_SHIFT,
       KmEfSpareLockOfs + SEP_EFUSE_MAP_LOCKS_SPARE_SPARE0_WRITE_LOCK_SHIFT,
       KmEfSpareLockOfs + SEP_EFUSE_MAP_LOCKS_SPARE_SPARE1_WRITE_LOCK_SHIFT,
       KmEfSpareLockOfs + SEP_EFUSE_MAP_LOCKS_SPARE_SPARE2_WRITE_LOCK_SHIFT,
@@ -43602,9 +43767,11 @@ module sep_fcov (
       KmEfSpareLockOfs + SEP_EFUSE_MAP_LOCKS_SPARE_SPARE5_WRITE_LOCK_SHIFT,
       KmEfSpareLockOfs + SEP_EFUSE_MAP_LOCKS_SPARE_SPARE6_WRITE_LOCK_SHIFT,
       KmEfSpareLockOfs + SEP_EFUSE_MAP_LOCKS_SPARE_SPARE7_WRITE_LOCK_SHIFT,
-      KmEfSpareLockOfs + SEP_EFUSE_MAP_LOCKS_SPARE_SPARE8_WRITE_LOCK_SHIFT
+      KmEfSpareLockOfs + SEP_EFUSE_MAP_LOCKS_SPARE_VERIFIER_REVOKE_WRITE_LOCK_SHIFT,
+      KmEfSpareLockOfs + SEP_EFUSE_MAP_LOCKS_SPARE_VERIFIER_VERSION_WRITE_LOCK_SHIFT
   };
-  localparam int unsigned KmEfFirstSpare = KmEfFields - SpareCount;
+  localparam int unsigned KmEfFirstSpare = 33;
+  localparam int unsigned KmEfLastSpare = KmEfFirstSpare + SpareCount - 1;
   // {field found, spare field, write lock set} of the field that holds OTP bit
   // b, from the sensed lock vector. LC_STATE ignores its lock bits
   // (otp_fuse_controller.adoc, Shadow Register and JTAG Access Control), so it
@@ -43612,7 +43779,9 @@ module sep_fcov (
   function automatic logic [2:0] km_ef_target(logic [15:0] b, logic [95:0] locks);
     for (int unsigned f = 1; f < KmEfFields; f++)
     if ((32'(b) >= KmEfFieldOff[f] * 8) && (32'(b) < KmEfFieldOff[f+1] * 8))
-      return {1'b1, (f >= KmEfFirstSpare), (locks[KmEfFieldWlock[f]] === 1'b1)};
+      return {
+        1'b1, (f >= KmEfFirstSpare) && (f <= KmEfLastSpare), (locks[KmEfFieldWlock[f]] === 1'b1)
+      };
     return 3'b000;
   endfunction
   logic [13:0] km_pg_cnt = '0;
@@ -43667,13 +43836,13 @@ module sep_fcov (
       end else km_pg_cnt <= km_pg_cnt + 14'd1;
     end
     if (kw_ev && (kw_resp == KmOkay) &&
-        (kw_addr == KmEfCtrlBase + (KmEfPgAddr - EFUSE_INTERFACE_CTRL_REG_MAP_BASE_ADDR)))
+        (kw_addr == KmEfCtrlBase + (KmEfPgAddr - SEP_EFUSE_WRAP_EFUSE_INTERFACE_CTRL_REG_MAP_BASE_ADDR)))
       km_pg_addr_q <= (kw_data & EFUSE_INTERFACE_CTRL_EFUSE_PROGRAM_ADDR_EFUSE_ADDR_MASK) >>
           EFUSE_INTERFACE_CTRL_EFUSE_PROGRAM_ADDR_EFUSE_ADDR_SHIFT;
     else if (wr_ev && (aw_addr_q == KmEfPgAddr))
       km_pg_addr_q <= (wr_data & EFUSE_INTERFACE_CTRL_EFUSE_PROGRAM_ADDR_EFUSE_ADDR_MASK) >>
           EFUSE_INTERFACE_CTRL_EFUSE_PROGRAM_ADDR_EFUSE_ADDR_SHIFT;
-    if (kw_ev && (kw_addr == KmEfCtrlBase + (KmEfPgCtrl - EFUSE_INTERFACE_CTRL_REG_MAP_BASE_ADDR)) &&
+    if (kw_ev && (kw_addr == KmEfCtrlBase + (KmEfPgCtrl - SEP_EFUSE_WRAP_EFUSE_INTERFACE_CTRL_REG_MAP_BASE_ADDR)) &&
         |(kw_data & KmEfPgGo)) begin
       km_pg_cnt <= 14'd1;
       km_pg_host <= 1'b0;
@@ -43798,7 +43967,7 @@ module sep_fcov (
         if ((km_wp_in_d != 5'd0) && (km_mbx_in_depth_i === km_wp_in_d))
           u_sep_km_vault_wipe_cg.sample(5'd3, 16'd2);
         // The pulse clears KEY_VALID of every accelerator sideload register
-        // block (hw/ip/key_manager/doc/architecture.adoc:514-518): at least
+        // block (hw/ip/key_manager/doc/architecture.adoc:511-515): at least
         // one KEY_VALID bit set before the wipe, and every bit 0 after it.
         if ((km_wp_valid != 8'h00) && !$isunknown(km_wp_valid) && (km_key_valid_i === 8'h00))
           u_sep_km_vault_wipe_cg.sample(5'd3, 16'd3);
@@ -45220,14 +45389,20 @@ module sep_fcov (
   localparam logic [6:0] KmCrcOpcode = 7'b0001011;
   localparam logic [6:0] KmCrcFunct7 = 7'b0101100;
   localparam int unsigned KmEfLockBit[3] = '{
-      SEP_EFUSE_MAP_LOCKS_REG_OFFSET * 8 + SEP_EFUSE_MAP_LOCKS_SEP_CHIPLET_ID_READ_LOCK_SHIFT,
-      SEP_EFUSE_MAP_LOCKS_REG_OFFSET * 8 + SEP_EFUSE_MAP_LOCKS_SEP_SIP_ID_READ_LOCK_SHIFT,
-      SEP_EFUSE_MAP_LOCKS_REG_OFFSET * 8 + SEP_EFUSE_MAP_LOCKS_SEP_SYS_ID_READ_LOCK_SHIFT
+      SEP_EFUSE_WRAP_SEP_EFUSE_MAP_LOCKS_REG_OFFSET
+      * 8 +
+      SEP_EFUSE_MAP_LOCKS_SEP_CHIPLET_ID_READ_LOCK_SHIFT,
+      SEP_EFUSE_WRAP_SEP_EFUSE_MAP_LOCKS_REG_OFFSET
+      * 8 +
+      SEP_EFUSE_MAP_LOCKS_SEP_SIP_ID_READ_LOCK_SHIFT,
+      SEP_EFUSE_WRAP_SEP_EFUSE_MAP_LOCKS_REG_OFFSET
+      * 8 +
+      SEP_EFUSE_MAP_LOCKS_SEP_SYS_ID_READ_LOCK_SHIFT
   };
   localparam int unsigned KmEfIdBit[3] = '{
-      SEP_EFUSE_MAP_SEP_CHIPLET_ID_REG_OFFSET * 8,
-      SEP_EFUSE_MAP_SEP_SIP_ID_REG_OFFSET * 8,
-      SEP_EFUSE_MAP_SEP_SYS_ID_REG_OFFSET * 8
+      SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SEP_CHIPLET_ID_REG_OFFSET * 8,
+      SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SEP_SIP_ID_REG_OFFSET * 8,
+      SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SEP_SYS_ID_REG_OFFSET * 8
   };
 
   // Class of a shadow-map byte offset for cp_otp_notkm_class
@@ -45236,17 +45411,17 @@ module sep_fcov (
   // Manager interface): 0 BL1_VERSION or BL2_VERSION, 1 an RMA token digest,
   // 3 a public-key hash, 2 any other field.
   function automatic logic [1:0] km_notkm_cls(int unsigned ofs);
-    if ((ofs >= SEP_EFUSE_MAP_BL1_VERSION_REG_OFFSET) && (ofs < SEP_EFUSE_MAP_CHIPLET_UID_REG_OFFSET))
+    if ((ofs >= SEP_EFUSE_WRAP_SEP_EFUSE_MAP_BL1_VERSION_REG_OFFSET) && (ofs < SEP_EFUSE_WRAP_SEP_EFUSE_MAP_CHIPLET_UID_REG_OFFSET))
       return 2'd0;
-    if ((ofs >= SEP_EFUSE_MAP_RMA_SIP_TOKEN_DIGEST_REG_OFFSET) &&
-        (ofs < SEP_EFUSE_MAP_CLASS_KEY_REG_OFFSET))
+    if ((ofs >= SEP_EFUSE_WRAP_SEP_EFUSE_MAP_RMA_SIP_TOKEN_DIGEST_REG_OFFSET) &&
+        (ofs < SEP_EFUSE_WRAP_SEP_EFUSE_MAP_CLASS_KEY_REG_OFFSET))
       return 2'd1;
-    if (((ofs >= SEP_EFUSE_MAP_SIP_PUBK_HASH0_REG_OFFSET) && (ofs < SEP_EFUSE_MAP_SIP_UID_REG_OFFSET)) ||
-        ((ofs >= SEP_EFUSE_MAP_SYS_PUBK_HASH_REG_OFFSET) && (ofs < SEP_EFUSE_MAP_SYS_UID_REG_OFFSET)) ||
-        ((ofs >= SEP_EFUSE_MAP_CHIPLET_PUBK_HASH0_REG_OFFSET) &&
-         (ofs < SEP_EFUSE_MAP_REQUIRED_SIGNERS_REG_OFFSET)) ||
-        ((ofs >= SEP_EFUSE_MAP_CHIPLET_PUBK_PQC_HASH0_REG_OFFSET) &&
-         (ofs < SEP_EFUSE_MAP_SEP_CHIPLET_ID_REG_OFFSET)))
+    if (((ofs >= SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SIP_PUBK_HASH0_REG_OFFSET) && (ofs < SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SIP_UID_REG_OFFSET)) ||
+        ((ofs >= SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SYS_PUBK_HASH_REG_OFFSET) && (ofs < SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SYS_UID_REG_OFFSET)) ||
+        ((ofs >= SEP_EFUSE_WRAP_SEP_EFUSE_MAP_CHIPLET_PUBK_HASH0_REG_OFFSET) &&
+         (ofs < SEP_EFUSE_WRAP_SEP_EFUSE_MAP_REQUIRED_SIGNERS_REG_OFFSET)) ||
+        ((ofs >= SEP_EFUSE_WRAP_SEP_EFUSE_MAP_CHIPLET_PUBK_PQC_HASH0_REG_OFFSET) &&
+         (ofs < SEP_EFUSE_WRAP_SEP_EFUSE_MAP_SEP_CHIPLET_ID_REG_OFFSET)))
       return 2'd3;
     return 2'd2;
   endfunction
@@ -46036,6 +46211,8 @@ module sep_fcov (
       bins periph_bus_err_kmac = {RasPbeKmac};
       bins periph_bus_err_otbn = {RasPbeOtbn};
       bins periph_bus_err_wdt = {RasPbeWdt};
+      bins periph_bus_err_csrng = {RasPbeCsrng};
+      bins periph_bus_err_edn = {RasPbeEdn};
       bins periph_bus_err_spi = {RasPbeSpi};
       bins csrng_fatal = {RasCsrngFatal};
       bins edn_fatal = {RasEdnFatal};
@@ -46045,10 +46222,6 @@ module sep_fcov (
       // Constant 0 in this build: hw/sys/sep/doc/port_table.adoc
       // (lockstep_status_o) and the sep_ras_t comment of entropy_pool_err.
       ignore_bins tied0 = {RasLockstepErr, RasEntropyPoolErr};
-      // The CSRNG and EDN windows of the crypto demux answer an unmapped
-      // offset with DECERR before the register bridge, so no access raises
-      // these two bits.
-      ignore_bins demux_decerr = {RasPbeCsrng, RasPbeEdn};
     }
   endgroup
 
@@ -46069,6 +46242,7 @@ module sep_fcov (
       RasDmaAlert, RasCryptoAlert: return graded_owner == FcovOwnSepPicPendingMapWalkRandTest;
       RasDmaRegBusErr, RasPbeAes, RasPbeHmac, RasPbeKmac, RasPbeOtbn, RasPbeWdt:
       return graded_owner == FcovOwnSepCpuBridgeFaultMatrixRandTest;
+      RasPbeCsrng, RasPbeEdn: return graded_owner == FcovOwnSepIrqIpToAggregatorTest;
       RasDmaHostIntgErr: return graded_owner == FcovOwnSepDmaBasicTest;
       RasPbeSpi: return graded_owner == FcovOwnSepSpiOtHostCsrIrqRandTest;
       RasCsrngFatal, RasEdnFatal:

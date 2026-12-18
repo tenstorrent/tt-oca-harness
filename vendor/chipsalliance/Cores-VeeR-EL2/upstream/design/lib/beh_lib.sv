@@ -178,12 +178,12 @@ module rvdffe #( parameter WIDTH=1, SHORT=0, OVERRIDE=0 )
 
    logic                      l1clk;
 
-if (SHORT == 1) begin : genblock
+if (SHORT == 1) begin : gen_short
    if (1) begin : genblock
       assign dout = din;
    end
 end
-else begin : genblock
+else begin : gen_ff
 
 `ifndef RV_PHYSICAL
    if (WIDTH >= 8 || OVERRIDE==1) begin: genblock
@@ -766,6 +766,34 @@ module rvecc_decode_64  (
 
  endmodule // rvecc_decode_64
 
+`ifndef TECH_SPECIFIC_EC_RV_TMR
+module `TEC_RV_TMR
+  (
+    input  logic I0, I1, I2,
+    output logic O
+    );
+
+  assign O = (I0 & I1) | (I1 & I2) | (I2 & I0);
+
+endmodule
+`endif
+
+module rvtmr
+#( parameter WIDTH=1 )(
+    input  logic[WIDTH-1:0] I [3],
+    output logic[WIDTH-1:0] O
+);
+
+    for(genvar i=0; i< WIDTH; i++) begin
+`ifdef TECH_SPECIFIC_EC_RV_TMR
+        `USER_EC_RV_TMR voter(.I0(I[0][i]), .I1(I[1][i]), .I2(I[2][i]), .O(O[i]));
+`else
+        `TEC_RV_TMR voter(.I0(I[0][i]), .I1(I[1][i]), .I2(I[2][i]), .O(O[i]));
+`endif
+    end
+
+endmodule
+
 `ifndef TECH_SPECIFIC_EC_RV_ICG
 module `TEC_RV_ICG
   (
@@ -836,6 +864,62 @@ module rvoclkhdr
 `endif
 
 endmodule
+
+/*
+   A mux that switches between its input and tieoff
+*/
+module rvotieoff #(
+   parameter unsigned             WIDTH  = 1,
+   parameter unsigned [WIDTH-1:0] TIEOFF = '0
+) (
+   input  logic [WIDTH-1:0] din,   // Data input
+   output logic [WIDTH-1:0] dout,  // Data output
+   input  logic             inh    // Output inhibit
+);
+
+   // Async. mux between input and TIEOFF
+   assign dout =  ({WIDTH{~inh}} & din) | ({WIDTH{inh}} & TIEOFF);
+
+endmodule // rvotieoff
+
+/*
+   A latch that stores its input state when the inhibit input is high
+*/
+module rvolatch #(
+   parameter unsigned             WIDTH  = 1
+) (
+   input  logic [WIDTH-1:0] din,   // Data input
+   output logic [WIDTH-1:0] dout,  // Data output
+   input  logic             inh    // Output inhibit
+);
+
+   // Latch
+   always_latch begin
+      if (!inh) dout = din;
+   end
+
+endmodule // rvolatch
+
+/*
+   An output gate module used to cut-off output from logic being asynchronously
+   reset.
+*/
+module rvogate #(
+   parameter unsigned             WIDTH  = 1,
+   parameter unsigned [WIDTH-1:0] TIEOFF = '0
+) (
+   input  logic [WIDTH-1:0] din,   // Data input
+   output logic [WIDTH-1:0] dout,  // Data output
+   input  logic             inh    // Output inhibit
+);
+
+`ifdef RV_TRIPLE_MODULAR_REDUNDANCY_ISOLATE_LATCH
+   rvolatch  #(.WIDTH(WIDTH)) latch (.*);
+`else
+   rvotieoff #(.WIDTH(WIDTH), .TIEOFF(TIEOFF)) mux (.*);
+`endif
+
+endmodule // rvogate
 
 
 

@@ -43,10 +43,10 @@ endif::backend-pdf[]
 |=======================================================================
 |Level |Owner |Assigned / programmed by
 |Chiplet envelope |Integrator |SoC/chiplet address map + adopter fabric decode
-|SEP chiplet aperture |SEP firmware |`SEP_GLOBAL_BASE_ADDR` / `SEP_REGION_SIZE`
-(the `sep_cpu_ctrl` CSRs)
-|SMC chiplet aperture |SMC firmware |`GLOBAL_BASE` / `REGION_SIZE` (the SMC CPU
-Control CSRs at `0xC001_0000`)
+|SEP chiplet aperture |SEP firmware |`SEP_GLOBAL_BASE_ADDR` (the `sep_cpu_ctrl`
+CSR), a multiple of 4 KiB; `SEP_REGION_SIZE` is read-only at 16 MiB
+|SMC chiplet aperture |SMC firmware |`GLOBAL_BASE` (the `smc_base_config` CSR
+at `0xC001_0000`)
 |SEP / SMC local view |Fixed (RTL) |Offsets within each subsystem's local map
 (SMC local base `0xC000_0000`)
 |=======================================================================
@@ -54,7 +54,8 @@ Control CSRs at `0xC001_0000`)
 Programming order and constraints: firmware programs the SEP and SMC aperture
 CSRs during early boot, *before any cross-subsystem AXI traffic is issued*, and
 must keep the two apertures non-overlapping and inside the chiplet envelope the
-integrator assigned. The full runtime crossbar behavior and the exact CSR
+integrator assigned. `SEP_GLOBAL_BASE_ADDR` is a multiple of 4 KiB, so
+`sep_global_base_o[11:0]` is always zero. The full runtime crossbar behavior and the exact CSR
 plumbing are in the
 ifdef::backend-html5[]
   xref:smu-composition.adoc#smu-firmware-programming-order[Firmware programming order]

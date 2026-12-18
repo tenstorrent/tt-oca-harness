@@ -561,8 +561,7 @@ hw/sys/smc/rtl/smc_misc/rtl/smc_misc_pkg.sv
 hw/sys/smc/rtl/smc_peripherals/efuse/smc_efuse_pkg.sv
 hw/sys/smc/rtl/smc_peripherals/pkg/smc_padring_pkg.sv
 hw/sys/smc/rtl/smc_reset_unit/rtl/smc_reset_unit_pkg.sv
-// Package(tt-oca-harness) Target(any(entropy_source, sep, smc))
-hw/common/axi/axi4lite_intf.sv
+// Package(tt-oca-harness) Target(any(sep, smc))
 hw/common/axi/axi_cg_snoop.sv
 // Package(tt-oca-harness) Target(any(drbg, sep, smc))
 hw/common/axi/axi_lite_to_tlul.sv
@@ -571,13 +570,15 @@ hw/common/axi/tlul_to_axi_lite.sv
 hw/common/ocah_prim/rtl/prim_axi_snoop.sv
 // Package(tt-oca-harness) Target(any(dtp, entropy_source, key_manager, sep, smc, system_timer_octs, uart))
 hw/common/ocah_prim/rtl/prim_clkmux4.sv
+// Package(tt-oca-harness) Target(any(dtp, key_manager, prim_axil_addr_demux, sep, smc, system_timer_octs, uart))
+hw/common/ocah_prim/rtl/prim_axi_lite_err_slv.sv
+hw/common/ocah_prim/rtl/prim_axil_addr_demux.sv
 // Package(tt-oca-harness) Target(any(dtp, key_manager, sep, smc, system_timer_octs, uart))
 hw/common/ocah_prim/rtl/prim_ag_clk_mux.sv
 hw/common/ocah_prim/rtl/prim_apb_arb.sv
 hw/common/ocah_prim/rtl/prim_axi_addr_fixer.sv
 hw/common/ocah_prim/rtl/prim_axi_id_converter.sv
 hw/common/ocah_prim/rtl/prim_axi_id_prepend_wrap.sv
-hw/common/ocah_prim/rtl/prim_axi_lite_err_slv.sv
 hw/common/ocah_prim/rtl/prim_axi_lite_to_apb_single.sv
 hw/common/ocah_prim/rtl/prim_axi_user_override.sv
 hw/common/ocah_prim/rtl/prim_axil_access_gate.sv
@@ -648,8 +649,8 @@ hw/common/tlul/rtl/tlul_sram_byte.sv
 // Package(tt-oca-harness) Target(any(sep, smc))
 hw/ip/avsbus_controller/regs/gen/sv/avsbus_controller_reg.sv
 hw/ip/avsbus_controller/rtl/avsbus_controller.sv
-hw/ip/avsbus_controller/rtl/submodules/avsbus_async_fifo.sv
 hw/ip/avsbus_controller/rtl/submodules/avsbus_crc3.sv
+hw/ip/avsbus_controller/rtl/submodules/avsbus_strobe_gen.sv
 hw/ip/axi_alias_remap/regs/gen/sv/alias_remap_reg.sv
 hw/ip/axi_alias_remap/rtl/axi_alias_remap.sv
 hw/ip/axi_alias_remap/rtl/axi_alias_remap_wrap.sv

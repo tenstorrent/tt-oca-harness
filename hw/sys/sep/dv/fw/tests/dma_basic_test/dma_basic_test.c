@@ -81,7 +81,10 @@
 #define POLL_ITERS 4000
 #define MAX_COPY_WORDS 8u
 // Delay after each console marker, so the testbench can switch the integrity
-// inject before the next host command; only a valid command is checked.
+// inject before the next host command; only a valid command is checked. The
+// host fails a spin that is too short: CTRL-HOSTINTG-ARM-PIN requires the pin
+// high at the control read and at the read after the command, and
+// CTRL-HOSTINTG-HELD-PIN requires it low at the held read.
 #define HOSTINTG_ARM_SPIN 4000u
 
 // Scenario block. Layout: [0]=magic, [1]=src_off, [2]=dst_off, [3]=copy_bytes
@@ -172,7 +175,7 @@ static void chunk_done_w1c(void) {
 
 // Write 1 to the STATUS RW1C bits after an error leg and read STATUS back
 // before the next GO, because GO also clears STATUS.error. STATUS.error is
-// write-one-to-clear (hw/sys/sep/doc/dma.adoc:133-134;
+// write-one-to-clear (hw/sys/sep/doc/dma.adoc:135-136;
 // vendor/lowRISC/opentitan/overlay/regs/secure_dma/regs/secure_dma.rdl:310-317),
 // so the readback must show ERROR = 0. Returns the readback.
 static uint32_t error_w1c(const char *chk, int *e) {
@@ -968,7 +971,7 @@ static int chk_host_intg(void) {
     for (volatile uint32_t i = 0; i < HOSTINTG_ARM_SPIN; i++) {
     }
 
-    // The latch is sticky until DMA_BUS_ERR_CLEAR (hw/sys/sep/doc/dma.adoc:69-71):
+    // The latch is sticky until DMA_BUS_ERR_CLEAR (hw/sys/sep/doc/dma.adoc:71-73):
     // with the pin low again, STATUS still holds host_path_err. The testbench
     // requires aggregator bit 41 high up to CHK-HOSTINTG-HELD, and the pin low on
     // a clock after its release at this read (CTRL-HOSTINTG-HELD-PIN).
@@ -1039,7 +1042,10 @@ static int chk_host_fabric(void) {
     const uint32_t status_addr = SEP_TOP_SEP_CPU_CTRL_DMA_BUS_ERR_STATUS_BASE_ADDR;
     const uint32_t clear_addr = SEP_TOP_SEP_CPU_CTRL_DMA_BUS_ERR_CLEAR_BASE_ADDR;
     // First word past the DMA CSR window. The locked range covers every address,
-    // so the engine issues the command and the fabric returns a decode error.
+    // so the engine issues the command. The check grades a non-OKAY response
+    // through host_path_err (hw/sys/sep/regs/blocks/sep_cpu_ctrl/sep_cpu_ctrl.rdl),
+    // not a response code: no source states the code a past-extent cell returns
+    // to the DMA master. The host logs it (OBS-DMA-PAST-EXTENT-RESP).
     const uint32_t dead = SEP_TOP_SECURE_DMA_BASE_ADDR + SEP_TOP_SECURE_DMA_SIZE;
 
     uint32_t bus = rd(status_addr);
@@ -1114,8 +1120,8 @@ static int chk_host_fabric(void) {
     }
     wr(SEP_TOP_SECURE_DMA_STATUS_BASE_ADDR, STATUS_RW1C);
     if (!e) {
-        sep_mbx_puts("CHK-HOSTFABRIC PASS: exclusive host_path_err after fabric "
-                     "DECERR dest; CLEAR; recovery copy matches source\n");
+        sep_mbx_puts("CHK-HOSTFABRIC PASS: exclusive host_path_err after a non-OKAY "
+                     "response to a past-extent dest; CLEAR; recovery copy matches source\n");
     }
     return e;
 }

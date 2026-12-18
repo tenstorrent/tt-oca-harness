@@ -7,14 +7,19 @@
 // crossbar toward SMN, and expose SMC and SEP memory, eFuse, GPIO, telemetry, reset-unit,
 // and debug interfaces to the integrator. When CFG.SEP is 0, SEP apertures and SEP-gated
 // ports are tied off, and the SMC connects to the external AXI ports through ID-width
-// converters instead of the crossbar.
+// converters instead of the crossbar. When CFG.JTAG_ENABLE is 0, the DTP holds no TAP: an
+// external JTAG block drives the TAP-side jtag_* inputs, smu ignores the JTAG pin inputs, and the
+// JTAG pin outputs carry constant values. With CFG.JTAG_ENABLE at 1, smu ignores the TAP-side
+// inputs.
 
 `include "ocah_assert.svh"
 
 module smu #(
   parameter int unsigned CFG_IDX = 0,  // Selects the smu_pkg::SmuConfigs preset that CFG
-                                       // defaults to, 0 for DefaultCfg and 1 for NoSepCfg; a
-                                       // CFG set directly takes precedence. The type is int
+                                       // defaults to, 0 for DefaultCfg, 1 for NoSepCfg, 2 for
+                                       // ExtJtagCfg and 3 for ExtJtagNoSepCfg; a CFG set
+                                       // directly takes precedence.
+                                       // The type is int
                                        // unsigned so that SpyGlass elaborate -param can
                                        // override it; -param cannot set a struct.
   parameter smu_pkg::smu_cfg_t CFG = smu_pkg::SmuConfigs[CFG_IDX],  // SMU configuration; set
@@ -125,7 +130,76 @@ module smu #(
 
   output ic_reset_ext_t  jtag_ic_reset_ext_o,   // External IC_RESET TDR slice toward the
                                                 // integrator, a typed packed struct with .ovrd and
-                                                // .val halves.
+                                                // .val halves. Each .ovrd bit is 0 while a level
+                                                // of CFG.JTAG_IC_RESET_EXT_GATE is closed.
+
+  input  logic  jtag_clock_stop_i,              // DEBUG_CONTROL clock stop from an external
+                                                // JTAG block, TCK domain. Each jtag_* input of
+                                                // the external JTAG block is read only when
+                                                // CFG.JTAG_ENABLE is 0. Its closed value is 0,
+                                                // except the .val half of the two IC_RESET
+                                                // slices, which is all ones.
+  input  logic  jtag_cla_clock_stop_en_i,         // DEBUG_CONTROL CLA clock-stop enable, TCK
+                                                  // domain.
+  input  logic  jtag_boot_stall_ovrd_i,         // DEBUG_CONTROL boot-stall override, TCK
+                                                // domain.
+  input  logic  jtag_boot_stall_i,              // DEBUG_CONTROL boot stall, applied while
+                                                // jtag_boot_stall_ovrd_i is high; TCK domain.
+  output logic  dtp_cla_clock_stop_o,           // OR of the DTP clock-stop request lanes,
+                                                // combinational; synchronize it to TCK. Driven
+                                                // for each CFG.JTAG_ENABLE.
+  input  smc_pkg::jtag_smc_reset_ctrl_t  jtag_ic_reset_smc_i,       // SMC IC_RESET slice
+                                                                    // (.ovrd/.val), TCK
+                                                                    // domain. The DTP gates it
+                                                                    // as its SMC slice.
+  input  sep_pkg::jtag_sep_reset_ctrl_t  jtag_ic_reset_sep_i,       // SEP IC_RESET slice
+                                                                    // (.ovrd/.val), TCK
+                                                                    // domain; ignored when
+                                                                    // CFG.SEP is 0. The DTP
+                                                                    // gates it as its SEP slice.
+  input  jtag_tap_pkg::dmi_tdr_req_t  jtag_smc_dmi_tdr_i,       // SMC fabric JTAG2AXI DMI TDR;
+                                                                // its tck is a clock root.
+  output jtag_tap_pkg::dmi_tdr_rsp_t  jtag_smc_dmi_tdr_o,  // SMC fabric JTAG2AXI DMI capture
+                                                           // value; 0 when CFG.JTAG_ENABLE
+                                                           // is 1.
+  input  jtag_tap_pkg::dmi_tdr_req_t  jtag_smc_otp_dmi_tdr_i,       // SMC OTP JTAG2AXI DMI TDR;
+                                                                    // its tck is a clock root.
+  output jtag_tap_pkg::dmi_tdr_rsp_t  jtag_smc_otp_dmi_tdr_o,  // SMC OTP JTAG2AXI DMI capture
+                                                               // value, as jtag_smc_dmi_tdr_o.
+  input  jtag_tap_pkg::dmi_tdr_req_t  jtag_sep_otp_dmi_tdr_i,       // SEP OTP JTAG2AXI DMI TDR;
+                                                                    // its tck is a clock root.
+  output jtag_tap_pkg::dmi_tdr_rsp_t  jtag_sep_otp_dmi_tdr_o,  // SEP OTP JTAG2AXI DMI capture
+                                                               // value, as jtag_smc_dmi_tdr_o.
+  input  prim_jtag_pkg::jtag_tap_ctrl_t  jtag_smc_cpu_client_tap_ctrl_i,       // SMC CPU debug
+                                                                               // TAP control;
+                                                                               // its tck is a
+                                                                               // clock root.
+  input  logic  jtag_smc_cpu_client_tdi_i,         // SMC CPU debug TAP TDI.
+  output logic  jtag_smc_cpu_client_tdo_o,         // SMC CPU debug TAP TDO; 0 when
+                                                   // CFG.JTAG_ENABLE is 1.
+  input  prim_jtag_pkg::jtag_tap_ctrl_t  jtag_sep_cpu_client_tap_ctrl_i,       // SEP CPU debug
+                                                                               // TAP control;
+                                                                               // its tck is a
+                                                                               // clock root.
+                                                                               // Ignored when
+                                                                               // CFG.SEP is 0.
+  input  logic  jtag_sep_cpu_client_tdi_i,         // SEP CPU debug TAP TDI.
+  output logic  jtag_sep_cpu_client_tdo_o,         // SEP CPU debug TAP TDO; 0 when
+                                                   // CFG.JTAG_ENABLE is 1 or CFG.SEP is 0.
+  output sep_lifecycle_ctrl_pkg::dbg_disable_t  sep_dbg_disable_o,  // Per-path debug/test
+                                                                    // disables from the SEP
+                                                                    // lifecycle controller,
+                                                                    // active-high, from its
+                                                                    // off-scan flops in
+                                                                    // clk_smu_i that reset to
+                                                                    // disabled (the two OTP
+                                                                    // bridge fields are 0);
+                                                                    // all 0 with CFG.SEP at 0.
+                                                                    // Driven for each
+                                                                    // CFG.JTAG_ENABLE.
+  output logic  powergood_stable_o,             // Stretched power good, the power-on reset of
+                                                // the JTAG logic. Driven for each
+                                                // CFG.JTAG_ENABLE.
 
   output logic [XtrigNumIntCt-1:0]  xtrig_ctm_src_req_o,     // CTM source requests toward sinks;
                                                              // the SMC-reserved lanes stay inside
@@ -295,10 +369,10 @@ module smu #(
   input  trace_mem_pkg::SinkMemPktOut_s [tn_pkg::TRC_RAM_INSTANCES-1:0]  trace_mem_resp_i,  // Trace-memory sink responses.
 
   input  logic  test_en_i,                      // Scan test mode enable, active-high; forwarded to
-                                                // the SMC and the SEP.
-  input  logic  scan_rst_ni,                    // DFT scan reset, active-low; the SMC and the SEP
-                                                // use it in place of functional resets while
-                                                // test_en_i is high. The DTP does not use it.
+                                                // the DTP, the SMC and the SEP.
+  input  logic  scan_rst_ni,                    // DFT scan reset, active-low; the SMC, the SEP and
+                                                // the DTP's JTAG2AXI bridges use it in place of
+                                                // functional resets while test_en_i is high.
 
   input  logic mem_repair_done_i,               // Memory repair sequence done.
   input  logic mem_repair_success_i,            // Memory repair sequence succeeded.
@@ -402,7 +476,9 @@ module smu #(
                                                 // is 0. Signals must be 16-bit aligned within it.
 
   output logic [smc_pkg::NumGpioWraps-1:0]   gpio_interrupt_o,  // GPIO wrap interrupt outputs.
-  output logic [smc_config_pkg::NumUart-1:0] uart_interrupt_o  // UART interrupt outputs.
+  output logic [smc_config_pkg::NumUart-1:0] uart_interrupt_o,  // UART interrupt outputs.
+  output logic [smc_config_pkg::NumI2c-1:0]  i2c_interrupt_o,   // I2C interrupt outputs.
+  output logic [smc_config_pkg::NumI3c-1:0]  i3c_interrupt_o    // I3C interrupt outputs.
 );
 
   `include "axi/assign.svh"
@@ -469,7 +545,8 @@ module smu #(
   logic  dtp_sep_stap_tdo_oen;
   logic  sep_stap_tdo_to_dtp;
 
-  // JTAG SEP Reset Control Overrides (driven by DTP's SEP slice of the IC_RESET TDR).
+  // JTAG SEP Reset Control Overrides (driven by DTP's SEP slice of the IC_RESET TDR, after the
+  // IC_RESET override gate of the DTP).
   sep_pkg::jtag_sep_reset_ctrl_t jtag_sep_reset_ctrl;
 
   // CLA custom actions map to SEP CPU debug controls
@@ -484,6 +561,9 @@ module smu #(
   logic [2*smc_pkg::LcStateWidth-1:0]    sep_lc_state;
   sep_lifecycle_ctrl_pkg::dbg_disable_t  sep_dbg_disable;
   logic [sep_pkg::NumMailboxes-1:0]  sep_mailbox_interrupts;
+
+  // SEP DMI core enable
+  logic                                  sep_dmi_core_enable;
 
   // SEP security disable
   logic  sep_security_disable;
@@ -558,7 +638,8 @@ module smu #(
   // combined debug bus to SMC
   logic [511:0] ext_debug_bus;
 
-  // JTAG SMC Reset Control Overrides (driven by DTP's SMC slice of the IC_RESET TDR)
+  // JTAG SMC Reset Control Overrides (driven by DTP's SMC slice of the IC_RESET TDR, after the
+  // IC_RESET override gate of the DTP).
   smc_pkg::jtag_smc_reset_ctrl_t jtag_smc_reset_ctrl;
 
   //--------------------------------------------------------------------------
@@ -566,6 +647,7 @@ module smu #(
   //--------------------------------------------------------------------------
 
   dtp #(
+    .JTAG_ENABLE              (32'(CFG.JTAG_ENABLE)),
     .JTAG_BSR_ENABLE          (CFG.JTAG_BSR_ENABLE),
     .JTAG_EXTEST_TRAIN_ENABLE (CFG.JTAG_EXTEST_TRAIN_ENABLE),
     .JTAG_EXTEST_PULSE_ENABLE (CFG.JTAG_EXTEST_PULSE_ENABLE),
@@ -574,11 +656,14 @@ module smu #(
     .JTAG_HIGHZ_ENABLE        (CFG.JTAG_HIGHZ_ENABLE),
     .JTAG_RUNBIST_ENABLE      (CFG.JTAG_RUNBIST_ENABLE),
     .JTAG_TMP_ENABLE          (CFG.JTAG_TMP_ENABLE),
+    .JTAG_TEST_RST_BYPASS_ENABLE (CFG.JTAG_TEST_RST_BYPASS_ENABLE),
     // The SMC / SEP IC_RESET slices are always enabled; the external slice follows the SMU
     // `JTAG_IC_RESET_ENABLE` CFG bit.
     .JTAG_IC_RESET_SMC_ENABLE (1'b1),
     .JTAG_IC_RESET_SEP_ENABLE (CFG.SEP),
     .JTAG_IC_RESET_EXT_ENABLE (CFG.JTAG_IC_RESET_ENABLE),
+    .JTAG_IC_RESET_SMC_GATE   (smu_pkg::IcResetSmcGate),
+    .JTAG_IC_RESET_EXT_GATE   (CFG.JTAG_IC_RESET_EXT_GATE),
     .JTAG_SMC_DBG_ENABLE      (CFG.JTAG_SMC_DBG_ENABLE),
     .JTAG_SEP_DBG_ENABLE      (CFG.SEP),
     .JTAG_STAP_IO_ENABLE      (CFG.JTAG_STAP_IO_ENABLE),
@@ -602,12 +687,6 @@ module smu #(
     .smc_otp_axil_resp_t       (smc_pkg::smc_axil_32_32_resp_t),
     .sep_otp_axil_req_t        (smc_pkg::smc_axil_32_32_req_t),
     .sep_otp_axil_resp_t       (smc_pkg::smc_axil_32_32_resp_t),
-    .SMC_OTP_RD_PL_DEPTH       (CFG.SMC_OTP_RD_PL_DEPTH),
-    .SMC_OTP_WR_PL_DEPTH       (CFG.SMC_OTP_WR_PL_DEPTH),
-    .SEP_OTP_RD_PL_DEPTH       (2'h3),
-    .SEP_OTP_WR_PL_DEPTH       (2'h3),
-    .SMC_RD_PL_DEPTH           (CFG.SMC_RD_PL_DEPTH),
-    .SMC_WR_PL_DEPTH           (CFG.SMC_WR_PL_DEPTH),
     .xtrig_axil_req_t          (smc_pkg::smc_axil_32_32_req_t),
     .xtrig_axil_resp_t         (smc_pkg::smc_axil_32_32_resp_t)
   ) u_dtp (
@@ -661,7 +740,7 @@ module smu #(
     .jtag_boot_stall_ovrd_o         (boot_stall_jtag_ovrd),
     .jtag_boot_stall_o              (boot_stall_jtag_val),
 
-    // IC_RESET TDR typed struct slices
+    // IC_RESET TDR typed struct slices, after the IC_RESET override gate
     .jtag_ic_reset_smc_o            (jtag_smc_reset_ctrl),
     .jtag_ic_reset_sep_o            (jtag_sep_reset_ctrl),
     .jtag_ic_reset_ext_o            (jtag_ic_reset_ext_o),
@@ -692,9 +771,37 @@ module smu #(
     .xtrig_ctp_ack_out_din_i        (xtrig_ctp_ack_out_din_i),
     .xtrig_ctp_ack_out_din_en_o     (xtrig_ctp_ack_out_din_en_o),
 
+    // External JTAG block
+    .jtag_clock_stop_i              (jtag_clock_stop_i),
+    .cla_clock_stop_o               (dtp_cla_clock_stop_o),
+    .jtag_smc_dmi_tdr_i             (jtag_smc_dmi_tdr_i),
+    .jtag_smc_dmi_tdr_o             (jtag_smc_dmi_tdr_o),
+    .jtag_smc_otp_dmi_tdr_i         (jtag_smc_otp_dmi_tdr_i),
+    .jtag_smc_otp_dmi_tdr_o         (jtag_smc_otp_dmi_tdr_o),
+    .jtag_sep_otp_dmi_tdr_i         (jtag_sep_otp_dmi_tdr_i),
+    .jtag_sep_otp_dmi_tdr_o         (jtag_sep_otp_dmi_tdr_o),
+    .jtag_cla_clock_stop_en_i       (jtag_cla_clock_stop_en_i),
+    .jtag_boot_stall_ovrd_i         (jtag_boot_stall_ovrd_i),
+    .jtag_boot_stall_i              (jtag_boot_stall_i),
+    .jtag_ic_reset_smc_i            (jtag_ic_reset_smc_i),
+    .jtag_ic_reset_sep_i            (jtag_ic_reset_sep_i),
+    .jtag_smc_cpu_client_tap_ctrl_i (jtag_smc_cpu_client_tap_ctrl_i),
+    .jtag_smc_cpu_client_tdi_i      (jtag_smc_cpu_client_tdi_i),
+    .jtag_smc_cpu_client_tdo_o      (jtag_smc_cpu_client_tdo_o),
+    .jtag_sep_cpu_client_tap_ctrl_i (jtag_sep_cpu_client_tap_ctrl_i),
+    .jtag_sep_cpu_client_tdi_i      (jtag_sep_cpu_client_tdi_i),
+    .jtag_sep_cpu_client_tdo_o      (jtag_sep_cpu_client_tdo_o),
+    .sep_dmi_core_enable_o          (sep_dmi_core_enable),
+
     // DFT
+    .test_en_i                      (test_en_i),
     .scan_rst_ni                    (scan_rst_ni)
   );
+
+  // sep_lifecycle_ctrl drives each level from an off-scan flop in clk_smu_i that
+  // rst_primary_smc_clk_no resets to disabled, so the levels need no second register here.
+  assign sep_dbg_disable_o  = sep_dbg_disable;
+  assign powergood_stable_o = powergood_stable;
 
   //--------------------------------------------------------------------------
   // SMC Instantiation
@@ -716,7 +823,8 @@ module smu #(
     .l1_dcache_data_rsp_t(smc_l1_dcache_data_rsp_t),
     .EFUSE_SHIM_SIZE(CFG.SMC_EFUSE_SHIM_SIZE),
     .CHIPLET_TYPE(CFG.SMC_CHIPLET_TYPE),
-    .SUPPLEMENTARY_FUSE(CFG.SMC_SUPPLEMENTARY_FUSE)
+    .SUPPLEMENTARY_FUSE(CFG.SMC_SUPPLEMENTARY_FUSE),
+    .DM_TEST_RST_BYPASS_ENABLE(CFG.SMC_DM_TEST_RST_BYPASS_ENABLE)
   ) u_smc (
     .clk_smc_i                           (clk_smu_i),
     .clk_ref_i                           (clk_ref_i),
@@ -863,7 +971,9 @@ module smu #(
     .i3c_rlt_mem_sink_o              (i3c_rlt_mem_sink_o),
 
     .gpio_interrupt_o                (gpio_interrupt_o),
-    .uart_interrupt_o                (uart_interrupt_o)
+    .uart_interrupt_o                (uart_interrupt_o),
+    .i2c_interrupt_o                 (i2c_interrupt_o),
+    .i3c_interrupt_o                 (i3c_interrupt_o)
   );
 
   //--------------------------------------------------------------------------
@@ -905,6 +1015,7 @@ module smu #(
       .SRAM_READ_FLOP_STAGES     (CFG.SEP_SRAM_READ_FLOP_STAGES),
       .BOOT_ROM_READ_FLOP_STAGES (CFG.SEP_BOOT_ROM_READ_FLOP_STAGES),
       .SEP_SEC_DISABLE_TOKEN  (CFG.SEP_SEC_DISABLE_TOKEN),
+      .SEP_SEC_DISABLE_TOKEN_INSECURE_OK (CFG.SEP_SEC_DISABLE_TOKEN_INSECURE_OK),
       .EXT_TRNG_NUM_AXIS      (CFG.EXT_TRNG_NUM_AXIS),
       .EFUSE_SHIM_SIZE        (CFG.SEP_EFUSE_SHIM_SIZE)
     ) u_sep (
@@ -942,9 +1053,8 @@ module smu #(
 
       .ext_boot_seq_done_i           (ext_boot_seq_done_qual),
 
-      // STAP access is already gated by lifecycle; the core DM AXI master
-      // reaches the SEP fabric, so the DMI uncore aperture is unused.
-      .dmi_core_enable_i             (1'b1),
+      // The core DM AXI master reaches the SEP fabric, so the DMI uncore aperture is unused.
+      .dmi_core_enable_i             (sep_dmi_core_enable),
       .dmi_uncore_enable_i           (1'b0),
       .dmi_uncore_en_o               (/* unused */),
       .dmi_uncore_wr_en_o            (/* unused */),
@@ -1414,7 +1524,7 @@ module smu #(
   `OCAH_ASSERT_STATIC(
       SmcEfuseShimSize_A,
       CFG.SMC_EFUSE_SHIM_SIZE != 0 &&
-      CFG.SMC_EFUSE_SHIM_SIZE < smc_pkg::SmcExternalWindowSize,
+      CFG.SMC_EFUSE_SHIM_SIZE < 32'(smc_top_window_pkg::SMC_TOP_SMC_EXTERNAL_WINDOW_SIZE),
       "CFG.SMC_EFUSE_SHIM_SIZE must be non-zero and smaller than the smc_external window")
 
   `OCAH_ASSERT_STATIC(

@@ -9,12 +9,13 @@ this order, over the CPU-LSU master on ``s_axi``:
 
 * Leg R. ``REFERENCE_COUNTER`` counts ``clk_ref_i`` edges at five clock ratios
   ``k`` of {2, 3, 5, 8, 13} in a drawn order; a 64-bit write reloads it with
-  and without a carry into the high word; a cold reset restarts it
+  and without a carry into the high word, and a third write, with bits 47:4
+  all ones and bit 55 set, carries into bits 63:48; a cold reset restarts it
   (``hw/sys/sep/regs/gen/adoc/blocks/sep_cpu_ctrl.adoc``, ``REFERENCE_COUNTER``;
   ``hw/sys/sep/doc/clk_rst.adoc``, Clock Distribution). Of two writes with no
   poll between them, separated by 8 and by a drawn 9 to 12 ``clk_ref_i`` periods,
   the second one holds (CHK-REFCNT-SPACED;
-  ``doc/programmer/src/sep-smc-common.adoc:519-521``).
+  ``doc/programmer/src/sep-smc-common.adoc:522-524``).
 * Leg T. The bark status and then the bite request follow the count reads that
   reach the bark and bite thresholds, neither earlier than threshold - A nor
   later than threshold + A + D_pass in count (D_pass: the most the count
@@ -419,6 +420,7 @@ from env.sep_fcov_gate import (
 )
 from env.sep_field_compare import field_compare
 from env.sep_seeded_rng import SepSeededRng
+from env.sep_spec_tables import agg_from_pic
 from sep_base_test import sep_base_test
 from sep_reg_meta import SEP_CPU_CTRL, WDT_TIMER
 from seq_lib.sep_axi_access_seq import SepAxiAccessSeq, capture_resp_handshake, take_handshake
@@ -534,7 +536,7 @@ CLKSTOP_RUN = 8  # clk_i cycles after the leg H restart before the first read
 # both miss the bound of 1 of CHK-WDT-CLKSTOP-COUNT.
 CLKSTOP_MIN_E = 4
 # Spaced reload pair of leg R. SPACED_MIN_REF: "separate consecutive writes by at least
-# eight reference-clock periods" (doc/programmer/src/sep-smc-common.adoc:519-521).
+# eight reference-clock periods" (doc/programmer/src/sep-smc-common.adoc:522-524).
 SPACED_MIN_REF = 8
 SPACED_MAX_REF = 12  # largest drawn spacing (environment choice)
 # clk_ref_i period of the pairs, in clk_i periods: longer than the issue-to-AW time of a
@@ -547,6 +549,7 @@ SPACED_STAY_READS = 16  # reads after the first readback in the window that stay
 REARM_GAP_LO = 64
 REARM_GAP_HI = 128
 LEG_T_SALT = 0x7E_A12B  # salt of the leg T re-arm and INTR_TEST draw stream
+W_C48_SALT = 0x48_C0A1  # salt of the leg R high-chunk carry reload draw
 # Legs whose every clk_i edge CHK-WDT-NO-SPURIOUS grades for a wdt_timer_rst_req_o rise.
 # The other legs run bite requests on purpose.
 NO_BITE_LEGS = ("R", "W", "S", "L", "K", "C")
@@ -619,6 +622,17 @@ class _Cfg:
                 break
         self.reload_order = ["W_lo", "W_hi"]
         rng.shuffle(self.reload_order)
+        # Third reload, always last: bits 47:4 all ones, so the count carries into
+        # bits 63:48 within 16 clk_ref_i edges, with bit 55 set and bits 63:48 below
+        # 0xFFFF so the carry does not wrap the count. It draws from its own salted
+        # stream, so every draw above keeps its seed mapping.
+        rng_c = SepSeededRng(seed ^ W_C48_SALT)
+        while True:
+            w = (rng_c.randrange(0x80, 0xFFFF) << 48) | 0xFFFF_FFFF_FFF0 | rng_c.randrange(0, 16)
+            if (w >> 55) & 1 and far(w, (TWO40, self.w_lo, self.w_hi)):
+                self.w_c48 = w
+                break
+        self.reload_order.append("W_c48")
         self.b = rng.randrange(32, 65)
         self.d = rng.randrange(self.b + 32, self.b + 65)
         self.b2 = rng.randrange(self.b + 32, self.b + 65)
@@ -630,7 +644,7 @@ class _Cfg:
         self.p_m_order = rng.choice(("hi_first", "lo_first"))
         self.ts = rng.randrange(40, 201)
         self.g = rng.randrange(16, 33)
-        self.r = rng.randrange(32, 49)
+        self.r = rng.randrange(40, 57)
         self.walk_order = list(WALK_REGS)
         rng.shuffle(self.walk_order)
         self.walk_one = {name: 1 << rng.randrange(32) for name in WALK_REGS}
@@ -674,7 +688,7 @@ class _Cfg:
         # can never fall inside the window [V2, V2 + edges + a].
         self.spaced_d = [SPACED_MIN_REF, rng.randrange(SPACED_MIN_REF + 1, SPACED_MAX_REF + 1)]
         self.spaced = []
-        seen = [TWO40, self.w_lo, self.w_hi]
+        seen = [TWO40, self.w_lo, self.w_hi, self.w_c48]
         for _ in self.spaced_d:
             pair = []
             for _v in range(2):
@@ -1023,9 +1037,10 @@ class sep_timer_clock_contract_test(sep_base_test):
                 assert max(diffs) <= EDGE_ALLOW, f"CHK-REFCNT-PHASE FAIL: {line}"
                 self.logger.info("CHK-REFCNT-PHASE PASS: %s", line)
 
-        # Reload, twice, in the drawn order.
+        # Reload: W_lo and W_hi in the drawn order, then W_c48.
+        reload_value = {"W_lo": cfg.w_lo, "W_hi": cfg.w_hi, "W_c48": cfg.w_c48}
         for tag in cfg.reload_order:
-            w = cfg.w_lo if tag == "W_lo" else cfg.w_hi
+            w = reload_value[tag]
             tw = await self._refcnt_write(w)
             first, polls, e_w, stale = await self._reload_poll(tw, w, "CHK-REFCNT-WRITE")
             prev = first
@@ -1122,7 +1137,7 @@ class sep_timer_clock_contract_test(sep_base_test):
         """CHK-REFCNT-SPACED: of two writes d clk_ref_i edges apart, the second one holds.
 
         Spec: "separate consecutive writes by at least eight reference-clock
-        periods" (doc/programmer/src/sep-smc-common.adoc:519-521), and the readback
+        periods" (doc/programmer/src/sep-smc-common.adoc:522-524), and the readback
         is "at or just above the written value"
         (hw/sys/sep/regs/gen/adoc/blocks/sep_cpu_ctrl.adoc:103-106). V1 is written,
         then V2 with no read between, d edges after the B handshake of V1 (counted
@@ -1794,7 +1809,9 @@ class sep_timer_clock_contract_test(sep_base_test):
         self.logger.info("CTRL-WDT-PAUSE: write1_read=0x%x write0_read=0x%x", v1, v0)
         await self._pause_run(bx, dx)
         src13 = SepBitWatch(
-            cocotb.top.sep_internal_interrupts_probe_o, {"src13": 12}, name="src13"
+            cocotb.top.sep_internal_interrupts_probe_o,
+            {"src13": agg_from_pic("WDT alert")},
+            name="src13",
         ).start()
         seed = self.tcfg.seed
         alert = SepBitWatch(cocotb.top.wdt_alert_probe_o, name="wdt_alert").start()
@@ -3713,10 +3730,11 @@ class sep_timer_clock_contract_test(sep_base_test):
             P_W,
         )
         self.logger.info(
-            "INFO-DRAW leg_r walk_gaps=%s W_lo=0x%016x W_hi=0x%016x reload_order=%s",
+            "INFO-DRAW leg_r walk_gaps=%s W_lo=0x%016x W_hi=0x%016x W_c48=0x%016x reload_order=%s",
             cfg.walk_gaps,
             cfg.w_lo,
             cfg.w_hi,
+            cfg.w_c48,
             cfg.reload_order,
         )
         self.logger.info(

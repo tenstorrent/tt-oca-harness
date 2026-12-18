@@ -3,7 +3,7 @@
 <!-- SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc. -->
 <svg xmlns="http://www.w3.org/2000/svg" width="1040" height="726" viewBox="0 0 1040 726" role="img" aria-labelledby="title desc">
 <title id="title">Accelerator key path</title>
-<desc id="desc">Key and host paths into one crypto engine wrapper, shown for a generic engine &lt;eng&gt; (OTBN, AES, KMAC or HMAC). Top row: the key_manager 32-bit AXI4-Lite key port passes through u_&lt;eng&gt;_key_isolate in sep_crypto_axi_interconnect and ends on u_&lt;eng&gt;_wrapper_key_reg, whose write-only KEY_SHARE0 and KEY_SHARE1 words and KEY_CTRL.KEY_VALID bit drive the keymgr_key_i sideload port of the engine core. Host path: the SEP host 64-bit AXI4 path passes through the shared demultiplexer u_axi_demux and then three instances of the engine's own, u_&lt;eng&gt;_axi_dw_converter (64 to 32 bits), u_&lt;eng&gt;_axi_to_axi_lite and u_&lt;eng&gt;_host_isolate, then axi_lite_to_tlul into the engine's TL-UL registers. isolate_req_i from sep_reset_ctrl drives both isolation stages. The engine core drives its interrupts and alerts.</desc>
+<desc id="desc">Key and host paths into one crypto engine wrapper, shown for a generic engine &lt;eng&gt; (OTBN, AES, KMAC or HMAC). Top row: the key_manager 32-bit AXI4-Lite key port passes through u_&lt;eng&gt;_key_isolate in sep_crypto_axi_interconnect and ends on u_&lt;eng&gt;_wrapper_key_reg, whose write-only KEY_SHARE0 and KEY_SHARE1 words and KEY_CTRL.KEY_VALID bit drive the keymgr_key_i sideload port of the engine core. Host path: the SEP host 64-bit AXI4 path passes through the shared demultiplexer u_axi_demux and then two instances of the engine's own, u_&lt;eng&gt;_axi_to_axi_lite (prim_axi_to_axil_dw, 64-bit AXI4 to 32-bit AXI4-Lite) and u_&lt;eng&gt;_host_isolate, then axi_lite_to_tlul into the engine's TL-UL registers. isolate_req_i from sep_reset_ctrl drives both isolation stages. The engine core drives its interrupts and alerts.</desc>
 <defs>
 <marker id="ae" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="9" refX="7" refY="4.5" orient="auto"><path d="M0,0 L10,4.5 L0,9 Z" fill="#103525"/></marker>
 <marker id="as" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="9" refX="3" refY="4.5" orient="auto"><path d="M10,0 L0,4.5 L10,9 Z" fill="#103525"/></marker>
@@ -93,18 +93,14 @@ text { font-family: Arial, sans-serif; font-size: 15px; fill: #484848; }
 <rect class="core" x="252" y="150" width="226" height="54" rx="6"/>
 <text class="bs" x="365" y="173" text-anchor="middle">u_axi_demux</text>
 <text class="s" x="365" y="190" text-anchor="middle">shared by all engines</text>
-<rect class="core" x="252" y="244" width="226" height="54" rx="6"/>
-<text class="bs" x="365" y="267" text-anchor="middle">u_&lt;eng&gt;_axi_dw_converter</text>
-<text class="s" x="365" y="284" text-anchor="middle">64 to 32 bits</text>
-<path class="axi" d="M365,216 L365,232"/>
-<rect class="core" x="252" y="338" width="226" height="54" rx="6"/>
-<text class="bs" x="365" y="361" text-anchor="middle">u_&lt;eng&gt;_axi_to_axi_lite</text>
-<text class="s" x="365" y="378" text-anchor="middle">AXI4 to AXI4-Lite</text>
-<path class="axi" d="M365,310 L365,326"/>
+<rect class="core" x="252" y="291" width="226" height="54" rx="6"/>
+<text class="bs" x="365" y="314" text-anchor="middle">u_&lt;eng&gt;_axi_to_axi_lite</text>
+<text class="s" x="365" y="331" text-anchor="middle">prim_axi_to_axil_dw</text>
+<path class="axi" d="M365,216 L365,279"/>
 <rect class="core" x="252" y="432" width="226" height="54" rx="6"/>
 <text class="bs" x="365" y="455" text-anchor="middle">u_&lt;eng&gt;_host_isolate</text>
 <text class="s" x="365" y="472" text-anchor="middle">axi_lite_isolate</text>
-<path class="axi" d="M365,404 L365,420"/>
+<path class="axi" d="M365,357 L365,420"/>
 <path class="sigo" d="M180,555 L365,555 L365,490"/>
 <text class="s" x="232" y="549" text-anchor="start">isolate_req_i</text>
 <circle cx="206" cy="555" r="3.5" fill="#5b6670"/>
@@ -151,14 +147,10 @@ text { font-family: Arial, sans-serif; font-size: 15px; fill: #484848; }
 <text class="s" x="492" y="711" text-anchor="start">Crossing, not connected</text>
 <rect class="pm" x="354.0" y="195.0" width="22" height="18" rx="4"/>
 <text class="pmt" x="365" y="208.5" text-anchor="middle">M</text>
-<rect class="ps" x="354.0" y="235.0" width="22" height="18" rx="4"/>
-<text class="pst" x="365" y="248.5" text-anchor="middle">S</text>
-<rect class="pm" x="354.0" y="289.0" width="22" height="18" rx="4"/>
-<text class="pmt" x="365" y="302.5" text-anchor="middle">M</text>
-<rect class="ps" x="354.0" y="329.0" width="22" height="18" rx="4"/>
-<text class="pst" x="365" y="342.5" text-anchor="middle">S</text>
-<rect class="pm" x="354.0" y="383.0" width="22" height="18" rx="4"/>
-<text class="pmt" x="365" y="396.5" text-anchor="middle">M</text>
+<rect class="ps" x="354.0" y="282.0" width="22" height="18" rx="4"/>
+<text class="pst" x="365" y="295.5" text-anchor="middle">S</text>
+<rect class="pm" x="354.0" y="336.0" width="22" height="18" rx="4"/>
+<text class="pmt" x="365" y="349.5" text-anchor="middle">M</text>
 <rect class="ps" x="354.0" y="423.0" width="22" height="18" rx="4"/>
 <text class="pst" x="365" y="436.5" text-anchor="middle">S</text>
 <rect class="pm" x="169.0" y="81.0" width="22" height="18" rx="4"/>

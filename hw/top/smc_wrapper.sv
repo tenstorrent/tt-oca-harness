@@ -24,6 +24,7 @@ module smc_wrapper #(
       WORDS: smc_supplementary_fuse_example_pkg::FuseWords,
       LOCK_REGION_END: smc_supplementary_fuse_example_pkg::LockRegionEnd
   },
+  parameter ROM_INIT_FILE = "",  // $readmemh image the CPU ROM holds from time 0; "" loads none.
   localparam int unsigned SupplementaryPortWords =  // Supplementary shadow port width in words.
       efuse_pkg::supplementary_port_words(SUPPLEMENTARY_FUSE.WORDS)
 ) (
@@ -186,6 +187,8 @@ module smc_wrapper #(
 
   output logic [smc_pkg::NumGpioWraps-1:0]   gpio_interrupt_o,
   output logic [smc_config_pkg::NumUart-1:0] uart_interrupt_o,
+  output logic [smc_config_pkg::NumI2c-1:0]  i2c_interrupt_o,
+  output logic [smc_config_pkg::NumI3c-1:0]  i3c_interrupt_o,
 
   // eFuse debug bus (internal shim state, surfaced for DV visibility)
   output logic [15:0] efuse_debug_bus_o
@@ -363,6 +366,8 @@ module smc_wrapper #(
     .smc_cpu_jtag_version_i,
     .gpio_interrupt_o,
     .uart_interrupt_o,
+    .i2c_interrupt_o,
+    .i3c_interrupt_o,
     // The public port keeps the 64-bit strap image; smc consumes the bonded GPIO straps.
 
     .smc_external_req_o  (smc_external_req),
@@ -406,7 +411,9 @@ module smc_wrapper #(
   // SMC IP Integration  //
   /////////////////////////
 
-  smc_ip_integration u_smc_ip_integration (
+  smc_ip_integration #(
+    .ROM_INIT_FILE(ROM_INIT_FILE)
+  ) u_smc_ip_integration (
     .clk_ref_o    (clk_ref),
     .clk_sys_o    (clk_sys),
     .clk_periph_o (clk_periph),

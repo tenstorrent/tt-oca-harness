@@ -18,14 +18,14 @@ carries. The zeros pattern clears `entry_enabled` again before the next entry
 is touched.
 
 `locked` is `onwrite = woset`, so only a reset clears it, and a locked entry
-steers every later configuration write to the AXI error subordinate, which
-terminates it with DECERR. Its leg therefore runs after every entry has
+steers every later configuration write to its AXI-Lite error subordinate, which
+terminates it with SLVERR. Its leg therefore runs after every entry has
 completed its field cycle and been restored. The refusal is the leg's own
 checker, and the field cycle that ran over the same addresses moments earlier
 is its live control: the entry accepted those writes and the refused ones leave
-it reading the locked word. The entry addresses are registered with the SEP_IN
-monitor only once the field cycles are over, so a DECERR during them is still
-booked.
+it reading the locked word. No entry address is registered with the SEP_IN
+monitor as an expected DECERR, so a DECERR at any of them is booked as an
+error.
 
 With all 32 entries locked, the bench reset agent applies one cold reset. The
 first reads after it hold every entry to the documented field resets of
@@ -50,7 +50,7 @@ from env.smc_reset_item import SmcResetItem, SmcResetOp
 from env.smc_sys_axi_agent import SmcSysAxiItem, SmcSysAxiOp
 
 from .smc_addr_map import _REPO, _field_mask, smc_indexed_addr
-from .smc_decode_probe_utils import AXI_RESP_DECERR
+from .smc_decode_probe_utils import AXI_RESP_SLVERR
 from .smc_regblock_field_sweep_utils import RegInstance, SmcRegblockFieldSweepSeq, reg_instances
 from .smc_reset_seq_base import SmcResetSeqBase
 
@@ -293,7 +293,7 @@ class smc_filter_config_field_sweep_test_seq(SmcResetSeqBase, SmcRegblockFieldSw
             ("reconfigure_try", 0, half, reg.rw_mask & ((1 << (half * 8)) - 1)),
         ):
             resp = await self.csr_write_expect_error(
-                f"{inst.label}:{tag}", inst.addr + offset, data, length=width, resp=AXI_RESP_DECERR
+                f"{inst.label}:{tag}", inst.addr + offset, data, length=width, resp=AXI_RESP_SLVERR
             )
             self.denied_resps.append(resp)
             held = await self.csr_read(
@@ -342,14 +342,11 @@ class smc_filter_config_field_sweep_test_seq(SmcResetSeqBase, SmcRegblockFieldSw
 
         sb_before = self.env.scoreboard.sys_axi_value_checks_seen
         for inst in entries:
-            half = inst.width_bytes // 2
-            self.env.axi_monitor.expected_decerr_addrs.update({inst.addr, inst.addr + half})
-        for inst in entries:
             await self._lock_leg(inst)
         cocotb.log.info(
             "CHK-FILTER-CONFIG-LOCK-WOSET: on each of %d filter entries the write-once "
             "%s field went from clear to set on a write of 1, and the entry then refused "
-            "both a write of 0 over that bit and a write of the other half with DECERR "
+            "both a write of 0 over that bit and a write of the other half with SLVERR "
             "(%d refusals) while still reading the locked word, so the refused writes took "
             "no effect; every write before the lock on the same addresses was accepted",
             self.locks_held,
@@ -379,14 +376,6 @@ class smc_filter_config_field_sweep_test_seq(SmcResetSeqBase, SmcRegblockFieldSw
             f"{len(pre_locked)} of {count} entries read locked=1 before the cold reset"
         )
         await self._cold_reset()
-        monitor = self.env.axi_monitor
-        decerr_addrs = {
-            a for inst in entries for a in (inst.addr, inst.addr + inst.width_bytes // 2)
-        }
-        assert decerr_addrs <= monitor.expected_decerr_addrs, (
-            "the lock leg's DECERR addresses are not all registered with the monitor"
-        )
-        monitor.expected_decerr_addrs.difference_update(decerr_addrs)
         self._stamp("COLD-RESET", 1)
 
         unlocked, cfg_rsvd, start_rsvd, end_rsvd = await self._reset_words(entries, siblings)

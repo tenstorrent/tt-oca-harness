@@ -3,7 +3,9 @@
 //
 // SMC address-map functional coverage on the SEP_IN AXI manager: which
 // spec-mapped apertures the suite reached and completed, plus the external
-// managers' read/write completions.
+// managers' read/write completions. The PLIC, CLINT and bus-error-unit points
+// sample the Debug Module's system-bus accesses on the cluster front bus
+// instead (see their block below).
 //
 // Every window below is a `BASE + offset` with BASE the local alias
 // 0xC000_0000. Unit bases, instance strides and instance counts come from the
@@ -82,8 +84,22 @@ module smc_map_fcov (
   // Lifecycle state driven into lc_state_i, for the readback point.
   input wire [7:0] lc_state_i,
 
-  // REGION_SIZE, which sets how much of the local window escapes folding.
-  input wire [31:0] region_size_i,
+  // Cluster front bus toward the system bus (FrontBus auto_bus_xing_out), for
+  // the Debug Module's system-bus accesses to the PLIC, CLINT and bus-error
+  // units.
+  input wire dm_a_valid_i,
+  input wire dm_a_ready_i,
+  input wire [2:0] dm_a_opcode_i,
+  input wire [4:0] dm_a_source_i,
+  input wire [55:0] dm_a_address_i,
+  input wire [63:0] dm_a_data_i,
+  input wire [7:0] dm_a_mask_i,
+  input wire dm_d_valid_i,
+  input wire dm_d_ready_i,
+  input wire [4:0] dm_d_source_i,
+  input wire dm_d_denied_i,
+  input wire dm_d_corrupt_i,
+  input wire [63:0] dm_d_data_i,
 
   // High while the adopter external AXI-Lite port carries a request.
   input wire ext_active_i
@@ -92,6 +108,7 @@ module smc_map_fcov (
   wire in_reset = (rst_cold_ni !== 1'b1);
 
   import smc_top_addrmap_pkg::*;
+  import smc_top_window_pkg::SMC_TOP_SMC_EXTERNAL_WINDOW_SIZE;
 
   localparam logic [55:0] LocalBase = 56'h00_C000_0000;
 
@@ -102,13 +119,15 @@ module smc_map_fcov (
   localparam logic [31:0] RomHi = RomLo + 32'(SMC_TOP_SPM_ROM_MEMORY_SIZE) - 32'd1;
   localparam logic [31:0] SpmLo = 32'(SMC_TOP_SPM_MEMORY_BASE_ADDR - LocalBase);
   localparam logic [31:0] SpmHi = SpmLo + 32'(SMC_TOP_SPM_MEMORY_SIZE) - 32'd1;
+  // A register block's window is the 4 KiB page, or run of pages, it owns
+  // (memory_map.adoc, Decode Response Codes).
+  localparam logic [31:0] PageSize = 32'h1000;
   localparam logic [31:0] DmaLo = 32'(SMC_TOP_DMA_CTRL_BASE_ADDR - LocalBase);
-  localparam logic [31:0] DmaHi = DmaLo + 32'h200 - 32'd1;
+  localparam logic [31:0] DmaHi = DmaLo + PageSize - 32'd1;
   localparam logic [31:0] ZeroerLo = 32'(SMC_TOP_ZEROER_CTRL_BASE_ADDR - LocalBase);
-  localparam logic [31:0] ZeroerHi = ZeroerLo + 32'h100 - 32'd1;
-  // Last aligned 64-bit word of a unit's decoded extent: past it the fabric
-  // refuses the access even inside the unit's aperture (memmap.adoc, Address
-  // Space Organization).
+  localparam logic [31:0] ZeroerHi = ZeroerLo + PageSize - 32'd1;
+  // Last aligned 64-bit word of a unit's decoded extent: past it the block that
+  // owns the page refuses the access (memmap.adoc, Address Space Organization).
   localparam logic [31:0] DmaTop = ((DmaLo + 32'(SMC_TOP_DMA_CTRL_SIZE)) & ~32'd7) - 32'd8;
   localparam logic [31:0] ZeroerTop = ((ZeroerLo + 32'(SMC_TOP_ZEROER_CTRL_SIZE)) & ~32'd7) - 32'd8;
   localparam logic [31:0] PlicLo = 32'(SMC_TOP_SMC_CLUSTER_PLIC_BASE_ADDR - LocalBase);
@@ -116,8 +135,8 @@ module smc_map_fcov (
   localparam logic [31:0] PlicEnd = PlicLo + 32'(SMC_TOP_SMC_CLUSTER_PLIC_SIZE);
   localparam logic [31:0] PlicTop = (PlicEnd & ~32'd7) - 32'd8;
   localparam logic [31:0] ClintLo = 32'(SMC_TOP_SMC_CLUSTER_CLINT_BASE_ADDR - LocalBase);
-  localparam logic [31:0] ClintTop =
-      ((ClintLo + 32'(SMC_TOP_SMC_CLUSTER_CLINT_SIZE)) & ~32'd7) - 32'd8;
+  localparam logic [31:0] ClintEnd = ClintLo + 32'(SMC_TOP_SMC_CLUSTER_CLINT_SIZE);
+  localparam logic [31:0] ClintTop = (ClintEnd & ~32'd7) - 32'd8;
   localparam logic [31:0] ResetUnitLo = 32'(SMC_TOP_SMC_RESET_UNIT_BASE_ADDR - LocalBase);
   localparam logic [31:0] MiscWrapLo = 32'(SMC_TOP_SMC_MISC_WRAP_BASE_ADDR - LocalBase);
   localparam logic [31:0] MiscWrapLast = MiscWrapLo + 32'(SMC_TOP_SMC_MISC_WRAP_SIZE) - 32'd4;
@@ -131,8 +150,8 @@ module smc_map_fcov (
   localparam logic [31:0] UartLo = 32'(SMC_TOP_SMC_UART_WRAP_BASE_ADDR - LocalBase);
   localparam logic [31:0] UartStride = 32'(SMC_TOP_SMC_UART_WRAP_UART_LOG_ENGINE_WRAP_STRIDE);
   localparam int unsigned UartNum = int'(SMC_TOP_SMC_UART_WRAP_UART_LOG_ENGINE_WRAP_NUM);
-  localparam logic [31:0] EfuseMapLo = 32'(SMC_TOP_SMC_EFUSE_MAP_BASE_ADDR - LocalBase);
-  localparam logic [31:0] EfuseIfLo = 32'(SMC_TOP_EFUSE_INTERFACE_CTRL_BASE_ADDR - LocalBase);
+  localparam logic [31:0] EfuseMapLo = 32'(SMC_TOP_SMC_EFUSE_WRAP_SMC_EFUSE_MAP_BASE_ADDR - LocalBase);
+  localparam logic [31:0] EfuseIfLo = 32'(SMC_TOP_SMC_EFUSE_WRAP_EFUSE_INTERFACE_CTRL_BASE_ADDR - LocalBase);
   localparam logic [31:0] TelemetryLo =
       32'(SMC_TOP_SMC_TELEMETRY_RECEIVER_WRAP_BASE_ADDR - LocalBase);
   localparam logic [31:0] OctsLo = 32'(SMC_TOP_SMC_SYSTEM_TIMER_OCTS_BASE_ADDR - LocalBase);
@@ -145,6 +164,8 @@ module smc_map_fcov (
   localparam int unsigned I3cNum = int'(SMC_TOP_OCA_I3C_WRAP_I3C_CSR_NUM);
   localparam logic [31:0] ClaLo = 32'(SMC_TOP_SMC_CLA_BASE_ADDR - LocalBase);
   localparam logic [31:0] ClaHi = ClaLo + 32'(SMC_TOP_SMC_CLA_SIZE) - 32'd1;
+  localparam logic [31:0] ExternalLo = 32'(SMC_TOP_SMC_EXTERNAL_BASE_ADDR - LocalBase);
+  localparam logic [31:0] ExternalHi = ExternalLo + 32'(SMC_TOP_SMC_EXTERNAL_WINDOW_SIZE) - 32'd1;
   localparam logic [1:0] RespOkay = 2'b00;
 
   // Inclusive offset window against the local alias base.
@@ -272,7 +293,8 @@ module smc_map_fcov (
   `OCAH_FCOV_COVER(c_spm_write_then_read, spm_write_then_read_e, clk_smc_i, in_reset)
 
   // ------------------------------------------------------------------
-  // DMA (512 B) and zeroer (256 B) apertures, adjacent.
+  // DMA and zeroer apertures, one 4 KiB page each. The word above the DMA
+  // page is the first word of the CPU control page.
   // ------------------------------------------------------------------
   wire dma_win_ok = (rd_okay && in_win(rd_addr_q, DmaLo, DmaHi))
       || (wr_okay && in_win(wr_addr_q, DmaLo, DmaHi));
@@ -347,15 +369,15 @@ module smc_map_fcov (
   wire avsbus_e = `SMC_MAP_OK(AvsLo, AvsLo + 32'h0FFF);
   wire i2c_e = `SMC_MAP_OK(I2cLo, I2cLo + 32'h0FFF);
   wire uart_e = `SMC_MAP_OK(UartLo, UartLo + 32'h0FFF);
-  wire efuse_map_e = `SMC_MAP_OK(EfuseMapLo, EfuseMapLo + 32'h0FFF);
-  wire efuse_if_e = `SMC_MAP_OK(EfuseIfLo, EfuseIfLo + 32'h0FFF);
+  wire efuse_map_e = `SMC_MAP_OK(EfuseMapLo, EfuseMapLo + 32'h07FF);
+  wire efuse_if_e = `SMC_MAP_OK(EfuseIfLo, EfuseIfLo + 32'h07FF);
   wire telemetry_e = `SMC_MAP_OK(TelemetryLo, TelemetryLo + 32'h0FFF);
   wire octs_e = `SMC_MAP_OK(OctsLo, OctsLo + 32'h0FFF);
   wire dtp_ctrl_e = `SMC_MAP_OK(DtpCtrlLo, DtpCtrlLo + 32'h07FF);
   wire pwm_e = `SMC_MAP_OK(PwmLo, PwmLo + 32'h0FFF);
-  wire dfx_status_e = `SMC_MAP_OK(DfxLo, DfxLo + 32'h07FF);
-  wire reset_unit_e = `SMC_MAP_OK(ResetUnitLo, ResetUnitLo + 32'h07FF);
-  wire misc_wrap_e = `SMC_MAP_OK(MiscWrapLo, MiscWrapLo + 32'h07FF);
+  wire dfx_status_e = `SMC_MAP_OK(DfxLo, DfxLo + PageSize - 32'd1);
+  wire reset_unit_e = `SMC_MAP_OK(ResetUnitLo, ResetUnitLo + PageSize - 32'd1);
+  wire misc_wrap_e = `SMC_MAP_OK(MiscWrapLo, MiscWrapLo + PageSize - 32'd1);
   wire cla_e = `SMC_MAP_OK(ClaLo, ClaHi);
   `OCAH_FCOV_COVER(c_gpio_interface_decode, gpio_intf_e, clk_smc_i, in_reset)
   `OCAH_FCOV_COVER(c_i3c_decode, i3c_e, clk_smc_i, in_reset)
@@ -531,8 +553,8 @@ module smc_map_fcov (
   // Miscellaneous wrapper: scratch at +0x0, chip config at +0x100, NDM
   // reset at +0x200, LC_STATE at +0x10C.
   // ------------------------------------------------------------------
-  wire scratch_rd_ok = rd_okay && in_win(rd_addr_q, 32'h0000_2800, 32'h0000_281F);
-  wire scratch_wr_ok = wr_okay && in_win(wr_addr_q, 32'h0000_2800, 32'h0000_281F);
+  wire scratch_rd_ok = rd_okay && in_win(rd_addr_q, MiscWrapLo, MiscWrapLo + 32'h1F);
+  wire scratch_wr_ok = wr_okay && in_win(wr_addr_q, MiscWrapLo, MiscWrapLo + 32'h1F);
   logic scratch_written_seen_q;
   always_ff @(posedge clk_smc_i) begin
     if (in_reset) scratch_written_seen_q <= 1'b0;
@@ -545,17 +567,21 @@ module smc_map_fcov (
   `OCAH_FCOV_COVER(c_scratch_all_zeros, scratch_all_zeros_e, clk_smc_i, in_reset)
   `OCAH_FCOV_COVER(c_scratch_all_ones, scratch_all_ones_e, clk_smc_i, in_reset)
 
-  wire chip_config_read_e = rd_okay && in_win(rd_addr_q, 32'h0000_2900, 32'h0000_290F);
-  wire chip_config_write_e = wr_done && in_win(wr_addr_q, 32'h0000_2900, 32'h0000_290F);
-  wire misc_wrap_base_e = (rd_okay && in_win(rd_addr_q, 32'h0000_2800, 32'h0000_2807))
-      || (wr_okay && in_win(wr_addr_q, 32'h0000_2800, 32'h0000_2807));
+  wire chip_config_read_e = rd_okay
+      && in_win(rd_addr_q, MiscWrapLo + 32'h100, MiscWrapLo + 32'h10F);
+  wire chip_config_write_e = wr_done
+      && in_win(wr_addr_q, MiscWrapLo + 32'h100, MiscWrapLo + 32'h10F);
+  wire misc_wrap_base_e = (rd_okay && in_win(rd_addr_q, MiscWrapLo, MiscWrapLo + 32'h7))
+      || (wr_okay && in_win(wr_addr_q, MiscWrapLo, MiscWrapLo + 32'h7));
   // The top that decodes is the last register of the decoded extent; the rest
-  // of the 2 KiB aperture is refused by the fabric (memmap.adoc, Address Space
-  // Organization).
+  // of the 4 KiB page is refused by the wrapper's address demux (memmap.adoc,
+  // Address Space Organization).
   wire misc_wrap_top_e = `SMC_MAP_OK(MiscWrapLast, MiscWrapLast + 32'd3);
-  wire ndm_reset_block_e = (rd_okay && in_win(rd_addr_q, 32'h0000_2A00, 32'h0000_2A0B))
-      || (wr_okay && in_win(wr_addr_q, 32'h0000_2A00, 32'h0000_2A0B));
-  wire lc_state_readback_e = rd_okay && in_win(rd_addr_q, 32'h0000_290C, 32'h0000_290F)
+  wire ndm_reset_block_e =
+      (rd_okay && in_win(rd_addr_q, MiscWrapLo + 32'h200, MiscWrapLo + 32'h20B))
+      || (wr_okay && in_win(wr_addr_q, MiscWrapLo + 32'h200, MiscWrapLo + 32'h20B));
+  wire lc_state_readback_e = rd_okay
+      && in_win(rd_addr_q, MiscWrapLo + 32'h10C, MiscWrapLo + 32'h10F)
       && (rd_lane[7:0] === lc_state_i);
   `OCAH_FCOV_COVER(c_chip_config_read, chip_config_read_e, clk_smc_i, in_reset)
   `OCAH_FCOV_COVER(c_chip_config_write, chip_config_write_e, clk_smc_i, in_reset)
@@ -702,35 +728,80 @@ module smc_map_fcov (
   `OCAH_FCOV_COVER(c_strap_write_has_no_effect, strap_write_e, clk_smc_i, in_reset)
 
   // ------------------------------------------------------------------
-  // Windows above the reset REGION_SIZE. smc_local_fabric replaces the
-  // address bits above REGION_SIZE with LOCAL_BASE, so an access presented
-  // at the PLIC or CLINT offset aliases onto the bottom of the local window
-  // and completes from the watchdog rule while REGION_SIZE is its 16 MiB
-  // reset value. Each point below therefore qualifies on the offset still
-  // being inside the programmed size, which is what makes the completion
-  // evidence of reaching that window rather than of the fold.
+  // PLIC, CLINT and bus-error units, above the 16 MiB reset aperture.
+  // REGION_SIZE is read-only at 16 MiB, so SEP_IN folds every access
+  // at these offsets onto the bottom of the local window and cannot reach the
+  // units. Their leaves reach them through the Debug Module's system-bus
+  // access instead, which never crosses a port this module samples on AXI.
+  // The points below therefore sample the cluster front bus where it leaves
+  // for the system bus (FrontBus `auto_bus_xing_out`), and count only
+  // transactions of the Debug Module's system-bus master: the front-bus
+  // crossbar gives its input 0, `coupler_from_debug_sb`, the single source id
+  // 5'h10 (`{muxState_0, 4'h0}` in TLXbar_fbus_i2_o1). The cores' own
+  // accesses do not cross the front bus, and the AXI slave port's ids are
+  // 0..15. The cluster maps the units at the same addresses as the SMC map
+  // (the cluster DTS: PLIC at 0xC400_0000, CLINT at 0xC800_0000, bus-error
+  // units at 0xC801_0000 + N * 0x1000), so the windows stay offsets from the
+  // local alias.
+  //
+  // TileLink allows one transaction in flight per source id, so the request
+  // latched on A is the one its D completes. A completion counts when D
+  // carries neither `denied` nor `corrupt`. The two "just above" points count
+  // any completion, whatever its response.
   // ------------------------------------------------------------------
-  wire region_size_known = (^region_size_i !== 1'bx);
-  wire rd_unfolded = region_size_known && (rd_addr_q >= LocalBase)
-      && ((rd_addr_q - LocalBase) < 56'(region_size_i));
-  wire wr_unfolded = region_size_known && (wr_addr_q >= LocalBase)
-      && ((wr_addr_q - LocalBase) < 56'(region_size_i));
-  wire rd_okay_far = rd_okay && rd_unfolded;
-  wire wr_okay_far = wr_okay && wr_unfolded;
-  wire rd_done_far = rd_done && rd_unfolded;
-  wire wr_done_far = wr_done && wr_unfolded;
+  localparam logic [4:0] DmSbaSource = 5'h10;
+  localparam logic [2:0] TlPutFull = 3'd0;
+  localparam logic [2:0] TlPutPartial = 3'd1;
+
+  wire dm_a_acc = (dm_a_valid_i === 1'b1) && (dm_a_ready_i === 1'b1)
+      && (dm_a_source_i === DmSbaSource);
+  wire dm_d_acc = (dm_d_valid_i === 1'b1) && (dm_d_ready_i === 1'b1)
+      && (dm_d_source_i === DmSbaSource);
+
+  logic dm_pend_q, dm_is_wr_q;
+  logic [55:0] dm_addr_q;
+  logic [63:0] dm_wdata_q;
+  logic [7:0] dm_mask_q;
+  always_ff @(posedge clk_smc_i) begin
+    if (in_reset) begin
+      dm_pend_q <= 1'b0;
+      dm_is_wr_q <= 1'b0;
+      dm_addr_q <= '0;
+      dm_wdata_q <= '0;
+      dm_mask_q <= '0;
+    end else begin
+      if (dm_a_acc) begin
+        dm_pend_q <= 1'b1;
+        dm_is_wr_q <= (dm_a_opcode_i == TlPutFull) || (dm_a_opcode_i == TlPutPartial);
+        dm_addr_q <= dm_a_address_i;
+        dm_wdata_q <= dm_a_data_i;
+        dm_mask_q <= dm_a_mask_i;
+      end else if (dm_d_acc) begin
+        dm_pend_q <= 1'b0;
+      end
+    end
+  end
+
+  wire dm_ok = dm_d_acc && dm_pend_q && (dm_d_denied_i === 1'b0) && (dm_d_corrupt_i === 1'b0);
+  wire dm_rd_okay = dm_ok && !dm_is_wr_q;
+  wire dm_wr_okay = dm_ok && dm_is_wr_q;
+  wire dm_done = dm_d_acc && dm_pend_q;
+  wire [31:0] dm_rd_lane = dm_addr_q[2] ? dm_d_data_i[63:32] : dm_d_data_i[31:0];
+  wire [31:0] dm_wr_lane = dm_addr_q[2] ? dm_wdata_q[63:32] : dm_wdata_q[31:0];
+  wire [3:0] dm_wr_lane_mask = dm_addr_q[2] ? dm_mask_q[7:4] : dm_mask_q[3:0];
+
+  // A Debug Module read or write completing without error inside [lo, hi].
+  `define SMC_MAP_DM_OK(lo, hi) ((dm_rd_okay || dm_wr_okay) && in_win(dm_addr_q, (lo), (hi)))
+  // A Debug Module read or write completing, whatever its response, inside [lo, hi].
+  `define SMC_MAP_DM_DONE(lo, hi) (dm_done && in_win(dm_addr_q, (lo), (hi)))
 
   // PLIC, 64 MiB aperture at offset 0x400_0000. Its top is the last word of
-  // the decoded extent, and anything above that inside the aperture is
-  // refused.
-  wire plic_region_e = (rd_okay_far && in_win(rd_addr_q, PlicLo, PlicHi))
-      || (wr_okay_far && in_win(wr_addr_q, PlicLo, PlicHi));
-  wire plic_base_e = (rd_okay_far && in_win(rd_addr_q, PlicLo, PlicLo + 32'd7))
-      || (wr_okay_far && in_win(wr_addr_q, PlicLo, PlicLo + 32'd7));
-  wire plic_top_e = (rd_okay_far && in_win(rd_addr_q, PlicTop, PlicTop + 32'd7))
-      || (wr_okay_far && in_win(wr_addr_q, PlicTop, PlicTop + 32'd7));
-  wire plic_above_e = (rd_done_far && in_win(rd_addr_q, PlicEnd, PlicHi))
-      || (wr_done_far && in_win(wr_addr_q, PlicEnd, PlicHi));
+  // the decoded extent, and "just above the PLIC" is a completion anywhere
+  // from the first address past that extent to the top of the aperture.
+  wire plic_region_e = `SMC_MAP_DM_OK(PlicLo, PlicHi);
+  wire plic_base_e = `SMC_MAP_DM_OK(PlicLo, PlicLo + 32'd7);
+  wire plic_top_e = `SMC_MAP_DM_OK(PlicTop, PlicTop + 32'd7);
+  wire plic_above_e = `SMC_MAP_DM_DONE(PlicEnd, PlicHi);
   `OCAH_FCOV_COVER(c_plic_region, plic_region_e, clk_smc_i, in_reset)
   `OCAH_FCOV_COVER(c_plic_base_access, plic_base_e, clk_smc_i, in_reset)
   `OCAH_FCOV_COVER(c_plic_top_access, plic_top_e, clk_smc_i, in_reset)
@@ -741,62 +812,78 @@ module smc_map_fcov (
   // interrupts. The register offsets inside the PLIC window are the generated
   // map's (smc_addr.h SMC_TOP_SMC_CLUSTER_PLIC_PRIORITY / _COREn_MEIP_ENABLE):
   // 337 priority words at +0x0 and eleven enable words per core from +0x2000.
-  wire plic_prio_win_rd = rd_okay_far && in_win(rd_addr_q, 32'h0400_0000, 32'h0400_0543);
-  wire plic_prio_win_wr = wr_okay_far && in_win(wr_addr_q, 32'h0400_0000, 32'h0400_0543);
-  wire plic_en_win_rd = rd_okay_far && in_win(rd_addr_q, 32'h0400_2000, 32'h0400_23FF);
-  wire plic_en_win_wr = wr_okay_far && in_win(wr_addr_q, 32'h0400_2000, 32'h0400_23FF);
-  wire plic_prio_zero_e = plic_prio_win_wr && (wr_lane == 32'h0000_0000);
-  wire plic_en_disabled_e = plic_en_win_wr && (wr_lane == 32'h0000_0000);
-  logic plic_zero_written_seen_q;
+  // A write counts only when its byte mask covers the field: the priority
+  // field is bits [2:0] (TLPLIC `priority_N` is 3 bits), so byte 0 of the
+  // lane; an enable word uses all four bytes. A partial write to another byte
+  // leaves the field as it was and does not count.
+  wire plic_prio_win_rd = dm_rd_okay && in_win(dm_addr_q, 32'h0400_0000, 32'h0400_0543);
+  wire plic_prio_win_wr = dm_wr_okay && in_win(dm_addr_q, 32'h0400_0000, 32'h0400_0543);
+  wire plic_en_win_rd = dm_rd_okay && in_win(dm_addr_q, 32'h0400_2000, 32'h0400_23FF);
+  wire plic_en_win_wr = dm_wr_okay && in_win(dm_addr_q, 32'h0400_2000, 32'h0400_23FF);
+  wire plic_prio_zero_e = plic_prio_win_wr && dm_wr_lane_mask[0]
+      && (dm_wr_lane == 32'h0000_0000);
+  wire plic_en_disabled_e = plic_en_win_wr && (dm_wr_lane_mask == 4'hF)
+      && (dm_wr_lane == 32'h0000_0000);
+  // The read-back point needs the read to be of the word the last zero write
+  // went to. Any other error-free Debug Module write that starts in that word
+  // in between drops the latch.
+  logic plic_zero_wr_valid_q;
+  logic [55:2] plic_zero_wr_word_q;
+  wire plic_other_wr_same_word = dm_wr_okay && (dm_addr_q[55:2] == plic_zero_wr_word_q);
   always_ff @(posedge clk_smc_i) begin
-    if (in_reset) plic_zero_written_seen_q <= 1'b0;
-    else if (plic_prio_zero_e || plic_en_disabled_e) plic_zero_written_seen_q <= 1'b1;
+    if (in_reset) begin
+      plic_zero_wr_valid_q <= 1'b0;
+      plic_zero_wr_word_q <= '0;
+    end else if (plic_prio_zero_e || plic_en_disabled_e) begin
+      plic_zero_wr_valid_q <= 1'b1;
+      plic_zero_wr_word_q <= dm_addr_q[55:2];
+    end else if (plic_other_wr_same_word) begin
+      plic_zero_wr_valid_q <= 1'b0;
+    end
   end
-  wire plic_readback_e = (plic_prio_win_rd || plic_en_win_rd) && plic_zero_written_seen_q
-      && (rd_lane == 32'h0000_0000);
+  wire plic_readback_e = (plic_prio_win_rd || plic_en_win_rd) && plic_zero_wr_valid_q
+      && (dm_addr_q[55:2] == plic_zero_wr_word_q) && (dm_rd_lane == 32'h0000_0000);
   `OCAH_FCOV_COVER(c_priority_written_to_zero, plic_prio_zero_e, clk_smc_i, in_reset)
   `OCAH_FCOV_COVER(c_enables_written_to_disabled, plic_en_disabled_e, clk_smc_i, in_reset)
   `OCAH_FCOV_COVER(c_readback_matches, plic_readback_e, clk_smc_i, in_reset)
 
   // CLINT, 64 KiB at offset 0x800_0000 with its top at the end of the decoded
   // extent, and the 80 KiB timer / bus-error region that holds it together
-  // with the four bus-error units.
-  wire clint_base_e = (rd_okay_far && in_win(rd_addr_q, 32'h0800_0000, 32'h0800_0007))
-      || (wr_okay_far && in_win(wr_addr_q, 32'h0800_0000, 32'h0800_0007));
-  wire clint_top_e = (rd_okay_far && in_win(rd_addr_q, ClintTop, ClintTop + 32'd7))
-      || (wr_okay_far && in_win(wr_addr_q, ClintTop, ClintTop + 32'd7));
-  wire clint_above_e = (rd_done_far && in_win(rd_addr_q, 32'h0801_0000, 32'h0801_0007))
-      || (wr_done_far && in_win(wr_addr_q, 32'h0801_0000, 32'h0801_0007));
-  wire timer_buserror_region_e = (rd_okay_far && in_win(rd_addr_q, 32'h0800_0000, 32'h0801_3FFF))
-      || (wr_okay_far && in_win(wr_addr_q, 32'h0800_0000, 32'h0801_3FFF));
+  // with the four bus-error units. "Just above the CLINT" is the 64-bit word
+  // that starts at the first address past the CLINT's decoded extent.
+  wire clint_base_e = `SMC_MAP_DM_OK(32'h0800_0000, 32'h0800_0007);
+  wire clint_top_e = `SMC_MAP_DM_OK(ClintTop, ClintTop + 32'd7);
+  wire clint_above_e = `SMC_MAP_DM_DONE(ClintEnd, ClintEnd + 32'd7);
+  wire timer_buserror_region_e = `SMC_MAP_DM_OK(32'h0800_0000, 32'h0801_3FFF);
   `OCAH_FCOV_COVER(c_clint_base_access, clint_base_e, clk_smc_i, in_reset)
   `OCAH_FCOV_COVER(c_clint_top_access, clint_top_e, clk_smc_i, in_reset)
   `OCAH_FCOV_COVER(c_just_above_clint_not_clint, clint_above_e, clk_smc_i, in_reset)
   `OCAH_FCOV_COVER(c_timer_buserror_region, timer_buserror_region_e, clk_smc_i, in_reset)
 
   // Bus-error units, 4 KiB each at offset 0x801_0000 + N * 0x1000.
-  wire beu0_e = (rd_okay_far && in_win(rd_addr_q, 32'h0801_0000, 32'h0801_0FFF))
-      || (wr_okay_far && in_win(wr_addr_q, 32'h0801_0000, 32'h0801_0FFF));
-  wire beu1_e = (rd_okay_far && in_win(rd_addr_q, 32'h0801_1000, 32'h0801_1FFF))
-      || (wr_okay_far && in_win(wr_addr_q, 32'h0801_1000, 32'h0801_1FFF));
-  wire beu2_e = (rd_okay_far && in_win(rd_addr_q, 32'h0801_2000, 32'h0801_2FFF))
-      || (wr_okay_far && in_win(wr_addr_q, 32'h0801_2000, 32'h0801_2FFF));
-  wire beu3_e = (rd_okay_far && in_win(rd_addr_q, 32'h0801_3000, 32'h0801_3FFF))
-      || (wr_okay_far && in_win(wr_addr_q, 32'h0801_3000, 32'h0801_3FFF));
+  wire beu0_e = `SMC_MAP_DM_OK(32'h0801_0000, 32'h0801_0FFF);
+  wire beu1_e = `SMC_MAP_DM_OK(32'h0801_1000, 32'h0801_1FFF);
+  wire beu2_e = `SMC_MAP_DM_OK(32'h0801_2000, 32'h0801_2FFF);
+  wire beu3_e = `SMC_MAP_DM_OK(32'h0801_3000, 32'h0801_3FFF);
   `OCAH_FCOV_COVER(c_beu0_decode, beu0_e, clk_smc_i, in_reset)
   `OCAH_FCOV_COVER(c_beu1_decode, beu1_e, clk_smc_i, in_reset)
   `OCAH_FCOV_COVER(c_beu2_decode, beu2_e, clk_smc_i, in_reset)
   `OCAH_FCOV_COVER(c_beu3_decode, beu3_e, clk_smc_i, in_reset)
   `OCAH_FCOV_COVER(c_beu_instance_3, beu3_e, clk_smc_i, in_reset)
+  `undef SMC_MAP_DM_OK
+  `undef SMC_MAP_DM_DONE
 
   // ------------------------------------------------------------------
   // Address-space layout regions inside the 16 MiB reset aperture, from the
   // functional-organization table of the generated memory map. Its "System
   // and Peripheral Control" row is split into the four component groups the
-  // component table lists under it: reset and misc control, the GPIO
-  // interfaces, the serial controllers, and the eFuse / telemetry / timer /
-  // DTP / DFT blocks. The PLIC and core-local rows lie above the reset
-  // aperture and have their own points below.
+  // component table lists under it in address order: the reset unit, the
+  // GPIO interfaces, the serial controllers, and the eFuse / telemetry /
+  // timer / DTP / PWM / misc blocks. Its "Base Configuration", "Memory
+  // Zeroer" and "Fabric Control" rows are one contiguous run of pages and
+  // form the fabric-control region; the data-processing region is the DMA
+  // page. The PLIC and core-local rows lie above the reset aperture and have
+  // their own points below.
   // ------------------------------------------------------------------
   localparam int unsigned NumRegions = 13;
   localparam logic [31:0] RegionLo[NumRegions] = '{
@@ -804,29 +891,29 @@ module smc_map_fcov (
       ResetUnitLo,
       GpioIntfLo,
       AvsLo,
-      EfuseMapLo,
-      32'h0001_0000,
+      32'(SMC_TOP_SMC_EFUSE_WRAP_BASE_ADDR - LocalBase),
+      32'(SMC_TOP_SMC_BASE_CONFIG_BASE_ADDR - LocalBase),
       32'(SMC_TOP_SMC_MAILBOX_BASE_ADDR - LocalBase),
       DmaLo,
       32'(SMC_TOP_SMC_CPU_CTRL_BASE_ADDR - LocalBase),
       RomLo,
       ClaLo,
-      32'(SMC_TOP_SMC_EXTERNAL_BASE_ADDR - LocalBase),
+      ExternalLo,
       32'(SMC_TOP_MMODE_REGION_BASE_ADDR - LocalBase)
   };
   localparam logic [31:0] RegionHi[NumRegions] = '{
       32'h0000_0FFF,
-      MiscWrapLo + 32'h07FF,
-      GpioIntfLo + 32'h0FFF,
-      UartLo + 32'h0FFF,
-      DfxLo + 32'h07FF,
-      32'h0001_6FFF,
-      32'h0003_7FFF,
-      ZeroerHi,
+      ResetUnitLo + PageSize - 32'd1,
+      GpioIntfLo + PageSize - 32'd1,
+      UartLo + PageSize - 32'd1,
+      MiscWrapLo + PageSize - 32'd1,
+      DfxLo + PageSize - 32'd1,
+      DmaLo - 32'd1,
+      DmaHi,
       I3cHi,
       SpmHi,
       ClaHi,
-      32'(SMC_TOP_SMC_EXTERNAL_BASE_ADDR - LocalBase) + 32'(SMC_TOP_SMC_EXTERNAL_SIZE) - 32'd1,
+      ExternalHi,
       32'(SMC_TOP_XVISOR_REGION_BASE_ADDR - LocalBase) + 32'(SMC_TOP_XVISOR_REGION_SIZE) - 32'd1
   };
 

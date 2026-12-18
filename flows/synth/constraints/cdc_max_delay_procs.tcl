@@ -136,9 +136,9 @@ proc cdc_emit { tag dly mode from to } {
     cdc_info [format "%-34s %8.1f ps  %s" $tag $dly $mode]
 }
 
-# A clock argument may be a LIST of clock names - a muxed domain such as avs_clk
-# is attributed several clocks at once. The tightest period wins, so the bound is
-# never silently loose.
+# A clock argument may be a LIST of clock names - a muxed domain is attributed
+# several clocks at once. The tightest period wins, so the bound is never silently
+# loose.
 #
 # Synchronizer input: half the capturing clock period.
 proc cdc_sync_delay { dst_clk delay } {
@@ -231,6 +231,23 @@ proc set_cdc_max_delay_cdc_2phase { inst src_clk dst_clk { delay {} } } {
         [get_nets "$inst/async_*" -quiet] {}
 }
 
+# pulp cdc_2phase_clearable, the v1-named wrapper around cc_cdc_2phase_clearable,
+# with everything inside it: the handshake nets, the acknowledge and request
+# synchronizers, and the four synchronizers of its reset controller. The i_src
+# half, reset controller half included, is on src_clk and the i_dst half on
+# dst_clk.
+proc set_cdc_max_delay_cdc_2phase_clearable { inst src_clk dst_clk } {
+    set inst $inst/i_cc_cdc_2phase_clearable
+    set_cdc_max_delay_cdc_2phase $inst $src_clk $dst_clk
+    foreach { half clk } [list i_src $src_clk i_dst $dst_clk] {
+        set_cdc_max_delay_tc_sync $inst/$half/$half/i_sync $clk
+        foreach side { src dst } {
+            set_cdc_max_delay_tc_sync \
+                $inst/$half/i_cdc_reset_ctrlr_half/i_state_transition_cdc_$side/i_sync $clk
+        }
+    }
+}
+
 ################################################################################
 # GRAY-POINTER ASYNC FIFOS
 ################################################################################
@@ -246,19 +263,6 @@ proc set_cdc_max_delay_prim_fifo_async { inst wr_clk rd_clk { delay {} } } {
         [cdc_launch_clocks $wr_clk] [get_pins "$inst/sync_rptr/d_i" -quiet]
     cdc_emit "$t data" [cdc_data_delay $rd_clk $delay] from \
         [get_pins "$inst/storage*_reg*/Q*" -quiet] [get_clocks [cdc_clk $rd_clk]]
-}
-
-proc set_cdc_max_delay_avsbus_async_fifo { inst wr_clk rd_clk { delay {} } } {
-    set inst [cdc_inst $inst]
-    set t "avsbus_async_fifo $inst"
-    cdc_emit "$t data" [cdc_data_delay $rd_clk $delay] from \
-        [get_pins "$inst/fifo_array*_reg*/Q*" -quiet] [get_clocks [cdc_clk $rd_clk]]
-    # Pointer syncs are prim_sync3 arrays; constrain each wrapper by name.
-    foreach {sync dst} [list u_wr_ptr_gray_sync_to_rd_clk $rd_clk \
-        u_rd_ptr_gray_sync_to_wr_clk $wr_clk] {
-        cdc_emit "$t $sync" [cdc_sync_delay $dst $delay] to \
-            [cdc_launch_clocks $dst] [get_pins "$inst/$sync*/d_i" -quiet]
-    }
 }
 
 # pulp cc_cdc_fifo_gray / cc_cdc_fifo_gray_clearable: self-contained, both clocks

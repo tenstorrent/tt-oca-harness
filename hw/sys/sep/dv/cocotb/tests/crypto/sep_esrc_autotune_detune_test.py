@@ -15,7 +15,7 @@ RING_OSC_TUNE):
   * ``INTR_STATUS.AUTOTUNE_FAIL`` sets on a per-generator health-test failure
     while automatic detuning is enabled (entropy_source.adoc:138, :110), and
     stays 0 with it clear. The failing lane latches bit 0 (repetition) of its
-    ``GENERATOR_k_HEALTH_STATUS`` (architecture.adoc:126; the stuck lane holds
+    ``GENERATOR_k_HEALTH_STATUS`` (architecture.adoc:127; the stuck lane holds
     a run of W words against ``REPETITION_LIMIT`` = 200, entropy_source.adoc:254).
   * A lane on the external sample clock (``RING_OSC_CTRL.SAMPLE_CLK_SELECT``
     bit clear, entropy_source.rdl:595) runs at that clock divided by 1, 2, 4,
@@ -75,7 +75,7 @@ Checkers:
                     cycles apart. The hold after the last change is counted
                     to the end of the gap. The stimulus of a burst is one
                     whole window of stuck1, so the APT and Markov failures of
-                    the lane rise at one window boundary (architecture.adoc:124).
+                    the lane rise at one window boundary (architecture.adoc:125).
   CHK-TUNE-OFF      after the autotune-off burst status k bit 0 = 1 and
                     AUTOTUNE_FAIL = 0. Control: CHK-TUNE-AUTO sets it.
   CHK-TUNE-IRQ      with INTR_ENABLE = AUTOTUNE_FAIL only, after each autotune
@@ -292,7 +292,7 @@ ENABLE_RESET = ENTROPY_SOURCE.fields("RING_OSC_ENABLE")["ENABLE"]["reset"]
 # The lane 0 source select written once: the reset value with bit 0 clear.
 SELECT_EXT0 = SELECT_RESET & ~LANE0
 RING_OSC_ENABLE_RESET = ENTROPY_SOURCE.value("RING_OSC_ENABLE")
-# Bit 0 of the generator status is the repetition-count failure (architecture.adoc:126).
+# Bit 0 of the generator status is the repetition-count failure (architecture.adoc:127).
 GEN_REP_BIT = 0x1
 
 

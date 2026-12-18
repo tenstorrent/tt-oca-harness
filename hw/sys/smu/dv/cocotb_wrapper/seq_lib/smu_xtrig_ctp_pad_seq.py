@@ -13,14 +13,23 @@ Golden sources, in the order the policy allows them:
 
 * Register offsets, bitmasks, the CONFIG.MODE reset value, the CTP count and
   the per-index addresses come from the generated cross-trigger headers.
-* The pad-control level per mode (``CTP_PAD_LEVELS``) is a DV-owned table
-  transcribed from the CTP signal interface table in
-  ``hw/ip/cross_trigger/cross_trigger_port/doc/interface.adoc``.
+* The pad-control level per mode (``CTP_PAD_LEVELS``) is a DV-owned table.
+  ``hw/ip/cross_trigger/cross_trigger_port/doc/architecture.adoc`` states
+  the enables and one data level: in wire-OR mode the stretched pulse "drives the output enable
+  control for the open-drain CT_Req_out GPIO pad", "The CT_Req_out pad drives
+  the constant ``invert_i``" and "The CTP disables the buffers of the other
+  three pads in this mode"; in point-to-point mode "The output enables of
+  CT_Req_out and CT_Ack_out and the input enables of CT_Ack_in and CT_Req_in
+  are registered 1s. The input enable of the CT_Req_out pad is 0 in this
+  mode". No sentence gives the wire-OR input enable of the CT_Req_out pad,
+  the point-to-point data level of CT_Req_out with no request, or the data
+  level of CT_Ack_out in either mode; those four values, in three rows, are
+  DV rules, and two of the three rows also carry a document-sourced value.
 * The pad-ring controls the CTP defines no driver for
   (``UNDRIVEN_PAD_CONTROLS``) are the DTP port-table rows
-  (``hw/sys/dtp/doc/port_table.adoc``) with no counterpart in that signal
-  interface table; the CTN architecture names CT_Req_in and CT_Ack_in as
-  input pads and CT_Ack_out as an output pad. Reading them as 0 is a DV rule.
+  (``hw/sys/dtp/doc/port_table.adoc``) that those sentences do not name; the
+  CTN architecture names CT_Req_in and CT_Ack_in as input pads and
+  CT_Ack_out as an output pad. Reading them as 0 is a DV rule.
 * The matrix port of an internal lane follows the CTM port-indexing table
   (external CTPs first, internal lanes after) and the SMU integrator note that
   the low DTP internal-CT lanes are reserved for the SMC and the SMU exposes
@@ -135,7 +144,8 @@ STATUS_REQ_IN_BM = cross_trigger_u32("CROSS_TRIGGER_PORT__STATUS__REQ_IN_bm")
 STATUS_ACK_OUT_BM = cross_trigger_u32("CROSS_TRIGGER_PORT__STATUS__ACK_OUT_bm")
 CT_DST_SELECT_BM = cross_trigger_u32("CROSS_TRIGGER_MATRIX__CT_SRC__CONFIG_0__CT_DST_SELECT_bm")
 
-# CTP signal interface table: MODE 0 is wire-OR, 1 is point-to-point.
+# hw/ip/cross_trigger/cross_trigger_port/doc/interface.adoc: "The CSR MODE field maps 0 to
+# ``MODE_WIRE_OR`` and 1 to ``MODE_POINT_TO_POINT``".
 WIRE_OR = 0
 P2P = 1
 
@@ -174,22 +184,32 @@ WIRE_ASSERTED_PSEUDO_NAME = "tb_xtrig_ctp_wire_asserted"
 # DTP_CT_DST_LATENCY (hw/sys/dtp/dv/cocotb/env/dtp_dv_cfg.py).
 CT_DST_LATENCY = 3
 
-# CTP pad-control level per mode with no trigger in flight, transcribed from
-# the CTP signal interface table: an enable the table calls "enabled" is 1,
-# one it calls "disabled" or "enabled by a cross trigger pulse" is 0, and a
-# data output it calls "static-low", or that carries no request or
-# acknowledge, is 0. Index by mode: (wire-OR, point-to-point).
+# CTP pad-control level per mode with no trigger in flight. Index by mode:
+# (wire-OR, point-to-point). Source of each value, from
+# hw/ip/cross_trigger/cross_trigger_port/doc/architecture.adoc:
+# [W1] Wire-OR Mode: the stretched pulse "drives the output enable control for
+#      the open-drain CT_Req_out GPIO pad", so the enable is 0 with no pulse.
+# [W2] Wire-OR Mode: "The CT_Req_out pad drives the constant `invert_i`"; the
+#      leaf requires the INVERT reset value 0.
+# [W3] Wire-OR Mode: "The CTP disables the buffers of the other three pads in
+#      this mode".
+# [P1] Point-to-Point Mode: "The output enables of CT_Req_out and CT_Ack_out
+#      and the input enables of CT_Ack_in and CT_Req_in are registered 1s. The
+#      input enable of the CT_Req_out pad is 0 in this mode".
+# [DV] DV rule, no specification sentence gives the level: the wire-OR input
+#      enable of CT_Req_out reads 1 (the CTP receives on that pad), and a data
+#      output that carries no request or acknowledge reads 0.
 CTP_PAD_LEVELS: dict[str, tuple[int, int]] = {
-    "tb_xtrig_ctp_req_out_dout_en": (0, 1),
-    "tb_xtrig_ctp_req_out_din_en": (1, 0),
-    "tb_xtrig_ctp_req_out_dout": (0, 0),
-    "tb_xtrig_ctp_req_in_din_en": (0, 1),
-    "tb_xtrig_ctp_ack_in_din_en": (0, 1),
-    "tb_xtrig_ctp_ack_out_dout_en": (0, 1),
-    "tb_xtrig_ctp_ack_out_dout": (0, 0),
+    "tb_xtrig_ctp_req_out_dout_en": (0, 1),  # [W1], [P1]
+    "tb_xtrig_ctp_req_out_din_en": (1, 0),  # [DV], [P1]
+    "tb_xtrig_ctp_req_out_dout": (0, 0),  # [W2], [DV]
+    "tb_xtrig_ctp_req_in_din_en": (0, 1),  # [W3], [P1]
+    "tb_xtrig_ctp_ack_in_din_en": (0, 1),  # [W3], [P1]
+    "tb_xtrig_ctp_ack_out_dout_en": (0, 1),  # [W3], [P1]
+    "tb_xtrig_ctp_ack_out_dout": (0, 0),  # [DV], [DV]
 }
 
-# DTP pad-ring outputs with no counterpart in the CTP signal interface table:
+# DTP pad-ring outputs the port architecture sentences above do not name:
 # CT_Req_in and CT_Ack_in are input pads with no output data or output enable,
 # and CT_Ack_out is an output pad with no input-buffer enable. DV rule: a pad
 # control with no driver reads 0 in every mode.
