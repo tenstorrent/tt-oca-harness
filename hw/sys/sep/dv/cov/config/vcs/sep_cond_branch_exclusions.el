@@ -883,7 +883,7 @@ ANNOTATION: "SEP-KM-DRBG-LIT-10: state_d is assigned ST_STREAM_ERR only at hw/ip
 Condition 78 "2492250508" "((state_d == ST_TIMEOUT) || (state_d == ST_STREAM_ERR) || stream_err_pulse) 1 -1" (3 "010")
 
 CHECKSUM: "1159941501 4097361296"
-ANNOTATION: "SEP-KM-MBOX-SEP-DECODE-SPLIT: the SEP-side mailbox decode defines sep_aw_is_reg_block = !sep_aw_is_write_data and sep_ar_is_reg_block = !sep_ar_is_read_data (hw/ip/key_manager/rtl/km_mailbox.sv:154-157), so for any address exactly one of each pair is 1. The last arm of the aw_ready ternary (:325-326) and of the ar_ready ternary (:338-339), taken when both terms are 0, is never taken. NOT waived: the register-block and FIFO arms of both ternaries."
+ANNOTATION: "SEP-KM-MBOX-SEP-DECODE-SPLIT: the SEP-side mailbox decode defines sep_aw_is_reg_block = !sep_aw_is_write_data and sep_ar_is_reg_block = !sep_ar_is_read_data (hw/ip/key_manager/rtl/km_mailbox.sv:156-159), so for any address exactly one of each pair is 1. The last arm of the aw_ready ternary (:346-347) and of the ar_ready ternary (:358-359), taken when both terms are 0, is never taken. NOT waived: the register-block and FIFO arms of both ternaries."
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_key_manager_s3c_scan.u_mailbox
 Branch 0 "3503555535" "sep_aw_is_reg_block" (2) "sep_aw_is_reg_block 0,0"
 Branch 3 "2028075800" "sep_ar_is_reg_block" (2) "sep_ar_is_reg_block 0,0"

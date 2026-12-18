@@ -82,7 +82,11 @@
 #                R8+5c.. check cycle c (see cycle). Then sync.
 #   PH_IRQ_CTL   R0-R4 the KMCSR control cycle, R5 IRQ_STATUS after the clear,
 #                R6 IRQ_ENABLE, R7 KM_IRQ_ENABLE. Then sync.
-#   PH_END       R0 KM_STATUS. The image idles with no mailbox access.
+#   PH_END       after a KM flush and the sticky clears: R0 KM_STATUS; then
+#                per write to KM_WRITE_DATA (i = 0..4: sb +0, sb +3, sh +2,
+#                sh +0, sw +0) R1+3i the OR of the settle reads of KMCSR
+#                IRQ_STATUS, R2+3i KM_STATUS, R3+3i KMCSR IRQ_STATUS after the
+#                AXI_SLVERR clear. The image then idles with no mailbox access.
 #
 # Check cycle (5 words): KM_IRQ_STATUS, KM_IRQ_ENABLE, IRQ_STATUS, then the
 # entries of the CPU IRQ 4 and the CPU IRQ 3 handler over one quiet window.
@@ -271,6 +275,19 @@
     li    x11, \detail
     j     fail
     .endm
+    // Store x13 to KM_WRITE_DATA + \off with \st, then report words
+    // R\i to R\i+2: settle OR, KM_STATUS, KMCSR IRQ_STATUS after the clear.
+    .macro WSTRB st, off, i
+    \st   x13, (MB_WDATA + \off)(x4)
+    jal   x1, settle
+    RST   x10, \i
+    lw    x7, MB_STATUS(x4)
+    RST   x7, (\i+1)
+    li    x7, CSR_SLVERR
+    sw    x7, 0(x5)
+    lw    x7, 0(x5)
+    RST   x7, (\i+2)
+    .endm
     // Load payload word \off into \rd.
     .macro PW rd, off
     lw    \rd, (\off * 4)(x6)
@@ -386,8 +403,22 @@ boot:
     jal   x1, phase_race
     jal   x1, phase_irq
 
+    // Strobe leg: the flush empties the outbound FIFO, so a push shows in
+    // the depth. The last write has all four strobes and is the control.
+    li    x7, CTRL_FLUSH
+    sw    x7, MB_CTRL(x4)
+    li    x7, ST_STICKY
+    sw    x7, MB_STATUS(x4)
+    li    x7, CSR_SLVERR
+    sw    x7, 0(x5)
     lw    x7, MB_STATUS(x4)
     RST   x7, 0
+    li    x13, -1
+    WSTRB sb, 0, 1
+    WSTRB sb, 3, 4
+    WSTRB sh, 2, 7
+    WSTRB sh, 0, 10
+    WSTRB sw, 0, 13
     PUB   PH_END
 end_idle:
     j     end_idle

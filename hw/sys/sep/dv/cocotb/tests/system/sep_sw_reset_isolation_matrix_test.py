@@ -39,7 +39,7 @@ Architecture); ``hw/sys/sep/regs/gen/adoc/blocks/sep_reset_ctrl.adoc``
 ``hw/sys/sep/regs/include/sep_memory_map.rdl:35-36`` (external TRNG window);
 ``hw/ip/key_manager/regs/key_manager.rdl:210,232`` (every other address answers
 DECERR); ``hw/ip/key_manager/doc/index.adoc:63`` and
-``hw/ip/key_manager/doc/architecture.adoc:621-622`` (an error sets
+``hw/ip/key_manager/doc/architecture.adoc:625-626`` (an error sets
 ``AXI_SLVERR`` or ``AXI_DECERR`` in ``IRQ_STATUS``); ``km_csr.rdl``
 (``IRQ_STATUS.AXI_DECERR`` sticky, write 1 to clear; ``VERSION`` reset).
 

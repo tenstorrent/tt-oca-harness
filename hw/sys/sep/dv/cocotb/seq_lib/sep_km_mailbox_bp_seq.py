@@ -81,6 +81,8 @@ class MaxiShape:
     consecutive samples with WVALID at 1 and WREADY at 0: a write with an AW
     handshake and no B response shows whether the master never offered W
     (``w_valid`` 0) or the DUT never took it (``w_held`` up to the timeout).
+    ``aw_at`` / ``w_at`` are the samples where AWVALID / WVALID first read 1
+    (-1 if never), counted from the first sample of the call.
     """
 
     aw: int = 0
@@ -95,6 +97,9 @@ class MaxiShape:
     b_held: int = 0
     r_held: int = 0
     unknown: int = 0
+    aw_at: int = -1
+    w_at: int = -1
+    _n: int = field(default=0, repr=False)
     _b_run: int = field(default=0, repr=False)
     _r_run: int = field(default=0, repr=False)
     _w_run: int = field(default=0, repr=False)
@@ -103,7 +108,8 @@ class MaxiShape:
         return (
             f"aw={self.aw} b={self.b} ar={self.ar} r={self.r} w_out={self.w_out} "
             f"r_out={self.r_out} b_held={self.b_held} r_held={self.r_held} "
-            f"unknown={self.unknown} w={self.w} w_valid={self.w_valid} w_held={self.w_held}"
+            f"unknown={self.unknown} w={self.w} w_valid={self.w_valid} w_held={self.w_held} "
+            f"aw_at={self.aw_at} w_at={self.w_at}"
         )
 
 
@@ -139,11 +145,16 @@ class _MaxiShapeMonitor:
         s = self.shape
         while True:
             await FallingEdge(self.clk)
+            s._n += 1
             vals = {n: h.value for n, h in self.sig.items()}
             if not all(v.is_resolvable for v in vals.values()):
                 s.unknown += 1
                 continue
             v = {n: int(x) for n, x in vals.items()}
+            if s.aw_at < 0 and v["awvalid"]:
+                s.aw_at = s._n
+            if s.w_at < 0 and v["wvalid"]:
+                s.w_at = s._n
             s.aw += v["awvalid"] & v["awready"]
             s.ar += v["arvalid"] & v["arready"]
             s.w_out = max(s.w_out, s.aw - s.b)
@@ -260,12 +271,13 @@ class SepKmMailboxBp:
         return out
 
     async def ungraded(self, offset: int, nbytes: int, data: int | None = None) -> tuple[int, int]:
-        """One access of ``nbytes`` at byte ``offset`` whose response the caller logs.
+        """One access of ``nbytes`` at byte ``offset`` whose response the caller grades or logs.
 
-        The scoreboard does not grade the response: no register text states it.
-        Returns (resp, data); data is 0 for a write.
+        The scoreboard does not grade the response. A 3-byte access is one
+        4-byte beat with three byte strobes. Returns (resp, data); data is 0
+        for a write.
         """
-        size = {1: 0, 2: 1, 4: 2}[nbytes]
+        size = {1: 0, 2: 1, 3: 2, 4: 2}[nbytes]
         mask = (1 << (8 * nbytes)) - 1
         if data is None:
             acc = SepAxiAccessSeq(
