@@ -57,10 +57,6 @@ TRIP_WINDOW = 64
 # and no denomination -- windows, per-test pulses, or per-lane events -- is
 # distinguishable at a count of one.
 TRIP_THRESHOLD = 3
-# Windows keep accumulating between the trip and the read after it, so the upper
-# bound carries slack. The bound is coarse: the per-poll +1 steps the test grades
-# are what reject a counter that adds one per failing test.
-ANY_FAIL_SLACK = 8
 
 # entropy_source.rdl INTR_TEST: every source the register defines, each a
 # write-one-to-pulse singlepulse field. Taken from the generated export so a

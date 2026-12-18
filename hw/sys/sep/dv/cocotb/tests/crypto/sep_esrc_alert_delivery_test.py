@@ -69,7 +69,6 @@ from seq_lib.sep_esrc_alert_seq import (
     ALERT_BIT,
     ALERT_FAIL_MAX,
     ALERT_MASK,
-    ANY_FAIL_SLACK,
     ERR_BIT,
     ERR_MASK,
     GENERATOR_HEALTH_ADDR,
@@ -406,16 +405,17 @@ class sep_esrc_alert_delivery_test(sep_base_test):
         # health-test windows containing any failure", so the counter is
         # denominated in failing WINDOWS. ALERT_FAIL_COUNTS counts the individual
         # per-test failures instead, so the sum of its lanes bounds
-        # ANY_FAIL_COUNT from above. The lower bound alone is implied by the alert
-        # comparator that already fired; the per-poll steps graded above are what
-        # reject a counter that adds one per failing test.
+        # ANY_FAIL_COUNT from above. This read follows the trip poll by less than
+        # one health-test window, so, as between two polls, the count is the
+        # trip-poll value or one more.
+        trip_cnt = any_trace[-1]
         any_fail = await esrc.read_any_fail_count()
         alert_counts = await esrc.read_alert_fail_counts()
         lane_pulses = sum(alert_counts.values())
-        assert TRIP_THRESHOLD <= any_fail <= TRIP_THRESHOLD + ANY_FAIL_SLACK, (
-            f"CHK-ANY-FAIL-WINDOWS FAIL: ANY_FAIL_COUNT={any_fail} outside "
-            f"[{TRIP_THRESHOLD}, {TRIP_THRESHOLD + ANY_FAIL_SLACK}] at the trip; "
-            f"per-lane pulses {alert_counts}"
+        assert TRIP_THRESHOLD <= trip_cnt <= any_fail <= trip_cnt + 1, (
+            f"CHK-ANY-FAIL-WINDOWS FAIL: ANY_FAIL_COUNT={any_fail} at the read after "
+            f"the trip, trip poll read {trip_cnt}; expected >= {TRIP_THRESHOLD} and the "
+            f"trip-poll value or one window more; per-lane pulses {alert_counts}"
         )
         assert lane_pulses >= any_fail, (
             f"CHK-ANY-FAIL-WINDOWS FAIL: per-lane fail pulses {lane_pulses} below "
@@ -423,11 +423,11 @@ class sep_esrc_alert_delivery_test(sep_base_test):
             f"failing lane ({alert_counts})"
         )
         self.logger.info(
-            "CHK-ANY-FAIL-WINDOWS PASS: ANY_FAIL_COUNT=%d window(s) in "
-            "[%d, %d], under %d per-lane fail pulses %s",
+            "CHK-ANY-FAIL-WINDOWS PASS: ANY_FAIL_COUNT=%d window(s) (trip poll %d, "
+            ">= %d, at most +1), under %d per-lane fail pulses %s",
             any_fail,
+            trip_cnt,
             TRIP_THRESHOLD,
-            TRIP_THRESHOLD + ANY_FAIL_SLACK,
             lane_pulses,
             alert_counts,
         )
