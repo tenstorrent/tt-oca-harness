@@ -167,11 +167,16 @@ class ImageRuleTest(unittest.TestCase):
                         self.assertEqual(
                             img.field_int(name) & ~used, 0, f"{name} sets an unused bit"
                         )
-                    # LOCKS_SPARE bits above slot 42 are unassigned slots and stay 0;
-                    # the policy lock bits of slots 41 and 42 below them may be burned.
+                    # LOCKS_SPARE bits above slot 42 are unassigned slots and stay 0.
+                    # Only the plans that burn policy locks may set bits [21:18], the
+                    # lock bits of policy slots 41 and 42; every other plan keeps them 0.
+                    spare_lsb = (
+                        2 * len(P.LOCK_SLOTS) - 64
+                        if test in (P.T_LOCK_SLOT, P.T_POLICY_LOCK)
+                        else 18
+                    )
                     self.assertEqual(
-                        (img.field_int("LOCKS_SPARE") & ~rsvd.get("LOCKS_SPARE", 0))
-                        >> (2 * len(P.LOCK_SLOTS) - 64),
+                        (img.field_int("LOCKS_SPARE") & ~rsvd.get("LOCKS_SPARE", 0)) >> spare_lsb,
                         0,
                     )
                     if test not in (
@@ -383,8 +388,12 @@ class ImageRuleTest(unittest.TestCase):
             self.assertEqual(locks, (1 << (2 * len(P.LOCK_SLOTS))) - 1)
         self.assertGreater(exempt, 0, "no seed of 1..400 drew the exempt cell")
 
-    def test_non_exempt_leaf_burns_a_policy_lock_bit(self) -> None:
-        """Every leaf but exempt burns at least one policy lock bit for the sense to zero."""
+    def test_every_lock_slot_leaf_burns_a_policy_lock_bit(self) -> None:
+        """Every lock-slot leaf burns at least one policy lock bit for the sense to zero.
+
+        The exempt leaf burns every lock bit, policy slots included; every other kind
+        draws at least one policy lock bit.
+        """
         kinds = set()
         for seed in range(1, 401):
             p = P.plan(P.T_LOCK_SLOT, seed)

@@ -173,7 +173,7 @@ substitute for them. A checker row exists only if a run can prove it. A log tag
 is not the proof.
 
 A test that exits cleanly without checking anything is not a pass, and
-`sep_base_test` makes such a run fail. Every check logs `CHK-<ID> PASS`. The
+`sep_base_test` makes such a run fail. Every check logs a record that begins with `CHK-<ID> PASS`; a PASS quoted later in another record is not evidence. The
 base class counts the distinct IDs that a leaf emits and prints one line per
 test:
 

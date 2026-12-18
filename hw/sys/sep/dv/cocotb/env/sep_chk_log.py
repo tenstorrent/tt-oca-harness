@@ -247,6 +247,8 @@ if __name__ == "__main__":
         ("CHK-PROGRAM/CHK-READ PASS (firmware)", []),
         ("[tag] CHK-FOO PASS", []),
         ("CTRL-FOO PASS", []),
+        ("CHK-FOO PASS: x=1 (firmware)", ["CHK-FOO"]),
+        (" CHK-FOO PASS", []),
     )
     for _line, _want in _CASES:
         _m = CHK_PASS_RE.match(_line)
