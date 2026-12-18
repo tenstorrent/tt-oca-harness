@@ -326,7 +326,7 @@ module smu_wrapper_uvm_top
   end
 
   assign ic_reset_smc_ovrd_o = 68'(u_dut.u_smu.jtag_smc_reset_ctrl.ovrd);
-  assign ic_reset_sep_ovrd_any_o = |u_dut.u_smu.u_sep_dtp_wrap.sep_jtag_reset_ctrl.ovrd;
+  assign ic_reset_sep_ovrd_any_o = |u_dut.u_smu.u_sep_dtp_wrap.jtag_sep_reset_ctrl.ovrd;
 
   assign jtag_tdo      = jtag_ptap_tdo;
   assign jtag_tdo_oen  = jtag_ptap_tdo_oen;
@@ -719,14 +719,14 @@ module smu_wrapper_uvm_top
   // that edge has to end, hence $assertkill. SMU_DEFERRED_DISPOSITION.adoc
   // records the scope.
   wire [3:0] crypto_edn_jtag_rst_held = {
-    (u_dut.u_smu.u_sep_dtp_wrap.sep_jtag_reset_ctrl.ovrd.sep_reset_n_ovrd === 1'b1) &&
-    (u_dut.u_smu.u_sep_dtp_wrap.sep_jtag_reset_ctrl.val.sep_reset_n_val === 1'b0),
-    (u_dut.u_smu.u_sep_dtp_wrap.sep_jtag_reset_ctrl.ovrd.otbn_jtag_rst_n_ovrd === 1'b1) &&
-    (u_dut.u_smu.u_sep_dtp_wrap.sep_jtag_reset_ctrl.val.otbn_jtag_rst_n_val === 1'b0),
-    (u_dut.u_smu.u_sep_dtp_wrap.sep_jtag_reset_ctrl.ovrd.kmac_jtag_rst_n_ovrd === 1'b1) &&
-    (u_dut.u_smu.u_sep_dtp_wrap.sep_jtag_reset_ctrl.val.kmac_jtag_rst_n_val === 1'b0),
-    (u_dut.u_smu.u_sep_dtp_wrap.sep_jtag_reset_ctrl.ovrd.aes_jtag_rst_n_ovrd === 1'b1) &&
-    (u_dut.u_smu.u_sep_dtp_wrap.sep_jtag_reset_ctrl.val.aes_jtag_rst_n_val === 1'b0)
+    (u_dut.u_smu.u_sep_dtp_wrap.jtag_sep_reset_ctrl.ovrd.sep_reset_n_ovrd === 1'b1) &&
+    (u_dut.u_smu.u_sep_dtp_wrap.jtag_sep_reset_ctrl.val.sep_reset_n_val === 1'b0),
+    (u_dut.u_smu.u_sep_dtp_wrap.jtag_sep_reset_ctrl.ovrd.otbn_jtag_rst_n_ovrd === 1'b1) &&
+    (u_dut.u_smu.u_sep_dtp_wrap.jtag_sep_reset_ctrl.val.otbn_jtag_rst_n_val === 1'b0),
+    (u_dut.u_smu.u_sep_dtp_wrap.jtag_sep_reset_ctrl.ovrd.kmac_jtag_rst_n_ovrd === 1'b1) &&
+    (u_dut.u_smu.u_sep_dtp_wrap.jtag_sep_reset_ctrl.val.kmac_jtag_rst_n_val === 1'b0),
+    (u_dut.u_smu.u_sep_dtp_wrap.jtag_sep_reset_ctrl.ovrd.aes_jtag_rst_n_ovrd === 1'b1) &&
+    (u_dut.u_smu.u_sep_dtp_wrap.jtag_sep_reset_ctrl.val.aes_jtag_rst_n_val === 1'b0)
   };
 
   // Bit 4 holds the arbiter pair off on any cause; bits 3:0 hold the endpoint
@@ -861,8 +861,8 @@ module smu_wrapper_uvm_top
 `ifndef UVM
   localparam int unsigned SepInOverrideMarginClks = 8;
   wire sep_in_override_held =
-      (u_dut.u_smu.u_sep_dtp_wrap.sep_jtag_reset_ctrl.ovrd.sep_reset_n_ovrd === 1'b1) &&
-      (u_dut.u_smu.u_sep_dtp_wrap.sep_jtag_reset_ctrl.val.sep_reset_n_val === 1'b0);
+      (u_dut.u_smu.u_sep_dtp_wrap.jtag_sep_reset_ctrl.ovrd.sep_reset_n_ovrd === 1'b1) &&
+      (u_dut.u_smu.u_sep_dtp_wrap.jtag_sep_reset_ctrl.val.sep_reset_n_val === 1'b0);
   time sep_in_override_opened_at = 0;
 
   task automatic sep_in_override_checks(input bit enable);
@@ -1442,13 +1442,13 @@ module smu_wrapper_uvm_top
   assign smu_scope_boot_stall_val  = u_dut.u_smu.boot_stall_jtag_val;
   assign smu_scope_boot_stall_ovrd = u_dut.u_smu.boot_stall_jtag_ovrd;
   assign tb_stap_io_tck      = stap_io_ctrl_w.tck;
-  assign tb_stap_smc_tck     = u_dut.u_smu.u_sep_dtp_wrap.smc_stap_tap_ctrl.tck;
-  assign tb_stap_smc_tms     = u_dut.u_smu.u_sep_dtp_wrap.smc_stap_tap_ctrl.tms;
-  assign tb_stap_smc_trst_n  = u_dut.u_smu.u_sep_dtp_wrap.smc_stap_tap_ctrl.trst_n;
+  assign tb_stap_smc_tck     = u_dut.u_smu.dtp_smc_stap_tap_ctrl.tck;
+  assign tb_stap_smc_tms     = u_dut.u_smu.dtp_smc_stap_tap_ctrl.tms;
+  assign tb_stap_smc_trst_n  = u_dut.u_smu.dtp_smc_stap_tap_ctrl.trst_n;
   assign tb_stap_smc_tdi     = u_dut.u_smu.u_smc.smc_cpu_jtag_TDI_i;
   assign tb_stap_smc_tdo_oen = u_dut.u_smu.u_sep_dtp_wrap.u_dtp.jtag_stap_smc_host_tdo_oen_o;
-  assign tb_stap_sep_tck     = u_dut.u_smu.u_sep_dtp_wrap.sep_stap_tap_ctrl.tck;
-  assign tb_stap_sep_tms     = u_dut.u_smu.u_sep_dtp_wrap.sep_stap_tap_ctrl.tms;
+  assign tb_stap_sep_tck     = u_dut.u_smu.u_sep_dtp_wrap.dtp_sep_stap_tap_ctrl.tck;
+  assign tb_stap_sep_tms     = u_dut.u_smu.u_sep_dtp_wrap.dtp_sep_stap_tap_ctrl.tms;
   assign tb_stap_sep_host_tdo_oen = u_dut.u_smu.u_sep_dtp_wrap.u_dtp.jtag_stap_sep_host_tdo_oen_o;
   // smu_wrapper brings out a real bidirectional pad bus -- smc_ip_integration
   // puts a prim_pad_shim on every pin -- so TB stimulus goes onto the wire

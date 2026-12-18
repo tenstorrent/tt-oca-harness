@@ -197,12 +197,11 @@ module sep_dtp_wrap #(
   input  smc_pkg::smc_sep_in_56_64_6_12_axi_resp_t   smc_sep_axi_in_resp_i,  // SEP-to-SMC AXI
                                                                              // response.
 
-  output logic  smc_cpu_jtag_tck_o,             // SMC CPU debug TAP TCK.
-  output logic  smc_cpu_jtag_tms_o,             // SMC CPU debug TAP TMS.
-  output logic  smc_cpu_jtag_tdi_o,             // SMC CPU debug TAP TDI, from the DTP SMC STAP or
-                                                // the external JTAG block.
-  output logic  smc_cpu_jtag_reset_o,           // SMC CPU debug TAP reset, active-high.
-  input  logic  smc_cpu_jtag_tdo_i,             // SMC CPU debug TAP TDO.
+  output prim_jtag_pkg::jtag_tap_ctrl_t  smc_stap_tap_ctrl_o,  // SMC CPU debug TAP control, from
+                                                               // the DTP SMC STAP or the
+                                                               // external JTAG block.
+  output logic  smc_stap_tdi_o,                 // TDI to the SMC CPU debug TAP.
+  input  logic  smc_stap_tdo_i,                 // SMC CPU debug TAP TDO.
 
   output smc_pkg::jtag_smc_reset_ctrl_t  smc_jtag_reset_ctrl_o,  // SMC IC_RESET overrides.
   output logic  smc_boot_stall_jtag_ovrd_o,     // Boot-stall JTAG override.
@@ -231,8 +230,7 @@ module sep_dtp_wrap #(
                                                 // the SMC.
   output logic [sep_pkg::NumMailboxes-1:0]  sep_mailbox_interrupts_o,  // SEP mailbox interrupts
                                                                        // to the SMC.
-  output logic  sep_wdt_reset_no,               // SEP watchdog reset request to the SMC,
-                                                // active-low.
+  output logic  sep_wdt_timer_rst_req_o,        // SEP watchdog reset request to the SMC.
   output logic  sep_security_disable_o,         // SEP security disable to the SMC.
   output logic [383:0]  sep_ext_debug_bus_o,    // SEP debug bus, the low 384 bits of the SMC
                                                 // ext_debug_bus_i; 0 when CFG.SEP is 0.
@@ -344,12 +342,11 @@ module sep_dtp_wrap #(
   logic                           dtp_sep_stap_tdo_oen;
   /* verilator lint_on UNUSEDSIGNAL */
 
-  // SMC and SEP JTAG controls, from the DTP: its JTAG interface unit or the external JTAG block
-  prim_jtag_pkg::jtag_tap_ctrl_t  smc_stap_tap_ctrl;
-  prim_jtag_pkg::jtag_tap_ctrl_t  sep_stap_tap_ctrl;
-  logic                           sep_stap_tdi;
-  logic                           sep_stap_tdo;
-  sep_pkg::jtag_sep_reset_ctrl_t  sep_jtag_reset_ctrl;
+  // SEP JTAG controls, from the DTP: its JTAG interface unit or the external JTAG block
+  prim_jtag_pkg::jtag_tap_ctrl_t  dtp_sep_stap_tap_ctrl;
+  logic                           dtp_sep_stap_tdo;
+  logic                           sep_stap_tdo_to_dtp;
+  sep_pkg::jtag_sep_reset_ctrl_t  jtag_sep_reset_ctrl;
 
   // DTP cross-trigger lanes, the low lanes reserved for the SMC
   logic [DtpXtrigNumIntCt-1:0]       dtp_xtrig_ctm_src_req;
@@ -360,8 +357,6 @@ module sep_dtp_wrap #(
 
   sep_lifecycle_ctrl_pkg::dbg_disable_t  sep_dbg_disable;
   logic                                  sep_dmi_core_enable;
-
-  logic  sep_wdt_timer_rst_req;
 
   sep_io_pkg::sep_io_spi_req_t  sep_io_spi_req;
   sep_io_pkg::sep_io_spi_rsp_t  sep_io_spi_rsp;
@@ -432,13 +427,13 @@ module sep_dtp_wrap #(
     .jtag_stap_io_host_tdi_i         (jtag_stap_io_host_tdi_i),
     .jtag_stap_io_host_tdo_o         (jtag_stap_io_host_tdo_o),
     .jtag_stap_io_host_tdo_oen_o     (jtag_stap_io_host_tdo_oen_o),
-    .jtag_stap_smc_host_tap_ctrl_o   (smc_stap_tap_ctrl),
-    .jtag_stap_smc_host_tdi_i        (smc_cpu_jtag_tdo_i),
-    .jtag_stap_smc_host_tdo_o        (smc_cpu_jtag_tdi_o),
+    .jtag_stap_smc_host_tap_ctrl_o   (smc_stap_tap_ctrl_o),
+    .jtag_stap_smc_host_tdi_i        (smc_stap_tdo_i),
+    .jtag_stap_smc_host_tdo_o        (smc_stap_tdi_o),
     .jtag_stap_smc_host_tdo_oen_o    (dtp_smc_stap_tdo_oen),
-    .jtag_stap_sep_host_tap_ctrl_o   (sep_stap_tap_ctrl),
-    .jtag_stap_sep_host_tdi_i        (sep_stap_tdo),
-    .jtag_stap_sep_host_tdo_o        (sep_stap_tdi),
+    .jtag_stap_sep_host_tap_ctrl_o   (dtp_sep_stap_tap_ctrl),
+    .jtag_stap_sep_host_tdi_i        (sep_stap_tdo_to_dtp),
+    .jtag_stap_sep_host_tdo_o        (dtp_sep_stap_tdo),
     .jtag_stap_sep_host_tdo_oen_o    (dtp_sep_stap_tdo_oen),
     .jtag_stap_extra_host_tap_ctrl_o (jtag_stap_extra_host_tap_ctrl_o),
     .jtag_stap_extra_host_tdi_i      (jtag_stap_extra_host_tdi_i),
@@ -469,7 +464,7 @@ module sep_dtp_wrap #(
 
     // IC_RESET TDR typed struct slices, after the IC_RESET override gate
     .jtag_ic_reset_smc_o            (smc_jtag_reset_ctrl_o),
-    .jtag_ic_reset_sep_o            (sep_jtag_reset_ctrl),
+    .jtag_ic_reset_sep_o            (jtag_sep_reset_ctrl),
     .jtag_ic_reset_ext_o            (jtag_ic_reset_ext_o),
 
     .jtag_ptap_state_o              (jtag_ptap_state_o),
@@ -525,15 +520,9 @@ module sep_dtp_wrap #(
     .scan_rst_ni                    (scan_rst_ni)
   );
 
-  assign smc_cpu_jtag_tck_o   = smc_stap_tap_ctrl.tck;
-  assign smc_cpu_jtag_tms_o   = smc_stap_tap_ctrl.tms;
-  assign smc_cpu_jtag_reset_o = ~smc_stap_tap_ctrl.trst_n;
-
   // sep_lifecycle_ctrl drives each level from an off-scan flop in clk_smu_i that
   // rst_primary_smc_clk_ni resets to disabled, so the levels need no second register here.
   assign sep_dbg_disable_o = sep_dbg_disable;
-
-  assign sep_wdt_reset_no = ~sep_wdt_timer_rst_req;
 
   //--------------------------------------------------------------------------
   // External inbound AXI boundary cut
@@ -601,17 +590,17 @@ module sep_dtp_wrap #(
       .dbg_rstb_i                    (powergood_stable_i),
       .wdt_rst_ni                    (rst_wdt_ni),
 
-      .wdt_timer_rst_req_o           (sep_wdt_timer_rst_req),
+      .wdt_timer_rst_req_o           (sep_wdt_timer_rst_req_o),
 
-      .jtag_tck_i                    (sep_stap_tap_ctrl.tck),
-      .jtag_tms_i                    (sep_stap_tap_ctrl.tms),
-      .jtag_tdi_i                    (sep_stap_tdi),
-      .jtag_trst_ni                  (sep_stap_tap_ctrl.trst_n),
-      .jtag_tdo_o                    (sep_stap_tdo),
+      .jtag_tck_i                    (dtp_sep_stap_tap_ctrl.tck),
+      .jtag_tms_i                    (dtp_sep_stap_tap_ctrl.tms),
+      .jtag_tdi_i                    (dtp_sep_stap_tdo),
+      .jtag_trst_ni                  (dtp_sep_stap_tap_ctrl.trst_n),
+      .jtag_tdo_o                    (sep_stap_tdo_to_dtp),
       .jtag_tdoEn_o                  (/* unused */),
 
       // JTAG SEP Reset Control Overrides
-      .jtag_sep_reset_ctrl_i         (sep_jtag_reset_ctrl),
+      .jtag_sep_reset_ctrl_i         (jtag_sep_reset_ctrl),
 
       .axil_sep_otp_jtag_req_i       (dtp_axil_sep_otp_jtag_req),
       .axil_sep_otp_jtag_resp_o      (dtp_axil_sep_otp_jtag_resp),
@@ -885,7 +874,7 @@ module sep_dtp_wrap #(
     );
 
     // DTP SEP STAP: the DTP drives tap_ctrl/tdo but nobody reads; tie the TDI back to 0.
-    assign sep_stap_tdo = 1'b0;
+    assign sep_stap_tdo_to_dtp = 1'b0;
 
     assign sep_security_disable_o = 1'b0;
     assign secure_tm_o            = 1'b0;
@@ -904,7 +893,7 @@ module sep_dtp_wrap #(
     assign lc_sigint_err_o   = sep_ras_o.lc_sigint_err | smc_lc_sigint_err_i;
 
     assign sep_mailbox_interrupts_o = '0;
-    assign sep_wdt_timer_rst_req    = 1'b0;
+    assign sep_wdt_timer_rst_req_o  = 1'b0;
 
     // SMC dedicated SEP port tie-off (no incoming transactions from SEP)
     assign smc_sep_axi_in_req_o = '0;
@@ -1012,7 +1001,7 @@ module sep_dtp_wrap #(
 
     logic unused_no_sep;
     assign unused_no_sep = ^{sep_spi_rxd_i, sep_io_spi_req, sep_io_spi_rsp,
-                             sep_jtag_reset_ctrl, sep_stap_tap_ctrl, sep_stap_tdi,
+                             jtag_sep_reset_ctrl, dtp_sep_stap_tap_ctrl, dtp_sep_stap_tdo,
                              sep_dmi_core_enable, smc_fuse_sense_done_i, smc_global_base_i,
                              smc_region_size_i, smc_cla_ext_action_custom_i,
                              ext_boot_seq_done_qual_i, rst_wdt_ni};
