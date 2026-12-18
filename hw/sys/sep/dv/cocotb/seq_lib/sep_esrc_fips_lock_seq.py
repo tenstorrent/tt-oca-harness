@@ -563,7 +563,8 @@ def rct_limit_golden(h: int) -> int | None:
 
     Taken from the RCT_LIMIT field text in entropy_source.rdl, not from the
     threshold table in the design. H = 0 divides by zero, so the spec states no
-    cutoff there and this returns None; the caller logs that read as OBS.
+    cutoff there and this returns None; the caller logs that read as
+    INFO-REC-THRESH-H0.
     """
     if h == 0:
         return None
@@ -581,7 +582,8 @@ def apt_limit_golden(h: int) -> int | None:
     covers 4.4.1 and 4.4.2, and the RCT_LIMIT field formula C = 1 + ceil(20 / H)
     uses the same alpha. H = h / 16 exactly (Q4.4), so no rounding
     enters. The tail is summed from the top in log space. H = 0 gives p = 1 and
-    no stated cutoff, so this returns None; the caller logs that read as OBS.
+    no stated cutoff, so this returns None; the caller logs that read as
+    INFO-REC-THRESH-H0.
     """
     if h == 0:
         return None

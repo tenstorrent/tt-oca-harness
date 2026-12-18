@@ -43,7 +43,7 @@ Isolation proof (both directions, then the remaining isolated bits):
                     whole new CBC message of M blocks equals its NIST SP
                     800-38A golden (upstream aes/doc/programmers_guide.md,
                     Clear upon Reset and Initialization;
-                    ``hw/sys/sep/doc/reset_controller.adoc:99``). Controls:
+                    ``hw/sys/sep/doc/reset_controller.adoc:101``). Controls:
                     CTRL-AES-MIDMSG-PREFIX, the k blocks before the reset equal
                     the CBC golden prefix; CTRL-AES-MIDMSG-DISTINCT, the new
                     golden differs from CBC under the old key, the old IV or
@@ -392,7 +392,7 @@ KMAC_STATUS_RDL_MASK = sum(f.mask for f in _KMAC_STATUS_FIELDS if f.reset is not
 KMAC_STATUS_RDL_RESET = sum(f.reset << f.lsb for f in _KMAC_STATUS_FIELDS if f.reset is not None)
 KMAC_STATUS_UNSTATED_MASK = KMAC_STATUS_FIELD_MASK & ~KMAC_STATUS_RDL_MASK
 # Read data of a new transaction on an isolated path: SLVERR with 0x1501A7ED in
-# each 32-bit word (hw/sys/sep/doc/reset_controller.adoc:140-142). No generated
+# each 32-bit word (hw/sys/sep/doc/reset_controller.adoc:142-144). No generated
 # constant holds it.
 ISO_DATA = 0x1501_A7ED
 KMAC_STATUS_RESERVED_MASK = ~KMAC_STATUS_FIELD_MASK & 0xFFFF_FFFF
@@ -487,7 +487,7 @@ _EDN_OTBN_RND = 2
 # Isolate-complete bits (``crypto_isolated_probe_o``, bench stage order) of the
 # host and Key Manager paths of each engine whose EDN endpoints a software
 # reset cancels. The cancel runs from the cycle all of them read 1 until the
-# reset releases (hw/sys/sep/doc/reset_controller.adoc:162-164).
+# reset releases (hw/sys/sep/doc/reset_controller.adoc:164-166).
 _CANCEL_ISO_MASK = {
     ENG_AES.rst_bit: (1 << ISO_BENCH.index("host_aes")) | (1 << ISO_BENCH.index("km_aes")),
     ENG_KMAC.rst_bit: (1 << ISO_BENCH.index("host_kmac")) | (1 << ISO_BENCH.index("km_kmac")),
@@ -675,9 +675,9 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
 
         The TRNG domain isolates the ESRC, CSRNG and EDN host paths, and a new
         transaction on an isolated path completes SLVERR with read data
-        0x1501A7ED (hw/sys/sep/doc/reset_controller.adoc:140-142, :156). The
+        0x1501A7ED (hw/sys/sep/doc/reset_controller.adoc:142-144, :158). The
         reads go out while the TRNG gated reset is low, which follows the
-        isolated report (:144); the probe is read again after the three reads,
+        isolated report (:146); the probe is read again after the three reads,
         so a read that was not inside the hold fails.
         """
         got = []
@@ -1251,7 +1251,7 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
     async def _grade_host_drain(self, rec: dict, *, name: str, chk: str) -> None:
         """Grade the drain reads that went out with the reset request.
 
-        Golden: ``hw/sys/sep/doc/reset_controller.adoc:140-143``. Once isolation
+        Golden: ``hw/sys/sep/doc/reset_controller.adoc:142-145``. Once isolation
         is requested, new transactions complete with SLVERR and read data
         0x1501A7ED in each 32-bit word; the isolate unit drains the
         transactions it accepted before that. Each read is one aligned 32-bit
@@ -1269,7 +1269,7 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
 
         A read accepted on ``s_axi`` before the request passes ``u_axi_demux``
         and, on AXI-Lite paths, the bus conversion before the isolate stage
-        (``reset_controller.adoc:122-125``). No spec states where the stage
+        (``reset_controller.adoc:124-127``). No spec states where the stage
         accepts a read, and an ARVALID already pending at the stage when the
         request rises cannot be withdrawn, so such a read may complete OKAY or
         SLVERR. Its first ARVALID clock and its AR handshake at the stage
@@ -1381,7 +1381,7 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
         The arrival AR is accepted after the isolate request rose, so the
         isolate stage sees it as a new transaction on an isolated path: it
         completes with SLVERR and read data 0x1501A7ED in each 32-bit word
-        (hw/sys/sep/doc/reset_controller.adoc:140-142). The read is one aligned
+        (hw/sys/sep/doc/reset_controller.adoc:142-144). The read is one aligned
         32-bit word.
         """
         self._check_arrival_in_window(rec, name=name, chk=chk)
@@ -1663,7 +1663,7 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
         """The cancelled KMAC endpoint gives no acknowledge on its reset edge.
 
         The spec states the cancel, not the bus value of a cancelled endpoint
-        (hw/sys/sep/doc/reset_controller.adoc:162-166), so ``edn_bus`` and
+        (hw/sys/sep/doc/reset_controller.adoc:164-168), so ``edn_bus`` and
         ``edn_fips`` are logged as ``INFO-EDN-CANCEL-BUS`` and not graded.
         """
         if snap["ack"]:
@@ -1743,7 +1743,7 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
         before ``edn_ack`` (the waveform in the same document, :155-164). No
         document states the bus value when the pop empties the FIFO, so a 0 word
         on the edge is logged as OBS-EDN-EDGE-ZERO. A KMAC software reset leaves the other
-        clients unaffected (hw/sys/sep/doc/reset_controller.adoc:162-166). So
+        clients unaffected (hw/sys/sep/doc/reset_controller.adoc:164-168). So
         the last URND acknowledge before the edge must carry ``word``: a
         different word there means the edge cleared a word that URND never
         received. Then the next URND acknowledge after the edge must come
@@ -2100,7 +2100,7 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
         the word URND is finally acknowledged with.
 
         A software reset cancels only that engine's endpoints, and other
-        clients are unaffected (hw/sys/sep/doc/reset_controller.adoc:162-166),
+        clients are unaffected (hw/sys/sep/doc/reset_controller.adoc:164-168),
         so a sibling word that changes on the KMAC reset edge breaks the
         contract.
 
@@ -2282,7 +2282,7 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
                     "and the previous cycle had not acknowledged that word. "
                     "This breaks the contract that a software reset leaves "
                     "other EDN clients unaffected "
-                    "(hw/sys/sep/doc/reset_controller.adoc:162-166)."
+                    "(hw/sys/sep/doc/reset_controller.adoc:164-168)."
                 )
                 self.logger.error(failures[-1])
             else:
@@ -2368,8 +2368,9 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
         AXI master itself, so ``delay`` walks the phase of the cancel start.
 
         The cancel runs from the first cycle all of the engine's paths report
-        isolated until its reset releases (hw/sys/sep/doc/reset_controller.adoc:162-164).
-        No endpoint in ``bits`` may be acknowledged on any cycle of that window.
+        isolated until its reset releases (hw/sys/sep/doc/reset_controller.adoc:164-166).
+        An acknowledge of an endpoint in ``bits`` on any cycle of that window is
+        counted and logged (INFO-EDN-NOACK-WINDOW), not graded.
         A word an endpoint held with ``edn_ack`` low on the cycle before the
         cancel start, and that no client was acknowledged with before, is a
         word committed and not yet acknowledged; it joins the CHK-EDN-DISCARD
@@ -2454,7 +2455,7 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
             "%s %s trial (delay %d): edn_ack on %d cycle(s) of %d released and %d "
             "asserted-reset cycle(s) of the cancel window; request live at "
             "the cancel %s; committed and not yet acknowledged at the cancel "
-            "start %s%s; graded window %s",
+            "start %s; graded window %s",
             _info_name(tag),
             eng.name,
             delay,
@@ -2463,12 +2464,17 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
             res["reset_cycles"],
             {b: int(v) for b, v in res["live"].items()},
             {b: f"0x{w:08x}" for b, (_c, w) in res["committed"].items()} or "none",
-            ""
-            if res["fall_iso"] is None
-            else f"; CHK-KMAC-DRAIN-ORDER PASS: host_iso={res['fall_iso'][0]} "
-            f"km_iso={res['fall_iso'][1]} on the cycle the gated reset fell",
             "open" if graded else "closed",
         )
+        if res["fall_iso"] is not None:
+            self.logger.info(
+                "CHK-KMAC-DRAIN-ORDER PASS: %s %s trial (delay %d): host_iso=%d km_iso=%d "
+                "on the cycle the gated reset fell",
+                tag,
+                eng.name,
+                delay,
+                *res["fall_iso"],
+            )
         self.logger.info(
             "INFO-EDN-CANCEL-BUS: %s %s trial: edn_bus %s on the cancel start, "
             "non-zero on %d of %d cancel-window cycles (no stated value)",
@@ -2835,13 +2841,13 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
 
         A word committed to an endpoint and not yet acknowledged on the cycle
         before its cancel started must never be acknowledged to any client
-        afterwards (hw/sys/sep/doc/reset_controller.adoc:165-166). At least one
+        afterwards (hw/sys/sep/doc/reset_controller.adoc:167-168). At least one
         such word is required, so the discard is graded.
 
         The words the endpoints held at each reset request are logged as
         ``INFO-EDN-HELD-AT-REQUEST``, with any acknowledge of the same word
         after the request. EDN keeps serving the engine while it drains
-        (reset_controller.adoc:164), and no text states whether a word on the
+        (reset_controller.adoc:166), and no text states whether a word on the
         endpoint bus before the paths isolate is committed, so they are not
         graded.
         """

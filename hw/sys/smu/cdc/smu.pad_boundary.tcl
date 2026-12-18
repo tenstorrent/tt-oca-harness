@@ -32,6 +32,15 @@ if { [sizeof_collection $avs_clk_pin] > 0 } {
     cdc_group_extra PERIPHERALCLK {AVS_CLK_FROM_PERIPHERALCLK_GPIO}
 }
 
+# SMC's GPIO pad delays on SMU's ports. When SMU inherits its children's clocks the AVS
+# pad clock exists only from here, so smu_io_delays.sdc leaves the file to this point.
+# SPI stays in the generic pad model: SMU has none of the SPI read ports that file times.
+if { $smu_full_hier && !$smu_owns_child_copies } {
+    set gpio_sys_clk SMUCLK
+    set gpio_spi_timed 0
+    source -echo [file join $ocah_smu_sys_dir smc synth smc_gpio_io_delays.sdc]
+}
+
 # SPI.CLK is the SEP SPI host's SCK, a flop output toggled on SMUCLK, so it and the
 # copy driven onto core2pad_o[9] belong to the SMUCLK domain. The copy returning on
 # pad2core_i[9] crosses the pad and stays its own domain. Without SEP, spi_clk_i is

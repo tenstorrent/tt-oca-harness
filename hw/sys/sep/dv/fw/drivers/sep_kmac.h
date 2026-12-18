@@ -82,7 +82,7 @@ static inline void sep_kmac_cfg_write(uint32_t value) {
     sep_kmac_wr(SEP_TOP_KMAC_CFG_SHADOWED_BASE_ADDR, value);
 }
 
-// Run a KMAC128 over the 4-byte message "test" with a zero key and the "KMAC"
+// Run a KMAC128 over the 8 bytes "test" || 01 00 02 00 with a zero key and the "KMAC"
 // cSHAKE prefix, using software entropy. Returns 0 on success (the unmasked
 // digest share0^share1 is written to digest_out[8]), 1 on idle-timeout,
 // 2 on done-timeout, 3 on a nonzero KMAC ERR_CODE, 4 if the done status did not
@@ -119,7 +119,8 @@ static inline int sep_kmac128_sw_smoke(uint32_t digest_out[8]) {
 
     sep_kmac_wr(SEP_TOP_KMAC_CMD_BASE_ADDR, SEP_KMAC_CMD_START);
     sep_kmac_wr(SEP_TOP_KMAC_MSG_FIFO_BASE_ADDR, 0x74736574u); // "test", little-endian
-    sep_kmac_wr(SEP_TOP_KMAC_MSG_FIFO_BASE_ADDR, 0x00020001u); // right_encode(256)
+    // Bytes 0x01 0x00 0x02 (right_encode(256)) and one 0x00 byte.
+    sep_kmac_wr(SEP_TOP_KMAC_MSG_FIFO_BASE_ADDR, 0x00020001u);
     sep_kmac_wr(SEP_TOP_KMAC_CMD_BASE_ADDR, SEP_KMAC_CMD_PROCESS);
 
     t = SEP_KMAC_TIMEOUT;

@@ -5,11 +5,9 @@
 //
 // Bring up clocks and cold reset, host the primary JTAG/DTP path, route the SMU AXI
 // crossbar toward SMN, and expose SMC and SEP memory, eFuse, GPIO, telemetry, reset-unit,
-// and debug interfaces to the integrator. smu holds two instances, smc and sep_dtp_wrap (the
-// DTP, the SEP, the crossbar and the AXI adapters), joined by wires only, so an integrator that
-// needs them in separate partitions instantiates the two directly with the same connections.
-// When CFG.SEP is 0, SEP apertures and SEP-gated ports are tied off, and the SMC connects to the
-// external AXI ports through ID-width converters instead of the crossbar. When CFG.JTAG_ENABLE is 0, the DTP holds no TAP: an
+// and debug interfaces to the integrator. When CFG.SEP is 0, SEP apertures and SEP-gated
+// ports are tied off, and the SMC connects to the external AXI ports through ID-width
+// converters instead of the crossbar. When CFG.JTAG_ENABLE is 0, the DTP holds no TAP: an
 // external JTAG block drives the TAP-side jtag_* inputs, smu ignores the JTAG pin inputs, and the
 // JTAG pin outputs carry constant values. With CFG.JTAG_ENABLE at 1, smu ignores the TAP-side
 // inputs.
@@ -478,7 +476,9 @@ module smu #(
                                                 // is 0. Signals must be 16-bit aligned within it.
 
   output logic [smc_pkg::NumGpioWraps-1:0]   gpio_interrupt_o,  // GPIO wrap interrupt outputs.
-  output logic [smc_config_pkg::NumUart-1:0] uart_interrupt_o  // UART interrupt outputs.
+  output logic [smc_config_pkg::NumUart-1:0] uart_interrupt_o,  // UART interrupt outputs.
+  output logic [smc_config_pkg::NumI2c-1:0]  i2c_interrupt_o,   // I2C interrupt outputs.
+  output logic [smc_config_pkg::NumI3c-1:0]  i3c_interrupt_o    // I3C interrupt outputs.
 );
 
   //--------------------------------------------------------------------------
@@ -720,7 +720,9 @@ module smu #(
     .i3c_rlt_mem_sink_o              (i3c_rlt_mem_sink_o),
 
     .gpio_interrupt_o                (gpio_interrupt_o),
-    .uart_interrupt_o                (uart_interrupt_o)
+    .uart_interrupt_o                (uart_interrupt_o),
+    .i2c_interrupt_o                 (i2c_interrupt_o),
+    .i3c_interrupt_o                 (i3c_interrupt_o)
   );
 
   //--------------------------------------------------------------------------

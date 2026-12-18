@@ -170,6 +170,7 @@ _LANE_MAX = 5  # LANE_MAX in the firmware
 # Sectors of the lane leg: above the standard leg's sectors (1..31 and their
 # neighbours), inside the 16 MiB flash model.
 _LANE_SECTORS = range(32, 4096)
+_FW_READ_PASS = "CHK-PROGRAM/CHK-READ PASS: PP + READ match the pattern"
 _FW_ORDER = re.compile(r"INFO-SPI-BYTEORDER fw order=(lsb_first|msb_first|undecided)")
 _LANE_LINE = re.compile(
     r"(CHK-SPI-LANE-(?:READ|PROGRAM)) PASS: op=0x([0-9a-f]{8}) width=x(\d) "
@@ -425,6 +426,7 @@ class sep_spi_ot_flash_cmd_rand_test(sep_base_test):
             )
             pp_wire = self._golden_check(flash, cfg, order)
             self._adopt_fw_order(order)
+            self._read_fw_check()
             if cfg is not None:
                 sb.expect_tx(cfg.addr, cfg.pp_bytes(), label="primary program")
                 sb.expect_tx(cfg.neigh_addr, cfg.neigh_bytes(), label="neighbour program")
@@ -461,6 +463,19 @@ class sep_spi_ot_flash_cmd_rand_test(sep_base_test):
                 await spi_lane_fcov(_TEST, "opcode", lanes=entry.lanes, opcode=entry.opcode)
                 await spi_lane_fcov(_TEST, "data", lanes=entry.lanes, rx=not entry.is_program)
         order.log_info(self.logger, self.random_seed())
+
+    def _read_fw_check(self) -> None:
+        """CHK-READ: the firmware console holds one primary PP + READ pattern PASS line."""
+        console = self.sb.console_text()
+        lines = [ln for ln in console.splitlines() if ln.startswith(_FW_READ_PASS)]
+        if len(lines) != 1:
+            raise AssertionError(
+                f"CHK-READ FAIL seed={self.random_seed()}: firmware console holds "
+                f"{len(lines)} {_FW_READ_PASS!r} line(s), expected 1. Console was:\n{console}"
+            )
+        self.logger.info(
+            "CHK-READ PASS seed=%d: firmware reported %r", self.random_seed(), lines[0]
+        )
 
     def _adopt_fw_order(self, order: SepSpiByteOrder) -> None:
         """Take the RXDATA order the firmware found at CHK-JEDEC; it must be ``lsb_first``."""

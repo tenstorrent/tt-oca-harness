@@ -29,7 +29,7 @@ Only"; ``vendor/lowRISC/opentitan/overlay/regs/secure_dma/regs/gen/adoc/secure_d
   bit on ``sep_ras_probe_o``, and the status read after the wait grades it;
 * a partial write (a byte strobe that misses a byte the register owns) to an
   AES or watchdog register answers SLVERR and latches that block's bit alone
-  (``hw/sys/sep/regs/blocks/sep_cpu_ctrl/sep_cpu_ctrl.rdl:403-407``); the register
+  (``hw/sys/sep/regs/blocks/sep_cpu_ctrl/sep_cpu_ctrl.rdl:410-414``); the register
   value after it is logged as ``OBS-PARTIAL-KEPT`` and not graded;
 * the vector bit of each of sources 41, 42 and 43 rises in the run
   (``hw/sys/sep/doc/interrupts.adoc:22-23`` "Bit ``i`` of that vector is PIC
@@ -91,7 +91,7 @@ Checkers:
                   ``threshold[31:0] = 0x0``). No specification sentence states
                   the register value after the refused write, so the read after
                   it is logged as ``OBS-PARTIAL-KEPT`` and not graded. Sources:
-                  ``sep_cpu_ctrl.rdl:403-407`` "a partial write: a byte strobe
+                  ``sep_cpu_ctrl.rdl:410-414`` "a partial write: a byte strobe
                   that misses a byte the register owns ... also received
                   SLVERR"; ``hw/sys/sep/doc/crypto.adoc:155-161`` (AES bridge
                   bit); ``hw/sys/sep/doc/watchdog.adoc:19`` (watchdog bridge);
@@ -142,7 +142,7 @@ Checkers:
                   after the host-path fault, a write of 1 to DMA STATUS.ERROR
                   reads ERROR = 0 and leaves host_path_err = 1 and source 42
                   (vector bit 41) high. Sources:
-                  ``hw/sys/sep/regs/blocks/sep_cpu_ctrl/sep_cpu_ctrl.rdl:357-359``
+                  ``hw/sys/sep/regs/blocks/sep_cpu_ctrl/sep_cpu_ctrl.rdl:364-366``
                   "Secure DMA bridge fault status. Each bit is latched in
                   hardware and held until the corresponding DMA_BUS_ERR_CLEAR
                   write. These bits also drive dedicated PIC sources.";
@@ -152,7 +152,7 @@ Checkers:
                   error bits are write-one-to-clear". Control: the next cell
                   (``cell=host_only`` of CHK-DMA-CLR) writes 1 to
                   DMA_BUS_ERR_CLEAR and needs host_path_err = 0 and source 42
-                  low (``sep_cpu_ctrl.rdl:388-389`` "Writing 1 emits a single-cycle
+                  low (``sep_cpu_ctrl.rdl:395-396`` "Writing 1 emits a single-cycle
                   clear pulse to both latches").
   CHK-RACE        a same-cycle fault and clear leaves the latch set. The
                   whole status register is graded: for a peripheral latch,
@@ -167,10 +167,10 @@ Checkers:
   CHK-BRIDGE-HOLE-SI
                   an SI 32-bit read of a drawn unbacked HMAC word, through an
                   inbound entry that allows it, answers SLVERR with 0xFFFFFFFF
-                  (``hw/sys/sep/regs/include/sep_memory_map.rdl:33``, the HMAC
+                  (``hw/sys/sep/regs/include/sep_memory_map.rdl:29``, the HMAC
                   hole response; the response is the answer at the inbound
                   AXI port,
-                  ``hw/sys/sep/doc/memory_map.adoc:69-72``). The read runs with
+                  ``hw/sys/sep/doc/memory_map.adoc:71-74``). The read runs with
                   the owner window closed.
 
 Watchdog leg on the SMN inbound master (``m_axi``), last, with the owner
@@ -244,7 +244,7 @@ the DMA register-bridge fault, a level sticky until DMA_BUS_ERR_CLEAR;
 ``periph_bus_err[i]`` is the register-bridge fault of block ``i`` of
 ``periph_bus_err_e`` (aes 0, hmac 1, kmac 2, otbn 3, csrng 4, edn 5, wdt 6), a
 level sticky until its PERIPH_BUS_ERR_CLEAR bit. A write of 1 is the clear
-(``sep_cpu_ctrl.rdl:388-389``, ``:406-407``, ``:473-474``). The leaf compares the bench tap
+(``sep_cpu_ctrl.rdl:395-396``, ``:413-414``, ``:480-481``). The leaf compares the bench tap
 ``sep_ras_probe_o`` (``env/sep_ras_map``) on every clock with its latch model
 (the faults it drove minus the bits it cleared), per field and per block bit
 of ``periph_bus_err_e``, never through the PERIPH_BUS_ERR_STATUS field mask.
@@ -353,9 +353,6 @@ from seq_lib.sep_sram_inbound_burst_seq import capture_ax
 
 TEST = "sep_cpu_bridge_fault_matrix_rand_test"
 RESP_OKAY, RESP_SLVERR, RESP_DECERR = 0, 2, 3
-# HMAC hole response: SLVERR, read data 0xFFFFFFFF
-# (hw/sys/sep/regs/include/sep_memory_map.rdl:33).
-SI_HOLE_RDATA = 0xFFFF_FFFF
 RESP_NAME = {0: "OKAY", 1: "EXOKAY", 2: "SLVERR", 3: "DECERR"}
 
 # Blocks with a fault/clear pulse pair on sep_cpu_ctrl_err_pulse_probe_o that
@@ -1394,11 +1391,13 @@ class sep_cpu_bridge_fault_matrix_rand_test(sep_base_test):
             return seq.resp_code, seq.rdata & 0xFFFF_FFFF
 
         resp, rdata = await self._info_hole("si", "hmac", self.c.si_hole, _si)
+        exp = expected_unbacked(self.c.si_hole, "r")
         line = (
             f"init=si block=hmac addr=0x{self.c.si_hole:08x} resp={RESP_NAME.get(resp, resp)} "
-            f"rdata=0x{rdata:08x} expect=SLVERR/0x{SI_HOLE_RDATA:08x}"
+            f"rdata=0x{rdata:08x} expect={RESP_NAME.get(exp.resp, exp.resp)}/0x{exp.rdata:08x} "
+            f"({exp.cell})"
         )
-        if (resp, rdata) != (RESP_SLVERR, SI_HOLE_RDATA):
+        if (resp, rdata) != (exp.resp, exp.rdata):
             self._fail("CHK-BRIDGE-HOLE-SI", line)
         self._pass("CHK-BRIDGE-HOLE-SI", line)
         await ibank.restore_reset(0)

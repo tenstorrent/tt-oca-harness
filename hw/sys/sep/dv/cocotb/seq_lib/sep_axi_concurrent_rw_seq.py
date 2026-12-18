@@ -170,6 +170,7 @@ class AdapterPortObserver:
         self.overlap_cycles = 0  # cycles with 2+ valids up, one of them AR
         self.stall_run = 0
         self.max_stall_run = 0
+        self.x_cycles = 0
 
     def start(self) -> None:
         self.reset()
@@ -188,8 +189,9 @@ class AdapterPortObserver:
             try:
                 chan = int(self.signal.value)
             except ValueError:
-                # An X on the port during this window is not a stall verdict;
-                # skip the cycle rather than score it either way.
+                # Counted, not scored as a stall: the leaf fails CHK-CONCURRENT-STIM
+                # on a nonzero x_cycles.
+                self.x_cycles += 1
                 continue
             for name, vbit, rbit in pairs:
                 if chan & vbit and self.valid_cycle[name] is None:
@@ -238,7 +240,8 @@ class AdapterPortObserver:
             f"valid(aw={self.valid_cycle['aw']},w={self.valid_cycle['w']},"
             f"ar={self.valid_cycle['ar']}) "
             f"hs(aw={self.hs_cycle['aw']},w={self.hs_cycle['w']},ar={self.hs_cycle['ar']}) "
-            f"overlap={self.overlap_cycles}cyc max_all_ready_low={self.max_stall_run}cyc"
+            f"overlap={self.overlap_cycles}cyc max_all_ready_low={self.max_stall_run}cyc "
+            f"x_cycles={self.x_cycles}"
         )
 
 
@@ -263,6 +266,7 @@ class SepAxiConcurrentRw:
         self.covered: int = 0
         # First handshake cycle of each channel at the adapter port, per cell.
         self.hs: dict[str, int | None] = {"aw": None, "w": None, "ar": None}
+        self.x_cycles = 0
         self.unreachable: str | None = None
         # Set once a lane adapter has stalled. It cannot be cleared without a
         # reset, so the walk stops rather than reporting later cells as
@@ -616,6 +620,7 @@ class SepAxiConcurrentRw:
         self.presented = obs.presented()
         self.observation = obs.summary()
         self.hs = dict(obs.hs_cycle)
+        self.x_cycles = obs.x_cycles
         self.test.logger.info(
             "CHK-CONCURRENT-STIM %s: requested=%s presented=%s %s.INTR_ENABLE %s",
             "OK " if self.presented == cfg.order else "DIFF",

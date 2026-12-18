@@ -37,7 +37,7 @@ Checks:
                        that vector and the marker is the one planted there.
                        Probe in the same line, here and in every check below
                        that grades a start at or away from a programmed vector
-                       (CHK-RSTVEC-PERSIST, -PERSIST-DBG, -PERSIST-COLD and
+                       (CHK-RSTVEC-PERSIST, -PERSIST-DBG, CHK-RSTVEC-COLD-CLEAR and
                        CHK-RSTVEC-TAPRST): ``dbg_disable_stap_sep_o`` reads 0 on
                        the sample of the ``sep_cpu_reset_n`` rise, so the CPU
                        takes its vector from the TDR in that reset.
@@ -63,15 +63,23 @@ Checks:
                        PRM cited at cpu.adoc:23, Debug Support, names that
                        specification as the one the core conforms to). The other
                        ``dmcontrol`` bits are logged, not graded.
-  CHK-RSTVEC-PERSIST-COLD: after an ``rst_ni`` cold reset (SRAM images written
-                       again on the falling ``clk_i`` edge after the SRAM reset
-                       zeroing that follows the cold reset) the same three
-                       values hold.
+  CHK-RSTVEC-COLD-CLEAR: after an ``rst_ni`` cold reset with ``A1`` in the TDR
+                       (SRAM images written again on the falling ``clk_i``
+                       edge after the SRAM reset zeroing that follows the cold
+                       reset) the first fetch covers 0x1004_0000, the first
+                       retired PC is 0x1004_0000 and the marker is ``M_ROM``
+                       (cpu.adoc Reset Vector: a SEP cold reset resets the TAP
+                       and the TDR).
                        Positive probes: the reset is a cold epoch, the
                        ``sep_cpu_reset_n`` tap falls, ``jtag_trst_ni`` reads 1
                        on every sample of the leg and
                        ``sep_fuse_sense_done_o`` falls and reads 1 again. The
-                       two legs run in a drawn order after CHK-RSTVEC-PERSIST.
+                       leg then gives five TMS-high TCK cycles and writes
+                       ``A1`` under a CPU reset (CTRL-TDR-REARM: the start is
+                       at ``A1`` with marker ``M1``), as the Programmer's Guide
+                       redirect procedure states after a cold reset. This leg
+                       and the CHK-RSTVEC-PERSIST-DBG leg run in a drawn order
+                       after CHK-RSTVEC-PERSIST.
   CHK-RSTVEC-TAPRST  : after a TAP reset (``jtag_trst_ni`` or Test-Logic-Reset)
                        and a CPU reset the first retired PC is 0x1004_0000 and
                        the marker is ``M_ROM``, with the TDR at its default or
@@ -127,7 +135,7 @@ Checks:
                        at the value it wrote before the pulse. ``ndmreset``
                        resets the core complex only; the system and scratch
                        registers and the watchdog keep their state
-                       (cpu.adoc:298-306). Control CTRL-NDMRESET-SCOPE-ARMED:
+                       (cpu.adoc:343-358). Control CTRL-NDMRESET-SCOPE-ARMED:
                        the last routine pass before the pulse compared all
                        four true, and each written value differs from the RDL
                        reset value of its register.
@@ -141,7 +149,8 @@ Checks:
                        after the tap rise, and one reset a ``rom_req``.
   CTRL-RUNREQ         : (control) the first retirement falls inside the
                        observation window after the tap rise, for the drawn
-                       ``ext_boot_seq_done_i`` delay and for the zero delay.
+                       ``ext_boot_seq_done_i`` delay ``d`` after the power-on
+                       TAP reset and for the zero delay.
   CTRL-TAPRST-IR      : (control) in step 7, the data register scan under IR
                        0x18 before the Test-Logic-Reset captures the TDR
                        content 0x1004_0000, so 0x18 is selected as the reset
@@ -160,16 +169,27 @@ Checks:
                        firmware start-up sets it). One line per
                        access (watchdog.adoc Bus Interface: the 64-bit port is
                        narrowed to the 32-bit ``aon_timer`` register block).
-                       The (a) read-back is graded on the bus: an AR of size 8
-                       to the pair after the write's B, and an R beat that
-                       carries the written value. No TT text states the BRESP
-                       or RRESP code of these accesses, so the codes are logged
-                       (INFO-WDT-STORE-RESP) and not graded.
+                       The (a) read-back is two 32-bit system-bus reads, one
+                       per word of the pair, graded on the bus: each an AR of
+                       size 4 to its word after the write's B, and an R beat
+                       whose lanes of that word carry the written word. The
+                       spec does not settle the result of a 64-bit debug
+                       system-bus read of the WDT: watchdog.adoc:19 narrows the
+                       64-bit port through an ``axi_dw_converter``, and
+                       otbn.adoc:53-55 says the AXI-to-AXI-Lite converter
+                       rejects non-modifiable accesses, which debug system-bus
+                       reads are (AxCACHE ``0b0000``, cpu.adoc:124-125). One
+                       64-bit read of the first pair is logged
+                       (OBS-WDT-SB64-READ) and not graded.
+                       ``sberror`` of the write and of each read must be 0,
+                       since only addresses outside the 64-byte register window
+                       answer SLVERR (``hw/sys/sep/doc/watchdog.adoc:19``). The
+                       BRESP and RRESP codes are logged (INFO-WDT-STORE-RESP).
                        Graded only in the ``_wdt_store`` entries.
   CHK-IFU-AXCACHE    : every AR handshake on the PR-IFU tap (the IFU port of
                        the core, ``arvalid`` and ``arready`` high) in the whole
                        leaf carries ARCACHE ``0b1111``: instruction fetches
-                       carry ``0b1111`` (cpu.adoc:122). Control: at least one
+                       carry ``0b1111`` (cpu.adoc:124). Control: at least one
                        handshake per reset epoch.
   CHK-DBG-AXBURST, CHK-DBG-AXLOCK, CHK-DBG-AXQOS, CHK-DBG-AXCACHE:
                        every AW and AR that the debug-module system bus issues
@@ -179,13 +199,18 @@ Checks:
                        AxBURST 0b01, AxLOCK 0, AxQOS 0b0000, AWCACHE 0b1111 and
                        ARCACHE 0b0000. Read on the PR-DBG-IN-ATTR tap (the
                        debug master before the fabric): one line per beat and a
-                       summary per field and channel; a channel whose beat
-                       count differs from the number of (a) accesses fails.
+                       summary per field and channel; an AW count other than
+                       one per pair, or an AR count other than two per pair
+                       plus the logged 64-bit read, fails.
   CHK-TDOEN-SHIFT    : ``jtag_tdoEn_o`` reads 1 at every TDO sample that the
                        JTAG driver takes in Shift-DR and in Shift-IR, over every
-                       scan of the leaf (port_table.adoc:33: JTAG test data out
-                       enable). The sample is the driver's TDO read (TCK low
-                       phase, ReadOnly). Both sample counts must be non-zero.
+                       scan of the leaf. port_table.adoc:32-33 routes
+                       ``jtag_tdo_o`` and its enable to the JTAG pads through
+                       the DTP STAP, which conforms to IEEE 1149.1-2013
+                       (jtag_intf_unit/doc/index.adoc:26): TDO is active only
+                       in Shift-DR and Shift-IR. The sample is the driver's TDO
+                       read (TCK low phase, ReadOnly). Both sample counts must
+                       be non-zero.
   INFO-TDOEN-IDLE    : logged, not graded: per other TAP state, the number of
                        ``jtag_tdoEn_o`` samples at 0, at 1 and at X or Z.
   CHK-MEMIF-WDT-RST  : on every ``clk_i`` cycle of each ``wdt_rst_ni`` CPU
@@ -216,12 +241,19 @@ The expected vectors come from the specification (0x1004_0000) and the drawn
 ``A1``/``A2``; the markers and written values come from the staged images. No
 expected value is read from the DUT.
 
-The core TAP pins are bench-owned for the whole leaf. At power-on
-``jtag_trst_ni`` presents 1 and then 0, so the asynchronous TAP reset fires,
-and it stays low through the first cold reset. It rises after the first cold
-reset with TCK, TMS and TDI idle, so the second and third cold resets run with
-no TAP reset and grade the TDR default that the power-on TAP reset left. From
-step 7 the TAP is driven
+The core TAP pins are bench-owned for the whole leaf. The TAP is held in
+reset while ``dbg_disable_o.stap_sep`` is 1, and the hold releases on the
+second ``jtag_tck_i`` rise after the level falls. In the first cold reset the
+leaf keeps ``ext_boot_seq_done_i`` low, so the CPU stays in reset while fuse
+sense runs, waits for ``dbg_disable_stap_sep_o`` to read 0 (a bounded wait that
+fails the leaf), gives two TMS-high TCK rises, which clock the TAP in reset and
+release the hold, and then takes ``jtag_trst_ni`` from 1 to 0: the power-on TAP
+reset. ``ext_boot_seq_done_i`` rises ``d``
+``clk_i`` cycles after the TRST fall, so ``d`` is the delay from the TAP reset
+to the last term of the CPU reset release. TRST stays low through the first
+cold reset and rises after it with TCK, TMS and TDI idle, so the second and
+third cold resets run with no TAP reset and grade the TDR default that the
+power-on TAP reset left. From step 7 the TAP is driven
 through ``env/sep_jtag_dmi`` on the shared ``OcahJtagMasterDriver``, with a TCK
 period of the drawn number of ``clk_i`` periods.
 
@@ -238,9 +270,8 @@ compares, not the bus response, decide whether a register holds its value.
 The ``ndmreset`` leg runs after the last scope leg. The restarted core runs the
 ROM entry and the routine again, so the later legs start from a routine pass
 as the earlier legs do. In the main entry the WDT store leg runs after the
-``ndmreset`` leg. The
-bench sets a flag word in
-the SRAM; the routine reads it after each spin and jumps to the store routine,
+``ndmreset`` leg. The bench sets a flag word in the SRAM with a 64-bit
+debug-module system-bus write; the routine reads it after each spin and jumps to the store routine,
 which issues the (b) and (c) stores, reads each register back and stores the
 read value to the mailbox, then stores an end record and idles in a self-loop.
 In the main entries the staged store routine holds no store: it stores the end
@@ -295,7 +326,7 @@ from dataclasses import dataclass, field
 
 import cocotb
 import pyuvm
-from cocotb.triggers import ClockCycles, ReadOnly, RisingEdge, Timer
+from cocotb.triggers import ClockCycles, FallingEdge, ReadOnly, RisingEdge, Timer
 from env.sep_fabric_tap import SepFabricTap, check_axfield
 from env.sep_fcov_gate import close_graded_window, open_graded_window, set_rstvec_persist_pass
 from env.sep_mem_backdoor import sram_array, sram_ecc_word, wait_sram_init_done
@@ -311,7 +342,7 @@ WDT_STORE_LEG = "wdt_store"
 
 ROM_BASE = sym("SEP_BOOT_ROM_MEM_BASE_ADDR")
 # hw/sys/sep/doc/rom.adoc:7-10 (RESET_VEC is the Boot ROM base) and
-# hw/sys/sep/doc/cpu.adoc:243-244 (the TDR resets to the Boot ROM base): the first
+# hw/sys/sep/doc/cpu.adoc:245-246 (the TDR resets to the Boot ROM base): the first
 # CPU fetch after reset with the default TDR is at the boot ROM base.
 DEFAULT_RESET_PC = ROM_BASE
 ROM_WORDS = sym("SEP_BOOT_ROM_MEM_SIZE") // 8
@@ -324,7 +355,8 @@ VEC_LO = 0x1000_1000
 VEC_HI = 0x1003_F000
 ROUTINE = SRAM_BASE + 0x400
 NMI_HANDLER = SRAM_BASE + 0x300
-# Store-leg flag (one 64-bit SRAM word, written by backdoor) and store routine.
+# Store-leg flag (one 64-bit SRAM word, written by a debug-module system-bus write) and
+# store routine.
 ST_FLAG = SRAM_BASE + 0x100
 STORE_RT = SRAM_BASE + 0xC00
 
@@ -400,10 +432,10 @@ DBG_ATTR = (
     ("CHK-DBG-AXQOS", "qos", 4, 0b0000, 0b0000),
     ("CHK-DBG-AXCACHE", "cache", 4, 0b1111, 0b0000),
 )
-# hw/sys/sep/doc/cpu.adoc:122: "Instruction fetches carry `0b1111`".
+# hw/sys/sep/doc/cpu.adoc:124: "Instruction fetches carry `0b1111`".
 IFU_ARCACHE = 0b1111
 DBG_ATTR_CITE = "EL2 PRM core complex signals, sb_axi_aw*/sb_axi_ar* hardwired (cpu.adoc:23)"
-NDM_SCOPE_CITE = "cpu.adoc:298-306, ndmreset resets the core complex only"
+NDM_SCOPE_CITE = "cpu.adoc:343-358, ndmreset resets the core complex only"
 
 # The mailbox address has bit 55 clear, so the SMU path delivers it non-secure.
 FILTER_CFG_OPEN = (
@@ -429,6 +461,8 @@ PASS_BOUND = 400_000  # clk_i cycles for one routine pass record
 # clk_i cycles from a reset release to the sep_cpu_reset_n rise; real fuse sense runs
 # between the two after a cold reset.
 RISE_BOUND = 200_000
+# jtag_tck_i rises that release the core TAP reset hold after SEP core debug opens.
+TAP_HOLD_TCK_RISES = 2
 B_BOUND = 2_000  # clk_i cycles for the write responses of the outbound stores
 QUIET = 8  # clk_i cycles after the last write response before a CPU reset
 SPIN = 400  # spin-loop iterations after each routine pass
@@ -1324,21 +1358,21 @@ class sep_cpu_reset_entry_test(sep_base_test):
         set_rstvec_persist_pass(False, self.logger)
 
     # ---------------------------------------------------------------- legs
-    async def _power_on(self) -> tuple[_Epoch, int]:
-        """Step 4: the first cold reset, with ext_boot_seq_done_i delayed by d."""
+    async def _power_on(self, tap_reset: bool = True) -> tuple[_Epoch, int]:
+        """Step 4: the first cold reset; with ``tap_reset`` the power-on TAP reset, then
+        ext_boot_seq_done_i d cycles after the TRST fall.
+
+        Without ``tap_reset`` ext_boot_seq_done_i rises d cycles after the rst_ni
+        release and jtag_trst_ni stays high.
+        """
         dut = cocotb.top
         self.drive_idle_defaults(dut, cpu_run=True, rst_vec=0)
         dut.ext_boot_seq_done_i.value = 0
-        # Power-on TAP reset on the bench-owned pins: jtag_trst_ni presents 1 and
-        # then 0, so the asynchronous TAP reset fires (a level that is low from
-        # time 0 has no falling edge) and the TDR holds its default. TRST stays
-        # low through the first cold reset.
         for pin, val in (("jtag_tck_i", 0), ("jtag_tms_i", 1), ("jtag_tdi_i", 0)):
             getattr(dut, pin).value = val
         dut.jtag_trst_n_i.value = 1
         dut.jtag_bench_own_i.value = 1
         await self.assert_cold_reset(dut)
-        dut.jtag_trst_n_i.value = 0
         await Timer(1, units="ns")
         self._set_pin(dut, "dbg_rstb_i", 0)
         self._stage_rom()
@@ -1352,9 +1386,63 @@ class sep_cpu_reset_entry_test(sep_base_test):
         await ClockCycles(dut.clk_i, RST_HOLD)
         dut.rst_ni.value = 1
         self._set_pin(dut, "dbg_rstb_i", 1)
+        if tap_reset:
+            await self._power_on_tap_reset()
         await ClockCycles(dut.clk_i, self.d)
         dut.ext_boot_seq_done_i.value = 1
         return ep, 0
+
+    async def _power_on_tap_reset(self) -> None:
+        """Reset the core TAP while ext_boot_seq_done_i holds the CPU in reset.
+
+        The TAP reset is ``jtag_trst_ni`` ANDed with a hold that stays asserted
+        while ``dbg_disable_o.stap_sep`` is 1 and releases on the second
+        ``jtag_tck_i`` rise after it falls (``hw/sys/sep/rtl/sep.sv``, core debug
+        TAP reset). Fuse sense and the debug level do not wait for
+        ext_boot_seq_done_i; the CPU reset does. So the leaf waits for the level
+        to read 0 with the CPU reset still low and gives two TMS-high TCK rises:
+        the TAP state, IR and TDR flops take their reset values on each TCK rise
+        with the TAP reset low, and the hold releases. It then takes
+        ``jtag_trst_ni`` from 1 to 0, which resets the TAP again through the
+        released hold. TRST stays low through the first cold reset.
+        """
+        dut = cocotb.top
+        dis = cpu = None
+        for n in range(RISE_BOUND):
+            await RisingEdge(dut.clk_i)
+            await ReadOnly()
+            dis = self._rd_or_none(dut.dbg_disable_stap_sep_o)
+            cpu = self._rd_or_none(dut.sep_cpu_reset_n_o)
+            if cpu != 0 or dis == 0:
+                break
+        if dis != 0 or cpu != 0:
+            raise AssertionError(
+                f"power-on TAP reset: dbg_disable_stap_sep_o={dis} sep_cpu_reset_n_o={cpu} "
+                f"after {n + 1} clk_i cycles with ext_boot_seq_done_i=0 (expect 0 and 0)"
+            )
+        await FallingEdge(dut.clk_i)
+        half = self.tck_period_ps // 2
+        for _ in range(TAP_HOLD_TCK_RISES):
+            await Timer(half, units="ps")
+            dut.jtag_tck_i.value = 1
+            await Timer(half, units="ps")
+            dut.jtag_tck_i.value = 0
+        await Timer(half, units="ps")
+        dut.jtag_trst_n_i.value = 0
+        await RisingEdge(dut.clk_i)
+        await ReadOnly()
+        cpu = self._rd_or_none(dut.sep_cpu_reset_n_o)
+        if cpu != 0:
+            raise AssertionError(
+                f"power-on TAP reset: sep_cpu_reset_n_o={cpu} at the TRST fall (expect 0)"
+            )
+        self.logger.info(
+            "INFO-TAP power-on TAP reset: dbg_disable_stap_sep_o=0 after %d clk_i cycles, "
+            "tms_high_tck_rises=%d, jtag_trst_ni 1->0, sep_cpu_reset_n=0 ext_boot_seq_done_i=0",
+            n + 1,
+            TAP_HOLD_TCK_RISES,
+        )
+        await FallingEdge(dut.clk_i)
 
     async def _run_req_leg(self, ep: _Epoch, mark: int, d: int, label: str) -> None:
         pc, marker, _ = await self._entry(ep, mark, label)
@@ -1462,7 +1550,7 @@ class sep_cpu_reset_entry_test(sep_base_test):
         if via == "TLR":
             await self.dmi.tap.step_tms(0)
             await self.dmi.tap.shift_ir(IR_RSTVEC, IR_WIDTH, back_to_rti=False)
-            cap = int(await self.dmi.tap.shift_dr(DEFAULT_RESET_PC, RSTVEC_BITS, back_to_rti=True))
+            cap = await self.dmi.shift_dr_known(DEFAULT_RESET_PC, RSTVEC_BITS, "rstvec TLR scan")
             ir_ok = cap == DEFAULT_RESET_PC
             line = (
                 f"ir=0x{IR_RSTVEC:02x} dr_in=0x{DEFAULT_RESET_PC:08x} capture=0x{cap:08x} "
@@ -1481,8 +1569,8 @@ class sep_cpu_reset_entry_test(sep_base_test):
             async def _stage() -> None:
                 self._stage_sram()
                 self.tapw = _TapWatch()
-                scan["cap"] = int(
-                    await self.dmi.tap.shift_dr(self.a1, RSTVEC_BITS, back_to_rti=True)
+                scan["cap"] = await self.dmi.shift_dr_known(
+                    self.a1, RSTVEC_BITS, "rstvec staging scan"
                 )
                 await RisingEdge(cocotb.top.clk_i)
                 scan["tck"] = self.tapw.tck_rises
@@ -1541,7 +1629,7 @@ class sep_cpu_reset_entry_test(sep_base_test):
         head = ~vector & 0xFFFF_FFFF
         scan = (vector << RSTVEC_BITS) | head
         await self.dmi.tap.shift_ir(IR_RSTVEC, IR_WIDTH, back_to_rti=False)
-        cap = int(await self.dmi.tap.shift_dr(scan, bits, back_to_rti=True))
+        cap = await self.dmi.shift_dr_known(scan, bits, "rstvec length scan")
         tail = cap >> RSTVEC_BITS
         # A TDR of length n returns TDI bit k - n on TDO bit k, for k >= n.
         fit = next(
@@ -1627,14 +1715,13 @@ class sep_cpu_reset_entry_test(sep_base_test):
         )
         await self._persist_passed(ok)
 
-    async def _persist_cold_leg(self) -> None:
-        """An rst_ni cold reset at a quiet point; the TDR keeps A1."""
+    async def _cold_clear_leg(self) -> None:
+        """An rst_ni cold reset at a quiet point clears the TDR; then A1 is written again."""
         dut = cocotb.top
         await self._quiet_point()
-        set_rstvec_persist_pass(False, self.logger)
         self.leg = _LegWatch()
         ep, mark = await self._cold_pulse()
-        pc, marker, _ = await self._entry(ep, mark, "persist cold")
+        pc, marker, _ = await self._entry(ep, mark, "cold clear")
         lw, self.leg = self.leg, None
         await ReadOnly()
         sense_after = self._rd_or_none(dut.sep_fuse_sense_done_o)
@@ -1647,20 +1734,47 @@ class sep_cpu_reset_entry_test(sep_base_test):
             and ep.sense_low > 0
             and sense_after == 1
         )
-        ok = self._grade_vector(
-            "CHK-RSTVEC-PERSIST-COLD",
+        self._grade_vector(
+            "CHK-RSTVEC-COLD-CLEAR",
             f"kind={ep.kind} cpu_tap_low={ep.tap_low} trst_low={lw.trst_low} "
-            f"dbg_rstb_low={lw.dbg_low} samples={lw.samples} "
+            f"dbg_rstb_low={lw.dbg_low} samples={lw.samples} tdr_before=0x{self.a1:08x} "
             f"sense=real sense_done_low={ep.sense_low} sense_done_after={sense_after} ",
             ep,
             pc,
             marker,
-            self.a1,
-            "M1",
+            DEFAULT_RESET_PC,
+            "M_ROM",
             probe_ok,
             tdr_in_use=True,
         )
-        await self._persist_passed(ok)
+        # A cold reset also resets the TAP state and the instruction register:
+        # the debugger initializes the TAP again with five TMS-high TCK cycles
+        # and writes the TDR again (doc/programmer/src/dtp-programming.adoc,
+        # SEP Reset Vector Redirect). The later legs start from A1.
+        await self.dmi.tlr()
+
+        async def _arm_a1() -> None:
+            await self._program(self.a1)
+
+        ep, mark = await self._cpu_reset(_arm_a1)
+        pc, marker, _ = await self._entry(ep, mark, "re-arm A1")
+        armed = (pc, marker, ep.dis_at_rise) == (self.a1, "M1", 0) and self._fetch_covers(
+            ep, self.a1
+        )
+        if not armed:
+            self._fail(
+                f"cold re-arm precondition: {self._fetch_text(ep)} first_pc=0x{pc:08x} "
+                f"marker={marker} dbg_disable_stap_sep_o_at_release={ep.dis_at_rise}, "
+                f"expected 0x{self.a1:08x} M1 0"
+            )
+        self.logger.info(
+            "%s: vector=0x%08x first_pc=0x%08x marker=%s dbg_disable_stap_sep_o_at_release=%s",
+            "CTRL-TDR-REARM" if armed else "CTRL-MISSING TDR-REARM",
+            self.a1,
+            pc,
+            marker,
+            ep.dis_at_rise,
+        )
 
     async def _scope_leg(self, via: str, tdr: str, cur_mark: int) -> int:
         """Step 11 sub-leg: retention across a TAP reset, then the CPU reset."""
@@ -1874,7 +1988,9 @@ class sep_cpu_reset_entry_test(sep_base_test):
                             exp,
                             width,
                             DBG_ATTR_CITE,
-                            expect_count=len(SBA_ACCESSES),
+                            expect_count=len(SBA_ACCESSES)
+                            if ch == "aw"
+                            else 2 * len(SBA_ACCESSES) + 1,
                         )
                     except AssertionError as exc:
                         fails = [f"{chk} FAIL: master=debug ch={ch} field={fld} {exc}"]
@@ -1901,7 +2017,7 @@ class sep_cpu_reset_entry_test(sep_base_test):
             f"shift_dr samples={sum(dr)} en1={dr[1]} en0={dr[0]} enx={dr[2]} "
             f"shift_ir samples={sum(ir)} en1={ir[1]} en0={ir[0]} enx={ir[2]} "
             f"first_bad={t.shift_bad} errors={t.errors} expect=1 at every shift sample, "
-            "both counts non-zero (port_table.adoc:33)",
+            "both counts non-zero (port_table.adoc:32-33, jtag_intf_unit/doc/index.adoc:26)",
         )
         shift = {s.name for s in _TdoEnTally.SHIFT}
         idle = {s: c for s, c in t.counts.items() if s not in shift}
@@ -1960,7 +2076,7 @@ class sep_cpu_reset_entry_test(sep_base_test):
             "CHK-RSTVEC",
             "CHK-RSTVEC-PERSIST",
             "CHK-RSTVEC-PERSIST-DBG",
-            "CHK-RSTVEC-PERSIST-COLD",
+            "CHK-RSTVEC-COLD-CLEAR",
             "CHK-RSTVEC-TAPRST",
             "CHK-TRST-SCOPE",
             "CHK-NDMRESET-RESTART",
@@ -2010,9 +2126,9 @@ class sep_cpu_reset_entry_test(sep_base_test):
     async def _graded_steps(self) -> None:
         """Steps 4-12 and the ``ndmreset`` leg inside the graded window; it closes after the last leg."""
         dut = cocotb.top
-        # Steps 4-6: three cold resets with the default TDR. The first runs under
-        # the power-on TAP reset; TRST then rises with TCK idle, so the second and
-        # third run with no TAP reset.
+        # Steps 4-6: three cold resets with the default TDR. The first applies
+        # the power-on TAP reset before the CPU reset releases; TRST then rises
+        # with TCK idle, so the second and third run with no TAP reset.
         ep, mark = await self._power_on()
         await self._run_req_leg(ep, mark, self.d, "cold1")
         self.control_sep_low = ep.sep_low
@@ -2024,7 +2140,7 @@ class sep_cpu_reset_entry_test(sep_base_test):
             self.rd(dut.jtag_tck_i),
             self.rd(dut.jtag_tms_i),
         )
-        await self._sense_done_before_cold2()
+        await self._sense_done_after_first_boot()
         ep, mark = await self._cold_pulse()
         await self._run_req_leg(ep, mark, 0, "cold2")
         # A cold reset from a sensed state drops fuse-sense done (real sense).
@@ -2047,6 +2163,11 @@ class sep_cpu_reset_entry_test(sep_base_test):
         # Step 12: park the routine, then the system-bus accesses for the CHK-DBG-AX* checks.
         await self._store_legs((self._park_leg, self._sba_store_leg))
         self.failures += [e for e in self.st_errors if e.startswith("_park_leg:")]
+        for e in self.st_errors:
+            if not e.startswith("_park_leg:"):
+                self.logger.info(
+                    "INFO-STORE-LEG-ERROR %s (CHK-DBG-AX* grade the beats that reached the tap)", e
+                )
 
     async def _wdt_store_steps(self) -> None:
         """The ``_wdt_store`` entry: first cold reset, TRST release, then the WDT store leg."""
@@ -2056,6 +2177,9 @@ class sep_cpu_reset_entry_test(sep_base_test):
         dut.jtag_trst_n_i.value = 1
         await ClockCycles(dut.clk_i, 2)
         self._make_dmi()
+        # Five TMS-high cycles put the TAP in Test-Logic-Reset before the first
+        # scan (doc/programmer/src/dtp-programming.adoc, SEP Reset Vector Redirect).
+        await self.dmi.tlr()
         await self._store_legs((self._cpu_store_leg, self._sba_store_leg))
 
     async def _store_legs(self, legs: tuple) -> None:
@@ -2115,7 +2239,7 @@ class sep_cpu_reset_entry_test(sep_base_test):
         if not opened:
             raise AssertionError(f"SEP core debug is not permitted with this fuse image: {line}")
 
-    async def _sense_done_before_cold2(self) -> None:
+    async def _sense_done_after_first_boot(self) -> None:
         """Fuse-sense done reads 1 after the first boot, then the shadow matches."""
         dut = cocotb.top
         await RisingEdge(dut.clk_i)
@@ -2125,10 +2249,12 @@ class sep_cpu_reset_entry_test(sep_base_test):
         if sense != 1:
             raise AssertionError(
                 f"real fuse sense did not complete: sep_fuse_sense_done_o={sense} after the "
-                "first boot, so the TAP reset scope cannot grade it"
+                "first boot"
             )
         self._check_efuse_shadow_after_sense()
-        self.logger.info("CTRL-SENSE-DONE: sep_fuse_sense_done_o=1 before cold2 (real sense)")
+        self.logger.info(
+            "CTRL-SENSE-DONE: sep_fuse_sense_done_o=1 after the first boot (real sense)"
+        )
 
     def _make_dmi(self) -> None:
         """The core TAP driver and the DMI on it; TDO samples go through the TDO-enable tally."""
@@ -2194,7 +2320,7 @@ class sep_cpu_reset_entry_test(sep_base_test):
         # Step 9, continued: persistence across a debug-module reset and across a
         # cold reset, in the drawn order.
         for leg in self.persist_order:
-            await (self._persist_dbg_leg() if leg == "dbg" else self._persist_cold_leg())
+            await (self._persist_dbg_leg() if leg == "dbg" else self._cold_clear_leg())
 
         # Step 10: rewrite to A2.
         async def _arm_a2_wide() -> None:
@@ -2278,12 +2404,23 @@ class sep_cpu_reset_entry_test(sep_base_test):
         return out
 
     async def _start_store_routine(self) -> int:
-        """Set the SRAM flag, wait for the store routine end record; return the mailbox mark."""
-        await RisingEdge(cocotb.top.clk_i)
+        """Set the SRAM flag, wait for the store routine end record; return the mailbox mark.
+
+        The flag is a 64-bit system-bus write of the debug module (frontdoor), with
+        ``dmi_core_enable_i`` at 1 for the write only.
+        """
+        from env.sep_jtag_dmi import DM_DMCONTROL, DMCONTROL_DMACTIVE
+
+        dut = cocotb.top
+        await RisingEdge(dut.clk_i)
         mark = len(self._mbx())
-        mem = self._mem("sram")
-        mem[(ST_FLAG - SRAM_BASE) // 8].value = sram_ecc_word(1)
-        self.logger.info("INFO-STORE-LEG: flag set at 0x%08x", ST_FLAG)
+        dut.dmi_core_enable_i.value = 1
+        await self.dmi.dmi_write(DM_DMCONTROL, DMCONTROL_DMACTIVE)
+        err = await self.dmi.sba_write(ST_FLAG, 1, size=8)
+        dut.dmi_core_enable_i.value = 0
+        self.logger.info("INFO-STORE-LEG: flag set at 0x%08x sberror=%d", ST_FLAG, err)
+        if err:
+            raise AssertionError(f"store-leg flag write at 0x{ST_FLAG:08x}: sberror={err}")
         await self._wait_rec(mark, OFF_ST_DONE, PASS_BOUND, "store routine end")
         await self._wait_b_drain()
         return mark
@@ -2340,13 +2477,14 @@ class sep_cpu_reset_entry_test(sep_base_test):
             )
 
     async def _sba_store_leg(self) -> None:
-        """(a): one full-strobe 64-bit system-bus write per pair, read back the same way.
+        """(a): one full-strobe 64-bit system-bus write per pair, read back as two 32-bit words.
 
         All writes go first, then the reads in the same order, so before each
-        read ``sbdata1``/``sbdata0`` hold another pair's value and not the one
-        the read must capture.
+        read ``sbdata0`` holds another word and not the one the read must
+        capture. One 64-bit read of the first pair follows; its response is
+        logged only.
         """
-        from env.sep_jtag_dmi import DM_DMCONTROL, DM_SBDATA0, DM_SBDATA1, DMCONTROL_DMACTIVE
+        from env.sep_jtag_dmi import DM_DMCONTROL, DM_SBDATA0, DMCONTROL_DMACTIVE
 
         dut = cocotb.top
         dut.dmi_core_enable_i.value = 1
@@ -2360,12 +2498,21 @@ class sep_cpu_reset_entry_test(sep_base_test):
         res = []
         for (reg, val), werr in zip(SBA_ACCESSES, werrs, strict=True):
             addr = _WDT.addr(reg)
-            pre = (await self.dmi.dmi_read(DM_SBDATA1)) << 32 | await self.dmi.dmi_read(DM_SBDATA0)
-            self.logger.info(
-                "INFO-WDT-SBDATA-PRE reg=%s sbdata=0x%016x expect=0x%016x", reg, pre, val
-            )
-            rd, rerr = await self.dmi.sba_read(addr, size=8)
-            res.append((reg, addr, val, werr, rd, rerr, pre))
+            words = []
+            for raddr in (addr, addr + 4):
+                exp = val >> (32 * (raddr % 8 // 4)) & 0xFFFF_FFFF
+                pre = await self.dmi.dmi_read(DM_SBDATA0)
+                self.logger.info(
+                    "INFO-WDT-SBDATA-PRE reg=%s addr=0x%08x sbdata0=0x%08x expect=0x%08x",
+                    reg,
+                    raddr,
+                    pre,
+                    exp,
+                )
+                rd, rerr = await self.dmi.sba_read(raddr, size=4)
+                words.append({"addr": raddr, "exp": exp, "rd": rd, "rerr": rerr, "pre": pre})
+            res.append((reg, addr, val, werr, words))
+        rd64, rerr64 = await self.dmi.sba_read(_WDT.addr(SBA_ACCESSES[0][0]), size=8)
         await ClockCycles(dut.clk_i, QUIET)
         self._tap_live(tap)
         self._tap_live(self.attr_tap)
@@ -2378,9 +2525,12 @@ class sep_cpu_reset_entry_test(sep_base_test):
         wdt_rd = [
             x for x in self._reads(tap) if x[0].addr is not None and WDT_LO <= x[0].addr < WDT_HI
         ]
-        for i, (reg, addr, val, werr, rd, rerr, pre) in enumerate(res):
+        for i, (reg, addr, val, werr, words) in enumerate(res):
             aw, w, b = wdt[i] if i < len(wdt) else (None, None, None)
-            ar, r = wdt_rd[i] if i < len(wdt_rd) else (None, None)
+            for k, word in enumerate(words):
+                j = 2 * i + k
+                word["ar"], word["r"] = wdt_rd[j] if j < len(wdt_rd) else (None, None)
+            rd = words[0]["rd"] | words[1]["rd"] << 32
             self.st_rows.append(
                 {
                     "kind": "a",
@@ -2392,31 +2542,59 @@ class sep_cpu_reset_entry_test(sep_base_test):
                     "b": b,
                     "exp": val,
                     "rd": rd,
-                    "ar": ar,
-                    "r": r,
+                    "words": words,
                     "nmi": [],
-                    "sberr": (werr, rerr),
-                    "sbdata_pre": pre,
+                    "sberr": (werr, max(x["rerr"] for x in words)),
                 }
             )
+        n_rd = 2 * len(SBA_ACCESSES) + 1
+        ar64, r64 = wdt_rd[-1] if len(wdt_rd) == n_rd else (None, None)
+        self.logger.info(
+            "OBS-WDT-SB64-READ reg=%s ar_size=%s ar_len=%s rresp=%s rdata=%s sberror=%d "
+            "data=0x%016x (not settled: watchdog.adoc:19, otbn.adoc:53-55)",
+            SBA_ACCESSES[0][0],
+            "X" if ar64 is None else ar64.size,
+            "X" if ar64 is None else ar64.len,
+            "X" if r64 is None or r64.resp is None else r64.resp,
+            "X" if r64 is None or r64.data is None else f"0x{r64.data:016x}",
+            rerr64,
+            rd64,
+        )
         if len(wdt) != len(SBA_ACCESSES):
             self.st_errors.append(
                 f"{len(wdt)} WDT writes on PR-DBG-SB, expected {len(SBA_ACCESSES)}"
             )
-        if len(wdt_rd) != len(SBA_ACCESSES):
-            self.st_errors.append(
-                f"{len(wdt_rd)} WDT reads on PR-DBG-SB, expected {len(SBA_ACCESSES)}"
-            )
+        if len(wdt_rd) != n_rd:
+            self.st_errors.append(f"{len(wdt_rd)} WDT reads on PR-DBG-SB, expected {n_rd}")
 
     def _grade_store_resp(self) -> None:
         """One CHK-WDT-STORE-RESP line per access: the access reaches the port and the value reads back.
 
-        An (a) read-back counts only from the bus: an AR to the pair after the
-        write's B, size 8, and an R beat whose data is the written value and is
-        what ``sbdata1``/``sbdata0`` return. ``sbdata`` must hold another value
-        before the read, so the read is what put the written value there. The
-        BRESP and RRESP codes are logged (INFO-WDT-STORE-RESP), not graded.
+        An (a) read-back counts only from the bus: per word of the pair, an AR
+        of size 4 to the word after the write's B, and an R beat whose lanes of
+        that word carry the written word, which is also what ``sbdata0``
+        returns. ``sbdata0`` must hold another value before each read, so the
+        read is what put the written word there. ``sberror`` of the write and
+        of both reads must be 0, because only addresses outside the register
+        window answer SLVERR (``hw/sys/sep/doc/watchdog.adoc:19``). The BRESP
+        and RRESP codes are logged (INFO-WDT-STORE-RESP).
         """
+
+        def word_ok(x, b) -> bool:
+            ar, r = x["ar"], x["r"]
+            lanes = 32 * (x["addr"] % 8 // 4)
+            return (
+                ar is not None
+                and r is not None
+                and b is not None
+                and ar.seq > b.seq
+                and ar.addr == x["addr"]
+                and ar.size == 2
+                and r.data is not None
+                and r.data >> lanes & 0xFFFF_FFFF == x["exp"]
+                and x["rd"] == x["exp"]
+                and x["pre"] != x["exp"]
+            )
 
         def h(v, width=8):
             return "X" if v is None else f"0x{v:0{width}x}"
@@ -2439,19 +2617,7 @@ class sep_cpu_reset_entry_test(sep_base_test):
                 and (row["sberr"] is None or row["sberr"] == (0, 0))
             )
             if row["kind"] == "a":
-                ar, r = row["ar"], row["r"]
-                ok = (
-                    ok
-                    and w.data == row["exp"]
-                    and b is not None
-                    and ar is not None
-                    and r is not None
-                    and ar.seq > b.seq
-                    and ar.addr == row["addr"]
-                    and ar.size == 3
-                    and r.data == row["exp"]
-                    and row["sbdata_pre"] != row["exp"]
-                )
+                ok = ok and w.data == row["exp"] and all(word_ok(x, b) for x in row["words"])
             width = 16 if row["kind"] == "a" else 8
             text = (
                 f"access=({row['kind']}) master={row['master']} reg={row['reg']} "
@@ -2464,26 +2630,30 @@ class sep_cpu_reset_entry_test(sep_base_test):
                 text += " nmi_mcause=" + ",".join(f"0x{c:08x}" for c in row["nmi"])
             if row["sberr"] is not None:
                 text += f" sberror_wr={row['sberr'][0]} sberror_rd={row['sberr'][1]}"
+            rresp = "na"
             if row["kind"] == "a":
-                ar, r = row["ar"], row["r"]
-                text += (
-                    f" wdata={h(None if w is None else w.data, 16)}"
-                    f" ar_addr={h(None if ar is None else ar.addr)}"
-                    f" ar_size={'X' if ar is None else ar.size}"
-                    f" ar_after_b={int(ar is not None and b is not None and ar.seq > b.seq)}"
-                    f" rresp={'X' if r is None or r.resp is None else r.resp}"
-                    f" rdata={h(None if r is None else r.data, 16)}"
-                    f" sbdata_pre={h(row['sbdata_pre'], 16)}"
+                text += f" wdata={h(None if w is None else w.data, 16)}"
+                for x in row["words"]:
+                    ar, r = x["ar"], x["r"]
+                    text += (
+                        f" rd[{h(x['addr'])}]:"
+                        f"ar_addr={h(None if ar is None else ar.addr)}"
+                        f",ar_size={'X' if ar is None else ar.size}"
+                        f",ar_after_b={int(ar is not None and b is not None and ar.seq > b.seq)}"
+                        f",rresp={'X' if r is None or r.resp is None else r.resp}"
+                        f",rdata={h(None if r is None else r.data, 16)}"
+                        f",expect={h(x['exp'])},sbdata0_pre={h(x['pre'])}"
+                    )
+                rresp = ",".join(
+                    "X" if x["r"] is None or x["r"].resp is None else str(x["r"].resp)
+                    for x in row["words"]
                 )
-            rresp = None
-            if row["kind"] == "a" and row["r"] is not None:
-                rresp = row["r"].resp
             self.logger.info(
                 "INFO-WDT-STORE-RESP access=(%s) reg=%s bresp=%s rresp=%s",
                 row["kind"],
                 row["reg"],
                 "X" if resp is None else resp,
-                "na" if row["kind"] != "a" else ("X" if rresp is None else rresp),
+                rresp,
             )
             self._grade("CHK-WDT-STORE-RESP", ok, text)
 

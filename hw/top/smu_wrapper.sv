@@ -276,6 +276,8 @@ module smu_wrapper #(
 
   output logic [smc_pkg::NumGpioWraps-1:0]   gpio_interrupt_o,
   output logic [smc_config_pkg::NumUart-1:0] uart_interrupt_o,
+  output logic [smc_config_pkg::NumI2c-1:0]  i2c_interrupt_o,
+  output logic [smc_config_pkg::NumI3c-1:0]  i3c_interrupt_o,
 
   // eFuse debug buses (internal shim state, surfaced for DV visibility)
   output logic [15:0] sep_efuse_debug_bus_o,
@@ -556,6 +558,8 @@ module smu_wrapper #(
     .ext_debug_bus_i,
     .gpio_interrupt_o,
     .uart_interrupt_o,
+    .i2c_interrupt_o,
+    .i3c_interrupt_o,
     .abr_mem_req_o (abr_mem_req),
     .abr_mem_rsp_i (abr_mem_rsp),
 

@@ -105,6 +105,7 @@ static volatile uint32_t g_trap_mcause;
 static volatile uint32_t g_count_runs;  // counting handlers (every vector but 1)
 static volatile uint32_t g_ctrl_runs;   // source 1 control handler
 static volatile uint32_t g_ctrl_meip0;  // meip[0] read inside the control handler
+static volatile uint32_t g_ctrl_cyc;    // mcycle at the entry of the control handler
 static volatile uint32_t g_ctrl_active; // the control handler releases source 1
 static int g_err;
 
@@ -200,6 +201,12 @@ static inline uint32_t claim_id(void) {
     return (meihap >> 2) & 0xFFu;
 }
 
+static inline uint32_t read_mcycle(void) {
+    uint32_t c;
+    __asm__ volatile("csrr %0, mcycle" : "=r"(c));
+    return c;
+}
+
 static void hold(void) {
     for (volatile uint32_t i = 0; i < g_prm[P_HOLD]; i++) {
     }
@@ -225,14 +232,16 @@ static void src1_release(void) {
     sep_axil_mbox_wr(SEP_AXIL_MBOX0_IRQS, SEP_AXIL_MBOX_IRQ_WRITE);
 }
 
-// Bounded wait until meip[0] bit 1 reads want; returns 1 on success.
-static int wait_meip1(uint32_t want) {
-    for (uint32_t i = 0; i < g_prm[P_WAIT]; i++) {
+// Bounded wait until meip[0] bit 1 reads want. Returns the number of polls
+// before the match, or P_WAIT on timeout.
+static uint32_t wait_meip1(uint32_t want) {
+    uint32_t i = 0;
+    for (; i < g_prm[P_WAIT]; i++) {
         if (((pic_read_meip(0) >> SRC_CTRL) & 1u) == want) {
-            return 1;
+            break;
         }
     }
-    return 0;
+    return i;
 }
 
 void __attribute__((interrupt("machine"))) count_isr(void) {
@@ -243,6 +252,7 @@ void __attribute__((interrupt("machine"))) count_isr(void) {
 }
 
 void __attribute__((interrupt("machine"))) ctrl_isr(void) {
+    g_ctrl_cyc = read_mcycle();
     g_ctrl_meip0 = pic_read_meip(0);
     g_ctrl_runs++;
     pic_wr32(a_meie(SRC_CTRL), 0u);
@@ -556,7 +566,7 @@ static void gwclr_ctrl(uint32_t *before, uint32_t *after, int *ok) {
     pic_wr32(a_meie(SRC_CTRL), 1u);
     pic_wr32(a_meipl(SRC_CTRL), 1u);
     src1_raise();
-    *ok = wait_meip1(1u);
+    *ok = wait_meip1(1u) < g_prm[P_WAIT];
     src1_release();
     *before = (pic_read_meip(0) >> SRC_CTRL) & 1u;
     pic_write_meigwclr(SRC_CTRL, g_prm[P_GWCLR + 0]);
@@ -583,7 +593,7 @@ static uint32_t meip_wr_hold(void) {
     pic_wr32(a_meie(SRC_CTRL), 1u);
     pic_wr32(a_meipl(SRC_CTRL), 1u);
     src1_raise();
-    uint32_t ok = (uint32_t)wait_meip1(1u);
+    uint32_t ok = wait_meip1(1u) < g_prm[P_WAIT] ? 1u : 0u;
     src1_release();
     return ok;
 }
@@ -718,16 +728,29 @@ int main(void) {
     meip_wr_release();
 
     // Step 8: the source 0 cell on idle source 1 (level, active low) is pending.
+    // The source 0 legs wait one hold() window, so the pend latency of the same
+    // cell, in mcycle, must be below the mcycle length of that window for their
+    // negative window to cover it.
     rec_mark(0, "src0_cell_ctrl");
+    uint32_t hold_t0 = read_mcycle();
+    hold();
+    uint32_t hold_cyc = read_mcycle() - hold_t0;
     pic_wr32(a_gw(SRC_CTRL), GW_LEVEL_LOW);
     pic_wr32(a_meie(SRC_CTRL), 1u);
+    uint32_t cell_t0 = read_mcycle();
     pic_wr32(a_meipl(SRC_CTRL), 15u);
-    uint32_t cell1 = wait_meip1(1u) ? 1u : 0u;
+    uint32_t cell_iters = wait_meip1(1u);
+    uint32_t cell_cyc = read_mcycle() - cell_t0;
+    uint32_t cell1 = cell_iters < g_prm[P_WAIT] ? 1u : 0u;
+    int cell_fast = cell_cyc < hold_cyc;
     pic_wr32(a_gw(SRC_CTRL), 0u);
     pic_wr32(a_meie(SRC_CTRL), 0u);
     pic_wr32(a_meipl(SRC_CTRL), 0u);
     rec_ctl("SRC0-CELL");
     rec_num("ctrl_cell_meip1", cell1);
+    rec_num("iters", cell_iters);
+    rec_num("cell_cycles", cell_cyc);
+    rec_num("hold_cycles", hold_cyc);
     rec_end();
 
     // Step 9: entry 0 all ones, delivery open.
@@ -740,11 +763,13 @@ int main(void) {
     hold();
     uint32_t m0 = pic_read_meip(0);
     uint32_t runs_a = g_count_runs + g_ctrl_runs;
-    int pass_a = (m0 & 1u) == 0u && runs_a == 0u;
+    int pass_a = (m0 & 1u) == 0u && runs_a == 0u && cell1 == 1u && cell_fast;
     rec_chk("SRC0", pass_a);
     rec_str("leg", "allones");
     rec_num("meip0_bit0", m0 & 1u);
     rec_num("handler_runs", runs_a);
+    rec_num("ctrl_cell_meip1", cell1);
+    rec_num("iters", cell_iters);
     chk_end(pass_a);
 
     // Step 10: entry 0 in the level, active-low cell.
@@ -755,15 +780,18 @@ int main(void) {
     hold();
     m0 = pic_read_meip(0);
     uint32_t runs_l = g_count_runs + g_ctrl_runs;
-    int pass_l = (m0 & 1u) == 0u && runs_l == 0u && cell1 == 1u;
+    int pass_l = (m0 & 1u) == 0u && runs_l == 0u && cell1 == 1u && cell_fast;
     rec_chk("SRC0", pass_l);
     rec_str("leg", "lowlevel");
     rec_num("meip0_bit0", m0 & 1u);
     rec_num("handler_runs", runs_l);
     rec_num("ctrl_cell_meip1", cell1);
+    rec_num("iters", cell_iters);
     chk_end(pass_l);
 
-    // Step 11: the source 1 handler control.
+    // Step 11: the source 1 handler control. Its delivery latency, in mcycle from
+    // the raise to the handler entry, must be below the hold() window the source
+    // 0 legs wait for a handler.
     rec_mark(0, "src0_handler_ctrl");
     pic_wr32(a_gw(0), 0u);
     pic_wr32(a_meie(0), 0u);
@@ -771,6 +799,7 @@ int main(void) {
     g_ctrl_active = 1u;
     pic_wr32(a_meie(SRC_CTRL), 1u);
     pic_wr32(a_meipl(SRC_CTRL), 1u);
+    uint32_t raise_t0 = read_mcycle();
     src1_raise();
     uint32_t w = 0;
     while (g_ctrl_runs == 0u && w < g_prm[P_WAIT]) {
@@ -783,12 +812,17 @@ int main(void) {
     pic_wr32(a_meipl(SRC_CTRL), 0u);
     uint32_t b1 = (g_ctrl_meip0 >> SRC_CTRL) & 1u;
     uint32_t b0 = g_ctrl_meip0 & 1u;
-    int pass_c = g_ctrl_runs == 1u && b1 == 1u && b0 == 0u && g_count_runs == 0u;
+    uint32_t w_cyc = g_ctrl_cyc - raise_t0;
+    int pass_c =
+        g_ctrl_runs == 1u && b1 == 1u && b0 == 0u && g_count_runs == 0u && w_cyc < hold_cyc;
     rec_chk("SRC0", pass_c);
     rec_num("control_runs", g_ctrl_runs);
     rec_num("ctrl_meip_bit1", b1);
     rec_num("ctrl_meip_bit0", b0);
     rec_num("count_runs", g_count_runs);
+    rec_num("w", w);
+    rec_num("w_cycles", w_cyc);
+    rec_num("hold_cycles", hold_cyc);
     chk_end(pass_c);
 
     rec_mark(0, "end");

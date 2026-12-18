@@ -113,7 +113,8 @@ three of the SMC base configuration registers:
 * `GLOBAL_BASE` (read-write, defaults to `0x4000_0000`): The
   system-level base address. Firmware must program this during early boot
   to match the adopter's system address assignment, enabling the SMC to
-  issue outbound transactions using global system addresses.
+  issue outbound transactions using global system addresses outside the SMC
+  window.
 * `REGION_SIZE` (read-only, `0x0100_0000` / 16 MiB): The size of both the
   local alias window and the global aperture, used by the SMC input fabric's
   local/global split, SMU-level routing and SEP-to-SMC decode. An access from
@@ -237,6 +238,9 @@ The `smc_external_req_o` and `smc_external_resp_i` signals form a 32-bit
 AXI-Lite interface to the adopter's own peripheral register maps. Any
 technology- or product-specific block that SMC firmware needs to reach sits
 behind this window rather than on a dedicated per-peripheral port.
+The window sits behind the 64-to-32-bit conversion of the SMC local crossbar,
+so a 64-bit access reaches it as two 32-bit accesses, and in a write whose
+strobes select one word the other access carries no strobes.
 
 The window is the recommended home for the control/status registers of logic
 that the SMC must configure or monitor but that the SMC itself does not
@@ -746,12 +750,21 @@ External interrupt sources visible to the adopter are `smc_ext_interrupts_i` (SM
 external interrupt input vector, width `NUM_INT_TO_SMC`),
 `smc_ext_mailbox_interrupts_o` (outbound mailbox notifications, width
 `NumMailboxes`), `gpio_interrupt_o` (GPIO edge/level events, width
-`NumGpioWraps`), and `uart_interrupt_o` (UART TX/RX events, width `NumUart`).
+`NumGpioWraps`), `uart_interrupt_o` (UART TX/RX events, width `NumUart`),
+`i2c_interrupt_o` (one per I2C instance, width `NumI2c`) and `i3c_interrupt_o`
+(one per I3C instance, width `NumI3c`).
 Drive `smc_ext_interrupts_i` as an active-high level or as a pulse that stays
 high long enough to be sampled on `clk_smc`. The pin is three-flop
 synchronized; a short asynchronous pulse can be lost. There is no
 edge-triggered mode. For the full PLIC source map see the SMC Technical
 Reference Manual.
+
+`uart_interrupt_o`, `i2c_interrupt_o` and `i3c_interrupt_o` are on the
+peripheral clock. Each bit is combinational from the instance's interrupt
+flops and can glitch, so synchronize it at the consumer. Each line also reaches
+the SMC PLIC; when another CPU owns the instance, keep that PLIC source disabled
+in SMC firmware. While the instance's peripheral clock gate is closed, its line
+holds its last level.
 
 == Telemetry and Debug Integration
 

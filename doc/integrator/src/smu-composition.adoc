@@ -36,12 +36,6 @@ gap between OCAH core interfaces and adopter-specific IP:
   `smc_ip_integration.sv` for SMC-related vendor IP and
   `sep_ip_integration.sv` for SEP-related vendor IP. Each integration module
   holds its own eFuse interface shim and eFuse bank.
-* Inside `smu.sv`, `smc` sits beside `sep_dtp_wrap.sv`, which holds the DTP,
-  the SEP, `smu_axi_xbar`, the inbound boundary cut and the ID-width
-  converters. The two are joined by wires only. An adopter that places the SMC
-  and the rest in separate physical partitions instantiates `smc` and
-  `sep_dtp_wrap` directly and connects them as `smu.sv` does; each `smc_*` port
-  of `sep_dtp_wrap` connects to the `smc` port of the same function.
 * `smc_wrapper.sv` provides an equivalent reference wrapping `smc.sv` alone,
   useful when integrating the SMC without the DTP/SEP subsystems.
 
@@ -187,6 +181,11 @@ set by the target. The SEP SRAM refuses a multi-beat burst that is not INCR,
 and the SMC scratchpad accepts all three with `OKAY`. The inbound traffic
 filters decide a burst by its start address, so a burst that crosses a 4 KiB
 boundary also escapes the filter entries of the page it enters.
+
+Cache attributes::
+AxCACHE does not limit single-beat access to a 32-bit register block. A 64-bit
+beat to such a block is split into 32-bit accesses to the registers it covers,
+low word first, whatever its AxCACHE, so the access is not atomic.
 
 The SEP and SMC filters decide what a request may reach from two attributes
 that cross the SMU boundary: its security state in AxPROT[1] (NS) and its
@@ -1213,6 +1212,13 @@ ports including clock, reset, JTAG, cross trigger, SMC-originated interfaces
 (AXI, GPIO, eFuse, PLL, PVT, memory), and SEP passthrough interfaces
 (memory macros, eFuse, crypto SRAM, SPI, AXI extension). Ports prefixed
 with `sep_` are only active when `CFG.SEP=1`.
+
+Each SMC and SEP memory port carries only the request and response of its
+macro. A macro's configuration, test, repair and power pins are not ports of
+`smu`, `smc` or `sep`. The adopter's memory implementation drives them as the
+selected macro requires, for example from static values, fuses or registers in
+its own peripheral window. The reference `smc_ip_integration.sv` and
+`sep_ip_integration.sv` tie every one of them to zero.
 
 ifdef::backend-html5[]
 The generated module and port pages are in the TRM under RTL Modules Reference.

@@ -144,19 +144,21 @@ module uart_core
 
   baud_cnt_t baud_count;
 
+  // The count runs from DL down to 1 and ticks on 1, so a tick comes every DL clocks;
+  // it rests at 0 only after reset or while DL = 0.
   always_ff @(posedge clk_i or negedge rst_ni) begin
     if (~rst_ni) begin
       baud_count <= baud_cnt_t'(0);
     end else if (!tx_enable && !rx_enable) begin
       baud_count <= baud_cnt_t'(0);
-    end else if (baud_count == baud_cnt_t'(0)) begin
+    end else if (baud_count <= baud_cnt_t'(1)) begin
       baud_count <= baud_rate_divisor;
     end else begin
       baud_count <= baud_count - baud_cnt_t'(1);
     end
   end
 
-  assign tick_baud_x16 = (tx_enable || rx_enable) && baud_count == baud_cnt_t'(0);
+  assign tick_baud_x16 = (tx_enable || rx_enable) && baud_count <= baud_cnt_t'(1);
 
 
   //////////////
@@ -642,6 +644,8 @@ module uart_core
   always_ff @(posedge clk_i or negedge rst_ni) begin
     if (~rst_ni) begin
       reception_timeout_intr <= 1'b0;
+    end else if (uart_fifo_rxrst) begin
+      reception_timeout_intr <= 1'b0;
     end else if (event_rx_timeout) begin
       reception_timeout_intr <= 1'b1;
     end else if (rx_fifo_rready) begin
@@ -649,7 +653,9 @@ module uart_core
     end
   end
 
-  assign intr_reqs.reception_timeout = reception_timeout_intr || reception_timeout_intr_test;
+  // UART 16550: IER.ERBFI enables both receive interrupts.
+  assign intr_reqs.reception_timeout =
+        (reception_timeout_intr || reception_timeout_intr_test) && received_data_ready_intr_en;
 
   // Received Data Ready Interrupt
   always_ff @(posedge clk_i or negedge rst_ni) begin

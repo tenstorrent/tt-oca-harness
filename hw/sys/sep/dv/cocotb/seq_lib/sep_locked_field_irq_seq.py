@@ -39,11 +39,12 @@ class SepLockedFieldIrq(SepAxiRegDriver):
 
         ``locked`` takes the response code of the access out of the scoreboard
         grade, and the caller grades or logs it. A lock-refused access completes
-        with SLVERR (otp_fuse_controller.adoc:117-120); a caller grades a refused
-        write by its response, readback and the locked-field interrupt, and a
-        refused read by its response, returned data and the locked-field
-        interrupt. A caller also sets it on a write whose response no text
-        states, and logs that response instead of grading it. A timed-out locked read still
+        with SLVERR (otp_fuse_controller.adoc:117-120, section Shadow Register
+        and JTAG Access Control); a caller grades a refused write by its
+        response, readback and the locked-field interrupt, and a refused read by
+        its response, returned data and the locked-field interrupt. A caller
+        also sets it on a write whose response no text states, and logs that
+        response instead of grading it. A timed-out locked read still
         fails the scoreboard. Because a locked read completes with an error
         response and its data is graded, the bus monitor also lane-checks that
         beat for X/Z, independent of the driver.

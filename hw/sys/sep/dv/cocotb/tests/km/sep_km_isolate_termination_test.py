@@ -10,11 +10,11 @@ running on the KM CPU can present a transaction to them.
 
 Contract (hw/sys/sep/doc/crypto.adoc:94-95, hw/sys/sep/doc/reset_controller.adoc):
 
-  * :140-142 new transactions on an isolated path complete with SLVERR and
+  * :142-144 new transactions on an isolated path complete with SLVERR and
     read data 0x1501A7ED in each 32-bit word;
-  * :144 a domain's reset asserts once all of its paths report isolated;
-  * :145 the release reopens the paths;
-  * :155 the Key Manager domain isolates all five key paths and the eFuse path.
+  * :147 a domain's reset asserts once all of its paths report isolated;
+  * :148 the release reopens the paths;
+  * :157 the Key Manager domain isolates all five key paths and the eFuse path.
 
 The ROM is an access server: per inbound mailbox word it stores 0 to, or
 loads from, the KM bus address in the word and publishes the IRQ_STATUS AXI
@@ -80,7 +80,7 @@ from env.sep_km_img_h import AXI_DECERR, AXI_SLVERR
 from env.sep_reset_taps import ISO_BENCH
 from env.sep_seeded_rng import SepSeededRng
 from sep_base_test import sep_base_test
-from sep_reg_meta import ip_c_header
+from sep_reg_meta import CHeaderRegBlock, ip_c_header
 from seq_lib.sep_axi_access_seq import SepAxiAccessSeq
 from seq_lib.sep_crypto_reset_iso_seq import (
     RESP_OKAY,
@@ -109,7 +109,7 @@ PARK_MARK = 0xFF
 PARK_WORD = 0
 # KM SRAM word1 after a store leg (km_rom_iso.S STORE_MARK).
 STORE_MARK = 0x5A5A_A5A5
-# Read data of a new transaction on an isolated path (reset_controller.adoc:140-142).
+# Read data of a new transaction on an isolated path (reset_controller.adoc:142-144).
 ISO_READ_DATA = 0x1501_A7ED
 AXI_ERR_BITS = AXI_SLVERR | AXI_DECERR
 
@@ -119,7 +119,7 @@ _LOAD_MASK = 0xFFFF_FFFF << 32
 _MAX_KM_CYCLES = 60_000
 _MAX_ISO_CYCLES = 2_000
 
-# Bench isolate stages of the Key Manager domain (reset_controller.adoc:155,
+# Bench isolate stages of the Key Manager domain (reset_controller.adoc:157,
 # "All five key paths and the eFuse path").
 KM_DOMAIN_PATHS = ("km_otbn", "km_aes", "km_hmac", "km_kmac", "km_abr", "km_efuse")
 KM_DOMAIN_MASK = sum(1 << ISO_BENCH.index(p) for p in KM_DOMAIN_PATHS)
@@ -150,6 +150,15 @@ class KmDest:
     stage: int
     gated_rst_port: str
     km_iso_port: str
+    load_reset: int
+
+
+def _key_ctrl_reset(name: str, ctrl: str) -> int:
+    """RDL reset of the KEY_CTRL register at ``load_addr`` (generated C header)."""
+    block = f"{name.upper()}_WRAPPER_KEY"
+    header = ip_c_header("key_manager").with_name(f"{name}_wrapper_key.h")
+    reg = "SEED_CTRL_REG" if ctrl == "MLDSA_SEED_" else "KEY_CTRL_REG"
+    return CHeaderRegBlock(block, header).reset(reg)
 
 
 def _dest(name: str, rst_bit: int, ctrl: str = "") -> KmDest:
@@ -161,6 +170,7 @@ def _dest(name: str, rst_bit: int, ctrl: str = "") -> KmDest:
         stage=ISO_BENCH.index(f"km_{name}"),
         gated_rst_port=f"{name}_gated_rst_n_probe_o",
         km_iso_port=f"{name}_km_isolated_probe_o",
+        load_reset=_key_ctrl_reset(name, ctrl),
     )
 
 
@@ -384,7 +394,7 @@ class sep_km_isolate_termination_test(sep_base_test):
         hs = "b_hs" if data is None else "r_hs"
         resp = [(_resp_name(r), i) for _, _, r, i in events]
         ok = (
-            (data is None or data == 0)
+            (data is None or data == dest.load_reset)
             and pre == 0
             and post == 0
             and xz == 0
@@ -399,7 +409,7 @@ class sep_km_isolate_termination_test(sep_base_test):
             f"pre=0x{pre:02x} post=0x{post:02x} "
             f"(want 0x00, 0x00) {hs}={len(events)} (want 1) resp,iso={resp} "
             f"(want [('OKAY', 0)]) unknown_clocks={xz}"
-            + ("" if data is None else f" data=0x{data:08x} (want 0x00000000)"),
+            + ("" if data is None else f" data=0x{data:08x} (want 0x{dest.load_reset:08x})"),
         )
 
     def _grade_iso(
