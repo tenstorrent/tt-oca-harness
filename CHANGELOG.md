@@ -79,6 +79,10 @@ minor release it updates.
   change of `FCR.FIFO_ENABLE`, and `IER.ERBFI` did not mask it. Both now clear
   it, and `IER.ERBFI` enables it, so `ITR.TRTI` forces it only while `ERBFI` is
   set (#4476).
+- The I3C controller wrote the ENTDAA Provisional ID into the DCT with
+  PID[47:32] in `PID_LO` and PID[31:0] in `PID_HI`. Vendored i3c-core now pins
+  tt-i3c-core `36206607`, which stores PID[47:16] in `PID_HI` and PID[15:0] in
+  `PID_LO` as MIPI I3C HCI Table 131 lays them out (#4422).
 
 ## [0.8.0] - 2026-12-15 (Beta)
 

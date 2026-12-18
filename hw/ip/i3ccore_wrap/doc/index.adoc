@@ -110,9 +110,10 @@ These behave as follows, which the descriptions leave unstated:
 * `PIOControl.QUEUE_THLD_CTRL`: raw entry counts, free for
   `CMD_EMPTY_BUF_THLD` and stored for `RESP_BUF_THLD` and `IBI_STATUS_THLD`.
   Only these ready thresholds are implemented; start thresholds are unconnected.
-* `DCT.DCT_MEMORY`: `PID_LO` holds the first two (most significant) ENTDAA PID
-  bytes and `PID_HI` the next four. `DYNAMIC_ADDRESS` holds the address in bits
-  7:1 and its odd parity in bit 0.
+* `DCT.DCT_MEMORY`: `PID_HI` holds PID[47:16], the first four ENTDAA PID bytes,
+  and `PID_LO` holds PID[15:0], the last two, as MIPI I3C HCI Table 131 lays
+  them out. `DYNAMIC_ADDRESS` holds the address in bits 7:1 and its odd parity
+  in bit 0.
 
 Consult the https://github.com/chipsalliance/i3c-core[i3c-core documentation]
 for the controller. The register map of this wrapper follows.
