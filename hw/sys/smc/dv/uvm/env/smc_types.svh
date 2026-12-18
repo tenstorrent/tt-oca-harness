@@ -790,3 +790,18 @@ function automatic bit [31:0] smc_wdt_csr_mask(int unsigned offset);
     default: return 32'h0;
   endcase
 endfunction
+
+// UART 16550 register index and wrapper spacing follow the generated address map.
+localparam string SmcFeatureUartLogStream = "uart_log_stream";
+localparam int unsigned SmcUlogWrappers = int'(
+    smc_top_addrmap_pkg::SMC_TOP_SMC_UART_WRAP_UART_LOG_ENGINE_WRAP_LOG_ENGINE_CTRL_NUM);
+localparam bit [31:0] SmcUlogLsrErrors = UART_16550_MAIN_LSR_OE_MASK |
+    UART_16550_MAIN_LSR_PE_MASK | UART_16550_MAIN_LSR_FE_MASK | UART_16550_MAIN_LSR_BI_MASK;
+function automatic bit [63:0] smc_ulog_uart_addr(int unsigned w, int unsigned index);
+  return smc_top_addrmap_pkg::SMC_TOP_SMC_UART_WRAP_UART_LOG_ENGINE_WRAP_UART_BASE_ADDR(w) +
+      64'(index * SmcCsrBytes);
+endfunction
+function automatic bit [63:0] smc_ulog_engine_addr(int unsigned w, int unsigned offset);
+  return smc_top_addrmap_pkg::SMC_TOP_SMC_UART_WRAP_UART_LOG_ENGINE_WRAP_LOG_ENGINE_BASE_ADDR(w) +
+      64'(offset);
+endfunction
