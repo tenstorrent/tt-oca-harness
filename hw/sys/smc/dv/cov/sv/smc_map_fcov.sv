@@ -135,8 +135,8 @@ module smc_map_fcov (
   localparam logic [31:0] PlicEnd = PlicLo + 32'(SMC_TOP_SMC_CLUSTER_PLIC_SIZE);
   localparam logic [31:0] PlicTop = (PlicEnd & ~32'd7) - 32'd8;
   localparam logic [31:0] ClintLo = 32'(SMC_TOP_SMC_CLUSTER_CLINT_BASE_ADDR - LocalBase);
-  localparam logic [31:0] ClintTop =
-      ((ClintLo + 32'(SMC_TOP_SMC_CLUSTER_CLINT_SIZE)) & ~32'd7) - 32'd8;
+  localparam logic [31:0] ClintEnd = ClintLo + 32'(SMC_TOP_SMC_CLUSTER_CLINT_SIZE);
+  localparam logic [31:0] ClintTop = (ClintEnd & ~32'd7) - 32'd8;
   localparam logic [31:0] ResetUnitLo = 32'(SMC_TOP_SMC_RESET_UNIT_BASE_ADDR - LocalBase);
   localparam logic [31:0] MiscWrapLo = 32'(SMC_TOP_SMC_MISC_WRAP_BASE_ADDR - LocalBase);
   localparam logic [31:0] MiscWrapLast = MiscWrapLo + 32'(SMC_TOP_SMC_MISC_WRAP_SIZE) - 32'd4;
@@ -729,7 +729,7 @@ module smc_map_fcov (
 
   // ------------------------------------------------------------------
   // PLIC, CLINT and bus-error units, above the 16 MiB reset aperture.
-  // REGION_SIZE is read-only at 16 MiB (#3916), so SEP_IN folds every access
+  // REGION_SIZE is read-only at 16 MiB, so SEP_IN folds every access
   // at these offsets onto the bottom of the local window and cannot reach the
   // units. Their leaves reach them through the Debug Module's system-bus
   // access instead, which never crosses a port this module samples on AXI.
@@ -737,16 +737,17 @@ module smc_map_fcov (
   // for the system bus (FrontBus `auto_bus_xing_out`), and count only
   // transactions of the Debug Module's system-bus master: the front-bus
   // crossbar gives its input 0, `coupler_from_debug_sb`, the single source id
-  // 5'h10 (`{muxState_0, 4'h0}`, TLXbar_fbus_i2_o1 line 262; FrontBus line
-  // 256). The cores' own accesses do not cross the front bus, and the AXI
-  // slave port's ids are 0..15. The cluster maps the units at the same
+  // 5'h10 (`{muxState_0, 4'h0}` in TLXbar_fbus_i2_o1). The cores' own
+  // accesses do not cross the front bus, and the AXI slave port's ids are
+  // 0..15. The cluster maps the units at the same
   // addresses as the SMC map (the cluster DTS: PLIC at 0xC400_0000, CLINT at
   // 0xC800_0000, bus-error units at 0xC801_0000 + N * 0x1000), so the
   // windows stay offsets from the local alias.
   //
   // TileLink allows one transaction in flight per source id, so the request
   // latched on A is the one its D completes. A completion counts when D
-  // carries neither `denied` nor `corrupt`.
+  // carries neither `denied` nor `corrupt`. The two "just above" points count
+  // any completion, whatever its response.
   // ------------------------------------------------------------------
   localparam logic [4:0] DmSbaSource = 5'h10;
   localparam logic [2:0] TlPutFull = 3'd0;
@@ -784,24 +785,27 @@ module smc_map_fcov (
   wire dm_ok = dm_d_acc && dm_pend_q && (dm_d_denied_i === 1'b0) && (dm_d_corrupt_i === 1'b0);
   wire dm_rd_okay = dm_ok && !dm_is_wr_q;
   wire dm_wr_okay = dm_ok && dm_is_wr_q;
+  wire dm_done = dm_d_acc && dm_pend_q;
   wire [31:0] dm_rd_lane = dm_addr_q[2] ? dm_d_data_i[63:32] : dm_d_data_i[31:0];
   wire [31:0] dm_wr_lane = dm_addr_q[2] ? dm_wdata_q[63:32] : dm_wdata_q[31:0];
   wire [3:0] dm_wr_lane_mask = dm_addr_q[2] ? dm_mask_q[7:4] : dm_mask_q[3:0];
 
   // A Debug Module read or write completing without error inside [lo, hi].
   `define SMC_MAP_DM_OK(lo, hi) ((dm_rd_okay || dm_wr_okay) && in_win(dm_addr_q, (lo), (hi)))
+  // A Debug Module read or write completing, whatever its response, inside [lo, hi].
+  `define SMC_MAP_DM_DONE(lo, hi) (dm_done && in_win(dm_addr_q, (lo), (hi)))
 
   // PLIC, 64 MiB aperture at offset 0x400_0000. Its top is the last word of
-  // the decoded extent. The point "just above the PLIC is not the PLIC" was
-  // retired with #3916: on SEP_IN that offset now folds into the local window
-  // and answers from the window rule, which cp_row_kind of smc_map_row_fcov
-  // counts, and the Debug Module path does not carry it.
+  // the decoded extent, and "just above the PLIC" is a completion anywhere
+  // from the first address past that extent to the top of the aperture.
   wire plic_region_e = `SMC_MAP_DM_OK(PlicLo, PlicHi);
   wire plic_base_e = `SMC_MAP_DM_OK(PlicLo, PlicLo + 32'd7);
   wire plic_top_e = `SMC_MAP_DM_OK(PlicTop, PlicTop + 32'd7);
+  wire plic_above_e = `SMC_MAP_DM_DONE(PlicEnd, PlicHi);
   `OCAH_FCOV_COVER(c_plic_region, plic_region_e, clk_smc_i, in_reset)
   `OCAH_FCOV_COVER(c_plic_base_access, plic_base_e, clk_smc_i, in_reset)
   `OCAH_FCOV_COVER(c_plic_top_access, plic_top_e, clk_smc_i, in_reset)
+  `OCAH_FCOV_COVER(c_just_above_plic_not_plic, plic_above_e, clk_smc_i, in_reset)
 
   // PLIC software initialisation: interrupts.adoc requires firmware to write
   // priority 0 and disabled to every source before enabling external
@@ -820,28 +824,39 @@ module smc_map_fcov (
       && (dm_wr_lane == 32'h0000_0000);
   wire plic_en_disabled_e = plic_en_win_wr && (dm_wr_lane_mask == 4'hF)
       && (dm_wr_lane == 32'h0000_0000);
-  logic plic_zero_written_seen_q;
+  // The read-back point needs the read to be of the word the last zero write
+  // went to. Any other write to that word in between drops the latch.
+  logic plic_zero_wr_valid_q;
+  logic [55:2] plic_zero_wr_word_q;
+  wire plic_other_wr_same_word = dm_wr_okay && (dm_addr_q[55:2] == plic_zero_wr_word_q);
   always_ff @(posedge clk_smc_i) begin
-    if (in_reset) plic_zero_written_seen_q <= 1'b0;
-    else if (plic_prio_zero_e || plic_en_disabled_e) plic_zero_written_seen_q <= 1'b1;
+    if (in_reset) begin
+      plic_zero_wr_valid_q <= 1'b0;
+      plic_zero_wr_word_q <= '0;
+    end else if (plic_prio_zero_e || plic_en_disabled_e) begin
+      plic_zero_wr_valid_q <= 1'b1;
+      plic_zero_wr_word_q <= dm_addr_q[55:2];
+    end else if (plic_other_wr_same_word) begin
+      plic_zero_wr_valid_q <= 1'b0;
+    end
   end
-  wire plic_readback_e = (plic_prio_win_rd || plic_en_win_rd) && plic_zero_written_seen_q
-      && (dm_rd_lane == 32'h0000_0000);
+  wire plic_readback_e = (plic_prio_win_rd || plic_en_win_rd) && plic_zero_wr_valid_q
+      && (dm_addr_q[55:2] == plic_zero_wr_word_q) && (dm_rd_lane == 32'h0000_0000);
   `OCAH_FCOV_COVER(c_priority_written_to_zero, plic_prio_zero_e, clk_smc_i, in_reset)
   `OCAH_FCOV_COVER(c_enables_written_to_disabled, plic_en_disabled_e, clk_smc_i, in_reset)
   `OCAH_FCOV_COVER(c_readback_matches, plic_readback_e, clk_smc_i, in_reset)
 
   // CLINT, 64 KiB at offset 0x800_0000 with its top at the end of the decoded
   // extent, and the 80 KiB timer / bus-error region that holds it together
-  // with the four bus-error units. The point "just above the CLINT is not the
-  // CLINT" was retired: its window, 0x801_0000 to 0x801_0007, is not the word
-  // past the CLINT's 48 KiB decoded extent (that is 0x800_C000) but the base
-  // of bus-error unit 0, which c_beu0_decode below already counts.
+  // with the four bus-error units. "Just above the CLINT" is the 64-bit word
+  // that starts at the first address past the CLINT's decoded extent.
   wire clint_base_e = `SMC_MAP_DM_OK(32'h0800_0000, 32'h0800_0007);
   wire clint_top_e = `SMC_MAP_DM_OK(ClintTop, ClintTop + 32'd7);
+  wire clint_above_e = `SMC_MAP_DM_DONE(ClintEnd, ClintEnd + 32'd7);
   wire timer_buserror_region_e = `SMC_MAP_DM_OK(32'h0800_0000, 32'h0801_3FFF);
   `OCAH_FCOV_COVER(c_clint_base_access, clint_base_e, clk_smc_i, in_reset)
   `OCAH_FCOV_COVER(c_clint_top_access, clint_top_e, clk_smc_i, in_reset)
+  `OCAH_FCOV_COVER(c_just_above_clint_not_clint, clint_above_e, clk_smc_i, in_reset)
   `OCAH_FCOV_COVER(c_timer_buserror_region, timer_buserror_region_e, clk_smc_i, in_reset)
 
   // Bus-error units, 4 KiB each at offset 0x801_0000 + N * 0x1000.
@@ -855,6 +870,7 @@ module smc_map_fcov (
   `OCAH_FCOV_COVER(c_beu3_decode, beu3_e, clk_smc_i, in_reset)
   `OCAH_FCOV_COVER(c_beu_instance_3, beu3_e, clk_smc_i, in_reset)
   `undef SMC_MAP_DM_OK
+  `undef SMC_MAP_DM_DONE
 
   // ------------------------------------------------------------------
   // Address-space layout regions inside the 16 MiB reset aperture, from the
