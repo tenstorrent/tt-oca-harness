@@ -59,10 +59,11 @@ image::smu-integration-components.svg[SMU Integration Components,scaledwidth=100
 `u_sep_dtp_wrap`). `sep_dtp_wrap` holds the DTP, the SEP when `CFG.SEP` is 1,
 the SMU AXI crossbar, the inbound register slice and the AXI ID-width
 converters. `smu` connects the two modules with wires and adds no logic, so
-`u_smc` and `u_sep_dtp_wrap` can be implemented as separate physical
-partitions of `smu`. `sep_dtp_wrap` is elaborated only under `smu`, which
-passes it `CFG` and `ic_reset_ext_t`; integrate `smu`, not `sep_dtp_wrap` on
-its own. An adopter that needs only the SEP instantiates `sep`.
+an adopter may instantiate `smc` and `sep_dtp_wrap` as two physical
+partitions where that helps physical design, with the connections and the
+`CFG` and `ic_reset_ext_t` parameters `smu.sv` uses. `sep_dtp_wrap` is not
+meant to be used without `smc`; an adopter that needs only the SEP
+instantiates `sep`.
 
 === IP Integration Modules
 

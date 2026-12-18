@@ -4,21 +4,19 @@
 // Hold the SMU units outside the SMC: the DTP, the optional SEP, the SMU AXI crossbar, the
 // inbound boundary cut and the ID-width converters.
 //
-// Elaborated only under smu, which instantiates it beside smc and joins the two with wires only,
-// so u_smc and u_sep_dtp_wrap can be separate physical partitions of smu. Integrate smu, not
-// this module. Every smc_* and sep_*_o port that smu does not have connects
-// to the smc port of the same function. The resets, powergood_stable_i and
+// Not used on its own: smu instantiates it beside smc and joins the two with wires only, so an
+// adopter may instantiate smc and sep_dtp_wrap as two physical partitions, with the connections
+// and CFG smu uses, where that helps physical design. Every smc_* and sep_*_o port that smu does
+// not have connects to the smc port of the same function. The resets, powergood_stable_i and
 // ext_boot_seq_done_qual_i take the smu nets that also feed smc. The remaining ports are smu
-// ports. When CFG.SEP is 0 there is no SEP or crossbar:
-// the SMC reaches the external AXI ports through ID-width converters, and the SEP-side outputs
-// are tied off. When CFG.JTAG_ENABLE is 0 the SMC and SEP JTAG controls come from an external
+// ports. When CFG.SEP is 0 there is no SEP or crossbar: the SMC reaches the external AXI ports
+// through ID-width converters, and the SEP-side outputs are tied off. When CFG.JTAG_ENABLE is 0 the SMC and SEP JTAG controls come from an external
 // JTAG block instead of the DTP.
 
 `include "ocah_assert.svh"
 
 module sep_dtp_wrap #(
-  parameter smu_pkg::smu_cfg_t CFG = smu_pkg::SmuConfigs[0],  // SMU configuration; smu passes
-                                                              // its CFG.
+  parameter smu_pkg::smu_cfg_t CFG = smu_pkg::SmuConfigs[0],  // SMU configuration, the smu CFG.
   parameter type  ic_reset_ext_t = jtag_tap_pkg::jtag_ic_reset_default_t,  // External IC_RESET
                                                                            // TDR slice type, as
                                                                            // the smu
