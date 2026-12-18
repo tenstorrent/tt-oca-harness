@@ -320,6 +320,8 @@ module smc #(
 
   output logic skip_mem_repair_o,       // Asserted during subsystem isolation to skip
                                         // memory repair and MBIST.
+  output logic isolate_seq_active_o,    // Isolation sequence running, on clk_smc_i: from an
+                                        // accepted trigger until its cool reset releases.
   input  logic ext_boot_seq_done_i,     // External boot sequence done, active-high; the
                                         // fuse-released reset stays low until it is set.
   output logic ext_boot_seq_done_qual_o,  // ext_boot_seq_done_i synchronized to the SMC
@@ -931,6 +933,7 @@ module smc #(
     .isolate_req_ack_i                     (isolate_req_ack_i),
     .isolate_req_o                         (isolate_req_o),
     .skip_mem_repair_o                     (skip_mem_repair_o),
+    .isolate_seq_active_o                  (isolate_seq_active_o),
     .ss_reset_complete_i                   (ss_reset_complete_i),
     .ss_config_o                           (ss_config_o),
     .ss_reset_ctrl_o                       (ss_reset_ctrl_o),

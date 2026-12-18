@@ -276,6 +276,9 @@ module smc_peripherals #(
                                         // the isolation sequence.
   output logic        skip_mem_repair_o,  // Asserted during subsystem isolation to
                                           // skip memory repair and MBIST.
+  output logic        isolate_seq_active_o,  // Isolation sequence running, on clk_smc_i: from
+                                             // an accepted trigger until its cool reset
+                                             // releases.
 
   input  logic [31:0]                     ss_reset_complete_i,  // Per-subsystem reset
                                                                 // complete acknowledgments,
@@ -1635,6 +1638,7 @@ module smc_peripherals #(
     .rst_cool_ni                (rst_cool_ni),              // Driven from ip_integration - cool_rst_n_from_pin
     .isolate_req_o              (isolate_req_o),
     .skip_mem_repair_o          (skip_mem_repair_o),
+    .isolate_seq_active_o       (isolate_seq_active_o),
     .rst_cool_no                (rst_cool_from_primary_n),
 
     .ss_reset_complete_i        (ss_reset_complete_i),
