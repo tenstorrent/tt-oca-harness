@@ -480,8 +480,9 @@ accepted for a debug reset:
   SEP, which has no matching request for it.
 * Transactions between the SEP local crossbar and the SEP CPU, DMA, system
   peripherals, SRAM interface and I/O are cut.
-* A request in flight on the SMN inbound port receives no response and leaves
-  that port isolated until the next primary reset.
+* A request in flight on the SMN inbound port receives no response, and the
+  port's reads or writes, whichever it was, stay isolated until the next
+  primary reset.
 
 Before you assert the main-reset override on a running SEP, stop its traffic:
 halt the SEP CPU through its debug module, let SEP DMA transfers finish, and

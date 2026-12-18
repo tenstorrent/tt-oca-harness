@@ -35,12 +35,19 @@ S8 TIMEOUT: every wait is bounded, and an expiry fails the leaf with the last
 S9 HELD_RESP: the responder holds the B of one JTAG2AXI write toward ext_out
    across a cool reset. The responder resets on rst_cold_n_o, but the link's
    aresetn is the primary reset, which withdraws the request; the responder
-   drops the held B on the primary reset's falling edge, as a subordinate on
-   that reset must. What the DUT presents after release (B on smu_out, the
-   crossbar ports and dtp_dbg) is printed as OBS-G2A-HELD-RESP, never
-   compared; the bridge reads its reset state after release. A B presented
-   after release would be the bench's own protocol violation on that link, so
-   it is not driven (HELD_B_AFTER_RELEASE).
+   drops the held B on the primary reset's falling edge, as a far end that
+   does not reset with the SMU must (#4472). CHK-G2A-HELD-RESP grades that the
+   B was held at the reset, that smu_out BREADY and RREADY stay 0 while the
+   primary reset is low, and that no B reaches smu_out, the crossbar ports or
+   dtp_dbg after release; OBS-G2A-HELD-RESP prints the detail, and the bridge
+   reads its reset state after release. A B presented after release would be
+   the bench's own protocol violation on that link, so it is not driven
+   (HELD_B_AFTER_RELEASE).
+
+While the primary reset is low every boundary isolate is in its reset state,
+so smu_in AWREADY, WREADY and ARREADY and smu_out BREADY and RREADY read 0 on
+every reset edge of every leg; CHK-G2A-NO-STALE-RESP, CHK-G2A-FLR and
+CHK-G2A-HELD-RESP grade them for their legs.
 """
 
 from __future__ import annotations
@@ -193,6 +200,11 @@ HS_SIGNALS = (
     "r_ready",
 )
 VALID_SIGNALS = ("aw_valid", "w_valid", "ar_valid", "b_valid", "r_valid")
+# The READYs each boundary isolate drives toward the far end, 0 while the primary reset is low.
+BOUNDARY_READY = {
+    "smu_in": ("aw_ready", "w_ready", "ar_ready"),
+    "smu_out": ("b_ready", "r_ready"),
+}
 # Address and data width of every checked link (ocah_axi_sva ADDR_WIDTH /
 # DATA_WIDTH in the checker region).
 LINK_ADDR_BITS = 56
@@ -230,8 +242,9 @@ NOT_DRIVABLE = (
         "HELD_B_AFTER_RELEASE",
         "the only responder outside the link's reset is the bench's; a B it presented after "
         "release would answer a request the link's reset withdrew, a protocol violation by the "
-        "bench, so the SMU's handling of one waits on an open spec question (whether a request "
-        "accepted before a reset completes or is withdrawn)",
+        "bench, and the boundary rule of #4472 requires a far end that does not reset with the "
+        "SMU to drop it; the smu_out isolate holds BREADY low through the reset and would pass "
+        "such a B after release",
     ),
     ("OTP_SMC", "the DTP OTP JTAG AXI-Lite port is outside this leaf's stimulus"),
     ("OTP_SEP", "the DTP OTP JTAG AXI-Lite port is outside this leaf's stimulus"),
@@ -352,6 +365,7 @@ class _Watch:
         self.cleared: set[tuple[str, str, int]] = set()
         self.orphans: list[tuple] = []
         self.valid_in_reset: list[tuple] = []
+        self.ready_in_reset: list[tuple] = []
         self.drops: list[tuple] = []
         self._prev: dict[tuple[str, str], str] = {}
         # x-check state
@@ -518,6 +532,11 @@ class _Watch:
                         for sig in VALID_SIGNALS:
                             if hs[sig] != "0":
                                 self.valid_in_reset.append(
+                                    (self.window, t, link.name, sig, hs[sig], rst)
+                                )
+                        for sig in BOUNDARY_READY.get(link.name, ()):
+                            if hs[sig] != "0":
+                                self.ready_in_reset.append(
                                     (self.window, t, link.name, sig, hs[sig], rst)
                                 )
                 if xcheck:
@@ -1183,6 +1202,16 @@ class smu_axi_smc_cool_reset_in_flight_test_seq:
         )
         return {"graded": len(graded), "ok": len(ok), "win_ok": win_ok, "routed": routed}
 
+    def _ready_in_reset(self, leg: str) -> list[tuple]:
+        """Boundary READYs not 0 on a reset edge of ``leg``, each classified."""
+        ready_hi = [v for v in self.watch.ready_in_reset if v[0] == leg]
+        for v in ready_hi:
+            self._info(
+                f"INFO-CLASSIFY: kind=ready-high-in-reset class=design-side leg={leg} link={v[2]} "
+                f"sig={v[3]} value={v[4]} t={v[1]}ns reset_nets={v[5]}"
+            )
+        return ready_hi
+
     async def _leg(self, leg: str, j2a_op: int) -> dict:
         load = await self._load(leg, j2a_op)
         self._mark(
@@ -1192,6 +1221,7 @@ class smu_axi_smc_cool_reset_in_flight_test_seq:
         )
         rst = await self._reset(leg)
         valid_hi = [v for v in self.watch.valid_in_reset if v[0] == leg]
+        ready_hi = self._ready_in_reset(leg)
         edges = rst["edges"]
         for v in valid_hi:
             self._info(
@@ -1254,6 +1284,7 @@ class smu_axi_smc_cool_reset_in_flight_test_seq:
         return {
             "rst": rst,
             "valid_hi": valid_hi,
+            "ready_hi": ready_hi,
             "edges": edges,
             "graded": live["graded"],
             "ok": live["ok"],
@@ -1326,18 +1357,24 @@ class smu_axi_smc_cool_reset_in_flight_test_seq:
             f"CHK-G2A-XKNOWN: links={links} edges={x_edges} all_link_edges={x_full} "
             f"x_samples={len(x_all)}"
         )
+        boundary_edges = [cool_edges.get(name, 0) for name in BOUNDARY_READY]
         sb.expect_true(
             f"CHK-G2A-NO-STALE-RESP pre_reset_reqs={cool['pre']} stale={cool['stale']} "
-            f"phantom={cool['phantom']} watch_edges={cool['watch_edges']}",
+            f"phantom={cool['phantom']} watch_edges={cool['watch_edges']} "
+            f"boundary_ready_high_in_reset={len(cool['ready_hi'])} "
+            f"boundary_reset_edges={boundary_edges}",
             cool["pre"] > 0
             and cool["stale"] == 0
             and cool["phantom"] == 0
-            and cool["watch_edges"] > 0,
+            and cool["watch_edges"] > 0
+            and not cool["ready_hi"]
+            and min(boundary_edges) > 0,
             evidence="CHK-G2A-NO-STALE-RESP",
         )
         self._info(
             f"CHK-G2A-NO-STALE-RESP: pre_reset_reqs={cool['pre']} "
-            f"stale_after_release={cool['stale']} phantom={cool['phantom']}"
+            f"stale_after_release={cool['stale']} phantom={cool['phantom']} "
+            f"boundary_ready_high_in_reset={len(cool['ready_hi'])}"
         )
         sb.expect_true(
             f"CHK-G2A-LIVENESS routes_graded={cool['graded']} okay_and_data={cool['ok']}",
@@ -1352,6 +1389,7 @@ class smu_axi_smc_cool_reset_in_flight_test_seq:
         flr_ok = (
             flr["rst"]["t_low"] is not None
             and not flr["valid_hi"]
+            and not flr["ready_hi"]
             and len(flr_edges) == links
             and min(flr_edges.values()) > 0
             and flr["stale"] == 0
@@ -1361,13 +1399,15 @@ class smu_axi_smc_cool_reset_in_flight_test_seq:
         )
         sb.expect_true(
             f"CHK-G2A-FLR reset_edges={min(flr_edges.values() or [0])} valid_high={len(flr['valid_hi'])} "
+            f"boundary_ready_high={len(flr['ready_hi'])} "
             f"stale={flr['stale']} phantom={flr['phantom']} fresh={flr['ok']}/{flr['graded']}",
             flr_ok,
             evidence="CHK-G2A-FLR",
         )
         self._info(
             f"CHK-G2A-FLR: reset_edges={min(flr_edges.values())} "
-            f"valid_high_in_reset={len(flr['valid_hi'])} stale={flr['stale']} "
+            f"valid_high_in_reset={len(flr['valid_hi'])} "
+            f"boundary_ready_high_in_reset={len(flr['ready_hi'])} stale={flr['stale']} "
             f"fresh_ok={flr['ok']}/{flr['graded']}"
         )
         dtp_hi = [v for v in valid_hi + flr["valid_hi"] if v[2] == "dtp_dbg"]
@@ -1440,7 +1480,7 @@ class smu_axi_smc_cool_reset_in_flight_test_seq:
         self.done = True
 
     async def _held_resp(self) -> None:
-        """S9: one B held across a cool reset and dropped at the link's reset; observation only."""
+        """S9: one B held across a cool reset and dropped at the link's reset; CHK-G2A-HELD-RESP."""
         dut = self.dut
         mem = self.cfg.axi_out_mem
         window = mem.driver.write_if.window
@@ -1504,13 +1544,26 @@ class smu_axi_smc_cool_reset_in_flight_test_seq:
             name: len(self.watch.between(t_rel, None, name, ("b",)))
             for name in ("smu_out", "xbar_ext_out", "xbar_smc_out", "dtp_dbg")
         }
+        ready_hi = self._ready_in_reset("held")
+        smu_out_edges = rst["edges"].get("smu_out", 0)
         self._info(
             f"OBS-G2A-HELD-RESP: responder_writes_held_at_reset={dropped[0][1]} "
             f"dropped_at={dropped[0][0]}ns release_at={t_rel}ns watched_after_release="
-            f"{_now() - t_rel}ns b_after_release={b_after} "
+            f"{_now() - t_rel}ns b_after_release={b_after} smu_out_reset_edges={smu_out_edges} "
+            f"boundary_ready_high_in_reset={len(ready_hi)} "
             f"reset_nets={self.watch.reset_sample()}; the bench drops its held B "
-            f"at the link's reset, a B presented after release is HELD_B_AFTER_RELEASE "
-            f"(not driven); waits on an open spec question (whether a request accepted before a "
-            "reset completes or is withdrawn), never compared"
+            f"at the link's reset as the boundary rule of #4472 requires of a far end that does "
+            f"not reset with the SMU; a B presented after release is HELD_B_AFTER_RELEASE "
+            f"(not driven); graded by CHK-G2A-HELD-RESP"
+        )
+        self.sb.expect_true(
+            f"CHK-G2A-HELD-RESP held_at_reset={dropped[0][1]} smu_out_reset_edges={smu_out_edges} "
+            f"boundary_ready_high_in_reset={len(ready_hi)} b_after_release={b_after}",
+            dropped[0][1] == 1 and smu_out_edges > 0 and not ready_hi and not any(b_after.values()),
+            evidence="CHK-G2A-HELD-RESP",
+        )
+        self._info(
+            f"CHK-G2A-HELD-RESP: one B held at the reset, smu_out BREADY and RREADY 0 on "
+            f"{smu_out_edges} reset edges, no B after release on {sorted(b_after)}"
         )
         self.watch.stop()

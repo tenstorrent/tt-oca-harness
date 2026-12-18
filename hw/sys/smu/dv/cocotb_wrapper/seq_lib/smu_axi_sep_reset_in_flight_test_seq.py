@@ -31,11 +31,15 @@ S4 SEP_RESET: the first IC_RESET scan stages the override and carries the
    VALIDs of the SEP-to-SMC port and sep_out, B and R VALID of the converter
    output toward the SEP, the crossbar-driven sep_in VALIDs and the reset
    nets; the last edge before the fall gives the VALIDs pending at the fall.
-   These levels are observations (OBS-G2B-ENTRY-EDGE, OBS-G2B-SEP-VALID-LOW,
-   OBS-G2B-SEPIN-VALID). No request enters the SEP aperture during the reset
-   (OBS-G2B-RESET-ENDS): the bridge has no access timeout, and only its
-   rst_n_i, the primary reset that this leaf holds high, ends an access the
-   held SEP leaves unanswered.
+   CHK-G2B-SEP-HELD grades that the SEP-driven VALIDs and the sep_in B and R
+   VALIDs read 0 on every edge of the hold, and that sep_in AWREADY, WREADY
+   and ARREADY read 0 from TRACE_SPAN edges after the fall, so the stage in
+   reset behind the SEP inbound port accepts nothing; the per-edge levels are
+   OBS-G2B-ENTRY-EDGE,
+   OBS-G2B-SEP-VALID-LOW and OBS-G2B-SEPIN-VALID. No request enters the SEP
+   aperture during the reset (OBS-G2B-RESET-ENDS): the bridge has no access
+   timeout, and only its rst_n_i, the primary reset that this leaf holds
+   high, ends an access the held SEP leaves unanswered.
 S5 NONSEP_DURING_RESET: a JTAG2AXI write and read to ext_out and an ext_in
    write and read to the SMC scratchpad while sep_reset_n is low, each an
    observation window; the term counts the four windows closed, met or run
@@ -170,6 +174,7 @@ EVIDENCE = (
     "CHK-G2B-LIVENESS",
     "CHK-G2B-SEP2SMC",
     "CHK-G2B-WINDOW",
+    "CHK-G2B-SEP-HELD",
     "CHK-NONVAC",
     "CHK-TIMEOUT-PATHS",
 )
@@ -281,6 +286,7 @@ GRADED = {
     "iwc_sep": ("u_iwc_sep_axi_sva", ("bvalid", "rvalid")),
 }
 SEPIN = ("u_xbar_sep_in_axi_sva", ("awvalid", "wvalid", "arvalid", "bvalid", "rvalid"))
+SEPIN_READY = ("awready", "wready", "arready")
 NETS = ("sep_reset_n_o", "obs_sep_rst_n_o", "rst_primary_smc_clk_n_o", "obs_xbar_rst_n_o")
 
 DMA_NOT_DRIVABLE = (
@@ -307,6 +313,11 @@ HELD_SEP_REQUEST = (
 SMC_APERTURE_ATTRS = (
     "hw/sys/sep/doc/fabric.adoc sep-outbound-attributes-table: SMC aperture, AxUSER the "
     "initiator's, NS the initiator's; the CPU masters drive SEP's ID and NS 0"
+)
+SEP_RESET_ENDS = (
+    "the SEP-side stages of sep_out, the SEP-to-SMC port and the SEP inbound port are on "
+    "sep_reset_n and drop what they hold (hw/sys/sep/doc/clk_rst.adoc), and the SEP inbound "
+    "port isolates a few clk_i cycles after the fall (hw/sys/sep/doc/fabric.adoc)"
 )
 PRIMARY_LINK = (
     "the leaf asserts sep_reset_n only, with rst_ni and the primary reset held high "
@@ -395,6 +406,8 @@ class smu_axi_sep_reset_in_flight_test_seq(smu_xbar_reset_held_target_test_seq):
             "x": [],
             "sepin_high": {sig: [] for sig in SEPIN[1]},
             "sepin_x": 0,
+            "sepin_ready_edges": 0,
+            "sepin_ready_high": [],
             "nets_bad": [],
             "prim_fall_inside": [],
         }
@@ -476,6 +489,7 @@ class smu_axi_sep_reset_in_flight_test_seq(smu_xbar_reset_held_target_test_seq):
             for link, (inst, sigs) in GRADED.items()
         }
         sepin = [(sig, getattr(getattr(dut, SEPIN[0]), sig)) for sig in SEPIN[1]]
+        sepin_ready = [(sig, getattr(getattr(dut, SEPIN[0]), sig)) for sig in SEPIN_READY]
         win = dut.obs_sep_in_expect_window_open
         prev_prim = _val(prim)
         while self.watch_on:
@@ -520,6 +534,12 @@ class smu_axi_sep_reset_in_flight_test_seq(smu_xbar_reset_held_target_test_seq):
                         h["sepin_x"] += 1
                     elif v != 0:
                         h["sepin_high"][s].append(c)
+                if k > TRACE_SPAN:
+                    h["sepin_ready_edges"] += 1
+                    for s, hd in sepin_ready:
+                        v = _val(hd)
+                        if v != 0:
+                            h["sepin_ready_high"].append((c, s, v))
             elif sep == 1 and h["fall"] is not None and h["rise"] is None:
                 h["rise"] = c
             elif sep is None:
@@ -1479,9 +1499,10 @@ class smu_axi_sep_reset_in_flight_test_seq(smu_xbar_reset_held_target_test_seq):
         entry, second = h["entry"], h["second"]
         if entry is None:
             self.log.info(
-                "OBS-G2B-ENTRY-EDGE: no edge sampled sep_reset_n low; open spec questions: which "
-                "SEP-facing link ends each reset reaches; which link managers clear VALID with "
-                "synchronous-reset flops; which payload set and reset-entry rule bind on the run"
+                "OBS-G2B-ENTRY-EDGE: no edge sampled sep_reset_n low; %s; open spec questions: "
+                "which link managers clear VALID with synchronous-reset flops; which payload set "
+                "and reset-entry rule bind on the run",
+                SEP_RESET_ENDS,
             )
             return
         e_high = self._highs(entry[1], entry[2])
@@ -1500,9 +1521,10 @@ class smu_axi_sep_reset_in_flight_test_seq(smu_xbar_reset_held_target_test_seq):
         self.log.info(
             "OBS-G2B-ENTRY-EDGE: cycle=%d second=%s entry_high=%s second_high=%s "
             "watcher_no_window=%s checker_one_edge=%s per_instance=%s levels_entry=%s "
-            "sep_in_entry=%s; observation only; open spec questions: which SEP-facing link ends "
-            "each reset reaches; which link managers clear VALID with synchronous-reset flops; "
-            "which payload set and reset-entry rule bind on the run",
+            "sep_in_entry=%s; the SEP-driven and sep_in B/R levels are graded by "
+            "CHK-G2B-SEP-HELD, the rest is observation only; %s; open spec questions: which "
+            "link managers clear VALID with synchronous-reset flops; which payload set and "
+            "reset-entry rule bind on the run",
             entry[0],
             second[0] if second else None,
             e_high,
@@ -1512,6 +1534,7 @@ class smu_axi_sep_reset_in_flight_test_seq(smu_xbar_reset_held_target_test_seq):
             per,
             entry[1],
             entry[2],
+            SEP_RESET_ENDS,
         )
 
     def _sep_unanswered(self, fall: int | None) -> list[str]:
@@ -1556,13 +1579,17 @@ class smu_axi_sep_reset_in_flight_test_seq(smu_xbar_reset_held_target_test_seq):
         sepin = {s: len(v) for s, v in h["sepin_high"].items()}
         self.log.info(
             "OBS-G2B-SEPIN-VALID: edges_low=%d high_edges=%s first_last=%s x_samples=%d "
-            "(crossbar-driven AW/W/AR toward the held SEP, B/R on sep_in); observation only; "
-            "open spec questions: which SEP-facing link ends each reset reaches; which link "
-            "managers clear VALID with synchronous-reset flops",
+            "ready_high_after_close=%d of %d edges (crossbar-driven AW/W/AR toward the held SEP, "
+            "which wait at the isolated port with READY low; B/R on sep_in, graded by "
+            "CHK-G2B-SEP-HELD); %s; open spec question: which link managers clear VALID with "
+            "synchronous-reset flops",
             low,
             sepin,
             {s: (v[0], v[-1]) for s, v in h["sepin_high"].items() if v},
             h["sepin_x"],
+            len(h["sepin_ready_high"]),
+            h["sepin_ready_edges"],
+            SEP_RESET_ENDS,
         )
         for sig in ("awvalid", "wvalid", "arvalid"):
             later = [c for c in h["sepin_high"][sig] if entry is None or c != entry[0]]
@@ -1600,9 +1627,10 @@ class smu_axi_sep_reset_in_flight_test_seq(smu_xbar_reset_held_target_test_seq):
             "OBS-G2B-SEP-VALID-LOW: links=%d edges_sampled=%d..%d valid_high_after_entry=%d "
             "pending_at_fall=%d sep_requests_unanswered_at_fall=%d; per link edges %s, high edges "
             "%s; pending on the last edge before the fall (cycle %s) %s; unanswered %s; nothing "
-            "SEP-driven pending at the fall leaves the low levels equal to the pre-reset state; "
-            "observation only; open spec questions: which SEP-facing link ends each reset "
-            "reaches; which link managers clear VALID with synchronous-reset flops",
+            "SEP-driven pending at the fall leaves the low levels equal to the pre-reset state, "
+            "so CHK-G2B-SEP-HELD grades them without exercising a VALID dropped at the fall; "
+            "%s; open spec question: which link managers clear VALID with synchronous-reset "
+            "flops",
             len(GRADED),
             e_lo,
             e_hi,
@@ -1614,6 +1642,34 @@ class smu_axi_sep_reset_in_flight_test_seq(smu_xbar_reset_held_target_test_seq):
             pre[0] if pre else None,
             pending or "none",
             unanswered or "none",
+            SEP_RESET_ENDS,
+        )
+        entry_sep = (
+            [f"{link}.{s}" for link, sv in entry[1].items() for s, v in sv.items() if v != 0]
+            if entry
+            else ["no entry edge"]
+        )
+        resp_high = {s: len(h["sepin_high"][s]) for s in ("bvalid", "rvalid")}
+        ready_high = h["sepin_ready_high"]
+        self._verdict(
+            "CHK-G2B-SEP-HELD",
+            {
+                "sep_driven_valid_not_low_at_entry": entry_sep,
+                "sep_driven_valid_not_low_after_entry": len(high) + len(x_graded),
+                "sep_in_bvalid_rvalid_not_low": resp_high,
+                "sep_in_ready_edges_sampled": h["sepin_ready_edges"] > 0,
+                "sep_in_ready_not_low_after_close": ready_high[:8],
+            },
+            {
+                "sep_driven_valid_not_low_at_entry": [],
+                "sep_driven_valid_not_low_after_entry": 0,
+                "sep_in_bvalid_rvalid_not_low": {"bvalid": 0, "rvalid": 0},
+                "sep_in_ready_edges_sampled": True,
+                "sep_in_ready_not_low_after_close": [],
+            },
+            f"CHK-G2B-SEP-HELD: hold edges={low} SEP-driven VALIDs 0 on every edge, sep_in "
+            f"BVALID/RVALID 0 on every edge, sep_in AWREADY/WREADY/ARREADY 0 on "
+            f"{h['sepin_ready_edges']} edges from {TRACE_SPAN} edges after the fall",
         )
         self.sb.expect_eq(
             "S4 sep_reset_n sampled low on every graded link with no X",
@@ -1667,9 +1723,10 @@ class smu_axi_sep_reset_in_flight_test_seq(smu_xbar_reset_held_target_test_seq):
             "primary reset not high on %d of them; from the second edge %s, sep_in %s; "
             "aperture ports while held %s; sep_in AR handshakes while sep_reset_n low %s; bridge "
             "(met, status) of the S5 operations %s; "
-            "observation only; open spec questions: whether a request accepted before a reset "
-            "completes or is withdrawn; which SEP-facing link ends each reset reaches; which reset "
-            "resets the crossbar, converters and inbound cut",
+            "observation only; %s; a request the SEP accepted before the override gets no "
+            "response, and a channel with one in flight stays isolated until the next primary "
+            "reset (hw/sys/sep/doc/fabric.adoc); the crossbar and the converters are on the "
+            "primary reset (hw/sys/smu/doc/index.adoc, smu-primary-reset-release)",
             h["low"],
             len(h["nets_bad"]),
             quiet,
@@ -1677,6 +1734,7 @@ class smu_axi_sep_reset_in_flight_test_seq(smu_xbar_reset_held_target_test_seq):
             self.obs.get("aperture_held"),
             held_ars or "none",
             s5,
+            SEP_RESET_ENDS,
         )
 
     def _j2a_read_after_obs(self, rec: dict) -> None:

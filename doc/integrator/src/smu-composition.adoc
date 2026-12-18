@@ -227,6 +227,41 @@ both per path, including the SEP rule that NS is the inverse of address bit 55.
 Overriding or dropping either attribute is a security decision of the
 integrator and must be recorded.
 
+Reset::
+Every SMU port to adopter logic -- `smu_axi_in`, `smu_axi_out`,
+`smc_external`, `smc_efuse_bank_ctrl`, `sep_external`, `sep_efuse_bank_ctrl`
+and `ext_trng_axil` -- passes an AXI isolate on the SMU primary reset, outside
+its first stage. While the primary reset is held, each isolate holds READY and
+VALID low on both sides of its port, so a request to the SMU waits at the port
+and nothing is accepted and dropped.
++
+The isolation sequence drains these ports before its cool reset: `smu_axi_in`
+first, then the outbound ports once `smu_axi_in` has nothing in flight, since
+an inbound request can complete through an outbound port. Requests that arrive
+during the drain and the hold wait at the port. The sequence's early exit waits
+for the drain as well as for the enabled `isolate_req_ack_i` bits; until every
+port has drained, all acknowledges read low to the sequence, so a port that
+does not drain makes it run to its timeout with `ISOLATE_REQ_ACK_CAPTURE` zero.
+For the drain to finish:
++
+* keep BREADY and RREADY asserted on `smu_axi_in` for requests already issued;
+* answer every request on the outbound ports;
+* do not route a request from `smu_axi_out` back into `smu_axi_in`: that port
+  has already closed, so the request waits until the sequence times out.
++
+With `ISOLATE_REQ_FLR_COUNTER_VALUE` at 0 the cool reset asserts before the
+ports see the request, and nothing is drained.
++
+Every other reset of the SMU drops the transactions in flight on these ports:
+a cold reset on `BP_RESET_N`, a cool reset on `BP_COOL_RESET_N_I` (including a
+secondary chiplet's cool reset from the primary chiplet's sequence, which has
+no drain), the JTAG cold and cool overrides, and a sequence that times out.
+Reset the adopter logic on the far end of each port with the SMU primary reset,
+or make it abandon its transactions outstanding with the SMU, withdraw what it
+presents, and present no response to a request made before the reset: such a
+response answers a request the SMU no longer holds. Stop traffic to a
+secondary chiplet's SMU before the primary chiplet's sequence resets it.
+
 [[smu-firmware-programming-order]]
 === Firmware programming order
 

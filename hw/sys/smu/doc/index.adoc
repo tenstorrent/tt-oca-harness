@@ -241,6 +241,15 @@ image::smu-clock-distribution.svg[alt="SMU clock sources and consumers",width=10
 .SMU reset distribution
 image::smu-reset-distribution.svg[alt="SMU reset sources and consumers",width=100%,pdfwidth=100%]
 
+Each SMU port to adopter logic -- `smu_axi_in`, `smu_axi_out`, `smc_external`,
+`smc_efuse_bank_ctrl`, `sep_external`, `sep_efuse_bank_ctrl` and
+`ext_trng_axil` -- passes an AXI isolate on `rst_primary_smc_clk_no`, outside its
+first stage. While the primary reset is held, the isolates hold READY and VALID
+low on both sides of each port. The SMC isolation sequence closes them before
+its cool reset, `smu_axi_in` first, and passes the subsystem acknowledges on only
+once they have drained. Other resets drop what is in flight on these ports. The
+Integrator Guide's AXI boundary contract states the integrator's side of this.
+
 [[smu-lifecycle-propagation]]
 == Lifecycle and Feature Control
 

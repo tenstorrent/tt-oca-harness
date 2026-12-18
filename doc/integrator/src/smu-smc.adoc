@@ -799,6 +799,12 @@ its boundary, only while `isolate_req_o[i]` is high, and lower it before
 the bits of subsystems without an acknowledge; the sequence then waits for its
 full timeout.
 
+The sequence also drains the SMU's own boundary ports, and in the SMU every
+`isolate_req_ack_i` bit reaches it only once those ports have drained: see the
+Reset rule of <<smu-axi-boundary-contract,AXI boundary contract>>. If a port
+does not drain, the sequence runs to its timeout and `ISOLATE_REQ_ACK_CAPTURE`
+records no acknowledge, whatever the subsystems drove.
+
 The
 ifdef::backend-html5[]
 xref:ocah-docs:smc:clk_rst.adoc#smc-cool-reset-scope[Isolation Sequence and Cool Reset]

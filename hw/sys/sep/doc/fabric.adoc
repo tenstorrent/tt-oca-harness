@@ -357,8 +357,9 @@ the reset while SEP is running. The override takes priority over isolation: it
 asserts at once, needs no clock, and does not wait for the port to drain. The
 port isolates a few `clk_i` cycles later and stays isolated until the release.
 A request in flight on the port when the override asserts, or arriving before
-the port isolates, is dropped without a response, and a request in flight
-leaves the port isolated until the next cold reset. These losses are accepted
+the port isolates, is dropped without a response. A read in flight keeps the
+port's reads isolated, and a write in flight its writes, until the next cold
+reset; the other direction reopens at the release. These losses are accepted
 for a debug reset. After `sep_reset_n` releases, the inbound filter
 blocks every request and answers it with DECERR until firmware enables a
 matching entry, unless SEP-scope debug bypasses the filter.

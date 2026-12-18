@@ -2258,7 +2258,9 @@ its cool reset:
   acknowledge, `isolate_req_ack_i`. With no bit enabled, or with the
   acknowledges tied low, the full timeout runs. A subsystem enabled in
   `ISOLATE_REQ_SMCEN_REG` without an acknowledge holds every isolation
-  sequence to the timeout.
+  sequence to the timeout. In the SMU the sequence also drains the SMU's own
+  boundary ports, and the acknowledges reach it only after that drain, so choose
+  a timeout that covers it. A timeout of zero drains nothing.
 . Coordinate `isolate_sequence_trigger_i` sources in the integration: the sequencer does not queue
   overlapping requests.
 . After the cool reset, read the cause of the reset as <<smc-reset-cause>>
@@ -2313,7 +2315,10 @@ the reset. Skip their bring-up until the board releases the pin.
 |Each subsystem set in `ISOLATE_REQ_SMCEN_REG` and clear in
 `ISOLATE_REQ_ACK_CAPTURE` had not acknowledged and may have had a transaction
 cut. Reset it before use. With `ISOLATE_REQ_SMCEN_REG` zero no subsystem is
-affected.
+affected. In the SMU, a boundary port that had not drained holds every
+acknowledge low, so `ISOLATE_REQ_ACK_CAPTURE` then reads zero whatever the
+subsystems drove; the record cannot tell that case from no subsystem
+acknowledging.
 
 |Cool reset on `BP_COOL_RESET_N_I`, driven by the primary chiplet's isolation
 sequence

@@ -16,8 +16,8 @@
 // sep_reset_n releases and from a few clk_i cycles after each later assertion until its release,
 // so a request waits at the port instead of reaching logic in reset. The JTAG override of
 // sep_reset_n takes priority: it asserts at once and does not wait for the port to drain, so it
-// drops a request in flight on the port and leaves the port isolated until the next primary
-// reset.
+// drops a request in flight on the port, and that request's direction, read or write, stays
+// isolated until the next primary reset.
 // When unused, tie test_en_i to 1'b0 and scan_rst_ni to 1'b1.
 
 `include "axi/assign.svh"

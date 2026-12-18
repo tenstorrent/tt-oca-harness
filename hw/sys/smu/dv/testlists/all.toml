@@ -3926,7 +3926,8 @@ args = [
   # and R_PAYLOAD_STABLE rules, the req1 assertion and the lock_req assumption
   # of the SEP SRAM burst-demux R arbiter only from each fall of sep_reset_n
   # under the JTAG override to just after its release, where the SEP side of
-  # sep_in withdraws its R beat with no isolation; the leaf grades that window.
+  # sep_in withdraws its R beat before the SEP inbound isolate closes; the leaf
+  # grades that window.
   "+axi_sva_expect_sep_in_override",
 ]
 
@@ -5036,9 +5037,9 @@ args = [
   # rules of the sep_in instance on sep_reset_n, and the req1 assertion and the
   # lock_req assumption of the SEP SRAM burst-demux R arbiter only from the
   # fall of sep_reset_n under the JTAG override to just after its release,
-  # where the SEP side of sep_in withdraws its R beat with no isolation and the
-  # crossbar keeps presenting requests to the held SEP; the leaf grades that
-  # window.
+  # where the SEP side of sep_in withdraws its R beat before the SEP inbound
+  # isolate closes and the crossbar keeps presenting requests to the held SEP;
+  # the leaf grades that window.
   "+axi_sva_expect_sep_in_override",
 ]
 
