@@ -40,6 +40,13 @@ minor release it updates.
   subtracts 1 from the divisor it computes must stop doing so; a fixed divisor
   now runs faster (twice as fast at DL = 1). DL = 0 still disables the
   transmitter and the receiver (#4475).
+- Vendored AoU pins tt-oca-harness-aou `674268e`. It brings upstream fixes for
+  the RX flit position after a mid-flit `AOU_SW_RESET`, NOP flits sent without
+  `pl_flit_cancel`, stray ReadData on the S port, split-read and ReadData FIFO
+  overruns, and FDI credit races. `AOU_TOP` gains ten 16-bit `*USER` ports,
+  reports outstanding counts per RP and drops `RX_{W,R}_FIFO_RS_EN`;
+  `AOU_CON0` drops `CREDIT_MANAGE` and `AXI_SPLIT_TR_EN`. Upstream now carries
+  the former local patches (#4542).
 - The DTP JTAG interface unit is `u_dtp.gen_jtag.u_jtag_intf_unit`, and the
   DTMCS and DMI TDRs of each JTAG2AXI bridge are `u_<bridge>_jtag2axi_tdr`. The
   debug-disable select register of each bridge core is
