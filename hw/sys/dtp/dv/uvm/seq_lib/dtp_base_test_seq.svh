@@ -470,6 +470,13 @@ class dtp_base_test_seq extends ocah_sequence;
     #(cycles * tb_vif.clk_period_ns * 1ns);
   endtask
 
+  // A falling edge of the system clock. A level driven in that time step
+  // reaches the outputs through combinational paths only, before any flop on
+  // the system clock can capture it.
+  task wait_sys_falling_edge();
+    tb_vif.wait_clk_falling_edge();
+  endtask
+
   // Idle for whole TCK periods with no TCK edge (the driver holds TCK
   // low between items): the POR-independence scenario holds power-on
   // reset across TCK periods without clocking the TAP.

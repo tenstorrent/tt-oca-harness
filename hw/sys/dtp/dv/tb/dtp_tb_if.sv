@@ -4,9 +4,10 @@
 // DTP control-domain TB interface, shared by the cocotb and SV-UVM flows:
 // the system clock and its period, the test-sequenced resets and their
 // assertion counters, the lifecycle debug disables, the TAP-state and
-// debug-TDR observables the checkers read, the stop_clks change counters,
-// the request-VALID-high cycle counters and READY-stall counters tb_top
-// derives from the bus pins, and the SVA enables.
+// debug-TDR observables the checkers read, the inputs and outputs of the
+// ports for an external JTAG block, the stop_clks change counters, the
+// request-VALID-high cycle counters and READY-stall counters tb_top derives
+// from the bus pins, and the SVA enables.
 // The scan-network observables live in dtp_scan_if and the cross-trigger
 // pins in dtp_xtrig_if; the primary TAP pins are on the shared ocah_jtag_if.
 //
@@ -168,6 +169,13 @@ interface dtp_tb_if;
     dbg_disable_sep_otp_jtag2axi = d.sep_otp_jtag2axi;
   endfunction
 
+  // Return at a falling edge of clk, so a level driven in that time step
+  // meets no rising edge of clk. clk must run.
+  task automatic wait_clk_falling_edge();
+    if (clk_stop) $fatal(1, "clk_stop is 1: clk is held low and no falling edge follows");
+    @(negedge clk);
+  endtask
+
   // Hold clk low from its next falling edge until resume_clk.
   task automatic stop_clk();
     @(negedge clk);
@@ -285,6 +293,38 @@ interface dtp_tb_if;
   logic jtag_ic_reset_ext_ovrd;
   logic jtag_ic_reset_ext_ctrl_n;
 
+  // Outputs of the DUT in both builds (driven by tb_top): cla_clock_stop_o
+  // and sep_dmi_core_enable_o.
+  logic cla_clock_stop;
+  logic sep_dmi_core_enable;
+
+  // Ports of the DUT for an external JTAG block. The inputs (driven by the
+  // sequences) start at their tie-off values: the DEBUG_CONTROL controls,
+  // the SMC and SEP IC_RESET slices, the DMI TDR I/O of the three JTAG2AXI
+  // bridges in jtag_tap_pkg::dmi_tdr_req_t layout, and the SMC and SEP CPU
+  // debug TAPs in prim_jtag_pkg::jtag_tap_ctrl_t layout. The outputs are
+  // driven by tb_top.
+  logic ext_jtag_clock_stop = 1'b0;
+  logic ext_jtag_cla_clock_stop_en = 1'b0;
+  logic ext_jtag_boot_stall_ovrd = 1'b0;
+  logic ext_jtag_boot_stall = 1'b0;
+  logic [dtp_dv_cfg_pkg::NumSmcIcReset-1:0] ext_jtag_ic_reset_smc_ovrd = '0;
+  logic [dtp_dv_cfg_pkg::NumSmcIcReset-1:0] ext_jtag_ic_reset_smc_val = '1;
+  logic [dtp_dv_cfg_pkg::NumSepIcReset-1:0] ext_jtag_ic_reset_sep_ovrd = '0;
+  logic [dtp_dv_cfg_pkg::NumSepIcReset-1:0] ext_jtag_ic_reset_sep_val = '1;
+  logic [$bits(jtag_tap_pkg::dmi_tdr_req_t)-1:0] ext_jtag_smc_dmi_tdr_req = '0;
+  logic [$bits(jtag_tap_pkg::dmi_tdr_req_t)-1:0] ext_jtag_smc_otp_dmi_tdr_req = '0;
+  logic [$bits(jtag_tap_pkg::dmi_tdr_req_t)-1:0] ext_jtag_sep_otp_dmi_tdr_req = '0;
+  logic [$bits(prim_jtag_pkg::jtag_tap_ctrl_t)-1:0] ext_jtag_smc_cpu_client_tap_ctrl = '0;
+  logic ext_jtag_smc_cpu_client_tdi = 1'b0;
+  logic [$bits(prim_jtag_pkg::jtag_tap_ctrl_t)-1:0] ext_jtag_sep_cpu_client_tap_ctrl = '0;
+  logic ext_jtag_sep_cpu_client_tdi = 1'b0;
+  logic [$bits(jtag_tap_pkg::dmi_tdr_rsp_t)-1:0] ext_jtag_smc_dmi_tdr_rsp;
+  logic [$bits(jtag_tap_pkg::dmi_tdr_rsp_t)-1:0] ext_jtag_smc_otp_dmi_tdr_rsp;
+  logic [$bits(jtag_tap_pkg::dmi_tdr_rsp_t)-1:0] ext_jtag_sep_otp_dmi_tdr_rsp;
+  logic ext_jtag_smc_cpu_client_tdo;
+  logic ext_jtag_sep_cpu_client_tdo;
+
   // stop_clks change counters (driven by tb_top) while rst_n_i is high:
   // every change, and the changes outside a clk_i rising edge.
   logic [31:0] stop_clks_change_count;
@@ -303,6 +343,10 @@ interface dtp_tb_if;
   logic [7:0]  cfg_num_smc_ic_reset = 8'(dtp_dv_cfg_pkg::NumSmcIcReset);
   logic [7:0]  cfg_num_sep_ic_reset = 8'(dtp_dv_cfg_pkg::NumSepIcReset);
   logic [7:0]  cfg_num_ext_ic_reset = 8'(dtp_dv_cfg_pkg::NumExtIcReset);
+  logic [dtp_dv_cfg_pkg::NumSmcIcReset-1:0] cfg_ic_reset_smc_gate =
+      dtp_dv_cfg_pkg::IcResetSmcGate.ovrd;
+  logic [$bits(sep_lifecycle_ctrl_pkg::dbg_disable_t)-1:0] cfg_ic_reset_ext_gate =
+      dtp_dv_cfg_pkg::IcResetExtGate;
   logic [7:0]  cfg_och_ver          = dtp_dv_cfg_pkg::OchVer;
   logic [31:0] cfg_idcode           = dtp_dv_cfg_pkg::Idcode;
   logic [7:0]  cfg_wire_or_pull     = 8'(dtp_dv_cfg_pkg::WireOrPull);

@@ -289,6 +289,12 @@ class dtp_base_test_seq(OcahSequence):
         """Wait in the system-clock domain for registered DTP outputs to update."""
         await ClockCycles(self.cfg.tb_if.clk, cycles)
 
+    async def wait_sys_falling_edge(self) -> None:
+        """Wait for a falling edge of the system clock. A level driven in that time step
+        reaches the outputs through combinational paths only, before any flop on the
+        system clock can capture it."""
+        await self.cfg.tb_if.wait_clk_falling_edge()
+
     async def pulse_system_reset(self, cycles: int = 5, *, context: str = "") -> None:
         """Pulse rst_n_i without asserting POR/TRST, preserving TAP accessibility."""
         before = self.cfg.tb_if.sample("sys_rst_assert_count")

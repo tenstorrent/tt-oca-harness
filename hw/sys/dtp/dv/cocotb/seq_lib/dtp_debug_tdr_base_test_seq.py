@@ -8,15 +8,23 @@ family evidence: ``CHK-DBG-TDR`` is a decoded TDR field or a whole TDR,
 ``CHK-CAPS-RO`` a capability value and its readback after a write attempt,
 ``CHK-TMP-PERSIST`` and ``CHK-TMP-ESCAPE`` the two TMP_STATUS bits,
 ``CHK-TMP-CHRST`` the TMP conditional reset on the boundary-scan host control,
-and ``CHK-DBG-STOP-EDGE`` the ``tb_top`` counts of ``stop_clks`` changes. The
-SV-UVM twin is ``uvm/seq_lib/dtp_debug_tdr_base_test_seq.svh``.
+``CHK-DBG-STOP-EDGE`` the ``tb_top`` counts of ``stop_clks`` changes, and
+``CHK-IC-RESET-GATE`` an IC_RESET slice output against the lifecycle gate of
+its override. The SV-UVM twin is
+``uvm/seq_lib/dtp_debug_tdr_base_test_seq.svh``.
 """
 
 from __future__ import annotations
 
 import random
+from collections.abc import Mapping
 
-from env.dtp_dv_cfg import DTP_DEFAULT_IDCODE, DTP_NUM_CLK_STOP_REQ
+from env.dtp_dv_cfg import (
+    DTP_DEFAULT_IDCODE,
+    DTP_IC_RESET_EXT_GATE,
+    DTP_IC_RESET_SMC_GATE,
+    DTP_NUM_CLK_STOP_REQ,
+)
 from env.dtp_tap_device import (
     DTP_DEBUG_CONTROL_LEN,
     DTP_EXPECTED_JTAG_CAPS,
@@ -37,6 +45,7 @@ CAPS_RO_CHECK_ID = "CHK-CAPS-RO"
 TMP_PERSIST_CHECK_ID = "CHK-TMP-PERSIST"
 TMP_ESCAPE_CHECK_ID = "CHK-TMP-ESCAPE"
 TMP_CHRST_CHECK_ID = "CHK-TMP-CHRST"
+IC_RESET_GATE_CHECK_ID = "CHK-IC-RESET-GATE"
 
 DBG_BOOT_STALL_BIT = 0
 DBG_BOOT_STALL_OVRD_BIT = 1
@@ -49,6 +58,7 @@ IC_RESET_PORT_INDEX = {
     "sep": 1,
     "smc": 2,
 }
+IC_RESET_PORTS = ("smc", "sep", "ext")
 
 EXPECTED_CAPS_BY_REG = {"JTAG_CAPS": DTP_EXPECTED_JTAG_CAPS}
 
@@ -331,6 +341,40 @@ class dtp_debug_tdr_base_test_seq(dtp_jtag_base_test_seq):
         )
         await self.write_tdr("IC_RESET", value)
         return value
+
+    @staticmethod
+    def ic_reset_gate_closed(levels: Mapping[str, int]) -> dict[str, int]:
+        """Per slice, 1 while a lifecycle level closes the gate of its override.
+
+        ``stap_smc`` gates the SMC override that the bench's
+        ``JTAG_IC_RESET_SMC_GATE`` selects, ``stap_sep`` the SEP slice, and
+        the levels of ``JTAG_IC_RESET_EXT_GATE`` the external slice (DTP
+        clock and reset section). ``levels`` names every dbg_disable field.
+        """
+        return {
+            "smc": levels["stap_smc"] & DTP_IC_RESET_SMC_GATE,
+            "sep": levels["stap_sep"],
+            "ext": int(any(levels[name] for name in DTP_IC_RESET_EXT_GATE)),
+        }
+
+    def expected_ic_reset_outputs(
+        self,
+        reset_enable: Mapping[str, int],
+        reset_control: Mapping[str, int],
+        levels: Mapping[str, int],
+    ) -> dict[str, int]:
+        """The flattened slice outputs of an IC_RESET image under the lifecycle levels.
+
+        A slice's ``.ovrd`` is the inverted ``reset_enable`` while its gate is
+        open and 0 while it is closed; its ``.val`` is ``reset_control``
+        either way.
+        """
+        closed = self.ic_reset_gate_closed(levels)
+        expected = {}
+        for name in IC_RESET_PORTS:
+            expected[f"jtag_ic_reset_{name}_ovrd"] = (1 - reset_enable[name]) & (1 - closed[name])
+            expected[f"jtag_ic_reset_{name}_ctrl_n"] = reset_control[name]
+        return expected
 
     async def read_caps_tdr(self, reg: str) -> int:
         """Read the JTAG_CAPS TDR."""
