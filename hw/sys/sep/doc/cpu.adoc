@@ -151,6 +151,12 @@ The instruction cache is disabled in this configuration.
 |Data Closely Coupled Memory (DCCM) |128 KiB |`0xC004_0000` |7 ECC bits per 32-bit word
 |===
 
+The VeeR EL2 core generates and checks the ICCM and DCCM ECC itself, with its
+`rvecc_encode` and `rvecc_decode` primitives. The check bits travel in their
+own per-bank field of `sep_cpu_tcm_req_t` and `sep_cpu_tcm_rsp_t`, so where a
+macro stores them is the adopter's choice. The scratch SRAM check bits are
+those of `prim_secded_pkg::prim_secded_72_64_enc`.
+
 
 [[dual-scratch-register-banks]]
 === Dual Scratch Register Banks

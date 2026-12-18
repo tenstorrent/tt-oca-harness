@@ -837,8 +837,8 @@ apart:
 with it clear. The core's `fatal_fault` alert, raised by a register-bus
 integrity fault or by `ALERT_TEST`, sets `PERIPH_BUS_ERR_STATUS.spi` rather
 than `INTR_STATE`. Activity is reported only by `STATUS.ACTIVE`. Access the
-registers with 32-bit accesses: the 64-bit peripheral bus splits an 8-byte write
-into two 4-byte register writes.
+registers with 32-bit accesses: the 64-bit peripheral bus splits an 8-byte read
+or write into two 4-byte register accesses.
 
 [[sep-entropy-pool-access]]
 ==== Entropy Pool
