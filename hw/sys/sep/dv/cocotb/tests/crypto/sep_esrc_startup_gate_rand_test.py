@@ -19,10 +19,12 @@ Contract:
     (``hw/ip/entropy_source/regs/entropy_source.rdl:352``).
   * The five total-failure counters count since the last ``MODULE_ENABLE``
     rising edge (``entropy_source.rdl:821-861``), and a disable and re-enable
-    restarts startup health testing (``architecture.adoc:227-228`` after a TRNG
-    reset; ``vendor/lowRISC/opentitan/upstream/hw/ip/entropy_src/doc/
-    theory_of_operation.md``:47 without one). A falling edge is not
-    that edge, so it does not clear a counter.
+    restarts startup health testing: the rise clears the window counter, the
+    test counts and the latched mid-window failure, so ``BOOT_PHASE_DONE`` sets
+    only after one whole passing window of samples taken after it
+    (``entropy_source.adoc:112``, ``CTRL.MODULE_ENABLE``;
+    ``architecture.adoc:125``). A falling edge is not that edge, so it does not
+    clear a counter.
 
 Run mode: no_cpu (``lsu_stub_all_live``), real fuse sense of a TEST_DEV image
 with ``SIP_DIS`` = ``SYS_DIS`` = 0, ``+esrc_noise_force``. ``SW_RESET_N`` baseline 0x20: the TRNG domain runs, the
@@ -72,10 +74,10 @@ Checkers:
                     BOOT_PHASE_DONE returns to 1. At the boot moment the fall
                     comes 10% to 50% into the clean boot time, and BOOT_PHASE_DONE
                     returns no sooner than W - 64 strobes after the rise: a disable
-                    and re-enable restarts startup health testing
-                    (``vendor/lowRISC/opentitan/upstream/hw/ip/entropy_src/doc/
-                    theory_of_operation.md``:47), so the gate waits a new whole
-                    window, not the old one resumed. Only the bad_pattern
+                    and re-enable restarts startup health testing and the gate
+                    opens only after one whole window of samples taken after the
+                    rise (``entropy_source.adoc:112``; ``architecture.adoc:125``),
+                    not at the end of the old one resumed. Only the bad_pattern
                     moment has non-zero counters before the fall, so the counter
                     clear is graded there (and in CHK-BOOT-RESTART). Failures after the rise count
                     again by contract (stuck samples still in the pipeline at
@@ -869,7 +871,7 @@ class sep_esrc_startup_gate_rand_test(sep_base_test):
         # REPCNT_TOTAL_FAILS is read first, before the first strobe after the rise;
         # the window counters fail only at a window end, a whole window later.
         after = await self._totals()
-        # The rise restarts startup health testing (OT theory_of_operation.md:47), and
+        # The rise restarts startup health testing (entropy_source.adoc:112), and
         # BOOT_PHASE_DONE reports its completion (entropy_source.adoc:409), so the
         # first MAIN_SM_STATUS read after the rise, a few register reads into a
         # startup window, reads BOOT_PHASE_DONE = 0.
@@ -878,9 +880,9 @@ class sep_esrc_startup_gate_rand_test(sep_base_test):
         done_words = self.noise.words_since(rise_mark)
         if not done_ok and not reason:
             reason = f"timeout:boot_done_again bound={done_bound}"
-        # A disable and re-enable restarts startup health testing (OT entropy_src
-        # theory_of_operation.md:47), so after a fall inside the boot window the gate
-        # waits a whole new window: an old window resumed after the rise opens it sooner.
+        # A disable and re-enable restarts startup health testing (entropy_source.adoc:112,
+        # architecture.adoc:125), so after a fall inside the boot window the gate waits a
+        # whole new window: an old window resumed after the rise opens it sooner.
         one_window = moment != "boot" or done_words >= WINDOW - BOOT_RISE_SLACK
         at_done = await self._totals()
         self.chk.info(
