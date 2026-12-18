@@ -228,7 +228,13 @@ Checkers:
                   (``entropy_source.adoc:164``). Every other INTR_STATUS bit
                   is cleared (W1C) before the read. Control: INTR_STATUS then
                   reads PERSISTENT_FAILURE and no other bit (CTRL-PIC16).
-  CHK-PF-RECOVER  W1C: both bits 0 and the output stays halted for H; a
+  CHK-PF-RECOVER  W1C: both bits 0; then, with clean noise and no FIFO pop,
+                  HANG_WRAPS window wraps (``esrc_window_wrap_o``) and the hold
+                  H: LEVEL reads 0 at every poll of H and
+                  ``esrc_compress_vld_o`` is silent from the write of one to
+                  the end of H. A DUT whose write of one ends AlertHang passes
+                  the boot gate within the wraps and restarts the output.
+                  BOOT_PHASE_DONE is not read in this hold. A
                   MODULE_ENABLE cycle or a TRNG reset restarts the output
                   (BOOT_PHASE_DONE = 1, LEVEL rises); the reset clears both bits.
                   After the TRNG reset the leaf writes no CTRL before the grade:
@@ -236,7 +242,9 @@ Checkers:
                   clean limits of the reset window W0 = 2048 and BYPASS only
                   (``SepEsrcCleanStart.run_live``), and BOOT_PHASE_DONE and
                   LEVEL then show that the reset alone ended AlertHang.
-                  Control: both bits read 1 before the clear and the reset.
+                  Control: both bits read 1 before the clear and the reset,
+                  and after the clear both wraps came within one window of
+                  words each (CTRL-PF-RECOVER ``after_w1c_wraps``).
 Count clear of CHK-PF-CONSEC and CHK-PF-DISABLE: ANY_FAIL_COUNT clears after an
 accepted passing window (``entropy_source.adoc:71``). The window that holds the
 break words ends at most W words after them and the next window holds clean
@@ -1592,6 +1600,37 @@ class sep_esrc_persistent_alert_rand_test(sep_base_test):
                 await self._rd(ESRC_FIFO_RDATA)
         return busy_clear, await self._drain()
 
+    async def _wait_wraps(self, win: int) -> tuple[int, int]:
+        """Wait for HANG_WRAPS wraps of ``esrc_window_wrap_o``, each within one window of words.
+
+        Returns (wraps seen, bound in clocks for each wrap).
+        """
+        dut = cocotb.top
+        bound = self._word_bound(win + 2, 0)
+        wraps = 0
+        for _ in range(HANG_WRAPS):
+            took = await self.setup.wait_probe(
+                lambda: self.rd(dut.esrc_window_wrap_o, mask=1) == 1, bound
+            )
+            if took is None:
+                break
+            wraps += 1
+        return wraps, bound
+
+    async def _halt_hold(self, hold: int | None) -> tuple[bool, bool, int | None, int | None]:
+        """``_quiesce``, then ``_hold`` for ``hold`` clocks.
+
+        Returns (BUSY cleared, FIFO drained, level_max, stream high clocks). The last
+        two are None when ``hold`` is None or the quiesce did not complete.
+        """
+        if hold is None:
+            return False, False, None, None
+        busy_clear, drained = await self._quiesce()
+        if not (busy_clear and drained):
+            return busy_clear, drained, None, None
+        level_max, vld = await self._hold(hold)
+        return busy_clear, drained, level_max, vld
+
     async def _trip_e(self, thr: int, win: int, hold: int | None) -> dict:
         """Trip ended by a MODULE_ENABLE cycle; grades HALT and RECOVER (enable_cycle)."""
         open_graded_window(TEST, self.logger)
@@ -1611,8 +1650,8 @@ class sep_esrc_persistent_alert_rand_test(sep_base_test):
             )
             return res
         # Halt leg: BUSY to 0 (popping meanwhile), drain, hold H.
-        busy_clear, drained = await self._quiesce() if hold is not None else (False, False)
-        if hold is None or not busy_clear or not drained:
+        busy_clear, drained, level_max, vld = await self._halt_hold(hold)
+        if level_max is None:
             self._fail(
                 "PF-HALT",
                 thr=thr,
@@ -1620,9 +1659,7 @@ class sep_esrc_persistent_alert_rand_test(sep_base_test):
                 drained=int(drained),
                 reason="timeout:busy_or_drain" if hold is not None else "no_t_ref",
             )
-            level_max, vld = None, None
         else:
-            level_max, vld = await self._hold(hold)
             await self._grade(
                 "PF-HALT",
                 level_max == 0 and vld == 0,
@@ -1634,7 +1671,8 @@ class sep_esrc_persistent_alert_rand_test(sep_base_test):
                 hold_clk=hold,
                 ctrl_stream_vld=self.t_ref_strobes,
             )
-        # Clear leg: W1C of ALERT and PERSISTENT_FAILURE, hold H, enable cycle.
+        # Clear leg: W1C of ALERT and PERSISTENT_FAILURE, HANG_WRAPS clean wraps, hold H
+        # with no FIFO pop, enable cycle.
         sm_before = await self._rd(ESRC_MAIN_SM_STATUS)
         st_before = await self._rd(ESRC_INTR_STATUS)
         bits_before = (sm_before & M_ALERT != 0) and (st_before & M_PF != 0)
@@ -1649,10 +1687,22 @@ class sep_esrc_persistent_alert_rand_test(sep_base_test):
         await self._wr(ESRC_INTR_STATUS, M_PF)
         alert_c = (await self._rd(ESRC_MAIN_SM_STATUS)) & M_ALERT != 0
         pf_c = (await self._rd(ESRC_INTR_STATUS)) & M_PF != 0
-        if hold is not None:
-            lvl_w1c, vld_w1c = await self._hold(hold)
-        else:
-            lvl_w1c, vld_w1c = None, None
+        mark = self.vld.mark() if hold is not None else None
+        wraps, bound = await self._wait_wraps(win)
+        self._ctrl(
+            "PF-RECOVER",
+            wraps == HANG_WRAPS,
+            exit="enable_cycle",
+            after_w1c_wraps=wraps,
+            expect_wraps=HANG_WRAPS,
+            bound=bound,
+        )
+        # Nothing pops the FIFO after the write-one clear, so a word pushed in the
+        # wraps still counts in LEVEL during the hold.
+        lvl_w1c = vld_w1c = None
+        if mark is not None:
+            lvl_w1c, _ = await self._hold(hold)
+            vld_w1c = self.vld.high_clocks_since(mark)
         await self._wr(ESRC_CTRL, CTRL_OFF)
         await self._wr(ESRC_CTRL, CTRL_ON)
         boot, level = await self._boot_and_level(win, "enable_cycle")
@@ -1662,12 +1712,15 @@ class sep_esrc_persistent_alert_rand_test(sep_base_test):
             "PF-RECOVER",
             (not alert_c) and (not pf_c) and halted and boot and level,
             ESRC_PA_RECOVER_E,
+            **({} if mark is not None else {"reason": "no_t_ref"}),
             thr=thr,
             exit="enable_cycle",
             after_w1c_alert=int(alert_c),
             after_w1c_pf=int(pf_c),
-            after_w1c_level=lvl_w1c,
-            after_w1c_stream_vld=vld_w1c,
+            after_w1c_wraps=wraps,
+            after_w1c_level="na" if lvl_w1c is None else lvl_w1c,
+            after_w1c_stream_vld="na" if vld_w1c is None else vld_w1c,
+            hold_clk="na" if hold is None else hold,
             boot_done=int(boot),
             level_rises=int(level),
         )
@@ -1687,27 +1740,15 @@ class sep_esrc_persistent_alert_rand_test(sep_base_test):
         ALERT_FAIL_COUNTS and ANY_FAIL_COUNT before and after the wraps are
         OBS-PF-HANG-COUNTS: no text states their value in AlertHang.
         """
-        dut = cocotb.top
         sm0 = await self._rd(ESRC_MAIN_SM_STATUS)
         afc0 = await self._rd(ESRC_ALERT_FAIL_COUNTS)
         any0 = (await self._rd(ESRC_ALERT_SUMMARY_FAIL_COUNTS)) & M_ANY
-        bound = self._word_bound(win + 2, 0)
-        wraps = 0
-        for _ in range(HANG_WRAPS):
-            took = await self.setup.wait_probe(
-                lambda: self.rd(dut.esrc_window_wrap_o, mask=1) == 1, bound
-            )
-            if took is None:
-                break
-            wraps += 1
+        wraps, bound = await self._wait_wraps(win)
         sm1 = await self._rd(ESRC_MAIN_SM_STATUS)
         st1 = await self._rd(ESRC_INTR_STATUS)
         afc1 = await self._rd(ESRC_ALERT_FAIL_COUNTS)
         any1 = (await self._rd(ESRC_ALERT_SUMMARY_FAIL_COUNTS)) & M_ANY
-        busy_clear, drained = await self._quiesce() if hold is not None else (False, False)
-        level_max = vld = None
-        if busy_clear and drained:
-            level_max, vld = await self._hold(hold)
+        busy_clear, drained, level_max, vld = await self._halt_hold(hold)
         self.chk.ctrl(
             "PF-HANG-WRAP",
             sm0 & M_ALERT != 0 and wraps == HANG_WRAPS,

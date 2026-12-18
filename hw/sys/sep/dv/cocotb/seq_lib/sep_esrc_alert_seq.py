@@ -84,7 +84,8 @@ HEALTH_STATUS_MASK = ENTROPY_SOURCE.fields("HEALTH_TEST_STATUS")["HEALTH_STATUS"
 
 # entropy_source.rdl HEALTH_TEST_STATUS: "repetition [0], APT high or low [3],
 # Markov high [4], and Markov low [5]". The generator-status registers carry the
-# same allocation. Bits 1:2 and 6:7 are reserved and must never latch.
+# same allocation. The RDL assigns no failure to bits 1:2 and 6:7; INFO-HT-RSVD
+# logs them, not graded.
 HEALTH_LANE_MASK = (1 << 0) | (1 << 3) | (1 << 4) | (1 << 5)
 HEALTH_RSVD_MASK = HEALTH_STATUS_MASK & ~HEALTH_LANE_MASK
 
