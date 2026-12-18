@@ -286,7 +286,8 @@ class sep_dma_zero_fill_continuation_test(sep_base_test):
             f"image_ok={int(img == exp)}",
         )
 
-        # Continuation: GO=1, INITIAL_TRANSFER=0, no other register write.
+        # Continuation: GO=1, INITIAL_TRANSFER=0, with no transfer or CONTROL
+        # register write other than a STATUS W1C before it.
         await ops.clean_state()
         m = self.tap.mark()
         # Graded: the continuation (sep_dma_zero_cg.cp_cont_outcome).

@@ -23,8 +23,8 @@ Contains the registers accessible only when `LCR.DLAB = 1`.
 | Bits | Field | Access | Reset | Description
 | 31:8 | `Reserved` | - | - a| Reserved
 | 7:0 | `DLL` | RW | 0x0 a| Divisor Latch Least Significant Byte. Baud rate is calculated as
-`baud_rate = system_clock_frequency / (16 * (divisor + 1))`. When the divisor is set
-to `0`, the transmitter and receiver logic are disabled.
+`baud_rate = system_clock_frequency / (16 * divisor)`. When the divisor is set to
+`0`, the transmitter and receiver logic are disabled.
 |===
 
 [#reg-{regmap-instance}-uart_16550_dl-DLM]
@@ -35,6 +35,6 @@ to `0`, the transmitter and receiver logic are disabled.
 | Bits | Field | Access | Reset | Description
 | 31:8 | `Reserved` | - | - a| Reserved
 | 7:0 | `DLM` | RW | 0x0 a| Divisor Latch Most Significant Byte. Baud rate is calculated as
-`baud_rate = system_clock_frequency / (16 * (divisor + 1))`. When the divisor is set
-to `0`, the transmitter and receiver logic are disabled.
+`baud_rate = system_clock_frequency / (16 * divisor)`. When the divisor is set to
+`0`, the transmitter and receiver logic are disabled.
 |===

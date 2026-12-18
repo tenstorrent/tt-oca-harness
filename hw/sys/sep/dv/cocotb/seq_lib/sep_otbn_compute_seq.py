@@ -60,6 +60,9 @@ def otbn_compute_prog(op: str) -> tuple[int, ...]:
 
 
 def golden_result(op: str, a: int, b: int) -> int:
+    """The 32-bit result of the RV32I base instruction ``op`` (OTBN base subset:
+    ``vendor/lowRISC/opentitan/upstream/hw/ip/otbn/doc/isa.md:210-213``, rendered from
+    ``data/base-insns.yml``: add :8, and :173, xor :231)."""
     a &= 0xFFFF_FFFF
     b &= 0xFFFF_FFFF
     if op == "add":

@@ -289,6 +289,8 @@ lockctl_done:
     lw    x7, 0(x9)
     andi  x7, x7, IRQ_AXI_SLVERR
     need_z x7, lockuse_done     # must start clean
+    # firmware.adoc, "KPV Driver", "Read and write": hardware read-locking
+    # returns zero.
     lw    x13, 0(x12)           # refused read; data must be forced to zero
     li    x6, KM_SRAM_BASE
     sw    x13, 4(x6)            # KM SRAM word1: the host reads it X-checked
@@ -425,16 +427,21 @@ seal_erased:
     # km_kpv.rdl: retirement holds until warm reset. Erase the retired slot
     # again: it must come back retired, not freed. Without this the retire is
     # only shown as a one-shot transition, not as a sticky property.
+    # km_kpv.rdl ERASE is "never blocked", so the erase must start: x15 = 1
+    # only when a read after the store sees ERASE set.
+    addi  x15, x0, 0
     addi  x7, x0, CTRL_ERASE
     sw    x7, 0(x6)
     addi  x12, x0, 256
 8:  lw    x7, 0(x6)
     andi  x11, x7, CTRL_ERASE
     beqz  x11, retire_stuck
+    addi  x15, x0, 1
     addi  x12, x12, -1
     bnez  x12, 8b
     j     seal_done
 retire_stuck:
+    need_nz x15, seal_done      # the second erase was seen running
     lw    x7, 0(x6)
     andi  x11, x7, CTRL_RETIRED
     addi  x12, x0, CTRL_RETIRED

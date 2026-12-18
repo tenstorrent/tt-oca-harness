@@ -27,6 +27,7 @@ class smc_avsbus_frame_transaction_test(smc_base_test):
         "CHK-AVS-GRP0-SUBFRAME",
         "CHK-AVS-GRP1-SUBFRAME",
         "CHK-AVS-IDLE-CLOCK-STOPS",
+        "CHK-AVS-IDLE-GATED-SLAVE-INTERRUPT",
         "CHK-AVS-MASTER-SUBFRAME",
         "CHK-AVS-READBACK-FIFO-FILL",
         "CHK-AVS-READBACK-NARROW-POPS",
@@ -38,7 +39,7 @@ class smc_avsbus_frame_transaction_test(smc_base_test):
         "CHK-NONVAC",
         "CHK-TIMEOUT-PATHS",
     )
-    min_evidence = 20
+    min_evidence = 21
 
     auto_protocol_vip = False
 

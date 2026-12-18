@@ -167,7 +167,9 @@ PIC = {
     "Peripheral register-bridge fault": 43,
 }
 
-# From hw/ip/axi_lite_mailbox_unit/doc/{architecture,interface}.adoc.
+# Depth: hw/sys/sep/doc/mailbox.adoc:29 ("two FIFOs of eight 64-bit entries").
+# Sentinels: hw/ip/axi_lite_mailbox_unit/regs/axil_mailbox.rdl:37-38 (empty READ_DATA read)
+# and hw/ip/axi_lite_mailbox_unit/doc/interface.adoc, Access Results (WRITE_DATA read).
 MAILBOX_DEPTH = 8
 MAILBOX_EMPTY_SENTINEL = 0xFEEDDEAD
 MAILBOX_WRITE_DATA_RD_SENTINEL = 0xFEEDC0DE

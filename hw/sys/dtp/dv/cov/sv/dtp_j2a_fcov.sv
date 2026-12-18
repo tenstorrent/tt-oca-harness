@@ -38,8 +38,9 @@
 // One instance in the shared tb_top serves both flows. Each bridge's DMI
 // capture and update strobes, its captured status, the DMI value its bridge
 // state machine receives, its DTMCS dmireset strobe and its Debug Module's
-// dmactive come through hierarchical references into its jtag_dmi2axi, in
-// the bit order of dtp_tb_if.j2a_b_hold (0 smc_axi, 1 smc_otp, 2 sep_otp).
+// dmactive come through hierarchical references into its jtag_dmi_tdr and
+// jtag_dmi2axi, in the bit order of dtp_tb_if.j2a_b_hold (0 smc_axi,
+// 1 smc_otp, 2 sep_otp).
 // Every strobe is high for the one rising TCK edge that leaves Capture-DR or
 // Update-DR, which is the edge each sample is taken on. The captured status
 // includes the busy a capture during a read sets. A dmcontrol write sets

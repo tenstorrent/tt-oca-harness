@@ -992,7 +992,7 @@ class SepFabricSlotCsrStrobe:
             code = await self._write(cfg, Access(lane, 1), 0, locked=True)
             self._grade_locked_resp(cfg, code)
             slot.lock_resp[RESP_NAME.get(code, str(code))] += 1
-            self.stats["locked_writes"] += 1
+            self.stats["locked_clear_writes"] += 1
             for reg in slot.regs.values():
                 await self._read(reg, Access(0, 8), "CHK-SLOT-LOCK")
             await self._slot_hole(slot)

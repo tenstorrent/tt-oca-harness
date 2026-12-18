@@ -16,10 +16,13 @@ also compared against the bit-exact KMAC golden (env/sep_kmac_golden.py).
 Checkers:
   CHK0      boot KM on real DRBG -> RESP_KM_READY
   CHK-A     CMD_KEY_LOAD known key (frontdoor; wrapper shares are write-only)
-  CHK-NEG   negative ref: keyed MAC with a DUMMY SW key -> c_dummy (a real op)
+  CHK-NEG   negative ref: keyed MAC with a DUMMY SW key -> c_dummy == KMAC256
+            golden of the dummy key
+  CTRL-KMAC-SWKEY/SIDELOAD  CFG_SHADOWED.sideload read back after each keyed op
+            equals the value the leg wrote (reset value is 1)
   CHK-ISO   key-bus isolation by SW_RESET_N read-back: only KMAC of the four
             non-ABR sideload engines released; AES/HMAC/OTBN parked
-  CHK-B     CMD_KEY_TRANSFER rc=0 to KMAC
+  CHK-B     CMD_KEY_TRANSFER rc=0 to KMAC, handle and destination echoed
   PUB-OBSERVATION  public KMAC KEY_SHARE0/1 read back zero after sideload. NOT a
             checker: kmac.hjson declares them swaccess=wo, so the read cannot fail
   CHK-SIDE  sideload digest != dummy digest (the sideloaded key drives the output)
@@ -32,7 +35,7 @@ Checkers:
             proven by the CHK5_kmac sink (>=1 post-adapter crypto-EDN beat to KMAC),
             measured frontdoor rather than by counting EDN acks internally
   CHK-ERR   KMAC ERR_CODE == 0
-  CHK1..CHK4 strict DRBG golden + CHK5_km observed (KM boot/load consumer)
+  CHK1..CHK4 strict DRBG scoreboard stage checks + CHK5_km observed (KM boot/load consumer)
 
 Scope:
   * The consume-proof is the sideload-vs-SW cross-check. The SW-key digest is
@@ -56,8 +59,9 @@ from __future__ import annotations
 import pyuvm
 from env.sep_kmac_golden import kmac_family_words
 from sep_base_test import sep_base_test
+from sep_reg_meta import KMAC
 from seq_lib.sep_km_mailbox_seq import KM_DEST_KMAC, SepKmMailbox
-from seq_lib.sep_kmac_seq import SepKmac
+from seq_lib.sep_kmac_seq import KMAC_CFG_SHADOWED, SepKmac
 from seq_lib.sep_sw_reset_seq import SW_RESET_N_BIT
 
 # Known 256-bit KAT key: 8 DISTINCT 32-bit words (non-degenerate by construction).
@@ -101,6 +105,28 @@ KMAC_DUMMY_KEY = (
 class sep_km_kmac_sideload_kat_test(sep_base_test):
     """The sideload digest equals the SW-key digest of the known key and differs from the dummy."""
 
+    async def _check_cfg_sideload(self, *, sideload: bool, leg: str) -> None:
+        """Read CFG_SHADOWED after a keyed op; require the sideload bit the leg wrote.
+
+        CFG_SHADOWED.sideload resets to 1 (kmac.hjson), so a lost sideload=0 write
+        would run a software-key leg on the sideloaded key unseen.
+        """
+        cfg = await self.kmac._rd(KMAC_CFG_SHADOWED)
+        got = (cfg & KMAC.field_mask("CFG_SHADOWED", "sideload")) >> KMAC.field_lsb(
+            "CFG_SHADOWED", "sideload"
+        )
+        assert got == int(sideload), (
+            f"KMAC CFG_SHADOWED read back sideload={got} after the {leg} leg "
+            f"(wrote {int(sideload)}): CFG_SHADOWED=0x{cfg:08x}"
+        )
+        self.logger.info(
+            "CTRL-KMAC-%s leg=%s CFG_SHADOWED=0x%08x sideload=%d",
+            "SIDELOAD" if sideload else "SWKEY",
+            leg,
+            cfg,
+            got,
+        )
+
     async def run_scenario(self) -> None:
         # --- Boot the real KM firmware on real entropy -------------------------
         image = self.select_efuse_image(lc_raw=0x1)  # LC_PROD (KM reads OTP at boot)
@@ -114,7 +140,7 @@ class sep_km_kmac_sideload_kat_test(sep_base_test):
         # across rst_ni release, then parked in SW_RESET_N. KMAC is released only
         # before the transfer so its keyed ops pull EDN masking entropy.
 
-        # Strict bring-up: CHK1..CHK4 golden; CHK5_km observed. CHK5_kmac (CHK-ENT)
+        # Strict bring-up: CHK1..CHK4 stage checks; CHK5_km observed. CHK5_kmac (CHK-ENT)
         # proves KMAC pulls real crypto-EDN masking beats during its keyed ops. The
         # drain keeps the ESRC FIFO from overflowing during the long entropy phase.
         await self.bring_up_entropy(
@@ -141,15 +167,21 @@ class sep_km_kmac_sideload_kat_test(sep_base_test):
         c_dummy = await self.kmac.keyed_mac(
             list(KMAC_MSG), sideload=False, sw_key=list(KMAC_DUMMY_KEY)
         )
-        # CHK-SIDE compares against c_dummy; require it nonzero so an all-zero
-        # failed operation cannot satisfy the inequality.
-        assert any(w != 0 for w in c_dummy), (
-            "dummy-key KMAC returned an all-zero digest -- the negative reference is "
-            f"not a real observation, so CHK-SIDE below would be vacuous: {[hex(w) for w in c_dummy]}"
+        await self._check_cfg_sideload(sideload=False, leg="c_dummy")
+        # CHK-NEG: the dummy-key digest is the SP 800-185 KMAC256 golden of the
+        # dummy key, so it is a real keyed MAC of that key and CHK-SIDE below
+        # compares the sideload digest with a known, distinct answer.
+        golden_dummy = kmac_family_words(
+            "kmac", 256, list(KMAC_MSG), len(c_dummy) * 4, key_words=list(KMAC_DUMMY_KEY)
+        )
+        assert c_dummy == golden_dummy, (
+            "dummy-key KMAC digest != KMAC256 golden of the dummy key:\n"
+            f"  c_dummy={[hex(w) for w in c_dummy]}\n"
+            f"  golden ={[hex(w) for w in golden_dummy]}"
         )
         self.logger.info(
-            "CHK-NEG dummy-key KMAC PASS: non-zero digest observed (alive, not "
-            "value-compared): c_dummy=%s",
+            'CHK-NEG dummy-key KMAC PASS: c_dummy == KMAC256(K_dummy, X, L=256, S="") '
+            "golden (env/sep_kmac_golden.py): c_dummy=%s",
             [hex(w) for w in c_dummy],
         )
 
@@ -173,9 +205,19 @@ class sep_km_kmac_sideload_kat_test(sep_base_test):
         )
 
         # CHK-B: sideload the handle's key to the KMAC wrapper KEY CSRs.
-        rc, _ = await self.km.key_transfer(handle=handle, dest=KM_DEST_KMAC)
-        assert rc == 0, f"CMD_KEY_TRANSFER returned rc={rc} (expected 0)"
-        self.logger.info("CHK-B CMD_KEY_TRANSFER PASS: rc=0 (key sideloaded to KMAC)")
+        # The success argument carries KEY_HANDLE [7:0] and DEST_ENGINE [15:8]
+        # (hw/ip/key_manager/doc/firmware.adoc:504-506, figure at :513).
+        rc, arg = await self.km.key_transfer(handle=handle, dest=KM_DEST_KMAC)
+        echo = (arg & 0xFF, (arg >> 8) & 0xFF)
+        assert rc == 0 and echo == (handle, KM_DEST_KMAC), (
+            f"CMD_KEY_TRANSFER rc={rc} arg=0x{arg:08x} (expected rc 0, "
+            f"handle 0x{handle:02x}, dest 0x{KM_DEST_KMAC:02x})"
+        )
+        self.logger.info(
+            "CHK-B CMD_KEY_TRANSFER PASS: rc=0 handle=0x%02x dest=0x%02x (key sideloaded to KMAC)",
+            echo[0],
+            echo[1],
+        )
 
         # PUB-OBSERVATION: the public KEY_SHARE CSRs read zero. Asserted, but
         # kmac.hjson declares them swaccess=wo, so "reads zero" holds on any RTL
@@ -199,12 +241,14 @@ class sep_km_kmac_sideload_kat_test(sep_base_test):
 
         # CHK-SIDE/CHK-MAC: sideload MAC, then SW-key MAC with the KNOWN key.
         a_side = await self.kmac.keyed_mac(list(KMAC_MSG), sideload=True)
+        await self._check_cfg_sideload(sideload=True, leg="a_side")
         assert a_side != c_dummy, (
             "KMAC sideload digest equals the dummy-key digest (key not consumed)"
         )
         self.logger.info("CHK-SIDE PASS: sideload digest != dummy-key digest")
 
         b_swref = await self.kmac.keyed_mac(list(KMAC_MSG), sideload=False, sw_key=list(KAT_KEY))
+        await self._check_cfg_sideload(sideload=False, leg="b_swref")
         assert a_side == b_swref, (
             "KMAC sideload vs SW-key(known) digest mismatch -- KMAC did not consume "
             "the exact KM-delivered key:\n"

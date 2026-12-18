@@ -30,7 +30,8 @@ Checkers:
   CHK-W1C        the violation and the IRQ read back 0 after W1C.
   CHK-SEAL       one CTRL write reads back exactly seal|lock_write.
   CHK-RETIRE     an erase of a sealed slot leaves it retired.
-  CHK-RETSTICK   a second erase leaves the slot retired.
+  CHK-RETSTICK   a second erase of the retired slot starts (ERASE reads 1)
+                 and leaves the slot retired.
   CHK-FREE       an erase of an unsealed slot clears CTRL.
   CHK-ERASEDATA  the erase overwrites both preloaded key words with differing values.
   CHK-IRQSET     IRQ_SET.DRBG_ERR_SET raises IRQ_STATUS.DRBG_ERR and W1C clears it.
@@ -165,7 +166,8 @@ class sep_km_key_policy_vault_test(sep_base_test):
         )
         _bit(FLAG_RETSTICK, "CHK-RETSTICK")
         self.logger.info(
-            "CHK-RETSTICK PASS: a second erase left slot %d retired, not released",
+            "CHK-RETSTICK PASS: a second erase of slot %d started (ERASE read 1 after "
+            "the store, km_kpv.rdl: never blocked) and left it retired, not released",
             cfg.seal_slot,
         )
         _bit(FLAG_FREE, "CHK-FREE")

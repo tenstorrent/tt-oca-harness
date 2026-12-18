@@ -13,17 +13,20 @@ Contract (``hw/sys/sep/doc/port_table.adoc``, ``test_en_i``: "Drives the
 clock-gater test enables and the VeeR core ``scan_mode`` input"; the
 clock-gater clause read as every such input):
 
-* Every graded pin equals ``test_en_i`` within ``PIN_BOUND`` ``clk_i`` cycles
-  after the 0 to 1 edge and after the 1 to 0 edge of ``test_en_i``.
+* Every graded clock-gater pin equals ``test_en_i`` within ``PIN_BOUND``
+  ``clk_i`` cycles after the 0 to 1 edge and after the 1 to 0 edge of
+  ``test_en_i``.
 * The VeeR core ``scan_mode`` input
   (``u_dut.u_sep.u_sep_cpu.u_el2_veer_wrapper.scan_mode``) equals ``test_en_i``
   within ``PIN_BOUND`` ``clk_i`` cycles after each edge.
 
 Graded set: the committed inventory (``sep_test_en_pin_inventory.py``, path
 and class of each pin), ``GRADED_PINS``, on every build. Its selection rule is
-the SEP-owned boundary: the test inputs of the clock-gater instances that OCAH
-RTL instantiates. Vendor IP, including the VeeR core inside ``sep_cpu``, stays
-out. The inventory changes only by a reviewed edit.
+the SEP-owned boundary: the clock-gater test inputs that OCAH RTL drives from
+``test_en_i``: the test port of each clock-gater instance that OCAH RTL
+instantiates, and the test port of the Secure DMA clock gater
+``dma_clk_gate``. The VeeR core inside ``sep_cpu`` has its own check. The
+inventory changes only by a reviewed edit.
 It is bench configuration that sets the scope of the "every such input"
 reading, not a behaviour golden. ``env/sep_test_en_walk.py`` walks ``u_dut``
 and finds the handle of each inventory pin. Its source-tree ownership scan
@@ -41,12 +44,19 @@ Checkers:
                     inventory are logged with their group and a count per
                     group (INFO-TEST-EN-UNGRADED), and scopes that the simulator
                     cannot iterate are logged by name (INFO-TEST-EN-UNWALKABLE).
-  CHK-TEST-EN-PINS  every inventory pin equals test_en_i PIN_BOUND clk_i
-                    cycles after each edge. A FAIL names every pin that does
-                    not (path, class, cell, instantiating module, edge). A pin
+  CHK-TEST-EN-PINS  every clock-gater inventory pin equals test_en_i
+                    PIN_BOUND clk_i cycles after each edge. A FAIL names every
+                    pin that does not (path, class, cell, instantiating module,
+                    edge). A pin
                     that holds 0 on both edges equals test_en_i after the 1 to
                     0 edge, so it fails the 0 to 1 edge only; the FAIL line
                     counts it in fail_pins and in stuck_0.
+  OBS-TEST-EN-DMA-SCANMODE  the Secure DMA ``scanmode_i`` value before the
+                    first edge and PIN_BOUND clk_i cycles after each edge.
+                    Open spec question: whether that input is in the
+                    ``test_en_i`` contract (``port_table.adoc`` names the
+                    clock-gater test enables and the VeeR ``scan_mode`` only)
+                    and its encoding.
   CHK-TEST-EN-CORE-SCAN-MODE  the VeeR core ``scan_mode`` input equals
                     test_en_i PIN_BOUND clk_i cycles after each edge. The line
                     also logs its value (0, 1 or X) before the first edge and
@@ -84,7 +94,7 @@ from env.sep_test_en_walk import (
 )
 from sep_base_test import sep_base_test
 
-from tests.system.sep_test_en_pin_inventory import GRADED_PINS
+from tests.system.sep_test_en_pin_inventory import GRADED_PINS, OBS_MUBI4_PINS
 
 TEST = "sep_test_en_pin_reach_test"
 
@@ -101,6 +111,29 @@ def _bit(handle: Any) -> str:
     return str(int(v) & 1)
 
 
+def _word(handle: Any) -> int | None:
+    """The value of ``handle``, or None when it holds X or Z."""
+    v = handle.value
+    if not getattr(v, "is_resolvable", True):
+        return None
+    return int(v)
+
+
+def _resolve(top: Any, path: str) -> Any | None:
+    """The handle at ``path`` (rooted at ``u_dut`` below ``top``), or None."""
+    h = top
+    for name in path.split("."):
+        try:
+            h = getattr(h, name)
+        except AttributeError:
+            return None
+    return h
+
+
+def _fmt(v: int | None) -> str:
+    return "X" if v is None else f"0x{v:x}"
+
+
 @pyuvm.test()
 class sep_test_en_pin_reach_test(sep_base_test):
     """Every SEP-owned test pin follows test_en_i on both edges."""
@@ -109,14 +142,19 @@ class sep_test_en_pin_reach_test(sep_base_test):
     required_evidence = ("CHK-TEST-EN-PINS", "CHK-TEST-EN-CORE-SCAN-MODE")
 
     async def _edge(
-        self, pins: list[TestEnPin], value: int, scan_mode: Any | None
-    ) -> tuple[list[TestEnPin], int, dict[str, int | None], tuple[str, str]]:
+        self,
+        pins: list[TestEnPin],
+        mubi: list[tuple[str, Any]],
+        value: int,
+        scan_mode: Any | None,
+    ) -> tuple[list[TestEnPin], int, dict[str, int | None], tuple[str, str], dict[str, int | None]]:
         """Drive test_en_i to ``value`` and read the pins PIN_BOUND cycles later.
 
         Returns the pins that do not equal ``value`` at that edge, the count
         that equal it on the first clk_i edge after the drive, the value of
-        each pin at the PIN_BOUND read, and the core ``scan_mode`` value on the
-        first clk_i edge and at the PIN_BOUND read (``-`` when absent).
+        each pin at the PIN_BOUND read, the core ``scan_mode`` value on the
+        first clk_i edge and at the PIN_BOUND read (``-`` when absent), and
+        the value of each logged mubi4 pin at the PIN_BOUND read.
         """
         dut: Any = cocotb.top
         await RisingEdge(dut.clk_i)
@@ -129,10 +167,11 @@ class sep_test_en_pin_reach_test(sep_base_test):
         await ReadOnly()
         bad = pins_not_equal(pins, value)
         vals = {p.path: pin_value(p) for p in pins}
+        mubi_val = {path: _word(h) for path, h in mubi}
         sm_bound = _bit(scan_mode) if scan_mode is not None else "-"
         await RisingEdge(dut.clk_i)
         await ClockCycles(dut.clk_i, H)
-        return bad, first, vals, (sm_first, sm_bound)
+        return bad, first, vals, (sm_first, sm_bound), mubi_val
 
     @staticmethod
     def _select_inventory(
@@ -176,6 +215,13 @@ class sep_test_en_pin_reach_test(sep_base_test):
 
         walk = walk_test_en_pins(dut.u_dut, "u_dut")
         graded, problems = self._select_inventory(walk, inventory)
+        mubi = [(path, _resolve(dut, path)) for path in OBS_MUBI4_PINS]
+        for path, h in mubi:
+            if h is None:
+                self.logger.info(
+                    "OBS-TEST-EN-DMA-SCANMODE: %s does not resolve on this build", path
+                )
+        mubi = [(path, h) for path, h in mubi if h is not None]
         in_inventory = {p.path for p in graded}
         others = [p for p in walk.pins if p.path not in in_inventory]
         self.logger.info(
@@ -223,17 +269,38 @@ class sep_test_en_pin_reach_test(sep_base_test):
 
         await ReadOnly()
         base = pins_not_equal(graded, 0)
+        mubi_base_val = {path: _word(h) for path, h in mubi}
+        mubi_base = " ".join(f"{path}={_fmt(v)}" for path, v in mubi_base_val.items())
         sm_base = _bit(scan_mode) if scan_mode is not None else "-"
         await RisingEdge(dut.clk_i)
         self.logger.info(
-            "INFO-TEST-EN-BASE LOG: test_en_i=0 graded pins not 0 before the first edge=%d",
+            "INFO-TEST-EN-BASE LOG: test_en_i=0 graded pins not 0 before the first edge=%d "
+            "mubi4[%s]",
             len(base),
+            mubi_base,
         )
 
         open_graded_window(TEST, self.logger)
         set_test_en_pin_pass(0, self.logger)
-        rise_bad, rise_first, rise_val, rise_sm = await self._edge(graded, 1, scan_mode)
-        fall_bad, fall_first, fall_val, fall_sm = await self._edge(graded, 0, scan_mode)
+        rise_bad, rise_first, rise_val, rise_sm, rise_mubi = await self._edge(
+            graded, mubi, 1, scan_mode
+        )
+        fall_bad, fall_first, fall_val, fall_sm, fall_mubi = await self._edge(
+            graded, mubi, 0, scan_mode
+        )
+        for path, _h in mubi:
+            self.logger.info(
+                "OBS-TEST-EN-DMA-SCANMODE: %s test_en_i=0 base=%s test_en_i=1 at_bound=%s "
+                "test_en_i=0 at_bound=%s pin_bound=%d; open spec question: whether the Secure "
+                "DMA scan-mode input is in the test_en_i contract and its encoding "
+                "(hw/sys/sep/doc/port_table.adoc names the clock-gater test enables and the "
+                "VeeR core scan_mode only)",
+                path,
+                _fmt(mubi_base_val[path]),
+                _fmt(rise_mubi[path]),
+                _fmt(fall_mubi[path]),
+                PIN_BOUND,
+            )
 
         failing: list[tuple[TestEnPin, str]] = [(p, "0to1") for p in rise_bad]
         failing += [(p, "1to0") for p in fall_bad]

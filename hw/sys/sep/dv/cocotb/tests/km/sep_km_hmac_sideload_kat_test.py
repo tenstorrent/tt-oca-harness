@@ -8,7 +8,9 @@ then CMD_KEY_TRANSFERs it to the OpenTitan HMAC engine. The host runs a keyed
 HMAC-SHA256 over a fixed message with the sideloaded key and proves HMAC consumed
 exactly that key: the engine digest equals an independent HMAC-SHA256 golden
 (env/sep_hmac_golden.py, Python stdlib hmac/hashlib, RFC 4231 self-tested) of the
-known key.
+known key. Key word order: index 0 is the least-significant word
+(hw/sys/sep/doc/crypto.adoc, "Key Manager Key Delivery"), and the delivered key
+is most-significant-bit justified (hw/sys/sep/doc/hmac.adoc).
 
 HMAC has NO CFG sideload bit and KEY_VALID is set on the KM's private key bus
 (the host cannot clear it), so the AES-style run of the same operation once with
@@ -37,7 +39,7 @@ Checkers:
   CTRL-DECOY-LIVE  before the transfer, the keyed digest with the decoy in the
             KEY CSRs == HMAC-SHA256(decoy_key, msg) golden under the SW-key
             convention (KEY_0 first, big-endian per word)
-  CHK-B     CMD_KEY_TRANSFER rc=0 to HMAC
+  CHK-B     CMD_KEY_TRANSFER rc=0 to HMAC, handle and destination echoed
   CTRL-DECOY-REWRITE  after the transfer, every write of the decoy to the
             KEY CSRs answers OKAY
   PUB-OBSERVATION  HMAC public KEY CSRs read back zero after the sideload. NOT a
@@ -49,8 +51,12 @@ Checkers:
             public KEY CSRs (the engine did not use the CSR key)
   CHK-MAC   engine keyed digest == HMAC-SHA256(known_key, msg) golden (consume-proof)
   CHK-RW1C  HMAC done event W1C-clears (INTR_STATE.hmac_done -> 0)
-  CHK-ERR   HMAC ERR_CODE == 0 and INTR_STATE.hmac_err == 0
-  CHK1..CHK4 strict DRBG golden + CHK5_km observed (the KM boot/load consumer);
+  guard     check_status_clean asserts HMAC ERR_CODE == 0 and
+            INTR_STATE.hmac_err == 0 at the end of the test; it is a guard,
+            not a contract checker
+  CHK1, CHK2_sha, CHK3 strict DRBG scoreboard stage checks + CHK5_km observed
+            (the KM boot/load consumer); the PROD image leaves ENTROPY_DBG
+            disabled, so CHK2_compress does not run (INFO-CHK2-FIFO-TRANSPORT).
             HMAC is not an EDN consumer, so no crypto EDN sink is scored.
   CHK5      the KM draws real entropy beats while the key is staged: the
             CHK5_km beat count taken just before CMD_KEY_LOAD is lower than
@@ -127,7 +133,7 @@ class sep_km_hmac_sideload_kat_test(sep_base_test):
         # consumer; it stays parked through boot/load and is released only
         # before the transfer.
 
-        # Strict entropy bring-up: CHK1..CHK4 bit-exact golden; CHK5_km observed
+        # Strict entropy bring-up: CHK1, CHK2_sha and CHK3 stage checks; CHK5_km observed
         # (rom_main pull order is firmware-driven). No crypto EDN sink scored --
         # HMAC requests no entropy.
         await self.bring_up_entropy(strict=True, score_km="observe")
@@ -210,9 +216,19 @@ class sep_km_hmac_sideload_kat_test(sep_base_test):
         )
 
         # CHK-B: sideload the handle's key to the HMAC wrapper KEY CSRs.
-        rc, _ = await self.km.key_transfer(handle=handle, dest=KM_DEST_HMAC)
-        assert rc == 0, f"CMD_KEY_TRANSFER returned rc={rc} (expected 0)"
-        self.logger.info("CHK-B CMD_KEY_TRANSFER PASS: rc=0 (key sideloaded to HMAC)")
+        # The success argument carries KEY_HANDLE [7:0] and DEST_ENGINE [15:8]
+        # (hw/ip/key_manager/doc/firmware.adoc:504-506, figure at :513).
+        rc, arg = await self.km.key_transfer(handle=handle, dest=KM_DEST_HMAC)
+        echo = (arg & 0xFF, (arg >> 8) & 0xFF)
+        assert rc == 0 and echo == (handle, KM_DEST_HMAC), (
+            f"CMD_KEY_TRANSFER rc={rc} arg=0x{arg:08x} (expected rc 0, "
+            f"handle 0x{handle:02x}, dest 0x{KM_DEST_HMAC:02x})"
+        )
+        self.logger.info(
+            "CHK-B CMD_KEY_TRANSFER PASS: rc=0 handle=0x%02x dest=0x%02x (key sideloaded to HMAC)",
+            echo[0],
+            echo[1],
+        )
 
         km_beats_at_xfer = self.drbg_sb.km_beats()
         staged_beats = km_beats_at_xfer - km_beats_at_load

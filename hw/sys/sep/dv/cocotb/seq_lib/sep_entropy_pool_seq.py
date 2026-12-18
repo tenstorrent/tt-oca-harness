@@ -31,8 +31,9 @@ if (POOL_STATUS, POOL_IRQ_CAUSE, POOL_POP) != (
     POOL_BASE + sym("ENTROPY_POOL_DATA_REG_OFFSET"),
 ):
     raise RuntimeError("entropy-pool RDL addresses do not match the EPOOL window")
-# Occupancy ceiling used only as the CHK-WRITE-SLVERR room bound. The live
-# STATUS.level / pool_edn_req_o compare grades fullness, not this constant.
+# Pool FIFO depth from hw/sys/sep/doc/trng.adoc:36-37 (a 32-entry FIFO). It
+# bounds the pool arm loop and the drain cap only; room and fullness are graded
+# on STATUS.level and pool_edn_req_o.
 FIFO_DEPTH = 32
 # DV-owned fill-stall poll ceiling in core cycles. Not a specification value;
 # the stall flag is the verdict, and this bound only names the wait.
@@ -65,17 +66,12 @@ def pool_flag(status: int, mask: int) -> int:
 IRQ_POOL_LOW = agg_from_pic("Entropy pool low")
 IRQ_FILL_STALL = agg_from_pic("Entropy pool fill stall")
 
-# Offsets that alias a live register if the decode drops high address bits
-# (the defect the 16-bit unique-case exists to catch). A seed that only
-# probes 0x18 never sees that class: 0x18 is the unused [4:3]=11 code.
-_ALIAS_UNMAPPED = (
-    0x20,  # -> status  0x00 if [4:0] only
-    0x28,  # -> irq     0x08 if [4:0] only
-    0x30,  # -> pop     0x10 if [4:0] only
-    0x100,  # -> status  0x00 if [7:0] only
-    0x400,  # -> status  0x00 if [9:0] only
-    0x800,  # -> status  0x00 if [10:0] only
-)
+# Every high-bit mirror of the three live registers: register offset with one
+# of address bits [11:5] set. Each aliases a live register under a decode that
+# drops that bit, and each lies inside the 4 KiB EPOOL window.
+_LIVE_OFFS = tuple(a - POOL_BASE for a in (POOL_STATUS, POOL_IRQ_CAUSE, POOL_POP))
+_MIRROR_BITS = range(5, 12)
+_ALIAS_UNMAPPED = tuple(reg | (1 << k) for reg in _LIVE_OFFS for k in _MIRROR_BITS)
 # Upper 32-bit word of each live register.
 # hw/sys/sep/regs/blocks/sep_entropy_pool/sep_entropy_pool.rdl declares every register
 # `regwidth = 64; accesswidth = 64;`, so a 32-bit beat at +4 is not a legal
@@ -85,10 +81,13 @@ HALF_UPPER = (
     ("irq-cause", POOL_IRQ_CAUSE + 4),
     ("data", POOL_POP + 4),
 )
-# Unique-dead extras: SLVERR even under a 2-bit [4:3] decode. All three are
-# walked every seed -- 0x18 is the unused [4:3]=11 code and catches a class the
-# other two do not, so a seeded pick of one could miss it.
-_UNIQUE_DEAD = (0x18, 0x40, 0x80)
+# Unique-dead offsets: the [4:3] = 11 code that no live register uses, with no
+# high bit (0x18), with bit 5 (0x38) and with bits 11:5 (0xFF8). None is in
+# _ALIAS_UNMAPPED, so each adds a distinct dead read: a decode that drops bit 3
+# or bit 4 aliases 0x18 onto a live register, and one that answers the unused
+# code only for some high-bit patterns is seen on 0x38 or 0xFF8. All three are
+# walked every seed.
+_UNIQUE_DEAD = (0x18, 0x38, 0xFF8)
 
 # Legal disable: MODULE_ENABLE=0, every other CTRL field at its reset (including
 # SHA256_WHITENING_ENABLE=1). A hand-cleared multi-bit field is an alert.
@@ -196,7 +195,10 @@ def _selftest() -> None:
     assert STALL_THRESH == 4096
     cfg = SepEntropyPoolCfg(1)
     assert cfg.alias_offs == _ALIAS_UNMAPPED
-    assert cfg.unmapped_offs == (0x18, 0x40, 0x80)
+    assert len(_ALIAS_UNMAPPED) == 21 and max(_ALIAS_UNMAPPED) < window("EPOOL").size
+    assert cfg.unmapped_offs == (0x18, 0x38, 0xFF8)
+    assert not set(_UNIQUE_DEAD) & set(_ALIAS_UNMAPPED)
+    assert max(_UNIQUE_DEAD) < window("EPOOL").size
     assert 1 <= cfg.extra_pops <= 4
     # Every seed walks the full alias set.
     for pinned in (1, 2, 3):

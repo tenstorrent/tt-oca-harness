@@ -186,14 +186,15 @@ from env.sep_fcov_gate import (
 )
 from env.sep_kmac_golden import kmac_family_words
 from env.sep_seeded_rng import SepSeededRng
+from env.sep_spec_tables import agg_from_pic, ot_rdl_named_codes
 from env.sep_trial_wait import TrialTimeout, wait_until
 from sep_base_test import sep_base_test
 from sep_monitor_life import MonitorLife
 from sep_reg_meta import AES, KMAC, RegBlock, sep_addr_define
 from seq_lib.sep_aes_seq import (
     AES_CTRL_SHADOWED,
-    AES_DATA_IN_0,
-    AES_DATA_OUT_0,
+    AES_DATA_IN,
+    AES_DATA_OUT,
     AES_KEY_LEN_256,
     AES_KEYLEN_CTRL,
     AES_MODE_CTRL,
@@ -227,7 +228,7 @@ TEST = "sep_crypto_shadow_update_err_rand_test"
 KEY_ROWS = AES_KEY_ROWS[256]
 AES_PT = SP800_38A_PT_BLOCK1
 
-VEC_ALERT_BIT = 32  # source 33, Crypto alert (hw/sys/sep/doc/interrupts.adoc)
+VEC_ALERT_BIT = agg_from_pic("Crypto alert")
 # clk_i edges the aes_shadow_pass bits stay high: the edge that registers the
 # write plus one on which the sampler sees the rise.
 PASS_HOLD_CYCLES = 2
@@ -266,12 +267,14 @@ AES_ST_FIELDS = AES.mask32("STATUS")
 A_AUX = 0  # KEY_TOUCH_FORCES_RESEED = 0, FORCE_MASKS = 0 (differs from the reset value 0x1)
 B_AUX = AES_AUX_KTFR  # KEY_TOUCH_FORCES_RESEED = 1, FORCE_MASKS = 0
 
-# CTRL_SHADOWED.MODE AES_GCM and the CTRL_GCM_SHADOWED.PHASE codes: the enum lists
-# of vendor/lowRISC/opentitan/upstream/hw/ip/aes/data/aes.hjson. Each code must be
-# one-hot in its RDL field width, so a parse of the wrong field fails at import.
+# CTRL_SHADOWED.MODE AES_GCM and the CTRL_GCM_SHADOWED.PHASE codes other than
+# GCM_INIT: the enum lists of vendor/lowRISC/opentitan/upstream/hw/ip/aes/data/aes.hjson.
+# Each code must be one-hot in its RDL field width, so a parse of the wrong field
+# fails at import. GCM_INIT: the CTRL_GCM_SHADOWED.PHASE text of
+# vendor/lowRISC/opentitan/overlay/regs/aes/regs/aes.rdl.
 AES_MODE_GCM = aes_hjson_enum("CTRL_SHADOWED", "MODE")["AES_GCM"]
 _GCM_PHASE = aes_hjson_enum("CTRL_GCM_SHADOWED", "PHASE")
-GCM_INIT = _GCM_PHASE["GCM_INIT"]
+GCM_INIT = ot_rdl_named_codes("aes", "CTRL_GCM_SHADOWED")["GCM_INIT"]
 # The legal next phases after GCM_INIT (aes.hjson:1053).
 GCM_NEXT = tuple(_GCM_PHASE[n] for n in ("GCM_RESTORE", "GCM_AAD", "GCM_TEXT", "GCM_TAG"))
 for _reg, _fld, _code in [("CTRL_SHADOWED", "mode", AES_MODE_GCM)] + [
@@ -496,6 +499,8 @@ class _ReadXTap:
 @pyuvm.test()
 class sep_crypto_shadow_update_err_rand_test(sep_base_test):
     """Shadow update errors, AUX lock and reset, and malformed alert pairs reach bit 32."""
+
+    _aux_wr_okay = 0
 
     required_evidence = (
         "CHK-SHADOW-ERR",
@@ -793,9 +798,9 @@ class sep_crypto_shadow_update_err_rand_test(sep_base_test):
             await self.aes._wr(AES_TRIGGER, AES_TRIGGER_DATA_OUT_CLEAR)
             await self._aes_idle("idle_after_clear")
             for i, w in enumerate(_le_words(AES_PT)):
-                await self.aes._wr(AES_DATA_IN_0 + 4 * i, w)
+                await self.aes._wr(AES_DATA_IN[i], w)
             await self._poll(self.aes, AES_STATUS, AES_ST_OV, AES_ST_OV, WAIT_LIMIT, "output_valid")
-            ct = [await self.aes._rd(AES_DATA_OUT_0 + 4 * i) for i in range(4)]
+            ct = [await self.aes._rd(AES_DATA_OUT[i]) for i in range(4)]
             await self._recovery_status("after_block")
         except TrialTimeout as exc:
             reason = f"timeout:{exc.what} bound={exc.bound}"
@@ -1184,8 +1189,9 @@ class sep_crypto_shadow_update_err_rand_test(sep_base_test):
 
     # --- AUX lock and AES reset --------------------------------------------------------
     async def _aux_write(self, value: int) -> int:
-        await self.aes._wr(AES_AUX, value)
-        await self.aes._wr(AES_AUX, value)
+        for _ in range(2):
+            await self.aes._wr(AES_AUX, value)
+            self._aux_wr_okay += 1
         return await self.aes._rd(AES_AUX) & AES_AUX_MASK
 
     async def _aux_lock_leg(self) -> None:
@@ -1195,18 +1201,28 @@ class sep_crypto_shadow_update_err_rand_test(sep_base_test):
         pre = await self._aux_write(A_AUX)
         await self.aes._wr(AES_REGWEN, 0)
         r0 = await self.aes._rd(AES_REGWEN) & AES_REGWEN_MASK
+        okay0 = self._aux_wr_okay
         after = await self._aux_write(B_AUX)
+        locked_aux_wr_okay = self._aux_wr_okay - okay0
+        regwen1_wr_okay = 0
         await self.aes._wr(AES_REGWEN, AES_REGWEN_MASK)
+        regwen1_wr_okay += 1
         r1 = await self.aes._rd(AES_REGWEN) & AES_REGWEN_MASK
         ctrl_ok = self._control("AUX-REGWEN", pre == A_AUX, ctrl_pre_lock_lands=int(pre == A_AUX))
         if (
             self._grade(
                 "AUX-REGWEN",
-                r0 == 0 and after == pre and r1 == 0,
+                r0 == 0
+                and after == pre
+                and r1 == 0
+                and locked_aux_wr_okay == 2
+                and regwen1_wr_okay == 1,
                 regwen_after0=r0,
                 aux_before=f"0x{pre:x}",
                 aux_after=f"0x{after:x}",
                 regwen_after1=r1,
+                locked_aux_wr_okay=locked_aux_wr_okay,
+                regwen1_wr_okay=regwen1_wr_okay,
                 ctrl_pre_lock_lands=int(pre == A_AUX),
             )
             and ctrl_ok
