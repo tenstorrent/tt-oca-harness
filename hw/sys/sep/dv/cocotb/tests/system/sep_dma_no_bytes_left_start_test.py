@@ -25,8 +25,9 @@ HARDWARE_HANDSHAKE_ENABLE=1 at the later start and the SPI trigger held high
 (SPI CONTROL.TX_WATERMARK 1 with an empty TX FIFO, ``hw/sys/sep/doc/spi.adoc``,
 DMA Trigger); the same with the trigger low at the GO write, raised ``HS_WAIT``
 clocks later; SHA-256, SHA-384 and SHA-512 at width 4, each C-DONE and C-EQ.
-After the later start of a C-EQ hash leg, TOTAL_DATA_SIZE is written back to the
-whole message and GO is written alone, so the second chunk completes the hash.
+After the later start of every C-EQ and C-BELOW leg, TOTAL_DATA_SIZE is written
+back to the whole transfer and GO is written alone, so the second chunk completes
+the copy or the hash.
 
 A later start that has neither ended (BUSY=0) nor raised ERROR ``END_BOUND``
 clocks after its GO write is logged ``hung=1`` and fails its check; the leaf
@@ -49,18 +50,23 @@ guard words equal to their image before the GO.
   CHK-DMA-NBL-COPY  the copy legs.
   CHK-DMA-NBL-HASH  the SHA-2 legs; also SHA2_DIGEST_VALID and every used
                     SHA2_DIGEST word equal to their values before the GO.
-  CHK-DMA-NBL-HASH-CONT  each C-EQ hash leg, after the later start: the
-                    continuation with the whole TOTAL_DATA_SIZE reads and writes
-                    one word per beat from the end of the first chunk to
-                    TOTAL_DATA_SIZE (SRC_CONFIG.WRAP and DST_CONFIG.WRAP 0 with
-                    INCREMENT 1: the next chunk continues from the end of the
-                    previous one, ``dma.hjson``), ends with DONE=1, ERROR=0,
-                    ERROR_CODE=0, SHA2_DIGEST_VALID=1, the destination and its
-                    guards equal to the source image, and every SHA2_DIGEST word
-                    equal to the ``hashlib`` digest of the whole message, so a
-                    word passed to the SHA engine by the refused start changes
-                    the digest (``dma.adoc``, ``[[sep-dma-start-capture]]``: the
-                    OPCODE of the first start holds for the later chunks).
+  CHK-DMA-NBL-COPY-CONT  each C-EQ and C-BELOW copy leg, after the later
+                    start: the continuation with the whole TOTAL_DATA_SIZE reads
+                    one beat per transfer width from the end of the first chunk
+                    to TOTAL_DATA_SIZE and writes where the DST_CONFIG mode puts
+                    the second chunk (WRAP 0: where the first chunk ended, at
+                    every beat with INCREMENT 0; WRAP 1: at DST_ADDR,
+                    ``dma.hjson`` SRC_CONFIG and DST_CONFIG; the refused start
+                    captures no address, ``dma.adoc``,
+                    ``[[sep-dma-no-bytes-left]]``), ends with DONE=1, ERROR=0
+                    and ERROR_CODE=0, and leaves the destination and its guards
+                    equal to the image of both chunks written in that mode.
+  CHK-DMA-NBL-HASH-CONT  each C-EQ hash leg: as CHK-DMA-NBL-COPY-CONT, with
+                    SHA2_DIGEST_VALID=1 and every SHA2_DIGEST word equal to the
+                    ``hashlib`` digest of the whole message, so a word passed to
+                    the SHA engine by the refused start changes the digest
+                    (``dma.adoc``, ``[[sep-dma-start-capture]]``: the OPCODE of
+                    the first start holds for the later chunks).
   CHK-DMA-NBL-HS    the handshake leg with the trigger high; also the trigger
                     reads 1 at the GO write.
   CHK-DMA-NBL-HS-WAIT  the handshake leg with the trigger low at the GO write:
@@ -204,13 +210,14 @@ LEGS: tuple[Leg, ...] = (
 )
 CHECKS = (
     "CHK-DMA-NBL-COPY",
+    "CHK-DMA-NBL-COPY-CONT",
     "CHK-DMA-NBL-HASH",
     "CHK-DMA-NBL-HASH-CONT",
     "CHK-DMA-NBL-HS",
     "CHK-DMA-NBL-HS-WAIT",
     "CHK-DMA-NBL-ZERO",
 )
-CONT_LEGS = sum(1 for leg in LEGS if leg.is_hash and leg.case == "C-EQ")
+CONT_LEGS = sum(1 for leg in LEGS if leg.case != "C-DONE")
 
 
 def src_bytes(n: int) -> bytes:
@@ -220,6 +227,26 @@ def src_bytes(n: int) -> bytes:
 
 def to_words(raw: bytes) -> list[int]:
     return [int.from_bytes(raw[i : i + 4], "little") for i in range(0, len(raw), 4)]
+
+
+def chunk_writes(leg: Leg, index: int) -> list[int]:
+    """Destination offsets of the beats of chunk ``index`` (``dma.hjson`` DST_CONFIG)."""
+    w = WIDTH[leg.width_enc]
+    chunk = leg.total // 2
+    start = 0 if leg.dst_wrap else index * chunk
+    return [start + (k * w if leg.dst_inc else 0) for k in range(chunk // w)]
+
+
+def golden_image(leg: Leg, data: bytes) -> list[int]:
+    """Destination and guard words after both chunks, from the DST_CONFIG mode."""
+    w = WIDTH[leg.width_enc]
+    chunk = leg.total // 2
+    img = bytearray(SENT.to_bytes(4, "little") * ((GUARD + leg.total + GUARD) // 4))
+    for index in (0, 1):
+        for k, off in enumerate(chunk_writes(leg, index)):
+            src = index * chunk + k * w
+            img[GUARD + off : GUARD + off + w] = data[src : src + w]
+    return to_words(bytes(img))
 
 
 def golden_digest(opcode: int, msg: bytes) -> list[int]:
@@ -478,8 +505,8 @@ class sep_dma_no_bytes_left_start_test(sep_base_test):
             f"expect_error_code=0x{SIZE_ERR:x} {self._beats(ev)} words_changed={changed} "
             f"src_addr_lo=0x{src_lo:08x} dst_addr_lo=0x{dst_lo:08x}{digest}{wait_line}{abort}",
         )
-        if leg.is_hash and leg.case == "C-EQ":
-            await self._continue_hash(leg, data, src, hung)
+        if leg.case != "C-DONE":
+            await self._continue(leg, data, src, hung)
 
         if spi_ctrl is not None:
             await ops.wr(HANDSHAKE_INTR_ENABLE, HS_RESET)
@@ -497,16 +524,18 @@ class sep_dma_no_bytes_left_start_test(sep_base_test):
         except AssertionError:
             self._ctrl(f"{leg.name}.trigger", False, f"no rise within {TRIGGER_BOUND} clocks")
 
-    async def _continue_hash(self, leg: Leg, data: bytes, src: int, hung: int) -> None:
-        """CHK-DMA-NBL-HASH-CONT: after the refused start, the second chunk resumes where the
-        first ended and completes the hash."""
+    async def _continue(self, leg: Leg, data: bytes, src: int, hung: int) -> None:
+        """CHK-DMA-NBL-COPY-CONT / CHK-DMA-NBL-HASH-CONT: after the refused start, the second
+        chunk resumes where the first ended and completes the transfer."""
         ops = self.ops
+        chk = "CHK-DMA-NBL-HASH-CONT" if leg.is_hash else "CHK-DMA-NBL-COPY-CONT"
+        w = WIDTH[leg.width_enc]
         total = leg.total
         chunk = total // 2
         dst = src + LEG_STRIDE // 2
-        line = f"leg={leg.name} opcode={leg.opcode} total={total}"
+        line = f"leg={leg.name} opcode={leg.opcode} width={w} case={leg.case} total={total}"
         if hung:
-            self._check("CHK-DMA-NBL-HASH-CONT", False, f"{line} skipped=refused_start_hung")
+            self._check(chk, False, f"{line} skipped=refused_start_hung")
             return
         await ops.clean_state()
         await ops.wr(TOTAL_DATA_SIZE, total)
@@ -519,33 +548,39 @@ class sep_dma_no_bytes_left_start_test(sep_base_test):
             st = res.status
         except AssertionError as exc:
             st = await ops.read_status()
-            self._check("CHK-DMA-NBL-HASH-CONT", False, f"{line} no_done ({exc}) {st.fmt()}")
+            self._check(chk, False, f"{line} no_done ({exc}) {st.fmt()}")
             return
         ec = await self._ec()
         ev = self.tap.since(m)
-        digest = await ops.read_digest(HASHES[leg.opcode][2])
-        gold = golden_digest(leg.opcode, data[:total])
         rd_off = [b.addr - src for b in ev.ar]
         wr_off = [b.addr - dst for b in ev.aw]
-        resume = list(range(chunk, total, 4))
+        exp_rd = list(range(chunk, total, w))
+        exp_wr = chunk_writes(leg, 1)
         img = await self.mem.read(dst - GUARD, (GUARD + total + GUARD) // 4)
-        exp = [SENT] * (GUARD // 4) + to_words(data[:total]) + [SENT] * (GUARD // 4)
+        exp = golden_image(leg, data)
         ok = (
             bool(st.done)
             and not st.error
             and ec == 0
-            and bool(st.digest_valid)
-            and rd_off == resume
-            and wr_off == resume
+            and rd_off == exp_rd
+            and wr_off == exp_wr
             and img == exp
-            and digest == gold
         )
+        extra = ""
+        if leg.is_hash:
+            digest = await ops.read_digest(HASHES[leg.opcode][2])
+            gold = golden_digest(leg.opcode, data[:total])
+            ok = ok and bool(st.digest_valid) and digest == gold
+            extra = (
+                f" digest_ok={int(digest == gold)} digest={','.join(f'0x{x:08x}' for x in digest)}"
+            )
         self._check(
-            "CHK-DMA-NBL-HASH-CONT",
+            chk,
             ok,
-            f"{line} {st.fmt()} error_code=0x{ec:x} read_offsets={rd_off} "
-            f"write_offsets={wr_off} expect_offsets={resume} image_ok={int(img == exp)} "
-            f"digest_ok={int(digest == gold)} digest={','.join(f'0x{x:08x}' for x in digest)}",
+            f"{line} dst_inc={int(leg.dst_inc)} dst_wrap={int(leg.dst_wrap)} {st.fmt()} "
+            f"error_code=0x{ec:x} read_offsets={rd_off} expect_read_offsets={exp_rd} "
+            f"write_offsets={wr_off} expect_write_offsets={exp_wr} "
+            f"image_ok={int(img == exp)}{extra}",
         )
 
     # ---- hung start: ABORT and a recovery transfer ------------------------
