@@ -40,7 +40,7 @@ unset -nocomplain _prefix _bridge _inst
 # generated file does not list: the REFCLK to SMUCLK pulse synchronizer and the
 # reset synchronizer of its destination side.
 foreach _inst {
-    gen_sep.u_sep/u_sep_system_peripherals/u_sep_system_csr/u_reference_counter_counter
+    u_sep_dtp_wrap/gen_sep.u_sep/u_sep_system_peripherals/u_sep_system_csr/u_reference_counter_counter
     u_smc/u_smc_cpu_wrapper/u_smc_cpu_ctrl_wrap/u_refclk_counter
 } {
     set_cdc_max_delay_prim_sync3_pulse $_inst/u_sync_load_settled SMUCLK
