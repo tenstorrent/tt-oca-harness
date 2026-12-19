@@ -4711,7 +4711,7 @@ The column "Tests that use it" names the entries whose checks read the tap.
 |`cpu_ndmreset_probe_o`
 |Read-only tap
 |The core reset `core_rst_l`, `dec_tlu_dbg_halted` and the debug-module halt request `dbg_halt_req` of the VeeR core; the AW, W and B handshake signals, the AR and R handshake signals with R LAST, and the request and response IDs of the LSU master at the core; the AR and R handshake signals with R LAST and the IDs of the IFU master at the core. Bit 6 tied to 1 and the others to 0 on the CPU-stub build.
-|`sep_cpu_ndmreset_quiesce_test` (CHK-NDM-HOLD, CHK-NDM-QUIESCE, CHK-NDM-EARLY-CLEAR, CHK-NDM-TIMEOUT, CHK-NDM-CPU-RESET, CHK-NDM-HALTREQ, CHK-NDM-HALT-PULSE, CHK-NDM-DM-CLEAR, CHK-NDM-NO-STALE)
+|`sep_cpu_ndmreset_quiesce_test` (CHK-NDM-HOLD, CHK-NDM-QUIESCE, CHK-NDM-EARLY-CLEAR, CHK-NDM-TIMEOUT, CHK-NDM-CPU-RESET, CHK-NDM-HALTREQ, CHK-NDM-HALT-PULSE, CHK-NDM-DM-CLEAR, CHK-NDM-NO-STALE), `sep_tcm_dma_aperture_ecc_test` (bit 6, CTRL-TCM-RESET)
 |<<sep-vplan-phase3-mem-boot-reset,Memory, boot, reset>>
 |`dmi_active_probe_o`
 |Read-only tap
