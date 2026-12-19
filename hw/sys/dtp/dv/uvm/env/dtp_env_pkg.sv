@@ -44,6 +44,7 @@ package dtp_env_pkg;
   // Expected items the reference models publish.
   `include "dtp_expected_item.svh"
   `include "dtp_jtag2axi_status_item.svh"
+  `include "dtp_ext_jtag_ports_item.svh"
 
   // Plain models (no UVM parent): the PTAP instruction tracker, the XTRIG
   // CSR shadow, the JTAG2AXI bridges, iJTAG SIB gating, one downstream
@@ -65,10 +66,12 @@ package dtp_env_pkg;
   `include "dtp_xtrig_decode_ref_model.svh"
   `include "dtp_jtag2axi_req_ref_model.svh"
   `include "dtp_jtag2axi_status_ref_model.svh"
+  `include "dtp_ext_jtag_ports_ref_model.svh"
 
   `include "dtp_tap_fsm_checker.svh"
   `include "dtp_jtag_scan_builder.svh"
   `include "dtp_scan_window_monitor.svh"
+  `include "dtp_ext_jtag_ports_monitor.svh"
   `include "dtp_axi_port_history.svh"
   `include "dtp_scoreboard.svh"
   `include "dtp_env.svh"

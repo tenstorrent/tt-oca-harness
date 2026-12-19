@@ -325,6 +325,13 @@ interface dtp_tb_if;
   logic ext_jtag_smc_cpu_client_tdo;
   logic ext_jtag_sep_cpu_client_tdo;
 
+  // The TDI of the SMC and SEP STAP host ports in the build without the TAP
+  // (driven by the sequences), which stands for the TDO of the CPU debug TAP
+  // behind each port. The builds with the TAP loop each host TDO back to its
+  // TDI instead.
+  logic stap_smc_host_tdi = 1'b0;
+  logic stap_sep_host_tdi = 1'b0;
+
   // stop_clks change counters (driven by tb_top) while rst_n_i is high:
   // every change, and the changes outside a clk_i rising edge.
   logic [31:0] stop_clks_change_count;
@@ -356,6 +363,10 @@ interface dtp_tb_if;
   logic [7:0]  cfg_smc_axi_data_width  = 8'(dtp_dv_cfg_pkg::SmcAxiDataWidth);
   logic [7:0]  cfg_otp_axil_addr_width = 8'(dtp_dv_cfg_pkg::OtpAxilAddrWidth);
   logic [7:0]  cfg_otp_axil_data_width = 8'(dtp_dv_cfg_pkg::OtpAxilDataWidth);
+
+  // The build target's TAP: 0 elaborates the DUT without it, for an external
+  // JTAG block.
+  logic cfg_jtag_enable = dtp_dv_cfg_pkg::JtagEnable;
 
   // The build target's boundary-scan enables, which the bypass reference
   // models read.

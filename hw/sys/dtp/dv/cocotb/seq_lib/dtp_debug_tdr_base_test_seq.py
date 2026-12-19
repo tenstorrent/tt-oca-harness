@@ -376,6 +376,29 @@ class dtp_debug_tdr_base_test_seq(dtp_jtag_base_test_seq):
             expected[f"jtag_ic_reset_{name}_ctrl_n"] = reset_control[name]
         return expected
 
+    @staticmethod
+    def ic_reset_image_of_inputs(
+        ext_inputs: Mapping[str, int],
+    ) -> tuple[dict[str, int], dict[str, int]]:
+        """The IC_RESET image that the slice inputs for an external JTAG block stand for.
+
+        Without the TAP, a slice enable is the inverted ``.ovrd`` input and a
+        slice control is the ``.val`` input. The external slice keeps
+        ``.ovrd`` at 0 and ``.val`` at all ones (DTP port table).
+        """
+        reset_enable = {"ext": 1}
+        reset_control = {"ext": 1}
+        for name in ("smc", "sep"):
+            reset_enable[name] = 1 - ext_inputs[f"ext_jtag_ic_reset_{name}_ovrd"]
+            reset_control[name] = ext_inputs[f"ext_jtag_ic_reset_{name}_val"]
+        return reset_enable, reset_control
+
+    def expected_sep_dmi_core_enable(self, levels: Mapping[str, int]) -> int:
+        """``sep_dmi_core_enable_o``: always 1 with the TAP, else 1 while ``stap_sep`` is open."""
+        if self.cfg.tb_if.has_tap():
+            return 1
+        return 1 - levels["stap_sep"]
+
     async def read_caps_tdr(self, reg: str) -> int:
         """Read the JTAG_CAPS TDR."""
         return await self.read_tdr(reg) & self.bit_mask(DTP_JTAG_CAPS_LEN)

@@ -278,6 +278,10 @@ class DtpTbIf:
         return getattr(self.ctrl, _DBG_DISABLE_PREFIX + name)
 
     # --- bench configuration -----------------------------------------------------
+    def has_tap(self) -> bool:
+        """True when the build elaborates the TAP of the DUT (``JTAG_ENABLE`` at 1)."""
+        return self.sample("cfg_jtag_enable") == 1
+
     def check_dv_cfg(self) -> None:
         """Compare the configuration ``tb_top`` elaborated with this realization's copy."""
         mismatches: dict[str, tuple[int, int]] = {}
@@ -306,6 +310,14 @@ class DtpTbIf:
             raise ValueError(f"unknown external JTAG block input(s): {sorted(unknown)}")
         for name, value in values.items():
             getattr(self.ctrl, name).value = value
+
+    def set_stap_host_tdi(self, host_tdi: Mapping[str, int]) -> None:
+        """Drive the TDI of the SMC and SEP STAP host ports, keyed ``smc`` and ``sep``.
+
+        Only the build without the TAP passes these values to the DUT.
+        """
+        self.ctrl.stap_smc_host_tdi.value = host_tdi["smc"]
+        self.ctrl.stap_sep_host_tdi.value = host_tdi["sep"]
 
     # --- JTAG2AXI bridge ports --------------------------------------------------
     def arm_reset_on_read(self, target: str, *, cycles: int = 1) -> None:

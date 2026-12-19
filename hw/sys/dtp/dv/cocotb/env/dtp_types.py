@@ -29,6 +29,7 @@ __all__ = [
     "DTP_J2A_RESET_SYNC_TCK",
     "DTP_EXPECTED_DTMCS",
     "DTP_FEATURE_BYPASS",
+    "DTP_FEATURE_EXT_JTAG_PORTS",
     "DTP_FEATURE_IDCODE",
     "DTP_FEATURE_IR_DECODE",
     "DTP_FEATURE_JTAG2AXI_REQ",
@@ -52,6 +53,9 @@ __all__ = [
     "DtpScanKind",
     "JTAG2AXI_TARGETS",
     "RESET_COUNT_CHECK_ID",
+    "TAP_CTRL_TCK_BIT",
+    "TAP_CTRL_TMS_BIT",
+    "TAP_CTRL_TRST_N_BIT",
     "UNDEFINED_BYPASS_INSTRS",
     "decode_idcode",
     "dtp_dmi_clock_scale",
@@ -74,6 +78,12 @@ DTP_IR_WIDTH = 6
 # IDCODE opcode.
 DTP_IR_CAPTURE_PATTERN = 0b01
 
+# Bit positions in prim_jtag_pkg::jtag_tap_ctrl_t, the TAP control layout of
+# the CPU client and STAP host ports.
+TAP_CTRL_TCK_BIT = 0
+TAP_CTRL_TRST_N_BIT = 1
+TAP_CTRL_TMS_BIT = 2
+
 # Scoreboard feature names: one Dtp<Feature>RefModel each (a test names the
 # ones it must exercise in required_features).
 DTP_FEATURE_IR_DECODE = "ir_decode"
@@ -83,6 +93,7 @@ DTP_FEATURE_XTRIG_CSR = "xtrig_csr"
 DTP_FEATURE_XTRIG_DECODE = "xtrig_decode"
 DTP_FEATURE_JTAG2AXI_REQ = "jtag2axi_req"
 DTP_FEATURE_JTAG2AXI_STATUS = "jtag2axi_status"
+DTP_FEATURE_EXT_JTAG_PORTS = "ext_jtag_ports"
 
 # TCK cycles from the Update-DR of a DMI read or write to the first DMI
 # capture or update that finds it complete: the request crosses into the
