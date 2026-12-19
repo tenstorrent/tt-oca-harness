@@ -98,6 +98,7 @@
 -module prim_flop_2sync
 -module prim_flop_en
 -module prim_inv
+-module prim_lc_sender
 -module prim_lc_sync
 -module prim_leading_one_ppc
 -module prim_max_tree
