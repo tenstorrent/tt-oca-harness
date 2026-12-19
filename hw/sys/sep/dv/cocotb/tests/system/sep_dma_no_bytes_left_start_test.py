@@ -122,6 +122,8 @@ from seq_lib.sep_dma_ops import (
     SepDmaOps,
     SepMemWords,
     control_word,
+    dma_asid_codes,
+    dma_width_codes,
 )
 from seq_lib.sep_spi_host_csr_seq import CONTROL as SPI_CONTROL
 
@@ -130,9 +132,10 @@ TEST = "sep_dma_no_bytes_left_start_test"
 SRAM_BASE = sym("SEP_SRAM_MEM_BASE_ADDR")
 SRAM_SIZE = sym("SEP_SRAM_MEM_SIZE")
 SRAM_LIMIT = SRAM_BASE + SRAM_SIZE - 1
-ASID = 0x7
+ASID = dma_asid_codes()["OT_ADDR"]
 # TRANSFER_WIDTH encoding -> bytes per beat.
-WIDTH = {0: 1, 1: 2, 2: 4}
+_WIDTH_CODES = dma_width_codes()
+WIDTH = {_WIDTH_CODES["ONE_BYTE"]: 1, _WIDTH_CODES["TWO_BYTE"]: 2, _WIDTH_CODES["FOUR_BYTE"]: 4}
 # OPCODE -> (name, hashlib constructor, digest words).
 HASHES = {
     OP_SHA256: ("SHA256", hashlib.sha256, 8),
@@ -462,10 +465,13 @@ class sep_dma_no_bytes_left_start_test(sep_base_test):
                 f" wait_ar={len(ev_w.ar)} wait_aw={len(ev_w.aw)}"
                 f" wait_error_rises={len(ev_w.rises('error'))} trigger_after_wait={low}"
             )
-            await self._raise_trigger(leg, spi_ctrl)
+            rise_clk = await self._raise_trigger(leg, spi_ctrl)
             start_clk = self.tap.clk
+            wait_line += f" trigger_rise_clk={rise_clk}"
         st, hung = await self._wait_end(start_clk)
         ec = await self._ec()
+        if leg.hs_wait:
+            wait_line += f" trigger_at_error={self.trigger.level()}"
         digest_after = await ops.read_digest(n_digest) if n_digest else []
         await ClockCycles(cocotb.top.clk_i, TAIL)
         ev = self.tap.since(m)
@@ -514,16 +520,18 @@ class sep_dma_no_bytes_left_start_test(sep_base_test):
             await ops.wr(SPI_CONTROL, spi_ctrl)
         await self._idle()
 
-    async def _raise_trigger(self, leg: Leg, spi_ctrl: int) -> None:
+    async def _raise_trigger(self, leg: Leg, spi_ctrl: int) -> int:
         """Hold the SPI trigger high: TX_WATERMARK 1 with an empty TX FIFO."""
         ops = self.ops
         await ops.wr(SPI_CONTROL, (spi_ctrl & ~SPI_TX_WM) | (1 << SPI_TX_WM_LSB))
         if not leg.hs_wait:
             await ops.wr(HANDSHAKE_INTR_ENABLE, HS_TRIGGER0)
         try:
-            await self.trigger.wait_level(1, TRIGGER_BOUND)
+            rise_clk = await self.trigger.wait_level(1, TRIGGER_BOUND)
         except AssertionError:
             self._ctrl(f"{leg.name}.trigger", False, f"no rise within {TRIGGER_BOUND} clocks")
+        self._ctrl(f"{leg.name}.trigger", True, f"rise_clk={rise_clk}")
+        return rise_clk
 
     async def _continue(self, leg: Leg, data: bytes, src: int, hung: int) -> None:
         """CHK-DMA-NBL-COPY-CONT / CHK-DMA-NBL-HASH-CONT: after the refused start, the second
