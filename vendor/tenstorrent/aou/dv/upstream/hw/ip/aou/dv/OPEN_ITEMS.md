@@ -31,7 +31,8 @@ harness pattern.
   `seed_scenario_rng()` from the base sequence; the harness's per-scenario seed
   hook is not used. Each simulator takes the seed through its own switch
   (`+ntb_random_seed` on VCS, `+verilator+seed+N` on Verilator), set by the
-  Makefile; the harness runner sets the VCS one.
+  Makefile; the harness runner sets the VCS one. The Makefile also passes
+  `+aou_seed` on every simulator, which the bench's per-seed draw reads first.
 - **`l3_unit` and `axi_selftest` testlists.** New in this migration: one
   scenario per test class, one seed each, no plan items. They had no run list
   before (the Makefile ran the classes by hand), so they carry no baseline.
@@ -44,13 +45,11 @@ harness pattern.
 
 - **`expected_fail.yaml` versus `expect_fail`.** The bench's grader
   (`check_run.py` with `expected_fail.yaml`) is the verdict in both flows:
-  `judge_run.py` applies it to the harness's leaf logs. The testlists also
-  carry the harness's `expect_fail`/`expect_fail_match` keys for the entries
-  whose expected failure is deterministic across seeds and configurations, so
-  the harness's own grading agrees with the bench's on those; the entries that
-  are per-config, `seed_dependent` or `requires:` conditional have no
-  `expect_fail` and show as FAIL to the harness until the schema can express
-  them. XPASS has no harness equivalent.
+  `judge_run.py` applies it to the harness's leaf logs. No testlist entry
+  carries the harness's `expect_fail`/`expect_fail_match` keys, so the
+  harness's own grading shows a known failure as FAIL until it uses the bench's
+  grader; per-config, `seed_dependent` and `requires:` entries have no
+  `expect_fail` equivalent in its schema. XPASS has no harness equivalent.
 - **Blocked scenarios.** The plan said `module = { uvm = false }` for
   scenarios that cannot run yet; the runner rejects that key, so blocked
   scenarios carry the `blocked` tag and their reason in
@@ -165,14 +164,10 @@ the `uvm-ieee-2020-2.0` pin below; the sweep on that library was not completed.
   that predates it: the decision record and the guidelines naming the
   commercial VIP vendors they rule out (D1, D13, AGENTS.md "Boundaries",
   CODING_GUIDELINES.md), a `synopsys translate_off` pragma pair in the vendored
-  FDI checker, a vendor document cited in `aou_flit_item.svh`, and a
-  dictionary key in `test_perf_model.py` that matches its licence-server
+  FDI checker, and a dictionary key in `test_perf_model.py` that matches its licence-server
   pattern. Each needs a wording decision by the owner or an allowed-context
   entry in the binding; none is a leak of site or licensed material
   (`check_public.py` is clean).
-- **`fc.json` plan items.** The functional coverage report's `plan_ids` field
-  is empty: the covergroups are not yet tied to plan items. The VPLAN-to-FCOV
-  table in `docs/AOU_FCOV.adoc` is the hand-maintained mapping meanwhile.
 - **Baseline scope.** The pre-migration baseline the parity check compares
   against is every testlist on every VCS target, the register bench and the
   assertion targets on VCS, the escape suite on VCS (since retired), and the short lists

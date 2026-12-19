@@ -8,7 +8,7 @@ SPDX-FileCopyrightText: © 2026 Tenstorrent USA Inc
 Why the bench at `hw/ip/aou/dv` is built the way it is: the constraints that shaped it, the
 choices made under them, the alternatives that were turned down, and the
 policies the bench enforces. What the code does is in the code, the
-[README](../README.md) and [ARCHITECTURE.md](ARCHITECTURE.md); this document
+[README](../README.md) and [AOU_TB_ARCH.adoc](AOU_TB_ARCH.adoc); this document
 records only the reasons.
 
 ## How to use this document
@@ -26,7 +26,7 @@ records only the reasons.
   directory of the repository (`RTL/`, `csr/`, `DOC/`, `hw/`).
 - Spec citations give section numbers only. AoU means the AXI-over-UCIe
   specification (v0.7 unless v0.8 is named). UCIe means the UCIe base
-  specification (r1.1 unless named). MAS means the IP's micro-architecture
+  specification (r3.0 unless named). MAS means the IP's micro-architecture
   specification, and the integration guide is `DOC/integration_guide`.
 - Unresolved items are collected in [Open items](#open-items) at the end.
 
@@ -40,10 +40,13 @@ and its AXI side. It uses no commercial verification IP, so it can be published
 with the RTL and run on an open simulator; VCS is the day-to-day simulator and
 Verilator the open one it must also pass on. Every check reports under a rule
 ID traced to a specification section. Every run gets a verdict (PASS, XFAIL,
-FAIL, XPASS) against a list of known DUT bugs, so regressions stay green on
-known bugs while anything new fails. Coverage, code and functional, counts only
-passing runs, and the test plan is tied to the testlists by scripts, so that
-coverage of the plan is measured rather than asserted.
+FAIL, XPASS, or NOSTART when its simulator never started). A failure from a
+known DUT bug stays a FAIL until its fix merges, so the bug stays in view (only
+the older expected-fail entries, for #127 and #131, still grade theirs XFAIL),
+and the `ci` group leaves out the scenarios that fail on known bugs. Coverage,
+code and functional, counts only passing runs, and the test plan is tied to the
+testlists by scripts, so that coverage of the plan is measured rather than
+asserted.
 
 ## D0. Starting point: the PR 80 smoke flow
 
@@ -122,7 +125,7 @@ third-party AXI agent could be plugged in later behind one adapter.
 - *Use a UCIe VIP for the FDI side.* No open one exists, and the DUT's FDI needs
   only the Adapter's side of the FDI handshakes, which a model covers (D3).
 
-**Where.** `axi/`, `apb/`, `fdi/`, `l3/`, `env/`; the VIP-neutral transaction in
+**Where.** `axi/`, `apb/`, `fdi/` (with the UCIe FDI model in `vip/ucie_fdi`), `l3/`, `env/`; the VIP-neutral transaction in
 `axi/` (`aou_axi_txn`) and the swap note in `axi/README.md`. CODING_GUIDELINES.md,
 "Licensing", and AGENTS.md, "Boundaries", forbid committing Avery, Synopsys SVT
 or Arm material.
@@ -210,8 +213,8 @@ downward:
 
 | Layer | Package | Role |
 |---|---|---|
-| L1 | `aou_fdi_pkg` | FDI mainband: beats and 256-byte flits, Format 6 codec, PL driver and TX responder, monitor |
-| L2 | `aou_lsm_pkg` | FDI link state: the Adapter's side of bringup, PL-initiated events, and a reference model of the DUT's bringup controller |
+| L1 | `ucie_fdi_pkg` | FDI mainband: beats and 256-byte flits, Format 6 codec, PL driver and TX responder, monitor |
+| L2 | `ucie_lsm_pkg` | FDI link state: the Adapter's side of bringup and Adapter-initiated events; the bench layers on it (`aou_fdi_layer_pkg`, an observer of its link state) the DUT's bringup pins and a reference model of the DUT's bringup controller |
 | L3 | `aou_l3_pkg` | AoU protocol layer: messages, packing and unpacking, credits, activation and deactivation |
 | L4a / L4b | `aou_axi_pkg` | The remote die's AXI side behind L3 (L4a), and the local AXI agents on the DUT's ports (L4b) |
 
@@ -241,24 +244,23 @@ and the remote side can't be driven into illegal or unusual traffic.
 *Extending PR 80's minimal FDI peer*: no layering, so no reuse and no
 protocol-level injection.
 
-**Where.** [ARCHITECTURE.md](ARCHITECTURE.md) (topology, inter-layer APIs, the
+**Where.** [AOU_TB_ARCH.adoc](AOU_TB_ARCH.adoc) (hierarchy; appendix: inter-layer APIs, the
 transaction contract, scoreboard rule, reset contract, test layer API);
 `fdi/`, `l3/`, `axi/`, `env/`, `tb/tb_top.sv`.
 
 **Consequences.** The models implement the spec independently of the RTL, so a
 disagreement can come from either side; that is handled by D5 and D7. Every
 component implements `reset_flush()` (the reset contract), because mid-test
-resets are part of the plan. Changes to the test layer API go through the
-integrator, because every test depends on it. The bench was built by parallel
-work streams against the contracts in ARCHITECTURE.md; keep them current when a
-boundary moves.
+resets are part of the plan. Every test depends on the test layer API, so a
+change to it is a change to every test. The layer APIs are in
+AOU_TB_ARCH.adoc's appendix; keep them current when a boundary moves.
 
 ## D4. Rule-based checking with spec-traced IDs
 
 **Decision.** Every check reports under a rule ID listed in `checkers/rules.csv`,
 with exactly one primary checker, any secondary cross-checks, a scope and a
 spec reference. Rule families: `AOU-Rn` (the AoU specification's checkable
-rules), `FDI-Rn` (UCIe r1.1 chapter 8 FDI handshakes), `FDI-Mn` (the bringup
+rules), `FDI-Rn` (UCIe r3.0 chapter 10 FDI handshakes), `FDI-Mn` (the bringup
 reference model), `AXI-Rn` (AXI4 handshake rules on the DUT's ports), `AXI-Sn`
 (scoreboard: responses and data), `APB-Rn`, `REG-Rn` (registers), `DP-Rn`,
 `FEAT-Rn` (data-path and feature checks) and `T1-*` (bench-level scenario checks:
@@ -268,7 +270,9 @@ the remote AXI side). Messages start with the ID (`AOU-R16: ...`).
 
 Scope says whom a rule binds: **DUT** (checked on the DUT's outputs), **MODEL**
 (binds the partner our models play; self-checked or held by construction) or
-**N/A** (this DUT's interface can't exercise it). Each checker counts its
+**N/A** (this DUT's interface can't exercise it). A rule on a path a test has given
+up on until its reset is logged, not reported (D22); its row doesn't repeat that.
+Each checker counts its
 evaluations and violations in a rule ledger printed at the end of every run,
 and `make rule_inventory` turns the ledgers into
 [checker_inventory.md](checker_inventory.md).
@@ -314,14 +318,18 @@ the inventory rather than forgotten.
 
 **Decision.**
 
-- **AoU.** The bench targets AoU v0.7 by default, which is what the RTL
-  implements, and can switch to v0.8, where the RTL is heading. The switch is the
-  `spec_rev` field of the env and L3 configs; v0.8-only rules (message layout,
-  the Activation message's profile fields, the ERROR state) are checked only
-  under v0.8 and appear as such in the inventory.
-- **UCIe.** FDI behaviour follows UCIe r1.1 (chapter 8), written with knowledge
-  of r2.0's changes but not modelling them. System management (sideband and
-  management transport) is out of scope; the DUT has none.
+- **AoU.** AoU v0.8 decides behaviour. The bench checks the DUT against the
+  v0.7 wire format the RTL implements, and can switch to v0.8, where the RTL is
+  heading. The switch is the `spec_rev` field of the env and L3 configs;
+  v0.8-only rules (message layout, the Activation message's profile fields, the
+  ERROR state) are checked only under v0.8 and appear as such in the inventory.
+  Until the DUT targets v0.8 they run between two L3 models on the L3 unit bench
+  (`+L3_SPEC=v0.8`, group `v0p8`), and v0.8 features the DUT lacks are gaps for
+  the owners.
+- **UCIe.** FDI behaviour follows UCIe r3.0 chapter 10 (FDI). FDI signals
+  added after r1.1 (Management Transport, vendor-defined bits) are out of
+  scope: AOU_TOP has no such ports and the DUT has no system management
+  (AOU_VPLAN, deferred items).
 - **AXI scope: INCR bursts only.** The DUT supports INCR bursts and nothing
   else. AoU's WriteReq and ReadReq carry no AxBURST field (AoU 2.5; the Basic
   Profile lists BURST as INCR only), so the remote die can only rebuild an INCR
@@ -373,15 +381,14 @@ hiding all other findings. *Waiting for clarification before writing the
 check*: stalls the work and leaves the behaviour unchecked meanwhile.
 
 **Where.** `env/aou_t1_env_cfg.svh` and `l3/aou_l3_cfg.svh` (`spec_rev`),
-`fdi/aou_lsm_pkg.sv` (UCIe encodings), `l3/aou_link_ctrl.svh`
+`vip/ucie_fdi/uvm/ucie_lsm_pkg.sv` (UCIe encodings), `l3/aou_link_ctrl.svh`
 (v0.8 ERROR state), CODING_GUIDELINES.md "Oracles", AGENTS.md "Boundaries".
 
 **Consequences.** Some checks encode an interim expectation, not a settled
 fact; their comments and expected-fail notes name the draft. When an answer
-arrives, the check changes to match it and cites the source. Concrete UCIe
-r1.1 to r2.0 FDI rule changes are still to be listed (see Open items).
+arrives, the check changes to match it and cites the source.
 
-## D6. Verdict model: PASS, XFAIL, FAIL, XPASS
+## D6. Verdict model: PASS, XFAIL, FAIL, XPASS, NOSTART
 
 **Decision.** `scripts/check_run.py` judges every run from its `sim.log` against
 `expected_fail.yaml`:
@@ -389,8 +396,14 @@ r1.1 to r2.0 FDI rule changes are still to be listed (see Open items).
 - **PASS**: no `UVM_ERROR` or `UVM_FATAL`, and the log reached the UVM report
   summary.
 - **XFAIL**: every error matches an expected-fail entry for that test, each
-  entry naming a bug draft.
-- **FAIL**: any unexplained error, or no report summary (crash, hang, kill).
+  entry naming its bug's issue (or, for an injected fault, what is injected).
+- **FAIL**: any unexplained error, no report summary (crash, hang, kill), or a
+  non-zero simulator exit status (`make run` passes it as `--rc`), which
+  catches a crash after a clean summary. An empty `sim.log` is a FAIL too.
+- **NOSTART**: the simulator never executed: no `sim.log`; or a `sim.log` holding
+  nothing but the dynamic loader's or the shell's "could not execute" messages,
+  with no recorded exit status of 0. The run has no result; `run_list.py` reruns
+  it, avoiding that host where the site maps `SUBMIT_AVOID_HOSTS`.
 - **XPASS**: an entry matched nothing in a run of its test. It is reported for
   review, because the bug may be fixed.
 
@@ -413,17 +426,36 @@ the list from hiding new failures:
 `make run` writes each verdict to `<run>/verdict.txt`, which coverage (D10) and
 plan status (D8) read.
 
-**Why.** The DUT has known bugs, and their owners fix them on their own
-schedule. Regressions must stay green on those bugs, so that a red result
-always means something new, while still running every test and every check. A
-fix must be visible without anyone remembering to look: it shows as XPASS
-(the entry stops matching) or as an XFAIL run becoming PASS.
+**Known bugs stay visible (maintainer decision, 2026-12-03).** A failure caused
+by a known DUT bug stays a FAIL in regressions until its fix merges. A comment on
+the test or its testlist entry cites the bug's GitHub issue. The `ci` group must
+pass, so a scenario that fails on a known bug is kept out of it until the fix
+merges. A scenario that cannot run yet, or whose failures are not yet triaged,
+keeps the `blocked` tag and its reason (D8); a scenario that runs and fails only
+on a known bug stays a FAIL.
+`expected_fail.yaml` takes no new entries. A fault that a test injects on purpose
+is declared with `expect_event`, and the run is a PASS. The only exception is a
+fault injected on purpose that `expect_event` cannot declare: its entry has no
+`bug:` field, and its `note:` says what is injected and how. The existing entries,
+for the open issues #127 and #131, stay: their runs are graded XFAIL until the
+fix merges. They are narrowed over time, and an entry is removed when its bug is
+fixed or it can no longer match.
+
+**Why.** The bench exists to reveal bugs. A known bug that fails in every
+regression stays in view until its fix merges; an XFAIL is easy to overlook. The
+`ci` group stays green, so a red CI result always means something new, and
+regressions still run every test and every check. A new failure is told from a
+known one by the issue cited on the test and by comparing the results with those
+of `main` (`scripts/compare_results.py`). XFAIL and XPASS remain for the existing
+entries and for injected faults, where the failure is the purpose of the test.
 
 **Rejected.**
 
-- *Disabling or skipping the affected tests.* Their other checks stop running,
-  and a fix goes unnoticed.
-- *Letting them fail.* New failures drown in known ones.
+- *Disabling or skipping the affected tests in regressions.* Their other checks
+  stop running, and a fix goes unnoticed.
+- *Marking every known-bug failure as expected.* This was the earlier policy. An
+  XFAIL hides the bug in the regression result, and CI does not need it,
+  because the `ci` group leaves those scenarios out.
 - *Matching by test name or by bug alone.* Any new error in an affected test
   would be excused.
 - *Standalone entries for generic symptoms.* They were in early versions and
@@ -437,8 +469,7 @@ fix must be visible without anyone remembering to look: it shows as XPASS
 **Consequences.** Every XPASS must be reviewed: either the bug is fixed (drop the
 entry, or the whole test now passes), or the entry's signature drifted (fix the
 entry). When a fix lands, its entries are removed in the same change that
-updates the bug draft's status. Entries stay tied to drafts, so a merged draft
-keeps its number.
+updates the bug's status; its scenarios may then join the `ci` group.
 
 ## D7. Bug process and RTL ownership
 
@@ -474,9 +505,10 @@ keeps its number.
      earlier attempts.
 - **Never weaken a check to pass.** When a check turns out to be wrong, the fix
   to the check cites the specification section that proves it wrong (for
-  example the FDI Retrain exit rule, UCIe r1.1 8.3.3.4, corrected in the
-  bringup model and driver). A failure that is the DUT's goes into
-  `expected_fail.yaml`, never anywhere else.
+  example the FDI Retrain exit rule, UCIe r3.0 10.3.3.4, corrected in the
+  bringup model and driver). A failure that is the DUT's stays a FAIL and
+  cites its issue (D6; the existing entries for #127 and #131 excepted); it is
+  never silenced.
 
 **Why.** RTL ownership is enforced upstream (code owners), and a bench that
 patched the RTL to pass would verify a design nobody ships. Tracker-neutral
@@ -495,8 +527,9 @@ build directory), `run_list.py --rtl-patch`, `expected_fail.yaml`, AGENTS.md
 "Boundaries", CODING_GUIDELINES.md "Oracles"; the bug-draft location in the
 git-ignored `site/SITE.md`.
 
-**Consequences.** A verified fix appears as XPASS on its expected-fail entries in
-an `RTL_PATCH` regression, which is the evidence attached to the draft. Fix
+**Consequences.** A verified fix shows in an `RTL_PATCH` regression as FAIL runs
+that become PASS (as XPASS for a bug that still has expected-fail entries), which
+is the evidence attached to the draft. Fix
 branches are renamed after the tracker entry once filed. Some findings turn out
 to be bench bugs; the draft review step checks that before anything is filed.
 
@@ -513,9 +546,16 @@ to be bench bugs; the draft review step checks that before anything is filed.
   themselves (`testlists/*.toml`) follow the harness schema, which has no plan
   key, so the item lists live in the sidecar `testlists/plan_ids.yaml`, keyed by
   scenario name, together with the reason of every blocked scenario.
-- `make plan_status` matches every judged run under `out/` to its scenario
-  (test class, plusargs, TB and CONFIG) and reports each item as covered (a PASS
-  run), xfail-only, failing, blocked or not covered.
+- `make plan_status` matches every judged run under `out/` (or one regression's,
+  `--rid`) to its scenario (test class, plusargs, TB and CONFIG) and reports
+  each item as covered (PASS runs only), covered with known failures (PASS runs,
+  and XFAIL runs on the configurations it names), covered with failures,
+  xfail-only, failing, blocked or not covered, counted per feature area of the
+  plan (`docs/plan_areas.yaml`). That generated page is the plan's status; the
+  plan itself carries no hand-kept status (maintainer decision, 2026-11-03).
+- A family of items that differ only in a stimulus shape (a size, a length, an
+  encoding, a granule position) is one item whose evidence is its coverage bins;
+  the per-value items are merged into it (maintainer decision, 2026-11-03).
 
 **Why.** The existing plan carries the intent of the features to verify and an
 ID scheme people already use; starting over would lose both. Corrections go in a
@@ -544,7 +584,7 @@ yet carries the `blocked` tag and its reason in the sidecar; `run_list.py` and
 
 **Decision.** `CONFIG` selects the T1 (and register bench) build parameters: RP
 count, data width per RP, `FDI_CONFIG`, `TX_NXT_PACKING_EN` (and, in `-rxf`, the RX FIFO
-parameters). Ten configurations exist (three more, `1x512-sp64-p512`,
+parameters). Fourteen configurations exist (three more, `1x512-sp64-p512`,
 `4xmix4211-sp128-p512` and `4xmix4211-sp128-p256`, built
 `AXI_PEER_DIE_MAX_DATA_WD` below 1024 until that parameter became a localparam
 fixed at the AoU maximum; see the amendment below):
@@ -561,6 +601,11 @@ fixed at the AoU maximum; see the amendment below):
 | 2x512-tp32_64 | 2 | 512 each | 3 (TP_32B_64B) | Two-PHY FDI with a 256-bit PHY0, two RPs at one width |
 | 1x512-sp64-nxt | 1 | 512 | 1 (SP_64B) | `TX_NXT_PACKING_EN` 1: the registered TX packer output stage |
 | 2xmix-sp64-rxf | 2 | 1024, 256 | 1 (SP_64B) | Non-default RX FIFO depths, RX FIFO register slices off |
+| 1x1024-sp128 | 1 | 1024 | 2 (SP_128B) | One 1024-bit RP on a 128-byte FDI: the zero-load latency reference (MAS 8.1 Table 8) |
+| 1x1024-sp256 | 1 | 1024 | 5 (SP_256B) | 256-byte FDI: one flit per cycle, 48 granules decoded per cycle, whole-flit cancel |
+| 1x1024-sp256-nxt | 1 | 1024 | 5 (SP_256B) | 1x1024-sp256 with `TX_NXT_PACKING_EN` 1: the registered output stage of the one-step TX packer |
+| 4xmix-sp256 | 4 | 1024, 512, 256, 512 | 5 (SP_256B) | Mixed widths, every local width, 256-byte FDI |
+| 4xmix-sp256-rxf | 4 | 1024, 512, 256, 512 | 5 (SP_256B) | 4xmix-sp256 with non-default RX FIFO depths |
 
 Names describe the configuration and refer to nothing else:
 
@@ -574,9 +619,10 @@ Names describe the configuration and refer to nothing else:
   AOU_TX_CORE output-stage parameter, a registered flit chunk computed from the
   packer's look-ahead state. Every other build takes the RTL default, 0.
 - `-rxf`: the integrator's RX FIFO parameters changed: a different depth per RP and
-  class (multiples the MAS 3.9 credit formulas divide by) and every `RX_*_FIFO_RS_EN`
-  0. The other builds keep the RTL defaults, so the advertised credit is checked
-  against the integration guide's defaults there and against these depths here.
+  class (AW/AR/B in messages, W/R in granules; MAS 3.9) and the request/response
+  `RX_*_FIFO_RS_EN` 0. The other builds keep the RTL defaults, so the advertised
+  credit is checked against the integration guide's defaults there and against
+  these depths here.
 
 The set is pairwise, not a cross product: every pair of RP count, local width and
 FDI width that matters appears in some build, and every `FDI_CONFIG` value is
@@ -625,7 +671,7 @@ the per-RP widths, and the FDI scheme breaks when two share an FDI.
 
 **Where.** `[targets.<CONFIG>]` in `aou_sim_cfg.toml` and `aou_reg_sim_cfg.toml`
 (`make configs`); README
-"Build configurations"; ARCHITECTURE.md "Build configuration"; `target` in
+"Build configurations"; `target` in
 testlist entries.
 
 A configuration is a sim-config *target*: its defines (`RP_COUNT`,
@@ -663,10 +709,26 @@ twice.
   generic memory macros, are cut out of the coverage database at compile time
   through `cov/config/vcs/cov_exclude.hier`, each entry with its reason and a citation: the
   CDC synchroniser, the glitch-free DFT reset mux and the scan-reset buffer
-  (integration guide 8.7 and 3.13.1), and the behavioural two-port SRAM model
-  (`AOU_TPSRAM`, a stand-in for a compiled macro; the controllers around it stay
-  in). IP-specific logic, including the asynchronous APB bridge, stays in.
-- **Reset-only FSM transitions are excluded (user decision).** VCS FSM coverage
+  (integration guide 8.7 and 3.13.1), and the RX granule store's two-port RAM
+  (`AOU_TPSRAM`, flip-flops or a compiled SRAM at the integrator's choice, which the
+  bench treats as a memory macro for coverage, as integration guide 8.7.2 states; the
+  store's control logic around it stays in). IP-specific logic, including the
+  asynchronous APB bridge, stays in. The same file excludes, by name (`-node`), the
+  signals that can never toggle in any build:
+  declared but never driven or read, or tied to a constant,
+  each group with the RTL lines that show it. Live logic that only illegal
+  stimulus reaches is not among them (below).
+- **Dead code is excluded item by item at report time.** Line and branch items
+  that no stimulus can reach, because a higher-priority arm always takes the
+  case, and FSM transitions the FDI never makes (the bring-up controller's L1 to
+  Reset: the UCIe Adapter leaves L1 through Retrain), go in
+  `cov/config/vcs/cov_exclude.el`, which `make cov_report` passes to
+  `urg -elfile` (`COV_EL=` reports without it). Each item carries its reason;
+  URG's checksums drop an item whose RTL has changed, so it is reviewed again.
+  Code reachable only by illegal stimulus stays a hole: illegal stimulus is out
+  of scope, not dead code. First entries: the six time-out arms of
+  `AOU_ACTIVATION_CTRL` that #108's abort pre-empts.
+- **Reset-only FSM transitions are excluded (maintainer decision).** VCS FSM coverage
   filters out transitions that only an asynchronous reset in the middle of a
   state makes (`-cm_fsmresetfilter`, `cov/config/vcs/cov_fsm_reset.filter`;
   `COV_FSM_RESET=1` keeps them). Hitting them needs resets at cycle-exact
@@ -677,15 +739,54 @@ twice.
 - **Functional coverage is counted by the bench.** Every testbench covergroup
   feeds a coverage service that counts bins itself and writes `fc.json` per run;
   covergroup and service take their bins from one table macro, so they can't
-  drift. `make fc_report` union-merges passing runs. The closure target is 100%.
-  Any waiver needs explicit review; an unreachable bin stays a hole until then.
-  v0.8 bins are included (tagged `v0.8`, reported apart, not waived), and
-  white-box bins on DUT internal state are allowed. A bin that can't mean what
-  it says (an AXI-illegal cross cell, a field the wire doesn't carry) is a
-  covergroup bug: it is ignored or made illegal in the service, not waived.
+  drift. `make fc_report` union-merges passing runs. The closure target is 100%
+  of the headline bins. An unreachable bin stays a hole until it is reviewed;
+  then it is ignored with its reason in the bins table. White-box bins on DUT
+  internal state are allowed. A bin that can't mean what it says (an
+  AXI-illegal cross cell, a field the wire doesn't carry) is a covergroup bug:
+  it is ignored or made illegal in the service, not waived.
+- **Spec-revision bins are reported apart (maintainer decision, 2026-11-03).** Bins
+  for behaviour of a spec revision the RTL doesn't implement carry its tag
+  (`v0.8`; `v0.9draft` for the shared Activation-flit layouts of the v0.9 draft
+  of AoU 4.4) and stay out of the headline figure until the DUT targets that
+  revision; the reports total them apart. The v0.8 rule set runs on the L3 unit
+  bench (`+L3_SPEC=v0.8`, group `v0p8`), since the DUT implements the v0.7 wire
+  format. `rare` (deliberately infrequent stimulus) stays in the headline.
 - **Closure.** Closure is measured on the union of every configuration. The
-  plan, the gap analysis and the owner's decisions on it are in
-  [COVERAGE_CLOSURE.md](COVERAGE_CLOSURE.md).
+  open closure work is in the verification plan's road-map (`AOU_VPLAN.adoc`).
+- **Owner rulings from the coverage-closure review (2026-10-14).** The review's
+  analysis is retired; its rulings stand:
+  * INCR bursts only. AoU carries no AxBURST, so WRAP and FIXED are out of
+    scope: no burst coverpoint in `axi.txn_cg`, plan items 4.16 and 4.17
+    dropped, the S-port agents INCR-only, and AXI-R19 flags any other burst as
+    a stimulus error (D5).
+  * Bin corrections are covergroup fixes, not waivers, even when they change
+    the denominator.
+  * v0.8 bins are tagged, never waived (made a headline exclusion by the
+    2026-11-03 decision above).
+  * Reset-only FSM transitions are excluded (the filter above).
+  * Line and branch exclusions are item by item and reviewed
+    (`cov/config/vcs/cov_exclude.el`).
+  * Closure is measured on the all-configurations union.
+  * UCIe r2.0 FDI changes are deferred to the RTL and architecture review.
+    (Since settled: the bench follows UCIe r3.0 chapter 10; only the FDI
+    signals AOU_TOP lacks are deferred, D5.)
+  * The ID-mismatch "detect, then hard reset" variant is a test option
+    (`+detect_only=1`) that skips the write-1 clear. Every M-port ID-mismatch
+    scenario ends with a reset (D22); the default runs wait up to 500 cycles for
+    the DUT to take the stray response (MAS 7.2.2 says it never does), check its
+    detection and the clear, and do not judge whether it took it. A response that
+    answers no request is illegal AXI (AXI4 A5); MAS 7.2.2 defines its
+    detection, the TX credit block that contains it, and the recovery by I_RESETN
+    and I_PRESETN.
+  * Plan changes: 9.8, 22.5, 1.4 and 12.13 dropped; the features that had no
+    plan item added; 9.5 retitled (and later dropped, as AoU v0.8 6.1 defines
+    no reaction to a credit overrun).
+- **Active straight to Reset is no target (maintainer decision, 2026-11-03).** The
+  UCIe r1.1 Adapter state diagram (8.3.3) reaches Reset from LinkReset,
+  Disabled or LinkError; only a hard reset without warning while Active does
+  it, which is not a normal scenario. The FDI link-state and bring-up groups
+  ignore that transition.
 
 **Why.**
 
@@ -916,8 +1017,8 @@ The reasons behind the main rules:
   ledger match on (D4, D6); `$display` bypasses both.
 - **Clocking blocks only, no `#delay` in classes.** Race-free sampling that
   behaves the same on both simulators.
-- **Oracles from the documents, never the RTL; known bugs only through
-  `expected_fail.yaml`.** D5, D6, D7.
+- **Oracles from the documents, never the RTL; known bugs get no new
+  expected-fail entries, so they stay FAIL and cite their issue.** D5, D6, D7.
 - **Commits: one concern each, bench changes separate from RTL, tests with the
   model change they exercise.** Lets a change be reverted or moved between
   branches on its own, and keeps bench work separable from design work.
@@ -1003,6 +1104,12 @@ that closes an item removes it there in the same commit.
   or `aou_axi_selftest`.
 - `RTL/`, `csr/`, `DOC/` and `INTEG/` stay where they are; whether they follow
   into `hw/ip/aou/{rtl,regs,doc}` is the RTL maintainers' decision.
+- Verification IP the bench is built on but that is not AoU-specific (the UCIe
+  FDI model) lives inside the bench too, under `vip/<name>/`, laid out like the
+  harness's shared VIP (`hw/common/dv/vip/<name>/`: `interface/`, `uvm/` with its
+  `sources.toml`, `dv/` for its self-test). It has no path into the rest of the
+  bench, so it can move to the harness's shared VIP or a repository of its own
+  as a copy of its directory and one prefix change.
 
 **Why.** The sim configs had two readers and one of them, the standalone
 Makefile, had to translate the harness's vendored root
@@ -1019,7 +1126,9 @@ unmet. *`hw/aou/dv` (the flat form)*: also discovered by convention, but the
 harness groups its IPs under `hw/ip/`, and AoU is one. *Moving `RTL/` and
 `csr/` in the same change*: those trees have their own consumers (the Bender
 `aou` target, the collateral flow, the integration guide) and owners; the bench
-move does not depend on them.
+move does not depend on them. *Shared verification IP beside the bench (a
+top-level `hw/dv/`)*: the harness takes only `hw/ip/aou/dv` from this
+repository, so its copy of the bench would build without it.
 
 **Where.** The directory; `aou_*_sim_cfg.toml`; `scripts/sim_cfg.py`
 (`DV_PREFIX`, `ROOT`, `check`); `Makefile` and `scripts/regen_ral.sh`,
@@ -1119,7 +1228,7 @@ request, and must a flit already in its TX path be dropped?
   the drivers idle their outputs and restart once the reset is over.
 - The scoreboard treats a write on the bus at the AOU_SW_RESET request
   (`reset_outstanding`) as lost or landed whatever its response; a read in the
-  same window may end with SLVERR (BUGS/015 interim).
+  same window may end with SLVERR (MAS 7.3.6 defines no response for it).
 - No check judges the AXI protocol across the software reset on the DUT's
   ports: T1-L28 (S-port handshakes inside the reset pulse) and T1-L26 (an M-port
   response presented before the reset and not accepted after it) are retired,
@@ -1142,7 +1251,7 @@ across it reaches an M port) as the one DUT-side check of the software reset.
 (`reset_flush`, `sw_reset_window`), `uvm/env/aou_base_test_seq.svh`
 (`sw_reset_core`), `uvm/env/axi/aou_axi_monitor.svh`, `uvm/env/aou_scoreboard.svh`,
 `uvm/env/aou_t1_sw_reset_chk.svh`, `expected_fail.yaml`, `checkers/rules.csv`;
-[ARCHITECTURE.md](ARCHITECTURE.md) "Reset contract as implemented".
+[AOU_TB_ARCH.adoc](AOU_TB_ARCH.adoc) appendix, "T1 env: where the implementation departs from the test layer API".
 
 **Consequences.** A test that wants the DUT's ports to stay protocol-clean across
 AOU_SW_RESET has no such expectation to lean on. The RX FIFOs (AOU_FIFO_RP) are
@@ -1151,20 +1260,278 @@ on a port afterwards; the managers' stale window and the Axi4PC gate stay as
 defensive measures only, and `aou_sw_reset` is write-only and self-clearing in
 the RDL (a write of 1 resets the bit with every other SFR).
 
+## D20. Stimulus profiles steer the per-seed choices; stress varies over time
+
+**Decision.**
+
+- Every random choice a T1 test makes per seed belongs to a knob group (FDI
+  timing, AXI port timing, the remote die's configuration, its responses, stress
+  phases) with a small weights struct, and a stimulus profile is one weight set
+  per group: `perf` (ideal stimulus), `default` (mostly the expected
+  configuration, a small share of odd cases on every group) and `stress` (odd
+  cases common, phases on). A test names its profile; `+profile` overrides it;
+  the test's `configure()` and the individual plusargs still win.
+- A new random feature joins a group and gets a weight in every profile, instead
+  of rolling its own odds and being switched off test by test.
+- Stress varies over time: phases of full rate, the seed's own draw and heavy
+  backpressure alternate at random lengths. Only knobs the models read per
+  handshake, cycle or flit change mid-run; static configuration never does.
+
+**Why.** Each feature rolling its own odds left no high-level control, and the
+throughput and timing-sensitive tests opted out of every new randomness one by
+one. Steady stress settles the DUT's queues into one state; stress that comes and
+goes fills and drains them repeatedly, which exposes more.
+
+**Where.** `uvm/env/aou_t1_profile.svh`, `uvm/env/aou_t1_env_cfg.svh`
+(`set_profile`, `randomize_knobs`), `uvm/env/aou_t1_stim_ctl.svh`,
+`uvm/tests/aou_base_test.svh`; [AOU_TB_ARCH.adoc](AOU_TB_ARCH.adoc) "Stimulus
+profiles".
+
+**Consequences.** `default` keeps the odds each feature had before; the per-seed
+values differ (the draws consume the random stream in a new order), so an old
+failure's seed may not reproduce: the run log's `stimulus:` line gives the values
+to pin. Traffic shape is still each test's own.
+
+## D21. Scope and interim expectations for the DUT's own behaviour
+
+**Decision.**
+
+- **Use case.** Several RPs on one link is the main use case. A 1024-bit RP
+  sharing a 128-byte FDI with a 256- or 512-bit RP is a throughput target, not
+  only a functional configuration (`4xmix4211-sp128` in the all-RP throughput
+  runs).
+- **Profiles.** The RTL implements the Basic Profile only: `PROFILE_CFG_RP0-3`
+  read 0 and ignore writes.
+- **Deactivation credits.** AoU v0.8 8.4 lets a die send request credits
+  after its own DeactivateAck. The DUT is held to the narrower MAS 7.3.1
+  windows: no request credit (WriteReq, ReadReq, WriteData) after its
+  DeactivateAck, and no response credit after its DeactivateReq. This is the
+  DUT's only deactivation behaviour since `AOU_CON0.CREDIT_MANAGE` was
+  removed.
+- **Forced deactivation.** `DEACTIVATE_FORCE` is implementation-defined. The
+  bench checks only that the DUT's DeactivateReq leaves within a fixed bound
+  after the write, and nothing after it.
+- **Errors.** Every condition that ends in a LinkReset is recovered with
+  AOU_SW_RESET (D18). The paths that lead up to it need no extra hardening,
+  and the bench adds no checks for that.
+- **Activation messages in a flit** (#127). An Activation message shares its
+  flit with nothing, except one CrdtGrant with an ActivateReq or ActivateAck,
+  and WriteResp or ReadData with a DeactivateReq; a DeactivateAck shares its
+  flit with nothing. These sharing exceptions are a later AoU draft's rule
+  (v0.8 puts an Activation message alone in its flit), so they are checked on the
+  DUT's flits only with `+v0p9draft`, and always on the bench's own.
+- **Misc messages per half-flit.** AoU v0.8 4.4 allows at most two Misc
+  messages other than Activation per half-flit. It does not define the
+  half-flit or say where a message that crosses from G23 into G24, or from
+  G47 into the next flit's G0, counts. The bench takes the halves as G0-23 and
+  G24-47 and the strict reading: a message counts in every half it occupies,
+  so one crossing G23/G24 counts in both halves and one continuing into the
+  next flit's G0 counts in that flit's first half too (a sender that meets this
+  meets any other reading too). The limit is v0.8 text, not a draft rule, so it
+  is checked on the DUT's flits and the bench's always (AOU-R7); `+v0p9draft`
+  does not change it. The bench's packer still places crossing CrdtGrants, at
+  G47 by policy and at G23 when a grant lands there, counting them in every
+  half they occupy. So the packer no longer sends a crossing grant followed by
+  two more Misc messages in the half it enters. That was the only stimulus that
+  filled all three Misc lanes of the DUT's half-flit receiver at once. The
+  combination is legal only if a message counts in the half where it starts,
+  so it is not used.
+- **Width conversion.** ReadData has the size of its ReadReq's ARSIZE, and at
+  least 256 bits (AoU 5.7). WriteData the DUT sends is at least the AWSIZE of
+  the write it came from, and at least 256 bits. A burst is split only where it
+  is longer than the receiver's maximum burst length (MAS 3.6).
+- **ACTIVATE_START in L1 or Retrain.** The write starts the activation
+  handshake and its timer and does not wake the link; the handshake completes
+  when the link is Active again. A time-out while the link stays down is
+  acceptable. The bench checks that the write leaves the link in L1 and that
+  the handshake completes once the link is Active again; no check exercises
+  the timer or a time-out.
+- **QoS and the write watchdog.** QoS orders requests (MAS 3.2.1). A lower
+  tier's WriteData may go ahead of a higher tier's when that write has no W
+  beat ready. The write watchdog expires at most once per core reset.
+- **Stimulus limits.** Requests narrower than 32 bytes (AxSIZE below 5) are
+  tested, but in few seeds and runs. Exclusive accesses are at most 64 bytes.
+- **Early write response.** With early response on (MAS 3.7), the DUT does
+  not hold a later read of the same bytes behind a write it has already
+  answered. AXI4 A6.5 puts that duty on the component that answers early; the
+  DUT has no hardware for it, so the bench takes the feature to be for
+  integrators who ensure that no read overlaps such a write. The bench does
+  not check the data of a read that may have raced such a write; it still
+  checks every other read and every write.
+
+**Why.** Each of these is a place where the specifications leave the choice to
+the implementation, the DUT's documents are silent, or the use case decides
+what is worth testing. Stating the expectation lets the checks be strict about
+everything else, and the owners can still change it.
+
+**Rejected.** *Treating each choice as a DUT bug until the owners rule*: it
+would hold failures open on behaviour the specifications allow. *Checking
+behaviour only illegal stimulus reaches*: the bench drives only legal AXI and
+UCIe FDI traffic, and illegal stimulus is out of scope.
+
+**Where.** `uvm/env/checkers/rules.csv` (the rules for profiles, deactivation
+credits, forced deactivation, activation messages, ReadData size, the write
+watchdog and burst splitting), `uvm/seq_lib/lifecycle/aou_link_event_vseq.svh`
+(ACTIVATE_START in L1 or Retrain),
+`uvm/seq_lib/aou_attr_one_seq.svh` (exclusive size),
+`uvm/env/aou_scoreboard.svh` (the early-response read rule),
+`docs/perf_scenarios.yaml` and `scripts/perf_model.py` (throughput targets).
+
+**Consequences.** When a document defines one of these behaviours, the
+expectation changes to match it and cites the source.
+
+## D22. After illegal input, the affected path is not judged until its reset
+
+**Decision.**
+
+- When a test injects illegal input on purpose, the DUT owes only the detection and
+  report the documents define, and recovery on the reset that ends the window: the one
+  the MAS names where it names one. From the input to that reset the bench stands
+  down the checks of the affected path; every other path, and the shared FDI link's
+  flit, framing and credit rules, stay exact. The test ends every such window with
+  that reset.
+  Today's cases:
+  - a stray response from the local subordinate on an M port (the ID-mismatch test,
+    with or without traffic in flight): the affected path is that RP's M port and the
+    remote plane whose requests land there; the reset is that of the subordinate and
+    AOU_CORE, which MAS 7.2.2 names as I_RESETN / I_PRESETN; AOU_SW_RESET with the local
+    agents' reset serves too, since it resets AOU_CORE's AXI port logic (MAS 7.3.6);
+  - a stray response from the remote die towards an S port (the same test's
+    subordinate side, the subordinate-side ID-mismatch test, and the interrupt test's
+    all-sources part): the affected path is that RP's S port. MAS 7.2.2 names the
+    detection and the write-1 clear for this case, but no containment or recovery. The
+    bench ends the window with AOU_SW_RESET and the local agents' reset. MAS 7.3.6 says
+    AOU_SW_RESET resets AOU_CORE the way I_RESETN does, including every configuration
+    register and the AXI port logic of every RP; the bench takes that to include the
+    subordinate-side ID checker, its status, captured ID and outstanding counts.
+    The owners have not yet confirmed this recovery. These tests check the mismatch
+    status, captured ID and interrupt after the stray. The write-1 clear of
+    AXI_SLV_BID/RID_MISMATCH_ERR that MAS 7.2.2 defines is part of that documented
+    report, so it is still judged inside the window, in the interrupt test: the bit
+    and its captured ID must clear. Only a response still presented on that S port, or
+    a new stray, can set the bit again, so the clear is judged only while that S port
+    shows no BVALID or RVALID and no core reset comes between, and is otherwise logged
+    as not judged. So the plan item for that status (20.13) is judged on detection, the
+    read-back, the write-1 clear and the clear by AOU_SW_RESET; the write of 1 to those
+    fields while they are clear is checked by the register tests and by the interrupt
+    test (`aou_int_vseq::slv_idle_w1c()`). (On the manager side MAS 7.2.2 also says
+    the bit is set again after every write-1 clear while the stray response is still
+    presented.) The set-versus-clear race in the interrupt test races only the
+    early-response error: each trial on an ID mismatch would need a new stray and a
+    reset;
+  - an out-of-protocol activation message (the invalid-activation test, the
+    ActivateAck in ENABLED of the interrupt test's write-1-to-clear and all-sources
+    parts, and the ActivateReq in ENABLED of the activation-profile test): the affected
+    path is the activation handshake; the reset is the LinkReset sequence's AOU_SW_RESET
+    (MAS 7.2.3).
+- Every test that injects such input gives the path up through one call:
+  `aou_t1_env::give_up()` records it in `aou_unjudged`. The checkers and agents that
+  watch that path ask `aou_unjudged` before they judge, and report a broken rule through
+  `aou_unjudged::report()`, which logs it as "not judged" instead of failing while the
+  path is given up. The next core reset (`aou_t1_env::reset_flush()`) clears every path.
+  A once-per-test report or an end-of-test count leaves out events on a path that is off
+  (the M-port outstanding limit and the unpredicted-burst count), so a window does not
+  hide a later failure or fail the test at its end, and the rule ledger does not count
+  them as fires (`aou_unjudged::fire()`).
+- Two checkers keep a small stand-down of their own, where it is simpler and stays
+  inside the checker; each lasts until the next core reset. The completion-status
+  checker stops judging SLV_TR_COMPLETE reading 1 when idle once the remote die sends a
+  response with no request of the DUT's left to answer, and drops its count of remote
+  requests when the remote die corrupts a request on purpose (a malformed message, whose
+  receiver reaction the spec leaves implementation-defined, AoU v0.8 8.3.3) or a link
+  loss leaves requests unanswered. The write-watchdog checker stops checking
+  WRITE_RESP_DONE on an RP after a WriteResp with no write outstanding. Both are cases
+  where the checker's own count can no longer be kept; neither judges anything the
+  record gives up.
+- On a given-up M port that includes the port's AXI monitor and subordinate (W beats
+  against AWLEN among their rules; the subordinate still pairs, executes and answers
+  what it receives), its Axi4PC (held until the port's reset), the scoreboard (each
+  byte the subordinate writes there may hold any value until a checked write defines
+  it again, and the remote manager's transactions to that plane are only logged), the
+  remote manager's response rules and the remote die's ReadData size rule for that plane, the RP-routing rule for responses on that RP, the M-port
+  burst-shape, outstanding-count, W-progress, debug-FIFO and attribute rules, the
+  credit-progress rules for that RP's responses, and the manager-side
+  completion-status rules (for every RP: MST_TR_COMPLETE is one bit). On a given-up S
+  port it includes the port's AXI monitor, manager and Axi4PC, the scoreboard (its
+  transactions are only logged, and each byte a write through it addresses may hold any
+  value until a checked write defines it again), the early-response rules for that RP
+  (when a B may come relative to the remote completion, the early table's limits and
+  the capture of a remote error), the narrow-ReadData
+  and attribute rules for that RP's requests, the credit-progress rules for its
+  requests and WriteData, and the subordinate-side completion-status rules (for every RP:
+  SLV_TR_COMPLETE is one bit). Left on for a given-up S port, among others: the checks
+  of the RP's requests on their way out (such as WriteData order on the DUT's TX,
+  the RP routing and wire IDs of requests, the WriteData width the remote die receives,
+  the per-RP request count) and the write watchdog. The
+  illegal input is a response and no test issues a request on that port in its
+  window, so they see only requests the DUT accepted before it. That the watchdog's
+  handshake never sees a stray B while the subordinate-side ID check is on is taken
+  from the RTL (it takes the stray B and drops it, masking its BVALID on the way to
+  the watchdog), not from the spec or MAS. For the
+  activation handshake it is the rule that the DUT waits for the remote die's
+  DeactivateAck, and the out-of-sequence rule (AOU-R40), expected from the give-up to
+  the reset. A test that gives up on a port with traffic of its own in flight ends
+  that traffic as aborted first.
+- The reset ends the window. After it, new traffic on every RP is judged in full (a
+  local manager still takes one late response on the ID of a request aborted before
+  the reset as the stale one), and the RP must report no mismatch (checked where the
+  ID-mismatch tests read its status after the reset); after an
+  activation message the link must come back ENABLED, carry traffic and deactivate.
+- What the DUT does in the window is recorded in the test's header and
+  [AOU_TB_ARCH.adoc](AOU_TB_ARCH.adoc), not checked. On an M port with traffic in
+  flight: after the held responses are released it reports a second ID mismatch,
+  after a ReadData stray it usually sends the remote die one ReadData that answers no
+  request, on some seeds a ReadData's size fits a different read on its ID than the
+  oldest one outstanding, and on rare seeds after a B stray the M port sends a write
+  burst with one W beat more than its AWLEN gives, after which its later bursts carry
+  other bursts' data.
+
+**Why.** The documents define how the DUT detects and reports each of these inputs (MAS
+7.2.2: status, captured ID, interrupt and, on the manager side, the TX hold; MAS 7.2.3:
+INVALID_ACTMSG and the LinkReset request) and, for the manager side and activation
+messages, name a reset as the recovery (MAS 7.2.2: I_RESETN and I_PRESETN; MAS 7.2.3:
+the LinkReset sequence's AOU_SW_RESET). For a stray response towards an S port they name
+none, and the bench uses AOU_SW_RESET (MAS 7.3.6). They do not say what becomes of the
+affected path's transactions or state in between. Any expectation there would be the
+bench's own invention, and a failure on it would not be a DUT bug. Judging the rest of
+the DUT through the error, and the path again after the reset, keeps every check the
+documents support. One mechanism keeps the window the same for every checker that
+stands down and every test: a checker added later honours it by reporting through
+`aou_unjudged::report()`.
+
+**Rejected.**
+
+- *Judging the affected path's held responses, in-flight traffic, port protocol or
+  handshake before the reset.* The outcome is not specified; the check would encode a
+  guess.
+- *Reporting the second mismatch, the unmatched ReadData, a ReadData size that fits
+  another read, a W burst that doesn't match its AWLEN or the wrong data it leaves in
+  memory as failures.* All come after the error, before the reset, where no behaviour
+  is specified.
+- *Keeping the completion-status rules on for the other RPs.* They judge one bit for
+  all ports of a side, so the other RPs cannot be told apart.
+- *A stand-down flag per checker, set by each test in its own way.* Each new case
+  would need its own set of flags, and a checker missed in one place would judge the
+  window there.
+
+**Where.** `uvm/env/checkers/aou_unjudged.svh` (the record and `report()`),
+`uvm/env/aou_t1_env.svh` (`give_up()`, cleared in `reset_flush()`), and the checkers
+and agents that ask it; the tests in `uvm/seq_lib/errors/` (`aou_id_mismatch_vseq.svh`,
+`aou_slv_id_mismatch_vseq.svh`, `aou_int_vseq.svh`, `aou_invalid_actmsg_vseq.svh`) and
+`uvm/seq_lib/link/aou_act_profile_vseq.svh`;
+[AOU_TB_ARCH.adoc](AOU_TB_ARCH.adoc) appendix, "T1 env: where the implementation departs
+from the test layer API".
+
+**Consequences.** A DUT bug confined to the window is not caught by these tests; what
+the checkers would have reported is still logged as "not judged", so a reader can see
+it. If the owners make an outcome in the window a guarantee, the window shrinks to what
+remains undefined and the guaranteed part becomes checks. A test that injects new kinds
+of illegal input uses the same call.
+
 ## Open items
 
-- **Functional coverage stages FC2 and FC3.** FC1 (the counting service, every
-  existing covergroup, `make fc_report`) is done, and so are FC2's bin
-  corrections (COVERAGE_CLOSURE.md 3.1). The later stages add the AoU
-  protocol, FDI behaviour and cross-layer groups of the functional coverage plan.
-  FC3 includes listing the concrete FDI rule changes from UCIe r1.1 to r2.0 for
-  the signals this DUT has, so that the owner can decide which to cover (D5).
-- **History squash.** The integration branch is to become the three PR 80
-  commits, kept with their authorship, plus one squashed commit holding the
-  overhaul and this document. `make check-public` then runs over the new range;
-  the squash also drops internal references that earlier commits carried
-  (D13). The old branch is kept for reference.
-- **Stale `simv` warning.** `run_list.py` should warn when the build is older
-  than the testbench or RTL sources it was built from (D12).
+- **Coverage closure.** The open functional-coverage work (groups for features
+  that have none, the coverage gaps against the spec, cross-layer groups,
+  coverage tied to plan items) is in the verification plan's road-map.
 - **Xcelium coverage.** Xcelium builds and runs but has no coverage flow and no
   full-regression matching (D2). Questa's run and coverage are also untested.
