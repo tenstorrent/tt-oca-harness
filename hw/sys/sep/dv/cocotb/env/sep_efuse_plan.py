@@ -1966,6 +1966,7 @@ def plan_interface_status(seed: int) -> SepEfusePlan:
 
 LOCK_KINDS = (("lock_leg", 6), ("single_bit", 1), ("exempt", 1), ("order", 2), ("chain", 2))
 _LOCK_KIND_NONE, _LOCK_KIND_W, _LOCK_KIND_R, _LOCK_KIND_WR = "none", "write", "read", "write_read"
+_KINDS_LOCKED = (_LOCK_KIND_W, _LOCK_KIND_R, _LOCK_KIND_WR)
 _SHADOW_WRITE_FIELDS = ("SIP_DIS", "SYS_DIS", "REQUIRED_SIGNERS", "REQUIRED_ALGS")
 
 
@@ -1997,7 +1998,9 @@ def plan_lock_slot_matrix(seed: int) -> SepEfusePlan:
     ``CLASS_KEY`` bit and the ``LOCKS`` twin bit. Order: slot (``SIP_DIS``,
     ``SYS_DIS``, ``REQUIRED_SIGNERS``, ``REQUIRED_ALGS``), permutation, bits a, b, c,
     control slot and bit. Chain: round count, version field, index class and
-    index, then per round field, bit and read-back flag.
+    index, then per round field, bit and read-back flag. Every kind but exempt, last:
+    the fuse lock kind of each of the six policy slots, with at least one lock bit
+    burned. The sense loads those bits as 0, so no leg treats a policy slot as locked.
     """
     d = SepEfuseDraws(seed)
     kind = d.weighted("leaf_kind", LOCK_KINDS)
@@ -2021,8 +2024,8 @@ def plan_lock_slot_matrix(seed: int) -> SepEfusePlan:
             )
             layout[s] = d.choice(f"lock_kind.{s}", kinds)
         # The CHK-LOCK-CELL control needs an unblocked shadow write on another slot of
-        # the leaf; the policy slots of REQUIRED_SIGNERS and REQUIRED_ALGS never draw a
-        # lock, so the leaf always has one.
+        # the leaf; the policy slots of REQUIRED_SIGNERS and REQUIRED_ALGS draw no layout
+        # lock and the sense loads their fuse lock bits as 0, so the leaf always has one.
         shadow_slots = [SLOT_OF_FIELD[f] for f in _SHADOW_WRITE_FIELDS]
         leg["shadow_write_twin_free"] = [
             s for s in shadow_slots if layout.get(s) not in (_LOCK_KIND_W, _LOCK_KIND_WR)
@@ -2118,6 +2121,19 @@ def plan_lock_slot_matrix(seed: int) -> SepEfusePlan:
             "bit": index % 32,
             "addr": bit_address(version, index // 32, index % 32),
         }
+    if kind != "exempt":
+        # The exempt cell burns every lock bit already.
+        policy = {
+            s: d.choice(f"policy_lock_kind.{s}", (_LOCK_KIND_NONE, *_KINDS_LOCKED))
+            for s in sorted(POLICY_SLOTS)
+        }
+        if all(k == _LOCK_KIND_NONE for k in policy.values()):
+            s = d.choice("policy_lock_burn_slot", sorted(POLICY_SLOTS))
+            policy[s] = d.choice(f"redraw.policy_lock_kind.{s}", _KINDS_LOCKED)
+        leg["policy_fuse_locks"] = policy
+        bits = sum(_lock_bits_of(s, k) for s, k in policy.items())
+        img.set_int("LOCKS", img.field_int("LOCKS") | bits & _MASK64)
+        img.set_int("LOCKS_SPARE", img.field_int("LOCKS_SPARE") | bits >> 64)
     return _make_plan(T_LOCK_SLOT, seed, d, LC_TEST_DEV, sip, sys_, img, leg)
 
 

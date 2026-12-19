@@ -17,6 +17,11 @@ answered with an error. Each writable register therefore takes:
 Step 4 leaves the descriptor state as the sequence found it. No transfer is
 started: the launch is a read of a `NEXT_ID` register, which is read-only and
 outside the writable set, and the leaf reads nothing else.
+
+The DST_ADDRESS_LO/HI pair then takes a 64-bit read and write with AxCACHE 0,
+which reach the 32-bit block as two 32-bit accesses each: the read must return
+the two words loaded before it, and the write must land each word in its
+register.
 """
 
 from __future__ import annotations
@@ -24,7 +29,7 @@ from __future__ import annotations
 import cocotb
 from env.smc_sys_axi_agent import SmcSysAxiItem, SmcSysAxiOp
 
-from .smc_csr_seq_utils import SmcCsrSeq
+from .smc_csr_seq_utils import PAIR_HI_WORD, PAIR_LO_WORD, SmcCsrSeq
 from .smc_rdl_regmap import RdlReg, rdl_register, rdl_registers_under
 
 #: Patterns differ from each other and from anything a descriptor holds, so a
@@ -35,6 +40,7 @@ _HALF_BYTES = 2
 _HALF_MASK = 0xFFFF
 
 _ACCESSES_PER_REGISTER = 7
+_PAIR_ACCESSES = 12
 # Writable dma_ctrl registers the generated map declares. The literal access floor of the test
 # file (``min_csr_accesses``) already fails a run on a map that lost one; this floor fails
 # before the sweep is counted and names the number of registers. A larger map passes.
@@ -114,7 +120,12 @@ class smc_dma_reg_byte_lane_merge_test_seq(SmcCsrSeq):
             f"upper-half write and {self.lower_lanes_changed} under the lower-half write; "
             f"every leg wrote back what the register held, so it proved no merge"
         )
-        self.assert_all_reachable(len(registers) * _ACCESSES_PER_REGISTER, "DMA_REG_BYTE_LANE")
+        pair_addr = await self.csr_pair_non_modifiable(
+            "dma_ctrl/DST_ADDRESS_LO", "dma_ctrl/DST_ADDRESS_HI"
+        )
+        self.assert_all_reachable(
+            len(registers) * _ACCESSES_PER_REGISTER + _PAIR_ACCESSES, "DMA_REG_BYTE_LANE"
+        )
         cocotb.log.info(
             "CHK-DMA-REG-BYTE-LANE-MERGE: at each of %d writable DMA registers (min=%d) a two-byte "
             "write over the upper half and then the lower half was answered OKAY and read "
@@ -130,4 +141,13 @@ class smc_dma_reg_byte_lane_merge_test_seq(SmcCsrSeq):
             "CHK-DMA-REG-BYTE-LANE-RESTORE: every one of the %d registers took a full-width "
             "write of the word it held before the leg and read that word back",
             self.registers_checked,
+        )
+        cocotb.log.info(
+            "CHK-DMA-REG-FULL-WIDTH-NONMOD: a 64-bit AxCACHE 0 read of DST_ADDRESS_LO/HI "
+            "at 0x%08x answered OKAY with the two words 32-bit writes had loaded "
+            "(0x%08x low, 0x%08x high), a 64-bit AxCACHE 0 write of them swapped landed each "
+            "in the other register, and the pair was restored",
+            pair_addr,
+            PAIR_LO_WORD,
+            PAIR_HI_WORD,
         )

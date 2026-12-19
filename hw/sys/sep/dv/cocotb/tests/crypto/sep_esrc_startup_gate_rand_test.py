@@ -18,8 +18,10 @@ Contract:
   * ``HEALTH_TEST_STATUS`` bit 0 latches a 32-bit stream repetition failure
     (``hw/ip/entropy_source/regs/entropy_source.rdl:352``).
   * The five total-failure counters count since the last ``MODULE_ENABLE``
-    rising edge (``entropy_source.rdl:821-861``), and the rising edge restarts
-    startup health testing (``architecture.adoc:230-231``). A falling edge is not
+    rising edge (``entropy_source.rdl:821-861``), and a disable and re-enable
+    restarts startup health testing (``architecture.adoc:227-228`` after a TRNG
+    reset; ``vendor/lowRISC/opentitan/upstream/hw/ip/entropy_src/doc/
+    theory_of_operation.md``:47 without one). A falling edge is not
     that edge, so it does not clear a counter.
 
 Run mode: no_cpu (``lsu_stub_all_live``), real fuse sense of a TEST_DEV image
@@ -38,7 +40,9 @@ window passes by construction; with stuck0 it fails. A poll reads
 Randomization (``SepSeededRng`` from the run seed, drawn before any stimulus):
 the ``balanced`` masks and permutation, the order of the three toggle moments,
 the fall instant of each moment (a fraction of the clean boot time of the same
-seed) and the ``RAW_ENABLE`` value of each toggle leg.
+seed), the ``RAW_ENABLE`` value of each toggle leg and the one positions of the
+window-fail pattern (8 of 64 words on lanes 0-9, at disjoint positions on
+lanes 0-3 and 4-7, and 56 of 64 on lanes 10-11).
 
 Checkers:
   CHK-BOOT-CLEAN    every poll with a level above 0 reads BOOT_PHASE_DONE = 1.
@@ -48,35 +52,55 @@ Checkers:
                     ``esrc_compress_vld_o``, HEALTH_TEST_STATUS bit 0 = 1.
                     Control: the clean start shows levels and tap strobes, and
                     ``BIW_OBS_CTRL.RAW_ENABLE`` reads 1 before the stuck0 enable
-                    (CTRL-BOOT-BAD; its reset value 0 also keeps the BIW level 0).
+                    (CTRL-BOOT-BAD; its reset value 0 also keeps the BIW level 0);
+                    after the enable ``CTRL.MODULE_ENABLE`` reads 1 and
+                    MAIN_SM_STATUS.IDLE reads 0 (CTRL-BOOT-BAD-EN).
   CHK-BOOT-IDLE     after MODULE_ENABLE = 0: IDLE = 1, and after BUSY = 0 and a
                     drain the FIFO stays empty and the stream tap silent for
                     3 t_fill. Control: IDLE 0 and a level above 0 before.
   CHK-BOOT-RESTART  after the rise every counter that read non-zero before the
                     fall reads 0 at once, and BOOT_PHASE_DONE returns to 1.
-                    Control: REPCNT_TOTAL_FAILS read non-zero before.
+                    Control: REPCNT_TOTAL_FAILS and APT_LO_TOTAL_FAILS read
+                    non-zero before (the stuck0 start fails both). The clean
+                    limits pass every count of a stuck0 stream on the APT high
+                    and Markov testers, so their three counters read 0 and are
+                    not shown kept or cleared here.
   CHK-BOOT-FALL-KEEP in the same leg, the five counters read after the
                     MODULE_ENABLE = 0 write and before the rise are each at least
                     their value before the fall (no clear at the fall). Control:
-                    CTRL-BOOT-RESTART, REPCNT_TOTAL_FAILS non-zero before. The
+                    CTRL-BOOT-RESTART, REPCNT_TOTAL_FAILS and APT_LO_TOTAL_FAILS
+                    non-zero before. The
                     values after the fall are also logged as INFO-BOOT-COUNTERS:
                     graded by CHK-BOOT-FALL-KEEP; no open specification question.
   CHK-BOOT-TOGGLE   per drawn moment (boot, after_boot, bad_pattern): IDLE = 1
                     after the fall; after the rise every counter that read
                     non-zero before the fall reads 0 at once, the first
                     MAIN_SM_STATUS read reads BOOT_PHASE_DONE 0, and
-                    BOOT_PHASE_DONE returns to 1. Failures after the rise count
-                    again by contract (stuck samples still in the pipeline at
-                    the bad_pattern moment), so the counters at BOOT_PHASE_DONE
-                    are logged as INFO-BOOT-COUNTERS only. At the bad_pattern
-                    moment HEALTH_TEST_CTRL.ENABLE goes 0 then 7 after the fall
-                    (it clears the tester run state, RDL :314), so a stale stuck0
-                    sample after the rise cannot extend the run past the limit
-                    before the read; the totals after that clear are the "before"
-                    of the graded edge.
+                    BOOT_PHASE_DONE returns to 1. At the boot moment the fall
+                    comes 10% to 50% of the clean boot time after the window-fail
+                    read below, so inside the second startup window, and
+                    BOOT_PHASE_DONE returns no sooner than W - 64 strobes after
+                    the rise: a disable and re-enable restarts startup health
+                    testing (``vendor/lowRISC/opentitan/upstream/hw/ip/entropy_src/
+                    doc/theory_of_operation.md``:47), so the gate waits a new
+                    whole window, not the old one resumed. The rise clears the counts and
+                    previous samples of every test (``architecture.adoc:125``), so
+                    a stuck0 sample still in the pipeline at the bad_pattern
+                    moment starts a new run far below the repetition limit:
+                    REPCNT_TOTAL_FAILS reads 0 again when BOOT_PHASE_DONE reads 1
+                    (``rep_at_boot_done``). The other four counters at
+                    BOOT_PHASE_DONE are logged as INFO-BOOT-COUNTERS only.
+                    At the boot and after_boot moments the window-fail pattern
+                    runs until APT_HI_TOTAL_FAILS and APT_LO_TOTAL_FAILS read
+                    above 0, then ``balanced`` (at the boot moment from t0, so
+                    the first startup window fails and the fall instant counts
+                    from that read; at the after_boot moment after
+                    BOOT_PHASE_DONE). So every moment has counters above 0 at
+                    the fall, and the line lists them (``graded``).
                     Control: IDLE 0 before the fall; the boot moment reads
-                    BOOT_PHASE_DONE 0 last; bad_pattern reads REPCNT above 0, and
-                    above 0 again after the tester clear.
+                    BOOT_PHASE_DONE 0 last; boot and after_boot read both APT
+                    totals above 0 (leg=window_fail); bad_pattern reads REPCNT
+                    above 0 before the fall.
   CHK-BOOT-TRANSIENT clean start with ``RAW_ENABLE`` 0; strobes W/4 to W/4 +
                     REPETITION_LIMIT + 8 after the enable carry stuck0, then the lanes
                     return to ``balanced``, so the run ends before strobe W/2 and only
@@ -99,7 +123,7 @@ Checkers:
                     holds the first stuck0 strobe fails and ends by stuck_first + W,
                     and the gate opens after one passing boot window
                     (``hw/ip/entropy_source/doc/architecture.adoc``:40-41; the enable
-                    restarts startup testing, :230-231). The two-window rule of
+                    restarts startup testing, :125, :227-228). The two-window rule of
                     ``vendor/lowRISC/opentitan/upstream/hw/ip/entropy_src/doc/
                     theory_of_operation.md``:41-46 is the FIPS startup test, which
                     this block has no register to select. A gate that waits for two
@@ -120,8 +144,10 @@ from cocotb.triggers import ClockCycles
 from env.sep_bit_watch import SepBitWatch
 from env.sep_chk_log import SepChkLog
 from env.sep_esrc_pattern_noise import (
+    PERIOD,
     Balanced,
     EsrcStrobeTimeout,
+    Ones,
     SepEsrcPatternNoise,
     Stuck,
     balanced_lanes,
@@ -159,6 +185,11 @@ from seq_lib.sep_esrc_clean_start_seq import (
 TEST = "sep_esrc_startup_gate_rand_test"
 
 WINDOW = 2048
+# Strobes between the rise and the first poll of a passing window that a whole
+# window may lose to the enable write and the gate pipeline (test parameter, the
+# same slack as the 2W + 64 bound of the clean leg).
+BOOT_RISE_SLACK = 64
+BOOT_FALL_MIN_PM = 100
 NUM_LANES = 12
 MOMENTS = ("boot", "after_boot", "bad_pattern")
 BASELINE_PARK = ("otbn", "aes", "hmac", "kmac", "abr")
@@ -205,6 +236,17 @@ TRANSIENT_WINDOWS = 4
 BOOT_DONE_MARGIN = 64
 MAX_POPS = 4 * 64
 PRE_CLEAN_MAX = 16
+# Window-fail pattern of the boot and after_boot moments. The 32-bit tester reads
+# the BIW output (architecture.adoc:116, :123): byte k = a*b + c in GF(2^8), with
+# a, b and c the bytes of lanes k, k+4 and k+8 (entropy_generator_complex.sv,
+# gen_biw). Lanes 0-3 and 4-7 carry WF_LOW_ONES ones per 64 words at disjoint
+# positions, so a*b is 0 and byte k is the byte of lane k+8. Lanes 8-9 carry
+# WF_LOW_ONES (W/8 per window, below the clean APT_PROPORTION_LO of W/4), lanes
+# 10-11 WF_HIGH_ONES (7W/8, above the clean APT_PROPORTION_1BIT of 3W/4). Every run is shorter than 64 words, far below
+# REPETITION_LIMIT, and the clean Markov limits pass every count, so only the two
+# adaptive-proportion totals count.
+WF_LOW_ONES = 8
+WF_HIGH_ONES = 56
 
 
 @dataclass(frozen=True)
@@ -216,12 +258,14 @@ class Plan:
     after_boot_pm: int
     bad_pattern_pm: int
     raw: tuple[int, int, int]
+    window_fail: tuple[Ones, ...]
 
     def describe(self) -> str:
         return (
             f"order={','.join(self.order)} boot_fall_pm={self.boot_pm} "
             f"after_boot_delay_pm={self.after_boot_pm} bad_pattern_delay_pm={self.bad_pattern_pm} "
-            f"raw_enable={list(self.raw)} window={WINDOW} {describe(self.balanced)}"
+            f"raw_enable={list(self.raw)} window={WINDOW} {describe(self.balanced)} "
+            f"window_fail: {describe(self.window_fail)}"
         )
 
 
@@ -232,11 +276,24 @@ def draw_plan(seed: int) -> Plan:
     order = list(MOMENTS)
     rng.shuffle(order)
     # Fractions in per mille of the clean t_boot of the same seed; scaled at run time.
-    boot_pm = rng.randrange(0, 500)
+    # The boot fall comes at least BOOT_FALL_MIN_PM of the clean boot time after the
+    # window-fail read, so an old window resumed after the rise ends more than
+    # BOOT_RISE_SLACK strobes short of a whole window and fails the one-window floor
+    # of CHK-BOOT-TOGGLE.
+    boot_pm = rng.randrange(BOOT_FALL_MIN_PM, 500)
     after_boot_pm = rng.randrange(0, 1001)
     bad_pattern_pm = rng.randrange(0, 1001)
     raw = (rng.getrandbits(1), rng.getrandbits(1), rng.getrandbits(1))
-    return Plan(seed, balanced, tuple(order), boot_pm, after_boot_pm, bad_pattern_pm, raw)
+    low_a = frozenset(rng.sample(range(PERIOD), WF_LOW_ONES))
+    low_b = frozenset(rng.sample([n for n in range(PERIOD) if n not in low_a], WF_LOW_ONES))
+    low_c = Ones("low_c", frozenset(rng.sample(range(PERIOD), WF_LOW_ONES)))
+    high = Ones("high", frozenset(rng.sample(range(PERIOD), WF_HIGH_ONES)))
+    window_fail = (
+        (Ones("low_a", low_a),) * 4 + (Ones("low_b", low_b),) * 4 + (low_c,) * 2 + (high,) * 2
+    )
+    return Plan(
+        seed, balanced, tuple(order), boot_pm, after_boot_pm, bad_pattern_pm, raw, window_fail
+    )
 
 
 class _Esrc(SepAxiRegDriver):
@@ -635,6 +692,19 @@ class sep_esrc_startup_gate_rand_test(sep_base_test):
     async def _bad_leg(self) -> None:
         """Stuck0 start: for 3 t_boot no gate, no level, no tap strobe; HT status bit 0 set."""
         t0, wm, vm = await self._bad_start()
+        # Every CHK-BOOT-BAD term is also the value of a disabled module, so the enable
+        # must be shown to land: MODULE_ENABLE reads 1 and the state machine has left
+        # idle (entropy_source.adoc:112, MAIN_SM_STATUS.IDLE at :412).
+        en_rb = _fld("CTRL", "MODULE_ENABLE", await self._rd(ESRC_CTRL))
+        sm_en = await self._sm()
+        idle_en = _fld("MAIN_SM_STATUS", "IDLE", sm_en)
+        self.chk.ctrl(
+            "BOOT-BAD-EN",
+            en_rb == 1 and idle_en == 0,
+            module_enable_rb=en_rb,
+            idle=idle_en,
+            sm=f"0x{sm_en:08x}",
+        )
         base = self._bytes_begin()
         window = HOLD_FACTOR * self.t_boot
         done_seen = biw_seen = fifo_seen = 0
@@ -676,7 +746,12 @@ class sep_esrc_startup_gate_rand_test(sep_base_test):
     async def _restart_leg(self) -> None:
         """After the bad start: the rising edge clears the counters and restarts boot."""
         before = await self._totals()
-        self.chk.ctrl("BOOT-RESTART", before["rep"] > 0, rep_before=before["rep"])
+        self.chk.ctrl(
+            "BOOT-RESTART",
+            before["rep"] > 0 and before["apt_lo"] > 0,
+            rep_before=before["rep"],
+            apt_lo_before=before["apt_lo"],
+        )
         base = self._bytes_begin()
         self.noise.set_lanes(list(self.plan.balanced))
         await self.noise.wait_words(2, LATENCY_FACTOR * self.t_boot)
@@ -717,47 +792,34 @@ class sep_esrc_startup_gate_rand_test(sep_base_test):
             fields["reason"] = f"timeout:boot_done bound={HOLD_FACTOR * self.t_boot}"
         self.chk.ok("BOOT-RESTART", idle_ok and done_ok and not nonzero, **fields)
 
-    async def _clear_tester_runs(
-        self, moment: str, before: dict[str, int] | None
-    ) -> dict[str, int]:
-        """Clear the tester run state with MODULE_ENABLE = 0; return the totals after it.
-
-        At the bad_pattern moment the stuck0 run of every lane is far above the
-        repetition limit, and stuck0 samples are still in the pipeline at the fall. A
-        stale sample that reaches the repetition test after the rise extends that run
-        and counts a failure since the rise, by contract, before the bus read of the
-        totals can return. "Disabling a test clears its state"
-        (``hw/ip/entropy_source/regs/entropy_source.rdl:314``, HEALTH_TEST_CTRL.ENABLE),
-        so ENABLE = 0 then 7 drops the run before the rise; a stale sample then opens a
-        run of a few samples, far below the limit. The totals are read again after
-        the clear: they are the "before" of the graded edge, and the control needs
-        REPCNT_TOTAL_FAILS still above 0 (the clear of the tester run is not the clear
-        of the total counter that the rise grades).
-        """
-        lim = clean_limits(WINDOW)
-        for enable in (0, ENTROPY_SOURCE.fields("HEALTH_TEST_CTRL")["ENABLE"]["reset"]):
-            await self._wr(
-                ESRC_HEALTH_TEST_CTRL,
-                ENTROPY_SOURCE.value(
-                    "HEALTH_TEST_CTRL", ENABLE=enable, REPETITION_LIMIT=lim.repetition
-                ),
-            )
-        after_clear = await self._totals()
+    async def _window_fail(self, moment: str, bound: int) -> str:
+        """Drive the window-fail pattern until both adaptive-proportion totals read
+        above 0, then ``balanced``; returns a timeout reason or ""."""
+        self.noise.set_lanes(list(self.plan.window_fail))
+        t = self._now()
+        tot = await self._totals()
+        while not (tot["apt_hi"] and tot["apt_lo"]) and self._now() - t <= bound:
+            tot = await self._totals()
+        self.noise.set_lanes(list(self.plan.balanced))
+        seen = bool(tot["apt_hi"] and tot["apt_lo"])
         self.chk.ctrl(
             "BOOT-TOGGLE",
-            after_clear["rep"] > 0,
+            seen,
             moment=moment,
-            leg="tester_clear",
-            total_fails_at_fall=self._fmt_totals(before),
-            total_fails_after_clear=self._fmt_totals(after_clear),
+            leg="window_fail",
+            apt_hi=tot["apt_hi"],
+            apt_lo=tot["apt_lo"],
+            rep=tot["rep"],
+            fail_clk=self._now() - t,
+            bound=bound,
         )
-        return after_clear
+        return "" if seen else f"timeout:window_fail bound={bound}"
 
     async def _toggle_leg(self, moment: str, raw: int) -> None:
         """One fall moment with clean noise, then a rise: IDLE, restart, counters cleared."""
         plan = self.plan
         dut = cocotb.top
-        t0 = await self._clean_start(raw)
+        await self._clean_start(raw)
         base = self._bytes_begin()
         done_bound = HOLD_FACTOR * self.t_boot
         reason = ""
@@ -765,32 +827,37 @@ class sep_esrc_startup_gate_rand_test(sep_base_test):
         last_done = None
         before: dict[str, int] | None = None
         if moment == "boot":
+            reason = await self._window_fail(moment, done_bound)
+            t_fail = self._now()
             instant = plan.boot_pm * self.t_boot // 1000
             seen_running = False
             sm = 0
             while True:
                 sm = await self._sm()
                 seen_running = seen_running or not (sm & SM_IDLE)
-                if seen_running and self._now() - t0 >= instant:
+                if seen_running and self._now() - t_fail >= instant:
                     break
-                if self._now() - t0 > done_bound:
+                if self._now() - t_fail > done_bound:
                     reason = f"timeout:running bound={done_bound}"
                     break
             idle_before = _fld("MAIN_SM_STATUS", "IDLE", sm)
             last_done = _fld("MAIN_SM_STATUS", "BOOT_PHASE_DONE", sm)
+            pre_fall_clk = self._now() - t_fail
             self.chk.ctrl(
                 "BOOT-TOGGLE",
                 idle_before == 0 and last_done == 0,
                 moment=moment,
                 idle_before=idle_before,
                 last_done=last_done,
-                fall_clk=self._now() - t0,
+                fall_clk=pre_fall_clk,
             )
             before = await self._totals()
         else:
             ok, _ = await self._wait_done(done_bound)
             if not ok:
                 reason = f"timeout:boot_done bound={done_bound}"
+            if moment == "after_boot" and not reason:
+                reason = await self._window_fail(moment, done_bound)
             if moment == "bad_pattern" and not reason:
                 self.noise.set_lanes([Stuck(0)] * NUM_LANES)
                 rep_seen = 0
@@ -810,6 +877,7 @@ class sep_esrc_startup_gate_rand_test(sep_base_test):
                 )
             pm = plan.after_boot_pm if moment == "after_boot" else plan.bad_pattern_pm
             delay = pm * self.t_boot // 1000
+            pre_fall_clk = delay
             if delay:
                 await ClockCycles(dut.clk_i, delay)
             before = await self._totals()
@@ -827,26 +895,35 @@ class sep_esrc_startup_gate_rand_test(sep_base_test):
             reason = f"timeout:idle bound={idle_bound}"
         # MODULE_ENABLE = 0: the immediate change returns every lane to balanced.
         self.noise.set_lanes(list(plan.balanced), immediate=True)
-        if moment == "bad_pattern":
-            before = await self._clear_tester_runs(moment, before)
         await self._enable(1)
+        rise_mark = self.noise.mark()
         # REPCNT_TOTAL_FAILS is read first, before the first strobe after the rise;
         # the window counters fail only at a window end, a whole window later.
         after = await self._totals()
-        # The rise restarts startup health testing (architecture.adoc:230-231), and
+        # The rise restarts startup health testing (OT theory_of_operation.md:47), and
         # BOOT_PHASE_DONE reports its completion (entropy_source.adoc:409), so the
         # first MAIN_SM_STATUS read after the rise, a few register reads into a
         # startup window, reads BOOT_PHASE_DONE = 0.
         done_at_rise = _fld("MAIN_SM_STATUS", "BOOT_PHASE_DONE", await self._sm())
         done_ok, _ = await self._wait_done(done_bound)
+        done_words = self.noise.words_since(rise_mark)
         if not done_ok and not reason:
             reason = f"timeout:boot_done_again bound={done_bound}"
+        # A disable and re-enable restarts startup health testing (OT entropy_src
+        # theory_of_operation.md:47), so after a fall inside the boot window the gate
+        # waits a whole new window: an old window resumed after the rise opens it sooner.
+        one_window = moment != "boot" or done_words >= WINDOW - BOOT_RISE_SLACK
+        # Stale samples reach the testers after the rise, before BOOT_PHASE_DONE. The
+        # rise clears the counts and previous samples of every test (architecture.adoc
+        # :125), so they start a new run far below the repetition limit, and
+        # REPCNT_TOTAL_FAILS reads 0 at BOOT_PHASE_DONE.
         at_done = await self._totals()
         self.chk.info(
             "BOOT-COUNTERS", leg=f"toggle_{moment}", at_boot_done=self._fmt_totals(at_done)
         )
         self._bytes_end(f"toggle_{moment}", base)
-        nonzero = [k for k, _ in TOTALS if before and before[k] and after[k]]
+        graded = [k for k, _ in TOTALS if before and before[k]]
+        nonzero = [k for k in graded if after[k]]
         fields = {
             "moment": moment,
             "raw_enable": raw,
@@ -854,16 +931,28 @@ class sep_esrc_startup_gate_rand_test(sep_base_test):
             "idle_clk": idle_clk,
             "done_at_rise": done_at_rise,
             "boot_done_again": int(done_ok),
+            "done_strobes_after_rise": done_words,
+            "one_window_floor": WINDOW - BOOT_RISE_SLACK if moment == "boot" else "na",
+            "pre_fall_clk": pre_fall_clk,
             "rep_before": before["rep"] if before else "na",
             "total_fails_before": self._fmt_totals(before),
             "total_fails_after_rise": self._fmt_totals(after),
+            "graded": graded,
             "nonzero_after_rise": len(nonzero),
+            "rep_at_boot_done": at_done["rep"],
         }
         if reason:
             fields["reason"] = reason
         self.chk.ok(
             "BOOT-TOGGLE",
-            not reason and idle_ok and done_at_rise == 0 and done_ok and not nonzero,
+            not reason
+            and idle_ok
+            and done_at_rise == 0
+            and done_ok
+            and one_window
+            and graded
+            and not nonzero
+            and at_done["rep"] == 0,
             **fields,
         )
 

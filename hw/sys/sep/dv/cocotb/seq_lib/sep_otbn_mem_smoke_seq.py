@@ -30,6 +30,11 @@ OTBN_STATUS_BUSY_SEC_WIPE_INT = ot_rdl_table_code("otbn", "STATUS", "BUSY_SEC_WI
 # driver in this environment ever issues and which the memories reject.
 _AXI_SIZE_4B = 2
 
+# AXI response codes (AXI4 BRESP/RRESP encoding). sep_memory_map.rdl gives an
+# address outside every unit ``ocah_gap_resp`` = DECERR; the IMEM and DMEM windows
+# are inside the otbn unit (OTBN_IMEM_MEM_BASE_ADDR, OTBN_DMEM_MEM_BASE_ADDR).
+_RESP_DECERR = 3
+
 
 def _resp(item: SepAxiItem) -> int:
     """The transaction's AXI response code, or -1 when none was returned."""
@@ -45,7 +50,9 @@ class sep_otbn_mem_smoke_seq(uvm_sequence):
     under the OTBN wipe-state memory access exception
     (docs/test_contracts/smoke_uvm.adoc): the scoreboard does not judge their
     response codes or read data, and the test logs them. A timed-out access
-    still fails the leaf.
+    still fails the leaf. CTRL-OTBN-MEM-DECODE requires each of the four
+    accesses to return a response other than DECERR, so an access that does not
+    decode to the IMEM or DMEM window fails the leaf.
     """
 
     async def _access(
@@ -89,7 +96,22 @@ class sep_otbn_mem_smoke_seq(uvm_sequence):
         rd = await self._access(SepAxiOp.READ, addr)
         return _resp(wr), _resp(rd), rd.rdata & 0xFFFF_FFFF
 
+    def _check_decode(self) -> None:
+        """CTRL-OTBN-MEM-DECODE: every access returned a response, and none is DECERR."""
+        resps = {
+            "imem_wr_resp": self.imem[0],
+            "imem_rd_resp": self.imem[1],
+            "dmem_wr_resp": self.dmem[0],
+            "dmem_rd_resp": self.dmem[1],
+        }
+        fields = " ".join(f"{k}={v}" for k, v in resps.items())
+        if any(v in (-1, _RESP_DECERR) for v in resps.values()):
+            cocotb.log.error("CTRL-MISSING OTBN-MEM-DECODE: %s decerr=%d", fields, _RESP_DECERR)
+            raise AssertionError(f"CTRL-MISSING OTBN-MEM-DECODE: {fields}")
+        cocotb.log.info("CTRL-OTBN-MEM-DECODE seen: %s (none DECERR)", fields)
+
     async def body(self) -> None:
         await self._check_mem_access_precondition()
         self.imem = await self._write_read(OTBN_IMEM_BASE, OTBN_IMEM_SMOKE_WORD)
         self.dmem = await self._write_read(OTBN_DMEM_BASE, OTBN_DMEM_SMOKE_WORD)
+        self._check_decode()

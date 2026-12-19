@@ -387,8 +387,9 @@ module sep_fcov (
   input wire [30:0]          dmi_rst_vec_i,     // reset-vector TDR, bits 31:1
   // u_sep_wdt_wrap adapter stages.
   input sep_pkg::sep_32_32_6_12_axi_req_t  wdt_axi_req_i,
-  input sep_pkg::sep_32_32_6_12_axi_req_t  wdt_axi_off_req_i,
   input sep_pkg::sep_32_32_6_12_axi_resp_t wdt_axi_resp_i,
+  input sep_pkg::sep_32_64_6_12_axi_req_t  wdt_axi_off_req_i,
+  input sep_pkg::sep_32_64_6_12_axi_resp_t wdt_axi_off_resp_i,
   input sep_pkg::sep_32_32_axil_req_t      wdt_axil_req_i,
   input sep_pkg::sep_32_32_axil_resp_t     wdt_axil_resp_i,
   input tlul_pkg::tl_h2d_t                 wdt_tl_h2d_i,
@@ -17405,8 +17406,9 @@ module sep_fcov (
       illegal_bins regwen1_ignored = {3'd3};
       bins wdt_reset_regwen1_write_lands = {3'd4};
     }
-    // Stage: 0 sep_wdt_tlul_axi_req, 1 sep_wdt_tlul_axi_req_offset,
-    // 2 axi_lite_req, 3 tl_d_i.
+    // Stage: 0 u_wdt_axi_to_axi_lite.narrow_req (after the 64-to-32
+    // converter), 1 sep_wdt_axi_req_offset (after the base subtraction, on the
+    // 64-bit port), 2 axi_lite_req, 3 tl_d_i.
     cp_adapt_stage: coverpoint s.ad iff (s.ad_v) {
       bins dw_conv_low = {3'b00_0};
       bins dw_conv_high = {3'b00_1};
@@ -17975,9 +17977,11 @@ module sep_fcov (
       bins entry[] = {[4'd0 : 4'd15]};
     }
     cp_mrac_no_perm: coverpoint s.mp_v iff (s.mp_v) {bins umode_denied_mcause5 = {1'b1};}
-    // Owner sep_cpu_reset_entry_test.
+    // Owner sep_cpu_reset_entry_test. A SEP cold reset resets the TDR
+    // (hw/sys/sep/doc/cpu.adoc, Reset Vector), so no start after an rst_ni
+    // fall is at a programmed vector.
     cp_rstvec_persist: coverpoint s.rp iff (s.rp_v) {
-      bins wdt_rst_ni = {2'd0}; bins dbg_rstb_i = {2'd1}; bins rst_ni = {2'd2};
+      bins wdt_rst_ni = {2'd0}; bins dbg_rstb_i = {2'd1}; ignore_bins rst_ni = {2'd2};
     }
   endgroup
 
@@ -20154,9 +20158,9 @@ module sep_fcov (
           (wdt_axi_req_i.aw_valid && wdt_axi_resp_i.aw_ready);
       hi[0] = (wdt_axi_req_i.ar_valid && wdt_axi_resp_i.ar_ready) ?
           wdt_axi_req_i.ar.addr[2] : wdt_axi_req_i.aw.addr[2];
-      hs[1] = (wdt_axi_off_req_i.ar_valid && wdt_axi_resp_i.ar_ready) ||
-          (wdt_axi_off_req_i.aw_valid && wdt_axi_resp_i.aw_ready);
-      hi[1] = (wdt_axi_off_req_i.ar_valid && wdt_axi_resp_i.ar_ready) ?
+      hs[1] = (wdt_axi_off_req_i.ar_valid && wdt_axi_off_resp_i.ar_ready) ||
+          (wdt_axi_off_req_i.aw_valid && wdt_axi_off_resp_i.aw_ready);
+      hi[1] = (wdt_axi_off_req_i.ar_valid && wdt_axi_off_resp_i.ar_ready) ?
           wdt_axi_off_req_i.ar.addr[2] : wdt_axi_off_req_i.aw.addr[2];
       hs[2] = (wdt_axil_req_i.ar_valid && wdt_axil_resp_i.ar_ready) ||
           (wdt_axil_req_i.aw_valid && wdt_axil_resp_i.aw_ready);
@@ -22225,7 +22229,8 @@ module sep_fcov (
   // cp_rstvec_persist: the first retired instruction after a CPU reset
   // release is at the programmed reset-vector TDR value (not the boot ROM
   // base), after a reset event that is not a TAP reset (hw/sys/sep/doc/cpu.adoc,
-  // reset vector persists until rewritten or a TAP reset). Class: 2 an
+  // reset vector persists until rewritten or a TAP reset; a SEP cold reset
+  // resets it, so class 2 is an ignore_bins). Class: 2 an
   // rst_ni fall, else 1 a dbg_rstb_i pulse, else 0 a wdt_rst_ni fall since
   // the previous first fetch. Owner sep_cpu_reset_entry_test. The class of
   // the latest release is held as pending and samples only when

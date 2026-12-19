@@ -131,11 +131,8 @@ def test_header_and_address_files_parse(tmp_path):
         "#define SEP_BL1_STARTED 0x0101\n#define BL1_DETAIL_X 0x2u // c\n"
         "#define SEP_BL1_TEST_PASS_CODE 0xACAFACA1\n#define OTHER 3\n"
     )
-    assert header_defines(header, "SEP_BL1_") == {
-        "SEP_BL1_STARTED": 0x101,
-        "SEP_BL1_TEST_PASS_CODE": 0xACAFACA1,
-    }
-    assert header_defines(header, "BL1_DETAIL_") == {"BL1_DETAIL_X": 2}
+    assert header_defines(header, "SEP_BL1_") == {"STARTED": 0x101, "TEST_PASS_CODE": 0xACAFACA1}
+    assert header_defines(header, "BL1_DETAIL_") == {"X": 2}
     addrs = tmp_path / "a.txt"
     addrs.write_text("SEP_RING 0x4015f7f4\nSMC_SRAM 0x40060000\n")
     assert read_addresses(addrs) == {"SEP_RING": 0x4015F7F4, "SMC_SRAM": 0x40060000}

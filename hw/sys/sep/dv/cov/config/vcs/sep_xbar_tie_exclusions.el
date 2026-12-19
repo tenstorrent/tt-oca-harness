@@ -48,7 +48,7 @@
 
 CHECKSUM: "3376208475 3240976069"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_local_axi_xbar_wrapper.u_sep_local_axi_xbar
-ANNOTATION: "SEP-XBAR-INPUT-COPY: xbar_slv_req[0], [2] and [3] are direct copies of the IFU, debug and DMA initiator ports (hw/sys/sep/rtl/crossbars/sep_local_axi_xbar.sv:227-239). Each listed field is the same tied field that sep_master_tie_exclusions.el waives on the port (IFU el2_ifu_mem_ctl.sv:1204-1231, debug el2_dbg.sv:758-794, DMA axi_lite_to_axi.sv:39-67 and sep_dma_wrap.sv:328-329, AxUSER/AWATOP sep_cpu.sv:546-561). NOT waived: every xbar_slv_req[1] (LSU) field, because the no_cpu bench force on u_sep_cpu.lsu_axi_req moves the LSU ties; xbar_slv_req[4] (ext, integrator-driven); and every field the base file leaves graded. aw.addr bit 28 stays graded on xbar_slv_req[0] after the IFU window remap: axi_window_remap (hw/ip/axi_window_remap/rtl/axi_window_remap.sv:37-53) moves a raw address of 0 to 0x1000_0000 when SEP_LOCAL_BASE_ADDR[31:0] is 0, and that CSR is software-writable (sep_cpu_ctrl.rdl:184-197)."
+ANNOTATION: "SEP-XBAR-INPUT-COPY: xbar_slv_req[0], [2] and [3] are direct copies of the IFU, debug and DMA initiator ports (hw/sys/sep/rtl/crossbars/sep_local_axi_xbar.sv:227-239). Each listed field is the same tied field that sep_master_tie_exclusions.el waives on the port (IFU el2_ifu_mem_ctl.sv:1204-1231, debug el2_dbg.sv:797-833, DMA axi_lite_to_axi.sv:39-67 and sep_dma_wrap.sv:328-329, AxUSER/AWATOP sep_cpu.sv:546-561). NOT waived: every xbar_slv_req[1] (LSU) field, because the no_cpu bench force on u_sep_cpu.lsu_axi_req moves the LSU ties; xbar_slv_req[4] (ext, integrator-driven); and every field the base file leaves graded. aw.addr bit 28 stays graded on xbar_slv_req[0] after the IFU window remap: axi_window_remap (hw/ip/axi_window_remap/rtl/axi_window_remap.sv:37-53) moves a raw address of 0 to 0x1000_0000 when SEP_LOCAL_BASE_ADDR[31:0] is 0, and that CSR is software-writable (sep_cpu_ctrl.rdl:184-197)."
 Toggle xbar_slv_req[0].ar.size "logic xbar_slv_req[0].ar.size[2:0]"
 Toggle xbar_slv_req[0].ar.prot "logic xbar_slv_req[0].ar.prot[2:0]"
 Toggle xbar_slv_req[0].ar.cache "logic xbar_slv_req[0].ar.cache[3:0]"
@@ -266,12 +266,6 @@ Toggle cpu_tcm_axi_resp_i.r.user "logic cpu_tcm_axi_resp_i.r.user[11:0]"
 Toggle cpu_tcm_axi_resp_i.b.user "logic cpu_tcm_axi_resp_i.b.user[11:0]"
 Toggle cpu_tcm_resp.r.user "logic cpu_tcm_resp.r.user[11:0]"
 Toggle cpu_tcm_resp.b.user "logic cpu_tcm_resp.b.user[11:0]"
-
-CHECKSUM: "3424552452 3281994511"
-INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_crypto_axi_interconnect
-ANNOTATION: "SEP-CRYPTO-OTBN-CACHE-FORCED: sep_crypto_axi_interconnect.sv:361-368 ORs axi_pkg::CACHE_MODIFIABLE (4'b0010) into the OTBN AxCACHE, so bit 1 is constant 1. NOT waived: cache bits 0, 2 and 3."
-Toggle otbn_axi_req_cache_forced.aw.cache [1] "logic otbn_axi_req_cache_forced.aw.cache[3:0]"
-Toggle otbn_axi_req_cache_forced.ar.cache [1] "logic otbn_axi_req_cache_forced.ar.cache[3:0]"
 
 CHECKSUM: "10629997 1260556212"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_local_axi_xbar_wrapper

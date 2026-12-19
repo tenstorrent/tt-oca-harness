@@ -27,6 +27,10 @@ async def _wrap(dut):
     await Timer(1, unit="ns")
 
 
+def _ctrl(fields: tuple, name: str) -> int:
+    return 1 << next(f[1] for f in fields if f[0] == name)
+
+
 async def _toggle_tune(dut):
     before = int(dut.tune_state.value)
     dut.tune_health_error.value = 1
@@ -174,6 +178,55 @@ async def test_3_5_2_repeated_failure_recovery_cycles(dut):
         dut.health_enable.value = 0
         await ClockCycles(dut.clk, 2)
         assert int(dut.health_status.value) == 0
+
+
+@cocotb.test()
+async def test_3_5_3_clear_restarts_counts(dut):
+    await _start(dut, "health_clear")
+    dut.health_enable.value = 0b111
+    dut.health_repetition_limit.value = 4
+    dut.health_apt_hi_limit.value = 3
+    dut.health_markov_01_limit.value = 0
+    for value in (0xAAAAAAAA, 0x55555555, 0xFFFFFFFF, 0xFFFFFFFF):
+        await _word(dut, value)
+    assert int(dut.health_repetition_count.value) == 3
+    assert int(dut.health_apt_hi_count.value) == 3
+    assert int(dut.health_markov_01_count.value) > 0
+    dut.health_clear.value = 1
+    await RisingEdge(dut.clk)
+    await FallingEdge(dut.clk)
+    dut.health_clear.value = 0
+    assert int(dut.health_repetition_count.value) == 1
+    assert int(dut.health_apt_hi_count.value) == 0
+    assert int(dut.health_markov_01_count.value) == 0
+    # Without the clear this word and window end trip all three limits.
+    await _word(dut, 0xFFFFFFFF)
+    await _wrap(dut)
+    assert int(dut.health_status.value) == 0
+    assert int(dut.health_repetition_count.value) == 1
+    dut.health_window_wrap.value = 0
+
+
+@cocotb.test()
+async def test_3_5_4_enable_rise_in_bypass_clears_top_test(dut):
+    tb = await _start(dut, "health_bypass_clear")
+    ctrl = reg.ENTROPY_SOURCE_CTRL_REG_FIELDS
+    whitening = _ctrl(ctrl, "SHA256_WHITENING_ENABLE")
+    bypass = _ctrl(ctrl, "BYPASS_ENTROPY_COMPRESSOR")
+    enable = _ctrl(ctrl, "MODULE_ENABLE")
+    dut.dut_entropy_inject_enable.value = 1
+    dut.dut_entropy_inject_data.value = 0xFFFFFFFF
+    dut.dut_entropy_inject_valid.value = 1
+    await ClockCycles(dut.clk, 4)
+    await FallingEdge(dut.clk)
+    dut.dut_entropy_inject_valid.value = 0
+    stale = await tb.seq.read(reg.REPETITION_TEST_COUNT_REG_ADDR)
+    assert stale >= 4
+    await tb.seq.write(reg.CTRL_REG_ADDR, whitening | bypass)
+    assert await tb.seq.read(reg.REPETITION_TEST_COUNT_REG_ADDR) == stale
+    await tb.seq.write(reg.CTRL_REG_ADDR, whitening | bypass | enable)
+    await tb.seq.write(reg.CTRL_REG_ADDR, whitening | enable)
+    assert await tb.seq.read(reg.REPETITION_TEST_COUNT_REG_ADDR) == 1
 
 
 @cocotb.test()

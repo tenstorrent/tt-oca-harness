@@ -644,6 +644,18 @@ sources:
     files:
       - hw/common/ocah_prim/rtl/prim_axi_lite_err_slv.sv
       - hw/common/ocah_prim/rtl/prim_axil_addr_demux.sv
+  # prim_refclk_count_w_cdc and the synchronizers it uses compile inside the subsystems and
+  # standalone in the unit bench under hw/common/ocah_prim/dv (target
+  # `prim_refclk_count_w_cdc`).
+  - target: any(dtp, sep, smc, key_manager, uart, system_timer_octs, prim_refclk_count_w_cdc)
+    files:
+      - hw/common/ocah_prim/rtl/prim_bin2gray.sv
+      - hw/common/ocah_prim/rtl/prim_gray2bin.sv
+      - hw/common/ocah_prim/rtl/prim_refclk_count_w_cdc.sv
+      - hw/common/ocah_prim/rtl/prim_rst_mux2_hf_n.sv
+      - hw/common/ocah_prim/rtl/prim_sync3.sv
+      - hw/common/ocah_prim/rtl/prim_sync3_pulse.sv
+      - hw/common/ocah_prim/rtl/prim_sync_reset.sv
   - target: any(dtp, sep, smc, key_manager, uart, system_timer_octs)
     files:
       - hw/common/ocah_prim/rtl/prim_ag_clk_mux.sv
@@ -658,11 +670,11 @@ sources:
       - hw/common/ocah_prim/rtl/prim_axi_id_converter.sv
       - hw/common/ocah_prim/rtl/prim_axi_id_prepend_wrap.sv
       - hw/common/ocah_prim/rtl/prim_axi_lite_to_apb_single.sv
+      - hw/common/ocah_prim/rtl/prim_axi_to_axil_dw.sv
       - hw/common/ocah_prim/rtl/prim_axi_user_override.sv
       - hw/common/ocah_prim/rtl/prim_axil_access_gate.sv
       - hw/common/ocah_prim/rtl/prim_axil_addr_fixer.sv
       - hw/common/ocah_prim/rtl/prim_axil_prot_filter.sv
-      - hw/common/ocah_prim/rtl/prim_bin2gray.sv
       - hw/common/ocah_prim/rtl/prim_carry_select_adder.sv
       - hw/common/ocah_prim/rtl/prim_cg_req.sv
       - hw/common/ocah_prim/rtl/prim_clk_counter.sv
@@ -672,23 +684,17 @@ sources:
       - hw/common/ocah_prim/rtl/prim_diff_encode_multi.sv
       - hw/common/ocah_prim/rtl/prim_fair_rr_arb.sv
       - hw/common/ocah_prim/rtl/prim_fifo_sync_parity.sv
-      - hw/common/ocah_prim/rtl/prim_gray2bin.sv
       - hw/common/ocah_prim/rtl/prim_jtag_scan_reg.sv
       - hw/common/ocah_prim/rtl/prim_jtag_sib_mux_post.sv
       - hw/common/ocah_prim/rtl/prim_jtag_sib_mux_pre.sv
       - hw/common/ocah_prim/rtl/prim_pipe_stages.sv
       - hw/common/ocah_prim/rtl/prim_prog_clk_div_posedge.sv
       - hw/common/ocah_prim/rtl/prim_pulse_signal.sv
-      - hw/common/ocah_prim/rtl/prim_refclk_count_w_cdc.sv
       - hw/common/ocah_prim/rtl/prim_rev_cell.sv
-      - hw/common/ocah_prim/rtl/prim_rst_mux2_hf_n.sv
-      - hw/common/ocah_prim/rtl/prim_sync3.sv
-      - hw/common/ocah_prim/rtl/prim_sync3_pulse.sv
       - hw/common/ocah_prim/rtl/prim_sync3r.sv
       - hw/common/ocah_prim/rtl/prim_sync4.sv
       - hw/common/ocah_prim/rtl/prim_sync4r.sv
       - hw/common/ocah_prim/rtl/prim_sync_data_autohs.sv
-      - hw/common/ocah_prim/rtl/prim_sync_reset.sv
       - hw/common/ocah_prim/rtl/prim_updown_counter.sv
       - hw/common/ocah_prim/rtl/prim_zero_counter.sv
       - hw/common/tc_sync.sv
@@ -716,19 +722,21 @@ sources:
       EMULATION: 1
     files:
       - hw/common/defs/ocah_vendor_defines.svh
+  - target: all(any(dtp, sep, smc, key_manager, uart, system_timer_octs, entropy_source, prim_refclk_count_w_cdc), any(not(synth), emulation))
+    files:
+      - hw/common/ocah_prim_generic/rtl/prim_ao222.sv
+      - hw/common/ocah_prim_generic/rtl/prim_flop_3sync.sv
+      - hw/common/ocah_prim_generic/rtl/prim_flop_3sync_r.sv
+      - hw/common/ocah_prim_generic/rtl/prim_flop_4sync_r.sv
+      - hw/common/ocah_prim_generic/rtl/prim_metastab_hardened_dffr.sv
   - target: all(any(dtp, sep, smc, key_manager, uart, system_timer_octs, entropy_source), any(not(synth), emulation))
     files:
       - hw/common/ocah_prim_generic/rtl/prim_and3.sv
-      - hw/common/ocah_prim_generic/rtl/prim_ao222.sv
       - hw/common/ocah_prim_generic/rtl/prim_clock_nand2.sv
-      - hw/common/ocah_prim_generic/rtl/prim_flop_3sync.sv
-      - hw/common/ocah_prim_generic/rtl/prim_flop_3sync_r.sv
       - hw/common/ocah_prim_generic/rtl/prim_flop_3sync_s.sv
       - hw/common/ocah_prim_generic/rtl/prim_flop_4sync.sv
-      - hw/common/ocah_prim_generic/rtl/prim_flop_4sync_r.sv
       - hw/common/ocah_prim_generic/rtl/prim_flop_4sync_s.sv
       - hw/common/ocah_prim_generic/rtl/prim_latch_n.sv
-      - hw/common/ocah_prim_generic/rtl/prim_metastab_hardened_dffr.sv
       - hw/common/ocah_prim_generic/rtl/prim_nand4.sv
       - hw/common/ocah_prim_generic/rtl/prim_nor4.sv
       - hw/common/ocah_prim_generic/rtl/prim_or2.sv
@@ -923,6 +931,7 @@ sources:
       - hw/ip/jtag/jtag_ptap/rtl/jtag_caps_reg.sv
       - hw/ip/jtag/jtag_ptap/rtl/jtag_debug_ctrl_reg.sv
       - hw/ip/jtag/jtag_ptap/rtl/jtag_dmi2axi.sv
+      - hw/ip/jtag/jtag_ptap/rtl/jtag_dmi_tdr.sv
       - hw/ip/jtag/jtag_ptap/rtl/jtag_ic_reset_reg.sv
       - hw/ip/jtag/jtag_ptap/rtl/jtag_idcode_reg.sv
       - hw/ip/jtag/jtag_ptap/rtl/jtag_inst_reg.sv

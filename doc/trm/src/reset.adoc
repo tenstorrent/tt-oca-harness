@@ -14,7 +14,7 @@ the boot-sequence-done signal, so the SEP processor and the SMC cores start at
 independent times, as the steps below describe.
 A global power-on reset (`rst_cold_ni`) establishes a known state for the
 entire chiplet, but the always-on domain is intended to be released first so
-that early control logic is live immediately. From there, the SMC sequences
+that early control logic is live immediately. From there, SMC firmware sequences
 reset deassertion for the SMN and for downstream managed blocks according to
 platform dependencies, boot policy, and fault conditions. This staged reset
 model also supports partial and warm-reset behaviours in which application
@@ -28,8 +28,9 @@ The reset hierarchy within the SMU proceeds as follows:
   `powergood_i` input indicates that supplies are stable.
 
 . *SMC reset synchronisation.* The SMC reset unit (`smc_reset_unit`)
-  generates domain-specific synchronised resets from the single cold reset
-  input:
+  generates domain-specific synchronised resets. The primary reset is the AND
+  of the stable cold reset, the cool-reset pin `rst_cool_n_from_pin_i` after
+  its 32-cycle de-glitcher, and the isolation-sequence cool reset:
   ** `rst_primary_smc_clk_no` -- synchronised to the primary SMC clock domain
   ** `rst_primary_ref_clk_no` -- synchronised to the reference clock domain
   ** `rst_primary_periph_clk_no` -- synchronised to the peripheral clock
@@ -64,15 +65,26 @@ endif::backend-pdf[]
   every watchdog timeout with a cold reset (`rst_cold_ni`), which clears that
   state.
 
-. *Downstream subsystem sequencing.* The SMC sequences reset deassertion for
-  up to 32 managed subsystems through `ss_reset_ctrl_o[31:0]` and isolation
-  through `isolate_req_o[31:0]`. Subsystems report completion via
-  `ss_reset_complete_i[31:0]`.
+. *Downstream subsystem resets.* SMC firmware releases up to 32 managed
+  subsystems through the reset unit's `SS_*` registers, which drive
+  `ss_reset_ctrl_o[31:0]` directly, and isolates them through
+  `isolate_req_o[31:0]`. The hardware does not wait on
+  `ss_reset_complete_i[31:0]`; it only synchronises it into
+  `SS_RESET_COMPLETE` for firmware.
 
 . *Isolation sequence.* A rising edge on `isolate_sequence_trigger_i`, raised
   by any event that must isolate the subsystems, isolates subsystems through
   `isolate_req_o`, waits for their `isolate_req_ack_i` acknowledges or a
-  timeout, then asserts a cool reset. Subsystems see it as a cold reset and
+  timeout, then asserts a cool reset. The cool reset is the SMU primary reset,
+  so it also resets the SMC primary domain and the SMC warm reset that follows
+  it, the SEP, its processor and debug module included, the DTP cross-trigger
+  network and JTAG-to-AXI bridges, and the SMU AXI crossbar. The DTP TAP
+  controller and its data registers stay on the power-on reset
+  (`powergood_stable`) and TRST. The `ISOLATE_REQ_*` registers, the isolation
+  timeout and hold counts included, survive the cool reset. The timed cool reset starts only while
+  `ISOLATE_REQ_FLR_RESET_COUNTER_VALUE` is nonzero. At its reset value 0 a
+  trigger still sets the isolation request, but no cool reset is asserted.
+  Subsystems see the cool reset as a cold reset and
   survive only by gating their reset with their `isolate_req_o` bit; see
 ifdef::backend-html5[]
   xref:smc:clk_rst.adoc#smc-cool-reset-scope[Isolation Sequence and Cool Reset].
@@ -114,6 +126,19 @@ bit nearest TDO:
 Each port carries an override-enable bit and an active-low reset value. The
 Integrator Guide records the SMU port map, including how to size the external
 slice.
+
+The DTP of the SMU gates the overrides with the debug levels of the SEP
+lifecycle controller. The SMC cold and cool overrides act in each lifecycle state. The
+SMC debug level (`stap_smc`) gates the SMC fuse, warm and subsystem overrides
+and, by default, the external slice. The SEP debug level (`stap_sep`) gates
+the SEP slice. While a level is closed, the gated override enables are 0 and
+each reset follows its functional source. A primary reset closes each level
+with no clock edge. The SEP per-IP resets follow 2 SMU clock (`clk_smu_i`)
+edges later, or at once at a primary reset, because the SEP reset controller
+synchronizes their selects. The gate is in the DTP, after the select of the
+inputs of an external JTAG block, so it is the same when an external JTAG block
+holds the TAP. The Integrator Guide gives the level of each
+port.
 
 For the detailed reset controller design, sequencing FSM, reset register
 interface, and clock-reset interaction, refer to the Clock and Reset Management

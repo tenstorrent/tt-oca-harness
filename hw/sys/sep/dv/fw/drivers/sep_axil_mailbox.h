@@ -14,9 +14,6 @@
 // therefore what notifies the SEP CPU, and channel ch drives PIC source
 // (ch + 1).
 //
-// CLOCK_GATE_CTRL implements only pka_cg_enable (bit 0); writes to bit 2 have
-// no hardware effect.
-//
 // IRQS is write-1-to-clear. Because the IRQ is level-based on FIFO occupancy
 // (usage > WIRQT), W1C alone re-asserts next cycle while the FIFO stays above
 // the threshold; raise WIRQT above the current usage first, then W1C, for a
@@ -67,12 +64,6 @@ static inline uint32_t sep_axil_mbox_ch(uint32_t ch, uint32_t mbox0_addr) {
     return mbox0_addr + ch * SEP_AXIL_MBOX_STRIDE;
 }
 
-#ifndef SEP_CLOCK_GATE_CTRL
-#define SEP_CLOCK_GATE_CTRL SEP_TOP_SEP_CPU_CTRL_CLOCK_GATE_CTRL_BASE_ADDR
-#endif
-// Not a defined CLOCK_GATE_CTRL field in this map (only pka_cg_enable exists).
-#define SEP_CLOCK_GATE_MAILBOX (1u << 2)
-
 static inline uint32_t sep_axil_mbox_rd(uint32_t addr) {
     return *(volatile uint32_t *)addr;
 }
@@ -80,13 +71,6 @@ static inline uint32_t sep_axil_mbox_rd(uint32_t addr) {
 static inline void sep_axil_mbox_wr(uint32_t addr, uint32_t value) {
     *(volatile uint32_t *)addr = value;
     __asm__ volatile("fence" ::: "memory");
-}
-
-// Write CLOCK_GATE_CTRL bit 2 (not a defined field). Read-modify-write so
-// other implemented bits stay as they were.
-static inline void sep_axil_mbox_clock_enable(void) {
-    uint32_t cg = sep_axil_mbox_rd(SEP_CLOCK_GATE_CTRL);
-    sep_axil_mbox_wr(SEP_CLOCK_GATE_CTRL, cg | SEP_CLOCK_GATE_MAILBOX);
 }
 
 #endif // SEP_AXIL_MAILBOX_H
