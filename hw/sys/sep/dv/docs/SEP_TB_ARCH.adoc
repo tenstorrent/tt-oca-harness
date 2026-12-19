@@ -844,7 +844,9 @@ Observation probe groups:
   `sep_dma_irq_error_lock_rand_test`, `sep_dma_abort_recovery_rand_test`,
   `sep_dma_zero_fill_rand_test` (`dma_busy_probe_o`, `spi_lsio_trigger_probe_o`),
   `sep_spi_dma_handshake_rand_test`, `sep_reset_mid_transfer_recovery_test`
-  (`dma_busy_probe_o`) and the FCOV sampler (`u_sep_fcov`,
+  (`dma_busy_probe_o`), `sep_dma_no_bytes_left_start_test`
+  (`spi_lsio_trigger_probe_o`: the trigger level at each GO of
+  CHK-DMA-NBL-HS and CHK-DMA-NBL-HS-WAIT) and the FCOV sampler (`u_sep_fcov`,
   which reads `spi_tx_qd_probe_o` and `dma_busy_probe_o`).
 * SPI host alert tap (`spi_alert_tx_probe_o[1:0]`): the `fatal_fault` alert
   sender output of the OpenTitan SPI host (`u_spi_host.alert_tx_o[0]`), bit 1
@@ -878,13 +880,16 @@ Observation probe groups:
   CHK-DMA-CLR-BUS0, the AR count of CTRL-DMA-CLR-BUS0, the clear-word AW of
   CTRL-DMA-CLR-BUS0-ADDR and OBS-DMA-CLR-UNALIGNED, the clear AW and its B
   code of CHK-DMA-CLR-BUSERR, the AR count of OBS-DMA-CLR-BUSERR-AR, and the
-  clear-word AW and AR counts before the reset fall of CTRL-DMA-CLR-WALK-RST).
+  clear-word AW and AR counts before the reset fall of CTRL-DMA-CLR-WALK-RST),
+  `sep_dma_no_bytes_left_start_test` (no AR or AW of a refused start, and the
+  AR and AW offsets of CHK-DMA-NBL-COPY-CONT and CHK-DMA-NBL-HASH-CONT).
 * Secure DMA status tap (`dma_status_probe_o`): the stored level of each
   STATUS bit (BUSY, DONE, ABORTED, ERROR, SHA2_DIGEST_VALID, CHUNK_DONE) on
   each clock. Owners: `sep_dma_transfer_matrix_rand_test`,
   `sep_dma_abort_recovery_rand_test`, `sep_dma_zero_fill_rand_test`,
   `sep_spi_dma_handshake_rand_test` (the
-  BUSY rise of CTRL-DMA-CLR-BUS0).
+  BUSY rise of CTRL-DMA-CLR-BUS0), `sep_dma_no_bytes_left_start_test` (no
+  ERROR rise in the wait of CHK-DMA-NBL-HS-WAIT).
 * Crypto alert receiver probe (`crypto_alert_pulse_probe_o`): bit i is the
   alert pulse of receiver index i (`u_sep_crypto.crypto_alert_pulse`). Owners:
   `sep_pic_pending_map_walk_rand_test` (CHK-ALERT-IDX),
@@ -1203,7 +1208,7 @@ Observation probe groups:
    stub build. AxBURST, AxLOCK and AxQOS are graded against the core-complex port
    table of the EL2 Programmer's Reference Manual that
    `hw/sys/sep/doc/cpu.adoc` names; AxCACHE and AxREGION are graded against
-   `hw/sys/sep/doc/cpu.adoc:122-126`.
+   `hw/sys/sep/doc/cpu.adoc:123-127`.
    Owner: `sep_cpu_lsu_alias_window_twin_test` (CHK-CPU-AXBURST,
    CHK-CPU-AXLOCK, CHK-CPU-AXQOS, CHK-LSU-AXCACHE-MRAC, CHK-LSU-AXREGION),
    `sep_cpu_rom_ar_contention_test` (AR address, to count ROM stalls for

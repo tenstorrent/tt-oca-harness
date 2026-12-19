@@ -88,7 +88,7 @@ write); the second access of each direction carries the complement of every
 drawn bit (``seq_lib/sep_ext_sideband_seq.py``). The inbound port forwards
 these addresses to the SEP local crossbar (``hw/sys/sep/doc/memory_map.adoc``
 lines 104-113), the filter matches only NS and the source ID
-(``hw/sys/sep/doc/fabric.adoc`` lines 250-252), the filters ignore AxUSER[11:4]
+(``hw/sys/sep/doc/fabric.adoc`` lines 251-253), the filters ignore AxUSER[11:4]
 and WUSER carries no defined attribute
 (``doc/integrator/src/smu-composition.adoc`` lines 205-208), and the crypto
 region refuses only a non-zero AxLEN (``hw/sys/sep/doc/crypto.adoc`` lines
@@ -131,7 +131,7 @@ aperture and the buffers in front of it fill.
   integration with no TRNG fitted, which answers DECERR, 0xBADCAB1E / DECERR
   (``sep_memory_map.rdl`` lines 35-36, the note read from the generated map);
   a single-beat access returns that code verbatim through the AXI4-Lite
-  conversion (``doc/integrator/src/smu-sep.adoc`` lines 215-224). An adopter
+  conversion (``doc/integrator/src/smu-sep.adoc`` lines 224-233). An adopter
   TRNG answers its own codes, so these checks hold for the reference
   integration only.
 

@@ -121,7 +121,7 @@ def lsu_attrs(addr: int, size: int = 2, *, write: bool = False) -> dict[str, int
 
     Spec-sourced: a side-effect access (AxSIZE <= 2) carries AxCACHE 0 and an
     8-byte aligned AxSIZE 3 access 0b1111; AxREGION is address bits [31:28]
-    (hw/sys/sep/doc/cpu.adoc:120-124). Bench shaping with no specification
+    (hw/sys/sep/doc/cpu.adoc:121-125). Bench shaping with no specification
     source: AxQOS 0, AxLOCK 0 and WUSER ``SEP_SOURCE_ID`` on a write. No CHK
     grades them; a bench control may compare them as stimulus at the ``s_axi``
     port (CTRL-SHIM-HALF-BUS in ``tests/efuse/sep_efuse_shim_response_fault_test.py``).
