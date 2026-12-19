@@ -39,14 +39,14 @@ unset -nocomplain _prefix _bridge _inst
 # The CDC elements of the reference counter's load-settled pulse, which the
 # generated file does not list: the REFCLK to SMUCLK pulse synchronizer and the
 # reset synchronizer of its destination side.
-foreach _inst {
-    u_sep_dtp_wrap/gen_sep.u_sep/u_sep_system_peripherals/u_sep_system_csr/u_reference_counter_counter
-    u_smc/u_smc_cpu_wrapper/u_smc_cpu_ctrl_wrap/u_refclk_counter
-} {
+set _sep_csr u_sep_dtp_wrap/gen_sep.u_sep/u_sep_system_peripherals/u_sep_system_csr
+foreach _inst [list \
+    $_sep_csr/u_reference_counter_counter \
+    u_smc/u_smc_cpu_wrapper/u_smc_cpu_ctrl_wrap/u_refclk_counter] {
     set_cdc_max_delay_prim_sync3_pulse $_inst/u_sync_load_settled SMUCLK
     set_cdc_max_delay_prim_sync_reset $_inst/u_sync_load_settled/u_dest/u_src_reset_n_sync SMUCLK
 }
-unset -nocomplain _inst
+unset -nocomplain _inst _sep_csr
 
 ################################################################################
 # OVERRIDES
