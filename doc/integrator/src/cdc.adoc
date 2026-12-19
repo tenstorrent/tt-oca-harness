@@ -319,7 +319,7 @@ the SMC pin would also hide the crossings into the SMC receive synchronisers.
 |===
 
 SMU is a flat build containing the other three, so its instance paths carry
-`u_smc/`, `gen_sep.u_sep/` and `u_dtp/` prefixes. All DTP elements belong to
+`u_smc/`, `u_sep_dtp_wrap/gen_sep.u_sep/` and `u_sep_dtp_wrap/u_dtp/` prefixes. All DTP elements belong to
 its three JTAG2AXI bridges. Each bridge has 16: the DMI request crossing and the
 DMI response crossing, each with its two handshake synchronizers and the four
 synchronizers of its reset controller, and the reset synchronizer of each clock

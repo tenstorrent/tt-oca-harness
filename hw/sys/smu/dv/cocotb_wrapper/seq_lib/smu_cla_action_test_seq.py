@@ -203,7 +203,7 @@ class smu_cla_action_test_seq(smu_axi_out_addr_len_size_test_seq):
         while not stop[0]:
             await ClockCycles(self.dut.clk_smu_i, 1)
             seen[0] |= self._smu("smc_xtrigger_ss_o")
-            seen[1] |= self._smu("dtp_xtrig_ctm_dst_req") & 0x3
+            seen[1] |= self._smu("u_sep_dtp_wrap.dtp_xtrig_ctm_dst_req") & 0x3
 
     async def _xtrigger_pass(
         self, action0: int = ACTION_XTRIGGER0_OUT, action1: int = ACTION_XTRIGGER1_OUT
@@ -227,7 +227,10 @@ class smu_cla_action_test_seq(smu_axi_out_addr_len_size_test_seq):
         raised = tuple(await self._xtrigger_pass())
         only0 = tuple(await self._xtrigger_pass(ACTION_XTRIGGER0_OUT, 0))
         only1 = tuple(await self._xtrigger_pass(ACTION_XTRIGGER1_OUT, 0))
-        dropped = (self._smu("smc_xtrigger_ss_o"), self._smu("dtp_xtrig_ctm_dst_req") & 0x3)
+        dropped = (
+            self._smu("smc_xtrigger_ss_o"),
+            self._smu("u_sep_dtp_wrap.dtp_xtrig_ctm_dst_req") & 0x3,
+        )
         self._log(
             f"CHK-CLA-XTRIGGER masked={masked} mask0 raised={raised} "
             f"output 0 action alone={only0} output 1 action alone={only1}"
@@ -247,7 +250,7 @@ class smu_cla_action_test_seq(smu_axi_out_addr_len_size_test_seq):
     def _halt_state(self) -> tuple[int, int]:
         return (
             self._smu("tdr_dbg_ctrl_clocks_stopped_by_cla"),
-            self._smu("dtp_xtrig_clk_stop_req") & 0x1,
+            self._smu("u_sep_dtp_wrap.dtp_xtrig_clk_stop_req") & 0x1,
         )
 
     async def _clock_halt(self, jtag, sb, debug_ctrl: int) -> None:

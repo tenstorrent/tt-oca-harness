@@ -52,6 +52,35 @@ wrapper layer, and the IP integration modules.
 .SMU Integration Components
 image::smu-integration-components.svg[SMU Integration Components,scaledwidth=100.0%]
 
+[[smu-sep-dtp-wrap]]
+=== SMC and sep_dtp_wrap Partitions
+
+`smu` instantiates two modules: `smc` and `sep_dtp_wrap` (instance
+`u_sep_dtp_wrap`). `sep_dtp_wrap` holds the DTP, the SEP when `CFG.SEP` is 1,
+the SMU AXI crossbar, the inbound register slice and the AXI ID-width
+converters. `smu` connects the two modules with wires and adds no logic, so
+an adopter may instantiate `smc` and `sep_dtp_wrap` as two physical
+partitions where that helps physical design, with the connections and the
+`CFG` and `ic_reset_ext_t` parameters `smu.sv` uses. `sep_dtp_wrap` is not
+meant to be used without `smc`; an adopter that needs only the SEP
+instantiates `sep`.
+
+An adopter that splits `smu` this way budgets these paths across the cut:
+
+* `powergood_stable_i` to `smc_cpu_jtag_reset_o`: the DTP drives
+  `smc_stap_tap_ctrl_o.trst_n` from `powergood_stable_i`, and `sep_dtp_wrap`
+  inverts it into `smc_cpu_jtag_reset_o`, so the path leaves `smc` and
+  returns to it.
+* `smc_sep_axi_in_resp_i` to `sep_ext_debug_bus_o`: when `CFG.SEP` is 1, the
+  SEP debug bus samples the SEP-to-SMC AXI handshake without a register, and
+  `smu` feeds `sep_ext_debug_bus_o` to the SMC `ext_debug_bus_i`, so this path
+  also leaves `smc` and returns to it.
+* `smc_stap_tap_ctrl_o.tck`: the DTP forwards the JTAG TCK to the SMC CPU
+  debug TAP across the cut.
+* SMU outbound AXI when `CFG.SEP` is 0: the SMC outbound AXI reaches
+  `smu_axi_out_o` through an ID-width converter in `sep_dtp_wrap` with no
+  register.
+
 === IP Integration Modules
 
 `smc_ip_integration.sv` demonstrates integration of SMC-side technology

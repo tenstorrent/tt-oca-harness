@@ -64,7 +64,7 @@ class smu_xtrig_mode_composition_seq:
         await ClockCycles(dut.clk_smu_i, 8)
 
         smu_vec = hier(smu, "DtpXtrigIntCtMode")
-        dtp_vec = hier(smu, "u_dtp.XTRIG_INT_CT_MODE")
+        dtp_vec = hier(smu, "u_sep_dtp_wrap.u_dtp.XTRIG_INT_CT_MODE")
         sb.expect_eq(
             "mode vector at the DTP holds one lane configuration per specified internal CT",
             bit_width(dtp_vec, "u_dtp.XTRIG_INT_CT_MODE"),

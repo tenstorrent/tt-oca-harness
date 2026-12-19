@@ -31,7 +31,7 @@
 
 module smu_boot_fcov #(
   // 0 on an elaboration without SEP. The LCC demote pair is driven by the SEP
-  // lifecycle controller, so smu.sv's gen_no_sep branch ties both to '0 and
+  // lifecycle controller, so sep_dtp_wrap.sv's gen_no_sep branch ties both to '0 and
   // the points that read them are dropped rather than carried unhittable.
   parameter bit SEP_PRESENT = 1'b1
 ) (
