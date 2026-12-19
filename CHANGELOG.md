@@ -95,6 +95,11 @@ minor release it updates.
   change of `FCR.FIFO_ENABLE`, and `IER.ERBFI` did not mask it. Both now clear
   it, and `IER.ERBFI` enables it, so `ITR.TRTI` forces it only while `ERBFI` is
   set (#4476).
+- A Test-Logic-Reset or TRST of the DTP TAP, while the JTAG boot-stall override
+  held a stall that the pad-57 strap also requested, could release boot stall
+  until the next primary reset. The override select and value now cross into
+  the SMC clock on their own synchronizers, and boot stall releases only on a
+  selection that reads 0 on two consecutive SMC clocks (#4098).
 - The I3C controller wrote the ENTDAA Provisional ID into the DCT with
   PID[47:32] in `PID_LO` and PID[31:0] in `PID_HI`. Vendored i3c-core now pins
   tt-i3c-core `36206607`, which stores PID[47:16] in `PID_HI` and PID[15:0] in
