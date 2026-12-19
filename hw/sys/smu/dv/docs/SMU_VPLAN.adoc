@@ -13831,12 +13831,6 @@ yices and `xbar_prove` on `abc pdr` in one `sby` invocation.
 [cols="2,3,2",options="header",]
 |===
 |Check |Statement |Source
-|`ast_xbar_zero_sep_aperture_routes_nothing`, `ast_xbar_zero_smc_aperture_routes_nothing`
-|With the region size 0 at every edge since reset, the SEP (SMC) target port
-raises neither AW nor AR valid; `cov_xbar_zero_*_aperture_request` reach a
-request from an initiator that could otherwise reach that target.
-|SMU chapter, aperture decode ("A region size of 0 disables its aperture") and
-the routing table
 |`ast_xbar_one_response_per_request`, one per port
 |A B handshake needs an accepted AW without its B and an R-last handshake an
 accepted AR without its last beat, the same-cycle address handshake included;
