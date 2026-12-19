@@ -95,9 +95,8 @@ last carried.
 Reference Counter CDC Bench
 ---------------------------
 
-* `prim_refclk_count_w_cdc_sim_cfg.toml` — flow configuration. No Bender
-  target holds the counter outside a subsystem, so the config lists its closure
-  as explicit sources. It defines `OCAH_OT_INC_ASSERT` and passes `--assert`, so
+* `prim_refclk_count_w_cdc_sim_cfg.toml` — flow configuration. The Bender
+  target `prim_refclk_count_w_cdc` selects the counter and its closure. It defines `OCAH_OT_INC_ASSERT` and passes `--assert`, so
   the counter's assertions are checked.
 * `tb/prim_refclk_count_w_cdc_tb_top.sv` — one 64-bit counter with counting
   enabled. Both clocks, the reset and the update port are driven from cocotb.
