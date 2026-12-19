@@ -852,6 +852,13 @@ Observation probe groups:
   `prim_alert_receiver` that sets `PERIPH_BUS_ERR_STATUS.spi`. Monitor only: it drives nothing and adds
   no force. Owner: `sep_spi_ot_host_csr_irq_rand_test` (CTRL-SPI-ALERT-REACH). User:
   `sep_cpu_bridge_fault_matrix_rand_test` (CTRL-SPI-ALERT-TX).
+* SPI host register read tap (`spi_host_reg_rd_probe_o[38:0]`): on each clock
+  where the OpenTitan SPI host register block takes a software read
+  (`u_spi_host.u_reg.reg_re`), bit 0 is 1, bits 6:1 hold the register byte
+  offset and bits 38:7 the read-mux data (an errored read returns all ones to
+  software instead); 0 on every other clock. No CSR records what an earlier
+  read returned. Monitor only: it drives nothing and adds no force. Owner:
+  `sep_rom_spi_init_fail_skip_test` (CTRL-HOLD, CTRL-RELEASE).
 * `SEP_TEST_CTRL` read decode tap (`sep_test_ctrl_rd_probe_o`): the read
   strobe of `SEP_TEST_CTRL` in the CPU control register block
   (`u_sep_cpu_ctrl_reg.decoded_reg_strb.SEP_TEST_CTRL`). It is 1 while a read
@@ -1744,6 +1751,16 @@ Exceptions (a closed set):
   targets that input only. `PERIPH_BUS_ERR_STATUS`, `sep_ras_o` and the
   interrupt aggregate stay frontdoor or probes. Owner:
   `sep_spi_ot_host_csr_irq_rand_test`.
+* *SPI host STATUS READY hold* — while `spi_host_ready_hold_i` is 1, every
+  software read of the SPI host `STATUS` register returns `READY` as 0, so
+  firmware sees the controller never become ready. The bench forces the
+  read-data copy of the field (`u_spi_host.u_reg.status_ready_qs`), which
+  feeds only the register read mux; the `READY` state, the other `STATUS` bits
+  and the reads of other registers stay unchanged. Software cannot hold an
+  idle controller busy, so a failed bring-up has no frontdoor. Nothing is
+  forced until the input first reads 1; `READY` reads its hardware value again
+  from the next read after the input drops. Default 0. Readback:
+  `spi_host_reg_rd_probe_o`. Owner: `sep_rom_spi_init_fail_skip_test`.
 * *Mailbox WRITE_DATA unstrobed-lane inject* — while
   `mbox_lane_inject_arm_i` is 1, a W beat with WSTRB 0x0F or 0xF0 to the
   outbound `WRITE_DATA` of a mailbox selected in `mbox_lane_inject_mbx_i`
@@ -1871,7 +1888,8 @@ Exceptions (a closed set):
   `sep_rom_selfcheck_call_skip_test`, `sep_rom_selfcheck_fail_call_skip_test`,
   `sep_rom_selfcheck_ledger_forced_test`, `sep_rom_selfcheck_token_jump_test`,
   `sep_rom_selfcheck_ret_skip_test` and `sep_rom_selfcheck_compare_forced_test`,
-  and the stack-top fault leaf `sep_rom_stack_top_mismatch_test` (parity-valid flips).
+  the stack-top fault leaf `sep_rom_stack_top_mismatch_test` and the SPI bring-up
+  failure leaf `sep_rom_spi_init_fail_skip_test` (parity-valid flips).
 * *Runtime warm-handler deposit* — a rising edge of
   `runtime_cold_scratch7_we_i` writes `runtime_cold_scratch7_wdata_i` into
   the COLD Scratch 7 field storage, with the per-simulator mechanics of the
