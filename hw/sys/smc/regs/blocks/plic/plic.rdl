@@ -18,7 +18,7 @@ addrmap plic {
             hw=r;
             desc="Priority of interrupt. The higher the set value, the higher the priority.
                   For interrupts with the same priority, the tie is broken by interrupt ID; interrupts with the lowest ID has highest effective priority.
-                  Interrupts start counting at 1.";
+                  Entry s of the PRIORITY array is the priority of source ID s; entry 0 is not a source, reads 0 and ignores writes.";
         } value[2:0];
     };
 
@@ -26,8 +26,8 @@ addrmap plic {
         field {
             sw=r;
             hw=rw;
-            desc="Set to 1 if interrupt source 1 is pending, regardless of its enable or priority setting.
-                  Interrupts start counting at 1.";
+            desc="Pending bits of sources 1-336, 32 per word: bit n of word k is source ID 32k + n, so source ID s is bit s % 32 of word s / 32. A bit reads 1 while its source is pending, regardless of its enable or priority setting.
+                  Bit 0 of word 0 and bits 17-31 of word 10 are not sources and read 0; source ID 0 means no interrupt.";
         } value[31:0] = 0x0;
     };
 
@@ -35,8 +35,8 @@ addrmap plic {
         field {
             sw=rw;
             hw=r;
-            desc="Set bits to 1 if interrupt should be enabled.
-                  Interrupts start counting at 1.";
+            desc="Enable bits of sources 1-336 for this context, 32 per word: bit n of word k is source ID 32k + n, so source ID s is bit s % 32 of word s / 32.
+                  Set a bit to 1 to enable its source in this context. Bit 0 of word 0 and bits 17-31 of word 10 are not sources: they read 0 and ignore writes.";
         } value[31:0];
     };
 
