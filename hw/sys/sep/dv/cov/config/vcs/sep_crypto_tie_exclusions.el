@@ -1246,7 +1246,7 @@ Toggle efuse_field_map_i[41].start_addr "logic efuse_field_map_i[41].start_addr[
 Toggle efuse_field_map_i[41].lock "logic efuse_field_map_i[41].lock[3:0]"
 Toggle efuse_field_map_i[41].idx "logic efuse_field_map_i[41].idx[5:0]"
 
-CHECKSUM: "4238652072 1945298379"
+CHECKSUM: "1820748598 570469385"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_efuse_wrapper.u_efuse_interface_controller.u_efuse_shadow_regs
 ANNOTATION: "SEP-EFUSE-FIELD-MAP-CONST: hw/sys/sep/rtl/efuse/sep_efuse_wrapper.sv:531 ties efuse_field_map_i to the localparam sep_efuse_pkg::EfuseFieldMap (hw/sys/sep/rtl/efuse/sep_efuse_pkg.sv:526), and plain port connections carry it to efuse_shadow_regs and efuse_guard (hw/ip/efuse/rtl/efuse_interface_controller.sv:719, :916) and to efuse_shadow_reg_access_control (hw/ip/efuse/rtl/efuse_shadow_regs.sv:308). NOT waived: the field lookup results and lock outputs that the live APB address selects."
 Toggle efuse_field_map_i[0].end_addr "logic efuse_field_map_i[0].end_addr[31:0]"
@@ -1625,7 +1625,7 @@ INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_efuse_wrapper.u_efuse_inter
 ANNOTATION: "SEP-EFUSE-CMD-LITERALS: the only drivers of these command fields are literals: the 0 default (hw/ip/efuse/rtl/efuse_read_interface.sv:67, hw/ip/efuse/rtl/efuse_program_interface.sv:73, hw/ip/efuse/rtl/efuse_shadow_regs.sv:155, hw/ip/efuse/rtl/efuse_interface_controller.sv:204), efuse_word_counter_t'(1) (efuse_read_interface.sv:143), the sense word count SENSE_WORDS = TotalSenseWords = 256 (efuse_shadow_regs.sv:531-532; hw/ip/efuse/rtl/efuse_interface_controller.sv:216-217, :695; SUPPLEMENTARY_FUSE_WORDS keeps its 0 default (:98) at hw/sys/sep/rtl/efuse/sep_efuse_wrapper.sv:498-499; hw/sys/sep/rtl/efuse/sep_efuse_pkg.sv:288-290, :299; 9-bit type at sep_efuse_pkg.sv:298, :304), the sense address '0 (efuse_shadow_regs.sv:530) and READ=1'b0 (hw/ip/efuse/rtl/efuse_pkg.sv:193; efuse_read_interface.sv:141, efuse_shadow_regs.sv:534). The program interface never assigns read_word_count (efuse_program_interface.sv:146-148). NOT waived: read_word_count[0] where the read interface drives it, read_word_count[8] where the sense drives it, the read and program addresses, the program command bit and the valid strobes."
 Toggle fuse_command_req_o.read_word_count "logic fuse_command_req_o.read_word_count[8:0]"
 
-CHECKSUM: "4238652072 1945298379"
+CHECKSUM: "1820748598 570469385"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_efuse_wrapper.u_efuse_interface_controller.u_efuse_shadow_regs
 ANNOTATION: "SEP-EFUSE-CMD-LITERALS: the only drivers of these command fields are literals: the 0 default (hw/ip/efuse/rtl/efuse_read_interface.sv:67, hw/ip/efuse/rtl/efuse_program_interface.sv:73, hw/ip/efuse/rtl/efuse_shadow_regs.sv:155, hw/ip/efuse/rtl/efuse_interface_controller.sv:204), efuse_word_counter_t'(1) (efuse_read_interface.sv:143), the sense word count SENSE_WORDS = TotalSenseWords = 256 (efuse_shadow_regs.sv:531-532; hw/ip/efuse/rtl/efuse_interface_controller.sv:216-217, :695; SUPPLEMENTARY_FUSE_WORDS keeps its 0 default (:98) at hw/sys/sep/rtl/efuse/sep_efuse_wrapper.sv:498-499; hw/sys/sep/rtl/efuse/sep_efuse_pkg.sv:288-290, :299; 9-bit type at sep_efuse_pkg.sv:298, :304), the sense address '0 (efuse_shadow_regs.sv:530) and READ=1'b0 (hw/ip/efuse/rtl/efuse_pkg.sv:193; efuse_read_interface.sv:141, efuse_shadow_regs.sv:534). The program interface never assigns read_word_count (efuse_program_interface.sv:146-148). NOT waived: read_word_count[0] where the read interface drives it, read_word_count[8] where the sense drives it, the read and program addresses, the program command bit and the valid strobes."
 Toggle fuse_command_req_o.read_word_count [7:0] "logic fuse_command_req_o.read_word_count[8:0]"
@@ -2144,7 +2144,7 @@ Toggle fuse_command_req_interface_ctrl_r.command "logic fuse_command_req_interfa
 Toggle fuse_command_req_interface_ctrl_r.read_word_count [8:1] "logic fuse_command_req_interface_ctrl_r.read_word_count[8:0]"
 Toggle fuse_command_req_interface_ctrl_w.read_word_count "logic fuse_command_req_interface_ctrl_w.read_word_count[8:0]"
 
-CHECKSUM: "4238652072 1945298379"
+CHECKSUM: "1820748598 570469385"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_efuse_wrapper.u_efuse_interface_controller.u_efuse_shadow_regs
 ANNOTATION: "SEP-EFUSE-CMD-LITERALS: hw/ip/efuse/rtl/efuse_shadow_regs.sv:530-534 drive the sense request with command READ=1'b0 (hw/ip/efuse/rtl/efuse_pkg.sv:193), address '0 and read_word_count the sense word count SENSE_WORDS = TotalSenseWords = 256 (efuse_shadow_regs.sv:531-532; hw/ip/efuse/rtl/efuse_interface_controller.sv:216-217, :695; SUPPLEMENTARY_FUSE_WORDS keeps its 0 default (:98) at hw/sys/sep/rtl/efuse/sep_efuse_wrapper.sv:498-499; hw/sys/sep/rtl/efuse/sep_efuse_pkg.sv:288-290, :299), and the default at :152 is '0; fuse_command_req_d.read_word_count[7:0], address and command hold 0. NOT waived: read_word_count[8] and the request valid."
 Toggle fuse_command_req_d.command "logic fuse_command_req_d.command[0:0]"
@@ -2165,7 +2165,7 @@ ANNOTATION: "SEP-EFUSE-CMD-LITERALS: hw/ip/efuse/rtl/efuse_program_interface.sv:
 Toggle fuse_command_req_d.read_word_count "logic fuse_command_req_d.read_word_count[8:0]"
 Toggle fuse_command_req_q.read_word_count "logic fuse_command_req_q.read_word_count[8:0]"
 
-CHECKSUM: "4238652072 1945298379"
+CHECKSUM: "1820748598 570469385"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_efuse_wrapper.u_efuse_interface_controller.u_efuse_shadow_regs
 ANNOTATION: "SEP-EFUSE-APB-PADDR-ALIGNED: hw/common/ocah_prim/rtl/prim_axi_lite_to_apb_single.sv:102-124 and vendor/pulp-platform/axi/upstream/src/axi_lite_to_apb.sv:305, :333 drive paddr as axi_pkg::aligned_addr of the request address for the 32-bit data width (vendor/pulp-platform/axi/upstream/src/axi_pkg.sv:126-127; hw/sys/sep/rtl/efuse/sep_efuse_pkg.sv:313), and '0 when idle (axi_lite_to_apb.sv:286), so the APB address into the shadow-register endpoint has bits [1:0] = 0. hw/ip/efuse/rtl/efuse_interface_controller.sv:722 passes paddr[EfuseMapRegMapWidth-1:0] (10 bits for the 0x400 map window, hw/sys/sep/regs/gen/sv/sep_addrmap_pkg.sv:92-93) to efuse_shadow_regs. The largest such address is 0x3FC, so addr_out_of_range (hw/ip/efuse/rtl/efuse_shadow_regs.sv:365, apb_req_paddr_i > SHADOW_REG_BYTES-4 = 0x3FC) is never 1. NOT waived: apb_req_paddr_i[9:2], which select the shadow word."
 Toggle apb_req_paddr_i [1:0] "logic apb_req_paddr_i[9:0]"
@@ -2191,10 +2191,10 @@ INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_efuse_wrapper.u_efuse_inter
 ANNOTATION: "SEP-EFUSE-APB-PADDR-ALIGNED: hw/common/ocah_prim/rtl/prim_axi_lite_to_apb_single.sv:102-124 and vendor/pulp-platform/axi/upstream/src/axi_lite_to_apb.sv:305, :333 drive paddr as axi_pkg::aligned_addr of the request address for the 32-bit data width (vendor/pulp-platform/axi/upstream/src/axi_pkg.sv:126-127; hw/sys/sep/rtl/efuse/sep_efuse_pkg.sv:313), and '0 when idle (axi_lite_to_apb.sv:286), so the APB address into the shadow-register endpoint has bits [1:0] = 0. hw/ip/efuse/rtl/efuse_interface_controller.sv:722 passes paddr[EfuseMapRegMapWidth-1:0] (10 bits for the 0x400 map window, hw/sys/sep/regs/gen/sv/sep_addrmap_pkg.sv:92-93) to efuse_shadow_regs. efuse_shadow_regs passes apb_req_paddr_i to addr_i of the access-control instance (hw/ip/efuse/rtl/efuse_shadow_regs.sv:306-310). NOT waived: addr_i[9:2]."
 Toggle addr_i [1:0] "logic addr_i[9:0]"
 
-CHECKSUM: "4238652072 1945298379"
+CHECKSUM: "1820748598 570469385"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_efuse_wrapper.u_efuse_interface_controller.u_efuse_shadow_regs
-ANNOTATION: "SEP-EFUSE-EXT-LOCKS-TIED: hw/ip/efuse/rtl/efuse_interface_controller.sv:743 ties ext_locks_i of u_efuse_shadow_regs to '0, and this instance keeps EXT_LOCKS=0 (hw/ip/efuse/rtl/efuse_shadow_regs.sv:54), so lock_vector comes from the shadow lock words (:287-295) and ext_locks_i is unused. NOT waived: lock_vector_o and the shadow lock words."
-Toggle ext_locks_i "logic ext_locks_i[81:0]"
+ANNOTATION: "SEP-EFUSE-EXT-LOCKS-TIED: hw/ip/efuse/rtl/efuse_interface_controller.sv:756 ties ext_locks_i of u_efuse_shadow_regs to '0, and this instance keeps EXT_LOCKS=0 (hw/ip/efuse/rtl/efuse_shadow_regs.sv:54), so lock_vector comes from the shadow lock words (:296-304) and ext_locks_i is unused. NOT waived: lock_vector_o and the shadow lock words."
+Toggle ext_locks_i "logic ext_locks_i[85:0]"
 
 CHECKSUM: "4145445076 2529755803"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_efuse_wrapper.u_efuse_interface_controller.u_efuse_shadow_regs.u_efuse_shadow_reg_access_control
@@ -3685,7 +3685,7 @@ Block 7 "967893933" "mode_byte_count = 3'b0;"
 Block 11 "495703032" "mode_poly = Crc32cPoly;"
 Block 15 "2223887785" "mode_mask = Crc32cStateMask;"
 
-CHECKSUM: "1623085332 2557103520"
+CHECKSUM: "1759469885 2557103520"
 ANNOTATION: "SEP-KM-CRC-MODE-CONST: the CRC engine mode_i is driven only by decoded_mode (hw/ip/key_manager/rtl/picorv32_pcpi_crc.sv:102,106), which is assigned only the literals 2'b00, 2'b01 and 2'b10 in every arm, default included (:34-36, :91-98); mode_q resets to 2'b00 and loads only mode_i (hw/ip/key_manager/rtl/km_crc_engine.sv:114,123). Neither is ever 2'b11, so the default arms of mode_legal (:51,55), mode_byte_count (:60,64), mode_poly (:69,73) and mode_mask (:78,82) are never taken. NOT waived: the three legal mode arms."
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_key_manager_s3c_scan.u_cpu.u_picorv32_pcpi_crc.u_km_crc_engine
 Branch 1 "2043638167" "mode" (1) "mode default"
