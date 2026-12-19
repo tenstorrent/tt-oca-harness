@@ -376,7 +376,7 @@ addrmap sep_cpu_ctrl {
                     a TL-UL error response (an unmapped offset, or a partial write: a byte
                     strobe that misses a byte the register owns). The faulting access also
                     received SLVERR synchronously. A narrow read inside a register returns
-                    OKAY.";
+                    OKAY; a write with no byte strobe set returns OKAY and does not latch.";
         } reg_path_err [0:0] = 0x0;
 
         field {
@@ -412,8 +412,8 @@ addrmap sep_cpu_ctrl {
                 (an unmapped offset, or a partial write: a byte strobe that misses a byte the
                 register owns), and is held until the matching PERIPH_BUS_ERR_CLEAR bit is
                 written. The faulting access also received SLVERR synchronously. A narrow
-                read inside a register returns OKAY. The spi bit also latches the SPI host
-                fatal alert.
+                read inside a register returns OKAY. A write with no byte strobe set
+                latches no bit. The spi bit also latches the SPI host fatal alert.
 
                 All bits OR together into a single PIC source, so read this register to
                 identify which block faulted.

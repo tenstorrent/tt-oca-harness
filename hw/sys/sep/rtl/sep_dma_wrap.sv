@@ -245,14 +245,15 @@ module sep_dma_wrap #(
 
   // Convert AXI-Lite to TL-UL
   axi_lite_to_tlul #(
-    .AXI_ADDR_WIDTH       (sep_pkg::SEP_32_32_6_12_ADDR_WIDTH),
-    .AXI_DATA_WIDTH       (sep_pkg::SEP_32_32_6_12_DATA_WIDTH),
-    .AXI_ID_WIDTH         (sep_pkg::SEP_32_32_6_12_ID_WIDTH),
-    .AXI_USER_WIDTH       (sep_pkg::SEP_32_32_6_12_USER_WIDTH),
-    .axi_lite_req_t       (sep_pkg::sep_32_32_axil_req_t),
-    .axi_lite_rsp_t       (sep_pkg::sep_32_32_axil_resp_t),
-    .ENABLE_CMD_INTG_GEN  (ENABLE_DATA_INTG_GEN),      // Pass through wrapper parameter
-    .ENABLE_DATA_INTG_GEN (ENABLE_DATA_INTG_GEN)       // Pass through wrapper parameter
+    .AXI_ADDR_WIDTH        (sep_pkg::SEP_32_32_6_12_ADDR_WIDTH),
+    .AXI_DATA_WIDTH        (sep_pkg::SEP_32_32_6_12_DATA_WIDTH),
+    .AXI_ID_WIDTH          (sep_pkg::SEP_32_32_6_12_ID_WIDTH),
+    .AXI_USER_WIDTH        (sep_pkg::SEP_32_32_6_12_USER_WIDTH),
+    .axi_lite_req_t        (sep_pkg::sep_32_32_axil_req_t),
+    .axi_lite_rsp_t        (sep_pkg::sep_32_32_axil_resp_t),
+    .ENABLE_CMD_INTG_GEN   (ENABLE_DATA_INTG_GEN),      // Pass through wrapper parameter
+    .ENABLE_DATA_INTG_GEN  (ENABLE_DATA_INTG_GEN),      // Pass through wrapper parameter
+    .ACK_ZERO_STROBE_WRITE (1'b1)
   ) u_axi_lite_to_tlul_reg (
     .clk_i           (clk_i),
     .rst_ni          (rst_ni),

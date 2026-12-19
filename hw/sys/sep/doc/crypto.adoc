@@ -158,7 +158,7 @@ name the block. An adapter's `err_o` reports an illegal state in an endpoint's
 AES, KMAC, OTBN, CSRNG, and EDN convert isolated AXI4-Lite to TL-UL through
 `axi_lite_to_tlul`; each bridge's sticky `err_o` is that wrapper's `bus_err_o`,
 visible as one bit in `PERIPH_BUS_ERR_STATUS` and cleared with the matching
-`PERIPH_BUS_ERR_CLEAR` bit. The Peripheral register-bridge fault source is the OR
+`PERIPH_BUS_ERR_CLEAR` bit. When the byte strobes of an 8-byte write to HMAC, AES, KMAC or OTBN select only one 4-byte half, the other half reaches the bridge with all strobes clear; the bridge completes it with OKAY, sends no TL-UL request and latches no fault. The Peripheral register-bridge fault source is the OR
 of those bits and the watchdog timer's and SPI host's bits. Acknowledging one STATUS
 bit cannot discard another.
 

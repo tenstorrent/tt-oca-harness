@@ -1561,11 +1561,11 @@ test can provoke and the error-slave response IDs stay graded.
 
 ===== Unreachable FSM transitions
 
-`cov/config/vcs/sep_fsm_unreachable_exclusions.el` excludes eight
+`cov/config/vcs/sep_fsm_unreachable_exclusions.el` excludes two
 `axi_lite_to_tlul` transitions that depend on `ACK_ZERO_STROBE_WRITE`
-(`hw/common/axi/axi_lite_to_tlul.sv`), which is off in every SEP instance
-except the SPI host wrapper (`hw/sys/sep/rtl/sep_ot_spi_wrap.sv`), whose
-transitions stay graded. Transitions on a reset with a transfer outstanding,
+(`hw/common/axi/axi_lite_to_tlul.sv`), which is off only in the CSRNG and EDN
+bridges (`hw/ip/drbg/rtl/drbg.sv`); the transitions of every other SEP
+instance stay graded. Transitions on a reset with a transfer outstanding,
 error transitions and abort transitions stay graded.
 
 The file also excludes the KM DRBG sampler transition from `ST_BYTE_ASSEMBLY`

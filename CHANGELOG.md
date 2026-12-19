@@ -64,6 +64,12 @@ minor release it updates.
   gated override enables are 0. The TDR keeps its value, so a held override
   acts again when the level opens. The Security Disable Recovery must match the
   token before the `sep_reset_n` override can act.
+- The SEP watchdog, Secure DMA, AES, HMAC, KMAC and OTBN register bridges
+  answer a write with no byte strobe set with OKAY and do not write the
+  register. Such a write is the unstrobed half of an 8-byte write that
+  selects only one 32-bit register. These bridges answered it with SLVERR,
+  set the block bit of `PERIPH_BUS_ERR_STATUS` or
+  `DMA_BUS_ERR_STATUS.reg_path_err`, and raised the bus-error interrupt.
 
 ### Fixed
 
