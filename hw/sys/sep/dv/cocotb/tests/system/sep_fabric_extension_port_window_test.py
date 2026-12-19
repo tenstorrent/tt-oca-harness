@@ -872,8 +872,9 @@ class sep_fabric_extension_port_window_test(sep_base_test):
                 self._access("LSU", SepAxiOp.READ, EXT_BASE, 2),
             )
             c["after"] = after.rdata & WORD32
-        # The later beats of a burst to a register region are not stated
-        # (memory_map.adoc:97-100); the SHIM codes are adopter-owned.
+        # The later beats reach the SHIM, which answers an address with no
+        # register with SLVERR (doc/integrator/src/smu-sep.adoc:244-246). The
+        # SHIM is adopter-owned, so its codes and data are logged, not graded.
         later = []
         if op is SepAxiOp.READ:
             later = [(seq.rdata >> (64 * k)) & WORD_MASK for k in range(1, axlen + 1)]
