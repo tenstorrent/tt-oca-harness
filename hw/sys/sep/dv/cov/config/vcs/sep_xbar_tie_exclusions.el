@@ -267,12 +267,6 @@ Toggle cpu_tcm_axi_resp_i.b.user "logic cpu_tcm_axi_resp_i.b.user[11:0]"
 Toggle cpu_tcm_resp.r.user "logic cpu_tcm_resp.r.user[11:0]"
 Toggle cpu_tcm_resp.b.user "logic cpu_tcm_resp.b.user[11:0]"
 
-CHECKSUM: "3424552452 3281994511"
-INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_crypto_axi_interconnect
-ANNOTATION: "SEP-CRYPTO-OTBN-CACHE-FORCED: sep_crypto_axi_interconnect.sv:361-368 ORs axi_pkg::CACHE_MODIFIABLE (4'b0010) into the OTBN AxCACHE, so bit 1 is constant 1. NOT waived: cache bits 0, 2 and 3."
-Toggle otbn_axi_req_cache_forced.aw.cache [1] "logic otbn_axi_req_cache_forced.aw.cache[3:0]"
-Toggle otbn_axi_req_cache_forced.ar.cache [1] "logic otbn_axi_req_cache_forced.ar.cache[3:0]"
-
 CHECKSUM: "10629997 1260556212"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_local_axi_xbar_wrapper
 ANNOTATION: "SEP-XBAR-DMA-PROT-TCM-RLAST: dma_axi_req_i is the sep_dma_wrap dma_req_o, whose prot is DmaAxProt = 3'b001 (hw/sys/sep/rtl/sep_dma_wrap.sv:85,313-315) or the upsizer reset/idle '0 (vendor/pulp-platform/axi/upstream/src/axi_dw_upsizer.sv:373,683), so prot[2:1] is 0. vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:36,43,60 set the DMA AxSIZE to the elaborated 2, with burst FIXED (:44,61) and atop '0 (:46,63). The upsizer clears the size to '0 (axi_dw_upsizer.sv:373,683) or loads it from the slave port (:390,702); its size-changing writes (:410,471,728,738) sit in BURST_INCR arms (:396,459,709), which burst FIXED makes dead, and R_INJECT_AW (:442) needs atop (:689), which is '0. So size[0] and size[2] are 0. vendor/chipsalliance/Cores-VeeR-EL2/upstream/design/el2_dma_ctrl.sv:492 assigns dma_axi_rlast = 1'b1, wired through hw/sys/sep/rtl/sep_cpu.sv:473 and hw/sys/sep/rtl/crossbars/sep_local_axi_xbar.sv:292. NOT waived: DMA size[1] and prot[0], which the upsizer moves, and the cpu_tcm target request fields and response IDs, which depend on crossbar routing."
