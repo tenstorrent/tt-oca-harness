@@ -23,7 +23,8 @@ class sep_rom_selfcheck_first_eval_test(sep_rom_selfcheck_patch_base):
         chk.ctrl("LOCKS-UNSET", unset is not None, s26_not_locked_ps=unset if unset else -1)
         chk.ok(
             "FIRST-EVAL-FORCED",
-            self.check_hits(obs) == list(self.checks),
+            self.check_hits(obs)
+            == list(self.checks[: self.checks.index("check_locks_second") + 1]),
             checks_run=self.check_hits(obs),
         )
         self.grade_halt(obs, chk, kind="eval", check="check_locks_second")

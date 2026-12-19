@@ -31,6 +31,15 @@ minor release it updates.
 - `jtag_dmi_tdr` holds the DTMCS and DMI TDRs of a JTAG2AXI bridge;
   `jtag_dmi2axi` is the bridge core and takes the DMI TDR I/O
   (`jtag_tap_pkg::dmi_tdr_req_t`, `dmi_tdr_rsp_t`).
+- SEP Boot ROM BL1 entry record (SEP-ROM-HOFF-050 and SEP-ROM-HOFF-060). Before
+  the ICCM ECC pad and the BL1 copy, the ROM records the BL1 entry the hand-off
+  locates, and the complement of the entry a second TOC parse derives, in
+  ROM-private DCCM. The pre-hand-off self-check checks the pair twice, so it
+  runs eight checks and its expected token changes. The jump loads the record
+  once, releases the PMP rule it selects, and folds a
+  disagreeing pair into the BL1 jump address with the token, so a record changed
+  between the self-check and the jump's load faults on the first BL1 fetch
+  unless it is changed to a value in 0x9000_0000-0x9004_FFFF (#4136).
 
 ### Changed
 
