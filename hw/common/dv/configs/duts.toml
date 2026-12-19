@@ -68,6 +68,10 @@ root = "hw/common/axi/dv"
 [duts.prim_axil_addr_demux]
 root = "hw/common/ocah_prim/dv"
 
+# Reference counter CDC unit bench: a second sim config in the same DV root.
+[duts.prim_refclk_count_w_cdc]
+root = "hw/common/ocah_prim/dv"
+
 # Cross-trigger IP-level benches: the family nests one level below the
 # hw/ip/<name>/dv convention (hw/ip/cross_trigger/<name>/dv), so each IP is
 # registered here.

@@ -1501,7 +1501,7 @@ generated reset words and written patterns, with each measured period equal to t
 |`smc_cpu_mmio_read_wedge_test` |3 |Force-mode timeout flush absorbs a withheld SYS_OUT R and firmware repeats the read.
 |`smc_cpu_mmio_write_wedge_test` |3 |Force-mode timeout flush absorbs a withheld SYS_OUT B and firmware repeats the write.
 |`smc_cpu_sanity_test` |1 |Run CPU-control CSR map coverage and optional firmware boot contract.
-|`smc_ecc_codeword_ded_test` |2 |Two flipped codeword bits: the CPU raises cluster_ded_o.
+|`smc_ecc_codeword_ded_test` |2 |Two flipped codeword bits: the CPU raises cluster_ded_o, and a SEP_IN read of the word answers an error response.
 |`smc_ecc_codeword_sec_test` |2 |One flipped codeword bit: the CPU reads the bank and DED stays low.
 |`smc_ecc_dcache_secded_beu_test` |2 |D-cache data single error in a dirty line (one core at a time), tag single error, tag double error and data double error under a store and load loop: BEU events 6 and 7 on the four cores, cluster DED on the double errors only.
 |`smc_ecc_dcache_clean_line_sec_beu_test` |2 |A one-bit flip in a D-cache line a core only loads is repaired by one refill with no scratchpad write, no BEU event and no cluster DED.
@@ -25895,11 +25895,12 @@ through the `tb_cpu_ecc_poke_*` pins of the bound `smc_cpu_mem_dv` collateral
 *Randomization*: RAND-NONE: directed, every stimulus value is pinned by the entry and the sequence
 draws nothing from the seed.
 
-*Objective*: Two flipped codeword bits: the CPU raises cluster_ded_o.
+*Objective*: Two flipped codeword bits: the CPU raises cluster_ded_o, and a SEP_IN read of the word answers an error response.
 
 *Test Coverage*:
 
 * Scratch ECC codeword corrupted in the macro array: two flipped bits raise DED.
+* An uncorrectable scratchpad read through the CPU cluster front port answers an error response, while a clean word of the same bank answers OKAY.
 
 *Test Procedure*:
 
@@ -25912,6 +25913,18 @@ observed frontdoor: `smc_ras_o.cluster_ded` on the wrapper (held sticky in
 module's scratch read counter must have advanced, so the DED came from a read
 of the poked word and not from a bench that never fetched.
 
+After the DED, two SEP_IN 8-byte reads follow. Both reach the scratchpad
+through the CPU cluster front port, the link `u_cpu_front_axi_sva` checks, and
+each must advance the bound module's bank 0 read counter by exactly one and no
+other bank's, so each response belongs to the word addressed. The first reads
+the next word of bank 0, which was never poked, and must answer OKAY: reads of
+this bank still complete after the DED. The second reads the poked word and
+must answer an error response (SLVERR or DECERR). `OCAH-HWSR-SMC-025` requires
+that a double-bit error in the Scratchpad SRAM does not propagate corrupted
+data; it names no bus response, and this leaf reads it as: the corrupted word
+is not answered OKAY. No document states which error code the read answers;
+the sequence logs the code and does not grade it.
+
 Drive `smc_ecc_codeword_corrupt_test_seq` with `poke_mask=0b11` and `expect_ded=True`, which `cocotb/tests/smc_ecc_codeword_ded_test.py` starts. Each checker below is a named compare the DUT can fail; a token is emitted only after that compare holds.
 
 
@@ -25921,10 +25934,11 @@ Drive `smc_ecc_codeword_corrupt_test_seq` with `poke_mask=0b11` and `expect_ded=
 |===
 |Checker |Description
 |`CHK-ECC-CODEWORD-DED` |Named compare in `smc_ecc_codeword_corrupt_test_seq.py`; the run fails if it mismatches
+|`CHK-ECC-CODEWORD-DED-ERR-RESP` |Named compare in `smc_ecc_codeword_corrupt_test_seq.py`: after the DED, a SEP_IN read of a clean bank 0 word answers OKAY and the SEP_IN read of the poked word answers an error response, each with exactly one bank 0 read; the run fails if it mismatches
 |===
 
 
-*Pass Criteria*: `CHK-ECC-CODEWORD-DED` hold after their compares. Enrolled in: `all`, `hosted`.
+*Pass Criteria*: `CHK-ECC-CODEWORD-DED` and `CHK-ECC-CODEWORD-DED-ERR-RESP` hold after their compares. Enrolled in: `all`, `hosted`.
 
 *Scope limit*: The DUT offers no frontdoor way to corrupt a stored codeword, so the two-bit flip is
 a backdoor write through the bench poke pins of the bound memory collateral; the reaction is
