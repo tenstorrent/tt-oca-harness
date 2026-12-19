@@ -13,7 +13,7 @@
 // Checksums come from `urg -dump full_exclusions tgl` on the merged VDB.
 //==================================================
 
-CHECKSUM: "1531614095 2039409196"
+CHECKSUM: "273157280 2807605799"
 
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_dma_wrap
 ANNOTATION: "SEP-DMA-LSIO-TIED: hw/sys/sep/rtl/sep.sv:1191 ties lsio_trigger[10:1] to zero; only bit 0 carries the SPI trigger (:1189). NOT waived: bit 0, which is a live peripheral request."
@@ -40,7 +40,7 @@ Toggle ctn_tl_d2h.d_param "logic ctn_tl_d2h.d_param[2:0]"
 Toggle ctn_tl_d2h.d_opcode "logic ctn_tl_d2h.d_opcode[2:0]"
 Toggle ctn_tl_d2h.d_valid "logic ctn_tl_d2h.d_valid"
 
-CHECKSUM: "1531614095 2039409196"
+CHECKSUM: "273157280 2807605799"
 
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_dma_wrap
 ANNOTATION: "SEP-DMA-ALERT-PING-TIED: hw/sys/sep/rtl/sep_dma_wrap.sv:409 ties ping_req_i to 1'b0 on every alert receiver, so the ping wires of the receiver's rx struct cannot move. NOT waived: alert_p and ack_p, which move when the DMA actually raises an alert -- that is a fault-injection gap, not dead logic."
@@ -113,7 +113,7 @@ Branch 1 "844865755" "idx" (12) "idx default"
 
 
 // ---- SEP-EFIFO-LITE-HANDSHAKE: entropy FIFO AXI-Lite B/R ready and B/AW ordering ----
-CHECKSUM: "2556343916 3486608278"
+CHECKSUM: "3211745699 3486608278"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_entropy_fifo
 ANNOTATION: "SEP-EFIFO-LITE-HANDSHAKE: formal proof, sep_entropy_fifo top at its default parameters (sep.sv:1050-1068), full AXI4 input, entropy_clear_i and EDN response free, rst_ni assumed low in the first cycle only, which is the only assumption (SymbiYosys, abc pdr, unbounded). ast_efifo_no_aw_during_b: b_valid_q and aw_recv_q are never both 1 (sep_entropy_fifo.sv:386,400-406); with b_valid_q at 1, aw_hs is 0 (:386,391), so the AW term of :403 is aw_recv_q. ast_efifo_b_ready_needs_b: the lite B ready is 1 only with b_valid_q (axi_burst_splitter_gran.sv:242-286, axi_to_axi_lite.sv:231). ast_efifo_r_ready_needs_r: the lite R ready is 1 only with rd_pending_q (axi_burst_splitter_gran.sv:336-386, axi_to_axi_lite.sv:237). The exclusion rests only on these three asserts, and each PASSes. Excluded: :357 (0,1), :403 (0,1,1), :407 (0,1). NOT waived: every row that needs W ahead of AW (w_recv_q, :387, :403 (1,0,1), :403 w_recv_q||w_hs), which the converter can present, the B and R handshakes, and every other vector. The twins tw_efifo_aw_recv, tw_efifo_b_valid, tw_efifo_b_handshake and tw_efifo_r_handshake state that aw_recv_q and b_valid_q never rise and that the lite B and R handshakes never happen; each must FAIL, so the three asserts are checked on live traffic. Proof: hw/sys/sep/dv/formal/fpv/sby/sep_entropy_fifo.sby, tasks ast_efifo_no_aw_during_b, ast_efifo_b_ready_needs_b, ast_efifo_r_ready_needs_r, tw_efifo_aw_recv, tw_efifo_b_valid, tw_efifo_b_handshake, tw_efifo_r_handshake."
 Condition 10 "2128902244" "(rd_pending_q && s_axil_req.r_ready) 1 -1" (1 "01")
@@ -121,7 +121,7 @@ Condition 11 "3186339405" "(((!b_valid_q)) && (aw_recv_q || aw_hs) && (w_recv_q 
 Condition 14 "856677977" "(b_valid_q && s_axil_req.b_ready) 1 -1" (1 "01")
 
 // ---- SEP-EFIFO-POOL-NO-ACK-IN-CLEAR: EDN acknowledge never meets the pool clear ----
-CHECKSUM: "2556343916 3486608278"
+CHECKSUM: "3211745699 3486608278"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_entropy_fifo
 ANNOTATION: "SEP-EFIFO-POOL-NO-ACK-IN-CLEAR: edn_rsp_i comes from u_sep_crypto.u_axis_edn_pool_s3c_scan edn_rsp_o[0] (sep.sv:1057, sep_crypto.sv:946-947) and entropy_clear_i is trng_entropy_clear (sep.sv:1053), which is that adapter's clear_i, trng_reset_active (sep_crypto.sv:485,955). Formal proof, drbg_axis_edn_adapter top with NUM_ENDPOINTS=1 as in sep_crypto.sv:949-961, every input but rst_ni free (SymbiYosys, abc pdr, unbounded, PASS): ast_pool_no_ack_during_clear, edn_ack and clear_i are never both 1 (drbg_axis_edn_adapter.sv:178,229-230). Twin tw_pool_ack (edn_ack is never 1) FAILs, and its trace replays the failure. Excluded: sep_entropy_fifo.sv:157 (1,1,0). NOT waived: the other vectors, which an acknowledged fill without a clear reaches. Proof: hw/sys/sep/dv/formal/fpv/sby/sep_pool_edn_adapter.sby, tasks ast_pool_no_ack_during_clear, tw_pool_ack."
 Condition 15 "1855258538" "(edn_rsp_i.edn_ack & req_pending_q & ((~entropy_clear_i))) 1 -1" (3 "110")
@@ -140,31 +140,31 @@ Condition 28 "4160683763" "(rst_ni && reg_out.NOISE_OBS_RDATA.req && ((!reg_out.
 Condition 31 "551999651" "(rst_ni && reg_out.FIFO_RDATA.req && ((!reg_out.FIFO_RDATA.req_is_wr))) 1 -1" (3 "110")
 
 // ---- SEP-ESRC-REG-EXT-PEND (condition) ----
-CHECKSUM: "5682980 2119978618"
+CHECKSUM: "3803445695 2119978618"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_trng.u_entropy_source_s3c_scan.u_entropy_source_reg
 ANNOTATION: "SEP-ESRC-REG-EXT-PEND: entropy_source acks every external read in its own cycle: rd_ack = rst_ni && req && !req_is_wr for FIFO_RDATA, BIW_OBS_RDATA and NOISE_OBS_RDATA (hw/ip/entropy_source/rtl/entropy_source.sv:522-523,652-653,745-746), and the regblock ORs them into external_rd_ack (hw/ip/entropy_source/regs/gen/sv/entropy_source_reg.sv:3308-3311,3316,3593). external_wr_ack is the literal 0 (:3291-3295) and is_external is set only on reads (:339,452,459). So decoded_req_is_external & ~external_wr_ack & ~external_rd_ack (:471) is 0 and external_pending stays at its reset 0 (:469). SymbiYosys proof (yosys-slang front end, prove mode, regblock with the entropy_source rd_ack equations): assert ast_esrc_extpend_zero (external_pending is 0 after the first reset) PASS; twins tw_esrc_extpend_rst_seen, tw_esrc_extpend_ext_req and tw_esrc_extpend_rd_ack FAIL, so the reset guard, external requests and external read acks all occur. NOT waived: the other vectors of :471. Proof: hw/sys/sep/dv/formal/fpv/sby/sep_esrc_extreq.sby, tasks ast_esrc_extpend_zero, tw_esrc_extpend_rst_seen, tw_esrc_extpend_ext_req, tw_esrc_extpend_rd_ack."
 Condition 299 "2030511965" "(decoded_req_is_external & ((~external_wr_ack)) & ((~external_rd_ack))) 1 -1" (4 "111")
 
 // ---- SEP-ESRC-REG-EXT-PEND (branch) ----
-CHECKSUM: "5682980 1592845875"
+CHECKSUM: "3803445695 1592845875"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_trng.u_entropy_source_s3c_scan.u_entropy_source_reg
 ANNOTATION: "SEP-ESRC-REG-EXT-PEND: entropy_source acks every external read in its own cycle: rd_ack = rst_ni && req && !req_is_wr for FIFO_RDATA, BIW_OBS_RDATA and NOISE_OBS_RDATA (hw/ip/entropy_source/rtl/entropy_source.sv:522-523,652-653,745-746), and the regblock ORs them into external_rd_ack (hw/ip/entropy_source/regs/gen/sv/entropy_source_reg.sv:3308-3311,3316,3593). external_wr_ack is the literal 0 (:3291-3295) and is_external is set only on reads (:339,452,459). So decoded_req_is_external & ~external_wr_ack & ~external_rd_ack (:471) is 0 and external_pending stays at its reset 0 (:469). SymbiYosys proof (yosys-slang front end, prove mode, regblock with the entropy_source rd_ack equations): assert ast_esrc_extpend_zero (external_pending is 0 after the first reset) PASS; twins tw_esrc_extpend_rst_seen, tw_esrc_extpend_ext_req and tw_esrc_extpend_rd_ack FAIL, so the reset guard, external requests and external read acks all occur. NOT waived: the other vectors of :471. Proof: hw/sys/sep/dv/formal/fpv/sby/sep_esrc_extreq.sby, tasks ast_esrc_extpend_zero, tw_esrc_extpend_rst_seen, tw_esrc_extpend_ext_req, tw_esrc_extpend_rd_ack."
 Branch 9 "19460352" "(~arst_n)" (1) "(~arst_n) 0,1,-"
 
 // ---- SEP-ESRC-REG-EXT-PEND (line) ----
-CHECKSUM: "5682980 966959463"
+CHECKSUM: "3803445695 966959463"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_trng.u_entropy_source_s3c_scan.u_entropy_source_reg
 ANNOTATION: "SEP-ESRC-REG-EXT-PEND: entropy_source acks every external read in its own cycle: rd_ack = rst_ni && req && !req_is_wr for FIFO_RDATA, BIW_OBS_RDATA and NOISE_OBS_RDATA (hw/ip/entropy_source/rtl/entropy_source.sv:522-523,652-653,745-746), and the regblock ORs them into external_rd_ack (hw/ip/entropy_source/regs/gen/sv/entropy_source_reg.sv:3308-3311,3316,3593). external_wr_ack is the literal 0 (:3291-3295) and is_external is set only on reads (:339,452,459). So decoded_req_is_external & ~external_wr_ack & ~external_rd_ack (:471) is 0 and external_pending stays at its reset 0 (:469). SymbiYosys proof (yosys-slang front end, prove mode, regblock with the entropy_source rd_ack equations): assert ast_esrc_extpend_zero (external_pending is 0 after the first reset) PASS; twins tw_esrc_extpend_rst_seen, tw_esrc_extpend_ext_req and tw_esrc_extpend_rd_ack FAIL, so the reset guard, external requests and external read acks all occur. NOT waived: the other vectors of :471. Proof: hw/sys/sep/dv/formal/fpv/sby/sep_esrc_extreq.sby, tasks ast_esrc_extpend_zero, tw_esrc_extpend_rst_seen, tw_esrc_extpend_ext_req, tw_esrc_extpend_rd_ack."
 Block 72 "445375329" "external_pending <= '1;"
 
 // ---- SEP-ESRC-REG-EXT-PEND (toggle) ----
-CHECKSUM: "5682980 2539581268"
+CHECKSUM: "3803445695 2539581268"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_trng.u_entropy_source_s3c_scan.u_entropy_source_reg
 ANNOTATION: "SEP-ESRC-REG-EXT-PEND: entropy_source acks every external read in its own cycle: rd_ack = rst_ni && req && !req_is_wr for FIFO_RDATA, BIW_OBS_RDATA and NOISE_OBS_RDATA (hw/ip/entropy_source/rtl/entropy_source.sv:522-523,652-653,745-746), and the regblock ORs them into external_rd_ack (hw/ip/entropy_source/regs/gen/sv/entropy_source_reg.sv:3308-3311,3316,3593). external_wr_ack is the literal 0 (:3291-3295) and is_external is set only on reads (:339,452,459). So decoded_req_is_external & ~external_wr_ack & ~external_rd_ack (:471) is 0 and external_pending stays at its reset 0 (:469). SymbiYosys proof (yosys-slang front end, prove mode, regblock with the entropy_source rd_ack equations): assert ast_esrc_extpend_zero (external_pending is 0 after the first reset) PASS; twins tw_esrc_extpend_rst_seen, tw_esrc_extpend_ext_req and tw_esrc_extpend_rd_ack FAIL, so the reset guard, external requests and external read acks all occur. NOT waived: the other vectors of :471. Proof: hw/sys/sep/dv/formal/fpv/sby/sep_esrc_extreq.sby, tasks ast_esrc_extpend_zero, tw_esrc_extpend_rst_seen, tw_esrc_extpend_ext_req, tw_esrc_extpend_rd_ack."
 Toggle external_pending "logic external_pending"
 
 // ---- SEP-ESRC-REG-EXT-STALL (condition) ----
-CHECKSUM: "5682980 2119978618"
+CHECKSUM: "3803445695 2119978618"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_trng.u_entropy_source_s3c_scan.u_entropy_source_reg
 ANNOTATION: "SEP-ESRC-REG-EXT-STALL: entropy_source acks every external read in its own cycle: rd_ack = rst_ni && req && !req_is_wr for FIFO_RDATA, BIW_OBS_RDATA and NOISE_OBS_RDATA (hw/ip/entropy_source/rtl/entropy_source.sv:522-523,652-653,745-746), and the regblock ORs them into external_rd_ack (hw/ip/entropy_source/regs/gen/sv/entropy_source_reg.sv:3308-3311,3316,3593). external_wr_ack is the literal 0 (:3291-3295) and is_external is set only on reads (:339,452,459). So external_pending stays 0 (:469,471), and cpuif_req_stall_rd and cpuif_req_stall_wr, plain wires of external_pending (:223-224), stay 0, and the stalled arms of branch :133 (:139,144,149) are never taken. SymbiYosys proof (yosys-slang front end, prove mode, regblock with the entropy_source rd_ack equations): asserts ast_esrc_stall_rd_zero (cpuif_req_stall_rd, rows 573 '101', 574, 575, branch :133 arms 1 and 3, its toggle) and ast_esrc_stall_wr_zero (cpuif_req_stall_wr, rows 573 '110', 576, 577, branch :133 arm 5, its toggle) PASS; twins tw_esrc_extpend_rst_seen, tw_esrc_extpend_ext_req and tw_esrc_extpend_rd_ack FAIL, so the reset guard is reached and external requests and read acks occur after it: both asserts are checked on live traffic. NOT waived: the other vectors of these conditions, branch :133 arms 0, 2, 4, 6, 7, and every handshake toggle. Proof: hw/sys/sep/dv/formal/fpv/sby/sep_esrc_extreq.sby, tasks ast_esrc_stall_rd_zero, ast_esrc_stall_wr_zero, tw_esrc_extpend_rst_seen, tw_esrc_extpend_ext_req, tw_esrc_extpend_rd_ack."
 Condition 573 "1986659825" "(cpuif_req & ( ! (((!cpuif_req_is_wr)) & cpuif_req_stall_rd) ) & ( ! (cpuif_req_is_wr & cpuif_req_stall_wr) )) 1 -1" (2 "101")
@@ -177,7 +177,7 @@ Condition 577 "3073733329" "(cpuif_req_is_wr & cpuif_req_stall_wr) 1 -1" (1 "01"
 Condition 577 "3073733329" "(cpuif_req_is_wr & cpuif_req_stall_wr) 1 -1" (3 "11")
 
 // ---- SEP-ESRC-REG-EXT-STALL (branch) ----
-CHECKSUM: "5682980 1592845875"
+CHECKSUM: "3803445695 1592845875"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_trng.u_entropy_source_s3c_scan.u_entropy_source_reg
 ANNOTATION: "SEP-ESRC-REG-EXT-STALL: entropy_source acks every external read in its own cycle: rd_ack = rst_ni && req && !req_is_wr for FIFO_RDATA, BIW_OBS_RDATA and NOISE_OBS_RDATA (hw/ip/entropy_source/rtl/entropy_source.sv:522-523,652-653,745-746), and the regblock ORs them into external_rd_ack (hw/ip/entropy_source/regs/gen/sv/entropy_source_reg.sv:3308-3311,3316,3593). external_wr_ack is the literal 0 (:3291-3295) and is_external is set only on reads (:339,452,459). So external_pending stays 0 (:469,471), and cpuif_req_stall_rd and cpuif_req_stall_wr, plain wires of external_pending (:223-224), stay 0, and the stalled arms of branch :133 (:139,144,149) are never taken. SymbiYosys proof (yosys-slang front end, prove mode, regblock with the entropy_source rd_ack equations): asserts ast_esrc_stall_rd_zero (cpuif_req_stall_rd, rows 573 '101', 574, 575, branch :133 arms 1 and 3, its toggle) and ast_esrc_stall_wr_zero (cpuif_req_stall_wr, rows 573 '110', 576, 577, branch :133 arm 5, its toggle) PASS; twins tw_esrc_extpend_rst_seen, tw_esrc_extpend_ext_req and tw_esrc_extpend_rd_ack FAIL, so the reset guard is reached and external requests and read acks occur after it: both asserts are checked on live traffic. NOT waived: the other vectors of these conditions, branch :133 arms 0, 2, 4, 6, 7, and every handshake toggle. Proof: hw/sys/sep/dv/formal/fpv/sby/sep_esrc_extreq.sby, tasks ast_esrc_stall_rd_zero, ast_esrc_stall_wr_zero, tw_esrc_extpend_rst_seen, tw_esrc_extpend_ext_req, tw_esrc_extpend_rd_ack."
 Branch 5 "1722014690" "(axil_n_in_flight < 2'd2)" (1) "(axil_n_in_flight < 2'd2) 1,1,0,-,-,-,-"
@@ -185,20 +185,20 @@ Branch 5 "1722014690" "(axil_n_in_flight < 2'd2)" (3) "(axil_n_in_flight < 2'd2)
 Branch 5 "1722014690" "(axil_n_in_flight < 2'd2)" (5) "(axil_n_in_flight < 2'd2) 1,0,-,0,-,1,0"
 
 // ---- SEP-ESRC-REG-EXT-STALL (toggle) ----
-CHECKSUM: "5682980 2539581268"
+CHECKSUM: "3803445695 2539581268"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_trng.u_entropy_source_s3c_scan.u_entropy_source_reg
 ANNOTATION: "SEP-ESRC-REG-EXT-STALL: entropy_source acks every external read in its own cycle: rd_ack = rst_ni && req && !req_is_wr for FIFO_RDATA, BIW_OBS_RDATA and NOISE_OBS_RDATA (hw/ip/entropy_source/rtl/entropy_source.sv:522-523,652-653,745-746), and the regblock ORs them into external_rd_ack (hw/ip/entropy_source/regs/gen/sv/entropy_source_reg.sv:3308-3311,3316,3593). external_wr_ack is the literal 0 (:3291-3295) and is_external is set only on reads (:339,452,459). So external_pending stays 0 (:469,471), and cpuif_req_stall_rd and cpuif_req_stall_wr, plain wires of external_pending (:223-224), stay 0, and the stalled arms of branch :133 (:139,144,149) are never taken. SymbiYosys proof (yosys-slang front end, prove mode, regblock with the entropy_source rd_ack equations): asserts ast_esrc_stall_rd_zero (cpuif_req_stall_rd, rows 573 '101', 574, 575, branch :133 arms 1 and 3, its toggle) and ast_esrc_stall_wr_zero (cpuif_req_stall_wr, rows 573 '110', 576, 577, branch :133 arm 5, its toggle) PASS; twins tw_esrc_extpend_rst_seen, tw_esrc_extpend_ext_req and tw_esrc_extpend_rd_ack FAIL, so the reset guard is reached and external requests and read acks occur after it: both asserts are checked on live traffic. NOT waived: the other vectors of these conditions, branch :133 arms 0, 2, 4, 6, 7, and every handshake toggle. Proof: hw/sys/sep/dv/formal/fpv/sby/sep_esrc_extreq.sby, tasks ast_esrc_stall_rd_zero, ast_esrc_stall_wr_zero, tw_esrc_extpend_rst_seen, tw_esrc_extpend_ext_req, tw_esrc_extpend_rd_ack."
 Toggle cpuif_req_stall_wr "logic cpuif_req_stall_wr"
 Toggle cpuif_req_stall_rd "logic cpuif_req_stall_rd"
 
 // ---- SEP-ESRC-REG-EXT-WR (condition) ----
-CHECKSUM: "5682980 2119978618"
+CHECKSUM: "3803445695 2119978618"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_trng.u_entropy_source_s3c_scan.u_entropy_source_reg
 ANNOTATION: "SEP-ESRC-REG-EXT-WR: decoded_req_is_wr is cpuif_req_is_wr (hw/ip/entropy_source/regs/gen/sv/entropy_source_reg.sv:485), and every term that sets is_external carries !cpuif_req_is_wr (:339,452,459), so decoded_req_is_external and decoded_req_is_wr are never 1 together: decoded_req & decoded_req_is_wr & ~decoded_req_is_external (:3297) never sees req=1, wr=1, external=1. SymbiYosys proof (yosys-slang front end, prove mode): assert ast_esrc_ext_never_wr PASS; twins tw_esrc_ext_dec_wr (decoded writes occur) and tw_esrc_extpend_ext_req (decoded external requests occur) FAIL. NOT waived: the other vectors of :3297. Proof: hw/sys/sep/dv/formal/fpv/sby/sep_esrc_extreq.sby, tasks ast_esrc_ext_never_wr, tw_esrc_ext_dec_wr, tw_esrc_extpend_ext_req."
 Condition 583 "3163379521" "(decoded_req & decoded_req_is_wr & ((~decoded_req_is_external))) 1 -1" (3 "110")
 
 // ---- SEP-ESRC-REG-ACK-ELSE (branch) ----
-CHECKSUM: "5682980 1592845875"
+CHECKSUM: "3803445695 1592845875"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_trng.u_entropy_source_s3c_scan.u_entropy_source_reg
 ANNOTATION: "SEP-ESRC-REG-ACK-ELSE: same-cycle structural tie. In the response-buffer always_ff of hw/ip/entropy_source/regs/gen/sv/entropy_source_reg.sv (:163, branch :164), the outer if(cpuif_rd_ack || cpuif_wr_ack) (:174) and the inner if(cpuif_rd_ack) (:175) / else if(cpuif_wr_ack) (:180) read the same two nets in one evaluation, so the implicit else with both acks 0 inside the outer if never runs for any input. NOT waived: arms 0, 1 and 2 of this branch."
 Branch 6 "3078954377" "(~arst_n)" (3) "(~arst_n) 0,1,0,0,-"
