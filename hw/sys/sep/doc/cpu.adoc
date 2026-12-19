@@ -59,7 +59,9 @@ interrupt and the other halt and run requests itself.
 Firmware can move the alias window by writing `SEP_LOCAL_BASE_ADDR`; keeping
 its reset value, `0xD000_0000`, is recommended. The legal values are
 `0xD000_0000` to `0xFFFF_FFFF`; a value outside that range makes the window
-overlap a fixed SEP region and is not supported. The remaps use bits [31:0] of
+overlap a fixed SEP region and is not supported. `SEP_LOCAL_BASE_ADDR` is a
+multiple of 4 KiB, the same rule as `SEP_GLOBAL_BASE_ADDR`; bits [11:0] read as
+zero and a written value is rounded down. The remaps use bits [31:0] of
 the register and ignore bits [55:32]. The window starts at
 `SEP_LOCAL_BASE_ADDR` and ends at `0xFFFF_FFFF`; it does not wrap to
 `0x0000_0000`. A base above `0xD000_0000` therefore shortens the window, and
@@ -147,6 +149,12 @@ The instruction cache is disabled in this configuration.
 |Instruction Closely Coupled Memory (ICCM) |256 KiB |`0xC000_0000` |7 ECC bits per 32-bit word
 |Data Closely Coupled Memory (DCCM) |128 KiB |`0xC004_0000` |7 ECC bits per 32-bit word
 |===
+
+The VeeR EL2 core generates and checks the ICCM and DCCM ECC itself, with its
+`rvecc_encode` and `rvecc_decode` primitives. The check bits travel in their
+own per-bank field of `sep_cpu_tcm_req_t` and `sep_cpu_tcm_rsp_t`, so where a
+macro stores them is the adopter's choice. The scratch SRAM check bits are
+those of `prim_secded_pkg::prim_secded_72_64_enc`.
 
 
 [[dual-scratch-register-banks]]
@@ -242,15 +250,20 @@ of the Programmer's Guide describes reading them.
 The SEP CPU reset vector is held in a test data register (TDR) in the EL2
 debug TAP, selected by JTAG instruction opcode 0x18. The TDR resets to the
 Boot ROM base address on JTAG reset (TRST assertion or the Test-Logic-Reset
-TAP state). With that default vector, the CPU starts in the BL0 Root-of-Trust
-code.
+TAP state). The SEP also holds the TAP in reset while SEP core debug is
+disabled (`dbg_disable_o.stap_sep` of the Life Cycle Controller is 1), which
+includes a SEP cold reset and the time before fuse sensing completes. With
+that default vector, the CPU starts in the BL0 Root-of-Trust code.
 
 An alternate address shifted into the TDR while the SEP CPU is held in reset
 redirects the first instruction fetch, which supports bring-up and failure
-analysis flows that execute from a memory other than the Boot ROM. The TDR
-stores address bits [31:1]; bit 0 is zero. The programmed value persists until
-it is rewritten or the TAP is reset; CPU reset alone does not restore the
-default. The Programmer's Guide gives the
+analysis flows that execute from a memory other than the Boot ROM. The CPU
+uses the TDR value only while SEP core debug is permitted
+(`dbg_disable_o.stap_sep` is 0). While it is 1, the CPU starts at the Boot ROM
+base whatever the TDR holds. The TDR stores address bits [31:1]; bit 0 is zero.
+A CPU reset or a SEP reset does not change the TDR. TRST, Test-Logic-Reset, a
+SEP cold reset and a disabled SEP core debug level reset the TAP and the TDR.
+The Programmer's Guide gives the
 ifdef::backend-html5[]
 xref:ocah-programmer-guide::index.adoc#dtp-sep-reset-vector[redirect procedure].
 endif::backend-html5[]
@@ -286,20 +299,79 @@ endif::backend-html5[]
 == Debug
 
 The VeeR EL2 debug module is reached from the DTP SEP debug STAP through the
-core's JTAG TAP. TAP access is already gated by lifecycle state, so the DMI
-core aperture is left enabled at the SMU and does not take a second lifecycle
-check. The DMI uncore aperture is unused: the debug module's AXI master already
-reaches the rest of the SEP fabric.
+core's JTAG TAP. The debug module takes DMI requests only while SEP core debug
+is permitted: the SEP clears the DMI core enable of the CPU while
+`dbg_disable_o.stap_sep` of the Life Cycle Controller is 1, in addition to the
+lifecycle gate of the STAP and the TAP hold of <<cpu-reset-vector>>. The DMI
+uncore aperture is unused: the debug module's AXI master already reaches the
+rest of the SEP fabric.
+
+The SEP also holds the debug module in reset while `dbg_disable_o.stap_sep` is
+1 (input `dm_rst_hold_i` of `sep_cpu`). This reset also clears the
+synchronizer that brings DMI requests from TCK to `clk_i`. Each period in which
+SEP core debug is permitted thus starts with the debug module at its reset
+values. This also applies after a SEP cold reset, because the level is 1 until
+fuse sensing completes. A DMI access in progress when the level goes to 1 ends.
+A system-bus access of the debugger in progress at that time can be lost or
+corrupt, and it can hang the debug-module port of the SEP crossbar; the recovery
+is a SEP reset.
+The reset clears a stored `dmcontrol.haltreq` and `dmcontrol.ndmreset`. A core
+complex that `ndmreset` holds in reset when the level goes to 1 thus leaves it.
+A hart that is in debug halt when the level goes to 1 stays halted until the
+next CPU reset, because only the debug module can resume it.
+Debug state in the core, such as the trigger registers, is not in the debug
+module and stays until a CPU reset. The hold does not reset
+`u_mpc_reset_run_req_sync`, so the run-after-reset selection
+`mpc_reset_run_req_i` operates as before.
+
+A halt request in `dmcontrol` does not stay through a SEP cold reset. To halt
+the SEP CPU before its first instruction after a SEP cold reset, in a lifecycle
+state that permits SEP core debug:
+
+. Before the cold reset, hold the SEP CPU in reset with the SEP main-reset
+ifdef::backend-html5[]
+  xref:ocah-programmer-guide::index.adoc#dtp-ic-reset-overrides[IC_RESET override].
+endif::backend-html5[]
+ifdef::backend-pdf[]
+  https://docs.tenstorrent.com/tt-oca-harness/ocah-programmer-guide/latest/index.html#dtp-ic-reset-overrides[IC_RESET override].
+endif::backend-pdf[]
+  A SEP cold reset does not clear the override, and the override does not
+  change the level.
+. Wait until fuse sensing completes.
+. Write `dmcontrol` with `dmactive` = 1.
+. Write `dmcontrol` with `dmactive` = 1 and `haltreq` = 1.
+. Release the override. The CPU leaves reset and halts in debug mode.
+
+While SEP core debug is permitted, a halt request together with
+`dmcontrol.ndmreset` operates as before, because `ndmreset` does not reset the
+debug module.
 
 A debugger write of `dmcontrol.ndmreset` = 1 resets the VeeR EL2 core complex
 only: the hart and its CSRs, the PIC, the PMP, the core DMA slave port and the
 ICCM and DCCM controllers. In the debug module it only sets the have-reset
 status in `dmstatus` and returns the abstract-command engine to idle; the other
 debug module registers keep their values. It does not reset the ICCM and DCCM
-contents or any SEP state outside `sep_cpu`: the system and
-scratch registers, the secure DMA, the cryptographic engines, the Key Manager,
-the watchdog and their locks keep their state. Transactions the core had in
-flight on its AXI masters are not drained.
+contents or any SEP state outside `sep_cpu`: the system and scratch registers,
+the secure DMA, the cryptographic engines, the Key Manager, the watchdog and
+their locks keep their state. The debug module first requests a debug halt and
+asserts the core reset when the core is halted, which occurs only after the LSU
+and the IFU have no AXI access in progress. A CPU reset in this wait, such as a
+watchdog reset, does not end the request: the debug module requests the halt
+again when the core leaves that reset. Until then, the request stays pending,
+the core reset waits and `dmstatus` reports the hart unavailable. If the core
+does not halt within 65536 clock cycles of the last halt request, the debug
+module asserts the reset anyway, and an AXI access in progress at that time does
+not complete.
+
+The core DMA slave port is reset with the core, and the halt does not wait for
+it to be idle, so the core reset also stops an inbound access in progress on
+that port. A write of `dmcontrol.dmactive` = 0, a `dbg_rstb_i` pulse, or the
+debug-module hold (SEP core debug disabled) during the wait clears the
+request, and the debug module does not reset the core. The core keeps the halt
+request: it enters Debug Mode when its LSU and IFU accesses complete and stays
+halted, although `dmcontrol.haltreq` is 0. The request is pending only until the
+core halts or the wait ends, so this occurs only while the core cannot halt, for
+example while an AXI access of the core waits for its response.
 
 [[alarm-aggregation-processor-agp-alarm-aggregation-processor-agp]]
 == Alarm Aggregation Processor (AGP)

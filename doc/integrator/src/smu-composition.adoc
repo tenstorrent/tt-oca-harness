@@ -129,6 +129,8 @@ rule. The apertures are driven as follows:
   exposed at the `sep.sv` boundary as `sep_global_base_addr_o` /
   `sep_region_size_o`, and at the `smu.sv` boundary as
   `sep_global_base_o` / `sep_region_size_o` (both 56-bit).
+  `SEP_GLOBAL_BASE_ADDR` is a multiple of 4 KiB, so
+  `sep_global_base_o[11:0]` is always zero.
   `SEP_REGION_SIZE` is a read-only 32-bit CSR field, zero-extended to 56-bit at
   the SEP system CSR; the xbar input takes only the lower 32 bits.
   `SEP_REGION_SIZE` defines the SEP global/chiplet aperture for SMU
@@ -183,7 +185,7 @@ boundary also escapes the filter entries of the page it enters.
 Cache attributes::
 AxCACHE does not limit single-beat access to a 32-bit register block. A 64-bit
 beat to such a block is split into 32-bit accesses to the registers it covers,
-whatever its AxCACHE.
+low word first, whatever its AxCACHE, so the access is not atomic.
 
 The SEP and SMC filters decide what a request may reach from two attributes
 that cross the SMU boundary: its security state in AxPROT[1] (NS) and its
@@ -230,6 +232,63 @@ both per path, including the SEP rule that NS is the inverse of address bit 55.
 Overriding or dropping either attribute is a security decision of the
 integrator and must be recorded.
 
+Reset::
+Reset the system-fabric logic that drives `smu_axi_in` and receives
+`smu_axi_out` with `rst_primary_smc_clk_no`, or make it discard every
+transaction outstanding on the two ports whenever that reset asserts. A primary
+reset discards every transaction inside the SMU without a response, and a
+response to a request issued before it must not reach `smu_axi_out` after the
+release. `smu_axi_in` enters the SMU through a one-cycle register slice on all
+five channels.
+
+Outstanding requests::
+The SMU keeps the AXI order of each ID and accepts at least the outstanding
+requests that the TRM lists; beyond them `smu_axi_in` can stall for every ID. A
+request that waits holds back every later request on its channel, whatever its
+address, either at once or once the register stages toward its target are full.
+Read data beats with different IDs can interleave on `smu_axi_in`; the system
+fabric must accept interleaved read data.
+
+Requests to the SEP::
+Send no request to the SEP aperture while the SEP is in reset; see
+ifdef::backend-html5[]
+xref:smu-sep.adoc#sep-integration[SEP Integration].
+endif::backend-html5[]
+ifdef::backend-pdf[]
+<<sep-integration,SEP Integration>>.
+endif::backend-pdf[]
+After each primary reset until the SEP reset releases, and while the JTAG SEP
+reset override holds it, the SEP aperture is `[0x0000_0000, 0x0100_0000)`, so
+requests to that range on `smu_axi_in` and from `smc_out` go to `sep_in`. After
+the release they still go to `sep_in` until SEP firmware moves the base, and the
+SEP inbound filter answers them with `DECERR` until SEP firmware enables a
+matching entry or SEP-scope debug bypasses the filter.
+A read that the SEP reset cuts after part of its data never receives `RLAST`,
+so a system fabric that cannot interleave read data stalls every later read on
+`smu_axi_in`. Recover a path that such a request has blocked only with a
+primary reset.
+
+Error responses::
+Every beat of a crossbar `DECERR` response carries `DECERR`, and every read
+beat carries the data `0xBADCAB1E` in each 32-bit half; see
+ifdef::backend-html5[]
+xref:ocah-docs:smu:index.adoc#smu-axi-crossbar-decerr[SMU AXI crossbar DECERR responses].
+endif::backend-html5[]
+ifdef::backend-pdf[]
+the SMU AXI Crossbar section of the Technical Reference Manual.
+endif::backend-pdf[]
+
+ifdef::backend-html5[]
+The limits, the ordering rules and the behaviour during a SEP reset are in
+xref:ocah-docs:smu:index.adoc#smu-axi-crossbar-ordering[Ordering and Outstanding Requests]
+and
+xref:ocah-docs:smu:index.adoc#smu-axi-crossbar-sep-reset[Requests While the SEP Is in Reset].
+endif::backend-html5[]
+ifdef::backend-pdf[]
+The limits, the ordering rules and the behaviour during a SEP reset are in the
+SMU AXI Crossbar section of the Technical Reference Manual.
+endif::backend-pdf[]
+
 [[smu-firmware-programming-order]]
 === Firmware programming order
 
@@ -237,7 +296,8 @@ Firmware must program `SEP_GLOBAL_BASE_ADDR` and
 SMC `GLOBAL_BASE` during early boot, *before any
 cross-subsystem AXI traffic is issued*, and must ensure the two
 apertures do not overlap and both fall within the chiplet-visible SMU
-envelope assigned by the integrator. The SMU crossbar does not itself
+envelope assigned by the integrator. `SEP_GLOBAL_BASE_ADDR` takes a multiple
+of 4 KiB; bits [11:0] read as zero. The SMU crossbar does not itself
 constrain envelope size.
 
 ifdef::backend-html5[]
@@ -255,8 +315,10 @@ endif::backend-pdf[]
 The DTP JTAG features, identification, and cross trigger settings are
 fields of the `CFG` parameter, of type `smu_pkg::smu_cfg_t`. `CFG` defaults to
 the `smu_pkg::SmuConfigs` preset that the `CFG_IDX` parameter selects:
-`smu_pkg::DefaultCfg` at the default index 0, or `smu_pkg::NoSepCfg`, which
-differs only in `SEP`, at index 1. A `CFG` passed directly takes precedence over
+`smu_pkg::DefaultCfg` at the default index 0, `smu_pkg::NoSepCfg`, which
+differs only in `SEP`, at index 1, `smu_pkg::ExtJtagCfg`, which differs only in
+`JTAG_ENABLE`, at index 2, or `smu_pkg::ExtJtagNoSepCfg`, which differs in both,
+at index 3. A `CFG` passed directly takes precedence over
 `CFG_IDX`. Flows that override parameters with `elaborate -param`, which cannot
 set a struct, select the preset through `CFG_IDX`.
 
@@ -326,28 +388,58 @@ The TDR length is `2 * (SMC ports + SEP ports + external ports) + 1`. Programmin
 order and `reset_enable` polarity are in the DTP JTAG chapter of the Technical
 Reference Manual.
 
+[[smu-ic-reset-gate]]
+=== Lifecycle gate of the overrides
+
+The DTP of the SMU gates the overrides with the debug levels of the SEP
+lifecycle controller (`sep_dbg_disable`). The "Level" columns below give the level of
+each port. "None" means that the override acts in each lifecycle state. While
+the level is 1 (closed), the SMU holds the `.ovrd` bit of the port at 0, and
+the reset follows its functional source. Thus a level that closes also releases
+an override that is in effect. The gate does not change `.val`, the TDR or the
+IC_RESET capture. A pair that the TDR holds acts again when the level opens,
+also a pair that a debugger wrote while the level was closed: it acts at the
+edge at which the level opens. Thus a debugger writes the TDR after it opens
+the level.
+
+The gate is in the DTP, after the select between the IC_RESET TDR of the DTP
+and the slices of an external JTAG block. It is the same with
+`CFG.JTAG_ENABLE` at 1 and at 0. It is an AND of each `.ovrd` bit and the inverse of its level.
+It has no flop and no synchronizer, so an SMC override still acts while a debug
+clock stop holds the PLL clocks.
+
+Each level comes from a flop on `clk_smu_i` that is not on a scan chain. It
+changes at a `clk_smu_i` edge, and a primary reset sets it to 1 with no clock
+edge. The SMC reset unit and the SEP main reset multiplexer follow the gate at
+once. The SEP reset controller synchronizes the per-IP selects with 2 flops on
+`clk_smu_i`, so these ports follow 2 `clk_smu_i` edges later, or at once at a
+primary reset. With `CFG.SEP=0`, each level is 0, and the gate is open.
+
+The cold and cool overrides have no gate. They assert the primary reset, which
+closes each level, so a gate would release them and apply them again in a loop.
+
 === SMC slice (TDI to TDO)
 
 The SMC slice covers the SMC reset domains and the 32 managed-subsystem (SS)
 cold and warm resets. Vector index `[31]` of each SS field is nearer TDI than
 `[0]`.
 
-[cols="<35%,<65%",options="header"]
+[cols="<35%,<40%,<25%",options="header"]
 |===
-|Port |Reset domain
-|`ss_warm_reset_n[31:0]` |Per-subsystem warm reset
-|`ss_cold_reset_n[31:0]` |Per-subsystem cold reset
-|`cold_reset_n` |SMC cold reset
-|`cool_reset_n` |SMC cool reset
-|`warm_reset_n` |SMC warm reset
-|`fuse_reset_n` |Fuse reset (nearest the SEP slice)
+|Port |Reset domain |Level
+|`ss_warm_reset_n[31:0]` |Per-subsystem warm reset |`stap_smc`
+|`ss_cold_reset_n[31:0]` |Per-subsystem cold reset |`stap_smc`
+|`cold_reset_n` |SMC cold reset |None
+|`cool_reset_n` |SMC cool reset |None
+|`warm_reset_n` |SMC warm reset |`stap_smc`
+|`fuse_reset_n` |Fuse reset (nearest the SEP slice) |`stap_smc`
 |===
 
 === SEP slice (TDI to TDO)
 
 When `CFG.SEP=1` the SEP slice covers the SEP main reset and the crypto, Key
 Manager, and TRNG resets consumed by `sep_reset_ctrl`. `abr_jtag_rst_n` is
-nearest TDI.
+nearest TDI. The `stap_sep` level gates each port of the SEP slice.
 
 [cols="<35%,<65%",options="header"]
 |===
@@ -371,6 +463,17 @@ width, and route `jtag_ic_reset_ext_o` to that logic. The parameter default
 (`jtag_tap_pkg::jtag_ic_reset_default_t`) is a single-override stub. Clear
 `JTAG_IC_RESET_ENABLE` when no external overrides are required.
 
+`CFG.JTAG_IC_RESET_EXT_GATE` selects the levels that gate each `.ovrd` bit of
+the external slice. While one selected level is 1, the SMU holds the bit at 0.
+Each preset selects `stap_smc`, the level of the SMC subsystem overrides. The
+field applies to all ports of the slice. The two OTP bridge levels are always
+0, so they do not close the gate. An all-zero field turns the gate off. The integrator then gates these
+overrides. When
+the field selects no level other than these two, `dtp` gives a build warning in
+Verilator and in each tool that does not define `SYNTHESIS`. A field that selects only a Case 1 level gives a weaker gate than
+`stap_smc`. The gate does not change the duty of the consumer to synchronize
+the override and to bypass it in test mode.
+
 Declare a new external override at each half's MSB so already-assigned TDR
 positions do not shift. Extra subsystem reset controls beyond the SMC slice
 use this typed port.
@@ -386,6 +489,7 @@ Type parameters are set internally based on SMC package types.
 |===
 |Parameter |SMU Default |Pass-through |Notes
 
+|`JTAG_ENABLE` |1 |Yes |0 moves the JTAG logic to an external JTAG block; see the external JTAG block section of the DTP integration page. With 0, the other JTAG fields except `JTAG_SMC_DBG_ENABLE`, `JTAG_NUM_EXTRA_STAPS` and `JTAG_IDCODE_*` have no effect in the SMU
 |`JTAG_BSR_ENABLE` |1 |Yes |Boundary scan enabled
 |`JTAG_EXTEST_TRAIN_ENABLE` |1 |Yes |
 |`JTAG_EXTEST_PULSE_ENABLE` |1 |Yes |
@@ -396,6 +500,7 @@ Type parameters are set internally based on SMC package types.
 |`JTAG_TMP_ENABLE` |1 |Yes |
 |`JTAG_TEST_RST_BYPASS_ENABLE` |0 |Yes |1 lets `test_en_i` select the combined TRST for the PTAP scan-control resets; with it set, scan can load the TAP registers in test mode; set it only when the test mode and scan access are qualified by the life-cycle state
 |`JTAG_IC_RESET_ENABLE` |1 |No |SMU routes this to the DTP's `JTAG_IC_RESET_EXT_ENABLE`; SMC and SEP slices are enabled inside the SMU instantiation (SMC unconditionally, SEP when `CFG.SEP=1`)
+|`JTAG_IC_RESET_EXT_GATE` |`stap_smc` |Yes |Lifecycle levels (`sep_lifecycle_ctrl_pkg::dbg_disable_t`) that gate the `.ovrd` bits of `jtag_ic_reset_ext_o` in the DTP; `stap_smc` in each preset (see <<smu-ic-reset-gate>>)
 |`JTAG_SMC_DBG_ENABLE` |1 |Yes |
 |`JTAG_SEP_DBG_ENABLE` |1 (`CFG.SEP=1`) |No |Derived internally from `CFG.SEP`
 |`JTAG_STAP_IO_ENABLE` |1 |Yes |
@@ -1036,7 +1141,7 @@ the SEP-to-SMC dedicated AXI connection.
 |===
 |Port |Direction |Width |SMU Connection
 
-|`jtag_reset_ctrl_i` |input |`smc_pkg::jtag_smc_reset_ctrl_t` |DTP `jtag_ic_reset_smc_o` (packed struct with `.ovrd` override enables and `.val` active-low override values)
+|`jtag_reset_ctrl_i` |input |`smc_pkg::jtag_smc_reset_ctrl_t` |DTP `jtag_ic_reset_smc_o`: the SMC slice of the DTP TDR, or `jtag_ic_reset_smc_i` with `CFG.JTAG_ENABLE=0`, after the lifecycle gate of the DTP (packed struct with `.ovrd` override enables and `.val` active-low override values); the fuse, warm and subsystem `.ovrd` bits are 0 while `stap_smc` is closed
 |===
 
 === DFD Signals
@@ -1164,6 +1269,13 @@ ports including clock, reset, JTAG, cross trigger, SMC-originated interfaces
 (AXI, GPIO, eFuse, PLL, PVT, memory), and SEP passthrough interfaces
 (memory macros, eFuse, crypto SRAM, SPI, AXI extension). Ports prefixed
 with `sep_` are only active when `CFG.SEP=1`.
+
+Each SMC and SEP memory port carries only the request and response of its
+macro. A macro's configuration, test, repair and power pins are not ports of
+`smu`, `smc` or `sep`. The adopter's memory implementation drives them as the
+selected macro requires, for example from static values, fuses or registers in
+its own peripheral window. The reference `smc_ip_integration.sv` and
+`sep_ip_integration.sv` tie every one of them to zero.
 
 ifdef::backend-html5[]
 The generated module and port pages are in the TRM under RTL Modules Reference.

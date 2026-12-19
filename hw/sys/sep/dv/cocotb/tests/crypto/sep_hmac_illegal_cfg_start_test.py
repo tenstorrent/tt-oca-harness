@@ -146,6 +146,7 @@ from seq_lib.sep_hmac_seq import (
     HMAC_INTR_STATE,
     HMAC_KEY,
     HMAC_KEY_LENGTH,
+    HMAC_KEY_NONE,
     HMAC_MSG_FIFO,
     HMAC_NUM_PUBLIC_KEY,
     HMAC_STATUS,
@@ -159,7 +160,7 @@ TEST = "sep_hmac_illegal_cfg_start_test"
 # hmac.hjson CFG.key_length: 6'b10_0000 is Key_None (:329); an all-zero or any other
 # unsupported value maps to it (:329). CFG.digest_size: an all-zero or invalid value maps to
 # SHA2_None (:272; hmac.adoc:110).
-KEY_NONE = 0x20
+KEY_NONE = HMAC_KEY_NONE
 DIGEST_ZERO = 0x0
 INVALID_DIGEST = (0b011, 0b101, 0b110, 0b111)
 INVALID_KEYLEN = tuple(v for v in range(32) if 2 <= bin(v).count("1") <= 5)

@@ -11,6 +11,18 @@ a read-locked field next to two unlocked ones. A staged word of the locked
 field equal to ``0xBADCAB1E`` fails the leaf as a test bug. The four secret
 fields carry their fixed named vectors. Every expected value comes from the staged image.
 
+Before its copies the image stores a sentinel to the KM SRAM words that hold the
+public-ID dump, the locked OR, the lock readback, the four secret rail words,
+``OTP_LIFE_CYCLE`` and ``OTP_DEMOTION_STATE``.
+KM SRAM keeps its content over ``rst_ni``, so without it a strap-1 copy that does not
+land would leave the strap-0 values, which equal the strap-1 goldens.
+``CTRL-KM-SENTINEL`` requires the sentinel to differ from every golden of those
+words (the seeded IDs and their complements, 0, the lock mask, all ones and the
+``OTP_LIFE_CYCLE`` encode of the staged LC_STATE), and
+in each leg requires the lock-readback word of KM SRAM to hold the sentinel at some
+clock between the clear of word 0 and the done marker, so the executed image has
+the pre-fill.
+
 Two legs, in this order: strap 0 (``secure_tm_req_i`` = 0, the bring-up) and
 strap 1 (a cold reset with ``secure_tm_req_i`` = 1 from before the release and
 a second real sense). Each leg releases the KM and waits for the image to
@@ -28,7 +40,8 @@ OTP_READ_LOCK holds the field's bit.
                         the KM-side lock.
   CHK-KM-ID-EFUSE-LOCK  a shadow read of the eFuse-read-locked field completes
                         with RRESP SLVERR and read data ``0xBADCAB1E``
-                        (``otp_fuse_controller.adoc:110-112``) and does not
+                        (``otp_fuse_controller.adoc:117-118``, section Shadow
+                        Register and JTAG Access Control) and does not
                         return its staged word; the same read of an unlocked
                         ID returns it, judged by the scoreboard.
   CHK-KM-ID-CSR         the 48 KMCSR words KM firmware read, the eFuse-locked
@@ -59,9 +72,16 @@ OTP_READ_LOCK holds the field's bit.
                         CHIPLET_UID, SIP_UID, SYS_UID and CLASS_KEY. A public
                         ID masked to zero reads VAL = 0 against a staged word
                         that is never 0. Control: CHK-KM-ID-CSR at strap 0.
-
-Logged, not graded: OBS-KM-OTHER-TM1 (the KM port public-ID taps at strap 1,
-``OTP_LIFE_CYCLE`` and ``OTP_DEMOTION_STATE`` at both straps).
+  CHK-KM-OTHER-TM1      strap 1: each KM port public-ID tap equals the dual-rail
+                        encode of its staged ID, and the ``OTP_LIFE_CYCLE`` word KM
+                        firmware read equals the strap-0 read and, at both
+                        straps, the differential encode ``{~lc, lc}`` of the
+                        staged LC_STATE (``:948``).
+                        ``hw/ip/key_manager/doc/architecture.adoc:912-918``: the
+                        public identities remain on the KM port in secure test mode;
+                        ``:920-922``: the life-cycle state is non-secret and neither
+                        locked nor wiped. The line also logs ``OTP_DEMOTION_STATE``
+                        at both straps and ``OTP_READ_LOCK``, which it does not grade.
 
 FCOV owner window (``env/sep_fcov_gate.py``): open in the strap-0 leg from the
 first CHK-KM-ID-PORT to its second run after the KM-side lock, so
@@ -78,7 +98,7 @@ import cocotb
 import pyuvm
 from cocotb.triggers import RisingEdge
 from env.sep_chk_log import diff_words, word_digest
-from env.sep_efuse_image import LC_PROD, SepEfuseImage
+from env.sep_efuse_image import LC_PROD, SepEfuseImage, lc_encode
 from env.sep_efuse_test_lib import rst_pulse, wait_bit
 from env.sep_fabric_common import RESP_SLVERR, resp_name
 from env.sep_fcov_gate import close_graded_window, open_graded_window
@@ -120,6 +140,9 @@ from seq_lib.sep_locked_field_irq_seq import SepLockedFieldIrq
 _MAX_SENSE_CYCLES = 20_000
 _MAX_KM_CYCLES = 50_000
 _STM_BOUND = 16
+# SENTINEL of km_rom_otp_id.S: the image stores it to KM SRAM words 1..50 and
+# 83..88 before it copies, so a copy store that does not land leaves it there.
+_SENTINEL = 0xC0DE5E17
 
 TEST = "sep_efuse_km_public_id_test"
 
@@ -142,6 +165,7 @@ class sep_efuse_km_public_id_test(sep_base_test):
         "CHK-KM-SECRET-TM0",
         "CHK-KM-SECRET-TM1",
         "CHK-KM-PUBID-TM1",
+        "CHK-KM-OTHER-TM1",
     )
 
     def _check_port(self, cfg: SepKmOtpIdCfg, when: str) -> None:
@@ -212,9 +236,13 @@ class sep_efuse_km_public_id_test(sep_base_test):
         return [(value >> (WORD_BITS * i)) & WORD_MASK for i in range(count)]
 
     async def _wait_km_done(self, leg: str) -> None:
-        """Wait for word 0 to leave the marker (the image clears it first), then for it."""
+        """Wait for word 0 to leave the marker (the image clears it first), then for it.
+
+        CTRL-KM-SENTINEL: between those two points KM SRAM word ``LOCK_READBACK_WORD``
+        holds the sentinel, which only the pre-fill of the executed image stores there."""
         dut: Any = cocotb.top
         cleared = None
+        prefill = None
         for cycle in range(1, _MAX_KM_CYCLES + 1):
             await RisingEdge(dut.clk_i)
             word0 = self.rd(dut.km_sram_word0_o, allow_unknown=True)
@@ -222,6 +250,8 @@ class sep_efuse_km_public_id_test(sep_base_test):
                 if word0 != DONE_MARKER:
                     cleared = cycle
                 continue
+            if prefill is None and self._km_sram_words()[LOCK_READBACK_WORD] == _SENTINEL:
+                prefill = cycle
             if word0 == DONE_MARKER:
                 self.logger.info(
                     "STEP KM firmware done (%s) after %d cycles, word 0 left the marker at %d",
@@ -229,6 +259,13 @@ class sep_efuse_km_public_id_test(sep_base_test):
                     cycle,
                     cleared,
                 )
+                line = (
+                    f"leg={leg} word={LOCK_READBACK_WORD} sentinel=0x{_SENTINEL:08x} "
+                    f"prefill_cycle={prefill} "
+                    f"final=0x{self._km_sram_words()[LOCK_READBACK_WORD]:08x}"
+                )
+                assert prefill is not None, f"CTRL-MISSING KM-SENTINEL: {line}"
+                self.logger.info("CTRL-KM-SENTINEL seen: %s", line)
                 return
         word0 = self.rd(dut.km_sram_word0_o, allow_unknown=True)
         raise AssertionError(
@@ -246,7 +283,7 @@ class sep_efuse_km_public_id_test(sep_base_test):
         await self._wait_km_done(leg)
         return self._km_sram_words()
 
-    def _secret_check(self, sram: list[int], strap: int) -> tuple[bool, str]:
+    def _secret_check(self, sram: list[int], strap: int, stm: int) -> tuple[bool, str]:
         vals = sram[SECRET_VAL_WORD : SECRET_VAL_WORD + SECRET_WORDS]
         rails = sram[SECRET_RAIL_WORD : SECRET_RAIL_WORD + len(KM_SECRET_FIELDS)]
         want = secret_val_words(SECRETS) if strap == 0 else [0] * SECRET_WORDS
@@ -257,16 +294,31 @@ class sep_efuse_km_public_id_test(sep_base_test):
             if r != RAIL_ALL_ONES
         ]
         line = (
-            f"strap={strap} secure_tm_o={strap} val_words={SECRET_WORDS} "
+            f"strap={strap} secure_tm_o={stm} val_words={SECRET_WORDS} "
             f"val_match={SECRET_WORDS - len(diff_words(vals, want))}/{SECRET_WORDS} "
             f"val_sha={word_digest(vals)} expected_sha={word_digest(want)} rails="
             + ",".join(f"0x{r:08x}" for r in rails)
         )
         return not bad, line + ("" if not bad else ": " + "; ".join(bad[:8]))
 
+    def _check_sentinel(self, cfg: SepKmOtpIdCfg) -> None:
+        """CTRL-KM-SENTINEL: the image's sentinel differs from every golden it pre-fills."""
+        goldens = {
+            "public_id": expected_window(cfg.ids),
+            "locked_or": [0],
+            "lock_readback": [km_id_lock_mask()],
+            "rail": [RAIL_ALL_ONES],
+            "life_cycle": [lc_encode(LC_PROD)],
+        }
+        hits = [name for name, words in goldens.items() if _SENTINEL in words]
+        line = f"sentinel=0x{_SENTINEL:08x} goldens={','.join(goldens)} equal={','.join(hits)}"
+        assert not hits, f"CTRL-MISSING KM-SENTINEL: {line}"
+        self.logger.info("CTRL-KM-SENTINEL seen: %s", line)
+
     async def run_scenario(self) -> None:
         cfg = SepKmOtpIdCfg(self.random_seed())
         self.logger.info("KM public-ID readout: %s", cfg.summary())
+        self._check_sentinel(cfg)
 
         img = self.select_efuse_image(lc_raw=LC_PROD, fixed=cfg.image_fixed())
         assert img.lc_raw() == LC_PROD, "test bug: image LC_STATE is not PROD"
@@ -284,7 +336,7 @@ class sep_efuse_km_public_id_test(sep_base_test):
         finally:
             close_graded_window(self.logger)
 
-        ok0, line0 = self._secret_check(sram, 0)
+        ok0, line0 = self._secret_check(sram, 0, self.rd_known(cocotb.top.secure_tm_o))
         assert ok0, f"CHK-KM-SECRET-TM0 FAIL: {line0}"
         self.logger.info("CHK-KM-SECRET-TM0 PASS: %s", line0)
         other0 = (sram[LIFE_CYCLE_WORD], sram[DEMOTION_WORD])
@@ -329,7 +381,7 @@ class sep_efuse_km_public_id_test(sep_base_test):
         return sram
 
     async def _strap1_leg(self, cfg: SepKmOtpIdCfg, other0: tuple[int, int]) -> None:
-        """Strap 1: CHK-KM-SECRET-TM1, CHK-KM-PUBID-TM1 and OBS-KM-OTHER-TM1."""
+        """Strap 1: CHK-KM-SECRET-TM1, CHK-KM-PUBID-TM1 and CHK-KM-OTHER-TM1."""
         # Strap-1 leg: cold reset with the strap at 1, second real sense.
         dut: Any = cocotb.top
         await rst_pulse(self, strap=1)
@@ -342,10 +394,10 @@ class sep_efuse_km_public_id_test(sep_base_test):
             f"{_STM_BOUND} cycles after sensing with the strap at 1"
         )
         self.logger.info("STEP strap=1 secure_tm_o=1 after the second sense")
-        port = {f: self.rd(getattr(dut, _PROBES[f]), allow_unknown=True) for f in ID_FIELDS}
+        port = {f: self.rd_known(getattr(dut, _PROBES[f])) for f in ID_FIELDS}
         sram1 = await self._km_run("strap1")
 
-        ok1, line1 = self._secret_check(sram1, 1)
+        ok1, line1 = self._secret_check(sram1, 1, self.rd_known(dut.secure_tm_o))
         assert ok1, f"CHK-KM-SECRET-TM1 FAIL: {line1}"
         self.logger.info("CHK-KM-SECRET-TM1 PASS: %s control_tm0=1", line1)
 
@@ -365,18 +417,21 @@ class sep_efuse_km_public_id_test(sep_base_test):
             zero1,
             word_digest(opened1),
         )
-        self.logger.info(
-            "OBS-KM-OTHER-TM1: KM port public-ID taps equal to staged at strap 1: %s",
-            ",".join(f"{f}:{int(port[f] == dual_rail(cfg.ids[f]))}" for f in ID_FIELDS),
+        # The public IDs stay on the KM port in secure test mode, and the
+        # life-cycle state is neither locked nor wiped (key_manager architecture.adoc,
+        # Public identity delivery and Life-cycle state).
+        taps_eq = {f: int(port[f] == dual_rail(cfg.ids[f])) for f in ID_FIELDS}
+        fields = (
+            "taps_eq_staged="
+            + ",".join(f"{f}:{taps_eq[f]}" for f in ID_FIELDS)
+            + f" OTP_LIFE_CYCLE strap0=0x{other0[0]:08x} strap1=0x{sram1[LIFE_CYCLE_WORD]:08x}"
+            + f" OTP_DEMOTION_STATE strap0=0x{other0[1]:08x}"
+            + f" strap1=0x{sram1[DEMOTION_WORD]:08x}"
+            + f" OTP_READ_LOCK strap1=0x{sram1[LOCK_READBACK_WORD]:08x}"
+            + f" locked_or strap1=0x{sram1[LOCKED_OR_WORD]:08x}"
         )
-        self.logger.info(
-            "OBS-KM-OTHER-TM1: OTP_LIFE_CYCLE strap0=0x%08x strap1=0x%08x "
-            "OTP_DEMOTION_STATE strap0=0x%08x strap1=0x%08x OTP_READ_LOCK strap1=0x%08x "
-            "locked_or strap1=0x%08x",
-            other0[0],
-            sram1[LIFE_CYCLE_WORD],
-            other0[1],
-            sram1[DEMOTION_WORD],
-            sram1[LOCK_READBACK_WORD],
-            sram1[LOCKED_OR_WORD],
-        )
+        lc_exp = lc_encode(LC_PROD)
+        fields += f" OTP_LIFE_CYCLE exp=0x{lc_exp:08x}"
+        lc_ok = sram1[LIFE_CYCLE_WORD] == other0[0] == lc_exp
+        assert all(taps_eq.values()) and lc_ok, f"CHK-KM-OTHER-TM1 FAIL: strap=1 {fields}"
+        self.logger.info("CHK-KM-OTHER-TM1 PASS: strap=1 %s", fields)

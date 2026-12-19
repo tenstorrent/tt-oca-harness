@@ -1,33 +1,21 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
-"""UART 16550 release of a latched reception timeout.
-
-Reproduces #3388: a reception timeout latched in FIFO mode survives
-FCR.FIFO_ENABLE=0 (irq stays high and IIR reads 0x0C, a state the 16550 has no
-encoding for).
+"""UART 16550 release and masking of a latched reception timeout.
 
 Each leg starts from a fresh FIFO-mode reception timeout (FIFOs enabled,
 IER.ERBFI=1, one character received, four idle character times, IIR id 6 and
 irq high) and then applies one software action:
 
-(a) FCR.FIFO_ENABLE=0                        -> CHK-TO-FIFODIS (graded)
-(b) FCR.RCVR_FIFO_RESET=1 with FIFOs enabled -> CHK-TO-RXRST   (observed only)
-(c) IER=0 with FIFOs enabled                 -> CHK-TO-IERMASK (observed only)
+(a) FCR.FIFO_ENABLE=0                        -> CHK-TO-FIFODIS
+(b) FCR.RCVR_FIFO_RESET=1 with FIFOs enabled -> CHK-TO-RXRST
+(c) IER=0 with FIFOs enabled                 -> CHK-TO-IERMASK, then
+    IER.ERBFI=1 again                        -> CHK-TO-IERUNMASK
 
-Only leg (a) is graded: after FIFO_ENABLE=0 the timeout is released, so irq is
-0 and IIR does not report id 6 with the FIFOs disabled. The basis is
-``../doc/architecture.adoc``: changing ``FCR.FIFO_ENABLE`` clears both FIFOs
-and the holding state (lines 24-26), and the timeout is a FIFO-mode request
-cleared by an RBR read (lines 111-112), so nothing it reports can outlive FIFO
-mode. Neither sentence states the release outright; #3388 asks the owner to
-state it, and until then the golden is the 16550 standard. Leg (b) is observed
-only because the 16550 does not say whether a receiver FIFO reset releases the
-latch. Leg (c) is observed only because the same document states that the
-timeout request is not gated by IER (lines 111-113 and 133), so the 16550
-masking rule is a spec question for the owner, not a graded contract. Every
-leg's precondition is asserted outright, and so is the control (FIFOs enabled,
-an RBR read drops irq). The graded mismatch is reported on the first line of
-the assertion message under its ``CHK-TO-FIFODIS FAIL`` tag.
+``../doc/architecture.adoc`` (interrupt service table): a receive FIFO reset or
+a change of FCR.FIFO_ENABLE clears the latched timeout, and IER.ERBFI controls
+it. So (a) and (b) leave no interrupt pending, (c) drops irq while the latch
+stays set, and re-enabling ERBFI reports it again until an RBR read releases
+it (control). Every mismatch is collected and reported together.
 """
 
 from __future__ import annotations
@@ -42,6 +30,8 @@ from uart_16550_base_test import (
 )
 
 IIR_TIMEOUT_LOW_NIBBLE = 0xC  # INTERRUPT_PENDING=0, INTERRUPT_ID=6
+IIR_NONE_FIFO_OFF = 0x01  # FIFOS_ENABLED=0, INTERRUPT_PENDING=1
+IIR_NONE_FIFO_ON = 0xC1  # FIFOS_ENABLED=3, INTERRUPT_PENDING=1
 
 
 async def observe(tb: Uart16550Tb, tag: str) -> tuple[int, int]:
@@ -88,46 +78,38 @@ async def fcr_write(tb: Uart16550Tb, *, fifo_enable: int, rcvr_fifo_reset: int =
 async def uart_16550_timeout_latch_release_test(dut) -> None:
     tb = Uart16550Tb(dut, name="uart_16550_timeout_latch_release_test")
     await tb.start()
+    fails: list[str] = []
+
+    def check(tag: str, iir: int, irq: int, exp_iir: int, exp_irq: int) -> None:
+        line = f"{tag} iir=0x{iir:02x} irq={irq} expected iir=0x{exp_iir:02x} irq={exp_irq}"
+        tb.log.info(line)
+        if (iir, irq) != (exp_iir, exp_irq):
+            fails.append(line)
 
     # ---- leg (a): FIFO_ENABLE=0 after a latched timeout ------------------
     await arm_timeout(tb, "leg-a")
     await fcr_write(tb, fifo_enable=0)
     await tb.wait_frames(1)
-    iir_dis, irq_dis = await observe(tb, "leg-a after FIFO_ENABLE=0")
-    fifodis_line = (
-        f"CHK-TO-FIFODIS iir=0x{iir_dis:02x} irq={irq_dis} expected irq=0 and IIR not 0x0c"
-    )
-    tb.log.info(fifodis_line)
-    fifodis_released = irq_dis == 0 and iir_dis != 0x0C
-    # The only release path the RTL offers: FIFOs back on, then an RBR read.
-    await fcr_write(tb, fifo_enable=1)
-    await tb.read(MAIN.RBR_REG_ADDR)
-    await observe(tb, "leg-a after FIFO_ENABLE=1 + RBR read")
+    check("CHK-TO-FIFODIS", *await observe(tb, "leg-a after FIFO_ENABLE=0"), IIR_NONE_FIFO_OFF, 0)
 
-    # ---- leg (b): RCVR_FIFO_RESET with FIFOs enabled (observed only) -----
+    # ---- leg (b): RCVR_FIFO_RESET with FIFOs enabled ---------------------
     await arm_timeout(tb, "leg-b")
     await fcr_write(tb, fifo_enable=1, rcvr_fifo_reset=1)
     await tb.wait_frames(1)
-    iir_b, irq_b = await observe(tb, "leg-b after RCVR_FIFO_RESET")
-    tb.log.info("CHK-TO-RXRST iir=0x%02x irq=%d (observed only)", iir_b, irq_b)
-    await tb.read(MAIN.RBR_REG_ADDR)
-    await observe(tb, "leg-b after RBR read on the empty FIFO")
+    check("CHK-TO-RXRST", *await observe(tb, "leg-b after RCVR_FIFO_RESET"), IIR_NONE_FIFO_ON, 0)
 
-    # ---- leg (c): IER=0 with FIFOs enabled (observed only) ---------------
+    # ---- leg (c): IER=0 masks, IER.ERBFI=1 reports it again --------------
     await arm_timeout(tb, "leg-c")
     await tb.write(MAIN.IER_REG_ADDR, 0)
-    await tb.wait_frames(1)
-    iir_c, irq_c = await observe(tb, "leg-c after IER=0")
-    tb.log.info("CHK-TO-IERMASK iir=0x%02x irq=%d (observed only)", iir_c, irq_c)
+    check("CHK-TO-IERMASK", *await observe(tb, "leg-c after IER=0"), IIR_NONE_FIFO_ON, 0)
+    ier = MAIN.UART_16550_MAIN_IER_reg_u()
+    ier.f.erbfi = 1
+    await tb.write(MAIN.IER_REG_ADDR, ier.val)
+    check("CHK-TO-IERUNMASK", *await observe(tb, "leg-c after IER.ERBFI=1"), 0xCC, 1)
 
     # ---- control: FIFOs enabled, RBR read --------------------------------
-    await tb.write(MAIN.IER_REG_ADDR, 1)
     await tb.read(MAIN.RBR_REG_ADDR)
-    iir_ctrl, irq_ctrl = await observe(tb, "control after RBR read in FIFO mode")
-    tb.log.info("CHK-TO-CTRL iir=0x%02x irq=%d", iir_ctrl, irq_ctrl)
-    assert irq_ctrl == 0, "control: irq still high after RBR read in FIFO mode"
+    check("CHK-TO-CTRL", *await observe(tb, "control after RBR read"), IIR_NONE_FIFO_ON, 0)
 
-    assert fifodis_released, (
-        "CHK-TO-FIFODIS FAIL: a latched reception timeout survives FIFO_ENABLE=0\n" + fifodis_line
-    )
+    assert not fails, "CHK-TO FAIL:\n" + "\n".join(fails)
     tb.log.info("uart_16550_timeout_latch_release_test PASSED")

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
 
+With `CFG.JTAG_ENABLE=0` (`ExtJtagCfg`, `ExtJtagNoSepCfg`) the SMU holds no TAP: it ignores the JTAG pin inputs, drives constant values on the JTAG pin outputs, and takes the TAP side of an external JTAG block on the `jtag_*` ports that list "External JTAG block". All zeros is the closed value of each of these inputs. With `CFG.JTAG_ENABLE=1` the SMU ignores them.
+
 [.small,stretch]
 .SMU Port Declaration
 [%autowidth,options="header",frame=all,grid=all]
@@ -53,7 +55,29 @@
 |`jtag_ptap_state_o` |`jtag_tap_pkg::tap_state_e` |Output |- |Current PTAP TAP state. |Debug infrastructure |N/A
 |`jtag_ptap_inst_decoded_o` |`jtag_inst_reg_pkg::jtag_instruction_decoded_e` |Output |- |Current decoded PTAP instruction. |Debug infrastructure |N/A
 
-|`jtag_ic_reset_ext_o` |`ic_reset_ext_t` |Output |`$bits(ic_reset_ext_t)` |External JTAG IC_RESET override slice. Integrator-defined packed struct with `.ovrd` override enables and `.val` active-low override values. Driven by the DTP's `jtag_ic_reset_ext_o` when `CFG.JTAG_IC_RESET_ENABLE=1`, otherwise tied to '0. An integrator needing JTAG reset overrides for logic outside the SMU sets `ic_reset_ext_t` to their own override struct and routes this port to it; the SMU does not define that type. |Integrator-defined reset overrides |N/A
+|`jtag_ic_reset_ext_o` |`ic_reset_ext_t` |Output |`$bits(ic_reset_ext_t)` |External JTAG IC_RESET override slice. Integrator-defined packed struct with `.ovrd` override enables and `.val` active-low override values. Driven by the DTP's `jtag_ic_reset_ext_o` when `CFG.JTAG_IC_RESET_ENABLE=1`, otherwise tied to '0. An integrator needing JTAG reset overrides for logic outside the SMU sets `ic_reset_ext_t` to their own override struct and routes this port to it; the SMU does not define that type. Each `.ovrd` bit is 0 while a level that `CFG.JTAG_IC_RESET_EXT_GATE` selects is 1 (`stap_smc` in each preset). With `CFG.JTAG_ENABLE=0`, `.ovrd` is 0 and `.val` is all ones. |Integrator-defined reset overrides |N/A
+
+|`jtag_clock_stop_i` |`logic` |Input |1 |DEBUG_CONTROL clock stop, TCK domain of the external JTAG block. Read only when `CFG.JTAG_ENABLE=0`. |External JTAG block |'0
+|`jtag_cla_clock_stop_en_i` |`logic` |Input |1 |DEBUG_CONTROL CLA clock-stop enable, TCK domain. Read only when `CFG.JTAG_ENABLE=0`. |External JTAG block |'0
+|`jtag_boot_stall_ovrd_i` |`logic` |Input |1 |DEBUG_CONTROL boot-stall override, TCK domain; the SMC synchronizes it. Read only when `CFG.JTAG_ENABLE=0`. |External JTAG block |'0
+|`jtag_boot_stall_i` |`logic` |Input |1 |DEBUG_CONTROL boot stall, applied while `jtag_boot_stall_ovrd_i` is 1. Read only when `CFG.JTAG_ENABLE=0`. |External JTAG block |'0
+|`dtp_cla_clock_stop_o` |`logic` |Output |1 |OR of the DTP clock-stop request lanes, combinational. The external JTAG block synchronizes it to TCK. Driven for each `CFG.JTAG_ENABLE`. |External JTAG block |N/A
+|`jtag_ic_reset_smc_i` |`smc_pkg::jtag_smc_reset_ctrl_t` |Input |136 |SMC slice of the IC_RESET overrides (`.ovrd`, `.val`). No synchronizer: an override must assert while a debug clock stop gates the clocks. Read only when `CFG.JTAG_ENABLE=0`. The SMU holds the fuse, warm and subsystem `.ovrd` bits at 0 while `stap_smc` is 1 (closed). |External JTAG block |`.ovrd = '0`, `.val = '1`
+|`jtag_ic_reset_sep_i` |`sep_pkg::jtag_sep_reset_ctrl_t` |Input |16 |SEP slice of the IC_RESET overrides. Read only when `CFG.JTAG_ENABLE=0` and `CFG.SEP=1`. The SMU holds each `.ovrd` bit at 0 while `stap_sep` is 1 (closed). |External JTAG block |`.ovrd = '0`, `.val = '1`
+|`jtag_smc_dmi_tdr_i` |`jtag_tap_pkg::dmi_tdr_req_t` |Input |44 |SMC fabric JTAG2AXI DMI TDR I/O (`.tck`, `.capture`, `.update`, `.tdr`); `.tck` is a clock root. Read only when `CFG.JTAG_ENABLE=0`. |External JTAG block |'0
+|`jtag_smc_dmi_tdr_o` |`jtag_tap_pkg::dmi_tdr_rsp_t` |Output |41 |SMC fabric JTAG2AXI DMI capture value, in the TCK domain of `jtag_smc_dmi_tdr_i`; 0 when `CFG.JTAG_ENABLE=1`. |External JTAG block |N/A
+|`jtag_smc_otp_dmi_tdr_i` |`jtag_tap_pkg::dmi_tdr_req_t` |Input |44 |SMC OTP JTAG2AXI DMI TDR I/O, as `jtag_smc_dmi_tdr_i`. |External JTAG block |'0
+|`jtag_smc_otp_dmi_tdr_o` |`jtag_tap_pkg::dmi_tdr_rsp_t` |Output |41 |SMC OTP JTAG2AXI DMI capture value, as `jtag_smc_dmi_tdr_o`. |External JTAG block |N/A
+|`jtag_sep_otp_dmi_tdr_i` |`jtag_tap_pkg::dmi_tdr_req_t` |Input |44 |SEP OTP JTAG2AXI DMI TDR I/O, as `jtag_smc_dmi_tdr_i`. |External JTAG block |'0
+|`jtag_sep_otp_dmi_tdr_o` |`jtag_tap_pkg::dmi_tdr_rsp_t` |Output |41 |SEP OTP JTAG2AXI DMI capture value, as `jtag_smc_dmi_tdr_o`. |External JTAG block |N/A
+|`jtag_smc_cpu_client_tap_ctrl_i` |`prim_jtag_pkg::jtag_tap_ctrl_t` |Input |- |SMC CPU debug TAP control; `.tck` is a clock root and `.trst_n` = 0 holds the TAP in reset. Read only when `CFG.JTAG_ENABLE=0`. |External JTAG block |'0
+|`jtag_smc_cpu_client_tdi_i` |`logic` |Input |1 |SMC CPU debug TAP TDI. |External JTAG block |'0
+|`jtag_smc_cpu_client_tdo_o` |`logic` |Output |1 |SMC CPU debug TAP TDO; 0 when `CFG.JTAG_ENABLE=1`. |External JTAG block |N/A
+|`jtag_sep_cpu_client_tap_ctrl_i` |`prim_jtag_pkg::jtag_tap_ctrl_t` |Input |- |SEP CPU debug TAP control, as `jtag_smc_cpu_client_tap_ctrl_i`. Ignored when `CFG.SEP=0`. |External JTAG block |'0
+|`jtag_sep_cpu_client_tdi_i` |`logic` |Input |1 |SEP CPU debug TAP TDI. |External JTAG block |'0
+|`jtag_sep_cpu_client_tdo_o` |`logic` |Output |1 |SEP CPU debug TAP TDO; 0 when `CFG.JTAG_ENABLE=1` or `CFG.SEP=0`. |External JTAG block |N/A
+|`sep_dbg_disable_o` |`sep_lifecycle_ctrl_pkg::dbg_disable_t` |Output |11 |Lifecycle debug and test disables (1 = closed), from the off-scan flops of the SEP lifecycle controller in `clk_smu_i`, which reset to closed (the two OTP bridge fields are always 0). All 0 when `CFG.SEP=0`. The external JTAG block synchronizes each field into the clock domain of its gate. Driven for each `CFG.JTAG_ENABLE`. |External JTAG block |N/A
+|`powergood_stable_o` |`logic` |Output |1 |Stretched power good: the power-on reset of the JTAG logic of the external JTAG block, also its scan reset in test mode. Driven for each `CFG.JTAG_ENABLE`. |External JTAG block |N/A
 
 |`xtrig_ctm_src_req_o` |`logic` |Output |`[XtrigNumIntCt-1:0]` |Cross trigger source requests. The SMU exposes DTP lanes above the SMC reservation (`smu_pkg::XtrigSmcIntCtLanes`). |Cross trigger network |N/A
 |`xtrig_ctm_src_ack_i` |`logic` |Input |`[XtrigNumIntCt-1:0]` |Cross trigger source acknowledges. Used only by point-to-point lanes; unused in wire-OR and toggle mode. |Cross trigger network |Tie to '0 on wire-OR and toggle lanes
@@ -140,14 +164,16 @@
 |`isolate_req_ack_i` |`logic` |Input |`[31:0]` |Isolation acknowledge from 32 subsystems; bit i high ends the isolation sequence's wait for subsystem i. Lower it before `isolate_req_o[i]` falls. |Subsystems |Tie to '0 if unused
 |`isolate_req_o` |`logic` |Output |`[31:0]` |Isolation request output for 32 subsystems. |Subsystems |N/A
 |`ss_reset_complete_i` |`logic` |Input |`[31:0]` |Subsystem reset completion status. |Subsystems |32'hFFFFFFFF
-|`ss_config_o` |`logic` |Output |`[31:0]` |Subsystem configuration output. |Subsystems |N/A
+|`ss_config_o` |`logic` |Output |`[31:0]` |Subsystem configuration output; the `SS_CONFIG` register itself. `SS_CONFIG_LOCK` blocks writes and does not gate the output. Resets to 0 with the primary reset. |Subsystems |N/A
 |`ss_reset_ctrl_o` |`smc_reset_unit_pkg::reset_ctrl_t` |Output |`[31:0]` |Subsystem reset control output array. |Subsystems |N/A
 |`sync_irq_o` |`logic` |Output |1 |Software-controlled global synchronisation bit (`SYNC_REG.sync` in the SMC reset unit). Not an interrupt aggregate output. |External systems |N/A
 |`gpio_interrupt_o` |`logic` |Output |`[NumGpioWraps-1:0]` |Raw GPIO interrupt vector from the padring, one bit per GPIO wrap (bonded + unbonded). Passed through from SMC. Software reads GPIO status registers to identify the interrupt source. |SMC → external consumers |N/A, leave floating if unused
 |`uart_interrupt_o` |`logic` |Output |`[NumUart-1:0]` |Raw UART interrupt outputs, one bit per UART instance, in the peripheral clock domain. Passed through from SMC. |SMC → external consumers |N/A, leave floating if unused
+|`i2c_interrupt_o` |`logic` |Output |`[NumI2c-1:0]` |Raw I2C interrupt outputs, one bit per I2C instance, in the peripheral clock domain. Passed through from SMC. Each bit is a combinational OR of the instance's enabled interrupt-state flops and can glitch; a consumer in another clock domain synchronizes it. |SMC → external consumers |N/A, leave floating if unused
+|`i3c_interrupt_o` |`logic` |Output |`[NumI3c-1:0]` |Raw I3C interrupt outputs, one bit per I3C instance, in the peripheral clock domain. Passed through from SMC. Each bit is a combinational OR of the instance's enabled interrupt-state flops and can glitch; a consumer in another clock domain synchronizes it. |SMC → external consumers |N/A, leave floating if unused
 
-|`smc_rom_intf_req_o` |`rom_req_t` |Output |- |SMC ROM memory interface request. |Boot ROM |N/A
-|`smc_rom_intf_rsp_i` |`rom_rsp_t` |Input |- |SMC ROM memory interface response. |Boot ROM |N/A
+|`smc_rom_intf_req_o` |`rom_req_t` |Output |- |SMC ROM memory interface request. Members and bit positions: SMC Boot ROM chapter, SMC ROM request and response members table. |Boot ROM |N/A
+|`smc_rom_intf_rsp_i` |`rom_rsp_t` |Input |- |SMC ROM memory interface response. Members and bit positions: SMC Boot ROM chapter, SMC ROM request and response members table. |Boot ROM |N/A
 |`smc_scratch_ram_intf_req_o` |`scratch_ram_req_t` |Output |`[31:0]` |SMC scratch RAM interface requests. |Scratch RAM banks |N/A
 |`smc_scratch_ram_intf_rsp_i` |`scratch_ram_rsp_t` |Input |`[31:0]` |SMC scratch RAM interface responses. |Scratch RAM banks |N/A
 |`smc_l1_icache_tag_intf_req_o` |`l1_icache_tag_req_t` |Output |`[3:0]` |SMC L1 I-cache tag interface requests. |I-cache tag banks |N/A

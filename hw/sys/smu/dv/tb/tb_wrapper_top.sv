@@ -539,6 +539,8 @@ module smu_wrapper_uvm_top
   logic secure_tm_w;
   logic [smc_pkg::NumGpioWraps-1:0]   gpio_interrupt_w;
   logic [smc_config_pkg::NumUart-1:0] uart_interrupt_w;
+  logic [smc_config_pkg::NumI2c-1:0]  i2c_interrupt_w;
+  logic [smc_config_pkg::NumI3c-1:0]  i3c_interrupt_w;
 
   always_comb begin
     smc_ext_interrupts_w = '0;
@@ -555,6 +557,8 @@ module smu_wrapper_uvm_top
   assign tb_smc_wdt_second_timeout = smc_ras_w.wdt_second_timeout;
   assign tb_gpio_interrupt         = gpio_interrupt_w;
   assign tb_uart_interrupt         = uart_interrupt_w;
+  assign tb_i2c_interrupt          = i2c_interrupt_w;
+  assign tb_i3c_interrupt          = i3c_interrupt_w;
 
   always_comb begin
     for (int ss = 0; ss < 32; ss++) begin
@@ -1034,6 +1038,142 @@ module smu_wrapper_uvm_top
   assign smc_test_pass_o = smc_scratch_0_o == SmcTestPass;
   assign smc_test_fail_o = smc_scratch_0_o == SmcTestFail;
 
+  // ------------------------------------------------------------------
+  // SMU first-stage boot: what the SEP BL1 to SMC BL1 handoff tests observe, and the bench
+  // stand-ins that replace the OCCP host (SMU_DEFERRED_DISPOSITION.adoc, "Bench stand-ins and
+  // exceptions").
+  // ------------------------------------------------------------------
+  // SEP cold_scratch[0..3]: the verdict, the last status, the detail and the warning slot.
+  // Explicit per-index assigns: a cross-hierarchy indexed XMR is not portable.
+`define SMU_SEP_COLD_SCRATCH(i) \
+    u_dut.u_smu.gen_sep.u_sep.u_sep_system_peripherals.u_sep_system_csr.u_sep_scratch_reg_cold \
+        .field_storage.SCRATCH[i].data.value
+  assign sep_cold_scratch_0_o = `SMU_SEP_COLD_SCRATCH(0);
+  assign sep_cold_scratch_1_o = `SMU_SEP_COLD_SCRATCH(1);
+  assign sep_cold_scratch_2_o = `SMU_SEP_COLD_SCRATCH(2);
+  assign sep_cold_scratch_3_o = `SMU_SEP_COLD_SCRATCH(3);
+`undef SMU_SEP_COLD_SCRATCH
+
+  // The SMC coordination scratch registers and RESET_CTRL.
+  assign smc_scratch_1_o =
+        u_dut.u_smu.u_smc.u_smc_cpu_wrapper.u_smc_cpu_ctrl_wrap.scratch_reg[1];
+  assign smc_scratch_2_o =
+        u_dut.u_smu.u_smc.u_smc_cpu_wrapper.u_smc_cpu_ctrl_wrap.scratch_reg[2];
+  assign smc_scratch_3_o =
+        u_dut.u_smu.u_smc.u_smc_cpu_wrapper.u_smc_cpu_ctrl_wrap.scratch_reg[3];
+  assign smc_scratch_8_o =
+        u_dut.u_smu.u_smc.u_smc_cpu_wrapper.u_smc_cpu_ctrl_wrap.scratch_reg[8];
+  assign smc_scratch_9_o =
+        u_dut.u_smu.u_smc.u_smc_cpu_wrapper.u_smc_cpu_ctrl_wrap.scratch_reg[9];
+  assign smc_reset_ctrl_o = 32'(
+        u_dut.u_smu.u_smc.u_smc_cpu_wrapper.u_smc_cpu_ctrl_wrap.reset_ctrl_reg_value_n0_scan);
+  // RESET_CTRL does not store its pulse-start bits, so a hart 0 pulse shows only on this strobe.
+  assign smc_core0_pulse_start_o =
+        u_dut.u_smu.u_smc.u_smc_cpu_wrapper.u_smc_cpu_ctrl_wrap.core_resets_pulse_start[0];
+
+  // The PC each SMC hart last retired.
+  assign smc_hart_pc_0_o = 64'(u_dut.u_smu.u_smc.u_smc_cpu_wrapper.u_smc_cpu.wb_reg_pc_raw[0]);
+  assign smc_hart_pc_1_o = 64'(u_dut.u_smu.u_smc.u_smc_cpu_wrapper.u_smc_cpu.wb_reg_pc_raw[1]);
+  assign smc_hart_pc_2_o = 64'(u_dut.u_smu.u_smc.u_smc_cpu_wrapper.u_smc_cpu.wb_reg_pc_raw[2]);
+  assign smc_hart_pc_3_o = 64'(u_dut.u_smu.u_smc.u_smc_cpu_wrapper.u_smc_cpu.wb_reg_pc_raw[3]);
+
+  // SEP mailbox 0: the first four words pushed through each port, oldest in the low word, and
+  // the number pushed. Port 0 is the SEP's outbound port, port 1 the inbound port the SMC
+  // writes through the SEP aperture.
+`define SMU_SEP_MBOX0 \
+    u_dut.u_smu.gen_sep.u_sep.u_sep_system_peripherals.u_sep_axil_mailbox.gen_mailbox[0] \
+        .u_axi_lite_mailbox
+  logic [1:0][3:0][31:0] sep_mbox0_log;
+  logic [1:0][7:0]       sep_mbox0_count;
+  always_ff @(posedge `SMU_SEP_MBOX0.clk_i or negedge `SMU_SEP_MBOX0.rst_ni) begin
+    if (!`SMU_SEP_MBOX0.rst_ni) begin
+      sep_mbox0_log   <= '0;
+      sep_mbox0_count <= '0;
+    end else begin
+      for (int p = 0; p < 2; p++) begin
+        if (`SMU_SEP_MBOX0.mbox_push[p]) begin
+          if (sep_mbox0_count[p] < 8'd4) begin
+            sep_mbox0_log[p][sep_mbox0_count[p][1:0]] <= 32'(`SMU_SEP_MBOX0.mbox_w_data[p]);
+          end
+          if (sep_mbox0_count[p] != 8'hFF) sep_mbox0_count[p] <= sep_mbox0_count[p] + 8'd1;
+        end
+      end
+    end
+  end
+`undef SMU_SEP_MBOX0
+  assign sep_mbox0_out_log_o   = sep_mbox0_log[0];
+  assign sep_mbox0_out_count_o = sep_mbox0_count[0];
+  assign sep_mbox0_in_log_o    = sep_mbox0_log[1];
+  assign sep_mbox0_in_count_o  = sep_mbox0_count[1];
+
+  // One SEP DCCM word by byte offset, data bits only, for reading bl1_state after the run. The
+  // banks interleave on offset bit 2, as the TCM loader below lays them out.
+`define SMU_SEP_DCCM(b) \
+    u_dut.u_sep_ip_integration.u_sep_tcm_wrapper.gen_dccm.gen_bank[b].gen_dccm_ram.u_ram.ram_core
+  assign tb_sep_dccm_rd_data_o = tb_sep_dccm_rd_off_i[2]
+        ? 32'(`SMU_SEP_DCCM(1)[tb_sep_dccm_rd_off_i[16:3]])
+        : 32'(`SMU_SEP_DCCM(0)[tb_sep_dccm_rd_off_i[16:3]]);
+`undef SMU_SEP_DCCM
+
+  // Stand-in for the OCCP host: +smc_manifest_ready_offset=<hex> publishes a manifest in SMC
+  // SRAM at that offset once the SMC Boot ROM reports SRAM_INIT and BUFFER_READY, by setting
+  // scratch 8 to the offset and MANIFEST_READY in scratch 9. +smc_park_with_manifest also
+  // writes the park request in the same step, so the ROM parks hart 0 before SEP BL1 asks.
+  // +smc_drop_park_request keeps scratch 3 at 0, so the ROM never sees SEP BL1's request.
+  // VCS rejects a procedural write to the field storage, which its register block drives from
+  // an always_ff, and takes a force; Verilator cannot force an unpacked-array element and
+  // takes the write, as the SEP bench's cold_scratch[7] seed does.
+`define SMU_SMC_SCRATCH(i) \
+    u_dut.u_smu.u_smc.u_smc_cpu_wrapper.u_smc_cpu_ctrl_wrap.u_cpu_ctrl_reg \
+        .field_storage.SCRATCH[i].data.value
+`define SMU_SMC_CTRL_CLK u_dut.u_smu.u_smc.u_smc_cpu_wrapper.u_smc_cpu_ctrl_wrap.clk_smc_i
+  localparam logic [31:0] SmcStatusSramInitBufferReady = 32'h5;
+  localparam logic [31:0] SmcStatusManifestReady       = 32'h2;
+  localparam logic [31:0] SmcParkRequest               = 32'h5052_4B31;  // "PRK1"
+  logic [31:0] smc_manifest_offset;
+  logic [31:0] smc_status_published;
+  initial begin : smc_manifest_ready_deposit
+    if ($value$plusargs("smc_manifest_ready_offset=%h", smc_manifest_offset)) begin
+      wait ((`SMU_SMC_SCRATCH(9) & SmcStatusSramInitBufferReady) == SmcStatusSramInitBufferReady);
+      @(negedge `SMU_SMC_CTRL_CLK);
+      smc_status_published = `SMU_SMC_SCRATCH(9) | SmcStatusManifestReady;
+`ifdef VERILATOR
+      `SMU_SMC_SCRATCH(8) = smc_manifest_offset;
+      `SMU_SMC_SCRATCH(9) = smc_status_published;
+      if ($test$plusargs("smc_park_with_manifest")) `SMU_SMC_SCRATCH(3) = SmcParkRequest;
+`else
+      force `SMU_SMC_SCRATCH(8) = smc_manifest_offset;
+      force `SMU_SMC_SCRATCH(9) = smc_status_published;
+      if ($test$plusargs("smc_park_with_manifest")) force `SMU_SMC_SCRATCH(3) = SmcParkRequest;
+      @(posedge `SMU_SMC_CTRL_CLK);
+      @(negedge `SMU_SMC_CTRL_CLK);
+      release `SMU_SMC_SCRATCH(8);
+      release `SMU_SMC_SCRATCH(9);
+      if ($test$plusargs("smc_park_with_manifest")) release `SMU_SMC_SCRATCH(3);
+`endif
+      $display("[tb] SMC manifest published at SMC SRAM offset 0x%08x%s",
+               smc_manifest_offset,
+               $test$plusargs("smc_park_with_manifest") ? " with a park request" : "");
+    end
+  end
+  // Under Verilator the register is re-zeroed on every falling edge, so a SEP write landing on
+  // a rising edge is gone before the ROM's next read samples it.
+  initial begin : smc_drop_park_request
+    if ($test$plusargs("smc_drop_park_request")) begin
+      $display("[tb] SMC scratch 3 held at 0 (+smc_drop_park_request)");
+`ifdef VERILATOR
+      forever begin
+        @(negedge `SMU_SMC_CTRL_CLK);
+        `SMU_SMC_SCRATCH(3) = '0;
+      end
+`else
+      force `SMU_SMC_SCRATCH(3) = '0;
+`endif
+    end
+  end
+`undef SMU_SMC_SCRATCH
+`undef SMU_SMC_CTRL_CLK
+
   // Mask SEP trace while the CPU is in reset: VCS leaves the EL2 trace
   // struct at X and cocotb read_int() rejects X/Z.
   assign sep_trace_valid_o =
@@ -1490,9 +1630,9 @@ module smu_wrapper_uvm_top
   assign dtp_cla_clock_stop_en = u_dut.u_smu.dtp_cla_clock_stop_en;
   assign tb_bsr_select = bsr_ctrl_w.select;
   assign tb_smc_jtag2axi_security_disable =
-        u_dut.u_smu.u_dtp.u_jtag_intf_unit.u_jtag_ptap.smc_jtag2axi_security_disable;
+        u_dut.u_smu.u_dtp.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.smc_jtag2axi_security_disable;
   assign tb_otp_jtag2axi_security_disable =
-        u_dut.u_smu.u_dtp.u_jtag_intf_unit.u_jtag_ptap.smc_otp_jtag2axi_security_disable;
+        u_dut.u_smu.u_dtp.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.smc_otp_jtag2axi_security_disable;
 
   // ------------------------------------------------------------------
   // External SMN AXI4 egress: the shared slave agent answers on u_axi_out_if
@@ -1834,6 +1974,8 @@ module smu_wrapper_uvm_top
     .ext_debug_bus_i ('0),
     .gpio_interrupt_o (gpio_interrupt_w),
     .uart_interrupt_o (uart_interrupt_w),
+    .i2c_interrupt_o (i2c_interrupt_w),
+    .i3c_interrupt_o (i3c_interrupt_w),
     .sep_efuse_debug_bus_o (),
     .smc_efuse_debug_bus_o (),
 
@@ -3761,6 +3903,7 @@ module smu_wrapper_uvm_top
   assign tb_cool_reset_pin       = 1'b0;
   assign tb_secure_tm_req        = 1'b0;
   assign tb_smc_sram_auto_init_restore = 1'b0;
+  assign tb_sep_dccm_rd_off_i    = '0;
   // FCOV graded-window gate: no covergroup that needs it is sampled here.
   assign tb_fcov_gate = 1'b0;
 

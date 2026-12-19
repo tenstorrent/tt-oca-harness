@@ -2239,6 +2239,10 @@ tests = [
   "smu_smc_boundary_io_test",
   "smu_smc_ss_reset_ctrl_sweep_test",
   "smu_smc_boundary_lane_sweep_test",
+  "smu_smc_boundary_lane_sweep_mbx_test",
+  "smu_smc_boundary_lane_sweep_gpio_lo_test",
+  "smu_smc_boundary_lane_sweep_gpio_hi_test",
+  "smu_smc_boundary_lane_sweep_i2c_i3c_test",
   "smu_smc_gpio_pad_output_test",
   "smu_smc_efuse_shadow_sense_reset_test",
   "smu_smc_cool_reset_pin_test",
@@ -2946,6 +2950,38 @@ args = [
 ]
 
 [[tests]]
+# The drain state of the SEP host isolate units: eight ext_in reads per crypto
+# domain are kept outstanding while SW_RESET_N is written over the SEP debug
+# module's system bus, so the isolation request rises with reads accepted by
+# the unit and not yet answered. Five domains, four system-bus accesses each,
+# so the span is set by the JTAG period.
+# +pll_sys_period_ns=10 runs the SMU core at 100 MHz, one of the two periods
+# pll_wrap offers. The Key Manager stays in its software reset, so no Key
+# Manager ROM image is loaded.
+name = "smu_sep_isolate_drain_test"
+module = "smu_sep_isolate_drain_test"
+target = "compile_smu_chiplet"
+firmware = { name = "elaboration", mode = "elaboration" }
+seed = 1
+timeout_sec = 3600
+tags = ["fabric", "sep", "sba", "reset", "axi"]
+run_modes = ["sep_rtl"]
+args = [
+  "+smc_efuse_hex=smc_efuse_default.hex",
+  "+sep_efuse_hex=sep_efuse_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
+  "+sep_itcm_hex=sep_itcm_default.hex",
+  "+sep_dtcm_hex=sep_dtcm_default.hex",
+  # +skip_fuse_sense: no OTP/eFuse data is read.
+  "+skip_fuse_sense",
+  "+smc_shadow_reg_preload={repo_root}/hw/sys/smc/dv/assets/default_efuse_shadow_reg.preload",
+  # TEST_DEV: every SEP debug path open, so the DTP forwards TMS to the SEP
+  # STAP and the debug module's system bus is reachable.
+  "+sep_shadow_reg_preload={repo_root}/hw/sys/smu/dv/assets/sep_efuse_shadow_lc_test_dev.preload",
+  "+pll_sys_period_ns=10",
+]
+
+[[tests]]
 # SMC-side resets with crossbar traffic in flight: ext_in traffic into the SMC,
 # JTAG2AXI reads out of it and the SEP debug module's system bus around the
 # CORE0 watchdog and SEP bite warm resets, the cool-reset pin, the FLR-timed
@@ -3207,11 +3243,11 @@ args = [
 ]
 
 # The lifecycle chapter gates the SMC fabric JTAG2AXI path on Case 2 and leaves
-# both OTP JTAG2AXIL paths ungated (hw/sys/sep/doc/lifecycle_controller.adoc).
-# Every other OTP leaf runs with an image that leaves debug open, so that
-# separation is never observed. This entry names the PROD_END SEP shadow image,
-# whose posture closes the fabric bridge, and drives both OTP bridges to
-# completion in it.
+# both OTP JTAG2AXIL paths to the eFuse wrapper access policy
+# (hw/sys/sep/doc/lifecycle_controller.adoc). This entry names the PROD_END SEP
+# shadow image, whose posture closes the fabric bridge, and grades what each OTP
+# bridge refuses and what it still answers in that state; the SMC image leaves
+# the JTAG_PUBLIC_IDENTITY read lock clear.
 [[tests]]
 name = "smu_otp_bridges_under_dbg_disable_test"
 module = "smu_otp_bridges_under_dbg_disable_test"
@@ -3228,9 +3264,10 @@ args = [
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   # +skip_fuse_sense: the per-test +sep_shadow_reg_preload image is the declared
-  # stimulus, and it is also the OTP content the JTAG OTP path reads back.
+  # stimulus (it sets the lifecycle state); the JTAG OTP path reads back
+  # JTAG_PUBLIC_IDENTITY word 0 of the +smc_shadow_reg_preload image.
   "+skip_fuse_sense",
-  "+smc_shadow_reg_preload={repo_root}/hw/sys/smc/dv/assets/default_efuse_shadow_reg.preload",
+  "+smc_shadow_reg_preload={repo_root}/hw/sys/smu/dv/assets/smc_efuse_shadow_identity_open.preload",
   "+sep_shadow_reg_preload={repo_root}/hw/sys/smu/dv/assets/sep_efuse_shadow_lc_prod_end.preload",
 ]
 
@@ -3250,7 +3287,8 @@ args = [
   "+sep_itcm_hex=sep_itcm_default.hex",
   "+sep_dtcm_hex=sep_dtcm_default.hex",
   # +skip_fuse_sense: the per-test +sep_shadow_reg_preload image is the declared
-  # stimulus, and it is also the OTP content the JTAG OTP path reads back.
+  # stimulus (it sets the lifecycle state); the JTAG OTP path reads back
+  # JTAG_PUBLIC_IDENTITY word 0 of the +smc_shadow_reg_preload image.
   "+skip_fuse_sense",
   "+smc_shadow_reg_preload={repo_root}/hw/sys/smu/dv/assets/smc_efuse_shadow_identity_open.preload",
   "+sep_shadow_reg_preload={repo_root}/hw/sys/smu/dv/assets/sep_efuse_shadow_lc_prod.preload",
@@ -3364,7 +3402,8 @@ args = [
   "+sep_shadow_reg_preload={repo_root}/hw/sys/smu/dv/assets/sep_efuse_shadow_lc_prod.preload",
 ]
 
-# PROD_END image: LC export and gated paths closed, with an OTP LC_STATE read as the control.
+# PROD_END image: LC export and gated paths closed, with an OTP token-block write and read back as
+# the control.
 [[tests]]
 name = "smu_lc_export_prod_end_test"
 module = "smu_lc_export_prod_end_test"
@@ -4257,6 +4296,10 @@ tests = [
   "smu_smc_boundary_io_test",
   "smu_smc_ss_reset_ctrl_sweep_test",
   "smu_smc_boundary_lane_sweep_test",
+  "smu_smc_boundary_lane_sweep_mbx_test",
+  "smu_smc_boundary_lane_sweep_gpio_lo_test",
+  "smu_smc_boundary_lane_sweep_gpio_hi_test",
+  "smu_smc_boundary_lane_sweep_i2c_i3c_test",
   "smu_smc_gpio_pad_output_test",
   "smu_smc_efuse_shadow_sense_reset_test",
   "smu_smc_cool_reset_pin_test",
@@ -4358,7 +4401,7 @@ tests = [
   "smu_lc_disable_vector_matrix_prod_sip_sys_test",
   "smu_lc_disable_vector_matrix_prod_all_test",
 ]
-expected_count = 170
+expected_count = 174
 
 # The VCS run of record of the AXI protocol checkers in tb_wrapper_top.sv: the
 # leaves that drive the checked links, all but one of which name a checker with a
@@ -4509,6 +4552,10 @@ tests = [
   "smu_smc_boundary_io_test",
   "smu_smc_ss_reset_ctrl_sweep_test",
   "smu_smc_boundary_lane_sweep_test",
+  "smu_smc_boundary_lane_sweep_mbx_test",
+  "smu_smc_boundary_lane_sweep_gpio_lo_test",
+  "smu_smc_boundary_lane_sweep_gpio_hi_test",
+  "smu_smc_boundary_lane_sweep_i2c_i3c_test",
   "smu_smc_gpio_pad_output_test",
   "smu_smc_efuse_shadow_sense_reset_test",
   "smu_smc_cool_reset_pin_test",
@@ -4604,13 +4651,14 @@ tests = [
   "smu_axi_smc_cool_reset_in_flight_test",
   "smu_axi_ext_in_illegal_encoding_test",
   "smu_sep_reset_inflight_test",
+  "smu_sep_isolate_drain_test",
   "smu_smc_reset_inflight_test",
   "smu_dtp_jtag2axi_smc_reset_inflight_test",
   "smu_axi_concurrent_initiators_stall_test",
   "smu_axi_sep_lsu_initiator_stall_test",
   "smu_axi_sep_reset_in_flight_test",
 ]
-expected_count = 218
+expected_count = 223
 
 # Real SEP DV firmware as one group, so the firmware-driven leaves can be run
 # on their own. Every leaf here is also in `all`.
@@ -5067,14 +5115,112 @@ args = [
 ]
 
 # Every lane of the multi-lane SMC-facing wrapper buses, so each bit of each
-# is driven both ways against the SMC register that owns it.
+# is driven both ways against the SMC register that owns it. The sweep is
+# split over five leaves so each fits its own timeout: this one takes the
+# external interrupt, isolation-request, subsystem-configuration and UART
+# lanes; the mailbox lanes, each half of the GPIO pads, and the I2C and I3C
+# interrupt lanes follow.
 [[tests]]
 name = "smu_smc_boundary_lane_sweep_test"
 module = "smu_smc_boundary_lane_sweep_test"
 target = "compile_smu_chiplet"
 firmware = { name = "elaboration", mode = "elaboration" }
 seed = 1
-timeout_sec = 22200
+timeout_sec = 3600
+tags = ["smc", "sep", "p0", "real_rtl"]
+run_modes = ["sep_rtl"]
+args = [
+  "+expected_sep=1",
+  "+smc_efuse_hex=smc_efuse_default.hex",
+  "+sep_efuse_hex=sep_efuse_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
+  "+sep_itcm_hex=sep_itcm_default.hex",
+  "+sep_dtcm_hex=sep_dtcm_default.hex",
+  # +skip_fuse_sense: the claim is a boundary interface, not an eFuse word.
+  "+skip_fuse_sense",
+  "+smc_shadow_reg_preload={repo_root}/hw/sys/smc/dv/assets/default_efuse_shadow_reg.preload",
+  "+sep_shadow_reg_preload={repo_root}/hw/sys/smu/dv/assets/default_sep_efuse_shadow_reg.preload",
+]
+
+# The 32 outbound mailbox interrupt lanes of the SMC boundary lane sweep.
+[[tests]]
+name = "smu_smc_boundary_lane_sweep_mbx_test"
+module = "smu_smc_boundary_lane_sweep_mbx_test"
+target = "compile_smu_chiplet"
+firmware = { name = "elaboration", mode = "elaboration" }
+seed = 1
+timeout_sec = 7200
+tags = ["smc", "sep", "p0", "real_rtl"]
+run_modes = ["sep_rtl"]
+args = [
+  "+expected_sep=1",
+  "+smc_efuse_hex=smc_efuse_default.hex",
+  "+sep_efuse_hex=sep_efuse_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
+  "+sep_itcm_hex=sep_itcm_default.hex",
+  "+sep_dtcm_hex=sep_dtcm_default.hex",
+  # +skip_fuse_sense: the claim is a boundary interface, not an eFuse word.
+  "+skip_fuse_sense",
+  "+smc_shadow_reg_preload={repo_root}/hw/sys/smc/dv/assets/default_efuse_shadow_reg.preload",
+  "+sep_shadow_reg_preload={repo_root}/hw/sys/smu/dv/assets/default_sep_efuse_shadow_reg.preload",
+]
+
+# The lower half of the GPIO pads of the SMC boundary lane sweep; the lanes of
+# the upper half must stay low.
+[[tests]]
+name = "smu_smc_boundary_lane_sweep_gpio_lo_test"
+module = "smu_smc_boundary_lane_sweep_gpio_lo_test"
+target = "compile_smu_chiplet"
+firmware = { name = "elaboration", mode = "elaboration" }
+seed = 1
+timeout_sec = 7200
+tags = ["smc", "sep", "p0", "real_rtl"]
+run_modes = ["sep_rtl"]
+args = [
+  "+expected_sep=1",
+  "+smc_efuse_hex=smc_efuse_default.hex",
+  "+sep_efuse_hex=sep_efuse_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
+  "+sep_itcm_hex=sep_itcm_default.hex",
+  "+sep_dtcm_hex=sep_dtcm_default.hex",
+  # +skip_fuse_sense: the claim is a boundary interface, not an eFuse word.
+  "+skip_fuse_sense",
+  "+smc_shadow_reg_preload={repo_root}/hw/sys/smc/dv/assets/default_efuse_shadow_reg.preload",
+  "+sep_shadow_reg_preload={repo_root}/hw/sys/smu/dv/assets/default_sep_efuse_shadow_reg.preload",
+]
+
+# The upper half of the GPIO pads of the SMC boundary lane sweep; the lanes of
+# the lower half must stay low.
+[[tests]]
+name = "smu_smc_boundary_lane_sweep_gpio_hi_test"
+module = "smu_smc_boundary_lane_sweep_gpio_hi_test"
+target = "compile_smu_chiplet"
+firmware = { name = "elaboration", mode = "elaboration" }
+seed = 1
+timeout_sec = 7200
+tags = ["smc", "sep", "p0", "real_rtl"]
+run_modes = ["sep_rtl"]
+args = [
+  "+expected_sep=1",
+  "+smc_efuse_hex=smc_efuse_default.hex",
+  "+sep_efuse_hex=sep_efuse_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
+  "+sep_itcm_hex=sep_itcm_default.hex",
+  "+sep_dtcm_hex=sep_dtcm_default.hex",
+  # +skip_fuse_sense: the claim is a boundary interface, not an eFuse word.
+  "+skip_fuse_sense",
+  "+smc_shadow_reg_preload={repo_root}/hw/sys/smc/dv/assets/default_efuse_shadow_reg.preload",
+  "+sep_shadow_reg_preload={repo_root}/hw/sys/smu/dv/assets/default_sep_efuse_shadow_reg.preload",
+]
+
+# The I2C and I3C interrupt lanes of the SMC boundary lane sweep.
+[[tests]]
+name = "smu_smc_boundary_lane_sweep_i2c_i3c_test"
+module = "smu_smc_boundary_lane_sweep_i2c_i3c_test"
+target = "compile_smu_chiplet"
+firmware = { name = "elaboration", mode = "elaboration" }
+seed = 1
+timeout_sec = 3600
 tags = ["smc", "sep", "p0", "real_rtl"]
 run_modes = ["sep_rtl"]
 args = [
@@ -5135,7 +5281,8 @@ args = [
   # +skip_fuse_sense: the claim is a boundary interface, not an eFuse word.
   "+skip_fuse_sense",
   "+smc_shadow_reg_preload={repo_root}/hw/sys/smc/dv/assets/default_efuse_shadow_reg.preload",
-  "+sep_shadow_reg_preload={repo_root}/hw/sys/smu/dv/assets/default_sep_efuse_shadow_reg.preload",
+  # TEST_DEV: SEP debug open, so the leaf can set the SPI host OUTPUT_EN over the system bus.
+  "+sep_shadow_reg_preload={repo_root}/hw/sys/smu/dv/assets/sep_efuse_shadow_lc_test_dev.preload",
 ]
 
 [[tests]]
@@ -5985,4 +6132,137 @@ args = [
   "+skip_fuse_sense",
   "+smc_shadow_reg_preload={repo_root}/hw/sys/smc/dv/assets/default_efuse_shadow_reg.preload",
   "+sep_shadow_reg_preload={repo_root}/hw/sys/smu/dv/assets/sep_efuse_shadow_lc_prod_dis_all.preload",
+]
+
+# SMU first-stage boot: SEP BL1 stages, measures and releases SMC BL1 (hw/sys/smu/bl1). These
+# leaves are development tests in their own group, outside `all`: no regression schedules them
+# and they earn no plan credit.
+#
+# The SEP holds SMC hart 0 in reset, then pulses it, and in each state reads RESET_CTRL and the
+# pulse count and reads and writes SMC SRAM, as SEP BL1 does. The SMC runs the arm ROM, which
+# writes its pass word and waits; a pulse reruns it.
+[[tests]]
+name = "smu_cpu_ctrl_core_reset_access_test"
+module = "smu_cpu_ctrl_core_reset_access_test"
+target = "compile_smu_chiplet"
+firmware = { name = "sep_smu_cpu_ctrl_core_reset_access", mode = "sep_dv_fw" }
+seed = 1
+timeout_sec = 300
+tags = ["firmware", "sep", "smc", "real_rtl", "real_fw", "smu_boot"]
+run_modes = ["sep_rtl"]
+args = [
+  "+smc_rom_image=smu_sep_arm.rom.hex",
+  "+smc_efuse_hex=smc_efuse_default.hex",
+  "+sep_efuse_hex=sep_efuse_default.hex",
+  "+sep_boot_rom_image=smu_sep_boot_rom.hex",
+  "+sep_itcm_hex=sep_smu_cpu_ctrl_core_reset_access.itcm.hex",
+  "+sep_dtcm_hex=sep_smu_cpu_ctrl_core_reset_access.dtcm.hex",
+  "+sep_sym=sep_smu_cpu_ctrl_core_reset_access.tcm.sym",
+  # +skip_fuse_sense: the image reads no OTP or eFuse data.
+  "+skip_fuse_sense",
+  "+smc_shadow_reg_preload={repo_root}/hw/sys/smc/dv/assets/default_efuse_shadow_reg.preload",
+  "+sep_shadow_reg_preload={repo_root}/hw/sys/smu/dv/assets/default_sep_efuse_shadow_reg.preload",
+]
+
+# The first-stage boot itself: the production SEP and SMC Boot ROMs, real fuse sense, and a boot
+# image staged in SMC SRAM at 0x10000 with its primary manifest at image offset 0x1000. The
+# bench stands in for the OCCP host by publishing the manifest (+smc_manifest_ready_offset,
+# hexadecimal). Both ROMs and SEP BL1 draw entropy, so the ESRC lanes are driven
+# (+esrc_noise_force).
+#
+# The secure boot: PROD fuses, the signed image, and the park on request.
+[[tests]]
+name = "smu_secure_boot_bl1_smc_sram_test"
+module = "smu_secure_boot_bl1_smc_sram_test"
+target = "compile_smu_chiplet"
+firmware = { name = "smu_bl1_image", mode = "smu_bl1_boot" }
+seed = 1
+timeout_sec = 10500
+tags = ["firmware", "sep", "smc", "real_rtl", "real_fw", "smu_boot", "secure_boot"]
+run_modes = ["sep_rtl_fuse_sense"]
+args = [
+  "+esrc_noise_force",
+  "+sep_boot_rom_image=boot_rom.vmem",
+  "+sep_no_tcm_preload",
+  "+smc_rom_image=prod_rom.bin64",
+  "+smc_scratch_ram_hex=smu_bl1_image.ecc.hex",
+  "+smc_manifest_ready_offset=11000",
+  "+sep_efuse_hex=sep_efuse_lc_prod.hex",
+  "+smc_efuse_hex=smc_efuse_generated.hex",
+]
+
+# The other two park paths and the confirmation timeout, on TEST_DEV fuses and non-secure images
+# so the ROM skips signature verification. Already parked: the ROM parks hart 0 when it sees the
+# manifest. Forced: the ROM never sees the park request, and SEP BL1's park limit is shortened.
+# Timeout: the SMC BL1 fixture never answers, and SEP BL1's confirmation limit is shortened.
+[[tests]]
+name = "smu_bl1_already_parked_test"
+module = "smu_bl1_already_parked_test"
+target = "compile_smu_chiplet"
+firmware = { name = "smu_bl1_non_secure_image", mode = "smu_bl1_boot" }
+seed = 1
+timeout_sec = 8700
+tags = ["firmware", "sep", "smc", "real_rtl", "real_fw", "smu_boot"]
+run_modes = ["sep_rtl_fuse_sense"]
+args = [
+  "+esrc_noise_force",
+  "+sep_boot_rom_image=boot_rom.vmem",
+  "+sep_no_tcm_preload",
+  "+smc_rom_image=prod_rom.bin64",
+  "+smc_scratch_ram_hex=smu_bl1_non_secure_image.ecc.hex",
+  "+smc_manifest_ready_offset=11000",
+  "+smc_park_with_manifest",
+  "+sep_efuse_hex=sep_efuse_lc_test_dev.hex",
+  "+smc_efuse_hex=smc_efuse_generated.hex",
+]
+
+[[tests]]
+name = "smu_bl1_park_forced_test"
+module = "smu_bl1_park_forced_test"
+target = "compile_smu_chiplet"
+firmware = { name = "smu_bl1_park_short_non_secure_image", mode = "smu_bl1_boot" }
+seed = 1
+timeout_sec = 8400
+tags = ["firmware", "sep", "smc", "real_rtl", "real_fw", "smu_boot"]
+run_modes = ["sep_rtl_fuse_sense"]
+args = [
+  "+esrc_noise_force",
+  "+sep_boot_rom_image=boot_rom.vmem",
+  "+sep_no_tcm_preload",
+  "+smc_rom_image=prod_rom.bin64",
+  "+smc_scratch_ram_hex=smu_bl1_park_short_non_secure_image.ecc.hex",
+  "+smc_manifest_ready_offset=11000",
+  "+smc_drop_park_request",
+  "+sep_efuse_hex=sep_efuse_lc_test_dev.hex",
+  "+smc_efuse_hex=smc_efuse_generated.hex",
+]
+
+[[tests]]
+name = "smu_bl1_confirm_timeout_test"
+module = "smu_bl1_confirm_timeout_test"
+target = "compile_smu_chiplet"
+firmware = { name = "smu_bl1_silent_non_secure_image", mode = "smu_bl1_boot" }
+seed = 1
+timeout_sec = 8700
+tags = ["firmware", "sep", "smc", "real_rtl", "real_fw", "smu_boot"]
+run_modes = ["sep_rtl_fuse_sense"]
+args = [
+  "+esrc_noise_force",
+  "+sep_boot_rom_image=boot_rom.vmem",
+  "+sep_no_tcm_preload",
+  "+smc_rom_image=prod_rom.bin64",
+  "+smc_scratch_ram_hex=smu_bl1_silent_non_secure_image.ecc.hex",
+  "+smc_manifest_ready_offset=11000",
+  "+sep_efuse_hex=sep_efuse_lc_test_dev.hex",
+  "+smc_efuse_hex=smc_efuse_generated.hex",
+]
+
+[[groups]]
+name = "secure_boot"
+tests = [
+  "smu_cpu_ctrl_core_reset_access_test",
+  "smu_secure_boot_bl1_smc_sram_test",
+  "smu_bl1_already_parked_test",
+  "smu_bl1_park_forced_test",
+  "smu_bl1_confirm_timeout_test",
 ]

@@ -75,8 +75,8 @@ _HMAC_HJSON = (
 )
 
 
-def _cfg_enum(field: str, prefix: str, bits: tuple[int, ...]) -> dict[int, int]:
-    """Size in bits -> code of the ``CFG.field`` enum rows named ``<prefix><bits>``."""
+def _cfg_enum(field: str, prefix: str, bits: tuple[int | str, ...]) -> dict[int | str, int]:
+    """Size in bits (or enum suffix) -> code of the ``CFG.field`` enum rows named ``<prefix><bits>``."""
     text = _HMAC_HJSON.read_text(encoding="utf-8")
     at = text.find('{ name: "CFG"')
     fld = text.find(f'name: "{field}"', at) if at >= 0 else -1
@@ -92,6 +92,7 @@ def _cfg_enum(field: str, prefix: str, bits: tuple[int, ...]) -> dict[int, int]:
 
 HMAC_DIGEST_SIZE = _cfg_enum("digest_size", "SHA2_", (256, 384, 512))
 HMAC_KEY_LENGTH = _cfg_enum("key_length", "Key_", (128, 256, 384, 512, 1024))
+HMAC_KEY_NONE = _cfg_enum("key_length", "Key_", ("None",))["None"]
 # Valid 32-bit DIGEST_* words exposed per SHA-2 variant (hmac.adoc).
 HMAC_DIGEST_WORDS = {256: 8, 384: 12, 512: 16}
 # SHA-2 block size per digest size, in bits. hmac.adoc: "the key length cannot

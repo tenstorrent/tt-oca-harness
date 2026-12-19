@@ -23,7 +23,7 @@ import math
 import random
 
 import cocotb
-from cocotb.triggers import ReadOnly, RisingEdge, Timer
+from cocotb.triggers import FallingEdge, ReadOnly, RisingEdge, Timer
 from cocotb.utils import get_sim_time
 from env.dtp_types import (
     DTP_DMI_SETTLE_TCK,
@@ -116,12 +116,11 @@ class dtp_jtag2axi_backpressure_test_seq(dtp_jtag2axi_base_test_seq):
         self.check_one_transfer(target, since, context=f"{target}.backpressure")
 
     async def sbcs_race_case(self, target: str, rng: random.Random) -> None:
-        """Two writes whose response is held through an sbcs read. The first is released on
-        the last clk_i rising edge before the PTAP leaves the read's Update-DR, so it completes
-        after the update and before the Debug Module reads sbcs, and the read may return
-        sbbusy 0. The second is released DTP_DMI_SETTLE_TCK TCK periods after the update, once
-        the Debug Module has answered, and the read returns sbbusy 1. Each write lands with its
-        data."""
+        """Two writes whose response is held through an sbcs read. The first is released
+        before the PTAP leaves the read's Update-DR, so it can complete after the update and
+        before the Debug Module reads sbcs, and the read may return sbbusy 0. The second is
+        released the DMI settle bound after the update, once the Debug Module has answered,
+        and the read returns sbbusy 1. Each write lands with its data."""
         tb_if = self.cfg.tb_if
         size = self.target_cfg(target).data_size
         wstrb = self.full_wstrb(size)
@@ -149,9 +148,11 @@ class dtp_jtag2axi_backpressure_test_seq(dtp_jtag2axi_base_test_seq):
             self.check_target_word(target, addr, data, size=size, context=f"{ctx}.mem")
 
     async def release_at_update(self, target: str, *, early: bool) -> None:
-        """Release ``target``'s response holds around the PTAP's next Update-DR: with
-        ``early``, on the last clk_i rising edge before it leaves Update-DR, two TCK periods
-        after it enters Exit1-DR; otherwise DTP_DMI_SETTLE_TCK TCK periods after it leaves."""
+        """Release ``target``'s response holds around the PTAP's next Update-DR. With
+        ``early``, the release comes before the PTAP leaves Update-DR, two TCK periods after it
+        enters Exit1-DR: on the last clk_i rising edge in that time, or on the TCK falling edge
+        in Exit1-DR when no clk_i period fits after that edge. Otherwise it comes
+        DTP_DMI_SETTLE_TCK TCK periods, scaled to the clock ratio, after the PTAP leaves."""
         tb_if = self.cfg.tb_if
         if early:
             while True:
@@ -160,12 +161,13 @@ class dtp_jtag2axi_backpressure_test_seq(dtp_jtag2axi_base_test_seq):
                 if tb_if.sample("jtag_ptap_state") == int(OcahJtagState.EXIT1_DR):
                     break
             leave_ns = get_sim_time("ns") + 2 * self.cfg.jtag_period_ns
-            await RisingEdge(tb_if.clk)
+            await FallingEdge(tb_if.jtag.tck)
             while get_sim_time("ns") + self.cfg.sys_clk_period_ns < leave_ns:
                 await RisingEdge(tb_if.clk)
         else:
             await self.wait_update_dr_exit()
-            await Timer(DTP_DMI_SETTLE_TCK * self.cfg.jtag_period_ns, "ns")
+            settle_tck = DTP_DMI_SETTLE_TCK * self.cfg.dmi_clock_scale
+            await Timer(settle_tck * self.cfg.jtag_period_ns, "ns")
         tb_if.hold_responses(target, b=False, r=False)
 
     async def busy_attempt_case(self, target: str, rng: random.Random) -> None:

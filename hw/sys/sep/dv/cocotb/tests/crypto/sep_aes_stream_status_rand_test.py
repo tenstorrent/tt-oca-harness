@@ -102,10 +102,14 @@ Checkers:
                       same key written at IDLE then gives the new-key golden for
                       block 3 (CTRL-AES-BUSY-KEY, in the same line). Every block
                       pair is drawn so the old-key and new-key goldens differ.
-  CHK-AES-BUSY-IV     the same in CBC with all four IV words written while
-                      stalled; outputs 0 to 2 equal the CBC golden of the
-                      unaltered chain, and the same IV written at IDLE gives the
-                      golden of block 3 chained on the new IV (CTRL-AES-BUSY-IV).
+  CHK-AES-BUSY-IV     the same in CTR with all four IV words written while
+                      stalled; outputs 0 to 2 equal the CTR golden of the
+                      unaltered counter, and the same IV written at IDLE gives the
+                      CTR golden of block 3 from the new IV (CTRL-AES-BUSY-IV).
+                      In CTR the IV register is the counter and changes only on a
+                      counter increment, so a taken busy write changes the
+                      counter of block 2. The new IV is drawn so that its first
+                      eight counter values and those of the old IV are disjoint.
   CHK-AES-PARTIAL-IV  CBC at IDLE, three of four IV words and the four DATA_IN
                       words written: every STATUS read of a PIV_WINDOW_FACTOR x
                       t_blk window shows IDLE 1, STALL 0, OUTPUT_VALID 0,
@@ -168,7 +172,9 @@ from env.sep_fcov_gate import (
     set_aes_busy_write_pass,
     set_aes_stream_pass,
 )
+from env.sep_pic_map import NUM_VEC
 from env.sep_seeded_rng import SepSeededRng
+from env.sep_spec_tables import agg_from_pic
 from env.sep_trial_wait import TrialTimeout, poll_until, wait_until
 from sep_base_test import sep_base_test
 from sep_reg_meta import AES, HMAC, sep_addr_define
@@ -208,10 +214,9 @@ ST_IR = AES.field_mask("STATUS", "input_ready")
 CTRL_MANUAL = AES.field_mask("CTRL_SHADOWED", "manual_operation")
 TRIG_START = AES.field_mask("TRIGGER", "start")
 
-N_VEC = 43
-POOL_BITS = (36, 37)  # sources 37 and 38: entropy pool low, pool fill stall
-VEC_MASK = ((1 << N_VEC) - 1) & ~sum(1 << b for b in POOL_BITS)
-HMAC_DONE_BIT = 17  # source 18
+POOL_BITS = (agg_from_pic("Entropy pool low"), agg_from_pic("Entropy pool fill stall"))
+VEC_MASK = ((1 << NUM_VEC) - 1) & ~sum(1 << b for b in POOL_BITS)
+HMAC_DONE_BIT = agg_from_pic("HMAC done")
 INTR_ENABLE_OFF = (
     "SEP_TOP_ENTROPY_SOURCE_INTR_ENABLE_BASE_ADDR",
     "SEP_TOP_CSRNG_INTR_ENABLE_BASE_ADDR",
@@ -332,6 +337,12 @@ def _cbc_chain(key: list[int], iv: list[int], blocks) -> list[list[int]]:
     return [out[4 * i : 4 * i + 4] for i in range(len(blocks))]
 
 
+def _ctr_keystream(key: list[int], iv: list[int], n: int = 8) -> set[tuple[int, ...]]:
+    """The CTR keystream blocks of the first ``n`` counter values from ``iv``."""
+    ks = aes_encrypt_words("ctr", key, [0] * (4 * n), iv)
+    return {tuple(ks[4 * i : 4 * i + 4]) for i in range(n)}
+
+
 def _draw_busy(rng: SepSeededRng, used: set[int]) -> BusyPlan:
     """Busy-write leg draws. A key change or IV that gives the same output for a graded
     block is drawn again, so the old and new goldens differ by construction."""
@@ -350,10 +361,10 @@ def _draw_busy(rng: SepSeededRng, used: set[int]) -> BusyPlan:
         ):
             break
     iv_blocks = tuple(tuple(_unique_words(rng, 4, used)) for _ in range(4))
-    chain = _cbc_chain(key0, BusyPlan.iv0(), iv_blocks[:3])
+    old_ks = _ctr_keystream(key0, BusyPlan.iv0())
     while True:
         iv_new = tuple(_unique_words(rng, 4, used))
-        if list(iv_new) not in chain:
+        if old_ks.isdisjoint(_ctr_keystream(key0, list(iv_new))):
             break
     piv_missing = rng.randrange(4)
     piv_block = tuple(_unique_words(rng, 4, used))
@@ -524,7 +535,7 @@ class sep_aes_stream_status_rand_test(sep_base_test):
         self._grade(
             "AES-NOIRQ",
             changes == 0 and xs == 0,
-            vector_bits=N_VEC - len(POOL_BITS),
+            vector_bits=NUM_VEC - len(POOL_BITS),
             vector_changes=changes,
             x_samples=xs,
             ctrl_hmac_done_seen=int(seen),
@@ -720,7 +731,7 @@ class sep_aes_stream_status_rand_test(sep_base_test):
                     await ClockCycles(cocotb.top.clk_i, g)
                     st = await self.aes._rd(AES_STATUS)
                     outs[i] = await self._read_out()
-                    await self._wait(
+                    released = await self._wait(
                         ST_STALL | ST_OV, ST_OV, self._ov_bound(), f"stall_release.b{i}"
                     )
                     outs[i + 1] = await self._read_out()
@@ -730,7 +741,7 @@ class sep_aes_stream_status_rand_test(sep_base_test):
                             "gap_clk": g,
                             "stall": int(bool(st & ST_STALL)),
                             "idle": int(bool(st & ST_IDLE)),
-                            "then_stall": 0,
+                            "release_samples": len(released),
                             "ct==golden": int(outs[i + 1] == golden[4 * (i + 1) : 4 * (i + 2)]),
                         }
                     )
@@ -856,6 +867,8 @@ class sep_aes_stream_status_rand_test(sep_base_test):
             build_aes_ctrl(sideload=False, mode=AES_MODE_ECB, key_len=AES_KEY_LEN_256) | CTRL_MANUAL
         )
         await self._load(ctrl, key, None)
+        if not read_between:
+            self.manual_ir_before = await self.aes._rd(AES_STATUS)
         await self._write_block(b1)
         if not read_between:
             self.manual_pre = await self._sample(START_WINDOW_FACTOR * (self.t_blk or 1))
@@ -890,6 +903,7 @@ class sep_aes_stream_status_rand_test(sep_base_test):
         lost = lost_read = lost2 = -1
         data: list[int] | None = None
         self.manual_pre: list[tuple[int, int]] = []
+        self.manual_ir_before = -1
         self.oneshot_pre: list[tuple[int, int]] = []
         self.manual_run_clk = -1
         self._open()
@@ -929,6 +943,12 @@ class sep_aes_stream_status_rand_test(sep_base_test):
         auto_clk = self.auto_start_clk
         self.chk.ctrl(
             "AES-START-MANUAL", 0 <= auto_clk < window, auto_start_clk=auto_clk, window_clk=window
+        )
+        ir_before = self.manual_ir_before
+        self.chk.ctrl(
+            "AES-B1-INPUT-READY-PRE",
+            ir_before >= 0 and bool(ir_before & ST_IR),
+            status_before_block1=ir_before,
         )
         pre = self.manual_pre
         pre_bad = [st for _, st in pre if not st & ST_IDLE or st & ST_OV or st & ST_IR]
@@ -1245,9 +1265,11 @@ class sep_aes_stream_status_rand_test(sep_base_test):
         iv0 = bp.iv0()
         iv_new = list(bp.iv_new)
         blocks = [list(b) for b in bp.iv_blocks]
-        gold = _cbc_chain(key0, iv0, blocks[:3])
-        gold_twin = _cbc_chain(key0, iv_new, blocks[3:])[0]
-        ctrl = build_aes_ctrl(sideload=False, mode=AES_MODE_CTRL["cbc"], key_len=AES_KEY_LEN_256)
+        flat = [w for b in blocks[:3] for w in b]
+        ct = aes_encrypt_words("ctr", key0, flat, iv0)
+        gold = [ct[4 * i : 4 * i + 4] for i in range(3)]
+        gold_twin = aes_encrypt_words("ctr", key0, blocks[3], iv_new)
+        ctrl = build_aes_ctrl(sideload=False, mode=AES_MODE_CTRL["ctr"], key_len=AES_KEY_LEN_256)
         before = after = st_twin = -1
         outs: list[list[int] | None] = [None, None, None]
         out_twin: list[int] | None = None
@@ -1279,7 +1301,7 @@ class sep_aes_stream_status_rand_test(sep_base_test):
         fields = {
             **self._bw_fields(before, after),
             "iv_new": [f"0x{w:08x}" for w in iv_new],
-            "ct==chain_golden": ct_ok,
+            "ct==ctr_golden": ct_ok,
             "twin_new_iv": int(twin_ok),
         }
         if reason:

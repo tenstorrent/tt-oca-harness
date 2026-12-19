@@ -21,10 +21,9 @@ Contract:
   ``SCRATCH``, sw=rw).
 * A single-beat write and read on each of two IDs answer OKAY with their own
   ID, and the read returns the value written on the same ID (AMBA AXI (IHI 0022)
-  A5.2: a response carries the ID of its request). The LSU AXI ID is the index
-  of its 4-entry bus buffer (``lsu_axi_awid`` and ``lsu_axi_arid`` in
-  ``vendor/chipsalliance/Cores-VeeR-EL2/upstream/design/lsu/el2_lsu_bus_buffer.sv``),
-  so the two IDs are an ID from 0 to 3 and that ID with bits 1:0 inverted.
+  A5.2: a response carries the ID of its request). The LSU master carries 3-bit
+  IDs (``hw/sys/sep/doc/cpu.adoc``, CPU bus masters), so the two IDs are an ID
+  from 0 to 7 and that ID with bits 2:0 inverted.
   The targets are a word of SRAM and one plain-storage register of the Secure
   DMA, the watchdog, the crypto block (HMAC), the SPI host, the reset controller,
   a scratch word and the eFuse shim. Every written value differs from the
@@ -36,14 +35,15 @@ Contract:
   data are adopter-defined (``hw/sys/sep/doc/memory_map.adoc``, External
   Window Reference Model), so they are logged only.
 * A 4-byte write of bits 31:0 of ``SEP_LOCAL_BASE_ADDR`` stores each legal value
-  (``hw/sys/sep/regs/blocks/sep_cpu_ctrl/sep_cpu_ctrl.rdl``, sw=rw, legal
-  values 0xD000_0000 to 0xFFFF_FFFF; ``hw/sys/sep/doc/cpu.adoc``: firmware
+  rounded down to 4 KiB (``hw/sys/sep/regs/blocks/sep_cpu_ctrl/sep_cpu_ctrl.rdl``,
+  sw=rw, legal values 0xD000_0000 to 0xFFFF_FFFF, bits [11:0] read as zero and
+  ignore writes; ``hw/sys/sep/doc/cpu.adoc``: firmware
   moves the window by writing the register, and the remaps use bits 31:0).
 * With the base at 0xE000_0000 and at 0xF000_0000, the attribute write and read
   of ``SW_RESET_N`` are repeated with AxREGION 0xE and 0xF: the CPU reaches the
   register at base + (``SW_RESET_N`` - 0x1000_0000), AxREGION carries bits
   31:28 of the address the core issued, before the alias remap
-  (``hw/sys/sep/doc/cpu.adoc:123-124``), and the LSU splice drives the
+  (``hw/sys/sep/doc/cpu.adoc:125-126``), and the LSU splice drives the
   remapped request.
 * A read 8 bytes past ``SW_RESET_N`` and a write of ``SW_RESET_N`` issued
   together on the two IDs both complete: the read answers as the memory map
@@ -85,11 +85,13 @@ Checkers:
                       ID and then the second ID, once each.
   CHK-CSRATTR-BASE    for each legal base value of a walk, the write of
                       ``SEP_LOCAL_BASE_ADDR`` bits 31:0 answers OKAY and the
-                      read of bits 31:0 returns the value; the reset value
+                      read of bits 31:0 returns the value on the RDL field
+                      bits [31:12], with bits [11:0] at 0; the reset value
                       0xD000_0000 is written back and read back after each
-                      value. The walk sets each base bit 0
-                      to 27 alone over 0xD000_0000, then 0xE000_0000 and
-                      0xF000_0000; bits 30 and 31 are 1 in every legal value.
+                      value. The walk sets each base bit 12
+                      to 27 alone over 0xD000_0000, each bit 0 to 11 over
+                      0xD000_1000, then 0xE000_0000 and 0xF000_0000; bits 30
+                      and 31 are 1 in every legal value.
   CHK-CSRATTR-RST-ALIGNED after the 2-byte write at ``SW_RESET_N`` + 2, per
                       engine reset field (OTBN, AES, HMAC, KMAC, Adams
                       Bridge) the aligned 4-byte write of the RDL reset value
@@ -122,7 +124,7 @@ Controls (not counted):
                       access carry the LSU AxLEN, AxBURST, AxSIZE, AxLOCK,
                       AxCACHE, AxREGION, AxQOS, AxPROT, AxUSER and WUSER.
   CTRL-CSRATTR-ID     per target, the B and R handshakes on ``s_axi`` carry each
-                      of the two IDs once, so ID bits 1:0 are each 0 on one and 1
+                      of the two IDs once, so ID bits 2:0 are each 0 on one and 1
                       on the other.
   CTRL-CSRATTR-RST-HALF the AW handshake on ``s_axi`` of the 2-byte write
                       carries ``SW_RESET_N`` + 2, AxSIZE 1 and the LSU AxLEN,
@@ -163,10 +165,16 @@ RST_MASK = SEP_RESET_CTRL.mask32("SW_RESET_N")
 BASE_ADDR = SEP_CPU_CTRL.addr("SEP_LOCAL_BASE_ADDR")
 BASE_RESET = SEP_CPU_CTRL.reset32("SEP_LOCAL_BASE_ADDR")
 BASE_MASK = SEP_CPU_CTRL.mask32("SEP_LOCAL_BASE_ADDR")
-# The walk: each bit 0 to 27 alone over the reset value, then the other two
-# legal values of bits 31:28 (sep_cpu_ctrl.rdl: legal 0xD000_0000-0xFFFF_FFFF).
+# The walk: each bit 12 to 27 alone over the reset value, each bit 0 to 11 over
+# the reset value with bit 12 set so the held value differs from the reset value,
+# then the other two legal values of bits 31:28 (sep_cpu_ctrl.rdl: legal
+# 0xD000_0000-0xFFFF_FFFF, a multiple of 4 KiB).
 ALIAS_BASES = (0xE000_0000, 0xF000_0000)
-BASE_WALK = tuple(BASE_RESET | (1 << k) for k in range(28)) + ALIAS_BASES
+BASE_WALK = (
+    tuple(BASE_RESET | (1 << 12) | (1 << k) for k in range(12))
+    + tuple(BASE_RESET | (1 << k) for k in range(12, 28))
+    + ALIAS_BASES
+)
 # The first address past SW_RESET_N, in the next 8-byte block.
 RST_PAST = RST_ADDR + 8
 # The 2-byte write of the half-word leg: bytes 2 and 3 of SW_RESET_N, all
@@ -238,9 +246,9 @@ class _Cfg:
         self.scratch_addr = SCRATCH.addr(f"SCRATCH_{self.scratch_idx}_")
         self.scratch_mask = SCRATCH.mask32(f"SCRATCH_{self.scratch_idx}_")
         self.scratch_data = rng.getrandbits(32) & self.scratch_mask
-        self.attr_id = rng.randrange(0, 4)
-        first_id = rng.randrange(0, 4)
-        self.id_pair = (first_id, first_id ^ 0b11)
+        self.attr_id = rng.randrange(0, 8)
+        first_id = rng.randrange(0, 8)
+        self.id_pair = (first_id, first_id ^ 0b111)
         self.sram = tuple(rng.getrandbits(32) for _ in self.id_pair)
         self.id_scratch = tuple(rng.getrandbits(32) & self.scratch_mask for _ in self.id_pair)
         self.ext = tuple(rng.getrandbits(32) for _ in self.id_pair)
@@ -353,6 +361,10 @@ class sep_fabric_csr_attr_walk_test(sep_base_test):
         def pin(f: str):
             return self.rd(getattr(top, f"s_axi_{ch}{f}"), allow_unknown=True)
 
+        # An X or Z on an attribute pin at the handshake raises.
+        def attr(f: str):
+            return self.rd(getattr(top, f"s_axi_{ch}{f}"))
+
         for _ in range(FOLLOW_BOUND):
             await RisingEdge(top.clk_i)
             await ReadOnly()
@@ -369,7 +381,7 @@ class sep_fabric_csr_attr_walk_test(sep_base_test):
                     "size",
                     "id",
                 ):
-                    seen[f] = pin(f)
+                    seen[f] = attr(f)
                 return
 
     async def _w_seen(self, seen: dict) -> None:
@@ -382,8 +394,8 @@ class sep_fabric_csr_attr_walk_test(sep_base_test):
                 self.rd(top.s_axi_wvalid, allow_unknown=True) == 1
                 and self.rd(top.s_axi_wready, allow_unknown=True) == 1
             ):
-                seen["wuser"] = self.rd(top.s_axi_wuser, allow_unknown=True)
-                seen["wstrb"] = self.rd(top.s_axi_wstrb, allow_unknown=True)
+                seen["wuser"] = self.rd(top.s_axi_wuser)
+                seen["wstrb"] = self.rd(top.s_axi_wstrb)
                 return
 
     # ---- single-beat attribute passes -----------------------------------------
@@ -548,7 +560,7 @@ class sep_fabric_csr_attr_walk_test(sep_base_test):
     async def _base_set(self, value: int) -> tuple[int, int, int, int]:
         wr = await self._write(BASE_ADDR, value, 0)
         rr, got = await self._read(BASE_ADDR, 0)
-        return value, wr, rr, got & BASE_MASK
+        return value, wr, rr, got & 0xFFFF_FFFF
 
     async def _base_walk(self) -> list[str]:
         """CHK-CSRATTR-BASE per walk value; at an alias base, the reset controller
@@ -751,14 +763,13 @@ class sep_fabric_csr_attr_walk_test(sep_base_test):
         ctrl = (
             f"seed={self.plan.seed} half @0x{RST_HALF:08x} aw={aw} expect={exp},"
             f"wuser={SEP_SOURCE_ID:#x} wstrb_lane={None if lane is None else bin(lane)} "
-            f"expect=0b1100; aw_clks={aw_clk} expect=half then {len(RST_WALK_FIELDS)} aligned"
+            f"expect=0b1100; aw_clks={aw_clk} expect={n_aw} AW handshakes"
         )
         ctrl_ok = (
             all(aw.get(f) == v for f, v in exp.items())
             and aw.get("wuser") == SEP_SOURCE_ID
             and lane == RST_HALF_STRB
             and len(aw_clk) == n_aw
-            and aw_clk == sorted(aw_clk)
         )
         if ctrl_ok:
             self.logger.info("CTRL-CSRATTR-RST-HALF seen: %s", ctrl)

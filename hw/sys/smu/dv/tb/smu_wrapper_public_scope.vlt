@@ -28,6 +28,8 @@ public_flat_rw -module "smc_periph_axi_lite_xbar" -var "*"
 public_flat_rw -module "smc_efuse_wrapper" -var "*"
 public_flat_rw -module "efuse_interface_controller" -var "*"
 public_flat_rw -module "smc_cpu_wrapper" -var "*"
+// The SMC coordination scratch storage the SMC SRAM boot stand-ins write.
+public_flat_rw -module "cpu_ctrl_reg" -var "field_storage"
 public_flat_rw -module "smc_4core_cpu" -var "*"
 // The SEP SPI host's pad-facing ports and its RX FIFO read port: the host side
 // that smu_sep_spi_test compares against the SMC pads.
@@ -40,8 +42,14 @@ public_flat_rw -module "el2_pic_ctrl" -var "extintsrc_req_gw"
 // The crypto isolate request of the SEP reset controller, which smu_sep_reset_inflight_test
 // watches while a reset is requested.
 public_flat_rw -module "sep_reset_ctrl" -var "sep_crypto_isolate_req_o"
+// The isolation acknowledge and the sequenced resets of the same block, read-only:
+// smu_sep_isolate_drain_test samples them against the request while reads are pending in an
+// isolate unit.
+public_flat_rd -module "sep_reset_ctrl" -var "sep_crypto_isolated_i"
+public_flat_rd -module "sep_reset_ctrl" -var "sep_crypto_gated_rst_no"
 // The read-pending counter of the isolate units, read-only: smu_sep_reset_inflight_test samples
-// it to tell whether its held reads are still inside the unit of the domain under reset.
+// it to tell whether its held reads are still inside the unit of the domain under reset, and
+// smu_sep_isolate_drain_test to tell that its reads are.
 public_flat_rd -module "axi_lite_isolate" -var "pending_ar_q"
 public_flat_rd -module "axi_isolate_inner" -var "pending_ar_q"
 // The SEP DCCM rows, read-only: smu_sep_smoke_test reads the firmware verdict words the

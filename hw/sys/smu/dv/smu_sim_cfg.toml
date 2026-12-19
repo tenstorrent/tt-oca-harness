@@ -606,6 +606,24 @@ outputs = [
   "hw/sys/smu/dv/build/firmware/preloads/sep_efuse_default.hex",
 ]
 
+# The SMU first-stage boot: both production Boot ROMs, and a boot image carrying SEP BL1 and
+# SMC BL1 that the bench stages in SMC SRAM. Tests select it with `firmware = { name = "<image>",
+# mode = "smu_bl1_boot" }`, where <image> names one of the images hw/sys/smu/bl1 packs for the
+# RTL bench. The script lets each Makefile choose its own toolchain.
+[c_build.smu_bl1_boot]
+cwd = "."
+argv = ["bash", "hw/sys/smu/dv/fw/build_bl1_boot.sh"]
+outputs = [
+  "hw/sys/sep/bootrom/prod/build/boot_rom.vmem",
+  "hw/sys/smc/bootrom/prod/build/release_hci/hex/prod_rom.bin64",
+  "hw/sys/smc/bootrom/prod/build/release_hci/hex/prod_rom.sym",
+  "hw/sys/smc/bootrom/prod/build/release_hci/disasm/prod_rom.dis",
+  "hw/sys/smu/bl1/build/debug/images/{fw_target}.ecc.hex",
+  "hw/sys/smu/dv/build/firmware/bl1_boot/sep_efuse_lc_prod.hex",
+  "hw/sys/smu/dv/build/firmware/bl1_boot/sep_efuse_lc_test_dev.hex",
+  "hw/sys/smu/dv/build/firmware/bl1_boot/smc_efuse_generated.hex",
+]
+
 # Run modes carry no eFuse plusargs. `+skip_fuse_sense` and the shadow-register
 # preloads are declared per test in testlists/all.toml, next to the reason
 # each claim tolerates the skip; the boot-stall leaves carry none and sense
@@ -666,10 +684,17 @@ build_dir = "hw/sys/smu/dv/build/cocotb_wrapper"
 defines = [
 ]
 
-# Same flags as the default target, for the same reasons.
+# Same flags as the default target, for the same reasons. PRINTF_COND=0 turns off the one
+# printf gated by it in the SMC Rocket cluster: the per-instruction retirement trace, which
+# writes every retired instruction of all four harts to the leaf log (hundreds of thousands to
+# millions of lines on a leaf whose SMC images are elaboration fills). No check reads those
+# lines; smc_cpu_trace_monitor samples the trace signals, which this define does not gate.
+# The trace is off for every leaf of this target. To turn it back on for one debug run, add
+# --define PRINTF_COND=1 to the run_dv.py command line; the runner appends it after these flags.
 [targets.compile_smu_chiplet.tools.verilator]
 flags = [
   "-Wno-BLKLOOPINIT",
+  "+define+PRINTF_COND=0",
   "-Werror-COVERIGN",
   "+define+VERILATOR",
   "+define+ASSERTS_OFF",

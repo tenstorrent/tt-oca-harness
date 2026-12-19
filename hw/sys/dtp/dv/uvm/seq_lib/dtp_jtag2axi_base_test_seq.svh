@@ -40,9 +40,6 @@ class dtp_jtag2axi_base_test_seq extends dtp_base_test_seq;
   // the SbaPolls bound.
   localparam int unsigned BusyPollsMin = SbaPolls + 1;
   localparam int unsigned BusyPollsMax = 2 * SbaPolls;
-  // Run-Test/Idle TCK cycles after every DTMCS or DMI scan, in which a DMI
-  // operation crosses to the Debug Module and back (DtpDmiSettleTck).
-  localparam int unsigned DmiIdleTck = 64;
   // The data a read refused by the Debug Module returns.
   localparam bit [31:0] DmiDataBusy = 32'hB051_B051;
 
@@ -97,7 +94,7 @@ class dtp_jtag2axi_base_test_seq extends dtp_base_test_seq;
       bit       [63:0] observed;
       bit       [63:0] expected;
       read_tdr(IrWidth'(t.dtmcs_instr), DtpDtmcsLen, dtmcs);
-      run_test_idle(DmiIdleTck);
+      run_test_idle(idle_tck());
       activate_dm(t);
       dmi_read(t, DTP_DM_SBCS, "geometry", sbcs);
       `uvm_info(get_type_name(), $sformatf(
@@ -156,10 +153,34 @@ class dtp_jtag2axi_base_test_seq extends dtp_base_test_seq;
 
   // --- DMI access ------------------------------------------------------------
 
-  // Idle in Run-Test/Idle for `tck_cycles` TCK cycles.
+  // The factor of the DMI settle bound and the idle cycles at the current
+  // TCK and system clock periods.
+  function int unsigned dmi_clock_scale();
+    if (test_cfg == null || tb_vif.clk_period_ns == 0)
+      `uvm_fatal(get_type_name(), "timing not available for dmi_clock_scale()")
+    return dtp_dmi_clock_scale(test_cfg.tck_period_ns, tb_vif.clk_period_ns);
+  endfunction
+
+  // Run-Test/Idle TCK cycles after every DTMCS or DMI scan, in which a DMI
+  // operation crosses to the Debug Module and back.
+  function int unsigned idle_tck();
+    return DtpDmiIdleTck * dmi_clock_scale();
+  endfunction
+
+  // TCK cycles from the Update-DR of a DMI read or write to the first DMI
+  // capture or update that finds it complete.
+  function int unsigned settle_tck();
+    return DtpDmiSettleTck * dmi_clock_scale();
+  endfunction
+
+  // Idle in Run-Test/Idle for `tck_cycles` TCK cycles. A count of 0 clocks
+  // nothing, because the TMS walk sequence rejects an empty walk.
   task run_test_idle(int unsigned tck_cycles);
-    bit tms[] = new[tck_cycles];
-    bit tdi[] = new[tck_cycles];
+    bit tms[];
+    bit tdi[];
+    if (tck_cycles == 0) return;
+    tms = new[tck_cycles];
+    tdi = new[tck_cycles];
     raw_walk(tms, tdi);
   endtask
 
@@ -172,7 +193,7 @@ class dtp_jtag2axi_base_test_seq extends dtp_base_test_seq;
     bit       [63:0] value;
     dtp_dmi_t        dmi;
     read_tdr(IrWidth'(t.dmi_instr), DtpDmiLen, value, dtp_j2a_pack_dmi(address, data, op));
-    run_test_idle(DmiIdleTck);
+    run_test_idle(idle_tck());
     dmi = dtp_j2a_unpack_dmi(value);
     check_dmi_status(t, dmi.op, status, $sformatf("%s dmi_capture=0x%0h", context_s, value));
     captured = dmi.data;
@@ -218,7 +239,7 @@ class dtp_jtag2axi_base_test_seq extends dtp_base_test_seq;
                   string context_s);
     bit [63:0] value;
     read_tdr(IrWidth'(t.dtmcs_instr), DtpDtmcsLen, value, 64'(shift_value));
-    run_test_idle(DmiIdleTck);
+    run_test_idle(idle_tck());
     check_dmi_status(t, value[DtpDtmcsDmistatLsb+:2], status, {context_s, ".dmistat"});
     check_dtmcs_fields(t, value, context_s);
   endtask

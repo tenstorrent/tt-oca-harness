@@ -62,8 +62,9 @@ the read returns the model value of the half the write does not strobe, and
 the register then reads its model value whole.
 
 The lock race runs on the SMN-inbound master (``m_axi``), through two inbound
-entries that admit the filter registers. Per entry, a write to ``END_ADDR``
-that changes the entry lands while the entry is unlocked. Then a write that
+entries that admit the filter registers. Per entry other than the two
+admitting entries, a write to ``END_ADDR`` that changes the entry lands while
+the entry is unlocked. Then a write that
 sets ``locked`` and, on the same AXI ID, a write of the ``FILTER_CONFIG`` low
 word and a write that would move ``START_ADDR`` are issued together, with the
 lock write's W held until both later AWs have been accepted. Same-ID writes
@@ -308,6 +309,16 @@ def build_slots() -> list[SlotModel]:
 class Access:
     offset: int
     nbytes: int
+
+
+def word_access(f: FieldMeta) -> Access:
+    """The 32-bit word of a 64-bit register that holds field ``f``."""
+    return Access(4 * (f.lsb // 32), 4)
+
+
+def word_data(value: int, acc: Access) -> int:
+    """The bytes of a 64-bit ``value`` on the lanes of ``acc``."""
+    return (value >> (8 * acc.offset)) & ((1 << (8 * acc.nbytes)) - 1)
 
 
 def random_access(rng: SepSeededRng) -> Access:
@@ -981,7 +992,7 @@ class SepFabricSlotCsrStrobe:
             code = await self._write(cfg, Access(lane, 1), 0, locked=True)
             self._grade_locked_resp(cfg, code)
             slot.lock_resp[RESP_NAME.get(code, str(code))] += 1
-            self.stats["locked_writes"] += 1
+            self.stats["locked_clear_writes"] += 1
             for reg in slot.regs.values():
                 await self._read(reg, Access(0, 8), "CHK-SLOT-LOCK")
             await self._slot_hole(slot)
@@ -1131,13 +1142,16 @@ class SepFabricSlotCsrStrobe:
         entries still admit.
         """
         cfg, start = slot.regs["FILTER_CONFIG"], slot.regs["START_ADDR"]
-        lock_acc = Access(4, 4)
-        lock_data = (cfg.value | cfg.field("locked").mask) >> 32
+        lock = cfg.field("locked")
+        lock_acc = word_access(lock)
+        lock_data = word_data(cfg.value | lock.mask, lock_acc)
         grp = cfg.field("group_id")
         cur = cfg.field_value("group_id")
         new = (cur + 1 + self.race_rng.randrange((grp.mask >> grp.lsb) - 1)) & (grp.mask >> grp.lsb)
-        cfg_acc = Access(0, 4)
-        cfg_data = ((cfg.value & ~grp.mask) | (new << grp.lsb)) & 0xFFFF_FFFF
+        cfg_acc = word_access(grp)
+        cfg_data = word_data((cfg.value & ~grp.mask) | (new << grp.lsb), cfg_acc)
+        if cfg_acc == lock_acc:
+            raise AssertionError(f"{cfg.tag}: locked and group_id share one 32-bit word")
         acc, data = self._refused_access(slot, start, self.race_rng)
         queued = ((cfg, cfg_acc, cfg_data), (start, acc, data))
         hold = self.race_rng.randrange(RACE_W_HOLD[0], RACE_W_HOLD[1] + 1)

@@ -63,7 +63,7 @@ field of ``sep_io_spi_req_o`` (``sep_io_spi_irq_w`` in ``tb_top``),
                    does not return ``0xBADCAB1E``: the read is of the
                    ``LC_STATE`` shadow, which ignores its lock bits
                    (``hw/sys/sep/doc/otp_fuse_controller.adoc:126-127``,
-                   ``:285-286``), and source 34 pulses for a shadow access
+                   ``:286-287``), and source 34 pulses for a shadow access
                    that a field lock blocks (``hw/sys/sep/doc/interrupts.adoc:198-204``;
                    ``otp_fuse_controller.adoc:117-120``).
 * CHK-ALERT-MEIP   meip[1] bit 1 (edge source 33) reads 1 after each alert
@@ -344,6 +344,7 @@ from env.sep_pic_map import (
 )
 from env.sep_ras_map import RasChkLines, check_tap_width, ras_bit
 from env.sep_seeded_rng import SepSeededRng
+from env.sep_spec_tables import pic
 from sep_base_test import sep_base_test
 from sep_reg_meta import AES, CSRNG, HMAC, KMAC, RegBlock, sym
 
@@ -360,16 +361,44 @@ _NO_BOOT_CYCLES = 80_000
 _CSRNG_EN_CTRL = CSRNG.fields("INTR_ENABLE")["CS_CMD_REQ_DONE"]["bm"]
 
 # ---- Source model (hw/sys/sep/doc/interrupts.adoc via env/sep_pic_map) ----
-SRC_CTRL = 24
-MAP = (*SRC_MAILBOX, SRC_DMA_ALERT, SRC_SPI, 18, SRC_HMAC_FIFO_EMPTY, 20, 21, SRC_KMAC_FIFO_EMPTY,
-       23, 24, 25, 26, 27, 28, 29, 30, SRC_CRYPTO_ALERT)  # fmt: skip
+SRC_HMAC_DONE = pic("HMAC done")
+SRC_HMAC_ERR = pic("HMAC error")
+SRC_KMAC_DONE = pic("KMAC done")
+SRC_KMAC_ERR = pic("KMAC error")
+SRC_CSRNG_CMD_DONE = pic("CSRNG command request done")
+SRC_CSRNG_ENTROPY = pic("CSRNG entropy request")
+SRC_CSRNG_EXC = pic("CSRNG HW instance exception")
+SRC_CSRNG_FATAL = pic("CSRNG fatal error")
+SRC_EDN_CMD_DONE = pic("EDN command request done")
+SRC_EDN_FATAL = pic("EDN fatal error")
+SRC_OTBN_DONE = pic("OTBN done")
+SRC_CTRL = SRC_CSRNG_CMD_DONE
+MAP = (
+    *SRC_MAILBOX,
+    SRC_DMA_ALERT,
+    SRC_SPI,
+    SRC_HMAC_DONE,
+    SRC_HMAC_FIFO_EMPTY,
+    SRC_HMAC_ERR,
+    SRC_KMAC_DONE,
+    SRC_KMAC_FIFO_EMPTY,
+    SRC_KMAC_ERR,
+    SRC_CSRNG_CMD_DONE,
+    SRC_CSRNG_ENTROPY,
+    SRC_CSRNG_EXC,
+    SRC_CSRNG_FATAL,
+    SRC_EDN_CMD_DONE,
+    SRC_EDN_FATAL,
+    SRC_OTBN_DONE,
+    SRC_CRYPTO_ALERT,
+)
 # Sources whose IP INTR_ENABLE bit the pass 1 mask draws, by IP.
 MASK_IPS = {
-    "hmac": (18, 20),
-    "kmac": (21, 23),
-    "csrng": (24, 25, 26, 27),
-    "edn": (28, 29),
-    "otbn": (30,),
+    "hmac": (SRC_HMAC_DONE, SRC_HMAC_ERR),
+    "kmac": (SRC_KMAC_DONE, SRC_KMAC_ERR),
+    "csrng": (SRC_CSRNG_CMD_DONE, SRC_CSRNG_ENTROPY, SRC_CSRNG_EXC, SRC_CSRNG_FATAL),
+    "edn": (SRC_EDN_CMD_DONE, SRC_EDN_FATAL),
+    "otbn": (SRC_OTBN_DONE,),
     "spi": (SRC_SPI,),
 }
 DRAWN = tuple(s for v in MASK_IPS.values() for s in v)
@@ -395,11 +424,16 @@ ALERTS = (
 )
 N_ALERT_IDX = 11
 # Native error sources and the OTBN done interrupt (firmware k_native_map order).
-NATIVE = ((20, "hmac", "native"), (23, "kmac", "native"), (27, "csrng", "native"),
-          (29, "edn", "native"), (30, "otbn", "non_alert"))  # fmt: skip
+NATIVE = (
+    (SRC_HMAC_ERR, "hmac", "native"),
+    (SRC_KMAC_ERR, "kmac", "native"),
+    (SRC_CSRNG_FATAL, "csrng", "native"),
+    (SRC_EDN_FATAL, "edn", "native"),
+    (SRC_OTBN_DONE, "otbn", "non_alert"),
+)
 # Gateway sources (firmware k_gw_map order) and cells (meigwctrl: type bit 1, polarity bit 0).
-GW_SRCS = (*SRC_MAILBOX, 18, 21, 24, 28)
-GW_EVENT = (18, 21, 24, 28)
+GW_EVENT = (SRC_HMAC_DONE, SRC_KMAC_DONE, SRC_CSRNG_CMD_DONE, SRC_EDN_CMD_DONE)
+GW_SRCS = (*SRC_MAILBOX, *GW_EVENT)
 CELLS = ("LH", "LL", "EH", "EL")
 # Level cells: (idle, asserted, deasserted); EH adds 0 after meigwclr (el2_pic.adoc).
 CELL_MODEL = {"LH": (0, 1, 0), "LL": (1, 0, 1), "EH": (0, 1, 1)}
@@ -456,7 +490,7 @@ RAS_HALVES = {
 # PIC source 39 (entropy pool pointer fault) and its sep_ras_o level, graded on
 # every clock on which STATUS.pool_error reads 0. The status word is the value
 # the pool returns on a STATUS read; it is read by hierarchy, monitor only.
-SRC_POOL_ERR = 39
+SRC_POOL_ERR = pic("Entropy pool pointer fault")
 RAS_POOL_ERR = "entropy_pool_err"
 POOL_ERROR = RegBlock("SEP_ENTROPY_POOL").field_mask("STATUS", "pool_error")
 POOL_STATUS_PATH = ("u_dut", "u_sep", "u_entropy_fifo", "status_word")
@@ -683,7 +717,7 @@ class sep_pic_pending_map_walk_rand_test(sep_base_test):
         *(f"CHK-RAS-{f.upper()}-{h}" for f, halves in RAS_HALVES.items() for h in halves),
         f"CHK-RAS-{RAS_POOL_ERR.upper()}-IDLE",
         "CHK-FW-IDENTITY",
-        "CHK-FW-CONSOLE",
+        "CHK-FW-MBX-PASS",
     )
 
     # The CPU owns the CPU-LSU port; the leaf drives no bus master.
@@ -881,9 +915,12 @@ class sep_pic_pending_map_walk_rand_test(sep_base_test):
 
         Vector bit 38 and the RAS level are counted only on clocks where
         ``pool_error`` reads 0; a clock with ``pool_error`` X or 1 is counted
-        apart, and CTRL-POOL-ERROR fails on it.
+        apart, and CTRL-POOL-ERROR fails on it. Clocks with ``rst_ni`` low are
+        counted apart and not graded. The tap runs from the reset release
+        through the EDN adapter fault legs.
         """
         status = self.pool_status
+        rst_ni = self.dut.rst_ni
         vec = self.dut.sep_internal_interrupts_probe_o
         ras = self.dut.sep_ras_probe_o
         vb, rb = vec_bit(SRC_POOL_ERR), ras_bit(RAS_POOL_ERR)
@@ -891,6 +928,10 @@ class sep_pic_pending_map_walk_rand_test(sep_base_test):
         while True:
             await RisingEdge(self.dut.clk_i)
             await ReadOnly()
+            rst, rstx = _value_bits(rst_ni)
+            if not rst & ~rstx & 1:
+                pe["rst_low"] += 1
+                continue
             st, sxm = _value_bits(status)
             if sxm & POOL_ERROR:
                 pe["pool_error_x"] += 1
@@ -911,7 +952,7 @@ class sep_pic_pending_map_walk_rand_test(sep_base_test):
         pe = self.pool_err
         ctrl = (
             f"pool_error0_clk={pe['clk']} pool_error1_clk={pe['pool_error_1']} "
-            f"pool_error_x_clk={pe['pool_error_x']}"
+            f"pool_error_x_clk={pe['pool_error_x']} rst_low_clk={pe['rst_low']}"
         )
         if pe["clk"] == 0 or pe["pool_error_x"] or pe["pool_error_1"]:
             raise AssertionError(f"CTRL-POOL-ERROR FAIL seed={self.wc.seed} {ctrl}")
@@ -2364,7 +2405,7 @@ class sep_pic_pending_map_walk_rand_test(sep_base_test):
             self.wr.start()
             tasks.append(cocotb.start_soon(self._rd_tap()))
             tasks.append(cocotb.start_soon(self._gwclr_tap()))
-            tasks.append(cocotb.start_soon(self._pool_err_tap()))
+            self.pool_tap = cocotb.start_soon(self._pool_err_tap())
 
         self.sb.expected_line = _BANNER
         self.con = SepFwConsole(self, graded_test=_TEST).start()
@@ -2412,7 +2453,6 @@ class sep_pic_pending_map_walk_rand_test(sep_base_test):
             if not r.name.startswith("CHK-"):
                 self.logger.info("%s (firmware)", r.text)
         self._chk_ras()
-        self._chk_pool_err_idle()
         self._check_params()
         self._chk_base()
         self._chk_vector()
@@ -2486,6 +2526,12 @@ class sep_pic_pending_map_walk_rand_test(sep_base_test):
                 f"{len(self.ras_chk.fails)} RAS check(s) failed: " + "; ".join(self.ras_chk.fails)
             )
         await self._edn_fault_legs()
+        self.pool_tap.cancel()
+        self._chk_pool_err_idle()
+        if self.ras_chk.fails:
+            raise AssertionError(
+                f"{len(self.ras_chk.fails)} RAS check(s) failed: " + "; ".join(self.ras_chk.fails)
+            )
         bad = {k: (self.n_pass[k], v) for k, v in want.items() if self.n_pass[k] != v}
         assert not bad, f"CHK-COUNT FAIL (got, want): {bad}"
         self.logger.info("INFO-CHK-COUNT LOG %s", " ".join(f"{k}={v}" for k, v in want.items()))

@@ -69,7 +69,7 @@ Checkers:
                      read does not return the staged value. The inbound port
                      forwards only addresses below 0x4000_0000; addresses above
                      it receive error responses
-                     (hw/sys/sep/doc/memory_map.adoc:109-113). The text says
+                     (hw/sys/sep/doc/memory_map.adoc:114-117). The text says
                      "error responses" without a code, so the leaf grades
                      "not OKAY" and logs the codes (OBS-WALK-HIGH-RESP).
                      GUARD-WALK-HIGH-REMAP: every probe address lies outside
@@ -80,13 +80,16 @@ Checkers:
                      answers OKAY with the staged value before the probes
                      (CTRL-WALK-HIGH-REACH), every probe's AR and AW handshake
                      on m_axi carries the probe address (CTRL-WALK-HIGH-ISSUE),
+                     each probe leaves the inbound filter as one AR and one AW
+                     at the probe address on PR-INFLT, so the error comes from
+                     the port limit past the filter (CTRL-WALK-HIGH-INFLT),
                      and an external write of X answers OKAY and the CPU-LSU
                      reads the written value (CTRL-WALK-HIGH-WRITE).
   CHK-WALK-HIGH-NOALIAS
                      after the high-address writes, whose low 32 bits are X,
                      an external read of X through the same entry answers OKAY
                      with the staged value: no high-address write reached X
-                     (memory_map.adoc:109-113). CTRL-WALK-HIGH-WRITE shows that
+                     (memory_map.adoc:114-117). CTRL-WALK-HIGH-WRITE shows that
                      a write which does reach X changes it.
   CHK-WALK-PROT      every entry's FILTER_CONFIG is written and read from the
                      CPU-LSU with AxPROT 0b001, then with AxPROT 0b010 and a
@@ -106,7 +109,7 @@ import cocotb
 import pyuvm
 from cocotb.triggers import ClockCycles
 from env.sep_axi_agent import SepAxiOp
-from env.sep_fabric_tap import AXPROT_LSU
+from env.sep_fabric_tap import AXPROT_LSU, SepFabricTap
 from env.sep_fcov_gate import close_graded_window, open_graded_window, set_writeback_pass
 from env.sep_lcc_golden import LC_PROD, feat_ctrl_expected, lc_state_name
 from env.sep_seeded_rng import SepSeededRng
@@ -170,10 +173,16 @@ X_NEXT_FIELD = SEP_CPU_CTRL.field_mask("SEP_NMI_VEC", "nmi_vec")
 if granule(X) == 0 or X > (ADDR_MASK >> 1):
     raise RuntimeError(f"target 0x{X:x} leaves no room below or above it")
 # The inbound port forwards addresses below this bound only
-# (hw/sys/sep/doc/memory_map.adoc:109-113).
+# (hw/sys/sep/doc/memory_map.adoc:114-117).
 INBOUND_LIMIT = 0x4000_0000
 HIGH_BITS = range(32, ADDR_MASK.bit_length())
 HIGH_PROBES = [(1 << k) | X for k in HIGH_BITS]
+
+
+def _hexes(addrs: list[int | None]) -> list[str]:
+    return ["X" if a is None else hex(a) for a in addrs]
+
+
 if X >= INBOUND_LIMIT or min(HIGH_PROBES) < INBOUND_LIMIT:
     raise RuntimeError("the high-address probes must sit above 0x4000_0000 and X below it")
 GLOBAL_BASE = SEP_CPU_CTRL.addr("SEP_GLOBAL_BASE_ADDR")
@@ -339,7 +348,9 @@ class sep_fabric_inbound_filter_window_walk_test(sep_base_test):
         wval = (staged ^ 0xFFFF_FFFF) | 0x2
         rd_codes: set[int] = set()
         wr_codes: set[int] = set()
+        inflt = SepFabricTap("PR-INFLT").start()
         for k, addr in zip(HIGH_BITS, HIGH_PROBES):
+            mark = inflt.mark()
             ar_task = cocotb.start_soon(capture_ax("ar", "m_axi"))
             resp, data = await self._ext_read(addr)
             ar = take_handshake(ar_task)
@@ -347,17 +358,39 @@ class sep_fabric_inbound_filter_window_walk_test(sep_base_test):
             aw_task = cocotb.start_soon(capture_ax("aw", "m_axi"))
             await self.start_ext_seq(wr)
             aw = take_handshake(aw_task)
+            await ClockCycles(cocotb.top.clk_i, 1)
+            f_ar = inflt.addrs(mark, "ar")
+            f_aw = inflt.addrs(mark, "aw")
             line = (
                 f"k={k} addr=0x{addr:014x} rd resp={resp} data=0x{data:08x} "
                 f"wr resp={wr.resp_code} timed_out={wr.timed_out}"
             )
             if ar is None or aw is None or ar["addr"] != addr or aw["addr"] != addr:
                 self._grade("CTRL-WALK-HIGH-ISSUE", False, f"{line} ar={ar} aw={aw}")
+            if f_ar != [addr] or f_aw != [addr]:
+                close_graded_window(self.logger)
+                miss = (
+                    f"CTRL-MISSING WALK-HIGH-INFLT: {line} pr_inflt_ar={_hexes(f_ar)} "
+                    f"pr_inflt_aw={_hexes(f_aw)}; want one AR and one AW at the probe "
+                    "address out of the inbound filter"
+                )
+                self.logger.error(miss)
+                raise AssertionError(miss)
             if resp == RESP_OKAY or data == staged or wr.timed_out or wr.resp_code == RESP_OKAY:
                 self._grade("CHK-WALK-HIGH", False, f"{line}; want an error response")
             rd_codes.add(resp)
             wr_codes.add(wr.resp_code)
+        await inflt.stop()
         n = len(HIGH_PROBES)
+        self.logger.info(
+            "CTRL-WALK-HIGH-INFLT PASS: %d AR and %d AW handshakes out of the inbound filter "
+            "(PR-INFLT) carried (1 << k) | 0x%08x, k=%d..%d: the filter admitted each probe",
+            n,
+            n,
+            X,
+            HIGH_BITS[0],
+            HIGH_BITS[-1],
+        )
         self.logger.info(
             "CTRL-WALK-HIGH-ISSUE PASS: %d AR and %d AW handshakes on m_axi carried "
             "(1 << k) | 0x%08x, k=%d..%d",

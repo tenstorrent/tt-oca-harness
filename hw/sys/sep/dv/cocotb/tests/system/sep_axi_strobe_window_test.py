@@ -33,17 +33,17 @@ The memory-window probes run with the window closed.
 AES sub-word store leg. After the CHK-STROBE verdict, with the owner window
 closed and outside the CHK-STROBE lane model, one halfword store goes to AES
 ``IV_0`` + 2 (AxSIZE 1) and one aligned 4-byte store to ``IV_0`` follows. Both
-carry the LSU attributes: AxPROT 0b001 (hw/sys/sep/doc/cpu.adoc:83-92),
-AxCACHE 0b0000, the LSU value for a side-effect region (cpu.adoc:120-122; crt0
-marks the crypto region side-effect), AxREGION address[31:28] (cpu.adoc:122-123),
+carry the LSU attributes: AxPROT 0b001 (hw/sys/sep/doc/cpu.adoc:85-94),
+AxCACHE 0b0000, the LSU value for a side-effect region (cpu.adoc:122-124; crt0
+marks the crypto region side-effect), AxREGION address[31:28] (cpu.adoc:124-125),
 ``SEP_SOURCE_ID`` in AxUSER (cpu.adoc:48-49) and in WUSER, which the LSU ties to
-the same value (hw/sys/sep/rtl/sep_cpu.sv:520). The AES host path converts AXI strobes
+the same value (hw/sys/sep/rtl/sep_cpu.sv:526). The AES host path converts AXI strobes
 into TL-UL byte masks, and the register definition decides which writes it
 permits (fabric.adoc:24-27, aes.adoc:29). A strobe that misses a byte the
 register owns is a partial write: the access receives SLVERR and the block's
 ``PERIPH_BUS_ERR_STATUS`` bit latches until the matching
 ``PERIPH_BUS_ERR_CLEAR`` bit is written
-(hw/sys/sep/regs/blocks/sep_cpu_ctrl/sep_cpu_ctrl.rdl:403-408). ``IV_0`` is one
+(hw/sys/sep/regs/blocks/sep_cpu_ctrl/sep_cpu_ctrl.rdl:410-415). ``IV_0`` is one
 32-bit field (aes.rdl), so the halfword store at +2 is a partial write.
 
   CTRL-AES-SUBWORD-AW : s_axi presented each store at its drawn address and
@@ -53,9 +53,9 @@ register owns is a partial write: the access receives SLVERR and the block's
                    from that store.
   CTRL-AES-SUBWORD-BUSERR-SET : the AES bit of ``PERIPH_BUS_ERR_STATUS`` is
                    set after the halfword store, so the clear below has a
-                   latched bit to clear (sep_cpu_ctrl.rdl:403-408).
+                   latched bit to clear (sep_cpu_ctrl.rdl:410-415).
   CHK-AES-SUBWORD-STORE : the halfword store answers SLVERR
-                   (sep_cpu_ctrl.rdl:403-408: "The faulting access also
+                   (sep_cpu_ctrl.rdl:410-415: "The faulting access also
                    received SLVERR synchronously"). The CTRL and CHK lines are
                    both logged before either fails the leaf.
   CHK-AES-SUBWORD-ALIGNED-AFTER : the aligned 4-byte store to ``IV_0`` answers
@@ -69,7 +69,7 @@ register owns is a partial write: the access receives SLVERR and the block's
                    meets a latched bit.
   CHK-AES-SUBWORD-BUSERR-CLEAR : after a write of ``PERIPH_BUS_ERR_CLEAR.aes``,
                    the AES bit of ``PERIPH_BUS_ERR_STATUS`` reads 0
-                   (sep_cpu_ctrl.rdl:403-408; crypto.adoc:156-159). The line
+                   (sep_cpu_ctrl.rdl:410-415; crypto.adoc:156-159). The line
                    reports the HELD read and the read after the clear.
 
 Entropy-source byte-store leg (``seq_lib/sep_esrc_strobe_seq.py`` states the
@@ -82,6 +82,12 @@ contract), after the AES leg, with the owner window closed:
                    lane of its W beat.
   CTRL-ESRC-STORE-SHAPE : every byte store showed the store address and AWSIZE
                    0 on its s_axi AW beat; the line logs each AWSIZE seen.
+  CTRL-ESRC-STORE-WSTRB : every byte store's s_axi W beat strobes exactly the
+                   addressed byte lanes.
+  CTRL-ESRC-KEEP-SENTINEL : each byte store to a lane with no graded bit
+                   (lane 1 of FIFO_CTRL, BIW_OBS_CTRL, NOISE_OBS_CTRL) is
+                   followed by a lane-0 byte store to the same register that
+                   flips its lowest graded bit and reads back flipped.
   CHK-ESRC-STROBE : a byte store to an entropy-source register keeps every
                    compared field outside its lane and writes the field bits
                    inside it, at a prime with the walked fields at 1 and at 0.
@@ -99,8 +105,8 @@ contract), after the AES leg, with the owner window closed:
   CTRL-ESRC-SM-ALERT-SET : MAIN_SM_STATUS.ALERT reads 1 after the
                    failing-window trip and CTRL.MODULE_ENABLE=0, before the
                    lane-0 store.
-  CTRL-ESRC-SM-ALERT-W1C : MAIN_SM_STATUS.ALERT reads 0 after a full-word
-                   write of one, with CTRL.MODULE_ENABLE at 0; the
+  CTRL-ESRC-SM-ALERT-W1C : MAIN_SM_STATUS.ALERT reads 0 after a lane-1 byte
+                   store of one, with CTRL.MODULE_ENABLE at 0; the
                    MAIN_SM_STATUS lane-0 grade of CHK-ESRC-W1C-LANE follows it.
   CTRL-ESRC-FIPS-LOCK-SET : the last access of the leg, a byte store of 0x01
                    to lane 0 of FIPS_LOCK, reads LOCK back as 1.

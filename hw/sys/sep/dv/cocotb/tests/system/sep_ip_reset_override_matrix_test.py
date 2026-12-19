@@ -63,8 +63,14 @@ an armed value equal to the reset, fails the leaf.
 Checkers (log shape ``CHK-<ID> PASS|FAIL: ...``):
   CHK-OVR-IP        each pass, pair and domain: after the settle the tap is 0
                     for E=1 V=0, 1 for E=1 V=1, and the software bit for E=0;
-                    the tap holds that value to the end of the hold. The
+                    the tap reads that value after the settle and at the end
+                    of the hold. The
                     E=1 V=0 cells of Adams Bridge and TRNG log ``CTRL-OVR-IP``.
+                    Control ``CTRL-OVR-APPLIED``: the Capture-DR of the shift
+                    that removes a pair returns the word that pair applied, so
+                    the cells whose expected tap equals the no-override value
+                    (E=1 V=1 in pass 1, E=1 V=0 in pass 2) had the word in the
+                    TDR update stage for the whole hold.
   CHK-OVR-SKIP-ISO  per domain: the host-path isolate-complete bits stay 0 over
                     every pass 1 override of the domain. Control: the software
                     assert of the same domain raises them.
@@ -83,6 +89,8 @@ Checkers (log shape ``CHK-<ID> PASS|FAIL: ...``):
                     cleared, the override released (tap stays 0) and the
                     software bit set (tap rises). The software bit is set only
                     with the host-path isolate-complete bits of the domain high.
+                    From the first release to the tap rise the tap rises once,
+                    after the second release completes.
   CHK-OVR-AND       during the ``sep_reset_n`` override ``ip_rst_n[6:1]``,
                     ``pr_sram_memif_rst_n_o`` and ``pr_rom_memif_rst_n_o`` are
                     low on every cycle after the settle and ``aon_rst_n`` stays
@@ -386,9 +394,9 @@ class sep_ip_reset_override_matrix_test(sep_base_test):
     def _host_iso_any(self, d: str) -> int:
         return max(self.taps.iso_ack.level(iso_name(x)) or 0 for x in HOST_ISO[d])
 
-    async def _shift(self, word: int, what: str) -> None:
+    async def _shift(self, word: int, what: str) -> int:
         self.logger.info("TDR %s word=0x%05x", what, word)
-        await self.tdr.capture_shift_update(word)
+        return await self.tdr.capture_shift_update(word)
 
     # ---- register access ----------------------------------------------------
     async def _sw_write(self, value: int) -> None:
@@ -588,7 +596,12 @@ class sep_ip_reset_override_matrix_test(sep_base_test):
                     self._ctl("CTRL-OVR-IP", ok, vals)
                 else:
                     self._chk("CHK-OVR-IP", ok, vals)
-            await self._shift(IC_RESET_IDLE, f"pass{n} pair={pair.idx} remove")
+            captured = await self._shift(IC_RESET_IDLE, f"pass{n} pair={pair.idx} remove")
+            self._ctl(
+                "CTRL-OVR-APPLIED",
+                captured == pair.word(),
+                f"pass={n} pair={pair.idx} captured=0x{captured:05x} applied=0x{pair.word():05x}",
+            )
             await self._cycles(SETTLE)
             if n == 1:
                 cyc = self.taps.iso_ack.clk - marks["iso_ack"].clk
@@ -769,23 +782,29 @@ class sep_ip_reset_override_matrix_test(sep_base_test):
             await RisingEdge(cocotb.top.clk_i)
             if order == "sw_first":
                 await self._shift(IC_RESET_IDLE, f"priority {d} release override")
+                m2 = self.taps.mark()
             else:
                 # The software bit is written to 1 only with every host-path
                 # isolate-complete bit of the domain high.
                 iso_before = min(iso_before, iso_at_second)
+                m2 = self.taps.mark()
                 await self._sw_write(self.sw | (1 << IPRST[d]))
             await self._wait_tap(d, 1, f"priority {d} second release")
+            rises_all = len(self.taps.ip_rst[IPRST[d]].rise_clks_since(m[key]))
+            rises_second = len(self.taps.ip_rst[IPRST[d]].rise_clks_since(m2[key]))
+            gap_ok = rises_all == 1 and rises_second == 1
             p = PROBE[d]
             got = await self._read_probe(p)
             fc = field_compare(got, p.reset, p.mask)
             first = "sw_bit" if order == "sw_first" else "override"
             self._chk(
                 "CHK-OVR-PRIO",
-                iso_before == 1 and first_ok and fc.ok,
+                iso_before == 1 and first_ok and gap_ok and fc.ok,
                 f"dom={d} order={order} first_release={first} "
                 f"iso_ack_high_before_sw_release={iso_before} "
                 f"tap_after_first_release={0 if first_ok else 1} (rises={rose} "
                 f"high_cycles={high} over {SETTLE + hold}) tap_after_second=1 "
+                f"rises_from_first_release={rises_all} rises_after_second_release={rises_second} "
                 f"probe_default: {fc.fields()}",
             )
             await self._arm(d)
@@ -797,8 +816,11 @@ class sep_ip_reset_override_matrix_test(sep_base_test):
         # reads 1 only some 16 watchdog periods after the rst_ni release. The leg
         # starts once it reads 1, so a fall during the override can show.
         aon = self.taps.resets["aon_rst_n"]
+        start = aon.clk
         at = await aon.wait_level(1, AON_BOUND)
-        self.logger.info("CTRL-AON-UP: aon_rst_n=1 at tap clock %d (bound %d)", at, AON_BOUND)
+        self.logger.info(
+            "CTRL-AON-UP: aon_rst_n=1 after %d tap clocks (bound %d)", at - start, AON_BOUND
+        )
         for ev in range(self.plan.events):
             for p in SEPRST_REGS:
                 await self._arm(p, ev + 1)

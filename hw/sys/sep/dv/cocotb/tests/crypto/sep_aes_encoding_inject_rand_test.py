@@ -74,13 +74,14 @@ from env.sep_chk_log import SepChkLog
 from env.sep_crypto_kat_rows import AES_KEY_ROWS, KMAC_SAMPLE_KEY_ROW
 from env.sep_fcov_gate import close_graded_window, open_graded_window
 from env.sep_seeded_rng import SepSeededRng
+from env.sep_spec_tables import ot_rdl_named_codes
 from env.sep_trial_wait import TrialTimeout, poll_until, wait_until
 from sep_base_test import sep_base_test
 from sep_reg_meta import AES
 from seq_lib.sep_aes_seq import (
     AES_CTRL_SHADOWED,
-    AES_DATA_IN_0,
-    AES_DATA_OUT_0,
+    AES_DATA_IN,
+    AES_DATA_OUT,
     AES_KEY_LEN_128,
     AES_KEY_LEN_256,
     AES_MODE_ECB,
@@ -102,7 +103,7 @@ KEY_ROWS = AES_KEY_ROWS[256] + (KMAC_SAMPLE_KEY_ROW,)
 
 KEYLEN_MULTI = (0b011, 0b101, 0b110, 0b111)
 OP_MULTI = 0b11
-MODE_NONE = 0b11_1111
+MODE_NONE = ot_rdl_named_codes("aes", "CTRL_SHADOWED")["AES_NONE"]
 CELLS = tuple((f, k) for f in ("keylen", "op", "mode") for k in ("zero", "multi"))
 
 ST_IDLE = AES.field_mask("STATUS", "idle")
@@ -138,7 +139,7 @@ def _ctrl_fields(word: int) -> dict[str, int]:
 
 
 def _invalid_code(field: str, value: int) -> bool:
-    """aes.hjson CTRL_SHADOWED: the codes are one-hot; MODE also has AES_NONE."""
+    """aes.hjson CTRL_SHADOWED codes are one-hot; aes.rdl MODE also names AES_NONE."""
     return bin(value).count("1") != 1 and not (field == "mode" and value == MODE_NONE)
 
 
@@ -303,10 +304,10 @@ class sep_aes_encoding_inject_rand_test(sep_base_test):
 
     async def _write_block(self, words: list[int]) -> None:
         for i, w in enumerate(words):
-            await self.aes._wr(AES_DATA_IN_0 + 4 * i, w)
+            await self.aes._wr(AES_DATA_IN[i], w)
 
     async def _read_out(self) -> list[int]:
-        return [await self.aes._rd(AES_DATA_OUT_0 + 4 * i) for i in range(4)]
+        return [await self.aes._rd(AES_DATA_OUT[i]) for i in range(4)]
 
     async def _block(self, words: list[int], bound: int) -> list[int]:
         await self._write_block(words)

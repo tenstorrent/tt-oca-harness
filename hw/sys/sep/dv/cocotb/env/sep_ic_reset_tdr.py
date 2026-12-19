@@ -84,6 +84,18 @@ class SepIcResetTdr:
         await Timer(TCK_HALF_NS, unit="ns")
         self._set("jtag_ic_reset_tck_i", 0)
 
+    async def _shift(self, value: int) -> int:
+        """Shift ``value`` LSB first with shift enable on; returns the bits shifted out."""
+        self._set("jtag_ic_reset_shift_en_i", 1)
+        out = 0
+        for bit in range(IC_RESET_BITS):
+            out |= self._rd(self.dut.jtag_ic_reset_tdo_o) << bit
+            self._set("jtag_ic_reset_tdi_i", (value >> bit) & 1)
+            await self._tck()
+        self._set("jtag_ic_reset_shift_en_i", 0)
+        self._set("jtag_ic_reset_tdi_i", 0)
+        return out
+
     async def reset_and_select(self) -> None:
         """TRST the register to its idle value, then route it to the DUT."""
         for name in (
@@ -129,17 +141,24 @@ class SepIcResetTdr:
         self._set("jtag_ic_reset_update_en_i", 0)
         await self._tck()
         self._set("jtag_ic_reset_capture_en_i", 0)
-        self._set("jtag_ic_reset_shift_en_i", 1)
-        captured = 0
-        for bit in range(IC_RESET_BITS):
-            captured |= self._rd(self.dut.jtag_ic_reset_tdo_o) << bit
-            self._set("jtag_ic_reset_tdi_i", (value >> bit) & 1)
-            await self._tck()
-        self._set("jtag_ic_reset_shift_en_i", 0)
-        self._set("jtag_ic_reset_tdi_i", 0)
+        captured = await self._shift(value)
         self._set("jtag_ic_reset_update_en_i", 1)
         await self._tck()
         self._set("jtag_ic_reset_update_en_i", 0)
         self._set("jtag_ic_reset_select_i", 0)
         await ReadWrite()
         return captured
+
+    async def shift_only(self, value: int) -> int:
+        """Shift ``value`` LSB first with no Capture-DR and no Update-DR.
+
+        The shift stage changes and the update stage, which drives the DUT, does
+        not. Returns the bits shifted out.
+        """
+        self._set("jtag_ic_reset_select_i", 1)
+        self._set("jtag_ic_reset_capture_en_i", 0)
+        self._set("jtag_ic_reset_update_en_i", 0)
+        out = await self._shift(value)
+        self._set("jtag_ic_reset_select_i", 0)
+        await ReadWrite()
+        return out
