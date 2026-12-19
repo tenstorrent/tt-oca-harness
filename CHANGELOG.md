@@ -60,6 +60,12 @@ minor release it updates.
 
 ### Fixed
 
+- A single 8-byte access with AxCACHE bit 1 clear to a 32-bit SEP or SMC
+  register block answered SLVERR with read data `0xBADCAB1EBADCAB1E`, as a debug
+  system-bus read of a watchdog register pair did. The new
+  `prim_axi_to_axil_dw` narrows these paths and marks such a single beat
+  modifiable, so it is two 32-bit accesses, low word first, and is not atomic.
+  A burst keeps its AxCACHE (#4323).
 - A `CTRL.MODULE_ENABLE` clear and set with health testing enabled did not
   restart entropy source startup health testing. The shared window counter, the
   health-test counts and the latched mid-window failure carried over from before
