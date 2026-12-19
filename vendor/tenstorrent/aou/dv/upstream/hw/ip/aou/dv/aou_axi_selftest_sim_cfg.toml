@@ -45,9 +45,11 @@ incdirs = [
   "vendor/tenstorrent/aou/dv/upstream/hw/ip/aou/dv/cov/sv",
   "vendor/tenstorrent/aou/dv/upstream/hw/ip/aou/dv/uvm/env/pkg",
   "vendor/tenstorrent/aou/dv/upstream/hw/ip/aou/dv/uvm/env/axi",
+  "vendor/tenstorrent/aou/dv/upstream/hw/ip/aou/dv/uvm/env/checkers",
   "vendor/tenstorrent/aou/dv/upstream/hw/ip/aou/dv/uvm/env",
 ]
 sources = [
+  "vendor/tenstorrent/aou/dv/upstream/hw/ip/aou/dv/uvm/env/checkers/aou_rule_pkg.sv",
   "vendor/tenstorrent/aou/dv/upstream/hw/ip/aou/dv/cov/sv/aou_fc_pkg.sv",
   "vendor/tenstorrent/aou/dv/upstream/hw/ip/aou/dv/uvm/env/axi/aou_axi_bus_if.sv",
   "vendor/tenstorrent/aou/dv/upstream/hw/ip/aou/dv/uvm/env/axi/aou_axi_pkg.sv",

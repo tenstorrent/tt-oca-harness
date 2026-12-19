@@ -8,8 +8,10 @@ directory. Run: python3 scripts/test_plan_status.py
 """
 
 import contextlib
+import csv
 import io
 import itertools
+import json
 import os
 import sys
 import tempfile
@@ -19,6 +21,7 @@ import unittest.mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import check_run  # noqa: E402
+import check_testlists  # noqa: E402
 import gen_plan_items  # noqa: E402
 import listyaml  # noqa: E402
 import plan_status  # noqa: E402
@@ -123,8 +126,8 @@ blocked:
 UID = itertools.count()
 
 
-def make_run(out, build, test, args, verdict=None, log=None, run_sh=True, age=3600):
-    d = os.path.join(out, build, f"{test}.rid.00.seed.1.time.x.uid.{next(UID)}")
+def make_run(out, build, test, args, verdict=None, log=None, run_sh=True, age=3600, rid="00"):
+    d = os.path.join(out, build, f"{test}.rid.{rid}.seed.1.time.x.uid.{next(UID)}")
     os.makedirs(d)
     if run_sh:
         with open(os.path.join(d, "run.sh"), "w") as fh:
@@ -272,11 +275,11 @@ class PlanStatus(unittest.TestCase):
 
     def statuses(self, *extra):
         out, _ = self.run_ps("--format", "csv", *extra)
-        return {row.split(",")[0]: row.split(",")[3] for row in out.splitlines()[1:]}
+        return {row[0]: row[3] for row in list(csv.reader(io.StringIO(out)))[1:]}
 
     def test_statuses(self):
         st = self.statuses()
-        self.assertEqual(st, {"1.1": "covered", "1.2": "covered", "1.3": "failing", "1.4": "blocked",
+        self.assertEqual(st, {"1.1": "covered", "1.2": "covered, with failures", "1.3": "failing", "1.4": "blocked",
                               "1.10": "not covered", "1.5": "merged", "1.6": "dropped"})
 
     def test_infra_plusargs_ignored(self):
@@ -303,14 +306,40 @@ class PlanStatus(unittest.TestCase):
 
     def test_markdown_summary(self):
         out, err = self.run_ps()
-        self.assertIn("| covered | 2 | 1 | 1 | 0 |", out)
-        self.assertIn("| 2.1 Link | 5 | 2 | 0 | 1 | 1 | 1 | 1 | 1 |", out)
+        self.assertIn("| covered | 1 | 1 | 0 | 0 |", out)
+        self.assertIn("| covered, with failures | 1 | 0 | 1 | 0 |", out)
+        self.assertIn("| 2.1 Link | 5 | 1 | 0 | 1 | 0 | 1 | 1 | 1 | 1 | 1 |", out)
+        self.assertIn("1 FAIL on 4x512-sp64; 1 PASS", out)
         self.assertIn("- 9.9 (rl.toml)", out)
         self.assertIn("| vcs-t1-1x512-sp64 | t_pass | +a=1 | 1 |", out)
         self.assertIn("2 unjudged", out)
         self.assertIn("1 incomplete", out)
-        self.assertIn("2 covered, 0 xfail-only, 1 failing, 1 blocked, 1 not covered", err)
+        self.assertIn("1 covered, 0 covered, with known failures, 1 covered, with failures, 0 xfail-only, "
+                      "1 failing, 1 blocked, 1 not covered", err)
         self.assertIn("t_pass +a=1 +b=2 [t1/1x512-sp64, seeds 1/2]", out)
+
+    def test_known_failures_and_rid(self):
+        with open(self.rl, "a") as fh:
+            fh.write('[[tests]]\nname = "t_k"\n')
+        with open(self.pids, "a") as fh:
+            fh.write("plan_ids:\n  t_k: '1.10'\n")
+        make_run(self.out, "vcs-t1-1x512-sp64", "t_k", "", "PASS: log\n", rid="r2")
+        make_run(self.out, "vcs-t1-4x512-sp64", "t_k", "", "XFAIL: 1 error(s), all known (#131): l\n", rid="r2")
+        out, _ = self.run_ps()
+        row = next(line for line in out.splitlines() if line.startswith("| 1.10 "))
+        self.assertIn("covered, with known failures", row)
+        self.assertIn("1 XFAIL on 4x512-sp64 (#131)", row)
+        self.assertEqual(self.statuses("--rid", "r2")["1.1"], "not covered")
+
+    def test_rid_is_whole_and_builds_filter(self):
+        with open(self.rl, "a") as fh:
+            fh.write('[[tests]]\nname = "t_k"\n')
+        with open(self.pids, "a") as fh:
+            fh.write("plan_ids:\n  t_k: '1.10'\n")
+        make_run(self.out, "vcs-t1-1x512-sp64", "t_k", "", "PASS: log\n", rid="r2.b")
+        self.assertEqual(self.statuses("--rid", "r2")["1.10"], "not covered")
+        self.assertEqual(self.statuses("--rid", "r2.b")["1.10"], "covered")
+        self.assertEqual(self.statuses("--rid", "r2.b", "--build", "vcs-t1-4x512-sp64")["1.10"], "not covered")
 
     def test_judge(self):
         log = "UVM_INFO x\n--- UVM Report Summary ---\n"
@@ -320,6 +349,70 @@ class PlanStatus(unittest.TestCase):
         self.assertIn("2 incomplete", out)  # no run.sh, and a log still being written
         self.assertEqual(self.statuses("--judge")["1.10"], "covered")
 
+    def test_fc_bins(self):
+        # Two fc_merged.json files (two configurations) are unioned; a merged ID reports
+        # through its surviving one; illegal bins don't count, revision-tagged ones apart.
+        def fc(path, hits):
+            bins = {"a": {"hits": hits[0], "spec": "", "plan_ids": ["1.1"]},
+                    "b": {"hits": hits[1], "spec": "", "plan_ids": ["1.1", "1.5"]},
+                    "c": {"hits": 0, "spec": "v0.8", "plan_ids": ["1.1"]},
+                    "d": {"hits": 3, "spec": "", "illegal": True, "plan_ids": ["1.1"]},
+                    "e": {"hits": 0, "spec": "", "plan_ids": ["8.8"]}}
+            with open(path, "w") as fh:
+                json.dump({"groups": {"axi4.axi_tx_rp0.cg_w": {"points": {"cp": {"bins": bins}}}}}, fh)
+        f1, f2 = os.path.join(self.tmp.name, "f1.json"), os.path.join(self.tmp.name, "f2.json")
+        fc(f1, [1, 0])
+        fc(f2, [0, 0])
+        out, _ = self.run_ps("--fc", f1, "--fc", f2)
+        row = next(line for line in out.splitlines() if line.startswith("| 1.1 | covered item"))
+        self.assertIn("| 1/2 (+0/1 v0.8) | axi4.*.cg_w.cp 1/2 | axi4.axi_tx_rp0.cg_w.cp b |", row)
+        self.assertIn("- 8.8 (coverage bins)", out)
+        out, _ = self.run_ps()
+        self.assertNotIn("Coverage behind", out)
+
+    def test_merged_own_evidence(self):
+        # A merged item reports "<status> via <survivor>" with the evidence of its own
+        # case: the scenarios that list its ID, and with --fc the bins that name it.
+        with open(self.items, "a") as fh:
+            fh.write("- id: '1.7'\n  section: '2.1'\n  section_title: Link\n  title: bare duplicate\n"
+                     "  priority: P2\n  merged_into: '1.1'\n")
+        out, err = self.run_ps()
+        row = next(line for line in out.splitlines() if line.startswith("| 1.5 "))
+        self.assertIn("| merged | covered via 1.1; own evidence: 1 PASS: t_pass", row)
+        row = next(line for line in out.splitlines() if line.startswith("| 1.7 "))
+        self.assertIn("| merged | covered via 1.1; no evidence of its own |", row)
+        self.assertIn("2 merged items report through their surviving ID, 1 of them with evidence of their own", out)
+        self.assertIn("## Merged items with no evidence of their own\n\nNo passing scenario lists them: 1.7.", out)
+        self.assertIn("(2 merged, 1 with evidence of their own; 1 dropped)", err)
+        self.assertEqual(self.statuses()["1.1"], "covered")    # the merged ID still counts for 1.1
+        f = os.path.join(self.tmp.name, "f.json")
+        bins = {"a": {"hits": 2, "spec": "", "plan_ids": ["1.1", "1.7"]},
+                "b": {"hits": 0, "spec": "", "plan_ids": ["1.1", "1.7"]}}
+        with open(f, "w") as fh:
+            json.dump({"groups": {"l3.cg_x": {"points": {"cp": {"bins": bins}}}}}, fh)
+        out, _ = self.run_ps("--fc", f)
+        row = next(line for line in out.splitlines() if line.startswith("| 1.7 | 2.1 Link"))
+        self.assertIn("covered via 1.1; own evidence: bins 1/2 hit (holes: l3.cg_x.cp b)", row)
+        row = next(line for line in out.splitlines() if line.startswith("| 1.7 | bare"))
+        self.assertIn("| merged | 1/2 |", row)
+        bins["a"]["hits"] = 0
+        with open(f, "w") as fh:
+            json.dump({"groups": {"l3.cg_x": {"points": {"cp": {"bins": bins}}}}}, fh)
+        out, _ = self.run_ps("--fc", f)
+        self.assertIn("No passing scenario lists them and no hit bin names them: 1.7.", out)
+
+
+class CheckTestlistPlanIds(unittest.TestCase):
+    def test_merged_accepted_unknown_and_dropped_not(self):
+        with tempfile.TemporaryDirectory() as t:
+            items = os.path.join(t, "items.yaml")
+            with open(items, "w") as fh:
+                fh.write(ITEMS)
+            problems = []
+            check_testlists.check_plan_ids({"plan_ids": {"a": "1.1,1.5", "b": "1.6,9.9"}}, problems, items)
+            self.assertEqual(problems, ["plan_ids.yaml: b: plan ID 1.6 is dropped (not in this RTL)",
+                                        "plan_ids.yaml: b: plan ID 9.9 is not an item of the plan"])
+
 
 class BuildKey(unittest.TestCase):
     def test_hyphenated_configs(self):
@@ -327,6 +420,7 @@ class BuildKey(unittest.TestCase):
                             ("verilator-t1-2xmix-tp64_128", ("t1", "2xmix-tp64_128")),
                             ("vcs-reg-4xmix4211-sp128-cov-fix-p", ("reg", "4xmix4211-sp128")),
                             ("vcs-t1-2x512-tp32_64-noaxi", ("t1", "2x512-tp32_64-noaxi")),
+                            ("vcs-t1-4x512-sp64-assert-axi4pc", ("t1", "4x512-sp64-assert")),
                             ("vcs-l3_unit", ("l3_unit", "")), ("vcs", ("", ""))):
             self.assertEqual(plan_status.build_key(build), want, build)
 

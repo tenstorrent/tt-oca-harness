@@ -28,9 +28,10 @@ rom.adoc, Hand-off to BL1, Release and Jump:
   last write before the jump sequence."
 * Items 1 and 4 of the same list: "The BL1 image is copied from its staged payload location to
   its TOC entry's `load_addr`" and "Control transfers to `load_addr + entry_point`
-  (SEP-ROM-MAN-050/-060) with the self-check token folded in: `mepc` receives
-  `(load_addr + entry_point) XOR s`, where `s` is 0 for the expected token and `0x8000_0000`
-  for every other token."
+  (SEP-ROM-MAN-050/-060) with the self-check token and the entry record pair folded in:
+  `mepc` receives `v XOR s`, where `v` is the entry record value loaded once in item 3, and
+  `s` is `0x8000_0000` when the token differs from its expected value or `v` differs from the
+  complement of the complement word, and 0 otherwise."
 * SEP-ROM-HOFF-070: "The jump shall order memory correctly for freshly written code:
   `mepc ← entry` (with the token folded in), `fence.i` (IFU sees the new SRAM contents),
   `fence` (stores complete), then `mret`. The ROM never expects control back; the only

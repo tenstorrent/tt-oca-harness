@@ -336,9 +336,10 @@ typedef union {
 
 // reg - reset_unit::ISOLATE_REQ_FLR_RESET_COUNTER_VALUE
 // Isolation sequence hold M: the number of reference clock cycles cool_reset_n stays
-// asserted. A value of 0 prevents the sequence from starting, whatever
-// ISOLATE_REQ_FLR_COUNTER_VALUE holds. Cleared only by the cold reset; survives the
-// cool reset.
+// asserted. While it is 0 a trigger still sets ISOLATE_REQ_SMC_REG, so the isolation
+// requests are raised, but no timeout count runs and no cool reset is asserted,
+// whatever ISOLATE_REQ_FLR_COUNTER_VALUE holds. Cleared only by the cold reset;
+// survives the cool reset.
 #define RESET_UNIT__ISOLATE_REQ_FLR_RESET_COUNTER_VALUE__ISOLATE_REQ_FLR_RESET_COUNTER_VALUE_bm 0xffffffff
 #define RESET_UNIT__ISOLATE_REQ_FLR_RESET_COUNTER_VALUE__ISOLATE_REQ_FLR_RESET_COUNTER_VALUE_bp 0
 #define RESET_UNIT__ISOLATE_REQ_FLR_RESET_COUNTER_VALUE__ISOLATE_REQ_FLR_RESET_COUNTER_VALUE_bw 32
@@ -346,9 +347,10 @@ typedef union {
 typedef union {
     struct __attribute__ ((__packed__)) {
         // Isolation sequence hold M: the number of reference clock cycles cool_reset_n stays
-        // asserted. A value of 0 prevents the sequence from starting, whatever
-        // ISOLATE_REQ_FLR_COUNTER_VALUE holds. Cleared only by the cold reset; survives the
-        // cool reset.
+        // asserted. While it is 0 a trigger still sets ISOLATE_REQ_SMC_REG, so the isolation
+        // requests are raised, but no timeout count runs and no cool reset is asserted,
+        // whatever ISOLATE_REQ_FLR_COUNTER_VALUE holds. Cleared only by the cold reset;
+        // survives the cool reset.
         uint32_t isolate_req_flr_reset_counter_value :32;
     } f;
     uint32_t w;

@@ -37,10 +37,11 @@ INTR_ENABLE field "Enables the <cause> interrupt", entropy_source.rdl:173-208).
 Control: CTRL-LOCK-INTR-IDLE, the status bit reads 0
 RELATCH_CLKS clocks after a W1C, before the pulse, so no live cause sets it again.
 
-The FIPS_LOCK write and the pre-lock reserved CTRL write grade their OKAY B
-response in the same CHK line. The observe-tap writes before the lock and the
-post-unlock tap set grade only that a B response arrived, with the code on the
-same line: no TT text states it. A write the
+The FIPS_LOCK writes and the pre-lock reserved CTRL write grade an OKAY B
+response in the same CHK line: the SEP fabric is AXI4 (hw/sys/sep/doc/fabric.adoc:20),
+and AXI defines BRESP OKAY as a normal access success. The observe-tap writes
+before the lock and the post-unlock tap set grade only that a B response
+arrived, and log the code on the same line. A write the
 lock refuses has no stated B code: its CHK line grades only that a B response
 arrived, so a write that never reached the DUT fails, and logs the code as
 INFO-POST-LOCK-RESP, INFO-ENABLE-LOCKED-RESP or INFO-CTRL-RSVD-LOCKED-RESP.
@@ -55,7 +56,11 @@ then opens, the sweep runs again, and the window stays open through
 CHK-OBS-POST-UNLOCK; the first FAIL closes it. So the threshold bin samples only
 on stimulus whose check already passed.
 
-Scope: one field per locked class, not every swwel bit.
+Scope: CHK-POST-LOCK walks every field the RDL marks swwel except the declared
+exclusions of ``seq_lib/sep_esrc_fips_lock_seq.py``: ``CTRL.MODULE_ENABLE`` and the
+two single-bit observe-tap enables ``BIW_OBS_CTRL.RAW_ENABLE`` and
+``NOISE_OBS_CTRL.RAW_ENABLE``, which CHK-OBS-PRE-LOCK and CHK-OBS-ENABLE-LOCKED
+grade.
 `sep_esrc_alert_delivery_test` covers alert delivery.
 """
 

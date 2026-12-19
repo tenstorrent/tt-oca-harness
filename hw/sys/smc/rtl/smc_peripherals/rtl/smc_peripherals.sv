@@ -13,7 +13,9 @@
 // smc_external window. Each peripheral clock-gate enable steers that peripheral's crossbar
 // leg into an error slave when high, so an access to a gated peripheral completes with
 // SLVERR and read data 0xBADCAB1E instead of stalling, and stops the peripheral's clock once
-// every access already handed to the peripheral has completed. The DTP
+// every access already handed to the peripheral has completed. The UART clock also waits
+// until the log engines' fetch port has no request presented and none awaiting its
+// response. The DTP
 // CSR, smc_external, eFuse shim and JTAG eFuse AXI-Lite ports each pass through an axi_cut.
 
 `include "ocah_assert.svh"
@@ -1144,10 +1146,34 @@ module smc_peripherals #(
   //////////
 
   logic gated_clk_periph_uart;
+  logic uart_log_fetch_active;
+
+  // The log engines are bus masters on the UART clock, so the clock stops only once their fetch
+  // port has no request presented and none awaiting its response.
+  prim_axi_snoop #(
+    .OUTSTANDING_TX(1)
+  ) u_uart_log_fetch_snoop (
+    .clk_i            (clk_periph_i),
+    .rst_ni           (rst_primary_periph_clk_n),
+    .snoop_aw_valid_i (axil_log_engine_req_periph_clk.aw_valid),
+    .snoop_aw_ready_i (axil_log_engine_resp_periph_clk.aw_ready),
+    .snoop_w_valid_i  (axil_log_engine_req_periph_clk.w_valid),
+    .snoop_b_valid_i  (axil_log_engine_resp_periph_clk.b_valid),
+    .snoop_b_ready_i  (axil_log_engine_req_periph_clk.b_ready),
+    .snoop_ar_valid_i (axil_log_engine_req_periph_clk.ar_valid),
+    .snoop_ar_ready_i (axil_log_engine_resp_periph_clk.ar_ready),
+    .snoop_r_valid_i  (axil_log_engine_resp_periph_clk.r_valid),
+    .snoop_r_ready_i  (axil_log_engine_req_periph_clk.r_ready),
+    .snoop_r_last_i   (1'b1),
+    .bus_active_o     (uart_log_fetch_active),
+    .complete_aw_o    (/* UNUSED */),
+    .complete_ar_o    (/* UNUSED */),
+    .req_count_q_o    (/* UNUSED */)
+  );
 
   prim_clock_gating u_uart_clk_periph_gater (
     .clk_i(clk_periph_i),
-    .en_i(~uart_cg_en_periph_clk),
+    .en_i(~uart_cg_en_periph_clk | uart_log_fetch_active),
     .test_en_i(test_en_i),
     .clk_o(gated_clk_periph_uart)
   );

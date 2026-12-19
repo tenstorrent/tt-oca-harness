@@ -974,7 +974,7 @@ extent and its declared error response past it.
 |`smc_avsbus_retry_exhaust_test` |2 |Two unanswered AVS_CMD words walk the AVSBus retry states and exhaust the programmed retry budget.
 |`smc_avsbus_sanity_test` |1 |Run the AVSBus sideband CSR precheck (alias of `smc_sideband_protocol_smoke_test_seq`).
 |`smc_avsbus_status_depth_test` |3 |Run AVSBus status-side decode checks.
-|`smc_dma_reg_byte_lane_merge_test` |3 |Every writable DMA register takes a two-byte write over each half, answered OKAY, and reads back with only the writable bits of the enabled lanes replaced.
+|`smc_dma_reg_byte_lane_merge_test` |3 |Every writable DMA register takes a two-byte write over each half, answered OKAY, and reads back with only the writable bits of the enabled lanes replaced, and DST_ADDRESS_LO/HI take a 64-bit AxCACHE 0 read and write.
 |`smc_dma_reserved_stream_banks_test` |3 |All sixteen DMA stream banks decode with `NUM_CTRL_STREAMS = 1`; reserved banks read their `dma.adoc` value and launch nothing.
 |`smc_dma_sanity_test` |1 |Run DMA copy over output-fabric payload bytes and check the model.
 |`smc_octs_dual_sync_test` |2 |SECONDARY pad inject + PRIMARY sync/credit pad edges.
@@ -1501,7 +1501,7 @@ generated reset words and written patterns, with each measured period equal to t
 |`smc_cpu_mmio_read_wedge_test` |3 |Force-mode timeout flush absorbs a withheld SYS_OUT R and firmware repeats the read.
 |`smc_cpu_mmio_write_wedge_test` |3 |Force-mode timeout flush absorbs a withheld SYS_OUT B and firmware repeats the write.
 |`smc_cpu_sanity_test` |1 |Run CPU-control CSR map coverage and optional firmware boot contract.
-|`smc_ecc_codeword_ded_test` |2 |Two flipped codeword bits: the CPU raises cluster_ded_o.
+|`smc_ecc_codeword_ded_test` |2 |Two flipped codeword bits: the CPU raises cluster_ded_o, and a SEP_IN read of the word answers an error response.
 |`smc_ecc_codeword_sec_test` |2 |One flipped codeword bit: the CPU reads the bank and DED stays low.
 |`smc_ecc_dcache_secded_beu_test` |2 |D-cache data single error in a dirty line (one core at a time), tag single error, tag double error and data double error under a store and load loop: BEU events 6 and 7 on the four cores, cluster DED on the double errors only.
 |`smc_ecc_dcache_clean_line_sec_beu_test` |2 |A one-bit flip in a D-cache line a core only loads is repaired by one refill with no scratchpad write, no BEU event and no cluster DED.
@@ -1557,7 +1557,7 @@ generated reset words and written patterns, with each measured period equal to t
 |`smc_dfd_trace_packet_decode_test` |3 |A predicted debug bus traced through the CLA and DST, and the sink RAM frame decoded packet by packet against `dfd.adoc` Trace RAM Format.
 |`smc_dfd_sink_mmr_sweep_test` |3 |Every register of the DST, sink and funnel MMR sub-blocks written against its generated RDL contract and restored.
 |`smc_dfd_ro_mmr_write_test` |3 |Every read-only DFD MMR written, with the write required to be ignored.
-|`smc_dfd_mmr_lane_test` |3 |Every DST, DST-sink and funnel MMR written one byte at a time, unmapped offsets of each block read and written, and the addresses past the SMC_CLA window refused with DECERR.
+|`smc_dfd_mmr_lane_test` |3 |Every DST, DST-sink and funnel MMR written one byte at a time, unmapped offsets of each block read and written, and the addresses past the SMC_CLA window refused with DECERR, and the sink's scratch pair read and written as 64-bit AxCACHE 0 accesses.
 |`smc_dfd_cla_live_bus_test` |2 |The CLA's signal event generators, counters and actions driven on a debug bus that moves between two measured states.
 |`smc_dfd_ext_debug_bus_transport_test` |3 |Every bit of `ext_debug_bus_i`, driven from the bench, read on debug-bus lanes 32 to 63 through the mux tree at the bit position `dfd.adoc` gives it.
 |`smc_dfd_trace_flush_corner_test` |3 |The DST's trace control driven through stream lengths, start/stop action loops, timestamp phases and memory-mode sink flushes.
@@ -25900,11 +25900,12 @@ through the `tb_cpu_ecc_poke_*` pins of the bound `smc_cpu_mem_dv` collateral
 *Randomization*: RAND-NONE: directed, every stimulus value is pinned by the entry and the sequence
 draws nothing from the seed.
 
-*Objective*: Two flipped codeword bits: the CPU raises cluster_ded_o.
+*Objective*: Two flipped codeword bits: the CPU raises cluster_ded_o, and a SEP_IN read of the word answers an error response.
 
 *Test Coverage*:
 
 * Scratch ECC codeword corrupted in the macro array: two flipped bits raise DED.
+* An uncorrectable scratchpad read through the CPU cluster front port answers an error response, while a clean word of the same bank answers OKAY.
 
 *Test Procedure*:
 
@@ -25917,6 +25918,18 @@ observed frontdoor: `smc_ras_o.cluster_ded` on the wrapper (held sticky in
 module's scratch read counter must have advanced, so the DED came from a read
 of the poked word and not from a bench that never fetched.
 
+After the DED, two SEP_IN 8-byte reads follow. Both reach the scratchpad
+through the CPU cluster front port, the link `u_cpu_front_axi_sva` checks, and
+each must advance the bound module's bank 0 read counter by exactly one and no
+other bank's, so each response belongs to the word addressed. The first reads
+the next word of bank 0, which was never poked, and must answer OKAY: reads of
+this bank still complete after the DED. The second reads the poked word and
+must answer an error response (SLVERR or DECERR). `OCAH-HWSR-SMC-025` requires
+that a double-bit error in the Scratchpad SRAM does not propagate corrupted
+data; it names no bus response, and this leaf reads it as: the corrupted word
+is not answered OKAY. No document states which error code the read answers;
+the sequence logs the code and does not grade it.
+
 Drive `smc_ecc_codeword_corrupt_test_seq` with `poke_mask=0b11` and `expect_ded=True`, which `cocotb/tests/smc_ecc_codeword_ded_test.py` starts. Each checker below is a named compare the DUT can fail; a token is emitted only after that compare holds.
 
 
@@ -25926,10 +25939,11 @@ Drive `smc_ecc_codeword_corrupt_test_seq` with `poke_mask=0b11` and `expect_ded=
 |===
 |Checker |Description
 |`CHK-ECC-CODEWORD-DED` |Named compare in `smc_ecc_codeword_corrupt_test_seq.py`; the run fails if it mismatches
+|`CHK-ECC-CODEWORD-DED-ERR-RESP` |Named compare in `smc_ecc_codeword_corrupt_test_seq.py`: after the DED, a SEP_IN read of a clean bank 0 word answers OKAY and the SEP_IN read of the poked word answers an error response, each with exactly one bank 0 read; the run fails if it mismatches
 |===
 
 
-*Pass Criteria*: `CHK-ECC-CODEWORD-DED` hold after their compares. Enrolled in: `all`, `hosted`.
+*Pass Criteria*: `CHK-ECC-CODEWORD-DED` and `CHK-ECC-CODEWORD-DED-ERR-RESP` hold after their compares. Enrolled in: `all`, `hosted`.
 
 *Scope limit*: The DUT offers no frontdoor way to corrupt a stored codeword, so the two-bit flip is
 a backdoor write through the bench poke pins of the bound memory collateral; the reaction is
@@ -29730,7 +29744,7 @@ Drive `smc_dfd_ro_mmr_write_test_seq`. Each checker below is a named compare the
 *Randomization*: RAND-NONE: directed, every stimulus value is pinned by the entry and the sequence
 draws nothing from the seed.
 
-*Objective*: Every DST, DST-sink and funnel MMR written one byte at a time, unmapped offsets of each block read and written, and the addresses past the SMC_CLA window refused with DECERR.
+*Objective*: Every DST, DST-sink and funnel MMR written one byte at a time, unmapped offsets of each block read and written, and the addresses past the SMC_CLA window refused with DECERR, and the sink's scratch pair read and written as 64-bit AxCACHE 0 accesses.
 
 *Test Coverage*:
 
@@ -29738,6 +29752,7 @@ draws nothing from the seed.
 * Offsets inside each block's register hole are read and written: offset 0x40 of the DST block, which is also the sink's RAM data port offset in its own block, so the read has to be decoded as an ordinary register access; offset 0x8 of the sink block; and offsets 0x10, 0x14, 0x18 and 0x1C of the funnel block, the offsets the sink block gives its window start and limit registers. Each access has to complete, a read that completes without error has to return 0 in every bit, as any bit no field occupies does, and the registers on either side of the hole have to hold their values across an all-ones write.
 
 * The SMC local crossbar decodes the DFD port to the SMC_CLA window, the base and size the generated header gives it (16 KiB, cross-checked against the decoded extent of the generated memory map), and sends every address above it to the error slave. A read and an all-ones write go to the first word past the window and to the last word of the unmapped gap above it, which ends where the next generated window starts (`0xC03FFFFC`). Each access has to answer DECERR, and none of the swept registers may move across them.
+* The sink's ScratchLo/ScratchHi pair is loaded with 0x01234567 and 0x89ABCDEF by 32-bit writes, then read and written, each as one 64-bit access with AxCACHE 0, and restored with a readback. The 32-bit DFD port takes each as two 32-bit accesses: the 64-bit read has to answer OKAY with each word in its half, and a 64-bit write of the two words swapped has to land each in its register.
 
 *Test Procedure*:
 
@@ -29750,6 +29765,7 @@ Drive `smc_dfd_mmr_lane_test_seq`. Each checker below is a named compare the DUT
 |===
 |Checker |Description
 |`CHK-DFD-MMR-BYTE` |Every swept register took a one-byte store of the low byte's complement, no other byte moved, the writable bits in the low byte took either their old or their new value, and the whole write-back read back exactly; a moved byte, a partial or corrupted low byte, or a failed write-back fails it
+|`CHK-DFD-MMR-FULL-WIDTH-NONMOD` |The 64-bit AxCACHE 0 read of the sink's ScratchLo/ScratchHi answered OKAY with the two loaded words in their halves, and the 64-bit AxCACHE 0 write of them swapped read back swapped in the two registers; an error response, a dropped or swapped half fails it
 |`CHK-DFD-MMR-PAST-WINDOW` |The reads and writes past the SMC_CLA window each answered DECERR, and every swept register read the same value before and after; a hang, any other response or a moved register fails it
 |`CHK-DFD-MMR-UNMAPPED` |The read and the write to each unmapped offset completed, the read returned 0 when it completed without error, and the neighbouring registers held their values; a hang, a non-zero read or a moved neighbour fails it
 |===
@@ -29759,7 +29775,7 @@ Drive `smc_dfd_mmr_lane_test_seq`. Each checker below is a named compare the DUT
 *Design note*: with no N-trace sink block, the MMR fabric's window-limit legality check for that block decodes on the block index the funnel occupies, so it acts on writes to the funnel's unmapped offsets 0x10 to 0x1C. Those offsets hold no funnel register, so the observable effect is nil; the funnel accesses above are what exercise that check.
 
 
-*Pass Criteria*: `CHK-DFD-MMR-BYTE`, `CHK-DFD-MMR-PAST-WINDOW`, `CHK-DFD-MMR-UNMAPPED` hold after their compares and every sequence assert holds. Enrolled in: `all`, `hosted`.
+*Pass Criteria*: `CHK-DFD-MMR-BYTE`, `CHK-DFD-MMR-FULL-WIDTH-NONMOD`, `CHK-DFD-MMR-PAST-WINDOW`, `CHK-DFD-MMR-UNMAPPED` hold after their compares and every sequence assert holds. Enrolled in: `all`, `hosted`.
 
 *Scope limit*: The register contract pins neither whether a swept register takes a partial-lane store nor whether an unmapped offset inside a block completes OKAY, so the byte-store and unmapped-offset checks accept either outcome. The window-limit legality check that acts on the funnel's unmapped offsets 0x10 to 0x1C has no observable effect, because those offsets hold no funnel register.
 '''''
@@ -44733,7 +44749,7 @@ specification states.
 * The two targets have Provisional IDs that differ only in their low four bits, so both drive the bus through most of the first round and the open-drain bus decides the arbitration. Each target follows the MIPI I3C Basic specification: it acknowledges `7'h7E` with RnW = 0, enters the procedure on ENTDAA (0x07), acknowledges `7'h7E` with RnW = 1 while it has no address, sends its 48-bit PID, BCR and DCR most significant bit first, goes silent when it reads a 0 where it released a 1, and acknowledges the address it is given only when the odd parity bit is correct.
 * One HCI Address Assignment command (`CMD_ATTR` 2, CCC 0x07, `DEV_INDEX` 0, `dev_count` 2) is queued. The response must report success, the command's TID and, as the MIPI I3C HCI specification defines for this command, a data length of zero: no requested device is left without an address.
 * The lower Provisional ID must win the first round and take the address of DAT entry 0; the other target must take the address of DAT entry 1; the third `7'h7E` read header must go unanswered. The controller must not pull SDA low on any of the 64 bits a target sends.
-* `hw/ip/i3ccore_wrap/doc/index.adoc` states the DCT layout: `PID_LO` holds the first two PID bytes and `PID_HI` the next four, and `DYNAMIC_ADDRESS` holds the address in bits 7:1 and its odd parity in bit 0. DCT entries 0 and 1 must hold each target's PID, BCR, DCR and address.
+* `hw/ip/i3ccore_wrap/doc/index.adoc` states the DCT layout: `PID_HI` holds PID[47:16] (the first four PID bytes) and `PID_LO` holds PID[15:0] (the last two), as MIPI I3C HCI Table 131 lays them out, and `DYNAMIC_ADDRESS` holds the address in bits 7:1 and its odd parity in bit 0. DCT entries 0 and 1 must hold each target's PID, BCR, DCR and address.
 * A one-byte Immediate Data Transfer to DAT entry 0 must be acknowledged and deliver its byte to the first target only, one to DAT entry 1 to the second target only, each byte with a correct T bit, and one to DAT entry 2 must come back as an address NACK (0x5).
 * The same document states that SDA is driven in both directions while push-pull mode is selected (`sda_oe_o` is `sel_od_pp_o` OR the inverse of `sda_o`). `smc_i3c_private_write_test` grades the same gate on a transfer that ends at the address header. Here the two acknowledged writes go on to a data phase: between the end of the assignment and the last response the SDA output enable must be sampled asserted with the SDA level high while push-pull is selected, and over the whole leaf it must never be asserted with the level high while push-pull is not selected and must equal that OR on every sample.
 
@@ -50594,7 +50610,7 @@ second, weaker observation that does not catch a pulse that began and ended betw
 *Randomization*: RAND-NONE: directed, every stimulus value is pinned by the entry and the sequence
 draws nothing from the seed.
 
-*Objective*: Merge a sub-word write into every writable DMA register, and restore each register to the word it held.
+*Objective*: Merge a sub-word write into every writable DMA register, restore each register to the word it held, and read and write DST_ADDRESS_LO/HI as 64-bit AxCACHE 0 accesses.
 
 *Test Coverage*:
 
@@ -50602,6 +50618,7 @@ draws nothing from the seed.
 * Every `dma_ctrl` register the generated map gives a writable field -- the configuration word, the transfer descriptor, the compute, MX and scale registers -- takes seven accesses: a full-width read that records what it holds; a two-byte write of 0xBEEF over the upper half and a read; a two-byte write of 0xC0DE over the lower half and a read; a full-width write of the recorded word and a read.
 * Each half-write readback must hold the pattern in the writable bits of the enabled lanes and the previous word everywhere else, so a lane that lands in the wrong half, an unenabled lane that changes, or a bit outside the writable fields that moves fails the compare. The leaf also requires at least one register to change under each half, so a pass cannot come from patterns that match what the registers already held.
 * The restore leaves the descriptor state as the sequence found it. No transfer is started -- the launch is a read of a `NEXT_ID` register, which is read-only and outside the set this leaf touches.
+* The DST_ADDRESS_LO/HI pair is then loaded with 0x01234567 and 0x89ABCDEF by 32-bit writes, read and written, each as one 64-bit access with AxCACHE 0, and restored with a readback. The 32-bit register port takes each as two 32-bit accesses: the 64-bit read has to answer OKAY with each word in its half, and a 64-bit write of the two words swapped has to land each in its register.
 
 *Test Procedure*:
 
@@ -50614,9 +50631,10 @@ Drive `smc_dma_reg_byte_lane_merge_test_seq`. Each checker below is a named comp
 |Checker |Description
 |`CHK-DMA-REG-BYTE-LANE-MERGE` |At each writable DMA register a two-byte write over the upper half and then the lower half was answered OKAY and read back with exactly the writable bits of its enabled lanes replaced and every other bit unchanged
 |`CHK-DMA-REG-BYTE-LANE-RESTORE` |Every one of those registers took a full-width write of the word it held before the leg and read that word back
+|`CHK-DMA-REG-FULL-WIDTH-NONMOD` |The 64-bit AxCACHE 0 read of DST_ADDRESS_LO/HI answered OKAY with the two loaded words in their halves, and the 64-bit AxCACHE 0 write of them swapped read back swapped in the two registers; an error response, a dropped or swapped half fails it
 |===
 
-*Pass Criteria*: `CHK-DMA-REG-BYTE-LANE-MERGE`, `CHK-DMA-REG-BYTE-LANE-RESTORE` hold after their compares and every sequence assert holds. Enrolled in: `all`, `hosted`.
+*Pass Criteria*: `CHK-DMA-REG-BYTE-LANE-MERGE`, `CHK-DMA-REG-BYTE-LANE-RESTORE`, `CHK-DMA-REG-FULL-WIDTH-NONMOD` hold after their compares and every sequence assert holds. Enrolled in: `all`, `hosted`.
 
 *Scope limit*: The read-only registers are left alone.
 
@@ -60964,7 +60982,7 @@ Each row names the blocker whose clearing restores the module, and its sequence,
 |The build has `NUM_CTRL_STREAMS = 1`; the other stream banks are reserved and launch nothing (`smc_dma_reserved_stream_banks_test`). Reintroduce when a second stream bank is built.
 |smc_dma_setup_reject_test
 |adopter-pending OUT
-|No enrolled DMA leaf submits an invalid descriptor and reads back a refusal; `smc_dma_reg_byte_lane_merge_test` covers sub-word register writes only.
+|No enrolled DMA leaf submits an invalid descriptor and reads back a refusal; `smc_dma_reg_byte_lane_merge_test` covers sub-word and full-width register accesses, no descriptor refusal.
 |===
 
 [[smc-bench-standins]]

@@ -21,8 +21,8 @@ untested), and, in a tt-oca-harness checkout that places this directory at the
 same `hw/ip/aou/dv` path (the RTL vendored under
 `vendor/tenstorrent/aou/upstream/`), through the harness runner `run_dv.py` from
 the same `aou_sim_cfg.toml`, testlists and sources. This document describes the
-bench that exists; `docs/ARCHITECTURE.md` carries the stream contracts and API
-names the layers were built against, and `docs/DECISIONS.md` the decisions.
+bench that exists, with the APIs between its layers in <<aou-tb-layer-apis>>;
+`docs/DECISIONS.md` records the decisions.
 
 Four tops share the environment packages:
 
@@ -42,7 +42,7 @@ Each has a sim config (`aou_sim_cfg.toml`, `aou_reg_sim_cfg.toml`,
 
 === VIP Selection Policy
 
-No commercial VIP and no vendored third-party VIP is used; `DECISIONS.md` D2
+No commercial VIP and no vendored third-party VIP is used; `DECISIONS.md` D1
 and `docs/VIP_EVALUATION.md` record why. Every bus model is the bench's own,
 written against the public specifications (AMBA AXI4 and APB, UCIe FDI, the
 AoU specification) and against the rules in `uvm/env/checkers/rules.csv`.
@@ -65,14 +65,17 @@ protocol assertions".
 
 === DUT-Local Model Ownership
 
-Every model is DUT-local to this bench and lives under `uvm/env/`:
+Every model is DUT-local to this bench and lives under `uvm/env/`, except L1 and L2,
+which are the UCIe FDI model in `vip/ucie_fdi/` (its `README.md` is the API) with
+the bench's layer on it in `uvm/env/fdi/`:
 
 [cols="2,1,4",options="header"]
 |===
 | Package | Layer | Contents
 | `aou_axi_pkg` (`uvm/env/axi/`) | L4b, L4a | `aou_axi_txn`, `aou_axi_cfg`, manager and subordinate agents, monitor, sparse memory `aou_mem`, timing policies (`aou_axi_delay`), the remote die's AXI model `aou_remote_axi_model`, AXI sequences
-| `aou_fdi_pkg` (`uvm/env/fdi/l1/`) | L1 | Flit item, Format 6 codec, PL driver and TX responder, monitor, L1 coverage
-| `aou_lsm_pkg` (`uvm/env/fdi/l2/`) | L2 | PL link-state agent, bring-up reference model, L2 coverage
+| `ucie_fdi_pkg` (`vip/ucie_fdi/uvm/l1/`) | L1 | Flit item, Format 6 codec, PL driver and TX responder, monitor, coverage hook
+| `ucie_lsm_pkg` (`vip/ucie_fdi/uvm/l2/`) | L2 | Adapter link-state agent, monitor, coverage hook
+| `aou_fdi_layer_pkg` (`uvm/env/fdi/`) | L1, L2 | The bench's layer on the UCIe model: the DUT's bringup pins (`aou_bringup_if`), the bring-up reference model and L1 and L2 coverage, held by `aou_fdi_layer`, an observer of the model's link-state monitor
 | `aou_l3_pkg` (`uvm/env/l3/`) | L3 | Message classes, flit objects, packer with policies, unpacker, credit manager, link controller, rule checker, injection sequences, L3 coverage, the `AOU_FDI_CHECKER` adapter
 | `aou_fdi_checker_pkg`, `AOU_FDI_CHECKER` (`uvm/env/checker/`) | FDI | Passive FDI protocol checker bound to the DUT's FDI (`DESIGN.md` beside it)
 | `aou_apb_pkg`, `aou_reg_pkg` (`uvm/env/apb/`) | APB | APB agent, register adapter and predictor, register sequences on the generated RAL (`uvm/env/gen/aou_core_csr_uvm_pkg.sv`, from `csr/aou-core.rdl` by `scripts/regen_ral.sh`)
@@ -84,8 +87,8 @@ Every model is DUT-local to this bench and lives under `uvm/env/`:
 |===
 
 Layers depend only downward: L4a uses L3's message API, L3 uses L1's flit API,
-L1 and L2 know nothing above them. `docs/ARCHITECTURE.md` "Inter-layer APIs"
-gives the contracts.
+L1 and L2 know nothing above them. <<aou-tb-api-inter-layer>> gives the
+contracts.
 
 === Testbench Hierarchy
 
@@ -93,12 +96,12 @@ gives the contracts.
 tb_top                                  tb/tb_top.sv (no ports)
   u_dut : AOU_TOP                       RTL/AOU_TOP.sv, parameters from the target's defines
   s_axi[r], m_axi[r] : aou_axi_bus_if   DUT S and M ports, one pair per RP
-  fdi_mb[p] : aou_fdi_mb_if             FDI mainband, one per PHY
-  fdi_lsm : aou_fdi_lsm_if              FDI link-state sideband
+  fdi_mb[p] : ucie_fdi_mb_if             FDI mainband, one per PHY
+  fdi_lsm : ucie_fdi_lsm_if              FDI link-state sideband
   apb : aou_apb_if
   status, irq, rst : aou_status_if, aou_irq_if, aou_rst_if
   wdt : aou_wdt_if                      write-watchdog taps (early-response controllers, SFR)
-  u_chk : AOU_FDI_CHECKER               single-PHY targets only; ports on aou_fdi_checker_if "fdi_chk"
+  u_fdi_chk<p> : aou_fdi_chk_phy        AOU_FDI_CHECKER per PHY; the selected PHY's on aou_fdi_checker_if "fdi_chk"
   (COV=1) axi_tx_rp<n>, axi_rx_rp<n>    bound AXI4 coverage monitors (cov/sv/aou_axi4_cov_bind.sv)
   `ifdef UVM                            uvm_config_db registration of every interface, run_test()
     uvm_test_top : <test>               uvm/tests/aou_tests.sv, chosen by +UVM_TESTNAME
@@ -129,8 +132,9 @@ real width in the agent's config) gives one virtual-interface type per bus on
 every simulator. `aou_rst_if.apb_quiet` is read from the asynchronous APB
 bridge's state so the reset agent can honour the integration guide's reset rule.
 With `ASSERTION_ON` (the `<target>-assert` targets) the RTL's own assertions are
-compiled, all but the WLAST generator's unbounded-AWREADY check, which the top
-turns off (BUGS/054).
+compiled, all of them on. The WLAST generator's AWREADY and WVALID checks only
+warn, since neither has a bound in AXI or AoU (tenstorrent/tt-oca-harness-aou#132);
+`scripts/check_run.py` fails a run on an RTL assertion error and counts the warnings.
 
 Under `ifdef UVM` (always defined by the Makefile and by the harness) the top
 registers every interface in `uvm_config_db` under scope `"*"` (`s_axi<r>`,
@@ -150,12 +154,12 @@ packages, and calls `run_test()`. `tb/aou_waves.sv` is bound for `WAVES=1`.
 | `aou_scoreboard` | Golden local and remote `aou_mem` copies; checks bytes, responses, order within an ID, attributes; counts aborted transactions across resets; drain at end of test
 | `aou_t1_expect` / `aou_t1_expect_catcher` | The expectation registry: `expect_event(id, min, max)` declares a rule, interrupt or check a scenario is meant to cause; the catcher demotes and counts matching errors; the base test checks every count at end of test
 | `aou_t1_status` | Interrupt and status watcher on `aou_status_if` / `aou_irq_if`
-| `aou_t1_sw_isr` | The local software of the activation protocol: answers `INT_ACTIVATE_START` / `INT_DEACTIVATE_START` through the registers
+| `aou_t1_sw_isr` | The local software of the activation protocol: answers `INT_ACTIVATE_START` / `INT_DEACTIVATE_START` through the registers, and polls `AOU_INIT` through a deactivation until DISABLED (MAS 7.3.6 PM entry sequence)
 | `aou_t1_reset_agent` | Drives `I_RESETN` / `I_PRESETN` mid-test on `aou_rst_if`, quiesces APB first, flushes every component (`reset_flush()`)
 | `aou_t1_l4a_adapter` | Implements L3's `aou_l4a_if_c` responder over `aou_remote_axi_model.execute()`
 | `aou_t1_remote_mgr` | Remote managers: AXI transactions that originate on the remote die and travel through L3 to the DUT's M ports
 | `aou_fdi_chk_adapter` | Turns `AOU_FDI_CHECKER`'s status ports into `AOU-R*` rule reports
-| T1 checkers | `aou_t1_attr_chk` (attributes, exclusives, FLEX across the link), `aou_t1_crd_flow_chk` (T1-C01/C02), `aou_t1_crd_rr_chk` (T1-C03), `aou_t1_dbg_fifo_chk` (debug FIFO prediction), `aou_t1_early_tbl_chk` (FEAT-R15/R16), `aou_t1_wdt_chk` (write watchdog, FEAT-R23 to R28), `aou_t1_mo_chk`, `aou_t1_rx_align_chk` (T1-C42, RX flit framing; also in the FDI-only env), `aou_t1_rx_fifo_chk`, `aou_t1_sw_reset_chk`, `aou_t1_lp_cfg_chk` (T1-LP03, TX low-power mode is programmed only while DISABLED), `aou_t1_axi4pc_ctl` (holds and releases the Axi4PC checkers on link events, expects the rules an injected orphan response trips); test-owned checkers in `uvm/env/chk/` (`aou_split_chk`, `aou_early_bresp_chk`, `aou_qos_order_chk`, `aou_mrp_chk`, `aou_flit_counter`)
+| T1 checkers | `aou_t1_attr_chk` (attributes, exclusives, FLEX across the link), `aou_t1_crd_flow_chk` (T1-C01/C02/C43), `aou_t1_crd_rr_chk` (T1-C03), `aou_t1_dbg_fifo_chk` (debug FIFO prediction), `aou_t1_early_tbl_chk` (FEAT-R15/R16), `aou_t1_wdt_chk` (write watchdog, FEAT-R23 to R28), `aou_t1_mo_chk`, `aou_t1_rx_align_chk` (T1-C42, RX flit framing; also in the FDI-only env; flits the Adapter delivers while the DUT's bring-up controller reports LinkError are not judged), `aou_t1_rx_fifo_chk`, `aou_t1_sw_reset_chk`, `aou_t1_lp_cfg_chk` (T1-LP03, TX low-power mode is programmed only while DISABLED), `aou_t1_axi4pc_ctl` (holds and releases the Axi4PC checkers on link events, expects the rules an injected orphan response trips); test-owned checkers in `uvm/env/chk/` (`aou_split_chk`, `aou_early_bresp_chk`, `aou_qos_order_chk`, `aou_mrp_chk`, `aou_flit_counter`)
 | `perf/` | `aou_perf_mon`, `aou_perf_chk`, `aou_perf_targets.svh`: throughput and latency windows for `aou_perf_test`, judged against targets from the d2d model (`scripts/perf_model.py`)
 | `aou_t1_xfer_cov` and the layer coverage classes | The covergroups and their copies in the coverage service (`AOU_FCOV.adoc`)
 |===
@@ -164,10 +168,11 @@ The sequence library (`uvm/seq_lib/aou_seq_lib_pkg.sv`) holds every virtual
 sequence, one file per family and area subdirectories (`errors/`, `lifecycle/`,
 `link/`, `matrix/`, `perf/`, `stress/`). `aou_base_test_seq` composes the
 scenario primitives: `link_up()`, `activate(who, order)`,
-`deactivate(who, forced, credit_manage)`, `program_cfg(feature_cfg)`,
+`deactivate(who, forced)`, `program_cfg(feature_cfg)`,
 `traffic(dir, n, profile)` / `traffic_nb()` / `wait_traffic()`,
 `pause_traffic()` / `resume_traffic()`, `drain(timeout)`, `link_event(kind)`,
 `lp_mode(en, threshold)`, `hold_tx()` / `release_tx()`,
+`hold_rx(where)` / `release_rx()`,
 `hold_remote_tx()` / `release_remote_tx()`, `inject(kind, args)`, `sw_reset()`,
 `hard_reset(which)`, `expect_event(id, min, max)`, `inject_mem_error()`,
 `wait_link()`, `wait_l3()`, `write_field()`. `aou_sanity_test_seq` is the
@@ -189,14 +194,15 @@ reports any reset asserted otherwise. A test that resets mid-access on purpose
 passes `quiesce = 0` and says so in its header.
 
 Every agent, model, monitor and checker implements `reset_flush()`.
-`I_RESETN` drops queued and in-flight AXI items, requests at the subordinates
-and the monitors' in-flight transactions; `I_PRESETN` alone cancels only the
-software ISR; `AOU_SW_RESET` (`sw_reset()`) leaves the AXI ports alive, so a
-burst already on the bus completes. Outstanding transactions end
+`I_RESETN` and `AOU_SW_RESET` (`sw_reset()`) drop queued and in-flight AXI
+items, requests at the subordinates and the monitors' in-flight transactions:
+both reset the DUT's AXI ports, and the local AXI agents share that reset (see
+"Reset contract as implemented" below). Outstanding transactions end
 `aborted`, the scoreboard counts them and marks the bytes an aborted write
 strobed unknown until a checked write defines them again; within the
 `stale_window` a response on an ID with an aborted request is taken as the
-stale one. The remote die always drops everything.
+stale one. On a core reset the remote die always drops everything. `I_PRESETN`
+alone cancels only the software ISR.
 
 === Stimulus Strategy
 
@@ -208,7 +214,170 @@ class header lists its own). Randomisation is per seed: activation initiator
 and order, AXI addresses, lengths, sizes, strobes, attributes and timing within
 the profile, the active PHY on two-PHY targets, the packer layout policy of the
 remote die (`aou_packer_policy`: DUT-like, sparse, minimum and maximum density,
-random), credit return policy and delays.
+random), credit return policy and delays. A tenth of each
+memory's pages has no exclusive monitor (`aou_mem.no_excl_pct`). The per-seed
+timing and configuration choices come from the test's stimulus profile (below):
+in the default profile, at a modest rate per seed, an S-port manager holds BREADY
+or RREADY low while its port fills to the outstanding limit (`aou_axi_timing`
+`b_fill_hold`, `r_fill_hold`), the Adapter's `pl_trdy` policy is RANDOM or
+BURSTY instead of HOLES, and stand-alone FDI stalls are added; a test that
+measures performance takes the `perf` profile, and one that depends on a
+timing sets it in `configure()`.
+
+==== Stimulus profiles
+
+Every random choice a T1 test makes per seed belongs to a knob group with a small
+weights struct (`uvm/env/aou_t1_profile.svh`):
+
+* FDI timing (`aou_t1_fdi_wts_t`): the common `pl_trdy` policy, the share of seeds
+  with RANDOM or BURSTY `pl_trdy` and with stand-alone stalls, and the remote die's
+  flit cancel, bubble and gap rates;
+* AXI port timing (`aou_t1_axi_wts_t`): weights of the agents' five timing profiles,
+  BREADY/RREADY fill holds, W before AW, R interleave;
+* remote-die configuration (`aou_t1_remote_wts_t` and the RP-mapping share), and
+  the share of seeds on which it announces non-basic profiles (5% in `default`,
+  15% in `stress`, none in `perf`);
+* remote-die responses (`aou_t1_resp_wts_t`): latency bound, WriteResp batches, a
+  concurrent responder, WriteData ahead of the WriteReq, and the remote managers'
+  USER pattern (random, or none, all ones or a walking one);
+* stress phases (`aou_t1_phase_wts_t`);
+* DUT features and random traffic shape (`aou_t1_feat_wts_t`): per RP the split
+  length (`MAX_AxBURSTLEN`, every legal value, in every profile), the aggregator,
+  early response with `EARLY_ALWAYS_EN`; per seed QoS arbitration, a `DEST_RP`
+  permutation, low-power mode (with a share of it turned off), the time-out
+  values, the check of the remote die's response IDs, and for the plain random traffic profile bursts up to 256 beats (on a
+  share of those seeds with narrow bursts of 16 to 256 beats), an exclusive share
+  and a narrow share.
+
+A profile (`aou_t1_profile_t`) is one weight set per group. A test names it in its
+constructor (`profile = "perf"`; the base test's default is `default`),
+`+profile=perf|default|stress` overrides it, and `aou_t1_env_cfg::randomize_knobs()`
+draws every group from it before the test's `configure()`, so the test's own
+settings and every individual plusarg still win. `perf` is ideal stimulus (full
+rate everywhere, a matched remote die, prompt responses); `default` is mostly the
+expected configuration with a small share of odd cases on every group; `stress`
+makes the odd cases common and runs phases. Traffic shape (lengths, sizes,
+strobes, outstanding count) stays with each test's `aou_dp_knobs` or traffic
+profile, except the plain random profile's longest burst, exclusive and narrow
+shares. The run log's `stimulus:` line gives what each group drew, and its
+`features:` line the feature settings in effect: the test's own value, else the
+draw's, else the register's reset value, with splits in beats.
+
+The profile stays the main steer, and two plusargs refine it for every T1 test
+(README "Stimulus profiles" has the full vocabulary):
+
+* `+<group>_wts=perf|default|stress` takes one group's weights from another
+  profile (`aou_t1_env_cfg::set_group_wts()`): `fdi`, `axi`, `remote` (with the
+  RP-mapping share), `resp`, `phase` (which also turns the phases on or off) and
+  `feat`. `+profile=default +fdi_wts=stress` keeps default traffic on a stressed
+  FDI. `+remote_wts` keeps its explicit-weights form.
+* `+remote_kind=matched|width|fewer|more|mixed` sets the kind of remote die on
+  every seed (`aou_t1_env_cfg::set_remote_kind()`), its count and widths still
+  drawn within the kind. It is not a group override: the profile stays in
+  charge of every other choice, so `env.cg_stim_draw` still samples the
+  profile. Entries that need an odd remote die under a profile use it instead
+  of a seed picked for its draw, since seeds keep their draws only across small
+  changes.
+* `+feat=<name>:on|off,...` forces single features in the feature draw
+  (`aou_t1_env_cfg::set_feat()`): `split`, `agg`, `early`, `always`, `qos`,
+  `dest`, `lp`, `tmo`, `excl`, `long`, `narrow`, `idchk`. It only rewrites the feature
+  group's weights: `off` sets a feature's share to zero, so the feature stays at
+  its reset value and nothing is written for it; `on` sets it to every seed (every
+  RP), its value still drawn but never the reset value where the configuration
+  allows another (`qos` draws port or AXI QoS with a non-zero starvation
+  threshold, `dest` a permutation other than the identity, `lp` a non-zero
+  heartbeat threshold, as low-power mode with threshold 0 is the reset value;
+  `lp` also takes `mode0`, `short` or `long`, a setting on every seed;
+  `tmo` never all three time-outs at reset). Only a feature forced on changes
+  the draw (`feat_on`), so a run without `+feat` draws as before. On an RP with
+  the aggregator, `split:on` can leave the write split at 16 beats, and `dest`
+  does nothing on a 1-RP DUT or a remote die with fewer RPs. It does not pin the
+  field the way a test does (`pin()`), because a pinned field means "the test
+  programs this itself" to the base sequence and the env (the early-response
+  checker is built for it, the aggregator/split fit-up is skipped). The draw's safety rules still apply.
+
+Same seed, one thing changed: an override changes only what it names. Each knob
+group (`fdi`, `axi`, `resp`, `remote`, `rp_map`, `phase`, and the software restart
+delay as `sw_restart`), the remote die's profiles (`remote.profile`) and credit
+grants (`remote.grants`), the S ports' AW-ahead hold (`aw_ahead`) and each DUT
+feature (`feat.split`, `feat.agg`, ..., `feat.narrow`, `feat.idchk`) draws from its own stream
+(`aou_t1_draw`), seeded from the run's seed (`+aou_seed`, which the Makefile
+passes on every simulator, else `+ntb_random_seed` or `+verilator+seed+`), the
+test's name, the build configuration (`+aou_config`) and the stream's name. The
+test's name and the build configuration are hashed in because a regression's
+seeds are small and shared by every scenario and every build: each build meets
+its own draws for a seed, and "same seed, one thing changed" holds within one
+build. A stream draws a fixed number of values
+wherever that is cheap, and a new choice is drawn after a stream's existing
+values or from a stream of its own, so it leaves the earlier choices of a seed
+as they were. No stream touches the simulator's own random state,
+so `+feat=early:off` or `+fdi_wts=stress` on a failing seed leaves the remote
+die and every other group and feature as they were, and the draw consumes none
+of the random state the traffic draws from. What differs is
+the named group or feature and what follows from it by rule (the aggregator caps
+the write split, `always:on` turns early response on, the split in effect caps
+the remote die's bursts).
+
+Both are applied right after `set_profile()` and before `randomize_knobs()`, so the
+order of precedence, lowest first, is: profile, group override, `+feat`, the
+test's own settings (`configure()`, pinned features), the test's specific
+plusargs. An unknown group, feature or profile name is fatal. With an override in
+effect the `stimulus:` line ends with `groups from: <group>=<profile> ...` and the
+`features:` line with `+feat=...`; without one both lines are unchanged. With a
+group override, `env.cg_stim_draw` leaves the profile and its crosses unsampled,
+as the draw is not that profile's.
+
+The drawn features (`aou_t1_env_cfg::draw_features()`) are static
+configuration: the base sequence writes them while the DUT is DISABLED, at
+bring-up and again after each core reset (`program_features()`). A test that sets
+a feature itself (its `aou_dp_knobs.feat`, or any `program_cfg()`) takes it out of
+the draw (`pin()`; a QoS, low-power or time-out field takes its whole group),
+`+feat` forces single features on or off, and `+feat_draw=0` turns the draw off. With the aggregator on, the write split stays
+within 16 beats, the aggregator's W FIFO; exclusives stay off the remote die's
+managers whose RP splits below 16 beats and, until GitHub issue #193 is fixed,
+whose RP has the aggregator on, as the read aggregator promotes a narrow
+exclusive read into an illegal exclusive burst (`excl_rules()`, applied at
+build and whenever a test sets a feature; `+excl_with_agg=1` lifts the
+aggregator part); and the remote die's bursts toward an RP
+with a short split are capped so its M port stays within the outstanding bursts the
+Axi4PC checker tracks (`cap_m_lens()`, README "Optional: Arm AXI4 protocol
+assertions"; a write that loopback reads back is held to the read cap too). The
+feature checkers are built by the env and read the register mirror: `aou_t1_mshape_chk` (splitter and aggregator shapes,
+per burst; no M-port burst without a remote request, and after a clean drain no
+predicted burst left unissued), `aou_dest_rp_chk`, `aou_mrp_chk` (its windows still opened by
+`aou_mrp_vseq`), `aou_dw_chk`, `aou_t1_wprog_chk` (W progress at the M ports) and,
+when early response is on or set by the test, `aou_early_bresp_chk`. On an RP
+where the draw (or the test) sets early response, the scoreboard does not compare
+local read data; writes are still compared strictly, each when it has landed
+(scoreboard rule, "Early response").
+`env.cg_feat` covers the features in effect at each activation and deactivation.
+
+With phases on (`stress`, or `+phases=1`) `aou_t1_stim_ctl` alternates phases of
+random length through the test: calm (zero AXI and remote delays, `pl_trdy` always
+high, no stalls, cancels, gaps or bubbles), base (as drawn and configured) and heavy
+(long AXI stalls, remote responses after up to 300 cycles, bursty `pl_trdy` with
+stalls on the DUT's TX, or gaps and bubbles in the flits to the DUT; one of them or
+all). Only knobs the models read per handshake, cycle or flit change: the agents'
+timing objects are swapped, so a delay already drawn finishes, and the `pl_trdy`
+policy, stall rate and L1 pump rates are rewritten. Each phase restores what the
+previous one changed. A test that sets an RP's local timing or the remote die's
+response timing mid-run (a slowed RP, full-rate windows, a fixed remote latency)
+takes it over first with `env.stim.own_rp(r)` or `own_remote()`: that puts back
+the agents' own timing objects if a phase has them overlaid, and the phases leave
+them alone until `release_rp(r)` / `release_remote()`, so the test's setting lands
+on those agents alone and lasts through every phase. The phases keep varying
+everything else; a traffic profile with its own timing (`stall`, `b_zero`) owns
+every agent for its traffic call and puts the seed's timing back when the call ends.
+Static configuration (RP count, widths, mapping, credits), W-before-AW, interleave
+and WriteResp batches never change. The seed's BREADY/RREADY fill holds and AW-ahead
+depth live in the agents' timing objects: they apply in base phases and in heavy
+phases on the remote or FDI points, while calm phases and heavy phases on the AXI
+point (or all points) replace them (calm is full rate, and heavy AXI applies its own
+BREADY/RREADY stalls). A test whose intent needs them through every phase owns its
+RPs with `own_rp(r)`. The checkers judge from pins and messages, and their time bounds already
+pause while the bench holds the DUT back, so they need nothing for a phase change.
+`env.cg_stim_draw` and `env.cg_stim_phase` (`AOU_FCOV.adoc`) cover the draw and
+the phases.
 
 Stimulus keeps in-flight transactions to disjoint addresses unless a test asks
 otherwise, so the golden model is unambiguous. Negative scenarios inject through
@@ -218,9 +387,10 @@ activation messages, flit placement, over-grant) and through the memories (AXI
 error regions, exclusive failures), and declare what they cause with
 `expect_event()`. Back-pressure comes from `hold_tx()` (L1 holds `pl_trdy`)
 and `hold_remote_tx()` (L3 withholds credited messages, then packs the
-backlog densely). The remote die's width is a run-time choice
-(`+remote_bytes=N` or per RP), so one build covers every upsize, downsize and
-bypass pairing.
+backlog densely). The remote die's RP count and per-RP widths are drawn per
+test and seed, mostly matched to the DUT (`+remote_wts`, `+remote_rp_count`,
+`+remote_bytes=N` or per RP override the draw), so one build covers every
+upsize, downsize and bypass pairing and every RP-count pairing.
 
 Build-time variation is the target: ten `[targets.<name>]` in
 `aou_sim_cfg.toml` form a pairwise set over RP count (1 to 4), local width
@@ -259,13 +429,15 @@ were hit in passing runs and which fired in negative runs
   demotes and counts the errors a scenario is meant to cause, every count is
   checked against `[min, max]` at end of test, and an unexpected error fails
   the test.
-* *Verdict.* `scripts/check_run.py` judges each log: `PASS` with no
-  `UVM_ERROR`/`UVM_FATAL` and a UVM report summary, `XFAIL` when every error
-  matches an entry of `expected_fail.yaml` tied to a bug's GitHub issue, `FAIL`
-  otherwise; an entry that matched nothing is reported `XPASS` for review.
-  `scripts/judge_run.py` applies the same grader to harness runs. The
-  testlists carry `expect_fail` / `expect_fail_match` for the entries whose
-  failure is deterministic, so the harness runner grades them the same way.
+* *Verdict.* `scripts/check_run.py` judges each run: `PASS` with no
+  `UVM_ERROR`/`UVM_FATAL`, a UVM report summary and a simulator exit status of
+  0, `XFAIL` when every error matches an entry of `expected_fail.yaml` tied to a
+  bug's GitHub issue and the exit status is 0, `NOSTART` when the simulator
+  never executed, `FAIL` otherwise; an entry that matched nothing is reported
+  `XPASS` for review. `scripts/judge_run.py`
+  applies the same log rules to harness runs. No
+  testlist entry carries the harness schema's `expect_fail` /
+  `expect_fail_match`.
 * *RTL assertions.* The `<target>-assert` targets compile the RTL's
   `ASSERTION_ON` checks; `testlists/assertions.toml` runs a representative set
   with `+rtl_asserts=1`.
@@ -283,15 +455,15 @@ union-merges the passing runs. Code coverage of `RTL/` comes from the
 simulator (`COV=1`, `make cov_report`), with the integrator-replaced cells
 excluded by `cov/config/vcs/cov_exclude.hier`. Bound AXI4 coverage monitors
 (`cov/sv/aou_axi4_coverage_mod.sv`) cover every S and M port. Closure is
-measured on the union of every target, with no waivers; `AOU_FCOV.adoc` has
-the goals, the definitions and the closure policy, `docs/COVERAGE_CLOSURE.md`
-the closure plan and its decisions.
+measured on the union of every target; `AOU_FCOV.adoc` has the goals, the
+definitions and the closure policy, `docs/DECISIONS.md` D10 the decisions, and
+the verification plan's road-map the open coverage work.
 
 === SystemVerilog UVM Realization
 
 This bench has one realization, SV-UVM. Where the tt-oca-harness DV pattern
 defines the DUT-neutral contract with a PyUVM/cocotb twin, this bench states
-the contract in `docs/ARCHITECTURE.md` and keeps the cocotb twin as an open
+the contract in <<aou-tb-layer-apis>> and keeps the cocotb twin as an open
 item (`OPEN_ITEMS.md`). The realization follows the harness compile-order
 contract: packages in dependency order from the sim config's `sources`, the
 tests included from `tb_top.sv` under `ifdef UVM`, `aou_base_test` on
@@ -305,7 +477,7 @@ Differences from the pattern, and why:
 | Difference | Reason
 | UVM library | Standalone compiles the pinned uvm-core (`.deps/uvm-core`, `scripts/get_uvm_core.sh`) on every simulator so VCS and Verilator run one library (D2); under the harness runner VCS's shipped `uvm-ieee-2020-2.0` is used (`[build.vcs].uvm_lib` in the sim configs), the shipped library nearest the pinned source; the harness leg is a deferred follow-up (OPEN_ITEMS.md). Constructs only one library accepts are replaced in the bench or selected by the library's version macro.
 | Scenario naming | A scenario is a class plus plusargs, named `<class>[.<plusarg slug>][.<target>]` in the testlist, instead of one class per scenario; the plusarg variants predate the pattern (`OPEN_ITEMS.md`).
-| Expected failures | `expected_fail.yaml` plus `check_run.py` is the grader of record; the testlists carry `expect_fail` for the deterministic entries only, because the harness schema has no equivalent of `requires:`, `seed_dependent` or `when_re`.
+| Expected failures | `expected_fail.yaml` plus `check_run.py` is the grader of record. No testlist entry uses the harness schema's `expect_fail`, which has no equivalent of `requires:`, `seed_dependent` or `when_re`.
 | Plan traceability | `testlists/plan_ids.yaml` maps scenario to plan items (the harness testlist schema has no key for it); `scripts/plan_status.py` joins the two.
 | Vendored root | Paths in the sim config are harness-relative (`vendor/tenstorrent/aou/upstream/...`, `hw/common/dv/vip/...`); `scripts/sim_cfg.py` maps them to this repository and `.deps/ocah_lib/` for the standalone Makefile.
 | Executors | Standalone `run_list.py` keeps an LSF pool with live steering and per-job metrics; the harness runner's regression mode draws random seeds, so a seed-exact sweep goes through `scripts/sweep.py` one leaf at a time.
@@ -317,20 +489,561 @@ Differences from the pattern, and why:
   (or a family base such as `aou_dp_vseq`), composing the primitives; give it a
   header that says what it does and which rules it exercises.
 . Write the test class in `uvm/tests/<area>/`, thin: `aou_t1_env_cfg` settings,
-  `vseq_type`, plusargs in the header; include it from the area's
+  `vseq_type`, the stimulus `profile` when it is not `default`, plusargs in the header; include it from the area's
   `<area>_tests.svh`. Checkers a scenario needs go in `uvm/env/` (or
   `uvm/env/chk/`), never in the test.
 . Add a `[[tests]]` entry to `testlists/<area>.toml` (`name`,
   `module = { uvm = "<class>" }`, `args`, `seed`/`reseed`, `target` when
-  pinned, `tags`, `run_modes = ["<area>"]`), list the name in every group it
-  joins in `all.toml` and raise each group's `expected_count`, and add its plan
+  pinned, `tags`, `run_modes = ["<area>"]`), list the name in the area's own
+  group (the one named after the file) and in every group it joins in
+  `all.toml` and raise each group's `expected_count`, and add its plan
   items under its name in `testlists/plan_ids.yaml`.
   `python3 scripts/check_testlists.py` (in `make lint`) validates all of it.
-. A scenario that must fail on a known DUT bug gets an `expected_fail.yaml`
-  entry tied to the bug's GitHub issue (or its staged draft, AGENTS.md
-  "Reporting bugs"); if the failure is deterministic, also
-  `expect_fail` / `expect_fail_match` in the testlist entry.
+. A new scenario that fails on a known DUT bug stays a FAIL. Cite the bug's
+  GitHub issue in a comment on its testlist entry, and keep the scenario out of
+  the `ci` group until the fix merges. `expected_fail.yaml` takes no new entries
+  (`docs/DECISIONS.md` D6). A new failure is triaged and reported (AGENTS.md
+  "Reporting bugs").
 . Run it (`make build`, `make run TEST=<class> PLUSARGS="..."` or
   `scripts/run_list.py --items <name>`), then `make docs` so
-  `AOU_VPLAN.adoc`'s generated summary, procedure and matrix pick it up, and
-  check the FCOV traceability table names the covergroups it drives.
+  `AOU_VPLAN.adoc`'s generated summary, procedures and per-area item tables
+  pick it up, and check that `AOU_FCOV.adoc` describes the covergroups it
+  drives.
+
+==== Naming Rules
+
+* A test class is `aou_<subject>_test` and lives in `uvm/tests/<area>/`; its
+  virtual sequence is `aou_<subject>_vseq` (or `_seq`) in `uvm/seq_lib/`.
+  `aou_sanity_test` / `aou_sanity_test_seq` is the bring-up gate's pair.
+* A scenario is a `[[tests]]` entry of `testlists/<area>.toml`. Its name is
+  the class name when the class has one entry; otherwise the class name
+  followed by a slug of the plusargs that distinguish it
+  (`aou_dp_random_test.dp_dir-both.dp_profile-stall`), then the target when
+  the same arguments run pinned to several targets
+  (`aou_t1_slice_test.rtl_asserts-1.4x512-sp64-assert`), then the area when a
+  name would still repeat. Names are unique across every list `all.toml`
+  includes (`scripts/check_testlists.py`).
+* `module = { uvm = "<class>" }` binds the scenario to its class; `args` are
+  its plusargs; `seed` and `reseed` give seeds `seed`..`seed+reseed-1`;
+  `target` pins it to one `[targets.<name>]`; `run_modes = ["<area>"]` names
+  its timeout class; a scenario that cannot run yet carries the `blocked` tag,
+  joins no group and has its reason under `blocked:` in
+  `testlists/plan_ids.yaml`.
+* A negative scenario's class header names the rules it expects to fire, and
+  the sequence declares them with `expect_event()`.
+* Rule IDs: `AOU-R<n>` AoU protocol, `FDI-R<n>`/`FDI-M<n>` FDI, `AXI-R<n>`/
+  `AXI-S<n>` AXI, `APB-R<n>`, `REG-R<n>` registers, `FEAT-R<n>` features,
+  `DP-R<n>` data path, `T1-<class><n>` bench-level checks (`T1-L` link,
+  `T1-C` credits, `T1-E` errors, `T1-M` matrix, `T1-P` performance, `T1-V`
+  verdict, ...). The inventory is `uvm/env/checkers/rules.csv`.
+* Plan item IDs are `<N>.<M>` from `docs/test_plan_items.yaml`, written as
+  text (`4.10` is not `4.1`). They keep the numbering of the plan they came
+  from; `docs/plan_areas.yaml` puts each in a feature area of the plan.
+
+[[aou-tb-layer-apis]]
+=== Appendix: Layer APIs
+
+The names and connections the layers are built against: the interfaces the
+top registers, the APIs between the layers, the one AXI transaction type, the
+scoreboard's rule and the API tests use. Code comments cite these sections by
+name.
+
+[[aou-tb-api-interfaces]]
+==== Interfaces and config_db names
+
+`tb_top` registers every interface in `uvm_config_db` under scope `"*"`:
+
+[cols="1,1,1",options="header"]
+|===
+| Key | Type | Used by
+| `s_axi<r>` | `aou_axi_bus_if #(.DATA_W(1024))` | L4b manager agent (DUT's AXI S port)
+| `m_axi<r>` | `aou_axi_bus_if #(.DATA_W(1024))` | L4b subordinate agent (DUT's AXI M port)
+| `fdi_mb<p>` | `ucie_fdi_mb_if #(.DATA_W(ucie_fdi_pkg::BUS_W))` (8192 bits; the DUT uses the low bits of its FDI width; the FDI outputs the DUT has no pins for are tied in `tb_top`: `lp_stream` to Stack 0 Streaming, `lp_corrupt_crc`, `lp_dllp*` and `lp_retimer_crd` to 0) | L1 agent, PHY *p*
+| `fdi_lsm` | `ucie_fdi_lsm_if` | L2 agent
+| `aou_bringup` | `aou_bringup_if` | the bench's FDI layer (`aou_fdi_layer`: PHY select, bringup SW pins, bringup status), tests
+| `apb` | `aou_apb_if` | APB agent
+| `status` | `aou_status_if` | interrupts, FSM state, SW pins
+| `irq` | `aou_irq_if` | the same interrupts and activation status, clocked (T1 status watcher)
+| `rst` | `aou_rst_if` | T1 reset agent: mid-test I_RESETN/I_PRESETN (ANDed with the top's power-on reset)
+| `wdt` | `aou_wdt_if` | write-watchdog checker: per-RP AW/B handshakes at the early-response controller, the SFR's watchdog fields and its APB port (white-box taps)
+| `fdi_chk` | `aou_fdi_checker_if` | AOU_FDI_CHECKER status ports (`aou_fdi_chk_adapter`)
+|===
+
+One parameterization per interface type (widest width, with the real width in
+the agent config) means one Verilator vif type. Drivers use only their own
+clocking block; monitors use only `mon_cb`.
+
+===== T1 env: where the implementation departs from the test layer API
+
+The names below differ from <<aou-tb-api-test-layer>> because the API names
+are SystemVerilog keywords or because a PR 80 interface has no clock. Everything
+else keeps the API's names.
+
+[cols="1,1,1",options="header"]
+|===
+| API name | Implemented as | Why
+| `env.expect` | `env.expects` | `expect` is a keyword
+| `program(feature_cfg)` | `program_cfg(aou_t1_feature_cfg)` | `program` is a keyword
+| `deactivate(who, force)` | `deactivate(who, forced)` | `force` is a keyword
+| reset agent on `aou_reset_if` | `aou_t1_reset_agent` on `aou_rst_if` (key `rst`) | PR 80's `aou_reset_if` (since retired) had no clock, so no clocking block
+| `regs.model` | `aou_t1_reg_env` (extends `aou_reg_env`) adds `model` | `aou_reg_env` calls it `regmodel`
+|===
+
+Per-RP remote widths: `cfg.rp_remote_bytes[r]` (0: `cfg.remote_bytes`), read
+through `cfg.remote_bytes_of(r)`. `cfg.finalize()` draws them and
+`cfg.remote_rp_count` from `cfg.remote_wts` (an `aou_t1_remote_wts_t` of named
+weights: matched, other widths, fewer RPs, more RPs, both, and whether the
+mapping may merge ports; `aou_t1_remote_wts("default"|"perf"|"stress")`, set by
+the profile). A test that needs a fixed remote die clears `cfg.remote_count_draw`
+or `cfg.remote_width_draw` and sets the fields itself; a performance test takes the
+`perf` profile. The base vseq's `l2r_reach(x)` and `r2l_reach(r)` say
+whether a port's requests, or the remote die's plane r, reach the other die,
+and `far_bytes(x)` the remote width a port's requests meet. Traffic profiles carry `rp_mask` (default all
+RPs): `traffic()` runs only on the RPs it selects.
+
+Additions: `env.rmgr` (remote managers: one `aou_axi_sequencer` per RP whose
+transactions go out through L3, `vseqr.r_mgr_sqr[r]`), `env.sw_isr` (the local
+software of MAS 7.3.5: answers INT_ACTIVATE_START/INT_DEACTIVATE_START through the
+registers; `cfg.sw_isr_en`), `env.l4a` (the `aou_l4a_if_c` adapter over `remote`),
+`env.attr_chk` (`aou_t1_attr_chk`: attributes, exclusive responses and FLEX across the
+link; `cfg.attr_chk_en`), `env.xfer_cov` (`aou_t1_xfer_cov`: their functional coverage),
+`env.rx_fifo_chk` (`aou_t1_rx_fifo_chk`, passive: credit and activation against what
+the DUT's RX FIFOs still hold, and the DEACTIVATE_TIME_OUT_VALUE quiet window;
+`cfg.rx_fifo_chk_en`, `cfg.rx_fifo_slack`), `cfg.remote_rp_count` (the remote die's RP
+count, `+remote_rp_count`), `env.outstanding(why)`, and in the base vseq `inject_mem_error()`, `wait_link()`,
+`wait_l3()`, `write_field()`. Traffic profiles are `aou_t1_traffic_cfg` objects
+(`aou_t1_traffic_cfg::named("rand"|"unaligned"|"b_zero"|"long"|"short"|"narrow"|"stall"|"low")`).
+`scoreboard.remote_imp` gets the remote managers' completed transactions (originated by L4a), not the remote model's responses.
+
+Reset contract as implemented: `env.reset_flush(which, bus_reset, sw)` (`sw` set only by `sw_reset_core()`). I_PRESETN alone
+only cancels the software ISR (the core and link keep running). I_RESETN and
+AOU_SW_RESET (`sw_reset()`; both bus_reset = 1): the local AXI agents are on the
+DUT's AXI-port reset (`tb_top.axi_port_rst_n`, the core reset read from the DUT), as
+the SoC's AXI peers must be (MAS 7.3.6, integration guide 3.1.1: either reset loses
+every AXI transaction in flight or queued in AOU_CORE, and the attached managers and
+subordinates are reset with it or recover on their own). AXI managers drop queued
+and in-flight items and restart idle once the reset is over, subordinates drop
+requests, monitors forget in-flight transactions. The local software (`env.sw_isr`)
+then holds its managers and defers its INT_ACTIVATE_START service until the test
+activates again (`release_after_reset()` in `activate()`): the reset returned the
+static configuration (DEST_RP, the RP mapping, the split lengths, ...) to its reset
+values, and software rewrites it while the DUT is DISABLED, before ACTIVATE_START
+(MAS 7.3.6, 7.1). Before it writes AOU_SW_RESET (`sw_reset_core()`), and before a
+hard reset of the core (`hard_reset()` with I_RESETN), software starts no new
+activation or deactivation service and lets every activation, deactivation or
+link-down service in progress finish on the old core (`env.sw_isr.begin_reset()`,
+`wait_idle()`): an activation or deactivation service skips a start write it has not
+yet issued and stops waiting for the state, so at most its start write and its
+interrupt clear are still to go, and a link-down service at most its AOU_INIT read or
+its clear. The flush ends that window; the new core
+raises its interrupts again if their condition still holds. `aou_reset_test` with
+`+act_irq_in_reset=1` raises the INT_ACTIVATE_START event in that window for both
+resets and checks that the DUT stays DISABLED until software has reprogrammed
+it (T1-L59). `abort_traffic()` (bus_reset = 0, no reset) only stops
+waiting: a burst already on the bus is still completed. The
+managers' outstanding transactions end with `aou_axi_txn.aborted = 1` (sequences
+continue) and `sb.abort()` counts them and marks the bytes an aborted write strobes
+unknown: each may hold its old value or the write's until a checked write defines
+it again. `sw_reset()` also brackets the request with `env.sw_reset_window()`, from
+the APB write that requests AOU_SW_RESET to the core reset: the S-port monitors
+mark every transaction on the bus in the window `reset_outstanding`; a write that
+completes in it is lost or landed whatever its response (the reset loses writes
+queued in the core, early-acknowledged ones included, 7.2.5), so the scoreboard
+treats it like an aborted write, and a read that ends with SLVERR counts as aborted
+too (MAS 7.3.6 loses the read and defines no response, so the SLVERR is taken from the RTL; any other response is checked as usual, and SLVERR on any
+later transaction is still an error). The DUT sends no response for a
+transaction the reset lost (its RX FIFOs reset with the core). The local
+managers still tolerate one: for `stale_window` (10 us) a response on an ID with
+an aborted request is taken as the stale one and new requests on that ID wait;
+later, a stale count only absorbs a response nothing else matches. The remote
+manager forgets its stale counts at a reset, which takes the link down, so every
+response it receives after one is judged; it keeps them only across
+`abort_traffic()`, where the DUT still answers. The subordinate agents'
+monitors use no window (the responder is the bench's own driver, reset with the
+port). The remote die (L3
+`reset_flush()`: queues, credits, responder; L1 pump and
+PL driver: flits built before the reset) always drops everything. Its AXI
+subordinate (`aou_remote_axi_model`) is not reset with the DUT: it finishes the
+requests it has accepted, in same-ID order, L3 sends no response for them, and it
+publishes them marked `aborted`, so `aou_t1_attr_chk` and `aou_early_bresp_chk` never
+pair an execution from before a reset with a transaction issued after it. `traffic()` and
+`wait_traffic()` end with T1-V08 and `stop_traffic()` once `cfg.drain_timeout` cycles
+pass with no progress: no AXI handshake on any port, no message across the FDI, and
+the bench holding nothing back (`aou_t1_env::watch_progress()`). Backpressure is a
+stress scenario, so cycles in which a bench ready or valid holds the DUT back don't
+count, and any progress restarts the count. `drain()` counts its T1-V06 time-out
+the same way. After `stop_traffic()` the managers count the responses the DUT still
+owes the aborted transactions as outstanding, so `drain()` waits for them. A test that
+gives up on one RP's traffic aborts it this way before it gives up on the path.
+
+Giving up on a path (DECISIONS.md D22). After illegal input a test injects on purpose,
+the DUT owes only the documented detection and report, and recovery on the reset that
+ends the window, so the checkers of the affected path stand down in between. The test
+calls `aou_t1_env::give_up(path, rp)` with the path: DUT RP rp's M port (a stray response
+from the local subordinate; the remote plane whose requests land there goes with it),
+its S port (a stray response from the remote die), or the activation handshake (an
+out-of-protocol activation message). `aou_unjudged` (in `aou_rule_pkg`) records it,
+and the next core reset (`aou_t1_env::reset_flush()` with a bus reset: I_RESETN, or
+AOU_SW_RESET with the local agents) clears every path. That reset is how the test ends
+the window. The checkers and agents listed below ask `aou_unjudged::off()`
+before they judge, and report a broken rule through `aou_unjudged::report()`, which logs
+it as "not judged (path given up until its reset)" instead of a UVM_ERROR while the
+path is off; the AXI agents know their path from `aou_axi_cfg.uj_path` and `rp`. What
+stands down:
+
+* M port: the port's AXI monitor (its AXI-R rules) and subordinate (W beats against
+  AWLEN; it still pairs, executes and answers what it receives), its Axi4PC (held
+  until the port's reset, as after a link event), the scoreboard's reads and
+  end-of-test memory compare for each byte the subordinate writes there (any value
+  until a checked write defines it again, `aou_scoreboard::unjudged_write()`) and its
+  rules for the remote manager's transactions to that plane (AXI-S01 to S04), the
+  remote manager's response rules (T1-RM01 to T1-RM04) and the remote die's ReadData
+  size rule (AOU-R13) on that plane, the RP-routing rule for responses on that RP
+  (FEAT-R09), the burst-shape (FEAT-R01 to R04, R33), outstanding-count (FEAT-R22),
+  W-progress (T1-C46), debug-FIFO (T1-E02, E03, E19) and attribute (DP-R06 to R08,
+  R12 for the plane's requests) rules, the credit-progress rules for that RP's
+  responses (T1-C01, C02, C43), and the manager-side completion-status rules (REG-R18
+  to R20) for every RP, since MST_TR_COMPLETE is one bit.
+* S port: the port's AXI monitor and manager (a response that matches no request),
+  its Axi4PC, the scoreboard's rules for that port's transactions (AXI-S01 to S04;
+  each byte a write through it addresses may hold any value until a checked write
+  defines it again), the early-response rules for that RP (FEAT-R05 to R07, R15, R16, R34),
+  the narrow-ReadData (DP-R02) and attribute rules for that RP's requests,
+  the credit-progress rules for its requests and WriteData, and the subordinate-side
+  completion-status rules (REG-R16, R17) for every RP.
+* Activation handshake: the rule that the DUT reaches DISABLED only after the remote
+  die's DeactivateAck (AOU-R37), and the out-of-sequence rule (AOU-R40), expected
+  from the give-up to the reset.
+
+Left on for a given-up S port, among others: the checks of the RP's requests on
+their way out, such as WriteData order on the DUT's TX (DP-R10), the RP routing
+and wire IDs of requests (FEAT-R09 for requests, FEAT-R29, R30), the requests and read
+data an invalid lane select must stop (FEAT-R32), the WriteData width the remote die
+receives (T1-L4A01 and L4A02) and the per-RP request count (T1-M01, which the reset
+that ends the window turns off for the test); and the write watchdog (FEAT-R23 to
+R28). The illegal input is a response, and no test issues a request on that port in
+its window, so they see only requests the DUT accepted before it. That the watchdog's
+handshake never sees a stray B while the subordinate-side ID check is on is taken from
+the RTL: it completes the stray's handshake on the receive side but masks its BVALID
+on the way to the watchdog, so the stray B is taken and dropped; neither the spec nor
+the MAS says so. A checker that ever reports inside a window gets the record's query.
+
+A checker that reports a rule once per test, or counts events for an end-of-test
+report, leaves out events on a path that is off, so a window neither uses up a report
+nor adds to a total (FEAT-R22, R33). The rule ledger leaves their fires out too: a
+checker counts a fire through `aou_unjudged::fire()`, which skips a path that is off.
+Evaluation counts may still include them. Two checkers also keep a small stand-down of
+their own after a stray response, where their own count can no longer be kept: REG-R17
+in the completion-status checker and WRITE_RESP_DONE in the write-watchdog checker
+(DECISIONS.md D22).
+
+Every other path stays exact. The given-up path is not judged in its window; four DUT
+behaviours seen in the M-port window of the ID-mismatch test with traffic in flight
+are recorded here, not checked: once the held real responses are released, the DUT
+reports a second ID mismatch on the RP (the interrupt rises again, although every
+released response answers a real request); after a ReadData stray it usually sends the
+remote die one ReadData that answers no request; on some seeds a ReadData's size fits
+a different read on its ID than the oldest one outstanding; and on rare seeds after a
+B stray the M port sends a write burst with one W beat more than its AWLEN gives,
+after which its later bursts carry other bursts' data.
+
+Reset rule (integration guide 3.1.1): I_RESETN or I_PRESETN is asserted only with the
+APB master idle (PSEL low, nothing waiting on PREADY) and the asynchronous APB bridge's
+request/done handshake drained in both clock domains (`aou_rst_if.apb_quiet`, read from
+the bridge's state), both clocks running; at power-on both resets are held while both
+clocks run, and the APB and AXI drivers wait for their reset to release. The reset
+agent's `do_reset()` calls `quiesce_apb()` first: `aou_apb_cfg.hold` stops the APB driver
+starting new transfers, and the agent waits for PSEL low and the bridge idle for four
+PCLK cycles. Master-visible completion of a write is not enough. A checker in the agent
+reports any reset asserted otherwise. A test that resets mid-access on purpose passes
+`quiesce = 0`, says so in its header and does not claim the rule.
+
+[[aou-tb-api-inter-layer]]
+==== Inter-layer APIs
+
+* *L1 ↔ L3:* `ucie_flit_item` holds 256 bytes, the PHY, cancel and stall plans
+for driving, and timestamps. The L1 driver takes flits from a sequencer. The L1
+monitor publishes `ap_tx` (flits the DUT sent, after cancel rollback) and `ap_rx`
+(flits delivered to the DUT).
+* *L2:* `ucie_lsm_cfg` holds the latency ranges; states are encoded as in UCIe
+r3.0 Table 10-3. The agent publishes state changes, and L1 only drives while L2
+reports Active.
+* *L3 ↔ L4a:* L3 publishes decoded messages from the DUT (`aou_msg` subclasses)
+and accepts messages to send through `aou_l3_agent.send(aou_msg)`. Credits,
+packing and activation are L3's job. L4a's remote AXI model turns the DUT's
+WriteReq/WriteData/ReadReq into memory operations on the remote `aou_mem` and
+returns WriteResp/ReadData through L3, with configurable latency.
+* *L4a ↔ scoreboard:* only `aou_axi_txn`.
+
+[[aou-tb-api-l3-l4a]]
+===== L3 ↔ L4a: remote AXI model API
+
+`aou_remote_axi_model` (`aou_axi_pkg`, a `uvm_component`) is the remote die's AXI
+subordinate. L3 must not import L4, so the glue that turns decoded
+WriteReq/WriteData/ReadReq messages into calls belongs to a class above L3 (the
+remote-die agent glue in env).
+
+* *Config:* `cfg` is an `aou_axi_cfg`, set directly or from `uvm_config_db` key
+`"cfg"`. It uses `mem` (the remote `aou_mem`, created if null), `timing.b_lat`
+and `timing.r_lat` (latency in cycles), `exclusive_en`, and `vif`/`vif_key`. Any
+`aou_axi_bus_if` on the same clock will do, because only `mon_cb` is used, to
+count cycles; a vif is needed only for nonzero latency.
+* *Call:* `task execute(aou_axi_txn req, output aou_axi_txn rsp)`.
+** `req` holds the request fields (`dir`, `id`, `addr`, `len`, `size`, `burst`,
+`lock`, `cache`, `prot`, `qos`) and `data_bytes`, the width the data is laid
+out in. A write also carries `data[]` and `strb[]`, one entry per beat in
+bus-aligned lanes.
+** `rsp` is a copy with `local_side = 0` and `t_done` set. A write gets `bresp`;
+a read gets `data[]` and `rresp[]` for every beat. Both follow `aou_mem`'s
+error-region and exclusive rules.
+** Fork one call per request. Responses come back out of order across IDs and
+in call order within an ID, with reads and writes ordered independently. A
+write lands on the memory, and is judged by the exclusive monitor, when the
+call is made (arrival order, as at a subordinate that has accepted AW and
+W); only its B waits. A read's data is taken when the call returns.
+* *Publishing:* the model writes every response to its `ap`, with `t_addr` the
+time it accepted the request.
+* *Reset:* `reset_flush()` marks the requests in hand `aborted` (the DUT that
+sent them was reset). They still complete in their turn and are published
+with the mark; a consumer of `ap` drops them.
+
+`aou_scoreboard` (`aou_env_pkg`) has three analysis imps:
+
+* `local_mgr_imp`: local manager monitors at the DUT's S ports.
+* `remote_imp`: transactions *L4a originated* towards the DUT, published once
+they complete, with responses and `local_side = 0`. Not the model's
+`execute()` responses.
+* `local_sub_imp`: local subordinate monitors at the M ports. Only counted.
+
+Set `sb.remote_mem` to the model's `cfg.mem`, and `sb.local_mem` to the one
+`aou_mem` that all local subordinate agents share.
+
+[[aou-tb-api-l1-l3]]
+===== L1 ↔ L3 boundary and the L3 API
+
+L3 (`l3/aou_l3_pkg`) does not import `ucie_fdi_pkg`. Its only flit type is
+`aou_l3_flit_item`: `bit [7:0] bytes[256]` in wire byte order (byte *i* is the
+*i*-th byte of the 256-byte Format 6 flit, beat *k* of a 64-byte FDI carries bytes
+64k..64k+63), plus `phy` and `t_start`. L3 fills every byte; bytes 0-1 (flit
+header, default PID 11b from `cfg.fh_byte0`) and 126-127/254-255 (CRC) are the
+adapter's and L1 may overwrite them.
+
+What L1 must provide, and how the integrator connects it (env glue, a byte copy
+each way: `l3_item.bytes = l1_item.data` and back; L1's `ucie_flit_item.data[256]`
+uses the same byte order):
+
+* *DUT → L3:* every flit the DUT sent, after cancel rollback, exactly once and
+in order: L1 `ap_tx` → converter → `aou_l3_agent.rx_flit_imp`
+(`uvm_analysis_imp #(aou_l3_flit_item)`, a function, zero time).
+* *L3 → DUT:* L1's driver side pulls: a sequence on the L1 sequencer loops
+`l3.tx_flit_export.get(it)` (`uvm_blocking_get_imp`, blocks until L3 has a flit),
+copies `it.bytes` into an `ucie_flit_item` and drives it. L3 builds a flit only
+when asked, so the credits it returns are current; it never needs idle flits.
+L1 drives only while L2 reports Active.
+
+L3 API (`aou_l3_agent`, `aou_l3_cfg` set directly or via `uvm_config_db` key `"cfg"`):
+
+[cols="1,1",options="header"]
+|===
+| Item | Meaning
+| `send(aou_msg)` | Queue a message (`aou_msg_wreq/rreq/wdata/rdata/wresp/act/crdtgrant/raw`). `msg.rp` is the wire RP (the DUT's plane). Credits, packing and activation are L3's.
+| `activate()`, `deactivate()`, `wait_state(s)` | Link control tasks; states `AOU_LS_DISABLED/ACTIVATE/ENABLED/DEACTIVATE/ERROR`. By default L3 answers the DUT's ActivateReq/DeactivateReq itself.
+| `ap_rx_msg`, `ap_tx_msg` | Decoded DUT messages (every type) / messages L3 put into a flit.
+| `ap_tx_flit` | Flits handed to L1.
+| `sqr` (`aou_l3_sequencer`) | Message sequencer; `p_sequencer.model` reaches the model for non-message injections.
+| `cfg.l4a` (`aou_l4a_if_c`) | Responder callback: `task handle_write(aou_msg_wreq, aou_msg_wdata[$], output bresp)`, `task handle_read(aou_msg_rreq, output bit[1023:0] data[$], output bit[1:0] resp[$])`. L3 groups AWLEN+1 WriteData per WriteReq (per RP, in order), sets RP/RID/RLAST/DLENGTH (from ARSIZE) on ReadData, and sends WriteResp/ReadData through the packer. Dequeue to L4a frees the RX credits. `cfg.resp_fork` runs requests concurrently (ordered within an ID). With no `l4a`, DUT requests are consumed without a response. `set_rx_stall(1)` (`cfg.rx_stall`) stops the dequeue: the remote die's downstream never drains, so its buffers fill and, with on-consume return, no credit is freed and no response sent. An env adapter implements this over `aou_remote_axi_model.execute()`.
+| `hold_responses()`, `release_responses()`, `n_held[2]` | Hold back the response of every request L3 has executed until the release; messages queued with `send()` still go. `n_held` counts the write ([0]) and read ([1]) responses waiting at the hold. A reset ends the hold.
+| `cfg.spec_rev`, `rp_count`, `fdid`, `dest_rp[]` | v0.7 or v0.8 (the DUT environment's default; the 4-granule ActivateReq with the profile fields, `cfg.profile_*` per RP); RP count; FDId; DEST_RP map for responses.
+| `cfg.rx_depth[]`, `ret_policy[]`, `ret_delay`, `tx_cred_max` | Modelled RX buffer per class (= credits advertised), return policy (immediate, on consume, delayed, withheld), TX saturation.
+| `cfg.pol` (`aou_packer_policy`) | Layout: `set_dut_like/sparse/min_density/max_density/random`, `start_granule`, `split_at`, `hole_pct`, `max_msgs_per_flit`, `allow_span`, `random_order`, `cred_method`, `misc_per_half_max` (v0.8 4.4: at most 2; an Activation always travels alone), `hold_credited`, `prof_pct` (random FLEX in AXI messages to the DUT; v0.8 FLEX = USER[15:0], the name predates it), `zero_grants` (extra zero-credit CrdtGrants).
+| `cfg.chk` (`aou_l3_rule_chk`) | Rule reporting: findings are `uvm_error` "AOU-R*n*: ..." unless `expect_rule()` declared them (in the L3 unit tests, an expected rule's illegal coverage bin is demoted too); `count(rule, src)`.
+|===
+
+Error injection: `aou_msg.ignore_credits / ignore_state / flip_mask / len_adj / raw_g`,
+and the sequences in `l3/seq/` (`aou_l3_bad_type_seq`, `aou_l3_rsvd_seq`,
+`aou_l3_no_credit_seq`, `aou_l3_act_inject_seq`, `aou_l3_flit_inject_seq`,
+`aou_l3_overgrant_seq`).
+
+AOU_FDI_CHECKER (`checker/`, copied from bdf498c) is instantiated by the top on
+the DUT's FDI through `aou_fdi_chk_phy`, one instance per PHY at that PHY's
+width (LP = DUT TX qualified by valid&irdy&trdy, PL = flits to the DUT,
+`FDI_IF_BYTES` = FDI width, `RP_COUNT`, `I_CFG_RP_DEST_RP` = DEST_RP). On a
+two-PHY build the instance on the PHY `I_PHY_TYPE` does not select is held in
+link reset. The selected instance's reporting ports go to the
+`aou_fdi_checker_if` registered as `"fdi_chk"`, which `aou_fdi_chk_adapter`
+turns into AOU-R* reports.
+
+[[aou-tb-api-txn]]
+==== The transaction contract
+
+`aou_axi_txn` (in `axi/`, VIP-neutral) is the only AXI type the scoreboard,
+sequences and tests see.
+
+[source,systemverilog]
+----
+typedef enum bit {AOU_AXI_WR, AOU_AXI_RD} aou_axi_dir_e;
+class aou_axi_txn extends uvm_sequence_item;
+  aou_axi_dir_e dir;
+  int unsigned  rp;
+  bit           local_side;          // 1: DUT's AXI ports; 0: remote die (L4a)
+  bit [9:0]     id;
+  bit [63:0]    addr;
+  bit [7:0]     len;                 // beats - 1
+  bit [2:0]     size;                // log2(bytes per beat)
+  bit [1:0]     burst;
+  bit           lock;
+  bit [3:0]     cache, qos;
+  bit [2:0]     prot;
+  int unsigned  data_bytes;          // bus width in bytes
+  bit [1023:0]  data[];              // one entry per beat, bus-aligned lanes
+  bit [127:0]   strb[];              // per W beat
+  bit [1:0]     rresp[];             // per R beat
+  bit [1:0]     bresp;
+  time          t_addr, t_done;
+  // helpers: beat_addr(i), active lanes for beat i, bytes() as address -> byte
+endclass
+----
+
+Monitors and L4a publish a transaction on `analysis_port #(aou_axi_txn)` when it
+completes: a write after B, a read after its last data beat.
+
+[[aou-tb-api-scoreboard]]
+==== Scoreboard rule
+
+Checks bytes, as AXI4 defines them, so it is unaffected by splitting,
+aggregation and width conversion inside the DUT:
+
+* *Memories.* The local subordinate agents and the remote L4a model each answer
+from an `aou_mem` (sparse, random initial contents, seeded). The scoreboard keeps
+a golden copy of each.
+* *Local to remote.* A write entering the DUT's S port must change the remote
+memory at exactly the bytes AXI4 addressing and WSTRB select; once it has reached
+the remote memory, those bytes must match the write (AXI-S02). That is checked at
+its B, except where early response may be on: there the early-response checker
+reports when the remote die has executed each write, and the scoreboard compares
+the write then, which for a write answered early is after its B; a write that
+has still not landed at the end of the test is an error. Read data returned at the S port must equal
+golden remote memory, beat by beat and lane by lane.
+* *Remote to local.* The same, for traffic L4a originates through L3 towards
+the DUT's M port and local memory.
+* *Remote errors after an early response.* A write the DUT answers early gets
+OKAY on B even where the remote memory answers it with SLVERR or DECERR: the DUT
+reports that error by `INT_EARLY_RESP_ERR` and the `WRITE_EARLY_RESPONSE_RPn`
+capture instead (MAS 3.7.3). The scoreboard asks the early-response checker
+whether a write was answered early (`aou_sb_early_resp`) and expects OKAY for it;
+the checker predicts the interrupt and checks the capture fields when software
+reads them (FEAT-R07), and the interrupt watcher accepts a rise it predicts.
+`+remote_err_pct` (README) puts such error pages in the random traffic's windows.
+* *Early response.* The DUT answers a write before it reaches the remote die and
+does not hold a later overlapping read behind it (MAS 3.7), so a local read whose
+AR comes after the B of an overlapping write that has not yet landed at the remote
+die may return the bytes from before the write. The data of exactly those reads is
+not compared with golden: the early-response table checker asks the scoreboard at
+each AR whether the read covers a byte of such a write. Read responses, the beat
+count and the end-of-test memory comparison are still checked; every other read,
+on an RP with early response on or not, keeps its data check, and so do the remote
+die's reads. `env.cg_early_tbl` `rd_data_unchecked` counts the reads let through;
+the early response test's overlap mode reaches it on purpose.
+Only reads are relaxed. Every write on such an RP is compared strictly: its bytes
+when it lands at the remote die (above), and the memory in response order at the
+end of the test. If a later write overlapping a write answered early ends up under
+the earlier write's data at the remote die, the scoreboard reports it. The bench keeps the integrator's side of that contract for
+writes: when early response may be on, every local-manager sequence completes a
+write answered early only once the remote die has executed it
+(`aou_axi_base_seq::hold_to_landing`, on by default; `aou_axi_landing`, told by
+the L4a adapter). The random managers keep the write's 4 KB page reserved until
+then, and the directed sequences (the attribute test's exclusive rounds, the
+address corners, the unaligned and back-to-back write patterns) read back or
+rewrite bytes only after it, so no later access overlaps a write still in
+flight. A write answered after it landed completes at its B, so stimulus on
+ports without early response is unchanged.
+* *Responses and order.* Every request gets exactly one response with its own ID,
+in order within an ID. Error responses injected by a memory propagate unchanged.
+The one exception is the reset rule in the reset contract above.
+* *Attributes.* prot, qos, cache, lock and id are checked end to end when no
+feature splits or merges the transaction.
+* *Isolation.* Stimulus keeps in-flight transactions to disjoint addresses unless
+a test asks otherwise, so the golden model is unambiguous.
+* *Drain.* Nothing outstanding at end of test.
+
+[[aou-tb-api-test-layer]]
+==== Test layer API
+
+Tests never reach into agents. A test picks a configuration and a virtual
+sequence; virtual sequences use only the handles and helper tasks below. Every test
+depends on this API, so a change to it is a change to every test.
+
+===== Environment (`aou_t1_env`, in `env/`)
+
+[cols="1,1",options="header"]
+|===
+| Handle | Type
+| `cfg` | `aou_t1_env_cfg`: RP count and per-RP data bytes, `spec_rev`, L1/L2/L3/AXI agent configs, timing profiles, check enables
+| `s_mgr[r]`, `m_sub[r]` | `aou_axi_mgr_agent` on the DUT's S port, `aou_axi_sub_agent` on its M port, per RP. `m_sub[r].drv.hold_rsp` holds back every response that has not started (an orphan still goes; a reset clears it), `rsp_waiting(rd)` counts the bursts waiting for a response on B or R, and `id_busy(rd, id)` says whether an ID is outstanding
+| `fdi[p]`, `lsm` | L1 agent per PHY, L2 link-state agent
+| `l3`, `remote` | `aou_l3_agent` (remote die protocol layer), `aou_remote_axi_model` (remote AXI side, behind the L4a adapter)
+| `apb`, `regs` | APB agent, `aou_reg_env` (`regs.model` is the register block). `apb.mon.ap` publishes each completed transfer; `apb.mon.ap_setup` also publishes each write in its SETUP cycle, for a checker that must know of a write before PREADY
+| `rst` | reset agent driving `I_RESETN`/`I_PRESETN` through `aou_rst_if` (config_db key `rst`)
+| `sb`, `status`, `fdi_chk`, `expect` | scoreboard, interrupt/status watcher, FDI checker adapter, expectation registry
+| `dbg_chk` | `aou_t1_dbg_fifo_chk`: predicts each RP's response error debug FIFO and checks every debug-window read and pop
+| `crd_rr`, `early_tbl` | `aou_t1_crd_rr_chk`: round-robin MsgCredit order in a window a test opens (T1-C03); `aou_t1_early_tbl_chk`: early-table backpressure on RPs with EARLY_BRESP_EN (FEAT-R15/R16)
+| `wdt_chk` | `aou_t1_wdt_chk`: the write-transaction watchdog of every RP, from a model of its count (FEAT-R23 to R28)
+| `crd_chk` | `aou_t1_crd_flow_chk`: an RP with credit and queued work is not held back by another RP without credit (T1-C01), the DUT uses the credit it holds (T1-C02), and no RP with credit that is next in a class's order waits too long for its message (T1-C43)
+| `vseqr` | `aou_t1_vseqr`: sequencer handles for all of the above, plus `env`
+|===
+
+===== Base virtual sequence (`aou_base_test_seq`)
+
+Every test's virtual sequence extends this and composes these tasks:
+
+[cols="1,1",options="header"]
+|===
+| Task | Meaning
+| `link_up()` | L2 bringup to Active
+| `activate(who, order)` | AoU activation: DUT-, remote- or both-initiated (APB `activate_start`, SW pin, or L3), with ordering and timing randomization
+| `deactivate(who, force)` | orderly or forced deactivation from either side; waits for DISABLED
+| `program(feature_cfg)` | DUT configuration through the register sequences (split, aggregator, early response, QoS, DEST_RP, LP mode, interrupt masks, error info, time-outs)
+| `traffic(dir, n, profile)` / `traffic_nb(...)` + `wait_traffic()` | local→remote, remote→local or both; a profile names AXI sequence knobs and timing policies
+| `pause_traffic()` / `resume_traffic()` | quiesce or resume all traffic sources
+| `drain(timeout)` | wait until nothing is outstanding anywhere
+| `link_event(kind)` | PL-initiated Retrain, LinkError, L1 entry/exit, Reset, inband_pres drop, clk_req wake
+| `lp_mode(en, threshold)` | TX low-power mode; static configuration, only while the DUT is DISABLED (T1-LP03)
+| `hold_tx()` / `release_tx()` | back-pressure on the DUT's TX: L1 holds pl_trdy low from the next flit boundary (`ucie_fdi_cfg.tx_hold`), so requests back up behind the DUT's ring buffer and arbiters
+| `hold_rx(where)` / `release_rx()` | stops the Adapter's flits toward the DUT at a known place: before the first beat of a flit, between its two halves or inside a half (`ucie_fdi_cfg.rx_hold`; the last two are bubbles, which UCIe r3.0 10.2.4 allows the Adapter), for a test that times an event against the RX flit position; `rx_hold_ok` says whether the stream got there
+| `hold_remote_tx()` / `release_remote_tx()` | the remote die's counterpart: L3 holds back credited messages (`pol.hold_credited`), then packs the backlog densely
+| `inject(kind, args)` | L3 error injection (bad type, reserved bits, credit violations, out-of-state Activate/Deactivate, MsgStart, placement, over-grant, ...) and AXI error responses from memories
+| `sw_reset()` | `AOU_SW_RESET` (every SFR, the activation state and the RX FIFOs reset, MAS 7.3.6), then reprogram and re-activate
+| `hard_reset(which)` | assert `I_RESETN` and/or `I_PRESETN` mid-test, flush the environment, then (after a core reset) reprogram and re-activate
+| `expect_event(id, min, max)` | declare an error, interrupt or rule hit the scenario is supposed to cause
+|===
+
+[[aou-tb-api-reset]]
+===== Reset contract
+
+Every agent, model, monitor and checker implements `reset_flush()`: drop
+in-flight state, clear queues and credits, and re-arm. The env calls it on
+every reset the `rst` agent drives. On reset the scoreboard moves outstanding
+transactions to an "aborted" count instead of reporting them, and checks
+again from the next activation.
+
+[[aou-tb-api-expectations]]
+===== Expectations
+
+The expectation registry (`expect`) is how negative tests stay strict.
+`expect_event(id, min, max)` registers a rule ID (`AOU-R16`, `FDI-R12`,
+`AXI-R05`, ...), an interrupt (`INT_REQ_LINKRESET`, ...) or a scoreboard
+check. A report catcher demotes matching errors to info and counts them. At
+end of test, each expectation's count must be within `[min, max]`, and any
+error that was not expected fails the test as usual. Checkers never need to
+know which test is running.
+
+===== Tests
+
+A test (`uvm/tests/`) is thin. It sets `aou_t1_env_cfg` (or factory overrides),
+names its virtual sequence, and has its plan items listed in `testlists/plan_ids.yaml`. The
+base test (`aou_base_test`, on the OCAH library's `ocah_test`) builds the env,
+runs the virtual sequence through `start_seq()`, and performs the end-of-test
+checks: scoreboard drained, expectations met, no unexpected interrupts, FDI
+checker clean. `aou_sanity_test` is the bring-up gate: one pass of
+`aou_sanity_test_seq` through `run_single_scenario()`; it is also the default
+`make run` test.

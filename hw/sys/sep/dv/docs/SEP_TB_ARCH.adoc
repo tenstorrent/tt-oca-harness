@@ -425,12 +425,15 @@ Observation probe groups:
   Owner: `sep_sram_axi_shape_matrix_test` (CTRL-SRAM-OTF-REFUSE).
 * CPU register file read (`u_dut.u_sep.u_sep_cpu.u_el2_veer_wrapper.veer.dec.arf.gpr_out`,
   `vendor/chipsalliance/Cores-VeeR-EL2/upstream/design/dec/el2_dec_gpr_ctl.sv`):
-  x1 to x31, read by hierarchy at the retirement after a watched compare, so
-  every write older than the compare has landed. It is monitor-only: it drives
+  x1 to x31, read by hierarchy at the retirement after a watched compare or
+  load, so every write older than it has landed. It is monitor-only: it drives
   nothing and adds no force. On Verilator `sep_public_scope.vlt` makes this one
   net readable (`public_flat_rd`). Owners: `sep_rom_selfcheck_ret_skip_test`
-  (a0 at the per-check compare) and `sep_rom_selfcheck_compare_forced_test` (a0
-  at every per-check compare and both operands of the accumulator compare).
+  (a0 at the per-check compare), `sep_rom_selfcheck_compare_forced_test` (a0
+  at every per-check compare and both operands of the accumulator compare),
+  `sep_rom_bl1_entry_second_eval_test` (a0 at the per-check compare of
+  check_entry_first) and `sep_rom_bl1_entry_jump_fault_test` (the destination of
+  the jump's entry record load).
 * eFuse shadow storage read (`u_dut.u_sep.u_sep_crypto.u_sep_efuse_wrapper.u_efuse_interface_controller.u_efuse_shadow_regs`,
   `hw/ip/efuse/rtl/efuse_shadow_regs.sv`): `shadow_efuse_values`, the
   storage of the shadow words outside Class 1, and
@@ -1399,8 +1402,10 @@ Exceptions (a closed set):
   the `tb_top` handle before the rise; targets 0 and 1 ignore both, and
   targets 5 and 6 ignore the lane. The counters of target 7 run on the gated
   clock of the 32-bit health test, which stops while
-  `CTRL.BYPASS_ENTROPY_COMPRESSOR` is 1, so their copy-mismatch flag
-  registers only with the compressor on. A selection that names no counter forces
+  `CTRL.BYPASS_ENTROPY_COMPRESSOR` is 1 except for the one clock of a
+  `CTRL.MODULE_ENABLE` 0-to-1 transition
+  (`hw/ip/entropy_source/doc/architecture.adoc:47-48`), so their copy-mismatch
+  flag registers only with the compressor on or at that clock. A selection that names no counter forces
   nothing, and a bit index at or above the counter width (4, 16 or 32 bits)
   flips no bit. Software cannot move one copy of a counter, so the error has
   no frontdoor. The inputs and both variables are 0 by default, so a leaf
@@ -1814,7 +1819,9 @@ Exceptions (a closed set):
   checkers read are not forced. Driver: `env/sep_tcm_flip.py`. Owners:
   `sep_tcm_dma_aperture_ecc_test`, `sep_tcm_ecc_cpu_trap_test`,
   `sep_rom_selfcheck_locus_addr_test`, `sep_rom_selfcheck_locus_len_test`,
-  `sep_rom_selfcheck_locus_first_eval_test`.
+  `sep_rom_selfcheck_locus_first_eval_test`, `sep_rom_bl1_entry_record_flip_test`,
+  `sep_rom_bl1_entry_jump_fault_test`, `sep_rom_bl1_entry_second_eval_test`,
+  `sep_rom_bl1_entry_skew_or_test`.
 * *Single-beat WRAP inject* — `+sep_axi_wrap_len1_inject` lets a master drive
   a WRAP burst with AxLEN = 0, which AXI4 does not allow. The `ocah_axi_sva`
   checker of `m_axi` and of `s_axi` sees AxBURST = INCR on such an AW or AR, so
@@ -1869,7 +1876,11 @@ Exceptions (a closed set):
   `sep_rom_selfcheck_call_skip_test`, `sep_rom_selfcheck_fail_call_skip_test`,
   `sep_rom_selfcheck_ledger_forced_test`, `sep_rom_selfcheck_token_jump_test`,
   `sep_rom_selfcheck_ret_skip_test` and `sep_rom_selfcheck_compare_forced_test`,
-  and the stack-top fault leaf `sep_rom_stack_top_mismatch_test` (parity-valid flips).
+  the BL1 entry-record fault leaves `sep_rom_bl1_entry_located_fault_test`,
+  `sep_rom_bl1_entry_second_eval_test`, `sep_rom_bl1_entry_skew_or_test`,
+  `sep_rom_bl1_release_region_fault_test` and, on a ROM without the entry record,
+  `sep_rom_bl1_entry_jump_fault_test`, and the stack-top fault leaf
+  `sep_rom_stack_top_mismatch_test` (parity-valid flips).
 * *Runtime warm-handler deposit* — a rising edge of
   `runtime_cold_scratch7_we_i` writes `runtime_cold_scratch7_wdata_i` into
   the COLD Scratch 7 field storage, with the per-simulator mechanics of the
