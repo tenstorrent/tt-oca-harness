@@ -19,10 +19,12 @@ Contract:
     (``hw/ip/entropy_source/regs/entropy_source.rdl:352``).
   * The five total-failure counters count since the last ``MODULE_ENABLE``
     rising edge (``entropy_source.rdl:821-861``), and a disable and re-enable
-    restarts startup health testing (``architecture.adoc:227-228`` after a TRNG
-    reset; ``vendor/lowRISC/opentitan/upstream/hw/ip/entropy_src/doc/
-    theory_of_operation.md``:47 without one). A falling edge is not
-    that edge, so it does not clear a counter.
+    restarts startup health testing: the rise clears the window counter, the
+    test counts and the latched mid-window failure, so ``BOOT_PHASE_DONE`` sets
+    only after one whole passing window of samples taken after it
+    (``entropy_source.adoc:112``, ``CTRL.MODULE_ENABLE``;
+    ``architecture.adoc:125``). A falling edge is not that edge, so it does not
+    clear a counter.
 
 Run mode: no_cpu (``lsu_stub_all_live``), real fuse sense of a TEST_DEV image
 with ``SIP_DIS`` = ``SYS_DIS`` = 0, ``+esrc_noise_force``. ``SW_RESET_N`` baseline 0x20: the TRNG domain runs, the
@@ -59,7 +61,12 @@ Checkers:
                     drain the FIFO stays empty and the stream tap silent for
                     3 t_fill. Control: IDLE 0 and a level above 0 before.
   CHK-BOOT-RESTART  after the rise every counter that read non-zero before the
-                    fall reads 0 at once, and BOOT_PHASE_DONE returns to 1.
+                    fall reads 0 at once, and BOOT_PHASE_DONE returns to 1 from
+                    W - 64 to W + 64 strobes after the rise: the rise clears the
+                    window counter and the failure latched by the bad start, so
+                    the first window of clean samples after it passes
+                    (``entropy_source.adoc:112``; ``architecture.adoc:40-41``,
+                    ``:125``).
                     Control: REPCNT_TOTAL_FAILS and APT_LO_TOTAL_FAILS read
                     non-zero before (the stuck0 start fails both). The clean
                     limits pass every count of a stuck0 stream on the APT high
@@ -76,14 +83,18 @@ Checkers:
                     after the fall; after the rise every counter that read
                     non-zero before the fall reads 0 at once, the first
                     MAIN_SM_STATUS read reads BOOT_PHASE_DONE 0, and
-                    BOOT_PHASE_DONE returns to 1. At the boot moment the fall
-                    comes 10% to 50% of the clean boot time after the window-fail
-                    read below, so inside the second startup window, and
-                    BOOT_PHASE_DONE returns no sooner than W - 64 strobes after
-                    the rise: a disable and re-enable restarts startup health
-                    testing (``vendor/lowRISC/opentitan/upstream/hw/ip/entropy_src/
-                    doc/theory_of_operation.md``:47), so the gate waits a new
-                    whole window, not the old one resumed. The rise clears the counts and
+                    BOOT_PHASE_DONE returns to 1 from W - 64 to W + 64 strobes
+                    after the rise: a disable and re-enable restarts startup health
+                    testing and the gate opens after one whole window of samples
+                    taken after the rise (``entropy_source.adoc:112``;
+                    ``architecture.adoc:125``), not at the end of the old one
+                    resumed; the rise also clears the window counts and the latched
+                    failure, so at the bad_pattern moment the first window of clean
+                    samples passes (``architecture.adoc:40-41``). At the boot
+                    moment the fall comes 10% to 50% of the clean boot time after
+                    the window-fail read below, so inside the second startup
+                    window, and an old window resumed ends more than 64 strobes
+                    short. The rise clears the counts and
                     previous samples of every test (``architecture.adoc:125``), so
                     a stuck0 sample still in the pipeline at the bad_pattern
                     moment starts a new run far below the repetition limit:
@@ -185,10 +196,12 @@ from seq_lib.sep_esrc_clean_start_seq import (
 TEST = "sep_esrc_startup_gate_rand_test"
 
 WINDOW = 2048
-# Strobes between the rise and the first poll of a passing window that a whole
-# window may lose to the enable write and the gate pipeline (test parameter, the
-# same slack as the 2W + 64 bound of the clean leg).
+# Strobes by which the first poll that reads a passing window after a rise may
+# differ from one whole window: the enable write, the gate pipeline and the poll
+# (test parameter, the same slack as the 2W + 64 bound of the clean leg).
 BOOT_RISE_SLACK = 64
+ONE_WINDOW_MIN = WINDOW - BOOT_RISE_SLACK
+ONE_WINDOW_MAX = WINDOW + BOOT_RISE_SLACK
 BOOT_FALL_MIN_PM = 100
 NUM_LANES = 12
 MOMENTS = ("boot", "after_boot", "bad_pattern")
@@ -210,6 +223,10 @@ TOTAL_REG = dict(TOTALS)
 def _fm(reg: str, field: str) -> tuple[int, int]:
     meta = ENTROPY_SOURCE.fields(reg)[field]
     return meta["bm"], meta["bp"]
+
+
+def _one_window(strobes: int) -> bool:
+    return ONE_WINDOW_MIN <= strobes <= ONE_WINDOW_MAX
 
 
 def _fld(reg: str, field: str, value: int) -> int:
@@ -774,13 +791,17 @@ class sep_esrc_startup_gate_rand_test(sep_base_test):
             expect="each_after_fall>=before",
         )
         await self._enable(1)
+        rise_mark = self.noise.mark()
         after_edge = await self._totals()
         done_ok, done_clk = await self._wait_done(HOLD_FACTOR * self.t_boot)
+        done_words = self.noise.words_since(rise_mark)
         self._bytes_end("restart_boot", base)
         nonzero = [k for k, _ in TOTALS if before[k] and after_edge[k]]
         fields = {
             "boot_done_again": int(done_ok),
             "done_clk": done_clk,
+            "done_strobes_after_rise": done_words,
+            "one_window": f"{ONE_WINDOW_MIN}-{ONE_WINDOW_MAX}",
             "total_fails_before": self._fmt_totals(before),
             "total_fails_after_edge": self._fmt_totals(after_edge),
             "rep_before_nonzero": int(before["rep"] > 0),
@@ -790,7 +811,11 @@ class sep_esrc_startup_gate_rand_test(sep_base_test):
             fields["reason"] = f"timeout:idle bound={idle_bound}"
         elif not done_ok:
             fields["reason"] = f"timeout:boot_done bound={HOLD_FACTOR * self.t_boot}"
-        self.chk.ok("BOOT-RESTART", idle_ok and done_ok and not nonzero, **fields)
+        self.chk.ok(
+            "BOOT-RESTART",
+            idle_ok and done_ok and _one_window(done_words) and not nonzero,
+            **fields,
+        )
 
     async def _window_fail(self, moment: str, bound: int) -> str:
         """Drive the window-fail pattern until both adaptive-proportion totals read
@@ -900,7 +925,7 @@ class sep_esrc_startup_gate_rand_test(sep_base_test):
         # REPCNT_TOTAL_FAILS is read first, before the first strobe after the rise;
         # the window counters fail only at a window end, a whole window later.
         after = await self._totals()
-        # The rise restarts startup health testing (OT theory_of_operation.md:47), and
+        # The rise restarts startup health testing (entropy_source.adoc:112), and
         # BOOT_PHASE_DONE reports its completion (entropy_source.adoc:409), so the
         # first MAIN_SM_STATUS read after the rise, a few register reads into a
         # startup window, reads BOOT_PHASE_DONE = 0.
@@ -909,10 +934,11 @@ class sep_esrc_startup_gate_rand_test(sep_base_test):
         done_words = self.noise.words_since(rise_mark)
         if not done_ok and not reason:
             reason = f"timeout:boot_done_again bound={done_bound}"
-        # A disable and re-enable restarts startup health testing (OT entropy_src
-        # theory_of_operation.md:47), so after a fall inside the boot window the gate
-        # waits a whole new window: an old window resumed after the rise opens it sooner.
-        one_window = moment != "boot" or done_words >= WINDOW - BOOT_RISE_SLACK
+        # A disable and re-enable restarts startup health testing (entropy_source.adoc:112,
+        # architecture.adoc:125), so the gate waits a whole new window: an old window
+        # resumed after the rise opens it sooner, and a kept count or latched failure
+        # fails the first clean window and opens it a window later.
+        one_window = _one_window(done_words)
         # Stale samples reach the testers after the rise, before BOOT_PHASE_DONE. The
         # rise clears the counts and previous samples of every test (architecture.adoc
         # :125), so they start a new run far below the repetition limit, and
@@ -932,7 +958,7 @@ class sep_esrc_startup_gate_rand_test(sep_base_test):
             "done_at_rise": done_at_rise,
             "boot_done_again": int(done_ok),
             "done_strobes_after_rise": done_words,
-            "one_window_floor": WINDOW - BOOT_RISE_SLACK if moment == "boot" else "na",
+            "one_window": f"{ONE_WINDOW_MIN}-{ONE_WINDOW_MAX}",
             "pre_fall_clk": pre_fall_clk,
             "rep_before": before["rep"] if before else "na",
             "total_fails_before": self._fmt_totals(before),
