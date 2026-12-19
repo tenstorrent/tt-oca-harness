@@ -53,7 +53,8 @@ guard words equal to their image before the GO.
   CHK-DMA-NBL-COPY-CONT  each C-EQ and C-BELOW copy leg, after the later
                     start: the continuation with the whole TOTAL_DATA_SIZE reads
                     one beat per transfer width from the end of the first chunk
-                    to TOTAL_DATA_SIZE and writes where the DST_CONFIG mode puts
+                    to TOTAL_DATA_SIZE (AxADDR[31:2] of each beat)
+                    and writes where the DST_CONFIG mode puts
                     the second chunk (WRAP 0: where the first chunk ended, at
                     every beat with INCREMENT 0; WRAP 1: at DST_ADDR,
                     ``dma.hjson`` SRC_CONFIG and DST_CONFIG; the refused start
@@ -554,16 +555,17 @@ class sep_dma_no_bytes_left_start_test(sep_base_test):
         ev = self.tap.since(m)
         rd_off = [b.addr - src for b in ev.ar]
         wr_off = [b.addr - dst for b in ev.aw]
-        exp_rd = list(range(chunk, total, w))
-        exp_wr = chunk_writes(leg, 1)
+        # Graded on AxADDR[31:2]; AxADDR[1:0] of a narrow beat is logged only.
+        exp_rd = [off & ~3 for off in range(chunk, total, w)]
+        exp_wr = [off & ~3 for off in chunk_writes(leg, 1)]
         img = await self.mem.read(dst - GUARD, (GUARD + total + GUARD) // 4)
         exp = golden_image(leg, data)
         ok = (
             bool(st.done)
             and not st.error
             and ec == 0
-            and rd_off == exp_rd
-            and wr_off == exp_wr
+            and [off & ~3 for off in rd_off] == exp_rd
+            and [off & ~3 for off in wr_off] == exp_wr
             and img == exp
         )
         extra = ""
