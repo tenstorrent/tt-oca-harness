@@ -3,9 +3,10 @@
 """DTP environment: agents, the primary-TAP scan builder, reference models, scoreboards.
 
 Builds the JTAG, bridge-port, XTRIG and downstream-STAP agents, the scan
-builder that reconstructs primary-TAP scans from the pins, one reference model
-per scoreboard feature, the always-on ``DtpScoreboard`` and the opt-in shared
-AXI scoreboard, and wires every monitor and reference-model stream in
+builder that reconstructs primary-TAP scans from the pins, the monitor of the
+ports for an external JTAG block, one reference model per scoreboard
+feature, the always-on ``DtpScoreboard`` and the opt-in shared AXI
+scoreboard, and wires every monitor and reference-model stream in
 ``connect_phase``. The SV-UVM twin is ``dtp_env``.
 """
 
@@ -16,6 +17,8 @@ from pyuvm import ConfigDB, uvm_env
 from .dtp_axi_agent import DtpAxiAgent
 from .dtp_axi_scoreboard import DtpAxiScoreboard
 from .dtp_bypass_ref_model import DtpBypassRefModel
+from .dtp_ext_jtag_ports_monitor import DtpExtJtagPortsMonitor
+from .dtp_ext_jtag_ports_ref_model import DtpExtJtagPortsRefModel
 from .dtp_idcode_ref_model import DtpIdcodeRefModel
 from .dtp_ir_decode_ref_model import DtpIrDecodeRefModel
 from .dtp_jtag2axi_req_ref_model import DtpJtag2AxiReqRefModel
@@ -26,6 +29,7 @@ from .dtp_scoreboard import DtpScoreboard
 from .dtp_stap_ds_agent import DtpStapDsAgent
 from .dtp_types import (
     DTP_FEATURE_BYPASS,
+    DTP_FEATURE_EXT_JTAG_PORTS,
     DTP_FEATURE_IDCODE,
     DTP_FEATURE_JTAG2AXI_STATUS,
     DTP_FEATURE_XTRIG_CSR,
@@ -50,6 +54,7 @@ class DtpEnv(uvm_env):
         # Downstream STAP TAPs (attached per test via cfg.stap_ds_attach).
         self.stap_ds_agent = DtpStapDsAgent("stap_ds_agent", self)
         self.scan_builder = DtpJtagScanBuilder("scan_builder", self)
+        self.ext_jtag_ports_monitor = DtpExtJtagPortsMonitor("ext_jtag_ports_monitor", self)
         self.ir_decode_ref_model = DtpIrDecodeRefModel("ir_decode_ref_model", self)
         self.idcode_ref_model = DtpIdcodeRefModel("idcode_ref_model", self)
         self.bypass_ref_model = DtpBypassRefModel("bypass_ref_model", self)
@@ -59,6 +64,7 @@ class DtpEnv(uvm_env):
         self.jtag2axi_status_ref_model = DtpJtag2AxiStatusRefModel(
             "jtag2axi_status_ref_model", self
         )
+        self.ext_jtag_ports_ref_model = DtpExtJtagPortsRefModel("ext_jtag_ports_ref_model", self)
         self.scoreboard = DtpScoreboard("scoreboard", self)
         # Shared-VIP AXI scoreboard (opt-in; inert unless the test enables it).
         self.axi_scoreboard = DtpAxiScoreboard("axi_scoreboard", self)
@@ -106,3 +112,9 @@ class DtpEnv(uvm_env):
             port.connect(req.axi_export)
             port.connect(status.axi_export)
             port.connect(sb.jtag2axi_req_observed_export)
+        ports = self.ext_jtag_ports_monitor.item_ap
+        ports.connect(self.ext_jtag_ports_ref_model.analysis_export)
+        self.ext_jtag_ports_ref_model.expected_ap.connect(
+            sb.expected_export(DTP_FEATURE_EXT_JTAG_PORTS)
+        )
+        ports.connect(sb.observed_export(DTP_FEATURE_EXT_JTAG_PORTS))

@@ -165,6 +165,7 @@ localparam string DtpFeatureXtrigCsr = "xtrig_csr";
 localparam string DtpFeatureXtrigDecode = "xtrig_decode";
 localparam string DtpFeatureJtag2axiReq = "jtag2axi_req";
 localparam string DtpFeatureJtag2axiStatus = "jtag2axi_status";
+localparam string DtpFeatureExtJtagPorts = "ext_jtag_ports";
 
 // ---------------------------------------------------------------------------
 // Debug-disable paths: the "DTP debug-disable paths" table of the DTP JTAG

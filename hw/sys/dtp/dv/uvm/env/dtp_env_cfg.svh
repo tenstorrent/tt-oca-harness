@@ -27,11 +27,12 @@ class dtp_env_cfg extends ocah_env_cfg;
   // status while a DMI operation is in progress, so the busy captures must
   // disagree.
   bit jtag2axi_status_model_negative;
-  // Negative validation of the xtrig_csr and xtrig_decode reference models:
-  // one bit of every compared prediction is flipped, so the scoreboard
-  // pairing must fail.
+  // Negative validation of the xtrig_csr, xtrig_decode and ext_jtag_ports
+  // reference models: one bit of every compared prediction is flipped, so
+  // the scoreboard pairing must fail.
   bit xtrig_csr_ref_model_negative;
   bit xtrig_decode_ref_model_negative;
+  bit ext_jtag_ports_ref_model_negative;
   // Evidence policy of the aggregate JTAG recorder and of the passive AXI
   // recorders keyed by bridge name.
   dtp_evidence_policy_t jtag_policy;
@@ -51,6 +52,7 @@ class dtp_env_cfg extends ocah_env_cfg;
     c.jtag2axi_status_model_negative = t.jtag2axi_status_model_negative;
     c.xtrig_csr_ref_model_negative = t.xtrig_csr_ref_model_negative;
     c.xtrig_decode_ref_model_negative = t.xtrig_decode_ref_model_negative;
+    c.ext_jtag_ports_ref_model_negative = t.ext_jtag_ports_ref_model_negative;
     c.jtag_policy            = t.jtag_policy;
     c.axi_policy             = t.axi_policy;
     c.required_features      = t.required_features;

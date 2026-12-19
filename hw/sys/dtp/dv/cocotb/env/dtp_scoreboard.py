@@ -29,18 +29,23 @@ per observed item. Expected values never originate here.
   jtag2axi_status  expected: ``DtpJtag2AxiStatusRefModel``. Observed: the
                    DTMCS or DMI capture, on the bits the expected item
                    masks.
+  ext_jtag_ports   expected: ``DtpExtJtagPortsRefModel``. Observed: the
+                   outputs of each ``DtpExtJtagPortsMonitor`` sample; one
+                   verdict per sample names every output that differs.
 
 A required feature (``DtpEnvCfg.required_features``, set by the test) that
-ends with zero comparisons fails the run. The scan, XTRIG and bridge-port
-monitors swallow a subscriber exception and count it, so the counts are
-recorded as ``CHK-JTAG-MON-CALLBACKS``, ``CHK-XTRIG-MON-CALLBACKS`` and
-``CHK-J2A-MON-CALLBACKS`` and must be zero. The SV-UVM twin is
+ends with zero comparisons fails the run. ``ir_decode`` is required only in a
+build with the TAP, and ``ext_jtag_ports`` only in a build without it. The
+check phase logs each requirement that the build drops. The scan, XTRIG and
+bridge-port monitors swallow a subscriber exception and count it, so the
+counts are recorded as ``CHK-JTAG-MON-CALLBACKS``, ``CHK-XTRIG-MON-CALLBACKS``
+and ``CHK-J2A-MON-CALLBACKS`` and must be zero. The SV-UVM twin is
 ``dtp_scoreboard``.
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 
 from ocah_axi_vip import OcahAxiItem, OcahAxiProtocol
 from ocah_jtag_vip import OcahJtagScanItem
@@ -49,11 +54,13 @@ from pyuvm import ConfigDB
 
 from .dtp_axi_agent import DtpAxiAgent
 from .dtp_expected_item import DtpAnalysisImp, DtpExpectedItem
+from .dtp_ext_jtag_ports_item import DtpExtJtagPortsItem
 from .dtp_jtag2axi_model import strobe_lanes
 from .dtp_jtag2axi_status_item import DtpJtag2AxiStatusItem
 from .dtp_jtag_scan_builder import DtpJtagScanBuilder
 from .dtp_types import (
     DTP_FEATURE_BYPASS,
+    DTP_FEATURE_EXT_JTAG_PORTS,
     DTP_FEATURE_IDCODE,
     DTP_FEATURE_IR_DECODE,
     DTP_FEATURE_JTAG2AXI_REQ,
@@ -63,11 +70,14 @@ from .dtp_types import (
 )
 from .dtp_xtrig_agent import DtpXtrigAgent
 
+# The features whose requirement depends on whether the build has the TAP.
+BUILD_DEPENDENT_FEATURES = frozenset({DTP_FEATURE_IR_DECODE, DTP_FEATURE_EXT_JTAG_PORTS})
+
 __all__ = ["DtpScoreboard"]
 
 
 class DtpScoreboard(OcahScoreboard):
-    """The seven DTP features over their monitor and reference-model streams."""
+    """The eight DTP features over their monitor and reference-model streams."""
 
     def __init__(self, name: str, parent: object) -> None:
         super().__init__(name, parent)
@@ -92,9 +102,10 @@ class DtpScoreboard(OcahScoreboard):
             DTP_FEATURE_XTRIG_DECODE,
             DTP_FEATURE_JTAG2AXI_REQ,
             DTP_FEATURE_JTAG2AXI_STATUS,
+            DTP_FEATURE_EXT_JTAG_PORTS,
         ):
             self.add_feature(feature)
-        for feature in sorted(self.cfg.required_features):
+        for feature in sorted(self.cfg.required_features - BUILD_DEPENDENT_FEATURES):
             self.require_feature(feature)
         self.ir_decode_expected_export = DtpAnalysisImp(
             "ir_decode_expected_export", self, self.write_ir_decode_expected
@@ -129,6 +140,22 @@ class DtpScoreboard(OcahScoreboard):
                     context="reference-model exceptions the monitors swallowed",
                 )
         self.logger.info("jtag2axi_req withdrew %d prediction(s) at resets", self._withdrawn)
+        # A build without the TAP has no instruction register to decode, and only
+        # that build passes the external JTAG block inputs to the outputs. The
+        # bench reports its build only after the first evaluation, so the build
+        # phase cannot read it.
+        has_tap = self.tb_if.has_tap()
+        exercised_by_build = {
+            DTP_FEATURE_IR_DECODE: has_tap,
+            DTP_FEATURE_EXT_JTAG_PORTS: not has_tap,
+        }
+        for feature in sorted(self.cfg.required_features & BUILD_DEPENDENT_FEATURES):
+            if exercised_by_build[feature]:
+                self.require_feature(feature)
+            else:
+                self.logger.info(
+                    "%s is not required: the build under test does not exercise it", feature
+                )
         super().check_phase()
 
     # ------------------------------------------------------------------
@@ -181,6 +208,8 @@ class DtpScoreboard(OcahScoreboard):
             self._compare_jtag2axi_req(observed, expected)
         elif feature == DTP_FEATURE_JTAG2AXI_STATUS:
             self._compare_jtag2axi_status(observed, expected)
+        elif feature == DTP_FEATURE_EXT_JTAG_PORTS:
+            self._compare_ext_jtag_ports(observed, expected)
         else:
             super().compare_pair(feature, observed, expected)
 
@@ -277,6 +306,35 @@ class DtpScoreboard(OcahScoreboard):
             observed=f"0x{captured:x}",
             context=expected.context,
         )
+
+    def _compare_ext_jtag_ports(self, observed: object, expected: object) -> None:
+        """One verdict per port sample, over every output that the expected item predicts."""
+        if not isinstance(observed, DtpExtJtagPortsItem) or not isinstance(
+            expected, DtpExtJtagPortsItem
+        ):
+            raise TypeError(f"ext_jtag_ports: unexpected pair {type(observed)}, {type(expected)}")
+        mismatched = [
+            name for name, value in expected.outputs.items() if observed.outputs[name] != value
+        ]
+        context = f"sample at {observed.time_ns} ns, {len(expected.outputs)} outputs compared"
+        if mismatched:
+            context += f", mismatched: {' '.join(mismatched)}"
+        self.record_compare(
+            DTP_FEATURE_EXT_JTAG_PORTS,
+            passed=not mismatched,
+            expected=self._outputs_string(expected.outputs, mismatched),
+            observed=self._outputs_string(observed.outputs, mismatched),
+            context=context,
+        )
+
+    @staticmethod
+    def _outputs_string(outputs: Mapping[str, int | None], names: list[str]) -> str:
+        """``name=value`` for each of ``names``; an X or Z output is ``X``."""
+        values = []
+        for name in names:
+            value = outputs[name]
+            values.append(f"{name}={'X' if value is None else hex(value)}")
+        return " ".join(values)
 
     # ------------------------------------------------------------------
     # Helpers.

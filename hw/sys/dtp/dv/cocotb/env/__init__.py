@@ -3,9 +3,10 @@
 """DTP PyUVM environment package.
 
 The JTAG, bridge-port (AXI responders and monitors), XTRIG and
-downstream-STAP agents, the primary-TAP scan builder, the per-feature
-reference models and the plain models behind them, the scoreboard, and the
-opt-in shared AXI scoreboard.
+downstream-STAP agents, the primary-TAP scan builder, the monitor of the
+ports for an external JTAG block, the per-feature reference models and the
+plain models behind them, the scoreboard, and the opt-in shared AXI
+scoreboard.
 """
 
 from .dtp_axi_agent import DtpAxiAgent
@@ -13,6 +14,9 @@ from .dtp_bypass_ref_model import DtpBypassRefModel
 from .dtp_env import DtpEnv
 from .dtp_env_cfg import DtpEnvCfg
 from .dtp_expected_item import DtpExpectedItem
+from .dtp_ext_jtag_ports_item import DtpExtJtagPortsItem
+from .dtp_ext_jtag_ports_monitor import DtpExtJtagPortsMonitor
+from .dtp_ext_jtag_ports_ref_model import DtpExtJtagPortsRefModel
 from .dtp_idcode_ref_model import DtpIdcodeRefModel
 from .dtp_ijtag_sib_model import DtpIjtagSibModel
 from .dtp_ir_decode_ref_model import DtpIrDecodeRefModel
@@ -58,6 +62,9 @@ __all__ = [
     "DtpJtagScanBuilder",
     "DtpJtagIrModel",
     "DtpExpectedItem",
+    "DtpExtJtagPortsItem",
+    "DtpExtJtagPortsMonitor",
+    "DtpExtJtagPortsRefModel",
     "DtpIrDecodeRefModel",
     "DtpIdcodeRefModel",
     "DtpBypassRefModel",
