@@ -18,6 +18,7 @@
     "sep_scratch": 7,
     "smc_base_config": 12,
     "system_timer_octs": 12,
+    "telemetry_receiver": 8,
     "uart_16550_main": 8,
     "uart_log_engine_ctrl": 8,
     "zeroer_ctrl": 12

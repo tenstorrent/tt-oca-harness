@@ -17,24 +17,24 @@ from smc_base_test import smc_base_test
 #     restore write + readback                                              6
 #   per receiver:
 #     the entry STATUS read                                                 1
-#     control message: one STATUS poll, PROBE_ID, COUNTER_VLDS, 4 counters,
-#       the pop write and one STATUS poll                                   9
+#     control run: one STATUS poll, 4 TELEMETRY_DATA reads, and the empty
+#       STATUS and TELEMETRY_DATA reads                                     7
 #     INTR_ENABLE write + readback                                          2
 #     the held window, 16 STATUS polls, and the INTR_ENABLE read           17
 #     the released window, 16 STATUS polls                                 16
-#     the next message, as the control message                              9
+#     the next run, as the control run                                      7
 #     the trailing window, 16 STATUS polls                                 16
 #     INTR_ENABLE clear + readback                                          2
 #                                                                         ---
-#     3 receivers x 72                                                    216
+#     3 receivers x 68                                                    204
 #                                                                         ---
-#                                                                         222
-TELEMETRY_RESET_HOLD_MIN_CSR_ACCESSES = 222
+#                                                                         210
+TELEMETRY_RESET_HOLD_MIN_CSR_ACCESSES = 210
 
 
 @pyuvm.test()
 class smc_telemetry_reset_hold_test(smc_base_test):
-    """Hold rst_telemetry_ni low with the SMC resets released; no ATB message is captured."""
+    """Hold rst_telemetry_ni low with the SMC resets released; no ATB beat is captured."""
 
     required_evidence = (
         "CHK-TELEMETRY-RESET-HOLD-CORE-ALIVE",

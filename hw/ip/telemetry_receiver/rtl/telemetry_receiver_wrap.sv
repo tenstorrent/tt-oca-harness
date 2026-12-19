@@ -5,28 +5,28 @@
 //
 // Register accesses and the receivers use clk_i / rst_ni; ATB streams use clk_telemetry_i /
 // rst_telemetry_ni.
-// Receiver i owns the TELEMETRY_RECEIVER_0__REG_MAP_SIZE bytes from
-// TELEMETRY_RECEIVER_0__REG_MAP_BASE_ADDR plus i times TELEMETRY_RECEIVER_0__REG_MAP_SIZE; the
-// demux answers other addresses with DECERR and read data 0xBADCAB1E.
+// Receiver i owns the window of its register block, 2^TELEMETRY_RECEIVER_REG_MIN_ADDR_WIDTH
+// bytes, at TELEMETRY_RECEIVER_0__REG_MAP_BASE_ADDR plus i times
+// TELEMETRY_RECEIVER_0__REG_MAP_STRIDE. The register block answers its window past its registers
+// with SLVERR; the demux answers every other address with DECERR and read data 0xBADCAB1E.
 // The demux allows one outstanding transaction per channel.
-// Each ATB stream crosses into clk_i through an 8-entry prim_fifo_async. afready_i passes
-// through a 2-flop synchronizer clocked by clk_telemetry_i, and afvalid_o through one
-// clocked by clk_i.
-// Either reset clears both sides of every ATB FIFO; atready_o stays high while the write side
-// is in reset, so beats offered then are dropped.
+// Each ATB stream crosses into clk_i through an 8-entry prim_fifo_async carrying {atid, atdata}
+// beats. atready_o is that FIFO's wready_o: it is low only while the FIFO is full, and high
+// otherwise, including while the write side is in reset. afready_i passes through a 2-flop
+// synchronizer clocked by clk_i, and afvalid_o through one clocked by clk_telemetry_i.
+// Either reset clears both sides of every ATB FIFO; beats offered while the write side is in
+// reset are dropped, since the FIFO does not store them.
 // NUM_TELEMETRY_RECEIVERS must be between 1 and MaxNumTelemetryReceivers.
-// TELEMETRY_RECEIVER_BUFFER_DEPTH must be a power of two and greater than or equal to 2.
 // Each receiver's debug nibble matches telemetry_receiver's four-bit debug bus.
 
 module telemetry_receiver_wrap #(
   parameter int unsigned NUM_TELEMETRY_RECEIVERS         = 3, // Receiver instance count.
-  parameter int unsigned TELEMETRY_RECEIVER_BUFFER_DEPTH = 8, // Per-receiver message FIFO depth;
-                                                              // must be a power of two and >= 2.
-  parameter int unsigned TELEMETRY_RECEIVER_MAX_NUM_COUNTERS_PER_MESSAGE [NUM_TELEMETRY_RECEIVERS-1:0] = '{default: 4}, // Per-receiver max counters.
+  parameter int unsigned TELEMETRY_RECEIVER_BUFFER_DEPTH = 32, // Per-receiver beat FIFO depth.
 
-  parameter bit [telemetry_receiver_wrap_pkg::RegAddrWidth-1:0] TELEMETRY_RECEIVER_0__REG_MAP_BASE_ADDR = 0,   // Instance 0 register-map byte base address; a multiple of the size.
-  parameter bit [telemetry_receiver_wrap_pkg::RegAddrWidth-1:0] TELEMETRY_RECEIVER_0__REG_MAP_SIZE      = 0,   // Per-instance register-map size in bytes, a power of two; instances are
-                                                                                                               // contiguous.
+  parameter bit [telemetry_receiver_wrap_pkg::RegAddrWidth-1:0] TELEMETRY_RECEIVER_0__REG_MAP_BASE_ADDR = 0,   // Instance 0 register-map byte base address; a multiple of the window.
+  parameter bit [telemetry_receiver_wrap_pkg::RegAddrWidth-1:0] TELEMETRY_RECEIVER_0__REG_MAP_STRIDE    = 0,   // Byte spacing between instance base addresses; a multiple of the
+                                                                                                               // window.
+  parameter bit [telemetry_receiver_wrap_pkg::RegAddrWidth-1:0] TELEMETRY_RECEIVER_0__REG_MAP_SIZE      = 0,   // Size of the generated register map in bytes.
 
   localparam int unsigned NumRegMaps = NUM_TELEMETRY_RECEIVERS // Decode targets: one per instance.
 ) (
@@ -46,8 +46,8 @@ module telemetry_receiver_wrap #(
   output telemetry_receiver_wrap_pkg::axil_resp_t axil_resp_o, // Shared AXI-Lite response.
 
   input  telemetry_receiver_pkg::telemetry_data_t [NUM_TELEMETRY_RECEIVERS-1:0] atdata_i, // Per-receiver ATB data, in the clk_telemetry_i domain.
-  input  telemetry_receiver_pkg::atb_id_t         [NUM_TELEMETRY_RECEIVERS-1:0] atid_i, // Per-receiver ATB ID; crosses into clk_i but the receiver ignores it.
-  output logic                                    [NUM_TELEMETRY_RECEIVERS-1:0] atready_o, // Per-receiver ATB ready; high while the crossing FIFO has space.
+  input  telemetry_receiver_pkg::atb_id_t         [NUM_TELEMETRY_RECEIVERS-1:0] atid_i, // Per-receiver ATB ID; crosses into clk_i and is stored with each beat.
+  output logic                                    [NUM_TELEMETRY_RECEIVERS-1:0] atready_o, // Per-receiver ATB ready; low only while the crossing FIFO is full.
   input  logic                                    [NUM_TELEMETRY_RECEIVERS-1:0] atvalid_i, // Per-receiver ATB valid.
   output logic                                    [NUM_TELEMETRY_RECEIVERS-1:0] afvalid_o, // Per-receiver ATB flush valid.
   input  logic                                    [NUM_TELEMETRY_RECEIVERS-1:0] afready_i, // Per-receiver ATB flush ready.
@@ -73,21 +73,25 @@ module telemetry_receiver_wrap #(
   // AXI4-Lite Register Demux //
   //////////////////////////////
 
+  localparam bit [telemetry_receiver_wrap_pkg::RegAddrWidth-1:0] ReceiverWindow =
+        1 << telemetry_receiver_reg_pkg::TELEMETRY_RECEIVER_REG_MIN_ADDR_WIDTH;
+
   `OCAH_ASSERT_STATIC(
-      ReceiverWindow_A,
-      TELEMETRY_RECEIVER_0__REG_MAP_SIZE == 32'(1) << telemetry_receiver_reg_pkg::TELEMETRY_RECEIVER_REG_MIN_ADDR_WIDTH)
+      ReceiverRegMapSize_A,
+      TELEMETRY_RECEIVER_0__REG_MAP_SIZE == telemetry_receiver_reg_pkg::TELEMETRY_RECEIVER_REG_SIZE)
+  `OCAH_ASSERT_STATIC(ReceiverStride_A, TELEMETRY_RECEIVER_0__REG_MAP_STRIDE >= ReceiverWindow)
 
   typedef logic [telemetry_receiver_wrap_pkg::RegAddrWidth-1:0] range_addr_t[NumRegMaps];
 
   function automatic range_addr_t range_base();
     range_addr_t base;
     for (int unsigned i = 0; i < NUM_TELEMETRY_RECEIVERS; i++) begin
-      base[i] = TELEMETRY_RECEIVER_0__REG_MAP_BASE_ADDR + i * TELEMETRY_RECEIVER_0__REG_MAP_SIZE;
+      base[i] = TELEMETRY_RECEIVER_0__REG_MAP_BASE_ADDR + i * TELEMETRY_RECEIVER_0__REG_MAP_STRIDE;
     end
     return base;
   endfunction
 
-  localparam range_addr_t RangeSize = '{default: TELEMETRY_RECEIVER_0__REG_MAP_SIZE};
+  localparam range_addr_t RangeSize = '{default: ReceiverWindow};
 
   prim_axil_addr_demux #(
     .AXI_ADDR_WIDTH (telemetry_receiver_wrap_pkg::RegAddrWidth),
@@ -238,8 +242,7 @@ module telemetry_receiver_wrap #(
     `AXI_LITE_ASSIGN_RESP_STRUCT(axil_resps[i], telemetry_receiver_axil_resp)
 
     telemetry_receiver #(
-      .BUFFER_DEPTH                 (TELEMETRY_RECEIVER_BUFFER_DEPTH),
-      .MAX_NUM_COUNTERS_PER_MESSAGE (TELEMETRY_RECEIVER_MAX_NUM_COUNTERS_PER_MESSAGE[i])
+      .BUFFER_DEPTH                 (TELEMETRY_RECEIVER_BUFFER_DEPTH)
     ) u_telemetry_receiver (
       // Global Interface
       .clk_i,

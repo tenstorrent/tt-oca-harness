@@ -29,12 +29,11 @@ from smc_base_test import smc_base_test
 #       2 constrained cycles of the OCTS system timer CTRL                   24
 #       3 telemetry receivers x 3 registers                                 108
 #       4 log engines x 4 registers                                         192
-#   3 telemetry interrupt legs, 9 accesses each -- the idle INTR_STATUS read,
-#     the INTR_TEST force write and readback, the release write and readback,
-#     the pulse write and readback, the INTR_STATUS clear write and readback  27
+#   3 telemetry interrupt legs, 5 accesses each -- the idle INTR_STATUS read,
+#     the INTR_TEST force write and readback, the release write and readback  15
 #   the eFuse status leg: the idle read, the write of its three clears and
 #     the readback                                                            3
-PERIPH_REGBLOCK_SWEEP_MIN_CSR_ACCESSES = 522
+PERIPH_REGBLOCK_SWEEP_MIN_CSR_ACCESSES = 510
 
 
 @pyuvm.test()
@@ -63,6 +62,6 @@ class smc_periph_regblock_sweep_test(smc_base_test):
             proxy=False,
             details=(
                 f"{seq.registers_swept} peripheral register cycles, "
-                f"{seq.intr_status_cleared} telemetry INTR_STATUS clears"
+                f"{seq.intr_legs} telemetry interrupt legs"
             ),
         )
