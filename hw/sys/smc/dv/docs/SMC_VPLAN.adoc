@@ -60296,8 +60296,7 @@ CLOCK_GATE_CONTROL.uart_cg_en and SLVERR for the gated register window.
 The log-engine architecture defines slot layout and UART transfer order.
 The `uart_cg_en` description requires that the UART peripheral clock stops
 only after handed-off accesses complete and "no log-engine fetch is
-outstanding". C4 returns a held response with the gate request set, then
-ungates and checks payload completion.
+outstanding".
 
 *Test Coverage*: C0 rejects a UART CSR while gated and reads it after
 ungate. C1 holds and releases a source response without gating. C2 ungates
@@ -60318,8 +60317,8 @@ hold SYS_OUT responses, submit one entry and require its source AR accepted
 with R still pending and UART receive data absent. Apply the cell's gate
 ordering, release the response and poll/drain RBR until the complete payload
 arrives and LOG_CTRL clears. Check line/error status and late-byte absence,
-then close the scoreboard sample. A control failure terminates before C4.
-Restore configuration and read it back after successful cells.
+then close the scoreboard sample. Restore configuration and read it back
+after successful cells.
 
 *Checkers*:
 
@@ -60357,9 +60356,10 @@ invocation outside the testlist inherits the shared base's loop floor;
 the testlist explicitly requests two passes.
 
 *Pass Criteria*: Every enabled cell must complete with the declared payload,
-no scoreboard mismatch and no unpaired sample. The sequence negative inverts
-PHASE, ACCESS, DONE, ENABLE and ERROR verdicts without changing stimulus or
-wait conditions. Access guards, configuration prerequisites, accounting and
+no scoreboard mismatch and no unpaired sample. On the default and C3 routes
+the sequence negative inverts every PHASE, ACCESS, DONE, ENABLE and ERROR
+verdict, including C4 and FRESH, without changing stimulus or wait
+conditions. Access guards, configuration prerequisites, accounting and
 cleanup checks retain their expectations. The stream negative corrupts one
 byte of the first declared payload and must cause a payload mismatch while
 sequence DUT verdicts retain their expectations. Both negative knobs together

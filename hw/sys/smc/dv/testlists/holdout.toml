@@ -193,6 +193,7 @@ module = { uvm = "smc_uart_log_engine_clock_gate_test" }
 seed = 1
 timeout_sec = 1800
 tools = ["vcs"]
+tags = ["uvm", "clock"]
 args = ["+SMC_UART_LOG_ENGINE_CLOCK_GATE_TEST_LOOPS=2"]
 
 [[groups]]

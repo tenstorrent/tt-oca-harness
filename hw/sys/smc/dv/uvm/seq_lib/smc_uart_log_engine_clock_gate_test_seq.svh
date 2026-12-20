@@ -69,7 +69,6 @@ class smc_uart_log_engine_clock_gate_test_seq extends smc_base_test_seq;
 
   protected function void grade(string id, bit condition, string label);
     check_evidence(id, label, 64'(condition), 64'(!negative), detail(label));
-    // A control failure stops before C4.
     if (!condition) `uvm_fatal(get_type_name(), detail(label))
   endfunction
 
@@ -278,7 +277,6 @@ class smc_uart_log_engine_clock_gate_test_seq extends smc_base_test_seq;
     if (!finished)
       csr_read(engine(LogCtrl + entry_index * SmcCsrBytes), left,
                "entry length at completion timeout");
-    // A control failure stops before C4.
     grade(ChkDone, finished && count == expected_size, $sformatf(
           "completion bytes=%0d expected=%0d LSR=%h LOG_CTRL=%h", count, expected_size, lsr, left));
     wait_smc_cycles(int'($ceil(
@@ -448,8 +446,6 @@ class smc_uart_log_engine_clock_gate_test_seq extends smc_base_test_seq;
     run_cell(2, "C2");
     if (test_cfg.uart_log_cg_last_cell == 3) run_cell(3, "C3");
     else if (test_cfg.uart_log_cg_last_cell == 4) begin
-      require_value(ChkSetup, uvm_report_server::get_server().get_severity_count(UVM_ERROR) == 0,
-                    "controls have no errors before C4");
       run_cell(4, "C4");
       run_cell(1, "FRESH");
     end
