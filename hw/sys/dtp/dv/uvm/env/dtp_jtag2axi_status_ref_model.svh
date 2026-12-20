@@ -9,7 +9,10 @@
 // three bridge ports (axi_export) through a dtp_jtag2axi_tracker and
 // publishes one dtp_jtag2axi_status_item per scan item, so the scoreboard
 // pairs the two streams in lockstep; scans that are not a bridge capture,
-// and captures while the PTAP 3DCR select is set, carry no contract.
+// and captures while the PTAP 3DCR select is set, carry no contract. In the
+// build without the TAP it consumes the edges of the external TCK on the DMI
+// TDR ports (port_export) instead, and publishes one item per edge; an edge
+// with no capture strobe carries no contract.
 // `negative` leaves the status at 0 where a capture or update finds a DMI
 // operation in progress, so the busy captures that follow must disagree. No
 // comparison, no reporting. The cocotb twin is
@@ -17,6 +20,7 @@
 
 `uvm_analysis_imp_decl(_dtp_j2a_status_event)
 `uvm_analysis_imp_decl(_dtp_j2a_status_axi)
+`uvm_analysis_imp_decl(_dtp_j2a_status_port)
 
 class dtp_jtag2axi_status_ref_model
     extends ocah_ref_model #(ocah_jtag_scan_item, dtp_jtag2axi_status_item);
@@ -29,6 +33,8 @@ class dtp_jtag2axi_status_ref_model
         event_export;
   uvm_analysis_imp_dtp_j2a_status_axi #(ocah_axi_item, dtp_jtag2axi_status_ref_model)
         axi_export;
+  uvm_analysis_imp_dtp_j2a_status_port #(dtp_dmi_tdr_item, dtp_jtag2axi_status_ref_model)
+        port_export;
 
   protected dtp_jtag2axi_tracker m_tracker;
 
@@ -41,6 +47,7 @@ class dtp_jtag2axi_status_ref_model
     if (tb_vif == null) `uvm_fatal(get_type_name(), "virtual dtp_tb_if `tb_vif` not set by the env")
     event_export = new("event_export", this);
     axi_export   = new("axi_export", this);
+    port_export  = new("port_export", this);
     m_tracker    = new(tb_vif, negative);
   endfunction
 
@@ -64,6 +71,12 @@ class dtp_jtag2axi_status_ref_model
     string        target;
     ocah_axi_item predicted;
     void'(m_tracker.on_axi(t, target, predicted));
+  endfunction
+
+  function void write_dtp_j2a_status_port(dtp_dmi_tdr_item t);
+    string        targets [$];
+    ocah_axi_item launched[$];
+    expected_ap.write(m_tracker.on_port_edge(t, targets, launched));
   endfunction
 
 endclass : dtp_jtag2axi_status_ref_model

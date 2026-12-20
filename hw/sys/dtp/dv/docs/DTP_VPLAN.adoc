@@ -126,15 +126,17 @@ internal lanes 0, 3, 6 and 9 in toggle mode with `stretch_mult` 5, 0, 12 and 1 a
 leaves the others wire-OR; the toggle-lane scenarios run only on it. The
 `jtag_disabled` build target compiles the table with `DTP_JTAG_DISABLED`, which
 elaborates the DUT without its TAP (`JTAG_ENABLE` = 0). `dtp_ext_jtag_ports_test`
-(1.11) and `dtp_jtag_ic_reset_gate_test` (1.10) also run on it; there the DMI TDR
-requests stay at their tie-off values. The behaviours
+(1.11), `dtp_jtag_ic_reset_gate_test` (1.10) and the single write-read scenarios
+(2.1 to 2.3) also run on it. In 1.10 and 1.11 the DMI TDR requests stay at their
+tie-off values. In 2.1 to 2.3 the bench drives them the way an external JTAG block does.
+The behaviours
 below exist only where DTP is integrated and are the integration level's plan, not this
 one; a green DTP regression says nothing about them.
 
 [cols="1,2",options="header",]
 |===
 |Behaviour |Why it is out of scope here
-|DTP parameterizations other than the bench configuration and its `bsr_disabled`, `toggle_lanes` and `jtag_disabled` variants (`XTRIG_INT_CT_MODE` lanes in point-to-point mode, toggle lanes at other positions or `stretch_mult` values, the other `JTAG_*_ENABLE` flags, the bridge types and widths, the IDCODE fields) |The bench elaborates the bench configuration (`tb/dtp_dv_cfg_pkg.sv`); for 0.19 and the scenarios whose testlist entries name both targets, that configuration with the boundary-scan enables clear; for the toggle-lane scenarios, that configuration with four internal lanes in toggle mode; and for 1.10 and 1.11, that configuration without the TAP. Every other entry here is closed for the bench configuration only
+|DTP parameterizations other than the bench configuration and its `bsr_disabled`, `toggle_lanes` and `jtag_disabled` variants (`XTRIG_INT_CT_MODE` lanes in point-to-point mode, toggle lanes at other positions or `stretch_mult` values, the other `JTAG_*_ENABLE` flags, the bridge types and widths, the IDCODE fields) |The bench elaborates the bench configuration (`tb/dtp_dv_cfg_pkg.sv`); for 0.19 and the scenarios whose testlist entries name both targets, that configuration with the boundary-scan enables clear; for the toggle-lane scenarios, that configuration with four internal lanes in toggle mode; and for 1.10, 1.11 and 2.1 to 2.3, that configuration without the TAP. Every other entry here is closed for the bench configuration only
 |The `dbg_disable_i` producer (deriving the eleven disables from lifecycle policy) |SEP-level verification; the bench drives the pre-resolved vector directly
 |The CLA clock-stop loop, the acknowledge handshake of a handshake-mode internal lane, and the CTM lane partition of an integration |Tie-offs and wiring outside DTP
 |Address decode on the three JTAG2AXI bridge paths |The bench responders map every address; the fabric's decoder and default subordinate are SMC-level
@@ -1755,6 +1757,16 @@ bridge's address width, and of `sbaccess128` to `sbaccess8` exactly the sizes up
 data width are set. The expected values come from the bridge table of the bench configuration, so
 a DUT that publishes a different geometry fails the pass before any bus access is issued.
 
+NOTE: On the `jtag_disabled` build, 2.1 to 2.3 make every DMI scan on the bridge's DMI TDR
+port, the way an external JTAG block does. One TCK clocks the DMI TDR ports of all three bridges. The
+bench steps the TCK cycles of a DR scan from Run-Test/Idle, then the idle cycles. The capture
+strobe is high on the Capture-DR cycle, and the update strobe on the Update-DR cycle. The bench
+takes the capture value that the port presents before the TCK rising edge that loads it. The
+geometry gate resets no TAP and reads no DTMCS, because the external block holds DTMCS, and it
+compares `sbcs` only. The `jtag2axi_req` and `jtag2axi_status` features take each rising edge of
+that TCK from the port monitor in place of the scans. `jtag2axi_status` compares every DMI capture
+on the port.
+
 [NOTE]
 ====
 The bench follows every DTMCS and DMI scan in this section with its idle cycles in Run-Test/Idle.
@@ -1849,6 +1861,7 @@ released before the clock runs again. A run of 2.16 with any part must fail. `DT
 * The geometry gate on all three bridges, with `sbasize` 56 and `sbaccess64` to `sbaccess8` set on the SMC fabric bridge
 * System Bus Access writes of two distinct seeded nonzero 64-bit words, at a seeded 8-byte-aligned address and at the next beat, then a read-back of the first word
 * One single-beat AXI4 transaction per access at the full 56-bit address with `AxSIZE` 3, with all eight write strobes set on each write
+* On the `jtag_disabled` build, the same accesses through the SMC fabric bridge's DMI TDR port
 
 *Test Procedure*:
 
@@ -1868,6 +1881,10 @@ b. Poll `sbcs` as for a write, and check that the port completed one read at the
 c. Read `sbdata0` and `sbdata1` and compare the word with the first word written (`CHK-AXI-RDATA`).
 . In SV-UVM, check that the responder completed at least three bursts in the pass (`CHK-AXI-NONVAC`).
 . Check that no bridge port completed a transaction after the read (`CHK-J2A-BUS-REQ`).
+
+*Test Procedure* on the `jtag_disabled` build: run the procedure above with every DMI scan
+on the DMI TDR port of the bridge that it addresses. The geometry gate compares `sbcs` only, and
+no step resets the TAP.
 
 *Checkers*:
 
@@ -1903,6 +1920,7 @@ c. Read `sbdata0` and `sbdata1` and compare the word with the first word written
 * The geometry gate on all three bridges, with `sbasize` 32 and `sbaccess32` to `sbaccess8` set on the SMC OTP bridge
 * System Bus Access writes of two distinct seeded nonzero 32-bit words, at a seeded 4-byte-aligned address and at the next word, then a read-back of the first word
 * One single-beat AXI4-Lite transaction per access at the full 32-bit address, with all four write strobes set on each write
+* On the `jtag_disabled` build, the same accesses through the SMC OTP bridge's DMI TDR port
 
 *Test Procedure*:
 
@@ -1922,6 +1940,10 @@ b. Poll `sbcs` as for a write, and check that the port completed one read at the
 c. Read `sbdata0` and compare it with the first word written (`CHK-AXI-RDATA`).
 . In SV-UVM, check that the responder completed at least three bursts in the pass (`CHK-AXI-NONVAC`).
 . Check that no bridge port completed a transaction after the read (`CHK-J2A-BUS-REQ`).
+
+*Test Procedure* on the `jtag_disabled` build: run the procedure above with every DMI scan
+on the DMI TDR port of the bridge that it addresses. The geometry gate compares `sbcs` only, and
+no step resets the TAP.
 
 *Checkers*:
 
@@ -1957,6 +1979,7 @@ c. Read `sbdata0` and compare it with the first word written (`CHK-AXI-RDATA`).
 * The geometry gate on all three bridges, with `sbasize` 32 and `sbaccess32` to `sbaccess8` set on the SEP OTP bridge
 * System Bus Access writes of two distinct seeded nonzero 32-bit words, at a seeded 4-byte-aligned address and at the next word, then a read-back of the first word
 * One single-beat AXI4-Lite transaction per access at the full 32-bit address, with all four write strobes set on each write
+* On the `jtag_disabled` build, the same accesses through the SEP OTP bridge's DMI TDR port
 
 *Test Procedure*:
 
@@ -1976,6 +1999,10 @@ b. Poll `sbcs` as for a write, and check that the port completed one read at the
 c. Read `sbdata0` and compare it with the first word written (`CHK-AXI-RDATA`).
 . In SV-UVM, check that the responder completed at least three bursts in the pass (`CHK-AXI-NONVAC`).
 . Check that no bridge port completed a transaction after the read (`CHK-J2A-BUS-REQ`).
+
+*Test Procedure* on the `jtag_disabled` build: run the procedure above with every DMI scan
+on the DMI TDR port of the bridge that it addresses. The geometry gate compares `sbcs` only, and
+no step resets the TAP.
 
 *Checkers*:
 

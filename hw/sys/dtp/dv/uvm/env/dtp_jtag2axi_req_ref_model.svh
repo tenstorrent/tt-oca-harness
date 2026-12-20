@@ -7,7 +7,9 @@
 // while the bridge's lifecycle disable is asserted. Consumes the
 // reconstructed scan stream (write), the per-TCK event stream (event_export)
 // and the transactions observed on the three bridge ports (axi_export)
-// through a dtp_jtag2axi_tracker, and publishes one expected ocah_axi_item
+// through a dtp_jtag2axi_tracker. In the build without the TAP it consumes
+// the edges of the external TCK on the DMI TDR ports (port_export) instead
+// of the scan and event streams. It publishes one expected ocah_axi_item
 // (direction, address, size, strobes, data) per launched access on the lane
 // of the port that will carry it; an access that may take either path is
 // published once its port completes it in time. The scoreboard pairs those
@@ -18,6 +20,7 @@
 
 `uvm_analysis_imp_decl(_dtp_j2a_req_event)
 `uvm_analysis_imp_decl(_dtp_j2a_req_axi)
+`uvm_analysis_imp_decl(_dtp_j2a_req_port)
 
 class dtp_jtag2axi_req_ref_model extends ocah_ref_model #(ocah_jtag_scan_item, ocah_axi_item);
   `uvm_component_utils(dtp_jtag2axi_req_ref_model)
@@ -28,6 +31,7 @@ class dtp_jtag2axi_req_ref_model extends ocah_ref_model #(ocah_jtag_scan_item, o
 
   uvm_analysis_imp_dtp_j2a_req_event #(ocah_jtag_event, dtp_jtag2axi_req_ref_model) event_export;
   uvm_analysis_imp_dtp_j2a_req_axi   #(ocah_axi_item, dtp_jtag2axi_req_ref_model)   axi_export;
+  uvm_analysis_imp_dtp_j2a_req_port  #(dtp_dmi_tdr_item, dtp_jtag2axi_req_ref_model) port_export;
 
   protected dtp_jtag2axi_tracker m_tracker;
   // Bridge name -> the monitor publishing its port (the item `source`).
@@ -42,6 +46,7 @@ class dtp_jtag2axi_req_ref_model extends ocah_ref_model #(ocah_jtag_scan_item, o
     if (tb_vif == null) `uvm_fatal(get_type_name(), "virtual dtp_tb_if `tb_vif` not set by the env")
     event_export = new("event_export", this);
     axi_export   = new("axi_export", this);
+    port_export  = new("port_export", this);
     m_tracker    = new(tb_vif);
   endfunction
 
@@ -66,6 +71,13 @@ class dtp_jtag2axi_req_ref_model extends ocah_ref_model #(ocah_jtag_scan_item, o
     string        target;
     ocah_axi_item exp;
     if (m_tracker.on_axi(t, target, exp)) publish(target, exp, t.start_time);
+  endfunction
+
+  function void write_dtp_j2a_req_port(dtp_dmi_tdr_item t);
+    string        targets [$];
+    ocah_axi_item launched[$];
+    void'(m_tracker.on_port_edge(t, targets, launched));
+    foreach (launched[i]) publish(targets[i], launched[i], t.timestamp);
   endfunction
 
   // Publish a predicted bridge transaction on its port's lane.

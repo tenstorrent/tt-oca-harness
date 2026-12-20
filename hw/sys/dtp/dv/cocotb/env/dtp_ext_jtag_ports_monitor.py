@@ -48,11 +48,5 @@ class DtpExtJtagPortsMonitor(uvm_component):
 
     def _sample(self) -> DtpExtJtagPortsItem:
         inputs = {name: self.tb_if.sample(name) for name in EXT_JTAG_PORTS_INPUTS}
-        outputs = {name: self._sample_output(name) for name in EXT_JTAG_PORTS_OUTPUTS}
+        outputs = {name: self.tb_if.sample_known(name) for name in EXT_JTAG_PORTS_OUTPUTS}
         return DtpExtJtagPortsItem(inputs=inputs, outputs=outputs, time_ns=get_sim_time("ns"))
-
-    def _sample_output(self, name: str) -> int | None:
-        try:
-            return self.tb_if.sample(name)
-        except ValueError:
-            return None

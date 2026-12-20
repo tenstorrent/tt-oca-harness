@@ -33,6 +33,10 @@ from .dtp_dv_cfg import (
 )
 from .dtp_stap_3dcr_model import STAP_ORDER
 from .dtp_types import (
+    DMI_LEN,
+    DMI_TDR_REQ_CAPTURE_BIT,
+    DMI_TDR_REQ_TCK_BIT,
+    DMI_TDR_REQ_UPDATE_BIT,
     DTP_OTP_AXIL_ADDR_WIDTH,
     DTP_OTP_AXIL_DATA_WIDTH,
     DTP_SMC_AXI_ADDR_WIDTH,
@@ -70,6 +74,12 @@ EXT_JTAG_INPUT_TIE_OFFS: dict[str, int] = {
     "ext_jtag_sep_cpu_client_tap_ctrl": 0,
     "ext_jtag_sep_cpu_client_tdi": 0,
 }
+
+# TCK cycles of a DR scan from Run-Test/Idle before the Capture-DR cycle
+# (into and out of Select-DR-Scan), and between the Capture-DR and Update-DR
+# cycles (the Shift-DR cycles of the DMI register, then Exit1-DR).
+_DMI_SCAN_LEAD_TCK = 2
+_DMI_SCAN_SHIFT_TCK = DMI_LEN + 1
 
 # Flat observable names that map onto a member of a different name (or of the
 # primary-TAP interface).
@@ -247,6 +257,13 @@ class DtpTbIf:
         """
         return self._resolve(name, self.handle(name).value)
 
+    def sample_known(self, name: str) -> int | None:
+        """Integer value of a member by its flat name, or ``None`` when it holds an X or Z bit."""
+        try:
+            return self.sample(name)
+        except ValueError:
+            return None
+
     @staticmethod
     def _resolve(name: str, value: Any) -> int:
         try:
@@ -318,6 +335,58 @@ class DtpTbIf:
         """
         self.ctrl.stap_smc_host_tdi.value = host_tdi["smc"]
         self.ctrl.stap_sep_host_tdi.value = host_tdi["sep"]
+
+    async def dmi_tdr_scan(self, target: str, tdr: int, *, idle_tck: int) -> int | None:
+        """One DMI scan of ``tdr`` on ``target``'s DMI TDR port, the way an external JTAG
+        block makes it; returns the capture value, or ``None`` when it holds an X or Z bit.
+
+        One TCK clocks the DMI TDR ports of all three bridges. The scan takes
+        the TCK cycles of a DR scan from Run-Test/Idle: two cycles into
+        Capture-DR, the Capture-DR cycle with ``capture`` high, the Shift-DR
+        and Exit1-DR cycles, the Update-DR cycle with ``update`` high, then
+        ``idle_tck`` Run-Test/Idle cycles. Each cycle drives its strobes with
+        TCK low and raises TCK half a period later. The capture value is the
+        one that the port presents just before the rising edge that loads it.
+        Only the build without the TAP passes these ports to the bridges.
+        """
+        tck_period_ns = self.sample("tck_period_ns")
+        if tck_period_ns == 0:
+            raise RuntimeError("dtp_tb_if.tck_period_ns is 0: the base test publishes it")
+        low_ns = tck_period_ns // 2
+        high_ns = tck_period_ns - low_ns
+        cycles = [
+            *([(0, 0)] * _DMI_SCAN_LEAD_TCK),
+            (1, 0),
+            *([(0, 0)] * _DMI_SCAN_SHIFT_TCK),
+            (0, 1),
+            *([(0, 0)] * idle_tck),
+        ]
+        captured = None
+        for capture, update in cycles:
+            self._drive_dmi_tdr(target, tck=0, capture=capture, update=update, tdr=tdr)
+            await Timer(low_ns, unit="ns")
+            if capture:
+                captured = self.sample_known(JTAG2AXI_TARGETS[target].dmi_tdr_rsp_name)
+            self._drive_dmi_tdr(target, tck=1, capture=capture, update=update, tdr=tdr)
+            await Timer(high_ns, unit="ns")
+        self._drive_dmi_tdr(target, tck=0, capture=0, update=0, tdr=tdr)
+        return captured
+
+    def _drive_dmi_tdr(self, target: str, *, tck: int, capture: int, update: int, tdr: int) -> None:
+        """Drive TCK on every DMI TDR port, and the strobes and update value on ``target``'s.
+
+        Every other port keeps its update value, with its strobes low.
+        """
+        for name, bridge in JTAG2AXI_TARGETS.items():
+            handle = self.handle(bridge.dmi_tdr_req_name)
+            request = tck << DMI_TDR_REQ_TCK_BIT
+            if name == target:
+                request |= capture << DMI_TDR_REQ_CAPTURE_BIT
+                request |= update << DMI_TDR_REQ_UPDATE_BIT
+                request |= tdr
+            else:
+                request |= int(handle.value) & ((1 << DMI_LEN) - 1)
+            handle.value = request
 
     # --- JTAG2AXI bridge ports --------------------------------------------------
     def arm_reset_on_read(self, target: str, *, cycles: int = 1) -> None:

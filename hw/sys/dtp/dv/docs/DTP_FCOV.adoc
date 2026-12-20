@@ -1354,6 +1354,7 @@ review.
 |`dtp_sanity_test` |`cg_tap_state`, `cg_tap_arc`, `cg_tap_smoke` TMS reset and IDCODE bins, `cg_scan_boundary`, `cg_jtag_instruction` Capture-IR pattern bin
 |`basic_jtag` group |`cg_tap_smoke`, `cg_tap_state`, `cg_tap_arc`, `cg_scan_boundary`, `cg_jtag_instruction`, `cg_dr_scan`, `cg_instruction_gate` RUNBIST bins
 |`dtp_jtag2axi_smc_axi_single_write_read_test` |`cg_jtag_instruction` `cp_opcode` `op[31]` and `op[32]`, `cg_j2a_dbg_disable` `cp_access` port bins of the SMC fabric bridge
+|The single write-read scenarios, on the `jtag_disabled` build |None: that build has no coverage module that reads signals inside the TAP, `dtp_j2a_fcov` among them
 |JTAG instruction scenarios |`cg_jtag_instruction`, `cg_dr_scan`
 |`debug_tdr` group |`cg_tmp`, `cg_ic_reset`, `cg_debug_control`, `cg_clock_stop`, `cg_caps_tdr`, `cg_jtag_instruction`
 |`jtag2axi` group |`cg_jtag_instruction` `cp_opcode` `op[27]` to `op[32]` and `cp_category` `jtag2axi`, `cg_j2a_dbg_disable` `cp_access` port bins, `cg_j2a_ratio` `cp_ratio` bins above 12

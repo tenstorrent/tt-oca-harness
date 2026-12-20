@@ -30,7 +30,10 @@
 //                    pending predictions.
 //   jtag2axi_status  expected: dtp_jtag2axi_status_ref_model. Observed: the
 //                    DTMCS or DMI capture, on the bits the expected item
-//                    masks.
+//                    masks: the scan's TDO, or in the build without the TAP
+//                    the capture value on the DMI TDR port of each
+//                    dtp_dmi_tdr_monitor edge
+//                    (jtag2axi_status_port_observed_export).
 //   ext_jtag_ports   expected: dtp_ext_jtag_ports_ref_model. Observed: the
 //                    outputs of each dtp_ext_jtag_ports_monitor sample; one
 //                    verdict per sample names every output that differs.
@@ -51,6 +54,7 @@
 `uvm_analysis_imp_decl(_dtp_jtag2axi_req_observed)
 `uvm_analysis_imp_decl(_dtp_jtag2axi_req_expected)
 `uvm_analysis_imp_decl(_dtp_jtag2axi_status_observed)
+`uvm_analysis_imp_decl(_dtp_jtag2axi_status_port_observed)
 `uvm_analysis_imp_decl(_dtp_jtag2axi_status_expected)
 `uvm_analysis_imp_decl(_dtp_ext_jtag_ports_observed)
 `uvm_analysis_imp_decl(_dtp_ext_jtag_ports_expected)
@@ -87,6 +91,8 @@ class dtp_scoreboard extends ocah_scoreboard;
         jtag2axi_req_expected_export;
   uvm_analysis_imp_dtp_jtag2axi_status_observed #(ocah_jtag_scan_item, dtp_scoreboard)
         jtag2axi_status_observed_export;
+  uvm_analysis_imp_dtp_jtag2axi_status_port_observed #(dtp_dmi_tdr_item, dtp_scoreboard)
+        jtag2axi_status_port_observed_export;
   uvm_analysis_imp_dtp_jtag2axi_status_expected #(dtp_jtag2axi_status_item, dtp_scoreboard)
         jtag2axi_status_expected_export;
   uvm_analysis_imp_dtp_ext_jtag_ports_observed #(dtp_ext_jtag_ports_item, dtp_scoreboard)
@@ -118,6 +124,7 @@ class dtp_scoreboard extends ocah_scoreboard;
     jtag2axi_req_observed_export    = new("jtag2axi_req_observed_export", this);
     jtag2axi_req_expected_export    = new("jtag2axi_req_expected_export", this);
     jtag2axi_status_observed_export = new("jtag2axi_status_observed_export", this);
+    jtag2axi_status_port_observed_export = new("jtag2axi_status_port_observed_export", this);
     jtag2axi_status_expected_export = new("jtag2axi_status_expected_export", this);
     ext_jtag_ports_observed_export  = new("ext_jtag_ports_observed_export", this);
     ext_jtag_ports_expected_export  = new("ext_jtag_ports_expected_export", this);
@@ -204,6 +211,10 @@ class dtp_scoreboard extends ocah_scoreboard;
   endfunction
 
   function void write_dtp_jtag2axi_status_observed(ocah_jtag_scan_item t);
+    push_observed(DtpFeatureJtag2axiStatus, t);
+  endfunction
+
+  function void write_dtp_jtag2axi_status_port_observed(dtp_dmi_tdr_item t);
     push_observed(DtpFeatureJtag2axiStatus, t);
   endfunction
 
@@ -313,18 +324,35 @@ class dtp_scoreboard extends ocah_scoreboard;
   // One verdict per bridge capture, on the bits the expected item masks.
   protected function void compare_jtag2axi_status(uvm_object expected, uvm_object observed);
     dtp_jtag2axi_status_item exp;
-    ocah_jtag_scan_item      obs;
+    logic             [63:0] observed_value;
     bit               [63:0] captured;
     string                   observed_s;
     if (!$cast(exp, expected))
       `uvm_fatal(get_type_name(), "jtag2axi_status: expected item type mismatch")
-    if (!$cast(obs, observed))
-      `uvm_fatal(get_type_name(), "jtag2axi_status: observed item is not an ocah_jtag_scan_item")
     if (!exp.compare) return;
-    captured = obs.tdo_value() & exp.mask;
+    observed_value = jtag2axi_status_capture(observed, exp.target);
+    if ($isunknown(observed_value)) begin
+      record_compare(DtpFeatureJtag2axiStatus, 1'b0, exp.convert2string(), "X", exp.context_s);
+      return;
+    end
+    captured = observed_value & exp.mask;
     observed_s = $sformatf("0x%0h", captured);
     record_compare(DtpFeatureJtag2axiStatus, exp.accepts(captured), exp.convert2string(),
                    observed_s, exp.context_s);
+  endfunction
+
+  // The capture value that a jtag2axi_status observed item carries for
+  // bridge `target`: a scan's TDO bits, or the capture value on the bridge's
+  // DMI TDR port, which can hold an X or Z bit.
+  protected function logic [63:0] jtag2axi_status_capture(uvm_object observed, string target);
+    ocah_jtag_scan_item scan;
+    dtp_dmi_tdr_item    port_edge;
+    if ($cast(scan, observed)) return scan.tdo_value();
+    if (!$cast(port_edge, observed))
+      `uvm_fatal(get_type_name(), "jtag2axi_status: observed item type mismatch")
+    if (!port_edge.rsp.exists(target))
+      `uvm_fatal(get_type_name(), {"jtag2axi_status: the port edge has no bridge ", target})
+    return 64'(port_edge.rsp[target]);
   endfunction
 
   // One verdict per port sample, over every output that the expected item

@@ -28,7 +28,8 @@
 //     on the monitor stream its feature is judged on (the JTAG event and
 //     scan streams, the XTRIG monitor stream, the three bridge port
 //     streams, the dtp_ext_jtag_ports_monitor samples of the ports for an
-//     external JTAG block) publishing expected items, and the always-on
+//     external JTAG block, the dtp_dmi_tdr_monitor edges of their DMI TDR
+//     ports) publishing expected items, and the always-on
 //     dtp_scoreboard
 //     that pairs them with the observed streams; the dtp_tap_fsm_checker
 //     subscriber, the scan-window monitor, the VIP scan builder, and the
@@ -64,6 +65,7 @@ class dtp_env extends ocah_env;
   dtp_tap_fsm_checker           m_fsm_checker;
   dtp_scan_window_monitor       m_scan_window;
   dtp_ext_jtag_ports_monitor    m_ext_jtag_ports_monitor;
+  dtp_dmi_tdr_monitor           m_dmi_tdr_monitor;
   dtp_jtag_scan_builder         m_scan_builder;
   ocah_jtag_checker             m_jtag_checker;
 
@@ -261,6 +263,8 @@ class dtp_env extends ocah_env;
     m_ext_jtag_ports_monitor.tb_vif      = tb_vif;
     m_ext_jtag_ports_monitor.scan_vif    = scan_vif;
     m_ext_jtag_ports_monitor.scan_window = m_scan_window;
+    m_dmi_tdr_monitor = dtp_dmi_tdr_monitor::type_id::create("m_dmi_tdr_monitor", this);
+    m_dmi_tdr_monitor.tb_vif = tb_vif;
 
     begin
       dtp_jtag_scan_builder builder = dtp_jtag_scan_builder::type_id::create(
@@ -341,7 +345,8 @@ class dtp_env extends ocah_env;
     m_xtrig_decode_ref_model.expected_ap.connect(m_scoreboard.xtrig_decode_expected_export);
     m_xtrig_axi_env.item_ap.connect(m_scoreboard.xtrig_decode_observed_export);
     // jtag2axi_req, jtag2axi_status: requests from the scan stream, the
-    // instruction from the event stream, completions from the bridge
+    // instruction from the event stream, or both from the DMI TDR port
+    // edges in the build without the TAP; completions from the bridge
     // ports.
     m_scan_builder.scan_ap.connect(m_jtag2axi_req_ref_model.analysis_export);
     m_jtag_env.event_ap.connect(m_jtag2axi_req_ref_model.event_export);
@@ -350,6 +355,9 @@ class dtp_env extends ocah_env;
     m_jtag_env.event_ap.connect(m_jtag2axi_status_ref_model.event_export);
     m_jtag2axi_status_ref_model.expected_ap.connect(m_scoreboard.jtag2axi_status_expected_export);
     m_scan_builder.scan_ap.connect(m_scoreboard.jtag2axi_status_observed_export);
+    m_dmi_tdr_monitor.item_ap.connect(m_jtag2axi_req_ref_model.port_export);
+    m_dmi_tdr_monitor.item_ap.connect(m_jtag2axi_status_ref_model.port_export);
+    m_dmi_tdr_monitor.item_ap.connect(m_scoreboard.jtag2axi_status_port_observed_export);
     connect_bridge_port("smc_otp", m_smc_otp_axi_env);
     connect_bridge_port("sep_otp", m_sep_otp_axi_env);
     connect_bridge_port("smc_axi", m_smc_axi_env);

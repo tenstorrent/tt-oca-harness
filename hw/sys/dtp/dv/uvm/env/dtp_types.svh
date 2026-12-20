@@ -381,7 +381,7 @@ typedef struct {
   // The debug path whose disable gates this bridge.
   dtp_dbg_path_e      dbg_path;
   // The bridge's bit in dtp_tb_if.sys_rst_on_ar_arm, j2a_b_hold and
-  // j2a_r_hold.
+  // j2a_r_hold, and its DMI TDR port index in dtp_tb_if.dmi_tdr_scan.
   int unsigned        reset_arm_bit;
 } dtp_j2a_target_t;
 
