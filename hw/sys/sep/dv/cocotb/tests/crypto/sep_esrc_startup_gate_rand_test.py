@@ -19,10 +19,12 @@ Contract:
     (``hw/ip/entropy_source/regs/entropy_source.rdl:352``).
   * The five total-failure counters count since the last ``MODULE_ENABLE``
     rising edge (``entropy_source.rdl:821-861``), and a disable and re-enable
-    restarts startup health testing (``architecture.adoc:227-228`` after a TRNG
-    reset; ``vendor/lowRISC/opentitan/upstream/hw/ip/entropy_src/doc/
-    theory_of_operation.md``:47 without one). A falling edge is not
-    that edge, so it does not clear a counter.
+    restarts startup health testing: the rise clears the window counter, the
+    test counts and the latched mid-window failure, so ``BOOT_PHASE_DONE`` sets
+    only after one whole passing window of samples taken after it
+    (``entropy_source.adoc:112``, ``CTRL.MODULE_ENABLE``;
+    ``architecture.adoc:125``). A falling edge is not that edge, so it does not
+    clear a counter.
 
 Run mode: no_cpu (``lsu_stub_all_live``), real fuse sense of a TEST_DEV image
 with ``SIP_DIS`` = ``SYS_DIS`` = 0, ``+esrc_noise_force``. ``SW_RESET_N`` baseline 0x20: the TRNG domain runs, the
@@ -40,9 +42,11 @@ window passes by construction; with stuck0 it fails. A poll reads
 Randomization (``SepSeededRng`` from the run seed, drawn before any stimulus):
 the ``balanced`` masks and permutation, the order of the three toggle moments,
 the fall instant of each moment (a fraction of the clean boot time of the same
-seed), the ``RAW_ENABLE`` value of each toggle leg and the one positions of the
-window-fail pattern (8 of 64 words on lanes 0-9, at disjoint positions on
-lanes 0-3 and 4-7, and 56 of 64 on lanes 10-11).
+seed), the ``RAW_ENABLE`` value of each toggle leg, and the lane codes and
+word positions of the window-fail pattern (per 64 words: 52 words with every
+lane 1, 4 with every lane 0, and 8 mixed words that set every lane triple to
+exactly two ones at least once, so it fails both adaptive-proportion limits
+under any lane map of the BIW stage).
 
 Checkers:
   CHK-BOOT-CLEAN    every poll with a level above 0 reads BOOT_PHASE_DONE = 1.
@@ -59,7 +63,12 @@ Checkers:
                     drain the FIFO stays empty and the stream tap silent for
                     3 t_fill. Control: IDLE 0 and a level above 0 before.
   CHK-BOOT-RESTART  after the rise every counter that read non-zero before the
-                    fall reads 0 at once, and BOOT_PHASE_DONE returns to 1.
+                    fall reads 0 at once, and BOOT_PHASE_DONE returns to 1 from
+                    W - 64 to W + 64 strobes after the rise: the rise clears the
+                    window counter and the failure latched by the bad start, so
+                    the first window of clean samples after it passes
+                    (``entropy_source.adoc:112``; ``architecture.adoc:40-41``,
+                    ``:125``).
                     Control: REPCNT_TOTAL_FAILS and APT_LO_TOTAL_FAILS read
                     non-zero before (the stuck0 start fails both). The clean
                     limits pass every count of a stuck0 stream on the APT high
@@ -76,14 +85,18 @@ Checkers:
                     after the fall; after the rise every counter that read
                     non-zero before the fall reads 0 at once, the first
                     MAIN_SM_STATUS read reads BOOT_PHASE_DONE 0, and
-                    BOOT_PHASE_DONE returns to 1. At the boot moment the fall
-                    comes 10% to 50% of the clean boot time after the window-fail
-                    read below, so inside the second startup window, and
-                    BOOT_PHASE_DONE returns no sooner than W - 64 strobes after
-                    the rise: a disable and re-enable restarts startup health
-                    testing (``vendor/lowRISC/opentitan/upstream/hw/ip/entropy_src/
-                    doc/theory_of_operation.md``:47), so the gate waits a new
-                    whole window, not the old one resumed. The rise clears the counts and
+                    BOOT_PHASE_DONE returns to 1 from W - 64 to W + 64 strobes
+                    after the rise: a disable and re-enable restarts startup health
+                    testing and the gate opens after one whole window of samples
+                    taken after the rise (``entropy_source.adoc:112``;
+                    ``architecture.adoc:125``), not at the end of the old one
+                    resumed; the rise also clears the window counts and the latched
+                    failure, so at the bad_pattern moment the first window of clean
+                    samples passes (``architecture.adoc:40-41``). At the boot
+                    moment the fall comes 10% to 50% of the clean boot time after
+                    the window-fail read below, so inside the second startup
+                    window, and an old window resumed ends more than 64 strobes
+                    short. The rise clears the counts and
                     previous samples of every test (``architecture.adoc:125``), so
                     a stuck0 sample still in the pipeline at the bad_pattern
                     moment starts a new run far below the repetition limit:
@@ -185,10 +198,12 @@ from seq_lib.sep_esrc_clean_start_seq import (
 TEST = "sep_esrc_startup_gate_rand_test"
 
 WINDOW = 2048
-# Strobes between the rise and the first poll of a passing window that a whole
-# window may lose to the enable write and the gate pipeline (test parameter, the
-# same slack as the 2W + 64 bound of the clean leg).
+# Strobes by which the first poll that reads a passing window after a rise may
+# differ from one whole window: the enable write, the gate pipeline and the poll
+# (test parameter, the same slack as the 2W + 64 bound of the clean leg).
 BOOT_RISE_SLACK = 64
+ONE_WINDOW_MIN = WINDOW - BOOT_RISE_SLACK
+ONE_WINDOW_MAX = WINDOW + BOOT_RISE_SLACK
 BOOT_FALL_MIN_PM = 100
 NUM_LANES = 12
 MOMENTS = ("boot", "after_boot", "bad_pattern")
@@ -210,6 +225,10 @@ TOTAL_REG = dict(TOTALS)
 def _fm(reg: str, field: str) -> tuple[int, int]:
     meta = ENTROPY_SOURCE.fields(reg)[field]
     return meta["bm"], meta["bp"]
+
+
+def _one_window(strobes: int) -> bool:
+    return ONE_WINDOW_MIN <= strobes <= ONE_WINDOW_MAX
 
 
 def _fld(reg: str, field: str, value: int) -> int:
@@ -237,16 +256,27 @@ BOOT_DONE_MARGIN = 64
 MAX_POPS = 4 * 64
 PRE_CLEAN_MAX = 16
 # Window-fail pattern of the boot and after_boot moments. The 32-bit tester reads
-# the BIW output (architecture.adoc:116, :123): byte k = a*b + c in GF(2^8), with
-# a, b and c the bytes of lanes k, k+4 and k+8 (entropy_generator_complex.sv,
-# gen_biw). Lanes 0-3 and 4-7 carry WF_LOW_ONES ones per 64 words at disjoint
-# positions, so a*b is 0 and byte k is the byte of lane k+8. Lanes 8-9 carry
-# WF_LOW_ONES (W/8 per window, below the clean APT_PROPORTION_LO of W/4), lanes
-# 10-11 WF_HIGH_ONES (7W/8, above the clean APT_PROPORTION_1BIT of 3W/4). Every run is shorter than 64 words, far below
-# REPETITION_LIMIT, and the clean Markov limits pass every count, so only the two
-# adaptive-proportion totals count.
-WF_LOW_ONES = 8
-WF_HIGH_ONES = 56
+# the BIW output and compares the highest and lowest per-bit one count of a window
+# with its limits (architecture.adoc:116, :123, :125). Each output byte is
+# y = a*b + c in GF(2^8) of three lane bytes (:116); no specification text states
+# which lanes, or which roles, feed which byte, so the pattern holds under every
+# such map. With BYPASS a lane byte is 0x00 or 0xFF. Three 0xFF inputs give
+# 0xFF*0xFF + 0xFF = 0xEC (0x1B polynomial), exactly two give 0xFF*0xFF = 0x13
+# (a and b) or 0xFF (c and one factor), none or one give 0x00 or 0xFF.
+# Each lane has a distinct 4-bit code. Of every 64 words, WF_MIXED_WORDS are
+# mixed: mixed word 2b + v sets the lanes whose code bit b is 1 - v. Three
+# distinct codes differ in some bit b, so for every byte one of the two mixed
+# words of b sets exactly two of its three lanes, and bits 0, 1 and 4 (0x13) read
+# 1 in that word. WF_ZERO_WORDS words set no lane and end every run of ones within
+# 64 words. The other 52 words set every lane, so bits 2, 3, 5, 6 and 7 (0xEC)
+# read 1 at least 13W/16 times per window, above the clean APT_PROPORTION_1BIT of
+# 3W/4. Bits 0, 1 and 4 read 1 only in mixed words, at most W/8 times, below the
+# clean APT_PROPORTION_LO of W/4, and at least once per 64 words, so no run
+# reaches 128 words. Every run is below REPETITION_LIMIT and the clean Markov
+# limits pass every count, so only the two adaptive-proportion totals count.
+WF_CODE_BITS = 4
+WF_MIXED_WORDS = 2 * WF_CODE_BITS
+WF_ZERO_WORDS = 4
 
 
 @dataclass(frozen=True)
@@ -284,12 +314,15 @@ def draw_plan(seed: int) -> Plan:
     after_boot_pm = rng.randrange(0, 1001)
     bad_pattern_pm = rng.randrange(0, 1001)
     raw = (rng.getrandbits(1), rng.getrandbits(1), rng.getrandbits(1))
-    low_a = frozenset(rng.sample(range(PERIOD), WF_LOW_ONES))
-    low_b = frozenset(rng.sample([n for n in range(PERIOD) if n not in low_a], WF_LOW_ONES))
-    low_c = Ones("low_c", frozenset(rng.sample(range(PERIOD), WF_LOW_ONES)))
-    high = Ones("high", frozenset(rng.sample(range(PERIOD), WF_HIGH_ONES)))
-    window_fail = (
-        (Ones("low_a", low_a),) * 4 + (Ones("low_b", low_b),) * 4 + (low_c,) * 2 + (high,) * 2
+    codes = rng.sample(range(1 << WF_CODE_BITS), NUM_LANES)
+    words = rng.sample(range(PERIOD), PERIOD)
+    mixed, ones = words[:WF_MIXED_WORDS], words[WF_MIXED_WORDS + WF_ZERO_WORDS :]
+    window_fail = tuple(
+        Ones(
+            f"wf_code{code:x}",
+            frozenset(ones) | {n for i, n in enumerate(mixed) if (code >> (i // 2) & 1) != (i & 1)},
+        )
+        for code in codes
     )
     return Plan(
         seed, balanced, tuple(order), boot_pm, after_boot_pm, bad_pattern_pm, raw, window_fail
@@ -774,13 +807,17 @@ class sep_esrc_startup_gate_rand_test(sep_base_test):
             expect="each_after_fall>=before",
         )
         await self._enable(1)
+        rise_mark = self.noise.mark()
         after_edge = await self._totals()
         done_ok, done_clk = await self._wait_done(HOLD_FACTOR * self.t_boot)
+        done_words = self.noise.words_since(rise_mark)
         self._bytes_end("restart_boot", base)
         nonzero = [k for k, _ in TOTALS if before[k] and after_edge[k]]
         fields = {
             "boot_done_again": int(done_ok),
             "done_clk": done_clk,
+            "done_strobes_after_rise": done_words,
+            "one_window": f"{ONE_WINDOW_MIN}-{ONE_WINDOW_MAX}",
             "total_fails_before": self._fmt_totals(before),
             "total_fails_after_edge": self._fmt_totals(after_edge),
             "rep_before_nonzero": int(before["rep"] > 0),
@@ -790,7 +827,11 @@ class sep_esrc_startup_gate_rand_test(sep_base_test):
             fields["reason"] = f"timeout:idle bound={idle_bound}"
         elif not done_ok:
             fields["reason"] = f"timeout:boot_done bound={HOLD_FACTOR * self.t_boot}"
-        self.chk.ok("BOOT-RESTART", idle_ok and done_ok and not nonzero, **fields)
+        self.chk.ok(
+            "BOOT-RESTART",
+            idle_ok and done_ok and _one_window(done_words) and not nonzero,
+            **fields,
+        )
 
     async def _window_fail(self, moment: str, bound: int) -> str:
         """Drive the window-fail pattern until both adaptive-proportion totals read
@@ -900,7 +941,7 @@ class sep_esrc_startup_gate_rand_test(sep_base_test):
         # REPCNT_TOTAL_FAILS is read first, before the first strobe after the rise;
         # the window counters fail only at a window end, a whole window later.
         after = await self._totals()
-        # The rise restarts startup health testing (OT theory_of_operation.md:47), and
+        # The rise restarts startup health testing (entropy_source.adoc:112), and
         # BOOT_PHASE_DONE reports its completion (entropy_source.adoc:409), so the
         # first MAIN_SM_STATUS read after the rise, a few register reads into a
         # startup window, reads BOOT_PHASE_DONE = 0.
@@ -909,10 +950,11 @@ class sep_esrc_startup_gate_rand_test(sep_base_test):
         done_words = self.noise.words_since(rise_mark)
         if not done_ok and not reason:
             reason = f"timeout:boot_done_again bound={done_bound}"
-        # A disable and re-enable restarts startup health testing (OT entropy_src
-        # theory_of_operation.md:47), so after a fall inside the boot window the gate
-        # waits a whole new window: an old window resumed after the rise opens it sooner.
-        one_window = moment != "boot" or done_words >= WINDOW - BOOT_RISE_SLACK
+        # A disable and re-enable restarts startup health testing (entropy_source.adoc:112,
+        # architecture.adoc:125), so the gate waits a whole new window: an old window
+        # resumed after the rise opens it sooner, and a kept count or latched failure
+        # fails the first clean window and opens it a window later.
+        one_window = _one_window(done_words)
         # Stale samples reach the testers after the rise, before BOOT_PHASE_DONE. The
         # rise clears the counts and previous samples of every test (architecture.adoc
         # :125), so they start a new run far below the repetition limit, and
@@ -932,7 +974,7 @@ class sep_esrc_startup_gate_rand_test(sep_base_test):
             "done_at_rise": done_at_rise,
             "boot_done_again": int(done_ok),
             "done_strobes_after_rise": done_words,
-            "one_window_floor": WINDOW - BOOT_RISE_SLACK if moment == "boot" else "na",
+            "one_window": f"{ONE_WINDOW_MIN}-{ONE_WINDOW_MAX}",
             "pre_fall_clk": pre_fall_clk,
             "rep_before": before["rep"] if before else "na",
             "total_fails_before": self._fmt_totals(before),

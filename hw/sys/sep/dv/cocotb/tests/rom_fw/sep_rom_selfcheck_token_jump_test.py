@@ -7,12 +7,13 @@ call of rom_handoff_selfcheck becomes a nop and the caller's token compare is se
 path (a nop when the pass path is its fall-through, else a jump to its target), so the
 hand-off reports, releases PMP and jumps with whatever a0 held instead of a token.
 
-rom.adoc, Release and Jump ([S29]), item 4: "`mepc` receives `(load_addr + entry_point) XOR
-s`, where `s` is 0 for the expected token and `0x8000_0000` for every other token. Every other
-token therefore places `mepc` 2 GiB away from the entry, outside the released BL1 region and
-the Boot ROM, the only regions executable after the release, for both the SEP SRAM and the
-ICCM destination (<<tbl:pmp_regions>>); in the default `PMP_ENABLE=1` build the first fetch
-takes an instruction-access fault."
+rom.adoc, Release and Jump ([S29]), item 4: "`mepc` receives `v XOR s`, where `v` is the
+entry record value loaded once in item 3, and `s` is `0x8000_0000` when the token differs from
+its expected value or `v` differs from the complement of the complement word, and 0 otherwise."
+"A wrong token therefore places `mepc` 2 GiB away from the entry, outside the released BL1
+region and the Boot ROM, the only regions executable after the release, for both the SEP SRAM
+and the ICCM destination (<<tbl:pmp_regions>>); in the default `PMP_ENABLE=1` build the first
+fetch takes an instruction-access fault."
 
 The entry is the one the ROM reports after STARTING_BL1; the released region is the BL1
 destination of tbl:pmp_regions (SEP SRAM or ICCM) that holds it.

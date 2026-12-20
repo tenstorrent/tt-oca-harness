@@ -17,7 +17,8 @@ checks the rest.
   listed in a filelist, a sim config or a compile command. No file may depend on
   the order of the files around it for its macros: a macro it needs comes from an
   `` `include`` or a `+define` on the compile.
-- One package per layer: `aou_fdi_pkg` (L1), `aou_lsm_pkg` (L2), `aou_l3_pkg`,
+- One package per layer: `ucie_fdi_pkg` (L1), `ucie_lsm_pkg` (L2) (the UCIe FDI model in
+  `vip/ucie_fdi`, with the bench's `aou_fdi_layer_pkg` on top), `aou_l3_pkg`,
   `aou_axi_pkg` (L4a/L4b), `aou_env_pkg`, `aou_test_pkg`. A layer imports only
   layers below it.
 - Classes never use hierarchical references. Interfaces reach classes only
@@ -77,9 +78,11 @@ checks the rest.
   MAS, never from reading the RTL.
 - Where the RTL and the documentation disagree, the test follows the
   documentation and the disagreement is filed.
-- A test that fails because of a known DUT bug goes in `expected_fail.yaml`
-  with the bug ID and the exact failing check. It is never silenced any other
-  way.
+- A test that fails because of a known DUT bug stays a FAIL, and a comment on
+  the test or its testlist entry cites the GitHub issue. Do not silence it:
+  `expected_fail.yaml` takes new entries only for a fault injected on purpose
+  (AGENTS.md). Its existing entries for the open issues #127 and #131 stay,
+  and grade those runs XFAIL, until the fixes merge.
 
 ## Licensing
 

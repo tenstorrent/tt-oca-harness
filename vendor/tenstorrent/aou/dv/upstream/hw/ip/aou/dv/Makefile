@@ -56,6 +56,9 @@ TEST_DEFAULT_axi_selftest := aou_axi_selftest_test
 TEST_DEFAULT_l3_unit := aou_l3_codec_test
 TEST ?= $(TEST_DEFAULT_$(TB))
 SEED ?= 1
+# Every simulator also gets the seed as +aou_seed: Xcelium and Questa take theirs
+# as a tool switch that no plusarg lookup sees, and the bench's own random streams
+# (aou_t1_draw) and perf.json read the seed through this plusarg.
 # Extra run-time plusargs, e.g. PLUSARGS=+L3_POLICY=sparse
 PLUSARGS ?=
 # The build configuration, echoed in perf.json (docs/PERF_JSON.md).
@@ -70,12 +73,16 @@ ifeq ($(WAVES)$(WAVES_BUILD),10)
 $(error WAVES=1 needs a wave-capable build; drop WAVES_BUILD=0)
 endif
 # COV=1 collects code coverage of the DUT (everything under RTL/) only, minus the
-# replaceable library cells listed in cov/config/vcs/cov_exclude.hier (applied at compile time).
+# replaceable library cells and the signals that can never toggle listed in
+# cov/config/vcs/cov_exclude.hier (applied at compile time).
 COV ?= 0
 COV_HIER = $(UVM_ROOT)/cov/config/vcs/cov_$(TB).hier+$(UVM_ROOT)/cov/config/vcs/cov_exclude.hier
 # COV_EXCLUDE_PREVIEW=1 applies cov/config/vcs/cov_exclude.hier in cov_report too (urg -hier). Preview
 # only, for databases built before an exclusion was added; a fresh COV=1 build needs none.
 COV_EXCLUDE_PREVIEW ?= 0
+# Line and branch items no stimulus can reach (dead code), each with its reason, excluded at report
+# time (urg -elfile; DECISIONS.md D10). COV_EL= reports without them.
+COV_EL ?= $(UVM_ROOT)/cov/config/vcs/cov_exclude.el
 # VCS FSM coverage leaves out transitions that only an asynchronous reset makes
 # (cov/config/vcs/cov_fsm_reset.filter, DECISIONS.md D10); reset correctness is checked with
 # XPROP instead. COV_FSM_RESET=1 keeps them, in a -fsmrst build.
@@ -86,8 +93,8 @@ XPROP ?=
 ifneq ($(filter-out tmerge xmerge,$(XPROP)),)
 $(error XPROP must be tmerge or xmerge)
 endif
-# RTL_ASSERT=1 compiles the RTL's own ASSERTION_ON checks (they $error and $finish, so a
-# firing assertion ends the run before the UVM report: FAIL), in a -assert build.
+# RTL_ASSERT=1 compiles the RTL's own ASSERTION_ON checks, in a -assert build. A failing
+# check that errors fails the run (check_run.py); one that only warns is counted in the verdict.
 RTL_ASSERT ?= 0
 # AXI4PC=1 binds Arm's AXI4 protocol checker (Axi4PC, BP063; README "Optional: Arm AXI4
 # protocol assertions") to every DUT AXI port of the T1 bench, compiled unmodified from
@@ -162,7 +169,13 @@ JOB_QUEUE ?=
 JOB_PRIORITY ?=
 JOB_MODIFY_QUEUE ?=
 JOB_MODIFY_PRIORITY ?=
-LSF_BSUB = bsub -K -q $(or $(JOB_QUEUE),$(LSF_QUEUE)) $(if $(JOB_PRIORITY),-sp $(JOB_PRIORITY)) $(LSF_SITE_OPTS) $(LSF_EXTRA_OPTS) -env all
+# SUBMIT_AVOID_HOSTS: hosts a job must not run on, space-separated. scripts/run_list.py sets it
+# when it reruns a run whose simulator never started, naming the hosts where that happened.
+# The site maps it to its scheduler in SUBMIT_AVOID_OPTS (README "Regressions"); without a
+# mapping the hosts are ignored and the rerun may land anywhere.
+SUBMIT_AVOID_HOSTS ?=
+SUBMIT_AVOID_OPTS ?=
+LSF_BSUB = bsub -K -q $(or $(JOB_QUEUE),$(LSF_QUEUE)) $(if $(JOB_PRIORITY),-sp $(JOB_PRIORITY)) $(LSF_SITE_OPTS) $(SUBMIT_AVOID_OPTS) $(LSF_EXTRA_OPTS) -env all
 
 # The bench's build parameters come from its sim config. TARGET is the
 # [targets.<name>] table: CONFIG for the T1 and register benches (plus -assert
@@ -192,7 +205,7 @@ RAL_PKG := $(UVM_ROOT)/uvm/env/gen/aou_core_csr_uvm_pkg.sv
 # The sim config's include directories and ordered sources, the top last. Not
 # resolved for the goals that need no build: the source lists refer to the
 # dependencies make setup fetches, so a fresh clone must get that far.
-NO_BUILD_GOALS := help configs setup ral docs check-config check-public clean clean-out
+NO_BUILD_GOALS := help configs setup ral docs check-config check-public clean clean-out regress lsf-bsub
 ifneq ($(filter-out $(NO_BUILD_GOALS),$(or $(MAKECMDGOALS),build)),)
 TB_FLIST := $(shell $(SIM_CFG) filelist)
 ifeq ($(TB_FLIST),)
@@ -278,7 +291,7 @@ OBJCACHE="$(OBJCACHE)" $(VERILATOR) --binary --timing --vpi -Wno-fatal --top-mod
   $(if $(VL_HOST_LDFLAGS),-LDFLAGS "$(VL_HOST_LDFLAGS)") \
   $(FLISTS) $(UVM_ROOT)/uvm_dpi_verilator.cc
 endef
-RUN_CMD = $(SIMV) +UVM_TESTNAME=$(TEST) +verilator+seed+$(SEED) $(if $(filter 1,$(COV)),$(COV_RUN)) $(FC_RUN) $(PLUSARGS)
+RUN_CMD = $(SIMV) +UVM_TESTNAME=$(TEST) +verilator+seed+$(SEED) +aou_seed=$(SEED) $(if $(filter 1,$(COV)),$(COV_RUN)) $(FC_RUN) $(PLUSARGS)
 define COV_REPORT_CMD
 verilator_coverage --write $(REPORT_DIR)/merged.dat $$($(PASSING) --file coverage.dat) $(if $(COV_WITH_OUT),$$($(PASSING_WITH) --file coverage.dat))
 verilator_coverage --write-info $(REPORT_DIR)/merged.info $(REPORT_DIR)/merged.dat
@@ -312,13 +325,13 @@ endef
 WAVES_RUN = -ucli -do $(RUN_DIR)/waves.tcl
 # -covg_cont_on_error: an SV illegal_bins hit in the AXI4 coverage monitors would otherwise
 # stop the simulation before the scoreboard reports; the monitor rule (AXI-R10, ...) judges it.
-RUN_CMD = $(SIMV) +UVM_TESTNAME=$(TEST) +ntb_random_seed=$(SEED) -covg_cont_on_error $(FC_RUN) $(PLUSARGS) \
+RUN_CMD = $(SIMV) +UVM_TESTNAME=$(TEST) +ntb_random_seed=$(SEED) +aou_seed=$(SEED) -covg_cont_on_error $(FC_RUN) $(PLUSARGS) \
   $(if $(filter 1,$(WAVES)),$(WAVES_RUN)) \
   $(if $(filter 1,$(COV)),-cm $(COV_TYPES) -cm_dir $(COV_DIR)/simv.vdb -cm_name $(RUN_ID))
 define COV_REPORT_CMD
 $(PASSING) --names --prefix $(COV_DIR)/simv.vdb/ > $(REPORT_DIR)/tests.txt
 $(if $(COV_WITH_OUT),$(PASSING_WITH) --names --prefix $(COV_WITH_VDB)/ >> $(REPORT_DIR)/tests.txt)
-urg -full64 -dir $(COV_DIR)/simv.vdb $(if $(COV_WITH_OUT),$(COV_WITH_VDB) -map $(COV_MAP_MODULE)) -tests $(REPORT_DIR)/tests.txt $(if $(filter 1,$(COV_EXCLUDE_PREVIEW)),-hier $(UVM_ROOT)/cov/config/vcs/cov_exclude.hier) -format both -report $(REPORT_DIR)/urg -log $(REPORT_DIR)/urg.log
+urg -full64 -dir $(COV_DIR)/simv.vdb $(if $(COV_WITH_OUT),$(COV_WITH_VDB) -map $(COV_MAP_MODULE)) -tests $(REPORT_DIR)/tests.txt $(if $(filter 1,$(COV_EXCLUDE_PREVIEW)),-hier $(UVM_ROOT)/cov/config/vcs/cov_exclude.hier) $(addprefix -elfile ,$(COV_EL)) -format both -report $(REPORT_DIR)/urg -log $(REPORT_DIR)/urg.log
 sed -n '/^Total Module Definition Coverage Summary/,/^---/p' $(REPORT_DIR)/urg/dashboard.txt | tee $(REPORT_DIR)/summary.txt
 endef
 endif
@@ -339,7 +352,7 @@ cd $(BUILD_DIR) && $(XRUN) -elaborate -sv -timescale 1ns/1ps -uvmnocdnsextra -ac
   $(FLISTS) $(UVM_DPI_DIR)/uvm_dpi.cc -DXCELIUM -I$(UVM_DPI_DIR) \
   -top $(TOP) -l $(BUILD_DIR)/build.log
 endef
-RUN_CMD = $(XRUN) -R +UVM_TESTNAME=$(TEST) -svseed $(SEED) $(PLUSARGS)
+RUN_CMD = $(XRUN) -R +UVM_TESTNAME=$(TEST) -svseed $(SEED) +aou_seed=$(SEED) $(PLUSARGS)
 endif
 
 # ---------------------------------------------------------------------------
@@ -353,7 +366,7 @@ cd $(BUILD_DIR) && rm -rf work && vlib work && \
   $(FLISTS) $(UVM_DPI_DIR)/uvm_dpi.cc -ccflags "-DQUESTA -I$(UVM_DPI_DIR)" -l $(BUILD_DIR)/build.log && \
   vopt $(TOP) -o opt +acc=npr $(if $(filter 1,$(COV)),+cover=bcesft+$(TOP)/u_dut.) -l $(BUILD_DIR)/opt.log
 endef
-RUN_CMD = vsim -c -lib $(BUILD_DIR)/work opt -sv_seed $(SEED) +UVM_TESTNAME=$(TEST) $(FC_RUN) \
+RUN_CMD = vsim -c -lib $(BUILD_DIR)/work opt -sv_seed $(SEED) +aou_seed=$(SEED) +UVM_TESTNAME=$(TEST) $(FC_RUN) \
   $(if $(filter 1,$(COV)),-coverage) \
   -do "$(if $(filter 1,$(COV)),coverage save -onexit $(RUN_DIR)/coverage.ucdb; )run -all; quit -f"
 define COV_REPORT_CMD
@@ -402,11 +415,12 @@ STALE_REBUILD = make build SIM=$(SIM) TB=$(TB)$(if $(filter t1 reg,$(TB)), CONFI
 STALE_CMD = python3 -I $(UVM_ROOT)/scripts/stale_build.py --build-dir $(BUILD_DIR) --simv '$(SIMV)' \
   --defines '$(DEFINES)' --rebuild '$(STALE_REBUILD)' $(STALE_SOURCES)
 
-# Hand-written testbench sources (the generated register model is PeakRDL's style).
+# Hand-written testbench sources (the generated register model is PeakRDL's style),
+# the UCIe FDI model's included, without its self-test's builds.
 TB_SOURCES = $(shell find $(UVM_ROOT) -path $(UVM_ROOT)/.deps -prune -o -path $(UVM_ROOT)/build -prune -o -path $(UVM_ROOT)/out -prune \
-               -o -path $(UVM_ROOT)/uvm/env/gen -prune -o -type f \( -name '*.sv' -o -name '*.svh' \) -print | sort)
+               -o -path $(UVM_ROOT)/uvm/env/gen -prune -o -path $(UVM_ROOT)/vip/ucie_fdi/dv/build -prune -o -type f \( -name '*.sv' -o -name '*.svh' \) -print | sort)
 
-.PHONY: help configs setup ral docs build run test cov_report fc_report check-config lint clean clean-out check-public plan_status compare rule_inventory perf_report perf_targets perf_check job-hooks stale-check build-name
+.PHONY: help configs setup ral docs build run test cov_report fc_report check-config lint clean clean-out check-public plan_status compare rule_inventory perf_report perf_targets perf_check job-hooks stale-check build-name regress lsf-bsub
 help:
 	@printf '%s\n' \
 	  'make setup                 Fetch the pinned UVM-core, OCAH library, z3, PeakRDL, pywellen' \
@@ -422,6 +436,9 @@ help:
 	  '                           $(TEST_DEFAULT_reg) (reg), $(TEST_DEFAULT_axi_selftest)' \
 	  '                           (axi_selftest), $(TEST_DEFAULT_l3_unit) (l3_unit)' \
 	  'make test                  Build, then run' \
+	  'make regress [SIM=..]      Build and run everything: every bench, CONFIG and testlist,' \
+	  '           [RID=..] [COV=1]  then one PASS/XFAIL/FAIL/XPASS summary (out/regress/<RID>/);' \
+	  '                           CONFIGS, BENCHES, ITEMS, LISTS, RTL_PATCH, RUN_JOBS, STEPS, RERUN_FAILED, DRY_RUN=1' \
 	  'TB=t1|reg [CONFIG=<name>]  T1 / register bench build configuration, a [targets.<name>]' \
 	  '                           of aou_sim_cfg.toml (default $(shell $(SIM_CFG) default-target))' \
 	  'make configs               List the build configurations (CONFIG names and parameters)' \
@@ -436,8 +453,8 @@ help:
 	  'make perf_targets          Regenerate uvm/env/perf/aou_perf_targets.svh (needs D2D_COMPARE)' \
 	  'make perf_check            Judge out/**/perf.json against the targets (out/perf_check.md)' \
 	  'make stale-check           Warn if the build is older than its sources or defines' \
-	  'make check-config          Sim configs, testlists, rules, bug citations, RAL, plan items and docs freshness (no simulator)' \
-	  'make lint                  check-config, then Verible and Verilator lint of the testbench' \
+	  'make check-config          Sim configs, testlists, rules, bug citations, RAL, plan items, coverage plan IDs and docs freshness (no simulator)' \
+	  'make lint                  check-config, ruff, then Verible and Verilator lint of the testbench' \
 	  'make check-public          List internal references before a public push' \
 	  'make clean / clean-out     Remove build/ / remove run results in out/' \
 	  'Add COV=1 to build/run/test to collect DUT code coverage (separate build dir).' \
@@ -469,6 +486,10 @@ ral:
 docs:
 	python3 -I $(UVM_ROOT)/scripts/gen_dv_docs.py
 
+# build.sh records its own exit status in exit_status, as run.sh does, because a bsub
+# wrapper may return 0 for a job that failed. "none" means build.sh did not run to its
+# end (never started, or killed).
+# Anything but 0 fails the build and leaves build.stamp as it was.
 build:
 	@test -f "$(UVM_CORE_ROOT)/src/uvm_pkg.sv" || { echo 'Run make setup first' >&2; exit 1; }
 	@test -f "$(RAL_PKG)" || { echo "$(RAL_PKG) is missing; run make ral" >&2; exit 1; }
@@ -478,22 +499,53 @@ build:
 	$(if $(XPROP),$(file >$(BUILD_DIR)/xprop.cfg,merge = $(XPROP);$(newline)instance {$(TOP).u_dut} {xpropOn};))
 	$(if $(RTL_PATCH),@rm -rf $(RTL_HOME) && mkdir -p $(RTL_HOME) && cp -r $(ROOT)/RTL $(RTL_HOME)/ && \
 	  patch -d $(RTL_HOME) -p1 -s --no-backup-if-mismatch < $(RTL_PATCH) && echo "Patch $(RTL_PATCH) applied to $(RTL_HOME)/RTL")
-	$(file >$(BUILD_DIR)/build.sh,set -e$(newline)$(BUILD_CMD))
+	$(file >$(BUILD_DIR)/build.sh,(set -e$(newline)$(BUILD_CMD)$(newline))$(newline)rc=$$?; echo $$rc > $(BUILD_DIR)/exit_status; exit $$rc)
 	@printf '%s\n' $(DEFINES) > $(BUILD_DIR)/build.stamp.new
+	@echo none > $(BUILD_DIR)/exit_status
 	$(call submit,build,$(BUILD_NAME),$(LSF_BUILD_RES),$(BUILD_DIR)/build.sh,$(BUILD_DIR)/build.lsf)
+	@st=$$(cat $(BUILD_DIR)/exit_status); test "$$st" = 0 || { \
+	  echo "Build failed: build.sh exit status $$st; see $(BUILD_DIR)/build.lsf" >&2; exit 1; }
 	@mv -f $(BUILD_DIR)/build.stamp.new $(BUILD_DIR)/build.stamp
 
-# A run whose job exits non-zero (a crash, a kill) is still judged (FAIL: no report summary).
+# A run whose job exits non-zero (a crash, a kill) is still judged. run.sh records the
+# simulator's exit status in exit_status itself, because a bsub wrapper may not pass the
+# job's status back; check_run.py fails the run on a non-zero or missing one, even when
+# the log ends with a clean report summary.
 run:
 	$(if $(filter 1,$(STALE_CHECK)),@$(STALE_CMD))
 	$(eval RUN_DIR := $(shell $(UVM_ROOT)/scripts/new_run_dir.sh $(OUT_DIR) $(TEST) $(RID) $(SEED)))
 	@test -n "$(RUN_DIR)" || { echo 'Could not create a run directory' >&2; exit 1; }
 	@echo "Run directory: $(RUN_DIR)"
 	$(if $(and $(filter 1,$(WAVES)),$(WAVES_TCL)),$(file >$(RUN_DIR)/waves.tcl,$(WAVES_TCL)))
-	$(file >$(RUN_DIR)/run.sh,set -o pipefail$(newline)cd $(RUN_DIR)$(newline)$(RUN_CMD) 2>&1 | tee $(RUN_LOG))
+	$(file >$(RUN_DIR)/run.sh,set -o pipefail$(newline)cd $(RUN_DIR)$(newline)$(RUN_CMD) 2>&1 | tee $(RUN_LOG)$(newline)rc=$$?; echo $$rc > $(RUN_DIR)/exit_status; exit $$rc)
 	-$(call submit,run,$(RUN_ID),$(LSF_RUN_RES),$(RUN_DIR)/run.sh,$(RUN_DIR)/job.out)
-	@set -o pipefail; python3 $(UVM_ROOT)/scripts/check_run.py --test $(TEST) --expected $(UVM_ROOT)/expected_fail.yaml $(RUN_LOG) \
+	@set -o pipefail; python3 $(UVM_ROOT)/scripts/check_run.py --test $(TEST) --expected $(UVM_ROOT)/expected_fail.yaml \
+	  --rc "$$(grep -s . $(RUN_DIR)/exit_status || echo unknown)" $(RUN_LOG) \
 	  | tee $(RUN_DIR)/verdict.txt
+
+# The whole regression (scripts/regress.py, README "Run everything"). Every make variable
+# given here reaches the builds and runs it starts; RID defaults to a new r<date>-<time>.
+CONFIGS ?=
+BENCHES ?=
+ITEMS ?=
+LISTS ?=
+RUN_JOBS ?=
+STEPS ?=
+RERUN_FAILED ?=
+COV_MEM ?= 16GB
+DRY_RUN ?= 0
+regress:
+	python3 -I $(UVM_ROOT)/scripts/regress.py --sim $(SIM) --lsf $(LSF) --cov $(COV) \
+	  $(if $(filter-out default file,$(origin RID)),--rid '$(RID)') $(if $(RTL_PATCH),--rtl-patch '$(RTL_PATCH)') \
+	  $(if $(CONFIGS),--configs '$(CONFIGS)') $(if $(BENCHES),--benches '$(BENCHES)') \
+	  $(if $(ITEMS),--items '$(ITEMS)') $(if $(LISTS),--lists='$(LISTS)') $(if $(RUN_JOBS),-j $(RUN_JOBS)) $(if $(STEPS),--steps '$(STEPS)') \
+	  $(if $(RERUN_FAILED),--rerun-failed '$(RERUN_FAILED)') --cov-mem $(COV_MEM) --cov-el '$(COV_EL)' \
+	  $(if $(filter 1,$(DRY_RUN)),--dry-run)
+
+# For scripts/regress.py: the bsub line of the jobs make does not submit itself (coverage).
+lsf-bsub:
+	$(info $(LSF_BSUB))
+	@:
 
 # Warn (stderr) when the build is older than its sources or its defines changed; never fails.
 build-name:
@@ -524,11 +576,14 @@ check-config:
 	python3 -I $(UVM_ROOT)/scripts/check_rules.py
 	python3 -I $(UVM_ROOT)/scripts/check_testlists.py
 	python3 -I $(UVM_ROOT)/scripts/check_bug_refs.py
+	python3 -I $(UVM_ROOT)/scripts/fc_report.py --check-plan-ids
 
 # The T1 top is linted twice: with the DUT's parameter defaults and with
 # AOU_TX_NXT_PACKING=1 (TX_NXT_PACKING_EN, the -nxt target), so both generate
 # arms of the TX packer's output stage are elaborated.
 lint: check-config
+	@command -v ruff >/dev/null || { echo 'make lint: ruff not found; install it (pip install ruff; CI pins RUFF_VERSION in .github/tool-versions.env)' >&2; exit 1; }
+	ruff check $(ROOT)
 	verible-verilog-lint --rules_config=$(UVM_ROOT)/.rules.verible_lint \
 	  --waiver_files=$(UVM_ROOT)/.verible_waivers $(TB_SOURCES)
 	$(foreach tb,reg axi_selftest l3_unit t1,verilator --lint-only -Wall --timing \

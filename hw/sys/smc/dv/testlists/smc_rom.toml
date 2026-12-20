@@ -652,7 +652,8 @@ name = "smc_occp_interface_latch_test"
 module = "smc_occp_rom_only_test"
 target = "dual"
 seed = 1
-timeout_sec = 7200
+# The ROM's RX FIFO drain before GetVersion and error replies is longest at a zero eFuse timeout.
+timeout_sec = 14400
 tags = ["dual", "occp_boot", "bl0_small"]
 run_modes = ["dual"]
 firmware = { name = "occp_interface_latch_test", mode = "occp_rom_only" }

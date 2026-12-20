@@ -1427,7 +1427,9 @@ toggles = ["aR_ctrl_i[*].*", "apb_smc_dfd_reg_req_o.*", "apb_smc_dfd_reg_resp_i.
 class = "R4-CPU-INTERFACE"
 list = 6
 instance = "smc_uvm_top.u_dut.u_smc.u_smc_cpu_wrapper.u_smc_cpu_ctrl_wrap"
-toggles = ["axil_req_i.*", "axil_resp_o.*", "chiplet_is_primary_i", "clk_ref_i", "clk_smc_i", "cluster_uncore_reset_n_n0_scan_o", "core_reset_n_n0_scan_o", "core_reset_vector_o", "debug_reset_n_o", "drained_i", "isolate_req_o", "rst_primary_ni", "rst_warm_smc_clk_ni", "scan_rst_ni", "test_en_i", "wb_pc_valid_i", "wb_reg_pc_i", "wdt_second_timeout_o", "wdt_timeout_cluster_i"]
+# The boot address vector strap is quasi-static and tied in every reference
+# integration; only the strap leaf drives it, to its park-loop vector.
+toggles = ["axil_req_i.*", "axil_resp_o.*", "chiplet_is_primary_i", "clk_ref_i", "clk_smc_i", "cluster_uncore_reset_n_n0_scan_o", "core_reset_n_n0_scan_o", "core_reset_vector_o", "core_reset_vector_strap_i", "debug_reset_n_o", "drained_i", "isolate_req_o", "rst_primary_ni", "rst_warm_smc_clk_ni", "scan_rst_ni", "test_en_i", "wb_pc_valid_i", "wb_reg_pc_i", "wdt_second_timeout_o", "wdt_timeout_cluster_i"]
 
 [[object]]
 class = "R5-DMA"

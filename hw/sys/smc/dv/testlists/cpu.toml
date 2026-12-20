@@ -172,6 +172,14 @@ tags = ["ci"]
 run_modes = ["smoke"]
 
 [[tests]]
+name = "smc_cpu_reset_vector_strap_test"
+module = "smc_cpu_reset_vector_strap_test"
+seed = 1
+timeout_sec = 1800
+tags = ["ci"]
+run_modes = ["smoke"]
+
+[[tests]]
 name = "smc_cpu_ctrl_wb_pc_test"
 module = "smc_cpu_ctrl_wb_pc_test"
 seed = 1

@@ -284,6 +284,10 @@
 `SMC_TB_OUT(logic, tb_octs_cnt_credit_from_dut)
 // Runtime primary/secondary strap (smc.chiplet_is_primary_i). Default 1.
 `SMC_TB_IN(logic, tb_chiplet_is_primary)
+// SMC core boot address straps (smc.smc_core_reset_vector_strap_*). Default
+// valid 0, which selects 0xC0040000; changed only while primary reset is held.
+`SMC_TB_IN(logic, tb_core_reset_vector_strap_valid)
+`SMC_TB_IN(logic [55:0], tb_core_reset_vector_strap)
 // Secondary inject into pads 55/56 (smc_padring OCTS). pad2core enabled
 // only when
 // chiplet_is_primary_i==0. Idle low when unused.
@@ -558,6 +562,9 @@
 `SMC_TB_OUT(logic [57:0], tb_cpu_wb_pc1)
 `SMC_TB_OUT(logic [57:0], tb_cpu_wb_pc2)
 `SMC_TB_OUT(logic [57:0], tb_cpu_wb_pc3)
+// Per-core boot address the cpu_ctrl block drives into the cluster, core n in
+// bits [56n+55:56n].
+`SMC_TB_OUT(logic [3:0][55:0], tb_cpu_core_reset_vector)
 // Per-core trap cause and trapped PC, straight off each Rocket CSR file. The
 // retired PC alone cannot tell a trap from a stall: a firmware image parked in
 // crt0's fault loop and one that simply stopped fetching look the same.

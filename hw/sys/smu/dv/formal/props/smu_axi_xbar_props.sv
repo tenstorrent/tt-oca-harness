@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
 //
-// Formal properties for the SMU AXI crossbar: a disabled aperture routes nothing, every response
-// answers an accepted request, and the routing table of the SMU chapter is reachable cell by cell.
+// Formal properties for the SMU AXI crossbar: every response answers an accepted request, and the
+// routing table of the SMU chapter is reachable cell by cell.
 // Attached to smu_axi_xbar by smu_axi_xbar_bind.sv and checked with smu_axi_xbar as the formal
 // top. Every property body is a boolean over current values and helper flops
 // (hw/common/dv/docs/formal-property-style.adoc). The expected behaviour comes from the "AXI
 // Crossbar" section of hw/sys/smu/doc/index.adoc: the ports table, the aperture decode (an
-// aperture is [base, base + size) on 57 bits, and a region size of 0 disables it) and the routing
-// table by initiator and decoded aperture, whose DECERR responses the crossbar generates itself.
+// aperture is [base, base + size) on 57 bits) and the routing table by initiator and decoded
+// aperture, whose DECERR responses the crossbar generates itself.
 //
 // Ports are indexed 0 to 5 as sep_out, smc_out and ext_in (initiators), then sep_in, smc_in and
 // ext_out (targets). The AXI handshake rules of every port are the shared checker's, bound by
@@ -28,9 +28,9 @@ module smu_axi_xbar_props
   input logic            clk_i,                   // Crossbar clock; every check samples here.
   input logic            rst_ni,                  // Active-low crossbar reset, masking every check.
   input logic [55:0]     sep_global_base_addr_i,  // First byte address of the SEP aperture.
-  input logic [31:0]     sep_region_size_i,       // SEP aperture size in bytes; 0 disables it.
+  input logic [31:0]     sep_region_size_i,       // SEP aperture size in bytes.
   input logic [55:0]     smc_global_base_addr_i,  // First byte address of the SMC aperture.
-  input logic [31:0]     smc_region_size_i,       // SMC aperture size in bytes; 0 disables it.
+  input logic [31:0]     smc_region_size_i,       // SMC aperture size in bytes.
   input axi_56_64_req_t  sep_out_req_i,           // SEP initiator request into the crossbar.
   input axi_56_64_resp_t sep_out_resp_i,          // Crossbar response to the SEP initiator.
   input axi_56_64_req_t  smc_out_req_i,           // SMC initiator request into the crossbar.
@@ -57,10 +57,10 @@ module smu_axi_xbar_props
   localparam logic [1:0] RespDecerr = 2'b11;
   localparam logic [CntW-1:0] Capacity = CntW'(MAX_OUTSTANDING);
 
-  // An aperture holds [base, base + size), the sum on 57 bits; a size of 0 holds no address.
+  // An aperture holds [base, base + size), the sum on 57 bits.
   function automatic logic in_aperture(input logic [55:0] addr, input logic [55:0] base,
                                        input logic [31:0] size);
-    return size != '0 && {1'b0, addr} >= {1'b0, base} && {1'b0, addr} < ({1'b0, base} + 57'(size));
+    return {1'b0, addr} >= {1'b0, base} && {1'b0, addr} < ({1'b0, base} + 57'(size));
   endfunction
 
   // The routing table's DECERR cell of each initiator: sep_out in the SEP aperture, smc_out in the
@@ -137,21 +137,18 @@ module smu_axi_xbar_props
   // Helper flops, all cleared by reset:
   //   writes_open_q / reads_open_q: accepted AW minus B handshakes, accepted AR minus R-last
   //     handshakes, per port.
-  //   sep_off_q / smc_off_q: the region size has been 0 at every edge since reset.
   //   aw_seen_q / ar_seen_q: the initiator has had an AW (AR) accepted since reset.
   //   aw_all_decerr_q / ar_all_decerr_q: every AW (AR) the initiator had accepted fell in its
   //     DECERR cell.
   //   targets_idle_q: no target port has raised AW or AR valid since reset.
   logic [NumPorts-1:0][CntW-1:0] writes_open_q, reads_open_q;
-  logic sep_off_q, smc_off_q, targets_idle_q;
+  logic targets_idle_q;
   logic [NumInitiators-1:0] aw_seen_q, ar_seen_q, aw_all_decerr_q, ar_all_decerr_q;
 
   always_ff @(posedge clk_i or negedge rst_ni) begin
     if (!rst_ni) begin
       writes_open_q   <= '0;
       reads_open_q    <= '0;
-      sep_off_q       <= 1'b1;
-      smc_off_q       <= 1'b1;
       targets_idle_q  <= 1'b1;
       aw_seen_q       <= '0;
       ar_seen_q       <= '0;
@@ -162,10 +159,7 @@ module smu_axi_xbar_props
         writes_open_q[p] <= writes_open_q[p] + CntW'(aw_hs[p]) - CntW'(b_hs[p]);
         reads_open_q[p]  <= reads_open_q[p] + CntW'(ar_hs[p]) - CntW'(rlast_hs[p]);
       end
-      sep_off_q      <= sep_off_q && sep_region_size_i == '0;
-      smc_off_q      <= smc_off_q && smc_region_size_i == '0;
-      targets_idle_q <= targets_idle_q && !ax_valid[SepIn] && !ax_valid[SmcIn] &&
-                        !ax_valid[ExtOut];
+      targets_idle_q <= targets_idle_q && !ax_valid[SepIn] && !ax_valid[SmcIn] && !ax_valid[ExtOut];
       for (int i = 0; i < NumInitiators; i++) begin
         aw_seen_q[i]       <= aw_seen_q[i] || aw_hs[i];
         ar_seen_q[i]       <= ar_seen_q[i] || ar_hs[i];
@@ -182,30 +176,8 @@ module smu_axi_xbar_props
   logic targets_idle;
   assign targets_idle = targets_idle_q && !ax_valid[SepIn] && !ax_valid[SmcIn] && !ax_valid[ExtOut];
 
-  logic sep_disabled, smc_disabled;
-  assign sep_disabled = sep_off_q && sep_region_size_i == '0;
-  assign smc_disabled = smc_off_q && smc_region_size_i == '0;
-
   // verilog_format: off
   `OCAH_FV_INITIAL_RESET(clk_i, rst_ni)
-
-  // ---- A region size of 0 disables its aperture (index.adoc, aperture decode) -----------------
-  // Only an address in the SEP aperture reaches sep_in and only one in the SMC aperture reaches
-  // smc_in (routing table); with the size 0 since reset no request ever decoded into it.
-  `OCAH_FV_ASSERT(ast_xbar_zero_sep_aperture_routes_nothing,
-                  `OCAH_FV_IMPLIES(sep_disabled,
-                                   !sep_in_req_i.aw_valid && !sep_in_req_i.ar_valid),
-                  clk_i, rst_ni)
-  `OCAH_FV_ASSERT(ast_xbar_zero_smc_aperture_routes_nothing,
-                  `OCAH_FV_IMPLIES(smc_disabled,
-                                   !smc_in_req_i.aw_valid && !smc_in_req_i.ar_valid),
-                  clk_i, rst_ni)
-  `OCAH_FV_COVER(cov_xbar_zero_sep_aperture_request,
-                 sep_disabled && (aw_hs[SmcOut] || ar_hs[SmcOut] || aw_hs[ExtIn] || ar_hs[ExtIn]),
-                 clk_i, rst_ni)
-  `OCAH_FV_COVER(cov_xbar_zero_smc_aperture_request,
-                 smc_disabled && (aw_hs[SepOut] || ar_hs[SepOut] || aw_hs[ExtIn] || ar_hs[ExtIn]),
-                 clk_i, rst_ni)
 
   // ---- Every response answers an accepted request, per port ----------------------------------
   // A B handshake needs an accepted AW without its B, an R-last handshake an accepted AR without

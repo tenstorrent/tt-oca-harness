@@ -676,7 +676,7 @@ import dst_mmr_pkg::*;
     );
 
     // --------------------------------------------------------------------------
-    // WARL Checks for Trace RAM Start and Limit (NTR sink trace RAM).
+    // WARL Checks for Trace RAM Start and Limit (NTR and DST sink trace RAMs).
     // Hoisted to module scope so the WARL-muxed write enable/data can drive the
     // sink MMR instances in their respective generate blocks.
     // --------------------------------------------------------------------------
@@ -684,26 +684,32 @@ import dst_mmr_pkg::*;
     localparam MIN_RAM_SIZE = 32'h0;
     localparam MAX_RAM_STARTLOW = MAX_RAM_SIZE - MIN_RAM_SIZE;
 
-    logic         Trntrissrammode;
+    logic         Trntrissrammode, Trdstissrammode;
+    logic         Trntrsramsel, Trdstsramsel;
     logic         Trramstartlow_Warl_Check_ANY, Trramlimitlow_Warl_Check_ANY;
     logic         Trramstarthigh_Warl_Check_ANY, Trramlimithigh_Warl_Check_ANY;
     logic         Warl_Updated_WrEn_ANY;
     logic [31:0]  Trramstartlow_Warl_Data_ANY, Trramlimitlow_Warl_Data_ANY, Warl_Updated_Data_ANY, Warl_Muxed_MmrWrData;
 
     assign Trntrissrammode = ~NtrSinkMmrs.Trramcontrol.Trrammode; // Check if the mode config is SRAM mode
-    assign Trramstartlow_Warl_Check_ANY = (MmrAddr == NTR_SINK_TRRAMSTARTLOW_REG_ADDR) & MmrCs[NTR_SINK_BLK_IDX];
-    assign Trramlimitlow_Warl_Check_ANY = (MmrAddr == NTR_SINK_TRRAMLIMITLOW_REG_ADDR) & MmrCs[NTR_SINK_BLK_IDX];
+    assign Trdstissrammode = ~DstSinkMmrs.Trdstramcontrol.Trdstrammode;
+    // Without a DST sink, DST_SINK_BLK_IDX is the NTR sink block, whose registers sit at the same offsets.
+    assign Trntrsramsel = MmrCs[NTR_SINK_BLK_IDX] & Trntrissrammode;
+    assign Trdstsramsel = DST_SINK_EN & MmrCs[DST_SINK_BLK_IDX] & Trdstissrammode;
 
-    assign Trramstarthigh_Warl_Check_ANY = (MmrAddr == NTR_SINK_TRRAMSTARTHIGH_REG_ADDR) & MmrCs[NTR_SINK_BLK_IDX];
-    assign Trramlimithigh_Warl_Check_ANY = (MmrAddr == NTR_SINK_TRRAMLIMITHIGH_REG_ADDR) & MmrCs[NTR_SINK_BLK_IDX];
+    assign Trramstartlow_Warl_Check_ANY = ((MmrAddr == NTR_SINK_TRRAMSTARTLOW_REG_ADDR) & Trntrsramsel) | ((MmrAddr == DST_SINK_TRDSTRAMSTARTLOW_REG_ADDR) & Trdstsramsel);
+    assign Trramlimitlow_Warl_Check_ANY = ((MmrAddr == NTR_SINK_TRRAMLIMITLOW_REG_ADDR) & Trntrsramsel) | ((MmrAddr == DST_SINK_TRDSTRAMLIMITLOW_REG_ADDR) & Trdstsramsel);
+
+    assign Trramstarthigh_Warl_Check_ANY = ((MmrAddr == NTR_SINK_TRRAMSTARTHIGH_REG_ADDR) & Trntrsramsel) | ((MmrAddr == DST_SINK_TRDSTRAMSTARTHIGH_REG_ADDR) & Trdstsramsel);
+    assign Trramlimithigh_Warl_Check_ANY = ((MmrAddr == NTR_SINK_TRRAMLIMITHIGH_REG_ADDR) & Trntrsramsel) | ((MmrAddr == DST_SINK_TRDSTRAMLIMITHIGH_REG_ADDR) & Trdstsramsel);
 
     assign Trramstartlow_Warl_Data_ANY = (MmrWrData > MAX_RAM_STARTLOW)?MAX_RAM_STARTLOW:MmrWrData;
     assign Trramlimitlow_Warl_Data_ANY = (MmrWrData > MAX_RAM_SIZE)?MAX_RAM_SIZE:MmrWrData;
 
-    assign Warl_Updated_WrEn_ANY = ((Trramstarthigh_Warl_Check_ANY | Trramlimithigh_Warl_Check_ANY) & MmrWrEn & Trntrissrammode)?1'b0:MmrWrEn;
+    assign Warl_Updated_WrEn_ANY = ((Trramstarthigh_Warl_Check_ANY | Trramlimithigh_Warl_Check_ANY) & MmrWrEn)?1'b0:MmrWrEn;
 
     assign Warl_Updated_Data_ANY = Trramstartlow_Warl_Check_ANY?Trramstartlow_Warl_Data_ANY:Trramlimitlow_Warl_Data_ANY;
-    assign Warl_Muxed_MmrWrData = ((Trramstartlow_Warl_Check_ANY | Trramlimitlow_Warl_Check_ANY) & MmrWrEn & Trntrissrammode)?Warl_Updated_Data_ANY:MmrWrData;
+    assign Warl_Muxed_MmrWrData = ((Trramstartlow_Warl_Check_ANY | Trramlimitlow_Warl_Check_ANY) & MmrWrEn)?Warl_Updated_Data_ANY:MmrWrData;
 
     assign MmrHit = |{MmrHit_CLA, MmrHit_DST, MmrHit_NTR, MmrHit_NTR_SINK, MmrHit_DST_SINK, MmrHit_FUNNEL};
 
