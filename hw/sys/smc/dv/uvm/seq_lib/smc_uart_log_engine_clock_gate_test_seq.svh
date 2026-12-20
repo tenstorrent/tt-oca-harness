@@ -69,7 +69,7 @@ class smc_uart_log_engine_clock_gate_test_seq extends smc_base_test_seq;
 
   protected function void grade(string id, bit condition, string label);
     check_evidence(id, label, 64'(condition), 64'(!negative), detail(label));
-    // A control failure cannot flow into the C4 expected-failure signature.
+    // A control failure stops before C4.
     if (!condition) `uvm_fatal(get_type_name(), detail(label))
   endfunction
 
@@ -278,7 +278,7 @@ class smc_uart_log_engine_clock_gate_test_seq extends smc_base_test_seq;
     if (!finished)
       csr_read(engine(LogCtrl + entry_index * SmcCsrBytes), left,
                "entry length at completion timeout");
-    // Stop a control failure before it can produce a C4 expected-failure signature.
+    // A control failure stops before C4.
     grade(ChkDone, finished && count == expected_size, $sformatf(
           "completion bytes=%0d expected=%0d LSR=%h LOG_CTRL=%h", count, expected_size, lsr, left));
     wait_smc_cycles(int'($ceil(

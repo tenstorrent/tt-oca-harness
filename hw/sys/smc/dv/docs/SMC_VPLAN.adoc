@@ -60294,8 +60294,9 @@ while the gate request is set.
 CTRL.EN disable and pending-entry restart. `smc_base_config.rdl` defines
 CLOCK_GATE_CONTROL.uart_cg_en and SLVERR for the gated register window.
 The log-engine architecture defines slot layout and UART transfer order.
-These sources do not define preservation of an autonomous log fetch across
-a UART gate request.
+The `uart_cg_en` description requires that the UART peripheral clock stops
+only after handed-off accesses complete and "no log-engine fetch is
+outstanding". C4 checks payload completion while the gate request is set.
 
 *Test Coverage*: C0 rejects a UART CSR while gated and reads it after
 ungate. C1 holds and releases a source response without gating. C2 ungates
@@ -60341,14 +60342,13 @@ Restore configuration and read it back after successful cells.
 *Known Limitations*: C3 exercises restart independently and is selected with
 `+SMC_UART_LOG_CG_LAST_CELL=3`; it is not a default C4 requirement. A failing
 cell terminates the run, so subsequent cells and passes have no coverage.
-The C4 no-loss expectation is not specified by the cited sources.
 Internal loopback does not qualify pad timing. No frame is intentionally
 paused after transmission starts. SYS_OUT hold is global; background
 traffic invalidates the setup. No internal FSM/CDC/clock-stop signal is
 graded. C4 holds the response for 32 peripheral-clock cycles after requesting
-the gate. Its verdict does not establish that the UART clock stopped before
-the response was released; a passing C4 alone cannot distinguish a repaired
-transfer path from a gate request that did not stop the clock in that window.
+the gate. The specification keeps the clock running while a log fetch is
+outstanding; C4 grades the complete payload and LOG_CTRL returning to zero.
+Clock-stop timing is outside this scenario's checks.
 Observer arm/close/interface errors and sequence type errors are TB usage
 guards outside the negative controls. Bounds are bench limits. Direct
 invocation outside the testlist inherits the shared base's loop floor;
