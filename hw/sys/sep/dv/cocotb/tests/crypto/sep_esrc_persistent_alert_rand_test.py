@@ -155,7 +155,8 @@ Checkers:
                   (``REPCNT_TOTAL_FAILS``, ``docs/SEP_TB_ARCH.adoc``).
                   ``leg=set``: ``esrc_cntr_copy_err_o`` reads 0 before the
                   inject and 1 at a clock while it is held, and the two copies
-                  differ in exactly the drawn bit. ``leg=reset_clears``: at the
+                  disagree in exactly the drawn bit (``disagree`` is
+                  ``pri ^ sec`` with the complement removed). ``leg=reset_clears``: at the
                   end of the hold ``esrc_cntr_copy_err_o`` reads 1 and the
                   copies differ in the drawn bit (the copies are already apart
                   from ``leg=set``, so the flag is not graded before the inject).
@@ -450,6 +451,10 @@ ILLEGAL_HOLD_CLKS = 2
 # Bits of the counter copy that the inject can flip: REPCNT_TOTAL_FAILS.FAIL_COUNT
 # is 32 bits (entropy_source.adoc:682).
 CNTR_BITS = ENTROPY_SOURCE.mask("REPCNT_TOTAL_FAILS").bit_length()
+# The secondary copy of a counter holds the all-ones complement of the primary
+# within the counter width (docs/SEP_TB_ARCH.adoc), so pri ^ sec ^ CNTR_MASK has a
+# 1 at each bit where the two copies disagree.
+CNTR_MASK = (1 << CNTR_BITS) - 1
 # Counter-copy inject targets after REPCNT_TOTAL_FAILS (code 0), selected by
 # esrc_cntr_inject_bit_i[7:5] with the bench variables esrc_cntr_inj_lane and
 # esrc_cntr_inj_slot (docs/SEP_TB_ARCH.adoc): name -> (code, the number of
@@ -2206,7 +2211,7 @@ class sep_esrc_persistent_alert_rand_test(sep_base_test):
         cc = await self._cc_inject_watch(bit_a | (CC_REPCNT_CODE << CC_CODE_SHIFT))
         err1, w1 = await self._err_read()
         pf1 = await self._pf_read()
-        flip = cc["pri"] ^ cc["sec"]
+        flip = cc["pri"] ^ cc["sec"] ^ CNTR_MASK
         self._ctrl(
             "SM-ERR-TARGET",
             cc["code_rb"] == CC_REPCNT_CODE
@@ -2225,8 +2230,8 @@ class sep_esrc_persistent_alert_rand_test(sep_base_test):
             err_clk=cc["err_clk"],
             pri=f"0x{cc['pri']:08x}",
             sec=f"0x{cc['sec']:08x}",
-            pri_xor_sec=f"0x{flip:08x}",
-            expect_pri_xor_sec=f"0x{1 << bit_a:08x}",
+            disagree=f"0x{flip:08x}",
+            expect_disagree=f"0x{1 << bit_a:08x}",
         )
         await self._grade(
             "SM-ERR",
@@ -2277,7 +2282,7 @@ class sep_esrc_persistent_alert_rand_test(sep_base_test):
         # release) and one read. The copies are already apart, so the control reads
         # the flag and bit_b of the copy difference at the end of the hold.
         cc = await self._cc_inject_watch(bit_b | (CC_REPCNT_CODE << CC_CODE_SHIFT))
-        flip_b = ((cc["pri_end"] ^ cc["sec_end"]) >> bit_b) & 1
+        flip_b = ((cc["pri_end"] ^ cc["sec_end"] ^ CNTR_MASK) >> bit_b) & 1
         self._ctrl(
             "SM-ERR-TARGET",
             cc["code_rb"] == CC_REPCNT_CODE and cc["err_o_end"] == 1 and flip_b == 1,

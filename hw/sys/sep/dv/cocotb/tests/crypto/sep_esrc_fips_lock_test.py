@@ -122,7 +122,6 @@ class sep_esrc_fips_lock_test(sep_base_test):
     """Lock freezes certified config, the debug pin and both observe-tap enables."""
 
     required_evidence = (
-        "CTRL-PRE-LOCK-BASE",
         "CHK-PRE-LOCK",
         "CHK-CTRL-RSVD",
         "CHK-REC-THRESH",

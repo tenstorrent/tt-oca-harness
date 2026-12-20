@@ -1425,7 +1425,9 @@ Exceptions (a closed set):
   `PERSISTENT_FAILURE`. `MAIN_SM_STATUS` and
   the other registers the checkers read stay frontdoor. Readback of the
   selected counter: `esrc_cntr_copy_pri_o` and `esrc_cntr_copy_sec_o` (the two
-  copies, zero-extended) and `esrc_cntr_copy_err_o` (the counter's registered
+  copies, zero-extended; the secondary copy holds the all-ones complement of
+  the primary within the counter width, so a forced bit is the bit where
+  `pri ^ sec` reads 0) and `esrc_cntr_copy_err_o` (the counter's registered
   copy-mismatch flag `err_o`); all 0 when the selection names no counter.
   `sep_fcov` takes the target bits for `cp_sm_err_target`. Assertion waiver
   `+sep_esrc_cc_assert_waive` (bench plusargs row). Users: the ESRC
