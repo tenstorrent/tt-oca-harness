@@ -19,7 +19,12 @@ HT_WATERMARK :810-818; hw/ip/entropy_source/doc/architecture.adoc:131,133):
                    does not.
   CHK-ARM-MEN      a MODULE_ENABLE pulse arms 0x0000 for a high-watermark mode and
                    0xFFFF for a low-watermark mode (rdl:811). The entry arm of each leg
-                   (the opposite polarity) is graded the same way.
+                   (the opposite polarity) is graded the same way, and its pulse must
+                   move the watermark: when HT_WATERMARK already holds the entry value,
+                   a pulse of the other polarity (entry pre-arm) moves it off first and
+                   is graded the same way.
+  CTRL-ARM-ENTRY-PRE the HT_WATERMARK value before each entry pulse differs from the
+                   entry value; equal fails the leaf.
   CHK-UNSUPPORTED  after a write of an unsupported selector, a MODULE_ENABLE pulse arms
                    0x0000, the high-mode arm value (rdl:805: "Unsupported values select
                    REPCNT_HI"; rdl:811). The entry holds 0xFFFF, so a dropped write
@@ -150,17 +155,48 @@ class sep_esrc_ht_watermark_arming_test(sep_base_test):
         raise AssertionError(f"{chk} FAIL: {text}")
 
     async def _force_polarity(self, ht: SepHtWatermark, *, high: bool) -> int:
-        """Arm the opposite polarity so the next leg's expected value can fail."""
+        """Arm the opposite polarity so the next leg's expected value can fail.
+
+        The entry pulse must move HT_WATERMARK, so a watermark that already holds
+        the entry value is first armed to the other polarity.
+        """
         sel = REPCNT_HI if high else APT_LO
-        want = ARM_HIGH if high else ARM_LOW
+        want = arm_value(sel)
+        pol = "high" if high else "low"
+        pre = await ht.read_watermark()
+        if pre == want:
+            pre_sel = APT_LO if high else REPCNT_HI
+            pre_want = arm_value(pre_sel)
+            await ht.write_num(pre_sel)
+            await ht.pulse_module_enable()
+            moved = await ht.read_watermark()
+            self._grade(
+                "CHK-ARM-MEN",
+                moved == pre_want,
+                f"entry pre-arm {sel_name(pre_sel)} HT_WATERMARK 0x{pre:04x} -> "
+                f"0x{moved:04x} want 0x{pre_want:04x}",
+            )
+            pre = moved
+        if not self.chk.ctrl(
+            "ARM-ENTRY-PRE",
+            pre != want,
+            sel=sel_name(sel),
+            pre=f"0x{pre:04x}",
+            entry=f"0x{want:04x}",
+        ):
+            close_graded_window(self.logger)
+            raise AssertionError(
+                f"CTRL-MISSING ARM-ENTRY-PRE: {sel_name(sel)} entry pulse would start from "
+                f"HT_WATERMARK 0x{pre:04x}, the entry value"
+            )
         await ht.write_num(sel)
         await ht.pulse_module_enable()
         got = await ht.read_watermark()
         self._grade(
             "CHK-ARM-MEN",
             got == want,
-            f"entry {sel_name(sel)} ({'high' if high else 'low'}) "
-            f"HT_WATERMARK=0x{got:04x} want 0x{want:04x}",
+            f"entry {sel_name(sel)} ({pol}) HT_WATERMARK 0x{pre:04x} -> 0x{got:04x} "
+            f"want 0x{want:04x}",
         )
         return got
 

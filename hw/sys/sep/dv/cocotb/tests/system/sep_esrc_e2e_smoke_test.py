@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
-"""Entropy from ESRC reaches the KM through DRBG, CSRNG and EDN, and every stage matches its golden.
+"""Entropy from ESRC reaches the KM through DRBG, CSRNG and EDN; each graded stage matches its golden.
 
 Proves the real entropy datapath produces genbits that the Key Manager actually
 consumes, with no force on the DRBG/EDN -- only the permitted ESRC raw-noise force
@@ -27,8 +27,11 @@ the stream word, hw/ip/key_manager/doc/architecture.adoc), and km_rom_entropy.S
 stores that word to SRAM word0. A FAIL closes the window as the other checks do.
 On top of the alive checks, the CHK1..CHK5 golden-vs-probe scoreboard
 (sep_drbg_scoreboard + sep_entropy_golden) runs bit-exact and strict: decorrelator
-SR -> BIW+SHA whitener -> 384b seed -> CTR_DRBG genbits -> EDN/KM beats. Each stage
-golden starts from the DUT output of the stage before, observed on its probe: CHK3
+SR -> BIW+SHA whitener -> 384b seed -> CTR_DRBG genbits -> EDN/KM beats. The SHA
+whitener, seed, genbits and endpoint beats are graded against a golden. The
+decorrelator-to-BIW lane mix has no golden: CHK2 starts from the DUT BIW words, and
+the lane map is logged only (OBS-ESRC-BIW-LANE-MAP). Each stage golden starts from
+the DUT output of the stage before, observed on its probe: CHK3
 packs 12 DUT conditioned words (the conditioner output tap) into the seed, CHK4
 runs CTR_DRBG from the DUT seed at the CSRNG seed handshake, and CHK5 compares
 the endpoint beats with the DUT genbits. CHK2_sha grades each DUT conditioned
@@ -84,7 +87,8 @@ more checks grade the read path while words reach the DRBG seed port:
   reset, and the FIFO_RDATA pops set
   ``INTR_STATUS.FIFO_UNDERFLOW``, which is then cleared by W1C. No text states
   the response of the ``FIFO_STATUS`` read, so INFO-FIFO-CLOSED-RESP logs it for
-  each sample, and a non-OKAY sample is not graded. The data an
+  each sample. A non-OKAY sample carries no LEVEL or WPTR evidence and fails the
+  leaf through the s_axi scoreboard. The data an
   empty-FIFO pop returns is undefined (entropy_source.rdl) and is not graded.
   The window stays open until a full seed of words (SEED_WORDS) has crossed the
   seed port after the lock and the DRBG has packed a new seed.
@@ -200,6 +204,7 @@ class _FifoReadPathRespSeq(SepEsrcFifoReadPathSeq):
     def __init__(self, name: str = "esrc_fifo_read_path", *, reads: int = 2) -> None:
         super().__init__(name, reads=reads)
         self.status_resp = -1
+        self.rdata_returned = 0
 
     async def _read(self, addr: int) -> SepAxiItem:
         item = SepAxiItem(f"esrc_rd_0x{addr:08x}")
@@ -218,6 +223,7 @@ class _FifoReadPathRespSeq(SepEsrcFifoReadPathSeq):
         self.wptr = (item.rdata & meta["WPTR"]["bm"]) >> meta["WPTR"]["bp"]
         for _ in range(self.reads):
             await self._read(ESRC_FIFO_RDATA)
+            self.rdata_returned += 1
 
 
 def _known_bit(sig) -> int | None:
@@ -433,6 +439,18 @@ class sep_esrc_e2e_smoke_test(sep_base_test):
         self._close_window()
         raise AssertionError(text)
 
+    async def _grade_scoreboard_report(self, flow: str = "") -> None:
+        """CHK-E2E-SCOREBOARD: a raise of the strict report is graded as this record's FAIL."""
+        try:
+            clean, detail = self.drbg_sb.report(), ""
+        except AssertionError as e:
+            clean, detail = False, f" ({e})"
+        await self._grade(
+            clean,
+            "CHK-E2E-SCOREBOARD FAIL: sep_drbg_scoreboard CHK1..CHK5 report has a failure"
+            f"{flow}{detail}",
+        )
+
     async def _release_pass_label(self) -> None:
         """Every check passed: pulse ``esrc_e2e_pass`` inside the window, then close it.
 
@@ -512,10 +530,7 @@ class sep_esrc_e2e_smoke_test(sep_base_test):
             await self._sw_instantiate_seed()
             await self.stop_fifo_drain()
             self.drbg_sb.grade_biw_obs(await self._drain_biw_obs())
-        await self._grade(
-            self.drbg_sb.report(),
-            "CHK-E2E-SCOREBOARD FAIL: sep_drbg_scoreboard CHK1..CHK5 report has a failure",
-        )
+        await self._grade_scoreboard_report()
         self.logger.info(
             "CHK-E2E-SCOREBOARD PASS: strict CHK1..CHK5 entropy scoreboard report clean"
         )
@@ -581,11 +596,7 @@ class sep_esrc_e2e_smoke_test(sep_base_test):
             "no entropy-pool beat with the compressor bypassed",
         )
         await self.stop_fifo_drain()
-        await self._grade(
-            self.drbg_sb.report(),
-            "CHK-E2E-SCOREBOARD FAIL: sep_drbg_scoreboard CHK1..CHK5 report has a failure "
-            "with the compressor bypassed",
-        )
+        await self._grade_scoreboard_report(" with the compressor bypassed")
         self.logger.info(
             "CHK-E2E-SCOREBOARD PASS: strict CHK1..CHK5 entropy scoreboard report clean "
             "with the compressor bypassed, DOWNSAMPLE_RATE=%d",
@@ -730,6 +741,7 @@ class sep_esrc_e2e_smoke_test(sep_base_test):
             "assembled0": tap.assembled,
             "accepted0": tap.accepted,
             "samples": [],
+            "pops": 0,
             "stop": False,
         }
 
@@ -738,6 +750,7 @@ class sep_esrc_e2e_smoke_test(sep_base_test):
                 seq = _FifoReadPathRespSeq("esrc_fifo_read_path", reads=READ_PATH_POPS)
                 await self.start_seq(seq)
                 window["samples"].append((seq.level, seq.wptr, seq.status_resp))
+                window["pops"] += seq.rdata_returned
                 await ClockCycles(cocotb.top.clk_i, READ_PATH_GAP)
 
         window["task"] = cocotb.start_soon(_sample())
@@ -781,7 +794,7 @@ class sep_esrc_e2e_smoke_test(sep_base_test):
                 f"WPTR={wptr} with FIFO_CTRL.ENABLE=0 (expected LEVEL=0 WPTR={FIFO_WPTR_RESET})",
             )
         resps = sorted({resp for _, _, resp in samples})
-        pops = len(samples) * READ_PATH_POPS
+        pops = window["pops"]
 
         # The pops reached the FIFO: each one found it empty and latched
         # FIFO_UNDERFLOW. No push was dropped, so FIFO_OVERFLOW stays clear.
@@ -789,8 +802,8 @@ class sep_esrc_e2e_smoke_test(sep_base_test):
         await self.start_seq(intr)
         await self._grade(
             bool(intr.rdata & INTR_FIFO_UNDERFLOW) and not intr.rdata & INTR_FIFO_OVERFLOW,
-            f"CHK-FIFO-CLOSED FAIL: INTR_STATUS=0x{intr.rdata:08x} after {pops} empty "
-            "FIFO_RDATA pops; expected FIFO_UNDERFLOW=1 FIFO_OVERFLOW=0",
+            f"CHK-FIFO-CLOSED FAIL: INTR_STATUS=0x{intr.rdata:08x} after {pops} returned "
+            "FIFO_RDATA pops of an empty FIFO; expected FIFO_UNDERFLOW=1 FIFO_OVERFLOW=0",
         )
         clr = SepEsrcRegSeq("esrc_intr_clr", reg="INTR_STATUS", wdata=INTR_FIFO_UNDERFLOW)
         await self.start_seq(clr)
@@ -803,7 +816,7 @@ class sep_esrc_e2e_smoke_test(sep_base_test):
             "samples read OKAY and LEVEL=0 WPTR=%d (responses %s) while %d seed-port "
             "words crossed and the DRBG assembled "
             "%d seed(s) and CSRNG accepted %d (bring-up to here: %d words, %d assembled, "
-            "%d accepted); %d FIFO_RDATA pops set "
+            "%d accepted); %d returned FIFO_RDATA pops set "
             "FIFO_UNDERFLOW (0x%08x), W1C cleared it (0x%08x)",
             len(okay),
             len(samples),

@@ -192,7 +192,6 @@ WINDOWS = (256, 512, 2048)
 GAPS = (2, 3, 4)
 DETUNE_BITS = (1 << NUM_LANES) - 1
 
-REG_POLL_CAP = 4_000  # outer limit of a register poll with no clean time yet (clocks)
 PROBE_SETTLE = 4  # clocks between a DETUNE write and the probe sample
 PERIOD_STROBES = 8
 
@@ -534,9 +533,6 @@ class sep_esrc_autotune_detune_test(sep_base_test):
         set_esrc_tune_pass(False, self.logger)
 
     # --- bus, waits and probes ------------------------------------------------
-    def _now(self) -> int:
-        return self.clk.clk
-
     def _pic16(self) -> int:
         vec = self.rd_known(cocotb.top.sep_internal_interrupts_probe_o, mask=1 << IRQ_AGG_IDX)
         return (vec >> IRQ_AGG_IDX) & 1

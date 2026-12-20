@@ -100,7 +100,7 @@ at the end of the graded body:
          fill_stall 1.
   SHAPE  1 on every clock from that rise to the first clock with
          ``pool_edn_ack_o`` 1 after the EDN re-enable.
-  CLEAR  0 at most STALL_RAS_CLEAR_LAG (2) clocks after that acknowledge.
+  CLEAR  0 at most STALL_RAS_CLEAR_LAG (1) clock after that acknowledge.
 The field before the first fill (INFO-RAS-ENTROPY_FILL_STALL-BRINGUP; no text states
 whether the detector counts before the first EDN acknowledge), the rise delay and the
 fall delay (INFO-RAS-ENTROPY_FILL_STALL-DELAY) are logged only.
@@ -231,10 +231,12 @@ STALL_POLL_STEP = 64
 FILL_POLL_CAP = 4096
 # The CHK-STALL-CLEAR bound, in clocks; also the wait limit for the RAS field fall.
 STALL_CLEAR_CAP = 20000
-# DV-owned allowance, in clocks, from the acknowledge to the RAS field fall: the field
-# holds "until the next acknowledge" (port_table.adoc:131, delegating to the sep_pkg
-# field comment), and the allowance covers one register stage and the sampling edge.
-STALL_RAS_CLEAR_LAG = 2
+# The RAS field fall bound, in clocks from the acknowledge. The field is a level on the
+# SEP clock "until the next acknowledge" (port_table.adoc:131 and the sep_pkg
+# entropy_fill_stall comment it delegates to), so it falls by the edge after the
+# acknowledge. The RAS and acknowledge watchers sample the same clk_i edges, so the
+# one clock is the register stage.
+STALL_RAS_CLEAR_LAG = 1
 # Queued-access legs. The write cells are the three live registers; the first
 # read burst leaves at least two empty reads after the OKAY reads of level 1 or
 # 2, and the read leg adds one read every QUEUE_STEP clocks, up to QUEUED_MAX,
