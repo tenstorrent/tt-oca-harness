@@ -1441,6 +1441,11 @@ module sep_uvm_top
     // SPI host fatal_fault alert sender output (read-only XMR, no force).
     assign spi_alert_tx_probe_o =
         `SEP_CORE.u_sep_io.u_sep_ot_spi_wrap.u_spi_host.alert_tx_o[0];
+    // SPI host register read-mux data on each software read (read-only XMR, no force).
+`define SPI_HOST_REG `SEP_CORE.u_sep_io.u_sep_ot_spi_wrap.u_spi_host.u_reg
+    assign spi_host_reg_rd_probe_o = `SPI_HOST_REG.reg_re ?
+        {`SPI_HOST_REG.reg_rdata, `SPI_HOST_REG.reg_addr, 1'b1} : '0;
+`undef SPI_HOST_REG
     // SEP_TEST_CTRL read strobe (read-only XMR, no force).
     assign sep_test_ctrl_rd_probe_o =
         `SEP_CORE.u_sep_system_peripherals.u_sep_system_csr.u_sep_cpu_ctrl_reg.decoded_reg_strb.SEP_TEST_CTRL;
@@ -3505,6 +3510,22 @@ module sep_uvm_top
         end
     end
 `undef SPI_HOST_CMD_INTG_DI
+
+    // Default 0. While high, software reads of SPI host STATUS return READY 0; the READY state,
+    // other STATUS bits and other reads are unchanged. Owner: sep_rom_spi_init_fail_skip_test.
+`define SPI_HOST_STATUS_READY_QS \
+    `SEP_CORE.u_sep_io.u_sep_ot_spi_wrap.u_spi_host.u_reg.status_ready_qs
+    logic spi_host_ready_hold_forced;
+    always @(posedge clk_i) begin
+        if (spi_host_ready_hold_i === 1'b1) begin
+            force `SPI_HOST_STATUS_READY_QS = 1'b0;
+            spi_host_ready_hold_forced <= 1'b1;
+        end else if (spi_host_ready_hold_forced === 1'b1) begin
+            release `SPI_HOST_STATUS_READY_QS;
+            spi_host_ready_hold_forced <= 1'b0;
+        end
+    end
+`undef SPI_HOST_STATUS_READY_QS
 
     // While the input is high, every secure-DMA host response after the first pass_beats of a
     // transfer returns SLVERR, except during a zero fill, so a ROM memory clear still completes.
@@ -6751,6 +6772,7 @@ module sep_uvm_top
     assign efuse_shim_resp_hold_i   = 1'b0;
     assign dma_host_intg_inject_i   = 1'b0;
     assign spi_host_intg_inject_i   = 1'b0;
+    assign spi_host_ready_hold_i    = 1'b0;
     assign mbox_lane_inject_arm_i   = 1'b0;
     assign mbox_lane_inject_mbx_i   = '0;
     assign mbox_lane_inject_data_i  = '0;
