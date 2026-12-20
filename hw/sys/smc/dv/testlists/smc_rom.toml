@@ -659,8 +659,7 @@ run_modes = ["dual"]
 firmware = { name = "occp_interface_latch_test", mode = "occp_rom_only" }
 # +fuse_i2c_ids is what makes this test mean anything: it programs the target's
 # two OCCP I2C channels with different addresses instead of leaving both on the
-# ROM's 0x55 fallback, so "the ROM latched to the first one" can be told from
-# "the ROM answered on both".
+# ROM's 0x55 fallback.
 args = [
     "+BOOT_I3C",
     "+smc_rom_image=prod_rom.bin64",

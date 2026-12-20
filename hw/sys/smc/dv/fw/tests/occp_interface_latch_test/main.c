@@ -16,7 +16,7 @@
 #include "smc_defines.h"
 #include "smc_strap.h"
 
-/* Polls per bus wait of a probe send and of B's response read. */
+/* Polls per I2C bus wait of a probe send and of B's response read. */
 #define PROBE_POLL_BUDGET 10000
 #define B_VERDICT_ROUND_TRIPS 3
 /* Header reads that an I3C interface B must refuse. */
@@ -410,9 +410,13 @@ int main(void) {
         for (uint32_t i = 0; i < B_I3C_VERDICT_READS; i++) {
             I3C_Status b_read_i3c =
                 i3cB->read(i3cB, (uint8_t)ctxB.slave_addr, b_resp, sizeof(b_resp));
-            simputshex32("ifaceB verdict read controller: ", ctxB.drv.i3c_drv->ctx.controller_id);
-            simputshex32("ifaceB verdict read index: ", i);
-            simputshex16("ifaceB verdict read status: ", (uint16_t)b_read_i3c);
+            simputs("ifaceB verdict read controller: ");
+            simputhex32(i3cB->ctx.controller_id);
+            simputs(" index: ");
+            simputhex32(i);
+            simputs(" status: ");
+            simputhex16((uint16_t)b_read_i3c);
+            simputs("\n");
             if (b_read_i3c != I3C_ERR_CMD_FAILED) {
                 simputs("FAIL: ifaceB verdict read was not refused while latched to ifaceA\n");
                 test_fail(0);
