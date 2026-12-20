@@ -3,8 +3,9 @@
 """DTP environment: agents, the primary-TAP scan builder, reference models, scoreboards.
 
 Builds the JTAG, bridge-port, XTRIG and downstream-STAP agents, the scan
-builder that reconstructs primary-TAP scans from the pins, the monitor of the
-ports for an external JTAG block, one reference model per scoreboard
+builder that reconstructs primary-TAP scans from the pins, the monitors of the
+ports for an external JTAG block and of their DMI TDR ports, one reference
+model per scoreboard
 feature, the always-on ``DtpScoreboard`` and the opt-in shared AXI
 scoreboard, and wires every monitor and reference-model stream in
 ``connect_phase``. The SV-UVM twin is ``dtp_env``.
@@ -17,6 +18,7 @@ from pyuvm import ConfigDB, uvm_env
 from .dtp_axi_agent import DtpAxiAgent
 from .dtp_axi_scoreboard import DtpAxiScoreboard
 from .dtp_bypass_ref_model import DtpBypassRefModel
+from .dtp_dmi_tdr_monitor import DtpDmiTdrMonitor
 from .dtp_ext_jtag_ports_monitor import DtpExtJtagPortsMonitor
 from .dtp_ext_jtag_ports_ref_model import DtpExtJtagPortsRefModel
 from .dtp_idcode_ref_model import DtpIdcodeRefModel
@@ -55,6 +57,7 @@ class DtpEnv(uvm_env):
         self.stap_ds_agent = DtpStapDsAgent("stap_ds_agent", self)
         self.scan_builder = DtpJtagScanBuilder("scan_builder", self)
         self.ext_jtag_ports_monitor = DtpExtJtagPortsMonitor("ext_jtag_ports_monitor", self)
+        self.dmi_tdr_monitor = DtpDmiTdrMonitor("dmi_tdr_monitor", self)
         self.ir_decode_ref_model = DtpIrDecodeRefModel("ir_decode_ref_model", self)
         self.idcode_ref_model = DtpIdcodeRefModel("idcode_ref_model", self)
         self.bypass_ref_model = DtpBypassRefModel("bypass_ref_model", self)
@@ -104,6 +107,10 @@ class DtpEnv(uvm_env):
         events.connect(status.event_export)
         status.expected_ap.connect(sb.expected_export(DTP_FEATURE_JTAG2AXI_STATUS))
         scans.connect(sb.observed_export(DTP_FEATURE_JTAG2AXI_STATUS))
+        dmi_tdr = self.dmi_tdr_monitor.item_ap
+        dmi_tdr.connect(req.port_export)
+        dmi_tdr.connect(status.port_export)
+        dmi_tdr.connect(sb.observed_export(DTP_FEATURE_JTAG2AXI_STATUS))
         for target, target_cfg in JTAG2AXI_TARGETS.items():
             source = target_cfg.monitor_name
             req.bind_port(target, source)

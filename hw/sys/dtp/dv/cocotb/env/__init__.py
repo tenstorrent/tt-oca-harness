@@ -11,6 +11,8 @@ scoreboard.
 
 from .dtp_axi_agent import DtpAxiAgent
 from .dtp_bypass_ref_model import DtpBypassRefModel
+from .dtp_dmi_tdr_item import DtpDmiTdrItem, DtpDmiTdrPort
+from .dtp_dmi_tdr_monitor import DtpDmiTdrMonitor
 from .dtp_env import DtpEnv
 from .dtp_env_cfg import DtpEnvCfg
 from .dtp_expected_item import DtpExpectedItem
@@ -62,6 +64,9 @@ __all__ = [
     "DtpJtagScanBuilder",
     "DtpJtagIrModel",
     "DtpExpectedItem",
+    "DtpDmiTdrItem",
+    "DtpDmiTdrMonitor",
+    "DtpDmiTdrPort",
     "DtpExtJtagPortsItem",
     "DtpExtJtagPortsMonitor",
     "DtpExtJtagPortsRefModel",

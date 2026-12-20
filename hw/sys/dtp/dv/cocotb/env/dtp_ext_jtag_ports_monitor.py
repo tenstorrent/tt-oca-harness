@@ -18,7 +18,8 @@ from __future__ import annotations
 
 from cocotb.triggers import First, ReadOnly
 from cocotb.utils import get_sim_time
-from pyuvm import ConfigDB, uvm_analysis_port, uvm_component
+from ocah_lib import OcahMonitor
+from pyuvm import ConfigDB, uvm_analysis_port
 
 from .dtp_ext_jtag_ports_item import (
     EXT_JTAG_PORTS_INPUTS,
@@ -29,7 +30,7 @@ from .dtp_ext_jtag_ports_item import (
 __all__ = ["DtpExtJtagPortsMonitor"]
 
 
-class DtpExtJtagPortsMonitor(uvm_component):
+class DtpExtJtagPortsMonitor(OcahMonitor):
     """Input changes in, one sample of the inputs and the outputs out."""
 
     def build_phase(self) -> None:
@@ -48,11 +49,5 @@ class DtpExtJtagPortsMonitor(uvm_component):
 
     def _sample(self) -> DtpExtJtagPortsItem:
         inputs = {name: self.tb_if.sample(name) for name in EXT_JTAG_PORTS_INPUTS}
-        outputs = {name: self._sample_output(name) for name in EXT_JTAG_PORTS_OUTPUTS}
+        outputs = {name: self.tb_if.sample_known(name) for name in EXT_JTAG_PORTS_OUTPUTS}
         return DtpExtJtagPortsItem(inputs=inputs, outputs=outputs, time_ns=get_sim_time("ns"))
-
-    def _sample_output(self, name: str) -> int | None:
-        try:
-            return self.tb_if.sample(name)
-        except ValueError:
-            return None

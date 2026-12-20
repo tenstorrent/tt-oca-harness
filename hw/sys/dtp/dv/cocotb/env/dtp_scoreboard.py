@@ -28,7 +28,9 @@ per observed item. Expected values never originate here.
                    or power-on reset withdraws the pending predictions.
   jtag2axi_status  expected: ``DtpJtag2AxiStatusRefModel``. Observed: the
                    DTMCS or DMI capture, on the bits the expected item
-                   masks.
+                   masks: the scan's TDO, or in the build without the TAP
+                   the capture value on the DMI TDR port of each
+                   ``DtpDmiTdrMonitor`` edge.
   ext_jtag_ports   expected: ``DtpExtJtagPortsRefModel``. Observed: the
                    outputs of each ``DtpExtJtagPortsMonitor`` sample; one
                    verdict per sample names every output that differs.
@@ -53,6 +55,7 @@ from ocah_lib import OcahScoreboard
 from pyuvm import ConfigDB
 
 from .dtp_axi_agent import DtpAxiAgent
+from .dtp_dmi_tdr_item import DtpDmiTdrItem
 from .dtp_expected_item import DtpAnalysisImp, DtpExpectedItem
 from .dtp_ext_jtag_ports_item import DtpExtJtagPortsItem
 from .dtp_jtag2axi_model import strobe_lanes
@@ -295,13 +298,26 @@ class DtpScoreboard(OcahScoreboard):
 
     def _compare_jtag2axi_status(self, observed: object, expected: object) -> None:
         """One verdict per bridge capture, on the bits the expected item masks."""
-        if not isinstance(observed, OcahJtagScanItem) or not isinstance(
+        if not isinstance(observed, (OcahJtagScanItem, DtpDmiTdrItem)) or not isinstance(
             expected, DtpJtag2AxiStatusItem
         ):
             raise TypeError(f"jtag2axi_status: unexpected pair {type(observed)}, {type(expected)}")
         if not expected.compare:
             return
-        captured = observed.tdo_value & expected.mask
+        if isinstance(observed, OcahJtagScanItem):
+            captured = observed.tdo_value
+        else:
+            captured = observed.ports[expected.target].rsp
+        if captured is None:
+            self.record_compare(
+                DTP_FEATURE_JTAG2AXI_STATUS,
+                passed=False,
+                expected=expected.describe(),
+                observed="X",
+                context=expected.context,
+            )
+            return
+        captured &= expected.mask
         self.record_compare(
             DTP_FEATURE_JTAG2AXI_STATUS,
             passed=expected.accepts(captured),
