@@ -11,7 +11,7 @@
 // build that passes these inputs to the outputs, and only publishes. The
 // cocotb twin is env/dtp_ext_jtag_ports_monitor.py.
 
-class dtp_ext_jtag_ports_monitor extends uvm_monitor;
+class dtp_ext_jtag_ports_monitor extends ocah_monitor;
   `uvm_component_utils(dtp_ext_jtag_ports_monitor)
 
   uvm_analysis_port #(dtp_ext_jtag_ports_item) item_ap;

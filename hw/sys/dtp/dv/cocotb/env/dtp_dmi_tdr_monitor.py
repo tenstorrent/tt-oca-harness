@@ -21,7 +21,8 @@ from __future__ import annotations
 
 from cocotb.triggers import First, ReadOnly
 from cocotb.utils import get_sim_time
-from pyuvm import ConfigDB, uvm_analysis_port, uvm_component
+from ocah_lib import OcahMonitor
+from pyuvm import ConfigDB, uvm_analysis_port
 
 from .dtp_dmi_tdr_item import DtpDmiTdrItem, DtpDmiTdrPort
 from .dtp_types import JTAG2AXI_TARGETS
@@ -29,7 +30,7 @@ from .dtp_types import JTAG2AXI_TARGETS
 __all__ = ["DtpDmiTdrMonitor"]
 
 
-class DtpDmiTdrMonitor(uvm_component):
+class DtpDmiTdrMonitor(OcahMonitor):
     """Request changes in, one item per rising edge of the external TCK out."""
 
     def build_phase(self) -> None:

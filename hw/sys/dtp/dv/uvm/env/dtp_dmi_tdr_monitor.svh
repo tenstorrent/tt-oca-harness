@@ -14,7 +14,7 @@
 // only in the build without the TAP, and only publishes. The cocotb twin is
 // env/dtp_dmi_tdr_monitor.py.
 
-class dtp_dmi_tdr_monitor extends uvm_monitor;
+class dtp_dmi_tdr_monitor extends ocah_monitor;
   `uvm_component_utils(dtp_dmi_tdr_monitor)
 
   uvm_analysis_port #(dtp_dmi_tdr_item) item_ap;
