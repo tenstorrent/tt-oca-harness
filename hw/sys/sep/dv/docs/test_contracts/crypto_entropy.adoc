@@ -169,7 +169,7 @@ the DUT BIW words.
 
 |CHK-E2E-SCOREBOARD
 |The test flips bit 0 of every popped BIW observe word before the grade, so each SHA block mismatches.
-|`CHK2 BIW-obs FAIL: mismatch=16 of 16`
+|`CHK-E2E-SCOREBOARD FAIL: sep_drbg_scoreboard CHK1..CHK5 report has a failure (sep_drbg_scoreboard: CHK1..CHK5 failure ...)`, after `CHK2 BIW-obs FAIL: mismatch=16 of 16`
 
 |CHK-SEED-SW
 |The software instantiate returns before the command request write, so no instantiate is issued.
@@ -1724,8 +1724,8 @@ recovery attempt.
 |`CHK-RAS-ENTROPY_FILL_STALL-SHAPE FAIL: rise_clk=21988 ack_clk=34353 falls_before_ack=[21988] ack_at_enable=0`
 
 |CHK-RAS-ENTROPY_FILL_STALL-CLEAR
-|The test compares the fall clock with one clock before the acknowledge in place of the 1-clock allowance after it, so the observed fall fails.
-|`CHK-RAS-ENTROPY_FILL_STALL-CLEAR FAIL: ack_clk=34350 fall_clk=34351 bound=2`
+|The test requires the fall at most one clock before the acknowledge in place of the 1-clock allowance after it, so the observed fall fails.
+|`CHK-RAS-ENTROPY_FILL_STALL-CLEAR FAIL: ack_clk=34353 fall_clk=34354 bound=1`
 
 |CHK-POOL-CAUSE-STALL
 |The test reads the stall cause bit of `IRQ_CAUSE` as 0.
@@ -1908,6 +1908,18 @@ watermark together; no vehicle asserts that pair.
 |CHK-ARM-MEN
 |The test skips the `MODULE_ENABLE` rise, so no arming edge occurs.
 |`CHK-ARM-MEN FAIL: detail='REPCNT_HI/module_enable HT_WATERMARK=0xffff want 0x0'`
+
+|CHK-ARM-MEN, entry arm
+|The entry pulse of a leg is only a `MODULE_ENABLE` fall, with no rise, so no arming edge occurs.
+|`CHK-ARM-MEN FAIL: detail='entry APT_LO (low) HT_WATERMARK 0x201 -> 0x201 want 0xffff'`
+
+|CHK-ARM-MEN, entry pre-arm
+|The pre-arm pulse is only a `MODULE_ENABLE` fall, so it does not move the watermark.
+|`CHK-ARM-MEN FAIL: detail='entry pre-arm APT_LO HT_WATERMARK 0x0 -> 0x0 want 0xffff'`
+
+|CTRL-ARM-ENTRY-PRE
+|The test skips the opposite-polarity pre-arm, so the watermark already holds the entry arm value before the entry pulse.
+|`CTRL-MISSING ARM-ENTRY-PRE: sel=REPCNT_HI pre=0x0 entry=0x0`
 
 |CHK-NO-ARM-FALL
 |The test pulses `MODULE_ENABLE` between the fall and the read, so an arming edge occurs where the fall must not arm.
@@ -2210,7 +2222,7 @@ tap is graded at the control bit only. The main-FIFO data path with
 
 |CHK-FIFO-CLOSED, underflow
 |The read-path samples pop nothing, so `FIFO_UNDERFLOW` never sets.
-|`CHK-FIFO-CLOSED FAIL: INTR_STATUS=0x0 after 18 empty FIFO_RDATA pops; expected FIFO_UNDERFLOW=1 FIFO_OVERFLOW=0`
+|`CHK-FIFO-CLOSED FAIL: INTR_STATUS=0x0 after 0 returned FIFO_RDATA pops of an empty FIFO; expected FIFO_UNDERFLOW=1 FIFO_OVERFLOW=0`
 
 |CHK-FIFO-CLOSED, response
 |The `FIFO_STATUS` read goes past the last ESRC register, so it answers SLVERR in place of OKAY.
