@@ -2345,7 +2345,7 @@ Also relevant, owned by <<phase2-mailbox-irq-pic,Mailbox, IRQ, PIC>>: <<sep_lock
 |4
 |no_cpu, IMG-SCR, +skip_fuse_sense
 |KM scrambler image with a mailbox report, `KM-FETCH` store monitor (observation-only)
-|Proves that, with `SCRAMBLER_CTRL` at 0x3 (enable 1, lock 1), a KM CPU byte store to byte 1 and then a halfword store to bytes 2-3 each leave `SCRAMBLER_CTRL` at 0x3 (`CHK-SSCR-SUBWORD`; `hw/ip/key_manager/regs/km_csr.rdl:581`, `:590`, `:597-603`). The KM CPU drives the stored byte or halfword on every byte lane, so byte lane 0 carries data with its strobe off; every outcome that AXI allows for a sub-word store gives 0x3, so the store response is not graded. Control `CTRL-SSCR-SUBWORD-PRE`: `SCRAMBLER_CTRL` reads 0x3 before the stores, and `KM-FETCH` shows exactly the two stores with the byte-1 strobe and then the bytes 2-3 strobe.
+|Proves that, with `SCRAMBLER_CTRL` at 0x3 (enable 1, lock 1), a KM CPU byte store to byte 1, a halfword store to bytes 2-3 and a byte store of 0 to byte 0 (ENABLE and LOCK) each leave `SCRAMBLER_CTRL` at 0x3 (`CHK-SSCR-SUBWORD`; `hw/ip/key_manager/regs/km_csr.rdl:581`, `:590`, `:597-603`). The KM CPU drives the stored byte or halfword on every byte lane, so in the first two stores byte lane 0 carries data with its strobe off; every outcome that AXI allows for a sub-word store gives 0x3, so the store response is not graded. Control `CTRL-SSCR-SUBWORD-PRE`: `SCRAMBLER_CTRL` reads 0x3 before the stores, and `KM-FETCH` shows exactly the three stores with the byte-1 strobe, the bytes 2-3 strobe and then the byte-0 strobe.
 
 |<<sep_km_mailbox_km_side_rand_test_p4_ro_write_leg,`sep_km_mailbox_km_side_rand_test`>> (extension leg)
 |4

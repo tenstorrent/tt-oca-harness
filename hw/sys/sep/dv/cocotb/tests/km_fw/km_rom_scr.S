@@ -25,8 +25,9 @@
 # for one phase word (PHASE_MAGIC | n, n = 1..5) that the host posts. With
 # PHASE_NEG_LOCK also set in the phase word (negative control), the two
 # phase 1 writes of SCRAMBLER_CTRL that set LOCK write it as 0, so the
-# register stays unlocked in boot 1, and the two sub-word stores run in the
-# other order (halfword first); the other stores and their bits do not change.
+# register stays unlocked in boot 1, and the first two sub-word stores run in
+# the other order (halfword first); the other stores and their bits do not
+# change.
 # Each
 # report is one message of at most 16 words with the separator on its last
 # word. After each message the image polls KM_STATUS.outbound_depth until it
@@ -43,8 +44,9 @@
 #   8   the 8 words after kB is written with the lock set
 #   9   SCRAMBLER_CTRL after a write of enable 0 / lock 1, 8 words
 #   9   SCRAMBLER_CTRL after a write of enable 1 / lock 0, 8 words
-#   2   SCRAMBLER_CTRL after a byte store of 0x03 to byte 1, then after a
-#       halfword store of 0 to bytes 2-3, both with the lock set
+#   3   SCRAMBLER_CTRL after a byte store of 0x03 to byte 1, after a
+#       halfword store of 0 to bytes 2-3, and after a byte store of 0 to
+#       byte 0, all with the lock set
 # Phase 2 (after a warm reset): 9   SCRAMBLER_CTRL, the 8 words, no key write
 # Phase 3 (after a cold reset): 2   SCRAMBLER_CTRL, SCRAMBLER_KEY after kB
 #                               8   the 8 words after the 8 stores to addrs8
@@ -376,7 +378,8 @@ phase1:
 
     // Sub-word stores with the lock set. The KM CPU drives the stored byte or
     // halfword on every lane and strobes only the addressed lanes, so lane 0
-    // carries 0x03 and then 0x00 with its strobe off.
+    // carries 0x03 and then 0x00 with its strobe off. The last store strobes
+    // byte 0 alone and writes 0 to ENABLE and LOCK.
     addi  x6, x0, (SCR_ENABLE | SCR_LOCK)
     getq  5, 2
     addi  x5, x5, 1                 // 0 unless PHASE_NEG_LOCK
@@ -385,6 +388,9 @@ phase1:
     lw    x14, SCR_CTRL_OFF(x4)
     put   x14
     sh    x0, (SCR_CTRL_OFF + 2)(x4)
+    lw    x14, SCR_CTRL_OFF(x4)
+    put   x14
+    sb    x0, SCR_CTRL_OFF(x4)
     lw    x14, SCR_CTRL_OFF(x4)
     put_last x14
     j     halt
@@ -397,6 +403,9 @@ subword_neg:
     lw    x14, SCR_CTRL_OFF(x4)
     put   x14
     sb    x6, (SCR_CTRL_OFF + 1)(x4)
+    lw    x14, SCR_CTRL_OFF(x4)
+    put   x14
+    sb    x0, SCR_CTRL_OFF(x4)
     lw    x14, SCR_CTRL_OFF(x4)
     put_last x14
     j     halt

@@ -729,8 +729,10 @@ def axi_lane_strobe(addr: int, access_bytes: int = 4, bus_bytes: int = AXI_BUS_B
 
 
 def _selftest() -> None:
-    # The EPOOL map row starts at the RDL register-block base.
-    assert window("EPOOL").base == sym("ENTROPY_POOL_REG_MAP_BASE_ADDR")
+    # The generated EPOOL map row starts at the base that
+    # hw/sys/sep/doc/fabric.adoc:56 states, an independent cross-check of the
+    # RDL-derived window.
+    assert window("EPOOL").base == 0x1095_0000
     assert pic("CSRNG command request done") == 24
     assert pic("KM mailbox IRQ") == 15
     assert agg_from_pic("KM mailbox IRQ") == 14
