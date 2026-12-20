@@ -41,8 +41,9 @@ window passes by construction; with stuck0 it fails. A poll reads
 
 Randomization (``SepSeededRng`` from the run seed, drawn before any stimulus):
 the ``balanced`` masks and permutation, the order of the three toggle moments,
-the fall instant of each moment (a fraction of the clean boot time of the same
-seed), the ``RAW_ENABLE`` value of each toggle leg, and the lane codes and
+the fall instant of each moment (at the boot and after_boot moments a fraction
+of the clean boot time of the same seed, at the bad_pattern moment W/4 + 128 to
+W/2 strobes after a window end), the ``RAW_ENABLE`` value of each toggle leg, and the lane codes and
 word positions of the window-fail pattern (per 64 words: 52 words with every
 lane 1, 4 with every lane 0, and 8 mixed words that set every lane triple to
 exactly two ones at least once, so it fails both adaptive-proportion limits
@@ -96,9 +97,21 @@ Checkers:
                     moment the fall comes 10% to 50% of the clean boot time after
                     the window-fail read below, so inside the second startup
                     window, and an old window resumed ends more than 64 strobes
-                    short. The rise clears the counts and
+                    short. At the bad_pattern moment stuck1 runs on every lane
+                    until APT_HI_TOTAL_FAILS reads above its value before, a
+                    window end, then W/4 + 128 to W/2 strobes more up to the fall,
+                    and the rise comes fewer than W - 64 strobes after that window
+                    end (the window counter keeps running while MODULE_ENABLE is
+                    0, ``architecture.adoc:125``). A DUT that keeps the test
+                    counts through the rise reads a first-window one count of at
+                    least W/4 + 128 + W/2, above the limit 3W/4
+                    (``entropy_source.rdl:394``), and opens the gate about a
+                    window late; one that keeps the window counter ends the old
+                    window early; one that keeps the latched failure (stuck1
+                    trips REPCNT) opens late: each fails the bound on every
+                    seed. The rise clears the counts and
                     previous samples of every test (``architecture.adoc:125``), so
-                    a stuck0 sample still in the pipeline at the bad_pattern
+                    a stuck1 sample still in the pipeline at the bad_pattern
                     moment starts a new run far below the repetition limit:
                     REPCNT_TOTAL_FAILS reads 0 again when BOOT_PHASE_DONE reads 1
                     (``rep_at_boot_done``). The other four counters at
@@ -112,8 +125,10 @@ Checkers:
                     the fall, and the line lists them (``graded``).
                     Control: IDLE 0 before the fall; the boot moment reads
                     BOOT_PHASE_DONE 0 last; boot and after_boot read both APT
-                    totals above 0 (leg=window_fail); bad_pattern reads REPCNT
-                    above 0 before the fall.
+                    totals above 0 (leg=window_fail); bad_pattern reads
+                    APT_HI_TOTAL_FAILS and REPCNT_TOTAL_FAILS above 0 before the
+                    fall, at least W/4 + 128 stuck1 strobes from the window end
+                    to the fall, and the rise fewer than W - 64 strobes after it.
   CHK-BOOT-TRANSIENT clean start with ``RAW_ENABLE`` 0; strobes W/4 to W/4 +
                     REPETITION_LIMIT + 8 after the enable carry stuck0, then the lanes
                     return to ``balanced``, so the run ends before strobe W/2 and only
@@ -205,6 +220,16 @@ BOOT_RISE_SLACK = 64
 ONE_WINDOW_MIN = WINDOW - BOOT_RISE_SLACK
 ONE_WINDOW_MAX = WINDOW + BOOT_RISE_SLACK
 BOOT_FALL_MIN_PM = 100
+# Bad-pattern moment: the fall comes BAD_FALL_MIN to BAD_FALL_MAX strobes of stuck1
+# after an APT_HI_TOTAL_FAILS increment, which marks a window end. A per-lane one
+# count kept through the rise is then at least BAD_FALL_MIN + W/2 after one window of
+# balanced samples, above the clean APT_PROPORTION_1BIT limit 3W/4
+# (entropy_source.rdl:394). The window counter keeps running while MODULE_ENABLE
+# is 0 (architecture.adoc:125). The control requires the rise fewer than
+# W - BOOT_RISE_SLACK strobes after that window end, so no window ends between the
+# increment and the rise, and an old window resumed after the rise ends early.
+BAD_FALL_MIN = WINDOW // 4 + 128
+BAD_FALL_MAX = WINDOW // 2
 NUM_LANES = 12
 MOMENTS = ("boot", "after_boot", "bad_pattern")
 BASELINE_PARK = ("otbn", "aes", "hmac", "kmac", "abr")
@@ -290,10 +315,15 @@ class Plan:
     raw: tuple[int, int, int]
     window_fail: tuple[Ones, ...]
 
+    @property
+    def bad_fall_strobes(self) -> int:
+        return BAD_FALL_MIN + self.bad_pattern_pm * (BAD_FALL_MAX - BAD_FALL_MIN) // 1000
+
     def describe(self) -> str:
         return (
             f"order={','.join(self.order)} boot_fall_pm={self.boot_pm} "
-            f"after_boot_delay_pm={self.after_boot_pm} bad_pattern_delay_pm={self.bad_pattern_pm} "
+            f"after_boot_delay_pm={self.after_boot_pm} "
+            f"bad_pattern_fall_strobes={self.bad_fall_strobes} "
             f"raw_enable={list(self.raw)} window={WINDOW} {describe(self.balanced)} "
             f"window_fail: {describe(self.window_fail)}"
         )
@@ -856,6 +886,50 @@ class sep_esrc_startup_gate_rand_test(sep_base_test):
         )
         return "" if seen else f"timeout:window_fail bound={bound}"
 
+    async def _bad_pattern_run(self, bound: int) -> tuple[str, tuple[int, int] | None]:
+        """Stuck1 on every lane until APT_HI_TOTAL_FAILS reads above its value before
+        (a window end), then ``plan.bad_fall_strobes`` more strobes. Returns a timeout
+        reason or "", and the marks (window_end_after, window_end_by): the window end
+        is after the first and at or before the second."""
+        reg = TOTAL_REG["apt_hi"]
+        mark = self.noise.mark()
+        base = _fld(reg, "FAIL_COUNT", await self._rd(TOTAL_ADDR["apt_hi"]))
+        self.noise.set_lanes([Stuck(1)] * NUM_LANES)
+        t = self._now()
+        while self._now() - t <= bound:
+            prev, mark = mark, self.noise.mark()
+            if _fld(reg, "FAIL_COUNT", await self._rd(TOTAL_ADDR["apt_hi"])) > base:
+                marks = (prev, self.noise.mark())
+                await self.noise.wait_words(self.plan.bad_fall_strobes, bound)
+                return "", marks
+        return f"timeout:apt_hi_window_end bound={bound}", None
+
+    def _bad_pattern_ctrl(
+        self,
+        before: dict[str, int] | None,
+        marks: tuple[int, int] | None,
+        fall_mark: int,
+        rise_mark: int,
+    ) -> None:
+        """CTRL-BOOT-TOGGLE of the bad_pattern moment: both stuck1 failures counted
+        before the fall, at least BAD_FALL_MIN stuck1 strobes from the window end to
+        the fall, and the rise inside the window that starts at that window end."""
+        apt_hi = before["apt_hi"] if before else 0
+        rep = before["rep"] if before else 0
+        fall = fall_mark - marks[1] if marks else 0
+        rise = rise_mark - marks[0] if marks else WINDOW
+        self.chk.ctrl(
+            "BOOT-TOGGLE",
+            apt_hi > 0 and rep > 0 and fall >= BAD_FALL_MIN and rise + BOOT_RISE_SLACK < WINDOW,
+            moment="bad_pattern",
+            apt_hi_before=apt_hi,
+            rep_before=rep,
+            fall_strobes_after_window_end=fall,
+            fall_min=BAD_FALL_MIN,
+            rise_strobes_after_window_end=rise,
+            rise_max=WINDOW - BOOT_RISE_SLACK - 1,
+        )
+
     async def _toggle_leg(self, moment: str, raw: int) -> None:
         """One fall moment with clean noise, then a rise: IDLE, restart, counters cleared."""
         plan = self.plan
@@ -867,6 +941,7 @@ class sep_esrc_startup_gate_rand_test(sep_base_test):
         idle_before = None
         last_done = None
         before: dict[str, int] | None = None
+        bad_marks: tuple[int, int] | None = None
         if moment == "boot":
             reason = await self._window_fail(moment, done_bound)
             t_fail = self._now()
@@ -899,28 +974,16 @@ class sep_esrc_startup_gate_rand_test(sep_base_test):
                 reason = f"timeout:boot_done bound={done_bound}"
             if moment == "after_boot" and not reason:
                 reason = await self._window_fail(moment, done_bound)
-            if moment == "bad_pattern" and not reason:
-                self.noise.set_lanes([Stuck(0)] * NUM_LANES)
-                rep_seen = 0
+            if moment == "bad_pattern":
                 t = self._now()
-                while self._now() - t <= done_bound:
-                    rep_seen = _fld(
-                        TOTAL_REG["rep"], "FAIL_COUNT", await self._rd(TOTAL_ADDR["rep"])
-                    )
-                    if rep_seen:
-                        break
-                self.chk.ctrl(
-                    "BOOT-TOGGLE",
-                    rep_seen > 0,
-                    moment=moment,
-                    rep_before=rep_seen,
-                    bound=done_bound,
-                )
-            pm = plan.after_boot_pm if moment == "after_boot" else plan.bad_pattern_pm
-            delay = pm * self.t_boot // 1000
+                if not reason:
+                    reason, bad_marks = await self._bad_pattern_run(done_bound)
+                delay = self._now() - t
+            else:
+                delay = plan.after_boot_pm * self.t_boot // 1000
+                if delay:
+                    await ClockCycles(dut.clk_i, delay)
             pre_fall_clk = delay
-            if delay:
-                await ClockCycles(dut.clk_i, delay)
             before = await self._totals()
             idle_before = _fld("MAIN_SM_STATUS", "IDLE", await self._sm())
             self.chk.ctrl(
@@ -930,6 +993,7 @@ class sep_esrc_startup_gate_rand_test(sep_base_test):
                 idle_before=idle_before,
                 delay_clk=delay,
             )
+        fall_mark = self.noise.mark()
         await self._enable(0)
         idle_ok, idle_clk, idle_bound = await self._wait_idle(f"toggle_{moment}")
         if not idle_ok and not reason:
@@ -938,6 +1002,8 @@ class sep_esrc_startup_gate_rand_test(sep_base_test):
         self.noise.set_lanes(list(plan.balanced), immediate=True)
         await self._enable(1)
         rise_mark = self.noise.mark()
+        if moment == "bad_pattern":
+            self._bad_pattern_ctrl(before, bad_marks, fall_mark, rise_mark)
         # REPCNT_TOTAL_FAILS is read first, before the first strobe after the rise;
         # the window counters fail only at a window end, a whole window later.
         after = await self._totals()

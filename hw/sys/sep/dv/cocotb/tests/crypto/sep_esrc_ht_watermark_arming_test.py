@@ -28,8 +28,11 @@ HT_WATERMARK :810-818; hw/ip/entropy_source/doc/architecture.adoc:131,133):
   INFO-HT-UNSUP-SEL the HT_WATERMARK_NUM readback after that write. Logged, not graded:
                    no text states the stored or read value of an unsupported selector.
   CHK-LOW-FALL     a low-mode watermark arms 0xFFFF and falls from it once health
-                   tests run. Control: HEALTH_TEST_CTRL.ENABLE reads back as written
-                   after the enable write (CTRL-LOW-FALL-ENABLE).
+                   tests run. The arm line also grades that HT_WATERMARK_NUM reads
+                   back the low-mode selector (rdl:802, sw = rw), so a dropped
+                   selector write that leaves another low mode selected fails.
+                   Control: HEALTH_TEST_CTRL.ENABLE reads back as written after the
+                   enable write (CTRL-LOW-FALL-ENABLE).
   CHK-RANDCFG      every encoding of enum WATERMARK_TEST (rdl:790-796) armed to its value.
   INFO-HT-WM-SOURCE for each of the five selectors and the unsupported value: the
                    selector readback, the arm value, the noise pattern, the word
@@ -225,12 +228,14 @@ class sep_esrc_ht_watermark_arming_test(sep_base_test):
 
     async def _check_low_fall(self, ht: SepHtWatermark, sel: int) -> None:
         await ht.write_num(sel)
+        sel_rb = await ht.read_num()
         await ht.pulse_module_enable()
         armed = await ht.read_watermark()
         self._grade(
             "CHK-LOW-FALL",
-            armed == ARM_LOW,
-            f"{sel_name(sel)} armed HT_WATERMARK=0x{armed:04x} want 0x{ARM_LOW:04x}",
+            armed == ARM_LOW and sel_rb == sel,
+            f"{sel_name(sel)} armed HT_WATERMARK=0x{armed:04x} want 0x{ARM_LOW:04x}, "
+            f"HT_WATERMARK_NUM sel_rb=0x{sel_rb:x} want 0x{sel:x}",
         )
         await ht.enable_sample_path()
         await ht.enable_health_tests()

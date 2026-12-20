@@ -96,7 +96,7 @@ Checkers:
   CTRL-TUNE-PIC16-LIVE before the legs, with INTR_ENABLE = PERSISTENT_FAILURE
                     only, an INTR_TEST pulse of that source sets its status bit
                     and raises PIC source 16, and its write-one clear drops the
-                    line (hw/sys/sep/doc/interrupts.adoc:109-111); then
+                    line (hw/sys/sep/doc/interrupts.adoc:110-112); then
                     INTR_ENABLE reads back AUTOTUNE_FAIL only.
   CHK-SCLK-DIV      for each divide value v of lane 0, written with
                     CTRL.MODULE_ENABLE and RING_OSC_ENABLE.ENABLE bit 0 clear:

@@ -923,7 +923,8 @@ Observation probe groups:
 * ESRC decorrelator input tap (`esrc_decor_noise_o`): bit i is
   `u_decorrelator.noise_i` of ESRC lane i, the decorrelator input bit that the
   ESRC noise force drives. Read-only. Users: the FCOV lane-pattern and
-  byte-mask points of the ESRC entries of the crypto and entropy area.
+  byte-mask points of the ESRC entries of the crypto and entropy area, and
+  `sep_esrc_observe_fifo_rand_test` (CHK-OBS-NOISE-TO-DECOR).
 * Entropy-pool AXI slave handshake tap (`entropy_pool_axi_hs_o`): the valid
   and ready nets of the five channels of `u_entropy_fifo`
   (`entropy_fifo_axi_req_i`, `entropy_fifo_axi_resp_o`) on every `clk_i`: bit
@@ -1311,8 +1312,8 @@ Observation probe groups:
   (`u_sep_crypto.entropy_muxed_req`, `entropy_muxed_rsp`); and, through the
   connection block, the probes `trng_reset_active_probe_o`, `crypto_edn_*`,
   `pool_edn_*`, `esrc_decor_bytes_o`, `esrc_decor_valid_o`,
-  `esrc_compress_vld_o`, `esrc_whiten_push_o`, `esrc_decor_noise_o`,
-  `esrc_downsample_count_o`, `esrc_stream_valid_gated_o`,
+  `esrc_compress_vld_o`, `esrc_compress_data_o`, `esrc_whiten_push_o`,
+  `esrc_decor_noise_o`, `esrc_downsample_count_o`, `esrc_stream_valid_gated_o`,
   `esrc_decor_div_lane0_o` and the ESRC FIFO integrity inject inputs. Owners: the owning tests of the crypto
   and entropy groups.
 * The covergroup sampler's direct reads of the WDT bark interrupt
@@ -1388,6 +1389,10 @@ Exceptions (a closed set):
   `esrc_cntr_inject_bit_i[4:0]` inverted and holds that copy at that value
   while the input stays 1, so the two copies disagree. That is the counter
   integrity error that latches `MAIN_SM_STATUS.ERR`.
+  The leaf draws the inverted bit below the width of the counter's register
+  field where one exists (the window, total-fails and alert-fails counters) and
+  below 16 for the per-lane and the 32-bit health-test counters, which have no
+  register field (a bench bound, not a specification value).
   `esrc_cntr_inject_bit_i[7:5]` selects the counter: 0 `REPCNT_TOTAL_FAILS`
   (`u_entropy_src_cntr_reg_repcnt`); 1 the window counter
   (`u_generator_complex.u_window_cntr`); 2, 3 and 4 the repetition-count,

@@ -79,9 +79,12 @@ grade: INFO-CHK2-FIFO-TRANSPORT records that CHK2_compress is not run, and
 CHK3/CHK4 grade the seed and genbits as in the default mode. Two
 more checks grade the read path while words reach the DRBG seed port:
 
-* CHK-FIFO-CLOSED: across the post-lock window, every ``FIFO_STATUS`` sample reads
-  LEVEL=0 and WPTR at its reset, and the FIFO_RDATA pops set
-  ``INTR_STATUS.FIFO_UNDERFLOW``, which is then cleared by W1C. The data an
+* CHK-FIFO-CLOSED: across the post-lock window, at least one ``FIFO_STATUS``
+  sample gets an OKAY response, every OKAY sample reads LEVEL=0 and WPTR at its
+  reset, and the FIFO_RDATA pops set
+  ``INTR_STATUS.FIFO_UNDERFLOW``, which is then cleared by W1C. No text states
+  the response of the ``FIFO_STATUS`` read, so INFO-FIFO-CLOSED-RESP logs it for
+  each sample, and a non-OKAY sample is not graded. The data an
   empty-FIFO pop returns is undefined (entropy_source.rdl) and is not graded.
   The window stays open until a full seed of words (SEED_WORDS) has crossed the
   seed port after the lock and the DRBG has packed a new seed.
@@ -122,6 +125,7 @@ import cocotb
 import pyuvm
 from cocotb.triggers import ClockCycles, NextTimeStep, ReadOnly, RisingEdge
 from env.sep_axi_agent import SepAxiItem, SepAxiOp
+from env.sep_decode_resp import RESP_CODE
 from env.sep_entropy_golden import SEED_WORDS
 from env.sep_fcov_gate import close_graded_window, open_graded_window, set_esrc_e2e_pass
 from env.sep_seeded_rng import SepSeededRng
@@ -481,7 +485,7 @@ class sep_esrc_e2e_smoke_test(sep_base_test):
             self.drbg_sb.grade_biw_obs(await self._drain_biw_obs())
         await self._grade(
             self.drbg_sb.report(),
-            "sep_drbg_scoreboard: CHK1..CHK5 report has a failure",
+            "CHK-E2E-SCOREBOARD FAIL: sep_drbg_scoreboard CHK1..CHK5 report has a failure",
         )
         self.logger.info(
             "CHK-E2E-SCOREBOARD PASS: strict CHK1..CHK5 entropy scoreboard report clean"
@@ -550,7 +554,8 @@ class sep_esrc_e2e_smoke_test(sep_base_test):
         await self.stop_fifo_drain()
         await self._grade(
             self.drbg_sb.report(),
-            "sep_drbg_scoreboard: CHK1..CHK5 report has a failure with the compressor bypassed",
+            "CHK-E2E-SCOREBOARD FAIL: sep_drbg_scoreboard CHK1..CHK5 report has a failure "
+            "with the compressor bypassed",
         )
         self.logger.info(
             "CHK-E2E-SCOREBOARD PASS: strict CHK1..CHK5 entropy scoreboard report clean "
@@ -703,7 +708,7 @@ class sep_esrc_e2e_smoke_test(sep_base_test):
             while not window["stop"]:
                 seq = SepEsrcFifoReadPathSeq("esrc_fifo_read_path", reads=READ_PATH_POPS)
                 await self.start_seq(seq)
-                window["samples"].append((seq.level, seq.wptr))
+                window["samples"].append((seq.level, seq.wptr, seq.status_resp))
                 await ClockCycles(cocotb.top.clk_i, READ_PATH_GAP)
 
         window["task"] = cocotb.start_soon(_sample())
@@ -720,13 +725,33 @@ class sep_esrc_e2e_smoke_test(sep_base_test):
         assembled = tap.assembled - window["assembled0"]
         accepted = tap.accepted - window["accepted0"]
         samples = window["samples"]
-        await self._grade(bool(samples), "CHK-FIFO-CLOSED FAIL: the read path was never sampled")
-        for idx, (level, wptr) in enumerate(samples):
+        # No text states the response of this read on the CPU-LSU path, and a
+        # non-OKAY read carries no LEVEL or WPTR, so only OKAY samples are graded.
+        okay = []
+        for idx, (level, wptr, resp) in enumerate(samples):
+            graded = resp == RESP_CODE["OKAY"]
+            self.logger.info(
+                "INFO-FIFO-CLOSED-RESP sample=%d resp=%d LEVEL=%d WPTR=%d graded=%s",
+                idx,
+                resp,
+                level,
+                wptr,
+                "CHK-FIFO-CLOSED" if graded else "none",
+            )
+            if graded:
+                okay.append((idx, level, wptr))
+        await self._grade(
+            bool(okay),
+            f"CHK-FIFO-CLOSED FAIL: {len(okay)} of {len(samples)} FIFO_STATUS samples got an "
+            "OKAY response; the read path was never sampled",
+        )
+        for idx, level, wptr in okay:
             await self._grade(
                 level == 0 and wptr == FIFO_WPTR_RESET,
                 f"CHK-FIFO-CLOSED FAIL: sample {idx} read FIFO_STATUS LEVEL={level} "
                 f"WPTR={wptr} with FIFO_CTRL.ENABLE=0 (expected LEVEL=0 WPTR={FIFO_WPTR_RESET})",
             )
+        resps = sorted({resp for _, _, resp in samples})
         pops = len(samples) * READ_PATH_POPS
 
         # The pops reached the FIFO: each one found it empty and latched
@@ -745,13 +770,16 @@ class sep_esrc_e2e_smoke_test(sep_base_test):
             f"CHK-FIFO-CLOSED FAIL: INTR_STATUS=0x{clr.rdata:08x} after a W1C of FIFO_UNDERFLOW",
         )
         self.logger.info(
-            "CHK-FIFO-CLOSED PASS: FIFO_CTRL.ENABLE=0 under FIPS_LOCK; %d FIFO_STATUS samples "
-            "read LEVEL=0 WPTR=%d while %d seed-port words crossed and the DRBG assembled "
+            "CHK-FIFO-CLOSED PASS: FIFO_CTRL.ENABLE=0 under FIPS_LOCK; %d of %d FIFO_STATUS "
+            "samples read OKAY and LEVEL=0 WPTR=%d (responses %s) while %d seed-port "
+            "words crossed and the DRBG assembled "
             "%d seed(s) and CSRNG accepted %d (bring-up to here: %d words, %d assembled, "
             "%d accepted); %d FIFO_RDATA pops set "
             "FIFO_UNDERFLOW (0x%08x), W1C cleared it (0x%08x)",
+            len(okay),
             len(samples),
             FIFO_WPTR_RESET,
+            resps,
             words,
             assembled,
             accepted,
