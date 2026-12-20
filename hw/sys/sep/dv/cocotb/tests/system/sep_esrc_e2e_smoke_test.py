@@ -135,6 +135,8 @@ from sep_base_test import sep_base_test
 from sep_reg_meta import CSRNG, EDN, ENTROPY_SOURCE, sym
 from seq_lib.sep_esrc_bringup_seq import (
     ESRC_FIFO_CTRL,
+    ESRC_FIFO_RDATA,
+    ESRC_FIFO_STATUS,
     SepEntropyCfg,
     SepEsrcFifoReadPathSeq,
     SepEsrcRegSeq,
@@ -189,6 +191,33 @@ CTRL_FIELDS = ENTROPY_SOURCE.fields("CTRL")
 BYPASS_CTRL_FIELDS = ("BYPASS_ENTROPY_COMPRESSOR", "SHA256_WHITENING_ENABLE", "DOWNSAMPLE_RATE")
 # Clocks the compressor bypass flow waits for its first entropy-pool beat.
 POOL_BEAT_TIMEOUT = 60_000
+
+
+class _FifoReadPathRespSeq(SepEsrcFifoReadPathSeq):
+    """SepEsrcFifoReadPathSeq that also keeps ``status_resp``, the AXI response
+    code of the FIFO_STATUS read."""
+
+    def __init__(self, name: str = "esrc_fifo_read_path", *, reads: int = 2) -> None:
+        super().__init__(name, reads=reads)
+        self.status_resp = -1
+
+    async def _read(self, addr: int) -> SepAxiItem:
+        item = SepAxiItem(f"esrc_rd_0x{addr:08x}")
+        item.op = SepAxiOp.READ
+        item.addr = addr
+        item.length = 4
+        await self.start_item(item)
+        await self.finish_item(item)
+        return item
+
+    async def body(self) -> None:
+        meta = ENTROPY_SOURCE.fields("FIFO_STATUS")
+        item = await self._read(ESRC_FIFO_STATUS)
+        self.status_resp = item.resp_code
+        self.level = (item.rdata & meta["LEVEL"]["bm"]) >> meta["LEVEL"]["bp"]
+        self.wptr = (item.rdata & meta["WPTR"]["bm"]) >> meta["WPTR"]["bp"]
+        for _ in range(self.reads):
+            await self._read(ESRC_FIFO_RDATA)
 
 
 def _known_bit(sig) -> int | None:
@@ -706,7 +735,7 @@ class sep_esrc_e2e_smoke_test(sep_base_test):
 
         async def _sample() -> None:
             while not window["stop"]:
-                seq = SepEsrcFifoReadPathSeq("esrc_fifo_read_path", reads=READ_PATH_POPS)
+                seq = _FifoReadPathRespSeq("esrc_fifo_read_path", reads=READ_PATH_POPS)
                 await self.start_seq(seq)
                 window["samples"].append((seq.level, seq.wptr, seq.status_resp))
                 await ClockCycles(cocotb.top.clk_i, READ_PATH_GAP)

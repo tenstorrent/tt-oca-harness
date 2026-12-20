@@ -447,8 +447,7 @@ class SepEsrcFifoReadPathSeq(uvm_sequence):
     pops reach an empty FIFO too. entropy_source.rdl says such a read returns
     undefined data and sets INTR_STATUS.FIFO_UNDERFLOW. The caller grades the
     status bits; the returned data is discarded. ``level`` / ``wptr`` are the
-    FIFO_STATUS fields read before the pops, and ``status_resp`` is the AXI
-    response code of that read.
+    FIFO_STATUS fields read before the pops.
     """
 
     def __init__(self, name: str = "esrc_fifo_read_path", *, reads: int = 2) -> None:
@@ -456,18 +455,10 @@ class SepEsrcFifoReadPathSeq(uvm_sequence):
         self.reads = reads
         self.level = -1
         self.wptr = -1
-        self.status_resp = -1
 
     async def body(self) -> None:
         meta = ENTROPY_SOURCE.fields("FIFO_STATUS")
-        item = SepAxiItem(f"esrc_rd_0x{ESRC_FIFO_STATUS:08x}")
-        item.op = SepAxiOp.READ
-        item.addr = ESRC_FIFO_STATUS
-        item.length = 4
-        await self.start_item(item)
-        await self.finish_item(item)
-        self.status_resp = item.resp_code
-        status = item.rdata
+        status = await _rd(self, ESRC_FIFO_STATUS)
         self.level = (status & meta["LEVEL"]["bm"]) >> meta["LEVEL"]["bp"]
         self.wptr = (status & meta["WPTR"]["bm"]) >> meta["WPTR"]["bp"]
         for _ in range(self.reads):
