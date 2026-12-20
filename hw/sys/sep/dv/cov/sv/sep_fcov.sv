@@ -2005,7 +2005,7 @@ module sep_fcov (
   always_comb begin
     cw_tag_busy = 1'b0;
     for (int i = 0; i < CwN; i++)
-      if ((4'(i) < cw_ob_n_q) && (cw_ob_tag_q[i] == cw_tag_q)) cw_tag_busy = 1'b1;
+    if ((4'(i) < cw_ob_n_q) && (cw_ob_tag_q[i] == cw_tag_q)) cw_tag_busy = 1'b1;
   end
   wire cw_quiet = (cw_bal_q == 6'd0) && (cw_obc_q == 6'd0) && !aw_hs && !w_hs && !b_hs;
 
@@ -2214,8 +2214,7 @@ module sep_fcov (
   logic sq_pend_any;
   always_comb begin
     sq_pend_any = 1'b0;
-    for (int i = 0; i < SpiQ; i++)
-      if ((5'(i) < sq_n_q) && sq_pend_q[i]) sq_pend_any = 1'b1;
+    for (int i = 0; i < SpiQ; i++) if ((5'(i) < sq_n_q) && sq_pend_q[i]) sq_pend_any = 1'b1;
   end
   wire sq_idle_run = cs_high && !s_act && (s_cmdqd == 4'd0) && !cw_accept && !sq_pend_any;
   wire sq_clear = (sw_ctrl && new_swrst) || (sq_idle_run && (sq_idle_q == 4'd8)) ||

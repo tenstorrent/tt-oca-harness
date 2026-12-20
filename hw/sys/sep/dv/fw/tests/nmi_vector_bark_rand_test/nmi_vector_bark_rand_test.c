@@ -497,8 +497,7 @@ static void vec_class_leg(void) {
             off |= 1u << i;
         }
         rise_clk[i] = 0u;
-        for (uint32_t k = 0; k < g_prm[P_RISE] && cnt <= held && rise_clk[i] < g_prm[P_RISE];
-             k++) {
+        for (uint32_t k = 0; k < g_prm[P_RISE] && cnt <= held && rise_clk[i] < g_prm[P_RISE]; k++) {
             cnt = wdt_get_count();
             rise_clk[i] = cycles() - t0;
         }

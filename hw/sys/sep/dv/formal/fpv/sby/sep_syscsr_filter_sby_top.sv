@@ -130,7 +130,7 @@ module sep_syscsr_filter_sby_top (
   `OCAH_FV_INITIAL_RESET(clk_i, rst_ni)
 `endif
 
-  sep_pkg::sep_system_peripherals_system_csr_axi_lite_req_t  filter_reg_req, thr_filter_reg_req;
+  sep_pkg::sep_system_peripherals_system_csr_axi_lite_req_t filter_reg_req, thr_filter_reg_req;
   sep_pkg::sep_system_peripherals_system_csr_axi_lite_resp_t filter_reg_resp, thr_filter_reg_resp;
   logic awheld, wheld, thr_awheld, thr_wheld;
 
