@@ -273,10 +273,14 @@ addrmap cpu_ctrl {
         field {
             hw = w;
             sw = r;
+            desc = "Number of smc_ext_interrupts_i inputs, as a count. They are the lowest
+                    lines of the num_cpu_interrupts CPU interrupt lines.";
         } num_ext_interrupts[16:8];
         field {
             hw = w;
             sw = r;
+            desc = "Number of interrupt lines from the SMC to the CPU cluster, as a count: the
+                    external inputs followed by the SMC-internal sources.";
         } num_cpu_interrupts[25:17];
         field {
             hw = w;
@@ -286,18 +290,22 @@ addrmap cpu_ctrl {
         field {
             hw = w;
             sw = r;
+            desc = "1 when the SMC is built without output address remapping.";
         } no_output_remap[32:32];
         field {
             hw = w;
             sw = r;
+            desc = "Number of CPU cores, as a count.";
         } num_cores[35:33];
         field {
             hw = w;
             sw = r;
+            desc = "Entries per mailbox, as a count.";
         } mailbox_depth[39:36];
         field {
             hw = w;
             sw = r;
+            desc = "Number of mailboxes, as a count.";
         } num_mailboxes[45:40];
     };
 

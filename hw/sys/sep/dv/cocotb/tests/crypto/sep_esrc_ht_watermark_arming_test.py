@@ -274,21 +274,22 @@ class sep_esrc_ht_watermark_arming_test(sep_base_test):
         """INFO-HT-WM-SOURCE: HT_WATERMARK after the fixed pattern of selector ``sel``.
 
         An unsupported ``sel`` runs the REPCNT_HI pattern and word count. The leg
-        grades nothing: a selector that does not settle to the written value
-        (``sel_settled=0``) or a pattern that delivers fewer words than asked
-        within the pacing bound (``short``) is logged on the record, not raised.
+        grades nothing: ``sel_settled`` is 1 when HT_WATERMARK_NUM reads back the
+        written ``sel``, and a selector that does not (``sel_settled=0``) or a
+        pattern that delivers fewer words than asked within the pacing bound
+        (``short``) is logged on the record, not raised.
         """
         pattern, want_words = _SOURCE_LEGS.get(sel, _SOURCE_LEGS[REPCNT_HI])
         await ht.hold_health_tests_off()
-        sel_settled = 1
         if sel in SUPPORTED:
             try:
                 await ht.write_num(sel)
             except AssertionError:
-                sel_settled = 0
+                pass
         else:
             await ht.write_unsupported(sel)
         sel_rb = await ht.read_num()
+        sel_settled = int(sel_rb == sel)
         await ht.pulse_module_enable()
         arm = await ht.read_watermark()
         noise = SepEsrcPatternNoise(logger=self.logger)

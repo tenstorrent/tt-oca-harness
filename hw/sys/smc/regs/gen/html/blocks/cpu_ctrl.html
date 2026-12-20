@@ -153,13 +153,13 @@
 <table>
 <tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
 <tr><td>63:46</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
-<tr><td>45:40</td><td>num_mailboxes</td><td>R</td><td>-</td><td>-</td></tr>
-<tr><td>39:36</td><td>mailbox_depth</td><td>R</td><td>-</td><td>-</td></tr>
-<tr><td>35:33</td><td>num_cores</td><td>R</td><td>-</td><td>-</td></tr>
-<tr><td>32</td><td>no_output_remap</td><td>R</td><td>-</td><td>-</td></tr>
+<tr><td>45:40</td><td>num_mailboxes</td><td>R</td><td>-</td><td>Number of mailboxes, as a count.</td></tr>
+<tr><td>39:36</td><td>mailbox_depth</td><td>R</td><td>-</td><td>Entries per mailbox, as a count.</td></tr>
+<tr><td>35:33</td><td>num_cores</td><td>R</td><td>-</td><td>Number of CPU cores, as a count.</td></tr>
+<tr><td>32</td><td>no_output_remap</td><td>R</td><td>-</td><td>1 when the SMC is built without output address remapping.</td></tr>
 <tr><td>31:26</td><td>sram_size</td><td>R</td><td>-</td><td>Total SRAM size is 2 ^ value bytes</td></tr>
-<tr><td>25:17</td><td>num_cpu_interrupts</td><td>R</td><td>-</td><td>-</td></tr>
-<tr><td>16:8</td><td>num_ext_interrupts</td><td>R</td><td>-</td><td>-</td></tr>
+<tr><td>25:17</td><td>num_cpu_interrupts</td><td>R</td><td>-</td><td>Number of interrupt lines from the SMC to the CPU cluster, as a count: the<br>external inputs followed by the SMC-internal sources.</td></tr>
+<tr><td>16:8</td><td>num_ext_interrupts</td><td>R</td><td>-</td><td>Number of smc_ext_interrupts_i inputs, as a count. They are the lowest<br>lines of the num_cpu_interrupts CPU interrupt lines.</td></tr>
 <tr><td>7:1</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
 <tr><td>0</td><td>chiplet_is_primary</td><td>R</td><td>-</td><td>Indicates if this chiplet is primary (1) or secondary (0). Driven by strap.</td></tr>
 </table>

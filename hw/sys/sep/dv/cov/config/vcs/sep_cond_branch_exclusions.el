@@ -58,7 +58,7 @@
 //      cannot waive an object that any leaf covered.
 //==================================================
 
-CHECKSUM: "2439617002 1233793020"
+CHECKSUM: "2822392761 1233793020"
 MODULE: abr_wrapper_key_reg
 ANNOTATION: "SEP-REGBLOCK-A1-STALL-COND: hw/ip/key_manager/regs/gen/sv/abr_wrapper_key_reg.sv:221-222 assigns cpuif_req_stall_rd and cpuif_req_stall_wr to constant '0 (generator comment: read and write latencies are balanced, stalls not required). A term that needs a stall to be 1, or a !(..stall..) term to be 0, cannot occur in any elaboration of this block. NOT waived: the cpuif_req, cpuif_req_is_wr and response-path terms, which move with bus traffic."
 Condition 160 "1986659825" "(cpuif_req & ( ! (((!cpuif_req_is_wr)) & cpuif_req_stall_rd) ) & ( ! (cpuif_req_is_wr & cpuif_req_stall_wr) )) 1 -1" (2 "101")
@@ -70,14 +70,14 @@ Condition 163 "333285110" "( ! (cpuif_req_is_wr & cpuif_req_stall_wr) ) 1 -1" (2
 Condition 164 "3073733329" "(cpuif_req_is_wr & cpuif_req_stall_wr) 1 -1" (1 "01")
 Condition 164 "3073733329" "(cpuif_req_is_wr & cpuif_req_stall_wr) 1 -1" (3 "11")
 
-CHECKSUM: "2439617002 691896667"
+CHECKSUM: "2822392761 691896667"
 MODULE: abr_wrapper_key_reg
 ANNOTATION: "SEP-REGBLOCK-A1-STALL-BRANCH: hw/ip/key_manager/regs/gen/sv/abr_wrapper_key_reg.sv:221-222 assigns cpuif_req_stall_rd/wr to constant '0, so the implicit else of each 'if(!cpuif_req_stall_*) axil_*_accept' in the AXI4-Lite request dispatch is unreachable. NOT waived: the axil_n_in_flight>=2 arm (response back-pressure) and the read/write arbitration arms, which a test can reach."
 Branch 1 "1722014690" "(axil_n_in_flight < 2'd2)" (1) "(axil_n_in_flight < 2'd2) 1,1,0,-,-,-,-"
 Branch 1 "1722014690" "(axil_n_in_flight < 2'd2)" (3) "(axil_n_in_flight < 2'd2) 1,0,-,1,0,-,-"
 Branch 1 "1722014690" "(axil_n_in_flight < 2'd2)" (5) "(axil_n_in_flight < 2'd2) 1,0,-,0,-,1,0"
 
-CHECKSUM: "4184193733 3994493934"
+CHECKSUM: "1241756094 3994493934"
 MODULE: aes_wrapper_key_reg
 ANNOTATION: "SEP-REGBLOCK-A1-STALL-COND: hw/ip/key_manager/regs/gen/sv/aes_wrapper_key_reg.sv:221-222 assigns cpuif_req_stall_rd and cpuif_req_stall_wr to constant '0 (generator comment: read and write latencies are balanced, stalls not required). A term that needs a stall to be 1, or a !(..stall..) term to be 0, cannot occur in any elaboration of this block. NOT waived: the cpuif_req, cpuif_req_is_wr and response-path terms, which move with bus traffic."
 Condition 47 "1986659825" "(cpuif_req & ( ! (((!cpuif_req_is_wr)) & cpuif_req_stall_rd) ) & ( ! (cpuif_req_is_wr & cpuif_req_stall_wr) )) 1 -1" (2 "101")
@@ -89,14 +89,14 @@ Condition 50 "333285110" "( ! (cpuif_req_is_wr & cpuif_req_stall_wr) ) 1 -1" (2 
 Condition 51 "3073733329" "(cpuif_req_is_wr & cpuif_req_stall_wr) 1 -1" (1 "01")
 Condition 51 "3073733329" "(cpuif_req_is_wr & cpuif_req_stall_wr) 1 -1" (3 "11")
 
-CHECKSUM: "4184193733 181542071"
+CHECKSUM: "1241756094 181542071"
 MODULE: aes_wrapper_key_reg
 ANNOTATION: "SEP-REGBLOCK-A1-STALL-BRANCH: hw/ip/key_manager/regs/gen/sv/aes_wrapper_key_reg.sv:221-222 assigns cpuif_req_stall_rd/wr to constant '0, so the implicit else of each 'if(!cpuif_req_stall_*) axil_*_accept' in the AXI4-Lite request dispatch is unreachable. NOT waived: the axil_n_in_flight>=2 arm (response back-pressure) and the read/write arbitration arms, which a test can reach."
 Branch 1 "1722014690" "(axil_n_in_flight < 2'd2)" (1) "(axil_n_in_flight < 2'd2) 1,1,0,-,-,-,-"
 Branch 1 "1722014690" "(axil_n_in_flight < 2'd2)" (3) "(axil_n_in_flight < 2'd2) 1,0,-,1,0,-,-"
 Branch 1 "1722014690" "(axil_n_in_flight < 2'd2)" (5) "(axil_n_in_flight < 2'd2) 1,0,-,0,-,1,0"
 
-CHECKSUM: "2808571631 3808596618"
+CHECKSUM: "2873109842 3808596618"
 MODULE: alias_remap_reg
 ANNOTATION: "SEP-REGBLOCK-A1-STALL-COND: hw/ip/axi_alias_remap/regs/gen/sv/alias_remap_reg.sv:220-221 assigns cpuif_req_stall_rd and cpuif_req_stall_wr to constant '0 (generator comment: read and write latencies are balanced, stalls not required). A term that needs a stall to be 1, or a !(..stall..) term to be 0, cannot occur in any elaboration of this block. NOT waived: the cpuif_req, cpuif_req_is_wr and response-path terms, which move with bus traffic."
 Condition 34 "1986659825" "(cpuif_req & ( ! (((!cpuif_req_is_wr)) & cpuif_req_stall_rd) ) & ( ! (cpuif_req_is_wr & cpuif_req_stall_wr) )) 1 -1" (2 "101")
@@ -108,14 +108,14 @@ Condition 37 "333285110" "( ! (cpuif_req_is_wr & cpuif_req_stall_wr) ) 1 -1" (2 
 Condition 38 "3073733329" "(cpuif_req_is_wr & cpuif_req_stall_wr) 1 -1" (1 "01")
 Condition 38 "3073733329" "(cpuif_req_is_wr & cpuif_req_stall_wr) 1 -1" (3 "11")
 
-CHECKSUM: "2808571631 1297930971"
+CHECKSUM: "2873109842 1297930971"
 MODULE: alias_remap_reg
 ANNOTATION: "SEP-REGBLOCK-A1-STALL-BRANCH: hw/ip/axi_alias_remap/regs/gen/sv/alias_remap_reg.sv:220-221 assigns cpuif_req_stall_rd/wr to constant '0, so the implicit else of each 'if(!cpuif_req_stall_*) axil_*_accept' in the AXI4-Lite request dispatch is unreachable. NOT waived: the axil_n_in_flight>=2 arm (response back-pressure) and the read/write arbitration arms, which a test can reach."
 Branch 1 "1722014690" "(axil_n_in_flight < 2'd2)" (1) "(axil_n_in_flight < 2'd2) 1,1,0,-,-,-,-"
 Branch 1 "1722014690" "(axil_n_in_flight < 2'd2)" (3) "(axil_n_in_flight < 2'd2) 1,0,-,1,0,-,-"
 Branch 1 "1722014690" "(axil_n_in_flight < 2'd2)" (5) "(axil_n_in_flight < 2'd2) 1,0,-,0,-,1,0"
 
-CHECKSUM: "2500306553 2905984892"
+CHECKSUM: "3840202528 2905984892"
 MODULE: efuse_interface_ctrl_reg
 ANNOTATION: "SEP-REGBLOCK-A1-STALL-COND: hw/ip/efuse/regs/gen/sv/efuse_interface_ctrl_reg.sv:83-84 assigns cpuif_req_stall_rd and cpuif_req_stall_wr to constant '0 (generator comment: read and write latencies are balanced, stalls not required). A term that needs a stall to be 1, or a !(..stall..) term to be 0, cannot occur in any elaboration of this block. NOT waived: the cpuif_req, cpuif_req_is_wr and response-path terms, which move with bus traffic."
 Condition 95 "1986659825" "(cpuif_req & ( ! (((!cpuif_req_is_wr)) & cpuif_req_stall_rd) ) & ( ! (cpuif_req_is_wr & cpuif_req_stall_wr) )) 1 -1" (2 "101")
@@ -127,7 +127,7 @@ Condition 98 "333285110" "( ! (cpuif_req_is_wr & cpuif_req_stall_wr) ) 1 -1" (2 
 Condition 99 "3073733329" "(cpuif_req_is_wr & cpuif_req_stall_wr) 1 -1" (1 "01")
 Condition 99 "3073733329" "(cpuif_req_is_wr & cpuif_req_stall_wr) 1 -1" (3 "11")
 
-CHECKSUM: "4139518191 1460959970"
+CHECKSUM: "3584043847 1460959970"
 MODULE: efuse_shim_ctrl_reg
 ANNOTATION: "SEP-REGBLOCK-A1-STALL-COND: hw/ip/efuse/dv/models/regs/gen/sv/efuse_shim_ctrl_reg.sv:220-221 assigns cpuif_req_stall_rd and cpuif_req_stall_wr to constant '0 (generator comment: read and write latencies are balanced, stalls not required). A term that needs a stall to be 1, or a !(..stall..) term to be 0, cannot occur in any elaboration of this block. NOT waived: the cpuif_req, cpuif_req_is_wr and response-path terms, which move with bus traffic."
 Condition 24 "1986659825" "(cpuif_req & ( ! (((!cpuif_req_is_wr)) & cpuif_req_stall_rd) ) & ( ! (cpuif_req_is_wr & cpuif_req_stall_wr) )) 1 -1" (2 "101")
@@ -139,14 +139,14 @@ Condition 27 "333285110" "( ! (cpuif_req_is_wr & cpuif_req_stall_wr) ) 1 -1" (2 
 Condition 28 "3073733329" "(cpuif_req_is_wr & cpuif_req_stall_wr) 1 -1" (1 "01")
 Condition 28 "3073733329" "(cpuif_req_is_wr & cpuif_req_stall_wr) 1 -1" (3 "11")
 
-CHECKSUM: "4139518191 2181345026"
+CHECKSUM: "3584043847 2181345026"
 MODULE: efuse_shim_ctrl_reg
 ANNOTATION: "SEP-REGBLOCK-A1-STALL-BRANCH: hw/ip/efuse/dv/models/regs/gen/sv/efuse_shim_ctrl_reg.sv:220-221 assigns cpuif_req_stall_rd/wr to constant '0, so the implicit else of each 'if(!cpuif_req_stall_*) axil_*_accept' in the AXI4-Lite request dispatch is unreachable. NOT waived: the axil_n_in_flight>=2 arm (response back-pressure) and the read/write arbitration arms, which a test can reach."
 Branch 1 "1722014690" "(axil_n_in_flight < 2'd2)" (1) "(axil_n_in_flight < 2'd2) 1,1,0,-,-,-,-"
 Branch 1 "1722014690" "(axil_n_in_flight < 2'd2)" (3) "(axil_n_in_flight < 2'd2) 1,0,-,1,0,-,-"
 Branch 1 "1722014690" "(axil_n_in_flight < 2'd2)" (5) "(axil_n_in_flight < 2'd2) 1,0,-,0,-,1,0"
 
-CHECKSUM: "1640343803 2271730998"
+CHECKSUM: "3158703615 2271730998"
 MODULE: filter_ctrl_reg
 ANNOTATION: "SEP-REGBLOCK-A1-STALL-COND: hw/ip/axi_filter/regs/gen/sv/filter_ctrl_reg.sv:221-222 assigns cpuif_req_stall_rd and cpuif_req_stall_wr to constant '0 (generator comment: read and write latencies are balanced, stalls not required). A term that needs a stall to be 1, or a !(..stall..) term to be 0, cannot occur in any elaboration of this block. NOT waived: the cpuif_req, cpuif_req_is_wr and response-path terms, which move with bus traffic."
 Condition 53 "1986659825" "(cpuif_req & ( ! (((!cpuif_req_is_wr)) & cpuif_req_stall_rd) ) & ( ! (cpuif_req_is_wr & cpuif_req_stall_wr) )) 1 -1" (2 "101")
@@ -158,14 +158,14 @@ Condition 56 "333285110" "( ! (cpuif_req_is_wr & cpuif_req_stall_wr) ) 1 -1" (2 
 Condition 57 "3073733329" "(cpuif_req_is_wr & cpuif_req_stall_wr) 1 -1" (1 "01")
 Condition 57 "3073733329" "(cpuif_req_is_wr & cpuif_req_stall_wr) 1 -1" (3 "11")
 
-CHECKSUM: "1640343803 363877172"
+CHECKSUM: "3158703615 363877172"
 MODULE: filter_ctrl_reg
 ANNOTATION: "SEP-REGBLOCK-A1-STALL-BRANCH: hw/ip/axi_filter/regs/gen/sv/filter_ctrl_reg.sv:221-222 assigns cpuif_req_stall_rd/wr to constant '0, so the implicit else of each 'if(!cpuif_req_stall_*) axil_*_accept' in the AXI4-Lite request dispatch is unreachable. NOT waived: the axil_n_in_flight>=2 arm (response back-pressure) and the read/write arbitration arms, which a test can reach."
 Branch 1 "1722014690" "(axil_n_in_flight < 2'd2)" (1) "(axil_n_in_flight < 2'd2) 1,1,0,-,-,-,-"
 Branch 1 "1722014690" "(axil_n_in_flight < 2'd2)" (3) "(axil_n_in_flight < 2'd2) 1,0,-,1,0,-,-"
 Branch 1 "1722014690" "(axil_n_in_flight < 2'd2)" (5) "(axil_n_in_flight < 2'd2) 1,0,-,0,-,1,0"
 
-CHECKSUM: "2576973593 3994493934"
+CHECKSUM: "2546837223 3994493934"
 MODULE: hmac_wrapper_key_reg
 ANNOTATION: "SEP-REGBLOCK-A1-STALL-COND: hw/ip/key_manager/regs/gen/sv/hmac_wrapper_key_reg.sv:221-222 assigns cpuif_req_stall_rd and cpuif_req_stall_wr to constant '0 (generator comment: read and write latencies are balanced, stalls not required). A term that needs a stall to be 1, or a !(..stall..) term to be 0, cannot occur in any elaboration of this block. NOT waived: the cpuif_req, cpuif_req_is_wr and response-path terms, which move with bus traffic."
 Condition 47 "1986659825" "(cpuif_req & ( ! (((!cpuif_req_is_wr)) & cpuif_req_stall_rd) ) & ( ! (cpuif_req_is_wr & cpuif_req_stall_wr) )) 1 -1" (2 "101")
@@ -177,14 +177,14 @@ Condition 50 "333285110" "( ! (cpuif_req_is_wr & cpuif_req_stall_wr) ) 1 -1" (2 
 Condition 51 "3073733329" "(cpuif_req_is_wr & cpuif_req_stall_wr) 1 -1" (1 "01")
 Condition 51 "3073733329" "(cpuif_req_is_wr & cpuif_req_stall_wr) 1 -1" (3 "11")
 
-CHECKSUM: "2576973593 181542071"
+CHECKSUM: "2546837223 181542071"
 MODULE: hmac_wrapper_key_reg
 ANNOTATION: "SEP-REGBLOCK-A1-STALL-BRANCH: hw/ip/key_manager/regs/gen/sv/hmac_wrapper_key_reg.sv:221-222 assigns cpuif_req_stall_rd/wr to constant '0, so the implicit else of each 'if(!cpuif_req_stall_*) axil_*_accept' in the AXI4-Lite request dispatch is unreachable. NOT waived: the axil_n_in_flight>=2 arm (response back-pressure) and the read/write arbitration arms, which a test can reach."
 Branch 1 "1722014690" "(axil_n_in_flight < 2'd2)" (1) "(axil_n_in_flight < 2'd2) 1,1,0,-,-,-,-"
 Branch 1 "1722014690" "(axil_n_in_flight < 2'd2)" (3) "(axil_n_in_flight < 2'd2) 1,0,-,1,0,-,-"
 Branch 1 "1722014690" "(axil_n_in_flight < 2'd2)" (5) "(axil_n_in_flight < 2'd2) 1,0,-,0,-,1,0"
 
-CHECKSUM: "374592714 3994493934"
+CHECKSUM: "2446986024 3994493934"
 MODULE: kmac_wrapper_key_reg
 ANNOTATION: "SEP-REGBLOCK-A1-STALL-COND: hw/ip/key_manager/regs/gen/sv/kmac_wrapper_key_reg.sv:221-222 assigns cpuif_req_stall_rd and cpuif_req_stall_wr to constant '0 (generator comment: read and write latencies are balanced, stalls not required). A term that needs a stall to be 1, or a !(..stall..) term to be 0, cannot occur in any elaboration of this block. NOT waived: the cpuif_req, cpuif_req_is_wr and response-path terms, which move with bus traffic."
 Condition 47 "1986659825" "(cpuif_req & ( ! (((!cpuif_req_is_wr)) & cpuif_req_stall_rd) ) & ( ! (cpuif_req_is_wr & cpuif_req_stall_wr) )) 1 -1" (2 "101")
@@ -196,14 +196,14 @@ Condition 50 "333285110" "( ! (cpuif_req_is_wr & cpuif_req_stall_wr) ) 1 -1" (2 
 Condition 51 "3073733329" "(cpuif_req_is_wr & cpuif_req_stall_wr) 1 -1" (1 "01")
 Condition 51 "3073733329" "(cpuif_req_is_wr & cpuif_req_stall_wr) 1 -1" (3 "11")
 
-CHECKSUM: "374592714 181542071"
+CHECKSUM: "2446986024 181542071"
 MODULE: kmac_wrapper_key_reg
 ANNOTATION: "SEP-REGBLOCK-A1-STALL-BRANCH: hw/ip/key_manager/regs/gen/sv/kmac_wrapper_key_reg.sv:221-222 assigns cpuif_req_stall_rd/wr to constant '0, so the implicit else of each 'if(!cpuif_req_stall_*) axil_*_accept' in the AXI4-Lite request dispatch is unreachable. NOT waived: the axil_n_in_flight>=2 arm (response back-pressure) and the read/write arbitration arms, which a test can reach."
 Branch 1 "1722014690" "(axil_n_in_flight < 2'd2)" (1) "(axil_n_in_flight < 2'd2) 1,1,0,-,-,-,-"
 Branch 1 "1722014690" "(axil_n_in_flight < 2'd2)" (3) "(axil_n_in_flight < 2'd2) 1,0,-,1,0,-,-"
 Branch 1 "1722014690" "(axil_n_in_flight < 2'd2)" (5) "(axil_n_in_flight < 2'd2) 1,0,-,0,-,1,0"
 
-CHECKSUM: "3179974736 3746136994"
+CHECKSUM: "264175330 3746136994"
 MODULE: km_csr_reg
 ANNOTATION: "SEP-REGBLOCK-A1-STALL-COND: hw/ip/key_manager/regs/gen/sv/km_csr_reg.sv:221-222 assigns cpuif_req_stall_rd and cpuif_req_stall_wr to constant '0 (generator comment: read and write latencies are balanced, stalls not required). A term that needs a stall to be 1, or a !(..stall..) term to be 0, cannot occur in any elaboration of this block. NOT waived: the cpuif_req, cpuif_req_is_wr and response-path terms, which move with bus traffic."
 Condition 1301 "1986659825" "(cpuif_req & ( ! (((!cpuif_req_is_wr)) & cpuif_req_stall_rd) ) & ( ! (cpuif_req_is_wr & cpuif_req_stall_wr) )) 1 -1" (2 "101")
@@ -215,14 +215,14 @@ Condition 1304 "333285110" "( ! (cpuif_req_is_wr & cpuif_req_stall_wr) ) 1 -1" (
 Condition 1305 "3073733329" "(cpuif_req_is_wr & cpuif_req_stall_wr) 1 -1" (1 "01")
 Condition 1305 "3073733329" "(cpuif_req_is_wr & cpuif_req_stall_wr) 1 -1" (3 "11")
 
-CHECKSUM: "3179974736 4254605598"
+CHECKSUM: "264175330 4254605598"
 MODULE: km_csr_reg
 ANNOTATION: "SEP-REGBLOCK-A1-STALL-BRANCH: hw/ip/key_manager/regs/gen/sv/km_csr_reg.sv:221-222 assigns cpuif_req_stall_rd/wr to constant '0, so the implicit else of each 'if(!cpuif_req_stall_*) axil_*_accept' in the AXI4-Lite request dispatch is unreachable. NOT waived: the axil_n_in_flight>=2 arm (response back-pressure) and the read/write arbitration arms, which a test can reach."
 Branch 1 "1722014690" "(axil_n_in_flight < 2'd2)" (1) "(axil_n_in_flight < 2'd2) 1,1,0,-,-,-,-"
 Branch 1 "1722014690" "(axil_n_in_flight < 2'd2)" (3) "(axil_n_in_flight < 2'd2) 1,0,-,1,0,-,-"
 Branch 1 "1722014690" "(axil_n_in_flight < 2'd2)" (5) "(axil_n_in_flight < 2'd2) 1,0,-,0,-,1,0"
 
-CHECKSUM: "1136460664 1508870659"
+CHECKSUM: "2208677133 1508870659"
 MODULE: km_drbg_sampler_reg
 ANNOTATION: "SEP-REGBLOCK-A1-STALL-COND: hw/ip/key_manager/regs/gen/sv/km_drbg_sampler_reg.sv:221-222 assigns cpuif_req_stall_rd and cpuif_req_stall_wr to constant '0 (generator comment: read and write latencies are balanced, stalls not required). A term that needs a stall to be 1, or a !(..stall..) term to be 0, cannot occur in any elaboration of this block. NOT waived: the cpuif_req, cpuif_req_is_wr and response-path terms, which move with bus traffic."
 Condition 64 "1986659825" "(cpuif_req & ( ! (((!cpuif_req_is_wr)) & cpuif_req_stall_rd) ) & ( ! (cpuif_req_is_wr & cpuif_req_stall_wr) )) 1 -1" (2 "101")
@@ -234,14 +234,14 @@ Condition 67 "333285110" "( ! (cpuif_req_is_wr & cpuif_req_stall_wr) ) 1 -1" (2 
 Condition 68 "3073733329" "(cpuif_req_is_wr & cpuif_req_stall_wr) 1 -1" (1 "01")
 Condition 68 "3073733329" "(cpuif_req_is_wr & cpuif_req_stall_wr) 1 -1" (3 "11")
 
-CHECKSUM: "1136460664 2291590634"
+CHECKSUM: "2208677133 2291590634"
 MODULE: km_drbg_sampler_reg
 ANNOTATION: "SEP-REGBLOCK-A1-STALL-BRANCH: hw/ip/key_manager/regs/gen/sv/km_drbg_sampler_reg.sv:221-222 assigns cpuif_req_stall_rd/wr to constant '0, so the implicit else of each 'if(!cpuif_req_stall_*) axil_*_accept' in the AXI4-Lite request dispatch is unreachable. NOT waived: the axil_n_in_flight>=2 arm (response back-pressure) and the read/write arbitration arms, which a test can reach."
 Branch 1 "1722014690" "(axil_n_in_flight < 2'd2)" (1) "(axil_n_in_flight < 2'd2) 1,1,0,-,-,-,-"
 Branch 1 "1722014690" "(axil_n_in_flight < 2'd2)" (3) "(axil_n_in_flight < 2'd2) 1,0,-,1,0,-,-"
 Branch 1 "1722014690" "(axil_n_in_flight < 2'd2)" (5) "(axil_n_in_flight < 2'd2) 1,0,-,0,-,1,0"
 
-CHECKSUM: "351320961 1654758731"
+CHECKSUM: "3303118841 1654758731"
 MODULE: km_mailbox_km_reg
 ANNOTATION: "SEP-REGBLOCK-A1-STALL-COND: hw/ip/key_manager/regs/gen/sv/km_mailbox_km_reg.sv:221-222 assigns cpuif_req_stall_rd and cpuif_req_stall_wr to constant '0 (generator comment: read and write latencies are balanced, stalls not required). A term that needs a stall to be 1, or a !(..stall..) term to be 0, cannot occur in any elaboration of this block. NOT waived: the cpuif_req, cpuif_req_is_wr and response-path terms, which move with bus traffic."
 Condition 133 "1986659825" "(cpuif_req & ( ! (((!cpuif_req_is_wr)) & cpuif_req_stall_rd) ) & ( ! (cpuif_req_is_wr & cpuif_req_stall_wr) )) 1 -1" (2 "101")
@@ -253,14 +253,14 @@ Condition 136 "333285110" "( ! (cpuif_req_is_wr & cpuif_req_stall_wr) ) 1 -1" (2
 Condition 137 "3073733329" "(cpuif_req_is_wr & cpuif_req_stall_wr) 1 -1" (1 "01")
 Condition 137 "3073733329" "(cpuif_req_is_wr & cpuif_req_stall_wr) 1 -1" (3 "11")
 
-CHECKSUM: "351320961 148191721"
+CHECKSUM: "3303118841 148191721"
 MODULE: km_mailbox_km_reg
 ANNOTATION: "SEP-REGBLOCK-A1-STALL-BRANCH: hw/ip/key_manager/regs/gen/sv/km_mailbox_km_reg.sv:221-222 assigns cpuif_req_stall_rd/wr to constant '0, so the implicit else of each 'if(!cpuif_req_stall_*) axil_*_accept' in the AXI4-Lite request dispatch is unreachable. NOT waived: the axil_n_in_flight>=2 arm (response back-pressure) and the read/write arbitration arms, which a test can reach."
 Branch 1 "1722014690" "(axil_n_in_flight < 2'd2)" (1) "(axil_n_in_flight < 2'd2) 1,1,0,-,-,-,-"
 Branch 1 "1722014690" "(axil_n_in_flight < 2'd2)" (3) "(axil_n_in_flight < 2'd2) 1,0,-,1,0,-,-"
 Branch 1 "1722014690" "(axil_n_in_flight < 2'd2)" (5) "(axil_n_in_flight < 2'd2) 1,0,-,0,-,1,0"
 
-CHECKSUM: "1039206089 945047656"
+CHECKSUM: "273440594 945047656"
 MODULE: km_mailbox_sep_reg
 ANNOTATION: "SEP-REGBLOCK-A1-STALL-COND: hw/ip/key_manager/regs/gen/sv/km_mailbox_sep_reg.sv:221-222 assigns cpuif_req_stall_rd and cpuif_req_stall_wr to constant '0 (generator comment: read and write latencies are balanced, stalls not required). A term that needs a stall to be 1, or a !(..stall..) term to be 0, cannot occur in any elaboration of this block. NOT waived: the cpuif_req, cpuif_req_is_wr and response-path terms, which move with bus traffic."
 Condition 133 "1986659825" "(cpuif_req & ( ! (((!cpuif_req_is_wr)) & cpuif_req_stall_rd) ) & ( ! (cpuif_req_is_wr & cpuif_req_stall_wr) )) 1 -1" (2 "101")
@@ -272,14 +272,14 @@ Condition 136 "333285110" "( ! (cpuif_req_is_wr & cpuif_req_stall_wr) ) 1 -1" (2
 Condition 137 "3073733329" "(cpuif_req_is_wr & cpuif_req_stall_wr) 1 -1" (1 "01")
 Condition 137 "3073733329" "(cpuif_req_is_wr & cpuif_req_stall_wr) 1 -1" (3 "11")
 
-CHECKSUM: "1039206089 1103564498"
+CHECKSUM: "273440594 1103564498"
 MODULE: km_mailbox_sep_reg
 ANNOTATION: "SEP-REGBLOCK-A1-STALL-BRANCH: hw/ip/key_manager/regs/gen/sv/km_mailbox_sep_reg.sv:221-222 assigns cpuif_req_stall_rd/wr to constant '0, so the implicit else of each 'if(!cpuif_req_stall_*) axil_*_accept' in the AXI4-Lite request dispatch is unreachable. NOT waived: the axil_n_in_flight>=2 arm (response back-pressure) and the read/write arbitration arms, which a test can reach."
 Branch 1 "1722014690" "(axil_n_in_flight < 2'd2)" (1) "(axil_n_in_flight < 2'd2) 1,1,0,-,-,-,-"
 Branch 1 "1722014690" "(axil_n_in_flight < 2'd2)" (3) "(axil_n_in_flight < 2'd2) 1,0,-,1,0,-,-"
 Branch 1 "1722014690" "(axil_n_in_flight < 2'd2)" (5) "(axil_n_in_flight < 2'd2) 1,0,-,0,-,1,0"
 
-CHECKSUM: "186011035 1863524742"
+CHECKSUM: "4070679992 1863524742"
 MODULE: otbn_wrapper_key_reg
 ANNOTATION: "SEP-REGBLOCK-A1-STALL-COND: hw/ip/key_manager/regs/gen/sv/otbn_wrapper_key_reg.sv:221-222 assigns cpuif_req_stall_rd and cpuif_req_stall_wr to constant '0 (generator comment: read and write latencies are balanced, stalls not required). A term that needs a stall to be 1, or a !(..stall..) term to be 0, cannot occur in any elaboration of this block. NOT waived: the cpuif_req, cpuif_req_is_wr and response-path terms, which move with bus traffic."
 Condition 55 "1986659825" "(cpuif_req & ( ! (((!cpuif_req_is_wr)) & cpuif_req_stall_rd) ) & ( ! (cpuif_req_is_wr & cpuif_req_stall_wr) )) 1 -1" (2 "101")
@@ -291,14 +291,14 @@ Condition 58 "333285110" "( ! (cpuif_req_is_wr & cpuif_req_stall_wr) ) 1 -1" (2 
 Condition 59 "3073733329" "(cpuif_req_is_wr & cpuif_req_stall_wr) 1 -1" (1 "01")
 Condition 59 "3073733329" "(cpuif_req_is_wr & cpuif_req_stall_wr) 1 -1" (3 "11")
 
-CHECKSUM: "186011035 3865181858"
+CHECKSUM: "4070679992 3865181858"
 MODULE: otbn_wrapper_key_reg
 ANNOTATION: "SEP-REGBLOCK-A1-STALL-BRANCH: hw/ip/key_manager/regs/gen/sv/otbn_wrapper_key_reg.sv:221-222 assigns cpuif_req_stall_rd/wr to constant '0, so the implicit else of each 'if(!cpuif_req_stall_*) axil_*_accept' in the AXI4-Lite request dispatch is unreachable. NOT waived: the axil_n_in_flight>=2 arm (response back-pressure) and the read/write arbitration arms, which a test can reach."
 Branch 1 "1722014690" "(axil_n_in_flight < 2'd2)" (1) "(axil_n_in_flight < 2'd2) 1,1,0,-,-,-,-"
 Branch 1 "1722014690" "(axil_n_in_flight < 2'd2)" (3) "(axil_n_in_flight < 2'd2) 1,0,-,1,0,-,-"
 Branch 1 "1722014690" "(axil_n_in_flight < 2'd2)" (5) "(axil_n_in_flight < 2'd2) 1,0,-,0,-,1,0"
 
-CHECKSUM: "476930421 15924970"
+CHECKSUM: "1978547017 15924970"
 MODULE: output_remap_reg
 ANNOTATION: "SEP-REGBLOCK-A1-STALL-COND: hw/ip/output_remap/regs/gen/sv/output_remap_reg.sv:220-221 assigns cpuif_req_stall_rd and cpuif_req_stall_wr to constant '0 (generator comment: read and write latencies are balanced, stalls not required). A term that needs a stall to be 1, or a !(..stall..) term to be 0, cannot occur in any elaboration of this block. NOT waived: the cpuif_req, cpuif_req_is_wr and response-path terms, which move with bus traffic."
 Condition 28 "1986659825" "(cpuif_req & ( ! (((!cpuif_req_is_wr)) & cpuif_req_stall_rd) ) & ( ! (cpuif_req_is_wr & cpuif_req_stall_wr) )) 1 -1" (2 "101")
@@ -310,14 +310,14 @@ Condition 31 "333285110" "( ! (cpuif_req_is_wr & cpuif_req_stall_wr) ) 1 -1" (2 
 Condition 32 "3073733329" "(cpuif_req_is_wr & cpuif_req_stall_wr) 1 -1" (1 "01")
 Condition 32 "3073733329" "(cpuif_req_is_wr & cpuif_req_stall_wr) 1 -1" (3 "11")
 
-CHECKSUM: "476930421 1795492639"
+CHECKSUM: "1978547017 1795492639"
 MODULE: output_remap_reg
 ANNOTATION: "SEP-REGBLOCK-A1-STALL-BRANCH: hw/ip/output_remap/regs/gen/sv/output_remap_reg.sv:220-221 assigns cpuif_req_stall_rd/wr to constant '0, so the implicit else of each 'if(!cpuif_req_stall_*) axil_*_accept' in the AXI4-Lite request dispatch is unreachable. NOT waived: the axil_n_in_flight>=2 arm (response back-pressure) and the read/write arbitration arms, which a test can reach."
 Branch 1 "1722014690" "(axil_n_in_flight < 2'd2)" (1) "(axil_n_in_flight < 2'd2) 1,1,0,-,-,-,-"
 Branch 1 "1722014690" "(axil_n_in_flight < 2'd2)" (3) "(axil_n_in_flight < 2'd2) 1,0,-,1,0,-,-"
 Branch 1 "1722014690" "(axil_n_in_flight < 2'd2)" (5) "(axil_n_in_flight < 2'd2) 1,0,-,0,-,1,0"
 
-CHECKSUM: "1043053348 501866225"
+CHECKSUM: "1095587889 501866225"
 MODULE: sep_cpu_ctrl_reg
 ANNOTATION: "SEP-REGBLOCK-A1-STALL-COND: hw/sys/sep/regs/gen/sv/blocks/sep_cpu_ctrl_reg.sv:221-222 assigns cpuif_req_stall_rd and cpuif_req_stall_wr to constant '0 (generator comment: read and write latencies are balanced, stalls not required). A term that needs a stall to be 1, or a !(..stall..) term to be 0, cannot occur in any elaboration of this block. NOT waived: the cpuif_req, cpuif_req_is_wr and response-path terms, which move with bus traffic."
 Condition 298 "1986659825" "(cpuif_req & ( ! (((!cpuif_req_is_wr)) & cpuif_req_stall_rd) ) & ( ! (cpuif_req_is_wr & cpuif_req_stall_wr) )) 1 -1" (2 "101")
@@ -329,14 +329,14 @@ Condition 301 "333285110" "( ! (cpuif_req_is_wr & cpuif_req_stall_wr) ) 1 -1" (2
 Condition 302 "3073733329" "(cpuif_req_is_wr & cpuif_req_stall_wr) 1 -1" (1 "01")
 Condition 302 "3073733329" "(cpuif_req_is_wr & cpuif_req_stall_wr) 1 -1" (3 "11")
 
-CHECKSUM: "1043053348 3341721594"
+CHECKSUM: "1095587889 3341721594"
 MODULE: sep_cpu_ctrl_reg
 ANNOTATION: "SEP-REGBLOCK-A1-STALL-BRANCH: hw/sys/sep/regs/gen/sv/blocks/sep_cpu_ctrl_reg.sv:221-222 assigns cpuif_req_stall_rd/wr to constant '0, so the implicit else of each 'if(!cpuif_req_stall_*) axil_*_accept' in the AXI4-Lite request dispatch is unreachable. NOT waived: the axil_n_in_flight>=2 arm (response back-pressure) and the read/write arbitration arms, which a test can reach."
 Branch 1 "1722014690" "(axil_n_in_flight < 2'd2)" (1) "(axil_n_in_flight < 2'd2) 1,1,0,-,-,-,-"
 Branch 1 "1722014690" "(axil_n_in_flight < 2'd2)" (3) "(axil_n_in_flight < 2'd2) 1,0,-,1,0,-,-"
 Branch 1 "1722014690" "(axil_n_in_flight < 2'd2)" (5) "(axil_n_in_flight < 2'd2) 1,0,-,0,-,1,0"
 
-CHECKSUM: "2056029382 3278397645"
+CHECKSUM: "1927541955 3278397645"
 MODULE: sep_lifecycle_ctrl_reg
 ANNOTATION: "SEP-REGBLOCK-A1-STALL-COND: hw/sys/sep/regs/gen/sv/blocks/sep_lifecycle_ctrl_reg.sv:221-222 assigns cpuif_req_stall_rd and cpuif_req_stall_wr to constant '0 (generator comment: read and write latencies are balanced, stalls not required). A term that needs a stall to be 1, or a !(..stall..) term to be 0, cannot occur in any elaboration of this block. NOT waived: the cpuif_req, cpuif_req_is_wr and response-path terms, which move with bus traffic."
 Condition 47 "1986659825" "(cpuif_req & ( ! (((!cpuif_req_is_wr)) & cpuif_req_stall_rd) ) & ( ! (cpuif_req_is_wr & cpuif_req_stall_wr) )) 1 -1" (2 "101")
@@ -348,14 +348,14 @@ Condition 50 "333285110" "( ! (cpuif_req_is_wr & cpuif_req_stall_wr) ) 1 -1" (2 
 Condition 51 "3073733329" "(cpuif_req_is_wr & cpuif_req_stall_wr) 1 -1" (1 "01")
 Condition 51 "3073733329" "(cpuif_req_is_wr & cpuif_req_stall_wr) 1 -1" (3 "11")
 
-CHECKSUM: "2056029382 2827433628"
+CHECKSUM: "1927541955 2827433628"
 MODULE: sep_lifecycle_ctrl_reg
 ANNOTATION: "SEP-REGBLOCK-A1-STALL-BRANCH: hw/sys/sep/regs/gen/sv/blocks/sep_lifecycle_ctrl_reg.sv:221-222 assigns cpuif_req_stall_rd/wr to constant '0, so the implicit else of each 'if(!cpuif_req_stall_*) axil_*_accept' in the AXI4-Lite request dispatch is unreachable. NOT waived: the axil_n_in_flight>=2 arm (response back-pressure) and the read/write arbitration arms, which a test can reach."
 Branch 1 "1722014690" "(axil_n_in_flight < 2'd2)" (1) "(axil_n_in_flight < 2'd2) 1,1,0,-,-,-,-"
 Branch 1 "1722014690" "(axil_n_in_flight < 2'd2)" (3) "(axil_n_in_flight < 2'd2) 1,0,-,1,0,-,-"
 Branch 1 "1722014690" "(axil_n_in_flight < 2'd2)" (5) "(axil_n_in_flight < 2'd2) 1,0,-,0,-,1,0"
 
-CHECKSUM: "3739571501 2974810960"
+CHECKSUM: "2270520901 2974810960"
 MODULE: sep_reset_ctrl_reg
 ANNOTATION: "SEP-REGBLOCK-A1-STALL-COND: hw/sys/sep/regs/gen/sv/blocks/sep_reset_ctrl_reg.sv:220-221 assigns cpuif_req_stall_rd and cpuif_req_stall_wr to constant '0 (generator comment: read and write latencies are balanced, stalls not required). A term that needs a stall to be 1, or a !(..stall..) term to be 0, cannot occur in any elaboration of this block. NOT waived: the cpuif_req, cpuif_req_is_wr and response-path terms, which move with bus traffic."
 Condition 51 "1986659825" "(cpuif_req & ( ! (((!cpuif_req_is_wr)) & cpuif_req_stall_rd) ) & ( ! (cpuif_req_is_wr & cpuif_req_stall_wr) )) 1 -1" (2 "101")
@@ -367,14 +367,14 @@ Condition 54 "333285110" "( ! (cpuif_req_is_wr & cpuif_req_stall_wr) ) 1 -1" (2 
 Condition 55 "3073733329" "(cpuif_req_is_wr & cpuif_req_stall_wr) 1 -1" (1 "01")
 Condition 55 "3073733329" "(cpuif_req_is_wr & cpuif_req_stall_wr) 1 -1" (3 "11")
 
-CHECKSUM: "3739571501 2475273694"
+CHECKSUM: "2270520901 2475273694"
 MODULE: sep_reset_ctrl_reg
 ANNOTATION: "SEP-REGBLOCK-A1-STALL-BRANCH: hw/sys/sep/regs/gen/sv/blocks/sep_reset_ctrl_reg.sv:220-221 assigns cpuif_req_stall_rd/wr to constant '0, so the implicit else of each 'if(!cpuif_req_stall_*) axil_*_accept' in the AXI4-Lite request dispatch is unreachable. NOT waived: the axil_n_in_flight>=2 arm (response back-pressure) and the read/write arbitration arms, which a test can reach."
 Branch 1 "1722014690" "(axil_n_in_flight < 2'd2)" (1) "(axil_n_in_flight < 2'd2) 1,1,0,-,-,-,-"
 Branch 1 "1722014690" "(axil_n_in_flight < 2'd2)" (3) "(axil_n_in_flight < 2'd2) 1,0,-,1,0,-,-"
 Branch 1 "1722014690" "(axil_n_in_flight < 2'd2)" (5) "(axil_n_in_flight < 2'd2) 1,0,-,0,-,1,0"
 
-CHECKSUM: "445616473 1936621949"
+CHECKSUM: "3705807899 1936621949"
 MODULE: sep_scratch_reg
 ANNOTATION: "SEP-REGBLOCK-A1-STALL-COND: hw/sys/sep/regs/gen/sv/blocks/sep_scratch_reg.sv:220-221 assigns cpuif_req_stall_rd and cpuif_req_stall_wr to constant '0 (generator comment: read and write latencies are balanced, stalls not required). A term that needs a stall to be 1, or a !(..stall..) term to be 0, cannot occur in any elaboration of this block. NOT waived: the cpuif_req, cpuif_req_is_wr and response-path terms, which move with bus traffic."
 Condition 26 "1986659825" "(cpuif_req & ( ! (((!cpuif_req_is_wr)) & cpuif_req_stall_rd) ) & ( ! (cpuif_req_is_wr & cpuif_req_stall_wr) )) 1 -1" (2 "101")
@@ -386,7 +386,7 @@ Condition 29 "333285110" "( ! (cpuif_req_is_wr & cpuif_req_stall_wr) ) 1 -1" (2 
 Condition 30 "3073733329" "(cpuif_req_is_wr & cpuif_req_stall_wr) 1 -1" (1 "01")
 Condition 30 "3073733329" "(cpuif_req_is_wr & cpuif_req_stall_wr) 1 -1" (3 "11")
 
-CHECKSUM: "445616473 3516621464"
+CHECKSUM: "3705807899 3516621464"
 MODULE: sep_scratch_reg
 ANNOTATION: "SEP-REGBLOCK-A1-STALL-BRANCH: hw/sys/sep/regs/gen/sv/blocks/sep_scratch_reg.sv:220-221 assigns cpuif_req_stall_rd/wr to constant '0, so the implicit else of each 'if(!cpuif_req_stall_*) axil_*_accept' in the AXI4-Lite request dispatch is unreachable. NOT waived: the axil_n_in_flight>=2 arm (response back-pressure) and the read/write arbitration arms, which a test can reach."
 Branch 1 "1722014690" "(axil_n_in_flight < 2'd2)" (1) "(axil_n_in_flight < 2'd2) 1,1,0,-,-,-,-"
@@ -414,7 +414,7 @@ Branch 2 "545521854" "(!rst_ni)" (3) "(!rst_ni) 0,1,0,0,1"
 Branch 3 "952348547" "current_read_complete" (2) "current_read_complete 1,0,0,1"
 Branch 4 "2625712567" "mem_rdata_sel" (2) "mem_rdata_sel MEM_RDATA_SEL_VROM "
 
-CHECKSUM: "2565666193 3047409790"
+CHECKSUM: "1958029886 3047409790"
 MODULE: axi_lite_to_tlul
 ANNOTATION: "AXI2TLUL-INTG-GEN-PARAM: ENABLE_CMD_INTG_GEN and ENABLE_DATA_INTG_GEN default to 1 (hw/common/axi/axi_lite_to_tlul.sv:29-30); every SEP instance keeps the default or passes 1 (hw/sys/sep/rtl/sep_dma_wrap.sv:273-274 from ENABLE_DATA_INTG_GEN = 1 at hw/sys/sep/rtl/sep.sv:1197), so the else arms at hw/common/axi/axi_lite_to_tlul.sv:256/:266 are elaboration-dead. NOT waived: the generate-on arms at :245/:261."
 Branch 9 "1189517418" "ENABLE_CMD_INTG_GEN" (1) "ENABLE_CMD_INTG_GEN 0"
@@ -426,12 +426,12 @@ ANNOTATION: "TLUL2AXI-INTG-GEN-PARAM: the only SEP instance (hw/sys/sep/rtl/sep_
 Branch 15 "3993283767" "ENABLE_RSP_INTG_GEN" (1) "ENABLE_RSP_INTG_GEN 0"
 Branch 16 "2160096988" "ENABLE_DATA_INTG_GEN" (1) "ENABLE_DATA_INTG_GEN 0"
 
-CHECKSUM: "2520655961 4088580422"
+CHECKSUM: "2783577868 4088580422"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_efuse_wrapper.u_efuse_interface_controller.u_efuse_guard
 ANNOTATION: "SEP-HAS-LC-STATE: hw/sys/sep/rtl/efuse/sep_efuse_wrapper.sv:503 sets HAS_LC_STATE=1 on efuse_interface_controller, which passes it to efuse_shadow_regs (hw/ip/efuse/rtl/efuse_interface_controller.sv:692) and efuse_guard (:900). The HAS_LC_STATE=0 arm of the token-lock branch at hw/ip/efuse/rtl/efuse_guard.sv:150 belongs to the SMC elaboration and is dead here. NOT waived: the HAS_LC_STATE=1 arms, and both arms of the index-0 exemptions at :165 and :168."
 Branch 2 "2899559061" "HAS_LC_STATE" (3) "HAS_LC_STATE 0,-,-"
 
-CHECKSUM: "1312311533 811069603"
+CHECKSUM: "2246261658 811069603"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_efuse_wrapper.u_efuse_interface_controller
 ANNOTATION: "SEP-HAS-LC-STATE: hw/sys/sep/rtl/efuse/sep_efuse_wrapper.sv:503 sets HAS_LC_STATE=1 on efuse_interface_controller, which passes it to efuse_shadow_regs (hw/ip/efuse/rtl/efuse_interface_controller.sv:692) and efuse_guard (:900). The HAS_LC_STATE=0 arms of the APB decode branch at hw/ip/efuse/rtl/efuse_interface_controller.sv:357 (the HasSupplementaryFuses arm at :370-379 and the plain arm at :380-389) belong to the SMC elaboration and are dead here. NOT waived: the four HAS_LC_STATE=1 arms at :358-369."
 Branch 0 "3780862264" "HAS_LC_STATE" (4) "HAS_LC_STATE 0,-,-,-,1,1,-,-,-,-"
@@ -442,12 +442,12 @@ Branch 0 "3780862264" "HAS_LC_STATE" (8) "HAS_LC_STATE 0,-,-,-,0,-,-,-,1,-"
 Branch 0 "3780862264" "HAS_LC_STATE" (9) "HAS_LC_STATE 0,-,-,-,0,-,-,-,0,1"
 Branch 0 "3780862264" "HAS_LC_STATE" (10) "HAS_LC_STATE 0,-,-,-,0,-,-,-,0,0"
 
-CHECKSUM: "1109162103 1347323259"
+CHECKSUM: "4238652072 1347323259"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_efuse_wrapper.u_efuse_interface_controller.u_efuse_shadow_regs
 ANNOTATION: "SEP-HAS-LC-STATE: hw/sys/sep/rtl/efuse/sep_efuse_wrapper.sv:503 sets HAS_LC_STATE=1 on efuse_interface_controller, which passes it to efuse_shadow_regs (hw/ip/efuse/rtl/efuse_interface_controller.sv:692) and efuse_guard (:900). The HAS_LC_STATE=0 arm of the lifecycle-state branch at hw/ip/efuse/rtl/efuse_shadow_regs.sv:445 belongs to the SMC elaboration and is dead here. NOT waived: the HAS_LC_STATE=1 arms."
 Branch 6 "4218812127" "HAS_LC_STATE" (13) "HAS_LC_STATE 0,-,-,-,-,-,-,-,-,-,-,-"
 
-CHECKSUM: "1312311533 3053611169"
+CHECKSUM: "2246261658 3053611169"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_efuse_wrapper.u_efuse_interface_controller
 ANNOTATION: "SEP-HAS-LC-STATE: hw/sys/sep/rtl/efuse/sep_efuse_wrapper.sv:503 sets HAS_LC_STATE=1 on efuse_interface_controller, which passes it to efuse_shadow_regs (hw/ip/efuse/rtl/efuse_interface_controller.sv:692) and efuse_guard (:900). The address-range conditions at hw/ip/efuse/rtl/efuse_interface_controller.sv:381 and :384 belong to the HAS_LC_STATE=0 plain arm of the APB decode (:380-389), which is the SMC elaboration and is not evaluated here. NOT waived: the conditions of the HAS_LC_STATE=1 address decode at :358, :361 and :364."
 Condition 4 "849366760" "((apb_mux_req.paddr >= EFUSE_MAP_REG_MAP_BASE_ADDR) && (apb_mux_req.paddr <= EfuseMapRegMapEndAddr)) 1 -1" (1 "01")
@@ -457,12 +457,12 @@ Condition 5 "3932698243" "((apb_mux_req.paddr >= EFUSE_CTRL_REG_MAP_BASE_ADDR) &
 Condition 5 "3932698243" "((apb_mux_req.paddr >= EFUSE_CTRL_REG_MAP_BASE_ADDR) && (apb_mux_req.paddr <= EfuseCtrlRegMapEndAddr)) 1 -1" (2 "10")
 Condition 5 "3932698243" "((apb_mux_req.paddr >= EFUSE_CTRL_REG_MAP_BASE_ADDR) && (apb_mux_req.paddr <= EfuseCtrlRegMapEndAddr)) 1 -1" (3 "11")
 
-CHECKSUM: "1109162103 6579802"
+CHECKSUM: "4238652072 6579802"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_efuse_wrapper.u_efuse_interface_controller.u_efuse_shadow_regs
 ANNOTATION: "SEP-HAS-LC-STATE: hw/sys/sep/rtl/efuse/sep_efuse_wrapper.sv:503 sets HAS_LC_STATE=1 on efuse_interface_controller, which passes it to efuse_shadow_regs (hw/ip/efuse/rtl/efuse_interface_controller.sv:692) and efuse_guard (:900). The statements at hw/ip/efuse/rtl/efuse_shadow_regs.sv:684-685 are in the HAS_LC_STATE=0 arm (:682) of the if at :668, which belongs to the SMC elaboration and does not execute here. NOT waived: the HAS_LC_STATE=1 RMA state-change statements at :669-679."
 Block 137 "2746234658" "chiplet_state_change_completed_n0_scan <= 1'b1;"
 
-CHECKSUM: "2520655961 4129655185"
+CHECKSUM: "2283991283 4129655185"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_efuse_wrapper.u_efuse_interface_controller.u_efuse_guard
 ANNOTATION: "SEP-NO-SUPPLEMENTARY-FUSES: hw/sys/sep/rtl/efuse/sep_efuse_wrapper.sv:465-505 does not set SUPPLEMENTARY_FUSE_WORDS, so it keeps its default 0 (hw/ip/efuse/rtl/efuse_interface_controller.sv:98), HasSupplementaryFuses is 0 (:106) and the controller passes SUPPLEMENTARY_FIELDS=0 to efuse_guard (:904); supplementary_field_map_i is tied to '0 (hw/sys/sep/rtl/efuse/sep_efuse_wrapper.sv:532). rd_is_supplementary and wr_is_supplementary are then the literal 0 (hw/ip/efuse/rtl/efuse_guard.sv:139-140), so the supplementary loop of field_map_idx_in_range (:104-109) has no iteration, and find_supplementary_field_index (:218-229) and the supplementary arm of entry_locked (:237-239) never run. Waived: the statements at :105, :107, :221-228 and :238-239. NOT waived here: the efuse field-map statements of field_map_idx_in_range (:97-103, :110), find_efuse_field_index (:197-205), and the index '1 and locks_i statements of entry_locked (:236, :242); the statement at :241 is waived under SEP-EFUSE-FIELD-MAP-IDX-RANGE."
 Block 6 "1299002436" "if (((supplementary_field_map_i[i].idx != '1) && (int'(supplementary_field_map_i[i].idx) >= int'((efuse_pkg::SupplementaryLockBits / 2)))))"
@@ -475,7 +475,7 @@ Block 41 "3737176218" "if ((int'(index) >= int'((efuse_pkg::SupplementaryLockBit
 Block 42 "1193699870" "return 1'b1;"
 Block 44 "3369980781" "return supplementary_locks_i[((index * 2) + int'(read))];"
 
-CHECKSUM: "2520655961 1192922866"
+CHECKSUM: "2783577868 1192922866"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_efuse_wrapper.u_efuse_interface_controller.u_efuse_guard
 ANNOTATION: "SEP-NO-SUPPLEMENTARY-FUSES: hw/sys/sep/rtl/efuse/sep_efuse_wrapper.sv:465-505 does not set SUPPLEMENTARY_FUSE_WORDS, so it keeps its default 0 (hw/ip/efuse/rtl/efuse_interface_controller.sv:98), HasSupplementaryFuses is 0 (:106) and the controller passes SUPPLEMENTARY_FIELDS=0 to efuse_guard (:904); supplementary_field_map_i is tied to '0 (hw/sys/sep/rtl/efuse/sep_efuse_wrapper.sv:532). rd_is_supplementary and wr_is_supplementary are then the literal 0 (hw/ip/efuse/rtl/efuse_guard.sv:139-140), so the supplementary loop of field_map_idx_in_range (:104-109) has no iteration, and find_supplementary_field_index (:218-229) and the supplementary arm of entry_locked (:237-239) never run. Waived: the rd_is_supplementary=1 and wr_is_supplementary=1 vectors of the ternaries at :142 and :144, and the vectors with !wr_is_supplementary=0 or !rd_is_supplementary=0 at :164 and :167. NOT waived: the vectors where wr_index and rd_index move with the target address, and every other condition of efuse_guard."
 Condition 2 "3437978711" "(rd_is_supplementary ? efuse_guard.find_supplementary_field_index(read_target_addr_i) : efuse_guard.find_efuse_field_index(efuse_byte_addr_t'((read_target_addr_i >> 3)))) 1 -1" (2 "1")
@@ -483,7 +483,7 @@ Condition 3 "1540287427" "(wr_is_supplementary ? efuse_guard.find_supplementary_
 Condition 12 "2599647753" "(HAS_LC_STATE && ((!wr_is_supplementary)) && (wr_index == '0)) 1 -1" (1 "-01")
 Condition 15 "732406146" "(HAS_LC_STATE && ((!rd_is_supplementary)) && (rd_index == '0)) 1 -1" (1 "-01")
 
-CHECKSUM: "2520655961 4088580422"
+CHECKSUM: "2783577868 4088580422"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_efuse_wrapper.u_efuse_interface_controller.u_efuse_guard
 ANNOTATION: "SEP-NO-SUPPLEMENTARY-FUSES: hw/sys/sep/rtl/efuse/sep_efuse_wrapper.sv:465-505 does not set SUPPLEMENTARY_FUSE_WORDS, so it keeps its default 0 (hw/ip/efuse/rtl/efuse_interface_controller.sv:98), HasSupplementaryFuses is 0 (:106) and the controller passes SUPPLEMENTARY_FIELDS=0 to efuse_guard (:904); supplementary_field_map_i is tied to '0 (hw/sys/sep/rtl/efuse/sep_efuse_wrapper.sv:532). rd_is_supplementary and wr_is_supplementary are then the literal 0 (hw/ip/efuse/rtl/efuse_guard.sv:139-140), so the supplementary loop of field_map_idx_in_range (:104-109) has no iteration, and find_supplementary_field_index (:218-229) and the supplementary arm of entry_locked (:237-239) never run. Waived: the rd_is_supplementary and wr_is_supplementary true arms of the ternaries at :142 and :144, and both supplementary=1 arms of the if at :237. NOT waived: the false arms at :142 and :144, the supplementary=0 arm at :237, the index-0 exemption branches at :164 and :167, the false arm of the locks_i branch at :241 (its true arm is waived under SEP-EFUSE-FIELD-MAP-IDX-RANGE) and the HAS_LC_STATE=1 arms of the token-lock branch at :150."
 Branch 0 "1519087844" "rd_is_supplementary" (0) "rd_is_supplementary 1"
@@ -491,168 +491,168 @@ Branch 1 "1328413623" "wr_is_supplementary" (0) "wr_is_supplementary 1"
 Branch 7 "1114098922" "supplementary" (0) "supplementary 1,1"
 Branch 7 "1114098922" "supplementary" (1) "supplementary 1,0"
 
-CHECKSUM: "4294689130 663507285"
+CHECKSUM: "4145445076 663507285"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_efuse_wrapper.u_efuse_interface_controller.u_efuse_shadow_regs.u_efuse_shadow_reg_access_control
-ANNOTATION: "SEP-EFUSE-FIELD-MAP-LOCK-CONST: hw/sys/sep/rtl/efuse/sep_efuse_wrapper.sv:531 ties efuse_field_map_i to the localparam sep_efuse_pkg::EfuseFieldMap (hw/sys/sep/rtl/efuse/sep_efuse_pkg.sv:526-1125), which reaches this instance through hw/ip/efuse/rtl/efuse_interface_controller.sv:719 and hw/ip/efuse/rtl/efuse_shadow_regs.sv:308. find_efuse_sw_lock returns the lock field of the first matching entry, or '0 (hw/ip/efuse/rtl/efuse_shadow_reg_access_control.sv:124-132; sw_lock_bits at :92). Each of the 42 entries has lock {SecureTmUnlock, WriteUnlock, ReadUnlock}, {SecureTmUnlock, WriteSetOnly, ReadUnlock} or {SecureTmLock, WriteSetOnly, ReadUnlock}; no entry uses WriteLock = 2'b11 or ReadLock = 1 (localparams at hw/sys/sep/rtl/efuse/sep_efuse_pkg.sv:324-329). So sw_lock_bits[2:1] == 2'b11 and sw_lock_bits[0] are always 0 at :100 and :102. Waived: the vectors that need sw_lock_bits[2:1] == 2'b11 or sw_lock_bits[0] = 1. NOT waived: the hw_write_locked, hw_read_locked and secure-test-lock vectors, and the set-only term at :103."
+ANNOTATION: "SEP-EFUSE-FIELD-MAP-LOCK-CONST: hw/sys/sep/rtl/efuse/sep_efuse_wrapper.sv:496 ties efuse_field_map_i to the localparam sep_efuse_pkg::EfuseFieldMap (hw/sys/sep/rtl/efuse/sep_efuse_pkg.sv:557-1162), which reaches this instance through hw/ip/efuse/rtl/efuse_interface_controller.sv:732 and hw/ip/efuse/rtl/efuse_shadow_regs.sv:331. find_efuse_sw_lock returns the lock field of the first matching entry, or '0 (hw/ip/efuse/rtl/efuse_shadow_reg_access_control.sv:132-140; sw_lock_bits at :98). Each of the 44 entries has lock {SecureTmUnlock, WriteUnlock, ReadUnlock}, {SecureTmUnlock, WriteSetOnly, ReadUnlock} or {SecureTmLock, WriteSetOnly, ReadUnlock}; no entry uses WriteLock = 2'b11 or ReadLock = 1 (localparams at hw/sys/sep/rtl/efuse/sep_efuse_pkg.sv:355-360). So sw_lock_bits[2:1] == 2'b11 and sw_lock_bits[0] are always 0 at :108 and :110. Waived: the vectors that need sw_lock_bits[2:1] == 2'b11 or sw_lock_bits[0] = 1. NOT waived: the hw_write_locked, hw_read_locked and secure-test-lock vectors, and the set-only term at :111."
 Condition 4 "2677434243" "(hw_write_locked || (sw_lock_bits[2:1] == 2'b11) || (secure_tm_i && sw_lock_bits[3])) 1 -1" (3 "010")
 Condition 5 "2559691269" "(sw_lock_bits[2:1] == 2'b11) 1 -1" (2 "1")
 Condition 7 "2536010137" "(hw_read_locked || sw_lock_bits[0]) 1 -1" (2 "01")
 
-CHECKSUM: "4294689130 539202550"
+CHECKSUM: "4145445076 1164209544"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_efuse_wrapper.u_efuse_interface_controller.u_efuse_shadow_regs.u_efuse_shadow_reg_access_control
-ANNOTATION: "SEP-EFUSE-FIELD-MAP-IDX-RANGE: field_locked (hw/ip/efuse/rtl/efuse_shadow_reg_access_control.sv:138-142) gets field_index from find_efuse_field_index (:91, :112-121), which returns the idx of a constant map entry or '1. The map (hw/sys/sep/rtl/efuse/sep_efuse_wrapper.sv:531; hw/sys/sep/rtl/efuse/sep_efuse_pkg.sv:526-1125) holds idx 6'd00 to 6'd40 and LocksMetaIdx = '1 = 6'h3F (sep_efuse_pkg.sv:323). LOCK_VECTOR_BITS is FIELD_LOCK_BITS (hw/ip/efuse/rtl/efuse_shadow_regs.sv:305) = HarnessLockBits (hw/ip/efuse/rtl/efuse_interface_controller.sv:697) = 2*(EFUSE_FIELDS-1) = 82 (:220; EFUSE_FIELDS = NumEfuseFields = 42 at hw/sys/sep/rtl/efuse/sep_efuse_pkg.sv:322). Index '1 returns at :139, and every other index is at most 40 < 41, so the statement at :140 never executes. NOT waived: the '1 return at :139 and the locks_i return at :141."
-Block 22 "348188044" "return 1'b1;"
+ANNOTATION: "SEP-EFUSE-FIELD-MAP-IDX-RANGE: field_locked (hw/ip/efuse/rtl/efuse_shadow_reg_access_control.sv:145-151) gets field_index from find_efuse_field_index (:97, :120-129), which returns the idx of a constant map entry or '1. The map (hw/sys/sep/rtl/efuse/sep_efuse_wrapper.sv:496; hw/sys/sep/rtl/efuse/sep_efuse_pkg.sv:557-1162) holds idx 6'd00 to 6'd42 and LocksMetaIdx = '1 = 6'h3F (sep_efuse_pkg.sv:354). LOCK_VECTOR_BITS is FIELD_LOCK_BITS (hw/ip/efuse/rtl/efuse_shadow_regs.sv:327) = HarnessLockBits (hw/ip/efuse/rtl/efuse_interface_controller.sv:707) = 2*(EFUSE_FIELDS-1) = 86 (:229; EFUSE_FIELDS = NumEfuseFields = 44 at hw/sys/sep/rtl/efuse/sep_efuse_pkg.sv:353). Index '1 returns at :148, and every other index is at most 42 < 43, so the statement at :149 never executes. NOT waived: the '1 return at :148 and the locks return at :150."
+Block 24 "348188044" "return 1'b1;"
 
-CHECKSUM: "4294689130 2086034561"
+CHECKSUM: "4145445076 2086034561"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_efuse_wrapper.u_efuse_interface_controller.u_efuse_shadow_regs.u_efuse_shadow_reg_access_control
-ANNOTATION: "SEP-EFUSE-FIELD-MAP-IDX-RANGE: field_locked (hw/ip/efuse/rtl/efuse_shadow_reg_access_control.sv:138-142) gets field_index from find_efuse_field_index (:91, :112-121), which returns the idx of a constant map entry or '1. The map (hw/sys/sep/rtl/efuse/sep_efuse_wrapper.sv:531; hw/sys/sep/rtl/efuse/sep_efuse_pkg.sv:526-1125) holds idx 6'd00 to 6'd40 and LocksMetaIdx = '1 = 6'h3F (sep_efuse_pkg.sv:323). LOCK_VECTOR_BITS is FIELD_LOCK_BITS (hw/ip/efuse/rtl/efuse_shadow_regs.sv:305) = HarnessLockBits (hw/ip/efuse/rtl/efuse_interface_controller.sv:697) = 2*(EFUSE_FIELDS-1) = 82 (:220; EFUSE_FIELDS = NumEfuseFields = 42 at hw/sys/sep/rtl/efuse/sep_efuse_pkg.sv:322). Index '1 returns at :139, and every other index is at most 40 < 41, so the true arm of the if at :140 is unreachable. NOT waived: the false arm at :140 and the index '1 branch at :139."
+ANNOTATION: "SEP-EFUSE-FIELD-MAP-IDX-RANGE: field_locked (hw/ip/efuse/rtl/efuse_shadow_reg_access_control.sv:145-151) gets field_index from find_efuse_field_index (:97, :120-129), which returns the idx of a constant map entry or '1. The map (hw/sys/sep/rtl/efuse/sep_efuse_wrapper.sv:496; hw/sys/sep/rtl/efuse/sep_efuse_pkg.sv:557-1162) holds idx 6'd00 to 6'd42 and LocksMetaIdx = '1 = 6'h3F (sep_efuse_pkg.sv:354). LOCK_VECTOR_BITS is FIELD_LOCK_BITS (hw/ip/efuse/rtl/efuse_shadow_regs.sv:327) = HarnessLockBits (hw/ip/efuse/rtl/efuse_interface_controller.sv:707) = 2*(EFUSE_FIELDS-1) = 86 (:229; EFUSE_FIELDS = NumEfuseFields = 44 at hw/sys/sep/rtl/efuse/sep_efuse_pkg.sv:353). Index '1 returns at :148, and every other index is at most 42 < 43, so the true arm of the if at :149 is unreachable. NOT waived: the false arm at :149 and the index '1 branch at :148."
 Branch 1 "1252466263" "(int'(index) >= int'((LOCK_VECTOR_BITS / 2)))" (0) "(int'(index) >= int'((LOCK_VECTOR_BITS / 2))) 1"
 
-CHECKSUM: "2520655961 4129655185"
+CHECKSUM: "2283991283 4129655185"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_efuse_wrapper.u_efuse_interface_controller.u_efuse_guard
-ANNOTATION: "SEP-EFUSE-FIELD-MAP-IDX-RANGE: entry_locked (hw/ip/efuse/rtl/efuse_guard.sv:234-243) gets the index from find_efuse_field_index (:197-205), which returns the idx of an entry of the constant map, or '1. The controller passes sep_efuse_pkg::EfuseFieldMap (hw/sys/sep/rtl/efuse/sep_efuse_wrapper.sv:531; hw/ip/efuse/rtl/efuse_interface_controller.sv:916), which holds idx 6'd00 to 6'd40 and LocksMetaIdx = '1 = 6'h3F (hw/sys/sep/rtl/efuse/sep_efuse_pkg.sv:526-1125, :323), and sets LOCK_VECTOR_BITS to HarnessLockBits = 2*(EFUSE_FIELDS-1) = 82 (hw/ip/efuse/rtl/efuse_interface_controller.sv:220, :903; NumEfuseFields = 42 at sep_efuse_pkg.sv:322). Index '1 returns at :236, the supplementary arm (:237-239) never runs (SEP-NO-SUPPLEMENTARY-FUSES), and every other index is at most 40 < 41, so the statement at :241 never executes. NOT waived: the '1 return at :236 and the locks_i return at :242."
+ANNOTATION: "SEP-EFUSE-FIELD-MAP-IDX-RANGE: entry_locked (hw/ip/efuse/rtl/efuse_guard.sv:234-243) gets the index from find_efuse_field_index (:197-205), which returns the idx of an entry of the constant map, or '1. The controller passes sep_efuse_pkg::EfuseFieldMap (hw/sys/sep/rtl/efuse/sep_efuse_wrapper.sv:496; hw/ip/efuse/rtl/efuse_interface_controller.sv:929), which holds idx 6'd00 to 6'd42 and LocksMetaIdx = '1 = 6'h3F (hw/sys/sep/rtl/efuse/sep_efuse_pkg.sv:557-1162, :354), and sets LOCK_VECTOR_BITS to HarnessLockBits = 2*(EFUSE_FIELDS-1) = 86 (hw/ip/efuse/rtl/efuse_interface_controller.sv:229, :916; NumEfuseFields = 44 at sep_efuse_pkg.sv:353). Index '1 returns at :236, the supplementary arm (:237-239) never runs (SEP-NO-SUPPLEMENTARY-FUSES), and every other index is at most 42 < 43, so the statement at :241 never executes. NOT waived: the '1 return at :236 and the locks_i return at :242."
 Block 47 "348188044" "return 1'b1;"
 
-CHECKSUM: "2520655961 4088580422"
+CHECKSUM: "2783577868 4088580422"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_efuse_wrapper.u_efuse_interface_controller.u_efuse_guard
-ANNOTATION: "SEP-EFUSE-FIELD-MAP-IDX-RANGE: entry_locked (hw/ip/efuse/rtl/efuse_guard.sv:234-243) gets the index from find_efuse_field_index (:197-205), which returns the idx of an entry of the constant map, or '1. The controller passes sep_efuse_pkg::EfuseFieldMap (hw/sys/sep/rtl/efuse/sep_efuse_wrapper.sv:531; hw/ip/efuse/rtl/efuse_interface_controller.sv:916), which holds idx 6'd00 to 6'd40 and LocksMetaIdx = '1 = 6'h3F (hw/sys/sep/rtl/efuse/sep_efuse_pkg.sv:526-1125, :323), and sets LOCK_VECTOR_BITS to HarnessLockBits = 2*(EFUSE_FIELDS-1) = 82 (hw/ip/efuse/rtl/efuse_interface_controller.sv:220, :903; NumEfuseFields = 42 at sep_efuse_pkg.sv:322). Index '1 returns at :236 and every other index is at most 40 < 41, so the true arm of the if at :241 is unreachable. NOT waived: the false arm at :241."
+ANNOTATION: "SEP-EFUSE-FIELD-MAP-IDX-RANGE: entry_locked (hw/ip/efuse/rtl/efuse_guard.sv:234-243) gets the index from find_efuse_field_index (:197-205), which returns the idx of an entry of the constant map, or '1. The controller passes sep_efuse_pkg::EfuseFieldMap (hw/sys/sep/rtl/efuse/sep_efuse_wrapper.sv:496; hw/ip/efuse/rtl/efuse_interface_controller.sv:929), which holds idx 6'd00 to 6'd42 and LocksMetaIdx = '1 = 6'h3F (hw/sys/sep/rtl/efuse/sep_efuse_pkg.sv:557-1162, :354), and sets LOCK_VECTOR_BITS to HarnessLockBits = 2*(EFUSE_FIELDS-1) = 86 (hw/ip/efuse/rtl/efuse_interface_controller.sv:229, :916; NumEfuseFields = 44 at sep_efuse_pkg.sv:353). Index '1 returns at :236 and every other index is at most 42 < 43, so the true arm of the if at :241 is unreachable. NOT waived: the false arm at :241."
 Branch 8 "1252466263" "(int'(index) >= int'((LOCK_VECTOR_BITS / 2)))" (0) "(int'(index) >= int'((LOCK_VECTOR_BITS / 2))) 1"
 
-CHECKSUM: "1109162103 1254827862"
+CHECKSUM: "4238652072 1254827862"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_efuse_wrapper.u_efuse_interface_controller.u_efuse_shadow_regs
 ANNOTATION: "SEP-EFUSE-LC-STATE-SET-ONLY: is_lc_state_access is lc_state_access_o of the access control (hw/ip/efuse/rtl/efuse_shadow_regs.sv:314; hw/ip/efuse/rtl/efuse_shadow_reg_access_control.sv:95), 1 only when find_efuse_field_index returns idx 0. find_efuse_field_index (:112-121) and find_efuse_sw_lock (:124-132) scan the same constant map in the same order with the same range test, so both return the same entry. The only entry with idx 6'd00 is LC_STATE (hw/sys/sep/rtl/efuse/sep_efuse_pkg.sv:1095-1108), with lock {SecureTmLock, WriteSetOnly, ReadUnlock} (:1097; WriteSetOnly = 2'b10 at :326). With lc_state_access_o = 1, hw_write_locked is 0 (access_control :96) and sw_lock_bits[2:1] = 2'b10, so write_setup_only (access_control :103; efuse_shadow_regs.sv:313) is 1 whenever is_lc_state_access is 1. Waived: the vector write_setup_only=0, is_lc_state_access=1 at efuse_shadow_regs.sv:384. NOT waived: the other vectors at :384."
 Condition 42 "2459622571" "(write_setup_only && is_lc_state_access) 1 -1" (1 "01")
 
-CHECKSUM: "1109162103 1254827862"
+CHECKSUM: "4238652072 1254827862"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_efuse_wrapper.u_efuse_interface_controller.u_efuse_shadow_regs
 ANNOTATION: "SEP-EFUSE-APB-BRIDGE-STRB-PENABLE: the APB request reaches this endpoint from vendor/pulp-platform/axi/upstream/src/axi_lite_to_apb.sv through hw/common/ocah_prim/rtl/prim_axi_lite_to_apb_single.sv:124-130 and vendor/pulp-platform/apb/upstream/apb_demux.sv:36-43 (hw/ip/efuse/rtl/efuse_interface_controller.sv:327-345, :398-408, :723-727). The bridge builds a read request with strb '0 (axi_lite_to_apb.sv:112-118) and drives pstrb from that request (:302-311), so apb_req_pstrb_i[0] is 0 whenever apb_req_pwrite_i is 0. The bridge drives penable = 1 only in the access phase, where psel is also 1 (:330-339; '0 default at :286), and apb_demux gates psel and penable of an endpoint by the same select (apb_demux.sv:39-40). So penable=1 with psel=0 never reaches this endpoint. Waived: the vector pwrite=0, lc_state_write=1, pstrb[0]=1 at hw/ip/efuse/rtl/efuse_shadow_regs.sv:469 and the vector psel=0, penable=1 at :329. NOT waived: the other vectors at :329 and :469."
 Condition 6 "2450010757" "(apb_req_pwrite_i && lc_state_write && apb_req_pstrb_i[0]) 1 -1" (1 "011")
 Condition 32 "2369594287" "(apb_req_psel_i && apb_req_penable_i) 1 -1" (1 "01")
 
-CHECKSUM: "1109162103 1254827862"
+CHECKSUM: "4238652072 1254827862"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_efuse_wrapper.u_efuse_interface_controller.u_efuse_shadow_regs
 ANNOTATION: "SEP-EFUSE-APB-PADDR-ALIGNED: hw/ip/efuse/rtl/efuse_interface_controller.sv:722 passes paddr[EfuseMapRegMapWidth-1:0] to efuse_shadow_regs, with EfuseMapRegMapWidth = $clog2 of the 0x400 map window = 10 (:62-64; hw/sys/sep/regs/gen/sv/sep_addrmap_pkg.sv:93). The bridge drives paddr as axi_pkg::aligned_addr for the 32-bit data width (vendor/pulp-platform/axi/upstream/src/axi_lite_to_apb.sv:305, :333; vendor/pulp-platform/axi/upstream/src/axi_pkg.sv:126-127; hw/sys/sep/rtl/efuse/sep_efuse_pkg.sv:313) and '0 when idle (axi_lite_to_apb.sv:286). The largest such address is 0x3FC, and SHADOW_REG_BYTES = ShadowRegBytes = SHADOW_REG_BITS/8 = 8192/8 = 1024 (hw/ip/efuse/rtl/efuse_interface_controller.sv:82, :687; sep_efuse_pkg.sv:287, :299), so addr_out_of_range (efuse_shadow_regs.sv:365, paddr > 0x3FC) is always 0. Waived: the vectors with addr_out_of_range = 1 at :408 and :373. NOT waived: the shadow_ready vectors at :408, and the other vectors at :373."
 Condition 2 "2967620591" "(((!shadow_ready)) || addr_out_of_range) 1 -1" (2 "01")
 Condition 40 "4061622140" "(shadow_ready && shadow_reg_access && apb_req_pwrite_i && ((!addr_out_of_range)) && ((!apb_resp_q.pready))) 1 -1" (4 "11101")
 
-CHECKSUM: "1109162103 6579802"
+CHECKSUM: "4238652072 6579802"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_efuse_wrapper.u_efuse_interface_controller.u_efuse_shadow_regs
 ANNOTATION: "SEP-EFUSE-SENSE-FSM-LITERAL: efuse_sense_state_e is a plain int enum with the four values ST_IDLE, ST_READ, ST_WAIT and ST_FINISHED (hw/ip/efuse/rtl/efuse_shadow_regs.sv:506-508). efuse_sense_state_q takes only efuse_sense_state_d or the reset literal ST_IDLE (:564). efuse_sense_state_d takes only efuse_sense_state_q (:515) or the enum literals at :522, :537, :545, :554 and :559. So the state register always holds one of the four named values, and the default arm of the case at :519 never runs. NOT waived: the four named arms at :520-555. Formal proof (SymbiYosys, abc pdr, unbounded), sep_efuse_wrapper with every input free, the shadow register file rst_ni low in the first cycle only: ast_efuse_sense_state_legal (efuse_sense_state_q is one of the four named values at every clock edge after reset) must PASS. The twin tw_efuse_sense_state_wait (efuse_sense_state_q never reaches ST_WAIT) must FAIL, so the FSM moves and the assert is not vacuous. Proof: hw/sys/sep/dv/formal/fpv/sby/sep_efuse_sense_fsm.sby, tasks ast_efuse_sense_state_legal, tw_efuse_sense_state_wait."
 Block 82 "3511546701" "efuse_sense_state_d = (fuse_sense_done ? ST_FINISHED : ST_IDLE);"
 
-CHECKSUM: "1109162103 1254827862"
+CHECKSUM: "4238652072 1254827862"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_efuse_wrapper.u_efuse_interface_controller.u_efuse_shadow_regs
 ANNOTATION: "SEP-EFUSE-SENSE-FSM-LITERAL: efuse_sense_state_e is a plain int enum with the four values ST_IDLE, ST_READ, ST_WAIT and ST_FINISHED (hw/ip/efuse/rtl/efuse_shadow_regs.sv:506-508). efuse_sense_state_q takes only efuse_sense_state_d or the reset literal ST_IDLE (:564). efuse_sense_state_d takes only efuse_sense_state_q (:515) or the enum literals at :522, :537, :545, :554 and :559. So the default arm of the case at :519 never runs, and the expression at :559 is never evaluated. NOT waived: every other condition of this instance. Formal proof (SymbiYosys, abc pdr, unbounded), sep_efuse_wrapper with every input free, the shadow register file rst_ni low in the first cycle only: ast_efuse_sense_state_legal (efuse_sense_state_q is one of the four named values at every clock edge after reset) must PASS. The twin tw_efuse_sense_state_wait (efuse_sense_state_q never reaches ST_WAIT) must FAIL, so the FSM moves and the assert is not vacuous. Proof: hw/sys/sep/dv/formal/fpv/sby/sep_efuse_sense_fsm.sby, tasks ast_efuse_sense_state_legal, tw_efuse_sense_state_wait."
 Condition 22 "2300353501" "(fuse_sense_done ? ST_FINISHED : ST_IDLE) 1 -1" (1 "0")
 Condition 22 "2300353501" "(fuse_sense_done ? ST_FINISHED : ST_IDLE) 1 -1" (2 "1")
 
-CHECKSUM: "1109162103 1347323259"
+CHECKSUM: "4238652072 1347323259"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_efuse_wrapper.u_efuse_interface_controller.u_efuse_shadow_regs
 ANNOTATION: "SEP-EFUSE-SENSE-FSM-LITERAL: efuse_sense_state_e is a plain int enum with the four values ST_IDLE, ST_READ, ST_WAIT and ST_FINISHED (hw/ip/efuse/rtl/efuse_shadow_regs.sv:506-508). efuse_sense_state_q takes only efuse_sense_state_d or the reset literal ST_IDLE (:564). efuse_sense_state_d takes only efuse_sense_state_q (:515) or the enum literals at :522, :537, :545, :554 and :559. So the default arm of the case at :519 never runs. NOT waived: the ST_IDLE, ST_READ, ST_WAIT and ST_FINISHED arms at :519. Formal proof (SymbiYosys, abc pdr, unbounded), sep_efuse_wrapper with every input free, the shadow register file rst_ni low in the first cycle only: ast_efuse_sense_state_legal (efuse_sense_state_q is one of the four named values at every clock edge after reset) must PASS. The twin tw_efuse_sense_state_wait (efuse_sense_state_q never reaches ST_WAIT) must FAIL, so the FSM moves and the assert is not vacuous. Proof: hw/sys/sep/dv/formal/fpv/sby/sep_efuse_sense_fsm.sby, tasks ast_efuse_sense_state_legal, tw_efuse_sense_state_wait."
 Branch 7 "2766790990" "efuse_sense_state_q" (8) "efuse_sense_state_q default,-,-,-,-,1"
 Branch 7 "2766790990" "efuse_sense_state_q" (9) "efuse_sense_state_q default,-,-,-,-,0"
 
-CHECKSUM: "1109162103 1347323259"
+CHECKSUM: "4238652072 1347323259"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_efuse_wrapper.u_efuse_interface_controller.u_efuse_shadow_regs
 ANNOTATION: "SEP-EFUSE-ISSUE-SENSE: ISSUE_SENSE defaults to 1'b1 (hw/ip/efuse/rtl/efuse_shadow_regs.sv:48). The SEP shadow register file u_efuse_shadow_regs (hw/ip/efuse/rtl/efuse_interface_controller.sv:683-711) does not override it. Only the supplementary file sets 1'b0 (:789), and that file is generated only when HasSupplementaryFuses is set (:766), which SEP does not set (SEP-NO-SUPPLEMENTARY-FUSES). So the ISSUE_SENSE=0 arm of the ST_READ branch at efuse_shadow_regs.sv:528 is dead by parameter. NOT waived: the ISSUE_SENSE=1 arm at :528."
 Branch 7 "2766790990" "efuse_sense_state_q" (3) "efuse_sense_state_q ST_READ ,-,0,-,-,-"
 
-CHECKSUM: "1109162103 1347323259"
+CHECKSUM: "4238652072 1347323259"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_efuse_wrapper.u_efuse_interface_controller.u_efuse_shadow_regs
 ANNOTATION: "SEP-HAS-LC-STATE: hw/sys/sep/rtl/efuse/sep_efuse_wrapper.sv:503 sets HAS_LC_STATE=1 on efuse_interface_controller, which passes it to efuse_shadow_regs (hw/ip/efuse/rtl/efuse_interface_controller.sv:692). The HAS_LC_STATE=0 arm of the transient RMA branch (hw/ip/efuse/rtl/efuse_shadow_regs.sv:668, else at :682-686) is dead by parameter. NOT waived: every other arm of the branch at :582."
 Branch 12 "3496769065" "(!rst_ni)" (13) "(!rst_ni) 0,0,0,-,-,-,-,0,-,1,0,-,-,-"
 
-CHECKSUM: "2565666193 3774724742"
+CHECKSUM: "1958029886 3774724742"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_aes_wrapper_s3c_scan.u_aes_axi_lite_to_tlul
 ANNOTATION: "SEP-A2T-ACKZERO-OFF: this instance keeps ACK_ZERO_STROBE_WRITE at its default 0 (hw/common/axi/axi_lite_to_tlul.sv:31; hw/sys/sep/rtl/aes_wrapper.sv:95-102), so the zero-strobe early-OKAY path at hw/common/axi/axi_lite_to_tlul.sv:152-155 is dead by parameter: its statements and its IDLE branch arm cannot occur. NOT waived: the TL_PUT_REQ write path, the PUT_PARTIAL_DATA path and every other IDLE arm."
 Block 30 "2970101142" "req_error_d = 1'b0;"
 
-CHECKSUM: "2565666193 3047409790"
+CHECKSUM: "1958029886 3047409790"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_aes_wrapper_s3c_scan.u_aes_axi_lite_to_tlul
 ANNOTATION: "SEP-A2T-ACKZERO-OFF: this instance keeps ACK_ZERO_STROBE_WRITE at its default 0 (hw/common/axi/axi_lite_to_tlul.sv:31; hw/sys/sep/rtl/aes_wrapper.sv:95-102), so the zero-strobe early-OKAY path at hw/common/axi/axi_lite_to_tlul.sv:152-155 is dead by parameter: its statements and its IDLE branch arm cannot occur. NOT waived: the TL_PUT_REQ write path, the PUT_PARTIAL_DATA path and every other IDLE arm."
 Branch 8 "3464338896" "state_q" (1) "state_q IDLE ,0,1,1,-,-,-,-,-,-,-,-,-"
 
-CHECKSUM: "2565666193 3774724742"
+CHECKSUM: "1958029886 3774724742"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_hmac_wrapper_s3c_scan.u_hmac_axi_lite_to_tlul
 ANNOTATION: "SEP-A2T-ACKZERO-OFF: this instance keeps ACK_ZERO_STROBE_WRITE at its default 0 (hw/common/axi/axi_lite_to_tlul.sv:31; hw/sys/sep/rtl/hmac_wrapper.sv:86-93), so the zero-strobe early-OKAY path at hw/common/axi/axi_lite_to_tlul.sv:152-155 is dead by parameter: its statements and its IDLE branch arm cannot occur. NOT waived: the TL_PUT_REQ write path, the PUT_PARTIAL_DATA path and every other IDLE arm."
 Block 30 "2970101142" "req_error_d = 1'b0;"
 
-CHECKSUM: "2565666193 3047409790"
+CHECKSUM: "1958029886 3047409790"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_hmac_wrapper_s3c_scan.u_hmac_axi_lite_to_tlul
 ANNOTATION: "SEP-A2T-ACKZERO-OFF: this instance keeps ACK_ZERO_STROBE_WRITE at its default 0 (hw/common/axi/axi_lite_to_tlul.sv:31; hw/sys/sep/rtl/hmac_wrapper.sv:86-93), so the zero-strobe early-OKAY path at hw/common/axi/axi_lite_to_tlul.sv:152-155 is dead by parameter: its statements and its IDLE branch arm cannot occur. NOT waived: the TL_PUT_REQ write path, the PUT_PARTIAL_DATA path and every other IDLE arm."
 Branch 8 "3464338896" "state_q" (1) "state_q IDLE ,0,1,1,-,-,-,-,-,-,-,-,-"
 
-CHECKSUM: "2565666193 3774724742"
+CHECKSUM: "1958029886 3774724742"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_kmac_wrapper_s3c_scan.u_kmac_axi_lite_to_tlul
 ANNOTATION: "SEP-A2T-ACKZERO-OFF: this instance keeps ACK_ZERO_STROBE_WRITE at its default 0 (hw/common/axi/axi_lite_to_tlul.sv:31; hw/sys/sep/rtl/kmac_wrapper.sv:96-103), so the zero-strobe early-OKAY path at hw/common/axi/axi_lite_to_tlul.sv:152-155 is dead by parameter: its statements and its IDLE branch arm cannot occur. NOT waived: the TL_PUT_REQ write path, the PUT_PARTIAL_DATA path and every other IDLE arm."
 Block 30 "2970101142" "req_error_d = 1'b0;"
 
-CHECKSUM: "2565666193 3047409790"
+CHECKSUM: "1958029886 3047409790"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_kmac_wrapper_s3c_scan.u_kmac_axi_lite_to_tlul
 ANNOTATION: "SEP-A2T-ACKZERO-OFF: this instance keeps ACK_ZERO_STROBE_WRITE at its default 0 (hw/common/axi/axi_lite_to_tlul.sv:31; hw/sys/sep/rtl/kmac_wrapper.sv:96-103), so the zero-strobe early-OKAY path at hw/common/axi/axi_lite_to_tlul.sv:152-155 is dead by parameter: its statements and its IDLE branch arm cannot occur. NOT waived: the TL_PUT_REQ write path, the PUT_PARTIAL_DATA path and every other IDLE arm."
 Branch 8 "3464338896" "state_q" (1) "state_q IDLE ,0,1,1,-,-,-,-,-,-,-,-,-"
 
-CHECKSUM: "2565666193 3774724742"
+CHECKSUM: "1958029886 3774724742"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_crypto_otbn_wrapper_s3c_scan.u_axi_lite_to_tlul
 ANNOTATION: "SEP-A2T-ACKZERO-OFF: this instance keeps ACK_ZERO_STROBE_WRITE at its default 0 (hw/common/axi/axi_lite_to_tlul.sv:31; hw/sys/sep/rtl/sep_crypto_otbn_wrapper.sv:77-84), so the zero-strobe early-OKAY path at hw/common/axi/axi_lite_to_tlul.sv:152-155 is dead by parameter: its statements and its IDLE branch arm cannot occur. NOT waived: the TL_PUT_REQ write path, the PUT_PARTIAL_DATA path and every other IDLE arm."
 Block 30 "2970101142" "req_error_d = 1'b0;"
 
-CHECKSUM: "2565666193 3047409790"
+CHECKSUM: "1958029886 3047409790"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_crypto_otbn_wrapper_s3c_scan.u_axi_lite_to_tlul
 ANNOTATION: "SEP-A2T-ACKZERO-OFF: this instance keeps ACK_ZERO_STROBE_WRITE at its default 0 (hw/common/axi/axi_lite_to_tlul.sv:31; hw/sys/sep/rtl/sep_crypto_otbn_wrapper.sv:77-84), so the zero-strobe early-OKAY path at hw/common/axi/axi_lite_to_tlul.sv:152-155 is dead by parameter: its statements and its IDLE branch arm cannot occur. NOT waived: the TL_PUT_REQ write path, the PUT_PARTIAL_DATA path and every other IDLE arm."
 Branch 8 "3464338896" "state_q" (1) "state_q IDLE ,0,1,1,-,-,-,-,-,-,-,-,-"
 
-CHECKSUM: "2565666193 3774724742"
+CHECKSUM: "1958029886 3774724742"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_trng.u_drbg_s3c_scan.u_csrng_axi_lite_to_tlul
 ANNOTATION: "SEP-A2T-ACKZERO-OFF: this instance keeps ACK_ZERO_STROBE_WRITE at its default 0 (hw/common/axi/axi_lite_to_tlul.sv:31; hw/ip/drbg/rtl/drbg.sv:246-251), so the zero-strobe early-OKAY path at hw/common/axi/axi_lite_to_tlul.sv:152-155 is dead by parameter: its statements and its IDLE branch arm cannot occur. NOT waived: the TL_PUT_REQ write path, the PUT_PARTIAL_DATA path and every other IDLE arm."
 Block 30 "2970101142" "req_error_d = 1'b0;"
 
-CHECKSUM: "2565666193 3047409790"
+CHECKSUM: "1958029886 3047409790"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_trng.u_drbg_s3c_scan.u_csrng_axi_lite_to_tlul
 ANNOTATION: "SEP-A2T-ACKZERO-OFF: this instance keeps ACK_ZERO_STROBE_WRITE at its default 0 (hw/common/axi/axi_lite_to_tlul.sv:31; hw/ip/drbg/rtl/drbg.sv:246-251), so the zero-strobe early-OKAY path at hw/common/axi/axi_lite_to_tlul.sv:152-155 is dead by parameter: its statements and its IDLE branch arm cannot occur. NOT waived: the TL_PUT_REQ write path, the PUT_PARTIAL_DATA path and every other IDLE arm."
 Branch 8 "3464338896" "state_q" (1) "state_q IDLE ,0,1,1,-,-,-,-,-,-,-,-,-"
 
-CHECKSUM: "2565666193 3774724742"
+CHECKSUM: "1958029886 3774724742"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_trng.u_drbg_s3c_scan.u_edn_axi_lite_to_tlul
 ANNOTATION: "SEP-A2T-ACKZERO-OFF: this instance keeps ACK_ZERO_STROBE_WRITE at its default 0 (hw/common/axi/axi_lite_to_tlul.sv:31; hw/ip/drbg/rtl/drbg.sv:279-284), so the zero-strobe early-OKAY path at hw/common/axi/axi_lite_to_tlul.sv:152-155 is dead by parameter: its statements and its IDLE branch arm cannot occur. NOT waived: the TL_PUT_REQ write path, the PUT_PARTIAL_DATA path and every other IDLE arm."
 Block 30 "2970101142" "req_error_d = 1'b0;"
 
-CHECKSUM: "2565666193 3047409790"
+CHECKSUM: "1958029886 3047409790"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_trng.u_drbg_s3c_scan.u_edn_axi_lite_to_tlul
 ANNOTATION: "SEP-A2T-ACKZERO-OFF: this instance keeps ACK_ZERO_STROBE_WRITE at its default 0 (hw/common/axi/axi_lite_to_tlul.sv:31; hw/ip/drbg/rtl/drbg.sv:279-284), so the zero-strobe early-OKAY path at hw/common/axi/axi_lite_to_tlul.sv:152-155 is dead by parameter: its statements and its IDLE branch arm cannot occur. NOT waived: the TL_PUT_REQ write path, the PUT_PARTIAL_DATA path and every other IDLE arm."
 Branch 8 "3464338896" "state_q" (1) "state_q IDLE ,0,1,1,-,-,-,-,-,-,-,-,-"
 
-CHECKSUM: "2565666193 3774724742"
+CHECKSUM: "1958029886 3774724742"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_aes_wrapper_s3c_scan.u_aes_axi_lite_to_tlul
 ANNOTATION: "SEP-INTG-GEN-ON: ENABLE_CMD_INTG_GEN and ENABLE_DATA_INTG_GEN keep their default 1 for this instance (hw/common/axi/axi_lite_to_tlul.sv:29-30; hw/sys/sep/rtl/aes_wrapper.sv:95-102), so the else-arm assignments at hw/common/axi/axi_lite_to_tlul.sv:257/:267 that drive the all-ones integrity placeholder are dead by parameter. NOT waived: the generate-on arms at :245/:261."
 Block 57 "915842203" "cmd_intg = {tlul_pkg::H2D_CMD_INTG_WIDTH {1'b1}};"
 Block 60 "2397383519" "data_intg = {tlul_pkg::DATA_INTG_WIDTH {1'b1}};"
 
-CHECKSUM: "2565666193 3774724742"
+CHECKSUM: "1958029886 3774724742"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_hmac_wrapper_s3c_scan.u_hmac_axi_lite_to_tlul
 ANNOTATION: "SEP-INTG-GEN-ON: ENABLE_CMD_INTG_GEN and ENABLE_DATA_INTG_GEN keep their default 1 for this instance (hw/common/axi/axi_lite_to_tlul.sv:29-30; hw/sys/sep/rtl/hmac_wrapper.sv:86-93), so the else-arm assignments at hw/common/axi/axi_lite_to_tlul.sv:257/:267 that drive the all-ones integrity placeholder are dead by parameter. NOT waived: the generate-on arms at :245/:261."
 Block 57 "915842203" "cmd_intg = {tlul_pkg::H2D_CMD_INTG_WIDTH {1'b1}};"
 Block 60 "2397383519" "data_intg = {tlul_pkg::DATA_INTG_WIDTH {1'b1}};"
 
-CHECKSUM: "2565666193 3774724742"
+CHECKSUM: "1958029886 3774724742"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_kmac_wrapper_s3c_scan.u_kmac_axi_lite_to_tlul
 ANNOTATION: "SEP-INTG-GEN-ON: ENABLE_CMD_INTG_GEN and ENABLE_DATA_INTG_GEN keep their default 1 for this instance (hw/common/axi/axi_lite_to_tlul.sv:29-30; hw/sys/sep/rtl/kmac_wrapper.sv:96-103), so the else-arm assignments at hw/common/axi/axi_lite_to_tlul.sv:257/:267 that drive the all-ones integrity placeholder are dead by parameter. NOT waived: the generate-on arms at :245/:261."
 Block 57 "915842203" "cmd_intg = {tlul_pkg::H2D_CMD_INTG_WIDTH {1'b1}};"
 Block 60 "2397383519" "data_intg = {tlul_pkg::DATA_INTG_WIDTH {1'b1}};"
 
-CHECKSUM: "2565666193 3774724742"
+CHECKSUM: "1958029886 3774724742"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_crypto_otbn_wrapper_s3c_scan.u_axi_lite_to_tlul
 ANNOTATION: "SEP-INTG-GEN-ON: ENABLE_CMD_INTG_GEN and ENABLE_DATA_INTG_GEN keep their default 1 for this instance (hw/common/axi/axi_lite_to_tlul.sv:29-30; hw/sys/sep/rtl/sep_crypto_otbn_wrapper.sv:77-84), so the else-arm assignments at hw/common/axi/axi_lite_to_tlul.sv:257/:267 that drive the all-ones integrity placeholder are dead by parameter. NOT waived: the generate-on arms at :245/:261."
 Block 57 "915842203" "cmd_intg = {tlul_pkg::H2D_CMD_INTG_WIDTH {1'b1}};"
 Block 60 "2397383519" "data_intg = {tlul_pkg::DATA_INTG_WIDTH {1'b1}};"
 
-CHECKSUM: "2565666193 3774724742"
+CHECKSUM: "1958029886 3774724742"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_trng.u_drbg_s3c_scan.u_csrng_axi_lite_to_tlul
 ANNOTATION: "SEP-INTG-GEN-ON: ENABLE_CMD_INTG_GEN and ENABLE_DATA_INTG_GEN keep their default 1 for this instance (hw/common/axi/axi_lite_to_tlul.sv:29-30; hw/ip/drbg/rtl/drbg.sv:246-251), so the else-arm assignments at hw/common/axi/axi_lite_to_tlul.sv:257/:267 that drive the all-ones integrity placeholder are dead by parameter. NOT waived: the generate-on arms at :245/:261."
 Block 57 "915842203" "cmd_intg = {tlul_pkg::H2D_CMD_INTG_WIDTH {1'b1}};"
 Block 60 "2397383519" "data_intg = {tlul_pkg::DATA_INTG_WIDTH {1'b1}};"
 
-CHECKSUM: "2565666193 3774724742"
+CHECKSUM: "1958029886 3774724742"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_trng.u_drbg_s3c_scan.u_edn_axi_lite_to_tlul
 ANNOTATION: "SEP-INTG-GEN-ON: ENABLE_CMD_INTG_GEN and ENABLE_DATA_INTG_GEN keep their default 1 for this instance (hw/common/axi/axi_lite_to_tlul.sv:29-30; hw/ip/drbg/rtl/drbg.sv:279-284), so the else-arm assignments at hw/common/axi/axi_lite_to_tlul.sv:257/:267 that drive the all-ones integrity placeholder are dead by parameter. NOT waived: the generate-on arms at :245/:261."
 Block 57 "915842203" "cmd_intg = {tlul_pkg::H2D_CMD_INTG_WIDTH {1'b1}};"
@@ -695,7 +695,7 @@ INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_trng.u_entropy_source_s3c_s
 ANNOTATION: "SEP-ESRC-WHITENER-READY-TIE: entropy_source ties whitened_ready_i of the SHA-256 whitener to 1'b1 (hw/ip/entropy_source/rtl/entropy_source.sv:436), so in the output phase the implicit else of if (whitened_ready_i) (hw/ip/entropy_source/rtl/entropy_sha256_whitener.sv:138) cannot run: arm 0,1,0 of the branch at :121. NOT waived: the other nine arms, which the bypass, output-ready, input and hashing phases reach."
 Branch 1 "3906817518" "bypass_mode" (2) "bypass_mode 0,1,0,-,-,-,-,-"
 
-CHECKSUM: "2492943877 1464796812"
+CHECKSUM: "2761177411 1464796812"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_axis_edn_pool_s3c_scan
 ANNOTATION: "SEP-EDN-POOL-CANCEL-TIE: sep_crypto ties endpoint_cancel_i of the pool EDN adapter to '0, so the cancel input and the flush row with clear_i=0, endpoint_cancel_i=1 cannot occur. hw/sys/sep/rtl/sep_crypto.sv:954; hw/ip/drbg/rtl/drbg_axis_edn_adapter.sv:178. NOT waived: clear_i and its flush row, and the crypto EDN adapter cancel input, which is live (hw/sys/sep/rtl/sep_crypto.sv:929)."
 Condition 6 "4163802455" "(clear_i || endpoint_cancel_i[0]) 1 -1" (2 "01")
@@ -712,13 +712,13 @@ ANNOTATION: "SEP-OUTFILTER-SKIP-TIED: hw/sys/sep/rtl/sep.sv:1083 ties outbound_f
 Branch 0 "572651959" "filter_skip_i" (0) "filter_skip_i 1,-"
 Branch 1 "2652501629" "filter_skip_i" (0) "filter_skip_i 1,-"
 
-CHECKSUM: "1640343803 363877172"
+CHECKSUM: "3158703615 363877172"
 MODULE: filter_ctrl_reg
 ANNOTATION: "SEP-FILTERREG-LOADNEXT-CONST: hw/ip/axi_filter/regs/gen/sv/filter_ctrl_reg.sv:544-550 and :570-576 assign load_next_c = '1 in both the SW-write arm and the HW-write else arm, so START_ADDR and END_ADDR load_next is always 1. The load_next = 0 arm of the storage flop (:555-558, :581-584) is unreachable. NOT waived: the reset arm and the load arm, and the SW/HW write select at :544 and :570."
 Branch 22 "1813063680" "(~arst_n)" (2) "(~arst_n) 0,0"
 Branch 24 "3372078797" "(~arst_n)" (2) "(~arst_n) 0,0"
 
-CHECKSUM: "476930421 15924970"
+CHECKSUM: "1978547017 15924970"
 MODULE: output_remap_reg
 ANNOTATION: "SEP-OUTREMAP-ADDR3-TIED: hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:336,347,404,415 drive s_axil_awaddr/araddr of every output_remap_reg instance as {1'b0, addr[2:0]}, so address bit 3 is 0; hw/ip/output_remap/regs/gen/sv/output_remap_reg.sv:137,142,147 build cpuif_addr as {addr[3], 3'b0}, so cpuif_addr, decoded_addr and rd_mux_addr are 0 on every access. The (cpuif_addr == 0) terms at hw/ip/output_remap/regs/gen/sv/output_remap_reg.sv:247 and :248 and the (rd_mux_addr == 0) term at :360 are never 0. is_valid_addr = (cpuif_addr < 8) at :249 is always 1, so the ~is_valid_addr term of decoded_err at :250 is never 1. NOT waived: the cpuif_req_masked = 0 vectors and the (1 1) vectors at :247-248, the (0 1) vector at :250, and the (rd_mux_addr == 0) = 1 vector at :360, which every access moves."
 Condition 16 "4082264844" "(cpuif_req_masked & (cpuif_addr == 4'b0)) 1 -1" (2 "10")
@@ -729,7 +729,7 @@ Condition 20 "3861521638" "(((~is_valid_addr)) & decoded_req) 1 -1" (2 "10")
 Condition 20 "3861521638" "(((~is_valid_addr)) & decoded_req) 1 -1" (3 "11")
 Condition 26 "3847193581" "(rd_mux_addr == 4'b0) 1 -1" (1 "0")
 
-CHECKSUM: "476930421 1795492639"
+CHECKSUM: "1978547017 1795492639"
 MODULE: output_remap_reg
 ANNOTATION: "SEP-OUTREMAP-ADDR3-TIED: hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:336,347,404,415 drive s_axil_awaddr/araddr of every output_remap_reg instance as {1'b0, addr[2:0]}, so address bit 3 is 0; hw/ip/output_remap/regs/gen/sv/output_remap_reg.sv:137,142,147 build cpuif_addr as {addr[3], 3'b0}, so cpuif_addr, decoded_addr and rd_mux_addr are 0 on every access. The rd_mux_addr != 0 arm at hw/ip/output_remap/regs/gen/sv/output_remap_reg.sv:360 is unreachable. NOT waived: the rd_mux_addr == 0 arm."
 Branch 9 "598101187" "(rd_mux_addr == 4'b0)" (1) "(rd_mux_addr == 4'b0) 0"
@@ -744,7 +744,7 @@ INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_cpu
 ANNOTATION: "SEP-CPU-DCCM-WR-READBACK-OFF: this build does not define RV_DCCM_WR_READBACK, so vendor/chipsalliance/Cores-VeeR-EL2/upstream/design/lsu/el2_lsu_dccm_ctl.sv:544 assigns dccm_wr_readback_error to 0 and el2_veer_wrapper_dccm_write_readback_error is 0 (hw/sys/sep/rtl/sep_cpu.sv:302). The (0 1) vector of the OR at hw/sys/sep/rtl/sep_cpu.sv:476-477 cannot occur. NOT waived: the (0 0) and (1 0) vectors."
 Condition 7 "3728746853" "(el2_veer_wrapper_dccm_ecc_double_error | el2_veer_wrapper_dccm_write_readback_error) 1 -1" (2 "01")
 
-CHECKSUM: "1043053348 3341721594"
+CHECKSUM: "1095587889 3341721594"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.u_sep_cpu_ctrl_reg
 ANNOTATION: "SEP-REGBLOCK-LOADNEXT-CONST-BRANCH: hw/sys/sep/regs/gen/sv/blocks/sep_cpu_ctrl_reg.sv:1052/1055, :1359/1362, :1385/1388, :1411/1414, :1437/1440, :1463/1466, :1489/1492, :1515/1518 and :1541/1544 assign load_next_c = '1 in both arms of the SW-write test, so load_next is constant 1 for TIMEOUT_CLEAR and the eight PERIPH_BUS_ERR_CLEAR fields, and the implicit else of 'if(load_next)' at :1064, :1371, :1397, :1423, :1449, :1475, :1501, :1527 and :1553 never executes. NOT waived: the reset arm, the load arm, and both arms of the SW-write test."
 Branch 34 "4266396544" "(~arst_n)" (2) "(~arst_n) 0,0"
@@ -757,12 +757,12 @@ Branch 70 "553878654" "(~arst_n)" (2) "(~arst_n) 0,0"
 Branch 72 "2747625622" "(~arst_n)" (2) "(~arst_n) 0,0"
 Branch 74 "430094635" "(~arst_n)" (2) "(~arst_n) 0,0"
 
-CHECKSUM: "1043053348 3341721594"
+CHECKSUM: "1095587889 3341721594"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.u_sep_cpu_ctrl_reg
 ANNOTATION: "SEP-REGBLOCK-LOADNEXT-CONST-BRANCH: hw/sys/sep/regs/gen/sv/blocks/sep_cpu_ctrl_reg.sv:749 and :752 assign load_next_c = '1 in both arms, so REFERENCE_COUNTER load_next is constant 1 and the implicit else of 'if(load_next)' at :761 never executes. NOT waived: the reset arm, the load arm, and both arms of the SW-write test at :747."
 Branch 8 "2691458842" "(~arst_n)" (2) "(~arst_n) 0,0"
 
-CHECKSUM: "1043053348 3341721594"
+CHECKSUM: "1095587889 3341721594"
 MODULE: sep_cpu_ctrl_reg
 ANNOTATION: "SEP-REGBLOCK-LOADNEXT-BRANCH: in each of these field combos every path sets load_next_c to '1 (for example hw/sys/sep/regs/gen/sv/blocks/sep_cpu_ctrl_reg.sv:749,752 and :1052,1055 and :1359,1362), so the implicit else of 'if(field_combo.*.load_next)' in the storage flop at lines 761, 1064, 1371, 1397, 1423, 1449, 1475, 1501, 1527 and 1553 is unreachable. NOT waived: the reset arm and the load arm of each flop, and the load_next branches of fields that software alone loads."
 Branch 8 "2691458842" "(~arst_n)" (2) "(~arst_n) 0,0"
@@ -776,7 +776,7 @@ Branch 70 "553878654" "(~arst_n)" (2) "(~arst_n) 0,0"
 Branch 72 "2747625622" "(~arst_n)" (2) "(~arst_n) 0,0"
 Branch 74 "430094635" "(~arst_n)" (2) "(~arst_n) 0,0"
 
-CHECKSUM: "1312311533 1438720203"
+CHECKSUM: "2246261658 1438720203"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_efuse_wrapper.u_efuse_interface_controller
 ANNOTATION: "SEP-HAS-LC-STATE: hw/sys/sep/rtl/efuse/sep_efuse_wrapper.sv:503 sets HAS_LC_STATE=1 on efuse_interface_controller, which passes it to efuse_shadow_regs (hw/ip/efuse/rtl/efuse_interface_controller.sv:692) and efuse_guard (:900). The statements in the HAS_LC_STATE=0 arms of the APB decode at hw/ip/efuse/rtl/efuse_interface_controller.sv:370-389 belong to the SMC elaboration and do not execute here. NOT waived: the HAS_LC_STATE=1 address-decode statements at :358-369."
 Block 9 "784689045" "if (HasSupplementaryFuses)"
@@ -811,78 +811,78 @@ ANNOTATION: "SEP-KM-ROMBASE-ZERO: RomBase is km_intf_pkg::RomBaseAddr = 32'h0 (h
 Condition 6 "2153538183" "((mem_addr >= RomBase) && (mem_addr <= RomEnd)) 1 -1" (1 "01")
 Condition 9 "2824659452" "((mem_la_addr >= RomBase) && (mem_la_addr <= RomEnd)) 1 -1" (1 "01")
 
-CHECKSUM: "2439617002 1427400330"
+CHECKSUM: "2822392761 1427400330"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_crypto_abr_wrapper_s3c_scan.u_abr_key_csr
 ANNOTATION: "SEP-KVSHIM-IRQ-NEXT-UNASSIGNED: hwif_in is abr_key_hwif_in (hw/sys/sep/rtl/sep_crypto_abr_wrapper.sv:274), driven only by u_sep_abr_kv_shim hwif_o (:299), which sets it to '{default: '0} (hw/sys/sep/rtl/sep_abr_kv_shim.sv:165) and drives MLKEM_SHARED_KEY.IRQ_STATUS.key_valid only through hwset (:192), so IRQ_STATUS.key_valid.next holds 0 and the stickybit arm (hw/ip/key_manager/regs/gen/sv/abr_wrapper_key_reg.sv:916-918) cannot run. NOT waived: the software write-1-clear arm (:913-915) and the hwset arm (:919-921), which a key transfer and a CSR write reach."
 Block 811 "813441282" "next_c = '1;"
 
-CHECKSUM: "2439617002 691896667"
+CHECKSUM: "2822392761 691896667"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_crypto_abr_wrapper_s3c_scan.u_abr_key_csr
 ANNOTATION: "SEP-KVSHIM-IRQ-NEXT-UNASSIGNED: hwif_in is abr_key_hwif_in (hw/sys/sep/rtl/sep_crypto_abr_wrapper.sv:274), driven only by u_sep_abr_kv_shim hwif_o (:299), which sets it to '{default: '0} (hw/sys/sep/rtl/sep_abr_kv_shim.sv:165) and drives MLKEM_SHARED_KEY.IRQ_STATUS.key_valid only through hwset (:192), so IRQ_STATUS.key_valid.next holds 0 and the stickybit arm (hw/ip/key_manager/regs/gen/sv/abr_wrapper_key_reg.sv:916-918) cannot run. NOT waived: the software write-1-clear arm (:913-915) and the hwset arm (:919-921), which a key transfer and a CSR write reach."
 Branch 15 "2938047971" "(decoded_reg_strb.MLKEM_SHARED_KEY.IRQ_STATUS && decoded_req_is_wr)" (1) "(decoded_reg_strb.MLKEM_SHARED_KEY.IRQ_STATUS && decoded_req_is_wr) 0,1,-"
 
-CHECKSUM: "2047069275 3675429162"
+CHECKSUM: "1914302543 3675429162"
 ANNOTATION: "SEP-ISOLATE-SEQ-FSM-LITERAL: isolate_state_e is a 2-bit enum with the three values ST_RESET, ST_DRAIN and ST_RUN (hw/sys/sep/rtl/sep_isolate_rst_seq.sv:30-34). state_q takes only state_d or the reset literal ST_RESET (:65). state_d takes only state_q (:40) or the enum literals ST_DRAIN (:45), ST_RESET (:50, :58) and ST_RUN (:55). So state_q is never 2'b11 and the default arm of the case at :42 never runs. NOT waived: the ST_RUN, ST_DRAIN and ST_RESET arms at :42 and the reset branches at :65 and :69. Formal proof (SymbiYosys, abc pdr, unbounded), sep_isolate_rst_seq with every input free, rst_ni low in the first cycle only: ast_isolate_state_legal (state_q is ST_RESET, ST_DRAIN or ST_RUN at every clock edge after reset) must PASS. The twin tw_isolate_state_drain (state_q never reaches ST_DRAIN) must FAIL, so the FSM moves and the assert is not vacuous. Proof: hw/sys/sep/dv/formal/fpv/sby/sep_isolate_fsm.sby, tasks ast_isolate_state_legal, tw_isolate_state_drain."
 MODULE: sep_isolate_rst_seq
 Branch 0 "2997770946" "state_q" (6) "state_q default,-,-,-"
 
-CHECKSUM: "2047069275 1909527886"
+CHECKSUM: "1914302543 1909527886"
 ANNOTATION: "SEP-ISOLATE-SEQ-FSM-LITERAL: isolate_state_e is a 2-bit enum with the three values ST_RESET, ST_DRAIN and ST_RUN (hw/sys/sep/rtl/sep_isolate_rst_seq.sv:30-34). state_q takes only state_d or the reset literal ST_RESET (:65). state_d takes only state_q (:40) or the enum literals ST_DRAIN (:45), ST_RESET (:50, :58) and ST_RUN (:55). So state_q is never 2'b11 and the default arm of the case at :42 never runs. NOT waived: the ST_RUN, ST_DRAIN and ST_RESET arms at :42 and the reset branches at :65 and :69. Formal proof (SymbiYosys, abc pdr, unbounded), sep_isolate_rst_seq with every input free, rst_ni low in the first cycle only: ast_isolate_state_legal (state_q is ST_RESET, ST_DRAIN or ST_RUN at every clock edge after reset) must PASS. The twin tw_isolate_state_drain (state_q never reaches ST_DRAIN) must FAIL, so the FSM moves and the assert is not vacuous. Proof: hw/sys/sep/dv/formal/fpv/sby/sep_isolate_fsm.sby, tasks ast_isolate_state_legal, tw_isolate_state_drain."
 MODULE: sep_isolate_rst_seq
 Block 11 "361841972" "state_d = ST_RESET;"
 
 // ---- SEP-KM-DRBG-LIT-01: 302 tvalid&&tready [1 0] ----
-CHECKSUM: "2062078294 1028263670"
+CHECKSUM: "1857908776 1028263670"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_key_manager_s3c_scan.u_drbg_sampler
 ANNOTATION: "SEP-KM-DRBG-LIT-01: line hw/ip/key_manager/rtl/km_drbg_sampler.sv:302 sits under if (state_q == ST_REQUEST || state_q == ST_BYTE_ASSEMBLY) (:297); tready is assigned only at hw/ip/key_manager/rtl/km_drbg_sampler.sv:340 (default 1'b0), :360 (ST_REQUEST arm, 1'b1) and :371 (ST_BYTE_ASSEMBLY arm, 1'b1) of the always_comb case on state_q (:348), so tready is 1 wherever :302 is evaluated. NOT waived: the other rows 01 and 11 of this condition."
 Condition 8 "693035218" "(tvalid && tready) 1 -1" (2 "10")
 // ---- SEP-KM-DRBG-LIT-02: 322 RESPOND with rresp != 0 ----
-CHECKSUM: "2062078294 1028263670"
+CHECKSUM: "1857908776 1028263670"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_key_manager_s3c_scan.u_drbg_sampler
 ANNOTATION: "SEP-KM-DRBG-LIT-02: data_read_rresp defaults to 2'b00 (hw/ip/key_manager/rtl/km_drbg_sampler.sv:343) and the ST_RESPOND arm assigns 2'b00 (:380); 2'b10 is assigned only in the ST_TIMEOUT and ST_STREAM_ERR arms (:386, :393), so state_q == ST_RESPOND gives data_read_rresp == 2'b00 at :322. NOT waived: the other rows 0111, 1011, 1101 and 1111 of this condition."
 Condition 16 "2668457724" "((state_q == ST_RESPOND) && slot_valid && slot_is_data && (data_read_rresp == 2'b0)) 1 -1" (4 "1110")
 // ---- SEP-KM-DRBG-LIT-03: 333 tready 1 outside REQUEST/BYTE_ASSEMBLY ----
-CHECKSUM: "2062078294 1028263670"
+CHECKSUM: "1857908776 1028263670"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_key_manager_s3c_scan.u_drbg_sampler
 ANNOTATION: "SEP-KM-DRBG-LIT-03: tready is assigned only at hw/ip/key_manager/rtl/km_drbg_sampler.sv:340 (default 1'b0), :360 (ST_REQUEST arm, 1'b1) and :371 (ST_BYTE_ASSEMBLY arm, 1'b1) of the always_comb case on state_q (:348), so tready 1 at hw/ip/key_manager/rtl/km_drbg_sampler.sv:335 (OCAH_FFLNR enable, macro at :333) implies state_q is ST_REQUEST or ST_BYTE_ASSEMBLY. NOT waived: the other rows 0111, 1101, 1110 (separate block) and 1111 of this condition."
 Condition 23 "959413222" "(warm_rst_ni && ((state_q == ST_REQUEST) || (state_q == ST_BYTE_ASSEMBLY)) && tvalid && tready) 1 -1" (2 "1011")
 // ---- SEP-KM-DRBG-LIT-04: 333 tready 0 in REQUEST/BYTE_ASSEMBLY ----
-CHECKSUM: "2062078294 1028263670"
+CHECKSUM: "1857908776 1028263670"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_key_manager_s3c_scan.u_drbg_sampler
 ANNOTATION: "SEP-KM-DRBG-LIT-04: tready is assigned only at hw/ip/key_manager/rtl/km_drbg_sampler.sv:340 (default 1'b0), :360 (ST_REQUEST arm, 1'b1) and :371 (ST_BYTE_ASSEMBLY arm, 1'b1) of the always_comb case on state_q (:348), so state_q in ST_REQUEST or ST_BYTE_ASSEMBLY gives tready 1 at hw/ip/key_manager/rtl/km_drbg_sampler.sv:335 (OCAH_FFLNR enable, macro at :333). NOT waived: the other rows 0111, 1011 (separate block), 1101 and 1111 of this condition."
 Condition 23 "959413222" "(warm_rst_ni && ((state_q == ST_REQUEST) || (state_q == ST_BYTE_ASSEMBLY)) && tvalid && tready) 1 -1" (4 "1110")
 // ---- SEP-KM-DRBG-LIT-05: 365 tvalid&&tready [1 0] ----
-CHECKSUM: "2062078294 1028263670"
+CHECKSUM: "1857908776 1028263670"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_key_manager_s3c_scan.u_drbg_sampler
 ANNOTATION: "SEP-KM-DRBG-LIT-05: hw/ip/key_manager/rtl/km_drbg_sampler.sv:365 sits in the ST_REQUEST arm after tready = 1'b1 (:360); tready has no later assignment in that arm (other assignments only :340, :371). NOT waived: the other rows 01 and 11 of this condition."
 Condition 28 "1280820825" "(tvalid && tready) 1 -1" (2 "10")
 // ---- SEP-KM-DRBG-LIT-06: 376 tvalid&&tready&&bytes==4 [1 0 1] ----
-CHECKSUM: "2062078294 1028263670"
+CHECKSUM: "1857908776 1028263670"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_key_manager_s3c_scan.u_drbg_sampler
 ANNOTATION: "SEP-KM-DRBG-LIT-06: hw/ip/key_manager/rtl/km_drbg_sampler.sv:376 sits in the ST_BYTE_ASSEMBLY arm after tready = 1'b1 (:371); tready has no later assignment in that arm (other assignments only :340, :360). NOT waived: the other rows 011, 110 and 111 of this condition."
 Condition 30 "1898081027" "(tvalid && tready && (data_bytes_next == 3'd4)) 1 -1" (2 "101")
 // ---- SEP-KM-DRBG-LIT-07: 435 prefetch_tready 1 outside REQUEST/BYTE_ASSEMBLY ----
-CHECKSUM: "2062078294 1028263670"
+CHECKSUM: "1857908776 1028263670"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_key_manager_s3c_scan.u_drbg_sampler
 ANNOTATION: "SEP-KM-DRBG-LIT-07: prefetch_tready = (prefetch_state_q == ST_REQUEST || prefetch_state_q == ST_BYTE_ASSEMBLY) && !(slot_valid && slot_is_data) (hw/ip/key_manager/rtl/km_drbg_sampler.sv:485-487), so prefetch_tready 1 forces the first term of hw/ip/key_manager/rtl/km_drbg_sampler.sv:435-436 to 1. NOT waived: the other rows 101, 110 and 111 of this condition."
 Condition 34 "1870143519" "(((prefetch_state_q == ST_REQUEST) || (prefetch_state_q == ST_BYTE_ASSEMBLY)) && tvalid && prefetch_tready) 1 -1" (1 "011")
 // ---- SEP-KM-DRBG-LIT-08: 457 stream_err_pulse with tvalid 1 ----
-CHECKSUM: "2062078294 1028263670"
+CHECKSUM: "1857908776 1028263670"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_key_manager_s3c_scan.u_drbg_sampler
 ANNOTATION: "SEP-KM-DRBG-LIT-08: the first term of hw/ip/key_manager/rtl/km_drbg_sampler.sv:457-459 is 0 only with stream_err_pulse 1; stream_err_pulse = tvalid_q && !drbg_tready_q && !tvalid (:274) needs tvalid 0, which contradicts the third term tvalid 1 in the same cycle. NOT waived: the other rows 1011 (separate block), 1101, 1110 and 1111 of this condition."
 Condition 41 "3823877458" "(( ! (stream_err_pulse && (prefetch_state_q != ST_IDLE)) ) && ((prefetch_state_q == ST_REQUEST) || (prefetch_state_q == ST_BYTE_ASSEMBLY)) && tvalid && prefetch_tready) 1 -1" (1 "0111")
 // ---- SEP-KM-DRBG-LIT-09: 457 prefetch_tready 1 outside REQUEST/BYTE_ASSEMBLY ----
-CHECKSUM: "2062078294 1028263670"
+CHECKSUM: "1857908776 1028263670"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_key_manager_s3c_scan.u_drbg_sampler
 ANNOTATION: "SEP-KM-DRBG-LIT-09: prefetch_tready = (prefetch_state_q == ST_REQUEST || prefetch_state_q == ST_BYTE_ASSEMBLY) && !(slot_valid && slot_is_data) (hw/ip/key_manager/rtl/km_drbg_sampler.sv:485-487), so prefetch_tready 1 forces the second term of hw/ip/key_manager/rtl/km_drbg_sampler.sv:457-459 to 1. NOT waived: the other rows 0111 (separate block), 1101, 1110 and 1111 of this condition."
 Condition 41 "3823877458" "(( ! (stream_err_pulse && (prefetch_state_q != ST_IDLE)) ) && ((prefetch_state_q == ST_REQUEST) || (prefetch_state_q == ST_BYTE_ASSEMBLY)) && tvalid && prefetch_tready) 1 -1" (2 "1011")
 // ---- SEP-KM-DRBG-LIT-10: 492 state_d STREAM_ERR without stream_err_pulse ----
-CHECKSUM: "2062078294 1028263670"
+CHECKSUM: "1857908776 1028263670"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_key_manager_s3c_scan.u_drbg_sampler
 ANNOTATION: "SEP-KM-DRBG-LIT-10: state_d is assigned ST_STREAM_ERR only at hw/ip/key_manager/rtl/km_drbg_sampler.sv:362 and :373, both under if (stream_err_pulse); the default state_d = state_q (:339) never holds it there because the ST_STREAM_ERR arm assigns ST_IDLE (:395), so state_d == ST_STREAM_ERR at :492 implies stream_err_pulse 1. NOT waived: the other rows 000, 001 and 100 of this condition."
 Condition 78 "2492250508" "((state_d == ST_TIMEOUT) || (state_d == ST_STREAM_ERR) || stream_err_pulse) 1 -1" (3 "010")
 
-CHECKSUM: "1159941501 4097361296"
+CHECKSUM: "2581838137 4097361296"
 ANNOTATION: "SEP-KM-MBOX-SEP-DECODE-SPLIT: the SEP-side mailbox decode defines sep_aw_is_reg_block = !sep_aw_is_write_data and sep_ar_is_reg_block = !sep_ar_is_read_data (hw/ip/key_manager/rtl/km_mailbox.sv:154-157), so for any address exactly one of each pair is 1. The last arm of the aw_ready ternary (:325-326) and of the ar_ready ternary (:338-339), taken when both terms are 0, is never taken. NOT waived: the register-block and FIFO arms of both ternaries."
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_key_manager_s3c_scan.u_mailbox
 Branch 0 "3503555535" "sep_aw_is_reg_block" (2) "sep_aw_is_reg_block 0,0"
@@ -902,17 +902,17 @@ INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_trng.u_entropy_source_s3c_s
 ANNOTATION: "SEP-ESRC-FIFO-PARITY-EMPTY: hw/ip/entropy_source/rtl/entropy_fifo.sv:154 assigns parity_error_detected = (expected_parity != stored_parity) & ~empty_prim, so parity_error_detected 1 implies ~empty_prim 1 in the same cycle, and row 10 of the :160 parity_error_o condition (parity_error_detected 1, ~empty_prim 0) cannot occur. NOT waived: row 01 (FIFO not empty, parity good) and row 11 (a parity fault on a buffered word)."
 Condition 8 "1435483706" "(parity_error_detected & ((~empty_prim))) 1 -1" (2 "10")
 
-CHECKSUM: "476930421 15924970"
+CHECKSUM: "1978547017 15924970"
 MODULE: output_remap_reg
 ANNOTATION: "SEP-SYSCSR-DEMUX-SERIAL: Every SEP instance of output_remap_reg (gen_ap_output_remap_reg[0:15].u_ap_output_remap_reg at hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:331 and gen_stee_output_remap_reg[0:15].u_stee_output_remap_reg at :399) has its s_axil port fed by one master port of an axi_lite_demux with MaxTrans=1 and FallThrough=0 (sep_system_csr.sv:303-318 and :369-384, MaxTrans at :312 and :378), and by nothing else. The demux and the regblock both reset on rst_ni. In vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv the R and B select FIFOs are Depth=MaxTrans (:403, :322). AR: mst ar_valid needs ~r_fifo_full (:395); r_fifo pushes on the AR handshake (:399) and pops only on the R handshake (:450). W: mst w_valid needs ~b_fifo_full (:314); b_fifo pushes on the W handshake (:318, :333) and pops only on the B handshake (:362). So a second AR (W) reaches the regblock only after the first R (B) handshake. The regblock returns R (B) only after ar_accept (aw_accept): cpuif_req_stall_rd and cpuif_req_stall_wr are tied 0 (hw/ip/output_remap/regs/gen/sv/output_remap_reg.sv:220-221), so cpuif_rd_ack and cpuif_wr_ack fire only in the accept cycle, and R and B come only from the response buffer that the ack fills. ar_accept (aw_accept) clears axil_arvalid (hw/ip/output_remap/regs/gen/sv/output_remap_reg.sv:82) and axil_wvalid (hw/ip/output_remap/regs/gen/sv/output_remap_reg.sv:93). Then s_axil_arready = !axil_arvalid || axil_ar_accept (hw/ip/output_remap/regs/gen/sv/output_remap_reg.sv:115) and s_axil_wready = !axil_wvalid || axil_aw_accept (hw/ip/output_remap/regs/gen/sv/output_remap_reg.sv:117) are 1 whenever s_axil_arvalid or s_axil_wvalid is 1. Row 10 (valid 1, ready 0) of the W condition at hw/ip/output_remap/regs/gen/sv/output_remap_reg.sv:99 cannot occur. Formal proof (SymbiYosys, abc pdr, unbounded), the demux, the regblock and the SLVERR slave with the demux slave request free, rst_ni low in the first cycle only: ast_syscsr_w_row10 PASS; the twins tw_syscsr_ar_valid, tw_syscsr_ar_ready_low, tw_syscsr_w_valid, tw_syscsr_w_ready_low, tw_syscsr_aw_row10, tw_syscsr_r_valid and tw_syscsr_b_valid FAIL, and each trace replays the failure. NOT waived: row 10 of the AR condition at hw/ip/output_remap/regs/gen/sv/output_remap_reg.sv:84, which has no proof; the AW condition at hw/ip/output_remap/regs/gen/sv/output_remap_reg.sv:95. The AW select FIFO pops on the W handshake (:318), not on B, so a second AW can meet a held first AW while a read wins the dispatch. Proof: hw/sys/sep/dv/formal/fpv/sby/sep_syscsr_outremap.sby, tasks ast_syscsr_w_row10, tw_syscsr_ar_valid, tw_syscsr_ar_ready_low, tw_syscsr_w_valid, tw_syscsr_w_ready_low, tw_syscsr_aw_row10, tw_syscsr_r_valid, tw_syscsr_b_valid."
 Condition 3 "2335059135" "(s_axil_wvalid && s_axil_wready) 1 -1" (2 "10")
 
-CHECKSUM: "2808571631 3808596618"
+CHECKSUM: "2873109842 3808596618"
 MODULE: alias_remap_reg
 ANNOTATION: "SEP-SYSCSR-DEMUX-SERIAL: Every SEP instance of alias_remap_reg (gen_local_master_alias_remap_reg[0:15].u_local_masters_alias_remap_reg at hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:265) has its s_axil port fed by one master port of an axi_lite_demux with MaxTrans=1 and FallThrough=0 (sep_system_csr.sv:235-250, MaxTrans at :244), and by nothing else. The demux and the regblock both reset on rst_ni. In vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv the R and B select FIFOs are Depth=MaxTrans (:403, :322). AR: mst ar_valid needs ~r_fifo_full (:395); r_fifo pushes on the AR handshake (:399) and pops only on the R handshake (:450). W: mst w_valid needs ~b_fifo_full (:314); b_fifo pushes on the W handshake (:318, :333) and pops only on the B handshake (:362). So a second AR (W) reaches the regblock only after the first R (B) handshake. The regblock returns R (B) only after ar_accept (aw_accept): cpuif_req_stall_rd and cpuif_req_stall_wr are tied 0 (hw/ip/axi_alias_remap/regs/gen/sv/alias_remap_reg.sv:220-221), so cpuif_rd_ack and cpuif_wr_ack fire only in the accept cycle, and R and B come only from the response buffer that the ack fills. ar_accept (aw_accept) clears axil_arvalid (hw/ip/axi_alias_remap/regs/gen/sv/alias_remap_reg.sv:82) and axil_wvalid (hw/ip/axi_alias_remap/regs/gen/sv/alias_remap_reg.sv:93). Then s_axil_arready = !axil_arvalid || axil_ar_accept (hw/ip/axi_alias_remap/regs/gen/sv/alias_remap_reg.sv:115) and s_axil_wready = !axil_wvalid || axil_aw_accept (hw/ip/axi_alias_remap/regs/gen/sv/alias_remap_reg.sv:117) are 1 whenever s_axil_arvalid or s_axil_wvalid is 1. Row 10 (valid 1, ready 0) of the W condition at hw/ip/axi_alias_remap/regs/gen/sv/alias_remap_reg.sv:99 cannot occur. Formal proof (SymbiYosys, abc pdr, unbounded), the demux, the regblock and the SLVERR slave with the demux slave request free, rst_ni low in the first cycle only: ast_syscsr_w_row10 PASS; the twins tw_syscsr_ar_valid, tw_syscsr_ar_ready_low, tw_syscsr_w_valid, tw_syscsr_w_ready_low, tw_syscsr_aw_row10, tw_syscsr_r_valid and tw_syscsr_b_valid FAIL, and each trace replays the failure. NOT waived: row 10 of the AR condition at hw/ip/axi_alias_remap/regs/gen/sv/alias_remap_reg.sv:84, which has no proof; the AW condition at hw/ip/axi_alias_remap/regs/gen/sv/alias_remap_reg.sv:95. The AW select FIFO pops on the W handshake (:318), not on B, so a second AW can meet a held first AW while a read wins the dispatch. Proof: hw/sys/sep/dv/formal/fpv/sby/sep_syscsr_aliasremap.sby, tasks ast_syscsr_w_row10, tw_syscsr_ar_valid, tw_syscsr_ar_ready_low, tw_syscsr_w_valid, tw_syscsr_w_ready_low, tw_syscsr_aw_row10, tw_syscsr_r_valid, tw_syscsr_b_valid."
 Condition 3 "2335059135" "(s_axil_wvalid && s_axil_wready) 1 -1" (2 "10")
 
-CHECKSUM: "1640343803 2271730998"
+CHECKSUM: "3158703615 2271730998"
 MODULE: filter_ctrl_reg
 ANNOTATION: "SEP-SYSCSR-DEMUX-SERIAL: Every SEP instance of filter_ctrl_reg (gen_outbound_filter_reg[0:31].u_outbound_filter_reg at hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:525 and gen_inbound_filter_reg[0:15].u_inbound_filter_reg at :669) has its s_axil port fed by one master port of an axi_lite_demux with MaxTrans=1 and FallThrough=0 (the per-filter demuxes at sep_system_csr.sv:498-513 and :642-657, MaxTrans at :507 and :651), and by nothing else. The demux and the regblock both reset on rst_ni. In vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv the R and B select FIFOs are Depth=MaxTrans (:403, :322). AR: mst ar_valid needs ~r_fifo_full (:395); r_fifo pushes on the AR handshake (:399) and pops only on the R handshake (:450). W: mst w_valid needs ~b_fifo_full (:314); b_fifo pushes on the W handshake (:318, :333) and pops only on the B handshake (:362). So a second AR (W) reaches the regblock only after the first R (B) handshake. The regblock returns R (B) only after ar_accept (aw_accept): cpuif_req_stall_rd and cpuif_req_stall_wr are tied 0 (hw/ip/axi_filter/regs/gen/sv/filter_ctrl_reg.sv:221-222), so cpuif_rd_ack and cpuif_wr_ack fire only in the accept cycle, and R and B come only from the response buffer that the ack fills. ar_accept (aw_accept) clears axil_arvalid (hw/ip/axi_filter/regs/gen/sv/filter_ctrl_reg.sv:83) and axil_wvalid (hw/ip/axi_filter/regs/gen/sv/filter_ctrl_reg.sv:94). Then s_axil_arready = !axil_arvalid || axil_ar_accept (hw/ip/axi_filter/regs/gen/sv/filter_ctrl_reg.sv:116) and s_axil_wready = !axil_wvalid || axil_aw_accept (hw/ip/axi_filter/regs/gen/sv/filter_ctrl_reg.sv:118) are 1 whenever s_axil_arvalid or s_axil_wvalid is 1. Row 10 (valid 1, ready 0) of the AR condition at hw/ip/axi_filter/regs/gen/sv/filter_ctrl_reg.sv:85 and the W condition at hw/ip/axi_filter/regs/gen/sv/filter_ctrl_reg.sv:100 cannot occur. Formal proof (SymbiYosys, abc pdr, unbounded), the demux, the regblock and the SLVERR slave with the demux slave request free, rst_ni low in the first cycle only: ast_syscsr_ar_row10 and ast_syscsr_w_row10 PASS; the twins tw_syscsr_ar_valid, tw_syscsr_ar_ready_low, tw_syscsr_w_valid, tw_syscsr_w_ready_low, tw_syscsr_aw_row10, tw_syscsr_r_valid and tw_syscsr_b_valid FAIL, and each trace replays the failure. NOT waived: the AW condition at hw/ip/axi_filter/regs/gen/sv/filter_ctrl_reg.sv:96. The formal model drives the demux directly and leaves out the per-filter cc_stream_throttle in front of it (sep_system_csr.sv:474-494 and :618-638), so it gives no proof for that condition. Proof: hw/sys/sep/dv/formal/fpv/sby/sep_syscsr_filter.sby, tasks ast_syscsr_ar_row10, ast_syscsr_w_row10, tw_syscsr_ar_valid, tw_syscsr_ar_ready_low, tw_syscsr_w_valid, tw_syscsr_w_ready_low, tw_syscsr_aw_row10, tw_syscsr_r_valid, tw_syscsr_b_valid."
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
@@ -921,32 +921,32 @@ Condition 3 "2335059135" "(s_axil_wvalid && s_axil_wready) 1 -1" (2 "10")
 // ---- SEP-EFUSE-SHIM-FSM-LITERAL: efuse shim read/write FSM default arms ----
 CHECKSUM: "3716421305 2467137034"
 INSTANCE: sep_uvm_top.u_dut.u_sep_ip_integration.u_efuse_interface_shim
-ANNOTATION: "SEP-EFUSE-SHIM-FSM-LITERAL: efuse_read_state_e is a plain int enum with the six values ST_READ_IDLE, ST_READ_INIT, ST_READ_SETUP, ST_READ_ACCESS, ST_READ_WAIT and ST_READ_FINISH (hw/ip/efuse/rtl/efuse_interface_shim.sv:155-162). efuse_read_state_q takes only efuse_read_state_d or the reset literal ST_READ_IDLE (:260). efuse_read_state_d takes only efuse_read_state_q (:167) or the enum literals at :186, :195, :211, :222, :237, :240, :253 and :255. So the state register always holds one of the six named values, and the default arm of the case at :178 never runs. NOT waived: the six named arms at :179-254. Formal proof (SymbiYosys, abc pdr, unbounded), efuse_interface_shim with every input free, rst_ni low in the first cycle only: ast_efuse_shim_read_state_legal (efuse_read_state_q is one of the six named values at every clock edge after reset) must PASS. The twin tw_efuse_shim_read_state_init (efuse_read_state_q never reaches ST_READ_INIT) must FAIL, so the FSM moves and the assert is not vacuous. Proof: hw/sys/sep/dv/formal/fpv/sby/sep_efuse_shim_fsm.sby, tasks ast_efuse_shim_read_state_legal, tw_efuse_shim_read_state_init."
+ANNOTATION: "SEP-EFUSE-SHIM-FSM-LITERAL: efuse_read_state_e is a plain int enum with the six values ST_READ_IDLE, ST_READ_INIT, ST_READ_SETUP, ST_READ_ACCESS, ST_READ_WAIT and ST_READ_FINISH (hw/ip/efuse/rtl/efuse_interface_shim.sv:160-167). efuse_read_state_q takes only efuse_read_state_d or the reset literal ST_READ_IDLE (:266). efuse_read_state_d takes only efuse_read_state_q (:172) or the enum literals at :192, :201, :217, :228, :243, :246, :259 and :261. So the state register always holds one of the six named values, and the default arm of the case at :183 never runs. NOT waived: the six named arms at :184-260. Formal proof (SymbiYosys, abc pdr, unbounded), efuse_interface_shim with every input free, rst_ni low in the first cycle only: ast_efuse_shim_read_state_legal (efuse_read_state_q is one of the six named values at every clock edge after reset) must PASS. The twin tw_efuse_shim_read_state_init (efuse_read_state_q never reaches ST_READ_INIT) must FAIL, so the FSM moves and the assert is not vacuous. Proof: hw/sys/sep/dv/formal/fpv/sby/sep_efuse_shim_fsm.sby, tasks ast_efuse_shim_read_state_legal, tw_efuse_shim_read_state_init."
 Block 16 "797960070" "efuse_read_state_d = ST_READ_IDLE;"
 
 CHECKSUM: "3716421305 2467137034"
 INSTANCE: sep_uvm_top.u_dut.u_sep_ip_integration.u_efuse_interface_shim
-ANNOTATION: "SEP-EFUSE-SHIM-FSM-LITERAL: efuse_write_state_e is a plain int enum with the nine values ST_WRITE_IDLE, ST_WRITE_INIT, ST_WRITE_SETUP, ST_WRITE_ACCESS, ST_WRITE_WAIT, ST_WRITE_READ_BACK_SETUP, ST_WRITE_READ_BACK_ACCESS, ST_WRITE_READ_BACK_WAIT and ST_WRITE_FINISH (hw/ip/efuse/rtl/efuse_interface_shim.sv:327-337). efuse_write_state_q takes only efuse_write_state_d or the reset literal ST_WRITE_IDLE (:485). efuse_write_state_d takes only efuse_write_state_q (:342) or the enum literals at :360, :368, :384, :394, :408, :429, :439, :461, :477 and :480. So the state register always holds one of the nine named values, and the default arm of the case at :353 never runs. NOT waived: the nine named arms at :355-478. Formal proof (SymbiYosys, abc pdr, unbounded), efuse_interface_shim with every input free, rst_ni low in the first cycle only: ast_efuse_shim_write_state_legal (efuse_write_state_q is one of the nine named values at every clock edge after reset) must PASS. The twin tw_efuse_shim_write_state_init (efuse_write_state_q never reaches ST_WRITE_INIT) must FAIL, so the FSM moves and the assert is not vacuous. Proof: hw/sys/sep/dv/formal/fpv/sby/sep_efuse_shim_fsm.sby, tasks ast_efuse_shim_write_state_legal, tw_efuse_shim_write_state_init."
+ANNOTATION: "SEP-EFUSE-SHIM-FSM-LITERAL: efuse_write_state_e is a plain int enum with the nine values ST_WRITE_IDLE, ST_WRITE_INIT, ST_WRITE_SETUP, ST_WRITE_ACCESS, ST_WRITE_WAIT, ST_WRITE_READ_BACK_SETUP, ST_WRITE_READ_BACK_ACCESS, ST_WRITE_READ_BACK_WAIT and ST_WRITE_FINISH (hw/ip/efuse/rtl/efuse_interface_shim.sv:336-346). efuse_write_state_q takes only efuse_write_state_d or the reset literal ST_WRITE_IDLE (:497). efuse_write_state_d takes only efuse_write_state_q (:351) or the enum literals at :372, :380, :396, :406, :420, :441, :451, :473, :489 and :492. So the state register always holds one of the nine named values, and the default arm of the case at :363 never runs. NOT waived: the nine named arms at :365-490. Formal proof (SymbiYosys, abc pdr, unbounded), efuse_interface_shim with every input free, rst_ni low in the first cycle only: ast_efuse_shim_write_state_legal (efuse_write_state_q is one of the nine named values at every clock edge after reset) must PASS. The twin tw_efuse_shim_write_state_init (efuse_write_state_q never reaches ST_WRITE_INIT) must FAIL, so the FSM moves and the assert is not vacuous. Proof: hw/sys/sep/dv/formal/fpv/sby/sep_efuse_shim_fsm.sby, tasks ast_efuse_shim_write_state_legal, tw_efuse_shim_write_state_init."
 Block 50 "740864126" "efuse_write_state_d = ST_WRITE_IDLE;"
 
-CHECKSUM: "3716421305 3138677619"
+CHECKSUM: "1932133072 2833372061"
 INSTANCE: sep_uvm_top.u_dut.u_sep_ip_integration.u_efuse_interface_shim
-ANNOTATION: "SEP-EFUSE-SHIM-FSM-LITERAL: efuse_read_state_e is a plain int enum with the six values ST_READ_IDLE, ST_READ_INIT, ST_READ_SETUP, ST_READ_ACCESS, ST_READ_WAIT and ST_READ_FINISH (hw/ip/efuse/rtl/efuse_interface_shim.sv:155-162). efuse_read_state_q takes only efuse_read_state_d or the reset literal ST_READ_IDLE (:260). efuse_read_state_d takes only efuse_read_state_q (:167) or the enum literals at :186, :195, :211, :222, :237, :240, :253 and :255. So the state register always holds one of the six named values, and the default arm of the case at :178 never runs. NOT waived: the ST_READ_IDLE, ST_READ_INIT, ST_READ_SETUP, ST_READ_ACCESS, ST_READ_WAIT and ST_READ_FINISH arms at :178. Formal proof (SymbiYosys, abc pdr, unbounded), efuse_interface_shim with every input free, rst_ni low in the first cycle only: ast_efuse_shim_read_state_legal (efuse_read_state_q is one of the six named values at every clock edge after reset) must PASS. The twin tw_efuse_shim_read_state_init (efuse_read_state_q never reaches ST_READ_INIT) must FAIL, so the FSM moves and the assert is not vacuous. Proof: hw/sys/sep/dv/formal/fpv/sby/sep_efuse_shim_fsm.sby, tasks ast_efuse_shim_read_state_legal, tw_efuse_shim_read_state_init."
-Branch 1 "324153450" "efuse_read_state_q" (10) "efuse_read_state_q default,-,-,-,-"
+ANNOTATION: "SEP-EFUSE-SHIM-FSM-LITERAL: efuse_read_state_e is a plain int enum with the six values ST_READ_IDLE, ST_READ_INIT, ST_READ_SETUP, ST_READ_ACCESS, ST_READ_WAIT and ST_READ_FINISH (hw/ip/efuse/rtl/efuse_interface_shim.sv:160-167). efuse_read_state_q takes only efuse_read_state_d or the reset literal ST_READ_IDLE (:266). efuse_read_state_d takes only efuse_read_state_q (:172) or the enum literals at :192, :201, :217, :228, :243, :246, :259 and :261. So the state register always holds one of the six named values, and the default arm of the case at :183 never runs. NOT waived: the ST_READ_IDLE, ST_READ_INIT, ST_READ_SETUP, ST_READ_ACCESS, ST_READ_WAIT and ST_READ_FINISH arms at :183. Formal proof (SymbiYosys, abc pdr, unbounded), efuse_interface_shim with every input free, rst_ni low in the first cycle only: ast_efuse_shim_read_state_legal (efuse_read_state_q is one of the six named values at every clock edge after reset) must PASS. The twin tw_efuse_shim_read_state_init (efuse_read_state_q never reaches ST_READ_INIT) must FAIL, so the FSM moves and the assert is not vacuous. Proof: hw/sys/sep/dv/formal/fpv/sby/sep_efuse_shim_fsm.sby, tasks ast_efuse_shim_read_state_legal, tw_efuse_shim_read_state_init."
+Branch 0 "715668509" "efuse_read_state_q" (10) "efuse_read_state_q default,-,-,-,-"
 
-CHECKSUM: "3716421305 3138677619"
+CHECKSUM: "1932133072 2833372061"
 INSTANCE: sep_uvm_top.u_dut.u_sep_ip_integration.u_efuse_interface_shim
-ANNOTATION: "SEP-EFUSE-SHIM-FSM-LITERAL: efuse_write_state_e is a plain int enum with the nine values ST_WRITE_IDLE, ST_WRITE_INIT, ST_WRITE_SETUP, ST_WRITE_ACCESS, ST_WRITE_WAIT, ST_WRITE_READ_BACK_SETUP, ST_WRITE_READ_BACK_ACCESS, ST_WRITE_READ_BACK_WAIT and ST_WRITE_FINISH (hw/ip/efuse/rtl/efuse_interface_shim.sv:327-337). efuse_write_state_q takes only efuse_write_state_d or the reset literal ST_WRITE_IDLE (:485). efuse_write_state_d takes only efuse_write_state_q (:342) or the enum literals at :360, :368, :384, :394, :408, :429, :439, :461, :477 and :480. So the state register always holds one of the nine named values, and the default arm of the case at :353 never runs. NOT waived: the ST_WRITE_IDLE, ST_WRITE_INIT, ST_WRITE_SETUP, ST_WRITE_ACCESS, ST_WRITE_WAIT, ST_WRITE_READ_BACK_SETUP, ST_WRITE_READ_BACK_ACCESS, ST_WRITE_READ_BACK_WAIT and ST_WRITE_FINISH arms at :353. Formal proof (SymbiYosys, abc pdr, unbounded), efuse_interface_shim with every input free, rst_ni low in the first cycle only: ast_efuse_shim_write_state_legal (efuse_write_state_q is one of the nine named values at every clock edge after reset) must PASS. The twin tw_efuse_shim_write_state_init (efuse_write_state_q never reaches ST_WRITE_INIT) must FAIL, so the FSM moves and the assert is not vacuous. Proof: hw/sys/sep/dv/formal/fpv/sby/sep_efuse_shim_fsm.sby, tasks ast_efuse_shim_write_state_legal, tw_efuse_shim_write_state_init."
-Branch 6 "1232936151" "efuse_write_state_q" (14) "efuse_write_state_q default,-,-,-,-,-"
+ANNOTATION: "SEP-EFUSE-SHIM-FSM-LITERAL: efuse_write_state_e is a plain int enum with the nine values ST_WRITE_IDLE, ST_WRITE_INIT, ST_WRITE_SETUP, ST_WRITE_ACCESS, ST_WRITE_WAIT, ST_WRITE_READ_BACK_SETUP, ST_WRITE_READ_BACK_ACCESS, ST_WRITE_READ_BACK_WAIT and ST_WRITE_FINISH (hw/ip/efuse/rtl/efuse_interface_shim.sv:336-346). efuse_write_state_q takes only efuse_write_state_d or the reset literal ST_WRITE_IDLE (:497). efuse_write_state_d takes only efuse_write_state_q (:351) or the enum literals at :372, :380, :396, :406, :420, :441, :451, :473, :489 and :492. So the state register always holds one of the nine named values, and the default arm of the case at :363 never runs. NOT waived: the ST_WRITE_IDLE, ST_WRITE_INIT, ST_WRITE_SETUP, ST_WRITE_ACCESS, ST_WRITE_WAIT, ST_WRITE_READ_BACK_SETUP, ST_WRITE_READ_BACK_ACCESS, ST_WRITE_READ_BACK_WAIT and ST_WRITE_FINISH arms at :363. Formal proof (SymbiYosys, abc pdr, unbounded), efuse_interface_shim with every input free, rst_ni low in the first cycle only: ast_efuse_shim_write_state_legal (efuse_write_state_q is one of the nine named values at every clock edge after reset) must PASS. The twin tw_efuse_shim_write_state_init (efuse_write_state_q never reaches ST_WRITE_INIT) must FAIL, so the FSM moves and the assert is not vacuous. Proof: hw/sys/sep/dv/formal/fpv/sby/sep_efuse_shim_fsm.sby, tasks ast_efuse_shim_write_state_legal, tw_efuse_shim_write_state_init."
+Branch 5 "1814021850" "efuse_write_state_q" (14) "efuse_write_state_q default,-,-,-,-,-"
 
 // ---- SEP-DMA-CTN-INTG-COND: CTN response integrity error term of the DMA alert ----
-CHECKSUM: "1531021405 3353008322"
+CHECKSUM: "3559787063 3353008322"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_dma_wrap.u_secure_dma
 ANNOTATION: "SEP-DMA-CTN-INTG-COND: vendor/lowRISC/opentitan/upstream/hw/ip/dma/rtl/secure_dma.sv:225-228 ORs dma_ctn_tlul_rsp_intg_err into alerts[0]. That term is intg_err_o of u_dma_ctn_tlul_host (secure_dma.sv:279, :296), whose tl_i is ctn_tl_d2h_i (secure_dma.sv:298). hw/sys/sep/rtl/sep_dma_wrap.sv:172 connects ctn_tl_d2h_i to ctn_tl_d2h, and sep_dma_wrap.sv:387 assigns ctn_tl_d2h.d_valid = 1'b0. hw/common/tlul/rtl/tlul_adapter_host.sv:155 drives intg_err_o = intg_err_q | intg_err; intg_err is err_o of tlul_rsp_intg_chk (tlul_adapter_host.sv:135), which hw/common/tlul/rtl/tlul_rsp_intg_chk.sv:47 gates with tl_i.d_valid (0), and intg_err_q resets to 0 and sets only on intg_err (tlul_adapter_host.sv:141-146). So dma_ctn_tlul_rsp_intg_err is 0 from reset. The same tie-off is SEP-DMA-CTN-TIED in sep_unreachable_exclusions.el. Excluded: only the vector in which the CTN term alone is 1. NOT waived: the reg_intg_error, dma_host_tlul_rsp_intg_err and dma_state_error vectors and the all-zero vector."
 Condition 167 "3374595260" "(reg_intg_error || dma_host_tlul_rsp_intg_err || dma_ctn_tlul_rsp_intg_err || dma_state_error) 1 -1" (3 "0010")
 
 // ---- SEP-DMA-SYS-WRSP-COND: SYS write response terms ----
-CHECKSUM: "1531021405 3353008322"
+CHECKSUM: "3559787063 3353008322"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_dma_wrap.u_secure_dma
 ANNOTATION: "SEP-DMA-SYS-WRSP-COND: vendor/lowRISC/opentitan/upstream/hw/ip/dma/rtl/secure_dma.sv:601 forms write_rsp_valid from sys_resp_q.grant_vec[SysCmdWrite] and sys_resp_q.error_vld. Those are q_o of prim_flop u_sys_gnt_vec (secure_dma.sv:1557-1564) and u_sys_read_error_valid (secure_dma.sv:1593-1600), with d_i = sys_i.grant_vec and sys_i.error_vld and no ResetValue override, so ResetValue is the default 0 (vendor/lowRISC/opentitan/upstream/hw/ip/prim_generic/rtl/prim_flop.sv:9, :27-33). hw/sys/sep/rtl/sep_dma_wrap.sv:176 ties sys_i to '0, so both flops hold 0 from reset. Excluded: the two vectors in which one term is 1. NOT waived: the all-zero vector."
 Condition 45 "2865537381" "(sys_resp_q.grant_vec[SysCmdWrite] | sys_resp_q.error_vld) 1 -1" (2 "01")

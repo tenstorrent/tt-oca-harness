@@ -373,9 +373,13 @@ typedef union {
 #define CPU_CTRL__SMC_ATTRIBUTES__CHIPLET_IS_PRIMARY_bm 0x1
 #define CPU_CTRL__SMC_ATTRIBUTES__CHIPLET_IS_PRIMARY_bp 0
 #define CPU_CTRL__SMC_ATTRIBUTES__CHIPLET_IS_PRIMARY_bw 1
+// Number of smc_ext_interrupts_i inputs, as a count. They are the lowest
+// lines of the num_cpu_interrupts CPU interrupt lines.
 #define CPU_CTRL__SMC_ATTRIBUTES__NUM_EXT_INTERRUPTS_bm 0x1ff00
 #define CPU_CTRL__SMC_ATTRIBUTES__NUM_EXT_INTERRUPTS_bp 8
 #define CPU_CTRL__SMC_ATTRIBUTES__NUM_EXT_INTERRUPTS_bw 9
+// Number of interrupt lines from the SMC to the CPU cluster, as a count: the
+// external inputs followed by the SMC-internal sources.
 #define CPU_CTRL__SMC_ATTRIBUTES__NUM_CPU_INTERRUPTS_bm 0x3fe0000
 #define CPU_CTRL__SMC_ATTRIBUTES__NUM_CPU_INTERRUPTS_bp 17
 #define CPU_CTRL__SMC_ATTRIBUTES__NUM_CPU_INTERRUPTS_bw 9
@@ -383,15 +387,19 @@ typedef union {
 #define CPU_CTRL__SMC_ATTRIBUTES__SRAM_SIZE_bm 0xfc000000
 #define CPU_CTRL__SMC_ATTRIBUTES__SRAM_SIZE_bp 26
 #define CPU_CTRL__SMC_ATTRIBUTES__SRAM_SIZE_bw 6
+// 1 when the SMC is built without output address remapping.
 #define CPU_CTRL__SMC_ATTRIBUTES__NO_OUTPUT_REMAP_bm 0x100000000
 #define CPU_CTRL__SMC_ATTRIBUTES__NO_OUTPUT_REMAP_bp 32
 #define CPU_CTRL__SMC_ATTRIBUTES__NO_OUTPUT_REMAP_bw 1
+// Number of CPU cores, as a count.
 #define CPU_CTRL__SMC_ATTRIBUTES__NUM_CORES_bm 0xe00000000
 #define CPU_CTRL__SMC_ATTRIBUTES__NUM_CORES_bp 33
 #define CPU_CTRL__SMC_ATTRIBUTES__NUM_CORES_bw 3
+// Entries per mailbox, as a count.
 #define CPU_CTRL__SMC_ATTRIBUTES__MAILBOX_DEPTH_bm 0xf000000000
 #define CPU_CTRL__SMC_ATTRIBUTES__MAILBOX_DEPTH_bp 36
 #define CPU_CTRL__SMC_ATTRIBUTES__MAILBOX_DEPTH_bw 4
+// Number of mailboxes, as a count.
 #define CPU_CTRL__SMC_ATTRIBUTES__NUM_MAILBOXES_bm 0x3f0000000000
 #define CPU_CTRL__SMC_ATTRIBUTES__NUM_MAILBOXES_bp 40
 #define CPU_CTRL__SMC_ATTRIBUTES__NUM_MAILBOXES_bw 6
@@ -400,13 +408,21 @@ typedef union {
         // Indicates if this chiplet is primary (1) or secondary (0). Driven by strap.
         uint64_t chiplet_is_primary :1;
         uint64_t :7;
+        // Number of smc_ext_interrupts_i inputs, as a count. They are the lowest
+        // lines of the num_cpu_interrupts CPU interrupt lines.
         uint64_t num_ext_interrupts :9;
+        // Number of interrupt lines from the SMC to the CPU cluster, as a count: the
+        // external inputs followed by the SMC-internal sources.
         uint64_t num_cpu_interrupts :9;
         // Total SRAM size is 2 ^ value bytes
         uint64_t sram_size :6;
+        // 1 when the SMC is built without output address remapping.
         uint64_t no_output_remap :1;
+        // Number of CPU cores, as a count.
         uint64_t num_cores :3;
+        // Entries per mailbox, as a count.
         uint64_t mailbox_depth :4;
+        // Number of mailboxes, as a count.
         uint64_t num_mailboxes :6;
         uint64_t :18;
     } f;

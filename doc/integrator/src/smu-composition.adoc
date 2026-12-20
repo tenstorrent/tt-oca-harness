@@ -143,10 +143,6 @@ rule. The apertures are driven as follows:
   boundaries as `smc_global_base_o` (56-bit) / `smc_region_size_o` (32-bit).
   `REGION_SIZE` is read-only, so `smc_region_size_o` is constant.
 
-A region size of 0 disables that aperture: no address hits it, so its requests
-route as if it had no rule (`ext_out` for `sep_out` and `smc_out`, `DECERR` for
-`ext_in`). SEP BL0 relies on this around its DMA into ICCM.
-
 SEP, SMC, and `smu_axi_xbar` all run on `clk_smu_i`, so these
 quasi-static CSR fields need no clock-domain crossing. The crossbar's
 address arithmetic is done on 57-bit widened sums. For where unmatched
@@ -231,6 +227,63 @@ downstream filter matches on the requester. The SMC and SEP outbound paths set
 both per path, including the SEP rule that NS is the inverse of address bit 55.
 Overriding or dropping either attribute is a security decision of the
 integrator and must be recorded.
+
+Reset::
+Reset the system-fabric logic that drives `smu_axi_in` and receives
+`smu_axi_out` with `rst_primary_smc_clk_no`, or make it discard every
+transaction outstanding on the two ports whenever that reset asserts. A primary
+reset discards every transaction inside the SMU without a response, and a
+response to a request issued before it must not reach `smu_axi_out` after the
+release. `smu_axi_in` enters the SMU through a one-cycle register slice on all
+five channels.
+
+Outstanding requests::
+The SMU keeps the AXI order of each ID and accepts at least the outstanding
+requests that the TRM lists; beyond them `smu_axi_in` can stall for every ID. A
+request that waits holds back every later request on its channel, whatever its
+address, either at once or once the register stages toward its target are full.
+Read data beats with different IDs can interleave on `smu_axi_in`; the system
+fabric must accept interleaved read data.
+
+Requests to the SEP::
+Send no request to the SEP aperture while the SEP is in reset; see
+ifdef::backend-html5[]
+xref:smu-sep.adoc#sep-integration[SEP Integration].
+endif::backend-html5[]
+ifdef::backend-pdf[]
+<<sep-integration,SEP Integration>>.
+endif::backend-pdf[]
+After each primary reset until the SEP reset releases, and while the JTAG SEP
+reset override holds it, the SEP aperture is `[0x0000_0000, 0x0100_0000)`, so
+requests to that range on `smu_axi_in` and from `smc_out` go to `sep_in`. After
+the release they still go to `sep_in` until SEP firmware moves the base, and the
+SEP inbound filter answers them with `DECERR` until SEP firmware enables a
+matching entry or SEP-scope debug bypasses the filter.
+A read that the SEP reset cuts after part of its data never receives `RLAST`,
+so a system fabric that cannot interleave read data stalls every later read on
+`smu_axi_in`. Recover a path that such a request has blocked only with a
+primary reset.
+
+Error responses::
+Every beat of a crossbar `DECERR` response carries `DECERR`, and every read
+beat carries the data `0xBADCAB1E` in each 32-bit half; see
+ifdef::backend-html5[]
+xref:ocah-docs:smu:index.adoc#smu-axi-crossbar-decerr[SMU AXI crossbar DECERR responses].
+endif::backend-html5[]
+ifdef::backend-pdf[]
+the SMU AXI Crossbar section of the Technical Reference Manual.
+endif::backend-pdf[]
+
+ifdef::backend-html5[]
+The limits, the ordering rules and the behaviour during a SEP reset are in
+xref:ocah-docs:smu:index.adoc#smu-axi-crossbar-ordering[Ordering and Outstanding Requests]
+and
+xref:ocah-docs:smu:index.adoc#smu-axi-crossbar-sep-reset[Requests While the SEP Is in Reset].
+endif::backend-html5[]
+ifdef::backend-pdf[]
+The limits, the ordering rules and the behaviour during a SEP reset are in the
+SMU AXI Crossbar section of the Technical Reference Manual.
+endif::backend-pdf[]
 
 [[smu-firmware-programming-order]]
 === Firmware programming order

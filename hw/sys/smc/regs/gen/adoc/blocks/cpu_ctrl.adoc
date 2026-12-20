@@ -254,13 +254,15 @@ test control values to firmware.
 |===
 | Bits | Field | Access | Reset | Description
 | 63:46 | `Reserved` | - | - a| Reserved
-| 45:40 | `num_mailboxes` | R | - a| -
-| 39:36 | `mailbox_depth` | R | - a| -
-| 35:33 | `num_cores` | R | - a| -
-| 32 | `no_output_remap` | R | - a| -
+| 45:40 | `num_mailboxes` | R | - a| Number of mailboxes, as a count.
+| 39:36 | `mailbox_depth` | R | - a| Entries per mailbox, as a count.
+| 35:33 | `num_cores` | R | - a| Number of CPU cores, as a count.
+| 32 | `no_output_remap` | R | - a| 1 when the SMC is built without output address remapping.
 | 31:26 | `sram_size` | R | - a| Total SRAM size is 2 ^ value bytes
-| 25:17 | `num_cpu_interrupts` | R | - a| -
-| 16:8 | `num_ext_interrupts` | R | - a| -
+| 25:17 | `num_cpu_interrupts` | R | - a| Number of interrupt lines from the SMC to the CPU cluster, as a count: the
+external inputs followed by the SMC-internal sources.
+| 16:8 | `num_ext_interrupts` | R | - a| Number of smc_ext_interrupts_i inputs, as a count. They are the lowest
+lines of the num_cpu_interrupts CPU interrupt lines.
 | 7:1 | `Reserved` | - | - a| Reserved
 | 0 | `chiplet_is_primary` | R | - a| Indicates if this chiplet is primary (1) or secondary (0). Driven by strap.
 |===

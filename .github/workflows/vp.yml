@@ -33,6 +33,10 @@ on:
       - 'scripts/docker-run.sh'
       - 'hw/sys/sep/bootrom/**'
       - 'hw/sys/sep/dv/fw/**'
+      - 'hw/sys/sep/bl1/**'
+      - 'hw/sys/smc/bl1/**'
+      - 'hw/sys/smc/bootrom/**'
+      - 'hw/sys/smu/bl1/**'
       - '.gitmodules'
       - '.github/workflows/vp.yml'
   schedule:

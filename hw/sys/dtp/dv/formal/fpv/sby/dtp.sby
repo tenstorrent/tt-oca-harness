@@ -17,6 +17,12 @@
 # prep, and reads dtp_j2a_sby_env.sv, which states on the cut port what the engine does there. The
 # cover depth of a block must exceed the step at which its deepest cov_ label is reached; the bmc
 # depth matches it so that every property of the block is checked over the same horizon.
+# The reset triple also reads the properties of the IC_RESET override gate in dtp. Three more
+# triples of the reset item check that gate on dtp elaborated through read_slang parameter
+# overrides: gate_smc with a gated SMC override and an external slice gated by three levels,
+# gate_ext_jtag with the same gates and JTAG_ENABLE at 0, and gate_ext_jtag_unselected with
+# JTAG_ENABLE at 0 and the default gates. Each slice keeps its one-bit default type, because
+# read_slang takes no type parameter override.
 
 [tasks]
 tap_bmc       tap bmc
@@ -28,6 +34,15 @@ ir_prove      ir prove
 reset_bmc     reset bmc
 reset_cover   reset cover
 reset_prove   reset prove
+reset_gate_smc_bmc                  gate_smc bmc
+reset_gate_smc_cover                gate_smc cover
+reset_gate_smc_prove                gate_smc prove
+reset_gate_ext_jtag_bmc             gate_ext_jtag bmc
+reset_gate_ext_jtag_cover           gate_ext_jtag cover
+reset_gate_ext_jtag_prove           gate_ext_jtag prove
+reset_gate_ext_jtag_unselected_bmc   gate_ext_jtag_unselected bmc
+reset_gate_ext_jtag_unselected_cover gate_ext_jtag_unselected cover
+reset_gate_ext_jtag_unselected_prove gate_ext_jtag_unselected prove
 stap_bmc      stap bmc
 stap_cover    stap cover
 stap_prove    stap prove
@@ -52,6 +67,12 @@ ir_bmc:       depth 40
 ir_cover:     depth 40
 reset_bmc:    depth 75
 reset_cover:  depth 75
+reset_gate_smc_bmc:   depth 50
+reset_gate_smc_cover: depth 50
+reset_gate_ext_jtag_bmc:   depth 4
+reset_gate_ext_jtag_cover: depth 4
+reset_gate_ext_jtag_unselected_bmc:   depth 4
+reset_gate_ext_jtag_unselected_cover: depth 4
 stap_bmc:     depth 75
 stap_cover:   depth 75
 sib_bmc:      depth 55
@@ -70,7 +91,10 @@ prove: abc pdr
 plugin -i slang
 tap:    read_slang -D FORMAL --top dtp --single-unit --allow-use-before-declare --timescale=1ns/1ps -f dtp.f dtp_tap_props.sv dtp_tap_bind.sv dtp_jtag_fv_bind.sv dtp_sby_env.sv dtp_ir_sby_env.sv
 ir:     read_slang -D FORMAL --top dtp --single-unit --allow-use-before-declare --timescale=1ns/1ps -f dtp.f dtp_ir_props.sv dtp_ir_bind.sv dtp_sby_env.sv dtp_ir_sby_env.sv
-reset:  read_slang -D FORMAL --top dtp --single-unit --allow-use-before-declare --timescale=1ns/1ps -f dtp.f dtp_reset_props.sv dtp_reset_bind.sv dtp_sby_env.sv
+reset:  read_slang -D FORMAL --top dtp --single-unit --allow-use-before-declare --timescale=1ns/1ps -f dtp.f dtp_reset_props.sv dtp_reset_bind.sv dtp_ic_reset_gate_props.sv dtp_ic_reset_gate_bind.sv dtp_sby_env.sv
+gate_smc:      read_slang -D FORMAL --top dtp -G JTAG_IC_RESET_SMC_GATE=2'b10 -G JTAG_IC_RESET_EXT_GATE=11'h288 --single-unit --allow-use-before-declare --timescale=1ns/1ps -f dtp.f dtp_ic_reset_gate_props.sv dtp_ic_reset_gate_bind.sv dtp_sby_env.sv
+gate_ext_jtag: read_slang -D FORMAL --top dtp -G JTAG_ENABLE=0 -G JTAG_IC_RESET_SMC_GATE=2'b10 -G JTAG_IC_RESET_EXT_GATE=11'h288 --single-unit --allow-use-before-declare --timescale=1ns/1ps -f dtp.f dtp_ic_reset_gate_props.sv dtp_ic_reset_gate_bind.sv dtp_sby_env.sv
+gate_ext_jtag_unselected: read_slang -D FORMAL --top dtp -G JTAG_ENABLE=0 --single-unit --allow-use-before-declare --timescale=1ns/1ps -f dtp.f dtp_ic_reset_gate_props.sv dtp_ic_reset_gate_bind.sv dtp_sby_env.sv
 stap:   read_slang -D FORMAL --top dtp --single-unit --allow-use-before-declare --timescale=1ns/1ps -f dtp.f dtp_stap_props.sv dtp_stap_bind.sv dtp_sby_env.sv
 sib:    read_slang -D FORMAL --top dtp --single-unit --allow-use-before-declare --timescale=1ns/1ps -f dtp.f dtp_sib_props.sv dtp_sib_bind.sv dtp_sby_env.sv
 dbgctl: read_slang -D FORMAL --top dtp --single-unit --allow-use-before-declare --timescale=1ns/1ps -f dtp.f dtp_dbgctl_props.sv dtp_dbgctl_bind.sv dtp_sby_env.sv
@@ -90,6 +114,14 @@ ir:     ../../props/dtp_ir_bind.sv
 ir:     dtp_ir_sby_env.sv
 reset:  ../../props/dtp_reset_props.sv
 reset:  ../../props/dtp_reset_bind.sv
+reset:  ../../props/dtp_ic_reset_gate_props.sv
+reset:  ../../props/dtp_ic_reset_gate_bind.sv
+gate_smc:                 ../../props/dtp_ic_reset_gate_props.sv
+gate_smc:                 ../../props/dtp_ic_reset_gate_bind.sv
+gate_ext_jtag:            ../../props/dtp_ic_reset_gate_props.sv
+gate_ext_jtag:            ../../props/dtp_ic_reset_gate_bind.sv
+gate_ext_jtag_unselected: ../../props/dtp_ic_reset_gate_props.sv
+gate_ext_jtag_unselected: ../../props/dtp_ic_reset_gate_bind.sv
 stap:   ../../props/dtp_stap_props.sv
 stap:   ../../props/dtp_stap_bind.sv
 sib:    ../../props/dtp_sib_props.sv

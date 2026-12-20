@@ -3,17 +3,21 @@
 
 // OROM BL1 handoff ([S29]):
 //
-//   1. locate BL1 in the payload TOC via oca_toc_image_at()
+//   1. locate BL1 in the payload TOC via oca_toc_image_at(), locate it again in a
+//      second parse, and record the first entry and the complement of the second
 //   2. sep_dma_copy() BL1 to the TOC entry's load address
-//   3. rom_handoff_selfcheck() -- gate ledger, manifest locus, fuse locks; its token
-//   4. EXEC_IMAGE / STARTING_BL1, PMP release, jump_to_bl1() with the token folded in
+//   3. rom_handoff_selfcheck() -- gate ledger, manifest locus, fuse locks, entry
+//      record; its token
+//   4. one load of the entry record; EXEC_IMAGE / STARTING_BL1, PMP release of the
+//      rule it selects, jump_to_bl1() with the token and the record pair
+//      folded in
 //
-// BL1 executes from ICCM: the IFU fetches it there, and vector.S's warm-reset
-// handler check only accepts an ICCM address.  Nothing BL1 loads or stores can
-// be in ICCM, though, so the blob copied here is BL1's .text plus the load image
-// of its .rodata/.data, and BL1's own _start copies that second part into DCCM --
-// reading it from SRAM via bl0_state.bl1_image_src_addr, since the ICCM copy is
-// not readable to it either.
+// BL1 executes from ICCM, or from SEP SRAM when BL1_SRAM_EXEC_ENABLE permits it,
+// the two regions vector.S's warm-reset handler check accepts. Nothing BL1 loads
+// or stores can be in ICCM, though, so the blob copied here is BL1's .text plus
+// the load image of its .rodata/.data, and BL1's own _start copies that second
+// part into DCCM -- reading it from SRAM via bl0_state.bl1_image_src_addr, since
+// the ICCM copy is not readable to it either.
 //
 // BL1 is a single flat binary linked to its load address. The payload is already
 // staged and verified in SEP SRAM; this copies BL1 out of it so PC-relative and
@@ -120,12 +124,23 @@ static bool find_bl1(oca_image_info_t *out) {
 // unmapped access fault and never reaches the bus. The DMA engine is a separate
 // crossbar master and does reach the ICCM window.
 
-// Bit 31 for every token but HANDOFF_TOKEN_EXPECT, since d | -d has bit 31 set for every d != 0.
-// It moves an entry in SEP SRAM or ICCM 2 GiB away, where no PMP rule grants execute, so a jump
-// with a wrong token takes an instruction-access fault.
-static uint32_t token_skew(uint32_t token) {
-    const uint32_t d = harden_u32(token) ^ HANDOFF_TOKEN_EXPECT;
+// Bit 31 for every d != 0, since d | -d has bit 31 set exactly then. It moves an entry in SEP
+// SRAM or ICCM 2 GiB away, where no PMP rule grants execute, so the jump takes an
+// instruction-access fault.
+static uint32_t skew_if_nonzero(uint32_t d) {
     return (d | (0u - d)) & 0x80000000u;
+}
+
+// Bit 31 for a wrong token, or for an entry that disagrees with the complement word. OR, not XOR:
+// two wrong terms must not cancel.
+static uint32_t jump_skew(uint32_t token, uint32_t entry) {
+    const uint32_t token_d = harden_u32(token) ^ HANDOFF_TOKEN_EXPECT;
+    const uint32_t entry_d = entry ^ ~gate_ledger_bl1_entry_inv();
+    return skew_if_nonzero(token_d) | skew_if_nonzero(entry_d);
+}
+
+static bool entry_in_iccm(uint32_t entry) {
+    return entry - (uint32_t)SEP_TOP_SEP_ICCM_BASE_ADDR < (uint32_t)SEP_TOP_SEP_ICCM_SIZE;
 }
 
 // Jump to BL1 entry point.  Does not return.
@@ -218,10 +233,12 @@ uint32_t rom_bl1_check(void) {
 
 uint32_t rom_handoff_bl1(void) {
     oca_image_info_t bl1;
+    oca_image_info_t bl1_again;
     bool bl1_in_iccm = false;
 
     report_status(STATUS_TYPE_INFO, SEP_MSG_COPY_AND_EXEC_IMAGE);
 
+    // ── Step 1: Locate BL1 twice and record its entry ──
     // Re-run rather than trust the per-slot result: this function owns the copy
     // and must not depend on a caller having validated the placement.
     uint32_t locate_err = bl1_locate(&bl1, &bl1_in_iccm, true);
@@ -232,6 +249,14 @@ uint32_t rom_handoff_bl1(void) {
     uint32_t load_addr = (uint32_t)bl1.load_addr;
     uint32_t img_length = (uint32_t)bl1.length;
     uint32_t entry_off = (uint32_t)bl1.entry_point;
+
+    // Both parses precede the copy, which may overwrite the staged TOC when BL1 loads to SRAM.
+    locate_err = bl1_locate(&bl1_again, NULL, false);
+    if (locate_err != 0u) {
+        return locate_err;
+    }
+    gate_ledger_record_bl1_entry(load_addr + entry_off,
+                                 (uint32_t)bl1_again.load_addr + (uint32_t)bl1_again.entry_point);
 
     img_length = (img_length + 3u) & ~3u;
 
@@ -261,7 +286,7 @@ uint32_t rom_handoff_bl1(void) {
     }
 #endif
 
-    // ── Step 2: Copy BL1 to its ICCM load address ──
+    // ── Step 2: Copy BL1 to its load address ──
     report_status(STATUS_TYPE_INFO, SEP_MSG_BL1_COPY);
     simputshex32("COPY_SRC=", (uint32_t)(uintptr_t)bl1.bytes);
     simputshex32("COPY_DST=", load_addr);
@@ -287,7 +312,8 @@ uint32_t rom_handoff_bl1(void) {
     }
 
     // ── Step 4: Jump to BL1 ──
-    uint32_t entry_addr = load_addr + entry_off;
+    // The only load of the entry record here: the release region and mepc both come from it.
+    const uint32_t entry_addr = gate_ledger_bl1_entry();
 
     report_status(STATUS_TYPE_INFO, SEP_MSG_EXEC_IMAGE);
     report_status(STATUS_TYPE_INFO, SEP_MSG_STARTING_BL1);
@@ -295,8 +321,9 @@ uint32_t rom_handoff_bl1(void) {
     report_status(STATUS_TYPE_INFO_EXT, (uint16_t)(entry_addr & 0xFFFF));
     simputshex32("BL1_JUMP=", entry_addr);
 
-    if (!pmp_release_bl1(bl1_in_iccm)) {
+    const uint32_t skew = jump_skew(token, entry_addr);
+    if (!pmp_release_bl1(entry_in_iccm(entry_addr))) {
         return ROM_ERR_HANDOFF_SELFCHECK_FAILED;
     }
-    jump_to_bl1(entry_addr ^ token_skew(token));
+    jump_to_bl1(entry_addr ^ skew);
 }

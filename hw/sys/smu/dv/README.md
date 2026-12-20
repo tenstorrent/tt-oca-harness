@@ -395,13 +395,41 @@ python3 tools/dv/run_dv.py --dut smu --items smu_sep_smoke_test \
   --seed 1 --stage c_compile --stage sim
 ```
 
+### SMU first-stage boot (`secure_boot`)
+
+The `secure_boot` group boots the production SEP and SMC Boot ROMs together, then SEP BL1
+and SMC BL1 (`hw/sys/smu/bl1`), from an image the bench stages in SMC SRAM. Its
+`smu_bl1_boot` firmware stage (`fw/build_bl1_boot.sh`) builds both ROMs, the boot images for
+this bench (`make -C hw/sys/smu/bl1 toolchain-images images`) and the PROD and
+TEST_DEV SEP eFuse images. It also builds the debug SMC Boot ROM that the smu-vp boot scenarios
+load, so one run of the script prepares both platforms. The tests are long: run them one at a time.
+
+```bash
+python3 tools/dv/run_dv.py --dut smu --items smu_cpu_ctrl_core_reset_access_test
+python3 tools/dv/run_dv.py --dut smu --items smu_secure_boot_bl1_smc_sram_test
+```
+
+`smu_cpu_ctrl_core_reset_access_test` runs a SEP DV image that makes SEP BL1's accesses to the
+SMC while hart 0 is held and pulsed. The other four run the boot itself, observed through the
+bench's "SMU first-stage boot" outputs and judged by `cocotb_wrapper/seq_lib/smu_bl1_boot_checks.py`:
+
+| Test | Image | Fuses | Stand-ins |
+|---|---|---|---|
+| `smu_secure_boot_bl1_smc_sram_test` | signed | PROD | `+smc_manifest_ready_offset` |
+| `smu_bl1_already_parked_test` | non-secure | TEST_DEV | also `+smc_park_with_manifest` |
+| `smu_bl1_park_forced_test` | non-secure, short park limit | TEST_DEV | also `+smc_drop_park_request` |
+| `smu_bl1_confirm_timeout_test` | non-secure, silent SMC BL1, short confirmation limit | TEST_DEV | `+smc_manifest_ready_offset` |
+
+The stand-ins replace the OCCP host that would announce the image; each is declared in
+`docs/SMU_DEFERRED_DISPOSITION.adoc` ("Bench stand-ins and exceptions").
+
 ## Enrollment
 
 `--dut smu` carries the regression: `all` is every entry of
-`testlists/all.toml`, `hosted` is the toolchain-free subset the workflows
-run, and the rest of `all` is the SEP firmware set.
+`testlists/all.toml` outside the `secure_boot` development group, `hosted` is the
+toolchain-free subset the workflows run, and the rest of `all` is the SEP firmware set.
 
-Every test entry of the testlist is in `all`, and every test module under
+Every test entry of the testlist outside `secure_boot` is in `all`, and every test module under
 `cocotb_wrapper/tests/` is enrolled. Names that cannot run or cannot pass on
 this bench -- among them the SEP=0 composition proofs, which need the
 `smu #(.CFG(smu_pkg::NoSepCfg))` elaboration this package does not build -- are enrolled

@@ -5,21 +5,35 @@
 // ucie_axi_fdi_invalid_msgs_test and _en2dis_test, extended to every state
 // and opcode). The DUT is held in DISABLED, ACTIVATE (its ActivateReq not
 // answered), ENABLED or DEACTIVATE (its DeactivateReq not answered), and the
-// remote die sends one opcode regardless of state. MAS §7.2.3 says which
-// opcodes are invalid in each state; for those the DUT sets
-// INVALID_ACTMSG_ERR, captures the opcode in INVALID_ACTMSG_INFO, raises
-// INT_REQ_LINKRESET (unless masked, BUGS/014) and answers neither an
-// invalid ActivateReq nor an invalid ActivateAck: AoU v0.8 8.3.3 makes the
-// out-of-step Req/Ack an error and 8.4 transmits nothing in that state
-// Software then recovers (LinkReset, AOU_SW_RESET,
-// re-activation) and traffic must work.
-// Opcodes the MAS permits but the spec calls inconsistent (BUGS/013) must
-// not raise LinkReset, and the link must still work afterwards.
+// remote die sends one opcode regardless of state. The message is outside the
+// protocol, so the bench gives up on the activation handshake from the
+// injection until the recovery's core reset (aou_t1_env::give_up()) and judges
+// only the detection the MAS documents. MAS §7.2.3 says which opcodes are
+// invalid in each state; for those the DUT sets INVALID_ACTMSG_ERR, captures
+// the opcode in INVALID_ACTMSG_INFO, raises INT_REQ_LINKRESET (unless masked;
+// MAS 7.2.3: masking also withholds the FDI LinkReset request) and answers
+// none of them: the MAS's activation flow sends no ActivateAck or
+// DeactivateAck after an invalid activation message, and AoU v0.8 8.3.3
+// makes the out-of-step Req/Ack an error and 8.4 transmits nothing in that
+// state. An invalid ActivateReq raises no
+// INT_ACTIVATE_START (MAS 7.2.3/7.3.5).
+// The remaining opcodes (an ActivateAck in DISABLED, a DeactivateAck in
+// ENABLED) are ones MAS §7.2.3 does not list as invalid but AoU v0.8 8.3.3
+// calls out of step: no compliant peer sends them, and no detection is
+// documented, so nothing is judged before the recovery, whose first step,
+// the write-1 clear of the LinkReset cause, is checked. The log records
+// whether the DUT requested LinkReset, and env.status records what it did
+// with a DeactivateAck in ENABLED (cg_stray_dack) up to the recovery.
+// Every case then ends with the documented recovery (the LinkReset sequence:
+// the cause cleared, the link down, AOU_SW_RESET, re-activation), after which
+// the link must be ENABLED on both sides (T1-L16), carry traffic and
+// deactivate.
 // +reps and the pl_trdy knobs keep the DUT's TX stage busy when the invalid
 // ActivateReq arrives, where an Ack queued by mistake would still go out.
-// Knobs: +state=disabled|activate|enabled|deactivate|all +op=act_req|act_ack|
-// deact_req|deact_ack|all +mask=0|1 +reps=N (each case N times, default 1)
-// +T1_TXN.
+// Knobs:
+// +state=disabled|activate|enabled|deactivate|all
+// +op=act_req|act_ack|deact_req|deact_ack|all
+// +mask=0|1 +reps=N (each case N times, default 1) +T1_TXN.
 class aou_invalid_actmsg_vseq extends aou_link_base_vseq;
   `uvm_object_utils(aou_invalid_actmsg_vseq)
 
@@ -27,7 +41,7 @@ class aou_invalid_actmsg_vseq extends aou_link_base_vseq;
 
   bit                mask;
   aou_t1_feature_cfg reprog;   // what software programs again after AOU_SW_RESET
-  bit                race_lr;  // race_state() ended on a LinkReset
+  bit                lr_seen;  // result of linkreset_seen()
 
   function new(string name = "aou_invalid_actmsg_vseq");
     super.new(name);
@@ -80,14 +94,15 @@ class aou_invalid_actmsg_vseq extends aou_link_base_vseq;
       if (invalid(states[i], ops[j])) n_invalid += reps;
       else n_permitted += reps;
     end
-    // A permitted opcode that still ends in LinkReset is reported as T1-L16
-    // and recovered from; the interrupt itself is then not a second error.
+    // A permitted opcode may end in LinkReset, which software recovers from;
+    // the interrupt itself is then not an error.
     if (!mask && n_invalid + n_permitted != 0)
       expect_event("INT_REQ_LINKRESET", n_invalid, n_invalid + n_permitted);
-    // The injected opcode is out of sequence by the spec; AOU_FDI_CHECKER
-    // reports it, and the model reports the DUT's answer to it. The model's
-    // count is checked exactly per case below.
-    expect_event("AOU-R40", 0, 0);
+    // The injected opcode is out of sequence by the spec: giving the
+    // activation handshake up (env.give_up()) expects AOU-R40 until the
+    // recovery's reset, since AOU_FDI_CHECKER reports the injected message and
+    // the model the DUT's answer to it. The model's count is checked per
+    // invalid opcode below.
     reprog = aou_t1_feature_cfg::type_id::create("reprog");
     if (mask) reprog.mask_invalid_actmsg = 1;
     program_cfg(reprog);
@@ -152,13 +167,16 @@ class aou_invalid_actmsg_vseq extends aou_link_base_vseq;
     enter(s);
     r40 = model_r40();
     le0 = env.lsm.drv.n_le_react;
-    // During a LinkReset condition software services the LinkReset, not
-    // activation interrupts (the env ISR would wait for an ENABLED that the
-    // reset ends); recover() turns the ISR back on.
-    // Software first finishes servicing the activation it was handling.
+    // Software first finishes servicing the activation it was handling; from
+    // the injection on it services only the recovery (the env ISR would wait
+    // for an ENABLED that the reset ends); recover() turns the ISR back on.
     env.sw_isr.wait_idle();
-    if (bad) env.sw_isr.enable = 1'b0;
+    env.sw_isr.enable = 1'b0;
     ia0 = irq_rises("INT_ACTIVATE_START");
+    // Out-of-protocol input: the activation rules the record covers are not
+    // judged until the recovery's core reset, beyond the detection checked
+    // here.
+    env.give_up(AOU_UJ_LINK);
     inject(op_name(op));
     wait_cycles(1000);
     if (bad) begin
@@ -171,105 +189,77 @@ class aou_invalid_actmsg_vseq extends aou_link_base_vseq;
       check_linkreset_status("invalid_actmsg_err", int'(op));
       if (!mask && irq_rises("INT_REQ_LINKRESET") == irq0)
         `uvm_error(get_type_name(), "T1-L14: no INT_REQ_LINKRESET for an invalid opcode")
-      // Neither an invalid ActivateReq nor an invalid ActivateAck is answered
-      // (AoU v0.8 8.3.3/8.4: error, nothing transmitted). Whether
-      // an invalid DeactivateReq is: BUGS/013.
-      case (op)
-        AOU_ACT_REQ:
-          if (acks != 0)
-            `uvm_error(get_type_name(), $sformatf(
-                       "T1-L15: %0d answers to an invalid ActivateReq, expected none%s", acks,
-                       env.lsm.drv.n_le_react != le0 ?
-                       " (the Adapter entered LinkError on lp_linkerror)" : ""))
-        AOU_DEACT_REQ:
-          if (acks > 1)
-            `uvm_error(get_type_name(), $sformatf(
-                       "T1-L15: %0d answers to an invalid DeactivateReq", acks))
-        default:
-          if (acks != 0)
-            `uvm_error(get_type_name(), $sformatf(
-                       "T1-L15: %0d answers to an invalid %s, expected none", acks, op_name(op)))
-      endcase
-      clear_linkreset_status(p_sequencer.regs.lp_linkreset.invalid_actmsg_err);
-      restore_l3();
-      recover(reprog);
-      check_traffic(num_txns);
-      sw_deactivate(AOU_T1_BY_APB);
+      // No invalid activation message is answered. The MAS's invalid-message
+      // table (LinkReset Error Reporting) lists each opcode checked here as
+      // invalid in this state, and its activation flow says that on such an
+      // error the FSM goes to DISABLED and "no ActivateAck or DeactivateAck
+      // is sent afterwards"; AoU v0.8 8.3.3/8.4 make the out-of-step message
+      // an error, in which nothing is transmitted. So the DUT sends no Ack of
+      // any kind until the recovery's reset, whatever the opcode. The check
+      // counts, in the 1000 cycles after the message, the Activation messages
+      // from the DUT that the remote-die model finds out of sequence for its
+      // own handshake state, and expects none. The model is held in the state
+      // it entered, so any ActivateAck or DeactivateAck counts.
+      if (acks != 0)
+        `uvm_error(get_type_name(), $sformatf(
+                   "T1-L15: %0d answers to an invalid %s in %s, expected none%s", acks,
+                   op_name(op), s.name(), env.lsm.drv.n_le_react != le0 ?
+                   " (the Adapter entered LinkError on lp_linkerror)" : ""))
     end else begin
-      // Permitted by the MAS (BUGS/013): no LinkReset and no answer, and
-      // the link still activates, carries traffic and deactivates.
-      aou_core rm = p_sequencer.regs;
-      check_field(rm.lp_linkreset.invalid_actmsg_err, 0, "T1-L16", "permitted by the MAS");
-      if (model_r40() != r40)
-        `uvm_error(get_type_name(), $sformatf("T1-L16: the DUT answered a %s in %s",
-                                              op_name(op), s.name()))
-      restore_l3();
-      followup(s, op);
+      // Not invalid by the MAS but out of step by the spec: no detection is
+      // documented, so nothing is judged. The log records what the DUT did
+      // once the remote die has nothing left to send it (bounded).
+      settle(irq0);
+      `uvm_info(get_type_name(), $sformatf("%s in %s: %s; recovering", op_name(op), s.name(),
+                lr_seen ? "the DUT requested LinkReset" : "no LinkReset request"), UVM_LOW)
     end
+    // The stray DeactivateAck's coverage window ends here, before the
+    // recovery's own link loss.
+    env.status.close_stray();
+    restore_l3();
+    recover_after(s, op);
   endtask
 
-  // After a permitted opcode: activation (from DISABLED), traffic and
-  // deactivation, each raced against INT_REQ_LINKRESET. A LinkReset here is
-  // the DUT reacting late to the opcode it accepted (BUGS/013); software
-  // then recovers.
-  task followup(st_e s, bit [3:0] op);
-    int unsigned irq0 = irq_rises("INT_REQ_LINKRESET");
-    if (s == ST_DISABLED) begin
-      ensure_link();
-      dut_activate(AOU_T1_BY_APB);
-      race_state(1'b1, irq0);
-      if (race_lr) begin
-        late_linkreset(s, op);
-        return;
-      end
-    end
-    check_traffic(num_txns);
-    begin
-      aou_reg_activation_seq d = aou_reg_activation_seq::type_id::create("d");
-      prep_reg(d);
-      d.op = AOU_REG_DEACTIVATE;
-      d.wait_done = 1'b0;
-      d.start(null);
-    end
-    race_state(1'b0, irq0);
-    if (race_lr) late_linkreset(s, op);
-    else ensure_link();
-  endtask
-
-  task late_linkreset(st_e s, bit [3:0] op);
-    `uvm_error(get_type_name(), $sformatf(
-               "T1-L16: LinkReset after a %s in %s that the MAS permits (BUGS/013)",
-               op_name(op), s.name()))
+  // The documented recovery from an out-of-protocol activation message
+  // (MAS 7.2.3, the LinkReset sequence): clear the cause, the link goes down,
+  // AOU_SW_RESET, re-activation. The core reset ends the window; from there the
+  // link must be ENABLED on both sides, carry traffic and deactivate again.
+  task recover_after(st_e s, bit [3:0] op);
     clear_linkreset_status(p_sequencer.regs.lp_linkreset.invalid_actmsg_err);
     recover(reprog);
+    for (int unsigned n = 0; n < cfg.act_timeout &&
+                             !(l3_state() == AOU_LS_ENABLED && env.status.enabled); n++)
+      wait_cycles(1);
+    if (!(l3_state() == AOU_LS_ENABLED && env.status.enabled))
+      `uvm_error(get_type_name(), $sformatf(
+                 "T1-L16: not ENABLED on both sides after the recovery from a %s in %s",
+                 op_name(op), s.name()))
     check_traffic(num_txns);
     sw_deactivate(AOU_T1_BY_APB);
   endtask
 
-  // Waits until both sides report ENABLED (en=1) or DISABLED, or until
-  // INT_REQ_LINKRESET rises past irq0 (race_lr=1).
-  task race_state(bit en, int unsigned irq0);
-    aou_link_state_e want = en ? AOU_LS_ENABLED : AOU_LS_DISABLED;
-    int unsigned n = 0;
-    race_lr = 1'b0;
-    while (n++ < cfg.act_timeout) begin
-      if (irq_rises("INT_REQ_LINKRESET") > irq0) begin
-        race_lr = 1'b1;
-        return;
-      end
-      if (l3_state() == want && (en ? env.status.enabled : env.status.disabled)) return;
+  // Bounded wait for the DUT's reaction: until the remote die has nothing left
+  // to send it (no queued message, no flit on the FDI), then the status
+  // watcher's reaction time, or until INT_REQ_LINKRESET rises past irq0. Sets
+  // lr_seen. Nothing is judged.
+  task settle(int unsigned irq0);
+    for (int unsigned n = 0; n < cfg.act_timeout && !env.status.remote_tx_idle() &&
+                             irq_rises("INT_REQ_LINKRESET") == irq0; n++)
       wait_cycles(1);
-    end
-    // With the source masked the LinkReset shows only in the sticky bit.
-    begin
-      uvm_reg_data_t v;
-      rd(p_sequencer.regs.lp_linkreset.invalid_actmsg_err, v);
-      if (v == 1) begin
-        race_lr = 1'b1;
-        return;
-      end
-    end
-    `uvm_error(get_type_name(), $sformatf("T1-L16: %s not reached on both sides",
-                                          en ? "ENABLED" : "DISABLED"))
+    for (int unsigned i = 0; i <= aou_t1_status::REACT_CYCLES &&
+                             irq_rises("INT_REQ_LINKRESET") == irq0; i++)
+      wait_cycles(1);
+    linkreset_seen(irq0);
   endtask
+
+  // INT_REQ_LINKRESET rose past irq0, or, with the source masked, the sticky
+  // INVALID_ACTMSG_ERR bit is set.
+  task linkreset_seen(int unsigned irq0);
+    uvm_reg_data_t v;
+    lr_seen = irq_rises("INT_REQ_LINKRESET") > irq0;
+    if (lr_seen || !mask) return;
+    rd(p_sequencer.regs.lp_linkreset.invalid_actmsg_err, v);
+    lr_seen = v == 1;
+  endtask
+
 endclass
