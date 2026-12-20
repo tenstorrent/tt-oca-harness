@@ -356,7 +356,10 @@ Observation probe groups:
   which LSU and IFU beats the core has issued at that clock. Read-only; owner
   `sep_cpu_ndmreset_quiesce_test` (CHK-NDM-HOLD, CHK-NDM-QUIESCE,
   CHK-NDM-EARLY-CLEAR, CHK-NDM-TIMEOUT, CHK-NDM-CPU-RESET, CHK-NDM-HALTREQ,
-  CHK-NDM-HALT-PULSE, CHK-NDM-DM-CLEAR, CHK-NDM-NO-STALE).
+  CHK-NDM-HALT-PULSE, CHK-NDM-DM-CLEAR, CHK-NDM-NO-STALE). Also read by
+  `sep_tcm_dma_aperture_ecc_test`, bit 6 only, once after bring-up
+  (CTRL-TCM-RESET: the core reset reads 1 before the first DMA access to the
+  core DMA slave port).
   `dmi_active_probe_o`, the wrapper output `dmi_active`. No register shows
   it. Read-only; owner `sep_debug_master_target_matrix_test`, which counts
   its rises and high clocks while the DTM is on and grades the high clocks
