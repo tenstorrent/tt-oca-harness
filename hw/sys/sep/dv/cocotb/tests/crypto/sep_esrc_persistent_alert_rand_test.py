@@ -158,7 +158,7 @@ Checkers:
                   disagree in exactly the drawn bit (``disagree`` is
                   ``pri ^ sec`` with the complement removed). ``leg=reset_clears``: at the
                   end of the hold ``esrc_cntr_copy_err_o`` reads 1 and the
-                  copies differ in the drawn bit (the copies are already apart
+                  copies disagree in the drawn bit (the copies are already apart
                   from ``leg=set``, so the flag is not graded before the inject).
   CHK-SM-ERR ``leg=set target=<t>``  after the sticky leg, one leg for each
                   target ``window``, ``total`` (APT high/low, Markov high/low
