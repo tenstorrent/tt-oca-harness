@@ -88,7 +88,8 @@ The SPI host register read tap spi_host_reg_rd_probe_o gives the data each STATU
   fig:retry_backup_sm "attempt slot B" to the hand-off; tbl:status_channels): a decoded frame at
   0x41000 before the hand-off mret, then 0xACAFACA1 on cold_scratch[0].
 * OBS-BRINGUP-STATUS and OBS-BRINGUP-CONSOLE: the status words and console lines from
-  SPI_INIT_CHECK to the release. OBS-ERROR-CODE: `bl0_state.error_code` at the hand-off mret.
+  SPI_INIT_CHECK to the release. OBS-ERROR-CODE: `bl0_state.error_code` at the hand-off mret,
+  or the reason it is unreadable where the build does not expose the DCCM arrays to cocotb.
 * INFO-ANCHORS: the last STATUS read before SMC_COORD_CHECK and the first read frame in the
   backup slot window, kept on the leaf as last_bringup_read_ps and first_backup_frame_ps.
 
@@ -272,7 +273,10 @@ class sep_rom_spi_init_fail_skip_test(sep_rom_observe_base):
         self.error_code = self._bl0_error_code()
 
     def _bl0_error_code(self) -> dict:
-        size = dccm_word(_DCCM_END - 8)
+        try:
+            size = dccm_word(_DCCM_END - 8)
+        except (AttributeError, ValueError) as exc:
+            return {"error_code": f"unreadable ({type(exc).__name__}: {exc})"}
         base = _DCCM_END - size if 0 < size < DCCM_BYTES and size % 4 == 0 else None
         return {
             "base": _hex(base),
