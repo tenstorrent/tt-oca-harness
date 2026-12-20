@@ -1073,6 +1073,13 @@ tests = [
     "sep_rom_selfcheck_token_jump_test",
     "sep_rom_selfcheck_ret_skip_test",
     "sep_rom_selfcheck_compare_forced_test",
+    "sep_rom_bl1_entry_located_fault_test",
+    "sep_rom_bl1_entry_record_flip_test",
+    "sep_rom_bl1_entry_jump_fault_test",
+    "sep_rom_bl1_entry_second_eval_test",
+    "sep_rom_bl1_entry_skew_or_test",
+    "sep_rom_bl1_release_region_fault_test",
+    "sep_rom_bl1_sram_boot_test",
     "sep_rom_stack_top_pass_test",
     "sep_rom_stack_top_mismatch_test",
 ]

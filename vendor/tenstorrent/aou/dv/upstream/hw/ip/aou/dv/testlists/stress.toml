@@ -3,12 +3,12 @@
 
 schema_version = 1
 
-# Stress (stream F).
+# Stress.
 #
-# Stress, corners, packing and data integrity (stream K, milestone M6): flit packing
+# Stress, corners, packing and data integrity: flit packing
 # under non-DUT-like L3 policies, data patterns and address corners, back-pressure
 # extremes on every AXI channel and the FDI, and QoS arbitration order with a TX
-# backlog (FEAT-R11..R14). TB=t1. An entry without config runs on every CONFIG.
+# backlog (FEAT-R11..R14, FEAT-R35..R37). TB=t1. An entry without config runs on every CONFIG.
 #
 # Scenario -> test-plan items: plan_ids.yaml. Scenario names are unique across
 # every list all.toml includes; a name carries the plusargs, target or area only
@@ -68,10 +68,12 @@ tags = ["stress"]
 run_modes = ["stress"]
 args = ["+pk=full"]
 
+# On every build: how a flit dense with WriteResps is unpacked depends on the FDI
+# width and the number of RPs. A full flit of 48 needs three or more RPs' writes
+# outstanding; with one or two RPs the densest flit holds about 32 or 43.
 [[tests]]
 name = "aou_pack_test.pk-wresp48"
 module = { uvm = "aou_pack_test" }
-target = "4x512-sp64"
 seed = 1
 reseed = 2
 tags = ["stress"]
@@ -88,6 +90,57 @@ tags = ["stress"]
 run_modes = ["stress"]
 args = ["+pk=rp"]
 
+# Messages of several RPs in one flit where the RPs' messages differ in size.
+[[tests]]
+name = "aou_pack_test.pk-rp.2xmix-tp64_128"
+module = { uvm = "aou_pack_test" }
+target = "2xmix-tp64_128"
+seed = 1
+reseed = 2
+tags = ["stress"]
+run_modes = ["stress"]
+args = ["+pk=rp"]
+
+[[tests]]
+name = "aou_pack_test.pk-rp.2xmix41-sp128"
+module = { uvm = "aou_pack_test" }
+target = "2xmix41-sp128"
+seed = 1
+reseed = 2
+tags = ["stress"]
+run_modes = ["stress"]
+args = ["+pk=rp"]
+
+[[tests]]
+name = "aou_pack_test.pk-rp.4xmix4211-sp128"
+module = { uvm = "aou_pack_test" }
+target = "4xmix4211-sp128"
+seed = 1
+reseed = 2
+tags = ["stress"]
+run_modes = ["stress"]
+args = ["+pk=rp"]
+
+[[tests]]
+name = "aou_pack_test.pk-rp.4xmix2144-sp64"
+module = { uvm = "aou_pack_test" }
+target = "4xmix2144-sp64"
+seed = 1
+reseed = 2
+tags = ["stress"]
+run_modes = ["stress"]
+args = ["+pk=rp"]
+
+[[tests]]
+name = "aou_pack_test.pk-rp.4xmix-sp256"
+module = { uvm = "aou_pack_test" }
+target = "4xmix-sp256"
+seed = 1
+reseed = 2
+tags = ["stress"]
+run_modes = ["stress"]
+args = ["+pk=rp"]
+
 [[tests]]
 name = "aou_pack_test.pk-act"
 module = { uvm = "aou_pack_test" }
@@ -97,6 +150,13 @@ tags = ["stress"]
 run_modes = ["stress"]
 args = ["+pk=act"]
 
+# Credit returned only in CrdtGrants, spread over both halves of half the flits
+# that carry credit (+grant_spread_pct=50, on every seed rather than on the
+# seeds that draw it): three or four Misc messages in one flit, a credited
+# CrdtGrant among the third or fourth (l3.cg_grant_slot x_ord_fdi), which a
+# 256-byte receiver decodes at once (#165). The end-of-test usable-credit check
+# then shows the DUT took every grant: CrdtGrant credit for every class
+# (plan 3.1) in any of a flit's Misc slots (plan 6.21, AoU v0.8 4.4).
 [[tests]]
 name = "aou_pack_test.pk-crdt"
 module = { uvm = "aou_pack_test" }
@@ -104,7 +164,7 @@ seed = 1
 reseed = 2
 tags = ["stress"]
 run_modes = ["stress"]
-args = ["+pk=crdt"]
+args = ["+pk=crdt", "+grant_spread_pct=50"]
 
 [[tests]]
 name = "aou_pack_test.pk-b2b"
@@ -123,6 +183,33 @@ reseed = 2
 tags = ["stress"]
 run_modes = ["stress"]
 args = ["+pk=prof"]
+
+[[tests]]
+name = "aou_pack_test.pk-edge.pk_start-23"
+module = { uvm = "aou_pack_test" }
+seed = 1
+reseed = 2
+tags = ["stress"]
+run_modes = ["stress"]
+args = ["+pk=edge", "+pk_start=23"]
+
+[[tests]]
+name = "aou_pack_test.pk-edge.pk_start-47"
+module = { uvm = "aou_pack_test" }
+seed = 1
+reseed = 2
+tags = ["stress"]
+run_modes = ["stress"]
+args = ["+pk=edge", "+pk_start=47"]
+
+[[tests]]
+name = "aou_pack_test.pk-wreq8"
+module = { uvm = "aou_pack_test" }
+seed = 1
+reseed = 2
+tags = ["stress"]
+run_modes = ["stress"]
+args = ["+pk=wreq8"]
 
 [[tests]]
 name = "aou_pattern_test.dp_pattern-walk1"
@@ -320,6 +407,43 @@ reseed = 2
 tags = ["stress"]
 run_modes = ["stress"]
 args = ["+st_bp=all"]
+
+# The stress profile (aou_t1_profile.svh): odd stimulus common on every knob
+# group, and phases of full rate, the seed's own draw and heavy backpressure
+# on one pressure point or all, alternating at random lengths through the test
+# (aou_t1_stim_ctl), so the DUT's queues fill and drain repeatedly. Random
+# traffic both ways, long enough for several transitions of each kind.
+[[tests]]
+name = "aou_dp_random_test.dp_dir-both.profile-stress"
+module = { uvm = "aou_dp_random_test" }
+seed = 1
+reseed = 4
+tags = ["stress"]
+run_modes = ["stress"]
+args = ["+dp_dir=both", "+profile=stress", "+dp_n=1500"]
+
+# The stress test's full-rate channels with the stress profile's phases on top.
+[[tests]]
+name = "aou_stress_test.profile-stress"
+module = { uvm = "aou_stress_test" }
+seed = 1
+reseed = 2
+tags = ["stress"]
+run_modes = ["stress"]
+args = ["+profile=stress"]
+
+# Stalls of up to 1500 cycles on every AXI channel at both ends, with the
+# managers' B and R ready held low longest while their writes and reads are
+# outstanding.
+[[tests]]
+name = "aou_stress_test.st_bp-all.st_stall_max-1500.4x512-sp64"
+module = { uvm = "aou_stress_test" }
+target = "4x512-sp64"
+seed = 1
+reseed = 2
+tags = ["stress"]
+run_modes = ["stress"]
+args = ["+st_bp=all", "+st_stall_max=1500"]
 
 [[tests]]
 name = "aou_stress_test.st_bp-fdi"
@@ -548,6 +672,252 @@ tags = ["stress"]
 run_modes = ["stress"]
 args = ["+arb_mode=2", "+qos_tiers=2", "+qos_timer=promote"]
 
+# Round-robin on every RP (RP0 and RP1 among them), with more requests than the DUT
+# buffers, so requests keep arriving after release (FEAT-R36). Tier rank with an
+# AxQOS of its own for every request, and with AxQOS on the threshold boundaries
+# (FEAT-R35), the thresholds walked between reset and programmed values inside
+# each run. Starvation timer at intermediate THRESHOLD and RESOLUTION, six pairs
+# walked inside each run, each keeping the earliest promotion at least 160
+# cycles away: no promotion before the count can reach the threshold
+# (FEAT-R35), and a promoted request not held behind Normal traffic (FEAT-R37).
+# One build: mixed widths.
+[[tests]]
+name = "aou_qos_order_test.arb_mode-0.qos_rps-all.qos_n-24.4xmix4211-sp128"
+module = { uvm = "aou_qos_order_test" }
+target = "4xmix4211-sp128"
+seed = 1
+reseed = 2
+tags = ["stress"]
+run_modes = ["stress"]
+args = ["+arb_mode=0", "+qos_rps=all", "+qos_n=24"]
+
+[[tests]]
+name = "aou_qos_order_test.arb_mode-2.qos_tiers-3.qos_mix-1.4xmix4211-sp128"
+module = { uvm = "aou_qos_order_test" }
+target = "4xmix4211-sp128"
+seed = 1
+reseed = 2
+tags = ["stress"]
+run_modes = ["stress"]
+args = ["+arb_mode=2", "+qos_tiers=3", "+qos_mix=1"]
+
+[[tests]]
+name = "aou_qos_order_test.arb_mode-2.qos_tiers-3.qos_bounds-edge.4xmix4211-sp128"
+module = { uvm = "aou_qos_order_test" }
+target = "4xmix4211-sp128"
+seed = 1
+reseed = 2
+tags = ["stress"]
+run_modes = ["stress"]
+args = ["+arb_mode=2", "+qos_tiers=3", "+qos_bounds=edge"]
+
+[[tests]]
+name = "aou_qos_order_test.arb_mode-1.qos_timer-mid.4xmix4211-sp128"
+module = { uvm = "aou_qos_order_test" }
+target = "4xmix4211-sp128"
+seed = 1
+reseed = 2
+tags = ["stress"]
+run_modes = ["stress"]
+args = ["+arb_mode=1", "+qos_timer=mid", "+qos_n=24"]
+
+[[tests]]
+name = "aou_qos_order_test.arb_mode-2.qos_timer-mid.4xmix4211-sp128"
+module = { uvm = "aou_qos_order_test" }
+target = "4xmix4211-sp128"
+seed = 1
+reseed = 2
+tags = ["stress"]
+run_modes = ["stress"]
+args = ["+arb_mode=2", "+qos_timer=mid", "+qos_n=24"]
+
+# The round-robin rounds on every RP of the two- and three-RP builds, and the
+# three-tier rank on the three-RP build: the DUT has a separate arbiter for
+# each RP count.
+[[tests]]
+name = "aou_qos_order_test.arb_mode-0.qos_rps-all.qos_n-24.2xmix-tp64_128"
+module = { uvm = "aou_qos_order_test" }
+target = "2xmix-tp64_128"
+seed = 1
+reseed = 2
+tags = ["stress"]
+run_modes = ["stress"]
+args = ["+arb_mode=0", "+qos_rps=all", "+qos_n=24"]
+
+[[tests]]
+name = "aou_qos_order_test.arb_mode-0.qos_rps-all.qos_n-24.3x512-sp64"
+module = { uvm = "aou_qos_order_test" }
+target = "3x512-sp64"
+seed = 1
+reseed = 2
+tags = ["stress"]
+run_modes = ["stress"]
+args = ["+arb_mode=0", "+qos_rps=all", "+qos_n=24"]
+
+[[tests]]
+name = "aou_qos_order_test.arb_mode-1.qos_tiers-3.3x512-sp64"
+module = { uvm = "aou_qos_order_test" }
+target = "3x512-sp64"
+seed = 1
+reseed = 2
+tags = ["stress"]
+run_modes = ["stress"]
+args = ["+arb_mode=1", "+qos_tiers=3"]
+
+# ARB_MODE 3 is reserved and behaves as round-robin (MAS 3.2.1); the order rounds
+# also run on the other four-RP width sets.
+[[tests]]
+name = "aou_qos_order_test.arb_mode-3.4x512-sp64"
+module = { uvm = "aou_qos_order_test" }
+target = "4x512-sp64"
+seed = 1
+reseed = 2
+tags = ["stress"]
+run_modes = ["stress"]
+args = ["+arb_mode=3"]
+
+[[tests]]
+name = "aou_qos_order_test.arb_mode-3.4xmix4211-sp128"
+module = { uvm = "aou_qos_order_test" }
+target = "4xmix4211-sp128"
+seed = 1
+reseed = 2
+tags = ["stress"]
+run_modes = ["stress"]
+args = ["+arb_mode=3"]
+
+[[tests]]
+name = "aou_qos_order_test.arb_mode-0.4xmix2144-sp64"
+module = { uvm = "aou_qos_order_test" }
+target = "4xmix2144-sp64"
+seed = 1
+reseed = 2
+tags = ["stress"]
+run_modes = ["stress"]
+args = ["+arb_mode=0"]
+
+[[tests]]
+name = "aou_qos_order_test.arb_mode-1.qos_tiers-3.4xmix2144-sp64"
+module = { uvm = "aou_qos_order_test" }
+target = "4xmix2144-sp64"
+seed = 1
+reseed = 2
+tags = ["stress"]
+run_modes = ["stress"]
+args = ["+arb_mode=1", "+qos_tiers=3"]
+
+[[tests]]
+name = "aou_qos_order_test.arb_mode-2.qos_tiers-3.qos_bounds-1.4xmix2144-sp64"
+module = { uvm = "aou_qos_order_test" }
+target = "4xmix2144-sp64"
+seed = 1
+reseed = 2
+tags = ["stress"]
+run_modes = ["stress"]
+args = ["+arb_mode=2", "+qos_tiers=3", "+qos_bounds=1"]
+
+[[tests]]
+name = "aou_qos_order_test.arb_mode-3.4xmix2144-sp64"
+module = { uvm = "aou_qos_order_test" }
+target = "4xmix2144-sp64"
+seed = 1
+reseed = 2
+tags = ["stress"]
+run_modes = ["stress"]
+args = ["+arb_mode=3"]
+
+[[tests]]
+name = "aou_qos_order_test.arb_mode-0.4xmix-sp256"
+module = { uvm = "aou_qos_order_test" }
+target = "4xmix-sp256"
+seed = 1
+reseed = 2
+tags = ["stress"]
+run_modes = ["stress"]
+args = ["+arb_mode=0"]
+
+[[tests]]
+name = "aou_qos_order_test.arb_mode-1.qos_tiers-3.4xmix-sp256"
+module = { uvm = "aou_qos_order_test" }
+target = "4xmix-sp256"
+seed = 1
+reseed = 2
+tags = ["stress"]
+run_modes = ["stress"]
+args = ["+arb_mode=1", "+qos_tiers=3"]
+
+[[tests]]
+name = "aou_qos_order_test.arb_mode-2.qos_tiers-3.qos_bounds-1.4xmix-sp256"
+module = { uvm = "aou_qos_order_test" }
+target = "4xmix-sp256"
+seed = 1
+reseed = 2
+tags = ["stress"]
+run_modes = ["stress"]
+args = ["+arb_mode=2", "+qos_tiers=3", "+qos_bounds=1"]
+
+[[tests]]
+name = "aou_qos_order_test.arb_mode-3.4xmix-sp256"
+module = { uvm = "aou_qos_order_test" }
+target = "4xmix-sp256"
+seed = 1
+reseed = 2
+tags = ["stress"]
+run_modes = ["stress"]
+args = ["+arb_mode=3"]
+
+# Arbitration inside a merge group (MAS 3.10.4): every port merged onto one lane,
+# so the order rounds meet at the group's arbiter and no other lane carries traffic.
+[[tests]]
+name = "aou_qos_order_test.arb_mode-0.qos_rps-all.qos_n-24.qos_merge-1"
+module = { uvm = "aou_qos_order_test" }
+target = "4x512-sp64"
+seed = 1
+reseed = 2
+tags = ["stress"]
+run_modes = ["stress"]
+args = ["+arb_mode=0", "+qos_rps=all", "+qos_n=24", "+qos_merge=1"]
+
+[[tests]]
+name = "aou_qos_order_test.arb_mode-1.qos_tiers-3.qos_merge-1"
+module = { uvm = "aou_qos_order_test" }
+target = "4x512-sp64"
+seed = 1
+reseed = 2
+tags = ["stress"]
+run_modes = ["stress"]
+args = ["+arb_mode=1", "+qos_tiers=3", "+qos_merge=1"]
+
+[[tests]]
+name = "aou_qos_order_test.arb_mode-2.qos_tiers-3.qos_bounds-1.qos_merge-1"
+module = { uvm = "aou_qos_order_test" }
+target = "4x512-sp64"
+seed = 1
+reseed = 2
+tags = ["stress"]
+run_modes = ["stress"]
+args = ["+arb_mode=2", "+qos_tiers=3", "+qos_bounds=1", "+qos_merge=1"]
+
+[[tests]]
+name = "aou_qos_order_test.arb_mode-1.qos_timer-mid.qos_merge-1.4xmix4211-sp128"
+module = { uvm = "aou_qos_order_test" }
+target = "4xmix4211-sp128"
+seed = 1
+reseed = 2
+tags = ["stress"]
+run_modes = ["stress"]
+args = ["+arb_mode=1", "+qos_timer=mid", "+qos_n=24", "+qos_merge=1"]
+
+[[tests]]
+name = "aou_qos_order_test.arb_mode-1.qos_tiers-3.qos_merge-1.3x512-sp64"
+module = { uvm = "aou_qos_order_test" }
+target = "3x512-sp64"
+seed = 1
+reseed = 2
+tags = ["stress"]
+run_modes = ["stress"]
+args = ["+arb_mode=1", "+qos_tiers=3", "+qos_merge=1"]
+
 # Stress with 5% small (register-like) requests mixed in.
 [[tests]]
 name = "aou_stress_test.st_bp-all.small_size_pct-5"
@@ -558,9 +928,267 @@ tags = ["stress"]
 run_modes = ["stress"]
 args = ["+st_bp=all", "+small_size_pct=5"]
 
+# Coverage of feature and stimulus combinations that the per-seed draw reaches
+# only rarely (env.cg_feat, env.cg_stim_draw, env.cg_quiet). Each entry reaches
+# its combination with explicit controls (+feat, +remote_kind, +remote_wts, a
+# test's pins), not with a seed chosen for what it draws: the draw is a
+# function of the seed, the test's class and the build configuration
+# (uvm/env/aou_t1_draw.svh), and a seed keeps its draw only across small
+# changes. The one exception says so.
+#
+# The stress profile with software deactivating while traffic is in flight both
+# ways, on any build: software polls AOU_INIT through each deactivation, so the
+# completion bits are read with the DUT's own requests unanswered and with
+# remote requests at a manager port (plan 2.2, 2.3; env.cg_tr_complete).
+[[tests]]
+name = "aou_link_act_deact_test.profile-stress.deact_who-apb.busy-1"
+module = { uvm = "aou_link_act_deact_test" }
+seed = 1
+reseed = 3
+tags = ["stress"]
+run_modes = ["stress"]
+args = ["+profile=stress", "+deact_who=apb", "+busy=1"]
+
+# The stress profile on the activation and deactivation tests: odd stimulus on
+# every knob group and stress phases across repeated activations and
+# deactivations, against a remote die with more RPs than the DUT on builds of
+# 1 to 3 RPs (env.cg_stim_draw stress,more; 4-RP builds cannot have it).
+# +remote_kind=more sets only the kind of remote die and leaves the rest of the
+# draw to the profile, so env.cg_stim_draw still samples it under stress (a
+# +remote_wts override would leave the profile unsampled).
+[[tests]]
+name = "aou_link_act_deact_test.profile-stress.remote_kind-more.1x512-sp64"
+module = { uvm = "aou_link_act_deact_test" }
+target = "1x512-sp64"
+seed = 1
+reseed = 2
+tags = ["stress"]
+run_modes = ["stress"]
+args = ["+profile=stress", "+remote_kind=more"]
+
+[[tests]]
+name = "aou_link_act_deact_test.profile-stress.remote_kind-more.3x512-sp64"
+module = { uvm = "aou_link_act_deact_test" }
+target = "3x512-sp64"
+seed = 1
+reseed = 2
+tags = ["stress"]
+run_modes = ["stress"]
+args = ["+profile=stress", "+remote_kind=more"]
+
+[[tests]]
+name = "aou_act_after_deact_test.profile-stress.remote_kind-more.2xmix41-sp128"
+module = { uvm = "aou_act_after_deact_test" }
+target = "2xmix41-sp128"
+seed = 1
+reseed = 2
+tags = ["stress"]
+run_modes = ["stress"]
+args = ["+profile=stress", "+remote_kind=more"]
+
+[[tests]]
+name = "aou_deact_ctrl_test.mode-tov.profile-stress.remote_kind-more.3x512-sp64"
+module = { uvm = "aou_deact_ctrl_test" }
+target = "3x512-sp64"
+seed = 1
+reseed = 2
+tags = ["stress"]
+run_modes = ["stress"]
+args = ["+mode=tov", "+profile=stress", "+remote_kind=more"]
+
+# Random traffic both ways under the stress profile against a remote die with
+# more RPs than the DUT, on a 1-, a 2- and a 3-RP build.
+[[tests]]
+name = "aou_dp_random_test.dp_dir-both.profile-stress.remote_kind-more.1x512-sp64"
+module = { uvm = "aou_dp_random_test" }
+target = "1x512-sp64"
+seed = 1
+reseed = 2
+tags = ["stress"]
+run_modes = ["stress"]
+args = ["+dp_dir=both", "+profile=stress", "+remote_kind=more"]
+
+[[tests]]
+name = "aou_dp_random_test.dp_dir-both.profile-stress.remote_kind-more.2xmix41-sp128"
+module = { uvm = "aou_dp_random_test" }
+target = "2xmix41-sp128"
+seed = 1
+reseed = 2
+tags = ["stress"]
+run_modes = ["stress"]
+args = ["+dp_dir=both", "+profile=stress", "+remote_kind=more"]
+
+[[tests]]
+name = "aou_dp_random_test.dp_dir-both.profile-stress.remote_kind-more.3x512-sp64"
+module = { uvm = "aou_dp_random_test" }
+target = "3x512-sp64"
+seed = 1
+reseed = 2
+tags = ["stress"]
+run_modes = ["stress"]
+args = ["+dp_dir=both", "+profile=stress", "+remote_kind=more"]
+
+# Aggregator and split settings against a remote die with fewer or more RPs
+# than the DUT (env.cg_feat x_agg_split_remote), each fixed rather than drawn:
+# the split test pins every RP's split, +feat=agg:on turns the aggregator on on
+# every RP, the aggregator test's per_rp on some, and +remote_wts the kind of
+# remote die (weights of a matched die, other widths, fewer RPs, more RPs,
+# both). Splits of 64 beats keep the aggregator off (its write split stays
+# within 16 beats).
+[[tests]]
+name = "aou_split_test.split_aw-63.split_ar-63.remote_wts-0_0_1_0_0.3x512-sp64"
+module = { uvm = "aou_split_test" }
+target = "3x512-sp64"
+seed = 1
+tags = ["stress"]
+run_modes = ["stress"]
+args = ["+split_aw=63", "+split_ar=63", "+remote_wts=0,0,1,0,0"]
+
+[[tests]]
+name = "aou_split_test.split_aw-63.split_ar-63.remote_wts-0_0_0_1_0.3x512-sp64"
+module = { uvm = "aou_split_test" }
+target = "3x512-sp64"
+seed = 1
+tags = ["stress"]
+run_modes = ["stress"]
+args = ["+split_aw=63", "+split_ar=63", "+remote_wts=0,0,0,1,0"]
+
+[[tests]]
+name = "aou_split_test.split_aw-7.split_ar-7.feat-agg_on.remote_wts-0_0_1_0_0.3x512-sp64"
+module = { uvm = "aou_split_test" }
+target = "3x512-sp64"
+seed = 1
+tags = ["stress"]
+run_modes = ["stress"]
+args = ["+split_aw=7", "+split_ar=7", "+feat=agg:on", "+remote_wts=0,0,1,0,0"]
+
+[[tests]]
+name = "aou_split_test.split_aw-15.split_ar-15.feat-agg_on.remote_wts-0_0_1_0_0.3x512-sp64"
+module = { uvm = "aou_split_test" }
+target = "3x512-sp64"
+seed = 1
+tags = ["stress"]
+run_modes = ["stress"]
+args = ["+split_aw=15", "+split_ar=15", "+feat=agg:on", "+remote_wts=0,0,1,0,0"]
+
+[[tests]]
+name = "aou_split_test.split_aw-15.split_ar-15.feat-agg_on.remote_wts-0_0_0_1_0.3x512-sp64"
+module = { uvm = "aou_split_test" }
+target = "3x512-sp64"
+seed = 1
+tags = ["stress"]
+run_modes = ["stress"]
+args = ["+split_aw=15", "+split_ar=15", "+feat=agg:on", "+remote_wts=0,0,0,1,0"]
+
+[[tests]]
+name = "aou_aggregator_test.agg_en-per_rp.feat-split_off.remote_wts-0_0_0_1_0.3x512-sp64"
+module = { uvm = "aou_aggregator_test" }
+target = "3x512-sp64"
+seed = 1
+tags = ["stress"]
+run_modes = ["stress"]
+args = ["+agg_en=per_rp", "+feat=split:off", "+remote_wts=0,0,0,1,0"]
+
+# Deactivations after one-way traffic with features the draw rarely combines
+# with them (env.cg_feat x_early_event, x_lp_event): the zero-credit test's
+# traffic runs one way only (local to remote for WriteReq credit, remote to
+# local for ReadData credit), and the time-out sweep's traffic is remote to
+# local. +feat=lp:long sets a long heartbeat threshold (8 or 255 flits) and
+# +feat=lp:mode0 turns low-power mode off, on every seed.
+[[tests]]
+name = "aou_zero_credit_test.credit-wreq.feat-always_on_lp_long"
+module = { uvm = "aou_zero_credit_test" }
+target = "1x512-sp64"
+seed = 1
+reseed = 2
+tags = ["stress"]
+run_modes = ["stress"]
+args = ["+credit=wreq", "+feat=always:on,lp:long"]
+
+[[tests]]
+name = "aou_zero_credit_test.credit-rdata.feat-tmo_on"
+module = { uvm = "aou_zero_credit_test" }
+target = "1x512-sp64"
+seed = 1
+reseed = 2
+tags = ["stress"]
+run_modes = ["stress"]
+args = ["+credit=rdata", "+feat=tmo:on"]
+
+[[tests]]
+name = "aou_deact_ctrl_test.mode-tov.feat-lp_long"
+module = { uvm = "aou_deact_ctrl_test" }
+target = "1x512-sp64"
+seed = 1
+reseed = 2
+tags = ["stress"]
+run_modes = ["stress"]
+args = ["+mode=tov", "+feat=lp:long"]
+
+[[tests]]
+name = "aou_zero_credit_test.credit-wreq.feat-lp_mode0"
+module = { uvm = "aou_zero_credit_test" }
+target = "1x512-sp64"
+seed = 1
+reseed = 2
+tags = ["stress"]
+run_modes = ["stress"]
+args = ["+credit=wreq", "+feat=lp:mode0"]
+
+[[tests]]
+name = "aou_zero_credit_test.credit-rdata.feat-lp_mode0"
+module = { uvm = "aou_zero_credit_test" }
+target = "1x512-sp64"
+seed = 1
+reseed = 2
+tags = ["stress"]
+run_modes = ["stress"]
+args = ["+credit=rdata", "+feat=lp:mode0"]
+
+[[tests]]
+name = "aou_deact_ctrl_test.mode-tov.feat-lp_mode0"
+module = { uvm = "aou_deact_ctrl_test" }
+target = "1x512-sp64"
+seed = 1
+reseed = 2
+tags = ["stress"]
+run_modes = ["stress"]
+args = ["+mode=tov", "+feat=lp:mode0"]
+
+# A deactivation after a long idle at DEACTIVATE_TIME_OUT_VALUE 5 (env.cg_quiet
+# x_tov_quiet v[5],long_quiet: quiet for over four 256-cycle windows). The test
+# deactivates some 60 times, with traffic or without at random, so a loop
+# without traffic deactivates long after the DUT last sent a credited message;
+# +feat=tmo:on draws the time-out values, and seed 18 draws 5 (no plusarg sets
+# the deactivation time-out alone in a random test). The exception above: the
+# bin is also reached in some 25 other runs of the regression, so this entry
+# only adds to them.
+[[tests]]
+name = "aou_act_after_deact_test.feat-tmo_on"
+module = { uvm = "aou_act_after_deact_test" }
+target = "1x512-sp64"
+seed = 18
+tags = ["stress"]
+run_modes = ["stress"]
+args = ["+feat=tmo:on"]
+
+# Random traffic both ways with the DUT's check of the remote die's response IDs
+# on, on every RP (AXI_SLV_ID_MISMATCH_EN, MAS 7.2.2; env.cg_feat cp_idchk on);
+# the rest of the regression runs it off on most seeds. A conforming remote die
+# never trips it, so the interrupt watcher must see no INT_SI0_ID_MISMATCH.
+[[tests]]
+name = "aou_dp_random_test.feat-idchk_on.4x512-sp64"
+module = { uvm = "aou_dp_random_test" }
+target = "4x512-sp64"
+seed = 1
+reseed = 2
+tags = ["stress"]
+run_modes = ["stress"]
+args = ["+feat=idchk:on"]
+
 [[groups]]
 name = "stress"
-expected_count = 57
+expected_count = 113
 tests = [
   "aou_stress_test.st_bp-all.small_size_pct-5",
   "aou_pack_test.pk-crossflit.remote_bytes-32",
@@ -571,10 +1199,18 @@ tests = [
   "aou_pack_test.pk-full",
   "aou_pack_test.pk-wresp48",
   "aou_pack_test.pk-rp",
+  "aou_pack_test.pk-rp.2xmix-tp64_128",
+  "aou_pack_test.pk-rp.2xmix41-sp128",
+  "aou_pack_test.pk-rp.4xmix4211-sp128",
+  "aou_pack_test.pk-rp.4xmix2144-sp64",
+  "aou_pack_test.pk-rp.4xmix-sp256",
   "aou_pack_test.pk-act",
   "aou_pack_test.pk-crdt",
   "aou_pack_test.pk-b2b",
   "aou_pack_test.pk-prof",
+  "aou_pack_test.pk-edge.pk_start-23",
+  "aou_pack_test.pk-edge.pk_start-47",
+  "aou_pack_test.pk-wreq8",
   "aou_pattern_test.dp_pattern-walk1",
   "aou_pattern_test.dp_pattern-walk0",
   "aou_pattern_test.dp_pattern-ones",
@@ -597,6 +1233,9 @@ tests = [
   "aou_stress_test.st_bp-b",
   "aou_stress_test.st_bp-r",
   "aou_stress_test.st_bp-all",
+  "aou_dp_random_test.dp_dir-both.profile-stress",
+  "aou_stress_test.profile-stress",
+  "aou_stress_test.st_bp-all.st_stall_max-1500.4x512-sp64",
   "aou_stress_test.st_bp-fdi",
   "aou_qos_order_test.arb_mode-0",
   "aou_qos_order_test.arb_mode-1.qos_tiers-eq",
@@ -612,6 +1251,14 @@ tests = [
   "aou_qos_order_test.arb_mode-2.qos_tiers-2.qos_timer-thr0",
   "aou_qos_order_test.arb_mode-1.qos_tiers-2.qos_timer-res0",
   "aou_qos_order_test.arb_mode-1.qos_tiers-2.qos_timer-max",
+  "aou_qos_order_test.arb_mode-0.qos_rps-all.qos_n-24.4xmix4211-sp128",
+  "aou_qos_order_test.arb_mode-2.qos_tiers-3.qos_mix-1.4xmix4211-sp128",
+  "aou_qos_order_test.arb_mode-2.qos_tiers-3.qos_bounds-edge.4xmix4211-sp128",
+  "aou_qos_order_test.arb_mode-1.qos_timer-mid.4xmix4211-sp128",
+  "aou_qos_order_test.arb_mode-2.qos_timer-mid.4xmix4211-sp128",
+  "aou_qos_order_test.arb_mode-0.qos_rps-all.qos_n-24.2xmix-tp64_128",
+  "aou_qos_order_test.arb_mode-0.qos_rps-all.qos_n-24.3x512-sp64",
+  "aou_qos_order_test.arb_mode-1.qos_tiers-3.3x512-sp64",
   "aou_qos_order_test.arb_mode-0.4xmix4211-sp128",
   "aou_qos_order_test.arb_mode-1.qos_tiers-eq.4xmix4211-sp128",
   "aou_qos_order_test.arb_mode-1.qos_tiers-3.4xmix4211-sp128",
@@ -619,4 +1266,41 @@ tests = [
   "aou_qos_order_test.arb_mode-1.qos_tiers-2.qos_timer-sweep.4xmix4211-sp128",
   "aou_qos_order_test.arb_mode-2.qos_tiers-3.qos_bounds-1.4xmix4211-sp128",
   "aou_qos_order_test.arb_mode-2.qos_tiers-2.qos_timer-promote.4xmix4211-sp128",
+  "aou_qos_order_test.arb_mode-3.4x512-sp64",
+  "aou_qos_order_test.arb_mode-3.4xmix4211-sp128",
+  "aou_qos_order_test.arb_mode-0.4xmix2144-sp64",
+  "aou_qos_order_test.arb_mode-1.qos_tiers-3.4xmix2144-sp64",
+  "aou_qos_order_test.arb_mode-2.qos_tiers-3.qos_bounds-1.4xmix2144-sp64",
+  "aou_qos_order_test.arb_mode-3.4xmix2144-sp64",
+  "aou_qos_order_test.arb_mode-0.4xmix-sp256",
+  "aou_qos_order_test.arb_mode-1.qos_tiers-3.4xmix-sp256",
+  "aou_qos_order_test.arb_mode-2.qos_tiers-3.qos_bounds-1.4xmix-sp256",
+  "aou_qos_order_test.arb_mode-3.4xmix-sp256",
+  "aou_qos_order_test.arb_mode-0.qos_rps-all.qos_n-24.qos_merge-1",
+  "aou_qos_order_test.arb_mode-1.qos_tiers-3.qos_merge-1",
+  "aou_qos_order_test.arb_mode-2.qos_tiers-3.qos_bounds-1.qos_merge-1",
+  "aou_qos_order_test.arb_mode-1.qos_timer-mid.qos_merge-1.4xmix4211-sp128",
+  "aou_qos_order_test.arb_mode-1.qos_tiers-3.qos_merge-1.3x512-sp64",
+  "aou_link_act_deact_test.profile-stress.deact_who-apb.busy-1",
+  "aou_link_act_deact_test.profile-stress.remote_kind-more.1x512-sp64",
+  "aou_link_act_deact_test.profile-stress.remote_kind-more.3x512-sp64",
+  "aou_act_after_deact_test.profile-stress.remote_kind-more.2xmix41-sp128",
+  "aou_deact_ctrl_test.mode-tov.profile-stress.remote_kind-more.3x512-sp64",
+  "aou_dp_random_test.dp_dir-both.profile-stress.remote_kind-more.1x512-sp64",
+  "aou_dp_random_test.dp_dir-both.profile-stress.remote_kind-more.2xmix41-sp128",
+  "aou_dp_random_test.dp_dir-both.profile-stress.remote_kind-more.3x512-sp64",
+  "aou_split_test.split_aw-63.split_ar-63.remote_wts-0_0_1_0_0.3x512-sp64",
+  "aou_split_test.split_aw-63.split_ar-63.remote_wts-0_0_0_1_0.3x512-sp64",
+  "aou_split_test.split_aw-7.split_ar-7.feat-agg_on.remote_wts-0_0_1_0_0.3x512-sp64",
+  "aou_split_test.split_aw-15.split_ar-15.feat-agg_on.remote_wts-0_0_1_0_0.3x512-sp64",
+  "aou_split_test.split_aw-15.split_ar-15.feat-agg_on.remote_wts-0_0_0_1_0.3x512-sp64",
+  "aou_aggregator_test.agg_en-per_rp.feat-split_off.remote_wts-0_0_0_1_0.3x512-sp64",
+  "aou_zero_credit_test.credit-wreq.feat-always_on_lp_long",
+  "aou_zero_credit_test.credit-rdata.feat-tmo_on",
+  "aou_deact_ctrl_test.mode-tov.feat-lp_long",
+  "aou_zero_credit_test.credit-wreq.feat-lp_mode0",
+  "aou_zero_credit_test.credit-rdata.feat-lp_mode0",
+  "aou_deact_ctrl_test.mode-tov.feat-lp_mode0",
+  "aou_act_after_deact_test.feat-tmo_on",
+  "aou_dp_random_test.feat-idchk_on.4x512-sp64",
 ]

@@ -1494,9 +1494,9 @@ module flow_active
                 assigned_addr_cnt_d = assigned_addr_cnt_q + 1;
 
                 // Populate DCT entry
-                dct_data.pid_lo = {dct_raw_data_q[0], dct_raw_data_q[1]};
+                dct_data.pid_lo = {dct_raw_data_q[4], dct_raw_data_q[5]};
                 dct_data.pid_hi = {
-                  dct_raw_data_q[2], dct_raw_data_q[3], dct_raw_data_q[4], dct_raw_data_q[5]
+                  dct_raw_data_q[0], dct_raw_data_q[1], dct_raw_data_q[2], dct_raw_data_q[3]
                 };
                 dct_data.bcr = dct_raw_data_q[6];
                 dct_data.dcr = dct_raw_data_q[7];

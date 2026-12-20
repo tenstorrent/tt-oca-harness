@@ -40,9 +40,11 @@ window passes by construction; with stuck0 it fails. A poll reads
 Randomization (``SepSeededRng`` from the run seed, drawn before any stimulus):
 the ``balanced`` masks and permutation, the order of the three toggle moments,
 the fall instant of each moment (a fraction of the clean boot time of the same
-seed), the ``RAW_ENABLE`` value of each toggle leg and the one positions of the
-window-fail pattern (8 of 64 words on lanes 0-9, at disjoint positions on
-lanes 0-3 and 4-7, and 56 of 64 on lanes 10-11).
+seed), the ``RAW_ENABLE`` value of each toggle leg, and the lane codes and
+word positions of the window-fail pattern (per 64 words: 52 words with every
+lane 1, 4 with every lane 0, and 8 mixed words that set every lane triple to
+exactly two ones at least once, so it fails both adaptive-proportion limits
+under any lane map of the BIW stage).
 
 Checkers:
   CHK-BOOT-CLEAN    every poll with a level above 0 reads BOOT_PHASE_DONE = 1.
@@ -237,16 +239,27 @@ BOOT_DONE_MARGIN = 64
 MAX_POPS = 4 * 64
 PRE_CLEAN_MAX = 16
 # Window-fail pattern of the boot and after_boot moments. The 32-bit tester reads
-# the BIW output (architecture.adoc:116, :123): byte k = a*b + c in GF(2^8), with
-# a, b and c the bytes of lanes k, k+4 and k+8 (entropy_generator_complex.sv,
-# gen_biw). Lanes 0-3 and 4-7 carry WF_LOW_ONES ones per 64 words at disjoint
-# positions, so a*b is 0 and byte k is the byte of lane k+8. Lanes 8-9 carry
-# WF_LOW_ONES (W/8 per window, below the clean APT_PROPORTION_LO of W/4), lanes
-# 10-11 WF_HIGH_ONES (7W/8, above the clean APT_PROPORTION_1BIT of 3W/4). Every run is shorter than 64 words, far below
-# REPETITION_LIMIT, and the clean Markov limits pass every count, so only the two
-# adaptive-proportion totals count.
-WF_LOW_ONES = 8
-WF_HIGH_ONES = 56
+# the BIW output and compares the highest and lowest per-bit one count of a window
+# with its limits (architecture.adoc:116, :123, :125). Each output byte is
+# y = a*b + c in GF(2^8) of three lane bytes (:116); no specification text states
+# which lanes, or which roles, feed which byte, so the pattern holds under every
+# such map. With BYPASS a lane byte is 0x00 or 0xFF. Three 0xFF inputs give
+# 0xFF*0xFF + 0xFF = 0xEC (0x1B polynomial), exactly two give 0xFF*0xFF = 0x13
+# (a and b) or 0xFF (c and one factor), none or one give 0x00 or 0xFF.
+# Each lane has a distinct 4-bit code. Of every 64 words, WF_MIXED_WORDS are
+# mixed: mixed word 2b + v sets the lanes whose code bit b is 1 - v. Three
+# distinct codes differ in some bit b, so for every byte one of the two mixed
+# words of b sets exactly two of its three lanes, and bits 0, 1 and 4 (0x13) read
+# 1 in that word. WF_ZERO_WORDS words set no lane and end every run of ones within
+# 64 words. The other 52 words set every lane, so bits 2, 3, 5, 6 and 7 (0xEC)
+# read 1 at least 13W/16 times per window, above the clean APT_PROPORTION_1BIT of
+# 3W/4. Bits 0, 1 and 4 read 1 only in mixed words, at most W/8 times, below the
+# clean APT_PROPORTION_LO of W/4, and at least once per 64 words, so no run
+# reaches 128 words. Every run is below REPETITION_LIMIT and the clean Markov
+# limits pass every count, so only the two adaptive-proportion totals count.
+WF_CODE_BITS = 4
+WF_MIXED_WORDS = 2 * WF_CODE_BITS
+WF_ZERO_WORDS = 4
 
 
 @dataclass(frozen=True)
@@ -284,12 +297,15 @@ def draw_plan(seed: int) -> Plan:
     after_boot_pm = rng.randrange(0, 1001)
     bad_pattern_pm = rng.randrange(0, 1001)
     raw = (rng.getrandbits(1), rng.getrandbits(1), rng.getrandbits(1))
-    low_a = frozenset(rng.sample(range(PERIOD), WF_LOW_ONES))
-    low_b = frozenset(rng.sample([n for n in range(PERIOD) if n not in low_a], WF_LOW_ONES))
-    low_c = Ones("low_c", frozenset(rng.sample(range(PERIOD), WF_LOW_ONES)))
-    high = Ones("high", frozenset(rng.sample(range(PERIOD), WF_HIGH_ONES)))
-    window_fail = (
-        (Ones("low_a", low_a),) * 4 + (Ones("low_b", low_b),) * 4 + (low_c,) * 2 + (high,) * 2
+    codes = rng.sample(range(1 << WF_CODE_BITS), NUM_LANES)
+    words = rng.sample(range(PERIOD), PERIOD)
+    mixed, ones = words[:WF_MIXED_WORDS], words[WF_MIXED_WORDS + WF_ZERO_WORDS :]
+    window_fail = tuple(
+        Ones(
+            f"wf_code{code:x}",
+            frozenset(ones) | {n for i, n in enumerate(mixed) if (code >> (i // 2) & 1) != (i & 1)},
+        )
+        for code in codes
     )
     return Plan(
         seed, balanced, tuple(order), boot_pm, after_boot_pm, bad_pattern_pm, raw, window_fail

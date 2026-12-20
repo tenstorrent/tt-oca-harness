@@ -250,8 +250,8 @@ Checkers:
                    compressor in use, ALERT_THRESHOLD at its field maximum, only the
                    APT and Markov testers on (ENABLE = 6), APT_PROPORTION_LO = 0,
                    PROB_10_THRESHOLD = 0, APT_PROPORTION_1BIT = W - 1 and
-                   PROB_01_THRESHOLD = W/2 - 1. Three windows give the lane groups
-                   0-3, 4-7 and 8-11 the roles (stuck1, stuck1, alternate),
+                   PROB_01_THRESHOLD = W/2 - 1. Three windows give lanes 0-3,
+                   4-7 and 8-11 the roles (stuck1, stuck1, alternate),
                    (alternate, stuck0, stuck1) and (stuck0, alternate, stuck1). In
                    each window every stuck1 lane reads exactly bit 3 of the bits
                    {0,3,4,5} (W ones exceed W - 1: entropy_source.rdl:330, :394) and
@@ -269,11 +269,13 @@ Checkers:
                    period reads 8 clocks; per window the set-up reads back, the
                    statuses read 0 after the last gap wrap and W strobes lie between
                    the two wraps (esrc_window_wrap_o).
-  OBS-HT-FULL-TOP  HEALTH_TEST_STATUS and HT_WATERMARK (MARKOV_HI in window a,
-                   APT_HI in window b) after each full window: architecture.adoc:116
-                   groups the 12 bytes into three sets of four but does not state
-                   which lanes form a, b and c, and entropy_source.rdl:792-794 does
-                   not state which tester instance the watermark tracks. The open
+  OBS-HT-FULL-TOP  HEALTH_TEST_STATUS and HT_WATERMARK (selector MARKOV_HI in
+                   window a, APT_HI in windows b and c, arbitrary) after each full
+                   window, with no expected value: architecture.adoc:116 groups the
+                   12 bytes into three sets of four but does not state which lanes
+                   form a, b and c, so the 32-bit stream of a window has no
+                   specified value, and entropy_source.rdl:792-794 does not state
+                   which tester instance the watermark tracks. The open
                    specification question is the BIW byte-to-input map.
 Logged only: INFO-HT-FULL-TOTALS, the five total-fail counters before and after
 each full window (not graded: entropy_source.rdl:820-867 do not state which tester
@@ -390,12 +392,14 @@ FULL_LEAD = 8
 # W ones exceed W - 1 (entropy_source.rdl:394); W/2 pairs exceed W/2 - 1 (:340).
 FULL_APT_LIMIT = FULL_WINDOW - 1
 FULL_MKV_LIMIT = FULL_WINDOW // 2 - 1
-# Lane roles of the three windows, one per group of four lanes (0-3, 4-7, 8-11).
-# Under the lane grouping of the BIW stage in
-# hw/ip/entropy_source/rtl/entropy_generator_complex.sv (gen_biw), window a gives
-# the 32-bit tester a stream whose every bit alternates and windows b and c a
-# stream of ones. No specification text states that grouping, so the 32-bit
-# results are OBS lines.
+# Lane roles of the three windows, one role each for lanes 0-3, 4-7 and 8-11.
+# Every lane is stuck1 in at least one window and alternate in one. Each
+# generator tests its own byte (architecture.adoc:123), so the graded statuses do
+# not depend on how the BIW stage combines the lane bytes. No specification text
+# states which lanes feed which BIW output byte (architecture.adoc:116), so the
+# 32-bit stream of a window has no specified value and its results are OBS lines.
+# The watermark selectors are arbitrary and no watermark value is graded; window c
+# keeps the selector of window b.
 FULL_PARTS = (
     ("a", ("stuck1", "stuck1", "alternate")),
     ("b", ("alternate", "stuck0", "stuck1")),

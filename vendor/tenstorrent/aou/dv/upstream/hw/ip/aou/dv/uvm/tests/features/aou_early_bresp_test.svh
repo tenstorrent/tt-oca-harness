@@ -5,11 +5,13 @@
 // +early_en=0|1|per_rp programs EARLY_BRESP_EN on every RP before activation
 // (per_rp: a random setting per RP, at least one on and one off, 16.15); local writes are
 // bufferable with +dp_buf_pct probability; +dp_ids=same interleaves bufferable
-// and non-bufferable writes on one ID. aou_early_bresp_chk checks that only
-// bufferable writes with the feature on get B before the remote completion.
+// and non-bufferable writes on one ID. The env's aou_early_bresp_chk checks
+// that only bufferable writes with the feature on get B before the remote
+// completion.
 // +early_err=1 adds two rounds of a bufferable write the remote die answers
 // with SLVERR, then DECERR: the early OKAY stands, INT_EARLY_RESP_ERR rises and
-// WRITE_EARLY_RESPONSE_RP0 captures ID and type until W1C (16.4-16.7).
+// WRITE_EARLY_RESPONSE_RP0 captures ID and type until W1C (16.4-16.7); the
+// scoreboard and aou_early_bresp_chk predict all of it (MAS 3.7.3).
 // +early_full=1 (16.11/16.12): every write bufferable and single-beat, the
 // remote die answers each one +early_lat cycles (default 2000) after it, so
 // the early table fills to its WR_MO_CNT (32) entries and drains as the
@@ -22,16 +24,22 @@
 // +early_toggle=1 (16.14): two traffic phases; between them, with every write
 // done and WRITE_RESP_DONE = 1 on every RP (MAS 3.7.8), each RP's
 // EARLY_BRESP_EN is inverted, and the second phase must follow the new setting.
-// Writes only, so no read races a write that was answered early.
+// +early_overlap=1 (plan 16.1): after the traffic every RP writes and at once
+// reads back the same bytes without waiting for the write to land, while the
+// remote die completes each write +early_lat cycles (default 300) late, so
+// each read overlaps a write answered early and not yet landed. AXI allows
+// the read; the DUT need not order it behind the write (MAS 3.7), so the
+// scoreboard leaves its data unchecked and env.cg_early_tbl counts it.
+// Otherwise writes only, so no read races a write that was answered early.
 class aou_early_bresp_test extends aou_dp_base_test;
   `uvm_component_utils(aou_early_bresp_test)
 
-  aou_early_bresp_chk chk;
   bit                 early_en[4] = '{1, 1, 1, 1};
   int unsigned        err_rounds;
   int                 early_full;
   int                 early_over;
   int                 early_toggle;
+  int                 early_overlap;
 
   function new(string name, uvm_component parent);
     super.new(name, parent);
@@ -61,6 +69,9 @@ class aou_early_bresp_test extends aou_dp_base_test;
     if (err_rounds > 0 && !all_on()) `uvm_fatal(get_type_name(), "+early_err needs +early_en=1")
     void'($value$plusargs("early_toggle=%d", early_toggle));
     void'($value$plusargs("early_over=%d", early_over));
+    void'($value$plusargs("early_overlap=%d", early_overlap));
+    if (early_overlap != 0 && !all_on())
+      `uvm_fatal(get_type_name(), "+early_overlap needs +early_en=1")
     k.feat = aou_t1_feature_cfg::type_id::create("feat");
     for (int unsigned r = 0; r < AOU_T1_RP_COUNT; r++) k.feat.early_resp[r] = int'(early_en[r]);
     k.dir = AOU_T1_L2R;
@@ -82,16 +93,23 @@ class aou_early_bresp_test extends aou_dp_base_test;
       k.lens = '{0};
       k.bufferable_pct = 100;
       k.n = 96;
+      // A page stays reserved until its write lands, so more pages than
+      // table entries keep the table full: the window's 64.
+      k.num_slots = 64;
     end
     uvm_config_db#(int unsigned)::set(null, "*", "early_err_rounds", err_rounds);
     uvm_config_db#(int)::set(null, "*", "early_full", early_full);
     uvm_config_db#(int)::set(null, "*", "early_toggle", early_toggle);
+    uvm_config_db#(int)::set(null, "*", "early_overlap", early_overlap);
   endfunction
 
   function void configure_test();
     aou_t1_traffic_cfg p = aou_t1_traffic_cfg::named(k.profile);
     // Remote write latency only fills the table if the responses overlap.
     if (early_full != 0) cfg.l3_cfg.resp_fork = 1'b1;
+    // The error rounds expect an error on every RP, so the remote die must have
+    // them all: it grants no credit on an RP it lacks (MAS 3.10.1).
+    if (err_rounds > 0) cfg.remote_rp_min = cfg.n_rp;
     for (int unsigned i = 0; i < err_rounds; i++)
       for (int unsigned r = 0; r < cfg.n_rp; r++) begin
         bit [63:0] lo = aou_early_bresp_vseq::ERR_BASE + 64'(i) * 64'h1000 + 64'(r) * p.rp_stride;
@@ -99,34 +117,9 @@ class aou_early_bresp_test extends aou_dp_base_test;
       end
   endfunction
 
-  function void build_phase(uvm_phase phase);
-    super.build_phase(phase);
-    chk = aou_early_bresp_chk::type_id::create("chk", this);
-    chk.early_en = early_en;
-    chk.n_rp = AOU_T1_RP_COUNT;
-    uvm_config_db#(aou_early_bresp_chk)::set(null, "*", "early_chk", chk);
-  endfunction
-
   function void connect_phase(uvm_phase phase);
     super.connect_phase(phase);
-    foreach (env.s_mgr[r]) env.s_mgr[r].ap.connect(chk.s_fifo.analysis_export);
-    env.remote.ap.connect(chk.remote_fifo.analysis_export);
     env.early_tbl.over_chk = (early_over != 0);
   endfunction
 
-  function void end_of_elaboration_phase(uvm_phase phase);
-    int unsigned n_err = err_rounds * cfg.n_rp;
-    bit any_on = 1'b0;
-    super.end_of_elaboration_phase(phase);
-    // Some RP answers early in some phase (a toggle turns every RP on in one).
-    for (int unsigned r = 0; r < cfg.n_rp; r++) any_on |= early_en[r] || early_toggle != 0;
-    if (any_on) begin
-      // The early OKAY replaces the remote error the scoreboard expects.
-      if (n_err > 0) env.expects.add("AXI-S01", n_err, n_err);
-      // TB gap: the scoreboard compares remote memory when B arrives, which an
-      // early B precedes; the end-of-test memory comparison still applies.
-      env.expects.add("AXI-S02", 0, 100000);
-    end
-    if (n_err > 0) env.expects.add("INT_EARLY_RESP_ERR", err_rounds, n_err);
-  endfunction
 endclass

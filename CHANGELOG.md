@@ -31,6 +31,15 @@ minor release it updates.
 - `jtag_dmi_tdr` holds the DTMCS and DMI TDRs of a JTAG2AXI bridge;
   `jtag_dmi2axi` is the bridge core and takes the DMI TDR I/O
   (`jtag_tap_pkg::dmi_tdr_req_t`, `dmi_tdr_rsp_t`).
+- SEP Boot ROM BL1 entry record (SEP-ROM-HOFF-050 and SEP-ROM-HOFF-060). Before
+  the ICCM ECC pad and the BL1 copy, the ROM records the BL1 entry the hand-off
+  locates, and the complement of the entry a second TOC parse derives, in
+  ROM-private DCCM. The pre-hand-off self-check checks the pair twice, so it
+  runs eight checks and its expected token changes. The jump loads the record
+  once, releases the PMP rule it selects, and folds a
+  disagreeing pair into the BL1 jump address with the token, so a record changed
+  between the self-check and the jump's load faults on the first BL1 fetch
+  unless it is changed to a value in 0x9000_0000-0x9004_FFFF (#4136).
 
 ### Changed
 
@@ -40,6 +49,13 @@ minor release it updates.
   subtracts 1 from the divisor it computes must stop doing so; a fixed divisor
   now runs faster (twice as fast at DL = 1). DL = 0 still disables the
   transmitter and the receiver (#4475).
+- Vendored AoU pins tt-oca-harness-aou `674268e`. It brings upstream fixes for
+  the RX flit position after a mid-flit `AOU_SW_RESET`, NOP flits sent without
+  `pl_flit_cancel`, stray ReadData on the S port, split-read and ReadData FIFO
+  overruns, and FDI credit races. `AOU_TOP` gains ten 16-bit `*USER` ports,
+  reports outstanding counts per RP and drops `RX_{W,R}_FIFO_RS_EN`;
+  `AOU_CON0` drops `CREDIT_MANAGE` and `AXI_SPLIT_TR_EN`. Upstream now carries
+  the former local patches (#4542).
 - The DTP JTAG interface unit is `u_dtp.gen_jtag.u_jtag_intf_unit`, and the
   DTMCS and DMI TDRs of each JTAG2AXI bridge are `u_<bridge>_jtag2axi_tdr`. The
   debug-disable select register of each bridge core is
@@ -79,6 +95,10 @@ minor release it updates.
   change of `FCR.FIFO_ENABLE`, and `IER.ERBFI` did not mask it. Both now clear
   it, and `IER.ERBFI` enables it, so `ITR.TRTI` forces it only while `ERBFI` is
   set (#4476).
+- The I3C controller wrote the ENTDAA Provisional ID into the DCT with
+  PID[47:32] in `PID_LO` and PID[31:0] in `PID_HI`. Vendored i3c-core now pins
+  tt-i3c-core `36206607`, which stores PID[47:16] in `PID_HI` and PID[15:0] in
+  `PID_LO` as MIPI I3C HCI Table 131 lays them out (#4422).
 
 ## [0.8.0] - 2026-12-15 (Beta)
 
