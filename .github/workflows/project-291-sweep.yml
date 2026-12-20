@@ -39,10 +39,12 @@ jobs:
     if: ${{ github.event_name == 'schedule' && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    # Two sweeps never run at the same time. At most one run waits; a newer waiting run
-    # replaces an older one (no state is lost).
+    # The sweep and the write workflow (project-291-write.yml) share this group, so two
+    # jobs that change Project 291 never run at the same time. Each of them reads a field
+    # and then sets it; one group keeps the other writer out of that gap. At most one run
+    # waits; a newer waiting run replaces an older one. A later sweep does the work of a replaced one.
     concurrency:
-      group: project-291-sweep
+      group: project-291-writers
       cancel-in-progress: false
     permissions:
       contents: read

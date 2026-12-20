@@ -54,10 +54,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     environment: board-write
-    # Two writes to the board never run at the same time. At most one run waits; a newer
-    # waiting run replaces an older waiting one.
+    # This job and the sweep (project-291-sweep.yml) share this group, so two jobs that
+    # change Project 291 never run at the same time. The script reads a field and then
+    # sets it only when it is empty; one group keeps the sweep out of that gap. At most
+    # one run waits; a newer waiting run (a write or a sweep) replaces an older waiting
+    # one, and the older one does not write.
     concurrency:
-      group: project-291-write
+      group: project-291-writers
       cancel-in-progress: false
     permissions:
       contents: read
