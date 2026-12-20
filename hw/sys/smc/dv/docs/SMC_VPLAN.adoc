@@ -60296,7 +60296,8 @@ CLOCK_GATE_CONTROL.uart_cg_en and SLVERR for the gated register window.
 The log-engine architecture defines slot layout and UART transfer order.
 The `uart_cg_en` description requires that the UART peripheral clock stops
 only after handed-off accesses complete and "no log-engine fetch is
-outstanding". C4 checks payload completion while the gate request is set.
+outstanding". C4 returns a held response with the gate request set, then
+ungates and checks payload completion.
 
 *Test Coverage*: C0 rejects a UART CSR while gated and reads it after
 ungate. C1 holds and releases a source response without gating. C2 ungates
@@ -60306,8 +60307,9 @@ transfer. `+SMC_UART_LOG_CG_LAST_CELL=3` exercises CTRL.EN restart
 separately from C4; `+SMC_UART_LOG_CG_LAST_CELL=2` stops after C2;
 `+SMC_UART_LOG_CG_LAST_CELL=4` selects C4 and fresh recovery. The testlist
 entry requests two passes. Wrapper selection and payload follow the seed;
-two passes do not cover all four wrappers. Lengths are pinned to 8 and 64 bytes on the first
-two passes, and a one-pass run covers only the first length.
+two passes do not cover all four wrappers. Lengths are pinned to 8 and
+64 bytes on the first two passes, and a one-pass run covers only the first
+length.
 
 *Test Procedure*: Require every engine disabled with empty entries. Save
 UART, filter and gate state, configure loopback and read configuration back.
