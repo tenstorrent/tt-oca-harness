@@ -11,7 +11,8 @@ AXI scoreboard, and wires every monitor and reference-model stream in
 
 from __future__ import annotations
 
-from pyuvm import ConfigDB, uvm_env
+from ocah_lib import OcahEnv
+from pyuvm import ConfigDB
 
 from .dtp_axi_agent import DtpAxiAgent
 from .dtp_axi_scoreboard import DtpAxiScoreboard
@@ -39,7 +40,7 @@ from .dtp_xtrig_decode_ref_model import DtpXtrigDecodeRefModel
 __all__ = ["DtpEnv"]
 
 
-class DtpEnv(uvm_env):
+class DtpEnv(OcahEnv):
     """The DTP agents, reference models and scoreboards, and their connections."""
 
     def build_phase(self) -> None:

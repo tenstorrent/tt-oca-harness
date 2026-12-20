@@ -24,7 +24,8 @@ from ocah_jtag_vip import (
     OcahJtagSlaveConfig,
     OcahJtagSlaveSequence,
 )
-from pyuvm import ConfigDB, uvm_component
+from ocah_lib import OcahAgent
+from pyuvm import ConfigDB
 
 from .dtp_stap_3dcr_model import STAP_ORDER
 from .dtp_tb_if import JTAG_SIGNAL_MAP
@@ -71,7 +72,7 @@ def stap_ds_config(stap: str) -> OcahJtagSlaveConfig:
     )
 
 
-class DtpStapDsAgent(uvm_component):
+class DtpStapDsAgent(OcahAgent):
     """Builds the four downstream devices; responds only on attached ports."""
 
     def build_phase(self) -> None:
