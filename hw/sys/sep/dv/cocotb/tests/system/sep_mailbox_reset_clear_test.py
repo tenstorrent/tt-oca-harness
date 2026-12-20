@@ -16,21 +16,22 @@ and enables, drops every mailbox line, and restores the ISS source ID of an
 inbound filter entry to its reset value 0. The mailbox works after the reset.
 ``rst_ni`` asserts ``sep_reset_n``, which resets the system peripherals
 (``hw/sys/sep/doc/clk_rst.adoc:57-58``, ``hw/sys/sep/doc/reset_controller.adoc:45-50``);
-the system CSRs hold the inbound filter entries (``hw/sys/sep/doc/fabric.adoc:152``)
+the system CSRs hold the inbound filter entries (``hw/sys/sep/doc/fabric.adoc:154``)
 and sit inside the system peripherals
-(``hw/sys/sep/doc/assets/sep-system-peripherals.svg``, ``fabric.adoc:281-284``). So
+(``hw/sys/sep/doc/assets/sep-system-peripherals.svg``, ``fabric.adoc:283-285``). So
 ``locked`` and ``entry_enabled`` return to their ``FILTER_CONFIG`` reset values 0.
 
 Flow: thresholds and enables on all 16 ports; one locked ISS entry (``src_id``
 5) over the inbound half of the filter mailbox with one admitted external
 write; error injection 1 (empty inbound read, SLVERR) and 2 (full outbound
-write, SLVERR); FIFO fills; a pre-state read-back. Then the drawn operation
-(push, pop or IRQS write) starts on the CPU-LSU master with the response ready
-held low, and ``rst_ni`` falls at the drawn offset after the request
-handshake. The interrupted access is abandoned by the master (its AXI agent
-resets with ``rst_ni``) and its response is not graded. After the bring-up
-the leaf samples the lines, reads all 16 apertures and the filter entry, and
-reuses one mailbox.
+write, SLVERR), each followed by an ``ERROR_FLAGS`` read, a W1C of
+``IRQS.eirq`` on that port and a second, identical injection; FIFO fills; a
+pre-state read-back. Then the drawn operation (push, pop or IRQS write) starts
+on the CPU-LSU master with the response ready held low, and ``rst_ni`` falls at
+the drawn offset after the request handshake. The interrupted access is
+abandoned by the master (its AXI agent resets with ``rst_ni``) and its response
+is not graded. After the bring-up the leaf samples the lines, reads all 16
+apertures and the filter entry, and reuses one mailbox.
 
 The offset is the number of clocks between the clock of the request handshake
 (the later of AW and W for a write) and the first clock sampled with
@@ -51,6 +52,17 @@ Checkers:
                     outbound port of mailbox m drives bit m
                     (``hw/sys/sep/doc/mailbox.adoc:31-35``).
   CHK-PRE-NONZERO   pre-state differs from the reset state (per mailbox).
+  CHK-PRE-ERRFLAGS  after each injection, ``ERROR_FLAGS`` of its port reads the
+                    model value with ``read_error`` (empty read) or
+                    ``write_error`` (full write) set
+                    (``hw/ip/axi_lite_mailbox_unit/doc/interface.adoc:50-53``).
+                    The read clears the flags (``interface.adoc:64-65``) and not
+                    ``IRQS.eirq`` (``architecture.adoc:68-69``), so the leaf
+                    clears ``eirq`` with a W1C (``architecture.adoc:61-62``) and
+                    reads it back 0, then runs the same injection again: it
+                    answers SLVERR and ``IRQS`` reads ``eirq`` 1, so the error
+                    flags are set again at the reset and CHK-RESET-STATE sees
+                    them cleared.
   CHK-RESET-STATE   16 apertures read the reset values (VCS: no X bit).
   CHK-RESET-LINES   probe bits [7:0] and the SMC port read 0x00.
   CHK-RESET-FILTER  the ISS ``src_id`` reads 0 after the reset.
@@ -71,7 +83,14 @@ from env.sep_axi_chan_mon import SepAxiChanMon, SepAxiReadyHold
 from env.sep_fcov_gate import close_graded_window, open_graded_window
 from env.sep_field_compare import field_compare
 from env.sep_filter_model import FilterEntry
-from env.sep_mbox_golden import AXIL_MAILBOX_OUTBOUND_0, IRQ_EIRQ, IRQ_WTIRQ, ST_EMPTY
+from env.sep_mbox_golden import (
+    AXIL_MAILBOX_OUTBOUND_0,
+    ERR_READ,
+    ERR_WRITE,
+    IRQ_EIRQ,
+    IRQ_WTIRQ,
+    ST_EMPTY,
+)
 from env.sep_mbox_pair_model import MAILBOX_DEPTH, MboxSystem
 from env.sep_seeded_rng import SepSeededRng
 from sep_base_test import sep_base_test
@@ -193,6 +212,7 @@ class sep_mailbox_reset_clear_test(sep_base_test):
     required_evidence = (
         "CHK-PRE-LINES",
         "CHK-PRE-NONZERO",
+        "CHK-PRE-ERRFLAGS",
         "CHK-RESET-STATE",
         "CHK-RESET-LINES",
         "CHK-RESET-FILTER",
@@ -251,6 +271,22 @@ class sep_mailbox_reset_clear_test(sep_base_test):
         self.model[m].push(port, data)
         return resp
 
+    async def _read_flags(self, m: int, port: str) -> tuple[int, int, int]:
+        """``ERROR_FLAGS`` read; the model applies the clear-on-read. Returns (resp, value, exp)."""
+        resp, v = await self._rd(m, port, "ERROR_FLAGS")
+        _, exp = self.model[m].read_reg(port, "ERROR_FLAGS")
+        return resp, v & MASK["ERROR_FLAGS"], exp
+
+    async def _ack_eirq(self, m: int, port: str) -> tuple[int, int]:
+        """W1C ``IRQS.eirq`` on the port, then read ``IRQS``. Returns (resp, value)."""
+        await self._wr_ok(m, port, "IRQS", IRQ_EIRQ)
+        resp, v = await self._rd(m, port, "IRQS")
+        return resp, v & MASK["IRQS"]
+
+    async def _irqs(self, m: int, port: str) -> tuple[int, int]:
+        resp, v = await self._rd(m, port, "IRQS")
+        return resp, v & MASK["IRQS"]
+
     async def _lines(self) -> tuple[int, int]:
         await RisingEdge(cocotb.top.clk_i)
         await ReadOnly()
@@ -307,6 +343,12 @@ class sep_mailbox_reset_clear_test(sep_base_test):
         resp, _ = await self._lsu(SepAxiOp.READ, self._addr(c.err1_m, "in", "READ_DATA"), size=3)
         self.model[c.err1_m].pop("in")
         self.inj_rd = resp
+        self.flags_rd = await self._read_flags(c.err1_m, "in")
+        self.ack_rd = await self._ack_eirq(c.err1_m, "in")
+        resp, _ = await self._lsu(SepAxiOp.READ, self._addr(c.err1_m, "in", "READ_DATA"), size=3)
+        self.model[c.err1_m].pop("in")
+        self.reinj_rd = resp
+        self.reinj_irqs_rd = await self._irqs(c.err1_m, "in")
         # Fill the FIFOs.
         for m in range(MAILBOX_COUNT):
             w = iter(c.words[m])
@@ -321,9 +363,64 @@ class sep_mailbox_reset_clear_test(sep_base_test):
                     raise AssertionError(f"MBX-SETUP FAIL: mbox {m} in fill {resp_name(r)}")
         # Error injection 2: full outbound write of the second error mailbox.
         self.inj_wr = await self._push(c.err2_m, "out", c.words[c.err2_m][15])
+        self.flags_wr = await self._read_flags(c.err2_m, "out")
+        self.ack_wr = await self._ack_eirq(c.err2_m, "out")
+        self.reinj_wr = await self._push(c.err2_m, "out", c.words[c.err2_m][15])
+        self.reinj_irqs_wr = await self._irqs(c.err2_m, "out")
 
     async def _pre_state(self) -> None:
         c = self.c
+        parts = []
+        ok = True
+        for tag, m, p, bit, inj, flags, ack, reinj, reinj_irqs in (
+            (
+                "rd",
+                c.err1_m,
+                "in",
+                ERR_READ,
+                self.inj_rd,
+                self.flags_rd,
+                self.ack_rd,
+                self.reinj_rd,
+                self.reinj_irqs_rd,
+            ),
+            (
+                "wr",
+                c.err2_m,
+                "out",
+                ERR_WRITE,
+                self.inj_wr,
+                self.flags_wr,
+                self.ack_wr,
+                self.reinj_wr,
+                self.reinj_irqs_wr,
+            ),
+        ):
+            fresp, fv, fexp = flags
+            aresp, av = ack
+            iresp, iv = reinj_irqs
+            parts.append(
+                f"{tag}: mbox={m} port={p} inj_resp={resp_name(inj)} exp=SLVERR "
+                f"error_flags_resp={resp_name(fresp)} error_flags=0x{fv:x} exp=0x{fexp:x} "
+                f"irqs_after_w1c=0x{av:x} eirq={int(bool(av & IRQ_EIRQ))} exp=0 "
+                f"reinj_resp={resp_name(reinj)} exp=SLVERR "
+                f"irqs_after_reinj=0x{iv:x} eirq={int(bool(iv & IRQ_EIRQ))} exp=1"
+            )
+            ok = ok and (
+                inj == RESP_SLVERR
+                and fresp == RESP_OKAY
+                and fv == fexp
+                and fv & bit
+                and aresp == RESP_OKAY
+                and not av & IRQ_EIRQ
+                and reinj == RESP_SLVERR
+                and iresp == RESP_OKAY
+                and iv & IRQ_EIRQ
+            )
+        line = " ".join(parts)
+        if not ok:
+            self._fail("CHK-PRE-ERRFLAGS", line)
+        self._pass("CHK-PRE-ERRFLAGS", line)
         await ClockCycles(cocotb.top.clk_i, QUIET)
         probe, smc = await self._lines()
         self.pre_probe, self.pre_smc = probe, smc

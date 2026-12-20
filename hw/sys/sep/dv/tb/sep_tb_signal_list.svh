@@ -207,6 +207,33 @@
 // The secure DMA alert receiver pair {alert_p, alert_n}, as the receiver sees
 // it (after the dma_alert_inject_i force). Observation-only.
 `SEP_TB_OUT(logic [1:0], dma_alert_rx_probe_o)
+// WDT alert sender inject. No force unless the input is 1 (=== 1'b1); an
+// undriven or X input forces nothing. While wdt_alert_integ_inject_i is 1, tb
+// forces the pair {alert_p, alert_n} at the input of the watchdog alert receiver
+// to wdt_alert_integ_inject_val_i.
+// 2'b00 and 2'b11 are not a differential code. Error inject, docs/SEP_TB_ARCH.adoc.
+// See the force block in tb_top.sv.
+`SEP_TB_IN(logic, wdt_alert_integ_inject_i)
+`SEP_TB_IN(logic [1:0], wdt_alert_integ_inject_val_i)
+// The watchdog alert receiver pair {alert_p, alert_n}, as the receiver sees it
+// (after the inject force). Observation-only.
+`SEP_TB_OUT(logic [1:0], wdt_alert_rx_probe_o)
+// Watchdog alert receiver outputs {alert_o, integ_fail_o}, the two terms of
+// wdt_alert_o. Observation-only.
+`SEP_TB_OUT(logic [1:0], wdt_alert_rx_terms_o)
+// SPI host alert sender inject. No force unless the input is 1 (=== 1'b1); an
+// undriven or X input forces nothing. While spi_alert_integ_inject_i is 1, tb
+// forces the pair {alert_p, alert_n} at the input of the SPI host alert receiver to
+// spi_alert_integ_inject_val_i. Error inject, docs/SEP_TB_ARCH.adoc. See the
+// force block in tb_top.sv.
+`SEP_TB_IN(logic, spi_alert_integ_inject_i)
+`SEP_TB_IN(logic [1:0], spi_alert_integ_inject_val_i)
+// The SPI host alert receiver pair {alert_p, alert_n}, as the receiver sees it
+// (after the inject force). Observation-only.
+`SEP_TB_OUT(logic [1:0], spi_alert_rx_probe_o)
+// The three terms of the alert latch of sep_ot_spi_wrap: [2] alert_err_q,
+// [1] alert_o, [0] integ_fail_o of the receiver. Observation-only.
+`SEP_TB_OUT(logic [2:0], spi_alert_rx_terms_o)
 // OTBN memory integrity flip. Live only in a run with +sep_otbn_intg_flip.
 // While otbn_intg_flip_en_i is 1, every read response that the OTBN core takes
 // from the memory otbn_intg_flip_mem_i selects (0 IMEM, 1 DMEM) reaches the
@@ -710,8 +737,8 @@
 // Adams Bridge AHB-lite counters on the wrapper bus into abr_top, reset with
 // the bench reset: abr_ahb_xfer_count_o the accepted address phases (HTRANS
 // bit 1 with HREADYOUT high), abr_ahb_wait_count_o the clocks with HREADYOUT
-// low, abr_ahb_err_count_o the clocks with HRESP high. Zero in a build without
-// Adams Bridge. Observation-only. User: sep_abr_access_size_test.
+// low, abr_ahb_err_count_o the clocks with HRESP not 0 (high, X or Z). Zero in
+// a build without Adams Bridge. Observation-only. User: sep_abr_access_size_test.
 `SEP_TB_OUT(logic [31:0], abr_ahb_xfer_count_o)
 `SEP_TB_OUT(logic [31:0], abr_ahb_wait_count_o)
 `SEP_TB_OUT(logic [31:0], abr_ahb_err_count_o)
@@ -852,6 +879,32 @@
 `SEP_TB_OUT(logic [8:0], km_outfifo_depth_o)
 // KM-INFIFO: head word of the inbound FIFO of the KM mailbox, {separator, data}.
 `SEP_TB_OUT(logic [32:0], km_infifo_head_o)
+// KM-KEYREG: AXI-Lite CPU-interface terms of the five key CSR blocks, every clock.
+// Bit i of each vector is one block: 0 OTBN, 1 AES, 2 HMAC, 3 KMAC, 4 Adams Bridge
+// (the order of the km_* isolate stages). Port handshakes (s_axil_*), the request
+// buffers (axil_arvalid, axil_awvalid, axil_wvalid), the last-request direction,
+// the dispatch terms and the response-acknowledge term. Monitor-only.
+`SEP_TB_OUT(logic [4:0], km_keyreg_arvalid_o)
+`SEP_TB_OUT(logic [4:0], km_keyreg_arready_o)
+`SEP_TB_OUT(logic [4:0], km_keyreg_awvalid_o)
+`SEP_TB_OUT(logic [4:0], km_keyreg_awready_o)
+`SEP_TB_OUT(logic [4:0], km_keyreg_wvalid_o)
+`SEP_TB_OUT(logic [4:0], km_keyreg_wready_o)
+`SEP_TB_OUT(logic [4:0], km_keyreg_rvalid_o)
+`SEP_TB_OUT(logic [4:0], km_keyreg_rready_o)
+`SEP_TB_OUT(logic [4:0], km_keyreg_bvalid_o)
+`SEP_TB_OUT(logic [4:0], km_keyreg_bready_o)
+`SEP_TB_OUT(logic [4:0], km_keyreg_arbuf_o)
+`SEP_TB_OUT(logic [4:0], km_keyreg_awbuf_o)
+`SEP_TB_OUT(logic [4:0], km_keyreg_wbuf_o)
+`SEP_TB_OUT(logic [4:0], km_keyreg_prev_rd_o)
+`SEP_TB_OUT(logic [4:0], km_keyreg_ar_accept_o)
+`SEP_TB_OUT(logic [4:0], km_keyreg_aw_accept_o)
+`SEP_TB_OUT(logic [4:0], km_keyreg_resp_acked_o)
+// KM-KEYREG: axil_n_in_flight of each block, 2 bits per block in the same order.
+`SEP_TB_OUT(logic [9:0], km_keyreg_inflight_o)
+// KM-KEYREG: 1 for each block that is built (bit 4 is 0 without SEP_ABR_EN).
+`SEP_TB_OUT(logic [4:0], km_keyreg_live_o)
 // KM-FETCH: the native memory request of the KM CPU wrapper (u_cpu), every
 // clock. A transfer completes on a clock with valid and ready high; instr marks
 // an instruction fetch; wstrb is 0 for a read.
@@ -1593,13 +1646,15 @@
 `SEP_TB_OUT(logic [2:0], pr_cpu_lsu_arid_o)
 `SEP_TB_OUT(logic [7:0], pr_cpu_lsu_arlen_o)
 `SEP_TB_OUT(logic [2:0], pr_cpu_lsu_arsize_o)
-// PR-DMA-RAW: AxPROT of the raw secure DMA master request, before its window
-// remap (u_sep_dma_wrap dma_axi_req_raw).
+// PR-DMA-RAW: address and AxPROT of the raw secure DMA master request, before
+// its local alias remap (u_sep_dma_wrap dma_axi_req_raw).
 `SEP_TB_OUT(logic, pr_dma_raw_awvalid_o)
 `SEP_TB_OUT(logic, pr_dma_raw_awready_o)
+`SEP_TB_OUT(logic [31:0], pr_dma_raw_awaddr_o)
 `SEP_TB_OUT(logic [2:0], pr_dma_raw_awprot_o)
 `SEP_TB_OUT(logic, pr_dma_raw_arvalid_o)
 `SEP_TB_OUT(logic, pr_dma_raw_arready_o)
+`SEP_TB_OUT(logic [31:0], pr_dma_raw_araddr_o)
 `SEP_TB_OUT(logic [2:0], pr_dma_raw_arprot_o)
 // PR-ALIAS input: the request into u_local_master_remap_wrap.
 `SEP_TB_OUT(logic, pr_alias_in_awvalid_o)
@@ -1955,6 +2010,17 @@
 `SEP_TB_IN(logic, efuse_program_state_inject_en_i)
 `SEP_TB_OUT(logic [1:0], efuse_read_state_o)
 `SEP_TB_OUT(logic [1:0], efuse_program_state_o)
+// eFuse guard sensed RMA SiP pair inject. No force unless the input is 1
+// (=== 1'b1); an undriven or X input forces nothing. While efuse_rma_sip_inject_i
+// is 1, tb forces the guard input sensed_rma_sip_diff_i ({diff_n, diff_p}) to
+// efuse_rma_sip_inject_val_i. 2'b11 is a broken pair that reads level 1.
+// Error inject, docs/SEP_TB_ARCH.adoc. See the force block in tb_top.sv.
+`SEP_TB_IN(logic, efuse_rma_sip_inject_i)
+`SEP_TB_IN(logic [1:0], efuse_rma_sip_inject_val_i)
+// Guard decode of the sensed RMA SiP pair: [3:2] sensed_rma_sip_diff_i as the
+// guard sees it, [1] sensed_rma_sip_level, [0] sensed_rma_sip_sigint.
+// Observation-only.
+`SEP_TB_OUT(logic [3:0], efuse_rma_sip_dec_o)
 `SEP_TB_OUT(logic, efuse_read_error_o)
 `SEP_TB_OUT(logic, efuse_read_done_o)
 `SEP_TB_OUT(logic, efuse_read_busy_o)

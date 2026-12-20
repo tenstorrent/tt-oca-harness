@@ -269,7 +269,7 @@ Checkers:
                     ``lsu_attrs`` AxCACHE, AxREGION, AxQOS and AxLOCK; one W
                     handshake with WSTRB 0x3, WLAST 1 and WUSER the SEP source ID, bench
                     shaping: WUSER has no defined attribute
-                    (``doc/integrator/src/smu-composition.adoc:207-209``).
+                    (``doc/integrator/src/smu-composition.adoc:213-215``).
                     ``CTRL-SHIM-HALF-RESTORE``: the register reads 0x20 after the leg.
   CHK-SENSE-STATUS-CTRLWORD and CHK-SENSE-STATUS-CTRLWORD-FEAT also run with
                     ``case=lc_state`` on every seed (``LC_STATE`` word, staged away from

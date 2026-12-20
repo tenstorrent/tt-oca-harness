@@ -13,6 +13,13 @@
 # RTL (flows/synth/yosys/scripts/elab.tcl). Every loop has a parameter bound, so the limit only
 # caps elaboration effort and does not change the model.
 #
+# efuse_shadow_regs clear_lock_bits takes a part-select of a LockWords*32 vector at a variable word
+# index, under an idx < LockWords guard. Yosys builds that select as a $shiftx cell whose
+# out-of-range result is x constants, which write_aiger rejects. The script maps every $shiftx to
+# gates and turns each x constant into a free value (setundef -anyseq). A free value only adds
+# behaviours, so a PASS still holds for the RTL and a twin FAIL stays reachable; the guard keeps
+# those bits off every register.
+#
 # One task per label: the task removes every other assert after flatten and checks that its label
 # is there exactly once. A task named ast_* must PASS: the property holds unbounded. A task named
 # tw_* is a twin and must FAIL with a counterexample that replays the failure: it shows that the
@@ -46,6 +53,8 @@ tw_efuse_sense_state_wait: select -set keep @asserts n:*tw_efuse_sense_state_wai
 select -assert-count 1 @keep
 chformal -assert -remove @asserts @keep %d
 prep -top sep_efuse_wrapper
+techmap t:$shiftx
+setundef -anyseq
 
 [files]
 ../../build/sep_fv.f

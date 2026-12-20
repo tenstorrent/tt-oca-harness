@@ -21,8 +21,14 @@ Clock ``n`` is the n-th sampled edge after ``start``. A VALID or READY bit, or
 a STATUS bit, that resolves to X or Z fails the leaf with ``DMA-TAP-XZ FAIL``,
 so a check that counts no beat cannot pass on an unknown handshake. Verilator
 is 2-state. ``since`` and ``between`` raise ``DmaTapIdleError`` when the tap
-took no clock after the mark or its task ended without ``stop``, so a check
-that counts no beat cannot pass on a tap that never sampled.
+took no clock after the mark or its task ended without ``stop``, and
+``between`` also raises it when ``m1`` is not at a later clock than ``m0``, so
+a check that counts no beat cannot pass on a tap that never sampled or on an
+empty window. Each ``start`` that creates a new task clears the STATUS levels,
+so the first sample of the window sets the level and records no edge.
+
+``SepDmaWdataSampler`` records the data of each W handshake of the same
+request from ``dma_axi_wdata_probe_o``, which is in the same probe list.
 
 Usage::
 
@@ -43,6 +49,8 @@ from typing import Any
 import cocotb
 from cocotb.triggers import ReadOnly, RisingEdge
 from sep_reg_meta import RegBlock
+
+from env.sep_dma_model import BUS_BYTES
 
 # (name, lsb, width) of dma_axi_req_probe_o; tb/sep_tb_signal_list.svh states the same layout.
 FIELDS: tuple[tuple[str, int, int], ...] = (
@@ -89,7 +97,7 @@ STATUS_BITS: dict[str, int] = {
 
 
 class DmaTapIdleError(AssertionError):
-    """The tap took no clock after a mark, or its task ended without ``stop``."""
+    """The tap took no clock after a mark or in a window, or its task ended without ``stop``."""
 
 
 class DmaTapXZError(AssertionError):
@@ -161,6 +169,7 @@ class SepDmaTap:
                 f"dma_axi_req_probe_o is {width} bits; the decoder expects {PROBE_WIDTH}"
             )
         if self._task is None:
+            self.status = {}
             self._task = cocotb.start_soon(self._run())
         return self
 
@@ -190,8 +199,12 @@ class SepDmaTap:
         return DmaTapEvents(e.ar[a:], e.aw[aw:], e.w[w:], e.b[b:], e.status_edges[s:])
 
     def between(self, m0: DmaTapMark, m1: DmaTapMark) -> DmaTapEvents:
-        """The records after ``m0`` and up to ``m1``."""
+        """The records after ``m0`` and up to ``m1``; ``m1`` is at a later clock than ``m0``."""
         self._require_sampled(m0)
+        if m1.clk <= m0.clk:
+            raise DmaTapIdleError(
+                f"DMA-TAP FAIL: the window has no clock (m0_clk={m0.clk} m1_clk={m1.clk})"
+            )
         e = self.ev
         (a0, aw0, w0, b0, s0), (a1, aw1, w1, b1, s1) = m0.n, m1.n
         return DmaTapEvents(
@@ -263,3 +276,64 @@ class SepDmaTap:
                 if prev is not None and prev != lvl:
                     self.ev.status_edges.append((now, name, lvl))
                 self.status[name] = lvl
+
+
+class SepDmaWdataSampler:
+    """W beats of the DMA master with their data, from the two DMA master taps.
+
+    On every rising edge of ``clk_i``, in the read-only phase, a W handshake
+    (``w_valid`` and ``w_ready`` of ``dma_axi_req_probe_o`` high) records the
+    byte of each lane of ``dma_axi_wdata_probe_o``, lane j being bits
+    8j+7:8j; a lane with an X or Z bit records None.
+    """
+
+    def __init__(self, dut=None) -> None:
+        dut = dut if dut is not None else cocotb.top
+        self._clk = dut.clk_i
+        self._req = dut.dma_axi_req_probe_o
+        self._wd = dut.dma_axi_wdata_probe_o
+        self.beats: list[tuple[int | None, ...]] = []
+        self._task = None
+
+    def start(self) -> "SepDmaWdataSampler":
+        width = len(self._wd)
+        if width != 8 * BUS_BYTES:
+            raise AssertionError(f"dma_axi_wdata_probe_o is {width} bits; expected {8 * BUS_BYTES}")
+        self._task = cocotb.start_soon(self._run())
+        return self
+
+    async def stop(self) -> None:
+        if self._task is not None:
+            self._task.cancel()
+            self._task = None
+
+    def mark(self) -> int:
+        return len(self.beats)
+
+    def since(self, mark: int) -> list[tuple[int | None, ...]]:
+        if self._task is None or self._task.done():
+            raise AssertionError("DMA-WDATA-TAP FAIL: the W data sampler is not running")
+        return self.beats[mark:]
+
+    @staticmethod
+    def _bits(sig) -> str:
+        v = sig.value
+        s = getattr(v, "binstr", None)
+        return (s if s is not None else str(v)).strip()
+
+    async def _run(self) -> None:
+        v_lsb, r_lsb = _F["w_valid"][0], _F["w_ready"][0]
+        while True:
+            await RisingEdge(self._clk)
+            await ReadOnly()
+            req = self._bits(self._req)
+            n = len(req)
+            if req[n - 1 - v_lsb] != "1" or req[n - 1 - r_lsb] != "1":
+                continue
+            wd = self._bits(self._wd)
+            m = len(wd)
+            lanes = []
+            for j in range(BUS_BYTES):
+                b = wd[m - 8 * (j + 1) : m - 8 * j]
+                lanes.append(int(b, 2) if all(c in "01" for c in b) else None)
+            self.beats.append(tuple(lanes))

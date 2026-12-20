@@ -1242,13 +1242,24 @@ static void nc_legs(void) {
     }
 
     // The KM mailbox STATUS word and the PIC base as sources. The record
-    // carries the CPU read of the source word next to the destination word.
+    // carries the CPU read of the source word next to the destination word;
+    // the KM record also carries the CPU read of the staged destination.
     if (!timed_out) {
         uint32_t km0 = rd(KM_SRC_WORD);
         wr(d, ~km0);
+        uint32_t staged = rd(d);
         mark('G', "nc_km_src");
         e = nc_run(KM_SRC_WORD, d);
-        nc_rec("km_src", e, 1, km0, rd(d));
+        rec("NC");
+        sep_mbx_puts(" tgt=km_src");
+        kv("end", e);
+        kv("pre", g_pre);
+        kv("st", g_isr_st);
+        kv("ec", g_isr_ec);
+        kv("dst", rd(d));
+        kv("src_v", km0);
+        kv("staged", staged);
+        end();
         if (e == 2u)
             timed_out = 1;
         else

@@ -965,7 +965,8 @@ class SepFabricSlotCsrStrobe:
             cfg = slot.regs["FILTER_CONFIG"]
             lock = cfg.field("locked")
             lane = lock.lsb // 8
-            acc = self.rng.choice((Access(lane, 1), Access(4, 4), Access(0, 8)))
+            word = 4 * (lock.lsb // 32)
+            acc = self.rng.choice((Access(lane, 1), Access(word, 4), Access(0, 8)))
             data = self._data_for(cfg, acc) | (lock.mask >> (8 * acc.offset))
             resp = await self._write(cfg, acc, data, locked=False)
             if resp != RESP_OKAY:
@@ -1131,9 +1132,9 @@ class SepFabricSlotCsrStrobe:
     async def _race(self, slot: SlotModel, chk: str) -> None:
         """A lock write with W held, and two writes to the entry queued behind it.
 
-        The lock write strobes only the high word of ``FILTER_CONFIG``. Behind
-        it, on the same ``RACE_ID``: a write of the ``FILTER_CONFIG`` low word
-        that moves ``group_id`` (the ``locked`` lane is not strobed), then a
+        The lock write strobes only the ``FILTER_CONFIG`` word that holds
+        ``locked``. Behind it, on the same ``RACE_ID``: a write of the other
+        word that moves ``group_id`` (the ``locked`` lane is not strobed), then a
         write that would move ``START_ADDR``. Same-ID writes take effect in
         issue order (AMBA IHI 0022, A6 transaction ordering), so both are
         subsequent to the lock write. The m_axi pins must show both AWs
