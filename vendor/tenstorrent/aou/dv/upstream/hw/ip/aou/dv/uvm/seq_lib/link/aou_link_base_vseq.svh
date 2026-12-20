@@ -8,7 +8,11 @@ class aou_link_base_vseq extends aou_base_test_seq;
   `uvm_object_utils(aou_link_base_vseq)
 
   int unsigned poll_max = 400;
-  bit          poll_ok;     // result of poll()
+
+  // Core cycles force_deactivate() waits for the checker's verdict; the checker
+  // times the DeactivateReq itself, this only keeps a missing verdict from
+  // hanging the test.
+  localparam int unsigned VERDICT_WAIT = 20000;
 
   function new(string name = "aou_link_base_vseq");
     super.new(name);
@@ -106,14 +110,15 @@ class aou_link_base_vseq extends aou_base_test_seq;
                                             why == "" ? "" : {" (", why, ")"}))
   endtask
 
-  // Polls f until it reads exp; poll_ok = 0 after poll_max reads.
-  task poll(uvm_reg_field f, uvm_reg_data_t exp);
+  // Polls f until it reads exp; ok = 0 after poll_max reads. The result is
+  // per call, so polls may run in parallel forks.
+  task poll(uvm_reg_field f, uvm_reg_data_t exp, output bit ok);
     uvm_reg_data_t v;
-    poll_ok = 1'b0;
+    ok = 1'b0;
     repeat (poll_max) begin
       rd(f, v);
       if (v == exp) begin
-        poll_ok = 1'b1;
+        ok = 1'b1;
         return;
       end
     end
@@ -124,6 +129,36 @@ class aou_link_base_vseq extends aou_base_test_seq;
   // ---------------------------------------------------------------------
   function aou_link_state_e l3_state();
     return env.l3.model.lnk.state;
+  endfunction
+
+  // Waits until the remote die has sent every WriteResp it has queued. It
+  // may hold them back to return them in a batch (aou_packer_policy::
+  // wresp_batch), which AXI allows, so a check of what an injected WriteResp
+  // provokes waits for it to leave first. The hold lasts at most
+  // wresp_batch_wait cycles; the bound only keeps a stuck link from hanging.
+  task wait_wresps_sent();
+    int unsigned n = 0;
+    while (env.l3.model.pk.queued_wresps() != 0 &&
+           n++ < cfg.l3_cfg.pol.wresp_batch_wait + 1000)
+      wait_cycles(1);
+  endtask
+
+  // Sends m, a WriteResp or ReadData from the remote die, to the DUT's
+  // subordinate port x, as an unsolicited response would arrive. The RP field
+  // of a message the remote die sends names the DUT's TX lane, its own
+  // DEST_RP already applied (MAS 3.10.2), and the lane's responses return to
+  // the port that feeds it: port x itself while ASYMMETRIC_RP_EN is clear,
+  // lane RPx_TX_RP_SEL while it is set (MAS 3.10, 7.1). Port x's
+  // AXI_SLV_ID_MISMATCH_ERR reports what reaches it. On a lane that merges
+  // several ports the response's ID would pick the port through a remap
+  // table with no entry for it, which MAS 3.10.5 leaves undefined, so that
+  // case is refused.
+  function void send_rsp_to_port(aou_msg m, int unsigned x);
+    if (env.rp_map.merged(x))
+      `uvm_fatal(get_type_name(), $sformatf({"port %0d shares its lane under the asymmetric RP ",
+                 "mapping: an unsolicited response there is undefined"}, x))
+    m.rp = 2'(env.rp_map.lane(x));
+    env.l3.send(m);
   endfunction
 
   // Interrupt rises seen by the status watcher so far.
@@ -150,11 +185,10 @@ class aou_link_base_vseq extends aou_base_test_seq;
       `uvm_error(get_type_name(), "T1-L05: no INT_ACTIVATE_START after a remote ActivateReq")
   endtask
 
-  task sw_deactivate(aou_t1_who_e who = AOU_T1_BY_RANDOM, bit forced = 1'b0,
-                     int credit_manage = -1);
+  task sw_deactivate(aou_t1_who_e who = AOU_T1_BY_RANDOM, bit forced = 1'b0);
     int unsigned base_cnt = irq_rises("INT_DEACTIVATE_START");
     who = pick_who(who);
-    deactivate(who, forced, credit_manage);
+    deactivate(who, forced);
     if (who == AOU_T1_BY_REMOTE && irq_rises("INT_DEACTIVATE_START") == base_cnt)
       `uvm_error(get_type_name(), "T1-L06: no INT_DEACTIVATE_START after a remote DeactivateReq")
   endtask
@@ -168,6 +202,28 @@ class aou_link_base_vseq extends aou_base_test_seq;
     relink();
   endtask
 
+  // AOU_CON0.DEACTIVATE_FORCE from software (MAS software-operation 7.1), then
+  // the verdict of aou_t1_force_deact_chk on the DeactivateReq it owes. The
+  // remote die is told not to answer, as when the deactivation is not
+  // completing; the caller ends the case with sw_reset() and restores
+  // l3_cfg.auto_deactivate and auto_deact_ack afterwards.
+  task force_deactivate();
+    aou_reg_activation_seq s = aou_reg_activation_seq::type_id::create("force");
+    int unsigned n0 = env.force_chk.resolved();
+    int unsigned k = 0;
+    `uvm_info(get_type_name(), "DEACTIVATE_FORCE", UVM_LOW)
+    cfg.l3_cfg.auto_deactivate = 1'b0;
+    cfg.l3_cfg.auto_deact_ack = 1'b0;
+    prep_reg(s);
+    s.op = AOU_REG_FORCE_DEACTIVATE;
+    s.wait_done = 1'b0;
+    s.start(null);
+    while (env.force_chk.resolved() == n0 && k++ < VERDICT_WAIT) wait_cycles(1);
+    if (env.force_chk.resolved() == n0)
+      `uvm_error(get_type_name(), $sformatf(
+          "no verdict on a forced DeactivateReq %0d cycles after DEACTIVATE_FORCE", VERDICT_WAIT))
+  endtask
+
   // ---------------------------------------------------------------------
   // LinkReset reporting (MAS §7.2.3) and recovery (§7.3.6)
   // ---------------------------------------------------------------------
@@ -176,13 +232,14 @@ class aou_link_base_vseq extends aou_base_test_seq;
   task check_linkreset_status(string err, int info = -1);
     aou_core rm = p_sequencer.regs;
     uvm_reg_field bits[string];
+    bit ok;
     bits["act_ack_err"] = rm.lp_linkreset.act_ack_err;
     bits["deact_ack_err"] = rm.lp_linkreset.deact_ack_err;
     bits["invalid_actmsg_err"] = rm.lp_linkreset.invalid_actmsg_err;
     bits["msgcredit_err"] = rm.lp_linkreset.msgcredit_err;
     if (!bits.exists(err)) `uvm_fatal(get_type_name(), {"unknown LinkReset source ", err})
-    poll(bits[err], 1);
-    if (!poll_ok)
+    poll(bits[err], 1, ok);
+    if (!ok)
       `uvm_error(get_type_name(), $sformatf("T1-L01: LP_LINKRESET.%s not set after %0d reads",
                                             err, poll_max))
     foreach (bits[k])
@@ -206,7 +263,7 @@ class aou_link_base_vseq extends aou_base_test_seq;
   // Reset also starts a new epoch in AOU_FDI_CHECKER, which has no other way
   // to learn that both sides forgot their activation state.
   task recover(aou_t1_feature_cfg reprogram = null, bit reactivate = 1'b1,
-               aou_lsm_ev_e down = LSM_EV_LINKERROR, bit inband_drop = 1'b0);
+               ucie_lsm_ev_e down = LSM_EV_LINKERROR, bit inband_drop = 1'b0);
     bit keep = cfg.lsm_cfg.rebringup_after_down;
     cfg.lsm_cfg.rebringup_after_down = 1'b0;
     link_event(down);

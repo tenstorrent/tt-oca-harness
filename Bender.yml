@@ -324,7 +324,7 @@ vendor_package:
   # AXI-over-UCIe (AoU) bridge IP: RTL, CSR SystemRDL, and the MAS.
   - name: aou
     target_dir: "vendor/tenstorrent/aou/upstream"
-    upstream: { git: "https://github.com/tenstorrent/tt-oca-harness-aou.git", rev: "080724cadbed25fccf24a61ed893d40d7d6ab97c" }
+    upstream: { git: "https://github.com/tenstorrent/tt-oca-harness-aou.git", rev: "674268e90a0186383596d08b0862ff306382e7bc" }
     include_from_upstream:
       - "RTL"
       - "csr"
@@ -332,11 +332,12 @@ vendor_package:
       - "DOC/integration_guide"
     patch_dir: "vendor/tenstorrent/aou/patches"
 
-  # AoU SV-UVM testbench. Its sim configs name repository-relative paths, which
-  # the patches move from upstream's hw/ip/aou/dv to this tree.
+  # AoU SV-UVM testbench. Its sim configs and the UCIe FDI model's source list
+  # name repository-relative paths, which the patch moves from upstream's
+  # hw/ip/aou/dv to this tree.
   - name: aou-dv
     target_dir: "vendor/tenstorrent/aou/dv/upstream"
-    upstream: { git: "https://github.com/tenstorrent/tt-oca-harness-aou.git", rev: "080724cadbed25fccf24a61ed893d40d7d6ab97c" }
+    upstream: { git: "https://github.com/tenstorrent/tt-oca-harness-aou.git", rev: "674268e90a0186383596d08b0862ff306382e7bc" }
     include_from_upstream:
       - "hw/ip/aou/dv"
     patch_dir: "vendor/tenstorrent/aou/dv/patches"
@@ -345,7 +346,7 @@ vendor_package:
   # this tree supplies its own through i3ccore_wrap.
   - name: i3c-core
     target_dir: "vendor/chipsalliance/i3c-core/upstream"
-    upstream: { git: "https://github.com/tenstorrent/tt-i3c-core.git", rev: "c8d06d4b4f960300dab09b7afcaf0b5e1fb47ba0" }
+    upstream: { git: "https://github.com/tenstorrent/tt-i3c-core.git", rev: "362066079f15199752bc48ffd6a39588a3939a32" }
     include_from_upstream:
       - "LICENSE"
       - "src"
