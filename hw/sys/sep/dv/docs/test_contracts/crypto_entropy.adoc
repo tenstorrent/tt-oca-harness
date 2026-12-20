@@ -149,6 +149,35 @@ this stack with the injection off. Entropy quality, oscillator tuning and health
 tests over real noise belong to the entropy IP's own testbench. Every stage after
 the injection point is real logic and is golden-checked.
 
+*Negative controls*: each end-to-end checker fails on a planted fault in the graded value or on a skipped stimulus step, on VCS (2026-12-20). The faults sit in the test, so they change what the check reads and leave the RTL unchanged. Each row gives the check, the fault and the line observed (hex values without leading zeros). The strict scoreboard raises before the test grades its own record, so the `CHK-E2E-SCOREBOARD` FAIL line is not printed and the row shows the scoreboard line.
+
+[cols="3,6,5",options="header"]
+|===
+|Check or step
+|Planted fault
+|FAIL line
+
+|CHK-KM-SRAM
+|The test flips bit 0 of the key manager word expected in SRAM.
+|`CHK-KM-SRAM FAIL: KM SRAM word0 = 0xec550ab, but the KM consumed 0xec550aa on the AXIS endpoint (1 beat(s) tapped)`
+
+|CHK-ALERTS-ZERO
+|The test reads the EDN `RECOV_ALERT` as non-zero. The helper reports the check by an assertion text.
+|`AssertionError: EDN RECOV_ALERT=0x1`
+
+|CHK-E2E-SCOREBOARD
+|The test flips bit 0 of every popped BIW observe word before the grade, so each SHA block mismatches.
+|`CHK2 BIW-obs FAIL: mismatch=16 of 16`
+
+|CHK-SEED-SW
+|The software instantiate returns before the command request write, so no instantiate is issued.
+|`CHK-SEED-SW FAIL: CSRNG software instantiate 0x901: cmd_rdy=1 cmd_ack=0 SW_CMD_STS=0x2; CHK3 seed handshakes 1 -> 1; seed words not from the conditioner (seed, word, value): []`
+
+|CHK-SEED-SW-STS
+|The test sets the low bit of the `CMD_STS` field of the read status.
+|`CHK-SEED-SW-STS FAIL: CSRNG software instantiate 0x901: cmd_ack=1 CMD_STS=1, expected 0 (SUCCESS)`
+|===
+
 '''''
 
 [[sep_aes_mode_keysize_rand_test]]
@@ -1636,6 +1665,95 @@ recovery stress are not exercised here. Stall duration is graded by
 `CHK-STALL-DURATION`; what remains unclaimed is a stall that outlasts a
 recovery attempt.
 
+*Negative controls*: each checker in the table below fails on a planted fault on VCS, on 2026-12-20 except where the row gives its own date. All faults except the CHK-POOL-CAUSE-LOW one sit in the test: they change the stimulus or the value the check reads, and the RTL stays unchanged. The CHK-POOL-CAUSE-LOW fault is in the entropy pool RTL. Each row gives the check, the fault and the check's FAIL line shortened to its key values (hex values without leading zeros). CHK-POOL-ATTR-READ, CHK-POOL-ATTR-WRITE, CHK-POOL-EXCL-SAME, CHK-POOL-ID-ECHO, CHK-POOL-WR-RESET, CHK-WRITE-DATA-WALK, CHK-RAS-ENTROPY_FILL_STALL-SHAPE and CHK-RAS-ENTROPY_FILL_STALL-CLEAR have no control in this table. CHK-ALERTS-ZERO is the shared base-test check; its control is in the `sep_esrc_e2e_smoke_test` table.
+
+[cols="3,6,5",options="header"]
+|===
+|Check or step
+|Planted fault
+|FAIL line
+
+|CHK-POOL-LOW-HIGH
+|The test flips the `[36]` level read at empty.
+|`CHK-POOL-LOW-HIGH FAIL: [36]=0 at empty, STATUS pool_low=1 (status=0x40)`
+
+|CHK-POOL-CAUSE-LOW
+|The entropy pool answers an `IRQ_CAUSE` read with 0. Run on 2026-11-22, on an earlier commit with the same check code.
+|`CHK-POOL-CAUSE-LOW FAIL: IRQ_CAUSE=0x0 pool_low=0 at empty after STATUS pool_low=1 (status=0x40), expected 1`
+
+|CHK-POOL-LOW-LOW
+|The test reads `[36]` high at the fill read.
+|`CHK-POOL-LOW-LOW FAIL: [36]=1 at the fill read, fifo_level=8 pool_low=0 (status=0x8), expected [36] 0`
+
+|CHK-POOL-FILL
+|The test reads the pool level as 0 after the fill.
+|`CHK-POOL-FILL FAIL: fifo_level=0 pool_low=0 [36]=0 (status=0x8), expected fifo_level > 0 with pool_low 0 and [36] 0`
+
+|CHK-POOL-LOW-EDGE
+|The test inverts the `STATUS.pool_low` used for the compare.
+|`CHK-POOL-LOW-EDGE FAIL: aggregate [36] disagrees with status pool_low=1 at level=8`
+
+|CHK-UNMAPPED
+|The first unmapped read targets `POOL_STATUS`, a mapped register that answers OKAY.
+|`CHK-UNMAPPED FAIL: unmapped 0x10950000 resp=0 rdata=0xa, expected SLVERR + RDATA=0`
+
+|CHK-RAS-ENTROPY_FILL_STALL-IDLE
+|The test counts one high clock of the stall flag in the idle window.
+|`CHK-RAS-ENTROPY_FILL_STALL-IDLE FAIL: clocks=242 high_clocks=1`
+
+|CHK-WRITE-SLVERR
+|The test reports the `STATUS` write response as OKAY.
+|`CHK-WRITE-SLVERR FAIL: status write @0x10950000 resp=0 timed_out=False, expected SLVERR`
+
+|CHK-WRITE-ORDER
+|The AW-first arm is issued with the default timing, so AW and W reach the bus in the same cycle.
+|`CHK-WRITE-ORDER FAIL: requested aw-first but the s_axi monitor saw same-cycle (AWVALID cycle 50977, WVALID cycle 50977); the arm cannot be credited from the timing profile alone`
+
+|CHK-STALL-ASSERT
+|The test re-enables the EDN and ESRC before the stall poll, so no stall forms.
+|`CHK-STALL-ASSERT FAIL: fill_stall or [37] not high within the poll ceiling of 65536 clocks (status=0x20 level=32 fill_stall=0 edn_req=0 edn_ack=0)`
+
+|CHK-RAS-ENTROPY_FILL_STALL-RISE
+|The same fault as the CHK-STALL-ASSERT row.
+|`CHK-RAS-ENTROPY_FILL_STALL-RISE FAIL: status_fill_stall=0 rises=0 polled_clocks=65536`
+
+|CHK-POOL-CAUSE-STALL
+|The test reads the stall cause bit of `IRQ_CAUSE` as 0.
+|`CHK-POOL-CAUSE-STALL FAIL: IRQ_CAUSE=0x2 fill_stall=0 after STATUS fill_stall=1 (status=0x98), expected 1`
+
+|CHK-STALL-DURATION
+|The test reads the `[37]` sample after the hold as 0.
+|`CHK-STALL-DURATION FAIL: [37] dropped after 12288 further cycles of the same stall; the flag tracks the live stall state, so a saturated counter cannot clear it without an edn_ack`
+
+|CHK-POOL-LEVEL-STEP
+|The test adds 1 to the stall-phase level read after two `IRQ_CAUSE` reads.
+|`CHK-POOL-LEVEL-STEP FAIL: stall-phase STATUS level 25 after two IRQ_CAUSE reads, expected the armed level 24`
+
+|CHK-STALL-CLEAR
+|The test skips the EDN and ESRC re-enable that clears the stall.
+|`CHK-STALL-CLEAR FAIL: sep_internal_interrupts[37] did not become 0 in 20000 cycles`
+
+|CHK-STALL-EDGE
+|The test compares the first graded `STATUS` read against the inverted `[37]`.
+|`CHK-STALL-EDGE FAIL: STATUS fill_stall=0 but [37]=1 before and after the read (status=0x40 level=0)`
+
+|CHK-HALF-READ
+|The test reads RDATA 1 on the refused 32-bit read.
+|`CHK-HALF-READ FAIL: 32-bit read of the status upper word 0x10950004 resp=2 rdata=0x1 timed_out=False, expected SLVERR + RDATA=0`
+
+|CHK-POP-DATA
+|The test flips bit 0 of the first accepted pop word.
+|`CHK-POP-DATA FAIL: pop[0] returned 0xb273f2b08dd47af1, expected the next packed word 0xb273f2b08dd47af0 (beats 4, 5)`
+
+|CHK-EMPTY-SLVERR
+|The test refills the pool to level 1 or more before the empty pop.
+|`CHK-EMPTY-SLVERR FAIL: empty pop resp=0 timed_out=False, expected SLVERR`
+
+|CHK-POOL-QUEUED-RESP
+|The test reads the first queued write response as OKAY.
+|`CHK-POOL-QUEUED-RESP FAIL: part=write bresp=[0, 2, 2], expected SLVERR each`
+|===
+
 '''''
 
 [[sep_otbn_compute_rand_test]]
@@ -1767,6 +1885,47 @@ selector and both low-mode falls.
 *Not claimed*: the shared TRNG reset path. It clears the selector and the
 watermark together; no vehicle asserts that pair.
 
+*Negative controls*: each watermark checker fails on a planted fault in the stimulus or in the graded value, on VCS (2026-12-20). Each fault sits in the test, so it changes what the check reads and leaves the RTL unchanged. Each row gives the check, the fault and the check's FAIL line shortened to its key values (hex values without leading zeros).
+
+[cols="3,6,5",options="header"]
+|===
+|Check or step
+|Planted fault
+|FAIL line
+
+|CHK-ARM-MEN
+|The test skips the `MODULE_ENABLE` rise, so no arming edge occurs.
+|`CHK-ARM-MEN FAIL: detail='REPCNT_HI/module_enable HT_WATERMARK=0xffff want 0x0'`
+
+|CHK-NO-ARM-FALL
+|The test pulses `MODULE_ENABLE` between the fall and the read, so an arming edge occurs where the fall must not arm.
+|`CHK-NO-ARM-FALL FAIL: detail='REPCNT_HI/module_enable after MODULE_ENABLE=0 HT_WATERMARK 0xffff -> 0x0 want 0xffff'`
+
+|CHK-NO-REARM
+|The test pulses `MODULE_ENABLE` right after the selector write, so the write re-arms.
+|`CHK-NO-REARM FAIL: detail='REPCNT_HI selector write: HT_WATERMARK_NUM=0x0 want 0x0, HT_WATERMARK 0xffff -> 0x0 want 0xffff (arm value 0x0 differs from the entry) before module_enable'`
+
+|CHK-RANDCFG
+|The test walk drops its last selector, so it arms 4 of the 5 selectors.
+|`CHK-RANDCFG FAIL: detail='4 selectors armed to their documented value, want 5 (proven=[0, 1, 2, 3])'`
+
+|CHK-UNSUPPORTED
+|The test skips the write of the unsupported selector value, so APT_LO stays selected.
+|`CHK-UNSUPPORTED FAIL: detail='after MODULE_ENABLE HT_WATERMARK=0xffff want 0x0 (0xd: high-mode arm value)'`
+
+|CHK-LOW-FALL, arm line
+|The test skips the `MODULE_ENABLE` pulse of the APT_LO leg, so nothing arms.
+|`CHK-LOW-FALL FAIL: detail='APT_LO armed HT_WATERMARK=0x0 want 0xffff, HT_WATERMARK_NUM sel_rb=0x2 want 0x2'`
+
+|CHK-LOW-FALL, selector readback
+|The test skips the selector write of the MARKOV_LO leg, so APT_LO stays selected and arms.
+|`CHK-LOW-FALL FAIL: detail='MARKOV_LO armed HT_WATERMARK=0xffff want 0xffff, HT_WATERMARK_NUM sel_rb=0x2 want 0x4'`
+
+|CHK-LOW-FALL, fall line
+|The test pins the polled watermark at 0xFFFF, so it never falls.
+|`CHK-LOW-FALL FAIL: detail='APT_LO HT_WATERMARK 0xffff -> 0xffff within 80000 cycles after ENABLE (want below 0xffff)'`
+|===
+
 '''''
 
 [[sep_esrc_fips_lock_test]]
@@ -1879,6 +2038,79 @@ vehicle. The observe FIFOs' data path under the lock: `BIW_OBS_STATUS`,
 tap is graded at the control bit only. The main-FIFO data path with
 `FIFO_CTRL.ENABLE` locked off is graded by <<sep_esrc_e2e_fifo_closed_test>>.
 
+*Negative controls*: each lock checker fails on a planted fault in the graded value, or on a skipped stimulus step, on VCS (2026-12-20). The faults sit in the test, so they change what the check reads and leave the RTL unchanged. Each row gives the check, the fault and the check's FAIL line shortened to its key values (hex values without leading zeros).
+
+[cols="3,6,5",options="header"]
+|===
+|Check or step
+|Planted fault
+|FAIL line
+
+|CHK-PRE-LOCK
+|The test flips the lowest mask bit of every pre-lock readback.
+|`CHK-PRE-LOCK FAIL: CTRL wrote 0x10112 read 0x10102 mask 0x13ff0110 masked 0x10100`
+
+|CHK-CTRL-RSVD
+|The test flips the reserved bit 0 of the `CTRL` readback, before and after the lock.
+|`CHK-CTRL-RSVD FAIL: pre-lock CTRL 0x10112 (fields 0x10110 want 0x10110), RSVD0 write B=OKAY, CTRL after 0x10113 RSVD0=1`
+
+|CHK-REC-THRESH
+|The test adds 1 to the `RCT_LIMIT` read at `MIN_ENTROPY_H` 0xFF.
+|`CHK-REC-THRESH FAIL: window-closed graded 255 of 255 non-zero MIN_ENTROPY_H codes; RCT_LIMIT match 254, APT_LIMIT match 255, window=1024; min_entropy_h_readback_match 256 of 256; mismatch (code:read/golden) ['0xff:RCT=4/3,APT=3/3']`
+
+|CHK-OBS-PRE-LOCK
+|The test inverts the `RAW_ENABLE` readback of the pre-lock walk.
+|`CHK-OBS-PRE-LOCK FAIL: BIW_OBS_CTRL.RAW_ENABLE wrote 0 read 1; LANE_SEL wrote n/a read 0 B=OKAY`
+
+|CHK-LOCK-SET
+|The test clears the `LOCK` bit in the word read after a write of 1.
+|`CHK-LOCK-SET FAIL: FIPS_LOCK.LOCK=0 after a write of 1 B=OKAY`
+
+|CHK-LOCK-W1S
+|The test clears the `LOCK` bit in the word read after a write of 0.
+|`CHK-LOCK-W1S FAIL: FIPS_LOCK.LOCK=0 after a write of 0 B=OKAY`
+
+|CHK-POST-LOCK
+|The test flips the lowest mask bit of the post-lock readback, as if the poke had taken effect.
+|`CHK-POST-LOCK FAIL: CTRL poke 0x10020002 B=OKAY pre 0x10112 read 0x10102 mask 0x13ff0110 held 0x10100 want 0x10110`
+
+|CHK-OBS-ENABLE-LOCKED
+|The test inverts the locked `RAW_ENABLE` readback.
+|`CHK-OBS-ENABLE-LOCKED FAIL: BIW_OBS_CTRL.RAW_ENABLE read 0 after a clear under lock (held 1) B=OKAY`
+
+|CHK-OBS-LANE-SEL
+|The test flips bit 0 of the locked `LANE_SEL` readback.
+|`CHK-OBS-LANE-SEL FAIL: NOISE_OBS_CTRL.LANE_SEL wrote 9 read 8 under lock (pre-lock 11)`
+
+|CHK-LOCK-INTR-CYCLE
+|The test keeps the source bit in the `INTR_STATUS` read after the W1C.
+|`CHK-LOCK-INTR-CYCLE FAIL: HEALTH_TEST_FAILED FIPS_LOCK.LOCK=1 INTR_ENABLE=0x1 want 0x1; PIC16 0 before the pulse; INTR_STATUS=0x100001 after INTR_TEST, 0x100001 after W1C, 0x100000 64 clocks later; PIC16 after W1C 0; PIC16 while s`
+
+|CHK-RST-NI
+|The test sets the `LOCK` bit in the word read after `rst_ni`.
+|`CHK-RST-NI FAIL: FIPS_LOCK.LOCK=1 before rst_ni, 1 after rst_ni`
+
+|CHK-POST-UNLOCK
+|The test flips the lowest mask bit of the post-unlock readback.
+|`CHK-POST-UNLOCK FAIL: CTRL read 0x10000000 after rst_ni (reset 0x10000000), then 0x10020010 after poke 0x10020000`
+
+|CHK-OBS-POST-UNLOCK
+|The test inverts the `RAW_ENABLE` readback after the post-reset set.
+|`CHK-OBS-POST-UNLOCK FAIL: NOISE_OBS_CTRL.RAW_ENABLE read 0 after rst_ni (reset 0) and 0 after a set B=OKAY`
+
+|CHK-RANDCFG
+|The test drops one register and field pair from the walked set.
+|`CHK-RANDCFG FAIL: walked 27 targets covering 36 of 37 locked fields; missing=[('ALERT_THRESHOLD', 'THRESHOLD')] extra=[]`
+
+|CHK-PRE-LOCK, `MIN_ENTROPY_H` write
+|The test skips the pre-lock walk write of `MIN_ENTROPY_H`.
+|`CHK-PRE-LOCK FAIL: MIN_ENTROPY_H wrote 0x1 read 0xc mask 0xff masked 0xc`
+
+|CTRL-PRE-LOCK-BASE
+|The test skips the base write of `MIN_ENTROPY_H`, so the readback stays at the value left by the sweep.
+|`CTRL-PRE-LOCK-BASE FAIL: MIN_ENTROPY_H wrote 0xc read 0xff want 0xc before the pre-lock walk`
+|===
+
 '''''
 
 [[sep_esrc_e2e_fifo_closed_test]]
@@ -1955,6 +2187,31 @@ tap is graded at the control bit only. The main-FIFO data path with
 *What a broken design does here*: if ENABLE also gated the seed port, no seed would reach CSRNG. CHK3 would have no seed, and the bounded seed wait fails the leaf.
 
 *Not claimed*: the drain step of the certified sequence (clear ENABLE, read `FIFO_RDATA` until LEVEL is 0, then lock) with words already in the FIFO. This leaf clears ENABLE before a word reaches the FIFO, so that drain has nothing to read. The data an empty-FIFO read returns: the RDL calls it undefined, so it is not graded.
+
+*Negative controls*: each closed-FIFO checker fails on a planted fault in the stimulus or in the graded value, on VCS (2026-12-20). The faults sit in the test, so they change what the check reads and leave the RTL unchanged. Each row gives the check, the fault and the check's FAIL line shortened to its key values (hex values without leading zeros). CHK-KM-SRAM, CHK-ALERTS-ZERO, CHK-SEED-SW, CHK-SEED-SW-STS and CHK-E2E-SCOREBOARD run the same test code as in `sep_esrc_e2e_smoke_test`; their controls are in that table.
+
+[cols="3,6,5",options="header"]
+|===
+|Check or step
+|Planted fault
+|FAIL line
+
+|CHK-FIFO-CLOSED, underflow
+|The read-path samples pop nothing, so `FIFO_UNDERFLOW` never sets.
+|`CHK-FIFO-CLOSED FAIL: INTR_STATUS=0x0 after 18 empty FIFO_RDATA pops; expected FIFO_UNDERFLOW=1 FIFO_OVERFLOW=0`
+
+|CHK-FIFO-CLOSED, response
+|The `FIFO_STATUS` read goes past the last ESRC register, so it answers SLVERR in place of OKAY.
+|`CHK-FIFO-CLOSED FAIL: 0 of 6 FIFO_STATUS samples got an OKAY response; the read path was never sampled`
+
+|CHK-FIFO-ENABLE-LOCKED
+|The test reads the `FIFO_CTRL` readback after the write with `ENABLE` set.
+|`CHK-FIFO-ENABLE-LOCKED FAIL: FIFO_CTRL fields read 0x0 before and 0x1 after a write of 0x11 under FIPS_LOCK; expected 0x0 both times`
+
+|CHK-SEED-PACK-COUNT
+|The test counts the first graded push-to-push window one word short.
+|`CHK-SEED-PACK-COUNT FAIL: graded=2 xz=0 words_per_seed=12 windows=[2:11,3:12] mismatched=['2:11']`
+|===
 
 '''''
 
@@ -2113,6 +2370,71 @@ counter-copy inject (CHK-SM-ERR) — see <<sep-vplan-scope>>.
 CHK-SM-ERR-ZERO proves the bit is 0 on the alert path, which is what makes
 PERSISTENT_FAILURE attributable to the threshold trip; it does not claim the
 error path works.
+
+*Negative controls*: each alert-delivery checker fails on a planted fault in the graded value, or on a skipped stimulus step, on VCS (2026-12-20). The faults sit in the test, so they change what the check reads and leave the RTL unchanged. Each row gives the check, the fault and the check's FAIL line shortened to its key values (hex values without leading zeros).
+
+[cols="3,6,5",options="header"]
+|===
+|Check or step
+|Planted fault
+|FAIL line
+
+|CHK-NO-ALERT
+|The test flips the PIC level read before the trip.
+|`CHK-NO-ALERT FAIL: already alert sm=0x21d2 st=0x1 irq=1`
+
+|CHK-INTR-TEST
+|The test clears the source bit in the `INTR_STATUS` readback after the first `INTR_TEST` pulse.
+|`CHK-INTR-TEST FAIL: HEALTH_TEST_FAILED pulse left INTR_STATUS=0x0, expected bit 0x1 set`
+
+|CHK-INTR-TEST-PIC16
+|The test flips the PIC level read for every source except `PERSISTENT_FAILURE` in the sweep.
+|`CHK-INTR-TEST-PIC16 FAIL: HEALTH_TEST_FAILED set INTR_STATUS with its enable but sep_internal_interrupts[15]=0`
+
+|CHK-INTR-PAIR-W1C
+|The test flips the second bit of the pair in the status read after the clear of the first.
+|`CHK-INTR-PAIR-W1C FAIL: i=PERSISTENT_FAILURE j=FIFO_OVERFLOW W1C of i left INTR_STATUS=0x0, expected only j 0x100`
+
+|CHK-INTR-PAIR-PIC16
+|The test flips the PIC level read of the second source when it is not `PERSISTENT_FAILURE`.
+|`CHK-INTR-PAIR-PIC16 FAIL: i=NOISE_OBS_OVERFLOW j=HEALTH_TEST_FAILED j set alone with its enable but sep_internal_interrupts[15]=0`
+
+|CHK-ALERT
+|The test clears the `ALERT` bit of `MAIN_SM_STATUS` in every trip poll.
+|`CHK-ALERT FAIL: no persistent trip in 80000 cycles sm=0x1fb st=0x10001 irq=1`
+
+|CHK-PERSISTENT-FAILURE
+|The test clears the `PERSISTENT_FAILURE` bit of `INTR_STATUS` in every trip poll.
+|`CHK-PERSISTENT-FAILURE FAIL: INTR_STATUS.PERSISTENT_FAILURE=0, expected 1, with MAIN_SM_STATUS.ALERT=1 after 80000 cycles sm=0x5fb st=0x1 irq=1`
+
+|CHK-PIC-16
+|The test reads the PIC source 16 level as 0 in every trip poll.
+|`CHK-PIC-16 FAIL: sep_internal_interrupts[15] (PIC source 16)=0, expected 1, with MAIN_SM_STATUS.ALERT=1 and INTR_STATUS.PERSISTENT_FAILURE=1 after 80000 cycles sm=0x5fb st=0x10001 irq=0`
+
+|CHK-SM-ERR-ZERO
+|The test sets the `ERR` bit of `MAIN_SM_STATUS` after the trip loop.
+|`CHK-SM-ERR-ZERO FAIL: MAIN_SM_STATUS.ERR set at the trip (0xdfb), so PERSISTENT_FAILURE is not attributable to AlertHang`
+
+|CHK-ANY-FAIL-WINDOWS
+|The test replaces every 1 of the `ANY_FAIL_COUNT` poll trace by 0, so the trace steps from 0 to 2.
+|`CHK-ANY-FAIL-WINDOWS FAIL: ANY_FAIL_COUNT changed by other than +1 between polls (poll, from, to) [(7, 0, 2)]; polls 0->2->3->4`
+
+|CHK-FAIL-ATTRIB
+|The test resets the repetition total after the trip to its value before the trip.
+|`CHK-FAIL-ATTRIB FAIL: REPCNT_TOTAL_FAILS grew by 0 (0 -> 0) from the arm to the trip with stuck noise and REPETITION_LIMIT=5; the trip was not attributed to the repetition test (totals={'REPCNT': 0, 'APT_HI': 0, 'APT_LO': 4, 'MARKOV_HI': 0, ...`
+
+|CHK-HT-STATUS
+|The test clears the repetition bit of `HEALTH_TEST_STATUS` read after the trip.
+|`CHK-HT-STATUS FAIL: HEALTH_TEST_STATUS.HEALTH_STATUS bit 0 (repetition) not latched while the alert was asserted (0x28)`
+
+|CHK-GEN-HEALTH
+|The test clears the repetition bit of the generator 0 health read.
+|`CHK-GEN-HEALTH FAIL: generator(s) [0] did not latch bit 0 (repetition) with every lane held at 0 (bytes ['0x28', '0x29', '0x29', '0x29', '0x29', '0x29', '0x29', '0x29', '0x29', '0x29', '0x29', '0x29'], aggregate 0x29)`
+
+|CHK-W1C
+|The test skips the W1C write of the alert.
+|`CHK-W1C FAIL: MAIN_SM_STATUS.ALERT still 1 (0x6f5)`
+|===
 
 '''''
 
@@ -3748,6 +4070,51 @@ issues both SEC_WIPE commands at IDLE and enters LOCKED on every seed, and the t
 
 *Scope limit*: This test grades only the cells of its Test Coverage. The open owners keep the rest: `sep_reg_bit_bash_rand_test` keeps the stored values and the power-on reset values, including the `COMPONENT_ID` value; `sep_esrc_fips_lock_test` keeps the lock behaviour of the locked list and `CTRL.RSVD0`; `sep_trng_reset_recovery_test` keeps the clear of `FIPS_LOCK` by the TRNG reset; `sep_esrc_alert_delivery_test` keeps the set, the clear and the PIC line of each ESRC `INTR_STATUS` source alone. Not claimed: the read value of reserved bits beyond `CTRL.RSVD0`; the effect of the ring-oscillator and sample-clock fields (no observation point). The leaf grades vector bit 15 in the all-ones corner and for the drawn enable masks (CHK-INTR-ALL-ONES, CHK-PIC16-MASK). The data registers, `INTR_TEST`, `NOISE_OBS_CTRL.FLUSH`, `FIPS_LOCK`, `CTRL` and the hardware-updating registers are not in the walk.
 
+*Negative controls*: each walk checker fails on a planted fault in the graded value, on VCS (2026-12-20). The faults sit in the test, so they change what the check reads and leave the RTL unchanged. Each row gives the check, the fault and the check's FAIL line shortened to its key values (hex values without leading zeros).
+
+[cols="3,6,5",options="header"]
+|===
+|Check or step
+|Planted fault
+|FAIL line
+
+|CHK-ESRC-RO
+|The test flips the lowest field bit of the `COMPONENT_ID` readback after the write.
+|`CHK-ESRC-RO FAIL: reg=COMPONENT_ID resp=okay wrote=0xfefffffe read=0x1000000 first=0x1000001 field_mask=0xff00ffff unchanged=0 written_regs=18`
+
+|CHK-INTR-ALL-ONES
+|The test flips the PIC source 16 level read after `INTR_TEST` with all ones.
+|`CHK-INTR-ALL-ONES FAIL: before_test=0 after_test=0 after_w1c=0 all_ones_status=0x11111111 all_ones_after_w1c=0x0`
+
+|CHK-STATUS-E
+|The test flips the lowest defined `INTR_STATUS` bit of the (not-enabled, all ones) run.
+|`CHK-STATUS-E FAIL: enable=0x10010100 test=0x11111111 status=0x11111110 disabled_set=0x1101011`
+
+|CHK-PIC16-MASK
+|The test flips the PIC source 16 level read in every enable and test run.
+|`CHK-PIC16-MASK FAIL: enable=0x1101011 test=0x1111100 pic16=0 expect_pic16=1`
+
+|CHK-ESRC-INTR
+|The test flips the lowest defined status bit read after the subset clear.
+|`CHK-ESRC-INTR FAIL: zero_corner_status=0x0 zero_enable_rb=0x0 all_ones_status=0x11111111 all_ones_enable_rb=0x11111111 all_ones_after_w1c=0x0 test=0x1111100 status=0x1111100 enable_rb=0x11111111 drawn_enable=0x1101011 drawn_enable_`
+
+|CHK-ESRC-RESTORE
+|The test flips bit 0 of the first restore field read after the TRNG reset.
+|`CHK-ESRC-RESTORE FAIL: fields=12 expected_fields=12 pre=v1 post=reset mismatches=1 field=HEALTH_TEST_WINDOW_SIZE.SIZE=0x801/0x800 x_free=1`
+
+|CHK-ESRC-VOLATILE
+|The test flips bit 0 of the first volatile field value read after reset.
+|`CHK-ESRC-VOLATILE FAIL: fields=23 expected_fields=23 missing=none extra=none pre=INTR_STATUS.AUTOTUNE_FAIL=0x1,INTR_STATUS.BIW_OBS_OVERFLOW=0x1,INTR_STATUS.FIFO_ERROR=0x1,INTR_STATUS.FIFO_OVERFLOW=0x1,INTR_STATUS.FIFO_UNDERFLOW=0x1,IN`
+
+|CHK-LOCK-MEN
+|The test reads `MAIN_SM_STATUS.IDLE` of the locked trial as 1.
+|`CHK-LOCK-MEN FAIL: t_ref=3465 lock_rb=1 idle_locked=1 level_after_drain=4 ctrl_wr_resp=0 bound=6930 ctrl_idle_unlocked=1 ctrl_level_after_drain=0 reason=none`
+
+|CHK-ESRC-COLD-RESET
+|The test flips bit 0 of `FIFO_STATUS.LEVEL` read after `rst_ni`.
+|`CHK-ESRC-COLD-RESET FAIL: level=1 intr_status=0x0 gen_status=[0,0,0,0,0,0,0,0,0,0,0,0] gen_mismatch=none ctrl=0x10000002 ctrl_reset=0x10000002 x_regs=none`
+|===
+
 '''''
 
 [[sep_esrc_health_pattern_rand_test]]
@@ -3910,6 +4277,83 @@ issues both SEC_WIPE commands at IDLE and enters LOCKED on every seed, and the t
 
 *Scope limit*: This test grades only the cells of its Test Coverage; `sep_esrc_alert_delivery_test` keeps the repetition failure of a constant pattern on all lanes (`CHK-HT-STATUS`, `CHK-FAIL-ATTRIB`, `CHK-GEN-HEALTH`), and `sep_esrc_startup_gate_rand_test` keeps the clear of the total-failure counters by a `MODULE_ENABLE` rise. Not claimed: the meaning of status bits 1, 2, 6 and 7; the split of the shared bit 3 into high and low; the exact value of `REPETITION_TEST_COUNT` after a disable (not stated; logged as `INFO-HT-REPCOUNT-AFTER`; graded by `CHK-HT-ENABLE`); whether the whitener input continues after the 32-bit test fails after boot (not stated; a trace with no input words logs `INFO-HT-PRESHA-NOPUSH`; not graded); the position of the 32-bit test before the SHA-256 whitener (`trng.adoc`, Entropy Generation), because the FIFO carries the whitened words wherever the test sits, and the specification does not state the block chaining, the padding or the word order of the whitener, so the whitened words of a constant input are not predictable (not graded); an absolute time to a trip (the unit of the byte period is blocked, see <<sep-vplan-phase3-blocked,Blocked features>>); the exact values of the total-failure counters under a generator-level trip (the instance that counts is not stated; CHK-HT-MKV-HI-COUNTS grades only the two Markov high counters above 0); the Markov high trip of the 32-bit instance (a control of CHK-HT-MKV-HI-COUNTS, not a check), and its adaptive-proportion high trip for a pattern other than a constant word (the 32-bit statistic of such a pattern is not stated); the exact BIW word of the all-ones stream (the leaf requires only a constant non-zero word); the totals `APT_LO_TOTAL_FAILS` and `MARKOV_LO_TOTAL_FAILS` and `INTR_STATUS.HEALTH_TEST_FAILED` with the compressor bypassed (logged as `INFO-ESRC-HT-BYPASS-TOTALS`).
 
+*Negative controls*: each checker in the table below fails on a planted fault in the graded value, on VCS (2026-12-20). The faults sit in the test, so they change what the check reads and leave the RTL unchanged. Each row gives the check, the fault and the check's FAIL line shortened to its key values (hex values without leading zeros). CHK-ESRC-HT-STICKY, CHK-HT-FULL-APT and CHK-HT-FULL-MKV have no control in this table.
+
+[cols="3,6,5",options="header"]
+|===
+|Check or step
+|Planted fault
+|FAIL line
+
+|CHK-HT-TRIP
+|The test flips the APT_HI bit of the graded generator status.
+|`CHK-HT-TRIP FAIL: pattern=bias70 lane=10 window=1024 tester=apt_hi limit=608 stat=720 gen_status=0x0`
+
+|CHK-HT-PASS
+|The test sets the repetition bit of the graded status.
+|`CHK-HT-PASS FAIL: pattern=bias70 lane=10 rep_bit=1 mkv_hi_bit=0 mkv_lo_bit=0 rep_limit=200 prob_01=1025 prob_10=0 windows=3 ctrl_trip=1`
+
+|CHK-HT-OTHERS
+|The test sets the APT_HI bit in every other generator status.
+|`CHK-HT-OTHERS FAIL: pattern=bias70 lane=10 other_generators_status=0xbff other_ones=512 limit=608 ctrl_lane_latched=1`
+
+|CHK-HT-W1C
+|The test sets the APT_HI bit in the status read after the clear.
+|`CHK-HT-W1C FAIL: lane=10 before=0x8 after=0x8 rsvd=0x0`
+
+|CHK-HT-APT-LO-ALL
+|The test flips the APT_LO bit in the graded status of every generator.
+|`CHK-HT-APT-LO-ALL FAIL: part=trip window=1024 limit=416 ones=304 words=2048 gen_status_all=[0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0] other_bits=0x0`
+
+|CHK-HT-WINDOW-LEN
+|The test flips the window-fail bit before the grade, in both parts.
+|`CHK-HT-WINDOW-LEN FAIL: part=hold lane=1 window=1024 limit=1024 ones_per_window=1024 words=2052 bit3=1 want_bit3=0 gen_status=0x0`
+
+|CHK-HT-RESET-WINDOW
+|The test flips the window-fail bit before the grade.
+|`CHK-HT-RESET-WINDOW FAIL: lane=4 window=2048 limit=776 pre_ones=422 ones=759 unknown_max=17 pre_words=456 first_window_words=2048 bit3=1 gen_status=0x0`
+
+|CHK-HT-ENABLE
+|The test reads the repetition count after the disable as unchanged.
+|`CHK-HT-ENABLE FAIL: tester=rep enable_bit=0 latched=na count_before=100 count_after_disable=100 rep_status_pre=0 rep_total_pre=0 rep_status_clr=0 rep_total_off=0 rep_status_post=0 rep_total_post=0 rep_live=1 ctrl_enabled_trips=1`
+
+|CHK-HT-LIMIT
+|The test flips the tested bit of the status in every limit trial.
+|`CHK-HT-LIMIT FAIL: tester=mkv_hi pattern=alternate limit=509 window=1024 words=2048 gen_status_all=[0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0] other_bits=0x0`
+
+|CHK-HT-MKV-HI-COUNTS
+|The test reads `MARKOV_HI_TOTAL_FAILS` as 0.
+|`CHK-HT-MKV-HI-COUNTS FAIL: MARKOV_HI_TOTAL_FAILS=0 MARKOV_HI_FAIL_COUNT=2 alert_threshold=65535 window=1024 windows=2`
+
+|CHK-HT-ALL-OFF
+|The test adds 1 to the `ANY_FAIL_COUNT` read with all tests disabled.
+|`CHK-HT-ALL-OFF FAIL: enable=0 window=2048 words=4096 gen_status_all=[0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0] any_fail_count=1 alert_threshold=65535 ht_status=0x0`
+
+|CHK-REC-COPY
+|The test adds 1 to the repetition limit read after the copy.
+|`CHK-REC-COPY FAIL: part=copy h=0x82 rct_limit=4 apt_limit=17 repetition_limit=5 apt_1bit_limit=17`
+
+|CHK-HT-TOP-ZERO
+|The test reads `INTR_STATUS.HEALTH_TEST_FAILED` as 0.
+|`CHK-HT-TOP-ZERO FAIL: status=0x29 totals=6123_3_3 intr_health_failed=0 ctrl_before=0x0 apt_lo_limit=0x350 markov_thresholds=0x6404b0 rep_limit=25`
+
+|CHK-HT-TOP-HI
+|The test sets bit 4 of the graded status.
+|`CHK-HT-TOP-HI FAIL: status=0x29 status_bit4=1 apt_hi_total=0 mkv_hi_total=0 expect=0_0_0 window=2048 apt_hi_limit=1200 prob_01_limit=1200`
+
+|CHK-HT-PRESHA
+|The test adds 2 to the count of words absorbed by the SHA stage.
+|`CHK-HT-PRESHA FAIL: expected_out_x2=66 out_words_x2=64 in_words=67 input_count_first=0 input_count_last=3 span_clk=4830 pushes=68 stream_words=40`
+
+|CHK-HT-TOP-ONE
+|The test reads `APT_HI_TOTAL_FAILS` as 0.
+|`CHK-HT-TOP-ONE FAIL: fifo_word=0xecececec ones_lanes=20 window=2048 apt_hi_limit=1200 status=0x29 apt_hi_total=0 ctrl_before=0x0 ctrl_zero_leg_apt_hi=0 ctrl_apt_lo_limit=0 ctrl_apt_lo_total=0_0`
+
+|CHK-ESRC-HT-BYPASS
+|The test sets the APT_HI bit of the status read in bypass.
+|`CHK-ESRC-HT-BYPASS FAIL: status=0x8 expect_status=0x0 apt_bit3=1 mkv_lo_bit5=0 status_after_w1c=0x0 status_start=0x0 window=2048`
+|===
+
 '''''
 
 [[sep_esrc_persistent_alert_rand_test]]
@@ -4061,6 +4505,79 @@ windows trip the alert but gives no latency.
 
 *Scope limit*: This test grades only the cells of its Test Coverage; `sep_esrc_alert_delivery_test` keeps the trip at threshold 3 with its alert bookkeeping and the write-one clear after leaving AlertHang, and `sep_reg_bit_bash_rand_test` keeps the power-on value of `ALERT_THRESHOLD`. The trip latency is logged as `OBS-PF-TRIP-LATENCY` and is not graded. Not claimed: the OR of the other ESRC status bits onto interrupt source 16; `CHK-PIC16` grades only the persistent-failure cause with every defined enable set.
 
+*Negative controls*: each checker in the table below fails on a planted fault in the graded value, or on a skipped stimulus step, on VCS (2026-12-20). The faults sit in the test, so they change what the check reads and leave the RTL unchanged. The CTRL-SM-ERR-TARGET rows plant a wrong target code in the inject word. Each row gives the check, the fault and the check's FAIL line shortened to its key values (hex values without leading zeros). CHK-PF-HANG-WRAP and CHK-SM-ERR-LANE-WALK have no control in this table.
+
+[cols="3,6,5",options="header"]
+|===
+|Check or step
+|Planted fault
+|FAIL line
+
+|CHK-PF-RESET
+|The test skips the TRNG reset between the threshold write and the graded read.
+|`CHK-PF-RESET FAIL: alert_threshold=0x7 expect=0x4 rsvd=0x0 ctrl_before=0x7`
+
+|CHK-SM-ERR
+|The test flips the observed `MAIN_SM_STATUS.ERR` bit of the set leg (repetition-counter target).
+|`CHK-SM-ERR FAIL: leg=set target=repcnt inj_bit=14 err_before=0 expect_err_before=0 pf_before=0 expect_pf_before=0 err=0 expect_err=1 pf=1 expect_pf=1 wait_clk=65 word_before=0x21d2 word=0x873`
+
+|CHK-SM-ERR-W0
+|The test flips the graded copy of the `ERR` bit read after a write of 0.
+|`CHK-SM-ERR-W0 FAIL: err_before=1 expect_err_before=1 wr=0x0 wr_resp=OKAY err=0 expect_err=1 word=0x29d2`
+
+|CHK-SM-ERR-W1C
+|The test skips the write of 1 to `MAIN_SM_STATUS.ERR`.
+|`CHK-SM-ERR-W1C FAIL: err_before=1 expect_err_before=1 wr=0x800 err=1 expect_err=0 word=0x29d2`
+
+|CTRL-SM-ERR-TARGET, set leg
+|The set-leg inject word of the repetition-counter target carries the window-counter target code.
+|`CTRL-MISSING SM-ERR-TARGET: leg=set target=repcnt inj_bit=3 code_rb=1 expect_code=0 err_o_before=0 expect_err_o_before=0 err_o=1 expect_err_o=1 err_clk=1 pri=0x1 sec=0xfff6 disagree=0xffff0008 expect_disagree=0x8`
+
+|CTRL-SM-ERR-TARGET, reset_clears leg
+|The reset_clears-leg inject word of the repetition-counter target carries the window-counter target code.
+|`CTRL-MISSING SM-ERR-TARGET: leg=reset_clears target=repcnt inj_bit=2 code_rb=1 expect_code=0 err_o_before=0 err_o=1 expect_err_o=1 pri=0x4 sec=0xfff8 flip_bit=0 expect_flip_bit=1`
+
+|CHK-PF-TRIP-COUNT
+|The test reads the alert term of the trip grade as 0.
+|`CHK-PF-TRIP-COUNT FAIL: thr=5 win=512 failing_windows=5 any_fail_peak=5 expect_any_fail_peak_min=5 alert=0 pf=1 wrap_obs=[1972,1973] expect_wrap_word_gt=1536 last_below_issue=1972 expect_last_below_issue_max=2249 alert_bound_windows=4`
+
+|CHK-PF-TRIP-HOLD
+|The test reads the alert term after the clean windows as 0.
+|`CHK-PF-TRIP-HOLD FAIL: thr=5 win=512 read_word_after_window_t=577 alert_after_clean=0 pf_after_clean=1 any_fail_peak=5 expect_any_fail_peak=5 any_fail_final=0 test_fails_after_window_t=0`
+
+|CHK-PIC16
+|The test flips the PIC source 16 level before the grade.
+|`CHK-PIC16 FAIL: thr=5 value=0 expect_value=1`
+
+|CHK-PF-HALT
+|The test reads the FIFO level maximum of the halt window as 1.
+|`CHK-PF-HALT FAIL: thr=5 sha_busy_clear=1 level_max=1 stream_vld=0 hold_clk=3302 ctrl_stream_vld=24`
+
+|CHK-PF-RECOVER
+|The test reads the alert after the enable-cycle recovery as still set.
+|`CHK-PF-RECOVER FAIL: thr=5 exit=enable_cycle after_w1c_alert=1 after_w1c_pf=0 after_w1c_wraps=2 after_w1c_level=0 after_w1c_stream_vld=0 hold_clk=3302 boot_done=1 level_rises=1`
+
+|CHK-PF-NOTRIP
+|The test reads the alert of the below-threshold block as set.
+|`CHK-PF-NOTRIP FAIL: thr=5 win=512 failing_windows=4 alert=1 pf=0 any_fail_peak=4 expect_any_fail_peak=4 any_fail_after=0 test_fails_after_window_n=0 wrap_obs=[1514,1515] expect_wrap_word_gt=1024 last_below_issue=1514 expect_last_below_issue_max=1737 ...`
+
+|CHK-PF-CONSEC
+|The test reads the alert of the non-consecutive failure bursts as set.
+|`CHK-PF-CONSEC FAIL: thr=5 bursts=[3,3] gap=4 alert=1 pf=0 any_fail_peaks=[4,4] expect_any_fail_peak_min=3 any_fail_after=0 watch_words=2048 expect_watch_words_min=2048 zero_word=1017 last_nonzero_word=1016 expect_last_nonzero_word_max=1024`
+
+|CHK-PF-DISABLE-PIC16-SET
+|The test forces the PIC source 16 grade of a surviving enabled `INTR_STATUS` bit although none survives.
+|`CHK-PF-DISABLE-PIC16-SET FAIL: intr_status=0x0 intr_enable=0x10000 pic16=0 expect_pic16=1`
+
+|CHK-PF-DISABLE, threshold readback
+|The disable block starts with threshold 64 in place of 0, so only the threshold readback differs.
+|`CHK-PF-DISABLE FAIL: thr_readback=64 expect_thr=0 win=256 failing_windows=10 alert=0 pf=0 any_fail=11 any_fail_after=0 zero_word=490 last_nonzero_word=489 expect_last_nonzero_word_max=512 watch_words=1024 expect_watch_words_min=1024 pic16=0 ...`
+
+|CHK-PF-DISABLE, alert term
+|The test reads the alert of the disabled block as set.
+|`CHK-PF-DISABLE FAIL: thr_readback=0 expect_thr=0 win=256 failing_windows=10 alert=1 pf=0 any_fail=11 any_fail_after=0 zero_word=490 last_nonzero_word=489 expect_last_nonzero_word_max=512 watch_words=1024 expect_watch_words_min=1024 pic16=0 ...`
+|===
+
 '''''
 
 [[sep_esrc_autotune_detune_test]]
@@ -4160,6 +4677,59 @@ windows trip the alert but gives no latency.
 
 *Scope limit*: This test grades only the cells of its Test Coverage; `sep_esrc_fips_lock_test` keeps the stored readback of `AUTOTUNE_ENABLE` and `DETUNE` and their lock. Not claimed: the ring-oscillator lane lengths (no observation point); the number of toggles per failing window and whether a failure of one generator counts into `ANY_FAIL_COUNT` (blocked, see <<sep-vplan-phase3-blocked,Blocked features>>; the leaf logs the toggle count and grades the change of probe bit k, its hold and the absence of a change outside a burst).
 
+*Negative controls*: each autotune and detune checker fails on a planted fault in the graded value, on VCS (2026-12-20). The faults sit in the test, so they change what the check reads and leave the RTL unchanged. Each row gives the check, the fault and the check's FAIL line shortened to its key values (hex values without leading zeros).
+
+[cols="3,6,5",options="header"]
+|===
+|Check or step
+|Planted fault
+|FAIL line
+
+|CHK-TUNE-MANUAL
+|The test flips bit 0 of every `DETUNE` readback.
+|`CHK-TUNE-MANUAL FAIL: detune_reg=0x1,0xd5b,0x101 probe=0x0,0xd5a,0x100 written=0x0,0xd5a,0x100 after_fail=0x100 off_changes=0 ctrl_auto_toggle=1 ctrl_off_gen_bit0=1`
+
+|CHK-TUNE-OFF
+|The test flips the autotune-fail bit read with autotune off.
+|`CHK-TUNE-OFF FAIL: lane=0 gen_status=0x9 autotune_fail=1 ctrl_auto_fail=1`
+
+|CHK-TUNE-OFF-NOIRQ
+|The test flips the PIC source 16 level read with autotune off.
+|`CHK-TUNE-OFF-NOIRQ FAIL: lane=0 autotune_fail=0 pic16=1 intr_status=0x0`
+
+|CHK-TUNE-IGNORED
+|The test adds 1 to the count of detune changes seen after a write that must be ignored.
+|`CHK-TUNE-IGNORED FAIL: detune_written=0xc55,0x3aa detune_regs=0xc55,0x3aa p0=0x0 probe=0x0,0x0 changes_after_p0=1 span_ps=41002500 ctrl_manual_probe=0x100`
+
+|CHK-TUNE-AUTO
+|The test flips the repetition bit of the generator status before the grade.
+|`CHK-TUNE-AUTO FAIL: lane=0 burst=1 autotune_fail=1 gen_bit0=0 gen_status=0x8`
+
+|CHK-TUNE-IRQ
+|The test flips the autotune-fail bit of the interrupt grade.
+|`CHK-TUNE-IRQ FAIL: lane=0 burst=1 autotune_fail=0`
+
+|CHK-TUNE-PIC16
+|The test flips the PIC source 16 level before the grade.
+|`CHK-TUNE-PIC16 FAIL: lane=0 burst=1 pic16=0 expect_pic16=1 autotune_fail=1 intr_status=0x100000 intr_enable=0x100000`
+
+|CHK-TUNE-W1C
+|The test sets the autotune-fail bit in the status read after the clear.
+|`CHK-TUNE-W1C FAIL: lane=0 burst=1 autotune_fail=1 pic16=0 intr_status=0x100000`
+
+|CHK-TUNE-TOGGLE
+|The test adds one false change of the tuned bit to the changes seen outside the burst.
+|`CHK-TUNE-TOGGLE FAIL: lane=0 burst=1 changes_ge1=1 others_unchanged=1 toggles=58 moved_lanes=none changes_outside=1 outside_ps=41063750 min_hold_clk=64 want_min_hold_clk=2`
+
+|CHK-SCLK-DIV
+|The test adds 1 ps to every measured period of the closed-loop phase.
+|`CHK-SCLK-DIV FAIL: phase=closed v=4 ratio=16 period_ps=48001,48001,48001,48001 want_ps=48000 divide_rb=4 select_rb=0xffe select_want=0xffe ring_osc_enable_rb=0xffffff ring_osc_enable_want=0xffffff module_enable_rb=1 src_ps=3000`
+
+|CHK-SCLK-GUIDE
+|The test adds 1 ps to every measured period of the guided phase.
+|`CHK-SCLK-GUIDE FAIL: v=5 ratio=32 period_ps=96001,96001,96001,96001 want_ps=96000 ring_osc_enable_off_rb=0xfff000 ring_osc_enable_off_want=0xfff000 ring_osc_enable_restore_rb=0xffffff ring_osc_enable_restore_want=0xffffff module_enable_rb=1 ...`
+|===
+
 '''''
 
 [[sep_esrc_startup_gate_rand_test]]
@@ -4245,6 +4815,63 @@ windows trip the alert but gives no latency.
 *Pass Criteria*: Every named checker PASSes. UVM_ERROR == 0.
 
 *Scope limit*: This test grades only the cells of its Test Coverage; `sep_esrc_ht_watermark_arming_test` keeps the watermark arming on a `MODULE_ENABLE` edge. The transient leg drives one failing window; two failing windows in a row, which the upstream text says stop the block with a recoverable alert, are not driven. The count of passing windows before `BOOT_PHASE_DONE` is graded only as an upper bound (`CHK-BOOT-ONE-WINDOW`). Not claimed: the high-side adaptive-proportion and Markov counters, which read 0 under stuck0; the exact counter values while `MODULE_ENABLE` is 0 (logged; graded only as not below the value before the fall) and, except `REPCNT_TOTAL_FAILS` at the toggle legs, after `BOOT_PHASE_DONE` returns (logged only); an absolute boot time (every bound is a multiple of the clean time of the same seed).
+
+*Negative controls*: each startup-gate checker fails on a planted fault on VCS (2026-12-20). The first eight rows and the bad-pattern rows plant the fault in the test, so the check reads a changed value and the RTL stays unchanged. The last two rows plant an RTL fault in the entropy source. Each row gives the check, the fault and the check's FAIL line shortened to its key values (hex values without leading zeros).
+
+[cols="3,6,5",options="header"]
+|===
+|Check or step
+|Planted fault
+|FAIL line
+
+|CHK-BOOT-CLEAN
+|The test appends a violation entry before the grade.
+|`CHK-BOOT-CLEAN FAIL: boot_done_clk=131085 fifo_gt0_implies_done=1 biw_obs_gt0_implies_done=1 fifo_level_max=8 biw_obs_level_max=18 violations=...`
+
+|CHK-BOOT-IDLE
+|The test reads the stream strobe count of the idle window as 1.
+|`CHK-BOOT-IDLE FAIL: idle_before=0 idle=1 idle_clk=15 sha_busy_clear=1 level_before=8 level_stable=1 stream_vld=0 hold_clk=3510 polls=234 ctrl_stream_vld=8`
+
+|CHK-BOOT-BAD
+|The test reads the repetition bit of `HEALTH_TEST_STATUS` as not latched.
+|`CHK-BOOT-BAD FAIL: window_clk=393255 polls=8739 boot_done=0 fifo_level=0 biw_obs_level=0 whiten_push=0 stream_vld=0 ht_status_bit0=0 rsvd=0x0 ctrl_fifo_level_max=8 ctrl_biw_obs_level_max=18 ctrl_whiten_push=16 ctrl_stream_vld=8`
+
+|CHK-BOOT-FALL-KEEP
+|The test lists a failure counter as below its value before the fall.
+|`CHK-BOOT-FALL-KEEP FAIL: total_fails_before=5948_0_3_0_0 total_fails_after_fall=5951_0_3_0_0 below_before=[...] expect=each_after_fall>=before`
+
+|CHK-BOOT-RESTART
+|The test counts one window more strobes before the gate opens again.
+|`CHK-BOOT-RESTART FAIL: boot_done_again=1 done_clk=130950 done_strobes_after_rise=4096 one_window=1984-2112 total_fails_before=5948_0_3_0_0 total_fails_after_edge=0_0_0_0_0 rep_before_nonzero=1 nonzero_after_edge=0`
+
+|CHK-BOOT-TOGGLE, after_boot
+|The test counts one window more strobes before the gate opens again, in the after-boot leg only.
+|`CHK-BOOT-TOGGLE FAIL: moment=after_boot raw_enable=0 idle_before=0 idle_clk=15 done_at_rise=0 boot_done_again=1 done_strobes_after_rise=4096 one_window=1984-2112 pre_fall_clk=23857 rep_before=0 total_fails_before=0_1_1_0_0 ...`
+
+|CHK-BOOT-TRANSIENT
+|The test reads a whitener push while the gate is closed.
+|`CHK-BOOT-TRANSIENT FAIL: half=closed strobes=2048 polls=2185 boot_phase_done=0 level=0 whiten_push=1 pushes=0 ctrl_stream_vld=8`
+
+|CHK-BOOT-ONE-WINDOW
+|The test takes the stuck-start strobe as the upper bound of the one-window check.
+|`CHK-BOOT-ONE-WINDOW FAIL: window=2048 done_strobe=4096 upper_bound_strobes=513 stuck_strobes=513-721 ht_fail_strobe=711 strobes_stuck_end_to_done=3375`
+
+|CTRL-BOOT-TOGGLE, bad_pattern
+|The bad-pattern leg drives balanced lanes in place of stuck lanes, so the APT_HI failure total never increments.
+|`CTRL-MISSING BOOT-TOGGLE: moment=bad_pattern apt_hi_before=0 rep_before=0 fall_strobes_after_window_end=0 fall_min=640 rise_strobes_after_window_end=2048 rise_max=1983`
+
+|CHK-BOOT-TOGGLE, bad_pattern
+|The bad-pattern leg drives balanced lanes in place of stuck lanes, so the window-end anchor never arrives.
+|`CHK-BOOT-TOGGLE FAIL: moment=bad_pattern raw_enable=0 idle_before=0 idle_clk=15 done_at_rise=0 boot_done_again=1 done_strobes_after_rise=2048 one_window=1984-2112 pre_fall_clk=393285 rep_before=0 total_fails_before=0_0_0_0_0 ...`
+
+|CHK-BOOT-TOGGLE, window counter
+|The entropy source keeps its window counter running when the health-test clear is applied, so the old window resumes after the rise.
+|`CHK-BOOT-TOGGLE FAIL: moment=bad_pattern ... done_strobes_after_rise=1096 one_window=1984-2112`
+
+|CHK-BOOT-TOGGLE, health-test counts
+|The entropy source keeps the health-test counts and previous samples when the health tests restart on the rise.
+|`CHK-BOOT-TOGGLE FAIL: moment=bad_pattern ... done_strobes_after_rise=4096 one_window=1984-2112`
+|===
 
 '''''
 [[sep_esrc_conditioning_matrix_rand_test]]
@@ -4397,6 +5024,99 @@ windows trip the alert but gives no latency.
 
 *Scope limit*: Only the new cells are graded; the owners of the open tests keep the rest. The leaf grades the effect of the four options and of `SAMPLE_CLK_DIV` on exact counts, exact bypass packing, period ratios, the absolute byte period in `clk_i` cycles and equality. It does not grade a `DOWNSAMPLE_RATE` or `SAMPLE_CLK_DIV` write while the stream runs, a rate written while the stream is stopped, the compressor bypass turned on while the gated stream runs, or the compressor bypass set and cleared between two compressor outputs (no text states their effect; logged as `INFO-COND-DS-MIDRUN-UP`, `INFO-COND-DS-MIDRUN-DOWN`, `INFO-COND-DIV-MIDRUN-UP`, `INFO-COND-DIV-MIDRUN-DOWN`, `INFO-COND-DS-RESUME`, `INFO-COND-DS-BYPASS-ON` and `INFO-COND-BYPASS-MIDGROUP`), `SAMPLE_CLK_DIV` at its maximum (not run), the map from the twelve lane bytes to the BIW word (logged as `INFO-ESRC-BIW-MAP`), whether the whitener takes every BIW word while it hashes (logged only; not graded), or the whitened word values (the specification states no BIW coefficient). With the compressor bypassed, the 32-bit health test is graded as off: `HEALTH_TEST_STATUS` stays 0 (CHK-COND-HT-OFF). The default path belongs to `sep_esrc_e2e_smoke_test`. The stored values of the options and the lock belong to `sep_esrc_fips_lock_test`; this leaf grades only the stored `SAMPLE_CLK_DIV` at all 20 bits, the stored `APT_PROPORTION_1BIT.LIMIT` at all 16 bits and the divide codes 0, 1, 2, 3, 4, 5 and 31 of every lane, with the lock off (CHK-COND-DIV-CSR, CHK-COND-APT-HI-CSR, CHK-COND-DIVIDE-CSR), and the stored `SAMPLE_CLK_DIV` = 0x2000 while the lanes run one byte period of it (CHK-COND-DIV-HOLD), not the byte cadence at 0x2000 (logged as `OBS-COND-DIV-CADENCE`), the clock the divide code selects or a health-test verdict at those limits. The interval grade has no N = 1023 case. The decorrelator mask leg grades FIFO words only with the compressor bypassed, because no text states the BIW coefficients. The hold of the decorrelators with all twelve lanes disabled together is graded (CHK-COND-LANES-OFF). The change of one enabled lane is logged only (`OBS-COND-ONE-LANE`): no text states which bit of `RING_OSC_ENABLE.ENABLE` enables which lane (see <<sep-vplan-phase3-blocked,Blocked features>>). The bypass-order windows grade the bit order and the stream order of the bypassed words; the noise-to-stage latency is found by search and not graded as a value. The FIFO progress with a few or half of the lanes enabled is logged only (`OBS-COND-LANE-POP-FIFO`): no text states a rate.
 
+*Negative controls*: each checker in the table below fails on a planted fault in the graded value, or on a skipped stimulus step, on VCS (2026-12-20). The faults sit in the test, so they change what the check reads and leave the RTL unchanged. Each row gives the check, the fault and the check's FAIL line shortened to its key values (hex values without leading zeros). CHK-COND-APT-HI-CSR, CHK-COND-DIV-CSR, CHK-COND-DIV-HOLD and CHK-COND-DIVIDE-CSR have no control in this table.
+
+[cols="3,6,5",options="header"]
+|===
+|Check or step
+|Planted fault
+|FAIL line
+
+|CHK-COND-MASK
+|The test flips bit 0 of the first sampled decorrelator byte word of the partial-mask pass.
+|`CHK-COND-MASK FAIL: mask=0x59 noise=0x60f lanes=12 strobes=16 mismatches=1`
+
+|CHK-COND-DECOR-MASK
+|The test flips bit 0 of the first lane-byte word before the model compare.
+|`CHK-COND-DECOR-MASK FAIL: bypass=0 mask_class=few mask=0x41 noise=0x60f strobes=8 gaps=[64] byte_mismatches=1 masked_bits_set=0 nonzero_predicted_bytes=24 word_groups=0 word_group_mismatches=0 predicted=[0x4141000000000041414141,0x4`
+
+|CHK-COND-LANES-OFF
+|The test adds 1 to the strobe count seen in the held window.
+|`CHK-COND-LANES-OFF FAIL: ro_enable_rb=0x0 off_clk=1 window_clk=256 held_clk=307 strobes=1 held_sr=[0xaaaaaaa,0x15555555,0xaaaaaaa,0xaaaaaaa,0x15555555,0x15555555,0x15555555,0x15555555,0x15555555,0x15555555,0x15555555,0xaaaaaaa] sr`
+
+|CHK-COND-BYPASS
+|The test flips bit 0 of the first popped FIFO word of each signature pass.
+|`CHK-COND-BYPASS FAIL: whiten=1 mask=0x59 pattern=0 outputs=21 words=63 mismatches=1 first=0x59005901,0x59005900,0x59005900 expect=0x59005900,0x59005900,0x59005900`
+
+|CHK-COND-BYPASS-STREAM
+|The test flips bit 0 of the first popped word of each order window in the list passed to the stream compare.
+|`CHK-COND-BYPASS-STREAM FAIL: window=0 popped=48 rate=63 first_u=none first_word=none head=0x4c33d89d,0xf5333376,0xbad02942`
+
+|CHK-COND-BYPASS-ORDER
+|The test golden flips bit 0 of the first expected word of window 0.
+|`CHK-COND-BYPASS-ORDER FAIL: windows=4 rate=63 outputs=64 mismatches=16 first_bad=w0:0x4c33d89c,0xf5333376,0xbad02942 lanes=seeded(salt=0xb170de5,period=4096)`
+
+|CHK-COND-DOWNSAMPLE
+|The test adds 1 to the measured strobe count of the N = 0 span.
+|`CHK-COND-DOWNSAMPLE FAIL: n=0 bypass=1 outputs=4 expect_strobes=4 strobes=5 words=12 sizes=[3,3,3,3] phase=2_2 gaps=[64] span_clk=256`
+
+|CHK-COND-DS-INTERVAL
+|The test adds 1 to the strobe index of the second output end of interval 0.
+|`CHK-COND-DS-INTERVAL FAIL: n=1 interval=0 expect_strobes=2 strobes=3 words=3_3 phase=2_2 ctrl_rb=0x10010102`
+
+|CHK-COND-DS-WORDS
+|The test flips bit 0 of the first word of the first captured output.
+|`CHK-COND-DS-WORDS FAIL: n=15 mask=0x59 mask_rb=0x59 lane_bits=0x731 outputs=7 mismatches=1 words=[0x58,0x5959,0x595959] expect=[0x59,0x5959,0x595959]`
+
+|CHK-COND-CTRL-CELL
+|The test flips bit 0 of the after-window `FIFO_STATUS.WPTR`.
+|`CHK-COND-CTRL-CELL FAIL: cell=110 offered_words=1 input_count_start=1 whiten_pushes=1 level_before=0 level_after=0 wptr_before=3 wptr_after=2`
+
+|CHK-COND-FIRST-PUSH
+|The test adds 1 to the gated-strobe index of the first FIFO word.
+|`CHK-COND-FIRST-PUSH FAIL: n=2 first_push_gated=4 expect=3 gated_at_ctrl=0 pre_push=0 ds_count=2`
+
+|CHK-COND-FIRST-STROBE
+|The test adds 1 to the measured first-strobe offset of the zero-divide and reference-divide runs.
+|`CHK-COND-FIRST-STROBE FAIL: div=0 ref_div=63 first_clk=1 gap_clk=1 offset=1 ref_offset=0`
+
+|CHK-COND-PERIOD-RATIO
+|The test adds 1 to the steady gap used by the ratio.
+|`CHK-COND-PERIOD-RATIO FAIL: div=0 ref_div=63 gap=2 ref_gap=64 lhs=128 rhs=64`
+
+|CHK-COND-PERIOD-ABS
+|The test adds 1 to the measured gap of the divided-clock walk.
+|`CHK-COND-PERIOD-ABS FAIL: div=568 divide_code=5 gap_clk=570 expect_clk=569`
+
+|CHK-COND-HT-OFF
+|The test sets bit 0 (repetition) in the health status read after the window.
+|`CHK-COND-HT-OFF FAIL: bypass=1 ht_status_before=0x0 ht_status=0x1 expect=0x0 t_ctrl_clk=12810 t_ctrl_strobes=201 wait_strobes=2112 words=2112`
+
+|CHK-COND-SHA
+|The test adds 1 to the digest words counted in the quiet span.
+|`CHK-COND-SHA FAIL: expected_out_x2=16 out_words_x2=18 in_words=30 input_count_first=1 input_count_last=15 span_clk=2094 fifo_words=8 biw_words=32`
+
+|CHK-COND-PASSTHRU
+|The test flips bit 0 of the first popped FIFO word before the offset search.
+|`CHK-COND-PASSTHRU FAIL: offset=none compared=16 biw_words=16 mismatches=all_offsets`
+
+|CHK-COND-SHA-COUNT
+|The test adds 1 to the length of the first complete `OUTPUT_COUNT` run.
+|`CHK-COND-SHA-COUNT FAIL: steps=9 runs_complete=1 min_runs=1 run_steps=[9] expected_run_steps=8 open_run_steps=None step_errors=0 first_errors=[] out_count_max=8 out_count_end=0 biw_words=32 bypass_out_count_max=0 bypass_clocks=1050`
+
+|CHK-COND-SHA-STATUS-READS
+|The test flips `SHA256_STATUS.BUSY` in every polled read.
+|`CHK-COND-SHA-STATUS-READS FAIL: reads=68 graded=47 input_count_q0=1 expected_input_count_q0=1 mismatches=47 first_errors=[read1=0x21:busy=1/0,in=2/2,out=0/0,pending=0,read2=0x21:busy=1/0,in=2/2,out=0/0,pending=0,read3=0x31:busy=1/0,in=3`
+
+|CHK-COND-LANES-OFF, stimulus
+|The test skips the write that disables the ring oscillator lanes, so the lanes keep strobing.
+|`CHK-COND-LANES-OFF FAIL: ro_enable_rb=0xfff off_clk=none window_clk=256 held_clk=0 strobes=0 held_sr=[0x0,0x1fffffff,0x1fffffff,0x0,0x0,0x0,0x1fffffff,0x0,0x0,0x1fffffff,0x1fffffff,0x0]`
+
+|CHK-COND-FIRST-STROBE, stimulus
+|The test skips the lanes-off write before it writes `SAMPLE_CLK_DIV`, so the divider never holds at 0.
+|`CHK-COND-FIRST-STROBE FAIL: div=385 ref_div=63 first_clk=355 gap_clk=386 offset=-31 ref_offset=0`
+|===
+
 '''''
 
 [[sep_esrc_fifo_flow_rand_test]]
@@ -4526,6 +5246,79 @@ windows trip the alert but gives no latency.
 
 *Scope limit*: Only the new cells are graded; the owner of the open test keeps the rest. Not graded: a parity check of an empty FIFO (not stated; `OBS-FIFO-PARITY-EMPTY`), the effect of `FIFO_ERROR` on the data path, and the churn words w_0 to w_31 (they depend on stale entries). The set and clear of `FIFO_UNDERFLOW` on a closed FIFO belongs to `sep_esrc_e2e_fifo_closed_test`. The conditioning options that make the constant word C belong to `sep_esrc_conditioning_matrix_rand_test`. A push and a pop in one window at `LEVEL` 63 or 64 have no stated result and no window starts there. Whether a FIFO error raises an alert or stops writes is logged only (`OBS-FIFO-ERR-ALERT`). Functional coverage of the checks of this leaf: `x_fifo_op_level` and `x_churn_level` of `sep_esrc_conditioning_cg`, sampled on the pass label `esrc_fifo_pass`.
 
+*Negative controls*: each checker in the table below fails on a planted fault in the graded value, or on a skipped stimulus step, on VCS (2026-12-20). The faults sit in the test, so they change what the check reads and leave the RTL unchanged. Each row gives the check, the fault and the check's FAIL line shortened to its key values (hex values without leading zeros). CHK-FIFO-OBS-PARITY, CHK-FIFO-OBS-PTR and CHK-FIFO-PTR-RESET have no control in this table.
+
+[cols="3,6,5",options="header"]
+|===
+|Check or step
+|Planted fault
+|FAIL line
+
+|CHK-FIFO-FILL
+|The test flips the overflow flag read at full.
+|`CHK-FIFO-FILL FAIL: level_max=64 overflow=0 wptr=0 rptr=0 ptr_diff_ok=1 plateau_bad=0 samples=823 fill_clk=9240`
+
+|CHK-FIFO-STREAM-FULL
+|The test flips the level read after the full window.
+|`CHK-FIFO-STREAM-FULL FAIL: full_window_words=16 window_clk=2290 fill_max_gap_clk=1145 level_after=65`
+
+|CHK-FIFO-POP
+|The test adds 1 to the write pointer of the status read after the offer.
+|`CHK-FIFO-POP FAIL: pops=16 level_start=64 level_end=48 rptr_delta=16 wptr_delta=1 bad_pops=1`
+
+|CHK-FIFO-FLAGS-CLEAR
+|The test flips the overflow flag read after the W1C.
+|`CHK-FIFO-FLAGS-CLEAR FAIL: overflow=1 underflow=0`
+
+|CHK-FIFO-RESUME
+|The test skips the write that sets `FIFO_CTRL.ENABLE`, so the level stays 0.
+|`CHK-FIFO-RESUME FAIL: enable=1 level_rises=0 level=0 clk=2310 reason='timeout:level bound=2304'`
+
+|CHK-FIFO-POP-LIVE
+|The test adds 1 to the level read at the end of every graded window.
+|`CHK-FIFO-POP-LIVE FAIL: enable=1 l_a=62 l_b=62 t=0 kind=pop_only level_class=62`
+
+|CHK-FIFO-ORDER
+|The test flips bit 0 of popped word 32.
+|`CHK-FIFO-ORDER FAIL: words=64 offset=none equal_order=0 recorded=64`
+
+|CHK-FIFO-CHURN
+|The test flips bit 0 of word 63 of the churn-on run.
+|`CHK-FIFO-CHURN FAIL: churn=1 pairs=32 c=0x90909090 mismatches=1 ctrl_churn_off_words_equal_c=1`
+
+|CHK-FIFO-NOERR
+|The test flips the `FIFO_ERROR` flag of the fill leg.
+|`CHK-FIFO-NOERR FAIL: leg=fill fifo_error=1`
+
+|CHK-ESRC-LIVE-MASKED
+|The test flips the PIC source 16 level read with `INTR_ENABLE` at 0.
+|`CHK-ESRC-LIVE-MASKED FAIL: cause=FIFO_OVERFLOW intr_enable=0x0 vector_bit15=1 level_before=64 words_offered=1 level_after=64`
+
+|CHK-ESRC-LIVE-PIC16
+|The test flips the PIC source 16 level read with the source enabled.
+|`CHK-ESRC-LIVE-PIC16 FAIL: cause=FIFO_OVERFLOW intr_enable=0x100 intr_status=0x100 vector_bit15=0`
+
+|CHK-FIFO-TRNG-RESET
+|The test flips bit 0 of the write pointer read after the TRNG reset.
+|`CHK-FIFO-TRNG-RESET FAIL: level=0 wptr=1 rptr=0 exp=[0,0,0] level_pre=15`
+
+|CHK-FIFO-INTEG-PARITY
+|The test flips the `FIFO_ERROR` flag read after a pop of an intact word.
+|`CHK-FIFO-INTEG-PARITY FAIL: held=8 parity_bit=1 pre_error=0 intact_pop_error=1 parity_pop_error=1 level_before_pop=7 level_after_pop=6`
+
+|CHK-FIFO-INTEG-W1C
+|The test flips the `FIFO_ERROR` flag read after the W1C.
+|`CHK-FIFO-INTEG-W1C FAIL: before=1 after=1`
+
+|CHK-FIFO-PTR-W1C
+|The test flips the `FIFO_ERROR` flag read after the W1C under the held pointer inject.
+|`CHK-FIFO-PTR-W1C FAIL: set_under_inject=1 after_w1c=1 udf_after_w1c=0 pointer=wptr copy=0 bit=2`
+
+|CHK-FIFO-INTEG-PTR
+|The test reads the tap as having seen no stream word under the pointer inject.
+|`CHK-FIFO-INTEG-PTR FAIL: pointer=wptr copy=0 bit=2 held=5 detect_clk=15 clean_pop_clk=15 bound=240 fifo_error=1 ctrl_pre_error=0 word_passed=0`
+|===
+
 '''''
 
 [[sep_esrc_observe_fifo_rand_test]]
@@ -4632,6 +5425,71 @@ new lane; a stale bit from the old lane fails
 Each other checker grades its own contract independently. CHK-OBS-POP-LEVEL and CHK-OBS-BIW-DRAIN depend on neither CHK-OBS-PACK nor CHK-OBS-SEQ.
 
 *Scope limit*: Only the new cells are graded; the owner of the open test keeps the rest. Not graded: the keep rule of the BIW observe FIFO (not driven: the leaf has no known BIW word sequence), whether a `LANE_SEL` write that keeps the effective lane flushes (blocked; driven once and logged as `OBS-LANESEL-SAME`), observe capture with SHA-256 conditioning on (the digest bursts make the count of a fixed window depend on its phase), the loss or repeat of samples at a sample period near two `clk_i` periods (`INFO-FAST`: no stated maximum sample rate), and the word values of the BIW observe FIFO (the specification states no BIW coefficient). The sequence legs use sample-clock divide 1 and the external sample clock; other divide values and the shared internal clock are not driven. The held value of the `RAW_ENABLE` fields under the lock and the writable `LANE_SEL` belong to `sep_esrc_fips_lock_test`. The startup gate of the main FIFO and of the BIW observe FIFO belongs to `sep_esrc_startup_gate_rand_test`. The result of a read of an empty observe FIFO is logged only (`INFO-OBS-EMPTY-READ`). CHK-OBS-NOISE-TO-DECOR compares one lane per seed, in the first sequence window only; the other lanes and the later windows of the leg are not compared.
+
+*Negative controls*: each observe-FIFO checker fails on a planted fault in the graded value, on VCS (2026-12-20). The faults sit in the test, so they change what the check reads and leave the RTL unchanged. Each row gives the check, the fault and the check's FAIL line shortened to its key values (hex values without leading zeros).
+
+[cols="3,6,5",options="header"]
+|===
+|Check or step
+|Planted fault
+|FAIL line
+
+|CHK-OBS-UNGATED
+|The test reads the noise observe `LEVEL` before boot-done as 0.
+|`CHK-OBS-UNGATED FAIL: boot_done=0 noise_obs_level=0 ctrl_biw_obs_level=0 t_clean_clk=64 wait_clk=256`
+
+|CHK-OBS-LANE
+|The test flips bit 0 of the second popped word after a `LANE_SEL` change.
+|`CHK-OBS-LANE FAIL: lane_sel=8 lane=8 z=1 words=7 expect=0xffffffff mismatches=1 level_before=4 level_after_change=0 popped=[0xffffffff,0xffffffff,0xffffffff,0xffffffff,0xffffffff,0xffffffff,0xffffffff,0xffffffff]`
+
+|CHK-OBS-PACK
+|The test flips bit 31 of the first word after the packer restart.
+|`CHK-OBS-PACK FAIL: lane_sel=8 lane=8 z=1 first=0x7fffffff expect=0xffffffff`
+
+|CHK-OBS-FLUSH
+|The test counts word 0 as an old-lane word in the lane leg.
+|`CHK-OBS-FLUSH FAIL: via=lane lane_sel=8 old_words_after=1 words=8 old=0x0`
+
+|CHK-OBS-OVERFLOW
+|The test reads the `LEVEL` after two fills past overflow one lower.
+|`CHK-OBS-OVERFLOW FAIL: fifo=noise depth=64 expect_depth=64 overflow=1 level_after_two_fills=63 w1c=0 fill_clk=5010 wait_clk=10080`
+
+|CHK-OBS-POP-LEVEL
+|The test adds 1 to the read pointer of the first status read after a pop.
+|`CHK-OBS-POP-LEVEL FAIL: fifo=noise raw_enable=0 level_start=64 pops=64 level_end=0 not_minus_one=0 steps=none rptr_step=0 wptr_kept=1 ptr_level_ok=0 rptr_not_plus_one=2 wptr_moved=0 ptr_level_mismatch=1 wptr_start=0 wptr_end=0 rptr_sta`
+
+|CHK-OBS-BIW-DRAIN
+|The test reads the BIW `LEVEL` at the start of the drain as 63.
+|`CHK-OBS-BIW-DRAIN FAIL: level_start=63 pops=64 level_end=0 expect=64`
+
+|CHK-OBS-MAIN
+|The test adds 1 to the main-chain word count with capture on.
+|`CHK-OBS-MAIN FAIL: strobes=256 words_obs_on=257 words_obs_off=256`
+
+|CHK-OBS-OFF
+|The test adds 1 to the BIW `LEVEL` read after the capture-off hold.
+|`CHK-OBS-OFF FAIL: noise_level=0 biw_level=1 strobes=256 hold_clk=16379 expect_hold_clk_min=300 t_noise_word_clk=75 t_biw_word_clk=64`
+
+|CHK-OBS-LOCK
+|The test adds 1 to the `LEVEL` read after the refused set under lock.
+|`CHK-OBS-LOCK FAIL: fifo=noise locked_at=0 level=1 capture_clk=180 wait_clk=720`
+
+|CHK-OBS-OVF-KEEP
+|The test flips bit 0 of kept word 1.
+|`CHK-OBS-OVF-KEEP FAIL: lane=2 seq_words=66 edges=2112 expect_edges=2112 overflow=1 level=64 expect_level=64 popped=64 pack_offset=none matches_oldest_dropped=0 bad_words=[1]`
+
+|CHK-OBS-SEQ
+|The test flips bit 0 of word 0 of the slow sequence.
+|`CHK-OBS-SEQ FAIL: lane=2 period_ps=10002 edges=160 level=5 expect_level=5 pair=[7,8] bad_words=[0] words=[0x82015d3e,0xd514ead3,0x300bb557,0x32d546a2,0xb3d78327] expect=[0x82015d3f,0xd514ead3,0x300bb557,0x32d546a2,0xb3d78327]`
+
+|CHK-SYNC-DEPTH
+|The test inverts the second-clock bit of the first depth sample.
+|`CHK-SYNC-DEPTH FAIL: lane=2 sample_edges=160 expect_edges=160 transitions=89 expect_transitions=89 changed_at_edge1=0 wrong_at_edge2=1 first_early=none first_late=0`
+
+|CHK-OBS-NOISE-TO-DECOR
+|The test records a decorrelator-versus-noise-bit mismatch at the first cycle.
+|`CHK-OBS-NOISE-TO-DECOR FAIL: lane=2 graded_clocks=1286 cycle=0 time_ps=0 noise_bit=0 decor_noise=1`
+|===
 
 '''''
 
