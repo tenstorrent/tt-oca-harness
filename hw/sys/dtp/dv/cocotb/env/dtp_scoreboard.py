@@ -105,8 +105,9 @@ class DtpScoreboard(OcahScoreboard):
             DTP_FEATURE_EXT_JTAG_PORTS,
         ):
             self.add_feature(feature)
-        for feature in sorted(self.cfg.required_features - BUILD_DEPENDENT_FEATURES):
-            self.require_feature(feature)
+        for feature in sorted(self.cfg.required_features):
+            if feature not in BUILD_DEPENDENT_FEATURES:
+                self.require_feature(feature)
         self.ir_decode_expected_export = DtpAnalysisImp(
             "ir_decode_expected_export", self, self.write_ir_decode_expected
         )
@@ -149,7 +150,9 @@ class DtpScoreboard(OcahScoreboard):
             DTP_FEATURE_IR_DECODE: has_tap,
             DTP_FEATURE_EXT_JTAG_PORTS: not has_tap,
         }
-        for feature in sorted(self.cfg.required_features & BUILD_DEPENDENT_FEATURES):
+        for feature in sorted(self.cfg.required_features):
+            if feature not in BUILD_DEPENDENT_FEATURES:
+                continue
             if exercised_by_build[feature]:
                 self.require_feature(feature)
             else:
