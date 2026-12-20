@@ -42,14 +42,16 @@ stimulus): lane k, the window W (256, 512 or 2048), the three clean gaps (2, 3
 or 4 windows), the non-zero masks m1 != m2, the non-zero mask m3 that is not
 all ones (its complement m3c is non-zero), the ``balanced`` masks and
 permutation, the order of the divide values 0 to 5 (the divide-by-4 value never
-last), one divide value of 6 to the field maximum, the one enable (module or
-ring) of the one-enable step and its new divide value (0 to 5, at a ratio other
-than that of the last value), and the divide value of the guide step (0 to 5, at
-a ratio other than that of the one-enable value and of the value before it, so
-the guide ratio differs from the lane ratio before the guide write).
+last, the SAMPLE_CLK_DIVIDE reset value never first), one divide value of 6 to
+the field maximum, the one enable (module or ring) of the one-enable step and
+its new divide value (0 to 5, at a ratio other than that of the last value), and
+the divide value of the guide step (0 to 5, at a ratio other than that of the
+one-enable value and of the value before it, so the guide ratio differs from
+the lane ratio before the guide write).
 
 Checkers:
-  CHK-TUNE-MANUAL   probe == DETUNE readback == written mask for 0, m1, m2; with
+  CHK-TUNE-MANUAL   probe == DETUNE readback == written mask for m1, 0, m2 (in that order,
+                    so each write changes the readback and the probe); with
                     autotune off no probe bit changes from the off-leg burst start
                     to the end of its gap. Controls: a failure-leg burst toggles
                     probe bit k, and the off-leg burst latches status k bit 0.
@@ -289,6 +291,7 @@ M_DIVIDE = _fmask(REG_DIV0, "SAMPLE_CLK_DIVIDE")
 M_ANY_FAIL = _fmask("ALERT_SUMMARY_FAIL_COUNTS", "ANY_FAIL_COUNT")
 BP_DIVIDE = _fbp(REG_DIV0, "SAMPLE_CLK_DIVIDE")
 DIVIDE_MAX = M_DIVIDE >> BP_DIVIDE
+DIVIDE_RESET = ENTROPY_SOURCE.fields(REG_DIV0)["SAMPLE_CLK_DIVIDE"]["reset"]
 # Lane 0 is the only lane whose sample clock the bench taps (esrc_sample_clk_lane0_o).
 LANE0 = 0x1
 SELECT_RESET = ENTROPY_SOURCE.fields("RING_OSC_CTRL")["SAMPLE_CLK_SELECT"]["reset"]
@@ -373,6 +376,10 @@ def draw_plan(seed: int) -> Plan:
     # last divide on an out-of-range value fails CHK-SCLK-DIV.
     if DIV_RATIOS[div_order[-1]] == DIV_OTHER_RATIO:
         div_order.insert(0, div_order.pop())
+    # The first divide write differs from the reset value, so a write that is not
+    # stored leaves the readback and the ratio at the reset state and fails.
+    if div_order[0] == DIVIDE_RESET:
+        div_order[0], div_order[1] = div_order[1], div_order[0]
     div_other = rng.randrange(len(DIV_RATIOS), DIVIDE_MAX + 1)
     one_enable = rng.choice(ONE_ENABLES)
     div_v2 = rng.choice(
@@ -668,7 +675,7 @@ class sep_esrc_autotune_detune_test(sep_base_test):
     async def _manual_leg(self) -> dict:
         plan = self.plan
         rows = []
-        for mask in (0, plan.m1, plan.m2):
+        for mask in (plan.m1, 0, plan.m2):
             rb = await self._write_detune(mask)
             probe = await self._probe()
             rows.append((mask, rb, probe))
