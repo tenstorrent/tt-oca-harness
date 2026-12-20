@@ -1560,9 +1560,9 @@ typedef union {
 // for example through the Software ACK Control Mechanism (`CTRL.ACK_CTRL_EN`) or
 // a Stretch Timeout on a data byte, keeps that entry; `0x5` never replaces it.
 // When this target NACKs a write data byte because software wrote
-// `TARGET_ACK_CTRL.NACK` or the Stretch Timeout expired, that byte follows as a
-// `0x4` entry if at least two ACQ FIFO entries are free. A `0x6` entry ends the
-// transaction.
+// `TARGET_ACK_CTRL.NACK` or a Stretch Timeout on that byte expired, that byte
+// follows as a `0x4` entry if at least two ACQ FIFO entries are free. With
+// `CTRL.ACQ_START_STOP_EN = 1`, a `0x6` entry ends the transaction.
 // If the FIFO does not have enough space to record a complete transaction, an
 // Error (`0x6`) entry may appear alone.
 #define I2C__ACQDATA__SIGNAL_bm 0x700
@@ -1605,9 +1605,9 @@ typedef union {
         // for example through the Software ACK Control Mechanism (`CTRL.ACK_CTRL_EN`) or
         // a Stretch Timeout on a data byte, keeps that entry; `0x5` never replaces it.
         // When this target NACKs a write data byte because software wrote
-        // `TARGET_ACK_CTRL.NACK` or the Stretch Timeout expired, that byte follows as a
-        // `0x4` entry if at least two ACQ FIFO entries are free. A `0x6` entry ends the
-        // transaction.
+        // `TARGET_ACK_CTRL.NACK` or a Stretch Timeout on that byte expired, that byte
+        // follows as a `0x4` entry if at least two ACQ FIFO entries are free. With
+        // `CTRL.ACQ_START_STOP_EN = 1`, a `0x6` entry ends the transaction.
         // If the FIFO does not have enough space to record a complete transaction, an
         // Error (`0x6`) entry may appear alone.
         uint32_t SIGNAL :3;
