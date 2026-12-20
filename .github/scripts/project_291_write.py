@@ -36,6 +36,11 @@ What --apply does, on Project 291 only (fixed in project_291_board.py):
   before each write), and only to an option that the board field has today. It never
   creates a field or an option, never changes a value that is set, never removes an item
   and never touches an archived item.
+  Limit: the GitHub API has no write that is conditional on the current value. A value
+  that a person or another client sets in the short time between that read and the write
+  is overwritten. The script reads the item again just before each write to keep that
+  time short. The sweep cannot do this: it shares
+  the concurrency group of the write job.
 - at most MAX_WRITES writes (adds plus field writes) per run; the rest waits for a
   later run.
 

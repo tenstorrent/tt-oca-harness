@@ -6,7 +6,9 @@
 # job and the threat check (gh-aw safe-outputs call-workflow). It adds missing issues and
 # pull requests of this repository to org Project 291 and fills board fields that are
 # EMPTY now. It never changes a value that is set, never creates a field or an option,
-# never removes an item and never touches an archived item.
+# never removes an item and never touches an archived item. Limit: the GitHub API has no
+# conditional write, so a value that a person sets between the last read and the write of
+# a field is overwritten (see the header of .github/scripts/project_291_write.py).
 #
 # The input comes from an AI and is untrusted. It reaches a shell only through env:. The
 # first step checks it before the token exists: one JSON list, at most 150 entries, each
