@@ -142,7 +142,8 @@ measured digest. Write the held status entries to the SEP status ring.
 |`ERR_REHASH`
 
 |`VECTOR_RESTORED`
-|Point `RESET_VECTOR[0]` back at the SMC Boot ROM, `0xC004_0000`.
+|Point `RESET_VECTOR[0]` back at the SMC Boot ROM, `0xC004_0000`, the boot address of an
+integration that selects none.
 |`ERR_RELEASE`
 
 |`DONE`
@@ -361,8 +362,8 @@ has sent the confirmation.
 Once the release has begun writing `RESET_VECTOR[0]`, a failure:
 
 . holds hart 0 in reset, clearing core 0's bit only;
-. points `RESET_VECTOR[0]` back at the SMC Boot ROM, so a later core reset re-enters
-  immutable code;
+. points `RESET_VECTOR[0]` back at the SMC Boot ROM, `0xC004_0000`, so a later core reset
+  re-enters immutable code on an integration that boots from that ROM;
 . adds `BL1_DETAIL_CONTAIN_FAILED` to the detail if the hold or the vector does not read back;
 . once the release has been issued, extends a kind 2 record into slot 2;
 . reports the error, and stops with the FAIL verdict.

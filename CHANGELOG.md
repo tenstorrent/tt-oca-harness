@@ -40,6 +40,15 @@ minor release it updates.
   disagreeing pair into the BL1 jump address with the token, so a record changed
   between the self-check and the jump's load faults on the first BL1 fetch
   unless it is changed to a value in 0x9000_0000-0x9004_FFFF (#4136).
+- SMC core boot address straps: inputs `smc_core_reset_vector_strap_valid_i`
+  and `smc_core_reset_vector_strap_i[55:0]` on `smc`, `smu`,
+  `hw/top/smc_wrapper.sv` and `hw/top/smu_wrapper.sv`, with no declared
+  default. Valid 1 boots every SMC core from the vector strap; valid 0 keeps
+  `0xC004_0000`, the SMC Boot ROM. Both settle before the primary reset
+  releases and hold until it next asserts (#4535).
+- `CPU_CTRL.RESET_VECTOR_LOCK` (offset `0x38`): writing 1 makes every later
+  `RESET_VECTOR` write a no-op that completes with OKAY, until the next primary
+  reset clears it. A warm reset keeps the lock (#4535).
 
 ### Changed
 
@@ -73,6 +82,9 @@ minor release it updates.
   gated override enables are 0. The TDR keeps its value, so a held override
   acts again when the level opens. The Security Disable Recovery must match the
   token before the `sep_reset_n` override can act.
+- Each SMC `RESET_VECTOR` reads the boot address the straps select until
+  software writes it, and a primary reset returns it there. While warm reset
+  is asserted the cluster's reset vector is the selected address (#4535).
 
 ### Fixed
 
