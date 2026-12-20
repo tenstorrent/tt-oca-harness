@@ -152,6 +152,13 @@
 // gates on a_valid, so an SPI register access is required. See the force
 // block in tb_top.sv.
 `SEP_TB_IN(logic, spi_host_intg_inject_i)
+// SPI host STATUS READY hold. Default 0. While 1, every software read of the
+// SPI host STATUS register returns READY as 0; the READY state, the other
+// STATUS bits and the reads of other registers stay unchanged. Nothing is
+// forced until the input first reads 1, and READY reads its hardware value
+// again from the next read after the input drops (owner
+// `sep_rom_spi_init_fail_skip_test`). See the force block in tb_top.sv.
+`SEP_TB_IN(logic, spi_host_ready_hold_i)
 // Mailbox WRITE_DATA unstrobed-lane inject. Default 0. While the arm is 1, a
 // W beat with WSTRB 0x0F or 0xF0 to the outbound WRITE_DATA of a mailbox
 // selected in mbox_lane_inject_mbx_i carries mbox_lane_inject_data_i on its
@@ -1277,6 +1284,12 @@
 // handshake here and grades its effect at PERIPH_BUS_ERR_STATUS.spi
 // (owner `sep_spi_ot_host_csr_irq_rand_test`).
 `SEP_TB_OUT(logic [1:0], spi_alert_tx_probe_o)
+// OpenTitan SPI host register read tap, observation-only: on a clock where the
+// register block takes a software read (u_spi_host.u_reg.reg_re), [0] is 1, [6:1] the register
+// byte offset and [38:7] the read-mux data (an errored read returns all ones to software instead);
+// 0 on every other clock. No CSR records what an earlier read returned
+// (owner `sep_rom_spi_init_fail_skip_test`).
+`SEP_TB_OUT(logic [38:0], spi_host_reg_rd_probe_o)
 // SEP_TEST_CTRL read strobe of the CPU control register block,
 // observation-only: 1 while a read at the SEP_TEST_CTRL offset is presented to
 // the register (owner `sep_address_map_test`).
