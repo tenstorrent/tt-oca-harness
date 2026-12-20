@@ -1665,7 +1665,7 @@ recovery stress are not exercised here. Stall duration is graded by
 `CHK-STALL-DURATION`; what remains unclaimed is a stall that outlasts a
 recovery attempt.
 
-*Negative controls*: each checker in the table below fails on a planted fault on VCS, on 2026-12-20 except where the row gives its own date. All faults except the CHK-POOL-CAUSE-LOW one sit in the test: they change the stimulus or the value the check reads, and the RTL stays unchanged. The CHK-POOL-CAUSE-LOW fault is in the entropy pool RTL. Each row gives the check, the fault and the check's FAIL line shortened to its key values (hex values without leading zeros). CHK-POOL-ATTR-READ, CHK-POOL-ATTR-WRITE, CHK-POOL-EXCL-SAME, CHK-POOL-ID-ECHO, CHK-POOL-WR-RESET, CHK-WRITE-DATA-WALK, CHK-RAS-ENTROPY_FILL_STALL-SHAPE and CHK-RAS-ENTROPY_FILL_STALL-CLEAR have no control in this table. CHK-ALERTS-ZERO is the shared base-test check; its control is in the `sep_esrc_e2e_smoke_test` table.
+*Negative controls*: each checker in the table below fails on a planted fault on VCS, on 2026-12-20 except where the row gives its own date. All faults except the CHK-POOL-CAUSE-LOW one sit in the test: they change the stimulus or the value the check reads, and the RTL stays unchanged. The CHK-POOL-CAUSE-LOW fault is in the entropy pool RTL. Each row gives the check, the fault and the check's FAIL line shortened to its key values (hex values without leading zeros). CHK-POOL-ATTR-READ, CHK-POOL-ATTR-WRITE, CHK-POOL-EXCL-SAME, CHK-POOL-ID-ECHO, CHK-POOL-WR-RESET and CHK-WRITE-DATA-WALK have no control in this table. CHK-ALERTS-ZERO is the shared base-test check; its control is in the `sep_esrc_e2e_smoke_test` table.
 
 [cols="3,6,5",options="header"]
 |===
@@ -1716,6 +1716,14 @@ recovery attempt.
 |CHK-RAS-ENTROPY_FILL_STALL-RISE
 |The same fault as the CHK-STALL-ASSERT row.
 |`CHK-RAS-ENTROPY_FILL_STALL-RISE FAIL: status_fill_stall=0 rises=0 polled_clocks=65536`
+
+|CHK-RAS-ENTROPY_FILL_STALL-SHAPE
+|The test records a fall of the RAS field at its rise clock, before the EDN acknowledge.
+|`CHK-RAS-ENTROPY_FILL_STALL-SHAPE FAIL: rise_clk=21988 ack_clk=34353 falls_before_ack=[21988] ack_at_enable=0`
+
+|CHK-RAS-ENTROPY_FILL_STALL-CLEAR
+|The test compares the fall clock with one clock before the acknowledge in place of the 2-clock allowance after it, so the observed fall fails.
+|`CHK-RAS-ENTROPY_FILL_STALL-CLEAR FAIL: ack_clk=34350 fall_clk=34351 bound=2`
 
 |CHK-POOL-CAUSE-STALL
 |The test reads the stall cause bit of `IRQ_CAUSE` as 0.
