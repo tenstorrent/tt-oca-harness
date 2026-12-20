@@ -858,6 +858,7 @@ class OutboundLeaf:
     async def bench_start(self) -> None:
         self.dut_clk = cocotb.top.clk_i
         self.fence_seen: list[str] = []
+        self.guards_seen: set[str] = set()
         self.waits_logged: dict[str, str] = {}
         self.windows_logged: dict[str, str] = {}
         self.wait_use: dict[str, tuple] = {}
@@ -927,11 +928,20 @@ class OutboundLeaf:
     def _pass(self, chk: str) -> None:
         self.logger.info("%s PASS: compared as stated seed=%d", chk, self.c.seed)
 
+    def _require_guards(self, guards: tuple) -> None:
+        """Fail with ``GUARD-MISSING <tag>`` for each guard that logged no seen line."""
+        for tag in guards:
+            if tag not in self.guards_seen:
+                msg = f"GUARD-MISSING {tag} seed={self.c.seed}: no {tag} seen line in the run"
+                self.logger.error(msg)
+                raise AssertionError(msg)
+
     def _emit(self, chk: str, line: str) -> None:
         self._line(chk, line)
         self._pass(chk)
 
     def _guard_seen(self, guard: str, line: str) -> None:
+        self.guards_seen.add(guard)
         self.logger.info("%s seen: %s seed=%d", guard, line, self.c.seed)
 
     def _info_row(self, tag: str, line: str) -> None:
@@ -995,16 +1005,13 @@ class OutboundLeaf:
 
         Every bounded wait logged has at least one measured use, and its use
         closest to its limit is within that limit (the wait ended on its
-        condition, not on expiry). A run with no bounded wait logs
-        ``INFO-BLOCKED GUARD-TIMEOUT-PATHS reason=no_bounded_wait`` and no seen line.
+        condition, not on expiry). A run with no bounded wait fails with
+        ``reason=no_bounded_wait``.
         """
         chk = "GUARD-TIMEOUT-PATHS"
         windows = ",".join(f"{k}:{v}" for k, v in sorted(self.windows_logged.items()))
         if not self.waits_logged:
-            self._blocked_row(
-                chk, "no_bounded_wait", f"bounded_waits=0 windows={{{windows}}} {extra}"
-            )
-            return
+            self._fail(chk, f"reason=no_bounded_wait bounded_waits=0 windows={{{windows}}} {extra}")
         rows = []
         for kind, bound in sorted(self.waits_logged.items()):
             use = self.wait_use.get(kind)

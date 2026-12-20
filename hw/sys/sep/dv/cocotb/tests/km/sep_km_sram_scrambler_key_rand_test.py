@@ -66,6 +66,25 @@ Checks:
                     keys are legal (``hw/ip/scrambler/doc/architecture.adoc:132``)
   CHK-SSCR-RT-KB    the same round trip under kB: each of the 8 reads returns
                     ``data_ep[16..23]``; 8 of 8
+  CHK-SSCR-SUBWORD  with SCRAMBLER_CTRL at 0x3 (enable 1, lock 1), a byte store
+                    of 0x03 to byte 1 and then a halfword store of 0 to bytes
+                    2-3 each leave SCRAMBLER_CTRL at 0x3: ENABLE "Locked when
+                    LOCK=1", LOCK "cannot be modified until reset"
+                    (``hw/ip/key_manager/regs/km_csr.rdl:581,590``), RSVD
+                    ``sw = r``. The KM CPU drives the stored byte or halfword on
+                    every lane, so lane 0 carries 0x03 and then 0 with its
+                    strobe off; every outcome AXI allows for a sub-word store
+                    (IHI 0022 Issue H.c, B1.1, "Write strobes") leaves 0x3.
+                    Two faults fail this check: RSVD that takes the strobed
+                    byte 1 (0x03 in bits [9:8]), and a halfword store written
+                    as a whole word with the lock ignored (0 in ENABLE and
+                    LOCK). Lane 0 of the byte store carries the held value,
+                    so a write of that lane changes nothing.
+                    ``+sep_neg_sscr_subword`` posts phase 1 with
+                    PHASE_NEG_LOCK: the image writes LOCK as 0 and does the
+                    halfword store first, so SCRAMBLER_CTRL reads 0x1 (strobes
+                    used, or an error) or 0x0 (whole word written) after it,
+                    never 0x3, and this check fails
 
 Anchors: the scrambled-write monitor at the SRAM macro port and the array word at
 its kept rows (``KM-SRAM-MON``), the count of accepted SRAM writes
@@ -81,7 +100,9 @@ stored word and the key write after the lock that reaches SCRAMBLER_KEY
 (``key_wr_reached``), each of the two SCRAMBLER_CTRL writes after the lock (enable
 0, then lock 0) seen as exactly one completed KM CPU store to the SCRAMBLER_CTRL
 address on ``KM-FETCH`` between the message before it and the message after it
-(``CTRL-SSCR-LOCKED-CTRL-WR``), the SCRAMBLER_KEY write count at each kept slot (slots 0
+(``CTRL-SSCR-LOCKED-CTRL-WR``), SCRAMBLER_CTRL 0x3 before the two sub-word
+stores and exactly those two stores on ``KM-FETCH`` with the strobes of byte 1
+and of bytes 2-3 (``CTRL-SSCR-SUBWORD-PRE``), the SCRAMBLER_KEY write count at each kept slot (slots 0
 and 1 under one key, slot 2 one key write later, slot 3 two), the store before
 the lock that does not count, the tap word at the kept rows, the empty mailbox
 before the warm reset, SCRAMBLER_CTRL with the enable at 0 before the enable-0
@@ -153,12 +174,22 @@ CTRL_LOCKED = SCR_ENABLE | SCR_LOCK
 _MBX_ST = _KM_MBX.fields("STATUS_REG")
 # SCRAMBLER_CTRL as the KM CPU addresses it (KM-FETCH store decode).
 SCR_CTRL_ADDR = _km_addr_define("KEY_MANAGER_KMCSR_SCRAMBLER_CTRL_BASE_ADDR")
+# KM CPU strobes of the two sub-word stores of the image after the lock: a byte
+# store to byte 1, then a halfword store to bytes 2-3.
+SUBWORD_STRB = (0x1 << ((SCR_CTRL_ADDR + 1) & 3), 0x3 << ((SCR_CTRL_ADDR + 2) & 3))
 
 # --- image layout (km_rom_scr.S; checked against the image signature) -----------
 SIG_ADDR = 0x40
 SIG_MAGIC = 0x5343_5231  # "SCR1"
-LAYOUT_VERSION = 3
+LAYOUT_VERSION = 4
 PHASE_MAGIC = 0x5048_0000
+# Phase-word flag (km_rom_scr.S): boot 1 writes LOCK as 0 in the two
+# SCRAMBLER_CTRL writes that set it, so SCRAMBLER_CTRL stays unlocked.
+PHASE_NEG_LOCK = 0x8000
+# Negative control: +sep_neg_sscr_subword posts phase 1 with PHASE_NEG_LOCK, so
+# the sub-word stores reach an unlocked SCRAMBLER_CTRL (0x1), halfword first, and
+# CHK-SSCR-SUBWORD must FAIL.
+NEG_SUBWORD = "sep_neg_sscr_subword"
 MSG_READY = 0x5245_4459
 MSG_ONE = 0x4F4E_4531
 MSG_DONE = 0x444F_4E45
@@ -202,6 +233,7 @@ def signature_expect() -> tuple[int, ...]:
         _MBX_ST["OUTBOUND_DEPTH"]["bw"],
         _MBX_ST["INBOUND_EMPTY"]["bm"],
         PHASE_MAGIC,
+        PHASE_NEG_LOCK,
         MSG_READY,
         MSG_ONE,
         MSG_DONE,
@@ -269,7 +301,8 @@ class _CtrlStoreWatch:
 
     Samples every clock after ``ReadOnly``. A store is a clock with
     ``km_mem_valid_o``, ``km_mem_ready_o`` and a non-zero ``km_mem_wstrb_o``;
-    ``count`` counts those at word address ``SCR_CTRL_ADDR``. ``xz`` counts
+    ``count`` counts those at word address ``SCR_CTRL_ADDR`` and ``strbs``
+    keeps their strobes in order. ``xz`` counts
     clocks where VALID or READY, or the strobe or address of a handshake, is
     not 0 or 1.
     """
@@ -277,6 +310,7 @@ class _CtrlStoreWatch:
     def __init__(self, test: sep_base_test) -> None:
         self.test = test
         self.count = 0
+        self.strbs: list[int] = []
         self.xz = 0
         self._on = False
 
@@ -302,6 +336,7 @@ class _CtrlStoreWatch:
                 continue
             if strb and addr == SCR_CTRL_ADDR:
                 self.count += 1
+                self.strbs.append(strb)
 
 
 @pyuvm.test()
@@ -319,6 +354,7 @@ class sep_km_sram_scrambler_key_rand_test(sep_base_test):
         "CHK-SSCR-EN0",
         "CHK-SSCR-WEAK",
         "CHK-SSCR-RT-KB",
+        "CHK-SSCR-SUBWORD",
     )
 
     # ------------------------------------------------------------------ main
@@ -427,7 +463,17 @@ class sep_km_sram_scrambler_key_rand_test(sep_base_test):
         raise AssertionError("dbg_sep_reset_n_o did not read 1 within 20000 clocks")
 
     async def _post_phase(self, n: int) -> None:
-        await self.mbox.post_raw_words([PHASE_MAGIC | n])
+        word = PHASE_MAGIC | n
+        if n == 1 and NEG_SUBWORD in cocotb.plusargs:
+            word |= PHASE_NEG_LOCK
+            self.chk.info(
+                "NEG-CONTROL",
+                plusarg=NEG_SUBWORD,
+                chk="CHK-SSCR-SUBWORD",
+                stimulus="phase 1 writes LOCK as 0, SCRAMBLER_CTRL stays unlocked; "
+                "the halfword store comes first",
+            )
+        await self.mbox.post_raw_words([word])
         self.logger.info("STEP phase word %d posted", n)
 
     async def _status(self) -> int:
@@ -663,6 +709,9 @@ class sep_km_sram_scrambler_key_rand_test(sep_base_test):
         g_lock0_locked = await self._recv(
             9, "lock0-locked", "SSCR-LOCK", before=count_ctrl_wr("lock0_locked")
         )
+        g_sub = await self._recv(
+            2, "subword-locked", "SSCR-SUBWORD", before=count_ctrl_wr("subword_locked")
+        )
         ctrl_watch.stop()
         # The image drains each message before its next store, so exactly one
         # SCRAMBLER_CTRL store lies between two message hooks.
@@ -677,6 +726,7 @@ class sep_km_sram_scrambler_key_rand_test(sep_base_test):
             expect=1,
             xz_clocks=ctrl_watch.xz,
         )
+        self._subword_check(g_lock0_locked[0], g_sub, ctrl_watch, ctrl_wr)
 
         # CHK-SSCR-KEY and CHK-SSCR-STORED: the kept writes.
         cap = self.cap
@@ -828,6 +878,38 @@ class sep_km_sram_scrambler_key_rand_test(sep_base_test):
             array=[_h(a) for a in array],
             sram_writes=writes,
             expect_writes=len(d8),
+        )
+
+    def _subword_check(self, pre: int, g_sub: list[int], watch, ctrl_wr: dict) -> None:
+        """CHK-SSCR-SUBWORD: sub-word stores with the lock set leave SCRAMBLER_CTRL at 0x3.
+
+        ``km_csr.rdl:581`` (ENABLE "Locked when LOCK=1") and ``:590`` (LOCK
+        "cannot be modified until reset", write-once 0 to 1) fix both fields;
+        RSVD is ``sw = r`` with reset 0 (``:597-603``). AXI lets a slave merge
+        the strobed lanes, write the whole bus word or answer an error (IHI
+        0022 Issue H.c, B1.1, "Write strobes"); each outcome leaves 0x3, so
+        the store response is not graded. The control needs the lock set
+        before the stores and exactly the two stores, with the byte-1 strobe
+        and then the bytes 2-3 strobe, on KM-FETCH.
+        """
+        strbs = watch.strbs[ctrl_wr["lock0_locked"] : ctrl_wr["subword_locked"]]
+        self.chk.ctrl(
+            "SSCR-SUBWORD-PRE",
+            pre == CTRL_LOCKED and tuple(strbs) == SUBWORD_STRB and watch.xz == 0,
+            ctrl_before=_h(pre),
+            strb=[f"0x{v:x}" for v in strbs],
+            expect_strb=[f"0x{v:x}" for v in SUBWORD_STRB],
+            xz_clocks=watch.xz,
+        )
+        want = [CTRL_LOCKED, CTRL_LOCKED]
+        self.chk.ok(
+            "SSCR-SUBWORD",
+            g_sub == want,
+            byte1_data=_h(0x0303_0303),
+            half23_data=_h(0),
+            ctrl_after_byte1=_h(g_sub[0]),
+            ctrl_after_half23=_h(g_sub[1]),
+            golden=[_h(v) for v in want],
         )
 
     def _lock_checks(

@@ -22,8 +22,8 @@ responder answers in request order, so a PR-OUT-RSP beat is attributed to the
 initiator of the request it answers by order. The responder returns ``{~a, a}``
 as read data (``smn_outbound_rd_addr_data_i``), so every read carries data of
 its own address. The seed draws the delay profile, the two AxUSER values of the
-LSU (12 bits, ``[11:4]`` non-zero, ``[3:0]`` non-zero and distinct; the LSU
-alternates them), the AxUSER of the System Interface, the transaction counts, the start offsets, the read and
+LSU (12 bits, ``[11:4]`` non-zero, ``[3:0]`` distinct and neither 0 nor SEP's
+ID 0xF; the LSU alternates them), the AxUSER of the System Interface, the transaction counts, the start offsets, the read and
 write mix and the burst length. Each concurrent phase opens with the hold up
 for a bounded lead (the start-offset range plus the DMA programming latency),
 so the requests of that phase are outstanding at the port together; the
@@ -71,11 +71,34 @@ Checkers (printed as ``CHK-<NAME>: <fields>`` after the exact comparison and
                     carries a request at the port stalled at least one beat
                     there (each phase holds its first beat by construction).
   CHK-ID-ORDER      same-ID reads, two or more outstanding at the port at
-                    once, come back in the PR-OUT-RSP order.
+                    once, come back in the PR-OUT-RSP order. The LSU master
+                    AR handshakes of the read phase all carry the drawn ID,
+                    one per read (``pin_ar_ids``), and the LSU reads at PR-OUT
+                    all carry one ID (``port_ar_ids``).
   CHK-B-COUNT, CHK-R-COUNT
                     exactly one B per accepted write, exactly its beats per
-                    accepted read, and none after the idle window.
+                    accepted read, and none after the idle window. The LSU B
+                    and R counts are taken at the LSU master; the DMA B count
+                    is taken at the DMA master (``dma_axi_req_probe_o``): per
+                    DMA job, per phase and over the run, one B handshake per
+                    AW handshake of the DMA, and over the run at least as many
+                    DMA master AWs as DMA AWs at the port. The DMA R count is
+                    taken at the DMA master too (``dma_resp_r_hs_o``): per DMA
+                    job, per phase and over the run, the R handshakes equal the
+                    sum of AxLEN + 1 over the DMA master AR handshakes, one
+                    RLAST per AR, at least as many master ARs as DMA ARs at
+                    the port, and none after the idle window. The port counts
+                    (``dma_port_b``, ``dma_port_r``) and the destination data
+                    of each DMA read stay graded. Each phase with DMA jobs logs
+                    a CHK-B-COUNT and a CHK-R-COUNT line with its master counts
+                    and the number of jobs whose own counts matched
+                    (``per_job_b_ok``; ``per_job_r_ok`` covers the R count and
+                    the RLAST count of each job).
   CHK-RESP-ROUTE    every response reaches the initiator that issued it.
+                    ``b_to_dma`` is the DMA master B count over its AW count;
+                    ``r_to_dma`` the DMA master R count over the beats its ARs
+                    ask for; ``r_words_dma`` the DMA read words equal to the
+                    expected word at the destination over the DMA read words.
   CHK-ATTR-USER     AxUSER[3:0] of every LSU and DMA request at PR-OUT is
                     known, is not OTHERS (0) and is the same on every request,
                     although the LSU issues two distinct non-zero values, as
@@ -88,7 +111,7 @@ Checkers (printed as ``CHK-<NAME>: <fields>`` after the exact comparison and
   CHK-ATTR-SRC-ID   that AxUSER[3:0] equals SEP's ID, 0xF
                     (``doc/integrator/src/smu-composition.adoc``, SEP row), and
                     AxUSER[11:4] is 0 (reserved, driven as 0 on
-                    ``smu_axi_out``, ``smu-composition.adoc:207-208``); the
+                    ``smu_axi_out``, ``smu-composition.adoc:212-213``); the
                     line gives the values seen and the request count.
   CHK-ATTR-PROT     AxPROT of every LSU and DMA request at PR-OUT: bits 0
                     and 2 as issued, NS 1 (the inverse of address bit 55).
@@ -98,7 +121,8 @@ Checkers (printed as ``CHK-<NAME>: <fields>`` after the exact comparison and
                     whether such a pair shares an AxID is logged only.
 
 Bench guards, not counted as checks (a failed guard fails the leaf):
-  GUARD-NONVAC      the ordered fence of the phases.
+  GUARD-NONVAC      the ordered fence of the phases (bench sequencing, no
+                    DUT claim).
   GUARD-TIMEOUT-PATHS
                     each bounded wait (a transaction, a DMA DONE wait) logs
                     its bound and raises on expiry; every one has a measured
@@ -140,8 +164,9 @@ from __future__ import annotations
 
 import cocotb
 import pyuvm
-from cocotb.triggers import ClockCycles, RisingEdge
+from cocotb.triggers import ClockCycles, ReadOnly, RisingEdge
 from env.sep_axi_chan_mon import SepAxUserMon
+from env.sep_dma_tap import SepDmaTap
 from env.sep_fabric_common import SepSrcIdGrade, draw_src_users, lsu_kw
 from env.sep_fabric_tap import SepFabricTap
 from env.sep_ready_watch import SepReadyWatch, sample_level
@@ -174,6 +199,7 @@ from seq_lib.sep_outbound_contention_seq import (
     INITS,
     LSU_PROT,
     MAGIC_WORDS,
+    MIN_ID,
     OUT_ENTRY,
     RESP_DECERR,
     RESP_OKAY,
@@ -256,6 +282,8 @@ CHECKS = (
     "CHK-ATTR-PROT",
     "CHK-LSU-DMA-OVERLAP",
 )
+# Guards on the bench's own sequencing and wait bounds, with no DUT claim.
+GUARDS = ("GUARD-NONVAC", "GUARD-TIMEOUT-PATHS")
 
 
 class _Cfg:
@@ -308,6 +336,58 @@ def _setfmt(vals) -> str:
 
 def _listfmt(vals) -> str:
     return "[" + ",".join(str(v) for v in vals) + "]"
+
+
+class _DmaRWatch:
+    """R handshakes at the DMA master, from ``dma_resp_r_hs_o``.
+
+    Bit 0 is RVALID, bit 1 RREADY and bit 2 RLAST of the DMA master response
+    (tb/sep_tb_signal_list.svh). ``last`` holds the RLAST bit of each handshake in
+    clock order; ``xz`` holds each sample whose RVALID or RREADY, or the RLAST of
+    a handshake, is X or Z.
+    """
+
+    def __init__(self) -> None:
+        self.last: list[int] = []
+        self.xz: list[str] = []
+        self._task = None
+
+    def start(self) -> "_DmaRWatch":
+        if self._task is None:
+            self._task = cocotb.start_soon(self._run())
+        return self
+
+    def stop(self) -> None:
+        if self._task is not None:
+            self._task.cancel()
+            self._task = None
+
+    def mark(self) -> int:
+        return len(self.last)
+
+    def window(self, m0: int, m1: int | None = None) -> list[int]:
+        return self.last[m0:m1]
+
+    async def _run(self) -> None:
+        dut = cocotb.top
+        while True:
+            await RisingEdge(dut.clk_i)
+            await ReadOnly()
+            hs = dut.dma_resp_r_hs_o.value.binstr
+            if hs[-1] not in "01" or hs[-2] not in "01":
+                self.xz.append(hs)
+            elif hs[-2:] == "11":
+                if hs[0] not in "01":
+                    self.xz.append(hs)
+                else:
+                    self.last.append(int(hs[0]))
+
+
+def _r_want(ar) -> int | None:
+    """R beats the DMA master AR handshakes ask for (AxLEN + 1 each); None on an unknown AxLEN."""
+    if any(a.len is None for a in ar):
+        return None
+    return sum(a.len + 1 for a in ar)
 
 
 def _unattributed(view) -> str:
@@ -410,7 +490,14 @@ class sep_outbound_contention_rand_test(OutboundLeaf, sep_base_test):
         )
 
     def _marks(self):
-        return (self.out.mark(), self.rsp.mark(), self.pin_s.mark(), self.pin_m.mark())
+        return (
+            self.out.mark(),
+            self.rsp.mark(),
+            self.pin_s.mark(),
+            self.pin_m.mark(),
+            self.dma_tap.mark(),
+            self.dma_r.mark(),
+        )
 
     # ---- one phase -------------------------------------------------------------------
     async def _init_task(self, init, items, *, serial: bool, spread: int, watch) -> None:
@@ -420,8 +507,12 @@ class sep_outbound_contention_rand_test(OutboundLeaf, sep_base_test):
                 if k:
                     await self.tr.dma_prepare(job)
                 delay = rng.randrange(0, spread + 1) if (k == 0 and spread) else 0
+                m, rm = self.dma_tap.mark(), self.dma_r.mark()
                 await self.tr.dma_run(job, delay=delay)
                 await self.tr.dma_finish(job)
+                ev = self.dma_tap.since(m)
+                r = self.dma_r.window(rm)
+                self.dma_job_hs[job.name] = (len(ev.aw), len(ev.b), ev.ar, r)
             return
         if serial:
             for t in items:
@@ -600,6 +691,8 @@ class sep_outbound_contention_rand_test(OutboundLeaf, sep_base_test):
         jobs = plan.get("dma", [])
         nw = sum(j.words for j in jobs if j.write)
         nr = sum(j.words for j in jobs if not j.write)
+        tap = self.dma_tap.since(marks[4])
+        r_m = self.dma_r.window(marks[5])
         d = {
             "wr": nw,
             "rd": nr,
@@ -608,6 +701,12 @@ class sep_outbound_contention_rand_test(OutboundLeaf, sep_base_test):
             "w": view.w_by_init["dma"],
             "b_port": view.b_by_init["dma"],
             "r_port": view.r_beats_by_init["dma"],
+            "aw_master": len(tap.aw),
+            "b_master": len(tap.b),
+            "ar_master": len(tap.ar),
+            "r_master": len(r_m),
+            "rlast_master": sum(r_m),
+            "r_master_want": _r_want(tap.ar) or 0,
             "lens_w": view.lens("dma", "wr"),
             "lens_r": view.lens("dma", "rd"),
             "got_ok": sum(
@@ -631,9 +730,38 @@ class sep_outbound_contention_rand_test(OutboundLeaf, sep_base_test):
                 self._fail(chk, f"{ctx} W {d['w']} != writes {nw}")
             if d["b_port"] != nw:
                 self._fail(bchk, f"{ctx} B {d['b_port']} != writes {nw}")
+            if d["b_master"] != d["aw_master"]:
+                self._fail(
+                    bchk,
+                    f"{ctx} dma_master_aw={d['aw_master']} dma_master_b={d['b_master']}",
+                )
             if d["r_port"] != nr or view.rlast_ok["dma"] != nr:
                 self._fail(rchk, f"{ctx} R {d['r_port']} / RLAST != reads {nr}")
+            want_r_phase = _r_want(tap.ar)
+            if (
+                want_r_phase is None
+                or d["r_master"] != want_r_phase
+                or d["rlast_master"] != d["ar_master"]
+            ):
+                self._fail(
+                    rchk,
+                    f"{ctx} dma_master_ar={d['ar_master']} dma_master_r={d['r_master']} "
+                    f"want_r={want_r_phase} dma_master_rlast={d['rlast_master']}",
+                )
+            job_ok = {"b": 0, "r": 0}
             for j in jobs:
+                aw_m, b_m, ar_j, r_j = self.dma_job_hs[j.name]
+                if aw_m == 0 or b_m != aw_m:
+                    self._fail(bchk, f"{ctx} job={j.name} dma_master_aw={aw_m} dma_master_b={b_m}")
+                job_ok["b"] += 1
+                want = _r_want(ar_j)
+                if not ar_j or want is None or len(r_j) != want or sum(r_j) != len(ar_j):
+                    self._fail(
+                        rchk,
+                        f"{ctx} job={j.name} dma_master_ar={len(ar_j)} dma_master_r={len(r_j)} "
+                        f"want_r={want} dma_master_rlast={sum(r_j)}",
+                    )
+                job_ok["r"] += 1
                 if j.status_done != 1 or j.status_error != 0 or j.done_after_clear != 0:
                     self._fail(
                         chk,
@@ -646,6 +774,17 @@ class sep_outbound_contention_rand_test(OutboundLeaf, sep_base_test):
                         f"{ctx} wrong_target job={j.name} got={_listfmt(hex(x) for x in j.got)} "
                         f"want={_listfmt(hex(x) for x in j.expected_words())}",
                     )
+            self._line(
+                bchk,
+                f"{ctx} dma_master_aw={d['aw_master']} dma_master_b={d['b_master']} "
+                f"dma_port_b={d['b_port']} jobs={len(jobs)} per_job_b_ok={job_ok['b']}",
+            )
+            self._line(
+                rchk,
+                f"{ctx} dma_master_ar={d['ar_master']} dma_master_r={d['r_master']} "
+                f"want_r={want_r_phase} dma_master_rlast={d['rlast_master']} "
+                f"dma_port_r={d['r_port']} jobs={len(jobs)} per_job_r_ok={job_ok['r']}",
+            )
         n_aw = len([r for r in view.reqs if r.kind == "wr"])
         beats_aw = sum((r.length or 0) + 1 for r in view.reqs if r.kind == "wr")
         beats_ar = sum((r.length or 0) + 1 for r in view.reqs if r.kind == "rd")
@@ -817,8 +956,8 @@ class sep_outbound_contention_rand_test(OutboundLeaf, sep_base_test):
         parts = []
         for init in INITS:
             if init == "dma":
-                bn, bd = sw["dma"]["b_port"], sw["dma"]["wr"]
-                rn, rd = sr["dma"]["got_ok"], sr["dma"]["rd"]
+                bn, bd = sw["dma"]["b_master"], sw["dma"]["aw_master"]
+                rn, rd = sr["dma"]["r_master"], sr["dma"]["r_master_want"]
             else:
                 bn, bd = sw[init]["b_master"], sw[init]["acc_wr"] + sw[init]["self_wr"]
                 rn = sr[init]["r_master"]
@@ -828,6 +967,10 @@ class sep_outbound_contention_rand_test(OutboundLeaf, sep_base_test):
                     continue
             wrong += abs(bn - bd) + abs(rn - rd)
             parts.append(f"b_to_{init}={bn}/{bd} r_to_{init}={rn}/{rd}")
+            if init == "dma":
+                words_ok, words = sr["dma"]["got_ok"], sr["dma"]["rd"]
+                wrong += words - words_ok
+                parts.append(f"r_words_dma={words_ok}/{words}")
         if wrong:
             self._fail("CHK-RESP-ROUTE", " ".join(parts) + f" wrong_target={wrong}")
         self._line("CHK-RESP-ROUTE", " ".join(parts) + " wrong_target=0")
@@ -875,8 +1018,26 @@ class sep_outbound_contention_rand_test(OutboundLeaf, sep_base_test):
         chk = "CHK-ID-ORDER"
         for inits in (("lsu",), ("lsu", "sysif")):
             plan_r, view_r, marks_r, _ = await self._same_id(inits, "rd")
+            rd_end = self.pin_s.mark()
             plan_w, _, _, _ = await self._same_id(inits, "wr")
             pm = marks_r[2]
+            pin_ar_ids = [
+                x[1]
+                for x in self.pin_s.ar[pm[2] : rd_end[2]]
+                if x[1] is not None and x[1] >= MIN_ID["s_axi"]
+            ]
+            port_ar_ids = [r.id for r in view_r.reqs if r.init == "lsu" and r.kind == "rd"]
+            ids = f"pin_ar_ids={_listfmt(pin_ar_ids)} port_ar_ids={_listfmt(port_ar_ids)}"
+            if (
+                len(pin_ar_ids) != c.same_id_n
+                or set(pin_ar_ids) != {c.same_id}
+                or len(port_ar_ids) != c.same_id_n
+                or len(set(port_ar_ids)) != 1
+                or None in port_ar_ids
+            ):
+                self._fail(
+                    chk, f"id={c.same_id} inits={'+'.join(inits)} same_id_n={c.same_id_n} {ids}"
+                )
             pin_data = self.pin_s.since(pm)["r_data"]
             port_data = view_r.r_data_by_init["lsu"]
             match = sum(1 for a, b in zip(pin_data, port_data) if a == b)
@@ -914,7 +1075,8 @@ class sep_outbound_contention_rand_test(OutboundLeaf, sep_base_test):
             )
             self._line(
                 chk,
-                f"id={c.same_id} inits={'+'.join(inits)} reads_in_order={match}/{len(port_data)} "
+                f"id={c.same_id} inits={'+'.join(inits)} {ids} "
+                f"reads_in_order={match}/{len(port_data)} "
                 f"same_id_reads_outstanding_max={depth} "
                 f"distinct_r_words={len(set(port_data))} cross_initiator_confusions={conf}",
             )
@@ -925,15 +1087,21 @@ class sep_outbound_contention_rand_test(OutboundLeaf, sep_base_test):
     async def _s11_attr_idle(self) -> None:
         c = self.c
         self.delay.stop()
-        idle = (self.rsp.mark(), self.pin_s.mark(), self.pin_m.mark())
+        idle = (
+            self.rsp.mark(),
+            self.pin_s.mark(),
+            self.pin_m.mark(),
+            self.dma_tap.mark(),
+            self.dma_r.mark(),
+        )
         await ClockCycles(self.dut_clk, IDLE_CLOCKS)
         self._wait_window("idle_window", f"clocks={IDLE_CLOCKS}")
         rsp_idle = self.rsp.since(idle[0])
         extra_b = sum(1 for b in rsp_idle if b.ch == "b")
         extra_r = sum(1 for b in rsp_idle if b.ch == "r")
         ps, pm = self.pin_s.since(idle[1]), self.pin_m.since(idle[2])
-        extra_b += ps["b"] + pm["b"]
-        extra_r += ps["r"] + pm["r"]
+        extra_b += ps["b"] + pm["b"] + len(self.dma_tap.since(idle[3]).b)
+        extra_r += ps["r"] + pm["r"] + len(self.dma_r.window(idle[4]))
 
         whole = port_view(self.layout, self.out.since(self.m0[0]), self.rsp.since(self.m0[1]))
         reqs = [r for r in whole.reqs if r.init is not None]
@@ -989,7 +1157,7 @@ class sep_outbound_contention_rand_test(OutboundLeaf, sep_base_test):
             )
         if cross_p:
             self._fail("CHK-ATTR-PROT", f"crossings={cross_p}")
-        self.logger.info("%s", grade.chk_line())
+        self.logger.info("%s", grade.chk_line(min_nonzero_issued=2))
         self._emit(
             "CHK-ATTR-USER",
             f"lsu_users_drawn=0x{c.lsu_users[0]:03x},0x{c.lsu_users[1]:03x} {grade.summary()}",
@@ -1034,10 +1202,17 @@ class sep_outbound_contention_rand_test(OutboundLeaf, sep_base_test):
         t = self.tot
         lsu_aw, lsu_ar_n = whole.n_req("lsu", "wr"), whole.n_req("lsu", "rd")
         dma_aw_n, dma_ar_n = whole.n_req("dma", "wr"), whole.n_req("dma", "rd")
+        dt = self.dma_tap.between(self.m0[4], idle[3])
+        dma_aw_m, dma_b_m = len(dt.aw), len(dt.b)
+        dr = self.dma_r.window(self.m0[5], idle[4])
+        dma_ar_m, dma_r_m, dma_rlast_m = len(dt.ar), len(dr), sum(dr)
+        dma_r_want = _r_want(dt.ar)
         if whole_s["b"] != lsu_aw or whole.b_by_init["lsu"] != lsu_aw:
             self._fail("CHK-B-COUNT", f"lsu_aw={lsu_aw} lsu_b={whole_s['b']}")
         if whole.b_by_init["dma"] != dma_aw_n:
-            self._fail("CHK-B-COUNT", f"dma_aw={dma_aw_n} dma_b={whole.b_by_init['dma']}")
+            self._fail("CHK-B-COUNT", f"dma_aw={dma_aw_n} dma_port_b={whole.b_by_init['dma']}")
+        if dma_b_m != dma_aw_m or dma_aw_m < dma_aw_n:
+            self._fail("CHK-B-COUNT", f"dma_master_aw={dma_aw_m} dma_master_b={dma_b_m}")
         if whole.b_total != len([r for r in whole.reqs if r.kind == "wr"]):
             self._fail("CHK-B-COUNT", f"port_b={whole.b_total}")
         if extra_b:
@@ -1045,7 +1220,8 @@ class sep_outbound_contention_rand_test(OutboundLeaf, sep_base_test):
         self._emit(
             "CHK-B-COUNT",
             f"lsu_aw={lsu_aw} lsu_b={whole_s['b']} dma_aw={dma_aw_n} "
-            f"dma_b={whole.b_by_init['dma']} extra_b_after_idle={extra_b}",
+            f"dma_port_b={whole.b_by_init['dma']} dma_master_aw={dma_aw_m} "
+            f"dma_master_b={dma_b_m} extra_b_after_idle={extra_b}",
         )
         reads_issued = t["lsu"].get("rd", 0)
         if whole_s["r"] != whole.r_beats_by_init["lsu"] or whole.r_beats_by_init["lsu"] != sum(
@@ -1053,7 +1229,21 @@ class sep_outbound_contention_rand_test(OutboundLeaf, sep_base_test):
         ):
             self._fail("CHK-R-COUNT", f"lsu_ar={lsu_ar_n} lsu_r={whole_s['r']}")
         if whole.r_beats_by_init["dma"] != dma_ar_n:
-            self._fail("CHK-R-COUNT", f"dma_ar={dma_ar_n} dma_r={whole.r_beats_by_init['dma']}")
+            self._fail(
+                "CHK-R-COUNT", f"dma_ar={dma_ar_n} dma_port_r={whole.r_beats_by_init['dma']}"
+            )
+        if (
+            dma_r_want is None
+            or dma_r_m != dma_r_want
+            or dma_rlast_m != dma_ar_m
+            or dma_ar_m < dma_ar_n
+            or self.dma_r.xz
+        ):
+            self._fail(
+                "CHK-R-COUNT",
+                f"dma_master_ar={dma_ar_m} dma_master_r={dma_r_m} want_r={dma_r_want} "
+                f"dma_master_rlast={dma_rlast_m} xz={self.dma_r.xz[:4]}",
+            )
         if whole_s["rlast"] != reads_issued:
             self._fail("CHK-R-COUNT", f"rlast_ok={whole_s['rlast']} reads={reads_issued}")
         if extra_r:
@@ -1061,8 +1251,9 @@ class sep_outbound_contention_rand_test(OutboundLeaf, sep_base_test):
         self._emit(
             "CHK-R-COUNT",
             f"lsu_ar={lsu_ar_n} lsu_r={whole_s['r']} dma_ar={dma_ar_n} "
-            f"dma_r={whole.r_beats_by_init['dma']} rlast_ok={whole_s['rlast']} "
-            f"extra_r_after_idle={extra_r}",
+            f"dma_port_r={whole.r_beats_by_init['dma']} dma_master_ar={dma_ar_m} "
+            f"dma_master_r={dma_r_m} want_r={dma_r_want} dma_master_rlast={dma_rlast_m} "
+            f"rlast_ok={whole_s['rlast']} extra_r_after_idle={extra_r}",
         )
 
         chk = "CHK-SYSIF-NO-OUTBOUND-PATH"
@@ -1857,6 +2048,7 @@ class sep_outbound_contention_rand_test(OutboundLeaf, sep_base_test):
             failed = False
         finally:
             await self._close_windows(failed)
+        self._require_guards(GUARDS)
         self.result_pass(TEST, seed, len(CHECKS) + len(FWD_CHECKS))
 
     async def _close_windows(self, failed: bool) -> None:
@@ -1876,6 +2068,11 @@ class sep_outbound_contention_rand_test(OutboundLeaf, sep_base_test):
         # master passes the inbound filter, so every beat here is one of its
         # accesses that the filter admitted.
         self.inflt = SepFabricTap("PR-INFLT").start()
+        # The DMA master request, its B handshakes and its R handshakes (CHK-B-COUNT,
+        # CHK-R-COUNT, CHK-RESP-ROUTE).
+        self.dma_tap = SepDmaTap().start()
+        self.dma_r = _DmaRWatch().start()
+        self.dma_job_hs: dict[str, tuple] = {}
         self.delay = ResponderDelay(
             SepSeededRng(seed ^ 0x5EED5), c.p_stall, c.p_hold, c.hold_max, prime=True
         )
@@ -1906,6 +2103,8 @@ class sep_outbound_contention_rand_test(OutboundLeaf, sep_base_test):
         )
         self.pstall.stop()
         await self.inflt.stop()
+        await self.dma_tap.stop()
+        self.dma_r.stop()
         await self.bench_stop()
         self._check_fence(FENCE)
         self._emit_timeout_paths(

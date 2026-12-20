@@ -27,10 +27,18 @@
 // INFO-NMI-MPIE logs the mstatus.MPIE value at the NMI entry, not graded, with
 // mie_at_bark, graded by CHK-NMI-ENTRY; no open specification question);
 // CHK-NMI-NOPIC (the bark moves no bit of
-// any of the eight meip words, masked by the excluded idle bits; the pending
-// source delivers once after its gate opens); CHK-NMI-IN-EXT (a bark fired
+// any of the eight meip words, source 13 (WDT alert) included; only the entropy
+// pool low and fill stall sources, which move on their own, are masked and
+// print on OBS-NMI-PIC-MOVING; the pending source delivers once after its gate
+// opens); CHK-NMI-IN-EXT (a bark fired
 // while the external handler of the pending source waits enters the locked
 // trampoline copy once, inside that handler; the return path is not graded);
+// CHK-NMI-VEC-WR (the vector-class leg: with the lock clear, SEP_NMI_VEC reads
+// back each drawn value of the DCCM, CPU-tail, reset and other classes; the
+// timer is enabled at each value and WDOG_COUNT rises at each value above the
+// count held after the previous value, reads 2 or more at the last one, reads
+// disabled and holds its count after each disable, and the timer raises no bark
+// and no NMI below the 0xFFFF_FFFF threshold);
 // INFO-NMI-HELD (the held-bark leg: the NMI entries, the bark level the
 // handler reads and the mepc and mcause of each entry). The handler of that
 // leg prints "REQ m t=h0" and "REQ m t=h1" around its hold window, so the host
@@ -64,9 +72,13 @@ enum {
     P_BARK, // 4 words: bark thresholds of the reset-vector, bark 1, bark 2, programmed barks
     P_WAIT = P_BARK + 4,
     P_HOLD,
-    P_IDLE,              // 8 words: the excluded idle bits of meip
-    P_NEST = P_IDLE + 8, // bark threshold of the bark inside the external handler
+    P_MOVE,              // 8 words: the meip bits of the sources that move on their own
+    P_NEST = P_MOVE + 8, // bark threshold of the bark inside the external handler
     P_HELD,              // bark threshold of the held-bark leg
+    P_VCLS,              // 4 words: vector values of the DCCM, CPU-tail, reset and other classes
+    P_VEXP = P_VCLS + 4, // 4 words: their expected SEP_NMI_VEC reads
+    P_VNEG = P_VEXP + 4, // 1: lock the vector before the class writes
+    P_RISE,              // core clocks (mcycle) that bound the count rise at one class value
     P_WORDS,
 };
 
@@ -424,6 +436,143 @@ static int bark_nmi(uint32_t n, uint32_t thold, uint32_t mie_at_bark) {
     return left != 0u && g_nmi_runs - r0 == 1u;
 }
 
+// The vector-class leg. The timer is disabled, the bark thresholds are
+// 0xFFFF_FFFF and the count starts at 0; WDOG_CTRL.enable reads 0 and two
+// WDOG_COUNT reads agree. With SEP_NMI_VEC_LOCK clear, each drawn value is
+// written to SEP_NMI_VEC and read back, then WDOG_CTRL.enable is written 1 and
+// WDOG_CTRL is read back: its enable bit must read 1. The timer stays enabled
+// until WDOG_COUNT reads above the count held after the previous value (first
+// value: the count read after the clear), at most
+// P_RISE core clocks counted by mcycle and at most P_RISE reads (a read takes at
+// least one clock, so the clock bound ends the wait first); a timeout fails the
+// check and names the value index.
+// At the last value the count also reads 2 or more. Then WDOG_CTRL.enable is
+// written 0 and WDOG_CTRL is read back: its enable bit must read 0. The next
+// WDOG_COUNT read is the held count, and a second WDOG_COUNT read must equal
+// it. The two WDOG_CTRL readbacks prove the enable and the disable at each
+// value. The rise shows that the count read moves while the timer is enabled;
+// a count read may still show ticks taken while an earlier disable write was
+// crossing to the timer clock, so the rise alone does not prove the enable at
+// its value. The bark state is read before the last disable; it is sticky, so
+// it covers every tick of the leg.
+#define N_VCLS 4u
+// The WDOG_CTRL read after an enable or a disable sees that write: a readback
+// completes all earlier writes to the timer
+// (vendor/lowRISC/opentitan/upstream/hw/ip/aon_timer/doc/theory_of_operation.md:25-28).
+static inline uint32_t cycles(void) {
+    uint32_t c;
+    __asm__ volatile("csrr %0, mcycle" : "=r"(c));
+    return c;
+}
+
+static void vec_class_leg(void) {
+    if (g_prm[P_VNEG]) {
+        wr32(SEP_NMI_VEC_ADDR, copy_addr(g_prm[P_COPY]));
+        wr32(SEP_NMI_VEC_LOCK_ADDR, SEP_CPU_CTRL__SEP_NMI_VEC_LOCK__LOCK_bm);
+    }
+    uint32_t r0 = g_nmi_runs;
+    uint32_t s0 = g_stub_runs;
+    uint32_t rd[N_VCLS], base[N_VCLS], rise[N_VCLS];
+    uint32_t ctrl[N_VCLS], held_rd[N_VCLS], hold[N_VCLS], rise_clk[N_VCLS], ctrl_en[N_VCLS];
+    uint32_t bad = 0u, lock = 0u, cnt = 0u, bark = 0u, tmo = 0u, on = 0u, off = 0u, moved = 0u;
+    wdt_disable();
+    wdt_set_bite(0xFFFFFFFFu);
+    wdt_set_count(0u);
+    wdt_set_bark(0xFFFFFFFFu);
+    uint32_t ctrl_init = wdt_get_ctrl();
+    uint32_t held_init = wdt_get_count();
+    uint32_t hold_init = wdt_get_count();
+    int init_ok = (ctrl_init & AON_TIMER__WDOG_CTRL__ENABLE_bm) == 0u && hold_init == held_init;
+    uint32_t held = held_init;
+    for (uint32_t i = 0; i < N_VCLS; i++) {
+        wr32(SEP_NMI_VEC_ADDR, g_prm[P_VCLS + i]);
+        rd[i] = nmi_read_vector_reg();
+        lock |= nmi_read_lock_reg() & SEP_CPU_CTRL__SEP_NMI_VEC_LOCK__LOCK_bm;
+        base[i] = held;
+        cnt = held;
+        wdt_enable();
+        uint32_t t0 = cycles();
+        ctrl_en[i] = wdt_get_ctrl();
+        if ((ctrl_en[i] & AON_TIMER__WDOG_CTRL__ENABLE_bm) == 0u) {
+            off |= 1u << i;
+        }
+        rise_clk[i] = 0u;
+        for (uint32_t k = 0; k < g_prm[P_RISE] && cnt <= held && rise_clk[i] < g_prm[P_RISE];
+             k++) {
+            cnt = wdt_get_count();
+            rise_clk[i] = cycles() - t0;
+        }
+        if (cnt <= held) {
+            tmo |= 1u << i;
+        }
+        if (i == N_VCLS - 1u) {
+            for (uint32_t k = 0; k < g_prm[P_WAIT] && cnt < 2u; k++) {
+                cnt = wdt_get_count();
+            }
+            bark = wdt_get_intr_state() & WDT_INTR_BARK;
+        }
+        rise[i] = cnt;
+        wdt_disable();
+        ctrl[i] = wdt_get_ctrl();
+        held = wdt_get_count();
+        hold[i] = wdt_get_count();
+        held_rd[i] = held;
+        if ((ctrl[i] & AON_TIMER__WDOG_CTRL__ENABLE_bm) != 0u) {
+            on |= 1u << i;
+        }
+        if (hold[i] != held) {
+            moved |= 1u << i;
+        }
+        if (rd[i] != g_prm[P_VEXP + i]) {
+            bad |= 1u << i;
+        }
+    }
+    uint32_t nmi = (g_nmi_runs - r0) + (g_stub_runs - s0);
+    int pass = bad == 0u && lock == 0u && tmo == 0u && init_ok && off == 0u && on == 0u &&
+               moved == 0u && cnt >= 2u && bark == 0u && nmi == 0u;
+    rec_chk("NMI-VEC-WR", pass);
+    rec_hex("bad", bad);
+    rec_num("lock", lock);
+    rec_hex("tmo", tmo);
+    if (tmo != 0u) {
+        uint32_t i = 0u;
+        while ((tmo & (1u << i)) == 0u) {
+            i++;
+        }
+        rec_num("tmo_idx", i);
+    }
+    rec_hex("ctrl_off", off);
+    rec_hex("ctrl_on", on);
+    rec_hex("moved", moved);
+    rec_hex("ctrl_init", ctrl_init);
+    rec_num("held_init", held_init);
+    rec_num("hold_init", hold_init);
+    rec_num("rise_bound", g_prm[P_RISE]);
+    static const char *const kb[N_VCLS] = {"base0", "base1", "base2", "base3"};
+    static const char *const kc[N_VCLS] = {"count0", "count1", "count2", "count3"};
+    static const char *const kt[N_VCLS] = {"ctrl0", "ctrl1", "ctrl2", "ctrl3"};
+    static const char *const kn[N_VCLS] = {"ctrl_en0", "ctrl_en1", "ctrl_en2", "ctrl_en3"};
+    static const char *const ke[N_VCLS] = {"held0", "held1", "held2", "held3"};
+    static const char *const kh[N_VCLS] = {"hold0", "hold1", "hold2", "hold3"};
+    static const char *const kw[N_VCLS] = {"rise_clk0", "rise_clk1", "rise_clk2", "rise_clk3"};
+    for (uint32_t i = 0; i < N_VCLS; i++) {
+        rec_num(kb[i], base[i]);
+        rec_num(kc[i], rise[i]);
+        rec_num(kw[i], rise_clk[i]);
+        rec_hex(kn[i], ctrl_en[i]);
+        rec_hex(kt[i], ctrl[i]);
+        rec_num(ke[i], held_rd[i]);
+        rec_num(kh[i], hold[i]);
+    }
+    rec_num("count", cnt);
+    rec_num("bark", bark != 0u);
+    rec_num("nmi", nmi);
+    rec_end();
+    if (!pass) {
+        g_err++;
+    }
+}
+
 static void meip_snap(uint32_t *out) {
     for (uint32_t w = 0; w < N_MEIP; w++) {
         out[w] = pic_read_meip(w);
@@ -431,15 +580,27 @@ static void meip_snap(uint32_t *out) {
 }
 
 // Compares all eight meip words read before the bark with the words the NMI
-// handler read, each masked by its excluded idle bits. diff_words has bit w
-// set when word w differs.
+// handler read, each masked by the bits of the sources that move on their own
+// (P_MOVE). Source 13 is graded: the WDT bark goes to the NMI pin, not to
+// that source (hw/sys/sep/doc/interrupts.adoc:97-99). diff_words has bit w
+// set when word w differs. Each word with masked bits prints them before and
+// after on OBS-NMI-PIC-MOVING.
 static void nopic_line(const char *cs, const uint32_t *before, int bark_ok, uint32_t delivery,
                        int deliver_ok, int extra_ok) {
     uint32_t diff = 0u;
     for (uint32_t w = 0; w < N_MEIP; w++) {
-        uint32_t idle = g_prm[P_IDLE + w];
-        if ((before[w] & ~idle) != (g_nmi_meip[w] & ~idle)) {
+        uint32_t moving = g_prm[P_MOVE + w];
+        if ((before[w] & ~moving) != (g_nmi_meip[w] & ~moving)) {
             diff |= 1u << w;
+        }
+        if (moving != 0u) {
+            rec_obs("NMI-PIC-MOVING");
+            rec_str("case", cs);
+            rec_num("word", w);
+            rec_hex("mask", moving);
+            rec_hex("before", before[w] & moving);
+            rec_hex("after", g_nmi_meip[w] & moving);
+            rec_end();
         }
     }
     int pass = bark_ok && diff == 0u && deliver_ok && extra_ok;
@@ -451,8 +612,8 @@ static void nopic_line(const char *cs, const uint32_t *before, int bark_ok, uint
     rec_hex("meip0_after", g_nmi_meip[0]);
     rec_hex("meip1_before", before[1]);
     rec_hex("meip1_after", g_nmi_meip[1]);
-    rec_hex("idle_mask0", g_prm[P_IDLE + 0]);
-    rec_hex("idle_mask1", g_prm[P_IDLE + 1]);
+    rec_hex("moving_mask0", g_prm[P_MOVE + 0]);
+    rec_hex("moving_mask1", g_prm[P_MOVE + 1]);
     rec_num("bit13", (g_nmi_meip[0] >> 13) & 1u);
     rec_num("bit15", (g_nmi_meip[0] >> 15) & 1u);
     if (delivery == 0xFFu) {
@@ -507,6 +668,9 @@ static int boot1(void) {
     if (!pass_s) {
         g_err++;
     }
+
+    rec_mark(1, "vec_class");
+    vec_class_leg();
 
     // Lock the drawn trampoline copy.
     rec_mark(0, "lock");
@@ -570,7 +734,8 @@ static int boot1(void) {
     e0 = g_ext_runs;
     meip_snap(before);
     int ok2 = bark_nmi(2u, g_prm[P_BARK + 2], 1u);
-    pre = prep && g_ext_runs == e0 && g_mie_rd == 1u;
+    pre = prep && (cs == CASE_D || ((before[s >> 5] >> (s & 31u)) & 1u) == 1u) &&
+          g_ext_runs == e0 && g_mie_rd == 1u;
     if (cs == CASE_B) {
         pic_wr32(SEP_TOP_PIC_MEIE_BASE_ADDR(s), 1u);
     } else if (cs == CASE_C) {

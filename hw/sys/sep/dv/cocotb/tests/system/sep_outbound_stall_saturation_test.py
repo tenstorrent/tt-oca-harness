@@ -132,11 +132,12 @@ Checkers (printed as ``CHK-<NAME>: <fields>`` after the exact comparison and
   CHK-SAT-SRC-ID    that AxUSER[3:0] equals SEP's ID, 0xF
                     (``doc/integrator/src/smu-composition.adoc``, SEP row), and
                     AxUSER[11:4] is 0 (reserved, driven as 0 on
-                    ``smu_axi_out``, ``smu-composition.adoc:207-208``); the
+                    ``smu_axi_out``, ``smu-composition.adoc:212-213``); the
                     line gives the values seen and the request count.
 
 Bench guards, not counted as checks (a failed guard fails the leaf):
-  GUARD-NONVAC      the ordered fence of the phases.
+  GUARD-NONVAC      the ordered fence of the phases (bench sequencing, no
+                    DUT claim).
   GUARD-TIMEOUT-PATHS
                     each bounded wait (a transaction, a DMA DONE wait, a
                     one-beat release loop) logs its bound and raises on
@@ -223,6 +224,8 @@ CHECKS = (
     "CHK-SYSIF-NO-OUTBOUND-PATH",
     "CHK-ATTR-USER",
 )
+# Guards on the bench's own sequencing and wait bounds, with no DUT claim.
+GUARDS = ("GUARD-NONVAC", "GUARD-TIMEOUT-PATHS")
 
 
 class _Cfg:
@@ -1184,7 +1187,7 @@ class sep_outbound_stall_saturation_test(OutboundLeaf, sep_base_test):
         why = g.finish(min_nonzero_issued=2)
         if why is not None:
             self._fail("CHK-ATTR-USER", why)
-        self.logger.info("%s", g.chk_line())
+        self.logger.info("%s", g.chk_line(min_nonzero_issued=2))
         c = self.c
         self._emit(
             "CHK-ATTR-USER",
@@ -1249,4 +1252,5 @@ class sep_outbound_stall_saturation_test(OutboundLeaf, sep_base_test):
             f"txn_bound_ns={self.tr.timeout_ns} window_clocks={WINDOW} "
             f"idle_clocks={IDLE_CLOCKS} dma_polls_max={self.tr.dma_polls_max}"
         )
+        self._require_guards(GUARDS)
         self.result_pass(TEST, seed, len(CHECKS))

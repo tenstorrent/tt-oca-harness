@@ -3,8 +3,8 @@
 """KM fatal faults: the fatal handler, the first-source rule, parity and key CRC.
 
 no_cpu (``lsu_stub_all_live``) / real fuse sense / ``+esrc_noise_force``. One
-module, two testlist entries. The entry is the ``rom_main`` build that the
-``+km_rom_hex`` plusarg preloads, so the legs follow the image that runs:
+module, two ``rom_main`` builds. The ``+km_rom_hex`` plusarg preloads the build,
+so the legs follow the image that runs:
 
 * HOST (``+km_rom_hex=rom_main.rom.parhex``, the bench build, wipe predicate
   off): the clean boot, the real-wipe point, the DRBG stall point and the
@@ -12,6 +12,16 @@ module, two testlist entries. The entry is the ``rom_main`` build that the
 * HOST-UNREC (``+km_rom_hex=rom_main_unrec.rom.parhex``, ``KM_BOOT_WIPE=0
   KM_UNREC_WIPE=1``): every leg except the DRBG stall and the key-path points,
   with the hooks HK-IRQSET, HK-CPUIRQ, HK-PAR and HK-KPV.
+* HOST walk (HOST image plus ``+km_host_walk=<k>``, k = 1 to 3): the clean
+  boot, then a fixed list of fatal points (WALK_IRQSET, WALK_PARITY) in place
+  of the HOST points. The ROM dispatches and reports a fatal source the same
+  way in both builds; only the sideload and SRAM shreds depend on the wipe
+  predicate (``firmware.adoc``, "Error Recovery"). A walk point therefore
+  grades the report and not the shreds: an HK-IRQSET point has no keys and
+  grades CHK-FATAL-SET and CHK-STATUS-HELD; a parity point grades CHK-PARITY,
+  CHK-PARITY-VAC and its twin's CHK-PARITY-CLEAN. A walk takes no value from
+  the seed: its clean boot runs to WALK_CLEAN_N reads, and it logs no DRAW
+  line.
 
 The testbench LSU master is the SEP host. It reaches the KM only through
 ``km_mailbox_sep`` and writes ``SEP_CPU_CTRL.KM_WIPE_CTRL``,
@@ -96,6 +106,11 @@ Checks (HOST-UNREC unless marked):
   CHK-CRC-FIRST      the CRC fault precedes the policy refusal.
   CHK-NOFLUSH        the key fault keeps the sequence counters.
   CHK-GATE-AFTER     the fault repeats after CMD_RECOV_ACK; a sibling is gated.
+  CHK-KEYCRC-CLASS   after the drawn flip, a flip on the first and then on the last
+                     used word of key A each give 0xFE key_slot_crc, then failure
+                     with no argument, RECOVERABLE_ERR set (CMD_STAT recov_fault
+                     1) and no bank write; CMD_RECOV_ACK clears it (control:
+                     recov_fault 0 before each transfer).
   CHK-RESIDUE        a flip past the key end raises no fault, and HK-KPV counts no
                      read of that word (control: the HK-KPV count of the key-A
                      flip is above 0).
@@ -251,6 +266,7 @@ EVIDENCE_UNREC = (
     "CHK-CRC-FIRST",
     "CHK-NOFLUSH",
     "CHK-GATE-AFTER",
+    "CHK-KEYCRC-CLASS",
     "CHK-RESIDUE",
     "CHK-CPU-TRAP",
     "CHK-PRE-KEYVALID",
@@ -321,6 +337,7 @@ POINT_EVIDENCE_UNREC = {
         "CHK-CRC-FIRST",
         "CHK-NOFLUSH",
         "CHK-GATE-AFTER",
+        "CHK-KEYCRC-CLASS",
         "CHK-RESIDUE",
         "CHK-RESTORE",
     ),
@@ -342,6 +359,48 @@ def _shard_evidence(points: tuple[str, ...], clean_boot: bool) -> tuple[str, ...
 # Shard 1 owns the clean-boot CHK-PARITY-CLEAN; every shard still runs the clean boot.
 SHARD_EVIDENCE_UNREC = {
     k: _shard_evidence(points, clean_boot=k == 1) for k, points in SHARD_POINTS_UNREC.items()
+}
+
+# HOST walk entries (+km_host_walk=<k>). An HK-IRQSET set lists its winner
+# first, then the lower-ranked sources ("Interrupt Priority" order). Walk 1
+# runs five single sources and the wipe_state winner with a lower source; walk
+# 2 runs six further winners, each with one lower source; walk 3 runs six
+# parity cells (memory, lane, first read index N). Each walk has six points.
+WALK_IRQSET = {
+    1: (
+        ("sram_write_lock",),
+        ("drbg_err",),
+        ("otp_sigint",),
+        ("exec",),
+        ("rom_access",),
+        ("wipe_state", "rom_parity"),
+    ),
+    2: (
+        ("rom_parity", "sram_parity"),
+        ("sram_write_lock", "axi_decerr"),
+        ("axi_decerr", "axi_slverr"),
+        ("axi_slverr", "otp_sigint"),
+        ("otp_sigint", "exec"),
+        ("exec", "rom_access"),
+    ),
+}
+WALK_PARITY = {
+    3: (
+        (pl.MEM_ROM, 1, 2),
+        (pl.MEM_ROM, 3, 3),
+        (pl.MEM_SRAM, 0, 1),
+        (pl.MEM_SRAM, 1, 2),
+        (pl.MEM_SRAM, 2, 3),
+        (pl.MEM_SRAM, 3, 4),
+    ),
+}
+# Read count of the clean boot of a walk: the largest N of WALK_PARITY, so a
+# walk takes no value from the seed.
+WALK_CLEAN_N = max(n for pts in WALK_PARITY.values() for _m, _l, n in pts)
+EVIDENCE_WALK = {
+    1: ("CHK-PARITY-CLEAN", "CHK-FATAL-SET", "CHK-STATUS-HELD", "CHK-RESTORE"),
+    2: ("CHK-PARITY-CLEAN", "CHK-FATAL-SET", "CHK-STATUS-HELD", "CHK-RESTORE"),
+    3: ("CHK-PARITY-CLEAN", "CHK-PARITY", "CHK-PARITY-VAC", "CHK-RESTORE"),
 }
 
 # Bounded waits. Each expiry fails the leaf with a named message, or fails the
@@ -727,20 +786,33 @@ class sep_km_fault_inject_rand_test(sep_base_test):
         seed = self.random_seed()
         self.logger.info("INFO-SEED seed=%d", seed)
         self.unrec = self._entry() == "unrec"
+        walk = self._walk()
         entry = ENTRY_UNREC if self.unrec else TEST
         self.required_evidence = EVIDENCE_UNREC if self.unrec else EVIDENCE_HOST
+        if walk is not None:
+            entry = f"{TEST}_host_walk{walk}"
+            self.required_evidence = EVIDENCE_WALK[walk]
         shard = sep_shard(self, SHARD_EVIDENCE_UNREC) if self.unrec else None
         self.chk = SepChkLog(self, entry, seed)
         self.plan = pl.draw_plan(seed)
         pl.check_plan(self.plan)
-        for line in pl.draw_lines(self.plan):
-            self.logger.info("INFO-%s", line)
+        walk_points = self._walk_points(walk) if walk is not None else []
+        if walk is None:
+            for line in pl.draw_lines(self.plan):
+                self.logger.info("INFO-%s", line)
         self.logger.info("INFO-ROM-BUILD km_boot_wipe=0 km_unrec_wipe=%d", int(self.unrec))
         self.logger.info(
             "INFO-ENTRY entry=%s legs selected by +km_rom_hex (%s)",
             "HOST-UNREC" if self.unrec else "HOST",
             IMAGE_UNREC if self.unrec else IMAGE_HOST,
         )
+        if walk is not None:
+            self.logger.info(
+                "INFO-WALK walk=%d clean_n=%d fixed points in place of the HOST points: %s",
+                walk,
+                WALK_CLEAN_N,
+                ",".join(name for name, _ in walk_points),
+            )
 
         self.period_ps = self._whole_ps(self.cfg.sys_clk_period_ns, "clk_i period")
         self.aes_first_clk: int | None = None
@@ -753,11 +825,15 @@ class sep_km_fault_inject_rand_test(sep_base_test):
         self.w_ref = 0
 
         await self._bring_up()
-        await self._clean_run(self.plan.max_parity_n, None, "clean_boot")  # step 2
+        clean_n = self.plan.max_parity_n if walk is None else WALK_CLEAN_N
+        await self._clean_run(clean_n, None, "clean_boot")  # step 2
         if self.unrec:
             for name, point in self._unrec_points():
                 if shard is None or name in SHARD_POINTS_UNREC[shard]:
                     await point()
+        elif walk is not None:
+            for _name, point in walk_points:
+                await point()
         else:
             await self._real_wipe_point()  # steps 3 to 9
             await self._drbg_stall_point()  # step 21
@@ -803,6 +879,36 @@ class sep_km_fault_inject_rand_test(sep_base_test):
             f"{TEST}: +km_rom_hex={arg!r}; the entry needs {IMAGE_HOST} (HOST) or "
             f"{IMAGE_UNREC} (HOST-UNREC)"
         )
+
+    def _walk(self) -> int | None:
+        """The ``+km_host_walk`` entry, or None. A walk runs on the HOST image only."""
+        raw = cocotb.plusargs.get("km_host_walk")
+        if raw is None:
+            return None
+        try:
+            walk = int(raw) if isinstance(raw, str) else None
+        except ValueError:
+            walk = None
+        if walk not in EVIDENCE_WALK or self.unrec:
+            raise AssertionError(
+                f"+km_host_walk={raw!r}: the walks are {sorted(EVIDENCE_WALK)}, on {IMAGE_HOST} only"
+            )
+        return walk
+
+    def _walk_points(self, walk: int) -> list[tuple[str, Callable[[], Awaitable[None]]]]:
+        """The fixed points of a HOST walk, named as in the INFO-WALK line."""
+        if walk in WALK_PARITY:
+            return [
+                (f"parity_{pl.MEM_NAME[m]}{lane}", partial(self._parity_point, m, lane, n))
+                for m, lane, n in WALK_PARITY[walk]
+            ]
+        for names in WALK_IRQSET[walk]:
+            if pl.first_source(names) != names[0]:
+                raise AssertionError(f"walk set {names}: {names[0]} is not its first source")
+        return [
+            ("irqset_" + "+".join(names), partial(self._irqset_point, names, walk=True))
+            for names in WALK_IRQSET[walk]
+        ]
 
     async def _bring_up(self) -> None:
         """Step 1: PROD image, real sense, entropy, engines idle, KM release."""
@@ -1740,12 +1846,48 @@ class sep_km_fault_inject_rand_test(sep_base_test):
         await self._boot("real wipe")  # step 9
 
     # ================================================================ steps 10 and 11
-    async def _irqset_point(self, names: tuple[str, ...]) -> None:
+    async def _walk_pre(self, point: str) -> _Pre:
+        """The pre-state of a walk point: no keys, one CMD_STAT, bit 30 before the injection.
+
+        The CMD_STAT time sets the trap window of the point as in step 4, and
+        bit 30 read 0 is the quiet control of CHK-FATAL-SET.
+        """
+        t0 = self._cyc()
+        code, arg, _ = await self._cmd(KM_CMD_STAT, [])
+        stat_clk = self._cyc() - t0
+        if code != KM_RC_SUCCESS or arg is None or arg & 1:
+            raise AssertionError(f"precondition: {point}: CMD_STAT code={code} arg={_hx(arg)}")
+        pre = _Pre(
+            keyvalid=self._kv(),
+            shared=self._sk(),
+            kpv_words_nonzero=self._kpv()[0],
+            stat_clk=stat_clk,
+            stat_ok=True,
+        )
+        pre.w_clk = QUIET_FACTOR * stat_clk
+        pre.quiet_high = self._b30()
+        self.chk.info(
+            "WALK-PRE",
+            point=point,
+            ctrl_stat_clk=stat_clk,
+            w_clk=pre.w_clk,
+            pic30_high=pre.quiet_high,
+            graded_by="CHK-FATAL-SET",
+        )
+        return pre
+
+    async def _irqset_point(self, names: tuple[str, ...], walk: bool = False) -> None:
+        """One HK-IRQSET point. A walk point has no keys and grades only the report:
+        CHK-FATAL-SET and CHK-STATUS-HELD (``firmware.adoc``, "Interrupt Priority").
+        """
         top = cocotb.top
         await self._fresh(f"before {'+'.join(names)}")
         mask = pl.set_mask(names)
         point = "irqset_" + "+".join(names)
-        pre = await self._precondition(witness=False, point=point)
+        if walk:
+            pre = await self._walk_pre(point)
+        else:
+            pre = await self._precondition(witness=False, point=point)
         watch = _FatalWatch(self)
         watch.start()
         await RisingEdge(top.clk_i)
@@ -1779,6 +1921,12 @@ class sep_km_fault_inject_rand_test(sep_base_test):
             fired=fired,
             enable=f"0x{enable:03x}",
         )
+        if walk:
+            fields["control_quiet"] = pre.quiet_high
+            fields["contract"] = (
+                "key_manager/doc/firmware.adoc:1503-1527(Interrupt_Priority),"
+                ":1015-1034(unrecoverable_codes)"
+            )
         ok = (
             fired == 1
             and enable == mask
@@ -1791,13 +1939,20 @@ class sep_km_fault_inject_rand_test(sep_base_test):
         # The CPU trap sets WIPE_STATE itself (architecture.adoc, "Wipe
         # State"), so that bit cannot show a ROM that clears it.
         held = mask & ~(1 << pl.IRQ_BIT["wipe_state"])
+        held_fields = dict(point="irqset", set=f"0x{held:03x}", status=f"0x{status:03x}")
+        if walk:
+            held_fields["contract"] = (
+                "key_manager/doc/firmware.adoc:1532-1533(fatal_handlers_leave_status),"
+                "key_manager/regs/km_csr.rdl:125-127(IRQ_STATUS_sticky)"
+            )
         self.chk.ok(
             "STATUS-HELD",
             fired == 1 and rose and held != 0 and (status & held) == held,
-            point="irqset",
-            set=f"0x{held:03x}",
-            status=f"0x{status:03x}",
+            **held_fields,
         )
+        if walk:
+            await self._boot("+".join(names))
+            return
         self._shred_first(pre, watch, point)
         # Control: the vault holds keys before the injection.
         self.chk.ok(
@@ -1945,6 +2100,77 @@ class sep_km_fault_inject_rand_test(sep_base_test):
             )
         return run
 
+    async def _recov_fault(self) -> int | None:
+        """CMD_STAT recov_fault (bit 0 of the argument, ``firmware.adoc:208``), None on a failure."""
+        code, arg, _ = await self._cmd(KM_CMD_STAT, [])
+        return None if code != KM_RC_SUCCESS or arg is None else arg & 1
+
+    async def _keycrc_class_legs(self, ha: int, s_a: int, size: int, bit: int) -> None:
+        """CHK-KEYCRC-CLASS: HK-KPV on the first, then on the last used word of key A.
+
+        Each transfer of A to AES gives RESP_RECOVERABLE_FAULT key_slot_crc
+        first and RESP_CMD failure with no argument (``firmware.adoc:979``,
+        :1105-1108), sets RECOVERABLE_ERR (:1921-1922, read as CMD_STAT
+        recov_fault) and writes no key bank. CMD_RECOV_ACK clears it (:1116).
+        Control: recov_fault reads 0 before each transfer, so the fault is the
+        CRC check of that transfer and not the gate. Disabling HK-KPV between the
+        legs restarts its read count.
+        """
+        top = cocotb.top
+        recov_pre = await self._recov_fault()
+        for word in (0, size - 1):
+            await self._set_kpv_flip(0)
+            await self._set_kpv_flip(1, s_a * pl.SLOT_WORDS + word, bit)
+            kv_pre = self._kv()
+            self.bus.start()
+            sent, frames = await self._cmd_frames(KM_CMD_KEY_TRANSFER, [ha, AES_MASK], track=False)
+            await self.bus.stop()
+            flips = self.rd(top.km_kpv_flip_count_o, allow_unknown=True)
+            kv = self._kv()
+            recov = await self._recov_fault()
+            ack, _a, _ = await self._cmd(KM_CMD_RECOV_ACK, [])
+            recov_ack = await self._recov_fault()
+            fault_first = len(frames) == 2 and frames[0].is_fault(
+                KM_RESP_RECOVERABLE_FAULT, pl.CODE_KEY_SLOT_CRC
+            )
+            reply = frames[-1].resp_cmd(KM_CMD_KEY_TRANSFER, sent)
+            self.chk.ok(
+                "KEYCRC-CLASS",
+                recov_pre == 0
+                and flips > 0
+                and fault_first
+                and reply == (KM_RC_FAILURE, None)
+                and recov == 1
+                and self.bus.writes == 0
+                and self.bus.unknown == 0
+                and kv == kv_pre
+                and ack == KM_RC_SUCCESS
+                and recov_ack == 0,
+                contract=(
+                    "key_manager/doc/firmware.adoc:979(key_slot_crc),:1105-1108(fault_first),"
+                    ":1921-1922(RECOVERABLE_ERR),:1116(RECOV_ACK_clears)"
+                ),
+                word_class="first" if word == 0 else "last",
+                word=word,
+                size=size,
+                bit=bit,
+                control_recov_before="none" if recov_pre is None else recov_pre,
+                flips=flips,
+                frames=_ids(frames),
+                first_word=_hx(frames[0].fault_word),
+                code="none" if reply[0] is None else reply[0],
+                arg=_hx(reply[1]),
+                recov_fault="none" if recov is None else recov,
+                bus_bank_writes=self.bus.writes,
+                bus_unknown=self.bus.unknown,
+                kv=_h2(kv),
+                kv_before=_h2(kv_pre),
+                ack=ack,
+                recov_after_ack="none" if recov_ack is None else recov_ack,
+            )
+            recov_pre = recov_ack
+        await self._set_kpv_flip(0)
+
     async def _keycrc_leg(self) -> None:
         p = self.plan
         top = cocotb.top
@@ -2045,6 +2271,7 @@ class sep_km_fault_inject_rand_test(sep_base_test):
         ack2, _a2, _ = await self._cmd(KM_CMD_RECOV_ACK, [])
         b_ok, b_ok_arg, _ = await self._cmd(KM_CMD_KEY_TRANSFER, [hb, AES_MASK])
         kv17 = self._kv()
+        await self._keycrc_class_legs(ha, s_a, len(p.key_a), p.flip_bit)
 
         # Step 18: residue word of key C.
         c2 = self._ctrl_slots()

@@ -2,9 +2,10 @@
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
 """DV-owned specification tables and spec-source parsers.
 
-``WINDOWS``, ``PIC``, mailbox sentinels, and ``OUTPUT_REMAP_REGIONS`` are
-the expectation. ABR offsets come from ``abr_reg.rdl``. OpenTitan field value
-codes that the overlay RDL states only in field descriptions come from
+``PIC``, mailbox sentinels and ``OUTPUT_REMAP_REGIONS`` are the expectation.
+``WINDOWS`` comes from the generated memory map and register export. ABR
+offsets come from ``abr_reg.rdl``. OpenTitan field value codes that the
+overlay RDL states only in field descriptions come from
 ``ot_rdl_table_code`` and ``ot_rdl_named_codes``. The module also carries:
 
 * KV register fields, status fields and error codes, from ``kv_def.rdl``;
@@ -12,7 +13,7 @@ codes that the overlay RDL states only in field descriptions come from
 * ESRC FIPS-locked fields, from ``entropy_source.rdl``;
 * aon_timer REGWEN gates and the wakeup prescaler rule;
 * the KMAC strength and key-length walk;
-* BIW lane packing, AXI lane strobes, and the eFuse error-slave read data.
+* AXI lane strobes and the eFuse error-slave read data.
 """
 
 from __future__ import annotations
@@ -22,6 +23,7 @@ from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
 
+from sep_decode_resp import logical_region, sep_map_row
 from sep_reg_meta import sym
 
 _REPO = Path(__file__).resolve().parents[6]
@@ -109,15 +111,29 @@ class MapWindow:
     size: int
 
 
-# From hw/sys/sep/doc/memory_map.adoc. The ABR base is the RDL symbol of the
-# block (hw/sys/sep/regs/sep.rdl).
-_ABR_BASE = sym("ABR_REG_MAP_BASE_ADDR")
+def _map_window(unit: str, base_sym: str) -> MapWindow:
+    """The generated memory-map row that holds register symbol ``base_sym``, inclusive end."""
+    row = sep_map_row(sym(base_sym))
+    return MapWindow(unit, row.base, row.end, row.end + 1 - row.base)
+
+
+# The generated memory map (hw/sys/sep/regs/gen/py/sep_memory_map.py, from
+# hw/sys/sep/regs/include/sep_memory_map.rdl) gives the Local Alias, ABR and EPOOL
+# apertures; the AP and STEE remap windows are RDL symbols
+# (hw/sys/sep/regs/sep.rdl).
+_ALIAS_BASE, _ALIAS_END = logical_region("logical:sep_local_alias")
+_AP_BASE, _AP_SIZE = sym("AP_REGION_MEM_BASE_ADDR"), sym("AP_REGION_MEM_SIZE")
+_STEE_BASE, _STEE_SIZE = sym("STEE_REGION_MEM_BASE_ADDR"), sym("STEE_REGION_MEM_SIZE")
 WINDOWS = {
-    "SEP Local Alias": MapWindow("SEP Local Alias", 0xD000_0000, 0x1_0000_0000, 0x3000_0000),
-    "ABR": MapWindow("ABR", _ABR_BASE, _ABR_BASE + 0xCFFF, 0xD000),
-    "EPOOL": MapWindow("EPOOL", 0x1095_0000, 0x1095_0FFF, 0x1000),
-    "AP Remap Region": MapWindow("AP Remap Region", 0x1100_0000, 0x117F_FFFF, 0x80_0000),
-    "STEE Remap Region": MapWindow("STEE Remap Region", 0x1180_0000, 0x11FF_FFFF, 0x80_0000),
+    "SEP Local Alias": MapWindow(
+        "SEP Local Alias", _ALIAS_BASE, _ALIAS_END + 1, _ALIAS_END + 1 - _ALIAS_BASE
+    ),
+    "ABR": _map_window("ABR", "ABR_REG_MAP_BASE_ADDR"),
+    "EPOOL": _map_window("EPOOL", "ENTROPY_POOL_REG_MAP_BASE_ADDR"),
+    "AP Remap Region": MapWindow("AP Remap Region", _AP_BASE, _AP_BASE + _AP_SIZE - 1, _AP_SIZE),
+    "STEE Remap Region": MapWindow(
+        "STEE Remap Region", _STEE_BASE, _STEE_BASE + _STEE_SIZE - 1, _STEE_SIZE
+    ),
 }
 
 # From hw/sys/sep/doc/interrupts.adoc. 1-based PIC source.
@@ -167,29 +183,26 @@ PIC = {
     "Peripheral register-bridge fault": 43,
 }
 
-# Depth: hw/sys/sep/doc/mailbox.adoc:29 ("two FIFOs of eight 64-bit entries").
-# Sentinels: hw/ip/axi_lite_mailbox_unit/regs/axil_mailbox.rdl:37-38 (empty READ_DATA read)
-# and hw/ip/axi_lite_mailbox_unit/doc/interface.adoc, Access Results (WRITE_DATA read).
+# hw/sys/sep/doc/mailbox.adoc:29 ("two FIFOs of eight 64-bit entries").
 MAILBOX_DEPTH = 8
+# hw/ip/axi_lite_mailbox_unit/doc/interface.adoc:50,54;
+# hw/ip/axi_lite_mailbox_unit/regs/axil_mailbox.rdl:37-38 (empty READ_DATA read).
 MAILBOX_EMPTY_SENTINEL = 0xFEEDDEAD
 MAILBOX_WRITE_DATA_RD_SENTINEL = 0xFEEDC0DE
 
 # From hw/sys/sep/doc/fabric.adoc ("Sixteen remap regions").
 OUTPUT_REMAP_REGIONS = 16
 
-# Concurrency depth for the crypto CSR apertures. The graded claim is that
-# concurrent reads each return their own data, which holds at any depth; eight
-# is the most a single SEP master holds outstanding on this path.
+# Concurrency depth for the crypto CSR apertures: a DV-chosen stimulus depth, not
+# a specified limit. The graded claim is that concurrent reads each return their
+# own data, which holds at any depth.
 CRYPTO_CONCURRENT_READS = 8
-
-# DV-owned BIW lane packing: out[i] = (b[i] * b[i+4]) + b[i+8]; out[0] is MSB.
-BIW_TRIPLES = ((0, 4, 8), (1, 5, 9), (2, 6, 10), (3, 7, 11))
-BIW_OUT_SHIFTS = (24, 16, 8, 0)
 
 # KMAC / SHA-3 walk set. SHA-3 strengths and digest sizes are FIPS 202.
 # SHAKE / cSHAKE accept 128 and 256 only (kmac.adoc / kmac.rdl kstrength).
-# Keyed KMAC is cSHAKE plus kmac_en (kmac.adoc). KEY_LEN is a 3-bit choice
-# with no RDL enum; the five widths below are the DV-owned walk.
+# Keyed KMAC is cSHAKE plus kmac_en (kmac.adoc). KEY_LEN.len selects 128, 192,
+# 256, 384 or 512 bits (vendor/lowRISC/opentitan/upstream/hw/ip/kmac/data/kmac.hjson:949-970);
+# the overlay kmac.rdl carries no enum.
 KMAC_SHA3_STRENGTHS = (224, 256, 384, 512)
 KMAC_SHA3_DIGEST_BYTES = {224: 28, 256: 32, 384: 48, 512: 64}
 KMAC_XOF_STRENGTHS = (128, 256)
@@ -200,7 +213,7 @@ def window(unit: str) -> MapWindow:
     try:
         return WINDOWS[unit]
     except KeyError as exc:
-        raise KeyError(f"{unit!r} missing from the DV-owned memory-map table") from exc
+        raise KeyError(f"{unit!r} missing from the memory-map window table") from exc
 
 
 def pic(source: str) -> int:
@@ -691,14 +704,17 @@ def aon_timer_wkup_ticks_per_count(prescaler: int) -> int:
 # lane n. A 32-bit access on a 64-bit bus therefore uses lanes 0-3 when
 # address[2] is 0 and lanes 4-7 when it is 1. Alignment is the protocol's, not
 # any one adapter's: address[1:0] must be 0 for a 32-bit transfer.
+# The SEP fabric data bus is 64 bits (hw/sys/sep/doc/cpu.adoc:48;
+# hw/sys/sep/doc/crypto.adoc:86).
 AXI_BUS_BYTES = 8
 
 # Read data of a JTAG access the eFuse lifecycle demux blocks:
-# hw/ip/efuse/doc/architecture.adoc "the error slave returns an error response
-# with data value 0xbadcab1e". Only the eFuse error slave has a specified read
-# payload. The axi_filter spec (hw/ip/axi_filter/doc/index.adoc, Blocked
-# Transactions) names DECERR and no data, so an inbound-filter deny is graded
-# on the response and on not returning the protected value.
+# hw/ip/efuse/doc/architecture.adoc:415-416 "the error slave returns an
+# SLVERR response with data value `0xBADCAB1E`". Only the eFuse error slave
+# has a specified read payload. The axi_filter spec
+# (hw/ip/axi_filter/doc/index.adoc, Blocked Transactions) names DECERR and no
+# data, so an inbound-filter deny is graded on the response and on not
+# returning the protected value.
 EFUSE_ERR_SLV_RDATA = 0xBADC_AB1E
 
 
@@ -713,15 +729,13 @@ def axi_lane_strobe(addr: int, access_bytes: int = 4, bus_bytes: int = AXI_BUS_B
 
 
 def _selftest() -> None:
-    # The register-block bases the transcribed windows carry are the RDL's.
+    # The EPOOL map row starts at the RDL register-block base.
     assert window("EPOOL").base == sym("ENTROPY_POOL_REG_MAP_BASE_ADDR")
     assert pic("CSRNG command request done") == 24
     assert pic("KM mailbox IRQ") == 15
     assert agg_from_pic("KM mailbox IRQ") == 14
     assert agg_from_pic("Adams Bridge notification") == 35
     assert MAILBOX_DEPTH == 8
-    assert BIW_TRIPLES[0] == (0, 4, 8)
-    assert BIW_OUT_SHIFTS[0] == 24
     assert KMAC_SHA3_STRENGTHS == (224, 256, 384, 512)
     assert KMAC_XOF_STRENGTHS == (128, 256)
     assert abr_off("MLDSA_CTRL") == 0x10
