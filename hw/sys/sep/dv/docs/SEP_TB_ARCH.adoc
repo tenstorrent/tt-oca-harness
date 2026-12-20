@@ -497,9 +497,24 @@ Observation probe groups:
   force): `csrng_word_ready_o` of the CSRNG seed adapter of the DRBG
   (`u_csrng_seed_adapter`), the ready of the packer that takes each ESRC
   word that `esrc_compress_vld_o` offers. No register shows whether an
-  offered word was taken or dropped. Owner: `sep_drbg_cmd_sequence_rand_test`,
+  offered word was taken or dropped. Owners: `sep_drbg_cmd_sequence_rand_test`,
   which counts the offered words taken and dropped and logs the counts
-  (INFO-DRBG-SEED-INGRESS).
+  (INFO-DRBG-SEED-INGRESS), and `sep_esrc_e2e_fifo_closed_test` (source module
+  `cocotb/tests/system/sep_esrc_e2e_smoke_test.py`), which counts the words
+  taken between seed pushes (CHK-SEED-PACK-COUNT).
+* DRBG seed handshake taps (`drbg_seed_valid_o`, `drbg_es_ack_o`, read-only,
+  no force): `seed_queue_valid_o` of the CSRNG seed adapter
+  (`u_csrng_seed_adapter`) and `entropy_src_hw_if_i.es_ack` of the CSRNG
+  (`u_csrng`), the valid and acknowledge of each seed the DRBG CSRNG takes.
+  No register shows the seed handshake. Owners: `sep_esrc_e2e_fifo_closed_test`
+  (a rise of `drbg_seed_valid_o` is a seed push, CHK-SEED-PACK-COUNT), the
+  DRBG scoreboard (`cocotb/env/sep_drbg_scoreboard.py`), the seed wait of
+  `cocotb/tests/sep_base_test.py`, `sep_drbg_cmd_sequence_rand_test`,
+  `sep_trng_reset_recovery_test`, `sep_crypto_edn_round_robin_grant_test`,
+  `sep_rom_entropy_lock_order_test`, the KM mailbox sequence
+  (`cocotb/seq_lib/sep_km_mailbox_seq.py`), the DRBG bring-up sequence
+  (`cocotb/seq_lib/sep_drbg_mode_bringup_seq.py`) and the functional coverage
+  sampler (`sep_fcov` in `tb/tb_top.sv`).
 * RMA-SIP token-digest latch probes (`token_digest_*`).
 * eFuse and lifecycle taps (read-only, no force). `efuse_shim_cmd_*_o`, the
   post-guard fuse command at the `sep` output `efuse_shim_command_req_o`

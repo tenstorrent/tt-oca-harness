@@ -14,9 +14,10 @@ HT_WATERMARK :810-818; hw/ip/entropy_source/doc/architecture.adoc:131,133):
                    selector reads back as written (rdl:802, sw = rw), which proves the
                    write reached the DUT.
   CHK-NO-ARM-FALL  in each arm leg and the unsupported leg, the MODULE_ENABLE = 0 write
-                   leaves HT_WATERMARK at the entry value, which differs from the arm
-                   value by construction: the rising edge arms (rdl:811), the fall
-                   does not.
+                   leaves HT_WATERMARK at the entry value on a read right after the
+                   write and on a second read 64 clk_i cycles later; the entry value
+                   differs from the arm value by construction: the rising edge arms
+                   (rdl:811), the fall does not.
   CHK-ARM-MEN      a MODULE_ENABLE pulse arms 0x0000 for a high-watermark mode and
                    0xFFFF for a low-watermark mode (rdl:811). The entry arm of each leg
                    (the opposite polarity) is graded the same way, and its pulse must
@@ -83,7 +84,7 @@ from __future__ import annotations
 
 import cocotb
 import pyuvm
-from cocotb.triggers import NextTimeStep, RisingEdge
+from cocotb.triggers import ClockCycles, NextTimeStep, RisingEdge
 from env.sep_chk_log import SepChkLog
 from env.sep_esrc_pattern_noise import (
     NUM_LANES,
@@ -128,6 +129,9 @@ _SOURCE_LEGS: dict[int, tuple[LanePattern, int]] = {
     MARKOV_LO: (Square(32, 0), _WINDOW_LEG_WORDS),
 }
 _SOURCE_CYCLES_PER_WORD_BOUND = 64
+# Gap between the two CHK-NO-ARM-FALL reads. No text bounds the arm latency; this
+# is a DV choice, and a fall path that arms within it fails.
+_FALL_HOLD_CYCLES = 64
 
 
 @pyuvm.test()
@@ -139,11 +143,13 @@ class sep_esrc_ht_watermark_arming_test(sep_base_test):
         the rising edge arms (rdl:811), so the caller grades the arm after this."""
         await ht.module_enable_fall()
         at_fall = await ht.read_watermark()
+        await ClockCycles(cocotb.top.clk_i, _FALL_HOLD_CYCLES)
+        later = await ht.read_watermark()
         self._grade(
             "CHK-NO-ARM-FALL",
-            at_fall == entry,
-            f"{what} after MODULE_ENABLE=0 HT_WATERMARK 0x{entry:04x} -> 0x{at_fall:04x} "
-            f"want 0x{entry:04x}",
+            at_fall == entry and later == entry,
+            f"{what} after MODULE_ENABLE=0 HT_WATERMARK 0x{entry:04x} -> 0x{at_fall:04x}, "
+            f"+{_FALL_HOLD_CYCLES} clk_i -> 0x{later:04x} want 0x{entry:04x}",
         )
         await ht.module_enable_rise()
 

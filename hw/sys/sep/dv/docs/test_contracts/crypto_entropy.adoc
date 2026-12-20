@@ -1868,11 +1868,11 @@ The APT and Markov tests compare at window boundaries (`hw/ip/entropy_source/doc
 |CTRL-ARM-ENTRY-PRE
 |Bench guard, no DUT golden. The `HT_WATERMARK` value read before each entry pulse, after any pre-arm, differs from the entry arm value, so the entry pulse must move the watermark. An equal value logs `CTRL-ARM-ENTRY-PRE absent` and `CTRL-MISSING ARM-ENTRY-PRE` and fails the leaf. Evidence: `CTRL-ARM-ENTRY-PRE seen: seed=<n> sel=<sel> pre=0x<p> entry=0x<e>`.
 |CHK-NO-ARM-FALL
-|In each arm leg and the unsupported-selector leg, the `CTRL.MODULE_ENABLE` = 0 write leaves `HT_WATERMARK` at the entry value, which differs from the arm value by construction; the next grade reads the arm after the 0→1 write. A DUT that arms on the falling edge, or while disabled, fails. Golden: `hw/ip/entropy_source/regs/entropy_source.rdl:811` (a rising edge arms) and `hw/ip/entropy_source/doc/architecture.adoc:133` ("armed by a `CTRL.MODULE_ENABLE` 0-to-1 transition"). Evidence: `CHK-NO-ARM-FALL PASS seed=<n> detail=<sel>/<path> after MODULE_ENABLE=0 HT_WATERMARK 0x<e> -> 0x<e> want 0x<e>`.
+|In each arm leg and the unsupported-selector leg, the `CTRL.MODULE_ENABLE` = 0 write leaves `HT_WATERMARK` at the entry value, which differs from the arm value by construction. The test reads `HT_WATERMARK` right after the write and again 64 `clk_i` cycles later (`_FALL_HOLD_CYCLES`), and both reads must equal the entry value, so a fall path that arms within that gap also fails. The next grade reads the arm after the 0→1 write. A DUT that arms on the falling edge, or while disabled, fails. Golden: `hw/ip/entropy_source/regs/entropy_source.rdl:811` (a rising edge arms) and `hw/ip/entropy_source/doc/architecture.adoc:133` ("armed by a `CTRL.MODULE_ENABLE` 0-to-1 transition"). Evidence: `CHK-NO-ARM-FALL PASS: seed=<n> detail='<sel>/<path> after MODULE_ENABLE=0 HT_WATERMARK 0x<e> -> 0x<e>, +64 clk_i -> 0x<e> want 0x<e>'`.
 |CHK-NO-REARM
 |A selector write leaves `HT_WATERMARK` at the entry value. Before the watermark read, the selector reads back as written (`HT_WATERMARK_NUM` is `sw = rw`), and the entry value differs from the arm value of the written selector. A write that never reached the DUT, or a write that re-arms or moves the watermark, fails. Golden: `hw/ip/entropy_source/regs/entropy_source.rdl:800` ("Changing the selection preserves the current watermark") and `hw/ip/entropy_source/doc/architecture.adoc:131`; the readback probe is `hw/ip/entropy_source/regs/entropy_source.rdl:802`.
 |CHK-UNSUPPORTED
-|After a write of an illegal selector (5 to 15) the next MODULE_ENABLE 0→1 arms `0x0000`, the arm value of a high code, and the selector write alone does not move the watermark (`CHK-NO-REARM` on the unsupported value). The entry arms `0xFFFF` (`APT_LO`), so a write that never reached the DUT arms `0xFFFF` and fails. Within the pulse, after the `MODULE_ENABLE` = 0 write, `HT_WATERMARK` still reads `0xFFFF`, so a DUT that arms on the fall fails. Golden: `hw/ip/entropy_source/regs/entropy_source.rdl:805` ("Unsupported values select REPCNT_HI") and `:811`; `hw/ip/entropy_source/doc/architecture.adoc:133`.
+|After a write of an illegal selector (5 to 15) the next MODULE_ENABLE 0→1 arms `0x0000`, the arm value of a high code, and the selector write alone does not move the watermark (`CHK-NO-REARM` on the unsupported value). The entry arms `0xFFFF` (`APT_LO`), so a write that never reached the DUT arms `0xFFFF` and fails. Within the pulse, after the `MODULE_ENABLE` = 0 write, `HT_WATERMARK` still reads `0xFFFF` on both CHK-NO-ARM-FALL reads, so a DUT that arms on the fall fails. Golden: `hw/ip/entropy_source/regs/entropy_source.rdl:805` ("Unsupported values select REPCNT_HI") and `:811`; `hw/ip/entropy_source/doc/architecture.adoc:133`.
 |INFO-HT-UNSUP-SEL
 |The `HT_WATERMARK_NUM` readback after the write of the illegal selector. Logged and not graded: `hw/ip/entropy_source/regs/entropy_source.rdl:805` states which source an unsupported value selects, not the stored or read value. No golden.
 |CHK-LOW-FALL
@@ -1922,8 +1922,8 @@ watermark together; no vehicle asserts that pair.
 |`CTRL-MISSING ARM-ENTRY-PRE: sel=REPCNT_HI pre=0x0 entry=0x0`
 
 |CHK-NO-ARM-FALL
-|The test pulses `MODULE_ENABLE` between the fall and the read, so an arming edge occurs where the fall must not arm.
-|`CHK-NO-ARM-FALL FAIL: detail='REPCNT_HI/module_enable after MODULE_ENABLE=0 HT_WATERMARK 0xffff -> 0x0 want 0xffff'`
+|The test pulses `MODULE_ENABLE` between the fall and the first read, so an arming edge occurs where the fall must not arm.
+|`CHK-NO-ARM-FALL FAIL: detail='REPCNT_HI/module_enable after MODULE_ENABLE=0 HT_WATERMARK 0xffff -> 0x0000, +64 clk_i -> 0x0000 want 0xffff'`
 
 |CHK-NO-REARM
 |The test pulses `MODULE_ENABLE` right after the selector write, so the write re-arms.

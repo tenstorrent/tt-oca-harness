@@ -70,7 +70,9 @@ Checkers:
                     ignored leg, or from the end of the previous gap, to the
                     burst start (changes_outside); and each change of bit k
                     holds at least two clk_i cycles (min_hold_clk). A toggle
-                    needs a rising edge of the failure (architecture.adoc:73),
+                    needs a rising edge of the failure (last sentence of
+                    hw/ip/entropy_source/doc/architecture.adoc:73), the
+                    failure is a clk_i signal (architecture.adoc:75, :94),
                     and two rising edges of one clk_i signal are at least two
                     cycles apart. The hold after the last change is counted
                     to the end of the gap. The stimulus of a burst is one
@@ -192,7 +194,10 @@ WINDOWS = (256, 512, 2048)
 GAPS = (2, 3, 4)
 DETUNE_BITS = (1 << NUM_LANES) - 1
 
-PROBE_SETTLE = 4  # clocks between a DETUNE write and the probe sample
+# Clocks between a DETUNE write and the probe sample. No spec states this
+# latency, so 4 is a DV choice; a slower DETUNE-to-probe path leaves the probe
+# unequal to the written mask and fails CHK-TUNE-MANUAL rather than passing.
+PROBE_SETTLE = 4
 PERIOD_STROBES = 8
 
 # Clocks the pass label stays 1, so the sampler sees its rise on a clk_i edge.
