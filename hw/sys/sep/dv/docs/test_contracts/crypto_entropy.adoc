@@ -1925,6 +1925,10 @@ watermark together; no vehicle asserts that pair.
 |The test pulses `MODULE_ENABLE` between the fall and the first read, so an arming edge occurs where the fall must not arm.
 |`CHK-NO-ARM-FALL FAIL: detail='REPCNT_HI/module_enable after MODULE_ENABLE=0 HT_WATERMARK 0xffff -> 0x0000, +64 clk_i -> 0x0000 want 0xffff'`
 
+|CHK-NO-ARM-FALL, second read
+|The test pulses `MODULE_ENABLE` between the first and the second read, so the first read holds the entry value and only the second read sees the arm.
+|`CHK-NO-ARM-FALL FAIL: detail='REPCNT_HI/module_enable after MODULE_ENABLE=0 HT_WATERMARK 0xffff -> 0xffff, +64 clk_i -> 0x0000 want 0xffff'`
+
 |CHK-NO-REARM
 |The test pulses `MODULE_ENABLE` right after the selector write, so the write re-arms.
 |`CHK-NO-REARM FAIL: detail='REPCNT_HI selector write: HT_WATERMARK_NUM=0x0 want 0x0, HT_WATERMARK 0xffff -> 0x0 want 0xffff (arm value 0x0 differs from the entry) before module_enable'`
