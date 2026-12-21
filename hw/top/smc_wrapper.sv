@@ -143,6 +143,9 @@ module smc_wrapper #(
   input  logic        chiplet_is_primary_i,
   output logic [63:0] timer_count_o,
 
+  input  logic        smc_core_reset_vector_strap_valid_i,
+  input  logic [55:0] smc_core_reset_vector_strap_i,
+
   input  logic boot_stall_jtag_ovrd_i,
   input  logic boot_stall_jtag_val_i,
   output logic boot_stall_combined_o,
@@ -338,6 +341,8 @@ module smc_wrapper #(
     .smc_init_mem_done_o,
     .chiplet_is_primary_i,
     .timer_count_o,
+    .smc_core_reset_vector_strap_valid_i,
+    .smc_core_reset_vector_strap_i,
     .boot_stall_jtag_ovrd_i,
     .boot_stall_jtag_val_i,
     .boot_stall_combined_o,

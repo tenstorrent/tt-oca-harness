@@ -65,6 +65,12 @@ MK_WARM = 0xD5A7_0003
 MK_DONE = 0xD5A7_0004
 TIMEOUT_CYCLES = 40
 
+# km_rom_drbg_sampler_neg.S only: the word where the warm path stores the mode
+# word it took from the inbound mailbox (0 when the mailbox was empty), and the
+# mode words that select its control-leg action.
+W_N_MODE = 21
+NEG_MODE_WORDS = {"data": 0xD5A7_E001, "status": 0xD5A7_E002, "irq": 0xD5A7_E003}
+
 
 def field(reg: str, name: str, value: int) -> int:
     """Field ``name`` of sampler register ``reg`` extracted from ``value``."""
@@ -116,9 +122,14 @@ class SepKmTreadyMonitor:
     TREADY, or an X/Z TVALID while TREADY is not low. Such a cycle opens no run
     and adds no handshake, so each checker fails on ``take_xz()``, the X/Z
     cycles since the previous checker took them.
+
+    With ``warm=True`` it also samples bit 0 of ``km_cond_rst_probe_o``, the
+    synchronous KM warm reset the sampler takes as ``warm_rst_ni``, in the same
+    cycle as TREADY. ``warm_falls`` lists the first cycle of each low run of
+    that reset; an X/Z sample counts in ``xz`` and opens no low run.
     """
 
-    def __init__(self, test) -> None:
+    def __init__(self, test, *, warm: bool = False) -> None:
         self.test = test
         self.cycle = 0
         self.runs: list[list[int]] = []
@@ -126,6 +137,9 @@ class SepKmTreadyMonitor:
         self.xz = 0
         self._xz_taken = 0
         self._task = None
+        self._warm = warm
+        self.warm_falls: list[int] = []
+        self._warm_low = False
 
     def take_xz(self) -> int:
         """X/Z cycles since the previous call: the window of the calling checker."""
@@ -170,3 +184,11 @@ class SepKmTreadyMonitor:
                 self.runs[-1][1] += 1
                 self.runs[-1][2] += valid
             self.high = bool(ready)
+            if self._warm:
+                warm = self._bit(dut.km_cond_rst_probe_o)
+                if warm is None:
+                    self.xz += 1
+                    continue
+                if warm == 0 and not self._warm_low:
+                    self.warm_falls.append(self.cycle)
+                self._warm_low = warm == 0

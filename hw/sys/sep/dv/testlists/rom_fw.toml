@@ -4410,6 +4410,23 @@ args = [
 ]
 
 [[tests]]
+# STRAP-020, RETRY-020: SPI host STATUS reads return READY 0 through the [S21] bring-up of an SPI
+# boot with rotate_update clear, so the bring-up fails; no fatal status, the primary slot skipped,
+# the backup boots BL1.
+name = "sep_rom_spi_init_fail_skip_test"
+module = "rom_fw.sep_rom_spi_init_fail_skip_test"
+target = "rom_boot"
+firmware = { name = "boot_rom", mode = "boot_rom" }
+seed = 1
+timeout_sec = 7200
+tags = ["boot", "rom", "spi", "error", "cpu", "subsystem"]
+run_modes = ["cpu"]
+args = [
+  "+sep_boot_rom_image={repo_root}/hw/sys/sep/bootrom/prod/build/boot_rom.vmem",
+  "+sep_boot_from_spi",
+]
+
+[[tests]]
 # HOFF-040/-050: a normal boot stamps all four gates, and the self-check runs after the BL1 copy
 # and before EXEC_IMAGE, STARTING_BL1 and the PMP release.
 name = "sep_rom_gate_ledger_pass_test"
@@ -4770,6 +4787,121 @@ run_modes = ["cpu"]
 args = [
   "+sep_boot_rom_image={repo_root}/hw/sys/sep/bootrom/prod/build/boot_rom.vmem",
   "+sep_smc_mem_hex={repo_root}/hw/sys/sep/bootrom/prod/build/oca_smc_mem.hex",
+]
+
+[[tests]]
+# HOFF-050: the located BL1 entry_point is faulted before the copy; the entry record and the
+# complement of the second derivation disagree and the first entry check halts with 0xF004.
+name = "sep_rom_bl1_entry_located_fault_test"
+module = "rom_fw.sep_rom_bl1_entry_located_fault_test"
+target = "rom_boot"
+firmware = { name = "boot_rom", mode = "boot_rom" }
+seed = 1
+timeout_sec = 5400
+tags = ["boot", "rom", "cpu", "handoff", "gate_ledger", "fault", "subsystem"]
+run_modes = ["cpu"]
+args = [
+  "+sep_boot_rom_image={repo_root}/hw/sys/sep/bootrom/prod/build/boot_rom.vmem",
+  "+sep_smc_mem_hex={repo_root}/hw/sys/sep/bootrom/prod/build/oca_smc_mem.hex",
+]
+
+[[tests]]
+# HOFF-050: the complement word is flipped in DCCM before the self-check; the first entry check
+# halts with 0xF004.
+name = "sep_rom_bl1_entry_record_flip_test"
+module = "rom_fw.sep_rom_bl1_entry_record_flip_test"
+target = "rom_boot"
+firmware = { name = "boot_rom", mode = "boot_rom" }
+seed = 1
+timeout_sec = 5400
+tags = ["boot", "rom", "cpu", "handoff", "gate_ledger", "fault", "tcm", "subsystem"]
+run_modes = ["cpu"]
+args = [
+  "+sep_boot_rom_image={repo_root}/hw/sys/sep/bootrom/prod/build/boot_rom.vmem",
+  "+sep_smc_mem_hex={repo_root}/hw/sys/sep/bootrom/prod/build/oca_smc_mem.hex",
+]
+
+[[tests]]
+# HOFF-050/-060: the entry record is flipped in DCCM after the self-check's last read of it; the
+# jump's record-pair term moves mepc 2 GiB and the first fetch takes an instruction-access fault.
+name = "sep_rom_bl1_entry_jump_fault_test"
+module = "rom_fw.sep_rom_bl1_entry_jump_fault_test"
+target = "rom_boot"
+firmware = { name = "boot_rom", mode = "boot_rom" }
+seed = 1
+timeout_sec = 5400
+tags = ["boot", "rom", "cpu", "handoff", "gate_ledger", "fault", "tcm", "pmp", "subsystem"]
+run_modes = ["cpu"]
+args = [
+  "+sep_boot_rom_image={repo_root}/hw/sys/sep/bootrom/prod/build/boot_rom.vmem",
+  "+sep_smc_mem_hex={repo_root}/hw/sys/sep/bootrom/prod/build/oca_smc_mem.hex",
+]
+
+[[tests]]
+# HOFF-050: the first entry evaluation is forced to its pass constant and the complement word is
+# flipped; the second entry check halts with 0xF004.
+name = "sep_rom_bl1_entry_second_eval_test"
+module = "rom_fw.sep_rom_bl1_entry_second_eval_test"
+target = "rom_boot"
+firmware = { name = "boot_rom", mode = "boot_rom" }
+seed = 1
+timeout_sec = 5400
+tags = ["boot", "rom", "cpu", "handoff", "gate_ledger", "fault", "tcm", "subsystem"]
+run_modes = ["cpu"]
+args = [
+  "+sep_boot_rom_image={repo_root}/hw/sys/sep/bootrom/prod/build/boot_rom.vmem",
+  "+sep_smc_mem_hex={repo_root}/hw/sys/sep/bootrom/prod/build/oca_smc_mem.hex",
+]
+
+[[tests]]
+# HOFF-050/-060: with the MANIFEST gate withheld, the self-check call is skipped, the token compare
+# forced and the complement word flipped; the two skew terms combine with OR and the first fetch
+# takes an instruction-access fault at the TOC entry XOR 0x8000_0000.
+name = "sep_rom_bl1_entry_skew_or_test"
+module = "rom_fw.sep_rom_bl1_entry_skew_or_test"
+target = "rom_boot"
+firmware = { name = "boot_rom", mode = "boot_rom" }
+seed = 1
+timeout_sec = 5400
+tags = ["boot", "rom", "cpu", "handoff", "gate_ledger", "fault", "tcm", "subsystem"]
+run_modes = ["cpu"]
+args = [
+  "+sep_boot_rom_image={repo_root}/hw/sys/sep/bootrom/prod/build/boot_rom.vmem",
+  "+sep_smc_mem_hex={repo_root}/hw/sys/sep/bootrom/prod/build/oca_smc_mem.hex",
+]
+
+[[tests]]
+# HOFF-060/PMP-080: the release's region decision is sent to the SEP SRAM arm for an ICCM entry;
+# the first fetch at the TOC entry takes an instruction-access fault.
+name = "sep_rom_bl1_release_region_fault_test"
+module = "rom_fw.sep_rom_bl1_release_region_fault_test"
+target = "rom_boot"
+firmware = { name = "boot_rom", mode = "boot_rom" }
+seed = 1
+timeout_sec = 5400
+tags = ["boot", "rom", "cpu", "handoff", "gate_ledger", "fault", "pmp", "subsystem"]
+run_modes = ["cpu"]
+args = [
+  "+sep_boot_rom_image={repo_root}/hw/sys/sep/bootrom/prod/build/boot_rom.vmem",
+  "+sep_smc_mem_hex={repo_root}/hw/sys/sep/bootrom/prod/build/oca_smc_mem.hex",
+]
+
+[[tests]]
+# MAN-060/HOFF-060: BL1 re-sealed to end at the top of SEP SRAM in the secure SPI image boots
+# from SEP SRAM: BL1_DST=SRAM, the SEP SRAM rule released, the first fetch at the TOC entry, PASS.
+name = "sep_rom_bl1_sram_boot_test"
+module = "rom_fw.sep_rom_bl1_sram_boot_test"
+target = "rom_boot"
+firmware = { name = "boot_rom", mode = "boot_rom" }
+seed = 1
+timeout_sec = 14400
+tags = ["boot", "rom", "cpu", "handoff", "pmp", "spi", "secure", "subsystem", "dv_shortcut"]
+run_modes = ["cpu"]
+args = [
+  "+sep_boot_rom_image={repo_root}/hw/sys/sep/bootrom/prod/build/boot_rom.vmem",
+  "+sep_boot_from_spi",
+  "+sep_efuse_preload={repo_root}/hw/sys/sep/dv/tb/efuse_preloads/efuse_configurations/sep_efuse_lc_prod.toml",
+  "+esrc_noise_force",
 ]
 
 [[tests]]

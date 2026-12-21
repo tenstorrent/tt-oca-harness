@@ -66,15 +66,20 @@ The SMC CPU consists of 4 Rocket RV64 cores. The cores implement the
 RV64GC instruction set, as well as the Zba, Zbb, and Zbs instructions.
 The cores support Machine, Supervisor, and User mode privilege levels.
 
-The CPU cold-reset vector is `0xC004_0000`, corresponding to the start of ROM
-memory -- see the SMC's address map above. Each core's `RESET_VECTOR` register,
-part of the CPU Control block, sets the address the core first fetches from,
-with bit 0 ignored, each time `RESET_CTRL` releases the core after a per-core
-reset, a reset pulse or a warm reset. A warm reset keeps the programmed vectors,
-so a core restarts at its `RESET_VECTOR`, which software can set to a warm-reset
-vector beforehand. A primary reset returns every `RESET_VECTOR` to
-`0xC004_0000`, so a core released after it starts at that address unless
-software writes its `RESET_VECTOR` before that release.
+The CPU cold-reset vector is the boot address the integration selects. An
+integration that selects none uses `0xC004_0000`, the start of ROM memory --
+see the SMC's address map above. Each core's `RESET_VECTOR` register, part of
+the CPU Control block, reads the selected address until software writes it, and
+sets the address the core first fetches from, with bit 0 ignored, each time
+`RESET_CTRL` releases the core after a per-core reset, a reset pulse or a warm
+reset. A warm reset keeps the programmed vectors, so a core restarts at its
+`RESET_VECTOR`, which software can set to a warm-reset vector beforehand. A
+primary reset returns every `RESET_VECTOR` to the selected address, so a core
+released after it starts there unless software writes its `RESET_VECTOR` before
+that release. Writing 1 to `RESET_VECTOR_LOCK` makes every later `RESET_VECTOR`
+write a no-op until the next primary reset, so set it only once software has
+finished writing `RESET_VECTOR`; in the SMU, not before SEP BL1 has restored
+`RESET_VECTOR[0]`.
 
 During early bring-up, it is advised to allow only one core to perform some
 early initialization procedures. Each core's ID can be read from the `mhartid`
@@ -122,22 +127,21 @@ in the Technical Reference Manual give the attributes of every range.
 This section describes how control can reach code in an executable window
 behind the SMC output fabric, and what caching that code gets.
 
-After a cold reset, hardware releases all four cores at the SMC Boot ROM base
-`0xC004_0000`, and no SEP software releases a core for the ROM
-(<<req-SMU-BOOT-HW-040,SMU-BOOT-HW-040>>). That address is the reset value of
-every `RESET_VECTOR` register, a constant of the register definition that no
-strap or fuse changes (see the
+After a cold reset, hardware releases all four cores at the boot address the
+integration selects, which is the SMC Boot ROM base `0xC004_0000` when the
+integration selects none, and no SEP software releases a core for the ROM
+(<<req-SMU-BOOT-HW-040,SMU-BOOT-HW-040>>). Every `RESET_VECTOR` register reads
+that address until software writes it (see the
 ifdef::backend-html5[]
 xref:ocah-docs:smc:cpu.adoc#smc-per-core-reset[SMC CPU reset description]
 endif::backend-html5[]
 ifdef::backend-pdf[]
 https://docs.tenstorrent.com/tt-oca-harness/ocah-docs/latest/smc/cpu.html#smc-per-core-reset[SMC CPU reset description]
 endif::backend-pdf[]
-in the Technical Reference Manual). A different cold-reset vector therefore
-needs an RTL change. A value written to `RESET_VECTOR[n]` takes effect when
-`RESET_CTRL` next releases core `n`, after a held core reset, a reset pulse or
-a warm reset, unless a primary reset returns the register to `0xC004_0000`
-first.
+in the Technical Reference Manual). A value written to `RESET_VECTOR[n]` takes
+effect when `RESET_CTRL` next releases core `n`, after a held core reset, a
+reset pulse or a warm reset, unless a primary reset returns the register to the
+selected address first.
 Code started at a programmed vector does not run the ROM's start-up code. It
 must not rely on the ROM's early initialization, such as the conditional SRAM
 zeroing and the memory-health checks.
@@ -167,7 +171,8 @@ bit does not appear within 10 ms. It stages SMC BL1 in SMC SRAM, verifies its
 hash and measures it. It then sets `RESET_VECTOR[0]` to the SMC BL1 entry and
 pulses hart 0 alone. SMC BL1 answers the challenge from SEP BL1 and parks. After
 the confirmation, SEP BL1 re-hashes the image and restores `RESET_VECTOR[0]` to
-`0xC004_0000`. Neither the confirmation nor the re-hash gates what the SMC
+`0xC004_0000`, the address an integration that selects no boot address uses.
+Neither the confirmation nor the re-hash gates what the SMC
 executes. If a step after the release fails, such as the confirmation or the
 re-hash, SEP BL1 holds hart 0 in reset, records and reports the failure, and
 stops. Otherwise the boot ends with hart 0 parked in SMC BL1 and harts 1 to 3 in
@@ -439,6 +444,7 @@ held core reset, the pulse requests no drain and starts when it is written. To
 restart core `n`:
 
 . Program `RESET_VECTOR[n]` if the core must start at a different address.
+A write while `RESET_VECTOR_LOCK` is set has no effect.
 . Program `CORE_RESET_PULSE_COUNT`. Once the pulse starts, the core stays
 out of reset for `pre_reset_count + 1` SMC clock cycles and is then held in
 reset for `post_reset_count + 1` cycles. The reset values give 9 and 17

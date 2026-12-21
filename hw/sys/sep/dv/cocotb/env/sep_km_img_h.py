@@ -45,6 +45,7 @@ def _define(header: str, name: str) -> int:
 
 KM_SRAM_BASE = _define("key_manager_addr.h", "KEY_MANAGER_SRAM_BASE_ADDR")
 KM_SRAM_SIZE = _define("key_manager_addr.h", "KEY_MANAGER_SRAM_SIZE")
+KM_ROM_SIZE = _define("key_manager_addr.h", "KEY_MANAGER_ROM_SIZE")
 # SRAM_LOCK holds one lock bit per equal region of the KM SRAM.
 SRAM_LOCK_REGIONS = _define("km_csr.h", "KM_CSR__SRAM_LOCK_REG__LOCK_BITS_bw")
 SRAM_REGION_BYTES = KM_SRAM_SIZE // SRAM_LOCK_REGIONS

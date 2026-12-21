@@ -15,6 +15,12 @@
 #
 #   word != 0  bits [31:2] are a KM bus word address (a destination key
 #              aperture); bit 0 selects the access: 0 a store of 0, 1 a load.
+#              Bit 1 set selects a loop instead: with bit 0 clear the image
+#              publishes the loop marker and then loads from the address
+#              forever; with bit 0 set it publishes the store-loop marker and
+#              then stores 0 to the address forever. An access to that
+#              destination is then in flight on most clocks while the host
+#              resets the Key Manager or the destination.
 #              The image W1Cs the two AXI error bits of IRQ_STATUS, reads
 #              IRQ_STATUS back, issues the access, polls IRQ_STATUS a
 #              bounded number of times for an AXI error bit, reads IRQ_STATUS
@@ -32,8 +38,13 @@
 #   [23:16]  leg sequence number, 1 for the first leg, +1 per leg (mod 256)
 #   [15:8]   IRQ_STATUS & (AXI_SLVERR | AXI_DECERR) read back after the W1C,
 #            before the store (both bits clear = the leg started clean)
-#   [7:0]    IRQ_STATUS & (AXI_SLVERR | AXI_DECERR) after the store, or 0xFF
-#            for the park marker
+#   [7:0]    IRQ_STATUS & (AXI_SLVERR | AXI_DECERR) after the store, 0xFF
+#            for the park marker, 0xAA for the load-loop marker, 0xAC for the
+#            store-loop marker, or 0xBB for the boot marker
+#
+# At reset the image publishes the boot marker with sequence number 0, so after
+# a Key Manager reset the host can tell the new boot from the word the last
+# leg left.
 #
 # The host grades every field. The bits are sticky on the B-handshake pulse,
 # so the read after the poll holds every bit the store set.
@@ -59,6 +70,10 @@
                         KM_CSR__IRQ_STATUS_REG__AXI_DECERR_bm)
     .equ POLL_LIMIT,   32
     .equ PARK_MARK,    0xFF
+    .equ LOOP_MARK,    0xAA
+    .equ STORE_LOOP_MARK, 0xAC
+    .equ BOOT_MARK,    0xBB
+    .equ LOOP_SEL,     2
     .equ STORE_MARK,   0x5A5AA5A5
 
     .section .text
@@ -77,12 +92,17 @@ _start:
     li    x9, KEY_MANAGER_KMCSR_IRQ_STATUS_BASE_ADDR
     li    x10, KM_SRAM_BASE
     addi  x5, x0, 0
+    addi  x7, x0, 0
+    addi  x8, x0, BOOT_MARK
+    jal   x13, publish
 
 next_leg:
     jal   x13, wait_mbox
     beqz  x6, park
     andi  x14, x6, 1               # access select
+    andi  x12, x6, LOOP_SEL        # loop select
     andi  x2, x6, -4               # word address
+    bnez  x12, loop_start
 
     addi  x6, x0, AXI_ERR_BITS
     sw    x6, 0(x9)                # W1C both AXI error bits
@@ -121,6 +141,22 @@ park:
     addi  x8, x0, PARK_MARK
     jal   x13, publish
 1:  j     1b
+
+loop_start:
+    addi  x5, x5, 1
+    andi  x5, x5, 0xFF
+    addi  x7, x0, 0
+    addi  x8, x0, LOOP_MARK
+    beqz  x14, 3f
+    addi  x8, x0, STORE_LOOP_MARK
+3:  jal   x13, publish
+    bnez  x14, store_loop
+2:  lw    x11, 0(x2)               # the load the Key Manager reset must drain
+    j     2b
+
+store_loop:
+4:  sw    x0, 0(x2)                # the store a reset meets in flight
+    j     4b
 
 # --- helpers; x13 holds the return address ---------------------------------
 

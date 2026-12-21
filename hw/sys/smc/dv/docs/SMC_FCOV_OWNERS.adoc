@@ -7,7 +7,7 @@
 [[smc-fcov-owners]]
 ==== Owning tests, measured
 
-Measured on `--items hosted` at commit `5f4179fcc84b` with Verilator 5.052: 622 leaves, 642 points, 612 hit, 30 unhit, 26 hit by exactly one leaf.
+Measured on `--items hosted` at commit `45f263311486` with Verilator 5.052: 622 leaves, 642 points, 613 hit, 29 unhit, 29 hit by exactly one leaf.
 
 A point one leaf alone reaches depends on that leaf: retire or narrow it and
 the point goes dark. A point no leaf reaches carries its policy disposition,
@@ -18,20 +18,20 @@ or `unclassified` when the policy has none.
 [cols="4,1,4,2",options="header",]
 |===
 |Point |Leaves |Owner (hits) |Note
-|`OCAH_AXI_C_AR_HANDSHAKE` |621 |`smc_log_engine_region_size_test@default` (63925) |
+|`OCAH_AXI_C_AR_HANDSHAKE` |621 |`smc_log_engine_region_size_test@default` (69077) |
 |`OCAH_AXI_C_AW_BACKPRESSURE` |21 |`smc_cpuif_handshake_instances_test@default` (55537) |
 |`OCAH_AXI_C_AW_HANDSHAKE` |565 |`smc_cpuif_handshake_instances_test@default` (47152) |
 |`OCAH_AXI_C_B_BACKPRESSURE` |12 |`smc_cpuif_handshake_instances_test@default` (234097) |
 |`OCAH_AXI_C_B_ERR_RESP` |105 |`smc_accel_window_decode_test@default` (2902) |
 |`OCAH_AXI_C_B_HANDSHAKE` |565 |`smc_cpuif_handshake_instances_test@default` (47152) |
 |`OCAH_AXI_C_R_BACKPRESSURE` |38 |`smc_cpuif_handshake_instances_test@default` (231897) |
-|`OCAH_AXI_C_R_ERR_RESP` |116 |`smc_err_slv_response_content_test@default` (52029) |
-|`OCAH_AXI_C_R_HANDSHAKE` |621 |`smc_log_engine_region_size_test@default` (64009) |
+|`OCAH_AXI_C_R_ERR_RESP` |117 |`smc_err_slv_response_content_test@default` (52029) |
+|`OCAH_AXI_C_R_HANDSHAKE` |621 |`smc_log_engine_region_size_test@default` (69161) |
 |`OCAH_AXI_C_W_BACKPRESSURE` |95 |`smc_zeroer_sram_init_test@default` (158441) |
 |`OCAH_AXI_C_W_HANDSHAKE` |565 |`smc_zeroer_sram_init_test@default` (82798) |
 |`OCAH_AXI_C_W_PARTIAL_STRB` |486 |`smc_cpuif_handshake_instances_test@default` (19234) |
-|`gen_axi4_rules.OCAH_AXI_C_AR_MULTI_BEAT` |615 |`smc_dma_transfer_matrix_rand_test@default` (8063) |
-|`gen_axi4_rules.OCAH_AXI_C_AW_MULTI_BEAT` |55 |`smc_dma_transfer_matrix_rand_test@default` (6925) |
+|`gen_axi4_rules.OCAH_AXI_C_AR_MULTI_BEAT` |615 |`smc_dma_transfer_matrix_rand_test@default` (3564) |
+|`gen_axi4_rules.OCAH_AXI_C_AW_MULTI_BEAT` |55 |`smc_dma_transfer_matrix_rand_test@default` (5123) |
 |===
 
 ===== `u_*_axil_sva`
@@ -39,15 +39,15 @@ or `unclassified` when the policy has none.
 [cols="4,1,4,2",options="header",]
 |===
 |Point |Leaves |Owner (hits) |Note
-|`OCAH_AXI_C_AR_HANDSHAKE` |550 |`smc_err_slv_response_content_test@default` (32527) |
+|`OCAH_AXI_C_AR_HANDSHAKE` |550 |`smc_log_engine_region_size_test@default` (34181) |
 |`OCAH_AXI_C_AW_BACKPRESSURE` |37 |`smc_cpuif_handshake_instances_test@default` (29961) |
 |`OCAH_AXI_C_AW_HANDSHAKE` |543 |`smc_err_slv_response_content_test@default` (30200) |
 |`OCAH_AXI_C_B_BACKPRESSURE` |13 |`smc_cpuif_handshake_instances_test@default` (43323) |
 |`OCAH_AXI_C_B_ERR_RESP` |68 |`smc_err_slv_response_content_test@default` (30120) |
 |`OCAH_AXI_C_B_HANDSHAKE` |543 |`smc_err_slv_response_content_test@default` (30200) |
-|`OCAH_AXI_C_R_BACKPRESSURE` |14 |`smc_cpuif_handshake_instances_test@default` (30196) |
+|`OCAH_AXI_C_R_BACKPRESSURE` |13 |`smc_cpuif_handshake_instances_test@default` (30196) |
 |`OCAH_AXI_C_R_ERR_RESP` |83 |`smc_err_slv_response_content_test@default` (31905) |
-|`OCAH_AXI_C_R_HANDSHAKE` |550 |`smc_err_slv_response_content_test@default` (32527) |
+|`OCAH_AXI_C_R_HANDSHAKE` |550 |`smc_log_engine_region_size_test@default` (34181) |
 |`OCAH_AXI_C_W_BACKPRESSURE` |128 |`smc_cpuif_handshake_instances_test@default` (56352) |
 |`OCAH_AXI_C_W_HANDSHAKE` |543 |`smc_err_slv_response_content_test@default` (30200) |
 |`OCAH_AXI_C_W_PARTIAL_STRB` |257 |`smc_filter_remap_bitwalk_test@default` (766) |
@@ -58,15 +58,15 @@ or `unclassified` when the policy has none.
 [cols="4,1,4,2",options="header",]
 |===
 |Point |Leaves |Owner (hits) |Note
-|`OCAH_AXI_C_AR_HANDSHAKE` |82 |`smc_spm_bank_walk_test@default` (3573) |
+|`OCAH_AXI_C_AR_HANDSHAKE` |83 |`smc_spm_bank_walk_test@default` (3573) |
 |`OCAH_AXI_C_AW_BACKPRESSURE` |8 |`smc_warm_reset_inflight_links_test@default` (240349) |
 |`OCAH_AXI_C_AW_HANDSHAKE` |58 |`smc_spm_bank_walk_test@default` (3573) |
 |`OCAH_AXI_C_B_BACKPRESSURE` |0 |none |cover: user
 |`OCAH_AXI_C_B_ERR_RESP` |2 |`smc_axi_fabric_burst_type_islands_test@default` (3) |
 |`OCAH_AXI_C_B_HANDSHAKE` |58 |`smc_spm_bank_walk_test@default` (3573) |
 |`OCAH_AXI_C_R_BACKPRESSURE` |4 |`smc_cpu_reset_timeout_zero_test@default` (65743) |
-|`OCAH_AXI_C_R_ERR_RESP` |0 |none |cover: user
-|`OCAH_AXI_C_R_HANDSHAKE` |82 |`smc_zeroer_sram_init_test@default` (17436) |
+|`OCAH_AXI_C_R_ERR_RESP` |1 |`smc_ecc_codeword_ded_test@default` (1) |single
+|`OCAH_AXI_C_R_HANDSHAKE` |83 |`smc_zeroer_sram_init_test@default` (17436) |
 |`OCAH_AXI_C_W_BACKPRESSURE` |16 |`smc_warm_reset_inflight_links_test@default` (240348) |
 |`OCAH_AXI_C_W_HANDSHAKE` |58 |`smc_zeroer_sram_init_test@default` (49430) |
 |`OCAH_AXI_C_W_PARTIAL_STRB` |25 |`smc_wdt_register_map_test@default` (281) |
@@ -81,16 +81,16 @@ or `unclassified` when the policy has none.
 |Point |Leaves |Owner (hits) |Note
 |`OCAH_AXI_C_AR_HANDSHAKE` |614 |`smc_dfd_trace_writeout_phase_test@default` (260) |
 |`OCAH_AXI_C_AW_BACKPRESSURE` |0 |none |cover: user
-|`OCAH_AXI_C_AW_HANDSHAKE` |5 |`smc_ecc_fault_inject_test@default` (20) |
+|`OCAH_AXI_C_AW_HANDSHAKE` |5 |`smc_ecc_fault_inject_test@default` (16) |
 |`OCAH_AXI_C_B_BACKPRESSURE` |0 |none |cover: user
 |`OCAH_AXI_C_B_ERR_RESP` |0 |none |cover: user
-|`OCAH_AXI_C_B_HANDSHAKE` |5 |`smc_ecc_fault_inject_test@default` (20) |
+|`OCAH_AXI_C_B_HANDSHAKE` |5 |`smc_ecc_fault_inject_test@default` (16) |
 |`OCAH_AXI_C_R_BACKPRESSURE` |0 |none |cover: user
 |`OCAH_AXI_C_R_ERR_RESP` |0 |none |cover: user
 |`OCAH_AXI_C_R_HANDSHAKE` |613 |`smc_dfd_trace_writeout_phase_test@default` (2080) |
-|`OCAH_AXI_C_W_BACKPRESSURE` |5 |`smc_ecc_fault_inject_test@default` (20) |
-|`OCAH_AXI_C_W_HANDSHAKE` |5 |`smc_ecc_fault_inject_test@default` (20) |
-|`OCAH_AXI_C_W_PARTIAL_STRB` |5 |`smc_ecc_fault_inject_test@default` (20) |
+|`OCAH_AXI_C_W_BACKPRESSURE` |5 |`smc_ecc_fault_inject_test@default` (16) |
+|`OCAH_AXI_C_W_HANDSHAKE` |5 |`smc_ecc_fault_inject_test@default` (16) |
+|`OCAH_AXI_C_W_PARTIAL_STRB` |5 |`smc_ecc_fault_inject_test@default` (16) |
 |`gen_axi4_rules.OCAH_AXI_C_AR_MULTI_BEAT` |614 |`smc_dfd_trace_writeout_phase_test@default` (260) |
 |`gen_axi4_rules.OCAH_AXI_C_AW_MULTI_BEAT` |0 |none |cover: user
 |===
@@ -102,16 +102,16 @@ or `unclassified` when the policy has none.
 |Point |Leaves |Owner (hits) |Note
 |`OCAH_AXI_C_AR_HANDSHAKE` |614 |`smc_dfd_trace_writeout_phase_test@default` (260) |
 |`OCAH_AXI_C_AW_BACKPRESSURE` |0 |none |cover: user
-|`OCAH_AXI_C_AW_HANDSHAKE` |5 |`smc_ecc_fault_inject_test@default` (20) |
+|`OCAH_AXI_C_AW_HANDSHAKE` |5 |`smc_ecc_fault_inject_test@default` (16) |
 |`OCAH_AXI_C_B_BACKPRESSURE` |0 |none |cover: user
 |`OCAH_AXI_C_B_ERR_RESP` |0 |none |cover: user
-|`OCAH_AXI_C_B_HANDSHAKE` |5 |`smc_ecc_fault_inject_test@default` (20) |
+|`OCAH_AXI_C_B_HANDSHAKE` |5 |`smc_ecc_fault_inject_test@default` (16) |
 |`OCAH_AXI_C_R_BACKPRESSURE` |0 |none |cover: user
 |`OCAH_AXI_C_R_ERR_RESP` |0 |none |cover: user
 |`OCAH_AXI_C_R_HANDSHAKE` |613 |`smc_dfd_trace_writeout_phase_test@default` (2080) |
-|`OCAH_AXI_C_W_BACKPRESSURE` |5 |`smc_ecc_fault_inject_test@default` (20) |
-|`OCAH_AXI_C_W_HANDSHAKE` |5 |`smc_ecc_fault_inject_test@default` (20) |
-|`OCAH_AXI_C_W_PARTIAL_STRB` |5 |`smc_ecc_fault_inject_test@default` (20) |
+|`OCAH_AXI_C_W_BACKPRESSURE` |5 |`smc_ecc_fault_inject_test@default` (16) |
+|`OCAH_AXI_C_W_HANDSHAKE` |5 |`smc_ecc_fault_inject_test@default` (16) |
+|`OCAH_AXI_C_W_PARTIAL_STRB` |5 |`smc_ecc_fault_inject_test@default` (16) |
 |`gen_axi4_rules.OCAH_AXI_C_AR_MULTI_BEAT` |614 |`smc_dfd_trace_writeout_phase_test@default` (260) |
 |`gen_axi4_rules.OCAH_AXI_C_AW_MULTI_BEAT` |0 |none |cover: user
 |===
@@ -121,20 +121,20 @@ or `unclassified` when the policy has none.
 [cols="4,1,4,2",options="header",]
 |===
 |Point |Leaves |Owner (hits) |Note
-|`OCAH_AXI_C_AR_HANDSHAKE` |30 |`smc_dma_transfer_matrix_rand_test@default` (12622) |
+|`OCAH_AXI_C_AR_HANDSHAKE` |30 |`smc_dma_transfer_matrix_rand_test@default` (6817) |
 |`OCAH_AXI_C_AW_BACKPRESSURE` |5 |`smc_dma_decouple_rw_test@default` (37602) |
-|`OCAH_AXI_C_AW_HANDSHAKE` |47 |`smc_dma_transfer_matrix_rand_test@default` (12622) |
+|`OCAH_AXI_C_AW_HANDSHAKE` |47 |`smc_dma_transfer_matrix_rand_test@default` (6817) |
 |`OCAH_AXI_C_B_BACKPRESSURE` |0 |none |cover: user
-|`OCAH_AXI_C_B_ERR_RESP` |6 |`smc_sys_out_error_inject_rand_test@default` (12) |
-|`OCAH_AXI_C_B_HANDSHAKE` |47 |`smc_dma_transfer_matrix_rand_test@default` (12622) |
+|`OCAH_AXI_C_B_ERR_RESP` |6 |`smc_zeroer_resp_unchecked_test@default` (10) |
+|`OCAH_AXI_C_B_HANDSHAKE` |47 |`smc_dma_transfer_matrix_rand_test@default` (6817) |
 |`OCAH_AXI_C_R_BACKPRESSURE` |9 |`smc_dma_decouple_rw_test@default` (19449) |
-|`OCAH_AXI_C_R_ERR_RESP` |2 |`smc_sys_out_error_inject_rand_test@default` (4) |
-|`OCAH_AXI_C_R_HANDSHAKE` |30 |`smc_dma_transfer_matrix_rand_test@default` (52211) |
+|`OCAH_AXI_C_R_ERR_RESP` |2 |`smc_sys_out_error_inject_rand_test@default` (7) |
+|`OCAH_AXI_C_R_HANDSHAKE` |30 |`smc_dma_transfer_matrix_rand_test@default` (38506) |
 |`OCAH_AXI_C_W_BACKPRESSURE` |47 |`smc_zeroer_sram_init_test@default` (33169) |
-|`OCAH_AXI_C_W_HANDSHAKE` |47 |`smc_dma_transfer_matrix_rand_test@default` (51194) |
-|`OCAH_AXI_C_W_PARTIAL_STRB` |11 |`smc_dma_transfer_matrix_rand_test@default` (9906) |
-|`gen_axi4_rules.OCAH_AXI_C_AR_MULTI_BEAT` |18 |`smc_dma_transfer_matrix_rand_test@default` (8051) |
-|`gen_axi4_rules.OCAH_AXI_C_AW_MULTI_BEAT` |33 |`smc_dma_transfer_matrix_rand_test@default` (6925) |
+|`OCAH_AXI_C_W_HANDSHAKE` |47 |`smc_dma_transfer_matrix_rand_test@default` (40650) |
+|`OCAH_AXI_C_W_PARTIAL_STRB` |11 |`smc_dma_transfer_matrix_rand_test@default` (8025) |
+|`gen_axi4_rules.OCAH_AXI_C_AR_MULTI_BEAT` |18 |`smc_dma_transfer_matrix_rand_test@default` (3552) |
+|`gen_axi4_rules.OCAH_AXI_C_AW_MULTI_BEAT` |33 |`smc_dma_transfer_matrix_rand_test@default` (5123) |
 |===
 
 ===== `u_dma_ctrl_axi_sva`
@@ -164,7 +164,7 @@ or `unclassified` when the policy has none.
 |===
 |Point |Leaves |Owner (hits) |Note
 |`OCAH_AXI_C_AR_HANDSHAKE` |56 |`smc_err_slv_response_content_test@default` (712) |
-|`OCAH_AXI_C_AW_BACKPRESSURE` |2 |`smc_axi_random_stress_test@default` (133) |
+|`OCAH_AXI_C_AW_BACKPRESSURE` |2 |`smc_axi_random_stress_test@default` (142) |
 |`OCAH_AXI_C_AW_HANDSHAKE` |60 |`smc_dma_backpressure_test@default` (401) |
 |`OCAH_AXI_C_B_BACKPRESSURE` |4 |`smc_axi_channel_timing_ports_test@default` (108) |
 |`OCAH_AXI_C_B_ERR_RESP` |20 |`smc_err_slv_response_content_test@default` (153) |
@@ -172,9 +172,9 @@ or `unclassified` when the policy has none.
 |`OCAH_AXI_C_R_BACKPRESSURE` |6 |`smc_warm_reset_inflight_links_test@default` (7946) |
 |`OCAH_AXI_C_R_ERR_RESP` |15 |`smc_err_slv_response_content_test@default` (10061) |
 |`OCAH_AXI_C_R_HANDSHAKE` |56 |`smc_err_slv_response_content_test@default` (10097) |
-|`OCAH_AXI_C_W_BACKPRESSURE` |14 |`smc_err_slv_response_content_test@default` (7566) |
+|`OCAH_AXI_C_W_BACKPRESSURE` |15 |`smc_err_slv_response_content_test@default` (7566) |
 |`OCAH_AXI_C_W_HANDSHAKE` |60 |`smc_err_slv_response_content_test@default` (9419) |
-|`OCAH_AXI_C_W_PARTIAL_STRB` |17 |`smc_axi_random_stress_test@default` (177) |
+|`OCAH_AXI_C_W_PARTIAL_STRB` |17 |`smc_axi_random_stress_test@default` (90) |
 |`gen_axi4_rules.OCAH_AXI_C_AR_MULTI_BEAT` |11 |`smc_err_slv_response_content_test@default` (151) |
 |`gen_axi4_rules.OCAH_AXI_C_AW_MULTI_BEAT` |11 |`smc_err_slv_response_content_test@default` (111) |
 |===
@@ -184,18 +184,18 @@ or `unclassified` when the policy has none.
 [cols="4,1,4,2",options="header",]
 |===
 |Point |Leaves |Owner (hits) |Note
-|`c_ar_during_write` |2 |`smc_axi_random_stress_test@default` (67) |
-|`c_aw_first` |7 |`smc_axi_random_stress_test@default` (105) |
+|`c_ar_during_write` |2 |`smc_axi_random_stress_test@default` (62) |
+|`c_aw_first` |8 |`smc_axi_random_stress_test@default` (100) |
 |`c_aw_w_same_cycle` |57 |`smc_dma_backpressure_test@default` (401) |
-|`c_bid_out_of_order` |2 |`smc_axi_random_stress_test@default` (19) |
-|`c_rd_depth_few` |7 |`smc_axi_random_stress_test@default` (52) |
-|`c_rd_depth_many` |4 |`smc_axi_random_stress_test@default` (80) |
+|`c_bid_out_of_order` |2 |`smc_axi_random_stress_test@default` (32) |
+|`c_rd_depth_few` |7 |`smc_axi_random_stress_test@default` (54) |
+|`c_rd_depth_many` |4 |`smc_axi_random_stress_test@default` (82) |
 |`c_rd_depth_one` |55 |`smc_output_remap_window_test@default` (136) |
 |`c_rd_eight_ids` |0 |none |waive: unreachable
-|`c_rid_out_of_order` |3 |`smc_axi_random_stress_test@default` (24) |
+|`c_rid_out_of_order` |3 |`smc_axi_random_stress_test@default` (27) |
 |`c_w_first` |3 |`smc_axi_channel_timing_ports_test@default` (12) |
-|`c_wr_depth_few` |10 |`smc_axi_random_stress_test@default` (54) |
-|`c_wr_depth_many` |7 |`smc_axi_random_stress_test@default` (80) |
+|`c_wr_depth_few` |11 |`smc_axi_random_stress_test@default` (57) |
+|`c_wr_depth_many` |8 |`smc_axi_random_stress_test@default` (75) |
 |`c_wr_depth_one` |57 |`smc_dma_backpressure_test@default` (401) |
 |===
 
@@ -204,7 +204,7 @@ or `unclassified` when the policy has none.
 [cols="4,1,4,2",options="header",]
 |===
 |Point |Leaves |Owner (hits) |Note
-|`OCAH_AXI_C_AR_HANDSHAKE` |7 |`smc_log_engine_region_size_test@default` (287) |
+|`OCAH_AXI_C_AR_HANDSHAKE` |7 |`smc_log_engine_region_size_test@default` (319) |
 |`OCAH_AXI_C_AW_BACKPRESSURE` |0 |none |cover: user
 |`OCAH_AXI_C_AW_HANDSHAKE` |0 |none |cover: user
 |`OCAH_AXI_C_B_BACKPRESSURE` |0 |none |cover: user
@@ -212,7 +212,7 @@ or `unclassified` when the policy has none.
 |`OCAH_AXI_C_B_HANDSHAKE` |0 |none |cover: user
 |`OCAH_AXI_C_R_BACKPRESSURE` |0 |none |cover: user
 |`OCAH_AXI_C_R_ERR_RESP` |2 |`smc_log_engine_intr_mask_test@default` (6) |
-|`OCAH_AXI_C_R_HANDSHAKE` |7 |`smc_log_engine_region_size_test@default` (287) |
+|`OCAH_AXI_C_R_HANDSHAKE` |7 |`smc_log_engine_region_size_test@default` (319) |
 |`OCAH_AXI_C_W_BACKPRESSURE` |0 |none |cover: user
 |`OCAH_AXI_C_W_HANDSHAKE` |0 |none |cover: user
 |`OCAH_AXI_C_W_PARTIAL_STRB` |0 |none |cover: user
@@ -226,14 +226,14 @@ or `unclassified` when the policy has none.
 |`c_ar_during_write` |6 |`smc_cpuif_handshake_instances_test@default` (296) |
 |`c_aw_first` |13 |`smc_cpuif_handshake_instances_test@default` (4672) |
 |`c_aw_w_same_cycle` |558 |`smc_cpuif_handshake_instances_test@default` (18110) |
-|`c_bid_out_of_order` |6 |`smc_axi_random_stress_test@default` (4) |
-|`c_rd_depth_few` |32 |`smc_cpuif_handshake_instances_test@default` (4328) |
-|`c_rd_depth_many` |20 |`smc_cpuif_handshake_instances_test@default` (8288) |
-|`c_rd_depth_one` |595 |`smc_log_engine_region_size_test@default` (31813) |
+|`c_bid_out_of_order` |6 |`smc_axi_random_stress_test@default` (5) |
+|`c_rd_depth_few` |31 |`smc_cpuif_handshake_instances_test@default` (4328) |
+|`c_rd_depth_many` |19 |`smc_cpuif_handshake_instances_test@default` (8288) |
+|`c_rd_depth_one` |596 |`smc_log_engine_region_size_test@default` (34373) |
 |`c_rd_eight_ids` |13 |`smc_cpuif_handshake_instances_test@default` (296) |
 |`c_rid_out_of_order` |9 |`smc_cpuif_handshake_instances_test@default` (16) |
-|`c_w_first` |6 |`smc_cpuif_handshake_instances_test@default` (794) |
-|`c_wr_depth_few` |26 |`smc_cpuif_handshake_instances_test@default` (5955) |
+|`c_w_first` |5 |`smc_cpuif_handshake_instances_test@default` (794) |
+|`c_wr_depth_few` |25 |`smc_cpuif_handshake_instances_test@default` (5955) |
 |`c_wr_depth_many` |12 |`smc_cpuif_handshake_instances_test@default` (8288) |
 |`c_wr_depth_one` |558 |`smc_filter_remap_bitwalk_test@default` (9487) |
 |===
@@ -245,8 +245,8 @@ or `unclassified` when the policy has none.
 |Point |Leaves |Owner (hits) |Note
 |`c_avsbus_on_clk_periph` |622 |`smc_beu_register_test@default` (292110) |
 |`c_cpu_retires_on_clk_smc` |616 |`smc_beu_register_test@default` (778840) |
-|`c_octs_tick_on_clk_ref` |14 |`smc_octs_clk_rate_test@default` (15012) |
-|`c_uart_on_clk_periph` |40 |`smc_uart_baud_word_parity_format_test@default` (537) |
+|`c_octs_tick_on_clk_ref` |14 |`smc_octs_clk_rate_test@default` (25735) |
+|`c_uart_on_clk_periph` |41 |`smc_uart_baud_word_parity_format_test@default` (537) |
 |===
 
 ===== `u_smc_clk_fcov`
@@ -259,29 +259,29 @@ or `unclassified` when the policy has none.
 |`c_cg_test_en_override` |2 |`smc_cg_dft_reset_bringup_test@default` (102) |
 |`c_clk_periph_at_minimum_100mhz` |622 |`smc_beu_register_test@default` (1169006) |
 |`c_clk_ratio_periph_equal_ref` |5 |`smc_clk_smc_slower_periph_equal_test@default` (3) |
-|`c_clk_ratio_periph_faster_than_ref` |304 |`smc_beu_register_test@default` (570) |
-|`c_clk_ratio_periph_faster_than_smc` |15 |`smc_octs_clk_rate_test@default` (15) |
+|`c_clk_ratio_periph_faster_than_ref` |303 |`smc_beu_register_test@default` (570) |
+|`c_clk_ratio_periph_faster_than_smc` |14 |`smc_octs_clk_rate_test@default` (28) |
 |`c_clk_ratio_periph_slower_than_ref` |6 |`smc_clk_smc_slower_periph_slower_test@default` (3) |
-|`c_clk_ratio_smc_equal_ref` |6 |`smc_octs_clk_rate_smc_equal_test@default` (13) |
-|`c_clk_ratio_smc_faster_than_periph` |298 |`smc_beu_register_test@default` (570) |
+|`c_clk_ratio_smc_equal_ref` |7 |`smc_octs_clk_rate_test@default` (13) |
+|`c_clk_ratio_smc_faster_than_periph` |297 |`smc_beu_register_test@default` (570) |
 |`c_clk_ratio_smc_faster_than_ref` |299 |`smc_beu_register_test@default` (570) |
-|`c_clk_ratio_smc_slower_than_ref` |11 |`smc_octs_clk_rate_test@default` (15) |
+|`c_clk_ratio_smc_slower_than_ref` |10 |`smc_octs_clk_rate_test@default` (15) |
 |`c_dma_busy_fe0_be0` |44 |`smc_axil_endpoint_prot_sweep_test@default` (240144) |
-|`c_dma_busy_fe0_be1` |30 |`smc_dma_transfer_matrix_rand_test@default` (21991) |
+|`c_dma_busy_fe0_be1` |30 |`smc_dma_backpressure_rand_test@default` (24850) |
 |`c_dma_busy_fe1_be0` |1 |`smc_dma_completion_status_test@default` (1) |single
 |`c_dma_busy_fe1_be1` |31 |`smc_dma_decouple_rw_test@default` (68860) |
 |`c_dma_busy_seen` |31 |`smc_dma_decouple_rw_test@default` (83987) |
 |`c_dma_cg_closed` |3 |`smc_rdl_field_sweep_test@default` (2548) |
-|`c_dma_cg_open` |8 |`smc_clk_multi_window_test@default` (4270) |
+|`c_dma_cg_open` |8 |`smc_clk_multi_window_test@default` (4157) |
 |`c_dma_gate_closed_when_idle` |3 |`smc_rdl_field_sweep_test@default` (2548) |
-|`c_dma_gate_hysteresis_window` |8 |`smc_clk_multi_window_test@default` (3654) |
+|`c_dma_gate_hysteresis_window` |8 |`smc_clk_multi_window_test@default` (3541) |
 |`c_dma_gate_open_on_busy` |4 |`smc_clk_multi_window_test@default` (616) |
 |`c_dma_gated_clk_held` |2 |`smc_cg_ctrl_reg_access_test@default` (5) |
-|`c_dma_gated_clk_running` |8 |`smc_clk_multi_window_test@default` (3154) |
+|`c_dma_gated_clk_running` |8 |`smc_clk_multi_window_test@default` (3136) |
 |`c_i2c_cg_closed` |17 |`smc_i2c_target_instance_pair_test@default` (187765) |
 |`c_i2c_cg_open` |17 |`smc_err_slv_response_content_test@default` (5686) |
 |`c_module_gate_disabled` |21 |`smc_i2c_target_instance_pair_test@default` (751058) |
-|`c_module_gate_enabled` |13 |`smc_clk_multi_window_test@default` (3154) |
+|`c_module_gate_enabled` |13 |`smc_clk_multi_window_test@default` (3136) |
 |`c_zeroer_bus_active` |38 |`smc_zeroer_sram_init_test@default` (9114) |
 |`c_zeroer_cg_closed` |6 |`smc_rdl_field_sweep_test@default` (2548) |
 |`c_zeroer_cg_open` |11 |`smc_cg_ctrl_reg_access_test@default` (1155) |
@@ -325,17 +325,17 @@ or `unclassified` when the policy has none.
 [cols="4,1,4,2",options="header",]
 |===
 |Point |Leaves |Owner (hits) |Note
-|`c_all_three_blocks_gated_together` |7 |`smc_dma_cg_activity_test@default` (1260) |
-|`c_dest_contents_match` |26 |`smc_dma_burst_shaping_test@default` (23) |
-|`c_dma_wlast_accepted` |30 |`smc_dma_transfer_matrix_rand_test@default` (12622) |
+|`c_all_three_blocks_gated_together` |7 |`smc_dma_cg_activity_test@default` (1255) |
+|`c_dest_contents_match` |27 |`smc_sys_out_error_inject_rand_test@default` (25) |
+|`c_dma_wlast_accepted` |30 |`smc_dma_transfer_matrix_rand_test@default` (6817) |
 |`c_done0_holds_after_read` |32 |`smc_dma_decouple_rw_test@default` (2137) |
-|`c_done0_set_on_completion` |622 |`smc_dma_transfer_matrix_rand_test@default` (72) |
+|`c_done0_set_on_completion` |622 |`smc_dma_transfer_matrix_rand_test@default` (68) |
 |`c_enable_from_backend_busy` |4 |`smc_clk_multi_window_test@default` (200) |
 |`c_enable_from_frontend_wakeup` |4 |`smc_clk_multi_window_test@default` (384) |
 |`c_gated_when_neither` |3 |`smc_rdl_field_sweep_test@default` (2548) |
-|`c_len_multi_burst` |18 |`smc_dma_transfer_matrix_rand_test@default` (6925) |
+|`c_len_multi_burst` |18 |`smc_dma_transfer_matrix_rand_test@default` (5123) |
 |`c_len_one_byte` |1 |`smc_dma_sanity_test@default` (1) |single
-|`c_len_single_beat` |23 |`smc_dma_transfer_matrix_rand_test@default` (5697) |
+|`c_len_single_beat` |22 |`smc_dma_transfer_matrix_rand_test@default` (1694) |
 |`c_next_id_0_launches_transfer` |31 |`smc_dma_linear_copy_test@default` (49) |
 |`c_next_id_0_nonzero_on_valid_setup` |31 |`smc_dma_linear_copy_test@default` (49) |
 |`c_shared_registers_consumed` |30 |`smc_dma_linear_copy_test@default` (49) |
@@ -354,12 +354,12 @@ or `unclassified` when the policy has none.
 |`c_fuse_sense_done_asserted` |620 |`smc_dfd_trace_writeout_phase_test@default` (65) |
 |`c_jtag_otp_read` |6 |`smc_efuse_jtag_lc_access_matrix_test@default` (81) |
 |`c_jtag_otp_write` |3 |`smc_efuse_jtag_otp_data_walk_test@default` (175) |
-|`c_lc_state_test_dev_tie` |2 |`smc_efuse_jtag_lc_access_matrix_test@default` (205) |
+|`c_lc_state_test_dev_tie` |2 |`smc_efuse_jtag_lc_access_matrix_test@default` (273) |
 |`c_locks_cleared_access_permitted` |4 |`smc_efuse_read_program_timeout_test@default` (2712) |
 |`c_locks_set_access_refused` |12 |`smc_efuse_map_lock_field_enforce_test@default` (116) |
 |`c_read_locked_field_masked` |1 |`smc_efuse_guard_target_test@default` (109) |single
 |`c_read_unlocked_field_returned` |4 |`smc_efuse_read_program_timeout_test@default` (1758) |
-|`c_repair_triggered_by_fuse_sense_done` |5 |`smc_reset_mid_transaction_rand_test@default` (11) |
+|`c_repair_triggered_by_fuse_sense_done` |5 |`smc_reset_mid_transaction_rand_test@default` (12) |
 |`c_shadow_regs_reflect_sensed_values` |620 |`smc_beu_register_test@default` (4673190) |
 |`c_shim_command_issued` |620 |`smc_dfd_trace_writeout_phase_test@default` (39650) |
 |`c_shim_response_consumed` |620 |`smc_dfd_trace_writeout_phase_test@default` (12480) |
@@ -387,9 +387,9 @@ or `unclassified` when the policy has none.
 |`c_internal_addr_high` |607 |`smc_cpuif_handshake_instances_test@default` (43166) |
 |`c_internal_addr_low` |14 |`smc_err_slv_response_content_test@default` (138) |
 |`c_partial_strobe_beat` |477 |`smc_cpuif_handshake_instances_test@default` (9617) |
-|`c_response_id_matches_request_port` |606 |`smc_log_engine_region_size_test@default` (32359) |
-|`c_sep_in_arsize_word` |515 |`smc_log_engine_region_size_test@default` (31621) |
-|`c_sep_in_awburst_fixed` |3 |`smc_sep_in_axi_shape_test@default` (16) |
+|`c_response_id_matches_request_port` |606 |`smc_log_engine_region_size_test@default` (34919) |
+|`c_sep_in_arsize_word` |515 |`smc_log_engine_region_size_test@default` (34181) |
+|`c_sep_in_awburst_fixed` |3 |`smc_sep_in_axi_shape_test@default` (17) |
 |`c_sep_in_awburst_incr` |564 |`smc_cpuif_handshake_instances_test@default` (23576) |
 |`c_sep_in_awburst_wrap` |4 |`smc_sep_in_axi_shape_test@default` (17) |
 |`c_sep_in_awsize_byte` |12 |`smc_regblock_byte_lane_write_sweep_test@default` (74) |
@@ -399,41 +399,41 @@ or `unclassified` when the policy has none.
 |`c_sep_in_r_hold_engaged` |14 |`smc_cpu_reset_timeout_zero_test@default` (65777) |
 |`c_sep_in_wstrb_full` |240 |`smc_zeroer_sram_init_test@default` (32818) |
 |`c_sep_in_wstrb_partial` |477 |`smc_cpuif_handshake_instances_test@default` (9617) |
-|`c_sys_in_r_hold_engaged` |8 |`smc_hang_detector_window_rand_test@default` (32688) |
-|`c_sys_out_ar_accept` |614 |`smc_dma_transfer_matrix_rand_test@default` (12634) |
-|`c_sys_out_aw_accept` |71 |`smc_dma_transfer_matrix_rand_test@default` (12622) |
-|`c_sys_out_bresp_decerr` |5 |`smc_axi_random_stress_test@default` (8) |
-|`c_sys_out_bresp_okay` |71 |`smc_dma_transfer_matrix_rand_test@default` (12622) |
-|`c_sys_out_bresp_slverr` |6 |`smc_sys_out_error_inject_rand_test@default` (6) |
-|`c_sys_out_read_count_advanced` |613 |`smc_dma_transfer_matrix_rand_test@default` (12634) |
-|`c_sys_out_resp_hold_engaged` |19 |`smc_hang_detector_window_rand_test@default` (22954) |
-|`c_sys_out_rresp_decerr` |5 |`smc_axi_random_stress_test@default` (8) |
-|`c_sys_out_rresp_okay` |613 |`smc_dma_transfer_matrix_rand_test@default` (52307) |
-|`c_sys_out_rresp_slverr` |5 |`smc_axi_random_stress_test@default` (6) |
-|`c_sys_out_w_accept` |71 |`smc_dma_transfer_matrix_rand_test@default` (51194) |
-|`c_sys_out_write_count_advanced` |71 |`smc_dma_transfer_matrix_rand_test@default` (12622) |
-|`u_*.c_ar_accept` |602 |`smc_log_engine_region_size_test@default` (31813) |
+|`c_sys_in_r_hold_engaged` |8 |`smc_hang_detector_window_rand_test@default` (21325) |
+|`c_sys_out_ar_accept` |614 |`smc_dma_transfer_matrix_rand_test@default` (6829) |
+|`c_sys_out_aw_accept` |71 |`smc_dma_transfer_matrix_rand_test@default` (6817) |
+|`c_sys_out_bresp_decerr` |5 |`smc_sys_out_error_inject_rand_test@default` (9) |
+|`c_sys_out_bresp_okay` |71 |`smc_dma_transfer_matrix_rand_test@default` (6817) |
+|`c_sys_out_bresp_slverr` |6 |`smc_axi_random_stress_test@default` (9) |
+|`c_sys_out_read_count_advanced` |613 |`smc_dma_transfer_matrix_rand_test@default` (6829) |
+|`c_sys_out_resp_hold_engaged` |19 |`smc_hang_detector_window_rand_test@default` (25866) |
+|`c_sys_out_rresp_decerr` |5 |`smc_sys_out_error_inject_rand_test@default` (6) |
+|`c_sys_out_rresp_okay` |613 |`smc_dma_transfer_matrix_rand_test@default` (38602) |
+|`c_sys_out_rresp_slverr` |5 |`smc_sys_out_error_inject_rand_test@default` (5) |
+|`c_sys_out_w_accept` |71 |`smc_dma_transfer_matrix_rand_test@default` (40650) |
+|`c_sys_out_write_count_advanced` |71 |`smc_dma_transfer_matrix_rand_test@default` (6817) |
+|`u_*.c_ar_accept` |603 |`smc_log_engine_region_size_test@default` (34373) |
 |`u_*.c_ar_multi_beat` |31 |`smc_err_slv_response_content_test@default` (473) |
-|`u_*.c_ar_single_beat` |602 |`smc_log_engine_region_size_test@default` (31813) |
-|`u_*.c_ar_stall` |15 |`smc_cpuif_handshake_instances_test@default` (17835) |
+|`u_*.c_ar_single_beat` |603 |`smc_log_engine_region_size_test@default` (34373) |
+|`u_*.c_ar_stall` |14 |`smc_cpuif_handshake_instances_test@default` (17835) |
 |`u_*.c_aw_accept` |565 |`smc_cpuif_handshake_instances_test@default` (23576) |
 |`u_*.c_aw_multi_beat` |25 |`smc_err_slv_response_content_test@default` (349) |
 |`u_*.c_aw_single_beat` |565 |`smc_cpuif_handshake_instances_test@default` (23576) |
 |`u_*.c_aw_stall` |12 |`smc_cpuif_handshake_instances_test@default` (7856) |
 |`u_*.c_b_accept` |565 |`smc_cpuif_handshake_instances_test@default` (23576) |
 |`u_*.c_b_stall` |11 |`smc_cpuif_handshake_instances_test@default` (120981) |
-|`u_*.c_bresp_decerr` |60 |`smc_err_slv_response_content_test@default` (328) |
+|`u_*.c_bresp_decerr` |61 |`smc_err_slv_response_content_test@default` (328) |
 |`u_*.c_bresp_okay` |559 |`smc_cpuif_handshake_instances_test@default` (23576) |
 |`u_*.c_bresp_slverr` |62 |`smc_accel_window_decode_test@default` (1451) |
-|`u_*.c_r_accept` |602 |`smc_err_slv_response_content_test@default` (32535) |
-|`u_*.c_r_last` |602 |`smc_log_engine_region_size_test@default` (31813) |
+|`u_*.c_r_accept` |603 |`smc_log_engine_region_size_test@default` (34373) |
+|`u_*.c_r_last` |603 |`smc_log_engine_region_size_test@default` (34373) |
 |`u_*.c_r_stall` |15 |`smc_cpuif_handshake_instances_test@default` (121627) |
 |`u_*.c_rresp_decerr` |67 |`smc_err_slv_response_content_test@default` (23591) |
-|`u_*.c_rresp_okay` |599 |`smc_log_engine_region_size_test@default` (31813) |
-|`u_*.c_rresp_slverr` |73 |`smc_err_slv_response_content_test@default` (8316) |
+|`u_*.c_rresp_okay` |600 |`smc_log_engine_region_size_test@default` (34373) |
+|`u_*.c_rresp_slverr` |74 |`smc_err_slv_response_content_test@default` (8316) |
 |`u_*.c_w_accept` |565 |`smc_zeroer_sram_init_test@default` (32844) |
 |`u_*.c_w_last` |565 |`smc_cpuif_handshake_instances_test@default` (23576) |
-|`u_*.c_w_stall` |33 |`smc_zeroer_sram_init_test@default` (61569) |
+|`u_*.c_w_stall` |34 |`smc_zeroer_sram_init_test@default` (61569) |
 |===
 
 ===== `u_smc_filt_fcov`
@@ -445,12 +445,12 @@ or `unclassified` when the policy has none.
 |`c_arprot_one_bit_off` |3 |`smc_gpio_filter_access_sep_test@default` (25) |
 |`c_awprot_exact_match` |4 |`smc_gpio_filter_access_sep_test@default` (18) |
 |`c_awprot_one_bit_off` |3 |`smc_gpio_filter_access_sep_test@default` (25) |
-|`c_inbound_filter_admitted` |5 |`smc_axi_random_stress_test@default` (446) |
+|`c_inbound_filter_admitted` |5 |`smc_axi_random_stress_test@default` (349) |
 |`c_inbound_filter_blocked` |622 |`smc_beu_register_test@default` (4676030) |
-|`c_infilt_deny_burst` |1 |`smc_infilt_rule_matrix_rand_test@default` (15) |single
-|`c_infilt_deny_ns` |1 |`smc_infilt_rule_matrix_rand_test@default` (27) |single
-|`c_infilt_deny_range` |1 |`smc_infilt_rule_matrix_rand_test@default` (72) |single
-|`c_infilt_deny_src_id` |1 |`smc_infilt_rule_matrix_rand_test@default` (11) |single
+|`c_infilt_deny_burst` |1 |`smc_infilt_rule_matrix_rand_test@default` (17) |single
+|`c_infilt_deny_ns` |1 |`smc_infilt_rule_matrix_rand_test@default` (34) |single
+|`c_infilt_deny_range` |1 |`smc_infilt_rule_matrix_rand_test@default` (73) |single
+|`c_infilt_deny_src_id` |1 |`smc_infilt_rule_matrix_rand_test@default` (5) |single
 |`c_jtag2axi_filtered` |68 |`smc_err_slv_response_content_test@default` (866) |
 |`c_jtag2axi_remapped` |68 |`smc_err_slv_response_content_test@default` (866) |
 |===
@@ -471,9 +471,9 @@ or `unclassified` when the policy has none.
 [cols="4,1,4,2",options="header",]
 |===
 |Point |Leaves |Owner (hits) |Note
-|`c_arbitrary_bit_plus_one` |3 |`smc_ext_irq_hold_release_test@default` (2773) |
+|`c_arbitrary_bit_plus_one` |3 |`smc_ext_irq_hold_release_test@default` (1710) |
 |`c_bit0_source1` |9 |`smc_plic_gateway_claim_test@default` (4986) |
-|`c_bit323_source324` |20 |`smc_sys_out_error_inject_rand_test@default` (35220) |
+|`c_bit323_source324` |19 |`smc_sys_out_error_inject_rand_test@default` (35671) |
 |`c_claim_returns_highest_priority` |3 |`smc_mbx_inbound_irq_vector_test@default` (42) |
 |`c_claim_returns_zero_when_none_pending` |4 |`smc_mbx_inbound_irq_vector_test@default` (9) |
 |`c_delivery_after_full_initialization` |1 |`smc_plic_gateway_claim_test@default` (21524) |single
@@ -492,7 +492,7 @@ or `unclassified` when the policy has none.
 |Point |Leaves |Owner (hits) |Note
 |`c_ack_dropped_mid_wait` |1 |`smc_isolate_ack_exit_test@default` (2) |single
 |`c_ack_high_at_trigger_edge` |2 |`smc_isolate_ack_carry_over_test@default` (2) |
-|`c_cool_reset_from_gpio_pin_61` |29 |`smc_cool_reset_deglitch_window_test@default` (5472) |
+|`c_cool_reset_from_gpio_pin_61` |29 |`smc_cool_reset_deglitch_window_test@default` (6224) |
 |`c_flr_isolate_disabled` |15 |`smc_cool_reset_cause_record_test@default` (25293) |
 |`c_flr_isolate_enabled` |8 |`smc_cool_reset_cause_record_test@default` (25293) |
 |`c_no_sequence_on_level_hold` |16 |`smc_cool_reset_cause_record_test@default` (2899) |
@@ -500,7 +500,7 @@ or `unclassified` when the policy has none.
 |`c_seq_exit_on_timeout` |13 |`smc_isolate_ack_exit_test@default` (11) |
 |`c_single_sequence_per_rising_edge` |16 |`smc_isolate_ack_exit_test@default` (18) |
 |`c_sw_isolate_per_subsystem` |5 |`smc_reset_unit_sanity_test@default` (2412) |
-|`c_warm_from_external_wdt` |9 |`smc_reset_mid_transaction_rand_test@default` (2720) |
+|`c_warm_from_external_wdt` |9 |`smc_reset_mid_transaction_rand_test@default` (1920) |
 |`c_warm_from_internal_wdt` |3 |`smc_wdt_timeout_pin_test@default` (12) |
 |===
 
@@ -512,8 +512,8 @@ or `unclassified` when the policy has none.
 |`c_alias_region_0_configured` |17 |`smc_filter_remap_bitwalk_test@default` (178) |
 |`c_alias_region_7_configured` |16 |`smc_filter_remap_bitwalk_test@default` (178) |
 |`c_all_16_banks_decode` |1 |`smc_address_window_top_decode_test@default` (1) |single
-|`c_avsbus_aperture_decode` |64 |`smc_avsbus_retry_exhaust_test@default` (2408) |
-|`c_avsbus_decode` |64 |`smc_avsbus_retry_exhaust_test@default` (2408) |
+|`c_avsbus_aperture_decode` |64 |`smc_avsbus_resync_timing_test@default` (3541) |
+|`c_avsbus_decode` |64 |`smc_avsbus_resync_timing_test@default` (3541) |
 |`c_axil_external_region` |28 |`smc_efuse_supplementary_region_test@default` (148) |
 |`c_base_config_read` |249 |`smc_hang_irq_or_matrix_test@default` (126) |
 |`c_beu0_decode` |5 |`smc_beu_csr_access_test@default` (224) |
@@ -521,7 +521,7 @@ or `unclassified` when the policy has none.
 |`c_beu2_decode` |5 |`smc_beu_register_test@default` (164) |
 |`c_beu3_decode` |5 |`smc_beu_register_test@default` (164) |
 |`c_beu_instance_3` |5 |`smc_beu_register_test@default` (164) |
-|`c_beyond_region_does_not` |140 |`smc_dfd_trace_writeout_phase_test@default` (909) |
+|`c_beyond_region_does_not` |139 |`smc_dfd_trace_writeout_phase_test@default` (909) |
 |`c_chip_config_read` |30 |`smc_cpuif_handshake_instances_test@default` (32) |
 |`c_chip_config_write` |6 |`smc_rdl_field_sweep_test@default` (20) |
 |`c_cla_base_decodes` |20 |`smc_dfd_trace_writeout_phase_test@default` (909) |
@@ -537,11 +537,11 @@ or `unclassified` when the policy has none.
 |`c_dfx_status_decode` |42 |`smc_dfd_cla_match_event_rules_test@default` (477) |
 |`c_dma_aperture_base` |36 |`smc_dma_backpressure_breadth_test@default` (113) |
 |`c_dma_aperture_top` |6 |`smc_dma_reg_byte_lane_merge_test@default` (14) |
-|`c_dma_just_above_top_not_dma` |17 |`smc_reset_mid_transaction_rand_test@default` (147) |
-|`c_efuse_if_interface_decode` |28 |`smc_efuse_read_program_timeout_test@default` (1074) |
-|`c_efuse_if_map_decode` |38 |`smc_efuse_map_locks_register_test@default` (719) |
-|`c_efuse_interface_decode` |28 |`smc_efuse_read_program_timeout_test@default` (1074) |
-|`c_efuse_map_decode` |38 |`smc_efuse_map_locks_register_test@default` (719) |
+|`c_dma_just_above_top_not_dma` |17 |`smc_reset_mid_transaction_rand_test@default` (133) |
+|`c_efuse_if_interface_decode` |28 |`smc_efuse_read_program_timeout_test@default` (935) |
+|`c_efuse_if_map_decode` |38 |`smc_efuse_map_locks_register_test@default` (655) |
+|`c_efuse_interface_decode` |28 |`smc_efuse_read_program_timeout_test@default` (935) |
+|`c_efuse_map_decode` |38 |`smc_efuse_map_locks_register_test@default` (655) |
 |`c_efuse_shim_decodes` |20 |`smc_efuse_bank_ctrl_window_test@default` (18) |
 |`c_enables_written_to_disabled` |5 |`smc_mbx_inbound_irq_vector_test@default` (25) |
 |`c_fabric_control_region` |357 |`smc_filter_remap_bitwalk_test@default` (17352) |
@@ -552,7 +552,7 @@ or `unclassified` when the policy has none.
 |`c_gpio_instance_64` |17 |`smc_cpuif_handshake_instances_test@default` (65) |
 |`c_gpio_interface_decode` |115 |`smc_cpuif_handshake_instances_test@default` (4361) |
 |`c_gpio_region` |115 |`smc_cpuif_handshake_instances_test@default` (4361) |
-|`c_hang_det_control_fields_present` |16 |`smc_hang_irq_or_matrix_test@default` (120) |
+|`c_hang_det_control_fields_present` |17 |`smc_hang_irq_or_matrix_test@default` (120) |
 |`c_i2c_decode` |115 |`smc_i2c_target_bus_timeout_test@default` (8415) |
 |`c_i3c_count_6` |7 |`smc_peripheral_instance_decode_test@default` (1) |
 |`c_i3c_decode` |19 |`smc_i3c_csr_sweep_ext_test@default` (5142) |
@@ -561,7 +561,7 @@ or `unclassified` when the policy has none.
 |`c_i3c_region` |19 |`smc_i3c_csr_sweep_ext_test@default` (5142) |
 |`c_inbound_entry_0` |92 |`smc_filter_remap_bitwalk_test@default` (453) |
 |`c_inbound_entry_15` |19 |`smc_filter_remap_bitwalk_test@default` (453) |
-|`c_inbound_pair_0` |21 |`smc_mailbox_register_map_reset_test@default` (171) |
+|`c_inbound_pair_0` |20 |`smc_mailbox_register_map_reset_test@default` (171) |
 |`c_inbound_pair_31` |15 |`smc_mailbox_register_map_reset_test@default` (69) |
 |`c_jtag_axi_in_read` |56 |`smc_err_slv_response_content_test@default` (712) |
 |`c_jtag_axi_in_write` |59 |`smc_dma_backpressure_test@default` (401) |
@@ -572,11 +572,11 @@ or `unclassified` when the policy has none.
 |`c_local_base_readonly_c0000000` |20 |`smc_err_slv_response_content_test@default` (27) |
 |`c_local_base_reads_c0000000` |20 |`smc_err_slv_response_content_test@default` (27) |
 |`c_local_base_write_has_no_effect` |6 |`smc_dual_base_addressing_test@default` (1) |
-|`c_mailbox_pair_0` |30 |`smc_mailbox_register_map_reset_test@default` (342) |
+|`c_mailbox_pair_0` |29 |`smc_mailbox_register_map_reset_test@default` (342) |
 |`c_mailbox_pair_31` |15 |`smc_mailbox_register_map_reset_test@default` (138) |
 |`c_mailbox_region` |32 |`smc_cpuif_handshake_instances_test@default` (4416) |
 |`c_mandatory_region_base_decodes` |20 |`smc_efuse_bank_ctrl_window_test@default` (18) |
-|`c_memory_region` |42 |`smc_spm_bank_walk_test@default` (7146) |
+|`c_memory_region` |43 |`smc_spm_bank_walk_test@default` (7146) |
 |`c_misc_wrap_base_decodes` |45 |`smc_axil_endpoint_prot_sweep_test@default` (167) |
 |`c_misc_wrap_decode` |94 |`smc_scratch_banks_test@default` (592) |
 |`c_misc_wrap_top_decodes` |16 |`smc_cpuif_handshake_instances_test@default` (42) |
@@ -586,14 +586,14 @@ or `unclassified` when the policy has none.
 |`c_outbound_entry_0` |76 |`smc_filter_remap_bitwalk_test@default` (453) |
 |`c_outbound_entry_15` |16 |`smc_filter_remap_bitwalk_test@default` (453) |
 |`c_outbound_entry_stride_32b` |13 |`smc_outfilt_rule_matrix_rand_test@default` (3) |
-|`c_outbound_pair_0` |24 |`smc_mailbox_register_map_reset_test@default` (171) |
+|`c_outbound_pair_0` |23 |`smc_mailbox_register_map_reset_test@default` (171) |
 |`c_outbound_pair_31` |11 |`smc_mailbox_register_map_reset_test@default` (69) |
 |`c_per_pad_block_first` |5 |`smc_gpio_pad_config_rand_test@default` (2) |
 |`c_per_pad_block_last` |2 |`smc_gpio_ctrl_full_sweep_test@default` (1) |
 |`c_per_pad_instance_0` |5 |`smc_gpio_pad_config_rand_test@default` (2) |
 |`c_per_pad_instance_64` |2 |`smc_gpio_ctrl_full_sweep_test@default` (1) |
-|`c_per_pad_stride_0x20` |3 |`smc_gpio_pad_config_rand_test@default` (2) |
-|`c_peripheral_region` |191 |`smc_log_engine_region_size_test@default` (31975) |
+|`c_per_pad_stride_0x20` |2 |`smc_gpio_ctrl_full_sweep_test@default` (1) |
+|`c_peripheral_region` |191 |`smc_log_engine_region_size_test@default` (34535) |
 |`c_plic_base_access` |5 |`smc_plic_register_test@default` (19) |
 |`c_plic_region` |7 |`smc_plic_register_test@default` (370) |
 |`c_plic_top_access` |3 |`smc_plic_register_test@default` (44) |
@@ -603,18 +603,18 @@ or `unclassified` when the policy has none.
 |`c_pvt_wrapper_decodes` |2 |`smc_past_extent_slverr_units_test@default` (2) |
 |`c_pwm_decode` |3 |`smc_pwm_sanity_test@default` (1071) |
 |`c_readback_matches` |4 |`smc_plic_register_test@default` (22) |
-|`c_region_base_decodes` |189 |`smc_dfd_trace_writeout_phase_test@default` (909) |
+|`c_region_base_decodes` |188 |`smc_dfd_trace_writeout_phase_test@default` (909) |
 |`c_region_top_decodes` |11 |`smc_dfd_csr_field_access_test@default` (254) |
 |`c_remap_region` |8 |`smc_output_remap_window_test@default` (173) |
 |`c_reset_unit_decode` |51 |`smc_reset_unit_sanity_test@default` (663) |
 |`c_rom_base_read` |3 |`smc_unit_extent_register_decode_test@default` (3) |
-|`c_rom_just_above_top_not_rom` |10 |`smc_spm_bank_walk_test@default` (5) |
+|`c_rom_just_above_top_not_rom` |11 |`smc_spm_bank_walk_test@default` (5) |
 |`c_rom_top_read` |3 |`smc_rom_flip_endianness_test@default` (9) |
 |`c_scratch_all_ones` |1 |`smc_alias_remap_spare_block_decode_test@default` (1) |single
 |`c_scratch_all_zeros` |34 |`smc_axi_channel_timing_ports_test@default` (24) |
 |`c_scratch_write_readback` |43 |`smc_scratch_banks_test@default` (264) |
-|`c_security_timing_dft_region` |162 |`smc_efuse_read_program_timeout_test@default` (1101) |
-|`c_sep_axi_in_read` |598 |`smc_log_engine_region_size_test@default` (31813) |
+|`c_security_timing_dft_region` |162 |`smc_pwm_sanity_test@default` (1071) |
+|`c_sep_axi_in_read` |599 |`smc_log_engine_region_size_test@default` (34373) |
 |`c_sep_axi_in_write` |564 |`smc_cpuif_handshake_instances_test@default` (23576) |
 |`c_spm_region_base` |10 |`smc_spm_bank_walk_test@default` (10) |
 |`c_spm_region_top` |6 |`smc_spm_aperture_region_size_test@default` (11) |
@@ -631,14 +631,14 @@ or `unclassified` when the policy has none.
 |`c_telemetry_decode` |28 |`smc_telemetry_buffer_overflow_test@default` (1024) |
 |`c_timer_buserror_region` |8 |`smc_beu_register_test@default` (707) |
 |`c_transparent_at_reset` |13 |`smc_wdt_register_map_test@default` (31) |
-|`c_uart_decode` |80 |`smc_log_engine_region_size_test@default` (31975) |
-|`c_uart_instance_0` |80 |`smc_log_engine_region_size_test@default` (31975) |
+|`c_uart_decode` |80 |`smc_log_engine_region_size_test@default` (34535) |
+|`c_uart_instance_0` |80 |`smc_log_engine_region_size_test@default` (34535) |
 |`c_uart_instance_3` |37 |`smc_log_engine_transfer_test@default` (1383) |
 |`c_wdt0_decode` |36 |`smc_wdt_scale_zerocmp_test@default` (324) |
 |`c_wdt1_decode` |11 |`smc_wdt_register_map_test@default` (102) |
 |`c_wdt2_decode` |10 |`smc_wdt_register_map_test@default` (101) |
-|`c_wdt3_decode` |12 |`smc_axil_narrow_zero_strobe_write_test@default` (200) |
-|`c_wdt_instance_3` |12 |`smc_axil_narrow_zero_strobe_write_test@default` (200) |
+|`c_wdt3_decode` |13 |`smc_axil_narrow_zero_strobe_write_test@default` (200) |
+|`c_wdt_instance_3` |13 |`smc_axil_narrow_zero_strobe_write_test@default` (200) |
 |`c_wdt_region` |42 |`smc_wdt_register_map_test@default` (497) |
 |`c_zeroer_aperture_base` |35 |`smc_zeroer_size_corners_test@default` (261) |
 |`c_zeroer_aperture_top` |28 |`smc_zeroer_sram_init_test@default` (2993) |
@@ -666,10 +666,10 @@ or `unclassified` when the policy has none.
 |`c_axil_cdc_bridge_write` |111 |`smc_i2c_ctrl_intr_w1c_test@default` (2712) |
 |`c_axil_cdc_request_seen` |119 |`smc_i2c_target_bus_timeout_test@default` (8415) |
 |`c_controller_read` |22 |`smc_i2c_controller_rx_hold_test@default` (93492) |
-|`c_controller_repeated_start` |19 |`smc_i2c_tbuf_bus_free_test@default` (38) |
+|`c_controller_repeated_start` |20 |`smc_i2c_tbuf_bus_free_test@default` (34) |
 |`c_controller_write` |33 |`smc_i2c_target_multi_instance_stretch_test@default` (101577) |
 |`c_distinct_atid_values` |6 |`smc_telemetry_buffer_overflow_test@default` (1600) |
-|`c_gpio_boot_stall_pad_high` |3 |`smc_ecc_fault_inject_test@default` (136) |
+|`c_gpio_boot_stall_pad_high` |3 |`smc_ecc_fault_inject_test@default` (67) |
 |`c_gpio_boot_stall_pad_low` |7 |`smc_warm_reset_inflight_links_test@default` (70285) |
 |`c_gpio_core2pad_active` |622 |`smc_beu_register_test@default` (1168450) |
 |`c_gpio_core2pad_en_active` |622 |`smc_beu_register_test@default` (1168450) |
@@ -677,17 +677,17 @@ or `unclassified` when the policy has none.
 |`c_gpio_output_value_driven` |622 |`smc_beu_register_test@default` (1168450) |
 |`c_gpio_pad2core_en_active` |622 |`smc_beu_register_test@default` (1169007) |
 |`c_gpio_single_pad_enabled` |22 |`smc_uart_pad_mux_enable_test@default` (35025) |
-|`c_i2c0_clock_stretch_by_dut` |53 |`smc_i2c_tbuf_bus_free_test@default` (277688) |
-|`c_i2c0_enabled` |67 |`smc_i2c_tbuf_bus_free_test@default` (391332) |
+|`c_i2c0_clock_stretch_by_dut` |53 |`smc_i2c_timing_set_rand_test@default` (272576) |
+|`c_i2c0_enabled` |67 |`smc_i2c_timing_set_rand_test@default` (384738) |
 |`c_i2c0_scl_contention` |16 |`smc_i2c_target_nack_timeout_test@default` (780) |
-|`c_i2c0_scl_driven_by_dut` |54 |`smc_i2c_tbuf_bus_free_test@default` (277688) |
+|`c_i2c0_scl_driven_by_dut` |54 |`smc_i2c_timing_set_rand_test@default` (272576) |
 |`c_i2c0_scl_driven_by_ext` |37 |`smc_i2c_target_bus_timeout_test@default` (350559) |
 |`c_i2c0_scl_falling` |63 |`smc_i2c1_target_ack_ctrl_test@default` (5407) |
 |`c_i2c0_scl_rising` |63 |`smc_i2c1_target_ack_ctrl_test@default` (5407) |
-|`c_i2c0_sda_contention` |43 |`smc_i2c_tbuf_bus_free_test@default` (3947) |
-|`c_i2c0_sda_driven_by_dut` |63 |`smc_i2c_tbuf_bus_free_test@default` (200244) |
+|`c_i2c0_sda_contention` |44 |`smc_i2c_timing_set_rand_test@default` (3790) |
+|`c_i2c0_sda_driven_by_dut` |63 |`smc_i2c_timing_set_rand_test@default` (203213) |
 |`c_i2c0_sda_driven_by_ext` |54 |`smc_i2c_target_bus_timeout_test@default` (295927) |
-|`c_i2c0_sense_tracks_bus` |67 |`smc_i2c_tbuf_bus_free_test@default` (391332) |
+|`c_i2c0_sense_tracks_bus` |67 |`smc_i2c_timing_set_rand_test@default` (384738) |
 |`c_i2c0_smbalert_asserted` |7 |`smc_smbus_alert_self_clear_test@default` (133027) |
 |`c_i2c0_start_condition` |65 |`smc_i2c_protocol_interruption_test@default` (180) |
 |`c_i2c0_stop_condition` |63 |`smc_i2c_protocol_interruption_test@default` (126) |
@@ -701,7 +701,7 @@ or `unclassified` when the policy has none.
 |`c_irq_axi_hang_periph30` |16 |`smc_hang_irq_or_matrix_test@default` (2394) |
 |`c_irq_axi_hang_plic_src` |16 |`smc_hang_irq_or_matrix_test@default` (2394) |
 |`c_irq_axi_hang_sep` |13 |`smc_hang_irq_or_matrix_test@default` (1319) |
-|`c_irq_axi_hang_single_leg` |16 |`smc_hang_detector_window_rand_test@default` (2032) |
+|`c_irq_axi_hang_single_leg` |16 |`smc_hang_detector_window_rand_test@default` (2175) |
 |`c_irq_axi_hang_sys` |10 |`smc_hang_irq_or_matrix_test@default` (1309) |
 |`c_irq_efuse_locked_access` |12 |`smc_efuse_map_lock_field_enforce_test@default` (116) |
 |`c_irq_ext_interrupt_0` |9 |`smc_plic_gateway_claim_test@default` (16324) |
@@ -711,18 +711,18 @@ or `unclassified` when the policy has none.
 |`c_irq_sync` |10 |`smc_irq_observe_test@default` (367) |
 |`c_irq_telemetry` |6 |`smc_telemetry_buffer_overflow_test@default` (1156) |
 |`c_irq_temp_interrupt` |2 |`smc_ext_irq_low_bits_test@default` (284) |
-|`c_irq_uart` |20 |`smc_uart_fifo_control_depth_test@default` (1550472) |
+|`c_irq_uart` |20 |`smc_uart_fifo_control_depth_test@default` (1563148) |
 |`c_mailbox_count_32` |5 |`smc_mbx_inbound_irq_vector_test@default` (73071) |
-|`c_mailbox_depth_2_full_at_two_entries` |5 |`smc_axil_narrow_zero_strobe_write_test@default` (5409) |
-|`c_octs_count_advances` |14 |`smc_octs_clk_rate_test@default` (15012) |
-|`c_octs_count_monotonic` |14 |`smc_octs_clk_rate_test@default` (15012) |
+|`c_mailbox_depth_2_full_at_two_entries` |4 |`smc_axil_narrow_zero_strobe_write_test@default` (5409) |
+|`c_octs_count_advances` |14 |`smc_octs_clk_rate_test@default` (25735) |
+|`c_octs_count_monotonic` |14 |`smc_octs_clk_rate_test@default` (25735) |
 |`c_receiver_0_decode` |9 |`smc_telemetry_buffer_overflow_test@default` (252) |
 |`c_receiver_1_decode` |6 |`smc_telemetry_buffer_overflow_test@default` (800) |
 |`c_receiver_2_decode` |5 |`smc_telemetry_buffer_overflow_test@default` (800) |
-|`c_single_entry_message` |14 |`smc_mbx_inbound_irq_vector_test@default` (47212) |
+|`c_single_entry_message` |13 |`smc_mbx_inbound_irq_vector_test@default` (47212) |
 |`c_target_read_served` |20 |`smc_i2c_target_loopback_test@default` (144600) |
 |`c_target_write_received` |25 |`smc_i2c0_target_addr_stretch_test@default` (224257) |
-|`c_two_entry_message` |5 |`smc_axil_narrow_zero_strobe_write_test@default` (5409) |
+|`c_two_entry_message` |4 |`smc_axil_narrow_zero_strobe_write_test@default` (5409) |
 |`c_tx_multi_char` |7 |`smc_uart_pad_mux_enable_test@default` (187377) |
 |`c_tx_single_char` |10 |`smc_uart_pad_mux_enable_test@default` (190865) |
 |===
@@ -740,10 +740,10 @@ or `unclassified` when the policy has none.
 |`c_release_primary_ref` |622 |`smc_dfd_trace_writeout_phase_test@default` (65) |
 |`c_release_primary_smc` |622 |`smc_dfd_trace_writeout_phase_test@default` (65) |
 |`c_release_warm_smc` |621 |`smc_dfd_trace_writeout_phase_test@default` (65) |
-|`c_reset_kind_cold_graded` |1 |`smc_reset_mid_transaction_rand_test@default` (6) |single
-|`c_reset_kind_cool_pin_graded` |1 |`smc_reset_mid_transaction_rand_test@default` (5) |single
-|`c_reset_kind_flr_graded` |1 |`smc_reset_mid_transaction_rand_test@default` (5) |single
-|`c_reset_kind_wdt_graded` |1 |`smc_reset_mid_transaction_rand_test@default` (5) |single
+|`c_reset_kind_cold_graded` |1 |`smc_reset_mid_transaction_rand_test@default` (5) |single
+|`c_reset_kind_cool_pin_graded` |1 |`smc_reset_mid_transaction_rand_test@default` (7) |single
+|`c_reset_kind_flr_graded` |1 |`smc_reset_mid_transaction_rand_test@default` (4) |single
+|`c_reset_kind_wdt_graded` |1 |`smc_reset_mid_transaction_rand_test@default` (3) |single
 |`c_reset_op_cold_asserted` |622 |`smc_cool_reset_cause_record_test@default` (778) |
 |`c_reset_op_cool_asserted` |30 |`smc_dfd_trace_writeout_phase_test@default` (2112) |
 |`c_reset_op_cool_from_flr` |14 |`smc_cool_reset_cause_record_test@default` (2065) |
@@ -751,10 +751,10 @@ or `unclassified` when the policy has none.
 |`c_reset_op_ndm_irq` |3 |`smc_ndm_irq_or_test@default` (939) |
 |`c_reset_op_ndm_processed` |3 |`smc_ndm_reset_test@default` (340) |
 |`c_reset_op_ndm_requested` |3 |`smc_ndm_irq_or_test@default` (939) |
-|`c_reset_op_sep_wdt_asserted` |9 |`smc_reset_mid_transaction_rand_test@default` (340) |
+|`c_reset_op_sep_wdt_asserted` |9 |`smc_reset_mid_transaction_rand_test@default` (240) |
 |`c_reset_op_ss0_warm_asserted` |4 |`smc_jtag_reset_ovrd_walk_test@default` (47) |
 |`c_reset_op_warm_asserted` |622 |`smc_efuse_security_disable_bypass_test@default` (606939) |
-|`c_reset_op_wdt_asserted` |622 |`smc_reset_mid_transaction_rand_test@default` (4560) |
+|`c_reset_op_wdt_asserted` |622 |`smc_wdt_timeout_pin_test@default` (3265) |
 |`c_reset_state_all_held` |622 |`smc_irq_during_powergood_glitch_test@default` (192) |
 |`c_reset_state_all_released` |622 |`smc_beu_register_test@default` (584221) |
 |`c_reset_state_partial_release` |622 |`smc_cool_reset_cause_record_test@default` (3950) |
@@ -822,19 +822,19 @@ or `unclassified` when the policy has none.
 [cols="4,1,4,2",options="header",]
 |===
 |Point |Leaves |Owner (hits) |Note
-|`c_ar_during_write` |2 |`smc_axi_channel_timing_ports_test@default` (21) |
+|`c_ar_during_write` |1 |`smc_axi_channel_timing_ports_test@default` (20) |single
 |`c_aw_first` |3 |`smc_axi_channel_timing_ports_test@default` (27) |
-|`c_aw_w_same_cycle` |21 |`smc_axi_random_stress_test@default` (115) |
-|`c_bid_out_of_order` |1 |`smc_axi_random_stress_test@default` (3) |single
-|`c_rd_depth_few` |5 |`smc_axi_random_stress_test@default` (29) |
+|`c_aw_w_same_cycle` |21 |`smc_axi_random_stress_test@default` (112) |
+|`c_bid_out_of_order` |1 |`smc_axi_random_stress_test@default` (5) |single
+|`c_rd_depth_few` |5 |`smc_axi_random_stress_test@default` (30) |
 |`c_rd_depth_many` |4 |`smc_axi_channel_timing_ports_test@default` (24) |
 |`c_rd_depth_one` |34 |`smc_axi_channel_timing_ports_test@default` (87) |
-|`c_rd_eight_ids` |4 |`smc_axi_channel_timing_ports_test@default` (4) |
-|`c_rid_out_of_order` |1 |`smc_axi_random_stress_test@default` (1) |single
-|`c_w_first` |2 |`smc_axi_channel_timing_ports_test@default` (18) |
-|`c_wr_depth_few` |5 |`smc_axi_random_stress_test@default` (33) |
+|`c_rd_eight_ids` |4 |`smc_axi_random_stress_test@default` (3) |
+|`c_rid_out_of_order` |1 |`smc_axi_random_stress_test@default` (3) |single
+|`c_w_first` |1 |`smc_axi_channel_timing_ports_test@default` (18) |single
+|`c_wr_depth_few` |5 |`smc_axi_random_stress_test@default` (29) |
 |`c_wr_depth_many` |4 |`smc_axi_channel_timing_ports_test@default` (36) |
-|`c_wr_depth_one` |21 |`smc_axi_random_stress_test@default` (72) |
+|`c_wr_depth_one` |21 |`smc_axi_random_stress_test@default` (74) |
 |===
 
 ===== `u_sys_out_axi_sva`
@@ -842,18 +842,18 @@ or `unclassified` when the policy has none.
 [cols="4,1,4,2",options="header",]
 |===
 |Point |Leaves |Owner (hits) |Note
-|`OCAH_AXI_C_AR_HANDSHAKE` |615 |`smc_dma_transfer_matrix_rand_test@default` (12634) |
+|`OCAH_AXI_C_AR_HANDSHAKE` |615 |`smc_dma_transfer_matrix_rand_test@default` (6829) |
 |`OCAH_AXI_C_AW_BACKPRESSURE` |9 |`smc_dma_decouple_rw_test@default` (60674) |
-|`OCAH_AXI_C_AW_HANDSHAKE` |71 |`smc_dma_transfer_matrix_rand_test@default` (12622) |
+|`OCAH_AXI_C_AW_HANDSHAKE` |71 |`smc_dma_transfer_matrix_rand_test@default` (6817) |
 |`OCAH_AXI_C_B_BACKPRESSURE` |1 |`smc_outfilt_deny_concurrency_test@default` (52) |single
-|`OCAH_AXI_C_B_ERR_RESP` |6 |`smc_axi_random_stress_test@default` (14) |
-|`OCAH_AXI_C_B_HANDSHAKE` |71 |`smc_dma_transfer_matrix_rand_test@default` (12622) |
+|`OCAH_AXI_C_B_ERR_RESP` |6 |`smc_axi_random_stress_test@default` (18) |
+|`OCAH_AXI_C_B_HANDSHAKE` |71 |`smc_dma_transfer_matrix_rand_test@default` (6817) |
 |`OCAH_AXI_C_R_BACKPRESSURE` |8 |`smc_dma_decouple_rw_test@default` (18297) |
-|`OCAH_AXI_C_R_ERR_RESP` |5 |`smc_axi_random_stress_test@default` (14) |
-|`OCAH_AXI_C_R_HANDSHAKE` |614 |`smc_dma_transfer_matrix_rand_test@default` (52307) |
+|`OCAH_AXI_C_R_ERR_RESP` |5 |`smc_sys_out_error_inject_rand_test@default` (11) |
+|`OCAH_AXI_C_R_HANDSHAKE` |614 |`smc_dma_transfer_matrix_rand_test@default` (38602) |
 |`OCAH_AXI_C_W_BACKPRESSURE` |6 |`smc_dma_decouple_rw_test@default` (51027) |
-|`OCAH_AXI_C_W_HANDSHAKE` |71 |`smc_dma_transfer_matrix_rand_test@default` (51194) |
-|`OCAH_AXI_C_W_PARTIAL_STRB` |13 |`smc_dma_transfer_matrix_rand_test@default` (9906) |
-|`gen_axi4_rules.OCAH_AXI_C_AR_MULTI_BEAT` |615 |`smc_dma_transfer_matrix_rand_test@default` (8063) |
-|`gen_axi4_rules.OCAH_AXI_C_AW_MULTI_BEAT` |36 |`smc_dma_transfer_matrix_rand_test@default` (6925) |
+|`OCAH_AXI_C_W_HANDSHAKE` |71 |`smc_dma_transfer_matrix_rand_test@default` (40650) |
+|`OCAH_AXI_C_W_PARTIAL_STRB` |13 |`smc_dma_transfer_matrix_rand_test@default` (8025) |
+|`gen_axi4_rules.OCAH_AXI_C_AR_MULTI_BEAT` |615 |`smc_dma_transfer_matrix_rand_test@default` (3564) |
+|`gen_axi4_rules.OCAH_AXI_C_AW_MULTI_BEAT` |36 |`smc_dma_transfer_matrix_rand_test@default` (5123) |
 |===

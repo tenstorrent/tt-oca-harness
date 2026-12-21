@@ -237,20 +237,26 @@ Checkers:
                   software reset while the beats flow, the source drops its
                   beats while the KM is held, and the KM is released. Then CFG
                   reads its reset value, STATUS reads COUNT_GOOD, COUNT_BAD,
-                  TIMEOUT_ERR and STREAM_ERR 0, IRQ_STATUS.DRBG_ERR 0
-                  (PREFETCHED and TIMEOUT_ERR are 0 before the reset, so
-                  their restore is not shown here; the PRE line logs both, and
-                  sep_km_drbg_sampler_timeout_reset_test grades TIMEOUT_ERR
-                  across the same reset in CHK-SMP-WARM-RESET), and the next DATA read of one full beat answers OKAY with
+                  TIMEOUT_ERR, STREAM_ERR and PREFETCHED 0, IRQ_STATUS.DRBG_ERR
+                  0 (TIMEOUT_ERR reads 1 before this reset and PREFETCHED 1
+                  before the second one below, so each restore is shown), and
+                  the next DATA read of one full beat answers OKAY with
                   that beat's word, with no byte of the partial beat, COUNT_GOOD
                   1, COUNT_BAD 0 and no error (architecture.adoc:871-872, 823-824).
+                  A second KM reset, taken with PREFETCH 1 and one prefetched
+                  word held, also leaves CFG at its reset value and the same
+                  STATUS fields 0.
                   Controls: ``CTRL-SMP-ASM-RST-PRE``, before the reset CFG reads
-                  timeout 0, STREAM_ERR 1, COUNT_GOOD and COUNT_BAD non-zero and
-                  IRQ_STATUS.DRBG_ERR 1 (left set by CHK-SMP-PRE-HELD-WD);
-                  ``CTRL-SMP-ASM-RST-LIVE``, the clock before the sampler
-                  TREADY falls shows TVALID 1 and TREADY 1 (a beat was
-                  in transfer when the reset reached the read), and the KM is
-                  still held when the source drops its beats.
+                  timeout 0, a DATA read with no beat offered answered SLVERR
+                  and TIMEOUT_ERR reads 1, STREAM_ERR 1, COUNT_GOOD and
+                  COUNT_BAD non-zero and IRQ_STATUS.DRBG_ERR 1 (left set by
+                  CHK-SMP-PRE-HELD-WD); ``CTRL-SMP-ASM-RST-PF-PRE``, before the
+                  second reset CFG reads PREFETCH 1, the beat transferred,
+                  PREFETCHED reads 1, PREFETCH_DATA reads that beat's word and
+                  COUNT_GOOD is non-zero; ``CTRL-SMP-ASM-RST-LIVE``, the clock
+                  before the sampler TREADY falls shows TVALID 1 and TREADY 1
+                  (a beat was in transfer when the reset reached the read), and
+                  the KM is still held when the source drops its beats.
   CHK-SMP-STRM-CTRL
                   a full beat taken by the prefetch path and then TVALID low for a
                   drawn gap, and one-clock TVALID pulses that complete their
@@ -1929,6 +1935,10 @@ class sep_km_drbg_sampler_rand_test(sep_base_test):
         beat = self.ext_plan.asm_rst_beat
         word = self.ext_plan.asm_rst_word
         L = _Ops()
+        # A DATA read with no beat offered times out and sets TIMEOUT_ERR, which
+        # the KM reset must then clear.
+        L.add(None, kp.wr(pl.A_CFG, pl.cfg(pl.PREFETCH_T, 0)))
+        L.add("to", kp.rd(pl.A_DATA))
         L.add(None, kp.wr(pl.A_CFG, pl.cfg(0, 0)))
         L.add("cfg", kp.rd(pl.A_CFG))
         L.add("pre", kp.rd(pl.A_STATUS))
@@ -1951,6 +1961,7 @@ class sep_km_drbg_sampler_rand_test(sep_base_test):
         if any(not r.known for r in pre_res):
             raise AssertionError("POKE result with an unknown bit before the KM reset")
         pre_cfg = pre_res[L.at["cfg"]].value
+        pre_to = pre_res[L.at["to"]]
         pre = self._status(pre_res[L.at["pre"]].value)
         irq_pre = self._irq(pre_res[L.at["irq_pre"]].value)
         park = cocotb.start_soon(self.swrst.park("km"))
@@ -1996,15 +2007,18 @@ class sep_km_drbg_sampler_rand_test(sep_base_test):
             "SMP-ASM-RST-PRE",
             pre_cfg == pl.cfg(0, 0)
             and pre_cfg != pl.CFG_RESET
+            and pre_to.slv == 1
+            and pl.st(pre, "TIMEOUT_ERR") == 1
             and pl.st(pre, "STREAM_ERR") == 1
-            and pl.st(pre, "COUNT_BAD") != 0
             and pl.st(pre, "COUNT_GOOD") != 0
+            and pl.st(pre, "COUNT_BAD") != 0
             and irq_pre & pl.IRQ_DRBG_ERR,
             cfg=_h(pre_cfg),
+            timeout_read_slv=pre_to.slv,
+            timeout_err=pl.st(pre, "TIMEOUT_ERR"),
             count_good=pl.st(pre, "COUNT_GOOD"),
             count_bad=pl.st(pre, "COUNT_BAD"),
             stream_err=pl.st(pre, "STREAM_ERR"),
-            timeout_err=pl.st(pre, "TIMEOUT_ERR"),
             prefetched=pl.st(pre, "PREFETCHED"),
             drbg_err=int(bool(irq_pre & pl.IRQ_DRBG_ERR)),
         )
@@ -2033,12 +2047,15 @@ class sep_km_drbg_sampler_rand_test(sep_base_test):
         d = res[at["data"]]
         want = word
         acc = self._acc(res)
+        pf_cfg, pf_rst = await self._prefetch_reset_point(word)
         rst_fields = ("COUNT_GOOD", "COUNT_BAD", "TIMEOUT_ERR", "STREAM_ERR", "PREFETCHED")
         self.chk.ok(
             "SMP-ASM-RST",
             live
             and res[at["cfg"]].value == pl.CFG_RESET
             and all(pl.st(rst, f) == 0 for f in rst_fields)
+            and pf_cfg == pl.CFG_RESET
+            and all(pl.st(pf_rst, f) == 0 for f in rst_fields)
             and not irq_rst & pl.IRQ_DRBG_ERR
             and got == [(word, pl.STRB_ALL)]
             and d.value == want
@@ -2052,6 +2069,8 @@ class sep_km_drbg_sampler_rand_test(sep_base_test):
             cfg=_h(res[at["cfg"]].value),
             cfg_reset=_h(pl.CFG_RESET),
             status_after_reset={f: pl.st(rst, f) for f in rst_fields},
+            prefetch_point_cfg=_h(pf_cfg),
+            prefetch_point_after_reset={f: pl.st(pf_rst, f) for f in rst_fields},
             data=_h(d.value),
             want=_h(want),
             count_good=pl.st(post, "COUNT_GOOD"),
@@ -2061,6 +2080,60 @@ class sep_km_drbg_sampler_rand_test(sep_base_test):
             drbg_err=[int(bool(irq_rst & pl.IRQ_DRBG_ERR)), int(bool(irq & pl.IRQ_DRBG_ERR))],
             bad_responses=",".join(acc) or "none",
         )
+
+    async def _prefetch_reset_point(self, word: int) -> tuple[int, int]:
+        """PREFETCH 1 with one prefetched word held and COUNT_GOOD non-zero; the KM
+        is parked in software reset and released. Returns CFG and STATUS read
+        after the release (architecture.adoc:871-872)."""
+        L = _Ops()
+        L.add(None, kp.wr(pl.A_CFG, pl.cfg(0, 1)))
+        L.add(None, kp.sync())
+        L.add("cfg", kp.rd(pl.A_CFG))
+        L.add("pre", kp.rd(pl.A_STATUS))
+        L.add("pdata", kp.rd(pl.A_PDATA))
+        span: dict = {}
+
+        async def on_sync(_k: int) -> None:
+            span["mark"] = self.ext.mark()
+            self.ext.send(_EXT, [word])
+            await self._wait_ext_beats(span["mark"], 1)
+            return None
+
+        res = await self._run(L.ops, on_sync=on_sync)
+        got = self._ext_beats(span["mark"])
+        pre = self._status(res[L.at["pre"]].value)
+        pre_cfg = res[L.at["cfg"]].value
+        pdata = res[L.at["pdata"]].value
+        acc = self._acc(res)
+        self.chk.ctrl(
+            "SMP-ASM-RST-PF-PRE",
+            pre_cfg == pl.cfg(0, 1)
+            and pre_cfg != pl.CFG_RESET
+            and got == [(word, pl.STRB_ALL)]
+            and pl.st(pre, "PREFETCHED") == 1
+            and pdata == word
+            and pl.st(pre, "COUNT_GOOD") != 0
+            and not acc,
+            cfg=_h(pre_cfg),
+            beats=len(got),
+            prefetched=pl.st(pre, "PREFETCHED"),
+            prefetch_data=_h(pdata),
+            word=_h(word),
+            count_good=pl.st(pre, "COUNT_GOOD"),
+            bad_responses=",".join(acc) or "none",
+        )
+        self._gate(False)
+        await self.poke.prepare_reset()
+        await self.poke.mbox.flush()
+        await self.swrst.park("km")
+        await self.swrst.release("km")
+        await self.poke.wait_boot()
+        self._gate(True)
+        L2 = _Ops()
+        L2.add("cfg", kp.rd(pl.A_CFG))
+        L2.add("rst", kp.rd(pl.A_STATUS))
+        res = await self._run(L2.ops)
+        return res[L2.at["cfg"]].value, self._status(res[L2.at["rst"]].value)
 
     # Step 6a: the withdrawal of a partial prefetch word (stalled stream), then
     # the first live beats with a DATA read waiting.

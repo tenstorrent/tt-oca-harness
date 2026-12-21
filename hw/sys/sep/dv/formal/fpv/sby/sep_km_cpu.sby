@@ -1,0 +1,75 @@
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
+#
+# KM CPU path, the CPU-side rows of picorv32_wrapper.sv (../../props/sep_km_cpu_props.sv);
+# every KM peripheral on the xbar takes a free response with no protocol rule on it.
+# Top sep_km_cpu_port_sby_top: the real picorv32_wrapper, km_reset_conditioner and
+# km_axi_lite_xbar, with every top input free, the soft reset included.
+# Free core irq: read_slang elaborates the hierarchy into the one top module, so the PicoRV32 irq
+# input is the flat net u_cpu.u_picorv32.irq (32 bits). connect -nomap -set disconnects its
+# existing driver (the wrapper's irq_vector buffer, whose output goes to a new unread wire) and
+# drives the net from the free top input core_irq_i. Every irq bit of the core is then free in
+# every cycle; this adds behaviour and no constraint. The script checks that the net exists and,
+# with check -assert, that no net has two drivers. tw_km_cpu_irq_in must fail (bits 2:1 move on
+# the net) and tw_km_cpu_irq_pend must fail (the core's irq_pending reads the freed net).
+# There is no assumption: the props gate their checks on a flop that is set by the first cycle
+# with both KM resets asserted. The files are read without FORMAL: picorv32.sv holds a FORMAL
+# block that the slang front end rejects, so the props are plain immediate asserts.
+#
+# One task per label: the task removes every other assert after flatten and checks that its label
+# is there exactly once. A task named ast_* must PASS: the property holds unbounded. A task named
+# tw_* is a twin and must FAIL with a counterexample that replays the failure: it shows that the
+# signals of the ast_ labels move in this model, so their proofs are not vacuous.
+# aigsmt none keeps the AIGER witness and skips the SMT replay; run_sep_fv.sh replays the witness
+# with yosys sim. See ../../README.md.
+
+[tasks]
+ast_km_cpu_ready_periph
+ast_km_cpu_b_wait
+ast_km_cpu_r_wait
+tw_km_cpu_ready_seen
+tw_km_cpu_rom_access
+tw_km_cpu_b_hs
+tw_km_cpu_r_hs
+tw_km_cpu_irq_in
+tw_km_cpu_irq_pend
+
+[options]
+mode prove
+timeout 3600
+aigsmt none
+
+[engines]
+abc pdr
+
+[script]
+plugin -i slang
+read_slang --top sep_km_cpu_port_sby_top --compat vcs --single-unit --allow-use-before-declare --timescale=1ns/1ps -f sep_fv.f sep_km_cpu_props.sv sep_km_cpu_port_sby_top.sv
+hierarchy -top sep_km_cpu_port_sby_top
+flatten
+select -assert-count 1 sep_km_cpu_port_sby_top/w:u_cpu.u_picorv32.irq
+select -assert-count 1 sep_km_cpu_port_sby_top/w:core_irq_i
+cd sep_km_cpu_port_sby_top
+connect -nomap -set u_cpu.u_picorv32.irq core_irq_i
+cd ..
+check -assert
+chformal -assume -remove t:$assume t:$check %u n:*asm_* %d
+select -assert-count 0 t:$assume t:$check %u n:*asm_* %i
+select -set asserts t:$assert t:$check %u
+ast_km_cpu_ready_periph: select -set keep @asserts n:*ast_km_cpu_ready_periph* %i
+ast_km_cpu_b_wait: select -set keep @asserts n:*ast_km_cpu_b_wait* %i
+ast_km_cpu_r_wait: select -set keep @asserts n:*ast_km_cpu_r_wait* %i
+tw_km_cpu_ready_seen: select -set keep @asserts n:*tw_km_cpu_ready_seen* %i
+tw_km_cpu_rom_access: select -set keep @asserts n:*tw_km_cpu_rom_access* %i
+tw_km_cpu_b_hs: select -set keep @asserts n:*tw_km_cpu_b_hs* %i
+tw_km_cpu_r_hs: select -set keep @asserts n:*tw_km_cpu_r_hs* %i
+tw_km_cpu_irq_in: select -set keep @asserts n:*tw_km_cpu_irq_in* %i
+tw_km_cpu_irq_pend: select -set keep @asserts n:*tw_km_cpu_irq_pend* %i
+select -assert-count 1 @keep
+chformal -assert -remove @asserts @keep %d
+prep -top sep_km_cpu_port_sby_top
+
+[files]
+../../build/sep_fv.f
+../../props/sep_km_cpu_props.sv
+sep_km_cpu_port_sby_top.sv

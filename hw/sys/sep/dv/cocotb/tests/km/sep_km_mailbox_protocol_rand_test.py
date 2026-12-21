@@ -17,7 +17,7 @@ underflow are then deterministic, and firmware cannot flush or fault the
 mailbox under the host. A SEP_CTRL write after a deliberate underflow is a
 register-block access, independent of the FIFO error path, and a 32-bit beat
 must stay OKAY. A 64-bit beat at SEP_CTRL (offset 0x18) reaches past the
-register file, and its single write response must be SLVERR or DECERR. One
+register file, and its single write response must be SLVERR. One
 BRESP covers the whole beat, so it cannot say which half, or which block,
 refused it. The mailbox register block's own address decode is observed
 instead (tb_top probe km_mbox_sep_wr_err_count_o / _addr_o): it must refuse
@@ -31,12 +31,13 @@ Checkers:
   CHK-HELD     SW_RESET_N bit 0 reads 0: KM is held, so no firmware peer
   CHK-IDLE     reset STATUS and IRQ_STATUS match the empty golden
   CHK-UFL      empty SEP_READ_DATA -> SLVERR, outbound_underflow latches in
-               STATUS and IRQ_STATUS. The read data has no stated value and
-               is logged (OBS-MBX-UFL-DATA, spec question Q-MBX-09)
+               STATUS and IRQ_STATUS; the read data is logged as OBS-UFL-DATA,
+               since no spec text states it
   CHK-CTRL     a 32-bit SEP_CTRL write immediately after that underflow is
                OKAY and reads back; the register is not the FIFO error path.
-               A 64-bit write beat at SEP_CTRL returns SLVERR or DECERR
-               with no timeout; the SEP_CTRL value after it is logged only
+               A 64-bit write beat at SEP_CTRL returns SLVERR with no
+               timeout (hw/sys/sep/doc/memory_map.adoc:83-85); the SEP_CTRL
+               value after it is logged only
   CHK-CTRL-EP  the mailbox register block's address decode refuses the upper
                word of that 64-bit beat: its write-refusal count steps by
                exactly one, at the first offset past the RDL window
@@ -95,7 +96,11 @@ Checkers:
                entry over the mailbox registers: SEP_WRITE_DATA writes with AW
                before W, W before AW and both together, BREADY held, then two
                writes outstanding at once: each is OKAY, inbound_depth steps
-               by one per write, and the inbound head word is the first write
+               by one per write, and the inbound head word is the first write.
+               The KM is held here, so only the head word is visible; the
+               order of every word of the same write shapes, popped by the
+               KM, is graded by sep_km_mailbox_km_side_rand_test
+               (CHK-KMBOX-BP-ORDER)
   CHK-MBX-BP-RD on m_axi: one and then two outstanding empty SEP_READ_DATA
                reads and a SEP_STATUS read with RREADY held: each OKAY with
                outbound_underflow_resp=1, outbound_underflow latches
@@ -108,7 +113,10 @@ Checkers:
   CTRL-MBX-BP-SHAPE for every profiled call of the three legs above, the
                m_axi ports show the accesses outstanding together (two or
                more for a concurrent call) and the response held with its
-               valid at 1 and its ready at 0 for at least one clock
+               valid at 1 and its ready at 0 for at least one clock; for
+               each write call of CHK-MBX-BP-FIFO and CHK-MBX-BP-REG, the
+               first AWVALID and WVALID samples show the drawn AW/W order,
+               at least the drawn depth apart
   CHK-MBX-RDATA-WR a 32-bit write to SEP_READ_DATA (sw=r) pushes no word into
                either FIFO and sets no sticky error: SEP_STATUS and
                SEP_IRQ_STATUS stay at the empty golden. The outbound FIFO is
@@ -147,15 +155,97 @@ Checkers:
                  SEP_STATUS with the same stickies, fill 0xF0 on byte 2 (bits
                    23:20, "Sticky, write 1 to clear", rdl:140/151/162/173): bits
                    23:20 read 0b1001, as before; SEP_IRQ_STATUS keeps its copies
-               A cell whose fill differs from the value held fails a store
-               that takes the fill; a cell whose fill equals it fails a store
-               that clears the unstrobed bytes.
+               The 64-to-32 downsizer in front of the Key Manager
+               (u_km_axi_to_axi_lite.u_axi_dw_converter) copies only the bytes
+               inside the AxSIZE window, so the fill never reaches the register
+               block. The check grades the end-to-end contract: the fill of a
+               narrow store on the other lanes never reaches the register, and
+               the register keeps its value. A path that delivers the fill and writes it
+               fails a cell whose fill differs from the value held; a register
+               that clears the unstrobed bytes fails a cell whose held value is
+               not 0. The register block's end value under data on a strobe-0 lane
+               is graded by CHK-KMBOX-UNSTROBED-LANE on full-width beats.
                flushed_by_km, outbound_overflow and inbound_underflow stay 0:
-               only the KM sets them, and KM is held
+               only the KM sets them, and KM is held.
+               ``+sep_neg_mbx_subword_fill``: the first SEP_IRQ_ENABLE store
+               whose fill differs from the held value (fill 0x1F, held 0)
+               becomes a 2-byte write at byte +0 that strobes the fill lane,
+               so the register takes 0x1F and the check fails
   CTRL-MBX-SUBWORD-FILL each store reads its value before the store, and the
                s_axi pins show AWVALID and WVALID first high in the same cycle
                and one W beat with the single strobe of the written byte and
                the fill on its unstrobed lanes
+  CHK-KMBOX-UNSTROBED-LANE on m_axi, one aligned 32-bit beat (AxSIZE 2) per
+               store whose WSTRB covers only byte 3 of the register (sw=r bits,
+               data 0) and whose WDATA carries 1s on bytes 0-2. The fill lies
+               inside the transfer, so the register block receives it with
+               those byte strobes at 0. The mailbox register block is an
+               AXI4-Lite subordinate, which may use the strobes, ignore them
+               and write the full word, or answer an error (AMBA AXI, IHI
+               0022, B1.1). The check grades the end value under every one of
+               these outcomes, not the use of the strobes
+               (km_mailbox_sep.rdl):
+                 SEP_IRQ_ENABLE [4:0] sw=rw at 0x1F reads 0x1F
+                 SEP_CTRL [1:0] sw=rw at 0x3 reads 0x3. FLUSH [2] gets data 1
+                   with both FIFOs empty: "Write 1 to flush ... Cleared by
+                   hardware when flush completes" (rdl:359), so after a
+                   bounded poll FLUSH reads 0, SEP_STATUS and SEP_IRQ_STATUS
+                   read the empty golden whether the flush ran or not
+                 SEP_WRITE_SEPARATOR set [0] sw=rw at 1 reads 1 and pushes no
+                   word; the next SEP_WRITE_DATA word clears it (rdl:48)
+                 SEP_STATUS inbound_overflow [20] and outbound_underflow [23]
+                   at 1 (woclr, rdl:145/178): both read 1, or both read 0
+                   after a full-word write; SEP_IRQ_STATUS keeps its copies
+                 SEP_IRQ_STATUS inbound_overflow [2] and outbound_underflow [3]
+                   at 1 (woclr, rdl:239/250): both read 1, or both read 0
+                   after a full-word write; SEP_STATUS keeps its value
+               Every other bit keeps its value. Every store answers OKAY or
+               SLVERR, never DECERR; after SLVERR the register keeps the value
+               it held. The cell PASS line names the outcome. A strobed write
+               of 1 then clears the sticky bits.
+               ``+sep_neg_kmbox_unstrobed``: the SEP_IRQ_ENABLE store (held
+               0x1F) carries WSTRB 0x9 with byte 0 at 0, so the register
+               takes 0 and the check fails
+  CTRL-KMBOX-UNSTROBED-PRE each register reads its value before the store;
+               the four sticky bits read 1 before their stores
+  CTRL-KMBOX-UNSTROBED-PINS the m_axi pins show one AW (the register address,
+               AWSIZE 2) and one W beat with WLAST 1, the raw WSTRB and the
+               fill on the unstrobed lanes of the register
+  INFO-KMBOX-UNSTROBED-KM-STICKY SEP_STATUS outbound_overflow [21],
+               inbound_underflow [22] and SEP_IRQ_STATUS flushed_by_km [4]
+               receive the same strobe-0 fill. Only the KM sets them and KM is
+               held, so each reads 0 before the store and in every allowed end
+               value; their set path is not exercised
+  CHK-KMBOX-FLUSH-B2B on s_axi, with 1..16 seeded words queued in the
+               inbound FIFO, a SEP_CTRL write with FLUSH=1 (W1) and a second
+               SEP_CTRL write (W2) served in the next clock: strb0_off, a
+               1-byte write of 0x00 to byte 1 (sw=r bits); strb0_on, a full
+               32-bit write of other response-mode bits with FLUSH=0. W1 is
+               OKAY, W2 OKAY (strb0_off: OKAY or SLVERR), FLUSH reads 0 within
+               a bounded poll, the queued words are gone (SEP_STATUS and
+               SEP_IRQ_STATUS at the empty golden: "Write 1 to flush all
+               mailbox FIFOs", rdl:359), and SEP_CTRL holds W2's bits
+               (strb0_on, sw=rw) or W1's bits, or 0 when an OKAY W2 wrote the
+               full word (strb0_off; IHI 0022 B1.1; the master drives 0 on
+               every lane of W2). A request of the leg
+               without its response within the access timeout fails the check.
+               ``+sep_neg_kmbox_flush_b2b=noflush``: the aimed W1 of each
+               variant writes FLUSH=0, so the queued words stay and the check
+               fails
+  CTRL-KMBOX-FLUSH-B2B-AIM a SEP_CTRL read issued at a searched skew from W1
+               aims at the clock W1 reaches the register block, so W1 waits
+               one clock. The checks: the read returns the value before the
+               pair at that skew and a later value one clock later; the W1 and W2
+               B handshakes on s_axi are 1 clock apart; and the W1 AW-to-B
+               latency is exactly the unaimed latency + 1. The later skew runs
+               W1 and the read without W2 (a W2 AW would delay W1's B there)
+               and must show the unaimed W1 latency, the read AR exactly one
+               clock later, and the same read AR-to-R clocks. One search serves
+               both variants; each variant repeats the contrast and the aimed
+               run. A miss fails as CTRL-MISSING KMBOX-FLUSH-B2B-AIM
+  INFO-KMBOX-FLUSH-B2B-SEARCH the write latency and every attempt of the
+               skew search (skew, read first, B gap, W1 latency, W1-AW-to-AR
+               clocks, read AR-to-R clocks)
 
 Shards (``env/sep_shard.py``): without ``+sep_shard`` the leaf runs every leg.
 ``+sep_shard=1`` runs every leg except the register-write backpressure leg and
@@ -182,7 +272,10 @@ extra FIFO writes (the first three cover all three orders), each AW/W gap
 SEP_CTRL response bits and SEP_IRQ_ENABLE sticky-source bits written (two
 different values each), and the data of the SEP_READ_DATA write and the
 sub-word accesses. Each hold counts from the start of the call, so its first
-32 clocks cover the arrival of the response.
+32 clocks cover the arrival of the response. A fourth salted stream selects the
+back-to-back SEP_CTRL leg: the response-mode values before the pair, of W1 and
+of the full-word W2 (a permutation of 1..3, so none is 0), and the queued
+inbound words of each variant (1..16).
 
 Not covered:
   * Inbound entries 2 to 16 after an overrun. KM-INFIFO shows the head word
@@ -204,16 +297,21 @@ import cocotb
 import pyuvm
 from cocotb.triggers import ClockCycles, RisingEdge
 from env.sep_chk_log import word_digest
+from env.sep_ext_raw_write import SepExtRawWrite
 from env.sep_reg_meta import CHeaderRegBlock, ip_c_header
 from env.sep_seeded_rng import SepSeededRng
 from env.sep_shard import sep_shard
 from env.sep_w_lane_fill import SepWLaneFill
+from ocah_axi_vip import worst_resp
 from sep_base_test import sep_base_test
+from seq_lib.sep_abr_bus_seq import ACCESS_TIMEOUT_CYCLES, AbrBusWatch
+from seq_lib.sep_axi_held_pipe_seq import PipeAccess, skewed_burst
 from seq_lib.sep_km_mailbox_bp_seq import (
+    BP_ANSWER_CLKS,
     BP_TIMEOUT_CYCLES,
-    ORDERS,
     MboxAccess,
     SepKmMailboxBp,
+    draw_fifo_cells,
     profile_for,
 )
 from seq_lib.sep_km_mailbox_seq import (
@@ -230,6 +328,7 @@ from seq_lib.sep_km_mailbox_seq import (
     KM_IRQ_INBOUND_SPACE_AVAIL,
     KM_IRQ_OUTBOUND_DATA_AVAIL,
     KM_IRQ_OUTBOUND_UNDERFLOW,
+    KM_MBOX_BASE,
     KM_MBOX_CTRL,
     KM_MBOX_DEPTH,
     KM_MBOX_IRQ_AGG,
@@ -276,10 +375,6 @@ _WSEP_SALT = 0x5753_4550 << 32
 # The backpressure and sub-word legs draw from their own stream as well.
 _BP_SALT = 0x4250_4D42 << 32
 _BP_EXTRA = 3
-# A BREADY or RREADY hold counts from the start of the call, not from the
-# response, so every drawn hold adds these clocks for the m_axi response to
-# arrive. CTRL-MBX-BP-SHAPE fails a call whose response did not wait.
-_BP_ANSWER_CLKS = 32
 # SEP_CTRL response-mode bits and the SEP_IRQ_ENABLE bits of sticky sources
 # (overflow, underflow, flushed_by_km): a drawn 1..3 / 1..7 maps onto them,
 # so the register-block leg never enables a level source.
@@ -300,6 +395,27 @@ _SUBWORD = (
 )
 # s_axi data width in bytes: the fill and the strobe sit on lanes of this beat.
 _S_AXI_BYTES = 8
+# Unstrobed-lane leg: every store strobes byte 3 of the register only, where each
+# register holds sw=r bits, and writes 0 there; the fill rides on bytes 0-2.
+_RAW_STRB = 0x8
+_RAW_FILL = 0x00FF_FFFF
+_NEG_UNSTROBED = "sep_neg_kmbox_unstrobed"
+# Negative control of the unstrobed-lane leg: byte 0 is also strobed and
+# carries 0, so the first store (SEP_IRQ_ENABLE, held 0x1F) clears the register.
+_NEG_RAW_STRB = 0x9
+_NEG_RAW_FILL = 0x00FF_FF00
+_NEG_SUBWORD_FILL = "sep_neg_mbx_subword_fill"
+# Back-to-back SEP_CTRL leg: its own draw stream, so no draw above moves.
+_FB2B_SALT = 0x4642_3242 << 32
+# W2 strobes byte 1 only (strobe 0 off), or the full word (strobe 0 on).
+_FB2B_VARIANTS = ("strb0_off", "strb0_on")
+_FB2B_WR_ID = 0
+_FB2B_RD_ID = 1
+# Clocks added on each side of the measured write latency to bound the skew search.
+_FB2B_SKEW_MARGIN = 2
+_FB2B_POLL = 16
+_NEG_FLUSH_B2B = "sep_neg_kmbox_flush_b2b"
+_NEG_FLUSH_B2B_MODES = ("noflush",)
 
 
 def _spread(draw: int, bits: tuple[int, ...]) -> int:
@@ -367,14 +483,10 @@ class SepKmMboxProtoCfg:
         n_armed = wsep.randrange(1, KM_MBOX_DEPTH)
         self.wsep_armed = frozenset(wsep.sample(range(1, KM_MBOX_DEPTH + 1), n_armed))
         bp = SepSeededRng(seed ^ _BP_SALT)
-        cells = []
-        for order in (*ORDERS, *(bp.choice(ORDERS) for _ in range(_BP_EXTRA))):
-            hold = _BP_ANSWER_CLKS + bp.randrange(8, 25)
-            cells.append((order, bp.randrange(1, 5), hold, bp.getrandbits(32)))
-        self.bp_cells = tuple(cells)
+        self.bp_cells = draw_fifo_cells(bp, _BP_EXTRA)
         self.bp_pair = (bp.getrandbits(32), bp.getrandbits(32))
-        self.bp_b_hold = _BP_ANSWER_CLKS + bp.randrange(16, 33)
-        self.bp_r_hold = _BP_ANSWER_CLKS + bp.randrange(8, 25)
+        self.bp_b_hold = BP_ANSWER_CLKS + bp.randrange(16, 33)
+        self.bp_r_hold = BP_ANSWER_CLKS + bp.randrange(8, 25)
         self.bp_reg_order = bp.choice(("aw_first", "w_first"))
         self.bp_reg_depth = bp.randrange(1, 5)
         # The second value of each register differs from the first, so a write
@@ -384,6 +496,20 @@ class SepKmMboxProtoCfg:
         self.bp_en = (en0, bp.choice([v for v in range(1, 8) if v != en0]))
         self.rdata_wr = bp.getrandbits(32)
         self.subword = tuple(bp.getrandbits(16) for _ in _SUBWORD)
+        # Back-to-back SEP_CTRL leg: response-mode values (1..3, spread onto
+        # the two response bits) before the pair (pre), of the flush write (x)
+        # and of the full-word second write (y), pairwise different. pre is not
+        # 0, so a strobes-ignored strb0_off W2 (full word 0) never reads as pre.
+        # Per variant, the words queued in the inbound FIFO before the pair.
+        fb = SepSeededRng(seed ^ _FB2B_SALT)
+        self.fb2b_x = fb.randrange(1, 4)
+        rest = [v for v in range(1, 4) if v != self.fb2b_x]
+        self.fb2b_pre = fb.choice(rest)
+        self.fb2b_y = next(v for v in rest if v != self.fb2b_pre)
+        self.fb2b_fill = {
+            v: tuple(fb.getrandbits(32) for _ in range(fb.randrange(1, KM_MBOX_DEPTH + 1)))
+            for v in _FB2B_VARIANTS
+        }
 
     def summary(self) -> str:
         return (
@@ -393,7 +519,9 @@ class SepKmMboxProtoCfg:
             f"bp_cells={[(o, d, b) for o, d, b, _w in self.bp_cells]} "
             f"bp_b_hold={self.bp_b_hold} bp_r_hold={self.bp_r_hold} "
             f"bp_reg={self.bp_reg_order}/{self.bp_reg_depth} "
-            f"bp_ctrl={self.bp_ctrl} bp_en={self.bp_en}"
+            f"bp_ctrl={self.bp_ctrl} bp_en={self.bp_en} "
+            f"fb2b pre/x/y={self.fb2b_pre}/{self.fb2b_x}/{self.fb2b_y} "
+            f"fb2b_fill_len={[len(self.fb2b_fill[v]) for v in _FB2B_VARIANTS]}"
         )
 
 
@@ -427,6 +555,8 @@ class sep_km_mailbox_protocol_rand_test(sep_base_test):
             "CHK-MBX-BP-REG",
             "CHK-MBX-RDATA-WR",
             "CHK-MBX-SUBWORD-FILL",
+            "CHK-KMBOX-UNSTROBED-LANE",
+            "CHK-KMBOX-FLUSH-B2B",
         )
         shard = sep_shard(
             self,
@@ -466,6 +596,9 @@ class sep_km_mailbox_protocol_rand_test(sep_base_test):
             await self._chk_rdata_wr(cfg)
             await self._obs_subword(cfg)
             await self._chk_subword_fill(cfg)
+            async with self.bp.m_axi_window():
+                await self._chk_unstrobed_lane(cfg)
+            await self._chk_flush_b2b(cfg)
 
     def _mbox_wr_err_count(self) -> int:
         return self.rd(cocotb.top.km_mbox_sep_wr_err_count_o)
@@ -492,26 +625,26 @@ class sep_km_mailbox_protocol_rand_test(sep_base_test):
             "CHK-IDLE PASS: empty STATUS/IRQ_STATUS match the golden; aggregator [14]=0"
         )
 
-    def _obs_ufl_data(self, mode: str, data: int) -> None:
-        # architecture.adoc and km_mailbox_sep.rdl state the response and the
-        # sticky bit of an empty READ_DATA, not its data, so the data is logged.
-        self.logger.info(
-            "OBS-MBX-UFL-DATA %s data=0x%08x (spec question Q-MBX-09: no source "
-            "states the read data of an empty READ_DATA)",
-            mode,
-            data,
-        )
-
     async def _chk_underflow(self) -> None:
-        # The driver packs X/Z as 0, so the bus monitor checks this beat's lanes.
+        # The driver packs X/Z as 0, so the bus monitor checks this error beat's
+        # lanes for X/Z.
         mon = self.env.axi_monitor
         mon.open_error_rdata_window()
         try:
             resp, data = await self.mb.read_data_raw(expect_error=True)
         finally:
             mon.close_error_rdata_window()
-        assert resp == RESP_SLVERR, f"CHK-UFL FAIL: empty READ_DATA resp={resp}, expected SLVERR"
-        self._obs_ufl_data("resp-mode=SLVERR", data)
+        assert resp == RESP_SLVERR, (
+            f"CHK-UFL FAIL: empty READ_DATA resp={resp} data=0x{data:08x}, expected SLVERR"
+        )
+        # architecture.adoc:234-236 states the response of an empty read, not its
+        # data, so the data word is observed, not graded.
+        self.logger.info(
+            "OBS-UFL-DATA resp_mode=SLVERR resp=%d data=0x%08x; the spec states no read "
+            "data for an empty-FIFO read",
+            resp,
+            data,
+        )
         await self._expect_status("CHK-UFL", inbound_depth=0, outbound_underflow=1)
         await self._expect_irq("CHK-UFL", inbound_depth=0, outbound_underflow=1)
         self.logger.info("CHK-UFL PASS: empty READ_DATA -> SLVERR, outbound_underflow latched")
@@ -537,16 +670,12 @@ class sep_km_mailbox_protocol_rand_test(sep_base_test):
         # only the response is graded. The low word differs from ctrl_32 in one
         # response-mode bit, so the logged readback shows whether it landed.
         ctrl_64_lo = ctrl_32 | (1 << KM_CTRL_INBOUND_OVERFLOW_RESP)
-        # One credit: the monitor fails an unexpected DECERR in check_phase.
-        # SLVERR consumes nothing, so that response returns the credit.
-        mon = self.env.axi_monitor
-        mon.arm_expected_decerr(1)
         resp, timed_out = await self.mb.write_ctrl_wide_raw(ctrl_64_lo)
-        if timed_out or resp != RESP_DECERR:
-            mon.release_expected_decerr(1)
-        assert not timed_out and resp in (RESP_SLVERR, RESP_DECERR), (
+        # hw/sys/sep/doc/memory_map.adoc:83-85: a generated register block answers
+        # SLVERR to a 64-bit access to its last 32-bit register.
+        assert not timed_out and resp == RESP_SLVERR, (
             f"CHK-CTRL FAIL: 64-bit write beat at SEP_CTRL returned resp={resp} "
-            f"timed_out={timed_out}, expected SLVERR or DECERR"
+            f"timed_out={timed_out}, expected SLVERR"
         )
         ep_err2 = self._mbox_wr_err_count()
         ep_addr = self.rd(cocotb.top.km_mbox_sep_wr_err_addr_o)
@@ -600,9 +729,15 @@ class sep_km_mailbox_protocol_rand_test(sep_base_test):
 
         resp, data = await self.mb.read_data_raw()
         assert resp == RESP_OKAY, (
-            f"CHK-UFL-RESP FAIL: empty READ_DATA with resp-mode=OKAY returned resp={resp}"
+            f"CHK-UFL-RESP FAIL: empty READ_DATA with resp-mode=OKAY returned "
+            f"resp={resp} data=0x{data:08x}"
         )
-        self._obs_ufl_data("resp-mode=OKAY", data)
+        self.logger.info(
+            "OBS-UFL-DATA resp_mode=OKAY resp=%d data=0x%08x; the spec states no read "
+            "data for an empty-FIFO read",
+            resp,
+            data,
+        )
         await self._expect_status("CHK-UFL-RESP", inbound_depth=0, outbound_underflow=1)
         await self._expect_irq("CHK-UFL-RESP", inbound_depth=0, outbound_underflow=1)
         self.logger.info(
@@ -679,29 +814,27 @@ class sep_km_mailbox_protocol_rand_test(sep_base_test):
     async def _chk_irq(self) -> None:
         # Overflow sticky is still set from CHK-OVR. Underflow is clear.
         # Enable only the error IRQs so space-avail cannot hold the pin.
-        await self.mb.write_irq_enable(_IRQ_EN_ERR)
-        await ClockCycles(cocotb.top.clk_i, 2)
-        assert self._irq_agg() == 1, (
+        assert await self._agg_after(_IRQ_EN_ERR) == 1, (
             "CHK-IRQ FAIL: aggregator [14] stayed 0 with overflow sticky and enable set"
         )
         irq_held = await self.mb.read_irq_status()
-        await self.mb.write_irq_enable(0)
-        await ClockCycles(cocotb.top.clk_i, 2)
+        agg = await self._agg_after(0)
         irq_after = await self.mb.read_irq_status()
-        assert self._irq_agg() == 0, "CHK-IRQ FAIL: aggregator [14] stayed 1 after IRQ_ENABLE=0"
+        assert agg == 0, "CHK-IRQ FAIL: aggregator [14] stayed 1 after IRQ_ENABLE=0"
         assert irq_after == irq_held, (
             f"CHK-IRQ FAIL: IRQ_STATUS changed when enable cleared "
             f"(0x{irq_held:08x} -> 0x{irq_after:08x})"
         )
-        await self.mb.write_irq_enable(_IRQ_EN_ERR)
-        await ClockCycles(cocotb.top.clk_i, 2)
-        assert self._irq_agg() == 1, "CHK-IRQ FAIL: aggregator [14] did not return with enable"
+        assert await self._agg_after(_IRQ_EN_ERR) == 1, (
+            "CHK-IRQ FAIL: aggregator [14] did not return with enable"
+        )
 
         await self.mb.write_status(_STICKY_STATUS)
         await self.mb.write_irq_status(_STICKY_IRQ)
-        await ClockCycles(cocotb.top.clk_i, 2)
+        irq_w1c = await self.mb.read_irq_status()
         assert self._irq_agg() == 0, (
-            "CHK-IRQ FAIL: aggregator [14] stayed after W1C with the enable still set"
+            "CHK-IRQ FAIL: aggregator [14] stayed after W1C with the enable still set "
+            f"(SEP_IRQ_STATUS read back 0x{irq_w1c:08x})"
         )
         await self._expect_status("CHK-IRQ-W1C", inbound_depth=KM_MBOX_DEPTH)
         await self._expect_irq("CHK-IRQ-W1C", inbound_depth=KM_MBOX_DEPTH)
@@ -711,13 +844,25 @@ class sep_km_mailbox_protocol_rand_test(sep_base_test):
             "with IRQ_STATUS held, W1C clears both"
         )
 
-    async def _agg_after(self, enable: int) -> int:
+    async def _agg_after(self, enable: int, chk: str = "") -> int:
         """Write SEP_IRQ_ENABLE, read it back, return aggregator [14]."""
-        await self.mb.write_irq_enable(enable)
-        got = await self.mb.read_irq_enable()
+        return (await self._enable_and_agg(enable, chk))[1]
+
+    async def _enable_and_agg(self, enable: int, chk: str = "") -> tuple[int, int]:
+        """Write SEP_IRQ_ENABLE, read it back; return (readback, aggregator [14]).
+
+        A non-OKAY response or a read-back that differs from ``enable`` raises,
+        prefixed with ``<chk> FAIL:`` when ``chk`` names the check it serves.
+        """
+        tag = f"{chk} FAIL: " if chk else ""
+        try:
+            await self.mb.write_irq_enable(enable)
+            got = await self.mb.read_irq_enable()
+        except AssertionError as e:
+            raise AssertionError(f"{tag}{e}") from e
         if got != enable:
-            raise AssertionError(f"SEP_IRQ_ENABLE read 0x{got:08x}, wrote 0x{enable:08x}")
-        return self._irq_agg()
+            raise AssertionError(f"{tag}SEP_IRQ_ENABLE read 0x{got:08x}, wrote 0x{enable:08x}")
+        return got, self._irq_agg()
 
     async def _chk_flush(self) -> None:
         # Latch both sticky errors in both copies, so the flush can be shown to
@@ -731,25 +876,29 @@ class sep_km_mailbox_protocol_rand_test(sep_base_test):
         await self._expect_status("CHK-FLUSH setup", inbound_depth=KM_MBOX_DEPTH, **sticky)
         await self._expect_irq("CHK-FLUSH setup", inbound_depth=KM_MBOX_DEPTH, **sticky)
         # inbound_write_space_avail is a level: 0 while the inbound FIFO is full.
-        space_full = await self._agg_after(_IRQ_EN_SPACE)
+        en_full, space_full = await self._enable_and_agg(_IRQ_EN_SPACE, "CHK-MBX-IRQ-SPACE")
         await self._flush("CHK-FLUSH")
 
         # Full golden after the flush: inbound empty at depth 0, outbound still
         # empty, and both sticky errors still set in STATUS and IRQ_STATUS.
         await self._expect_status("CHK-FLUSH FAIL", inbound_depth=0, **sticky)
         await self._expect_irq("CHK-FLUSH FAIL", inbound_depth=0, **sticky)
-        space_empty = await self._agg_after(_IRQ_EN_SPACE)
-        space_off = await self._agg_after(0)
+        space_empty = await self._agg_after(_IRQ_EN_SPACE, "CHK-MBX-IRQ-SPACE")
+        space_off = await self._agg_after(0, "CHK-MBX-IRQ-SPACE")
         exp_space = (0, 1, 0)
         got_space = (space_full, space_empty, space_off)
-        assert got_space == exp_space, (
+        assert got_space == exp_space and en_full == _IRQ_EN_SPACE, (
             f"CHK-MBX-IRQ-SPACE FAIL: aggregator [14] with only inbound_write_space_avail_en "
-            f"(inbound full, inbound empty, enable cleared) = {got_space}, expected {exp_space}"
+            f"(inbound full, inbound empty, enable cleared) = {got_space}, expected {exp_space}; "
+            f"SEP_IRQ_ENABLE read back 0x{en_full:08x} with the inbound FIFO full, expected "
+            f"0x{_IRQ_EN_SPACE:08x}"
         )
         self.logger.info(
-            "CHK-MBX-IRQ-SPACE PASS: with only inbound_write_space_avail_en set, aggregator [14] "
-            "reads %d with the inbound FIFO full and %d after the flush emptied it; %d after "
-            "the enable is cleared (sticky errors set, their enables 0)",
+            "CHK-MBX-IRQ-SPACE PASS: with only inbound_write_space_avail_en set (SEP_IRQ_ENABLE "
+            "read back 0x%08x with the inbound FIFO full), aggregator [14] reads %d with the "
+            "inbound FIFO full and %d after the flush emptied it; %d after the enable is "
+            "cleared (sticky errors set, their enables 0)",
+            en_full,
             *got_space,
         )
         self.logger.info(
@@ -762,8 +911,16 @@ class sep_km_mailbox_protocol_rand_test(sep_base_test):
     async def _chk_w1c_bits(self) -> None:
         # Pre-state: both sticky errors set in STATUS and IRQ_STATUS, inbound empty.
         both = {"inbound_overflow": 1, "outbound_underflow": 1}
-        await self.mb.write_status(0)
-        await self.mb.write_irq_status(0)
+        try:
+            zero_resp = (await self.mb.write_status(0), await self.mb.write_irq_status(0))
+        except AssertionError as e:
+            raise AssertionError(
+                f"CHK-MBX-W1C-BIT FAIL: write of 0 to SEP_STATUS or SEP_IRQ_STATUS: {e}"
+            ) from e
+        assert zero_resp == (RESP_OKAY, RESP_OKAY), (
+            f"CHK-MBX-W1C-BIT FAIL: write of 0 to (SEP_STATUS, SEP_IRQ_STATUS) resp="
+            f"{zero_resp}, expected ({RESP_OKAY}, {RESP_OKAY}) (OKAY)"
+        )
         await self._expect_status("CHK-MBX-W1C-BIT FAIL (write 0)", inbound_depth=0, **both)
         await self._expect_irq("CHK-MBX-W1C-BIT FAIL (write 0)", inbound_depth=0, **both)
         await self.mb.write_status(1 << KM_STATUS_INBOUND_OVERFLOW)
@@ -775,9 +932,10 @@ class sep_km_mailbox_protocol_rand_test(sep_base_test):
             "CHK-MBX-W1C-BIT FAIL (clear overflow)", inbound_depth=0, outbound_underflow=1
         )
         self.logger.info(
-            "CHK-MBX-W1C-BIT PASS: a write of 0 to SEP_STATUS and SEP_IRQ_STATUS keeps both "
-            "sticky errors; a write of 1 to inbound_overflow alone clears it and keeps "
-            "outbound_underflow in both copies"
+            "CHK-MBX-W1C-BIT PASS: a write of 0 to SEP_STATUS and SEP_IRQ_STATUS (resp %s, %s: "
+            "OKAY) keeps both sticky errors; a write of 1 to inbound_overflow alone clears it "
+            "and keeps outbound_underflow in both copies",
+            *zero_resp,
         )
 
         # outbound_underflow alone, with only its enable: the error term drives [14].
@@ -882,19 +1040,32 @@ class sep_km_mailbox_protocol_rand_test(sep_base_test):
             await ClockCycles(cocotb.top.clk_i, 1)
         raise AssertionError(f"{where} FAIL: CTRL.flush did not self-clear")
 
-    def _ctrl_shape(self, leg: str, *, out: int, held: str, hold: int) -> None:
+    def _ctrl_shape(
+        self, leg: str, *, out: int, held: str, hold: int, order: str | None = None, depth: int = 0
+    ) -> None:
         """CTRL-MBX-BP-SHAPE: the call put ``out`` accesses outstanding at once
         and held the ``held`` ready ("b" or "r") at 0 for at least one sample
-        with its valid at 1, as seen on the m_axi ports."""
+        with its valid at 1, as seen on the m_axi ports. For a write call with
+        a drawn ``order``, the first AWVALID and WVALID samples of the call
+        show that order, at least ``depth`` samples apart."""
         s = self.bp.shape
-        got_out = s.w_out if held == "b" else s.r_out
-        got_held = s.b_held if held == "b" else s.r_held
-        ok = s.unknown == 0 and got_out >= out and got_held >= 1
+        ok, seen = self.bp.shape_check(out=out, held=held, order=order, depth=depth)
         assert ok, (
             f"CTRL-MBX-BP-SHAPE FAIL: {leg}: {s.text()}; expected {out} outstanding, "
             f"{held.upper()}READY held at least 1 sample (drawn hold {hold}), no unknown sample"
+            + (f", AW/W order {order} gap >= {depth} (observed {seen})" if order else "")
         )
-        self.logger.info("CTRL-MBX-BP-SHAPE PASS: %s %s drawn_hold=%d", leg, s.text(), hold)
+        self.logger.info(
+            "CTRL-MBX-BP-SHAPE PASS: %s %s drawn_hold=%d drawn_order=%s drawn_depth=%d "
+            "observed_order=%s observed_gap=%s",
+            leg,
+            s.text(),
+            hold,
+            order or "-",
+            depth if order and order != "same" else 0,
+            seen[0] if order and seen else "-",
+            seen[1] if order and seen else "-",
+        )
 
     async def _chk_bp_fifo(self, cfg: SepKmMboxProtoCfg) -> None:
         # Pre-state from _chk_wsep: inbound full, stickies clear, SEP_CTRL 0.
@@ -908,14 +1079,18 @@ class sep_km_mailbox_protocol_rand_test(sep_base_test):
                 f"CHK-MBX-BP-FIFO FAIL: write {i} ({order}, {depth} clocks, BREADY held "
                 f"{hold}) resp={resp}, expected OKAY"
             )
-            self._ctrl_shape(f"BP-FIFO write {i}", out=1, held="b", hold=hold)
+            self._ctrl_shape(
+                f"BP-FIFO write {i}", out=1, held="b", hold=hold, order=order, depth=depth
+            )
             await self._expect_status("CHK-MBX-BP-FIFO FAIL", inbound_depth=i)
         n = len(cfg.bp_cells)
         res = await self.bp.concurrent(
             [MboxAccess(KM_MBOX_WRITE_DATA, w) for w in cfg.bp_pair],
             profile_for("aw_first", 1, b_ready=cfg.bp_b_hold),
         )
-        self._ctrl_shape("BP-FIFO pair", out=2, held="b", hold=cfg.bp_b_hold)
+        self._ctrl_shape(
+            "BP-FIFO pair", out=2, held="b", hold=cfg.bp_b_hold, order="aw_first", depth=1
+        )
         got = [(r.resp, r.timed_out) for r in res]
         assert got == [(RESP_OKAY, False)] * 2, (
             f"CHK-MBX-BP-FIFO FAIL: two outstanding SEP_WRITE_DATA writes returned {got}, "
@@ -996,7 +1171,7 @@ class sep_km_mailbox_protocol_rand_test(sep_base_test):
             f"BREADY held {hold}) got no B response in {BP_TIMEOUT_CYCLES} clocks; "
             f"{self.bp.shape.text()}"
         )
-        self._ctrl_shape(f"BP-REG {reg}", out=1, held="b", hold=hold)
+        self._ctrl_shape(f"BP-REG {reg}", out=1, held="b", hold=hold, order=order, depth=depth)
         return res.resp
 
     async def _chk_bp_reg(self, cfg: SepKmMboxProtoCfg) -> None:
@@ -1015,7 +1190,7 @@ class sep_km_mailbox_protocol_rand_test(sep_base_test):
             [MboxAccess(KM_MBOX_CTRL, ctrl[1]), MboxAccess(KM_MBOX_IRQ_ENABLE, en[1])],
             profile_for("same", 0, b_ready=hold),
         )
-        self._ctrl_shape("BP-REG write pair", out=2, held="b", hold=hold)
+        self._ctrl_shape("BP-REG write pair", out=2, held="b", hold=hold, order="same")
         rd = await self.bp.concurrent(
             [
                 MboxAccess(KM_MBOX_CTRL),
@@ -1150,7 +1325,9 @@ class sep_km_mailbox_protocol_rand_test(sep_base_test):
                         (self.rd(dut.s_axi_wstrb), self.rd(dut.s_axi_wdata, allow_unknown=True))
                     )
 
-    async def _fill_store(self, name: str, reg: int, off: int, fill: int, pre: int) -> int:
+    async def _fill_store(
+        self, name: str, reg: int, off: int, fill: int, pre: int, *, strobe_fill: bool = False
+    ) -> int:
         """One 1-byte write of 0x00 at ``reg + off`` with the register-relative
         ``fill`` on the other bytes of the register and 0 on every other inactive
         lane of the beat; returns the response.
@@ -1159,21 +1336,27 @@ class sep_km_mailbox_protocol_rand_test(sep_base_test):
         leave together. CTRL-MBX-SUBWORD-FILL grades that on the s_axi pins: AWVALID
         and WVALID first high in the same cycle, and one W beat with the single
         strobe of byte ``off`` and the fill on its inactive lanes.
+
+        ``strobe_fill`` (negative control, ``off`` 1 only): a 2-byte write at
+        byte +0 instead, so byte 0 is strobed and carries the fill and byte 1
+        carries 0x00.
         """
         addr = self.mb.base + reg
         lane0 = addr % _S_AXI_BYTES
         assert (fill >> (8 * off)) & 0xFF == 0 and lane0 + 4 <= _S_AXI_BYTES, (
             f"test bug: fill 0x{fill:08x} covers the strobed byte +{off} of {name}"
         )
+        assert not strobe_fill or off == 1, "test bug: the fill-lane control needs byte +1"
         beat_fill = fill << (8 * lane0)
-        strb = 1 << (lane0 + off)
-        active = 0xFF << (8 * (lane0 + off))
+        nbytes, first = (2, 0) if strobe_fill else (1, off)
+        strb = ((1 << nbytes) - 1) << (lane0 + first)
+        active = ((1 << (8 * nbytes)) - 1) << (8 * (lane0 + first))
         obs = {"aw": None, "w": None, "beats": []}
         lane_fill = SepWLaneFill(self.env.axi_agent)
         watch = cocotb.start_soon(self._watch_fill_beat(obs))
         lane_fill.arm(beat_fill)
         try:
-            resp, _ = await self.bp.ungraded(reg + off, 1, 0)
+            resp, _ = await self.bp.ungraded(reg + first, nbytes, fill & 0xFF if strobe_fill else 0)
         finally:
             watch.kill()
             lane_fill.restore()
@@ -1183,7 +1366,8 @@ class sep_km_mailbox_protocol_rand_test(sep_base_test):
             and obs["aw"] == obs["w"]
             and len(beats) == 1
             and beats[0][0] == strb
-            and beats[0][1] & ~active == beat_fill
+            and beats[0][1] & ~active == beat_fill & ~active
+            and (not strobe_fill or beats[0][1] & active == beat_fill & active)
         )
         assert ok, (
             f"CTRL-MBX-SUBWORD-FILL FAIL: reg={name}: s_axi first AWVALID cycle {obs['aw']}, "
@@ -1214,12 +1398,24 @@ class sep_km_mailbox_protocol_rand_test(sep_base_test):
             f"CHK-MBX-SUBWORD-FILL FAIL: setup: reg={name} reads 0x{pre:08x} before the "
             f"store, expected 0x{exp:08x}"
         )
-        resp = await self._fill_store(name, reg, off, fill, pre)
+        neg = self.subword_neg and fill != exp
+        if neg:
+            self.subword_neg = False
+            self.logger.info(
+                "INFO-NEG-CONTROL seed=%d plusarg=%s chk=CHK-MBX-SUBWORD-FILL: reg=%s held "
+                "0x%08x: a 2-byte write at byte +0 strobes the fill lane with fill 0x%08x",
+                self.random_seed(),
+                _NEG_SUBWORD_FILL,
+                name,
+                exp,
+                fill,
+            )
+        resp = await self._fill_store(name, reg, off, fill, pre, strobe_fill=neg)
         got = await self.mb._rd32(reg)
         assert got == exp, (
             f"CHK-MBX-SUBWORD-FILL FAIL: reg={name} byte +{off} write with fill 0x{fill:08x} "
-            f"(resp={resp}) reads 0x{got:08x}, expected 0x{exp:08x}: an unstrobed lane "
-            "carries no data"
+            f"(resp={resp}) reads 0x{got:08x}, expected 0x{exp:08x}: the fill of a narrow "
+            "store must not reach the register"
         )
         self.logger.info(
             "CHK-MBX-SUBWORD-FILL PASS reg=%s byte=+%d fill=0x%08x resp=%d rdata=0x%08x "
@@ -1249,6 +1445,7 @@ class sep_km_mailbox_protocol_rand_test(sep_base_test):
                 KM_IRQ_EN_FLUSHED_BY_KM,
             )
         )
+        self.subword_neg = _NEG_SUBWORD_FILL in cocotb.plusargs
         ctrl_resp = (1 << KM_CTRL_INBOUND_OVERFLOW_RESP) | (1 << KM_CTRL_OUTBOUND_UNDERFLOW_RESP)
         ctrl_flush = ctrl_resp | (1 << KM_CTRL_FLUSH)
 
@@ -1330,3 +1527,518 @@ class sep_km_mailbox_protocol_rand_test(sep_base_test):
         await self.mb.write_irq_status(_STICKY_IRQ)
         await self._expect_status("CHK-MBX-SUBWORD-FILL teardown", inbound_depth=0)
         await self._expect_irq("CHK-MBX-SUBWORD-FILL teardown", inbound_depth=0)
+
+    async def _raw_store(self, name: str, reg: int, pre: int, *, neg: bool = False) -> int:
+        """One raw m_axi store into ``reg`` with 1s on bytes 0-2 and WSTRB
+        on byte 3 only; grades the beat on the pins and returns BRESP.
+
+        ``neg`` (negative control): WSTRB also strobes byte 0, which carries 0.
+        """
+        addr = self.mb.base + reg
+        lane0 = addr % _S_AXI_BYTES
+        strb, fill = (_NEG_RAW_STRB, _NEG_RAW_FILL) if neg else (_RAW_STRB, _RAW_FILL)
+        wstrb = strb << lane0
+        wdata = fill << (8 * lane0)
+        res = await self.raw.write(addr, wdata, wstrb)
+        reg_lanes = 0xFFFF_FFFF << (8 * lane0)
+        ok = (
+            res.aw == [(addr, 2)]
+            and len(res.w) == 1
+            and res.w[0][0] == wstrb
+            and res.w[0][1] is not None
+            and res.w[0][1] & reg_lanes == wdata
+            and res.w[0][2] == 1
+        )
+        assert ok, (
+            f"CTRL-KMBOX-UNSTROBED-PINS FAIL: reg={name}: m_axi AW {res.aw}, W "
+            f"{[(hex(b), None if d is None else hex(d), last) for b, d, last in res.w]}; "
+            f"expected AW (0x{addr:x}, 2) and one W beat WSTRB=0x{wstrb:02x} "
+            f"WDATA=0x{wdata:016x} on the register lanes, WLAST=1"
+        )
+        assert res.resp in (RESP_OKAY, RESP_SLVERR), (
+            f"CHK-KMBOX-UNSTROBED-LANE FAIL: reg={name} raw store resp={res.resp}, "
+            "expected OKAY or SLVERR: the store did not reach the register block"
+        )
+        self.logger.info(
+            "CTRL-KMBOX-UNSTROBED-PINS PASS: reg=%s pre=0x%08x m_axi AWADDR=0x%08x AWSIZE=2; "
+            "one W beat WSTRB=0x%02x WDATA=0x%016x WLAST=1 resp=%d",
+            name,
+            pre,
+            addr,
+            res.w[0][0],
+            res.w[0][1],
+            res.resp,
+        )
+        return res.resp
+
+    async def _grade_unstrobed(
+        self, name: str, reg: int, held: int, cleared: int | None = None, self_clear: int = 0
+    ) -> int:
+        """Read ``reg`` (it must read ``held``), store fill 1s on its unstrobed
+        bytes, and read it again; return the value read.
+
+        IHI 0022 B1.1 lets an AXI4-Lite subordinate use the strobes, ignore them
+        and write the full word, or answer an error. Using the strobes or an
+        SLVERR leaves ``held``. The full-word write leaves ``held`` too, except a
+        write-one-to-clear field at 1, which reads ``cleared``. ``self_clear``
+        bits that the full-word write sets are cleared by hardware, so the read
+        repeats, bounded, until they read 0.
+        """
+        pre = await self.mb._rd32(reg)
+        assert pre == held, (
+            f"CTRL-KMBOX-UNSTROBED-PRE FAIL: reg={name} reads 0x{pre:08x} before the "
+            f"store, expected 0x{held:08x}"
+        )
+        self.logger.info("CTRL-KMBOX-UNSTROBED-PRE PASS: reg=%s pre=0x%08x", name, pre)
+        neg = self.unstrobed_neg
+        if neg:
+            self.unstrobed_neg = False
+            self.logger.info(
+                "INFO-NEG-CONTROL seed=%d plusarg=%s chk=CHK-KMBOX-UNSTROBED-LANE: reg=%s held "
+                "0x%08x: WSTRB 0x%x strobes byte 0, which carries 0",
+                self.random_seed(),
+                _NEG_UNSTROBED,
+                name,
+                held,
+                _NEG_RAW_STRB,
+            )
+        resp = await self._raw_store(name, reg, pre, neg=neg)
+        got = await self.mb._rd32(reg)
+        for _ in range(16):
+            if not got & self_clear:
+                break
+            await ClockCycles(cocotb.top.clk_i, 1)
+            got = await self.mb._rd32(reg)
+        allowed = [held]
+        if cleared is not None and resp == RESP_OKAY:
+            allowed.append(cleared)
+        text = ",".join(f"0x{v:08x}" for v in allowed)
+        assert got in allowed, (
+            f"CHK-KMBOX-UNSTROBED-LANE FAIL: reg={name} fill=0x{_RAW_FILL:06x} on unstrobed "
+            f"bytes 0-2 (resp={resp}) reads 0x{got:08x}, allowed {text}: with the strobes "
+            "used, ignored (full word written) or an SLVERR, the register ends at one of these"
+        )
+        if cleared is None:
+            outcome = "held (strobes used or ignored)"
+        elif got == cleared:
+            outcome = "cleared (full word written)"
+        else:
+            outcome = "held (strobes used or SLVERR)"
+        self.unstrobed_cells += 1
+        self.logger.info(
+            "CHK-KMBOX-UNSTROBED-LANE cell PASS: reg=%s fill=0x%06x resp=%d rdata=0x%08x "
+            "allowed=%s outcome=%s",
+            name,
+            _RAW_FILL,
+            resp,
+            got,
+            text,
+            outcome,
+        )
+        return got
+
+    async def _chk_unstrobed_lane(self, cfg: SepKmMboxProtoCfg) -> None:
+        # Pre-state from _chk_subword_fill: both FIFOs empty, stickies clear,
+        # SEP_CTRL and SEP_IRQ_ENABLE 0.
+        self.raw = SepExtRawWrite(
+            self.env.ext_axi_agent,
+            cocotb.top,
+            cocotb.top.clk_i,
+            "m_axi",
+            timeout_ns=int(BP_TIMEOUT_CYCLES * self.cfg.sys_clk_period_ns),
+        )
+        self.unstrobed_cells = 0
+        en_all = sum(
+            1 << b
+            for b in (
+                KM_IRQ_EN_OUTBOUND_DATA_AVAIL,
+                KM_IRQ_EN_INBOUND_SPACE_AVAIL,
+                KM_IRQ_EN_INBOUND_OVERFLOW,
+                KM_IRQ_EN_OUTBOUND_UNDERFLOW,
+                KM_IRQ_EN_FLUSHED_BY_KM,
+            )
+        )
+        self.unstrobed_neg = _NEG_UNSTROBED in cocotb.plusargs
+        ctrl_resp = (1 << KM_CTRL_INBOUND_OVERFLOW_RESP) | (1 << KM_CTRL_OUTBOUND_UNDERFLOW_RESP)
+        await self.mb.write_ctrl(0)
+        await self.mb.write_irq_enable(0)
+        await self._expect_status("CTRL-KMBOX-UNSTROBED-PRE FAIL", inbound_depth=0)
+        await self._expect_irq("CTRL-KMBOX-UNSTROBED-PRE FAIL", inbound_depth=0)
+
+        # sw=rw cells hold 1 on every bit the fill sets, so the strobes used and
+        # the full word written give the same value.
+        await self.mb.write_irq_enable(en_all)
+        await self._grade_unstrobed("SEP_IRQ_ENABLE", KM_MBOX_IRQ_ENABLE, en_all)
+        await self.mb.write_irq_enable(0)
+
+        # Both FIFOs are empty, so a FLUSH taken from the fill leaves the same
+        # SEP-side state as no flush.
+        await self.mb.write_ctrl(ctrl_resp)
+        await self._grade_unstrobed(
+            "SEP_CTRL", KM_MBOX_CTRL, ctrl_resp, self_clear=1 << KM_CTRL_FLUSH
+        )
+        await self._expect_status("CHK-KMBOX-UNSTROBED-LANE FAIL: SEP_CTRL.FLUSH", inbound_depth=0)
+        await self._expect_irq("CHK-KMBOX-UNSTROBED-LANE FAIL: SEP_CTRL.FLUSH", inbound_depth=0)
+        await self.mb.write_ctrl(0)
+
+        await self.mb._wr32(KM_MBOX_WRITE_SEPARATOR, _WSEP_ARMED)
+        await self._grade_unstrobed("SEP_WRITE_SEPARATOR", KM_MBOX_WRITE_SEPARATOR, _WSEP_ARMED)
+        await self._expect_status(
+            "CHK-KMBOX-UNSTROBED-LANE FAIL: SEP_WRITE_SEPARATOR", inbound_depth=0
+        )
+        resp = await self.mb.write_data_raw(cfg.fill_words[0])
+        assert resp == RESP_OKAY, f"CHK-KMBOX-UNSTROBED-LANE FAIL: inbound word resp={resp}"
+        await self._expect_status("CHK-KMBOX-UNSTROBED-LANE FAIL: inbound word", inbound_depth=1)
+        await self._expect_wsep("CHK-KMBOX-UNSTROBED-LANE", "after the inbound word", _WSEP_RESET)
+        await self._flush("CHK-KMBOX-UNSTROBED-LANE")
+        await self._expect_status("CHK-KMBOX-UNSTROBED-LANE FAIL: flush", inbound_depth=0)
+
+        # Latch inbound_overflow and outbound_underflow in both copies, as in
+        # _chk_subword_fill: overrun the full inbound FIFO, read the empty
+        # outbound FIFO, then flush.
+        for word in cfg.fill_words:
+            resp = await self.mb.write_data_raw(word)
+            assert resp == RESP_OKAY, f"CTRL-KMBOX-UNSTROBED-PRE FAIL: fill write resp={resp}"
+        resp = await self.mb.write_data_raw(cfg.overflow_word, expect_error=True)
+        assert resp == RESP_SLVERR, f"CTRL-KMBOX-UNSTROBED-PRE FAIL: write-to-full resp={resp}"
+        resp, _data = await self.mb.read_data_raw(expect_error=True)
+        assert resp == RESP_SLVERR, f"CTRL-KMBOX-UNSTROBED-PRE FAIL: empty READ_DATA resp={resp}"
+        await self._flush("CTRL-KMBOX-UNSTROBED-PRE")
+        sticky = {"inbound_overflow": 1, "outbound_underflow": 1}
+        km_only = (
+            (1 << KM_STATUS_OUTBOUND_OVERFLOW) | (1 << KM_STATUS_INBOUND_UNDERFLOW),
+            1 << KM_IRQ_FLUSHED_BY_KM,
+        )
+        # Write-one-to-clear cells: a full-word write clears the two latched
+        # bits; the KM-only bits read 0 in every outcome.
+        st_after = await self._grade_unstrobed(
+            "SEP_STATUS",
+            KM_MBOX_STATUS,
+            _pack_status(inbound_depth=0, **sticky),
+            _pack_status(inbound_depth=0),
+        )
+        await self._expect_irq(
+            "CHK-KMBOX-UNSTROBED-LANE FAIL: SEP_STATUS", inbound_depth=0, **sticky
+        )
+        irq_after = await self._grade_unstrobed(
+            "SEP_IRQ_STATUS",
+            KM_MBOX_IRQ_STATUS,
+            _pack_irq(inbound_depth=0, **sticky),
+            _pack_irq(inbound_depth=0),
+        )
+        st = await self.mb.read_status()
+        assert st == st_after, (
+            f"CHK-KMBOX-UNSTROBED-LANE FAIL: SEP_IRQ_STATUS store changed SEP_STATUS "
+            f"0x{st_after:08x} to 0x{st:08x}"
+        )
+        self.logger.info(
+            "INFO-KMBOX-UNSTROBED-KM-STICKY seed=%d: outbound_overflow, inbound_underflow "
+            "(SEP_STATUS bits 0x%08x) and flushed_by_km (SEP_IRQ_STATUS bits 0x%08x) receive "
+            "the same strobe-0 fill; only the KM sets them and KM is held, so each reads 0 "
+            "before the store and in every allowed end value; their set path is not "
+            "exercised; STATUS=0x%08x IRQ_STATUS=0x%08x after the stores",
+            cfg.seed,
+            km_only[0],
+            km_only[1],
+            st,
+            irq_after,
+        )
+
+        await self.mb.write_status(_STICKY_STATUS)
+        await self.mb.write_irq_status(_STICKY_IRQ)
+        await self._expect_status("CHK-KMBOX-UNSTROBED-LANE FAIL: W1C", inbound_depth=0)
+        await self._expect_irq("CHK-KMBOX-UNSTROBED-LANE FAIL: W1C", inbound_depth=0)
+        self.logger.info(
+            "CHK-KMBOX-UNSTROBED-LANE PASS: %d raw m_axi stores over 5 registers "
+            "(SEP_IRQ_ENABLE[4:0], SEP_CTRL[2:0], SEP_WRITE_SEPARATOR[0], SEP_STATUS[23:20], "
+            "SEP_IRQ_STATUS[4:2]; 16 bits had data 1 with strobe 0) each ended at a value "
+            "IHI 0022 B1.1 allows: the sw=rw and SET cells at the held value, SEP_CTRL with "
+            "FLUSH 0 and both FIFOs empty, the four sticky bits held or cleared; a strobed "
+            "write of 1 then cleared the sticky bits",
+            self.unstrobed_cells,
+        )
+
+    # --- back-to-back SEP_CTRL writes behind a flush ------------------------------------
+    def _fb2b_pair(self, cfg: SepKmMboxProtoCfg, variant: str, *, flush: bool) -> list:
+        """W1 (SEP_CTRL = x, FLUSH = ``flush``) and W2 right behind it on one AXI ID."""
+        ctrl = KM_MBOX_BASE + KM_MBOX_CTRL
+        w1 = _spread(cfg.fb2b_x, _CTRL_RESP_BITS) | (int(flush) << KM_CTRL_FLUSH)
+        first = PipeAccess(ctrl, _FB2B_WR_ID, 2, w1.to_bytes(4, "little"))
+        if variant == "strb0_off":
+            second = PipeAccess(ctrl + 1, _FB2B_WR_ID, 0, b"\x00")
+        else:
+            y = _spread(cfg.fb2b_y, _CTRL_RESP_BITS)
+            second = PipeAccess(ctrl, _FB2B_WR_ID, 2, y.to_bytes(4, "little"))
+        return [first, second]
+
+    @staticmethod
+    def _fb2b_require(variant: str, skew: int, evs: list, names: tuple[str, ...]) -> None:
+        """Fail on every event of the leg that did not complete within the access timeout."""
+        missing = [n for n, ev in zip(names, evs, strict=True) if not ev.is_set()]
+        if missing:
+            raise AssertionError(
+                f"CHK-KMBOX-FLUSH-B2B FAIL: {variant} skew {skew}: {', '.join(missing)} "
+                f"not received within {ACCESS_TIMEOUT_CYCLES} clocks"
+            )
+
+    async def _fb2b_try(
+        self,
+        cfg: SepKmMboxProtoCfg,
+        variant: str,
+        drv,
+        rec,
+        skew: int,
+        *,
+        fill: tuple[int, ...] = (),
+        flush: bool = True,
+        w2: bool = True,
+    ) -> dict:
+        """One attempt: optional inbound fill, SEP_CTRL = pre, then the pair (W1 only
+        when ``w2`` is false) and a SEP_CTRL read ``skew`` clocks after W1 (before it
+        when negative).
+
+        ``hit``: the read returned pre, so it was served before W1. ``gap``: clocks
+        between the B handshakes of W1 and W2 on s_axi (-1 without W2). ``b1_lat``: clocks from the AW
+        handshake to the B handshake of W1 on s_axi. ``ar_off``: clocks from the AW
+        handshake of W1 to the AR handshake of the read. ``ar_r``: clocks from the AR
+        handshake to the R handshake of the read.
+        """
+        pre = _spread(cfg.fb2b_pre, _CTRL_RESP_BITS)
+        for i, word in enumerate(fill, start=1):
+            resp = await self.mb.write_data_raw(word)
+            assert resp == RESP_OKAY, (
+                f"CHK-KMBOX-FLUSH-B2B FAIL: {variant} fill word {i} resp={resp}, expected OKAY"
+            )
+        if fill:
+            await self._expect_status("CHK-KMBOX-FLUSH-B2B FAIL: fill", inbound_depth=len(fill))
+        # Every attempt starts from SEP_CTRL = pre, and this write is the last
+        # register-block access before the pair, so a read that reaches the block
+        # in the clock W1 does is served first.
+        await self.mb.write_ctrl(pre)
+        # The watch records the B of this write on the same edge the write returns.
+        await ClockCycles(cocotb.top.clk_i, 2)
+        aw0, ar0, b0, r0 = len(rec.aw), len(rec.ar), len(rec.b), len(rec.r)
+        read = PipeAccess(KM_MBOX_BASE + KM_MBOX_CTRL, _FB2B_RD_ID, 2, nbytes=4)
+        writes = self._fb2b_pair(cfg, variant, flush=flush)[: 2 if w2 else 1]
+        wevs, revs = await skewed_burst(drv, writes, [read], skew)
+        self._fb2b_require(
+            variant, skew, [*wevs, *revs], ("W1 B", "W2 B")[: len(wevs)] + ("SEP_CTRL read R",)
+        )
+        await ClockCycles(cocotb.top.clk_i, 2)
+        aws, ars, bs, rs = rec.aw[aw0:], rec.ar[ar0:], rec.b[b0:], rec.r[r0:]
+        n = len(writes)
+        valid = len(aws) == n and len(ars) == 1 and len(bs) == n and len(rs) == 1
+        rdata = int.from_bytes(bytes(revs[0].data.data[:4]), "little")
+        return {
+            "skew": skew,
+            "valid": valid,
+            "hit": rdata == pre,
+            "rdata": rdata,
+            "gap": bs[1][0] - bs[0][0] if valid and w2 else -1,
+            "b1_lat": bs[0][0] - aws[0][0] if valid else -1,
+            "ar_off": ars[0][0] - aws[0][0] if valid else None,
+            "ar_r": rs[0][0] - ars[0][0] if valid else None,
+            "wresp": [worst_resp(getattr(ev.data, "resp", None)) for ev in wevs],
+            "rresp": worst_resp(getattr(revs[0].data, "resp", None)),
+        }
+
+    async def _fb2b_aim(self, cfg: SepKmMboxProtoCfg, drv, rec) -> tuple[int, int, int]:
+        """Find the largest skew at which the SEP_CTRL read still returns pre.
+
+        The read and the W1 path latencies do not depend on the seed or on W2, so
+        one search with the strb0_on pair serves both variants. Returns (last
+        skew that returns pre, first skew that does not, W1 AW-to-B clocks when W1
+        is served in the clock it arrives).
+        """
+        await self.mb.write_ctrl(_spread(cfg.fb2b_pre, _CTRL_RESP_BITS))
+        await ClockCycles(cocotb.top.clk_i, 2)
+        aw0, b0 = len(rec.aw), len(rec.b)
+        wevs, _ = await skewed_burst(drv, self._fb2b_pair(cfg, "strb0_on", flush=False)[:1], [], 0)
+        self._fb2b_require("latency", 0, wevs, ("W1 B",))
+        await ClockCycles(cocotb.top.clk_i, 2)
+        if len(rec.aw) - aw0 != 1 or len(rec.b) - b0 != 1:
+            raise AssertionError(
+                "CTRL-MISSING KMBOX-FLUSH-B2B-AIM: the latency write shows "
+                f"{len(rec.aw) - aw0} AW and {len(rec.b) - b0} B handshakes on s_axi, want 1 each"
+            )
+        lat = rec.b[-1][0] - rec.aw[-1][0]
+        lo, hi = -(lat + _FB2B_SKEW_MARGIN), lat + _FB2B_SKEW_MARGIN
+        span = (lo, hi)
+
+        async def attempt(skew: int) -> dict:
+            return await self._fb2b_try(cfg, "strb0_on", drv, rec, skew)
+
+        log = [await attempt(lo), await attempt(hi)]
+        ok = all(r["valid"] for r in log) and log[0]["hit"] and not log[1]["hit"]
+        while ok and hi - lo > 1:
+            mid = (lo + hi) // 2
+            r = await attempt(mid)
+            log.append(r)
+            ok = r["valid"]
+            if r["hit"]:
+                lo = mid
+            else:
+                hi = mid
+        tries = [
+            f"s{r['skew']}:h{int(r['hit'])}:g{r['gap']}:l{r['b1_lat']}:o{r['ar_off']}:r{r['ar_r']}"
+            for r in log
+        ]
+        self.logger.info(
+            "INFO-KMBOX-FLUSH-B2B-SEARCH: b_latency=%d searched=[%d,%d] tries=%s",
+            lat,
+            span[0],
+            span[1],
+            tries,
+        )
+        if not ok or hi - lo != 1:
+            raise AssertionError(
+                f"CTRL-MISSING KMBOX-FLUSH-B2B-AIM: no skew bracket in {list(span)}: valid "
+                f"bracket={ok} last_read_first={lo} first_read_after={hi}; tries={tries}"
+            )
+        return lo, hi, lat
+
+    async def _chk_flush_b2b(self, cfg: SepKmMboxProtoCfg) -> None:
+        """CHK-KMBOX-FLUSH-B2B: a SEP_CTRL write served in the clock after a flush write.
+
+        A SEP_CTRL read aimed at the clock in which W1 reaches the register block is
+        served first, so W1 waits one clock and W2 arrives in time to be served in
+        the clock right after W1, while FLUSH still holds the value W1 wrote.
+        """
+        neg = cocotb.plusargs.get(_NEG_FLUSH_B2B)
+        if neg is not None:
+            if neg not in _NEG_FLUSH_B2B_MODES:
+                raise ValueError(
+                    f"+{_NEG_FLUSH_B2B}={neg}: expected one of {', '.join(_NEG_FLUSH_B2B_MODES)}"
+                )
+            self.logger.info(
+                "INFO-NEG-CONTROL seed=%d plusarg=%s=%s chk=CHK-KMBOX-FLUSH-B2B: the aimed W1 "
+                "of each variant writes FLUSH=0, so the queued inbound words stay",
+                cfg.seed,
+                _NEG_FLUSH_B2B,
+                neg,
+            )
+        await self._expect_status("CHK-KMBOX-FLUSH-B2B FAIL: setup", inbound_depth=0)
+        drv = self.env.axi_agent.driver.axi.driver
+        watch = AbrBusWatch(("s_axi",))
+        rec = watch.rec["s_axi"]
+        watch.start()
+        try:
+            lo, hi, lat = await self._fb2b_aim(cfg, drv, rec)
+            for variant in _FB2B_VARIANTS:
+                await self._flush_b2b_variant(
+                    cfg, variant, drv, rec, (lo, hi, lat), neg is not None
+                )
+        finally:
+            watch.stop()
+        await self.mb.write_ctrl(0)
+
+    async def _flush_b2b_variant(
+        self, cfg: SepKmMboxProtoCfg, variant: str, drv, rec, aim_at: tuple, neg: bool
+    ) -> None:
+        """Contrast at the first skew that does not return pre (W1 and the read, no
+        W2), then the aimed run with the pair at the last skew that does.
+
+        The contrast has no W2 because the burst splitter of the KM path does not look
+        up a B counter in a clock in which it allocates an AW counter
+        (``axi_burst_splitter_gran.sv:251-255``, ``:517-527``; ``cc_id_queue.sv:220-262``
+        with ``FullBW`` 0): a W2 AW taken in the clock W1's B shows would delay W1's B
+        by one clock. Expected at the contrast: W1 AW-to-B = ``lat``, AR one clock
+        later than at the aimed skew. Expected at the aimed skew: W1 AW-to-B =
+        ``lat`` + 1 (W1 served one clock late behind the read), the same read AR-to-R
+        as at the contrast, and a W1-to-W2 B gap of 1.
+        """
+        lo, hi, lat = aim_at
+        contrast = await self._fb2b_try(cfg, variant, drv, rec, hi, w2=False)
+        fill = cfg.fb2b_fill[variant]
+        aim = await self._fb2b_try(cfg, variant, drv, rec, lo, fill=fill, flush=not neg)
+        hit = (
+            aim["valid"]
+            and contrast["valid"]
+            and aim["hit"]
+            and not contrast["hit"]
+            and contrast["ar_off"] == aim["ar_off"] + 1
+            and aim["b1_lat"] == lat + 1
+            and contrast["b1_lat"] == lat
+            and aim["ar_r"] == contrast["ar_r"]
+            and aim["gap"] == 1
+        )
+        rows = {
+            k: f"read_first={r['hit']} ar_off={r['ar_off']} w1_lat={r['b1_lat']} "
+            f"ar_r={r['ar_r']} b_gap={r['gap']} valid={r['valid']}"
+            for k, r in (("aim", aim), ("contrast", contrast))
+        }
+        if not hit:
+            raise AssertionError(
+                f"CTRL-MISSING KMBOX-FLUSH-B2B-AIM: {variant}: unaimed W1 latency {lat}; at skew "
+                f"{lo} {rows['aim']} (want read_first, w1_lat {lat + 1}, b_gap 1); at skew {hi} "
+                f"without W2 {rows['contrast']} (want not read_first, ar_off +1, w1_lat {lat}, "
+                "same ar_r)"
+            )
+        self.logger.info(
+            "CTRL-KMBOX-FLUSH-B2B-AIM PASS: %s: the SEP_CTRL read issued %d clocks after W1 "
+            "returns the pre value 0x%08x (served before W1); without W2 at %d it returns "
+            "0x%08x (served after W1), its AR one clock later; W1 AW-to-B %d clocks at %d and "
+            "%d at %d (unaimed %d); read AR-to-R %d clocks at both; W1/W2 B handshakes on "
+            "s_axi %d clock apart at %d, so W2 was served in the clock after W1%s",
+            variant,
+            lo,
+            aim["rdata"],
+            hi,
+            contrast["rdata"],
+            aim["b1_lat"],
+            lo,
+            contrast["b1_lat"],
+            hi,
+            lat,
+            aim["ar_r"],
+            aim["gap"],
+            lo,
+            " (aimed W1 FLUSH=0 under the negative control)"
+            if neg
+            else ", while FLUSH held W1's 1",
+        )
+
+        x = _spread(cfg.fb2b_x, _CTRL_RESP_BITS)
+        w2_ok = (RESP_OKAY,) if variant == "strb0_on" else (RESP_OKAY, RESP_SLVERR)
+        assert (
+            aim["wresp"][0] == RESP_OKAY and aim["wresp"][1] in w2_ok and aim["rresp"] == RESP_OKAY
+        ), (
+            f"CHK-KMBOX-FLUSH-B2B FAIL: {variant}: W1/W2 resp={aim['wresp']} read "
+            f"resp={aim['rresp']}; expected W1 OKAY, W2 in {w2_ok}, read OKAY"
+        )
+        for _ in range(_FB2B_POLL):
+            ctrl = await self.mb.read_ctrl()
+            if (ctrl & (1 << KM_CTRL_FLUSH)) == 0:
+                break
+        else:
+            raise AssertionError(
+                f"CHK-KMBOX-FLUSH-B2B FAIL: {variant}: SEP_CTRL.FLUSH still 1 after "
+                f"{_FB2B_POLL} reads (0x{ctrl:08x})"
+            )
+        if variant == "strb0_on":
+            allowed = (_spread(cfg.fb2b_y, _CTRL_RESP_BITS),)
+        elif aim["wresp"][1] == RESP_SLVERR:
+            allowed = (x,)
+        else:
+            # Strobes used: byte 0 keeps x. Strobes ignored: the full beat is written,
+            # and the master drives 0 on every lane of W2.
+            allowed = (x, 0)
+        assert ctrl in allowed, (
+            f"CHK-KMBOX-FLUSH-B2B FAIL: {variant}: SEP_CTRL 0x{ctrl:08x} after the pair, "
+            f"allowed {[hex(v) for v in allowed]}"
+        )
+        await self._expect_status("CHK-KMBOX-FLUSH-B2B FAIL: after the pair", inbound_depth=0)
+        await self._expect_irq("CHK-KMBOX-FLUSH-B2B FAIL: after the pair", inbound_depth=0)
+        self.logger.info(
+            "CHK-KMBOX-FLUSH-B2B PASS: %s: %d queued inbound words; W1 SEP_CTRL=0x%08x "
+            "(FLUSH=1) then W2 %s in the next clock: resp=%s, read resp=%d; FLUSH reads 0, "
+            "SEP_CTRL=0x%08x (allowed %s), STATUS and IRQ_STATUS at the empty golden",
+            variant,
+            len(fill),
+            x | (1 << KM_CTRL_FLUSH),
+            "byte 1 = 0x00 (strobe 0x2)" if variant == "strb0_off" else "full word",
+            aim["wresp"],
+            aim["rresp"],
+            ctrl,
+            [hex(v) for v in allowed],
+        )

@@ -1,0 +1,62 @@
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
+#
+# Write pointer of the main entropy_source FIFO at LEVEL 64
+# (../../props/sep_esrc_fifo_level64_props.sv). Top sep_esrc_fifo_pop_sby_top, shared with
+# sep_esrc_fifo_pop.sby and read unchanged: entropy_fifo at DEPTH 64 with clr_i tied to 1'b0, as
+# entropy_source instantiates it, and push_i, pop_i, wdata_i and entropy_churn_enable_i free. The
+# top instantiates sep_esrc_fifo_pop_props, which carries the only assumption, rst_ni low in the
+# first cycle (counted); its asserts are removed with every other label. After flatten every other
+# assume is removed and the count of the reset assume is checked.
+#
+# One task per label: the task removes every other assert after flatten and checks that its label
+# is there exactly once. A task named ast_* must PASS: the property holds unbounded. A task named
+# tw_* is a twin and must FAIL with a counterexample that replays the failure: it shows that the
+# signals of the ast_ label move in this model, so its proof is not vacuous.
+# Engine per task: the ast_ task runs abc pdr in prove mode. The twins (tag deep) run abc bmc3 in
+# bmc mode to depth 80: three of them need 63 or 64 pushes, and they are graded only on FAIL with a
+# replayed counterexample, so the engine bounds how long they search and never backs a claim.
+# aigsmt none keeps the AIGER witness and skips the SMT replay; run_sep_fv.sh replays the witness
+# with yosys sim. See ../../README.md.
+
+[tasks]
+ast_esrc_fifo_no_push_at_64
+tw_esrc_fifo_wptr_step : deep
+tw_esrc_fifo_reach_64 : deep
+tw_esrc_fifo_push_at_full : deep
+tw_esrc_fifo_push_from_63 : deep
+
+[options]
+~deep: mode prove
+deep: mode bmc
+deep: depth 80
+timeout 3600
+aigsmt none
+
+[engines]
+~deep: abc pdr
+deep: abc bmc3
+
+[script]
+plugin -i slang
+read_slang -D FORMAL --top sep_esrc_fifo_pop_sby_top --compat vcs --single-unit --allow-use-before-declare --timescale=1ns/1ps -f sep_fv.f sep_esrc_fifo_pop_props.sv sep_esrc_fifo_level64_props.sv sep_esrc_fifo_pop_sby_top.sv sep_esrc_fifo_level64_bind.sv
+hierarchy -top sep_esrc_fifo_pop_sby_top
+flatten
+chformal -assume -remove t:$assume t:$check %u n:*asm_* %d
+select -assert-count 1 t:$assume t:$check %u n:*asm_* %i
+select -set asserts t:$assert t:$check %u
+ast_esrc_fifo_no_push_at_64: select -set keep @asserts n:*ast_esrc_fifo_no_push_at_64* %i
+tw_esrc_fifo_wptr_step: select -set keep @asserts n:*tw_esrc_fifo_wptr_step* %i
+tw_esrc_fifo_reach_64: select -set keep @asserts n:*tw_esrc_fifo_reach_64* %i
+tw_esrc_fifo_push_at_full: select -set keep @asserts n:*tw_esrc_fifo_push_at_full* %i
+tw_esrc_fifo_push_from_63: select -set keep @asserts n:*tw_esrc_fifo_push_from_63* %i
+select -assert-count 1 @keep
+chformal -assert -remove @asserts @keep %d
+prep -top sep_esrc_fifo_pop_sby_top
+
+[files]
+../../build/sep_fv.f
+../../props/sep_esrc_fifo_pop_props.sv
+../../props/sep_esrc_fifo_level64_props.sv
+sep_esrc_fifo_pop_sby_top.sv
+../../props/sep_esrc_fifo_level64_bind.sv

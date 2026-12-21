@@ -41,6 +41,10 @@
 //   - The *_wrapper_key_reg decoded_addr and rd_mux_addr bits [1:0], which
 //     the cpuif builds from literal zeros.
 //
+// Formal-backed rows: regblock rows that a SymbiYosys proof under
+// hw/sys/sep/dv/formal/ rules out across clock cycles. Each such ANNOTATION
+// names the proof, its engine and its tasks.
+//
 // efuse_shim_ctrl_reg sets is_valid_addr only below its end, and the OTP JTAG
 // AXI-Lite port reaches it unfiltered, so its SLVERR response can occur. Only
 // resp bit 0 is listed, because the generator drives the response to 2'b00 or
@@ -66,7 +70,7 @@ MODULE: sep_scratch_reg
 Toggle cpuif_req_stall_wr "logic cpuif_req_stall_wr"
 Toggle cpuif_req_stall_rd "logic cpuif_req_stall_rd"
 
-CHECKSUM: "1095587889 505591455"
+CHECKSUM: "2943195174 4179232460"
 ANNOTATION: "SEP-REGBLOCK-A1-NOSTALL: the PeakRDL cpuif hardwires cpuif_req_stall_rd and cpuif_req_stall_wr to zero (hw/sys/sep/regs/gen/sv/blocks/sep_cpu_ctrl_reg.sv:221-222), so neither net presents a second value for any access this slave can see."
 MODULE: sep_cpu_ctrl_reg
 Toggle cpuif_req_stall_wr "logic cpuif_req_stall_wr"
@@ -219,7 +223,7 @@ MODULE: alias_remap_reg
 ANNOTATION: "SEP-REGBLOCK-A2-NOERROR: hw/ip/axi_alias_remap/regs/gen/sv/alias_remap_reg.sv:445,473 assign cpuif_wr_err and readback_err the literal '0, so axil_resp_buffer_err stores only 0 and the SLVERR arm at hw/ip/axi_alias_remap/regs/gen/sv/alias_remap_reg.sv:209-210 cannot execute. NOT waived: the OKAY arm (axil_resp_buffer_err = 0)."
 Branch 4 "2022485169" "axil_resp_buffer_err[axil_resp_rptr[0]]" (0) "axil_resp_buffer_err[axil_resp_rptr[0]] 1"
 
-CHECKSUM: "1095587889 505591455"
+CHECKSUM: "2943195174 4179232460"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.u_sep_cpu_ctrl_reg
 ANNOTATION: "SEP-REGBLOCK-LOADNEXT-CONST: hw/sys/sep/regs/gen/sv/blocks/sep_cpu_ctrl_reg.sv:1052/1055, :1333/1336, :1359/1362, :1385/1388, :1411/1414, :1437/1440, :1463/1466, :1489/1492 and :1515/1518 assign load_next_c = '1 in both arms, so these load_next nets hold 1. NOT waived: the next and value nets of these fields, and load_next of every field whose arms differ."
 Toggle field_combo.PERIPH_BUS_ERR_CLEAR.wdt.load_next "logic field_combo.PERIPH_BUS_ERR_CLEAR.wdt.load_next"
@@ -232,12 +236,12 @@ Toggle field_combo.PERIPH_BUS_ERR_CLEAR.aes.load_next "logic field_combo.PERIPH_
 Toggle field_combo.DMA_BUS_ERR_CLEAR.clr.load_next "logic field_combo.DMA_BUS_ERR_CLEAR.clr.load_next"
 Toggle field_combo.TIMEOUT_CLEAR.reserved.load_next "logic field_combo.TIMEOUT_CLEAR.reserved.load_next"
 
-CHECKSUM: "1095587889 505591455"
+CHECKSUM: "2943195174 4179232460"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.u_sep_cpu_ctrl_reg
 ANNOTATION: "SEP-REGBLOCK-NMIVEC-RSVD: hw/sys/sep/regs/gen/sv/blocks/sep_cpu_ctrl_reg.sv:1209 assigns hwif_out.SEP_NMI_VEC.rsvd.value = 1'h0. NOT waived: hwif_out.SEP_NMI_VEC.nmi_vec.value and the SEP_NMI_VEC field storage."
 Toggle hwif_out.SEP_NMI_VEC.rsvd.value "logic hwif_out.SEP_NMI_VEC.rsvd.value"
 
-CHECKSUM: "1095587889 505591455"
+CHECKSUM: "2943195174 4179232460"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.u_sep_cpu_ctrl_reg
 ANNOTATION: "SEP-REGBLOCK-LOADNEXT-CONST: hw/sys/sep/regs/gen/sv/blocks/sep_cpu_ctrl_reg.sv:749 and :752 assign load_next_c = '1 in both arms, so REFERENCE_COUNTER load_next holds 1. NOT waived: REFERENCE_COUNTER next and value, which the hardware counter moves."
 Toggle field_combo.REFERENCE_COUNTER.rc.load_next "logic field_combo.REFERENCE_COUNTER.rc.load_next"
@@ -252,9 +256,9 @@ Toggle decoded_addr [2:0] "logic decoded_addr[6:0]"
 Toggle rd_mux_addr [2:0] "logic rd_mux_addr[6:0]"
 Toggle readback_data [63:32] "logic readback_data[63:0]"
 
-CHECKSUM: "3716421305 1669649961"
+CHECKSUM: "1932133072 683753019"
 INSTANCE: sep_uvm_top.u_dut.u_sep_ip_integration.u_efuse_interface_shim
-ANNOTATION: "SEP-EFUSE-SHIM-RESP-OKAY: hw/ip/efuse/rtl/efuse_interface_shim.sv:91, :99 take the B/R resp from efuse_shim_ctrl_reg s_axil_bresp/s_axil_rresp, which hw/ip/efuse/dv/models/regs/gen/sv/efuse_shim_ctrl_reg.sv:208-214 drive only to 2'b00 or 2'b10, so resp bit 0 holds 0. NOT waived: resp bit 1 (SLVERR), the B/R valid, id and R data of fuse_bank_ctrl_resp_o, and the copies of this response inside u_sep."
+ANNOTATION: "SEP-EFUSE-SHIM-RESP-OKAY: hw/ip/efuse/rtl/efuse_interface_shim.sv:96, :104 take the B/R resp from efuse_shim_ctrl_reg s_axil_bresp/s_axil_rresp, which hw/ip/efuse/dv/models/regs/gen/sv/efuse_shim_ctrl_reg.sv:208-214 drive only to 2'b00 or 2'b10, so resp bit 0 holds 0. NOT waived: resp bit 1 (SLVERR), the B/R valid, id and R data of fuse_bank_ctrl_resp_o, and the copies of this response inside u_sep."
 Toggle fuse_bank_ctrl_resp_o.b.resp [0] "logic fuse_bank_ctrl_resp_o.b.resp[1:0]"
 Toggle fuse_bank_ctrl_resp_o.r.resp [0] "logic fuse_bank_ctrl_resp_o.r.resp[1:0]"
 
@@ -457,7 +461,7 @@ ANNOTATION: "SEP-KM-MBOX-READ-DATA-ZERO: hw/ip/key_manager/regs/gen/sv/km_mailbo
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_key_manager_s3c_scan.u_mailbox.u_sep_regs
 Toggle hwif_out.SEP_READ_DATA.data.value [31:0] "logic hwif_out.SEP_READ_DATA.data.value[31:0]"
 
-CHECKSUM: "2581838137 3447009668"
+CHECKSUM: "4188337468 3447009668"
 ANNOTATION: "SEP-KM-MBOX-READ-DATA-ZERO: hw/ip/key_manager/regs/gen/sv/km_mailbox_km_reg.sv:486 and hw/ip/key_manager/regs/gen/sv/km_mailbox_sep_reg.sv:486 assign hwif_out.*_READ_DATA.data.value to literal 32'h0; hw/ip/key_manager/rtl/km_mailbox.sv carries it to km_hwif_out/sep_hwif_out unchanged. NOT waived: the FIFO read data path."
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_key_manager_s3c_scan.u_mailbox
 Toggle sep_hwif_out.SEP_READ_DATA.data.value [31:0] "logic sep_hwif_out.SEP_READ_DATA.data.value[31:0]"
@@ -517,7 +521,7 @@ INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_key_manager_s3c_scan.u_kmcsr.u_
 Branch 89 "3190549693" "(decoded_reg_strb.SRAM_WRITE_LOCK_VIOLATION && decoded_req_is_wr)" (2) "(decoded_reg_strb.SRAM_WRITE_LOCK_VIOLATION && decoded_req_is_wr) 0,0,1"
 Block 498 "705384465" "next_c = '1;"
 
-CHECKSUM: "2581838137 3447009668"
+CHECKSUM: "4188337468 3447009668"
 ANNOTATION: "SEP-KM-MBOX-FLUSH-NEXT: km_mailbox drives KM_CTRL.flush.next = km_flush_active ? 1'b0 : flush.value with km_flush_active = flush.value (hw/ip/key_manager/rtl/km_mailbox.sv:396-397,650), and SEP_CTRL.flush.next the same way (:413-414,651), so both next values are 0 for every flush value. They reach the regblocks unchanged (:315,640). NOT waived: the flush field value and its software write."
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_key_manager_s3c_scan.u_mailbox
 Toggle sep_hwif_in.SEP_CTRL.flush.next "logic sep_hwif_in.SEP_CTRL.flush.next"
@@ -585,7 +589,7 @@ ANNOTATION: "SEP-REGBLK-ACK-ELSE: same-cycle structural tie. In the response-buf
 MODULE: output_remap_reg
 Branch 2 "3078954377" "(~arst_n)" (3) "(~arst_n) 0,1,0,0,-"
 
-CHECKSUM: "1095587889 3341721594"
+CHECKSUM: "2943195174 3341721594"
 ANNOTATION: "SEP-REGBLK-ACK-ELSE: same-cycle structural tie. In the response-buffer always_ff of hw/sys/sep/regs/gen/sv/blocks/sep_cpu_ctrl_reg.sv (:163, branch :164), the outer if(cpuif_rd_ack || cpuif_wr_ack) (:174) and the inner if(cpuif_rd_ack) (:175) / else if(cpuif_wr_ack) (:180) read the same two nets in one evaluation, so the implicit else with both acks 0 inside the outer if never runs for any input. NOT waived: the read-ack and write-ack arms, the reset arm, the read-pointer branch, and every handshake condition and toggle of this regblock."
 MODULE: sep_cpu_ctrl_reg
 Branch 2 "3078954377" "(~arst_n)" (3) "(~arst_n) 0,1,0,0,-"
@@ -594,3 +598,54 @@ CHECKSUM: "3705807899 3516621464"
 ANNOTATION: "SEP-REGBLK-ACK-ELSE: same-cycle structural tie. In the response-buffer always_ff of hw/sys/sep/regs/gen/sv/blocks/sep_scratch_reg.sv (:162, branch :163), the outer if(cpuif_rd_ack || cpuif_wr_ack) (:173) and the inner if(cpuif_rd_ack) (:174) / else if(cpuif_wr_ack) (:179) read the same two nets in one evaluation, so the implicit else with both acks 0 inside the outer if never runs for any input. NOT waived: the read-ack and write-ack arms, the reset arm, the read-pointer branch, and every handshake condition and toggle of this regblock."
 MODULE: sep_scratch_reg
 Branch 2 "3078954377" "(~arst_n)" (3) "(~arst_n) 0,1,0,0,-"
+
+CHECKSUM: "264175330 3746136994"
+INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_key_manager_s3c_scan.u_kmcsr.u_km_csr_reg
+ANNOTATION: "SEP-KM-CSR-IRQSET-FORMAL: every IRQ_SET field is singlepulse (hw/ip/key_manager/regs/gen/sv/km_csr_reg.sv:2270-2581), so it holds 1 during an IRQ_SET write only if two writes are dispatched in consecutive cycles. The Key Manager CPU is the only initiator of this block (hw/ip/key_manager/rtl/key_manager.sv:330). The PicoRV32 core holds one access until its response (vendor/tenstorrent/tt-picorv32/upstream/picorv32.sv:631-704; vendor/tenstorrent/tt-picorv32/upstream/picorv32_axi_adapter.sv:52-86), and the register block buffers the response for at least one cycle after the dispatch (km_csr_reg.sv:163-216). Formal proof (SymbiYosys, abc pdr, unbounded): the model cuts the PicoRV32 datapath and frees the core irq input, with no assume; the cut only adds behaviours, so the PASS holds on the real core. ast_km_cpu_csr_irqset_held PASS; the twins tw_kmcp_seen, tw_km_cpu_csr_irqset_wr, tw_km_cpu_csr_irqset_val, tw_kmcp_irq_line and tw_kmcp_irq_pend FAIL, and each trace replays the failure. The assert states a settled-state fact of the RTL, and these rows stand on the proof; a coverage hit produced in a zero-width combinational settle is not a state the assert describes. Waived: for each IRQ_SET field line, the full term [1 0] and the value & ~biten term [1 0] and [1 1]. NOT waived: every other row of these lines. Proof: hw/sys/sep/dv/formal/fpv/sby/sep_km_csr_irqset.sby, tasks ast_km_cpu_csr_irqset_held, tw_kmcp_seen, tw_km_cpu_csr_irqset_wr, tw_km_cpu_csr_irqset_val, tw_kmcp_irq_line, tw_kmcp_irq_pend."
+Condition 991 "4097774074" "((field_storage.IRQ_SET.rom_parity_err_set.value & ((~decoded_wr_biten[0]))) | (decoded_wr_data[0] & decoded_wr_biten[0])) 1 -1" (3 "10")
+Condition 992 "781732671" "(field_storage.IRQ_SET.rom_parity_err_set.value & ((~decoded_wr_biten[0]))) 1 -1" (2 "10")
+Condition 992 "781732671" "(field_storage.IRQ_SET.rom_parity_err_set.value & ((~decoded_wr_biten[0]))) 1 -1" (3 "11")
+Condition 995 "3541059701" "((field_storage.IRQ_SET.sram_parity_err_set.value & ((~decoded_wr_biten[1]))) | (decoded_wr_data[1] & decoded_wr_biten[1])) 1 -1" (3 "10")
+Condition 996 "1171952715" "(field_storage.IRQ_SET.sram_parity_err_set.value & ((~decoded_wr_biten[1]))) 1 -1" (2 "10")
+Condition 996 "1171952715" "(field_storage.IRQ_SET.sram_parity_err_set.value & ((~decoded_wr_biten[1]))) 1 -1" (3 "11")
+Condition 999 "1371231864" "((field_storage.IRQ_SET.rom_write_err_set.value & ((~decoded_wr_biten[2]))) | (decoded_wr_data[2] & decoded_wr_biten[2])) 1 -1" (3 "10")
+Condition 1000 "3192985247" "(field_storage.IRQ_SET.rom_write_err_set.value & ((~decoded_wr_biten[2]))) 1 -1" (2 "10")
+Condition 1000 "3192985247" "(field_storage.IRQ_SET.rom_write_err_set.value & ((~decoded_wr_biten[2]))) 1 -1" (3 "11")
+Condition 1003 "4071219910" "((field_storage.IRQ_SET.sram_write_lock_err_set.value & ((~decoded_wr_biten[3]))) | (decoded_wr_data[3] & decoded_wr_biten[3])) 1 -1" (3 "10")
+Condition 1004 "1119968168" "(field_storage.IRQ_SET.sram_write_lock_err_set.value & ((~decoded_wr_biten[3]))) 1 -1" (2 "10")
+Condition 1004 "1119968168" "(field_storage.IRQ_SET.sram_write_lock_err_set.value & ((~decoded_wr_biten[3]))) 1 -1" (3 "11")
+Condition 1007 "3557944559" "((field_storage.IRQ_SET.axi_slverr_set.value & ((~decoded_wr_biten[4]))) | (decoded_wr_data[4] & decoded_wr_biten[4])) 1 -1" (3 "10")
+Condition 1008 "284595684" "(field_storage.IRQ_SET.axi_slverr_set.value & ((~decoded_wr_biten[4]))) 1 -1" (2 "10")
+Condition 1008 "284595684" "(field_storage.IRQ_SET.axi_slverr_set.value & ((~decoded_wr_biten[4]))) 1 -1" (3 "11")
+Condition 1011 "2810476053" "((field_storage.IRQ_SET.axi_decerr_set.value & ((~decoded_wr_biten[5]))) | (decoded_wr_data[5] & decoded_wr_biten[5])) 1 -1" (3 "10")
+Condition 1012 "1974354139" "(field_storage.IRQ_SET.axi_decerr_set.value & ((~decoded_wr_biten[5]))) 1 -1" (2 "10")
+Condition 1012 "1974354139" "(field_storage.IRQ_SET.axi_decerr_set.value & ((~decoded_wr_biten[5]))) 1 -1" (3 "11")
+Condition 1015 "137942320" "((field_storage.IRQ_SET.drbg_err_set.value & ((~decoded_wr_biten[6]))) | (decoded_wr_data[6] & decoded_wr_biten[6])) 1 -1" (3 "10")
+Condition 1016 "336459671" "(field_storage.IRQ_SET.drbg_err_set.value & ((~decoded_wr_biten[6]))) 1 -1" (2 "10")
+Condition 1016 "336459671" "(field_storage.IRQ_SET.drbg_err_set.value & ((~decoded_wr_biten[6]))) 1 -1" (3 "11")
+Condition 1019 "2877306731" "((field_storage.IRQ_SET.wipe_state_set.value & ((~decoded_wr_biten[7]))) | (decoded_wr_data[7] & decoded_wr_biten[7])) 1 -1" (3 "10")
+Condition 1020 "2223545565" "(field_storage.IRQ_SET.wipe_state_set.value & ((~decoded_wr_biten[7]))) 1 -1" (2 "10")
+Condition 1020 "2223545565" "(field_storage.IRQ_SET.wipe_state_set.value & ((~decoded_wr_biten[7]))) 1 -1" (3 "11")
+Condition 1023 "921405632" "((field_storage.IRQ_SET.otp_change_set.value & ((~decoded_wr_biten[8]))) | (decoded_wr_data[8] & decoded_wr_biten[8])) 1 -1" (3 "10")
+Condition 1024 "68890536" "(field_storage.IRQ_SET.otp_change_set.value & ((~decoded_wr_biten[8]))) 1 -1" (2 "10")
+Condition 1024 "68890536" "(field_storage.IRQ_SET.otp_change_set.value & ((~decoded_wr_biten[8]))) 1 -1" (3 "11")
+Condition 1027 "1900586967" "((field_storage.IRQ_SET.otp_sigint_set.value & ((~decoded_wr_biten[9]))) | (decoded_wr_data[9] & decoded_wr_biten[9])) 1 -1" (3 "10")
+Condition 1028 "2314903052" "(field_storage.IRQ_SET.otp_sigint_set.value & ((~decoded_wr_biten[9]))) 1 -1" (2 "10")
+Condition 1028 "2314903052" "(field_storage.IRQ_SET.otp_sigint_set.value & ((~decoded_wr_biten[9]))) 1 -1" (3 "11")
+Condition 1031 "1223895321" "((field_storage.IRQ_SET.exec_violation_set.value & ((~decoded_wr_biten[10]))) | (decoded_wr_data[10] & decoded_wr_biten[10])) 1 -1" (3 "10")
+Condition 1032 "61556098" "(field_storage.IRQ_SET.exec_violation_set.value & ((~decoded_wr_biten[10]))) 1 -1" (2 "10")
+Condition 1032 "61556098" "(field_storage.IRQ_SET.exec_violation_set.value & ((~decoded_wr_biten[10]))) 1 -1" (3 "11")
+Condition 1035 "1568735149" "((field_storage.IRQ_SET.rom_access_violation_set.value & ((~decoded_wr_biten[11]))) | (decoded_wr_data[11] & decoded_wr_biten[11])) 1 -1" (3 "10")
+Condition 1036 "4246015085" "(field_storage.IRQ_SET.rom_access_violation_set.value & ((~decoded_wr_biten[11]))) 1 -1" (2 "10")
+Condition 1036 "4246015085" "(field_storage.IRQ_SET.rom_access_violation_set.value & ((~decoded_wr_biten[11]))) 1 -1" (3 "11")
+
+CHECKSUM: "3705807899 1936621949"
+ANNOTATION: "SEP-SCRATCH-COLD-FORMAL: the cold scratch bank takes requests only from port SEP_SCRATCH_COLD of the system CSR address demux (hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:200-221,879-904). The demux pushes each AW select into its W FIFO when it first offers the AW, holds the offer until the handshake, and gives a W only to the port at the FIFO head (vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:245-273,314-318; cc_fifo without fall-through). The bank takes a W only when it holds no W or dispatches the write in that cycle (hw/sys/sep/regs/gen/sv/blocks/sep_scratch_reg.sv:116-117), so axil_wvalid is never 1 while axil_awvalid is 0. Formal proof (SymbiYosys, abc pdr, unbounded), the real demux (MAX_TRANS 16) and the real cold bank, the demux slave request, rst_ni and the responses of the other seven windows free in every cycle, no assumption and no cut: ast_scrc_w_alone (axil_wvalid 1 with axil_awvalid 0 never occurs) PASS, proved with the helper asserts hlp_scrc_fifo_ptr, hlp_scrc_lock_cold, hlp_scrc_lock_valid, hlp_scrc_slot_vld, hlp_scrc_cold_le0, hlp_scrc_cold_le1 and hlp_scrc_cold_le2, each of which PASSes. The twins tw_scrc_w_valid, tw_scrc_aw_accept, tw_scrc_w_late, tw_scrc_cold_two, tw_scrc_fifo_wrap and tw_scrc_slot_cold FAIL and each trace replays the failure, so a W reaches the bank, a write dispatches, a W handshake happens without an AW handshake, the W FIFO holds two cold selects and wraps; tw_scrc_free_w_alone shows that with the bank request free the vector is reached. The assert states a settled-state fact of the RTL, and this row stands on the proof; a coverage hit produced in a zero-width combinational settle is not a state the assert describes. Excluded: :139 (0,1). NOT waived: :139 (1,0) and (1,1), every other condition, branch and toggle of this instance, and the warm bank u_sep_scratch_reg_warm, which has its own reset. Proof: hw/sys/sep/dv/formal/fpv/sby/sep_syscsr_scratchcold.sby, tasks ast_scrc_w_alone, tw_scrc_w_valid, tw_scrc_aw_accept, tw_scrc_w_late, tw_scrc_cold_two, tw_scrc_fifo_wrap, tw_scrc_slot_cold, tw_scrc_free_w_alone."
+INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.u_sep_scratch_reg_cold
+Condition 13 "2222823787" "(axil_awvalid && axil_wvalid) 1 -1" (1 "01")
+
+CHECKSUM: "3705807899 1936621949"
+ANNOTATION: "SEP-SCRATCH-WARM-FORMAL: the warm scratch bank takes requests only from master port 0 of an axi_lite_demux with MaxTrans 1 and FallThrough 0 (hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:909-985). The demux presents a new AR only when its R select FIFO is empty, after the R of the previous AR, and a new W only when its B select FIFO is empty, after the B of the previous W (vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:312-318,393-399). The bank drops s_axil_arready or s_axil_wready only while it holds an AR or a W, and answers only after it dispatched it (hw/sys/sep/regs/gen/sv/blocks/sep_scratch_reg.sv:114-118). The demux resets on rst_ni and the bank on rst_warm_ni, which is sep_reset_n AND wdt_rst_ni, or scan_rst_ni in test mode (hw/sys/sep/rtl/sep_reset_ctrl.sv:89-102, hw/sys/sep/rtl/sep.sv:1082-1083), so every rst_ni assertion also resets the bank and a warm reset alone only removes requests from it. So s_axil_arvalid 1 with s_axil_arready 0 (:84) and s_axil_wvalid 1 with s_axil_wready 0 (:99) never occur. Formal proof (SymbiYosys, abc pdr, unbounded), the real demux, SLVERR slave, warm-reset synchronizer and bank, and the SEP reset cells that drive both resets (sep_reset_ctrl.sv:89-102,476-483), with the demux slave request, the reset before the synchronizer, wdt_rst_ni, scan_rst_ni and test_en_i free in every cycle, no assumption and no cut: ast_scrw_ar_row10 and ast_scrw_w_row10 PASS; the twins tw_scrw_ar_valid, tw_scrw_ar_ready_low, tw_scrw_w_valid, tw_scrw_w_ready_low, tw_scrw_warm_alone and tw_scrw_warm_inflight FAIL and each trace replays the failure, so an AR and a W reach the bank, both readies drop, and the warm reset asserts alone, also while the bank holds a request; tw_scrw_free_warm_ar and tw_scrw_free_warm_w show that with a warm reset independent of rst_ni both vectors are reached. The asserts state settled-state facts of the RTL, and these rows stand on the proof; a coverage hit produced in a zero-width combinational settle is not a state the asserts describe. Excluded: :84 (1,0) and :99 (1,0). NOT waived: :84 (0,1) and (1,1), :99 (0,1) and (1,1), :139, every other condition, branch and toggle of this instance, and the cold bank u_sep_scratch_reg_cold. Proof: hw/sys/sep/dv/formal/fpv/sby/sep_syscsr_scratchwarm.sby, tasks ast_scrw_ar_row10, ast_scrw_w_row10, tw_scrw_ar_valid, tw_scrw_ar_ready_low, tw_scrw_w_valid, tw_scrw_w_ready_low, tw_scrw_warm_alone, tw_scrw_warm_inflight, tw_scrw_free_warm_ar, tw_scrw_free_warm_w."
+INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.u_sep_scratch_reg_warm
+Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
+Condition 3 "2335059135" "(s_axil_wvalid && s_axil_wready) 1 -1" (2 "10")

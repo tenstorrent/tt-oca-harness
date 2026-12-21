@@ -11,12 +11,72 @@
   `B``_VALS(dev, 0, 1) `B``_VALS(normal_nc, 2, 3) `B``_VALS(wt_ra, 6, 7) \
   `B``_VALS(wt_wa, 10, 11) `B``_VALS(wt_rwa, 14, 15)
 `define AOU_XFER_FC_EXRESP(B) `B``_BIN(okay, 0, 0) `B``_BIN(exokay, 1, 1)
-// Channel orderings (aou_t1_xfer_cov::ev_e). w_taken_before_aw is no target:
-// the DUT holds WREADY until the burst's AW is accepted whether or not early
-// response is on (AOU_EARLY_BRESP_CTRL_AWCACHE w_write_aw_credit; MAS 3.7.5).
+// Channel orderings (aou_t1_xfer_cov::ev_e). w_taken_before_aw is legal AXI
+// (A3.3.1: a subordinate may take W before its AW), but this DUT holds WREADY
+// until the burst's AW is accepted, whether or not early response is on (MAS
+// 3.7.5): tagged rtl-limit, so it stays recorded and reported apart; a hit
+// shows the RTL changed.
 `define AOU_XFER_FC_EVENT(B) \
-  `B``_BIN(w_before_aw, 0, 0) `B``_IGN(w_taken_before_aw, 1, 1) `B``_BIN(m_r_interleave, 2, 2) \
+  `B``_BIN(w_before_aw, 0, 0) `B``_BIN(w_taken_before_aw, 1, 1) `B``_BIN(m_r_interleave, 2, 2) \
   `B``_BIN(rdata_msg_interleave, 3, 3) `B``_BIN(s_r_interleave, 4, 4)
+`define AOU_XFER_FC_EVENT_TAG(B) `B``_TAG("w_taken_before_aw", "rtl-limit")
+// Write-data progress on every S and M port (aou_t1_xfer_cov::wprog_cg).
+// Port kind; on an M port the RP's aggregator (off/on) and split length
+// (MAX_AWBURSTLEN + 1: under 16 beats, 16, over 16), from the register mirror;
+// na on an S port.
+`define AOU_XFER_FC_PORT(B) `B``_BIN(s, 0, 0) `B``_BIN(m, 1, 1)
+`define AOU_XFER_FC_AGG(B) `B``_BIN(off, 0, 0) `B``_BIN(on, 1, 1) `B``_IGN(na, 2, 2)
+`define AOU_XFER_FC_SPLITLEN(B) \
+  `B``_BIN(short, 0, 0) `B``_BIN(b16, 1, 1) `B``_BIN(long, 2, 2) `B``_IGN(na, 3, 3)
+// Cycles from the later of a burst's AW handshake and the end of the W burst
+// before it to its first WVALID: how long its W waited once the W channel was
+// its own (w_first: WVALID was up before the AW handshake).
+`define AOU_XFER_FC_AW2W(B) \
+  `B``_BIN(w_first, 0, 0) `B``_BIN(d0, 1, 1) `B``_BIN(d1, 2, 2) `B``_BIN(d2_3, 3, 3) \
+  `B``_BIN(d4_15, 4, 4) `B``_BIN(d16_63, 5, 5) `B``_BIN(d64_up, 6, 6) `B``_IGN(na, 7, 7)
+// The longest run of WVALID low inside a multi-beat burst, between its first
+// and its last handshake (the writer's gaps, not the reader's backpressure).
+`define AOU_XFER_FC_GAP(B) \
+  `B``_BIN(none, 0, 0) `B``_BIN(g1, 1, 1) `B``_BIN(g2_3, 2, 2) `B``_BIN(g4_15, 3, 3) \
+  `B``_BIN(g16_up, 4, 4) `B``_IGN(na, 5, 5)
+// W bursts still open (AW accepted, WLAST not yet) when an AW is accepted.
+`define AOU_XFER_FC_OPEN(B) \
+  `B``_BIN(none, 0, 0) `B``_BIN(one, 1, 1) `B``_BIN(two, 2, 2) `B``_BIN(three_up, 3, 3) \
+  `B``_IGN(na, 4, 4)
+// Two or more W bursts open at an AW are legal on both sides, and this DUT
+// produces neither, so those cells are tagged rtl-limit (reported apart; a hit
+// shows the RTL changed):
+// - M port: AXI4 A3.3 defines no relationship between AW and W beyond the
+//   handshake dependencies, and A5.3 lets a manager issue further addresses
+//   while earlier write data is outstanding, as long as the data follows
+//   address order. The DUT's M port never issues an AW with two W bursts open.
+// - S port: AXI4 A3.3.1 lets a subordinate wait for WVALID, or anything else,
+//   before it asserts AWREADY. The DUT holds AWREADY until the earlier burst's
+//   W arrives, so a third open burst never forms even when the bench's
+//   managers run AWs ahead of their W (aou_axi_timing aw_ahead).
+`define AOU_XFER_FC_OPEN_TAG(B) `B``_TAG("three_up", "rtl-limit")
+`define AOU_XFER_FC_X_OPEN_TAG(B) \
+  `B``_TAG("m,two|three_up", "rtl-limit") `B``_TAG("s,three_up", "rtl-limit")
+`define AOU_XFER_FC_X_M_OPEN_TAG(B) `B``_TAG("*,*,two|three_up", "rtl-limit")
+// What became of an M-port write burst on its RP (aou_t1_mshape_chk's
+// verdict at its AW): aggregator off, a narrow burst the aggregator merged to
+// the bus width, or a burst it passed through unchanged (one beat, already
+// the bus width, not modifiable or exclusive); na on an S port or when the
+// burst could not be matched.
+`define AOU_XFER_FC_MBURST(B) \
+  `B``_BIN(off, 0, 0) `B``_BIN(agg, 1, 1) `B``_BIN(pass, 2, 2) `B``_IGN(na, 3, 3)
+// MAS 3.8.2 holds an aggregated AW only until the W FIFO has room for its
+// burst, not until its beats are there, so a merged burst's W may come late or
+// with gaps, as may a burst the aggregator passes through: those cells are
+// ordinary ones.
+// With the aggregator off, a first WVALID later than the AW handshake is legal
+// (AXI4 A3.3 defines no relationship between AW and W beyond the handshake
+// dependencies), but this RTL has never produced one at the M port. Those
+// cells are tagged rtl-limit: reported apart, and a hit shows the RTL changed.
+// Background: MAS 8.1 (PPA appendix, Performance) says AOU_AXI_WLAST_GEN
+// asserts AWVALID "only once the first W beat is available", but that stage
+// sits upstream of the width adapters, so it is no guarantee at the M port.
+`define AOU_XFER_FC_X_M_AW2W_TAG(B) `B``_TAG("off,*,d1|d2_3|d4_15|d16_63|d64_up", "rtl-limit")
 // Width pairing (aou_t1_xfer_cov::width_cg): an AXI data width in bytes, the
 // requester's AxSIZE, and whether it is its full bus width.
 `define AOU_XFER_FC_WIDTH(B) `B``_BIN(w256, 32, 32) `B``_BIN(w512, 64, 64) `B``_BIN(w1024, 128, 128)

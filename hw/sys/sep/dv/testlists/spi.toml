@@ -40,6 +40,7 @@ args = [
 [[tests]]
 # OT SPI host control plane (CSRs, interrupts, ERROR_STATUS W1C, TX watermark, SPIEN gate),
 # no flash BFM. RAND-REP. Distinct from sep_spi_ot_flash_cmd_rand_test (flash datapath).
+# A broken SPI host alert pair (error inject) sets PERIPH_BUS_ERR_STATUS.spi.
 name = "sep_spi_ot_host_csr_irq_rand_test"
 module = "spi.sep_spi_ot_host_csr_irq_rand_test"
 seed = 1

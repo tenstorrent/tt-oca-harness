@@ -387,8 +387,9 @@ static I3C_Status I3C_ProcessDevices(I3C_Driver *drv, I3C_DeviceInfo *devices, s
         devices[0] = self;
     }
     drv->ctx.num_devices = 1;
-    /* DCT entry = 4 words: [PID_HI][PID_LO][BCR/DCR][dynamic_addr] (MIPI HCI). ENTDAA writes
-     * exactly OCCP_DAA_DEV_COUNT entries; the remaining SRAM entries have no reset value. */
+    /* DCT entry = 4 words: [PID[47:16]][PID[15:0]][BCR/DCR][dynamic_addr] (MIPI HCI Table 131).
+     * ENTDAA writes exactly OCCP_DAA_DEV_COUNT entries; the remaining SRAM entries have no
+     * reset value. */
     for (uint8_t i = 0; i < OCCP_DAA_DEV_COUNT; i++) {
         uint64_t e = I3C_A(id, R_DCT_BASE) + (uint64_t)i * DCT_ENTRY_BYTES;
         uint32_t w3 = read_reg(e + DCT_WORD_OFF(DYNAMIC_ADDRESS));

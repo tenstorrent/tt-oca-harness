@@ -54,9 +54,10 @@ short name ``ToO`` below):
   ``ToO:31-33`` allows half-duplex Standard-mode commands and no text names
   the x1 RX-only segment. Not graded; no open specification question.
 
-The leaf walks the 10 legal SPEED x DIRECTION cells as single segments, a dummy
-segment between FIFO reads, CSAAT chains that change speed or direction, the
-long dummy segment and the 6 illegal cells. A test-side sampler
+The leaf walks the 10 legal SPEED x DIRECTION cells as single segments, then
+one TX cell per SPEED at a CLKDIV above 15, a dummy segment between FIFO
+reads, CSAAT chains that change speed or direction, the long dummy segment and
+the 6 illegal cells. A test-side sampler
 (``env/sep_spi_pad_sampler.py``) reads ``spi_sck_o`` and ``spi_cs_n_o`` on each
 core clock and counts one sck cycle at each leading edge while chip select is
 low. The lane responder (``env/sep_spi_lane_responder.py``) drives the seeded
@@ -126,6 +127,16 @@ Checks:
   ``CTRL-SPI-ILLEGAL LOG`` and prints no CHK line. The illegal COMMAND is written
   with the core held (CONTROL.SPIEN=0), so the reserved cell never runs on the
   pads, and the SW_RST of the SPI clean state empties the command queue.
+* CHK-SPI-CLKDIV-PERIOD: on every seed, one TX cell per SPEED runs at a CLKDIV
+  drawn from 16 up to the per-cell cap that keeps the cell within 65,536 core
+  clocks (at most 9,361), and every sck period of its chip-select-low window is
+  2*(CLKDIV+1) core clocks ("The period of sck, T(sck) then becomes
+  `2*(CLK_DIV+1)*T(core)`",
+  ``vendor/lowRISC/opentitan/overlay/regs/spi_controller/regs/spi_controller.rdl:190-192``).
+  CHK-SPI-CELL, CHK-SPI-SB-FRAME, CHK-SPI-LANE-DATA and CHK-SPI-OE-SEG grade
+  the same cells. Control: the three speeds are graded, else CTRL-MISSING.
+  The field maximum (``CONFIGOPTS.CLKDIV[15:0]`` = 0xFFFF) is not driven: one
+  sck cycle there is 131,072 core clocks, too long for the simulation budget.
 * CHK-SPI-LONGDUMMY: on every seed, LEN 0xFFFFF at CLKDIV 0 gives 1,048,576
   sck cycles in exactly one chip-select-low window, with the chip-select and
   sck output enables on at every clock of it; every window after the command
@@ -207,6 +218,12 @@ CONTROL_ILLEGAL = (3, 2)
 LEN_CLASSES = ("len0", "sub_word", "word_multiple", "non_multiple")
 LEN_WEIGHTS = (3, 1, 3, 2)
 CLKDIV_CLASSES = {"zero": (0, 0), "small": (1, 3), "mid": (4, 7)}
+# CLKDIV above 15, bounded by the field maximum. One TX cell per SPEED runs in
+# this class. At CSNLEAD, CSNTRAIL and CSNIDLE 0 a cell takes 2*sck+3 half sck
+# cycles of CLKDIV+1 core clocks; the drawn CLKDIV keeps that within
+# OTHER_CELL_CLKS, so the largest value drawn is 9,361.
+CLKDIV_OTHER = (16, 0xFFFF)
+OTHER_CELL_CLKS = 65_536
 
 LONG_DUMMY_LEN = 0xFFFFF
 LONG_DUMMY_CYCLES = LONG_DUMMY_LEN + 1
@@ -231,6 +248,9 @@ MUT_X4_TX_OE = 0  # graded OE pattern of an x4 TX segment is 0b0011
 MUT_X1_RX_BIT_FLIP = 0  # responder drives the x1 RX cell with bit 0 of byte 0 inverted
 MUT_LONG_DUMMY_EXTRA_WIN = 0  # long dummy expects 2 windows
 MUT_CHAIN_X4_DROP_BYTE = 0  # golden of the x4 data segment of the lane chain lacks its last byte
+# Negative control plusarg: CONFIGOPTS of the other-class cells gets CLKDIV+1,
+# so CHK-SPI-CLKDIV-PERIOD fails.
+NEG_CLKDIV_SKEW = "sep_neg_spi_clkdiv_skew"
 
 
 def sck_expect(speed: int, direction: int, len_field: int) -> int:
@@ -366,6 +386,15 @@ class sep_spi_pad_speed_dir_matrix_test(sep_base_test):
         lo, hi = CLKDIV_CLASSES[cls]
         return cls, rng.randrange(lo, hi + 1)
 
+    def _draw_other(self, rng: SepSeededRng, speed: int) -> tuple[Seg, int]:
+        """One TX cell at ``speed`` and its CLKDIV in the other class."""
+        cls = self._draw_class(rng)
+        seg = Seg(speed, DIR_TX, self._draw_len(rng, cls, False), 0, cls)
+        self._fill_data(rng, seg)
+        lo, hi = CLKDIV_OTHER
+        hi = min(hi, OTHER_CELL_CLKS // (2 * seg.clocks + 3) - 1)
+        return seg, rng.randrange(lo, hi + 1)
+
     @staticmethod
     def _fill_data(rng: SepSeededRng, seg: Seg) -> None:
         """Seeded TX bytes and RX bytes of a data segment."""
@@ -475,6 +504,10 @@ class sep_spi_pad_speed_dir_matrix_test(sep_base_test):
 
         self.illegal_lens = {c: rng.randrange(64) for c in self.illegal_order}
         self.illegal_ctl_lens = {c: rng.randrange(16) for c in self.illegal_order}
+        # Drawn last, so the earlier values of a seed do not depend on them.
+        for speed in (0, 1, 2):
+            seg, clkdiv = self._draw_other(rng, speed)
+            self.cells.append((seg, "other", clkdiv))
 
         cell_txt = " ".join(
             f"s{s.speed}d{s.direction}:{s.len_class}/L{s.len_field}/{ck}{cd}"
@@ -750,9 +783,10 @@ class sep_spi_pad_speed_dir_matrix_test(sep_base_test):
         seed = self.seed
         rx_rows = []
         nonrx_rxqd: list[int] = []
+        skew = int(NEG_CLKDIV_SKEW in cocotb.plusargs)
         for seg, ck_cls, clkdiv in self.cells:
             self._ungraded()
-            await self._configopts(clkdiv)
+            await self._configopts(clkdiv + skew if ck_cls == "other" else clkdiv)
             sb = self._scoreboard()
             mark = sb.frame_mark()
             self._load([seg], "cell")
@@ -781,6 +815,8 @@ class sep_spi_pad_speed_dir_matrix_test(sep_base_test):
             if len(wins) != 1 or got != exp or not err.ok:
                 raise AssertionError(f"CHK-SPI-CELL FAIL {line}")
             self.logger.info("CHK-SPI-CELL PASS %s", line)
+            if ck_cls == "other":
+                self._grade_period(wins[0], seg, clkdiv)
 
             if seg.is_rx:
                 all_rx = res["rx_words"] + drained_words
@@ -842,7 +878,28 @@ class sep_spi_pad_speed_dir_matrix_test(sep_base_test):
                 "long_partial=0, no graded Rx cell whose LEN+1 is greater than 4 and not "
                 "a multiple of 4"
             )
-        self.ran.update(("CHK-SPI-CELL", "CHK-SPI-RXCNT", "CHK-SPI-RX-PAD"))
+        if self.period_speeds != {0, 1, 2}:
+            raise AssertionError(
+                f"CTRL-MISSING seed={seed} CHK-SPI-CLKDIV-PERIOD: graded speeds "
+                f"{sorted(self.period_speeds)}"
+            )
+        self.ran.update(
+            ("CHK-SPI-CELL", "CHK-SPI-RXCNT", "CHK-SPI-RX-PAD", "CHK-SPI-CLKDIV-PERIOD")
+        )
+
+    def _grade_period(self, win, seg: Seg, clkdiv: int) -> None:
+        """CHK-SPI-CLKDIV-PERIOD: every sck period of ``win`` is 2*(CLKDIV+1) clocks."""
+        periods = win.periods
+        exp = 2 * (clkdiv + 1)
+        line = (
+            f"seed={self.seed} speed={seg.speed} dir={seg.direction} len={seg.len_field} "
+            f"clkdiv={clkdiv} periods={len(periods)} expect_periods={seg.clocks - 1} "
+            f"period_clk={sorted(set(periods))} expect={exp}"
+        )
+        if len(periods) != seg.clocks - 1 or set(periods) != {exp}:
+            raise AssertionError(f"CHK-SPI-CLKDIV-PERIOD FAIL {line}")
+        self.logger.info("CHK-SPI-CLKDIV-PERIOD PASS %s", line)
+        self.period_speeds.add(seg.speed)
 
     def _grade_rx_pad(self, seg: Seg, nbytes: int, last_word: int, byteorder: int) -> None:
         """CHK-SPI-RX-PAD (zero pad at the leaf order) and INFO-SPI-RX-PAD (pad position)."""
@@ -1123,11 +1180,12 @@ class sep_spi_pad_speed_dir_matrix_test(sep_base_test):
         required = ["CHK-SPI-CELL", "CHK-SPI-RXCNT", "CHK-SPI-DUMMY", "CHK-SPI-CHAIN"]
         required += ["CHK-SPI-SB-FRAME", "CHK-SPI-LANE-DATA", "CHK-SPI-OE-SEG"]
         required += ["CHK-SPI-ILLEGAL", "CHK-SPI-WIRE", "CHK-SPI-LONGDUMMY", "CHK-SPI-RX-PAD"]
-        required += ["CHK-SPI-BYTEORDER"]
+        required += ["CHK-SPI-BYTEORDER", "CHK-SPI-CLKDIV-PERIOD"]
         self.required_evidence = tuple(required)
         self.ran: set[str] = set()
         self.lane_graded: set[tuple[int, bool]] = set()
         self.oe_graded: set[str] = set()
+        self.period_speeds: set[int] = set()
         self.order = SepSpiByteOrder()
         close_graded_window()
 

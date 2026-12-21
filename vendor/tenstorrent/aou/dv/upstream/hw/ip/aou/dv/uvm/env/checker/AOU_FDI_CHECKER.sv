@@ -17,8 +17,8 @@
 // *****************************************************************************
 //
 //  Module     : AOU_FDI_CHECKER
-//  Version    : 1.13
-//  Date       : 26-10-20
+//  Version    : 1.14
+//  Date       : 26-10-28
 //
 // *****************************************************************************
 //
@@ -117,6 +117,13 @@ import aou_fdi_checker_pkg::*;
     input                                   I_LP_IRDY,
     input        [FDI_IF_WD-1:0]            I_LP_DATA,
     input                                   I_PL_TRDY,
+    // pl_state_sts is Active or Active.PMNAK (a sub-state of Active, UCIe
+    // 3.0 10.3). An outbound transfer counts only then: in LinkError the
+    // Adapter may take transfers to drain the Protocol Layer, and it may drop
+    // them (UCIe 3.0 10.3.3.7). A transfer outside these is not counted and
+    // flags nothing: the FDI state rules are the FDI monitor's. Tie high
+    // where the state is not known.
+    input                                   I_PL_STATE_ACTIVE,
 
     // Inbound (PL) flit stream, driven by the peer die through its adapter.
     // FDI gives the receiver no backpressure, so valid is the whole handshake;
@@ -198,10 +205,6 @@ if ((FDI_IF_BYTES != 32) && (FDI_IF_BYTES != 64) &&
     (FDI_IF_BYTES != 128)) begin : gen_unsupported_fdi_if_bytes
     $fatal(1, "AOU_FDI_CHECKER: unsupported FDI_IF_BYTES=%0d (32, 64 or 128)", FDI_IF_BYTES);
 end
-
-`ifdef TWO_PHY
-$fatal(1, "AOU_FDI_CHECKER: TWO_PHY is not supported (observes one single-PHY link)");
-`endif
 
 if ((RP_COUNT < 1) || (RP_COUNT > 4)) begin : gen_rp_count_out_of_range
     $fatal(1, "AOU_FDI_CHECKER: RP_COUNT=%0d; the protocol's plane field is two bits, so 1..4",
@@ -327,12 +330,17 @@ localparam int HALF_BEATS   = BEATS_PER_FLIT / 2;
 
 // The outbound stream needs the full handshake -- VALID and IRDY together with
 // the receiver's TRDY. Sampling on VALID alone shifts every following beat by
-// one wherever backpressure occurs. Only the inbound stream has a cancel.
+// one wherever backpressure occurs. It also needs the link Active or
+// Active.PMNAK (a sub-state of Active): outside those, the only state with
+// TRDY is LinkError, where the Adapter may drain the Protocol Layer and drop
+// what it takes, and the link goes from there to Reset, which clears a
+// partial flit (I_LINK_RESET). Only the inbound stream has a cancel.
 logic [DIR_CNT-1:0]                 w_beat_xfer;
 logic [DIR_CNT-1:0][FDI_IF_WD-1:0]  w_beat_data;
 logic [DIR_CNT-1:0]                 w_flit_cancel;
 
-assign w_beat_xfer[DIR_LP]   = w_obs_en[DIR_LP] & I_LP_VALID & I_LP_IRDY & I_PL_TRDY;
+assign w_beat_xfer[DIR_LP]   = w_obs_en[DIR_LP] & I_LP_VALID & I_LP_IRDY & I_PL_TRDY &
+                               I_PL_STATE_ACTIVE;
 assign w_beat_data[DIR_LP]   = I_LP_DATA;
 assign w_flit_cancel[DIR_LP] = 1'b0;
 
@@ -497,11 +505,17 @@ logic [DIR_CNT-1:0][GRANULE_CNT-1:0]    w_starts_data;
 logic [DIR_CNT-1:0][GRANULE_CNT-1:0]    w_starts_credited;
 
 // Reserved-field contents, evaluated for every granule and qualified
-// afterwards. PROPERTYREQ is only meaningful on ActivateReq and "must be 0b0
-// for other messages" (v0.7 Table 26), so it reads as reserved elsewhere. The
-// credited messages' RsvdZero is judged in their first granule only (Tables
-// 2, 3, 10-13); WriteData carries none there.
+// afterwards. The ActivateReq (v0.8 Ch. 11) has RsvdZero at stream bits
+// 11-13 of its first granule and 0-13 of its three others, and the profile
+// fields of an RP the sender does not have are reserved too; the checker knows
+// its own die's planes (RP_COUNT) and holds that stream to it. The other
+// Activation opcodes have RsvdZero at 11-39, which takes in v0.7's PROPERTYREQ
+// (v0.8 reserves it). The credited messages' RsvdZero is judged in their first
+// granule only (Tables 2, 3, 10-13); WriteData carries none there.
 logic [DIR_CNT-1:0][GRANULE_CNT-1:0]    w_act_rsvd_nonzero;
+// Granules 1-3 of an ActivateReq at G0 (4.4 puts an Activation message there).
+logic [DIR_CNT-1:0][GRANULE_CNT-1:0]    w_act_req_body;
+logic [DIR_CNT-1:0][GRANULE_CNT-1:0]    w_act_req_body_rsvd_nonzero;
 logic [DIR_CNT-1:0][GRANULE_CNT-1:0]    w_crdtgrant_rsvd_nonzero;
 logic [DIR_CNT-1:0][GRANULE_CNT-1:0]    w_msg_rsvd_nonzero;
 
@@ -540,9 +554,20 @@ always_comb begin
                                       (w_chk_msgtype[d][g] != MSG_MISC);
 
             w_act_rsvd_nonzero[d][g] =
-                (|(w_chk_granule[d][g] & ACT_RSVD_MASK)) |
-                (w_chk_granule[d][g][PROPREQ_BIT] &
-                 (w_chk_actop[d][g] != ACTOP_ACTIVATE_REQ));
+                (w_chk_actop[d][g] == ACTOP_ACTIVATE_REQ) ?
+                    (|(w_chk_granule[d][g] & ACT_REQ_RSVD_G0_MASK)) :
+                    (|(w_chk_granule[d][g] & ACT_RSVD_MASK));
+
+            // The body of an ActivateReq at G0: RsvdZero at stream bits 0-13,
+            // and the whole profile group of a plane this die does not have
+            // (its own stream only; the peer's plane count is not a parameter).
+            w_act_req_body[d][g] = (g >= 1) && (g < MISC_ACT_REQ_G) &&
+                                   w_starts_activation[d][0] &&
+                                   (w_chk_actop[d][0] == ACTOP_ACTIVATE_REQ);
+            w_act_req_body_rsvd_nonzero[d][g] =
+                (|(w_chk_granule[d][g] & ACT_REQ_RSVD_BODY_MASK)) |
+                ((d == DIR_LP) && (g >= RP_COUNT) &&
+                 (|(w_chk_granule[d][g] & ACT_REQ_PROFILE_MASK)));
 
             w_crdtgrant_rsvd_nonzero[d][g] = |(w_chk_granule[d][g] & CG_RSVD_G1_MASK);
 
@@ -593,7 +618,8 @@ always_comb begin
                 MSG_MISC: begin
                     case (w_chk_miscop[d][g])
                         MISCOP_ACTIVATION:
-                            w_msg_len[d][g] = MSG_G_WD'(MISC_ACT_G);
+                            w_msg_len[d][g] = (w_chk_actop[d][g] == ACTOP_ACTIVATE_REQ) ?
+                                              MSG_G_WD'(MISC_ACT_REQ_G) : MSG_G_WD'(MISC_ACT_G);
                         MISCOP_CRDTGRANT:
                             w_msg_len[d][g] = MSG_G_WD'(MISC_CG_G);
                         default:
@@ -776,13 +802,24 @@ logic [DIR_CNT-1:0]                     r_deact_ack;
 // may act on it before the second half arrives. Opens the consume window the
 // same way a consumed ActivateAck flit does, nothing else.
 logic [DIR_CNT-1:0]                     r_act_ack_half;
+// The same for a request: an ActivateReq or DeactivateReq in a committed first
+// half has been received by the die it travels to, even though its flit
+// completes later (a cancelled second half is resent). It only makes that die's
+// acknowledge solicited; the request's own event still waits for its flit.
+logic [DIR_CNT-1:0]                     r_act_req_half;
+logic [DIR_CNT-1:0]                     r_deact_req_half;
 
-// ONE STATE FOR THE LINK, NOT ONE PER DIE. 8.2's conditions -- ENABLED once an
-// ActivateAck has been sent and received, DISABLED once a DeactivateAck has
-// -- name the same four events from either die's side, so the two dies' states
-// cannot differ on the wire and are held once, combinationally off the events.
-// ENABLED is written with the request terms, which the answer rule already
-// implies, so that it says the specification's condition.
+// ONE STATE FOR THE LINK AS THE OBSERVATION POINT SEES IT. 8.2's conditions --
+// ENABLED once an ActivateAck has been sent and received, DISABLED once a
+// DeactivateAck has -- name the same four events from either die's side, and
+// this point sees every event as it crosses, so one state held combinationally
+// off the events is what both dies' states are at this point. A die receiving a
+// message beyond this point reaches the new state later, though: the die that
+// receives the final DeactivateAck is still in DEACTIVATE until it arrives, and
+// what it sends meanwhile arrives here after this state is DISABLED. That one
+// difference is carried apart, in r_late_adv below. ENABLED is written with the
+// request terms, which the answer rule already implies, so that it says the
+// specification's condition.
 logic                                   w_link_activated;
 logic                                   w_link_activating;
 logic                                   w_link_tearing_down;
@@ -817,22 +854,46 @@ logic [DIR_CNT-1:0][GRANULE_CNT-1:0]    w_act_believed;
 // request terms of w_act_believed (a request is never unsolicited).
 logic [DIR_CNT-1:0]                     w_flit_act_req_now;
 logic [DIR_CNT-1:0]                     w_flit_deact_req_now;
+// A request at granule 0 of a first half committing on this edge (UCIe 3.0
+// 10.2): the receiving die may consume that half now, so from this edge on its
+// answer is solicited, also when the answer completes on this same edge.
+logic [DIR_CNT-1:0]                     w_half_act_req_now;
+logic [DIR_CNT-1:0]                     w_half_deact_req_now;
+logic [DIR_CNT-1:0]                     w_act_req_rcvd;
+logic [DIR_CNT-1:0]                     w_deact_req_rcvd;
+logic [DIR_CNT-1:0]                     w_act_req_now;
+logic [DIR_CNT-1:0]                     w_deact_req_now;
 
 always_comb begin
     for (int unsigned d = 0; d < DIR_CNT; d++) begin
         w_flit_act_req_now[d]   = 1'b0;
         w_flit_deact_req_now[d] = 1'b0;
+        w_half_act_req_now[d]   = 1'b0;
+        w_half_deact_req_now[d] = 1'b0;
         for (int unsigned g = 0; g < GRANULE_CNT; g++) begin
-            if (w_chk_go[d] & w_starts_activation[d][g] & w_actop_legal[d][g] &
+            if (w_starts_activation[d][g] & w_actop_legal[d][g] &
                 ~w_msgstart_forbidden[d][g]) begin
                 if ((w_chk_actop[d][g] == ACTOP_ACTIVATE_REQ) &
-                    ((w_link_state == ACT_ST_DISABLED) | (w_link_state == ACT_ST_ACTIVATE)))
-                    w_flit_act_req_now[d] = 1'b1;
+                    ((w_link_state == ACT_ST_DISABLED) | (w_link_state == ACT_ST_ACTIVATE))) begin
+                    w_flit_act_req_now[d] = w_flit_act_req_now[d] | w_chk_go[d];
+                    w_half_act_req_now[d] = w_half_act_req_now[d] |
+                                            (w_half0_commit[d] & ~w_flit_nop[d] & (g == 0));
+                end
                 if ((w_chk_actop[d][g] == ACTOP_DEACTIVATE_REQ) &
-                    ((w_link_state == ACT_ST_ENABLED) | (w_link_state == ACT_ST_DEACTIVATE)))
-                    w_flit_deact_req_now[d] = 1'b1;
+                    ((w_link_state == ACT_ST_ENABLED) | (w_link_state == ACT_ST_DEACTIVATE))) begin
+                    w_flit_deact_req_now[d] = w_flit_deact_req_now[d] | w_chk_go[d];
+                    w_half_deact_req_now[d] = w_half_deact_req_now[d] |
+                                              (w_half0_commit[d] & ~w_flit_nop[d] & (g == 0));
+                end
             end
         end
+
+        // A request on stream d the die it travels to has received: before this
+        // edge, and on it.
+        w_act_req_rcvd[d]   = r_act_req[d]   | r_act_req_half[d];
+        w_deact_req_rcvd[d] = r_deact_req[d] | r_deact_req_half[d];
+        w_act_req_now[d]    = w_flit_act_req_now[d]   | w_half_act_req_now[d];
+        w_deact_req_now[d]  = w_flit_deact_req_now[d] | w_half_deact_req_now[d];
     end
 end
 
@@ -869,8 +930,8 @@ always_comb begin
             w_act_unsolicited[d][g] =
                 w_act_msg[d][g] & w_actop_is_ack[d][g] &
                 ~(w_actop_is_activate[d][g] ?
-                      (r_act_req[1-d] | (w_chk_go[d] & w_flit_act_req_now[1-d])) :
-                      (r_deact_req[1-d] | (w_chk_go[d] & w_flit_deact_req_now[1-d])));
+                      (w_act_req_rcvd[1-d] | (w_chk_go[d] & w_act_req_now[1-d])) :
+                      (w_deact_req_rcvd[1-d] | (w_chk_go[d] & w_deact_req_now[1-d])));
 
             w_act_believed[d][g] = w_act_msg[d][g] &
                                    ~w_act_wrong_phase[d][g] &
@@ -911,10 +972,11 @@ logic [DIR_CNT-1:0]                     w_act_ack_nxt;
 logic [DIR_CNT-1:0]                     w_deact_req_nxt;
 logic [DIR_CNT-1:0]                     w_deact_ack_nxt;
 
-// A completed teardown returns both dies to DISABLED (8.4). Computed from the
-// events AFTER this flit, so the flit completing the exchange is judged against
-// the link it tore down. Gated with the model so that an instance holding no
-// activation state has no teardown to complete.
+// A completed teardown returns the link to DISABLED as this point sees it (8.4;
+// the receiver of the last DeactivateAck follows when it arrives, r_late_adv).
+// Computed from the events AFTER this flit, so the flit completing the exchange
+// is judged against the link it tore down. Gated with the model so that an
+// instance holding no activation state has no teardown to complete.
 logic                                   w_teardown_done;
 
 always_comb begin
@@ -931,28 +993,77 @@ end
 // I_ERR_CLEAR does not alter protocol-model state.
 always_ff @(posedge I_CLK or negedge I_RESETN) begin
     if (~I_RESETN) begin
-        r_act_req      <= '0;
-        r_act_ack      <= '0;
-        r_deact_req    <= '0;
-        r_deact_ack    <= '0;
-        r_act_ack_half <= '0;
+        r_act_req        <= '0;
+        r_act_ack        <= '0;
+        r_deact_req      <= '0;
+        r_deact_ack      <= '0;
+        r_act_ack_half   <= '0;
+        r_act_req_half   <= '0;
+        r_deact_req_half <= '0;
     end else if (I_LINK_RESET || w_teardown_done) begin
-        r_act_req      <= '0;
-        r_act_ack      <= '0;
-        r_deact_req    <= '0;
-        r_deact_ack    <= '0;
-        r_act_ack_half <= '0;
+        r_act_req        <= '0;
+        r_act_ack        <= '0;
+        r_deact_req      <= '0;
+        r_deact_ack      <= '0;
+        r_act_ack_half   <= '0;
+        r_act_req_half   <= '0;
+        r_deact_req_half <= '0;
     end else if (w_act_model_en) begin
         r_act_req   <= w_act_req_nxt;
         r_act_ack   <= w_act_ack_nxt;
         r_deact_req <= w_deact_req_nxt;
         r_deact_ack <= w_deact_ack_nxt;
+        r_act_req_half   <= r_act_req_half   | w_half_act_req_now;
+        r_deact_req_half <= r_deact_req_half | w_half_deact_req_now;
         for (int unsigned d = 0; d < DIR_CNT; d++) begin
             if (w_half0_commit[d] & ~w_flit_nop[d] & w_act_believed[d][0] &
                 (w_chk_actop[d][0] == ACTOP_ACTIVATE_ACK)) begin
                 r_act_ack_half[d] <= 1'b1;
             end
         end
+    end
+end
+
+// LATE ADVERTISEMENTS FROM THE DIE THAT RECEIVES THE FINAL DEACTIVATEACK. 8.2
+// makes DISABLED a die's own condition: the die sending the last DeactivateAck
+// is DISABLED at once, the die receiving it only once it arrives, and until
+// then it is in DEACTIVATE, where 8.4 lets it keep advertising (request credits
+// explicitly; response credits by MAS 7.3.1). Its flits built before the Ack
+// reached it arrive here after the teardown. The flight time is unknown at this
+// point, and a die in DISABLED sends nothing that would show it received the
+// Ack until its next Activation message, so its advertisements are tolerated --
+// neither reported nor counted -- from the teardown until the flit carrying its
+// next Activation message, which closes the window with the flit (it is first
+// in it, 4.4). An FDI reset closes it too. Nothing else is suspended: no
+// credited message is legal after both DeactivateReqs (each waits until its
+// sender's requests are complete), and the die that sent the last Ack is held to
+// DISABLED from that flit on. Both dies are treated alike: on a narrow FDI the
+// observed die's own flit can be under way when the peer's Ack completes. When
+// both final Acks complete on one edge, each die sent its Ack before it could
+// have received the other's, so both windows open.
+logic [DIR_CNT-1:0]                     r_late_adv;
+logic [DIR_CNT-1:0]                     w_late_adv_en;
+logic [DIR_CNT-1:0]                     w_late_adv_open;
+// A consumed flit whose advertisements the window let pass. Read by nothing
+// here; a bench taps it to see that the window was reached.
+logic [DIR_CNT-1:0]                     w_late_adv_seen;
+
+always_comb begin
+    for (int unsigned d = 0; d < DIR_CNT; d++) begin
+        // Die d is the receiver of a DeactivateAck that completes the teardown.
+        w_late_adv_open[d] = w_teardown_done & ~r_deact_ack[1-d] &
+                             w_chk_go[1-d] & w_flit_deact_ack[1-d];
+        w_late_adv_en[d]   = r_late_adv[d] & ~(w_chk_go[d] & (|w_act_msg[d]));
+    end
+end
+
+always_ff @(posedge I_CLK or negedge I_RESETN) begin
+    if (~I_RESETN) begin
+        r_late_adv <= '0;
+    end else if (I_LINK_RESET) begin
+        r_late_adv <= '0;
+    end else if (w_act_model_en) begin
+        r_late_adv <= w_late_adv_open | w_late_adv_en;
     end
 end
 
@@ -987,11 +1098,12 @@ logic [DIR_CNT-1:0][RP_COUNT-1:0][CRD_CLS_CNT-1:0][CRD_WD-1:0]  r_crd;
 
 // The windows v0.8 8.4 and 9.2 open and close for die d. Advertising is legal
 // from the flit that carries its own ActivateAck ("after ActivateAck is sent,
-// it is permitted ... to send credits"). Response credits stop with the flit
-// that carries its own DeactivateAck (v0.7's rule; v0.8 is silent on them).
-// Request credits -- WriteReq, ReadReq and, as an interim reading, WriteData --
-// are permitted after the die's own DeactivateAck (v0.8 8.4) until the link
-// reaches DISABLED, where no credit may be sent (8.4 DISABLED). Sending
+// it is permitted ... to send credits") until the link reaches DISABLED, where
+// no credit may be sent (8.4 DISABLED). That includes every class after the
+// die's own DeactivateAck: request credits -- WriteReq, ReadReq and, as an
+// interim reading, WriteData -- by v0.8 8.4, response credits by MAS 7.3.1
+// (v0.8 is silent on them). A flit's credits are consumed with the flit, so
+// the flit completing the teardown is still judged before DISABLED. Sending
 // credited messages is legal once it has sent an ActivateReq and received the
 // ActivateAck answering it (9.2) -- the lenient of the two readings, since
 // 8.4's ENABLED additionally waits for the die's own acknowledge; an
@@ -999,17 +1111,19 @@ logic [DIR_CNT-1:0][RP_COUNT-1:0][CRD_CLS_CNT-1:0][CRD_WD-1:0]  r_crd;
 // its own DeactivateReq; pending ReadData and WriteResp must still be sent
 // after it (v0.8 8.4) and stay legal until DISABLED. Each closing message is
 // the first in its flit (4.4), so the rest of that flit is after it and the
-// windows close with the flit rather than after it.
+// windows close with the flit rather than after it. "Until DISABLED" is the
+// observation point's DISABLED; the receiver of the final DeactivateAck gets
+// there later, and its advertisements in between are r_late_adv's: not
+// reported, and funding nothing, since the die they are for is already
+// DISABLED, where it holds no credits (8.4).
 logic [DIR_CNT-1:0]                                 w_adv_en;
-logic [DIR_CNT-1:0]                                 w_adv_req_en;
 logic [DIR_CNT-1:0]                                 w_consume_en;
 logic [DIR_CNT-1:0]                                 w_consume_rsp_en;
 logic [DIR_CNT-1:0][CRD_CLS_CNT-1:0]                w_consume_cls_en;
 
 always_comb begin
     for (int unsigned d = 0; d < DIR_CNT; d++) begin
-        w_adv_req_en[d]     = r_act_ack[d] | w_flit_act_ack[d];
-        w_adv_en[d]         = w_adv_req_en[d] & ~w_deact_ack_nxt[d];
+        w_adv_en[d]         = r_act_ack[d] | w_flit_act_ack[d];
         w_consume_rsp_en[d] = r_act_req[d] & (r_act_ack[1-d] | r_act_ack_half[1-d]);
         w_consume_en[d]     = w_consume_rsp_en[d] & ~w_deact_req_nxt[d];
         for (int unsigned c = 0; c < CRD_CLS_CNT; c++) begin
@@ -1075,12 +1189,6 @@ logic [DIR_CNT-1:0][GRANT_POS_CNT-1:0]
 logic [DIR_CNT-1:0][RP_WIRE_CNT-1:0][CRD_CLS_CNT-1:0][CRD_ENC_WD-1:0] w_grant_span_enc;
 logic [DIR_CNT-1:0][RP_WIRE_CNT-1:0][CRD_CLS_CNT-1:0][CRD_ENC_WD-1:0] w_hdr_enc;
 logic [DIR_CNT-1:0]                                         w_hdr_adv;
-// Advertisements carrying response (ReadData, WriteResp) credits, whose window
-// closes earlier than the request classes' (see w_adv_req_en). A grant at G47
-// has its body in the next flit, so its classes are unknown when it is judged
-// and it is held to the response window.
-logic [DIR_CNT-1:0]                                         w_hdr_adv_rsp;
-logic [DIR_CNT-1:0][GRANULE_CNT-1:0]                        w_grant_adv_rsp;
 logic [DIR_CNT-1:0][RP_WD-1:0]                              w_hdr_rp;
 // Advertisements naming a plane the advertising die does not have (6.4.2), a
 // grant's attributed to its first granule and a spanning grant's to G0.
@@ -1167,16 +1275,6 @@ always_comb begin
 
         // A header advertising nothing names no plane.
         w_hdr_adv[d]    = |w_chk_msg_credit[d][MC_WREQ_LSB +: MC_RP_LSB];
-        w_hdr_adv_rsp[d] = (|w_chk_msg_credit[d][MC_RDATA_LSB +: CRD_ENC_WD]) |
-                           (|w_chk_msg_credit[d][MC_WRESP_LSB +: CRD_ENC_B_WD]);
-        w_grant_adv_rsp[d] = '1;
-        for (int unsigned g = 0; g < GRANT_POS_CNT; g++) begin
-            w_grant_adv_rsp[d][g] = 1'b0;
-            for (int unsigned q = 0; q < RP_WIRE_CNT; q++) begin
-                w_grant_adv_rsp[d][g] |= (|w_grant_enc[d][g][q][CRD_R]) |
-                                         (|w_grant_enc[d][g][q][CRD_B]);
-            end
-        end
         w_hdr_rp_bad[d] = w_hdr_adv[d] & ~w_adv_rp_ok[d][w_hdr_rp[d]];
 
         w_grant_rp_bad[d] = '0;
@@ -1240,10 +1338,8 @@ logic [DIR_CNT-1:0]                                                   r_early_cl
 always_comb begin
     for (int unsigned d = 0; d < DIR_CNT; d++) begin
         w_early_go[d]     = w_half0_commit[d] & ~w_flit_nop[d];
-        // Funds every advertisement until DISABLED, including the response
-        // credits reported after the advertiser's own DeactivateAck (v0.8 is
-        // silent on them): the peer may spend them, and leaving them unfunded
-        // turned one report into a stream of underflows.
+        // Funds every advertisement until DISABLED, the same window as
+        // w_adv_en; the ActivateAck at G0 opens it within the first half.
         w_early_adv_en[d] =
             r_act_ack[d] | (w_act_believed[d][0] & (w_chk_actop[d][0] == ACTOP_ACTIVATE_ACK));
 
@@ -1297,7 +1393,13 @@ end
 // credited message for that plane and class, and one comparison against what
 // was available decides the underflow. Nothing walks the granules in sequence.
 // -----------------------------------------------------------------------------
-localparam int SPENT_WD       = $clog2(GRANULE_CNT + 1);
+// A message is charged in full where it starts, so the messages that start in
+// one flit can add up to more than the flit holds: up to GRANULE_CNT - 1
+// granules of them before a longest message starting in the last granule.
+localparam int SPENT_MAX      = (GRANULE_CNT - 1) + MAX_MSG_G;
+localparam int SPENT_WD       = $clog2(SPENT_MAX + 1);
+// CRD_SUM_WD, which the spend is compared against, is far wider: it covers a
+// full counter plus one flit's largest advertisement.
 localparam int SPENT_TREE_LVL = $clog2(GRANULE_CNT);
 
 // Granule g starts a believed credited message for die d's local plane p and
@@ -1365,7 +1467,7 @@ always_comb begin
                 // Advertisements crossing the other way in this same cycle are
                 // counted before this cycle's spending.
                 w_crd_avail[d][p][c] = CRD_SUM_WD'(r_crd[d][p][c]) +
-                    ((w_chk_go[1-d] & w_adv_req_en[1-d]) ? w_late_for[1-d][p][c] : '0) +
+                    ((w_chk_go[1-d] & w_adv_en[1-d]) ? w_late_for[1-d][p][c] : '0) +
                     w_early_for[1-d][p][c];
 
                 w_crd_uf[d][p][c]   = w_crd_avail[d][p][c] < CRD_SUM_WD'(w_spent[d][p][c]);
@@ -1440,6 +1542,13 @@ always_ff @(posedge I_CLK or negedge I_RESETN) begin
     end
 end
 
+always_comb begin
+    for (int unsigned d = 0; d < DIR_CNT; d++) begin
+        w_late_adv_seen[d] = w_chk_go[d] & w_late_adv_en[d] & ~w_adv_en[d] &
+                             ((|w_starts_crdtgrant[d]) | w_hdr_adv[d]);
+    end
+end
+
 // -----------------------------------------------------------------------------
 // Per-granule violation matrix. One bit per granule per violation class, and
 // the class index is the code reported. Every rule drives its own row.
@@ -1473,10 +1582,12 @@ always_comb begin
                 w_starts_data[d][g] & (w_chk_dlength[d][g] == DLENGTH_RESERVED);
 
             // Attributed to the granule whose bits are non-zero, which for the
-            // credit grant is its second granule.
+            // credit grant is its second granule and for the ActivateReq any
+            // of its four.
             w_granule_viol[d][g][VIOL_RSVD_NONZERO] =
                 w_chk_class_en[VIOL_RSVD_NONZERO] &
                 ((w_starts_activation[d][g] & w_act_rsvd_nonzero[d][g]) |
+                 (w_act_req_body[d][g]      & w_act_req_body_rsvd_nonzero[d][g]) |
                  (w_grant_body[d][g]        & w_crdtgrant_rsvd_nonzero[d][g]) |
                  (w_chk_msg_start[d][g]     & w_msg_rsvd_nonzero[d][g]));
 
@@ -1508,14 +1619,11 @@ always_comb begin
 
             // A grant is attributed to its own granule; the protocol header has
             // none, so a header finding names granule 0.
-            // Request credits only need w_adv_req_en; response credits need
-            // w_adv_en, which closes earlier.
+            // A late advertisement from the die that has not yet received
+            // the final DeactivateAck is not one (r_late_adv).
             w_granule_viol[d][g][VIOL_ADV_ORDER] =
-                w_chk_class_en[VIOL_ADV_ORDER] &
-                ((w_starts_crdtgrant[d][g] &
-                  (~w_adv_req_en[d] | (w_grant_adv_rsp[d][g] & ~w_adv_en[d]))) |
-                 ((g == 0) & w_hdr_adv[d] &
-                  (~w_adv_req_en[d] | (w_hdr_adv_rsp[d] & ~w_adv_en[d]))));
+                w_chk_class_en[VIOL_ADV_ORDER] & ~w_adv_en[d] & ~w_late_adv_en[d] &
+                (w_starts_crdtgrant[d][g] | ((g == 0) & w_hdr_adv[d]));
 
             w_granule_viol[d][g][VIOL_RP_RANGE] =
                 w_chk_class_en[VIOL_RP_RANGE] &

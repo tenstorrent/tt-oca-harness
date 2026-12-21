@@ -25,7 +25,9 @@ Checkers:
                       indicates the SEP fuse sense status).
   CHK-PRE-SENSE-OPEN  FEAT_CTRL reads the fail-closed zero before sense-done and
                       the image golden after it.
-  CHK-OTP-DIRECT      the burned bits read 1 in a direct OTP read before the resense.
+  CHK-OTP-DIRECT      every word that holds a burned bit, read directly from OTP
+                      before the resense, equals the golden word, so each burned
+                      bit reads 1.
   CHK-W1S-NOCLOBBER   a second program in a word sets its own bit, the first bit
                       stays set and no other bit changes: both bits read 0
                       before the programs (no random burn draws them), and the
@@ -289,25 +291,37 @@ class sep_efuse_image_test(sep_base_test):
         assert golden.words != img.words, "W1S golden identical to initial -- vacuous"
         self.logger.info("[efuse] burned %d random CHIPLET_UID bits: %s", _NUM_BURN, burn_offsets)
 
-        # CHK-OTP-DIRECT (pre-resense): read the burned words straight from OTP via the
-        # EFUSE_READ_CTRL read interface, which BYPASSES the sense->shadow path. The
-        # burned bits must read 1 there NOW -- before any resense -- proving the programs
-        # landed in persistent OTP, not just in a re-sensed shadow. Non-vacuous: the read
-        # word must equal the golden word exactly, so every un-burned bit reads 0 too.
-        for off in (burn_offsets[0], burn_offsets[-1]):
-            word = _UID_WORD0 + off // 32
+        # CHK-OTP-DIRECT (pre-resense): read every word that holds a burned bit straight
+        # from OTP via the EFUSE_READ_CTRL read interface, which BYPASSES the sense->shadow
+        # path. The burned bits must read 1 there NOW -- before any resense -- proving the
+        # programs landed in persistent OTP, not just in a re-sensed shadow. Non-vacuous:
+        # the read word must equal the golden word exactly, so every un-burned bit reads
+        # 0 too.
+        burned_words = sorted({_UID_WORD0 + off // 32 for off in burn_offsets})
+        words_read = 0
+        for word in burned_words:
             rd = sep_efuse_direct_read_seq(word)
             await self.start_seq(rd)
             got = rd.rdata & 0xFFFF_FFFF
-            assert (got >> (off % 32)) & 1, (
-                f"CHK-OTP-DIRECT: burned bit off={off} reads 0 in the direct OTP read of "
-                f"word {word} (got 0x{got:08x})"
-            )
+            for off in burn_offsets:
+                if _UID_WORD0 + off // 32 == word:
+                    assert (got >> (off % 32)) & 1, (
+                        f"CHK-OTP-DIRECT FAIL: burned bit off={off} reads 0 in the direct "
+                        f"OTP read of word {word} (got 0x{got:08x})"
+                    )
             assert got == golden.words[word], (
-                f"CHK-OTP-DIRECT: direct OTP word {word} = 0x{got:08x} != expected "
+                f"CHK-OTP-DIRECT FAIL: direct OTP word {word} = 0x{got:08x} != expected "
                 f"0x{golden.words[word]:08x}"
             )
-        self.logger.info("CHK-OTP-DIRECT PASS: burned bits read 1 directly from OTP pre-resense")
+            words_read += 1
+        self.logger.info(
+            "CHK-OTP-DIRECT PASS: burned bits read 1 directly from OTP pre-resense: "
+            "words_read=%d/%d burned_bits=%d words=%s",
+            words_read,
+            len(burned_words),
+            len(burn_offsets),
+            burned_words,
+        )
 
         # CHK-W1S-NOCLOBBER: program two bits of one UID word in sequence. The second
         # program sets its own bit, the first bit stays set, and no other bit changes:
