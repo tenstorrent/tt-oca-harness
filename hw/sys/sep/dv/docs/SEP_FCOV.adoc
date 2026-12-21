@@ -3565,7 +3565,7 @@ no stimulus reaches is not counted as coverage.
 |`MB[m].P0`, `MB[m].P1` |`SEP_CORE.u_sep_system_peripherals.u_sep_axil_mailbox.gen_mailbox[m].u_axi_lite_mailbox.i_slv_port_0` (outbound aperture) and `.i_slv_port_1` (inbound aperture): `status_q`, `irqs_q`, `irqen_q`, `irqp_q`, `error_q`, `wirqt_q`, `rirqt_q`, `slv_req_i`, `irq_o`
 |`MB[m].FA`, `MB[m].FB` |`...u_axi_lite_mailbox.i_mbox_0_to_1` (FIFO A) and `.i_mbox_1_to_0` (FIFO B): `usage_o`, `full_o`, `empty_o`, `push_i`, `pop_i`, `flush_i`
 |`FILT` |`SEP_CORE.u_sep_system_peripherals.u_inbound_filter`: `isolate_write`, `no_write_filter_matches`, `no_read_filter_matches`, `write_filter_hit_idx`, `filters[f].{entry_enabled,allow_ns,src_id,write_allowed,locked}`
-|`SKIP` |`lcc_feat_ctrl_probe_o`, the `tb_top` probe of `SEP_CORE.feat_ctrl` (field `sep_debug`, the filter bypass input)
+|`SKIP` |`lcc_feat_ctrl_probe_o`, the `tb_top` probe of the `sep_lifecycle_ctrl` feature-control decode (field `sep_debug`, the filter bypass input one `clk_i` later)
 |`ALERTP` |`crypto_alert_pulse_probe_o[10:0]`, the added read-only testbench probe of `SEP_CORE.u_sep_crypto.crypto_alert_pulse`
 |`ERRP` |`sep_cpu_ctrl_err_pulse_probe_o`, the added read-only fault pulse and clear pulse of the seven peripheral bridge latches and of the two DMA latches
 |`EXT` |`sep_ext_interrupts_i` (`extintsrc_req_i` of `sep`), the boundary input of the PIC. `tb_top` ties it to 0; the owning test drives it (an added hook: top-port drive)
@@ -5862,7 +5862,7 @@ that closed set (<<sep-fcov-parked>>); it blocks no cell. Each absent input is l
 |Generated address constants `SEP_EFUSE_MAP_*`, `EFUSE_INTERFACE_CTRL_*`, `EFUSE_MMR_*`, `SEP_LIFECYCLE_CTRL_*` |`sep_reg.svh` |address decode |In the sampler (the sampler already uses constants of this family)
 |`shim_cmd_i.command` (READ `1'b0`, PROGRAM `1'b1`) and `.valid` |decode of the post-guard shim command |program or read at the shim |In the sampler; the input is the added tap `shim_cmd_i`
 |`efuse_shadow_probe_o` (masked `shadow_efuse_o`), words LOCKS 0 to 2, LC_STATE 3, TRANSIENT_RMA_EN 5, SIP_DIS 6 to 7, SYS_DIS 8 to 9, digests, secrets |sensed shadow words |DIS words, lock bits, field values |Approved probe. In the sampler; the input is `efuse_shadow_i`
-|`feat_ctrl_i[63:0]` |`lcc_feat_ctrl_probe_o` (`SEP_CORE.feat_ctrl`) |64-bit feature control |Approved probe. In the sampler
+|`feat_ctrl_i[63:0]` |`lcc_feat_ctrl_probe_o` (the `sep_lifecycle_ctrl` decode `feat_ctrl_sec_dis_ovrd`) |64-bit feature control |Approved probe. In the sampler
 |`lc_sigint_i` |`lcc_sigint_err_probe_o` (`sep_ras_o.lc_sigint_err`) |lifecycle integrity error |Approved probe. In the sampler
 |`demote_lock_1_i`, `demote_lock_2_i` |`lcc_demote_lock_1_probe_o`, `lcc_demote_lock_2_probe_o` |demotion lock bits |Approved probe. In the sampler
 |`sep_fuse_dft_disable_i`, `smc_fuse_dft_disable_i` |`sep_fuse_dft_disable_o`, `smc_fuse_dft_disable_o` |fuse DFT gate ports |Approved port. In the sampler

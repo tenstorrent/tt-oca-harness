@@ -2044,7 +2044,7 @@
 `SEP_TB_OUT(logic [1:0], lcc_demote_state_2_probe_o)
 `SEP_TB_OUT(logic, lcc_demote_lock_1_probe_o)
 `SEP_TB_OUT(logic, lcc_demote_lock_2_probe_o)
-// The packed 64-bit sep_efuse_map_lc_disable_reg_t feature-control vector,
+// The packed 64-bit sep_efuse_map_lc_disable_reg_t feature-control decode,
 // read-only XMR.
 `SEP_TB_OUT(logic [63:0], lcc_feat_ctrl_probe_o)
 // lc_state_o of sep: the differentially encoded lifecycle state (frontdoor DUT
