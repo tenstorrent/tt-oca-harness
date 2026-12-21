@@ -88,9 +88,10 @@ A fault in an engine that every manifest slot depends on is not a refused
 manifest: the backup slot would be hashed, verified or decrypted by the same
 engine, so falling over to it cannot recover the boot. These paths halt on the
 first slot instead of reporting `MANIFEST_ERR_*`. Each halt masks interrupts,
-read-locks the fuse secrets before it reports anything, publishes its status
-words, zeroes SEP SRAM and stops through `rom_err_fail()`. Raw values fit one
-16-bit `INFO_EXT` word.
+publishes its status words, zeroes SEP SRAM, read-locks the fuse secrets and
+stops through `rom_err_fail()`. SRAM is cleared before the lock write because
+secure test mode refuses that write with a bus error, and the clear must not
+depend on it. Raw values fit one 16-bit `INFO_EXT` word.
 
 [cols="2,4,2",options="header"]
 |===
@@ -118,7 +119,7 @@ whose posture puts it in force
 |`ROM_ERR_DMA_ABORT_STUCK`
 |===
 
-Two other stops apply the same lock and clear, before their status words:
+Two other stops apply the same clear and lock, after their status words:
 a failed entropy bring-up (ERROR `SEP_MSG_ENTROPY_INIT_FAILED`, terminal
 `ROM_ERR_ENTROPY_INIT_FAILED`), and the end of a boot whose every manifest slot
 was refused (the last slot's ERROR verdict and ERROR

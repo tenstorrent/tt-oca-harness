@@ -58,7 +58,7 @@ else (no)
 endif
 :Stage and validate manifest and payload;
 if (Device fault or unreadable posture?) then (yes)
-  :Lock fuse secrets, report,\nand clear SEP SRAM;
+  :Report, clear SEP SRAM,\nand lock fuse secrets;
   :WFI forever;
   stop
 endif
@@ -68,7 +68,7 @@ else (no)
     :Clear staging SRAM and reinitialize SPI;
     :Try the other slot;
   else (no)
-    :Lock fuse secrets and\nclear SEP SRAM;
+    :Clear SEP SRAM and\nlock fuse secrets;
     :Record terminal failure;
     :WFI forever;
     stop

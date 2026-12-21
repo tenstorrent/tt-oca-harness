@@ -214,23 +214,22 @@ _Static_assert(ROM_ERR_CRYPTO_HW_FAULT_KDF - ROM_ERR_CRYPTO_HW_FAULT_OTBN ==
                    ROM_ENGINE_KDF - ROM_ENGINE_OTBN,
                "crypto fault codes must follow the engine id order");
 
-void rom_lock_and_scrub(void) {
+// SEP SRAM is cleared before the lock write: secure test mode refuses that write with a
+// bus error, and the clear must not depend on it.
+void rom_scrub_and_lock(void) {
     rom_mask_interrupts();
-    lock_fuse_secrets();
     rom_clear_staging_sram();
+    lock_fuse_secrets();
 }
 
-// Fuse secrets stay readable until [S25], so a fault halt locks them before it
-// reports anything.
 static void rom_fault_halt_begin(uint16_t msg) {
     rom_mask_interrupts();
-    lock_fuse_secrets();
     report_status(STATUS_TYPE_ERROR, msg);
 }
 
 __attribute__((noreturn)) static void rom_fault_halt_end(uint32_t raw, uint32_t error_code) {
     report_status(STATUS_TYPE_INFO_EXT, (uint16_t)raw);
-    rom_clear_staging_sram();
+    rom_scrub_and_lock();
     rom_err_fail(error_code);
 }
 
@@ -420,7 +419,7 @@ static void rom_manifest_validate_lock(const struct boot_straps *straps, uint32_
     uint32_t mfst_err = rom_manifest_boot(straps, spi_status);
     if (mfst_err != 0u) {
         simputshex32("MANIFEST_BOOT_FAIL=", mfst_err);
-        rom_lock_and_scrub();
+        rom_scrub_and_lock();
         rom_err_fail(mfst_err);
     }
 

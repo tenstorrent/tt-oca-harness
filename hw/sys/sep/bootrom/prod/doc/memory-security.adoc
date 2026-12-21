@@ -145,9 +145,11 @@ The filter's registers are reset with the SEP, not with the CPU, so a
 watchdog reset that re-enters the cold path leaves any entry a later stage
 programmed in force. That re-entry is not covered here.
 
-When every manifest slot has been refused, BL0 read-locks the fuse secrets and
-clears SEP SRAM before it stops, so a payload decrypted for a slot that later
-failed a check is not left behind. A failed entropy bring-up does the same.
+When every manifest slot has been refused, BL0 clears SEP SRAM and then
+read-locks the fuse secrets before it stops, so a payload decrypted for a slot
+that later failed a check is not left behind. A failed entropy bring-up and the
+device-fault halts do the same. The clear comes first because secure test mode
+refuses the lock write with a bus error.
 
 A staging DMA transfer that neither finishes nor errors is aborted. An abort
 that does not drain halts the boot with `ROM_ERR_DMA_ABORT_STUCK`: a write

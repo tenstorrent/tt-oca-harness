@@ -112,12 +112,12 @@ enum rom_crypto_engine {
     ROM_ENGINE_KDF = 5,
 };
 
-// Masks interrupts, locks the fuse secrets and zeroes SEP SRAM, which can hold a
-// decrypted payload. Defined in rom_main.c.
-void rom_lock_and_scrub(void);
+// Masks interrupts, zeroes SEP SRAM, which can hold a decrypted payload, then locks
+// the fuse secrets. Defined in rom_main.c.
+void rom_scrub_and_lock(void);
 
 // Halts for device faults, which no other manifest slot can get past. Each
-// masks interrupts, locks the fuse secrets, reports, zeroes SEP SRAM and stops
+// masks interrupts, reports, zeroes SEP SRAM, locks the fuse secrets and stops
 // through rom_err_fail_ext(). Raw values are reported in one 16-bit INFO_EXT
 // word. Defined in rom_main.c, where they do not return; they are declared here
 // without noreturn so the compiler keeps each caller's fail-closed return.
