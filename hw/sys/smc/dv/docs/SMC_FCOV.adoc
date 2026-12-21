@@ -509,24 +509,19 @@ accesses at its output windows over SEP_IN and SYS_IN follow its entry 0
 programming, which precedes its gate, a gated window answers SLVERR, the
 table is written at the reset `REGION_SIZE`, and a shadow the DUT contradicts
 grades nothing
-|`smc_efuse_ctrl_fcov::smc_state_inject_cg` |`cp_block_enc` cells of the live Zeroer
-phases and of the response or data-wait phase of an eFuse interface, 12 cells |Not reached
-by construction: no owner leg exists, the Zeroer is injected from `IDLE` only and each
-eFuse interface takes one encoding idle and the other inside its request window (entry
-101); the row counts them (its bins exist and read 0 on every run) and the proposed plan
-change, a draw of the injection phase in entry 101 or a recount of the row to its 12
-reached cells, is not applied
+|`smc_efuse_ctrl_fcov::smc_state_inject_cg` |`cp_block_enc` cells of the response or data-wait
+phase of an eFuse interface, 4 cells |Not reached: an eFuse interface holds its request valid
+until its response, so busy with no request does not occur and no leg can inject there
+(`efuse` `architecture.adoc`: the read interface is a two-state sequence from idle to
+waiting for the response, State Machine Architecture; a request is withdrawn before its
+response only when the controller gives up, and the SHIM then sends no response, Interface
+SHIM Layer). The row counts them (its bins exist and read 0 on every run) and the proposed plan change, a recount of the row to its 20 reachable
+cells, is not applied
 |`smc_efuse_ctrl_fcov::smc_efuse_lock_cg` |`cp_refusal` SPARE_TAIL write kept, 1 cell |Not
 reached by construction: the image the owner renders presets the SPARE_TAIL write lock, so
 no write to that field is kept (entry 458); the row counts it (its bin reads 0 on every
 run) and the proposed plan change, naming the cell in the Ignore-bins line without a bin
 or an image with every lock clear, is not applied
-|`smc_efuse_ctrl_fcov::smc_efuse_timeout_cg` |`cp_count` program interface at the reset
-count, 1 cell |Not reached by construction: the owner writes the reset count to the program
-register with the enable bit clear (entry 98), so the count never confirms with the enable
-set; the row counts it (its bin reads 0 on every run) and the proposed plan change, the
-owner's program recovery leg writing the reset count with the enable set as its read
-recovery leg does, is not applied
 |`smc_efuse_ctrl_fcov::smc_state_inject_cg` |An injection of a legal encoding or from the
 Zeroer's `ST_ERROR`; a recovery whose taps or control word differ from the stated state
 |No bin lists a legal encoding or a fourth phase; the failing outcome of `CHK-STATE-FAULT`
@@ -1150,7 +1145,8 @@ later-source hold with no pin control before it, and a hold with no pin fall ins
 nothing).
 Owner's draw: "the seed draws the pulse
 widths on either side of the 32-reference-cycle filter and the placement and widths of the pin
-segments inside the FLR hold".
+segments inside the FLR hold"; ahead of the drawn rejected low, its step 3 drives the two
+boundary widths below the filter, 1 and 31, so `width_1` and `width_31` are reached on every run.
 
 [cols="2,6,3,3,2",options="header"]
 |===
@@ -1228,13 +1224,13 @@ three blocks (program, read, zeroer); for each eFuse interface which of its two 
 (`0b00`, `0b11`) is forced with no request outstanding and which concurrently with a live
 operation, and which of the two comes first; the injection cycle of the live corruption, an
 offset inside the request window the baseline operation measured"; the field goes on to the
-order of the legal read and the `REQ_ERROR` clear after the read-path injections and the order
-of the four illegal Zeroer encodings.
+order of the legal read and the `REQ_ERROR` clear after the read-path injections, the order
+of the four illegal Zeroer encodings, and the order of the eight live Zeroer legs.
 
 [cols="2,6,3,3,2",options="header"]
 |===
 |Coverpoint |Bins and crosses |Sampled signal |Owning tests |Reach
-|`cp_block_enc` |block x encoding x phase of the injection cycle (idle, during the request or start, during the response or data wait: 3): zeroer (the unused codes `3'b011`, `3'b101`, `3'b110`, `3'b111`: 4) x phase (3) = 12; eFuse read interface (the two encodings outside the two documented states: 2) x phase (3) = 6; eFuse program interface (2) x phase (3) = 6; 24 cells (`zeroer.adoc`, State Machine; `efuse` `architecture.adoc`, State Machine Architecture, the two-state sequence of the read interface only; the program interface has a capture-data state, `efuse_interface_ctrl.rdl`, `EFUSE_PROGRAM_INTERFACE_READ_DATA`, and the 2 unused encodings of each eFuse interface rest on the owner's walk, entry 101: `0b00` and `0b11` on the 2-bit `tb_efuse_read_state` and `tb_efuse_program_state` taps); across seeds the owner reaches 12 of the 24: the Zeroer is injected from `IDLE` only (its 4 idle cells), and each eFuse interface takes one encoding while idle and the other inside the request-valid window (`tb_efuse_read_req_valid`, `tb_efuse_program_req_valid`), the during-the-request phase (its 4 idle and request cells); the response or data-wait phase and the live Zeroer phases have no owner leg: those 12 cells are not reached by construction and stay counted in the row, the plan change proposed and not applied (the left-out table) |`tb_zeroer_state_inject`, `tb_efuse_read_state_inject`, `tb_efuse_program_state_inject` with their `_en` hooks (the encoding at the hook's rise); the phase on the falling edge before the rise: `tb_zeroer_state` with `tb_zeroer_busy` clear for the idle cell (`ST_IDLE`, `ST_ISSUE_ADDR`, `ST_ISSUE_DATA` of `zeroer.adoc`, State Machine), and per eFuse interface `tb_efuse_read_req_valid` / `tb_efuse_program_req_valid` with `tb_efuse_read_busy` / `tb_efuse_program_busy` agreeing (during the request: the request line and busy high; the response or data wait: busy with no request; idle: neither; the `read_busy` and `program_busy` fields of `efuse_interface_ctrl.rdl`); a request line and busy that disagree, or an idle Zeroer state with busy high, sample no cell |`smc_state_fault_inject_test` |live
+|`cp_block_enc` |block x encoding x phase of the injection cycle (idle, during the request or start, during the response or data wait: 3): zeroer (the unused codes `3'b011`, `3'b101`, `3'b110`, `3'b111`: 4) x phase (3) = 12; eFuse read interface (the two encodings outside the two documented states: 2) x phase (3) = 6; eFuse program interface (2) x phase (3) = 6; 24 cells (`zeroer.adoc`, State Machine; `efuse` `architecture.adoc`, State Machine Architecture, the two-state sequence of the read interface only; the program interface has a capture-data state, `efuse_interface_ctrl.rdl`, `EFUSE_PROGRAM_INTERFACE_READ_DATA`, and the 2 unused encodings of each eFuse interface rest on the owner's walk, entry 101: `0b00` and `0b11` on the 2-bit `tb_efuse_read_state` and `tb_efuse_program_state` taps); each seed reaches 16 of the 24 and the seeds together up to 20: the Zeroer is injected from `IDLE` (its 4 idle cells) and from `ST_ISSUE_ADDR` and `ST_ISSUE_DATA` of a live clear, on a rising edge at which the AW or W channel completes a handshake (its 8 request and wait cells); each eFuse interface takes one encoding while idle and the other inside the request-valid window (`tb_efuse_read_req_valid`, `tb_efuse_program_req_valid`), the during-the-request phase (its 4 idle and request cells); the 4 response-wait cells of the eFuse interfaces are not reached, since an interface holds its request valid for the whole span its busy is set, and stay counted in the row, the plan change proposed and not applied (the left-out table) |`tb_zeroer_state_inject`, `tb_efuse_read_state_inject`, `tb_efuse_program_state_inject` with their `_en` hooks (the encoding at the hook's rise); the phase on the falling edge before the rise: `tb_zeroer_state` with `tb_zeroer_busy` clear for the idle cell (`ST_IDLE`, `ST_ISSUE_ADDR`, `ST_ISSUE_DATA` of `zeroer.adoc`, State Machine), and per eFuse interface `tb_efuse_read_req_valid` / `tb_efuse_program_req_valid` with `tb_efuse_read_busy` / `tb_efuse_program_busy` agreeing (during the request: the request line and busy high; the response or data wait: busy with no request; idle: neither; the `read_busy` and `program_busy` fields of `efuse_interface_ctrl.rdl`); a request line and busy that disagree, or an idle Zeroer state with busy high, sample no cell |`smc_state_fault_inject_test` |live
 |`cp_recovery` |zeroer: stays busy until the cold reset (1 cell, the stated outcome: `ST_ERROR` holds the zeroer busy with no interrupt until reset); eFuse read interface, eFuse program interface: returns to idle with done and error set (2 recorded bins: the eFuse chapter states no outcome of an illegal encoding; the existing entry's `CHK-STATE-FAULT` grades it) (`zeroer.adoc`, `ST_ERROR`; `efuse` `architecture.adoc`, State Machine Architecture) |`tb_zeroer_state`, `tb_zeroer_busy`, `tb_zeroer_intp` at the gate fall before the cold reset (`ST_ERROR`, busy high, no interrupt); `EFUSE_READ_CTRL` and `EFUSE_PROGRAM_CTRL` as the owner reads them back over SEP_IN (`sep_axi_in_req_i`, `sep_axi_in_resp_o`: `s_axi_araddr`, `s_axi_rdata`, `s_axi_rresp`; done and status set, busy clear, by the generated field masks), with `tb_efuse_read_busy` / `_done` / `_error` and `tb_efuse_program_busy` / `_done` / `_error` agreeing |`smc_state_fault_inject_test` |live
 |===
 
@@ -1247,9 +1243,9 @@ injection outside the owner's window; an injection whose request line and busy d
 an idle Zeroer state with busy high (a sampler fault; counts in no cell); a Zeroer recovery whose
 state, busy or interrupt differs at the gate fall, an eFuse control word read back without done
 and status set and busy clear, or one the taps disagree with (the failing outcome of
-`CHK-STATE-FAULT`; counts in no cell). The 12 `cp_block_enc` cells of the live Zeroer phases and
-of the eFuse data-wait phase are not reached by construction (no owner leg, entry 101) and stay
-counted in the row; the plan change is proposed in the left-out table and not applied.
+`CHK-STATE-FAULT`; counts in no cell). The 4 `cp_block_enc` cells of the eFuse response-wait
+phase are not reached (busy without a request does not occur) and stay counted in
+the row; the plan change is proposed in the left-out table and not applied.
 
 ==== `smc_efuse_lock_cg`
 *Description*: eFuse map lock slot, lock kind and the refusal of the locked write or read.
@@ -1334,9 +1330,9 @@ bit set and a count of 1 to the reset value and the owner's read-back returned t
 flag drops at the next write to the register and on every rise of the gate); the count cell is
 sampled at that read-back and the stall cell at the owner's first OKAY read of the interface's
 control register after its done, when the status field of the word read and the error output both
-equal the class; the program interface's reset-count cell is not reached by construction, since the
-owner writes the reset count to that register with the enable bit clear: counted in the row, the
-plan change proposed and not applied, the left-out table). Owner's draw: "the seed draws, per
+equal the class; each interface's reset-count cell is sampled at the read-back of its
+enabled reset-count word, written before the interface's positive-control operation of
+entry 98). Owner's draw: "the seed draws, per
 interface, the timeout count and a stall length on either side of it, applied through the
 bank-model stall knob".
 

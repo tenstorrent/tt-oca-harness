@@ -326,6 +326,15 @@ all 1's.
 * `ENABLEHOST = 0` and `ENABLETARGET = 1` — Target Mode
 * `ENABLEHOST = 1` and `ENABLETARGET = 1` — Hybrid Mode
 * `ENABLEHOST = 0` and `ENABLETARGET = 0` — Monitor Mode
+
+Clearing `ENABLEHOST` stops the controller from starting Controller TX FIFO
+entries; entries not yet started stay in the FIFO. A transaction already open
+ends with a STOP the controller drives, which raises `INTR_STATE.CMD_COMPLETE`:
+the byte in progress and its acknowledge complete, a read byte is NACKed, and a
+START or repeated START not yet begun is not issued. `STATUS.HOSTIDLE` returns
+to `1` after the STOP. Keep `ENABLEHOST` at `0` until `STATUS.HOSTIDLE` reads
+`1`, then write `FIFO_CTRL.FMTRST` and `FIFO_CTRL.RXRST` and clear
+`CONTROLLER_EVENTS` before setting it again.
 |===
 
 [#reg-{regmap-instance}-i2c_wrap-i2c-STATUS]
@@ -343,7 +352,8 @@ the Software ACK Control Mechanism. See `CTRL.ACK_CTRL_EN` for details.
 | 6 | `TXFULL` | R | 0x0 a| Target Mode status: Target TX FIFO full.
 | 5 | `RXEMPTY` | R | 0x1 a| Controller Mode status: Controller RX FIFO empty.
 | 4 | `TARGETIDLE` | R | 0x1 a| Target Mode status: Target FSM idle.
-| 3 | `HOSTIDLE` | R | 0x1 a| Controller Mode status: Controller FSM idle.
+| 3 | `HOSTIDLE` | R | 0x1 a| Controller Mode status: the controller is idle: it drives neither SCL nor SDA
+and has no transaction open.
 | 2 | `FMTEMPTY` | R | 0x1 a| Controller Mode status: Controller TX FIFO Empty.
 | 1 | `RXFULL` | R | 0x0 a| Controller Mode status: Controller RX FIFO Full.
 | 0 | `FMTFULL` | R | 0x0 a| Controller Mode status: Controller TX FIFO Full.

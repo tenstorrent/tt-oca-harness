@@ -12,7 +12,8 @@ from __future__ import annotations
 
 from cocotb.triggers import NextTimeStep, ReadOnly, Timer
 from ocah_jtag_vip import OcahJtagMasterDriver, OcahJtagState
-from pyuvm import ConfigDB, uvm_agent, uvm_driver, uvm_sequencer
+from ocah_lib import OcahAgent, OcahDriver
+from pyuvm import ConfigDB, uvm_sequencer
 
 from .dtp_jtag_item import DtpJtagItem, DtpJtagOp
 from .dtp_tap_device import dtp_tap_device
@@ -62,10 +63,12 @@ JTAG_SAMPLE_NAMES: tuple[str, ...] = (
     "jtag_stap_smc_tck",
     "jtag_stap_smc_trst_n",
     "jtag_stap_smc_tdo_oen",
+    "jtag_stap_smc_tdo",
     "jtag_stap_sep_tms",
     "jtag_stap_sep_tck",
     "jtag_stap_sep_trst_n",
     "jtag_stap_sep_tdo_oen",
+    "jtag_stap_sep_tdo",
     "jtag_stap_extra0_tms",
     "jtag_stap_extra0_tck",
     "jtag_stap_extra0_trst_n",
@@ -80,6 +83,13 @@ JTAG_SAMPLE_NAMES: tuple[str, ...] = (
     "jtag_ic_reset_sep_ctrl_n",
     "jtag_ic_reset_ext_ovrd",
     "jtag_ic_reset_ext_ctrl_n",
+    "cla_clock_stop",
+    "sep_dmi_core_enable",
+    "ext_jtag_smc_dmi_tdr_rsp",
+    "ext_jtag_smc_otp_dmi_tdr_rsp",
+    "ext_jtag_sep_otp_dmi_tdr_rsp",
+    "ext_jtag_smc_cpu_client_tdo",
+    "ext_jtag_sep_cpu_client_tdo",
     "xtrig_clk_stop_req",
     "dbg_disable_stap_io",
     "dbg_disable_stap_smc",
@@ -121,7 +131,7 @@ JTAG_SAMPLE_NAMES: tuple[str, ...] = (
 )
 
 
-class DtpJtagDriver(uvm_driver):
+class DtpJtagDriver(OcahDriver):
     """Drives DtpJtagItem transactions through the unified OCAH JTAG BFM."""
 
     def build_phase(self) -> None:
@@ -255,7 +265,7 @@ class DtpJtagDriver(uvm_driver):
         await NextTimeStep()
 
 
-class DtpJtagAgent(uvm_agent):
+class DtpJtagAgent(OcahAgent):
     """The primary-TAP sequencer every scenario runs on, and its driver."""
 
     def build_phase(self) -> None:

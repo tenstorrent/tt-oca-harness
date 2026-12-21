@@ -81,8 +81,29 @@
 #                of the source 3 read, R7 KM_STATUS after the 16 writes,
 #                R8+5c.. check cycle c (see cycle). Then sync.
 #   PH_IRQ_CTL   R0-R4 the KMCSR control cycle, R5 IRQ_STATUS after the clear,
-#                R6 IRQ_ENABLE, R7 KM_IRQ_ENABLE. Then sync.
-#   PH_END       R0 KM_STATUS. The image idles with no mailbox access.
+#                R6 IRQ_ENABLE, R7 KM_IRQ_ENABLE. Then sync: before the sync
+#                word the host flushes the mailbox (flushed_by_sep) and reads
+#                the empty outbound FIFO (outbound_underflow), so both sticky
+#                bits read 1 before the store of PH_END.
+#   PH_END       one store of all-ones to KM_READ_DATA: R1/R2 KM_STATUS and
+#                KM_IRQ_STATUS before it, R3 KMCSR IRQ_STATUS after
+#                AXI_SLVERR and AXI_DECERR are cleared, R4 KMCSR IRQ_STATUS
+#                after the store; then both bits are cleared again, R5
+#                KM_IRQ_STATUS and R0 KM_STATUS after the store. If the sync
+#                word before this phase was SYNC_NEG_WORD (negative control),
+#                the image writes all-ones to KM_STATUS and KM_IRQ_STATUS
+#                right after the store, which clears every sticky bit.
+#                Then the KM_CTRL lane store: a write of 0 to KM_CTRL, R6
+#                KM_CTRL, one LANE_WORD write to KM_WRITE_DATA, R7 KM_STATUS,
+#                one byte store of LANE_BYTE to KM_CTRL byte 1 (byte 0 if the
+#                sync word before this phase was SYNC_NEG_LANE_WORD, negative
+#                control), R8 KM_CTRL and R9 KM_STATUS after it. PicoRV32
+#                repeats the byte on every lane, so the store carries FLUSH = 1
+#                and both response bits in the data of byte 0. If the sync
+#                word before this phase was SYNC_NEG_RESP_WORD (negative
+#                control), the image writes OUTBOUND_OVERFLOW_RESP = 1 to
+#                KM_CTRL after the R6 read. The image idles with no mailbox
+#                access.
 #
 # Check cycle (5 words): KM_IRQ_STATUS, KM_IRQ_ENABLE, IRQ_STATUS, then the
 # entries of the CPU IRQ 4 and the CPU IRQ 3 handler over one quiet window.
@@ -151,6 +172,7 @@
     .equ SEP_SET,         KM_MAILBOX_KM__WRITE_SEPARATOR_REG__SET_bm
     // KMCSR IRQ_STATUS / IRQ_ENABLE / IRQ_SET
     .equ CSR_SLVERR,      KM_CSR__IRQ_STATUS_REG__AXI_SLVERR_bm
+    .equ CSR_DECERR,      KM_CSR__IRQ_STATUS_REG__AXI_DECERR_bm
     .equ CSR_DRBG,        KM_CSR__IRQ_STATUS_REG__DRBG_ERR_bm
     .equ CSR_DRBG_EN,     KM_CSR__IRQ_ENABLE_REG__DRBG_ERR_EN_bm
     .equ CSR_DRBG_SET,    KM_CSR__IRQ_SET_REG__DRBG_ERR_SET_bm
@@ -172,6 +194,9 @@
     .equ W_CYC,   99            // address of the next check-cycle record
     .equ W_SRC,   100           // source of the current interrupt step
     .equ W_SAVE,  101           // handler save area
+    .equ W_NEG,   102           // negative control: 1 after a SYNC_NEG_WORD sync,
+                                // 2 after a SYNC_NEG_LANE_WORD sync,
+                                // 3 after a SYNC_NEG_RESP_WORD sync
     .equ W_CLEAR_END, 128
     .equ STACK_TOP, (SRAM_BASE + 1024)
     .if (W_R + N_R) != 98
@@ -227,6 +252,11 @@
     .equ FLUSH_FILL,      4
 
     .equ SYNC_WORD,    0x53594E43   // "SYNC"
+    .equ SYNC_NEG_WORD, 0x53594E2D  // "SYN-": a sync that arms the control
+    .equ SYNC_NEG_LANE_WORD, 0x53594E2B  // "SYN+": the KM_CTRL lane control
+    .equ SYNC_NEG_RESP_WORD, 0x53594E2A  // "SYN*": the KM_CTRL response-bit control
+    .equ LANE_WORD,    0x4C414E45   // "LANE": the word the lane store must keep
+    .equ LANE_BYTE,    0x07         // the CTRL field bits of byte 0, FLUSH included
     .equ RACE_END_WORD, 0x454E4421  // "END!"
     .equ RACE_WORD,    0x52430000   // "RC" | attempt
     .equ QUIET_ITERS,  64
@@ -292,7 +322,7 @@ irq_vec:
     // Layout table: the host reads it from the committed .parhex.
     .org SIG_ADDR
     .word 0x4D424B4D            // "MBKM"
-    .word 4                     // layout version
+    .word 7                     // layout version
     .word PARAM_BASE
     .word PARAM_ID_WORD
     .word PAYLOAD_WORDS
@@ -308,6 +338,10 @@ irq_vec:
     .word STATE_MAGIC
     .word RACE_END_WORD, RACE_WORD
     .word ST_IN_OVF
+    .word CSR_DECERR
+    .word SYNC_NEG_WORD
+    .word SYNC_NEG_LANE_WORD, LANE_WORD, LANE_BYTE
+    .word SYNC_NEG_RESP_WORD
 sig_end:
 
 boot:
@@ -386,8 +420,55 @@ boot:
     jal   x1, phase_race
     jal   x1, phase_irq
 
+    // KM_READ_DATA is sw = r. The store is the only KM CPU write to it.
+    lw    x7, MB_STATUS(x4)
+    RST   x7, 1
+    lw    x7, MB_IRQST(x4)
+    RST   x7, 2
+    li    x8, (CSR_SLVERR | CSR_DECERR)
+    sw    x8, 0(x5)
+    lw    x7, 0(x5)
+    RST   x7, 3
+    li    x9, -1
+    sw    x9, MB_RDATA(x4)
+    lw    x7, W_NEG*4(x3)
+    li    x10, 1
+    bne   x7, x10, 7f
+    sw    x9, MB_STATUS(x4)
+    sw    x9, MB_IRQST(x4)
+7:  lw    x7, 0(x5)
+    RST   x7, 4
+    sw    x8, 0(x5)
+    lw    x7, MB_IRQST(x4)
+    RST   x7, 5
     lw    x7, MB_STATUS(x4)
     RST   x7, 0
+
+    // KM_CTRL lane store: data byte 0 carries FLUSH = 1 and both response
+    // bits, strobe on byte 1 only. KM_CTRL is 0 before it.
+    sw    x0, MB_CTRL(x4)
+    lw    x7, MB_CTRL(x4)
+    RST   x7, 6
+    lw    x7, W_NEG*4(x3)
+    li    x8, 3
+    bne   x7, x8, 10f
+    li    x9, CTRL_OVF_RESP
+    sw    x9, MB_CTRL(x4)
+10: li    x9, LANE_WORD
+    sw    x9, MB_WDATA(x4)
+    lw    x7, MB_STATUS(x4)
+    RST   x7, 7
+    li    x9, LANE_BYTE
+    lw    x7, W_NEG*4(x3)
+    li    x8, 2
+    beq   x7, x8, 8f
+    sb    x9, (MB_CTRL + 1)(x4)
+    j     9f
+8:  sb    x9, MB_CTRL(x4)
+9:  lw    x7, MB_CTRL(x4)
+    RST   x7, 8
+    lw    x7, MB_STATUS(x4)
+    RST   x7, 9
     PUB   PH_END
 end_idle:
     j     end_idle
@@ -476,12 +557,29 @@ wait_irq_flushed:
 2:  li    x10, 1
     jalr  x0, 0(x1)
 
-    # Read one inbound word and require SYNC_WORD and an empty inbound FIFO.
+    # Read one inbound word and require SYNC_WORD (or SYNC_NEG_WORD, which sets
+    # W_NEG to 1, SYNC_NEG_LANE_WORD, which sets it to 2, or SYNC_NEG_RESP_WORD,
+    # which sets it to 3) and an empty inbound FIFO.
 pop_sync:
     lw    x7, MB_RDATA(x4)
     li    x8, SYNC_WORD
     beq   x7, x8, 1f
-    li    x10, ERR_SYNC_WORD
+    li    x8, SYNC_NEG_WORD
+    bne   x7, x8, 4f
+    li    x8, 1
+    sw    x8, W_NEG*4(x3)
+    j     1f
+4:  li    x8, SYNC_NEG_LANE_WORD
+    bne   x7, x8, 5f
+    li    x8, 2
+    sw    x8, W_NEG*4(x3)
+    j     1f
+5:  li    x8, SYNC_NEG_RESP_WORD
+    bne   x7, x8, 3f
+    li    x8, 3
+    sw    x8, W_NEG*4(x3)
+    j     1f
+3:  li    x10, ERR_SYNC_WORD
     mv    x11, x7
     j     fail
 1:  lw    x7, MB_STATUS(x4)

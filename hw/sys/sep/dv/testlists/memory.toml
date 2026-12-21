@@ -202,9 +202,10 @@ target = "lsu_stub_all_live"
 args = ["+skip_fuse_sense", "+km_rom_hex=km_rom_poke.parhex", "+sep_swiso_km_key_beat"]
 
 [[tests]]
-# The per-IP JTAG override pair forces each domain reset or release whatever SW_RESET_N
-# holds, without isolation. The sep_reset_n override leaves the rst_ni-domain blocks
-# intact.
+# Shard 1 of 3 of sep_ip_reset_override_matrix_test: the per-IP JTAG override pair
+# forces each domain reset or release whatever SW_RESET_N holds, without isolation.
+# The sep_reset_n override leaves the rst_ni-domain blocks intact.
+# The regression runs the shards; together they grade every check of the whole leaf (env/sep_shard.py).
 name = "sep_ip_reset_override_matrix_test"
 module = "system.sep_ip_reset_override_matrix_test"
 seed = 1
@@ -213,7 +214,50 @@ timeout_sec = 900
 tags = ["reset", "jtag", "crypto", "isolation", "memory", "subsystem"]
 run_modes = ["no_cpu"]
 target = "lsu_stub_all_live"
-args = ["+sep_edn_jtag_reset_waive", "+sep_efuse_preload"]
+args = ["+sep_edn_jtag_reset_waive", "+sep_efuse_preload", "+sep_shard=1"]
+
+[[tests]]
+# Shard 2 of 3 of sep_ip_reset_override_matrix_test: the Key Manager and engine JTAG
+# overrides reset one end of each key path with a KM ROM access to it open. The overrides
+# skip isolation and the KM ROM restarts after the Key Manager one. Real fuse sense is not
+# needed: the graded paths are the reset controller, the key paths and the KM ROM.
+# The regression runs the shards; together they grade every check of the whole leaf (env/sep_shard.py).
+name = "sep_ip_reset_override_matrix_test_keypath"
+module = "system.sep_ip_reset_override_matrix_test"
+firmware = { name = "km_rom_iso", mode = "km_rom_blob" }
+seed = 1
+reseed = 1
+timeout_sec = 600
+tags = ["reset", "jtag", "km", "isolation", "memory", "subsystem"]
+run_modes = ["no_cpu"]
+target = "lsu_stub_all_live"
+args = [
+  "+skip_fuse_sense",
+  "+km_rom_hex=km_rom_iso.parhex",
+  "+sep_edn_jtag_reset_waive",
+  "+sep_shard=2",
+]
+
+[[tests]]
+# Shard 3 of 3 of sep_ip_reset_override_matrix_test: three Key Manager JTAG override
+# pulses around single KM ROM reads and writes of each key CSR block, read first and
+# write first.
+# The regression runs the shards; together they grade every check of the whole leaf (env/sep_shard.py).
+name = "sep_ip_reset_override_matrix_test_three_reset"
+module = "system.sep_ip_reset_override_matrix_test"
+firmware = { name = "km_rom_iso", mode = "km_rom_blob" }
+seed = 1
+reseed = 1
+timeout_sec = 600
+tags = ["reset", "jtag", "km", "isolation", "memory", "subsystem"]
+run_modes = ["no_cpu"]
+target = "lsu_stub_all_live"
+args = [
+  "+skip_fuse_sense",
+  "+km_rom_hex=km_rom_iso.parhex",
+  "+sep_edn_jtag_reset_waive",
+  "+sep_shard=3",
+]
 
 [[tests]]
 # Same module as sep_debug_master_target_matrix_test with the core held (no_cpu) on the

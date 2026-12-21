@@ -27,6 +27,7 @@
 <tr><td>0x20</td><td><a href="#RESET_CTRL">RESET_CTRL</a></td><td>RW</td><td>-</td></tr>
 <tr><td>0x28</td><td><a href="#CORE_RESET_PULSE_COUNT">CORE_RESET_PULSE_COUNT</a></td><td>RW</td><td>-</td></tr>
 <tr><td>0x30</td><td><a href="#RESET_TIMEOUT">RESET_TIMEOUT</a></td><td>RW</td><td>-</td></tr>
+<tr><td>0x38</td><td><a href="#RESET_VECTOR_LOCK">RESET_VECTOR_LOCK</a></td><td>RW</td><td>-</td></tr>
 <tr><td>0x40</td><td><a href="#REFERENCE_COUNTER">REFERENCE_COUNTER</a></td><td>RW</td><td>-</td></tr>
 <tr><td>0x50</td><td><a href="#WDT_TIMEOUT">WDT_TIMEOUT</a></td><td>RW</td><td>-</td></tr>
 <tr><td>0x58</td><td><a href="#WDT_TIMEOUT_RESET">WDT_TIMEOUT_RESET</a></td><td>RW</td><td>-</td></tr>
@@ -50,7 +51,7 @@
 <table>
 <tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
 <tr><td>63:56</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
-<tr><td>55:0</td><td>vector</td><td>RW</td><td>0xC0040000</td><td>Boot address of core n, one register per core. Core n starts fetching here each<br>time its reset releases, including the release when a warm reset ends, so a<br>write takes effect at that core&#x27;s next reset release; bit 0 is ignored. The<br>register is on the primary reset and keeps its value across a warm reset.</td></tr>
+<tr><td>55:0</td><td>vector</td><td>RW</td><td>0xC0040000</td><td>Boot address of core n, one register per core. Until software writes it, the<br>register reads the boot address the integration selects; the reset value is the<br>address used when the integration selects none. Core n starts fetching here<br>each time its reset releases, including the release when a warm reset ends, so<br>a write takes effect at that core&#x27;s next reset release; bit 0 is ignored. A<br>written value survives a warm reset, and a cold or cool reset returns the<br>register to the selected address. While RESET_VECTOR_LOCK is set, a write<br>completes and changes nothing.</td></tr>
 </table>
 <h3 id="RESET_CTRL">RESET_CTRL</h3>
 <table>
@@ -86,6 +87,12 @@
 <tr><td>31:17</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
 <tr><td>16</td><td>timeout_mode</td><td>RW</td><td>0x0</td><td>Timeout mode: 0 = report the timeout and keep withholding the uncore reset until<br>the drain completes, then apply it; 1 = force the uncore reset on timeout.</td></tr>
 <tr><td>15:0</td><td>timeout_value</td><td>RW</td><td>0x0</td><td>Cycles (clk_smc) a software uncore reset may stay pending (withheld, waiting<br>for drain) before timeout. 0 = disabled, wait indefinitely. Core resets do not wait.</td></tr>
+</table>
+<h3 id="RESET_VECTOR_LOCK">RESET_VECTOR_LOCK</h3>
+<table>
+<tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
+<tr><td>63:1</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>0</td><td>reset_vector_lock</td><td>RW1S</td><td>0x0</td><td>Write lock for every RESET_VECTOR. Writing 1 sets it, and every later RESET_VECTOR<br>write then completes with OKAY and changes neither the register nor the core&#x27;s<br>boot address, until a cold or cool reset clears the lock. A warm reset keeps<br>the lock and the locked values. Set it only once software has finished writing<br>RESET_VECTOR.</td></tr>
 </table>
 <h3 id="REFERENCE_COUNTER">REFERENCE_COUNTER</h3>
 <table>
@@ -171,22 +178,22 @@
 <h3 id="DUMMY_ROM_0">DUMMY_ROM_0</h3>
 <table>
 <tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
-<tr><td>63:0</td><td>dummy_rom_word_0</td><td>RW</td><td>0x145051300000517</td><td>Word 0 of a park loop for a core whose RESET_VECTOR points at DUMMY_ROM_0: the loop points mtvec at its own wfi, masks interrupts and waits. The words are writable by design with no lock, so software may replace the loop; a master that can write them can also write RESET_VECTOR and RESET_CTRL.</td></tr>
+<tr><td>63:0</td><td>dummy_rom_word_0</td><td>RW</td><td>0x145051300000517</td><td>Word 0 of a park loop for a core whose RESET_VECTOR points at DUMMY_ROM_0: the loop points mtvec at its own wfi, masks interrupts and waits. The words are writable by design with no lock, so software may replace the loop; a master that can write them can also write RESET_CTRL, and RESET_VECTOR while RESET_VECTOR_LOCK is clear.</td></tr>
 </table>
 <h3 id="DUMMY_ROM_1">DUMMY_ROM_1</h3>
 <table>
 <tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
-<tr><td>63:0</td><td>dummy_rom_word_1</td><td>RW</td><td>0xFFF0069330551073</td><td>Word 1 of a park loop for a core whose RESET_VECTOR points at DUMMY_ROM_0: the loop points mtvec at its own wfi, masks interrupts and waits. The words are writable by design with no lock, so software may replace the loop; a master that can write them can also write RESET_VECTOR and RESET_CTRL.</td></tr>
+<tr><td>63:0</td><td>dummy_rom_word_1</td><td>RW</td><td>0xFFF0069330551073</td><td>Word 1 of a park loop for a core whose RESET_VECTOR points at DUMMY_ROM_0: the loop points mtvec at its own wfi, masks interrupts and waits. The words are writable by design with no lock, so software may replace the loop; a master that can write them can also write RESET_CTRL, and RESET_VECTOR while RESET_VECTOR_LOCK is clear.</td></tr>
 </table>
 <h3 id="DUMMY_ROM_2">DUMMY_ROM_2</h3>
 <table>
 <tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
-<tr><td>63:0</td><td>dummy_rom_word_2</td><td>RW</td><td>0x105000733046B073</td><td>Word 2 of a park loop for a core whose RESET_VECTOR points at DUMMY_ROM_0: the loop points mtvec at its own wfi, masks interrupts and waits. The words are writable by design with no lock, so software may replace the loop; a master that can write them can also write RESET_VECTOR and RESET_CTRL.</td></tr>
+<tr><td>63:0</td><td>dummy_rom_word_2</td><td>RW</td><td>0x105000733046B073</td><td>Word 2 of a park loop for a core whose RESET_VECTOR points at DUMMY_ROM_0: the loop points mtvec at its own wfi, masks interrupts and waits. The words are writable by design with no lock, so software may replace the loop; a master that can write them can also write RESET_CTRL, and RESET_VECTOR while RESET_VECTOR_LOCK is clear.</td></tr>
 </table>
 <h3 id="DUMMY_ROM_3">DUMMY_ROM_3</h3>
 <table>
 <tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
-<tr><td>63:0</td><td>dummy_rom_word_3</td><td>RW</td><td>0xFFDFF06F</td><td>Word 3 of a park loop for a core whose RESET_VECTOR points at DUMMY_ROM_0: the loop points mtvec at its own wfi, masks interrupts and waits. The words are writable by design with no lock, so software may replace the loop; a master that can write them can also write RESET_VECTOR and RESET_CTRL.</td></tr>
+<tr><td>63:0</td><td>dummy_rom_word_3</td><td>RW</td><td>0xFFDFF06F</td><td>Word 3 of a park loop for a core whose RESET_VECTOR points at DUMMY_ROM_0: the loop points mtvec at its own wfi, masks interrupts and waits. The words are writable by design with no lock, so software may replace the loop; a master that can write them can also write RESET_CTRL, and RESET_VECTOR while RESET_VECTOR_LOCK is clear.</td></tr>
 </table>
 <h3 id="DUMMY_ROM_NULL_4_">DUMMY_ROM_NULL[4]</h3>
 <table>

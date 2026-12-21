@@ -18,7 +18,8 @@ from dataclasses import dataclass
 import cocotb
 from cocotb.triggers import ClockCycles, NextTimeStep, ReadOnly
 from ocah_axi_vip import OcahAxiLiteMasterAgent, OcahAxiLiteMonitor
-from pyuvm import ConfigDB, uvm_agent, uvm_analysis_port
+from ocah_lib import OcahAgent
+from pyuvm import ConfigDB, uvm_analysis_port
 
 from .dtp_tb_if import DtpTbIf
 from .dtp_xtrig_types import (
@@ -403,7 +404,7 @@ class DtpXtrigBfm:
         }
 
 
-class DtpXtrigAgent(uvm_agent):
+class DtpXtrigAgent(OcahAgent):
     """Publishes the shared XTRIG AXI-Lite master and the GPIO BFM through cfg."""
 
     def build_phase(self) -> None:

@@ -1,0 +1,82 @@
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
+#
+# CPU-interface and singlepulse-field conditions of efuse_interface_ctrl_reg
+# (../../props/sep_efuse_ctrl_reg_props.sv, attached by ../../props/sep_efuse_ctrl_reg_bind.sv).
+# Top sep_efuse_ctrl_reg_sby_top: the register block alone with its APB port and hwif_in free.
+# Only assumption: rst_ni low in the first cycle (counted).
+#
+# One task per label: the task removes every other assert after flatten and checks that its label
+# is there exactly once. A task named ast_* must PASS: the property holds unbounded. A task named
+# tw_* is a twin and must FAIL with a counterexample that replays the failure: it shows that the
+# signals of the ast_ labels move in this model, so their proofs are not vacuous. aigsmt none keeps
+# the AIGER witness and skips the SMT replay; run_sep_fv.sh replays the witness with yosys sim.
+# See ../../README.md.
+
+[tasks]
+ast_efuse_ctrl_ack_active
+ast_efuse_ctrl_err_same
+ast_efuse_ctrl_sp_req_err_clr
+ast_efuse_ctrl_sp_prog_addr_err_clr
+ast_efuse_ctrl_sp_read_addr_err_clr
+ast_efuse_ctrl_sp_program_go
+ast_efuse_ctrl_sp_read_go
+tw_efuse_ctrl_active
+tw_efuse_ctrl_rd_ack
+tw_efuse_ctrl_wr_ack
+tw_efuse_ctrl_rd_err
+tw_efuse_ctrl_wr_err
+tw_efuse_ctrl_req_err_clr_set
+tw_efuse_ctrl_prog_addr_err_clr_set
+tw_efuse_ctrl_read_addr_err_clr_set
+tw_efuse_ctrl_program_go_set
+tw_efuse_ctrl_read_go_set
+tw_efuse_ctrl_status_wr
+tw_efuse_ctrl_program_wr
+tw_efuse_ctrl_read_wr
+
+[options]
+mode prove
+timeout 3600
+aigsmt none
+
+[engines]
+abc pdr
+
+[script]
+plugin -i slang
+read_slang -D FORMAL --top sep_efuse_ctrl_reg_sby_top --compat vcs --single-unit --allow-use-before-declare --timescale=1ns/1ps -f sep_fv.f sep_efuse_ctrl_reg_props.sv sep_efuse_ctrl_reg_sby_top.sv sep_efuse_ctrl_reg_bind.sv
+hierarchy -top sep_efuse_ctrl_reg_sby_top
+flatten
+chformal -assume -remove t:$assume t:$check %u n:*asm_* %d
+select -assert-count 1 t:$assume t:$check %u n:*asm_* %i
+select -set asserts t:$assert t:$check %u
+ast_efuse_ctrl_ack_active: select -set keep @asserts n:*ast_efuse_ctrl_ack_active* %i
+ast_efuse_ctrl_err_same: select -set keep @asserts n:*ast_efuse_ctrl_err_same* %i
+ast_efuse_ctrl_sp_req_err_clr: select -set keep @asserts n:*ast_efuse_ctrl_sp_req_err_clr* %i
+ast_efuse_ctrl_sp_prog_addr_err_clr: select -set keep @asserts n:*ast_efuse_ctrl_sp_prog_addr_err_clr* %i
+ast_efuse_ctrl_sp_read_addr_err_clr: select -set keep @asserts n:*ast_efuse_ctrl_sp_read_addr_err_clr* %i
+ast_efuse_ctrl_sp_program_go: select -set keep @asserts n:*ast_efuse_ctrl_sp_program_go* %i
+ast_efuse_ctrl_sp_read_go: select -set keep @asserts n:*ast_efuse_ctrl_sp_read_go* %i
+tw_efuse_ctrl_active: select -set keep @asserts n:*tw_efuse_ctrl_active* %i
+tw_efuse_ctrl_rd_ack: select -set keep @asserts n:*tw_efuse_ctrl_rd_ack* %i
+tw_efuse_ctrl_wr_ack: select -set keep @asserts n:*tw_efuse_ctrl_wr_ack* %i
+tw_efuse_ctrl_rd_err: select -set keep @asserts n:*tw_efuse_ctrl_rd_err* %i
+tw_efuse_ctrl_wr_err: select -set keep @asserts n:*tw_efuse_ctrl_wr_err* %i
+tw_efuse_ctrl_req_err_clr_set: select -set keep @asserts n:*tw_efuse_ctrl_req_err_clr_set* %i
+tw_efuse_ctrl_prog_addr_err_clr_set: select -set keep @asserts n:*tw_efuse_ctrl_prog_addr_err_clr_set* %i
+tw_efuse_ctrl_read_addr_err_clr_set: select -set keep @asserts n:*tw_efuse_ctrl_read_addr_err_clr_set* %i
+tw_efuse_ctrl_program_go_set: select -set keep @asserts n:*tw_efuse_ctrl_program_go_set* %i
+tw_efuse_ctrl_read_go_set: select -set keep @asserts n:*tw_efuse_ctrl_read_go_set* %i
+tw_efuse_ctrl_status_wr: select -set keep @asserts n:*tw_efuse_ctrl_status_wr* %i
+tw_efuse_ctrl_program_wr: select -set keep @asserts n:*tw_efuse_ctrl_program_wr* %i
+tw_efuse_ctrl_read_wr: select -set keep @asserts n:*tw_efuse_ctrl_read_wr* %i
+select -assert-count 1 @keep
+chformal -assert -remove @asserts @keep %d
+prep -top sep_efuse_ctrl_reg_sby_top
+
+[files]
+../../build/sep_fv.f
+../../props/sep_efuse_ctrl_reg_props.sv
+sep_efuse_ctrl_reg_sby_top.sv
+../../props/sep_efuse_ctrl_reg_bind.sv

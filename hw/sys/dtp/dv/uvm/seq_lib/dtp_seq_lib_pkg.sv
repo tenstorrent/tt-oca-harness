@@ -104,6 +104,8 @@ package dtp_seq_lib_pkg;
   `include "dtp_jtag_tmp_status_chrst_n_in_persistence_test_seq.svh"
   `include "dtp_jtag_tmp_status_bypass_escape_test_seq.svh"
   `include "dtp_jtag_ic_reset_test_seq.svh"
+  `include "dtp_jtag_ic_reset_gate_test_seq.svh"
+  `include "dtp_ext_jtag_ports_test_seq.svh"
   `include "dtp_dbg_jtag_caps_test_seq.svh"
   `include "dtp_dbg_ctrl_clk_stop_jtag_clock_stop_test_seq.svh"
   `include "dtp_dbg_ctrl_clk_stop_cla_clock_stop_test_seq.svh"

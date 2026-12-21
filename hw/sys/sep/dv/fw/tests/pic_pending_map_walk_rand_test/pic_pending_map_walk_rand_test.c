@@ -16,6 +16,8 @@
 //   REQ stall on=<0|1>        the host drives hmac_fifo_drain_stall_i
 //   REQ kstall on=<0|1>       the host drives kmac_fifo_drain_stall_i
 //   REQ ext step=<k> n=<n>    the host drives n bits of sep_ext_interrupts_i
+//                             (steps 8 and up: the boundary walk, one bit per
+//                             even step, none on the odd step after it)
 //   REQ win <op>=<0|1>        the host opens or closes a per-clock vector window
 //   REQ dinj t=<on|off>       the host forces or releases the DMA alert pair
 //   REQ race i=<k> src=<s>    the host times a boundary pulse to the next meigwclr
@@ -47,6 +49,13 @@
 //                             readbacks of sources 12 and 33
 //   UNMASKED meie12=.. pri12=.. meie33=.. pri33=..  the readbacks after re-arming
 //   INFO-FIFO-EMPTY t=.. intr_state_kmac=..  KMAC INTR_STATE after a FIFO-empty step
+//   EXTW k=.. n=..            boundary walk step k: the band count after the drive,
+//                             after a read of meip[0..7] that the host copies
+//   EXTWR k=.. n=..           the same after the release
+//   KMERR to_r=.. to_t=.. to_h=.. r0=.. r1=.. t0=.. t1=.. h0=.. h1=..
+//                             meip[0] and meip[1] with the Key Manager recoverable
+//                             error set, after its CPU trap, and after its reset;
+//                             to_* is 1 when the bounded wait before the read ran out
 // A REQ is followed by a spin, so the host acts before the next bus access.
 
 #include <stdint.h>
@@ -60,10 +69,12 @@
 #include "sep_console_rec.h"
 #include "sep_entropy.h"
 #include "sep_hmac.h"
+#include "sep_km_mailbox.h"
 #include "sep_kmac.h"
 #include "sep_mailbox.h"
 #include "sep_outbound_filter.h"
 #include "sep_pic.h"
+#include "sep_reset.h"
 
 // ---- Parameter block (the host patches it; keep in step with the test) ----
 #define P_MAGIC_WORD 0x3A1C9E21u
@@ -90,6 +101,7 @@ enum {
     P_FILL,               // bounded number of message-FIFO writes
     P_L2E,                // gateway index of the level-to-edge source
     P_T17,                // source 17: hold (clocks) [15:0], level cell first [16]
+    P_NEG,                // negative controls: idle window [3:0], Key Manager leg [8]
     P_COUNT
 };
 
@@ -135,6 +147,7 @@ volatile uint32_t g_p[P_COUNT] = {
     64u,
     8u,
     64u,
+    0u,
 };
 
 // ---- Map sources (index = order of this table) ----
@@ -243,6 +256,18 @@ static const uint8_t k_gw_map[N_GW] = {0, 1, 2, 3, 4, 5, 6, 7, 10, 13, 16, 20}; 
 #define SRC17 17u
 #define CSR_MCGC 0x7F8
 #define MCGC_PICIO (1u << 9)
+// P_NEG values. Each changes the stimulus of one leg; the default 0 runs none.
+#define NEG_IDLE_MASK 0xFu
+#define NEG_IDLE_NOEN 1u       // the done enables of the idle window stay 0
+#define NEG_IDLE_ALERT 2u      // an HMAC ALERT_TEST write inside the idle window
+#define NEG_KM_NOMSG (1u << 8) // no mailbox word, so the Key Manager does not trap
+// Boundary walk: the host drives one bench-chosen bit of sep_ext_interrupts_i per step.
+#define N_WALK 19u
+#define WALK_STEP0 8u
+// Key Manager ROM: the mailbox word that makes it clear RECOVERABLE_ERR and trap.
+#define KM_GO_WORD 0x4B4D5452u
+#define SRC_KM_UNREC 31u
+#define SRC_KM_REC 32u
 
 static int g_err;
 static uint32_t g_ip_en[6];               // INTR_ENABLE values the map pass wrote
@@ -1097,7 +1122,21 @@ static void src17_gateway(void) {
 // because the HMAC drain stall leaves the HMAC message unable to complete.
 static void idle_window(void) {
     rec_mark(1, "alert_idle");
+    uint32_t neg = g_p[P_NEG] & NEG_IDLE_MASK;
+    uint32_t en_h = rd(HM(ENABLE)), en_k = rd(KM(ENABLE)), en_o = rd(OT(ENABLE));
+    // The done lines of HMAC, KMAC and OTBN rise in this window, with source 33 low.
+    wr(HM(STATE), HMAC__INTR_STATE__HMAC_DONE_bm);
+    wr(KM(STATE), KMAC__INTR_STATE__KMAC_DONE_bm);
+    wr(OT(STATE), OTBN__INTR_STATE__DONE_bm);
+    if (neg != NEG_IDLE_NOEN) {
+        wr(HM(ENABLE), en_h | HMAC__INTR_ENABLE__HMAC_DONE_bm);
+        wr(KM(ENABLE), en_k | KMAC__INTR_ENABLE__KMAC_DONE_bm);
+        wr(OT(ENABLE), en_o | OTBN__INTR_ENABLE__DONE_bm);
+    }
     req_tag("m", "ia");
+    if (neg == NEG_IDLE_ALERT) {
+        wr(k_alert_reg[0], k_alert_bit[0]);
+    }
     hmac_start();
     for (uint32_t i = 0; i < 4u; i++) {
         wr(SEP_TOP_HMAC_MSG_FIFO_BASE_ADDR, 0x1D1E0000u + i);
@@ -1144,9 +1183,92 @@ static void idle_window(void) {
     }
     wr(OT(STATE), OTBN__INTR_STATE__DONE_bm);
     rec_info("ENGINES-DONE");
+    rec_hex("en_h", en_h);
+    rec_hex("en_k", en_k);
+    rec_hex("en_o", en_o);
     rec_hex("otbn", rd(SEP_TOP_OTBN_STATUS_BASE_ADDR));
     rec_hex("hmac_st", rd(HM(STATE)));
     rec_hex("kmac_st", rd(KM(STATE)));
+    rec_end();
+    req_tag("m", "ie");
+    wr(HM(ENABLE), en_h);
+    wr(KM(ENABLE), en_k);
+    wr(OT(ENABLE), en_o);
+}
+
+// Reads meip[0] to meip[7]; the host takes the words from the PIC read-data tap.
+static void read_meip_all(void) {
+    for (uint32_t i = 0; i < N_MEIP; i++) {
+        (void)pic_read_meip(i);
+    }
+}
+
+// Boundary walk: in each step the host drives one bit of sep_ext_interrupts_i
+// and then releases it. No other source is pending, so each read of the word
+// that holds the bit sees exactly one pending source.
+static void ext_walk(void) {
+    for (uint32_t k = 0; k < N_WALK; k++) {
+        req_ext(WALK_STEP0 + 2u * k, 1u);
+        uint32_t n = wait_band(1u, 0u);
+        read_meip_all();
+        sep_mbx_puts("EXTW");
+        rec_num("k", k);
+        rec_num("n", n);
+        rec_end();
+        req_ext(WALK_STEP0 + 2u * k + 1u, 0u);
+        n = wait_band(0u, 1u);
+        read_meip_all();
+        sep_mbx_puts("EXTWR");
+        rec_num("k", k);
+        rec_num("n", n);
+        rec_end();
+    }
+}
+
+// Waits (bounded) until meip bit 31 of word 0 and bit 0 of word 1 equal
+// want31 and want32. Returns 1 when the wait ran out.
+static uint32_t wait_km_bits(uint32_t want31, uint32_t want32) {
+    uint32_t t = WAIT_ITERS;
+    while (t-- > 0u) {
+        if (meip_bit(SRC_KM_UNREC) == want31 && meip_bit(SRC_KM_REC) == want32) {
+            return 0u;
+        }
+    }
+    return 1u;
+}
+
+// Key Manager error sources. The Key Manager ROM (cocotb/tests/km_fw/km_rom_err_src.S)
+// sets RECOVERABLE_ERR, waits for one mailbox word, clears it and runs EBREAK.
+static void km_err_leg(void) {
+    wr(CS(ENABLE), rd(CS(ENABLE)) & ~CSRNG__INTR_ENABLE__CS_CMD_REQ_DONE_bm);
+    wr(CS(STATE), CSRNG__INTR_STATE__CS_CMD_REQ_DONE_bm);
+    sep_reset_release_km();
+    uint32_t to_r = wait_km_bits(0u, 1u);
+    req_tag("vec", "kmr");
+    uint32_t r1 = pic_read_meip(1);
+    uint32_t r0 = pic_read_meip(0);
+    if (!(g_p[P_NEG] & NEG_KM_NOMSG)) {
+        sep_km_mbox_wr(SEP_KM_MBOX_WRITE_DATA, KM_GO_WORD);
+    }
+    uint32_t to_t = wait_km_bits(1u, 0u);
+    req_tag("vec", "kmt");
+    uint32_t t0 = pic_read_meip(0);
+    uint32_t t1 = pic_read_meip(1);
+    wr(SEP_RESET_CTRL_SW_RESET_N, rd(SEP_RESET_CTRL_SW_RESET_N) & ~SEP_SW_RESET_N_KM_BIT);
+    uint32_t to_h = wait_km_bits(0u, 0u);
+    req_tag("vec", "kmh");
+    uint32_t h0 = pic_read_meip(0);
+    uint32_t h1 = pic_read_meip(1);
+    sep_mbx_puts("KMERR");
+    rec_num("to_r", to_r);
+    rec_num("to_t", to_t);
+    rec_num("to_h", to_h);
+    rec_hex("r0", r0);
+    rec_hex("r1", r1);
+    rec_hex("t0", t0);
+    rec_hex("t1", t1);
+    rec_hex("h0", h0);
+    rec_hex("h1", h1);
     rec_end();
 }
 
@@ -1174,6 +1296,7 @@ static void print_params(void) {
     rec_hex("idle1", g_p[P_IDLE1]);
     rec_num("l2e", g_p[P_L2E]);
     rec_hex("t17", g_p[P_T17]);
+    rec_hex("neg", g_p[P_NEG]);
     rec_end();
 }
 
@@ -1466,6 +1589,10 @@ int main(void) {
     wait_clk(g_p[P_SETTLE]);
     req_tag("vec", "final");
     dump_meip("final");
+    rec_mark(1, "ext_walk");
+    ext_walk();
+    rec_mark(1, "km_err");
+    km_err_leg();
     for (uint32_t s = 1u; s <= LAST_SRC; s++) {
         if (g_gwclr_n[s] != 0u) {
             sep_mbx_puts("GWCLR-WR");

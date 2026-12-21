@@ -234,7 +234,7 @@ bucket and both ID return orders.
 |`c_no_route_ext_in_to_ext_out` |An inbound write answered with no outbound address phase since it was accepted
 |`cg_axi_in_resp` |OKAY, SLVERR and DECERR on the inbound B and R channels. EXOKAY is ignored: no subordinate behind the crossbar has an exclusive monitor
 |`g_sep.c_route_sep_out_to_smc_in_{wr,rd}`, `g_sep.c_route_sep_out_to_ext_out_{wr,rd}`, `g_sep.c_route_smc_out_to_sep_in_{wr,rd}`, `g_sep.c_route_smc_out_to_ext_out_{wr,rd}`, `g_sep.c_route_ext_in_to_sep_in_{wr,rd}`, `g_sep.c_route_ext_in_to_smc_in_{wr,rd}` |A write or read address phase accepted on the initiator port, whose address and initiator the routing table send to the named target port, followed, after the arming cycle, by an address phase of the same channel on that target port and by the B or RLAST carrying the same ID back on the initiator port. The address phase arms the cell only when, on that channel, nothing is outstanding on the initiator port or on the target port, the other two initiator ports have nothing outstanding and no address phase in that cycle; an address phase on either of them before the target handshake disqualifies the cell. Outstanding is AW (AR) handshakes minus B (RLAST) handshakes on the port
-|`g_sep.c_route_decerr_sep_out_sep_{wr,rd}`, `g_sep.c_route_decerr_smc_out_smc_{wr,rd}`, `g_sep.c_route_decerr_ext_in_neither_{wr,rd}` |A write or read address phase the routing table answers with DECERR (`sep_out` in the SEP aperture, `smc_out` in the SMC aperture, `ext_in` in neither) answered on the initiator port with BRESP DECERR, or RRESP DECERR on the RLAST beat. Each aperture is [base, base + size) in a 57-bit sum and a zero size disables it; an address in both apertures arms no cell
+|`g_sep.c_route_decerr_sep_out_sep_{wr,rd}`, `g_sep.c_route_decerr_smc_out_smc_{wr,rd}`, `g_sep.c_route_decerr_ext_in_neither_{wr,rd}` |A write or read address phase the routing table answers with DECERR (`sep_out` in the SEP aperture, `smc_out` in the SMC aperture, `ext_in` in neither) answered on the initiator port with BRESP DECERR, or RRESP DECERR on the RLAST beat. Each aperture is [base, base + size) in a 57-bit sum; an address in both apertures arms no cell
 |`g_sep.c_depth_<port>_{wr,rd}_{1,2_4,5_8,gt8}`, for `sep_out`, `smc_out`, `ext_in`, `sep_in`, `smc_in` and `ext_out` |An AW (AR) handshake on the port with 1, 2 to 4, 5 to 8 or more than 8 writes (reads) outstanding on it, itself included: AW (AR) handshakes minus B (RLAST) handshakes on that port
 |`g_sep.c_id_return_inorder_<port>_{wr,rd}`, `g_sep.c_id_return_ooo_<port>_{wr,rd}`, for the same six ports |A B (RLAST) on the port whose ID is the oldest open ID of that channel while an entry with another ID is open, and one whose ID was accepted after another ID that is still open. A response with one distinct ID open is not sampled. Up to eight open IDs are tracked per port and channel in acceptance order; an address phase that finds the eight in use stops the sampling of that port and channel until nothing is outstanding on it
 |`cg_xbar_route` |The nine routing cells, one instance per channel, sampled when a cell's point is credited. VCS only
@@ -497,29 +497,26 @@ release is the event that check fails on
 prints `INFO-SMU-SMC-MMIO-RESET-CG` with `outcome=answered`. Owner:
 `smu_ic_reset_smc_multi_domain_test`. Its in-flight reads are the line
 fetches the four harts issue to 0x0 after trapping on the all-zero SMC ROM
-the leaf stages (its testlist entry gives no `+smc_rom_image`). The bench
-draws the JTAG period per seed from 32, 40 and 48 ns (`randomize_timing`),
-and a regression gives the owner a random seed, so the goal cell is not hit
-at every seed. At 48 ns the owner fails on the check and samples nothing
-(LINKED-ISSUE #4254). At 32 ns and 40 ns the cool leg's primary reset clears
-the stale reads and the cell is hit; no run at either period left the cell
-unhit without failing. The runs behind this are three seeds at 32 ns, four
-at 40 ns and three at 48 ns; the seeds were picked by their JTAG draw, and
-their other timing draws were not swept.
+the leaf stages (its testlist entry gives no `+smc_rom_image`). The fuse and
+warm legs follow the IC_RESET override order of the programmer guide
+(`doc/programmer/src/dtp-programming.adoc`, "IC_RESET Overrides"): each
+asserts the cool override while its own override is held, so the primary
+reset of the cool override clears the reads that leg leaves stale before the
+cluster leaves reset, whatever JTAG period the bench draws per seed (32, 40
+or 48 ns, `randomize_timing`). The harts fetch 0x0 again after each cool
+leg, so the warm leg also finds a read outstanding. The runs behind this are
+one seed at each of 32 and 48 ns, each hitting both cells. When each leg
+releases its own override before the cool leg, the 48 ns seed fails on the
+check with `outcome=answered`.
 
 [cols="2,5",options="header",]
 |===
 |Point / covergroup |What it sees
-|`smu_smc_mmio_reset_cg` |`cp_kind_op_outcome`: kind (the `warm_reset_n` or the `fuse_reset_n` override of `jtag_smc_reset_ctrl` held at ovrd 1, val 0 when the uncore reset falls with the primary reset high) x op (a CPU MMIO read, or write, outstanding at that edge) x outcome (no stale response reached the cluster after the release). One cell: `fuse_rd_no_stale_response`. A reset with both ops outstanding records each op. An op's record is the earliest reset that left it stale. Sampled at the outcome; every outcome prints `INFO-SMU-SMC-MMIO-RESET-CG` with its kind, op, outcome and, for no stale response, the mechanism (`by=primary_reset`, `isolate_flush` or `before_release`)
+|`smu_smc_mmio_reset_cg` |`cp_kind_op_outcome`: kind (the `warm_reset_n` or the `fuse_reset_n` override of `jtag_smc_reset_ctrl` held at ovrd 1, val 0 when the uncore reset falls with the primary reset high) x op (a CPU MMIO read, or write, outstanding at that edge) x outcome (no stale response reached the cluster after the release). Two cells: `fuse_rd_no_stale_response` and `warm_rd_no_stale_response`. A reset with both ops outstanding records each op. An op's record is the earliest reset that left it stale. Sampled at the outcome; every outcome prints `INFO-SMU-SMC-MMIO-RESET-CG` with its kind, op, outcome and, for no stale response, the mechanism (`by=primary_reset`, `isolate_flush` or `before_release`)
 |===
 
 Cells no stimulus reaches, and so not in the covergroup:
 
-* Warm kind: the owner resets the fuse domain before the warm domain, and
-  the reads that leg leaves stale stay unanswered until the SEP scratch SRAM
-  zeroing ends, after the warm leg at every JTAG period the bench draws. A
-  warm cell needs a CPU MMIO read issued after the fuse leg and outstanding
-  at the warm leg's reset.
 * Write op: the all-zero SMC ROM issues no CPU MMIO store. A write cell needs
   an SMC ROM image that stores over MMIO before an IC_RESET leg.
 

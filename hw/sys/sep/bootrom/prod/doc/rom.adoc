@@ -505,19 +505,22 @@ partition "Hand-off ([S28]-[S29])" {
   else (yes)
   endif
   :[S29] report HANDOFF_CHECK;
+  :derive BL1 entry twice, record entry
+  and complement of second;
   :ICCM ECC pad (default build);
   :copy BL1 image to TOC load_addr;
   :pre-hand-off self-check
-  (gate ledger, manifest locus, fuse locks:
+  (gate ledger, manifest locus, fuse locks, entry record:
   per-check compares and tally; returns token);
   if (self-check passes and\ncaller token compare passes ?) then (no)
     :halt 0xF004;<<#ffe0e0>>
     detach
   else (yes)
+    :load entry record once;
     :report EXEC_IMAGE, STARTING_BL1;
-    :release: rewrite BL1-region
-    rule to executable (under RLB);
-    :mepc (entry, token folded in)
+    :release: rewrite the rule the loaded
+    entry selects to executable (under RLB);
+    :mepc (entry, token and record pair folded in)
     fence.i; fence; mret;
     :BL1 executing;<<#e6f0f8>>
     stop
@@ -581,8 +584,9 @@ in `bl0_state` |<<sec:boot_measurement>>
 |[S28] |Stack checks |Canary re-verified as the last check of `rom_main()`, which then
 returns; the reset stub compares `sp` with `__stack_top` |<<sec:handoff>>
 |[S29] |BL1 hand-off |Started by the reset stub after the stack-top check: `HANDOFF_CHECK`,
-ICCM ECC pad past an ICCM-resident BL1 (default build), BL1 copy, pre-hand-off self-check,
-`EXEC_IMAGE`/`STARTING_BL1`, PMP release, jump to BL1 |<<sec:handoff>>
+BL1 entry derived twice and recorded, ICCM ECC pad past an ICCM-resident BL1 (default
+build), BL1 copy, pre-hand-off self-check, `EXEC_IMAGE`/`STARTING_BL1`, PMP release of the
+rule the loaded entry record selects, jump to BL1 |<<sec:handoff>>
 |[S30] |Error convergence |All failures funnel into `rom_err_fail()` |<<sec:status>>,
 <<sec:retry>>
 |===
@@ -1025,7 +1029,8 @@ Three RTL behaviors shape the programming sequence (`el2_dec_pmp_ctl.sv`,
 implemented as a single rewrite of the locked BL1-region rule from `RW-` to executable —
 legal only while `mseccfg.RLB=1` — executed strictly after the pre-hand-off self-check
 passes. The ROM shall not clear `mseccfg.MMWP` (it cannot) and shall not modify any other
-rule at release.
+rule at release. The rewritten rule is the one selected by the entry record value the ROM
+loads for the jump (item 3 of <<sec:handoff_jump>>).
 
 The disposition of `mseccfg.RLB` at the jump itself — leave set for BL1 to manage its own
 fencing of BL2, or clear to freeze the rule set — is a deferred sub-decision owned by the
@@ -1062,7 +1067,7 @@ literal CSR values.
 |1 |DCCM |`0xC0040000` |128 KiB |RW- |`0x30013FFF` |runtime data, stack, `bl0_state`
 |2 |Unused | | | | |
 |3 |SEP SRAM |`0x10000000` |256 KiB |RW- |`0x04007FFF` |manifest/payload staging; changed to
-RWX at hand-off when `BL1_SRAM_EXEC_ENABLE` permits and BL1 targets SRAM
+RWX at hand-off when BL1 targets SRAM (`BL1_SRAM_EXEC_ENABLE` permits it) or a fault leaves the entry record outside ICCM
 |4 |Peripherals |`0x10800000` |4 MiB |RW- |`0x0427FFFF` |DMA, scratch, crypto, lifecycle,
 efuse, SPI hosts
 |5 |ICCM |`0xC0000000` |256 KiB |RW- |`0x30007FFF` |changed to RWX at hand-off when BL1
@@ -2840,9 +2845,9 @@ within the boot that set it — it is not a permanent device state.
 === Pre-Hand-off Self-Check (Gate Ledger)
 
 The accept-then-hand-off decision is hardened against single-glitch fault injection with a
-lockstep gate ledger. The ledger words, and the validated manifest length the self-check
-bounds, are ROM-private DCCM state: they are not part of `bl0_state` and BL1 does not read
-them.
+lockstep gate ledger. The ledger words, the validated manifest length the self-check
+bounds, and the BL1 entry record and its complement word (item 1 of <<sec:handoff_jump>>)
+are ROM-private DCCM state: they are not part of `bl0_state` and BL1 does not read them.
 
 * Four acceptance gates each record a bit in a `gate_ok` word *and* clear the same bit in a
   complement word `gate_inv` as they pass: `BOOT_GATE_MANIFEST` (bit 0, `0x1`: manifest
@@ -2876,13 +2881,15 @@ them.
   compare of SEP-ROM-HOFF-040 twice and shall additionally re-verify, twice each, the manifest
   locus (the validated manifest sits at the SEP SRAM base, within range) and the fuse-secret
   lock state; every second evaluation runs over independently evaluated (optimizer-opaque)
-  operands. Each evaluation returns its own build-time pass constant when its invariant holds,
-  never a boolean, and the six constants are distinct. The checks are evaluated fail-fast:
+  operands. It shall also check the BL1 entry record twice (item 1 of <<sec:handoff_jump>>),
+  the second evaluation again over independently evaluated operands.
+  Each evaluation returns its own build-time pass constant when its invariant holds,
+  never a boolean, and the eight constants are distinct. The checks are evaluated fail-fast:
   each return is compared with that check's pass constant as soon as it returns, the first
   mismatch halts, and each return is added to an accumulator. An iteration counter is
   confirmed to equal `i+1` on every iteration; it counts loop iterations and does not witness
   which check ran. A final tally re-confirms that the loop index and the counter both equal the
-  number of checks and that the accumulator equals the sum, modulo 2^32^, of the six pass
+  number of checks and that the accumulator equals the sum, modulo 2^32^, of the eight pass
   constants. Any shortfall or disagreement is fatal (`ROM_ERR_HANDOFF_SELFCHECK_FAILED`,
   `0xF004`).
   ** The manifest locus holds when `bl0_state.sep_sram_manifest_addr` equals the SEP SRAM
@@ -2890,10 +2897,11 @@ them.
      SRAM.
   ** The fuse-secret lock state holds when a fresh read of `SEP_EFUSE_MAP_LOCKS` has all
      six read-lock bits of SEP-ROM-HOFF-030 set.
+  ** The entry record holds when it equals the bitwise complement of its complement word.
   ** The checks run in this order: the ledger pair of SEP-ROM-HOFF-040 twice, the manifest
-     locus twice, the lock state twice — six checks.
+     locus twice, the lock state twice, the entry record twice — eight checks.
   ** The self-check returns the accumulator as a token, and only from its completed pass exit
-     after the tally. The token's build-time expected value, the sum of the six pass constants,
+     after the tally. The token's build-time expected value, the sum of the eight pass constants,
      is not 0 and differs from every single pass constant. The caller compares the token with
      that value; any other value halts with `0xF004` before the `EXEC_IMAGE` and
      `STARTING_BL1` reports, the PMP release and any BL1 fetch.
@@ -2903,12 +2911,22 @@ them.
      token also enters the BL1 jump address (item 4 of <<sec:handoff_jump>>), so a skipped
      self-check call together with a forced caller compare ends in an instruction-access fault
      at the first fetch. Both backstops halt through the trap handler under SEP-ROM-CPU-070,
-     not with `0xF004`.
+     not with `0xF004`. The record-pair term of item 4 of <<sec:handoff_jump>> works the same
+     way for an entry record that disagrees with its complement word at the jump, such as one
+     changed after the self-check, apart from the record values excluded below.
 * The secure-boot decision reaches the self-check only through the CRYPTO stamp; the
   self-check neither reads nor branches on `bl0_state.secure_boot`.
 * The ledger adds no accept path of its own: a fault in the ledger or the self-check alone
   can only cause a false halt. It detects a single fault that skips or bypasses a gate. A
   second fault on the self-check is outside what it covers.
+* The BL1 entry record and its checks add no accept path either. A fault on either derivation
+  that its parse still accepts, or on a record word before the self-check, leaves a pair that
+  disagrees and halts with `0xF004` at the first entry check; one a parse rejects halts with
+  its error code. A record word changed between the self-check and the jump's load disagrees,
+  and item 4 of <<sec:handoff_jump>> moves `mepc` 2 GiB from the loaded value. Outside these
+  checks are a fault on a register that carries the loaded or folded value between the record
+  load and the `mepc` write, and an entry record changed after the self-check to a value in
+  `0x9000_0000` to `0x9004_FFFF`, whose folded value lies in SEP SRAM or the Boot ROM.
 * The [S28] canary check (SEP-ROM-HOFF-010) and the stack-top check (SEP-ROM-HOFF-020) are
   not part of this self-check: both complete at [S28], before [S29] starts.
 
@@ -2945,9 +2963,16 @@ integrity-checks the block via these.
 [[sec:handoff_jump]]
 === Release and Jump ([S29])
 
-1. The BL1 image is copied from its staged payload location to its TOC entry's `load_addr`
+1. Before the ICCM ECC pad and the copy, the ROM derives BL1's entry address,
+   `load_addr + entry_point` (SEP-ROM-MAN-050), twice: first from the TOC entry the hand-off
+   locates, which the copy also uses, then from one further independent parse of the TOC
+   with the same validation (SEP-ROM-MAN-060). It records the first as the entry record and
+   the bitwise complement of the second as its complement word, two ROM-private DCCM words
+   beside the gate ledger that start at 0 and that no other store writes.
+   The BL1 image is copied from its staged payload location to its TOC entry's `load_addr`
    (SEP-ROM-MAN-050/-060), after the ICCM ECC pad of the default build.
-2. The pre-hand-off self-check runs and returns its token. A failed per-check compare,
+2. The pre-hand-off self-check runs, with its two checks of the entry record pair, and
+   returns its token. A failed per-check compare,
    iteration-counter compare or tally (SEP-ROM-HOFF-050), or a token that differs from its
    expected value at the caller's compare, halts with `0xF004`. Only when the self-check and
    the token compare pass does the ROM report `EXEC_IMAGE` and then `STARTING_BL1` with the
@@ -2959,13 +2984,23 @@ integrity-checks the block via these.
    locked BL1-region rule under `mseccfg.RLB=1` (SEP-ROM-PMP-080, <<sec:pmp_mechanism>>).
    The release shall be the last write before the jump sequence. A release that does not
    read back is fatal with `ROM_ERR_HANDOFF_SELFCHECK_FAILED`.
+   Before the `EXEC_IMAGE` report, the ROM loads the entry record once. That value selects
+   the released rule, ICCM (entry 5 of <<tbl:pmp_regions>>) when the value lies in ICCM, else
+   SEP SRAM (entry 3), and is the entry of item 4. On a build without
+   `BL1_SRAM_EXEC_ENABLE`, a value outside ICCM comes only from a fault after the self-check;
+   the release then opens SEP SRAM, and item 4 moves the first fetch 2 GiB from that value,
+   out of every executable region unless that value lies in `0x9000_0000` to `0x9004_FFFF`.
 4. Control transfers to `load_addr + entry_point` (SEP-ROM-MAN-050/-060) with the self-check
-   token folded in: `mepc` receives `(load_addr + entry_point) XOR s`, where `s` is 0 for the
-   expected token and `0x8000_0000` for every other token. Every other token therefore places
-   `mepc` 2 GiB away from the entry, outside the released BL1 region and the Boot ROM, the
-   only regions executable after the release, for both the SEP SRAM and the ICCM destination
-   (<<tbl:pmp_regions>>); in the default `PMP_ENABLE=1` build the first fetch takes an
-   instruction-access fault.
+   token and the entry record pair folded in: `mepc` receives `v XOR s`, where `v` is the
+   entry record value loaded once in item 3, and `s` is `0x8000_0000` when the token differs
+   from its expected value or `v` differs from the complement of the complement word, and 0
+   otherwise. The two conditions are combined with OR, not XOR, so two wrong terms cannot
+   cancel. A wrong token therefore places `mepc` 2 GiB away from the entry, outside the
+   released BL1 region and the Boot ROM, the only regions executable after the release, for
+   both the SEP SRAM and the ICCM destination (<<tbl:pmp_regions>>); in the default
+   `PMP_ENABLE=1` build the first fetch takes an instruction-access fault. A record pair that
+   disagrees places `mepc` 2 GiB away from `v` in the same way; the Pre-Hand-off Self-Check
+   section names the values this does not cover.
    [[req-SEP-ROM-HOFF-070]]*[SEP-ROM-HOFF-070]* The jump shall order memory correctly for
    freshly written code: `mepc ← entry` (with the token folded in), `fence.i` (IFU sees the
    new SRAM contents), `fence` (stores complete), then `mret`. The ROM never expects control back; the only
@@ -2982,6 +3017,9 @@ start
 :gates marked during boot:
 MANIFEST, CRYPTO, HASH, FUSELOCK
 (gate_ok bit set, gate_inv bit cleared);
+:derive BL1 entry twice: located TOC entry,
+then a second TOC parse;
+:record entry = first, entry_inv = NOT second;
 :copy BL1 image to TOC load_addr;
 :checks list, each with its own pass constant:
 1. gate_ok/gate_inv match expected pair (a)
@@ -2989,7 +3027,9 @@ MANIFEST, CRYPTO, HASH, FUSELOCK
 3. manifest locus (a)
 4. manifest locus (b) - independent
 5. fuse locks (a)
-6. fuse locks (b) - independent;
+6. fuse locks (b) - independent
+7. entry == NOT entry_inv (a)
+8. entry == NOT entry_inv (b) - independent;
 while (for each check, fail-fast)
   if (return == its pass constant ?) then (yes)
     :token += return;
@@ -3014,10 +3054,12 @@ if (caller: token == expected ?) then (no)
   :halt 0xF004;<<#ffe0e0>>
   detach
 else (yes)
+  :v <- entry (one load);
   :report EXEC_IMAGE, STARTING_BL1;
-  :release PMP fence for BL1 region;
-  :mepc <- (load_addr + entry_point)
-  XOR token skew (0 for the expected token),
+  :release PMP fence of the region v selects
+  (ICCM if v is in ICCM, else SEP SRAM);
+  :mepc <- v XOR skew (0 for the expected token
+  and v == NOT entry_inv, else 0x8000_0000),
   fence.i, fence, mret;
   :BL1 executing;<<#e6f0f8>>
   detach
@@ -3249,9 +3291,9 @@ itself, SEP-ROM-STRAP-020).
 |`ROM_ERR_FUSE_SECRETS_NOT_LOCKED` |`0xF003` |Fuse-secret lock verification failed
 (<<sec:handoff>>).
 |`ROM_ERR_HANDOFF_SELFCHECK_FAILED` |`0xF004` |Pre-hand-off self-check failed: a per-check
-compare of the gate ledger, manifest locus or fuse-lock re-verification, the iteration
-counter, or the final tally of the counters and the accumulated token; or the caller's token
-compare failed; or the PMP release did not read back (<<sec:handoff>>).
+compare of the gate ledger, manifest locus, fuse-lock re-verification or BL1 entry record,
+the iteration counter, or the final tally of the counters and the accumulated token; or the
+caller's token compare failed; or the PMP release did not read back (<<sec:handoff>>).
 |`ROM_ERR_ROM_HASH_MISMATCH` |`0xF005` |ROM self-hash recompute mismatch (or unparsable
 embedded hash) (<<sec:boot_measurement>>).
 |`ROM_ERR_MEASUREMENT_FAILED` |`0xF006` |Measurement enrollment failed (hash engine)
@@ -3456,13 +3498,14 @@ DEM-010..050
 `sp` equal to `__stack_top` |`0xF001`; `0xF00A` |Both at [S28], before [S29] and outside the
 pre-hand-off self-check: the canary in `rom_main()`, then the `sp` compare in the reset stub.
 HOFF-010/-020
-|Gate ledger |`gate_ok`/`gate_inv` twice, doubled invariants, per-check pass constants,
-iteration counter, accumulated token |full expected set, complements agree, each return equal
-to its pass constant, tally exact, token equal to its expected value at the caller |`0xF004`;
-trap handler for the backstops |[S29], after the BL1 copy, before `EXEC_IMAGE`,
-`STARTING_BL1` and the PMP release + jump. Backstops: an illegal instruction after every
-failure call and the token folded into the jump address halt through the trap handler under
-SEP-ROM-CPU-070. HOFF-040/-050
+|Gate ledger |`gate_ok`/`gate_inv` twice, doubled invariants, BL1 entry record pair twice,
+per-check pass constants, iteration counter, accumulated token |full expected set,
+complements agree, entry record equal to the complement of its complement word, each return
+equal to its pass constant, tally exact, token equal to its expected value at the caller
+|`0xF004`; trap handler for the backstops |[S29]: entry recorded before the BL1 copy; checks
+after it, before `EXEC_IMAGE`, `STARTING_BL1` and the PMP release + jump. Backstops: an
+illegal instruction after every failure call, and the token and the record pair folded into
+the jump address, halt through the trap handler under SEP-ROM-CPU-070. HOFF-040/-050
 |===
 
 [appendix]
@@ -3539,10 +3582,10 @@ ESRC → CSRNG → EDN chain lazily from the crypto callbacks that need it, lock
 source-selection configuration, and fails the boot with an attributable status if any stage
 does not come up. The whole-chain testbench grant it replaces is unused; simulation now
 forces only the ESRC noise source. |<<sec:entropy>>
-|Handoff self-check ledger |*closed* |The doubled gate-ledger compare and the doubled
-manifest-locus and fuse-lock re-verification run at [S29] after the BL1 copy and before
-`EXEC_IMAGE`, `STARTING_BL1` and the PMP release, and the jump consumes their token
-(SEP-ROM-HOFF-040/-050). |<<sec:handoff>>
+|Handoff self-check ledger |*closed* |The doubled gate-ledger compare, the doubled
+manifest-locus and fuse-lock re-verification and the doubled BL1 entry-record check run at
+[S29] after the BL1 copy and before `EXEC_IMAGE`, `STARTING_BL1` and the PMP release, and the
+jump consumes their token and the entry record (SEP-ROM-HOFF-040/-050). |<<sec:handoff>>
 |Stack canary / stack-top at hand-off |*closed* |The canary re-check is the separate [S28]
 check (`0xF001`), the last check of `rom_main()`, after the crypto stages where the stack
 actually peaks. The stack-top check (SEP-ROM-HOFF-020) follows it in the reset stub, which
@@ -3806,8 +3849,9 @@ returns, before [S29]
 re-verified |<<sec:handoff>>
 |<<req-SEP-ROM-HOFF-040,SEP-ROM-HOFF-040>> |Gate ledger: full set + complement agree
 |<<sec:handoff>>
-|<<req-SEP-ROM-HOFF-050,SEP-ROM-HOFF-050>> |Doubled invariants, per-check pass constants,
-fail-fast, counter + token tally, token consumed by the jump
+|<<req-SEP-ROM-HOFF-050,SEP-ROM-HOFF-050>> |Doubled invariants, BL1 entry record pair,
+per-check pass constants, fail-fast, counter + token tally, token and record pair consumed by
+the jump
 |<<sec:handoff>>
 |<<req-SEP-ROM-HOFF-060,SEP-ROM-HOFF-060>> |PMP release only after self-check, last write
 |<<sec:handoff>>

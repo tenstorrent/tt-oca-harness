@@ -6,20 +6,29 @@ no_cpu / +skip_fuse_sense / +esrc_noise_force. A short
 health-test window plus stuck forced noise accumulates one failing
 window and trips ``ALERT_THRESHOLD``. Proves ``MAIN_SM_STATUS.ALERT``,
 ``INTR_STATUS.PERSISTENT_FAILURE``, and ``sep_internal_interrupts[15]``
-(PIC source 16), then leaves AlertHang and W1C-clears both bits to 0.
+(PIC source 16), then leaves AlertHang, requires all three still at 1, and
+W1C-clears both bits, which takes the bits and PIC source 16 to 0.
 Health-test quality stays out of scope.
 
 The same trip also reads the alert bookkeeping: ANY_FAIL_COUNT is denominated in
-failing windows, ALERT_FAIL_COUNTS attributes the trip to the repetition lane,
+failing windows (sampled at every trip poll, it steps by one and passes through
+each value below the threshold), REPCNT_TOTAL_FAILS and
+ALERT_FAIL_COUNTS.REPCNT_FAIL_COUNT (when its baseline is below saturation)
+rise above their pre-arm baseline and so
+attribute the trip to the repetition lane,
 HEALTH_TEST_STATUS and every per-generator status byte latch bit 0
 (repetition; every lane is held at 0), and MAIN_SM_STATUS.ERR must stay 0
 so PERSISTENT_FAILURE is attributable to AlertHang rather than to a counter or
 state fault. The health tests run from reset on the stuck noise, so before the
-sweep ``CTRL-HT-CLEAR`` disables them and W1C-clears every status latch they set
-since reset; the trip re-enables them. ``INFO-HT-RSVD`` logs the reserved bits 1:2 and 6:7 of
-HEALTH_TEST_STATUS and of the per-generator status bytes: the RDL allocates them
-and states no value. An opening INTR_TEST sweep, before the trip, drives each interrupt
-source the RDL defines on its own, from ``INTR_STATUS`` = 0 and PIC source 16 at 0.
+sweep ``CTRL-HT-CLEAR`` disables them, cycles CTRL.MODULE_ENABLE 0 then 1 (read back
+under ``CTRL-MODULE-OFF`` and ``CTRL-MODULE-ON``) so the alert counters can start the
+trip below saturation, and W1C-clears every status latch they set since reset; the
+trip re-enables them. ``CTRL-TRIP-BASELINE`` reads MAIN_SM_STATUS.ALERT and ERR,
+HEALTH_TEST_STATUS and the generator bytes as 0 after the sweep and before the arm,
+with no write to them in between, so a latch read 1 at the trip was set by the trip.
+``INFO-HT-RSVD`` logs the reserved bits 1:2 and 6:7 of HEALTH_TEST_STATUS and of the
+per-generator status bytes: the RDL allocates them and states no value. An opening
+INTR_TEST sweep, before the trip, drives each interrupt source the RDL defines on its own, from ``INTR_STATUS`` = 0 and PIC source 16 at 0.
 Each source must set only its own bit and clear on W1C, which leaves ``INTR_STATUS``
 = 0 and PIC source 16 at 0. While the source is set with every enable set, PIC source
 16 is graded 1: for ``PERSISTENT_FAILURE`` under ``CHK-INTR-TEST``, and for each other
@@ -31,7 +40,7 @@ with a partner j != i; one INTR_TEST write sets both. A write of one to i leaves
 j set (``INTR_STATUS`` fields are woclr, ``entropy_source.rdl``:108-166; ``INTR_TEST``
 fields are singlepulse, :212-262), and a write of one to j leaves ``INTR_STATUS`` = 0
 and PIC source 16 at 0. While only j is set, PIC source 16 is graded 1 (the ESRC
-interrupt is source 16, ``hw/sys/sep/doc/interrupts.adoc``:22-24, :109-111): under
+interrupt is source 16, ``hw/sys/sep/doc/interrupts.adoc``:22-24, :110-112): under
 ``CHK-INTR-PAIR-W1C`` when j is ``PERSISTENT_FAILURE`` (entropy_source.rdl:193), and
 under ``CHK-INTR-PAIR-PIC16`` for any other j (entropy_source.rdl:173-208). One pair
 per seed has j = ``PERSISTENT_FAILURE``; the PASS line counts those pairs
@@ -57,8 +66,10 @@ from env.sep_seeded_rng import SepSeededRng
 from sep_base_test import sep_base_test
 from sep_reg_meta import ENTROPY_SOURCE
 from seq_lib.sep_esrc_alert_seq import (
+    ALERT_BIT,
+    ALERT_FAIL_MAX,
     ALERT_MASK,
-    ANY_FAIL_SLACK,
+    ERR_BIT,
     ERR_MASK,
     GENERATOR_HEALTH_ADDR,
     HEALTH_RSVD_MASK,
@@ -124,12 +135,24 @@ class sep_esrc_alert_delivery_test(sep_base_test):
         INTR_STATUS.HEALTH_TEST_FAILED, HEALTH_TEST_STATUS and the per-generator
         status bytes before bring-up ends. "Disabling a test clears its state", so
         with ENABLE = 0 no fail signal re-drives a latch and W1C clears it. The
-        trip re-enables the tests, so its bit-0 latch grades start from 0.
+        trip re-enables the tests, so its bit-0 latch grades start from 0. Before
+        the W1C, a CTRL.MODULE_ENABLE 0-to-1 cycle restarts the failure counts.
         """
         await esrc.disable_health_tests()
         await self._check_field(
             esrc, "CTRL-HT-OFF", ESRC_HEALTH_TEST_CTRL, "HEALTH_TEST_CTRL", "ENABLE", 0
         )
+        # The reset-on tests saturate the 4-bit ALERT_FAIL_COUNTS lanes. A
+        # CTRL.MODULE_ENABLE 0-to-1 transition restarts startup health testing
+        # (hw/ip/entropy_source/doc/architecture.adoc:125) and the
+        # <lane>_TOTAL_FAILS counts (entropy_source.rdl:821). The spec states no
+        # clear of ALERT_FAIL_COUNTS, so the trip grades its rise only from a
+        # baseline below saturation and does not grade the clear. With every
+        # test off until the arm, no failure moves a count before the arm.
+        await esrc.set_module_enable(0)
+        await self._check_field(esrc, "CTRL-MODULE-OFF", ESRC_CTRL, "CTRL", "MODULE_ENABLE", 0)
+        await esrc.set_module_enable(1)
+        await self._check_field(esrc, "CTRL-MODULE-ON", ESRC_CTRL, "CTRL", "MODULE_ENABLE", 1)
         st = await esrc.read_intr()
         ht = await esrc.read_health_status()
         gen = await esrc.read_generator_health()
@@ -155,6 +178,56 @@ class sep_esrc_alert_delivery_test(sep_base_test):
             f"CTRL-HT-CLEAR FAIL: after ENABLE=0 and W1C {text}, expected all 0"
         )
         self.logger.info("CTRL-HT-CLEAR PASS: after ENABLE=0 and W1C %s", text)
+
+    def _check_any_fail_steps(self, trace: list[int]) -> None:
+        """CHK-ANY-FAIL-WINDOWS: ANY_FAIL_COUNT steps by one failing window at a time.
+
+        ``trace`` is the pre-arm value followed by one sample per trip poll; the
+        last sample is the poll that saw the trip. A poll is shorter than one
+        health-test window, so a window counter ("one count per health-test
+        window in which any test failed", hw/ip/entropy_source/doc/architecture.adoc)
+        changes by +1 between polls, while a counter of per-test failures jumps
+        by the number of tests that failed in the window. An accepted passing
+        window clears the count (entropy_source.rdl ALERT_SUMMARY_FAIL_COUNTS),
+        so a drop to 0 before the trip is legal. From the last 0, every value
+        1..THRESHOLD-1 must be seen by the poll that saw the trip.
+        """
+        last = len(trace) - 1
+        zeros = [k for k in range(last) if trace[k] == 0]
+        runs: list[str] = []
+        for k, v in enumerate(trace):
+            if k == 0 or v != trace[k - 1]:
+                runs.append(str(v))
+        text = "->".join(runs)
+        assert zeros, (
+            f"CTRL-ANY-FAIL-START FAIL: ANY_FAIL_COUNT never read 0 before the trip "
+            f"(polls {text}); the failing-window run has no start to grade from"
+        )
+        self.logger.info(
+            "CTRL-ANY-FAIL-START PASS: ANY_FAIL_COUNT read 0 at poll %d of %d", zeros[-1], last
+        )
+        bad = [
+            (k, a, b)
+            for k, (a, b) in enumerate(zip(trace, trace[1:]), start=1)
+            if b != a and b != a + 1 and not (b == 0 and k < last)
+        ]
+        assert not bad, (
+            f"CHK-ANY-FAIL-WINDOWS FAIL: ANY_FAIL_COUNT changed by other than +1 between "
+            f"polls (poll, from, to) {bad}; polls {text}"
+        )
+        seen = set(trace[zeros[-1] :])
+        missing = [v for v in range(1, TRIP_THRESHOLD) if v not in seen]
+        assert not missing, (
+            f"CHK-ANY-FAIL-WINDOWS FAIL: ANY_FAIL_COUNT skipped {missing} up to the trip; "
+            f"polls {text}"
+        )
+        self.logger.info(
+            "CHK-ANY-FAIL-WINDOWS PASS: ANY_FAIL_COUNT stepped +1 per change over %d polls "
+            "and read each of 1..%d by the trip: %s",
+            last,
+            TRIP_THRESHOLD - 1,
+            text,
+        )
 
     def _irq_bit(self) -> int:
         vec = self.rd_known(cocotb.top.sep_internal_interrupts_probe_o, mask=1 << IRQ_AGG_IDX)
@@ -251,11 +324,41 @@ class sep_esrc_alert_delivery_test(sep_base_test):
             f"PERSISTENT_FAILURE 0x{PF_MASK:08x}"
         )
         self.logger.info("CTRL-PF-ENABLE PASS: INTR_ENABLE reads 0x%08x", en)
+        # ALERT, ERR and the health-status latches are sticky (entropy_source.rdl
+        # MAIN_SM_STATUS, HEALTH_TEST_STATUS), and the sweep and the pair walk pulse
+        # PERSISTENT_FAILURE and HEALTH_TEST_FAILED. With these read 0 here and no
+        # write since CTRL-HT-CLEAR, a latch read 1 at the trip was set by the trip.
+        sm = await esrc.read_main_sm()
+        ht = await esrc.read_health_status()
+        gen = await esrc.read_generator_health()
+        text = (
+            f"MAIN_SM_STATUS.ALERT={(sm & ALERT_MASK) >> ALERT_BIT} "
+            f"MAIN_SM_STATUS.ERR={(sm & ERR_MASK) >> ERR_BIT} HEALTH_TEST_STATUS=0x{ht:02x} "
+            f"generators={[f'0x{v:02x}' for v in gen]}"
+        )
+        assert (sm & (ALERT_MASK | ERR_MASK)) == 0 and ht == 0 and not any(gen), (
+            f"CTRL-TRIP-BASELINE FAIL: {text} before the arm, expected all 0; a latch "
+            "set before the trip makes the trip grades of it vacuous"
+        )
+        self.logger.info(
+            "CTRL-TRIP-BASELINE PASS: %s before the arm, no write to them since CTRL-HT-CLEAR", text
+        )
         # <lane>_TOTAL_FAILS clears only on a MODULE_ENABLE rising edge
         # (entropy_source.rdl), and nothing from CTRL-HT-CLEAR to the trip pulses
         # it, so the trip is attributed by the growth from this snapshot.
         totals_before = await esrc.read_total_fails()
         self.logger.info("CTRL-FAIL-ATTRIB-SNAPSHOT: totals before the arm %s", totals_before)
+        # The health tests are off from CTRL-HT-CLEAR until the arm, so the alert
+        # counters and ANY_FAIL_COUNT hold still here: the trip grades them against
+        # this baseline.
+        base_alert = await esrc.read_alert_fail_counts()
+        any_trace = [await esrc.read_any_fail_count()]
+        self.logger.info(
+            "INFO-TRIP-BASELINE ANY_FAIL_COUNT=%d totals=%s alert counters=%s before the arm",
+            any_trace[0],
+            totals_before,
+            base_alert,
+        )
         await esrc.arm_failing_windows()
         await self._check_arm(esrc)
 
@@ -267,15 +370,25 @@ class sep_esrc_alert_delivery_test(sep_base_test):
             await RisingEdge(dut.clk_i)
             if cycle % _TRIP_POLL_EVERY != 0:
                 continue
+            any_trace.append(await esrc.read_any_fail_count())
             sm = await esrc.read_main_sm()
             st = await esrc.read_intr()
             irq = self._irq_bit()
             if (sm & ALERT_MASK) and (st & PF_MASK) and irq:
                 break
         else:
+            sampled = f"sm=0x{sm:08x} st=0x{st:08x} irq={irq}"
+            assert sm & ALERT_MASK, (
+                f"CHK-ALERT FAIL: no persistent trip in {_TRIP_TIMEOUT_CYCLES} cycles {sampled}"
+            )
+            assert st & PF_MASK, (
+                f"CHK-PERSISTENT-FAILURE FAIL: INTR_STATUS.PERSISTENT_FAILURE=0, expected 1, "
+                f"with MAIN_SM_STATUS.ALERT=1 after {_TRIP_TIMEOUT_CYCLES} cycles {sampled}"
+            )
             raise AssertionError(
-                f"CHK-ALERT FAIL: no persistent trip in {_TRIP_TIMEOUT_CYCLES} "
-                f"cycles sm=0x{sm:08x} st=0x{st:08x} irq={irq}"
+                f"CHK-PIC-16 FAIL: sep_internal_interrupts[{IRQ_AGG_IDX}] (PIC source 16)=0, "
+                f"expected 1, with MAIN_SM_STATUS.ALERT=1 and INTR_STATUS.PERSISTENT_FAILURE=1 "
+                f"after {_TRIP_TIMEOUT_CYCLES} cycles {sampled}"
             )
         self.logger.info("CHK-ALERT PASS: MAIN_SM_STATUS.ALERT=1 after threshold")
         self.logger.info("CHK-PERSISTENT-FAILURE PASS: INTR_STATUS.PERSISTENT_FAILURE=1")
@@ -295,21 +408,23 @@ class sep_esrc_alert_delivery_test(sep_base_test):
             "PERSISTENT_FAILURE came from the alert threshold"
         )
 
+        self._check_any_fail_steps(any_trace)
+
         # entropy_source.rdl ALERT_SUMMARY_FAIL_COUNTS counts "consecutive
         # health-test windows containing any failure", so the counter is
         # denominated in failing WINDOWS. ALERT_FAIL_COUNTS counts the individual
         # per-test failures instead, so the sum of its lanes bounds
-        # ANY_FAIL_COUNT from above. Both halves are needed: the lower bound alone
-        # is implied by the alert comparator that already fired, and the upper
-        # bound is what rejects a build that counts events where the register is
-        # documented to count windows.
+        # ANY_FAIL_COUNT from above. This read follows the trip poll by less than
+        # one health-test window, so, as between two polls, the count is the
+        # trip-poll value or one more.
+        trip_cnt = any_trace[-1]
         any_fail = await esrc.read_any_fail_count()
         alert_counts = await esrc.read_alert_fail_counts()
         lane_pulses = sum(alert_counts.values())
-        assert TRIP_THRESHOLD <= any_fail <= TRIP_THRESHOLD + ANY_FAIL_SLACK, (
-            f"CHK-ANY-FAIL-WINDOWS FAIL: ANY_FAIL_COUNT={any_fail} outside "
-            f"[{TRIP_THRESHOLD}, {TRIP_THRESHOLD + ANY_FAIL_SLACK}] at the trip; "
-            f"per-lane pulses {alert_counts}"
+        assert TRIP_THRESHOLD <= trip_cnt <= any_fail <= trip_cnt + 1, (
+            f"CHK-ANY-FAIL-WINDOWS FAIL: ANY_FAIL_COUNT={any_fail} at the read after "
+            f"the trip, trip poll read {trip_cnt}; expected >= {TRIP_THRESHOLD} and the "
+            f"trip-poll value or one window more; per-lane pulses {alert_counts}"
         )
         assert lane_pulses >= any_fail, (
             f"CHK-ANY-FAIL-WINDOWS FAIL: per-lane fail pulses {lane_pulses} below "
@@ -317,11 +432,11 @@ class sep_esrc_alert_delivery_test(sep_base_test):
             f"failing lane ({alert_counts})"
         )
         self.logger.info(
-            "CHK-ANY-FAIL-WINDOWS PASS: ANY_FAIL_COUNT=%d window(s) in "
-            "[%d, %d], under %d per-lane fail pulses %s",
+            "CHK-ANY-FAIL-WINDOWS PASS: ANY_FAIL_COUNT=%d window(s) (trip poll %d, "
+            ">= %d, at most +1), under %d per-lane fail pulses %s",
             any_fail,
+            trip_cnt,
             TRIP_THRESHOLD,
-            TRIP_THRESHOLD + ANY_FAIL_SLACK,
             lane_pulses,
             alert_counts,
         )
@@ -333,6 +448,7 @@ class sep_esrc_alert_delivery_test(sep_base_test):
         # -- so the total must cover the alert counter. The reverse does not
         # hold: an accepted passing window ends the alert sequence, so a lane's
         # alert counter can return to zero while its total keeps the history.
+        # The trip grades each rise over the pre-arm baseline, not a value.
         totals = await esrc.read_total_fails()
         rep_growth = totals["REPCNT"] - totals_before["REPCNT"]
         assert rep_growth > 0, (
@@ -340,6 +456,24 @@ class sep_esrc_alert_delivery_test(sep_base_test):
             f"({totals_before['REPCNT']} -> {totals['REPCNT']}) from the arm to the trip "
             f"with stuck noise and REPETITION_LIMIT=5; the trip was not attributed to the "
             f"repetition test (totals={totals})"
+        )
+        if base_alert["REPCNT"] < ALERT_FAIL_MAX:
+            assert alert_counts["REPCNT"] > base_alert["REPCNT"], (
+                f"CHK-FAIL-ATTRIB FAIL: ALERT_FAIL_COUNTS.REPCNT_FAIL_COUNT="
+                f"{alert_counts['REPCNT']} at the trip, not above {base_alert['REPCNT']} "
+                f"before the arm, with stuck noise and REPETITION_LIMIT=5; the alert "
+                f"sequence was not attributed to the repetition test "
+                f"(alert counters {alert_counts})"
+            )
+            alert_grade = "graded"
+        else:
+            alert_grade = "saturated before the arm, logged"
+        self.logger.info(
+            "INFO-ALERT-REPCNT ALERT_FAIL_COUNTS.REPCNT_FAIL_COUNT %d before the arm, %d at "
+            "the trip (%s)",
+            base_alert["REPCNT"],
+            alert_counts["REPCNT"],
+            alert_grade,
         )
         for lane, alert_count in alert_counts.items():
             assert totals[lane] >= alert_count, (
@@ -394,9 +528,10 @@ class sep_esrc_alert_delivery_test(sep_base_test):
         await self._check_field(esrc, "CTRL-MODULE-OFF", ESRC_CTRL, "CTRL", "MODULE_ENABLE", 0)
         sm_before_w1c = await esrc.read_main_sm()
         st_before_w1c = await esrc.read_intr()
-        assert (sm_before_w1c & ALERT_MASK) and (st_before_w1c & PF_MASK), (
-            f"CHK-W1C FAIL: MODULE_ENABLE=0 already cleared ALERT/PF "
-            f"(sm=0x{sm_before_w1c:08x} st=0x{st_before_w1c:08x}); "
+        irq_before_w1c = self._irq_bit()
+        assert (sm_before_w1c & ALERT_MASK) and (st_before_w1c & PF_MASK) and irq_before_w1c, (
+            f"CHK-W1C FAIL: MODULE_ENABLE=0 already cleared ALERT/PF/PIC source 16 "
+            f"(sm=0x{sm_before_w1c:08x} st=0x{st_before_w1c:08x} irq={irq_before_w1c}); "
             "the W1C write would have been a no-op"
         )
         await esrc.w1c_alert()
@@ -409,7 +544,8 @@ class sep_esrc_alert_delivery_test(sep_base_test):
         )
         assert irq == 0, "CHK-W1C FAIL: PIC source 16 still asserted"
         self.logger.info(
-            "CHK-W1C PASS: ALERT and PERSISTENT_FAILURE read back 0; sep_internal_interrupts[%d]=0",
+            "CHK-W1C PASS: ALERT, PERSISTENT_FAILURE and sep_internal_interrupts[%d] read 1 "
+            "after MODULE_ENABLE=0 and 0 after the W1C",
             IRQ_AGG_IDX,
         )
 

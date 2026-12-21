@@ -35,6 +35,8 @@ its bit 1.
 
 Seed plan. ``draw_rep`` turns one ``SepSeededRng`` into every RAND-REP value of
 the integrity and change legs and returns the ``INFO-DRAW`` lines the leaf logs.
+The single-rail points of the demotion field cover both groups: the first rail
+draws its group, and the second rail takes the other one.
 """
 
 from __future__ import annotations
@@ -342,6 +344,8 @@ def draw_rep(rng) -> RepPlan:
     for f in range(N_FIELDS):
         for rail in RAILS:
             pt = _draw_point(rng, f, rail)
+            if f == F_DEM and rail == RAILS[1]:
+                pt = FlipPoint(f, rail, 1 - p.single[-1].word, pt.bit)
             p.single.append(pt)
             p.draws.append((f"single.{FIELD_NAMES[f]}.{rail}", f"w{pt.word}.b{pt.bit}"))
     for f in range(N_FIELDS):

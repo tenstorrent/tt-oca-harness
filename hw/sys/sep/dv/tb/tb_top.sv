@@ -1441,6 +1441,11 @@ module sep_uvm_top
     // SPI host fatal_fault alert sender output (read-only XMR, no force).
     assign spi_alert_tx_probe_o =
         `SEP_CORE.u_sep_io.u_sep_ot_spi_wrap.u_spi_host.alert_tx_o[0];
+    // SPI host register read-mux data on each software read (read-only XMR, no force).
+`define SPI_HOST_REG `SEP_CORE.u_sep_io.u_sep_ot_spi_wrap.u_spi_host.u_reg
+    assign spi_host_reg_rd_probe_o = `SPI_HOST_REG.reg_re ?
+        {`SPI_HOST_REG.reg_rdata, `SPI_HOST_REG.reg_addr, 1'b1} : '0;
+`undef SPI_HOST_REG
     // SEP_TEST_CTRL read strobe (read-only XMR, no force).
     assign sep_test_ctrl_rd_probe_o =
         `SEP_CORE.u_sep_system_peripherals.u_sep_system_csr.u_sep_cpu_ctrl_reg.decoded_reg_strb.SEP_TEST_CTRL;
@@ -2481,12 +2486,14 @@ module sep_uvm_top
     assign pr_cpu_lsu_arlen_o    = '0;
     assign pr_cpu_lsu_arsize_o   = '0;
 `endif
-    // PR-DMA-RAW: AxPROT of the raw secure DMA master request.
+    // PR-DMA-RAW: address and AxPROT of the raw secure DMA master request.
     assign pr_dma_raw_awvalid_o = `SEP_CORE.u_sep_dma_wrap.dma_axi_req_raw.aw_valid;
     assign pr_dma_raw_awready_o = `SEP_CORE.u_sep_dma_wrap.dma_axi_resp_raw.aw_ready;
+    assign pr_dma_raw_awaddr_o  = `SEP_CORE.u_sep_dma_wrap.dma_axi_req_raw.aw.addr;
     assign pr_dma_raw_awprot_o  = `SEP_CORE.u_sep_dma_wrap.dma_axi_req_raw.aw.prot;
     assign pr_dma_raw_arvalid_o = `SEP_CORE.u_sep_dma_wrap.dma_axi_req_raw.ar_valid;
     assign pr_dma_raw_arready_o = `SEP_CORE.u_sep_dma_wrap.dma_axi_resp_raw.ar_ready;
+    assign pr_dma_raw_araddr_o  = `SEP_CORE.u_sep_dma_wrap.dma_axi_req_raw.ar.addr;
     assign pr_dma_raw_arprot_o  = `SEP_CORE.u_sep_dma_wrap.dma_axi_req_raw.ar.prot;
     // PR-ALIAS input: the request into u_local_master_remap_wrap.
     assign pr_alias_in_awvalid_o = `SEP_CORE.u_sep_system_peripherals.sep_system_peripheral_56_axi_req.aw_valid;
@@ -2812,8 +2819,8 @@ module sep_uvm_top
     // (sep_crypto_abr_wrapper.sv, single slave: hready is hreadyout).
     // abr_ahb_xfer_cnt_q counts the accepted address phases (HTRANS NONSEQ or
     // SEQ with HREADYOUT high), abr_ahb_wait_cnt_q the clocks with HREADYOUT
-    // low, abr_ahb_err_cnt_q the clocks with HRESP high. Monitor-only; 0 in a
-    // build without Adams Bridge.
+    // low, abr_ahb_err_cnt_q the clocks with HRESP not 0 (high, X or Z).
+    // Monitor-only; 0 in a build without Adams Bridge.
 `ifdef SEP_ABR_EN
 `define ABR_AHB `SEP_CORE.u_sep_crypto.u_sep_crypto_abr_wrapper_s3c_scan
     logic [31:0] abr_ahb_xfer_cnt_q, abr_ahb_wait_cnt_q, abr_ahb_err_cnt_q;
@@ -2826,7 +2833,7 @@ module sep_uvm_top
             if (`ABR_AHB.ab_htrans[1] && `ABR_AHB.ab_hreadyout)
                 abr_ahb_xfer_cnt_q <= abr_ahb_xfer_cnt_q + 32'd1;
             if (!`ABR_AHB.ab_hreadyout) abr_ahb_wait_cnt_q <= abr_ahb_wait_cnt_q + 32'd1;
-            if (`ABR_AHB.ab_hresp) abr_ahb_err_cnt_q <= abr_ahb_err_cnt_q + 32'd1;
+            if (`ABR_AHB.ab_hresp !== 1'b0) abr_ahb_err_cnt_q <= abr_ahb_err_cnt_q + 32'd1;
         end
     end
 `undef ABR_AHB
@@ -3263,6 +3270,28 @@ module sep_uvm_top
     /* verilator lint_on ENUMVALUE */
 
     // ------------------------------------------------------------------
+    // eFuse guard sensed RMA SiP pair inject.
+    // ------------------------------------------------------------------
+    // The shadow logic always loads sensed_rma_sip_diff as an encoder output
+    // pair, so the guard never sees a broken pair from a frontdoor. While
+    // efuse_rma_sip_inject_i is 1, the guard input sensed_rma_sip_diff_i is forced to
+    // efuse_rma_sip_inject_val_i. The LC_STATE shadow and the LCC decoder read
+    // their own copy and are not forced. Re-issued every clock for Verilator,
+    // released when the input drops. No force unless the input is 1 (=== 1'b1);
+    // an undriven or X input forces nothing.
+`define EFUSE_GUARD `EFUSE_CTRL.u_efuse_guard
+    always @(negedge clk_i) begin
+        if (efuse_rma_sip_inject_i === 1'b1)
+            force `EFUSE_GUARD.sensed_rma_sip_diff_i = efuse_rma_sip_inject_val_i;
+        else
+            release `EFUSE_GUARD.sensed_rma_sip_diff_i;
+    end
+    assign efuse_rma_sip_dec_o = {`EFUSE_GUARD.sensed_rma_sip_diff_i,
+                                  `EFUSE_GUARD.sensed_rma_sip_level,
+                                  `EFUSE_GUARD.sensed_rma_sip_sigint};
+`undef EFUSE_GUARD
+
+    // ------------------------------------------------------------------
     // eFuse and lifecycle observation taps (read-only, no force).
     // ------------------------------------------------------------------
     // The post-guard fuse command at the sep output efuse_shim_command_req_o.
@@ -3505,6 +3534,22 @@ module sep_uvm_top
         end
     end
 `undef SPI_HOST_CMD_INTG_DI
+
+    // Default 0. While high, software reads of SPI host STATUS return READY 0; the READY state,
+    // other STATUS bits and other reads are unchanged. Owner: sep_rom_spi_init_fail_skip_test.
+`define SPI_HOST_STATUS_READY_QS \
+    `SEP_CORE.u_sep_io.u_sep_ot_spi_wrap.u_spi_host.u_reg.status_ready_qs
+    logic spi_host_ready_hold_forced;
+    always @(posedge clk_i) begin
+        if (spi_host_ready_hold_i === 1'b1) begin
+            force `SPI_HOST_STATUS_READY_QS = 1'b0;
+            spi_host_ready_hold_forced <= 1'b1;
+        end else if (spi_host_ready_hold_forced === 1'b1) begin
+            release `SPI_HOST_STATUS_READY_QS;
+            spi_host_ready_hold_forced <= 1'b0;
+        end
+    end
+`undef SPI_HOST_STATUS_READY_QS
 
     // While the input is high, every secure-DMA host response after the first pass_beats of a
     // transfer returns SLVERR, except during a zero fill, so a ROM memory clear still completes.
@@ -4173,6 +4218,38 @@ module sep_uvm_top
     end
     assign dma_alert_rx_probe_o = `DMA_ALERT_RX;
 `undef DMA_ALERT_RX
+
+    // ------------------------------------------------------------------
+    // WDT and SPI host alert sender inject.
+    // ------------------------------------------------------------------
+    // While wdt_alert_integ_inject_i (spi_alert_integ_inject_i) is 1, the pair
+    // {alert_p, alert_n} at the input of the watchdog (SPI host) alert receiver
+    // is forced to the two-bit value input. 2'b00 or 2'b11 is not a differential
+    // code, so the receiver signals an integrity fail with no alert pulse. Each
+    // sender always drives a differential pair, so this has no frontdoor.
+    // Re-issued every clock for Verilator, released when the input drops.
+    // No force unless the input is 1 (=== 1'b1); an undriven or X input forces
+    // nothing.
+`define WDT_ALERT_RX `SEP_CORE.u_sep_wdt_wrap.gen_alert_receivers[0].u_alert_receiver
+`define SPI_ALERT_RX \
+    `SEP_CORE.u_sep_io.u_sep_ot_spi_wrap.gen_alert_receivers[0].u_alert_receiver
+    always @(negedge clk_i) begin
+        if (wdt_alert_integ_inject_i === 1'b1)
+            force `WDT_ALERT_RX.alert_tx_i = wdt_alert_integ_inject_val_i;
+        else
+            release `WDT_ALERT_RX.alert_tx_i;
+        if (spi_alert_integ_inject_i === 1'b1)
+            force `SPI_ALERT_RX.alert_tx_i = spi_alert_integ_inject_val_i;
+        else
+            release `SPI_ALERT_RX.alert_tx_i;
+    end
+    assign wdt_alert_rx_probe_o = `WDT_ALERT_RX.alert_tx_i;
+    assign wdt_alert_rx_terms_o = {`WDT_ALERT_RX.alert_o, `WDT_ALERT_RX.integ_fail_o};
+    assign spi_alert_rx_probe_o = `SPI_ALERT_RX.alert_tx_i;
+    assign spi_alert_rx_terms_o = {`SEP_CORE.u_sep_io.u_sep_ot_spi_wrap.alert_err_q,
+                                   `SPI_ALERT_RX.alert_o, `SPI_ALERT_RX.integ_fail_o};
+`undef WDT_ALERT_RX
+`undef SPI_ALERT_RX
 
     // +sep_otbn_cmd_drop -- fault injection, off by default. Makes OTBN ignore
     // every command write, leaving the block powered, idle and error-free while
@@ -5209,6 +5286,46 @@ module sep_uvm_top
     // KM-INFIFO: the head word of the inbound FIFO of the KM mailbox
     // ({separator, data}; 0 while the FIFO is empty), every clock.
     assign km_infifo_head_o = 33'(`KM_TAP.u_mailbox.inbound_rdata);
+    // KM-KEYREG: CPU-interface terms of the five key CSR blocks, every clock.
+    // Bit i is one block: 0 OTBN, 1 AES, 2 HMAC, 3 KMAC, 4 ABR. Monitor-only.
+`define KM_KEYREG(I, R) \
+    assign km_keyreg_arvalid_o[I]    = R.s_axil_arvalid; \
+    assign km_keyreg_arready_o[I]    = R.s_axil_arready; \
+    assign km_keyreg_awvalid_o[I]    = R.s_axil_awvalid; \
+    assign km_keyreg_awready_o[I]    = R.s_axil_awready; \
+    assign km_keyreg_wvalid_o[I]     = R.s_axil_wvalid; \
+    assign km_keyreg_wready_o[I]     = R.s_axil_wready; \
+    assign km_keyreg_rvalid_o[I]     = R.s_axil_rvalid; \
+    assign km_keyreg_rready_o[I]     = R.s_axil_rready; \
+    assign km_keyreg_bvalid_o[I]     = R.s_axil_bvalid; \
+    assign km_keyreg_bready_o[I]     = R.s_axil_bready; \
+    assign km_keyreg_arbuf_o[I]      = R.axil_arvalid; \
+    assign km_keyreg_awbuf_o[I]      = R.axil_awvalid; \
+    assign km_keyreg_wbuf_o[I]       = R.axil_wvalid; \
+    assign km_keyreg_prev_rd_o[I]    = R.axil_prev_was_rd; \
+    assign km_keyreg_ar_accept_o[I]  = R.axil_ar_accept; \
+    assign km_keyreg_aw_accept_o[I]  = R.axil_aw_accept; \
+    assign km_keyreg_resp_acked_o[I] = R.axil_resp_acked; \
+    assign km_keyreg_inflight_o[2*I +: 2] = R.axil_n_in_flight; \
+    assign km_keyreg_live_o[I]       = 1'b1;
+    `KM_KEYREG(0, `KM_CRY.u_sep_crypto_otbn_wrapper_s3c_scan.u_otbn_wrapper_key_reg)
+    `KM_KEYREG(1, `KM_CRY.u_aes_wrapper_s3c_scan.u_aes_wrapper_key_reg)
+    `KM_KEYREG(2, `KM_CRY.u_hmac_wrapper_s3c_scan.u_hmac_wrapper_key_reg)
+    `KM_KEYREG(3, `KM_CRY.u_kmac_wrapper_s3c_scan.u_kmac_wrapper_key_reg)
+`ifdef SEP_ABR_EN
+    `KM_KEYREG(4, `KM_CRY.u_sep_crypto_abr_wrapper_s3c_scan.u_abr_key_csr)
+`else
+    // Without Adams Bridge the key path ends at an error slave: no CSR block to tap.
+    assign {km_keyreg_arvalid_o[4], km_keyreg_arready_o[4], km_keyreg_awvalid_o[4],
+            km_keyreg_awready_o[4], km_keyreg_wvalid_o[4], km_keyreg_wready_o[4],
+            km_keyreg_rvalid_o[4], km_keyreg_rready_o[4], km_keyreg_bvalid_o[4],
+            km_keyreg_bready_o[4], km_keyreg_arbuf_o[4], km_keyreg_awbuf_o[4],
+            km_keyreg_wbuf_o[4], km_keyreg_prev_rd_o[4], km_keyreg_ar_accept_o[4],
+            km_keyreg_aw_accept_o[4], km_keyreg_resp_acked_o[4]} = '0;
+    assign km_keyreg_inflight_o[9:8] = '0;
+    assign km_keyreg_live_o[4] = 1'b0;
+`endif
+`undef KM_KEYREG
     // KM-FETCH: the native memory request of the KM CPU wrapper, every clock.
     assign km_mem_valid_o = `KM_TAP.u_cpu.mem_valid;
     assign km_mem_ready_o = `KM_TAP.u_cpu.mem_ready;
@@ -6751,6 +6868,7 @@ module sep_uvm_top
     assign efuse_shim_resp_hold_i   = 1'b0;
     assign dma_host_intg_inject_i   = 1'b0;
     assign spi_host_intg_inject_i   = 1'b0;
+    assign spi_host_ready_hold_i    = 1'b0;
     assign mbox_lane_inject_arm_i   = 1'b0;
     assign mbox_lane_inject_mbx_i   = '0;
     assign mbox_lane_inject_data_i  = '0;
@@ -6765,6 +6883,12 @@ module sep_uvm_top
     assign crypto_alert_inject_val_i = 1'b0;
     assign dma_alert_inject_i       = 1'b0;
     assign dma_alert_inject_val_i   = 1'b0;
+    assign wdt_alert_integ_inject_i     = 1'b0;
+    assign wdt_alert_integ_inject_val_i = 2'b01;
+    assign spi_alert_integ_inject_i     = 1'b0;
+    assign spi_alert_integ_inject_val_i = 2'b01;
+    assign efuse_rma_sip_inject_i       = 1'b0;
+    assign efuse_rma_sip_inject_val_i   = 2'b01;
     assign esrc_fifo_parity_inject_i = 1'b0;
     assign esrc_fifo_parity_bit_i   = '0;
     assign esrc_fifo_ptr_inject_i   = 1'b0;
