@@ -76,7 +76,7 @@ class smu_reset_release_sync_seq:
         # that one net.
         self.log.info(
             "composition: u_dtp.rst_n_i=%d rst_primary_smc_clk_n_o=%d (one net, two taps)",
-            sample(smu.u_dtp.rst_n_i, "u_dtp.rst_n_i"),
+            sample(smu.u_sep_dtp_wrap.u_dtp.rst_n_i, "u_dtp.rst_n_i"),
             sample(dut.rst_primary_smc_clk_n_o, "rst_primary_smc_clk_n_o"),
         )
 

@@ -79,7 +79,7 @@ REQUEST_RAISED = 1
 NET_RELEASED = 1
 NET_ASSERTED = 0
 
-WDT_REQ_PATH = "sep_wdt_timer_rst_req"
+WDT_REQ_PATH = "u_sep_dtp_wrap.sep_wdt_timer_rst_req"
 WDT_RESET_PATH = "u_smc.rst_wdt_smc_clk_no"
 WARM_RESET_PATH = "u_smc.rst_warm_smc_clk_n"
 
