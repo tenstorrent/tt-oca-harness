@@ -1306,8 +1306,7 @@ NumSramDemuxPorts
   // with no token presented.
   `OCAH_ASSERT_STATIC(
       SecDisableTokenNotUniform_A,
-      SEP_SEC_DISABLE_TOKEN_INSECURE_OK != 0 ||
-          (SEP_SEC_DISABLE_TOKEN != '0 && SEP_SEC_DISABLE_TOKEN != '1),
+      SEP_SEC_DISABLE_TOKEN_INSECURE_OK != 0 || (SEP_SEC_DISABLE_TOKEN != '0 && SEP_SEC_DISABLE_TOKEN != '1),
       "SEP_SEC_DISABLE_TOKEN must not be all zeros or all ones")
   `OCAH_ASSERT_STATIC(SecDisableTokenInsecureOkBool_A, SEP_SEC_DISABLE_TOKEN_INSECURE_OK <= 1,
                       "SEP_SEC_DISABLE_TOKEN_INSECURE_OK must be 0 or 1")
