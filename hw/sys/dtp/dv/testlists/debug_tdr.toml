@@ -41,6 +41,26 @@ tags = ["debug_tdr", "ic_reset", "jtag"]
 run_modes = ["debug_tdr"]
 
 [[tests]]
+name = "dtp_jtag_ic_reset_gate_test"
+module = { cocotb = "dtp_jtag_ic_reset_gate_test", uvm = "dtp_jtag_ic_reset_gate_test" }
+target = ["default", "bsr_disabled", "jtag_disabled"]
+seed = 1
+reseed = 2
+timeout_sec = 1800
+tags = ["debug_tdr", "ic_reset", "dbg_disable", "jtag"]
+run_modes = ["debug_tdr"]
+
+[[tests]]
+name = "dtp_ext_jtag_ports_test"
+module = { cocotb = "dtp_ext_jtag_ports_test", uvm = "dtp_ext_jtag_ports_test" }
+target = ["default", "bsr_disabled", "jtag_disabled"]
+seed = 1
+reseed = 2
+timeout_sec = 1800
+tags = ["debug_tdr", "ext_jtag", "jtag"]
+run_modes = ["debug_tdr"]
+
+[[tests]]
 name = "dtp_dbg_jtag_caps_test"
 module = { cocotb = "dtp_dbg_jtag_caps_test", uvm = "dtp_dbg_jtag_caps_test" }
 seed = 1

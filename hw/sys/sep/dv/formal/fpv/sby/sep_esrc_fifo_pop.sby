@@ -1,0 +1,54 @@
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
+#
+# Read-pointer and level invariants of the main entropy_source FIFO
+# (../../props/sep_esrc_fifo_pop_props.sv). Top sep_esrc_fifo_pop_sby_top: entropy_fifo at DEPTH
+# 64 with clr_i tied to 1'b0, as entropy_source instantiates it, and push_i, pop_i, wdata_i and
+# entropy_churn_enable_i free. Only assumption: rst_ni low in the first cycle (counted). After
+# flatten every other assume is removed and the count of the reset assume is checked.
+#
+# One task per label: the task removes every other assert after flatten and checks that its label
+# is there exactly once. A task named ast_* must PASS: the property holds unbounded. A task named
+# tw_* is a twin and must FAIL with a counterexample that replays the failure: it shows that the
+# signals of the ast_ labels move in this model, so their proofs are not vacuous. aigsmt none keeps
+# the AIGER witness and skips the SMT replay; run_sep_fv.sh replays the witness with yosys sim.
+# See ../../README.md.
+
+[tasks]
+ast_esrc_fifo_pop_needs_word
+ast_esrc_fifo_level_rise_needs_push
+tw_esrc_fifo_rptr_step
+tw_esrc_fifo_pop_from_one
+tw_esrc_fifo_pop_at_empty
+tw_esrc_fifo_level_rise
+
+[options]
+mode prove
+timeout 3600
+aigsmt none
+
+[engines]
+abc pdr
+
+[script]
+plugin -i slang
+read_slang -D FORMAL --top sep_esrc_fifo_pop_sby_top --compat vcs --single-unit --allow-use-before-declare --timescale=1ns/1ps -f sep_fv.f sep_esrc_fifo_pop_props.sv sep_esrc_fifo_pop_sby_top.sv
+hierarchy -top sep_esrc_fifo_pop_sby_top
+flatten
+chformal -assume -remove t:$assume t:$check %u n:*asm_* %d
+select -assert-count 1 t:$assume t:$check %u n:*asm_* %i
+select -set asserts t:$assert t:$check %u
+ast_esrc_fifo_pop_needs_word: select -set keep @asserts n:*ast_esrc_fifo_pop_needs_word* %i
+ast_esrc_fifo_level_rise_needs_push: select -set keep @asserts n:*ast_esrc_fifo_level_rise_needs_push* %i
+tw_esrc_fifo_rptr_step: select -set keep @asserts n:*tw_esrc_fifo_rptr_step* %i
+tw_esrc_fifo_pop_from_one: select -set keep @asserts n:*tw_esrc_fifo_pop_from_one* %i
+tw_esrc_fifo_pop_at_empty: select -set keep @asserts n:*tw_esrc_fifo_pop_at_empty* %i
+tw_esrc_fifo_level_rise: select -set keep @asserts n:*tw_esrc_fifo_level_rise* %i
+select -assert-count 1 @keep
+chformal -assert -remove @asserts @keep %d
+prep -top sep_esrc_fifo_pop_sby_top
+
+[files]
+../../build/sep_fv.f
+../../props/sep_esrc_fifo_pop_props.sv
+sep_esrc_fifo_pop_sby_top.sv

@@ -23,17 +23,18 @@
 // cluster-only reset before the outcome does not replace it.
 //
 // smu_smc_mmio_reset_cg: {kind, op, outcome}, sampled at a no-stale-response
-// outcome, one goal cell: fuse_rd_no_stale_response. The answered outcome is
+// outcome, two goal cells: fuse_rd_no_stale_response and
+// warm_rd_no_stale_response. The answered outcome is
 // not sampled: the check fails on it, so it is no goal. Every outcome, the
 // answered one included, prints INFO-SMU-SMC-MMIO-RESET-CG with the kind, the
 // op, the outcome and, for no stale response, the mechanism.
 //
-// Cells no stimulus reaches are not bins. A warm-kind cell needs a CPU MMIO
-// read outstanding at the warm leg's reset that no earlier fuse leg left
-// stale: the owner runs the fuse leg first, and its stale boot fetches stay
-// unanswered until the SEP scratch SRAM zeroing ends, after the warm leg at
-// every JTAG period the bench draws. A write cell needs a CPU MMIO store from
-// the cluster, which the all-zero SMC ROM does not issue.
+// Cells no stimulus reaches are not bins. The owner asserts the cool override
+// before it releases the fuse or the warm override (dtp-programming.adoc,
+// "IC_RESET Overrides"), so the cool leg's primary reset clears the reads each
+// of the two legs leaves stale, and the harts fetch again before the next leg:
+// both read cells are reached. A write cell needs a CPU MMIO store from the
+// cluster, which the all-zero SMC ROM does not issue.
 //
 // DISABLE CONVENTION, as in smu_rst_fcov: the gate is powergood, so the
 // resets themselves stay observable. Every leaf samples; the owner is
@@ -119,6 +120,8 @@ module smu_smc_mmio_reset_fcov (
     } {
       // {kind fuse, op rd, outcome no stale response}.
       bins fuse_rd_no_stale_response = {3'b101};
+      // {kind warm, op rd, outcome no stale response}.
+      bins warm_rd_no_stale_response = {3'b001};
     }
   endgroup
 

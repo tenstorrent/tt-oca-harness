@@ -227,6 +227,10 @@ module smu_wrapper #(
   input  logic  chiplet_is_primary_i,
   output logic [63:0]  timer_count_o,
 
+  // SMC Core Boot Address Straps
+  input  logic         smc_core_reset_vector_strap_valid_i,
+  input  logic [55:0]  smc_core_reset_vector_strap_i,
+
   // Test Mode
   input  logic  test_en_i,
   input  logic  scan_rst_ni,
@@ -532,6 +536,8 @@ module smu_wrapper #(
     .smc_init_mem_done_o,
     .chiplet_is_primary_i,
     .timer_count_o,
+    .smc_core_reset_vector_strap_valid_i,
+    .smc_core_reset_vector_strap_i,
     .test_en_i,
     .scan_rst_ni,
     .mem_repair_done_i,

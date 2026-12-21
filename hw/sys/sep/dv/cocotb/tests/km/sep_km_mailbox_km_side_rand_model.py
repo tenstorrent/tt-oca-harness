@@ -130,14 +130,28 @@ S_FLUSHED_BY_KM = _S.field_mask("SEP_IRQ_STATUS", "flushed_by_km")
 S_IRQ_IN_OVF = _S.field_mask("SEP_IRQ_STATUS", "inbound_overflow")
 S_CTRL_FLUSH = _S.field_mask("SEP_CTRL", "flush")
 S_CTRL_IN_OVF_RESP = _S.field_mask("SEP_CTRL", "inbound_overflow_resp")
+S_CTRL_UDF_RESP = _S.field_mask("SEP_CTRL", "outbound_underflow_resp")
 S_CTRL_FIELDS = _S.mask32("SEP_CTRL")
 
 # Image layout (tests/km_fw/km_rom_mbox_km.S).
 SIG_WORD = 0x80 // 4
 SIG_MAGIC = 0x4D42_4B4D
-LAYOUT_VERSION = 4
+LAYOUT_VERSION = 7
 STATE_MAGIC = 0x4D42_0000
 SYNC_WORD = 0x5359_4E43
+# A sync word that arms the KM_READ_DATA negative control: the image then writes
+# all-ones to KM_STATUS and KM_IRQ_STATUS right after its KM_READ_DATA store.
+SYNC_NEG_WORD = 0x5359_4E2D
+# A sync word that arms the KM_CTRL lane negative control: the image stores
+# LANE_BYTE to KM_CTRL byte 0 instead of byte 1.
+SYNC_NEG_LANE_WORD = 0x5359_4E2B
+# A sync word that arms the KM_CTRL response-bit negative control: the image
+# writes OUTBOUND_OVERFLOW_RESP = 1 to KM_CTRL after its last KM_CTRL read.
+SYNC_NEG_RESP_WORD = 0x5359_4E2A
+# The outbound word the KM_CTRL lane store must keep, and the stored byte: the
+# CTRL field bits of byte 0, FLUSH included.
+LANE_WORD = 0x4C41_4E45
+LANE_BYTE = 0x07
 RACE_END_WORD = 0x454E_4421
 RACE_WORD = 0x5243_0000
 QUIET_ITERS = 64
@@ -261,6 +275,12 @@ def image_table() -> list[tuple[str, int]]:
         ("race_end_word", RACE_END_WORD),
         ("race_word", RACE_WORD),
         ("st_in_ovf", ST_IN_OVF),
+        ("csr_decerr", CSR_DECERR),
+        ("sync_neg_word", SYNC_NEG_WORD),
+        ("sync_neg_lane_word", SYNC_NEG_LANE_WORD),
+        ("lane_word", LANE_WORD),
+        ("lane_byte", LANE_BYTE),
+        ("sync_neg_resp_word", SYNC_NEG_RESP_WORD),
     ]
 
 

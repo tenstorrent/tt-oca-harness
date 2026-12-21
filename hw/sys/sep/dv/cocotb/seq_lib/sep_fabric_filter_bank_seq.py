@@ -14,13 +14,19 @@ and the next transaction. The read-back compare uses the RDL field bits only:
 * FILTER_CONFIG lo word: the RW fields (``FILTER_CFG_LO_FIELDS``); the RO
   ``data_bus_width`` field and the Reserved bits are logged, not graded;
 * START_ADDR and END_ADDR of a range this driver wrote: the bits at and above
-  the 4 KiB granule (``RANGE_FIXED_MASK``) equal the written range. The granule
-  write-back rounds START down to the base and END up to the top of a granule
-  of at most 4 KiB, and only when both land in one granule; otherwise the
-  read-back is the programmed value (``filter_ctrl.rdl`` START_ADDR and
-  END_ADDR, ``hw/ip/axi_filter/doc/index.adoc`` "Granule widening examples").
-  The bits below the granule are logged, not graded: the specification states
-  no write-back timing, so they depend on the order of the four 32-bit writes.
+  the largest granule in force since that write equal the written range. The
+  granule is 2^data_bus_width bytes with ``allow_burst`` 0 and 4 KiB with
+  ``allow_burst`` 1
+  (``hw/ip/axi_filter/regs/filter_ctrl.rdl:71-73``). The granule write-back
+  rounds START down to the base and END up to the top of one granule, and only
+  when both land in that granule; otherwise the read-back is the programmed
+  value (``filter_ctrl.rdl:94-102``, ``hw/ip/axi_filter/doc/index.adoc``
+  "Granule widening examples"). ``program``
+  clears FILTER_CONFIG before the range writes, so the four 32-bit writes run
+  under the 2^data_bus_width-byte granule; the 4 KiB granule applies once ``allow_burst`` 1 is
+  written. The bits below that granule are logged, not graded: the
+  specification states no write-back timing, so they depend on the order of
+  the writes.
   A caller that needs the admitted set grades it through verdicts.
 
 The driver also keeps a :class:`env.sep_filter_model.FilterModel` of the bank
@@ -31,7 +37,7 @@ probe. The ``locked`` bit is never written.
 from __future__ import annotations
 
 from env.sep_fabric_common import FILTER_ADDR_MASK
-from env.sep_filter_model import GRANULE_4K, FilterEntry, FilterModel
+from env.sep_filter_model import GRANULE_BUS, FilterEntry, FilterModel
 from sep_reg_meta import INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_0, SEP_CPU_CTRL
 
 from seq_lib.sep_axi_reg_driver import SepAxiRegDriver
@@ -63,8 +69,13 @@ SRC_ID_MASK = (
 GROUP_ID_MASK = (
     1 << INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_0.field_width("FILTER_CONFIG", "group_id")
 ) - 1
-# The range bits that no granule write-back changes: the largest granule is 4 KiB.
-RANGE_FIXED_MASK = FILTER_ADDR_MASK & ~(GRANULE_4K - 1)
+
+
+def range_fixed_mask(granule: int) -> int:
+    """The START_ADDR / END_ADDR bits that a write-back under ``granule`` keeps."""
+    return FILTER_ADDR_MASK & ~(granule - 1)
+
+
 # RDL reset values of START_ADDR and END_ADDR (the same in both banks).
 START_RESET = INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_0.reset("START_ADDR")
 END_RESET = INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_0.reset("END_ADDR")
@@ -110,6 +121,8 @@ class SepFilterBank(SepAxiRegDriver):
         self.n = INFILT_ENTRIES if bank == "in" else OUTFILT_ENTRIES
         self.model = FilterModel(self.n, bank)
         self.range_written = [False] * self.n
+        # Largest granule in force since the range of each entry was written.
+        self.range_granule = [GRANULE_BUS] * self.n
         self.readbacks = 0
 
     def entry_base(self, idx: int) -> int:
@@ -139,25 +152,26 @@ class SepFilterBank(SepAxiRegDriver):
 
     async def check_entry(self, idx: int, tag: str = "") -> tuple[int, int, int]:
         """Read the entry back and compare FILTER_CONFIG on its RW fields, and
-        START and END on ``RANGE_FIXED_MASK`` when this driver wrote the range.
+        START and END above the largest granule in force since this driver
+        wrote the range.
 
-        Raises on a mismatch. The bits of START and END below the granule are logged.
+        Raises on a mismatch. The bits of START and END below that granule are logged.
         """
         ent = self.model.entries[idx]
         want = config_word(ent)
         cfg, s, e = await self.read_entry(idx)
         rsvd = cfg & ~FILTER_CFG_LO_FIELDS & 0xFFFF_FFFF
         graded = self.range_written[idx]
+        mask = range_fixed_mask(self.range_granule[idx])
         range_ok = not graded or (
-            (s & RANGE_FIXED_MASK) == (ent.start & RANGE_FIXED_MASK)
-            and (e & RANGE_FIXED_MASK) == (ent.end & RANGE_FIXED_MASK)
+            (s & mask) == (ent.start & mask) and (e & mask) == (ent.end & mask)
         )
         line = (
             f"{self.bank} entry {idx} {tag} cfg=0x{cfg & FILTER_CFG_LO_FIELDS:08x} "
             f"want=0x{want & FILTER_CFG_LO_FIELDS:08x} field_mask=0x{FILTER_CFG_LO_FIELDS:08x} "
             f"rsvd=0x{rsvd:08x} rb_start=0x{s:014x} rb_end=0x{e:014x} "
             f"range_graded={int(graded)} want_start=0x{ent.start & FILTER_ADDR_MASK:014x} "
-            f"want_end=0x{ent.end & FILTER_ADDR_MASK:014x} range_mask=0x{RANGE_FIXED_MASK:014x}"
+            f"want_end=0x{ent.end & FILTER_ADDR_MASK:014x} range_mask=0x{mask:014x}"
         )
         if (cfg & FILTER_CFG_LO_FIELDS) != (want & FILTER_CFG_LO_FIELDS) or not range_ok:
             raise AssertionError(f"CTRL-FILTER-READBACK FAIL: {line}")
@@ -180,6 +194,7 @@ class SepFilterBank(SepAxiRegDriver):
         await self._wr(self.cfg_addr(idx), config_word(e))
         self.model.set(idx, FilterEntry(**vars(e)))
         self.range_written[idx] = True
+        self.range_granule[idx] = e.granule
         if check:
             await self.check_entry(idx, "program")
 
@@ -209,6 +224,20 @@ class SepFilterBank(SepAxiRegDriver):
         await self._wr(self.cfg_addr(idx), config_word(self.model.entries[idx]))
         if check:
             await self.check_entry(idx, "enable" if enabled else "disable")
+
+    async def set_allow_burst(self, idx: int, on: bool, *, check: bool = True) -> int | None:
+        """Change ``allow_burst`` only; the other fields keep the model value.
+
+        Returns the FILTER_CONFIG lo word that ``check_entry`` read, or None
+        without ``check``.
+        """
+        self.model.entries[idx].allow_burst = on
+        await self._wr(self.cfg_addr(idx), config_word(self.model.entries[idx]))
+        self.range_granule[idx] = max(self.range_granule[idx], self.model.entries[idx].granule)
+        if not check:
+            return None
+        cfg, _, _ = await self.check_entry(idx, f"allow_burst={int(on)}")
+        return cfg
 
     async def disable_all(self, *, check: bool = True) -> None:
         """Disable every entry; START and END keep their values."""

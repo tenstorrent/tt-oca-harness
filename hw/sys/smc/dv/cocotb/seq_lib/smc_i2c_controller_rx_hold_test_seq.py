@@ -4,7 +4,7 @@
 
 With `CTRL.RX_FULL_DROP_EN` at its reset value of 0, `i2c.rdl` says the
 controller "holds SCL low after the byte's eighth bit, before its ACK or NACK,
-until the RX FIFO has space for it", so no read byte is lost. Five legs against
+until the RX FIFO has space for it", so no read byte is lost. Six legs against
 the bench EEPROM target, each read longer than the receive FIFO:
 
 * **A hold.** A 100-byte read with no `RDATA` reads until `STATUS.RXFULL`. SCL
@@ -24,6 +24,11 @@ the bench EEPROM target, each read longer than the receive FIFO:
   driver, so it ends a hold: `CONTROLLER_EVENTS.BUS_TIMEOUT` halts the
   controller with both lines released. Once the event is cleared and the FIFOs
   are drained, the next transaction completes.
+* **The enable cleared during a hold.** A read entry without `FDATA.STOP`,
+  left undrained until the hold: clearing `CTRL.ENABLEHOST` drops the held byte
+  with `INTR_STATE.RX_OVERFLOW`, NACKs it and ends the read with one STOP of
+  the controller's own, as "Clearing CTRL.ENABLEHOST" in
+  `hw/ip/i2c/doc/index.adoc` states.
 """
 
 from __future__ import annotations
@@ -44,6 +49,7 @@ from .smc_i2c_controller_queue_shapes_test_seq import (
     I2C0_HOST_FIFO_STATUS,
     I2C0_INTR_STATE,
     I2C0_TIMEOUT_CTRL,
+    INTR_CMD_COMPLETE,
     INTR_CONTROLLER_HALT,
     INTR_RX_OVERFLOW,
     RXLVL_BM,
@@ -60,6 +66,7 @@ from .smc_i2c_field_masks import (
 from .smc_i2c_master_target_test_seq import (
     CLOCK_GATE_CONTROL,
     I2C0_CONTROLLER_EVENTS,
+    I2C0_CTRL,
     I2C0_FDATA,
     I2C0_FIFO_CTRL,
     I2C0_RDATA,
@@ -68,6 +75,7 @@ from .smc_i2c_master_target_test_seq import (
     I2C_FDATA_READB,
     I2C_FDATA_START,
     I2C_FDATA_STOP,
+    I2C_FIFO_CTRL_RXRST_FMTRST,
     I2C_STATUS_HOSTIDLE,
     I2C_WRAP_ENABLE_CONTROLLER,
     _fdata,
@@ -382,6 +390,61 @@ class smc_i2c_controller_rx_hold_test_seq(smc_i2c_controller_queue_shapes_test_s
             RECOVERY_READ,
         )
 
+    async def _hold_disable_leg(self) -> None:
+        assert self.slave is not None
+        label = "HOLD_DISABLE"
+        count = self.rx_depth + 8
+        await self._enable_host(label, timing0=FAST_TIMING0)
+        await self._clear_intr(label)
+        pattern = _pattern(0x3D, count)
+        self.slave.write_mem(0, pattern)
+        read_acks = self.slave.read_acks
+        await self._queue_read(label, 0, ((count, 0),))
+        watch, _, _ = await self._hold_frozen(label)
+        await self.csr_write(f"{label}_CMDC_CLR", I2C0_INTR_STATE, INTR_CMD_COMPLETE)
+        cleared = await self.csr_read(f"{label}_CMDC_CLEARED", I2C0_INTR_STATE)
+        assert not cleared & INTR_CMD_COMPLETE, (
+            f"{label}: INTR_STATE.CMD_COMPLETE did not clear during the hold (0x{cleared:08x})"
+        )
+        stops = self.slave.stops
+        acks = _SdaAtSclRise()
+        await self.csr_write(f"{label}_CLEAR_ENABLE", I2C0_CTRL, 0)
+        await self._wait_hostidle(label)
+        await ClockCycles(cocotb.top.clk_periph_i, SETTLE_CYCLES)
+        watch.stop()
+        acks.stop()
+        pads = self._pads()
+        intr = await self.csr_read(f"{label}_END_INTR", I2C0_INTR_STATE)
+        level = await self._rx_level(label)
+        assert watch.stops == 1 and self.slave.stops == stops + 1 and watch.rises == 2, (
+            f"{label}: after the clear {watch.rises} SCL rises and {watch.stops} STOPs reached "
+            f"the pads and the target counted {self.slave.stops - stops}; the held byte's "
+            f"acknowledge clock and the controller's own STOP were expected, and nothing after"
+        )
+        assert acks.levels[:1] == [1] and self.slave.read_acks - read_acks == self.rx_depth, (
+            f"{label}: SDA read {acks.levels} at the SCL rises after the clear and the target "
+            f"saw {self.slave.read_acks - read_acks} read bytes acknowledged; the {self.rx_depth} "
+            f"bytes in the RX FIFO are acknowledged and the held byte is NACKed"
+        )
+        assert intr & INTR_RX_OVERFLOW and level == self.rx_depth and pads == (1, 1), (
+            f"{label}: INTR_STATE=0x{intr:08x}, RXLVL={level}, (SCL, SDA)={pads}; the held "
+            f"byte is dropped with RX_OVERFLOW, the RX FIFO stays full and both lines are "
+            f"released"
+        )
+        assert intr & INTR_CMD_COMPLETE, (
+            f"{label}: INTR_STATE=0x{intr:08x}; the STOP the controller drives after the clear "
+            f"raises CMD_COMPLETE, which was cleared during the hold"
+        )
+        await self.csr_write(f"{label}_FIFO_RST", I2C0_FIFO_CTRL, I2C_FIFO_CTRL_RXRST_FMTRST)
+        cocotb.log.info(
+            "CHK-I2C-CTRL-RX-HOLD-DISABLE: CTRL.ENABLEHOST cleared during a hold of a %d-byte "
+            "read entry without FDATA.STOP dropped the held byte with INTR_STATE.RX_OVERFLOW, "
+            "NACKed it and drove one STOP with INTR_STATE.CMD_COMPLETE and no SCL rise after "
+            "it; the %d bytes already in the RX FIFO stayed and both lines were released",
+            count,
+            self.rx_depth,
+        )
+
     async def body(self) -> None:
         await self.prove_dut_i2c0_pins()
         cg = await self.csr_read("CLOCK_GATE_CONTROL", CLOCK_GATE_CONTROL)
@@ -396,3 +459,4 @@ class smc_i2c_controller_rx_hold_test_seq(smc_i2c_controller_queue_shapes_test_s
         await self._rcont_leg()
         await self._stretch_timeout_leg()
         await self._bus_timeout_leg()
+        await self._hold_disable_leg()

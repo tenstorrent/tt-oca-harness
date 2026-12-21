@@ -51,7 +51,7 @@ extern "C" {
 #define I2C_ACQ_SIGNAL_STOP 2       // STOP condition
 #define I2C_ACQ_SIGNAL_RESTART 3    // Repeated START + address
 #define I2C_ACQ_SIGNAL_NACK 4       // NACKed data byte
-#define I2C_ACQ_SIGNAL_NACK_START 5 // NACK Start (address ACKed, data NACKed)
+#define I2C_ACQ_SIGNAL_NACK_START 5 // NACK Start (address refused on a stretch timeout)
 #define I2C_ACQ_SIGNAL_NACK_STOP 6  // NACK Stop (transaction error)
 
 // Default FIFO Thresholds

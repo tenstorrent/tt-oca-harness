@@ -22,13 +22,13 @@ from sep_reg_meta import RegBlock, sym
 
 from seq_lib.sep_axi_reg_driver import SepAxiRegDriver
 
-# SEP System-block scratch register addresses (sep_system_csr.sv aperture).
-SCRATCH_COLD_0 = sym(
-    "SEP_SCRATCH_WRAP_SCRATCH_COLD_REG_MAP_BASE_ADDR"
-)  # cold domain: .arst_n(rst_ni)
-SCRATCH_WARM_0 = sym(
-    "SEP_SCRATCH_WRAP_SCRATCH_WARM_REG_MAP_BASE_ADDR"
-)  # warm domain: .arst_n(rst_warm_ni)
+# SEP System-block scratch banks (generated memory map). Reset domains per
+# hw/sys/sep/doc/cpu.adoc:162-169 "Scratch-bank reset behavior": set 0 (cold) is
+# cleared by sep_reset_n and kept through a watchdog-only CPU reset; set 1
+# (warm) is also cleared by sep_cpu_reset_n, which wdt_rst_ni asserts
+# (hw/sys/sep/doc/clk_rst.adoc:59-60).
+SCRATCH_COLD_0 = sym("SEP_SCRATCH_WRAP_SCRATCH_COLD_REG_MAP_BASE_ADDR")
+SCRATCH_WARM_0 = sym("SEP_SCRATCH_WRAP_SCRATCH_WARM_REG_MAP_BASE_ADDR")
 # Reset value of every SCRATCH register, from the generated RDL register
 # metadata (sep_scratch.rdl `data` field reset), at the 32-bit DV access width.
 # Both banks instantiate the same RDL type, so they must agree.

@@ -177,7 +177,10 @@ observe whether any CLA clock-stop source is active.
   status, then OR-combines that aggregate with `jtag_clock_stop`. The result
   passes a two-flop `clk_i` synchronizer and an output flop to produce
   `stop_clks_o`, which follows the requests three `clk_i` cycles later and is
-  low while `rst_n_i` is asserted.
+  low while `rst_n_i` is asserted. The same latency applies from the release
+  of `rst_n_i`: a request that is set at the release, such as a
+  `jtag_clock_stop` that survives the primary reset because `rst_n_i` does not
+  reset DEBUG_CONTROL, raises `stop_clks_o` on the third `clk_i` edge after it.
 . The `cla_clock_stop` status is fed back into the DEBUG_CONTROL readback path
   so a debugger can observe CLA clock-stop source activity independently of its
   own direct-stop assertion.

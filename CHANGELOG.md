@@ -40,6 +40,15 @@ minor release it updates.
   disagreeing pair into the BL1 jump address with the token, so a record changed
   between the self-check and the jump's load faults on the first BL1 fetch
   unless it is changed to a value in 0x9000_0000-0x9004_FFFF (#4136).
+- SMC core boot address straps: inputs `smc_core_reset_vector_strap_valid_i`
+  and `smc_core_reset_vector_strap_i[55:0]` on `smc`, `smu`,
+  `hw/top/smc_wrapper.sv` and `hw/top/smu_wrapper.sv`, with no declared
+  default. Valid 1 boots every SMC core from the vector strap; valid 0 keeps
+  `0xC004_0000`, the SMC Boot ROM. Both settle before the primary reset
+  releases and hold until it next asserts (#4535).
+- `CPU_CTRL.RESET_VECTOR_LOCK` (offset `0x38`): writing 1 makes every later
+  `RESET_VECTOR` write a no-op that completes with OKAY, until the next primary
+  reset clears it. A warm reset keeps the lock (#4535).
 
 ### Changed
 
@@ -56,6 +65,13 @@ minor release it updates.
   reports outstanding counts per RP and drops `RX_{W,R}_FIFO_RS_EN`;
   `AOU_CON0` drops `CREDIT_MANAGE` and `AXI_SPLIT_TR_EN`. Upstream now carries
   the former local patches (#4542).
+- `smu` instance paths under `u_dtp`, `gen_sep` and `gen_no_sep`, and the SMU
+  AXI crossbar, inbound cut and ID-width converter instances, move under the new
+  `u_sep_dtp_wrap` (`sep_dtp_wrap`). So do the `smu` nets that only those
+  instances use, such as `sep_wdt_timer_rst_req`, `sep_lc_state`, `xbar_to_*`,
+  `sep_smn_*_axi_*` and `dtp_xtrig_*`, keeping their names. The SMC watchdog and
+  CPU JTAG reset inversions move into `sep_dtp_wrap` as well. The `smu` ports do
+  not change.
 - The DTP JTAG interface unit is `u_dtp.gen_jtag.u_jtag_intf_unit`, and the
   DTMCS and DMI TDRs of each JTAG2AXI bridge are `u_<bridge>_jtag2axi_tdr`. The
   debug-disable select register of each bridge core is
@@ -73,6 +89,18 @@ minor release it updates.
   gated override enables are 0. The TDR keeps its value, so a held override
   acts again when the level opens. The Security Disable Recovery must match the
   token before the `sep_reset_n` override can act.
+- Each SMC `RESET_VECTOR` reads the boot address the straps select until
+  software writes it, and a primary reset returns it there. While warm reset
+  is asserted the cluster's reset vector is the selected address (#4535).
+- I2C controller: clearing `CTRL.ENABLEHOST` during a transaction ends it with
+  a STOP, which raises `INTR_STATE.CMD_COMPLETE`, and `STATUS.HOSTIDLE` returns
+  to 1 after that STOP. The byte in progress and its acknowledge complete. A
+  read byte is NACKed. After an acknowledged read address or read byte, the
+  controller first reads the byte the target is sending and NACKs it. A START
+  not yet begun is not issued, and entries not yet started stay in the FMT
+  FIFO. Before, the controller released SCL and SDA with no STOP. A target that
+  commits a write at its STOP, such as an EEPROM page write, acts on the bytes
+  sent before the clear (#4481).
 
 ### Fixed
 

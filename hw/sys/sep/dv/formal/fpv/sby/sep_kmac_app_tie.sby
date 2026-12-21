@@ -1,0 +1,62 @@
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
+#
+# Application-interface tie of the SEP KMAC (../../props/sep_kmac_app_tie_props.sv). Top
+# kmac_wrapper, which has no parameter and instantiates the OpenTitan KMAC at its defaults with
+# app_i tied to '0 (hw/sys/sep/rtl/kmac_wrapper.sv:187-212); the tie is the RTL literal, not an
+# assumption. Every top input is free: both AXI-Lite requests, the wipe pulse, the EDN response
+# and the alert receivers. The top outputs are turned into internal nets after flatten, so the
+# model keeps only the cone of the bound properties. Only assumption: rst_ni low in the first
+# cycle (counted); kmac_wrapper drives rst_shadowed_ni and rst_edn_ni from the same rst_ni.
+#
+# One task per label: the task removes every other assert after flatten and checks that its label
+# is there exactly once. A task named ast_* must PASS: the property holds unbounded. A task named
+# tw_* is a twin and must FAIL with a counterexample that replays the failure: it shows that the
+# signals of the ast_ labels move in this model, so their proofs are not vacuous.
+# Engine per task: every ast_ task and every twin without a tag runs abc pdr in prove mode. The
+# twin with tag deep runs abc bmc3 in bmc mode to depth 60: it needs a CSR write through the
+# AXI-Lite to TL-UL bridge, and it is graded only on FAIL with a replayed counterexample, so the
+# engine bounds how long it searches and never backs a claim.
+# aigsmt none keeps the AIGER witness and skips the SMT replay; run_sep_fv.sh replays the witness
+# with yosys sim. See ../../README.md.
+
+[tasks]
+ast_kmac_err_code_no_app_cmd
+ast_kmac_app_inactive
+tw_kmac_err_code_set : deep
+tw_kmac_sw_cmd
+tw_kmac_app_st_idle
+
+[options]
+~deep: mode prove
+deep: mode bmc
+deep: depth 60
+timeout 3600
+aigsmt none
+
+[engines]
+~deep: abc pdr
+deep: abc bmc3
+
+[script]
+plugin -i slang
+read_slang -D FORMAL --top kmac_wrapper --compat vcs --single-unit --allow-use-before-declare --timescale=1ns/1ps -f sep_fv.f sep_kmac_app_tie_props.sv sep_kmac_app_tie_bind.sv
+hierarchy -top kmac_wrapper
+flatten
+delete -port kmac_wrapper/o:*
+chformal -assume -remove t:$assume t:$check %u n:*asm_* %d
+select -assert-count 1 t:$assume t:$check %u n:*asm_* %i
+select -set asserts t:$assert t:$check %u
+ast_kmac_err_code_no_app_cmd: select -set keep @asserts n:*ast_kmac_err_code_no_app_cmd* %i
+ast_kmac_app_inactive: select -set keep @asserts n:*ast_kmac_app_inactive* %i
+tw_kmac_err_code_set: select -set keep @asserts n:*tw_kmac_err_code_set* %i
+tw_kmac_sw_cmd: select -set keep @asserts n:*tw_kmac_sw_cmd* %i
+tw_kmac_app_st_idle: select -set keep @asserts n:*tw_kmac_app_st_idle* %i
+select -assert-count 1 @keep
+chformal -assert -remove @asserts @keep %d
+prep -top kmac_wrapper
+
+[files]
+../../build/sep_fv.f
+../../props/sep_kmac_app_tie_props.sv
+../../props/sep_kmac_app_tie_bind.sv

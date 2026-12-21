@@ -7,7 +7,8 @@
 [[rom]]
 
 The SMC maps a 128 KiB read-only region at `0xC004_0000` through
-`0xC005_FFFF`. The cold-reset CPU vector is `0xC004_0000`.
+`0xC005_FFFF`. The cold-reset CPU vector is `0xC004_0000` when the integration
+selects no other boot address.
 
 ifdef::backend-html5[]
 ++++

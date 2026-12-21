@@ -42,6 +42,12 @@ Checkers:
                    (lock_write, then lock_use, each on its own slot) with bits
                    31:4 set reads back F alone (RDL ``rsvd_31_4`` sw = r,
                    reset 0). The slots are watched as in CHK-KPV-NEIGH.
+  CHK-KPV-LOCKW-CTRL  lock_write does not block a CTRL write: on the lock_write
+                   slot of CHK-KPV-RSVD-WR, which holds lock_write alone, a write
+                   of lock_use completes with no SLVERR and CTRL reads back
+                   lock_write | lock_use. Control: CTRL-KPV-LOCKW-CTRL-PRE, CTRL
+                   reads lock_write alone before the write. The slot is watched
+                   as in CHK-KPV-NEIGH.
   CHK-KPV-STATE    W: read returns the record, no SLVERR. R: write completes
                    with no SLVERR and lands (KM-KPV snapshot after the write). WR: write refused with SLVERR and the 16
                    stored words of the slot unchanged (KM-KPV snapshot before
@@ -66,8 +72,10 @@ Checkers:
                    shows the erase bit at 0 is logged and not graded. Control:
                    erase, wait, seal gives 0x9.
   CHK-KPV-TRAIL    after an erase, a write of k words keeps words k to 15; with
-                   lock_use set they read 0 with SLVERR. Control: words 0 to
-                   k - 1 read the written values.
+                   lock_use set they read 0 with SLVERR. Controls: words 0 to
+                   k - 1 read the written values; CTRL-KPV-TRAIL-ERASE, the
+                   KM-KPV tap shows one rise of the erase bit for the erase
+                   write of the step, so an erase write that is lost fails.
   CHK-KPV-NEIGH    no op of the CTRL-rule, state-walk, race and trailing-word
                    steps changes CTRL (port read) or any of the 16 stored words
                    (KM-KPV snapshot; the scrambler is off) of the slots next to
@@ -275,6 +283,7 @@ _REQUIRED = (
     "CHK-KPV-ADDR",
     "CHK-KPV-CTRLW",
     "CHK-KPV-RSVD-WR",
+    "CHK-KPV-LOCKW-CTRL",
     "CHK-KPV-STATE",
     "CHK-KPV-ERASE",
     "CHK-KPV-RETIRED",
@@ -470,7 +479,7 @@ class sep_km_kpv_rand_test(sep_base_test):
 
     async def _count_landed(self, name: str, groups: list[list[kp.PokeOp]], run, **tag):
         """Await ``run`` while counting KPV-port write handshakes; every write of
-        ``groups`` must reach the port (CTRL-<name>)."""
+        ``groups`` must reach the port (CTRL-<name>). ``tag`` goes on the line."""
         n_wr = sum(_WRITES_PER_OP.get(op.code, 0) for g in groups for op in g)
         hs = {"aw": 0, "w": 0}
         counter = cocotb.start_soon(self._count_kpv_writes(hs))
@@ -481,10 +490,10 @@ class sep_km_kpv_rand_test(sep_base_test):
         self.chk.ctrl(
             name,
             hs["aw"] == n_wr and hs["w"] == n_wr,
+            **tag,
             writes=n_wr,
             aw_hs=hs["aw"],
             w_hs=hs["w"],
-            **tag,
         )
         return out
 
@@ -744,6 +753,7 @@ class sep_km_kpv_rand_test(sep_base_test):
         await self._step_define()
         await self._step_addr_walk_and_sweep()
         await self._step_ctrl_reserved()
+        await self._step_lockw_ctrl()
         await self._step_ctrl_rules()
         await self._step_state_walk()
         await self._step_race()
@@ -872,6 +882,31 @@ class sep_km_kpv_rand_test(sep_base_test):
                 wr_slv=f"{wr[0].slv},{wr[1].slv}",
                 wr_dec=f"{wr[0].dec},{wr[1].dec}",
             )
+
+    # Step 6, a CTRL write on a write-locked slot. Runs on the lock_write slot
+    # that _step_ctrl_reserved leaves holding lock_write alone; the erase that
+    # starts its CTRL-rule sequence frees it, as no seal is set.
+    async def _step_lockw_ctrl(self) -> None:
+        s = self.plan.ctrlw_slots[m.LOCK_WRITE]
+        a = m.ctrl_addr(s)
+        wv = m.LOCK_USE
+        res = await self._watched(_Watch(s), [[kp.rd(a)], [kp.wr(a, wv)], [kp.rd(a)]])
+        pre, post = self._ctrl(res[0][0].value), self._ctrl(res[2][0].value)
+        w = res[1][0]
+        exp = m.LOCK_WRITE | m.LOCK_USE
+        self.chk.ctrl("KPV-LOCKW-CTRL-PRE", pre == m.LOCK_WRITE, slot=s, pre=_h(pre))
+        self.chk.ok(
+            "KPV-LOCKW-CTRL",
+            post == exp and w.flags_known and w.slv == 0 and w.dec == 0,
+            contract="key_manager/doc/architecture.adoc:421-425,key_manager/regs/km_kpv.rdl:86-107",
+            slot=s,
+            pre=_h(pre),
+            wr=_h(wv),
+            wr_slv=w.slv,
+            wr_dec=w.dec,
+            rd=_h(post),
+            exp=_h(exp),
+        )
 
     # Step 6.
     async def _step_ctrl_rules(self) -> None:
@@ -1210,8 +1245,12 @@ class sep_km_kpv_rand_test(sep_base_test):
         s, k = p.trail_slot, p.trail_k
         base = m.word_addr(s, 0)
         w = _Watch(s)
-        res = await self._watched(w, [_erase_ops(s), [kp.rdblk(base, m.N_WORDS)]])
+        groups = [_erase_ops(s), [kp.rdblk(base, m.N_WORDS)]]
+        res, rises = await self._erase_rises(s, self._watched(w, groups))
         self._erase_done(res[0], s)
+        self.controls["trail_erase"] = self.chk.ctrl(
+            "KPV-TRAIL-ERASE", rises == 1, slot=s, erase_writes=1, erase_rises=rises
+        )
         e = list(res[1][0].data)
         vals = [m.nz_word(self.rng, (e[i],)) for i in range(k)]
         self._draw("trail_values", [_h(v) for v in vals])
@@ -1526,19 +1565,8 @@ class sep_km_kpv_rand_test(sep_base_test):
                     kp.rd(a),
                 ]
             )
-        n_wr = sum(_WRITES_PER_OP.get(op.code, 0) for g in groups for op in g)
-        hs = {"aw": 0, "w": 0}
-        counter = cocotb.start_soon(self._count_kpv_writes(hs))
-        res = await self._run_groups(groups)
-        counter.cancel()
-        self.chk.ctrl(
-            "KPV-CYCLE-WR",
-            hs["aw"] == n_wr and hs["w"] == n_wr,
-            slots=len(slots),
-            writes=n_wr,
-            aw_hs=hs["aw"],
-            w_hs=hs["w"],
-            **tag,
+        res = await self._count_landed(
+            "KPV-CYCLE-WR", groups, self._run_groups(groups), slots=len(slots), **tag
         )
         ok = changed = race = 0
         sub_ok = sub_slv = 0

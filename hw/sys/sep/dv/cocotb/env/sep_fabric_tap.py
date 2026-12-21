@@ -30,7 +30,7 @@ PR-CPU-LSU ``pr_cpu_lsu``   aw, ar: prot (raw CPU LSU request; graded)
 PR-CPU-    ``pr_cpu_lsu``   aw, ar: addr burst lock cache qos region (the same
 LSU-ATTR                    raw LSU request; 0 on the CPU stub build)
 PR-CPU-IFU ``pr_cpu_ifu``   ar: prot (raw CPU IFU request; graded)
-PR-DMA-RAW ``pr_dma_raw``   aw, ar: prot (raw DMA master request; graded)
+PR-DMA-RAW ``pr_dma_raw``   aw, ar: addr prot (raw DMA master request; graded)
 PR-INFLT   ``pr_inflt``     aw, ar: addr user (global, out of the inbound filter)
 PR-ALIAS   ``pr_alias_in``, aw, ar: addr cache prot (input and output of the
            ``pr_alias_out`` local-master alias remap)
@@ -146,7 +146,7 @@ TAPS: dict[str, tuple[str, dict[str, tuple[str, ...]], str]] = {
     "PR-CPU-LSU": ("pr_cpu_lsu", {"aw": ("prot",), "ar": ("prot",)}, "axi"),
     "PR-CPU-LSU-ATTR": ("pr_cpu_lsu", {"aw": _AXI_ATTR_LSU, "ar": _AXI_ATTR_LSU}, "axi"),
     "PR-CPU-IFU": ("pr_cpu_ifu", {"ar": ("prot",)}, "axi"),
-    "PR-DMA-RAW": ("pr_dma_raw", {"aw": ("prot",), "ar": ("prot",)}, "axi"),
+    "PR-DMA-RAW": ("pr_dma_raw", {"aw": ("addr", "prot"), "ar": ("addr", "prot")}, "axi"),
     "PR-INFLT": ("pr_inflt", {"aw": ("addr", "user"), "ar": ("addr", "user")}, "axi"),
     "PR-ALIAS-IN": (
         "pr_alias_in",

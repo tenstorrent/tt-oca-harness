@@ -16,7 +16,9 @@ states that an invalid remap entry behaves as a transparent pass-through,
 so a window whose bounds and offset are programmed with the valid bit
 clear must leave the beat at the address the master issued. Programming
 the window and clearing only the enable is what separates a working gate
-from an address that was never in range. The PR-OUT tap shows that the
+from an address that was never in range. Before the region is programmed
+the source word gets a seeded sentinel, read back on CTRL-VALID-GATE-SRC,
+and the gated read must return it. The PR-OUT tap shows that the
 gated read puts no AR on the outbound port, and that a read of an
 SMU-aperture word behind an enabled outbound filter pair, in the same tap
 window after the gated read, puts exactly one AR at that address on the port
@@ -37,11 +39,18 @@ from __future__ import annotations
 import cocotb
 import pyuvm
 from env.sep_fabric_tap import SepFabricTap
+from env.sep_seeded_rng import SepSeededRng
 from sep_base_test import sep_base_test
-from seq_lib.sep_fabric_csr_bank_seq import FILTER_STRIDE, OUTFILT_BASE, OUTFILT_ENTRIES
+from seq_lib.sep_fabric_csr_bank_seq import (
+    FILTER_START_ADDR,
+    FILTER_STRIDE,
+    OUTFILT_BASE,
+    OUTFILT_ENTRIES,
+)
 from seq_lib.sep_fabric_filter_bank_seq import SMU_PAGE, SMU_PAGE_WORD, SepFilterBank
 from seq_lib.sep_fabric_local_alias_seq import (
     N_REGIONS,
+    PAGE,
     SepLocalAlias,
     SepLocalAliasCfg,
     alias_probe_seq,
@@ -49,11 +58,8 @@ from seq_lib.sep_fabric_local_alias_seq import (
 
 DBG_LANE_LSB = 192
 DBG_LANE_MSB = 207
-# Written to the source word before the region is programmed, so CHK-VALID-GATE
-# compares the gated read against a nonzero value of that word and not against
-# its reset 0, which many other words also read. 4 KiB aligned: no granule
-# rounding (filter_ctrl.rdl start_addr).
-SRC_SENTINEL = 0x5A5A_A000
+# Salt of the sentinel stream, so the sentinel draw moves no SepLocalAliasCfg draw.
+_SRC_SALT = 0x5A1C_0008
 
 
 def out_pair(addr: int) -> tuple[int, int]:
@@ -76,22 +82,7 @@ class sep_fabric_local_alias_datapath_test(sep_base_test):
         await self.bring_up_no_cpu()
 
         alias = SepLocalAlias(self)
-        await alias._wr(cfg.access_addr, SRC_SENTINEL)
-        pre = alias_probe_seq(cfg.access_addr)
-        await self.start_seq(pre)
-        assert pre.resp_ok, f"source 0x{cfg.access_addr:08x} resp not OKAY before remap"
-        src_pre = pre.rdata & 0xFFFF_FFFF
-        sentinel = (
-            f"addr=0x{cfg.access_addr:08x} wrote=0x{SRC_SENTINEL:08x} read=0x{src_pre:08x} "
-            f"marker=0x{cfg.marker:08x} parked=0x{cfg.parked:08x}"
-        )
-        # CHK-VALID-GATE needs the source word at a value no reset word shares
-        # with it by chance and that differs from both CLOCK_GATE_CTRL values.
-        if src_pre != SRC_SENTINEL or src_pre in (cfg.marker, cfg.parked):
-            self.logger.error("CTRL-MISSING VALID-GATE-SENTINEL: %s", sentinel)
-            raise AssertionError(f"CTRL-MISSING VALID-GATE-SENTINEL: {sentinel}")
-        self.logger.info("CTRL-VALID-GATE-SENTINEL seen: %s", sentinel)
-
+        src_pre = await self._stage_source(alias, cfg)
         await alias._wr(cfg.expect_addr, cfg.marker)
         identity = alias_probe_seq(cfg.expect_addr)
         await self.start_seq(identity)
@@ -158,9 +149,10 @@ class sep_fabric_local_alias_datapath_test(sep_base_test):
             raise AssertionError(f"CTRL-MISSING VALID-GATE-RESTORE: {restore}")
         self.logger.info("CTRL-VALID-GATE-RESTORE seen: %s", restore)
         # Same window, enable cleared: the beat must stay where it was issued.
-        # src_pre is the pre-programming read of that address, and the vacuity
-        # guard above proved it differs from the marker the destination now
-        # holds, so this compare fails if the remap ignores the valid bit.
+        # src_pre is the seeded sentinel staged in the source word
+        # (CTRL-VALID-GATE-SRC), and the vacuity guard above proved it differs
+        # from the marker the destination now holds, so this compare fails if
+        # the remap ignores the valid bit or sends the beat to another word.
         await alias.program(cfg, valid=False)
         outf = SepFilterBank(self, "out")
         pair = out_pair(cfg.access_addr)
@@ -226,6 +218,41 @@ class sep_fabric_local_alias_datapath_test(sep_base_test):
             cfg.expect_addr,
             cfg.seed,
         )
+
+    async def _stage_source(self, alias: SepLocalAlias, cfg: SepLocalAliasCfg) -> int:
+        """Write a seeded sentinel to the source word and read it back (CTRL-VALID-GATE-SRC).
+
+        The source word is the START_ADDR lo word of filter entry 0, which stays
+        disabled. The sentinel is a multiple of 8 above 7, so START lies above
+        END (reset 7) in another 8-byte granule and the read-back is the
+        programmed value (``hw/ip/axi_filter/regs/filter_ctrl.rdl:100-102``).
+        CHK-VALID-GATE then needs the gated read to return this sentinel, which
+        no other reset-zero word returns.
+        """
+        if (cfg.access_addr & (PAGE - 1)) != FILTER_START_ADDR:
+            raise RuntimeError(
+                f"source 0x{cfg.access_addr:08x} is not the START_ADDR lo word of entry 0"
+            )
+        rng = SepSeededRng(self.random_seed() ^ _SRC_SALT)
+        sentinel = cfg.marker
+        while sentinel in (cfg.marker, cfg.parked):
+            sentinel = rng.randrange(1, 1 << 29) << 3
+        await alias._wr(cfg.access_addr, sentinel)
+        pre = alias_probe_seq(cfg.access_addr)
+        await self.start_seq(pre)
+        got = pre.rdata & 0xFFFF_FFFF
+        src = (
+            f"addr=0x{cfg.access_addr:08x} wrote=0x{sentinel:08x} read=0x{got:08x} "
+            f"resp_ok={int(pre.resp_ok)} marker=0x{cfg.marker:08x} parked=0x{cfg.parked:08x}"
+        )
+        # Same text as SepChkLog.ctrl(): CHK-VALID-GATE grades the gated read
+        # against this sentinel, so a missing stage fails the leaf. The
+        # sentinel must also differ from both CLOCK_GATE_CTRL values.
+        if not (pre.resp_ok and got == sentinel) or got in (cfg.marker, cfg.parked):
+            self.logger.error("CTRL-MISSING VALID-GATE-SRC: %s", src)
+            raise AssertionError(f"CTRL-MISSING VALID-GATE-SRC: {src}")
+        self.logger.info("CTRL-VALID-GATE-SRC seen: %s", src)
+        return got
 
     async def _park(self, alias: SepLocalAlias, cfg: SepLocalAliasCfg) -> None:
         """Park CLOCK_GATE_CTRL at a value other than the marker (CTRL-OFFSET-PARK).

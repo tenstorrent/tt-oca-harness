@@ -465,7 +465,12 @@ external input, which SMC ties to 0; at 1 it is the CLA timestamp,
 A frame is 64 × `trDstImpl.Trdstvendorframelength` bytes, with the field at 1, 2,
 4 or 8, and `trDstRamImpl.Trdstramvendorframelength` must hold the same value.
 Frames fill the RAM in order from `trDstRamStartLow`, and `trDstRamWPLow`
-advances by a whole frame. With `CDbgDebugTraceCfg.FrameModeEnable` at 1, its
+advances by a whole frame. While `trDstRamControl.Trdstrammode` is 0 (RAM mode),
+a write above 0x4000, the RAM size in bytes, to `trDstRamStartLow` or
+`trDstRamLimitLow` stores 0x4000, and a write to `trDstRamStartHigh` or
+`trDstRamLimitHigh` is ignored. A start or limit written while `Trdstrammode`
+is 1 is stored as written and kept when the mode returns to 0, and in RAM mode
+the sink then uses 0x4000 in place of a value above it. With `CDbgDebugTraceCfg.FrameModeEnable` at 1, its
 reset value, every frame starts with a packet and no packet crosses into the
 next frame. The bytes after a frame's last packet hold
 `TraceFrameFillByte`. Its reset value, 0x81, reads as a null support packet with

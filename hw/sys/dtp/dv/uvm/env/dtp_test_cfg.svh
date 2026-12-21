@@ -90,6 +90,7 @@ class dtp_test_cfg extends ocah_test_cfg;
   bit jtag2axi_status_model_negative;  // +DTP_J2A_STATUS_MODEL_NEGATIVE
   bit xtrig_csr_ref_model_negative;  // +DTP_XTRIG_CSR_REF_MODEL_NEGATIVE
   bit xtrig_decode_ref_model_negative;  // +DTP_XTRIG_DECODE_REF_MODEL_NEGATIVE
+  bit ext_jtag_ports_ref_model_negative;  // +DTP_EXT_JTAG_PORTS_REF_MODEL_NEGATIVE
 
   // --- bench topology -------------------------------------------------------
   // Bit i splices the shared JTAG slave device behind STAP host port i
@@ -100,9 +101,10 @@ class dtp_test_cfg extends ocah_test_cfg;
   bit stap_host_segment_attach = 1'b0;
 
   // --- evidence policy -----------------------------------------------------
-  // JTAG scenarios must show TCK activity; the cross-trigger group drives
-  // no JTAG and clears this.
-  bit jtag_activity_required = 1'b1;
+  // JTAG scenarios must show TCK activity on the TAP. The cross-trigger
+  // group drives no JTAG and clears this, and a build without the TAP has no
+  // TAP to clock.
+  bit jtag_activity_required = dtp_dv_cfg_pkg::JtagEnable;
   // Aggregate JTAG recorder (env-owned ocah_jtag_checker) and the passive
   // AXI recorders keyed by bridge name (smc_axi, smc_otp, sep_otp).
   dtp_evidence_policy_t jtag_policy;
@@ -110,7 +112,8 @@ class dtp_test_cfg extends ocah_test_cfg;
 
   function new(string name = "dtp_test_cfg");
     super.new(name);
-    require_feature(DtpFeatureIrDecode);
+    // A build without the TAP has no instruction register to decode.
+    if (dtp_dv_cfg_pkg::JtagEnable) require_feature(DtpFeatureIrDecode);
   endfunction
 
   function void post_randomize();
@@ -156,6 +159,8 @@ class dtp_test_cfg extends ocah_test_cfg;
     jtag2axi_status_model_negative = ocah_knobs::is_set("DTP_J2A_STATUS_MODEL_NEGATIVE");
     xtrig_csr_ref_model_negative = ocah_knobs::is_set("DTP_XTRIG_CSR_REF_MODEL_NEGATIVE");
     xtrig_decode_ref_model_negative = ocah_knobs::is_set("DTP_XTRIG_DECODE_REF_MODEL_NEGATIVE");
+    ext_jtag_ports_ref_model_negative =
+        ocah_knobs::is_set("DTP_EXT_JTAG_PORTS_REF_MODEL_NEGATIVE");
   endfunction
 
   // A part-selecting negative knob: 0 when absent, 1 when bare, else its value.
