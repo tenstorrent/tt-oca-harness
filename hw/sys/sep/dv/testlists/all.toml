@@ -990,6 +990,8 @@ tests = [
     "sep_firmware_secondary_manifest_offset_invalid_test",
     "sep_firmware_secondary_chiplet_bootcode_primary_manifest_invalid_test",
     "sep_firmware_fuse_lock_secure_test_dev_test",
+    "sep_firmware_fuse_lock_secure_tm_fused_test",
+    "sep_firmware_fuse_lock_secure_tm_unfused_test",
     "sep_firmware_fuse_lock_secure_prod_test",
     "sep_firmware_fuse_lock_non_secure_test_dev_test",
     "sep_firmware_fuse_lock_non_secure_prod_test",

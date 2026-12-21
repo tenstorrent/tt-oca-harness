@@ -3289,6 +3289,40 @@ args = [
 ]
 
 [[tests]]
+# Fuse lock, TEST_DEV in secure test mode, secret read locks fused: no LOCKS write, BL1 runs.
+name = "sep_firmware_fuse_lock_secure_tm_fused_test"
+module = "rom_fw.sep_firmware_fuse_lock_secure_tm_fused_test"
+target = "rom_boot"
+firmware = { name = "boot_rom", mode = "boot_rom" }
+seed = 1
+timeout_sec = 14400
+tags = ["boot", "rom", "spi", "secure", "crypto", "lifecycle", "efuse", "cpu", "subsystem", "dv_shortcut"]
+run_modes = ["cpu"]
+args = [
+  "+sep_boot_rom_image={repo_root}/hw/sys/sep/bootrom/prod/build/boot_rom.vmem",
+  "+sep_boot_from_spi",
+  "+sep_efuse_preload={repo_root}/hw/sys/sep/dv/tb/efuse_preloads/efuse_configurations/sep_efuse_lc_test_dev_secret_read_locks.toml",
+  "+esrc_noise_force",
+]
+
+[[tests]]
+# Fuse lock, TEST_DEV in secure test mode, secret read locks clear: the LOCKS write faults.
+name = "sep_firmware_fuse_lock_secure_tm_unfused_test"
+module = "rom_fw.sep_firmware_fuse_lock_secure_tm_unfused_test"
+target = "rom_boot"
+firmware = { name = "boot_rom", mode = "boot_rom" }
+seed = 1
+timeout_sec = 14400
+tags = ["boot", "rom", "spi", "secure", "crypto", "lifecycle", "efuse", "cpu", "subsystem", "dv_shortcut"]
+run_modes = ["cpu"]
+args = [
+  "+sep_boot_rom_image={repo_root}/hw/sys/sep/bootrom/prod/build/boot_rom.vmem",
+  "+sep_boot_from_spi",
+  "+sep_efuse_preload={repo_root}/hw/sys/sep/dv/tb/efuse_preloads/efuse_configurations/sep_efuse_lc_test_dev_secrets.toml",
+  "+esrc_noise_force",
+]
+
+[[tests]]
 # Fuse lock, PROD + SBOOT_DIS=0: the lifecycle enforces secure boot.
 name = "sep_firmware_fuse_lock_secure_prod_test"
 module = "rom_fw.sep_firmware_fuse_lock_secure_prod_test"
