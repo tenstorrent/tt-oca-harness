@@ -4731,6 +4731,10 @@ windows trip the alert but gives no latency.
 |The test flips the PIC source 16 level read with autotune off.
 |`CHK-TUNE-OFF-NOIRQ FAIL: lane=0 autotune_fail=0 pic16=1 intr_status=0x0`
 
+|CHK-TUNE-OFF-NOIRQ, disabled source
+|The test also sets `INTR_ENABLE.PERSISTENT_FAILURE` before the `INTR_TEST.PERSISTENT_FAILURE` write, so the DUT drives source 16 from the source the check expects to be disabled.
+|`CHK-TUNE-OFF-NOIRQ FAIL: lane=2 autotune_fail=0 pic16=0 intr_status=0x0 pf_disabled_set=1 pic16_disabled=1 pf_after_clear=0 pic16_after_clear=0 intr_enable=0x100000`
+
 |CHK-TUNE-IGNORED
 |The test adds 1 to the count of detune changes seen after a write that must be ignored.
 |`CHK-TUNE-IGNORED FAIL: detune_written=0xc55,0x3aa detune_regs=0xc55,0x3aa p0=0x0 probe=0x0,0x0 changes_after_p0=1 span_ps=41002500 ctrl_manual_probe=0x100`
