@@ -392,8 +392,16 @@ async def test_integrated_fifo_access_gate(dut):
         return counts
 
     await set_capture(True)
-    for status_addr, _, _ in fifos.values():
+    for name, (status_addr, rdata_addr, _) in fifos.items():
         await _wait_fifo_level(tb, depth, cycles=50000, address=status_addr)
+        # A zero head would make the closed-gate zero read below unable to fail: pop it and
+        # let the FIFO refill until the head is non-zero.
+        for _ in range(16):
+            assert heads[name].value.is_resolvable, f"{name}: FIFO head is not 0/1"
+            if int(heads[name].value):
+                break
+            await tb.seq.read(rdata_addr)
+            await _wait_fifo_level(tb, depth, cycles=50000, address=status_addr)
     # Control: with access enabled, every full FIFO reports its overflow again.
     await tb.seq.write(reg.INTR_STATUS_REG_ADDR, overflows)
     await _wait_status_bit(
@@ -408,6 +416,7 @@ async def test_integrated_fifo_access_gate(dut):
     for name, head in heads.items():
         assert head.value.is_resolvable, f"{name}: FIFO head is not 0/1: {head.value}"
     held = {name: int(head.value) for name, head in heads.items()}
+    assert all(held.values()), f"a held FIFO head is 0, so a zero read cannot fail: {held}"
     dut.dut_fifo_access_en.value = 0
     await ClockCycles(dut.clk, 2)
     await tb.seq.write(reg.INTR_STATUS_REG_ADDR, overflows)
@@ -534,13 +543,20 @@ async def test_integrated_fifo_parity_fault_irq(dut):
     await tb.seq.write(reg.INTR_ENABLE_REG_ADDR, fifo_error)
 
     read_pointer = _fifo_rptr(status)
+    before = await tb.seq.read(reg.INTR_STATUS_REG_ADDR)
+    chk(
+        "FIFO-PARITY-CLEAR-BEFORE",
+        not before & fifo_error,
+        "INTR_STATUS.FIFO_ERROR is clear before the parity corruption",
+        intr=f"0x{before:08x}",
+    )
     entry = dut.u_dut.u_entropy_fifo.mem[read_pointer]
     entry.value = int(entry.value) ^ (1 << 32)
     await ClockCycles(dut.clk, 3)
     before_read = await tb.seq.read(reg.INTR_STATUS_REG_ADDR)
     cocotb.log.info(
-        "OBS-FIFO-PARITY-NO-READ: INTR_STATUS=0x%08x with the corrupted head unread; the "
-        "architecture states parity verification on reads only",
+        "OBS-FIFO-PARITY-READ-TRIGGER: INTR_STATUS=0x%08x with the corrupted head word unread; "
+        "architecture.adoc:147 does not state when FIFO_ERROR is set",
         before_read,
     )
     await tb.seq.read(reg.FIFO_RDATA_REG_ADDR)
@@ -548,9 +564,11 @@ async def test_integrated_fifo_parity_fault_irq(dut):
     irq = int(dut.irq.value)
     chk(
         "FIFO-PARITY",
-        bool(status & fifo_error) and irq == 1,
-        "a FIFO_RDATA read of a head with a parity error sets INTR_STATUS.FIFO_ERROR and irq",
+        not before & fifo_error and bool(status & fifo_error) and irq == 1,
+        "a parity error in the FIFO head entry sets INTR_STATUS.FIFO_ERROR and irq; "
+        "clear before the corruption",
         rptr=read_pointer,
+        before=f"0x{before:08x}",
         intr=f"0x{status:08x}",
         irq=irq,
     )

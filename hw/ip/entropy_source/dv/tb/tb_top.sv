@@ -185,9 +185,9 @@ module entropy_source_tb_top (
   assign dut_rosc_noise_detune  = dut_rosc_ctrl.noise_detune;
   assign dut_rosc_shared_detune = dut_rosc_ctrl.shared_detune;
 
-  // Inject at the hardened pointer primitive's detected-error boundary. This
-  // verifies FIFO blocking and alert propagation without mutating private
-  // counter state through simulator-specific VPI writes.
+  // Inject a hardened-pointer error at the FIFO's detected-error boundary,
+  // without mutating private counter state through simulator-specific VPI
+  // writes.
   always @(fifo_pointer_fault_inject) begin
     if (fifo_pointer_fault_inject) begin
       force u_dut.u_entropy_fifo.counter_err = 1'b1;
@@ -342,16 +342,20 @@ module entropy_source_tb_top (
   );
 
 `ifndef VERILATOR
-  // The OpenTitan primitives require SoC-level alert-binding assertions that
-  // this pin-level IP harness cannot provide. Functional error outputs remain
+  // The standalone FIFO and health-test instances contain OpenTitan primitives
+  // whose alert-binding assertions need a parent declaration; entropy_source.sv
+  // makes those declarations for u_dut only. Their error outputs remain
   // observable and checked by cocotb.
   initial begin
-    $assertoff(0, u_dut);
     $assertoff(0, u_fifo);
     $assertoff(0, u_health_test);
     // SHA-256-only prim_sha2_32 ties its internal mode flag to SHA2_None.
     $assertoff(0, u_sha256.u_sha2.gen_sha256_logic.u_prim_sha2_256.ValidDigestModeFlag_A);
     $assertoff(0, u_sha256.u_sha2.gen_sha256_logic.u_prim_sha2_256.u_pad.ValidDigestModeFlag_A);
+    $assertoff(0,
+      u_dut.u_sha256_whitener.u_sha2.gen_sha256_logic.u_prim_sha2_256.ValidDigestModeFlag_A);
+    $assertoff(0,
+      u_dut.u_sha256_whitener.u_sha2.gen_sha256_logic.u_prim_sha2_256.u_pad.ValidDigestModeFlag_A);
   end
 `endif
 

@@ -1713,7 +1713,8 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
         self._otbn_wipe_falls = [await fall]
         await self.rst.release_resets()
 
-        # The trigger bit raises edn_req and holds it until EDN grants the reseed.
+        # AES requests an EDN reseed on reset exit and on the trigger bit; the
+        # request holds until EDN grants it (vendored AES programmers_guide.md).
         # Waiting for AES idle here cannot finish: EDN is still disabled.
         await self.aes._wr(AES_TRIGGER, AES_TRIGGER_PRNG_RESEED)
         await self._wait_edn_req(_EDN_AES, True, _EDN_PEND_CYCLES, "AES")

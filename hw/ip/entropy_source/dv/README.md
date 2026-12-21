@@ -54,10 +54,12 @@ python3 tools/dv/run_dv.py --dut entropy_source \
 ```
 
 Verilator is the default simulator. VCS and Xcelium are supported where
-licensed. The pin-level harness disables the imported OpenTitan primitives'
-SoC alert-binding assertions under four-state simulators because those
-assertions require integration-level alert hierarchy. The suite still observes
-the corresponding FIFO and health-test error outputs directly.
+licensed. Under four-state simulators the pin-level harness disables every
+assertion in the standalone FIFO and health-test instances, whose OpenTitan
+primitives need alert-binding declarations that only the production DUT makes,
+and the SHA-256 mode-flag assertions of both SHA-256 instances. The production
+DUT's other assertions stay enabled. The suite still observes the standalone
+FIFO and health-test error outputs directly.
 
 Tests
 -----

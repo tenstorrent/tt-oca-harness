@@ -162,7 +162,10 @@ class EntropySourceTb:
         ctrl_fields = reg.ENTROPY_SOURCE_CTRL_REG_FIELDS
         osc_enable = reg.ENTROPY_SOURCE_RING_OSC_ENABLE_REG_FIELDS
         await seq.write(reg.CTRL_REG_ADDR, reg_pack(ctrl_fields, BYPASS_ENTROPY_COMPRESSOR=1))
-        await seq.write(reg.HEALTH_TEST_WINDOW_SIZE_REG_ADDR, window_size)
+        await seq.write(
+            reg.HEALTH_TEST_WINDOW_SIZE_REG_ADDR,
+            reg_pack(reg.ENTROPY_SOURCE_HEALTH_TEST_WINDOW_SIZE_REG_FIELDS, SIZE=window_size),
+        )
         await seq.write(
             reg.HEALTH_TEST_CTRL_REG_ADDR,
             reg_pack(
@@ -173,12 +176,8 @@ class EntropySourceTb:
         )
         await seq.write(reg.RING_OSC_ENABLE_REG_ADDR, 0)
         await seq.write(reg.RING_OSC_CTRL_REG_ADDR, 0)
-        for address in range(
-            reg.GENERATOR_0_SAMPLE_CLK_CONFIG_REG_ADDR,
-            reg.GENERATOR_11_SAMPLE_CLK_CONFIG_REG_ADDR + 4,
-            4,
-        ):
-            await seq.write(address, 0)
+        for lane in range(ALL_LANES.bit_length()):
+            await seq.write(getattr(reg, f"GENERATOR_{lane}_SAMPLE_CLK_CONFIG_REG_ADDR"), 0)
         await seq.write(reg.RING_OSC_ENABLE_REG_ADDR, reg_pack(osc_enable, ENABLE=ALL_LANES))
         await seq.write(
             reg.DECORRELATOR_CTRL_REG_ADDR,
@@ -192,7 +191,10 @@ class EntropySourceTb:
             reg.DECORRELATOR_MASK_REG_ADDR,
             reg_field(reg.ENTROPY_SOURCE_DECORRELATOR_MASK_REG_FIELDS, "ENTROPY_BYTE_MASK", -1),
         )
-        await seq.write(reg.FIFO_CTRL_REG_ADDR, int(fifo_enable))
+        await seq.write(
+            reg.FIFO_CTRL_REG_ADDR,
+            reg_pack(reg.ENTROPY_SOURCE_FIFO_CTRL_REG_FIELDS, ENABLE=int(fifo_enable)),
+        )
         ctrl = reg_pack(
             ctrl_fields,
             MODULE_ENABLE=int(module_enable),
