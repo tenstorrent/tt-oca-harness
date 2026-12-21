@@ -111,6 +111,14 @@ minor release it updates.
   never sees a done bit set with its result bits still clear. The inputs may come
   from any clock domain; each result bit must be set no later than its done bit
   (#4029).
+- SEP `feat_ctrl_o`, `sep_fuse_dft_disable_o` and `smc_fuse_dft_disable_o`
+  were a combinational decode of the lifecycle state, the shadow fuses, the
+  DEMOTE bits and security disable, and leave the SMU as ports. The release of
+  the shadow map after every cold reset could glitch a feature enable or a fuse
+  DFT access path open for logic that samples them on another clock. Each
+  leaves `sep_lifecycle_ctrl` from a flop on `clk_i`, outside scan, one cycle
+  after the decode: `feat_ctrl_o` resets to all zeros and the fuse DFT
+  disables to 1 (#4170).
 - A single 8-byte access with AxCACHE bit 1 clear to a 32-bit SEP or SMC
   register block answered SLVERR with read data `0xBADCAB1EBADCAB1E`, as a debug
   system-bus read of a watchdog register pair did. The new
