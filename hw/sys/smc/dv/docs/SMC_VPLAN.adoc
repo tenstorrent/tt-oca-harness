@@ -2023,8 +2023,8 @@ before the ACK or NACK of a byte the full FIFO cannot take, and no byte is lost;
 |`smc_i2c_controller_edge_timing_test` |3 |Test the controller's decisions that depend on how SCL and SDA move relative to each other. It
 samples the two lines through matching synchronisers, so some decisions arise only when both lines
 move on the same clock, or when SCL falls after the controller has already seen a stretch.
-|`smc_i2c_target_loopback_test` |3 |`CTRL.LLPBK` in target mode, which `i2c.rdl` describes as a target that "sends all received SDA data
-back out", driven against a transmit FIFO with one free entry.
+|`smc_i2c_target_loopback_test` |3 |`CTRL.LLPBK` in target mode, which `i2c.rdl` describes as a target that "replays the data bytes it
+receives through its TX FIFO", driven against a transmit FIFO with one free entry.
 |`smc_avsbus_slave_reply_test` |2 |Give the controller the slave replies that a level held on sdata cannot give. A held level only ever
 produces all-zero or all-one replies.
 |`smc_i2c_event_retain_test` |3 |I2C0 event and counter fields held to what `i2c.rdl` says a write may and may not do to them. Leaves
@@ -53560,7 +53560,7 @@ whether `INTR_STATE.STRETCH_TIMEOUT` is set are recorded, not compared.
 *Randomization*: RAND-NONE: directed, every stimulus value is pinned by the entry and the sequence
 draws nothing from the seed.
 
-*Objective*: `CTRL.LLPBK` in target mode, which `i2c.rdl` describes as a target that "sends all received SDA data back out", driven against a transmit FIFO with one free entry; then the I2C1 core line controls on its own pads: `LLPBK`, `OVRD` / `VAL`, the controller's hold on a full receive FIFO, its drop with `RX_FULL_DROP_EN` set, and `RXRST`, `SCL_INTERFERENCE` and `SDA_UNSTABLE`.
+*Objective*: `CTRL.LLPBK` in target mode, which `i2c.rdl` describes as a target that "replays the data bytes it receives through its TX FIFO", driven against a transmit FIFO with one free entry; then the I2C1 core line controls on its own pads: `LLPBK`, `OVRD` / `VAL`, the controller's hold on a full receive FIFO, its drop with `RX_FULL_DROP_EN` set, and `RXRST`, `SCL_INTERFERENCE` and `SDA_UNSTABLE`.
 
 *Test Coverage*:
 
@@ -53575,9 +53575,9 @@ draws nothing from the seed.
 * I2C1 as a target at 0x26 with `ACQ_START_STOP_EN`: with `LLPBK=1` every SDA level sampled at the
   SCL high of each written data bit of 0x5A, 0xC3 must equal the driven bit, and a two-byte read of 0x26 that follows, with the transmit FIFO empty
   before the write, must return 0x5A, 0xC3; the DUT's own SDA pull-down on the written bits, the
-  acknowledge bits and the acquisition entries are logged, not compared: whether `LLPBK` drives
-  the received data back onto SDA during the write is a question for the I2C owner (the RDL says
-  the target "sends all received SDA data back out"). With `LLPBK=0` the DUT pulls SDA low on no
+  acknowledge bits and the acquisition entries are logged, not compared (`i2c.rdl` says the target
+  replays the data bytes it receives through its TX FIFO and does not drive them back onto SDA
+  during the write). With `LLPBK=0` the DUT pulls SDA low on no
   written data bit and the acquisition FIFO must hold START with 0x26 << 1, 0x5A, 0xC3 and STOP.
 * I2C1 with `OVRD.TXOVRDEN=1` and each (`SCLVAL`, `SDAVAL`) pair: the pads must read the values (0 low, 1 released) and `VAL` bit 0 and bit 16 must equal the pads, also while the bench pulls each line low with both released. After `TXOVRDEN=0` an ordinary write of 0x20, 0x5C must land with `HOSTIDLE=1`. The full `VAL` is logged.
 * Two `READB` reads of 256 bytes from EEPROM offset 0 with no `RDATA` pops, against the 64-entry controller RX depth (`hw/sys/smc/doc/periphs.adoc`; `hw/ip/i2c/doc/index.adoc`: a FIFO is full when its level reads its depth). `INTR_STATE` is read before `STATUS` on every `RXFULL` poll and kept with the count of acknowledged read bytes from the EEPROM model. Each compares against the EEPROM contents read before it (the OVRD leg's write changes one byte).
@@ -53611,8 +53611,8 @@ draws nothing from the seed.
 |`CHK-I2C-TGT-LOOPBACK-ECHO` |The read returned the `TXDATA` bytes in order and then the first written byte, and left the acquisition FIFO empty
 |`CHK-I2C1-LLPBK-ECHO` |With I2C1 `LLPBK=1` each sampled SDA data bit equals the bit the bench drove, 16 of 16, and a
 two-byte read that follows the write into an empty transmit FIFO returns 0x5A, 0xC3; the DUT SDA
-pull-down on the written bits, the acknowledge bits and the acquisition entries are logged; whether
-`LLPBK` drives the received data back onto SDA during the write is a question for the I2C owner
+pull-down on the written bits, the acknowledge bits and the acquisition entries are logged, not
+compared (`i2c.rdl` says `LLPBK` does not drive the received bytes back onto SDA during the write)
 |`CHK-I2C1-LLPBK-OFF` |With `LLPBK=0` the acquisition FIFO holds START/0x26 << 1, 0x5A, 0xC3, STOP (`SIGNAL` 0x1, 0x0, 0x0, 0x2) and the DUT SDA pull-down is 0 on all 16 data bits
 |`CHK-I2C1-OVRD-PADS` |For each (`SCLVAL`, `SDAVAL`) the pads read exactly those values; after `TXOVRDEN=0` the EEPROM receives 0x20, 0x5C and `STATUS.HOSTIDLE=1`
 |`CHK-I2C1-OVRD-VAL` |`VAL` bit 0 (`SCL_RX`) and bit 16 (`SDA_RX`) equal the pads for every override and each bench-driven low; the full `VAL` is logged
@@ -55174,9 +55174,9 @@ the placement aims at: the placement is computed from the measured register path
 synchroniser, and no flag reports the clock. It does not show whether the bus monitor recognised
 the START or STOP of a monitor point, nor that the bus timeout of the timeout sweep expired
 (`i2c.rdl` defines `TARGET_EVENTS.BUS_TIMEOUT` for a READ transaction only). The `SIGNAL` value 1 of
-the first ACQ entry of the timeout sweep is the value compared; `i2c.rdl` also defines `0x5` for an
-address whose data bytes were NACKed, and which of the two applies here is an open question to the
-I2C owner (#4314).
+the first ACQ entry of the timeout sweep is the value compared: `i2c.rdl` keeps the `0x1` entry of a
+transaction refused after its address entry was written, and writes `0x5` only for an address byte
+refused on a Stretch Timeout while the ACQ FIFO had too little room.
 
 '''''
 

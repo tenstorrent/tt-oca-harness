@@ -65,6 +65,13 @@ minor release it updates.
   reports outstanding counts per RP and drops `RX_{W,R}_FIFO_RS_EN`;
   `AOU_CON0` drops `CREDIT_MANAGE` and `AXI_SPLIT_TR_EN`. Upstream now carries
   the former local patches (#4542).
+- `smu` instance paths under `u_dtp`, `gen_sep` and `gen_no_sep`, and the SMU
+  AXI crossbar, inbound cut and ID-width converter instances, move under the new
+  `u_sep_dtp_wrap` (`sep_dtp_wrap`). So do the `smu` nets that only those
+  instances use, such as `sep_wdt_timer_rst_req`, `sep_lc_state`, `xbar_to_*`,
+  `sep_smn_*_axi_*` and `dtp_xtrig_*`, keeping their names. The SMC watchdog and
+  CPU JTAG reset inversions move into `sep_dtp_wrap` as well. The `smu` ports do
+  not change.
 - The DTP JTAG interface unit is `u_dtp.gen_jtag.u_jtag_intf_unit`, and the
   DTMCS and DMI TDRs of each JTAG2AXI bridge are `u_<bridge>_jtag2axi_tdr`. The
   debug-disable select register of each bridge core is
