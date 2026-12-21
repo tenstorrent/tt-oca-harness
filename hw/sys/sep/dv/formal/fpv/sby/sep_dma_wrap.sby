@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
 #
-# secure_dma control-FSM arcs inside sep_dma_wrap (../../props/sep_dma_fsm_props.sv), top
+# secure_dma control-FSM arcs, and its abort and busy claims, inside sep_dma_wrap
+# (../../props/sep_dma_fsm_props.sv), top
 # sep_dma_wrap with the parameters sep gives it. The clock is modelled explicitly (multiclock on)
 # because secure_dma clocks its FSM from a latch-based clock gate. The register TL-UL port, the host
 # bridge's AXI-Lite response side and the SHA-2 ready, done and digest nets are cut, so they are
@@ -34,6 +35,13 @@ tw_dma_wait_read_to_send_write
 tw_dma_wait_read_to_error
 tw_dma_wait_write_to_sha_wait
 tw_dma_wait_intr_src_to_error
+ast_dma_abort_clears_go
+ast_dma_abort_no_chunk
+ast_dma_busy_when_active
+tw_dma_abort_seen
+tw_dma_chunk_done_seen
+tw_dma_busy_set
+tw_dma_busy_cleared
 
 [options]
 mode prove
@@ -80,6 +88,13 @@ tw_dma_wait_read_to_send_write: select -set keep @asserts n:*tw_dma_wait_read_to
 tw_dma_wait_read_to_error: select -set keep @asserts n:*tw_dma_wait_read_to_error* %i
 tw_dma_wait_write_to_sha_wait: select -set keep @asserts n:*tw_dma_wait_write_to_sha_wait* %i
 tw_dma_wait_intr_src_to_error: select -set keep @asserts n:*tw_dma_wait_intr_src_to_error* %i
+ast_dma_abort_clears_go: select -set keep @asserts n:*ast_dma_abort_clears_go* %i
+ast_dma_abort_no_chunk: select -set keep @asserts n:*ast_dma_abort_no_chunk* %i
+ast_dma_busy_when_active: select -set keep @asserts n:*ast_dma_busy_when_active* %i
+tw_dma_abort_seen: select -set keep @asserts n:*tw_dma_abort_seen* %i
+tw_dma_chunk_done_seen: select -set keep @asserts n:*tw_dma_chunk_done_seen* %i
+tw_dma_busy_set: select -set keep @asserts n:*tw_dma_busy_set* %i
+tw_dma_busy_cleared: select -set keep @asserts n:*tw_dma_busy_cleared* %i
 select -assert-count 1 @keep
 chformal -assert -remove @asserts @keep %d
 prep -top sep_dma_wrap

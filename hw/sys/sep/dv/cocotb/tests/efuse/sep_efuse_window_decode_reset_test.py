@@ -46,9 +46,14 @@ Checkers:
                   (drawn pattern not the reset value) read back the pattern, its
                   complement under the field mask and the pattern again, and the
                   timeouts then their step 7 value (``efuse_interface_ctrl.rdl``:
-                  every field ``sw = rw``); a write of 0x71 to the status register
+                  every field ``sw = rw``); ``EFUSE_READ_CTRL`` reads back a write of
+                  ``read_enable`` with no go as ``read_enable`` 1 and ``read_busy``,
+                  ``read_done`` and ``read_status`` 0, then a write of 0 as 0
+                  (``efuse_interface_ctrl.rdl:106-141``); a write of 0x71 to the status register
                   leaves 0x1; with ``efuse_read_addr_error`` set, a write of 0x71 plus
-                  ``efuse_read_addr_error_clear`` leaves 0x1, so a lost write fails.
+                  ``efuse_read_addr_error_clear`` leaves 0x1, so a lost write fails;
+                  ``EFUSE_PROGRAM_INTERFACE_READ_DATA`` and ``RMA_SIP_TOKEN_MATCH``
+                  (``sw = r``) keep the value read before a write of its complement.
   CHK-TOKEN-RW    each token array reads back the eight words written in drawn order.
   CHK-FEAT-RO     ``FEAT_CTRL`` keeps its value after one 64-bit write of its
                   complement (``sep_lifecycle_ctrl.rdl``: ``FEAT_CTRL`` is ``sw = r``).
@@ -58,7 +63,17 @@ Checkers:
                   change it (``alias_wr``: write-1-to-set bits take old OR written,
                   other writable bits the written value); the control write of a
                   ``SYS_DIS`` word reads back the RDL write result, all ones; the
-                  256-word sweep matches the model.
+                  256-word sweep matches the model; a shadow write of the staged
+                  ``LC_STATE`` word reads back the staged word (``otp_fuse_controller.adoc``,
+                  Fuse Fields, row ``LC_STATE``: set-only, bits [2:1] only after a
+                  token match).
+  CHK-WIN-LOCK    after a ``LOCKS_SPARE`` write sets the read-lock of one spare field
+                  and the write-lock of another, a read of the read-locked word
+                  answers SLVERR with data 0xBADCAB1E, and a write of the complement
+                  of the write-locked word answers SLVERR and leaves the word at its
+                  staged value (``otp_fuse_controller.adoc``, Shadow Register and JTAG
+                  Access Control). The read-locked field is the first spare field
+                  that does not hold the step 21 word; no draw picks it.
   CHK-WIN-PRESENSE-LC-DENY  before sense done the ``LC_STATE`` shadow holds the
                   INVALID encoding 4'b1111
                   (``hw/sys/sep/doc/lifecycle_controller.adoc:92-93``), so the
@@ -79,8 +94,9 @@ Checkers:
                   live in this leaf (``CTRL-WIN-RESET-LIVE``).
   CHK-WIN-PRESENSE-RESET  after the step 21 cold reset that cut a shadow-map read
                   with a live response, and sense done, a read of a second word j,
-                  staged with a different value, answers OKAY with the staged word of
-                  j, so a response left from the cut read fails.
+                  whose staged value is other than that of word i, answers OKAY with
+                  the staged word of j. A response held from the cut read fails
+                  ``CHK-WIN-PRESENSE-LC-DENY`` through the shadow APB response tap.
   CHK-WIN-PRESENSE-WRITE  after sense done in the epoch of the pre-sense write of
                   ``CHK-WIN-PRESENSE-LC-DENY`` (``part=wr``), a frontdoor read of word
                   i returns the staged word (``part=readback``), so a write that lands
@@ -141,7 +157,10 @@ the fall. ``CTRL-WIN-PRESENSE-TOKEN-PATH``: right after each graded pre-sense JT
 access, a JTAG read of ``RMA_SIP_TOKEN_MATCH``, in the token block, answers OKAY while
 ``sep_fuse_sense_done_o`` reads 0, so the JTAG port is live and the refusal is the
 allow-list of the filter, not a port that refuses every access before sense done.
-``CTRL-SHIM-CUT-ADDR``: before each go, ``EFUSE_PROGRAM_ADDR`` reads back the drawn bit
+``CTRL-WIN-LOCK-SET``: the ``LOCKS_SPARE`` write answers OKAY and reads back
+with both lock bits set (``sep_efuse_map.rdl``, ``LOCKS_SPARE``, ``onwrite = woset``),
+so CHK-WIN-LOCK grades a lock that is set. ``CTRL-SHIM-CUT-ADDR``: before each go,
+``EFUSE_PROGRAM_ADDR`` reads back the drawn bit
 address, which is not its reset value, so the reset half of CHK-SHIM-CUT-RESET grades
 a write that landed. ``INFO-SHIM-INIT-MARGIN`` logs, for the ``INIT`` cut, the
 ``INIT`` samples before and after the go retired and the ``INIT`` length the other
@@ -154,19 +173,22 @@ the line grades the response only and ``INFO-CSR-DATA LOG`` logs the data, and
 the CHK-TOKEN-FAULT line grades ``fault_after`` only and ``INFO-TOKEN-FAULT LOG``
 logs ``fault_before``: an unreset flop reads 0 there.
 ``CHK-TOKEN-FAULT``: ``TOKEN_MATCH_FAULT`` reads 0 after the reset reads and again
-after the token-word writes and reads of step 10: no go starts a comparison, and
-writing the token words alone launches none
-(``hw/sys/sep/doc/token_processing.adoc:111-113``); its bits reset to 0 and set
+after the token-word writes and reads of step 10 and the read-only register writes
+of step 10b: no go starts a comparison, and writing the token words alone launches
+none (``hw/sys/sep/doc/token_processing.adoc:111-113``); its bits reset to 0 and set
 only on a comparator disagreement (``hw/ip/efuse/regs/efuse_mmr.rdl:63``, ``:68``).
 ``INFO-WIN-RESP LOG`` gives the response and read data of each access past the
-extent and in the reserved span; CHK-WIN-DECODE grades the effect of each access.
+extent and in the reserved span, and the write response of the two read-only
+registers and of the ``LC_STATE`` write; CHK-WIN-DECODE and CHK-CSR-RW grade the
+effect of each access.
 
-Log-only: ``EFUSE_READ_INTERFACE_READ_DATA`` (``OBS-CSR-DATA LOG``), the match
-registers (in the CHK-TOKEN-FAULT line), the response of the ``FEAT_CTRL`` write
+Log-only: the response and data of a ``TOKEN_EOP`` read (``OBS-WIN-RESP LOG``),
+``EFUSE_READ_INTERFACE_READ_DATA`` (``OBS-CSR-DATA LOG``), the match registers (in
+the CHK-TOKEN-FAULT line), the response of the ``FEAT_CTRL`` write
 (``OBS-LCC-WR-RESP LOG``), the seven interface-control reset reads repeated with a
 seeded AxPROT and AxCACHE (``OBS-EFUSE-AXATTR LOG``; AxLOCK, AxUSER and AxATOP keep
-the bench default), and, after the last graded step, a byte write, a halfword write
-and an unaligned halfword read on ``EFUSE_PROGRAM_ADDR`` and on one ``SYS_DIS``
+the bench default), and, after the status write of step 19, a byte write, a halfword
+write and an unaligned halfword read on ``EFUSE_PROGRAM_ADDR`` and on one ``SYS_DIS``
 shadow word (``OBS-EFUSE-SUBWORD LOG``: response, data, the word before and after).
 The outcome of the read the reset cut is logged (``INFO-WIN-CUT-READ LOG``). Before sense
 done the MAP-window sense gate is behind the lifecycle filter for JTAG, and the core is
@@ -199,15 +221,18 @@ from env.sep_efuse_plan import (
     FIELD_NAMES,
     IFCTL_EXTENT,
     MATCH_ADDR,
+    MATCH_STATUS_MASK,
     PROGRAM_ADDR_ADDR,
     PROGRAM_CTRL_ADDR,
     READ_ADDR_ADDR,
     READ_CTRL_ADDR,
     SECRET_FIELDS,
     SHADOW_RW_FIELDS,
+    SLOT_OF_FIELD,
     STATUS_ADDR,
     T_WINDOW_DECODE,
     TOKEN_ARRAY_ADDR,
+    TOKEN_EOP_ADDR,
     TOKEN_MATCH_FAULT_ADDR,
     TOKEN_OTHER,
     TOKEN_T1,
@@ -219,10 +244,12 @@ from env.sep_efuse_plan import (
     program_ctrl_word,
     read_addr_word,
     read_ctrl_word,
+    read_lock_bit,
     shadow_addr,
     shadow_sw_writable_offsets,
     shadow_sw_written,
     token_words,
+    write_lock_bit,
     zero_bits,
 )
 from env.sep_efuse_test_lib import RST_HOLD, SepEfuseFd, clocks_to_sense, log_line
@@ -233,7 +260,7 @@ from env.sep_locked_field_irq import SPARE_COUNT, spare_field_name
 from env.sep_seeded_rng import SepSeededRng
 from env.sep_spec_tables import EFUSE_ERR_SLV_RDATA
 from sep_base_test import sep_base_test
-from sep_reg_meta import EFUSE_INTERFACE_CTRL, SEP_LIFECYCLE_CTRL
+from sep_reg_meta import EFUSE_INTERFACE_CTRL, SEP_LIFECYCLE_CTRL, block_size, sym
 from seq_lib.sep_axi_access_seq import SepAxiAccessSeq
 from seq_lib.sep_efuse_direct_read_seq import sep_efuse_direct_read_seq
 from seq_lib.sep_efuse_otp_program_seq import sep_efuse_otp_program_once_seq
@@ -311,6 +338,11 @@ _OBS_SALT = 0x5357_4158
 _SHADOW_LAST_IDX = NUM_FUSE_WORDS - 1
 _SHADOW_LAST = SHADOW_BASE + 4 * _SHADOW_LAST_IDX
 _PAST_EXTENT_PINNED = STATUS_ADDR + IFCTL_EXTENT
+# The first word past the token block extent (sep_efuse_wrap.rdl:21-22). It is not
+# a plan pin, so the reserved-span draws keep their seed mapping.
+_TOK_PAST_PINNED = sym("SEP_EFUSE_WRAP_EFUSE_MMR_REG_MAP_BASE_ADDR") + block_size(
+    "SEP_EFUSE_WRAP_EFUSE_MMR"
+)
 _ARRAY_TOKEN = {"sip": TOKEN_T1, "chiplet": TOKEN_T2, "sec_dis": TOKEN_OTHER}
 _ARRAY_TAG = {"sip": "sip", "chiplet": "chp", "sec_dis": "sdis"}
 _RESP = {0: "OKAY", 1: "EXOKAY", 2: "SLVERR", 3: "DECERR", -1: "NONE"}
@@ -363,6 +395,7 @@ class sep_efuse_window_decode_reset_test(sep_base_test):
         "CHK-TOKEN-FAULT",
         "CHK-FEAT-RO",
         "CHK-WIN-DECODE",
+        "CHK-WIN-LOCK",
         "CHK-WIN-PRESENSE-LC-DENY",
         "CHK-WIN-PRESENSE-RESET",
         "CHK-WIN-PRESENSE-WRITE",
@@ -387,9 +420,11 @@ class sep_efuse_window_decode_reset_test(sep_base_test):
         return bool(seq.resp_ok), int(seq.resp_code)
 
     def _ro_write_reached(self, reg: str, code: int) -> None:
-        """CTRL-RO-WR: a write to a mapped read-only register got a B response that is not DECERR.
+        """CTRL-RO-WR: a write graded as leaving its target unchanged got OKAY or SLVERR.
 
-        The response code itself has no stated value and is not graded.
+        A DECERR or a missing response fails the leaf, so the unchanged readback
+        cannot come from a write the decode dropped. Which of the two codes
+        answers has no stated value and is not graded.
         """
         self.chk.ctrl(
             "RO-WR",
@@ -554,7 +589,7 @@ class sep_efuse_window_decode_reset_test(sep_base_test):
 
     async def _decode_access(self, win: str, addr: int) -> None:
         """Procedure step 14 for one address: read, then write the complement."""
-        off = addr & 0x3FF
+        off = addr & (4 * NUM_FUSE_WORDS - 1)
         word_addr = SHADOW_BASE + off
         exp_word = self.model[off // 4]
         exp_regs = {name: v & _IC.mask32(name) for name, v in self.reg_model.items()}
@@ -628,6 +663,189 @@ class sep_efuse_window_decode_reset_test(sep_base_test):
                 exp=f"0x{exp:08x}",
                 rsvd=f"0x{cmp.rsvd:x}",
             )
+
+    async def _ro_write_leg(self) -> None:
+        """Procedure step 10b: writes to two read-only registers, a read of ``TOKEN_EOP``.
+
+        ``EFUSE_PROGRAM_INTERFACE_READ_DATA`` (``efuse_interface_ctrl.rdl:143-150``) and
+        ``RMA_SIP_TOKEN_MATCH`` (``efuse_mmr.rdl:53-60``) are ``sw = r``, so a write of
+        the complement of the value read before it leaves the register unchanged. Each
+        write answers OKAY or SLVERR (CTRL-RO-WR), so it reached a mapped target; which
+        of the two, and the response and data of the ``TOKEN_EOP`` read
+        (``efuse_mmr.rdl:29-50``, ``sw = w``), have no stated value and are logged.
+        """
+        pg_data = "EFUSE_PROGRAM_INTERFACE_READ_DATA"
+        for reg, addr, mask, src in (
+            (pg_data, _IC.addr(pg_data), _IC.mask32(pg_data), "efuse_interface_ctrl.rdl:143-150"),
+            ("RMA_SIP_TOKEN_MATCH", MATCH_ADDR["sip"], MATCH_STATUS_MASK, "efuse_mmr.rdl:53-60"),
+        ):
+            before, ok_b, _c = await self._rd(addr, ungraded=True)
+            wdata = ~before & mask
+            _ok, code = await self._unmapped(
+                lambda addr=addr, wdata=wdata: self._wr(addr, wdata, ungraded=True)
+            )
+            self._log(
+                "INFO-WIN-RESP",
+                win="ro",
+                addr=f"0x{addr:08x}",
+                op="wr",
+                resp=_RESP.get(code, code),
+                rdata="na",
+            )
+            self._ro_write_reached(reg, code)
+            got, ok_a, _c = await self._rd(addr, ungraded=True)
+            self.chk.ok(
+                "CSR-RW",
+                ok_b and ok_a and got & mask == before & mask,
+                reg=reg,
+                before=f"0x{before & mask:08x}",
+                wr=f"0x{wdata:08x}",
+                got=f"0x{got & mask:08x}",
+                wr_resp=_RESP.get(code, code),
+                contract=src,
+            )
+        rdata, _ok, code = await self._unmapped(lambda: self._rd(TOKEN_EOP_ADDR, ungraded=True))
+        self._log(
+            "OBS-WIN-RESP",
+            win="tok_eop",
+            addr=f"0x{TOKEN_EOP_ADDR:08x}",
+            op="rd",
+            resp=_RESP.get(code, code),
+            rdata=f"0x{rdata:08x}",
+        )
+
+    async def _lc_same_write(self) -> None:
+        """Procedure step 18b: a shadow write of the staged ``LC_STATE`` word.
+
+        ``LC_STATE`` bits are set-only, and bits [2:1] change only after a token match
+        (``otp_fuse_controller.adoc:282-292``). The write sets no new bit, so the word
+        reads back the staged value. The write answers OKAY or SLVERR (CTRL-RO-WR), so it
+        reached a mapped target; which of the two has no stated value and is logged.
+        """
+        addr = shadow_addr("LC_STATE")
+        exp = self.model[(addr - SHADOW_BASE) // 4]
+        _ok, code = await self._unmapped(lambda: self._wr(addr, exp, ungraded=True))
+        self._log(
+            "INFO-WIN-RESP",
+            win="lc_state",
+            addr=f"0x{addr:08x}",
+            op="wr",
+            resp=_RESP.get(code, code),
+            rdata="na",
+        )
+        self._ro_write_reached("LC_STATE", code)
+        got, ok, _c = await self._rd(addr, ungraded=True)
+        self.chk.ok(
+            "WIN-DECODE",
+            ok and got == exp,
+            win="lcwr",
+            addr=f"0x{addr:08x}",
+            wr=f"0x{exp:08x}",
+            got=f"0x{got:08x}",
+            exp=f"0x{exp:08x}",
+            contract="otp_fuse_controller.adoc:282-292",
+        )
+
+    def _lock_words(self, presense_idx: int) -> tuple[str, int, str, int]:
+        """Spare words of the lock leg: (read-locked field, word, write-locked field, word).
+
+        The read-locked field is the first spare field that does not hold the step 21
+        word, which a JTAG read reads before the cold reset that clears the lock; its
+        word is the first one whose staged value is not the error data. The
+        write-locked field is the next spare field with a word that is not all ones.
+        The choice reads the image only and makes no draw.
+        """
+        spares = [spare_field_name(k) for k in range(SPARE_COUNT)]
+
+        def words(f: str) -> range:
+            return range(field_word(f), field_word(f) + field_n_words(f))
+
+        r_pick = [
+            (f, i)
+            for f in spares
+            if presense_idx not in words(f)
+            for i in words(f)
+            if self.model[i] != EFUSE_ERR_SLV_RDATA
+        ]
+        if not r_pick:
+            raise AssertionError(f"SETUP FAIL seed={self.seed} reason=no_read_lock_word")
+        r_field, r_word = r_pick[0]
+        w_pick = [
+            (f, i) for f in spares if f != r_field for i in words(f) if self.model[i] != _WORD
+        ]
+        if not w_pick:
+            raise AssertionError(f"SETUP FAIL seed={self.seed} reason=no_write_lock_word")
+        return r_field, r_word, w_pick[0][0], w_pick[0][1]
+
+    async def _lock_leg(self, presense_idx: int) -> None:
+        """Procedure step 18c: a read-locked and a write-locked spare shadow word.
+
+        A write to ``LOCKS_SPARE`` sets the read-lock of one spare field and the
+        write-lock of another (``sep_efuse_map.rdl:494-572``, the SPARE0 to SPARE7 lock
+        fields, ``onwrite = woset``). A shadow read or write that a lock blocks
+        completes with SLVERR and read data 0xBADCAB1E and leaves the shadow unchanged
+        (``otp_fuse_controller.adoc:114-120``). A LOCKS shadow bit that firmware sets
+        clears on the next cold reset: the write-lock by ``otp_fuse_controller.adoc:151-153``,
+        the read-lock because its shadow field resets to 0 (``sep_efuse_map.rdl``,
+        ``SPARE*_READ_LOCK = 0x0``) and is reloaded at sense. Here the reset is step 21.
+        """
+        r_field, r_word, w_field, w_word = self._lock_words(presense_idx)
+        lsp_addr = shadow_addr("LOCKS_SPARE")
+        lsp_idx = (lsp_addr - SHADOW_BASE) // 4
+        lsp_lsb = 32 * field_n_words("LOCKS")
+        lsp_wr = 1 << (read_lock_bit(SLOT_OF_FIELD[r_field]) - lsp_lsb)
+        lsp_wr |= 1 << (write_lock_bit(SLOT_OF_FIELD[w_field]) - lsp_lsb)
+        lsp_exp = shadow_sw_written(4 * lsp_idx, self.model[lsp_idx], lsp_wr)
+        ok_w, code = await self._wr(lsp_addr, lsp_wr, ungraded=True)
+        got, _ok, _c = await self._rd(lsp_addr)
+        self.chk.ctrl(
+            "WIN-LOCK-SET",
+            ok_w and got == lsp_exp and lsp_exp & lsp_wr == lsp_wr,
+            read_lock=r_field,
+            write_lock=w_field,
+            wr=f"0x{lsp_wr:08x}",
+            got=f"0x{got:08x}",
+            exp=f"0x{lsp_exp:08x}",
+            resp=_RESP.get(code, code),
+        )
+        self.model[lsp_idx] = lsp_exp
+
+        r_addr = SHADOW_BASE + 4 * r_word
+        rdata, _ok, r_code = await self._unmapped(lambda: self._rd(r_addr, ungraded=True))
+        self.chk.ok(
+            "WIN-LOCK",
+            r_code == RESP_SLVERR and rdata == EFUSE_ERR_SLV_RDATA,
+            lock="read",
+            field=r_field,
+            word=r_word,
+            addr=f"0x{r_addr:08x}",
+            resp=_RESP.get(r_code, r_code),
+            rdata=f"0x{rdata:08x}",
+            exp_rdata=f"0x{EFUSE_ERR_SLV_RDATA:08x}",
+            staged=f"0x{self.model[r_word]:08x}",
+            contract="otp_fuse_controller.adoc:114-120",
+        )
+
+        w_addr = SHADOW_BASE + 4 * w_word
+        staged = self.model[w_word]
+        wdata = ~staged & _WORD
+        unlocked = shadow_sw_written(4 * w_word, staged, wdata)
+        _ok, w_code = await self._unmapped(lambda: self._wr(w_addr, wdata, ungraded=True))
+        got, ok_r, _c = await self._rd(w_addr, ungraded=True)
+        self.chk.ok(
+            "WIN-LOCK",
+            w_code == RESP_SLVERR and ok_r and got == staged and unlocked != staged,
+            lock="write",
+            field=w_field,
+            word=w_word,
+            addr=f"0x{w_addr:08x}",
+            wdata=f"0x{wdata:08x}",
+            resp=_RESP.get(w_code, w_code),
+            got=f"0x{got:08x}",
+            exp=f"0x{staged:08x}",
+            unlocked_exp=f"0x{unlocked:08x}",
+            contract="otp_fuse_controller.adoc:114-120",
+        )
 
     async def run_scenario(self) -> None:
         dut = cocotb.top
@@ -798,6 +1016,23 @@ class sep_efuse_window_decode_reset_test(sep_base_test):
                     resp=_RESP.get(code, code),
                     rsvd=f"0x{cmp.rsvd:x}",
                 )
+        # EFUSE_READ_CTRL: read_enable with no go, then 0. With no go no read
+        # starts, so the status fields keep their reset value 0.
+        for val in (read_ctrl_word(go=0), 0):
+            ok_w, code = await self._wr(READ_CTRL_ADDR, val, ungraded=True)
+            got, _ok, _c = await self._rd(READ_CTRL_ADDR)
+            cmp = field_compare(got, val, _IC.mask32(_RD))
+            self.chk.ok(
+                "CSR-RW",
+                ok_w and cmp.ok,
+                reg=_RD,
+                wr=f"0x{val:08x}",
+                got=f"0x{got & _IC.mask32(_RD):08x}",
+                exp=f"0x{val:08x}",
+                resp=_RESP.get(code, code),
+                rsvd=f"0x{cmp.rsvd:x}",
+                contract="efuse_interface_ctrl.rdl:106-141",
+            )
 
         # Step 9: write of 1 to read-only status bits; response code not graded.
         _ok_w, wr_code = await self._wr(STATUS_ADDR, _STATUS_RO_WRITE, ungraded=True)
@@ -845,6 +1080,7 @@ class sep_efuse_window_decode_reset_test(sep_base_test):
                 order=order,
                 resp_ok=int(resp_ok),
             )
+        await self._ro_write_leg()
         close_graded_window(self.logger)
         fault_after, _ok, _c = await self._rd(TOKEN_MATCH_FAULT_ADDR)
         before = {"fault_before": f"0x{fault_before:x}"} if four_state else {}
@@ -908,8 +1144,9 @@ class sep_efuse_window_decode_reset_test(sep_base_test):
         for addr in (_PAST_EXTENT_PINNED, *p.leg["past_extent_addrs"]):
             await self._decode_access("ctrl", addr)
 
-        # Step 15: reserved leg (three pinned, then the six drawn addresses).
-        for addr in (*p.leg["rsvd_pinned"], *p.leg["rsvd_addrs"]):
+        # Step 15: reserved leg (three plan pins, the first word past the token
+        # block extent, then the six drawn addresses).
+        for addr in (*p.leg["rsvd_pinned"], _TOK_PAST_PINNED, *p.leg["rsvd_addrs"]):
             await self._decode_access("rsvd", addr)
         # The two drawn alias-zone addresses alias a writable shadow word, so each
         # grades it; an ungraded one would leave the alias half of CHK-WIN-DECODE silent.
@@ -962,27 +1199,32 @@ class sep_efuse_window_decode_reset_test(sep_base_test):
             mismatches=len(mism),
             first=",".join(mism[:4]) or "none",
         )
+        await self._lc_same_write()
+        await self._lock_leg(self._presense_draw(p, seed)[0])
         close_graded_window(self.logger)
 
-        # Step 19: a STATUS write whose effect shows. After the last graded window,
+        # Step 19: a STATUS write whose effect shows. Outside a graded window,
         # because the out-of-range read changes the status fields of EFUSE_READ_CTRL.
         await self._status_write_with_error()
 
-        # Step 20: sub-word writes and an unaligned read, after every graded step,
-        # logged. EFUSE_PROGRAM_ADDR holds no go or enable bit; the SYS_DIS word is
-        # the one step 17 left alone.
+        # Step 20: sub-word writes and an unaligned read, logged. EFUSE_PROGRAM_ADDR
+        # holds no go or enable bit; the SYS_DIS word is the one step 17 left alone.
+        # Only the SYS_DIS accesses are in the graded window: a sub-word write to
+        # EFUSE_PROGRAM_ADDR is logged only, so it must not fill x_ctrl_reg_op.
         await self._subword(
             _PA,
             PROGRAM_ADDR_ADDR,
             {"byte": obs_rng.randrange(4), "half": 2 * obs_rng.randrange(2)},
             _IC.mask32(_PA),
         )
+        open_graded_window(TEST, self.logger)
         await self._subword(
             f"SYS_DIS[{1 - w}]",
             shadow_addr("SYS_DIS", 1 - w),
             {"byte": obs_rng.randrange(4), "half": 2 * obs_rng.randrange(2)},
             _WORD,
         )
+        close_graded_window(self.logger)
 
         # Step 21: cold reset on a live shadow-map response, then a pre-sense read.
         await self._reset_on_live_response(p, seed)
@@ -991,14 +1233,14 @@ class sep_efuse_window_decode_reset_test(sep_base_test):
         await self._shim_cut_legs(p, seed)
         self.chk.finish()
 
-    def _presense_word(self, p, seed: int) -> tuple[int, int, int, int]:
-        """Draw the shadow words of step 21: (word i, staged i, word j, staged j).
+    def _presense_draw(self, p, seed: int) -> tuple[int, int, int, int]:
+        """Draw the shadow words of step 21: (word i, word j, candidates of i, of j).
 
         Candidates hold a staged value that is not 0, not all ones and not the error
         data, in a field that is not a secret, a digest, ``LC_STATE`` or an
         alias-target register, and are not the last word (step 13 control read).
         Word j, read after sense done, is a candidate whose staged value differs from
-        that of word i, so a response left from the cut read of word i fails.
+        that of word i.
         """
         skip = {*SECRET_FIELDS, *DIGEST_FIELDS, *SHADOW_RW_FIELDS, "LC_STATE"}
         cands = [
@@ -1012,10 +1254,15 @@ class sep_efuse_window_decode_reset_test(sep_base_test):
         ]
         rng = SepSeededRng(seed ^ _PRESENSE_SALT)
         idx = rng.choice(cands)
-        self._log("INFO-DRAW", name="presense_reset.word", value=idx, candidates=len(cands))
         post = [k for k in cands if p.image.words[k] != p.image.words[idx]]
         jdx = rng.choice(post)
-        self._log("INFO-DRAW", name="presense_reset.post_word", value=jdx, candidates=len(post))
+        return idx, jdx, len(cands), len(post)
+
+    def _presense_word(self, p, seed: int) -> tuple[int, int, int, int]:
+        """The shadow words of step 21, logged: (word i, staged i, word j, staged j)."""
+        idx, jdx, n_i, n_j = self._presense_draw(p, seed)
+        self._log("INFO-DRAW", name="presense_reset.word", value=idx, candidates=n_i)
+        self._log("INFO-DRAW", name="presense_reset.post_word", value=jdx, candidates=n_j)
         return idx, int(p.image.words[idx]), jdx, int(p.image.words[jdx])
 
     async def _reset_on_live_response(self, p, seed: int) -> None:
@@ -1337,7 +1584,24 @@ class sep_efuse_window_decode_reset_test(sep_base_test):
             live = {"state_sample": self._wr_state(), "rst_ni": self.rd(dut.rst_ni)}
             break
         if live is None:
-            await go
+            for _ in range(_SHIM_CUT_BOUND):
+                if go.done():
+                    break
+                await RisingEdge(dut.clk_i)
+            if not go.done():
+                self.chk.ok(
+                    "SHIM-CUT-INFLIGHT",
+                    False,
+                    state=state,
+                    bit=bit,
+                    reason="go_not_retired",
+                    bound=_SHIM_CUT_BOUND,
+                )
+                raise AssertionError(
+                    f"SHIM-CUT-INFLIGHT state={state}: go write not retired"
+                    f" within {_SHIM_CUT_BOUND} clocks"
+                )
+            go.result()
             await RisingEdge(dut.clk_i)
             await ReadOnly()
             _sample_pg()

@@ -337,7 +337,7 @@ class SepCsrConcRw:
 
     # -- shapes ------------------------------------------------------------------
 
-    async def _pair(self, blk: CsrBlock, kind: str, ar_offset: int) -> str:
+    async def _pair(self, blk: CsrBlock, kind: str, ar_offset: int) -> tuple[str, str]:
         a, rd = blk.wr_a, blk.rd
         value = a.draw(self.rng, self.model[a.addr])
         rd_exp = self.model[rd.addr] if blk.read_graded else None
@@ -402,6 +402,7 @@ class SepCsrConcRw:
             b,
             r,
         )
+        overlap = f"{kind}{ar_offset}:aw={aw},ar={ar},b={b},r={r}"
         self.model[a.addr] = value
         rdata = int.from_bytes(bytes(rres.data_bytes)[:4], "little")
         if rd_exp is None:
@@ -421,9 +422,9 @@ class SepCsrConcRw:
             )
         await self._readback(blk, a, f"after pair {kind} ar+{ar_offset}")
         self.pairs += 1
-        return f"{kind}{ar_offset}:{ar - aw}"
+        return f"{kind}{ar_offset}:{ar - aw}", overlap
 
-    async def _back_to_back(self, blk: CsrBlock) -> None:
+    async def _back_to_back(self, blk: CsrBlock) -> str:
         a, b = blk.wr_a, blk.wr_b
         x1 = a.draw(self.rng, self.model[a.addr])
         x2 = b.draw(self.rng, x1 if b.addr == a.addr else self.model[b.addr])
@@ -476,6 +477,7 @@ class SepCsrConcRw:
         for reg in dict.fromkeys((a, b)):
             await self._readback(blk, reg, "after back-to-back writes")
         self.b2b += 1
+        return f"b2b:aw2={aw2},b1={b1}"
 
     async def run_block(self, blk: CsrBlock) -> None:
         """Pairs a and b at each AR offset, then the back-to-back writes, on one block."""
@@ -483,11 +485,14 @@ class SepCsrConcRw:
         await self._write(blk, blk.wr_b)
         await self._readback(blk, blk.wr_b, "setup")
         gaps = []
+        overlaps = []
         for ar_offset in AR_OFFSETS:
             await self._write(blk, blk.wr_a)
-            gaps.append(await self._pair(blk, "a", ar_offset))
-            gaps.append(await self._pair(blk, "b", ar_offset))
-        await self._back_to_back(blk)
+            for kind in ("a", "b"):
+                gap, overlap = await self._pair(blk, kind, ar_offset)
+                gaps.append(gap)
+                overlaps.append(overlap)
+        overlaps.append(await self._back_to_back(blk))
         self.blocks += 1
         read = (
             f"concurrent reads of {blk.rd.name} returned its last write"
@@ -508,6 +513,14 @@ class SepCsrConcRw:
             read,
             written,
             " ".join(gaps),
+        )
+        self.test.logger.info(
+            "CTRL-CSR-CONC-OVERLAP PASS: %s on %s: each pair had AR before B and AW before R, "
+            "and the second back-to-back AW came before the first B (master handshake "
+            "cycles %s)",
+            blk.label,
+            blk.bus,
+            " ".join(overlaps),
         )
 
     async def restore(self, blocks: list[CsrBlock]) -> None:
@@ -540,4 +553,11 @@ class SepCsrConcRw:
             ",".join(str(d) for d in AR_OFFSETS),
             self.b2b,
             self.obs_reads,
+        )
+        self.test.logger.info(
+            "CTRL-CSR-CONC-OVERLAP PASS: %d overlap gates held (%d concurrent pairs, "
+            "%d back-to-back pairs)",
+            self.pairs + self.b2b,
+            self.pairs,
+            self.b2b,
         )

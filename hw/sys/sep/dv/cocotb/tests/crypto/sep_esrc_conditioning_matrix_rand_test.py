@@ -165,8 +165,9 @@ Checkers:
                        Controls ``CTRL-COND-CTRL-CELL``: at least one offered word;
                        ``CTRL-COND-SHA-OFF-MID-HASH``: BUSY falls at the cell 100
                        write with no digest-output sample after the hash state is seen.
-  CHK-COND-DECOR-MASK  feedback on (DECORRELATOR_CTRL.BYPASS = 0), a drawn mask of class
-                       few, half or all, compressor bypass 0 and 1: from the
+  CHK-COND-DECOR-MASK  feedback on (DECORRELATOR_CTRL.BYPASS = 0), one mask of each class
+                       few, half and all (the first class drawn, each class mask drawn),
+                       compressor bypass 0 and 1 for each mask: from the
                        ``esrc_decor_sr_o`` state before a start strobe, the 29-stage XOR
                        feedback chain stepped SAMPLE_CLK_DIV + 1 times per strobe with the
                        constant lane bits predicts each lane byte of DECOR_STROBES strobes,
@@ -642,8 +643,7 @@ class Plan:
     div_r: int
     div_walk: tuple[int, ...]
     bypass_strobe: int
-    decor_class: str
-    decor_mask: int
+    decor_walk: tuple[tuple[str, int], ...]
     one_lane: int
     pop_class: str
     pop_lanes: int
@@ -659,7 +659,8 @@ class Plan:
             f"legs={','.join(self.legs)} mask=0x{self.mask:02x} n_r={self.n_r} "
             f"z=0x{self.z:03x} rates={list(self.rates)} div_r={self.div_r} "
             f"div_walk={list(self.div_walk)} bypass_strobe={self.bypass_strobe} "
-            f"decor_mask={self.decor_class}:0x{self.decor_mask:02x} one_lane={self.one_lane} "
+            f"decor_masks={','.join(f'{c}:0x{m:02x}' for c, m in self.decor_walk)} "
+            f"one_lane={self.one_lane} "
             f"pop_lanes={self.pop_class}:0x{self.pop_lanes:03x} "
             f"fill_starts=0x{self.fill_starts:03x} div_code={self.div_code} "
             f"{describe(self.balanced)}"
@@ -693,6 +694,11 @@ def draw_plan(seed: int) -> Plan:
     pop_lanes = sum(1 << j for j in rng.sample(range(NUM_LANES), k))
     fill_starts = rng.getrandbits(NUM_LANES)
     div_code = rng.randrange(1, DIVIDE_CODE_MAX + 1)
+    # The drawn class runs first; the other classes draw their masks after every
+    # other draw of the plan.
+    decor_walk = ((decor_class, decor_mask),) + tuple(
+        (cls, _class_mask(rng, cls)) for cls in MASK_CLASSES if cls != decor_class
+    )
     return Plan(
         seed,
         tuple(legs),
@@ -703,8 +709,7 @@ def draw_plan(seed: int) -> Plan:
         div_r,
         (RESET_DIV, *tail),
         bypass_strobe,
-        decor_class,
-        decor_mask,
+        decor_walk,
         one_lane,
         pop_class,
         pop_lanes,
@@ -948,8 +953,9 @@ class sep_esrc_conditioning_matrix_rand_test(sep_base_test):
         )
         self._grade_mask(plan.mask, bits, await self._strobe_bytes(MASK_STROBES, skip=2))
         self.chk.ctrl("COND-MASK", ff_bad == 0, mask_ff_mismatches=ff_bad)
-        for bypass in (0, 1):
-            await self._decor_mask(bits, bypass)
+        for cls, mask in plan.decor_walk:
+            for bypass in (0, 1):
+                await self._decor_mask(bits, bypass, cls, mask)
         await self._lane_population(bits)
         close_graded_window(self.logger)
 
@@ -999,8 +1005,8 @@ class sep_esrc_conditioning_matrix_rand_test(sep_base_test):
         await NextTimeStep()
         return strobes, words
 
-    async def _decor_mask(self, bits: list[int], bypass: int) -> None:
-        """CHK-COND-DECOR-MASK: lane bytes of the feedback chain under the drawn mask.
+    async def _decor_mask(self, bits: list[int], bypass: int, cls: str, mask: int) -> None:
+        """CHK-COND-DECOR-MASK: lane bytes of the feedback chain under ``mask`` of class ``cls``.
 
         architecture.adoc:108: each sampled bit enters a 29-stage chain with XOR
         feedback from the last stage; the byte is stages [28:21] every SAMPLE_CLK_DIV
@@ -1011,8 +1017,6 @@ class sep_esrc_conditioning_matrix_rand_test(sep_base_test):
         compressor bypassed (``bypass``), output k is three words written from the
         clock of its strobe to the next (architecture.adoc:119).
         """
-        plan = self.plan
-        mask = plan.decor_mask
         decor = _val("DECORRELATOR_CTRL", BYPASS=0, SAMPLE_CLK_DIV=RESET_DIV)
         mask_v = _val("DECORRELATOR_MASK", ENTROPY_BYTE_MASK=mask)
         ctrl = _val("CTRL", BYPASS_ENTROPY_COMPRESSOR=bypass, SHA256_WHITENING_ENABLE=0)
@@ -1060,7 +1064,7 @@ class sep_esrc_conditioning_matrix_rand_test(sep_base_test):
             "COND-DECOR-MASK",
             rb == (decor, mask_v, ctrl) and len(predicted) == DECOR_STROBES and nonzero > 0,
             bypass=bypass,
-            mask_class=plan.decor_class,
+            mask_class=cls,
             decor_ctrl_rb=f"0x{rb[0]:08x}",
             mask_rb=f"0x{rb[1]:02x}",
             ctrl_rb=f"0x{rb[2]:08x}",
@@ -1075,7 +1079,7 @@ class sep_esrc_conditioning_matrix_rand_test(sep_base_test):
             and masked_set == 0
             and (not bypass or (word_groups == DECOR_STROBES - 1 and word_bad == 0)),
             bypass=bypass,
-            mask_class=plan.decor_class,
+            mask_class=cls,
             mask=f"0x{mask:02x}",
             noise=f"0x{noise:03x}",
             strobes=len(predicted),

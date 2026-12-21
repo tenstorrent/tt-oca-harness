@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
 #
-# Handshake rows at the s_axil port of the register blocks behind a MaxTrans=1 axi_lite_demux in
+# Handshake rows at the s_axil port, and the held AW and W flags, of the register blocks behind a MaxTrans=1 axi_lite_demux in
 # sep_system_csr (../../props/sep_syscsr_demux_props.sv). Top sep_syscsr_aliasremap_sby_top: the local-master alias-remap demux and its 16 alias_remap_reg instances,
 # with the demux slave request free. Only assumption: rst_ni low in the first cycle (counted).
 #
@@ -14,6 +14,7 @@
 
 [tasks]
 ast_syscsr_w_row10
+ast_syscsr_w_only
 tw_syscsr_ar_valid
 tw_syscsr_ar_ready_low
 tw_syscsr_w_valid
@@ -21,6 +22,8 @@ tw_syscsr_w_ready_low
 tw_syscsr_aw_row10
 tw_syscsr_r_valid
 tw_syscsr_b_valid
+tw_syscsr_w_held
+tw_syscsr_aw_only
 
 [options]
 mode prove
@@ -39,6 +42,7 @@ chformal -assume -remove t:$assume t:$check %u n:*asm_* %d
 select -assert-count 1 t:$assume t:$check %u n:*asm_* %i
 select -set asserts t:$assert t:$check %u
 ast_syscsr_w_row10: select -set keep @asserts n:*ast_syscsr_w_row10* %i
+ast_syscsr_w_only: select -set keep @asserts n:*ast_syscsr_w_only* %i
 tw_syscsr_ar_valid: select -set keep @asserts n:*tw_syscsr_ar_valid* %i
 tw_syscsr_ar_ready_low: select -set keep @asserts n:*tw_syscsr_ar_ready_low* %i
 tw_syscsr_w_valid: select -set keep @asserts n:*tw_syscsr_w_valid* %i
@@ -46,6 +50,8 @@ tw_syscsr_w_ready_low: select -set keep @asserts n:*tw_syscsr_w_ready_low* %i
 tw_syscsr_aw_row10: select -set keep @asserts n:*tw_syscsr_aw_row10* %i
 tw_syscsr_r_valid: select -set keep @asserts n:*tw_syscsr_r_valid* %i
 tw_syscsr_b_valid: select -set keep @asserts n:*tw_syscsr_b_valid* %i
+tw_syscsr_w_held: select -set keep @asserts n:*tw_syscsr_w_held* %i
+tw_syscsr_aw_only: select -set keep @asserts n:*tw_syscsr_aw_only* %i
 select -assert-count 1 @keep
 chformal -assert -remove @asserts @keep %d
 prep -top sep_syscsr_aliasremap_sby_top

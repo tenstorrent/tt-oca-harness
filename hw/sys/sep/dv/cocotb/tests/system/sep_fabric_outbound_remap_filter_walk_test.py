@@ -17,6 +17,28 @@ an OKAY means the beat's 56-bit address is inside the programmed window, and
 a DECERR means it is outside. Remap and filter grade each other; a wrong upper
 offset bit, or a wrong upper compare bit, changes the response.
 
+Burst leg (after the walk, every region with valid 0, so a beat keeps its
+own address X). Two passes. Pass p sets FILTER_CONFIG.allow_burst on one half
+of the 32 outbound entries and clears it on the other; pass 1 swaps the
+halves, so every entry holds allow_burst 0 and 1 in turn (a readback control,
+not a graded response). Two seeded entries over the 4 KB page of X decide the
+graded responses of a pass: d0 from the allow_burst 0 half and d1 from the
+allow_burst 1 half, read and write allowed, src_id 0; the other entries stay
+disabled. The leg ends with every entry at its RDL reset. The
+expected response comes from ``env/sep_filter_model.py``
+(``hw/ip/axi_filter/doc/index.adoc``, "Match, Then Permit": an entry matches a
+burst only with allow_burst 1, a failed match falls through, the
+lowest-numbered match wins, and no match blocks on the SEP outbound instance,
+"Instances"). In pass 0 d0 < d1, so the burst falls through d0 to d1; in
+pass 1 d1 < d0, so d1 is the lowest match.
+
+The LSU splice stands in as the burst initiator: the System Interface, the
+only SEP initiator that may issue bursts, has no path to the System Periph
+target, so it does not reach the outbound filter
+(``hw/sys/sep/doc/fabric.adoc:37-39``, ``:72-75``, ``:179-191``). A RED on
+CHK-WALK-BURST-DENY or CHK-WALK-BURST-ALLOW therefore needs triage of the
+splice path to the filter before a filter defect is claimed.
+
 no_cpu, +skip_fuse_sense: remap and the outbound filter do not depend on
 sense; the outbound filter skip is tied off in RTL.
 
@@ -42,6 +64,29 @@ Checkers:
                      (untranslated) address answers OKAY, and the granule at
                      the translated address answers DECERR: the beat passes
                      through with its address unchanged.
+  CHK-WALK-BURST-DENY  with only d0 enabled, a 2-beat INCR read answers
+                     DECERR on both R beats with RLAST on the last beat only,
+                     and a 2-beat INCR write answers BRESP DECERR (index.adoc,
+                     "Blocked Transactions"; every beat of a burst is returned,
+                     Arm IHI 0022 Issue L A3.1.2, A3.2.2 and A5.1.1). Four
+                     bursts: AR and AW in each pass.
+  CHK-WALK-BURST-ALLOW with d1 also enabled, the same bursts answer OKAY on
+                     every beat. Four bursts.
+  Reach lines that FAIL the test: CTRL-WALK-BURST-HALF (allow_burst of all 32
+  entries reads back as the pass plans), CTRL-WALK-BURST-SINGLE (a single
+  read and write at X answer OKAY through d0, so the d0 window is live when
+  the burst is refused), CTRL-WALK-BURST-STIM (per burst, the master pins
+  carry AxLEN 1, AxSIZE 3, INCR at X; PASS line "pass <p> <AR|AW>
+  addr=0x.. len=1 size=3 burst=INCR") and CTRL-WALK-BURST-RESTORE (after the leg,
+  FILTER_CONFIG, START_ADDR and END_ADDR of all 32 entries read back as their
+  RDL reset).
+  Negative controls: +sep_walk_burst_ctrl=deny_ar|deny_aw|allow_ar|allow_aw
+  changes the stimulus of that check on that channel in pass 0, before its
+  burst, and keeps the expected response. deny_*: d0 is set to allow_burst 1,
+  so the burst matches d0 and answers OKAY where CHK-WALK-BURST-DENY wants
+  DECERR. allow_*: d1 is disabled, so the burst matches nothing and answers
+  DECERR where CHK-WALK-BURST-ALLOW wants OKAY. The filter-model sanity check
+  of that burst is skipped and logged as INFO-NEG-CONTROL.
 
 FCOV: the owner window of this leaf
 (``sep_remap_output_offset_cg.cp_valid0_passthru``) is open only for the
@@ -58,11 +103,25 @@ from __future__ import annotations
 import cocotb
 import pyuvm
 from cocotb.triggers import ClockCycles
-from env.sep_fabric_common import outbound_ns
+from env.sep_axi_agent import SepAxiOp
+from env.sep_fabric_common import outbound_ns, outbound_user
 from env.sep_fcov_gate import close_graded_window, open_graded_window
+from env.sep_filter_model import GRANULE_4K, TERM_BURST, FilterEntry
 from env.sep_seeded_rng import SepSeededRng
 from sep_base_test import sep_base_test
-from seq_lib.sep_fabric_csr_bank_seq import AP_BASE, OUTFILT_BASE, STEE_BASE
+from sep_reg_meta import INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_0
+from seq_lib.sep_axi_access_seq import (
+    SepAxiAccessSeq,
+    capture_addr_handshake,
+    take_handshake,
+)
+from seq_lib.sep_fabric_csr_bank_seq import (
+    AP_BASE,
+    F_ALLOW_BURST,
+    FILTER_CFG_LO_FIELDS,
+    OUTFILT_BASE,
+    STEE_BASE,
+)
 from seq_lib.sep_fabric_entry_walk_seq import (
     ADDR_MASK,
     ADDR_W,
@@ -74,6 +133,8 @@ from seq_lib.sep_fabric_entry_walk_seq import (
     exact_window,
     granule,
 )
+from seq_lib.sep_fabric_filter_bank_seq import END_RESET, START_RESET, SepFilterBank
+from seq_lib.sep_inbound_filter_rule_seq import AXI_BURST_INCR
 from seq_lib.sep_outbound_remap_seq import (
     AP_REGION_BASE,
     IDX_START,
@@ -94,6 +155,23 @@ TEST = "sep_fabric_outbound_remap_filter_walk_test"
 WINDOW_HOLD_CYCLES = 2
 
 _REGION_SPAN = 1 << IDX_START
+
+# Burst leg. Its seed stream is apart from the pair draws, so they keep their
+# seed mapping.
+_BURST_SALT = 0x4255_5253_5457
+BURST_BEATS = 2
+# AxSIZE 3: 8-byte beats, the 64-bit data bus of the SEP outbound filter
+# (hw/ip/axi_filter/doc/index.adoc, "Instances").
+BURST_SIZE = 3
+BURST_BYTES = BURST_BEATS << BURST_SIZE
+# Negative controls: +sep_walk_burst_ctrl=<deny|allow>_<ar|aw> changes the
+# filter programming before that burst, so its check must FAIL.
+BURST_CTRL_PLUSARG = "sep_walk_burst_ctrl"
+BURST_CTRLS = ("deny_ar", "deny_aw", "allow_ar", "allow_aw")
+# RDL reset of the FILTER_CONFIG RW fields (both banks share the layout).
+FILTER_CFG_RESET = (
+    INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_0.reset32("FILTER_CONFIG") & FILTER_CFG_LO_FIELDS
+)
 TOP_BIT = 1 << (ADDR_W - 1)
 if OUTFILT_N_ENTRIES < 2 * N_REGIONS:
     raise RuntimeError(
@@ -182,6 +260,277 @@ class sep_fabric_outbound_remap_filter_walk_test(sep_base_test):
         if graded:
             await ClockCycles(cocotb.top.clk_i, WINDOW_HOLD_CYCLES)
             close_graded_window(self.logger)
+
+    async def _burst(self, addr: int, *, write: bool):
+        """One INCR burst of BURST_BEATS beats at ``addr``; the test grades the reply.
+
+        Returns the sequence, the (RRESP, RID, RLAST) of each R beat on the bus
+        (read), and the address handshake on the master pins.
+        """
+        mon = self.env.axi_monitor
+        # A credit for every DECERR the burst can carry, so a DECERR reaches the
+        # graded compare instead of failing first in the bus monitor.
+        credits = 1 if write else BURST_BEATS
+        mon.arm_expected_decerr(credits)
+        hs = cocotb.start_soon(capture_addr_handshake("aw" if write else "ar"))
+        if not write:
+            mon.start_beat_capture()
+        seq = SepAxiAccessSeq(
+            "walk_burst_wr" if write else "walk_burst_rd",
+            op=SepAxiOp.WRITE if write else SepAxiOp.READ,
+            addr=addr,
+            length=BURST_BYTES,
+            size=BURST_SIZE,
+            burst=AXI_BURST_INCR,
+            allow_unverified_write_resp=write,
+            allow_ungraded_read_resp=not write,
+        )
+        await self.start_seq(seq)
+        beats: list = []
+        if write:
+            used = int(seq.resp_code == RESP_DECERR)
+        else:
+            mon.take_beat_capture()
+            beats = list(mon.last_beat_detail)
+            used = sum(1 for b in beats if b[0] == RESP_DECERR)
+        mon.release_expected_decerr(max(0, credits - used))
+        return seq, beats, take_handshake(hs)
+
+    async def _grade_burst(
+        self, chk: str, want: int, pas: int, addr: int, verdict, *, write: bool
+    ) -> None:
+        """Send one burst and grade its reply against ``want``.
+
+        Write: BRESP. Read: BURST_BEATS R beats, each with RRESP ``want`` and
+        RLAST on the last beat only.
+        """
+        ch = "aw" if write else "ar"
+        seq, beats, hs = await self._burst(addr, write=write)
+        want_hs = {
+            "addr": addr,
+            "len": BURST_BEATS - 1,
+            "size": BURST_SIZE,
+            "burst": AXI_BURST_INCR,
+        }
+        if hs != want_hs:
+            raise AssertionError(
+                f"CTRL-WALK-BURST-STIM FAIL: pass {pas} {ch.upper()} pins carried {hs}, "
+                f"expected {want_hs}"
+            )
+        self.logger.info(
+            "CTRL-WALK-BURST-STIM PASS: pass %d %s addr=0x%08x len=%d size=%d burst=INCR",
+            pas,
+            ch.upper(),
+            hs["addr"],
+            hs["len"],
+            hs["size"],
+        )
+        if seq.timed_out:
+            raise AssertionError(
+                f"{chk} FAIL: pass {pas} {ch.upper()} burst 0x{addr:08x}: the "
+                f"{'B' if write else 'R'} handshake did not retire in the AXI timeout"
+            )
+        if write:
+            got = seq.resp_code
+            ok = got == want
+            shown = f"BRESP={got}"
+        else:
+            got = [(b[0], b[2]) for b in beats]
+            exp = [(want, int(i == BURST_BEATS - 1)) for i in range(BURST_BEATS)]
+            ok = got == exp
+            shown = f"R beats (rresp, rid, rlast)={beats}"
+        line = (
+            f"pass {pas} {ch.upper()} AxLEN={BURST_BEATS - 1} at 0x{addr:08x} "
+            f"{verdict.summary()} want={want} {shown}"
+        )
+        if not ok:
+            raise AssertionError(f"{chk} FAIL: {line}")
+        self.logger.info("%s PASS: %s", chk, line)
+
+    async def _arm_burst_ctrl(
+        self,
+        ctrl: str | None,
+        kind: str,
+        pas: int,
+        write: bool,
+        bank: SepFilterBank,
+        d0: int,
+        d1: int,
+    ) -> bool:
+        """Apply the negative control of ``kind`` on this channel in pass 0.
+
+        deny: d0 gets allow_burst 1, so the burst matches d0. allow: d1 is
+        disabled, so the burst matches nothing. Returns True when armed.
+        """
+        ch = "aw" if write else "ar"
+        if pas != 0 or ctrl != f"{kind}_{ch}":
+            return False
+        if kind == "deny":
+            await bank.set_allow_burst(d0, True)
+            change = f"d0={d0} set to allow_burst 1, the burst matches d0"
+        else:
+            await bank.set_enabled(d1, False)
+            change = f"d1={d1} disabled, the burst matches no entry"
+        self.logger.info(
+            "INFO-NEG-CONTROL seed=%d plusarg=%s=%s chk=CHK-WALK-BURST-%s: %s %s; "
+            "filter-model sanity check of this burst skipped",
+            self.random_seed(),
+            BURST_CTRL_PLUSARG,
+            ctrl,
+            kind.upper(),
+            ch.upper(),
+            change,
+        )
+        return True
+
+    async def _burst_leg(self) -> dict[str, int]:
+        """Burst refusal and admission on the outbound filter.
+
+        Pass p sets allow_burst on one half of the entries and clears it on
+        the other; pass 1 swaps the halves, and the readback of all 32 entries
+        is a reach control. Two seeded entries decide the graded responses of a
+        pass: d0 (allow_burst 0) and d1 (allow_burst 1), both over the 4 KB
+        page of X, read and write allowed. The other entries stay disabled.
+        The leg ends with every entry at its RDL reset.
+        """
+        ctrl = cocotb.plusargs.get(BURST_CTRL_PLUSARG)
+        if ctrl is not None and ctrl not in BURST_CTRLS:
+            raise ValueError(f"+{BURST_CTRL_PLUSARG}={ctrl}: expected one of {BURST_CTRLS}")
+        rng = SepSeededRng(self.random_seed() ^ _BURST_SALT)
+        bank = SepFilterBank(self, "out")
+        n = bank.n
+        half = n // 2
+        halves = (range(0, half), range(half, n))
+        if _REGION_SPAN % BURST_BYTES:
+            raise RuntimeError(f"region span 0x{_REGION_SPAN:x} is not a whole number of bursts")
+        region = rng.randrange(N_REGIONS)
+        intra = rng.randrange(0, _REGION_SPAN, BURST_BYTES)
+        # Every remap region has valid 0 here, so the beat keeps its own address
+        # (CHK-WALK-PASSTHRU).
+        x = remap_access_addr(AP_REGION_BASE, region, intra)
+        page = x & ~(GRANULE_4K - 1)
+        if x % BURST_BYTES or (x - page) + BURST_BYTES > GRANULE_4K:
+            raise RuntimeError(f"burst at 0x{x:08x} crosses a 4 KB page")
+        ns = outbound_ns("ap", x)
+        user = outbound_user("ap")
+        counts = {"DENY": 0, "ALLOW": 0}
+
+        for pas in range(2):
+            on_half, off_half = halves[1 - pas], halves[pas]
+            mask = 0
+            for i in range(n):
+                cfg = await bank.set_allow_burst(i, i in on_half)
+                if cfg & F_ALLOW_BURST:
+                    mask |= 1 << i
+            want_mask = sum(1 << i for i in on_half)
+            if mask != want_mask:
+                raise AssertionError(
+                    f"CTRL-WALK-BURST-HALF FAIL: pass {pas} allow_burst read back "
+                    f"0x{mask:08x}, want 0x{want_mask:08x}"
+                )
+            self.logger.info(
+                "CTRL-WALK-BURST-HALF PASS: pass %d allow_burst read back 0x%08x on %d entries",
+                pas,
+                mask,
+                n,
+            )
+            d0 = off_half[rng.randrange(len(off_half))]
+            d1 = on_half[rng.randrange(len(on_half))]
+            for idx, burst_on, enabled in ((d0, False, True), (d1, True, False)):
+                await bank.program(
+                    idx,
+                    FilterEntry(
+                        start=page,
+                        end=page | (GRANULE_4K - 1),
+                        enabled=enabled,
+                        read_allowed=True,
+                        write_allowed=True,
+                        allow_ns=bool(ns),
+                        allow_burst=burst_on,
+                        src_id=0,
+                    ),
+                )
+            self.logger.info(
+                "burst leg pass %d: X=0x%08x (AP r%d) page=0x%08x d0=%d (allow_burst 0) "
+                "d1=%d (allow_burst 1)",
+                pas,
+                x,
+                region,
+                page,
+                d0,
+                d1,
+            )
+
+            # Only d0 is enabled. A single beat matches it; a burst fails its
+            # burst term and matches nothing.
+            for write in (False, True):
+                v = bank.model.verdict(x, write=write, prot1=ns, user=user, axlen=0)
+                if not (v.allowed and v.winner == d0):
+                    raise RuntimeError(f"burst leg: single beat {v.summary()}, want winner d0={d0}")
+                resp = await self._access(x, deny=False, write=write)
+                if resp != RESP_OKAY:
+                    raise AssertionError(
+                        f"CTRL-WALK-BURST-SINGLE FAIL: pass {pas} {'write' if write else 'read'} "
+                        f"0x{x:08x} with only d0={d0} enabled resp={resp}, want {RESP_OKAY}"
+                    )
+            self.logger.info(
+                "CTRL-WALK-BURST-SINGLE PASS: pass %d single read and write at 0x%08x OKAY "
+                "through d0=%d",
+                pas,
+                x,
+                d0,
+            )
+            for write in (False, True):
+                armed = await self._arm_burst_ctrl(ctrl, "deny", pas, write, bank, d0, d1)
+                v = bank.model.verdict(x, write=write, prot1=ns, user=user, axlen=BURST_BEATS - 1)
+                terms = bank.model.entries[d0].failed_terms(
+                    x, prot1=ns, user=user, axlen=BURST_BEATS - 1
+                )
+                if not armed and (v.reason != "no_match" or terms != [TERM_BURST]):
+                    raise RuntimeError(f"burst leg deny: {v.summary()} d0 terms={terms}")
+                await self._grade_burst("CHK-WALK-BURST-DENY", RESP_DECERR, pas, x, v, write=write)
+                counts["DENY"] += 1
+
+            # d1 joins. The burst falls through d0 (pass 0, d0 < d1) or meets d1
+            # first (pass 1, d1 < d0); either way d1 is its only match.
+            await bank.set_enabled(d1, True)
+            for write in (False, True):
+                armed = await self._arm_burst_ctrl(ctrl, "allow", pas, write, bank, d0, d1)
+                v = bank.model.verdict(x, write=write, prot1=ns, user=user, axlen=BURST_BEATS - 1)
+                if not armed and not (v.allowed and v.winner == d1 and v.fallthrough == (d0 < d1)):
+                    raise RuntimeError(f"burst leg allow: {v.summary()}, want winner d1={d1}")
+                await self._grade_burst("CHK-WALK-BURST-ALLOW", RESP_OKAY, pas, x, v, write=write)
+                counts["ALLOW"] += 1
+
+            await bank.restore_reset(d0)
+            await bank.restore_reset(d1)
+
+        await self._burst_restore(bank)
+        return counts
+
+    async def _burst_restore(self, bank: SepFilterBank) -> None:
+        """Put every outbound entry back to its RDL reset and read it back exactly.
+
+        ``program`` clears FILTER_CONFIG before it writes the range, so the
+        range is written under ``allow_burst`` 0 (8-byte granule). START 0 and
+        END 7 then lie in one granule and read back as written, whatever 4 KB
+        write-back an earlier ``allow_burst`` 1 left in END
+        (``hw/ip/axi_filter/regs/filter_ctrl.rdl``, START_ADDR and END_ADDR).
+        """
+        bad = []
+        for i in range(bank.n):
+            await bank.program(i, FilterEntry(start=START_RESET, end=END_RESET), check=False)
+            cfg, s, e = await bank.read_entry(i)
+            got = (cfg & FILTER_CFG_LO_FIELDS, s, e)
+            if got != (FILTER_CFG_RESET, START_RESET, END_RESET):
+                bad.append(f"entry {i} cfg=0x{got[0]:08x} start=0x{s:014x} end=0x{e:014x}")
+        line = (
+            f"{bank.n} outbound entries, want cfg=0x{FILTER_CFG_RESET:08x} "
+            f"start=0x{START_RESET:014x} end=0x{END_RESET:014x}"
+        )
+        if bad:
+            raise AssertionError(f"CTRL-WALK-BURST-RESTORE FAIL: {line}; {'; '.join(bad)}")
+        self.logger.info("CTRL-WALK-BURST-RESTORE PASS: %s read back exactly", line)
 
     async def run_scenario(self) -> None:
         try:
@@ -338,4 +687,18 @@ class sep_fabric_outbound_remap_filter_walk_test(sep_base_test):
             "CHK-WALK-PASSTHRU PASS: %d reads with valid clear (OKAY at the untranslated "
             "address, DECERR at the translated one)",
             counts["PASSTHRU"],
+        )
+
+        burst = await self._burst_leg()
+        if burst != {"DENY": 4, "ALLOW": 4}:
+            raise AssertionError(f"burst leg graded {burst}, want 4 DENY and 4 ALLOW bursts")
+        self.logger.info(
+            "CHK-WALK-BURST-DENY PASS: %d bursts (AR and AW, both halves) with only the "
+            "allow_burst 0 entry over X answered DECERR on every beat",
+            burst["DENY"],
+        )
+        self.logger.info(
+            "CHK-WALK-BURST-ALLOW PASS: %d bursts with the allow_burst 1 entry also over X "
+            "answered OKAY on every beat",
+            burst["ALLOW"],
         )
