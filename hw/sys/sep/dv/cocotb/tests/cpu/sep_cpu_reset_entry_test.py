@@ -172,15 +172,12 @@ Checks:
                        The (a) read-back is two 32-bit system-bus reads, one
                        per word of the pair, graded on the bus: each an AR of
                        size 4 to its word after the write's B, and an R beat
-                       whose lanes of that word carry the written word. The
-                       spec does not settle the result of a 64-bit debug
-                       system-bus read of the WDT: watchdog.adoc:19 narrows the
-                       64-bit port through an ``axi_dw_converter``, and
-                       otbn.adoc:53-55 says the AXI-to-AXI-Lite converter
-                       rejects non-modifiable accesses, which debug system-bus
-                       reads are (AxCACHE ``0b0000``, cpu.adoc:124-125). One
-                       64-bit read of the first pair is logged
-                       (OBS-WDT-SB64-READ) and not graded.
+                       whose lanes of that word carry the written word. A
+                       64-bit access to a WDT register pair is two 32-bit
+                       accesses, low word first, and is not atomic: the port
+                       narrowing marks each single-beat access modifiable
+                       (watchdog.adoc:19). One 64-bit read of the first pair
+                       is logged (OBS-WDT-SB64-READ) and not graded.
                        ``sberror`` of the write and of each read must be 0,
                        since only addresses outside the 64-byte register window
                        answer SLVERR (``hw/sys/sep/doc/watchdog.adoc:19``). The
@@ -2551,7 +2548,7 @@ class sep_cpu_reset_entry_test(sep_base_test):
         ar64, r64 = wdt_rd[-1] if len(wdt_rd) == n_rd else (None, None)
         self.logger.info(
             "OBS-WDT-SB64-READ reg=%s ar_size=%s ar_len=%s rresp=%s rdata=%s sberror=%d "
-            "data=0x%016x (not settled: watchdog.adoc:19, otbn.adoc:53-55)",
+            "data=0x%016x (spec: two 32-bit reads, low word first, watchdog.adoc:19)",
             SBA_ACCESSES[0][0],
             "X" if ar64 is None else ar64.size,
             "X" if ar64 is None else ar64.len,

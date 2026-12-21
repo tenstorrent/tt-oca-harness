@@ -6,8 +6,10 @@ Contract (``hw/ip/entropy_source/regs/gen/adoc/entropy_source.adoc``, golden lin
 per check; ``hw/ip/entropy_source/doc/architecture.adoc:217-228``, Reset):
   * A write of the complement of the value read to a read-only ESRC register leaves its
     field bits unchanged (access R, for example ``COMPONENT_ID``, :91-95) and answers
-    OKAY or SLVERR; a DECERR means the write reached no block
-    (``hw/sys/sep/doc/crypto.adoc:177-179``).
+    OKAY or SLVERR. DECERR fails: the write is single-beat to an RDL-mapped
+    register, decode codes apply only where no register backs the address
+    (``hw/sys/sep/doc/memory_map.adoc:71-74``), and the crypto demux answers
+    DECERR only to AxLEN != 0 (``hw/sys/sep/doc/crypto.adoc:178-181``).
   * A TRNG reset is a full-IP reset: every unlocked read-write field outside ``CTRL``
     reads its RDL reset value after it (architecture.adoc:221-224).
   * The same reset returns the read-write status and alert latches to their RDL reset
@@ -584,9 +586,10 @@ class sep_esrc_csr_rw_walk_rand_test(sep_base_test):
             "ESRC-RO", written >= 1 and comp, written_regs=written, component_id_written=comp
         )
         # The register text states no response code for the write, so OKAY and SLVERR
-        # both pass. DECERR is the crypto demux answer for an access that reaches no
-        # block (hw/sys/sep/doc/crypto.adoc:177-179), and an unchanged readback after
-        # it proves nothing; any code other than OKAY or SLVERR fails.
+        # both pass. A single-beat write to a backed register gets no decode code
+        # (hw/sys/sep/doc/memory_map.adoc:71-74); the crypto demux answers DECERR only
+        # to AxLEN != 0 (hw/sys/sep/doc/crypto.adoc:178-181). An unchanged readback
+        # after a DECERR proves nothing, so any code other than OKAY or SLVERR fails.
         for r in rows:
             resp_ok = r["resp"] in RESP_ACCEPTED
             self.chk.ok(
@@ -936,7 +939,9 @@ class sep_esrc_csr_rw_walk_rand_test(sep_base_test):
             await self._drain("locked")
             open_graded_window(TEST, self.logger)
             # No text states the B code of a write the lock refuses, so OKAY and SLVERR
-            # both pass; a DECERR means the write reached no block.
+            # both pass. DECERR fails: a single-beat write to a backed register gets no
+            # decode code (hw/sys/sep/doc/memory_map.adoc:71-74), and the crypto demux
+            # answers DECERR only to AxLEN != 0 (hw/sys/sep/doc/crypto.adoc:178-181).
             out["ctrl_wr_resp"] = await self._write_resp("CTRL", self._ctrl_word(0))
             t0 = self._now()
             rose = False

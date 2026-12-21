@@ -17,7 +17,9 @@ none, and that no other leaf probes:
   CPU control pages next to their registers, and the reserved words between
   those pages;
 * the reserved row above SEP CPU control, walked one 64 KiB page at a time;
-* the reserved row above the mailbox pages, one mailbox image up;
+* the span of the mailbox row past the mailbox extent (first word past the
+  extent, last word of the row), and the reserved row above the mailbox pages,
+  one mailbox image up;
 * the space past each eFuse sibling block (interface control, token MMR);
 * the space past the SPI host extent, to the end of its aperture: the first two
   words lie in the span the SPI controller answers itself (the Past Extent
@@ -36,9 +38,8 @@ size.
 
 ``sep_memory_map.rdl`` sets ``ocah_full_stride_extent`` on these arrays, so the map's
 Decoded Extent is the full allocation and the map states OKAY with zero for
-every tail. Where the map and the RDL allocation disagree on a tail word, the
-word is graded by the extent rule only and is listed in
-``SepUnmappedCfg.map_disagree``.
+every tail. The config refuses to build if the map and the RDL allocation
+disagree on a tail word, so every tail is graded against the map.
 
 Every other probe and tail access carries the response the map states for it
 (``SepUnmappedCfg.expect``). The config refuses to build if a refusal-group
@@ -349,8 +350,6 @@ class SepUnmappedCfg:
         self.tails: list[TailWord] = []
         # array name -> (base, TOTAL_SIZE) from sep_addr.h
         self.array_extent: dict[str, tuple[int, int]] = {}
-        # tail word -> the map cell that disagrees with the RDL allocation
-        self.map_disagree: dict[int, str] = {}
         # (addr, op) -> the response the map states
         self.expect: dict[tuple[int, str], Expected] = {}
         # Live words with a field that has no RDL reset: written before the
@@ -592,7 +591,15 @@ class SepUnmappedCfg:
                 self.live.append(
                     LiveWord(f"{kind.lower()}_mailbox[{i}].STATUS", blk.addr("STATUS"))
                 )
+        # The mailbox row ends at the end of its aperture, past the mailbox extent;
+        # the map states its own response for that span.
+        mb_end = mb_base + block_size("AXIL_MAILBOX")
+        row_last = sep_map_row(mb_end).end + 1 - 4
+        self.mbox_past = mb_end
+        self.mbox_live = out0.addr("WIRQT")
         for addr, ops, note in (
+            (mb_end, ("r", "w"), "first word past the mailbox extent"),
+            (row_last, ("r", "w"), "last word of the mailbox row"),
             (upper, ("r", "w"), "outbound mailbox 0 WRITE_DATA, one mailbox image up"),
             (upper + wirqt, ("r", "w"), "outbound mailbox 0 WIRQT, one mailbox image up"),
             (upper + rirqt, ("r", "w"), "outbound mailbox 0 RIRQT, one mailbox image up"),
@@ -640,7 +647,7 @@ class SepUnmappedCfg:
                 LiveWord(
                     "efuse_mmr.SEC_DISABLE_TOKEN_I[7]",
                     mmr_base + tok_last,
-                    0x7E57_0B1D & EFUSE_MMR.mask32("RMA_TOKEN_I"),
+                    0x7E57_0B1D & EFUSE_MMR.mask32("SEC_DISABLE_TOKEN_I"),
                 ),
                 LiveWord("efuse_mmr.TOKEN_MATCH_FAULT", TOKEN_MATCH_FAULT),
             )
@@ -665,8 +672,10 @@ class SepUnmappedCfg:
             for op in ("r", "w"):
                 self.probes.append(Probe(GROUP_EFUSE_CTRL, addr, op, note))
         # The token window past the efuse_mmr extent, 0x1093_0474 to 0x1093_07FF,
-        # answers SLVERR with read data 0x0: hw/sys/sep/doc/otp_fuse_controller.adoc:51-52
-        # (the MMR block past its last register).
+        # answers SLVERR with read data 0x0 (hw/sys/sep/doc/otp_fuse_controller.adoc:51-52,
+        # the MMR block past its last register; doc/trm/src/memory_map.adoc:139);
+        # expected_unbacked() reads it from the "past efuse_mmr registers" hole
+        # response of the generated memory map.
         for addr, note in (
             (mmr_end, "first word past the efuse_mmr extent (after TOKEN_MATCH_FAULT)"),
             (mmr_base + mmr_img + tok0, "RMA_SIP_TOKEN_I[0], one extent image up"),
@@ -764,15 +773,13 @@ class SepUnmappedCfg:
             for op in ("r", "w"):
                 e = expected_unbacked(t.addr, op)
                 ok_zero = e.resp == RESP_OKAY and not e.rdata
-                if t.in_extent == ok_zero:
-                    self.expect[(t.addr, op)] = e
-                elif t.in_extent:
-                    self.map_disagree[t.addr] = f"{e.cell} ({e.row}, {e.column})"
-                else:
+                if t.in_extent != ok_zero:
+                    where = "inside" if t.in_extent else "past"
                     raise RuntimeError(
-                        f"{t.label} {op} 0x{t.addr:08x} is past the RDL allocation but the "
+                        f"{t.label} {op} 0x{t.addr:08x} is {where} the RDL allocation but the "
                         f"map states {e.cell!r} ({e.row}, {e.column})"
                     )
+                self.expect[(t.addr, op)] = e
         addrs = [w.addr for w in self.live]
         if len(addrs) != len(set(addrs)):
             raise RuntimeError("a live word is listed twice")
@@ -947,6 +954,8 @@ class SepUnmappedAccess:
         # Error-response reads, and how many of them the monitor lane-checked.
         self.err_reads = 0
         self.err_reads_lane_checked = 0
+        # Negative-control address substitution: probe address -> issued address.
+        self.redirect: dict[int, int] = {}
         self._admit_orig: dict[int, int] = {}
 
     async def access(
@@ -1233,8 +1242,9 @@ class SepUnmappedAccess:
             task, lite = self.test.watch_sys_csr_lite(write=p.op == "w")
             ext_task, ext = self.test.watch_xbar_ext_in(write=p.op == "w")
         try:
+            addr = self.redirect.get(p.addr, p.addr)
             resp, rdata, to = await self.access(
-                p.op, p.addr, wdata=PROBE_WDATA, may_refuse=True, ext=ext
+                p.op, addr, wdata=PROBE_WDATA, may_refuse=True, ext=ext
             )
         finally:
             if watch:

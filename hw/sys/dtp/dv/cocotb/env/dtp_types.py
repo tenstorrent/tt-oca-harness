@@ -22,6 +22,9 @@ from enum import Enum, IntEnum, StrEnum
 __all__ = [
     "DMI_DATA_WIDTH",
     "DMI_LEN",
+    "DMI_TDR_REQ_CAPTURE_BIT",
+    "DMI_TDR_REQ_TCK_BIT",
+    "DMI_TDR_REQ_UPDATE_BIT",
     "DTMCS_LEN",
     "DTP_DMI_BUSY_TCK",
     "DTP_DMI_IDLE_TCK",
@@ -29,6 +32,7 @@ __all__ = [
     "DTP_J2A_RESET_SYNC_TCK",
     "DTP_EXPECTED_DTMCS",
     "DTP_FEATURE_BYPASS",
+    "DTP_FEATURE_EXT_JTAG_PORTS",
     "DTP_FEATURE_IDCODE",
     "DTP_FEATURE_IR_DECODE",
     "DTP_FEATURE_JTAG2AXI_REQ",
@@ -52,6 +56,9 @@ __all__ = [
     "DtpScanKind",
     "JTAG2AXI_TARGETS",
     "RESET_COUNT_CHECK_ID",
+    "TAP_CTRL_TCK_BIT",
+    "TAP_CTRL_TMS_BIT",
+    "TAP_CTRL_TRST_N_BIT",
     "UNDEFINED_BYPASS_INSTRS",
     "decode_idcode",
     "dtp_dmi_clock_scale",
@@ -74,6 +81,12 @@ DTP_IR_WIDTH = 6
 # IDCODE opcode.
 DTP_IR_CAPTURE_PATTERN = 0b01
 
+# Bit positions in prim_jtag_pkg::jtag_tap_ctrl_t, the TAP control layout of
+# the CPU client and STAP host ports.
+TAP_CTRL_TCK_BIT = 0
+TAP_CTRL_TRST_N_BIT = 1
+TAP_CTRL_TMS_BIT = 2
+
 # Scoreboard feature names: one Dtp<Feature>RefModel each (a test names the
 # ones it must exercise in required_features).
 DTP_FEATURE_IR_DECODE = "ir_decode"
@@ -83,6 +96,7 @@ DTP_FEATURE_XTRIG_CSR = "xtrig_csr"
 DTP_FEATURE_XTRIG_DECODE = "xtrig_decode"
 DTP_FEATURE_JTAG2AXI_REQ = "jtag2axi_req"
 DTP_FEATURE_JTAG2AXI_STATUS = "jtag2axi_status"
+DTP_FEATURE_EXT_JTAG_PORTS = "ext_jtag_ports"
 
 # TCK cycles from the Update-DR of a DMI read or write to the first DMI
 # capture or update that finds it complete: the request crosses into the
@@ -317,6 +331,10 @@ DTP_OTP_AXIL_DATA_WIDTH = 32
 DTMCS_LEN = 32
 DMI_LEN = 41
 DMI_DATA_WIDTH = 32
+# Bits of a jtag_tap_pkg::dmi_tdr_req_t word above its DMI_LEN-bit update value.
+DMI_TDR_REQ_UPDATE_BIT = DMI_LEN
+DMI_TDR_REQ_CAPTURE_BIT = DMI_LEN + 1
+DMI_TDR_REQ_TCK_BIT = DMI_LEN + 2
 _DMI_ADDR_LSB = 34
 _DMI_DATA_LSB = 2
 # DTMCS capture with no sticky DMI status: idle 7 (14:12), abits 7 (9:4),
@@ -349,6 +367,10 @@ class DtpJtag2AxiTargetCfg:
     slave_if: str
     monitor_if: str
     reset_arm_bit: int
+    # The stem of the dtp_tb_if members for the bridge's DMI TDR port, which
+    # an external JTAG block drives in the build without the TAP:
+    # ext_jtag_<stem>_dmi_tdr_req and ext_jtag_<stem>_dmi_tdr_rsp.
+    dmi_tdr_port: str
 
     @property
     def data_size(self) -> int:
@@ -372,6 +394,16 @@ class DtpJtag2AxiTargetCfg:
     def default_size(self) -> int:
         """``sbaccess`` of a full-width beat."""
         return self.data_size
+
+    @property
+    def dmi_tdr_req_name(self) -> str:
+        """The dtp_tb_if member that drives the request of the bridge's DMI TDR port."""
+        return f"ext_jtag_{self.dmi_tdr_port}_dmi_tdr_req"
+
+    @property
+    def dmi_tdr_rsp_name(self) -> str:
+        """The dtp_tb_if member that carries the capture value of the bridge's DMI TDR port."""
+        return f"ext_jtag_{self.dmi_tdr_port}_dmi_tdr_rsp"
 
     @property
     def dtmcs_instr(self) -> DtpJtagInstr:
@@ -398,6 +430,7 @@ JTAG2AXI_TARGETS: dict[str, DtpJtag2AxiTargetCfg] = {
         slave_if="u_smc_axi_slave_if",
         monitor_if="u_m_axi_if",
         reset_arm_bit=0,
+        dmi_tdr_port="smc",
     ),
     "smc_otp": DtpJtag2AxiTargetCfg(
         name="smc_otp",
@@ -412,6 +445,7 @@ JTAG2AXI_TARGETS: dict[str, DtpJtag2AxiTargetCfg] = {
         slave_if="u_smc_otp_slave_if",
         monitor_if="u_smc_otp_axil_if",
         reset_arm_bit=1,
+        dmi_tdr_port="smc_otp",
     ),
     "sep_otp": DtpJtag2AxiTargetCfg(
         name="sep_otp",
@@ -426,6 +460,7 @@ JTAG2AXI_TARGETS: dict[str, DtpJtag2AxiTargetCfg] = {
         slave_if="u_sep_otp_slave_if",
         monitor_if="u_sep_otp_axil_if",
         reset_arm_bit=2,
+        dmi_tdr_port="sep_otp",
     ),
 }
 

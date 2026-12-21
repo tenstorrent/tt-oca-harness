@@ -20,6 +20,14 @@ rule for the 32-bit watchdog count). CHK-WDT-COMBO runs the wakeup timer, the
 bark threshold, the bite threshold and a pet in one window, with WDOG_REGWEN
 locked or not by a seed draw (INFO-DRAW).
 
+Last, after the final watchdog reset, the bench forces the alert pair at the input of
+the watchdog alert receiver to a drawn 2'b00 or 2'b11 for a drawn 1 to 4 clocks (WDT
+alert sender inject). ``wdt_alert`` and PIC source 13 follow the integrity fail and
+drop once the pair is legal again (CHK-WDT-ALERT-INTEG), and
+``PERIPH_BUS_ERR_STATUS.wdt`` does not latch it (CHK-WDT-ALERT-INTEG-NOLATCH).
+CTRL-WDT-INTEG-TERM counts the forced clocks on which the receiver reports the
+integrity fail and no alert pulse.
+
 The graded coverage window of this leaf is open only around the two locked
 threshold writes of CHK-REGWEN-LOCK and their readbacks; every other step runs
 with it closed.
@@ -41,11 +49,19 @@ import cocotb
 import pyuvm
 from cocotb.triggers import ClockCycles, NextTimeStep, ReadOnly, RisingEdge, Timer
 from cocotb.utils import get_sim_time
+from env.sep_axi_agent import SepAxiOp
 from env.sep_fcov_gate import close_graded_window, open_graded_window
+from env.sep_pair_inject import SepPairInject
 from env.sep_seeded_rng import SepSeededRng
-from env.sep_spec_tables import aon_timer_regwen_gates, aon_timer_wkup_ticks_per_count
+from env.sep_spec_tables import (
+    agg_from_pic,
+    aon_timer_regwen_gates,
+    aon_timer_wkup_ticks_per_count,
+)
 from sep_base_test import sep_base_test
 from sep_reg_meta import SEP_CPU_CTRL, WDT_TIMER
+from seq_lib.sep_axi_access_seq import SepAxiAccessSeq
+from seq_lib.sep_irq_aggregator_seq import PERIPH_CLEAR_ADDR, PERIPH_STATUS_ADDR
 from seq_lib.sep_wdt_aon_seq import (
     INTR_STATE,
     INTR_TEST,
@@ -197,6 +213,27 @@ _PULSE_CYCLES = 16
 _BITE_FALL_WDT = 4
 _RESET_BOUND = 4_000
 
+# Alert integrity leg. The receiver pair idles at {alert_p, alert_n} = 2'b01; the leg
+# forces a drawn 2'b00 or 2'b11 for a drawn 1 to 4 clocks from its own salted stream.
+_INTEG_SALT = 0x5744_4947
+_INTEG_WIDTH = (1, 4)
+_PAIR_IDLE = 0b01
+_PAIR_ALERT = 0b10
+# Idle clocks CTRL-WDT-INTEG-PRE needs in a row, inside a bound that covers the
+# receiver init handshake after the last watchdog reset.
+_INTEG_PRE_CLOCKS = 8
+_INTEG_PRE_BOUND = 2_000
+# Clocks after the enable drops before the quiet window, and its length.
+_INTEG_POST_SKIP = 2
+_INTEG_POST_CLOCKS = 16
+_WDT_ALERT_IRQ = agg_from_pic("WDT alert")
+_PBE_WDT = SEP_CPU_CTRL.field_mask("PERIPH_BUS_ERR_STATUS", "wdt")
+_PBE_WDT_CLR = SEP_CPU_CTRL.field_mask("PERIPH_BUS_ERR_CLEAR", "wdt")
+# Negative controls of the alert integrity leg (scratch runs only, never in a
+# testlist): legal = value 2'b01, alert = value 2'b10, off = no inject,
+# latch = a 1-byte write to WDOG_BARK_THOLD before the PERIPH_BUS_ERR_STATUS read.
+_NEG_WDT_INTEG = "sep_neg_wdt_integ"
+
 
 class _TailDraws:
     """Draws of the wrap and concurrent legs, from the leaf's second salted stream."""
@@ -245,6 +282,8 @@ class sep_wdt_aon_timer_internals_test(sep_base_test):
         "CHK-REGWEN-LOCK",
         "CHK-REGWEN-SCOPE",
         "CHK-WDT-COMBO",
+        "CHK-WDT-ALERT-INTEG",
+        "CHK-WDT-ALERT-INTEG-NOLATCH",
     )
 
     async def _grade(self, ok: bool, chk: str, fail: str) -> None:
@@ -348,6 +387,7 @@ class sep_wdt_aon_timer_internals_test(sep_base_test):
         await self._wdt_rst_pulse("before_wrap")
         await self._info_count_wrap()
         await self._chk_combo()
+        await self._chk_alert_integ()
         # Each facet logs its own PASS line, and the plan rows key on those.
 
     async def _read_refcnt(self) -> int:
@@ -1714,3 +1754,129 @@ class sep_wdt_aon_timer_internals_test(sep_base_test):
         )
         await self.wdt.write(WDOG_COUNT, 0)
         await self._wdt_rst_pulse("after_combo")
+
+    async def _pbe_access(self, op: SepAxiOp, data: int = 0, *, nbytes: int = 4) -> int:
+        """One PERIPH_BUS_ERR_STATUS read or PERIPH_BUS_ERR_CLEAR write; OKAY required."""
+        addr = PERIPH_STATUS_ADDR if op is SepAxiOp.READ else PERIPH_CLEAR_ADDR
+        seq = SepAxiAccessSeq("wdt_pbe", op=op, addr=addr, wdata=data, length=nbytes)
+        await self.start_seq(seq)
+        if not seq.resp_ok:
+            raise AssertionError(f"PERIPH_BUS_ERR access 0x{addr:08x} not OKAY")
+        return seq.rdata & 0xFFFF_FFFF
+
+    async def _chk_alert_integ(self) -> None:
+        """CHK-WDT-ALERT-INTEG and CHK-WDT-ALERT-INTEG-NOLATCH: a broken alert pair.
+
+        The bench forces the pair at the input of the watchdog alert receiver to a
+        drawn 2'b00 or 2'b11 for a drawn 1 to 4 clocks (WDT alert sender inject,
+        ``docs/SEP_TB_ARCH.adoc``). "Their alert pulses and integrity failures are
+        ORed into ``wdt_alert_o``, which drives PIC source 13"
+        (``hw/sys/sep/doc/watchdog.adoc:23``; ``hw/sys/sep/doc/interrupts.adoc:96-98``),
+        so ``wdt_alert`` and vector bit 12 read 1 on every forced clock and 0 once the
+        pair is legal again. A ``PERIPH_BUS_ERR_STATUS`` bit latches only on a TL-UL
+        error response of its block, and only the spi bit also latches an alert
+        (``hw/sys/sep/regs/blocks/sep_cpu_ctrl/sep_cpu_ctrl.rdl:403-409``), so the wdt
+        bit reads 0 after the inject. Runs last, after the final watchdog reset.
+        """
+        dut = cocotb.top
+        neg = cocotb.plusargs.get(_NEG_WDT_INTEG, "")
+        rng = SepSeededRng(self.cfg_wdt.seed ^ _INTEG_SALT)
+        value = rng.choice((0b00, 0b11))
+        width = rng.randrange(_INTEG_WIDTH[0], _INTEG_WIDTH[1] + 1)
+        value = {"legal": _PAIR_IDLE, "alert": _PAIR_ALERT}.get(neg, value)
+        if neg == "alert":
+            width = max(width, 2)
+        self.logger.info(
+            "INFO-DRAW alert_integ: value=0b%s width=%d neg=%s",
+            format(value, "02b"),
+            width,
+            neg or "none",
+        )
+        irq_mask = 1 << _WDT_ALERT_IRQ
+
+        def taps() -> tuple[int, int, int, int]:
+            vec = self.rd(dut.sep_internal_interrupts_probe_o, irq_mask)
+            return (
+                self.rd(dut.wdt_alert_rx_probe_o),
+                self.rd(dut.wdt_alert_rx_terms_o),
+                self.rd(dut.wdt_alert_probe_o),
+                int(bool(vec)),
+            )
+
+        dut.wdt_alert_integ_inject_i.value = 0
+        await self._pbe_access(SepAxiOp.WRITE, _PBE_WDT_CLR)
+        pbe_pre = await self._pbe_access(SepAxiOp.READ)
+        run, n, last = 0, 0, None
+        while run < _INTEG_PRE_CLOCKS and n < _INTEG_PRE_BOUND:
+            await RisingEdge(dut.clk_i)
+            await ReadOnly()
+            n += 1
+            last = taps()
+            run = run + 1 if last == (_PAIR_IDLE, 0, 0, 0) else 0
+        await NextTimeStep()
+        pre_txt = (
+            f"idle_run={run} clocks={n} bound={_INTEG_PRE_BOUND} last={last} pbe_pre=0x{pbe_pre:x}"
+        )
+        if run < _INTEG_PRE_CLOCKS or pbe_pre & _PBE_WDT:
+            await self._grade(False, "CTRL-MISSING WDT-INTEG-PRE", pre_txt)
+        self.logger.info("CTRL-WDT-INTEG-PRE PASS: %s", pre_txt)
+
+        inj = SepPairInject(dut.wdt_alert_integ_inject_i, dut.wdt_alert_integ_inject_val_i, taps)
+        if neg != "off":
+            await inj.start(value)
+            await inj.hold(width)
+            await inj.stop(_PAIR_IDLE)
+        else:
+            await ClockCycles(dut.clk_i, width + 2)
+        forced = inj.forced()
+        await ClockCycles(dut.clk_i, _INTEG_POST_SKIP)
+        post = []
+        for _ in range(_INTEG_POST_CLOCKS):
+            await RisingEdge(dut.clk_i)
+            await ReadOnly()
+            post.append(taps()[2:])
+        await NextTimeStep()
+        if neg == "latch":
+            seq = SepAxiAccessSeq(
+                "wdt_partial_wr",
+                op=SepAxiOp.WRITE,
+                addr=WDOG_BARK_THOLD,
+                wdata=0x5A,
+                length=1,
+                size=2,
+                allow_unverified_write_resp=True,
+            )
+            await self.start_seq(seq)
+        pbe_post = await self._pbe_access(SepAxiOp.READ)
+
+        n_val = sum(1 for t in forced if t[0] == value)
+        term_ok = bool(forced) and n_val == width == len(forced)
+        term_ok = term_ok and all(t[1] == 0b01 for t in forced)
+        term_txt = (
+            f"value=0b{value:02b} width={width} forced_clk={len(forced)} value_clk={n_val} "
+            f"terms={[f'{t[1]:02b}' for t in forced]}"
+        )
+        hi_ok = bool(forced) and all(t[2] == 1 and t[3] == 1 for t in forced)
+        lo_ok = all(p == (0, 0) for p in post)
+        chk_txt = (
+            f"value=0b{value:02b} width={width} forced(alert,irq12)="
+            f"{[(t[2], t[3]) for t in forced]} quiet_clk={len(post)} "
+            f"quiet_high={sum(1 for p in post if p != (0, 0))}"
+        )
+        latch_txt = f"pbe_pre=0x{pbe_pre:x} pbe_post=0x{pbe_post:x} wdt_mask=0x{_PBE_WDT:x}"
+        fails = []
+        if not (hi_ok and lo_ok):
+            fails.append(f"CHK-WDT-ALERT-INTEG FAIL: {chk_txt}")
+        if pbe_post & _PBE_WDT:
+            fails.append(f"CHK-WDT-ALERT-INTEG-NOLATCH FAIL: {latch_txt}")
+        if not forced:
+            fails.append(f"CTRL-MISSING WDT-INTEG-TERM: {term_txt}")
+        elif not term_ok:
+            fails.append(f"CTRL-WDT-INTEG-TERM FAIL: {term_txt}")
+        for line in fails:
+            self.logger.error(line)
+        if fails:
+            raise AssertionError("; ".join(fails))
+        self.logger.info("CTRL-WDT-INTEG-TERM PASS: %s", term_txt)
+        self.logger.info("CHK-WDT-ALERT-INTEG PASS: %s", chk_txt)
+        self.logger.info("CHK-WDT-ALERT-INTEG-NOLATCH PASS: %s", latch_txt)

@@ -98,6 +98,7 @@ args = ["+skip_fuse_sense"]
 # AON timer internals: WKUP timer, WDOG pet and WDOG_REGWEN lock, the watchdog count past
 # 0xFFFF_FFFF (logged), and the wakeup timer, bark, bite threshold and a pet in one window.
 # The WKUP interrupt output is unused in sep, so expiry is read from the polled status bit.
+# Last, a broken watchdog alert pair (error inject) drives wdt_alert and does not latch.
 name = "sep_wdt_aon_timer_internals_test"
 module = "system.sep_wdt_aon_timer_internals_test"
 seed = 1
@@ -382,6 +383,7 @@ name = "sep_fabric_outbound_remap_filter_walk_test"
 module = "system.sep_fabric_outbound_remap_filter_walk_test"
 seed = 1
 # One seed: every walked bit steps both ways and decides a response at any seed.
+# The seed fixes the burst-leg address and its d0/d1 entry pair of each pass.
 timeout_sec = 3600
 tags = ["fabric", "remap", "filter", "system", "subsystem"]
 run_modes = ["no_cpu"]
@@ -474,6 +476,18 @@ target = "lsu_stub_all_live"
 args = ["+skip_fuse_sense"]
 
 [[tests]]
+# Same module plus one step: a watchdog-timer register read and a later scratch read
+# outstanding together on two IDs each return their own value. Directed.
+name = "sep_axi_id_routing_test_slow"
+module = "system.sep_axi_id_routing_test"
+seed = 1
+timeout_sec = 900
+tags = ["fabric", "axi", "id", "system", "subsystem"]
+run_modes = ["no_cpu"]
+target = "lsu_stub_all_live"
+args = ["+skip_fuse_sense", "+sep_axi_id_slow"]
+
+[[tests]]
 # Narrow-write byte masking at every AxSIZE and lane offset; the OTBN memory-window
 # accesses are logged, not graded.
 name = "sep_axi_strobe_window_test"
@@ -491,7 +505,8 @@ args = ["+esrc_noise_force"]
 
 [[tests]]
 # A 64-bit CSR read on each crypto host path returns the data crypto.adoc defines. No
-# burst: the spec answers any crypto AxLEN != 0 DECERR.
+# burst: the spec answers any crypto AxLEN != 0 DECERR. +esrc_noise_force feeds the
+# entropy stack that takes AES out of its reset reseed before the AES leg.
 name = "sep_crypto_csr_wide_access_test"
 module = "system.sep_crypto_csr_wide_access_test"
 seed = 1
@@ -499,7 +514,7 @@ timeout_sec = 900
 tags = ["fabric", "axi", "crypto", "system", "subsystem"]
 run_modes = ["no_cpu"]
 target = "lsu_stub_all_live"
-args = ["+skip_fuse_sense"]
+args = ["+skip_fuse_sense", "+esrc_noise_force"]
 
 [[tests]]
 # Partial-lane read determinism: the value is a pure function of the addressed lanes.
@@ -727,7 +742,7 @@ run_modes = ["no_cpu"]
 target = "lsu_stub_all_live"
 
 [[tests]]
-# Shard 1 of 5 of sep_dma_irq_error_lock_rand_test: L1 and the L2 size-error kinds with their hash-width controls. The regression runs the
+# Shard 1 of 6 of sep_dma_irq_error_lock_rand_test: L1 and the L2 size-error kinds with their hash-width controls. The regression runs the
 # shards; the shards together grade every check of the whole leaf (env/sep_shard.py).
 name = "sep_dma_irq_error_lock_rand_test_shard1"
 module = "system.sep_dma_irq_error_lock_rand_test"
@@ -740,7 +755,7 @@ target = "lsu_stub_all_live"
 args = ["+sep_shard=1"]
 
 [[tests]]
-# Shard 2 of 5 of sep_dma_irq_error_lock_rand_test: the L2 release trials, INTR_TEST release, size edge, configuration errors and two-fault pairs. The regression runs the
+# Shard 2 of 6 of sep_dma_irq_error_lock_rand_test: the L2 release trials, INTR_TEST release, size edge, configuration errors and two-fault pairs. The regression runs the
 # shards; the shards together grade every check of the whole leaf (env/sep_shard.py).
 name = "sep_dma_irq_error_lock_rand_test_shard2"
 module = "system.sep_dma_irq_error_lock_rand_test"
@@ -753,7 +768,7 @@ target = "lsu_stub_all_live"
 args = ["+sep_shard=2"]
 
 [[tests]]
-# Shard 3 of 5 of sep_dma_irq_error_lock_rand_test: L3 range copies and locks, and L4 ADDR_HI copies. The regression runs the
+# Shard 3 of 6 of sep_dma_irq_error_lock_rand_test: L3 range copies and locks, and L4 ADDR_HI copies. The regression runs the
 # shards; the shards together grade every check of the whole leaf (env/sep_shard.py).
 name = "sep_dma_irq_error_lock_rand_test_shard3"
 module = "system.sep_dma_irq_error_lock_rand_test"
@@ -766,7 +781,7 @@ target = "lsu_stub_all_live"
 args = ["+sep_shard=3"]
 
 [[tests]]
-# Shard 4 of 5 of sep_dma_irq_error_lock_rand_test: L5 tied-off address spaces. The regression runs the
+# Shard 4 of 6 of sep_dma_irq_error_lock_rand_test: L5 tied-off address spaces. The regression runs the
 # shards; the shards together grade every check of the whole leaf (env/sep_shard.py).
 name = "sep_dma_irq_error_lock_rand_test_shard4"
 module = "system.sep_dma_irq_error_lock_rand_test"
@@ -779,7 +794,7 @@ target = "lsu_stub_all_live"
 args = ["+sep_shard=4"]
 
 [[tests]]
-# Shard 5 of 5 of sep_dma_irq_error_lock_rand_test: the size fault of the drawn err_w0_kind and a write
+# Shard 5 of 6 of sep_dma_irq_error_lock_rand_test: the size fault of the drawn err_w0_kind and a write
 # of 0 to STATUS in its error state, alone. The regression runs the shards; the shards together
 # grade every check of the whole leaf (env/sep_shard.py).
 name = "sep_dma_irq_error_lock_rand_test_err_w0"
@@ -791,6 +806,20 @@ tags = ["dma", "irq", "error", "system", "subsystem", "sep_spec_log", "logs_open
 run_modes = ["no_cpu"]
 target = "lsu_stub_all_live"
 args = ["+sep_shard=5"]
+
+[[tests]]
+# Shard 6 of 6 of sep_dma_irq_error_lock_rand_test: the both-tied ASID starts (SRC 0xA with DST 0x9 and the
+# swap) and the inline SHA-256 copies whose write response the outbound responder holds. The seed draws
+# the copy words and the outbound destination (env/sep_shard.py).
+name = "sep_dma_irq_error_lock_rand_test_tieoff_hash"
+module = "system.sep_dma_irq_error_lock_rand_test"
+seed = 1
+reseed = 4
+timeout_sec = 2700
+tags = ["dma", "system", "subsystem"]
+run_modes = ["no_cpu"]
+target = "lsu_stub_all_live"
+args = ["+sep_shard=6"]
 
 [[tests]]
 # Secure DMA ABORT at a drawn phase, the quiet bus after the abort and the next clean transfer. Real PROD fuse sense: the leaf pulses rst_ni.
@@ -900,6 +929,7 @@ args = ["+skip_fuse_sense"]
 
 [[tests]]
 # The SEP_CPU_CTRL timeout registers hold a written 1, and a real stall of each block path sets no TIMEOUT_INTERRUPT bit, raises no PIC source and aborts no access. Register-interface legs follow: masked-lane stores, held SMN responses, concurrent clear writes and the reference counter carry. The seed draws the arming order and the block order.
+# After the stalls, a register direction leg writes and reads the six timeout registers (TIMEOUT_INTERRUPT, TIMEOUT_COUNT_DMA, TIMEOUT_COUNT_SYS_IN, TIMEOUT_ENABLE, TIMEOUT_CLEAR, TIMEOUT_MODE) with 64-bit accesses and grades the read values and the write responses.
 name = "sep_cpu_ctrl_timeout_inert_rand_test"
 module = "system.sep_cpu_ctrl_timeout_inert_rand_test"
 seed = 1

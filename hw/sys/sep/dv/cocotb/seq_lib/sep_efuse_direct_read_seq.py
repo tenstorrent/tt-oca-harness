@@ -10,7 +10,10 @@ independent of any resense. Enforces the clear-after-read discipline (drop
 read_enable when done), mirroring the program path's clear-after-program
 rule (leaving an enable asserted starves the shared efuse command channel).
 
-Result word is left in ``self.rdata`` for the caller to check.
+Result word is left in ``self.rdata`` and ``EFUSE_READ_CTRL`` at ``read_done`` in
+``self.status`` for the caller to check. ``check_status=False`` leaves a
+``read_status`` of 1 to the caller instead of raising; ``read_enable=False`` issues
+the go with ``read_enable`` clear, a start the read interface refuses.
 """
 
 from __future__ import annotations
@@ -44,10 +47,20 @@ class sep_efuse_direct_read_seq(uvm_sequence):
     ``self.rdata``.
     """
 
-    def __init__(self, word_index: int, *, name: str = "sep_efuse_direct_read_seq") -> None:
+    def __init__(
+        self,
+        word_index: int,
+        *,
+        check_status: bool = True,
+        read_enable: bool = True,
+        name: str = "sep_efuse_direct_read_seq",
+    ) -> None:
         super().__init__(name)
         self.word_index = word_index
+        self.check_status = check_status
+        self.read_enable = read_enable
         self.rdata: int | None = None
+        self.status: int | None = None
 
     async def _access(self, op: SepAxiOp, addr: int, *, data: int = 0, label: str = "axi") -> int:
         item = SepAxiItem(f"{label}_0x{addr:08x}")
@@ -74,14 +87,15 @@ class sep_efuse_direct_read_seq(uvm_sequence):
         await self._access(
             SepAxiOp.WRITE,
             _EFUSE_READ_CTRL,
-            data=_EFUSE_READ_GO_BIT | _EFUSE_READ_ENABLE_BIT,
+            data=_EFUSE_READ_GO_BIT | (_EFUSE_READ_ENABLE_BIT if self.read_enable else 0),
             label="read_ctrl",
         )
         for _ in range(_POLL_CYCLES):
             await ClockCycles(cocotb.top.clk_i, 1)
             status = await self._access(SepAxiOp.READ, _EFUSE_READ_CTRL, label="read_status")
             if status & _EFUSE_READ_DONE_BIT:
-                assert not (status & _EFUSE_READ_STATUS_BIT), (
+                self.status = status
+                assert not self.check_status or not (status & _EFUSE_READ_STATUS_BIT), (
                     f"EFUSE_READ_CTRL logic error (read_status=1) reading word {self.word_index}"
                 )
                 self.rdata = await self._access(SepAxiOp.READ, _EFUSE_READ_DATA, label="read_data")
