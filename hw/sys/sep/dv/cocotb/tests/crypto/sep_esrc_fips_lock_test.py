@@ -13,7 +13,10 @@ rst_ni does. The threshold sweep walks every MIN_ENTROPY_H code. For each of the
 C = 1 + ceil(20 / H), and the APT cutoff against the SP 800-90B 4.4.2 binomial
 cutoff for the 1024-sample window with the same alpha = 2^-20 (SP 800-90B 4.4:
 alpha = 2^-20 is used in all the calculations of that section). Every written code,
-H = 0 included, must read back from MIN_ENTROPY_H before its thresholds are read. One
+H = 0 included, must read back from MIN_ENTROPY_H before its thresholds are read.
+Control: CTRL-PRE-LOCK-BASE, after the window-open sweep MIN_ENTROPY_H is
+written to its RDL reset and reads it back; no seed draws the reset as the
+pre-lock value, so a pre-lock write that does not land fails CHK-PRE-LOCK. One
 CHK-REC-THRESH line per sweep counts the codes graded, the matches of each column
 and the readback matches. At H = 0
 neither cutoff has a stated value; the read is logged as INFO-REC-THRESH-H0 and
@@ -32,7 +35,7 @@ as that source alone, PIC source 16 (vector bit 15 of
 sep_internal_interrupts_probe_o) reads 0, an INTR_TEST pulse sets the status
 bit, a W1C clears it, PIC source 16 reads 0 after the clear, and the bit reads 0
 again RELATCH_CLKS clocks later. For each source, PIC source 16 reads 1 while
-the bit is set with its enable set (interrupts.adoc:23, :109-111; each
+the bit is set with its enable set (interrupts.adoc:23, :110-112; each
 INTR_ENABLE field "Enables the <cause> interrupt", entropy_source.rdl:173-208).
 Control: CTRL-LOCK-INTR-IDLE, the status bit reads 0
 RELATCH_CLKS clocks after a W1C, before the pulse, so no live cause sets it again.
@@ -95,6 +98,9 @@ WORD_MASK = 0xFFFF_FFFF
 # which a live cause would set the bit again. INTR_TEST is a single pulse.
 RELATCH_CLKS = 64
 ENABLE_MASK = ENTROPY_SOURCE.mask("INTR_ENABLE")
+# The seq never draws the field reset as a pre-lock value, so this base differs
+# from every MIN_ENTROPY_H ``pre`` and the walk write must move the readback.
+MIN_ENTROPY_H_BASE = ENTROPY_SOURCE.fields("MIN_ENTROPY_H")["H"].get("reset", 0)
 
 
 def _resp(code: int | None) -> str:
@@ -304,6 +310,14 @@ class sep_esrc_fips_lock_test(sep_base_test):
         # The sweep runs before the pre-lock walk, so the walk's MIN_ENTROPY_H
         # write sets the value CHK-POST-LOCK later compares.
         await self._rec_thresh_sweep(esrc, cfg, "window-open")
+        await esrc.write_min_entropy_h(MIN_ENTROPY_H_BASE)
+        base = await esrc.read(ESRC_MIN_ENTROPY_H) & MIN_ENTROPY_H_MASK
+        self._grade(
+            "CTRL-PRE-LOCK-BASE",
+            base == MIN_ENTROPY_H_BASE,
+            f"MIN_ENTROPY_H wrote 0x{MIN_ENTROPY_H_BASE:02x} read 0x{base:02x} "
+            f"want 0x{MIN_ENTROPY_H_BASE:02x} before the pre-lock walk",
+        )
 
         for target in cfg.targets:
             await self._check_pre(esrc, target)
