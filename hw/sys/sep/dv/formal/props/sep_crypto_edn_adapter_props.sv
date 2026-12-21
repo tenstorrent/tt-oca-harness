@@ -3,7 +3,7 @@
 //
 // drbg_axis_edn_adapter (hw/ip/drbg/rtl/drbg_axis_edn_adapter.sv) as the SEP crypto adapter
 // u_axis_edn_crypto_s3c_scan in sep_crypto, with four endpoints
-// (hw/sys/sep/rtl/sep_crypto.sv:924-936, hw/sys/sep/rtl/sep_crypto_pkg.sv:156). Each label backs
+// (hw/sys/sep/rtl/sep_crypto.sv:928-940, hw/sys/sep/rtl/sep_crypto_pkg.sv:156). Each label backs
 // a coverage exclusion of that instance.
 //   ast_cryedn_gnt_needs_live_<k>  arb_gnt[k] is 1 only with ep_live[k], k = 0..3. The arbiter
 //                                  grant is ready_i ? winner : 0 and the winner is the lowest set

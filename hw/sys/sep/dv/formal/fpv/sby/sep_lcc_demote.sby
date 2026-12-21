@@ -3,7 +3,7 @@
 #
 # DEMOTE output pairs of sep_lifecycle_ctrl (../../props/sep_lcc_demote_props.sv). Top
 # sep_lifecycle_ctrl at its default LC_STATE_WIDTH 4, the value sep_crypto gives it
-# (hw/sys/sep/rtl/sep_crypto.sv:752-754, sep_pkg::LcStateBitWidth). Every input is free: the
+# (hw/sys/sep/rtl/sep_crypto.sv:755-757, sep_pkg::LcStateBitWidth). Every input is free: the
 # full AXI4 request, the shadow registers and security_disable_i. The top outputs are turned into
 # internal nets after flatten, so the model keeps only the cone of the bound properties. Only
 # assumption: rst_ni low in the first cycle (counted). After flatten every other assume is removed

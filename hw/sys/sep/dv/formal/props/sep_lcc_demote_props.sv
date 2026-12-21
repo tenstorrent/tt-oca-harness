@@ -5,7 +5,7 @@
 // DEMOTE_n.demote is sw = rw, onwrite = woset, hw = r, reset 0
 // (hw/sys/sep/regs/blocks/sep_lifecycle_ctrl/sep_lifecycle_ctrl.rdl:22-30), and
 // lcc_demote_state_n_o is its combinational differential encoding {~demote, demote}
-// (hw/sys/sep/rtl/sep_lifecycle_ctrl.sv:68-86; hw/common/ocah_prim/rtl/prim_diff_encode_multi.sv,
+// (hw/sys/sep/rtl/sep_lifecycle_ctrl.sv:71-89; hw/common/ocah_prim/rtl/prim_diff_encode_multi.sv,
 // OUTPUT_FLOP 0), so the pair is 2'b10 from reset until the register is set.
 // Concurrent asserts, disabled while rst_ni is low; the only assumption is rst_ni low in the
 // first cycle.
