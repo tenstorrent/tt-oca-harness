@@ -22,28 +22,28 @@ module interrupt # (
     output logic irq_o          // IRQ output
 );
 
-    logic  irq;
     logic  trg;
 
-    // Interrupt request input
-    assign irq = (irq_i | irq_force_i);
-
-    // Trigger on edge
+    // Trigger on edge. The source and the force are edge-detected separately, so a
+    // force still triggers while a level source is held high.
     generate if (TriggerOnEdge == 1'b1) begin : gen_edge_trigger
         logic irq_r;
+        logic frc_r;
         always_ff @(posedge clk_i or negedge rst_ni) begin
             if (!rst_ni) begin
                 irq_r <= '0;
+                frc_r <= '0;
                 trg   <= '0;
             end else begin
-                irq_r <= irq;
-                trg   <= irq & !irq_r;
+                irq_r <= irq_i;
+                frc_r <= irq_force_i;
+                trg   <= (irq_i & !irq_r) | (irq_force_i & !frc_r);
             end
         end
 
     // Trigger on level
     end else begin : gen_level_trigger
-        assign trg = irq;
+        assign trg = irq_i | irq_force_i;
 
     end endgenerate
 
