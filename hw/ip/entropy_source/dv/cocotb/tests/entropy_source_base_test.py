@@ -236,33 +236,6 @@ class EntropySourceTb:
                 reg_pack(reg.ENTROPY_SOURCE_CTRL_REG_FIELDS, SHA256_WHITENING_ENABLE=1),
             )
 
-    async def pulse(self, signal, cycles: int = 1) -> None:
-        signal.value = 1
-        await ClockCycles(self.dut.clk, cycles)
-        await FallingEdge(self.dut.clk)
-        signal.value = 0
-
-    async def fifo_push_word(self, value: int) -> None:
-        await RisingEdge(self.dut.clk)
-        self.dut.fifo_wdata.value = value
-        self.dut.fifo_push.value = 1
-        await RisingEdge(self.dut.clk)
-        await FallingEdge(self.dut.clk)
-        self.dut.fifo_push.value = 0
-
-    async def fifo_pop_word(self) -> int:
-        value = int(self.dut.fifo_rdata.value)
-        await self.pulse(self.dut.fifo_pop)
-        return value
-
-    async def health_word(self, value: int) -> None:
-        await RisingEdge(self.dut.clk)
-        self.dut.health_entropy.value = value
-        self.dut.health_valid.value = 1
-        await RisingEdge(self.dut.clk)
-        await FallingEdge(self.dut.clk)
-        self.dut.health_valid.value = 0
-
 
 __all__ = [
     "ALL_LANES",

@@ -171,6 +171,18 @@ async def _alternate_stream(tb: EntropySourceTb, period: int, outputs: int) -> N
     await ClockCycles(tb.dut.clk, period)
 
 
+def _log_cleared_repetition(trigger: str, count: int) -> None:
+    """Log the repetition count read after a clear and before any new sample."""
+    cocotb.log.info(
+        "OBS-HT-CLEAR-REP-VALUE: trigger=%s repetition count=%d after the clear with no new "
+        "sample; the vendored OpenTitan repetition count test waveform "
+        "(entropy_src/doc/theory_of_operation.md) shows 0 before the first repeat but has no "
+        "clear event, and no TT text states the value after a clear",
+        trigger,
+        count,
+    )
+
+
 @cocotb.test()
 async def test_3_1_1_health_test_enable_disable(dut):
     await _start(dut, "health_enable")
@@ -675,6 +687,7 @@ async def test_3_5_3_clear_restarts_counts(dut):
         "before the clear: repetition 3, APT high 3, Markov 01 above 0",
         counts=counts,
     )
+    before = counts
     dut.health_clear.value = 1
     await RisingEdge(dut.clk)
     await FallingEdge(dut.clk)
@@ -686,10 +699,12 @@ async def test_3_5_3_clear_restarts_counts(dut):
     )
     chk(
         "HT-CLEAR-RESTART",
-        counts == (1, 0, 0),
-        "the clear restarts repetition at 1 and APT high and Markov 01 at 0",
-        counts=counts,
+        counts[1:] == (0, 0) and counts[0] != before[0] and counts[0] <= 1,
+        "the clear clears the APT high and Markov 01 counts to 0 and the repetition count "
+        "from its pre-clear value to at most 1",
+        counts=f"{before}->{counts}",
     )
+    _log_cleared_repetition("health_clear_i", counts[0])
     # Without the clear this word and window end trip all three limits.
     await _word(dut, ONES)
     status = await _wrap(dut)
@@ -760,11 +775,7 @@ async def test_3_5_4_enable_rise_in_bypass_clears_top_test(dut):
         ctrl=f"0x{ctrl_rise:08x}",
         counts=f"{stale}->{cleared}",
     )
-    cocotb.log.info(
-        "OBS-HT-BYPASS-CLEARED-COUNT: REPETITION_TEST_COUNT=%d after the clear; no document "
-        "states whether a cleared count reads 0 or 1",
-        cleared,
-    )
+    _log_cleared_repetition("MODULE_ENABLE rise", cleared)
 
 
 @cocotb.test()

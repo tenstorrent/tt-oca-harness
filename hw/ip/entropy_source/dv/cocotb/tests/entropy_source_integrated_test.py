@@ -29,6 +29,8 @@ CTRL = reg.ENTROPY_SOURCE_CTRL_REG_FIELDS
 HT_CTRL = reg.ENTROPY_SOURCE_HEALTH_TEST_CTRL_REG_FIELDS
 HT_STATUS = reg.ENTROPY_SOURCE_HEALTH_TEST_STATUS_REG_FIELDS
 LANE_STATUS = reg.ENTROPY_SOURCE_GENERATOR_0_HEALTH_STATUS_REG_FIELDS
+FIFO_ON = reg_pack(reg.ENTROPY_SOURCE_FIFO_CTRL_REG_FIELDS, ENABLE=1)
+FIFO_OFF = reg_pack(reg.ENTROPY_SOURCE_FIFO_CTRL_REG_FIELDS, ENABLE=0)
 REPETITION = reg_bit(HT_CTRL, "ENABLE") & 1
 TOTAL_FAILS = range(reg.REPCNT_TOTAL_FAILS_REG_ADDR, reg.MARKOV_LO_TOTAL_FAILS_REG_ADDR + 4, 4)
 LANE_STATUS_ADDRS = range(
@@ -85,12 +87,17 @@ async def _wait_fifo_level(
 
 
 async def _wait_status_bit(
-    tb: EntropySourceTb, mask: int, name: str, contract: str, cycles: int = 5000
+    tb: EntropySourceTb,
+    mask: int,
+    name: str,
+    contract: str,
+    cycles: int = 5000,
+    address: int = reg.INTR_STATUS_REG_ADDR,
 ) -> int:
-    """Poll INTR_STATUS until a bit of mask sets; CHK-<name> grades it within the bound."""
+    """Poll a status register until a bit of mask sets; CHK-<name> grades it within the bound."""
     status = 0
     for _ in range(cycles):
-        status = await tb.seq.read(reg.INTR_STATUS_REG_ADDR)
+        status = await tb.seq.read(address)
         if status & mask:
             break
         await ClockCycles(tb.dut.clk, 1)
@@ -98,7 +105,8 @@ async def _wait_status_bit(
         name,
         bool(status & mask),
         contract,
-        intr=f"0x{status:08x}",
+        address=f"0x{address:x}",
+        status=f"0x{status:08x}",
         mask=f"0x{mask:08x}",
         polls=cycles,
     )
@@ -193,10 +201,10 @@ async def test_integrated_entropy_stream_and_fifo_csr(dut):
     )
 
     first = len(pushes)
-    await tb.seq.write(reg.FIFO_CTRL_REG_ADDR, 1)
+    await tb.seq.write(reg.FIFO_CTRL_REG_ADDR, FIFO_ON)
     last = len(pushes)
     await _wait_fifo_level(tb, FIFO_DEPTH)
-    await tb.seq.write(reg.FIFO_CTRL_REG_ADDR, 0)
+    await tb.seq.write(reg.FIFO_CTRL_REG_ADDR, FIFO_OFF)
     status = await tb.seq.read(reg.INTR_STATUS_REG_ADDR)
     irq = int(dut.irq.value)
     chk(
@@ -253,10 +261,10 @@ async def test_integrated_bypass_fifo_byte_order(dut):
         ctrl = await tb.configure_fast_path(fifo_enable=False, module_enable=False)
         await ClockCycles(dut.clk, FLUSH_CYCLES)
         await _drain(tb)
-        await tb.seq.write(reg.FIFO_CTRL_REG_ADDR, 1)
+        await tb.seq.write(reg.FIFO_CTRL_REG_ADDR, FIFO_ON)
         await tb.seq.write(reg.CTRL_REG_ADDR, ctrl | reg_bit(CTRL, "MODULE_ENABLE"))
         await _wait_fifo_level(tb, 6)
-        await tb.seq.write(reg.FIFO_CTRL_REG_ADDR, 0)
+        await tb.seq.write(reg.FIFO_CTRL_REG_ADDR, FIFO_OFF)
         observed = [await tb.seq.read(reg.FIFO_RDATA_REG_ADDR) for _ in range(6)]
         chk(
             "BYPASS-PACK",
@@ -286,9 +294,9 @@ async def test_integrated_fifo_enable_and_underflow_irq(dut):
         level=level,
     )
 
-    await tb.seq.write(reg.FIFO_CTRL_REG_ADDR, 1)
+    await tb.seq.write(reg.FIFO_CTRL_REG_ADDR, FIFO_ON)
     await _wait_fifo_level(tb, 4)
-    await tb.seq.write(reg.FIFO_CTRL_REG_ADDR, 0)
+    await tb.seq.write(reg.FIFO_CTRL_REG_ADDR, FIFO_OFF)
     frozen = _fifo_level(await tb.seq.read(reg.FIFO_STATUS_REG_ADDR))
     pushes = await _count_high(tb, dut.entropy_stream_valid, 64)
     level = _fifo_level(await tb.seq.read(reg.FIFO_STATUS_REG_ADDR))
@@ -498,7 +506,7 @@ async def test_integrated_fifo_pointer_fault_irq(dut):
     await tb.start(disable_dut=False)
     await tb.configure_fast_path()
     await _wait_fifo_level(tb, 4)
-    await tb.seq.write(reg.FIFO_CTRL_REG_ADDR, 0)
+    await tb.seq.write(reg.FIFO_CTRL_REG_ADDR, FIFO_OFF)
     fifo_error = reg_bit(INTR, "FIFO_ERROR")
     await tb.seq.write(reg.INTR_ENABLE_REG_ADDR, fifo_error)
     before = await tb.seq.read(reg.INTR_STATUS_REG_ADDR)
@@ -516,7 +524,7 @@ async def test_integrated_fifo_pointer_fault_irq(dut):
         irq=irq,
     )
     level = _fifo_level(await tb.seq.read(reg.FIFO_STATUS_REG_ADDR))
-    await tb.seq.write(reg.FIFO_CTRL_REG_ADDR, 1)
+    await tb.seq.write(reg.FIFO_CTRL_REG_ADDR, FIFO_ON)
     await ClockCycles(dut.clk, 32)
     level_after = _fifo_level(await tb.seq.read(reg.FIFO_STATUS_REG_ADDR))
     cocotb.log.info(
@@ -528,8 +536,15 @@ async def test_integrated_fifo_pointer_fault_irq(dut):
 
     dut.fifo_pointer_fault_inject.value = 0
     await _reset(tb)
+    status = await tb.seq.read(reg.INTR_STATUS_REG_ADDR)
     irq = int(dut.irq.value)
-    chk("FIFO-PTR-FAULT-RESET", irq == 0, "rst_ni clears the FIFO error interrupt", irq=irq)
+    chk(
+        "FIFO-PTR-FAULT-RESET",
+        not status & fifo_error and irq == 0,
+        "rst_ni returns INTR_STATUS.FIFO_ERROR to its reset value 0 and clears irq",
+        intr=f"0x{status:08x}",
+        irq=irq,
+    )
 
 
 @cocotb.test()
@@ -538,7 +553,7 @@ async def test_integrated_fifo_parity_fault_irq(dut):
     await tb.start(disable_dut=False)
     await tb.configure_fast_path()
     status = await _wait_fifo_level(tb, 4)
-    await tb.seq.write(reg.FIFO_CTRL_REG_ADDR, 0)
+    await tb.seq.write(reg.FIFO_CTRL_REG_ADDR, FIFO_OFF)
     fifo_error = reg_bit(INTR, "FIFO_ERROR")
     await tb.seq.write(reg.INTR_ENABLE_REG_ADDR, fifo_error)
 
@@ -760,8 +775,26 @@ async def test_integrated_autotune_failure_irq(dut):
         reg.RING_OSC_TUNE_REG_ADDR,
         reg_pack(reg.ENTROPY_SOURCE_RING_OSC_TUNE_REG_FIELDS, DETUNE=detune),
     )
+    tb.set_noise("unbiased")
+    await ClockCycles(dut.clk, FLUSH_CYCLES)
     await tb.seq.write(reg.INTR_STATUS_REG_ADDR, autotune_irq)
     await tb.seq.write(LANE_STATUS_ADDRS[lane], reg_bit(LANE_STATUS, "STATUS"))
+    lane_status = await tb.seq.read(LANE_STATUS_ADDRS[lane])
+    chk(
+        "AUTOTUNE-LANE-CLEAR",
+        lane_status == 0,
+        "with the lane on unbiased noise, W1C clears its latched health status",
+        lane=lane,
+        lane_status=f"0x{lane_status:02x}",
+    )
+    tb.set_noise({lane: "stuck0"})
+    await _wait_status_bit(
+        tb,
+        1,
+        "AUTOTUNE-OFF-LANE-FAIL",
+        "without AUTOTUNE_ENABLE the lane held at 0 fails its repetition test again",
+        address=LANE_STATUS_ADDRS[lane],
+    )
     await ClockCycles(dut.clk, FLUSH_CYCLES)
     readback = await tb.seq.read(reg.CTRL_REG_ADDR)
     status = await tb.seq.read(reg.INTR_STATUS_REG_ADDR)
@@ -775,8 +808,8 @@ async def test_integrated_autotune_failure_irq(dut):
         and irq == 0
         and lane_status & 1
         and off_tap == detune,
-        "without AUTOTUNE_ENABLE the still-failing lane raises no AUTOTUNE_FAIL and every "
-        "detune follows RING_OSC_TUNE.DETUNE",
+        "without AUTOTUNE_ENABLE a lane failing after the clear raises no AUTOTUNE_FAIL and "
+        "every detune follows RING_OSC_TUNE.DETUNE",
         lane=lane,
         intr=f"0x{status:08x}",
         irq=irq,
@@ -846,7 +879,13 @@ async def test_integrated_debug_monitor_csr_path(dut):
     await tb.seq.write(
         reg.RING_OSC_ENABLE_REG_ADDR, reg_pack(osc_enable, ENABLE=ALL_LANES & ~(1 << 1))
     )
-    await tb.seq.write(reg.GENERATOR_1_SAMPLE_CLK_CONFIG_REG_ADDR, lane1_divide)
+    await tb.seq.write(
+        reg.GENERATOR_1_SAMPLE_CLK_CONFIG_REG_ADDR,
+        reg_pack(
+            reg.ENTROPY_SOURCE_GENERATOR_1_SAMPLE_CLK_CONFIG_REG_FIELDS,
+            SAMPLE_CLK_DIVIDE=lane1_divide,
+        ),
+    )
     await tb.seq.write(reg.RING_OSC_ENABLE_REG_ADDR, reg_pack(osc_enable, ENABLE=ALL_LANES))
 
     legs = (

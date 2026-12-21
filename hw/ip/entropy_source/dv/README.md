@@ -54,12 +54,13 @@ python3 tools/dv/run_dv.py --dut entropy_source \
 ```
 
 Verilator is the default simulator. VCS and Xcelium are supported where
-licensed. Under four-state simulators the pin-level harness disables every
-assertion in the standalone FIFO and health-test instances, whose OpenTitan
-primitives need alert-binding declarations that only the production DUT makes,
-and the SHA-256 mode-flag assertions of both SHA-256 instances. The production
-DUT's other assertions stay enabled. The suite still observes the standalone
-FIFO and health-test error outputs directly.
+licensed. Under four-state simulators the pin-level harness disables the
+assertions of each `prim_count` instance in the standalone FIFO and
+health-test instances, whose `AssertConnected_A` needs an alert-binding
+declaration that only the production DUT makes, and the SHA-256 mode-flag
+assertions of both SHA-256 instances. All other assertions stay enabled. The
+suite still observes the standalone FIFO and health-test error outputs
+directly.
 
 Tests
 -----

@@ -342,13 +342,26 @@ module entropy_source_tb_top (
   );
 
 `ifndef VERILATOR
-  // The standalone FIFO and health-test instances contain OpenTitan primitives
-  // whose alert-binding assertions need a parent declaration; entropy_source.sv
-  // makes those declarations for u_dut only. Their error outputs remain
-  // observable and checked by cocotb.
+  // Each prim_count in the standalone FIFO and health-test instances has an
+  // AssertConnected_A that needs an alert-binding declaration in a parent;
+  // entropy_source.sv makes those declarations for u_dut only. The assertion
+  // sits in an unnamed initial block, so the prim_count instance is the
+  // narrowest scope $assertoff can name. Their error outputs remain observable
+  // and checked by cocotb.
+  for (genvar b = 0; b < $bits(health_entropy); b++) begin : gen_health_cnt_assertoff
+    initial begin
+      $assertoff(0,
+        u_health_test.u_repcnt_ht.gen_cntrs[b].u_prim_count_rep_cntr);
+      $assertoff(0,
+        u_health_test.u_adaptp_ht.gen_cntrs[b].u_prim_count_test_cnt);
+      $assertoff(0,
+        u_health_test.u_markov_ht.gen_cntrs[b].u_prim_count_pair_cntr);
+    end
+  end
+
   initial begin
-    $assertoff(0, u_fifo);
-    $assertoff(0, u_health_test);
+    $assertoff(0, u_fifo.u_fifo_cnt.gen_secure_ptrs.u_wptr);
+    $assertoff(0, u_fifo.u_fifo_cnt.gen_secure_ptrs.u_rptr);
     // SHA-256-only prim_sha2_32 ties its internal mode flag to SHA2_None.
     $assertoff(0, u_sha256.u_sha2.gen_sha256_logic.u_prim_sha2_256.ValidDigestModeFlag_A);
     $assertoff(0, u_sha256.u_sha2.gen_sha256_logic.u_prim_sha2_256.u_pad.ValidDigestModeFlag_A);
