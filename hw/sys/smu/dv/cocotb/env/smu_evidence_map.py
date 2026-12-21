@@ -1217,10 +1217,11 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-LC-SECDIS-PERSIST-COLD-RESET-PROD-TM",
             "CHK-LC-SECDIS-PERSIST-COLD-RESET-PROD-TM",
-            "from the cold-reset release lcc_feat_ctrl_o equals 64'hFFFF_FFFF_FFFF_FFFF and the "
-            "security-disable net at the SMU and the SMC reads 1'b1 on every sample, then the "
-            "SMC fabric launches AR, AW and B and the DFT secure SIB captures 1; the lifecycle "
-            "words after the reset are measured and logged only",
+            "from the cold-reset release lcc_feat_ctrl_o equals its reset value 64'h0 on every "
+            "sample under the SEP reset and the security-disable net at the SMU and the SMC "
+            "reads 1'b1 on every sample; after the reset lcc_feat_ctrl_o equals "
+            "64'hFFFF_FFFF_FFFF_FFFF, the SMC fabric launches AR, AW and B and the DFT secure "
+            "SIB captures 1; the lifecycle words after the reset are measured and logged only",
         ),
         (
             "CHK-NONVAC",
