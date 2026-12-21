@@ -32563,8 +32563,10 @@ covers the cells of `smc_efuse_read_timeout_status_test`; 3 seeds per regression
 
 Drive `smc_efuse_read_program_timeout_test_seq`: the timeout legs, then the out-of-range program and its clear, the out-of-range read and its clear, the last in-range bit, the upper-ones read word, and the slot 8 / 31 write and read locks. Each checker below is a named compare the DUT can fail; a token is emitted only after that compare holds.
 
-The timeout legs, per interface: the pinned count-0 abort, then the reset-count leg (the recovery
-program; the positive-control read with the enable bit still set) with the bank-model stall knob
+The timeout legs, per interface: the pinned count-0 abort; on the program interface a program
+with the enable bit still set and the count at the RDL reset value (`CHK-EFUSE-TMO-PROG-EN-LONG`);
+then the reset-count leg (the recovery program; the positive-control read with the enable bit
+still set) with the bank-model stall knob
 at 0, whose busy cycles (`tb_efuse_program_busy` / `tb_efuse_read_busy`) are the measured wait W0;
 then the count C and the two stalls are drawn, the count is written with the enable bit set, the
 knob (`tb_efuse_bank_stall_en` with `tb_efuse_bank_stall_wr` or `tb_efuse_bank_stall_rd`) is set
@@ -32588,6 +32590,7 @@ after each leg; the no-enable read of the read interface follows the drawn legs.
 |`CHK-EFUSE-READ-STATUS-SET-ON-NO-ENABLE` |Positive control for the `READ_STATUS == 0` compares: with `STATUS.EFUSE_REQ_ERROR` read clear first, the recovery read's command word minus `READ_ENABLE` sets `READ_STATUS` in `EFUSE_READ_CTRL`, the cause `efuse_interface_ctrl.rdl` names for the field; `READ_DATA` is logged, not asserted (`smc_efuse_read_program_timeout_test_seq.py`)
 |`CHK-EFUSE-TMO-BASIC` |Named compare in `smc_efuse_read_program_timeout_test_seq.py`; the run fails if it mismatches
 |`CHK-EFUSE-TMO-PROG` |Named compare in `smc_efuse_read_program_timeout_test_seq.py` at the pinned count 0 and at the drawn count with the longer bank stall (`PROGRAM_STATUS` set; the bank word after the stall printed); the run fails if it mismatches
+|`CHK-EFUSE-TMO-PROG-EN-LONG` |Positive control for the count-0 program abort: with the enable bit still set (`PROGRAM_REQ_TIMEOUT_ENABLE`) and only the count changed to the RDL reset value of `program_req_timeout_cycles` (the generated reset word), read back equal, a program completes with `PROGRAM_STATUS` clear where the count-0 program set it (`efuse_interface_ctrl.rdl`, `program_req_timeout_cycles`, `program_status`); the run fails if the status sets or the read-back differs
 |`CHK-EFUSE-TMO-PROG-REC` |Named compare in `smc_efuse_read_program_timeout_test_seq.py` at the reset count and at the drawn count with the shorter bank stall (`PROGRAM_STATUS` clear); the run fails if it mismatches
 |`CHK-EFUSE-TMO-PROG-SET` |Named compare in `smc_efuse_read_program_timeout_test_seq.py`; the run fails if it mismatches
 |`CHK-EFUSE-TMO-RD` |Named compare in `smc_efuse_read_program_timeout_test_seq.py` at the pinned count 0, the positive-control read and the drawn count with the longer bank stall (`READ_STATUS` set, `READ_DATA` 0); the run fails if it mismatches
@@ -32597,7 +32600,7 @@ after each leg; the no-enable read of the read interface follows the drawn legs.
 |===
 
 
-*Pass Criteria*: `CHK-EFUSE-GUARD-HI-READ`, `CHK-EFUSE-GUARD-HI-WRITE`, `CHK-EFUSE-LAST-IN-RANGE`, `CHK-EFUSE-OOR-PROG`, `CHK-EFUSE-OOR-READ`, `CHK-EFUSE-RDATA-UPPER-ONES`, `CHK-EFUSE-READ-STATUS-SET-ON-NO-ENABLE`, `CHK-EFUSE-TMO-BASIC`, `CHK-EFUSE-TMO-PROG`, `CHK-EFUSE-TMO-PROG-REC`, `CHK-EFUSE-TMO-PROG-SET`, `CHK-EFUSE-TMO-RD`, `CHK-EFUSE-TMO-RD-REC`, `CHK-NONVAC`, `CHK-TIMEOUT-PATHS` hold after their compares. Enrolled in: `all`, `hosted`.
+*Pass Criteria*: `CHK-EFUSE-GUARD-HI-READ`, `CHK-EFUSE-GUARD-HI-WRITE`, `CHK-EFUSE-LAST-IN-RANGE`, `CHK-EFUSE-OOR-PROG`, `CHK-EFUSE-OOR-READ`, `CHK-EFUSE-RDATA-UPPER-ONES`, `CHK-EFUSE-READ-STATUS-SET-ON-NO-ENABLE`, `CHK-EFUSE-TMO-BASIC`, `CHK-EFUSE-TMO-PROG`, `CHK-EFUSE-TMO-PROG-EN-LONG`, `CHK-EFUSE-TMO-PROG-REC`, `CHK-EFUSE-TMO-PROG-SET`, `CHK-EFUSE-TMO-RD`, `CHK-EFUSE-TMO-RD-REC`, `CHK-NONVAC`, `CHK-TIMEOUT-PATHS` hold after their compares. Enrolled in: `all`, `hosted`.
 
 *Scope limit*: The OTP word observations through the bank-model tap show that the controller's
 command did or did not reach the simulation-only bank model; they are not proof that a fuse burns in

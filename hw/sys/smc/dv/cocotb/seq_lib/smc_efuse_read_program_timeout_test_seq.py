@@ -476,6 +476,29 @@ class smc_efuse_read_program_timeout_test_seq(SmcCsrSeq):
         await self.csr_write("PROG_TMO_IDLE", PROGRAM_CTRL, 0)
         await self._clear_req_err()
 
+        # SAME-CONFIGURATION POSITIVE CONTROL for the program timeout, as the read leg has:
+        # the enable bit stays 1 and only the count changes, from 0 to the RDL default, so
+        # the program must complete with PROGRAM_STATUS clear where the 0-count one set it.
+        prog_tmo_enabled_long = TMO_EN_P | TMO_CYC_RST_P
+        await self.csr_write("PROG_TMO_EN_LONG", PROG_TMO, prog_tmo_enabled_long)
+        await self.csr_read("PROG_TMO_EN_LONG_RB", PROG_TMO, expected=prog_tmo_enabled_long)
+        st_pctl = await self._program("PROG_TMO_EN_LONG")
+        assert (st_pctl & PROG_ERR) == 0, (
+            f"positive control program (PROGRAM_REQ_TIMEOUT_ENABLE=1, cycles=RDL default "
+            f"0x{TMO_CYC_RST_P:x}) reported PROGRAM_STATUS=1 CTRL=0x{st_pctl:x}"
+        )
+        assert pinned_prog[0] & PROG_ERR, "the 0-count program did not set PROGRAM_STATUS"
+        cocotb.log.info(
+            "CHK-EFUSE-TMO-PROG-EN-LONG: with PROGRAM_REQ_TIMEOUT_ENABLE=1 the 0-count program "
+            "aborted (PROGRAM_CTRL=0x%x, PROGRAM_STATUS set) and the RDL-default count 0x%x "
+            "program completed (PROGRAM_CTRL=0x%x, PROGRAM_STATUS clear, tmo=0x%x)",
+            pinned_prog[0],
+            TMO_CYC_RST_P,
+            st_pctl,
+            prog_tmo_enabled_long,
+        )
+        self.chk_seen.add("CHK-EFUSE-TMO-PROG-EN-LONG")
+
         await self.csr_write("PROG_TMO_DEF", PROG_TMO, TMO_CYC_RST_P)
         watch = cocotb.start_soon(self._watch_busy(dut.tb_efuse_program_busy, "PROG_REC"))
         st = await self._program("PROG_REC")
