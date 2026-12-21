@@ -16,8 +16,7 @@ module sep_lifecycle_ctrl #(
   localparam int unsigned DemoteOutWidth  = 2 *  DemoteWidth  // Duplicated demote output width.
 ) (
   input logic clk_i,                          // System clock.
-  input logic rst_ni,                         // Active-low power-on reset, shared with the eFuse
-                                              // shadow registers.
+  input logic rst_ni,                         // Active-low primary reset.
 
   input logic security_disable_i,             // Security-disable status from the eFuse wrapper;
                                               // forces every feature enable on.
