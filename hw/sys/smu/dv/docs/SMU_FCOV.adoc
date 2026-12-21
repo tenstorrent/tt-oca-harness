@@ -505,9 +505,9 @@ reset of the cool override clears the reads that leg leaves stale before the
 cluster leaves reset, whatever JTAG period the bench draws per seed (32, 40
 or 48 ns, `randomize_timing`). The harts fetch 0x0 again after each cool
 leg, so the warm leg also finds a read outstanding. The runs behind this are
-one seed at each of 32, 40 and 48 ns, each hitting both cells; with the
-fuse and warm overrides released before the cool override (the order before
-#4254), the 48 ns seed fails on the check with `outcome=answered`.
+one seed at each of 32 and 48 ns, each hitting both cells. When each leg
+releases its own override before the cool leg, the 48 ns seed fails on the
+check with `outcome=answered`.
 
 [cols="2,5",options="header",]
 |===

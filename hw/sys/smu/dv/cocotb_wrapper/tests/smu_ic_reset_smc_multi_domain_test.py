@@ -27,6 +27,16 @@ retires them before the cluster leaves reset, so smc_cpu_mmio_epoch_sva grades
 the documented order (SMC_MMIO_STALE_RESPONSE_AFTER_CLUSTER_RESET) and
 smu_smc_mmio_reset_fcov sees the fuse and warm read cells cleared by the
 primary reset.
+
+While cool holds the level closed, the SMC port reads 0 whatever the TDR
+holds, so the write-back is graded from the IC_RESET readback over JTAG
+("The IC_RESET readback shows the written value, not its effect", same
+section). After the last leg the leaf waits until the SMC primary reset is
+released and every debug level is open, then checks the four SMC override
+ports idle and the TDR at its default: a pair still held would act again at
+that point. Each leg writes the whole TDR, so the end state covers every leg.
+The leaf adds no scan between a leg's default write and the next leg, so the
+timing of the legs is that of the plain one-domain-at-a-time sequence.
 """
 
 from __future__ import annotations
@@ -57,6 +67,19 @@ def _sample(signal, name: str) -> int:
 # Overrides that reset the SMC CPU cluster without draining its AXI boundary;
 # each is released only while the cool override is held (see the docstring).
 _CLUSTER_ONLY_PORTS = (SMU_IC_RESET_SMC_FUSE_PORT, SMU_IC_RESET_SMC_WARM_PORT)
+
+# Bound on the wait for the debug levels to reopen after the last leg.
+_LEVEL_OPEN_TIMEOUT_CYCLES = 200_000
+
+
+async def _read_ic_reset_tdr(jtag, written: int) -> int:
+    """Read the IC_RESET TDR, shifting in the value just written.
+
+    The DR scan updates the TDR with the shifted value, so shifting in the
+    expected value leaves a correct TDR unchanged.
+    """
+    return int(await jtag.read("IC_RESET", shift_value=written))
+
 
 # (port, ovrd leaf, val leaf) under u_dut.jtag_smc_reset_ctrl
 _DOMAINS = (
@@ -163,19 +186,20 @@ class smu_ic_reset_smc_multi_domain_test(smu_base_test):
                 # Same section: a held pair acts again when the level opens,
                 # so write it back to reset_enable=1 while cool still holds
                 # the level closed.
-                await jtag.write(
-                    "IC_RESET",
-                    pack_ic_reset_ports(
-                        reset_hold=1,
-                        port_enable={SMU_IC_RESET_SMC_COOL_PORT: 0},
-                        port_control={SMU_IC_RESET_SMC_COOL_PORT: 0},
-                    ),
+                cool_only = pack_ic_reset_ports(
+                    reset_hold=1,
+                    port_enable={SMU_IC_RESET_SMC_COOL_PORT: 0},
+                    port_control={SMU_IC_RESET_SMC_COOL_PORT: 0},
                 )
+                await jtag.write("IC_RESET", cool_only)
                 await ClockCycles(dut.clk_smu_i, 16)
+                # The port is gated while cool holds the level closed, so the
+                # write-back is graded from the TDR readback.
                 sb.expect_eq(
-                    f"{ovrd_name} pair cleared under cool",
-                    read_smc_reset_ctrl_bit(dut, ovrd_name),
-                    0,
+                    f"IC_RESET readback: {ovrd_name} pair cleared under cool",
+                    await _read_ic_reset_tdr(jtag, cool_only),
+                    cool_only,
+                    evidence="IC_RESET_PAIR_WRITE_BACK",
                 )
                 sb.expect_eq(
                     f"cool_reset_n_ovrd held at {ovrd_name} pair clear",
@@ -196,5 +220,49 @@ class smu_ic_reset_smc_multi_domain_test(smu_base_test):
                     read_smc_reset_ctrl_bit(dut, "cool_reset_n_ovrd"),
                     0,
                 )
+
+        # Final idle check: wait until the SMC primary reset is released and
+        # every debug level is open (lcc_dbg_disable_o 0), so a pair still
+        # held in the TDR would act on its port again.
+        for waited in range(0, _LEVEL_OPEN_TIMEOUT_CYCLES, 16):
+            rst_n = _sample(dut.obs_smc_rst_n_o, "obs_smc_rst_n_o")
+            dbg_disable = _sample(dut.lcc_dbg_disable_o, "lcc_dbg_disable_o")
+            if rst_n == 1 and dbg_disable == 0:
+                break
+            await ClockCycles(dut.clk_smu_i, 16)
+        else:
+            raise AssertionError(
+                f"levels not open {_LEVEL_OPEN_TIMEOUT_CYCLES} clk_smu_i cycles after the "
+                f"last leg: obs_smc_rst_n_o={rst_n} lcc_dbg_disable_o=0x{dbg_disable:x}"
+            )
+        await ClockCycles(dut.clk_smu_i, 16)
+        self.logger.info(
+            "IC_RESET final idle: SMC primary reset released and levels open after %d "
+            "clk_smu_i cycles",
+            waited,
+        )
+        sb.expect_eq(
+            "final idle: obs_smc_rst_n_o",
+            _sample(dut.obs_smc_rst_n_o, "obs_smc_rst_n_o"),
+            1,
+        )
+        sb.expect_eq(
+            "final idle: lcc_dbg_disable_o",
+            _sample(dut.lcc_dbg_disable_o, "lcc_dbg_disable_o"),
+            0,
+        )
+        for _, ovrd_name, _ in _DOMAINS:
+            sb.expect_eq(
+                f"final idle {ovrd_name}",
+                read_smc_reset_ctrl_bit(dut, ovrd_name),
+                0,
+                evidence="IC_RESET_FINAL_IDLE",
+            )
+        sb.expect_eq(
+            "IC_RESET readback: final default",
+            await _read_ic_reset_tdr(jtag, SMU_IC_RESET_DEFAULT),
+            SMU_IC_RESET_DEFAULT,
+            evidence="IC_RESET_FINAL_IDLE",
+        )
 
         self.logger.info("smu_ic_reset_smc_multi_domain_test: 4 domains OK")
