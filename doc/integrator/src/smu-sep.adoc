@@ -295,8 +295,8 @@ in the TRM.
 the value `FEAT_CTRL` reads. It leaves the SMU so adopter logic can gate
 its own debug, DFT and function features with the reserved bits, as the
 Adopter Extension of the Life Cycle Controller chapter describes. It
-leaves SEP from flops on the SEP clock that reset to all zeros and stay
-out of scan; synchronize it before use on another clock. All ones when
+comes from flops on the SEP clock, reset to all zeros and excluded from
+scan; synchronize it before use on another clock. All ones when
 `CFG.SEP` is 0.
 
 * `lcc_demote_state_1_o` / `lcc_demote_state_2_o` are differentially
@@ -312,8 +312,8 @@ in the TRM.
 
 * `sep_fuse_dft_disable_o` / `smc_fuse_dft_disable_o` gate DFT-inserted
 OTP access. Leave them open if no such path is inserted. They are SMU
-outputs, each from a flop on the SEP clock that resets to 1 (disabled)
-and stays out of scan.
+outputs, each from a flop on the SEP clock, reset to 1 (disabled) and
+excluded from scan.
 
 OTP debug AXI-Lite (`axil_sep_otp_jtag`) is connected to the DTP inside
 the SMU; when `CFG.SEP=0` the SMU instantiates an AXI-Lite error slave on

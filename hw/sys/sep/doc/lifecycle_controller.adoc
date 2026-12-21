@@ -875,12 +875,8 @@ also takes `stap_sep` directly as an asynchronous reset of the SEP CPU debug
 TAP, released on TCK.
 
 `feat_ctrl_o`, `sep_fuse_dft_disable_o` and `smc_fuse_dft_disable_o` also leave
-`sep_lifecycle_ctrl` from flops on `clk_i`, excluded from scan, for the same
-reason: they leave the SMU for adopter or DFT-inserted logic that may sample
-them on another clock. `feat_ctrl_o` resets to all zeros (every feature
-disabled) and the two fuse DFT disables reset to 1. Each follows the decode one
-`clk_i` cycle later. `FEAT_CTRL` reads the decode directly, so a read in the
-cycle the decode changes can lead `feat_ctrl_o` by one cycle.
+`sep_lifecycle_ctrl` from flops on `clk_i`, excluded from scan. `feat_ctrl_o`
+resets to all zeros and the two fuse DFT disables reset to 1.
 
 [[non-primary-chiplets]]
 == Non-Primary Chiplets
