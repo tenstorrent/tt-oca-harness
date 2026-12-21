@@ -12,7 +12,8 @@ from __future__ import annotations
 
 from cocotb.triggers import NextTimeStep, ReadOnly, Timer
 from ocah_jtag_vip import OcahJtagMasterDriver, OcahJtagState
-from pyuvm import ConfigDB, uvm_agent, uvm_driver, uvm_sequencer
+from ocah_lib import OcahAgent, OcahDriver
+from pyuvm import ConfigDB, uvm_sequencer
 
 from .dtp_jtag_item import DtpJtagItem, DtpJtagOp
 from .dtp_tap_device import dtp_tap_device
@@ -130,7 +131,7 @@ JTAG_SAMPLE_NAMES: tuple[str, ...] = (
 )
 
 
-class DtpJtagDriver(uvm_driver):
+class DtpJtagDriver(OcahDriver):
     """Drives DtpJtagItem transactions through the unified OCAH JTAG BFM."""
 
     def build_phase(self) -> None:
@@ -264,7 +265,7 @@ class DtpJtagDriver(uvm_driver):
         await NextTimeStep()
 
 
-class DtpJtagAgent(uvm_agent):
+class DtpJtagAgent(OcahAgent):
     """The primary-TAP sequencer every scenario runs on, and its driver."""
 
     def build_phase(self) -> None:
