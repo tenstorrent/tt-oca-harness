@@ -897,10 +897,19 @@ when the controller addresses this target.</ipxact:description>
             <ipxact:field>
               <ipxact:name>ENABLEHOST</ipxact:name>
               <ipxact:description>Global control: configures this device's operating mode.
-* `ENABLEHOST = 1` and `ENABLETARGET = 0` — Controller Mode
-* `ENABLEHOST = 0` and `ENABLETARGET = 1` — Target Mode
-* `ENABLEHOST = 1` and `ENABLETARGET = 1` — Hybrid Mode
-* `ENABLEHOST = 0` and `ENABLETARGET = 0` — Monitor Mode</ipxact:description>
+ * `ENABLEHOST = 1` and `ENABLETARGET = 0` — Controller Mode
+ * `ENABLEHOST = 0` and `ENABLETARGET = 1` — Target Mode
+ * `ENABLEHOST = 1` and `ENABLETARGET = 1` — Hybrid Mode
+ * `ENABLEHOST = 0` and `ENABLETARGET = 0` — Monitor Mode
+
+Clearing `ENABLEHOST` stops the controller from starting Controller TX FIFO
+entries; entries not yet started stay in the FIFO. A transaction already open
+ends with a STOP the controller drives, which raises `INTR_STATE.CMD_COMPLETE`:
+the byte in progress and its acknowledge complete, a read byte is NACKed, and a
+START or repeated START not yet begun is not issued. `STATUS.HOSTIDLE` returns
+to `1` after the STOP. Keep `ENABLEHOST` at `0` until `STATUS.HOSTIDLE` reads
+`1`, then write `FIFO_CTRL.FMTRST` and `FIFO_CTRL.RXRST` and clear
+`CONTROLLER_EVENTS` before setting it again.</ipxact:description>
               <ipxact:bitOffset>0</ipxact:bitOffset>
               <ipxact:resets>
                 <ipxact:reset>
@@ -1123,7 +1132,8 @@ in bus mode), reported as `CONTROLLER_EVENTS.BUS_TIMEOUT`, or when
             </ipxact:field>
             <ipxact:field>
               <ipxact:name>HOSTIDLE</ipxact:name>
-              <ipxact:description>Controller Mode status: Controller FSM idle.</ipxact:description>
+              <ipxact:description>Controller Mode status: the controller is idle: it drives neither SCL nor SDA
+and has no transaction open.</ipxact:description>
               <ipxact:bitOffset>3</ipxact:bitOffset>
               <ipxact:resets>
                 <ipxact:reset>
