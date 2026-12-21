@@ -40,14 +40,11 @@ module entropy_source_tb_top (
   output wire         dut_boot_phase_done,
   output wire [3:0]   dut_sha_input_count,
   output wire [3:0]   dut_sha_output_count,
-  input  wire         dut_entropy_inject_enable,
-  input  wire         dut_entropy_inject_valid,
-  input  wire [31:0]  dut_entropy_inject_data,
-  input  wire [95:0]  dut_entropy_inject_uncompressed,
-  input  wire         dut_generator_fault_inject,
   input  wire         dut_fifo_access_en,
   input  wire         dut_rosc_noise_inject_enable,
   input  wire [entropy_source_pkg::NRings-1:0] dut_rosc_noise_inject,
+  output wire [entropy_source_pkg::NRings-1:0] dut_rosc_noise_detune,
+  output wire         dut_rosc_shared_detune,
 
   input  wire         fifo_push,
   input  wire         fifo_pop,
@@ -185,33 +182,8 @@ module entropy_source_tb_top (
   assign dut_boot_phase_done = u_dut.boot_phase_done;
   assign dut_sha_input_count = u_dut.u_sha256_whitener.input_count_o;
   assign dut_sha_output_count = u_dut.u_sha256_whitener.output_count_o;
-
-  // Declared backdoor: with dut_entropy_inject_enable high, the generator-complex stream
-  // outputs and boot_phase_done take testbench values, so the conditioning, FIFO and health
-  // stages see a known stream. The per-lane samplers, the noise observe path and the FIFO
-  // access gate are not forced.
-  always @(dut_entropy_inject_enable or dut_entropy_inject_valid or dut_entropy_inject_data or
-           dut_entropy_inject_uncompressed) begin
-    if (dut_entropy_inject_enable) begin
-      force u_dut.entropy_stream = dut_entropy_inject_data;
-      force u_dut.entropy_stream_uncompressed = dut_entropy_inject_uncompressed;
-      force u_dut.entropy_stream_valid = dut_entropy_inject_valid;
-      force u_dut.boot_phase_done = 1'b1;
-    end else begin
-      release u_dut.entropy_stream;
-      release u_dut.entropy_stream_uncompressed;
-      release u_dut.entropy_stream_valid;
-      release u_dut.boot_phase_done;
-    end
-  end
-
-  always @(dut_generator_fault_inject) begin
-    if (dut_generator_fault_inject) begin
-      force u_dut.generator_0_test_status = 8'h01;
-    end else begin
-      release u_dut.generator_0_test_status;
-    end
-  end
+  assign dut_rosc_noise_detune  = dut_rosc_ctrl.noise_detune;
+  assign dut_rosc_shared_detune = dut_rosc_ctrl.shared_detune;
 
   // Inject at the hardened pointer primitive's detected-error boundary. This
   // verifies FIFO blocking and alert propagation without mutating private

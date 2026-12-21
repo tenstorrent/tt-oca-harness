@@ -26,11 +26,12 @@ Layout
 Zero-delay ring oscillators carry no defined noise in simulation, so the bench
 drives the production DUT's noise lanes from a model seeded with the test seed
 (`dut_rosc_noise_inject`, selected while `dut_rosc_noise_inject_enable` is
-high, which `EntropySourceTb` sets from reset). `dut_entropy_inject_enable` forces the
-generator-complex stream outputs and `boot_phase_done` (a declared backdoor in
-`tb/tb_top.sv`), so the conditioning, FIFO and health stages see a known
-stream; the per-lane samplers, the noise observe path and the FIFO access gate
-stay unforced.
+high, which `EntropySourceTb` sets from reset). The DUT generates its own stream
+from those lanes and passes its own boot health-test window. A test that needs
+a known stream holds lanes at a constant with the model's `stuck0`/`stuck1`
+lane modes (`EntropySourceTb.set_noise`). `dut_rosc_noise_detune` and
+`dut_rosc_shared_detune` are monitor taps of the DUT's `rosc_ctrl_o` detune
+controls.
 
 The RTL closure comes from the `entropy_source` Bender target plus the
 `axi_rtl` and `common_cells_rtl` dependency targets. Register transactions use
@@ -73,7 +74,9 @@ Tests
 * `entropy_source_health_test` and
   `entropy_source_health_algorithms_test` — repetition,
   adaptive-proportion, and Markov thresholds, boundaries, recovery,
-  interrupts, and oscillator tuning.
+  interrupts, and oscillator tuning; the count CSRs, the real-decorrelator
+  path, manual detune, and autotune after a real lane failure run on the
+  production DUT.
 * `entropy_source_sampling_test` — ring-noise enable/detune behavior and
   sample-clock division.
 * `entropy_source_debug_monitor_test` — signal selection and divider
@@ -85,7 +88,7 @@ Tests
   SHA-256 conditioning, bypass, an enable cleared mid-block, and status
   counters.
 * `entropy_source_integrated_test` — production-DUT entropy generation,
-  bit-exact compressor-bypass FIFO packing, AXI4-Lite FIFO auto-pop and write
+  compressor-bypass FIFO byte and word order, AXI4-Lite FIFO auto-pop and write
   gating, the FIFO access gate (`fifo_access_en_i`) on all three readable
   FIFOs, hardware-sourced FIFO and health interrupts, hardened-pointer and
   parity fault propagation, health counters and recovery, the 32-bit health

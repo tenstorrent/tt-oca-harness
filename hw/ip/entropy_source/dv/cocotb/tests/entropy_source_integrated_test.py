@@ -1,124 +1,63 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
-"""Integrated entropy-source datapath, CSR, and interrupt scenarios."""
+"""Integrated entropy-source datapath, CSR, and interrupt scenarios.
+
+The DUT generates its own stream from the seeded noise lanes and passes its own boot
+health-test window. Cases that need a known stream hold noise lanes at a constant
+(stuck0/stuck1 lane modes); nothing inside the DUT is forced except the FIFO pointer
+fault hook and the FIFO parity deposit.
+"""
 
 import cocotb
 import entropy_source_reg as reg
-from cocotb.triggers import ClockCycles, FallingEdge
-from entropy_source_base_test import EntropySourceTb
+from cocotb.triggers import ClockCycles, FallingEdge, ReadOnly, RisingEdge
+from entropy_source_base_test import (
+    ALL_LANES,
+    CLK_PERIOD_NS,
+    ROSC_SAMPLE_PERIOD_NS,
+    EntropySourceTb,
+    chk,
+    random_seed,
+    reg_bit,
+    reg_field,
+    reg_pack,
+)
 from models.entropy_conditioning_model import EntropyBiwModel
-from models.entropy_noise_model import EntropyNoiseModel
 
-
-def _field(fields: tuple, name: str, value: int) -> int:
-    lsb, msb = next((f[1], f[2]) for f in fields if f[0] == name)
-    return (value >> lsb) & ((1 << (msb - lsb + 1)) - 1)
-
-
-def _pack(fields: tuple, **values: int) -> int:
-    word = 0
-    for name, value in values.items():
-        lsb, msb = next((f[1], f[2]) for f in fields if f[0] == name)
-        assert 0 <= value < 1 << (msb - lsb + 1), (name, value)
-        word |= value << lsb
-    return word
-
-
-def _intr_bit(fields: tuple, name: str) -> int:
-    return _field(fields, name, -1) << next(f[1] for f in fields if f[0] == name)
+INTR = reg.ENTROPY_SOURCE_INTR_STATUS_REG_FIELDS
+CTRL = reg.ENTROPY_SOURCE_CTRL_REG_FIELDS
+HT_CTRL = reg.ENTROPY_SOURCE_HEALTH_TEST_CTRL_REG_FIELDS
+HT_STATUS = reg.ENTROPY_SOURCE_HEALTH_TEST_STATUS_REG_FIELDS
+LANE_STATUS = reg.ENTROPY_SOURCE_GENERATOR_0_HEALTH_STATUS_REG_FIELDS
+REPETITION = reg_bit(HT_CTRL, "ENABLE") & 1
+TOTAL_FAILS = range(reg.REPCNT_TOTAL_FAILS_REG_ADDR, reg.MARKOV_LO_TOTAL_FAILS_REG_ADDR + 4, 4)
+LANE_STATUS_ADDRS = range(
+    reg.GENERATOR_0_HEALTH_STATUS_REG_ADDR, reg.GENERATOR_11_HEALTH_STATUS_REG_ADDR + 4, 4
+)
+# The bypassed decorrelator chain is 29 stages and the sampler adds a metastable flop and a
+# two-stage synchroniser (architecture.adoc, Noise Generation and Decorrelation); a constant
+# lane reaches every byte bit within this many clk_i cycles.
+FLUSH_CYCLES = 64
+# DEBUG_CTRL.SELECT_SIGNAL: sample clocks are selections [27:16]; selection 12 is unlisted and
+# drives the divider input low (entropy_source.rdl, DEBUG_CTRL).
+SAMPLE_CLOCK_SELECT = 16
+UNLISTED_SELECT = 12
 
 
 def _fifo_level(status: int) -> int:
-    return _field(reg.ENTROPY_SOURCE_FIFO_STATUS_REG_FIELDS, "LEVEL", status)
+    return reg_field(reg.ENTROPY_SOURCE_FIFO_STATUS_REG_FIELDS, "LEVEL", status)
 
 
 def _fifo_wptr(status: int) -> int:
-    return _field(reg.ENTROPY_SOURCE_FIFO_STATUS_REG_FIELDS, "WPTR", status)
+    return reg_field(reg.ENTROPY_SOURCE_FIFO_STATUS_REG_FIELDS, "WPTR", status)
 
 
 def _fifo_rptr(status: int) -> int:
-    return _field(reg.ENTROPY_SOURCE_FIFO_STATUS_REG_FIELDS, "RPTR", status)
+    return reg_field(reg.ENTROPY_SOURCE_FIFO_STATUS_REG_FIELDS, "RPTR", status)
 
 
-async def _drive_entropy_model(tb: EntropySourceTb) -> None:
-    noise = EntropyNoiseModel()
-    noise.configure("unbiased", seed_base=0x1A2B3C4D)
-    lane_bytes = [0] * 12
-    while True:
-        await FallingEdge(tb.dut.clk)
-        if tb._entropy_packed is not None:
-            packed = tb._entropy_packed
-            word = EntropyBiwModel.compress_from_packed(packed)
-        elif tb._entropy_constant is None:
-            samples = noise.step_all()
-            for lane in range(12):
-                lane_bytes[lane] = ((lane_bytes[lane] << 1) | ((samples >> lane) & 1)) & 0xFF
-            packed = sum(value << (lane * 8) for lane, value in enumerate(lane_bytes))
-            word = EntropyBiwModel.compress_from_packed(packed)
-        else:
-            word = tb._entropy_constant
-            packed = sum(((word >> ((lane % 4) * 8)) & 0xFF) << (lane * 8) for lane in range(12))
-        tb.dut.dut_entropy_inject_data.value = word
-        tb.dut.dut_entropy_inject_uncompressed.value = packed
-        tb.dut.dut_entropy_inject_valid.value = int(tb._entropy_valid)
-
-
-async def _configure_fast_integrated_path(
-    tb: EntropySourceTb,
-    *,
-    downsample: int = 0,
-    bypass_compressor: bool = True,
-    fifo_enable: bool = True,
-    health_enable: int = 0,
-    repetition_limit: int = 25,
-    autotune: bool = False,
-    entropy_constant: int | None = None,
-    entropy_packed: int | None = None,
-    entropy_valid: bool = True,
-    generator_fault: bool = False,
-) -> None:
-    """Configure the production DUT for a short, deterministic simulation cadence."""
-    tb._entropy_constant = entropy_constant
-    tb._entropy_packed = entropy_packed
-    tb._entropy_valid = entropy_valid
-    if not hasattr(tb, "_entropy_driver"):
-        tb._entropy_driver = cocotb.start_soon(_drive_entropy_model(tb))
-    tb.dut.dut_entropy_inject_enable.value = 0
-    tb.dut.dut_generator_fault_inject.value = 0
-    seq = tb.seq
-    ctrl_fields = reg.ENTROPY_SOURCE_CTRL_REG_FIELDS
-    await seq.write(reg.CTRL_REG_ADDR, _pack(ctrl_fields, BYPASS_ENTROPY_COMPRESSOR=1))
-    await seq.write(reg.HEALTH_TEST_WINDOW_SIZE_REG_ADDR, 4)
-    await seq.write(
-        reg.HEALTH_TEST_CTRL_REG_ADDR,
-        _pack(
-            reg.ENTROPY_SOURCE_HEALTH_TEST_CTRL_REG_FIELDS,
-            ENABLE=health_enable,
-            REPETITION_LIMIT=repetition_limit,
-        ),
-    )
-    await seq.write(reg.RING_OSC_CTRL_REG_ADDR, 0)
-    await seq.write(reg.RING_OSC_ENABLE_REG_ADDR, 0xFFF)
-    for address in range(
-        reg.GENERATOR_0_SAMPLE_CLK_CONFIG_REG_ADDR,
-        reg.GENERATOR_11_SAMPLE_CLK_CONFIG_REG_ADDR + 4,
-        4,
-    ):
-        await seq.write(address, 0)
-    await seq.write(reg.DECORRELATOR_CTRL_REG_ADDR, 0xFFF)
-    await seq.write(reg.DECORRELATOR_MASK_REG_ADDR, 0xFF)
-    await seq.write(reg.FIFO_CTRL_REG_ADDR, int(fifo_enable))
-    ctrl = _pack(
-        ctrl_fields,
-        MODULE_ENABLE=1,
-        AUTOTUNE_ENABLE=int(autotune),
-        BYPASS_ENTROPY_COMPRESSOR=int(bypass_compressor),
-        DOWNSAMPLE_RATE=downsample,
-        SHA256_WHITENING_ENABLE=1,
-    )
-    await seq.write(reg.CTRL_REG_ADDR, ctrl)
-    tb.dut.dut_entropy_inject_enable.value = 1
-    tb.dut.dut_generator_fault_inject.value = int(generator_fault)
+FIFO_DEPTH = _fifo_rptr(-1) + 1
+LANE_COUNT = ALL_LANES.bit_length()
 
 
 async def _wait_fifo_level(
@@ -159,104 +98,212 @@ async def _reset(tb: EntropySourceTb) -> None:
     await ClockCycles(tb.dut.clk, 5)
 
 
+async def _count_high(tb: EntropySourceTb, signal, cycles: int) -> int:
+    """Count clk_i cycles in which a 1-bit port is high."""
+    count = 0
+    for _ in range(cycles):
+        await RisingEdge(tb.dut.clk)
+        await ReadOnly()
+        count += int(signal.value)
+    await FallingEdge(tb.dut.clk)
+    return count
+
+
+async def _count_transitions(tb: EntropySourceTb, signal, cycles: int) -> int:
+    count = 0
+    previous = None
+    for _ in range(cycles):
+        await RisingEdge(tb.dut.clk)
+        await ReadOnly()
+        current = int(signal.value)
+        count += previous is not None and current != previous
+        previous = current
+    await FallingEdge(tb.dut.clk)
+    return count
+
+
+async def _record_pushes(tb: EntropySourceTb, words: list[int]) -> None:
+    """Record each word the stream port carries into the FIFO write, in push order."""
+    while True:
+        await RisingEdge(tb.dut.clk)
+        await ReadOnly()
+        if int(tb.dut.entropy_stream_valid.value):
+            words.append(int(tb.dut.entropy_stream_data.value))
+
+
+async def _drain(tb: EntropySourceTb) -> None:
+    while _fifo_level(await tb.seq.read(reg.FIFO_STATUS_REG_ADDR)):
+        await tb.seq.read(reg.FIFO_RDATA_REG_ADDR)
+
+
+async def _health_csrs(tb: EntropySourceTb) -> dict:
+    return {
+        "status": await tb.seq.read(reg.HEALTH_TEST_STATUS_REG_ADDR),
+        "intr": await tb.seq.read(reg.INTR_STATUS_REG_ADDR),
+        "rep_count": await tb.seq.read(reg.REPETITION_TEST_COUNT_REG_ADDR),
+        "total_fails": [await tb.seq.read(address) for address in TOTAL_FAILS],
+    }
+
+
 @cocotb.test()
 async def test_integrated_entropy_stream_and_fifo_csr(dut):
+    """The DUT stream is live, the FIFO holds its first 64 port words in push order, the next
+    push overflows, and FIFO_RDATA reads pop."""
     tb = EntropySourceTb(dut, "integrated_entropy_stream_and_fifo_csr")
     await tb.start(disable_dut=False)
-    await _configure_fast_integrated_path(tb)
-    overflow = 1 << 8
+    await tb.configure_fast_path(fifo_enable=False)
+    overflow = reg_bit(INTR, "FIFO_OVERFLOW")
     await tb.seq.write(reg.INTR_ENABLE_REG_ADDR, overflow)
-
-    await _wait_fifo_level(tb, 6)
-    stream_words = []
-    for _ in range(200):
-        await ClockCycles(dut.clk, 1)
-        if int(dut.entropy_stream_valid.value):
-            stream_words.append(int(dut.entropy_stream_data.value))
-    assert len(stream_words) >= 4
-    assert len(set(stream_words)) > 1
-
-    await _wait_fifo_level(tb, 64)
-    await ClockCycles(dut.clk, 8)
-    assert await tb.seq.read(reg.INTR_STATUS_REG_ADDR) & overflow
-    assert int(dut.irq.value) == 1
-
-    await tb.seq.write(reg.FIFO_CTRL_REG_ADDR, 0)
+    await _wait_boot(tb)
     await tb.seq.write(reg.INTR_STATUS_REG_ADDR, overflow)
+    before = await tb.seq.read(reg.INTR_STATUS_REG_ADDR)
+
+    pushes: list[int] = []
+    cocotb.start_soon(_record_pushes(tb, pushes))
+    await ClockCycles(dut.clk, 200)
+    live = pushes[:]
+    chk(
+        "STREAM-LIVE",
+        len(live) >= 4 and len(set(live)) > 1,
+        "the booted DUT pushes at least 4 stream words in 200 cycles, not all equal",
+        pushes=len(live),
+        distinct=len(set(live)),
+    )
+
+    first = len(pushes)
+    await tb.seq.write(reg.FIFO_CTRL_REG_ADDR, 1)
+    last = len(pushes)
+    await _wait_fifo_level(tb, FIFO_DEPTH)
+    await tb.seq.write(reg.FIFO_CTRL_REG_ADDR, 0)
+    status = await tb.seq.read(reg.INTR_STATUS_REG_ADDR)
+    irq = int(dut.irq.value)
+    chk(
+        "FIFO-OVERFLOW",
+        not before & overflow and status & overflow and irq == 1,
+        "a push into the full FIFO sets INTR_STATUS.FIFO_OVERFLOW and irq; clear before",
+        before=f"0x{before:08x}",
+        after=f"0x{status:08x}",
+        irq=irq,
+    )
+
     status = await tb.seq.read(reg.FIFO_STATUS_REG_ADDR)
     level_before = _fifo_level(status)
     rptr_before = _fifo_rptr(status)
     words = [await tb.seq.read(reg.FIFO_RDATA_REG_ADDR) for _ in range(4)]
     status = await tb.seq.read(reg.FIFO_STATUS_REG_ADDR)
-
-    assert _fifo_level(status) == level_before - 4
-    assert _fifo_rptr(status) == (rptr_before + 4) % 64
-    assert len(set(words)) > 1
-    assert any(words)
+    chk(
+        "FIFO-POP",
+        level_before == FIFO_DEPTH
+        and _fifo_level(status) == level_before - 4
+        and _fifo_rptr(status) == (rptr_before + 4) % FIFO_DEPTH,
+        "four FIFO_RDATA reads of the full FIFO lower LEVEL by 4 and advance RPTR by 4",
+        level=f"{level_before}->{_fifo_level(status)}",
+        rptr=f"{rptr_before}->{_fifo_rptr(status)}",
+    )
+    words += [await tb.seq.read(reg.FIFO_RDATA_REG_ADDR) for _ in range(FIFO_DEPTH - 4)]
+    offsets = [
+        offset for offset in range(first, last + 1) if pushes[offset : offset + FIFO_DEPTH] == words
+    ]
+    chk(
+        "FIFO-ORDER",
+        bool(offsets),
+        "the FIFO words equal the first port words after the FIFO_CTRL.ENABLE write, in order",
+        enable_window=f"{first}..{last}",
+        offsets=offsets,
+        head=f"0x{words[0]:08x}",
+    )
 
 
 @cocotb.test()
 async def test_integrated_bypass_fifo_byte_order(dut):
+    """Compressor bypass writes word 0, 1, 2 with generator 4n+k in byte k of word n.
+
+    In leg b, lane g holds a constant equal to bit b of g, so over the four legs every lane
+    carries a distinct 4-bit code and any byte or word permutation changes a leg's words.
+    """
     tb = EntropySourceTb(dut, "integrated_bypass_fifo_byte_order")
     await tb.start(disable_dut=False)
-    lanes = list(range(0x10, 0x1C))
-    packed = sum(value << (8 * lane) for lane, value in enumerate(lanes))
-    expected = EntropyBiwModel.bypass_words_from_lanes(lanes)
-
-    await _configure_fast_integrated_path(
-        tb, fifo_enable=False, entropy_packed=packed, entropy_valid=False
-    )
-    # Valid low returns the three-word packer to word 0. Drain any word captured
-    # during register setup, enable the FIFO, then start the known packed input.
-    await ClockCycles(dut.clk, 4)
-    while _fifo_level(await tb.seq.read(reg.FIFO_STATUS_REG_ADDR)):
-        await tb.seq.read(reg.FIFO_RDATA_REG_ADDR)
-    await tb.seq.write(reg.FIFO_CTRL_REG_ADDR, 1)
-    tb._entropy_valid = True
-    await _wait_fifo_level(tb, 6)
-    await tb.seq.write(reg.FIFO_CTRL_REG_ADDR, 0)
-    observed = [await tb.seq.read(reg.FIFO_RDATA_REG_ADDR) for _ in range(6)]
-
-    assert observed == expected * 2, (
-        f"bypass FIFO packing mismatch: observed={[hex(word) for word in observed]} "
-        f"expected={[hex(word) for word in expected * 2]}"
-    )
-    cocotb.log.info(
-        "CHK-BYPASS-PACK PASS lanes=%s expected=%s observed=%s",
-        [hex(value) for value in lanes],
-        [hex(word) for word in expected],
-        [hex(word) for word in observed],
-    )
+    for leg in range(4):
+        modes = [f"stuck{(lane >> leg) & 1}" for lane in range(LANE_COUNT)]
+        tb.set_noise(modes)
+        lane_bytes = [0xFF if mode == "stuck1" else 0 for mode in modes]
+        expected = EntropyBiwModel.bypass_words_from_lanes(lane_bytes)
+        ctrl = await tb.configure_fast_path(fifo_enable=False, module_enable=False)
+        await ClockCycles(dut.clk, FLUSH_CYCLES)
+        await _drain(tb)
+        await tb.seq.write(reg.FIFO_CTRL_REG_ADDR, 1)
+        await tb.seq.write(reg.CTRL_REG_ADDR, ctrl | reg_bit(CTRL, "MODULE_ENABLE"))
+        await _wait_fifo_level(tb, 6)
+        await tb.seq.write(reg.FIFO_CTRL_REG_ADDR, 0)
+        observed = [await tb.seq.read(reg.FIFO_RDATA_REG_ADDR) for _ in range(6)]
+        chk(
+            "BYPASS-PACK",
+            observed == expected * 2,
+            f"leg {leg}: words 0, 1, 2 carry generators 4n..4n+3 in bytes 0..3",
+            flush_cycles=FLUSH_CYCLES,
+            expected=[f"0x{word:08x}" for word in expected],
+            observed=[f"0x{word:08x}" for word in observed],
+        )
 
 
 @cocotb.test()
 async def test_integrated_fifo_enable_and_underflow_irq(dut):
+    """FIFO_CTRL.ENABLE gates only the FIFO write; an empty read sets FIFO_UNDERFLOW."""
     tb = EntropySourceTb(dut, "integrated_fifo_enable_and_underflow_irq")
     await tb.start(disable_dut=False)
-    await _configure_fast_integrated_path(tb, fifo_enable=False)
+    await tb.configure_fast_path(fifo_enable=False)
+    await _wait_boot(tb)
 
-    await ClockCycles(dut.clk, 64)
-    assert _fifo_level(await tb.seq.read(reg.FIFO_STATUS_REG_ADDR)) == 0
+    pushes = await _count_high(tb, dut.entropy_stream_valid, 64)
+    level = _fifo_level(await tb.seq.read(reg.FIFO_STATUS_REG_ADDR))
+    chk(
+        "FIFO-WRITE-GATE-CLOSED",
+        pushes > 0 and level == 0,
+        "with FIFO_CTRL.ENABLE=0 the stream keeps pushing and LEVEL stays 0",
+        stream_pushes=pushes,
+        level=level,
+    )
 
     await tb.seq.write(reg.FIFO_CTRL_REG_ADDR, 1)
     await _wait_fifo_level(tb, 4)
     await tb.seq.write(reg.FIFO_CTRL_REG_ADDR, 0)
-    frozen = await tb.seq.read(reg.FIFO_STATUS_REG_ADDR)
-    await ClockCycles(dut.clk, 64)
-    assert _fifo_level(await tb.seq.read(reg.FIFO_STATUS_REG_ADDR)) == _fifo_level(frozen)
+    frozen = _fifo_level(await tb.seq.read(reg.FIFO_STATUS_REG_ADDR))
+    pushes = await _count_high(tb, dut.entropy_stream_valid, 64)
+    level = _fifo_level(await tb.seq.read(reg.FIFO_STATUS_REG_ADDR))
+    chk(
+        "FIFO-WRITE-GATE-REOPEN",
+        frozen >= 4 and pushes > 0 and level == frozen,
+        "ENABLE=1 fills the FIFO; ENABLE=0 again freezes LEVEL while the stream pushes",
+        filled=frozen,
+        stream_pushes=pushes,
+        level=level,
+    )
 
-    while _fifo_level(await tb.seq.read(reg.FIFO_STATUS_REG_ADDR)):
-        await tb.seq.read(reg.FIFO_RDATA_REG_ADDR)
-
-    underflow = 1 << 12
+    await _drain(tb)
+    underflow = reg_bit(INTR, "FIFO_UNDERFLOW")
     await tb.seq.write(reg.INTR_ENABLE_REG_ADDR, underflow)
     await tb.seq.read(reg.FIFO_RDATA_REG_ADDR)
     await ClockCycles(dut.clk, 2)
-    assert await tb.seq.read(reg.INTR_STATUS_REG_ADDR) & underflow
-    assert int(dut.irq.value) == 1
+    status = await tb.seq.read(reg.INTR_STATUS_REG_ADDR)
+    irq = int(dut.irq.value)
+    chk(
+        "FIFO-UNDERFLOW",
+        bool(status & underflow) and irq == 1,
+        "a FIFO_RDATA read of the empty FIFO sets INTR_STATUS.FIFO_UNDERFLOW and irq",
+        intr=f"0x{status:08x}",
+        irq=irq,
+    )
     await tb.seq.write(reg.INTR_STATUS_REG_ADDR, underflow)
     await ClockCycles(dut.clk, 2)
-    assert int(dut.irq.value) == 0
+    status = await tb.seq.read(reg.INTR_STATUS_REG_ADDR)
+    irq = int(dut.irq.value)
+    chk(
+        "FIFO-UNDERFLOW-W1C",
+        not status & underflow and irq == 0,
+        "writing 1 to FIFO_UNDERFLOW clears it and irq",
+        intr=f"0x{status:08x}",
+        irq=irq,
+    )
 
 
 @cocotb.test()
@@ -271,8 +318,7 @@ async def test_integrated_fifo_access_gate(dut):
     """
     tb = EntropySourceTb(dut, "integrated_fifo_access_gate")
     await tb.start(disable_dut=False)
-    await _configure_fast_integrated_path(tb)
-    dut.dut_entropy_inject_enable.value = 0
+    await tb.configure_fast_path()
     await _wait_boot(tb)
     fifos = {
         "main": (reg.FIFO_STATUS_REG_ADDR, reg.FIFO_RDATA_REG_ADDR, reg.FIFO_CTRL_REG_ADDR),
@@ -289,17 +335,17 @@ async def test_integrated_fifo_access_gate(dut):
         "noise": dut.u_dut.noise_obs_rdata,
     }
     capture = {
-        "main": _intr_bit(reg.ENTROPY_SOURCE_FIFO_CTRL_REG_FIELDS, "ENABLE"),
-        "biw": _intr_bit(reg.ENTROPY_SOURCE_BIW_OBS_CTRL_REG_FIELDS, "RAW_ENABLE"),
-        "noise": _intr_bit(reg.ENTROPY_SOURCE_NOISE_OBS_CTRL_REG_FIELDS, "RAW_ENABLE"),
+        "main": reg_bit(reg.ENTROPY_SOURCE_FIFO_CTRL_REG_FIELDS, "ENABLE"),
+        "biw": reg_bit(reg.ENTROPY_SOURCE_BIW_OBS_CTRL_REG_FIELDS, "RAW_ENABLE"),
+        "noise": reg_bit(reg.ENTROPY_SOURCE_NOISE_OBS_CTRL_REG_FIELDS, "RAW_ENABLE"),
     }
     intr = reg.ENTROPY_SOURCE_INTR_STATUS_REG_FIELDS
     overflows = (
-        _intr_bit(intr, "FIFO_OVERFLOW")
-        | _intr_bit(intr, "BIW_OBS_OVERFLOW")
-        | _intr_bit(intr, "NOISE_OBS_OVERFLOW")
+        reg_bit(intr, "FIFO_OVERFLOW")
+        | reg_bit(intr, "BIW_OBS_OVERFLOW")
+        | reg_bit(intr, "NOISE_OBS_OVERFLOW")
     )
-    underflow = _intr_bit(intr, "FIFO_UNDERFLOW")
+    underflow = reg_bit(intr, "FIFO_UNDERFLOW")
     depth = _fifo_rptr(-1) + 1
 
     async def set_capture(on: bool) -> None:
@@ -328,7 +374,7 @@ async def test_integrated_fifo_access_gate(dut):
         await _wait_fifo_level(tb, depth, cycles=50000, address=status_addr)
     # Control: with access enabled, every full FIFO reports its overflow again.
     await tb.seq.write(reg.INTR_STATUS_REG_ADDR, overflows)
-    await _wait_status_bit(tb, _intr_bit(intr, "NOISE_OBS_OVERFLOW"), cycles=50000)
+    await _wait_status_bit(tb, reg_bit(intr, "NOISE_OBS_OVERFLOW"), cycles=50000)
     assert (await tb.seq.read(reg.INTR_STATUS_REG_ADDR)) & overflows == overflows
 
     for name, head in heads.items():
@@ -413,147 +459,275 @@ async def test_integrated_fifo_access_gate(dut):
 async def test_integrated_fifo_pointer_fault_irq(dut):
     tb = EntropySourceTb(dut, "integrated_fifo_pointer_fault_irq")
     await tb.start(disable_dut=False)
-    await _configure_fast_integrated_path(tb)
+    await tb.configure_fast_path()
     await _wait_fifo_level(tb, 4)
     await tb.seq.write(reg.FIFO_CTRL_REG_ADDR, 0)
-    fifo_error = 1 << 4
+    fifo_error = reg_bit(INTR, "FIFO_ERROR")
     await tb.seq.write(reg.INTR_ENABLE_REG_ADDR, fifo_error)
+    before = await tb.seq.read(reg.INTR_STATUS_REG_ADDR)
 
     dut.fifo_pointer_fault_inject.value = 1
     await ClockCycles(dut.clk, 3)
-    assert await tb.seq.read(reg.INTR_STATUS_REG_ADDR) & fifo_error
-    assert int(dut.irq.value) == 1
+    status = await tb.seq.read(reg.INTR_STATUS_REG_ADDR)
+    irq = int(dut.irq.value)
+    chk(
+        "FIFO-PTR-FAULT",
+        not before & fifo_error and status & fifo_error and irq == 1,
+        "a hardened-pointer fault sets INTR_STATUS.FIFO_ERROR and irq; clear before",
+        before=f"0x{before:08x}",
+        after=f"0x{status:08x}",
+        irq=irq,
+    )
     level = _fifo_level(await tb.seq.read(reg.FIFO_STATUS_REG_ADDR))
-
     await tb.seq.write(reg.FIFO_CTRL_REG_ADDR, 1)
     await ClockCycles(dut.clk, 32)
-    assert _fifo_level(await tb.seq.read(reg.FIFO_STATUS_REG_ADDR)) == level
+    level_after = _fifo_level(await tb.seq.read(reg.FIFO_STATUS_REG_ADDR))
+    cocotb.log.info(
+        "OBS-FIFO-PTR-FAULT-WRITE: LEVEL %d -> %d over 32 cycles with ENABLE=1 after the "
+        "pointer fault; no document states whether a pointer fault blocks FIFO writes",
+        level,
+        level_after,
+    )
 
     dut.fifo_pointer_fault_inject.value = 0
     await _reset(tb)
-    assert int(dut.irq.value) == 0
+    irq = int(dut.irq.value)
+    chk("FIFO-PTR-FAULT-RESET", irq == 0, "rst_ni clears the FIFO error interrupt", irq=irq)
 
 
 @cocotb.test()
 async def test_integrated_fifo_parity_fault_irq(dut):
     tb = EntropySourceTb(dut, "integrated_fifo_parity_fault_irq")
     await tb.start(disable_dut=False)
-    await _configure_fast_integrated_path(tb)
+    await tb.configure_fast_path()
     status = await _wait_fifo_level(tb, 4)
     await tb.seq.write(reg.FIFO_CTRL_REG_ADDR, 0)
-    fifo_error = 1 << 4
+    fifo_error = reg_bit(INTR, "FIFO_ERROR")
     await tb.seq.write(reg.INTR_ENABLE_REG_ADDR, fifo_error)
 
     read_pointer = _fifo_rptr(status)
     entry = dut.u_dut.u_entropy_fifo.mem[read_pointer]
     entry.value = int(entry.value) ^ (1 << 32)
     await ClockCycles(dut.clk, 3)
-    assert await tb.seq.read(reg.INTR_STATUS_REG_ADDR) & fifo_error
-    assert int(dut.irq.value) == 1
+    before_read = await tb.seq.read(reg.INTR_STATUS_REG_ADDR)
+    cocotb.log.info(
+        "OBS-FIFO-PARITY-NO-READ: INTR_STATUS=0x%08x with the corrupted head unread; the "
+        "architecture states parity verification on reads only",
+        before_read,
+    )
+    await tb.seq.read(reg.FIFO_RDATA_REG_ADDR)
+    status = await tb.seq.read(reg.INTR_STATUS_REG_ADDR)
+    irq = int(dut.irq.value)
+    chk(
+        "FIFO-PARITY",
+        bool(status & fifo_error) and irq == 1,
+        "a FIFO_RDATA read of a head with a parity error sets INTR_STATUS.FIFO_ERROR and irq",
+        rptr=read_pointer,
+        intr=f"0x{status:08x}",
+        irq=irq,
+    )
 
 
 @cocotb.test()
 async def test_integrated_health_failure_counters_and_irq(dut):
+    """A constant stream fails the 32-bit repetition test once HEALTH_TEST_CTRL enables it.
+
+    All lanes hold 1, so the bypassed decorrelators give 0xFF bytes and the BIW word is
+    0xFF*0xFF+0xFF in GF(2^8) = 0xECECECEC (architecture.adoc, Decorrelation and BIW Mixing).
+    The 32-bit tests see the stream without the boot gate, so no boot is needed.
+    """
     tb = EntropySourceTb(dut, "integrated_health_failure_counters_and_irq")
     await tb.start(disable_dut=False)
-    health_irq = 1
+    limit = 8
+    health_irq = reg_bit(INTR, "HEALTH_TEST_FAILED")
     await tb.seq.write(reg.INTR_ENABLE_REG_ADDR, health_irq)
     await tb.seq.write(reg.ALERT_THRESHOLD_REG_ADDR, 0)
-    await _configure_fast_integrated_path(
-        tb,
-        bypass_compressor=False,
-        fifo_enable=False,
-        health_enable=0b001,
-        repetition_limit=1,
-        entropy_constant=0,
+    tb.set_noise("stuck1")
+    await tb.configure_fast_path(bypass_compressor=False, fifo_enable=False, repetition_limit=limit)
+
+    await ClockCycles(dut.clk, FLUSH_CYCLES + 4 * limit)
+    off = await _health_csrs(tb)
+    irq = int(dut.irq.value)
+    chk(
+        "HT-REP-DISABLED",
+        not off["status"]
+        and not off["intr"] & health_irq
+        and not any(off["total_fails"])
+        and irq == 0,
+        "with HEALTH_TEST_CTRL.ENABLE=0 the constant stream sets no failure",
+        status=off["status"],
+        intr=f"0x{off['intr']:08x}",
+        total_fails=off["total_fails"],
+        irq=irq,
     )
 
+    ht_ctrl = reg_pack(HT_CTRL, ENABLE=REPETITION, REPETITION_LIMIT=limit)
+    await tb.seq.write(reg.HEALTH_TEST_CTRL_REG_ADDR, ht_ctrl)
+    readback = await tb.seq.read(reg.HEALTH_TEST_CTRL_REG_ADDR)
     await _wait_status_bit(tb, health_irq)
-    assert int(dut.dut_health_status.value) & 1
-    assert await tb.seq.read(reg.HEALTH_TEST_STATUS_REG_ADDR) & 1
-    assert await tb.seq.read(reg.REPETITION_TEST_COUNT_REG_ADDR) > 0
-    assert await tb.seq.read(reg.REPCNT_TOTAL_FAILS_REG_ADDR) > 0
-    assert int(dut.irq.value) == 1
+    on = await _health_csrs(tb)
+    irq = int(dut.irq.value)
+    pulse = int(dut.dut_health_status.value) & 1
+    chk(
+        "HT-REP-FAIL",
+        readback == ht_ctrl
+        and on["status"] & 1
+        and on["intr"] & health_irq
+        and irq == 1
+        and pulse
+        and on["rep_count"] >= limit
+        and on["total_fails"][0] >= 1,
+        "a constant stream fails the repetition test at the limit (SP 800-90B 4.4.1): status "
+        "bit 0, HEALTH_TEST_FAILED, irq, count >= limit, REPCNT_TOTAL_FAILS >= 1",
+        ht_ctrl=f"0x{readback:08x}",
+        status=on["status"],
+        intr=f"0x{on['intr']:08x}",
+        irq=irq,
+        rep_count=on["rep_count"],
+        total_fails=on["total_fails"],
+    )
+
     await tb.seq.write(reg.HEALTH_TEST_CTRL_REG_ADDR, 0)
-    await tb.seq.write(reg.HEALTH_TEST_STATUS_REG_ADDR, 0xFF)
+    await tb.seq.write(reg.HEALTH_TEST_STATUS_REG_ADDR, reg_bit(HT_STATUS, "HEALTH_STATUS"))
     await tb.seq.write(reg.INTR_STATUS_REG_ADDR, health_irq)
     await ClockCycles(dut.clk, 3)
-    assert (await tb.seq.read(reg.HEALTH_TEST_STATUS_REG_ADDR) & 0xFF) == 0
-    assert (await tb.seq.read(reg.INTR_STATUS_REG_ADDR) & health_irq) == 0
-    assert int(dut.irq.value) == 0
+    status = await tb.seq.read(reg.HEALTH_TEST_STATUS_REG_ADDR)
+    intr = await tb.seq.read(reg.INTR_STATUS_REG_ADDR)
+    irq = int(dut.irq.value)
+    chk(
+        "HT-REP-CLEAR",
+        status == 0 and not intr & health_irq and irq == 0,
+        "disable then W1C clears HEALTH_TEST_STATUS, HEALTH_TEST_FAILED and irq",
+        status=status,
+        intr=f"0x{intr:08x}",
+        irq=irq,
+    )
 
 
 @cocotb.test()
 async def test_integrated_health_test_off_in_compressor_bypass(dut):
+    """The 32-bit tests are clock-gated off in compressor bypass (architecture.adoc,
+    Overview), while the bypassed stream keeps pushing."""
     tb = EntropySourceTb(dut, "integrated_health_test_off_in_compressor_bypass")
     await tb.start(disable_dut=False)
-    health_irq = 1
-    total_fails = range(reg.REPCNT_TOTAL_FAILS_REG_ADDR, reg.MARKOV_LO_TOTAL_FAILS_REG_ADDR + 4, 4)
+    health_irq = reg_bit(INTR, "HEALTH_TEST_FAILED")
     await tb.seq.write(reg.ALERT_THRESHOLD_REG_ADDR, 0)
-    await _configure_fast_integrated_path(
-        tb,
+    tb.set_noise("stuck1")
+    await tb.configure_fast_path(
         bypass_compressor=False,
         fifo_enable=False,
-        health_enable=0b111,
-        repetition_limit=1,
-        entropy_constant=0,
+        health_enable=reg_field(HT_CTRL, "ENABLE", -1),
+        repetition_limit=8,
     )
-    # Control: the constant stream fails the 32-bit test while the compressor is in use.
-    await _wait_status_bit(tb, health_irq)
+    status = await _wait_status_bit(tb, health_irq)
+    chk(
+        "HT-BYPASS-CONTROL",
+        bool(status & health_irq),
+        "with the compressor in use the constant stream sets HEALTH_TEST_FAILED",
+        intr=f"0x{status:08x}",
+    )
 
     ctrl = await tb.seq.read(reg.CTRL_REG_ADDR)
-    bypass = _pack(reg.ENTROPY_SOURCE_CTRL_REG_FIELDS, BYPASS_ENTROPY_COMPRESSOR=1)
-    await tb.seq.write(reg.CTRL_REG_ADDR, ctrl | bypass)
-    await tb.seq.write(reg.HEALTH_TEST_STATUS_REG_ADDR, 0xFF)
+    await tb.seq.write(reg.CTRL_REG_ADDR, ctrl | reg_bit(CTRL, "BYPASS_ENTROPY_COMPRESSOR"))
+    await tb.seq.write(reg.HEALTH_TEST_STATUS_REG_ADDR, reg_bit(HT_STATUS, "HEALTH_STATUS"))
     await tb.seq.write(reg.INTR_STATUS_REG_ADDR, health_irq)
-    before = [await tb.seq.read(address) for address in total_fails]
-    # The window is 4 strobes, so this span holds several window wraps.
-    await ClockCycles(dut.clk, 64)
-    assert (await tb.seq.read(reg.HEALTH_TEST_STATUS_REG_ADDR) & 0xFF) == 0
-    assert (await tb.seq.read(reg.INTR_STATUS_REG_ADDR) & health_irq) == 0
-    assert [await tb.seq.read(address) for address in total_fails] == before
+    before = [await tb.seq.read(address) for address in TOTAL_FAILS]
+    # The window is 4 outputs, so this span holds many window wraps.
+    pushes = await _count_high(tb, dut.entropy_stream_valid, 128)
+    after = await _health_csrs(tb)
+    chk(
+        "HT-BYPASS-OFF",
+        pushes > 0
+        and after["status"] == 0
+        and not after["intr"] & health_irq
+        and after["total_fails"] == before,
+        "in compressor bypass the constant stream raises no 32-bit failure while it pushes",
+        stream_pushes=pushes,
+        status=after["status"],
+        intr=f"0x{after['intr']:08x}",
+        total_fails=f"{before}->{after['total_fails']}",
+    )
 
 
 @cocotb.test()
 async def test_integrated_autotune_failure_irq(dut):
+    """A lane held at 0 fails its own repetition test; with AUTOTUNE_ENABLE the lane's detune
+    toggles and AUTOTUNE_FAIL rises, without it the detune follows RING_OSC_TUNE.DETUNE."""
     tb = EntropySourceTb(dut, "integrated_autotune_failure_irq")
     await tb.start(disable_dut=False)
-    autotune_irq = 1 << 20
+    lane = random_seed() % LANE_COUNT
+    autotune_irq = reg_bit(INTR, "AUTOTUNE_FAIL")
     await tb.seq.write(reg.INTR_ENABLE_REG_ADDR, autotune_irq)
     await tb.seq.write(reg.ALERT_THRESHOLD_REG_ADDR, 0)
-    await _configure_fast_integrated_path(
-        tb,
+    ctrl = await tb.configure_fast_path(
         bypass_compressor=False,
         fifo_enable=False,
-        health_enable=0b001,
-        repetition_limit=1,
+        health_enable=REPETITION,
+        repetition_limit=reg_field(HT_CTRL, "REPETITION_LIMIT", -1),
         autotune=True,
-        entropy_constant=0,
-        generator_fault=True,
+    )
+    readback = await tb.seq.read(reg.CTRL_REG_ADDR)
+    edges = tb.count_detune_edges()
+    tb.set_noise({lane: "stuck0"})
+    status = await _wait_status_bit(tb, autotune_irq)
+    irq = int(dut.irq.value)
+    lane_status = [await tb.seq.read(address) for address in LANE_STATUS_ADDRS]
+    chk(
+        "AUTOTUNE-ON",
+        readback == ctrl and irq == 1 and lane_status[lane] & 1 and edges[lane] >= 1,
+        "with AUTOTUNE_ENABLE a stuck lane fails its repetition test, its detune toggles and "
+        "AUTOTUNE_FAIL and irq rise",
+        lane=lane,
+        intr=f"0x{status:08x}",
+        irq=irq,
+        lane_status=f"0x{lane_status[lane]:02x}",
+        detune_edges=edges[lane],
+    )
+    cocotb.log.info(
+        "INFO-AUTOTUNE-OTHER-LANES: unbiased lanes status=%s detune_edges=%s (not graded)",
+        [f"0x{value:02x}" for value in lane_status],
+        edges,
     )
 
-    await _wait_status_bit(tb, autotune_irq)
-    assert int(dut.irq.value) == 1
-    lane_status = []
-    for address in range(
-        reg.GENERATOR_0_HEALTH_STATUS_REG_ADDR,
-        reg.GENERATOR_11_HEALTH_STATUS_REG_ADDR + 4,
-        4,
-    ):
-        lane_status.append(await tb.seq.read(address))
-    assert any(lane_status)
+    tap = int(dut.dut_rosc_noise_detune.value)
+    ctrl &= ~reg_bit(CTRL, "AUTOTUNE_ENABLE")
+    await tb.seq.write(reg.CTRL_REG_ADDR, ctrl)
+    detune = ~tap & ALL_LANES
+    await tb.seq.write(
+        reg.RING_OSC_TUNE_REG_ADDR,
+        reg_pack(reg.ENTROPY_SOURCE_RING_OSC_TUNE_REG_FIELDS, DETUNE=detune),
+    )
+    await tb.seq.write(reg.INTR_STATUS_REG_ADDR, autotune_irq)
+    await tb.seq.write(LANE_STATUS_ADDRS[lane], reg_bit(LANE_STATUS, "STATUS"))
+    await ClockCycles(dut.clk, FLUSH_CYCLES)
+    readback = await tb.seq.read(reg.CTRL_REG_ADDR)
+    status = await tb.seq.read(reg.INTR_STATUS_REG_ADDR)
+    lane_status = await tb.seq.read(LANE_STATUS_ADDRS[lane])
+    irq = int(dut.irq.value)
+    off_tap = int(dut.dut_rosc_noise_detune.value)
+    chk(
+        "AUTOTUNE-OFF",
+        readback == ctrl
+        and not status & autotune_irq
+        and irq == 0
+        and lane_status & 1
+        and off_tap == detune,
+        "without AUTOTUNE_ENABLE the still-failing lane raises no AUTOTUNE_FAIL and every "
+        "detune follows RING_OSC_TUNE.DETUNE",
+        lane=lane,
+        intr=f"0x{status:08x}",
+        irq=irq,
+        lane_status=f"0x{lane_status:02x}",
+        detune=f"0x{detune:03x}",
+        tap=f"0x{off_tap:03x}",
+    )
 
 
 @cocotb.test()
 async def test_integrated_sha_status_progress(dut):
     tb = EntropySourceTb(dut, "integrated_sha_status_progress")
     await tb.start(disable_dut=False)
-    await _configure_fast_integrated_path(
-        tb,
-        bypass_compressor=False,
-        fifo_enable=True,
-        health_enable=0,
-    )
+    await tb.configure_fast_path(bypass_compressor=False)
     await _wait_boot(tb)
 
     input_counts = set()
@@ -571,69 +745,120 @@ async def test_integrated_sha_status_progress(dut):
     else:
         raise AssertionError("integrated SHA conditioner did not produce and drain a digest")
 
-    assert max(input_counts) >= 8
     start = output_counts.index(8)
-    assert output_counts[start : start + 9] == list(range(8, -1, -1))
-    assert (await tb.seq.read(reg.SHA256_STATUS_REG_ADDR) & 0xF00) == 0
+    sha_status = reg.ENTROPY_SOURCE_SHA256_STATUS_REG_FIELDS
+    status = await tb.seq.read(reg.SHA256_STATUS_REG_ADDR)
+    chk(
+        "SHA-PROGRESS",
+        max(input_counts) >= 8
+        and output_counts[start : start + 9] == list(range(8, -1, -1))
+        and not status & (reg_bit(sha_status, "BUSY") | reg_bit(sha_status, "OUTPUT_COUNT")),
+        "the DUT stream fills the SHA-256 block, OUTPUT_COUNT walks 8 to 0, BUSY and "
+        "OUTPUT_COUNT read 0 after",
+        max_input_count=max(input_counts),
+        output_counts=output_counts[start : start + 9],
+        sha256_status=f"0x{status:08x}",
+    )
 
 
 @cocotb.test()
 async def test_integrated_debug_monitor_csr_path(dut):
+    """DEBUG_CTRL selects the observed signal and divides it by 2^SELECT_FREQ_DIV.
+
+    Every lane samples the bench sample clock undivided, so a selected sample clock makes one
+    transition per half period. Unlisted selections hold the output low.
+    """
     tb = EntropySourceTb(dut, "integrated_debug_monitor_csr_path")
     await tb.start(disable_dut=False)
-    await _configure_fast_integrated_path(tb)
+    await tb.configure_fast_path()
+    debug = reg.ENTROPY_SOURCE_DEBUG_CTRL_REG_FIELDS
+    osc_enable = reg.ENTROPY_SOURCE_RING_OSC_ENABLE_REG_FIELDS
+    window = 2048
+    clock_transitions = window * CLK_PERIOD_NS / (ROSC_SAMPLE_PERIOD_NS / 2)
+    lane1_divide = 2
 
-    counts = []
-    for divider in (0, 3):
-        await tb.seq.write(reg.DEBUG_CTRL_REG_ADDR, 16 | (divider << 8))
-        previous = int(dut.signal_monitor.value)
-        transitions = 0
-        for _ in range(2048):
-            await ClockCycles(dut.clk, 1)
-            current = int(dut.signal_monitor.value)
-            transitions += current != previous
-            previous = current
-        counts.append(transitions)
-    assert counts[0] > counts[1] > 0
-    assert counts[0] / counts[1] >= 6
+    # GENERATOR_i_SAMPLE_CLK_CONFIG.SAMPLE_CLK_DIVIDE=d divides by 2^d; set with lane 1 off.
+    await tb.seq.write(
+        reg.RING_OSC_ENABLE_REG_ADDR, reg_pack(osc_enable, ENABLE=ALL_LANES & ~(1 << 1))
+    )
+    await tb.seq.write(reg.GENERATOR_1_SAMPLE_CLK_CONFIG_REG_ADDR, lane1_divide)
+    await tb.seq.write(reg.RING_OSC_ENABLE_REG_ADDR, reg_pack(osc_enable, ENABLE=ALL_LANES))
+
+    legs = (
+        ("lane 0 sample clock", SAMPLE_CLOCK_SELECT, 0, 0),
+        ("lane 0 sample clock", SAMPLE_CLOCK_SELECT, 3, 0),
+        ("lane 1 sample clock", SAMPLE_CLOCK_SELECT + 1, 0, lane1_divide),
+        ("unlisted selection", UNLISTED_SELECT, 0, None),
+    )
+    for name, select, divider, lane_divide in legs:
+        expected = 0 if lane_divide is None else clock_transitions / (1 << (divider + lane_divide))
+        await tb.seq.write(
+            reg.DEBUG_CTRL_REG_ADDR,
+            reg_pack(debug, SELECT_SIGNAL=select, SELECT_FREQ_DIV=divider),
+        )
+        count = await _count_transitions(tb, dut.signal_monitor, window)
+        chk(
+            "DEBUG-MONITOR",
+            abs(count - expected) <= 1,
+            f"{name}: signal_monitor transitions in {window} clk_i cycles within 1 of expected",
+            select=select,
+            freq_div=divider,
+            expected=f"{expected:.1f}",
+            transitions=count,
+        )
 
 
 @cocotb.test()
 async def test_integrated_downsample_rate(dut):
+    """In compressor bypass, DOWNSAMPLE_RATE=N keeps every (N+1)th decorrelator output, each
+    written as three words; the decorrelator outputs every SAMPLE_CLK_DIV+1 cycles."""
     tb = EntropySourceTb(dut, "integrated_downsample_rate")
     await tb.start(disable_dut=False)
+    decorrelator_div = 3
+    window = 1024
 
-    levels = []
     for rate in (0, 7):
         await _reset(tb)
-        await _configure_fast_integrated_path(
-            tb,
-            downsample=rate,
-            fifo_enable=False,
+        await tb.configure_fast_path(
+            downsample=rate, fifo_enable=False, decorrelator_div=decorrelator_div
         )
         await _wait_boot(tb)
-        await tb.seq.write(reg.FIFO_CTRL_REG_ADDR, 1)
-        await ClockCycles(dut.clk, 30)
-        await tb.seq.write(reg.FIFO_CTRL_REG_ADDR, 0)
-        levels.append(_fifo_level(await tb.seq.read(reg.FIFO_STATUS_REG_ADDR)))
-
-    assert levels[0] > levels[1] > 0
-    assert levels[0] / levels[1] >= 2
+        pushes = await _count_high(tb, dut.entropy_stream_valid, window)
+        expected = 3 * (window // ((decorrelator_div + 1) * (rate + 1)))
+        chk(
+            "DOWNSAMPLE",
+            abs(pushes - expected) <= 3,
+            "stream pushes over the window equal 3 words per kept output, within one output",
+            rate=rate,
+            decorrelator_div=decorrelator_div,
+            window=window,
+            expected=expected,
+            pushes=pushes,
+        )
 
 
 @cocotb.test()
 async def test_all_interrupt_test_sources(dut):
     tb = EntropySourceTb(dut, "all_interrupt_test_sources")
     await tb.start()
-    sources = [1 << shift for shift in range(0, 29, 4)]
-    await tb.seq.write(reg.INTR_ENABLE_REG_ADDR, sum(sources))
+    await tb.seq.write(reg.INTR_ENABLE_REG_ADDR, sum(reg_bit(INTR, field[0]) for field in INTR))
 
-    for source in sources:
+    for field in INTR:
+        source = reg_bit(INTR, field[0])
         await tb.seq.write(reg.INTR_TEST_REG_ADDR, source)
         await ClockCycles(dut.clk, 2)
-        assert await tb.seq.read(reg.INTR_STATUS_REG_ADDR) & source
-        assert int(dut.irq.value) == 1
+        status = await tb.seq.read(reg.INTR_STATUS_REG_ADDR)
+        irq = int(dut.irq.value)
         await tb.seq.write(reg.INTR_STATUS_REG_ADDR, source)
         await ClockCycles(dut.clk, 2)
-        assert (await tb.seq.read(reg.INTR_STATUS_REG_ADDR) & source) == 0
-        assert int(dut.irq.value) == 0
+        cleared = await tb.seq.read(reg.INTR_STATUS_REG_ADDR)
+        irq_cleared = int(dut.irq.value)
+        chk(
+            "INTR-TEST",
+            status & source and irq == 1 and not cleared & source and irq_cleared == 0,
+            f"{field[0]}: INTR_TEST sets the status bit and irq; W1C clears both",
+            set_status=f"0x{status:08x}",
+            irq=irq,
+            cleared_status=f"0x{cleared:08x}",
+            irq_after=irq_cleared,
+        )
