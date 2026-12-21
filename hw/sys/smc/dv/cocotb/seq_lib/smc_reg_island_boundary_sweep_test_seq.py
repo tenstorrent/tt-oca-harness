@@ -195,16 +195,19 @@ ISLANDS = (
         0,
         window=EFUSE_IF_WINDOW,
     ),
+    # TELEM: receiver 2's 0x100 window at 0x9200 holds six registers (0x9200-0x9217); 0x9218 is
+    # past them and answers SLVERR, so the last decoded word is TELEMETRY_DATA at 0x9214.
     Island(
         "TELEM",
         "smc_telemetry_receiver_wrap",
         0x9000,
-        0x92FC,
+        0x9214,
         0x9300,
         0x9FFC,
         "ro(not specified)",
-        "ro(not specified)",
+        "ro(TELEMETRY_DATA, read pops; FIFO empty)",
         _D,
+        window_tail=0xE8,
     ),
     Island(
         "OCTS",
