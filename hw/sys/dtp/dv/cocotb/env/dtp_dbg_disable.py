@@ -21,11 +21,13 @@ __all__ = [
     "STAP_DISABLE",
     "format_dbg_disable",
     "full_dbg_disable",
+    "pack_dbg_disable",
     "validate_dbg_disable",
 ]
 
 # The eleven disable fields in the row order of the Debug Disable table in
-# hw/sys/dtp/doc/jtag.adoc; the order serves logging only.
+# hw/sys/dtp/doc/jtag.adoc, which is also the field order of
+# sep_lifecycle_ctrl_pkg::dbg_disable_t from its MSB to its LSB.
 DBG_DISABLE_FIELDS: tuple[str, ...] = (
     "stap_io",
     "stap_smc",
@@ -70,6 +72,15 @@ def full_dbg_disable(values: Mapping[str, int] | None = None) -> dict[str, int]:
     """Return a complete eleven-field mask; unnamed fields default to enabled (0)."""
     named = validate_dbg_disable(values or {})
     return {name: named.get(name, 0) for name in DBG_DISABLE_FIELDS}
+
+
+def pack_dbg_disable(values: Mapping[str, int]) -> int:
+    """The ``dbg_disable_t`` value of a named (possibly partial) mask; unnamed fields are 0."""
+    full = full_dbg_disable(values)
+    packed = 0
+    for name in DBG_DISABLE_FIELDS:
+        packed = (packed << 1) | full[name]
+    return packed
 
 
 def format_dbg_disable(values: Mapping[str, int]) -> str:

@@ -7,7 +7,9 @@ Debug Module registers describe when the triggering DMI operation reaches it,
 and no access reaches the port while the bridge's lifecycle disable is
 asserted. Consumes the reconstructed scan stream (``write``), the per-TCK
 event stream (``event_export``) and the transactions observed on the three
-bridge ports (``axi_export``) through a ``DtpJtag2AxiTracker``, and publishes
+bridge ports (``axi_export``) through a ``DtpJtag2AxiTracker``. In the build
+without the TAP it consumes the edges of the external TCK on the DMI TDR ports
+(``port_export``) instead of the scan and event streams. It publishes
 one expected ``OcahAxiItem`` (direction, address, size, strobes, data) per
 launched access on the lane of the port that will carry it; an access that may
 take either path is published once its port completes it in time. The scoreboard
@@ -26,6 +28,7 @@ from ocah_jtag_vip import OcahJtagEvent, OcahJtagScanItem
 from ocah_lib import OcahKnobs, OcahRefModel
 from pyuvm import ConfigDB
 
+from .dtp_dmi_tdr_item import DtpDmiTdrItem
 from .dtp_expected_item import DtpAnalysisImp
 from .dtp_jtag2axi_model import DtpJtag2AxiTracker
 
@@ -41,6 +44,7 @@ class DtpJtag2AxiReqRefModel(OcahRefModel):
         super().build_phase()
         self.event_export = DtpAnalysisImp("event_export", self, self.write_event)
         self.axi_export = DtpAnalysisImp("axi_export", self, self.write_axi)
+        self.port_export = DtpAnalysisImp("port_export", self, self.write_port)
         self.negative = OcahKnobs.is_set(NEGATIVE_KNOB)
         if self.negative:
             self.logger.warning(
@@ -64,6 +68,11 @@ class DtpJtag2AxiReqRefModel(OcahRefModel):
 
     def write_axi(self, item: OcahAxiItem) -> None:
         self._publish(self._tracker.on_axi(item), int(item.start_time_ns or 0))
+
+    def write_port(self, item: DtpDmiTdrItem) -> None:
+        _, launched = self._tracker.on_port_edge(item)
+        for update in launched:
+            self._publish(update, int(item.time_ns))
 
     def _publish(self, launched: tuple[str, OcahAxiItem] | None, when: int) -> None:
         """Publish a predicted bridge transaction on its port's lane."""

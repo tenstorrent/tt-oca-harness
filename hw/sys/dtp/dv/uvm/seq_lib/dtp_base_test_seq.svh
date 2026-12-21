@@ -35,8 +35,9 @@ class dtp_base_test_seq extends ocah_sequence;
   localparam int unsigned SysResetHoldCycles = 5;
   localparam int unsigned PostResetCycles = 10;
   // dbg_disable settle: the DUT synchronizes dbg_disable through 2-stage
-  // flops, the JTAG2AXI bridge fields on clk_i and the other fields on TCK;
-  // four toggling idle TCK cycles plus four system cycles are the TB margin.
+  // flops, the JTAG2AXI bridge fields on clk_i and, with the TAP, the other
+  // fields on TCK; four toggling idle TCK cycles plus four system cycles are
+  // the TB margin.
   localparam int unsigned DbgDisableTckCycles = 4;
   localparam int unsigned DbgDisableSysCycles = 4;
 
@@ -470,6 +471,13 @@ class dtp_base_test_seq extends ocah_sequence;
     #(cycles * tb_vif.clk_period_ns * 1ns);
   endtask
 
+  // A falling edge of the system clock. A level driven in that time step
+  // reaches the outputs through combinational paths only, before any flop on
+  // the system clock can capture it.
+  task wait_sys_falling_edge();
+    tb_vif.wait_clk_falling_edge();
+  endtask
+
   // Idle for whole TCK periods with no TCK edge (the driver holds TCK
   // low between items): the POR-independence scenario holds power-on
   // reset across TCK periods without clocking the TAP.
@@ -498,12 +506,19 @@ class dtp_base_test_seq extends ocah_sequence;
                         $sformatf("pulse_system_reset cycles=%0d", cycles));
   endtask
 
+  // Settle a dbg_disable change through the DUT's synchronizers.
+  task wait_dbg_disable_sync();
+    if (dtp_dv_cfg_pkg::JtagEnable) begin
+      for (int unsigned i = 0; i < DbgDisableTckCycles; i++) step(1'b0);
+    end
+    wait_sys_cycles(DbgDisableSysCycles);
+  endtask
+
   // Drive the lifecycle disable vector, then settle through the DUT's
   // synchronizers.
   task set_dbg_disable(sep_lifecycle_ctrl_pkg::dbg_disable_t d);
     tb_vif.drive_dbg_disable(d);
-    for (int unsigned i = 0; i < DbgDisableTckCycles; i++) step(1'b0);
-    wait_sys_cycles(DbgDisableSysCycles);
+    wait_dbg_disable_sync();
     `uvm_info(get_type_name(), $sformatf("dbg_disable=0x%03h", d), UVM_MEDIUM)
   endtask
 

@@ -6,8 +6,9 @@
 // Each bridge is a DTMCS TDR and a DMI TDR in front of a RISC-V Debug Module
 // whose System Bus Access drives the bridge port
 // (hw/ip/jtag/jtag_ptap/doc/architecture.adoc, "PTAP JTAG2AXI Support"). The
-// model rebuilds every bridge from the decoded DR scans on the primary TAP and
-// the transactions the passive monitors observe on its port:
+// model rebuilds every bridge from the decoded DR scans on the primary TAP, or
+// from the DMI TDR ports in the build without the TAP, and from the
+// transactions the passive monitors observe on its port:
 //
 //   DMI update   Without a sticky error, an update loads the scanned address
 //                and data; op 1 reads and op 2 writes that Debug Module
@@ -68,7 +69,12 @@
 // release, and in test mode it follows the reset. A capture on a TCK edge in
 // reset returns 0, and an update or a dmireset on one does nothing. Captures
 // and updates come from the TCK steps, so a DR scan of any length counts: its update loads the captured value shifted by the
-// bits the scan shifted, and only those bits of its capture are compared. A
+// bits the scan shifted, and only those bits of its capture are compared. In
+// the build without the TAP, an external JTAG block clocks the bridges
+// through their DMI TDR ports instead, and the primary TAP clocks none: each
+// rising edge of the external TCK is a TCK cycle, a capture strobe on it a
+// capture compared on every bit, and an update strobe an update of the whole
+// value. At most one port captures on one edge. A
 // DMI operation is applied on the TCK cycle that leaves its Update-DR, and a
 // bus completion at the first update at least one TCK cycle after the port
 // handshake. A read or write update takes a settle bound: DtpDmiSettleTck TCK
@@ -856,6 +862,8 @@ endclass : dtp_jtag2axi_model
 // completes an access which may take either path is returned from on_axi with
 // the bridge's name. The bridge reset and its release come from j2a_rst_n, its
 // assertion counter and test_en, read on every TCK edge, TRST asserted or not.
+// In the build without the TAP, on_port_edge takes the edges of the external
+// TCK on the DMI TDR ports instead, and on_event clocks no bridge.
 class dtp_jtag2axi_tracker;
 
   virtual dtp_tb_if             tb_vif;
@@ -936,6 +944,7 @@ class dtp_jtag2axi_tracker;
     bit started = 1'b0;
     bit in_reset;
     launched = null;
+    if (!dtp_dv_cfg_pkg::JtagEnable) return 1'b0;
     sync_reset();
     in_reset = t.kind == OCAH_JTAG_EV_STEP && tck_side_in_reset();
     if (t.kind == OCAH_JTAG_EV_STEP && t.trst_n) begin
@@ -967,6 +976,61 @@ class dtp_jtag2axi_tracker;
     return bridges.complete(target, t, m_tck, predicted);
   endfunction
 
+  // One rising edge of the external TCK on the DMI TDR ports: its expected
+  // capture, or no contract. Each update on it that launches a transaction
+  // appends the bridge's name to targets and the transaction to launched.
+  function dtp_jtag2axi_status_item on_port_edge(dtp_dmi_tdr_item t, output string targets[$],
+                                                 output ocah_axi_item launched[$]);
+    dtp_jtag2axi_status_item exp = dtp_jtag2axi_status_item::type_id::create("exp");
+    int unsigned             captures = 0;
+    bit                      in_reset;
+    exp.compare   = 1'b0;
+    exp.timestamp = t.timestamp;
+    foreach (t.capture[name]) captures += t.capture[name];
+    if (captures > 1)
+      `uvm_fatal("dtp_jtag2axi_tracker", $sformatf(
+                 "%0d capture strobes on one TCK edge: %s", captures, t.convert2string()))
+    sync_reset();
+    in_reset = tck_side_in_reset();
+    m_tck++;
+    bridges.clock_step(m_tck, clk_running());
+    foreach (t.capture[name]) begin
+      dtp_j2a_target_t target = dtp_j2a_target_by_name(name);
+      ocah_axi_item    access;
+      if (t.capture[name]) exp = port_capture(target, t.rsp[name], t.timestamp);
+      if (t.update[name] && !in_reset && apply_update(
+              target, DTP_J2A_SCAN_DMI, t.tdr[name], ocah_rng::bit_mask(DtpDmiLen), access
+          )) begin
+        targets.push_back(name);
+        launched.push_back(access);
+      end
+    end
+    m_prev_step = t.timestamp;
+    return exp;
+  endfunction
+
+  // A DMI capture on the port: its expected value. An observed value with no
+  // X or Z bit shows the outcome when the capture can show either.
+  protected function dtp_jtag2axi_status_item port_capture(
+      dtp_j2a_target_t target, logic [DtpDmiLen-1:0] observed, time when);
+    dtp_jtag2axi_status_item exp = dtp_jtag2axi_status_item::type_id::create("exp");
+    bit [63:0] value;
+    bit [63:0] known;
+    bit [63:0] taken;
+    exp.compare   = 1'b1;
+    exp.timestamp = when;
+    exp.target    = target.name;
+    exp.kind      = DTP_J2A_SCAN_DMI;
+    exp.context_s = $sformatf("%s DMI port capture", target.name);
+    void'(bridges.capture(
+        target, DTP_J2A_SCAN_DMI, m_tck, value, known, exp.alt_valid, exp.alternate
+    ));
+    exp.expected = value;
+    exp.mask     = known & ocah_rng::bit_mask(DtpDmiLen);
+    if (!$isunknown(observed)) void'(bridges.settle(target, 64'(observed), exp.mask, taken));
+    return exp;
+  endfunction
+
   protected function void capture();
     m_captured   = 1'b0;
     m_shift_bits = 0;
@@ -986,8 +1050,6 @@ class dtp_jtag2axi_tracker;
     bit                  [63:0] value;
     bit                  [63:0] known;
     bit                  [63:0] captured_known = m_known;
-    dtp_jtag2axi_model::holds_t held;
-    bit                         gated;
     m_captured = 1'b0;
     if (m_alt_valid) captured_known &= ~(m_value ^ m_alternate);
     if (m_shift_bits >= width) begin
@@ -998,12 +1060,23 @@ class dtp_jtag2axi_tracker;
       known = ((captured_known >> m_shift_bits) |
                (ocah_rng::bit_mask(m_shift_bits) << (width - m_shift_bits))) & mask;
     end
-    held.b = tb_vif.j2a_b_hold[m_target.reset_arm_bit];
-    held.r = tb_vif.j2a_r_hold[m_target.reset_arm_bit];
-    gated  = dtp_dbg_path_disabled(tb_vif.dbg_disable, m_target.dbg_path);
+    return apply_update(m_target, m_kind, value, known, launched);
+  endfunction
+
+  // An update of `value` on this TCK cycle, with the debug disable, the
+  // response holds and the disable race of the bridge that dtp_tb_if holds
+  // now.
+  protected function bit apply_update(dtp_j2a_target_t target, dtp_j2a_scan_kind_e kind,
+                                      bit [63:0] value, bit [63:0] known,
+                                      output ocah_axi_item launched);
+    dtp_jtag2axi_model::holds_t held;
+    bit                         gated;
+    held.b = tb_vif.j2a_b_hold[target.reset_arm_bit];
+    held.r = tb_vif.j2a_r_hold[target.reset_arm_bit];
+    gated  = dtp_dbg_path_disabled(tb_vif.dbg_disable, target.dbg_path);
     return bridges.update(
-        m_target,
-        m_kind,
+        target,
+        kind,
         value,
         known,
         m_tck,
@@ -1013,7 +1086,7 @@ class dtp_jtag2axi_tracker;
         settle_tck(),
         clk_running(),
         launched,
-        tb_vif.j2a_dis_race[m_target.reset_arm_bit]
+        tb_vif.j2a_dis_race[target.reset_arm_bit]
     );
   endfunction
 
