@@ -507,9 +507,11 @@ Observation probe groups:
   force): `csrng_word_ready_o` of the CSRNG seed adapter of the DRBG
   (`u_csrng_seed_adapter`), the ready of the packer that takes each ESRC
   word that `esrc_compress_vld_o` offers. No register shows whether an
-  offered word was taken or dropped. Owner: `sep_drbg_cmd_sequence_rand_test`,
+  offered word was taken or dropped. Owners: `sep_drbg_cmd_sequence_rand_test`,
   which counts the offered words taken and dropped and logs the counts
-  (INFO-DRBG-SEED-INGRESS).
+  (INFO-DRBG-SEED-INGRESS), and `sep_esrc_e2e_fifo_closed_test` (source module
+  `cocotb/tests/system/sep_esrc_e2e_smoke_test.py`), which counts the words
+  taken between seed pushes (CHK-SEED-PACK-COUNT).
 * DRBG seed taps (read-only, no force): `drbg_seed_valid_o` is
   `seed_queue_valid_o` of the CSRNG seed adapter of the DRBG
   (`u_csrng_seed_adapter`), the valid of the seed queue that feeds CSRNG;
@@ -518,10 +520,12 @@ Observation probe groups:
   a seed is queued or taken. Readers of `drbg_seed_valid_o`: the seed-ready
   wait of `sep_base_test`, `sep_drbg_mode_bringup_seq`, `sep_km_mailbox_seq`,
   the DRBG scoreboard (`cocotb/env/sep_drbg_scoreboard.py`),
-  `sep_drbg_cmd_sequence_rand_test`, `sep_esrc_e2e_smoke_test`,
-  `sep_crypto_edn_round_robin_grant_test`, `sep_rom_entropy_lock_order_test`
-  and `sep_trng_reset_recovery_test`, which counts its high clocks (an X or Z
-  counts as high) in the window after a TRNG reset (CHK-TRNG-NO-EARLY-SEED).
+  `sep_drbg_cmd_sequence_rand_test`, `sep_esrc_e2e_smoke_test` (a rise is a
+  seed push, CHK-SEED-PACK-COUNT), `sep_crypto_edn_round_robin_grant_test`,
+  `sep_rom_entropy_lock_order_test`, the covergroup sampler
+  (`cov/sv/sep_fcov.sv`) and `sep_trng_reset_recovery_test`, which counts its
+  high clocks (an X or Z counts as high) in the window after a TRNG reset
+  (CHK-TRNG-NO-EARLY-SEED).
   Readers of `drbg_es_ack_o`: the DRBG scoreboard,
   `sep_drbg_cmd_sequence_rand_test`, `sep_esrc_e2e_smoke_test`,
   `sep_rom_entropy_lock_order_test` and the covergroup sampler
@@ -998,7 +1002,8 @@ Observation probe groups:
 * ESRC decorrelator input tap (`esrc_decor_noise_o`): bit i is
   `u_decorrelator.noise_i` of ESRC lane i, the decorrelator input bit that the
   ESRC noise force drives. Read-only. Users: the FCOV lane-pattern and
-  byte-mask points of the ESRC entries of the crypto and entropy area.
+  byte-mask points of the ESRC entries of the crypto and entropy area, and
+  `sep_esrc_observe_fifo_rand_test` (CHK-OBS-NOISE-TO-DECOR).
 * Entropy-pool AXI slave handshake tap (`entropy_pool_axi_hs_o`): the valid
   and ready nets of the five channels of `u_entropy_fifo`
   (`entropy_fifo_axi_req_i`, `entropy_fifo_axi_resp_o`) on every `clk_i`: bit
@@ -1390,8 +1395,8 @@ Observation probe groups:
   (`u_sep_crypto.entropy_muxed_req`, `entropy_muxed_rsp`); and, through the
   connection block, the probes `trng_reset_active_probe_o`, `crypto_edn_*`,
   `pool_edn_*`, `esrc_decor_bytes_o`, `esrc_decor_valid_o`,
-  `esrc_compress_vld_o`, `esrc_compress_data_o`, `esrc_whiten_push_o`, `esrc_decor_noise_o`,
-  `esrc_downsample_count_o`, `esrc_stream_valid_gated_o`,
+  `esrc_compress_vld_o`, `esrc_compress_data_o`, `esrc_whiten_push_o`,
+  `esrc_decor_noise_o`, `esrc_downsample_count_o`, `esrc_stream_valid_gated_o`,
   `esrc_decor_div_lane0_o` and the ESRC FIFO integrity inject inputs. Owners: the owning tests of the crypto
   and entropy groups.
 * The covergroup sampler's direct reads of the WDT bark interrupt
@@ -1467,6 +1472,10 @@ Exceptions (a closed set):
   `esrc_cntr_inject_bit_i[4:0]` inverted and holds that copy at that value
   while the input stays 1, so the two copies disagree. That is the counter
   integrity error that latches `MAIN_SM_STATUS.ERR`.
+  The leaf draws the inverted bit below the width of the counter's register
+  field where one exists (the window, total-fails and alert-fails counters) and
+  below 16 for the per-lane and the 32-bit health-test counters, which have no
+  register field (a bench bound, not a specification value).
   `esrc_cntr_inject_bit_i[7:5]` selects the counter: 0 `REPCNT_TOTAL_FAILS`
   (`u_entropy_src_cntr_reg_repcnt`); 1 the window counter
   (`u_generator_complex.u_window_cntr`); 2, 3 and 4 the repetition-count,
@@ -1499,7 +1508,9 @@ Exceptions (a closed set):
   `PERSISTENT_FAILURE`. `MAIN_SM_STATUS` and
   the other registers the checkers read stay frontdoor. Readback of the
   selected counter: `esrc_cntr_copy_pri_o` and `esrc_cntr_copy_sec_o` (the two
-  copies, zero-extended) and `esrc_cntr_copy_err_o` (the counter's registered
+  copies, zero-extended; the secondary copy holds the all-ones complement of
+  the primary within the counter width, so a forced bit is the bit where
+  `pri ^ sec` reads 0) and `esrc_cntr_copy_err_o` (the counter's registered
   copy-mismatch flag `err_o`); all 0 when the selection names no counter.
   `sep_fcov` takes the target bits for `cp_sm_err_target`. Assertion waiver
   `+sep_esrc_cc_assert_waive` (bench plusargs row). Users: the ESRC
