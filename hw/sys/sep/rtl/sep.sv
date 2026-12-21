@@ -12,6 +12,12 @@
 // for the NUM_INTERNAL_IRQS internal sources (mailbox, DMA, WDT, SPI, crypto, eFuse and
 // bridge faults), followed by extintsrc_req_i. The WDT bark drives the CPU NMI, which jumps
 // to SEP_NMI_VEC.
+// u_smn_inbound_isolate isolates the SMN inbound port, on rst_ni, from a primary reset until
+// sep_reset_n releases and from a few clk_i cycles after each later assertion until its release,
+// so a request waits at the port instead of reaching logic in reset. The JTAG override of
+// sep_reset_n takes priority: it asserts at once and does not wait for the port to drain, so it
+// drops a request in flight on the port, and that request's direction, read or write, stays
+// isolated until the next primary reset.
 // When unused, tie test_en_i to 1'b0 and scan_rst_ni to 1'b1.
 
 `include "axi/assign.svh"
@@ -1076,6 +1082,43 @@ NumSramDemuxPorts
   // System Peripherals Module //
   ///////////////////////////////
 
+  // flush_i stays low: a flush drops every W beat that has no accepted AW, including the W
+  // beats of a write still waiting here for sep_reset_n to release.
+  logic sep_running;
+
+  prim_flop_2sync #(
+    .Width(1)
+  ) u_sep_running_sync (
+    .clk_i (clk_i),
+    .rst_ni(rst_ni),
+    .d_i   (sep_reset_n),
+    .q_o   (sep_running)
+  );
+
+  sep_pkg::sep_system_peripherals_internal_axi_req_t  smn_inbound_isolated_axi_req;
+  sep_pkg::sep_system_peripherals_internal_axi_resp_t smn_inbound_isolated_axi_resp;
+
+  axi_isolate #(
+    .TerminateTransaction(1'b0),
+    .AtopSupport         (1'b0),
+    .AxiAddrWidth        (sep_pkg::SEP_SYSTEM_PERIPHERALS_INTERNAL_AXI_ADDR_WIDTH),
+    .AxiDataWidth        (sep_pkg::SEP_SYSTEM_PERIPHERALS_INTERNAL_AXI_DATA_WIDTH),
+    .AxiIdWidth          (sep_pkg::SEP_SYSTEM_PERIPHERALS_INTERNAL_AXI_ID_WIDTH),
+    .AxiUserWidth        (sep_pkg::SEP_SYSTEM_PERIPHERALS_INTERNAL_AXI_USER_WIDTH),
+    .axi_req_t           (sep_pkg::sep_system_peripherals_internal_axi_req_t),
+    .axi_resp_t          (sep_pkg::sep_system_peripherals_internal_axi_resp_t)
+  ) u_smn_inbound_isolate (
+    .clk_i     (clk_i),
+    .rst_ni    (rst_ni),
+    .slv_req_i (smn_inbound_axi_req_i),
+    .slv_resp_o(smn_inbound_axi_resp_o),
+    .mst_req_o (smn_inbound_isolated_axi_req),
+    .mst_resp_i(smn_inbound_isolated_axi_resp),
+    .isolate_i (~sep_running),
+    .flush_i   (1'b0),
+    .isolated_o()
+  );
+
   sep_system_peripherals u_sep_system_peripherals (
     .clk_i                            (clk_i),
     .clk_ref_i                        (clk_ref_i),
@@ -1091,8 +1134,8 @@ NumSramDemuxPorts
     .sep_system_peripheral_axi_req_i  (sep_system_peripherals_axi_req),
     .sep_system_peripheral_axi_resp_o (sep_system_peripherals_axi_resp),
 
-    .smn_inbound_axi_req_i            (smn_inbound_axi_req_i),
-    .smn_inbound_axi_resp_o           (smn_inbound_axi_resp_o),
+    .smn_inbound_axi_req_i            (smn_inbound_isolated_axi_req),
+    .smn_inbound_axi_resp_o           (smn_inbound_isolated_axi_resp),
 
     // AXI4 Master Interface
     .smn_inbound_to_sep_axi_req_o     (smn_inbound_to_sep_axi_req),

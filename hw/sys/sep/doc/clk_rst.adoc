@@ -88,7 +88,19 @@ moment, can receive no response. System CSR accesses then stall until a cold
 reset, which the Platform Reset chapter requires after every watchdog reset.
 
 JTAG can override the SEP and individual engine resets. These overrides do
-not perform the software-request isolation sequence. Scan test enable selects
+not perform the software-request isolation sequence: they take priority over
+isolation, assert at once and need no clock. Asserted while SEP is running,
+they drop the transactions in flight across the reset boundary, including
+writes SEP had not finished sending on `smn_outbound_axi` and
+`sep_ext_to_smc_axi`, which then leave their targets waiting. These losses are
+accepted for a debug reset, and the
+ifdef::backend-html5[]
+xref:ocah-programmer-guide::index.adoc#dtp-ic-reset-overrides[IC_RESET override procedure]
+endif::backend-html5[]
+ifdef::backend-pdf[]
+https://docs.tenstorrent.com/tt-oca-harness/ocah-programmer-guide/latest/index.html#dtp-ic-reset-overrides[IC_RESET override procedure]
+endif::backend-pdf[]
+gives the order that avoids them. Scan test enable selects
 `scan_rst_ni` at the SEP reset synchronizer and the final engine reset outputs.
 These debug/test paths are separate from normal software recovery.
 

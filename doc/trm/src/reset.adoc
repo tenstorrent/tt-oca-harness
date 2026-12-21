@@ -75,11 +75,13 @@ endif::backend-pdf[]
 . *Isolation sequence.* A rising edge on `isolate_sequence_trigger_i`, raised
   by any event that must isolate the subsystems, isolates subsystems through
   `isolate_req_o`, waits for their `isolate_req_ack_i` acknowledges or a
-  timeout, then asserts a cool reset. The cool reset is the SMU primary reset,
-  so it also resets the SMC primary domain and the SMC warm reset that follows
-  it, the SEP, its processor and debug module included, the DTP cross-trigger
-  network and JTAG-to-AXI bridges, and the SMU AXI crossbar. The DTP TAP
-  controller and its data registers stay on the power-on reset
+  timeout, then asserts a cool reset. In the SMU the wait also covers the drain
+  of the SMU's own boundary ports, whose isolates close for the sequence and
+  stay closed until its cool reset releases. The cool reset is the SMU primary
+  reset, so it also resets the SMC primary domain and the SMC warm reset that
+  follows it, the SEP, its processor and debug module included, the DTP
+  cross-trigger network and JTAG-to-AXI bridges, and the SMU AXI crossbar. The
+  DTP TAP controller and its data registers stay on the power-on reset
   (`powergood_stable`) and TRST. The `ISOLATE_REQ_*` registers, the isolation
   timeout and hold counts included, survive the cool reset. The timed cool reset starts only while
   `ISOLATE_REQ_FLR_RESET_COUNTER_VALUE` is nonzero. At its reset value 0 a

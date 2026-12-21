@@ -469,6 +469,34 @@ cluster and complete a later access with the wrong data. Alternatively, assert
 the cool or cold override before you release the fuse or warm override.
 ====
 
+[CAUTION]
+====
+The SEP main-reset override and the SEP per-engine overrides take priority over
+isolation: they assert at once, need no clock, and do not wait for any AXI path
+to drain. Asserted while SEP is running, the main-reset override drops the
+transactions in flight across the SEP's boundaries, and these losses are
+accepted for a debug reset:
+
+* A write that SEP started toward the SMU or the SMC and had not finished
+  sending leaves that target waiting for its data, which stalls the writes of
+  every other initiator to the same target.
+* A response to an access SEP made before the override can reach the restarted
+  SEP, which has no matching request for it.
+* Transactions between the SEP local crossbar and the SEP CPU, DMA, system
+  peripherals, SRAM interface and I/O are cut.
+* A request in flight on the SMN inbound port receives no response, and the
+  port's reads or writes, whichever it was, stay isolated until the next
+  primary reset.
+
+Before you assert the main-reset override on a running SEP, stop its traffic:
+halt the SEP CPU through its debug module, let SEP DMA transfers finish, and
+stop SMC, external and JTAG2AXI accesses to the SEP. Otherwise, assert the cool
+or cold override before you release the SEP override. Asserting the override
+before a cold reset, as <<dtp-sep-reset-vector>> does, drops nothing. Reset one
+engine with its `SW_RESET_N` bit rather than its override where you can: the
+software reset drains and isolates the engine's paths first.
+====
+
 To assert an override:
 
 . Shift IC_RESET into the instruction register with an IR scan.

@@ -324,6 +324,7 @@ module smc_wrapper #(
     .smc_fuse_sense_done_o,
     .smc_fuse_reset_n_delayed_o,
     .skip_mem_repair_o,
+    .isolate_seq_active_o (),
     .ext_boot_seq_done_i,
     .sep_security_disable_i,
     .lc_state_i,

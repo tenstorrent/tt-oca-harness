@@ -13,6 +13,7 @@
 // Records the cause of each cool reset and, for a sequence, the acknowledges it saw, in
 // ISOLATE_REQ_VIS and ISOLATE_REQ_ACK_CAPTURE. Those and the ISOLATE_REQ_* registers are
 // reset only by the cold reset, so they survive the cool reset.
+// isolate_seq_active_o is high from an accepted trigger until the sequence cool reset releases.
 
 `include "ocah_registers.svh"
 
@@ -77,6 +78,11 @@ module smc_cool_reset_wrap (
                                                                      // MBIST during isolation; high
                                                                      // while the pin or
                                                                      // ISOLATE_REQ_SMC is set.
+  output logic                                   isolate_seq_active_o,  // Isolation sequence
+                                                                        // running, active-high, on
+                                                                        // clk_smc_i: from an accepted
+                                                                        // trigger until rst_cool_no
+                                                                        // releases.
   output logic                                   rst_cool_no  // Sequence cool reset, active-low, on
                                                               // clk_ref_i.
 );
@@ -587,6 +593,22 @@ module smc_cool_reset_wrap (
   end
 
   assign rst_cool_no = flr_reset_n_n0_scan;
+
+  // Registered on clk_ref_i so a state change cannot glitch the level that crosses into
+  // clk_smc_i.
+  logic isolate_seq_active_ref_q;
+
+  `OCAH_FF(isolate_seq_active_ref_q, (flr_counter_state != IDLE) || !flr_reset_n_n0_scan, 1'b0,
+           clk_ref_i, rst_cold_ref_ni)
+
+  prim_sync3r #(
+    .WIDTH(1)
+  ) u_isolate_seq_active_sync_smc (
+    .clk_i (clk_smc_i),
+    .d_i   (isolate_seq_active_ref_q),
+    .rst_ni(rst_cold_smc_ni),
+    .q_o   (isolate_seq_active_o)
+  );
 
   ///////////////////////
   // Cool Reset Record //

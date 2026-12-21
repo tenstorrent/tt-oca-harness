@@ -74,17 +74,19 @@ drawn from 1 to 62 (ARID 63 is the pre-sense read), so an RID that drops
 to 0 fails.
 CHK-SI-PRESENSE-READ runs last: after an ``rst_ni`` pulse, one external
 read of SRAM word 0 with ARID 63 is sent while fuse sensing runs. While
-``sep_reset_n`` is low the port accepts AR beats and discards them without a
-response (``hw/sys/sep/doc/fabric.adoc:348-351``;
-``doc/integrator/src/smu-sep.adoc:72-76``). The check needs the AR handshake
-on the m_axi pins with ``dbg_sep_reset_n_o`` 0, and no R beat with RID 63 from
-then until 256 clocks after ``sep_reset_n`` releases, nor during the control
-read that follows. CTRL-SI-POSTRELEASE-READ sends the same read with ARID 62
-after that window: it must get its R beat, RID 62 and RLAST 1, within 256
-clocks of its AR handshake, and DECERR, since after the release the filter
-answers every request with DECERR until firmware enables an entry and the
-``rst_ni`` pulse left none enabled (``fabric.adoc:351-353``). So the window of
-the check is at least the time the released port takes to answer that read.
+``sep_reset_n`` is low the port is isolated: the read waits at the port with
+ARVALID high and ARREADY low, and proceeds after the release
+(``hw/sys/sep/doc/fabric.adoc``; ``doc/integrator/src/smu-sep.adoc``). The
+check needs ARVALID high with ARREADY low for that ID on at least one clock
+with ``dbg_sep_reset_n_o`` 0, no AR handshake of it while the reset is low, its
+AR handshake with ``dbg_sep_reset_n_o`` 1, and then exactly one R beat with
+RID 63, RLAST 1 and DECERR within 256 clocks of that handshake, since after
+the release the filter answers every request with DECERR until firmware enables
+an entry and the ``rst_ni`` pulse left none enabled. CTRL-SI-POSTRELEASE-READ
+sends the same read with ARID 62 after the release window: it must get its R
+beat, RID 62 and RLAST 1, within 256 clocks of its AR handshake, and DECERR.
+So the window of the check is at least the time the released port takes to
+answer that read.
 CHK-PAGE-WIDEN / CHK-PAGE-BOUND / CHK-CONFIG-LOCK cover the same-page
 allow_burst=1 window on entry 15. An 8-byte window inside the
 dual-scratch page (0x1080_2000) is rewritten by axi_filter_wrap.sv to the
@@ -193,7 +195,7 @@ _M_AXI_ID_MAX = 62
 # Separate stream for the CTRL-FILT-RSVD-ALLOW staged word.
 _RSVD_CTRL_SALT = 0x5253_5644
 # ARID of the read sent before fuse sensing ends; no other read of this leaf uses it,
-# so an R beat that never comes leaves no later read of that ID to pair with.
+# so its R beat is the only one with that ID.
 _PRESENSE_ARID = 63
 # ARID of the control read after the release; the denied-burst ARIDs are done by then.
 _POSTRELEASE_ARID = 62
@@ -926,17 +928,25 @@ class sep_fabric_inbound_filter_rule_matrix_test(sep_base_test):
         """Send one SI read of SRAM word 0 before fuse sensing ends; watch its handshakes.
 
         The watch records, per ARID, the clock and ``dbg_sep_reset_n_o`` of the
-        first AR handshake, and every R beat as (clock, RID, RRESP, RLAST).
+        first AR handshake, every R beat as (clock, RID, RRESP, RLAST), and in
+        ``held`` the clocks on which the ARID 63 read waits with ARVALID high and
+        ARREADY low while ``dbg_sep_reset_n_o`` is 0.
         """
         dut = cocotb.top
         addr = sym("SEP_SRAM_MEM_BASE_ADDR")
-        rec: dict = {"stop": False, "clk": 0, "ar": {}, "r": []}
+        rec: dict = {"stop": False, "clk": 0, "ar": {}, "r": [], "held": 0}
 
         async def _watch() -> None:
             while not rec["stop"]:
                 await RisingEdge(dut.clk_i)
                 await ReadOnly()
                 rec["clk"] += 1
+                if self.rd(dut.m_axi_arvalid) == 1 and self.rd(dut.m_axi_arready) == 0:
+                    if (
+                        int(dut.m_axi_arid.value) == _PRESENSE_ARID
+                        and self.rd(dut.dbg_sep_reset_n_o) == 0
+                    ):
+                        rec["held"] += 1
                 if self.rd(dut.m_axi_arvalid) == 1 and self.rd(dut.m_axi_arready) == 1:
                     arid = int(dut.m_axi_arid.value)
                     if arid in (_PRESENSE_ARID, _POSTRELEASE_ARID) and arid not in rec["ar"]:
@@ -988,12 +998,12 @@ class sep_fabric_inbound_filter_rule_matrix_test(sep_base_test):
     async def _presense_si_read_log(self, addr: int, rec: dict, watch, read) -> None:
         """CHK-SI-PRESENSE-READ and its control CTRL-SI-POSTRELEASE-READ.
 
-        ``hw/sys/sep/doc/fabric.adoc:348-353``: while ``sep_reset_n`` is low the
-        port accepts AR beats and discards them without a response; after the
-        release the filter answers DECERR until firmware enables an entry.
+        ``hw/sys/sep/doc/fabric.adoc``: while ``sep_reset_n`` is low the port is
+        isolated and a read waits at it; after the release the read proceeds
+        and the filter answers DECERR until firmware enables an entry.
 
-        The control read runs outside every coverage window, while the ARID 63
-        read stays outstanding. The System Interface tracker samples a read
+        The control read runs outside every coverage window, after the ARID 63
+        read has completed. The System Interface tracker samples a read
         completion only with one read outstanding (``si_rd_done`` in
         ``cov/sv/sep_fcov.sv``), so the control completion is never paired
         with the ARID 63 read.
@@ -1043,15 +1053,29 @@ class sep_fabric_inbound_filter_rule_matrix_test(sep_base_test):
             f"vip_resp={ctrl.resp} latency_clk={ctl_lat if ctl_lat is not None else 'na'} "
             f"expect_rresp={RESP_DECERR} expect_latency<={_PRESENSE_WAIT}",
         )
+        pre_lat = pre_r[0][0] - pre_ar[0] if pre_ar and len(pre_r) == 1 else None
+        pre_ok = (
+            pre_ar is not None
+            and pre_ar[1] == 1
+            and rec["held"] > 0
+            and len(pre_r) == 1
+            and pre_r[0][2:] == (RESP_DECERR, 1)
+            and pre_lat is not None
+            and 0 < pre_lat <= _PRESENSE_WAIT
+            and pre_r[0][0] <= window_end_clk
+            and read.done()
+        )
         self._grade(
             "CHK-SI-PRESENSE-READ",
-            pre_ar is not None and pre_ar[1] == 0 and not pre_r,
+            pre_ok,
             f"addr=0x{addr:08x} arid={_PRESENSE_ARID} accepted={'y' if pre_ar else 'n'} "
             f"ar_clk={pre_ar[0] if pre_ar else 'na'} "
             f"sep_reset_n_at_accept={pre_ar[1] if pre_ar else 'na'} release_clk={release_clk} "
-            f"watch_end_clk={rec['clk']} r_beats={len(pre_r)} "
+            f"watch_end_clk={rec['clk']} held_clk={rec['held']} r_beats={len(pre_r)} "
             f"r={' '.join(f'{c}:{rr_}/{last}' for c, _, rr_, last in pre_r) or '-'} "
-            f"vip_done={int(read.done())} expect=accepted_in_reset,no_r",
+            f"latency_clk={pre_lat if pre_lat is not None else 'na'} "
+            f"vip_done={int(read.done())} expect=held_in_reset,accepted_after_release,"
+            f"one_decerr_r_within_{_PRESENSE_WAIT}",
         )
 
     async def _reserved_si_read(self, seed: int) -> None:

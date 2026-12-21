@@ -229,13 +229,41 @@ Overriding or dropping either attribute is a security decision of the
 integrator and must be recorded.
 
 Reset::
-Reset the system-fabric logic that drives `smu_axi_in` and receives
-`smu_axi_out` with `rst_primary_smc_clk_no`, or make it discard every
-transaction outstanding on the two ports whenever that reset asserts. A primary
-reset discards every transaction inside the SMU without a response, and a
-response to a request issued before it must not reach `smu_axi_out` after the
-release. `smu_axi_in` enters the SMU through a one-cycle register slice on all
-five channels.
+Every SMU port to adopter logic -- `smu_axi_in`, `smu_axi_out`,
+`smc_external`, `smc_efuse_bank_ctrl`, `sep_external`, `sep_efuse_bank_ctrl`
+and `ext_trng_axil` -- passes an AXI isolate on the SMU primary reset, outside
+its first stage; `smu_axi_in` then enters the SMU through a one-cycle register
+slice on all five channels. While the primary reset is held, each isolate holds
+READY and VALID low on both sides of its port, so a request to the SMU waits at
+the port and nothing is accepted and dropped.
++
+The isolation sequence drains these ports before its cool reset: `smu_axi_in`
+first, then the outbound ports once `smu_axi_in` has nothing in flight, since
+an inbound request can complete through an outbound port. Requests that arrive
+during the drain and the hold wait at the port. The sequence's early exit waits
+for the drain as well as for the enabled `isolate_req_ack_i` bits; until every
+port has drained, all acknowledges read low to the sequence, so a port that
+does not drain makes it run to its timeout with `ISOLATE_REQ_ACK_CAPTURE` zero.
+For the drain to finish:
++
+* keep BREADY and RREADY asserted on `smu_axi_in` for requests already issued;
+* answer every request on the outbound ports;
+* do not route a request from `smu_axi_out` back into `smu_axi_in`: that port
+  has already closed, so the request waits until the sequence times out.
++
+With `ISOLATE_REQ_FLR_COUNTER_VALUE` at 0 the cool reset asserts before the
+ports see the request, and nothing is drained.
++
+Every other reset of the SMU discards every transaction inside the SMU and in
+flight on these ports without a response: a cold reset on `BP_RESET_N`, a cool
+reset on `BP_COOL_RESET_N_I` (including a secondary chiplet's cool reset from
+the primary chiplet's sequence, which has no drain), the JTAG cold and cool
+overrides, and a sequence that times out. Reset the adopter logic on the far end
+of each port with `rst_primary_smc_clk_no`, or make it discard every
+transaction outstanding with the SMU whenever that reset asserts, withdraw what
+it presents, and present no response to a request made before the reset: such a
+response must not reach the SMU after the release. Stop traffic to a secondary
+chiplet's SMU before the primary chiplet's sequence resets it.
 
 Outstanding requests::
 The SMU keeps the AXI order of each ID and accepts at least the outstanding
@@ -246,7 +274,8 @@ Read data beats with different IDs can interleave on `smu_axi_in`; the system
 fabric must accept interleaved read data.
 
 Requests to the SEP::
-Send no request to the SEP aperture while the SEP is in reset; see
+A request to the SEP aperture while the SEP is in reset waits at the SEP's
+inbound port until the reset releases; see
 ifdef::backend-html5[]
 xref:smu-sep.adoc#sep-integration[SEP Integration].
 endif::backend-html5[]
@@ -255,12 +284,15 @@ ifdef::backend-pdf[]
 endif::backend-pdf[]
 After each primary reset until the SEP reset releases, and while the JTAG SEP
 reset override holds it, the SEP aperture is `[0x0000_0000, 0x0100_0000)`, so
-requests to that range on `smu_axi_in` and from `smc_out` go to `sep_in`. After
-the release they still go to `sep_in` until SEP firmware moves the base, and the
-SEP inbound filter answers them with `DECERR` until SEP firmware enables a
-matching entry or SEP-scope debug bypasses the filter.
-A read that the SEP reset cuts after part of its data never receives `RLAST`,
-so a system fabric that cannot interleave read data stalls every later read on
+requests to that range on `smu_axi_in` and from `smc_out` go to `sep_in`, and
+until the release a waiting request holds back every later request on its
+channel. After the release they still go to `sep_in` until SEP firmware moves
+the base, and the SEP inbound filter answers them with `DECERR` until SEP
+firmware enables a matching entry or SEP-scope debug bypasses the filter.
+The JTAG SEP reset override takes priority over isolation and drops a request
+in flight to the SEP when it asserts; these losses are accepted for a debug
+reset. A read it cuts after part of its data never receives `RLAST`, so a
+system fabric that cannot interleave read data stalls every later read on
 `smu_axi_in`. Recover a path that such a request has blocked only with a
 primary reset.
 
