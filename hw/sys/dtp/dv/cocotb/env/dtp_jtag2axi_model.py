@@ -5,8 +5,9 @@
 Each bridge is a DTMCS TDR and a DMI TDR in front of a RISC-V Debug Module
 whose System Bus Access drives the bridge port
 (`hw/ip/jtag/jtag_ptap/doc/architecture.adoc`, "PTAP JTAG2AXI Support"). The
-model rebuilds every bridge from the decoded DR scans on the primary TAP and
-the transactions the passive monitors observe on its port:
+model rebuilds every bridge from the decoded DR scans on the primary TAP, or
+from the DMI TDR ports in the build without the TAP, and from the transactions
+the passive monitors observe on its port:
 
   DMI update   Without a sticky error, an update loads the scanned address and
                data; op 1 reads and op 2 writes that Debug Module register.
@@ -66,7 +67,12 @@ release, and in test mode it follows the reset. A capture on a TCK edge in
 reset returns 0, and an update or a dmireset on one does nothing. Captures
 and updates come from the TCK steps, so a DR scan of
 any length counts: its update loads the captured value shifted by the bits
-the scan shifted, and only those bits of its capture are compared. A DMI
+the scan shifted, and only those bits of its capture are compared. In the
+build without the TAP, an external JTAG block clocks the bridges through
+their DMI TDR ports instead, and the primary TAP clocks none: each rising
+edge of the external TCK is a TCK cycle, a capture strobe on it a capture
+compared on every bit, and an update strobe an update of the whole value.
+At most one port captures on one edge. A DMI
 operation is applied on the TCK cycle that leaves its Update-DR, and a bus
 completion at the first update at least one TCK cycle after the port
 handshake. A read or write update takes a settle bound: DTP_DMI_SETTLE_TCK
@@ -105,6 +111,7 @@ from enum import Enum
 from ocah_axi_vip import OcahAxiItem, OcahAxiProtocol
 from ocah_jtag_vip import OcahJtagEvent, OcahJtagScanItem, OcahJtagState
 
+from .dtp_dmi_tdr_item import DtpDmiTdrItem
 from .dtp_jtag2axi_status_item import DtpJtag2AxiStatusItem
 from .dtp_jtag_ir_model import DtpJtagIrModel
 from .dtp_types import (
@@ -839,7 +846,9 @@ class DtpJtag2AxiTracker:
     A port transaction that completes an access which may take either path is
     returned from ``on_axi`` with the bridge's name. The bridge reset and its
     release come from ``j2a_rst_n``, its assertion counter and ``test_en``, read on
-    every TCK edge, TRST asserted or not.
+    every TCK edge, TRST asserted or not. In the build without the TAP,
+    ``on_port_edge`` takes the edges of the external TCK on the DMI TDR ports
+    instead, and ``on_event`` clocks no bridge.
     """
 
     def __init__(self, tb_if, *, negative: bool = False) -> None:
@@ -891,6 +900,8 @@ class DtpJtag2AxiTracker:
 
     def on_event(self, item: OcahJtagEvent) -> tuple[str, OcahAxiItem] | None:
         """One TCK event; the bridge and transaction an update on it launches, if any."""
+        if not self.tb_if.has_tap():
+            return None
         self._sync_reset()
         launched = None
         in_reset = item.kind == "STEP" and self._tck_side_in_reset()
@@ -910,6 +921,52 @@ class DtpJtag2AxiTracker:
         if self.ir.take_tap_reset():
             self._captured = None
         return launched
+
+    def on_port_edge(
+        self, item: DtpDmiTdrItem
+    ) -> tuple[DtpJtag2AxiStatusItem, list[tuple[str, OcahAxiItem]]]:
+        """One rising edge of the external TCK on the DMI TDR ports: its expected capture,
+        or no contract, and the bridges and transactions that its updates launch."""
+        captures = [name for name, port in item.ports.items() if port.capture]
+        if len(captures) > 1:
+            raise DtpJtag2AxiScopeError(
+                f"{len(captures)} capture strobes on one TCK edge: {item.describe()}"
+            )
+        self._sync_reset()
+        in_reset = self._tck_side_in_reset()
+        self._tck += 1
+        self.bridges.clock_step(self._tck, running=self._clk_running())
+        expected = DtpJtag2AxiStatusItem(compare=False, time_ns=item.time_ns)
+        launched = []
+        for name, port in item.ports.items():
+            target = JTAG2AXI_TARGETS[name]
+            if port.capture:
+                expected = self._port_capture(target, port.rsp, item.time_ns)
+            if port.update and not in_reset:
+                update = self._apply_update(target, DtpJ2aScanKind.DMI, port.tdr, _mask(DMI_LEN))
+                if update is not None:
+                    launched.append(update)
+        self._prev_step_ns = item.time_ns
+        return expected, launched
+
+    def _port_capture(
+        self, target: DtpJtag2AxiTargetCfg, observed: int | None, time_ns: float
+    ) -> DtpJtag2AxiStatusItem:
+        """A DMI capture on the port: its expected value. An ``observed`` value with no X or
+        Z bit shows the outcome when the capture can show either."""
+        value, known, alternate = self.bridges.capture(target, DtpJ2aScanKind.DMI, self._tck)
+        mask = known & _mask(DMI_LEN)
+        if observed is not None:
+            self.bridges.settle(target.name, observed, mask)
+        return DtpJtag2AxiStatusItem(
+            target=target.name,
+            kind=DtpJ2aScanKind.DMI.value,
+            expected=value,
+            alternate=alternate,
+            mask=mask,
+            context=f"{target.name} DMI port capture",
+            time_ns=time_ns,
+        )
 
     def _capture(self) -> None:
         self._captured = None
@@ -936,6 +993,13 @@ class DtpJtag2AxiTracker:
         else:
             value = ((captured >> bits) | (tdi << (width - bits))) & _mask(width)
             known = ((known >> bits) | (_mask(bits) << (width - bits))) & _mask(width)
+        return self._apply_update(target, kind, value, known)
+
+    def _apply_update(
+        self, target: DtpJtag2AxiTargetCfg, kind: DtpJ2aScanKind, value: int, known: int
+    ) -> tuple[str, OcahAxiItem] | None:
+        """An update of ``value`` on this TCK cycle, with the debug disable, the response
+        holds and the disable race of the bridge that dtp_tb_if holds now."""
         holds = DtpJ2aHolds(
             b=bool((self.tb_if.sample("j2a_b_hold") >> target.reset_arm_bit) & 0x1),
             r=bool((self.tb_if.sample("j2a_r_hold") >> target.reset_arm_bit) & 0x1),

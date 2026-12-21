@@ -56,6 +56,15 @@ class dtp_debug_tdr_base_test_seq extends dtp_jtag_base_test_seq;
     ICR_SMC = 2
   } icr_port_e;
 
+  // The IC_RESET slice inputs for an external JTAG block, one bit each in the
+  // bench configuration.
+  typedef struct packed {
+    bit smc_ovrd;
+    bit smc_val;
+    bit sep_ovrd;
+    bit sep_val;
+  } ic_reset_slice_inputs_t;
+
   // Observables already reported X in this pass (one error per name).
   protected bit m_x_reported[string];
 
@@ -244,9 +253,12 @@ class dtp_debug_tdr_base_test_seq extends dtp_jtag_base_test_seq;
       "jtag_stap_sep_tck": sampled = 64'(scan_vif.jtag_stap_sep_tck);
       "jtag_stap_sep_trst_n": sampled = 64'(scan_vif.jtag_stap_sep_trst_n);
       "jtag_stap_sep_tdo": sampled = 64'(scan_vif.jtag_stap_sep_tdo);
+      "jtag_ptap_state": sampled = 64'(tb_vif.tap_state);
+      "jtag_ptap_inst_decoded": sampled = 64'(tb_vif.inst_decoded);
       default: begin
-        `uvm_fatal(get_type_name(), $sformatf("unknown debug observable '%s'", name))
-        sampled = '0;
+        if (scan_window == null)
+          `uvm_fatal(get_type_name(), $sformatf("unknown debug observable '%s'", name))
+        sampled = 64'(scan_window.sample_scan_signal(name));
       end
     endcase
     if ($isunknown(sampled) && !m_x_reported.exists(name)) begin
@@ -285,6 +297,28 @@ class dtp_debug_tdr_base_test_seq extends dtp_jtag_base_test_seq;
       expected[{prefix, "_ovrd"}] = 64'(!reset_enable[idx] && !closed[idx]);
       expected[{prefix, "_ctrl_n"}] = 64'(reset_control[idx]);
     end
+  endfunction
+
+  // The IC_RESET image, in icr_port_e order, that the slice inputs for an
+  // external JTAG block stand for. Without the TAP, a slice enable is the
+  // inverted .ovrd input and a slice control is the .val input. The external
+  // slice keeps .ovrd at 0 and .val at all ones (DTP port table).
+  static function void ic_reset_image_of_inputs(ic_reset_slice_inputs_t inputs,
+                                                output bit [IcResetPorts-1:0] reset_enable,
+                                                output bit [IcResetPorts-1:0] reset_control);
+    reset_enable[ICR_SMC]  = !inputs.smc_ovrd;
+    reset_control[ICR_SMC] = inputs.smc_val;
+    reset_enable[ICR_SEP]  = !inputs.sep_ovrd;
+    reset_control[ICR_SEP] = inputs.sep_val;
+    reset_enable[ICR_EXT]  = 1'b1;
+    reset_control[ICR_EXT] = 1'b1;
+  endfunction
+
+  // sep_dmi_core_enable_o: always 1 with the TAP, else 1 while stap_sep is
+  // open.
+  static function bit expected_sep_dmi_core_enable(sep_lifecycle_ctrl_pkg::dbg_disable_t levels);
+    if (dtp_dv_cfg_pkg::JtagEnable) return 1'b1;
+    return !levels.stap_sep;
   endfunction
 
   // Single-sample observable compare through the family recorder.

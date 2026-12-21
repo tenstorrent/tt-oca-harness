@@ -51,19 +51,22 @@ interface dtp_scan_if;
   logic jtag_stap_host_capture_en;
   logic jtag_stap_host_update_en;
 
-  // Host scan outputs of the iJTAG SIBs and the extended STAP chain (driven
-  // by tb_top from the DUT's *_host_scan_out_o), four-state as driven.
+  // Host scan outputs of the boundary scan, the iJTAG SIBs and the extended
+  // STAP chain (driven by tb_top from the DUT's *_host_scan_out_o),
+  // four-state as driven.
+  logic jtag_bsr_host_scan_out;
   logic jtag_dft_secure_host_scan_out;
   logic jtag_dft_host_scan_out;
   logic jtag_dfd_host_scan_out;
   logic jtag_stap_host_scan_out;
 
   // Forwarded STAP TAP pins per host port (driven by tb_top from the DUT's
-  // per-port tap_ctrl struct and TDO enable, and for SMC and SEP the TDO).
+  // per-port tap_ctrl struct, TDO and TDO enable).
   logic jtag_stap_io_tms;
   logic jtag_stap_io_tck;
   logic jtag_stap_io_trst_n;
   logic jtag_stap_io_tdo_oen;
+  logic jtag_stap_io_tdo;
   logic jtag_stap_smc_tms;
   logic jtag_stap_smc_tck;
   logic jtag_stap_smc_trst_n;
@@ -78,6 +81,11 @@ interface dtp_scan_if;
   logic jtag_stap_extra0_tck;
   logic jtag_stap_extra0_trst_n;
   logic jtag_stap_extra0_tdo_oen;
+  logic jtag_stap_extra0_tdo;
+
+  // The TDI that the SMC and SEP STAP host ports receive (driven by tb_top).
+  logic jtag_stap_smc_host_tdi;
+  logic jtag_stap_sep_host_tdi;
 
   // Per-port TMS mismatch flags (driven by tb_top): high when the port's
   // forwarded TMS differed from the primary TMS at the last rising TCK

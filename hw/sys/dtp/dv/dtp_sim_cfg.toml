@@ -149,6 +149,24 @@ flags = [
   "--no-assert-case",
 ]
 
+# DTP_JTAG_DISABLED elaborates the DUT without its TAP, for an external JTAG
+# block (tb/dtp_dv_cfg_pkg.sv).
+[targets.jtag_disabled]
+description = "DTP cocotb target without the TAP, for an external JTAG block"
+build_dir = "hw/sys/dtp/dv/build/jtag_disabled/cocotb"
+defines = ["DTP_JTAG_DISABLED"]
+pinned_only = true
+
+[targets.jtag_disabled.tools.verilator]
+flags = [
+  "-Wno-BLKLOOPINIT",
+  "-Werror-COVERIGN",
+  "+define+VERILATOR",
+  "+define+ASSERTS_OFF",
+  "--assert",
+  "--no-assert-case",
+]
+
 # DTP_TOGGLE_LANES elaborates the DUT with four internal cross-trigger lanes in
 # toggle mode (tb/dtp_dv_cfg_pkg.sv).
 [targets.toggle_lanes]
@@ -287,6 +305,11 @@ build_dir = "hw/sys/dtp/dv/build/uvm"
 description = "DTP SV-UVM target with the boundary-scan instructions disabled"
 build_dir = "hw/sys/dtp/dv/build/bsr_disabled/uvm"
 work_dir = "hw/sys/dtp/dv/build/bsr_disabled/uvm"
+
+[frameworks.uvm.targets.jtag_disabled]
+description = "DTP SV-UVM target without the TAP, for an external JTAG block"
+build_dir = "hw/sys/dtp/dv/build/jtag_disabled/uvm"
+work_dir = "hw/sys/dtp/dv/build/jtag_disabled/uvm"
 
 [frameworks.uvm.targets.toggle_lanes]
 description = "DTP SV-UVM target with internal cross-trigger lanes in toggle mode"

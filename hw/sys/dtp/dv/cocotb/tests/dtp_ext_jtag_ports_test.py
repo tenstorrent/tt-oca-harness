@@ -6,12 +6,15 @@ from __future__ import annotations
 
 import pyuvm
 from dtp_base_test import dtp_base_test
+from env.dtp_types import DTP_FEATURE_EXT_JTAG_PORTS, DTP_FEATURE_IR_DECODE
 from seq_lib.dtp_ext_jtag_ports_test_seq import dtp_ext_jtag_ports_test_seq
 
 
 @pyuvm.test()
 class dtp_ext_jtag_ports_test(dtp_base_test):
-    """The default build ignores the external JTAG block inputs and holds its outputs constant."""
+    """The external JTAG block inputs drive the outputs only in the build without the TAP."""
+
+    required_features = (DTP_FEATURE_IR_DECODE, DTP_FEATURE_EXT_JTAG_PORTS)
 
     async def run_scenario(self) -> None:
         await self.start_looped_seq(

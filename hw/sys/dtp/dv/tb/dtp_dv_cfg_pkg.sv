@@ -21,8 +21,11 @@
 // are the bench's choice; the DUT publishes them through JTAG_CAPS ("JTAG
 // Capabilities" table, PTAP document) and IDCODE. DTP_BSR_DISABLED clears the
 // mandatory boundary-scan enable and the three optional enables that require
-// it, so those instructions select BYPASS. tb_top wires one extra STAP
-// and one-bit IC_RESET slices and stops elaboration on any other count. The
+// it, so those instructions select BYPASS. DTP_JTAG_DISABLED elaborates the
+// DUT without its TAP: the inputs for an external JTAG block drive the CPU
+// debug TAPs, the IC_RESET slices, the boot stall, the CLA clock-stop enable,
+// the JTAG clock stop and the bridges. tb_top wires one extra STAP and
+// one-bit IC_RESET slices and stops elaboration on any other count. The
 // IDCODE fields and the version differ from the dtp parameter defaults, so a
 // DUT that drops a parameter publishes a value the bench does not expect.
 //
@@ -92,6 +95,11 @@ package dtp_dv_cfg_pkg;
   localparam int unsigned CtDstLatency = 3;
 
   // JTAG interface unit and PTAP configuration.
+`ifdef DTP_JTAG_DISABLED
+  localparam bit JtagEnable = 1'b0;
+`else
+  localparam bit JtagEnable = 1'b1;
+`endif
   localparam int unsigned NumExtraStaps = 1;
 `ifdef DTP_BSR_DISABLED
   localparam bit BsrEnable = 1'b0;

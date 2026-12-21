@@ -43,7 +43,7 @@ run_modes = ["debug_tdr"]
 [[tests]]
 name = "dtp_jtag_ic_reset_gate_test"
 module = { cocotb = "dtp_jtag_ic_reset_gate_test", uvm = "dtp_jtag_ic_reset_gate_test" }
-target = ["default", "bsr_disabled"]
+target = ["default", "bsr_disabled", "jtag_disabled"]
 seed = 1
 reseed = 2
 timeout_sec = 1800
@@ -53,7 +53,7 @@ run_modes = ["debug_tdr"]
 [[tests]]
 name = "dtp_ext_jtag_ports_test"
 module = { cocotb = "dtp_ext_jtag_ports_test", uvm = "dtp_ext_jtag_ports_test" }
-target = ["default", "bsr_disabled"]
+target = ["default", "bsr_disabled", "jtag_disabled"]
 seed = 1
 reseed = 2
 timeout_sec = 1800
