@@ -4491,6 +4491,24 @@ args = [
 ]
 
 [[tests]]
+# STRAP-020, RETRY-020, RETRY-040: the failed [S21] bring-up of sep_rom_spi_init_fail_skip_test on
+# a poisoned SEP SRAM; before the backup attempt the ROM zeroes SEP SRAM and programs the SPI host
+# CONFIGOPTS, CSID and CONTROL again.
+name = "sep_rom_spi_init_fail_cleanup_test"
+module = "rom_fw.sep_rom_spi_init_fail_cleanup_test"
+target = "rom_boot"
+firmware = { name = "boot_rom", mode = "boot_rom" }
+tools = ["verilator"]
+seed = 1
+timeout_sec = 7200
+tags = ["boot", "rom", "spi", "error", "sram", "cpu", "subsystem"]
+run_modes = ["cpu"]
+args = [
+  "+sep_boot_rom_image={repo_root}/hw/sys/sep/bootrom/prod/build/boot_rom.vmem",
+  "+sep_boot_from_spi",
+]
+
+[[tests]]
 # HOFF-040/-050: a normal boot stamps all four gates, and the self-check runs after the BL1 copy
 # and before EXEC_IMAGE, STARTING_BL1 and the PMP release.
 name = "sep_rom_gate_ledger_pass_test"
