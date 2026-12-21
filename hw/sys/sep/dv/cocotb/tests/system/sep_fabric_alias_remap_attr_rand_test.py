@@ -37,8 +37,9 @@ Checkers:
                    admitted address of the pair of probes is the model address.
   CHK-ALIAS-CACHE  per probe: the AxCACHE at the alias remap output.
   CTRL-ALIAS-CACHE-IN per probe: the AxCACHE at the alias remap input equals
-                   the issued AxCACHE, so the override and miss cells run on
-                   the drawn input (stimulus control; no spec states the
+                   the issued AxCACHE, so each override cell runs on a drawn
+                   input that differs from ``c`` and each miss cell on its
+                   issued input (stimulus control; no spec states the
                    LSU-to-remap pass-through).
   CHK-ALIAS-OVERLAP with a second valid region over the same pages, whose
                    offset differs in bit 33 and whose index the seed draws
@@ -172,6 +173,15 @@ SMU_HI = SMU_LO + SEP_CPU_CTRL.reset("SMU_REGION_SIZE") - 1
 REGION_FLOOR = SMU_LO + 0x1000
 
 CACHE_VALUES = (0x0, 0x2, 0x3, 0xF)
+
+
+def miss_cache(cacheable: int) -> int:
+    """A non-zero AxCACHE for a fixed miss cell that differs from ``cacheable``:
+    0xF, or 0x3 when ``cacheable`` is 0xF. A miss output that drops the input to
+    0 or applies ``cacheable`` shows on it on every seed."""
+    return 0x3 if cacheable == 0xF else 0xF
+
+
 CLASSES = ("below", "start", "mid", "end_m1", "end", "above")
 # AxPROT of every probe: data, non-secure, unprivileged. The SMU path replaces
 # AxPROT[1] with the inverse of address bit 55, so each outbound entry takes the
@@ -682,20 +692,22 @@ class sep_fabric_alias_remap_attr_rand_test(sep_base_test):
                 self._check_cache(bi, bo, hit=True, write=write, issued=a)
             cfg.cacheable = saved
 
-        # Step 10: byte E miss probe keeps AxCACHE.
+        # Step 10: byte E miss probe keeps AxCACHE, with the drawn ``a`` and then
+        # with the fixed non-zero miss_cache(c).
         await alias.program(
             k, cfg.start, cfg.end, attrs_word(cfg.offset, cfg.cacheable, True), "miss_cache"
         )
         end_b = cfg.src("end")
         await self.filt.program(cfg.entry, self._entry(end_b))
-        for write in cfg.dirs():
-            open_graded_window(TEST, self.logger)
-            resp, bi, bo = await self._probe(
-                end_b, write=write, cache=cfg.axcache, expect_okay=True
-            )
-            close_graded_window(self.logger)
-            assert resp == RESP_OKAY, f"CHK-ALIAS-CLASS FAIL: byte E miss resp={_rname(resp)}"
-            self._check_cache(bi, bo, hit=False, write=write, issued=cfg.axcache)
+        for cache in (cfg.axcache, miss_cache(cfg.cacheable)):
+            for write in cfg.dirs():
+                open_graded_window(TEST, self.logger)
+                resp, bi, bo = await self._probe(end_b, write=write, cache=cache, expect_okay=True)
+                close_graded_window(self.logger)
+                assert resp == RESP_OKAY, (
+                    f"CHK-ALIAS-CLASS FAIL: byte E miss cache=0x{cache:x} resp={_rname(resp)}"
+                )
+                self._check_cache(bi, bo, hit=False, write=write, issued=cache)
 
         # Step 10b: a miss probe 256 MiB or more from the region, with address bit 29
         # set and the AxREGION the VeeR LSU drives, address bits [31:28]
@@ -730,21 +742,24 @@ class sep_fabric_alias_remap_attr_rand_test(sep_base_test):
                 await self._class_pair(cls, write=write, valid=False, cache=cfg.axcache)
 
         # Step 12: valid-clear with cacheable 0xF on every region over the same
-        # pages, middle page, AxCACHE 0x0. No region is valid, so each region's
-        # valid gate keeps the address and AxCACHE of the probe.
+        # pages, middle page, AxCACHE 0x0 and then the fixed non-zero
+        # miss_cache(0xF). No region is valid, so each region's valid gate keeps
+        # the address and AxCACHE of the probe.
         for r in range(N_REGIONS):
             await alias.program(
                 r, cfg.start, cfg.end, attrs_word(cfg.offset, 0xF, False), "valid_clear_cF"
             )
         await self.filt.program(cfg.entry, self._entry(mid))
-        for write in cfg.dirs():
-            open_graded_window(TEST, self.logger)
-            resp, bi, bo = await self._probe(mid, write=write, cache=0x0, expect_okay=True)
-            close_graded_window(self.logger)
-            assert resp == RESP_OKAY, (
-                f"CHK-ALIAS-CLASS FAIL: valid-clear cacheable 0xF mid miss resp={_rname(resp)}"
-            )
-            self._check_cache(bi, bo, hit=False, write=write, issued=0x0)
+        for cache in (0x0, miss_cache(0xF)):
+            for write in cfg.dirs():
+                open_graded_window(TEST, self.logger)
+                resp, bi, bo = await self._probe(mid, write=write, cache=cache, expect_okay=True)
+                close_graded_window(self.logger)
+                assert resp == RESP_OKAY, (
+                    f"CHK-ALIAS-CLASS FAIL: valid-clear cacheable 0xF mid miss cache=0x{cache:x} "
+                    f"resp={_rname(resp)}"
+                )
+                self._check_cache(bi, bo, hit=False, write=write, issued=cache)
 
         # Step 13: restore.
         for r in range(N_REGIONS):

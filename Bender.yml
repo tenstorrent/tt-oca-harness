@@ -324,7 +324,7 @@ vendor_package:
   # AXI-over-UCIe (AoU) bridge IP: RTL, CSR SystemRDL, and the MAS.
   - name: aou
     target_dir: "vendor/tenstorrent/aou/upstream"
-    upstream: { git: "https://github.com/tenstorrent/tt-oca-harness-aou.git", rev: "080724cadbed25fccf24a61ed893d40d7d6ab97c" }
+    upstream: { git: "https://github.com/tenstorrent/tt-oca-harness-aou.git", rev: "674268e90a0186383596d08b0862ff306382e7bc" }
     include_from_upstream:
       - "RTL"
       - "csr"
@@ -332,11 +332,12 @@ vendor_package:
       - "DOC/integration_guide"
     patch_dir: "vendor/tenstorrent/aou/patches"
 
-  # AoU SV-UVM testbench. Its sim configs name repository-relative paths, which
-  # the patches move from upstream's hw/ip/aou/dv to this tree.
+  # AoU SV-UVM testbench. Its sim configs and the UCIe FDI model's source list
+  # name repository-relative paths, which the patch moves from upstream's
+  # hw/ip/aou/dv to this tree.
   - name: aou-dv
     target_dir: "vendor/tenstorrent/aou/dv/upstream"
-    upstream: { git: "https://github.com/tenstorrent/tt-oca-harness-aou.git", rev: "080724cadbed25fccf24a61ed893d40d7d6ab97c" }
+    upstream: { git: "https://github.com/tenstorrent/tt-oca-harness-aou.git", rev: "674268e90a0186383596d08b0862ff306382e7bc" }
     include_from_upstream:
       - "hw/ip/aou/dv"
     patch_dir: "vendor/tenstorrent/aou/dv/patches"
@@ -345,7 +346,7 @@ vendor_package:
   # this tree supplies its own through i3ccore_wrap.
   - name: i3c-core
     target_dir: "vendor/chipsalliance/i3c-core/upstream"
-    upstream: { git: "https://github.com/tenstorrent/tt-i3c-core.git", rev: "c8d06d4b4f960300dab09b7afcaf0b5e1fb47ba0" }
+    upstream: { git: "https://github.com/tenstorrent/tt-i3c-core.git", rev: "362066079f15199752bc48ffd6a39588a3939a32" }
     include_from_upstream:
       - "LICENSE"
       - "src"
@@ -644,6 +645,18 @@ sources:
     files:
       - hw/common/ocah_prim/rtl/prim_axi_lite_err_slv.sv
       - hw/common/ocah_prim/rtl/prim_axil_addr_demux.sv
+  # prim_refclk_count_w_cdc and the synchronizers it uses compile inside the subsystems and
+  # standalone in the unit bench under hw/common/ocah_prim/dv (target
+  # `prim_refclk_count_w_cdc`).
+  - target: any(dtp, sep, smc, key_manager, uart, system_timer_octs, prim_refclk_count_w_cdc)
+    files:
+      - hw/common/ocah_prim/rtl/prim_bin2gray.sv
+      - hw/common/ocah_prim/rtl/prim_gray2bin.sv
+      - hw/common/ocah_prim/rtl/prim_refclk_count_w_cdc.sv
+      - hw/common/ocah_prim/rtl/prim_rst_mux2_hf_n.sv
+      - hw/common/ocah_prim/rtl/prim_sync3.sv
+      - hw/common/ocah_prim/rtl/prim_sync3_pulse.sv
+      - hw/common/ocah_prim/rtl/prim_sync_reset.sv
   - target: any(dtp, sep, smc, key_manager, uart, system_timer_octs)
     files:
       - hw/common/ocah_prim/rtl/prim_ag_clk_mux.sv
@@ -663,7 +676,6 @@ sources:
       - hw/common/ocah_prim/rtl/prim_axil_access_gate.sv
       - hw/common/ocah_prim/rtl/prim_axil_addr_fixer.sv
       - hw/common/ocah_prim/rtl/prim_axil_prot_filter.sv
-      - hw/common/ocah_prim/rtl/prim_bin2gray.sv
       - hw/common/ocah_prim/rtl/prim_carry_select_adder.sv
       - hw/common/ocah_prim/rtl/prim_cg_req.sv
       - hw/common/ocah_prim/rtl/prim_clk_counter.sv
@@ -673,23 +685,17 @@ sources:
       - hw/common/ocah_prim/rtl/prim_diff_encode_multi.sv
       - hw/common/ocah_prim/rtl/prim_fair_rr_arb.sv
       - hw/common/ocah_prim/rtl/prim_fifo_sync_parity.sv
-      - hw/common/ocah_prim/rtl/prim_gray2bin.sv
       - hw/common/ocah_prim/rtl/prim_jtag_scan_reg.sv
       - hw/common/ocah_prim/rtl/prim_jtag_sib_mux_post.sv
       - hw/common/ocah_prim/rtl/prim_jtag_sib_mux_pre.sv
       - hw/common/ocah_prim/rtl/prim_pipe_stages.sv
       - hw/common/ocah_prim/rtl/prim_prog_clk_div_posedge.sv
       - hw/common/ocah_prim/rtl/prim_pulse_signal.sv
-      - hw/common/ocah_prim/rtl/prim_refclk_count_w_cdc.sv
       - hw/common/ocah_prim/rtl/prim_rev_cell.sv
-      - hw/common/ocah_prim/rtl/prim_rst_mux2_hf_n.sv
-      - hw/common/ocah_prim/rtl/prim_sync3.sv
-      - hw/common/ocah_prim/rtl/prim_sync3_pulse.sv
       - hw/common/ocah_prim/rtl/prim_sync3r.sv
       - hw/common/ocah_prim/rtl/prim_sync4.sv
       - hw/common/ocah_prim/rtl/prim_sync4r.sv
       - hw/common/ocah_prim/rtl/prim_sync_data_autohs.sv
-      - hw/common/ocah_prim/rtl/prim_sync_reset.sv
       - hw/common/ocah_prim/rtl/prim_updown_counter.sv
       - hw/common/ocah_prim/rtl/prim_zero_counter.sv
       - hw/common/tc_sync.sv
@@ -717,19 +723,21 @@ sources:
       EMULATION: 1
     files:
       - hw/common/defs/ocah_vendor_defines.svh
+  - target: all(any(dtp, sep, smc, key_manager, uart, system_timer_octs, entropy_source, prim_refclk_count_w_cdc), any(not(synth), emulation))
+    files:
+      - hw/common/ocah_prim_generic/rtl/prim_ao222.sv
+      - hw/common/ocah_prim_generic/rtl/prim_flop_3sync.sv
+      - hw/common/ocah_prim_generic/rtl/prim_flop_3sync_r.sv
+      - hw/common/ocah_prim_generic/rtl/prim_flop_4sync_r.sv
+      - hw/common/ocah_prim_generic/rtl/prim_metastab_hardened_dffr.sv
   - target: all(any(dtp, sep, smc, key_manager, uart, system_timer_octs, entropy_source), any(not(synth), emulation))
     files:
       - hw/common/ocah_prim_generic/rtl/prim_and3.sv
-      - hw/common/ocah_prim_generic/rtl/prim_ao222.sv
       - hw/common/ocah_prim_generic/rtl/prim_clock_nand2.sv
-      - hw/common/ocah_prim_generic/rtl/prim_flop_3sync.sv
-      - hw/common/ocah_prim_generic/rtl/prim_flop_3sync_r.sv
       - hw/common/ocah_prim_generic/rtl/prim_flop_3sync_s.sv
       - hw/common/ocah_prim_generic/rtl/prim_flop_4sync.sv
-      - hw/common/ocah_prim_generic/rtl/prim_flop_4sync_r.sv
       - hw/common/ocah_prim_generic/rtl/prim_flop_4sync_s.sv
       - hw/common/ocah_prim_generic/rtl/prim_latch_n.sv
-      - hw/common/ocah_prim_generic/rtl/prim_metastab_hardened_dffr.sv
       - hw/common/ocah_prim_generic/rtl/prim_nand4.sv
       - hw/common/ocah_prim_generic/rtl/prim_nor4.sv
       - hw/common/ocah_prim_generic/rtl/prim_or2.sv
@@ -1594,8 +1602,9 @@ sources:
       - hw/sys/smc/rtl/smc_reset_unit/rtl/smc_subsystem_resets.sv
   - target: all(dtp, sep, smc)
     files:
-      - hw/sys/smu/rtl/smu.sv
       - hw/sys/smu/rtl/smu_axi_xbar.sv
+      - hw/sys/smu/rtl/sep_dtp_wrap.sv
+      - hw/sys/smu/rtl/smu.sv
   # Reference wrappers are additive to their corresponding subsystem targets.
   - target: any(sep_wrapper, smc_wrapper, smu_wrapper)
     files:

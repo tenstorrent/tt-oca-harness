@@ -1,0 +1,42 @@
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
+
+schema_version = 1
+
+# prim_refclk_count_w_cdc IP-level scenarios: the same reload test at two
+# out_clk:refclk ratios, with the synchronizer delay model on.
+
+[[tests]]
+name = "refclk_count_reload_2to1"
+module = { cocotb = "refclk_count_reload_test" }
+seed = 1
+timeout_sec = 600
+tags = ["smoke", "ci"]
+run_modes = ["smoke"]
+args = ["+cdc_instrumentation_enabled=1", "+out_clk_ratio=2"]
+
+[[tests]]
+name = "refclk_count_reload_5to1"
+module = { cocotb = "refclk_count_reload_test" }
+seed = 1
+timeout_sec = 600
+tags = ["smoke", "ci"]
+run_modes = ["smoke"]
+args = ["+cdc_instrumentation_enabled=1", "+out_clk_ratio=5"]
+
+[[tests]]
+name = "refclk_count_reload_1to1"
+module = { cocotb = "refclk_count_reload_test" }
+seed = 1
+timeout_sec = 600
+tags = ["smoke", "ci"]
+run_modes = ["smoke"]
+args = ["+out_clk_ratio=1"]
+
+[[groups]]
+name = "smoke"
+tests = ["refclk_count_reload_2to1", "refclk_count_reload_5to1", "refclk_count_reload_1to1"]
+
+[[groups]]
+name = "all"
+tests = ["refclk_count_reload_2to1", "refclk_count_reload_5to1", "refclk_count_reload_1to1"]

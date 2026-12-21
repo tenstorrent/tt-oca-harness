@@ -49,7 +49,7 @@ The leaf also grades the read-error lifecycle on the same interface:
   of a different spare word staged with a different value, completes with no
   error and that word's sensed value, not the timed-out word; a second
   timed-out read sets the error again (CTRL-READ-ERR-SET), the error still reads
-  1 after the cleanup writes (CTRL-READ-ERR-RETRY-ENTRY), and a retry of the
+  1 after the cleanup writes (GUARD-READ-ERR-CLEAR-SUCCESS-ENTRY), and a retry of the
   timed-out word completes with no error and its sensed value
   (CHK-READ-ERR-TIMEOUT-ARMED, -TIMEOUT, -CLEAR-REQUEST, -CLEAR-SUCCESS);
 * with secure_tm latched, a read retires with the error set and zero data
@@ -250,16 +250,18 @@ class sep_efuse_illegal_state_fail_closed_test(sep_base_test):
         _, _, _, data = await self._read_probe()
         rd_data = await self._csr(SepAxiOp.READ, _READ_DATA)
         assert data == rd_data == self._sensed_recovery_word, (
-            "CHK-READ-ERR-TIMEOUT-ARMED FAIL: CTRL-MISSING READ-ERR-ARMED-PRE: "
-            "the read before the armed read left "
+            f"CTRL-READ-ERR-TIMEOUT-ARMED-PRE FAIL: the read before the armed read left "
             f"data={data:#010x} read_data={rd_data:#010x}, expected the recovery word "
             f"{self._sensed_recovery_word:#010x}"
         )
         self.logger.info(
-            "CTRL-READ-ERR-ARMED-PRE seen: data=%#010x read_data=%#010x exp=%#010x",
+            "CTRL-READ-ERR-TIMEOUT-ARMED-PRE PASS: the read before the armed read left "
+            "addr=%#x data=%#010x read_data=%#010x exp=%#010x (control word %#010x)",
+            self._recovery_word * 32,
             data,
             rd_data,
             self._sensed_recovery_word,
+            self._sensed_control_word,
         )
 
         # With the timeout enabled at its reset count, a read completes
@@ -316,14 +318,15 @@ class sep_efuse_illegal_state_fail_closed_test(sep_base_test):
         await self._timed_out_read("CTRL-READ-ERR-SET")
         await self._csr(SepAxiOp.WRITE, _READ_TIMEOUT, 0)
         await self._csr(SepAxiOp.WRITE, _READ_CTRL, 0)
-        # The retry must enter with the error still set, or its clear proves nothing.
+        # The retry must enter with the error of the timed-out read still set,
+        # or a pass would not show that the successful read cleared it.
         _, _, err_before, _ = await self._read_probe()
         assert err_before == 1, (
-            f"CTRL-MISSING READ-ERR-RETRY-ENTRY: efuse_read_error_o={err_before} after the "
-            "cleanup writes and before the retry go, expected 1"
+            f"GUARD-READ-ERR-CLEAR-SUCCESS-ENTRY FAIL: read_error_o={err_before} after the "
+            "cleanup writes and before the retry, want 1, so the retry cannot show the clear"
         )
         self.logger.info(
-            "CTRL-READ-ERR-RETRY-ENTRY seen: efuse_read_error_o=%d before the retry go",
+            "GUARD-READ-ERR-CLEAR-SUCCESS-ENTRY PASS: read_error_o=%d before the retry",
             err_before,
         )
         held = await self._kick_and_catch("read", self._control_word * 32)
@@ -465,22 +468,20 @@ class sep_efuse_illegal_state_fail_closed_test(sep_base_test):
         await self._csr(SepAxiOp.WRITE, _READ_ADDR, addr)
         await self._csr(SepAxiOp.WRITE, _READ_CTRL, _GO | _ENABLE)
         done, busy, err, data = await self._await_read_done()
+        fields = f"done={done} busy={busy} err={err} data={data:#010x}"
         assert (done, busy, err) == (1, 0, 1), (
-            f"CHK-READ-ERR-BLOCKED FAIL: a guard-blocked read reported done={done} "
-            f"busy={busy} error={err}, expected 1/0/1"
+            f"CHK-READ-ERR-BLOCKED FAIL: a guard-blocked read reported {fields}, "
+            "expected done/busy/err 1/0/1"
         )
         assert data == 0, (
-            f"CHK-READ-ERR-BLOCKED FAIL: a blocked read returned {data:#010x}, expected "
-            "zero -- a refused read must not hand back fuse content"
+            f"CHK-READ-ERR-BLOCKED FAIL: a blocked read reported {fields}, expected "
+            "zero data -- a refused read must not hand back fuse content"
         )
         await self._csr(SepAxiOp.WRITE, _READ_CTRL, 0)
         self.logger.info(
-            "CHK-READ-ERR-BLOCKED PASS: a read refused while secure_tm is latched "
-            "retires with error set and zero data: done=%d busy=%d err=%d data=%#010x",
-            done,
-            busy,
-            err,
-            data,
+            "CHK-READ-ERR-BLOCKED PASS: %s; a read refused while secure_tm is latched "
+            "retires with error set and zero data",
+            fields,
         )
 
     async def _assert_program_alive(self, bit_offset: int) -> None:
@@ -565,11 +566,10 @@ class sep_efuse_illegal_state_fail_closed_test(sep_base_test):
 
         # Wait for the interface to retire and then leave margin.
         #
-        # NOTE: the shared channel is NOT idle at this point. An interface that
-        # withdraws a command the shim has already accepted leaves the shim's
-        # write FSM parked in its APB wait state, and it stays there until the
-        # next fuse resense -- see the sep_efuse_illegal_state_fail_closed_test
-        # section of hw/sys/sep/dv/docs/SEP_VPLAN.adoc.
+        # NOTE: the shared channel can still be busy at this point. The reference
+        # SHIM runs a command it has started to its end when the interface
+        # withdraws it, and sends no response for it
+        # (hw/ip/efuse/doc/interface.adoc:120-126).
         # This leaf waits on the interface outputs it grades, and the legs that
         # follow each resense before they need the channel.
         dut = cocotb.top
@@ -649,9 +649,10 @@ class sep_efuse_illegal_state_fail_closed_test(sep_base_test):
         """Force an illegal code for one cycle and grade the error it reports.
 
         The read leg injects while a real read is in flight with its request
-        asserted. The program leg injects into an idle interface: aborting an
-        accepted program parks the example shim's write FSM (see the VPLAN
-        section of this test).
+        asserted. The program leg injects into an idle interface: the reference
+        SHIM completes the bank access of a withdrawn program
+        (hw/ip/efuse/doc/interface.adoc:120-126), so an in-flight injection
+        would program its bit.
         """
         dut = cocotb.top
         en = getattr(dut, f"efuse_{which}_state_inject_en_i")
@@ -870,10 +871,11 @@ class sep_efuse_illegal_state_fail_closed_test(sep_base_test):
                 # in ReadOnly; leave it before the reset drives rst_ni.
                 await RisingEdge(cocotb.top.clk_i)
                 await self.resense(max_cycles=_MAX_SENSE_CYCLES)
-            # Idle window, not in flight. Aborting an ACCEPTED program parks the
-            # example shim's write FSM (see the VPLAN section of this test), and
-            # every later leg that resenses would then read a corrupted shadow
-            # word. The read leg is the one that logs a withdrawal.
+            # Idle window, not in flight. The reference SHIM completes the bank
+            # access of a withdrawn program (hw/ip/efuse/doc/interface.adoc:120-126),
+            # so an in-flight injection would program its bit, and every later leg
+            # that resenses would read a shadow word the golden does not hold. The
+            # read leg is the one that logs a withdrawal.
             await self._inject(
                 "program",
                 state,

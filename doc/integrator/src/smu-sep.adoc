@@ -70,10 +70,11 @@ domain, such as SMC registers or external memory. The `smn_inbound_axi` slave
 interface accepts requests from system masters requiring access to SEP-managed
 resources. System masters must access SEP register regions with single-beat
 transactions. The system boots before SEP and must send no request on
-`smn_inbound_axi` while SEP is in reset: until the boot-qualified SEP reset
-releases, the port accepts AW, AR and W beats and discards them without a
-response. Such a request never completes, and in the SMU the ID-width converter
-in front of the port keeps its ID outstanding. After the release, the inbound
+`smn_inbound_axi` while SEP is in reset, including while the JTAG SEP reset
+override holds it: the port accepts AW, AR and W beats and discards them without
+a response. Such a request never completes, and in the SMU the ID-width
+converter in front of the port keeps its ID outstanding. Only a primary reset
+clears it. After the SEP reset releases, the inbound
 filter answers every request with DECERR until SEP firmware enables a matching
 entry or SEP-scope debug bypasses the filter. The `sep_ext_to_smc_axi` output
 provides a dedicated AXI path for SEP-to-SMC transactions, connecting to the

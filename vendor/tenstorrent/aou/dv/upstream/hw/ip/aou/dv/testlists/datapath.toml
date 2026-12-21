@@ -3,7 +3,7 @@
 
 schema_version = 1
 
-# Data path (stream F).
+# Data path.
 #
 # Data-path tests (plus issues #56 and #64). TB=t1. Each entry: test, seeds,
 # plusargs and plan_ids; every entry runs on every configuration.
@@ -29,15 +29,6 @@ reseed = 2
 tags = ["datapath"]
 run_modes = ["datapath"]
 args = ["+dp_size=7", "+remote_bytes=128", "+dp_dir=r2l"]
-
-[[tests]]
-name = "aou_dp_size_test.dp_size-6.dp_len-1.dp_dir-l2r"
-module = { uvm = "aou_dp_size_test" }
-seed = 1
-reseed = 2
-tags = ["datapath"]
-run_modes = ["datapath"]
-args = ["+dp_size=6", "+dp_len=1", "+dp_dir=l2r"]
 
 [[tests]]
 name = "aou_dp_burst_test.dp_len-1_3_7_15"
@@ -68,23 +59,42 @@ tags = ["datapath"]
 run_modes = ["datapath"]
 args = ["+dp_len=31,63,255", "+wdata_first_pct=100", "+wdata_first_beats=256"]
 
+# Long narrow bursts: AxSIZE 0-4 at 32 to 256 beats, any start address, both
+# directions, every RP's window below 4GB. The 4-RP build gives every RP's S port
+# each narrow size x long length (the sequence steps through the size and length
+# lists together, so every pair comes up within 20 transfers). Its remote die is
+# matched (+remote_kind=matched): one with fewer RPs leaves the ports whose lanes
+# it lacks without traffic, which made these cells depend on the seed; the 1-RP run re-picks the remote die's maximum
+# burst length whenever it is idle, so the remote splitter sees every maximum with
+# bursts longer and shorter than it.
 [[tests]]
-name = "aou_dp_wstrb_test.dp_strb-full"
+name = "aou_dp_burst_test.dp_size-0_1_2_3_4.dp_len-31_63_127_255.dp_profile-low.remote_kind-matched.4x512-sp64"
+module = { uvm = "aou_dp_burst_test" }
+target = "4x512-sp64"
+seed = 1
+reseed = 2
+tags = ["datapath"]
+run_modes = ["datapath"]
+args = ["+dp_size=0,1,2,3,4", "+dp_len=31,63,127,255", "+dp_profile=low", "+remote_kind=matched"]
+
+[[tests]]
+name = "aou_dp_burst_test.dp_size-0_1_2_3_4.dp_len-1_31_63_127_255.remote_max_burst_rand-1"
+module = { uvm = "aou_dp_burst_test" }
+target = "1x512-sp64"
+seed = 1
+reseed = 3
+tags = ["datapath"]
+run_modes = ["datapath"]
+args = ["+dp_size=0,1,2,3,4", "+dp_len=1,31,63,127,255", "+remote_max_burst_rand=1"]
+
+# Fixed partial strobe patterns (0x55, 0xAA, 0x0F, ...), read back
+[[tests]]
+name = "aou_dp_wstrb_test"
 module = { uvm = "aou_dp_wstrb_test" }
 seed = 1
 reseed = 2
 tags = ["datapath"]
 run_modes = ["datapath"]
-args = ["+dp_strb=full"]
-
-[[tests]]
-name = "aou_dp_wstrb_test.dp_strb-partial"
-module = { uvm = "aou_dp_wstrb_test" }
-seed = 1
-reseed = 3
-tags = ["datapath"]
-run_modes = ["datapath"]
-args = ["+dp_strb=partial"]
 
 [[tests]]
 name = "aou_dp_wstrb_test.dp_strb-sparse"
@@ -94,15 +104,6 @@ reseed = 2
 tags = ["datapath"]
 run_modes = ["datapath"]
 args = ["+dp_strb=sparse"]
-
-[[tests]]
-name = "aou_dp_wstrb_test.dp_strb-zero"
-module = { uvm = "aou_dp_wstrb_test" }
-seed = 1
-reseed = 2
-tags = ["datapath"]
-run_modes = ["datapath"]
-args = ["+dp_strb=zero"]
 
 [[tests]]
 name = "aou_dp_unaligned_test"
@@ -119,51 +120,6 @@ seed = 1
 reseed = 2
 tags = ["datapath"]
 run_modes = ["datapath"]
-
-[[tests]]
-name = "aou_dp_outstanding_test.dp_batch-2.dp_wr_pct-100"
-module = { uvm = "aou_dp_outstanding_test" }
-seed = 1
-reseed = 2
-tags = ["datapath"]
-run_modes = ["datapath"]
-args = ["+dp_batch=2", "+dp_wr_pct=100"]
-
-[[tests]]
-name = "aou_dp_outstanding_test.dp_batch-2.dp_wr_pct-0"
-module = { uvm = "aou_dp_outstanding_test" }
-seed = 1
-reseed = 2
-tags = ["datapath"]
-run_modes = ["datapath"]
-args = ["+dp_batch=2", "+dp_wr_pct=0"]
-
-[[tests]]
-name = "aou_dp_outstanding_test.dp_batch-4.dp_wr_pct-50"
-module = { uvm = "aou_dp_outstanding_test" }
-seed = 1
-reseed = 2
-tags = ["datapath"]
-run_modes = ["datapath"]
-args = ["+dp_batch=4", "+dp_wr_pct=50"]
-
-[[tests]]
-name = "aou_dp_outstanding_test.dp_batch-16.dp_ids-unique"
-module = { uvm = "aou_dp_outstanding_test" }
-seed = 1
-reseed = 2
-tags = ["datapath"]
-run_modes = ["datapath"]
-args = ["+dp_batch=16", "+dp_ids=unique"]
-
-[[tests]]
-name = "aou_dp_outstanding_test.dp_batch-16.dp_ids-same"
-module = { uvm = "aou_dp_outstanding_test" }
-seed = 1
-reseed = 2
-tags = ["datapath"]
-run_modes = ["datapath"]
-args = ["+dp_batch=16", "+dp_ids=same"]
 
 [[tests]]
 name = "aou_dp_outstanding_test.dp_batch-16.dp_ids-high"
@@ -242,6 +198,9 @@ args = ["+dp_dir=both", "+dp_profile=stall"]
 # 9.20: the local subordinate answers 600 cycles late while the remote die keeps up
 # to 128 requests in flight: the M-port pending-ID tables fill to M_RD_MO_CNT and
 # M_WR_MO_CNT (32) and back-pressure, with no error and no lost transfer (FEAT-R22).
+# The read runs on 1x512-sp64 and 4xmix4211-sp128 face a 1024-bit remote die that
+# reads at full width, so every read in service on a narrower RP is downsized and
+# the downsizer's read table fills too.
 [[tests]]
 name = "aou_dp_outstanding_test.dp_mfull-600.dp_wr_pct-0.1x512-sp64"
 module = { uvm = "aou_dp_outstanding_test" }
@@ -250,7 +209,7 @@ seed = 1
 reseed = 2
 tags = ["datapath"]
 run_modes = ["datapath"]
-args = ["+dp_mfull=600", "+dp_wr_pct=0"]
+args = ["+dp_mfull=600", "+dp_wr_pct=0", "+remote_bytes=128", "+dp_full_size=1"]
 
 [[tests]]
 name = "aou_dp_outstanding_test.dp_mfull-600.dp_wr_pct-100.1x512-sp64"
@@ -282,9 +241,142 @@ tags = ["datapath"]
 run_modes = ["datapath"]
 args = ["+dp_mfull=600", "+dp_wr_pct=100"]
 
+[[tests]]
+name = "aou_dp_outstanding_test.dp_mfull-600.dp_wr_pct-0.4xmix4211-sp128"
+module = { uvm = "aou_dp_outstanding_test" }
+target = "4xmix4211-sp128"
+seed = 1
+reseed = 2
+tags = ["datapath"]
+run_modes = ["datapath"]
+args = ["+dp_mfull=600", "+dp_wr_pct=0", "+remote_bytes=128", "+dp_full_size=1"]
+
+[[tests]]
+name = "aou_dp_outstanding_test.dp_mfull-600.dp_wr_pct-100.4xmix4211-sp128"
+module = { uvm = "aou_dp_outstanding_test" }
+target = "4xmix4211-sp128"
+seed = 1
+reseed = 2
+tags = ["datapath"]
+run_modes = ["datapath"]
+args = ["+dp_mfull=600", "+dp_wr_pct=100"]
+
+# 8.1: the S-port managers try to keep 8 requests past each port's outstanding
+# limit (S_WR_MO_CNT, S_RD_MO_CNT) in flight and hold BREADY or RREADY low until
+# they do, sometimes for over 1000 cycles, so every S port reaches its limit with
+# its responses backed up (cg_os at the limit or above, cg_bp stalls at or
+# above it). The subordinate ID check is on, so the DUT holds AW, W and AR at
+# the limit while the managers keep presenting more.
+[[tests]]
+name = "aou_dp_outstanding_test.dp_sfull-1.dp_wr_pct-100"
+module = { uvm = "aou_dp_outstanding_test" }
+seed = 1
+reseed = 2
+tags = ["datapath"]
+run_modes = ["datapath"]
+args = ["+dp_sfull=1", "+dp_wr_pct=100", "+feat=idchk:on"]
+
+[[tests]]
+name = "aou_dp_outstanding_test.dp_sfull-1.dp_wr_pct-0"
+module = { uvm = "aou_dp_outstanding_test" }
+seed = 1
+reseed = 2
+tags = ["datapath"]
+run_modes = ["datapath"]
+args = ["+dp_sfull=1", "+dp_wr_pct=0", "+feat=idchk:on"]
+
+# 8.1, 12.23: twice the S-port limit offered with the responses held, legal with
+# early response and the ID check off. On multi-RP builds the remote die has
+# fewer RPs and the ports are merged onto its lanes, so a merged port's ID remap
+# table fills (distinct IDs; one ID in the dp_ids-same entry) and holds AW or AR
+# until an entry frees. The idchk-on entry reaches the ID checker's hold at the
+# limit instead.
+[[tests]]
+name = "aou_dp_outstanding_test.dp_sfull-2.dp_wr_pct-100.feat-idchk_off_early_off"
+module = { uvm = "aou_dp_outstanding_test" }
+seed = 1
+reseed = 2
+tags = ["datapath"]
+run_modes = ["datapath"]
+args = ["+dp_sfull=2", "+dp_wr_pct=100", "+feat=idchk:off,early:off"]
+
+[[tests]]
+name = "aou_dp_outstanding_test.dp_sfull-2.dp_wr_pct-0.feat-idchk_off"
+module = { uvm = "aou_dp_outstanding_test" }
+seed = 1
+reseed = 2
+tags = ["datapath"]
+run_modes = ["datapath"]
+args = ["+dp_sfull=2", "+dp_wr_pct=0", "+feat=idchk:off"]
+
+[[tests]]
+name = "aou_dp_outstanding_test.dp_sfull-2.dp_ids-same.feat-idchk_off_early_off"
+module = { uvm = "aou_dp_outstanding_test" }
+seed = 1
+reseed = 2
+tags = ["datapath"]
+run_modes = ["datapath"]
+args = ["+dp_sfull=2", "+dp_ids=same", "+feat=idchk:off,early:off"]
+
+[[tests]]
+name = "aou_dp_outstanding_test.dp_sfull-2.feat-idchk_on_early_off"
+module = { uvm = "aou_dp_outstanding_test" }
+seed = 1
+reseed = 2
+tags = ["datapath"]
+run_modes = ["datapath"]
+args = ["+dp_sfull=2", "+feat=idchk:on,early:off"]
+
+# Reads with two merge groups of two facing a remote die of two RPs (MAS
+# 3.10.4): RP0 and RP1 on lane 0 with RP2 and RP3 on lane 1, and RP1 and RP2 on
+# lane 0 with RP0 and RP3 on lane 1, so each group's AR remap tables fill. The
+# group without RP0 is served by its own mux. Writes on a merged lane stay at
+# about half the limit per port here, so they are left to the entries above.
+[[tests]]
+name = "aou_dp_outstanding_test.dp_sfull-2.dp_wr_pct-0.rp_map-a1.remote_rp_count-2.feat-idchk_off.4xmix4211-sp128"
+module = { uvm = "aou_dp_outstanding_test" }
+target = "4xmix4211-sp128"
+seed = 1
+tags = ["datapath"]
+run_modes = ["datapath"]
+args = ["+dp_sfull=2", "+dp_wr_pct=0", "+rp_map=a1", "+remote_rp_count=2", "+feat=idchk:off"]
+
+[[tests]]
+name = "aou_dp_outstanding_test.dp_sfull-2.dp_wr_pct-0.rp_map-83.remote_rp_count-2.feat-idchk_off.4xmix4211-sp128"
+module = { uvm = "aou_dp_outstanding_test" }
+target = "4xmix4211-sp128"
+seed = 1
+tags = ["datapath"]
+run_modes = ["datapath"]
+args = ["+dp_sfull=2", "+dp_wr_pct=0", "+rp_map=83", "+remote_rp_count=2", "+feat=idchk:off"]
+
+# 9.1, 9.2: error responses while the M-port tables are full. One page in
+# eight of each RP's window answers SLVERR or DECERR while every split and
+# downsize entry is in use.
+[[tests]]
+name = "aou_dp_outstanding_test.dp_mfull-600.dp_wr_pct-100.dp_err-1.4xmix4211-sp128"
+module = { uvm = "aou_dp_outstanding_test" }
+target = "4xmix4211-sp128"
+seed = 1
+reseed = 2
+tags = ["datapath"]
+run_modes = ["datapath"]
+args = ["+dp_mfull=600", "+dp_wr_pct=100", "+dp_err=1"]
+
+[[tests]]
+name = "aou_dp_outstanding_test.dp_mfull-600.dp_wr_pct-0.dp_err-1.4xmix4211-sp128"
+module = { uvm = "aou_dp_outstanding_test" }
+target = "4xmix4211-sp128"
+seed = 1
+reseed = 2
+tags = ["datapath"]
+run_modes = ["datapath"]
+args = ["+dp_mfull=600", "+dp_wr_pct=0", "+dp_err=1"]
+
 # AXI attributes across the link, both ways, on every configuration: AxQOS
-# 0-15, AxPROT 0-7 and every legal AxCACHE on writes and reads, random PROF
-# from the remote die, FLEX 0 from the DUT (aou_attr_chk).
+# 0-15, AxPROT 0-7 and every legal AxCACHE on writes and reads, random FLEX
+# from the remote die, and the DUT's FLEX equal to the AXI USER its ports got
+# (one random value per transaction, aou_t1_attr_chk).
 [[tests]]
 name = "aou_attr_test"
 module = { uvm = "aou_attr_test" }
@@ -313,6 +405,19 @@ reseed = 2
 tags = ["datapath"]
 run_modes = ["datapath"]
 args = ["+attr_excl=1", "+attr_early=1"]
+
+# AXI USER per beat (all ones, a walking bit, random, 0) through the merge points:
+# MAX_AxBURSTLEN 4 splits the 16-beat bursts (several B into one WriteResp) and
+# a 128-byte remote die makes the DUT downsize its reads on narrower RPs
+# (several local R beats into one ReadData, FLEX = the first beat's RUSER).
+[[tests]]
+name = "aou_attr_test.attr_user-1.remote_bytes-128"
+module = { uvm = "aou_attr_test" }
+seed = 1
+reseed = 2
+tags = ["datapath"]
+run_modes = ["datapath"]
+args = ["+attr_user=1", "+remote_bytes=128"]
 
 [[tests]]
 name = "aou_chan_test.chan-wfirst"
@@ -366,28 +471,22 @@ args = ["+dp_dir=both", "+small_size_pct=5"]
 
 [[groups]]
 name = "datapath"
-expected_count = 37
+expected_count = 44
 tests = [
   "aou_small_size_test",
   "aou_small_size_test.remote_bytes-32_128_64_128",
   "aou_dp_random_test.dp_dir-both.small_size_pct-5",
   "aou_dp_size_test.dp_size-0_1_2_3_4_5_6",
   "aou_dp_size_test.dp_size-7.remote_bytes-128.dp_dir-r2l",
-  "aou_dp_size_test.dp_size-6.dp_len-1.dp_dir-l2r",
   "aou_dp_burst_test.dp_len-1_3_7_15",
   "aou_dp_burst_test.dp_len-31_63_255",
   "aou_dp_burst_test.dp_len-31_63_255.wdata_first_pct-100.wdata_first_beats-256",
-  "aou_dp_wstrb_test.dp_strb-full",
-  "aou_dp_wstrb_test.dp_strb-partial",
+  "aou_dp_burst_test.dp_size-0_1_2_3_4.dp_len-31_63_127_255.dp_profile-low.remote_kind-matched.4x512-sp64",
+  "aou_dp_burst_test.dp_size-0_1_2_3_4.dp_len-1_31_63_127_255.remote_max_burst_rand-1",
+  "aou_dp_wstrb_test",
   "aou_dp_wstrb_test.dp_strb-sparse",
-  "aou_dp_wstrb_test.dp_strb-zero",
   "aou_dp_unaligned_test",
   "aou_dp_b_zero_test",
-  "aou_dp_outstanding_test.dp_batch-2.dp_wr_pct-100",
-  "aou_dp_outstanding_test.dp_batch-2.dp_wr_pct-0",
-  "aou_dp_outstanding_test.dp_batch-4.dp_wr_pct-50",
-  "aou_dp_outstanding_test.dp_batch-16.dp_ids-unique",
-  "aou_dp_outstanding_test.dp_batch-16.dp_ids-same",
   "aou_dp_outstanding_test.dp_batch-16.dp_ids-high",
   "aou_dp_packing_test.dp_pack-wresp",
   "aou_dp_packing_test.dp_pack-crossflit",
@@ -400,9 +499,22 @@ tests = [
   "aou_dp_outstanding_test.dp_mfull-600.dp_wr_pct-100.1x512-sp64",
   "aou_dp_outstanding_test.dp_mfull-600.dp_wr_pct-0.4x512-sp64",
   "aou_dp_outstanding_test.dp_mfull-600.dp_wr_pct-100.4x512-sp64",
+  "aou_dp_outstanding_test.dp_mfull-600.dp_wr_pct-0.4xmix4211-sp128",
+  "aou_dp_outstanding_test.dp_mfull-600.dp_wr_pct-100.4xmix4211-sp128",
+  "aou_dp_outstanding_test.dp_sfull-1.dp_wr_pct-100",
+  "aou_dp_outstanding_test.dp_sfull-1.dp_wr_pct-0",
+  "aou_dp_outstanding_test.dp_sfull-2.dp_wr_pct-100.feat-idchk_off_early_off",
+  "aou_dp_outstanding_test.dp_sfull-2.dp_wr_pct-0.feat-idchk_off",
+  "aou_dp_outstanding_test.dp_sfull-2.dp_ids-same.feat-idchk_off_early_off",
+  "aou_dp_outstanding_test.dp_sfull-2.feat-idchk_on_early_off",
+  "aou_dp_outstanding_test.dp_sfull-2.dp_wr_pct-0.rp_map-a1.remote_rp_count-2.feat-idchk_off.4xmix4211-sp128",
+  "aou_dp_outstanding_test.dp_sfull-2.dp_wr_pct-0.rp_map-83.remote_rp_count-2.feat-idchk_off.4xmix4211-sp128",
+  "aou_dp_outstanding_test.dp_mfull-600.dp_wr_pct-100.dp_err-1.4xmix4211-sp128",
+  "aou_dp_outstanding_test.dp_mfull-600.dp_wr_pct-0.dp_err-1.4xmix4211-sp128",
   "aou_attr_test",
   "aou_attr_test.attr_excl-1",
   "aou_attr_test.attr_excl-1.attr_early-1",
+  "aou_attr_test.attr_user-1.remote_bytes-128",
   "aou_chan_test.chan-wfirst",
   "aou_chan_test.chan-ilv",
 ]

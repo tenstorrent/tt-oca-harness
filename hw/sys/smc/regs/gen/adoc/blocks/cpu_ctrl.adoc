@@ -30,6 +30,7 @@ Per-core reset control and status, reset timing, chip configuration, mailbox, an
 | 0x20 | <<reg-{regmap-instance}-cpu_ctrl-RESET_CTRL,RESET_CTRL>> | RW a| -
 | 0x28 | <<reg-{regmap-instance}-cpu_ctrl-CORE_RESET_PULSE_COUNT,CORE_RESET_PULSE_COUNT>> | RW a| -
 | 0x30 | <<reg-{regmap-instance}-cpu_ctrl-RESET_TIMEOUT,RESET_TIMEOUT>> | RW a| -
+| 0x38 | <<reg-{regmap-instance}-cpu_ctrl-RESET_VECTOR_LOCK,RESET_VECTOR_LOCK>> | RW a| -
 | 0x40 | <<reg-{regmap-instance}-cpu_ctrl-REFERENCE_COUNTER,REFERENCE_COUNTER>> | RW a| -
 | 0x50 | <<reg-{regmap-instance}-cpu_ctrl-WDT_TIMEOUT,WDT_TIMEOUT>> | RW a| -
 | 0x58 | <<reg-{regmap-instance}-cpu_ctrl-WDT_TIMEOUT_RESET,WDT_TIMEOUT_RESET>> | RW a| -
@@ -60,10 +61,14 @@ register with an access that includes byte 0.
 |===
 | Bits | Field | Access | Reset | Description
 | 63:56 | `Reserved` | - | - a| Reserved
-| 55:0 | `vector` | RW | 0xC0040000 a| Boot address of core n, one register per core. Core n starts fetching here each
-time its reset releases, including the release when a warm reset ends, so a
-write takes effect at that core's next reset release; bit 0 is ignored. The
-register is on the primary reset and keeps its value across a warm reset.
+| 55:0 | `vector` | RW | 0xC0040000 a| Boot address of core n, one register per core. Until software writes it, the
+register reads the boot address the integration selects; the reset value is the
+address used when the integration selects none. Core n starts fetching here
+each time its reset releases, including the release when a warm reset ends, so
+a write takes effect at that core's next reset release; bit 0 is ignored. A
+written value survives a warm reset, and a cold or cool reset returns the
+register to the selected address. While RESET_VECTOR_LOCK is set, a write
+completes and changes nothing.
 |===
 
 [#reg-{regmap-instance}-cpu_ctrl-RESET_CTRL]
@@ -131,6 +136,20 @@ either after drain completes or after a force-mode timeout. Core resets are not 
 the drain completes, then apply it; 1 = force the uncore reset on timeout.
 | 15:0 | `timeout_value` | RW | 0x0 a| Cycles (clk_smc) a software uncore reset may stay pending (withheld, waiting
 for drain) before timeout. 0 = disabled, wait indefinitely. Core resets do not wait.
+|===
+
+[#reg-{regmap-instance}-cpu_ctrl-RESET_VECTOR_LOCK]
+=== RESET_VECTOR_LOCK
+
+[cols="1,3,1,1,6", options="header"]
+|===
+| Bits | Field | Access | Reset | Description
+| 63:1 | `Reserved` | - | - a| Reserved
+| 0 | `reset_vector_lock` | RW1S | 0x0 a| Write lock for every RESET_VECTOR. Writing 1 sets it, and every later RESET_VECTOR
+write then completes with OKAY and changes neither the register nor the core's
+boot address, until a cold or cool reset clears the lock. A warm reset keeps
+the lock and the locked values. Set it only once software has finished writing
+RESET_VECTOR.
 |===
 
 [#reg-{regmap-instance}-cpu_ctrl-REFERENCE_COUNTER]
@@ -235,13 +254,15 @@ test control values to firmware.
 |===
 | Bits | Field | Access | Reset | Description
 | 63:46 | `Reserved` | - | - a| Reserved
-| 45:40 | `num_mailboxes` | R | - a| -
-| 39:36 | `mailbox_depth` | R | - a| -
-| 35:33 | `num_cores` | R | - a| -
-| 32 | `no_output_remap` | R | - a| -
+| 45:40 | `num_mailboxes` | R | - a| Number of mailboxes, as a count.
+| 39:36 | `mailbox_depth` | R | - a| Entries per mailbox, as a count.
+| 35:33 | `num_cores` | R | - a| Number of CPU cores, as a count.
+| 32 | `no_output_remap` | R | - a| 1 when the SMC is built without output address remapping.
 | 31:26 | `sram_size` | R | - a| Total SRAM size is 2 ^ value bytes
-| 25:17 | `num_cpu_interrupts` | R | - a| -
-| 16:8 | `num_ext_interrupts` | R | - a| -
+| 25:17 | `num_cpu_interrupts` | R | - a| Number of interrupt lines from the SMC to the CPU cluster, as a count: the
+external inputs followed by the SMC-internal sources.
+| 16:8 | `num_ext_interrupts` | R | - a| Number of smc_ext_interrupts_i inputs, as a count. They are the lowest
+lines of the num_cpu_interrupts CPU interrupt lines.
 | 7:1 | `Reserved` | - | - a| Reserved
 | 0 | `chiplet_is_primary` | R | - a| Indicates if this chiplet is primary (1) or secondary (0). Driven by strap.
 |===
@@ -273,7 +294,7 @@ The written value is treated as a signed number using 2s compliment.
 [cols="1,3,1,1,6", options="header"]
 |===
 | Bits | Field | Access | Reset | Description
-| 63:0 | `dummy_rom_word_0` | RW | 0x145051300000517 a| Word 0 of a park loop for a core whose RESET_VECTOR points at DUMMY_ROM_0: the loop points mtvec at its own wfi, masks interrupts and waits. The words are writable by design with no lock, so software may replace the loop; a master that can write them can also write RESET_VECTOR and RESET_CTRL.
+| 63:0 | `dummy_rom_word_0` | RW | 0x145051300000517 a| Word 0 of a park loop for a core whose RESET_VECTOR points at DUMMY_ROM_0: the loop points mtvec at its own wfi, masks interrupts and waits. The words are writable by design with no lock, so software may replace the loop; a master that can write them can also write RESET_CTRL, and RESET_VECTOR while RESET_VECTOR_LOCK is clear.
 |===
 
 [#reg-{regmap-instance}-cpu_ctrl-DUMMY_ROM_1]
@@ -282,7 +303,7 @@ The written value is treated as a signed number using 2s compliment.
 [cols="1,3,1,1,6", options="header"]
 |===
 | Bits | Field | Access | Reset | Description
-| 63:0 | `dummy_rom_word_1` | RW | 0xFFF0069330551073 a| Word 1 of a park loop for a core whose RESET_VECTOR points at DUMMY_ROM_0: the loop points mtvec at its own wfi, masks interrupts and waits. The words are writable by design with no lock, so software may replace the loop; a master that can write them can also write RESET_VECTOR and RESET_CTRL.
+| 63:0 | `dummy_rom_word_1` | RW | 0xFFF0069330551073 a| Word 1 of a park loop for a core whose RESET_VECTOR points at DUMMY_ROM_0: the loop points mtvec at its own wfi, masks interrupts and waits. The words are writable by design with no lock, so software may replace the loop; a master that can write them can also write RESET_CTRL, and RESET_VECTOR while RESET_VECTOR_LOCK is clear.
 |===
 
 [#reg-{regmap-instance}-cpu_ctrl-DUMMY_ROM_2]
@@ -291,7 +312,7 @@ The written value is treated as a signed number using 2s compliment.
 [cols="1,3,1,1,6", options="header"]
 |===
 | Bits | Field | Access | Reset | Description
-| 63:0 | `dummy_rom_word_2` | RW | 0x105000733046B073 a| Word 2 of a park loop for a core whose RESET_VECTOR points at DUMMY_ROM_0: the loop points mtvec at its own wfi, masks interrupts and waits. The words are writable by design with no lock, so software may replace the loop; a master that can write them can also write RESET_VECTOR and RESET_CTRL.
+| 63:0 | `dummy_rom_word_2` | RW | 0x105000733046B073 a| Word 2 of a park loop for a core whose RESET_VECTOR points at DUMMY_ROM_0: the loop points mtvec at its own wfi, masks interrupts and waits. The words are writable by design with no lock, so software may replace the loop; a master that can write them can also write RESET_CTRL, and RESET_VECTOR while RESET_VECTOR_LOCK is clear.
 |===
 
 [#reg-{regmap-instance}-cpu_ctrl-DUMMY_ROM_3]
@@ -300,7 +321,7 @@ The written value is treated as a signed number using 2s compliment.
 [cols="1,3,1,1,6", options="header"]
 |===
 | Bits | Field | Access | Reset | Description
-| 63:0 | `dummy_rom_word_3` | RW | 0xFFDFF06F a| Word 3 of a park loop for a core whose RESET_VECTOR points at DUMMY_ROM_0: the loop points mtvec at its own wfi, masks interrupts and waits. The words are writable by design with no lock, so software may replace the loop; a master that can write them can also write RESET_VECTOR and RESET_CTRL.
+| 63:0 | `dummy_rom_word_3` | RW | 0xFFDFF06F a| Word 3 of a park loop for a core whose RESET_VECTOR points at DUMMY_ROM_0: the loop points mtvec at its own wfi, masks interrupts and waits. The words are writable by design with no lock, so software may replace the loop; a master that can write them can also write RESET_CTRL, and RESET_VECTOR while RESET_VECTOR_LOCK is clear.
 |===
 
 [#reg-{regmap-instance}-cpu_ctrl-DUMMY_ROM_NULL-]

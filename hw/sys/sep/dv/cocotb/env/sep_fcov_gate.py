@@ -1770,6 +1770,49 @@ def set_spi_tx_wm_pass(wm: int, log=None) -> bool:
     return _set_bound("spi_tx_wm_pass", wm, "FCOV-SPI-TX-WM-PASS", log)
 
 
+# Bits of ``u_sep_fcov.spi_fifo_qd_rd``: the STATUS counters a check compares.
+SPI_FIFO_QD_CMDQD = 0x1
+SPI_FIFO_QD_TXQD = 0x2
+SPI_FIFO_QD_RXQD = 0x4
+
+
+def set_spi_fifo_qd_graded_read(counters: int) -> bool:
+    """Write ``u_sep_fcov.spi_fifo_qd_rd`` (SPI_FIFO_QD_* bits, or 0).
+
+    The graded-read mark of ``sep_spi_fifo_stall_watermark_rand_test``. The
+    leaf writes the bits of the counters that a check of the leaf compares
+    immediately before such a STATUS read and 0 after it. A marked read with
+    ACTIVE = 1 inside the window of that owner holds the ACTIVE = 1 cell of
+    ``cp_depth_counter`` of each marked counter until the next
+    ``bump_spi_fifo_qd_pass``. The write is not logged, because the leaf
+    writes it around many reads. Same rules as ``graded_owner``: a no-op that
+    returns False on Verilator. On VCS a sampler without the variable is a
+    testbench error.
+    """
+    if counters < 0 or counters >> 3:
+        raise ValueError(f"spi_fifo_qd_rd 0x{counters:x} is not a set of SPI_FIFO_QD_* bits")
+    return _set_bound("spi_fifo_qd_rd", counters, "FCOV-SPI-FIFO-QD-RD")
+
+
+def bump_spi_fifo_qd_pass() -> bool:
+    """Add 1 to ``u_sep_fcov.spi_fifo_qd_pass``.
+
+    The pass strobe of ``sep_spi_fifo_stall_watermark_rand_test``: each change
+    samples the ``cp_depth_counter`` cells that the marked STATUS reads hold
+    (``set_spi_fifo_qd_graded_read``). Call only after every check of those
+    reads passed. Not logged, because the leaf calls it once per graded read.
+    Same rules as ``graded_owner``: a no-op that returns False on Verilator.
+    On VCS a sampler without the variable is a testbench error.
+    """
+    if _gate_handle() is None:
+        return False
+    fcov = cocotb.top.u_sep_fcov
+    if not hasattr(fcov, "spi_fifo_qd_pass"):
+        raise AttributeError("u_sep_fcov has no spi_fifo_qd_pass variable (cov/sv/sep_fcov.sv)")
+    fcov.spi_fifo_qd_pass.value = (int(fcov.spi_fifo_qd_pass.value) + 1) & 0xFFFF_FFFF
+    return True
+
+
 # Bits of ``u_sep_fcov.hs_mask_pass``.
 HS_MASK_PASS_MASK = 0x1  # cp_hs_mask, CHK-HS-MASKED / CHK-HS-STOP / CHK-HS-CLR
 HS_MASK_PASS_INTR_CLEAR = 0x2  # cp_intr_clear, CHK-HS-CLR

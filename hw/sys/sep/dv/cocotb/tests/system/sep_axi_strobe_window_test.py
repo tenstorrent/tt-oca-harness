@@ -12,6 +12,10 @@ lanes. The word is primed with a known value first and the expected result is
 computed from the AXI lane rule, so a stage that widens the strobe, drops it,
 or writes the whole beat fails the compare rather than looking normal.
 
+CTRL-STROBE-AW: s_axi presented every narrow write at its drawn AWADDR and
+AWSIZE, with WSTRB on the addressed byte lanes only; the line reports the
+count and fails the leaf unless it equals the number of narrow writes.
+
 INFO-OTBN-MEM-BUSY-ACCESS: the memory windows are OTBN IMEM and DMEM. The
 no_cpu run does not bring EDN up, so OTBN stays in its post-reset internal wipe
 (STATUS BUSY_SEC_WIPE_INT). The OTBN register text states that a busy OTBN
@@ -37,7 +41,7 @@ carry the LSU attributes: AxPROT 0b001 (hw/sys/sep/doc/cpu.adoc:86-95),
 AxCACHE 0b0000, the LSU value for a side-effect region (cpu.adoc:123-125; crt0
 marks the crypto region side-effect), AxREGION address[31:28] (cpu.adoc:125-126),
 ``SEP_SOURCE_ID`` in AxUSER (cpu.adoc:48-49) and in WUSER, which the LSU ties to
-the same value (hw/sys/sep/rtl/sep_cpu.sv:526). The AES host path converts AXI strobes
+the same value (hw/sys/sep/rtl/sep_cpu.sv:551). The AES host path converts AXI strobes
 into TL-UL byte masks, and the register definition decides which writes it
 permits (fabric.adoc:24-27, aes.adoc:29). A strobe that misses a byte the
 register owns is a partial write: the access receives SLVERR and the block's
@@ -91,25 +95,48 @@ contract), after the AES leg, with the owner window closed:
   CHK-ESRC-STROBE : a byte store to an entropy-source register keeps every
                    compared field outside its lane and writes the field bits
                    inside it, at a prime with the walked fields at 1 and at 0.
+                   End to end only: the host-path downsizer drops the ones on
+                   the other lanes before the register block, so the fill of a
+                   byte store never reaches the register.
   CHK-ESRC-FIPS-LOCK-HOLD : a byte store to lane 1 of FIPS_LOCK, with a one on
-                   the LOCK lane, leaves LOCK 0.
+                   the LOCK lane, leaves LOCK 0. End to end only, as for
+                   CHK-ESRC-STROBE.
   CTRL-ESRC-INTR-TEST-PRE : INTR_STATUS reads 0 after its clear, per lane.
   CHK-ESRC-INTR-TEST-LANE : a byte store of one lane's INTR_TEST bits sets
-                   that lane's INTR_STATUS bits and no other.
+                   that lane's INTR_STATUS bits and no other. End to end only,
+                   as for CHK-ESRC-STROBE.
   CHK-ESRC-INTR-STATUS-CLEAR : a write of one to those bits clears them.
   CTRL-ESRC-W1C-SET : INTR_STATUS reads every bit set after a full-word
                    INTR_TEST write.
   CHK-ESRC-W1C-LANE : byte stores to INTR_STATUS clear only their own lane's
                    bits, and with ALERT latched a lane-0 store of 0xFF to
                    MAIN_SM_STATUS, with ones on lane 1, leaves ALERT and ERR.
+                   End to end only, as for CHK-ESRC-STROBE.
   CTRL-ESRC-SM-ALERT-SET : MAIN_SM_STATUS.ALERT reads 1 after the
                    failing-window trip and CTRL.MODULE_ENABLE=0, before the
                    lane-0 store.
   CTRL-ESRC-SM-ALERT-W1C : MAIN_SM_STATUS.ALERT reads 0 after a lane-1 byte
                    store of one, with CTRL.MODULE_ENABLE at 0; the
                    MAIN_SM_STATUS lane-0 grade of CHK-ESRC-W1C-LANE follows it.
-  CTRL-ESRC-FIPS-LOCK-SET : the last access of the leg, a byte store of 0x01
-                   to lane 0 of FIPS_LOCK, reads LOCK back as 1.
+  CTRL-ESRC-FIPS-LOCK-SET : the last byte store of the leg, 0x01 to lane 0
+                   of FIPS_LOCK, reads LOCK back as 1.
+  CTRL-ESRC-UNSTROBED-PRE : each register of the unstrobed-lane leg reads its
+                   held value before its raw store.
+  CTRL-ESRC-UNSTROBED-PINS : each raw store showed one AW at the register with
+                   AWSIZE 2 and one W beat with the planned WSTRB, ones on
+                   every strobe-0 register lane, and WLAST 1 on s_axi.
+  CHK-ESRC-UNSTROBED-LANE : the register block's own handling of data on a
+                   strobe-0 lane. A full-width beat with ones on every strobe-0
+                   register lane leaves INTR_ENABLE, FIFO_CTRL, BIW_OBS_CTRL,
+                   NOISE_OBS_CTRL and CTRL at the held value, and INTR_STATUS,
+                   INTR_STATUS after INTR_TEST, and MAIN_SM_STATUS.ALERT at the
+                   held value or the full-word value, as IHI 0022 B1.1 allows;
+                   each cell is graded on its own outcome set, and whether the
+                   block uses the strobes is not graded. A strobed write of one
+                   then clears the latched bits. One cell PASS line per cell.
+  INFO-ESRC-UNSTROBED-FLUSH, INFO-ESRC-UNSTROBED-ERR,
+  INFO-ESRC-UNSTROBED-FIPS-LOCK : cells with data 1 on a strobe-0 lane whose
+                   end value is the same in every outcome or is not observed.
   CTRL-ESRC-FIFO-FILL : FIFO_STATUS.LEVEL is above 0, under driven noise,
                    within the poll bound.
   CTRL-ESRC-FIFO-POP : a FIFO_RDATA read moves FIFO_STATUS.RPTR by one.
@@ -122,8 +149,9 @@ contract), after the AES leg, with the owner window closed:
   CHK-ESRC-VALUE-WALK : the walked field bits read back as written.
   CHK-ESRC-DEBUG-SELECT-WALK : DEBUG_CTRL reads back every SELECT_SIGNAL value
                    0..255 and SELECT_FREQ_DIV 0..7 as written.
-  CTRL-ESRC-RW-OVERLAP : every read-write pair had both accesses in flight
-                   together.
+  CTRL-ESRC-RW-OVERLAP : every read-write pair has, on the s_axi pins, a clock
+                   in which the DEBUG_CTRL write (AW accepted) and the
+                   ALERT_THRESHOLD read (AR accepted) are both unanswered.
   CHK-ESRC-RW-PAIR : with a DEBUG_CTRL write and an ALERT_THRESHOLD read in
                    flight together, the write reads back as written and the
                    read returns the ALERT_THRESHOLD reset value, both OKAY.
@@ -138,7 +166,7 @@ from __future__ import annotations
 
 import cocotb
 import pyuvm
-from cocotb.triggers import ClockCycles, RisingEdge
+from cocotb.triggers import ClockCycles
 from env.sep_axi_agent import SepAxiOp
 from env.sep_decode_resp import RESP_CODE
 from env.sep_fabric_common import SEP_SOURCE_ID, lsu_attrs
@@ -149,9 +177,11 @@ from sep_base_test import sep_base_test
 from sep_reg_meta import AES, SEP_CPU_CTRL
 from seq_lib.sep_axi_access_seq import SepAxiAccessSeq, capture_addr_handshake, take_handshake
 from seq_lib.sep_axi_strobe_window_seq import (
+    BEAT_BYTES,
     SIZE_BYTES,
     SepAxiStrobeWindow,
     SepAxiStrobeWindowCfg,
+    capture_wstrb,
 )
 from seq_lib.sep_esrc_strobe_seq import SepEsrcStrobe, SepEsrcStrobeCfg
 
@@ -167,7 +197,6 @@ RESP_SLVERR = RESP_CODE["SLVERR"]
 # Seed salt of the AES sub-word leg: its draw does not shift the
 # SepAxiStrobeWindowCfg stream.
 _AES_SUBWORD_SALT = 0x4145_5332
-_BEAT_BYTES = 8
 
 _AES_IV_0 = AES.addr("IV_0_")
 _AES_STATUS = AES.addr("STATUS")
@@ -179,15 +208,6 @@ _PERIPH_ERR_CLEAR = SEP_CPU_CTRL.addr("PERIPH_BUS_ERR_CLEAR")
 _PERIPH_ERR_AES = SEP_CPU_CTRL.field_mask("PERIPH_BUS_ERR_STATUS", "aes")
 _PERIPH_CLEAR_AES = SEP_CPU_CTRL.field_mask("PERIPH_BUS_ERR_CLEAR", "aes")
 _AXSIZE = {1: 0, 2: 1, 4: 2}
-
-
-async def _capture_wstrb() -> int:
-    """WSTRB of the next W handshake on s_axi, sampled at the TB master port."""
-    dut = cocotb.top
-    while True:
-        await RisingEdge(dut.clk_i)
-        if dut.s_axi_wvalid.value == 1 and dut.s_axi_wready.value == 1:
-            return int(dut.s_axi_wstrb.value)
 
 
 @pyuvm.test()
@@ -204,6 +224,7 @@ class sep_axi_strobe_window_test(sep_base_test):
         "CHK-ESRC-VALUE-WALK",
         "CHK-ESRC-DEBUG-SELECT-WALK",
         "CHK-ESRC-RW-PAIR",
+        "CHK-ESRC-UNSTROBED-LANE",
     )
 
     async def run_scenario(self) -> None:
@@ -246,6 +267,18 @@ class sep_axi_strobe_window_test(sep_base_test):
                 f"CHK-STROBE FAIL: {len(fails)} failure(s); "
                 f"{sw.narrow_ok}/{len(cfg.writes)} narrow writes masked correctly"
             )
+
+        if sw.aw_seen != len(cfg.writes):
+            raise AssertionError(
+                f"CTRL-MISSING STROBE-AW: {sw.aw_seen} of {len(cfg.writes)} narrow writes "
+                "presented at the drawn address, AxSIZE and byte lanes"
+            )
+        self.logger.info(
+            "CTRL-STROBE-AW seen: %d of %d narrow writes presented on s_axi at the drawn "
+            "AWADDR and AWSIZE with WSTRB on the addressed byte lanes only",
+            sw.aw_seen,
+            len(cfg.writes),
+        )
 
         # Positive evidence: every narrow write ran and was compared.
         assert sw.narrow_ok == len(cfg.writes), (
@@ -304,11 +337,11 @@ class sep_axi_strobe_window_test(sep_base_test):
         """A store to IV_0 + ``off``; its AW and W are held against the drawn access."""
         addr = _AES_IV_0 + off
         aw_task = cocotb.start_soon(capture_addr_handshake("aw"))
-        w_task = cocotb.start_soon(_capture_wstrb())
+        w_task = cocotb.start_soon(capture_wstrb())
         seq = await self._lsu(SepAxiOp.WRITE, addr, nbytes, data, **kw)
         aw = take_handshake(aw_task)
         strb = take_handshake(w_task)
-        want_strb = ((1 << nbytes) - 1) << (addr % _BEAT_BYTES)
+        want_strb = ((1 << nbytes) - 1) << (addr % BEAT_BYTES)
         if aw is None or aw["addr"] != addr or aw["size"] != _AXSIZE[nbytes] or strb != want_strb:
             raise AssertionError(
                 f"CTRL-MISSING AES-SUBWORD-AW: drawn addr=0x{addr:08x} size={_AXSIZE[nbytes]} "

@@ -6133,3 +6133,136 @@ args = [
   "+smc_shadow_reg_preload={repo_root}/hw/sys/smc/dv/assets/default_efuse_shadow_reg.preload",
   "+sep_shadow_reg_preload={repo_root}/hw/sys/smu/dv/assets/sep_efuse_shadow_lc_prod_dis_all.preload",
 ]
+
+# SMU first-stage boot: SEP BL1 stages, measures and releases SMC BL1 (hw/sys/smu/bl1). These
+# leaves are development tests in their own group, outside `all`: no regression schedules them
+# and they earn no plan credit.
+#
+# The SEP holds SMC hart 0 in reset, then pulses it, and in each state reads RESET_CTRL and the
+# pulse count and reads and writes SMC SRAM, as SEP BL1 does. The SMC runs the arm ROM, which
+# writes its pass word and waits; a pulse reruns it.
+[[tests]]
+name = "smu_cpu_ctrl_core_reset_access_test"
+module = "smu_cpu_ctrl_core_reset_access_test"
+target = "compile_smu_chiplet"
+firmware = { name = "sep_smu_cpu_ctrl_core_reset_access", mode = "sep_dv_fw" }
+seed = 1
+timeout_sec = 300
+tags = ["firmware", "sep", "smc", "real_rtl", "real_fw", "smu_boot"]
+run_modes = ["sep_rtl"]
+args = [
+  "+smc_rom_image=smu_sep_arm.rom.hex",
+  "+smc_efuse_hex=smc_efuse_default.hex",
+  "+sep_efuse_hex=sep_efuse_default.hex",
+  "+sep_boot_rom_image=smu_sep_boot_rom.hex",
+  "+sep_itcm_hex=sep_smu_cpu_ctrl_core_reset_access.itcm.hex",
+  "+sep_dtcm_hex=sep_smu_cpu_ctrl_core_reset_access.dtcm.hex",
+  "+sep_sym=sep_smu_cpu_ctrl_core_reset_access.tcm.sym",
+  # +skip_fuse_sense: the image reads no OTP or eFuse data.
+  "+skip_fuse_sense",
+  "+smc_shadow_reg_preload={repo_root}/hw/sys/smc/dv/assets/default_efuse_shadow_reg.preload",
+  "+sep_shadow_reg_preload={repo_root}/hw/sys/smu/dv/assets/default_sep_efuse_shadow_reg.preload",
+]
+
+# The first-stage boot itself: the production SEP and SMC Boot ROMs, real fuse sense, and a boot
+# image staged in SMC SRAM at 0x10000 with its primary manifest at image offset 0x1000. The
+# bench stands in for the OCCP host by publishing the manifest (+smc_manifest_ready_offset,
+# hexadecimal). Both ROMs and SEP BL1 draw entropy, so the ESRC lanes are driven
+# (+esrc_noise_force).
+#
+# The secure boot: PROD fuses, the signed image, and the park on request.
+[[tests]]
+name = "smu_secure_boot_bl1_smc_sram_test"
+module = "smu_secure_boot_bl1_smc_sram_test"
+target = "compile_smu_chiplet"
+firmware = { name = "smu_bl1_image", mode = "smu_bl1_boot" }
+seed = 1
+timeout_sec = 10500
+tags = ["firmware", "sep", "smc", "real_rtl", "real_fw", "smu_boot", "secure_boot"]
+run_modes = ["sep_rtl_fuse_sense"]
+args = [
+  "+esrc_noise_force",
+  "+sep_boot_rom_image=boot_rom.vmem",
+  "+sep_no_tcm_preload",
+  "+smc_rom_image=prod_rom.bin64",
+  "+smc_scratch_ram_hex=smu_bl1_image.ecc.hex",
+  "+smc_manifest_ready_offset=11000",
+  "+sep_efuse_hex=sep_efuse_lc_prod.hex",
+  "+smc_efuse_hex=smc_efuse_generated.hex",
+]
+
+# The other two park paths and the confirmation timeout, on TEST_DEV fuses and non-secure images
+# so the ROM skips signature verification. Already parked: the ROM parks hart 0 when it sees the
+# manifest. Forced: the ROM never sees the park request, and SEP BL1's park limit is shortened.
+# Timeout: the SMC BL1 fixture never answers, and SEP BL1's confirmation limit is shortened.
+[[tests]]
+name = "smu_bl1_already_parked_test"
+module = "smu_bl1_already_parked_test"
+target = "compile_smu_chiplet"
+firmware = { name = "smu_bl1_non_secure_image", mode = "smu_bl1_boot" }
+seed = 1
+timeout_sec = 8700
+tags = ["firmware", "sep", "smc", "real_rtl", "real_fw", "smu_boot"]
+run_modes = ["sep_rtl_fuse_sense"]
+args = [
+  "+esrc_noise_force",
+  "+sep_boot_rom_image=boot_rom.vmem",
+  "+sep_no_tcm_preload",
+  "+smc_rom_image=prod_rom.bin64",
+  "+smc_scratch_ram_hex=smu_bl1_non_secure_image.ecc.hex",
+  "+smc_manifest_ready_offset=11000",
+  "+smc_park_with_manifest",
+  "+sep_efuse_hex=sep_efuse_lc_test_dev.hex",
+  "+smc_efuse_hex=smc_efuse_generated.hex",
+]
+
+[[tests]]
+name = "smu_bl1_park_forced_test"
+module = "smu_bl1_park_forced_test"
+target = "compile_smu_chiplet"
+firmware = { name = "smu_bl1_park_short_non_secure_image", mode = "smu_bl1_boot" }
+seed = 1
+timeout_sec = 8400
+tags = ["firmware", "sep", "smc", "real_rtl", "real_fw", "smu_boot"]
+run_modes = ["sep_rtl_fuse_sense"]
+args = [
+  "+esrc_noise_force",
+  "+sep_boot_rom_image=boot_rom.vmem",
+  "+sep_no_tcm_preload",
+  "+smc_rom_image=prod_rom.bin64",
+  "+smc_scratch_ram_hex=smu_bl1_park_short_non_secure_image.ecc.hex",
+  "+smc_manifest_ready_offset=11000",
+  "+smc_drop_park_request",
+  "+sep_efuse_hex=sep_efuse_lc_test_dev.hex",
+  "+smc_efuse_hex=smc_efuse_generated.hex",
+]
+
+[[tests]]
+name = "smu_bl1_confirm_timeout_test"
+module = "smu_bl1_confirm_timeout_test"
+target = "compile_smu_chiplet"
+firmware = { name = "smu_bl1_silent_non_secure_image", mode = "smu_bl1_boot" }
+seed = 1
+timeout_sec = 8700
+tags = ["firmware", "sep", "smc", "real_rtl", "real_fw", "smu_boot"]
+run_modes = ["sep_rtl_fuse_sense"]
+args = [
+  "+esrc_noise_force",
+  "+sep_boot_rom_image=boot_rom.vmem",
+  "+sep_no_tcm_preload",
+  "+smc_rom_image=prod_rom.bin64",
+  "+smc_scratch_ram_hex=smu_bl1_silent_non_secure_image.ecc.hex",
+  "+smc_manifest_ready_offset=11000",
+  "+sep_efuse_hex=sep_efuse_lc_test_dev.hex",
+  "+smc_efuse_hex=smc_efuse_generated.hex",
+]
+
+[[groups]]
+name = "secure_boot"
+tests = [
+  "smu_cpu_ctrl_core_reset_access_test",
+  "smu_secure_boot_bl1_smc_sram_test",
+  "smu_bl1_already_parked_test",
+  "smu_bl1_park_forced_test",
+  "smu_bl1_confirm_timeout_test",
+]

@@ -68,7 +68,9 @@ from seq_lib.smu_tb_pins import smu_scope
 # The bench stands in for the metal SEP_SEC_DISABLE_TOKEN digest with the
 # SHA-256 of the all-zero 32-byte token, so a frontdoor token can match.
 BENCH_SEC_DISABLE_DIGEST = int.from_bytes(hashlib.sha256(bytes(32)).digest(), "big")
-SEP_EFUSE_CTRL_PATH = "gen_sep.u_sep.u_sep_crypto.u_sep_efuse_wrapper.u_efuse_interface_controller"
+SEP_EFUSE_CTRL_PATH = (
+    "u_sep_dtp_wrap.gen_sep.u_sep.u_sep_crypto.u_sep_efuse_wrapper.u_efuse_interface_controller"
+)
 SMC_PERIPH_PATH = "u_smc.u_smc_peripherals"
 SMC_EFUSE_CTRL_PATH = f"{SMC_PERIPH_PATH}.u_smc_efuse_wrapper.u_efuse_interface_controller"
 SMC_XBAR_PATH = f"{SMC_PERIPH_PATH}.u_smc_periph_axi_lite_xbar"
@@ -188,23 +190,26 @@ class smu_composition_parameter_seq:
         )
         sb.expect_eq(
             "u_dtp.XTRIG_NUM_CTP is the default external CTP count",
-            sample(hier(smu, "u_dtp.XTRIG_NUM_CTP"), "u_dtp.XTRIG_NUM_CTP"),
+            sample(hier(smu, "u_sep_dtp_wrap.u_dtp.XTRIG_NUM_CTP"), "u_dtp.XTRIG_NUM_CTP"),
             XTRIG_NUM_CTP,
             evidence="CHK-SMU-NOSEP-S4",
         )
         sb.expect_eq(
             "u_dtp.XTRIG_NUM_INT_CT is the exposed count plus the SMC-reserved lanes",
-            sample(hier(smu, "u_dtp.XTRIG_NUM_INT_CT"), "u_dtp.XTRIG_NUM_INT_CT"),
+            sample(hier(smu, "u_sep_dtp_wrap.u_dtp.XTRIG_NUM_INT_CT"), "u_dtp.XTRIG_NUM_INT_CT"),
             DTP_NUM_INT_CT,
             evidence="CHK-SMU-NOSEP-S4",
         )
         sb.expect_eq(
             "u_dtp.XTRIG_NUM_CLK_STOP_REQ is the exposed count plus the SMC-reserved lane",
-            sample(hier(smu, "u_dtp.XTRIG_NUM_CLK_STOP_REQ"), "u_dtp.XTRIG_NUM_CLK_STOP_REQ"),
+            sample(
+                hier(smu, "u_sep_dtp_wrap.u_dtp.XTRIG_NUM_CLK_STOP_REQ"),
+                "u_dtp.XTRIG_NUM_CLK_STOP_REQ",
+            ),
             DTP_NUM_CLK_STOP_REQ,
             evidence="CHK-SMU-NOSEP-S4",
         )
-        dtp_mode = hier(smu, "u_dtp.XTRIG_INT_CT_MODE")
+        dtp_mode = hier(smu, "u_sep_dtp_wrap.u_dtp.XTRIG_INT_CT_MODE")
         sb.expect_eq(
             "u_dtp.XTRIG_INT_CT_MODE holds one lane configuration per DTP internal CT",
             bit_width(dtp_mode, "u_dtp.XTRIG_INT_CT_MODE"),
@@ -229,7 +234,9 @@ class smu_composition_parameter_seq:
         # parameter the DTP instance elaborated with.
         sb.expect_eq(
             "u_dtp.JTAG_NUM_EXTRA_STAPS is the default extra STAP count",
-            sample(hier(smu, "u_dtp.JTAG_NUM_EXTRA_STAPS"), "u_dtp.JTAG_NUM_EXTRA_STAPS"),
+            sample(
+                hier(smu, "u_sep_dtp_wrap.u_dtp.JTAG_NUM_EXTRA_STAPS"), "u_dtp.JTAG_NUM_EXTRA_STAPS"
+            ),
             JTAG_NUM_EXTRA_STAPS,
             evidence="CHK-SMU-NOSEP-S4",
         )
@@ -280,6 +287,6 @@ class smu_composition_parameter_seq:
             )
             sb.expect_true(
                 "SEP=0 build elaborates gen_no_sep, not gen_sep",
-                GenerateScope(smu, "gen_no_sep").exists()
-                and not GenerateScope(smu, "gen_sep").exists(),
+                GenerateScope(smu.u_sep_dtp_wrap, "gen_no_sep").exists()
+                and not GenerateScope(smu.u_sep_dtp_wrap, "gen_sep").exists(),
             )

@@ -15,7 +15,13 @@
 //   boundary - crossing flagged illegal); AxSIZE; AxLEN; AxBURST (INCR
 //   only); AxCACHE; AxPROT; AxQOS; AxLOCK; AxID buckets; WSTRB patterns
 //   incl. first-beat lead mask; WLAST/RLAST; BRESP/RRESP; outstanding
-//   counts up to MAX_OUTSTANDING; R/B backpressure stall run-lengths.
+//   counts in bins scaled by MAX_OUTSTANDING; ready-low stall run-lengths on
+//   every channel, and whether a B or R stall ended at or above the
+//   outstanding limit. At an M port both counts are in bursts: the B bin
+//   is not counted there, and the R bin shows a deep read queue, not the
+//   limit.
+//   Outstanding counts AXI transactions: bursts, at a port where one request
+//   may become several (OS_IS_LIMIT).
 //   WDATA values are not binned.
 //
 //*************************************************************************
@@ -28,7 +34,21 @@ module aou_axi4_coverage_mod #(
   parameter int    ADDR_WIDTH      = 64,
   parameter int    DATA_WIDTH      = 512,
   parameter int    ID_WIDTH        = 10,
-  parameter int    MAX_OUTSTANDING = 32
+  parameter int    MAX_OUTSTANDING = 32,
+  // 1: MAX_OUTSTANDING is the parameter that limits this port's outstanding
+  // AXI transactions where the DUT enforces a limit, so the top outstanding
+  // bins and the stall-at-limit bins show that limit. At the DUT's S ports
+  // RPn_S_WR_MO_CNT holds AW only with early response or the subordinate ID
+  // check on, and RPn_S_RD_MO_CNT holds AR only with the ID check on; with
+  // the ID check on and early response off writes reach the limit plus 2
+  // (MAS "Outstanding-Count Limits"). Counts above the limit fall in the top
+  // bin and count as a stall at the limit.
+  // 0: it only scales the bins. At the DUT's M ports the limit is on remote
+  // requests in service, and the DUT may split one request into several
+  // bursts, so the counts here are burst depths that may pass
+  // MAX_OUTSTANDING legally; those bins then serve no limit plan item, and a
+  // B stall at that depth is not counted (cp_b_stall_at_max_os).
+  parameter bit    OS_IS_LIMIT     = 1'b1
 ) (
   input logic                    clk,
   input logic                    rst_n,
@@ -92,7 +112,10 @@ module aou_axi4_coverage_mod #(
   //==========================================================================
   localparam int STRB_WIDTH    = DATA_WIDTH/8;
   localparam int MAX_SIZE_CODE = $clog2(STRB_WIDTH);          // 512b->6(64B)
-  localparam int OS_CNT_W      = $clog2(MAX_OUTSTANDING+1);   // hold 0..MAX_OUTSTANDING
+  // Every other byte lane enabled, 0x55 in each strobe byte (~STRB_55 is 0xAA).
+  localparam logic [STRB_WIDTH-1:0] STRB_55 = {(STRB_WIDTH/2){2'b01}};
+  // Wide enough for every burst a split can put on an M port; saturating.
+  localparam int OS_CNT_W      = 16;
   localparam longint ID_MAX    = (longint'(1) << ID_WIDTH)   - 1;
   localparam logic [ADDR_WIDTH-1:0] ADDR_LOW_LIMIT = (ADDR_WIDTH)'(1) << (ADDR_WIDTH/2);
 
@@ -299,7 +322,7 @@ module aou_axi4_coverage_mod #(
       rd_os_cnt <= '0;
     end else begin
       case ({ar_hs, r_last_hs})
-        2'b10:   rd_os_cnt <= rd_os_cnt + 1'b1;
+        2'b10:   if (rd_os_cnt != '1) rd_os_cnt <= rd_os_cnt + 1'b1;
         2'b01:   if (rd_os_cnt != 0) rd_os_cnt <= rd_os_cnt - 1'b1;
         default: ;
       endcase
@@ -311,7 +334,7 @@ module aou_axi4_coverage_mod #(
       wr_os_cnt <= '0;
     end else begin
       case ({aw_hs, b_hs})
-        2'b10:   wr_os_cnt <= wr_os_cnt + 1'b1;
+        2'b10:   if (wr_os_cnt != '1) wr_os_cnt <= wr_os_cnt + 1'b1;
         2'b01:   if (wr_os_cnt != 0) wr_os_cnt <= wr_os_cnt - 1'b1;
         default: ;
       endcase
@@ -335,17 +358,15 @@ module aou_axi4_coverage_mod #(
 
   //==========================================================================
   // Lightweight running statistics (for the end-of-sim text report only)
+  //   Whole-run totals and peaks: no reset clears them (they start at 0), so
+  //   the commands and depths before a port reset still count. Nothing is
+  //   counted while the port is in reset.
   //==========================================================================
   longint unsigned total_wr_cmds, total_rd_cmds;
   longint unsigned max_wr_os_seen, max_rd_os_seen;
 
-  always_ff @(posedge clk or negedge rst_n) begin
-    if (!rst_n) begin
-      total_wr_cmds  <= '0;
-      total_rd_cmds  <= '0;
-      max_wr_os_seen <= '0;
-      max_rd_os_seen <= '0;
-    end else begin
+  always_ff @(posedge clk) begin
+    if (rst_n) begin
       if (aw_hs) total_wr_cmds <= total_wr_cmds + 1;
       if (ar_hs) total_rd_cmds <= total_rd_cmds + 1;
       if (wr_os_cnt > max_wr_os_seen) max_wr_os_seen <= wr_os_cnt;
@@ -354,56 +375,54 @@ module aou_axi4_coverage_mod #(
   end
 
   //==========================================================================
-  // Backpressure: response-channel ready-low run-length tracking
+  // Backpressure: ready-low run-length tracking on every channel
   //   Count consecutive cycles where VALID is held but READY is low; when the
-  //   stall ends, latch the run length and pulse a sample event.
+  //   stall ends (VALID cannot drop before its handshake, so with the
+  //   handshake), latch the run length and pulse a sample event. For B and R,
+  //   also latch whether the port had its outstanding limit or more in flight
+  //   when the stall ended: the count before that handshake retires anything.
   //==========================================================================
   localparam int STALL_W = 16;
+  localparam int N_CH = 5;
+  localparam int CH_AW = 0, CH_W = 1, CH_AR = 2, CH_R = 3, CH_B = 4;
 
-  logic [STALL_W-1:0] r_stall_cnt, b_stall_cnt;
-  logic [STALL_W-1:0] r_stall_len_r, b_stall_len_r;
-  logic               r_stall_done, b_stall_done;
+  logic [N_CH-1:0]    ch_valid, ch_ready;
+  logic [STALL_W-1:0] stall_cnt [N_CH];
+  logic [STALL_W-1:0] stall_len_r [N_CH];
+  logic [N_CH-1:0]    stall_done;
+  logic               r_stall_at_max_r, b_stall_at_max_r;
 
-  always_ff @(posedge clk or negedge rst_n) begin
-    if (!rst_n) begin
-      r_stall_cnt  <= '0;
-      r_stall_done <= 1'b0;
-    end else begin
-      r_stall_done <= 1'b0;
-      if (r_valid && !r_ready) begin
-        r_stall_cnt <= (r_stall_cnt == '1) ? r_stall_cnt : r_stall_cnt + 1'b1;
-      end else begin
-        if (r_stall_cnt != 0) begin
-          r_stall_len_r <= r_stall_cnt;
-          r_stall_done  <= 1'b1;
-        end
-        r_stall_cnt <= '0;
-      end
-    end
-  end
+  assign ch_valid = {b_valid, r_valid, ar_valid, w_valid, aw_valid};
+  assign ch_ready = {b_ready, r_ready, ar_ready, w_ready, aw_ready};
 
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
-      b_stall_cnt  <= '0;
-      b_stall_done <= 1'b0;
+      for (int c = 0; c < N_CH; c++) stall_cnt[c] <= '0;
+      stall_done <= '0;
     end else begin
-      b_stall_done <= 1'b0;
-      if (b_valid && !b_ready) begin
-        b_stall_cnt <= (b_stall_cnt == '1) ? b_stall_cnt : b_stall_cnt + 1'b1;
-      end else begin
-        if (b_stall_cnt != 0) begin
-          b_stall_len_r <= b_stall_cnt;
-          b_stall_done  <= 1'b1;
+      stall_done <= '0;
+      for (int c = 0; c < N_CH; c++) begin
+        if (ch_valid[c] && !ch_ready[c]) begin
+          stall_cnt[c] <= (stall_cnt[c] == '1) ? stall_cnt[c] : stall_cnt[c] + 1'b1;
+        end else begin
+          if (stall_cnt[c] != 0) begin
+            stall_len_r[c] <= stall_cnt[c];
+            stall_done[c]  <= 1'b1;
+          end
+          stall_cnt[c] <= '0;
         end
-        b_stall_cnt <= '0;
       end
+      if (!(r_valid && !r_ready) && stall_cnt[CH_R] != 0)
+        r_stall_at_max_r <= (rd_os_cnt >= MAX_OUTSTANDING);
+      if (!(b_valid && !b_ready) && stall_cnt[CH_B] != 0)
+        b_stall_at_max_r <= (wr_os_cnt >= MAX_OUTSTANDING);
     end
   end
 
   //==========================================================================
   // Covergroup 1: Write Address channel (AW)
   //==========================================================================
-  covergroup cg_aw_channel @(posedge clk);
+  covergroup cg_aw @(posedge clk);
     option.per_instance = 1;
     option.name = {INST_NAME, "_cg_aw_channel"};
 
@@ -434,8 +453,10 @@ module aou_axi4_coverage_mod #(
       illegal_bins rsvd = {2'b11};
     }
 
+    // AXI4 A4.4: an allocate bit (AxCACHE[3:2]) needs Modifiable (AxCACHE[1]).
     cp_aw_cache: coverpoint aw_cache_r iff (aw_vld_r) {
       bins val[] = {[0:15]};
+      ignore_bins axi4_illegal = {4'd4, 4'd5, 4'd8, 4'd9, 4'd12, 4'd13};
     }
 
     cp_aw_prot: coverpoint aw_prot_r iff (aw_vld_r);
@@ -479,7 +500,7 @@ module aou_axi4_coverage_mod #(
     // Legal field combinations (burst is INCR-only, so size x len is the
     // interesting payload-shape cross).
     // A burst of more than 4KB can't avoid crossing a 4KB boundary (A3.4.1).
-    cx_aw_size_x_len:   cross cp_aw_size, cp_aw_len {
+    cx_size_x_len:   cross cp_aw_size, cp_aw_len {
       ignore_bins over_4k =
           (binsof(cp_aw_size) intersect {7} &&
            (binsof(cp_aw_len.beat_64) || binsof(cp_aw_len.beat_128) || binsof(cp_aw_len.beat_256))) ||
@@ -487,7 +508,7 @@ module aou_axi4_coverage_mod #(
            (binsof(cp_aw_len.beat_128) || binsof(cp_aw_len.beat_256))) ||
           (binsof(cp_aw_size) intersect {5} && binsof(cp_aw_len.beat_256));
     }
-    cx_aw_size_x_align: cross cp_aw_size, cp_aw_addr_align {
+    cx_size_x_align: cross cp_aw_size, cp_aw_addr_align {
       // 1-byte size is never unaligned; full-bus size is never size-aligned-only.
       ignore_bins sz_min_unaligned = binsof(cp_aw_size) intersect {0} && binsof(cp_aw_addr_align.unaligned);
       ignore_bins sz_max_sizeonly  = binsof(cp_aw_size) intersect {MAX_SIZE_CODE} && binsof(cp_aw_addr_align.size_aligned);
@@ -497,7 +518,7 @@ module aou_axi4_coverage_mod #(
   //==========================================================================
   // Covergroup 2: Read Address channel (AR)
   //==========================================================================
-  covergroup cg_ar_channel @(posedge clk);
+  covergroup cg_ar @(posedge clk);
     option.per_instance = 1;
     option.name = {INST_NAME, "_cg_ar_channel"};
 
@@ -528,8 +549,10 @@ module aou_axi4_coverage_mod #(
       illegal_bins rsvd = {2'b11};
     }
 
+    // AXI4 A4.4: an allocate bit (AxCACHE[3:2]) needs Modifiable (AxCACHE[1]).
     cp_ar_cache: coverpoint ar_cache_r iff (ar_vld_r) {
       bins val[] = {[0:15]};
+      ignore_bins axi4_illegal = {4'd4, 4'd5, 4'd8, 4'd9, 4'd12, 4'd13};
     }
 
     cp_ar_prot: coverpoint ar_prot_r iff (ar_vld_r);
@@ -569,7 +592,7 @@ module aou_axi4_coverage_mod #(
     }
 
     // A burst of more than 4KB can't avoid crossing a 4KB boundary (A3.4.1).
-    cx_ar_size_x_len:   cross cp_ar_size, cp_ar_len {
+    cx_size_x_len:   cross cp_ar_size, cp_ar_len {
       ignore_bins over_4k =
           (binsof(cp_ar_size) intersect {7} &&
            (binsof(cp_ar_len.beat_64) || binsof(cp_ar_len.beat_128) || binsof(cp_ar_len.beat_256))) ||
@@ -577,7 +600,7 @@ module aou_axi4_coverage_mod #(
            (binsof(cp_ar_len.beat_128) || binsof(cp_ar_len.beat_256))) ||
           (binsof(cp_ar_size) intersect {5} && binsof(cp_ar_len.beat_256));
     }
-    cx_ar_size_x_align: cross cp_ar_size, cp_ar_addr_align {
+    cx_size_x_align: cross cp_ar_size, cp_ar_addr_align {
       // 1-byte size is never unaligned; full-bus size is never size-aligned-only.
       ignore_bins sz_min_unaligned = binsof(cp_ar_size) intersect {0} && binsof(cp_ar_addr_align.unaligned);
       ignore_bins sz_max_sizeonly  = binsof(cp_ar_size) intersect {MAX_SIZE_CODE} && binsof(cp_ar_addr_align.size_aligned);
@@ -587,17 +610,21 @@ module aou_axi4_coverage_mod #(
   //==========================================================================
   // Covergroup 3: Write Data channel (W) - WSTRB incl. unaligned first beat
   //==========================================================================
-  covergroup cg_w_channel @(posedge clk);
+  covergroup cg_w @(posedge clk);
     option.per_instance = 1;
     option.name = {INST_NAME, "_cg_w_channel"};
 
-    // 0 = none asserted, 1 = partial, 2 = all asserted
+    // 0 = none asserted, 1 = partial, 2 = all asserted, 3 = partial with
+    // every strobe byte 0x55, or every one 0xAA (alternating also counts as
+    // partial)
     cp_w_strb_pattern: coverpoint (
-      (&w_strb_r) ? 2'd2 : ((|w_strb_r) ? 2'd1 : 2'd0)
+      (&w_strb_r) ? 2'd2 :
+      ((w_strb_r == STRB_55 || w_strb_r == ~STRB_55) ? 2'd3 : ((|w_strb_r) ? 2'd1 : 2'd0))
     ) iff (w_vld_r) {
-      bins none_set = {0};
-      bins partial  = {1};
-      bins all_set  = {2};
+      bins none_set    = {0};
+      bins partial     = {1, 3};
+      bins all_set     = {2};
+      bins alternating = {3};
     }
 
     cp_w_last: coverpoint w_last_r iff (w_vld_r) {
@@ -617,7 +644,7 @@ module aou_axi4_coverage_mod #(
   //==========================================================================
   // Covergroup 4: Read Data channel (R)
   //==========================================================================
-  covergroup cg_r_channel @(posedge clk);
+  covergroup cg_r @(posedge clk);
     option.per_instance = 1;
     option.name = {INST_NAME, "_cg_r_channel"};
 
@@ -637,7 +664,7 @@ module aou_axi4_coverage_mod #(
   //==========================================================================
   // Covergroup 5: Write Response channel (B)
   //==========================================================================
-  covergroup cg_b_channel @(posedge clk);
+  covergroup cg_b @(posedge clk);
     option.per_instance = 1;
     option.name = {INST_NAME, "_cg_b_channel"};
 
@@ -661,37 +688,44 @@ module aou_axi4_coverage_mod #(
   endgroup
 
   //==========================================================================
-  // Covergroup 7: Outstanding transactions (up to MAX_OUTSTANDING)
+  // Covergroup 7: Outstanding transactions, in bins scaled by MAX_OUTSTANDING
+  // (os_max: at or above it, as aou_axi4_fc_bins.svh counts it)
   //==========================================================================
-  covergroup cg_outstanding @(posedge clk);
+  covergroup cg_os @(posedge clk);
     option.per_instance = 1;
     option.name = {INST_NAME, "_cg_outstanding"};
 
     cp_rd_outstanding: coverpoint rd_os_cnt iff (rd_os_chg) {
-      bins os_1   = {1};
-      bins os_few = {[2:15]};
-      bins os_mid = {[16:MAX_OUTSTANDING/2]};
-      bins os_hi  = {[MAX_OUTSTANDING/2 + 1 : MAX_OUTSTANDING-1]};
-      bins os_max = {MAX_OUTSTANDING};
+      bins os_1    = {1};
+      bins os_2    = {2};
+      bins os_3    = {3};
+      bins os_4    = {4};
+      bins os_5_15 = {[5:15]};
+      bins os_mid  = {[16:MAX_OUTSTANDING/2]};
+      bins os_hi   = {[MAX_OUTSTANDING/2 + 1 : MAX_OUTSTANDING-1]};
+      bins os_max  = {[MAX_OUTSTANDING:$]};
     }
 
     cp_wr_outstanding: coverpoint wr_os_cnt iff (wr_os_chg) {
-      bins os_1   = {1};
-      bins os_few = {[2:15]};
-      bins os_mid = {[16:MAX_OUTSTANDING/2]};
-      bins os_hi  = {[MAX_OUTSTANDING/2 + 1 : MAX_OUTSTANDING-1]};
-      bins os_max = {MAX_OUTSTANDING};
+      bins os_1    = {1};
+      bins os_2    = {2};
+      bins os_3    = {3};
+      bins os_4    = {4};
+      bins os_5_15 = {[5:15]};
+      bins os_mid  = {[16:MAX_OUTSTANDING/2]};
+      bins os_hi   = {[MAX_OUTSTANDING/2 + 1 : MAX_OUTSTANDING-1]};
+      bins os_max  = {[MAX_OUTSTANDING:$]};
     }
   endgroup
 
   //==========================================================================
   // Covergroup 8: Backpressure - response-channel stall run-length buckets
   //==========================================================================
-  covergroup cg_backpressure @(posedge clk);
+  covergroup cg_bp @(posedge clk);
     option.per_instance = 1;
     option.name = {INST_NAME, "_cg_backpressure"};
 
-    cp_r_stall_len: coverpoint r_stall_len_r iff (r_stall_done) {
+    cp_aw_stall_len: coverpoint stall_len_r[CH_AW] iff (stall_done[CH_AW]) {
       bins cyc_1       = {1};
       bins cyc_2_10    = {[2:10]};
       bins cyc_11_100  = {[11:100]};
@@ -699,7 +733,7 @@ module aou_axi4_coverage_mod #(
       bins cyc_gt_1k   = {[1001:$]};
     }
 
-    cp_b_stall_len: coverpoint b_stall_len_r iff (b_stall_done) {
+    cp_w_stall_len: coverpoint stall_len_r[CH_W] iff (stall_done[CH_W]) {
       bins cyc_1       = {1};
       bins cyc_2_10    = {[2:10]};
       bins cyc_11_100  = {[11:100]};
@@ -707,26 +741,66 @@ module aou_axi4_coverage_mod #(
       bins cyc_gt_1k   = {[1001:$]};
     }
 
-    // FIFO-full proxy: response stall observed while outstanding is at max
-    cp_r_stall_at_max_os: coverpoint (r_stall_done && (rd_os_cnt == MAX_OUTSTANDING)) {
-      bins hit = {1'b1};
+    cp_ar_stall_len: coverpoint stall_len_r[CH_AR] iff (stall_done[CH_AR]) {
+      bins cyc_1       = {1};
+      bins cyc_2_10    = {[2:10]};
+      bins cyc_11_100  = {[11:100]};
+      bins cyc_101_1k  = {[101:1000]};
+      bins cyc_gt_1k   = {[1001:$]};
     }
-    cp_b_stall_at_max_os: coverpoint (b_stall_done && (wr_os_cnt == MAX_OUTSTANDING)) {
-      bins hit = {1'b1};
+
+    cp_r_stall_len: coverpoint stall_len_r[CH_R] iff (stall_done[CH_R]) {
+      bins cyc_1       = {1};
+      bins cyc_2_10    = {[2:10]};
+      bins cyc_11_100  = {[11:100]};
+      bins cyc_101_1k  = {[101:1000]};
+      bins cyc_gt_1k   = {[1001:$]};
+    }
+
+    cp_b_stall_len: coverpoint stall_len_r[CH_B] iff (stall_done[CH_B]) {
+      bins cyc_1       = {1};
+      bins cyc_2_10    = {[2:10]};
+      bins cyc_11_100  = {[11:100]};
+      bins cyc_101_1k  = {[101:1000]};
+      bins cyc_gt_1k   = {[1001:$]};
+    }
+
+    // A response stall that ended with the port's outstanding limit or more
+    // in flight (the subordinate's response queue full), or below it.
+    // At an M port (OS_IS_LIMIT 0) the count is in bursts, so an R stall at
+    // that depth shows a deep read queue under RREADY back-pressure, which
+    // random traffic reaches on every M port; it stays counted as hardware
+    // behaviour, not as limit evidence.
+    cp_r_stall_at_max_os: coverpoint r_stall_at_max_r iff (stall_done[CH_R]) {
+      bins below_max = {1'b0};
+      bins at_max    = {1'b1};
+    }
+    // A B stall that ends with M_MAX_OS bursts or more outstanding at an M port
+    // is no evidence of the limit and serves no plan item (fc_plan_fits()
+    // drops 10.15's stall-at-limit entry there); it is reached only by chance,
+    // when splits push the burst count up. So it is not counted there: at_max
+    // is ignored and drops out of the group's score. The two-bit sample lets
+    // the other ports ignore a value that never occurs (2) instead, leaving
+    // both bins in place.
+    cp_b_stall_at_max_os: coverpoint 2'(b_stall_at_max_r) iff (stall_done[CH_B] &&
+                                                         (OS_IS_LIMIT || !b_stall_at_max_r)) {
+      bins below_max = {2'd0};
+      bins at_max    = {2'd1};
+      ignore_bins at_max_not_counted = {OS_IS_LIMIT ? 2'd2 : 2'd1};
     }
   endgroup
 
   //==========================================================================
   // Covergroup instantiation
   //==========================================================================
-  cg_aw_channel   cg_aw_channel_i   = new();
-  cg_ar_channel   cg_ar_channel_i   = new();
-  cg_w_channel    cg_w_channel_i    = new();
-  cg_r_channel    cg_r_channel_i    = new();
-  cg_b_channel    cg_b_channel_i    = new();
-  cg_cmd          cg_cmd_i          = new();
-  cg_outstanding  cg_outstanding_i  = new();
-  cg_backpressure cg_backpressure_i = new();
+  cg_aw  cg_aw_i  = new();
+  cg_ar  cg_ar_i  = new();
+  cg_w   cg_w_i   = new();
+  cg_r   cg_r_i   = new();
+  cg_b   cg_b_i   = new();
+  cg_cmd cg_cmd_i = new();
+  cg_os  cg_os_i  = new();
+  cg_bp  cg_bp_i  = new();
 
   //==========================================================================
   // Per-bin hit tracking mirrors the covergroups so the text reports can be
@@ -750,14 +824,14 @@ module aou_axi4_coverage_mod #(
     string section;
     real   c_aw, c_ar, c_w, c_r, c_b, c_cmd, c_os, c_bp, c_tot;
 
-    c_aw  = cg_aw_channel_i.get_inst_coverage();
-    c_ar  = cg_ar_channel_i.get_inst_coverage();
-    c_w   = cg_w_channel_i.get_inst_coverage();
-    c_r   = cg_r_channel_i.get_inst_coverage();
-    c_b   = cg_b_channel_i.get_inst_coverage();
+    c_aw  = cg_aw_i.get_inst_coverage();
+    c_ar  = cg_ar_i.get_inst_coverage();
+    c_w   = cg_w_i.get_inst_coverage();
+    c_r   = cg_r_i.get_inst_coverage();
+    c_b   = cg_b_i.get_inst_coverage();
     c_cmd = cg_cmd_i.get_inst_coverage();
-    c_os  = cg_outstanding_i.get_inst_coverage();
-    c_bp  = cg_backpressure_i.get_inst_coverage();
+    c_os  = cg_os_i.get_inst_coverage();
+    c_bp  = cg_bp_i.get_inst_coverage();
     c_tot = (c_aw + c_ar + c_w + c_r + c_b + c_cmd + c_os + c_bp) / 8.0;
 
     section = {
@@ -765,7 +839,8 @@ module aou_axi4_coverage_mod #(
       $sformatf("INTERFACE          : %s\n", INST_NAME),
       $sformatf("DATA_WIDTH         : %0d  (max AxSIZE = %0d bytes)\n", DATA_WIDTH, STRB_WIDTH),
       $sformatf("ADDR_WIDTH/ID_WIDTH: %0d / %0d\n", ADDR_WIDTH, ID_WIDTH),
-      $sformatf("MAX_OUTSTANDING    : %0d\n", MAX_OUTSTANDING),
+      $sformatf("MAX_OUTSTANDING    : %0d%s\n", MAX_OUTSTANDING,
+                OS_IS_LIMIT ? "" : "  (scales the bins only: outstanding counts bursts)"),
       "  --- Transaction statistics ---\n",
       $sformatf("  %-30s %0d\n", "Total Write Commands (AW):", total_wr_cmds),
       $sformatf("  %-30s %0d\n", "Total Read  Commands (AR):", total_rd_cmds),

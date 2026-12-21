@@ -146,15 +146,23 @@ RESET_NETS = (
     "obs_xbar_rst_n_o",
     "sep_reset_n",
 )
-XBAR = "u_dut.u_smu.gen_sep.u_smu_axi_xbar"
+XBAR = "u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_smu_axi_xbar"
 # (name, request net, response net) of every checked link (tb_wrapper_top.sv
 # checker region): the 13 ocah_axi_sva instances on rst_primary_smc_clk_n_o.
 LINKS = (
     ("smu_in", "smu_axi_in_req", "smu_axi_in_resp"),
-    ("incut", "u_dut.u_smu.smu_axi_in_cut_req", "u_dut.u_smu.smu_axi_in_cut_resp"),
+    (
+        "incut",
+        "u_dut.u_smu.u_sep_dtp_wrap.smu_axi_in_cut_req",
+        "u_dut.u_smu.u_sep_dtp_wrap.smu_axi_in_cut_resp",
+    ),
     ("xbar_ext_in", f"{XBAR}.ext_in_req_i", f"{XBAR}.ext_in_resp_o"),
     ("xbar_sep_in", f"{XBAR}.sep_in_req_o", f"{XBAR}.sep_in_resp_i"),
-    ("iwc_sep", "u_dut.u_smu.sep_smn_inbound_axi_req", "u_dut.u_smu.sep_smn_inbound_axi_resp"),
+    (
+        "iwc_sep",
+        "u_dut.u_smu.u_sep_dtp_wrap.sep_smn_inbound_axi_req",
+        "u_dut.u_smu.u_sep_dtp_wrap.sep_smn_inbound_axi_resp",
+    ),
     ("xbar_smc_in", f"{XBAR}.smc_in_req_o", f"{XBAR}.smc_in_resp_i"),
     ("iwc_smc", "u_dut.u_smu.smc_sys_axi_in_req", "u_dut.u_smu.smc_sys_axi_in_resp"),
     ("dtp_dbg", "u_dut.u_smu.dtp_axi_smc_dbg_req", "u_dut.u_smu.dtp_axi_smc_dbg_resp"),
@@ -162,7 +170,11 @@ LINKS = (
     ("xbar_ext_out", f"{XBAR}.ext_out_req_o", f"{XBAR}.ext_out_resp_i"),
     ("smu_out", "smu_axi_out_req", "smu_axi_out_resp"),
     ("xbar_sep_out", f"{XBAR}.sep_out_req_i", f"{XBAR}.sep_out_resp_o"),
-    ("sep_to_smc", "u_dut.u_smu.sep_ext_to_smc_axi_req", "u_dut.u_smu.sep_ext_to_smc_axi_resp"),
+    (
+        "sep_to_smc",
+        "u_dut.u_smu.u_sep_dtp_wrap.sep_ext_to_smc_axi_req",
+        "u_dut.u_smu.u_sep_dtp_wrap.sep_ext_to_smc_axi_resp",
+    ),
 )
 # Links read on every edge; any VALID on them opens a sampling window of
 # ACTIVE_TAIL_EDGES over the DETAIL links.
@@ -1209,7 +1221,7 @@ class smu_axi_smc_cool_reset_in_flight_test_seq:
                 "transparent), never compared"
             )
         self._info(
-            f"OBS-G2A-RESET-DOMAIN: leg={leg} incut=u_dut.u_smu.smu_axi_in_cut "
+            f"OBS-G2A-RESET-DOMAIN: leg={leg} incut=u_dut.u_smu.u_sep_dtp_wrap.smu_axi_in_cut "
             f"incut_reset_edges={edges.get('incut', 0)} smu_in_reset_edges={edges.get('smu_in', 0)}; "
             f"waits on open spec questions (which reset resets the crossbar, converters and "
             "inbound cut; which reset grades the SMC-facing links; where the inbound boundary cut "

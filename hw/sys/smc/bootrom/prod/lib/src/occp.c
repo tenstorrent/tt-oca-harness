@@ -161,8 +161,8 @@ static occp_error_code_t smc_occp_handle_error_response(interface_driver_t drv,
                                                         Occp_ErrMsgID msgid);
 
 /**
- * Checks whether a read/write access is allowed based on secured mode, recovery strap,
- * and SRAM stack protection limit.
+ * Checks whether a read/write access is allowed based on secured mode and the SRAM stack
+ * protection limit.
  * Returns OCCP_ERROR_NONE if access is allowed or an appropriate occp_error_code_t error.
  * Note: Address alignment is checked based on command type - this function assumes
  * proper alignment has already been applied by the caller.

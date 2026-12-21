@@ -4,11 +4,12 @@
 // Wrap CPU control CSRs for the SMC cluster.
 //
 // Implements the cpu_ctrl registers behind an AXI-Lite port: core, uncore and debug reset
-// control with a drain handshake and timeout, per-core reset vectors and reset pulses, a
-// second watchdog stage, an eight-entry writeback PC history per core, the reference counter,
-// mutexes, semaphores, scratch registers and SMC_ATTRIBUTES.
+// control with a drain handshake and timeout, per-core reset vectors with one write lock,
+// per-core reset pulses, a second watchdog stage, an eight-entry writeback PC history per core,
+// the reference counter, mutexes, semaphores, scratch registers and SMC_ATTRIBUTES.
 // In smc_cpu_wrapper it connects to the cpu_ctrl AXI-Lite port from the local fabric.
 
+`include "ocah_assert.svh"
 `include "ocah_registers.svh"
 
 module smc_cpu_ctrl_wrap #(
@@ -33,8 +34,8 @@ module smc_cpu_ctrl_wrap #(
                                                                         // and uncore resets
                                                                         // asserted and drives
                                                                         // core_reset_vector_o to
-                                                                        // the default boot address
-                                                                        // 0xC0040000.
+                                                                        // the boot address the
+                                                                        // straps select.
   input  logic                                    rst_primary_ni,  // Active-low primary reset in
                                                                    // the clk_smc_i domain; resets
                                                                    // the CSR block, reference
@@ -73,6 +74,25 @@ module smc_cpu_ctrl_wrap #(
   input  logic                                    chiplet_is_primary_i,  // High on the primary chiplet;
                                                                          // read back through
                                                                          // SMC_ATTRIBUTES.
+  input  logic                                    core_reset_vector_strap_valid_i,  // Boot address
+                                                                                    // select for
+                                                                                    // every core:
+                                                                                    // high takes
+                                                                                    // core_reset_vector_strap_i,
+                                                                                    // low takes
+                                                                                    // 0xC0040000.
+                                                                                    // Settles before
+                                                                                    // primary reset
+                                                                                    // releases and
+                                                                                    // holds until it
+                                                                                    // next asserts.
+  input  logic [55:0]                             core_reset_vector_strap_i,  // Boot address for
+                                                                              // every core while
+                                                                              // core_reset_vector_strap_valid_i
+                                                                              // is high; bit 0 is
+                                                                              // ignored. Held like
+                                                                              // the valid; unused
+                                                                              // while it is low.
   output logic                                    wdt_second_timeout_o,  // Registered second-stage watchdog
                                                                          // timeout; high while any core's
                                                                          // first-stage timeout is high and
@@ -85,11 +105,15 @@ module smc_cpu_ctrl_wrap #(
                                                                            // reset is asserted; a software
                                                                            // assertion applies without a
                                                                            // drain.
-  output logic [NUM_CPU_CORES-1:0][55:0]          core_reset_vector_o,  // Per-core boot address
-                                                                        // from the RESET_VECTOR
-                                                                        // registers; the default
-                                                                        // boot address while warm
-                                                                        // reset is asserted.
+  output logic [NUM_CPU_CORES-1:0][55:0]          core_reset_vector_o,  // Per-core boot address:
+                                                                        // the value RESET_VECTOR
+                                                                        // reads, which is the
+                                                                        // strap-selected address
+                                                                        // until software writes it
+                                                                        // after a primary reset;
+                                                                        // the strap-selected
+                                                                        // address while warm reset
+                                                                        // is asserted.
   output logic                                    cluster_uncore_reset_n_n0_scan_o,  // Active-low uncore reset from
                                                                                      // RESET_CTRL, registered on
                                                                                      // clk_smc_i and low while warm
@@ -155,10 +179,16 @@ module smc_cpu_ctrl_wrap #(
 
   logic [MaxCPUCores-1:0]       int_core_reset_n;
   logic [MaxCPUCores-1:0][55:0] int_core_reset_vector;
+  logic [55:0]                  core_reset_vector_strap_selected;
+
+  assign core_reset_vector_strap_selected = core_reset_vector_strap_valid_i ?
+                                            core_reset_vector_strap_i :
+                                            smc_4core_cpu_pkg::DefaultCoreResetVector;
 
   always_comb begin
     for (int i = 0; i < NUM_CPU_CORES; i = i + 1) begin
-      core_reset_vector_o[i] = rst_warm_smc_clk_ni ? int_core_reset_vector[i] : 56'hC0040000;
+      core_reset_vector_o[i] = rst_warm_smc_clk_ni ? int_core_reset_vector[i] :
+                                                     core_reset_vector_strap_selected;
     end
   end
 
@@ -363,9 +393,42 @@ module smc_cpu_ctrl_wrap #(
     assign hwif_in.WB_PC_CORE3[i].pc.next = int_wb_reg_pc_sr[3][i];
   end
 
+  logic                         reset_vector_locked;
+  logic [MaxCPUCores-1:0]       reset_vector_wr_en;
+  logic [MaxCPUCores-1:0]       reset_vector_sw_load;
+  logic [MaxCPUCores-1:0]       reset_vector_sw_written_q;
+  logic [MaxCPUCores-1:0][55:0] reset_vector_sw_value_d;
+  logic [MaxCPUCores-1:0][55:0] reset_vector_sw_value_q;
+  logic [MaxCPUCores-1:0][55:0] reset_vector_selected;
+
+  assign reset_vector_locked = hwif_out.RESET_VECTOR_LOCK.reset_vector_lock.value;
+
   for (genvar i = 0; i < MaxCPUCores; i++) begin : gen_reset_vector
+    assign reset_vector_wr_en[i] = hwif_out.RESET_VECTOR[i].req &&
+                                   hwif_out.RESET_VECTOR[i].req_is_wr;
+    assign reset_vector_sw_load[i] = reset_vector_wr_en[i] && !reset_vector_locked;
+    // A partial write merges into the value the register reads, not into
+    // reset_vector_sw_value_q, so the first 32-bit write after a primary reset keeps the
+    // strap-selected bits of the other half.
+    assign reset_vector_sw_value_d[i] =
+        (reset_vector_selected[i] & ~hwif_out.RESET_VECTOR[i].wr_biten.vector) |
+        (hwif_out.RESET_VECTOR[i].wr_data.vector & hwif_out.RESET_VECTOR[i].wr_biten.vector);
+
+    `OCAH_FFL(reset_vector_sw_written_q[i], 1'b1, reset_vector_sw_load[i], 1'b0, clk_smc_i,
+              rst_primary_ni)
+    `OCAH_FFL(reset_vector_sw_value_q[i], reset_vector_sw_value_d[i], reset_vector_sw_load[i], '0,
+              clk_smc_i, rst_primary_ni)
+
+    assign reset_vector_selected[i] = reset_vector_sw_written_q[i] ? reset_vector_sw_value_q[i] :
+                                                                     core_reset_vector_strap_selected;
+
+    assign hwif_in.RESET_VECTOR[i].wr_ack = reset_vector_wr_en[i];
+    assign hwif_in.RESET_VECTOR[i].rd_ack = hwif_out.RESET_VECTOR[i].req &&
+                                            !hwif_out.RESET_VECTOR[i].req_is_wr;
+    assign hwif_in.RESET_VECTOR[i].rd_data = {8'h0, reset_vector_selected[i]};
+
     if (i < NUM_CPU_CORES) begin : gen_used_reset_vector
-      assign int_core_reset_vector[i] = hwif_out.RESET_VECTOR[i].vector.value;
+      assign int_core_reset_vector[i] = reset_vector_selected[i];
     end else begin : gen_unused_reset_vector
       assign int_core_reset_vector[i] = 56'h0;
     end
@@ -574,5 +637,18 @@ module smc_cpu_ctrl_wrap #(
   // Tied off in RTL. A testbench can deposit onto this signal to hand test control
   // values to firmware, which reads them back through the TEST_CTRL register.
   assign test_ctrl = 32'h0;
+
+  ///////////////////////////////
+  // Boot Address Strap Checks //
+  ///////////////////////////////
+
+  // The straps are used live, so they must not change while primary reset is released.
+  `OCAH_ASSERT_KNOWN(CoreResetVectorStrapValidKnown_A, core_reset_vector_strap_valid_i, clk_smc_i,
+                     !rst_primary_ni)
+  `OCAH_ASSERT(CoreResetVectorStrapValidStable_A, $stable(core_reset_vector_strap_valid_i),
+               clk_smc_i, !rst_primary_ni)
+  `OCAH_ASSERT(CoreResetVectorStrapStable_A, core_reset_vector_strap_valid_i |-> $stable
+                                             (core_reset_vector_strap_i), clk_smc_i,
+               !rst_primary_ni)
 
 endmodule

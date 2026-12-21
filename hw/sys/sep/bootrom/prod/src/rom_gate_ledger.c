@@ -3,9 +3,10 @@
 
 // Pre-hand-off gate ledger and self-check (rom.adoc, SEP-ROM-HOFF-040/-050).
 //
-// The ledger is ROM-private DCCM state, never part of bl0_state. Every word is
-// volatile so each stamp and each check is a real load or store that a fault
-// has to defeat, rather than a value the compiler carried in a register.
+// The ledger and the BL1 entry record are ROM-private DCCM state, never part of
+// bl0_state. Every word is volatile so each stamp and each check is a real load
+// or store that a fault has to defeat, rather than a value the compiler carried
+// in a register.
 
 #include "gate_ledger.h"
 
@@ -29,13 +30,18 @@ _Static_assert(HANDOFF_TOKEN_EXPECT != SELFCHECK_PASS_LEDGER_FIRST &&
                    HANDOFF_TOKEN_EXPECT != SELFCHECK_PASS_LOCUS_FIRST &&
                    HANDOFF_TOKEN_EXPECT != SELFCHECK_PASS_LOCUS_SECOND &&
                    HANDOFF_TOKEN_EXPECT != SELFCHECK_PASS_LOCKS_FIRST &&
-                   HANDOFF_TOKEN_EXPECT != SELFCHECK_PASS_LOCKS_SECOND,
+                   HANDOFF_TOKEN_EXPECT != SELFCHECK_PASS_LOCKS_SECOND &&
+                   HANDOFF_TOKEN_EXPECT != SELFCHECK_PASS_ENTRY_FIRST &&
+                   HANDOFF_TOKEN_EXPECT != SELFCHECK_PASS_ENTRY_SECOND,
                "the token must differ from every pass constant");
 
 static volatile uint32_t g_gate_ok;
 static volatile uint32_t g_gate_inv;
 static volatile uint32_t g_gate_manifest_len;
 static volatile uint32_t g_selfcheck_seen;
+// Zero-initialised, so an entry record that was never written disagrees with its complement.
+static volatile uint32_t g_bl1_entry;
+static volatile uint32_t g_bl1_entry_inv;
 
 void gate_ledger_reset(void) {
     g_gate_ok = 0u;
@@ -68,6 +74,19 @@ void gate_ledger_record_manifest_len(uint32_t len) {
     g_gate_manifest_len = len;
 }
 
+void gate_ledger_record_bl1_entry(uint32_t entry, uint32_t entry_again) {
+    g_bl1_entry = entry;
+    g_bl1_entry_inv = ~entry_again;
+}
+
+uint32_t gate_ledger_bl1_entry(void) {
+    return g_bl1_entry;
+}
+
+uint32_t gate_ledger_bl1_entry_inv(void) {
+    return g_bl1_entry_inv;
+}
+
 // Each check is its own function so the two evaluations of one invariant stay
 // two separate pieces of code; the second launders every operand. A check
 // computes its result without a branch and has one return.
@@ -86,6 +105,10 @@ static inline bool locus_holds(uint32_t addr, uint32_t len, uint32_t base, uint3
 
 static inline bool locks_hold(uint32_t locks, uint32_t mask) {
     return (locks & mask) == mask;
+}
+
+static inline bool entry_holds(uint32_t entry, uint32_t inv) {
+    return (entry ^ ~inv) == 0u;
 }
 
 __attribute__((noinline)) static uint32_t check_ledger_first(void) {
@@ -125,6 +148,18 @@ __attribute__((noinline)) static uint32_t check_locks_second(void) {
                    SELFCHECK_PASS_LOCKS_SECOND);
 }
 
+__attribute__((noinline)) static uint32_t check_entry_first(void) {
+    const uint32_t entry = g_bl1_entry;
+    const uint32_t inv = g_bl1_entry_inv;
+    return pass_if(entry_holds(entry, inv), SELFCHECK_PASS_ENTRY_FIRST);
+}
+
+__attribute__((noinline)) static uint32_t check_entry_second(void) {
+    const uint32_t entry = harden_u32(g_bl1_entry);
+    const uint32_t inv = harden_u32(g_bl1_entry_inv);
+    return pass_if(entry_holds(entry, inv), SELFCHECK_PASS_ENTRY_SECOND);
+}
+
 struct selfcheck {
     uint32_t (*eval)(void);
     uint32_t pass;
@@ -137,6 +172,8 @@ static const struct selfcheck k_selfchecks[] = {
     {check_locus_second, SELFCHECK_PASS_LOCUS_SECOND},
     {check_locks_first, SELFCHECK_PASS_LOCKS_FIRST},
     {check_locks_second, SELFCHECK_PASS_LOCKS_SECOND},
+    {check_entry_first, SELFCHECK_PASS_ENTRY_FIRST},
+    {check_entry_second, SELFCHECK_PASS_ENTRY_SECOND},
 };
 
 #define SELFCHECK_COUNT ((uint32_t)(sizeof(k_selfchecks) / sizeof(k_selfchecks[0])))

@@ -27,6 +27,29 @@ and each such read completes OKAY. A read the stage accepted strictly after its
 isolate request rose completes SLVERR with data 0x1501A7ED; a read accepted in
 the cycle the request rises is logged as OBS-TRNG-DRAIN-SAME-CYCLE only.
 
+Pool-clear leg, after CHK-TRNG-RECOVERY: with the consumers held again and the
+pool at level 24 or more, the external SMN-inbound master issues 64-bit DATA
+reads with RREADY held, one read per AXI ID in rotation over four IDs, until a
+pool DATA read waits at the pool AR port (ARVALID 1, ARREADY 0) for 16 clocks. The
+host then writes SW_RESET_N.trng to 0, so the clear starts with words queued
+and a DATA read presented. CTRL-TRNG-POOL-CLEAR-STIM: the wait seen, the clear
+seen within the bound, ARVALID 1 and ARREADY 0 at the pool AR port in the first
+clock of the clear, and more words queued before the reads than pool AR
+handshakes before the clear. CHK-TRNG-POOL-CLEAR-AR: every held read answers;
+at least as many answer SLVERR as were accepted at or after the clear, and no
+more answer OKAY than were accepted before it (trng.adoc:182-185,
+entropy_pool.adoc:31-33). OBS-TRNG-POOL-CLEAR-AR-DATA logs the read data of
+each SLVERR; no text states it. CHK-TRNG-POOL-CLEAR: inside the
+reset STATUS is OKAY with level 0 and DATA returns SLVERR, and after the
+release (EDN at its reset, so no refill) the same. The consumers stay held and
+the TRNG is not reconfigured after the leg. CHK-TRNG-POOL-CLEAR and
+CHK-TRNG-POOL-CLEAR-AR each log their PASS or FAIL line, in that order, before
+the leaf raises on a FAIL or on a missing stimulus. Negative control
+``+sep_neg_trng_pool_clear``: the SW_RESET_N write leaves the TRNG bit set, so
+no clear comes and the waiting reads take queued words: CTRL-MISSING
+TRNG-POOL-CLEAR-STIM, then CHK-TRNG-POOL-CLEAR FAIL and CHK-TRNG-POOL-CLEAR-AR
+FAIL, both printed.
+
 FCOV: the graded window of this leaf opens right before the drain reads and
 closes after CHK-TRNG-FRESH; a FAIL closes it first. The cp_trng_drain answers
 sample only on the rise of the pass label that CHK-TRNG-DRAIN writes after it
@@ -54,6 +77,7 @@ from env.sep_seeded_rng import SepSeededRng
 from ocah_axi_vip import worst_resp
 from sep_base_test import sep_base_test
 from seq_lib.sep_axi_access_seq import SepAxiAccessSeq
+from seq_lib.sep_entropy_pool_held_read_seq import SepPoolHeldReads
 from seq_lib.sep_entropy_pool_seq import (
     EDN_CTRL_DISABLE,
     POOL_POP,
@@ -113,6 +137,34 @@ ISO_DATA = 0x1501_A7ED
 
 TEST = "sep_trng_reset_recovery_test"
 
+# Pool-clear leg: pool level needed before the held reads, and the bound, in
+# clk_i, from the SW_RESET_N write to the clear (isolation, the gated reset and
+# the 2-flop synchronizer) and of each later wait.
+_CLEAR_LEVEL = 24
+_CLEAR_CYCLES = 2_000
+_NEG_POOL_CLEAR = "sep_neg_trng_pool_clear"
+# entropy_pool_axi_hs_o bits of the pool AR channel.
+_POOL_AR_VALID = 1 << 6
+_POOL_AR_READY = 1 << 7
+# Held reads: AXI IDs in the rotation, the per-ID read count that stops a
+# fabric demux, the read cap, clocks watched after each read, and the run of
+# clocks with ARVALID 1 and ARREADY 0 that counts as a waiting read. The reads
+# rotate over the IDs one at a time. The inbound path keeps at most four
+# distinct read IDs in flight, and the demux stops every read once one ID has
+# four reads below it whose responses have not passed back up through it. One
+# read per ID per turn keeps each ID under that count while the responses fill
+# the path, so the pool AR port is the first to stall. The first four
+# responses pass back up above the demux, so read 17 is the last read the
+# demux can pass; the cap stops there. DV-owned sizing from RTL parameters,
+# not a graded value. RREADY is held long enough to cover every read and the
+# clear.
+_HOLD_IDS = 4
+_HOLD_DEMUX_MAX = 4
+_HOLD_READS = _HOLD_IDS * _HOLD_DEMUX_MAX + 1
+_HOLD_SETTLE = 48
+_HOLD_WAIT = 16
+_HOLD_CLKS = _HOLD_READS * _HOLD_SETTLE + 400
+
 # Issue slot of the CSRNG and EDN drain reads, drawn from the seed: slot 0
 # issues the read before the SW_RESET_N write, as the ESRC read always is;
 # slot k > 0 issues it k - 1 clk_i edges after the reset write starts. Late
@@ -134,12 +186,20 @@ class sep_trng_reset_recovery_test(sep_base_test):
 
     def _grade(self, name: str, ok: bool, detail: str) -> None:
         """Log one PASS or FAIL line; a FAIL closes the graded window, then raises."""
-        if ok:
-            self.logger.info("%s PASS: %s", name, detail)
-            return
-        self.logger.error("%s FAIL: %s", name, detail)
-        close_graded_window(self.logger)
-        raise AssertionError(f"{name} FAIL: {detail}")
+        self._grade_all([(name, ok, detail)])
+
+    def _grade_all(self, verdicts: list[tuple[str, bool, str]]) -> None:
+        """Log a PASS or FAIL line for every verdict, in order; if any failed, close
+        the graded window and raise."""
+        for name, ok, detail in verdicts:
+            if ok:
+                self.logger.info("%s PASS: %s", name, detail)
+            else:
+                self.logger.error("%s FAIL: %s", name, detail)
+        failed = [(name, detail) for name, ok, detail in verdicts if not ok]
+        if failed:
+            close_graded_window(self.logger)
+            raise AssertionError("; ".join(f"{name} FAIL: {detail}" for name, detail in failed))
 
     async def _watch_seed(self) -> None:
         """Count clk_i edges and the edges with drbg_seed_valid_o not 0 (X counts as set)."""
@@ -424,6 +484,7 @@ class sep_trng_reset_recovery_test(sep_base_test):
             queued_level,
             fresh_level,
         )
+        await self._pool_clear_leg(resets)
 
     async def _graded_reset_recovery(
         self,
@@ -913,3 +974,187 @@ class sep_trng_reset_recovery_test(sep_base_test):
             fresh_level,
         )
         return fresh_level
+
+    async def _watch_pool_ar(self, rec: dict) -> None:
+        """Per clk_i rising edge, count pool AR handshakes and the current run of
+        ARVALID 1 with ARREADY 0. Once ``rec['armed']`` is set, stop at the first
+        edge the TRNG clear reads 1 and record the AR state of that edge."""
+        top = cocotb.top
+        while True:
+            await RisingEdge(top.clk_i)
+            await ReadOnly()
+            hs = self.rd_known(top.entropy_pool_axi_hs_o, _POOL_AR_VALID | _POOL_AR_READY)
+            valid, ready = bool(hs & _POOL_AR_VALID), bool(hs & _POOL_AR_READY)
+            if rec["armed"] and self.rd_known(top.trng_reset_active_probe_o):
+                rec["clear"] = rec["edges"]
+                rec["clear_ar"] = (int(valid), int(ready))
+                return
+            rec["edges"] += 1
+            rec["ar_hs"] += int(valid and ready)
+            rec["wait_run"] = rec["wait_run"] + 1 if valid and not ready else 0
+            rec["wait_max"] = max(rec["wait_max"], rec["wait_run"])
+
+    async def _pool_data(self, name: str) -> SepAxiAccessSeq:
+        """One 64-bit DATA read whose response the caller grades."""
+        seq = SepAxiAccessSeq(
+            name, op=SepAxiOp.READ, addr=POOL_POP, length=8, allow_ungraded_read_resp=True
+        )
+        await self.start_seq(seq)
+        return seq
+
+    async def _pool_status(self) -> tuple[int, int]:
+        seq = await self._read(POOL_STATUS)
+        return seq.resp_code, pool_level(seq.rdata)
+
+    async def _pool_clear_leg(self, resets: SepSwReset) -> None:
+        """CHK-TRNG-POOL-CLEAR-AR and CHK-TRNG-POOL-CLEAR: the TRNG reset clears
+        the queued pool words while a DATA read waits at the pool AR port.
+
+        With the consumers held and the pool at level 24 or more, m_axi issues
+        DATA reads with RREADY held, one read per AXI ID in turn, until one
+        waits at the pool AR port; then the host writes SW_RESET_N.trng to 0.
+        """
+        neg = _NEG_POOL_CLEAR in cocotb.plusargs
+        if neg:
+            self.logger.info(
+                "INFO-NEG-CONTROL: +%s writes SW_RESET_N without the TRNG bit cleared; "
+                "CHK-TRNG-POOL-CLEAR-AR and CHK-TRNG-POOL-CLEAR must fail",
+                _NEG_POOL_CLEAR,
+            )
+        await resets.park("aes", "kmac", "otbn", "km")
+        level = 0
+        for _ in range(_CLEAR_CYCLES // 20):
+            _, level = await self._pool_status()
+            if level >= _CLEAR_LEVEL:
+                break
+            await ClockCycles(cocotb.top.clk_i, 20)
+        hr = SepPoolHeldReads(self, hold=_HOLD_CLKS, timeout_cycles=2 * _HOLD_CLKS)
+        rec = {
+            "armed": False,
+            "edges": 0,
+            "ar_hs": 0,
+            "wait_run": 0,
+            "wait_max": 0,
+            "clear": None,
+            "clear_ar": None,
+        }
+        async with hr.window():
+            watch = cocotb.start_soon(self._watch_pool_ar(rec))
+            hr.hold_on()
+            for k in range(_HOLD_READS):
+                if rec["wait_run"] >= _HOLD_WAIT:
+                    break
+                hr.issue(k % _HOLD_IDS, 1)
+                for _ in range(_HOLD_SETTLE):
+                    if rec["wait_run"] >= _HOLD_WAIT:
+                        break
+                    await RisingEdge(cocotb.top.clk_i)
+            waited = rec["wait_run"] >= _HOLD_WAIT
+            before = rec["ar_hs"]
+            rec["armed"] = True
+            if neg:
+                await resets.park()
+            else:
+                await resets.park("trng")
+            for _ in range(_CLEAR_CYCLES):
+                if watch.done():
+                    break
+                await RisingEdge(cocotb.top.clk_i)
+            watch.kill()
+            reads = await hr.results()
+        await NextTimeStep()
+        n = len(reads)
+        stim = (
+            f"pool level {level} before the held reads (want >= {_CLEAR_LEVEL}), {n} DATA "
+            f"reads on {len(set(hr.ids))} AXI IDs, pool AR wait {rec['wait_max']} clocks (want >= "
+            f"{_HOLD_WAIT}), clear at clk_i edge {rec['clear']} (bound {_CLEAR_CYCLES} after "
+            f"the SW_RESET_N write), pool ARVALID,ARREADY at the clear {rec['clear_ar']} "
+            f"(want (1, 0)), pool AR handshakes {before} before the SW_RESET_N write (want < "
+            f"{level}) and {rec['ar_hs'] - before} from the write to the clear (want 0)"
+        )
+        stim_ok = (
+            level >= _CLEAR_LEVEL
+            and waited
+            and rec["clear"] is not None
+            and rec["clear_ar"] == (1, 0)
+            and before < level
+            and rec["ar_hs"] == before
+        )
+        if stim_ok:
+            self.logger.info("CTRL-TRNG-POOL-CLEAR-STIM: %s", stim)
+        else:
+            self.logger.error("CTRL-MISSING TRNG-POOL-CLEAR-STIM: %s", stim)
+        # trng.adoc:182-185: the pool clears its queued entropy while its AXI
+        # responder stays accessible; entropy_pool.adoc:31-33: a DATA read of an
+        # empty pool returns SLVERR. Graded inside the reset, then after the release
+        # with EDN at its reset (disabled), so nothing refills the pool.
+        held_code, held_level = await self._pool_status()
+        held_pop = await self._pool_data("trng_pool_clear_held")
+        held = self.rd_known(cocotb.top.trng_gated_rst_n_probe_o) == 0
+        if not neg:
+            await resets.release("trng")
+        released = False
+        for _ in range(_CLEAR_CYCLES):
+            if (
+                self.rd_known(cocotb.top.trng_gated_rst_n_probe_o) == 1
+                and self.rd_known(cocotb.top.trng_reset_active_probe_o) == 0
+            ):
+                released = True
+                break
+            await RisingEdge(cocotb.top.clk_i)
+        rel_code, rel_level = await self._pool_status()
+        rel_pop = await self._pool_data("trng_pool_clear_released")
+        self.logger.info(
+            "INFO-TRNG-POOL-CLEAR-RDATA held=0x%016x released=0x%016x chk=CHK-TRNG-POOL-CLEAR",
+            held_pop.rdata,
+            rel_pop.rdata,
+        )
+        okay = [d for r, d, t in reads if not t and r == RESP_OKAY]
+        slverr = [d for r, d, t in reads if not t and r == RESP_SLVERR]
+        timed_out = sum(t for _r, _d, t in reads)
+        after = n - before
+        self.logger.info(
+            "INFO-TRNG-POOL-CLEAR-AR-RESP ids=%s resp=%s chk=CHK-TRNG-POOL-CLEAR-AR",
+            hr.ids,
+            [("timeout" if t else r) for r, _d, t in reads],
+        )
+        self.logger.info(
+            "OBS-TRNG-POOL-CLEAR-AR-DATA slverr_rdata=%s",
+            [f"0x{d:016x}" for d in slverr],
+        )
+        ar_verdict = (
+            "CHK-TRNG-POOL-CLEAR-AR",
+            timed_out == 0
+            and len(okay) + len(slverr) == n
+            and len(slverr) >= after
+            and len(okay) <= before,
+            f"{n} held DATA reads: {len(okay)} OKAY, {len(slverr)} SLVERR, {timed_out} "
+            f"timed out; {before} accepted before the SW_RESET_N write, {after} after it; "
+            f"expected every read answered, at least {after} SLVERR and at most {before} OKAY",
+        )
+        self._grade_all(
+            [
+                (
+                    "CHK-TRNG-POOL-CLEAR",
+                    held
+                    and held_code == RESP_OKAY
+                    and held_level == 0
+                    and held_pop.resp_code == RESP_SLVERR
+                    and released
+                    and rel_code == RESP_OKAY
+                    and rel_level == 0
+                    and rel_pop.resp_code == RESP_SLVERR,
+                    f"inside the TRNG reset (gated reset low after the reads={int(held)}): STATUS "
+                    f"resp={held_code} level={held_level}, DATA resp={held_pop.resp_code}; after "
+                    f"the release (released={int(released)}): STATUS resp={rel_code} "
+                    f"level={rel_level}, DATA resp={rel_pop.resp_code}; expected STATUS "
+                    f"{RESP_OKAY} with level 0 and DATA {RESP_SLVERR} (SLVERR) both times",
+                ),
+                ar_verdict,
+            ]
+        )
+        if not stim_ok:
+            raise AssertionError(f"CTRL-MISSING TRNG-POOL-CLEAR-STIM: {stim}")
+        self.logger.info(
+            "INFO-TRNG-POOL-CLEAR-END: consumers stay held; TRNG released, not reconfigured"
+        )

@@ -62,33 +62,33 @@ source -echo [file join $ocah_smu_sys_dir smc cdc smc.cdc_rdc.tcl]
 cdc_end_block
 
 # ---------------------------------------------------------------------------------
-# Inherit DTP (instance u_dtp; DTP's DTPCLK is SMU's SMUCLK). Its port resets map onto
+# Inherit DTP (instance u_sep_dtp_wrap/u_dtp; DTP's DTPCLK is SMU's SMUCLK). Its port resets map onto
 # the nets that drive them: rst_n_i <- rst_primary_smc_clk_no (SMC PRIMARY_RESET_N_SMC_CLK)
 # and pwr_on_rst_ni <- powergood_stable (SMC POWERGOOD_STABLE_N).
 # ---------------------------------------------------------------------------------
-cdc_begin_block u_dtp/ \
+cdc_begin_block u_sep_dtp_wrap/u_dtp/ \
     {DTPCLK SMUCLK} \
     {rst_n_i PRIMARY_RESET_N_SMC_CLK pwr_on_rst_ni POWERGOOD_STABLE_N}
 source -echo [file join $ocah_smu_sys_dir dtp cdc dtp.cdc_rdc.tcl]
 cdc_end_block
 
 # ---------------------------------------------------------------------------------
-# Inherit SEP (instance gen_sep.u_sep -- present only when CFG.SEP is set; the no-SEP
-# preset elaborates the gen_no_sep stub instead, so the whole section is guarded).
+# Inherit SEP (instance u_sep_dtp_wrap/gen_sep.u_sep -- present only when CFG.SEP is set; the
+# no-SEP preset elaborates the gen_no_sep stub instead, so the whole section is guarded).
 # SEPCLK is SMU's SMUCLK, WDTCLK is SMU's SEP_WDT_CLK. Port resets map onto their
 # drivers: RST_NI <- rst_primary_smc_clk_no, DBG_RSTB_I <- powergood_stable,
 # WDT_RST_NI <- rst_wdt_n (SMC WDT_RESET_N_SMC_CLK), JTAG_TRST_N <- DTP SEP-STAP trst
 # (trst_n_combined).
 # ---------------------------------------------------------------------------------
-if { [sizeof_collection [get_cells -quiet gen_sep.u_sep]] > 0 } {
-    cdc_begin_block gen_sep.u_sep/ \
+if { [sizeof_collection [get_cells -quiet u_sep_dtp_wrap/gen_sep.u_sep]] > 0 } {
+    cdc_begin_block u_sep_dtp_wrap/gen_sep.u_sep/ \
         {SEPCLK SMUCLK WDTCLK SEP_WDT_CLK} \
         {RST_NI PRIMARY_RESET_N_SMC_CLK DBG_RSTB_I POWERGOOD_STABLE_N \
          WDT_RST_NI WDT_RESET_N_SMC_CLK JTAG_TRST_N trst_n_combined}
     source -echo [file join $ocah_smu_sys_dir sep cdc sep.cdc_rdc.tcl]
     cdc_end_block
 } else {
-    puts "INFO: SMU [string toupper $::cdc_app]: gen_sep.u_sep not present (CFG.SEP is 0) - SEP constraints skipped"
+    puts "INFO: SMU [string toupper $::cdc_app]: u_sep_dtp_wrap/gen_sep.u_sep not present (CFG.SEP is 0) - SEP constraints skipped"
 }
 
 # SMU's own pad boundary, on clocks the children's replays created.

@@ -36,7 +36,7 @@ S11, release: ``lc_sigint_inject_i`` lowered; ``lc_sigint_err_o`` is 0; feature 
     the SMC OTP read of JTAG_PUBLIC_IDENTITY completes with SUCCESS and that word again.
 Every bounded wait reports its bound, the cycles it used and the last observed state.
 
-The inject forces ``u_smu.sep_lc_state``, the pair between the SEP's ``lc_state_o`` and the SMC
+The inject forces ``u_smu.u_sep_dtp_wrap.sep_lc_state``, the pair between the SEP's ``lc_state_o`` and the SMC
 eFuse wrapper's decoder; the SEP lifecycle controller decodes its own shadow registers, so the
 SEP-side order of the integrity fail-closed and the SEC_DIS override is not observable on this
 bench. What the injection shows is that the SMU-side debug paths and the feature-control word are
@@ -146,7 +146,7 @@ STAP_TMS_PATH = {
     "extra0": "tb_stap_extra0_tms",
 }
 STAP_OEN_PATH = {
-    "sep": "u_dut.u_smu.u_dtp.jtag_stap_sep_host_tdo_oen_o",
+    "sep": "u_dut.u_smu.u_sep_dtp_wrap.u_dtp.jtag_stap_sep_host_tdo_oen_o",
     "io": "tb_stap_io_tdo_oen",
     "smc": "tb_stap_smc_tdo_oen",
     "extra0": "tb_stap_extra0_tdo_oen",

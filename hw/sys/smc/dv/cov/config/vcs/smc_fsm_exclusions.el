@@ -303,7 +303,6 @@ Transition HOLD_DEV_ACK->IDLE "14->0"
 Transition HOLD_START->IDLE "4->0"
 Transition HOST_CLOCK_LOW_ACK->IDLE "18->0"
 Transition HOST_HOLD_BIT_ACK->IDLE "20->0"
-Transition POP_FMT_FIFO->CLOCK_STOP "2->8"
 Transition READ_CLOCK_LOW->IDLE "15->0"
 Transition READ_HOLD_BIT->IDLE "17->0"
 

@@ -11,13 +11,33 @@
 // An arc is the pair (ctrl_state_q, ctrl_state_d) sampled at a clk_i posedge. ctrl_state_q is
 // clocked by the gated clock, whose posedges are a subset of the clk_i posedges, so a check at
 // every clk_i posedge is at least as strong as a check at the edges where the arc can be taken.
-// Each ast_ label carries the urg line of its arc in secure_dma.sv and backs the FSM coverage
+// Each arc ast_ label carries the urg line of its arc in secure_dma.sv and backs the FSM coverage
 // exclusion that names it.
 //
 // Each tw_ twin asserts that a state or a reachable arc never happens and must fail: the
 // from-state twins show the engine reaches each request state, the to-state twins show each
 // target state is reachable by another path, and the wait-state twins show a bus response does
 // reach the FSM in this model.
+//
+// Abort and busy claims. The FSM always_comb (secure_dma.sv:640-1126) drives clear_go, chunk_done
+// and ctrl_state_d, and the register update block from :1244 reads them. cfg_abort_en sets
+// clear_go and ctrl_state_d = DmaIdle ahead of the state case (:700-702), and chunk_done is 0 by
+// default (:670) and set only inside the case arms (:1069, 1095). STATUS.busy is read-only to
+// software (vendor/lowRISC/opentitan/upstream/hw/ip/dma/data/dma.hjson:612-615); the FSM sets it
+// when it leaves DmaIdle and clears it only with clear_go or abort (:1306-1310), and every
+// clear_go goes with ctrl_state_d = DmaIdle (:702, 1059-1060, 1068-1070, 1094-1096, 1107-1108,
+// 1115-1116). The gated clock runs while ctrl_state_q is not DmaIdle (:179-183), so the state and
+// busy move on the same edge.
+//   ast_dma_abort_clears_go      cfg_abort_en 1 with clear_go 0 never occurs (:1252 row
+//                                "clear_go || cfg_abort_en" [0 1]; :1306 row [0 0 1]).
+//   ast_dma_abort_no_chunk       cfg_abort_en 1 with chunk_done 1 never occurs (:1334 row
+//                                "!cfg_abort_en && chunk_done" [0 1]).
+//   ast_dma_busy_when_active     ctrl_state_q other than DmaIdle with STATUS.busy 0 never occurs
+//                                (:1313 row [0 1 1]).
+//   tw_dma_abort_seen            cfg_abort_en is 1 at some step.
+//   tw_dma_chunk_done_seen       chunk_done is 1 at some step.
+//   tw_dma_busy_set              STATUS.busy is 1 at some step.
+//   tw_dma_busy_cleared          STATUS.busy falls from 1 to 0 at some step.
 
 `include "ocah_fv_macros.svh"
 
@@ -27,7 +47,11 @@ module sep_dma_fsm_props
   input logic            clk_i,
   input logic            rst_ni,
   input dma_ctrl_state_e ctrl_state_q_i,
-  input dma_ctrl_state_e ctrl_state_d_i
+  input dma_ctrl_state_e ctrl_state_d_i,
+  input logic            abort_en_i,
+  input logic            clear_go_i,
+  input logic            chunk_done_i,
+  input logic            busy_i
 );
 
 `ifdef FORMAL
@@ -74,6 +98,14 @@ module sep_dma_fsm_props
   `OCAH_FV_ASSERT(tw_dma_wait_intr_src_to_error,
                   !(ctrl_state_q_i == DmaWaitIntrSrcResponse && ctrl_state_d_i == DmaError),
                   clk_i, rst_ni)
+
+  `OCAH_FV_ASSERT(ast_dma_abort_clears_go, !abort_en_i || clear_go_i, clk_i, rst_ni)
+  `OCAH_FV_ASSERT(ast_dma_abort_no_chunk, !(abort_en_i && chunk_done_i), clk_i, rst_ni)
+  `OCAH_FV_ASSERT(ast_dma_busy_when_active, ctrl_state_q_i == DmaIdle || busy_i, clk_i, rst_ni)
+  `OCAH_FV_ASSERT(tw_dma_abort_seen,      !abort_en_i,   clk_i, rst_ni)
+  `OCAH_FV_ASSERT(tw_dma_chunk_done_seen, !chunk_done_i, clk_i, rst_ni)
+  `OCAH_FV_ASSERT(tw_dma_busy_set,        !busy_i,       clk_i, rst_ni)
+  `OCAH_FV_ASSERT(tw_dma_busy_cleared,    !(`OCAH_FV_FELL(busy_i)), clk_i, rst_ni)
   // verilog_format: on
 `endif
 

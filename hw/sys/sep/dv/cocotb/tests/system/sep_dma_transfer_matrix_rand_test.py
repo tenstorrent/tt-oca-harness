@@ -49,6 +49,18 @@ below:
   the first chunk ends on the word right after a full block. The run stops
   once, the stop is cleared by a write of 1, the next start writes GO=1 with
   INITIAL_TRANSFER=0, and the run ends DONE with the hashlib digest.
+* Width 3: the 16 source {INCREMENT, WRAP} x destination {INCREMENT, WRAP}
+  cells in a fixed order, each a COPY of 4 bytes as one chunk between SEP SRAM
+  addresses at TRANSFER_WIDTH encoding 3, written register by register.
+* Chunk step: the 7 cells with INCREMENT=0 and WRAP=0 on a side (source 00
+  with each destination mode, destination 00 with source 01, 10 and 11), each
+  a copy of two chunks of a drawn 4 to 64 bytes at a drawn width encoding 0,
+  1 or 2, from its own draw stream. Such a side holds its address within a
+  chunk and starts chunk 2 CHUNK_DATA_SIZE higher (``secure_dma.rdl:259-262``,
+  ``:267``, ``:276-279``, ``:284``; ``hw/sys/sep/doc/dma.adoc:29-33``); the
+  model ``env/sep_dma_model.DmaXfer`` gives the image and beat addresses, and
+  the Leg A checks (CHK-DMA-IMAGE, -BEAT, -ADDR, -WDATA-LANE, -CHUNKRISE,
+  -DONE-ORDER, -GO-CHUNKS) grade each copy.
 
 DIGEST_SWAP: "If 1 the value in each digest output register is converted to
 big-endian byte order. This setting does not affect the order of the digest
@@ -65,8 +77,8 @@ the observation taps ``dma_axi_req_probe_o`` (DMA master AR/AW/W/B after the
 alias remap) and ``dma_status_probe_o`` (STATUS levels), read through
 ``env/sep_dma_tap.py``, the PR-DMACSR tap (``env/sep_fabric_tap.py``, AW at
 the DMA CSR target port), and ``dma_axi_wdata_probe_o`` (the W data of the same
-request), read with the W handshake of ``dma_axi_req_probe_o`` by the
-test-local ``_WdataSampler``. Hooks (``docs/SEP_TB_ARCH.adoc``): the m_axi WSTRB
+request), read with the W handshake of ``dma_axi_req_probe_o`` by
+``SepDmaWdataSampler`` (``env/sep_dma_tap.py``). Hooks (``docs/SEP_TB_ARCH.adoc``): the m_axi WSTRB
 drive of one half-strobe write, and ``smn_outbound_resp_hold_i`` of the
 outbound responder for one logged run.
 
@@ -103,7 +115,11 @@ Checkers (log shape ``CHK-<ID> PASS|FAIL seed=<n> ...``):
   CHK-DMA-DIGEST-RESET before the first hash: SHA2_DIGEST_0..15 read the RDL
                       reset value 0.
   CHK-DMA-ALIAS-FORM  three copies (widths 1, 2, 4; drawn side, mode and
-                      chunking; a fixed side runs one chunk) and one SHA-2 run
+                      chunking; a chunk-step side runs one chunk), a fourth
+                      copy of a drawn 2 to 8 chunks whose alias sides have
+                      INCREMENT=0 and WRAP=0 (each later chunk starts
+                      CHUNK_DATA_SIZE higher, ``secure_dma.rdl:267``,
+                      ``:284``) and one SHA-2 run
                       programmed in the local-alias form (``fabric.adoc:164-165``,
                       ``memory_map.adoc:39``): image, AR/AW addresses and
                       WSTRB, or the digest, equal the direct-form golden
@@ -143,6 +159,28 @@ Checkers (log shape ``CHK-<ID> PASS|FAIL seed=<n> ...``):
                       reads 0 at the stop after chunk 1 ("with INCREMENT = 0,
                       SRC_ADDR_LO/HI advance by CHUNK_DATA_SIZE after each
                       chunk", ``secure_dma.rdl:267``).
+                      Per chunk-step copy with a source side of
+                      INCREMENT=0 and WRAP=0 (any width): CHUNK_DATA_SIZE / w
+                      ARs before the second GO write at the source address
+                      and as many after it at the source address plus
+                      CHUNK_DATA_SIZE (AxADDR[1:0] not graded at widths 1 and
+                      2), and the same SRC_ADDR_LO/HI readback at the stop
+                      after chunk 1. Control (else CTRL-MISSING):
+                      CTRL-DMA-FIXED-CHUNK2.
+  CHK-DMA-FIXED-CHUNK-DST-ADDR
+                      per chunk-step copy with a destination side of
+                      INCREMENT=0 and WRAP=0: the AW analog of
+                      CHK-DMA-FIXED-CHUNK-ADDR, with DST_ADDR_LO reading the
+                      programmed value plus CHUNK_DATA_SIZE and DST_ADDR_HI
+                      reading 0 at the stop after chunk 1 ("with INCREMENT =
+                      0, DST_ADDR_LO/HI advance by CHUNK_DATA_SIZE after each
+                      chunk", ``secure_dma.rdl:284``). Negative control:
+                      ``+sep_neg_dma_chunk_step=<cell>`` (cell as
+                      ``SRC_INC SRC_WRAP DST_INC DST_WRAP``, e.g. 1000)
+                      programs WRAP=1 on each INCREMENT=0 WRAP=0 side of that
+                      cell with the WRAP=0 expected values, so chunk 2 starts
+                      at the base and CHK-DMA-FIXED-CHUNK-ADDR (a source side)
+                      or CHK-DMA-FIXED-CHUNK-DST-ADDR fails.
   CHK-DMA-FIXED-CHUNK-WRAP
                       the same copy with source WRAP=1: every read of both
                       chunks is at the source address ("every chunk starts at
@@ -245,6 +283,22 @@ Checkers (log shape ``CHK-<ID> PASS|FAIL seed=<n> ...``):
                       CHUNK_DATA_SIZE reads 68 back before the GO
                       (``CTRL-DMA-CHUNK-RB``), and the digest registers before
                       the GO differ from the golden.
+  CHK-DMA-WIDTH3-ERR  per width-3 cell: after the GO write with
+                      INITIAL_TRANSFER=1, STATUS.ERROR reads 1 within
+                      WIDTH3_POLL_BOUND reads, ERROR_CODE equals SIZE_ERROR
+                      alone ("the value 3 for this register represents an
+                      invalid configuration that leads to an error",
+                      ``secure_dma.rdl:202``; SIZE_ERROR "TRANSFER_WIDTH encodes
+                      an invalid value", ``:353``), and a write of 1 to
+                      STATUS.ERROR reads back ERROR=0 (``:312-317``). Controls
+                      (else CTRL-MISSING): before the GO, SRC_CONFIG,
+                      DST_CONFIG, TRANSFER_WIDTH, TOTAL_DATA_SIZE and
+                      CHUNK_DATA_SIZE read back the values written for the
+                      cell (logged as ``cfg_rb`` on the CHK line); STATUS reads
+                      BUSY=0 after the clear, so the next cell starts from an
+                      idle engine. The AR and
+                      AW counts of the DMA master over the cell are logged on
+                      INFO-DMA-WIDTH3 (no text states them).
 
 Logged only (no stated value): INFO-DMA-CHUNK1-W4 (width 4 with
 CHUNK_DATA_SIZE 1), INFO-DMA-BASELIM-COPY (a copy with BASE = LIMIT),
@@ -424,7 +478,9 @@ the checks of that transfer; setup, memory fills, the stale-digest read, the
 scrub runs, the control runs, the fixed-source two-chunk copies, the short last
 chunk copy, the narrow-width and large copies and the block-stop run run with
 it closed, so those
-graded copies add no cell to the sampler. A
+graded copies add no cell to the sampler. The window is open at the GO write
+of each chunk-step copy, so those copies fill the n>1 cells of the modes with
+INCREMENT=0 and WRAP=0 on a side. A
 FAIL closes the window before it raises. The sampler holds every cell of this owner and samples the
 held cells only when the pass label ``dma_matrix_pass``
 (``env/sep_fcov_gate.set_dma_matrix_pass``) rises; the leaf writes 0 before
@@ -449,7 +505,7 @@ from env.sep_dma_model import (
     draw_source_words,
     words_to_bytes,
 )
-from env.sep_dma_tap import FIELDS, DmaTapEvents, DmaTapMark, SepDmaTap
+from env.sep_dma_tap import DmaTapEvents, DmaTapMark, SepDmaTap, SepDmaWdataSampler
 from env.sep_fabric_tap import SepFabricTap
 from env.sep_fcov_gate import (
     close_graded_window,
@@ -470,6 +526,7 @@ from seq_lib.sep_dma_ops import (
     DIGEST_BASE,
     DIGEST_WORDS,
     DST_ADDR_HI,
+    DST_ADDR_LO,
     ERROR_CODE,
     ERROR_CODE_MASK,
     INTR_CHUNK_DONE,
@@ -512,6 +569,21 @@ GO_MASK = control_word(go=1)
 BUSY_RISE_BOUND = 2_000
 # STATUS reads a wait for SHA2_DIGEST_VALID may take after DONE.
 VALID_POLL_BOUND = 200
+# STATUS reads a width-3 start may take to show ERROR (a bound only).
+WIDTH3_POLL_BOUND = 200
+# TRANSFER_WIDTH encoding that secure_dma.rdl:202 names an invalid configuration.
+WIDTH3_ENC = 3
+WIDTH3_BYTES = 4
+# Transfer registers each width-3 cell reads back before its GO; every field is
+# sw = rw (secure_dma.rdl:170, :182, :195, :257, :265, :274, :282).
+WIDTH3_RB_REGS = (
+    "SRC_CONFIG",
+    "DST_CONFIG",
+    "TRANSFER_WIDTH",
+    "TOTAL_DATA_SIZE",
+    "CHUNK_DATA_SIZE",
+)
+SIZE_ERROR = SECURE_DMA.field_mask("ERROR_CODE", "size_error")
 # CONTROL reads per Leg B transfer that look for GO=1 at BUSY=1.
 CTRL_READ_TRIES = 8
 # A total of this size or more lets a frontdoor read land while the engine runs.
@@ -559,6 +631,19 @@ TAIL_SALT = 0x7A11_B10C
 # The block-stop message draws from its own stream, drawn last, so every value
 # of the earlier streams keeps its seed mapping.
 BLOCKSTOP_SALT = 0xB10C_5709
+# The chunk-step copies draw from their own stream, drawn last, so every value
+# of the earlier streams keeps its seed mapping.
+CHUNK_STEP_SALT = 0xC57E_0002
+# +sep_neg_dma_chunk_step=<cell> programs WRAP=1 on each INCREMENT=0 WRAP=0
+# side of that cell; the expected values stay those of WRAP=0.
+NEG_CHUNK_STEP = "sep_neg_dma_chunk_step"
+# The multi-chunk alias copy with INCREMENT=0 WRAP=0 alias sides draws from its
+# own stream, drawn last, so every value of the earlier streams keeps its seed
+# mapping.
+ALIAS_HOLD_SALT = 0xA1A5_0D14
+# +sep_neg_dma_alias_hold programs WRAP=1 on each INCREMENT=0 WRAP=0 side of that
+# copy; the expected values stay those of WRAP=0.
+NEG_ALIAS_HOLD = "sep_neg_dma_alias_hold"
 # Leg D tail messages: hash block bytes of each SHA-2 algorithm (FIPS 180-4).
 BLOCK_BYTES = {256: 64, 384: 128, 512: 128}
 # Block-stop run: SHA-256 in two chunks of one hash block plus one word each.
@@ -633,6 +718,9 @@ XFER_ORDER_REGS = (
 
 # The 16 Leg A cells: (src INCREMENT, src WRAP, dst INCREMENT, dst WRAP).
 CELLS = tuple((si, sw, di, dw) for si in (0, 1) for sw in (0, 1) for di in (0, 1) for dw in (0, 1))
+# The cells with INCREMENT=0 and WRAP=0 on a side: source 00 with every
+# destination mode, and destination 00 with source 01, 10 and 11.
+CHUNK_STEP_CELLS = tuple(c for c in CELLS if c[:2] == (0, 0) or c[2:] == (0, 0))
 # (cell, width encoding) pairs that sep_dma_basic_test grades at one chunk (or
 # two for the source-wrap pair) -> the smallest chunk count this leaf uses.
 BASIC_PAIRS_MIN_N = {
@@ -867,6 +955,63 @@ class Plan:
         self._tail(SepSeededRng(seed ^ TAIL_SALT))
         self._onechunk(SepSeededRng(seed ^ ONECHUNK_SALT))
         self._blockstop(SepSeededRng(seed ^ BLOCKSTOP_SALT))
+        self._chunk_step(SepSeededRng(seed ^ CHUNK_STEP_SALT))
+        self._alias_hold(SepSeededRng(seed ^ ALIAS_HOLD_SALT))
+
+    def _alias_hold(self, rng: SepSeededRng) -> None:
+        """A fourth alias copy: alias sides INCREMENT=0 WRAP=0, 2 to 8 chunks."""
+        modes = ((1, 0), (1, 1), (0, 0))
+        side = rng.choice(("src", "dst", "both"))
+        si, sw = (0, 0) if side in ("src", "both") else rng.choice(modes)
+        di, dw = (0, 0) if side in ("dst", "both") else rng.choice(modes)
+        enc = rng.randrange(3)
+        n = rng.randrange(2, 9)
+        chunk = 4 * rng.randrange(1, 17)
+        cell = (si, sw, di, dw)
+        copy = self._copy(
+            rng,
+            dict(
+                total=n * chunk,
+                chunk=chunk,
+                width_enc=enc,
+                src_inc=bool(si),
+                src_wrap=bool(sw),
+                dst_inc=bool(di),
+                dst_wrap=bool(dw),
+            ),
+        )
+        self.alias_hold_idx = len(self.alias_cells)
+        self.alias_cells.append((CellDraw(cell, enc, n, chunk, copy), side))
+        self.lines.append(
+            f"DRAW alias_hold cell={cell_name(cell)} enc={enc} n={n} chunk={chunk} side={side} "
+            f"src=0x{copy.x.src_base:08x} dst=0x{copy.x.dst_base:08x}"
+        )
+
+    def _chunk_step(self, rng: SepSeededRng) -> None:
+        """One two-chunk copy per cell with INCREMENT=0 and WRAP=0 on a side."""
+        self.chunk_step: list[CellDraw] = []
+        for cell in CHUNK_STEP_CELLS:
+            si, sw, di, dw = cell
+            enc = rng.randrange(3)
+            chunk = 4 * rng.randrange(1, 17)
+            copy = self._copy(
+                rng,
+                dict(
+                    total=2 * chunk,
+                    chunk=chunk,
+                    width_enc=enc,
+                    src_inc=bool(si),
+                    src_wrap=bool(sw),
+                    dst_inc=bool(di),
+                    dst_wrap=bool(dw),
+                ),
+            )
+            self.chunk_step.append(CellDraw(cell, enc, 2, chunk, copy))
+            self.lines.append(
+                f"DRAW leg=chunk_step cell={cell_name(cell)} enc={enc} n=2 chunk={chunk} "
+                f"src=0x{copy.x.src_base:08x} dst=0x{copy.x.dst_base:08x} "
+                f"sentinel=0x{copy.sentinel:02x}"
+            )
 
     def _blockstop(self, rng: SepSeededRng) -> None:
         """One SHA-256 message of two chunks, each one hash block plus one word."""
@@ -925,13 +1070,14 @@ class Plan:
         """Draws of the master rotation, alias, chunk, range and logged runs."""
         self.rot_start = rng.randrange(2)
         self.alias_cells: list[tuple[CellDraw, str]] = []
-        modes = {"inc": (1, 0), "wrap": (1, 1), "fixed": (0, 0)}
+        modes = {"inc": (1, 0), "wrap": (1, 1), "chunk_step": (0, 0)}
         for enc in (0, 1, 2):
             side = rng.choice(("src", "dst", "both"))
             si, sw = modes[rng.choice(tuple(modes))]
             di, dw = modes[rng.choice(tuple(modes))]
-            # A fixed side runs one chunk; CHK-DMA-FIXED-CHUNK and
-            # CHK-DMA-FIXED-CHUNK-WRAP grade a fixed source over two chunks.
+            # A chunk-step side (INCREMENT=0, WRAP=0, secure_dma.rdl:267,
+            # :284) runs one chunk here; the chunk-step copies grade it over
+            # two chunks.
             n = 1 if not si or not di else rng.randrange(2, 9)
             chunk = 4 * rng.randrange(1, 17)
             cell = (si, sw, di, dw)
@@ -1329,69 +1475,6 @@ class DigestValidEdges:
         )
 
 
-_REQ_F = {n: (lsb, w) for n, lsb, w in FIELDS}
-
-
-class _WdataSampler:
-    """W beats of the DMA master with their data, from the two DMA master taps.
-
-    On every rising edge of ``clk_i``, in the read-only phase, a W handshake
-    (``w_valid`` and ``w_ready`` of ``dma_axi_req_probe_o`` high) records the
-    byte of each lane of ``dma_axi_wdata_probe_o``, lane j being bits
-    8j+7:8j; a lane with an X or Z bit records None.
-    """
-
-    def __init__(self, dut) -> None:
-        self._clk = dut.clk_i
-        self._req = dut.dma_axi_req_probe_o
-        self._wd = dut.dma_axi_wdata_probe_o
-        self.beats: list[tuple[int | None, ...]] = []
-        self._task = None
-
-    def start(self) -> "_WdataSampler":
-        width = len(self._wd)
-        if width != 8 * BUS_BYTES:
-            raise AssertionError(f"dma_axi_wdata_probe_o is {width} bits; expected {8 * BUS_BYTES}")
-        self._task = cocotb.start_soon(self._run())
-        return self
-
-    async def stop(self) -> None:
-        if self._task is not None:
-            self._task.cancel()
-            self._task = None
-
-    def mark(self) -> int:
-        return len(self.beats)
-
-    def since(self, mark: int) -> list[tuple[int | None, ...]]:
-        if self._task is None or self._task.done():
-            raise AssertionError("DMA-WDATA-TAP FAIL: the W data sampler is not running")
-        return self.beats[mark:]
-
-    @staticmethod
-    def _bits(sig) -> str:
-        v = sig.value
-        s = getattr(v, "binstr", None)
-        return (s if s is not None else str(v)).strip()
-
-    async def _run(self) -> None:
-        v_lsb, r_lsb = _REQ_F["w_valid"][0], _REQ_F["w_ready"][0]
-        while True:
-            await RisingEdge(self._clk)
-            await ReadOnly()
-            req = self._bits(self._req)
-            n = len(req)
-            if req[n - 1 - v_lsb] != "1" or req[n - 1 - r_lsb] != "1":
-                continue
-            wd = self._bits(self._wd)
-            m = len(wd)
-            lanes = []
-            for j in range(BUS_BYTES):
-                b = wd[m - 8 * (j + 1) : m - 8 * j]
-                lanes.append(int(b, 2) if all(c in "01" for c in b) else None)
-            self.beats.append(tuple(lanes))
-
-
 @pyuvm.test()
 class sep_dma_transfer_matrix_rand_test(sep_base_test):
     """Secure DMA copy and hash matrix over address modes, widths, sizes, range edges and SHA-2."""
@@ -1425,11 +1508,13 @@ class sep_dma_transfer_matrix_rand_test(sep_base_test):
         "CHK-DMA-RANGE-COPY",
         "CHK-DMA-FIXED-CHUNK",
         "CHK-DMA-FIXED-CHUNK-ADDR",
+        "CHK-DMA-FIXED-CHUNK-DST-ADDR",
         "CHK-DMA-FIXED-CHUNK-WRAP",
         "CHK-DMA-SHORT-LAST-CHUNK",
         "CHK-DMA-SIZE-LARGE",
         "CHK-DMA-SIZE-ONECHUNK",
         "CHK-DMA-HASH-BLOCK-STOP",
+        "CHK-DMA-WIDTH3-ERR",
     )
 
     # ---- log helpers ------------------------------------------------------
@@ -1501,7 +1586,7 @@ class sep_dma_transfer_matrix_rand_test(sep_base_test):
         self.tap = SepDmaTap(dut).start()
         self.csr_tap = SepFabricTap("PR-DMACSR", dut).start()
         self.busy = SepBitWatch(dut.dma_busy_probe_o, name="dma_busy_probe_o").start()
-        self.wdata = _WdataSampler(dut).start()
+        self.wdata = SepDmaWdataSampler(dut).start()
         self.wdata_beats = 0
         self.ops = _RotDmaOps(self, self.tap)
         self.mem = SepMemWords(self)
@@ -1520,6 +1605,7 @@ class sep_dma_transfer_matrix_rand_test(sep_base_test):
             await self._chunk1(plan)
             await self._fixed_chunk(plan, wrap=False)
             await self._fixed_chunk(plan, wrap=True)
+            await self._chunk_step(plan)
             await self._leg_b(plan)
             self._wdata_reach()
             await self._info_ctrl_busy(plan)
@@ -1537,6 +1623,7 @@ class sep_dma_transfer_matrix_rand_test(sep_base_test):
             await self._size_large(plan)
             await self._size_onechunk(plan)
             await self._hash_block_stop(plan)
+            await self._width3_errors()
             self._close()
             await self._release_matrix()
         finally:
@@ -1827,31 +1914,69 @@ class sep_dma_transfer_matrix_rand_test(sep_base_test):
         src: int | None = None,
         dst: int | None = None,
         tag_extra: str = "",
+        program: CopyXfer | None = None,
+        stop_regs: tuple[int, ...] = (),
     ) -> dict:
         """Run one Leg-A-shaped copy and collect its readbacks; the window stays open.
 
         ``master`` programs and polls the DMA registers; with ``rot`` the
         transfer registers are read back on it before GO. ``src`` and ``dst``
         replace the programmed bases (alias form); the expected values stay
-        those of the direct-form model.
+        those of the direct-form model. ``program`` replaces the programmed
+        copy and keeps the expected values of ``cd``. With ``stop_regs`` the
+        leaf reads those registers at the stop after chunk 1, before the next
+        GO (``stop_rb``, empty when the run had no such stop).
         """
         ops = self.ops
         c, x = cd.copy, cd.copy.x
         tag = f"cell={cell_name(cd.cell)} enc={cd.enc}{tag_extra}"
         await self._fill_copy(c)
         ops.master = master
+        stop_rb: dict[int, int] = {}
         try:
             prior = await self._read_xfer_regs() if rot else {}
-            written = await self._program(c, src=src, dst=dst)
+            written = await self._program(program or c, src=src, dst=dst)
             if rot:
                 await self._master_readback(written, prior, master, tag)
             m_tap, m_irq, m_wd = self.tap.mark(), self.irq.mark(), self.wdata.mark()
+            m_busy = self.busy.mark()
             self._open()
             await ops.go(opcode=OP_COPY, initial=1)
             # The poll bound scales with the transaction count of the cell.
-            res = await ops.run_to_done(
-                poll_size(4 * x.n_txn), busy=self.busy, busy_bound=BUSY_RISE_BOUND, tag=f" {tag}"
-            )
+            bound = poll_size(4 * x.n_txn)
+            first = None
+            if stop_regs:
+                # STATUS keeps the CHUNK_DONE of an earlier run until the DMA
+                # leaves idle, so the stop is taken only from reads after BUSY rose.
+                await self.busy.wait_rise(m_busy, BUSY_RISE_BOUND)
+                first = await ops.run_to_done(
+                    bound,
+                    busy=self.busy,
+                    busy_bound=BUSY_RISE_BOUND,
+                    stop_on=lambda st: bool(
+                        st.error or st.aborted or (st.chunk_done and not st.busy)
+                    ),
+                    tag=f" {tag}",
+                )
+                fs = first.status
+                if not (fs.done or fs.error or fs.aborted):
+                    stop_rb = {r: await ops.rd(r) for r in stop_regs}
+                    m_go = self.busy.mark()
+                    await ops.wr(CONTROL, (ops.last_control & ~control_word(initial=1)) | GO_MASK)
+                    await self.busy.wait_rise(m_go, BUSY_RISE_BOUND)
+            if first is not None and not stop_rb:
+                res = first
+            else:
+                res = await ops.run_to_done(
+                    bound, busy=self.busy, busy_bound=BUSY_RISE_BOUND, tag=f" {tag}"
+                )
+            if first is not None and stop_rb:
+                res = replace(
+                    res,
+                    go_writes=first.go_writes + res.go_writes,
+                    polls=first.polls + res.polls,
+                    statuses=first.statuses + res.statuses,
+                )
             if res.status.done:
                 await self._wait_idle_done(tag)
             rec = self._record(m_tap, m_irq, res.go_writes, res.statuses)
@@ -1873,6 +1998,7 @@ class sep_dma_transfer_matrix_rand_test(sep_base_test):
             tag=tag,
             res=res,
             rec=rec,
+            stop_rb=stop_rb,
             wd=wd,
             st=st,
             got_dst=got_dst,
@@ -2393,6 +2519,110 @@ class sep_dma_transfer_matrix_rand_test(sep_base_test):
             f"dst_chunk1_eq_golden={int(img1_ok)} dst_chunk2_eq_golden={int(img2_ok)}",
         )
         await ops.wr(STATUS, ST_DONE | ST_CHUNK_DONE | ST_ERROR)
+
+    # ---- chunk-step two-chunk copies --------------------------------------
+    async def _chunk_step(self, plan: Plan) -> None:
+        """A two-chunk copy per cell with INCREMENT=0 and WRAP=0 on a side, window open.
+
+        Such a side holds its address within a chunk (``secure_dma.rdl:259-262``,
+        ``:276-279``) and starts chunk 2 CHUNK_DATA_SIZE higher (``:267``,
+        ``:284``; ``hw/sys/sep/doc/dma.adoc:29-33``). CHK-DMA-FIXED-CHUNK-ADDR (source)
+        and CHK-DMA-FIXED-CHUNK-DST-ADDR (destination) grade that side; the
+        Leg A checks grade the copy against ``env/sep_dma_model.DmaXfer``.
+        """
+        neg = cocotb.plusargs.get(NEG_CHUNK_STEP)
+        if neg is not None:
+            self.logger.info(
+                "INFO-NEG-CONTROL: +%s=%s programs WRAP=1 on each INCREMENT=0 WRAP=0 side "
+                "of that cell; CHK-DMA-FIXED-CHUNK-ADDR (source side) or "
+                "CHK-DMA-FIXED-CHUNK-DST-ADDR (destination side) must fail",
+                NEG_CHUNK_STEP,
+                neg,
+            )
+        for cd in plan.chunk_step:
+            x = cd.copy.x
+            src_step = not (x.src_inc or x.src_wrap)
+            dst_step = not (x.dst_inc or x.dst_wrap)
+            regs = ((SRC_ADDR_LO, SRC_ADDR_HI) if src_step else ()) + (
+                (DST_ADDR_LO, DST_ADDR_HI) if dst_step else ()
+            )
+            prog = None
+            if neg == cell_name(cd.cell):
+                bad = replace(x, src_wrap=x.src_wrap or src_step, dst_wrap=x.dst_wrap or dst_step)
+                prog = replace(cd.copy, x=bad)
+            meas = await self._cell_measure(
+                cd, program=prog, stop_regs=regs, tag_extra=" leg=chunk_step"
+            )
+            self._check_chunk_step(cd, meas)
+            await self._cell_grade(cd, meas)
+
+    def _check_chunk_step(self, cd: CellDraw, meas: dict) -> None:
+        """Chunk starts and the ADDR_LO/HI stop readback of each INCREMENT=0 WRAP=0 side."""
+        x, rec, rb = cd.copy.x, meas["rec"], meas["stop_rb"]
+        name = cell_name(cd.cell)
+        gos = [
+            c0
+            for c0, _, addr, data in self.ops.writes
+            if addr == CONTROL and data & GO_MASK and rec.clk0 <= c0 < rec.clk1
+        ]
+        cut = gos[1] if len(gos) > 1 else None
+        ctrl = f"cell={name} enc={cd.enc} chunk={x.chunk} go_writes={len(gos)} stop_read={int(bool(rb))}"
+        if cut is None or not rb:
+            self._ctrl_missing("CTRL-DMA-FIXED-CHUNK2", ctrl)
+        self.logger.info("CTRL-DMA-FIXED-CHUNK2 PASS seed=%d %s", self.seed, ctrl)
+        # AxADDR[1:0] at widths 1 and 2 is logged only (INFO-DMA-ADDR-LOW).
+        amask = 0xFFFF_FFFF if x.width_enc == 2 else 0xFFFF_FFFC
+        per = x.chunk // x.w
+        sides = (
+            (
+                "CHK-DMA-FIXED-CHUNK-ADDR",
+                "src",
+                "ar",
+                x.src_inc,
+                x.src_wrap,
+                x.src_base,
+                rec.ev.ar,
+                SRC_ADDR_LO,
+                SRC_ADDR_HI,
+            ),
+            (
+                "CHK-DMA-FIXED-CHUNK-DST-ADDR",
+                "dst",
+                "aw",
+                x.dst_inc,
+                x.dst_wrap,
+                x.dst_base,
+                rec.ev.aw,
+                DST_ADDR_LO,
+                DST_ADDR_HI,
+            ),
+        )
+        for chk, side, ch, inc, wrap, base, beats, lo, hi in sides:
+            if inc or wrap:
+                continue
+            first = [b.addr for b in beats if b.clk < cut]
+            second = [b.addr for b in beats if b.clk >= cut]
+            start2 = base + x.chunk
+
+            def at(addrs: list[int | None], want: int) -> bool:
+                return len(addrs) == per and all(
+                    a is not None and (a & amask) == want for a in addrs
+                )
+
+            rb_lo, rb_hi = rb[lo], rb[hi]
+            ok = at(first, base) and at(second, start2) and rb_lo == start2 and rb_hi == 0
+            a1 = rle(["X" if a is None else f"0x{a:08x}" for a in first]) or "-"
+            a2 = rle(["X" if a is None else f"0x{a:08x}" for a in second]) or "-"
+            self._pass(
+                chk,
+                ok,
+                f"cell={name} enc={cd.enc} w={x.w} chunk={x.chunk} side={side} "
+                f"chunk1_{ch}={a1} chunk1_expect=0x{base:08x}*{per} "
+                f"chunk2_{ch}={a2} chunk2_expect=0x{start2:08x}*{per} addr_mask=0x{amask:08x} "
+                f"{side}_addr_lo_at_stop=0x{rb_lo:08x} expect=0x{start2:08x} "
+                f"{side}_addr_hi_at_stop=0x{rb_hi:08x} expect=0x00000000 "
+                f"contract=secure_dma.rdl:259-262,:267,:276-279,:284",
+            )
 
     async def _info_ctrl_busy(self, plan: Plan) -> None:
         """A CONTROL write with a drawn GO bit while BUSY=1, during a long single-chunk copy."""
@@ -3165,7 +3395,8 @@ class sep_dma_transfer_matrix_rand_test(sep_base_test):
 
     # ---- alias form -------------------------------------------------------
     async def _alias_runs(self, plan: Plan) -> None:
-        """CHK-DMA-ALIAS-FORM: alias-form copies at widths 1, 2, 4 and an alias-source hash.
+        """CHK-DMA-ALIAS-FORM: alias-form copies at widths 1, 2, 4, a multi-chunk
+        copy with INCREMENT=0 WRAP=0 alias sides, and an alias-source hash.
 
         Expected values are those of the same transfer in the direct form: beat
         addresses, WSTRB and image from ``env/sep_dma_model.DmaXfer``, the digest
@@ -3177,12 +3408,27 @@ class sep_dma_transfer_matrix_rand_test(sep_base_test):
         if base != LOCAL_ALIAS & M32:
             self._ctrl_missing("CHK-DMA-ALIAS-FORM", line)
         self.logger.info("CTRL-DMA-ALIAS-BASE seen seed=%d %s", self.seed, line)
-        for cd, side in plan.alias_cells:
+        neg_hold = NEG_ALIAS_HOLD in cocotb.plusargs
+        if neg_hold:
+            self.logger.info(
+                "INFO-NEG-CONTROL: +%s programs WRAP=1 on each INCREMENT=0 WRAP=0 side of "
+                "the multi-chunk alias copy; CHK-DMA-ALIAS-FORM must fail",
+                NEG_ALIAS_HOLD,
+            )
+        for idx, (cd, side) in enumerate(plan.alias_cells):
             x = cd.copy.x
             src = alias_of(x.src_base) if side in ("src", "both") else None
             dst = alias_of(x.dst_base) if side in ("dst", "both") else None
+            prog = None
+            if neg_hold and idx == plan.alias_hold_idx:
+                bad = replace(
+                    x,
+                    src_wrap=x.src_wrap or not x.src_inc,
+                    dst_wrap=x.dst_wrap or not x.dst_inc,
+                )
+                prog = replace(cd.copy, x=bad)
             meas = await self._cell_measure(
-                cd, src=src, dst=dst, tag_extra=f" form=alias side={side}"
+                cd, src=src, dst=dst, program=prog, tag_extra=f" form=alias side={side}"
             )
             ev = meas["rec"].ev
             addr_mm, strb_mm, _ = self._beat_mm(x, ev)
@@ -3740,6 +3986,73 @@ class sep_dma_transfer_matrix_rand_test(sep_base_test):
             f"words={len(gold)} digest_mismatch={mism}/0 copy_mismatch={copy_mm}/0 "
             f"chunk_rb={chunk_rb} done_after_w1c={int(clr.done)}/0 {ff('error_code', fer)}",
         )
+        await ops.clean_state()
+
+    async def _width3_errors(self) -> None:
+        """CHK-DMA-WIDTH3-ERR: a COPY at TRANSFER_WIDTH 3 ends in SIZE_ERROR in every mode."""
+        ops = self.ops
+        src = SRAM_BASE
+        dst = SRAM_BASE + WIDTH3_BYTES
+        for cell in CELLS:
+            si, sw, di, dw = cell
+            tag = f"cell={cell_name(cell)} width_enc={WIDTH3_ENC} total={WIDTH3_BYTES}"
+            written = await ops.program_transfer(
+                src=src,
+                dst=dst,
+                total=WIDTH3_BYTES,
+                chunk=WIDTH3_BYTES,
+                width_enc=WIDTH3_ENC,
+                src_inc=bool(si),
+                src_wrap=bool(sw),
+                dst_inc=bool(di),
+                dst_wrap=bool(dw),
+            )
+            cfg_mm = []
+            cfg_rb = []
+            for name in WIDTH3_RB_REGS:
+                mask = SECURE_DMA.mask32(name)
+                got = await ops.rd(SECURE_DMA.addr(name)) & mask
+                exp = written[name] & mask
+                cfg_rb.append(f"{name}=0x{got:x}/0x{exp:x}")
+                if got != exp:
+                    cfg_mm.append(name)
+            cfg_rb = "cfg_rb=" + ",".join(cfg_rb)
+            if cfg_mm:
+                self._ctrl_missing(
+                    "CHK-DMA-WIDTH3-ERR", f"{tag} transfer registers {cfg_mm} differ: {cfg_rb}"
+                )
+            m_tap = self.tap.mark()
+            self._open()
+            await ops.go(opcode=OP_COPY, initial=1)
+            st = None
+            polls = 0
+            while polls < WIDTH3_POLL_BOUND:
+                polls += 1
+                st = await ops.read_status()
+                if st.error:
+                    break
+            err = await ops.rd(ERROR_CODE)
+            await ops.wr(STATUS, ST_ERROR)
+            clr = await ops.read_status()
+            ev = self.tap.since(m_tap)
+            fer = field_compare(err, SIZE_ERROR, ERROR_CODE_MASK)
+            self.logger.info(
+                "INFO-DMA-WIDTH3 seed=%d %s ar=%d aw=%d", self.seed, tag, len(ev.ar), len(ev.aw)
+            )
+            self._pass(
+                "CHK-DMA-WIDTH3-ERR",
+                st is not None and st.error and fer.ok and not clr.error,
+                f"{tag} polls={polls}/{WIDTH3_POLL_BOUND} "
+                f"error={'-' if st is None else st.error}/1 {ff('error_code', fer)} "
+                f"error_after_w1c={clr.error}/0 {'-' if st is None else st.fmt()} "
+                f"after_w1c={clr.fmt()} {cfg_rb}",
+            )
+            if clr.busy:
+                self._ctrl_missing(
+                    "CHK-DMA-WIDTH3-ERR", f"{tag} STATUS after the ERROR clear: {clr.fmt()}"
+                )
+            self._close()
+            await ops.wr(CONTROL, control_word())
         await ops.clean_state()
 
     # ---- logged runs (open questions) -----------------------------------------

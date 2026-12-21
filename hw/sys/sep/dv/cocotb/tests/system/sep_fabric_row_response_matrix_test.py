@@ -247,26 +247,31 @@ and direction is graded on the same rules. OBS-ROW-REGPAGE-BURST: the per-beat
 response codes and read data of every register-page burst and exclusive access
 are logged, not graded: register regions accept single beats only, and the later
 beats of a burst "may be answered with errors or reach other registers"
-(``hw/sys/sep/doc/memory_map.adoc:97-101``), and no SEP document states whether a
-register target has an exclusive monitor. OBS-ROW-REGPAGE-KEEP: for each write
+(``hw/sys/sep/doc/memory_map.adoc:97-101``). The exclusive beats fall in the
+unbacked rest of each page and are logged with the burst beats. The DMA, SPI host
+and mailbox register paths are AXI-Lite (``hw/sys/sep/doc/dma.adoc:58-60``,
+``hw/sys/sep/doc/assets/sep-local-fabric.svg`` description,
+``hw/sys/sep/doc/mailbox.adoc:24``), which has no exclusive access (IHI 0022
+B1.1). OBS-ROW-REGPAGE-KEEP: for each write
 burst in the unbacked rest, the LSU snapshot of the stable registers of its page
 before and after the burst, and their difference, are logged, not graded.
 CHK-ROW-MBOX-UNLOCK: after the AxLOCK 1 accesses, two single-beat SI writes
 with AxLOCK 0 to ``WIRQT`` of the inbound half of mailbox 7, a drawn value
-below MailboxDepth and then the value read before, each answer a non-error code,
-and an SI read then returns the value written. ``WIRQT`` is sw = rw and a value
-below MailboxDepth is stored as written
+below MailboxDepth and then the value read before, and an SI read after each
+returns the value written; every write and read answers OKAY.
+``WIRQT`` is sw = rw and a value below MailboxDepth is stored as written
 (``hw/ip/axi_lite_mailbox_unit/regs/axil_mailbox.rdl:102-110``); an access with
-AxLOCK 0 is a normal access and its write is performed (IHI 0022 A7.2).
+AxLOCK 0 is a normal access and its write is performed, and EXOKAY answers only an
+exclusive access (IHI 0022 A7.2). The mailbox port is AXI-Lite
+(``hw/sys/sep/doc/mailbox.adoc:24``).
 CTRL-ROW-MBOX-UNLOCK-ISSUE: each write's AW handshake on ``m_axi`` carries
-AxLOCK 0 and the ``WIRQT`` address. OBS-ROW-MBOX-UNLOCK-RESP: the response codes
-of the writes and reads (OKAY or EXOKAY is not stated by a SEP document).
+AxLOCK 0 and the ``WIRQT`` address.
 
 Target attribute leg (after the register-page legs, window closed). The leg adds inbound entry 2 (entry 0
 with ``allow_ns`` 0) and entries 3 and 4 over the SEP External window (``allow_ns``
 1 and 0), and resets all three after it. Each access draws AxPROT (both NS
 values), AxUSER (all bits; AxUSER[11:4] are reserved and the filters ignore them,
-``doc/integrator/src/smu-composition.adoc:207-210``), AxQOS, AxREGION, AxID and
+``doc/integrator/src/smu-composition.adoc:212-215``), AxQOS, AxREGION, AxID and
 WUSER and then inverts them; AxCACHE takes a complementary non-reserved pair and
 AxLOCK is 0. The rounds alternate the two sets, so every field bit moves both ways
 on each target. The leg's filter model (``env/sep_filter_model.py``) gives the
@@ -311,7 +316,7 @@ non-zero value.
 
 CHK-ROW-TGT-CRYPTO-BURST: WRAP and FIXED SI bursts with each set to a crypto
 register answer DECERR on B or on every R beat, and no snapshot register moves
-(``hw/sys/sep/doc/crypto.adoc:176-179``).
+(``hw/sys/sep/doc/crypto.adoc:178-181``).
 
 CHK-ROW-TGT-POOL: with each set, SI writes to an entropy pool register word, to
 an unmapped word and of one byte answer SLVERR, and an SI read of an unmapped
@@ -369,10 +374,12 @@ A6); last, an LSU write of the bark bit to ``INTR_STATE`` clears it. CTRL-ROW-WD
 least three accesses of each batch were outstanding together and a response
 waited on READY.
 
-CHK-ROW-WDT-EXCL: an SI exclusive read (ARLOCK 1) of ``WKUP_THOLD_LO`` returns
-the seeded value. OBS-ROW-WDT-EXCL-RESP logs its response code: the SEP
-documents do not state whether the watchdog supports exclusive access, and the
-code differs with and without an exclusive monitor (IHI 0022 A7.2.5).
+CHK-ROW-WDT-EXCL: an SI exclusive read (ARLOCK 1) of ``WKUP_THOLD_LO`` answers
+OKAY and returns the seeded value. The watchdog register path is AXI-Lite
+(``hw/sys/sep/doc/assets/sep-local-fabric.svg`` description: ``sep_wdt``
+"downsized to 32 bits, converted to AXI-Lite"), AXI-Lite has no exclusive access
+(IHI 0022 B1.1), and a target without exclusive support answers an exclusive
+access OKAY (IHI 0022 A7.2.5).
 
 Extension-lock, WRAP and READY-hold leg (last, window closed, the target-leg
 entries still enabled; its draws come from their own stream):
@@ -419,9 +426,12 @@ under the RDL field mask (every field sw = rw, hw = r,
 ``hw/ip/efuse/regs/efuse_interface_ctrl.rdl:161-176``). CTRL-ROW-EFUSE-LOCK:
 the SI address handshake of the exclusive read and of an exclusive write
 (AWLOCK 1) of a second drawn word carried the register address, the AxID,
-AxSIZE 2 and AxLOCK 1. OBS-ROW-EFUSE-LOCK-RESP logs both response codes and the
-LSU read after the exclusive write: no accepted text states the exclusive
-response of this register or whether the exclusive write lands.
+AxSIZE 2 and AxLOCK 1. The exclusive read and the exclusive write answer OKAY,
+and the LSU read after the write returns its word under the mask: the eFuse
+wrapper path is 32-bit AXI4-Lite
+(``hw/sys/sep/doc/otp_fuse_controller.adoc:530-532``), AXI-Lite has no exclusive
+access (IHI 0022 B1.1), and a target without exclusive support answers OKAY and
+performs the exclusive write as a normal write (IHI 0022 A7.2.5).
 
 CHK-ROW-EFUSE-HOLD: four AxIDs, each bound to one of the eFuse
 ``EFUSE_READ_REQ_TIMEOUT``, ``EFUSE_PROGRAM_REQ_TIMEOUT``, ``EFUSE_PROGRAM_ADDR``
@@ -500,7 +510,7 @@ from seq_lib.sep_fabric_csr_bank_seq import (
 )
 from seq_lib.sep_fabric_deadspace_seq import in_crypto_region
 from seq_lib.sep_fabric_filter_bank_seq import SepFilterBank
-from seq_lib.sep_inbound_attr_seq import PROT_NS, RESP_EXOKAY, SepInboundAttrs
+from seq_lib.sep_inbound_attr_seq import PROT_NS, SepInboundAttrs
 from seq_lib.sep_lcc_inbound_filter_gating_seq import SepLccFeatCtrlCheckSeq
 from seq_lib.sep_sram_inbound_burst_seq import capture_ax
 from seq_lib.sep_wdt_aon_seq import WDT_CDC_CLKS
@@ -3169,7 +3179,7 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
         The target field is ``sw = rw`` in its RDL, and the inbound filter
         matches on the address, AxPROT[1], the source ID in AxUSER[3:0] and AxLEN only
         (``hw/ip/axi_filter/doc/index.adoc``, Match, Then Permit;
-        ``doc/integrator/src/smu-composition.adoc:207-210``), so no other drawn field
+        ``doc/integrator/src/smu-composition.adoc:212-215``), so no other drawn field
         changes the access. Each write
         answers OKAY and the LSU read-back is the RDL write result of the complement
         of the previous value.
@@ -3283,8 +3293,8 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
 
         ``attrs``: the request attributes; drawn from the page stream when None.
         ``lock``: one beat with AxLOCK 1, an exclusive-legal shape (IHI 0022
-        A7.2.4). No SEP document states whether a register target has an
-        exclusive monitor, so its response is logged like a burst beat.
+        A7.2.4), placed in the unbacked rest of the page; its response is logged
+        like a burst beat.
         ``r_hold``: cycles the SI master holds RREADY low from the issue of the
         read (legal backpressure, IHI 0022 A3.2.1); CTRL-ROW-REGPAGE-RHOLD
         records that R beats waited on it.
@@ -3393,8 +3403,6 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
         normal = {"lock": 0}
         s = await self._si(SepAxiOp.READ, MBOX7_IN_WIRQT, attrs=normal, rng=rng)
         before = s.rdata & 0xFFFF_FFFF
-        rd_codes = [s.resp_code]
-        wr_codes = []
         # A value below MailboxDepth other than the one read.
         v = rng.randrange(MAILBOX_DEPTH - 1)
         v = v + 1 if v >= before else v
@@ -3404,11 +3412,10 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
             aw = take_handshake(task)
             r = await self._si(SepAxiOp.READ, MBOX7_IN_WIRQT, attrs=normal, rng=rng)
             got = r.rdata & 0xFFFF_FFFF
-            wr_codes.append(w.resp_code)
-            rd_codes.append(r.resp_code)
             line = (
                 f"addr=0x{MBOX7_IN_WIRQT:08x} wrote=0x{value:x} bresp={_RN.get(w.resp_code)} "
-                f"read=0x{got:x} rresp={_RN.get(r.resp_code)} depth={MAILBOX_DEPTH}"
+                f"read=0x{got:x} rresp={_RN.get(r.resp_code)} depth={MAILBOX_DEPTH} "
+                f"first_read=0x{before:x} first_rresp={_RN.get(s.resp_code)}"
             )
             if not self._ctrl(
                 "ROW-MBOX-UNLOCK-ISSUE",
@@ -3416,20 +3423,11 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
                 f"{line} aw={aw}",
             ):
                 continue
-            ok = (
-                w.resp_code in (RESP_OKAY, RESP_EXOKAY)
-                and r.resp_code in (RESP_OKAY, RESP_EXOKAY)
-                and got == value
-            )
-            if ok:
+            codes = (s.resp_code, w.resp_code, r.resp_code)
+            if all(c == RESP_OKAY for c in codes) and got == value:
                 self.logger.info("CHK-ROW-MBOX-UNLOCK PASS: %s", line)
             else:
-                self._fail("CHK-ROW-MBOX-UNLOCK", f"{line}; want a non-error code and 0x{value:x}")
-        self.logger.info(
-            "OBS-ROW-MBOX-UNLOCK-RESP LOG: write codes=%s read codes=%s graded=0",
-            [_RN.get(c, c) for c in wr_codes],
-            [_RN.get(c, c) for c in rd_codes],
-        )
+                self._fail("CHK-ROW-MBOX-UNLOCK", f"{line}; want OKAY/OKAY and 0x{value:x}")
 
     async def _reg_page_legs(self) -> None:
         """Attribute writes to the DMA and SPI host register pages, attribute
@@ -3945,7 +3943,9 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
 
         Each write stores the complement of the word, so every RW field changes;
         the LSU read after it must show the RDL write result. The read is graded
-        by CHK-ROW as at the default-attribute read."""
+        by CHK-ROW as at the default-attribute read, always at a non-zero value:
+        a vector that leaves the word 0 is followed by an LSU write of the field
+        mask before the read."""
         a = reg.addr
         _r, first = await self._lsu(SepAxiOp.READ, a, lsu_shape=True)
         first &= 0xFFFF_FFFF
@@ -3978,6 +3978,10 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
                 self.logger.info("CHK-ROW-TGT-W PASS: %s", line)
             else:
                 self._fail("CHK-ROW-TGT-W", line)
+            if (exp & mask) == 0:
+                _got, exp, mask = await self._lsu_write_reg(
+                    a, mask, f"{key} {reg.name} non-zero", lsu_shape=True
+                )
             await self._attr_read(
                 key, reg, drawn, graded=True, rng=self.tgt_rng, lsu_shape=True, kind="target"
             )
@@ -4013,7 +4017,7 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
     async def _tgt_crypto_bursts(self, key: str, vecs: list[dict[str, int]]) -> None:
         """CHK-ROW-TGT-CRYPTO-BURST: WRAP and FIXED SI bursts with each vector to a
         crypto register answer DECERR on B or on every R beat and land no beat
-        (hw/sys/sep/doc/crypto.adoc:176-179)."""
+        (hw/sys/sep/doc/crypto.adoc:178-181)."""
         mon = self.env.ext_axi_monitor
         reg = self.tgt_rng.choice(rr.burst_start_regs(key))
         start = reg.addr
@@ -4335,7 +4339,7 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
                 ok = ok and len(beats) == nbeats and all(b == SLVERR for b in beats)
             line = (
                 f"init=SI dir={'R' if rd else 'W'} windows={[f'0x{w:08x}' for w in wins]} "
-                f"axid={ids} "
+                f"axid={ids} observed_id(info)={[x.observed_id for x in res]} "
                 f"resp={[_RN.get(x.resp) for x in res]} "
                 f"beats={len(beats) if rd else 'na'} words_compared={len(words)} "
                 f"changed={changed[:4]} expect=SLVERR"
@@ -4458,16 +4462,12 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
         s, seen = await self._si_attrs(SepAxiOp.READ, WDT_THOLD_LO, drawn)
         self._attr_ctrl("wdt_excl", "R", {**drawn, "addr": WDT_THOLD_LO, "size": 2}, seen)
         got = s.rdata & 0xFFFF_FFFF
-        self.logger.info(
-            "OBS-ROW-WDT-EXCL-RESP LOG: addr=0x%08x resp=%s",
-            WDT_THOLD_LO,
-            _RN.get(s.resp_code, s.resp_code),
-        )
         line = (
             f"addr=0x{WDT_THOLD_LO:08x} attrs=[{_attr_txt(drawn)}] "
-            f"rdata=0x{got:08x} expect=0x{thold:08x}"
+            f"resp={_RN.get(s.resp_code, s.resp_code)} rdata=0x{got:08x} "
+            f"expect=OKAY/0x{thold:08x}"
         )
-        if got == thold:
+        if s.resp_code == RESP_OKAY and got == thold:
             self.logger.info("CHK-ROW-WDT-EXCL PASS: %s", line)
         else:
             self._fail("CHK-ROW-WDT-EXCL", line)
@@ -4735,8 +4735,8 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
         await self._hold_ext(rng)
 
     async def _excl_efuse(self, rng: SepSeededRng) -> None:
-        """CHK-ROW-EFUSE-LOCK, CTRL-ROW-EFUSE-LOCK and OBS-ROW-EFUSE-LOCK-RESP: an
-        exclusive read and write of an eFuse interface controller register."""
+        """CHK-ROW-EFUSE-LOCK and CTRL-ROW-EFUSE-LOCK: an exclusive read and write
+        of an eFuse interface controller register."""
         addr = EFUSE_RD_TIMEOUT
         mask = rr.reg_by_word()[addr].word_mask(addr)
         _r, before = await self._lsu(SepAxiOp.READ, addr, lsu_shape=True)
@@ -4761,18 +4761,15 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
                 f"dir={d} si=[{_attr_txt(seen)}] want=[{_attr_txt(want)}]",
             )
         got = r.rdata & mask
-        self.logger.info(
-            "OBS-ROW-EFUSE-LOCK-RESP LOG: addr=0x%08x axid=%d rresp=%s bresp=%s "
-            "wdata=0x%08x lsu_after=0x%08x (no accepted specification value)",
-            addr,
-            aid,
-            _RN.get(r.resp_code, r.resp_code),
-            _RN.get(w.resp_code, w.resp_code),
-            wnew,
-            after & mask,
+        line = (
+            f"addr=0x{addr:08x} axid={aid} lsu_wrote=0x{staged:08x} "
+            f"rresp={_RN.get(r.resp_code, r.resp_code)} rdata=0x{got:08x} "
+            f"wdata=0x{wnew:08x} bresp={_RN.get(w.resp_code, w.resp_code)} "
+            f"lsu_after=0x{after & mask:08x} expect=OKAY/0x{staged:08x} OKAY/0x{wnew:08x}"
         )
-        line = f"addr=0x{addr:08x} axid={aid} lsu_wrote=0x{staged:08x} rdata=0x{got:08x}"
-        if got == staged:
+        ok_r = r.resp_code == RESP_OKAY and got == staged
+        ok_w = w.resp_code == RESP_OKAY and after & mask == wnew
+        if ok_r and ok_w:
             self.logger.info("CHK-ROW-EFUSE-LOCK PASS: %s", line)
         else:
             self._fail("CHK-ROW-EFUSE-LOCK", line)

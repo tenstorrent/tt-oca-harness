@@ -101,6 +101,31 @@ Checkers:
                   leg answers OKAY and latches nothing (``CTRL-FULL-STROBE``).
   CHK-PARTIAL-CLR a write of that block's PERIPH_BUS_ERR_CLEAR bit returns the
                   status to 0 and vector bit 42 to 0.
+  CHK-PAST-EXT-WR a write to the first word past the decoded extent of CSRNG
+                  and of EDN answers SLVERR, raises the fault pulse of that
+                  block, gives PERIPH_BUS_ERR_STATUS = that block's bit alone
+                  and vector bit 42 = 1. Sources:
+                  ``hw/sys/sep/regs/include/sep_memory_map.rdl:31-34``
+                  (``ocah_past_extent_resp`` bresp SLVERR;
+                  ``ocah_past_extent_note`` "Up to offset 0x7F the <unit> ...
+                  also latches PERIPH_BUS_ERR_STATUS.<unit>");
+                  ``sep_cpu_ctrl.rdl:400-407`` "The faulting access also
+                  received SLVERR synchronously";
+                  ``hw/sys/sep/doc/interrupts.adoc:252-256`` (source 43 is the
+                  OR of the per-block bits, CSRNG and EDN included).
+  CHK-PAST-EXT-CLR
+                  a write of that block's PERIPH_BUS_ERR_CLEAR bit returns the
+                  status to 0 and vector bit 42 to 0.
+  CHK-RAS-PAST-EXT
+                  the csrng and edn bits of ``sep_ras_o.periph_bus_err`` equal
+                  the leaf's latch model of PERIPH_BUS_ERR_STATUS after the
+                  status read of the refused write (that block's bit 1, the
+                  other 0) and after the status read of its clear (both 0).
+                  Sources: ``sep_cpu_ctrl.rdl:400-407`` (the bit latches on the
+                  faulting access and is held until its clear bit is written);
+                  ``hw/sys/sep/doc/port_table.adoc:131`` (``sep_ras_o`` carries
+                  the per-block sticky register-bridge faults, indexed by
+                  ``periph_bus_err_e``).
   CHK-SRC41-RISE, CHK-SRC42-RISE, CHK-SRC43-RISE
                   vector bit 40, 41 and 42 each rise at least once in the run
                   (``interrupts.adoc:22-23``; source rows ``:237-243``,
@@ -126,12 +151,23 @@ Checkers:
                   drain).
   CTRL-NONVAC     each matrix and mask step starts with at least two bits.
   CHK-MASK        a mask clear gives the faulted set AND NOT mask.
+  CTRL-CLR-TAKEN  each matrix, drain, mask, partial-write (aes, wdt) and
+                  past-extent (csrng, edn) clear write shows, after the
+                  write, the clear pulse on ``sep_cpu_ctrl_err_pulse_probe_o``
+                  of every written bit that has one (all bits but spi),
+                  whether that bit was latched or not. This
+                  shows that the register took a write whose bit leaves an
+                  unlatched status unchanged. The spi bit has no pulse; it is
+                  latched in every step, so its status drop grades the write.
   CHK-AGAIN       a cleared block re-latches; a re-fault keeps the other bits.
                   The status after the clear and after each re-fault equals
                   the stimulus model, and vector bit 42 is 1 after the
                   re-latch.
   CHK-CLR-READ0   both clear registers read 0 with both status registers set.
   CHK-DMA-CLR     write 0 keeps, write 1 clears both, no cross-set. In
+                  ``cell=reg_clear`` a write of 1 with reg_path_err alone set
+                  gives DMA_BUS_ERR_STATUS = 0 and vector bits 40 and 41 = 0
+                  (``sep_cpu_ctrl.rdl:385-396``). In
                   ``cell=both`` the DMA register-path fault answers SLVERR and,
                   before the clear, vector bits 40 and 41 are both 1. The
                   response of each write of 0 is logged as
@@ -272,7 +308,9 @@ block bit during its same-cycle trials (``INFO-RAS-PERIPH_BUS_ERR-RACE``) and
 the bits at 0 during the accesses to blocks outside the PERIPH_BUS_ERR_STATUS
 bits and from
 the SI (``INFO-RAS-PERIPH_BUS_ERR-HOLE``): no sentence states the field there.
-The csrng and edn bits are not graded: no access of this leaf raises them
+The csrng and edn bits are not compared on every clock: each is raised once, by
+CHK-PAST-EXT-WR, and graded at the status reads of that leg (CHK-RAS-PAST-EXT);
+their levels after each fault and clear and their high clocks are logged
 (``INFO-RAS-PERIPH_BUS_ERR-CSRNG_EDN``). The delays from the fault access to
 the rise and from the clear pulse to the fall are logged as
 ``INFO-RAS-DMA_REG_BUS_ERR-DELAY`` and ``INFO-RAS-PERIPH_BUS_ERR-DELAY``.
@@ -393,6 +431,8 @@ LEGAL = {
 PROBE_ORDER = ("aes", "hmac", "kmac", "otbn", "csrng", "edn", "wdt", "dma_reg", "dma_host")
 PROBE_SET = {n: i for i, n in enumerate(PROBE_ORDER)}
 PROBE_CLR = {n: i + len(PROBE_ORDER) for i, n in enumerate(PROBE_ORDER)}
+# PERIPH_BUS_ERR_CLEAR bits with a clear pulse on the tap (every bit but spi).
+PULSED_CLR_MASK = sum(BIT[n] for n in PERIPH_BITS if n in PROBE_CLR)
 VEC_MASK = (1 << IRQ_DMA_REG_PATH) | (1 << IRQ_DMA_HOST_PATH) | (1 << IRQ_PERIPH_OR)
 
 BUS_ERROR = _D.field_mask("ERROR_CODE", "bus_error")
@@ -410,7 +450,7 @@ MAX_COPY = 256
 ERR_POLL_BOUND = 400  # STATUS reads in a wait for ERROR
 RACE_TRIALS = 16  # trials of one same-cycle sweep
 RACE_RANGE = 64  # largest offset magnitude, clocks
-VEC_SETTLE = 4  # clocks before a vector sample
+VEC_SETTLE = 4  # each sample follows a STATUS read; bits 40-42 are levels (sep.sv:559-563)
 VIP_NS = 20_000
 LABEL_CLK = 2  # clocks after a pass-label write before the next bus access
 
@@ -438,6 +478,28 @@ WDT_HOLD_FILL = 4_000  # clocks for the first response to reach the held pins
 WDT_HOLD_DRAIN = 40_000  # clocks for the set to complete after the release
 WDT_ACC_BOUND = 4_000  # clocks for one unheld m_axi access
 _WDT_MAXI_SALT = 0x5744_544D
+
+# Refused-write word of CSRNG and EDN: the first word past the decoded extent.
+# sep_memory_map.rdl:31-34 (ocah_past_extent_resp, ocah_past_extent_note): up
+# to offset 0x7F the unit answers a write SLVERR and latches its
+# PERIPH_BUS_ERR_STATUS bit. Every CSRNG and EDN offset inside the extent is a
+# register, and the lane adapter refuses a partial strobe before the bridge
+# (hw/ip/drbg/doc/architecture.adoc:81-87), so a word in this span is the
+# only access that latches either bit.
+PAST_EXT_BLOCKS = ("csrng", "edn")
+
+
+def _past_ext_word(block: str) -> tuple[int, int]:
+    """(address, expected write response) of the refused-write word of ``block``."""
+    row = sep_map_row(sym(f"{block.upper()}_REG_MAP_BASE_ADDR"))
+    addr = row.base + row.extent
+    exp = expected_unbacked(addr, "w")
+    if not exp.latch.startswith(f"PERIPH_BUS_ERR_STATUS.{block}"):
+        raise RuntimeError(f"0x{addr:08x}: the memory map states latch {exp.latch!r} for {block}")
+    return addr, exp.resp
+
+
+PAST_EXT = {b: _past_ext_word(b) for b in PAST_EXT_BLOCKS}
 
 # Register blocks outside the PERIPH_BUS_ERR_STATUS bits, by generated
 # block name. Their unbacked word is a drawn in-extent hole where the generated
@@ -476,10 +538,13 @@ def _unbacked_words(block: str) -> tuple[str, list[int]]:
 # The three bridge-fault sources whose vector bits the leaf watches on every clock.
 RISE_SRC = (41, 42, 43)
 
-# sep_ras_o latches the leaf grades: key -> (check name, tap bit). The csrng and
-# edn bits have no access in this leaf that raises them.
+# sep_ras_o latches the leaf grades per clock: key -> (check name, tap bit). The
+# csrng and edn bits are graded at the status reads of the past-extent leg
+# (CHK-RAS-PAST-EXT).
 RAS_PBE_GRADED = ("aes", "hmac", "kmac", "otbn", "wdt")
-RAS_PBE_UNRAISED = ("csrng", "edn")
+RAS_PBE_UNCOMPARED = {
+    n: ras_bit("periph_bus_err", PERIPH_BUS_ERR_BLOCKS.index(n)) for n in PAST_EXT_BLOCKS
+}
 RAS_LATCH = {
     "dma_reg": ("RAS-DMA_REG_BUS_ERR", ras_bit("dma_reg_bus_err")),
     **{
@@ -686,7 +751,7 @@ class _RasCmp:
         self.rise_lat: dict[str, list] = {k: [] for k in RAS_LATCH}
         self.fall_lat: dict[str, list] = {k: [] for k in RAS_LATCH}
         self.off_high = dict.fromkeys(RAS_LATCH, 0)
-        self.unraised_high = dict.fromkeys(RAS_PBE_UNRAISED, 0)
+        self.uncompared_high = dict.fromkeys(RAS_PBE_UNCOMPARED, 0)
         self._task = None
 
     def start(self) -> "_RasCmp":
@@ -702,6 +767,11 @@ class _RasCmp:
     def level(self, k: str) -> str:
         """The last sampled value of latch ``k`` ('0', '1', or an X/Z character)."""
         return self.bits[len(self.bits) - 1 - RAS_LATCH[k][1]] if self.bits else "-"
+
+    def past_ext_levels(self) -> dict[str, str]:
+        """The last sampled csrng and edn levels of the tap ('0', '1', or an X/Z character)."""
+        b = self.bits
+        return {n: b[len(b) - 1 - bit] if b else "-" for n, bit in RAS_PBE_UNCOMPARED.items()}
 
     def _half(self, k: str) -> str:
         if self.exp[k]:
@@ -720,9 +790,8 @@ class _RasCmp:
             self.bits = (b if b is not None else str(v)).strip()
             pv = pulse.value
             pw = int(pv) if pv.is_resolvable else 0
-            for n in RAS_PBE_UNRAISED:
-                bit = ras_bit("periph_bus_err", PERIPH_BUS_ERR_BLOCKS.index(n))
-                self.unraised_high[n] += self.bits[len(self.bits) - 1 - bit] == "1"
+            for n, bit in RAS_PBE_UNCOMPARED.items():
+                self.uncompared_high[n] += self.bits[len(self.bits) - 1 - bit] == "1"
             for k, st in self.state.items():
                 got = self.level(k)
                 if st == "rise" and got == "1" and self.seen[k] is None:
@@ -802,6 +871,9 @@ class sep_cpu_bridge_fault_matrix_rand_test(sep_base_test):
         "CHK-CTRL",
         "CHK-PARTIAL-WR",
         "CHK-PARTIAL-CLR",
+        "CHK-PAST-EXT-WR",
+        "CHK-PAST-EXT-CLR",
+        "CHK-RAS-PAST-EXT",
         "CHK-SRC41-RISE",
         "CHK-SRC42-RISE",
         "CHK-SRC43-RISE",
@@ -850,6 +922,9 @@ class sep_cpu_bridge_fault_matrix_rand_test(sep_base_test):
             "CHK-CTRL": 1,
             "CHK-PARTIAL-WR": len(PARTIAL_BLOCKS),
             "CHK-PARTIAL-CLR": len(PARTIAL_BLOCKS),
+            "CHK-PAST-EXT-WR": len(PAST_EXT),
+            "CHK-PAST-EXT-CLR": len(PAST_EXT),
+            "CHK-RAS-PAST-EXT": len(PAST_EXT),
             "CHK-RESP": n_wr + self.race_wr_faults,
             "CTRL-SPI-ALERT-TX": n_spi,
             "CTRL-SPI-ALERT-NO-BRIDGE-ERR": n_spi,
@@ -865,6 +940,10 @@ class sep_cpu_bridge_fault_matrix_rand_test(sep_base_test):
             "CTRL-NONVAC": n_bits + n_masks,
             "CHK-CLR-MATRIX": n_bits + n_blk,
             "CHK-MASK": n_masks,
+            "CTRL-CLR-TAKEN": sum(b in PROBE_CLR for b in (*PERIPH_BITS, *BLOCKS))
+            + sum(1 for mk in c.masks if mk & PULSED_CLR_MASK)
+            + len(PARTIAL_BLOCKS)
+            + len(PAST_EXT),
             "CHK-AGAIN": 2,
             "CHK-HOST": 1,
             "CHK-DMA-HOST-HOLD": 1,
@@ -1081,22 +1160,28 @@ class sep_cpu_bridge_fault_matrix_rand_test(sep_base_test):
             self.latched |= BIT[b]
             return resp
         addr = self.c.hole[b]
+        # The in-extent hole response of the block (sep_memory_map.rdl, via expected_unbacked).
         if op == "wr":
             self.wr_faults += 1
+            exp = expected_unbacked(addr, "w").resp
             resp, _ = await self._acc(SepAxiOp.WRITE, addr, 0xA5A5_0000 | (addr & 0xFFFF))
-            line = f"block={b} op=wr addr=0x{addr:08x} resp={RESP_NAME.get(resp, resp)}"
-            if resp != RESP_SLVERR:
+            line = (
+                f"block={b} op=wr addr=0x{addr:08x} resp={RESP_NAME.get(resp, resp)} "
+                f"expect={RESP_NAME[exp]}"
+            )
+            if resp != exp:
                 self._fail("CHK-RESP", line)
             self._pass("CHK-RESP", line)
         else:
+            exp = expected_unbacked(addr, "r").resp
             resp, _ = await self._acc(SepAxiOp.READ, addr)
             line = (
                 f"seed={self.c.seed} block={b} op=rd addr=0x{addr:08x} "
                 f"resp={RESP_NAME.get(resp, resp)}"
             )
-            if resp != RESP_SLVERR:
+            if resp != exp:
                 close_graded_window(self.logger)
-                msg = f"CTRL-RESP FAIL {line} expect=SLVERR"
+                msg = f"CTRL-RESP FAIL {line} expect={RESP_NAME[exp]}"
                 self.logger.error(msg)
                 raise AssertionError(msg)
             self.logger.info("CTRL-RESP LOG %s", line)
@@ -1234,6 +1319,51 @@ class sep_cpu_bridge_fault_matrix_rand_test(sep_base_test):
     async def _leg_partial(self) -> None:
         for b in self.c.partial_order:
             await self._partial(b)
+
+    async def _past_ext(self, b: str) -> None:
+        """Refused write to the past-extent word of ``b``: SLVERR, own bit alone, then its clear."""
+        addr, exp_resp = PAST_EXT[b]
+        await self._open()
+        mk = self.pulses.mark()
+        resp, _ = await self._acc(SepAxiOp.WRITE, addr, 0xA5A5_0000 | (addr & 0xFFFF))
+        st = await self._periph()
+        vec = await self._vec()
+        pulses = self.pulses.clocks(mk, PROBE_SET[b])
+        f_st = field_compare(st, BIT[b], PERIPH_MASK)
+        line = (
+            f"block={b} addr=0x{addr:08x} resp={RESP_NAME.get(resp, resp)} "
+            f"expect={RESP_NAME[exp_resp]} fault_pulse_clks={pulses} "
+            f"status=0x{st & PERIPH_MASK:02x} exp_status=0x{BIT[b]:02x} vec42={self._b(vec, 42)} "
+            f"status[{f_st.fields()}]"
+        )
+        if resp != exp_resp or not pulses or not f_st.ok or self._b(vec, 42) != 1:
+            self._fail("CHK-PAST-EXT-WR", line)
+        self._pass("CHK-PAST-EXT-WR", line)
+        self.latched |= BIT[b]
+        exp_set, got_set = self._past_ext_model(), self.ras.past_ext_levels()
+        text, ok = await self._clear_write(BIT[b])
+        line = f"block={b} clear=0x{BIT[b]:02x} {text}"
+        if not ok:
+            self._fail("CHK-PAST-EXT-CLR", line)
+        self._pass("CHK-PAST-EXT-CLR", line)
+        exp_clr, got_clr = self._past_ext_model(), self.ras.past_ext_levels()
+        self.past_ext_tap[b] = (got_set[b], got_clr[b])
+        line = (
+            f"block={b} after_fault={got_set} exp_after_fault={exp_set} "
+            f"after_clear={got_clr} exp_after_clear={exp_clr}"
+        )
+        if got_set != exp_set or got_clr != exp_clr:
+            self._fail("CHK-RAS-PAST-EXT", line)
+        self._pass("CHK-RAS-PAST-EXT", line)
+        await self._release()
+
+    def _past_ext_model(self) -> dict[str, str]:
+        """Expected csrng and edn tap levels: the latch model of PERIPH_BUS_ERR_STATUS."""
+        return {n: str(int(bool(self.latched & BIT[n]))) for n in PAST_EXT_BLOCKS}
+
+    async def _leg_past_ext(self) -> None:
+        for b in PAST_EXT_BLOCKS:
+            await self._past_ext(b)
 
     async def _leg_src_rise(self) -> None:
         """CHK-SRC41/42/43-RISE and INFO-SRC41/42/43-COINCIDENT over the run since the watcher mark.
@@ -1391,13 +1521,13 @@ class sep_cpu_bridge_fault_matrix_rand_test(sep_base_test):
             return seq.resp_code, seq.rdata & 0xFFFF_FFFF
 
         resp, rdata = await self._info_hole("si", "hmac", self.c.si_hole, _si)
-        exp = expected_unbacked(self.c.si_hole, "r")
+        si_exp = expected_unbacked(self.c.si_hole, "r")
         line = (
             f"init=si block=hmac addr=0x{self.c.si_hole:08x} resp={RESP_NAME.get(resp, resp)} "
-            f"rdata=0x{rdata:08x} expect={RESP_NAME.get(exp.resp, exp.resp)}/0x{exp.rdata:08x} "
-            f"({exp.cell})"
+            f"rdata=0x{rdata:08x} expect={RESP_NAME.get(si_exp.resp, si_exp.resp)}/0x{si_exp.rdata:08x} "
+            f"({si_exp.cell})"
         )
-        if (resp, rdata) != (exp.resp, exp.rdata):
+        if (resp, rdata) != (si_exp.resp, si_exp.rdata):
             self._fail("CHK-BRIDGE-HOLE-SI", line)
         self._pass("CHK-BRIDGE-HOLE-SI", line)
         await ibank.restore_reset(0)
@@ -1459,7 +1589,7 @@ class sep_cpu_bridge_fault_matrix_rand_test(sep_base_test):
             self._fail("CHK-CLR-READ0", line)
         self._pass("CHK-CLR-READ0", line)
         await self._release()
-        # Register-path write of 0, then the write of 1 (the control).
+        # Register-path write of 0, then the write of 1.
         await self._arm()
         r0 = await self._dma_clear_wr0()
         d0 = await self._dma()
@@ -1472,25 +1602,23 @@ class sep_cpu_bridge_fault_matrix_rand_test(sep_base_test):
             self._fail("CHK-DMA-CLR", line)
         self._pass("CHK-DMA-CLR", line)
         await self._release()
-        close_graded_window(self.logger)
-        await self._wr_ok(DMA_CLEAR_ADDR, 1)
+        # Register-path write of 1 with reg_path_err alone set: both latches
+        # read 0 after it (sep_cpu_ctrl.rdl:385-396, DMA_BUS_ERR_CLEAR "Write 1
+        # to clear both DMA_BUS_ERR_STATUS bits") and source 41 falls with its
+        # latch (interrupts.adoc:237-243).
+        await self._arm()
+        wr1 = await self._wr_ok(DMA_CLEAR_ADDR, 1)
         d1 = await self._dma()
         v1 = await self._vec()
-        self.logger.info(
-            "CTRL-DMA-CLR LOG seed=%d write1=reg_path_clear reg_path_err=%d vec40=%d",
-            self.c.seed,
-            int(bool(d1 & DMA_REG_PATH_BIT)),
-            self._b(v1, 40),
-        )
-        if d1 & DMA_REG_PATH_BIT or self._b(v1, 40):
-            self._ctrl_missing(f"CTRL-DMA-CLR write of 1 did not clear: dma_status=0x{d1:x}")
         line = (
-            f"cell=reg_clear host_path_err={int(bool(d1 & DMA_HOST_PATH_BIT))} "
-            f"vec41={self._b(v1, 41)}"
+            f"cell=reg_clear write1_resp={wr1} reg_path_err={int(bool(d1 & DMA_REG_PATH_BIT))} "
+            f"host_path_err={int(bool(d1 & DMA_HOST_PATH_BIT))} vec40={self._b(v1, 40)} "
+            f"vec41={self._b(v1, 41)} dma_status=0x{d1 & DMA_MASK:x} exp_dma_status=0x0"
         )
-        if d1 & DMA_HOST_PATH_BIT or self._b(v1, 41):
+        if d1 & DMA_MASK or self._b(v1, 40) or self._b(v1, 41):
             self._fail("CHK-DMA-CLR", line)
         self._pass("CHK-DMA-CLR", line)
+        await self._release()
 
     async def _clear_write(self, bits: int) -> tuple[str, bool]:
         """Write ``bits`` to the clear register and grade against the stimulus model.
@@ -1501,11 +1629,13 @@ class sep_cpu_bridge_fault_matrix_rand_test(sep_base_test):
         """
         exp_before = self.latched & PERIPH_MASK
         before = await self._periph()
+        mk = self.pulses.mark()
         resp = await self._wr_ok(PERIPH_CLEAR_ADDR, bits)
         self.latched &= ~bits
         exp_after = self.latched & PERIPH_MASK
         after = await self._periph()
         vec = await self._vec()
+        self._clear_taken(mk, bits, exp_before)
         fb = field_compare(before, exp_before, PERIPH_MASK)
         fc = field_compare(after, exp_after, PERIPH_MASK)
         text = (
@@ -1515,6 +1645,20 @@ class sep_cpu_bridge_fault_matrix_rand_test(sep_base_test):
         )
         ok = fb.ok and fc.ok and self._b(vec, 42) == int(bool(exp_after))
         return text, ok
+
+    def _clear_taken(self, mark: int, bits: int, exp_before: int) -> None:
+        """CTRL-CLR-TAKEN: each written bit with a clear pulse shows that pulse since ``mark``."""
+        pulsed = [n for n in PERIPH_BITS if n in PROBE_CLR and bits & BIT[n]]
+        if not pulsed:
+            return
+        clks = {n: self.pulses.clocks(mark, PROBE_CLR[n]) for n in pulsed}
+        line = f"write=0x{bits:02x} latched_before=0x{exp_before:02x} " + " ".join(
+            f"{n}_clear_clks={clks[n]}" for n in pulsed
+        )
+        if not all(clks.values()):
+            missing = ",".join(n for n in pulsed if not clks[n])
+            self._fail("CTRL-CLR-TAKEN", f"{line} missing={missing}")
+        self._pass("CTRL-CLR-TAKEN", line)
 
     async def _clear_step(self, chk: str, bits: int, tag: str) -> None:
         exp_before = self.latched & PERIPH_MASK
@@ -2243,8 +2387,9 @@ class sep_cpu_bridge_fault_matrix_rand_test(sep_base_test):
             )
         self.ras_chk.info(
             "RAS-PERIPH_BUS_ERR-CSRNG_EDN",
-            raised_by_leaf=0,
-            high_clk=[f"{n}:{v}" for n, v in r.unraised_high.items()],
+            tap_after_fault=[f"{n}:{s}" for n, (s, _) in self.past_ext_tap.items()],
+            tap_after_clear=[f"{n}:{c}" for n, (_, c) in self.past_ext_tap.items()],
+            high_clk=[f"{n}:{v}" for n, v in r.uncompared_high.items()],
         )
 
     # ---- scenario ----------------------------------------------------------------------
@@ -2257,6 +2402,7 @@ class sep_cpu_bridge_fault_matrix_rand_test(sep_base_test):
         self.race_wr_faults = 0
         self.op_i = 0
         self.latched = 0
+        self.past_ext_tap: dict[str, tuple[str, str]] = {}
         self.spi_alert_idle: int | None = None
         self.ctrl_reg_path_err = 0
         self.logger.info("INFO-SEED seed=%d", seed)
@@ -2284,6 +2430,7 @@ class sep_cpu_bridge_fault_matrix_rand_test(sep_base_test):
         await self._open()
         await self._leg_ctrl()
         await self._leg_partial()
+        await self._leg_past_ext()
         await self._leg_latch()
         await self._leg_other_holes()
         await self._leg_dma_reg()

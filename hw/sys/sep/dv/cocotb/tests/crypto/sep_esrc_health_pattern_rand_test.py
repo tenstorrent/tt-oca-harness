@@ -70,8 +70,28 @@ Checkers:
   CHK-HT-TRIP      after 3W words of a bias pattern on lane k, of the bits
                    {0,3,4,5} of GENERATOR_k_HEALTH_STATUS exactly bit 3 is set.
   CHK-HT-PASS      bits 0, 4 and 5 of GENERATOR_k_HEALTH_STATUS read 0 in the
-                   same trial (clean limits).
+                   same trial (clean limits). Control (CTRL-HT-PASS-LIMITS): the
+                   five limit fields read back the clean limits of W with the
+                   trip limit of the trial, before the pattern starts.
   CHK-HT-OTHERS    the other 11 generator statuses read 0 in the same trial.
+  CHK-HT-APT-LO-ALL
+                   window W = 1024, the bias30 pattern of the plan on all 12 lanes
+                   (19W/64 ones per window on every lane: the pattern repeats every
+                   64 words and W is a multiple of 64), then APT_PROPORTION_LO =
+                   13W/32 with the other limits clean: after two windows, of the
+                   bits {0,3,4,5} exactly bit 3 is set in every generator (part
+                   trip). APT_PROPORTION_LO is the minimum allowed per-lane one
+                   count at the window boundary (entropy_source.rdl:404), each
+                   generator tests its own byte (architecture.adoc:123) with BYPASS
+                   and the mask 0xFF, so every bit of the byte is the lane bit
+                   (architecture.adoc:108), and the APT tester compares the minimum
+                   per-bit count with the low threshold (architecture.adoc:125).
+                   Then, with every tester off, a write of 1 to the set bits of each
+                   status clears it (part w1c). Controls (CTRL-HT-APT-LO-ALL): the
+                   12 statuses read 0 after two windows of the pattern at the clean
+                   low limit W/4 (part clean), the five limit fields read back
+                   (part limits), and the statuses do not change when the testers
+                   are disabled (part hold).
   CHK-HT-ENABLE    with ENABLE bit 1 clear the same bias trial latches no bit 3
                    (control CTRL-HT-ENABLE-APT-CFG: the trip limit and ENABLE = 5
                    read back before the pattern starts);
@@ -111,6 +131,10 @@ Checkers:
                    12 generators.
   CHK-HT-TOP-ZERO  constant zero: HEALTH_TEST_STATUS bits 3 and 5, non-zero
                    APT_LO and MARKOV_LO totals, INTR_STATUS.HEALTH_TEST_FAILED.
+                   The constant-zero, ones, bypass-zero and bypass-sticky legs
+                   run at the RDL reset limits, which the five limit fields read
+                   back before the pattern starts (CTRL-HT-RESET-LIMITS); the
+                   graded lines print the limits read back.
   CHK-HT-TOP-HI    the same constant-zero windows: HEALTH_TEST_STATUS bit 4 reads 0,
                    APT_HI_TOTAL_FAILS and MARKOV_HI_TOTAL_FAILS read 0. Controls:
                    every total reads 0 at the start (CTRL-HT-TOP-ZERO); the same
@@ -160,6 +184,25 @@ Checkers:
                    Controls (CTRL-REC-COPY): the H readbacks, A + 1 within the
                    window, the cleared statuses and the ENABLE readback before
                    each trial.
+  CHK-REC-FIRST-RUN
+                   after the threshold copy trials, REPETITION_LIMIT = C
+                   (RCT_LIMIT, entropy_source.rdl:966) and only the repetition
+                   tester on: the first sample the tester counts after its
+                   enable is the first 0 of a run of exactly C - 1 zeros, then
+                   a 1, then runs of C - 1 on all lanes. A run of C - 1
+                   identical samples passes, the first run after the start of
+                   testing included (SP 800-90B 4.4.1, cited by
+                   entropy_source.rdl:956-960 and :966; :320), so every
+                   GENERATOR_k_HEALTH_STATUS reads 0. The ENABLE write lands
+                   between two strobes with stuck0 on every lane, and the
+                   square of half-period C - 1 starts its zero run at the word
+                   in progress at the write. Control (CTRL-REC-FIRST-RUN):
+                   REPETITION_LIMIT reads back C, no strobe comes between the
+                   ENABLE write and its readback (at most four tries), ENABLE
+                   reads back the repetition bit, the statuses read 0 before
+                   the write, that word is the held stuck0 word (all lane bits
+                   0) and the pattern from it holds C - 1 zeros then a 1, and the lane-byte control compares the window with no
+                   mismatch. The CHK fails when the control is absent.
   CHK-ESRC-HT-BYPASS
                    ``CTRL.BYPASS_ENTROPY_COMPRESSOR`` = 1: the 32-bit health test
                    is clock-gated off (architecture.adoc:47-48; trng.adoc:64-65),
@@ -211,8 +254,8 @@ Checkers:
                    carries a = T - 17 ones inside the first window after the
                    release. At the first wrap, bit 3 of GENERATOR_k_HEALTH_STATUS
                    reads 0: the TRNG reset clears the tester state and counters
-                   (architecture.adoc:217-219, :223-224; reset_controller.adoc:
-                   203-204). At most 17 strobes come before the decorrelator bypass
+                   (architecture.adoc:217-218, :223-224; reset_controller.adoc:
+                   208-209). At most 17 strobes come before the decorrelator bypass
                    acts, so the window holds at most a + 17 = T ones. ENABLE bit 1
                    stays 1 from the p ones to the grade, so no tester clear acts.
                    Controls (CTRL-HT-RESET-WINDOW): part pre, the set-up readback,
@@ -226,8 +269,8 @@ Checkers:
                    compressor in use, ALERT_THRESHOLD at its field maximum, only the
                    APT and Markov testers on (ENABLE = 6), APT_PROPORTION_LO = 0,
                    PROB_10_THRESHOLD = 0, APT_PROPORTION_1BIT = W - 1 and
-                   PROB_01_THRESHOLD = W/2 - 1. Three windows give the lane groups
-                   0-3, 4-7 and 8-11 the roles (stuck1, stuck1, alternate),
+                   PROB_01_THRESHOLD = W/2 - 1. Three windows give lanes 0-3,
+                   4-7 and 8-11 the roles (stuck1, stuck1, alternate),
                    (alternate, stuck0, stuck1) and (stuck0, alternate, stuck1). In
                    each window every stuck1 lane reads exactly bit 3 of the bits
                    {0,3,4,5} (W ones exceed W - 1: entropy_source.rdl:330, :394) and
@@ -245,11 +288,13 @@ Checkers:
                    period reads 8 clocks; per window the set-up reads back, the
                    statuses read 0 after the last gap wrap and W strobes lie between
                    the two wraps (esrc_window_wrap_o).
-  OBS-HT-FULL-TOP  HEALTH_TEST_STATUS and HT_WATERMARK (MARKOV_HI in window a,
-                   APT_HI in window b) after each full window: architecture.adoc:116
-                   groups the 12 bytes into three sets of four but does not state
-                   which lanes form a, b and c, and entropy_source.rdl:792-794 does
-                   not state which tester instance the watermark tracks. The open
+  OBS-HT-FULL-TOP  HEALTH_TEST_STATUS and HT_WATERMARK (selector MARKOV_HI in
+                   window a, APT_HI in windows b and c, arbitrary) after each full
+                   window, with no expected value: architecture.adoc:116 groups the
+                   12 bytes into three sets of four but does not state which lanes
+                   form a, b and c, so the 32-bit stream of a window has no
+                   specified value, and entropy_source.rdl:792-794 does not state
+                   which tester instance the watermark tracks. The open
                    specification question is the BIW byte-to-input map.
 Logged only: INFO-HT-FULL-TOTALS, the five total-fail counters before and after
 each full window (not graded: entropy_source.rdl:820-867 do not state which tester
@@ -316,6 +361,7 @@ from seq_lib.sep_esrc_clean_start_seq import (
     PERIOD_CAP,
     SepEsrcCleanStart,
     SepEsrcLeafSetup,
+    clean_limits,
 )
 from seq_lib.sep_esrc_ht_watermark_seq import APT_HI, MARKOV_HI, SEL_MASK, WATERMARK_MASK
 
@@ -334,6 +380,7 @@ HT_EN_REP, HT_EN_APT, HT_EN_MKV = 1, 2, 4
 # Any minimum alternation count above 0 fails a stuck lane, which has none.
 MKV_LO_TRIP = 1
 SWITCH_WORDS = 4  # words of a pattern change with every tester off
+FIRST_RUN_TRIES = 4  # enable writes tried for one with no strobe between write and readback
 
 REPCOUNT_PRE = 100  # REPETITION_TEST_COUNT value that shows a live run
 REP_WAIT_SLACK = 128  # words past a repetition count that a polled wait allows
@@ -365,12 +412,14 @@ FULL_LEAD = 8
 # W ones exceed W - 1 (entropy_source.rdl:394); W/2 pairs exceed W/2 - 1 (:340).
 FULL_APT_LIMIT = FULL_WINDOW - 1
 FULL_MKV_LIMIT = FULL_WINDOW // 2 - 1
-# Lane roles of the three windows, one per group of four lanes (0-3, 4-7, 8-11).
-# Under the lane grouping of the BIW stage in
-# hw/ip/entropy_source/rtl/entropy_generator_complex.sv (gen_biw), window a gives
-# the 32-bit tester a stream whose every bit alternates and windows b and c a
-# stream of ones. No specification text states that grouping, so the 32-bit
-# results are OBS lines.
+# Lane roles of the three windows, one role each for lanes 0-3, 4-7 and 8-11.
+# Every lane is stuck1 in at least one window and alternate in one. Each
+# generator tests its own byte (architecture.adoc:123), so the graded statuses do
+# not depend on how the BIW stage combines the lane bytes. No specification text
+# states which lanes feed which BIW output byte (architecture.adoc:116), so the
+# 32-bit stream of a window has no specified value and its results are OBS lines.
+# The watermark selectors are arbitrary and no watermark value is graded; window c
+# keeps the selector of window b.
 FULL_PARTS = (
     ("a", ("stuck1", "stuck1", "alternate")),
     ("b", ("alternate", "stuck0", "stuck1")),
@@ -380,7 +429,8 @@ FULL_WATERMARK = {"a": MARKOV_HI, "b": APT_HI}
 
 # Shards (env/sep_shard.py). Every group starts with its own TRNG reset.
 # 1: both pattern trials and the APT enable leg, which repeats the first trial,
-#    then the window-length leg and the reset-window leg.
+#    then the all-generator APT low leg, the window-length leg and the
+#    reset-window leg.
 # 2: the repetition enable leg and the limit trials, which its grade reads (the
 #    Markov-high trial also grades the Markov-high counters), then the all-off
 #    leg and the threshold copy leg.
@@ -394,6 +444,7 @@ SHARD_EVIDENCE = {
         "CHK-HT-OTHERS",
         "CHK-HT-W1C",
         "CHK-HT-ENABLE",
+        "CHK-HT-APT-LO-ALL",
         "CHK-HT-WINDOW-LEN",
         "CHK-HT-RESET-WINDOW",
     ),
@@ -403,6 +454,7 @@ SHARD_EVIDENCE = {
         "CHK-HT-MKV-HI-COUNTS",
         "CHK-HT-ALL-OFF",
         "CHK-REC-COPY",
+        "CHK-REC-FIRST-RUN",
     ),
     3: (
         "CHK-HT-PRESHA",
@@ -583,6 +635,14 @@ class Bursts(LanePattern):
 
 # Reset limits of the window 2048 (the RDL reset column).
 RESET_REP_LIMIT = _freset("HEALTH_TEST_CTRL", "REPETITION_LIMIT")
+# The five limit fields every tester shares, by the CleanLimits names.
+LIMIT_FIELDS = (
+    ("apt_1bit", "APT_PROPORTION_1BIT", "LIMIT"),
+    ("apt_lo", "APT_PROPORTION_LO", "LIMIT"),
+    ("prob_01", "MARKOV_TEST_PROB_THRESHOLDS", "PROB_01_THRESHOLD"),
+    ("prob_10", "MARKOV_TEST_PROB_THRESHOLDS", "PROB_10_THRESHOLD"),
+    ("repetition", "HEALTH_TEST_CTRL", "REPETITION_LIMIT"),
+)
 
 
 @dataclass(frozen=True)
@@ -595,6 +655,11 @@ class PatternTrial:
     @property
     def tester(self) -> str:
         return "apt_hi" if self.name == "bias70" else "apt_lo"
+
+    @property
+    def limit_field(self) -> str:
+        """The LIMIT_FIELDS key that ``_write_trip_limit`` writes."""
+        return "apt_1bit" if self.name == "bias70" else "apt_lo"
 
     @property
     def limit(self) -> int:
@@ -699,6 +764,7 @@ class sep_esrc_health_pattern_rand_test(sep_base_test):
         "CHK-HT-OTHERS",
         "CHK-HT-ENABLE",
         "CHK-HT-W1C",
+        "CHK-HT-APT-LO-ALL",
         "CHK-HT-PRESHA",
         "CHK-HT-LIMIT",
         "CHK-HT-TOP-ZERO",
@@ -706,6 +772,7 @@ class sep_esrc_health_pattern_rand_test(sep_base_test):
         "CHK-HT-TOP-ONE",
         "CHK-HT-ALL-OFF",
         "CHK-REC-COPY",
+        "CHK-REC-FIRST-RUN",
         "CHK-ESRC-HT-BYPASS",
         "CHK-ESRC-HT-STICKY",
         "CHK-HT-MKV-HI-COUNTS",
@@ -756,6 +823,7 @@ class sep_esrc_health_pattern_rand_test(sep_base_test):
                 None,
                 tester="apt",
             )
+            await self._guard(self._apt_lo_all_leg(), ("HT-APT-LO-ALL",), None)
             await self._guard(self._window_len_leg(), ("HT-WINDOW-LEN",), None)
             await self._guard(self._reset_window_leg(), ("HT-RESET-WINDOW",), None)
         if runs(2):
@@ -766,7 +834,7 @@ class sep_esrc_health_pattern_rand_test(sep_base_test):
             limit_status = await self._limit_trials()
             self._grade_rep_enable(rep_before, rep_after, rep_top, limit_status)
             await self._guard(self._all_off_leg(), ("HT-ALL-OFF", "HT-ENABLE"), None)
-            await self._guard(self._rec_copy_leg(), ("REC-COPY",), None)
+            await self._guard(self._rec_copy_leg(), ("REC-COPY", "REC-FIRST-RUN"), None)
         if runs(3):
             apt_hi_zero = await self._guard(self._zero_leg(), ("HT-TOP-ZERO", "HT-TOP-HI"), None)
             await self._guard(self._ones_leg(apt_hi_zero), ("HT-TOP-ONE",), None)
@@ -848,6 +916,13 @@ class sep_esrc_health_pattern_rand_test(sep_base_test):
                 return
             await self._rd(A_FIFO_RDATA)
         raise AssertionError(f"ESRC FIFO_STATUS.LEVEL not 0 after {DRAIN_POPS} pops")
+
+    async def _limits(self) -> dict[str, int]:
+        """The shared limit fields as read back, by the CleanLimits names."""
+        raw = {
+            reg: await self._rd(_addr(reg)) for reg in dict.fromkeys(r for _, r, _ in LIMIT_FIELDS)
+        }
+        return {k: (raw[reg] & _fbm(reg, f)) >> _fbp(reg, f) for k, reg, f in LIMIT_FIELDS}
 
     async def _write_reset_limits(self, leg: str) -> dict[str, int]:
         """Write the RDL reset limits, read them back and require the reset values.
@@ -964,6 +1039,16 @@ class sep_esrc_health_pattern_rand_test(sep_base_test):
         await self._start(w, thr=thr)
         open_graded_window(TEST, self.logger)
         await self._write_trip_limit(trial)
+        lim = await self._limits()
+        want = {k2: getattr(clean_limits(w), k2) for k2, _, _ in LIMIT_FIELDS}
+        want[trial.limit_field] = trial.limit
+        self.chk.ctrl(
+            "HT-PASS-LIMITS",
+            lim == want,
+            pattern=trial.name,
+            **lim,
+            expect="_".join(str(v) for v in want.values()),
+        )
         await self._pattern_window(self._lanes_with(k, trial.pattern), 3 * w, w)
         st = await self._gen_statuses()
         await self._alert_counts_info(trial.tester)
@@ -989,7 +1074,9 @@ class sep_esrc_health_pattern_rand_test(sep_base_test):
             rep_bit=(gk >> BIT_REP) & 1,
             mkv_hi_bit=(gk >> BIT_MKV_HI) & 1,
             mkv_lo_bit=(gk >> BIT_MKV_LO) & 1,
-            limits="clean",
+            rep_limit=lim["repetition"],
+            prob_01=lim["prob_01"],
+            prob_10=lim["prob_10"],
             windows=3,
             ctrl_trip=int(bool(gk & (1 << BIT_APT))),
         )
@@ -1070,6 +1157,80 @@ class sep_esrc_health_pattern_rand_test(sep_base_test):
             gen_status=f"0x{gk:02x}",
             ctrl_enabled_trips=int(ctrl_tripped),
         )
+
+    # --- all-generator APT low leg ---------------------------------------------------
+    async def _apt_lo_all_leg(self) -> None:
+        """CHK-HT-APT-LO-ALL: the bias30 pattern on all 12 lanes, below a shared low limit."""
+        w = LIMIT_WINDOW
+        b30 = next(t for t in self.plan.trials if t.name == "bias30")
+        lo = PatternTrial("bias30", b30.lane, w, b30.pattern)
+        clean = clean_limits(w)
+        await self._start(w)
+        await self._pattern_window([lo.pattern] * NUM_LANES, 2 * w, w)
+        pre = await self._gen_statuses()
+        self.chk.ctrl(
+            "HT-APT-LO-ALL",
+            all(s == 0 for s in pre),
+            part="clean",
+            apt_lo=clean.apt_lo,
+            ones=lo.stat,
+            gen_status_all=[f"0x{s:02x}" for s in pre],
+        )
+        open_graded_window(TEST, self.logger)
+        await self._write_trip_limit(lo)
+        lim = await self._limits()
+        want = {k: getattr(clean, k) for k, _, _ in LIMIT_FIELDS}
+        want["apt_lo"] = lo.limit
+        self.chk.ctrl(
+            "HT-APT-LO-ALL",
+            lim == want,
+            part="limits",
+            **lim,
+            expect="_".join(str(v) for v in want.values()),
+        )
+        start = self._bytes_on()
+        mark = self.noise.mark()
+        await self._wait_words(2 * w, w)
+        self._bytes_off(start)
+        words = self.noise.words_since(mark)
+        st = await self._gen_statuses()
+        stray = 0
+        for s in st:
+            stray |= s & GRADED_BITS & ~(1 << BIT_APT)
+        self.chk.ok(
+            "HT-APT-LO-ALL",
+            all(s & GRADED_BITS == 1 << BIT_APT for s in st),
+            part="trip",
+            window=w,
+            limit=lo.limit,
+            ones=lo.stat,
+            words=words,
+            gen_status_all=[f"0x{s:02x}" for s in st],
+            other_bits=f"0x{stray:02x}",
+        )
+        # Every tester is off for the write-one clear, so no window end latches a bit
+        # between the write and the read.
+        await self._ht_ctrl(enable=0)
+        hold = await self._gen_statuses()
+        self.chk.ctrl(
+            "HT-APT-LO-ALL",
+            hold == st,
+            part="hold",
+            gen_status_all=[f"0x{s:02x}" for s in hold],
+        )
+        for addr, s in zip(A_GEN_STATUS, hold):
+            if s:
+                await self._wr(addr, s)
+        after = await self._gen_statuses()
+        self.chk.ok(
+            "HT-APT-LO-ALL",
+            any(hold) and all(s == 0 for s in after),
+            part="w1c",
+            before=[f"0x{s:02x}" for s in hold],
+            after=[f"0x{s:02x}" for s in after],
+        )
+        await self._ht_ctrl(enable=7)
+        close_graded_window(self.logger)
 
     # --- window-length and reset-window legs ----------------------------------------
     async def _apt_only(self, limit: int) -> None:
@@ -1751,6 +1912,97 @@ class sep_esrc_health_pattern_rand_test(sep_base_test):
         self._grade_rec("apt_pass", st, None, limit=a, ones=a, window=w)
         st = await self._rec_trial("apt_trip", HT_EN_APT, Spread(a + 1, w), 2 * w)
         self._grade_rec("apt_trip", st, BIT_APT, limit=a, ones=a + 1, window=w)
+        await self._rec_first_run(c, rep_words(c - 1), common)
+
+    async def _first_run_enable(self, run: int) -> dict | None:
+        """Turn on only the repetition tester between two strobes, with stuck0 on all lanes.
+
+        Returns the alignment record, or None when a strobe came between the
+        ENABLE write and its readback.
+        """
+        await self._ht_ctrl(enable=0)
+        await self._clear_gen_statuses()
+        await self._pattern_window([Stuck(0)] * NUM_LANES, SWITCH_WORDS, LIMIT_WINDOW)
+        pre = await self._gen_statuses()
+        v = await self._rd(A_HT_CTRL)
+        v = (v & ~M_HT_ENABLE) | ((HT_EN_REP << P_HT_ENABLE) & M_HT_ENABLE)
+        await self._wait_words(1, LIMIT_WINDOW)
+        w0, clk0, held0 = self.noise.mark(), self.noise.clk, self.noise.held_bits()
+        await self._wr(A_HT_CTRL, v & ENTROPY_SOURCE.mask("HEALTH_TEST_CTRL"))
+        en = ((await self._rd(A_HT_CTRL)) & M_HT_ENABLE) >> P_HT_ENABLE
+        sq = Square(run, (-w0) % (2 * run))
+        self.noise.set_lanes([sq] * NUM_LANES)
+        w1, clk1 = self.noise.mark(), self.noise.clk
+        if w1 != w0:
+            return None
+        # Word w0 is the held stuck0 word; the square drives the words after it.
+        bits = [1 if held0 else 0] + [sq.bit(w0 + k) for k in range(1, run + 1)]
+        return {
+            "pre": pre,
+            "en": en,
+            "word_enable": w0,
+            "word_set": w1,
+            "held_first": f"0x{held0:03x}",
+            "clk_since_strobe": clk0 - self.noise.strobe_clk,
+            "clk_write_readback": clk1 - clk0,
+            "phase": sq.phase,
+            "lead_zeros": bits.index(1) if 1 in bits else len(bits),
+            "next_bit": bits[run],
+        }
+
+    async def _rec_first_run(self, c: int, words: int, common: dict) -> None:
+        """CHK-REC-FIRST-RUN: a first run of C - 1 zeros after the tester starts passes."""
+        run = c - 1
+        await self._ht_ctrl(rep_limit=c)
+        rep, _ = await self._copied()
+        rec = None
+        tries = 0
+        while rec is None and tries < FIRST_RUN_TRIES:
+            tries += 1
+            rec = await self._first_run_enable(run)
+        start = self._bytes_on()
+        if rec is not None:
+            await self._wait_words(words, LIMIT_WINDOW)
+        self._bytes_off(start)
+        (c0, m0), (c1, m1) = start, self.noise.byte_control()
+        bytes_ok = c1 > c0 and m1 == m0
+        aligned = (
+            rec is not None
+            and rep == c
+            and all(s == 0 for s in rec["pre"])
+            and rec["en"] == HT_EN_REP
+            and rec["lead_zeros"] == run
+            and rec["next_bit"] == 1
+            and bytes_ok
+        )
+        r = rec or {}
+        self.chk.ctrl(
+            "REC-FIRST-RUN",
+            aligned,
+            tries=tries,
+            repetition_limit=rep,
+            word_enable=r.get("word_enable", "na"),
+            word_set=r.get("word_set", "na"),
+            held_first=r.get("held_first", "na"),
+            clk_since_strobe=r.get("clk_since_strobe", "na"),
+            clk_write_readback=r.get("clk_write_readback", "na"),
+            phase=r.get("phase", "na"),
+            first_zeros=r.get("lead_zeros", "na"),
+            next_bit=r.get("next_bit", "na"),
+            enable=r.get("en", "na"),
+            cleared_status=[f"0x{s:02x}" for s in r.get("pre", [])],
+            bytes_compared=c1 - c0,
+            bytes_mismatched=m1 - m0,
+        )
+        st = await self._gen_statuses()
+        self.chk.ok(
+            "REC-FIRST-RUN",
+            aligned and len(st) == NUM_LANES and all(s & M_GEN == 0 for s in st),
+            run=run,
+            aligned=aligned,
+            gen_status_all=[f"0x{s:02x}" for s in st],
+            **common,
+        )
 
     # --- 32-bit tester legs -----------------------------------------------------------
     async def _top_regs(self) -> tuple[int, dict[str, int], int]:
@@ -1805,6 +2057,8 @@ class sep_esrc_health_pattern_rand_test(sep_base_test):
             mkv_hi_total=t1["MARKOV_HI_TOTAL_FAILS"],
             expect="0_0_0",
             window=w,
+            apt_hi_limit=(lim["apt_1bit"] & M_APT_1BIT) >> P_APT_1BIT,
+            prob_01_limit=(lim["markov"] & M_PROB_01) >> P_PROB_01,
         )
         await self._presha(s1, t1["REPCNT_TOTAL_FAILS"], w)
         close_graded_window(self.logger)
@@ -1954,7 +2208,7 @@ class sep_esrc_health_pattern_rand_test(sep_base_test):
         w = RESET_WINDOW
         try:
             await self._start(w)
-            await self._write_reset_limits("sticky")
+            lim = await self._write_reset_limits("sticky")
             await self._ht_ctrl(enable=HT_EN_REP)
             open_graded_window(TEST, self.logger)
             wrap0 = await self._wait_wrap(w)
@@ -2000,6 +2254,7 @@ class sep_esrc_health_pattern_rand_test(sep_base_test):
             status_after_w1c=f"0x{cleared:02x}",
             expect_bit0_after_w1c=0,
             window=w,
+            rep_limit=lim["rep_limit"],
         )
         self.chk.info("ESRC-HT-STICKY-ANY", any_fail_before=any_pre, any_fail_after=any_post)
 

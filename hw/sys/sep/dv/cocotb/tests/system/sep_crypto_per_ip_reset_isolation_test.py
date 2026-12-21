@@ -29,11 +29,20 @@ Isolation proof (both directions, then the remaining isolated bits):
   * CHK-NONVAC      both held results are golden-matched and survive a second
                     independent read, so the later survives/cleared checks are
                     observations rather than restatements of one sample.
+  * CHK-HMAC-REARM-DIGEST / CHK-AES-REARM-CT  each HMAC SHA-256 digest or AES
+                    ECB-256 ciphertext re-established as a held result before a
+                    later survive or isolate check (CHK-REVERSE, CHK-ISOLATE-PRE,
+                    the KMAC-leg CHK-NEIGHBOR-SURVIVES and CHK-TRNG-NEIGHBORS)
+                    equals its hashlib or FIPS-197 golden; the PASS line prints
+                    word 0 of the result and the golden.
   * CHK-SELF-RESET  the first AES CTRL_SHADOWED read after the AES pulse
                     returns every field to its register-map reset; the read
                     before the pulse shows the programmed value, which differs
                     from that reset (proves the pulse landed in that engine's
-                    domain). INFO-AES-DATA-OUT logs DATA_OUT after the pulse,
+                    domain). The first HMAC CFG read after the HMAC pulse
+                    returns every field with a stated reset to it (hmac.rdl
+                    lines 110-153); the read before shows digest_size SHA2_256.
+                    INFO-AES-DATA-OUT logs DATA_OUT after the pulse,
                     not graded: the reset clears it with pseudo-random data
                     and no value is stated.
   * CHK-NEIGHBOR-SURVIVES  the sibling's held crypto result is bit-exact intact.
@@ -76,9 +85,11 @@ Isolation proof (both directions, then the remaining isolated bits):
                     the HMAC bit low; after release DIGEST_0 is OKAY (its
                     data is logged: DIGEST has no stated reset value).
   * CHK-KMAC-STATE  after KMAC's own pulse, with sha3_idle = 1, the raw words
-                    0..7 of both STATE shares read 0 (OT kmac
-                    theory_of_operation.md, "Keccak State Access": zero while
-                    idle); the held digest before the pulse is non-zero.
+                    0..49 (1600 bits) of both STATE shares read 0 (OT kmac
+                    theory_of_operation.md:204 and :211, "Keccak State
+                    Access": the 1600-bit state is zero while idle); the held
+                    digest before the pulse is non-zero. Words 50..63 of each
+                    share window are logged as INFO-KMAC-STATE-TAIL, not graded.
   * CHK-KMAC-REGWEN-RST  the first ``CFG_REGWEN`` read after KMAC's own pulse
                     shows ``en`` at its register-map reset value 1
                     (``vendor/lowRISC/opentitan/upstream/hw/ip/kmac/data/kmac.hjson``
@@ -169,11 +180,39 @@ Isolation proof (both directions, then the remaining isolated bits):
   * CHK-TRNG-NEIGHBORS  idle HMAC DIGEST and AES DATA_OUT survive a shared
                     TRNG-only reset. SW_RESET_N inside the window shows the
                     TRNG bit held and the five accelerator bits released
-                    (OTBN, AES, HMAC, KMAC, ABR).
+                    (OTBN, AES, HMAC, KMAC, ABR). The PASS line prints
+                    HMAC[0] and AES[0] of the held and re-read values.
   * CHK-TRNG-ISO-RESP  inside the same TRNG reset, one CSR read of each of
                     ESRC, CSRNG and EDN completes SLVERR with read data
                     0x1501A7ED, and the TRNG gated reset is still low after
                     the three reads.
+  * CTRL-TRNG-DRAIN-STIM-<P>, P = ESRC then CSRNG, after the TRNG-only reset: a
+                    host read of P (its first CSR word) was accepted on the P isolate
+                    stage (AR handshake) before the TRNG isolate request rose, and its
+                    R handshake came after. A warm read measures the read-to-AR clocks
+                    and the AR-to-R window; the first attempt issues the read a seeded
+                    0 to 7 clocks after the SW_RESET_N write, and later attempts aim
+                    the AR a seeded 1 to window - 1 clocks before the request, from the
+                    measured write-to-request latency and the read-to-AR clocks of the
+                    last aimed read whose AR came before the request, else of the warm
+                    read (``SepSeededRng`` of the run seed XOR a salt). Up to four
+                    attempts; a miss on all of them fails here.
+  * CHK-TRNG-ISO-DRAIN-<P>  that read ends with one R handshake, OKAY, while the
+                    stage still reports not isolated, and the host gets OKAY; the stage
+                    reports isolated only after it (reset_controller.adoc:139-145,
+                    :158).
+  * OBS-TRNG-ISO-DRAIN-ORDER-<P>  the clocks at which the other two TRNG paths
+                    reported isolated, relative to the drained stage. The spec
+                    states no order of the isolated reports across the domain's
+                    paths, so this is logged, not graded.
+  * CHK-TRNG-RST-ORDER-DRAIN-<P>  the TRNG gated reset falls after that R handshake,
+                    with all three TRNG paths isolated, and the request reached all
+                    three.
+                    Negative control ``+sep_neg_trng_iso_drain``: the host issues the
+                    read and writes SW_RESET_N 1 to 4 seeded clocks after its host
+                    response, so its R handshake comes before the request and both
+                    checks fail; a miss on all four attempts is CTRL-MISSING
+                    TRNG-DRAIN-NEG-<P>.
   * CHK-EDN-PEND / CHK-EDN-PEND-AES  before EDN is enabled, OTBN URND and
                     AES each hold ``edn_req`` with ``edn_ack`` low.
   * CHK-EDN-FLUSH / CHK-EDN-FLUSH-AES  resetting that requester drops its
@@ -209,9 +248,11 @@ Isolation proof (both directions, then the remaining isolated bits):
   * CHK-EDN-DISCARD  a word committed to an endpoint and not yet
                     acknowledged on the cycle before its cancel started is
                     never acknowledged to any client afterwards. At least
-                    one such word is required. OTBN trials walk the cancel
-                    start over every phase of one URND acknowledge period
-                    from a fresh URND burst. A word an endpoint held at the
+                    one such word is required, on any endpoint. When the
+                    KMAC, AES and OTBN trials before it found none, OTBN
+                    trials walk the cancel start over every phase of one
+                    URND acknowledge period from a fresh URND burst until one
+                    finds such a word. A word an endpoint held at the
                     reset request is logged only (INFO-EDN-HELD-AT-REQUEST).
   * CHK-EDN-HOLD / CHK-EDN-HOLD-KEEP  a KMAC software reset must leave a URND
                     word unchanged when the previous cycle had not already
@@ -326,10 +367,9 @@ from seq_lib.sep_crypto_reset_iso_seq import (
     SepCryptoResetIso,
 )
 from seq_lib.sep_esrc_fips_lock_seq import LOCK_BIT, SepEsrcFipsLock
-from seq_lib.sep_hmac_seq import HMAC_CFG, HMAC_DIGEST_0, SepHmac
+from seq_lib.sep_hmac_seq import HMAC_CFG, HMAC_CFG_SHA256, HMAC_DIGEST_0, SepHmac
 from seq_lib.sep_kmac_seq import (
     KMAC_CFG_SHADOWED,
-    KMAC_DIGEST_WORDS,
     KMAC_MODE,
     KMAC_STATE_S0,
     KMAC_STATE_S1,
@@ -378,6 +418,19 @@ TRNG_ISO_CSR = (
     ("edn", sym("EDN_REG_MAP_BASE_ADDR")),
 )
 FIPS_LOCK_RESET = ENTROPY_SOURCE.reset("FIPS_LOCK") & LOCK_BIT
+# TRNG drain legs: the domain's three isolate stages (reset_controller.adoc:158),
+# the paths that carry a drained read, attempts per path, and the salt of the
+# aim stream.
+TRNG_STAGES = {
+    "ESRC": ISO_BENCH.index("trng_entropy_source"),
+    "CSRNG": ISO_BENCH.index("trng_csrng"),
+    "EDN": ISO_BENCH.index("trng_edn"),
+}
+TRNG_MASK = sum(1 << st for st in TRNG_STAGES.values())
+TRNG_DRAIN_PATHS = (("ESRC", TRNG_ISO_CSR[0][1]), ("CSRNG", TRNG_ISO_CSR[1][1]))
+_TRNG_DRAIN_ATTEMPTS = 4
+_TRNG_DRAIN_SALT = 0x7D2A_1150
+_NEG_TRNG_DRAIN = "sep_neg_trng_iso_drain"
 # KMAC STATUS after its own SW_RESET_N pulse, read off the generated register header. The spec
 # gives sha3_idle (1), fifo_empty (1) and the two alert bits (0) a reset value
 # (vendor/lowRISC/opentitan/upstream/hw/ip/kmac/data/kmac.hjson:707, :737, :745,
@@ -406,6 +459,17 @@ AES_CTRL_FIELD_MASK = sum(f.mask for f in register_fields(AES_CTRL_SHADOWED)[1])
 AES_CTRL_RESET = word_reset(AES_CTRL_SHADOWED) & AES_CTRL_FIELD_MASK
 # The value SepAes.configure_ecb_enc_256(sideload=False) programs.
 AES_CTRL_ECB256_ENC = build_aes_ctrl(sideload=False, operation=AES_OP_ENC) & AES_CTRL_FIELD_MASK
+# HMAC CFG after its own SW_RESET_N pulse. endian_swap, digest_swap, key_swap,
+# digest_size and key_length have a reset value
+# (vendor/lowRISC/opentitan/overlay/regs/hmac/regs/hmac.rdl:110-153); that part
+# is graded. hmac_en and sha_en have no stated reset value and are logged, not
+# graded. The plain SHA-256 configuration sets digest_size to SHA2_256, which
+# differs from its reset SHA2_None, so the graded part differs from its reset
+# before the pulse.
+_HMAC_CFG_FIELDS = register_fields(HMAC_CFG)[1]
+HMAC_CFG_RDL_MASK = sum(f.mask for f in _HMAC_CFG_FIELDS if f.reset is not None)
+HMAC_CFG_RDL_RESET = sum(f.reset << f.lsb for f in _HMAC_CFG_FIELDS if f.reset is not None)
+HMAC_CFG_DIGEST_SIZE_MASK = next(f.mask for f in _HMAC_CFG_FIELDS if f.name == "digest_size")
 
 # s_axi ARIDs for the drain-window legs. Neither is ID 0, which the background
 # entropy FIFO drain uses where it runs: the fabric holds a read back while reads with the
@@ -439,6 +503,11 @@ _KMAC_ALERT_IDX = {"a5": 5, "a6": 6}
 _ALERT_RST_TAIL_CLK = 64
 _KMAC_CFG_REGWEN = KMAC.addr("CFG_REGWEN")
 _KMAC_REGWEN_EN = KMAC.field_mask("CFG_REGWEN", "en")
+# The Keccak state is 1600 bits per share
+# (vendor/lowRISC/opentitan/upstream/hw/ip/kmac/doc/theory_of_operation.md:204);
+# the rest of each share window has no value stated in the spec.
+_KECCAK_STATE_WORDS = 1600 // 32
+_KMAC_SHARE_WORDS = (KMAC_STATE_S1 - KMAC_STATE_S0) // 4
 # AES masking reseed ack after EDN is enabled. Above a real grant, below a hang.
 _EDN_ACK_CYCLES = 200_000
 # CHK-EDN-HOLD arming. Each attempt starts a fresh URND request burst and
@@ -500,8 +569,9 @@ _CANCEL_ISO_MASK = {
 # ``walk`` cycles and writes the OTBN reset on the AXI master itself, so the
 # cancel start of a trial is a fixed cycle of the burst. ``walk`` steps from
 # 0 to _EDN_HOLD_STEP - 1, which is above the measured acknowledge period, so
-# one pass puts a cancel start on every phase of the period. CHK-EDN-DISCARD
-# fails if no trial finds such a word.
+# one pass puts a cancel start on every phase of the period. The walk runs
+# only while no earlier trial has found a committed word on any endpoint.
+# CHK-EDN-DISCARD fails if no trial finds such a word.
 # Cycles of URND traffic recorded after the last reset for CHK-EDN-DISCARD.
 # A cancelled word handed to another client would be acknowledged within a
 # few grants; this is ~200 URND acknowledges.
@@ -535,6 +605,77 @@ _RECOVER_OP = "add"
 _RECOVER_A = 0x89AB_CDEF
 _RECOVER_B = 0x9876_5432
 _RECOVER_DMEM_A, _RECOVER_DMEM_B, _RECOVER_DMEM_RES = 0x0, 0x4, 0x8
+
+
+class _TrngDrainTrace:
+    """Per-clock read of one TRNG isolate stage and the TRNG domain vectors (read only).
+
+    Records the AR and R handshakes of ``stage``, the first clock a TRNG isolate
+    request reads 1, the first clock each TRNG stage reports isolated, the clock
+    the TRNG gated reset falls and the isolate-complete vector on that clock.
+    """
+
+    def __init__(self, test: sep_base_test, stage: int) -> None:
+        self.test = test
+        self.stage = stage
+        self.cycle = 0
+        self.ar: list[int] = []
+        self.r: list[tuple[int, int, int]] = []  # cycle, rresp, iso of the stage
+        self.req_rise: int | None = None
+        self.req_seen = 0
+        self.iso_rise: dict[int, int] = {}
+        self.fall: int | None = None
+        self.iso_at_fall: int | None = None
+        self.xz = 0
+        self._task = cocotb.start_soon(self._run())
+
+    def stop(self) -> None:
+        self._task.kill()
+
+    async def _run(self) -> None:
+        dut = cocotb.top
+        st = self.stage
+        while True:
+            await RisingEdge(dut.clk_i)
+            self.cycle += 1
+            try:
+                ar = self.test.rd(dut.iso_slv_ar_hs_probe_o)
+                rhs = self.test.rd(dut.iso_slv_r_hs_probe_o)
+                rresp = self.test.rd(dut.iso_slv_rresp_probe_o)
+                iso = self.test.rd(dut.crypto_isolated_probe_o) & TRNG_MASK
+                req = self.test.rd(dut.crypto_isolate_req_probe_o) & TRNG_MASK
+                rst = self.test.rd(dut.trng_gated_rst_n_probe_o)
+            except AssertionError:
+                self.xz += 1
+                continue
+            if (ar >> st) & 1:
+                self.ar.append(self.cycle)
+            if (rhs >> st) & 1:
+                self.r.append((self.cycle, (rresp >> (2 * st)) & 3, (iso >> st) & 1))
+            if req and self.req_rise is None:
+                self.req_rise = self.cycle
+            self.req_seen |= req
+            for s in TRNG_STAGES.values():
+                if (iso >> s) & 1 and s not in self.iso_rise:
+                    self.iso_rise[s] = self.cycle
+            if rst == 0 and self.fall is None:
+                self.fall = self.cycle
+                self.iso_at_fall = iso
+
+    def candidate(self) -> tuple[int, tuple[int, int, int]] | None:
+        """The last read accepted (AR) before the request, and its R handshake."""
+        if self.req_rise is None:
+            return None
+        before = [c for c in self.ar if c < self.req_rise]
+        if not before:
+            return None
+        after = [e for e in self.r if e[0] > before[-1]]
+        return (before[-1], after[0]) if after else None
+
+    def drained(self) -> bool:
+        """The last read accepted before the request had its R handshake after it."""
+        cand = self.candidate()
+        return cand is not None and cand[1][0] > self.req_rise
 
 
 def _info_name(tag: str) -> str:
@@ -702,29 +843,49 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
             f"0x{ISO_DATA:08x}",
         )
 
-    async def _run_hmac(self) -> list[int]:
-        """Run SHA-256 -> DIGEST holds the golden digest; value-check it."""
+    async def _run_hmac(self, chk: str | None = None) -> list[int]:
+        """Run SHA-256 -> DIGEST holds the golden digest; value-check it.
+
+        With ``chk`` the digest compare is graded under that record name.
+        """
         await self.hmac.configure_sha256()
         digest = await self.hmac.run_sha256(list(HMAC_MSG))
         golden = sha256_digest_words(list(HMAC_MSG))
-        assert digest == golden, (
-            "HMAC SHA-256 digest != hashlib golden:\n"
-            f"  got={[hex(w) for w in digest]}\n  exp={[hex(w) for w in golden]}"
-        )
+        got_exp = f"got={[hex(w) for w in digest]} exp={[hex(w) for w in golden]}"
+        if chk is None:
+            assert digest == golden, f"HMAC SHA-256 digest != hashlib golden: {got_exp}"
+        else:
+            self._grade(
+                digest == golden,
+                chk,
+                f"HMAC SHA-256 digest != hashlib golden: {got_exp}",
+                f"HMAC SHA-256 digest == hashlib golden "
+                f"(got[0]=0x{digest[0]:08x} exp[0]=0x{golden[0]:08x})",
+            )
         await self.hmac.check_status_clean("sha256")
         return digest
 
-    async def _run_aes(self) -> list[int]:
-        """Run ECB-256 ENC -> DATA_OUT holds the golden ciphertext; value-check it."""
+    async def _run_aes(self, chk: str | None = None) -> list[int]:
+        """Run ECB-256 ENC -> DATA_OUT holds the golden ciphertext; value-check it.
+
+        With ``chk`` the ciphertext compare is graded under that record name.
+        """
         await self.aes.configure_ecb_enc_256(sideload=False)
         await self.aes.write_full_key(list(AES_KEY))
         await self.aes.trigger_prng_reseed()
         ct = await self.aes.run_ecb_block(list(AES_PT))
         golden = aes256_ecb_encrypt_words(list(AES_KEY), list(AES_PT))
-        assert ct == golden, (
-            "AES ECB-256 ciphertext != FIPS-197 golden:\n"
-            f"  got={[hex(w) for w in ct]}\n  exp={[hex(w) for w in golden]}"
-        )
+        got_exp = f"got={[hex(w) for w in ct]} exp={[hex(w) for w in golden]}"
+        if chk is None:
+            assert ct == golden, f"AES ECB-256 ciphertext != FIPS-197 golden: {got_exp}"
+        else:
+            self._grade(
+                ct == golden,
+                chk,
+                f"AES ECB-256 ciphertext != FIPS-197 golden: {got_exp}",
+                f"AES ECB-256 ciphertext == FIPS-197 golden "
+                f"(got[0]=0x{ct[0]:08x} exp[0]=0x{golden[0]:08x})",
+            )
         await self.aes.check_status_clean("ecb-enc")
         return ct
 
@@ -2380,7 +2541,9 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
 
         With ``graded`` the reset runs inside the graded window. With ``iso``
         (the host and Key Manager isolate-completion probes of the domain), the
-        cycle the gated reset falls must show both at 1 (CHK-KMAC-DRAIN-ORDER).
+        host isolate must read 0 on the cycle the request goes out, with the
+        gated reset released (CHK-KMAC-DRAIN-OPEN), and the cycle the gated
+        reset falls must show both at 1 (CHK-KMAC-DRAIN-ORDER).
         Returns True when the request of ``bits[0]`` was live at the cancel:
         ``edn_req`` high on the last released cycle before the gated reset
         falls, and no ``edn_ack`` on that cycle or the one before.
@@ -2435,6 +2598,28 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
         issued_at = self._edn_cycle
         if self._edn_level(rst_sig) != 1:
             raise AssertionError(f"{tag} FAIL: {eng.name} gated reset already asserted")
+        if iso is not None:
+            # The host path is the one this request opens, so it must read 0 on
+            # the request cycle; otherwise host_iso=1 on the fall cycle proves
+            # no drain window.
+            name = eng.name.upper()
+            host_iso = self._edn_level(iso[0])
+            if host_iso != 0:
+                raise AssertionError(
+                    f"CHK-{name}-DRAIN-OPEN FAIL: {name} host isolate read "
+                    f"{host_iso} with the gated reset released when the {tag} reset "
+                    f"request was issued, so the host term of CHK-{name}-DRAIN-ORDER "
+                    "cannot fail"
+                )
+            self.logger.info(
+                "CHK-%s-DRAIN-OPEN PASS: %s trial (delay %d): host_iso=0 gated=1 when "
+                "the reset request was issued (km_iso=%d; the KM path ORs this engine "
+                "with the held Key Manager isolate and is not required to start at 0)",
+                name,
+                _info_name(tag),
+                delay,
+                self._edn_level(iso[1]),
+            )
         await RisingEdge(clk)
         if graded:
             open_graded_window(TEST, self.logger)
@@ -2724,10 +2909,11 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
         (``INFO-EDN-NOACK-WINDOW``), because the stimulus places no due
         acknowledge inside the window. Six more OTBN
         trials start at a different offset from a URND acknowledge each time,
-        with the graded window closed. The committed-word walk then puts an OTBN cancel start on every phase of one URND
-        acknowledge period, from a fresh URND burst each time, until one
-        finds a URND word committed and not yet acknowledged (the
-        CHK-EDN-DISCARD minimum).
+        with the graded window closed. When none of these KMAC, AES and OTBN
+        trials found a word committed and not yet acknowledged on any
+        endpoint, the committed-word walk then puts an OTBN cancel start on
+        every phase of one URND acknowledge period, from a fresh URND burst
+        each time, until one finds such a word (the CHK-EDN-DISCARD minimum).
 
         The KMAC trials also grade the reset order: the KMAC gated reset falls
         only on a cycle where the host and Key Manager paths both report
@@ -2765,7 +2951,8 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
                 delay=trial,
             )
         # Committed-word walk: one pass of the cancel start over every phase
-        # of the URND acknowledge period, each from a fresh URND burst.
+        # of the URND acknowledge period, each from a fresh URND burst, while
+        # no trial has found a committed word on any endpoint.
         period = getattr(self, "_urnd_period", None)
         if period is None or period >= _EDN_HOLD_STEP:
             raise AssertionError(
@@ -3043,9 +3230,37 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
         # reset, vendor/lowRISC/opentitan/overlay/regs/hmac/regs/hmac.rdl:242),
         # so the DIGEST after the HMAC pulse is logged, not graded. The gated
         # reset probe in _pulse_reset shows that the pulse landed.
-        c_block = await self._run_aes()
+        c_block = await self._run_aes(chk="CHK-AES-REARM-CT")
         assert await self.hmac.read_digest() == h_digest, "HMAC DIGEST lost before Case B"
-        await self._pulse_reset(ENG_HMAC.rst_bit)
+        # Self-reset evidence is the first CFG read after the HMAC pulse: every
+        # CFG field with a stated reset returns to it (hmac.rdl:110-153;
+        # hw/sys/sep/doc/crypto.adoc:97). The read before the pulse shows the
+        # programmed SHA2_256 digest size, so the check can fail on a pulse that
+        # did not land.
+        cfg_pre = await self.hmac._rd(HMAC_CFG)
+        async with self._graded_window():
+            await self._pulse_reset(ENG_HMAC.rst_bit)
+            cfg_post = await self.hmac._rd(HMAC_CFG)
+            self._grade(
+                (cfg_pre & HMAC_CFG_DIGEST_SIZE_MASK)
+                == (HMAC_CFG_SHA256 & HMAC_CFG_DIGEST_SIZE_MASK)
+                and (cfg_pre & HMAC_CFG_RDL_MASK) != HMAC_CFG_RDL_RESET
+                and (cfg_post & HMAC_CFG_RDL_MASK) == HMAC_CFG_RDL_RESET,
+                "CHK-SELF-RESET",
+                f"HMAC CFG before the pulse 0x{cfg_pre:08x} (expected digest_size "
+                f"0x{HMAC_CFG_SHA256 & HMAC_CFG_DIGEST_SIZE_MASK:08x}, not the reset), "
+                f"first read after its own SW_RESET_N pulse 0x{cfg_post:08x}; expected "
+                f"reset 0x{HMAC_CFG_RDL_RESET:08x} under mask 0x{HMAC_CFG_RDL_MASK:08x}",
+                f"HMAC CFG 0x{cfg_pre:08x} before the pulse (digest_size "
+                f"0x{HMAC_CFG_SHA256 & HMAC_CFG_DIGEST_SIZE_MASK:08x}, not the reset), "
+                f"first read after its own SW_RESET_N pulse 0x{cfg_post:08x} == reset "
+                f"0x{HMAC_CFG_RDL_RESET:08x} under mask 0x{HMAC_CFG_RDL_MASK:08x}",
+            )
+        self.logger.info(
+            "INFO-HMAC-CFG-UNSTATED: CFG hmac_en/sha_en and reserved bits 0x%08x after "
+            "the pulse (no stated value)",
+            cfg_post & ~HMAC_CFG_RDL_MASK & 0xFFFF_FFFF,
+        )
         hmac_after = await self.hmac.read_digest()
         self.logger.info(
             "OBS-HMAC-DIGEST: DIGEST after HMAC's own SW_RESET_N pulse %s (held %s)",
@@ -3065,7 +3280,7 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
         # Re-establish a live HMAC result so the pre-window beat is OKAY + the
         # golden (an unmapped address cannot produce OKAY -> SLVERR -> OKAY).
         # AES still holds C from Case B; that is the sibling-OKAY witness.
-        h_digest = await self._run_hmac()
+        h_digest = await self._run_hmac(chk="CHK-HMAC-REARM-DIGEST")
         pre = await self.rst.probe(HMAC_DIGEST_0)
         assert pre.resp_code == RESP_OKAY and pre.rdata == h_digest[0], (
             f"CHK-ISOLATE-PRE FAIL: isolate pre-window HMAC DIGEST_0 resp={pre.resp_code} "
@@ -3185,7 +3400,7 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
 
         # Remaining SW_RESET_N bits that this DUT isolates: KMAC and OTBN.
         # KM (bit 0) stays held at the reset default -- a different mechanism.
-        h_digest = await self._run_hmac()
+        h_digest = await self._run_hmac(chk="CHK-HMAC-REARM-DIGEST")
         k_digest = await self._run_kmac()
         assert await self.kmac.read_digest() == k_digest, "KMAC STATE not held on re-read"
         kmac_pre = await self.kmac.read_status()
@@ -3254,12 +3469,23 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
         )
         await alert.stop()
         # The Keccak state reads zero while KMAC is idle
-        # (vendor/lowRISC/opentitan/upstream/hw/ip/kmac/doc/theory_of_operation.md,
-        # "Keccak State Access"), and CHK-KMAC-SELF has just graded sha3_idle = 1.
+        # (vendor/lowRISC/opentitan/upstream/hw/ip/kmac/doc/theory_of_operation.md:204,
+        # :211, "Keccak State Access"), and CHK-KMAC-SELF has just graded
+        # sha3_idle = 1. Every word of the 1600-bit state is read in each share.
         # Each share is read raw, so equal non-zero shares cannot pass. The held
         # digest is non-zero, so the check can fail on a pulse that kept STATE.
-        s0_after = [await self.kmac._rd(KMAC_STATE_S0 + i * 4) for i in range(KMAC_DIGEST_WORDS)]
-        s1_after = [await self.kmac._rd(KMAC_STATE_S1 + i * 4) for i in range(KMAC_DIGEST_WORDS)]
+        s0_win = [await self.kmac._rd(KMAC_STATE_S0 + i * 4) for i in range(_KMAC_SHARE_WORDS)]
+        s1_win = [await self.kmac._rd(KMAC_STATE_S1 + i * 4) for i in range(_KMAC_SHARE_WORDS)]
+        s0_after = s0_win[:_KECCAK_STATE_WORDS]
+        s1_after = s1_win[:_KECCAK_STATE_WORDS]
+        self.logger.info(
+            "INFO-KMAC-STATE-TAIL words %d..%d (past the 1600-bit state, not graded): "
+            "share0 %s share1 %s",
+            _KECCAK_STATE_WORDS,
+            _KMAC_SHARE_WORDS - 1,
+            [hex(w) for w in s0_win[_KECCAK_STATE_WORDS:]],
+            [hex(w) for w in s1_win[_KECCAK_STATE_WORDS:]],
+        )
         self._grade(
             any(k_digest) and not any(s0_after) and not any(s1_after),
             "CHK-KMAC-STATE",
@@ -3267,7 +3493,8 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
             f"share1 {[hex(w) for w in s1_after]} (held {[hex(w) for w in k_digest]}); "
             "expected every word 0 while idle, and a non-zero held digest",
             f"STATE after KMAC's own SW_RESET_N pulse: share0 and share1 words "
-            f"0..{KMAC_DIGEST_WORDS - 1} all 0 while idle (held [0]=0x{k_digest[0]:08x})",
+            f"0..{_KECCAK_STATE_WORDS - 1} (1600 bits) all 0 while idle "
+            f"(held [0]=0x{k_digest[0]:08x})",
         )
         hmac_survived = await self.hmac.read_digest()
         self._grade(
@@ -3341,8 +3568,8 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
         # domain walk above secure-wiped AES and cleared HMAC. The scoreboard's
         # FIFO drainer, where it runs, is an ESRC CSR client and is already stopped, which is the
         # same quiesce firmware owes the TRNG before requesting its reset.
-        h_digest = await self._run_hmac()
-        c_block = await self._run_aes()
+        h_digest = await self._run_hmac(chk="CHK-HMAC-REARM-DIGEST")
+        c_block = await self._run_aes(chk="CHK-AES-REARM-CT")
 
         fips = SepEsrcFipsLock(self)
         await fips.set_lock()
@@ -3385,11 +3612,15 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
             "during the TRNG-only reset, so a surviving neighbour result proves "
             "nothing about isolation"
         )
-        assert await self.hmac.read_digest() == h_digest, (
-            "CHK-TRNG-NEIGHBORS FAIL: HMAC held DIGEST was disturbed by a TRNG-only reset"
+        h_reread = await self.hmac.read_digest()
+        c_reread = await self.aes.read_data_out()
+        assert h_reread == h_digest, (
+            "CHK-TRNG-NEIGHBORS FAIL: HMAC held DIGEST was disturbed by a TRNG-only reset: "
+            f"held={[hex(w) for w in h_digest]} reread={[hex(w) for w in h_reread]}"
         )
-        assert await self.aes.read_data_out() == c_block, (
-            "CHK-TRNG-NEIGHBORS FAIL: AES held DATA_OUT was disturbed by a TRNG-only reset"
+        assert c_reread == c_block, (
+            "CHK-TRNG-NEIGHBORS FAIL: AES held DATA_OUT was disturbed by a TRNG-only reset: "
+            f"held={[hex(w) for w in c_block]} reread={[hex(w) for w in c_reread]}"
         )
         assert self.rd_known(cocotb.top.trng_gated_rst_n_probe_o) == 0, (
             "CHK-TRNG-NEIGHBORS FAIL: TRNG gated reset released before the neighbour "
@@ -3412,9 +3643,16 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
             "CHK-TRNG-NEIGHBORS PASS: idle HMAC DIGEST and AES DATA_OUT survived "
             "the shared entropy-complex reset, with SW_RESET_N=0x%08x inside the "
             "window confirming the TRNG domain held and all five accelerator "
-            "domains released",
+            "domains released; HMAC[0] held=0x%08x reread=0x%08x, "
+            "AES[0] held=0x%08x reread=0x%08x",
             sw_parked,
+            h_digest[0],
+            h_reread[0],
+            c_block[0],
+            c_reread[0],
         )
+
+        await self._trng_drain_legs()
 
         # ---- Adams Bridge drain-before-reset ---------------------------------
         # ABR's host path is a full-AXI isolate and its Key Manager path is
@@ -3520,3 +3758,271 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
             "SW_RESET_N=0x%08x; entropy-backed: CHK5_aes/kmac beats reported)",
             sw_final,
         )
+
+    async def _raw_sw_reset(self, value: int) -> int:
+        """SW_RESET_N write of ``value`` on the AXI master itself; returns its B code."""
+        ev = self.env.axi_agent.driver.axi.init_write(
+            address=SW_RESET_N, data=value.to_bytes(4, "little"), size=2
+        )
+        await with_timeout(ev.wait(), 10_000, "ns")
+        return worst_resp(getattr(ev.data, "resp", None))
+
+    async def _trng_drain_attempt(
+        self,
+        name: str,
+        addr: int,
+        attempt: int,
+        rng: SepSeededRng,
+        lat: int | None,
+        aim: int | None,
+        neg: bool,
+    ) -> dict:
+        """One TRNG reset with a host read of ``addr`` aimed across the isolate request.
+
+        A warm read measures the clocks from the read issue to its AR handshake on the
+        stage and from that AR to its R. Without a measured write-to-request latency
+        the read goes out a seeded 0 to 7 clocks after the SW_RESET_N write; with it,
+        the read is aimed so its AR handshake lands j clocks before the request, j
+        seeded inside the AR-to-R window. The read-to-AR clocks are ``aim``, measured on
+        an earlier aimed read issued by the same loop, else those of the warm read.
+        ``aim`` in the result is this read's read-to-AR clocks when its AR came before
+        the request, else None. With ``neg`` the read goes out first and the
+        SW_RESET_N write only after its host response, so its R handshake comes before
+        the request on every attempt.
+        """
+        dut = cocotb.top
+        stage = TRNG_STAGES[name]
+        rst0 = self.rd_known(dut.trng_gated_rst_n_probe_o)
+        iso0 = self.rd_known(dut.crypto_isolated_probe_o) & TRNG_MASK
+        assert rst0 == 1 and iso0 == 0, (
+            f"TRNG drain {name} attempt {attempt} precondition: trng_gated_rst_n={rst0} "
+            f"TRNG paths isolated=0x{iso0:04x}"
+        )
+        axi = self.env.axi_agent.driver.axi
+        trace = _TrngDrainTrace(self, stage)
+        await RisingEdge(dut.clk_i)
+        c0 = trace.cycle
+        warm = axi.init_read(address=addr, length=4, size=2)
+        await with_timeout(warm.wait(), 10_000, "ns")
+        await ClockCycles(dut.clk_i, 2)
+        ars = [c for c in trace.ar if c >= c0]
+        rs = [c for c, _, _ in trace.r if ars and c > ars[0]]
+        assert ars and rs, (
+            f"TRNG drain {name}: warm read gave AR {trace.ar} and R {trace.r} on stage {stage}"
+        )
+        ar_lat, window = ars[0] - c0, rs[0] - ars[0]
+        value = SW_RESET_N_DEFAULT & ~(1 << SW_RESET_N_BIT["trng"]) & 0xFFFF_FFFF
+        evs: dict[str, object] = {}
+        if neg:
+            read_at = trace.cycle
+            evs["r"] = axi.init_read(address=addr, length=4, size=2)
+            await with_timeout(evs["r"].wait(), 10_000, "ns")
+            await ClockCycles(dut.clk_i, 1 + rng.randrange(4))
+            write_at = trace.cycle
+            off = read_at - write_at
+            evs["w"] = axi.init_write(address=SW_RESET_N, data=value.to_bytes(4, "little"), size=2)
+        else:
+            if lat is None:
+                off = rng.randrange(8)
+            else:
+                to_ar = ar_lat if aim is None else aim
+                off = lat - to_ar - (1 + rng.randrange(max(1, window - 1)))
+            write_at = trace.cycle + 2 + max(0, -off)
+            read_at = write_at + off
+            for at, kind in sorted(((write_at, "w"), (read_at, "r")), key=lambda x: (x[0], x[1])):
+                while trace.cycle < at:
+                    await RisingEdge(dut.clk_i)
+                if kind == "w":
+                    evs["w"] = axi.init_write(
+                        address=SW_RESET_N, data=value.to_bytes(4, "little"), size=2
+                    )
+                else:
+                    evs["r"] = axi.init_read(address=addr, length=4, size=2)
+        for _ in range(_EDN_LEAD_CYCLES):
+            if trace.fall is not None:
+                break
+            await RisingEdge(dut.clk_i)
+        await with_timeout(evs["w"].wait(), 10_000, "ns")
+        await with_timeout(evs["r"].wait(), 10_000, "ns")
+        trace.stop()
+        assert trace.fall is not None, (
+            f"TRNG drain {name} attempt {attempt}: trng_gated_rst_n never fell within "
+            f"{_EDN_LEAD_CYCLES} clocks of the SW_RESET_N write; TRNG isolate requests "
+            f"seen=0x{trace.req_seen:04x}"
+        )
+        w_code = worst_resp(getattr(evs["w"].data, "resp", None))
+        assert w_code == RESP_OKAY, f"SW_RESET_N write returned resp={w_code}, expected OKAY"
+        r_code = worst_resp(getattr(evs["r"].data, "resp", None))
+        r_data = int.from_bytes(bytes(evs["r"].data.data), "little") & 0xFFFF_FFFF
+        rel = await self._raw_sw_reset(SW_RESET_N_DEFAULT)
+        assert rel == RESP_OKAY, f"SW_RESET_N release returned resp={rel}, expected OKAY"
+        for _ in range(_EDN_LEAD_CYCLES):
+            if (
+                self.rd_known(dut.trng_gated_rst_n_probe_o) == 1
+                and self.rd_known(dut.crypto_isolated_probe_o) & TRNG_MASK == 0
+            ):
+                break
+            await RisingEdge(dut.clk_i)
+        else:
+            raise AssertionError(
+                f"TRNG drain {name} attempt {attempt}: TRNG reset or isolation not released "
+                f"in {_EDN_LEAD_CYCLES} clocks"
+            )
+        cand = trace.candidate()
+        return {
+            "trace": trace,
+            "write_at": write_at,
+            "off": off,
+            "ar_lat": ar_lat,
+            "aim": cand[0] - read_at if cand and not neg and cand[0] >= read_at else None,
+            "window": window,
+            "lat": 0 if trace.req_rise is None else trace.req_rise - write_at,
+            "r_code": r_code,
+            "r_data": r_data,
+        }
+
+    async def _trng_drain_legs(self) -> None:
+        """CHK-TRNG-ISO-DRAIN-<P> and CHK-TRNG-RST-ORDER-DRAIN-<P>, P = ESRC, CSRNG.
+
+        reset_controller.adoc:139-146: each isolate unit drains its accepted
+        transactions, then reports isolated, and the domain reset asserts once all
+        of its paths report isolated. One host read of P is in flight at the TRNG
+        isolate request, so P is the last TRNG path to report isolated.
+        """
+        neg = _NEG_TRNG_DRAIN in cocotb.plusargs
+        if neg:
+            self.logger.info(
+                "INFO-NEG-CONTROL: +%s writes SW_RESET_N after the host response of the "
+                "read, so its R handshake comes before the TRNG isolate request; "
+                "CHK-TRNG-ISO-DRAIN and CHK-TRNG-RST-ORDER-DRAIN must fail",
+                _NEG_TRNG_DRAIN,
+            )
+        rng = SepSeededRng(self.random_seed() ^ _TRNG_DRAIN_SALT)
+        lat: int | None = None
+        for name, addr in TRNG_DRAIN_PATHS:
+            aim: int | None = None
+            for attempt in range(1, _TRNG_DRAIN_ATTEMPTS + 1):
+                rec = await self._trng_drain_attempt(name, addr, attempt, rng, lat, aim, neg)
+                if rec["lat"]:
+                    lat = rec["lat"]
+                if rec["aim"] is not None:
+                    aim = rec["aim"]
+                trace = rec["trace"]
+                drained = trace.drained()
+                self.logger.info(
+                    "INFO-TRNG-DRAIN-ATTEMPT: path=%s attempt=%d write_clock=%d off=%d "
+                    "ar_latency=%d aimed_ar_latency=%s window=%d latency=%d req_rise=%s "
+                    "read=%s drained=%s",
+                    name,
+                    attempt,
+                    rec["write_at"],
+                    rec["off"],
+                    rec["ar_lat"],
+                    rec["aim"],
+                    rec["window"],
+                    rec["lat"],
+                    trace.req_rise,
+                    trace.candidate(),
+                    drained,
+                )
+                landed = trace.candidate() is not None and not drained if neg else drained
+                if landed:
+                    break
+            cand = trace.candidate()
+            stim = (
+                f"attempt {attempt} off={rec['off']} window={rec['window']} latency={lat}: "
+                f"last AR before the isolate request at clock {cand[0] if cand else None}, "
+                f"request at clock {trace.req_rise}, its R at clock "
+                f"{cand[1][0] if cand else None}"
+            )
+            if neg and landed:
+                self.logger.info("INFO-NEG-CONTROL path=%s: %s", name, stim)
+            elif neg:
+                self.logger.error("CTRL-MISSING TRNG-DRAIN-NEG-%s: %s", name, stim)
+                close_graded_window(self.logger)
+                raise AssertionError(f"CTRL-MISSING TRNG-DRAIN-NEG-{name}: {stim}")
+            elif drained:
+                self.logger.info("CTRL-TRNG-DRAIN-STIM-%s: %s", name, stim)
+            else:
+                self.logger.error(
+                    "CTRL-MISSING TRNG-DRAIN-STIM-%s: not reached after %d attempts: %s",
+                    name,
+                    _TRNG_DRAIN_ATTEMPTS,
+                    stim,
+                )
+                close_graded_window(self.logger)
+                raise AssertionError(f"CTRL-MISSING TRNG-DRAIN-STIM-{name}: {stim}")
+            self._grade_trng_drain(name, rec)
+
+    def _grade_trng_drain(self, name: str, rec: dict) -> None:
+        """Grade both drain checks on the last read accepted before the request.
+
+        Both lines are logged before a failure ends the leaf.
+        """
+        trace: _TrngDrainTrace = rec["trace"]
+        st = trace.stage
+        req = trace.req_rise
+        cand = trace.candidate()
+        ar, (r_cyc, rresp, r_iso) = cand if cand else (None, (None, None, None))
+        x_rise = trace.iso_rise.get(st)
+        others = {p: trace.iso_rise.get(s) for p, s in TRNG_STAGES.items() if s != st}
+        open_read = cand is not None and req is not None and r_cyc > req
+        last = x_rise is not None and all(c is not None and c < x_rise for c in others.values())
+        ok_drain = (
+            open_read
+            and x_rise is not None
+            and trace.xz == 0
+            and rresp == RESP_OKAY
+            and r_iso == 0
+            and x_rise > r_cyc
+            and rec["r_code"] == RESP_OKAY
+        )
+        ok_order = (
+            open_read
+            and trace.fall is not None
+            and trace.fall > r_cyc
+            and trace.iso_at_fall == TRNG_MASK
+            and trace.req_seen == TRNG_MASK
+        )
+        lines = (
+            (
+                ok_drain,
+                f"CHK-TRNG-ISO-DRAIN-{name}",
+                f"stage {st}: AR at clock {ar} before the TRNG isolate request at clock "
+                f"{req}; its R at clock {r_cyc} (want > {req}) stage rresp={rresp} (want "
+                f"{RESP_OKAY}) isolated={r_iso} (want 0), host resp={rec['r_code']} (want "
+                f"{RESP_OKAY}) rdata=0x{rec['r_data']:08x}; stage isolated at clock "
+                f"{x_rise} (want > {r_cyc}); open_at_request={open_read}; "
+                f"unknown_clocks={trace.xz}",
+            ),
+            (
+                ok_order,
+                f"CHK-TRNG-RST-ORDER-DRAIN-{name}",
+                f"trng_gated_rst_n fell at clock {trace.fall} (want > the R at {r_cyc}, "
+                f"itself > request at {req}) with TRNG paths isolated="
+                f"0x{trace.iso_at_fall or 0:04x} (want 0x{TRNG_MASK:04x}); TRNG isolate "
+                f"requests seen=0x{trace.req_seen:04x} (want 0x{TRNG_MASK:04x})",
+            ),
+        )
+        for ok, chk, detail in lines:
+            if ok:
+                self.logger.info("%s PASS: %s", chk, detail)
+            else:
+                self.logger.error("%s FAIL: %s", chk, detail)
+        # reset_controller.adoc:139-146 states no request timing across the
+        # domain's paths and no time by which an idle path reports isolated, so
+        # the order of the isolated reports is observed, not graded.
+        self.logger.info(
+            "OBS-TRNG-ISO-DRAIN-ORDER-%s: stage %d isolated at clock %s; other TRNG paths "
+            "isolated at %s; isolated_last=%s; the spec states no order of the isolated "
+            "reports across the domain's paths",
+            name,
+            st,
+            x_rise,
+            others,
+            int(last),
+        )
+        failed = [chk for ok, chk, _ in lines if not ok]
+        if failed:
+            close_graded_window(self.logger)
+            raise AssertionError(f"{', '.join(failed)} FAIL")

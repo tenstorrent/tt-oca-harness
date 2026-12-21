@@ -87,15 +87,17 @@ class dtp_base_test(OcahTest):
         self.logger.info(
             "DTP timing: jtag_period=%dns sys_clk_period=%dns (seed=%d)",
             self.cfg.jtag_period_ns,
-            self.cfg.sys_clk_period_ns,
+            self.cfg.clk_period_ns,
             self.base_seed(),
         )
-        self.cfg.required_features = set(self.required_features)
+        self.cfg.required_features = list(self.required_features)
         if self.use_axi_scoreboard:
             # A scenario that drives a bridge lands both bridge features: every
             # launched transaction paired with its JTAG request, and every status
             # capture paired with the completions behind it.
-            self.cfg.required_features |= {DTP_FEATURE_JTAG2AXI_REQ, DTP_FEATURE_JTAG2AXI_STATUS}
+            for feature in (DTP_FEATURE_JTAG2AXI_REQ, DTP_FEATURE_JTAG2AXI_STATUS):
+                if feature not in self.cfg.required_features:
+                    self.cfg.required_features.append(feature)
         self.cfg.axi_scoreboard_enabled = self.use_axi_scoreboard
         self.cfg.axi_checker_required_ids = set(self.axi_checker_required_ids)
         self.cfg.axi_checker_target_required_ids = set(self.axi_checker_target_required_ids)
@@ -151,7 +153,7 @@ class dtp_base_test(OcahTest):
         tb.set_dbg_disable_vector(startup)
         self.logger.info("dbg_disable startup vector: %s", format_dbg_disable(startup))
         tb.set_tck_period(self.cfg.jtag_period_ns)
-        tb.start_clk(self.cfg.sys_clk_period_ns)
+        tb.start_clk(self.cfg.clk_period_ns)
         await ClockCycles(tb.clk, 5)
         tb.check_dv_cfg()
         tb.por_rst_n.value = 1

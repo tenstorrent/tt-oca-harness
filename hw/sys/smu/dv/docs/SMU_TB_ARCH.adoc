@@ -444,13 +444,12 @@ testbench: `smu_formal_cfg.toml` names it as the formal top, and
   `smc_in` and `ext_out` the crossbar's master rules are asserted and the
   subordinate rules assumed.
 * `formal/props/smu_axi_xbar_props.sv`, bound by `smu_axi_xbar_bind.sv`,
-  asserts that an aperture whose region size has been 0 since reset routes
-  nothing to its target and that every B and R-last response on a port answers
-  an accepted request within eight outstanding, and covers each legal
-  initiator-to-target pair and each DECERR cell of the SMU chapter's routing
-  table.
-* `formal/fpv/sby/smu_axi_xbar_sby_env.sv` is the reset model: reset low at
-  the first edge and high after it, with the DFT test input held low.
+  asserts that every B and R-last response on a port answers an accepted
+  request within eight outstanding, and covers each legal initiator-to-target
+  pair and each DECERR cell of the SMU chapter's routing table.
+* `formal/fpv/sby/smu_axi_xbar_sby_env.sv` is the environment: reset low at
+  the first edge and high after it, and neither region size 0, since the SMU
+  drives both from read-only size registers.
 
 The filelist stage writes `formal/build/smu.f` from the vendored AXI and
 common-cells Bender targets plus the crossbar sources and the checker. The

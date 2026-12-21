@@ -4,9 +4,10 @@
 // DTP control-domain TB interface, shared by the cocotb and SV-UVM flows:
 // the system clock and its period, the test-sequenced resets and their
 // assertion counters, the lifecycle debug disables, the TAP-state and
-// debug-TDR observables the checkers read, the stop_clks change counters,
-// the request-VALID-high cycle counters and READY-stall counters tb_top
-// derives from the bus pins, and the SVA enables.
+// debug-TDR observables the checkers read, the inputs and outputs of the
+// ports for an external JTAG block, the stop_clks change counters, the
+// request-VALID-high cycle counters and READY-stall counters tb_top derives
+// from the bus pins, and the SVA enables.
 // The scan-network observables live in dtp_scan_if and the cross-trigger
 // pins in dtp_xtrig_if; the primary TAP pins are on the shared ocah_jtag_if.
 //
@@ -168,6 +169,13 @@ interface dtp_tb_if;
     dbg_disable_sep_otp_jtag2axi = d.sep_otp_jtag2axi;
   endfunction
 
+  // Return at a falling edge of clk, so a level driven in that time step
+  // meets no rising edge of clk. clk must run.
+  task automatic wait_clk_falling_edge();
+    if (clk_stop) $fatal(1, "clk_stop is 1: clk is held low and no falling edge follows");
+    @(negedge clk);
+  endtask
+
   // Hold clk low from its next falling edge until resume_clk.
   task automatic stop_clk();
     @(negedge clk);
@@ -285,6 +293,125 @@ interface dtp_tb_if;
   logic jtag_ic_reset_ext_ovrd;
   logic jtag_ic_reset_ext_ctrl_n;
 
+  // Outputs of the DUT in both builds (driven by tb_top): cla_clock_stop_o
+  // and sep_dmi_core_enable_o.
+  logic cla_clock_stop;
+  logic sep_dmi_core_enable;
+
+  // Ports of the DUT for an external JTAG block. The inputs (driven by the
+  // sequences) start at their tie-off values: the DEBUG_CONTROL controls,
+  // the SMC and SEP IC_RESET slices, the DMI TDR I/O of the three JTAG2AXI
+  // bridges in jtag_tap_pkg::dmi_tdr_req_t layout, and the SMC and SEP CPU
+  // debug TAPs in prim_jtag_pkg::jtag_tap_ctrl_t layout. The outputs are
+  // driven by tb_top.
+  logic ext_jtag_clock_stop = 1'b0;
+  logic ext_jtag_cla_clock_stop_en = 1'b0;
+  logic ext_jtag_boot_stall_ovrd = 1'b0;
+  logic ext_jtag_boot_stall = 1'b0;
+  logic [dtp_dv_cfg_pkg::NumSmcIcReset-1:0] ext_jtag_ic_reset_smc_ovrd = '0;
+  logic [dtp_dv_cfg_pkg::NumSmcIcReset-1:0] ext_jtag_ic_reset_smc_val = '1;
+  logic [dtp_dv_cfg_pkg::NumSepIcReset-1:0] ext_jtag_ic_reset_sep_ovrd = '0;
+  logic [dtp_dv_cfg_pkg::NumSepIcReset-1:0] ext_jtag_ic_reset_sep_val = '1;
+  logic [$bits(jtag_tap_pkg::dmi_tdr_req_t)-1:0] ext_jtag_smc_dmi_tdr_req = '0;
+  logic [$bits(jtag_tap_pkg::dmi_tdr_req_t)-1:0] ext_jtag_smc_otp_dmi_tdr_req = '0;
+  logic [$bits(jtag_tap_pkg::dmi_tdr_req_t)-1:0] ext_jtag_sep_otp_dmi_tdr_req = '0;
+  logic [$bits(prim_jtag_pkg::jtag_tap_ctrl_t)-1:0] ext_jtag_smc_cpu_client_tap_ctrl = '0;
+  logic ext_jtag_smc_cpu_client_tdi = 1'b0;
+  logic [$bits(prim_jtag_pkg::jtag_tap_ctrl_t)-1:0] ext_jtag_sep_cpu_client_tap_ctrl = '0;
+  logic ext_jtag_sep_cpu_client_tdi = 1'b0;
+  logic [$bits(jtag_tap_pkg::dmi_tdr_rsp_t)-1:0] ext_jtag_smc_dmi_tdr_rsp;
+  logic [$bits(jtag_tap_pkg::dmi_tdr_rsp_t)-1:0] ext_jtag_smc_otp_dmi_tdr_rsp;
+  logic [$bits(jtag_tap_pkg::dmi_tdr_rsp_t)-1:0] ext_jtag_sep_otp_dmi_tdr_rsp;
+  logic ext_jtag_smc_cpu_client_tdo;
+  logic ext_jtag_sep_cpu_client_tdo;
+
+  // The TDI of the SMC and SEP STAP host ports in the build without the TAP
+  // (driven by the sequences), which stands for the TDO of the CPU debug TAP
+  // behind each port. The builds with the TAP loop each host TDO back to its
+  // TDI instead.
+  logic stap_smc_host_tdi = 1'b0;
+  logic stap_sep_host_tdi = 1'b0;
+
+  // One DMI scan of `tdr` on the DMI TDR port of bridge `bridge` (0 the SMC
+  // fabric, 1 the SMC OTP, 2 the SEP OTP bridge), the way an external JTAG
+  // block makes it; `captured` returns the capture value. One TCK clocks the
+  // DMI TDR ports of all three bridges. The scan takes the TCK cycles of a DR
+  // scan from Run-Test/Idle: two cycles into Capture-DR, the Capture-DR cycle
+  // with capture high, the Shift-DR and Exit1-DR cycles, the Update-DR cycle
+  // with update high, then `idle_tck` Run-Test/Idle cycles. Each cycle drives
+  // its strobes with TCK low and raises TCK half a period later. The capture
+  // value is the one that the port presents just before the rising edge that
+  // loads it. Only the build without the TAP passes these ports to the
+  // bridges.
+  task automatic dmi_tdr_scan(int unsigned bridge, logic [jtag_tap_pkg::DmiTdrWidth-1:0] tdr,
+                              int unsigned idle_tck,
+                              output logic [jtag_tap_pkg::DmiTdrWidth-1:0] captured);
+    // TCK cycles before the Capture-DR cycle (into and out of
+    // Select-DR-Scan), and between the Capture-DR and Update-DR cycles (the
+    // Shift-DR cycles of the DMI register, then Exit1-DR).
+    localparam int unsigned LeadTck = 2;
+    localparam int unsigned ShiftTck = jtag_tap_pkg::DmiTdrWidth + 1;
+    int unsigned capture_cycle = LeadTck;
+    int unsigned update_cycle = LeadTck + 1 + ShiftTck;
+    int unsigned low_ns = tck_period_ns / 2;
+    int unsigned high_ns = tck_period_ns - low_ns;
+    jtag_tap_pkg::dmi_tdr_req_t request = '{tck: 1'b0, capture: 1'b0, update: 1'b0, tdr: tdr};
+    if (tck_period_ns == 0) $fatal(1, "tck_period_ns is 0: the base test publishes it");
+    captured = 'x;
+    for (int unsigned cycle = 0; cycle <= update_cycle + idle_tck; cycle++) begin
+      request.capture = cycle == capture_cycle;
+      request.update  = cycle == update_cycle;
+      request.tck     = 1'b0;
+      drive_dmi_tdr(bridge, request);
+      #(low_ns * 1ns);
+      if (request.capture) captured = dmi_tdr_rsp(bridge);
+      request.tck = 1'b1;
+      drive_dmi_tdr(bridge, request);
+      #(high_ns * 1ns);
+    end
+    request = '{tck: 1'b0, capture: 1'b0, update: 1'b0, tdr: tdr};
+    drive_dmi_tdr(bridge, request);
+  endtask
+
+  // Drive `bridge_request` on bridge `bridge`'s DMI TDR port, and its TCK on
+  // the other ports, which keep their update values with their strobes low.
+  function automatic void drive_dmi_tdr(int unsigned bridge,
+                                        jtag_tap_pkg::dmi_tdr_req_t bridge_request);
+    jtag_tap_pkg::dmi_tdr_req_t request[3];
+    foreach (request[i]) begin
+      request[i]         = dmi_tdr_req(i);
+      request[i].tck     = bridge_request.tck;
+      request[i].capture = 1'b0;
+      request[i].update  = 1'b0;
+      if (i == bridge) request[i] = bridge_request;
+    end
+    ext_jtag_smc_dmi_tdr_req     = request[0];
+    ext_jtag_smc_otp_dmi_tdr_req = request[1];
+    ext_jtag_sep_otp_dmi_tdr_req = request[2];
+  endfunction
+
+  // The request on bridge `bridge`'s DMI TDR port.
+  function automatic jtag_tap_pkg::dmi_tdr_req_t dmi_tdr_req(int unsigned bridge);
+    case (bridge)
+      0: return ext_jtag_smc_dmi_tdr_req;
+      1: return ext_jtag_smc_otp_dmi_tdr_req;
+      2: return ext_jtag_sep_otp_dmi_tdr_req;
+      default: $fatal(1, "no DMI TDR port for bridge %0d", bridge);
+    endcase
+    return '0;
+  endfunction
+
+  // The capture value on bridge `bridge`'s DMI TDR port.
+  function automatic logic [jtag_tap_pkg::DmiTdrWidth-1:0] dmi_tdr_rsp(int unsigned bridge);
+    case (bridge)
+      0: return ext_jtag_smc_dmi_tdr_rsp;
+      1: return ext_jtag_smc_otp_dmi_tdr_rsp;
+      2: return ext_jtag_sep_otp_dmi_tdr_rsp;
+      default: $fatal(1, "no DMI TDR port for bridge %0d", bridge);
+    endcase
+    return 'x;
+  endfunction
+
   // stop_clks change counters (driven by tb_top) while rst_n_i is high:
   // every change, and the changes outside a clk_i rising edge.
   logic [31:0] stop_clks_change_count;
@@ -303,6 +430,10 @@ interface dtp_tb_if;
   logic [7:0]  cfg_num_smc_ic_reset = 8'(dtp_dv_cfg_pkg::NumSmcIcReset);
   logic [7:0]  cfg_num_sep_ic_reset = 8'(dtp_dv_cfg_pkg::NumSepIcReset);
   logic [7:0]  cfg_num_ext_ic_reset = 8'(dtp_dv_cfg_pkg::NumExtIcReset);
+  logic [dtp_dv_cfg_pkg::NumSmcIcReset-1:0] cfg_ic_reset_smc_gate =
+      dtp_dv_cfg_pkg::IcResetSmcGate.ovrd;
+  logic [$bits(sep_lifecycle_ctrl_pkg::dbg_disable_t)-1:0] cfg_ic_reset_ext_gate =
+      dtp_dv_cfg_pkg::IcResetExtGate;
   logic [7:0]  cfg_och_ver          = dtp_dv_cfg_pkg::OchVer;
   logic [31:0] cfg_idcode           = dtp_dv_cfg_pkg::Idcode;
   logic [7:0]  cfg_wire_or_pull     = 8'(dtp_dv_cfg_pkg::WireOrPull);
@@ -312,6 +443,10 @@ interface dtp_tb_if;
   logic [7:0]  cfg_smc_axi_data_width  = 8'(dtp_dv_cfg_pkg::SmcAxiDataWidth);
   logic [7:0]  cfg_otp_axil_addr_width = 8'(dtp_dv_cfg_pkg::OtpAxilAddrWidth);
   logic [7:0]  cfg_otp_axil_data_width = 8'(dtp_dv_cfg_pkg::OtpAxilDataWidth);
+
+  // The build target's TAP: 0 elaborates the DUT without it, for an external
+  // JTAG block.
+  logic cfg_jtag_enable = dtp_dv_cfg_pkg::JtagEnable;
 
   // The build target's boundary-scan enables, which the bypass reference
   // models read.

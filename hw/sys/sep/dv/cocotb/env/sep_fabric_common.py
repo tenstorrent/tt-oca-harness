@@ -108,23 +108,26 @@ SRC_ID_MASK: int = 0xF
 # OTHERS is AxUSER zero, every bit of the field (hw/sys/sep/doc/fabric.adoc,
 # Transaction Routing).
 OTHERS_SOURCE_ID: int = 0
-# SEP's source ID on the SMU path (doc/integrator/src/smu-composition.adoc:200,
+# SEP's source ID on the SMU path (doc/integrator/src/smu-composition.adoc:207,
 # the SEP row of the outbound attributes table).
 SEP_SOURCE_ID: int = 0xF
 # AxUSER[11:4] are reserved and driven as 0 on the SMU path
-# (doc/integrator/src/smu-composition.adoc:205-206, under the same table).
+# (doc/integrator/src/smu-composition.adoc:212-213, under the same table).
 USER_RSVD_SHIFT: int = 4
 
 
 def lsu_attrs(addr: int, size: int = 2, *, write: bool = False) -> dict[str, int]:
     """AxCACHE, AxREGION, AxQOS, AxLOCK (and WUSER on a write) of one CPU-LSU access.
 
-    Spec-sourced: a side-effect access (AxSIZE <= 2) carries AxCACHE 0 and an
-    8-byte aligned AxSIZE 3 access 0b1111; AxREGION is address bits [31:28]
-    (hw/sys/sep/doc/cpu.adoc:121-125). Bench shaping with no specification
-    source: AxQOS 0, AxLOCK 0 and WUSER ``SEP_SOURCE_ID`` on a write. No CHK
-    grades them; a bench control may compare them as stimulus at the ``s_axi``
-    port (CTRL-SHIM-HALF-BUS in ``tests/efuse/sep_efuse_shim_response_fault_test.py``).
+    The specification keys AxCACHE on the ``mrac`` side-effect bit of the region:
+    0b0000 on a side-effect region and 0b1111 otherwise; AxREGION is address bits
+    [31:28] (hw/sys/sep/doc/cpu.adoc:123-127). The AxCACHE value here is keyed on
+    AxSIZE instead (0 for AxSIZE <= 2, 0b1111 for an 8-byte aligned AxSIZE 3):
+    bench shaping, as are AxQOS 0, AxLOCK 0 and WUSER ``SEP_SOURCE_ID`` on a
+    write. No CHK grades them against the specification; a check that compares
+    AxCACHE compares it with the issued value, and a bench control may compare
+    them as stimulus at the ``s_axi`` port (CTRL-SHIM-HALF-BUS in
+    ``tests/efuse/sep_efuse_shim_response_fault_test.py``).
     The keys are the ``attrs`` keys of the SEP AXI agent sequences.
     """
     if size > 3 or (size == 3 and addr % 8):
@@ -178,17 +181,21 @@ class SepSrcIdGrade:
 
     * per beat (``note``): AxUSER[3:0] is known, is not OTHERS (0) and equals
       ``SEP_SOURCE_ID``, and the reserved AxUSER[11:4] is 0
-      (``smu-composition.adoc:205-206``);
+      (``smu-composition.adoc:212-213``);
     * per leaf (``finish``): every beat carries the same AxUSER[3:0], and the
       issued AxUSER[3:0] of the beats show the replacement. A constant output
       over two distinct issued values differs from at least one of them, so it
-      is a replacement and not a pass-through. An issued OTHERS (0) shows the
-      replacement on its own, because the output is not 0.
+      is a replacement and not a pass-through. An issued value counts toward
+      the two only when it is neither OTHERS (0) nor ``SEP_SOURCE_ID``, since
+      the output of a pass-through equals an issued ``SEP_SOURCE_ID``. An
+      issued OTHERS (0) shows the replacement on its own, because the output
+      is not 0.
 
     The source ID is AxUSER[3:0] (the "Source ID carrier" record,
     ``hw/sys/sep/dv/docs/SEP_TB_ARCH.adoc``). ``chk_line`` gives the
     ``CHK-<tag>-SRC-ID`` PASS line with the observed values of AxUSER[3:0] and
-    AxUSER[11:4], and raises the FAIL line.
+    AxUSER[11:4] only when the per-beat and per-leaf grades pass, and raises
+    the FAIL line otherwise. Each caller passes its own ``min_nonzero_issued``.
     """
 
     def __init__(self, tag: str) -> None:
@@ -227,21 +234,22 @@ class SepSrcIdGrade:
     def finish(self, *, min_nonzero_issued: int = 2) -> str | None:
         """Leaf-level failure reason, or None when the leaf passes.
 
-        ``min_nonzero_issued`` is the number of distinct non-zero issued
-        AxUSER[3:0] values the beats must carry (2 for a bench master that
-        drives the source ID). With 0, the beats must include one issued
-        OTHERS (0) instead (the secure DMA, which drives OTHERS).
+        ``min_nonzero_issued`` is the number of distinct issued AxUSER[3:0]
+        values, other than OTHERS (0) and ``SEP_SOURCE_ID``, the beats must
+        carry (2 for a bench master that drives the source ID). With 0, the
+        beats must include one issued OTHERS (0) instead (the secure DMA, which
+        drives OTHERS).
         """
         if not self.observed:
             return "no SMU-path beat was graded"
         vals = sorted(set(self.observed))
         if len(vals) != 1:
             return f"AxUSER[3:0] differs between SMU-path beats: {_hexset(vals)}"
-        nonzero = self.issued - {OTHERS_SOURCE_ID}
         if min_nonzero_issued == 0:
             proof = OTHERS_SOURCE_ID in self.issued
         else:
-            proof = len(nonzero) >= min_nonzero_issued
+            other = self.issued - {OTHERS_SOURCE_ID, SEP_SOURCE_ID}
+            proof = len(other) >= min_nonzero_issued
         if not proof:
             return (
                 f"the SMU-path beats were issued with AxUSER[3:0] {_hexset(self.issued)}; "
@@ -252,17 +260,19 @@ class SepSrcIdGrade:
     def summary(self) -> str:
         return (
             f"beats={len(self.observed)} constant={int(len(set(self.observed)) == 1)} "
-            f"not_others=1 issued_src_ids={_hexset(self.issued)}"
+            f"not_others={int(OTHERS_SOURCE_ID not in self.observed)} "
+            f"issued_src_ids={_hexset(self.issued)}"
         )
 
-    def chk_line(self) -> str:
+    def chk_line(self, *, min_nonzero_issued: int) -> str:
         """``CHK-<tag>-SRC-ID``: the PASS line when every graded beat carries
-        ``SEP_SOURCE_ID`` and AxUSER[11:4] 0; otherwise logs the FAIL line at
-        ERROR and raises it."""
+        ``SEP_SOURCE_ID`` and AxUSER[11:4] 0 and ``finish(min_nonzero_issued=...)``
+        passes; otherwise logs the FAIL line at ERROR and raises it."""
         import logging
 
         vals = sorted(set(self.observed))
-        ok = vals == [SEP_SOURCE_ID] and self.observed_rsvd == {0}
+        why = self.finish(min_nonzero_issued=min_nonzero_issued)
+        ok = vals == [SEP_SOURCE_ID] and self.observed_rsvd == {0} and why is None
         sid = f"0x{vals[0]:x}" if len(vals) == 1 else _hexset(vals)
         line = (
             f"CHK-{self.tag}-SRC-ID {'PASS' if ok else 'FAIL'}: path=smu src_id={sid} "
@@ -270,6 +280,8 @@ class SepSrcIdGrade:
             f"expected_11_4=0x0 issued_11_4={_hexset(self.issued_rsvd)} "
             f"beats={len(self.observed)}"
         )
+        if why is not None:
+            line += f" reason={why}"
         if not ok:
             logging.getLogger("cocotb").error("%s", line)
             raise AssertionError(line)
@@ -279,12 +291,14 @@ class SepSrcIdGrade:
 def draw_src_users(rng) -> tuple[int, int]:
     """Two 12-bit AxUSER values for a bench master on the SMU path.
 
-    AxUSER[3:0] of each is non-zero (not OTHERS) and the two differ, so the
-    replacement is visible to ``SepSrcIdGrade``; AxUSER[11:4] of each is
-    non-zero, so a path that changes only bits [3:0] shows on the upper bits.
+    AxUSER[3:0] of each is neither OTHERS (0) nor ``SEP_SOURCE_ID`` and the two
+    differ, so the replacement is visible to ``SepSrcIdGrade``; AxUSER[11:4] of
+    each is non-zero, so a path that changes only bits [3:0] shows on the upper
+    bits.
     """
-    a = rng.randrange(1, 16)
-    b = rng.choice([v for v in range(1, 16) if v != a])
+    ids = [v for v in range(1, 16) if v != SEP_SOURCE_ID]
+    a = rng.choice(ids)
+    b = rng.choice([v for v in ids if v != a])
     return ((rng.randrange(1, 256) << 4) | a, (rng.randrange(1, 256) << 4) | b)
 
 

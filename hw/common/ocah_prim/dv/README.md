@@ -1,13 +1,17 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <!-- SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc. -->
 
-AXI-Lite Address Demux DV
-=========================
+Primitive IP-level DV
+=====================
 
-IP-level cocotb bench for `hw/common/ocah_prim/rtl/prim_axil_addr_demux.sv`,
-running on the unified DV flow (`tools/dv/run_dv.py`, DUT name
-`prim_axil_addr_demux`). The DV root sits outside the `hw/ip/<name>/dv`
-convention, so the DUT is registered in `hw/common/dv/configs/duts.toml`.
+IP-level cocotb benches for two primitives, running on the unified DV flow
+(`tools/dv/run_dv.py`): the AXI-Lite address demux
+`hw/common/ocah_prim/rtl/prim_axil_addr_demux.sv` (DUT name
+`prim_axil_addr_demux`), described first, and the reference counter
+`hw/common/ocah_prim/rtl/prim_refclk_count_w_cdc.sv` (DUT name
+`prim_refclk_count_w_cdc`, see [Reference Counter CDC Bench](#reference-counter-cdc-bench)).
+The DV root sits outside the `hw/ip/<name>/dv` convention, so both DUTs are
+registered in `hw/common/dv/configs/duts.toml`.
 
 Layout
 ------
@@ -87,3 +91,34 @@ last carried.
 * `addr_demux_sweep_test` — every word of the ranges' page and of the pages
   either side of it, then the first word of every range with each address bit
   above the page offset flipped in turn.
+
+Reference Counter CDC Bench
+---------------------------
+
+* `prim_refclk_count_w_cdc_sim_cfg.toml` — flow configuration. The Bender
+  target `prim_refclk_count_w_cdc` selects the counter and its closure. It defines `OCAH_OT_INC_ASSERT` and passes `--assert`, so
+  the counter's assertions are checked.
+* `tb/prim_refclk_count_w_cdc_tb_top.sv` — one 64-bit counter with counting
+  enabled. Both clocks, the reset and the update port are driven from cocotb.
+* `cocotb/tests/refclk_count_reload_test.py` — the reload test.
+* `testlists/prim_refclk_count_w_cdc.toml` — the test at three clock ratios.
+
+```bash
+python3 tools/dv/run_dv.py --dut prim_refclk_count_w_cdc --items all --tool verilator
+```
+
+`refclk_count_reload_test` writes random 64-bit values in three legs: 300
+single writes, each followed by a wait until the readback is at or just above
+it; 100 runs of three writes exactly eight refclk periods apart; and 100 runs of
+three writes, each on the first out_clk cycle the update FIFO accepts one. Two
+rules grade every out_clk sample of the readback. It equals the previous sample
+or one more, or, while a write is pending, lies within 64 counts above a written
+value. For four samples after a refclk edge that changes more than one bit of
+the synchronizer input, it equals the sample before that edge.
+
+`+out_clk_ratio=<n>` sets out_clk to n times the refclk frequency; the testlist
+runs 1, 2 and 5. At 2 and 5 the test adds `+cdc_instrumentation_enabled=1`,
+which lets the synchronizer model delay each changing bit by one destination
+cycle at random, so a mixed capture also breaks the first rule. Below 2 the
+model can delay one bit over several cycles while the source keeps changing,
+which no flop does, so the 1 item runs without it and relies on the second rule.
