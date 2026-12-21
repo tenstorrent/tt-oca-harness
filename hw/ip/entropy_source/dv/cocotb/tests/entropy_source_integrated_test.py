@@ -60,6 +60,16 @@ FIFO_DEPTH = _fifo_rptr(-1) + 1
 LANE_COUNT = ALL_LANES.bit_length()
 
 
+def _bypass_words(window: int, decorrelator_div: int, rate: int = 0) -> int:
+    """Stream pushes in a window of clk_i cycles in compressor bypass.
+
+    The decorrelator outputs every SAMPLE_CLK_DIV+1 cycles (architecture.adoc, Decorrelation
+    and BIW Mixing); DOWNSAMPLE_RATE=N keeps every (N+1)th output and each kept output is
+    written as three words (entropy_source.rdl, CTRL).
+    """
+    return 3 * (window // ((decorrelator_div + 1) * (rate + 1)))
+
+
 async def _wait_fifo_level(
     tb: EntropySourceTb,
     minimum: int,
@@ -630,10 +640,12 @@ async def test_integrated_health_failure_counters_and_irq(dut):
 @cocotb.test()
 async def test_integrated_health_test_off_in_compressor_bypass(dut):
     """The 32-bit tests are clock-gated off in compressor bypass (architecture.adoc,
-    Overview), while the bypassed stream keeps pushing."""
+    Overview), while the bypassed stream keeps pushing three words per decorrelator output."""
     tb = EntropySourceTb(dut, "integrated_health_test_off_in_compressor_bypass")
     await tb.start(disable_dut=False)
     health_irq = reg_bit(INTR, "HEALTH_TEST_FAILED")
+    decorrelator_div = 3
+    window = 128
     await tb.seq.write(reg.ALERT_THRESHOLD_REG_ADDR, 0)
     tb.set_noise("stuck1")
     await tb.configure_fast_path(
@@ -641,6 +653,7 @@ async def test_integrated_health_test_off_in_compressor_bypass(dut):
         fifo_enable=False,
         health_enable=reg_field(HT_CTRL, "ENABLE", -1),
         repetition_limit=8,
+        decorrelator_div=decorrelator_div,
     )
     await _wait_status_bit(
         tb,
@@ -655,15 +668,20 @@ async def test_integrated_health_test_off_in_compressor_bypass(dut):
     await tb.seq.write(reg.INTR_STATUS_REG_ADDR, health_irq)
     before = [await tb.seq.read(address) for address in TOTAL_FAILS]
     # The window is 4 outputs, so this span holds many window wraps.
-    pushes = await _count_high(tb, dut.entropy_stream_valid, 128)
+    pushes = await _count_high(tb, dut.entropy_stream_valid, window)
     after = await _health_csrs(tb)
+    expected = _bypass_words(window, decorrelator_div)
     chk(
         "HT-BYPASS-OFF",
-        pushes > 0
+        abs(pushes - expected) <= 3
         and after["status"] == 0
         and not after["intr"] & health_irq
         and after["total_fails"] == before,
-        "in compressor bypass the constant stream raises no 32-bit failure while it pushes",
+        "in compressor bypass the constant stream raises no 32-bit failure while it pushes "
+        "3 words per decorrelator output, within one output",
+        decorrelator_div=decorrelator_div,
+        window=window,
+        expected=expected,
         stream_pushes=pushes,
         status=after["status"],
         intr=f"0x{after['intr']:08x}",
@@ -853,7 +871,7 @@ async def test_integrated_downsample_rate(dut):
         )
         await _wait_boot(tb)
         pushes = await _count_high(tb, dut.entropy_stream_valid, window)
-        expected = 3 * (window // ((decorrelator_div + 1) * (rate + 1)))
+        expected = _bypass_words(window, decorrelator_div, rate)
         chk(
             "DOWNSAMPLE",
             abs(pushes - expected) <= 3,

@@ -19,6 +19,7 @@ from entropy_source_base_test import (
     reg_field,
     reg_pack,
 )
+from models.entropy_conditioning_model import EntropyBiwModel
 
 ONES = 0xFFFFFFFF
 CTRL = reg.ENTROPY_SOURCE_CTRL_REG_FIELDS
@@ -40,6 +41,11 @@ STATUS_MARKOV_LO = 1 << 5
 # two-stage synchroniser (architecture.adoc, Noise Generation and Decorrelation); a constant
 # lane reaches every byte bit within this many clk_i cycles.
 FLUSH_CYCLES = 64
+# With every lane stuck at 1 each lane byte equals DECORRELATOR_MASK, and each BIW byte is
+# y = m*m + m (architecture.adoc, Decorrelation and BIW Mixing) whatever the lane grouping.
+# This mask gives stream 0xFFFFFFFF and mask 0 gives 0, so switching between them changes
+# every one of the 32 lanes.
+ONES_BYTE_MASK = min(m for m in range(256) if EntropyBiwModel.gf256_muladd(m, m, m) == 0xFF)
 
 
 async def _start(dut, name):
@@ -102,6 +108,23 @@ async def _wait_reg_bits(tb: EntropySourceTb, address: int, mask: int, polls: in
     for _ in range(polls):
         value = await tb.seq.read(address)
         if value & mask:
+            break
+    return value
+
+
+async def _set_byte_mask(tb: EntropySourceTb, mask: int) -> None:
+    await tb.seq.write(
+        reg.DECORRELATOR_MASK_REG_ADDR,
+        reg_pack(reg.ENTROPY_SOURCE_DECORRELATOR_MASK_REG_FIELDS, ENTROPY_BYTE_MASK=mask),
+    )
+
+
+async def _next_count(tb: EntropySourceTb, previous: int, polls: int) -> int:
+    """Poll REPETITION_TEST_COUNT until it leaves previous; return the value read last."""
+    value = previous
+    for _ in range(polls):
+        value = await tb.seq.read(reg.REPETITION_TEST_COUNT_REG_ADDR)
+        if value != previous:
             break
     return value
 
@@ -180,10 +203,12 @@ async def test_3_1_2_threshold_register_configuration(dut):
 async def test_3_1_3_register_monitoring_and_counters(dut):
     """The production DUT's count CSRs follow a constant stream.
 
-    All lanes hold 1, so the 32-bit stream is 0xECECECEC (architecture.adoc, Decorrelation
-    and BIW Mixing). With MODULE_ENABLE=0 the enabled tests keep running (architecture.adoc,
-    Health Testing). The decorrelator outputs every SAMPLE_CLK_DIV+1 cycles, so a read taken
-    a whole number of output periods after a count change brackets that many outputs.
+    All lanes hold 1, so the 32-bit stream is 0xECECECEC, then 0xFFFFFFFF and 0 under the
+    ONES_BYTE_MASK and zero byte masks (architecture.adoc, Decorrelation and BIW Mixing). With
+    MODULE_ENABLE=0 the enabled tests keep running (architecture.adoc, Health Testing). The
+    decorrelator outputs every SAMPLE_CLK_DIV+1 cycles, so a read taken a whole number of
+    output periods after a count change brackets that many outputs, and a mask written just
+    after a count change takes effect at the next output.
     """
     tb = await _start(dut, "health_counters")
     tb.set_noise("stuck1")
@@ -201,23 +226,7 @@ async def test_3_1_3_register_monitoring_and_counters(dut):
     ht_ctrl = reg_pack(HT_CTRL, ENABLE=ALL_TESTS, REPETITION_LIMIT=MAX_LIMIT)
     await tb.seq.write(reg.HEALTH_TEST_CTRL_REG_ADDR, ht_ctrl)
     readback = await tb.seq.read(reg.HEALTH_TEST_CTRL_REG_ADDR)
-
-    start = await tb.seq.read(reg.REPETITION_TEST_COUNT_REG_ADDR)
-    first = start
-    for _ in range(4 * period):
-        first = await tb.seq.read(reg.REPETITION_TEST_COUNT_REG_ADDR)
-        if first != start:
-            break
     await ClockCycles(dut.clk, outputs * period)
-    second = await tb.seq.read(reg.REPETITION_TEST_COUNT_REG_ADDR)
-    chk(
-        "HT-CSR-REP-COUNT",
-        readback == ht_ctrl and first != start and second - first == outputs,
-        "REPETITION_TEST_COUNT rises by 1 per output of a constant stream (SP 800-90B 4.4.1)",
-        ht_ctrl=f"0x{readback:08x}",
-        counts=f"{start}->{first}->{second}",
-        outputs=outputs,
-    )
 
     apt_hi = await tb.seq.read(reg.APT_PATTERN_COUNT_1BIT_REG_ADDR)
     apt_lo = await tb.seq.read(reg.APT_PATTERN_COUNT_2BIT_REG_ADDR)
@@ -231,6 +240,30 @@ async def test_3_1_3_register_monitoring_and_counters(dut):
         apt_pattern_count_1bit=apt_hi,
         apt_pattern_count_2bit=apt_lo,
         count_01=count_01,
+    )
+
+    await _set_byte_mask(tb, ONES_BYTE_MASK)
+    await ClockCycles(dut.clk, 2 * period)
+    start = await tb.seq.read(reg.REPETITION_TEST_COUNT_REG_ADDR)
+    first = await _next_count(tb, start, 4 * period)
+    await ClockCycles(dut.clk, outputs * period)
+    second = await tb.seq.read(reg.REPETITION_TEST_COUNT_REG_ADDR)
+    await _set_byte_mask(tb, 0)
+    restart = await _next_count(tb, second, 4 * period)
+    await ClockCycles(dut.clk, outputs * period)
+    third = await tb.seq.read(reg.REPETITION_TEST_COUNT_REG_ADDR)
+    chk(
+        "HT-CSR-REP-COUNT",
+        readback == ht_ctrl
+        and first == start + 1
+        and second == first + outputs
+        and restart == 1
+        and third == 1 + outputs,
+        "REPETITION_TEST_COUNT rises by 1 per output of a constant stream and restarts at 1 "
+        "when every lane changes (SP 800-90B 4.4.1; entropy_source.rdl REPETITION_TEST_COUNT)",
+        ht_ctrl=f"0x{readback:08x}",
+        counts=f"{start}->{first}->{second}->{restart}->{third}",
+        outputs=outputs,
     )
 
 
@@ -516,34 +549,47 @@ async def test_3_5_3_clear_restarts_counts(dut):
 async def test_3_5_4_enable_rise_in_bypass_clears_top_test(dut):
     """A MODULE_ENABLE rise in compressor bypass clears the clock-gated 32-bit counts.
 
-    All lanes hold 1 and MODULE_ENABLE is 0, so the enabled 32-bit tests count the constant
-    stream (architecture.adoc, Health Testing). Bypass stops their clock except on the
-    MODULE_ENABLE rise, which clears them (architecture.adoc, Overview).
+    All lanes hold 1 and MODULE_ENABLE is 0, so the enabled 32-bit tests count the stream
+    (architecture.adoc, Health Testing). The switch from the ONES_BYTE_MASK stream to the zero
+    stream changes every lane, so the count restarts at 1 and rises by 1 per output (SP 800-90B
+    4.4.1). Bypass stops the tests' clock except on the MODULE_ENABLE rise, which clears them
+    (architecture.adoc, Overview).
     """
     tb = await _start(dut, "health_bypass_clear")
     tb.set_noise("stuck1")
+    period = 64
+    outputs = 4
     ctrl = await tb.configure_fast_path(
         bypass_compressor=False,
         fifo_enable=False,
         module_enable=False,
         health_enable=REPETITION,
         repetition_limit=MAX_LIMIT,
+        decorrelator_div=period - 1,
     )
-    await ClockCycles(dut.clk, FLUSH_CYCLES)
+    await _set_byte_mask(tb, ONES_BYTE_MASK)
+    await ClockCycles(dut.clk, FLUSH_CYCLES + 2 * period)
     bypass = reg_bit(CTRL, "BYPASS_ENTROPY_COMPRESSOR")
     enable = reg_bit(CTRL, "MODULE_ENABLE")
 
+    start = await tb.seq.read(reg.REPETITION_TEST_COUNT_REG_ADDR)
+    aligned = await _next_count(tb, start, 4 * period)
+    await _set_byte_mask(tb, 0)
+    restart = await _next_count(tb, aligned, 4 * period)
+    await ClockCycles(dut.clk, outputs * period)
     await tb.seq.write(reg.CTRL_REG_ADDR, ctrl | bypass)
     ctrl_bypass = await tb.seq.read(reg.CTRL_REG_ADDR)
     stale = await tb.seq.read(reg.REPETITION_TEST_COUNT_REG_ADDR)
-    await ClockCycles(dut.clk, 32)
+    await ClockCycles(dut.clk, 2 * period)
     held = await tb.seq.read(reg.REPETITION_TEST_COUNT_REG_ADDR)
     chk(
         "HT-BYPASS-FROZEN",
-        ctrl_bypass == ctrl | bypass and stale >= 4 and held == stale,
-        "the constant stream built a count with MODULE_ENABLE=0; bypass freezes it",
+        ctrl_bypass == ctrl | bypass and restart == 1 and stale == 1 + outputs and held == stale,
+        "with MODULE_ENABLE=0 the count restarts at 1 when every lane changes and counts "
+        "each output; bypass freezes it",
         ctrl=f"0x{ctrl_bypass:08x}",
-        counts=f"{stale}->{held}",
+        counts=f"{aligned}->{restart}->{stale}->{held}",
+        outputs=outputs,
     )
 
     await tb.seq.write(reg.CTRL_REG_ADDR, ctrl | bypass | enable)
