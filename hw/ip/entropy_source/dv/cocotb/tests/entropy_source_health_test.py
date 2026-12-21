@@ -74,9 +74,9 @@ async def _toggle_tune(dut):
 class _HealthMonitor:
     """Per-cycle OR of the leaf health_status pulses and a count of health_valid strobes.
 
-    A failure is a one-cycle pulse after the sample's clock edge, so status is sampled after
-    every rising edge; a strobe is counted once, at the falling edge before the edge that
-    takes it.
+    A strobe is counted at the rising edge that takes it, from the value the edge samples. A
+    failure is a one-cycle pulse after the sample's clock edge, so status is sampled once that
+    edge settles.
     """
 
     def __init__(self, dut) -> None:
@@ -88,11 +88,9 @@ class _HealthMonitor:
     async def _run(self) -> None:
         while True:
             await RisingEdge(self.dut.clk)
+            self.strobes += int(self.dut.health_valid.value)
             await ReadOnly()
             self.status |= int(self.dut.health_status.value)
-            await FallingEdge(self.dut.clk)
-            await ReadOnly()
-            self.strobes += int(self.dut.health_valid.value)
 
     def take(self) -> int:
         status, self.status = self.status, 0

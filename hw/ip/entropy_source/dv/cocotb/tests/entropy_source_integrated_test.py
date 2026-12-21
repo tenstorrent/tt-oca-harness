@@ -74,13 +74,25 @@ async def _wait_fifo_level(
     raise AssertionError(f"integrated FIFO at 0x{address:x} did not reach level {minimum}")
 
 
-async def _wait_status_bit(tb: EntropySourceTb, mask: int, cycles: int = 5000) -> int:
+async def _wait_status_bit(
+    tb: EntropySourceTb, mask: int, name: str, contract: str, cycles: int = 5000
+) -> int:
+    """Poll INTR_STATUS until a bit of mask sets; CHK-<name> grades it within the bound."""
+    status = 0
     for _ in range(cycles):
         status = await tb.seq.read(reg.INTR_STATUS_REG_ADDR)
         if status & mask:
-            return status
+            break
         await ClockCycles(tb.dut.clk, 1)
-    raise AssertionError(f"interrupt status 0x{mask:08x} did not assert")
+    chk(
+        name,
+        bool(status & mask),
+        contract,
+        intr=f"0x{status:08x}",
+        mask=f"0x{mask:08x}",
+        polls=cycles,
+    )
+    return status
 
 
 async def _wait_boot(tb: EntropySourceTb, cycles: int = 5000) -> None:
@@ -374,7 +386,13 @@ async def test_integrated_fifo_access_gate(dut):
         await _wait_fifo_level(tb, depth, cycles=50000, address=status_addr)
     # Control: with access enabled, every full FIFO reports its overflow again.
     await tb.seq.write(reg.INTR_STATUS_REG_ADDR, overflows)
-    await _wait_status_bit(tb, reg_bit(intr, "NOISE_OBS_OVERFLOW"), cycles=50000)
+    await _wait_status_bit(
+        tb,
+        reg_bit(intr, "NOISE_OBS_OVERFLOW"),
+        "FIFO-GATE-OVERFLOW-CONTROL",
+        "with FIFO access enabled a full NOISE_OBS FIFO sets INTR_STATUS.NOISE_OBS_OVERFLOW",
+        cycles=50000,
+    )
     assert (await tb.seq.read(reg.INTR_STATUS_REG_ADDR)) & overflows == overflows
 
     for name, head in heads.items():
@@ -564,7 +582,12 @@ async def test_integrated_health_failure_counters_and_irq(dut):
     ht_ctrl = reg_pack(HT_CTRL, ENABLE=REPETITION, REPETITION_LIMIT=limit)
     await tb.seq.write(reg.HEALTH_TEST_CTRL_REG_ADDR, ht_ctrl)
     readback = await tb.seq.read(reg.HEALTH_TEST_CTRL_REG_ADDR)
-    await _wait_status_bit(tb, health_irq)
+    await _wait_status_bit(
+        tb,
+        health_irq,
+        "HT-REP-INTR",
+        "the enabled repetition test on a constant stream sets INTR_STATUS.HEALTH_TEST_FAILED",
+    )
     on = await _health_csrs(tb)
     irq = int(dut.irq.value)
     pulse = int(dut.dut_health_status.value) & 1
@@ -619,12 +642,11 @@ async def test_integrated_health_test_off_in_compressor_bypass(dut):
         health_enable=reg_field(HT_CTRL, "ENABLE", -1),
         repetition_limit=8,
     )
-    status = await _wait_status_bit(tb, health_irq)
-    chk(
+    await _wait_status_bit(
+        tb,
+        health_irq,
         "HT-BYPASS-CONTROL",
-        bool(status & health_irq),
         "with the compressor in use the constant stream sets HEALTH_TEST_FAILED",
-        intr=f"0x{status:08x}",
     )
 
     ctrl = await tb.seq.read(reg.CTRL_REG_ADDR)
@@ -669,7 +691,12 @@ async def test_integrated_autotune_failure_irq(dut):
     readback = await tb.seq.read(reg.CTRL_REG_ADDR)
     edges = tb.count_detune_edges()
     tb.set_noise({lane: "stuck0"})
-    status = await _wait_status_bit(tb, autotune_irq)
+    status = await _wait_status_bit(
+        tb,
+        autotune_irq,
+        "AUTOTUNE-INTR",
+        "with AUTOTUNE_ENABLE a lane held at 0 sets INTR_STATUS.AUTOTUNE_FAIL",
+    )
     irq = int(dut.irq.value)
     lane_status = [await tb.seq.read(address) for address in LANE_STATUS_ADDRS]
     chk(
@@ -733,7 +760,8 @@ async def test_integrated_sha_status_progress(dut):
     input_counts = set()
     output_counts = []
     previous_output = None
-    for _ in range(10000):
+    cycles = 10000
+    for _ in range(cycles):
         await ClockCycles(dut.clk, 1)
         input_counts.add(int(dut.dut_sha_input_count.value))
         output_count = int(dut.dut_sha_output_count.value)
@@ -742,19 +770,20 @@ async def test_integrated_sha_status_progress(dut):
             previous_output = output_count
         if 8 in output_counts and output_counts[-1] == 0:
             break
-    else:
-        raise AssertionError("integrated SHA conditioner did not produce and drain a digest")
+    drained = 8 in output_counts and output_counts[-1] == 0
 
-    start = output_counts.index(8)
+    start = output_counts.index(8) if 8 in output_counts else 0
     sha_status = reg.ENTROPY_SOURCE_SHA256_STATUS_REG_FIELDS
     status = await tb.seq.read(reg.SHA256_STATUS_REG_ADDR)
     chk(
         "SHA-PROGRESS",
-        max(input_counts) >= 8
+        drained
+        and max(input_counts) >= 8
         and output_counts[start : start + 9] == list(range(8, -1, -1))
         and not status & (reg_bit(sha_status, "BUSY") | reg_bit(sha_status, "OUTPUT_COUNT")),
-        "the DUT stream fills the SHA-256 block, OUTPUT_COUNT walks 8 to 0, BUSY and "
-        "OUTPUT_COUNT read 0 after",
+        f"the DUT stream fills the SHA-256 block and OUTPUT_COUNT walks 8 to 0 within {cycles} "
+        "cycles; BUSY and OUTPUT_COUNT read 0 after",
+        drained=int(drained),
         max_input_count=max(input_counts),
         output_counts=output_counts[start : start + 9],
         sha256_status=f"0x{status:08x}",
