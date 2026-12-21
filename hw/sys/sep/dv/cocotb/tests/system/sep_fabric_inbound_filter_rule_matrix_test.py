@@ -1062,6 +1062,7 @@ class sep_fabric_inbound_filter_rule_matrix_test(sep_base_test):
             and pre_r[0][2:] == (RESP_DECERR, 1)
             and pre_lat is not None
             and 0 < pre_lat <= _PRESENSE_WAIT
+            and pre_r[0][0] <= window_end_clk
             and read.done()
         )
         self._grade(
