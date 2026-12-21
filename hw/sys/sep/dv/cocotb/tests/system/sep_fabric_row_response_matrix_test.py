@@ -225,7 +225,7 @@ Register-page legs (after the graded window closes; every access is an SI access
 through the external inbound master, the initiator that may issue bursts,
 ``hw/sys/sep/doc/fabric.adoc:37-39``). The secure DMA register page and the SPI
 host page each answer the rest of their 4 KiB page with SLVERR and read data
-0xBADCAB1E (``hw/sys/sep/doc/dma.adoc:59-61``,
+0xBADCAB1E (``hw/sys/sep/doc/dma.adoc:59-62``,
 ``hw/sys/sep/doc/peripheral_subsystem.adoc:43-45``).
 
 CHK-ROW-ATTR-WRITE: four SI writes of the complement of the current value to DMA
@@ -614,7 +614,7 @@ _SEP_LOCAL = logical_region("logical:sep_local")
 # Register pages of the attribute and burst legs: (row, base). The secure DMA
 # wrapper and sep_io each pass their register window on and answer the rest of
 # the 4 KiB page with SLVERR and read data 0xBADCAB1E
-# (hw/sys/sep/doc/dma.adoc:59-61, hw/sys/sep/doc/peripheral_subsystem.adoc:43-45).
+# (hw/sys/sep/doc/dma.adoc:59-62, hw/sys/sep/doc/peripheral_subsystem.adoc:43-45).
 REG_PAGES = (("dma", rr.ROW_BASE["dma"]), ("spi_host", SPI_BASE))
 # Attribute-leg targets: plain 32-bit sw = rw registers with no side effect
 # (TOTAL_DATA_SIZE: vendor/lowRISC/opentitan/overlay/regs/secure_dma/regs/

@@ -28,7 +28,7 @@ below:
   high, both, and both with a guard outside the range at the low end, the
   high end and both ends). Each cell runs two zero fills, the operation the
   range bounds (``hw/sys/sep/doc/dma.adoc:115-121``; the range does not bound
-  an internal copy, ``:109``): one of the low region from BASE and one of the
+  an internal copy, ``:123``): one of the low region from BASE and one of the
   high region up to LIMIT, in a drawn order, with a wide-range control run of
   the same fills.
 * Leg D: SHA-256, SHA-384 and SHA-512 inline hashing on the published 56-byte
@@ -211,7 +211,7 @@ Checkers (log shape ``CHK-<ID> PASS|FAIL seed=<n> ...``):
                       its word cannot pass on the value it found.
   CHK-DMA-NOGO        CONTROL with INITIAL_TRANSFER=1 and GO=0: no AR or AW,
                       no BUSY rise and BUSY=0, DONE unchanged over 2000 clocks
-                      (``dma.adoc:83-84``). Controls: CTRL-DMA-NOGO-WR, CONTROL
+                      (``dma.adoc:84-85``). Controls: CTRL-DMA-NOGO-WR, CONTROL
                       reads INITIAL_TRANSFER=1 GO=0 after the window; and
                       CTRL-DMA-NOGO-GO, the GO=1 write after it raises BUSY
                       within the same 2000 clocks and moves the copy.
@@ -344,7 +344,7 @@ cap or poll bound is aborted and must reach BUSY=0.
 
 Multi-chunk start contract (CHK-DMA-GO-CHUNKS): "A start is a write of
 `CONTROL.GO` while `STATUS.BUSY` is clear: the first chunk of a transfer, with
-`INITIAL_TRANSFER` set, or a later chunk, with `GO` alone" (``dma.adoc:83-85``);
+`INITIAL_TRANSFER` set, or a later chunk, with `GO` alone" (``dma.adoc:84-86``);
 "For a transfer in several chunks without hardware handshake, wait for
 `STATUS.CHUNK_DONE` after each chunk and start the next one by writing
 `CONTROL` with `GO=1` and `INITIAL_TRANSFER=0`" (``sep-programming.adoc:777-779``);
@@ -442,15 +442,15 @@ GO value during a transfer is not graded.
                       ERROR_CODE and the destination compare.
 
 Busy write contract (CHK-DMA-CTRL-BUSY): "A start is a write of `CONTROL.GO`
-while `STATUS.BUSY` is clear" (``hw/sys/sep/doc/dma.adoc:83-84``), so a GO=1
+while `STATUS.BUSY` is clear" (``hw/sys/sep/doc/dma.adoc:84-85``), so a GO=1
 write at BUSY=1 is not a start; the engine takes its configuration at a start
-(``:84-90``), so the copy moves only its own beats. What the write does to
+(``:86-91``), so the copy moves only its own beats. What the write does to
 CONTROL, and what a GO=0 write at BUSY=1 does to the copy, are not stated and
 stay logged.
 
 Continuation contract (CHK-DMA-CONT-CFG): "The engine takes `OPCODE` and
 `DIGEST_SWAP` at the first start of a transfer and keeps them for its later
-chunks." (``hw/sys/sep/doc/dma.adoc:85-86``); "The opcode and `DIGEST_SWAP` of
+chunks." (``hw/sys/sep/doc/dma.adoc:86-87``); "The opcode and `DIGEST_SWAP` of
 the first start hold for the whole transfer." (``sep-programming.adoc:779-780``).
 CONTROL.OPCODE and CONTROL.DIGEST_SWAP are ``sw = rw`` (``secure_dma.rdl:207-210``,
 ``:224-230``), so a CONTROL read returns the value of the last write.
@@ -2698,7 +2698,7 @@ class sep_dma_transfer_matrix_rand_test(sep_base_test):
             self._pass(
                 "CHK-DMA-CTRL-BUSY",
                 len(ev.ar) == x.n_txn and len(ev.aw) == x.n_txn and busy_rises == 1,
-                f"contract=hw/sys/sep/doc/dma.adoc:83-90 go=1 ar={len(ev.ar)} aw={len(ev.aw)} "
+                f"contract=hw/sys/sep/doc/dma.adoc:84-91 go=1 ar={len(ev.ar)} aw={len(ev.aw)} "
                 f"expect={x.n_txn} busy_rises={busy_rises} expect_busy_rises=1",
             )
         await ops.wr(STATUS, ST_DONE | ST_CHUNK_DONE | ST_ERROR)
@@ -3590,7 +3590,7 @@ class sep_dma_transfer_matrix_rand_test(sep_base_test):
         """CHK-DMA-NOGO: CONTROL with INITIAL_TRANSFER=1 and GO=0 starts nothing.
 
         "A start is a write of CONTROL.GO while STATUS.BUSY is clear"
-        (``hw/sys/sep/doc/dma.adoc:83-84``). Over BUSY_RISE_BOUND clocks after
+        (``hw/sys/sep/doc/dma.adoc:84-85``). Over BUSY_RISE_BOUND clocks after
         the write: no AR or AW on the DMA master, no BUSY rise, and a STATUS read
         with BUSY=0 and DONE as before. Control CTRL-DMA-NOGO-GO: the GO=1
         write that follows raises BUSY within the same bound and moves the copy.
@@ -3658,7 +3658,7 @@ class sep_dma_transfer_matrix_rand_test(sep_base_test):
             and probe_rises == 0
             and st.busy == 0
             and st.done == pre.done,
-            f"contract=hw/sys/sep/doc/dma.adoc:83-84 bytes={x.total} {nogo}",
+            f"contract=hw/sys/sep/doc/dma.adoc:84-85 bytes={x.total} {nogo}",
         )
         self._close()
         await ops.wr(STATUS, ST_DONE | ST_CHUNK_DONE)

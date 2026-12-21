@@ -3874,10 +3874,10 @@ Each entry of this bucket is an extension leg of an open test. It runs in the te
 |reach control
 |CHK-INB-BP-WRITE
 |Per AWID one B per AW in AW order; every BID is an issued ID; BRESP OKAY at a register and SLVERR past the Secure DMA register window; each register reads back the last value written to it under its software mask.
-|IHI 0022 A6 (per-ID order); `hw/sys/sep/doc/dma.adoc:59-61`; RDL software access
+|IHI 0022 A6 (per-ID order); `hw/sys/sep/doc/dma.adoc:59-62`; RDL software access
 |CHK-INB-BP-READ
 |Per ARID one R beat per planned read in plan order, RLAST 1; OKAY and the register value under its software mask, or SLVERR with read data `0xBADCAB1E` past the Secure DMA register window.
-|IHI 0022 A6; `hw/sys/sep/doc/dma.adoc:59-61`; RDL software access
+|IHI 0022 A6; `hw/sys/sep/doc/dma.adoc:59-62`; RDL software access
 |CTRL-INB-BP-LSUBLOCK
 |With the inbound master holding W (RREADY) on the system-CSR bridge, each of the four LSU writes (reads) is on offer at the `s_axi` pins, as an AW (AR) handshake or a VALID stall, and the LSU writes (reads) get no B (R) in a window of at least four times the lone LSU read latency.
 |reach control

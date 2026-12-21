@@ -14,7 +14,7 @@ firmware's INFO-ZERO-TCM-SPAN lines only. A 4-byte-wide fill of 8 bytes to the D
 above a word boundary is logged: STATUS, ERROR_CODE,
 DMA_BUS_ERR_STATUS and the first four buffer words go on the firmware's INFO-ZERO-DCCM-MISALIGN
 line. Not graded: the outcome is an open specification question, because two TT texts
-disagree (``hw/sys/sep/doc/dma.adoc:135-138`` against ``:100-101``). Its control CTRL-ZERO-DCCM-MISALIGN requires
+disagree (``hw/sys/sep/doc/dma.adoc:135-138`` against ``:112-113``). Its control CTRL-ZERO-DCCM-MISALIGN requires
 DMA_BUS_ERR_STATUS 0 before the fill, the destination inside DCCM, 2 bytes above a word boundary,
 and the fill ended with DONE or ERROR. The leaf draws n for each 4n + 2 fill from the run seed
 and patches it into the firmware parameter block; each PASS line echoes its n. The firmware

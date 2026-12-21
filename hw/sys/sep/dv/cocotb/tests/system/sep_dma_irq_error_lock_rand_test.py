@@ -27,7 +27,7 @@ Shard 6, both-tied starts: "Address-space ID ``0x7`` selects the core's
 internal host port, the only route in this wrapper. The upstream SoC control
 and system ports are tied off; their ASIDs do not provide additional SEP
 routes." and "Selecting the tied-off CTN or SYS address space does not
-complete." (``hw/sys/sep/doc/dma.adoc:65-67``, ``:74``). Two starts, each from
+complete." (``hw/sys/sep/doc/dma.adoc:66-68``, ``:75``). Two starts, each from
 a cold reset, of the L5 copy (SRAM source and destination, both ADDR_HI 0,
 inside the enabled range over the SEP SRAM) with SRC_ASID 0xA and DST_ASID
 0x9, then SRC_ASID 0x9 and DST_ASID 0xA, so no side has ASID 0x7. The DMA
@@ -192,7 +192,7 @@ CTRL-MISSING: the same copy with both ADDR_HI at 0 completes and the
 destination equals the source.
 
 Leg L5, tied-off address spaces: "Selecting the tied-off CTN or SYS address
-space does not complete." (``hw/sys/sep/doc/dma.adoc:74``); "the other address
+space does not complete." (``hw/sys/sep/doc/dma.adoc:75``); "the other address
 spaces are tied off and never complete" (``doc/programmer/src/sep-programming.adoc:750-751``).
 The ASID encodings are SOC_ADDR 0xa and SYS_ADDR 0x9 (ADDR_SPACE_ID enums,
 ``vendor/lowRISC/opentitan/upstream/hw/ip/dma/data/dma.hjson:253-259,272-278``).
@@ -226,7 +226,7 @@ is complete."
 ``abort`` bit [...] The STATUS indicates via the ``aborted`` bit that the DMA
 operation was aborted and the DMA stopped its operation."
 (``vendor/lowRISC/opentitan/upstream/hw/ip/dma/doc/programmers_guide.md:43-45``).
-The tied-off start does not complete (``hw/sys/sep/doc/dma.adoc:74``), so the
+The tied-off start does not complete (``hw/sys/sep/doc/dma.adoc:75``), so the
 ABORT hits an ongoing operation. Control: one STATUS read just before the
 ABORT shows BUSY=1, DONE=0 and ABORTED=0 ("DMA operation is active if this bit
 is set.", ``vendor/lowRISC/opentitan/upstream/hw/ip/dma/data/dma.hjson:617``),
@@ -2646,7 +2646,7 @@ class sep_dma_irq_error_lock_rand_test(sep_base_test):
             self.logger.info("CTRL-DMA-L5-TIED-ADDR PASS seed=%d %s %s", c.seed, head, rb_line)
             tied += f"readback[{rb_line}] "
         ecode = await ops.rd(ERROR_CODE)
-        # The tied-off start does not complete (dma.adoc:74), so the ABORT hits an
+        # The tied-off start does not complete (dma.adoc:75), so the ABORT hits an
         # ongoing operation and sets STATUS.ABORTED once complete
         # (dma.hjson:527-528; programmers_guide.md:43-45): graded in _leg_l5.
         # BUSY=1 just before the ABORT shows the start is active (dma.hjson:617).

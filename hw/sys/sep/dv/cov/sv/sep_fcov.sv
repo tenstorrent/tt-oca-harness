@@ -1594,7 +1594,7 @@ module sep_fcov (
   wire [3:0] dma_opcode_w = (wr_data & SECURE_DMA_CONTROL_OPCODE_MASK) >>
       SECURE_DMA_CONTROL_OPCODE_SHIFT;
   // The engine takes OPCODE at the first start of a transfer and keeps it for
-  // its later chunks (hw/sys/sep/doc/dma.adoc:85-86). A GO with
+  // its later chunks (hw/sys/sep/doc/dma.adoc:86-87). A GO with
   // INITIAL_TRANSFER 0 carries the opcode of the last GO with INITIAL_TRANSFER
   // 1 since reset (its own opcode when there was none).
   wire dma_go_init = dma_go && ((wr_data & SECURE_DMA_CONTROL_INITIAL_TRANSFER_MASK) != 32'h0);
@@ -2881,14 +2881,14 @@ module sep_fcov (
   // hw/sys/sep/doc/dma.adoc:33-34).
   wire        dgr_ok_hwidth = !dgr_hash || (dgr_width == 2'd2);
   // SIZE_ERROR: a zero-fill start with no bytes left
-  // (hw/sys/sep/doc/dma.adoc:119-121).
+  // (hw/sys/sep/doc/dma.adoc:132-134).
   wire        dgr_ok_zleft = dgr_init || (dgr_op != DmaOpZero) ||
       (dgr_zdone_q < {1'b0, dgr_total});
   // OPCODE_ERROR: OPCODE outside COPY to ZERO (data/dma.hjson:465-485; rdl:349).
   wire        dgr_ok_op = (dgr_op <= DmaOpZero);
   // RANGE_VALID_ERROR: the range is not configured (rdl:368;
   // doc/theory_of_operation.md:296-297), taken at every start
-  // (hw/sys/sep/doc/dma.adoc:86-89).
+  // (hw/sys/sep/doc/dma.adoc:87-90).
   wire        dgr_ok_rvalid = (dma_reg2hw_i.range_valid.q === 1'b1);
   // BASE_LIMIT_ERROR: LIMIT, inclusive, below BASE (rdl:129, :363).
   wire        dgr_ok_blimit = (dgr_rlimit >= dgr_rbase);
