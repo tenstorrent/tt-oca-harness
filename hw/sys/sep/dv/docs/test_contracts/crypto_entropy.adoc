@@ -4717,6 +4717,10 @@ windows trip the alert but gives no latency.
 |The test flips bit 0 of every `DETUNE` readback.
 |`CHK-TUNE-MANUAL FAIL: detune_reg=0xd5b,0x1,0x101 probe=0xd5a,0x0,0x100 written=0xd5a,0x0,0x100 after_fail=0x100 off_changes=0 ctrl_auto_toggle=1 ctrl_off_gen_bit0=1`
 
+|CHK-TUNE-MANUAL, write of 0
+|The test drops the `DETUNE` write of 0, so the second row reads back m1.
+|`CHK-TUNE-MANUAL FAIL: detune_reg=0xad7,0xad7,0xbc9 probe=0xad7,0xad7,0xbc9 written=0xad7,0x0,0xbc9 after_fail=0xbc9 off_changes=0 ctrl_auto_toggle=1 ctrl_off_gen_bit0=1`
+
 |CHK-TUNE-OFF
 |The test flips the autotune-fail bit read with autotune off.
 |`CHK-TUNE-OFF FAIL: lane=0 gen_status=0x9 autotune_fail=1 ctrl_auto_fail=1`
@@ -4752,6 +4756,10 @@ windows trip the alert but gives no latency.
 |CHK-SCLK-DIV
 |The test adds 1 ps to every measured period of the closed-loop phase.
 |`CHK-SCLK-DIV FAIL: phase=closed v=4 ratio=16 period_ps=48001,48001,48001,48001 want_ps=48000 divide_rb=4 select_rb=0xffe select_want=0xffe ring_osc_enable_rb=0xffffff ring_osc_enable_want=0xffffff module_enable_rb=1 src_ps=3000`
+
+|CHK-SCLK-DIV, divide reset value
+|The test drops the `SAMPLE_CLK_DIVIDE` write of the reset value 0, so the lane keeps the value before it.
+|`CHK-SCLK-DIV FAIL: phase=closed v=0 ratio=1 period_ps=6000,6000,6000,6000 want_ps=3000 divide_rb=1 select_rb=0xffe select_want=0xffe ring_osc_enable_rb=0xffffff ring_osc_enable_want=0xffffff module_enable_rb=1 src_ps=3000`
 
 |CHK-SCLK-GUIDE
 |The test adds 1 ps to every measured period of the guided phase.
