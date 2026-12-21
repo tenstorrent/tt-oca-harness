@@ -107,6 +107,9 @@ ZEROER_LIVE_PHASES = (ZEROER_ISSUE_ADDR, ZEROER_ISSUE_DATA)
 ZEROER_LIVE_SIZE = 0x1000
 # Cycles the live legs hold ST_ERROR under observation before the cold reset.
 ZEROER_ERROR_HOLD = 64
+# zeroer.adoc, State Machine: an illegal encoding goes to ST_ERROR through the FSM's next-state
+# step, so ST_ERROR is due at the first rising edge after the injection is released.
+ZEROER_ERROR_ENTRY_CYCLES = 1
 
 
 class smc_state_fault_inject_test_seq(SmcCsrSeq):
@@ -630,21 +633,44 @@ class smc_state_fault_inject_test_seq(SmcCsrSeq):
             await ReadOnly()
             assert int(dut.tb_zeroer_busy.value) == 1, f"{label}: busy dropped on the corruption"
             assert int(dut.tb_zeroer_intp.value) == 0, f"{label}: intp raised on the corruption"
+            # An illegal encoding is neither issue state, so neither valid is driven.
+            assert int(dut.tb_zeroer_awvalid.value) == 0, f"{label}: awvalid on the corruption"
+            assert int(dut.tb_zeroer_wvalid.value) == 0, f"{label}: wvalid on the corruption"
             await NextTimeStep()
             dut.tb_zeroer_state_inject_en.value = 0
             hit["done"] = True
 
+        # The SYS_OUT responder counts a write at its B handshake. The hook lands on the first
+        # handshake of its phase in a 4 KiB clear, which zeroer.adoc splits into bursts of up
+        # to 256 beats, so no burst has its last beat accepted and no write may complete.
+        writes_start, _reads_start = output_responder_counts()
         injector = cocotb.start_soon(inject_in_phase())
         await self.csr_write(f"{label}_START", ZEROER_CTRL_STATUS, ZEROER_START, length=8)
         await injector
         assert hit["done"], f"{label}: the injection did not run"
-        await self._wait_signal(dut.tb_zeroer_state, ZEROER_ERROR, f"{label} error")
+        for _ in range(ZEROER_ERROR_ENTRY_CYCLES):
+            await RisingEdge(dut.clk_smc_i)
+            await ReadOnly()
+            assert int(dut.tb_zeroer_awvalid.value) == 0, f"{label}: awvalid before ERROR"
+            assert int(dut.tb_zeroer_wvalid.value) == 0, f"{label}: wvalid before ERROR"
+        state = dut.tb_zeroer_state.value
+        assert state.is_resolvable and int(state) == ZEROER_ERROR, (
+            f"{label}: state {state} {ZEROER_ERROR_ENTRY_CYCLES} cycle(s) after the injection "
+            f"was released, expected ERROR {ZEROER_ERROR:03b}"
+        )
         for _ in range(ZEROER_ERROR_HOLD):
             await RisingEdge(dut.clk_smc_i)
             await ReadOnly()
             assert int(dut.tb_zeroer_state.value) == ZEROER_ERROR, f"{label}: left ERROR"
             assert int(dut.tb_zeroer_busy.value) == 1, f"{label}: busy dropped in ERROR"
             assert int(dut.tb_zeroer_intp.value) == 0, f"{label}: intp raised in ERROR"
+            assert int(dut.tb_zeroer_awvalid.value) == 0, f"{label}: awvalid in ERROR"
+            assert int(dut.tb_zeroer_wvalid.value) == 0, f"{label}: wvalid in ERROR"
+        writes_end, _reads_end = output_responder_counts()
+        assert writes_end == writes_start, (
+            f"{label}: the corrupted clear completed output-fabric writes "
+            f"(tb_output_axi_write_count {writes_start}->{writes_end})"
+        )
         status = await self.csr_read(f"{label}_ERROR_STATUS", ZEROER_CTRL_STATUS, length=8)
         assert status & ZEROER_STATUS_BUSY, (
             f"{label}: Zeroer CSR not busy in absorbing error (0x{status:016x})"

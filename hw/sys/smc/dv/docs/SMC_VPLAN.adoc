@@ -32590,7 +32590,7 @@ after each leg; the no-enable read of the read interface follows the drawn legs.
 |`CHK-EFUSE-READ-STATUS-SET-ON-NO-ENABLE` |Positive control for the `READ_STATUS == 0` compares: with `STATUS.EFUSE_REQ_ERROR` read clear first, the recovery read's command word minus `READ_ENABLE` sets `READ_STATUS` in `EFUSE_READ_CTRL`, the cause `efuse_interface_ctrl.rdl` names for the field; `READ_DATA` is logged, not asserted (`smc_efuse_read_program_timeout_test_seq.py`)
 |`CHK-EFUSE-TMO-BASIC` |Named compare in `smc_efuse_read_program_timeout_test_seq.py`; the run fails if it mismatches
 |`CHK-EFUSE-TMO-PROG` |Named compare in `smc_efuse_read_program_timeout_test_seq.py` at the pinned count 0 and at the drawn count with the longer bank stall (`PROGRAM_STATUS` set; the bank word after the stall printed); the run fails if it mismatches
-|`CHK-EFUSE-TMO-PROG-EN-LONG` |Positive control for the count-0 program abort: with the enable bit still set (`PROGRAM_REQ_TIMEOUT_ENABLE`) and only the count changed to the RDL reset value of `program_req_timeout_cycles` (the generated reset word), read back equal, a program completes with `PROGRAM_STATUS` clear where the count-0 program set it (`efuse_interface_ctrl.rdl`, `program_req_timeout_cycles`, `program_status`); the run fails if the status sets or the read-back differs
+|`CHK-EFUSE-TMO-PROG-EN-LONG` |Positive control for the count-0 program abort: with the enable bit still set (`PROGRAM_REQ_TIMEOUT_ENABLE`) and only the count changed to the RDL reset value of `program_req_timeout_cycles` (the generated reset word), read back equal, a program completes with `PROGRAM_STATUS` clear where the count-0 program set it (`efuse_interface_ctrl.rdl`, `program_req_timeout_cycles`, `program_status`). The count-0 program and this one each program their own fuse bit of word 0, the first and the second bit above bit 0 that the preload leaves clear: the reference SHIM may finish the bank access of the timed-out program after the abort (`efuse` `architecture.adoc`, Interface SHIM Layer), so its bit may burn late. Bank word 0 must gain this program's bit and nothing else (model-backed), and bit 0 is left for the recovery program, which first checks that it is still clear; the run fails if the status sets, the read-back differs, or word 0 is not the word before plus that bit
 |`CHK-EFUSE-TMO-PROG-REC` |Named compare in `smc_efuse_read_program_timeout_test_seq.py` at the reset count and at the drawn count with the shorter bank stall (`PROGRAM_STATUS` clear); the run fails if it mismatches
 |`CHK-EFUSE-TMO-PROG-SET` |Named compare in `smc_efuse_read_program_timeout_test_seq.py`; the run fails if it mismatches
 |`CHK-EFUSE-TMO-RD` |Named compare in `smc_efuse_read_program_timeout_test_seq.py` at the pinned count 0, the positive-control read and the drawn count with the longer bank stall (`READ_STATUS` set, `READ_DATA` 0); the run fails if it mismatches
@@ -32775,9 +32775,13 @@ carries the drawn order); 3 seeds per regression (`reseed = 3`).
 * Zeroer live: each illegal encoding is also forced while a clear of 4 KiB is in
   `ST_ISSUE_ADDR` and while it is in `ST_ISSUE_DATA`, on a rising edge at which
   that state's AXI channel (AW, W) completes a handshake, so the valid the
-  corrupted state drops has already been accepted; busy stays high and `intp`
-  low in the corrupted cycle, the FSM enters `ERROR` and holds it for 64 cycles
-  with busy high and `intp` low, `CTRL_STATUS` reports busy, and a cold reset
+  corrupted state drops has already been accepted; busy stays high, `intp`
+  low and both AXI valids low in the corrupted cycle, the FSM is in `ERROR` at
+  the first edge after the injection is released and holds it for 64 cycles
+  with busy high, `intp` low and both AXI valids low, no output-fabric write
+  completes during the corrupted clear (the injection lands on the first
+  handshake of a burst of more than one beat, so no burst can have completed),
+  `CTRL_STATUS` reports busy, and a cold reset
   escapes it (`zeroer.adoc`, State Machine: `ST_ERROR` is entered from any
   illegal state encoding and holds the zeroer busy, with no interrupt, until
   reset).
@@ -32868,8 +32872,10 @@ records that.
   encoding forced on the first rising edge at which the FSM is in `ST_ISSUE_ADDR` with an AW
   handshake, or in `ST_ISSUE_DATA` with a W handshake, of a clear of 4 KiB at the output-fabric
   address, the filters programmed to pass all first.
-  Expected response: busy high and `intp` low in the corrupted cycle, `ERROR` reached and held
-  64 cycles with busy high and `intp` low, `CTRL_STATUS` reporting busy; then assert cold reset
+  Expected response: busy high, `intp` low and both AXI valids low in the corrupted cycle,
+  `ERROR` at the first edge after the release and held 64 cycles with busy high, `intp` low and
+  both AXI valids low, no change of the output-fabric write count over the leg, `CTRL_STATUS`
+  reporting busy; then assert cold reset
   and confirm the escape to `IDLE`.
 
 *Checkers*:
