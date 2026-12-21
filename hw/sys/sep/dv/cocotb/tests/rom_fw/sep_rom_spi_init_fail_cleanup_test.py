@@ -43,15 +43,14 @@ store and resolves store addresses from the retirement trace by constant propaga
   CONTROL after the last bring-up STATUS read and before the chip-select assertion of the first
   read frame in the backup slot window. The line fails when there is no such frame. The transfer
   that reads that frame also writes CONTROL before its chip-select assertion, so CONFIGOPTS and
-  CSID carry the line; INFO-REINIT-PCS records the PCs of the first four counted stores to each
-  register.
+  CSID carry the line; INFO-REINIT-PCS records the PC of each counted store.
 * CHK-SKIP-CLEAR (RETRY-040 "the staged SRAM region is zeroed"; the text after it "over all of SEP
-  SRAM"; the cleanup state's "zero staged SRAM"): every word reads 0 in the sample taken at the chip-select assertion
-  of that frame. The line fails when the poison did not take in every word or was not written
-  before the release, the sample does not precede the frame's first SCK edge, or there is no such
-  frame. It records the first held STATUS read the poison follows.
-* INFO-CS-SAMPLES: each sample's chip-select assertion, first SCK edge, deassertion and count of
-  non-zero words.
+  SRAM"; the cleanup state's "zero staged SRAM"): every word reads 0 in the sample taken at the
+  chip-select assertion of that frame. The line fails when the poison did not take in every word
+  or was not written before the release, the sample does not precede the frame's first SCK edge,
+  or there is no such frame. It records the first held STATUS read the poison follows.
+* INFO-CS-SAMPLES: the chip-select assertion, first SCK edge, deassertion and count of non-zero
+  words for each of the first 16 samples.
 
 Not graded: the zeroing's read-back and its `SRAM_RETRY_CLR_FAIL` exit, which no stimulus reaches
 on this edge; a failed re-initialization and its `ROM_ERR_SPI_INIT_FAILED` exit; that the zero
@@ -237,7 +236,7 @@ class sep_rom_spi_init_fail_cleanup_test(sep_rom_spi_init_fail_skip_test):
         chk.info(
             "REINIT-PCS",
             chk="CHK-REINIT",
-            **{name.lower(): [f"0x{r.pc:08x}" for r in rs][:4] for name, rs in hits.items()},
+            **{name.lower(): [f"0x{r.pc:08x}" for r in rs] for name, rs in hits.items()},
         )
 
         hold = obs.watched[_HOLD]
