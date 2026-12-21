@@ -60,9 +60,10 @@ material.
   DECRYPTION_FAILED (registry names; when and at which severity the ROM emits them is ROM
   behaviour), and by the ROM console marker of the failure kind.
 * CTRL-FAULT-APPLIED: the fault was in force over the stage (the WARN HMAC_FIFO_TIMEOUT word; the
-  ROM console marker AES_RST_FAIL or AES_CTRL_REJECTED with no AES idle timeout and no AES reset;
-  for aes_dec_fail also AES_ALERT_STATUS with bit 5 ALERT_RECOV_CTRL_UPDATE_ERR = 1 and bit 6
-  ALERT_FATAL_FAULT = 0), or no fault pin moved (success).
+  ROM console marker AES_RST_FAIL or AES_CTRL_REJECTED with no AES idle timeout and no AES reset
+  before it; for aes_dec_fail also AES_ALERT_STATUS with bit 5 ALERT_RECOV_CTRL_UPDATE_ERR = 1 and
+  bit 6 ALERT_FATAL_FAULT = 0, and exactly one AES reset assertion after the marker, which drops
+  the key the failed core may still hold), or no fault pin moved (success).
 * CTRL-KEY-WAS-PRESENT: during the stage, a snapshot searched with the grading search shows each
   material that must exist before that exit: all three (success, aes_dec_fail), the class key and
   KDF input (kdf_fail), the class key (aes_init_fail). It shows that the rebuilt DCCM and the
@@ -784,13 +785,15 @@ class sep_rom_decrypt_exit_zeroize_test(sep_rom_observe_base):
         rise = moved[pin][0] if pin and moved[pin] else None
         held = rise is not None and t_in <= rise <= t_out and level(pin, t_out) == 1
         aes_moves = [(t, v) for t, v in w[_AES_RST] if t_in < t <= t_out]
+        marker = _FAULT_MARKERS.get(self.exit_kind)
+        fault_t = next((t for t, ln in lines if marker and marker in ln), None)
+        aes_before = [(t, v) for t, v in aes_moves if fault_t is None or t <= fault_t]
+        aes_after = [v for t, v in aes_moves if fault_t is not None and t > fault_t]
         hmac_timeout = [
             t
             for t, wd in _code_words(obs.status, _MSG_HMAC_FIFO_TIMEOUT)
             if t_in <= t <= t_out + STORE_LAG_MAX_CYCLES * clk_ps and wd >> 24 == _WARN
         ]
-        marker = _FAULT_MARKERS.get(self.exit_kind)
-        fault_t = next((t for t, ln in lines if marker and marker in ln), None)
         if self.exit_kind == "success":
             ok = not any(moved.values())
         elif self.exit_kind == "kdf_fail":
@@ -802,7 +805,7 @@ class sep_rom_decrypt_exit_zeroize_test(sep_rom_observe_base):
                 and fault_t is not None
                 and rise < fault_t
                 and not idle_timeout
-                and not aes_moves
+                and not aes_before
             )
             if self.exit_kind == "aes_dec_fail":
                 ok = (
@@ -810,7 +813,10 @@ class sep_rom_decrypt_exit_zeroize_test(sep_rom_observe_base):
                     and alert_status is not None
                     and bool(alert_status & _AES_RECOV_ERR)
                     and not alert_status & _AES_FATAL
+                    and aes_after == [0]
                 )
+            else:
+                ok = ok and not aes_after
         fields.update(
             fault_pin=pin or "none",
             fault_rise_ps=_ps(rise),

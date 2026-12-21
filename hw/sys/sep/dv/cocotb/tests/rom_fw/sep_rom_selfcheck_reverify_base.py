@@ -138,14 +138,16 @@ def force_true(rom, check: str) -> dict[int, int]:
 
 def lock_fault_edits(rom) -> dict[int, int]:
     """Replace the [S25] lock write with a nop and make the [S26] branch take its pass path."""
-    write = rom.calls("lock_fuse_secrets")
     check = rom.calls("check_fuse_secrets_locked")
-    assert len(write) == 1 and len(check) == 1, f"lock calls {write}, check calls {check}"
+    assert len(check) == 1, f"check calls {check}"
+    # The halt paths lock the secrets too; the [S25] write is the last lock before the check.
+    write = [a for a in rom.calls("lock_fuse_secrets") if a < check[0]]
+    assert write, f"no lock call before the check at {check[0]:#x}"
     body = rom.scan_range(check[0] + 4, check[0] + 4 + 64)
     branch = next(i for i in body if opcode(i.word) == OP_BRANCH)
     # The fall-through is the failure path when it reports FUSE_SECRETS_NOT_LOCKED.
     fall = rom.scan_range(branch.pc + 4, branch.pc + 4 + 16)
     fails_on_fall = any(i.value == STATUS_FUSE_NOT_LOCKED for i in fall)
-    edits = {write[0]: INSN_NOP}
+    edits = {max(write): INSN_NOP}
     edits[branch.pc] = jump(branch.pc, branch.target) if fails_on_fall else INSN_NOP
     return edits

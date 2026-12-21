@@ -12,7 +12,7 @@ backup is verified by the same engine, so trying it cannot recover the boot.
 The ROM must report ERROR ``SEP_MSG_CRYPTO_HW_FAULT``, INFO_EXT engine ``ROM_ENGINE_ABR``
 and INFO_EXT the driver's code, then halt on ``ROM_ERR_CRYPTO_HW_FAULT_ABR`` with a
 FAIL verdict, without reporting the primary as refused or reading the backup. The
-halt locks the fuse secrets and clears the staging SRAM first. Both are read from the
+halt clears the staging SRAM and locks the fuse secrets. Both are read from the
 bench after the halt, against a control taken while the slot was being validated:
 the read locks are still clear at ``CHECK_MANIFEST_HASH``, and SRAM holds the staged
 manifest when ``CRYPTO_HW_FAULT`` is reported.
