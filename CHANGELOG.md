@@ -104,6 +104,13 @@ minor release it updates.
 
 ### Fixed
 
+- The SMC and SMU inputs `mem_repair_{done,success,abort}_i` and
+  `mbist_{done,pass,abort}_i` reached the sticky `DFX_CTRL_STATUS.STATUS_SMU`
+  bits without a synchronizer. They now pass through a three-flop synchronizer
+  on the SMC clock, and the two done bits through two further flops, so a read
+  never sees a done bit set with its result bits still clear. The inputs may come
+  from any clock domain; each result bit must be set no later than its done bit
+  (#4029).
 - A single 8-byte access with AxCACHE bit 1 clear to a 32-bit SEP or SMC
   register block answered SLVERR with read data `0xBADCAB1EBADCAB1E`, as a debug
   system-bus read of a watchdog register pair did. The new
