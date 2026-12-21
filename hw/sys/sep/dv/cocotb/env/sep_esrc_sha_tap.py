@@ -3,7 +3,7 @@
 """Every-clock trace of the ESRC SHA-256 whitener, and its exact 16 -> 8 count.
 
 Contract: with whitening on, 16 input words give 8 digest words
-(``hw/ip/entropy_source/doc/architecture.adoc:142``). ``SHA256_STATUS.INPUT_COUNT``
+(``hw/ip/entropy_source/doc/architecture.adoc:143``). ``SHA256_STATUS.INPUT_COUNT``
 is the number of words in the open input block, ``OUTPUT_COUNT`` the digest words
 left for output, and ``BUSY`` is set while a digest is in processing or output
 (``hw/ip/entropy_source/regs/gen/adoc/entropy_source.adoc:206-209``).
@@ -11,7 +11,7 @@ left for output, and ``BUSY`` is set while a digest is in processing or output
 Probes (``hw/sys/sep/dv/docs/SEP_TB_ARCH.adoc``): ``esrc_sha256_status_o`` (the
 SHA256_STATUS fields on every clock: bit 0 BUSY, then INPUT_COUNT, then
 OUTPUT_COUNT), ``esrc_whiten_push_o`` (one whitener input word) and
-``esrc_compress_vld_o`` (one word written into the FIFO, architecture.adoc:148).
+``esrc_compress_vld_o`` (one word written into the FIFO, architecture.adoc:149).
 
 ``quiet_span`` gives the counts between the first and the last quiet clock of the
 trace. A quiet clock reads BUSY = 0 and OUTPUT_COUNT = 0, with no input or output
@@ -26,7 +26,7 @@ with ``in_first`` and ``in_last`` the INPUT_COUNT at the two quiet clocks.
 ``output_count_walk`` grades OUTPUT_COUNT step by step: it "reports 8 when a
 digest becomes available, decrements through 0 as words are accepted"
 (``entropy_source.adoc:206``). The FIFO write strobe has no backpressure
-(``architecture.adoc:148``), so a word on the strobe is accepted on its clock. A
+(``architecture.adoc:149``), so a word on the strobe is accepted on its clock. A
 trace sample is taken after a rising edge, so a word on clock i - 1 is accepted
 at the edge that starts clock i, and its decrement shows at clock i.
 """

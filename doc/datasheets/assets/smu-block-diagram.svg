@@ -9,6 +9,8 @@
     SEP through a loop-free three-input, three-output AXI4 crossbar. External
     JTAG connects to DTP. DTP, SMC and SEP exchange debug, lifecycle and control
     handoffs, shown as grouped dashed connections rather than an AXI port.
+    The DTP, the SEP and the crossbar sit in the sep_dtp_wrap module, drawn
+    with a dotted shaded outline beside the SMC.
     The adopter supplies clocks, resets and technology resources. Without SEP,
     SMC connects directly to the external AXI interfaces.</desc>
   <defs>
@@ -33,6 +35,8 @@
       .link { fill: none; stroke: #103525; stroke-width: 2; marker-start: url(#arrow-start); marker-end: url(#arrow); }
       .input { fill: none; stroke: #103525; stroke-width: 2; marker-end: url(#arrow); }
       .control { fill: none; stroke: #80601e; stroke-width: 2; stroke-dasharray: 6 4; }
+      .wrap { fill: #eef5f3; stroke: #2f7f79; stroke-width: 2; stroke-dasharray: 2 3; }
+      .wraplabel { font-weight: bold; fill: #1f5c57; }
     </style>
   </defs>
 
@@ -60,6 +64,8 @@
 
   <rect class="smu" x="190" y="272" width="610" height="306" rx="8"/>
   <text class="heading" x="208" y="302">SMU</text>
+  <path class="wrap" d="M200,314 L790,314 L790,404 L590,404 L590,520 L200,520 Z"/>
+  <text class="wraplabel" x="210" y="342">sep_dtp_wrap</text>
   <rect class="fabric" x="400" y="324" width="380" height="70" rx="5"/>
   <text class="label" x="590" y="353" text-anchor="middle">AXI4 crossbar</text>
   <text x="590" y="379" text-anchor="middle">3 inputs / 3 outputs · loop-free</text>
@@ -70,13 +76,13 @@
   <text class="heading" x="290" y="460" text-anchor="middle">DTP</text>
   <text x="290" y="490" text-anchor="middle">Debug / test</text>
 
-  <rect class="core" x="400" y="430" width="180" height="80" rx="6"/>
-  <text class="heading" x="490" y="460" text-anchor="middle">SMC</text>
-  <text x="490" y="490" text-anchor="middle">Management</text>
+  <rect class="optional" x="400" y="430" width="180" height="80" rx="6"/>
+  <text class="label" x="490" y="460" text-anchor="middle">SEP (optional)</text>
+  <text x="490" y="490" text-anchor="middle">Root of trust</text>
 
-  <rect class="optional" x="600" y="430" width="180" height="80" rx="6"/>
-  <text class="label" x="690" y="460" text-anchor="middle">SEP (optional)</text>
-  <text x="690" y="490" text-anchor="middle">Root of trust</text>
+  <rect class="core" x="600" y="430" width="180" height="80" rx="6"/>
+  <text class="heading" x="690" y="460" text-anchor="middle">SMC</text>
+  <text x="690" y="490" text-anchor="middle">Management</text>
   <path class="link" d="M490 394 V430"/>
   <path class="link" d="M690 394 V430"/>
 

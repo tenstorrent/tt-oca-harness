@@ -880,6 +880,10 @@ of the CSRNG in the DRBG as an `lc_tx_t`: `On` while the Case 3 paths are open,
 `prim_lc_sender` on `clk_i`, reset to `Off`. While it is `On`, the CSRNG uses
 its non-production seed diversification constant instead of the production one.
 
+`feat_ctrl_o`, `sep_fuse_dft_disable_o` and `smc_fuse_dft_disable_o` also leave
+`sep_lifecycle_ctrl` from flops on `clk_i`, excluded from scan. `feat_ctrl_o`
+resets to all zeros and the two fuse DFT disables reset to 1.
+
 [[non-primary-chiplets]]
 == Non-Primary Chiplets
 

@@ -146,7 +146,7 @@ class dtp_jtag2axi_debug_disable_test_seq(dtp_jtag2axi_base_test_seq):
         past that window, while the access is open."""
         targets = list(JTAG2AXI_TARGETS)
         rng.shuffle(targets)
-        tck = math.ceil(self.cfg.jtag_period_ns / self.cfg.sys_clk_period_ns)
+        tck = math.ceil(self.cfg.jtag_period_ns / self.cfg.clk_period_ns)
         for target in targets:
             early, late = 0, 2 * tck + RACE_SPREAD
             if self.loop_index == 0:

@@ -1783,24 +1783,26 @@ JTAG AXI-Lite path. The eFuse entries state the bound of each.
 |`SEP-CPU-TCM-DECODE-BOUND` |CPU TCM slave input |0 or an address in the ICCM and DCCM windows, 0xC000_0000-0xC005_FFFF |Secure DMA |1 |22
 |`SEP-XBAR-TCM-ADDR-LSB-DECODE-BOUND` |CPU TCM target address bits 1:0 at the crossbar, its wrapper and the CPU TCM slave input |0 or a word-aligned Secure DMA address in the ICCM and DCCM windows |Secure DMA |3 |20
 |`SEP-SRAM-DECODE-BOUND` |SRAM memory interface input, base-subtracted and memory-side address |0 or an address in 0x1000_0000-0x1003_FFFF at the input; the base-subtracted address is the reset value minus the base or an offset at or below 0x3FFFF; the memory-side address (`bank_addr_o`, driven from the output FIFO, `axi_to_detailed_mem.sv:880-898`) stays at or below 0x47F7F |IFU, LSU, debug, secure DMA, external |1 |59
-|`SEP-CRYPTO-IC-DECODE-BOUND` |Crypto interconnect host path |0 or an address in the crypto window, 0x1090_0000-0x1094_FFFF |LSU, debug, secure DMA, external |14 |1450
-|`SEP-CRYPTO-IC-TARGET-DECODE-BOUND` |Crypto interconnect target ports |0 or an address in the window of the target (`sep_crypto_pkg`) |LSU, debug, secure DMA, external |13 |346
+|`SEP-CRYPTO-IC-DECODE-BOUND` |Crypto interconnect host path |0 or an address in the crypto window, 0x1090_0000-0x1094_FFFF |LSU, debug, secure DMA, external |14 |1300
+|`SEP-CRYPTO-IC-TARGET-DECODE-BOUND` |Crypto interconnect target ports |0 or an address in the window of the target (`sep_crypto_pkg`) |LSU, debug, secure DMA, external |13 |298
+|`SEP-AXI2LITE-DW-DECODE-BOUND` |AXI to AXI-Lite data-width bridges in front of the register targets: the seven crypto interconnect targets, ABR, eFuse, eFuse shim, SEP IO, secure DMA and watchdog |Crypto, ABR and eFuse bridges: 0 or an address in the crypto window, 0x1090_0000-0x1094_FFFF, on the wide side, and 0 or an address in the window of the target on the narrow side. SEP IO bridge: 0 or an address in 0x10B0_0000-0x10B0_0FFF on the wide side. eFuse shim bridge: 0 or an address in 0x2000_0000-0x2000_0003 on the wide side. Secure DMA and watchdog bridges: the reset value minus the base or an offset at or below 0xFFF. A split beat of an illegal burst stays below 0x1800 for the secure DMA and watchdog, below 0x10B0_1800 for SEP IO and below 0x2000_0803 for the eFuse shim |The initiator paths of that target |13 |1340
 |`SEP-OTBN-DECODE-BOUND` |OTBN host CSR path |0 or an address in 0x1090_0000-0x1090_BFFF |LSU, debug, secure DMA, external |2 |117
 |`SEP-AES-DECODE-BOUND` |AES page and TL-UL register address |0 or an address in 0x1091_0000-0x1091_0FFF |LSU, debug, secure DMA, external |10 |452
 |`SEP-HMAC-DECODE-BOUND` |HMAC host CSR address |0 or an address in 0x1091_1000-0x1091_2FFF |LSU, debug, secure DMA, external |1 |28
 |`SEP-KMAC-DECODE-BOUND` |KMAC host CSR address |0 or an address in 0x1091_3000-0x1091_3FFF |LSU, debug, secure DMA, external |1 |28
 |`SEP-TRNG-DECODE-BOUND` |Entropy source, CSRNG and EDN host addresses, lane adapters and TL-UL bridges |0 or an address in the page of the block, 0x1091_4000-0x1091_6FFF |LSU, debug, secure DMA, external |15 |819
 |`SEP-KM-MBOX-DECODE-BOUND` |Key manager mailbox SEP-side address |0 or an address in 0x1092_0000-0x1092_0FFF |LSU, debug, secure DMA, external |2 |64
-|`SEP-EFUSE-DECODE-BOUND` |eFuse register path, functional slave and shim path |0 or an address in the eFuse register page 0x1093_0000-0x1093_0FFF or the crypto window; on the shim path every beat stays below 0x2000_0800 |LSU, debug, secure DMA, external, Key Manager, OTP JTAG |7 |539
+|`SEP-EFUSE-DECODE-BOUND` |eFuse register path, functional slave and shim path |0 or an address in the eFuse register page 0x1093_0000-0x1093_0FFF or the crypto window; on the shim path every beat stays below 0x2000_0800 |LSU, debug, secure DMA, external, Key Manager, OTP JTAG |6 |453
 |`SEP-LCC-DECODE-BOUND` |Lifecycle controller AXI and AXI-Lite address |0 or an address in the crypto window at the AXI input; 0 or an address in 0x1091_8000-0x1091_8FFF at the AXI-Lite request |LSU, debug, secure DMA, external |2 |50
 |`SEP-EFIFO-DECODE-BOUND` |Entropy FIFO AXI and AXI-Lite address |0 or an address in 0x1095_0000-0x1095_0FFF; the AXI-Lite address stays at or below 0x1095_8F00 |LSU, debug, external |2 |52
-|`SEP-DMA-DECODE-BOUND` |Secure DMA register port, demux and TL-UL address |0 or a start address in 0x1080_0000-0x1080_0FFF; the 32-bit slave address stays at or below 0x1080_17FF; the base-subtracted address is the reset value minus the base or an offset at or below 0x17FF; the TL-UL address stays below 0x200 |LSU, debug, external |13 |648
-|`SEP-WDT-DECODE-BOUND` |Watchdog AXI input, downsizer, demux and TL-UL address |0 or an address in 0x1080_1000-0x1080_1FFF at the input; the downsizer output stays at or below 0x1080_23F8; the base-subtracted address is the reset value minus the base or an offset, and every valid AXI-Lite offset is at or below 0x17F4 |LSU, debug, secure DMA, external |21 |624
+|`SEP-DMA-DECODE-BOUND` |Secure DMA register port, demux and TL-UL address |0 or a start address in 0x1080_0000-0x1080_0FFF; the 32-bit slave address stays at or below 0x1080_17FF; the base-subtracted address is the reset value minus the base or an offset at or below 0x17FF; the TL-UL address stays below 0x200 |LSU, debug, external |12 |592
+|`SEP-WDT-DECODE-BOUND` |Watchdog AXI input, downsizer, demux and TL-UL address |0 or an address in 0x1080_1000-0x1080_1FFF at the input; the downsizer output stays at or below 0x1080_23F8; the base-subtracted address is the reset value minus the base or an offset, and every valid AXI-Lite offset is at or below 0x17F4 |LSU, debug, secure DMA, external |19 |588
 |`SEP-RSTCTRL-DECODE-BOUND` |Reset controller AXI and AXI-Lite address |0 or an address in 0x1080_3000-0x1080_3FFF; the AXI-Lite address stays at or below 0x1080_BF80 |LSU, debug, secure DMA |1 |60
-|`SEP-IO-DECODE-BOUND` |SEP IO page, demux and register address |0 or an address in 0x10B0_0000-0x10B0_0FFF; a split beat of an illegal burst stays below 0x10B0_1800 |LSU, debug, secure DMA, external |8 |320
+|`SEP-IO-DECODE-BOUND` |SEP IO page, demux and register address |0 or an address in 0x10B0_0000-0x10B0_0FFF; a split beat of an illegal burst stays below 0x10B0_1800 |LSU, debug, secure DMA, external |8 |296
 |`SEP-SYSPERIPH-DECODE-BOUND` |System peripherals crossbar ports to the mailbox, the system CSR bank and the local crossbar |0 or an address in the window of the port; a split beat of an illegal burst stays below the next 64 KiB boundary |Local masters after the alias remap, inbound SoC port |13 |1394
 |`SEP-MBX-DECODE-BOUND` |Mailbox unit address and base-subtracted address |0 or an address in 0x10A0_0000-0x10A0_7FFF; a split beat of an illegal burst stays at or below 0x10A0_FF00; the base-subtracted address is the reset value minus the base or its offset |Local masters after the alias remap, inbound SoC port |2 |898
-|`SEP-SYSCSR-DECODE-BOUND` |System CSR bank, its demux levels and per-filter slots (own list) |See <<sep-fcov-decode-bound-syscsr>> |Local masters after the alias remap, inbound SoC port |58 |27386
+|`SEP-SYSCSR-DECODE-BOUND` |System CSR bank, its demux levels and per-filter slots (own list) |See <<sep-fcov-decode-bound-syscsr>> |Local masters after the alias remap, inbound SoC port |59 |31418
+|`SEP-CSR-WARM-ADDR-DECODE` |Warm scratch demux ports and the warm-reset error slave request inside the system CSR bank (own list) |0 or an address in the warm scratch window, 0x1080_2080-0x1080_20FF |Local masters after the alias remap, inbound SoC port |2 |360
 |===
 
 Entries counts the `INSTANCE` blocks of the tag and Bits the excluded toggle
@@ -1816,7 +1818,8 @@ highest address such a beat reaches, and lists only bits above it.
 address bits inside `sep_system_csr`
 (`hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv`) that are 0 in
 every value the net can hold, for any initiator address. Each entry carries the
-tag `SEP-SYSCSR-DECODE-BOUND` and cites every hop of its chain as file and line.
+tag `SEP-SYSCSR-DECODE-BOUND`, or `SEP-CSR-WARM-ADDR-DECODE` for the warm scratch
+entries, and cites every hop of its chain as file and line.
 
 Initiators. Two paths reach the system CSR bank, and the bound holds for any
 address and any ID, length or burst on either:
@@ -1838,16 +1841,19 @@ register on the path loads only on a valid handshake and resets to 0, and the
 burst splitter in the AXI-to-AXI-Lite converter drives its address to 0 when
 no transfer is valid. Inside the bank, each demux stage stores the address
 together with the port select it decoded, so a port carries 0 or an address
-inside that port's range. The list has four levels:
+inside that port's range. The list has five levels:
 
 * The system CSR input, the top demux and its error slave: 0 or an address in
   the five crossbar windows.
 * The alias, AP and STEE remap register ports: 0 or an address in the remap
   window of that block.
-* The outbound and inbound filter page ports: 0 or an address in that filter
+* The outbound and inbound filter page ports and the per-filter AW throttle
+  request, which is a copy of the page port: 0 or an address in that filter
   page.
 * The per-filter register and lock ports and their error slaves: 0 or an
   address in the 32-byte slot of that filter.
+* The warm scratch demux ports and the warm-reset error slave request: 0 or
+  an address in the warm scratch window, 0x1080_2080-0x1080_20FF.
 
 Bits 15:14 of the system CSR input level stay graded. An AXI burst that is
 longer than the AXI rules allow, or that crosses a 4 KiB boundary, can step
@@ -3559,7 +3565,7 @@ no stimulus reaches is not counted as coverage.
 |`MB[m].P0`, `MB[m].P1` |`SEP_CORE.u_sep_system_peripherals.u_sep_axil_mailbox.gen_mailbox[m].u_axi_lite_mailbox.i_slv_port_0` (outbound aperture) and `.i_slv_port_1` (inbound aperture): `status_q`, `irqs_q`, `irqen_q`, `irqp_q`, `error_q`, `wirqt_q`, `rirqt_q`, `slv_req_i`, `irq_o`
 |`MB[m].FA`, `MB[m].FB` |`...u_axi_lite_mailbox.i_mbox_0_to_1` (FIFO A) and `.i_mbox_1_to_0` (FIFO B): `usage_o`, `full_o`, `empty_o`, `push_i`, `pop_i`, `flush_i`
 |`FILT` |`SEP_CORE.u_sep_system_peripherals.u_inbound_filter`: `isolate_write`, `no_write_filter_matches`, `no_read_filter_matches`, `write_filter_hit_idx`, `filters[f].{entry_enabled,allow_ns,src_id,write_allowed,locked}`
-|`SKIP` |`lcc_feat_ctrl_probe_o`, the `tb_top` probe of `SEP_CORE.feat_ctrl` (field `sep_debug`, the filter bypass input)
+|`SKIP` |`lcc_feat_ctrl_probe_o`, the `tb_top` probe of the `sep_lifecycle_ctrl` feature-control decode (field `sep_debug`, the filter bypass input one `clk_i` later)
 |`ALERTP` |`crypto_alert_pulse_probe_o[10:0]`, the added read-only testbench probe of `SEP_CORE.u_sep_crypto.crypto_alert_pulse`
 |`ERRP` |`sep_cpu_ctrl_err_pulse_probe_o`, the added read-only fault pulse and clear pulse of the seven peripheral bridge latches and of the two DMA latches
 |`EXT` |`sep_ext_interrupts_i` (`extintsrc_req_i` of `sep`), the boundary input of the PIC. `tb_top` ties it to 0; the owning test drives it (an added hook: top-port drive)
@@ -5856,7 +5862,7 @@ that closed set (<<sep-fcov-parked>>); it blocks no cell. Each absent input is l
 |Generated address constants `SEP_EFUSE_MAP_*`, `EFUSE_INTERFACE_CTRL_*`, `EFUSE_MMR_*`, `SEP_LIFECYCLE_CTRL_*` |`sep_reg.svh` |address decode |In the sampler (the sampler already uses constants of this family)
 |`shim_cmd_i.command` (READ `1'b0`, PROGRAM `1'b1`) and `.valid` |decode of the post-guard shim command |program or read at the shim |In the sampler; the input is the added tap `shim_cmd_i`
 |`efuse_shadow_probe_o` (masked `shadow_efuse_o`), words LOCKS 0 to 2, LC_STATE 3, TRANSIENT_RMA_EN 5, SIP_DIS 6 to 7, SYS_DIS 8 to 9, digests, secrets |sensed shadow words |DIS words, lock bits, field values |Approved probe. In the sampler; the input is `efuse_shadow_i`
-|`feat_ctrl_i[63:0]` |`lcc_feat_ctrl_probe_o` (`SEP_CORE.feat_ctrl`) |64-bit feature control |Approved probe. In the sampler
+|`feat_ctrl_i[63:0]` |`lcc_feat_ctrl_probe_o` (the `sep_lifecycle_ctrl` decode `feat_ctrl_sec_dis_ovrd`) |64-bit feature control |Approved probe. In the sampler
 |`lc_sigint_i` |`lcc_sigint_err_probe_o` (`sep_ras_o.lc_sigint_err`) |lifecycle integrity error |Approved probe. In the sampler
 |`demote_lock_1_i`, `demote_lock_2_i` |`lcc_demote_lock_1_probe_o`, `lcc_demote_lock_2_probe_o` |demotion lock bits |Approved probe. In the sampler
 |`sep_fuse_dft_disable_i`, `smc_fuse_dft_disable_i` |`sep_fuse_dft_disable_o`, `smc_fuse_dft_disable_o` |fuse DFT gate ports |Approved port. In the sampler

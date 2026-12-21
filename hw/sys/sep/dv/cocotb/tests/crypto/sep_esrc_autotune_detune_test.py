@@ -40,16 +40,18 @@ other lanes. The detune select of each lane is read on ``esrc_detune_o``
 Randomization (``SepSeededRng`` from the run seed, drawn before the first
 stimulus): lane k, the window W (256, 512 or 2048), the three clean gaps (2, 3
 or 4 windows), the non-zero masks m1 != m2, the non-zero mask m3 that is not
-all ones (its complement m3c is non-zero), the ``balanced`` masks and
+all ones (its complement m3c is non-zero) and differs from m2, the ``balanced`` masks and
 permutation, the order of the divide values 0 to 5 (the divide-by-4 value never
-last), one divide value of 6 to the field maximum, the one enable (module or
-ring) of the one-enable step and its new divide value (0 to 5, at a ratio other
-than that of the last value), and the divide value of the guide step (0 to 5, at
-a ratio other than that of the one-enable value and of the value before it, so
-the guide ratio differs from the lane ratio before the guide write).
+last, the SAMPLE_CLK_DIVIDE reset value never first), one divide value of 6 to
+the field maximum, the one enable (module or ring) of the one-enable step and
+its new divide value (0 to 5, at a ratio other than that of the last value), and
+the divide value of the guide step (0 to 5, at a ratio other than that of the
+one-enable value and of the value before it, so the guide ratio differs from
+the lane ratio before the guide write).
 
 Checkers:
-  CHK-TUNE-MANUAL   probe == DETUNE readback == written mask for 0, m1, m2; with
+  CHK-TUNE-MANUAL   probe == DETUNE readback == written mask for m1, 0, m2 (in that order,
+                    so each write changes the readback and the probe); with
                     autotune off no probe bit changes from the off-leg burst start
                     to the end of its gap. Controls: a failure-leg burst toggles
                     probe bit k, and the off-leg burst latches status k bit 0.
@@ -70,7 +72,9 @@ Checkers:
                     ignored leg, or from the end of the previous gap, to the
                     burst start (changes_outside); and each change of bit k
                     holds at least two clk_i cycles (min_hold_clk). A toggle
-                    needs a rising edge of the failure (architecture.adoc:73),
+                    needs a rising edge of the failure (last sentence of
+                    hw/ip/entropy_source/doc/architecture.adoc:73), the
+                    failure is a clk_i signal (architecture.adoc:75, :94),
                     and two rising edges of one clk_i signal are at least two
                     cycles apart. The hold after the last change is counted
                     to the end of the gap. The stimulus of a burst is one
@@ -87,8 +91,15 @@ Checkers:
                     line 0 after the clear.
   CHK-TUNE-OFF-NOIRQ after the autotune-off burst INTR_STATUS.AUTOTUNE_FAIL = 0
                     and PIC source 16 reads 0: AUTOTUNE_FAIL is the only enabled
-                    source (entropy_source.rdl:168-169). Controls: CHK-TUNE-IRQ
-                    sets the bit in the same leaf, and CTRL-TUNE-PIC16-LIVE.
+                    source (entropy_source.rdl:168-169). Then, with that enable
+                    unchanged, an INTR_TEST pulse of PERSISTENT_FAILURE (a
+                    disabled source) leaves PIC source 16 at 0 (pic16_disabled),
+                    and its write-one clear reads the bit back 0 with the line 0
+                    (entropy_source.rdl:193-194, :212-243;
+                    hw/sys/sep/doc/interrupts.adoc:110-112). Controls:
+                    CHK-TUNE-IRQ sets the bit in the same leaf,
+                    CTRL-TUNE-PIC16-LIVE, and the pulse reads
+                    PERSISTENT_FAILURE 1 (pf_disabled_set).
   CHK-TUNE-W1C      after each autotune burst and its clean gap, a write of 1 to
                     AUTOTUNE_FAIL reads it back 0 and PIC source 16 reads 0
                     (entropy_source.rdl:145-151, woclr). Control: the bit reads 1
@@ -96,7 +107,7 @@ Checkers:
   CTRL-TUNE-PIC16-LIVE before the legs, with INTR_ENABLE = PERSISTENT_FAILURE
                     only, an INTR_TEST pulse of that source sets its status bit
                     and raises PIC source 16, and its write-one clear drops the
-                    line (hw/sys/sep/doc/interrupts.adoc:109-111); then
+                    line (hw/sys/sep/doc/interrupts.adoc:110-112); then
                     INTR_ENABLE reads back AUTOTUNE_FAIL only.
   CHK-SCLK-DIV      for each divide value v of lane 0, written with
                     CTRL.MODULE_ENABLE and RING_OSC_ENABLE.ENABLE bit 0 clear:
@@ -192,8 +203,10 @@ WINDOWS = (256, 512, 2048)
 GAPS = (2, 3, 4)
 DETUNE_BITS = (1 << NUM_LANES) - 1
 
-REG_POLL_CAP = 4_000  # outer limit of a register poll with no clean time yet (clocks)
-PROBE_SETTLE = 4  # clocks between a DETUNE write and the probe sample
+# Clocks between a DETUNE write and the probe sample. No spec states this
+# latency, so 4 is a DV choice; a slower DETUNE-to-probe path leaves the probe
+# unequal to the written mask and fails CHK-TUNE-MANUAL rather than passing.
+PROBE_SETTLE = 4
 PERIOD_STROBES = 8
 
 # Clocks the pass label stays 1, so the sampler sees its rise on a clk_i edge.
@@ -285,6 +298,7 @@ M_DIVIDE = _fmask(REG_DIV0, "SAMPLE_CLK_DIVIDE")
 M_ANY_FAIL = _fmask("ALERT_SUMMARY_FAIL_COUNTS", "ANY_FAIL_COUNT")
 BP_DIVIDE = _fbp(REG_DIV0, "SAMPLE_CLK_DIVIDE")
 DIVIDE_MAX = M_DIVIDE >> BP_DIVIDE
+DIVIDE_RESET = ENTROPY_SOURCE.fields(REG_DIV0)["SAMPLE_CLK_DIVIDE"]["reset"]
 # Lane 0 is the only lane whose sample clock the bench taps (esrc_sample_clk_lane0_o).
 LANE0 = 0x1
 SELECT_RESET = ENTROPY_SOURCE.fields("RING_OSC_CTRL")["SAMPLE_CLK_SELECT"]["reset"]
@@ -360,7 +374,7 @@ def draw_plan(seed: int) -> Plan:
     while m2 == 0 or m2 == m1:
         m2 = rng.getrandbits(NUM_LANES)
     m3 = 0
-    while m3 == 0 or m3 == DETUNE_BITS:
+    while m3 in (0, DETUNE_BITS, m2):
         m3 = rng.getrandbits(NUM_LANES)
     balanced = tuple(balanced_lanes(rng))
     div_order = list(range(len(DIV_RATIOS)))
@@ -369,6 +383,10 @@ def draw_plan(seed: int) -> Plan:
     # last divide on an out-of-range value fails CHK-SCLK-DIV.
     if DIV_RATIOS[div_order[-1]] == DIV_OTHER_RATIO:
         div_order.insert(0, div_order.pop())
+    # The first divide write differs from the reset value, so a write that is not
+    # stored leaves the readback and the ratio at the reset state and fails.
+    if div_order[0] == DIVIDE_RESET:
+        div_order[0], div_order[1] = div_order[1], div_order[0]
     div_other = rng.randrange(len(DIV_RATIOS), DIVIDE_MAX + 1)
     one_enable = rng.choice(ONE_ENABLES)
     div_v2 = rng.choice(
@@ -534,9 +552,6 @@ class sep_esrc_autotune_detune_test(sep_base_test):
         set_esrc_tune_pass(False, self.logger)
 
     # --- bus, waits and probes ------------------------------------------------
-    def _now(self) -> int:
-        return self.clk.clk
-
     def _pic16(self) -> int:
         vec = self.rd_known(cocotb.top.sep_internal_interrupts_probe_o, mask=1 << IRQ_AGG_IDX)
         return (vec >> IRQ_AGG_IDX) & 1
@@ -667,7 +682,7 @@ class sep_esrc_autotune_detune_test(sep_base_test):
     async def _manual_leg(self) -> dict:
         plan = self.plan
         rows = []
-        for mask in (0, plan.m1, plan.m2):
+        for mask in (plan.m1, 0, plan.m2):
             rb = await self._write_detune(mask)
             probe = await self._probe()
             rows.append((mask, rb, probe))
@@ -694,8 +709,29 @@ class sep_esrc_autotune_detune_test(sep_base_test):
         out.update(
             changes=len(changes), after=after, fail=fail, gen=gen, intr=intr, pic16=self._pic16()
         )
+        out.update(await self._disabled_source())
         await self._clear_status(clear_autotune=False)
         return out
+
+    async def _disabled_source(self) -> dict:
+        """With INTR_ENABLE = AUTOTUNE_FAIL only, pulse PERSISTENT_FAILURE and clear it.
+
+        The status bit sets with its enable clear and PIC source 16 stays 0
+        (entropy_source.rdl:193-194, :212-243; hw/sys/sep/doc/interrupts.adoc:110-112).
+        """
+        wr, rd = self.esrc._wr, self.esrc._rd
+        await wr(A_INTR_TEST, M_PF_TEST)
+        pf_intr = await rd(A_INTR_STATUS) & M_INTR_STATUS
+        pic16_disabled = self._pic16()
+        await wr(A_INTR_STATUS, M_PF)
+        pf_clr = await rd(A_INTR_STATUS) & M_INTR_STATUS
+        return {
+            "pf_set": int(bool(pf_intr & M_PF)),
+            "pf_intr": pf_intr,
+            "pic16_disabled": pic16_disabled,
+            "pf_clr": int(bool(pf_clr & M_PF)),
+            "pic16_clr": self._pic16(),
+        }
 
     async def _ignored_leg(self, manual: dict) -> dict:
         W = self.plan.window
@@ -882,15 +918,35 @@ class sep_esrc_autotune_detune_test(sep_base_test):
         self._ok("TUNE-OFF", ok, **fields)
         live = ctrl_auto_fail and self.line_live
         self._ctrl("TUNE-OFF-NOIRQ", live, ctrl_auto_fail=ctrl_auto_fail, line_live=self.line_live)
+        pf_set = off.get("pf_set", "na")
+        if not off["reason"]:
+            self._ctrl(
+                "TUNE-OFF-NOIRQ",
+                pf_set == 1,
+                pf_disabled_set=pf_set,
+                intr_status_pf=f"0x{off['pf_intr']:08x}" if "pf_intr" in off else "na",
+            )
         noirq = {
             "lane": self.plan.lane,
             "autotune_fail": off.get("fail", "na"),
             "pic16": off.get("pic16", "na"),
             "intr_status": f"0x{off['intr']:08x}" if "intr" in off else "na",
+            "pf_disabled_set": pf_set,
+            "pic16_disabled": off.get("pic16_disabled", "na"),
+            "pf_after_clear": off.get("pf_clr", "na"),
+            "pic16_after_clear": off.get("pic16_clr", "na"),
+            "intr_enable": f"0x{M_AUTOTUNE_EN:08x}",
         }
         if off["reason"]:
             noirq["reason"] = off["reason"]
-        quiet = not off["reason"] and off.get("fail") == 0 and off.get("pic16") == 0
+        quiet = (
+            not off["reason"]
+            and off.get("fail") == 0
+            and off.get("pic16") == 0
+            and off.get("pic16_disabled") == 0
+            and off.get("pf_clr") == 0
+            and off.get("pic16_clr") == 0
+        )
         self._ok("TUNE-OFF-NOIRQ", quiet, **noirq)
 
     def _grade_ignored(self, ign: dict, manual: dict) -> None:

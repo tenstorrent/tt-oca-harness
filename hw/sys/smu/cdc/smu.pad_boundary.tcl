@@ -45,7 +45,7 @@ if { $smu_full_hier && !$smu_owns_child_copies } {
 # copy driven onto core2pad_o[9] belong to the SMUCLK domain. The copy returning on
 # pad2core_i[9] crosses the pad and stays its own domain. Without SEP, spi_clk_i is
 # tied off.
-if { [sizeof_collection [get_cells -quiet gen_sep.u_sep]] > 0 } {
+if { [sizeof_collection [get_cells -quiet u_sep_dtp_wrap/gen_sep.u_sep]] > 0 } {
     create_generated_clock [get_pins u_smc/spi_clk_i] -name SPICLK -master_clock SMUCLK -divide_by 2 -source [get_ports "clk_smu_i"]
     create_generated_clock [get_ports {pad2core_i[9]}] -name SPICLK_IN_GPIO -master_clock SPICLK -divide_by 1 -source [get_pins u_smc/spi_clk_i]
     create_generated_clock [get_ports {core2pad_o[9]}] -name SPICLK_OUT_GPIO -master_clock SPICLK -divide_by 1 -source [get_pins u_smc/spi_clk_i]

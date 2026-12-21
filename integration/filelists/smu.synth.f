@@ -1732,6 +1732,7 @@ hw/sys/smc/rtl/smc_reset_unit/rtl/smc_reset_sync.sv
 hw/sys/smc/rtl/smc_reset_unit/rtl/smc_reset_unit.sv
 hw/sys/smc/rtl/smc_reset_unit/rtl/smc_subsystem_resets.sv
 // Package(tt-oca-harness) Target(all(dtp, sep, smc))
-hw/sys/smu/rtl/smu.sv
 hw/sys/smu/rtl/smu_axi_xbar.sv
+hw/sys/smu/rtl/sep_dtp_wrap.sv
+hw/sys/smu/rtl/smu.sv
 

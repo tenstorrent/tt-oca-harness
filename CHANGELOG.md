@@ -65,6 +65,13 @@ minor release it updates.
   reports outstanding counts per RP and drops `RX_{W,R}_FIFO_RS_EN`;
   `AOU_CON0` drops `CREDIT_MANAGE` and `AXI_SPLIT_TR_EN`. Upstream now carries
   the former local patches (#4542).
+- `smu` instance paths under `u_dtp`, `gen_sep` and `gen_no_sep`, and the SMU
+  AXI crossbar, inbound cut and ID-width converter instances, move under the new
+  `u_sep_dtp_wrap` (`sep_dtp_wrap`). So do the `smu` nets that only those
+  instances use, such as `sep_wdt_timer_rst_req`, `sep_lc_state`, `xbar_to_*`,
+  `sep_smn_*_axi_*` and `dtp_xtrig_*`, keeping their names. The SMC watchdog and
+  CPU JTAG reset inversions move into `sep_dtp_wrap` as well. The `smu` ports do
+  not change.
 - The DTP JTAG interface unit is `u_dtp.gen_jtag.u_jtag_intf_unit`, and the
   DTMCS and DMI TDRs of each JTAG2AXI bridge are `u_<bridge>_jtag2axi_tdr`. The
   debug-disable select register of each bridge core is
@@ -85,9 +92,26 @@ minor release it updates.
 - Each SMC `RESET_VECTOR` reads the boot address the straps select until
   software writes it, and a primary reset returns it there. While warm reset
   is asserted the cluster's reset vector is the selected address (#4535).
+- I2C controller: clearing `CTRL.ENABLEHOST` during a transaction ends it with
+  a STOP, which raises `INTR_STATE.CMD_COMPLETE`, and `STATUS.HOSTIDLE` returns
+  to 1 after that STOP. The byte in progress and its acknowledge complete. A
+  read byte is NACKed. After an acknowledged read address or read byte, the
+  controller first reads the byte the target is sending and NACKs it. A START
+  not yet begun is not issued, and entries not yet started stay in the FMT
+  FIFO. Before, the controller released SCL and SDA with no STOP. A target that
+  commits a write at its STOP, such as an EEPROM page write, acts on the bytes
+  sent before the clear (#4481).
 
 ### Fixed
 
+- SEP `feat_ctrl_o`, `sep_fuse_dft_disable_o` and `smc_fuse_dft_disable_o`
+  were a combinational decode of the lifecycle state, the shadow fuses, the
+  DEMOTE bits and security disable, and leave the SMU as ports. The release of
+  the shadow map after every cold reset could glitch a feature enable or a fuse
+  DFT access path open for logic that samples them on another clock. Each
+  leaves `sep_lifecycle_ctrl` from a flop on `clk_i`, outside scan, one cycle
+  after the decode: `feat_ctrl_o` resets to all zeros and the fuse DFT
+  disables to 1 (#4170).
 - A single 8-byte access with AxCACHE bit 1 clear to a 32-bit SEP or SMC
   register block answered SLVERR with read data `0xBADCAB1EBADCAB1E`, as a debug
   system-bus read of a watchdog register pair did. The new

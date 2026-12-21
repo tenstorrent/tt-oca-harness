@@ -1771,8 +1771,9 @@ hw/sys/smc/rtl/smc_reset_unit/rtl/smc_reset_sync.sv
 hw/sys/smc/rtl/smc_reset_unit/rtl/smc_reset_unit.sv
 hw/sys/smc/rtl/smc_reset_unit/rtl/smc_subsystem_resets.sv
 // Package(tt-oca-harness) Target(all(dtp, sep, smc))
-hw/sys/smu/rtl/smu.sv
 hw/sys/smu/rtl/smu_axi_xbar.sv
+hw/sys/smu/rtl/sep_dtp_wrap.sv
+hw/sys/smu/rtl/smu.sv
 // Package(tt-oca-harness) Target(any(sep_wrapper, smc_wrapper, smu_wrapper))
 hw/ip/efuse/dv/models/regs/gen/sv/efuse_shim_ctrl_addrmap_pkg.sv
 hw/ip/efuse/dv/models/regs/gen/sv/efuse_shim_ctrl_reg_pkg.sv

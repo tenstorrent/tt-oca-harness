@@ -75,8 +75,9 @@ class dtp_jtag2axi_base_test_seq extends dtp_base_test_seq;
   // CHK-J2A-GEOMETRY: each bridge's DTMCS (DMI version, address width, idle
   // hint) and, with the Debug Module active, its sbcs (SBA version, address
   // width, access sizes) equal the dtp_types table, one record per bridge.
-  // +DTP_J2A_GEOMETRY_NEGATIVE corrupts the expected address width so the
-  // run must FAIL.
+  // In the build without the TAP, the external JTAG block holds DTMCS, so
+  // only sbcs is compared. +DTP_J2A_GEOMETRY_NEGATIVE corrupts the expected
+  // address width so the run must FAIL.
   task verify_bridge_geometry();
     string            names[3] = '{"smc_otp", "sep_otp", "smc_axi"};
     ocah_jtag_checker geometry = ocah_jtag_checker::type_id::create({get_name(), ".geometry"});
@@ -85,22 +86,32 @@ class dtp_jtag2axi_base_test_seq extends dtp_base_test_seq;
     if (test_cfg != null && test_cfg.j2a_geometry_negative)
       `uvm_info(get_type_name(),
                 "NEGATIVE VALIDATION: geometry gate expectations will be corrupted", UVM_LOW)
-    tap_reset();
-    step(1'b0);  // TLR -> RTI: TDR reads start their IR scan from Run-Test/Idle
+    if (dtp_dv_cfg_pkg::JtagEnable) begin
+      tap_reset();
+      step(1'b0);  // TLR -> RTI: TDR reads start their IR scan from Run-Test/Idle
+    end
     foreach (names[i]) begin
       dtp_j2a_target_t t = dtp_j2a_target_by_name(names[i]);
       bit       [63:0] dtmcs;
       bit       [31:0] sbcs;
       bit       [63:0] observed;
       bit       [63:0] expected;
-      read_tdr(IrWidth'(t.dtmcs_instr), DtpDtmcsLen, dtmcs);
-      run_test_idle(idle_tck());
+      string           dtmcs_s = "";
+      if (dtp_dv_cfg_pkg::JtagEnable) begin
+        read_tdr(IrWidth'(t.dtmcs_instr), DtpDtmcsLen, dtmcs);
+        run_test_idle(idle_tck());
+        dtmcs_s = $sformatf(" dtmcs=0x%08h", dtmcs);
+      end
       activate_dm(t);
       dmi_read(t, DTP_DM_SBCS, "geometry", sbcs);
-      `uvm_info(get_type_name(), $sformatf(
-                "GEOMETRY %s dtmcs=0x%08h sbcs=0x%08h", t.name, dtmcs, sbcs), UVM_LOW)
-      observed = {dtmcs[31:0], sbcs_geometry(sbcs)};
-      expected = {DtpExpectedDtmcs, expected_geometry(t)};
+      `uvm_info(get_type_name(), $sformatf("GEOMETRY %s%s sbcs=0x%08h", t.name, dtmcs_s, sbcs),
+                UVM_LOW)
+      observed = 64'(sbcs_geometry(sbcs));
+      expected = 64'(expected_geometry(t));
+      if (dtp_dv_cfg_pkg::JtagEnable) begin
+        observed = {dtmcs[31:0], sbcs_geometry(sbcs)};
+        expected = {DtpExpectedDtmcs, expected_geometry(t)};
+      end
       void'(geometry.expect_equal(
           DtpJ2aGeometryCheckId, observed, expected, $sformatf("%s DTMCS and sbcs geometry", t.name)
       ));
@@ -186,14 +197,30 @@ class dtp_jtag2axi_base_test_seq extends dtp_base_test_seq;
 
   // One DMI scan of {address, data, op}; `captured` is the captured data.
   // The capture carries the sticky status, which CHK-J2A-FAULT-STATUS
-  // compares with `status`.
+  // compares with `status`. In the build without the TAP, the scan goes
+  // through the bridge's DMI TDR port, the way an external JTAG block makes it,
+  // and a capture value with an X or Z bit fails CHK-J2A-FAULT-STATUS.
   task dmi_scan(input dtp_j2a_target_t t, input bit [6:0] address, input bit [31:0] data,
                 input dtp_dmi_op_e op, input string context_s, output bit [31:0] captured,
                 input dtp_dmi_status_e status = DTP_DMI_SUCCESS);
     bit       [63:0] value;
     dtp_dmi_t        dmi;
-    read_tdr(IrWidth'(t.dmi_instr), DtpDmiLen, value, dtp_j2a_pack_dmi(address, data, op));
-    run_test_idle(idle_tck());
+    bit       [63:0] tdr = dtp_j2a_pack_dmi(address, data, op);
+    if (dtp_dv_cfg_pkg::JtagEnable) begin
+      read_tdr(IrWidth'(t.dmi_instr), DtpDmiLen, value, tdr);
+      run_test_idle(idle_tck());
+    end else begin
+      ocah_axi_checker ev = evidence(t);
+      logic [DtpDmiLen-1:0] port_value;
+      bit is_known;
+      string message;
+      tb_vif.dmi_tdr_scan(t.reset_arm_bit, tdr[DtpDmiLen-1:0], idle_tck(), port_value);
+      is_known = !$isunknown(port_value);
+      message = $sformatf("%s target=%s dmi_capture=0x%0h has no X or Z bit", context_s, t.name,
+                          port_value);
+      void'(ev.expect_true(DtpJ2aFaultStatusCheckId, is_known, message));
+      value = 64'(port_value);
+    end
     dmi = dtp_j2a_unpack_dmi(value);
     check_dmi_status(t, dmi.op, status, $sformatf("%s dmi_capture=0x%0h", context_s, value));
     captured = dmi.data;

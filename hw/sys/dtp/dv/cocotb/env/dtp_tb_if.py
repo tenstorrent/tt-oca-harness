@@ -8,9 +8,10 @@ downstream-TAP ``ocah_jtag_if`` instances, and one active plus one passive
 ``ocah_axi_if`` per DTP bus. ``DtpTbIf`` holds those hierarchical handles,
 resolves DTP observables by their flat names across the three domain
 interfaces, drives and samples the lifecycle debug disables by field name,
-and binds the shared AXI VIP at each bus's real geometry through
-``OcahAxiConfig``. The SV-UVM twin is the set of ``virtual`` interface
-handles ``dtp_env`` publishes; the member names are identical.
+drives the inputs of the DUT for an external JTAG block, and binds the
+shared AXI VIP at each bus's real geometry through ``OcahAxiConfig``. The
+SV-UVM twin is the set of ``virtual`` interface handles ``dtp_env``
+publishes; the member names are identical.
 """
 
 from __future__ import annotations
@@ -24,9 +25,18 @@ from cocotb.triggers import FallingEdge, Timer
 from ocah_axi_vip import OcahAxiBus, OcahAxiConfig, OcahAxiProtocol
 
 from .dtp_dbg_disable import DBG_DISABLE_FIELDS, full_dbg_disable, validate_dbg_disable
-from .dtp_dv_cfg import DTP_NUM_CLK_STOP_REQ, DV_CFG_PARITY
+from .dtp_dv_cfg import (
+    DTP_NUM_CLK_STOP_REQ,
+    DTP_NUM_SEP_IC_RESET,
+    DTP_NUM_SMC_IC_RESET,
+    DV_CFG_PARITY,
+)
 from .dtp_stap_3dcr_model import STAP_ORDER
 from .dtp_types import (
+    DMI_LEN,
+    DMI_TDR_REQ_CAPTURE_BIT,
+    DMI_TDR_REQ_TCK_BIT,
+    DMI_TDR_REQ_UPDATE_BIT,
     DTP_OTP_AXIL_ADDR_WIDTH,
     DTP_OTP_AXIL_DATA_WIDTH,
     DTP_SMC_AXI_ADDR_WIDTH,
@@ -36,13 +46,40 @@ from .dtp_types import (
     JTAG2AXI_TARGETS,
 )
 
-__all__ = ["DtpTbIf"]
+__all__ = ["EXT_JTAG_INPUT_TIE_OFFS", "DtpTbIf"]
 
 # ocah_jtag_if member names for the VIP's logical JTAG signal names; the
 # other five members carry the logical names themselves.
 JTAG_SIGNAL_MAP: dict[str, str] = {"trst": "trst_n"}
 
 _DBG_DISABLE_PREFIX = "dbg_disable_"
+
+# The dtp_tb_if members that drive the inputs of the DUT for an external JTAG
+# block, and their tie-off values (DTP port table): 0, except each IC_RESET
+# slice .val at all ones.
+EXT_JTAG_INPUT_TIE_OFFS: dict[str, int] = {
+    "ext_jtag_clock_stop": 0,
+    "ext_jtag_cla_clock_stop_en": 0,
+    "ext_jtag_boot_stall_ovrd": 0,
+    "ext_jtag_boot_stall": 0,
+    "ext_jtag_ic_reset_smc_ovrd": 0,
+    "ext_jtag_ic_reset_smc_val": (1 << DTP_NUM_SMC_IC_RESET) - 1,
+    "ext_jtag_ic_reset_sep_ovrd": 0,
+    "ext_jtag_ic_reset_sep_val": (1 << DTP_NUM_SEP_IC_RESET) - 1,
+    "ext_jtag_smc_dmi_tdr_req": 0,
+    "ext_jtag_smc_otp_dmi_tdr_req": 0,
+    "ext_jtag_sep_otp_dmi_tdr_req": 0,
+    "ext_jtag_smc_cpu_client_tap_ctrl": 0,
+    "ext_jtag_smc_cpu_client_tdi": 0,
+    "ext_jtag_sep_cpu_client_tap_ctrl": 0,
+    "ext_jtag_sep_cpu_client_tdi": 0,
+}
+
+# TCK cycles of a DR scan from Run-Test/Idle before the Capture-DR cycle
+# (into and out of Select-DR-Scan), and between the Capture-DR and Update-DR
+# cycles (the Shift-DR cycles of the DMI register, then Exit1-DR).
+_DMI_SCAN_LEAD_TCK = 2
+_DMI_SCAN_SHIFT_TCK = DMI_LEN + 1
 
 # Flat observable names that map onto a member of a different name (or of the
 # primary-TAP interface).
@@ -145,6 +182,13 @@ class DtpTbIf:
         self._clk_driver = Clock(self.clk, period_ns, unit="ns")
         self._clk_driver.start(start_high=False)
 
+    async def wait_clk_falling_edge(self) -> None:
+        """Return at a falling edge of clk, so a level driven in that time step meets no
+        rising edge of clk before ReadOnly. clk must run."""
+        if int(self.ctrl.clk_stop.value) == 1:
+            raise RuntimeError("clk_stop is 1: clk is held low and no falling edge follows")
+        await FallingEdge(self.clk)
+
     async def stop_clk(self) -> None:
         """Hold clk low from its next falling edge until ``resume_clk``; ``clk_stop`` is
         set on that edge.
@@ -213,6 +257,13 @@ class DtpTbIf:
         """
         return self._resolve(name, self.handle(name).value)
 
+    def sample_known(self, name: str) -> int | None:
+        """Integer value of a member by its flat name, or ``None`` when it holds an X or Z bit."""
+        try:
+            return self.sample(name)
+        except ValueError:
+            return None
+
     @staticmethod
     def _resolve(name: str, value: Any) -> int:
         try:
@@ -244,6 +295,10 @@ class DtpTbIf:
         return getattr(self.ctrl, _DBG_DISABLE_PREFIX + name)
 
     # --- bench configuration -----------------------------------------------------
+    def has_tap(self) -> bool:
+        """True when the build elaborates the TAP of the DUT (``JTAG_ENABLE`` at 1)."""
+        return self.sample("cfg_jtag_enable") == 1
+
     def check_dv_cfg(self) -> None:
         """Compare the configuration ``tb_top`` elaborated with this realization's copy."""
         mismatches: dict[str, tuple[int, int]] = {}
@@ -258,6 +313,80 @@ class DtpTbIf:
             raise RuntimeError(
                 f"dtp_dv_cfg.py disagrees with dtp_dv_cfg_pkg.sv (observed, expected): {mismatches}"
             )
+
+    # --- ports for an external JTAG block ---------------------------------------
+    def ext_jtag_input_widths(self) -> dict[str, int]:
+        """Bit width of each input of the DUT for an external JTAG block, by member name."""
+        return {name: len(getattr(self.ctrl, name)) for name in EXT_JTAG_INPUT_TIE_OFFS}
+
+    def set_ext_jtag_inputs(self, values: Mapping[str, int]) -> None:
+        """Drive the named inputs of the DUT for an external JTAG block; the others keep
+        their state."""
+        unknown = set(values) - set(EXT_JTAG_INPUT_TIE_OFFS)
+        if unknown:
+            raise ValueError(f"unknown external JTAG block input(s): {sorted(unknown)}")
+        for name, value in values.items():
+            getattr(self.ctrl, name).value = value
+
+    def set_stap_host_tdi(self, host_tdi: Mapping[str, int]) -> None:
+        """Drive the TDI of the SMC and SEP STAP host ports, keyed ``smc`` and ``sep``.
+
+        Only the build without the TAP passes these values to the DUT.
+        """
+        self.ctrl.stap_smc_host_tdi.value = host_tdi["smc"]
+        self.ctrl.stap_sep_host_tdi.value = host_tdi["sep"]
+
+    async def dmi_tdr_scan(self, target: str, tdr: int, *, idle_tck: int) -> int | None:
+        """One DMI scan of ``tdr`` on ``target``'s DMI TDR port, the way an external JTAG
+        block makes it; returns the capture value, or ``None`` when it holds an X or Z bit.
+
+        One TCK clocks the DMI TDR ports of all three bridges. The scan takes
+        the TCK cycles of a DR scan from Run-Test/Idle: two cycles into
+        Capture-DR, the Capture-DR cycle with ``capture`` high, the Shift-DR
+        and Exit1-DR cycles, the Update-DR cycle with ``update`` high, then
+        ``idle_tck`` Run-Test/Idle cycles. Each cycle drives its strobes with
+        TCK low and raises TCK half a period later. The capture value is the
+        one that the port presents just before the rising edge that loads it.
+        Only the build without the TAP passes these ports to the bridges.
+        """
+        tck_period_ns = self.sample("tck_period_ns")
+        if tck_period_ns == 0:
+            raise RuntimeError("dtp_tb_if.tck_period_ns is 0: the base test publishes it")
+        low_ns = tck_period_ns // 2
+        high_ns = tck_period_ns - low_ns
+        cycles = [
+            *([(0, 0)] * _DMI_SCAN_LEAD_TCK),
+            (1, 0),
+            *([(0, 0)] * _DMI_SCAN_SHIFT_TCK),
+            (0, 1),
+            *([(0, 0)] * idle_tck),
+        ]
+        captured = None
+        for capture, update in cycles:
+            self._drive_dmi_tdr(target, tck=0, capture=capture, update=update, tdr=tdr)
+            await Timer(low_ns, unit="ns")
+            if capture:
+                captured = self.sample_known(JTAG2AXI_TARGETS[target].dmi_tdr_rsp_name)
+            self._drive_dmi_tdr(target, tck=1, capture=capture, update=update, tdr=tdr)
+            await Timer(high_ns, unit="ns")
+        self._drive_dmi_tdr(target, tck=0, capture=0, update=0, tdr=tdr)
+        return captured
+
+    def _drive_dmi_tdr(self, target: str, *, tck: int, capture: int, update: int, tdr: int) -> None:
+        """Drive TCK on every DMI TDR port, and the strobes and update value on ``target``'s.
+
+        Every other port keeps its update value, with its strobes low.
+        """
+        for name, bridge in JTAG2AXI_TARGETS.items():
+            handle = self.handle(bridge.dmi_tdr_req_name)
+            request = tck << DMI_TDR_REQ_TCK_BIT
+            if name == target:
+                request |= capture << DMI_TDR_REQ_CAPTURE_BIT
+                request |= update << DMI_TDR_REQ_UPDATE_BIT
+                request |= tdr
+            else:
+                request |= int(handle.value) & ((1 << DMI_LEN) - 1)
+            handle.value = request
 
     # --- JTAG2AXI bridge ports --------------------------------------------------
     def arm_reset_on_read(self, target: str, *, cycles: int = 1) -> None:

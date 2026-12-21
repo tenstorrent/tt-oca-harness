@@ -256,13 +256,14 @@ class dtp_base_test_seq(OcahSequence):
 
     # --- lifecycle debug disables ---------------------------------------------
     # The DUT synchronizes dbg_disable_i through 2-stage flops: the JTAG2AXI
-    # bridge fields on clk_i, the other fields on TCK.
+    # bridge fields on clk_i and, with the TAP, the other fields on TCK.
     async def wait_dbg_disable_sync(self) -> None:
         """Settle a dbg_disable change: four idle TCK cycles (TB margin over
         the 2-stage synchronizers), then a short system-domain settle for the
         bridge-side logic behind them."""
-        for _ in range(4):
-            await self.tms_step(0)
+        if self.cfg.tb_if.has_tap():
+            for _ in range(4):
+                await self.tms_step(0)
         await self.wait_sys_cycles(4)
 
     async def set_dbg_disable(self, **bits: int) -> None:
@@ -288,6 +289,12 @@ class dtp_base_test_seq(OcahSequence):
     async def wait_sys_cycles(self, cycles: int = 4) -> None:
         """Wait in the system-clock domain for registered DTP outputs to update."""
         await ClockCycles(self.cfg.tb_if.clk, cycles)
+
+    async def wait_sys_falling_edge(self) -> None:
+        """Wait for a falling edge of the system clock. A level driven in that time step
+        reaches the outputs through combinational paths only, before any flop on the
+        system clock can capture it."""
+        await self.cfg.tb_if.wait_clk_falling_edge()
 
     async def pulse_system_reset(self, cycles: int = 5, *, context: str = "") -> None:
         """Pulse rst_n_i without asserting POR/TRST, preserving TAP accessibility."""

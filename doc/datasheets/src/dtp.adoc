@@ -127,6 +127,7 @@ CAPABILITIES
   extended STAP, I/O STAP, SMC STAP, SEP STAP, and extra-STAP connections
 * A capability register reports enabled functions; each JTAG-to-AXI bridge
   reports its address width and access sizes in its Debug Module registers
+  while the Debug Module is active
 
 *Debug and control*
 

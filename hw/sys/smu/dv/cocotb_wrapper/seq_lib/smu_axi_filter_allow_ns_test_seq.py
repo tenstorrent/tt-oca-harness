@@ -196,7 +196,7 @@ class smu_axi_filter_allow_ns_test_seq:
             sec = int(
                 smu_scope(
                     dut
-                ).u_dtp.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.smc_jtag2axi_security_disable.value
+                ).u_sep_dtp_wrap.u_dtp.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.smc_jtag2axi_security_disable.value
             )
             self._log(f"OBS smc_jtag2axi_security_disable={sec}")
             if sec != 0:

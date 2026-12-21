@@ -246,7 +246,7 @@ bucket and both ID return orders.
 `smu_dtp_sep_dm_sba_test` is the leaf that programs `sep_global_base_o`.
 
 The bench reads the crossbar-port signals at the ports of
-`u_smu.gen_sep.u_smu_axi_xbar`. The crossbar-port trackers and points reset
+`u_smu.u_sep_dtp_wrap.gen_sep.u_smu_axi_xbar`. The crossbar-port trackers and points reset
 and are disabled on the cold reset and on the primary SMC-clock reset
 (`rst_primary_smc_clk_n_o`, the crossbar's reset), which can fall while the
 cold reset stays high; the window-programming points follow the cold reset
@@ -497,29 +497,26 @@ release is the event that check fails on
 prints `INFO-SMU-SMC-MMIO-RESET-CG` with `outcome=answered`. Owner:
 `smu_ic_reset_smc_multi_domain_test`. Its in-flight reads are the line
 fetches the four harts issue to 0x0 after trapping on the all-zero SMC ROM
-the leaf stages (its testlist entry gives no `+smc_rom_image`). The bench
-draws the JTAG period per seed from 32, 40 and 48 ns (`randomize_timing`),
-and a regression gives the owner a random seed, so the goal cell is not hit
-at every seed. At 48 ns the owner fails on the check and samples nothing
-(LINKED-ISSUE #4254). At 32 ns and 40 ns the cool leg's primary reset clears
-the stale reads and the cell is hit; no run at either period left the cell
-unhit without failing. The runs behind this are three seeds at 32 ns, four
-at 40 ns and three at 48 ns; the seeds were picked by their JTAG draw, and
-their other timing draws were not swept.
+the leaf stages (its testlist entry gives no `+smc_rom_image`). The fuse and
+warm legs follow the IC_RESET override order of the programmer guide
+(`doc/programmer/src/dtp-programming.adoc`, "IC_RESET Overrides"): each
+asserts the cool override while its own override is held, so the primary
+reset of the cool override clears the reads that leg leaves stale before the
+cluster leaves reset, whatever JTAG period the bench draws per seed (32, 40
+or 48 ns, `randomize_timing`). The harts fetch 0x0 again after each cool
+leg, so the warm leg also finds a read outstanding. The runs behind this are
+one seed at each of 32 and 48 ns, each hitting both cells. When each leg
+releases its own override before the cool leg, the 48 ns seed fails on the
+check with `outcome=answered`.
 
 [cols="2,5",options="header",]
 |===
 |Point / covergroup |What it sees
-|`smu_smc_mmio_reset_cg` |`cp_kind_op_outcome`: kind (the `warm_reset_n` or the `fuse_reset_n` override of `jtag_smc_reset_ctrl` held at ovrd 1, val 0 when the uncore reset falls with the primary reset high) x op (a CPU MMIO read, or write, outstanding at that edge) x outcome (no stale response reached the cluster after the release). One cell: `fuse_rd_no_stale_response`. A reset with both ops outstanding records each op. An op's record is the earliest reset that left it stale. Sampled at the outcome; every outcome prints `INFO-SMU-SMC-MMIO-RESET-CG` with its kind, op, outcome and, for no stale response, the mechanism (`by=primary_reset`, `isolate_flush` or `before_release`)
+|`smu_smc_mmio_reset_cg` |`cp_kind_op_outcome`: kind (the `warm_reset_n` or the `fuse_reset_n` override of `jtag_smc_reset_ctrl` held at ovrd 1, val 0 when the uncore reset falls with the primary reset high) x op (a CPU MMIO read, or write, outstanding at that edge) x outcome (no stale response reached the cluster after the release). Two cells: `fuse_rd_no_stale_response` and `warm_rd_no_stale_response`. A reset with both ops outstanding records each op. An op's record is the earliest reset that left it stale. Sampled at the outcome; every outcome prints `INFO-SMU-SMC-MMIO-RESET-CG` with its kind, op, outcome and, for no stale response, the mechanism (`by=primary_reset`, `isolate_flush` or `before_release`)
 |===
 
 Cells no stimulus reaches, and so not in the covergroup:
 
-* Warm kind: the owner resets the fuse domain before the warm domain, and
-  the reads that leg leaves stale stay unanswered until the SEP scratch SRAM
-  zeroing ends, after the warm leg at every JTAG period the bench draws. A
-  warm cell needs a CPU MMIO read issued after the fuse leg and outstanding
-  at the warm leg's reset.
 * Write op: the all-zero SMC ROM issues no CPU MMIO store. A write cell needs
   an SMC ROM image that stores over MMIO before an IC_RESET leg.
 
@@ -684,7 +681,7 @@ Every group quotes the draw of its owning entry in its `*Class*` line and carrie
 |===
 |Coverpoint |Bins and crosses |Sampled signal |Owning tests |Reach
 |`cp_image_pair` |image (TEST_DEV, PROD) x pair class (no bit set, one `SIP_DIS` bit, one `SYS_DIS` bit, one bit in each, every bit) = 10 cells, the classes of the owner's preload set, one testlist entry per file (`sep_efuse_map.rdl`, `LC_DISABLE`, `SIP_DIS`, `SYS_DIS`) |`lc_state_o`, read X-strict at the rise of `sep_fuse_sense_done_o` and counted at the gate's fall when every walked posture agrees with the stated one, carries the image of every cell (TEST_DEV 0xF0, PROD 0xE1: `{~raw[3:0], raw[3:0]}` of the raw state, `hw/sys/sep/regs/gen/adoc/blocks/sep_efuse_map.adoc`, `LC_STATE`, the raw encodings the `lifecycle_controller.adoc` lifecycle state encodings table); `lcc_feat_ctrl_o`, read at the same edge, carries the pair class of six cells, the undemoted profile row of the file's image (`lifecycle_controller.adoc`, the per-LC-state feature control profile): under TEST_DEV every group reads `~(SIP_DIS.x \| SYS_DIS.x)` per bit, so the no-bit file (`sep_efuse_shadow_lc_test_dev.preload`) reads all ones, the one-`SIP_DIS`-bit file (`sep_efuse_shadow_lc_test_dev_sip_dis_sep_dbg.preload`) reads bit 0 clear, the one-`SYS_DIS`-bit file (`sep_efuse_shadow_lc_test_dev_sys_dis_chiplet_dbg.preload`) bit 1 clear, the one-in-each file (`sep_efuse_shadow_lc_test_dev_sip_dis_sep_dbg_sys_dis_chiplet_dbg.preload`) bits 0 and 1 clear and the every-bit file (`sep_efuse_shadow_lc_test_dev_dis_all.preload`) every bit clear, the `SIP_DIS` and `SYS_DIS` words the owner reads back under the no-bit file confirming that file's pair; under PROD the debug groups read F whatever the pair holds and Function reads `~(SIP_DIS.FUNC \| SYS_DIS.FUNC)`, so the every-bit file (`sep_efuse_shadow_lc_prod_dis_all.preload`) reads the Function bits [63:48] clear; the four remaining PROD cells, the no-bit, one-`SIP_DIS`-bit, one-`SYS_DIS`-bit and one-in-each files (`sep_efuse_shadow_lc_prod.preload`, `sep_efuse_shadow_lc_prod_sip_dis_sep_dbg.preload`, `sep_efuse_shadow_lc_prod_sys_dis_chiplet_dbg.preload`, `sep_efuse_shadow_lc_prod_sip_dis_sep_dbg_sys_dis_chiplet_dbg.preload`), set no `SIP_DIS` or `SYS_DIS` bit in the Function group, so all four read the Function bits [63:48] set and the same word on every port, on every scope the owner reads and on every read-back (the debug bits of the pair move nothing under PROD and the SEP debug STAP is shut; the SEP eFuse shadow registers hold a different `SIP_DIS` and `SYS_DIS` word per file, but no port, no scope the owner reads and no read-back of the PROD runs exposes them), so for those four cells alone the pair class is the file name of the `+sep_shadow_reg_preload` plusarg the owner's testlist entry sets, read once at time 0 with `$value$plusargs("sep_shadow_reg_preload=%s", ...)` as `efuse_shadow_regs.sv` reads it (the time-0 plusarg read of a sampler is the `skip_fuse_sense_q` initial of `hw/sys/sep/dv/cov/sv/sep_fcov.sv`) and read at the same `sep_fuse_sense_done_o` rise; a word that matches no row samples nothing |`smu_lc_disable_vector_matrix_test` |10 of 10 on every regression: one cell per pinned entry
-|`cp_posture` |path (the four the owner walks: SMC fabric bridge, SEP debug STAP, DFT secure SIB, I/O STAP) x posture (open, shut) = 8 cells, the posture the profile table gives the file's image and pair (`lifecycle_controller.adoc`, profile table and DTP path feature gates) |`lcc_feat_ctrl_o`, read at the rise of `sep_fuse_sense_done_o`; the counters `dtp_smc_dbg_ar_count_o`, `dtp_smc_dbg_aw_count_o` and `dtp_smc_dbg_b_count_o`; the STAP taps `tb_stap_io_tms`, `tb_stap_sep_tms`, `tb_stap_io_tdo_oen` and `tb_stap_sep_host_tdo_oen` (the `dtp` port `jtag_stap_sep_host_tdo_oen_o`, tapped through `u_dut.u_smu.u_dtp` as the owner reads it); the SIB select `tb_dft_secure_select`; `jtag_tms`; each path counted at the fall of `tb_fcov_gate`, at the posture the `lcc_feat_ctrl_o` word read at the rise of `sep_fuse_sense_done_o` states, only when the activity since the image sample agrees: a STAP open with a host TMS edge and its TDO enable high and shut with neither, the fabric bridge open when the three counters all moved and shut when none moved, the SIB open when its select was high and shut when it never was, a shut posture also needing a `jtag_tms` edge in the window |`smu_lc_disable_vector_matrix_test` |8 of 8 on every regression: the stated posture of the four paths under the ten entries
+|`cp_posture` |path (the four the owner walks: SMC fabric bridge, SEP debug STAP, DFT secure SIB, I/O STAP) x posture (open, shut) = 8 cells, the posture the profile table gives the file's image and pair (`lifecycle_controller.adoc`, profile table and DTP path feature gates) |`lcc_feat_ctrl_o`, read at the rise of `sep_fuse_sense_done_o`; the counters `dtp_smc_dbg_ar_count_o`, `dtp_smc_dbg_aw_count_o` and `dtp_smc_dbg_b_count_o`; the STAP taps `tb_stap_io_tms`, `tb_stap_sep_tms`, `tb_stap_io_tdo_oen` and `tb_stap_sep_host_tdo_oen` (the `dtp` port `jtag_stap_sep_host_tdo_oen_o`, tapped through `u_dut.u_smu.u_sep_dtp_wrap.u_dtp` as the owner reads it); the SIB select `tb_dft_secure_select`; `jtag_tms`; each path counted at the fall of `tb_fcov_gate`, at the posture the `lcc_feat_ctrl_o` word read at the rise of `sep_fuse_sense_done_o` states, only when the activity since the image sample agrees: a STAP open with a host TMS edge and its TDO enable high and shut with neither, the fabric bridge open when the three counters all moved and shut when none moved, the SIB open when its select was high and shut when it never was, a shut posture also needing a `jtag_tms` edge in the window |`smu_lc_disable_vector_matrix_test` |8 of 8 on every regression: the stated posture of the four paths under the ten entries
 |===
 
 ==== `smu_lc_sigint_cg`
@@ -698,7 +695,7 @@ Every group quotes the draw of its owning entry in its `*Class*` line and carrie
 [cols="2,6,3,3,2",options="header"]
 |===
 |Coverpoint |Bins and crosses |Sampled signal |Owning tests |Reach
-|`cp_bit_rail` |bit of the 4-bit state (4) x rail (p, n) = 8 cells; hold length in `clk_smu_i` cycles (0, the pinned window on every seed and a drawn hold of 0; short, 1 to 2047; long, 2048 to 4095, the top of the drawn 0 to 4095) = 3 cells, the recovery on release being the checker's verdict; 11 cells in all (`lifecycle_controller.adoc`, "Overrides and Final Gates (SEC_DIS)", the signal-integrity fail-closed item) |`lc_sigint_inject_i`, `smc_lc_state_in_o` (the bench tap of `u_dut.u_smu.sep_lc_state`, the pair the inject forces), `lc_sigint_err_o`, sampled at the fall of `lc_sigint_inject_i[0]` when `lc_sigint_err_o` rose under the inject and the pair had the two rails of the selected bit equal and every other bit legal; the hold counted from the gate's rise at the start of the hold |`smu_lc_sigint_fail_closed_test` |`bit0_n` and `zero` on every seed (the pinned window); the seven other bit-rail cells drawn at P 1/8 per seed, each reached over merged regressions (about 3 three-seed regressions expected); `short_1_2047` and `long_2048_4095` at P 1/2 per seed
+|`cp_bit_rail` |bit of the 4-bit state (4) x rail (p, n) = 8 cells; hold length in `clk_smu_i` cycles (0, the pinned window on every seed and a drawn hold of 0; short, 1 to 2047; long, 2048 to 4095, the top of the drawn 0 to 4095) = 3 cells, the recovery on release being the checker's verdict; 11 cells in all (`lifecycle_controller.adoc`, "Overrides and Final Gates (SEC_DIS)", the signal-integrity fail-closed item) |`lc_sigint_inject_i`, `smc_lc_state_in_o` (the bench tap of `u_dut.u_smu.u_sep_dtp_wrap.sep_lc_state`, the pair the inject forces), `lc_sigint_err_o`, sampled at the fall of `lc_sigint_inject_i[0]` when `lc_sigint_err_o` rose under the inject and the pair had the two rails of the selected bit equal and every other bit legal; the hold counted from the gate's rise at the start of the hold |`smu_lc_sigint_fail_closed_test` |`bit0_n` and `zero` on every seed (the pinned window); the seven other bit-rail cells drawn at P 1/8 per seed, each reached over merged regressions (about 3 three-seed regressions expected); `short_1_2047` and `long_2048_4095` at P 1/2 per seed
 |===
 
 ==== `smu_secure_tm_window_cg`
