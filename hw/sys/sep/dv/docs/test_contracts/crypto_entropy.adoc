@@ -2508,7 +2508,8 @@ grades that latch (CHK-STATUS-E). PIC source 16 reads 1 only when a status bit
 and its enable bit are both set, and a TRNG reset returns `INTR_ENABLE` to 0.
 So an entry that grades source 16 for an `INTR_STATUS` bit writes 1 to the
 `INTR_ENABLE` bit of that source after every TRNG reset and before the
-stimulus. `sep_esrc_autotune_detune_test` writes the `AUTOTUNE_FAIL` enable bit only and grades only that source.
+stimulus. `sep_esrc_autotune_detune_test` writes the `AUTOTUNE_FAIL` enable bit only and grades only that source,
+and grades source 16 at 0 for an `INTR_TEST` pulse of the disabled `PERSISTENT_FAILURE` source.
 * *Test data only.* All drawn data is test data. Keys, key shares, IV seeds and
 ABR seeds come from a fixed table of published test constants. The seed picks
 the table row and never the bytes. No document quotes a per-seed value as
@@ -4642,6 +4643,7 @@ windows trip the alert but gives no latency.
 . Off leg. Read `INTR_STATUS.AUTOTUNE_FAIL` and `GENERATOR_k_HEALTH_STATUS`. Both read 0 (`CTRL-TUNE-OFF`).
 . Error injection. Drive stuck1 on lane k for one burst, with `balanced` on the other lanes. Expected response: the status of lane k latches and `AUTOTUNE_FAIL` stays 0. Read `ALERT_SUMMARY_FAIL_COUNTS.ANY_FAIL_COUNT` before the burst and after it, and log both (`INFO-ESRC-ANY-FAIL-GEN`); the same two reads surround each burst of the failure leg.
 . Return to clean noise for the first clean gap. Count the probe changes from the start of the burst to the end of the gap, sample the probe, and read `AUTOTUNE_FAIL`, `GENERATOR_k_HEALTH_STATUS`, `INTR_STATUS` and PIC source 16 (CHK-TUNE-OFF-NOIRQ: `AUTOTUNE_FAIL` 0 and source 16 at 0).
+. Disabled source. With `INTR_ENABLE` still `AUTOTUNE_FAIL` only, write `INTR_TEST.PERSISTENT_FAILURE`, read `INTR_STATUS` and PIC source 16, write 1 to `INTR_STATUS.PERSISTENT_FAILURE`, then read `INTR_STATUS` and PIC source 16 again (CHK-TUNE-OFF-NOIRQ: source 16 at 0 with the bit set, then the bit and source 16 at 0; control CTRL-TUNE-OFF-NOIRQ: the bit reads 1 after the pulse).
 . Write 1 to the set bits of `GENERATOR_k_HEALTH_STATUS`.
 . Ignored leg. Write `CTRL` with `MODULE_ENABLE` = 1 and `AUTOTUNE_ENABLE` = 1. Sample the detune probe as p0.
 . Write `DETUNE` = m3 and wait one window with clean noise. Sample the detune probe.
@@ -4674,7 +4676,7 @@ windows trip the alert but gives no latency.
 |CHK-TUNE-IRQ
 |With `INTR_ENABLE` = `AUTOTUNE_FAIL` only and autotune on, `INTR_STATUS.AUTOTUNE_FAIL` is 1 after each autotune burst (`entropy_source.rdl` `AUTOTUNE_FAIL`: a per-generator health-test failure while automatic detuning is enabled; `INTR_ENABLE.AUTOTUNE_FAIL`). A DUT that does not raise the bit fails. Anchor: `INTR_STATUS` readback. Evidence: `CHK-TUNE-IRQ PASS lane=<k> burst=<i> autotune_fail=1`.
 |CHK-TUNE-OFF-NOIRQ
-|After the autotune-off burst and its clean gap, `INTR_STATUS.AUTOTUNE_FAIL` reads 0 and PIC source 16 reads 0, with `AUTOTUNE_FAIL` the only enabled source (`entropy_source.rdl` `AUTOTUNE_FAIL` and `INTR_ENABLE`). A DUT that raises the bit with autotune off, or drives source 16 from a disabled source, fails. Anchor: `INTR_STATUS` readback and the probe bit. Controls: CTRL-TUNE-OFF-NOIRQ, the bit is set by the autotune bursts of the same leaf, and CTRL-TUNE-PIC16-LIVE, the line rises and drops with `PERSISTENT_FAILURE` before the legs.
+|After the autotune-off burst and its clean gap, `INTR_STATUS.AUTOTUNE_FAIL` reads 0 and PIC source 16 reads 0, with `AUTOTUNE_FAIL` the only enabled source (`entropy_source.rdl` `AUTOTUNE_FAIL` and `INTR_ENABLE`). Then, with that enable unchanged, an `INTR_TEST.PERSISTENT_FAILURE` pulse sets the disabled `PERSISTENT_FAILURE` status bit and PIC source 16 stays 0 (`pic16_disabled`), and a write of 1 to that bit reads it back 0 with source 16 at 0 (`hw/ip/entropy_source/regs/entropy_source.rdl:193-194`, `:212-243`; `hw/sys/sep/doc/interrupts.adoc:110-112`). A DUT that raises the bit with autotune off, drives source 16 from a disabled source, or keeps the cleared bit, fails. Anchor: `INTR_STATUS` readback and the probe bit. Controls: CTRL-TUNE-OFF-NOIRQ, the bit is set by the autotune bursts of the same leaf and the pulse reads `PERSISTENT_FAILURE` 1 (`pf_disabled_set`), and CTRL-TUNE-PIC16-LIVE, the line rises and drops with `PERSISTENT_FAILURE` enabled before the legs. Evidence: `CTRL-TUNE-OFF-NOIRQ seen: seed=<n> pf_disabled_set=1 intr_status_pf=<s>` and `CHK-TUNE-OFF-NOIRQ PASS: seed=<n> lane=<k> autotune_fail=0 pic16=0 intr_status=<s> pf_disabled_set=1 pic16_disabled=0 pf_after_clear=0 pic16_after_clear=0 intr_enable=0x00100000`.
 |CHK-TUNE-W1C
 |After each autotune burst and its clean gap, a write of 1 to `INTR_STATUS.AUTOTUNE_FAIL` reads it back 0 and PIC source 16 reads 0 (`entropy_source.rdl`: the status fields are write-one-to-clear). A DUT that keeps the bit or the line fails. Anchor: `INTR_STATUS` readback and the probe bit. Control: CTRL-TUNE-W1C, the bit read 1 after the generator status clear and before the write, so the clear of the generator status does not clear it.
 |CTRL-TUNE-PIC16-LIVE

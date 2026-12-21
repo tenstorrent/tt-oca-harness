@@ -91,8 +91,15 @@ Checkers:
                     line 0 after the clear.
   CHK-TUNE-OFF-NOIRQ after the autotune-off burst INTR_STATUS.AUTOTUNE_FAIL = 0
                     and PIC source 16 reads 0: AUTOTUNE_FAIL is the only enabled
-                    source (entropy_source.rdl:168-169). Controls: CHK-TUNE-IRQ
-                    sets the bit in the same leaf, and CTRL-TUNE-PIC16-LIVE.
+                    source (entropy_source.rdl:168-169). Then, with that enable
+                    unchanged, an INTR_TEST pulse of PERSISTENT_FAILURE (a
+                    disabled source) leaves PIC source 16 at 0 (pic16_disabled),
+                    and its write-one clear reads the bit back 0 with the line 0
+                    (entropy_source.rdl:193-194, :212-243;
+                    hw/sys/sep/doc/interrupts.adoc:110-112). Controls:
+                    CHK-TUNE-IRQ sets the bit in the same leaf,
+                    CTRL-TUNE-PIC16-LIVE, and the pulse reads
+                    PERSISTENT_FAILURE 1 (pf_disabled_set).
   CHK-TUNE-W1C      after each autotune burst and its clean gap, a write of 1 to
                     AUTOTUNE_FAIL reads it back 0 and PIC source 16 reads 0
                     (entropy_source.rdl:145-151, woclr). Control: the bit reads 1
@@ -702,8 +709,29 @@ class sep_esrc_autotune_detune_test(sep_base_test):
         out.update(
             changes=len(changes), after=after, fail=fail, gen=gen, intr=intr, pic16=self._pic16()
         )
+        out.update(await self._disabled_source())
         await self._clear_status(clear_autotune=False)
         return out
+
+    async def _disabled_source(self) -> dict:
+        """With INTR_ENABLE = AUTOTUNE_FAIL only, pulse PERSISTENT_FAILURE and clear it.
+
+        The status bit sets with its enable clear and PIC source 16 stays 0
+        (entropy_source.rdl:193-194, :212-243; hw/sys/sep/doc/interrupts.adoc:110-112).
+        """
+        wr, rd = self.esrc._wr, self.esrc._rd
+        await wr(A_INTR_TEST, M_PF_TEST)
+        pf_intr = await rd(A_INTR_STATUS) & M_INTR_STATUS
+        pic16_disabled = self._pic16()
+        await wr(A_INTR_STATUS, M_PF)
+        pf_clr = await rd(A_INTR_STATUS) & M_INTR_STATUS
+        return {
+            "pf_set": int(bool(pf_intr & M_PF)),
+            "pf_intr": pf_intr,
+            "pic16_disabled": pic16_disabled,
+            "pf_clr": int(bool(pf_clr & M_PF)),
+            "pic16_clr": self._pic16(),
+        }
 
     async def _ignored_leg(self, manual: dict) -> dict:
         W = self.plan.window
@@ -890,15 +918,35 @@ class sep_esrc_autotune_detune_test(sep_base_test):
         self._ok("TUNE-OFF", ok, **fields)
         live = ctrl_auto_fail and self.line_live
         self._ctrl("TUNE-OFF-NOIRQ", live, ctrl_auto_fail=ctrl_auto_fail, line_live=self.line_live)
+        pf_set = off.get("pf_set", "na")
+        if not off["reason"]:
+            self._ctrl(
+                "TUNE-OFF-NOIRQ",
+                pf_set == 1,
+                pf_disabled_set=pf_set,
+                intr_status_pf=f"0x{off['pf_intr']:08x}" if "pf_intr" in off else "na",
+            )
         noirq = {
             "lane": self.plan.lane,
             "autotune_fail": off.get("fail", "na"),
             "pic16": off.get("pic16", "na"),
             "intr_status": f"0x{off['intr']:08x}" if "intr" in off else "na",
+            "pf_disabled_set": pf_set,
+            "pic16_disabled": off.get("pic16_disabled", "na"),
+            "pf_after_clear": off.get("pf_clr", "na"),
+            "pic16_after_clear": off.get("pic16_clr", "na"),
+            "intr_enable": f"0x{M_AUTOTUNE_EN:08x}",
         }
         if off["reason"]:
             noirq["reason"] = off["reason"]
-        quiet = not off["reason"] and off.get("fail") == 0 and off.get("pic16") == 0
+        quiet = (
+            not off["reason"]
+            and off.get("fail") == 0
+            and off.get("pic16") == 0
+            and off.get("pic16_disabled") == 0
+            and off.get("pf_clr") == 0
+            and off.get("pic16_clr") == 0
+        )
         self._ok("TUNE-OFF-NOIRQ", quiet, **noirq)
 
     def _grade_ignored(self, ign: dict, manual: dict) -> None:
