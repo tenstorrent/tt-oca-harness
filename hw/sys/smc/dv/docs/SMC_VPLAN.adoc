@@ -32731,9 +32731,11 @@ injections and the injected physical read error (after the injected guard error 
 first and after the secure-test refusal the clear runs alone, as the base walk had them: the
 bench forces an input of the read interface for those two and a released input holds the forced
 value until its driver next changes, which the clear does for the guard error and nothing does
-for the constant-driven secure-test input; a bench limit, not a cell); and the order of the four
-illegal Zeroer encodings; every encoding is walked in every run and the Zeroer injection stays
-from `IDLE` as the procedure pins it; each cell is graded by `CHK-STATE-FAULT` (the request
+for the constant-driven secure-test input; a bench limit, not a cell); the order of the four
+illegal Zeroer encodings; and the order of the eight live Zeroer legs (each illegal encoding
+injected in `ST_ISSUE_ADDR` and in `ST_ISSUE_DATA` of a clear); every encoding is walked in
+every run, from `IDLE` and both issue states on the Zeroer; each cell is graded by
+`CHK-STATE-FAULT` (the request
 suppressed in the
 corrupted cycle, the fail-closed state, the recovery and the legal operation afterwards; its line
 carries the drawn cells), a Zeroer cell by its own `CHK-ZEROER-START-CONTROL` first (its line
@@ -32770,6 +32772,15 @@ carries the drawn order); 3 seeds per regression (`reseed = 3`).
 * Zeroer: all four illegal encodings (`0b011`, `0b101`, `0b110`, `0b111`) must
   enter the absorbing `ERROR` state, hold it for at least two further cycles with
   busy high, `intp` low and both AXI valids low, and only a cold reset escapes it.
+* Zeroer live: each illegal encoding is also forced while a clear of 4 KiB is in
+  `ST_ISSUE_ADDR` and while it is in `ST_ISSUE_DATA`, on a rising edge at which
+  that state's AXI channel (AW, W) completes a handshake, so the valid the
+  corrupted state drops has already been accepted; busy stays high and `intp`
+  low in the corrupted cycle, the FSM enters `ERROR` and holds it for 64 cycles
+  with busy high and `intp` low, `CTRL_STATUS` reports busy, and a cold reset
+  escapes it (`zeroer.adoc`, State Machine: `ST_ERROR` is entered from any
+  illegal state encoding and holds the zeroer busy, with no interrupt, until
+  reset).
 * Each of the four "start write is ignored in `ERROR`" legs has its own live
   control, run immediately before its injection: the pass-all inbound/outbound
   output filters are programmed, then the same `CTRL_STATUS` write (`INT_EN`,
@@ -32807,8 +32818,8 @@ records that.
 
 [arabic]
 . Wait for fuse-sense-done. The three blocks below (the program block, steps 3
-  and 4; the read block, step 5; the Zeroer block, steps 6 and 7) run in the
-  drawn block order.
+  and 4; the read block, step 5; the Zeroer block, steps 6 to 8) run in the drawn
+  block order.
 . Run a legal program command, confirm completion, and record a read-back that is
   not the illegal-state sentinel; the cycles its request stays valid are the
   request window of the program path.
@@ -32852,6 +32863,14 @@ records that.
   ignored for 200 cycles with the responder write count unchanged, and only a cold reset escapes it.
   Then assert cold reset and confirm the escape to `IDLE` with `CTRL_STATUS` clear. The cold reset
   also clears the filters; the next encoding's control re-programs them.
+. Error injection, after the four `IDLE` legs, in the drawn order of the eight live legs. Point:
+  the Zeroer FSM state flops, through the `tb_zeroer_state_inject` hook. Kind: an illegal
+  encoding forced on the first rising edge at which the FSM is in `ST_ISSUE_ADDR` with an AW
+  handshake, or in `ST_ISSUE_DATA` with a W handshake, of a clear of 4 KiB at the output-fabric
+  address, the filters programmed to pass all first.
+  Expected response: busy high and `intp` low in the corrupted cycle, `ERROR` reached and held
+  64 cycles with busy high and `intp` low, `CTRL_STATUS` reporting busy; then assert cold reset
+  and confirm the escape to `IDLE`.
 
 *Checkers*:
 
@@ -32859,7 +32878,7 @@ records that.
 |===
 |Checker |Description
 |`CHK-ZEROER-START-CONTROL` |Emitted once per illegal Zeroer encoding in the drawn order, immediately before that encoding's injection: with the pass-all output filters programmed and the Zeroer in `IDLE` with `DEST_ADDR`/`SIZE` set, the `CTRL_STATUS` start write raises busy with the FSM seen outside `IDLE` during the busy interval and never in `ERROR`, the SYS_OUT responder counts exactly one write beat of zero at `DEST_ADDR`, and the FSM returns to `IDLE` with `CTRL_STATUS` busy clear -- so the SYS_OUT write path is measured open under the filter configuration the deny that follows runs under
-|`CHK-STATE-FAULT` |At the drawn block order, encoding assignment, live injection cycles and read recovery orders (carried by its line), eFuse `00`/`11` fail closed on both the program and the read path, with done and status set in `EFUSE_PROGRAM_CTRL` / `EFUSE_READ_CTRL`, and a legal operation completes without error afterwards; a new legal request clears a prior read error and an injected read error sets the status; Zeroer `011`/`101`/`110`/`111` each enter the absorbing error state from `IDLE`, report busy in `CTRL_STATUS`, ignore the `CTRL_STATUS` start write that their own control had just run from `IDLE` over a path shown open (state, busy, `intp`, AXI valids and the responder write count all unchanged), and only a cold reset escapes it
+|`CHK-STATE-FAULT` |At the drawn block order, encoding assignment, live injection cycles and read recovery orders (carried by its line), eFuse `00`/`11` fail closed on both the program and the read path, with done and status set in `EFUSE_PROGRAM_CTRL` / `EFUSE_READ_CTRL`, and a legal operation completes without error afterwards; a new legal request clears a prior read error and an injected read error sets the status; Zeroer `011`/`101`/`110`/`111` each enter the absorbing error state from `IDLE`, report busy in `CTRL_STATUS`, ignore the `CTRL_STATUS` start write that their own control had just run from `IDLE` over a path shown open (state, busy, `intp`, AXI valids and the responder write count all unchanged), and only a cold reset escapes it; each Zeroer encoding injected in `ST_ISSUE_ADDR` and `ST_ISSUE_DATA` of a live clear enters and holds `ERROR` with busy high and no interrupt until the cold reset
 |===
 
 
