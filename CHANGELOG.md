@@ -85,6 +85,15 @@ minor release it updates.
 - Each SMC `RESET_VECTOR` reads the boot address the straps select until
   software writes it, and a primary reset returns it there. While warm reset
   is asserted the cluster's reset vector is the selected address (#4535).
+- I2C controller: clearing `CTRL.ENABLEHOST` during a transaction ends it with
+  a STOP, which raises `INTR_STATE.CMD_COMPLETE`, and `STATUS.HOSTIDLE` returns
+  to 1 after that STOP. The byte in progress and its acknowledge complete. A
+  read byte is NACKed. After an acknowledged read address or read byte, the
+  controller first reads the byte the target is sending and NACKs it. A START
+  not yet begun is not issued, and entries not yet started stay in the FMT
+  FIFO. Before, the controller released SCL and SDA with no STOP. A target that
+  commits a write at its STOP, such as an EEPROM page write, acts on the bytes
+  sent before the clear (#4481).
 
 ### Fixed
 

@@ -2011,13 +2011,15 @@ and that flag must behave as a register.
 |`smc_i2c_controller_scl_events_test` |3 |Another device on SCL, at each point of a controller transfer where the controller has released it,
 must be answered the way `i2c_controller_fsm` specifies for that point.
 |`smc_i2c_controller_disable_stop_test` |3 |A controller that has started a transaction owns the bus until it gives a STOP; if software clears
-`CTRL.ENABLEHOST` with the transaction still open, the controller gives that STOP itself.
+`CTRL.ENABLEHOST` with the transaction still open, the controller gives that STOP itself, after the
+byte in progress, from a read it NACKs, and in place of a repeated START not yet begun.
 |`smc_telemetry_buffer_overflow_test` |3 |Drive telemetry receiver 0 past each of its two bounded stores, the message buffer and the assembly
 buffer, and check what the register documentation says happens at each bound.
 |`smc_i2c_controller_queue_shapes_test` |3 |Six shapes of the controller's format queue that no other leaf writes. Every other controller leaf
 queues one transaction at a time, gives it a STOP, and drains the receive FIFO while the read runs.
 |`smc_i2c_controller_rx_hold_test` |3 |Reads longer than the controller's receive FIFO, left undrained: the controller holds SCL low
-before the ACK or NACK of a byte the full FIFO cannot take, and no byte is lost.
+before the ACK or NACK of a byte the full FIFO cannot take, and no byte is lost; a cleared
+`CTRL.ENABLEHOST` ends a hold with a NACK and a STOP.
 |`smc_i2c_controller_edge_timing_test` |3 |Test the controller's decisions that depend on how SCL and SDA move relative to each other. It
 samples the two lines through matching synchronisers, so some decisions arise only when both lines
 move on the same clock, or when SCL falls after the controller has already seen a stretch.
@@ -51611,7 +51613,7 @@ draws nothing from the seed.
 * Data-phase injections land after the address was acknowledged, so each leaves a START entry in the acquisition FIFO, checked per injection rather than as a total.
 * The acknowledge slots are injected after rather than during. The target owns SDA while it acknowledges, so a controller physically cannot release SDA for a STOP in the middle of one; attempting it wedges the bus rather than testing anything.
 * The target-disable leg holds the target in a named state before it clears the enable, rather than waiting a number of bit periods from a poll. The bench stops clocking at a chosen payload bit, so the target waits for the next bit for as long as the bench chooses, and the ACK Control Mode leg leaves it stretching until software answers. A delay measured from a poll of `STATUS` returns some cycles after the event it waits for, and how many depends on the traffic of the run, so a poll-timed disable lands in a seed-dependent state; holding the target in a named state removes that dependence.
-* The controller-disable leg opens with a clean write from controller I2C0 that target I2C1 must acquire (the same write, with the same polls, is the recovery write that closes the leg), queues an address and 4 data bytes on I2C0, clears `CTRL` host enable once `STATUS.HOSTIDLE` reads 0, requires `STATUS.HOSTIDLE` to read 1 again, and closes with a second clean write that the target must acquire. No document gives the effect of a cleared `CTRL.ENABLEHOST` on a write in flight: `hw/ip/i2c/regs/i2c.rdl` gives `CTRL.ENABLEHOST` only its mode table, and `hw/ip/i2c/doc/index.adoc` covers only a read held for RX FIFO space ("Software clears `CTRL.ENABLEHOST`. The held byte and the rest of the read entry are dropped with `INTR_STATE.RX_OVERFLOW`. No STOP is added: the transfer ends only with a STOP its own entry carries."). The idle that follows the disable is also what a transaction that ran to its end leaves. So the number of queued data bytes target I2C1 acquired, read 200 `clk_smc_i` after that idle (a bench bound), is logged as an observation and is not a pass/fail term. Each clean write of this leg is followed by three bounded polls that fail on expiry: `STATUS.HOSTIDLE` reads 0 (400 polls, 40 `clk_smc_i` apart), `STATUS.HOSTIDLE` reads 1 again (400 polls, 200 `clk_smc_i` apart), and the target's acquisition FIFO shows a data byte (400 polls, 40 `clk_smc_i` apart). The first rests on a bench premise: the two queued bytes take about 18 bit times of the timing the leg programs, longer than one poll period, so a poll falls inside the transaction. No document bounds the time from an `FDATA` write to the controller leaving idle, or from a byte's acknowledge to the acquisition FIFO; the other two polls wait for the event itself.
+* The controller-disable leg opens with a clean write from controller I2C0 that target I2C1 must acquire (the same write, with the same polls, is the recovery write that closes the leg), queues an address and 4 data bytes on I2C0, clears `CTRL` host enable once `STATUS.HOSTIDLE` reads 0, requires `STATUS.HOSTIDLE` to read 1 again, and closes with a second clean write that the target must acquire. The clear is graded against "Clearing CTRL.ENABLEHOST" in `hw/ip/i2c/doc/index.adoc`: the entry in progress completes, later entries stay queued, and the controller ends the transaction with a STOP of its own. Read 200 `clk_smc_i` after that idle (a bench bound), the target's acquisition FIFO must hold the START with the queued address first, then a prefix of fewer than all 4 queued data bytes, then exactly one STOP as the last word; `HOST_FIFO_STATUS.FMTLVL` must equal 4 less the data bytes acquired; `CONTROLLER_EVENTS` and `INTR_STATE.CONTROLLER_HALT` must be clear; `INTR_STATE.CMD_COMPLETE`, cleared before the transaction was queued, must be set; and the recovery write's address word must carry a START, not a repeated START. How many data bytes are acquired depends on when the `CTRL` write lands against the bit time and is logged. Each clean write of this leg is followed by three bounded polls that fail on expiry: `STATUS.HOSTIDLE` reads 0 (400 polls, 40 `clk_smc_i` apart), `STATUS.HOSTIDLE` reads 1 again (400 polls, 200 `clk_smc_i` apart), and the target's acquisition FIFO shows a data byte (400 polls, 40 `clk_smc_i` apart). The first rests on a bench premise: the two queued bytes take about 18 bit times of the timing the leg programs, longer than one poll period, so a poll falls inside the transaction. No document bounds the time from an `FDATA` write to the controller leaving idle, or from a byte's acknowledge to the acquisition FIFO; the other two polls wait for the event itself.
 * Every leg opens and closes with a clean transaction. The opening one is the positive control -- without it a sweep against an unreachable instance would satisfy every "nothing was acquired" check vacuously -- and the closing one is the recovery proof.
 * Each injection waits for the target to report itself between transactions before the next begins, so one transaction's tail cannot land in the next one's acquisition window.
 
@@ -51633,7 +51635,7 @@ Drive `smc_i2c_protocol_interruption_test_seq`. Each checker below is a named co
 |`CHK-I2C2-INTR-ADDR-PHASE` |The address-phase sweep on I2C2
 |`CHK-I2C2-INTR-DATA-PHASE` |The data-phase sweep on I2C2
 |`CHK-I2C2-INTR-TARGET-DISABLE` |The same states on I2C2
-|`CHK-I2C0-INTR-HOST-DISABLE` |Controller I2C0 drove a clean write that target I2C1 acquired; with a queued format-FIFO transaction started (`STATUS.HOSTIDLE` read 0) `CTRL` host enable was cleared and `STATUS.HOSTIDLE` read 1 again; and the controller then drove a clean write that the target acquired. A controller that cannot reach the target, one that never leaves or never returns to idle within the poll bounds (bench bounds), or one that cannot run a transaction afterwards fails it. Whether the queued transfer was cut short is not graded: no document gives that behaviour (specification question #4383), and the count of acquired data bytes is only logged
+|`CHK-I2C0-INTR-HOST-DISABLE` |Controller I2C0 drove a clean write that target I2C1 acquired; with a queued format-FIFO transaction started (`STATUS.HOSTIDLE` read 0) `CTRL` host enable was cleared and `STATUS.HOSTIDLE` read 1 again. The target acquired the START and the queued address first and then a prefix of the queued data bytes that left at least one entry queued, `HOST_FIFO_STATUS.FMTLVL` read the queued count less the bytes acquired, `CONTROLLER_EVENTS` and `INTR_STATE.CONTROLLER_HALT` stayed clear, the transaction ended with exactly one STOP, the last word acquired, with `INTR_STATE.CMD_COMPLETE` set, and the recovery write reached the target after a START
 |===
 
 *Pass Criteria*: all ten checkers hold after their compares and every sequence assert holds. Enrolled in: `all`, `hosted`.
@@ -51641,14 +51643,13 @@ Drive `smc_i2c_protocol_interruption_test_seq`. Each checker below is a named co
 *Scope limit*: The acknowledge slots are injected after rather than during: the target owns SDA
 while it acknowledges, so a controller cannot release SDA for a STOP in the middle of one, and
 attempting it wedges the bus rather than testing anything. Address-phase injections claim only
-that the instance can still run a clean transaction, since nothing is acquired there. The
-controller-disable leg does not show that clearing `CTRL` host enable cuts a write in flight: no
-document gives that behaviour, so the leaf holds the DUT to none. It grades the clean write
-before, the return of `STATUS.HOSTIDLE` to 1 after the disable, and the clean write after. The
-count of queued data bytes the target acquired is a logged observation; whether the `CTRL` write
-lands before the last queued byte is on the wire depends on the SEP_IN write latency against the
-bit time the leg programs, and the 200 `clk_smc_i` between the controller's idle and the
-acquisition FIFO read are a bench bound. The clean writes of this leg wait on bounded polls (400
+that the instance can still run a clean transaction, since nothing is acquired there. In the
+controller-disable leg, how many queued data bytes reach the target is logged; the leg requires
+fewer than all 4, and fails as a missed placement otherwise, since a `CTRL` write that lands in the
+entry carrying `FDATA.STOP` leaves only that entry's own STOP. Where the write lands depends on the
+SEP_IN write latency against the bit time the leg programs; a write that lands before the START
+has begun puts nothing on the bus and fails the leg's START-first check. The 200 `clk_smc_i` between the
+controller's idle and the acquisition FIFO read are a bench bound. The clean writes of this leg wait on bounded polls (400
 polls each); the poll for `STATUS.HOSTIDLE` 0 rests on the bench premise that a transaction of
 about 18 bit times outlasts one poll period of 40 `clk_smc_i` plus one SEP_IN read, and its
 failure text names that premise.
@@ -52971,7 +52972,8 @@ draws nothing from the seed.
 * SCL falling while a repeated START or the STOP is being set up, or both lines low while the STOP is held, means the controller could not issue its control symbol before another device took the bus; the design reports it as arbitration loss through `ctrl_symbol_failed`. The STOP hold lasts only until the controller sees SDA rise, so that leg takes SDA on the STOP's setup rise and keeps it low when the controller releases it, then takes SCL as well once past the setup.
 * SCL held low across a rise the controller expects is a stretch: in the setup of a first START, the setup of a repeated START, the pulse of its own acknowledge and the setup of the STOP. Each transfer then has to complete with the target's data intact and no event raised.
 * SCL held low past `TIMEOUT_CTRL` in bus mode halts the controller with `CONTROLLER_EVENTS.BUS_TIMEOUT`, which is then checked as a register: a word of zeros and a word of ones that strobes only the top byte lane, so its own lane carries a one it is not enabled to take, must both leave it set, and only a written one clears it.
-* The controller disabled while held in the setup of a repeated START: the restart it was about to issue is still pending, and it must not reach the bus. The bench target has to see one START for the transfer, not two.
+* The controller disabled while held in the setup of a repeated START: the restart it was about to issue is still pending, and it must not reach the bus. The bench target has to see one START for the transfer, not two, and the controller ends the transaction with a STOP of its own that raises `INTR_STATE.CMD_COMPLETE`.
+* The STOP that a cleared `CTRL.ENABLEHOST` makes, lost: the enable is cleared inside the offset byte of a write, and SCL is pulled low by the second bench driver as that STOP is set up. `CONTROLLER_EVENTS.ARBITRATION_LOST` must be raised. After a bus recovery, `FIFO_CTRL.FMTRST`, the event cleared and the enable set again, the next write must run once: the target sees one START and one STOP, its data lands, and `HOST_FIFO_STATUS.FMTLVL` reads 0 2000 controller clock cycles later, with no second frame.
 * Every point is placed by counting edges on the pads -- the START, the Nth SCL rise, or the fall after it -- so each lands in the same state on every run. Each leg re-enables the controller from scratch and returns the bus to idle afterwards, clocking the target out of any byte a halted transfer left it in.
 
 SDA changing while the controller holds a pulse high is not driven here; `smc_i2c_controller_control_symbol_test` covers it, in the pulses the controller receives (`SDA_UNSTABLE`) and in those it drives (`SDA_INTERFERENCE`).
@@ -52983,7 +52985,8 @@ SDA changing while the controller holds a pulse high is not driven here; `smc_i2
 . Error injection. Point: the SCL line on the `tb_i2c0_*` pads (and SDA as well in the STOP hold), at an edge counted from the START. Kind: a pull low by the second bench driver during a held-high pulse or in the setup of a repeated START or the STOP, or a hold across an expected rise. Expected response: `SCL_INTERFERENCE` for a pull during a held-high pulse, `ARBITRATION_LOST` for a pull in the setup of the repeated START or the STOP, and a completed transfer with the target's data intact for a hold across an expected rise. For each point: re-enable the controller, arm the injector, and queue the write or the write-restart-read.
 . Require the response of that point; return the bus to idle.
 . Error injection. Point: the SCL line, with `TIMEOUT_CTRL` armed in bus mode. Kind: SCL held low past the timeout. Expected response: `CONTROLLER_EVENTS.BUS_TIMEOUT` raised. Run the retain checks on it.
-. Hold SCL in the setup of a repeated START, disable the controller during the hold, and require it to go idle with a single START seen by the target.
+. Hold SCL in the setup of a repeated START, disable the controller during the hold, and require it to go idle with a single START and one STOP seen by the target and `INTR_STATE.CMD_COMPLETE` set.
+. Error injection. Point: the SCL line, at the setup of the STOP that clearing `CTRL.ENABLEHOST` inside a write makes. Kind: a pull low by the second bench driver. Expected response: `ARBITRATION_LOST`. Recover the bus, reset the format FIFO, clear the event, re-enable, and require the next write to run once with its data intact.
 
 *Checkers*:
 
@@ -52994,10 +52997,11 @@ SDA changing while the controller holds a pulse high is not driven here; `smc_i2
 |`CHK-I2C-CTRL-SYMBOL-FAILED` |SCL falling in the setup of a repeated START or of the STOP, and both lines low in the STOP hold, each raised `ARBITRATION_LOST`
 |`CHK-I2C-CTRL-STRETCH-POINTS` |SCL held across each of the four expected rises, and each transfer then completed with the target's data intact and no event
 |`CHK-I2C-CTRL-BUS-TIMEOUT` |SCL held past the bus timeout raised `BUS_TIMEOUT`, which survived zeros and a disabled lane and cleared only on a written one
-|`CHK-I2C-CTRL-PENDING-RESTART` |The controller disabled with a repeated START pending went idle without issuing it
+|`CHK-I2C-CTRL-PENDING-RESTART` |The controller disabled with a repeated START pending went idle without issuing it, after a STOP of its own that raised `INTR_STATE.CMD_COMPLETE`
+|`CHK-I2C-CTRL-DISABLE-STOP-ABORT` |SCL pulled low as the STOP a cleared `CTRL.ENABLEHOST` made was set up raised `ARBITRATION_LOST`; after a bus recovery, `FMTRST` and the event cleared, the next write ran once with one STOP, its data landed and `FMTLVL` read 0
 |===
 
-*Pass Criteria*: all five checkers hold after their compares and every sequence assert holds.
+*Pass Criteria*: all six checkers hold after their compares and every sequence assert holds.
 Enrolled in: `all`, `hosted`.
 
 *Scope limit*: SDA changing while the controller holds a pulse high is not driven here;
@@ -53014,7 +53018,7 @@ Enrolled in: `all`, `hosted`.
 
 *Source Module*: `smc_i2c_controller_disable_stop_test`
 
-*BFM / Model*: `SmcI2cEepromSlave` on the `tb_i2c0_*` pads as the target and a pad watcher counting STOPs; observation on the pads, `INTR_STATE`, `CONTROLLER_EVENTS` and `STATUS`
+*BFM / Model*: `SmcI2cEepromSlave` on the `tb_i2c0_*` pads as the target and a pad watcher counting SCL rises, SCL falls, SCL high widths, SDA falls, STARTs and STOPs; observation on the pads, `INTR_STATE`, `CONTROLLER_EVENTS`, `STATUS`, `HOST_FIFO_STATUS`, `RDATA` and the target's memory
 
 *Run mode*: one testlist entry in `testlists/i2c.toml`; groups `all`, `hosted`; `run_modes` `smoke`;
 `timeout_sec` 1800; tags `ci`, `i2c`; seed 1; tool Verilator (cocotb).
@@ -53022,7 +53026,7 @@ Enrolled in: `all`, `hosted`.
 *Randomization*: RAND-NONE: directed, every stimulus value is pinned by the entry and the sequence
 draws nothing from the seed.
 
-*Objective*: A controller that has started a transaction owns the bus until it gives a STOP; if software clears `CTRL.ENABLEHOST` with the transaction still open, the controller gives that STOP itself.
+*Objective*: A controller that has started a transaction owns the bus until it gives a STOP; if software clears `CTRL.ENABLEHOST` with the transaction still open, the controller gives that STOP itself, after the byte in progress, from a read it NACKs, and in place of a repeated START not yet begun.
 
 *Test Coverage*:
 
@@ -53030,7 +53034,15 @@ draws nothing from the seed.
 * The controller parked mid-transaction. When the format FIFO runs dry without a STOP, `STATUS.FMTEMPTY` sets, `STATUS.HOSTIDLE` stays clear and the controller holds SCL low. Clearing the enable there must put one STOP on the pads, raise `INTR_STATE.CMD_COMPLETE`, release both pads and return the controller to idle.
 * The controller halted on a NACK, the case the theory of operation describes: the address nobody on the bench bus answers is NACKed, `CONTROLLER_EVENTS.NACK` sets, `INTR_STATE.CONTROLLER_HALT` is raised, SCL is held low and the byte queued behind the address keeps `STATUS.FMTEMPTY` clear. Clearing the enable there must put one STOP on the pads, raise `CMD_COMPLETE` and release both pads; the controller returns to idle once the halt events are cleared.
 * `INTR_STATE.CMD_COMPLETE` is raised only when the controller finishes a STOP or a repeated START (`i2c.rdl`), so it tells a STOP the controller made from any other edge on the pads, and the bench target must count exactly one STOP after each disable.
-* The enable cleared between two format entries of a transfer in flight is not driven: no document states whether a STOP follows there, and the `CHK-I2C-CTRL-DISABLE-STOP-POP` token that graded it is withdrawn.
+* The enable cleared during a transfer, graded against "Clearing CTRL.ENABLEHOST" in `hw/ip/i2c/doc/index.adoc`. Each leg places the clear at a pad or register event (an SCL rise counted from the leg's first, the SCL fall after a counted rise, `CONTROLLER_EVENTS.NACK`, `STATUS.FMTEMPTY`, or `STATUS.HOSTIDLE` reading 0). Every leg but the first-START one requires one STOP on the pads and at the target and `INTR_STATE.CMD_COMPLETE`; every leg requires both pads reading 1 once `STATUS.HOSTIDLE` is set, no SCL rise after the STOP and no complete SCL high pulse shorter than the shortest of `THIGH`, `TSU_STA` and `TSU_STO`. A clean write follows each leg.
+** Inside the address byte, the offset byte and the first data byte of a five-entry write: that byte and its acknowledge finish, the STOP follows, the entry in progress leaves the format FIFO and later entries stay, and only the bytes sent are written.
+** Inside the entry that carries `FDATA.STOP`: exactly one STOP, after the last byte.
+** As soon as `CONTROLLER_EVENTS.NACK` reads 1 for an absent address: one STOP, with the byte queued behind the address kept.
+** Inside the first byte of a four-byte read, and of a read entry carrying `FDATA.RCONT`: that byte finishes, is NACKed and lands in the RX FIFO, the target's SDA is released, the STOP follows and the read entry stays.
+** Inside an acknowledged read address, and parked after one, with the target sending: the controller reads one byte, NACKs it, stores it in the RX FIFO and drives the STOP within a bound.
+** The same two clears with `CTRL.ENABLEHOST` set again inside the byte the target then sends (SCL rise 31), each run after a four-byte read cut short in its first byte and after a complete one-byte read, because the controller reads that byte without loading a count from the format FIFO: the byte is still NACKed and stored, the STOP follows with `CMD_COMPLETE`, `FMTLVL` reads 0 and `HOSTIDLE` sets.
+** In the setup of the first START, stretched by a long `TIMING2.TSU_STA`: no START and no edge on either pad, both entries stay, and no `CMD_COMPLETE`.
+** With SCL low before a repeated START, stretched by a long `TIMING0.TLOW`: no repeated START, the read address is not sent as data, the STOP follows and both read entries stay.
 
 *Test Procedure*:
 
@@ -53038,6 +53050,7 @@ draws nothing from the seed.
 . Bring up I2C0 as a host with the bench EEPROM target on the pads.
 . Queue a START and address and an offset byte with no STOP; wait for `STATUS.FMTEMPTY` and require SCL low and `STATUS.HOSTIDLE` clear. Clear `CTRL.ENABLEHOST` and require a STOP on the pads, `CMD_COMPLETE`, one STOP at the target, both pads released and an idle controller.
 . Error injection. Point: the controller's format FIFO. Kind: a START and an address no device on the bench bus answers, with an offset byte queued behind it. Expected response: `CONTROLLER_EVENTS.NACK` set with `STATUS.HOSTIDLE` clear, `STATUS.FMTEMPTY` clear, `INTR_STATE.CONTROLLER_HALT` set and SCL low. Clear `CTRL.ENABLEHOST` and require a STOP on the pads, `CMD_COMPLETE`, one STOP at the target and both pads released; clear the controller events and the FIFOs and require an idle controller.
+. For each mid-transfer leg above, re-enable the controller, load the target's memory, start the pad watcher, queue the entries, clear `CTRL.ENABLEHOST` at the leg's point (and set it again at the re-enable leg's point), wait for `STATUS.HOSTIDLE`, require the leg's result, then reset the FIFOs and run a clean write.
 
 *Checkers*:
 
@@ -53046,13 +53059,25 @@ draws nothing from the seed.
 |Checker |Description
 |`CHK-I2C-CTRL-DISABLE-STOP-HALTED` |Clearing the enable with the controller halted on a NACKed address made one STOP on the pads, raised `CMD_COMPLETE` and released both pads
 |`CHK-I2C-CTRL-DISABLE-STOP-IDLE` |Clearing the enable with the controller parked mid-transaction made one STOP on the pads, raised `CMD_COMPLETE`, released both pads and returned the controller to idle
+|`CHK-I2C-CTRL-DISABLE-STOP-MID-WRITE` |Clearing the enable inside the address byte, the offset byte and the first data byte of a write let that byte and its acknowledge finish, then made one STOP with `CMD_COMPLETE`, `FMTLVL` 4, 3 and 2, no controller event and only the bytes sent written
+|`CHK-I2C-CTRL-DISABLE-STOP-STOP-ENTRY` |Clearing the enable inside the entry that carries `FDATA.STOP` made exactly one STOP, after the last byte, with `CMD_COMPLETE`, `FMTLVL` 0 and every byte written
+|`CHK-I2C-CTRL-DISABLE-STOP-NACK-TAIL` |Clearing the enable as soon as `CONTROLLER_EVENTS.NACK` read 1 made one STOP with `CMD_COMPLETE`, `FMTLVL` 1 and `HOSTIDLE` set
+|`CHK-I2C-CTRL-DISABLE-STOP-MID-READ` |Clearing the enable inside the first byte of a four-byte read let that byte finish, NACKed it and made one STOP with `CMD_COMPLETE`; the byte landed in the RX FIFO and the read entry stayed
+|`CHK-I2C-CTRL-DISABLE-STOP-RCONT-READ` |Clearing the enable inside the first byte of a read entry carrying `FDATA.RCONT` NACKed that byte anyway and made one STOP, so the target released SDA and both pads read 1
+|`CHK-I2C-CTRL-DISABLE-STOP-READ-ADDR` |Clearing the enable inside an acknowledged read address, and with the controller parked after one, made it read the byte the target was sending, NACK it, store it in the RX FIFO and make one STOP, with `HOSTIDLE` set within the bound
+|`CHK-I2C-CTRL-DISABLE-STOP-READ-REENABLE` |Setting the enable again inside the byte a cleared read address left the target sending, after a four-byte read cut short and after a one-byte read, did not stop the NACK: the byte was stored, one STOP with `CMD_COMPLETE` followed, `FMTLVL` read 0 and `HOSTIDLE` set
+|`CHK-I2C-CTRL-DISABLE-STOP-PRE-START` |Clearing the enable during the setup of the first START left both pads untouched, issued no START, kept both entries and raised no `CMD_COMPLETE`
+|`CHK-I2C-CTRL-DISABLE-STOP-RESTART` |Clearing the enable with SCL low before a repeated START issued no repeated START and sent no address as data; one STOP with `CMD_COMPLETE` followed and both read entries stayed
 |===
 
-*Pass Criteria*: both checkers hold after their compares and every sequence assert holds.
+*Pass Criteria*: all eleven checkers hold after their compares and every sequence assert holds.
 Enrolled in: `all`, `hosted`.
 
-*Scope limit*: The enable cleared between two format entries of a transfer in flight is not driven,
-because no document states whether a STOP follows there; the token that graded it is withdrawn.
+*Scope limit*: Each point is placed on a pad edge or a register poll, so a clear that lands within
+a few cycles of an SCL edge is not driven. Hybrid mode, with `CTRL.ENABLETARGET` also set, is not
+driven. A clear that lands after SCL has been released for a repeated START, before SDA falls, is
+not driven; `hw/ip/i2c/doc/index.adoc` gives its result, one more SCL clock with SDA high before
+the STOP.
 
 '''''
 
@@ -53396,6 +53421,7 @@ draws nothing from the seed.
 * `TIMEOUT_CTRL` in bus mode with `EN = 1`, armed once `STATUS.RXFULL` is set, with a `VAL` well below the hold.
 ** The hold must end with `CONTROLLER_EVENTS.BUS_TIMEOUT`, SCL and SDA released, `STATUS.HOSTIDLE` set and `INTR_STATE.CONTROLLER_HALT` raised.
 ** After `FIFO_CTRL.FMTRST`, a written one to the event and a drain of the bytes read before the hold, which must be the first bytes in order, a four-byte read must complete with one STOP and no event.
+* `CTRL.ENABLEHOST` cleared during a hold of a read entry longer than the FIFO and without `FDATA.STOP`. The held byte must be dropped with `INTR_STATE.RX_OVERFLOW` and NACKed, one STOP must follow at the pads and the target with no SCL rise after it, the target must have seen exactly the FIFO depth's worth of read bytes acknowledged and the held one NACKed, `INTR_STATE.CMD_COMPLETE`, cleared during the hold, must be set, both lines must be released, and `HOST_FIFO_STATUS.RXLVL` must stay at the FIFO depth.
 
 *Test Procedure*:
 
@@ -53413,12 +53439,11 @@ draws nothing from the seed.
 |`CHK-I2C-CTRL-RX-HOLD-RCONT` |Three chained read entries read by a slow reader returned every byte in order, acknowledged all but the last, and ended in one STOP
 |`CHK-I2C-CTRL-RX-HOLD-STRETCH-TIMEOUT` |With the stretch timeout armed, a hold of many times `VAL` raised no `STRETCH_TIMEOUT` and no controller event
 |`CHK-I2C-CTRL-RX-HOLD-BUS-TIMEOUT` |With the bus timeout armed, the hold ended in `BUS_TIMEOUT` with both lines released and the controller halted; after `FMTRST`, the event's written one and a drain, the next read completed
+|`CHK-I2C-CTRL-RX-HOLD-DISABLE` |Clearing `CTRL.ENABLEHOST` during a hold dropped the held byte with `RX_OVERFLOW`, NACKed it and made one STOP with `CMD_COMPLETE` and no SCL rise after it; the bytes already in the RX FIFO stayed and both lines were released
 |===
 
-*Pass Criteria*: all five checkers hold after their compares and every sequence assert holds.
+*Pass Criteria*: all six checkers hold after their compares and every sequence assert holds.
 Enrolled in: `all`, `hosted`.
-
-*Scope limit*: Clearing `CTRL.ENABLEHOST` during a hold is not driven.
 
 '''''
 
@@ -57588,8 +57613,8 @@ names them for their Phase 3 users.
 |<<smc-vplan-area-reset,RESET>>
 |Reset-epoch rule of the CPU MMIO port (`SMC_MMIO_STALE_RESPONSE_AFTER_CLUSTER_RESET`)
 |Monitor (`OCAH_SVA_ASSERT`)
-|`hw/sys/smc/dv/tb/smc_cpu_mmio_epoch_sva.sv`, bound into every `smc_4core_cpu` of the SMC bench (`tb_top.sv`) and of the SMU bench (`tb_wrapper_top.sv`), on the cluster side of `u_mmio_axi_isolate`. On `clk_i`, disabled while `rst_isolate_ni` (the primary reset) is low. A cluster-only reset, the uncore reset `rst_uncore_ni` falling with the primary reset high, makes every CPU MMIO read and write the cluster had accepted and not seen answered stale; once the uncore reset is released, no R or B beat for a stale transaction reaches the cluster (`cpu.adoc`, "CPU AXI Isolation": the isolate drains the outstanding transactions before the reset takes effect, and the force-mode flush discards late responses until isolation is released). The rule grades every uncore reset fall with the primary reset high, the JTAG IC_RESET fuse and warm overrides included; `cpu.adoc`, "Reset-Domain Crossing", accepts the asynchronous warm-reset path on the ground that a watchdog timeout is followed by a cold reset, which no IC_RESET override is (LINKED-ISSUE #4254). Per ID, same-ID responses return in order, so a beat on an ID with a stale count is stale; a stale beat taken while the uncore reset is still asserted only retires the record. The primary reset and the isolate flush `isolate_flush_i` clear the records and fire nothing; after a flush a late beat that reaches the cluster once the isolation is released is not graded. The rule judges a beat one edge after it, so the `INFO-SMC-MMIO-EPOCH` line of the beat prints first. Each cluster-only reset prints `INFO-SMC-MMIO-EPOCH: cluster-only reset` with what was in flight and already stale; the final block prints `CHK-SMC-MMIO-EPOCH` with the cluster resets, those with traffic, the stale beats after release and the cleared records. Its events feed `smu_smc_mmio_reset_cg` (`SMU_FCOV.adoc`)
-|Every SMC and SMU leaf that elaborates `smc_4core_cpu`; the rule has something to judge only where a cluster-only reset finds CPU MMIO traffic outstanding. Owner: `smu_ic_reset_smc_multi_domain_test` in the SMU bench, whose IC_RESET fuse leg resets the cluster with the four boot fetches to 0x0 outstanding (the leaf stages the all-zero SMC ROM). At a JTAG period of 48 ns their responses reach the cluster after the warm leg is released and the rule fails the leaf (LINKED-ISSUE #4254); the period is drawn per seed, so a regression seed can draw it; at 32 ns and 40 ns the cool leg's primary reset clears them first
+|`hw/sys/smc/dv/tb/smc_cpu_mmio_epoch_sva.sv`, bound into every `smc_4core_cpu` of the SMC bench (`tb_top.sv`) and of the SMU bench (`tb_wrapper_top.sv`), on the cluster side of `u_mmio_axi_isolate`. On `clk_i`, disabled while `rst_isolate_ni` (the primary reset) is low. A cluster-only reset, the uncore reset `rst_uncore_ni` falling with the primary reset high, makes every CPU MMIO read and write the cluster had accepted and not seen answered stale; once the uncore reset is released, no R or B beat for a stale transaction reaches the cluster (`cpu.adoc`, "CPU AXI Isolation": the isolate drains the outstanding transactions before the reset takes effect, and the force-mode flush discards late responses until isolation is released). The rule grades every uncore reset fall with the primary reset high, the JTAG IC_RESET fuse and warm overrides included; `cpu.adoc`, "Reset-Domain Crossing", states that the asynchronous warm-reset path does not wait for the drain, and closes it for the watchdog with the cold reset the platform follows it with; for the IC_RESET overrides, `dtp-programming.adoc`, "IC_RESET Overrides", has the tool stop the SMC CPU accesses, or assert the cool or cold override, before it releases the fuse or warm override, so a stale beat after an IC_RESET release means the stimulus broke that order. Per ID, same-ID responses return in order, so a beat on an ID with a stale count is stale; a stale beat taken while the uncore reset is still asserted only retires the record. The primary reset and the isolate flush `isolate_flush_i` clear the records and fire nothing; after a flush a late beat that reaches the cluster once the isolation is released is not graded. The rule judges a beat one edge after it, so the `INFO-SMC-MMIO-EPOCH` line of the beat prints first. Each cluster-only reset prints `INFO-SMC-MMIO-EPOCH: cluster-only reset` with what was in flight and already stale; the final block prints `CHK-SMC-MMIO-EPOCH` with the cluster resets, those with traffic, the stale beats after release and the cleared records. Its events feed `smu_smc_mmio_reset_cg` (`SMU_FCOV.adoc`)
+|Every SMC and SMU leaf that elaborates `smc_4core_cpu`; the rule has something to judge only where a cluster-only reset finds CPU MMIO traffic outstanding. Owner: `smu_ic_reset_smc_multi_domain_test` in the SMU bench, whose IC_RESET fuse leg resets the cluster with the four boot fetches to 0x0 outstanding (the leaf stages the all-zero SMC ROM). The fuse and warm legs follow the IC_RESET override order: each asserts the cool override while its own override is held, so the primary reset of the cool override clears the stale reads before the cluster leaves reset, at each JTAG period the bench draws (32, 40 and 48 ns). The owner therefore guards the documented order: each record it opens is cleared by a primary reset, and the rule fails it only if a leg releases its own override before the cool override. No leaf reaches the post-release path with an isolate flush: `smc_cpu_mmio_read_wedge_test` and `smc_cpu_mmio_write_wedge_test` in the SMC bench reset the cluster through `CPU_CTRL.RESET_CTRL` in timeout force mode with one CPU MMIO access in flight, and the rule holds that record past the release with no stale beat (`cleared=0`); no leaf logs a record that the isolate flush clears
 |<<smc-vplan-area-reset,RESET>>
 |Reset-protocol assertions, FLR cool reset (`SMC_FLR_ONE_PULSE_PER_EDGE`, `SMC_FLR_HOLD_ZERO_NO_PULSE`, `SMC_FLR_COOL_PAD_PULLS_LOW`, `SMC_FLR_COOL_PAD_UNDRIVEN`)
 |Monitor (`OCAH_SVA_ASSERT`)

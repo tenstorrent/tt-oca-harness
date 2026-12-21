@@ -3,8 +3,9 @@
 """Another device on SCL, at each point of an I2C controller transfer.
 
 SCL pulled low early, SCL falling or both lines low around a control symbol,
-SCL held across an expected rise, SCL held past the bus timeout, and a disable
-while a repeated START is pending -- each placed by counting edges on the pads.
+SCL held across an expected rise, SCL held past the bus timeout, a disable
+while a repeated START is pending, and a disable whose STOP another device
+aborts -- each placed by counting edges on the pads.
 """
 
 from __future__ import annotations
@@ -22,12 +23,13 @@ class smc_i2c_controller_scl_events_test(smc_base_test):
 
     required_evidence = (
         "CHK-I2C-CTRL-BUS-TIMEOUT",
+        "CHK-I2C-CTRL-DISABLE-STOP-ABORT",
         "CHK-I2C-CTRL-PENDING-RESTART",
         "CHK-I2C-CTRL-SCL-INTERFERENCE",
         "CHK-I2C-CTRL-STRETCH-POINTS",
         "CHK-I2C-CTRL-SYMBOL-FAILED",
     )
-    min_evidence = 5
+    min_evidence = 6
 
     auto_protocol_vip = False
 
