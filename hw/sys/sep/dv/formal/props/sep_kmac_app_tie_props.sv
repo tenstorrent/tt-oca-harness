@@ -3,7 +3,7 @@
 //
 // Application-interface tie of the SEP KMAC (sep_kmac_app_tie.sby, top kmac_wrapper).
 // kmac_wrapper ties every hardware application interface of the OpenTitan KMAC to 0
-// (hw/sys/sep/rtl/kmac_wrapper.sv:212). The kmac_app FSM enters its application states only from
+// (hw/sys/sep/rtl/kmac_wrapper.sv:213). The kmac_app FSM enters its application states only from
 // StIdle on a granted application request (vendor/lowRISC/opentitan/upstream/hw/ip/kmac/rtl/
 // kmac_app.sv:541-543), so app_active_o (kmac_app.sv:1366) never rises. ERR_CODE code 0x03
 // (ErrSwIssuedCmdInAppActive, kmac_pkg.sv:486) is raised only by a software command while
