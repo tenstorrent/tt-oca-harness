@@ -4630,14 +4630,14 @@ windows trip the alert but gives no latency.
 *Test Procedure*:
 
 [arabic]
-. Draw the plan from the seed: lane k (0 to 11), the window W, the three clean-gap lengths, the non-zero masks m1 and m2 (m1 differs from m2), and the non-zero mask m3 that is not all ones (its 12-bit complement m3c is then non-zero). Log the plan.
+. Draw the plan from the seed: lane k (0 to 11), the window W, the three clean-gap lengths, the non-zero masks m1 and m2 (m1 differs from m2), and the non-zero mask m3 that is not all ones (its 12-bit complement m3c is then non-zero) and differs from m2, so the m3 write moves `DETUNE` off the value the manual leg leaves. Log the plan.
 . Define the reset sequence: clear and set the TRNG bit of `SEP_RESET_CTRL.SW_RESET_N` (`TRNG_SW_RST_N`) with every other bit at the baseline of the leaf (0x20), and wait until `trng_reset_active_probe_o` and `trng_axi_isolated_probe_o` read 0 (a bounded wait; a timeout fails the leaf). Then write 1 to the eight defined bits of `INTR_ENABLE` (common rule "ESRC interrupt status").
 . Define the window count: one window is W strobes of `esrc_decor_valid_o`. Clean noise is `balanced` on all 12 lanes. A burst is one whole window (W strobes) of stuck1 on lane k, with `balanced` on the other lanes, then clean noise for the clean gap of the burst (gap x W + 1 strobes). A wait for c strobes is bounded at c + min(c, W) strobe periods plus 64 clocks; a timeout fails the check of its leg with `reason=timeout:<what>`. In every burst and its gap the leaf runs the lane-byte control of the common rule "Noise injection" (`CTRL-NOISE-BYTES`).
 . Run the reset sequence.
 . Run the clean start with the window W, with `ALERT_THRESHOLD` = 0 and `CTRL.AUTOTUNE_ENABLE` = 0 among its writes (common rule "Clean start"). The leaf logs the clean limits. No window of clean noise reaches them, and a burst fails them on lane k (W ones against `APT_PROPORTION_1BIT` = 3W/4, and a run of W words, at least 256, against `REPETITION_LIMIT` = 200). Measure the strobe period p (`INFO-ESRC-STROBE`).
 . Poll `MAIN_SM_STATUS.BOOT_PHASE_DONE` until it reads 1 (a bounded wait of 2W + 64 strobe periods; a timeout fails the leaf). Run the interrupt line control: write `INTR_ENABLE` = `PERSISTENT_FAILURE` only, write that bit to `INTR_TEST`, read `INTR_STATUS` (bit set) and PIC source 16 (1), write 1 to the bit and read both again (0 and 0), then write `INTR_ENABLE` = `AUTOTUNE_FAIL` only and read it back (CTRL-TUNE-PIC16-LIVE). Start recording every value change of the detune probe.
-. Manual leg. Write `RING_OSC_TUNE.DETUNE` = 0, read it back, and sample the detune probe four `clk_i` cycles after the readback.
-. Write `DETUNE` = m1, read it back, and sample the detune probe in the same way.
+. Manual leg. Write `RING_OSC_TUNE.DETUNE` = m1, read it back, and sample the detune probe four `clk_i` cycles after the readback.
+. Write `DETUNE` = 0, read it back, and sample the detune probe in the same way.
 . Write `DETUNE` = m2, read it back, and sample the detune probe in the same way.
 . Off leg. Read `INTR_STATUS.AUTOTUNE_FAIL` and `GENERATOR_k_HEALTH_STATUS`. Both read 0 (`CTRL-TUNE-OFF`).
 . Error injection. Drive stuck1 on lane k for one burst, with `balanced` on the other lanes. Expected response: the status of lane k latches and `AUTOTUNE_FAIL` stays 0. Read `ALERT_SUMMARY_FAIL_COUNTS.ANY_FAIL_COUNT` before the burst and after it, and log both (`INFO-ESRC-ANY-FAIL-GEN`); the same two reads surround each burst of the failure leg.

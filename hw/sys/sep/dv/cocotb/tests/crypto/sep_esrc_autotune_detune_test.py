@@ -40,7 +40,7 @@ other lanes. The detune select of each lane is read on ``esrc_detune_o``
 Randomization (``SepSeededRng`` from the run seed, drawn before the first
 stimulus): lane k, the window W (256, 512 or 2048), the three clean gaps (2, 3
 or 4 windows), the non-zero masks m1 != m2, the non-zero mask m3 that is not
-all ones (its complement m3c is non-zero), the ``balanced`` masks and
+all ones (its complement m3c is non-zero) and differs from m2, the ``balanced`` masks and
 permutation, the order of the divide values 0 to 5 (the divide-by-4 value never
 last, the SAMPLE_CLK_DIVIDE reset value never first), one divide value of 6 to
 the field maximum, the one enable (module or ring) of the one-enable step and
@@ -367,7 +367,7 @@ def draw_plan(seed: int) -> Plan:
     while m2 == 0 or m2 == m1:
         m2 = rng.getrandbits(NUM_LANES)
     m3 = 0
-    while m3 == 0 or m3 == DETUNE_BITS:
+    while m3 in (0, DETUNE_BITS, m2):
         m3 = rng.getrandbits(NUM_LANES)
     balanced = tuple(balanced_lanes(rng))
     div_order = list(range(len(DIV_RATIOS)))
