@@ -8,16 +8,16 @@ is active, then one DEMOTE_1 write for the no-bypass leg. The seed draws the AP
 region ``i``, the STEE region ``j``, their offsets (bits 54:19, not the region
 identity), the AxPROT values, the direction order, the offset of the
 ``>= 4 GiB`` alias (bits 54:32) and two LSU AxUSER values (12 bits, ``[11:4]``
-non-zero, ``[3:0]`` non-zero and distinct), which the LSU alternates. Offset
-bit 55 is fixed: 1 for AP, 0 for STEE; a second pass of each class flips it in
-the same region. Alias region 0 maps one SMU page to the same page with address
-bit 55 set, then to a page at or above 4 GiB with bit 55 clear. A third STEE
-pass clears the region valid bit. The SMU aperture holds its reset pair
-(``0x8000_0000``, size ``0x4000_0000``) until the last two legs. They move the
-pair, first to ``0x4100_0000``, size ``0x0100_0000`` (clear of the bench SMC
-aperture), then over AP region 0, and restore the reset pair after each. The
-seed also draws a word inside the moved window and the AP region 0 offset
-(bits 54:19, bit 55 set).
+non-zero, ``[3:0]`` distinct and neither 0 nor SEP's ID 0xF), which the LSU
+alternates. Offset bit 55 is fixed: 1 for AP, 0 for STEE; a second pass of
+each class flips it in the same region. Alias region 0 maps one SMU page to
+the same page with address bit 55 set, then to a page at or above 4 GiB with
+bit 55 clear. A third STEE pass clears the region valid bit. The SMU aperture
+holds its reset pair (``0x8000_0000``, size ``0x4000_0000``) until the last
+two legs. They move the pair, first to ``0x4100_0000``, size ``0x0100_0000``
+(clear of the bench SMC aperture), then over AP region 0, and restore the
+reset pair after each. The seed also draws a word inside the moved window and
+the AP region 0 offset (bits 54:19, bit 55 set).
 
 Contract (``hw/sys/sep/doc/fabric.adoc``, "Fabric Topology", "Transaction
 Routing" and its ``sep-outbound-attributes-table``, "Filtering and Protection";
@@ -94,15 +94,16 @@ Checkers:
                     pass with offset 0 predicts ``{0, a[18:0]}``. At the end of
                     the run the AW and AR beats that PR-OUT recorded from its
                     start, less those of the two logged legs (INFO-OUT-LOWADDR,
-                    INFO-SMU-MOVED) and of the responder-reply leg
-                    (CTRL-OUT-RESP-REACH), equal the admitted requests, so a PR-OUT
-                    beat outside every graded access fails.
+                    INFO-SMU-MOVED) and of the responder-reply leg (counted
+                    there by CTRL-OUT-RESP-REACH), equal the admitted requests,
+                    so a PR-OUT beat outside every graded access fails.
   CHK-OUT-SRC-ID    AxUSER[3:0] of every SMU-path capture equals SEP's ID,
                     0xF, and AxUSER[11:4] is 0 (reserved, "the harness drives
-                    them as 0", ``smu-composition.adoc:207-208``, under the
+                    them as 0", ``smu-composition.adoc:212-213``, under the
                     table that gives 0xF), while the LSU issues non-zero
                     AxUSER[11:4]; the line gives the values seen and the beat
-                    count. The W user
+                    count. The issued AxUSER of the grade is the value
+                    sampled on ``s_axi`` (CTRL-OUT-ISSUED-USER). The W user
                     of SMU-path writes is logged as INFO-OUT-WUSER: no contract
                     gives WUSER a meaning (``smu-composition.adoc``, USER
                     signals).
@@ -193,6 +194,11 @@ description and no legal-value rule. CTRL-SMU-MOVED: both registers read back
 the drawn pair (RDL field compare). INFO-SMU-MOVED: the response and the PR-OUT
 captures of an LSU read of the first and the last word of that window.
 
+CTRL-OUT-ISSUED-USER: every LSU access of the graded legs and of the
+responder-reply leg carries the drawn AxADDR, AxPROT and AxUSER, and on a write
+the ``lsu_attrs`` WUSER, at its ``s_axi`` handshake; CHK-OUT-CAPTURE,
+CHK-OUT-SRC-ID, CHK-OUT-USER and INFO-OUT-WUSER read those sampled values.
+
 Every access that a graded window covers is first issued and graded with the
 window closed; the window then covers one more identical access, graded again.
 """
@@ -201,7 +207,7 @@ from __future__ import annotations
 
 import cocotb
 import pyuvm
-from cocotb.triggers import ClockCycles
+from cocotb.triggers import ClockCycles, ReadOnly, RisingEdge
 from env.sep_axi_agent import SepAxiOp
 from env.sep_decode_resp import expected_unbacked
 from env.sep_fabric_common import (
@@ -350,7 +356,7 @@ SMU_WALK_PARK = 1 << 32
 # The moved SMU pair: base and size are software fields (sw = rw,
 # hw/sys/sep/regs/blocks/sep_cpu_ctrl/sep_cpu_ctrl.rdl:223-239). The window
 # sits above the SMC aperture of the SMC memory-model bench, 0x4000_0000 +
-# 16 MiB (hw/sys/sep/dv/tb/tb_top.sv:671-672), and below the reset SMU pair.
+# 16 MiB (hw/sys/sep/dv/tb/tb_top.sv:732-733), and below the reset SMU pair.
 SMU_MOVED_BASE = 0x4100_0000
 SMU_MOVED_SIZE = 0x0100_0000
 # A second moved pair, drawn on its own seeded stream so the other draws keep
@@ -639,10 +645,36 @@ class sep_fabric_outbound_route_attr_test(sep_base_test):
             user=user,
             attrs=lsu_attrs(addr, 3, write=write),
         )
-        await self.start_seq(seq)
+        await self._start_issued(seq, write=write, addr=addr, prot=prot, user=user)
         if not expect_okay and seq.resp_code != RESP_DECERR:
             self.env.axi_monitor.release_expected_decerr(1)
         return seq
+
+    async def _start_issued(self, seq, *, write: bool, addr: int, prot: int, user: int) -> dict:
+        """Run ``seq``; return the AxADDR, AxPROT and AxUSER (and WUSER) that ``s_axi`` carried.
+
+        CTRL-OUT-ISSUED-USER: the values sampled at the ``s_axi`` AW or AR (and
+        W) handshake equal the drawn AxADDR, AxPROT and AxUSER and the WUSER of
+        ``lsu_attrs``. The source-ID grade reads the sampled AxUSER, so it grades
+        what the DUT received. The result is also kept in ``self.issued``.
+        """
+        task = cocotb.start_soon(_issued_beat(write))
+        await self.start_seq(seq)
+        got = take_handshake(task)
+        want = {"addr": addr & S_AXI_ADDR_MASK, "prot": prot, "user": user}
+        if write:
+            want["wuser"] = SEP_SOURCE_ID
+        line = (
+            f"dir={'W' if write else 'R'} "
+            + " ".join(f"{k}=0x{v:x}/{_hx((got or {}).get(k))}" for k, v in want.items())
+            + " (drawn/s_axi)"
+        )
+        assert got is not None and all(got.get(k) == v for k, v in want.items()), (
+            f"CTRL-OUT-ISSUED-USER FAIL: {line}: s_axi did not carry the drawn request"
+        )
+        self.n_issued += 1
+        self.issued = got
+        return got
 
     async def _cell(
         self,
@@ -707,6 +739,7 @@ class sep_fabric_outbound_route_attr_test(sep_base_test):
         )
         if window:
             close_graded_window(self.logger)
+        issued = self.issued
         beats = self.out.since(mark)
         want = RESP_OKAY if expect_okay else RESP_DECERR
         assert seq.resp_code == want, (
@@ -723,8 +756,7 @@ class sep_fabric_outbound_route_attr_test(sep_base_test):
                 addr,
                 pred,
                 write=write,
-                prot=prot,
-                user=user,
+                issued=issued,
                 wdata=wdata,
                 beats=beats,
                 tag=cap_chk,
@@ -736,9 +768,14 @@ class sep_fabric_outbound_route_attr_test(sep_base_test):
         return sum(1 for b in self.out.since(mark) if b.ch in ("aw", "ar"))
 
     def _capture(
-        self, cls, addr, pred, *, write, prot, user, wdata, beats, tag="CHK-OUT-CAPTURE"
+        self, cls, addr, pred, *, write, issued, wdata, beats, tag="CHK-OUT-CAPTURE"
     ) -> None:
-        """CHK-OUT-CAPTURE (or ``tag``) of one admitted access."""
+        """CHK-OUT-CAPTURE (or ``tag``) of one admitted access.
+
+        ``issued`` is the ``_start_issued`` sample of the access: the AxPROT,
+        AxUSER and WUSER that ``s_axi`` carried.
+        """
+        prot, user = issued["prot"], issued["user"]
         ch = "aw" if write else "ar"
         addr_beats = [b for b in beats if b.ch == ch]
         w_beats = [b for b in beats if b.ch == "w"]
@@ -787,7 +824,7 @@ class sep_fabric_outbound_route_attr_test(sep_base_test):
                 "INFO-OUT-WUSER: class=%s dir=W wuser_issued=0x%03x wuser_seen=0x%03x "
                 "awuser_seen=0x%03x (no contract)",
                 cls,
-                SEP_SOURCE_ID,
+                issued["wuser"],
                 seen_w.user,
                 b.user,
             )
@@ -1003,7 +1040,9 @@ class sep_fabric_outbound_route_attr_test(sep_base_test):
                     user=SEP_SOURCE_ID,
                     attrs=lsu_attrs(addr, 3),
                 )
-                await self.start_seq(seq)
+                issued = await self._start_issued(
+                    seq, write=False, addr=addr, prot=_LSU_PROT, user=SEP_SOURCE_ID
+                )
                 beats = self.out.since(mark)
                 assert seq.resp_code == RESP_OKAY, (
                     f"CHK-OUT-RDATA FAIL: addr=0x{addr:x} resp={_rname(seq.resp_code)} "
@@ -1015,8 +1054,7 @@ class sep_fabric_outbound_route_attr_test(sep_base_test):
                     addr,
                     addr,
                     write=False,
-                    prot=_LSU_PROT,
-                    user=SEP_SOURCE_ID,
+                    issued=issued,
                     wdata=0,
                     beats=beats,
                 )
@@ -1192,6 +1230,7 @@ class sep_fabric_outbound_route_attr_test(sep_base_test):
         await self.filt.program(0, e0)
         await self.filt.program(1, e1)
         res = {}
+        seen_u = {}
         for write in self.tcfg.dirs():
             v = self.filt.model.verdict(c.translated, write=write, prot1=ns, user=0)
             assert v.allowed and v.fallthrough, (
@@ -1209,6 +1248,7 @@ class sep_fabric_outbound_route_attr_test(sep_base_test):
                 user=u,
             )
             res[write] = r
+            seen_u[write] = self.issued["user"]
         # Control: entry 0 with src_id 0 matches and refuses.
         e0c = FilterEntry(**{**vars(e0), "src_id": 0})
         await self.filt.program(0, e0c)
@@ -1230,7 +1270,7 @@ class sep_fabric_outbound_route_attr_test(sep_base_test):
         await self.filt.set_enabled(1, False)
         for write in self.tcfg.dirs():
             line = (
-                f"class={c.name} dir={'W' if write else 'R'} user_issued=0x{u:03x} "
+                f"class={c.name} dir={'W' if write else 'R'} user_issued=0x{seen_u[write]:03x} "
                 f"resp={_rname(res[write])} "
                 f"control_resp={_rname(ctl[write])}"
             )
@@ -1779,6 +1819,8 @@ class sep_fabric_outbound_route_attr_test(sep_base_test):
         self.n_expect = 0
         self.n_logged = 0
         self.n_cell = 0
+        self.n_issued = 0
+        self.issued: dict = {}
         self.hibit: dict[str, set] = {}
         self.src_grade = SepSrcIdGrade("OUT")
         self._stack_prot1 = {"ap": cfg.rng.getrandbits(1), "stee": cfg.rng.getrandbits(1)}
@@ -1835,9 +1877,15 @@ class sep_fabric_outbound_route_attr_test(sep_base_test):
         ), f"CHK-OUT-CAPTURE FAIL: {line}"
         self.logger.info("CHK-OUT-CAPTURE PASS: %s", line)
         why = self.src_grade.finish(min_nonzero_issued=2)
-        self.logger.info("%s", self.src_grade.chk_line())
+        self.logger.info("%s", self.src_grade.chk_line(min_nonzero_issued=2))
         assert why is None, f"CHK-OUT-CAPTURE FAIL: path=smu src_id {why}"
         self.logger.info("CHK-OUT-CAPTURE PASS: path=smu src_id %s", self.src_grade.summary())
+        self.logger.info(
+            "CTRL-OUT-ISSUED-USER OK: %d accesses carried the drawn AxADDR, AxPROT and AxUSER "
+            "(WUSER 0x%x on writes) at the s_axi handshake",
+            self.n_issued,
+            SEP_SOURCE_ID,
+        )
         self._chk_hibit()
 
     def _chk_hibit(self) -> None:
@@ -1858,6 +1906,40 @@ class sep_fabric_outbound_route_attr_test(sep_base_test):
             "0 and 1 for each bit-55 value"
         )
         self.logger.info("CHK-OUT-HIBIT PASS: %s", line)
+
+
+S_AXI_ADDR_MASK = 0xFFFF_FFFF  # s_axi_awaddr / s_axi_araddr are 32 bits (tb/sep_tb_signal_list.svh)
+
+
+def _pin(sig) -> int | None:
+    v = sig.value
+    return int(v) if v.is_resolvable else None
+
+
+async def _issued_beat(write: bool) -> dict[str, int | None]:
+    """AxADDR, AxPROT and AxUSER at the next ``s_axi`` AW or AR handshake, and on
+    a write the WUSER at the next W handshake; an X or Z field reads None.
+
+    Sampled in ReadOnly after each clock edge from the ``sep_uvm_top`` input
+    ports, so the values are the ones the DUT takes at the handshake.
+    """
+    top = cocotb.top
+    ch = "aw" if write else "ar"
+    ax = {f: getattr(top, f"s_axi_{ch}{f}") for f in ("valid", "ready", "addr", "prot", "user")}
+    got: dict[str, int | None] = {}
+    while "user" not in got or (write and "wuser" not in got):
+        await RisingEdge(top.clk_i)
+        await ReadOnly()
+        if "user" not in got and _pin(ax["valid"]) == 1 and _pin(ax["ready"]) == 1:
+            got.update({f: _pin(ax[f]) for f in ("addr", "prot", "user")})
+        if (
+            write
+            and "wuser" not in got
+            and _pin(top.s_axi_wvalid) == 1
+            and _pin(top.s_axi_wready) == 1
+        ):
+            got["wuser"] = _pin(top.s_axi_wuser)
+    return got
 
 
 def _join_addrs(beats: list) -> str:

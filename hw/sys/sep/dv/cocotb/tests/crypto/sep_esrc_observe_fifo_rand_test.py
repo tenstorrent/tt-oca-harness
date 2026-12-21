@@ -143,6 +143,63 @@ Checkers:
   CHK-OBS-BIW-DRAIN same drain: the BIW observe FIFO reads LEVEL 64 before the first
                     pop and reads LEVEL 0 after exactly 64 pops (architecture.adoc:190,
                     :147: the same 64-entry FIFO as the output FIFO).
+Coincident-access legs, on the sequence lane with the sample clock stopped between
+steps. Bits come from a second ``SepSeededRng`` stream (run seed XOR ``COIN_SALT``):
+words a, a2, b and c, each unequal to the others, to 0 and to 0xFFFFFFFF, and the
+fill value z. A NOISE_OBS_CTRL write is issued on the AXI master itself, and the
+32nd sample edge of word b is placed d ``clk_i`` after it.
+  CTRL-OBS-RAW-OFF-STIM  the RAW_ENABLE=0 write meets the strobe of the 32nd sample:
+                    d is bisected from -3 to the measured B latency of the write, and
+                    the leg keeps the first d with no word next to a d - 1 with one
+                    word (before the strobe the capture is still on).
+  OBS-RAW-OFF-WORDS at that d, RAW_ENABLE set again and 32 samples of c: logs the
+                    popped words. No text states whether clearing RAW_ENABLE discards
+                    the samples already packed, so the words are not graded.
+  CHK-OBS-FLUSH-PUSH with word a buffered, a FLUSH write at the same d (the 32nd sample
+                    of b on the FLUSH cycle), then 32 samples of c: no popped word
+                    equals a, the last popped word equals c, and LEVEL reads 0 after
+                    the pops (entropy_source.rdl FLUSH: discards buffered words).
+                    INFO-OBS-FLUSH-PUSH-WORD logs LEVEL after the FLUSH and whether
+                    word b was kept: no text states the fate of a word completed in
+                    the FLUSH cycle. Control: LEVEL 1 before. Negative control
+                    ``+sep_neg_esrc_obs_flush_push``: the aimed write has FLUSH 0.
+  CHK-OBS-FLUSH-FULL the same with the FIFO full of words of z (free-running sample
+                    clock until LEVEL 64, then capture off and on) and
+                    NOISE_OBS_OVERFLOW cleared: no popped word equals the word of z.
+                    INFO-OBS-FLUSH-FULL-WORD logs NOISE_OBS_OVERFLOW after the FLUSH
+                    (no text states whether a word offered in the FLUSH cycle of a
+                    full FIFO overflows). Controls: LEVEL 64 and overflow 0 before.
+                    Negative control ``+sep_neg_esrc_obs_flush_full``: FLUSH 0.
+  CTRL-OBS-FLUSH-POP-STIM a FLUSH write and a NOISE_OBS_RDATA read issued s ``clk_i``
+                    apart on the AXI master, with word a buffered: the read returns a
+                    up to and in the FLUSH cycle and 0 after it. s is bisected from -24
+                    to 24, and the leg keeps the last s that returns a next to an
+                    s + 1 that returns 0.
+  CHK-OBS-FLUSH-POP at that s with words a and a2 buffered: LEVEL 0 and
+                    (WPTR - RPTR) mod 64 = 0 after the pair; 32 samples of c then give
+                    LEVEL 1 and (WPTR - RPTR) mod 64 = 1, the pop returns c, then
+                    LEVEL 0 and (WPTR - RPTR) mod 64 = 0, and INTR_STATUS.FIFO_ERROR is
+                    0 (FLUSH and NOISE_OBS_RDATA in entropy_source.rdl;
+                    architecture.adoc:190-192). INFO-OBS-FLUSH-POP-RDATA logs the data
+                    of the read in the FLUSH cycle. CTRL-OBS-FLUSH-POP-AIM: that read
+                    returns the head word a, so it did not land after the FLUSH cycle.
+                    Negative control
+                    ``+sep_neg_esrc_obs_flush_pop``: the write has FLUSH 0, so a2
+                    stays.
+  CHK-OBS-FLUSH-POP-EMPTY the same at the same s with the FIFO empty. Control: LEVEL 0
+                    before. Negative controls ``+sep_neg_esrc_obs_flush_pop_empty=<v>``,
+                    one per part of the check:
+                    ``fresh`` (also the bare plusarg): 31 samples of c, so LEVEL 0
+                    and no word after the fresh samples.
+                    ``flush``: 32 samples of c before the LEVEL read after the pair,
+                    then one pop, so LEVEL 1 after the pair.
+                    ``word``: the complement of c as the fresh samples, so the popped
+                    word is not c.
+                    ``end``: 32 samples of c after the pop, so LEVEL 1 at the end.
+                    ``error``: an INTR_TEST.FIFO_ERROR write before the INTR_STATUS
+                    read, so FIFO_ERROR reads 1 (cleared after the read).
+  CTRL-OBS-COIN-CLEAN NOISE_OBS_OVERFLOW and FIFO_ERROR read 0 after a write-one
+                    before the legs.
 Logged only: ``INFO-OBS-EMPTY-READ`` logs, as the last action of the leaf and for both
 observe FIFOs at LEVEL 0 with capture off, RDATA and LEVEL, WPTR and RPTR before and
 after one RDATA read (no text states the result of a read of an empty observe FIFO).
@@ -177,6 +234,7 @@ from env.sep_esrc_pattern_noise import (
 from env.sep_fabric_common import resp_name
 from env.sep_fcov_gate import close_graded_window, open_graded_window
 from env.sep_seeded_rng import SepSeededRng
+from ocah_axi_vip import worst_resp
 from sep_base_test import sep_base_test
 from sep_reg_meta import ENTROPY_SOURCE, sym
 from seq_lib.sep_axi_access_seq import SepAxiAccessSeq
@@ -190,6 +248,7 @@ from seq_lib.sep_esrc_bringup_seq import (
     ESRC_FIPS_LOCK,
     ESRC_INTR_ENABLE,
     ESRC_INTR_STATUS,
+    ESRC_INTR_TEST,
     ESRC_MAIN_SM_STATUS,
     ESRC_RING_OSC_CTRL,
     ESRC_RING_OSC_ENABLE,
@@ -278,6 +337,29 @@ INTR_ENABLE_ALL = ENTROPY_SOURCE.mask("INTR_ENABLE")
 NOISE_OVF = ENTROPY_SOURCE.fields("INTR_STATUS")["NOISE_OBS_OVERFLOW"]["bm"]
 BIW_OVF = ENTROPY_SOURCE.fields("INTR_STATUS")["BIW_OBS_OVERFLOW"]["bm"]
 ALL_LANES = (1 << NUM_LANES) - 1
+FIFO_ERROR = ENTROPY_SOURCE.fields("INTR_STATUS")["FIFO_ERROR"]["bm"]
+
+# Coincident-access legs (test parameters). A NOISE_OBS_CTRL write is aimed at
+# the strobe of the 32nd sample of a word, and a NOISE_OBS_RDATA read at the
+# FLUSH of a NOISE_OBS_CTRL write.
+COIN_SALT = 0xC01C_1DE5
+# Period of the aimed sample edge, in clk_i.
+COIN_PERIOD_CLK = 4
+# clk_i rising edges from the reference edge to the aimed write.
+COIN_WRITE_CLK = 8
+# Lowest aim d (sample edge d clk_i after the write): the edge must still lie one
+# COIN_PERIOD_CLK period after the reference edge.
+COIN_D_LO = -3
+# Read issue skew searched against the FLUSH write, in clk_i.
+COIN_S_SPAN = 24
+# Bound of one aimed access, in clk_i.
+COIN_OP_CYCLES = 2000
+NEG_FLUSH_PUSH = "sep_neg_esrc_obs_flush_push"
+NEG_FLUSH_FULL = "sep_neg_esrc_obs_flush_full"
+NEG_FLUSH_POP = "sep_neg_esrc_obs_flush_pop"
+NEG_FLUSH_POP_EMPTY = "sep_neg_esrc_obs_flush_pop_empty"
+# Values of NEG_FLUSH_POP_EMPTY, each the part of CHK-OBS-FLUSH-POP-EMPTY it fails.
+NEG_POP_EMPTY_PARTS = ("fresh", "flush", "word", "end", "error")
 
 FIFOS = {
     "noise": (ESRC_NOISE_OBS_STATUS, "NOISE_OBS_STATUS", ESRC_NOISE_OBS_RDATA, NOISE_OVF),
@@ -461,6 +543,55 @@ def draw_plan(seed: int, clk_ps: int) -> Plan:
     )
 
 
+@dataclass(frozen=True)
+class CoinPlan:
+    """Sample bits of the coincident-access legs: preload words a and a2, word b
+    (31 samples, then the aimed sample), fresh word c, and the full-fill value z."""
+
+    a: tuple[int, ...]
+    a2: tuple[int, ...]
+    b: tuple[int, ...]
+    c: tuple[int, ...]
+    z: int
+
+    def describe(self) -> str:
+        words = [f"0x{_words(x)[0]:08x}" for x in (self.a, self.a2, self.b, self.c)]
+        return f"a,a2,b,c={words} z={self.z}"
+
+
+def draw_coin_plan(seed: int) -> CoinPlan:
+    """Draws of the coincident-access legs, from a stream salted apart from draw_plan."""
+    rng = SepSeededRng(seed ^ COIN_SALT)
+    for _ in range(DRAW_TRIES):
+        bits = [tuple(rng.getrandbits(1) for _ in range(32)) for _ in range(4)]
+        z = rng.getrandbits(1)
+        words = [_words(b)[0] for b in bits]
+        if len(set(words + [0, ALL_ONES])) == len(words) + 2:
+            return CoinPlan(*bits, z)
+    raise ValueError(f"seed {seed}: no distinct coincident-leg words in {DRAW_TRIES} tries")
+
+
+async def _search(lo: int, hi: int, attempt) -> tuple[bool, int, int, list[dict]]:
+    """Bisect a predicate that holds at ``lo`` and fails at ``hi``.
+
+    ``attempt(x)`` returns a record whose ``hit`` is the predicate and ``valid`` the
+    stimulus check. Returns (endpoints and every attempt valid, last x where it held,
+    first x where it failed, records).
+    """
+    log = [await attempt(lo), await attempt(hi)]
+    ok = all(r["valid"] for r in log) and log[0]["hit"] and not log[1]["hit"]
+    while ok and hi - lo > 1:
+        mid = (lo + hi) // 2
+        rec = await attempt(mid)
+        log.append(rec)
+        ok = rec["valid"]
+        if rec["hit"]:
+            lo = mid
+        else:
+            hi = mid
+    return ok, lo, hi, log
+
+
 class _EsrcRegs(SepAxiRegDriver):
     _DRIVER_TAG = "ESRC"
 
@@ -503,6 +634,10 @@ class sep_esrc_observe_fifo_rand_test(sep_base_test):
         "CHK-OBS-OVF-KEEP",
         "CHK-OBS-POP-LEVEL",
         "CHK-OBS-BIW-DRAIN",
+        "CHK-OBS-FLUSH-PUSH",
+        "CHK-OBS-FLUSH-FULL",
+        "CHK-OBS-FLUSH-POP",
+        "CHK-OBS-FLUSH-POP-EMPTY",
     )
 
     async def run_scenario(self) -> None:
@@ -536,6 +671,7 @@ class sep_esrc_observe_fifo_rand_test(sep_base_test):
             t_cap = await self._lock1(fifo, plan.z_lock[2 * i])
             await self._lock0(fifo, plan.z_lock[2 * i + 1], t_cap)
         await self._seq_leg()
+        await self._coin_legs()
         close_graded_window(self.logger)
         await self._empty_read_info()
         self._release_stuck()
@@ -1664,3 +1800,494 @@ class sep_esrc_observe_fifo_rand_test(sep_base_test):
             decor["clocks"] > 0 and decor["first"] is None,
             **fields,
         )
+
+    # --- coincident-access legs --------------------------------------------------------
+    def _axi(self):
+        return self.env.axi_agent.driver.axi
+
+    def _raw_write(self, addr: int, data: int):
+        """One 32-bit write on the AXI master itself; returns its event."""
+        return self._axi().init_write(
+            address=addr, data=(data & ALL_ONES).to_bytes(4, "little"), size=2
+        )
+
+    def _raw_read(self, addr: int):
+        """One 32-bit read on the AXI master itself; returns its event."""
+        return self._axi().init_read(address=addr, length=4, size=2)
+
+    async def _wait_events(self, evs) -> bool:
+        """Wait up to COIN_OP_CYCLES clk_i for every event; True if all completed."""
+        clk = cocotb.top.clk_i
+        for _ in range(COIN_OP_CYCLES):
+            if all(ev.is_set() for ev in evs):
+                return True
+            await RisingEdge(clk)
+        return all(ev.is_set() for ev in evs)
+
+    @staticmethod
+    def _ev_resp(ev) -> int:
+        return worst_resp(getattr(ev.data, "resp", None)) if ev.is_set() else -1
+
+    @staticmethod
+    def _ev_rdata(ev) -> int:
+        return int.from_bytes(bytes(ev.data.data), "little") & ALL_ONES if ev.is_set() else -1
+
+    async def _write_latency(self, addr: int, data: int) -> int:
+        """clk_i rising edges from the issue of one raw write to its B response."""
+        clk = cocotb.top.clk_i
+        await RisingEdge(clk)
+        ev = self._raw_write(addr, data)
+        for n in range(COIN_OP_CYCLES):
+            if ev.is_set():
+                return n
+            await RisingEdge(clk)
+        raise AssertionError(f"timeout:B of the write to 0x{addr:08x} in {COIN_OP_CYCLES} clk_i")
+
+    async def _edges(self, lane: int, bits) -> int:
+        """Drive ``bits`` on ``lane``, one per sample edge, from the stopped sample clock.
+
+        The period is SEQ_PERIOD_CLK x clk_i + SAMPLE_DRIFT_PS and the first edge lies
+        SAMPLE_GUARD_PS after a clk_i rising edge, as in the sequence windows. The
+        clock stops after the last edge. Returns the edges driven.
+        """
+        n = len(bits)
+        if n == 0:
+            return 0
+        dut = cocotb.top
+        t = self._clk_ps()
+        period = SEQ_PERIOD_CLK * t + SAMPLE_DRIFT_PS
+        period_ns = period / 1000
+        dut.esrc_noise_stuck_val_i.value = bits[0] << lane
+        dut.esrc_noise_stuck_en_i.value = 1 << lane
+        done = Event()
+        count = 0
+
+        async def drive() -> None:
+            nonlocal count
+            for k in range(n):
+                await RisingEdge(dut.entropy_rosc_sample_clk_i)
+                count += 1
+                if k + 1 < n:
+                    dut.esrc_noise_stuck_val_i.value = bits[k + 1] << lane
+            self.restart_clock(SCLK, period_ns, SCLK_STOP_PS)
+            done.set()
+
+        await RisingEdge(dut.clk_i)
+        high = self.rd(dut.entropy_rosc_sample_clk_i)
+        lead = (SEQ_PERIOD_CLK + SAMPLE_LEAD_CLK) * t + SAMPLE_GUARD_PS
+        self.restart_clock(SCLK, period_ns, lead - period if high else lead)
+        task = cocotb.start_soon(drive())
+        bound = (n + 2) * (SEQ_PERIOD_CLK + 1) + 2 * SAMPLE_LEAD_CLK
+        await First(done.wait(), ClockCycles(dut.clk_i, bound))
+        if not done.is_set():
+            task.cancel()
+            self.restart_clock(SCLK, period_ns, SCLK_STOP_PS)
+        await ClockCycles(dut.clk_i, DRAIN_CLK)
+        return count
+
+    async def _aimed(self, lane: int, bit: int, d: int, addr: int, data: int) -> tuple[int, int]:
+        """One sample edge carrying ``bit``, d clk_i after a raw write of ``data`` to ``addr``.
+
+        From the stopped sample clock: the write is issued on the COIN_WRITE_CLK-th
+        clk_i rising edge after a reference edge, and the sample edge lies
+        (COIN_WRITE_CLK + d) x clk_i + SAMPLE_GUARD_PS after the reference edge. The
+        clock stops after that edge. Returns (sample edges seen, B code; -1 if none).
+        """
+        dut = cocotb.top
+        t = self._clk_ps()
+        period = COIN_PERIOD_CLK * t + SAMPLE_DRIFT_PS
+        period_ns = period / 1000
+        dut.esrc_noise_stuck_val_i.value = bit << lane
+        dut.esrc_noise_stuck_en_i.value = 1 << lane
+        seen = Event()
+
+        async def one() -> None:
+            await RisingEdge(dut.entropy_rosc_sample_clk_i)
+            self.restart_clock(SCLK, period_ns, SCLK_STOP_PS)
+            seen.set()
+
+        await RisingEdge(dut.clk_i)
+        high = self.rd(dut.entropy_rosc_sample_clk_i)
+        edge_at = (COIN_WRITE_CLK + d) * t + SAMPLE_GUARD_PS
+        phase = edge_at - period if high else edge_at
+        if phase < 0:
+            raise ValueError(f"aim d={d} puts the sample edge inside one sample period")
+        self.restart_clock(SCLK, period_ns, phase)
+        task = cocotb.start_soon(one())
+        await ClockCycles(dut.clk_i, COIN_WRITE_CLK)
+        ev = self._raw_write(addr, data)
+        await First(
+            seen.wait(), ClockCycles(dut.clk_i, COIN_WRITE_CLK + abs(d) + 4 * COIN_PERIOD_CLK)
+        )
+        if not seen.is_set():
+            task.cancel()
+            self.restart_clock(SCLK, period_ns, SCLK_STOP_PS)
+        await self._wait_events([ev])
+        await ClockCycles(dut.clk_i, DRAIN_CLK)
+        return int(seen.is_set()), self._ev_resp(ev)
+
+    async def _pop_words(self) -> list[int]:
+        level = await self._level("noise")
+        return [await self._pop("noise") for _ in range(min(level, FIFO_DEPTH_MAX))]
+
+    async def _restart_packer(self, lane: int) -> None:
+        """Capture off, FIFO empty, capture on: the next sample is bit 0 of a word."""
+        await self._wr(ESRC_NOISE_OBS_CTRL, _noise_ctrl(0, lane))
+        await self._pop_to_empty("noise")
+        await self._wr(ESRC_NOISE_OBS_CTRL, _noise_ctrl(1, lane))
+
+    async def _coin_legs(self) -> None:
+        """Coincident-access legs on the sequence lane (divide 0, external sample clock)."""
+        seed = self.random_seed()
+        self.coin = draw_coin_plan(seed)
+        lane = self.plan.seq_lane
+        self.chk.info("COIN-PLAN", lane=lane, plan=self.coin.describe())
+        await self._stop_samples()
+        await self._wr(ESRC_INTR_STATUS, NOISE_OVF | FIFO_ERROR)
+        intr = await self._rd(ESRC_INTR_STATUS)
+        self.chk.ctrl(
+            "OBS-COIN-CLEAN",
+            not intr & (NOISE_OVF | FIFO_ERROR),
+            noise_obs_overflow=int(bool(intr & NOISE_OVF)),
+            fifo_error=int(bool(intr & FIFO_ERROR)),
+        )
+        d_star = await self._raw_off_leg(lane)
+        await self._flush_push_leg(lane, d_star)
+        await self._flush_full_leg(lane, d_star)
+        s_star = await self._flush_pop_leg(lane)
+        await self._flush_pop_empty_leg(lane, s_star)
+        await self._wr(ESRC_NOISE_OBS_CTRL, _noise_ctrl(0, lane))
+        await self._pop_to_empty("noise")
+        self.restart_clock(SCLK, self.cfg.entropy_clk_period_ns)
+
+    async def _raw_off_try(self, lane: int, d: int, *, fresh: bool = False) -> dict:
+        """31 samples of b, then a RAW_ENABLE=0 write and the 32nd sample edge d clk_i after it."""
+        p = self.coin
+        await self._restart_packer(lane)
+        n = await self._edges(lane, p.b[:31])
+        seen, resp = await self._aimed(lane, p.b[31], d, ESRC_NOISE_OBS_CTRL, _noise_ctrl(0, lane))
+        level = await self._level("noise")
+        rec = {
+            "d": d,
+            "valid": n == 31 and seen == 1 and resp == 0,
+            "hit": level > 0,
+            "level": level,
+        }
+        if fresh:
+            await self._wr(ESRC_NOISE_OBS_CTRL, _noise_ctrl(1, lane))
+            rec["fresh_edges"] = await self._edges(lane, p.c)
+            rec["words"] = await self._pop_words()
+        return rec
+
+    async def _raw_off_leg(self, lane: int) -> int:
+        """CTRL-OBS-RAW-OFF-STIM: RAW_ENABLE falls on the strobe of the 32nd sample.
+
+        The aim d at which a RAW_ENABLE=0 write meets the strobe of the 32nd sample is
+        the first d with no word, next to a d with one word: before the strobe the
+        capture is still on and the word is pushed. Returns that d.
+        """
+        lat = await self._write_latency(ESRC_NOISE_OBS_CTRL, _noise_ctrl(0, lane))
+        hi = max(lat, COIN_D_LO + 2)
+        ok, lo, d_star, log = await _search(COIN_D_LO, hi, lambda d: self._raw_off_try(lane, d))
+        self.coin_d = d_star if ok else None
+        self.chk.info(
+            "OBS-RAW-OFF-SEARCH",
+            b_latency_clk=lat,
+            attempts=[f"d{r['d']}:l{r['level']}:v{int(r['valid'])}" for r in log],
+        )
+        self.chk.ctrl(
+            "OBS-RAW-OFF-STIM",
+            ok and d_star - lo == 1,
+            last_word_d=lo,
+            first_no_word_d=d_star,
+            searched=f"[{COIN_D_LO},{hi}]",
+        )
+        rec = await self._raw_off_try(lane, d_star, fresh=True)
+        self.chk.obs(
+            "RAW-OFF-WORDS",
+            d=d_star,
+            level_after_aim=rec["level"],
+            fresh_edges=rec["fresh_edges"],
+            words=[f"0x{w:08x}" for w in rec["words"]],
+            c_word=f"0x{_words(self.coin.c)[0]:08x}",
+        )
+        return d_star
+
+    async def _push_try(self, lane: int, d: int, preload, *, flush: int) -> dict:
+        """31 samples of b, then a NOISE_OBS_CTRL write with FLUSH=``flush`` (capture on)
+        and the 32nd sample edge d clk_i after it; then 32 samples of c and every word
+        popped."""
+        p = self.coin
+        level_pre = await self._level("noise")
+        n = await self._edges(lane, p.b[:31])
+        seen, resp = await self._aimed(
+            lane, p.b[31], d, ESRC_NOISE_OBS_CTRL, _noise_ctrl(1, lane, flush=flush)
+        )
+        level_post = await self._level("noise")
+        ovf = int(bool(await self._rd(ESRC_INTR_STATUS) & NOISE_OVF))
+        fresh = await self._edges(lane, p.c)
+        words = await self._pop_words()
+        level_end = await self._level("noise")
+        return {
+            "valid": n == 31 and seen == 1 and resp == 0 and fresh == 32,
+            "level_pre": level_pre,
+            "level_post": level_post,
+            "ovf_post": ovf,
+            "words": words,
+            "level_end": level_end,
+            "preload": preload,
+        }
+
+    def _grade_push(self, name: str, d: int | None, rec: dict, old: set[int]) -> None:
+        p = self.coin
+        want, b_word = _words(p.c)[0], _words(p.b)[0]
+        words = rec["words"]
+        kept_old = sum(1 for w in words if w in old)
+        self.chk.info(
+            f"{name}-WORD",
+            level_after_flush=rec["level_post"],
+            noise_obs_overflow=rec["ovf_post"],
+            b_word_kept=int(b_word in words),
+        )
+        self.chk.ok(
+            name,
+            d is not None
+            and rec["valid"]
+            and kept_old == 0
+            and bool(words)
+            and words[-1] == want
+            and rec["level_end"] == 0,
+            d=d if d is not None else "none",
+            level_before=rec["level_pre"],
+            old_words_after=kept_old,
+            words=len(words),
+            last_word=f"0x{words[-1]:08x}" if words else "none",
+            expect_last=f"0x{want:08x}",
+            level_end=rec["level_end"],
+        )
+
+    async def _flush_push_leg(self, lane: int, d: int) -> None:
+        """CHK-OBS-FLUSH-PUSH: a FLUSH on the strobe of the 32nd sample, FIFO not full."""
+        p = self.coin
+        neg = NEG_FLUSH_PUSH in cocotb.plusargs
+        if neg:
+            self.chk.info(
+                "NEG-CONTROL", plusarg=NEG_FLUSH_PUSH, stimulus="aimed write with FLUSH 0"
+            )
+        await self._restart_packer(lane)
+        n = await self._edges(lane, p.a)
+        rec = await self._push_try(lane, d, 1, flush=int(not neg))
+        rec["valid"] = rec["valid"] and n == 32
+        self.chk.ctrl(
+            "OBS-FLUSH-PUSH-STIM",
+            self.coin_d is not None and rec["valid"] and rec["level_pre"] == 1,
+            d=d,
+            level_before=rec["level_pre"],
+        )
+        self._grade_push("OBS-FLUSH-PUSH", self.coin_d, rec, {_words(p.a)[0]})
+        await self._restart_packer(lane)
+
+    async def _flush_full_leg(self, lane: int, d: int) -> None:
+        """CHK-OBS-FLUSH-FULL: a FLUSH on the strobe of the 32nd sample, FIFO full."""
+        p = self.coin
+        dut = cocotb.top
+        neg = NEG_FLUSH_FULL in cocotb.plusargs
+        if neg:
+            self.chk.info(
+                "NEG-CONTROL", plusarg=NEG_FLUSH_FULL, stimulus="aimed write with FLUSH 0"
+            )
+        await self._restart_packer(lane)
+        dut.esrc_noise_stuck_val_i.value = p.z << lane
+        dut.esrc_noise_stuck_en_i.value = 1 << lane
+        self._start_samples()
+        bound = 2 * OBS_FIFO_DEPTH * OBS_WORD_CAP
+        ok, _, _ = await self._poll_level("noise", lambda x: x >= OBS_FIFO_DEPTH, bound)
+        await self._stop_samples()
+        # Capture off then on restarts the packer; the full FIFO keeps its words.
+        await self._wr(ESRC_NOISE_OBS_CTRL, _noise_ctrl(0, lane))
+        await self._wr(ESRC_NOISE_OBS_CTRL, _noise_ctrl(1, lane))
+        await self._wr(ESRC_INTR_STATUS, NOISE_OVF)
+        ovf_pre = int(bool(await self._rd(ESRC_INTR_STATUS) & NOISE_OVF))
+        rec = await self._push_try(lane, d, OBS_FIFO_DEPTH, flush=int(not neg))
+        self.chk.ctrl(
+            "OBS-FLUSH-FULL-STIM",
+            ok
+            and self.coin_d is not None
+            and rec["valid"]
+            and rec["level_pre"] == OBS_FIFO_DEPTH
+            and ovf_pre == 0,
+            d=d,
+            level_before=rec["level_pre"],
+            noise_obs_overflow_before=ovf_pre,
+            fill_level_reached=int(ok),
+            fill_bound=bound,
+        )
+        self._grade_push("OBS-FLUSH-FULL", self.coin_d, rec, {_word(p.z)})
+        await self._wr(ESRC_INTR_STATUS, NOISE_OVF)
+        await self._restart_packer(lane)
+
+    async def _pop_try(
+        self, lane: int, s: int, preload, *, flush: int = 1, fresh=None, neg: str | None = None
+    ) -> dict:
+        """Preload words, capture off, then a FLUSH write and a NOISE_OBS_RDATA read
+        issued s clk_i apart (s < 0: the read first); optionally 32 fresh samples after.
+
+        ``neg`` names a value of NEG_FLUSH_POP_EMPTY; it adds the stimulus of that
+        control and changes nothing that is graded.
+        """
+        dut = cocotb.top
+        await self._restart_packer(lane)
+        n = 0
+        for bits in preload:
+            n += await self._edges(lane, bits)
+        await self._wr(ESRC_NOISE_OBS_CTRL, _noise_ctrl(0, lane))
+        level_pre, _, _ = await self._status_fields("noise")
+        await RisingEdge(dut.clk_i)
+        ctrl = _noise_ctrl(0, lane, flush=flush)
+        if s >= 0:
+            evw = self._raw_write(ESRC_NOISE_OBS_CTRL, ctrl)
+            if s:
+                await ClockCycles(dut.clk_i, s)
+            evr = self._raw_read(ESRC_NOISE_OBS_RDATA)
+        else:
+            evr = self._raw_read(ESRC_NOISE_OBS_RDATA)
+            await ClockCycles(dut.clk_i, -s)
+            evw = self._raw_write(ESRC_NOISE_OBS_CTRL, ctrl)
+        done = await self._wait_events([evw, evr])
+        if neg == "flush":
+            await self._capture(lane, fresh)
+        level_post, w_post, r_post = await self._status_fields("noise")
+        if neg == "flush":
+            await self._pop("noise")
+        rec = {
+            "s": s,
+            "valid": done
+            and n == 32 * len(preload)
+            and self._ev_resp(evw) == 0
+            and self._ev_resp(evr) == 0,
+            "rdata": self._ev_rdata(evr),
+            "level_pre": level_pre,
+            "level_post": level_post,
+            "ptr_post": (w_post - r_post) % OBS_FIFO_DEPTH,
+        }
+        rec["hit"] = bool(preload) and rec["rdata"] == _words(preload[0])[0]
+        if fresh is not None:
+            rec["fresh_edges"] = await self._capture(lane, fresh)
+            level_f, w_f, r_f = await self._status_fields("noise")
+            word = await self._pop("noise") if level_f else None
+            if neg == "end":
+                await self._capture(lane, self.coin.c)
+            level_e, w_e, r_e = await self._status_fields("noise")
+            if neg == "error":
+                await self._wr(ESRC_INTR_TEST, FIFO_ERROR)
+            intr = await self._rd(ESRC_INTR_STATUS)
+            if neg == "error":
+                await self._wr(ESRC_INTR_STATUS, FIFO_ERROR)
+            rec.update(
+                level_fresh=level_f,
+                ptr_fresh=(w_f - r_f) % OBS_FIFO_DEPTH,
+                word=word,
+                level_end=level_e,
+                ptr_end=(w_e - r_e) % OBS_FIFO_DEPTH,
+                fifo_error=int(bool(intr & FIFO_ERROR)),
+            )
+        return rec
+
+    async def _capture(self, lane: int, bits) -> int:
+        """Capture on, drive ``bits`` on ``lane``, capture off. Returns the edges driven."""
+        await self._wr(ESRC_NOISE_OBS_CTRL, _noise_ctrl(1, lane))
+        n = await self._edges(lane, bits)
+        await self._wr(ESRC_NOISE_OBS_CTRL, _noise_ctrl(0, lane))
+        return n
+
+    def _grade_pop(self, name: str, s: int | None, rec: dict) -> None:
+        want = _words(self.coin.c)[0]
+        self.chk.info(
+            f"{name}-RDATA",
+            s=s if s is not None else "none",
+            rdata=f"0x{rec['rdata']:08x}" if rec["rdata"] >= 0 else "none",
+            level_before=rec["level_pre"],
+        )
+        word = rec.get("word")
+        self.chk.ok(
+            name,
+            s is not None
+            and rec["valid"]
+            and rec["level_post"] == 0
+            and rec["ptr_post"] == 0
+            and rec["level_fresh"] == 1
+            and rec["ptr_fresh"] == 1
+            and word == want
+            and rec["level_end"] == 0
+            and rec["ptr_end"] == 0
+            and rec["fifo_error"] == 0,
+            s=s if s is not None else "none",
+            level_after_flush=rec["level_post"],
+            wptr_minus_rptr_after_flush=rec["ptr_post"],
+            fresh_edges=rec["fresh_edges"],
+            level_fresh=rec["level_fresh"],
+            wptr_minus_rptr_fresh=rec["ptr_fresh"],
+            word=f"0x{word:08x}" if word is not None else "none",
+            expect=f"0x{want:08x}",
+            level_end=rec["level_end"],
+            wptr_minus_rptr_end=rec["ptr_end"],
+            fifo_error=rec["fifo_error"],
+        )
+
+    async def _flush_pop_leg(self, lane: int) -> int | None:
+        """CHK-OBS-FLUSH-POP: a NOISE_OBS_RDATA pop in the FLUSH cycle, FIFO not empty.
+
+        The read returns the head word up to and in the FLUSH cycle and 0 after it
+        (the FIFO is then empty). The last skew s that returns the head word, next to
+        an s that returns 0, puts the read in the FLUSH cycle. Returns that s.
+        """
+        p = self.coin
+        ok, s_star, s_zero, log = await _search(
+            -COIN_S_SPAN, COIN_S_SPAN, lambda s: self._pop_try(lane, s, (p.a,))
+        )
+        self.chk.info(
+            "OBS-FLUSH-POP-SEARCH",
+            attempts=[f"s{r['s']}:0x{r['rdata'] & ALL_ONES:08x}:v{int(r['valid'])}" for r in log],
+        )
+        self.chk.ctrl(
+            "OBS-FLUSH-POP-STIM",
+            ok and s_zero - s_star == 1,
+            last_head_s=s_star,
+            first_zero_s=s_zero,
+            searched=f"[{-COIN_S_SPAN},{COIN_S_SPAN}]",
+        )
+        s = s_star if ok else None
+        neg = NEG_FLUSH_POP in cocotb.plusargs
+        if neg:
+            self.chk.info("NEG-CONTROL", plusarg=NEG_FLUSH_POP, stimulus="FLUSH 0 with two words")
+        rec = await self._pop_try(lane, s_star, (p.a, p.a2), flush=int(not neg), fresh=p.c)
+        self.chk.ctrl(
+            "OBS-FLUSH-POP-AIM",
+            s is not None and rec["hit"],
+            s=s if s is not None else "none",
+            rdata=f"0x{rec['rdata'] & ALL_ONES:08x}",
+            head=f"0x{_words(p.a)[0]:08x}",
+        )
+        self._grade_pop("OBS-FLUSH-POP", s, rec)
+        return s
+
+    async def _flush_pop_empty_leg(self, lane: int, s: int | None) -> None:
+        """CHK-OBS-FLUSH-POP-EMPTY: a NOISE_OBS_RDATA pop in the FLUSH cycle, FIFO empty."""
+        p = self.coin
+        neg = cocotb.plusargs.get(NEG_FLUSH_POP_EMPTY)
+        if neg is True:
+            neg = "fresh"
+        if neg is not None:
+            assert neg in NEG_POP_EMPTY_PARTS, (
+                f"+{NEG_FLUSH_POP_EMPTY}={neg}: expected one of {NEG_POP_EMPTY_PARTS}"
+            )
+            self.chk.info("NEG-CONTROL", plusarg=NEG_FLUSH_POP_EMPTY, part=neg)
+        fresh = {"fresh": p.c[:31], "word": tuple(b ^ 1 for b in p.c)}.get(neg, p.c)
+        rec = await self._pop_try(lane, 0 if s is None else s, (), fresh=fresh, neg=neg)
+        self.chk.ctrl(
+            "OBS-FLUSH-POP-EMPTY-STIM",
+            s is not None and rec["valid"] and rec["level_pre"] == 0,
+            s=s if s is not None else "none",
+            level_before=rec["level_pre"],
+        )
+        self._grade_pop("OBS-FLUSH-POP-EMPTY", s, rec)

@@ -10,9 +10,12 @@ transactions observed on the three bridge ports (``axi_export``) through a
 ``DtpJtag2AxiTracker`` and publishes one ``DtpJtag2AxiStatusItem`` per scan
 item, so the scoreboard pairs the two streams in lockstep; scans that are not
 a bridge capture, and captures while the PTAP 3DCR select is set, carry no
-contract. ``DTP_J2A_STATUS_MODEL_NEGATIVE`` leaves the status at 0 where a
-capture or update finds a DMI operation in progress, so the busy captures
-that follow must disagree. No comparison, no reporting. The SV-UVM twin is
+contract. In the build without the TAP it consumes the edges of the external
+TCK on the DMI TDR ports (``port_export``) instead, and publishes one item per
+edge; an edge with no capture strobe carries no contract.
+``DTP_J2A_STATUS_MODEL_NEGATIVE`` leaves the status at 0 where a capture or
+update finds a DMI operation in progress, so the busy captures that follow
+must disagree. No comparison, no reporting. The SV-UVM twin is
 ``dtp_jtag2axi_status_ref_model``.
 """
 
@@ -23,6 +26,7 @@ from ocah_jtag_vip import OcahJtagEvent, OcahJtagScanItem
 from ocah_lib import OcahKnobs, OcahRefModel
 from pyuvm import ConfigDB
 
+from .dtp_dmi_tdr_item import DtpDmiTdrItem
 from .dtp_expected_item import DtpAnalysisImp
 from .dtp_jtag2axi_model import DtpJtag2AxiTracker
 
@@ -38,6 +42,7 @@ class DtpJtag2AxiStatusRefModel(OcahRefModel):
         super().build_phase()
         self.event_export = DtpAnalysisImp("event_export", self, self.write_event)
         self.axi_export = DtpAnalysisImp("axi_export", self, self.write_axi)
+        self.port_export = DtpAnalysisImp("port_export", self, self.write_port)
         negative = OcahKnobs.is_set(NEGATIVE_KNOB)
         if negative:
             self.logger.warning(
@@ -58,3 +63,7 @@ class DtpJtag2AxiStatusRefModel(OcahRefModel):
 
     def write_axi(self, item: OcahAxiItem) -> None:
         self._tracker.on_axi(item)
+
+    def write_port(self, item: DtpDmiTdrItem) -> None:
+        expected, _ = self._tracker.on_port_edge(item)
+        self.expected_ap.write(expected)

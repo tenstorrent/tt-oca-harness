@@ -116,11 +116,35 @@ class sep_mailbox_debug_bypass_test(sep_base_test):
         return int(seq.resp_code), int(seq.rdata) & 0xFFFF_FFFF
 
     async def _probe(self) -> int:
-        """Probe bits [7:0] after one quiet window with no mailbox access."""
+        """Probe bits [7:0] after one quiet window with no mailbox access.
+
+        Used for the low samples of CTRL-PROD-BLOCK and for the final
+        CHK-DBG-ACCEPT sample after all directed writes. The settle note below
+        covers only the low samples: the settle proof of a low line is the
+        ``STATUS.empty`` read of the outbound port that follows:
+        the line is the ``IRQS & IRQEN`` level of the inbound port
+        (``hw/ip/axi_lite_mailbox_unit/doc/architecture.adoc:46-47``), and with
+        the FIFO empty no write-threshold cause is set.
+        """
         await ClockCycles(self._top().clk_i, QUIET_CLKS)
         await RisingEdge(self._top().clk_i)
         await ReadOnly()
         v = self.rd(self._top().sep_internal_interrupts_probe_o, 0xFF) & 0xFF
+        await RisingEdge(self._top().clk_i)
+        return v
+
+    async def _probe_until(self, exp: int) -> int:
+        """Probe bits [7:0] on the first clock they read ``exp``, at most ``QUIET_CLKS`` clocks.
+
+        Returns the last sample on timeout; the caller fails when it is not ``exp``.
+        """
+        v = -1
+        for _ in range(QUIET_CLKS):
+            await RisingEdge(self._top().clk_i)
+            await ReadOnly()
+            v = self.rd(self._top().sep_internal_interrupts_probe_o, 0xFF) & 0xFF
+            if v == exp:
+                break
         await RisingEdge(self._top().clk_i)
         return v
 
@@ -266,7 +290,7 @@ class sep_mailbox_debug_bypass_test(sep_base_test):
             self._fail("CHK-DBG-ACCEPT", dbg)
         self._pass("CHK-DBG-ACCEPT", dbg)
         written |= 1 << ISS_MBOX
-        probe = await self._probe()
+        probe = await self._probe_until(written)
         if probe != written:
             self._fail("CHK-DBG-ACCEPT", f"mbox=3 probe=0x{probe:02x} exp=0x{written:02x}")
         st = await self._out_status(ISS_MBOX)
@@ -296,7 +320,7 @@ class sep_mailbox_debug_bypass_test(sep_base_test):
                     f"mbox={m} src={src} prot1={prot1} resp={resp_name(resp)} exp=OKAY",
                 )
             written |= 1 << m
-            probe = await self._probe()
+            probe = await self._probe_until(written)
             if probe != written:
                 self._fail(
                     "CHK-DBG-ACCEPT",
@@ -312,6 +336,11 @@ class sep_mailbox_debug_bypass_test(sep_base_test):
                 probe,
                 written,
             )
+        final = await self._probe()
+        final_txt = f"after_all_writes probe=0x{final:02x} exp=0x{written:02x}"
+        if final != written:
+            self._fail("CHK-DBG-ACCEPT", final_txt)
+        self._pass("CHK-DBG-ACCEPT", final_txt)
 
         # Step 8: every mailbox holds one entry; the pop returns the pushed word.
         for m in range(8):

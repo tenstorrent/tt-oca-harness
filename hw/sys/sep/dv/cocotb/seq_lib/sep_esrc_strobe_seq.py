@@ -36,11 +36,24 @@ must read back flipped with the other graded bits kept
 FIPS_LOCK.LOCK stays 0 until the last step of the leg: the lock makes every
 compared field ignore writes (``entropy_source.rdl`` ``swwel``), so a lock read as 1 before the leg is a bench-state failure. A byte
 store of 0x01 to lane 0 of FIPS_LOCK, with ones on the other lanes, is the last
-access of the leg and must read LOCK back as 1 (CTRL-ESRC-FIPS-LOCK-SET; LOCK
+byte store of the leg and must read LOCK back as 1 (CTRL-ESRC-FIPS-LOCK-SET; LOCK
 ``woset``, "Write one to set the configuration lock"). It is the sentinel of the
 lane-1 store of CHK-ESRC-FIPS-LOCK-HOLD: a byte store into FIPS_LOCK lands, and
 LOCK takes a strobed write of one.
-Only hardware reset clears the lock, so nothing after it writes the block.
+Only hardware reset clears the lock; after it only the FIPS_LOCK cell of the
+unstrobed-lane leg writes the block, and FIPS_LOCK has no write lock.
+
+The entropy-source host path narrows each beat in its 64-to-32-bit downsizer
+(``u_esrc_axi_to_axi_lite.u_axi_dw_converter`` in
+``hw/sys/sep/rtl/sep_crypto_axi_interconnect.sv``),
+which copies only the bytes inside the AxSIZE window of the beat and drives the
+other lanes to 0 (``vendor/pulp-platform/axi/upstream/src/axi_dw_downsizer.sv``).
+The ones on the unstrobed lanes of a byte store therefore never reach the
+register block. CHK-ESRC-STROBE, CHK-ESRC-FIPS-LOCK-HOLD, CHK-ESRC-INTR-TEST-LANE
+and CHK-ESRC-W1C-LANE grade this end-to-end contract: the fill of a byte store on
+the other lanes never reaches the register.
+They do not grade what the register block does with data on a strobe-0 lane;
+CHK-ESRC-UNSTROBED-LANE grades that on full-width beats (below).
 
 INTR_TEST is single-pulse write-only: a 1 pulses the interrupt source, which
 latches the matching INTR_STATUS bit ("Write one to pulse ...",
@@ -107,8 +120,10 @@ so only the register readback is graded.
 
 The read-write pairs put a write to DEBUG_CTRL and a read of ALERT_THRESHOLD
 (another 8-byte block) in flight together, issued 0 to RW_SKEW_MAX clocks
-apart in either order. CTRL-ESRC-RW-OVERLAP requires every pair to have the
-first access still open when the second one issues. Each pair writes a value
+apart in either order. CTRL-ESRC-RW-OVERLAP requires every pair to have, on the
+``s_axi`` pins, a clock in which the DEBUG_CTRL write (AW accepted) and the
+ALERT_THRESHOLD read (AR accepted) are both unanswered (no B, no last R beat);
+the line logs the AW, AR, B and R handshake clocks of each pair. Each pair writes a value
 that differs on a compared bit from the DEBUG_CTRL value before it (the reset
 value after the select walk, then the previous pair's value): where the draw
 equals it, the lowest compared bit is flipped, so a lost write changes the
@@ -117,6 +132,51 @@ LSU-shape beat on its own ID. The register block takes one request per clock,
 so a read and a write that reach it together are serialised. The write must read back as written and the read
 must return the ALERT_THRESHOLD reset value, which nothing in this test
 writes before the pairs (read-write fields in ``entropy_source.rdl``).
+
+Unstrobed-lane leg. After the MAIN_SM_STATUS store and before the FIPS_LOCK
+lane-0 store, each cell is one aligned AxSIZE 2 beat on ``s_axi``
+(``env/sep_ext_raw_write.py``) with ones on every register byte lane whose
+WSTRB bit is 0. The AxSIZE window covers the whole register, so the downsizer
+passes those ones to the register block. WSTRB is 1 only on the lowest register
+lane that holds no writable field bit, with data 0 there (``strobe_lane``, from
+the RDL access of each field); a register with a writable bit in every lane
+takes WSTRB 0. No specification line states how this register block uses
+WSTRB: ``fabric.adoc`` (SEP interconnect) leaves the permitted writes to the
+register definition, and ``entropy_source.rdl`` has no strobe rule. IHI 0022
+B1.1 lets an AXI4-Lite subordinate use the strobes, ignore them and write the
+full word, or answer an error, so each expected value holds under every one of
+those outcomes:
+
+* read-write cells (INTR_ENABLE, FIFO_CTRL, BIW_OBS_CTRL, NOISE_OBS_CTRL, CTRL)
+  hold every read-write bit at 1, so the full word written equals the held value;
+* INTR_STATUS with every bit latched reads every bit set (held) or, after an
+  OKAY store, every bit clear (full word, ``woclr``);
+* INTR_TEST with INTR_STATUS clear leaves INTR_STATUS clear (held) or, after an
+  OKAY store, sets exactly the INTR_TEST bits (full word, "Write one to pulse");
+* MAIN_SM_STATUS with ALERT latched by the failing-window trip reads the held
+  word or, after an OKAY store, the held word with ALERT clear (full word,
+  ``woclr``); any other bit change fails.
+
+An SLVERR store leaves the held value only. Each cell is graded on its own
+outcome set. The leg does not grade whether the register block uses the
+strobes: it grades only that each end value is one IHI 0022 B1.1 allows. Each
+store must answer OKAY or SLVERR: DECERR answers an address no slave decodes. After
+the INTR_STATUS and MAIN_SM_STATUS cells a strobed write of one clears the
+latched bits. NOISE_OBS_CTRL.FLUSH (single pulse) gets data 1 on a strobe-0
+lane, and its effect is not graded: the leg does not fill the raw-noise FIFO.
+FIPS_LOCK gets data 1 on a strobe-0 lane after the lane-0 store has set LOCK;
+a set ``woset`` bit reads 1 under every outcome, so that cell is logged only.
+
+Negative controls change the stimulus so that a correct DUT fails the named
+check; each one is off unless its plusarg is given:
+``+sep_neg_esrc_strobe`` sends the first byte store of CHK-ESRC-STROBE to
+another lane that holds compared bits, with those bits inverted;
+``+sep_neg_esrc_fips_lock_hold`` sends the CHK-ESRC-FIPS-LOCK-HOLD store to
+lane 0 as 0x01; ``+sep_neg_esrc_intr_test_lane`` makes the lane-0 INTR_TEST
+store of CHK-ESRC-INTR-TEST-LANE a full-word write of every INTR_TEST bit;
+``+sep_neg_esrc_w1c_lane`` makes the lane-0 INTR_STATUS clear of
+CHK-ESRC-W1C-LANE a full-word write of one to every bit; ``+sep_neg_esrc_unstrobed`` puts WSTRB on register lane 0 of
+the INTR_ENABLE cell with data 0 there, so the strobed lane clears held bits.
 """
 
 from __future__ import annotations
@@ -126,7 +186,8 @@ from dataclasses import dataclass
 import cocotb
 from cocotb.triggers import ClockCycles, RisingEdge
 from env.sep_axi_agent import SepAxiOp
-from env.sep_fabric_common import RESP_DECERR, RESP_NAME, lsu_kw
+from env.sep_ext_raw_write import SepExtRawWrite
+from env.sep_fabric_common import RESP_DECERR, RESP_NAME, RESP_OKAY, RESP_SLVERR, lsu_kw
 from env.sep_fabric_tap import AXPROT_LSU
 from env.sep_seeded_rng import SepSeededRng
 from sep_reg_meta import ENTROPY_SOURCE, register_fields, sym, word_reset
@@ -149,7 +210,8 @@ ESRC_STROBE_SALT = 0x4553_5243
 FIFO_POLL_CYCLES = 512
 FIFO_POLL_LIMIT = 400
 # Read-write pairs: issue skews 0..RW_SKEW_MAX clocks in either order, RW_PAIRS of
-# each, on IDs RW_RD_ID and RW_WR_ID; a pair still open after RW_DRAIN clocks fails.
+# each, on IDs RW_RD_ID and RW_WR_ID; a pair still open, or a handshake of it not
+# seen on the s_axi pins, after RW_DRAIN clocks fails.
 RW_SKEW_MAX = 3
 RW_PAIRS = 2
 RW_RD_ID = 1
@@ -170,6 +232,19 @@ ALERT_TRIP = (
 )
 # Byte stored to lane 0 of MAIN_SM_STATUS; JUNK puts ones on the ALERT lane.
 MAIN_SM_LANE0_DATA = 0xFF
+# Unstrobed-lane leg: data on every register byte lane whose WSTRB bit is 0, the
+# s_axi beat width, and the bound on the B response of a raw store in clk_i cycles.
+UNSTROBED_FILL = 0xFFFF_FFFF
+BEAT_BYTES = 8
+UNSTROBED_TIMEOUT_CYCLES = 2000
+# Read-write cells of the unstrobed-lane leg, in order; CTRL comes last because
+# its held value sets CTRL.MODULE_ENABLE.
+UNSTROBED_RW = ("INTR_ENABLE", "FIFO_CTRL", "BIW_OBS_CTRL", "NOISE_OBS_CTRL", "CTRL")
+NEG_STROBE = "sep_neg_esrc_strobe"
+NEG_FIPS_LOCK_HOLD = "sep_neg_esrc_fips_lock_hold"
+NEG_UNSTROBED = "sep_neg_esrc_unstrobed"
+NEG_INTR_TEST_LANE = "sep_neg_esrc_intr_test_lane"
+NEG_W1C_LANE = "sep_neg_esrc_w1c_lane"
 
 
 def esrc_addr(reg: str) -> int:
@@ -217,6 +292,54 @@ async def _capture_w() -> tuple[int, int]:
             return int(dut.s_axi_wdata.value), int(dut.s_axi_wstrb.value)
 
 
+class _RwPairPins:
+    """s_axi handshake clocks of one read-write pair, counted from its start: AW and
+    B with ID RW_WR_ID, AR and the last R beat with ID RW_RD_ID."""
+
+    def __init__(self) -> None:
+        top = cocotb.top
+        self._chans = (
+            ("aw", top.s_axi_awvalid, top.s_axi_awready, top.s_axi_awid, RW_WR_ID, None),
+            ("ar", top.s_axi_arvalid, top.s_axi_arready, top.s_axi_arid, RW_RD_ID, None),
+            ("b", top.s_axi_bvalid, top.s_axi_bready, top.s_axi_bid, RW_WR_ID, None),
+            ("r", top.s_axi_rvalid, top.s_axi_rready, top.s_axi_rid, RW_RD_ID, top.s_axi_rlast),
+        )
+        self.clk: dict[str, int] = {}
+        self._task = cocotb.start_soon(self._run())
+
+    async def _run(self) -> None:
+        n = 0
+        while True:
+            await RisingEdge(cocotb.top.clk_i)
+            n += 1
+            for ch, valid, ready, ident, want, last in self._chans:
+                if ch in self.clk or _pin(valid) != 1 or _pin(ready) != 1:
+                    continue
+                if _pin(ident) == want and (last is None or _pin(last) == 1):
+                    self.clk[ch] = n
+
+    def complete(self) -> bool:
+        return len(self.clk) == len(self._chans)
+
+    def stop(self) -> None:
+        self._task.kill()
+
+    def overlap(self) -> bool:
+        """A clock after both requests are accepted and before either is answered."""
+        c = self.clk
+        return self.complete() and max(c["aw"], c["ar"]) < min(c["b"], c["r"])
+
+    def text(self) -> str:
+        return ",".join(f"{ch}={self.clk.get(ch)}" for ch, *_ in self._chans)
+
+
+def _pin(sig) -> int | None:
+    try:
+        return int(sig.value)
+    except ValueError:
+        return None
+
+
 async def _capture_aw() -> tuple[int, int]:
     """AWADDR and AWSIZE of the next AW handshake on s_axi."""
     dut = cocotb.top
@@ -224,6 +347,25 @@ async def _capture_aw() -> tuple[int, int]:
         await RisingEdge(dut.clk_i)
         if dut.s_axi_awvalid.value == 1 and dut.s_axi_awready.value == 1:
             return int(dut.s_axi_awaddr.value), int(dut.s_axi_awsize.value)
+
+
+def strobe_lane(reg: str) -> int | None:
+    """Lowest byte lane of ``reg`` that holds no writable field bit; None when every
+    lane holds one."""
+    _w, fields = register_fields(esrc_addr(reg))
+    writable = sum(f.mask for f in fields if f.access != "read-only")
+    return next((lane for lane in range(4) if not writable >> (8 * lane) & 0xFF), None)
+
+
+def raw_beat(addr: int, lane: int | None) -> tuple[int, int]:
+    """(WDATA, WSTRB) of a full-width beat at ``addr``: WSTRB on register ``lane``
+    only (0 when ``lane`` is None), data 0 on that lane, UNSTROBED_FILL on the other
+    register lanes."""
+    off = addr % BEAT_BYTES
+    if lane is None:
+        return UNSTROBED_FILL << (8 * off), 0
+    word = UNSTROBED_FILL & ~(0xFF << (8 * lane))
+    return word << (8 * off), 1 << (off + lane)
 
 
 def _unstrobed(strb: int, lanes: int = 8) -> int:
@@ -373,6 +515,10 @@ class SepEsrcStrobe:
         self.sentinel_bad: list[str] = []
         self.aw_sizes: dict[int, int] = {}
         self.rw_overlaps = 0
+        self.rw_clocks: list[str] = []
+        self.raw: SepExtRawWrite | None = None
+        self.unstrobed_cells = 0
+        self.neg_unstrobed = NEG_UNSTROBED in cocotb.plusargs
 
     def _fail(self, line: str) -> None:
         self.fails.append(line)
@@ -502,16 +648,19 @@ class SepEsrcStrobe:
                 n,
             )
         pairs = len(self.cfg.rw_pairs)
+        clocks = " ".join(self.rw_clocks)
         if self.rw_overlaps != pairs:
             missing.append(
-                f"CTRL-MISSING ESRC-RW-OVERLAP: {self.rw_overlaps} of {pairs} pairs had both"
-                " accesses in flight"
+                f"CTRL-MISSING ESRC-RW-OVERLAP: {self.rw_overlaps} of {pairs} pairs had the"
+                f" write and the read both accepted and unanswered on s_axi; skew:clocks {clocks}"
             )
         else:
             self.log.info(
-                "CTRL-ESRC-RW-OVERLAP seen: %d of %d pairs had both accesses in flight",
+                "CTRL-ESRC-RW-OVERLAP seen: %d of %d pairs had the write and the read both"
+                " accepted and unanswered on s_axi; skew:clocks %s",
                 self.rw_overlaps,
                 pairs,
+                clocks,
             )
         for line in missing:
             self.log.error(line)
@@ -542,12 +691,15 @@ class SepEsrcStrobe:
         finally:
             await noise.stop()
         await self._main_sm_keep()
+        await self._unstrobed_lane()
         await self._fips_lock_set()
+        await self._fips_lock_unstrobed()
         self._ctrl_lines()
         if self.fails:
             raise AssertionError(f"ESRC strobe leg: {len(self.fails)} failure(s): {self.fails[0]}")
 
     async def _merge(self) -> None:
+        neg = NEG_STROBE in cocotb.plusargs
         for s in self.cfg.stores:
             addr = esrc_addr(s.reg)
             mask = graded_mask(addr)
@@ -559,7 +711,11 @@ class SepEsrcStrobe:
                     f" mask 0x{mask:08x}"
                 )
                 continue
-            await self._wr(addr + s.lane, s.data, s.nbytes)
+            if neg:
+                neg = False
+                await self._neg_strobe_store(s, addr, old, mask)
+            else:
+                await self._wr(addr + s.lane, s.data, s.nbytes)
             got = await self._rd(addr)
             want = expected_after_store(addr, old, s.data, s.lane, s.nbytes)
             if (got ^ want) & mask:
@@ -590,6 +746,23 @@ class SepEsrcStrobe:
                 self.merge_ok,
             )
 
+    async def _neg_strobe_store(self, s: EsrcStore, addr: int, old: int, mask: int) -> None:
+        """Negative control of CHK-ESRC-STROBE: the store goes to the lowest other lane
+        with compared bits, with those bits inverted, so the compare fails."""
+        lane = next(n for n in range(4) if n != s.lane and mask >> (8 * n) & 0xFF)
+        data = (~old >> (8 * lane)) & 0xFF
+        self.log.info(
+            "INFO-NEG-CONTROL seed=%d plusarg=%s chk=CHK-ESRC-STROBE: %s store 0x%02x goes to"
+            " lane %d instead of lane %d",
+            self.cfg.seed,
+            NEG_STROBE,
+            s.reg,
+            data,
+            lane,
+            s.lane,
+        )
+        await self._wr(addr + lane, data, s.nbytes)
+
     async def _keep_sentinel(self, reg: str, addr: int, cur: int, mask: int) -> None:
         """A lane-0 byte store that flips the lowest graded bit of lane 0 of ``reg``."""
         data = differ_on_lane(cur & 0xFF, cur, mask, 0)
@@ -613,7 +786,16 @@ class SepEsrcStrobe:
     async def _fips_lock_store(self) -> None:
         """A byte store to lane 1 of FIPS_LOCK leaves LOCK (bit 0, woset) at 0."""
         addr = esrc_addr("FIPS_LOCK")
-        await self._wr(addr + 1, self.cfg.fips_lock_byte, 1)
+        if NEG_FIPS_LOCK_HOLD in cocotb.plusargs:
+            self.log.info(
+                "INFO-NEG-CONTROL seed=%d plusarg=%s chk=CHK-ESRC-FIPS-LOCK-HOLD: the store"
+                " goes to lane 0 as 0x01",
+                self.cfg.seed,
+                NEG_FIPS_LOCK_HOLD,
+            )
+            await self._wr(addr, 0x01, 1)
+        else:
+            await self._wr(addr + 1, self.cfg.fips_lock_byte, 1)
         got = await self._rd(addr)
         if got & field_mask("FIPS_LOCK", "LOCK"):
             self._fail(f"CHK-ESRC-FIPS-LOCK-HOLD FAIL: FIPS_LOCK=0x{got:08x} after a lane-1 store")
@@ -658,7 +840,11 @@ class SepEsrcStrobe:
                     f" lane {lane}"
                 )
             self.log.info("CTRL-ESRC-INTR-TEST-PRE seen: INTR_STATUS=0x%08x lane %d", pre, lane)
-            await self._wr(test + lane, lane_bits >> (8 * lane), 1)
+            if lane == 0 and NEG_INTR_TEST_LANE in cocotb.plusargs:
+                self._neg_full_word(NEG_INTR_TEST_LANE, "CHK-ESRC-INTR-TEST-LANE", "INTR_TEST")
+                await self._wr(test, all_bits)
+            else:
+                await self._wr(test + lane, lane_bits >> (8 * lane), 1)
             got = await self._rd(status)
             if (got & all_bits) != lane_bits:
                 self._fail(
@@ -698,7 +884,11 @@ class SepEsrcStrobe:
             if not lane_bits:
                 continue
             cleared |= lane_bits
-            await self._wr(status + lane, lane_bits >> (8 * lane), 1)
+            if lane == 0 and NEG_W1C_LANE in cocotb.plusargs:
+                self._neg_full_word(NEG_W1C_LANE, "CHK-ESRC-W1C-LANE", "INTR_STATUS")
+                await self._wr(status, all_bits)
+            else:
+                await self._wr(status + lane, lane_bits >> (8 * lane), 1)
             got = await self._rd(status)
             want = all_bits & ~cleared
             if got & all_bits != want:
@@ -711,12 +901,28 @@ class SepEsrcStrobe:
                     "CHK-ESRC-W1C-LANE PASS: INTR_STATUS lane %d clear read 0x%08x", lane, got
                 )
 
-    async def _main_sm_keep(self) -> None:
-        """With ALERT latched, a lane-0 store to MAIN_SM_STATUS keeps ALERT and ERR."""
-        ctrl, sm = esrc_addr("CTRL"), esrc_addr("MAIN_SM_STATUS")
-        ctrl_off = word_reset(ctrl) & ~field_mask("CTRL", "MODULE_ENABLE")
+    def _neg_full_word(self, plusarg: str, chk: str, reg: str) -> None:
+        self.log.info(
+            "INFO-NEG-CONTROL seed=%d plusarg=%s chk=%s: the lane-0 %s store is a full-word"
+            " write of every bit",
+            self.cfg.seed,
+            plusarg,
+            chk,
+            reg,
+        )
+
+    def _sm_masks(self) -> tuple[int, int, int]:
+        """(CTRL with MODULE_ENABLE 0, MAIN_SM_STATUS.ALERT, ALERT | ERR)."""
+        ctrl_off = word_reset(esrc_addr("CTRL")) & ~field_mask("CTRL", "MODULE_ENABLE")
         alert = field_mask("MAIN_SM_STATUS", "ALERT")
-        keep = alert | field_mask("MAIN_SM_STATUS", "ERR")
+        return ctrl_off, alert, alert | field_mask("MAIN_SM_STATUS", "ERR")
+
+    async def _latch_alert(self, tag: str) -> tuple[int, int]:
+        """Latch MAIN_SM_STATUS.ALERT with the failing-window trip on constant noise,
+        then clear CTRL.MODULE_ENABLE; return (MAIN_SM_STATUS, polls). A missing
+        ALERT raises ``CTRL-MISSING <tag>``."""
+        ctrl, sm = esrc_addr("CTRL"), esrc_addr("MAIN_SM_STATUS")
+        ctrl_off, alert, _keep = self._sm_masks()
         cocotb.top.esrc_noise_ext_i.value = 0
         await self._wr(ctrl, ctrl_off)
         for reg, value in ALERT_TRIP:
@@ -728,7 +934,7 @@ class SepEsrcStrobe:
             polls += 1
             if polls > FIFO_POLL_LIMIT:
                 raise AssertionError(
-                    f"CTRL-MISSING ESRC-SM-ALERT-SET: MAIN_SM_STATUS=0x{st:08x} after"
+                    f"CTRL-MISSING {tag}: MAIN_SM_STATUS=0x{st:08x} after"
                     f" {FIFO_POLL_LIMIT * FIFO_POLL_CYCLES} clk_i cycles of constant noise"
                 )
             await ClockCycles(cocotb.top.clk_i, FIFO_POLL_CYCLES)
@@ -737,9 +943,30 @@ class SepEsrcStrobe:
         before = await self._rd(sm)
         if not before & alert:
             raise AssertionError(
-                f"CTRL-MISSING ESRC-SM-ALERT-SET: MAIN_SM_STATUS=0x{before:08x} after"
+                f"CTRL-MISSING {tag}: MAIN_SM_STATUS=0x{before:08x} after"
                 " CTRL.MODULE_ENABLE=0, expected ALERT set"
             )
+        return before, polls
+
+    async def _release_alert(self) -> int:
+        """Write one to ALERT and ERR with a lane-1 byte store and return the
+        MAIN_SM_STATUS read after it; clear INTR_STATUS and return every trip
+        register to its reset value."""
+        sm = esrc_addr("MAIN_SM_STATUS")
+        _ctrl_off, _alert, keep = self._sm_masks()
+        await self._wr(sm + 1, keep >> 8, 1)
+        cleared = await self._rd(sm)
+        _w, intr = register_fields(esrc_addr("INTR_STATUS"))
+        await self._wr(esrc_addr("INTR_STATUS"), sum(f.mask for f in intr))
+        for reg, _value in ALERT_TRIP:
+            await self._wr(esrc_addr(reg), word_reset(esrc_addr(reg)))
+        return cleared
+
+    async def _main_sm_keep(self) -> None:
+        """With ALERT latched, a lane-0 store to MAIN_SM_STATUS keeps ALERT and ERR."""
+        sm = esrc_addr("MAIN_SM_STATUS")
+        _ctrl_off, alert, keep = self._sm_masks()
+        before, polls = await self._latch_alert("ESRC-SM-ALERT-SET")
         self.log.info(
             "CTRL-ESRC-SM-ALERT-SET seen: MAIN_SM_STATUS=0x%08x after %d poll(s) and"
             " CTRL.MODULE_ENABLE=0",
@@ -748,12 +975,7 @@ class SepEsrcStrobe:
         )
         await self._wr(sm, MAIN_SM_LANE0_DATA, 1)
         after = await self._rd(sm)
-        await self._wr(sm + 1, keep >> 8, 1)
-        cleared = await self._rd(sm)
-        _w, intr = register_fields(esrc_addr("INTR_STATUS"))
-        await self._wr(esrc_addr("INTR_STATUS"), sum(f.mask for f in intr))
-        for reg, _value in ALERT_TRIP:
-            await self._wr(esrc_addr(reg), word_reset(esrc_addr(reg)))
+        cleared = await self._release_alert()
         if cleared & alert:
             raise AssertionError(
                 f"CTRL-MISSING ESRC-SM-ALERT-W1C: MAIN_SM_STATUS 0x{before:08x} -> 0x{cleared:08x}"
@@ -778,6 +1000,223 @@ class SepEsrcStrobe:
                 after & keep,
                 MAIN_SM_LANE0_DATA,
             )
+
+    async def _raw_store(self, reg: str, lane: int | None) -> int:
+        """One aligned AxSIZE 2 beat at ``reg`` (``raw_beat``); grades the s_axi pins and
+        the response, and returns BRESP."""
+        addr = esrc_addr(reg)
+        wdata, wstrb = raw_beat(addr, lane)
+        res = await self.raw.write(addr, wdata, wstrb)
+        reg_lanes = 0xFFFF_FFFF << (8 * (addr % BEAT_BYTES))
+        w = res.w[0] if len(res.w) == 1 else None
+        if (
+            res.aw != [(addr, 2)]
+            or w is None
+            or w[0] != wstrb
+            or w[1] is None
+            or w[1] & reg_lanes != wdata
+            or w[2] != 1
+        ):
+            raise AssertionError(
+                f"CTRL-MISSING ESRC-UNSTROBED-PINS: {reg} s_axi AW {res.aw}, W {res.w}; expected"
+                f" AW (0x{addr:08x}, 2) and one W beat WSTRB=0x{wstrb:02x}"
+                f" WDATA=0x{wdata:016x} on the register lanes, WLAST=1"
+            )
+        self.log.info(
+            "CTRL-ESRC-UNSTROBED-PINS seen: %s AWADDR=0x%08x AWSIZE=2 WSTRB=0x%02x"
+            " WDATA=0x%016x WLAST=1 resp=%d (%s)",
+            reg,
+            addr,
+            wstrb,
+            w[1],
+            res.resp,
+            RESP_NAME.get(res.resp, str(res.resp)),
+        )
+        if res.resp not in (RESP_OKAY, RESP_SLVERR):
+            line = (
+                f"CHK-ESRC-UNSTROBED-LANE FAIL: {reg} raw store resp={res.resp}, expected OKAY"
+                " or SLVERR"
+            )
+            self._fail(line)
+            raise AssertionError(line)
+        return res.resp
+
+    async def _unstrobed_cell(
+        self, reg: str, read_reg: str, held: int, full: int, mask: int
+    ) -> None:
+        """``read_reg`` reads ``held`` on ``mask``; after a raw store to ``reg`` it reads
+        ``held``, or ``full`` after an OKAY store whose strobes the block ignored."""
+        rd_addr = esrc_addr(read_reg)
+        pre = await self._rd(rd_addr)
+        if (pre ^ held) & mask:
+            raise AssertionError(
+                f"CTRL-MISSING ESRC-UNSTROBED-PRE: {read_reg}=0x{pre:08x} before the {reg}"
+                f" store, expected 0x{held:08x} on 0x{mask:08x}"
+            )
+        self.log.info(
+            "CTRL-ESRC-UNSTROBED-PRE seen: %s=0x%08x before the %s store", read_reg, pre, reg
+        )
+        lane = strobe_lane(reg)
+        if self.neg_unstrobed and reg == UNSTROBED_RW[0]:
+            self.neg_unstrobed = False
+            lane = 0
+            self.log.info(
+                "INFO-NEG-CONTROL seed=%d plusarg=%s chk=CHK-ESRC-UNSTROBED-LANE: the %s store"
+                " has WSTRB on register lane 0 with data 0x00 there",
+                self.cfg.seed,
+                NEG_UNSTROBED,
+                reg,
+            )
+        resp = await self._raw_store(reg, lane)
+        got = await self._rd(rd_addr)
+        tells = full != held
+        allowed = [("held", held)]
+        if resp == RESP_OKAY and tells:
+            allowed.append(("full word", full))
+        match = next((name for name, v in allowed if not (got ^ v) & mask), None)
+        text = ",".join(f"0x{v:08x}" for _n, v in allowed)
+        if match is None:
+            self._fail(
+                f"CHK-ESRC-UNSTROBED-LANE FAIL: {reg} fill on the strobe-0 lanes (resp={resp})"
+                f" leaves {read_reg}=0x{got:08x}, allowed {text} on 0x{mask:08x}: with the"
+                " strobes used, ignored (full word written) or an SLVERR the register ends"
+                " at one of these"
+            )
+            return
+        outcome = "held (SLVERR)" if resp == RESP_SLVERR else match
+        self.unstrobed_cells += 1
+        self.log.info(
+            "CHK-ESRC-UNSTROBED-LANE cell PASS: %s resp=%d %s=0x%08x allowed=%s mask=0x%08x"
+            " outcome=%s",
+            reg,
+            resp,
+            read_reg,
+            got,
+            text,
+            mask,
+            outcome,
+        )
+
+    async def _w1c_all(self, reg: str, bits: int) -> None:
+        """Write one to ``bits`` of ``reg``; they read 0 after it (write one to clear)."""
+        addr = esrc_addr(reg)
+        await self._wr(addr, bits)
+        got = await self._rd(addr)
+        if got & bits:
+            self._fail(
+                f"CHK-ESRC-UNSTROBED-LANE FAIL: {reg}=0x{got:08x} after a write of one to"
+                f" 0x{bits:08x}"
+            )
+        else:
+            self.log.info(
+                "CHK-ESRC-UNSTROBED-LANE cell PASS: %s=0x%08x after a write of one to 0x%08x",
+                reg,
+                got,
+                bits,
+            )
+
+    async def _unstrobed_lane(self) -> None:
+        """Full-width beats with ones on the strobe-0 lanes; the module docstring states
+        the contract."""
+        self.raw = SepExtRawWrite(
+            self.test.env.axi_agent,
+            cocotb.top,
+            cocotb.top.clk_i,
+            "s_axi",
+            timeout_ns=int(UNSTROBED_TIMEOUT_CYCLES * self.test.cfg.sys_clk_period_ns),
+        )
+        ctrl_off, alert, keep = self._sm_masks()
+        fifo_ctrl = esrc_addr("FIFO_CTRL")
+        _w, fields = register_fields(esrc_addr("INTR_TEST"))
+        intr = sum(f.mask for f in fields)
+        # CTRL.MODULE_ENABLE and FIFO_CTRL.ENABLE at 0: no entropy-path event sets an
+        # INTR_STATUS bit while the interrupt cells run.
+        await self._wr(esrc_addr("CTRL"), ctrl_off)
+        await self._wr(fifo_ctrl, word_reset(fifo_ctrl) & ~field_mask("FIFO_CTRL", "ENABLE"))
+        await self._wr(esrc_addr("INTR_STATUS"), intr)
+
+        await self._wr(esrc_addr("INTR_TEST"), intr)
+        await self._unstrobed_cell("INTR_STATUS", "INTR_STATUS", intr, 0, intr)
+        await self._w1c_all("INTR_STATUS", intr)
+        await self._unstrobed_cell("INTR_TEST", "INTR_STATUS", 0, intr, intr)
+        await self._w1c_all("INTR_STATUS", intr)
+
+        for reg in UNSTROBED_RW:
+            addr = esrc_addr(reg)
+            held = graded_mask(addr)
+            await self._wr(addr, held)
+            await self._unstrobed_cell(reg, reg, held, held, held)
+            await self._wr(addr, ctrl_off if reg == "CTRL" else word_reset(addr))
+        self.log.info(
+            "INFO-ESRC-UNSTROBED-FLUSH: NOISE_OBS_CTRL.FLUSH (write-only, single pulse) got"
+            " data 1 on a strobe-0 lane; the discard it would start is not graded: the leg"
+            " does not fill the raw-noise FIFO"
+        )
+        await self._wr(esrc_addr("INTR_STATUS"), intr)
+        await self._wr(esrc_addr("MAIN_SM_STATUS"), keep)
+
+        before, polls = await self._latch_alert("ESRC-UNSTROBED-PRE")
+        self.log.info(
+            "INFO-ESRC-UNSTROBED-ALERT: MAIN_SM_STATUS=0x%08x after %d poll(s) of the"
+            " failing-window trip and CTRL.MODULE_ENABLE=0",
+            before,
+            polls,
+        )
+        await self._unstrobed_cell(
+            "MAIN_SM_STATUS", "MAIN_SM_STATUS", before, before & ~alert, 0xFFFF_FFFF
+        )
+        cleared = await self._release_alert()
+        if cleared & keep:
+            self._fail(
+                f"CHK-ESRC-UNSTROBED-LANE FAIL: MAIN_SM_STATUS=0x{cleared:08x} after a write"
+                f" of one to 0x{keep:08x}"
+            )
+        else:
+            self.log.info(
+                "CHK-ESRC-UNSTROBED-LANE cell PASS: MAIN_SM_STATUS=0x%08x after a write of one"
+                " to 0x%08x",
+                cleared,
+                keep,
+            )
+        self.log.info(
+            "INFO-ESRC-UNSTROBED-ERR: MAIN_SM_STATUS.ERR=%d before the store, data 1 on a"
+            " strobe-0 lane; a write-one-to-clear bit at 0 reads 0 in every outcome, and no"
+            " frontdoor path in this leaf latches ERR",
+            int(bool(before & field_mask("MAIN_SM_STATUS", "ERR"))),
+        )
+        await self._wr(fifo_ctrl, word_reset(fifo_ctrl))
+        self._unstrobed_summary()
+
+    def _unstrobed_summary(self) -> None:
+        cells = 2 + len(UNSTROBED_RW) + 1
+        if self.unstrobed_cells != cells:
+            self._fail(
+                f"CHK-ESRC-UNSTROBED-LANE FAIL: {self.unstrobed_cells} of {cells} raw-store"
+                " cells ended at an allowed value"
+            )
+        else:
+            self.log.info(
+                "CHK-ESRC-UNSTROBED-LANE PASS: %d raw s_axi stores (INTR_STATUS, INTR_TEST,"
+                " %s, MAIN_SM_STATUS) with ones on every strobe-0 register lane each ended at"
+                " a value IHI 0022 B1.1 allows: read-write cells at the held value, INTR_STATUS"
+                " and MAIN_SM_STATUS.ALERT held or cleared, INTR_STATUS after INTR_TEST clear"
+                " or set on every pulsed bit; whether the block uses the strobes is not graded",
+                self.unstrobed_cells,
+                ", ".join(UNSTROBED_RW),
+            )
+
+    async def _fips_lock_unstrobed(self) -> None:
+        """FIPS_LOCK raw store after the lock; logged, not graded."""
+        addr = esrc_addr("FIPS_LOCK")
+        resp = await self._raw_store("FIPS_LOCK", strobe_lane("FIPS_LOCK"))
+        got = await self._rd(addr)
+        self.log.info(
+            "INFO-ESRC-UNSTROBED-FIPS-LOCK: FIPS_LOCK=0x%08x after a raw store with data 1 on"
+            " the strobe-0 LOCK lane (resp=%d); LOCK was set before it, and a set woset bit"
+            " reads 1 in every outcome",
+            got,
+            resp,
+        )
 
     def _ro_reach(self, reg: str, seq) -> None:
         """CTRL-ESRC-RO-WRITE-REACH: the write to ``reg`` was answered, and not with DECERR."""
@@ -925,7 +1364,7 @@ class SepEsrcStrobe:
         if ok == count:
             self.log.info(
                 "CHK-ESRC-DEBUG-SELECT-WALK PASS: %d SELECT_SIGNAL values, SELECT_FREQ_DIV 0..%d,"
-                " read back as written",
+                " read back as written; each value follows a different value",
                 ok,
                 div_count - 1,
             )
@@ -954,7 +1393,8 @@ class SepEsrcStrobe:
                     )
 
     async def _rw_pair(self, drv, skew: int, value: int) -> tuple[bool, int, int, int]:
-        """One read-write pair; returns (overlap, read resp, read data, write resp)."""
+        """One read-write pair; returns (overlap on the s_axi pins, read resp, read data,
+        write resp)."""
         rd_addr, wr_addr = esrc_addr("ALERT_THRESHOLD"), esrc_addr("DEBUG_CTRL")
 
         def rd():
@@ -965,22 +1405,24 @@ class SepEsrcStrobe:
             return drv.init_write(wr_addr, value, awid=RW_WR_ID, **kw)
 
         first, second = (wr, rd) if skew >= 0 else (rd, wr)
+        pins = _RwPairPins()
         ev_a = first()
         if abs(skew):
             await ClockCycles(cocotb.top.clk_i, abs(skew))
-        overlap = not ev_a.is_set()
         ev_b = second()
         ev_w, ev_r = (ev_a, ev_b) if skew >= 0 else (ev_b, ev_a)
         for _ in range(RW_DRAIN):
-            if ev_w.is_set() and ev_r.is_set():
+            if ev_w.is_set() and ev_r.is_set() and pins.complete():
                 break
             await RisingEdge(cocotb.top.clk_i)
+        pins.stop()
+        self.rw_clocks.append(f"{skew}:{pins.text()}")
         if not (ev_w.is_set() and ev_r.is_set()):
             raise AssertionError(
                 f"ESRC read-write pair skew {skew}: not complete after {RW_DRAIN} clocks"
             )
         rdata = int.from_bytes(bytes(ev_r.data.data), "little") & 0xFFFF_FFFF
-        return overlap, int(ev_r.data.resp), rdata, int(ev_w.data.resp)
+        return pins.overlap(), int(ev_r.data.resp), rdata, int(ev_w.data.resp)
 
     async def _rw_pairs(self) -> None:
         drv = self.test.env.axi_agent.driver.axi.driver

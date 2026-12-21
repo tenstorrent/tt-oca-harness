@@ -196,7 +196,10 @@ unreleased.
 . **Challenge**: send a fresh challenge on mailbox 0's outbound port.
 . **Confirm**: wait for the confirmation.
 . **Re-hash**: re-hash the image in SMC SRAM and compare it with the measurement.
-. **Restore**: set `RESET_VECTOR[0]` back to the SMC Boot ROM base, `0xC004_0000`.
+. **Restore**: point `RESET_VECTOR[0]` back at the SMC Boot ROM, `0xC004_0000`, the boot
+  address of an integration that selects none. On an integration that straps another boot
+  address, core 0's next reset after the restore enters the ROM, while harts 1 to 3 keep the
+  strapped address.
 
 SEP BL1 writes `CPU_CTRL.RESET_CTRL` with these values only:
 

@@ -44,8 +44,9 @@ FABRIC_WALK_ROWS = 22
 # Outbound filter entries opened over the SMU page for the PR-OUT liveness read.
 OUT_PAIR = (0, 1)
 
-# Generated SEP_EXTERNAL_EFUSE_SHIM_CTRL_REG_MAP window. An unmapped address
-# in the remainder of that external aperture answers DECERR (AXI decode).
+# Generated SEP_EXTERNAL_EFUSE_SHIM_CTRL_REG_MAP window. An address of the
+# external aperture past that window leaves on the extension port, whose
+# response is tied to DECERR when unused (hw/sys/sep/doc/port_table.adoc:126).
 EFUSE_SHIM_BASE = sym("SEP_EXTERNAL_EFUSE_SHIM_CTRL_REG_MAP_BASE_ADDR")
 EFUSE_SHIM_SIZE = sym("SEP_EXTERNAL_EFUSE_SHIM_CTRL_REG_MAP_SIZE")
 

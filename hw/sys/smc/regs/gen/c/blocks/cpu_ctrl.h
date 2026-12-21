@@ -14,20 +14,28 @@ extern "C" {
 #include <assert.h>
 
 // reg - cpu_ctrl::RESET_VECTOR
-// Boot address of core n, one register per core. Core n starts fetching here each
-// time its reset releases, including the release when a warm reset ends, so a
-// write takes effect at that core's next reset release; bit 0 is ignored. The
-// register is on the primary reset and keeps its value across a warm reset.
+// Boot address of core n, one register per core. Until software writes it, the
+// register reads the boot address the integration selects; the reset value is the
+// address used when the integration selects none. Core n starts fetching here
+// each time its reset releases, including the release when a warm reset ends, so
+// a write takes effect at that core's next reset release; bit 0 is ignored. A
+// written value survives a warm reset, and a cold or cool reset returns the
+// register to the selected address. While RESET_VECTOR_LOCK is set, a write
+// completes and changes nothing.
 #define CPU_CTRL__RESET_VECTOR__VECTOR_bm 0xffffffffffffff
 #define CPU_CTRL__RESET_VECTOR__VECTOR_bp 0
 #define CPU_CTRL__RESET_VECTOR__VECTOR_bw 56
 #define CPU_CTRL__RESET_VECTOR__VECTOR_reset 0xc0040000
 typedef union {
     struct __attribute__ ((__packed__)) {
-        // Boot address of core n, one register per core. Core n starts fetching here each
-        // time its reset releases, including the release when a warm reset ends, so a
-        // write takes effect at that core's next reset release; bit 0 is ignored. The
-        // register is on the primary reset and keeps its value across a warm reset.
+        // Boot address of core n, one register per core. Until software writes it, the
+        // register reads the boot address the integration selects; the reset value is the
+        // address used when the integration selects none. Core n starts fetching here
+        // each time its reset releases, including the release when a warm reset ends, so
+        // a write takes effect at that core's next reset release; bit 0 is ignored. A
+        // written value survives a warm reset, and a cold or cool reset returns the
+        // register to the selected address. While RESET_VECTOR_LOCK is set, a write
+        // completes and changes nothing.
         uint64_t vector :56;
         uint64_t :8;
     } f;
@@ -219,6 +227,29 @@ typedef union {
     } f;
     uint64_t w;
 } cpu_ctrl__RESET_TIMEOUT_t;
+
+// reg - cpu_ctrl::RESET_VECTOR_LOCK
+// Write lock for every RESET_VECTOR. Writing 1 sets it, and every later RESET_VECTOR
+// write then completes with OKAY and changes neither the register nor the core's
+// boot address, until a cold or cool reset clears the lock. A warm reset keeps
+// the lock and the locked values. Set it only once software has finished writing
+// RESET_VECTOR.
+#define CPU_CTRL__RESET_VECTOR_LOCK__RESET_VECTOR_LOCK_bm 0x1
+#define CPU_CTRL__RESET_VECTOR_LOCK__RESET_VECTOR_LOCK_bp 0
+#define CPU_CTRL__RESET_VECTOR_LOCK__RESET_VECTOR_LOCK_bw 1
+#define CPU_CTRL__RESET_VECTOR_LOCK__RESET_VECTOR_LOCK_reset 0x0
+typedef union {
+    struct __attribute__ ((__packed__)) {
+        // Write lock for every RESET_VECTOR. Writing 1 sets it, and every later RESET_VECTOR
+        // write then completes with OKAY and changes neither the register nor the core's
+        // boot address, until a cold or cool reset clears the lock. A warm reset keeps
+        // the lock and the locked values. Set it only once software has finished writing
+        // RESET_VECTOR.
+        uint64_t reset_vector_lock :1;
+        uint64_t :63;
+    } f;
+    uint64_t w;
+} cpu_ctrl__RESET_VECTOR_LOCK_t;
 
 // reg - cpu_ctrl::REFERENCE_COUNTER
 // Reference counter for the CPU. Write once, then poll this register until
@@ -436,56 +467,56 @@ typedef union {
 } cpu_ctrl__SEMA_t;
 
 // reg - cpu_ctrl::DUMMY_ROM_0
-// Word 0 of a park loop for a core whose RESET_VECTOR points at DUMMY_ROM_0: the loop points mtvec at its own wfi, masks interrupts and waits. The words are writable by design with no lock, so software may replace the loop; a master that can write them can also write RESET_VECTOR and RESET_CTRL.
+// Word 0 of a park loop for a core whose RESET_VECTOR points at DUMMY_ROM_0: the loop points mtvec at its own wfi, masks interrupts and waits. The words are writable by design with no lock, so software may replace the loop; a master that can write them can also write RESET_CTRL, and RESET_VECTOR while RESET_VECTOR_LOCK is clear.
 #define CPU_CTRL__DUMMY_ROM_0__DUMMY_ROM_WORD_0_bm 0xffffffffffffffff
 #define CPU_CTRL__DUMMY_ROM_0__DUMMY_ROM_WORD_0_bp 0
 #define CPU_CTRL__DUMMY_ROM_0__DUMMY_ROM_WORD_0_bw 64
 #define CPU_CTRL__DUMMY_ROM_0__DUMMY_ROM_WORD_0_reset 0x145051300000517
 typedef union {
     struct __attribute__ ((__packed__)) {
-        // Word 0 of a park loop for a core whose RESET_VECTOR points at DUMMY_ROM_0: the loop points mtvec at its own wfi, masks interrupts and waits. The words are writable by design with no lock, so software may replace the loop; a master that can write them can also write RESET_VECTOR and RESET_CTRL.
+        // Word 0 of a park loop for a core whose RESET_VECTOR points at DUMMY_ROM_0: the loop points mtvec at its own wfi, masks interrupts and waits. The words are writable by design with no lock, so software may replace the loop; a master that can write them can also write RESET_CTRL, and RESET_VECTOR while RESET_VECTOR_LOCK is clear.
         uint64_t dummy_rom_word_0 :64;
     } f;
     uint64_t w;
 } cpu_ctrl__DUMMY_ROM_0_t;
 
 // reg - cpu_ctrl::DUMMY_ROM_1
-// Word 1 of a park loop for a core whose RESET_VECTOR points at DUMMY_ROM_0: the loop points mtvec at its own wfi, masks interrupts and waits. The words are writable by design with no lock, so software may replace the loop; a master that can write them can also write RESET_VECTOR and RESET_CTRL.
+// Word 1 of a park loop for a core whose RESET_VECTOR points at DUMMY_ROM_0: the loop points mtvec at its own wfi, masks interrupts and waits. The words are writable by design with no lock, so software may replace the loop; a master that can write them can also write RESET_CTRL, and RESET_VECTOR while RESET_VECTOR_LOCK is clear.
 #define CPU_CTRL__DUMMY_ROM_1__DUMMY_ROM_WORD_1_bm 0xffffffffffffffff
 #define CPU_CTRL__DUMMY_ROM_1__DUMMY_ROM_WORD_1_bp 0
 #define CPU_CTRL__DUMMY_ROM_1__DUMMY_ROM_WORD_1_bw 64
 #define CPU_CTRL__DUMMY_ROM_1__DUMMY_ROM_WORD_1_reset 0xfff0069330551073
 typedef union {
     struct __attribute__ ((__packed__)) {
-        // Word 1 of a park loop for a core whose RESET_VECTOR points at DUMMY_ROM_0: the loop points mtvec at its own wfi, masks interrupts and waits. The words are writable by design with no lock, so software may replace the loop; a master that can write them can also write RESET_VECTOR and RESET_CTRL.
+        // Word 1 of a park loop for a core whose RESET_VECTOR points at DUMMY_ROM_0: the loop points mtvec at its own wfi, masks interrupts and waits. The words are writable by design with no lock, so software may replace the loop; a master that can write them can also write RESET_CTRL, and RESET_VECTOR while RESET_VECTOR_LOCK is clear.
         uint64_t dummy_rom_word_1 :64;
     } f;
     uint64_t w;
 } cpu_ctrl__DUMMY_ROM_1_t;
 
 // reg - cpu_ctrl::DUMMY_ROM_2
-// Word 2 of a park loop for a core whose RESET_VECTOR points at DUMMY_ROM_0: the loop points mtvec at its own wfi, masks interrupts and waits. The words are writable by design with no lock, so software may replace the loop; a master that can write them can also write RESET_VECTOR and RESET_CTRL.
+// Word 2 of a park loop for a core whose RESET_VECTOR points at DUMMY_ROM_0: the loop points mtvec at its own wfi, masks interrupts and waits. The words are writable by design with no lock, so software may replace the loop; a master that can write them can also write RESET_CTRL, and RESET_VECTOR while RESET_VECTOR_LOCK is clear.
 #define CPU_CTRL__DUMMY_ROM_2__DUMMY_ROM_WORD_2_bm 0xffffffffffffffff
 #define CPU_CTRL__DUMMY_ROM_2__DUMMY_ROM_WORD_2_bp 0
 #define CPU_CTRL__DUMMY_ROM_2__DUMMY_ROM_WORD_2_bw 64
 #define CPU_CTRL__DUMMY_ROM_2__DUMMY_ROM_WORD_2_reset 0x105000733046b073
 typedef union {
     struct __attribute__ ((__packed__)) {
-        // Word 2 of a park loop for a core whose RESET_VECTOR points at DUMMY_ROM_0: the loop points mtvec at its own wfi, masks interrupts and waits. The words are writable by design with no lock, so software may replace the loop; a master that can write them can also write RESET_VECTOR and RESET_CTRL.
+        // Word 2 of a park loop for a core whose RESET_VECTOR points at DUMMY_ROM_0: the loop points mtvec at its own wfi, masks interrupts and waits. The words are writable by design with no lock, so software may replace the loop; a master that can write them can also write RESET_CTRL, and RESET_VECTOR while RESET_VECTOR_LOCK is clear.
         uint64_t dummy_rom_word_2 :64;
     } f;
     uint64_t w;
 } cpu_ctrl__DUMMY_ROM_2_t;
 
 // reg - cpu_ctrl::DUMMY_ROM_3
-// Word 3 of a park loop for a core whose RESET_VECTOR points at DUMMY_ROM_0: the loop points mtvec at its own wfi, masks interrupts and waits. The words are writable by design with no lock, so software may replace the loop; a master that can write them can also write RESET_VECTOR and RESET_CTRL.
+// Word 3 of a park loop for a core whose RESET_VECTOR points at DUMMY_ROM_0: the loop points mtvec at its own wfi, masks interrupts and waits. The words are writable by design with no lock, so software may replace the loop; a master that can write them can also write RESET_CTRL, and RESET_VECTOR while RESET_VECTOR_LOCK is clear.
 #define CPU_CTRL__DUMMY_ROM_3__DUMMY_ROM_WORD_3_bm 0xffffffffffffffff
 #define CPU_CTRL__DUMMY_ROM_3__DUMMY_ROM_WORD_3_bp 0
 #define CPU_CTRL__DUMMY_ROM_3__DUMMY_ROM_WORD_3_bw 64
 #define CPU_CTRL__DUMMY_ROM_3__DUMMY_ROM_WORD_3_reset 0xffdff06f
 typedef union {
     struct __attribute__ ((__packed__)) {
-        // Word 3 of a park loop for a core whose RESET_VECTOR points at DUMMY_ROM_0: the loop points mtvec at its own wfi, masks interrupts and waits. The words are writable by design with no lock, so software may replace the loop; a master that can write them can also write RESET_VECTOR and RESET_CTRL.
+        // Word 3 of a park loop for a core whose RESET_VECTOR points at DUMMY_ROM_0: the loop points mtvec at its own wfi, masks interrupts and waits. The words are writable by design with no lock, so software may replace the loop; a master that can write them can also write RESET_CTRL, and RESET_VECTOR while RESET_VECTOR_LOCK is clear.
         uint64_t dummy_rom_word_3 :64;
     } f;
     uint64_t w;
@@ -512,7 +543,7 @@ typedef struct __attribute__ ((__packed__)) {
     cpu_ctrl__RESET_CTRL_t RESET_CTRL;
     cpu_ctrl__CORE_RESET_PULSE_COUNT_t CORE_RESET_PULSE_COUNT;
     cpu_ctrl__RESET_TIMEOUT_t RESET_TIMEOUT;
-    uint8_t RESERVED_38_3f[0x8];
+    cpu_ctrl__RESET_VECTOR_LOCK_t RESET_VECTOR_LOCK;
     cpu_ctrl__REFERENCE_COUNTER_t REFERENCE_COUNTER;
     uint8_t RESERVED_48_4f[0x8];
     cpu_ctrl__WDT_TIMEOUT_t WDT_TIMEOUT;

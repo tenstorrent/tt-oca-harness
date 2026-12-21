@@ -40,11 +40,33 @@ not state that a read completes while the other response is held, so a hold in
 which no read completes prints ``INFO-TO-INERT ... status=not_sampled``. Each
 read that completes in the hold is a sample: it must answer OKAY with
 ``TIMEOUT_INTERRUPT`` 0, and any other response fails CHK-TO-INERT. The vector
-(``sep_internal_interrupts_probe_o``, the six excluded idle sources masked) is
-sampled on every clock of the hold, with at least one sample per held clock,
-and is compared with the baseline on each sample and after release. The same
-watch samples ``timeout_interrupt_probe_o``, the read source of
+(``sep_internal_interrupts_probe_o``) is sampled on every clock of the hold,
+with at least one sample per held clock. On each sample and after release the
+sources with a stated idle level equal the baseline, and the watchdog alert, KM
+mailbox, entropy source and entropy pool pointer fault sources (13, 15, 16, 39)
+equal their value read before the stall. The entropy pool low and fill stall
+sources (37, 38) move on their own while the EDN fills the pool
+(``hw/sys/sep/doc/entropy_pool.adoc``, lines 25-28); their values before,
+during and after each stall print on ``OBS-TO-VEC-SELF`` and are not graded.
+The same watch samples ``timeout_interrupt_probe_o``, the read source of
 ``TIMEOUT_INTERRUPT`` (the field has no storage), and every sample must be 0.
+
+Register direction leg, after the stall legs (``sep_cpu_ctrl.rdl``
+``TIMEOUT_INTERRUPT`` sw=r, ``TIMEOUT_COUNT`` and ``TIMEOUT_ENABLE`` sw=rw,
+``TIMEOUT_CLEAR`` and ``TIMEOUT_MODE`` sw=w; ``doc/trm/src/register-field-access.adoc``,
+base access tokens): the CPU-LSU master makes 64-bit accesses. It writes 1 to
+``TIMEOUT_INTERRUPT`` and reads it (reads 0). For each of ``TIMEOUT_COUNT_DMA``,
+``TIMEOUT_COUNT_SYS_IN`` and ``TIMEOUT_ENABLE``: write 0, read (0), write 1, read
+(1), so each sw=rw register gets two writes and two reads and ends armed. It
+writes 1 to ``TIMEOUT_CLEAR`` and ``TIMEOUT_MODE`` and reads each. Each read of
+an sw=r or sw=rw register answers OKAY. Each write to an sw=rw or sw=w register
+answers OKAY: the field access states that software can write the field, the
+access is the stated 64-bit access width, and ``doc/trm/src/memory_map.adoc``,
+Decode Response Codes, makes SLVERR a refusal of the access. The response of the
+write to ``TIMEOUT_INTERRUPT`` prints in ``INFO-TO-INT-WR``, and the response and
+data of the sw=w register reads in ``INFO-TO-WO-RD``. ``CTRL-TO-INT-WR`` requires
+that write's response to be other than DECERR: the same table makes DECERR mean
+that no component owns the address, so the write did not reach ``sep_cpu_ctrl``.
 
 Register-interface legs, after the stall legs (``doc/trm/src/memory_map.adoc``,
 "Responses Inside a Window": a block decodes whole words as wide as its widest
@@ -110,9 +132,18 @@ Checkers:
   CHK-STALL-REAL  the stalled access gets no response during the hold and one
                   after release (one line per block and direction).
   CHK-TO-INERT    TIMEOUT_INTERRUPT 0x0 in every in-hold sample, on every
-                  clock of the hold (tap) and after release, the masked
-                  vector equal to the baseline on every clock of the hold and
-                  after release, and the stated response of the stalled access.
+                  clock of the hold (tap) and after release, the vector on
+                  every clock of the hold and after release equal to the
+                  baseline on the sources with a stated idle level and to the
+                  read before the stall on sources 13, 15, 16 and 39, and the
+                  stated response of the stalled access. Sources 37 and 38
+                  print on OBS-TO-VEC-SELF.
+  CHK-TO-INT-RO   after a 64-bit write of 1, a 64-bit read of TIMEOUT_INTERRUPT
+                  answers OKAY with the field 0.
+  CHK-TO-REG-DIR  each sw=rw timeout register reads (OKAY) 0 after a 64-bit
+                  write of 0 and 1 after a 64-bit write of 1.
+  CHK-TO-REG-WR   each 64-bit write of the register direction leg to an sw=rw
+                  or sw=w timeout register answers OKAY.
   CHK-CPU-CTRL-MASKED-LANE  each masked-lane store answers OKAY, and bits
                   31:0 of each register with readable fields read after each
                   store as before the stores.
@@ -144,6 +175,15 @@ Checkers:
                    read response is collected after the release: the slot
                    register block answers in request order, so its R follows
                    the held B. This is a stimulus requirement.
+
+Negative controls (off by default, never in a testlist):
+``+sep_neg_to_int_ro=addr`` aims the TIMEOUT_INTERRUPT read at
+TIMEOUT_COUNT_DMA, which holds 1, so CHK-TO-INT-RO fails;
+``+sep_neg_to_reg_dir=skip0`` omits the writes of 0, so each sw=rw register
+still reads 1 and CHK-TO-REG-DIR fails;
+``+sep_neg_to_reg_wr=past`` aims the TIMEOUT_MODE write at the first byte past
+the last ``sep_cpu_ctrl`` register, which answers SLVERR (``doc/trm/src/memory_map.adoc``,
+"Responses Inside a Window"), so CHK-TO-REG-WR fails.
 """
 
 from __future__ import annotations
@@ -165,7 +205,7 @@ from env.sep_fcov_gate import close_graded_window, open_graded_window
 from env.sep_field_compare import field_compare
 from env.sep_filter_model import FilterEntry
 from env.sep_mbox_golden import IRQ_WTIRQ
-from env.sep_pic_map import VEC_GRADED, idle_unstated_line
+from env.sep_pic_map import VEC_GRADED, VEC_IDLE_MASK, VEC_SELF_MOVING, idle_unstated_line
 from env.sep_seeded_rng import SepSeededRng
 from env.sep_w_lane_fill import SepWLaneFill
 from sep_base_test import sep_base_test
@@ -208,7 +248,7 @@ from seq_lib.sep_mailbox_iface_seq import SepMbox
 from seq_lib.sep_mbox_port_ops import REG_OFFSETS, port_base
 
 TEST = "sep_cpu_ctrl_timeout_inert_rand_test"
-RESP_OKAY, RESP_SLVERR = 0, 2
+RESP_OKAY, RESP_SLVERR, RESP_DECERR = 0, 2, 3
 RESP_NAME = {0: "OKAY", 1: "EXOKAY", 2: "SLVERR", 3: "DECERR"}
 
 COUNTS_NEW = (
@@ -395,6 +435,30 @@ REQ_BOUND = 2_000  # clocks to wait for the request at the outbound port
 RELEASE_BOUND = 2_000  # clocks to wait for the response after release
 QUIET = 64
 DONE_POLL = 400
+# Register direction leg (sep_cpu_ctrl.rdl field access).
+DIR_RW = ("TIMEOUT_COUNT_DMA", "TIMEOUT_COUNT_SYS_IN", "TIMEOUT_ENABLE")
+DIR_WO = ("TIMEOUT_CLEAR", "TIMEOUT_MODE")
+NEG_INT_RO = "sep_neg_to_int_ro"
+NEG_REG_DIR = "sep_neg_to_reg_dir"
+NEG_REG_WR = "sep_neg_to_reg_wr"
+# Vector bits a stall window grades. VEC_GRADED: equal to the run baseline.
+# VEC_HELD: the other sources with no stated idle level (13, 15, 16, 39): equal
+# to the value read before the window. VEC_SELF: the entropy pool low and fill
+# stall sources, which move on their own while the EDN fills the pool; logged
+# per window on OBS-TO-VEC-SELF.
+VEC_SELF = VEC_SELF_MOVING
+VEC_HELD = VEC_IDLE_MASK & ~VEC_SELF
+VEC_KNOWN = VEC_GRADED | VEC_HELD
+# The first byte past the last sep_cpu_ctrl register (SEP_VERSION_ID, 64 bits).
+CC_PAST_END = SEP_CPU_CTRL.addr("SEP_VERSION_ID") + 8
+
+
+def _neg_plusarg(name: str, allowed: tuple[str, ...]) -> str | None:
+    """Value of negative-control plusarg ``name``; a value outside ``allowed`` is an error."""
+    v = cocotb.plusargs.get(name)
+    if v is not None and v not in allowed:
+        raise ValueError(f"+{name}={v} is not one of {','.join(allowed)}")
+    return v
 
 
 class _Cfg:
@@ -445,20 +509,26 @@ class _AliasReg(SepAxiRegDriver):
 
 
 class _VecWatch:
-    """Samples the masked vector and the TIMEOUT_INTERRUPT tap on every clock of a hold.
+    """Samples the vector and the TIMEOUT_INTERRUPT tap on every clock of a hold.
 
     Each sample is taken in the ReadOnly phase of a ``clk_i`` rising edge.
     ``stop`` takes one last sample at the next rising edge, with the hold still
     in place, and returns after that time step, so the caller can drive the
-    release. It returns the sample count, the first vector sample that differs
-    from the baseline (or reads X/Z) and the first sample of
-    ``timeout_interrupt_probe_o`` (the read source of ``TIMEOUT_INTERRUPT``)
-    that is not 0, so a one-clock pulse between end-point snapshots or between
-    two bus reads fails.
+    release. It returns the sample count, the first vector sample whose
+    ``VEC_GRADED`` bits differ from the baseline or whose ``VEC_HELD`` bits
+    differ from ``before`` (the read before the window), or that reads X/Z on
+    either, and the first sample of ``timeout_interrupt_probe_o`` (the read
+    source of ``TIMEOUT_INTERRUPT``) that is not 0, so a one-clock pulse between
+    end-point snapshots or between two bus reads fails. ``self_first_change``
+    records the first sample whose ``VEC_SELF`` bits differ from
+    ``before_self``, for the log.
     """
 
-    def __init__(self, base: int) -> None:
+    def __init__(self, base: int, before: int, before_self: int) -> None:
         self.base = base
+        self.held = before & VEC_HELD
+        self.before_self = before_self
+        self.self_first_change: tuple[int, int] | None = None
         self.samples = 0
         self.first_bad: tuple[int, str] | None = None
         self.to_first_bad: tuple[int, str] | None = None
@@ -481,23 +551,27 @@ class _VecWatch:
             if t and self.to_first_bad is None:
                 self.to_first_bad = (self.samples, f"0x{t:x}")
             try:
-                v = sep_base_test.rd_known(sig, VEC_GRADED) & VEC_GRADED
+                v = sep_base_test.rd_known(sig, VEC_KNOWN)
             except Exception as exc:  # noqa: BLE001 - an X/Z sample is a deviation
                 if self.first_bad is None:
                     self.first_bad = (self.samples, f"unknown:{exc}")
-                v = self.base
-            if v != self.base and self.first_bad is None:
+                v = self.base | self.held
+            ok = (v & VEC_GRADED) == self.base and (v & VEC_HELD) == self.held
+            if not ok and self.first_bad is None:
                 self.first_bad = (self.samples, f"0x{v:011x}")
+            sv = sep_base_test.rd(sig, VEC_SELF, allow_unknown=True)
+            if sv != self.before_self and self.self_first_change is None:
+                self.self_first_change = (self.samples, sv)
             if not self._on:
                 return
 
-    async def stop(self) -> tuple[int, tuple[int, str] | None, tuple[int, str] | None]:
+    async def stop(self) -> "_VecWatch":
         self._on = False
         await self._task
         # The last sample leaves this coroutine in ReadOnly; a write is legal
         # again from the next time step.
         await NextTimeStep()
-        return self.samples, self.first_bad, self.to_first_bad
+        return self
 
 
 @pyuvm.test()
@@ -508,6 +582,9 @@ class sep_cpu_ctrl_timeout_inert_rand_test(sep_base_test):
         "CHK-ARMED",
         "CHK-STALL-REAL",
         "CHK-TO-INERT",
+        "CHK-TO-INT-RO",
+        "CHK-TO-REG-DIR",
+        "CHK-TO-REG-WR",
         "CHK-CPU-CTRL-MASKED-LANE",
         "CHK-CSR-HELD",
         "CHK-REFCNT-CARRY",
@@ -568,14 +645,24 @@ class sep_cpu_ctrl_timeout_inert_rand_test(sep_base_test):
         return s.resp_code, s.rdata & 0xFFFF_FFFF
 
     async def _vec(self) -> int:
+        """The ``VEC_KNOWN`` bits of the vector; an X/Z on one of them raises."""
         await RisingEdge(cocotb.top.clk_i)
         await ReadOnly()
-        v = self.rd_known(cocotb.top.sep_internal_interrupts_probe_o, VEC_GRADED)
+        v = self.rd_known(cocotb.top.sep_internal_interrupts_probe_o, VEC_KNOWN)
         await NextTimeStep()
         return v
 
-    async def _vec_masked(self) -> int:
-        return (await self._vec()) & VEC_GRADED
+    async def _vec_self(self) -> int:
+        """The ``VEC_SELF`` bits of the vector, X/Z read as 0 (log only)."""
+        await RisingEdge(cocotb.top.clk_i)
+        await ReadOnly()
+        v = self.rd(cocotb.top.sep_internal_interrupts_probe_o, VEC_SELF, allow_unknown=True)
+        await NextTimeStep()
+        return v
+
+    async def _vec_before(self) -> tuple[int, int]:
+        """The ``VEC_KNOWN`` and ``VEC_SELF`` bits read before a stall starts."""
+        return await self._vec(), await self._vec_self()
 
     # ---- set-up --------------------------------------------------------------------
     async def _program_inbound(self) -> None:
@@ -747,7 +834,7 @@ class sep_cpu_ctrl_timeout_inert_rand_test(sep_base_test):
         block: str,
         d: str,
         in_hold: list,
-        watch: tuple[int, tuple[int, str] | None, tuple[int, str] | None],
+        watch: _VecWatch,
         held: int,
         vec_hold: int,
         resp_txt: str,
@@ -757,14 +844,19 @@ class sep_cpu_ctrl_timeout_inert_rand_test(sep_base_test):
 
         Every read that completed in the hold is a sample: it must answer OKAY
         with ``TIMEOUT_INTERRUPT`` 0, so an aborted (non-OKAY) read fails. The
-        vector watch must hold one sample per held clock, each equal to the
-        baseline, so a source that pulses between snapshots fails. The same
-        watch samples the read source of ``TIMEOUT_INTERRUPT`` on every clock,
-        and any sample other than 0 fails.
+        vector watch must hold one sample per held clock, each with the
+        ``VEC_GRADED`` bits equal to the baseline and the ``VEC_HELD`` bits equal
+        to the read before the window, so a source that pulses between
+        snapshots fails; the read in the hold and the read after release must
+        match the same way. The same watch samples the read source of
+        ``TIMEOUT_INTERRUPT`` on every clock, and any sample other than 0 fails.
+        The ``VEC_SELF`` bits before the window, at its first change in the
+        hold and after release print on ``OBS-TO-VEC-SELF`` and are not graded.
         """
         await ClockCycles(cocotb.top.clk_i, QUIET)
         to_after = await self._lsu_rd(TO_INT)
-        vec_after = await self._vec_masked()
+        vec_after = await self._vec()
+        self_after = await self._vec_self()
         to_ok = field_compare(to_after, 0, TO_INT_FIELD).ok
         bad_reads = [(resp, v) for _, resp, v in in_hold if resp != RESP_OKAY or v & TO_INT_FIELD]
         during_txt = (
@@ -777,8 +869,26 @@ class sep_cpu_ctrl_timeout_inert_rand_test(sep_base_test):
             if in_hold
             else "not_sampled"
         )
-        w_samples, w_bad, to_bad = watch
-        vec_ok = vec_hold == self.base and vec_after == self.base and w_bad is None
+        w_samples, w_bad, to_bad = watch.samples, watch.first_bad, watch.to_first_bad
+        vec_ok = (
+            all(
+                (v & VEC_GRADED) == self.base and (v & VEC_HELD) == watch.held
+                for v in (vec_hold, vec_after)
+            )
+            and w_bad is None
+        )
+        chg = watch.self_first_change
+        self.logger.info(
+            "OBS-TO-VEC-SELF LOG seed=%d block=%s dir=%s mask=0x%011x before=0x%011x "
+            "first_change_in_hold=%s after=0x%011x",
+            self.c.seed,
+            block,
+            d,
+            VEC_SELF,
+            watch.before_self,
+            "none" if chg is None else f"0x{chg[1]:011x}@{chg[0]}",
+            self_after,
+        )
         line = (
             f"block={block} dir={d} timeout_int=0x{to_after & TO_INT_FIELD:x} "
             f"during_hold={during_txt} "
@@ -788,7 +898,8 @@ class sep_cpu_ctrl_timeout_inert_rand_test(sep_base_test):
             f"to_tap_samples={w_samples} "
             f"to_tap_first_bad={'none' if to_bad is None else f'{to_bad[1]}@{to_bad[0]}'} "
             f"vec_hold=0x{vec_hold:011x} vec_after=0x{vec_after:011x} "
-            f"vec_base=0x{self.base:011x} resp={resp_txt}"
+            f"vec_base=0x{self.base:011x} vec_held_before=0x{watch.held:011x} "
+            f"held_mask=0x{VEC_HELD:011x} resp={resp_txt}"
         )
         if (
             not to_ok
@@ -806,6 +917,7 @@ class sep_cpu_ctrl_timeout_inert_rand_test(sep_base_test):
         addr, ext, size, wresp = self._target(block)
         d = "write" if write else "read"
         ch = "b" if write else "r"
+        before = await self._vec_before()
         mon = self.mon_m if ext else self.mon_s
         hold = self.hold_m if ext else self.hold_s
         port = "xm" if ext else "lsu"
@@ -820,11 +932,11 @@ class sep_cpu_ctrl_timeout_inert_rand_test(sep_base_test):
         except AssertionError as exc:
             hold.release_all()
             self._fail("CHK-STALL-REAL", f"block={block} dir={d} port={port} no held VALID: {exc}")
-        vw = _VecWatch(self.base)
+        vw = _VecWatch(self.base, *before)
         dtask, poll = await self._during_read(not ext)
         await ClockCycles(cocotb.top.clk_i, HOLD)
         valid_end = int(mon.valid_waiting(ch))
-        vec_hold = await self._vec_masked()
+        vec_hold = await self._vec()
         held_clocks = mon.waiting_clocks(ch) - w0
         during_hold = mon.count(mark, ch)
         poll["released"] = True
@@ -870,6 +982,7 @@ class sep_cpu_ctrl_timeout_inert_rand_test(sep_base_test):
         addr, _, size, _ = self._target(block)
         d = "write" if write else "read"
         ch = "b" if write else "r"
+        before = await self._vec_before()
         seq = self._seq(SepAxiOp.WRITE if write else SepAxiOp.READ, addr, 0, size=size)
         m_req = self.out.mark()
         mark = self.mon_s.mark()
@@ -889,10 +1002,10 @@ class sep_cpu_ctrl_timeout_inert_rand_test(sep_base_test):
         if not req:
             dut.smn_outbound_resp_hold_i.value = 0
             self._fail("CHK-STALL-REAL", f"block={block} dir={d} req_at_port=0")
-        vw = _VecWatch(self.base)
+        vw = _VecWatch(self.base, *before)
         dtask, poll = await self._during_read(True)
         await ClockCycles(dut.clk_i, HOLD)
-        vec_hold = await self._vec_masked()
+        vec_hold = await self._vec()
         during_hold = self.mon_s.count(mark, ch)
         req = self.out.count(m_req, "aw" if write else "ar")
         poll["released"] = True
@@ -922,6 +1035,7 @@ class sep_cpu_ctrl_timeout_inert_rand_test(sep_base_test):
 
     async def _stall_dma(self) -> None:
         dut = cocotb.top
+        before = await self._vec_before()
         await self.dma.wr(_D.addr("STATUS"), ST_DONE | ST_ERROR)
         await self.dma.program_transfer(src=SMU_WORD, dst=DMA_DST, total=4, chunk=4)
         m_req = self.out.mark()
@@ -941,12 +1055,12 @@ class sep_cpu_ctrl_timeout_inert_rand_test(sep_base_test):
         if not req:
             dut.smn_outbound_resp_hold_i.value = 0
             self._fail("CHK-STALL-REAL", "block=dma dir=read req_at_port=0")
-        vw = _VecWatch(self.base)
+        vw = _VecWatch(self.base, *before)
         dtask, poll = await self._during_read(True)
         st_hold = await self.dma.read_status()
         await ClockCycles(dut.clk_i, HOLD)
         st_hold2 = await self.dma.read_status()
-        vec_hold = await self._vec_masked()
+        vec_hold = await self._vec()
         req = self.out.count(m_req, "ar")
         poll["released"] = True
         watch = await vw.stop()
@@ -1102,6 +1216,80 @@ class sep_cpu_ctrl_timeout_inert_rand_test(sep_base_test):
         ):
             self._fail("CHK-CPU-CTRL-MASKED-LANE", line + " wo: " + wo_line)
         self._pass("CHK-CPU-CTRL-MASKED-LANE", line + " wo: " + wo_line)
+
+    async def _acc64(self, op: SepAxiOp, addr: int, v: int = 0) -> tuple[int, int]:
+        s = await self._run(self._seq(op, addr, v, size=3), False)
+        return s.resp_code, s.rdata
+
+    async def _reg_dir_leg(self) -> None:
+        """64-bit writes and reads of each timeout register (CHK-TO-INT-RO, -REG-DIR, -REG-WR)."""
+        seed = self.c.seed
+        wr, rd = SepAxiOp.WRITE, SepAxiOp.READ
+        wresp, _ = await self._acc64(wr, TO_INT, TO_INT_FIELD)
+        self.logger.info(
+            "INFO-TO-INT-WR LOG seed=%d reg=TIMEOUT_INTERRUPT value=0x%x resp=%s",
+            seed,
+            TO_INT_FIELD,
+            RESP_NAME.get(wresp, str(wresp)),
+        )
+        # doc/trm/src/memory_map.adoc:69-93 (Decode Response Codes): DECERR means no
+        # component owns the address, so the write did not reach the register.
+        reach = f"reg=TIMEOUT_INTERRUPT addr=0x{TO_INT:08x} resp={RESP_NAME.get(wresp, wresp)}"
+        if wresp == RESP_DECERR:
+            self._ctl_fail("CTRL-TO-INT-WR", reach + " expect=not DECERR")
+        self.logger.info("CTRL-TO-INT-WR PASS seed=%d %s expect=not DECERR", seed, reach)
+        neg = _neg_plusarg(NEG_INT_RO, ("addr",)) == "addr"
+        rd_addr = SEP_CPU_CTRL.addr("TIMEOUT_COUNT_DMA") if neg else TO_INT
+        rresp, rdata = await self._acc64(rd, rd_addr)
+        fc = field_compare(rdata, 0, TO_INT_FIELD)
+        line = (
+            f"reg=TIMEOUT_INTERRUPT wrote=0x{TO_INT_FIELD:x} rd_addr=0x{rd_addr:08x} "
+            f"rd_resp={RESP_NAME.get(rresp, rresp)} exp=OKAY read[{fc.fields()}]"
+        )
+        if rresp != RESP_OKAY or not fc.ok:
+            self._fail("CHK-TO-INT-RO", line)
+        self._pass("CHK-TO-INT-RO", line)
+
+        skip0 = _neg_plusarg(NEG_REG_DIR, ("skip0",)) == "skip0"
+        past = _neg_plusarg(NEG_REG_WR, ("past",)) == "past"
+        rows, wobs, bad, wbad = [], [], False, False
+        for name in DIR_RW:
+            addr = SEP_CPU_CTRL.addr(name)
+            mask = SEP_CPU_CTRL.field_mask(name, "reserved")
+            for v in (0, 1):
+                if skip0 and v == 0:
+                    wobs.append(f"{name}:wrote={v},wr_resp=skipped")
+                else:
+                    w = await self._acc64(wr, addr, v)
+                    wbad = wbad or w[0] != RESP_OKAY
+                    wobs.append(f"{name}:wrote={v},wr_resp={RESP_NAME.get(w[0], w[0])}")
+                r = await self._acc64(rd, addr)
+                fc = field_compare(r[1], v, mask)
+                bad = bad or r[0] != RESP_OKAY or not fc.ok
+                rows.append(
+                    f"{name}:wrote={v},rd_resp={RESP_NAME.get(r[0], r[0])},read[{fc.fields()}]"
+                )
+        obs = []
+        for name in DIR_WO:
+            addr = SEP_CPU_CTRL.addr(name)
+            mask = SEP_CPU_CTRL.field_mask(name, "reserved")
+            waddr = CC_PAST_END if past and name == "TIMEOUT_MODE" else addr
+            w = await self._acc64(wr, waddr, mask)
+            wbad = wbad or w[0] != RESP_OKAY
+            r = await self._acc64(rd, addr)
+            wobs.append(
+                f"{name}:wrote=0x{mask:x},wr_addr=0x{waddr:08x},wr_resp={RESP_NAME.get(w[0], w[0])}"
+            )
+            obs.append(f"{name}:rd_resp={RESP_NAME.get(r[0], r[0])},rd_data=0x{r[1]:x}")
+        self.logger.info("INFO-TO-WO-RD LOG seed=%d %s", seed, " ".join(obs))
+        wline = f"exp=OKAY {' '.join(wobs)}"
+        if wbad:
+            self._fail("CHK-TO-REG-WR", wline)
+        self._pass("CHK-TO-REG-WR", wline)
+        line = f"regs={len(DIR_RW)} " + " ".join(rows)
+        if bad:
+            self._fail("CHK-TO-REG-DIR", line)
+        self._pass("CHK-TO-REG-DIR", line)
 
     async def _ev_resp(self, ev, chk: str, what: str) -> int:
         try:
@@ -1469,6 +1657,7 @@ class sep_cpu_ctrl_timeout_inert_rand_test(sep_base_test):
                 await self._stall_responder(blk, True)
             else:
                 await self._stall_dma()
+        await self._reg_dir_leg()
         close_graded_window(self.logger)
         await self._vec_live()
         await self._lane_fill_leg()
@@ -1483,6 +1672,9 @@ class sep_cpu_ctrl_timeout_inert_rand_test(sep_base_test):
             "CHK-ARMED": 1,
             "CHK-STALL-REAL": 13,
             "CHK-TO-INERT": 13,
+            "CHK-TO-INT-RO": 1,
+            "CHK-TO-REG-DIR": 1,
+            "CHK-TO-REG-WR": 1,
             "CHK-CPU-CTRL-MASKED-LANE": 1,
             "CHK-CSR-HELD": 1,
             "CHK-REFCNT-CARRY": 1,

@@ -38,11 +38,17 @@ Checks:
                    acknowledge and probe bit 31, with the code of the cause (-2
                    rx_buff_oflow, -5 SEP flush)
   CHK-GATE         every gated command returns -1 with no argument while
-                   RECOVERABLE_ERR is set
+                   RECOVERABLE_ERR is set; CMD_ABR_SK_TRANSFER, with no shared
+                   key pending, also returns it with the gate clear (witness=0)
   CHK-VALID-FIRST  under the gate a wrong header CRC gives -2, a wrong payload CRC -6
-  CHK-ADMIT        the admitted queries return their normal results under the gate
+  CHK-ADMIT        the admitted queries return their normal results under the gate;
+                   CMD_SRAM_VER returns -1 with no argument from the ROM (witness=0)
   CHK-PERSIST      probe bit 31 stays 1 after every admitted query until the acknowledge
   CHK-RESET-CLR    a warm reset clears RECOVERABLE_ERR and probe bit 31
+  CHK-HDR-KEPT     a CMD_STAT at e whose only fault is its header CRC returns -2 with
+                   the CRC-8/ROHC of the received header, and the right CMD_STAT at the
+                   same e then returns 0: the header CRC rejection keeps the expected
+                   sequence
   CHK-OFLOW-PEND   after rx_buff_oflow with responses pending, the first word read is
                    the fault header and no pending word comes before or after the frame
   CHK-RAS-KM_CORRECTABLE-<HALF>  sep_ras_o.km_correctable on the tap sep_ras_probe_o,
@@ -72,7 +78,8 @@ kind (c) frame of the invalid-command control runs in step 14.
 
 The regression runs the leaf as two shards (``+sep_shard``, ``env/sep_shard.py``),
 each from its own seed and its own boot, and each draws the whole plan: shard 1 the
-pair leg, CHK-ALIVE, the twins, the invalid-command control and the wrap leg; shard 2
+pair leg, CHK-ALIVE, the twins, the invalid-command control, the header CRC leg and
+the wrap leg; shard 2
 the transport causes, both gate legs, the three handover legs and the overflow-pending
 leg. Shard 1 has no RESP_RECOVERABLE_FAULT frame, so CHK-RAS-KM_CORRECTABLE-RISE,
 -SHAPE and -CLEAR are graded in shard 2 only; CHK-RAS-KM_CORRECTABLE-IDLE and
@@ -165,6 +172,7 @@ _DRAIN_IDLE_POLLS = 200  # consecutive empty polls that end the drain
 _DRAIN_MAX_WORDS = 600  # words the drain reads at most
 
 _FAULT_HDR_WORDS = 3  # header, one sign-extended code word, CRC-32C
+_HDR_CRC_XOR = 0x01  # the wrong HEADER_CRC8 of the header CRC leg = right ^ this
 
 _PAIR_SHARD = 1
 _FAULT_SHARD = 2
@@ -175,6 +183,7 @@ SHARD_EVIDENCE = {
         "CHK-ALIVE",
         "CHK-WRAP-CTRL",
         "CHK-WRAP",
+        "CHK-HDR-KEPT",
         "CHK-RESPSEQ",
         "CHK-RAS-KM_CORRECTABLE-IDLE",
     ),
@@ -238,6 +247,7 @@ class sep_km_command_protocol_rand_test(sep_base_test):
         "CHK-RAS-KM_CORRECTABLE-CLEAR",
         "CHK-WRAP-CTRL",
         "CHK-ALIVE",
+        "CHK-HDR-KEPT",
         "CHK-RESPSEQ",
     )
 
@@ -295,6 +305,7 @@ class sep_km_command_protocol_rand_test(sep_base_test):
             await self._pair_leg()
             await self._alive_and_twins()
             await self._invalid_cmd_ctrl()
+            await self._hdr_kept()
             await self._wrap_leg()
         faults = self.shard in (None, _FAULT_SHARD)
         if faults:
@@ -745,6 +756,28 @@ class sep_km_command_protocol_rand_test(sep_base_test):
         )
         await self._alive("after-invalid-cmd")
 
+    async def _hdr_kept(self) -> None:
+        """A CMD_STAT at e with a wrong header CRC, then the right CMD_STAT at the same e."""
+        e0 = self.e
+        right = pl.cmd_frame(pl.CMD_STAT, e0, [])
+        bad = [right[0] ^ (_HDR_CRC_XOR << 24)]
+        rej = await self._send_words(bad, pl.CMD_STAT, e0, "hdr kept bad hdr")
+        exp_arg = pl.header_crc(e0, pl.CMD_STAT, 0)
+        stat = await self._cmd(pl.CMD_STAT, (), "hdr kept CMD_STAT")
+        self.chk.ok(
+            "HDR-KEPT",
+            rej.code == pl.RC_HEADER_CRC and rej.arg == exp_arg and stat.code == 0,
+            contract="key_manager/doc/firmware.adoc:909,1698-1700",
+            e=e0,
+            hdr_crc_sent=f"0x{bad[0] >> 24:02x}",
+            code=rej.code,
+            arg=_a(rej.arg),
+            exp_code=pl.RC_HEADER_CRC,
+            exp_arg=_a(exp_arg),
+            stat_seq=e0,
+            stat_code=stat.code,
+        )
+
     # ------------------------------------------------------------- wrap leg
 
     async def _wrap_leg(self) -> None:
@@ -1048,19 +1081,27 @@ class sep_km_command_protocol_rand_test(sep_base_test):
                 arg=_a(r.arg),
                 control="handover_leg",
             )
-        for c, r in (
-            (pl.CMD_ABR_SK_TRANSFER, res[pl.CMD_ABR_SK_TRANSFER]),
-            (pl.CMD_SRAM_VER, res[pl.CMD_SRAM_VER]),
-        ):
-            # Failure with no argument in both states: not a gate witness.
-            self.logger.info(
-                "LOG gate source=%s cmd=0x%02x code=%d arg=%s clear_code=%s witness=0",
-                src,
-                c,
-                r.code,
-                _a(r.arg),
-                clear[c].code if c in clear else "na",
-            )
+        # CMD_ABR_SK_TRANSFER fails with no argument under the gate
+        # (firmware.adoc:1100-1103) and, with no shared key pending (the interface
+        # KEY_VALID, bit 8 of kv_clear, is 0), also with the gate clear
+        # (firmware.adoc:753-754), so it is graded but is no gate witness.
+        abr, abr_clear = res[pl.CMD_ABR_SK_TRANSFER], clear[pl.CMD_ABR_SK_TRANSFER]
+        self.chk.ok(
+            "GATE",
+            abr.code == pl.RC_FAILURE
+            and abr.arg is None
+            and abr_clear.code == pl.RC_FAILURE
+            and abr_clear.arg is None
+            and ((kv_clear >> 8) & 1) == 0,
+            source=src,
+            cmd="0x27",
+            code=abr.code,
+            arg=_a(abr.arg),
+            clear_code=abr_clear.code,
+            clear_arg=_a(abr_clear.arg),
+            abr_sk_valid_after_clear=(kv_clear >> 8) & 1,
+            witness=0,
+        )
 
         # CHK-ADMIT: the admitted queries reach their handlers under the gate.
         hw, rom, stat = res[pl.CMD_HW_VER], res[pl.CMD_ROM_VER], res[pl.CMD_STAT]
@@ -1080,6 +1121,18 @@ class sep_km_command_protocol_rand_test(sep_base_test):
             cmd="0x01",
             code=rom.code,
             ver=_a(rom.arg),
+        )
+        # The ROM answers CMD_SRAM_VER with failure and no argument in every
+        # state (firmware.adoc:158-160), so it is graded but is no gate witness.
+        sram = res[pl.CMD_SRAM_VER]
+        self.chk.ok(
+            "ADMIT",
+            sram.code == pl.RC_FAILURE and sram.arg is None,
+            source=src,
+            cmd="0x02",
+            code=sram.code,
+            arg=_a(sram.arg),
+            witness=0,
         )
         self.chk.ok(
             "ADMIT",
