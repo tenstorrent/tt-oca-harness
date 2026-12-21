@@ -96,6 +96,10 @@ set_input_delay  [expr $clock_periods(ck_feedthru_PERIOD)*$io_budget(default)]  
 set_input_delay  [expr $clock_periods(SYSCLK_PERIOD)*$io_budget(default)]       -clock [get_clock SMCCLK] [get_ports {sep_mailbox_interrupts_i*}] -add_delay
 set_input_delay  [expr $clock_periods(ck_feedthru_PERIOD)*$io_budget(default)]  -clock [get_clock ck_feedthru] [get_ports sep_wdt_reset_n_i] -add_delay
 set_output_delay [expr $clock_periods(SYSCLK_PERIOD)*$io_budget(default)]       -clock [get_clock SMCCLK] [get_ports {smc_ext_mailbox_interrupts_o*}] -add_delay
+set_output_delay [expr $clock_periods(SYSCLK_PERIOD)*$io_budget(default)]       -clock [get_clock SMCCLK] [get_ports {gpio_interrupt_o*}] -add_delay
+set_output_delay [expr $clock_periods(PERIPHERALCLK_PERIOD)*$io_budget(default)] -clock [get_clock PERIPHERALCLK] [get_ports {uart_interrupt_o*}] -add_delay
+set_output_delay [expr $clock_periods(PERIPHERALCLK_PERIOD)*$io_budget(default)] -clock [get_clock PERIPHERALCLK] [get_ports {i2c_interrupt_o*}] -add_delay
+set_output_delay [expr $clock_periods(PERIPHERALCLK_PERIOD)*$io_budget(default)] -clock [get_clock PERIPHERALCLK] [get_ports {i3c_interrupt_o*}] -add_delay
 
 # efuse
 set_output_delay [expr $clock_periods(SYSCLK_PERIOD)*$io_budget(default)]       -clock [get_clock SMCCLK] [get_ports {shadow_regs_o*}] -add_delay
@@ -159,6 +163,12 @@ set_input_delay  [expr $clock_periods(SYSCLK_PERIOD)*$io_budget(sram_rsp)]      
 # reset and constant thereafter, so no arrival window needs reserving. Zero
 # keeps the port timed rather than exempted.
 set_input_delay 0 -clock [get_clock ck_feedthru] [get_ports chiplet_is_primary_i] -add_delay
+
+# Core boot address straps
+# Quasi-static: settled before primary reset releases and held until it next
+# asserts, so no arrival window needs reserving.
+set_input_delay 0 -clock [get_clock ck_feedthru] [get_ports smc_core_reset_vector_strap_valid_i] -add_delay
+set_input_delay 0 -clock [get_clock ck_feedthru] [get_ports {smc_core_reset_vector_strap_i*}] -add_delay
 set_output_delay [expr $clock_periods(SYSCLK_PERIOD)*$io_budget(default)]       -clock [get_clock SMCCLK] [get_ports {timer_count_o*}] -add_delay
 
 # DFD

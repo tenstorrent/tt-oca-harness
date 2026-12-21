@@ -27,7 +27,10 @@
 //   * one dtp_<feature>_ref_model per scoreboard feature, each a subscriber
 //     on the monitor stream its feature is judged on (the JTAG event and
 //     scan streams, the XTRIG monitor stream, the three bridge port
-//     streams) publishing expected items, and the always-on dtp_scoreboard
+//     streams, the dtp_ext_jtag_ports_monitor samples of the ports for an
+//     external JTAG block, the dtp_dmi_tdr_monitor edges of their DMI TDR
+//     ports) publishing expected items, and the always-on
+//     dtp_scoreboard
 //     that pairs them with the observed streams; the dtp_tap_fsm_checker
 //     subscriber, the scan-window monitor, the VIP scan builder, and the
 //     env-owned aggregate ocah_jtag_checker finalized once in check_phase.
@@ -48,7 +51,8 @@ class dtp_env extends ocah_env;
 
   // Always-on checking: one reference model per scoreboard feature, the
   // scoreboard that pairs them, TAP FSM subscriber, scan-window monitor,
-  // VIP scan reconstruction, aggregate JTAG evidence.
+  // monitor of the ports for an external JTAG block, VIP scan
+  // reconstruction, aggregate JTAG evidence.
   dtp_ir_decode_ref_model       m_ir_decode_ref_model;
   dtp_idcode_ref_model          m_idcode_ref_model;
   dtp_bypass_ref_model          m_bypass_ref_model;
@@ -56,9 +60,12 @@ class dtp_env extends ocah_env;
   dtp_xtrig_decode_ref_model    m_xtrig_decode_ref_model;
   dtp_jtag2axi_req_ref_model    m_jtag2axi_req_ref_model;
   dtp_jtag2axi_status_ref_model m_jtag2axi_status_ref_model;
+  dtp_ext_jtag_ports_ref_model  m_ext_jtag_ports_ref_model;
   dtp_scoreboard                m_scoreboard;
   dtp_tap_fsm_checker           m_fsm_checker;
   dtp_scan_window_monitor       m_scan_window;
+  dtp_ext_jtag_ports_monitor    m_ext_jtag_ports_monitor;
+  dtp_dmi_tdr_monitor           m_dmi_tdr_monitor;
   dtp_jtag_scan_builder         m_scan_builder;
   ocah_jtag_checker             m_jtag_checker;
 
@@ -251,6 +258,13 @@ class dtp_env extends ocah_env;
     m_scan_window.tb_vif     = tb_vif;
     m_scan_window.jtag_vif   = m_jtag_cfg.vif;
     m_scan_window.tck_period = 2 * m_jtag_cfg.tck_half_period;
+    m_ext_jtag_ports_monitor =
+        dtp_ext_jtag_ports_monitor::type_id::create("m_ext_jtag_ports_monitor", this);
+    m_ext_jtag_ports_monitor.tb_vif      = tb_vif;
+    m_ext_jtag_ports_monitor.scan_vif    = scan_vif;
+    m_ext_jtag_ports_monitor.scan_window = m_scan_window;
+    m_dmi_tdr_monitor = dtp_dmi_tdr_monitor::type_id::create("m_dmi_tdr_monitor", this);
+    m_dmi_tdr_monitor.tb_vif = tb_vif;
 
     begin
       dtp_jtag_scan_builder builder = dtp_jtag_scan_builder::type_id::create(
@@ -298,6 +312,9 @@ class dtp_env extends ocah_env;
     if (cfg.jtag2axi_status_model_negative)
       `uvm_info(get_type_name(),
                 "NEGATIVE VALIDATION: no busy status while a DMI operation is in progress", UVM_LOW)
+    m_ext_jtag_ports_ref_model =
+        dtp_ext_jtag_ports_ref_model::type_id::create("m_ext_jtag_ports_ref_model", this);
+    m_ext_jtag_ports_ref_model.negative = cfg.ext_jtag_ports_ref_model_negative;
   endfunction
 
   // Every scoreboard feature: the observed monitor stream into its
@@ -328,7 +345,8 @@ class dtp_env extends ocah_env;
     m_xtrig_decode_ref_model.expected_ap.connect(m_scoreboard.xtrig_decode_expected_export);
     m_xtrig_axi_env.item_ap.connect(m_scoreboard.xtrig_decode_observed_export);
     // jtag2axi_req, jtag2axi_status: requests from the scan stream, the
-    // instruction from the event stream, completions from the bridge
+    // instruction from the event stream, or both from the DMI TDR port
+    // edges in the build without the TAP; completions from the bridge
     // ports.
     m_scan_builder.scan_ap.connect(m_jtag2axi_req_ref_model.analysis_export);
     m_jtag_env.event_ap.connect(m_jtag2axi_req_ref_model.event_export);
@@ -337,9 +355,16 @@ class dtp_env extends ocah_env;
     m_jtag_env.event_ap.connect(m_jtag2axi_status_ref_model.event_export);
     m_jtag2axi_status_ref_model.expected_ap.connect(m_scoreboard.jtag2axi_status_expected_export);
     m_scan_builder.scan_ap.connect(m_scoreboard.jtag2axi_status_observed_export);
+    m_dmi_tdr_monitor.item_ap.connect(m_jtag2axi_req_ref_model.port_export);
+    m_dmi_tdr_monitor.item_ap.connect(m_jtag2axi_status_ref_model.port_export);
+    m_dmi_tdr_monitor.item_ap.connect(m_scoreboard.jtag2axi_status_port_observed_export);
     connect_bridge_port("smc_otp", m_smc_otp_axi_env);
     connect_bridge_port("sep_otp", m_sep_otp_axi_env);
     connect_bridge_port("smc_axi", m_smc_axi_env);
+    // ext_jtag_ports: the samples of the ports for an external JTAG block.
+    m_ext_jtag_ports_monitor.item_ap.connect(m_ext_jtag_ports_ref_model.analysis_export);
+    m_ext_jtag_ports_ref_model.expected_ap.connect(m_scoreboard.ext_jtag_ports_expected_export);
+    m_ext_jtag_ports_monitor.item_ap.connect(m_scoreboard.ext_jtag_ports_observed_export);
   endfunction
 
   protected function void connect_bridge_port(string target, ocah_axi_env port_env);

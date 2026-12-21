@@ -10,14 +10,24 @@ every beat), and is rejected in hardware handshake mode (``dma.hjson``,
 CONTROL.OPCODE; ``hw/sys/sep/doc/dma.adoc``, Zero Fill). The expected image and
 beats come from ``env/sep_dma_model.DmaZeroFill``.
 
-* Leg Z: one fill per destination mode {INCREMENT, INCREMENT and WRAP, fixed}
-  and TRANSFER_WIDTH encoding {0, 1, 2}: a drawn chunk size and chunk count
-  (two to four chunks for INCREMENT and for WRAP; one chunk of at least two
-  beats for the fixed destination), a drawn start offset inside the 64-bit
-  beat, and a drawn total whose last beat can be narrower than the width. So
-  the beat addresses of each mode differ from those of the other two modes.
-  A copy of non-zero words runs just before each fill, so the data register
-  holds a non-zero word when the fill starts.
+* Leg Z: one fill per destination mode and TRANSFER_WIDTH encoding {0, 1, 2}.
+  The modes are the DST_CONFIG {INCREMENT, WRAP} encodings
+  (``vendor/lowRISC/opentitan/overlay/regs/secure_dma/regs/secure_dma.rdl:276-286``;
+  ``hw/sys/sep/doc/dma.adoc:29-33``; a zero fill uses them as a copy does,
+  ``dma.adoc:99-100``): INCREMENT (10), WRAP (11), fixed (01, every write of
+  every chunk at DST_ADDR) and chunk_step (00, every write of chunk k at
+  DST_ADDR + k * CHUNK_DATA_SIZE). Each fill has a drawn chunk size of 4 to 32
+  writes, a drawn count of two to four chunks, a drawn start offset inside the
+  64-bit beat, and a drawn total whose last beat can be narrower than the
+  width. So the beat addresses of each mode differ from those of the other
+  three modes. The fixed and chunk_step fills stop at each chunk end: the leaf
+  waits for CHUNK_DONE with BUSY=0, reads DST_ADDR_LO/HI, writes 1 to
+  STATUS.CHUNK_DONE, reads STATUS, and starts the next chunk with GO=1 and
+  INITIAL_TRANSFER=0 (``dma.adoc:83-85``). The other two modes start each next
+  chunk at CHUNK_DONE without the stop. The guarded region of every fill spans
+  the INCREMENT footprint, the widest of the four, so a fill in another mode
+  changes the image. A copy of non-zero words runs just before each fill, so
+  the data register holds a non-zero word when the fill starts.
 * Leg W: the enabled memory range around a drawn block, with DMA_DONE and
   DMA_ERROR enabled in INTR_ENABLE: a fill of the whole range; fills that start
   below BASE (by words at width 4, by one byte at width 1), that run past LIMIT
@@ -54,17 +64,21 @@ bits 8 and 10 of ``sep_internal_interrupts_probe_o`` (PIC sources 9 and 11);
 BUSY=0, so an empty AR or AW list is proof of no traffic.
 
 Checkers (log shape ``CHK-<ID> PASS|FAIL seed=<n> ...``):
-  CHK-DMA-ZERO-IMAGE     per Leg Z cell: every word of the destination span
-                         equals the model (cleared bytes 0, every other byte
-                         unchanged); DONE=1, ERROR=0, ERROR_CODE=0.
+  CHK-DMA-ZERO-IMAGE     per Leg Z cell, after CHK-DMA-ZERO-BEAT: every word
+                         of the destination span equals the model (cleared
+                         bytes 0, every other byte unchanged); DONE=1,
+                         ERROR=0, ERROR_CODE=0.
   CHK-DMA-ZERO-BEAT      per Leg Z cell: no AR handshake; one AW per model
                          beat with AxLEN 0, AxADDR[31:2] and the WSTRB lanes
                          of that beat; one OKAY B per AW. The start address
                          of each beat (AxADDR and the lowest WSTRB lane)
-                         follows the destination mode (``secure_dma.adoc``,
-                         DST_CONFIG): fixed, every beat at the destination;
-                         INCREMENT, beat k at the destination + k * width;
-                         WRAP, back to the destination at each chunk end.
+                         follows the destination mode (``secure_dma.rdl:276-286``,
+                         DST_CONFIG): fixed, every beat of every chunk at the
+                         destination; chunk_step, every beat of chunk k at the
+                         destination + k * CHUNK_DATA_SIZE; INCREMENT, beat k
+                         at the destination + k * width; WRAP, back to the
+                         destination at each chunk end. The line names the
+                         rule as ``contract=``.
                          Controls (else CTRL-MISSING): the 4-byte-wide copy
                          before the fill records one AR handshake per source
                          word, at the source word addresses, through the same
@@ -72,7 +86,21 @@ Checkers (log shape ``CHK-<ID> PASS|FAIL seed=<n> ...``):
                          programming and before GO, read back the values
                          written (``CTRL-DMA-ZERO-BEAT``); the drawn shape
                          gives each mode a beat-address list that differs from
-                         those of the other two modes.
+                         those of the other three modes.
+  CHK-DMA-ZERO-CHUNK-STOP per fixed and chunk_step cell: every chunk but the
+                         last ends with CHUNK_DONE=1, BUSY=0, DONE=0 and
+                         ERROR=0 ("Transfer of a single chunk is complete.
+                         Only raised for multi-chunk memory-to-memory
+                         transfers", ``secure_dma.rdl:329-332``); after a write
+                         of 1 to STATUS.CHUNK_DONE, STATUS reads CHUNK_DONE=0
+                         (``onwrite = woclr``); the last chunk ends with DONE=1
+                         and ERROR=0; the leaf wrote GO once per chunk.
+  CHK-DMA-ZERO-STEP-ADDR per chunk_step cell, after CHK-DMA-ZERO-RESIDUE:
+                         DST_ADDR_LO/HI, read at the end of chunk k (after
+                         DONE for the last chunk), equal
+                         DST_ADDR + (k + 1) * CHUNK_DATA_SIZE ("with INCREMENT
+                         = 0, DST_ADDR_LO/HI advance by CHUNK_DATA_SIZE after
+                         each chunk", ``secure_dma.rdl:284``).
   CHK-DMA-ZERO-RESIDUE   per Leg Z cell: the cleared bytes read 0 although the
                          last word of the copy before the fill is non-zero.
                          Control: the copy destination, zeroed before the
@@ -100,13 +128,18 @@ Checkers (log shape ``CHK-<ID> PASS|FAIL seed=<n> ...``):
                          source 9 rises for the completed fill of the whole
                          range and PIC source 11 does not; PIC source 11 rises
                          for the fill past LIMIT and PIC source 9 does not.
+                         The expected line rises within IRQ_RISE_BOUND clocks
+                         after the fill ends; both lines are counted from the
+                         mark before GO to the end of the destination
+                         readback, which starts IRQ_SAMPLE clocks after the
+                         fill ends.
   CHK-DMA-ZERO-OPC       OPCODE 5 sets ERROR with ERROR_CODE equal to
                          OPCODE_ERROR alone and moves no beat; after the W1C of
                          ERROR a fill completes.
   CHK-DMA-ZERO-HS        a fill in handshake mode sets ERROR with ERROR_CODE
                          equal to OPCODE_ERROR alone, moves no beat and leaves
                          the destination. Control: the trigger probe reads 1
-                         when GO is written.
+                         before the transfer is programmed.
   CHK-DMA-ZERO-ABORT     ABORTED reads 1; the destination is whole zero words
                          followed by the sentinel words, at least one of each,
                          and reads the same again after a quarter of the clean
@@ -119,8 +152,10 @@ Checkers (log shape ``CHK-<ID> PASS|FAIL seed=<n> ...``):
                          SRC_ADDR_SPACE_ID 0x7 then completes with ERROR_CODE
                          0, one AW per model beat and the model image, else
                          CTRL-MISSING.
-  CHK-DMA-ZERO-WIN-LOCK  RANGE_REGWEN reads other than True after it is written
-                         False and LIMIT keeps its value through a later write
+  CHK-DMA-ZERO-WIN-LOCK  RANGE_REGWEN reads back MuBi4 False (0x9) after it is
+                         written False (``secure_dma.rdl``, RANGE_REGWEN: a
+                         write from reset stores the written value) and LIMIT
+                         keeps its value through a later write
                          of LIMIT + 64 (its response is logged as
                          ``INFO-DMA-ZERO-LOCK-RESP``, not graded);
                          a fill past LIMIT then ends in DST_ADDR_ERROR with
@@ -152,7 +187,19 @@ Checkers (log shape ``CHK-<ID> PASS|FAIL seed=<n> ...``):
                          Control (``CTRL-DMA-ZF-BASELIM``, else CTRL-MISSING):
                          BASE and LIMIT read back the value written, before GO.
 
-Logged: ``INFO-DMA-ZERO-ABORT``, the AR and AW handshakes after the ABORTED
+Negative controls (plusarg ``+sep_neg_zf=<name>``, scratch testlist only;
+each changes the stimulus of the first fixed or chunk_step cell, the golden
+stays): ``fixed_as_step`` programs a fixed cell as chunk_step
+(CHK-DMA-ZERO-BEAT fails); ``step_as_fixed`` programs a chunk_step cell as
+fixed (CHK-DMA-ZERO-BEAT fails); ``skip_chunk_w1c`` leaves out the write
+of 1 to CHUNK_DONE (CHK-DMA-ZERO-CHUNK-STOP fails); ``step_addr`` writes
+DST_ADDR_LO back to DST_ADDR after DONE and before the last readback
+(CHK-DMA-ZERO-STEP-ADDR fails); ``image_poke`` writes a word with no zero
+byte at the destination word after the fill (CHK-DMA-ZERO-IMAGE fails).
+
+Logged: ``INFO-DMA-ZERO-FIXED-ADDR``, DST_ADDR_LO/HI at each chunk end of a
+fixed fill (no specification text states the register value in that mode);
+``INFO-DMA-ZERO-ABORT``, the AR and AW handshakes after the ABORTED
 rise (``sep_dma_abort_recovery_rand_test`` grades that contract), and
 ``zero_words``, which CHK-DMA-ZERO-ABORT grades (``chk=CHK-DMA-ZERO-ABORT``);
 ``INFO-DMA-ZERO-LOCK-RESP``, the response
@@ -177,17 +224,19 @@ import cocotb
 import pyuvm
 from cocotb.triggers import ClockCycles, RisingEdge
 from env.sep_axi_agent import SepAxiOp
-from env.sep_bit_watch import SepBitWatch
+from env.sep_bit_watch import BitWatchTimeout, SepBitWatch
 from env.sep_dma_model import BUS_BYTES, DmaZeroFill, ZeroBeat, bytes_to_words, words_to_bytes
 from env.sep_dma_tap import DmaTapEvents, SepDmaTap
 from env.sep_fcov_gate import close_graded_window, open_graded_window, set_dma_zero_pass
 from env.sep_field_compare import field_compare
 from env.sep_seeded_rng import SepSeededRng
+from env.sep_spec_tables import pic
 from sep_base_test import sep_base_test
 from sep_reg_meta import SEP_CPU_CTRL, SPI_CONTROLLER, sym
 from seq_lib.sep_dma_ops import (
     _D,
     ADDR_SPACE_ID,
+    CONTROL,
     DST_ADDR_HI,
     DST_ADDR_LO,
     DST_CONFIG,
@@ -202,6 +251,7 @@ from seq_lib.sep_dma_ops import (
     RANGE_REGWEN,
     SRC_ADDR_HI,
     ST_ABORTED,
+    ST_CHUNK_DONE,
     ST_DONE,
     STATUS,
     TRANSFER_WIDTH,
@@ -210,6 +260,9 @@ from seq_lib.sep_dma_ops import (
     SepMemWords,
     addr_cfg,
     asid_word,
+    control_word,
+    dma_asid_codes,
+    dma_width_codes,
     transfer_width_word,
 )
 from seq_lib.sep_spi_host_csr_seq import CONTROL as SPI_CONTROL
@@ -224,13 +277,43 @@ SEP_MAP_BASE = sym("SEP_TOP_REG_MAP_BASE_ADDR")
 LOCAL_BASE_REG = SEP_CPU_CTRL.addr("SEP_LOCAL_BASE_ADDR")
 LOCAL_BASE_MASK = SEP_CPU_CTRL.mask32("SEP_LOCAL_BASE_ADDR")
 LOCAL_ALIAS = SEP_CPU_CTRL.reset("SEP_LOCAL_BASE_ADDR")
-ASID = 0x7
+_ASID_CODES = dma_asid_codes()
+_WIDTH_CODES = dma_width_codes()
+ASID = _ASID_CODES["OT_ADDR"]
 # The first OPCODE above ZERO.
 OP_INVALID = 0x5
 
-WIDTH = {0: 1, 1: 2, 2: 4}
-# Destination mode -> (DST_CONFIG.INCREMENT, DST_CONFIG.WRAP).
-MODES = {"inc": (True, False), "wrap": (True, True), "fixed": (False, False)}
+WIDTH = {_WIDTH_CODES[n]: b for n, b in (("ONE_BYTE", 1), ("TWO_BYTE", 2), ("FOUR_BYTE", 4))}
+# Destination mode -> (DST_CONFIG.INCREMENT, DST_CONFIG.WRAP) (secure_dma.rdl:276-286).
+MODES = {
+    "inc": (True, False),
+    "wrap": (True, True),
+    "fixed": (False, True),
+    "chunk_step": (False, False),
+}
+# The DST_CONFIG rule of each mode as CHK-DMA-ZERO-BEAT names it (secure_dma.rdl:276-286).
+MODE_CONTRACT = {
+    "inc": "INC1/WRAP0:write_k_at_DST_ADDR+k*width",
+    "wrap": "INC1/WRAP1:every_chunk_from_DST_ADDR_by_width",
+    "fixed": "INC0/WRAP1:every_write_of_every_chunk_at_DST_ADDR",
+    "chunk_step": "INC0/WRAP0:every_write_of_chunk_k_at_DST_ADDR+k*CHUNK_DATA_SIZE",
+}
+# Modes whose fills stop at each chunk end (CHK-DMA-ZERO-CHUNK-STOP).
+STOP_MODES = ("fixed", "chunk_step")
+# Negative control names of +sep_neg_zf (scratch testlist only).
+NEG_PLUSARG = "sep_neg_zf"
+# Control name -> the Leg Z modes it may act on; the first such cell takes it.
+NEG_TARGET = {
+    "fixed_as_step": ("fixed",),
+    "step_as_fixed": ("chunk_step",),
+    "skip_chunk_w1c": STOP_MODES,
+    "step_addr": ("chunk_step",),
+    "image_poke": STOP_MODES,
+}
+# Control name -> the mode it programs in place of the cell mode.
+NEG_PROGRAM = {"fixed_as_step": "chunk_step", "step_as_fixed": "fixed"}
+# The word image_poke writes; it has no zero byte, so a cleared word differs.
+NEG_POKE_WORD = 0xA5A5_A5A5
 
 DST_ERR = _D.field_mask("ERROR_CODE", "dst_addr_error")
 OPC_ERR = _D.field_mask("ERROR_CODE", "opcode_error")
@@ -238,9 +321,9 @@ ASID_ERR = _D.field_mask("ERROR_CODE", "asid_error")
 ASID_FIELDS = _D.mask32("ADDR_SPACE_ID")
 _SRC_ASID_MASK = _D.field_mask("ADDR_SPACE_ID", "src_asid")
 _SRC_ASID_LSB = _D.field_lsb("ADDR_SPACE_ID", "src_asid")
-# ADDR_SPACE_ID encodings OT_ADDR 0x7, SOC_ADDR 0xa, SYS_ADDR 0x9
-# (vendor/lowRISC/opentitan/upstream/hw/ip/dma/data/dma.hjson:249-259).
-ASID_ENCODINGS = (0x7, 0xA, 0x9)
+# ADDR_SPACE_ID encodings OT_ADDR, SOC_ADDR and SYS_ADDR, parsed from
+# vendor/lowRISC/opentitan/upstream/hw/ip/dma/data/dma.hjson by dma_asid_codes().
+ASID_ENCODINGS = tuple(_ASID_CODES[n] for n in ("OT_ADDR", "SOC_ADDR", "SYS_ADDR"))
 SRC_ASID_INVALID = tuple(
     a for a in range((_SRC_ASID_MASK >> _SRC_ASID_LSB) + 1) if a not in ASID_ENCODINGS
 )
@@ -256,15 +339,17 @@ REGWEN_LSB = _D.field_lsb("RANGE_REGWEN", "regwen")
 REGWEN_TRUE = (_D.reset32("RANGE_REGWEN") & REGWEN_MASK) >> REGWEN_LSB
 REGWEN_FALSE = ~REGWEN_TRUE & (REGWEN_MASK >> REGWEN_LSB)
 
-# PIC source n is bit n-1 of sep_internal_interrupts_probe_o.
-PIC_DONE_BIT = 8
-PIC_ERROR_BIT = 10
+# PIC source n is bit n-1 of sep_internal_interrupts_probe_o
+# (hw/sys/sep/doc/interrupts.adoc:23, sep-pic-source-assignments-table).
+PIC_DONE_BIT = pic("DMA transfer done") - 1
+PIC_ERROR_BIT = pic("DMA error") - 1
 
 GUARD = 8  # bytes kept on each side of a destination
 COPY_BYTES = 32  # the 4-byte-wide copy before each Leg Z fill: eight AR beats
 ERR_POLL_BOUND = 400  # STATUS reads in a wait for ERROR or ABORTED
 TRIGGER_BOUND = 200  # clocks in a wait for the SPI trigger
-IRQ_SETTLE = 50  # clocks of line sampling after DONE or ERROR
+IRQ_RISE_BOUND = 16  # clocks in a wait for the expected PIC line rise after DONE or ERROR
+IRQ_SAMPLE = 50  # clocks from DONE or ERROR to the destination readback; includes the wait
 BUSY_RISE_BOUND = 2_000
 ABORT_REDRAWS = 3
 LABEL_CLOCKS = 2  # clocks dma_zero_pass stays 1
@@ -352,9 +437,11 @@ def alias(addr: int) -> int:
 
 
 def mode_addrs(mode: str, base: int, w: int, chunk: int, n_beats: int) -> list[int]:
-    """Beat start addresses the destination mode states (``secure_dma.adoc``, DST_CONFIG)."""
+    """Beat start addresses the destination mode states (``secure_dma.rdl:276-286``)."""
     if mode == "fixed":
         return [base] * n_beats
+    if mode == "chunk_step":
+        return [base + (k // (chunk // w)) * chunk for k in range(n_beats)]
     if mode == "wrap":
         return [base + (k % (chunk // w)) * w for k in range(n_beats)]
     return [base + k * w for k in range(n_beats)]
@@ -370,20 +457,18 @@ def beat_start(aw_addr: int | None, strb: int | None) -> int | None:
 def draw_zero_fill(
     rng: SepSeededRng, alloc: Alloc, mode: str, enc: int
 ) -> tuple[DmaZeroFill, Region]:
-    """A fill of a drawn shape in ``mode`` and width ``enc``, inside a guarded region."""
+    """A fill of a drawn shape in ``mode`` and width ``enc``, inside a guarded region.
+
+    The region spans the INCREMENT footprint of the shape, which holds the
+    footprint of every mode.
+    """
     w = WIDTH[enc]
     inc, wrap = MODES[mode]
-    if mode == "fixed":
-        chunk = w * rng.randrange(2, 9)
-        total = rng.randrange(w + 1, chunk + 1)
-    else:
-        n = rng.randrange(2, 5)
-        chunk = w * rng.randrange(4, 33)
-        total = (n - 1) * chunk + rng.randrange(1, chunk + 1)
+    n = rng.randrange(2, 5)
+    chunk = w * rng.randrange(4, 33)
+    total = (n - 1) * chunk + rng.randrange(1, chunk + 1)
     off = w * rng.randrange(0, 8 // w)
-    probe = DmaZeroFill(off, total, chunk, enc, inc, wrap)
-    reach = max(b.addr + b.nbytes for b in probe.beats())
-    region = draw_region(rng, alloc, GUARD + reach + GUARD)
+    region = draw_region(rng, alloc, GUARD + off + total + GUARD)
     return DmaZeroFill(region.addr + GUARD + off, total, chunk, enc, inc, wrap), region
 
 
@@ -524,6 +609,17 @@ class _EdgeCount:
 
 
 @dataclass
+class ChunkStop:
+    """One chunk end of a stopped fill: the STATUS that ended the wait, DST_ADDR_LO/HI, and
+    STATUS after the write of 1 to CHUNK_DONE (None after the last chunk)."""
+
+    k: int
+    status: DmaStatus | None
+    dst: int
+    after_w1c: DmaStatus | None
+
+
+@dataclass
 class FillRun:
     """What one fill or copy showed: the last STATUS, ERROR_CODE and the tap window GO..BUSY=0."""
 
@@ -533,6 +629,7 @@ class FillRun:
     go_writes: int
     dst_rb: int | None = None
     cfg_rb: tuple[int, int] | None = None
+    stops: list[ChunkStop] | None = None
 
 
 @pyuvm.test()
@@ -542,6 +639,8 @@ class sep_dma_zero_fill_rand_test(sep_base_test):
     required_evidence = (
         "CHK-DMA-ZERO-IMAGE",
         "CHK-DMA-ZERO-BEAT",
+        "CHK-DMA-ZERO-CHUNK-STOP",
+        "CHK-DMA-ZERO-STEP-ADDR",
         "CHK-DMA-ZERO-RESIDUE",
         "CHK-DMA-ZERO-WIN-OK",
         "CHK-DMA-ZERO-WIN-ERR",
@@ -683,6 +782,8 @@ class sep_dma_zero_fill_rand_test(sep_base_test):
         graded: bool = False,
         read_dst: bool = False,
         read_cfg: bool = False,
+        stop_chunks: bool = False,
+        neg: str = "",
     ) -> FillRun:
         """Program one transfer, GO, and wait for DONE or ERROR (re-GO between chunks).
 
@@ -694,8 +795,9 @@ class sep_dma_zero_fill_rand_test(sep_base_test):
         ``graded`` opens the graded window after the transfer registers are
         written and closes it after the ERROR_CODE read, before the W1C.
         ``read_dst`` reads DST_ADDR_LO back after programming and before GO,
-        since a fixed-address fill moves it. ``read_cfg`` reads DST_CONFIG and
-        TRANSFER_WIDTH back at the same point.
+        since a chunk_step fill moves it. ``read_cfg`` reads DST_CONFIG and
+        TRANSFER_WIDTH back at the same point. ``stop_chunks`` runs the chunks
+        with ``_chunk_stops``; ``neg`` names its negative control.
         """
         ops = self.ops
         await ops.program_transfer(
@@ -713,18 +815,80 @@ class sep_dma_zero_fill_rand_test(sep_base_test):
         e0 = self.edges.n
         if graded:
             await self._open()
+        m_busy = self.busy.mark()
         await ops.go(opcode=opcode, hs=hs)
-        stop = (lambda s: bool(s.error or s.aborted)) if stop_on_error else (lambda s: False)
-        res = await ops.run_to_done(2 * total, busy=self.busy, stop_on=stop)
+        stops = None
+        if stop_chunks:
+            status, go_writes, stops = await self._chunk_stops(
+                dst, total, -(-total // chunk), m_busy, neg
+            )
+        else:
+            stop = (lambda s: bool(s.error or s.aborted)) if stop_on_error else (lambda s: False)
+            res = await ops.run_to_done(2 * total, busy=self.busy, stop_on=stop)
+            status, go_writes = res.status, res.go_writes
         ec = await ops.rd(ERROR_CODE)
         if graded:
             await self._close()
-        if res.status.error or res.status.aborted:
+        if status.error or status.aborted:
             await self._idle()
-        elif res.status.busy:
+        elif status.busy:
             await ops.poll_status(lambda s: not s.busy, ERR_POLL_BOUND, "BUSY=0 after DONE")
         self._tap_window_sampled(mark.clk, e0)
-        return FillRun(res.status, ec, self.tap.since(mark), res.go_writes, dst_rb, cfg_rb)
+        return FillRun(status, ec, self.tap.since(mark), go_writes, dst_rb, cfg_rb, stops)
+
+    async def _chunk_stops(
+        self, dst: int, total: int, n: int, m_busy, neg: str
+    ) -> tuple[DmaStatus, int, list[ChunkStop]]:
+        """Run ``n`` chunks, stopping at each chunk end (``dma.adoc:83-85``).
+
+        Per chunk: wait at most BUSY_RISE_BOUND clocks for a BUSY rise after
+        the GO, then at most ``done_bound`` STATUS reads for the chunk end
+        (CHUNK_DONE with BUSY=0 before the last chunk, DONE after it; ERROR or
+        ABORTED ends the run). Read DST_ADDR_LO/HI; before the last chunk,
+        write 1 to STATUS.CHUNK_DONE, read STATUS, and write CONTROL with GO=1
+        and INITIAL_TRANSFER=0. A wait that expires ends the run with the
+        last STATUS read (``status`` None if BUSY never rose), which the
+        checks grade.
+        """
+        ops = self.ops
+        bound = ops.done_bound(2 * total)
+        stops: list[ChunkStop] = []
+        go_writes = 1
+        st = await ops.read_status()
+        for k in range(n):
+            last = k == n - 1
+            try:
+                await self.busy.wait_rise(m_busy, BUSY_RISE_BOUND)
+            except AssertionError as exc:
+                self.logger.info("DMA-ZERO-CHUNK-WAIT seed=%d chunk=%d %s", self.seed, k, exc)
+                stops.append(ChunkStop(k, None, -1, None))
+                return st, go_writes, stops
+            for _ in range(bound):
+                st = await ops.read_status()
+                if (
+                    st.done
+                    or st.error
+                    or st.aborted
+                    or (not last and st.chunk_done and not st.busy)
+                ):
+                    break
+            dst_rb = await ops.rd(DST_ADDR_LO) | (await ops.rd(DST_ADDR_HI)) << 32
+            if last and neg == "step_addr":
+                await ops.wr(DST_ADDR_LO, dst)
+                dst_rb = await ops.rd(DST_ADDR_LO) | (await ops.rd(DST_ADDR_HI)) << 32
+            ended = st.done or st.error or st.aborted or not st.chunk_done or st.busy
+            if last or ended:
+                stops.append(ChunkStop(k, st, dst_rb, None))
+                return st, go_writes, stops
+            if neg != "skip_chunk_w1c":
+                await ops.wr(STATUS, ST_CHUNK_DONE)
+            stops.append(ChunkStop(k, st, dst_rb, await ops.read_status()))
+            m_busy = self.busy.mark()
+            await ops.wr(
+                CONTROL, (ops.last_control & ~control_word(initial=1)) | control_word(go=1)
+            )
+            go_writes += 1
+        return st, go_writes, stops
 
     def _tap_window_sampled(self, tap0: int, e0: int) -> None:
         """Fails unless the tap sampled every clock of the window.
@@ -819,9 +983,10 @@ class sep_dma_zero_fill_rand_test(sep_base_test):
 
         k = f.chunk // f.w
         line = (
-            f"mode_rule={mode} distinct_addrs={len(set(obs))} addr0={fmt(obs[0] if obs else None)}"
+            f"mode_rule={mode} contract={MODE_CONTRACT[mode]} distinct_addrs={len(set(obs))} "
+            f"addr0={fmt(obs[0] if obs else None)}"
         )
-        if mode != "fixed" and len(exp) > k:
+        if len(exp) > k:
             line += f" beat{k}={fmt(obs[k] if len(obs) > k else None)} expect={fmt(exp[k])}"
         if bad is None:
             return True, f"{line} addrs=rule"
@@ -829,8 +994,67 @@ class sep_dma_zero_fill_rand_test(sep_base_test):
         want = exp[bad] if bad < len(exp) else None
         return False, f"{line} first_bad=beat{bad} got={fmt(got)} expect={fmt(want)}"
 
+    def _chunk_stop_check(self, tag: str, f: DmaZeroFill, run: FillRun) -> None:
+        """CHK-DMA-ZERO-CHUNK-STOP: the chunk ends, the CHUNK_DONE clear and the GO count."""
+        n = f.n_chunks
+        stops = run.stops or []
+        bad = None if len(stops) == n else f"stops={len(stops)} expect={n}"
+        parts = []
+        for s in stops:
+            st, aw = s.status, s.after_w1c
+            if st is None:
+                parts.append(f"c{s.k}:no_busy_rise")
+                bad = bad or f"chunk{s.k} BUSY did not rise after GO"
+                continue
+            parts.append(
+                f"c{s.k}:chunk_done={st.chunk_done},busy={st.busy},done={st.done},"
+                f"error={st.error},chunk_done_after_w1c={'-' if aw is None else aw.chunk_done}"
+            )
+            if s.k < n - 1:
+                stop_ok = st.chunk_done and not (st.busy or st.done or st.error or st.aborted)
+                if bad is None and not stop_ok:
+                    bad = f"chunk{s.k} end {st.fmt()}"
+                if bad is None and (aw is None or aw.chunk_done):
+                    bad = f"chunk{s.k} chunk_done_after_w1c={'none' if aw is None else 1}"
+            elif bad is None and not (st.done and not st.error):
+                bad = f"last chunk end {st.fmt()}"
+        if bad is None and run.go_writes != n:
+            bad = f"go_writes={run.go_writes} expect={n}"
+        self._pass(
+            "CHK-DMA-ZERO-CHUNK-STOP",
+            bad is None,
+            f"{tag} n={n} go_writes={run.go_writes} {' '.join(parts)} "
+            f"{'stops=rule' if bad is None else 'first_bad=' + bad}",
+        )
+
+    def _dst_addr_check(self, tag: str, mode: str, f: DmaZeroFill, run: FillRun) -> None:
+        """CHK-DMA-ZERO-STEP-ADDR for chunk_step; INFO-DMA-ZERO-FIXED-ADDR for fixed."""
+        got = [s.dst for s in run.stops or []]
+        line = " ".join(f"c{k}=0x{a:x}" for k, a in enumerate(got))
+        if mode == "fixed":
+            self.logger.info(
+                "INFO-DMA-ZERO-FIXED-ADDR seed=%d %s dst_addr_rb %s", self.seed, tag, line
+            )
+            return
+        exp = [f.dst_base + (k + 1) * f.chunk for k in range(f.n_chunks)]
+        bad = next((k for k, (g, e) in enumerate(zip(got, exp)) if g != e), None)
+        if bad is None and len(got) != len(exp):
+            bad = min(len(got), len(exp))
+        detail = "dst_addr=rule"
+        if bad is not None:
+            g = f"0x{got[bad]:x}" if bad < len(got) else "none"
+            detail = f"first_bad=chunk{bad} dst_addr_rb={g} expect=0x{exp[bad]:x}"
+        self._pass(
+            "CHK-DMA-ZERO-STEP-ADDR",
+            bad is None,
+            f"{tag} n={f.n_chunks} dst_addr_rb {line} {detail}",
+        )
+
     # ---- Leg Z: image and beats per mode and width -------------------------
     async def _leg_z(self, plan: Plan) -> None:
+        neg = str(cocotb.plusargs.get(NEG_PLUSARG, ""))
+        if neg and neg not in NEG_TARGET:
+            raise ValueError(f"+{NEG_PLUSARG}={neg} is not one of {sorted(NEG_TARGET)}")
         for c in plan.cells:
             f = c.fill
             tag = (
@@ -862,7 +1086,21 @@ class sep_dma_zero_fill_rand_test(sep_base_test):
                     "CHK-DMA-ZERO-RESIDUE",
                     f"{tag} copy_dst {self._diff(cp_got, c.copy_src.words, c.copy_dst)}",
                 )
-            inc, wrap = MODES[c.mode]
+            prog = c.mode
+            cell_neg = ""
+            if neg and c.mode in NEG_TARGET[neg]:
+                cell_neg, neg = neg, ""
+                prog = NEG_PROGRAM.get(cell_neg, c.mode)
+                self.logger.info(
+                    "INFO-NEG-CONTROL seed=%d +%s=%s %s programmed_mode=%s",
+                    self.seed,
+                    NEG_PLUSARG,
+                    cell_neg,
+                    tag,
+                    prog,
+                )
+            inc, wrap = MODES[prog]
+            stop_chunks = c.mode in STOP_MODES
             run = await self._run(
                 opcode=OP_ZERO,
                 dst=f.dst_base,
@@ -873,9 +1111,24 @@ class sep_dma_zero_fill_rand_test(sep_base_test):
                 dst_wrap=wrap,
                 graded=True,
                 read_cfg=True,
+                stop_chunks=stop_chunks,
+                neg=cell_neg,
             )
             self._cfg_rb(tag, run, inc, wrap, c.enc)
+            if stop_chunks:
+                self._chunk_stop_check(tag, f, run)
             beats = f.beats()
+            probs = self._beat_problems(run.ev, beats)
+            mode_ok, mode_line = self._mode_rule(tag, c.mode, f, run.ev, len(beats))
+            self._pass(
+                "CHK-DMA-ZERO-BEAT",
+                not probs and mode_ok,
+                f"{tag} ar={len(run.ev.ar)} copy_ar={len(cp_ar)} aw={len(run.ev.aw)} "
+                f"beats={len(beats)} {mode_line} "
+                f"{' '.join(probs) or 'shape=model'}",
+            )
+            if cell_neg == "image_poke":
+                await self.mem.fill(f.dst_base & ~3, [NEG_POKE_WORD])
             got = await self._read_region(c.region)
             exp = self._expect_words(c.region, f, beats)
             st = run.status
@@ -886,15 +1139,6 @@ class sep_dma_zero_fill_rand_test(sep_base_test):
                 f"{tag} {st.fmt()} error_code=0x{run.error_code:x} go_writes={run.go_writes} "
                 f"{self._diff(got, exp, c.region.addr)}",
             )
-            probs = self._beat_problems(run.ev, beats)
-            mode_ok, mode_line = self._mode_rule(tag, c.mode, f, run.ev, len(beats))
-            self._pass(
-                "CHK-DMA-ZERO-BEAT",
-                not probs and mode_ok,
-                f"{tag} ar={len(run.ev.ar)} copy_ar={len(cp_ar)} aw={len(run.ev.aw)} "
-                f"beats={len(beats)} {mode_line} "
-                f"{' '.join(probs) or 'shape=model'}",
-            )
             cleared = sorted({beat.addr + b for beat in beats for b in range(beat.nbytes)})
             img = words_to_bytes(c.region.addr, got)
             self._pass(
@@ -903,10 +1147,30 @@ class sep_dma_zero_fill_rand_test(sep_base_test):
                 f"{tag} copy_last=0x{c.copy_src.words[-1]:08x} "
                 f"copy_dst_last=0x{cp_got[-1]:08x} cleared_bytes={len(cleared)}",
             )
+            if stop_chunks:
+                self._dst_addr_check(tag, c.mode, f, run)
             await self._release()
             await self._idle()
 
     # ---- Leg W: the erase window ------------------------------------------
+    async def _irq_window(self, m_irq, expect: str, case: str) -> str:
+        """Wait for the first rise of ``expect`` after ``m_irq``, then sample both PIC lines.
+
+        The wait is at most IRQ_RISE_BOUND clocks and fails CHK-DMA-ZERO-IRQ on
+        expiry. Both lines are then sampled up to IRQ_SAMPLE clocks from the
+        start of the wait; the caller reads the rise counts after its
+        destination readback, so the counted window runs on to the end of it.
+        Returns a log fragment with the rise clock and the sample clocks.
+        """
+        start = self.irq.clk
+        try:
+            rise = await self.irq.wait_rise(m_irq, IRQ_RISE_BOUND, expect)
+        except BitWatchTimeout as exc:
+            self._pass("CHK-DMA-ZERO-IRQ", False, f"case={case} expected={expect} {exc}")
+            raise
+        await ClockCycles(cocotb.top.clk_i, IRQ_SAMPLE - (self.irq.clk - start))
+        return f"{expect}_rise_clk={rise} sample_clocks={self.irq.clk - start}"
+
     async def _window_err(
         self, d: WDraw, case: str, fill: DmaZeroFill, base: int, limit: int, irq: bool = False
     ) -> None:
@@ -922,7 +1186,8 @@ class sep_dma_zero_fill_rand_test(sep_base_test):
             width_enc=fill.width_enc,
             graded=True,
         )
-        await ClockCycles(cocotb.top.clk_i, IRQ_SETTLE)
+        if irq:
+            win = await self._irq_window(m_irq, "error", case)
         beats = fill.beats_in_range(base, limit)
         got = await self._read_region(d.region)
         exp = self._expect_words(d.region, fill, beats)
@@ -945,7 +1210,7 @@ class sep_dma_zero_fill_rand_test(sep_base_test):
                 "CHK-DMA-ZERO-IRQ",
                 lvl0 == (0, 0) and err_r >= 1 and done_r == 0,
                 f"case={case} pic_src9_at_mark={lvl0[0]} pic_src11_at_mark={lvl0[1]} "
-                f"pic_src11_rises={err_r} pic_src9_rises={done_r}",
+                f"pic_src11_rises={err_r} pic_src9_rises={done_r} {win}",
             )
         await self._release()
         await self._idle()
@@ -964,7 +1229,7 @@ class sep_dma_zero_fill_rand_test(sep_base_test):
         m_irq = self.irq.mark()
         lvl0 = self._irq_levels()
         run = await self._run(opcode=OP_ZERO, dst=d.base, total=size, chunk=size, graded=True)
-        await ClockCycles(cocotb.top.clk_i, IRQ_SETTLE)
+        win = await self._irq_window(m_irq, "done", "in_range")
         got = await self._read_region(d.region)
         exp = self._expect_words(d.region, fill, fill.beats())
         st = run.status
@@ -979,7 +1244,7 @@ class sep_dma_zero_fill_rand_test(sep_base_test):
             "CHK-DMA-ZERO-IRQ",
             lvl0 == (0, 0) and done_r >= 1 and err_r == 0,
             f"case=in_range pic_src9_at_mark={lvl0[0]} pic_src11_at_mark={lvl0[1]} "
-            f"pic_src9_rises={done_r} pic_src11_rises={err_r}",
+            f"pic_src9_rises={done_r} pic_src11_rises={err_r} {win}",
         )
         await self._release()
         await self._idle()
@@ -1090,18 +1355,18 @@ class sep_dma_zero_fill_rand_test(sep_base_test):
             await self.trigger.wait_level(1, TRIGGER_BOUND)
         except AssertionError:
             self._ctrl_missing("CHK-DMA-ZERO-HS", "the SPI trigger did not rise")
-        trig_at_go = self.trigger.level()
+        trig_before_prog = self.trigger.level()
         run = await self._run(
             opcode=OP_ZERO, dst=r.addr, total=total, chunk=total, hs=1, graded=True
         )
         got = await self._read_region(r)
-        if trig_at_go != 1:
-            self._ctrl_missing("CHK-DMA-ZERO-HS", f"trigger_at_go={trig_at_go}")
+        if trig_before_prog != 1:
+            self._ctrl_missing("CHK-DMA-ZERO-HS", f"trigger_before_prog={trig_before_prog}")
         self._opcode_error(
             "CHK-DMA-ZERO-HS",
             run,
             got == r.words,
-            f"trigger_at_go={trig_at_go} {self._diff(got, r.words, r.addr)}",
+            f"trigger_before_prog={trig_before_prog} {self._diff(got, r.words, r.addr)}",
         )
         await self._release()
         await self._idle()
@@ -1382,11 +1647,11 @@ class sep_dma_zero_fill_rand_test(sep_base_test):
             f"regwen=0x{regwen:x} limit_wr=0x{limit_wr:08x} limit_wr_resp={limit_resp} "
             f"limit_readback=0x{limit_rb:08x}"
         )
-        if regwen == REGWEN_TRUE or limit_rb != plan.l_limit:
+        if regwen != REGWEN_FALSE or limit_rb != plan.l_limit:
             self._pass(
                 "CHK-DMA-ZERO-WIN-LOCK",
                 False,
-                f"{lock_line} expect_limit=0x{plan.l_limit:08x}",
+                f"{lock_line} expect_regwen=0x{REGWEN_FALSE:x} expect_limit=0x{plan.l_limit:08x}",
             )
         start = plan.l_limit + 1 - 4 * plan.l_words
         total = 4 * plan.l_words + plan.l_extra

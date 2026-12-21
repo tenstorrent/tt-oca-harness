@@ -456,16 +456,24 @@ class sep_fabric_remap_filter_csr_bank_test(sep_base_test):
     async def _chk_ro(self, name: str, entry: int, cfg_lo: int) -> None:
         """CHK-RO: data_bus_width reads 3 before and after a write of another value.
 
-        The same write inverts the R/W group_id field, which must read back
-        inverted, so a write that does not land fails. Two passes of the same
-        write. The first runs with the coverage window closed. The second runs
-        only after the first passed; its window is open only over the write of
-        the inverted field and the read after it.
+        The same write inverts every bit of the R/W group_id field, and every R/W
+        field must read back as written, so a write that does not land fails. Two
+        passes. The first runs with the coverage window closed. The second runs only after the first passed; its window is
+        open only over that write and the read after it.
         """
         for graded in (False, True):
             await self._ro_pass(name, entry, cfg_lo, graded=graded)
 
     async def _ro_pass(self, name: str, entry: int, cfg_lo: int, *, graded: bool) -> None:
+        """One CHK-RO write: data_bus_width and group_id both inverted in the same
+        word.
+
+        data_bus_width is RO with value 3 and group_id is R/W
+        (``hw/ip/axi_filter/regs/filter_ctrl.rdl:48``, ``:65``), so the read-back
+        holds 3 and the written R/W fields: the changed group_id shows that this
+        write reached the register. The entry is then written back to its
+        pre-write value (CTRL-RO-RESTORE).
+        """
         tag = "graded" if graded else "first"
         before = await self.fab.read32(cfg_lo)
         orig = (before >> DBW_LSB) & DBW_MASK
@@ -474,6 +482,8 @@ class sep_fabric_remap_filter_csr_bank_test(sep_base_test):
                 f"CHK-RO FAIL: {name} e{entry} pass={tag} data_bus_width read {orig} "
                 f"before the write, expected {DBW_RO_VAL} (FILTER_CONFIG 0x{before:08x})"
             )
+        # group_id is read-write with no effect in SEP (filter_ctrl.rdl group_id),
+        # so the same write inverts it to show that the write landed.
         grp_mask = ((1 << F_GROUP_ID_WIDTH) - 1) << F_GROUP_ID_LSB
         wrote = before ^ (DBW_MASK << DBW_LSB) ^ grp_mask
         if graded:
@@ -482,25 +492,43 @@ class sep_fabric_remap_filter_csr_bank_test(sep_base_test):
             await self.fab._wr(cfg_lo, wrote)
             word = await self.fab.read32(cfg_lo)
             after = (word >> DBW_LSB) & DBW_MASK
+            landed = (
+                f"{name} e{entry} pass={tag} group_id wrote "
+                f"{(wrote & grp_mask) >> F_GROUP_ID_LSB} read {(word & grp_mask) >> F_GROUP_ID_LSB} "
+                f"(wrote 0x{wrote:08x}, read 0x{word:08x})"
+            )
+            if (word ^ wrote) & grp_mask:
+                self.logger.error("CTRL-MISSING RO-WRITE-LANDED: %s", landed)
+                raise AssertionError(f"CTRL-MISSING RO-WRITE-LANDED: {landed}")
+            self.logger.info("CTRL-RO-WRITE-LANDED seen: %s", landed)
             if after != DBW_RO_VAL:
                 raise AssertionError(
                     f"CHK-RO FAIL: {name} e{entry} pass={tag} data_bus_width read {after} "
                     f"after a write of {(wrote >> DBW_LSB) & DBW_MASK}, expected "
                     f"{DBW_RO_VAL} (wrote 0x{wrote:08x}, read 0x{word:08x})"
                 )
-            if word & grp_mask != wrote & grp_mask:
+            if (word & FILTER_CFG_LO_FIELDS) != (wrote & FILTER_CFG_LO_FIELDS):
                 raise AssertionError(
-                    f"CHK-RO FAIL: {name} e{entry} pass={tag} group_id read "
-                    f"{(word & grp_mask) >> F_GROUP_ID_LSB} after the write, expected the written "
-                    f"{(wrote & grp_mask) >> F_GROUP_ID_LSB} (wrote 0x{wrote:08x}, "
-                    f"read 0x{word:08x})"
+                    f"CHK-RO FAIL: {name} e{entry} pass={tag} R/W fields read "
+                    f"0x{word & FILTER_CFG_LO_FIELDS:08x} after a write of "
+                    f"0x{wrote & FILTER_CFG_LO_FIELDS:08x} (group_id inverted, "
+                    f"pre-write 0x{before & FILTER_CFG_LO_FIELDS:08x}) -- the write did not land"
                 )
         finally:
             if graded:
                 close_graded_window(self.logger)
+        gmask = (1 << F_GROUP_ID_WIDTH) - 1
+        await self.fab._wr(cfg_lo, before)
+        restored = await self.fab.read32(cfg_lo)
+        if restored != before:
+            raise AssertionError(
+                f"CHK-RO FAIL: {name} e{entry} pass={tag} FILTER_CONFIG restore wrote "
+                f"0x{before:08x} read 0x{restored:08x}"
+            )
         self.logger.info(
             "CHK-RO PASS: %s e%d pass=%s data_bus_width %d before, wrote %d (FILTER_CONFIG "
-            "0x%08x), read %d (FILTER_CONFIG 0x%08x); group_id %d before, read %d as written",
+            "0x%08x), read %d (FILTER_CONFIG 0x%08x); group_id %d -> %d read %d, R/W fields "
+            "read back as written",
             name,
             entry,
             tag,
@@ -509,9 +537,20 @@ class sep_fabric_remap_filter_csr_bank_test(sep_base_test):
             wrote,
             after,
             word,
-            (before & grp_mask) >> F_GROUP_ID_LSB,
-            (word & grp_mask) >> F_GROUP_ID_LSB,
+            (before >> F_GROUP_ID_LSB) & gmask,
+            (wrote >> F_GROUP_ID_LSB) & gmask,
+            (word >> F_GROUP_ID_LSB) & gmask,
         )
+        line = (
+            f"{name} e{entry} pass={tag} wrote=0x{before:08x} "
+            f"read=0x{restored:08x} field_mask=0x{FILTER_CFG_LO_FIELDS:08x}"
+        )
+        # Same text as SepChkLog.ctrl(): the later legs see the entry as the
+        # CFG check left it, so a missing restore fails the leaf.
+        if (restored & FILTER_CFG_LO_FIELDS) != (before & FILTER_CFG_LO_FIELDS):
+            self.logger.error("CTRL-MISSING RO-RESTORE: %s", line)
+            raise AssertionError(f"CTRL-MISSING RO-RESTORE: {line}")
+        self.logger.info("CTRL-RO-RESTORE seen: %s", line)
 
     async def _chk_woset(self) -> None:
         """CHK-VALID-RW + CHK-WOSET on region/entry 1 (woset locks are permanent -> last).

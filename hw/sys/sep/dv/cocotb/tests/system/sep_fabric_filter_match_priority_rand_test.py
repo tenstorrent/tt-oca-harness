@@ -21,7 +21,7 @@ entry fields and the probe attributes.
 Address sources:
 
 * the outbound route: ``hw/sys/sep/doc/fabric.adoc`` ("Fabric Topology"). The
-  SMU aperture passes to the outbound filter with the initiator AxUSER. The AP
+  SMU aperture passes to the outbound filter with the source ID set to SEP. The AP
   and STEE output remaps replace the address with ``offset[55:19]`` joined
   with the region address bits [18:0]
   (``hw/ip/output_remap/regs/gen/adoc/output_remap.adoc``, ``region_attrs``)
@@ -39,10 +39,11 @@ Legs:
   address) and no match (g);
 * leg 2, source ID: exact, mismatch, wildcard, fall-through and upper AxUSER
   bits inbound; OTHERS against the AP and STEE remaps; on the SMU aperture
-  outbound, two wildcard probes with distinct LSU AxUSER values read SEP's
-  source ID off PR-OUT (graded as one value for both and equal to SEP's ID,
+  outbound, two wildcard probes with distinct LSU AxUSER values, each graded
+  equal to the drawn value at its s_axi handshake, read SEP's source ID off
+  PR-OUT (graded as one value for both and equal to SEP's ID,
   0xF, ``doc/integrator/src/smu-composition.adoc`` SEP row, with the reserved
-  AxUSER[11:4] 0, ``smu-composition.adoc:205-206``: CHK-FILT-SRC-ID),
+  AxUSER[11:4] 0, ``smu-composition.adoc:212-213``: CHK-FILT-SRC-ID),
   and the exact and
   mismatch cells then take that ID as stimulus, so they grade that the
   outbound filter matches ``src_id`` against the replaced AxUSER[3:0];
@@ -72,9 +73,9 @@ is blocked (``index.adoc:31``, ``:67-69``) and a blocked transaction ends in
 DECERR (``index.adoc:149-153``). It rests on CTRL-FILTER-ACTIVE, because the
 SEP inbound filter is bypassed while SEP-scope debug is open.
 CHK-RESET-DENY-SI: in the reset and the armed state, the System Interface
-reads of the extension window and of ``0x4000_0100`` answer DECERR, because
-no enabled entry matches and a blocked transaction ends in DECERR
-(``hw/ip/axi_filter/doc/index.adoc``, Blocked Transactions). CHK-GRANULE
+reads of the extension window and of ``0x4000_0100`` answer DECERR with no AR
+on PR-INFLT, because no enabled entry matches and a blocked transaction ends in
+DECERR (``hw/ip/axi_filter/doc/index.adoc``, Blocked Transactions). CHK-GRANULE
 also grades the START_ADDR / END_ADDR read-back after the entry write: the
 rounded values when both ends land in one granule, otherwise the programmed
 values (``filter_ctrl.rdl``, ``START_ADDR``). CHK-FILT-GROUP: one
@@ -83,8 +84,9 @@ inbound entry that covers a staged SRAM word with a drawn non-zero
 different from the entry ``group_id``, admits both reads (OKAY, a target
 handshake and the staged data): group ID matching is disabled on every
 filter instance, so ``group_id`` has no effect
-(``hw/ip/axi_filter/doc/index.adoc``, Instances). The ``differ`` group is
-never 0, which matches any ``group_id``. CTRL-FILT-USER shows the issued
+(``hw/ip/axi_filter/doc/index.adoc``, Instances). Each nibble of the
+``differ`` AxUSER[11:4] is non-zero (0 matches any ``group_id``) and differs
+from ``group_id``, and the PASS line logs both nibbles. CTRL-FILT-USER shows the issued
 AxUSER, bits 11:4 included, on PR-INFLT at the filter output for the
 ``equal``, ``differ`` and ``upper_bits`` probes. CTRL-FILTER-ACTIVE is the bring-up
 precondition. The inbound cells that open tests grade run as controls and log
@@ -111,6 +113,7 @@ import cocotb
 import pyuvm
 from cocotb.triggers import ReadOnly, RisingEdge
 from env.sep_axi_agent import SepAxiOp
+from env.sep_axi_chan_mon import SepAxUserMon
 from env.sep_fabric_common import (
     RESP_DECERR,
     RESP_OKAY,
@@ -128,9 +131,9 @@ from env.sep_lcc_golden import LC_PROD, LCC_FEAT_CTRL, feat_ctrl_expected
 from env.sep_rebase_model import XBAR_LIMIT
 from env.sep_seeded_rng import SepSeededRng
 from sep_base_test import sep_base_test
-from sep_reg_meta import SEP_CPU_CTRL, sym
+from sep_reg_meta import SEP_CPU_CTRL, RegBlock, sym
 from seq_lib.sep_axi_access_seq import SepAxiAccessSeq
-from seq_lib.sep_fabric_csr_bank_seq import AP_BASE, INFILT_BASE, STEE_BASE
+from seq_lib.sep_fabric_csr_bank_seq import AP_BASE, DBW_RO_VAL, INFILT_BASE, STEE_BASE
 from seq_lib.sep_fabric_filter_bank_seq import SepFilterBank
 from seq_lib.sep_outbound_remap_seq import (
     AP_REGION_BASE,
@@ -160,6 +163,18 @@ SRAM_BASE = sym("SEP_SRAM_MEM_BASE_ADDR")
 SRAM_SIZE = sym("SEP_SRAM_MEM_SIZE")
 SCRATCH_BASE = sym("SEP_SCRATCH_WRAP_SCRATCH_COLD_REG_MAP_BASE_ADDR")
 SCRATCH_BYTES = sym("SEP_SCRATCH_WRAP_SCRATCH_COLD_REG_MAP_SIZE")
+# Register stride of the scratch bank and the byte width of its data field.
+SCRATCH_STRIDE = sym("SEP_SCRATCH_WRAP_SCRATCH_COLD_SCRATCH_1__REG_ADDR") - sym(
+    "SEP_SCRATCH_WRAP_SCRATCH_COLD_SCRATCH_0__REG_ADDR"
+)
+SCRATCH_DATA_BYTES = (
+    RegBlock("SEP_SCRATCH_WRAP_SCRATCH_COLD").field_width("SCRATCH_0_", "data") // 8
+)
+if (SCRATCH_STRIDE, SCRATCH_DATA_BYTES) != (8, 4):
+    raise RuntimeError(
+        f"scratch stride {SCRATCH_STRIDE} and data width {SCRATCH_DATA_BYTES} bytes; the "
+        "scratch probes assume 8 and 4"
+    )
 # Entry ranges of a scratch cell are placed from the scratch-cold base to the
 # end of the scratch-warm block: the filter compares addresses only, and the
 # block above holds the ranges that do not cover the probe. No probe targets
@@ -200,7 +215,8 @@ REMAP_FIELDS = REMAP_OFFSET_MASK | REMAP_VALID
 
 ARMED_END = (1 << 48) - 1
 G4K = 0x1000
-G8 = 0x8
+# allow_burst 0 granule: 2^data_bus_width bytes (filter_ctrl.rdl FILTER_CONFIG).
+G8 = 1 << DBW_RO_VAL
 
 # Leg 5 draws from its own stream, so the draws of the other legs do not
 # depend on it.
@@ -645,7 +661,10 @@ class sep_fabric_filter_match_priority_rand_test(sep_base_test):
                 "xlim": XBAR_LIMIT_WORD,
             }[cls]
         )
-        nbytes = 4 if cls in ("scratch", "mbox", "crypto", "fpage", "cpuctrl") else 8
+        if cls == "scratch":
+            nbytes = SCRATCH_DATA_BYTES
+        else:
+            nbytes = 4 if cls in REG_CLASSES else 8
         return Probe("in", cls, a, a, write, prot1, user, user & 0xF, axlen, nbytes)
 
     def _p_out(
@@ -835,16 +854,21 @@ class sep_fabric_filter_match_priority_rand_test(sep_base_test):
             for cls in ("ext", "xlim"):
                 p = self._p_in(cls, False, prot1)
                 m = self.taps["PR-EXT"].mark()
+                mf = self.taps["PR-INFLT"].mark()
                 seq = await self._si(p, allow_timeout=True)
                 ext = self.taps["PR-EXT"].count(m, "ar")
+                inflt = self.taps["PR-INFLT"].count(mf, "ar")
                 # No entry is enabled, so the inbound filter blocks the read: DECERR
-                # (hw/ip/axi_filter/doc/index.adoc, Blocked Transactions).
+                # (hw/ip/axi_filter/doc/index.adoc, Blocked Transactions), and no AR
+                # leaves the filter on PR-INFLT. The crossbar limit answers DECERR to an
+                # admitted read of the xlim word too, so the response alone does not
+                # show the block.
                 line = (
                     f"round={label} si_read cls={cls} addr=0x{p.addr:08x} prot1={prot1} "
                     f"resp={_RESP.get(seq.resp_code)} timed_out={seq.timed_out} pr_ext={ext} "
-                    "expect=DECERR"
+                    f"pr_inflt={inflt} expect=DECERR/pr_inflt=0"
                 )
-                assert not seq.timed_out and seq.resp_code == RESP_DECERR, (
+                assert not seq.timed_out and seq.resp_code == RESP_DECERR and inflt == 0, (
                     f"CHK-RESET-DENY-SI FAIL: {line}"
                 )
                 self.logger.info("CHK-RESET-DENY-SI PASS: %s", line)
@@ -1217,11 +1241,14 @@ class sep_fabric_filter_match_priority_rand_test(sep_base_test):
                 "b_perm_block",
             )
             # c: the lowest entry refuses a burst, a higher entry with allow_burst 1 admits it.
+            # The lowest entry blocks the probe direction, so the burst answers OKAY only
+            # through the higher entry and the single-beat pair answers DECERR only
+            # through the lowest one.
             if inst == "in":
                 p = mk(write, self.rng.getrandbits(1), axlen=1)
                 lo, hi, nz = self._lh(inst, self.rng.randrange(1, 5))
                 noise = self._noise(p, nz, below_ok=False)
-                low = self._entry(p, (p.faddr, p.faddr + 15), burst=False)
+                low = self._entry(p, (p.faddr, p.faddr + 15), burst=False, rd=write, wr=not write)
                 high = self._entry(p, self._cover(p, True), burst=True)
                 self._gate(True)
                 await self._load(inst, {**noise, lo: low, hi: high})
@@ -1230,7 +1257,7 @@ class sep_fabric_filter_match_priority_rand_test(sep_base_test):
                 r2 = await self._run(p1)
                 self._gate(False)
                 assert r1.verdict.allowed and r1.verdict.winner == hi and r1.verdict.fallthrough
-                assert r2.verdict.allowed and r2.verdict.winner == lo
+                assert not r2.verdict.allowed and r2.verdict.winner == lo
                 self._count(inst, r1.verdict)
                 self._count(inst, r2.verdict)
                 self.logger.info(
@@ -1272,9 +1299,13 @@ class sep_fabric_filter_match_priority_rand_test(sep_base_test):
         wr_p = replace(rd_p, write=True, prot1=pw)
         lo, hi, nz = self._lh(inst, self.rng.randrange(1, 5))
         noise = self._noise(rd_p, nz, below_ok=False)
+        # The entry that refuses its probe blocks both directions, so a read and a
+        # write that select the same entry cannot both answer as expected.
         read_wins = bool(self.rng.getrandbits(1))
-        low = self._entry(rd_p, self._cover(rd_p, False), ns=pr, rd=read_wins, wr=True)
-        high = self._entry(rd_p, self._cover(rd_p, False), ns=pw, rd=True, wr=not read_wins)
+        low = self._entry(rd_p, self._cover(rd_p, False), ns=pr, rd=read_wins, wr=read_wins)
+        high = self._entry(
+            rd_p, self._cover(rd_p, False), ns=pw, rd=not read_wins, wr=not read_wins
+        )
         self._gate(True)
         await self._load(inst, {**noise, lo: low, hi: high})
         r1 = await self._run(rd_p)
@@ -1408,8 +1439,9 @@ class sep_fabric_filter_match_priority_rand_test(sep_base_test):
                 await self._src_pair("out", p, p, good, bad, "wildcard", 0)
         # Outbound exact and mismatch on the SMU aperture: the SMU path replaces the LSU
         # AxUSER with SEP's source ID. Wildcard probes with two distinct LSU
-        # AxUSER values read it off PR-OUT; the grade is 0xF and one value for
-        # both, with AxUSER[11:4] 0 (SepSrcIdGrade). The exact and mismatch
+        # AxUSER values, each sampled at its s_axi handshake, read it off PR-OUT;
+        # the grade is 0xF and one value for both, with AxUSER[11:4] 0
+        # (SepSrcIdGrade). The exact and mismatch
         # cells take the read ID as stimulus and an issued AxUSER whose [3:0]
         # differs from it, so a filter that matches the issued AxUSER fails them.
         users = draw_src_users(self.rng)
@@ -1422,20 +1454,28 @@ class sep_fabric_filter_match_priority_rand_test(sep_base_test):
                 )
                 ch = "aw" if write else "ar"
                 mark = self.taps["PR-OUT"].mark()
+                umon = SepAxUserMon().start()
                 r = await self._run(p)
+                umon.stop()
                 beats = self.taps["PR-OUT"].since(mark, ch)
                 assert r.resp == RESP_OKAY and len(beats) == 1, (
                     f"CHK-FILTER-SRC FAIL: smu wildcard probe dir={p.dir} user=0x{u:03x} "
                     f"resp={_RESP.get(r.resp)} beats={[b.fmt() for b in beats]}"
                 )
-                why = grade.note(beats[0].user, u)
+                issued = umon.seen.get(p.addr, [])
+                assert issued == [u], (
+                    f"CHK-FILTER-SRC FAIL: smu dir={p.dir} addr=0x{p.addr:08x} "
+                    f"user_drawn=0x{u:03x} s_axi_user_seen={issued}: the probe did not "
+                    "issue the drawn AxUSER once on s_axi"
+                )
+                why = grade.note(beats[0].user, umon.first(p.addr))
                 assert why is None, (
                     f"CHK-FILTER-SRC FAIL: smu dir={p.dir} user_issued=0x{u:03x} "
                     f"user_seen={beats[0].fmt()}: {why}"
                 )
         why = grade.finish(min_nonzero_issued=2)
         assert why is None, f"CHK-FILTER-SRC FAIL: smu src_id {why}"
-        self.logger.info("%s", grade.chk_line())
+        self.logger.info("%s", grade.chk_line(min_nonzero_issued=2))
         self.logger.info("CHK-FILTER-SRC PASS: inst=out class=smu_src_id %s", grade.summary())
         sep = grade.value()
         self.sep_id = sep
@@ -1762,22 +1802,32 @@ class sep_fabric_filter_match_priority_rand_test(sep_base_test):
         p = self._p_in("sram", False, self.rng.getrandbits(1), user=s)
         e = self._entry(p, self._cover(p, False), src=s)
         await self._load("in", {idx: e})
-        other = self.rng.choice([g for g in range(256) if g != e.group_id])
-        if other == 0:
-            # A transaction group of 0 matches any group_id (filter_ctrl.adoc, group_id).
-            other = 0xFF if e.group_id != 0xFF else 0xFE
+        # group_id is 4 bits (hw/ip/axi_filter/regs/filter_ctrl.rdl:63-65) and a
+        # transaction group of 0 matches any group_id, so each nibble of the
+        # "differ" AxUSER[11:4] is non-zero and differs from group_id: either
+        # 4-bit placement of the compared group then differs.
+        nib = [g for g in range(1, 16) if g != e.group_id]
+        other = (self.rng.choice(nib) << 4) | self.rng.choice(nib)
         self._chk = "CHK-FILT-GROUP"
         for kind, g in (("equal", e.group_id), ("differ", other)):
             q = replace(p, user=(g << 4) | s, fuser=s)
+            nibs = ((q.user >> 4) & 0xF, (q.user >> 8) & 0xF)
+            if kind == "differ" and any(x in (0, e.group_id) for x in nibs):
+                raise AssertionError(
+                    f"CHK-FILT-GROUP FAIL: differ axuser=0x{q.user:03x} has a nibble equal "
+                    f"to 0 or to group_id={e.group_id}: no differing group is issued"
+                )
             r = await self._run(q)
             self._ctrl_user(q, r, kind)
             self.logger.info(
-                "CHK-FILT-GROUP PASS: entry=%d group_id=%d src_id=%d axuser=0x%03x kind=%s "
-                "expect=OKAY got=%s target_ar=%d",
+                "CHK-FILT-GROUP PASS: entry=%d group_id=%d src_id=%d axuser=0x%03x "
+                "axuser_7_4=%d axuser_11_8=%d kind=%s expect=OKAY got=%s target_ar=%d",
                 idx,
                 e.group_id,
                 s,
                 q.user,
+                (q.user >> 4) & 0xF,
+                (q.user >> 8) & 0xF,
                 kind,
                 _RESP.get(r.resp),
                 r.target_seen,
@@ -1868,7 +1918,9 @@ class sep_fabric_filter_match_priority_rand_test(sep_base_test):
 
         # Step 2: stage the SRAM pair and the cold scratch word.
         self.s0 = SRAM_BASE + 0x1000 + 16 * self.rng.randrange(0, (SRAM_SIZE - 0x2000) // 16)
-        self.c0 = SCRATCH_BASE + 8 * self.rng.randrange(0, SCRATCH_BYTES // 8)
+        self.c0 = SCRATCH_BASE + SCRATCH_STRIDE * self.rng.randrange(
+            0, SCRATCH_BYTES // SCRATCH_STRIDE
+        )
         shim_end = SHIM_BASE + SHIM_SIZE - 1
         self.ext_word = 8 * self.rng.randrange((shim_end + 0x1000) // 8, (EXT_END - 7) // 8)
         assert EXT_BASE <= self.ext_word <= EXT_END - 7

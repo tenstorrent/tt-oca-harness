@@ -81,69 +81,41 @@ module sep_crypto_abr_wrapper
   // =========================================================================
   // AXI4 (64b) -> AXI4 (32b) -> AXI4-Lite -> AHB-lite (64b/32a)
   // =========================================================================
-  // Every ABR register is 32 bits wide, so the path narrows to 32 bits first: a
-  // 64-bit beat becomes a len=1 burst of words, which axi_to_axi_lite splits
-  // into single accesses. AXI permits splitting only a modifiable transaction,
-  // so the modifiable bit is forced here. The sep_crypto demux has already
-  // refused every AxLEN != 0 request.
+  // Every ABR register is 32 bits wide, so the path narrows to 32-bit AXI-Lite.
   localparam int unsigned AbrAxiMaxTxns = 4;
 
-  sep_pkg::sep_32_64_6_12_axi_req_t  abr_axi_req_cache_forced;
-  sep_pkg::sep_32_32_6_12_axi_req_t  abr_axi32_req;
-  sep_pkg::sep_32_32_6_12_axi_resp_t abr_axi32_resp;
   sep_pkg::sep_32_32_axil_req_t      abr_axil_req;
   sep_pkg::sep_32_32_axil_resp_t     abr_axil_resp;
   sep_pkg::sep_32_32_axil_req_t      abr_reg_axil_req;
   sep_pkg::sep_32_32_axil_resp_t     abr_reg_axil_resp;
 
-  always_comb begin
-    abr_axi_req_cache_forced          = abr_axi_req_i;
-    abr_axi_req_cache_forced.aw.cache = abr_axi_req_i.aw.cache | axi_pkg::CACHE_MODIFIABLE;
-    abr_axi_req_cache_forced.ar.cache = abr_axi_req_i.ar.cache | axi_pkg::CACHE_MODIFIABLE;
-  end
-
-  axi_dw_converter #(
-    .AxiMaxReads         (AbrAxiMaxTxns),
-    .AxiSlvPortDataWidth (sep_pkg::SEP_32_64_6_12_DATA_WIDTH),
-    .AxiMstPortDataWidth (sep_pkg::SEP_32_32_6_12_DATA_WIDTH),
-    .AxiAddrWidth        (sep_pkg::SEP_32_64_6_12_ADDR_WIDTH),
-    .AxiIdWidth          (sep_pkg::SEP_32_64_6_12_ID_WIDTH),
-    .aw_chan_t           (sep_pkg::sep_32_64_6_12_axi_aw_chan_t),
-    .mst_w_chan_t        (sep_pkg::sep_32_32_6_12_axi_w_chan_t),
-    .slv_w_chan_t        (sep_pkg::sep_32_64_6_12_axi_w_chan_t),
-    .b_chan_t            (sep_pkg::sep_32_64_6_12_axi_b_chan_t),
-    .ar_chan_t           (sep_pkg::sep_32_64_6_12_axi_ar_chan_t),
-    .mst_r_chan_t        (sep_pkg::sep_32_32_6_12_axi_r_chan_t),
-    .slv_r_chan_t        (sep_pkg::sep_32_64_6_12_axi_r_chan_t),
-    .axi_mst_req_t       (sep_pkg::sep_32_32_6_12_axi_req_t),
-    .axi_mst_resp_t      (sep_pkg::sep_32_32_6_12_axi_resp_t),
-    .axi_slv_req_t       (sep_pkg::sep_32_64_6_12_axi_req_t),
-    .axi_slv_resp_t      (sep_pkg::sep_32_64_6_12_axi_resp_t)
-  ) u_abr_axi_dw_converter (
-    .clk_i      (clk_i),
-    .rst_ni     (rst_ni),
-    .slv_req_i  (abr_axi_req_cache_forced),
-    .slv_resp_o (abr_axi_resp_o),
-    .mst_req_o  (abr_axi32_req),
-    .mst_resp_i (abr_axi32_resp)
-  );
-
-  axi_to_axi_lite #(
-    .AxiAddrWidth    (sep_pkg::SEP_32_32_6_12_ADDR_WIDTH),
-    .AxiDataWidth    (sep_pkg::SEP_32_32_6_12_DATA_WIDTH),
-    .AxiIdWidth      (sep_pkg::SEP_32_32_6_12_ID_WIDTH),
-    .AxiUserWidth    (sep_pkg::SEP_32_32_6_12_USER_WIDTH),
-    .AxiMaxWriteTxns (AbrAxiMaxTxns),
-    .AxiMaxReadTxns  (AbrAxiMaxTxns),
-    .full_req_t      (sep_pkg::sep_32_32_6_12_axi_req_t),
-    .full_resp_t     (sep_pkg::sep_32_32_6_12_axi_resp_t),
-    .lite_req_t      (sep_pkg::sep_32_32_axil_req_t),
-    .lite_resp_t     (sep_pkg::sep_32_32_axil_resp_t)
+  prim_axi_to_axil_dw #(
+    .AXI_DATA_WIDTH  (sep_pkg::SEP_32_64_6_12_DATA_WIDTH),
+    .AXIL_DATA_WIDTH (sep_pkg::SEP_32_32_6_12_DATA_WIDTH),
+    .ADDR_WIDTH      (sep_pkg::SEP_32_64_6_12_ADDR_WIDTH),
+    .ID_WIDTH        (sep_pkg::SEP_32_64_6_12_ID_WIDTH),
+    .USER_WIDTH      (sep_pkg::SEP_32_32_6_12_USER_WIDTH),
+    .MAX_READS       (AbrAxiMaxTxns),
+    .MAX_WRITE_TXNS  (AbrAxiMaxTxns),
+    .MAX_READ_TXNS   (AbrAxiMaxTxns),
+    .aw_chan_t       (sep_pkg::sep_32_64_6_12_axi_aw_chan_t),
+    .ar_chan_t       (sep_pkg::sep_32_64_6_12_axi_ar_chan_t),
+    .b_chan_t        (sep_pkg::sep_32_64_6_12_axi_b_chan_t),
+    .axi_w_chan_t    (sep_pkg::sep_32_64_6_12_axi_w_chan_t),
+    .axi_r_chan_t    (sep_pkg::sep_32_64_6_12_axi_r_chan_t),
+    .narrow_w_chan_t (sep_pkg::sep_32_32_6_12_axi_w_chan_t),
+    .narrow_r_chan_t (sep_pkg::sep_32_32_6_12_axi_r_chan_t),
+    .axi_req_t       (sep_pkg::sep_32_64_6_12_axi_req_t),
+    .axi_resp_t      (sep_pkg::sep_32_64_6_12_axi_resp_t),
+    .narrow_req_t    (sep_pkg::sep_32_32_6_12_axi_req_t),
+    .narrow_resp_t   (sep_pkg::sep_32_32_6_12_axi_resp_t),
+    .axil_req_t      (sep_pkg::sep_32_32_axil_req_t),
+    .axil_resp_t     (sep_pkg::sep_32_32_axil_resp_t)
   ) u_abr_axi_to_axi_lite (
     .clk_i      (clk_i),
     .rst_ni     (rst_ni),
-    .slv_req_i  (abr_axi32_req),
-    .slv_resp_o (abr_axi32_resp),
+    .slv_req_i  (abr_axi_req_i),
+    .slv_resp_o (abr_axi_resp_o),
     .mst_req_o  (abr_axil_req),
     .mst_resp_i (abr_axil_resp)
   );

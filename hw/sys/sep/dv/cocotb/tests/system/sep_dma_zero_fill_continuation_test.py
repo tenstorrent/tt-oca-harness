@@ -21,8 +21,9 @@ Legs, in this order (the lock leg is last because the lock holds until reset):
 
 * Leg E, per TRANSFER_WIDTH encoding 2, 1, 0: a two-chunk fill of a 64-byte
   window whose last write ends at LIMIT, then GO=1 with INITIAL_TRANSFER=0 and
-  no other register write. ``hw/sys/sep/doc/dma.adoc``, Zero Fill: a start
-  with no bytes left ends in ERROR_CODE.SIZE_ERROR without a write.
+  no register write other than the STATUS W1C clear. ``hw/sys/sep/doc/dma.adoc``,
+  Zero Fill: a start with no bytes left ends in ERROR_CODE.SIZE_ERROR without a
+  write.
 * Leg H: chunk 1 of a two-chunk fill with HARDWARE_HANDSHAKE_ENABLE=0, the SPI
   trigger held high (SPI CONTROL.TX_WATERMARK 1 with an empty TX FIFO,
   ``hw/sys/sep/doc/spi.adoc``, DMA Trigger), then CONTROL with
@@ -35,6 +36,8 @@ Probes: register and SRAM frontdoor over ``s_axi``; ``dma_axi_req_probe_o`` and
 ``dma_status_probe_o`` through ``env/sep_dma_tap.py`` (AW address and WSTRB of
 each write); ``spi_lsio_trigger_probe_o``. WDATA is not on the probe, so the
 leaf writes non-zero sentinel words around each window and reads them back.
+Each continuation is graded over the span from its GO write to BUSY=0 after the
+ERROR W1C: the probe beats and the readback are taken at the end of that span.
 No inject.
 
 Checkers (log shape ``CHK-<ID> PASS|FAIL seed=<n> ...``; every leg is graded,
@@ -44,27 +47,36 @@ and the leaf fails at the end when one or more checks fail):
                            write (``dma.adoc``, Zero Fill: a start with no
                            bytes left ends in SIZE_ERROR without a write), no
                            write byte is outside BASE..LIMIT on the probe and
-                           the sentinel words after LIMIT read unchanged. Control
-                           (``CTRL ... PASS``): the fill before it writes the
+                           the sentinel words after LIMIT read unchanged.
+                           Controls (each logs ``CTRL-DMA-ZERO-CONT-<leg>.<what>
+                           PASS``): RANGE_BASE, RANGE_LIMIT and RANGE_VALID
+                           read back the values of the leg (``E.w<w>.range``);
+                           the fill before it writes the
                            whole window, its last write byte is LIMIT and the
                            guards read the sentinel, so the probe and the
                            readback see writes up to the bound.
   CHK-DMA-ZERO-CONT-HS     the continuation sets ERROR with ERROR_CODE equal to
-                           OPCODE_ERROR alone and issues no write. Controls:
-                           chunk 1 completes with handshake off; the trigger
-                           probe reads 1 at the GO write; the same CONTROL
-                           value with INITIAL_TRANSFER=1 gives OPCODE_ERROR and
-                           no write, so the check reads an error the engine
-                           reports.
+                           OPCODE_ERROR alone, issues no write and leaves the
+                           chunk-2 words and the guards at the sentinel. Controls:
+                           chunk 1 completes with handshake off (``H.chunk1``);
+                           the trigger probe reads 1 at the GO write
+                           (``H.trigger_at_go``); the same CONTROL value with
+                           INITIAL_TRANSFER=1 gives OPCODE_ERROR and no write
+                           (``H.initial``), so the check reads an error the
+                           engine reports.
   CHK-DMA-ZERO-CONT-LOCK   the continuation issues no write byte outside the
                            locked window, zeroes no word outside it, and stops
                            with ERROR and ERROR_CODE equal to DST_ADDR_ERROR
                            alone (its first write is outside the window).
-                           Controls: chunk 1 completes inside the wide range;
-                           RANGE_REGWEN reads other than True and LIMIT keeps
-                           the narrow value through a later write; a new fill
-                           with INITIAL_TRANSFER=1 stops at the locked LIMIT
-                           with DST_ADDR_ERROR, so the lock is in force.
+                           Controls: chunk 1 completes inside the wide range
+                           (``L.chunk1``); RANGE_REGWEN reads back MuBi4
+                           False (0x9; ``secure_dma.rdl``, RANGE_REGWEN: a
+                           write from reset stores the written value) and
+                           LIMIT keeps the narrow value through a later
+                           write (``L.lock``); a new fill with
+                           INITIAL_TRANSFER=1 stops at the locked LIMIT with
+                           DST_ADDR_ERROR (``L.initial``), so the lock is in
+                           force.
 
 A control that does not hold fails the leaf with ``CTRL-MISSING``.
 
@@ -79,7 +91,6 @@ from collections.abc import Callable
 
 import cocotb
 import pyuvm
-from cocotb.triggers import ClockCycles
 from env.sep_bit_watch import SepBitWatch
 from env.sep_dma_tap import DmaTapEvents, SepDmaTap
 from env.sep_fcov_gate import close_graded_window, open_graded_window
@@ -94,13 +105,16 @@ from seq_lib.sep_dma_ops import (
     HANDSHAKE_INTR_ENABLE,
     INTR_ENABLE,
     OP_ZERO,
+    RANGE_BASE,
     RANGE_LIMIT,
     RANGE_REGWEN,
+    RANGE_VALID,
     SRC_ADDR_HI,
     DmaStatus,
     SepDmaOps,
     SepMemWords,
     control_word,
+    dma_width_codes,
 )
 from seq_lib.sep_spi_host_csr_seq import CONTROL as SPI_CONTROL
 
@@ -110,8 +124,13 @@ SRAM_BASE = sym("SEP_SRAM_MEM_BASE_ADDR")
 SRAM_SIZE = sym("SEP_SRAM_MEM_SIZE")
 SRAM_LIMIT = SRAM_BASE + SRAM_SIZE - 1
 ASID = 0x7
-# TRANSFER_WIDTH encoding -> bytes per write.
-WIDTH = {0: 1, 1: 2, 2: 4}
+# TRANSFER_WIDTH encoding (dma.hjson TRANSFER_WIDTH enum) -> bytes per write.
+_WIDTH_CODES = dma_width_codes()
+WIDTH = {
+    _WIDTH_CODES["ONE_BYTE"]: 1,
+    _WIDTH_CODES["TWO_BYTE"]: 2,
+    _WIDTH_CODES["FOUR_BYTE"]: 4,
+}
 
 DST_ERR = _D.field_mask("ERROR_CODE", "dst_addr_error")
 OPC_ERR = _D.field_mask("ERROR_CODE", "opcode_error")
@@ -120,6 +139,7 @@ HS_RESET = _D.reset32("HANDSHAKE_INTR_ENABLE")
 HS_TRIGGER0 = 1 << _D.field_lsb("HANDSHAKE_INTR_ENABLE", "mask")
 SPI_TX_WM = SPI_CONTROLLER.field_mask("CONTROL", "tx_watermark")
 SPI_TX_WM_LSB = SPI_CONTROLLER.field_lsb("CONTROL", "tx_watermark")
+RANGE_VALID_MASK = _D.field_mask("RANGE_VALID", "range_valid")
 REGWEN_MASK = _D.field_mask("RANGE_REGWEN", "regwen")
 REGWEN_LSB = _D.field_lsb("RANGE_REGWEN", "regwen")
 # RANGE_REGWEN is MuBi4 with reset True; False is its bitwise complement.
@@ -128,7 +148,6 @@ REGWEN_FALSE = ~REGWEN_TRUE & (REGWEN_MASK >> REGWEN_LSB)
 
 POLL = 400  # STATUS reads per bounded wait
 TRIGGER_BOUND = 200  # clocks for the SPI trigger to rise
-SETTLE = 200  # clocks after a GO-only write before the BUSY=0 wait
 GUARD = 16  # sentinel bytes on each side of a window
 SENT = 0xA5C3_5A3C  # sentinel word, no zero byte
 
@@ -155,11 +174,13 @@ class sep_dma_zero_fill_continuation_test(sep_base_test):
         self.graded.append(chk)
 
     def _ctrl(self, what: str, ok: bool, values: str) -> None:
+        """Control ``CTRL-DMA-ZERO-CONT-<leg>.<what>``: PASS line, else CTRL-MISSING."""
+        tag = f"CTRL-DMA-ZERO-CONT-{what}"
         if not ok:
-            line = f"CTRL-MISSING {what} seed={self.seed} {values}"
+            line = f"CTRL-MISSING {tag} seed={self.seed} {values}"
             self.logger.error(line)
             raise AssertionError(line)
-        self.logger.info("CTRL %s PASS seed=%d %s", what, self.seed, values)
+        self.logger.info("%s PASS seed=%d %s", tag, self.seed, values)
 
     def _beats(self, tag: str, ev: DmaTapEvents) -> list[tuple[int, int]]:
         """(AW address, WSTRB) of each write, in order; one W beat per AW (AxLEN 0)."""
@@ -200,6 +221,11 @@ class sep_dma_zero_fill_continuation_test(sep_base_test):
     async def _idle(self) -> None:
         await self.ops.clean_state()
         await self._wait(lambda s: not s.busy, "BUSY=0")
+
+    async def _end_cont(self) -> None:
+        """End a continuation: CONTROL=0, the ERROR W1C, then a bounded wait for BUSY=0."""
+        await self.ops.wr(CONTROL, 0)
+        await self._idle()
 
     async def _chunk1(self, tag: str, chunk: int, *, hs: int = 0) -> None:
         """GO with INITIAL_TRANSFER=1 and wait for CHUNK_DONE of chunk 1 (width 4)."""
@@ -261,6 +287,15 @@ class sep_dma_zero_fill_continuation_test(sep_base_test):
         nwords = (GUARD + size + GUARD) // 4
         tag = f"E.w{w}"
         await ops.program_range(base, limit, valid=True)
+        base_rb = await ops.rd(RANGE_BASE)
+        limit_rb = await ops.rd(RANGE_LIMIT)
+        valid_rb = await ops.rd(RANGE_VALID) & RANGE_VALID_MASK
+        self._ctrl(
+            f"{tag}.range",
+            base_rb == base and limit_rb == limit and valid_rb == RANGE_VALID_MASK,
+            f"base_readback=0x{base_rb:08x} expect=0x{base:08x} "
+            f"limit_readback=0x{limit_rb:08x} expect=0x{limit:08x} range_valid={int(bool(valid_rb))}",
+        )
         await self.mem.fill(lo, [SENT] * nwords)
 
         # Control: a two-chunk fill of the whole window; the last write ends at LIMIT.
@@ -286,19 +321,17 @@ class sep_dma_zero_fill_continuation_test(sep_base_test):
             f"image_ok={int(img == exp)}",
         )
 
-        # Continuation: GO=1, INITIAL_TRANSFER=0, no other register write.
+        # Continuation: GO=1, INITIAL_TRANSFER=0, no register write other than the
+        # STATUS W1C clear.
         await ops.clean_state()
         m = self.tap.mark()
         # Graded: the continuation (sep_dma_zero_cg.cp_cont_outcome).
         open_graded_window(TEST, self.logger)
         await self._go(initial=0)
-        await ClockCycles(cocotb.top.clk_i, SETTLE)
-        # The engine holds BUSY=1 in its error state until the ERROR W1C.
-        st = await self._wait(
-            lambda s: bool(not s.busy or s.error), "BUSY=0 or ERROR after GO-only"
-        )
+        st = await self._wait(lambda s: bool(s.done or s.error), "DONE or ERROR after GO-only")
         ec = await self._ec()
         close_graded_window(self.logger)
+        await self._end_cont()
         beats = self._beats(f"{tag}.cont", self.tap.since(m))
         out = sorted(a for a in self._bytes_written(beats) if not base <= a <= limit)
         img = await self.mem.read(lo, nwords)
@@ -313,9 +346,9 @@ class sep_dma_zero_fill_continuation_test(sep_base_test):
             f"w={w} base=0x{base:08x} limit=0x{limit:08x} {st.fmt()} error_code=0x{ec:x} "
             f"expect_error_code=0x{SIZE_ERR:x} "
             f"writes={_aw_list(beats)} bytes_outside={len(out)} "
-            f"first_outside={f'0x{out[0]:08x}' if out else 'none'} guard_words_changed={changed}",
+            f"first_outside={f'0x{out[0]:08x}' if out else 'none'} guard_words_changed={changed} "
+            "span=go..busy0",
         )
-        await self._idle()
 
     # ---- Leg H: continuation with HARDWARE_HANDSHAKE_ENABLE set -----------
     async def _leg_hs(self, base: int) -> None:
@@ -346,17 +379,21 @@ class sep_dma_zero_fill_continuation_test(sep_base_test):
         st = await self._wait(lambda s: bool(s.done or s.error), "DONE or ERROR after HS GO-only")
         ec = await self._ec()
         close_graded_window(self.logger)
-        await ClockCycles(cocotb.top.clk_i, 50)
+        await self._end_cont()
         beats = self._beats("H.cont", self.tap.since(m))
+        img = await self.mem.read(lo, nwords)
+        changed = [
+            f"0x{lo + 4 * i:08x}=0x{v:08x}"
+            for i, v in enumerate(img)
+            if not base <= lo + 4 * i < base + chunk and v != SENT
+        ]
         self._ctrl("H.trigger_at_go", trig == 1, f"trigger_at_go={trig}")
         self._check(
             "CHK-DMA-ZERO-CONT-HS",
-            bool(st.error) and ec == OPC_ERR and not beats,
+            bool(st.error) and ec == OPC_ERR and not beats and not changed,
             f"{st.fmt()} error_code=0x{ec:x} expect_error_code=0x{OPC_ERR:x} "
-            f"writes={_aw_list(beats)}",
+            f"writes={_aw_list(beats)} chunk2_guard_words_changed={changed} span=go..busy0",
         )
-        await ops.wr(CONTROL, 0)
-        await self._idle()
 
         # Control: the same CONTROL value with INITIAL_TRANSFER=1.
         await self.mem.fill(lo, [SENT] * nwords)
@@ -397,8 +434,9 @@ class sep_dma_zero_fill_continuation_test(sep_base_test):
         limit_rb = await ops.rd(RANGE_LIMIT)
         self._ctrl(
             "L.lock",
-            regwen != REGWEN_TRUE and limit_rb == narrow_limit,
-            f"regwen=0x{regwen:x} limit_readback=0x{limit_rb:08x} expect=0x{narrow_limit:08x}",
+            regwen == REGWEN_FALSE and limit_rb == narrow_limit,
+            f"regwen=0x{regwen:x} expect_regwen=0x{REGWEN_FALSE:x} "
+            f"limit_readback=0x{limit_rb:08x} expect=0x{narrow_limit:08x}",
         )
 
         # Continuation: GO=1, INITIAL_TRANSFER=0.
@@ -408,7 +446,7 @@ class sep_dma_zero_fill_continuation_test(sep_base_test):
         st = await self._wait(lambda s: bool(s.done or s.error), "DONE or ERROR after GO-only")
         ec = await self._ec()
         close_graded_window(self.logger)
-        await ClockCycles(cocotb.top.clk_i, 50)
+        await self._end_cont()
         beats = self._beats("L.cont", self.tap.since(m))
         out = sorted(a for a in self._bytes_written(beats) if not base <= a <= narrow_limit)
         img = await self.mem.read(lo, nwords)
@@ -424,9 +462,8 @@ class sep_dma_zero_fill_continuation_test(sep_base_test):
             f"expect_error_code=0x{DST_ERR:x} writes={len(beats)} bytes_outside={len(out)} "
             f"first_outside={f'0x{out[0]:08x}' if out else 'none'} "
             f"last_outside={f'0x{out[-1]:08x}' if out else 'none'} "
-            f"words_zeroed_outside={len(zero_outside)}",
+            f"words_zeroed_outside={len(zero_outside)} span=go..busy0",
         )
-        await self._idle()
 
         # Control: a new fill with INITIAL_TRANSFER=1 stops at the locked LIMIT.
         await self.mem.fill(lo, [SENT] * nwords)

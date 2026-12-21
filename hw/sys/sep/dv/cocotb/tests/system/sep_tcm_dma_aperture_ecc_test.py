@@ -126,8 +126,9 @@ Checkers:
                  ERROR_CODE (CTRL-TCM-SOC-TWIN), and the range registers read
                  back (CTRL-TCM-SOC-RANGE-RB); ERROR_CODE reads 0 after the STATUS
                  clear before each start (CTRL-TCM-SOC-PRE), and ADDR_SPACE_ID
-                 (src_asid and dst_asid), SRC_ADDR_HI, DST_ADDR_HI and
-                 TRANSFER_WIDTH read back as drawn before GO
+                 (src_asid and dst_asid), SRC_ADDR_LO, SRC_ADDR_HI, DST_ADDR_LO,
+                 DST_ADDR_HI and TRANSFER_WIDTH read back as drawn before GO, and
+                 CONTROL.OPCODE reads back the drawn opcode after GO
                  (CTRL-TCM-SOC-PROG, every start of the leg), else CTRL-MISSING.
   CHK-TCM-SOC-TIED  each start that selects a tied-off address space and passes
                  the configuration checks (the two in-range twins, SYS_ADDR to
@@ -220,10 +221,14 @@ Bench: the TCM bit-flip hook (error inject, ``env/sep_tcm_flip.py``) XORs a mask
 into the stored 39-bit word (bits 31:0 data, 38:32 ECC). Flips land only on
 aperture words this leaf wrote. Before the first DMA access the leaf loads an
 all-zero image through ``tcm_load_i``, so every TCM word holds a valid code word
-and a DMA read of a bank pair never meets an unwritten neighbour. The leaf logs and
-checks that the core reset (``core_rst_l``, which the debug module's
-``dmcontrol`` gates) and the reset vector are known after bring-up. The PR-TCM
-tap (``env/sep_fabric_tap.py``, read per bank with ``TapBeat.lane``) packs the
+and a DMA read of a bank pair never meets an unwritten neighbour. After bring-up
+the leaf reads the core reset (bit 6 of ``cpu_ndmreset_probe_o``, ``core_rst_l``,
+which the CPU reset and the debug module's ``dmcontrol.ndmreset`` gate) and
+requires it to read 1: the core DMA slave port, which every TCM access of this
+leaf goes through, is reset with the core (``hw/sys/sep/doc/cpu.adoc``, "The core
+DMA slave port is reset with the core"), so an unknown or asserted core reset
+fails CTRL-TCM-RESET. The PR-TCM tap (``env/sep_fabric_tap.py``, read per bank
+with ``TapBeat.lane``) packs the
 banks with bank 0 in the low bits: ICCM bank ``off[3:2]``, row
 ``off[17:4]``; DCCM bank ``off[2]``, row ``off[16:3]`` (the bank map of
 ``tb/tb_top.sv``, ``tb_backdoor_mem``). The PR-XBAR-TCM tap
@@ -291,6 +296,8 @@ PAIR_MIN_PER_CLASS = 4
 ECC_LO = DATA_BITS  # stored bits 32..38 are ECC
 CLASSES = ("data-data", "data-ECC", "ECC-ECC")
 
+# Bit of cpu_ndmreset_probe_o that carries the core reset core_rst_l.
+P_CORE_RST_L = 6
 DMA_STATUS_MASK = SEP_CPU_CTRL.mask32("DMA_BUS_ERR_STATUS")
 DMA_STATUS_RESET = SEP_CPU_CTRL.reset("DMA_BUS_ERR_STATUS") & DMA_STATUS_MASK
 DMA_CLR = SEP_CPU_CTRL.field_mask("DMA_BUS_ERR_CLEAR", "clr")
@@ -792,18 +799,12 @@ class sep_tcm_dma_aperture_ecc_test(sep_base_test):
     # ---- steps 1 and 2 -------------------------------------------------------------
     async def _setup(self) -> None:
         top = cocotb.top
-        # The no_cpu bring-up pulses dbg_rstb_i with the cold reset and tb_top
-        # gives the core TAP a TRST edge, so the held core leaves reset with a
-        # known state; the leaf logs that state.
-        w = top.u_dut.u_sep.u_sep_cpu.u_el2_veer_wrapper
-        state = {
-            "core_rst_l": str(w.veer.core_rst_l.value),
-            "dbg_core_rst_l": str(w.veer.dbg_core_rst_l.value),
-            "rst_vec": str(w.veer.rst_vec.value),
-        }
-        self.logger.info("CTRL-TCM-RESET: core reset state after bring-up %s", state)
-        if any(c not in "01" for v in state.values() for c in v):
-            raise AssertionError(f"CTRL-TCM-RESET FAIL: core reset state not known {state}")
+        raw = str(top.cpu_ndmreset_probe_o.value)
+        core_rst = raw[-1 - P_CORE_RST_L]
+        line = f"core_rst_l={core_rst} expect=1 cpu_ndmreset_probe_o={raw}"
+        if core_rst != "1":
+            raise AssertionError(f"CTRL-TCM-RESET FAIL: {line}")
+        self.logger.info("CTRL-TCM-RESET: %s", line)
         # All-zero TCM image: every word a valid code word (tb_backdoor_mem).
         for name in ("sep_itcm.hex", "sep_dtcm.hex"):
             with open(os.path.join(os.getcwd(), name), "w") as fh:
@@ -1343,19 +1344,33 @@ class sep_tcm_dma_aperture_ecc_test(sep_base_test):
             chunk=0 if kind == "size_err" else nbytes,
             width_enc=WIDTH_OF[nbytes],
         )
-        # ADDR_SPACE_ID, SRC_ADDR_HI, DST_ADDR_HI and TRANSFER_WIDTH read back as
-        # drawn before GO (sw=rw in secure_dma.rdl).
+        # ADDR_SPACE_ID, the four address words and TRANSFER_WIDTH read back as drawn
+        # before GO, and CONTROL.OPCODE reads back the opcode after GO (sw=rw in
+        # secure_dma.rdl). OPCODE resets to COPY and a COPY into a tied-off target also
+        # never completes, so a lost OPCODE or address word gives the same verdict.
         written = {**written, "ADDR_SPACE_ID": asid_word(sa, da)}
         prog = []
-        for reg in ("ADDR_SPACE_ID", "SRC_ADDR_HI", "DST_ADDR_HI", "TRANSFER_WIDTH"):
+        for reg in (
+            "ADDR_SPACE_ID",
+            "SRC_ADDR_LO",
+            "SRC_ADDR_HI",
+            "DST_ADDR_LO",
+            "DST_ADDR_HI",
+            "TRANSFER_WIDTH",
+        ):
             mask = _D.mask32(reg)
             got = await self.dma.rd(_D.addr(reg)) & mask
             prog.append((reg, got, written[reg] & mask))
+        await self.dma.go(opcode=op)
+        op_mask = _D.field_mask("CONTROL", "opcode")
+        got_op = (await self.dma.rd(_D.addr("CONTROL")) & op_mask) >> _D.field_lsb(
+            "CONTROL", "opcode"
+        )
+        prog.append(("OPCODE", got_op, op))
         line = f"{name} " + " ".join(f"{n.lower()}=0x{g:x}/0x{w:x}" for n, g, w in prog)
         if any(g != w for _, g, w in prog):
             self._missing("CTRL-TCM-SOC-PROG", line)
         self.logger.info("CTRL-TCM-SOC-PROG: %s", line)
-        await self.dma.go(opcode=op)
         window = self.dma.done_bound(nbytes)
         res = {"window": window}
         if kind.endswith("_err") or kind == "zf_hi":

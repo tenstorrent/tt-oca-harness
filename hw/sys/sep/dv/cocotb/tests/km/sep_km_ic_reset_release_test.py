@@ -36,6 +36,15 @@ The cocotb checks prove the path each window exercises:
                      both updates.
 * CHK-KM-ROM-WINDOW  the KM fetches through a bounded window after that
                      first request. ``noXOnCsI`` grades every cycle of it.
+* CHK-KM-ROM-KNOWN   the tb count of clocks with an unknown KM ROM request
+                     (``km_rom_req_x_count_o``) does not move across that
+                     window, which holds at least one ROM request. Verilator is
+                     2-state, so the count is graded on the VCS run.
+
+Readback controls (CTRL-TDR-STAGED, -APPLIED, -RELEASED, -DISABLED): the
+Capture-DR of each following scan returns the word of the previous Update-DR,
+so every stage, apply, release and disable write is shown to have taken. These
+are readback controls, not goldens.
 """
 
 from __future__ import annotations
@@ -50,8 +59,9 @@ from seq_lib.sep_km_mem_smoke_seq import KM_SMOKE_SRAM_WORD0, sep_km_release_seq
 
 _PORT = "km_jtag_rst_n"
 _MAX_KM_CYCLES = 20_000
-# Cycles the counter is watched after each TDR update. The override crosses a
-# two-flop synchronizer into clk_i, so 64 cycles covers the crossing with room.
+# Cycles the counter is watched after each TDR update. CHK-TDR-RELEASE bounds
+# the crossing of a reset_control change into clk_i: the first ROM request
+# after the release must come within this many cycles of its Update-DR.
 _SETTLE_CYCLES = 64
 # Fetch window after the release that noXOnCsI grades.
 _WINDOW_CYCLES = 4_000
@@ -69,14 +79,26 @@ class sep_km_ic_reset_release_test(sep_base_test):
         "CHK-TDR-APPLY",
         "CHK-TDR-RELEASE",
         "CHK-KM-ROM-WINDOW",
+        "CHK-KM-ROM-KNOWN",
     )
 
     def _count(self) -> int:
         return self.rd_known(cocotb.top.km_rom_req_count_o)
 
+    def _x_count(self) -> int:
+        return self.rd_known(cocotb.top.km_rom_req_x_count_o)
+
     async def _cycles(self, n: int) -> None:
         for _ in range(n):
             await RisingEdge(cocotb.top.clk_i)
+
+    def _check_captured(self, captured: int, want: int, what: str) -> None:
+        """Readback control: Capture-DR of the next scan returns the last updated word."""
+        assert captured == want, (
+            f"CTRL-TDR-{what} FAIL: the next scan captured 0x{captured:x}, want the "
+            f"word of the previous Update-DR 0x{want:x}; that update did not take"
+        )
+        self.logger.info("CTRL-TDR-%s PASS: next scan captured 0x%x", what, captured)
 
     def _stamp(self, label: str) -> None:
         self.logger.info("STEP %s at %.3f ns", label, get_sim_time("ns"))
@@ -129,7 +151,11 @@ class sep_km_ic_reset_release_test(sep_base_test):
 
         # Stage: reset_control=0 with reset_enable still 1.
         self._stamp("stage km_jtag_rst_n")
-        await tdr.capture_shift_update(tdr_word(hold=(_PORT,)))
+        staged = tdr_word(hold=(_PORT,))
+        await tdr.capture_shift_update(staged)
+        # Let the staged value cross into clk_i before the count starts; the
+        # crossing is bounded by CHK-TDR-RELEASE below.
+        await self._cycles(_SETTLE_CYCLES)
         before = self._count()
         await self._cycles(_SETTLE_CYCLES)
         after = self._count()
@@ -148,7 +174,8 @@ class sep_km_ic_reset_release_test(sep_base_test):
 
         # Apply: reset_enable=0, reset_control=0.
         self._stamp("apply km_jtag_rst_n")
-        await tdr.capture_shift_update(tdr_word(apply=(_PORT,), hold=(_PORT,)))
+        applied = tdr_word(apply=(_PORT,), hold=(_PORT,))
+        self._check_captured(await tdr.capture_shift_update(applied), staged, "STAGED")
         await self._cycles(_SETTLE_CYCLES)
         before = self._count()
         await self._cycles(_SETTLE_CYCLES)
@@ -171,7 +198,8 @@ class sep_km_ic_reset_release_test(sep_base_test):
         # downstream reset mux never changes its value and select together.
         self._stamp("release km_jtag_rst_n control")
         held = self._count()
-        await tdr.capture_shift_update(tdr_word(apply=(_PORT,)))
+        released = tdr_word(apply=(_PORT,))
+        self._check_captured(await tdr.capture_shift_update(released), applied, "APPLIED")
         first = None
         for cycle in range(1, _SETTLE_CYCLES + 1):
             await RisingEdge(dut.clk_i)
@@ -182,9 +210,9 @@ class sep_km_ic_reset_release_test(sep_base_test):
             f"CHK-TDR-RELEASE FAIL: no ROM request within {_SETTLE_CYCLES} cycles of the "
             "Update-DR that released reset_control"
         )
-        before_disable = self._count()
         self._stamp("disable km_jtag_rst_n override")
-        await tdr.capture_shift_update(IC_RESET_IDLE)
+        self._check_captured(await tdr.capture_shift_update(IC_RESET_IDLE), released, "RELEASED")
+        before_disable = self._count()
         await self._cycles(_SETTLE_CYCLES)
         after_disable = self._count()
         assert after_disable > before_disable, (
@@ -194,16 +222,24 @@ class sep_km_ic_reset_release_test(sep_base_test):
         self.logger.info(
             "CHK-TDR-RELEASE PASS: reset_control released first; the first ROM request "
             "came %d cycles after Update-DR, then reset_enable returned to 1 in a "
-            "separate Update-DR and ROM requests advanced %d->%d",
+            "separate Update-DR and ROM requests advanced %d->%d over the %d cycles "
+            "after it",
             first,
             before_disable,
             after_disable,
+            _SETTLE_CYCLES,
+        )
+
+        # One more scan, shifting the same idle word: its capture shows the disable
+        # Update-DR took.
+        self._check_captured(
+            await tdr.capture_shift_update(IC_RESET_IDLE), IC_RESET_IDLE, "DISABLED"
         )
 
         self._stamp("ROM request window start")
-        start = self._count()
+        start, x_start = self._count(), self._x_count()
         await self._cycles(_WINDOW_CYCLES)
-        end = self._count()
+        end, x_end = self._count(), self._x_count()
         self._stamp("ROM request window end")
         assert end - start >= _MIN_WINDOW_FETCHES, (
             f"CHK-KM-ROM-WINDOW FAIL: {end - start} ROM requests in {_WINDOW_CYCLES} "
@@ -214,4 +250,14 @@ class sep_km_ic_reset_release_test(sep_base_test):
             "prim_rom noXOnCsI grades the request on every one of those cycles",
             end - start,
             _WINDOW_CYCLES,
+        )
+        assert end - start > 0 and x_end == x_start, (
+            f"CHK-KM-ROM-KNOWN FAIL: {x_end - x_start} clocks with an unknown KM ROM request "
+            f"in {_WINDOW_CYCLES} cycles holding {end - start} ROM requests"
+        )
+        self.logger.info(
+            "CHK-KM-ROM-KNOWN PASS: unknown_req_clocks=0 requests=%d window=%d x_count=%d",
+            end - start,
+            _WINDOW_CYCLES,
+            x_end,
         )

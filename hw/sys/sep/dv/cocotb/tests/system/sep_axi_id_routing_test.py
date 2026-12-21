@@ -21,11 +21,25 @@ it did not alias onto a lower slot.
 
 FCOV: the owner window of this leaf (``sep_axi_decode_cg.cp_id_return``)
 opens after CHK-ID-PRIME passed and before the concurrent reads, and closes
-after CHK-ID-TOP, or before the first FAIL raises. The prime writes and reads
+after CHK-ID-SLOW, or before the first FAIL raises. The prime writes and reads
 are outside it. The sampler takes an R beat only when its data equals the last
 value the LSU wrote to the address of the AR with that RID, the per-beat
 compare of CHK-ID-ROUTE, and marks the beat when eight reads were outstanding,
 the depth CHK-ID-OVERLAP grades.
+
+CHK-ID-SLOW (entry ``sep_axi_id_routing_test_slow``, ``+sep_axi_id_slow``):
+after CHK-ID-TOP, ``WKUP_THOLD_LO`` of the watchdog timer is
+written, then read on one ID with a scratch-word read on another ID issued
+behind it. The watchdog timer counts on its own slow clock
+(``hw/sys/sep/doc/watchdog.adoc``), so the scratch read may return first; AXI4
+puts no order on responses of different IDs. CHK-ID-SLOW-OVERLAP requires the
+two reads to be outstanding on the bus together (depth 2); without it a bus
+that serializes the two reads passes the value compare. Each read must answer
+OKAY with its own value: the written value under the register mask, and the
+primed word. The RIDs on the LSU port must be one each of the two IDs.
+The return order is logged (INFO-ID-SLOW-ORDER). In the window, a scratch
+response that returns while the older read is outstanding fills
+``rid_matches_word_out_of_order`` through the same per-beat compare.
 """
 
 from __future__ import annotations
@@ -39,6 +53,7 @@ from seq_lib.sep_axi_id_routing_seq import (
     ID_MAX,
     RESP_OKAY,
     SCRATCH_WORDS,
+    SLOW_MASK,
     SepAxiIdRouting,
     _bit,
     _hs,
@@ -50,16 +65,28 @@ TEST = "sep_axi_id_routing_test"
 # close never falls in the clock of a beat that the sampler counts.
 WINDOW_HOLD_CYCLES = 2
 
+# CHK-ID-SLOW: the written value, its ID, and the scratch word read behind it
+# on another ID. Word 0 is not used: the watchdog write takes the oldest slot
+# of the sampler's written-word table, which word 0 holds after the prime.
+SLOW_VALUE = 0x3C5A_96E1
+SLOW_ID = 1
+FAST_ID = 2
+FAST_WORD = SCRATCH_WORDS - 1
+SLOW_PLUSARG = "sep_axi_id_slow"
+
 
 @pyuvm.test()
 class sep_axi_id_routing_test(sep_base_test):
     """Concurrent reads on distinct AXI IDs land on their own requests."""
 
-    async def _watch_rid_order(self, order: list[int]) -> None:
-        """Append the RID of each last R beat on the LSU port, in arrival order."""
+    async def _watch_ids(self, ar_ids: list[int], order: list[int]) -> None:
+        """Append the ARID of each AR handshake and the RID of each last R beat
+        on the LSU port, in handshake order."""
         dut = cocotb.top
         while True:
             await RisingEdge(dut.clk_i)
+            if _hs(dut.s_axi_arvalid, dut.s_axi_arready):
+                ar_ids.append(int(dut.s_axi_arid.value))
             if _hs(dut.s_axi_rvalid, dut.s_axi_rready) and _bit(dut.s_axi_rlast):
                 order.append(int(dut.s_axi_rid.value))
 
@@ -99,8 +126,9 @@ class sep_axi_id_routing_test(sep_base_test):
         # in flight for the fabric to place.
         ids = list(range(SCRATCH_WORDS))
         open_graded_window(TEST, self.logger)
+        ar_ids: list[int] = []
         rid_order: list[int] = []
-        order_watch = cocotb.start_soon(self._watch_rid_order(rid_order))
+        order_watch = cocotb.start_soon(self._watch_ids(ar_ids, rid_order))
         results = await idr.concurrent_reads(ids)
         await ClockCycles(cocotb.top.clk_i, WINDOW_HOLD_CYCLES)
         order_watch.kill()
@@ -168,24 +196,104 @@ class sep_axi_id_routing_test(sep_base_test):
         )
 
         # --- CHK-ID-TOP -------------------------------------------------------
-        # A breadth guard on the stimulus, not a second routing claim: the
-        # routing compare above already covers every ID it was given, so what
-        # this grades is that the set GIVEN reached the top of the ID field.
+        # Breadth guards, not a second routing claim. The set of IDs GIVEN
+        # reaches the top of the ID field: a future edit that shortened the ID
+        # list would leave CHK-ID-ROUTE passing over a subset with nothing to
+        # say so. The IDs as the bus carried them: one AR handshake and one
+        # last R beat per ID of the whole 0..ID_MAX field on the LSU port pins.
         # An ID field carried in too few bits only shows up as a data mismatch
-        # if a read was actually issued on the top ID, and a future edit that
-        # shortened the ID list would leave CHK-ID-ROUTE passing over a subset
-        # with nothing to say so.
+        # if a read was actually issued on the top ID, so the set on the bus
+        # must reach it. An ARID path that drops or truncates the requested ID
+        # sends several reads on one ID, same-ID responses return in order and
+        # the VIP matches each to its own request, so CHK-ID-ROUTE passes; a
+        # response whose RID was truncated or swapped leaves an ID missing or
+        # repeated among the R beats.
+        full = list(range(ID_MAX + 1))
         issued = sorted(axi_id for axi_id, _, _, _ in results)
         self._grade(
-            issued == list(range(ID_MAX + 1)),
+            issued == full,
             f"CHK-ID-TOP FAIL: the reads covered IDs {issued}, not the whole "
             f"0..{ID_MAX} field the port carries. CHK-ID-ROUTE only compares the "
             "IDs it was given, so a short list would pass it while leaving the "
             "top of the ID field unexercised",
         )
+        self._grade(
+            sorted(ar_ids) == full and sorted(rid_order) == full,
+            f"CHK-ID-TOP FAIL: the LSU port carried ARIDs {ar_ids} and last-beat "
+            f"RIDs {rid_order} for the requested IDs {issued}; each must hold "
+            f"every ID of the 0..{ID_MAX} field exactly once",
+        )
         self.logger.info(
-            "CHK-ID-TOP PASS: the routing compare covered every ID 0..%d the "
-            "port's field carries, so no ID slot was left unexercised",
+            "CHK-ID-TOP PASS: requested IDs %s; the LSU port carried ARIDs %s and "
+            "last-beat RIDs %s, each every ID 0..%d once",
+            issued,
+            ar_ids,
+            rid_order,
             ID_MAX,
+        )
+
+        # --- CHK-ID-SLOW ------------------------------------------------------
+        if SLOW_PLUSARG not in cocotb.plusargs:
+            self.logger.info("INFO-ID-SLOW: not run (entry without +%s)", SLOW_PLUSARG)
+            close_graded_window(self.logger)
+            return
+        want_slow = SLOW_VALUE & SLOW_MASK
+        want_fast = idr.value_for(FAST_WORD)
+        slow_ar: list[int] = []
+        slow_order: list[int] = []
+        order_watch = cocotb.start_soon(self._watch_ids(slow_ar, slow_order))
+        wr, slow, fast = await idr.slow_then_fast(SLOW_VALUE, SLOW_ID, FAST_ID, FAST_WORD)
+        await ClockCycles(cocotb.top.clk_i, WINDOW_HOLD_CYCLES)
+        order_watch.kill()
+        # Not graded: AXI4 puts no order on the responses of different IDs.
+        self.logger.info(
+            "INFO-ID-SLOW-ORDER: issued=[%d, %d] returned=%s fast_first=%d",
+            SLOW_ID,
+            FAST_ID,
+            slow_order,
+            int(slow_order[:1] == [FAST_ID]),
+        )
+        self._grade(
+            idr.slow_max_outstanding >= 2,
+            f"CHK-ID-SLOW-OVERLAP FAIL: the bus reached {idr.slow_max_outstanding} "
+            "outstanding read(s), not 2; with the two reads serialized the value "
+            "compare of CHK-ID-SLOW passes whatever the fabric does to the ID",
+        )
+        self.logger.info(
+            "CHK-ID-SLOW-OVERLAP PASS: %d reads outstanding at once on IDs %d and %d",
+            idr.slow_max_outstanding,
+            SLOW_ID,
+            FAST_ID,
+        )
+        problems = []
+        if sorted(slow_order) != sorted([SLOW_ID, FAST_ID]):
+            problems.append(
+                f"RIDs on the LSU port were {slow_order}, not one each of {SLOW_ID} and {FAST_ID}"
+            )
+        if wr[0] != RESP_OKAY:
+            problems.append(f"WKUP_THOLD_LO write id={SLOW_ID} resp={wr[0]}")
+        for what, (resp, data, axi_id), want in (
+            ("WKUP_THOLD_LO", slow, want_slow),
+            (f"word{FAST_WORD}", fast, want_fast),
+        ):
+            if resp != RESP_OKAY:
+                problems.append(f"{what} read id={axi_id} resp={resp}")
+            elif data != want:
+                problems.append(f"{what} read id={axi_id} got 0x{data:08x}, want 0x{want:08x}")
+        self._grade(
+            not problems,
+            f"CHK-ID-SLOW FAIL: {len(problems)} problem(s): {'; '.join(problems)}",
+        )
+        self.logger.info(
+            "CHK-ID-SLOW PASS: WKUP_THOLD_LO id=%d read 0x%08x (written 0x%08x, mask "
+            "0x%08x) and word%d id=%d read 0x%08x, both OKAY, return order on the LSU port %s",
+            SLOW_ID,
+            slow[1],
+            SLOW_VALUE,
+            SLOW_MASK,
+            FAST_WORD,
+            FAST_ID,
+            fast[1],
+            slow_order,
         )
         close_graded_window(self.logger)

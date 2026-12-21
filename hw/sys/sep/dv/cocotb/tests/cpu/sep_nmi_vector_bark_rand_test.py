@@ -28,10 +28,45 @@ boot, follows the console live (``env/sep_fw_console``: graded window on
   trace term. ``INFO-NMI-MPIE`` logs the ``mstatus.MPIE`` value the handler
   reads, not graded, and ``mie_at_bark``, graded by ``CHK-NMI-ENTRY``; no open
   specification question.
+* CHK-NMI-VEC-WR (firmware) in the vector-class leg of boot 1, after the
+  reset-vector leg and before the lock, with SEP_NMI_VEC_LOCK at its reset
+  value 0, SEP_NMI_VEC reads back each drawn value of four classes, written in
+  this order: a DCCM address, an address of the CPU tail from the DCCM end to
+  the PIC base, the RDL reset value, and an address below the ICCM base or at
+  or above the PIC base.
+  The bark and bite thresholds are 0xFFFF_FFFF and ``WDOG_COUNT`` starts at 0;
+  ``WDOG_CTRL.enable`` is written 1 and 0 at each value. After each enable
+  ``WDOG_CTRL`` reads back enable 1, which proves the enable at that value (a
+  readback completes the earlier writes,
+  ``vendor/lowRISC/opentitan/upstream/hw/ip/aon_timer/doc/theory_of_operation.md:25-28``;
+  a dropped enable sets that bit of ``ctrl_off``). At each value the timer
+  stays enabled until ``WDOG_COUNT`` reads above the count held after the
+  previous value (a timeout fails the check with the value index; the count
+  increments on every AON clock tick while enabled and holds while disabled,
+  ``vendor/lowRISC/opentitan/upstream/hw/ip/aon_timer/README.md:52``). The wait
+  is bounded by ``WDT_CDC_CLKS`` ``clk_wdt_i`` periods of the register crossing
+  (``seq_lib/sep_wdt_aon_seq.py``), counted in core clocks by ``mcycle`` at the
+  bench clock ratio (``env/sep_env_cfg.py``), and logged as ``rise_bound``. At
+  the last value the timer stays enabled until the count reads 2 or more. After
+  each disable ``WDOG_CTRL`` reads back enable 0 and two ``WDOG_COUNT`` reads
+  agree. A disable write lands after a crossing to the timer clock
+  (``theory_of_operation.md:26``), so a count read can still show ticks taken
+  before it landed; the rise is graded, but the enable at each value rests on
+  the readback. Then
+  ``INTR_STATE.wdog_timer_bark`` reads 0 and no NMI handler ran in the leg (bark
+  only when the count is at least the threshold, ``README.md:55``). A
+  timer that barks below the threshold fails the leaf. The
+  leg fills ``cp_vec_class`` (DCCM, CPU tail, reset value, other) and
+  ``cp_order_at_enable[written_lock_clear]``.
 * CHK-NMI-NOPIC (firmware) each of the eight meip words read in the NMI
-  handler equals the same word read before the bark, with the six excluded
-  idle bits masked; the pending source
-  delivers once after its gate opens (case a and the drawn case).
+  handler equals the same word read before the bark. Source 13 (WDT alert) is
+  graded: the bark goes to the NMI pin, not to that source
+  (``hw/sys/sep/doc/interrupts.adoc:97-99``). Only the entropy pool low and
+  fill stall sources (37, 38), which move on their own while the EDN fills the
+  pool, are masked; their bits before and after print on
+  ``OBS-NMI-PIC-MOVING``. In case a and in drawn cases b and c, the meip bit
+  of the pending source reads 1 before the bark (precondition), and the source
+  delivers once after its gate opens.
 * CHK-BARK-VEC (host) with SEP_NMI_VEC at its RDL reset value the first retired
   PC after the loop is 0xC000_0100 and the stub prints ``M0`` (control leg);
   after the cold reset, with ``A`` programmed and locked, it is ``A``, ``Hk``
@@ -81,6 +116,7 @@ read. cpu run mode, ``+skip_fuse_sense``, Verilator and VCS.
 from __future__ import annotations
 
 import glob
+import math
 import os
 import shutil
 from dataclasses import dataclass
@@ -101,10 +137,12 @@ from env.sep_fcov_gate import (
     set_pic_fw_pass,
 )
 from env.sep_fw_console import SepFwConsole
-from env.sep_pic_map import meip_idle_mask_words, never_value
+from env.sep_pic_map import meip_self_moving_words, never_value
 from env.sep_seeded_rng import SepSeededRng
+from env.sep_spec_tables import pic
 from sep_base_test import sep_base_test
 from sep_reg_meta import RegBlock, sym
+from seq_lib.sep_wdt_aon_seq import WDT_CDC_CLKS
 
 TEST = "sep_nmi_vector_bark_rand_test"
 _DV_ROOT = str(Path(__file__).resolve().parents[3])
@@ -114,6 +152,9 @@ _DTCM_HEX = os.path.join(_FW_DIR, "nmi_vector_bark_rand_test.dtcm.hex")
 _BANNER = "SEP NMI vector bark test"
 _ICCM_BASE = sym("SEP_ICCM_MEM_BASE_ADDR")
 _ICCM_SIZE = sym("SEP_ICCM_MEM_SIZE")
+_DCCM_BASE = sym("SEP_DCCM_MEM_BASE_ADDR")
+_DCCM_SIZE = sym("SEP_DCCM_MEM_SIZE")
+_PIC_BASE = sym("PIC_REG_MAP_BASE_ADDR")
 _MAX_RUN_CYCLES = 8_000_000
 _NO_BOOT_CYCLES = 80_000
 
@@ -130,8 +171,23 @@ WAIT_ITERS = 200_000  # > N_BARK clk_wdt_i periods of the wait loop
 HOLD_ITERS = 3000
 # Salt of the open-value leg draws, so the draws above keep their seed mapping.
 _LEG_SALT = 0x4F56_4C47 << 32
+# Salt of the vector-class draws.
+_VCLS_SALT = 0x5643_4C53 << 32
+# Stimulus negative control: the firmware locks the vector before the class writes.
+_NEG_LOCK_FIRST = "sep_neg_nmi_vec_lock_first"
 # OpenTitan event sources the firmware drives (hw/sys/sep/doc/interrupts.adoc).
-SOURCES = (18, 20, 21, 23, 24, 28, 30)
+SOURCES = tuple(
+    pic(n)
+    for n in (
+        "HMAC done",
+        "HMAC error",
+        "KMAC done",
+        "KMAC error",
+        "CSRNG command request done",
+        "EDN command request done",
+        "OTBN done",
+    )
+)
 CASES = {1: "b", 2: "c", 3: "d"}
 # The console word and the completion magic of the bench responder
 # (tb/sep_outbound_mbx.sv, fw/include/tb.h).
@@ -185,6 +241,21 @@ def hk_block(a: int) -> tuple[int, list[int]]:
     return off - 2, [int.from_bytes(data[i : i + 4], "little") for i in range(0, len(data), 4)]
 
 
+def draw_vec_classes(seed: int) -> tuple[int, int, int, int]:
+    """One even vector value per class, in the order DCCM, CPU tail (DCCM end to
+    PIC base), reset value and other (below ICCM or at or above the PIC base). The
+    reset value follows the CPU-tail value, which differs from it, so a dropped
+    write of the reset value reads back the CPU-tail value."""
+    rng = SepSeededRng(seed ^ _VCLS_SALT)
+    dccm = _DCCM_BASE + 2 * rng.randrange(_DCCM_SIZE // 2)
+    tail_lo = _DCCM_BASE + _DCCM_SIZE
+    tail = tail_lo + 2 * rng.randrange((_PIC_BASE - tail_lo) // 2)
+    other = 2 * rng.randrange(1 << 31)
+    while _ICCM_BASE <= other < _PIC_BASE:
+        other = 2 * rng.randrange(1 << 31)
+    return (dccm, tail, VEC_RESET, other)
+
+
 def load_symbols(fw_dir: str) -> dict[str, int]:
     out: dict[str, int] = {}
     for path in glob.glob(os.path.join(fw_dir, "nmi_vector_bark_rand_test*.sym")):
@@ -203,6 +274,7 @@ def load_symbols(fw_dir: str) -> dict[str, int]:
 _BARK = 1 << PIC_FW_PASS_NMI_BARK
 RELEASE: dict[str, tuple[tuple[str, ...], int]] = {
     "reset_vector": (("CHK-NMI-STUB",), _BARK),
+    "vec_class": (("CHK-NMI-VEC-WR",), _BARK),
     "case_a": (("CHK-NMI-ENTRY", "CHK-NMI-NOPIC"), _BARK),
     "case_b": (("CHK-NMI-ENTRY", "CHK-NMI-NOPIC"), _BARK),
     "case_c": (("CHK-NMI-ENTRY", "CHK-NMI-NOPIC"), _BARK),
@@ -225,9 +297,11 @@ class NmiCfg:
     a: int
     nest_bark: int
     held_bark: int
+    vcls: tuple[int, int, int, int]
+    vneg: int
 
     @classmethod
-    def from_seed(cls, seed: int, image_end: int) -> "NmiCfg":
+    def from_seed(cls, seed: int, image_end: int, vneg: int = 0) -> "NmiCfg":
         rng = SepSeededRng(seed)
         copy = rng.randrange(4)
         case = rng.randrange(1, 4)
@@ -246,9 +320,10 @@ class NmiCfg:
             a = lo + 2 * rng.randrange((hi - lo) // 2)
         nest_bark = rng.randrange(1, N_BARK + 1)
         held_bark = SepSeededRng(seed ^ _LEG_SALT).randrange(1, N_BARK + 1)
-        return cls(seed, copy, case, src, priord, raw, barks, a, nest_bark, held_bark)
+        vcls = draw_vec_classes(seed)
+        return cls(seed, copy, case, src, priord, raw, barks, a, nest_bark, held_bark, vcls, vneg)
 
-    def words(self, leg: int) -> list[int]:
+    def words(self, leg: int, rise_clks: int) -> list[int]:
         return [
             P_MAGIC,
             self.seed & 0xFFFF_FFFF,
@@ -262,9 +337,13 @@ class NmiCfg:
             *self.barks,
             WAIT_ITERS,
             HOLD_ITERS,
-            *meip_idle_mask_words(),
+            *meip_self_moving_words(),
             self.nest_bark,
             self.held_bark,
+            *self.vcls,
+            *(v & VEC_MASK for v in self.vcls),
+            self.vneg,
+            rise_clks,
         ]
 
     def draw_line(self) -> str:
@@ -272,7 +351,8 @@ class NmiCfg:
             f"DRAW copy={self.copy} case={CASES[self.case]} src={self.src} priord={self.priord} "
             f"raw={self.raw} bark_thold={','.join(str(b) for b in self.barks)} A=0x{self.a:08x} "
             f"H={4 * len(hk_words())} n_bark={N_BARK} nest_bark_thold={self.nest_bark} "
-            f"held_bark_thold={self.held_bark}"
+            f"held_bark_thold={self.held_bark} "
+            f"vec_cls={','.join('0x%08x' % v for v in self.vcls)} neg_lock_first={self.vneg}"
         )
 
 
@@ -290,6 +370,7 @@ class sep_nmi_vector_bark_rand_test(sep_base_test):
         "CHK-NMI-STUB",
         "CHK-NMI-BITE-LOW",
         "CHK-NMI-NESTED",
+        "CHK-NMI-VEC-WR",
     )
 
     def build_phase(self) -> None:
@@ -570,7 +651,8 @@ class sep_nmi_vector_bark_rand_test(sep_base_test):
         seed = self.random_seed()
         cells = parse_hex_cells(_ITCM_HEX)
         image_end = _ICCM_BASE + max(cells) + 1
-        self.tcfg = cfg = NmiCfg.from_seed(seed, image_end)
+        vneg = int(_NEG_LOCK_FIRST in cocotb.plusargs)
+        self.tcfg = cfg = NmiCfg.from_seed(seed, image_end, vneg)
         self.logger.info("SEED seed=%d", seed)
         self.logger.info("%s", cfg.draw_line())
         sy = load_symbols(_FW_DIR)
@@ -587,8 +669,10 @@ class sep_nmi_vector_bark_rand_test(sep_base_test):
         place_words(_ITCM_HEX, itcm, off, words, limit=_ICCM_SIZE)
         dtcm1 = os.path.join(os.getcwd(), "sep_dtcm_nmivb_leg1.hex")
         dtcm2 = os.path.join(os.getcwd(), "sep_dtcm_nmivb_leg2.hex")
-        patch_param_block(_DTCM_HEX, dtcm1, P_MAGIC, cfg.words(1))
-        patch_param_block(_DTCM_HEX, dtcm2, P_MAGIC, cfg.words(2))
+        ratio = math.ceil(self.cfg.wdt_clk_period_ns / self.cfg.sys_clk_period_ns)
+        rise_clks = WDT_CDC_CLKS * ratio
+        patch_param_block(_DTCM_HEX, dtcm1, P_MAGIC, cfg.words(1, rise_clks))
+        patch_param_block(_DTCM_HEX, dtcm2, P_MAGIC, cfg.words(2, rise_clks))
         self.logger.info(
             "Hk placed at ICCM offset 0x%x (%d words), image ends at 0x%08x",
             off,
@@ -645,7 +729,13 @@ class sep_nmi_vector_bark_rand_test(sep_base_test):
             raise AssertionError(f"firmware layout {lay} disagrees with the symbol listing")
         n_fw = self.con.relay_chk()
         self.con.require_counts(
-            {"CHK-NMI-NOPIC": 2, "CHK-NMI-IN-EXT": 1, "CHK-NMI-ENTRY": 2, "CHK-NMI-STUB": 1}
+            {
+                "CHK-NMI-NOPIC": 2,
+                "CHK-NMI-IN-EXT": 1,
+                "CHK-NMI-ENTRY": 2,
+                "CHK-NMI-STUB": 1,
+                "CHK-NMI-VEC-WR": 1,
+            }
         )
         cases = [r.kv.get("case") for r in self.con.records("CHK-NMI-NOPIC")]
         if cases != ["a", CASES[cfg.case]]:

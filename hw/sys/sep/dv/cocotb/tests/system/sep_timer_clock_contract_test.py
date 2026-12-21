@@ -8,14 +8,24 @@ resets the crypto engines without isolation). Nine legs run in one leaf, in
 this order, over the CPU-LSU master on ``s_axi``:
 
 * Leg R. ``REFERENCE_COUNTER`` counts ``clk_ref_i`` edges at five clock ratios
-  ``k`` of {2, 3, 5, 8, 13} in a drawn order; a 64-bit write reloads it with
+  ``k`` of {2, 3, 5, 8, 13} in a drawn order. At ``k`` = 5 a phase walk of reads
+  puts the read-data sample at all five positions of the ``clk_ref_i`` period
+  (positions from the pin edge times; each gap of 0 to 4 ``clk_i`` cycles is
+  picked from the position of the previous sample toward a drawn order of
+  targets); each read is at or above the one before it and moves by the
+  ``clk_ref_i`` edges between the samples (CHK-REFCNT-PHASE; CTRL-MISSING unless
+  all five positions occur). A 64-bit write reloads the counter with
   and without a carry into the high word, and a third write, with bits 47:4
-  all ones and bit 55 set, carries into bits 63:48; a cold reset restarts it
+  all ones and bit 55 set, carries into bits 63:48. A fourth write, with the
+  low word a drawn 1 to 32 below 0xFFFF_FFF0, is read first after the low word
+  has carried, and the read is in the reload window with the high word one
+  above the written high word (CHK-REFCNT-LOW-CARRY;
+  ``doc/programmer/src/sep-smc-common.adoc:522-525``). A cold reset restarts it
   (``hw/sys/sep/regs/gen/adoc/blocks/sep_cpu_ctrl.adoc``, ``REFERENCE_COUNTER``;
   ``hw/sys/sep/doc/clk_rst.adoc``, Clock Distribution). Of two writes with no
   poll between them, separated by 8 and by a drawn 9 to 12 ``clk_ref_i`` periods,
   the second one holds (CHK-REFCNT-SPACED;
-  ``doc/programmer/src/sep-smc-common.adoc:520-522``).
+  ``doc/programmer/src/sep-smc-common.adoc:522-524``).
 * Leg T. The bark status and then the bite request follow the count reads that
   reach the bark and bite thresholds, neither earlier than threshold - A nor
   later than threshold + A + D_pass in count (D_pass: the most the count
@@ -77,9 +87,12 @@ this order, over the CPU-LSU master on ``s_axi``:
   below the running count fire; a bite threshold below the bark threshold bites
   with the bark line and status at 0 (CHK-WDT-BITE-FIRST,
   ``hw/sys/sep/doc/watchdog.adoc:27``).
-* Leg K. The wakeup timer at prescaler 4095 with threshold 0: periods per
-  count, the expired status and ``WKUP_CAUSE`` at the first prescaler
-  completion, and a ``WKUP_CTRL`` write that restarts the prescaler.
+* Leg K. The wakeup timer at prescaler 4095 with threshold 0 and the count
+  preloaded 16 below the low-word carry: periods per count, the expired status
+  and ``WKUP_CAUSE`` at the first prescaler completion, and a ``WKUP_CTRL``
+  write that restarts the prescaler after ``WKUP_THOLD_HI`` = 1 moves the
+  threshold above the count. The 32-step run crosses the low-word carry and the
+  threshold 0x1_0000_0000.
 * Leg C. A hi/lo read of the wakeup count across a low-word carry, and the
   hi/lo/hi read.
 
@@ -129,10 +142,14 @@ WDOG_BARK_THOLD" (``vendor/lowRISC/opentitan/upstream/hw/ip/aon_timer/README.md:
   threshold.
 
 Each of these windows also requires ``dcount x (p + 1) > 2 x bound``, so a count
-at half or twice the stated rate is outside the bound. Control: CTRL-WDT-ENABLE
-(with ``WDOG_CTRL.enable`` = 0 the count does not move; "When set to 1, the
-watchdog timer will count.",
-``vendor/lowRISC/opentitan/upstream/hw/ip/aon_timer/data/aon_timer.hjson:261``).
+at half or twice the stated rate is outside the bound. CHK-WDT-ENABLE: with
+``WDOG_CTRL.enable`` = 0 two ``WDOG_COUNT`` reads ``WDT_WAIT`` ``clk_wdt_i``
+periods apart are equal and the bark stays 0; after the write of enable 1 two
+such reads advance ("When set to 1, the watchdog timer will count.",
+``vendor/lowRISC/opentitan/overlay/regs/aon_timer/regs/gen/adoc/aon_timer.adoc:105``;
+"Each timer increases its count as long as its enable signal ... is set",
+``vendor/lowRISC/opentitan/upstream/hw/ip/aon_timer/doc/theory_of_operation.md:4``).
+Control: CTRL-WDT-ENABLE (the count reaches 2 with enable 1 before the leg).
 Environment choices (logged): the edge allowance ``a`` of leg R, the count
 allowance ``A`` of legs T, W and C, the clock period ``P_w`` of ``clk_wdt_i``, poll
 bounds and wait lengths.
@@ -287,12 +304,20 @@ edges in (t0, t1].
   (``<aon>/data/aon_timer.hjson:350-351``). With
   threshold 0, the ``wkup_timer_expired`` status and ``WKUP_CAUSE`` read 0 at
   reads done at most 4096 periods after the enable write, and 1 at reads issued
-  ``A`` periods after the count reads 1. Control CTRL-WKUP-THOLD-ZERO: those early
-  reads exist.
+  ``A`` periods after the count steps from the preload. Control
+  CTRL-WKUP-THOLD-ZERO: those early reads exist.
 * CHK-WKUP-RESTART. "Each write to the register resets the internal prescaler
-  count." (``<aon>/data/aon_timer.hjson:171``). A ``WKUP_CTRL`` write of the same value,
-  ``restart_gap`` periods after the first count step, moves the next step: a
-  read of the old count is issued at least 4096 periods after the first step.
+  count." (``<aon>/data/aon_timer.hjson:171``). A ``WKUP_CTRL`` write of the same
+  value, ``restart_gap`` periods after the ``WKUP_THOLD_HI`` write and the status
+  and cause clears that follow the first count step, moves the next step: a read
+  of the old count is issued at least 4096 periods after the first step.
+* CHK-WKUP-CROSS-4095. The wakeup timer is a 64-bit timer read through
+  ``WKUP_COUNT_HI`` and ``WKUP_COUNT_LO`` (``<aon>/README.md:29-30``), and the
+  expired status and ``WKUP_CAUSE`` become high when the prescaler completes with
+  the count at or above the threshold (``<aon>/README.md:35``, ``:41``). With the
+  threshold 0x1_0000_0000 and both cleared: status and cause read 0 at count
+  0xFFFF_FFF2; after the 32-step run (count 0x1_0000_0012) ``WKUP_COUNT_HI``
+  reads 1 and status and cause read 1.
 * CHK-WKUP-CARRY-READ. ``<aon>/doc/programmers_guide.md:24-29`` (a read of
   ``WKUP_COUNT_HI`` gives 0x1, the count then increments past the low-word
   carry, a read of ``WKUP_COUNT_LO`` gives the low word, and "The final 64-bit
@@ -368,15 +393,17 @@ periods, ``N`` = the bite threshold minus the count tap at the hold start plus
 The leg ends as leg T does: the baseline sets the far thresholds and, when the
 bite request holds, a ``wdt_rst_ni_i`` pulse clears it (CHK-BITE-CLEAR).
 
-Checkers: CHK-REFCNT-RATE, CHK-REFCNT-PHASE, CHK-REFCNT-WRITE,
+Checkers: CHK-REFCNT-RATE, CHK-REFCNT-PHASE, CHK-REFCNT-WRITE, CHK-REFCNT-LOW-CARRY,
 CHK-REFCNT-RESET, CHK-REFCNT-SPACED, CHK-WDT-ORDER, CHK-WDT-THOLD-MONO, CHK-WDT-MAX,
 CHK-WDT-INTRTEST, CHK-WKUP-WIDE, CHK-WKUP-LATER, CHK-WDT-SHAPE, CHK-WDT-COHERENT,
 CHK-REGWEN-STICKY, CHK-REGWEN-HOLD, CHK-REGWEN-WDTRST, CHK-REGWEN-COLD, CHK-BITE-CLEAR,
 CHK-BITE-HOLD, CHK-WDT-RATE, CHK-WDT-BARK-TIME, CHK-WKUP-TIME, CHK-REGWEN-LOCK-SCOPE, CHK-WDT-PET,
 CHK-WDT-PET-HOLD, CHK-WDT-PET-BITE, CHK-WDT-THOLD-ZERO, CHK-WDT-THOLD-BELOW, CHK-WKUP-PRESC-MAX,
-CHK-WKUP-THOLD-ZERO, CHK-WKUP-RESTART, CHK-WKUP-CARRY-READ, CHK-WDT-CLKSTOP-COUNT,
+CHK-WKUP-THOLD-ZERO, CHK-WKUP-RESTART, CHK-WKUP-CROSS-4095, CHK-WKUP-CARRY-READ,
+CHK-WDT-CLKSTOP-COUNT,
 CHK-WDT-CLKSTOP-BITE, CHK-WDT-BARK-REARM, CHK-WDT-INTRTEST-COUNT, CHK-WDT-NO-SPURIOUS,
-CHK-WDT-BITE-FIRST, CHK-WDT-FIRE-NOT-EARLY, CHK-WDT-PAUSE-RUN, CHK-WDT-ALERT-SRC13.
+CHK-WDT-BITE-FIRST, CHK-WDT-FIRE-NOT-EARLY, CHK-WDT-PAUSE-RUN, CHK-WDT-ALERT-SRC13,
+CHK-WDT-ENABLE.
 Controls (not counted): CTRL-WDT-ENABLE, CTRL-WDT-INTRTEST-EN, CTRL-WDT-THOLD, CTRL-WDT-PAUSE,
 CTRL-WKUP-SMALL, CTRL-WKUP-CAUSE, CTRL-REGWEN-LOCKED, CTRL-REGWEN-HOLD-EVENT, CTRL-REGWEN-WDTRST-ARMED,
 CTRL-REGWEN-WDTRST-EVENT, CTRL-WDT-PET-BARK,
@@ -388,7 +415,7 @@ INFO-REFCNT-SPACED-LAT, OBS-WDT-BITE-LAT,
 INFO-WDT-ALERT-RESP, INFO-WDT-INTRTEST-WKUP-CAUSE.
 
 The graded window (owner code of this test) opens at leg R and closes for the
-enable control run, the pause-in-sleep run, leg H, the small wakeup control
+run-up of the enable leg, the pause-in-sleep run, leg H, the small wakeup control
 runs, the preload of each reset event, the CTRL-WDT-PET-BARK run, the count
 wait of CHK-WDT-THOLD-BELOW, and at the end of the leaf. The sampler holds every cell the window fills and
 samples the held cells once, when the leaf writes the release bit of its pass
@@ -420,6 +447,7 @@ from env.sep_fcov_gate import (
 )
 from env.sep_field_compare import field_compare
 from env.sep_seeded_rng import SepSeededRng
+from env.sep_spec_tables import agg_from_pic
 from sep_base_test import sep_base_test
 from sep_reg_meta import SEP_CPU_CTRL, WDT_TIMER
 from seq_lib.sep_axi_access_seq import SepAxiAccessSeq, capture_resp_handshake, take_handshake
@@ -448,6 +476,7 @@ M64 = (1 << 64) - 1
 REFCNT = SEP_CPU_CTRL.addr("REFERENCE_COUNTER")
 REFCNT_FIELD = SEP_CPU_CTRL.field_mask("REFERENCE_COUNTER", "rc")
 ALERT_TEST = WDT_TIMER.addr("ALERT_TEST")
+ALERT_FATAL = WDT_TIMER.field_mask("ALERT_TEST", "fatal_fault")
 BARK_BIT = WDT_TIMER.field_mask("INTR_STATE", "wdog_timer_bark")
 WKUP_BIT = WDT_TIMER.field_mask("INTR_STATE", "wkup_timer_expired")
 INTR_FIELDS = WDT_TIMER.mask("INTR_STATE")
@@ -517,6 +546,8 @@ BITE_FALL_WDT = 4  # clk_wdt_i periods bound on the bite fall in a wdt_rst_ni pu
 BITE_STAY_CLKS = WDT_WAIT * P_W  # clk_i cycles the bite stays 0 after the pulse release
 PHASE_GRID_PS = 125  # grid of the drawn clock start phases (one tenth of a clk_i period)
 REF_SETTLE = 64  # clk_ref_i cycles between the bring-up and the first rate read
+WALK_RATIO = 5  # k of the phase walk: positions 0 to k - 1 of the clk_ref_i period
+WALK_READS_MAX = 2 * WALK_RATIO  # bound on the phase-walk reads
 TWO40 = 1 << 40
 FAR = 1 << 33  # least distance of a reload value from the count before its write
 WDOG_FAR_BARK = 0xFFFF_0000  # bark threshold far above every count of leg P
@@ -529,13 +560,16 @@ PRESC_EARLY = 64  # clk_wdt_i periods before an expected count step that a poll 
 PRESC_LATE = 512  # clk_wdt_i periods after an expected count step that a poll gives up
 CARRY_MARGIN = 256  # counts from the leg K carry preload to the 32-bit carry
 PRESC_RUN = 32  # N: count steps between the two bracketed steps of CHK-WKUP-PRESC-MAX
+# Leg K count preload: 16 counts below the low-word carry, so the CHK-WKUP-PRESC-MAX run
+# crosses the carry. It is written with the timer disabled (<aon>/doc/programmers_guide.md:55-56).
+WKUP_K_PRELOAD = 0xFFFF_FFF0
 CLKSTOP_PAST = 8  # clk_wdt_i periods of the leg H hold past the bite threshold (at least 4)
 CLKSTOP_RUN = 8  # clk_i cycles after the leg H restart before the first read
 # Least E_wdt of the leg H hold at which a stopped count (dcount 0) and a half-rate count
 # both miss the bound of 1 of CHK-WDT-CLKSTOP-COUNT.
 CLKSTOP_MIN_E = 4
 # Spaced reload pair of leg R. SPACED_MIN_REF: "separate consecutive writes by at least
-# eight reference-clock periods" (doc/programmer/src/sep-smc-common.adoc:520-522).
+# eight reference-clock periods" (doc/programmer/src/sep-smc-common.adoc:522-524).
 SPACED_MIN_REF = 8
 SPACED_MAX_REF = 12  # largest drawn spacing (environment choice)
 # clk_ref_i period of the pairs, in clk_i periods: longer than the issue-to-AW time of a
@@ -549,6 +583,10 @@ REARM_GAP_LO = 64
 REARM_GAP_HI = 128
 LEG_T_SALT = 0x7E_A12B  # salt of the leg T re-arm and INTR_TEST draw stream
 W_C48_SALT = 0x48_C0A1  # salt of the leg R high-chunk carry reload draw
+W_LC_SALT = 0x10_CA77  # salt of the leg R low-class carry reload draw
+LC_BELOW_MAX = 32  # largest distance of the low-class carry reload below 0xFFFF_FFF0
+# Negative control: the low-class carry reload is read before its carry.
+_NEG_LOW_CARRY = "sep_neg_refcnt_low_carry"
 # Legs whose every clk_i edge CHK-WDT-NO-SPURIOUS grades for a wdt_timer_rst_req_o rise.
 # The other legs run bite requests on purpose.
 NO_BITE_LEGS = ("R", "W", "S", "L", "K", "C")
@@ -598,8 +636,8 @@ class _Cfg:
             PHASE_GRID_PS * rng.randrange(0, k * sys_ps // PHASE_GRID_PS) for k in self.ratios
         ]
         self.wdt_phase_ps = PHASE_GRID_PS * rng.randrange(0, P_W * sys_ps // PHASE_GRID_PS)
-        self.walk_gaps = [0, 1, 2, 3, 4]
-        rng.shuffle(self.walk_gaps)
+        self.walk_targets = list(range(WALK_RATIO))
+        rng.shuffle(self.walk_targets)
         # Reload values. Each value is at least FAR away from the count before its
         # write (the count after bring-up, the other reload value, and 2^40, the
         # arm value of the cold-reset step), so a read taken before the write
@@ -632,6 +670,16 @@ class _Cfg:
                 self.w_c48 = w
                 break
         self.reload_order.append("W_c48")
+        # Fourth reload, after the three above: low word lc_below below 0xFFFF_FFF0,
+        # so it is in the low class and carries into bit 32 2^32 - low clk_ref_i
+        # edges after the load. It draws from its own salted stream.
+        rng_lc = SepSeededRng(seed ^ W_LC_SALT)
+        self.lc_below = rng_lc.randrange(1, LC_BELOW_MAX + 1)
+        while True:
+            w = (rng_lc.randrange(0, lim >> 32) << 32) | (0xFFFF_FFF0 - self.lc_below)
+            if far(w, (TWO40, self.w_lo, self.w_hi, self.w_c48)):
+                self.w_lc = w
+                break
         self.b = rng.randrange(32, 65)
         self.d = rng.randrange(self.b + 32, self.b + 65)
         self.b2 = rng.randrange(self.b + 32, self.b + 65)
@@ -687,7 +735,7 @@ class _Cfg:
         # can never fall inside the window [V2, V2 + edges + a].
         self.spaced_d = [SPACED_MIN_REF, rng.randrange(SPACED_MIN_REF + 1, SPACED_MAX_REF + 1)]
         self.spaced = []
-        seen = [TWO40, self.w_lo, self.w_hi, self.w_c48]
+        seen = [TWO40, self.w_lo, self.w_hi, self.w_c48, self.w_lc]
         for _ in self.spaced_d:
             pair = []
             for _v in range(2):
@@ -724,6 +772,7 @@ class sep_timer_clock_contract_test(sep_base_test):
         "CHK-REFCNT-RATE",
         "CHK-REFCNT-PHASE",
         "CHK-REFCNT-WRITE",
+        "CHK-REFCNT-LOW-CARRY",
         "CHK-REFCNT-RESET",
         "CHK-REFCNT-SPACED",
         "CHK-WDT-ORDER",
@@ -752,6 +801,7 @@ class sep_timer_clock_contract_test(sep_base_test):
         "CHK-WKUP-PRESC-MAX",
         "CHK-WKUP-THOLD-ZERO",
         "CHK-WKUP-RESTART",
+        "CHK-WKUP-CROSS-4095",
         "CHK-WKUP-CARRY-READ",
         "CHK-WDT-CLKSTOP-COUNT",
         "CHK-WDT-CLKSTOP-BITE",
@@ -762,6 +812,7 @@ class sep_timer_clock_contract_test(sep_base_test):
         "CHK-WDT-FIRE-NOT-EARLY",
         "CHK-WDT-PAUSE-RUN",
         "CHK-WDT-ALERT-SRC13",
+        "CHK-WDT-ENABLE",
     )
 
     # -- primitives -----------------------------------------------------------
@@ -773,6 +824,16 @@ class sep_timer_clock_contract_test(sep_base_test):
         """Rising edges of ``pin`` at the pin with a time in (t0, t1]."""
         e = self.pins.edge_times(pin)
         return bisect.bisect_right(e, t1) - bisect.bisect_right(e, t0)
+
+    def _ref_pos(self, t: int, k: int) -> int:
+        """Position of time ``t`` in the ``clk_ref_i`` period, 0 to ``k`` - 1.
+
+        From the pin edge times: the offset of ``t`` after the last ``clk_ref_i``
+        rising edge at or before it, in units of one k-th of that edge's period.
+        """
+        e = self.pins.edge_times("clk_ref_i")
+        j = bisect.bisect_right(e, t) - 1
+        return (t - e[j]) * k // (e[j] - e[j - 1])
 
     async def _refcnt_read(self) -> tuple[int, int]:
         """One 64-bit REFERENCE_COUNTER read. Returns (value, read-data sample time)."""
@@ -1013,10 +1074,24 @@ class sep_timer_clock_contract_test(sep_base_test):
                 f"CHK-REFCNT-RATE FAIL: delta within 25% of clk_i: {line}"
             )
             self.logger.info("CHK-REFCNT-RATE PASS: %s", line)
-            if k == 5:
+            if k == WALK_RATIO:
+                # Each gap (0 to k - 1 clk_i cycles) aims the next read-data sample at
+                # the next unreached target position. One clk_i cycle moves the
+                # position by one, so the gap is the target minus the position of the
+                # previous sample minus the completion-to-completion cycles of a gap-0
+                # read (lat, measured on each read), mod k. Claim: the completing clk_i
+                # edge of the walk reads takes every position of the clk_ref_i period
+                # (hw/sys/sep/dv/docs/test_contracts/memory_boot_reset.adoc:1837-1838,
+                # CHK-REFCNT-PHASE; hw/sys/sep/dv/docs/SEP_FCOV.adoc:5117, cp_xdomain_phase).
                 prev, tp = r2, t2
-                deltas, edges, diffs = [], [], []
-                for g in cfg.walk_gaps:
+                pos_prev = self._ref_pos(tp, k)
+                lat = 0
+                deltas, edges, diffs, gaps, positions = [], [], [], [], []
+                for _ in range(WALK_READS_MAX):
+                    left = [p for p in cfg.walk_targets if p not in positions]
+                    if not left:
+                        break
+                    g = (left[0] - pos_prev - lat) % k
                     if g:
                         await ClockCycles(dut.clk_i, g)
                     v, t = await self._refcnt_read()
@@ -1025,15 +1100,22 @@ class sep_timer_clock_contract_test(sep_base_test):
                     assert v >= prev, (
                         f"CHK-REFCNT-PHASE FAIL: read fell 0x{prev:x} -> 0x{v:x} gap={g}"
                     )
+                    pos_prev = self._ref_pos(t, k)
+                    lat = (self._edges("clk_i", tp, t) - g) % k
                     deltas.append(d)
                     edges.append(ee)
                     diffs.append(abs(d - ee))
+                    gaps.append(g)
+                    positions.append(pos_prev)
                     prev, tp = v, t
                 line = (
-                    f"k=5 gaps={_gap(cfg.walk_gaps)} deltas={deltas} E_ref={edges} monotone=1 "
-                    f"max_abs_diff={max(diffs)} allowance={EDGE_ALLOW}"
+                    f"k={k} gaps={_gap(gaps)} positions={_gap(positions)} "
+                    f"targets={_gap(cfg.walk_targets)} reads={len(positions)} deltas={deltas} "
+                    f"E_ref={edges} monotone=1 max_abs_diff={max(diffs)} allowance={EDGE_ALLOW}"
                 )
                 assert max(diffs) <= EDGE_ALLOW, f"CHK-REFCNT-PHASE FAIL: {line}"
+                if set(positions) != set(range(k)):
+                    self._fail(f"CTRL-MISSING CHK-REFCNT-PHASE: not all {k} positions: {line}")
                 self.logger.info("CHK-REFCNT-PHASE PASS: %s", line)
 
         # Reload: W_lo and W_hi in the drawn order, then W_c48.
@@ -1068,6 +1150,8 @@ class sep_timer_clock_contract_test(sep_base_test):
                 stale,
                 last,
             )
+
+        await self._low_carry_reload()
 
         # Spaced pairs: two writes SPACED_MIN_REF or more clk_ref_i edges apart, no poll
         # between them.
@@ -1112,6 +1196,44 @@ class sep_timer_clock_contract_test(sep_base_test):
             prev,
         )
 
+    async def _low_carry_reload(self) -> None:
+        """CHK-REFCNT-LOW-CARRY: a low-class reload read first after its carry into bit 32.
+
+        A reload "crosses into the reference-clock domain in at most three
+        reference-clock periods plus three CPU-clock periods", eight being "a
+        margin over that window" (doc/programmer/src/sep-smc-common.adoc:522-525),
+        and the counter then counts each clk_ref_i edge. W has low word
+        0xFFFF_FFF0 - lc_below. The leaf reads nothing until
+        2^32 - low(W) + SPACED_MIN_REF + EDGE_ALLOW edges have passed since the B
+        of W, so the first read must be in [W + e - SPACED_MIN_REF - a, W + e + a]
+        (e: edges from the B to the read) and above the carry: its high word is the
+        written high word + 1. A DUT that drops the load, loads late, does not
+        carry from bit 31 or carries twice reads outside that span or with another
+        high word.
+        """
+        cfg = self.tcfg
+        dut = cocotb.top
+        chk = "CHK-REFCNT-LOW-CARRY"
+        w = cfg.w_lc
+        wait = SPACED_MIN_REF + EDGE_ALLOW
+        if _NEG_LOW_CARRY not in cocotb.plusargs:
+            wait += (1 << 32) - (w & M32)
+        tw = await self._refcnt_write(w)
+        while self._edges("clk_ref_i", tw, self._now()) < wait:
+            await RisingEdge(dut.clk_ref_i)
+        v, t = await self._refcnt_read()
+        e = self._edges("clk_ref_i", tw, t)
+        lo = w + e - SPACED_MIN_REF - EDGE_ALLOW
+        hi = w + e + EDGE_ALLOW
+        want_hi = (w >> 32) + 1
+        line = (
+            f"W=0x{w:016x} below_fff0={cfg.lc_below} first_read=0x{v:016x} E_w={e} "
+            f"window=[0x{lo:016x}, 0x{hi:016x}] high=0x{v >> 32:x} want_high=0x{want_hi:x}"
+        )
+        if not (lo <= v <= hi) or (v >> 32) != want_hi:
+            self._fail(f"{chk} FAIL: {line}")
+        self.logger.info("%s PASS: %s", chk, line)
+
     async def _spaced_clock(self) -> None:
         """Run ``clk_ref_i`` at SPACED_RATIO with its rising edges half a ``clk_i`` period off.
 
@@ -1136,7 +1258,7 @@ class sep_timer_clock_contract_test(sep_base_test):
         """CHK-REFCNT-SPACED: of two writes d clk_ref_i edges apart, the second one holds.
 
         Spec: "separate consecutive writes by at least eight reference-clock
-        periods" (doc/programmer/src/sep-smc-common.adoc:520-522), and the readback
+        periods" (doc/programmer/src/sep-smc-common.adoc:522-524), and the readback
         is "at or just above the written value"
         (hw/sys/sep/regs/gen/adoc/blocks/sep_cpu_ctrl.adoc:103-106). V1 is written,
         then V2 with no read between, d edges after the B handshake of V1 (counted
@@ -1716,7 +1838,13 @@ class sep_timer_clock_contract_test(sep_base_test):
             rm["line_txt"],
         )
 
-        # Enable control (window closed).
+        # Enable leg. The run-up to a count of 2 is a control with the window
+        # closed; the window opens after the disabling write. WDOG_CTRL.enable
+        # (aon_timer.adoc:105, "When set to 1, the watchdog timer will count.";
+        # theory_of_operation.md:4, "Each timer increases its count as long as
+        # its enable signal ... is set"): with enable 0 two WDOG_COUNT reads
+        # WDT_WAIT clk_wdt_i periods apart are equal, with enable 1 the second
+        # read is larger.
         bx, dx = 0xFFFF_0000, 0xFFFF_0010
         self._gate(False)
         await self._wdt_baseline(bx, dx, 0)
@@ -1726,7 +1854,9 @@ class sep_timer_clock_contract_test(sep_base_test):
             if c >= 2:
                 break
         assert c >= 2, f"CTRL-WDT-ENABLE FAIL: count never reached 2 (0x{c:x})"
+        self.logger.info("CTRL-WDT-ENABLE: count=0x%x reached 2 with enable 1", c)
         await self._wr(WDOG_CTRL, 0)
+        self._gate(True)
         await self._wait_wdt(WDT_WAIT)
         r1 = await self._rd(WDOG_COUNT)
         await self._wait_wdt(WDT_WAIT)
@@ -1735,14 +1865,18 @@ class sep_timer_clock_contract_test(sep_base_test):
         await self._wr(WDOG_CTRL, WDOG_EN)
         await self._wait_wdt(WDT_WAIT)
         r3 = await self._rd(WDOG_COUNT)
+        await self._wait_wdt(WDT_WAIT)
+        r4 = await self._rd(WDOG_COUNT)
         line = (
-            f"disabled_at_count={c} reads=0x{r1:x},0x{r2:x} equal bark={int(bool(st & BARK_BIT))} "
-            f"reenabled_advance={int(r3 > r2)}"
+            f"disabled_at_count={c} enable0_reads=0x{r1:x},0x{r2:x} equal={int(r1 == r2)} "
+            f"bark={int(bool(st & BARK_BIT))} enable1_reads=0x{r3:x},0x{r4:x} "
+            f"advance={int(r4 > r3)} reenabled_advance={int(r3 > r2)} wait_wdt={WDT_WAIT}"
         )
-        assert r1 == r2 and not (st & BARK_BIT) and r3 > r2, f"CTRL-WDT-ENABLE FAIL: {line}"
-        self.logger.info("CTRL-WDT-ENABLE: %s", line)
+        assert r1 == r2 and not (st & BARK_BIT) and r4 > r3 and r3 > r2, (
+            f"CHK-WDT-ENABLE FAIL: {line}"
+        )
+        self.logger.info("CHK-WDT-ENABLE PASS: %s", line)
         await self._wr(WDOG_CTRL, 0)
-        self._gate(True)
 
         # Forced bark with enable 0 and 1.
         await self._wdt_baseline(bx, dx, 0)
@@ -1807,8 +1941,12 @@ class sep_timer_clock_contract_test(sep_base_test):
         v0 = await self._poll_eq("WDOG_CTRL", WDOG_CTRL, 0, WDOG_CTRL_FIELDS, "CTRL-WDT-PAUSE")
         self.logger.info("CTRL-WDT-PAUSE: write1_read=0x%x write0_read=0x%x", v1, v0)
         await self._pause_run(bx, dx)
+        # Vector bit 12 is PIC source 13, the WDT alert (hw/sys/sep/doc/interrupts.adoc:22-23:
+        # bit i is PIC source i + 1; :96-98: source 13 is the WDT alert).
         src13 = SepBitWatch(
-            cocotb.top.sep_internal_interrupts_probe_o, {"src13": 12}, name="src13"
+            cocotb.top.sep_internal_interrupts_probe_o,
+            {"src13": agg_from_pic("WDT alert")},
+            name="src13",
         ).start()
         seed = self.tcfg.seed
         alert = SepBitWatch(cocotb.top.wdt_alert_probe_o, name="wdt_alert").start()
@@ -1830,7 +1968,7 @@ class sep_timer_clock_contract_test(sep_base_test):
             "alert_test",
             op=SepAxiOp.WRITE,
             addr=ALERT_TEST,
-            wdata=1,
+            wdata=ALERT_FATAL,
             length=4,
             size=2,
             allow_unverified_write_resp=True,
@@ -2596,7 +2734,7 @@ class sep_timer_clock_contract_test(sep_base_test):
         await self._wr(WDOG_BARK_THOLD, 0xFFFF_FFF0)
         await self._wr(WDOG_BITE_THOLD, 0xFFFF_FFF8)
         await self._wr(WDOG_COUNT, 0)
-        lanes.add("hi")
+        lanes.add("hi" if WDOG_CTRL & 0x4 else "lo")
         for pi in range(4):
             pat = cfg.patterns("WDOG_CTRL")[pi]
             before = await self._shape_before("WDOG_CTRL", WDOG_CTRL, pat, WDOG_CTRL_FIELDS)
@@ -2991,7 +3129,7 @@ class sep_timer_clock_contract_test(sep_base_test):
         await self._wr(WDOG_REGWEN, 0)
         await self._poll_eq("WDOG_REGWEN", WDOG_REGWEN, 0, REGWEN_FIELD, "CHK-REGWEN-STICKY")
         await self._wr_logged(
-            "REGWEN-STICKY-WRITE", WDOG_REGWEN, 1, "reg=WDOG_REGWEN after_clear=1"
+            "REGWEN-STICKY-WRITE", WDOG_REGWEN, REGWEN_FIELD, "reg=WDOG_REGWEN after_clear=1"
         )
         await self._wait_wdt(WDT_WAIT)
         r1 = await self._rd(WDOG_REGWEN)
@@ -3445,8 +3583,8 @@ class sep_timer_clock_contract_test(sep_base_test):
         """Read ``WKUP_COUNT_LO`` back to back until it steps from ``old`` to ``new``.
 
         Returns the issue time and ``clk_wdt_i`` edge index of the last read of
-        ``old`` (``s_o``, ``i_s``), the completion time and edge index of the first
-        read of ``new`` (``d_n``, ``i_d``) and the reads. A first read of ``new``
+        ``old`` (``s_o``, ``i_s``), the completion time, edge index and value of the
+        first read of ``new`` (``d_n``, ``i_d``, ``v``) and the reads. A first read of ``new``
         means the step came before the poll window; any other value, or no step
         within PRESC_LATE periods after ``due`` edges from ``i_ref``, fails.
         """
@@ -3462,34 +3600,49 @@ class sep_timer_clock_contract_test(sep_base_test):
                 if s_old is None:
                     raise AssertionError(
                         f"{chk} FAIL: seed={seed} {tag}: the first poll read is already "
-                        f"{new}; the count stepped before the poll window"
+                        f"0x{new:x}; the count stepped before the poll window"
                     )
-                return {"s_o": s_old, "i_s": i_old, "d_n": d, "i_d": i_d, "reads": n}
+                return {"s_o": s_old, "i_s": i_old, "d_n": d, "i_d": i_d, "v": v, "reads": n}
             if v != old:
                 raise AssertionError(
                     f"{chk} FAIL: seed={seed} {tag}: WKUP_COUNT_LO read 0x{v:x}, expected "
-                    f"{old} or {new}"
+                    f"0x{old:x} or 0x{new:x}"
                 )
             s_old, i_old = s, i_s
             if i_d - i_ref > due + PRESC_LATE:
                 raise AssertionError(
-                    f"{chk} FAIL: seed={seed} {tag}: no step to {new} within "
+                    f"{chk} FAIL: seed={seed} {tag}: no step to 0x{new:x} within "
                     f"{due + PRESC_LATE} clk_wdt_i periods"
                 )
 
     async def _leg_k(self) -> None:
-        """Wakeup timer at prescaler 4095 with threshold 0, and the restart write."""
+        """Wakeup timer at prescaler 4095 with threshold 0, and the restart write.
+
+        The count starts at ``WKUP_K_PRELOAD``. The count reads of ``_wk_step`` are
+        the low word of the preload plus the steps since the enable: the 64-bit
+        count carries into ``WKUP_COUNT_HI`` (``<aon>/README.md:29-32``).
+        """
         dut = cocotb.top
         cfg = self.tcfg
         seed = cfg.seed
         a = COUNT_ALLOW
         per = PRESC_MAX + 1
         ctrl = PRESC_MAX << WKUP_PRESC_LSB
+        pre = WKUP_K_PRELOAD
+
+        def lo(k: int) -> int:
+            return (pre + k) & M32
+
         await self._wr(WKUP_CTRL, ctrl)
         await self._poll_eq("WKUP_CTRL", WKUP_CTRL, ctrl, WKUP_CTRL_FIELDS, "CHK-WKUP-PRESC-MAX")
-        for name in ("WKUP_THOLD_HI", "WKUP_THOLD_LO", "WKUP_COUNT_LO", "WKUP_COUNT_HI"):
-            await self._wr(AON[name][0], 0)
-            await self._poll_eq(name, AON[name][0], 0, AON[name][1], "CHK-WKUP-PRESC-MAX")
+        for name, val in (
+            ("WKUP_THOLD_HI", 0),
+            ("WKUP_THOLD_LO", 0),
+            ("WKUP_COUNT_LO", pre),
+            ("WKUP_COUNT_HI", 0),
+        ):
+            await self._wr(AON[name][0], val)
+            await self._poll_eq(name, AON[name][0], val, AON[name][1], "CHK-WKUP-PRESC-MAX")
         await self._wr(INTR_STATE, WKUP_BIT)
         await self._poll_eq("INTR_STATE", INTR_STATE, 0, WKUP_BIT, "CHK-WKUP-THOLD-ZERO")
         await self._wr(WKUP_CAUSE, 0)
@@ -3524,13 +3677,14 @@ class sep_timer_clock_contract_test(sep_base_test):
                 f" cause {cause0 & CAUSE_FIELD} at E={e_pair} <= {per} periods after the enable "
                 "write, before the first prescaler completion"
             )
-        st_1 = await self._wk_step(0, 1, i_en, per, "CHK-WKUP-THOLD-ZERO", "enable")
+        st_1 = await self._wk_step(lo(0), lo(1), i_en, per, "CHK-WKUP-THOLD-ZERO", "enable")
         d1n = st_1["d_n"]
         await ClockCycles(dut.clk_wdt_i, a)
         st1 = await self._rd(INTR_STATE)
         cause1 = await self._rd(WKUP_CAUSE)
         line = (
-            f"seed={seed} prescaler={PRESC_MAX} thold=0 early_E={e_pair} early_status=0 "
+            f"seed={seed} prescaler={PRESC_MAX} thold=0 preload=0x{pre:x} early_E={e_pair} "
+            "early_status=0 "
             f"early_cause=0 status_after_step={int(bool(st1 & WKUP_BIT))} "
             f"cause_after_step={cause1 & CAUSE_FIELD} wait_periods={a}"
         )
@@ -3538,7 +3692,20 @@ class sep_timer_clock_contract_test(sep_base_test):
             raise AssertionError(f"CHK-WKUP-THOLD-ZERO FAIL: not set at the first step: {line}")
         self.logger.info("CHK-WKUP-THOLD-ZERO PASS: %s", line)
 
-        # Restart write with the same value, restart_gap periods after the step.
+        # Threshold 0x1_0000_0000: above the count until the run crosses the carry.
+        # It moves before the clears, else threshold 0 sets them again at the next
+        # completion (<aon>/README.md:44).
+        cross = "CHK-WKUP-CROSS-4095"
+        await self._wr(WKUP_THOLD_HI, 1)
+        thold_hi_rd = await self._poll_eq(
+            "WKUP_THOLD_HI", WKUP_THOLD_HI, 1, AON["WKUP_THOLD_HI"][1], cross
+        )
+        await self._wr(INTR_STATE, WKUP_BIT)
+        await self._poll_eq("INTR_STATE", INTR_STATE, 0, WKUP_BIT, cross)
+        await self._wr(WKUP_CAUSE, 0)
+        await self._poll_eq("WKUP_CAUSE", WKUP_CAUSE, 0, CAUSE_FIELD, cross)
+
+        # Restart write with the same value, restart_gap periods after the clears.
         await ClockCycles(dut.clk_wdt_i, cfg.restart_gap)
         t_w = self._now()
         i_w = self._widx()
@@ -3548,7 +3715,9 @@ class sep_timer_clock_contract_test(sep_base_test):
         )
         t_w_rb = self._now()
         await ClockCycles(dut.clk_wdt_i, per - PRESC_EARLY)
-        st_2 = await self._wk_step(1, 2, i_w, per, "CHK-WKUP-RESTART", "restart")
+        st_2 = await self._wk_step(lo(1), lo(2), i_w, per, "CHK-WKUP-RESTART", "restart")
+        st_below = await self._rd(INTR_STATE)
+        cause_below = await self._rd(WKUP_CAUSE)
         e_restart = self._edges("clk_wdt_i", d1n, st_2["s_o"])
         line = (
             f"seed={seed} restart_gap={cfg.restart_gap} E_first_step_to_last_old_read="
@@ -3556,7 +3725,9 @@ class sep_timer_clock_contract_test(sep_base_test):
         )
         if e_restart < per:
             raise AssertionError(f"CHK-WKUP-RESTART FAIL: {line}")
-        self.logger.info("CHK-WKUP-RESTART PASS: %s count=1_after_one_period", line)
+        self.logger.info(
+            "CHK-WKUP-RESTART PASS: %s thold_hi=1 count=0x%x_after_one_period", line, lo(1)
+        )
         # The step after each write against the write landing: the landing lies
         # between the write and its read-back, so this bracket is wider than one
         # period of difference and is logged, not graded.
@@ -3583,7 +3754,7 @@ class sep_timer_clock_contract_test(sep_base_test):
         i_mark = st_2["i_d"]
         await ClockCycles(dut.clk_wdt_i, due - PRESC_EARLY - (self._widx() - i_mark))
         st_3 = await self._wk_step(
-            1 + PRESC_RUN, 2 + PRESC_RUN, i_mark, due, "CHK-WKUP-PRESC-MAX", "run"
+            lo(1 + PRESC_RUN), lo(2 + PRESC_RUN), i_mark, due, "CHK-WKUP-PRESC-MAX", "run"
         )
         e_lo = st_3["i_s"] - st_2["i_d"] - 1
         e_hi = st_3["i_d"] - st_2["i_s"] + 1
@@ -3591,7 +3762,8 @@ class sep_timer_clock_contract_test(sep_base_test):
         u2 = st_3["i_d"] - st_3["i_s"]
         width = e_hi - e_lo
         line = (
-            f"seed={seed} prescaler={PRESC_MAX} N={PRESC_RUN} expected={due} "
+            f"seed={seed} prescaler={PRESC_MAX} N={PRESC_RUN} preload=0x{pre:x} "
+            f"steps=0x{lo(2):x}->0x{lo(2 + PRESC_RUN):x} expected={due} "
             f"edges_bracket=[{e_lo},{e_hi}] width={width} u_first={u1} u_last={u2} "
             f"mid_error={(e_lo + e_hi) / 2 - due:+.1f} bound={PRESC_RUN / 2}"
         )
@@ -3602,6 +3774,31 @@ class sep_timer_clock_contract_test(sep_base_test):
         if not (e_lo <= due <= e_hi):
             raise AssertionError(f"CHK-WKUP-PRESC-MAX FAIL: {line}")
         self.logger.info("CHK-WKUP-PRESC-MAX PASS: %s", line)
+
+        hi_run = await self._rd(WKUP_COUNT_HI)
+        st_above = await self._rd(INTR_STATE)
+        cause_above = await self._rd(WKUP_CAUSE)
+        line = (
+            f"seed={seed} thold_hi_read=0x{thold_hi_rd:x} expected=0x1 "
+            f"count_lo_below_read=0x{st_2['v']:x} expected=0x{lo(2):x} "
+            f"status_below={int(bool(st_below & WKUP_BIT))} "
+            f"cause_below={cause_below & CAUSE_FIELD} "
+            f"count_lo_after_run_read=0x{st_3['v']:x} expected=0x{lo(2 + PRESC_RUN):x} "
+            f"count_hi_after_run=0x{hi_run:x} expected=0x1 "
+            f"status_after_run={int(bool(st_above & WKUP_BIT))} "
+            f"cause_after_run={cause_above & CAUSE_FIELD}"
+        )
+        clauses = (
+            ("count_hi", hi_run == 1),
+            ("status_below", not (st_below & WKUP_BIT)),
+            ("cause_below", not (cause_below & CAUSE_FIELD)),
+            ("status_after", bool(st_above & WKUP_BIT)),
+            ("cause_after", bool(cause_above & CAUSE_FIELD)),
+        )
+        failed = [name for name, held in clauses if not held]
+        if failed:
+            raise AssertionError(f"{cross} FAIL: {line} failed={','.join(failed)}")
+        self.logger.info("%s PASS: %s", cross, line)
 
         await self._wkup_stop()
         await self._wr(WKUP_CAUSE, 0)
@@ -3727,12 +3924,14 @@ class sep_timer_clock_contract_test(sep_base_test):
             P_W,
         )
         self.logger.info(
-            "INFO-DRAW leg_r walk_gaps=%s W_lo=0x%016x W_hi=0x%016x W_c48=0x%016x reload_order=%s",
-            cfg.walk_gaps,
+            "INFO-DRAW leg_r walk_targets=%s W_lo=0x%016x W_hi=0x%016x W_c48=0x%016x reload_order=%s "
+            "W_lc=0x%016x",
+            cfg.walk_targets,
             cfg.w_lo,
             cfg.w_hi,
             cfg.w_c48,
             cfg.reload_order,
+            cfg.w_lc,
         )
         self.logger.info(
             "INFO-DRAW leg_r spaced d=%s pairs=%s",

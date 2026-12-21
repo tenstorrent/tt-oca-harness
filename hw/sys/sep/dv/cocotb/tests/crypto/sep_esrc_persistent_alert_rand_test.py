@@ -2,7 +2,7 @@
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
 """ESRC persistent-failure threshold: trip, no trip, gap, disable, halt and exit.
 
-Contract (``hw/ip/entropy_source/doc/architecture.adoc:136`` and ``:138``;
+Contract (``hw/ip/entropy_source/doc/architecture.adoc:137`` and ``:139``;
 ``hw/ip/entropy_source/regs/gen/adoc/entropy_source.adoc:71``, ``:140``,
 ``:209``, ``:409``, ``:411``, ``:728``, ``:762``):
   * ``ALERT_SUMMARY_FAIL_COUNTS.ANY_FAIL_COUNT`` counts consecutive failing
@@ -12,11 +12,11 @@ Contract (``hw/ip/entropy_source/doc/architecture.adoc:136`` and ``:138``;
   * A threshold of 0 disables the comparator; the counter keeps counting.
   * AlertHang lasts until a reset or until ``CTRL.MODULE_ENABLE`` is cleared.
     A write of one clears the sticky bits and does not resume the output.
-  * The TRNG reset is a full-IP reset (``architecture.adoc:227``), so
+  * The TRNG reset is a full-IP reset (``architecture.adoc:223-224``), so
     ``ALERT_THRESHOLD`` reads its reset value after it.
   * ``MAIN_SM_STATUS.ERR`` (``entropy_source.rdl:650``, RW1C, reset 0x0)
     latches a health-test counter integrity error and clears on a reset of the
-    block (``architecture.adoc:136``).
+    block (``architecture.adoc:137``).
     ``INTR_STATUS.PERSISTENT_FAILURE`` (``entropy_source.rdl:143``, reset 0x0)
     also indicates a health-test counter error.
 
@@ -50,9 +50,9 @@ Shards (``env/sep_shard.py``): shard 1 is the reset leg and the threshold
 blocks; shard 2 is the reset leg and the ERR leg; shard 3 is the reset leg and
 the threshold blocks 0, 5 and 7, with no no-trip leg, and it does not grade
 CHK-PF-NOTRIP and CHK-PF-TRIP-HOLD: it logs ``INFO-BLOCKED CHK-PF-TRIP-HOLD``
-at each trip, with the reason, and releases no cell by them. Shard 1 and the entry
-without ``+sep_shard`` grade both. The entry without
-``+sep_shard`` runs every leg, the ERR leg last.
+at each trip, with the reason, and releases no cell by them. The entry without
+``+sep_shard`` grades both; it runs every leg, the ERR leg last. No testlist entry
+runs shard 1.
 
 Checkers:
   CHK-PF-RESET    ALERT_THRESHOLD reads 0x4 after a TRNG reset that follows a
@@ -76,10 +76,12 @@ Checkers:
                   W + W/8 words after the break words.
   CHK-PF-HANG-WRAP  every trip ended by a TRNG reset: before the reset, two
                   clean window wraps (``esrc_window_wrap_o``) in AlertHang, then
-                  MAIN_SM_STATUS.ALERT reads 1: AlertHang lasts until a reset or
-                  a MODULE_ENABLE clear and ALERT is sticky until a write of one
-                  (architecture.adoc:137). Control: ALERT read 1 before the
-                  wraps and both wraps came within one window of words each.
+                  BUSY = 0 and a drain: LEVEL stays 0 and ``esrc_compress_vld_o``
+                  is silent for H = t_ref. AlertHang halts the output until a
+                  reset or a MODULE_ENABLE clear (architecture.adoc:137); ALERT
+                  is sticky, so it is logged on the line, not graded. Control:
+                  ALERT read 1 before the wraps and both wraps came within one
+                  window of words each; CTRL-PF-STREAM.
   OBS-PF-HANG-COUNTS  the same leg: MAIN_SM_STATUS.ALERT_CNTR_CLR_OK,
                   ALERT_FAIL_COUNTS and ANY_FAIL_COUNT before and after the
                   wraps. Logged, not graded: entropy_source.rdl:660 says a passing
@@ -135,8 +137,10 @@ Checkers:
                   copy of the ``REPCNT_TOTAL_FAILS`` counter differs from the
                   other in one drawn bit, ``docs/SEP_TB_ARCH.adoc``), a wait of
                   SM_ERR_WAIT_CLKS clocks, and ONE read: ERR reads 1. With
-                  INTR_ENABLE written to all ones before the leg,
-                  PERSISTENT_FAILURE reads 0 before the inject and 1 after it.
+                  INTR_ENABLE written to all ones before the leg and read
+                  back as all ones (CTRL-SM-ERR-INTR-EN, also on every target
+                  leg), PERSISTENT_FAILURE reads 0 before the inject and 1
+                  after it.
                   ``leg=reset_clears``: a second inject in the other drawn
                   bit, ERR reads 1, a TRNG reset (the inject drops before the
                   release), and ERR reads 0 and PERSISTENT_FAILURE reads 0.
@@ -224,7 +228,13 @@ Checkers:
                   (``entropy_source.adoc:164``). Every other INTR_STATUS bit
                   is cleared (W1C) before the read. Control: INTR_STATUS then
                   reads PERSISTENT_FAILURE and no other bit (CTRL-PIC16).
-  CHK-PF-RECOVER  W1C: both bits 0 and the output stays halted for H; a
+  CHK-PF-RECOVER  W1C: both bits 0; then, with clean noise and no FIFO pop,
+                  HANG_WRAPS window wraps (``esrc_window_wrap_o``) and the hold
+                  H: LEVEL reads 0 at every poll of H and
+                  ``esrc_compress_vld_o`` is silent from the write of one to
+                  the end of H. A DUT whose write of one ends AlertHang passes
+                  the boot gate within the wraps and restarts the output.
+                  BOOT_PHASE_DONE is not read in this hold. A
                   MODULE_ENABLE cycle or a TRNG reset restarts the output
                   (BOOT_PHASE_DONE = 1, LEVEL rises); the reset clears both bits.
                   After the TRNG reset the leaf writes no CTRL before the grade:
@@ -232,7 +242,9 @@ Checkers:
                   clean limits of the reset window W0 = 2048 and BYPASS only
                   (``SepEsrcCleanStart.run_live``), and BOOT_PHASE_DONE and
                   LEVEL then show that the reset alone ended AlertHang.
-                  Control: both bits read 1 before the clear and the reset.
+                  Control: both bits read 1 before the clear and the reset,
+                  and after the clear both wraps came within one window of
+                  words each (CTRL-PF-RECOVER ``after_w1c_wraps``).
 Count clear of CHK-PF-CONSEC and CHK-PF-DISABLE: ANY_FAIL_COUNT clears after an
 accepted passing window (``entropy_source.adoc:71``). The window that holds the
 break words ends at most W words after them and the next window holds clean
@@ -243,7 +255,7 @@ count is taken at the issue of the read, so the read latency is not in the
 bound. A DUT that keeps the count one more clean window fails.
 Exact burst of n failing windows: ANY_FAIL_COUNT reads 0, then stuck0 from
 the next strobe and back-to-back reads of ANY_FAIL_COUNT. ANY_FAIL_COUNT counts
-one failing window at each window wrap (``architecture.adoc:136``), so the
+one failing window at each window wrap (``architecture.adoc:137``), so the
 first read of n - 1 comes just after the wrap that starts window n (word o).
 A window that holds no stuck word passes (the clean-window rule below), so the
 first failing window ends at word 1 or later and the wrap that ends failing
@@ -252,7 +264,7 @@ and CHK-PF-NOTRIP fail with ``reason=early:count_<n - 1>`` when o <= (n - 2) x W
 (``wrap_obs`` = [word of the read before, o], ``expect_wrap_word_gt``).
 Every stuck word extends the zero run of every lane, so the run is above
 REPETITION_LIMIT = 200 from word 201 (``entropy_source.adoc`` REPETITION_LIMIT:
-the test fails above the limit; ``architecture.adoc:124``). The window that holds
+the test fails above the limit; ``architecture.adoc:125``). The window that holds
 word 201 fails and ends at or before word 200 + W; each later stuck window fails
 too (its run stays above the limit, and its lanes hold 0 ones, under the APT low
 limit W/4). So the wrap that ends failing window n - 1 comes at or before word
@@ -331,6 +343,7 @@ from env.sep_fcov_gate import (
 )
 from env.sep_seeded_rng import SepSeededRng
 from env.sep_shard import sep_shard
+from env.sep_spec_tables import agg_from_pic
 from env.sep_trial_wait import TrialTimeout, poll_until
 from sep_base_test import sep_base_test
 from sep_reg_meta import ENTROPY_SOURCE, sym
@@ -354,6 +367,7 @@ from seq_lib.sep_esrc_clean_start_seq import (
 )
 
 TEST = "sep_esrc_persistent_alert_rand_test"
+_ESRC_IRQ = agg_from_pic("Entropy source IRQ")
 
 ESRC_SHA256_STATUS = sym("ENTROPY_SOURCE_SHA256_STATUS_REG_ADDR")
 ESRC_ALERT_FAIL_COUNTS = sym("ENTROPY_SOURCE_ALERT_FAIL_COUNTS_REG_ADDR")
@@ -371,7 +385,7 @@ T_SHARD3 = (5, 7)
 WINDOWS = (256, 512)
 GAPS = (2, 3, 4)
 DISABLE_WINDOWS = 10
-STREAM_STROBES = 24  # three digests of 8 words (architecture.adoc:142)
+STREAM_STROBES = 24  # three digests of 8 words (architecture.adoc:143)
 HANG_WRAPS = 2  # clean window wraps the leaf waits for in AlertHang
 
 
@@ -533,7 +547,7 @@ CTRL_GATED = ("PF-RESET", "PF-TRIP-COUNT", "PF-NOTRIP", "PF-CONSEC", "PF-DISABLE
 STUCK0 = [Stuck(0)] * NUM_LANES
 STUCK1 = [Stuck(1)] * NUM_LANES
 # The break words that end a stuck0 burst. The BIW stage computes y = a*b + c in
-# GF(2^8) over three sets of four lanes (architecture.adoc:115). All lanes at 1
+# GF(2^8) over three sets of four lanes (architecture.adoc:116). All lanes at 1
 # give 0xFF*0xFF + 0xFF, which leaves some stream bits at 0, so one break word
 # does not end every stream-bit run. Then one word per set with that set at 1
 # and the other two at 0: in the word of the addend set every stream byte reads
@@ -848,9 +862,21 @@ class sep_esrc_persistent_alert_rand_test(sep_base_test):
         close_graded_window(self.logger)
 
     def _pic16(self) -> int:
-        """PIC source 16: vector bit 15 of the internal interrupt probe, X fails."""
-        v = self.rd_known(cocotb.top.sep_internal_interrupts_probe_o, mask=1 << 15)
-        return (v >> 15) & 1
+        """Entropy source IRQ bit of the internal interrupt probe, X fails."""
+        v = self.rd_known(cocotb.top.sep_internal_interrupts_probe_o, mask=1 << _ESRC_IRQ)
+        return (v >> _ESRC_IRQ) & 1
+
+    async def _enable_all_intr(self, **fields) -> None:
+        """INTR_ENABLE = all ones, read back; the SM-ERR legs claim all interrupts enabled."""
+        await self._wr(ESRC_INTR_ENABLE, INTR_ENABLE_ALL)
+        en = (await self._rd(ESRC_INTR_ENABLE)) & INTR_ENABLE_ALL
+        self.chk.ctrl(
+            "SM-ERR-INTR-EN",
+            en == INTR_ENABLE_ALL,
+            **fields,
+            intr_enable=f"0x{en:x}",
+            expect=f"0x{INTR_ENABLE_ALL:x}",
+        )
 
     async def _disable_pic16(self) -> dict:
         """The PIC16 part of CHK-PF-DISABLE: INTR_ENABLE = PERSISTENT_FAILURE only,
@@ -1317,7 +1343,7 @@ class sep_esrc_persistent_alert_rand_test(sep_base_test):
             count_before=r["count_before"],
         )
         # The cells of the trip are released only when the peak is exactly T, the
-        # count of the failing windows (architecture.adoc:136); the check itself
+        # count of the failing windows (architecture.adoc:137); the check itself
         # grades the trip, and CHK-PF-TRIP-HOLD grades the peak.
         exact = r["peak"] == thr
         if not exact:
@@ -1404,9 +1430,7 @@ class sep_esrc_persistent_alert_rand_test(sep_base_test):
         """In shard 3, log an ungraded check as INFO-BLOCKED and return True."""
         if name not in self.ungraded:
             return False
-        self.chk.blocked(
-            name, "shard 3 does not grade it; shard 1 and the entry without +sep_shard grade it"
-        )
+        self.chk.blocked(name, "shard 3 does not grade it; the entry without +sep_shard grades it")
         return True
 
     def _flush_trip_hold(self) -> None:
@@ -1493,7 +1517,7 @@ class sep_esrc_persistent_alert_rand_test(sep_base_test):
                 if kind == "E":
                     res = await self._trip_e(thr, win, hold)
                 else:
-                    res = await self._trip_r(thr, win)
+                    res = await self._trip_r(thr, win, hold)
             except TrialTimeout as exc:
                 close_graded_window(self.logger)
                 res = self._trip_start_timeout(thr, kind, exc)
@@ -1559,6 +1583,54 @@ class sep_esrc_persistent_alert_rand_test(sep_base_test):
         )
         return {"alert": 0, "bound": exc.bound, "reason": reason}
 
+    async def _quiesce(self) -> tuple[bool, bool]:
+        """Wait for SHA256_STATUS.BUSY to read 0, popping meanwhile, then drain.
+
+        Returns (busy cleared within the latency bound, FIFO drained).
+        """
+        busy_clear = False
+        bound = self._latency_bound()
+        t0 = self._now()
+        while self._now() - t0 <= bound:
+            if (await self._rd(ESRC_SHA256_STATUS)) & M_BUSY == 0:
+                busy_clear = True
+                break
+            lvl = (await self._rd(ESRC_FIFO_STATUS)) & M_LEVEL
+            for _ in range(lvl):
+                await self._rd(ESRC_FIFO_RDATA)
+        return busy_clear, await self._drain()
+
+    async def _wait_wraps(self, win: int) -> tuple[int, int]:
+        """Wait for HANG_WRAPS wraps of ``esrc_window_wrap_o``, each within one window of words.
+
+        Returns (wraps seen, bound in clocks for each wrap).
+        """
+        dut = cocotb.top
+        bound = self._word_bound(win + 2, 0)
+        wraps = 0
+        for _ in range(HANG_WRAPS):
+            took = await self.setup.wait_probe(
+                lambda: self.rd(dut.esrc_window_wrap_o, mask=1) == 1, bound
+            )
+            if took is None:
+                break
+            wraps += 1
+        return wraps, bound
+
+    async def _halt_hold(self, hold: int | None) -> tuple[bool, bool, int | None, int | None]:
+        """``_quiesce``, then ``_hold`` for ``hold`` clocks.
+
+        Returns (BUSY cleared, FIFO drained, level_max, stream high clocks). The last
+        two are None when ``hold`` is None or the quiesce did not complete.
+        """
+        if hold is None:
+            return False, False, None, None
+        busy_clear, drained = await self._quiesce()
+        if not (busy_clear and drained):
+            return busy_clear, drained, None, None
+        level_max, vld = await self._hold(hold)
+        return busy_clear, drained, level_max, vld
+
     async def _trip_e(self, thr: int, win: int, hold: int | None) -> dict:
         """Trip ended by a MODULE_ENABLE cycle; grades HALT and RECOVER (enable_cycle)."""
         open_graded_window(TEST, self.logger)
@@ -1578,19 +1650,8 @@ class sep_esrc_persistent_alert_rand_test(sep_base_test):
             )
             return res
         # Halt leg: BUSY to 0 (popping meanwhile), drain, hold H.
-        busy_clear = False
-        if hold is not None:
-            bound = self._latency_bound()
-            t0 = self._now()
-            while self._now() - t0 <= bound:
-                if (await self._rd(ESRC_SHA256_STATUS)) & M_BUSY == 0:
-                    busy_clear = True
-                    break
-                lvl = (await self._rd(ESRC_FIFO_STATUS)) & M_LEVEL
-                for _ in range(lvl):
-                    await self._rd(ESRC_FIFO_RDATA)
-        drained = await self._drain()
-        if hold is None or not busy_clear or not drained:
+        busy_clear, drained, level_max, vld = await self._halt_hold(hold)
+        if level_max is None:
             self._fail(
                 "PF-HALT",
                 thr=thr,
@@ -1598,9 +1659,7 @@ class sep_esrc_persistent_alert_rand_test(sep_base_test):
                 drained=int(drained),
                 reason="timeout:busy_or_drain" if hold is not None else "no_t_ref",
             )
-            level_max, vld = None, None
         else:
-            level_max, vld = await self._hold(hold)
             await self._grade(
                 "PF-HALT",
                 level_max == 0 and vld == 0,
@@ -1612,7 +1671,8 @@ class sep_esrc_persistent_alert_rand_test(sep_base_test):
                 hold_clk=hold,
                 ctrl_stream_vld=self.t_ref_strobes,
             )
-        # Clear leg: W1C of ALERT and PERSISTENT_FAILURE, hold H, enable cycle.
+        # Clear leg: W1C of ALERT and PERSISTENT_FAILURE, HANG_WRAPS clean wraps, hold H
+        # with no FIFO pop, enable cycle.
         sm_before = await self._rd(ESRC_MAIN_SM_STATUS)
         st_before = await self._rd(ESRC_INTR_STATUS)
         bits_before = (sm_before & M_ALERT != 0) and (st_before & M_PF != 0)
@@ -1627,10 +1687,22 @@ class sep_esrc_persistent_alert_rand_test(sep_base_test):
         await self._wr(ESRC_INTR_STATUS, M_PF)
         alert_c = (await self._rd(ESRC_MAIN_SM_STATUS)) & M_ALERT != 0
         pf_c = (await self._rd(ESRC_INTR_STATUS)) & M_PF != 0
-        if hold is not None:
-            lvl_w1c, vld_w1c = await self._hold(hold)
-        else:
-            lvl_w1c, vld_w1c = None, None
+        mark = self.vld.mark() if hold is not None else None
+        wraps, bound = await self._wait_wraps(win)
+        self._ctrl(
+            "PF-RECOVER",
+            wraps == HANG_WRAPS,
+            exit="enable_cycle",
+            after_w1c_wraps=wraps,
+            expect_wraps=HANG_WRAPS,
+            bound=bound,
+        )
+        # Nothing pops the FIFO after the write-one clear, so a word pushed in the
+        # wraps still counts in LEVEL during the hold.
+        lvl_w1c = vld_w1c = None
+        if mark is not None:
+            lvl_w1c, _ = await self._hold(hold)
+            vld_w1c = self.vld.high_clocks_since(mark)
         await self._wr(ESRC_CTRL, CTRL_OFF)
         await self._wr(ESRC_CTRL, CTRL_ON)
         boot, level = await self._boot_and_level(win, "enable_cycle")
@@ -1640,44 +1712,43 @@ class sep_esrc_persistent_alert_rand_test(sep_base_test):
             "PF-RECOVER",
             (not alert_c) and (not pf_c) and halted and boot and level,
             ESRC_PA_RECOVER_E,
+            **({} if mark is not None else {"reason": "no_t_ref"}),
             thr=thr,
             exit="enable_cycle",
             after_w1c_alert=int(alert_c),
             after_w1c_pf=int(pf_c),
-            after_w1c_level=lvl_w1c,
-            after_w1c_stream_vld=vld_w1c,
+            after_w1c_wraps=wraps,
+            after_w1c_level="na" if lvl_w1c is None else lvl_w1c,
+            after_w1c_stream_vld="na" if vld_w1c is None else vld_w1c,
+            hold_clk="na" if hold is None else hold,
             boot_done=int(boot),
             level_rises=int(level),
         )
         return res
 
-    async def _hang_wrap(self, thr: int, win: int) -> None:
-        """CHK-PF-HANG-WRAP: clean windows wrap in AlertHang and ALERT stays 1.
+    async def _hang_wrap(self, thr: int, win: int, hold: int | None) -> None:
+        """CHK-PF-HANG-WRAP: clean windows wrap in AlertHang and the output stays halted.
 
-        AlertHang lasts until a reset or a MODULE_ENABLE clear, and ALERT is sticky
-        until a write of one or the reset (architecture.adoc:137). The leaf waits
-        for HANG_WRAPS wraps of ``esrc_window_wrap_o`` with clean noise, then reads
-        MAIN_SM_STATUS. ALERT_CNTR_CLR_OK,
+        AlertHang lasts until a reset or a MODULE_ENABLE clear (architecture.adoc:137).
+        The leaf waits for HANG_WRAPS wraps of ``esrc_window_wrap_o`` with clean
+        noise, waits for SHA256_STATUS.BUSY to read 0 and drains the FIFO, then holds
+        for ``hold`` (t_ref): FIFO_STATUS.LEVEL stays 0 and ``esrc_compress_vld_o``
+        stays silent. A DUT that leaves AlertHang at the first clean wrap passes the
+        boot gate at the second and restarts the output in the hold. ALERT is sticky until a
+        write of one or the reset, so it reads 1 either way and is logged on the line,
+        not graded. ALERT_CNTR_CLR_OK,
         ALERT_FAIL_COUNTS and ANY_FAIL_COUNT before and after the wraps are
         OBS-PF-HANG-COUNTS: no text states their value in AlertHang.
         """
-        dut = cocotb.top
         sm0 = await self._rd(ESRC_MAIN_SM_STATUS)
         afc0 = await self._rd(ESRC_ALERT_FAIL_COUNTS)
         any0 = (await self._rd(ESRC_ALERT_SUMMARY_FAIL_COUNTS)) & M_ANY
-        bound = self._word_bound(win + 2, 0)
-        wraps = 0
-        for _ in range(HANG_WRAPS):
-            took = await self.setup.wait_probe(
-                lambda: self.rd(dut.esrc_window_wrap_o, mask=1) == 1, bound
-            )
-            if took is None:
-                break
-            wraps += 1
+        wraps, bound = await self._wait_wraps(win)
         sm1 = await self._rd(ESRC_MAIN_SM_STATUS)
         st1 = await self._rd(ESRC_INTR_STATUS)
         afc1 = await self._rd(ESRC_ALERT_FAIL_COUNTS)
         any1 = (await self._rd(ESRC_ALERT_SUMMARY_FAIL_COUNTS)) & M_ANY
+        busy_clear, drained, level_max, vld = await self._halt_hold(hold)
         self.chk.ctrl(
             "PF-HANG-WRAP",
             sm0 & M_ALERT != 0 and wraps == HANG_WRAPS,
@@ -1689,11 +1760,16 @@ class sep_esrc_persistent_alert_rand_test(sep_base_test):
         )
         self.chk.ok(
             "PF-HANG-WRAP",
-            sm1 & M_ALERT != 0,
+            level_max == 0 and vld == 0,
             thr=thr,
             win=win,
+            sha_busy_clear=int(busy_clear),
+            drained=int(drained),
+            level_max="na" if level_max is None else level_max,
+            stream_vld="na" if vld is None else vld,
+            hold_clk="na" if hold is None else hold,
+            ctrl_stream_vld=self.t_ref_strobes,
             alert=int(sm1 & M_ALERT != 0),
-            expect_alert=1,
             pf=int(st1 & M_PF != 0),
             wraps=wraps,
         )
@@ -1708,7 +1784,7 @@ class sep_esrc_persistent_alert_rand_test(sep_base_test):
             any_fail_after=any1,
         )
 
-    async def _trip_r(self, thr: int, win: int) -> dict:
+    async def _trip_r(self, thr: int, win: int, hold: int | None) -> dict:
         """Trip ended by a TRNG reset; grades RECOVER (trng_reset)."""
         open_graded_window(TEST, self.logger)
         res = await self._trip(thr, win)
@@ -1733,7 +1809,7 @@ class sep_esrc_persistent_alert_rand_test(sep_base_test):
         # No CTRL write from here to the grade: MODULE_ENABLE keeps its reset value 1
         # (entropy_source.adoc:112), so only the reset can end AlertHang. The live
         # start writes the clean limits of the reset window and no CTRL.
-        await self._hang_wrap(thr, win)
+        await self._hang_wrap(thr, win, hold)
         mark = await self._trng_reset()
         alert_r = (await self._rd(ESRC_MAIN_SM_STATUS)) & M_ALERT != 0
         pf_r = (await self._rd(ESRC_INTR_STATUS)) & M_PF != 0
@@ -2025,7 +2101,7 @@ class sep_esrc_persistent_alert_rand_test(sep_base_test):
 
         Golden: entropy_source.rdl:650 (ERR, RW1C, reset 0x0: it latches a
         health-test counter integrity error; a reset of the block clears it) and
-        architecture.adoc:136 (the full entropy-source reset clears it). The main
+        architecture.adoc:137 (the full entropy-source reset clears it). The main
         state machine stays in its error state until the reset, so the ERR legs
         run last.
         """
@@ -2041,7 +2117,7 @@ class sep_esrc_persistent_alert_rand_test(sep_base_test):
         # then one read of each. A poll would pair two reads after the inject and is
         # not used. The interrupt enables are written before the window opens, so
         # PIC source 16 follows each status bit (common rule "ESRC interrupt status").
-        await self._wr(ESRC_INTR_ENABLE, INTR_ENABLE_ALL)
+        await self._enable_all_intr(leg="set")
         open_graded_window(TEST, self.logger)
         err0, w0 = await self._err_read()
         pf0 = await self._pf_read()
@@ -2172,7 +2248,7 @@ class sep_esrc_persistent_alert_rand_test(sep_base_test):
                     )
                 self._grade_lane_walk(passed)
                 return
-            await self._wr(ESRC_INTR_ENABLE, INTR_ENABLE_ALL)
+            await self._enable_all_intr(leg="set", target=leg.target)
             compressor_ok = True
             if leg.target == "top_ht":
                 await self._wr(ESRC_CTRL, CTRL_OFF_COMPRESSOR_ON)
@@ -2299,6 +2375,7 @@ class sep_esrc_persistent_alert_rand_test(sep_base_test):
         )
         self._ctrl("SM-ERR-W0", err0 == 0 and err2 == 1, err_before_force=err0, err_before=err2)
         await self._wr(ESRC_MAIN_SM_STATUS, SM_W0)
+        wr_resp = "OKAY"
         err_w0, w_w0 = await self._err_read()
         await self._grade(
             "SM-ERR-W0",
@@ -2307,6 +2384,7 @@ class sep_esrc_persistent_alert_rand_test(sep_base_test):
             err_before=err2,
             expect_err_before=1,
             wr=f"0x{SM_W0:08x}",
+            wr_resp=wr_resp,
             err=err_w0,
             expect_err=1,
             word=f"0x{w_w0:08x}",

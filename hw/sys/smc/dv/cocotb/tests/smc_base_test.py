@@ -1150,6 +1150,11 @@ class smc_base_test(uvm_test):
     # different IDs to overtake one another sets a depth.
     sys_out_max_outstanding: int | None = None
 
+    # SMC core boot address straps driven before the cold-reset release. Valid 0
+    # selects 0xC0040000 and leaves the vector unused.
+    core_reset_vector_strap_valid = 0
+    core_reset_vector_strap = 0
+
     @staticmethod
     def random_seed() -> int:
         return int(os.environ.get("RANDOM_SEED", "1"), 0)
@@ -1367,6 +1372,8 @@ class smc_base_test(uvm_test):
             dut.tb_boot_stall_jtag_val_i.value = 0
         if hasattr(dut, "tb_sep_wdt_reset_n"):
             dut.tb_sep_wdt_reset_n.value = 1
+        if hasattr(dut, "tb_tdr_dbg_ctrl_clock_stop_en"):
+            dut.tb_tdr_dbg_ctrl_clock_stop_en.value = 0
         if hasattr(dut, "tb_ndmreset_request"):
             dut.tb_ndmreset_request.value = 0
         if hasattr(dut, "tb_isolate_sequence_trigger"):
@@ -1445,6 +1452,9 @@ class smc_base_test(uvm_test):
             dut.tb_octs_sync_load_ext.value = 0
         if hasattr(dut, "tb_octs_cnt_credit_ext"):
             dut.tb_octs_cnt_credit_ext.value = 0
+        if hasattr(dut, "tb_core_reset_vector_strap_valid"):
+            dut.tb_core_reset_vector_strap_valid.value = self.core_reset_vector_strap_valid
+            dut.tb_core_reset_vector_strap.value = self.core_reset_vector_strap
         # Cool reset starts deasserted (released) so the cool-domain logic
         # does not block the cold-reset bring-up. Tests can drive it low via
         # the reset agent COOL_RST_LO op.

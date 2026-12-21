@@ -7,7 +7,7 @@ comes from the generated register map through :mod:`seq_lib.smc_rdl_regmap`.
 The vendored RTL is not a source for any value this sequence programs or
 compares against.
 
-The other DFD MMR leaves write whole registers. This sequence covers two parts
+The other DFD MMR leaves write whole registers. This sequence covers four parts
 of the write and read decode of the DST, DST-sink and funnel blocks:
 
 * **Byte writes.** A one-byte store covers only part of a register's 4-byte
@@ -30,6 +30,10 @@ of the write and read decode of the DST, DST-sink and funnel blocks:
   A read and a write at the first word past that window and at the last word
   of the unmapped gap above it have to answer DECERR, and none of the swept
   registers may move.
+* **Full width.** The sink's ScratchLo/ScratchHi pair takes a 64-bit read and
+  write with AxCACHE 0, which reach the 32-bit DFD port as two 32-bit accesses
+  each: the read has to return the two words loaded before it, and the write
+  has to land each word in its register.
 """
 
 from __future__ import annotations
@@ -40,7 +44,7 @@ import cocotb
 from env.smc_sys_axi_agent import SmcSysAxiItem, SmcSysAxiOp
 
 from .smc_addr_map import generated_decoded_extent, smc_addr, smc_deadspace_ranges
-from .smc_csr_seq_utils import SmcCsrSeq
+from .smc_csr_seq_utils import PAIR_HI_WORD, PAIR_LO_WORD, SmcCsrSeq
 from .smc_rdl_regmap import RdlReg, rdl_registers_under
 
 _CLA_ADDRMAP = "smc_cla"
@@ -275,4 +279,17 @@ class smc_dfd_mmr_lane_test_seq(SmcCsrSeq):
             "(%s, as read/write response codes), and none of the %d swept registers moved",
             {f"0x{a:08x}": f"rd={r} wr={w}" for a, (r, w) in self.past_window.items()},
             len(_swept()),
+        )
+
+        pair_addr = await self.csr_pair_non_modifiable(
+            "smc_cla/dst_sink/ScratchLo", "smc_cla/dst_sink/ScratchHi"
+        )
+        cocotb.log.info(
+            "CHK-DFD-MMR-FULL-WIDTH-NONMOD: a 64-bit AxCACHE 0 read of the sink's "
+            "ScratchLo/ScratchHi at 0x%08x answered OKAY with the two words 32-bit writes had loaded "
+            "(0x%08x low, 0x%08x high), a 64-bit AxCACHE 0 write of them swapped landed each "
+            "in the other register, and the pair was restored",
+            pair_addr,
+            PAIR_LO_WORD,
+            PAIR_HI_WORD,
         )

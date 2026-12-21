@@ -87,6 +87,11 @@ seed = 1
 timeout_sec = 900
 tags = ["efuse", "jtag", "mux", "cpu", "subsystem"]
 run_modes = ["cpu"]
+args = [
+  # The sensed state disables SEP core debug, so the CPU starts at the Boot ROM
+  # base; this ROM image jumps to the ICCM base.
+  "+sep_boot_rom_image=sep_boot_rom_iccm_jump.hex",
+]
 
 [[tests]]
 # EL2 firmware reads one OTP word through the eFuse read interface, submits a
@@ -101,6 +106,9 @@ tags = ["efuse", "token", "mux", "cpu", "subsystem"]
 run_modes = ["cpu"]
 args = [
   "+sep_efuse_preload={repo_root}/hw/sys/sep/dv/tb/efuse_preloads/efuse_configurations/sep_efuse_el2_fw_mmio.toml",
+  # The sensed state disables SEP core debug, so the CPU starts at the Boot ROM
+  # base; this ROM image jumps to the ICCM base.
+  "+sep_boot_rom_image=sep_boot_rom_iccm_jump.hex",
 ]
 
 [[tests]]
@@ -166,7 +174,7 @@ run_modes = ["no_cpu"]
 target = "lsu_stub_all_live"
 
 [[tests]]
-# SEP reset reached through the IC_RESET TDR before sense finishes. RAND-NONE.
+# SEP reset reached through the IC_RESET TDR before sense finishes. RANDCFG.
 # The TDR re-hold resets the crypto engines without isolation, so
 # +sep_edn_jtag_reset_waive turns the crypto EDN request-hold checks off.
 name = "sep_sec_dis_reset_reach_test"
@@ -180,7 +188,8 @@ target = "lsu_stub_all_live"
 
 [[tests]]
 # RMA token match and mismatch -> LC update, then the comparator redundancy
-# fault path. RANDCFG.
+# fault path. RANDCFG. A broken sensed SiP pair at the guard (error inject): the
+# chiplet RMA program outcome is logged and a spare-word read completes.
 name = "sep_efuse_rma_token_rand_test"
 module = "efuse.sep_efuse_rma_token_rand_test"
 seed = 1
@@ -656,7 +665,8 @@ args = [
 
 [[tests]]
 # Same module with a lock leg pinned: the plan comes from plan seed 2, which leaves
-# UID slot 15 without a lock, and the preload is that plan's t=0 image.
+# UID slot 11 (CHIPLET_UID) without a lock for the leg to read-lock, and the preload
+# is that plan's t=0 image.
 name = "sep_efuse_lock_slot_matrix_rand_test_uid_rdlock"
 module = "efuse.sep_efuse_lock_slot_matrix_rand_test"
 seed = 1

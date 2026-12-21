@@ -37,7 +37,7 @@ from seq_lib.sep_axi_access_seq import SepAxiAccessSeq
 from seq_lib.sep_inbound_attr_seq import SepInboundAttrs, SepInboundAttrTally
 
 MAILBOX_COUNT = indexed_block_count("AXIL_MAILBOX_OUTBOUND_MAILBOX")
-WORD_BITS = 64
+WORD_BITS = AXIL_MAILBOX_OUTBOUND_0.field_width("WRITE_DATA", "write_data")
 WORD_BYTES = WORD_BITS // 8
 MASK64 = (1 << WORD_BITS) - 1
 RESP_OKAY = 0

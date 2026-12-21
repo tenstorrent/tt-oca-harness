@@ -19,6 +19,11 @@ requires ``MLKEM_SHARED_KEY`` to equal K. Both sides of the compare are DUT
 outputs. The single-step ENCAPS is stimulus only; ``sep_abr_mlkem_kat_test``
 grades ENCAPS against the ACVP vector.
 
+Before the re-arm, a second ENCAPS on the ACVP encaps vector (its own ek and m)
+leaves its key K2 in the shared-key store, so a store that keeps its last key
+through ZEROIZE and the ABR reset returns K2, not K, to a KEYGEN+DECAPS that
+does not write the store.
+
 Write order of KEYGEN+DECAPS: seeds d and z, then the ciphertext, then the
 command, as the KEYGEN+DECAPS cell of ``sep_abr_command_matrix_rand_test``
 writes them. The register description does not state an order.
@@ -35,9 +40,8 @@ Checkers:
 Controls (a false control logs CTRL-MISSING and fails the leaf):
   CTRL-ABR-ENCAPS-K-NONZERO  the K of the ENCAPS has a non-zero word, so a
                     window that reads 0 cannot match it.
-  CTRL-ABR-SHARED-KEY-PRE    MLKEM_SHARED_KEY differs from K immediately before
-                    the KEYGEN+DECAPS command write, after a ZEROIZE and an ABR
-                    reset, so a K that stays in the window does not match.
+  CTRL-ABR-STORE-K2          the K2 of the second ENCAPS differs from K, so a
+                    stale store does not match K.
   CTRL-ABR-VALID-PRE         STATUS.VALID reads 0 at the READY read before each
                     ML-KEM command write, so the VALID wait sees this command.
 
@@ -68,6 +72,8 @@ import cocotb
 import pyuvm
 from cocotb.triggers import ClockCycles
 from env.sep_abr_kem_nist import (
+    NIST_KEM_ENC_EK,
+    NIST_KEM_ENC_K,
     NIST_KEM_ENC_M,
     NIST_KEM_KG_D,
     NIST_KEM_KG_DK,
@@ -185,10 +191,9 @@ class sep_abr_combined_cmd_kat_test(sep_base_test):
             raise _Timeout(f"{where}: READY bound={READY_POLLS}x{READY_GAP}")
         return st
 
-    async def _kem_command(self, inputs, cmd: int, where: str, pre_read=None) -> int:
+    async def _kem_command(self, inputs, cmd: int, where: str) -> int:
         """READY wait, VALID-pre control, input writes, command write, VALID wait.
 
-        ``pre_read`` runs after the input writes and before the command write.
         Returns STATUS at the first read with VALID or ERROR set.
         """
         st_pre = await self._kem_ready(f"{where} pre-command")
@@ -201,8 +206,6 @@ class sep_abr_combined_cmd_kat_test(sep_base_test):
         )
         for addr, words in inputs:
             await self.abr.write_words(addr, list(words))
-        if pre_read is not None:
-            await pre_read()
         await self.abr.wr32(MLKEM_CTRL, cmd)
         st = await self._poll(MLKEM_STATUS, KEM_ST_VALID | KEM_ST_ERROR, VALID_POLLS, VALID_GAP)
         if st is None:
@@ -258,28 +261,38 @@ class sep_abr_combined_cmd_kat_test(sep_base_test):
             "ABR-ENCAPS-K-NONZERO", any(k_enc), k=_hex(k_enc), k_words=len(k_enc)
         )
 
-        # Step 2: re-arm. ZEROIZE gives READY; the ABR reset then clears any
-        # internal state, so K cannot reach KEYGEN+DECAPS other than through c.
+        # Step 2: a second ENCAPS on the ACVP encaps vector leaves K2 in the store.
         await self._kem_zeroize("after encaps")
+        st = await self._kem_command(
+            [(MLKEM_ENCAPS_KEY, NIST_KEM_ENC_EK), (MLKEM_MSG, NIST_KEM_ENC_M)],
+            KEM_CMD_ENCAPS,
+            "encaps_k2",
+        )
+        if not st & KEM_ST_VALID:
+            self._grade(
+                CHK, False, step="encaps_k2", reason="error_without_valid", status=f"0x{st:08x}"
+            )
+            await self._recover("encaps_k2")
+            return
+        k2 = await self.abr.read_words(MLKEM_SHARED_KEY, KEM_K_WORDS)
+        k2_differs = self.chk.ctrl(
+            "ABR-STORE-K2",
+            k2 != k_enc,
+            k2=_hex(k2),
+            k=_hex(k_enc),
+            k2_is_acvp=int(k2 == NIST_KEM_ENC_K),
+        )
+
+        # Step 3: re-arm. ZEROIZE gives READY; the ABR reset then clears any
+        # internal state, so K cannot reach KEYGEN+DECAPS other than through c.
+        await self._kem_zeroize("after encaps_k2")
         await self._abr_reset()
 
-        # Step 3: KEYGEN+DECAPS with the ACVP seeds and the ciphertext of step 1.
-        pre: dict[str, list[int]] = {}
-
-        async def _pre_read() -> None:
-            pre["k"] = await self.abr.read_words(MLKEM_SHARED_KEY, KEM_K_WORDS)
-
+        # Step 4: KEYGEN+DECAPS with the ACVP seeds and the ciphertext of step 1.
         st = await self._kem_command(
             [(MLKEM_SEED_D, NIST_KEM_KG_D), (MLKEM_SEED_Z, NIST_KEM_KG_Z), (MLKEM_CIPHERTEXT, ct)],
             KEM_CMD_KEYGEN_DECAPS,
             "keygen_decaps",
-            pre_read=_pre_read,
-        )
-        self.chk.ctrl(
-            "ABR-SHARED-KEY-PRE",
-            pre["k"] != k_enc,
-            pre_zero=int(not any(pre["k"])),
-            pre=_hex(pre["k"]),
         )
         if not st & KEM_ST_VALID:
             self._grade(
@@ -291,7 +304,7 @@ class sep_abr_combined_cmd_kat_test(sep_base_test):
         bad = next((i for i, (g, e) in enumerate(zip(k_kd, k_enc)) if g != e), None)
         self._grade(
             CHK,
-            len(k_kd) == len(k_enc) == KEM_K_WORDS and bad is None and k_live,
+            len(k_kd) == len(k_enc) == KEM_K_WORDS and bad is None and k_live and k2_differs,
             compare="self_consistency_not_golden",
             words=len(k_kd),
             first_diff_word=bad if bad is not None else "none",
@@ -301,7 +314,7 @@ class sep_abr_combined_cmd_kat_test(sep_base_test):
             obs_error=int(bool(st & KEM_ST_ERROR)),
         )
 
-        # Step 4: key windows after KEYGEN+DECAPS, logged only.
+        # Step 5: key windows after KEYGEN+DECAPS, logged only.
         ek = await self.abr.read_words(MLKEM_ENCAPS_KEY, KEM_EK_WORDS)
         dk = await self.abr.read_words(MLKEM_DECAPS_KEY, KEM_DK_WORDS)
         self.chk.info(

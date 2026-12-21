@@ -31,7 +31,8 @@ from __future__ import annotations
 
 import cocotb
 from cocotb.triggers import RisingEdge
-from sep_reg_meta import sym
+from cocotb.utils import get_sim_time
+from sep_reg_meta import RegBlock, sym
 
 from seq_lib.sep_axi_reg_driver import SepAxiRegDriver
 
@@ -47,10 +48,7 @@ RESP_OKAY = 0
 
 
 def _bit(sig) -> bool:
-    """One signal bit, with X/Z read as 0 (no handshake).
-
-    Used only for the outstanding-depth measurement.
-    """
+    """One signal bit, with X/Z read as 0 (no handshake)."""
     try:
         return bool(int(sig.value))
     except ValueError:
@@ -62,13 +60,36 @@ def _hs(valid, ready) -> bool:
     return _bit(valid) and _bit(ready)
 
 
-# The TB drives the SEP slave port, whose AXI ID is 3 bits wide
-# (tb_top.sv ocah_axi_sva ID_WIDTH for s_axi), so 0..7 is the whole field and
-# 7 is the top of it.
+class _UnknownBit(Exception):
+    """A handshake bit read by the outstanding-depth count was X or Z."""
+
+
+def _known_bit(sig) -> bool:
+    """One signal bit; X or Z raises ``_UnknownBit`` naming the signal."""
+    val = sig.value
+    if not val.is_resolvable:
+        raise _UnknownBit(f"{sig._name}={val}")
+    return bool(int(val))
+
+
+# The TB drives the LSU master position of the SEP local crossbar, whose AXI ID
+# is 3 bits wide: the LSU master is AXI4 with 3-bit IDs (sep-cpu.svg description,
+# figure at hw/sys/sep/doc/cpu.adoc:39) and the local crossbar initiator IDs are
+# 3 bits (sep-local-fabric.svg description, hw/sys/sep/doc/fabric.adoc:159). So 0..7
+# is the whole field and 7 is the top of it.
 ID_WIDTH = 3
 ID_MAX = (1 << ID_WIDTH) - 1
 
 _READ_TIMEOUT_NS = 20_000
+
+# WKUP_THOLD_LO is a read/write register of the watchdog timer, which counts on
+# the dedicated watchdog clock clk_wdt_i (hw/sys/sep/doc/watchdog.adoc). A read
+# of it issued right after a write of it may wait on that clock, so
+# the bound is in clk_wdt_i periods (5 us each in the default environment).
+_WDT = RegBlock("WDT_TIMER")
+SLOW_ADDR = _WDT.addr("WKUP_THOLD_LO")
+SLOW_MASK = _WDT.mask32("WKUP_THOLD_LO")
+_SLOW_TIMEOUT_NS = 200_000
 
 
 def _selftest() -> None:
@@ -91,6 +112,10 @@ class SepAxiIdRouting(SepAxiRegDriver):
     # Deepest AR-accepted-minus-R-returned depth concurrent_reads() observed.
     # Zero until it has run, so a caller grading it cannot read a stale pass.
     max_outstanding = 0
+    # The same depth over the two reads of slow_then_fast(). Zero until it has run.
+    slow_max_outstanding = 0
+    # The X/Z handshake bit that stopped the last depth count; empty if none.
+    unknown_bus = ""
 
     @staticmethod
     def addr_for(idx: int) -> int:
@@ -153,7 +178,7 @@ class SepAxiIdRouting(SepAxiRegDriver):
         # is in flight beside its aliasing partner can expose the truncation.
         # The LSU demux bounds outstanding transactions, so the depth this bus
         # actually reaches is measured rather than assumed.
-        watch = cocotb.start_soon(self._watch_outstanding())
+        watch = cocotb.start_soon(self._watch_outstanding("max_outstanding"))
         tasks = [
             cocotb.start_soon(
                 master.read_bytes_result(
@@ -177,17 +202,101 @@ class SepAxiIdRouting(SepAxiRegDriver):
             data = int.from_bytes(res.data_bytes, "little") if res.data_bytes else res.data
             out.append((axi_id, idx, res.resp, data))
         watch.kill()
+        self._require_known("CHK-ID-OVERLAP")
         return out
 
-    async def _watch_outstanding(self) -> None:
-        """Track the deepest AR-accepted-minus-R-returned the bus reaches."""
+    async def slow_then_fast(
+        self, value: int, slow_id: int, fast_id: int, fast_idx: int
+    ) -> tuple[tuple[int, int, int], tuple[int, int, int], tuple[int, int, int]]:
+        """Write ``value`` to WKUP_THOLD_LO, then read it on ``slow_id`` and a
+        scratch word on ``fast_id`` with both reads outstanding together.
+
+        The write completes before the reads issue, so the slow read returns the
+        written value. The scratch read is issued after the slow read, on its
+        own ID; AXI4 (IHI 0022, Transaction Identifiers) puts no order on the responses of
+        different IDs, so it may return first. Returns (resp, data, AXI ID) for
+        the write, the slow read and the scratch read; resp is -1 when nothing
+        returned. The deepest number of these reads outstanding together is left
+        in ``slow_max_outstanding`` for the caller to grade.
+        """
+        master = self._master()
+        wr = await master.write_bytes_result(
+            SLOW_ADDR,
+            value.to_bytes(4, "little"),
+            size=2,
+            id=slow_id,
+            check_response=False,
+            timeout_ns=_SLOW_TIMEOUT_NS,
+            allow_timeout=True,
+        )
+        watch = cocotb.start_soon(self._watch_outstanding("slow_max_outstanding"))
+        slow = cocotb.start_soon(
+            master.read_bytes_result(
+                SLOW_ADDR,
+                4,
+                size=2,
+                id=slow_id,
+                check_response=False,
+                timeout_ns=_SLOW_TIMEOUT_NS,
+                allow_timeout=True,
+            )
+        )
+        fast = cocotb.start_soon(
+            master.read_bytes_result(
+                self.addr_for(fast_idx),
+                4,
+                size=2,
+                id=fast_id,
+                check_response=False,
+                timeout_ns=_SLOW_TIMEOUT_NS,
+                allow_timeout=True,
+            )
+        )
+        out = [(-1 if wr.timed_out else wr.resp, 0, slow_id)]
+        for axi_id, task in ((slow_id, slow), (fast_id, fast)):
+            res = await task
+            if res.timed_out:
+                out.append((-1, 0, axi_id))
+                continue
+            data = int.from_bytes(res.data_bytes, "little") if res.data_bytes else res.data
+            out.append((res.resp, data, axi_id))
+        watch.kill()
+        self._require_known("CHK-ID-SLOW-OVERLAP")
+        return out[0], out[1], out[2]
+
+    async def _watch_outstanding(self, attr: str) -> None:
+        """Track in ``attr`` the deepest AR-accepted-minus-R-returned the bus reaches.
+
+        An X or Z on ARVALID, on ARREADY with ARVALID at 1, on RVALID, on RREADY
+        with RVALID at 1, or on RLAST in an R handshake stops the count and
+        leaves the signal in ``unknown_bus``; ``_require_known`` fails on it.
+
+        An R-last and an AR on the same edge are one read retiring as the next
+        is accepted, not two reads in flight together: the retire applies
+        before the accept, and the maximum is taken after both.
+        """
         dut = cocotb.top
-        self.max_outstanding = 0
+        setattr(self, attr, 0)
+        self.unknown_bus = ""
         live = 0
-        while True:
-            await RisingEdge(dut.clk_i)
-            if _hs(dut.s_axi_arvalid, dut.s_axi_arready):
-                live += 1
-                self.max_outstanding = max(self.max_outstanding, live)
-            if _hs(dut.s_axi_rvalid, dut.s_axi_rready) and _bit(dut.s_axi_rlast):
-                live -= 1
+        try:
+            while True:
+                await RisingEdge(dut.clk_i)
+                accepted = _known_bit(dut.s_axi_arvalid) and _known_bit(dut.s_axi_arready)
+                retired = (
+                    _known_bit(dut.s_axi_rvalid)
+                    and _known_bit(dut.s_axi_rready)
+                    and _known_bit(dut.s_axi_rlast)
+                )
+                live = live - int(retired) + int(accepted)
+                setattr(self, attr, max(getattr(self, attr), live))
+        except _UnknownBit as exc:
+            self.unknown_bus = f"{exc} at {get_sim_time('ns')} ns"
+
+    def _require_known(self, check: str) -> None:
+        """Fail ``check`` when the depth count stopped on an X or Z bit."""
+        if self.unknown_bus:
+            raise AssertionError(
+                f"{check} FAIL: unknown handshake bit {self.unknown_bus}; the outstanding "
+                "depth cannot be counted"
+            )

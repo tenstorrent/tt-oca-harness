@@ -29,9 +29,10 @@ create_reset -name SEP_RESET_N [cdc_inst "u_sep_reset_ctrl/sep_reset_no"] -both 
 # CPU reset = sep_reset_n & wdt_rst_ni
 create_reset -name SEP_CPU_RESET_N [cdc_inst "u_sep_reset_ctrl/sep_cpu_reset_no"] -both -type reset -value low -disable_assertions_db
 
-# VeeR debug-module ndmreset (dmcontrol[1], active high): a debugger write that resets the
-# core, including its LSU and IFU AXI masters into the SEP fabric (core_rst_l in el2_veer).
-create_reset -name SEP_DM_NDMRESET [cdc_inst "u_sep_cpu/u_el2_veer_wrapper/veer/dbg/dmcontrolff/genblock.dffs/dout/Q\[0\]"] -async -type reset -value high -disable_assertions_db
+# VeeR debug-module ndmreset core reset (active high): set after a debugger write of
+# dmcontrol[1] once the core halts or the halt wait ends; it resets the core, including its
+# LSU and IFU AXI masters into the SEP fabric (core_rst_l in el2_veer).
+create_reset -name SEP_DM_NDMRESET [cdc_inst "u_sep_cpu/u_el2_veer_wrapper/veer/dbg/ndmreset_core_rst_ff/genblock.dffs/dout/Q\[0\]"] -async -type reset -value high -disable_assertions_db
 
 # SEP core debug hold (dbg_disable stap_sep flop, clk_i, active high): resets the SEP CPU debug TAP
 # through the TCK reset synchronizer u_sep_core_tap_dbg_rst_sync in sep.sv, and the VeeR debug
@@ -61,6 +62,8 @@ create_reset -name KM_WARM_RESET_N [cdc_inst "u_sep_crypto/u_key_manager_s3c_sca
 # Reference-counter reset syncs into SEPCLK and REFCLK domains
 create_reset -name SEP_RESET_N_REFCNT_SEP_CLK [cdc_inst "u_sep_system_peripherals/u_sep_system_csr/u_reference_counter_counter/u_prst_wr_clk_domain_sync/gen_rst_sync_stage\[15\].u_sync_dffr/q_o"] -both -type reset -value low -disable_assertions_db
 create_reset -name SEP_RESET_N_REFCNT_REF_CLK [cdc_inst "u_sep_system_peripherals/u_sep_system_csr/u_reference_counter_counter/u_prst_rd_clk_domain_sync/gen_rst_sync_stage\[15\].u_sync_dffr/q_o"] -both -type reset -value low -disable_assertions_db
+# The load-settled pulse synchronizer's reset sync of the REFCLK tail back into SEPCLK
+create_reset -name SEP_RESET_N_REFCNT_SETTLED_SEP_CLK [cdc_inst "u_sep_system_peripherals/u_sep_system_csr/u_reference_counter_counter/u_sync_load_settled/u_dest/u_src_reset_n_sync/gen_sync.u_sync/q_o"] -both -type reset -value low -disable_assertions_db
 
 ##############################
 # RESET ASSERTION SEQUENCES
@@ -81,7 +84,16 @@ set_rdc_define_assertion_sequence -from_reset {SEP_WDT_RESET_N} -to_reset {RST_W
 set_rdc_define_assertion_sequence -from_reset {SEP_WDT_RESET_N} -to_reset {SEP_CPU_RESET_N}
 set_rdc_define_assertion_sequence -from_reset {SEP_RESET_N} -to_reset {KM_COLD_RESET_N}
 set_rdc_define_assertion_sequence -from_reset {KM_COLD_RESET_N} -to_reset {KM_WARM_RESET_N}
-set_rdc_define_assertion_sequence -from_reset {SEP_RESET_N} -to_reset {SEP_RESET_N_REFCNT_SEP_CLK SEP_RESET_N_REFCNT_REF_CLK}
+set_rdc_define_assertion_sequence -from_reset {SEP_RESET_N} -to_reset {SEP_RESET_N_REFCNT_SEP_CLK SEP_RESET_N_REFCNT_REF_CLK SEP_RESET_N_REFCNT_SETTLED_SEP_CLK}
+set_rdc_define_assertion_sequence -from_reset {SEP_RESET_N_REFCNT_REF_CLK} -to_reset {SEP_RESET_N_REFCNT_SETTLED_SEP_CLK}
+
+# asyncrst_assert_sequence needs this app var (default off); set before first use.
+set_app_var rdc_new_asyncrst_commands true
+
+# The reference-counter tails are prim_sync_reset chains of sep_reset_no, and the
+# load-settled tail is a chain of the REFCLK tail, so the REFCLK and load-settled tails
+# assert only when the SEPCLK tail does.
+asyncrst_assert_sequence -from_reset {SEP_RESET_N_REFCNT_REF_CLK SEP_RESET_N_REFCNT_SETTLED_SEP_CLK} -to_reset {SEP_RESET_N_REFCNT_SEP_CLK}
 
 # SEP_INTERMEDIATE_RESET_N is the SEP eFuse controller's reset output, which asserts only
 # through its rst_ni; fuse sense and ext_boot_seq_done_i only delay its release, because
@@ -92,7 +104,6 @@ set_rdc_define_assertion_sequence -from_reset {SEP_RESET_N} -to_reset {SEP_RESET
 # reset. Under a parent VC matches no crossing to it; SEP_RDC_CORRUPT_SEP_RESET_CONDITIONED
 # disposes of them there.
 if { [cdc_is_block_top] } {
-    set_app_var rdc_new_asyncrst_commands true
     asyncrst_assert_sequence -from_reset {SEP_INTERMEDIATE_RESET_N SEP_RESET_N} -to_reset {RST_NI}
 }
 

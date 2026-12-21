@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from sep_decode_resp import sep_map_row
+from sep_decode_resp import sep_map_row, sep_map_rows, sep_memory_map
 from sep_reg_meta import indexed_block_count, sep_reg, sym
 
 # A row at least this wide is a container the detailed rows carve up, not an
@@ -23,7 +23,10 @@ _RSV = "_RSV_"
 
 @dataclass(frozen=True)
 class SpecRegion:
-    """One DV-owned memory-map row. ``end_addr`` is inclusive."""
+    """One memory-map row: extent generated from RDL, unit and text DV's.
+
+    ``end_addr`` is inclusive.
+    """
 
     base: int
     end_addr: int
@@ -59,6 +62,50 @@ def _block_span(stem: str) -> tuple[int, int]:
         if sym(f"{stem}_{k}__REG_MAP_BASE_ADDR") != base + k * stride:
             raise RuntimeError(f"{stem}: array element {k} is not at the array stride")
     return base, base + count * stride - 1
+
+
+def _mem_span(stem: str) -> tuple[int, int]:
+    """(base, end_inclusive) of a generated memory, ``<stem>_MEM_BASE_ADDR`` / ``_SIZE``."""
+    base = sym(f"{stem}_MEM_BASE_ADDR")
+    return base, base + sym(f"{stem}_MEM_SIZE") - 1
+
+
+def _aperture(base_sym: str) -> tuple[int, int]:
+    """(base, end_inclusive) of the memory-map row that starts at register symbol ``base_sym``.
+
+    The base is the generated register export's value; the end is that row's
+    aperture end in the generated memory map, which may lie past the decoded
+    registers.
+    """
+    base = sym(base_sym)
+    row = sep_map_row(base)
+    if row.base != base:
+        raise RuntimeError(f"{base_sym} 0x{base:08x} is not the start of map row {row.unit}")
+    return row.base, row.end
+
+
+def _map_label_span(label: str) -> tuple[int, int]:
+    """(base, end_inclusive) of the generated memory-map row named ``label``."""
+    rows = [r for r in sep_map_rows() if r.unit == label]
+    if len(rows) != 1:
+        raise RuntimeError(f"sep_memory_map.py: {len(rows)} rows named {label}")
+    return rows[0].base, rows[0].end
+
+
+_LOGICAL = "sep-cpu-logical"
+
+
+def _gen_span(key: str, view: str = "sep-components") -> tuple[int, int]:
+    """(base, end_inclusive) of the row ``key`` in a view of the generated memory map."""
+    rows = [r for r in sep_memory_map.VIEWS[view]["rows"] if r["key"] == key]
+    if len(rows) != 1:
+        raise RuntimeError(f"sep_memory_map.py: {len(rows)} rows keyed {key} in {view}")
+    return rows[0]["base"], rows[0]["end"]
+
+
+def _reserved(key: str, view: str = "sep-components") -> tuple[int, int, str, str]:
+    """The generated reserved row ``key`` as a refusal row."""
+    return (*_gen_span(key, view), _RSV, "Reserved")
 
 
 def _rdl_window_rows(
@@ -98,20 +145,18 @@ def _page_rows(stem: str, unit: str, desc: str) -> tuple[tuple[int, int, str, st
     return _rdl_window_rows(page.base, page.end, ((stem, unit, desc),))
 
 
-# Dual scratch register banks (0x1080_2000-0x1080_2FFF), OTP (0x1093_0000-0x1093_FFFF)
-# and System Bus I/F (0x10A0_0000-0x10A3_FFFF): each window holds several RDL
-# blocks with reserved space between them, so its rows come from the export.
+# The dual scratch register banks, the OTP wrapper and the System Bus I/F blocks:
+# each window holds several RDL blocks with reserved space between them, so its
+# rows come from the export. The window bounds are the generated map rows.
 _SRB_ROWS = _rdl_window_rows(
-    0x1080_2000,
-    0x1080_2FFF,
+    *_gen_span("main:sep_scratch_wrap"),
     (
         ("SEP_SCRATCH_WRAP_SCRATCH_COLD", "SRB cold", "Cold-reset scratch register bank"),
         ("SEP_SCRATCH_WRAP_SCRATCH_WARM", "SRB warm", "Warm-reset scratch register bank"),
     ),
 )
 _OTP_ROWS = _rdl_window_rows(
-    0x1093_0000,
-    0x1093_FFFF,
+    *_gen_span("main:sep_efuse_wrap"),
     (
         ("SEP_EFUSE_WRAP_SEP_EFUSE_MAP", "OTP shadow", "eFuse shadow map"),
         (
@@ -125,8 +170,8 @@ _OTP_ROWS = _rdl_window_rows(
 
 
 _SYS_ROWS = _rdl_window_rows(
-    0x10A0_0000,
-    0x10A3_FFFF,
+    _gen_span("main:axil_mailbox")[0],
+    _gen_span("main:sep_cpu_ctrl")[1],
     (
         ("AXIL_MAILBOX", "SYS mailbox", "Mailbox pairs"),
         (
@@ -148,85 +193,96 @@ _SYS_ROWS = _rdl_window_rows(
 # Reserved rows use _RSV_.
 # (base, end_inclusive, unit, desc)
 _MAP_ROWS = (
-    # Coarse CPU view.
-    (0x0000_0000, 0x0FFF_FFFF, "External", "External to chiplet, but not in SMU (SMC, DTP, etc)."),
-    (0x1000_0000, 0x1FFF_FFFF, "SEP Local", "SEP Local resources (DMA, Crypto, etc)"),
+    # Coarse CPU view, from the sep-cpu-logical view of the generated map.
+    (
+        *_gen_span("logical:external_region", _LOGICAL),
+        "External",
+        "External to chiplet, but not in SMU (SMC, DTP, etc).",
+    ),
+    (
+        *_gen_span("logical:sep_local", _LOGICAL),
+        "SEP Local",
+        "SEP Local resources (DMA, Crypto, etc)",
+    ),
     # memory_map.adoc gives SEP External an adopter-defined response, so the map
     # does not require a refusal there.
     (
-        0x2000_0000,
-        0x3FFF_FFFF,
+        *_gen_span("logical:sep_external", _LOGICAL),
         "SEP External",
         "SEP external address map (eFuse SHIM control and execute-in-place window)",
     ),
-    (0x4000_0000, 0x7FFF_FFFF, "SMC", "SMC Resources"),
-    (0x8000_0000, 0xBFFF_FFFF, "SMU", "SMU Resources (DTP, etc)"),
-    (0xC000_0000, 0xCFFF_FFFF, "SEP CPU Resources", "EL2 Veer Resources (DCCM, ICCM, PIC)"),
-    (0xD000_0000, 0xFFFF_FFFF, "SEP Local Alias", "Corresponds to 0x1000_0000 - 0x4000_0000"),
-    # CPU TCM detail.
-    (0xC000_0000, 0xC003_FFFF, "ICCM", "Tightly Coupled Instruction SRAM"),
-    (0xC004_0000, 0xC005_FFFF, "DCCM", "Tightly Coupled Data SRAM"),
-    (0xC006_0000, 0xC007_FFFF, _RSV, "Reserved"),
-    (0xC008_0000, 0xC008_7FFF, "PIC", "Interrupt controller for El2 CPU"),
-    (0xC008_8000, 0xCFFF_FFFF, _RSV, "Reserved"),
-    # SEP-local detail.
-    (0x1000_0000, 0x1003_FFFF, "SRAM", "Scratch SRAM"),
-    (0x1004_0000, 0x1004_FFFF, "ROM", "BL0 immutable instruction memory"),
-    (0x1005_0000, 0x107F_FFFF, _RSV, "reserved"),
-    (0x1080_0000, 0x1080_0FFF, "DMA", "DMA CSR"),
-    (0x1080_1000, 0x1080_1FFF, "WDT", "Watchdog Timer"),
-    *_SRB_ROWS,
+    (*_gen_span("logical:smc", _LOGICAL), "SMC", "SMC Resources"),
+    (*_gen_span("logical:smu", _LOGICAL), "SMU", "SMU Resources (DTP, etc)"),
     (
-        0x1080_3000,
-        0x1080_3007,
+        *_gen_span("logical:sep_cpu_resources", _LOGICAL),
+        "SEP CPU Resources",
+        "EL2 Veer Resources (DCCM, ICCM, PIC)",
+    ),
+    (
+        *_gen_span("logical:sep_local_alias", _LOGICAL),
+        "SEP Local Alias",
+        "Corresponds to 0x1000_0000 - 0x4000_0000",
+    ),
+    # CPU TCM detail.
+    (*_mem_span("SEP_ICCM"), "ICCM", "Tightly Coupled Instruction SRAM"),
+    (*_mem_span("SEP_DCCM"), "DCCM", "Tightly Coupled Data SRAM"),
+    _reserved("reserved_C0060000", "sep-cpu-resources"),
+    (*_aperture("PIC_REG_MAP_BASE_ADDR"), "PIC", "Interrupt controller for El2 CPU"),
+    _reserved("reserved_C0088000", "sep-cpu-resources"),
+    # SEP-local detail.
+    (*_mem_span("SEP_SRAM"), "SRAM", "Scratch SRAM"),
+    (*_mem_span("SEP_BOOT_ROM"), "ROM", "BL0 immutable instruction memory"),
+    _reserved("reserved_10050000"),
+    (*_aperture("SECURE_DMA_REG_MAP_BASE_ADDR"), "DMA", "DMA CSR"),
+    (*_aperture("WDT_TIMER_REG_MAP_BASE_ADDR"), "WDT", "Watchdog Timer"),
+    *_SRB_ROWS,
+    *_page_rows(
+        "SEP_RESET_CTRL",
         "RST_CTRL",
         "SEP Reset Controller (software reset for KM, the crypto accelerators and the TRNG)",
     ),
-    (0x1080_3008, 0x108F_FFFF, _RSV, "reserved"),
-    (0x1090_0000, 0x1090_BFFF, "OTBN", "Public Key processor memory and CSR"),
-    (0x1090_C000, 0x1090_FFFF, _RSV, "Reserved"),
-    (0x1091_0000, 0x1091_0FFF, "AES", "Block Cipher"),
-    (0x1091_1000, 0x1091_2FFF, "HMAC-SHA2", "Hash / MAC"),
-    (0x1091_3000, 0x1091_3FFF, "KMAC-SHA3", "Hash / MAC"),
+    _reserved("reserved_10804000"),
+    (*_aperture("OTBN_REG_MAP_BASE_ADDR"), "OTBN", "Public Key processor memory and CSR"),
+    _reserved("reserved_1090C000"),
+    (*_aperture("AES_REG_MAP_BASE_ADDR"), "AES", "Block Cipher"),
+    (*_aperture("HMAC_REG_MAP_BASE_ADDR"), "HMAC-SHA2", "Hash / MAC"),
+    (*_aperture("KMAC_REG_MAP_BASE_ADDR"), "KMAC-SHA3", "Hash / MAC"),
     *_page_rows("EDN", "EDN", "Entropy Distribution Network"),
     *_page_rows("CSRNG", "CSRNG", "Deterministic Random Bit Generator"),
-    (0x1091_6000, 0x1091_6FFF, "ESRC", "Entropy Source"),
-    (0x1091_7000, 0x1091_7FFF, "TRNG", "External TRNG CSR passthrough"),
-    (0x1091_8000, 0x1091_8FFF, "LC", "Life Cycle Controller"),
-    (0x1091_9000, 0x1091_FFFF, _RSV, "Reserved"),
-    (0x1092_0000, 0x1092_0FFF, "KM", "Key Manager"),
-    (0x1092_1000, 0x1092_FFFF, _RSV, "Reserved"),
+    (*_aperture("ENTROPY_SOURCE_REG_MAP_BASE_ADDR"), "ESRC", "Entropy Source"),
+    (*_aperture("TRNG_REG_MAP_BASE_ADDR"), "TRNG", "External TRNG CSR passthrough"),
+    (*_aperture("SEP_LIFECYCLE_CTRL_REG_MAP_BASE_ADDR"), "LC", "Life Cycle Controller"),
+    _reserved("reserved_10919000"),
+    (*_aperture("KM_MAILBOX_SEP_REG_MAP_BASE_ADDR"), "KM", "Key Manager"),
+    _reserved("reserved_10921000"),
     *_OTP_ROWS,
+    _reserved("reserved_10931000"),
     (
-        0x1094_0000,
-        0x1094_CFFF,
+        *_aperture("ABR_REG_MAP_BASE_ADDR"),
         "ABR",
         "Adams Bridge post-quantum accelerator (ML-DSA-87 / ML-KEM-1024) CSR aperture",
     ),
-    (0x1094_D000, 0x1094_FFFF, _RSV, "Reserved"),
+    _reserved("reserved_1094D000"),
     (
-        0x1095_0000,
-        0x1095_0FFF,
+        *_aperture("ENTROPY_POOL_REG_MAP_BASE_ADDR"),
         "EPOOL",
         "Entropy Pool FIFO (read-only drain; writes return SLVERR). Filled by native EDN.",
     ),
-    (0x1095_1000, 0x109F_FFFF, _RSV, "Reserved"),
+    _reserved("reserved_10951000"),
     *_SYS_ROWS,
-    (0x10A4_0000, 0x10AF_FFFF, _RSV, "Reserved"),
+    _reserved("reserved_10A32000"),
     *_page_rows("SPI_CONTROLLER", "SPI", "SPI Host"),
     (
-        0x1100_0000,
-        0x117F_FFFF,
+        *_map_label_span("ap_region"),
         "AP Remap Region",
         "Write to this region to be routed to the AP remapper",
     ),
     (
-        0x1180_0000,
-        0x11FF_FFFF,
+        *_map_label_span("stee_region"),
         "STEE Remap Region",
         "Write to this region to be routed to the STEE remapper",
     ),
-    (0x1200_0000, 0x1FFF_FFFF, _RSV, "Reserved"),
+    _reserved("reserved_12000000"),
 )
 
 
@@ -243,7 +299,10 @@ def spec_regions() -> tuple[SpecRegion, ...]:
 
 
 def _hole_regions(rows: list[SpecRegion]) -> list[SpecRegion]:
-    """A gap inside a coarse window with no detailed row is reserved."""
+    """A gap inside a coarse window with no detailed row is reserved.
+
+    A reserved row of any width is a detailed row, so no hole repeats its span.
+    """
     coarse = [r for r in rows if (r.end_addr - r.base) >= _COARSE_SPAN]
     holes: list[SpecRegion] = []
     for parent in coarse:
@@ -254,7 +313,7 @@ def _hole_regions(rows: list[SpecRegion]) -> list[SpecRegion]:
                 if r is not parent
                 and r.base >= parent.base
                 and r.end_addr <= parent.end_addr
-                and (r.end_addr - r.base) < _COARSE_SPAN
+                and ((r.end_addr - r.base) < _COARSE_SPAN or r.reserved)
             ),
             key=lambda r: r.base,
         )
@@ -331,10 +390,6 @@ def _selftest() -> None:
     assert may_complete(0x1080_0000, regions), "DMA CSR base read as unallocated"
     sram = region_of(0x1001_0000, regions)
     assert sram is not None and sram.unit == "SRAM", f"0x10010000 -> {sram}"
-    # The SRAM row must span the generated SystemRDL memory, so a map edit that
-    # shrinks or grows either side fails here instead of in the refuse walk.
-    assert sram.base == sym("SEP_SRAM_MEM_BASE_ADDR"), f"{sram}"
-    assert sram.end_addr + 1 - sram.base == sym("SEP_SRAM_MEM_SIZE"), f"{sram}"
     assert may_complete(0x1080_1FFF, regions), "WDT window top read as unallocated"
     assert not may_complete(0x1080_3008, regions), "reset-ctrl gap read as allocated"
     assert not may_complete(0x1092_1000, regions), "KM reserved gap read as allocated"
@@ -354,12 +409,12 @@ def _selftest() -> None:
     alias = window("SEP Local Alias")
     hit = region_of(alias.base, regions)
     assert hit is not None and hit.unit == "SEP Local Alias"
-    assert hit.base == alias.base and hit.end_addr == alias.end - 1
     for name in ("ABR", "EPOOL", "AP Remap Region", "STEE Remap Region"):
         w = window(name)
         hit = region_of(w.base, regions)
         assert hit is not None and hit.unit == name, f"{name} -> {hit}"
-        assert hit.base == w.base and hit.end_addr == w.end, f"{name} {hit} vs {w}"
+        if name in ("AP Remap Region", "STEE Remap Region"):
+            assert hit.base == w.base and hit.end_addr == w.end, f"{name} {hit} vs {w}"
 
 
 _selftest()

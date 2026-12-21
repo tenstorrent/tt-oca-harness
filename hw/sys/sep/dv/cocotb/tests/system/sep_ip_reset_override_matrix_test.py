@@ -63,8 +63,14 @@ an armed value equal to the reset, fails the leaf.
 Checkers (log shape ``CHK-<ID> PASS|FAIL: ...``):
   CHK-OVR-IP        each pass, pair and domain: after the settle the tap is 0
                     for E=1 V=0, 1 for E=1 V=1, and the software bit for E=0;
-                    the tap holds that value to the end of the hold. The
-                    E=1 V=0 cells of Adams Bridge and TRNG log ``CTRL-OVR-IP``.
+                    the tap reads that value after the settle and at the end
+                    of the hold (hw/sys/sep/doc/reset_controller.adoc:60-66,
+                    hw/ip/jtag/jtag_ptap/doc/architecture.adoc:537-538).
+                    Control ``CTRL-OVR-APPLIED``: the Capture-DR of the shift
+                    that removes a pair returns the word that pair applied, so
+                    the cells whose expected tap equals the no-override value
+                    (E=1 V=1 in pass 1, E=1 V=0 in pass 2) had the word in the
+                    TDR update stage for the whole hold.
   CHK-OVR-SKIP-ISO  per domain: the host-path isolate-complete bits stay 0 over
                     every pass 1 override of the domain. Control: the software
                     assert of the same domain raises them.
@@ -83,6 +89,8 @@ Checkers (log shape ``CHK-<ID> PASS|FAIL: ...``):
                     cleared, the override released (tap stays 0) and the
                     software bit set (tap rises). The software bit is set only
                     with the host-path isolate-complete bits of the domain high.
+                    From the first release to the tap rise the tap rises once,
+                    after the second release completes.
   CHK-OVR-AND       during the ``sep_reset_n`` override ``ip_rst_n[6:1]``,
                     ``pr_sram_memif_rst_n_o`` and ``pr_rom_memif_rst_n_o`` are
                     low on every cycle after the settle and ``aon_rst_n`` stays
@@ -119,8 +127,35 @@ covers the eFuse release synchronizer and the two-flop ``sep_reset_n``
 synchronizer behind the override (a few cycles each) with a wide margin, so a
 TRST effect that reaches the tap through them lands inside the graded window.
 
+Shards (``+sep_shard=<k>``, ``env/sep_shard.py``). Shard 1 runs every leg
+above. Shards 2 and 3 run the key-path legs of
+``tests/system/sep_ip_reset_override_keypath.py``; its docstring has the
+specification, the aim and the OBS records. Without the plusarg the leaf runs
+shard 1 only and requires only its checks: shards 2 and 3 need the KM ROM image
+and skip fuse sense, which shard 1 does not, so they run only from their
+testlist entries.
+
+  CHK-KOV-NOISO     shards 2 and 3: over every Key Manager override pulse the
+                    isolate request and isolate-complete bits of the Key Manager
+                    stages stay 0, the Key Manager gated reset goes low, and no
+                    sample is X. Negative control ``+sep_neg_kov_noiso`` asserts
+                    the Key Manager software reset bit over one pulse.
+  CHK-KOV-RESTART   shards 2 and 3: after each Key Manager override pulse the
+                    KM ROM restarts and stores its boot word to KM SRAM word 0.
+                    Negative control ``+sep_neg_kov_restart`` keeps the Key
+                    Manager override applied (no TRST release).
+  CHK-KOV-ENG-NOISO shard 2: over every engine override pulse the host-path and
+                    Key Manager isolate bits of that engine stay 0. Negative
+                    control ``+sep_neg_kov_eng_noiso`` asserts the engine
+                    software reset bit over one pulse.
+
+The negative controls are off by default and never in a testlist. Shards 2 and
+3 also need the monitor-only KM-KEYREG tap (``km_keyreg_*_o``).
+
 Run mode: no_cpu (``lsu_stub_all_live``), real fuse sense of the committed
 default image (``+sep_efuse_preload``), ``+sep_edn_jtag_reset_waive``.
+Shards 2 and 3 use ``+skip_fuse_sense`` and load the ``km_rom_iso`` KM ROM
+(``+km_rom_hex=km_rom_iso.parhex``).
 Verilator and VCS. Each regression runs one seed, which draws every value the
 leaf logs on a ``DRAW`` line.
 """
@@ -139,6 +174,7 @@ from env.sep_field_compare import field_compare
 from env.sep_ic_reset_tdr import IC_RESET_IDLE, SepIcResetTdr, tdr_word
 from env.sep_reset_taps import SepResetTaps, iso_name
 from env.sep_seeded_rng import SepSeededRng
+from env.sep_shard import sep_shard
 from sep_base_test import sep_base_test
 from sep_reg_meta import KM_MAILBOX_SEP, SEP_LIFECYCLE_CTRL, SEP_RESET_CTRL, WDT_TIMER
 from seq_lib.sep_axi_access_seq import SepAxiAccessSeq
@@ -150,8 +186,25 @@ from seq_lib.sep_reset_mid_transfer_seq import (
 )
 from seq_lib.sep_sw_reset_seq import SEP_RESET_CTRL_SW_RESET_N, SW_RESET_N_BIT
 from seq_lib.sep_wdt_aon_seq import WDT_CDC_CLKS
+from system.sep_ip_reset_override_keypath import SepKeyPathLegs
 
 TEST = "sep_ip_reset_override_matrix_test"
+SHARDS = {
+    1: (
+        "CHK-OVR-IP",
+        "CHK-OVR-SKIP-ISO",
+        "CHK-OVR-RETURN",
+        "CHK-OVR-PULSE",
+        "CHK-OVR-PRIO",
+        "CHK-OVR-AND",
+        "CHK-OVR-DOMAIN",
+        "CHK-OVR-KEEP",
+        "CHK-OVR-SENSE",
+        "CHK-OVR-TRST",
+    ),
+    2: ("CHK-KOV-NOISO", "CHK-KOV-RESTART", "CHK-KOV-ENG-NOISO"),
+    3: ("CHK-KOV-NOISO", "CHK-KOV-RESTART"),
+}
 
 # Engine domains in SW_RESET_N bit order; ip_rst_n index = SW_RESET_N bit.
 DOMS = ("otbn", "aes", "hmac", "kmac", "trng", "abr")
@@ -164,8 +217,6 @@ _BY_NAME = {p.name: p for p in PROBES}
 # Engine probe of each domain; TRNG uses the CSRNG register.
 PROBE = {d: _BY_NAME["csrng" if d == "trng" else d] for d in DOMS}
 SEPRST_REGS = (_BY_NAME["spi"], _BY_NAME["dma"])
-# Cells the open owners grade: E=1, V=0 of Adams Bridge and TRNG.
-CTL_CELLS = ("abr", "trng")
 PRIO_DOMS = ("otbn", "aes", "hmac", "kmac")
 
 # Override-leg targets outside the engine domains. Their draws use a separate
@@ -305,18 +356,7 @@ class Plan:
 class sep_ip_reset_override_matrix_test(sep_base_test):
     """Per-IP JTAG overrides force or release engine domains without isolation."""
 
-    required_evidence = (
-        "CHK-OVR-IP",
-        "CHK-OVR-SKIP-ISO",
-        "CHK-OVR-RETURN",
-        "CHK-OVR-PULSE",
-        "CHK-OVR-PRIO",
-        "CHK-OVR-AND",
-        "CHK-OVR-DOMAIN",
-        "CHK-OVR-KEEP",
-        "CHK-OVR-SENSE",
-        "CHK-OVR-TRST",
-    )
+    required_evidence = tuple(dict.fromkeys(c for group in SHARDS.values() for c in group))
 
     # ---- log helpers --------------------------------------------------------
     def _chk(self, chk: str, ok: bool, values: str) -> None:
@@ -386,9 +426,9 @@ class sep_ip_reset_override_matrix_test(sep_base_test):
     def _host_iso_any(self, d: str) -> int:
         return max(self.taps.iso_ack.level(iso_name(x)) or 0 for x in HOST_ISO[d])
 
-    async def _shift(self, word: int, what: str) -> None:
+    async def _shift(self, word: int, what: str) -> int:
         self.logger.info("TDR %s word=0x%05x", what, word)
-        await self.tdr.capture_shift_update(word)
+        return await self.tdr.capture_shift_update(word)
 
     # ---- register access ----------------------------------------------------
     async def _sw_write(self, value: int) -> None:
@@ -500,6 +540,19 @@ class sep_ip_reset_override_matrix_test(sep_base_test):
             TRST_HOLD,
         )
 
+        shard = sep_shard(self, SHARDS)
+        if shard is None:
+            self.required_evidence = SHARDS[1]
+            self.logger.info(
+                "INFO-SHARD none: runs shard 1 only; shards 2 and 3 need +sep_shard and their "
+                "testlist arguments"
+            )
+        if shard in (2, 3):
+            await self.bring_up_no_cpu()
+            await self._keypath(shard)
+            self.result_pass(TEST, self.seed, self.k)
+            return
+
         # Step 1: real fuse sense of the staged image.
         self.write_efuse_image(self.select_efuse_image())
         await self.bring_up_no_cpu()
@@ -549,6 +602,14 @@ class sep_ip_reset_override_matrix_test(sep_base_test):
             await self.sense.stop()
         self.result_pass(TEST, self.seed, self.k)
 
+    async def _keypath(self, shard: int) -> None:
+        """Key-path and mailbox legs (``tests/system/sep_ip_reset_override_keypath.py``)."""
+        tdr = SepIcResetTdr(self.rd_known)
+        await tdr.reset_and_select()
+        await tdr.capture_shift_update(IC_RESET_IDLE)
+        await self._cycles(SETTLE)
+        await SepKeyPathLegs(self, tdr).run(shard)
+
     # ---- steps 3 and 7: the (E, V) passes -----------------------------------
     async def _pass(self, n: int) -> dict[str, list[int]]:
         """Pass 1 (software bits at 1) or pass 2 (SW_RESET_N = 0x00).
@@ -584,11 +645,13 @@ class sep_ip_reset_override_matrix_test(sep_base_test):
                     f"sw_bit={sw_bits[d]} ip_rst_n={got_s} held={got_h} expected={exp} "
                     f"edges_from_apply={moved[d]}"
                 )
-                if pair.en(d) and not pair.val(d) and d in CTL_CELLS:
-                    self._ctl("CTRL-OVR-IP", ok, vals)
-                else:
-                    self._chk("CHK-OVR-IP", ok, vals)
-            await self._shift(IC_RESET_IDLE, f"pass{n} pair={pair.idx} remove")
+                self._chk("CHK-OVR-IP", ok, vals)
+            captured = await self._shift(IC_RESET_IDLE, f"pass{n} pair={pair.idx} remove")
+            self._ctl(
+                "CTRL-OVR-APPLIED",
+                captured == pair.word(),
+                f"pass={n} pair={pair.idx} captured=0x{captured:05x} applied=0x{pair.word():05x}",
+            )
             await self._cycles(SETTLE)
             if n == 1:
                 cyc = self.taps.iso_ack.clk - marks["iso_ack"].clk
@@ -769,23 +832,29 @@ class sep_ip_reset_override_matrix_test(sep_base_test):
             await RisingEdge(cocotb.top.clk_i)
             if order == "sw_first":
                 await self._shift(IC_RESET_IDLE, f"priority {d} release override")
+                m2 = self.taps.mark()
             else:
                 # The software bit is written to 1 only with every host-path
                 # isolate-complete bit of the domain high.
                 iso_before = min(iso_before, iso_at_second)
+                m2 = self.taps.mark()
                 await self._sw_write(self.sw | (1 << IPRST[d]))
             await self._wait_tap(d, 1, f"priority {d} second release")
+            rises_all = len(self.taps.ip_rst[IPRST[d]].rise_clks_since(m[key]))
+            rises_second = len(self.taps.ip_rst[IPRST[d]].rise_clks_since(m2[key]))
+            gap_ok = rises_all == 1 and rises_second == 1
             p = PROBE[d]
             got = await self._read_probe(p)
             fc = field_compare(got, p.reset, p.mask)
             first = "sw_bit" if order == "sw_first" else "override"
             self._chk(
                 "CHK-OVR-PRIO",
-                iso_before == 1 and first_ok and fc.ok,
+                iso_before == 1 and first_ok and gap_ok and fc.ok,
                 f"dom={d} order={order} first_release={first} "
                 f"iso_ack_high_before_sw_release={iso_before} "
                 f"tap_after_first_release={0 if first_ok else 1} (rises={rose} "
                 f"high_cycles={high} over {SETTLE + hold}) tap_after_second=1 "
+                f"rises_from_first_release={rises_all} rises_after_second_release={rises_second} "
                 f"probe_default: {fc.fields()}",
             )
             await self._arm(d)
@@ -797,8 +866,11 @@ class sep_ip_reset_override_matrix_test(sep_base_test):
         # reads 1 only some 16 watchdog periods after the rst_ni release. The leg
         # starts once it reads 1, so a fall during the override can show.
         aon = self.taps.resets["aon_rst_n"]
+        start = aon.clk
         at = await aon.wait_level(1, AON_BOUND)
-        self.logger.info("CTRL-AON-UP: aon_rst_n=1 at tap clock %d (bound %d)", at, AON_BOUND)
+        self.logger.info(
+            "CTRL-AON-UP: aon_rst_n=1 after %d tap clocks (bound %d)", at - start, AON_BOUND
+        )
         for ev in range(self.plan.events):
             for p in SEPRST_REGS:
                 await self._arm(p, ev + 1)

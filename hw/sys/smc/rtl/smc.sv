@@ -418,6 +418,16 @@ module smc #(
                                              // wrapper reports it in SMC_ATTRIBUTES.
   output logic [63:0] timer_count_o,    // Live 64-bit system timer count.
 
+  input  logic smc_core_reset_vector_strap_valid_i,  // Boot address select for every SMC core:
+                                                     // high takes smc_core_reset_vector_strap_i,
+                                                     // low takes 0xC0040000. Settles before
+                                                     // primary reset releases and holds until it
+                                                     // next asserts.
+  input  logic [55:0] smc_core_reset_vector_strap_i,  // Boot address for every SMC core while
+                                                      // smc_core_reset_vector_strap_valid_i is
+                                                      // high; bit 0 is ignored. Held like the
+                                                      // valid.
+
   input  logic boot_stall_jtag_ovrd_i,  // Replaces the boot-stall pad value with
                                         // boot_stall_jtag_val_i when high.
   input  logic boot_stall_jtag_val_i,   // Boot-stall value used while the JTAG override is
@@ -519,11 +529,17 @@ module smc #(
   output logic [smc_pkg::NumGpioWraps-1:0]  gpio_interrupt_o,    // Interrupt from each GPIO
                                                                  // interface, active-high,
                                                                  // in the SMC clock domain.
-  output logic [smc_config_pkg::NumUart-1:0] uart_interrupt_o   // UART interrupt from each
-                                                                // UART on the peripheral
-                                                                // clock, excluding UART
-                                                                // error and log-engine
-                                                                // interrupts.
+  output logic [smc_config_pkg::NumUart-1:0] uart_interrupt_o,   // UART interrupt from each
+                                                                 // UART on the peripheral
+                                                                 // clock, excluding UART
+                                                                 // error and log-engine
+                                                                 // interrupts.
+  output logic [smc_config_pkg::NumI2c-1:0]  i2c_interrupt_o,    // I2C interrupt from each
+                                                                 // I2C instance on the
+                                                                 // peripheral clock.
+  output logic [smc_config_pkg::NumI3c-1:0]  i3c_interrupt_o     // I3C interrupt from each
+                                                                 // I3C instance on the
+                                                                 // peripheral clock.
 );
 
   //////////////
@@ -742,6 +758,8 @@ module smc #(
     .scan_rst_ni                        (scan_rst_ni),
 
     .chiplet_is_primary_i               (chiplet_is_primary_i),
+    .core_reset_vector_strap_valid_i    (smc_core_reset_vector_strap_valid_i),
+    .core_reset_vector_strap_i          (smc_core_reset_vector_strap_i),
 
     // From smc_base
     .interrupts_i                       (cpu_interrupts),
@@ -945,6 +963,8 @@ module smc #(
 
     .gpio_interrupt_o                      (gpio_interrupt_o),
     .uart_interrupt_o                      (uart_interrupt_o),
+    .i2c_interrupt_o                       (i2c_interrupt_o),
+    .i3c_interrupt_o                       (i3c_interrupt_o),
     .uart_intg_err_o                       (uart_intg_err),
     .i2c_intg_err_o                        (i2c_intg_err),
 

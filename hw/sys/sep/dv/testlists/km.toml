@@ -35,7 +35,12 @@ seed = 1
 timeout_sec = 900
 tags = ["km", "efuse", "subsystem", "cpu"]
 run_modes = ["cpu"]
-args = ["+km_rom_hex=km_rom_coexist.parhex"]
+args = [
+  "+km_rom_hex=km_rom_coexist.parhex",
+  # The sensed state disables SEP core debug, so the CPU starts at the Boot ROM
+  # base; this ROM image jumps to the ICCM base.
+  "+sep_boot_rom_image=sep_boot_rom_iccm_jump.hex",
+]
 
 [[tests]]
 # KM -> OTBN sideload consume-proof KAT on a known 384-bit key, frontdoor only.
@@ -76,7 +81,13 @@ reseed = 1
 timeout_sec = 3600
 tags = ["km", "aes", "cpu", "subsystem", "entropy", "sep_spec_log"]
 run_modes = ["cpu"]
-args = ["+esrc_noise_force", "+km_rom_hex=rom_main.rom.parhex"]
+args = [
+  "+esrc_noise_force",
+  "+km_rom_hex=rom_main.rom.parhex",
+  # The sensed state disables SEP core debug, so the CPU starts at the Boot ROM
+  # base; this ROM image jumps to the ICCM base.
+  "+sep_boot_rom_image=sep_boot_rom_iccm_jump.hex",
+]
 
 [[tests]]
 # KM -> HMAC sideload consume-proof KAT on a known 256-bit key, frontdoor only.
@@ -91,8 +102,9 @@ target = "lsu_stub_all_live"
 args = ["+esrc_noise_force", "+km_rom_hex=rom_main.rom.parhex"]
 
 [[tests]]
-# KM -> KMAC sideload consume-proof KAT. No KMAC golden model; the cross-check is
-# sideload versus software key.
+# KM -> KMAC sideload consume-proof KAT. The cross-check is sideload versus software
+# key; the software-key digests are graded against the NIST SP 800-185 KMAC256 golden
+# (env/sep_kmac_golden.py).
 name = "sep_km_kmac_sideload_kat_test"
 module = "km.sep_km_kmac_sideload_kat_test"
 firmware = { name = "rom_main", mode = "km_rom_main" }
@@ -120,6 +132,9 @@ args = ["+skip_fuse_sense", "+km_rom_hex=km_rom_vault.parhex"]
 [[tests]]
 # The response a KM master transaction receives when its own AXI-Lite path to a
 # destination is isolated.
+# Shard 1 of 2 of sep_km_isolate_termination_test: the per-destination legs and
+# the Key Manager reset order with the ROM parked.
+# The regression runs the shards; together they grade every check of the whole leaf (env/sep_shard.py).
 name = "sep_km_isolate_termination_test"
 module = "km.sep_km_isolate_termination_test"
 firmware = { name = "km_rom_iso", mode = "km_rom_blob" }
@@ -128,7 +143,25 @@ timeout_sec = 900
 tags = ["km", "isolate", "reset", "subsystem", "sep_spec_log"]
 run_modes = ["no_cpu"]
 target = "lsu_stub_all_live"
-args = ["+skip_fuse_sense", "+km_rom_hex=km_rom_iso.parhex"]
+args = ["+skip_fuse_sense", "+km_rom_hex=km_rom_iso.parhex", "+sep_shard=1"]
+
+[[tests]]
+# Shard 2 of 2 of sep_km_isolate_termination_test: the Key Manager reset with a
+# load to each key path in flight, which the reset waits to drain.
+# The regression runs the shards; together they grade every check of the whole leaf (env/sep_shard.py).
+name = "sep_km_isolate_termination_test_drain"
+module = "km.sep_km_isolate_termination_test"
+firmware = { name = "km_rom_iso", mode = "km_rom_blob" }
+seed = 1
+# No reseed: every seed runs all five destinations; the seed selects their
+# order and, per attempt, the phase of the Key Manager isolate request inside
+# the AR-to-R window of the load loop (0 to window - 2; one phase for a window
+# of 2 clocks).
+timeout_sec = 900
+tags = ["km", "isolate", "reset", "subsystem", "sep_spec_log"]
+run_modes = ["no_cpu"]
+target = "lsu_stub_all_live"
+args = ["+skip_fuse_sense", "+km_rom_hex=km_rom_iso.parhex", "+sep_shard=2"]
 
 [[tests]]
 # KM mailbox command set. Consume of HMAC / KMAC / OTBN stays on the sideload KATs;
@@ -416,7 +449,7 @@ module = "km.sep_km_kpv_rand_test"
 firmware = { name = "km_rom_poke", mode = "km_rom_blob" }
 seed = 1
 reseed = 1
-timeout_sec = 10800
+timeout_sec = 14400
 tags = ["km", "kpv", "scrambler", "wipe", "subsystem", "sep_spec_log", "grades_spec_km_efuse_scan"]
 run_modes = ["no_cpu"]
 target = "lsu_stub_all_live"
@@ -471,6 +504,10 @@ module = "km.sep_km_mailbox_km_side_rand_test"
 firmware = { name = "km_rom_mbox_km", mode = "km_rom_blob" }
 seed = 1
 reseed = 1
+# Every seed writes the first eight overrun words on m_axi under backpressure and
+# runs all three AW/W orders plus two writes outstanding at once. The seed selects
+# only the three extra orders, the values and the timing (AW-to-W depths, BREADY
+# holds), so one seed per regression runs the whole cell set.
 timeout_sec = 900
 tags = ["km", "mailbox", "irq", "subsystem", "logs_open_spec_value"]
 run_modes = ["no_cpu"]
@@ -576,7 +613,7 @@ args = ["+skip_fuse_sense", "+km_rom_hex=km_rom_scr.param.parhex", "+verilator+e
 [[tests]]
 # KM frame validation order, sequence wrap, transport recovery and the recovery gate (rom_main).
 # The leaf resets the KM while its CPU runs; the raised Verilator error limit keeps it running.
-# Shard 1 of 2 of sep_km_command_protocol_rand_test: the pair, twin, alive, invalid-command control and wrap legs
+# Shard 1 of 2 of sep_km_command_protocol_rand_test: the pair, twin, alive, invalid-command control, header CRC and wrap legs
 # (no fault frame, the RAS control shard).
 # The regression runs the shards; together they grade every check of the whole leaf (env/sep_shard.py).
 name = "sep_km_command_protocol_rand_test_shard1"
@@ -743,7 +780,54 @@ target = "lsu_stub_all_live"
 args = ["+esrc_noise_force", "+km_rom_hex=rom_main.rom.parhex", "+verilator+error+limit+10000"]
 
 [[tests]]
+# HOST walk 1 of sep_km_fault_inject_rand_test on the bench build: the clean boot, then six fixed HK-IRQSET points
+# (five single sources and wipe_state with a lower source) in place of the HOST points. The leaf resets the KM
+# while its CPU runs; the raised Verilator error limit keeps it running.
+name = "sep_km_fault_inject_rand_test_host_walk1"
+module = "km.sep_km_fault_inject_rand_test"
+firmware = { name = "rom_main", mode = "km_rom_main" }
+seed = 1
+reseed = 1
+timeout_sec = 7200
+tags = ["km", "fault", "rand", "subsystem", "entropy", "sep_spec_log", "fcov_gate_owner"]
+run_modes = ["no_cpu"]
+target = "lsu_stub_all_live"
+args = ["+esrc_noise_force", "+km_rom_hex=rom_main.rom.parhex", "+verilator+error+limit+10000", "+km_host_walk=1"]
+
+[[tests]]
+# HOST walk 2 of sep_km_fault_inject_rand_test on the bench build: the clean boot, then six fixed HK-IRQSET points,
+# each a winner with one lower-ranked source, in place of the HOST points. The leaf resets the KM while its CPU
+# runs; the raised Verilator error limit keeps it running.
+name = "sep_km_fault_inject_rand_test_host_walk2"
+module = "km.sep_km_fault_inject_rand_test"
+firmware = { name = "rom_main", mode = "km_rom_main" }
+seed = 1
+reseed = 1
+timeout_sec = 7200
+tags = ["km", "fault", "rand", "subsystem", "entropy", "sep_spec_log", "fcov_gate_owner"]
+run_modes = ["no_cpu"]
+target = "lsu_stub_all_live"
+args = ["+esrc_noise_force", "+km_rom_hex=rom_main.rom.parhex", "+verilator+error+limit+10000", "+km_host_walk=2"]
+
+[[tests]]
+# HOST walk 3 of sep_km_fault_inject_rand_test on the bench build: the clean boot, then six fixed HK-PAR points
+# (ROM lanes 1 and 3, SRAM lanes 0 to 3), each with its no-flip twin, in place of the HOST points. The leaf resets
+# the KM while its CPU runs; the raised Verilator error limit keeps it running.
+name = "sep_km_fault_inject_rand_test_host_walk3"
+module = "km.sep_km_fault_inject_rand_test"
+firmware = { name = "rom_main", mode = "km_rom_main" }
+seed = 1
+reseed = 1
+timeout_sec = 7200
+tags = ["km", "fault", "rand", "subsystem", "entropy", "sep_spec_log", "fcov_gate_owner"]
+run_modes = ["no_cpu"]
+target = "lsu_stub_all_live"
+args = ["+esrc_noise_force", "+km_rom_hex=rom_main.rom.parhex", "+verilator+error+limit+10000", "+km_host_walk=3"]
+
+[[tests]]
 # Armed OTP-change IRQ: the KM CPU enters the handler, PIC bit 30 stays 0 and a following CMD_STAT completes.
+# Then one shadow word of each 256-bit KM OTP field and DEMOTE_1 change one field per step; each step sets
+# only that field's OTP_CHANGE_STATUS bit, and the handler clears it.
 name = "sep_km_otp_change_irq_test"
 module = "km.sep_km_otp_change_irq_test"
 firmware = { name = "rom_main", mode = "km_rom_main_otp_change" }

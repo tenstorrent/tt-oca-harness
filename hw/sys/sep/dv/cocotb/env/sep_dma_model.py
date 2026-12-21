@@ -5,12 +5,14 @@
 Pure model: it reads no DUT signal. It states, for a transfer of ``total``
 bytes in chunks of ``chunk`` bytes at a transfer width of ``w`` bytes, the
 address of each transaction, the destination image the transfer leaves, and
-the write-strobe byte lanes of each write beat on the 64-bit DMA master.
+the write-strobe byte lanes of each write beat on the 64-bit DMA master
+(``hw/sys/sep/doc/dma.adoc:57-58``).
 
-``DmaZeroFill`` models a zero fill (CONTROL.OPCODE 4, ``dma.hjson``): no read,
-and each write beat clears the bytes it covers. Its final beat can be narrower
-than the width; the enabled memory range stops the fill at the first beat that
-leaves it, before that beat is written.
+``DmaZeroFill`` models a zero fill (CONTROL.OPCODE 4, ``dma.hjson``;
+``hw/sys/sep/doc/dma.adoc:95-98``): no read, and each write beat clears the
+bytes it covers. Its final beat can be narrower than the width
+(``dma.adoc:117-121``); the enabled memory range stops the fill at the first
+beat that leaves it, before that beat is written (``dma.adoc:102-108``).
 
 Transaction k runs from 0 to total/w - 1. Its chunk is j = floor(k*w/C) and
 its position in the chunk is p = k - j*C/w. The address of transaction k at a
@@ -18,9 +20,10 @@ side with base address ``base`` is:
 
 * INCREMENT=1, WRAP=1: base + p*w (each chunk starts again at base),
 * INCREMENT=1, WRAP=0: base + k*w,
-* INCREMENT=0: base, within one chunk, and on every chunk when WRAP=1. The
-  model does not cover INCREMENT=0 with WRAP=0 over two or more chunks, where
-  each chunk starts at the next chunk address.
+* INCREMENT=0, WRAP=1: base,
+* INCREMENT=0, WRAP=0: base + j*C (the address holds within a chunk and each
+  later chunk starts CHUNK_DATA_SIZE higher, ``secure_dma.rdl`` SRC_CONFIG and
+  DST_CONFIG WRAP; ``hw/sys/sep/doc/dma.adoc:29-33``).
 
 TRANSFER_WIDTH encodings 0, 1 and 2 select 1, 2 and 4 bytes per transaction
 (``dma.hjson``, TRANSFER_WIDTH). Transaction k reads w bytes at its source
@@ -54,7 +57,7 @@ def width_bytes(enc: int) -> int:
 def txn_addr(base: int, k: int, w: int, chunk: int, inc: bool, wrap: bool) -> int:
     """Address of transaction ``k`` at one side of the transfer."""
     if not inc:
-        return base
+        return base if wrap else base + ((k * w) // chunk) * chunk
     if wrap:
         j = (k * w) // chunk
         p = k - j * (chunk // w)
@@ -63,7 +66,12 @@ def txn_addr(base: int, k: int, w: int, chunk: int, inc: bool, wrap: bool) -> in
 
 
 def wstrb_lanes(addr: int, w: int, bus_bytes: int = BUS_BYTES) -> int:
-    """WSTRB byte lanes of a ``w``-byte write at ``addr`` on a ``bus_bytes`` bus."""
+    """WSTRB byte lanes of a ``w``-byte write at ``addr`` on a ``bus_bytes`` bus.
+
+    A narrow write enables the ``w`` byte lanes its address selects within the
+    beat (AMBA AXI protocol specification, IHI 0022, narrow transfers and write
+    strobes); the DMA master is 64 bits wide (``hw/sys/sep/doc/dma.adoc:57-58``).
+    """
     lane = addr % bus_bytes
     if lane + w > bus_bytes:
         raise ValueError(f"a {w}-byte write at 0x{addr:x} crosses a {bus_bytes}-byte beat")
@@ -162,19 +170,18 @@ class ZeroBeat:
 
     @property
     def wstrb(self) -> int:
-        """WSTRB byte lanes on the 64-bit DMA master."""
+        """WSTRB byte lanes on the 64-bit DMA master (IHI 0022 narrow transfers)."""
         return wstrb_lanes(self.addr, self.nbytes)
 
 
 @dataclass(frozen=True)
 class DmaZeroFill:
-    """One zero fill (OPCODE 4) as software programs it.
+    """One zero fill (OPCODE 4, ``hw/sys/sep/doc/dma.adoc:95-98``) as software programs it.
 
     A transfer of more than one chunk has a ``chunk`` that is a multiple of
     the width, so only the last beat of the transfer can be narrower than the
-    width. A destination that does not increment is limited to one chunk: at a
-    chunk end with INCREMENT=0 and WRAP=0 the engine advances DST_ADDR by
-    CHUNK_DATA_SIZE.
+    width; that beat covers only the remaining bytes and no byte past
+    TOTAL_DATA_SIZE is written (``dma.adoc:117-121``).
     """
 
     dst_base: int
@@ -192,8 +199,6 @@ class DmaZeroFill:
             raise ValueError(f"chunk {self.chunk} of a multi-chunk transfer is a multiple of {w}")
         if self.dst_base % w:
             raise ValueError(f"dst base 0x{self.dst_base:x} is not aligned to {w}")
-        if not self.dst_inc and self.chunk < self.total:
-            raise ValueError("a fixed destination is limited to one chunk")
 
     @property
     def w(self) -> int:
@@ -215,7 +220,8 @@ class DmaZeroFill:
         """The beats written under an enabled memory range [base, limit].
 
         The engine checks each beat before it writes it and stops at the first
-        beat whose bytes leave the range.
+        beat whose bytes leave the range; the beats before it remain
+        (``hw/sys/sep/doc/dma.adoc:102-108``).
         """
         out = []
         for beat in self.beats():
@@ -289,6 +295,10 @@ def _selftest() -> int:
     z = DmaXfer(0x10, 0x20, total=8, chunk=4, width_enc=1, src_wrap=True, dst_wrap=True)
     assert z.ar_addrs() == [0x10, 0x12, 0x10, 0x12]
     assert z.wstrbs() == [0x03, 0x0C, 0x03, 0x0C]
+    # INCREMENT=0, WRAP=0 at both sides: each chunk starts CHUNK_DATA_SIZE higher.
+    c = DmaXfer(0x100, 0x200, total=16, chunk=8, src_inc=False, dst_inc=False)
+    assert c.ar_addrs() == [0x100, 0x100, 0x108, 0x108]
+    assert c.aw_addrs() == [0x200, 0x200, 0x208, 0x208]
     # Wrap with one chunk equals no wrap.
     a = DmaXfer(0x0, 0x100, total=32, chunk=32, src_wrap=True)
     b = DmaXfer(0x0, 0x100, total=32, chunk=32)
@@ -319,6 +329,12 @@ def _selftest() -> int:
     # Width 2 wrapping at the destination: chunk 4 replays the first two halves.
     zw = DmaZeroFill(0x2000, total=8, chunk=4, width_enc=1, dst_wrap=True)
     assert [b.addr for b in zw.beats()] == [0x2000, 0x2002, 0x2000, 0x2002]
+    # INCREMENT=0 over three chunks of 8 at width 2: WRAP=1 holds one address,
+    # WRAP=0 starts each chunk 8 bytes higher.
+    zf = DmaZeroFill(0x3000, total=20, chunk=8, width_enc=1, dst_inc=False, dst_wrap=True)
+    assert [b.addr for b in zf.beats()] == [0x3000] * 10
+    zs = DmaZeroFill(0x3000, total=20, chunk=8, width_enc=1, dst_inc=False)
+    assert [b.addr for b in zs.beats()] == [0x3000] * 4 + [0x3008] * 4 + [0x3010] * 2
     # The range stops the fill at the first beat that leaves it.
     assert z4.beats_in_range(0x1000_0004, 0x1000_000B) == z4.beats()[:2]
     assert z4.beats_in_range(0x1000_0004, 0x1000_000D) == z4.beats()
@@ -331,7 +347,6 @@ def _selftest() -> int:
         lambda: width_bytes(3),
         lambda: DmaZeroFill(0x0, total=8, chunk=6),
         lambda: DmaZeroFill(0x0, total=12, chunk=10),
-        lambda: DmaZeroFill(0x0, total=16, chunk=8, dst_inc=False),
     ):
         try:
             bad()

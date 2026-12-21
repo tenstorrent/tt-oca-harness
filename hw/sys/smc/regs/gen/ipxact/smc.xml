@@ -1578,9 +1578,10 @@ ignored. Cleared only by the cold reset; survives the cool reset.</ipxact:descri
           <ipxact:field>
             <ipxact:name>isolate_req_flr_reset_counter_value</ipxact:name>
             <ipxact:description>Isolation sequence hold M: the number of reference clock cycles cool_reset_n stays
-asserted. A value of 0 prevents the sequence from starting, whatever
-ISOLATE_REQ_FLR_COUNTER_VALUE holds. Cleared only by the cold reset; survives the
-cool reset.</ipxact:description>
+asserted. While it is 0 a trigger still sets ISOLATE_REQ_SMC_REG, so the isolation
+requests are raised, but no timeout count runs and no cool reset is asserted,
+whatever ISOLATE_REQ_FLR_COUNTER_VALUE holds. Cleared only by the cold reset;
+survives the cool reset.</ipxact:description>
             <ipxact:bitOffset>0</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -9022,7 +9023,7 @@ Software masks those registers with this value. The maximum is 32.</ipxact:descr
           <ipxact:size>64</ipxact:size>
           <ipxact:field>
             <ipxact:name>size</ipxact:name>
-            <ipxact:description>Region size for SMC resources: 16MB (0x100_0000), fixed. It sizes both the local alias window at LOCAL_BASE and the global aperture at GLOBAL_BASE, so GLOBAL_BASE must be aligned to it. An inbound access at or above BASE + this size answers DECERR. The M-mode and Xvisor remap windows start at BASE + 0x100_0000, just past the window.</ipxact:description>
+            <ipxact:description>Region size for SMC resources: 16MB (0x100_0000), fixed. It sizes both the local alias window at LOCAL_BASE and the global aperture at GLOBAL_BASE, so GLOBAL_BASE must be aligned to it. An inbound access at or above BASE + this size answers DECERR. The M-mode and Xvisor remap windows start at BASE + 0x100_0000, just past the window. On both copies their remap region is (addr - 0xC100_0000)[22:20] for M-mode and (addr - 0xC180_0000)[22:20] for Xvisor. The global copy uses the same regions as the local copy only while GLOBAL_BASE is 8 MiB-aligned, which this alignment ensures.</ipxact:description>
             <ipxact:bitOffset>0</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -9183,7 +9184,7 @@ Software masks those registers with this value. The maximum is 32.</ipxact:descr
           </ipxact:field>
           <ipxact:field>
             <ipxact:name>uart_cg_en</ipxact:name>
-            <ipxact:description>Clock gate enable for UART. While set, every new access to the SMC_UART_WRAP window answers SLVERR with read data 0xBADCAB1E, and the UART peripheral clock stops once every access already handed to the peripheral has completed.</ipxact:description>
+            <ipxact:description>Clock gate enable for UART. While set, every new access to the SMC_UART_WRAP window answers SLVERR with read data 0xBADCAB1E, and the UART peripheral clock stops once every access already handed to the peripheral has completed and no log-engine fetch is outstanding.</ipxact:description>
             <ipxact:bitOffset>12</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -35171,10 +35172,14 @@ is discarded.</ipxact:description>
           <ipxact:size>64</ipxact:size>
           <ipxact:field>
             <ipxact:name>vector</ipxact:name>
-            <ipxact:description>Boot address of core n, one register per core. Core n starts fetching here each
-time its reset releases, including the release when a warm reset ends, so a
-write takes effect at that core's next reset release; bit 0 is ignored. The
-register is on the primary reset and keeps its value across a warm reset.</ipxact:description>
+            <ipxact:description>Boot address of core n, one register per core. Until software writes it, the
+register reads the boot address the integration selects; the reset value is the
+address used when the integration selects none. Core n starts fetching here
+each time its reset releases, including the release when a warm reset ends, so
+a write takes effect at that core's next reset release; bit 0 is ignored. A
+written value survives a warm reset, and a cold or cool reset returns the
+register to the selected address. While RESET_VECTOR_LOCK is set, a write
+completes and changes nothing.</ipxact:description>
             <ipxact:bitOffset>0</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -35432,6 +35437,28 @@ timeout_value and remains high until the request is deasserted. Set in both mode
           </ipxact:field>
         </ipxact:register>
         <ipxact:register>
+          <ipxact:name>RESET_VECTOR_LOCK</ipxact:name>
+          <ipxact:addressOffset>'h38</ipxact:addressOffset>
+          <ipxact:size>64</ipxact:size>
+          <ipxact:field>
+            <ipxact:name>reset_vector_lock</ipxact:name>
+            <ipxact:description>Write lock for every RESET_VECTOR. Writing 1 sets it, and every later RESET_VECTOR
+write then completes with OKAY and changes neither the register nor the core's
+boot address, until a cold or cool reset clears the lock. A warm reset keeps
+the lock and the locked values. Set it only once software has finished writing
+RESET_VECTOR.</ipxact:description>
+            <ipxact:bitOffset>0</ipxact:bitOffset>
+            <ipxact:resets>
+              <ipxact:reset>
+                <ipxact:value>'h0</ipxact:value>
+              </ipxact:reset>
+            </ipxact:resets>
+            <ipxact:bitWidth>1</ipxact:bitWidth>
+            <ipxact:access>read-write</ipxact:access>
+            <ipxact:modifiedWriteValue>oneToSet</ipxact:modifiedWriteValue>
+          </ipxact:field>
+        </ipxact:register>
+        <ipxact:register>
           <ipxact:name>REFERENCE_COUNTER</ipxact:name>
           <ipxact:addressOffset>'h40</ipxact:addressOffset>
           <ipxact:size>64</ipxact:size>
@@ -35653,6 +35680,8 @@ test control values to firmware.</ipxact:description>
           </ipxact:field>
           <ipxact:field>
             <ipxact:name>num_ext_interrupts</ipxact:name>
+            <ipxact:description>Number of smc_ext_interrupts_i inputs, as a count. They are the lowest
+lines of the num_cpu_interrupts CPU interrupt lines.</ipxact:description>
             <ipxact:bitOffset>8</ipxact:bitOffset>
             <ipxact:bitWidth>9</ipxact:bitWidth>
             <ipxact:volatile>true</ipxact:volatile>
@@ -35660,6 +35689,8 @@ test control values to firmware.</ipxact:description>
           </ipxact:field>
           <ipxact:field>
             <ipxact:name>num_cpu_interrupts</ipxact:name>
+            <ipxact:description>Number of interrupt lines from the SMC to the CPU cluster, as a count: the
+external inputs followed by the SMC-internal sources.</ipxact:description>
             <ipxact:bitOffset>17</ipxact:bitOffset>
             <ipxact:bitWidth>9</ipxact:bitWidth>
             <ipxact:volatile>true</ipxact:volatile>
@@ -35675,6 +35706,7 @@ test control values to firmware.</ipxact:description>
           </ipxact:field>
           <ipxact:field>
             <ipxact:name>no_output_remap</ipxact:name>
+            <ipxact:description>1 when the SMC is built without output address remapping.</ipxact:description>
             <ipxact:bitOffset>32</ipxact:bitOffset>
             <ipxact:bitWidth>1</ipxact:bitWidth>
             <ipxact:volatile>true</ipxact:volatile>
@@ -35682,6 +35714,7 @@ test control values to firmware.</ipxact:description>
           </ipxact:field>
           <ipxact:field>
             <ipxact:name>num_cores</ipxact:name>
+            <ipxact:description>Number of CPU cores, as a count.</ipxact:description>
             <ipxact:bitOffset>33</ipxact:bitOffset>
             <ipxact:bitWidth>3</ipxact:bitWidth>
             <ipxact:volatile>true</ipxact:volatile>
@@ -35689,6 +35722,7 @@ test control values to firmware.</ipxact:description>
           </ipxact:field>
           <ipxact:field>
             <ipxact:name>mailbox_depth</ipxact:name>
+            <ipxact:description>Entries per mailbox, as a count.</ipxact:description>
             <ipxact:bitOffset>36</ipxact:bitOffset>
             <ipxact:bitWidth>4</ipxact:bitWidth>
             <ipxact:volatile>true</ipxact:volatile>
@@ -35696,6 +35730,7 @@ test control values to firmware.</ipxact:description>
           </ipxact:field>
           <ipxact:field>
             <ipxact:name>num_mailboxes</ipxact:name>
+            <ipxact:description>Number of mailboxes, as a count.</ipxact:description>
             <ipxact:bitOffset>40</ipxact:bitOffset>
             <ipxact:bitWidth>6</ipxact:bitWidth>
             <ipxact:volatile>true</ipxact:volatile>
@@ -35752,7 +35787,7 @@ The written value is treated as a signed number using 2s compliment.</ipxact:des
           <ipxact:size>64</ipxact:size>
           <ipxact:field>
             <ipxact:name>dummy_rom_word_0</ipxact:name>
-            <ipxact:description>Word 0 of a park loop for a core whose RESET_VECTOR points at DUMMY_ROM_0: the loop points mtvec at its own wfi, masks interrupts and waits. The words are writable by design with no lock, so software may replace the loop; a master that can write them can also write RESET_VECTOR and RESET_CTRL.</ipxact:description>
+            <ipxact:description>Word 0 of a park loop for a core whose RESET_VECTOR points at DUMMY_ROM_0: the loop points mtvec at its own wfi, masks interrupts and waits. The words are writable by design with no lock, so software may replace the loop; a master that can write them can also write RESET_CTRL, and RESET_VECTOR while RESET_VECTOR_LOCK is clear.</ipxact:description>
             <ipxact:bitOffset>0</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -35769,7 +35804,7 @@ The written value is treated as a signed number using 2s compliment.</ipxact:des
           <ipxact:size>64</ipxact:size>
           <ipxact:field>
             <ipxact:name>dummy_rom_word_1</ipxact:name>
-            <ipxact:description>Word 1 of a park loop for a core whose RESET_VECTOR points at DUMMY_ROM_0: the loop points mtvec at its own wfi, masks interrupts and waits. The words are writable by design with no lock, so software may replace the loop; a master that can write them can also write RESET_VECTOR and RESET_CTRL.</ipxact:description>
+            <ipxact:description>Word 1 of a park loop for a core whose RESET_VECTOR points at DUMMY_ROM_0: the loop points mtvec at its own wfi, masks interrupts and waits. The words are writable by design with no lock, so software may replace the loop; a master that can write them can also write RESET_CTRL, and RESET_VECTOR while RESET_VECTOR_LOCK is clear.</ipxact:description>
             <ipxact:bitOffset>0</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -35786,7 +35821,7 @@ The written value is treated as a signed number using 2s compliment.</ipxact:des
           <ipxact:size>64</ipxact:size>
           <ipxact:field>
             <ipxact:name>dummy_rom_word_2</ipxact:name>
-            <ipxact:description>Word 2 of a park loop for a core whose RESET_VECTOR points at DUMMY_ROM_0: the loop points mtvec at its own wfi, masks interrupts and waits. The words are writable by design with no lock, so software may replace the loop; a master that can write them can also write RESET_VECTOR and RESET_CTRL.</ipxact:description>
+            <ipxact:description>Word 2 of a park loop for a core whose RESET_VECTOR points at DUMMY_ROM_0: the loop points mtvec at its own wfi, masks interrupts and waits. The words are writable by design with no lock, so software may replace the loop; a master that can write them can also write RESET_CTRL, and RESET_VECTOR while RESET_VECTOR_LOCK is clear.</ipxact:description>
             <ipxact:bitOffset>0</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -35803,7 +35838,7 @@ The written value is treated as a signed number using 2s compliment.</ipxact:des
           <ipxact:size>64</ipxact:size>
           <ipxact:field>
             <ipxact:name>dummy_rom_word_3</ipxact:name>
-            <ipxact:description>Word 3 of a park loop for a core whose RESET_VECTOR points at DUMMY_ROM_0: the loop points mtvec at its own wfi, masks interrupts and waits. The words are writable by design with no lock, so software may replace the loop; a master that can write them can also write RESET_VECTOR and RESET_CTRL.</ipxact:description>
+            <ipxact:description>Word 3 of a park loop for a core whose RESET_VECTOR points at DUMMY_ROM_0: the loop points mtvec at its own wfi, masks interrupts and waits. The words are writable by design with no lock, so software may replace the loop; a master that can write them can also write RESET_CTRL, and RESET_VECTOR while RESET_VECTOR_LOCK is clear.</ipxact:description>
             <ipxact:bitOffset>0</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -44059,6 +44094,7 @@ reaches termination value.</ipxact:description>
             </ipxact:field>
             <ipxact:field>
               <ipxact:name>Trdstramstartlow</ipxact:name>
+              <ipxact:description>Bits [31:2] of the window start address. While Trdstrammode is 0 (RAM mode), a write of a value greater than the trace RAM size in bytes stores the RAM size, and the sink uses the RAM size in place of a greater value stored in memory mode.</ipxact:description>
               <ipxact:bitOffset>2</ipxact:bitOffset>
               <ipxact:resets>
                 <ipxact:reset>
@@ -44076,6 +44112,7 @@ reaches termination value.</ipxact:description>
             <ipxact:size>32</ipxact:size>
             <ipxact:field>
               <ipxact:name>Trdstramstarthigh</ipxact:name>
+              <ipxact:description>Bits [63:32] of the window start address, which memory mode uses. While Trdstrammode is 0 (RAM mode), a write is ignored.</ipxact:description>
               <ipxact:bitOffset>0</ipxact:bitOffset>
               <ipxact:resets>
                 <ipxact:reset>
@@ -44104,6 +44141,7 @@ reaches termination value.</ipxact:description>
             </ipxact:field>
             <ipxact:field>
               <ipxact:name>Trdstramlimitlow</ipxact:name>
+              <ipxact:description>Bits [31:2] of the window limit address. While Trdstrammode is 0 (RAM mode), a write of a value greater than the trace RAM size in bytes stores the RAM size, and the sink uses the RAM size in place of a greater value stored in memory mode.</ipxact:description>
               <ipxact:bitOffset>2</ipxact:bitOffset>
               <ipxact:resets>
                 <ipxact:reset>
@@ -44121,6 +44159,7 @@ reaches termination value.</ipxact:description>
             <ipxact:size>32</ipxact:size>
             <ipxact:field>
               <ipxact:name>Trdstramlimithigh</ipxact:name>
+              <ipxact:description>Bits [63:32] of the window limit address, which memory mode uses. While Trdstrammode is 0 (RAM mode), a write is ignored.</ipxact:description>
               <ipxact:bitOffset>0</ipxact:bitOffset>
               <ipxact:resets>
                 <ipxact:reset>

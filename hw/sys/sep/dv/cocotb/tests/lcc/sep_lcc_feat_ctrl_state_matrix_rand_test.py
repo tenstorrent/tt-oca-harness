@@ -80,10 +80,15 @@ OR-merged with the writes of the leaf).
                     used"). The random sequence draws ``rsvd.<k>`` writes of one
                     bit k in [63:2]. The model holds the marker bits of
                     CHK-DEMOTE-MARK. The write response is not graded.
-                    A write of both bits while ``lock`` is 0 has no stated demote
-                    golden: its demote bit is logged (``OBS-DEMOTE-LOCK-ONE-WRITE``,
-                    every both-bits write) and the model takes the readback; the lock
-                    bit and ``FEAT_CTRL`` stay graded.
+                    A write of both bits while ``lock`` is 0 sets ``demote`` and
+                    ``lock`` together in the model, so this check grades that
+                    ``demote`` bit too.
+  CHK-DEMOTE-LOCK-ONE-WRITE
+                    leg B: after each write of both bits made while ``lock`` is 0,
+                    the register reads ``demote`` 1 and ``lock`` 1: while ``lock`` is
+                    zero firmware can set ``demote``, and the lock can commit a
+                    demoted state (``lifecycle_controller.adoc:437-441``). A write of
+                    both bits with ``lock`` already 1 logs no line of this check.
   CHK-DEMOTE-ENC    leg B: each output pair is complementary, the pair of a demoted
                     register differs from the undemoted reference pair and an
                     undemoted register keeps it, and each lock probe equals the lock
@@ -98,7 +103,13 @@ OR-merged with the writes of the leaf).
                     and in leg B when it demotes DEMOTE_2. A required cell that the
                     leaf does not reach is a FAIL line (``reason=not_reached``).
   CHK-DEMOTE-RESET  leg B: after each cold reset both registers read 0, and
-                    ``FEAT_CTRL`` and both pairs equal the undemoted reference.
+                    ``FEAT_CTRL`` and both pairs equal the undemoted reference
+                    (``lifecycle_controller.adoc:460-461``; ``rsvd`` reset 0x0,
+                    ``sep_lifecycle_ctrl.rdl`` DEMOTE). Each reset follows a
+                    non-zero demote and lock vector, except ``stage=clear``, which
+                    follows the all-zero vector of cell 00 (vector 0 expected) with
+                    ``rsvd`` bit 63 set in both registers (control
+                    ``CTRL-DEMOTE-RESET-ARMED``: both read back nonzero, vector 0).
   CHK-DEMOTE-OTP    leg B: the ``LC_STATE`` shadow word equals the staged byte
                     ``{~r, r}`` (and keeps its leg B start value) after
                     every operation and every sense, no bank bit changes
@@ -214,6 +225,8 @@ RSVD_BITS = tuple(b for b in range(64) if (RSVD_MASK >> b) & 1)
 # Marker bits sit in the upper 32-bit lane: the FCOV write class of a DEMOTE write
 # (sep_lc_demote_lock_cg) reads the low lane, which then carries the op value alone.
 MARK_BITS = tuple(b for b in RSVD_BITS if b >= 32)
+# rsvd bit both DEMOTE registers hold before the stage=clear cold reset.
+CLEAR_ARM_BIT = 1 << MARK_BITS[-1]
 # Salt of the marker-bit stream; the leaf plan draws nothing from it.
 _MARK_SALT = 0x4D41_524B_4445_4D4F
 # Salt of the leg A fill and past-end stream.
@@ -301,6 +314,10 @@ def gate_bound_graded(p) -> bool:
 class sep_lcc_feat_ctrl_state_matrix_rand_test(StrapHold, sep_base_test):
     """FEAT_CTRL, demotion, disable-vector owners and DFT fuse ports follow the profile."""
 
+    # A +sep_efuse_preload entry names the t=0 image of its pinned plan; the base
+    # test fails CTRL-EFUSE-PRELOAD-IMAGE when the image differs from that file.
+    efuse_preload_is_image = True
+
     required_evidence = (
         "CHK-FEAT-CELL",
         "CHK-LC-STATE-PORT",
@@ -352,10 +369,9 @@ class sep_lcc_feat_ctrl_state_matrix_rand_test(StrapHold, sep_base_test):
     def _apply_op(self, reg: int, op: str) -> None:
         """RW1S golden (sep_lifecycle_ctrl.adoc DEMOTE_1/2; lifecycle_controller.adoc,
         Programming and Locking): demote sets only while lock is 0, lock always sets,
-        a zero write changes nothing. A write of both bits sets lock; its demote bit is
-        stated only when lock is already 1 (no change). With lock 0 the demote bit is
-        open: ``_cycle`` takes it from the readback."""
-        self.open_demote = None
+        a zero write changes nothing. A write of both bits with lock 0 sets both
+        (lifecycle_controller.adoc:437-441); with lock 1 it changes nothing."""
+        self.both_unlocked = None
         if op.startswith("rsvd."):
             self.rsvd[reg] |= _op_value(op) & RSVD_MASK
         elif op == "demote" and not self.dem[reg][1]:
@@ -364,7 +380,8 @@ class sep_lcc_feat_ctrl_state_matrix_rand_test(StrapHold, sep_base_test):
             self.dem[reg][1] = 1
         elif op == "both":
             if not self.dem[reg][1]:
-                self.open_demote = reg
+                self.both_unlocked = reg
+                self.dem[reg][0] = 1
             self.dem[reg][1] = 1
 
     async def _feat(self) -> tuple[int, int]:
@@ -404,7 +421,7 @@ class sep_lcc_feat_ctrl_state_matrix_rand_test(StrapHold, sep_base_test):
         self.cfg.reset_done.set()
         self.sip_m, self.sys_m = self.p.sip_dis, self.p.sys_dis
         self.dem = {1: [0, 0], 2: [0, 0]}
-        self.open_demote: int | None = None
+        self.both_unlocked: int | None = None
         self.rsvd = {1: 0, 2: 0}
         self.sdis = 0
 
@@ -715,30 +732,23 @@ class sep_lcc_feat_ctrl_state_matrix_rand_test(StrapHold, sep_base_test):
         diff = self.bank.diff_since(self.snap)
         progs = self.shim.programs_since(self.otp_mark)
         got = {1: r1, 2: r2}
-        ungraded = {1: 0, 2: 0}
-        if op == "both":
-            self.chk.obs(
+        if op == "both" and self.both_unlocked is not None:
+            self.chk.ok(
                 "DEMOTE-LOCK-ONE-WRITE",
+                got[reg] & (DEMOTE_BIT | LOCK_BIT) == DEMOTE_BIT | LOCK_BIT,
                 reg=reg,
-                pre_lock=int(self.open_demote is None),
+                pre_lock=0,
                 demote_rd=int(bool(got[reg] & DEMOTE_BIT)),
                 lock_rd=int(bool(got[reg] & LOCK_BIT)),
                 feat=f"0x{feat:016x}",
                 probe=f"0x{probe:016x}",
             )
-        if self.open_demote is not None:
-            # The demote bit of a both-bits write with lock 0 has no stated golden: the
-            # model takes the readback, and the lock bit and FEAT_CTRL stay graded.
-            self.dem[self.open_demote][0] = int(bool(got[self.open_demote] & DEMOTE_BIT))
-            ungraded[self.open_demote] = DEMOTE_BIT
-            self.open_demote = None
+            self.both_unlocked = None
         row = self._golden()
         exp = {1: self._dem_value(1), 2: self._dem_value(2)}
         self.chk.ok(
             "DEMOTE-STEP",
-            all((got[r] ^ exp[r]) & ~ungraded[r] == 0 for r in (1, 2))
-            and feat == row.value
-            and probe == row.value,
+            all(got[r] == exp[r] for r in (1, 2)) and feat == row.value and probe == row.value,
             step=step,
             reg=reg if reg is not None else "na",
             op=OP_NAME.get(op, op) if op else "none",
@@ -825,8 +835,37 @@ class sep_lcc_feat_ctrl_state_matrix_rand_test(StrapHold, sep_base_test):
         )
         return got
 
+    async def _arm_clear_reset(self) -> None:
+        """Set ``CLEAR_ARM_BIT`` of both DEMOTE registers before the ``stage=clear`` reset.
+
+        ``rsvd`` is write-one-to-set with RDL reset 0x0 (``sep_lifecycle_ctrl.rdl``
+        DEMOTE ``rsvd [63:2] = 0x0``) and ``demote`` and ``lock`` stay 0, so the
+        vector stays 0 and both registers are nonzero before the reset. The writes
+        run with the owner window closed and fill no DEMOTE write cell.
+        """
+        close_graded_window(self.logger)
+        got = {}
+        for reg in (1, 2):
+            await self.fd.wr_graded_by_readback(DEMOTE_ADDR[reg], CLEAR_ARM_BIT, length=8)
+            self.rsvd[reg] |= CLEAR_ARM_BIT
+            got[reg] = await self.fd.rd64(DEMOTE_ADDR[reg])
+        open_graded_window(TEST, self.logger)
+        exp = {r: self._dem_value(r) for r in (1, 2)}
+        self.chk.ctrl(
+            "DEMOTE-RESET-ARMED",
+            self._vec() == 0 and all(got[r] == exp[r] != 0 for r in (1, 2)),
+            vec=f"0x{self._vec():x}",
+            demote_1=f"0x{got[1]:016x}",
+            demote_2=f"0x{got[2]:016x}",
+            exp_1=f"0x{exp[1]:016x}",
+            exp_2=f"0x{exp[2]:016x}",
+        )
+
     async def _reset_check(self, stage: str) -> None:
+        """Cold reset, then CHK-DEMOTE-RESET. ``stage`` ``clear`` follows vector 0."""
         vec = self._vec()
+        vec_ok = vec == 0 if stage == "clear" else vec != 0
+        model_before = self._dem_value(1) | self._dem_value(2)
         await self._cold_reset()
         r1 = await self.fd.rd64(DEMOTE_ADDR[1])
         r2 = await self.fd.rd64(DEMOTE_ADDR[2])
@@ -842,7 +881,7 @@ class sep_lcc_feat_ctrl_state_matrix_rand_test(StrapHold, sep_base_test):
         )
         self.chk.ok(
             "DEMOTE-RESET",
-            vec != 0
+            vec_ok
             and r1 == 0
             and r2 == 0
             and feat == self.ref_feat
@@ -850,10 +889,12 @@ class sep_lcc_feat_ctrl_state_matrix_rand_test(StrapHold, sep_base_test):
             and pairs == (self.ref_pairs[1], self.ref_pairs[2]),
             stage=stage,
             vec_before=f"0x{vec:x}",
+            regs_before=f"0x{model_before:x}",
             regs=f"0x{r1 | r2:x}",
             feat=f"0x{feat:016x}",
             feat_ref=f"0x{self.ref_feat:016x}",
             pairs_ref=int(pairs == (self.ref_pairs[1], self.ref_pairs[2])),
+            contract="lifecycle_controller.adoc:460-461",
         )
 
     async def _leg_b(self) -> None:
@@ -890,8 +931,10 @@ class sep_lcc_feat_ctrl_state_matrix_rand_test(StrapHold, sep_base_test):
             self.ref_feat,
         )
 
-        # Cell walk: 00, 10, 11, reset; 01, reset.
+        # Cell walk: 00, reset; 10, 11, reset; 01, reset.
         await self._cycle("cell00", None, None)
+        await self._arm_clear_reset()
+        await self._reset_check("clear")
         await self._write_demote(1, "demote")
         await self._cycle("cell10", 1, "demote")
         await self._write_demote(2, "demote")
@@ -1333,7 +1376,7 @@ class sep_lcc_feat_ctrl_state_matrix_rand_test(StrapHold, sep_base_test):
         self.fd = SepEfuseFd(self)
         self.sip_m, self.sys_m = p.sip_dis, p.sys_dis
         self.dem = {1: [0, 0], 2: [0, 0]}
-        self.open_demote: int | None = None
+        self.both_unlocked: int | None = None
         self.rsvd = {1: 0, 2: 0}
         self.sdis = 0
         self.ref_pairs = None

@@ -42,7 +42,10 @@ on ``sd[0]``; in x1 the host sends on ``sd[0]`` and receives on ``sd[1]``. Tx da
 segment hold lane 0 at 1, 0, 1, 0 on successive clocks, so the data-edge check
 has its changes by construction.
 
-Checks (one PASS line per mode cell, each with ``mode=<cpol><cpha><fullcyc>``):
+Checks. Each mode-cell and bidirectional line carries ``mode=<cpol><cpha><fullcyc>``
+and ``width=``; each CHK-SPI-FULLCYC line carries ``width=``, ``cpol=``, ``cpha=``
+and ``fullcyc=``. The run-scope lines carry neither: CHK-SPI-CTRL-OE with
+``scope=run``, CHK-SPI-WIRE, CHK-SPI-BYTEORDER and the scoreboard's CHK-SPI-SB-FRAME.
 
 * CHK-SPI-IDLE-LEVEL: sck sits at CPOL in every chip-select-high window of the
   graded pair that starts after the first transaction ends. Control: sck
@@ -50,14 +53,20 @@ Checks (one PASS line per mode cell, each with ``mode=<cpol><cpha><fullcyc>``):
 * CHK-SPI-CTRL-OE: with CONTROL.OUTPUT_EN = 1, ``spi_cs_oe_o`` = 1 and
   ``spi_sck_oe_o`` = 1 on every sampled clock of the two chip-select-low
   windows of the graded pair and of every chip-select-high window after the
-  first of them (gap and the windows that follow). Source
+  first of them (gap and the windows that follow), one line per mode cell.
+  After the last leg, one ``scope=run`` line grades every chip-select-low and
+  chip-select-high window that starts after the bring-up CONTROL write: the
+  control pairs, the ratio leg, the bidirectional frames and the FULLCYC
+  frames and the gaps between them. That line needs at least as many
+  chip-select-low windows as COMMAND writes issued, else CTRL-MISSING. Source
   ``vendor/lowRISC/opentitan/upstream/hw/ip/spi_host/data/spi_host.hjson:222-224``
   (CONTROL.OUTPUT_EN): "Enable the SPI host output buffers for the sck, csb,
   and sd lines." Control: before the bring-up CONTROL write sets OUTPUT_EN,
-  both enables read 0 (``doc/integrator/src/smu-sep.adoc:372-373``: the host
+  both enables read 0 (``doc/integrator/src/smu-sep.adoc:418-420``: the host
   "drives no pad until software sets its ``CONTROL.OUTPUT_EN``"), else
   CTRL-MISSING.
-* CHK-SPI-PERIOD: every sck period of the graded pair is 2*(CLKDIV+1) clocks.
+* CHK-SPI-PERIOD: every sck period of the graded pair, and of each bidirectional
+  frame (``leg=bidir``), is 2*(CLKDIV+1) clocks.
 * CHK-SPI-RATIO: period_a*(b+1) equals period_b*(a+1).
 * CHK-SPI-CSN: lead and trail of each graded transaction are at least
   (CSNLEAD+1) and (CSNTRAIL+1) times (CLKDIV+1) clocks, and the chip-select-high
@@ -127,11 +136,29 @@ Checks (one PASS line per mode cell, each with ``mode=<cpol><cpha><fullcyc>``):
 * CHK-SPI-RX-WORDS: after each pair the RXDATA drain (reads until
   RXEMPTY=1) gives exactly ceil(n/4) words for an Rx segment of n bytes, and no
   word when the Rx COMMAND was not written. A surplus or a missing word fails.
+* CHK-SPI-BIDIR: after the two mode cells, one x1 bidirectional segment
+  (COMMAND.DIRECTION = 3, SPEED = 0, LEN = 3, one TXDATA word) in each of the
+  seven modes {CPOL, CPHA, FULLCYC} other than 000, at CLKDIV 1. DIRECTION 3 is
+  "Bidirectional Tx/Rx (Standard SPI mode only)"
+  (``vendor/lowRISC/opentitan/overlay/regs/spi_controller/regs/gen/adoc/spi_controller.adoc:210-212``),
+  and the host "will store one byte in the RX FIFO for each byte transmitted
+  from the TX FIFO"
+  (``vendor/lowRISC/opentitan/upstream/hw/ip/spi_host/doc/theory_of_operation.md:140``):
+  the drain gives one word whose bytes equal the bytes the responder drove on
+  ``sd[1]``, and the wire decode of ``sd[0]`` equals the TXDATA bytes
+  (CHK-SPI-SB-FRAME). At FULLCYC 1 the host samples a full cycle after its
+  shift edge (``spi_controller.adoc:150-165``), so the responder gives late
+  beats as in CHK-SPI-FULLCYC, and the RX side is graded on RXDATA only (the
+  wire decode at the sample edge reads those beats one beat late). The TX and
+  RX bytes come from a stream salted from the seed, so the FULLCYC leg keeps
+  its draws. Each bidirectional frame is also graded by CHK-SPI-PERIOD and by
+  the CHK-SPI-CSN lead and trail minimums (``leg=bidir``, CSNLEAD = CSNTRAIL =
+  0, so each is at least one half sck cycle, CLKDIV+1 clocks), with both
+  chip-select and clock output enables on in the frame.
 
-Every CHK line carries ``width=x1|x2|x4``.
-
-Graded window: owner code of this test for the graded pair, the ratio leg and
-the data-edge grade; closed for bring-up and every control pair.
+Graded window: owner code of this test for the graded pair, the ratio leg, the
+data-edge grade and the bidirectional leg; closed for bring-up and every control
+pair.
 
 Run mode: ``no_cpu``, ``lsu_stub_all_live``, ``+skip_fuse_sense``,
 ``+sep_spi_four_lane``, no ``rst_ni`` pulse. Every random value is a pure function of the seed (``SepSeededRng``).
@@ -170,7 +197,14 @@ from seq_lib.sep_spi_host_csr_seq import (
     ERR_STATUS_MASK,
     ERROR_STATUS,
 )
-from seq_lib.sep_spi_host_ops import DIR_RX, DIR_TX, SepSpiHostOps, command_word, configopts_word
+from seq_lib.sep_spi_host_ops import (
+    DIR_BIDIR,
+    DIR_RX,
+    DIR_TX,
+    SepSpiHostOps,
+    command_word,
+    configopts_word,
+)
 
 TEST = "sep_spi_pad_timing_cfg_rand_test"
 
@@ -199,6 +233,13 @@ EXTRA_TX_FRAMES = 0
 # before the first CONTROL write that sets it (the control).
 EXP_CTRL_OE = (1, 1)
 EXP_PRE_ENABLE_OE = (0, 0)
+
+# Bidirectional leg: one x1 segment per mode other than 000. CLKDIV 1 is the
+# lowest value at which the late responder of the FULLCYC 1 modes lands its beat
+# before the next sck edge. Its bytes come from a salted stream.
+BIDIR_BYTES = 4
+BIDIR_CLKDIV = 1
+BIDIR_SALT = 0x4249_4449
 
 # Bounds. Each expiry fails the check that the wait feeds.
 QUEUE_POLLS = 64
@@ -290,6 +331,7 @@ class sep_spi_pad_timing_cfg_rand_test(sep_base_test):
         "CHK-SPI-FULLCYC",
         "CHK-SPI-CTRL-OE",
         "CHK-SPI-BYTEORDER",
+        "CHK-SPI-BIDIR",
     )
 
     def _plan(self, seed: int) -> list[Cell]:
@@ -394,6 +436,7 @@ class sep_spi_pad_timing_cfg_rand_test(sep_base_test):
         fmark = self.sb.frame_mark()
         mark = pads.mark()
         await ops.issue_command(command_word(tx_bytes - 1, speed=speed, direction=DIR_TX))
+        self.frames_issued += 1
         queued = None
         for _ in range(QUEUE_POLLS):
             st = await ops.read_status()
@@ -402,6 +445,7 @@ class sep_spi_pad_timing_cfg_rand_test(sep_base_test):
                     COMMAND,
                     command_word(len(rx) - 1 + RX_EXTRA_BYTES, speed=speed, direction=DIR_RX),
                 )
+                self.frames_issued += 1
                 queued = st
                 self.status_byteorder = st.byteorder
                 break
@@ -451,6 +495,7 @@ class sep_spi_pad_timing_cfg_rand_test(sep_base_test):
         await ops.issue_command(
             command_word(RATIO_TX_BYTES - 1, speed=SPEED[width], direction=DIR_TX)
         )
+        self.frames_issued += 1
         wins = await ops.wait_segment_done(pads, mark, windows=1, bound_clks=PAIR_BOUND_CLKS)
         if leg is not None:
             self._expect(fmark, (width, "tx", tx), leg=leg)
@@ -589,11 +634,11 @@ class sep_spi_pad_timing_cfg_rand_test(sep_base_test):
         self.logger.info("CHK-SPI-CTRL-OE PASS %s", line_oe)
         self.ran.add("CHK-SPI-CTRL-OE")
         self.logger.info(
-            "CHK-SPI-IDLE-LEVEL PASS seed=%d cpol=%d level=%d windows=%d control_toggles=%d "
+            "CHK-SPI-IDLE-LEVEL PASS seed=%d cpol=%d level=%s windows=%d control_toggles=%d "
             "mode=%s width=x%d",
             seed,
             c.cpol,
-            c.cpol,
+            sorted(levels),
             len(highs),
             min(toggles),
             c.mode,
@@ -610,12 +655,12 @@ class sep_spi_pad_timing_cfg_rand_test(sep_base_test):
         if not periods or bad:
             raise AssertionError(f"CHK-SPI-PERIOD FAIL {line}")
         self.logger.info(
-            "CHK-SPI-PERIOD PASS seed=%d clkdiv=%d periods=%d period_clk=%d expect=%d mode=%s "
+            "CHK-SPI-PERIOD PASS seed=%d clkdiv=%d periods=%d period_clk=%s expect=%d mode=%s "
             "width=x%d",
             seed,
             c.a,
             len(periods),
-            exp_p,
+            sorted(set(periods)),
             exp_p,
             c.mode,
             w,
@@ -762,6 +807,105 @@ class sep_spi_pad_timing_cfg_rand_test(sep_base_test):
         await spi_lane_fcov(TEST, "data", lanes=w, rx=False)
         await spi_lane_fcov(TEST, "data", lanes=w, rx=True)
 
+    # ---- bidirectional segments ------------------------------------------
+    async def _bidir_leg(self) -> None:
+        """CHK-SPI-BIDIR: one x1 bidirectional segment in each mode other than 000.
+
+        The TX bytes are graded on the wire decode of ``sd[0]`` (CHK-SPI-SB-FRAME)
+        and the RXDATA bytes against the bytes the responder drove. At FULLCYC 0 the
+        wire decode of ``sd[1]`` is graded too; at FULLCYC 1 the responder beats are
+        late, so RXDATA is the graded RX side. CHK-SPI-PERIOD and the CHK-SPI-CSN
+        lead and trail minimums grade each frame at the CLKDIV and CSN values the
+        leg writes.
+        """
+        seed, ops, pads = self.seed, self.ops, self.pads
+        rng = SepSeededRng(seed ^ BIDIR_SALT)
+        sb = SepSpiScoreboard(self.wire, None, self.logger, seed=seed, order=self.order)
+        lines = []
+        open_graded_window(TEST, self.logger)
+        try:
+            for m in range(1, 8):
+                cpol, cpha, fullcyc = (m >> 2) & 1, (m >> 1) & 1, m & 1
+                mode = f"{cpol}{cpha}{fullcyc}"
+                tx = bytes(rng.getrandbits(8) for _ in range(BIDIR_BYTES))
+                # The first RX bit is 1, so a read one beat late differs.
+                rx = bytes([rng.getrandbits(8) | 0x80, *(rng.getrandbits(8) for _ in range(3))])
+                self.wire.set_mode(cpol, cpha)
+                self.rsp.set_mode(cpol, cpha)
+                self.rsp.set_late(bool(fullcyc))
+                await ops.write_configopts(
+                    configopts_word(clkdiv=BIDIR_CLKDIV, fullcyc=fullcyc, cpha=cpha, cpol=cpol)
+                )
+                pads.set_idle_level(cpol)
+                for word in pack_tx_words(tx):
+                    await ops.push_tx(word)
+                self.rsp.queue_rx(rx, 1)
+                self.rsp.expect_segments([("bidir", 1, BIDIR_BYTES)])
+                fmark = sb.frame_mark()
+                mark = pads.mark()
+                await ops.issue_command(
+                    command_word(BIDIR_BYTES - 1, speed=SPEED[1], direction=DIR_BIDIR)
+                )
+                self.frames_issued += 1
+                (win,) = await ops.wait_segment_done(
+                    pads, mark, windows=1, bound_clks=PAIR_BOUND_CLKS
+                )
+                words = await ops.drain_rx()
+                exp_words = (BIDIR_BYTES + 3) // 4
+                got = (
+                    self.order.bytes_of(words, BIDIR_BYTES, expect=rx, where=f"bidir mode={mode}")
+                    if len(words) == exp_words
+                    else b""
+                )
+                label = f"mode={mode} width=x1 leg=bidir"
+                sb.expect_frame(fmark, [(1, "tx", tx)], label=f"{label} bidir_as=tx")
+                if not fullcyc:
+                    sb.expect_frame(
+                        fmark, [(1, "rx", rx)], delivered=got, label=f"{label} bidir_as=rx"
+                    )
+                line = (
+                    f"seed={seed} mode={mode} width=x1 clkdiv={BIDIR_CLKDIV} len={BIDIR_BYTES - 1} "
+                    f"words={len(words)} expect_words={exp_words} tx={tx.hex()} "
+                    f"rx_expected={rx.hex()} rx_got={got.hex()} late_beats={fullcyc} "
+                    f"rx_wire_graded={1 - fullcyc}"
+                )
+                if len(words) != exp_words or got != rx:
+                    raise AssertionError(f"CHK-SPI-BIDIR FAIL {line}")
+                lines.append(("CHK-SPI-BIDIR", line))
+                half = BIDIR_CLKDIV + 1
+                exp_p = 2 * half
+                line = (
+                    f"seed={seed} clkdiv={BIDIR_CLKDIV} periods={len(win.periods)} "
+                    f"period_clk={sorted(set(win.periods))} expect={exp_p} {label}"
+                )
+                if not win.periods or any(p != exp_p for p in win.periods):
+                    raise AssertionError(f"CHK-SPI-PERIOD FAIL {line}")
+                lines.append(("CHK-SPI-PERIOD", line))
+                # The leg writes CSNLEAD = CSNTRAIL = 0: minimums of one half sck cycle.
+                exp_lead = exp_trail = half
+                oe_off = win.cs_oe_off + win.sck_oe_off
+                line = (
+                    f"seed={seed} clkdiv={BIDIR_CLKDIV} lead={win.lead}/{exp_lead} "
+                    f"trail={win.trail}/{exp_trail} csnlead=0 csntrail=0 "
+                    f"cs_sck_oe_off={oe_off} {label}"
+                )
+                if (
+                    win.lead is None
+                    or win.trail is None
+                    or win.lead < exp_lead
+                    or win.trail < exp_trail
+                    or oe_off
+                ):
+                    raise AssertionError(f"CHK-SPI-CSN FAIL {line}")
+                lines.append(("CHK-SPI-CSN", line))
+            sb.finish()
+        finally:
+            self.rsp.set_late(False)
+            close_graded_window(self.logger)
+        for tag, line in lines:
+            self.logger.info("%s PASS %s", tag, line)
+        self.ran.add("CHK-SPI-BIDIR")
+
     # ---- FULLCYC sampling point -------------------------------------------
     async def _fullcyc_rx(
         self, cpol: int, cpha: int, clkdiv: int, fullcyc: int, data: bytes, w: int, expect: bytes
@@ -778,6 +922,7 @@ class sep_spi_pad_timing_cfg_rand_test(sep_base_test):
         self.rsp.load([(w, "rx", data)])
         mark = pads.mark()
         await ops.issue_command(command_word(len(data) - 1, speed=SPEED[w], direction=DIR_RX))
+        self.frames_issued += 1
         await ops.wait_segment_done(pads, mark, windows=1, bound_clks=PAIR_BOUND_CLKS)
         words = await ops.drain_rx()
         if len(words) != (len(data) + 3) // 4:
@@ -858,6 +1003,28 @@ class sep_spi_pad_timing_cfg_rand_test(sep_base_test):
             self.rsp.set_late(False)
             close_graded_window(self.logger)
 
+    def _check_run_oe(self) -> None:
+        """CHK-SPI-CTRL-OE over every pad window that starts after the CONTROL write."""
+        pads = self.pads
+        now = pads.now()
+        lows = pads.windows_since(self.oe_mark, complete_only=False)
+        highs = pads.high_windows_since(self.oe_mark)
+        n_low, cs_low_bad, sck_low_bad = _oe_violations(lows, now)
+        n_high, cs_high_bad, sck_high_bad = _oe_violations(highs, now)
+        line = (
+            f"seed={self.seed} scope=run expect_cs_oe={EXP_CTRL_OE[0]} "
+            f"expect_sck_oe={EXP_CTRL_OE[1]} low_windows={len(lows)} "
+            f"frames_issued={self.frames_issued} high_windows={len(highs)} "
+            f"cs_low_clks={n_low} cs_high_clks={n_high} cs_oe_bad_low={cs_low_bad} "
+            f"sck_oe_bad_low={sck_low_bad} cs_oe_bad_high={cs_high_bad} "
+            f"sck_oe_bad_high={sck_high_bad}"
+        )
+        if not self.frames_issued or len(lows) < self.frames_issued or not n_high:
+            raise AssertionError(f"CTRL-MISSING CHK-SPI-CTRL-OE {line}")
+        if cs_low_bad or sck_low_bad or cs_high_bad or sck_high_bad:
+            raise AssertionError(f"CHK-SPI-CTRL-OE FAIL {line}")
+        self.logger.info("CHK-SPI-CTRL-OE PASS %s", line)
+
     # ---- scenario ---------------------------------------------------------
     async def run_scenario(self) -> None:
         self.seed = self.random_seed()
@@ -865,6 +1032,7 @@ class sep_spi_pad_timing_cfg_rand_test(sep_base_test):
         self.ran: set[str] = set()
         self.order = SepSpiByteOrder()
         self.status_byteorder: int | None = None
+        self.frames_issued = 0
         close_graded_window()
 
         try:
@@ -894,6 +1062,7 @@ class sep_spi_pad_timing_cfg_rand_test(sep_base_test):
                 )
             ctrl = (CTRL_RESET & ~CTRL_SW_RST) | CTRL_SPIEN | CTRL_OUTPUT_EN
             await self.ops.wr(CONTROL, ctrl)
+            self.oe_mark = self.pads.mark()
             await self.ops.wr(CSID, 0)
             err0 = field_compare(await self._err_status(), 0, ERR_STATUS_MASK)
             if not err0.ok:
@@ -909,8 +1078,10 @@ class sep_spi_pad_timing_cfg_rand_test(sep_base_test):
             )
             for c in cells:
                 await self._mode_cell(c)
+            await self._bidir_leg()
             await self._fullcyc_leg()
             await self.pads.stop()
+            self._check_run_oe()
             await self.wire.finish(
                 self.logger, seed=self.seed, modes=[(c.cpol, c.cpha) for c in cells]
             )

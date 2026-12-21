@@ -67,7 +67,20 @@ args = ["ir_bmc", "ir_cover", "ir_prove"]
 [formal.apps.reset_fpv.sby]
 cwd = "hw/sys/dtp/dv/formal/fpv/sby"
 script = "dtp.sby"
-args = ["reset_bmc", "reset_cover", "reset_prove"]
+args = [
+  "reset_bmc",
+  "reset_cover",
+  "reset_prove",
+  "reset_gate_smc_bmc",
+  "reset_gate_smc_cover",
+  "reset_gate_smc_prove",
+  "reset_gate_ext_jtag_bmc",
+  "reset_gate_ext_jtag_cover",
+  "reset_gate_ext_jtag_prove",
+  "reset_gate_ext_jtag_unselected_bmc",
+  "reset_gate_ext_jtag_unselected_cover",
+  "reset_gate_ext_jtag_unselected_prove",
+]
 
 [formal.apps.stap_fpv.sby]
 cwd = "hw/sys/dtp/dv/formal/fpv/sby"

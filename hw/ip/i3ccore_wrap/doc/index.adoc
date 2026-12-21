@@ -67,7 +67,7 @@ memory ports pass straight through to per-instance vectors on the
 `i3ccore_wrapper` boundary. In the SMC `recovery_payload_available_o`,
 `recovery_image_activated_o`, `peripheral_reset_o` and `escalated_reset_o` are
 left unconnected, `peripheral_reset_done_i` is tied low, and the interrupts
-reach peripheral interrupts 12 to 17.
+reach peripheral interrupts 12 to 17 and the SMC's `i3c_interrupt_o`.
 
 The register map below reproduces the upstream SystemRDL descriptions; those
 under `I3C_EC` are upstream's own rather than MIPI I3C HCI text. The fields below
@@ -110,9 +110,10 @@ These behave as follows, which the descriptions leave unstated:
 * `PIOControl.QUEUE_THLD_CTRL`: raw entry counts, free for
   `CMD_EMPTY_BUF_THLD` and stored for `RESP_BUF_THLD` and `IBI_STATUS_THLD`.
   Only these ready thresholds are implemented; start thresholds are unconnected.
-* `DCT.DCT_MEMORY`: `PID_LO` holds the first two (most significant) ENTDAA PID
-  bytes and `PID_HI` the next four. `DYNAMIC_ADDRESS` holds the address in bits
-  7:1 and its odd parity in bit 0.
+* `DCT.DCT_MEMORY`: `PID_HI` holds PID[47:16], the first four ENTDAA PID bytes,
+  and `PID_LO` holds PID[15:0], the last two, as MIPI I3C HCI Table 131 lays
+  them out. `DYNAMIC_ADDRESS` holds the address in bits 7:1 and its odd parity
+  in bit 0.
 
 Consult the https://github.com/chipsalliance/i3c-core[i3c-core documentation]
 for the controller. The register map of this wrapper follows.

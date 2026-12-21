@@ -36,19 +36,29 @@ values of a Regular mailbox, the entry placement (lowest or highest free
 index), the mailbox order, the reject source IDs, the lock mailbox and its new
 ``src_id``, and the data words. Every seed runs all three types, the admit of
 every mailbox, the rejects of every ISS and STEE mailbox, the no-entry leg of
-every mailbox and the lock leg last.
+every mailbox, the burst leg of every Regular mailbox and the lock leg last.
+The burst leg draws its ``AxPROT[1]`` value and its two data words from its own
+generator (the run seed salted).
 
 Checkers:
   CHK-ADMIT    an admitted write lands one entry (popped word equals the
                pushed word, then STATUS empty) and raises line ``m``.
   CHK-REJECT   a write with the wrong source ID or NS value lands nothing:
-               0 pops, inbound IRQS 0, line ``m`` low; twin: the admit line.
+               0 pops, inbound IRQS 0, line ``m`` low after the quiet window
+               and again after the IRQS read; twin: the admit line.
   CHK-NOENTRY  with every entry over the mailbox disabled, the write lands
-               nothing; IRQS read after the entries are enabled again.
+               nothing; IRQS read after the entries are enabled again; line
+               ``m`` low after the quiet window and after the IRQS read.
+  CHK-BURST-NOMATCH  on each Regular mailbox, a 2-beat INCR write (AxLEN 1)
+               to the inbound ``WRITE_DATA`` matches neither ``allow_burst`` 0
+               entry, so the unmatched-traffic policy blocks it: DECERR, 0
+               pops, inbound IRQS 0, line ``m`` low after the quiet window
+               and after the IRQS read; twin: the admit line.
   CHK-ISO-MBX  an admit changes the outbound STATUS and the inbound line of no
                other mailbox.
   CHK-LOCK     after the lock, the ``src_id`` write leaves the old value, the
-               old ID is admitted and the new ID is blocked at the aperture.
+               old ID is admitted and the new ID is blocked at the aperture;
+               line ``m`` is low after the quiet window and after the drain.
 """
 
 from __future__ import annotations
@@ -56,22 +66,30 @@ from __future__ import annotations
 import cocotb
 import pyuvm
 from cocotb.triggers import ClockCycles, NextTimeStep, ReadOnly, RisingEdge
+from env.sep_axi_agent import SepAxiOp
 from env.sep_fcov_gate import close_graded_window, open_graded_window
 from env.sep_field_compare import field_compare
 from env.sep_filter_model import FilterEntry
 from env.sep_mbox_golden import IRQ_EIRQ, IRQ_RTIRQ, IRQ_WTIRQ, ST_EMPTY
 from env.sep_seeded_rng import SepSeededRng
 from sep_base_test import sep_base_test
+from seq_lib.sep_axi_access_seq import (
+    SepAxiAccessSeq,
+    capture_addr_handshake,
+    take_handshake,
+)
 from seq_lib.sep_fabric_csr_bank_seq import F_SRC_ID_LSB, FILTER_CFG_LO_FIELDS
 from seq_lib.sep_fabric_filter_bank_seq import SRC_ID_MASK, SepFilterBank, config_word
-from seq_lib.sep_inbound_filter_rule_seq import SepInboundFilter
+from seq_lib.sep_inbound_filter_rule_seq import AXI_BURST_INCR, SepInboundFilter
 from seq_lib.sep_mailbox_iface_seq import SepMbox
 from seq_lib.sep_mailbox_walk_seq import inbound_last
 from seq_lib.sep_mbox_port_ops import (
     MAILBOX_COUNT,
+    PROT_NS_BIT,
     RESP_DECERR,
     RESP_OKAY,
     RESP_SLVERR,
+    SIZE_8B,
     SepMboxPortOps,
     port_base,
     resp_name,
@@ -85,6 +103,12 @@ QUIET = 32
 # Upper bound of pops in one quiesce (FIFO depth plus margin).
 DRAIN_BOUND = 12
 SRC_ID_FIELD = SRC_ID_MASK << F_SRC_ID_LSB
+# Beats of the burst leg write (AxLEN 1). The negative control sends one beat.
+BURST_BEATS = 2
+NEG_BURST = "sep_neg_mbx_burst_nomatch"
+NEG_BURST_ALLOWED = ("single",)
+# Salt of the burst leg's own generator, so the leg draws apart from the main stream.
+BURST_SALT = 0x4255_5253
 
 
 class _Mbx:
@@ -162,12 +186,24 @@ class _Cfg:
         self.lock_m = rng.choice(iss)
         old = self.mbx[self.lock_m].src_id
         self.lock_new = rng.choice([s for s in range(1, 16) if s != old])
+        # Burst leg of each Regular mailbox: AxPROT[1] and the beat data words.
+        brng = SepSeededRng(seed ^ BURST_SALT)
+        self.burst = {
+            b.m: (brng.getrandbits(1), [brng.getrandbits(64) | 1 for _ in range(BURST_BEATS)])
+            for b in self.mbx
+            if b.kind == "REG"
+        }
 
     def draw_lines(self) -> list[str]:
         out = [
             f"order={','.join(map(str, self.order))}",
             f"types={','.join(b.kind for b in self.mbx)}",
             f"lock_mbox={self.lock_m} lock_new_src_id={self.lock_new}",
+            "burst="
+            + ",".join(
+                f"{m}:p{p}/" + "/".join(f"0x{w:016x}" for w in ws)
+                for m, (p, ws) in sorted(self.burst.items())
+            ),
         ]
         out += [b.summary() for b in self.mbx]
         return out
@@ -177,7 +213,14 @@ class _Cfg:
 class sep_mailbox_filter_type_matrix_test(sep_base_test):
     """ISS, STEE and Regular mailboxes: admit, reject, no entry, isolation and the lock."""
 
-    required_evidence = ("CHK-ADMIT", "CHK-REJECT", "CHK-NOENTRY", "CHK-ISO-MBX", "CHK-LOCK")
+    required_evidence = (
+        "CHK-ADMIT",
+        "CHK-REJECT",
+        "CHK-NOENTRY",
+        "CHK-ISO-MBX",
+        "CHK-BURST-NOMATCH",
+        "CHK-LOCK",
+    )
 
     # ---- log helpers ---------------------------------------------------------
     def _pass(self, chk: str, line: str) -> None:
@@ -187,6 +230,11 @@ class sep_mailbox_filter_type_matrix_test(sep_base_test):
 
     def _fail(self, chk: str, line: str) -> None:
         msg = f"{chk} FAIL seed={self.c.seed} {line}"
+        self.logger.error(msg)
+        raise AssertionError(msg)
+
+    def _ctl_fail(self, name: str, line: str) -> None:
+        msg = f"{name} FAIL seed={self.c.seed} {line}"
         self.logger.error(msg)
         raise AssertionError(msg)
 
@@ -322,15 +370,16 @@ class sep_mailbox_filter_type_matrix_test(sep_base_test):
         st = await self._out_status(b.m)
         occ = len(await self._drain(b))
         irqs = await self._ext_irqs(b)
+        line_m2 = (await self._lines() >> b.m) & 1
         fc = field_compare(irqs, 0, IRQ_FIELDS)
         twin = self.twin_line[b.m]
         line = (
             f"mbox={b.m} type={b.kind} kind={what} src={user} prot1={prot1} "
             f"entry_src={b.src_id} allow_ns={b.allow_ns} ctl_resp=DECERR occ={occ} "
-            f"status=0x{st:x} irqs=0x{irqs & IRQ_FIELDS:x} line={line_m} twin_line={twin} "
-            f"irqs[{fc.fields()}]"
+            f"status=0x{st:x} irqs=0x{irqs & IRQ_FIELDS:x} line={line_m} "
+            f"line_after_irqs={line_m2} twin_line={twin} irqs[{fc.fields()}]"
         )
-        if occ != 0 or not fc.ok or line_m != 0 or not st & ST_EMPTY:
+        if occ != 0 or not fc.ok or line_m != 0 or line_m2 != 0 or not st & ST_EMPTY:
             self._fail("CHK-REJECT", line)
         if twin != 1:
             self._fail("CHK-REJECT", line + " twin admit line not high")
@@ -348,15 +397,75 @@ class sep_mailbox_filter_type_matrix_test(sep_base_test):
         for idx in b.entries:
             await self.bank.set_enabled(idx, True)
         irqs = await self._ext_irqs(b)
+        line_m2 = (await self._lines() >> b.m) & 1
         fc = field_compare(irqs, 0, IRQ_FIELDS)
         twin = self.twin_line[b.m]
         line = (
             f"mbox={b.m} type={b.kind} enabled_entries={enabled} ctl_resp=DECERR occ={occ} "
-            f"irqs=0x{irqs & IRQ_FIELDS:x} line={line_m} twin_line={twin} irqs[{fc.fields()}]"
+            f"irqs=0x{irqs & IRQ_FIELDS:x} line={line_m} line_after_irqs={line_m2} "
+            f"twin_line={twin} irqs[{fc.fields()}]"
         )
-        if occ != 0 or not fc.ok or line_m != 0 or twin != 1:
+        if occ != 0 or not fc.ok or line_m != 0 or line_m2 != 0 or twin != 1:
             self._fail("CHK-NOENTRY", line)
         self._pass("CHK-NOENTRY", line)
+
+    async def _burst(self, b: _Mbx) -> None:
+        """CHK-BURST-NOMATCH: a burst matches no ``allow_burst`` 0 entry and is blocked."""
+        await self._quiesce(b)
+        prot1, words = self.c.burst[b.m]
+        neg = cocotb.plusargs.get(NEG_BURST)
+        if neg is not None and neg not in NEG_BURST_ALLOWED:
+            raise ValueError(f"+{NEG_BURST}={neg} is not one of {','.join(NEG_BURST_ALLOWED)}")
+        beats = 1 if neg == "single" else BURST_BEATS
+        data = sum(w << (64 * i) for i, w in enumerate(words[:beats]))
+        addr = self.ops[b.m].addr("in", "WRITE_DATA")
+        aw = cocotb.start_soon(capture_addr_handshake("aw", "m_axi"))
+        seq = SepAxiAccessSeq(
+            f"mbx{b.m}_in_burst",
+            op=SepAxiOp.WRITE,
+            addr=addr,
+            wdata=data,
+            length=8 * beats,
+            size=SIZE_8B,
+            burst=AXI_BURST_INCR,
+            prot=(prot1 & 1) << PROT_NS_BIT,
+            user=b.admit_user,
+            allow_unverified_write_resp=True,
+        )
+        await self.start_ext_seq(seq)
+        hs = take_handshake(aw)
+        stim = (
+            f"mbox={b.m} addr=0x{addr:08x} awlen={hs['len'] if hs else 'none'} "
+            f"awsize={hs['size'] if hs else 'none'} awburst={hs['burst'] if hs else 'none'}"
+        )
+        if hs is None or hs["addr"] != addr or hs["len"] != beats - 1 or hs["size"] != SIZE_8B:
+            self._ctl_fail("CTRL-BURST-LEN", stim + f" exp awlen={beats - 1}")
+        self.logger.info("CTRL-BURST-LEN LOG seed=%d %s", self.c.seed, stim)
+        lines = await self._quiet()
+        line_m = (lines >> b.m) & 1
+        st = await self._out_status(b.m)
+        occ = len(await self._drain(b))
+        irqs = await self._ext_irqs(b)
+        line_m2 = (await self._lines() >> b.m) & 1
+        fc = field_compare(irqs, 0, IRQ_FIELDS)
+        twin = self.twin_line[b.m]
+        line = (
+            f"mbox={b.m} type={b.kind} entries={','.join(map(str, b.entries))} allow_burst=0 "
+            f"awlen={beats - 1} src={b.admit_user} prot1={prot1} resp={resp_name(seq.resp_code)} "
+            f"exp_resp=DECERR occ={occ} status=0x{st:x} irqs=0x{irqs & IRQ_FIELDS:x} "
+            f"line={line_m} line_after_irqs={line_m2} twin_line={twin} irqs[{fc.fields()}]"
+        )
+        if (
+            seq.resp_code != RESP_DECERR
+            or occ != 0
+            or not fc.ok
+            or line_m != 0
+            or line_m2 != 0
+            or not st & ST_EMPTY
+            or twin != 1
+        ):
+            self._fail("CHK-BURST-NOMATCH", line)
+        self._pass("CHK-BURST-NOMATCH", line)
 
     async def _lock(self) -> None:
         c = self.c
@@ -384,18 +493,21 @@ class sep_mailbox_filter_type_matrix_test(sep_base_test):
         )
         new_line = (await self._quiet() >> b.m) & 1
         new_occ = len(await self._drain(b))
+        new_line2 = (await self._lines() >> b.m) & 1
         line = (
             f"mbox={b.m} entry={idx} old_id={b.src_id} new_id={c.lock_new} "
             f"cfg_write_resp={resp_name(wr_resp)} cfg_src_after={src_after} "
             f"cfg_lo=0x{cfg_lo & FILTER_CFG_LO_FIELDS:08x} cfg_hi=0x{cfg_hi:08x} "
             f"old_resp={resp_name(old_resp)} old_line={old_line} old_occ={old_occ} "
-            f"new_resp={resp_name(new_resp)} new_line={new_line} new_occ={new_occ}"
+            f"new_resp={resp_name(new_resp)} new_line={new_line} "
+            f"new_line_after_drain={new_line2} new_occ={new_occ}"
         )
         ok = (
             src_after == b.src_id
             and old_line == 1
             and old_occ == 1
             and new_line == 0
+            and new_line2 == 0
             and new_occ == 0
         )
         if not ok:
@@ -429,6 +541,9 @@ class sep_mailbox_filter_type_matrix_test(sep_base_test):
             for what, user, prot1 in b.rejects:
                 await self._reject(b, what, user, prot1, next(w))
             await self._no_entry(b, next(w))
+        for m in c.order:
+            if m in c.burst:
+                await self._burst(c.mbx[m])
         await self._lock()
         close_graded_window(self.logger)
 
@@ -438,6 +553,7 @@ class sep_mailbox_filter_type_matrix_test(sep_base_test):
             "CHK-ISO-MBX": n_admit,
             "CHK-REJECT": sum(len(b.rejects) for b in c.mbx),
             "CHK-NOENTRY": MAILBOX_COUNT,
+            "CHK-BURST-NOMATCH": len(c.burst),
             "CHK-LOCK": 1,
         }
         if any(self.counts.get(k, 0) != v for k, v in expect.items()):

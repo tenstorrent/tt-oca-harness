@@ -143,6 +143,9 @@ module smc_wrapper #(
   input  logic        chiplet_is_primary_i,
   output logic [63:0] timer_count_o,
 
+  input  logic        smc_core_reset_vector_strap_valid_i,
+  input  logic [55:0] smc_core_reset_vector_strap_i,
+
   input  logic boot_stall_jtag_ovrd_i,
   input  logic boot_stall_jtag_val_i,
   output logic boot_stall_combined_o,
@@ -187,6 +190,8 @@ module smc_wrapper #(
 
   output logic [smc_pkg::NumGpioWraps-1:0]   gpio_interrupt_o,
   output logic [smc_config_pkg::NumUart-1:0] uart_interrupt_o,
+  output logic [smc_config_pkg::NumI2c-1:0]  i2c_interrupt_o,
+  output logic [smc_config_pkg::NumI3c-1:0]  i3c_interrupt_o,
 
   // eFuse debug bus (internal shim state, surfaced for DV visibility)
   output logic [15:0] efuse_debug_bus_o
@@ -336,6 +341,8 @@ module smc_wrapper #(
     .smc_init_mem_done_o,
     .chiplet_is_primary_i,
     .timer_count_o,
+    .smc_core_reset_vector_strap_valid_i,
+    .smc_core_reset_vector_strap_i,
     .boot_stall_jtag_ovrd_i,
     .boot_stall_jtag_val_i,
     .boot_stall_combined_o,
@@ -364,6 +371,8 @@ module smc_wrapper #(
     .smc_cpu_jtag_version_i,
     .gpio_interrupt_o,
     .uart_interrupt_o,
+    .i2c_interrupt_o,
+    .i3c_interrupt_o,
     // The public port keeps the 64-bit strap image; smc consumes the bonded GPIO straps.
 
     .smc_external_req_o  (smc_external_req),

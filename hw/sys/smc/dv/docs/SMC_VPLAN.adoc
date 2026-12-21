@@ -541,7 +541,7 @@ software sources have no canonical scenario
 |Cluster boot, reset vector and ROM fetch
 |`cpu.adoc` Reset and Boot; `rom.adoc` ROM Architecture, Boot Flow
 |`smc_fw_hello_world_test`, `smc_fw_hello_world_multicore_test` (`fw`, in `all`, not in `hosted`);
-`smc_cpu_ctrl_dummy_rom_test`
+`smc_cpu_ctrl_dummy_rom_test`, `smc_cpu_reset_vector_strap_test`
 |`smc_cpu_fcov` (`c_first_fetch_at_rom_vector`, `c_rom_req_issued`, `c_core0_retire`);
 `smc_map_fcov` (`c_rom_base_read`, `c_rom_top_read`)
 |`NO`: the ROM-boot row; the production ROM runs under `occp_rom` and
@@ -974,7 +974,7 @@ extent and its declared error response past it.
 |`smc_avsbus_retry_exhaust_test` |2 |Two unanswered AVS_CMD words walk the AVSBus retry states and exhaust the programmed retry budget.
 |`smc_avsbus_sanity_test` |1 |Run the AVSBus sideband CSR precheck (alias of `smc_sideband_protocol_smoke_test_seq`).
 |`smc_avsbus_status_depth_test` |3 |Run AVSBus status-side decode checks.
-|`smc_dma_reg_byte_lane_merge_test` |3 |Every writable DMA register takes a two-byte write over each half, answered OKAY, and reads back with only the writable bits of the enabled lanes replaced.
+|`smc_dma_reg_byte_lane_merge_test` |3 |Every writable DMA register takes a two-byte write over each half, answered OKAY, and reads back with only the writable bits of the enabled lanes replaced, and DST_ADDRESS_LO/HI take a 64-bit AxCACHE 0 read and write.
 |`smc_dma_reserved_stream_banks_test` |3 |All sixteen DMA stream banks decode with `NUM_CTRL_STREAMS = 1`; reserved banks read their `dma.adoc` value and launch nothing.
 |`smc_dma_sanity_test` |1 |Run DMA copy over output-fabric payload bytes and check the model.
 |`smc_octs_dual_sync_test` |2 |SECONDARY pad inject + PRIMARY sync/credit pad edges.
@@ -1501,7 +1501,7 @@ generated reset words and written patterns, with each measured period equal to t
 |`smc_cpu_mmio_read_wedge_test` |3 |Force-mode timeout flush absorbs a withheld SYS_OUT R and firmware repeats the read.
 |`smc_cpu_mmio_write_wedge_test` |3 |Force-mode timeout flush absorbs a withheld SYS_OUT B and firmware repeats the write.
 |`smc_cpu_sanity_test` |1 |Run CPU-control CSR map coverage and optional firmware boot contract.
-|`smc_ecc_codeword_ded_test` |2 |Two flipped codeword bits: the CPU raises cluster_ded_o.
+|`smc_ecc_codeword_ded_test` |2 |Two flipped codeword bits: the CPU raises cluster_ded_o, and a SEP_IN read of the word answers an error response.
 |`smc_ecc_codeword_sec_test` |2 |One flipped codeword bit: the CPU reads the bank and DED stays low.
 |`smc_ecc_dcache_secded_beu_test` |2 |D-cache data single error in a dirty line (one core at a time), tag single error, tag double error and data double error under a store and load loop: BEU events 6 and 7 on the four cores, cluster DED on the double errors only.
 |`smc_ecc_dcache_clean_line_sec_beu_test` |2 |A one-bit flip in a D-cache line a core only loads is repaired by one refill with no scratchpad write, no BEU event and no cluster DED.
@@ -1522,6 +1522,7 @@ generated reset words and written patterns, with each measured period equal to t
 |`smc_cpu_boot_release_sequence_test` |2 |CPU reset release against fuse sense, ext boot and isolate.
 |`smc_cpu_ctrl_access_rules_test` |3 |CPU_CTRL zero, read-only, reserved-bit and AxPROT rules.
 |`smc_cpu_ctrl_dummy_rom_test` |2 |DUMMY_ROM line read and read-write storage with restore.
+|`smc_cpu_reset_vector_strap_test` |2 |Boot address straps select D or S per valid; readback, half-write merge, warm and cool resets; RESET_VECTOR_LOCK freezes every RESET_VECTOR across a warm reset until a cool reset clears it.
 |`smc_cpu_ctrl_mutex_all_test` |3 |MUTEX[0..3] hold, release, independence, back-to-back, stalled R.
 |`smc_cpu_ctrl_scratch_all_test` |3 |SCRATCH[0..15] isolation, walking entry and 32-bit storage.
 |`smc_cpu_ctrl_sema_test` |3 |SEMA[0..3] signed accumulate, independence, wrap and pipelined writes.
@@ -1557,7 +1558,7 @@ generated reset words and written patterns, with each measured period equal to t
 |`smc_dfd_trace_packet_decode_test` |3 |A predicted debug bus traced through the CLA and DST, and the sink RAM frame decoded packet by packet against `dfd.adoc` Trace RAM Format.
 |`smc_dfd_sink_mmr_sweep_test` |3 |Every register of the DST, sink and funnel MMR sub-blocks written against its generated RDL contract and restored.
 |`smc_dfd_ro_mmr_write_test` |3 |Every read-only DFD MMR written, with the write required to be ignored.
-|`smc_dfd_mmr_lane_test` |3 |Every DST, DST-sink and funnel MMR written one byte at a time, unmapped offsets of each block read and written, and the addresses past the SMC_CLA window refused with DECERR.
+|`smc_dfd_mmr_lane_test` |3 |Every DST, DST-sink and funnel MMR written one byte at a time, unmapped offsets of each block read and written, and the addresses past the SMC_CLA window refused with DECERR, and the sink's scratch pair read and written as 64-bit AxCACHE 0 accesses.
 |`smc_dfd_cla_live_bus_test` |2 |The CLA's signal event generators, counters and actions driven on a debug bus that moves between two measured states.
 |`smc_dfd_ext_debug_bus_transport_test` |3 |Every bit of `ext_debug_bus_i`, driven from the bench, read on debug-bus lanes 32 to 63 through the mux tree at the bit position `dfd.adoc` gives it.
 |`smc_dfd_trace_flush_corner_test` |3 |The DST's trace control driven through stream lengths, start/stop action loops, timestamp phases and memory-mode sink flushes.
@@ -1794,8 +1795,8 @@ shared bus, and each instance raises its own `tb_i2c_irq` bit for `CMD_COMPLETE`
 `FIFO_CTRL.FMTRST` and a written 1 to `BUS_TIMEOUT` is run with and without an `ENABLEHOST` toggle,
 and the START, `CMD_COMPLETE` and FDATA consumption that follow are recorded.
 |`smc_i2c_intr_output_path_test` |3 |`INTR_ENABLE` qualifies `INTR_STATE` into each instance's
-`tb_i2c_irq` bit, the three instances stay independent, and the neighbouring peripheral and CPU
-interrupt bits do not move.
+`i2c_interrupt_o` lane and `tb_i2c_irq` bit, the three instances stay independent, and the
+neighbouring peripheral and CPU interrupt bits do not move.
 |`smc_i2c_intr_test_state_test` |3 |`INTR_TEST` forces and releases the seven status bits, latches the
 thirteen event bits until a written 1 clears them, and a clear on one instance leaves the others
 alone.
@@ -22871,7 +22872,7 @@ states.
 *Randomization*: RAND-NONE: directed, every stimulus value is pinned by the entry and the sequence
 draws nothing from the seed.
 
-*Objective*: The UART 16550 is clocked from `clk_periph_i`: an all-zero frame holds TX low for nine bit times of 16 x (DIVISOR + 1) peripheral-clock periods, within two peripheral clocks.
+*Objective*: The UART 16550 is clocked from `clk_periph_i`: an all-zero frame holds TX low for nine bit times of 16 x DIVISOR peripheral-clock periods, within two peripheral clocks.
 
 *Test Coverage*:
 
@@ -25897,11 +25898,12 @@ through the `tb_cpu_ecc_poke_*` pins of the bound `smc_cpu_mem_dv` collateral
 *Randomization*: RAND-NONE: directed, every stimulus value is pinned by the entry and the sequence
 draws nothing from the seed.
 
-*Objective*: Two flipped codeword bits: the CPU raises cluster_ded_o.
+*Objective*: Two flipped codeword bits: the CPU raises cluster_ded_o, and a SEP_IN read of the word answers an error response.
 
 *Test Coverage*:
 
 * Scratch ECC codeword corrupted in the macro array: two flipped bits raise DED.
+* An uncorrectable scratchpad read through the CPU cluster front port answers an error response, while a clean word of the same bank answers OKAY.
 
 *Test Procedure*:
 
@@ -25914,6 +25916,18 @@ observed frontdoor: `smc_ras_o.cluster_ded` on the wrapper (held sticky in
 module's scratch read counter must have advanced, so the DED came from a read
 of the poked word and not from a bench that never fetched.
 
+After the DED, two SEP_IN 8-byte reads follow. Both reach the scratchpad
+through the CPU cluster front port, the link `u_cpu_front_axi_sva` checks, and
+each must advance the bound module's bank 0 read counter by exactly one and no
+other bank's, so each response belongs to the word addressed. The first reads
+the next word of bank 0, which was never poked, and must answer OKAY: reads of
+this bank still complete after the DED. The second reads the poked word and
+must answer an error response (SLVERR or DECERR). `OCAH-HWSR-SMC-025` requires
+that a double-bit error in the Scratchpad SRAM does not propagate corrupted
+data; it names no bus response, and this leaf reads it as: the corrupted word
+is not answered OKAY. No document states which error code the read answers;
+the sequence logs the code and does not grade it.
+
 Drive `smc_ecc_codeword_corrupt_test_seq` with `poke_mask=0b11` and `expect_ded=True`, which `cocotb/tests/smc_ecc_codeword_ded_test.py` starts. Each checker below is a named compare the DUT can fail; a token is emitted only after that compare holds.
 
 
@@ -25923,10 +25937,11 @@ Drive `smc_ecc_codeword_corrupt_test_seq` with `poke_mask=0b11` and `expect_ded=
 |===
 |Checker |Description
 |`CHK-ECC-CODEWORD-DED` |Named compare in `smc_ecc_codeword_corrupt_test_seq.py`; the run fails if it mismatches
+|`CHK-ECC-CODEWORD-DED-ERR-RESP` |Named compare in `smc_ecc_codeword_corrupt_test_seq.py`: after the DED, a SEP_IN read of a clean bank 0 word answers OKAY and the SEP_IN read of the poked word answers an error response, each with exactly one bank 0 read; the run fails if it mismatches
 |===
 
 
-*Pass Criteria*: `CHK-ECC-CODEWORD-DED` hold after their compares. Enrolled in: `all`, `hosted`.
+*Pass Criteria*: `CHK-ECC-CODEWORD-DED` and `CHK-ECC-CODEWORD-DED-ERR-RESP` hold after their compares. Enrolled in: `all`, `hosted`.
 
 *Scope limit*: The DUT offers no frontdoor way to corrupt a stored codeword, so the two-bit flip is
 a backdoor write through the bench poke pins of the bound memory collateral; the reaction is
@@ -27647,6 +27662,149 @@ RESET_CTRL restored, and all accesses answered OKAY.
 *Scope limit*: The four DUMMY_ROM_NULL zero words are reset-equal under 2-state Verilator, so the
 zero compare cannot tell a reset value from a bench that initializes to zero. RESET_VECTOR
 [63:56] is not compared while it is open whether reserved register bits read 0 and ignore writes.
+
+'''''
+
+[[sec-630-smc_cpu_reset_vector_strap_test]]
+===== 630 `smc_cpu_reset_vector_strap_test`
+
+*Phase*: 2
+
+*Area*: CPU
+
+*Source Module*: `smc_cpu_reset_vector_strap_test`
+
+*BFM / Model*: ocah_axi_vip (AXI) on SEP_IN (`env.sys_axi_agent`; 8-byte reads and writes, one
+4-byte write); reset agent (`env.reset_agent`; `COOL_RST_LO` / `COOL_RST_HI`); bench inputs
+`tb_core_reset_vector_strap_valid`, `tb_core_reset_vector_strap` and `tb_sep_wdt_reset_n`;
+`core_reset_vector_o` of `u_smc_cpu_ctrl_wrap` read hierarchically; CPU_CTRL RESET_VECTOR[0..3]
+(+0x0, stride 0x8), RESET_VECTOR_LOCK (+0x38) and WB_PC_CORE0..3[0..7] (+0x100, stride 0x40 per
+core).
+
+*Run mode*: one testlist entry in `testlists/cpu.toml`; groups `all`, `hosted`; `run_modes` `smoke`;
+`timeout_sec` 1800; tags `ci`; seed 1; tool Verilator (cocotb).
+
+*Randomization*: RAND-NONE: directed. The strapped vector S is the DUMMY_ROM_0 park loop, so the
+cores need no firmware image; the default D is the generated RESET_VECTOR reset value
+`0xC0040000`.
+
+*Objective*: The boot address straps select every core's reset vector: valid 0 selects D whatever
+the vector, valid 1 selects S; RESET_VECTOR reads the selected value until software writes it, a
+partial write merges with the selected value, a written value survives a warm reset, and a cool
+reset returns every register to the straps as they are while it is held. Once RESET_VECTOR_LOCK is
+set, full and partial RESET_VECTOR writes complete and change neither the register nor
+`core_reset_vector_o`; a write of 0 does not clear the lock, a warm reset keeps it and the locked
+value, and a cool reset clears it and returns every register to the straps.
+
+*Test Coverage*:
+
+* Valid 0 with vector S at the cold reset: RESET_VECTOR[0..3] and `core_reset_vector_o` read D.
+* Valid 1 applied under a held cool reset: RESET_VECTOR[0..3] read S and every core's WB_PC
+  history is the park loop retired from S.
+* A 4-byte write to the upper half of RESET_VECTOR[2] leaves the lower half at S [31:0].
+* RESET_VECTOR[0] written to S + 8 survives a SEP watchdog warm reset and core 0 retires the loop
+  from S + 8; unwritten core 1 reads and retires from S; `core_reset_vector_o` is S on every core
+  while the warm reset is asserted.
+* A cool reset with the straps unchanged returns RESET_VECTOR[0..3] to S.
+* Valid 0 applied under a held cool reset, vector unchanged, returns RESET_VECTOR[0..3] and
+  `core_reset_vector_o` to D.
+* With valid 1, RESET_VECTOR_LOCK reads 0 after a cool reset and 1 once written 1 before any
+  RESET_VECTOR write; a full write of S + 8 to RESET_VECTOR[1] and a 4-byte write to the upper half
+  of RESET_VECTOR[2] leave every register and `core_reset_vector_o` at S; a write of 0 to the lock
+  leaves it 1 and a later write to RESET_VECTOR[3] still has no effect.
+* After a cool reset, RESET_VECTOR[0] written to S + 8 and then locked keeps S + 8 through a full
+  write of S and an upper-half write, and cores 1-3 keep S.
+* A SEP watchdog warm reset keeps the lock and S + 8; `core_reset_vector_o` is S on every core
+  while the warm reset is asserted, core 0 retires the loop from S + 8 after it, and a write of S
+  to RESET_VECTOR[0] still has no effect.
+* A cool reset with the straps unchanged clears the lock, returns RESET_VECTOR[0..3] and
+  `core_reset_vector_o` to S, and a write of S + 8 to RESET_VECTOR[0] then lands.
+
+*Test Procedure*:
+
+[arabic]
+. Drive valid 0 and vector S before the cold reset releases; wait for `tb_fuse_sense_done`.
+. Read RESET_VECTOR[0..3] and `core_reset_vector_o`.
+. Assert the cool-reset pin, wait for `rst_primary_smc_clk_no` 0, drive valid 1, wait 16
+  `clk_smc_i` rises, release the pin and wait for the primary and warm releases.
+. Read RESET_VECTOR[0..3]; poll WB_PC_CORE<n>[0..7] until entry 0 stops on the park-loop `csrc`
+  or `wfi` (bound 200 polls) and compare the history with the loop retired from S.
+. Write 1 to RESET_VECTOR[2] + 4 (4 bytes), read RESET_VECTOR[2] and `core_reset_vector_o`[2],
+  then write S back.
+. Write S + 8 to RESET_VECTOR[0]; record the WB_PC histories of cores 0 and 1; drive
+  `tb_sep_wdt_reset_n` 0 until `tb_rst_warm_smc_clk_n` falls, hold 64 rises, read
+  `core_reset_vector_o`, release; read RESET_VECTOR[0..3] and the parked histories.
+. Pulse the cool reset with the straps unchanged and read RESET_VECTOR[0..3] and
+  `core_reset_vector_o`.
+. Pulse the cool reset, driving valid 0 while it is held, and read RESET_VECTOR[0..3] and
+  `core_reset_vector_o`.
+. Pulse the cool reset, driving valid 1 while it is held; read RESET_VECTOR_LOCK, write 1 to it
+  and read it; write S + 8 to RESET_VECTOR[1] (8 bytes) and 1 to RESET_VECTOR[2] + 4 (4 bytes);
+  read RESET_VECTOR[0..3] and `core_reset_vector_o`. Write 0 to the lock and read it; write S + 8
+  to RESET_VECTOR[3] and read it.
+. Pulse the cool reset with the straps unchanged; write S + 8 to RESET_VECTOR[0], write 1 to the
+  lock, write S to RESET_VECTOR[0], 1 to RESET_VECTOR[0] + 4 and repeat the RESET_VECTOR[1] and
+  [2] writes; read RESET_VECTOR[0..3] and `core_reset_vector_o`.
+. Wait for core 0 to park and record its WB_PC history; drive `tb_sep_wdt_reset_n` 0 until
+  `tb_rst_warm_smc_clk_n` falls, hold 64 rises, read `core_reset_vector_o`, release; read the lock,
+  write S to RESET_VECTOR[0], read RESET_VECTOR[0..3] and core 0's parked history.
+. Pulse the cool reset with the straps unchanged; read the lock, RESET_VECTOR[0..3] and
+  `core_reset_vector_o`; write S + 8 to RESET_VECTOR[0], read it and write S back.
+
+Every leg runs to the end; the sequence then fails with every mismatch it recorded.
+
+*Checkers*:
+
+[cols="1,2",options="header",]
+|===
+|Checker |Description
+|`CHK-CPU-RVS-VALID0-DEFAULT` |With valid 0 and vector S, RESET_VECTOR[0..3] and
+  `core_reset_vector_o` must read D on every core.
+|`CHK-CPU-RVS-VALID1-READ` |After the cool reset with valid 1, RESET_VECTOR[0..3] must read S.
+|`CHK-CPU-RVS-VALID1-FETCH` |Each core's WB_PC history must be exactly the park loop retired from
+  S onto the cleared history.
+|`CHK-CPU-RVS-HALF-MERGE` |After the upper-half write, RESET_VECTOR[2] and `core_reset_vector_o`[2]
+  must read `(1 << 32) \| S [31:0]`.
+|`CHK-CPU-RVS-WARM-WRITTEN` |After the warm reset RESET_VECTOR[0] must read S + 8 and core 0's
+  history must be its previous history with the loop retired from S + 8 shifted in.
+|`CHK-CPU-RVS-WARM-UNWRITTEN` |`core_reset_vector_o` must read S on every core while the warm
+  reset is asserted; after it RESET_VECTOR[1] must read S and core 1's history must be its previous
+  history with the loop retired from S shifted in.
+|`CHK-CPU-RVS-PRIMARY-RESTORE` |After the cool reset with the straps unchanged, RESET_VECTOR[0..3]
+  and `core_reset_vector_o` must read S on every core.
+|`CHK-CPU-RVS-RESELECT` |RESET_VECTOR[0..3] must read S before and D after the cool reset that
+  takes valid to 0, and `core_reset_vector_o` must read D.
+|`CHK-CPU-RVS-LOCK-STRAP` |RESET_VECTOR_LOCK must read its RDL reset 0 after the cool reset and 1
+  after the write of 1; after the locked full and upper-half writes, RESET_VECTOR[0..3] and
+  `core_reset_vector_o` must read S on every core.
+|`CHK-CPU-RVS-LOCK-WRITE0` |After the write of 0 the lock must still read 1, and RESET_VECTOR[3]
+  must read S after the locked write of S + 8.
+|`CHK-CPU-RVS-LOCK-WRITTEN` |After the locked writes RESET_VECTOR[0..3] and `core_reset_vector_o`
+  must read S + 8 on core 0 and S on cores 1-3.
+|`CHK-CPU-RVS-LOCK-WARM` |`core_reset_vector_o` must read S on every core while the warm reset is
+  asserted; after it the lock must read 1, RESET_VECTOR[0..3] must read S + 8, S, S, S after the
+  locked write of S to RESET_VECTOR[0], and core 0's history must be its previous history with the
+  loop retired from S + 8 shifted in.
+|`CHK-CPU-RVS-LOCK-PRIMARY-CLEAR` |After the cool reset the lock must read 0, RESET_VECTOR[0..3]
+  and `core_reset_vector_o` must read S on every core, and RESET_VECTOR[0] must read S + 8 after
+  the write of S + 8.
+|===
+
+*Pass Criteria*: Every checker above is emitted, no mismatch is recorded and every access answers
+OKAY.
+
+*Mutants*: two local RTL mutations of `smc_cpu_ctrl_wrap` and its register block, never committed,
+must each fail this leaf:
+
+* Lock ignored, so every RESET_VECTOR write loads: `CHK-CPU-RVS-LOCK-STRAP`,
+  `CHK-CPU-RVS-LOCK-WRITE0`, `CHK-CPU-RVS-LOCK-WRITTEN` and `CHK-CPU-RVS-LOCK-WARM` fail.
+* Lock not cleared by a primary reset: `CHK-CPU-RVS-LOCK-WRITTEN`, `CHK-CPU-RVS-LOCK-WARM` and
+  `CHK-CPU-RVS-LOCK-PRIMARY-CLEAR` fail.
+
+*Scope limit*: The straps change only while primary reset is held, as the integration contract
+requires; a change while out of reset is the hold assertion's case on VCS and is not stimulated
+here. The strap vector is the one park-loop address and its offset S + 8, so the 56 vector bits
+are not walked.
 
 '''''
 
@@ -29727,7 +29885,7 @@ Drive `smc_dfd_ro_mmr_write_test_seq`. Each checker below is a named compare the
 *Randomization*: RAND-NONE: directed, every stimulus value is pinned by the entry and the sequence
 draws nothing from the seed.
 
-*Objective*: Every DST, DST-sink and funnel MMR written one byte at a time, unmapped offsets of each block read and written, and the addresses past the SMC_CLA window refused with DECERR.
+*Objective*: Every DST, DST-sink and funnel MMR written one byte at a time, unmapped offsets of each block read and written, and the addresses past the SMC_CLA window refused with DECERR, and the sink's scratch pair read and written as 64-bit AxCACHE 0 accesses.
 
 *Test Coverage*:
 
@@ -29735,6 +29893,7 @@ draws nothing from the seed.
 * Offsets inside each block's register hole are read and written: offset 0x40 of the DST block, which is also the sink's RAM data port offset in its own block, so the read has to be decoded as an ordinary register access; offset 0x8 of the sink block; and offsets 0x10, 0x14, 0x18 and 0x1C of the funnel block, the offsets the sink block gives its window start and limit registers. Each access has to complete, a read that completes without error has to return 0 in every bit, as any bit no field occupies does, and the registers on either side of the hole have to hold their values across an all-ones write.
 
 * The SMC local crossbar decodes the DFD port to the SMC_CLA window, the base and size the generated header gives it (16 KiB, cross-checked against the decoded extent of the generated memory map), and sends every address above it to the error slave. A read and an all-ones write go to the first word past the window and to the last word of the unmapped gap above it, which ends where the next generated window starts (`0xC03FFFFC`). Each access has to answer DECERR, and none of the swept registers may move across them.
+* The sink's ScratchLo/ScratchHi pair is loaded with 0x01234567 and 0x89ABCDEF by 32-bit writes, then read and written, each as one 64-bit access with AxCACHE 0, and restored with a readback. The 32-bit DFD port takes each as two 32-bit accesses: the 64-bit read has to answer OKAY with each word in its half, and a 64-bit write of the two words swapped has to land each in its register.
 
 *Test Procedure*:
 
@@ -29747,6 +29906,7 @@ Drive `smc_dfd_mmr_lane_test_seq`. Each checker below is a named compare the DUT
 |===
 |Checker |Description
 |`CHK-DFD-MMR-BYTE` |Every swept register took a one-byte store of the low byte's complement, no other byte moved, the writable bits in the low byte took either their old or their new value, and the whole write-back read back exactly; a moved byte, a partial or corrupted low byte, or a failed write-back fails it
+|`CHK-DFD-MMR-FULL-WIDTH-NONMOD` |The 64-bit AxCACHE 0 read of the sink's ScratchLo/ScratchHi answered OKAY with the two loaded words in their halves, and the 64-bit AxCACHE 0 write of them swapped read back swapped in the two registers; an error response, a dropped or swapped half fails it
 |`CHK-DFD-MMR-PAST-WINDOW` |The reads and writes past the SMC_CLA window each answered DECERR, and every swept register read the same value before and after; a hang, any other response or a moved register fails it
 |`CHK-DFD-MMR-UNMAPPED` |The read and the write to each unmapped offset completed, the read returned 0 when it completed without error, and the neighbouring registers held their values; a hang, a non-zero read or a moved neighbour fails it
 |===
@@ -29756,7 +29916,7 @@ Drive `smc_dfd_mmr_lane_test_seq`. Each checker below is a named compare the DUT
 *Design note*: with no N-trace sink block, the MMR fabric's window-limit legality check for that block decodes on the block index the funnel occupies, so it acts on writes to the funnel's unmapped offsets 0x10 to 0x1C. Those offsets hold no funnel register, so the observable effect is nil; the funnel accesses above are what exercise that check.
 
 
-*Pass Criteria*: `CHK-DFD-MMR-BYTE`, `CHK-DFD-MMR-PAST-WINDOW`, `CHK-DFD-MMR-UNMAPPED` hold after their compares and every sequence assert holds. Enrolled in: `all`, `hosted`.
+*Pass Criteria*: `CHK-DFD-MMR-BYTE`, `CHK-DFD-MMR-FULL-WIDTH-NONMOD`, `CHK-DFD-MMR-PAST-WINDOW`, `CHK-DFD-MMR-UNMAPPED` hold after their compares and every sequence assert holds. Enrolled in: `all`, `hosted`.
 
 *Scope limit*: The register contract pins neither whether a swept register takes a partial-lane store nor whether an unmapped offset inside a block completes OKAY, so the byte-store and unmapped-offset checks accept either outcome. The window-limit legality check that acts on the funnel's unmapped offsets 0x10 to 0x1C has no observable effect, because those offsets hold no funnel register.
 '''''
@@ -29830,12 +29990,13 @@ draws nothing from the seed.
 * A third phase enables the DST in the compressed format and walks the frame shape: every combination of the frame-closure mode and the frame length. Where a packet lands inside the accumulator is the write byte boundary, and no register addresses it; the frame geometry is the only software lever that moves it, because it sets where a frame closes and whether a packet crossing that point is pushed back or the frame is closed early. The CLA mux is still off in this phase, so the traced bus holds still and the walk is a register-contract walk; whether packets arrive during it is not measured.
 * Before the read side is driven, the trace runs until the sink's wrap flag reports one pass of the window, so every read-pointer position holds a word the trace wrote. The sink's pointer fields sit above two reserved bits and hardware writes them too, so they are programmed through each field's own mask; the register's plain read-write mask leaves them out.
 * The compressed phase then puts the CLA's own debug-bus mux (`CDbgMuxSelLo`, off at reset, so the trace sampled a constant bus in every other leaf) in normal mode, puts every DEBUG_BUS_MUX identifier in the identifier output mode, and returns each to normal mode until the `Node0Eap0` debug-signal snapshot changes. The two bus states of that mux, read through the snapshot, must differ in an odd number of bytes. After an emptying stop the action field is walked until `Trdstempty` reads 0 with the bus switching, which restarts the compressed trace, and the bus is switched 160 times at the longest frame length. A run of equal odd-sized compressed packets walks the accumulator write offset through every position, including the odd ones above 32 that an uncompressed stream never reaches; the accumulator offset has no register view, so the next coverage measurement is its witness.
-* A RAM-mode window is placed with `Trdstramstartlow` at 0x4000 bytes, one trace RAM size (16 KB) up, and a 0x400-byte limit past it. The value is legal for the byte-address field and out of the RAM's range by construction; the RAM indexes the low address bits, so the trace still lands in it. The held trace has to move the write pointer from the programmed start through that window, which is what the register view shows, and the start register is then written back to its reset. The staged-RAM write-side wrap is set by this window while the read side stays unwrapped, which executes the lapped arm of the sink's distance computation; the read-side wrap itself cannot be set, because the read address only advances through the tied memory write-out.
+* The window registers are written past the RAM. In RAM mode `Trdstramstartlow` written 0x8000 bytes, twice the 16 KiB trace RAM, and `Trdstramlimitlow` written 0x8400 have to read back 0x4000, the RAM size, and `Trdstramstarthigh` and `Trdstramlimithigh` written 1 have to keep 0, as their `dfd_dst_sink.rdl` descriptions state. In memory mode the start and its high half have to read back as written. A RAM-mode window from 0x3C00 with its limit written 0x8000 then has to read the limit back as 0x4000, and the held trace has to move the write pointer above the start and not past the RAM. The staged-RAM write-side wrap is set by this window while the read side stays unwrapped, which executes the lapped arm of the sink's distance computation; the read-side wrap itself cannot be set, because the read address only advances through the tied memory write-out.
+* The same window is then written in memory mode, which stores the limit 0x8000 as written, and the sink is armed in RAM mode: the limit has to read back 0x8000, and the held trace, with the write pointer read after each restarting action, has to wrap the pointer back to the 0x3C00 start without a read past 0x4000, as the `dfd_dst_sink.rdl` limit description states for a value stored in memory mode.
 * A window whose limit is one 64-byte line above its start, the smallest the sink's byte-address fields describe, is programmed, its limit read back, and the trace held on into it.
 * The leaf ends in the sink's memory mode (`Trdstrammode` = 1). The memory write-out is never accepted in this bench, so the frames the sink stages in its local RAM are never drained, it backpressures the DST, and in this state the sink's memory-mode flush also reaches the DST. The trace runs uncompressed with the periodic timestamp at its shortest period and the traced bus switched under each of 100 writes of the restarting action, so data and timestamp packets keep asking for space the backpressured sink does not free and the packetizer has to retry them. No register reports the backpressure: `Trdstempty` reads 0 after the 100 writes, which shows data in the DST with the trace held on, and it reads 0 for a stream draining into a RAM-mode sink too, so the leaf claims the flag, not the backpressure. Still in memory mode, the sink enable is then cleared with the sink active and stop-on-wrap set, and the trace is stopped the same way, so the sink's memory-mode stop terms and its empty computation see staged frames with nothing arriving; the sink control is read across that without a claim on the empty flag, and the trace is restarted. The sink is then re-armed in RAM mode and the stream has to resume, after which the RAM data port is read back to back while the stream writes, so register reads meet RAM writes; every wait is bounded, so a sink stuck in backpressure fails the leaf instead of stalling it. It runs last because a software stop after it does not empty the packetizer. The staged-RAM lap rows cannot be reached: the read side only advances through the tied memory write-out, and backpressure at half the staging RAM stops the write side long before it can lap.
 * The uncompressed stream runs at the longest frame length the field offers, so the fixed-size packets carry the accumulator's write offset through every even position before a frame closes, and then at the shortest frame and stream lengths. With `Trdstempty` at 0 and the restarting action written before each of four write-pointer reads, the pointer has to advance at every read, so the stream is still running into the sink when the trace is stopped by clearing `Trdstenable` alone with `Trdstactive` held at 1, so the DST clock keeps running while the stream winds down with packets in flight, and the write pointer has to park. A register read takes a fixed number of `clk_smc_i` cycles and the DST, the sink and the read path all run on that clock, so the bound is a count of reads and holds at every sys-clock period. `Trdstempty` is then read over 32 polls and recorded without a claim; see the first known DUT behaviour below.
 * The trace is then run into a sink with `Trdstramstoponwrap` set, and the sink enable is cleared afterwards with the sink kept active and the setting still held.
-* `Trdstsyncmode` is walked through every value of its field under both values of `Trdsttimestampconfig`, on a fresh sink with a 0x10000-byte window, so the stream under one value does not carry the write pointer a whole lap, and the pointer is read before the walk and after each value and has to move under each. The `Trdstsyncmode` description and `hw/sys/smc/doc/dfd.adoc` (Trace RAM Format) give value 1 as stream counting and value 2 as the periodic timestamp, with 0 and 3 off; the walk takes the whole field range. Under each value a short action burst is followed by the restarting action measured in the odd-offset walk, held for 24 writes: a sweep of the action field passes values that stop the trace as well as start it, so a sweep alone runs the stream for about eleven 64-byte frames and leaves it stopped, short of the shortest stream length.
+* `Trdstsyncmode` is walked through every value of its field under both values of `Trdsttimestampconfig`, on a fresh sink with a window over the whole 0x4000-byte RAM, so the stream under one value does not carry the write pointer a whole lap, and the pointer is read before the walk and after each value and has to move under each. The `Trdstsyncmode` description and `hw/sys/smc/doc/dfd.adoc` (Trace RAM Format) give value 1 as stream counting and value 2 as the periodic timestamp, with 0 and 3 off; the walk takes the whole field range. Under each value a short action burst is followed by the restarting action measured in the odd-offset walk, held for 24 writes: a sweep of the action field passes values that stop the trace as well as start it, so a sweep alone runs the stream for about eleven 64-byte frames and leaves it stopped, short of the shortest stream length.
 * Last of all, frame mode is turned off in `CDbgDebugTraceCfg`, the uncompressed stream is held on and the enable cleared with the DST active, and `Trdstempty` is read over a bounded number of polls without a claim; the outcome is recorded below.
 
 *Known limitation*: the accumulator's bank states are not visible at the register interface, so this leaf produces the boundary stimulus but cannot witness which bank state a given frame shape reaches. An uncompressed packet is a fixed 10 bytes against a 32-byte bank, so the boundary only ever lands on even offsets, and the long-frame stretch carries it through all of them; the odd offsets need odd-sized compressed packets, which the odd-offset walk produces. No checker claims `Trdstempty` returns to 1 after `Trdstenable` is cleared alone with `Trdstactive` held while packets are in flight; the packetizer does not empty at every clock phase of the stop (first known DUT behaviour below).
@@ -29857,13 +30018,14 @@ Drive `smc_dfd_trace_sink_concurrent_test_seq`. Each checker below is a named co
 [cols="1,2",options="header",]
 |===
 |Checker |Description
-|`CHK-DST-CONCURRENT-HIGHSTART` |With `Trdstramstartlow` at 0x4000 bytes and the limit 0x400 past it, the held trace moves the write pointer above the start and not past the limit within 32 polls; a pointer that stays at or below the start, or passes the limit, fails it
 |`CHK-DST-CONCURRENT-IDLE` |With the sink armed and no trace captured, the RAM data port reads 0 and the write-pointer register reads 0: the pointer field the arm wrote and the wrap flag clear. Either one non-zero fails it
 |`CHK-DST-CONCURRENT-DRAIN` |Inside one live trace the read pointer was driven to eight positions across the window, the data port returned at least one non-zero word against that baseline, and the write-pointer field, wrap flag masked, read at those eight steps, changed between at least one pair of consecutive steps; any of the three missing fails it
 |`CHK-DST-CONCURRENT-MODE` |The sink's destination-mode field was written with the sink active and enabled and read back exactly at both of its values, and the action walk and read-side stimulus were repeated after the second write; a value the register does not accept fails it. Whether the trace wrote under the second value is not compared
 |`CHK-DST-CONCURRENT-EDGES` |`Trdstramlimitlow` reads back the one-line limit 0x40 it was written; a limit that does not read back fails it. The hold action is then written into that window as stimulus, and the write pointer is not read after those writes
 |`CHK-DST-CONCURRENT-FRAMEWALK` |With the DST enabled in the compressed format the frame shape was walked through all 32 combinations of the closure mode and the frame length, each written and read back exactly; a combination the registers do not accept fails it
 |`CHK-DST-CONCURRENT-ODDBYTES` |With the CLA mux in normal mode, a DEBUG_BUS_MUX identifier whose mode change moves the debug-signal snapshot is found, its two bus states differ in an odd number of bytes, an action restarts the compressed trace after an emptying stop, the sink write pointer moves across the 160 switches, and the snapshot ends on the normal-mode state; no mux that moves the snapshot, an even byte difference, no restarting action, a pointer that stays put or a wrong final state fails it
+|`CHK-DST-CONCURRENT-RAMBOUND` |In RAM mode `Trdstramstartlow` and `Trdstramlimitlow` written past the RAM read back 0x4000 and the high halves written 1 keep 0; in memory mode the start and its high half read back as written; with the limit written 0x8000 in RAM mode it reads 0x4000 and the held trace moves the write pointer above the 0x3C00 start and not past 0x4000 within 32 polls. A value stored past the RAM, a high half that takes the write in RAM mode, a memory-mode value that does not read back, or a pointer that does not move or passes the RAM fails it
+|`CHK-DST-CONCURRENT-MODEORDER` |With `Trdstramlimitlow` written 0x8000 in memory mode and the sink armed in RAM mode from 0x3C00, the limit reads 0x8000 and the write pointer, read after each of up to 64 held action writes, wraps back below a previous read without one above 0x4000. A limit that does not read back, a pointer read past the RAM, or no wrap in 64 writes fails it
 |`CHK-DST-CONCURRENT-MEMORY` |With the sink in memory mode and the uncompressed trace held on for 100 action writes, `Trdstempty` reads 0; the sink and trace stop writes that follow read back exactly; re-armed in RAM mode, the write pointer moves within 32 polls. `Trdstempty` at 1 after the hold writes, or a stream that does not resume, fails it; the flag does not distinguish a refusing sink from a draining one, so backpressure itself is not claimed
 |`CHK-DST-CONCURRENT-STOP` |With the uncompressed stream running, `Trdstempty` reads 0 and, with the restarting action written before each read, four write-pointer reads advance one after another immediately before the stop; once `Trdstenable` is cleared with `Trdstactive` held, three back-to-back pointer reads agree within 32 reads, and `Trdstcontrol` reads `Trdstenable` 0 and `Trdstactive` 1. `Trdstempty` already 1 while running, a pointer that does not move while running, or one that keeps moving after the stop fails it. `Trdstempty` after the stop is recorded, not compared
 |`CHK-DST-CONCURRENT-STOPWRAP` |With `Trdstramstoponwrap` set the write pointer is sampled between 0 and where it ends, the last three of eight samples agree while the trace is still driven, the parked value is inside the window, and it does not move once the sink enable is cleared with the setting held; a pointer that never moves, keeps moving, parks past the window or moves after the disable fails it
@@ -29871,7 +30033,7 @@ Drive `smc_dfd_trace_sink_concurrent_test_seq`. Each checker below is a named co
 |===
 
 
-*Pass Criteria*: `CHK-DST-CONCURRENT-DRAIN`, `CHK-DST-CONCURRENT-EDGES`, `CHK-DST-CONCURRENT-FRAMEWALK`, `CHK-DST-CONCURRENT-HIGHSTART`, `CHK-DST-CONCURRENT-IDLE`, `CHK-DST-CONCURRENT-MEMORY`, `CHK-DST-CONCURRENT-MODE`, `CHK-DST-CONCURRENT-ODDBYTES`, `CHK-DST-CONCURRENT-STOP`, `CHK-DST-CONCURRENT-STOPWRAP`, `CHK-DST-CONCURRENT-SYNCWALK` hold after their compares and every sequence assert holds. Enrolled in: `all`, `hosted`.
+*Pass Criteria*: `CHK-DST-CONCURRENT-DRAIN`, `CHK-DST-CONCURRENT-EDGES`, `CHK-DST-CONCURRENT-FRAMEWALK`, `CHK-DST-CONCURRENT-IDLE`, `CHK-DST-CONCURRENT-MEMORY`, `CHK-DST-CONCURRENT-MODE`, `CHK-DST-CONCURRENT-MODEORDER`, `CHK-DST-CONCURRENT-ODDBYTES`, `CHK-DST-CONCURRENT-RAMBOUND`, `CHK-DST-CONCURRENT-STOP`, `CHK-DST-CONCURRENT-STOPWRAP`, `CHK-DST-CONCURRENT-SYNCWALK` hold after their compares and every sequence assert holds. Enrolled in: `all`, `hosted`.
 
 *Scope limit*: The accumulator's bank states and its write offset have no register view, so the leaf produces the boundary stimulus but cannot witness which bank state a frame shape reaches, and whether packets arrive during the frame-shape walk is not measured. No register reports the sink's backpressure, and `Trdstempty` reads 0 for a stream draining into a RAM-mode sink too, so the memory-mode leg claims the flag, not the backpressure; the sink control read across the memory-mode stop makes no claim on the empty flag. The read-side wrap and the staged-RAM lap rows cannot be reached, because the read address only advances through the tied memory write-out. `Trdstempty` after a stop by clearing `Trdstenable` with `Trdstactive` held (uncompressed with packets in flight, after the memory-mode phase, and with frame mode off) is recorded over bounded polls, not compared: the register description gives it no text, so no specification states it must return to 1.
 '''''
@@ -41670,7 +41832,8 @@ values.
 
 *BFM / Model*: ocah_axi_vip (AXI) on SYS_IN (SEP_IN frontdoor only, no bus traffic and no I2C
 protocol VIP); `INTR_STATE`, `INTR_ENABLE`, `INTR_TEST` of I2C instances 0-2;
-`SMC_BASE_CONFIG.CLOCK_GATE_CONTROL.i2c_cg_en`; probes `tb_i2c_irq[2:0]` (instance n on bit n),
+`SMC_BASE_CONFIG.CLOCK_GATE_CONTROL.i2c_cg_en`; probes `tb_i2c_interrupt[2:0]` (the
+`i2c_interrupt_o` port, instance n on bit n), `tb_i2c_irq[2:0]` (instance n on bit n),
 `tb_peripheral_interrupts` (I2C on bits 23-25, neighbours on bits 22 and 26) and
 `tb_cpu_interrupts` (I2C on IDs 279-281, neighbours on IDs 278 and 282, whole vector scanned);
 clock `clk_smc_i`.
@@ -41682,8 +41845,8 @@ clock `clk_smc_i`.
 draws nothing from the seed.
 
 *Objective*: `INTR_ENABLE` qualifies `INTR_STATE` into each instance's
-`tb_i2c_irq` bit, the three instances stay independent, and the neighbouring peripheral and CPU
-interrupt bits do not move.
+`i2c_interrupt_o` lane and `tb_i2c_irq` bit, the three instances stay independent, and the
+neighbouring peripheral and CPU interrupt bits do not move.
 
 *Test Coverage*:
 
@@ -41692,6 +41855,8 @@ interrupt bits do not move.
   (`i2c.rdl`, `interrupts.adoc` I2C interrupts 0-2).
 * An enabled `INTR_TEST.CMD_COMPLETE` of instance n raises `tb_i2c_irq[n]` alone within 512 cycles
   and a W1C with the enable cleared drops it (`interrupts.adoc`, I2C `index.adoc`).
+* The same raise drives `i2c_interrupt_o` to exactly `1 << n` and the W1C drops it to 0, so each
+  port lane carries its own instance (SMC `port_table.adoc`).
 * A pending bit B stays invisible while only a different bit A is enabled and appears once B is
   enabled, for three bit pairs (`i2c.rdl` per-field `INTR_ENABLE`).
 * Three instances forced together read 0b111 and clearing them in either order steps down 0b110,
@@ -41711,10 +41876,11 @@ interrupt bits do not move.
 . Require `tb_i2c_irq` and `tb_cpu_interrupts[281:279]` 0 and `INTR_ENABLE` 0 on all instances; for
   each instance write the all-ones enable, read it back, record `tb_i2c_irq`, write 0 and read 0;
   wait for `tb_i2c_irq` 0.
-. For n = 0, 1, 2: enable `CMD_COMPLETE`, raise it through `INTR_TEST`, poll `tb_i2c_irq[n]` to 1
-  within 512 cycles, require the other two bits 0 and the peripheral neighbours at baseline, record
-  the CPU vector bits that are high, W1C `CMD_COMPLETE`, clear the enable, poll the bit to 0 and
-  require `INTR_STATE.CMD_COMPLETE` 0.
+. For n = 0, 1, 2: enable `CMD_COMPLETE`, raise it through `INTR_TEST`, poll `tb_i2c_interrupt` to
+  `1 << n` and then `tb_i2c_irq[n]` to 1, each within 512 cycles, require `tb_i2c_interrupt` still
+  `1 << n`, the other two `tb_i2c_irq` bits 0 and the peripheral neighbours at baseline, record the
+  CPU vector bits that are high, W1C `CMD_COMPLETE`, clear the enable, poll `tb_i2c_interrupt` to 0
+  and then the `tb_i2c_irq` bit to 0, and require `INTR_STATE.CMD_COMPLETE` 0.
 . Raise `CMD_COMPLETE` of instance 0 with its enable 0, sample `tb_i2c_irq[0]` for 64 cycles and
   read `INTR_STATE`; set the enable and observe the rise; clear the enable and observe the level
   after 512 cycles; W1C and require `CMD_COMPLETE` 0.
@@ -41749,6 +41915,11 @@ and each `tb_i2c_irq` bit later rises in step 3, so the zero is fail-capable.
 `tb_i2c_irq[n]` reads 1 within 512 cycles, the other two bits read 0 and peripheral bits 22 and 26
 equal the baseline; after the W1C and the enable cleared `tb_i2c_irq[n]` reads 0 with `CMD_COMPLETE`
 clear.
+|`CHK-I2C-IRQ-PORT-ONEHOT` |After an enabled `INTR_TEST.CMD_COMPLETE` of instance n
+`tb_i2c_interrupt` reads exactly `1 << n` within 512 cycles and still reads it once `tb_i2c_irq[n]`
+is 1, for n = 0, 1, 2.
+|`CHK-I2C-IRQ-PORT-FALL` |After the W1C with the enable cleared `tb_i2c_interrupt` reads 0 within
+512 cycles, before `tb_i2c_irq[n]` is polled to 0, for n = 0, 1, 2.
 |`CHK-I2C-CPU-VEC-RAISE-OBS` |The `tb_cpu_interrupts` bit indices that read 1 while instance n's
 output is high are measured and printed for n = 0, 1, 2 without comparing.
 |`CHK-I2C-ENABLE-MASK-OBS` |The `tb_i2c_irq[0]` level with the state pending and the enable 0, after
@@ -41771,7 +41942,8 @@ in steps 3, 6 and 8 equals the step 1 baseline, and `CMD_COMPLETE` reads clear o
 printed after its steps.
 |===
 
-*Pass Criteria*: `CHK-I2C-IRQ-RESET-LOW`, `CHK-I2C-IRQ-PERIPH-ONEHOT`, `CHK-I2C-PAIR-MASK`,
+*Pass Criteria*: `CHK-I2C-IRQ-RESET-LOW`, `CHK-I2C-IRQ-PERIPH-ONEHOT`, `CHK-I2C-IRQ-PORT-ONEHOT`,
+`CHK-I2C-IRQ-PORT-FALL`, `CHK-I2C-PAIR-MASK`,
 `CHK-I2C-IRQ-THREE-INDEPENDENT`, `CHK-I2C-INSTANCE-INTR-ISOLATION`, `CHK-I2C-CPU-NEIGHBOURS` and
 `CHK-NONVAC` hold after their compares and every sequence assert holds; `CHK-I2C-CPU-VEC-RAISE-OBS`,
 `CHK-I2C-ENABLE-MASK-OBS` and the latency values of `CHK-I2C-CPU-VEC-FALL-OBS` record measurements
@@ -44720,7 +44892,7 @@ specification states.
 * The two targets have Provisional IDs that differ only in their low four bits, so both drive the bus through most of the first round and the open-drain bus decides the arbitration. Each target follows the MIPI I3C Basic specification: it acknowledges `7'h7E` with RnW = 0, enters the procedure on ENTDAA (0x07), acknowledges `7'h7E` with RnW = 1 while it has no address, sends its 48-bit PID, BCR and DCR most significant bit first, goes silent when it reads a 0 where it released a 1, and acknowledges the address it is given only when the odd parity bit is correct.
 * One HCI Address Assignment command (`CMD_ATTR` 2, CCC 0x07, `DEV_INDEX` 0, `dev_count` 2) is queued. The response must report success, the command's TID and, as the MIPI I3C HCI specification defines for this command, a data length of zero: no requested device is left without an address.
 * The lower Provisional ID must win the first round and take the address of DAT entry 0; the other target must take the address of DAT entry 1; the third `7'h7E` read header must go unanswered. The controller must not pull SDA low on any of the 64 bits a target sends.
-* `hw/ip/i3ccore_wrap/doc/index.adoc` states the DCT layout: `PID_LO` holds the first two PID bytes and `PID_HI` the next four, and `DYNAMIC_ADDRESS` holds the address in bits 7:1 and its odd parity in bit 0. DCT entries 0 and 1 must hold each target's PID, BCR, DCR and address.
+* `hw/ip/i3ccore_wrap/doc/index.adoc` states the DCT layout: `PID_HI` holds PID[47:16] (the first four PID bytes) and `PID_LO` holds PID[15:0] (the last two), as MIPI I3C HCI Table 131 lays them out, and `DYNAMIC_ADDRESS` holds the address in bits 7:1 and its odd parity in bit 0. DCT entries 0 and 1 must hold each target's PID, BCR, DCR and address.
 * A one-byte Immediate Data Transfer to DAT entry 0 must be acknowledged and deliver its byte to the first target only, one to DAT entry 1 to the second target only, each byte with a correct T bit, and one to DAT entry 2 must come back as an address NACK (0x5).
 * The same document states that SDA is driven in both directions while push-pull mode is selected (`sda_oe_o` is `sel_od_pp_o` OR the inverse of `sda_o`). `smc_i3c_private_write_test` grades the same gate on a transfer that ends at the address header. Here the two acknowledged writes go on to a data phase: between the end of the assignment and the last response the SDA output enable must be sampled asserted with the SDA level high while push-pull is selected, and over the whole leaf it must never be asserted with the level high while push-pull is not selected and must equal that OR on every sample.
 
@@ -46519,11 +46691,11 @@ draws nothing from the seed.
 *Test Coverage*:
 
 * Divisors 1 and 8 x the 16 WLS/STB/PEN/EPS combinations (stick parity excluded), 32 in all, with `MCR.LOOP` clear so the frames leave on pad 12 and enter on pad 11. Under `MCR.LOOP` the transmitter and receiver share one setting and every combination deframes the same byte, so the divisor, stop-bit and parity axes would be unfalsifiable there.
-* TX pad: three queued bytes are decoded at simulation-time resolution on `tb_uart0_tx_from_dut` -- start bit, every data bit, parity bit and stop bit sampled at their bit centres -- and the shortest interval between consecutive start bits is compared with `(1 + data + parity + stop) x 16 x (DLL + 1)` `clk_periph_i` periods, with the stop count 1 or 2 per `LCR.STB` (`uart_16550_main.rdl`: "The transmitter always sends 2 stop bits", 5-bit words included, so the two 5-bit `STB` = 1 formats are pinned to 2 and a 1.5-stop-bit frame, half a bit shorter, fails) and the word length and parity polarity per `LCR.WLS`/`LCR.PEN`/`LCR.EPS`. Each axis moves that measurement, so a DUT ignoring `DLL`, `STB`, `PEN` or `EPS` fails.
+* TX pad: three queued bytes are decoded at simulation-time resolution on `tb_uart0_tx_from_dut` -- start bit, every data bit, parity bit and stop bit sampled at their bit centres -- and the shortest interval between consecutive start bits is compared with `(1 + data + parity + stop) x 16 x DLL` `clk_periph_i` periods, with the stop count 1 or 2 per `LCR.STB` (`uart_16550_main.rdl`: "The transmitter always sends 2 stop bits", 5-bit words included, so the two 5-bit `STB` = 1 formats are pinned to 2 and a 1.5-stop-bit frame, half a bit shorter, fails) and the word length and parity polarity per `LCR.WLS`/`LCR.PEN`/`LCR.EPS`. Each axis moves that measurement, so a DUT ignoring `DLL`, `STB`, `PEN` or `EPS` fails.
 * RX pad: one frame in the same format is driven on `tb_uart0_rx_ext_drive` and read back through `RBR` with `LSR` clear of OE/PE/FE/BI.
 * Error detectors: at each divisor a frame with the wrong parity bit raises `LSR.PE` and a frame with a low stop bit raises `LSR.FE`, both cleared again after the character is popped, so the no-error compares rest on detectors shown to fire in the same run.
 * The second stop bit of a 5-bit word (`uart_16550_main.rdl` `LCR.STB`: "with 5-bit words the receiver checks only the first"): at each divisor a 5-bit `STB` = 1 frame driven with its first stop bit high and its second low is received with `LSR.FE` clear and the right byte, and the same frame as an 8-bit word raises `FE`. Characters the receiver starts on that low bit afterwards are logged, not compared.
-* Glitch rejection (`architecture.adoc`: the receiver "takes a majority of three consecutive samples, rejecting single-cycle glitches"): at divisor 1 (32 `clk_periph_i` per bit) a low pulse of one `clk_periph_i` is driven at each of the 32 offsets of data bit 3 of 0x5A, one frame per offset, and every frame reads back 0x5A with no LSR error. A pulse over the middle half of the same bit reads back with the bit cleared, which places the sample point inside the swept offsets, and a one-clock pulse on the idle line leaves `LSR` with no character and no error after two frame times.
+* Glitch rejection (`architecture.adoc`: the receiver "takes a majority of three consecutive samples, rejecting single-cycle glitches"): at divisor 1 (16 `clk_periph_i` per bit) a low pulse of one `clk_periph_i` is driven at each of the 16 offsets of data bit 3 of 0x5A, one frame per offset, and every frame reads back 0x5A with no LSR error. A pulse over the middle half of the same bit reads back with the bit cleared, which places the sample point inside the swept offsets, and a one-clock pulse on the idle line leaves `LSR` with no character and no error after two frame times.
 
 *Test Procedure*:
 
@@ -46539,9 +46711,9 @@ Drive `smc_uart_baud_word_parity_format_test_seq`: ungate the UART clock and ena
 |`CHK-UART-BAUD-FMT` |One per combination: the three TX pad frames decoded to the queued bytes masked to the word length with the parity bit matching `EPS`, the shortest start-to-start interval equals one frame of the programmed format within two baud ticks, no interval is shorter than a frame, and the RX pad frame read back exactly through `RBR` with no LSR error (`smc_uart_baud_word_parity_format_test_seq.py`)
 |`CHK-UART-FMT-FE-ASSERTS` |At each divisor a frame with a low stop bit sets `LSR.FE` with `DR`, and `FE` is clear after the pop (`smc_uart_baud_word_parity_format_test_seq.py`)
 |`CHK-UART-FMT-PE-ASSERTS` |At each divisor an 8E1 frame with the parity bit inverted sets `LSR.PE` with `DR`, and `PE` is clear after the pop (`smc_uart_baud_word_parity_format_test_seq.py`)
-|`CHK-UART-RX-GLITCH-REJECT` |32 frames at divisor 1, each with a one-`clk_periph_i` low pulse at a different offset of a data bit carrying a 1, all read back intact with no LSR error; the half-bit control pulse clears the bit; a one-clock pulse on the idle line starts nothing (`smc_uart_baud_word_parity_format_test_seq.py`)
+|`CHK-UART-RX-GLITCH-REJECT` |16 frames at divisor 1, each with a one-`clk_periph_i` low pulse at a different offset of a data bit carrying a 1, all read back intact with no LSR error; the half-bit control pulse clears the bit; a one-clock pulse on the idle line starts nothing (`smc_uart_baud_word_parity_format_test_seq.py`)
 |`CHK-UART-STB5-SECOND-STOP-IGNORED` |At each divisor a 5-bit `STB` = 1 frame with a low second stop bit reads back with `DR` set, no PE/FE/BI and the driven byte; the 8-bit control raises `FE` (`smc_uart_baud_word_parity_format_test_seq.py`)
-|`CHK-UART-STB5-TX-STOP-LENGTH` |For the two 5-bit `STB` = 1 formats at each divisor the start-to-start interval equals `(1 + 5 + parity + 2) x 16 x (DLL + 1)` `clk_periph_i` within two baud ticks; 1.5 stop bits, 8 ticks shorter, is outside the tolerance (`smc_uart_baud_word_parity_format_test_seq.py`)
+|`CHK-UART-STB5-TX-STOP-LENGTH` |For the two 5-bit `STB` = 1 formats at each divisor the start-to-start interval equals `(1 + 5 + parity + 2) x 16 x DLL` `clk_periph_i` within two baud ticks; 1.5 stop bits, 8 ticks shorter, is outside the tolerance (`smc_uart_baud_word_parity_format_test_seq.py`)
 |===
 
 
@@ -47084,7 +47256,7 @@ the interrupt is printed; every character reads back in order; the states A to D
   of the fill, and the 32 `RBR` reads equal the written sequence in order. Upper bound
   (`architecture.adoc`, FIFO Protection and Line Errors, and Transmit and Receive Paths: an
   overrun drops the newly received character and sets `LSR.OE`): 33 characters sent with no `RBR`
-  read, then `TEMT` plus one frame (divisor + 1) later `LSR.OE` must have been seen, exactly 32
+  read, then `TEMT` plus one frame later `LSR.OE` must have been seen, exactly 32
   `RBR` reads must return the first 32 characters, and `LSR.DR` must read 0 after them. A 33rd `THR`
   write while 32 are queued
   is issued and its response, the later `LSR` and the number of characters readable are printed
@@ -47129,7 +47301,7 @@ the interrupt is printed; every character reads back in order; the states A to D
   none or only the first backlog character. Stamp S2 and print the line.
 . Error injection. Point: UART0 `THR` and the receive FIFO in loopback. Kind: 33 characters sent
   with no `RBR` read (a receive overrun), then a 33rd `THR` write while 32 are queued. Expected
-  response: after `TEMT` and one frame (divisor + 1) `LSR.OE` has been seen, exactly 32 `RBR`
+  response: after `TEMT` and one frame `LSR.OE` has been seen, exactly 32 `RBR`
   reads return the first 32 characters and `DR` reads clear after them; the response to the 33rd
   write, the later `LSR` and the readable count are printed without a compare. Before the
   injection, write 32 characters without polling and require `THRE` 0; wait for `TEMT` and `DR`,
@@ -48272,7 +48444,7 @@ part of the claim. Enrolled in: `all`, `hosted`.
 wrapper `CTRL.UART_EN` and the UART0 registers `DLL` and `DLM` (read and written with `LCR.DLAB`
 set), `LCR`, `IER`, `FCR`, `MCR` (`MCR.LOOP` clear, so frames enter on the RX pad), `LSR` and `RBR`;
 the existing bench hook `tb_uart0_rx_ext_drive`, which drives each frame bit by bit on the UART0 RX
-pad (pad 11) at the bit time 16 x (divisor + 1) peripheral clock periods (`uart_16550_dl.rdl`,
+pad (pad 11) at the bit time 16 x divisor peripheral clock periods (`uart_16550_dl.rdl`,
 `DLL`; the peripheral clock period read from the environment configuration); every draw from a
 `random.Random` stream seeded from `RANDOM_SEED`
 
@@ -50581,7 +50753,7 @@ second, weaker observation that does not catch a pulse that began and ended betw
 *Randomization*: RAND-NONE: directed, every stimulus value is pinned by the entry and the sequence
 draws nothing from the seed.
 
-*Objective*: Merge a sub-word write into every writable DMA register, and restore each register to the word it held.
+*Objective*: Merge a sub-word write into every writable DMA register, restore each register to the word it held, and read and write DST_ADDRESS_LO/HI as 64-bit AxCACHE 0 accesses.
 
 *Test Coverage*:
 
@@ -50589,6 +50761,7 @@ draws nothing from the seed.
 * Every `dma_ctrl` register the generated map gives a writable field -- the configuration word, the transfer descriptor, the compute, MX and scale registers -- takes seven accesses: a full-width read that records what it holds; a two-byte write of 0xBEEF over the upper half and a read; a two-byte write of 0xC0DE over the lower half and a read; a full-width write of the recorded word and a read.
 * Each half-write readback must hold the pattern in the writable bits of the enabled lanes and the previous word everywhere else, so a lane that lands in the wrong half, an unenabled lane that changes, or a bit outside the writable fields that moves fails the compare. The leaf also requires at least one register to change under each half, so a pass cannot come from patterns that match what the registers already held.
 * The restore leaves the descriptor state as the sequence found it. No transfer is started -- the launch is a read of a `NEXT_ID` register, which is read-only and outside the set this leaf touches.
+* The DST_ADDRESS_LO/HI pair is then loaded with 0x01234567 and 0x89ABCDEF by 32-bit writes, read and written, each as one 64-bit access with AxCACHE 0, and restored with a readback. The 32-bit register port takes each as two 32-bit accesses: the 64-bit read has to answer OKAY with each word in its half, and a 64-bit write of the two words swapped has to land each in its register.
 
 *Test Procedure*:
 
@@ -50601,9 +50774,10 @@ Drive `smc_dma_reg_byte_lane_merge_test_seq`. Each checker below is a named comp
 |Checker |Description
 |`CHK-DMA-REG-BYTE-LANE-MERGE` |At each writable DMA register a two-byte write over the upper half and then the lower half was answered OKAY and read back with exactly the writable bits of its enabled lanes replaced and every other bit unchanged
 |`CHK-DMA-REG-BYTE-LANE-RESTORE` |Every one of those registers took a full-width write of the word it held before the leg and read that word back
+|`CHK-DMA-REG-FULL-WIDTH-NONMOD` |The 64-bit AxCACHE 0 read of DST_ADDRESS_LO/HI answered OKAY with the two loaded words in their halves, and the 64-bit AxCACHE 0 write of them swapped read back swapped in the two registers; an error response, a dropped or swapped half fails it
 |===
 
-*Pass Criteria*: `CHK-DMA-REG-BYTE-LANE-MERGE`, `CHK-DMA-REG-BYTE-LANE-RESTORE` hold after their compares and every sequence assert holds. Enrolled in: `all`, `hosted`.
+*Pass Criteria*: `CHK-DMA-REG-BYTE-LANE-MERGE`, `CHK-DMA-REG-BYTE-LANE-RESTORE`, `CHK-DMA-REG-FULL-WIDTH-NONMOD` hold after their compares and every sequence assert holds. Enrolled in: `all`, `hosted`.
 
 *Scope limit*: The read-only registers are left alone.
 
@@ -51133,6 +51307,7 @@ draws nothing from the seed.
 * The sdata pad is held low, which `interface.adoc` "AVSBus Slave Subframe" makes a valid frame with slave acknowledgment 0, so the controller takes the accept path rather than the retry path.
 * The single-cycle end-of-subframe and post-resync launch states are not directly observable: `cur_state_debug_o` reaches the bench through two handshake data synchronizers, which forward the value they hold when a transfer opens. Their effect is checked instead.
 * The slave response word of the three-command legs is not compared: the readback register reads 0 both for the all-zero subframe and for an empty FIFO.
+* While the idle gate holds the pad clock still, the target has no clock edge to launch sdata from, so the slave interrupt is signalled with an sdata fall 7919 ps after a register read completes, at no fixed phase of any bench clock.
 * With the reply driver on sdata and `AVS_CFG_0.MAX_RETRIES` at 0, AVS_CMD 0x08052E18 and 0x18052E18 (CmdGroup 1, commit then hold write, CMD_DATA 0xA5C3) and 0x0002D1E0 (CmdGroup 0, CMD_DATA 0x5A3C) are captured on `avs_mdata_o`; the CRC-3 bits [2:0] of each subframe must equal the remainder of its bits [31:3] times x^3 over x^3 + x + 1 (`architecture.adoc`, CRC Verification Engine), and the most-significant-first shift order is logged.
 * A reply with slave acknowledgment 0, StatusResponse 0b00010 and data 0xFFFF is sent once with each of the eight CRC-3 codes against a broadcast commit write; `architecture.adoc` "CRC Verification Engine" lets exactly one pass the check and update `AVS_LATEST_SLAVE_SUBFRAME` and `AVS_SLAVE_STATUS`. `AVS_SLAVE_ISSUED_INTERRUPT` is logged after that reply and after `AVS_INTERRUPT_CLEAR` = 0x1, not compared.
 * A StatusResponse-0 reply is swept over the codes until one is accepted, which clears `AVS_SLAVE_STATUS` bit 1.
@@ -51162,6 +51337,7 @@ Drive `smc_avsbus_frame_transaction_test_seq`. Each checker below is a named com
 |`CHK-AVS-CMD-STROBE-IGNORED` |An AVS_CMD write with only byte lane 0 strobed goes out as a master subframe carrying the whole written word in [29:3], bits [29:8] included, and lands one readback entry (`memmap.adoc`: the window ignores write strobes and pushes the whole 32-bit write data word)
 |`CHK-AVS-CRC3-ACCEPT` |The one CRC code of eight the controller accepts for the StatusResponse-bit-1 reply, and the first code it accepts for the status-0 reply, each equal the model's remainder for that reply; the seven other codes of the first reply were rejected
 |`CHK-AVS-IDLE-CLOCK-STOPS` |With STOP_AVS_CLOCK_ON_IDLE set, RESYNC_INTERVAL at its maximum and `tb_avsbus_cur_state_debug` in AVS_IDLE, `tb_avs_clk_from_dut` shows zero edges over 2048 clk_smc_i cycles while AVS_NORMAL_STATUS still answers AVS_BUS_IS_IDLE; with the bit cleared the same window shows at least 8 edges (`architecture.adoc` "Clock Generation and Management")
+|`CHK-AVS-IDLE-GATED-SLAVE-INTERRUPT` |With the pad clock gated in AVS_IDLE, sdata released high and AVS_INTERRUPT_CLEAR = 0x1, AVS_SLAVE_ISSUED_INTERRUPT reads 0 and stays 0 over 2048 clk_smc_i cycles; an sdata fall at no fixed bench-clock phase then sets it, with `tb_avs_clk_from_dut` showing no edge until it reads 1
 |`CHK-AVS-READBACK-NARROW-POPS` |A 1-byte read of AVS_READBACK pops one entry, occupancy 3 to 2 (`memmap.adoc`: the FIFO pops on any read, whatever the access width)
 |`CHK-AVS-SLAVE-STATUS-BIT1` |Exactly one of the eight CRC-3 codes latches the StatusResponse-bit-1 reply into AVS_LATEST_SLAVE_SUBFRAME (bit 25 = 1), with AVS_SLAVE_STATUS 0x00000002 and AVS_READBACK [28:24] = 0b00010; the next accepted StatusResponse-0 reply leaves AVS_SLAVE_STATUS bit 1 at 0
 |`CHK-AVS-SLAVE-BAD-CRC` |Every rejected code of the MAX_RETRIES = 0 legs leaves AVS_LATEST_SLAVE_SUBFRAME and AVS_SLAVE_STATUS at their prior values; with MAX_RETRIES = 1 a rejected reply costs one retry (TOTAL_RETRIES + 1, two identical master subframes) and the accepted retry reply updates LATEST
@@ -51172,7 +51348,7 @@ Drive `smc_avsbus_frame_transaction_test_seq`. Each checker below is a named com
 |`CHK-NONVAC` |The fence BRINGUP < AVS_GRP1_SUBFRAME < AVS_GRP0_SUBFRAME < AVS_CMD_STROBE < AVS_SLAVE_BIT1 < AVS_SLAVE_BIT1_CLEAR < AVS_SLAVE_BAD_CRC < AVS_BAD_CRC_EXHAUST < AVS_BAD_CRC_TWO_RETRIES follows the three-command legs, with strictly increasing stamps and each checker line inside its own step
 |===
 
-*Pass Criteria*: all twenty checkers hold after their compares and every sequence assert holds. Enrolled in: `all`, `hosted`.
+*Pass Criteria*: all twenty-one checkers hold after their compares and every sequence assert holds. Enrolled in: `all`, `hosted`.
 
 *Scope limit*: The single-cycle end-of-subframe and post-resync launch states are not directly
 observable, because the debug state reaches the bench through two handshake data synchronizers;
@@ -54601,7 +54777,7 @@ specification states.
 
 *Source Module*: `smc_i3c_irq_route_test`
 
-*BFM / Model*: SEP_IN AXI driver (no external VIP); bench probe `tb_i3c_irq`, the `peripheral_interrupts[17:12]` slice, sampled on `clk_smc_i`; bench signal `tb_fuse_sense_done`
+*BFM / Model*: SEP_IN AXI driver (no external VIP); bench probes `tb_i3c_irq`, the `peripheral_interrupts[17:12]` slice, and `tb_i3c_interrupt`, the `i3c_interrupt_o` port, sampled on `clk_smc_i`; bench signal `tb_fuse_sense_done`
 
 *Run mode*: one testlist entry in `testlists/fabric.toml`; groups `all`, `hosted`; `run_modes` `smoke`;
 `timeout_sec` 1800; tags `ci`, `fabric`, `i3c`; seed 1; tool Verilator (cocotb).
@@ -54609,16 +54785,16 @@ specification states.
 *Randomization*: RAND-NONE: directed, every stimulus value is pinned by the entry and the sequence
 draws nothing from the seed.
 
-*Objective*: Each of the six I3C instances' interrupts reaches its own peripheral-interrupt bit, 12 to 17, as `hw/ip/i3ccore_wrap/doc/index.adoc` states and `smc_peripherals.sv` wires.
+*Objective*: Each of the six I3C instances' interrupts reaches its own peripheral-interrupt bit, 12 to 17, as `hw/ip/i3ccore_wrap/doc/index.adoc` states and `smc_peripherals.sv` wires, and its own `i3c_interrupt_o` lane.
 
 *Test Coverage*:
 
 * The core's controller interrupt is the PIO interrupt: a `PIO_INTR_STATUS` bit takes its next value while its `PIO_INTR_STATUS_ENABLE` bit is set and raises the line while its `PIO_INTR_SIGNAL_ENABLE` bit is set, and the matching `PIO_INTR_FORCE` bit forces that interrupt (`pio_registers.rdl`), so a force raises the status and the line with no bus traffic.
-* On each instance in turn the response-ready status and signal are enabled and `RESP_READY_FORCE` written; `RESP_READY_STAT` must read 1 and `tb_i3c_irq` must read exactly the instance's own bit within the poll bound. Clearing the force must drop the status and every line. The response queue is empty throughout, so nothing but the force sets the bit, and the other five instances stay at reset while one is driven, so a line that follows the wrong instance or two lines that move together fails the one-hot compare.
+* On each instance in turn the response-ready status and signal are enabled and `RESP_READY_FORCE` written; `RESP_READY_STAT` must read 1 and `tb_i3c_irq` must read exactly the instance's own bit within the poll bound. The `i3c_interrupt_o` lanes must read the same one-hot value before `tb_i3c_irq` does and while it does. Clearing the force must drop the status and every line of both. The response queue is empty throughout, so nothing but the force sets the bit, and the other five instances stay at reset while one is driven, so a line that follows the wrong instance or two lines that move together fails the one-hot compare.
 
 *Test Procedure*:
 
-Drive `smc_i3c_irq_route_test_seq`. Each checker below is a named compare the DUT can fail; a token is emitted only after that compare holds.
+Drive `smc_i3c_irq_route_test_seq`. On each instance it polls `tb_i3c_interrupt` to `1 << n` before polling `tb_i3c_irq`, and to 0 before polling `tb_i3c_irq` to 0 after the force is cleared. Each checker below is a named compare the DUT can fail; a token is emitted only after that compare holds.
 
 *Checkers*:
 
@@ -54626,9 +54802,10 @@ Drive `smc_i3c_irq_route_test_seq`. Each checker below is a named compare the DU
 |===
 |Checker |Description
 |`CHK-I3C-IRQ-ROUTE` |One line per instance: with the lines all low and the status clear beforehand, `RESP_READY_FORCE` with the status and signal enables set raised `RESP_READY_STAT` and `tb_i3c_irq` read exactly `1 << n` (peripheral interrupt 12 + n) within the bound, and clearing the force dropped the status and every line; any other line, a missing line or a line that stays fails it
+|`CHK-I3C-IRQ-PORT-ROUTE` |One line per instance: `RESP_READY_FORCE` raised `tb_i3c_interrupt` to exactly `1 << n` within the bound, it still read `1 << n` once `tb_i3c_irq` did, and clearing the force dropped every lane; a lane of another instance, a missing lane or a lane that stays fails it
 |===
 
-*Pass Criteria*: `CHK-I3C-IRQ-ROUTE` holds on all six instances and every sequence assert holds. Enrolled in: `all`, `hosted`.
+*Pass Criteria*: `CHK-I3C-IRQ-ROUTE` and `CHK-I3C-IRQ-PORT-ROUTE` hold on all six instances and every sequence assert holds. Enrolled in: `all`, `hosted`.
 
 *Scope limit*: The force path is the stimulus; no bus transfer raises the interrupt here. The PLIC's own claim of the line is proven by the firmware leaves that run on the CPU.
 
@@ -54996,8 +55173,8 @@ draws nothing from the seed.
 *Test Coverage*:
 
 * The register path from SEP_IN to UART0 crosses into the UART clock, so its length depends on the run's clock periods. It is measured first: a write setting `LCR.SET_BREAK` drives the TX pad low one clock after it takes effect.
-* THR write on the empty clock. With divisor 1 and 8N1, two bytes are queued and the transmit FIFO empties as the second moves to the transmitter, 288 clocks after the first byte's start bit reaches the TX pad. A third THR write is placed at each of two clocks either side of that clock. `uart_core.sv` clears the THR-empty interrupt's cleared flag on the empty clock and sets it on a THR write, so the on-clock write leaves a byte queued with the flag clear. With the TX pad wired back to RX, all three bytes of every point must arrive in order.
-* FCR write on the timeout clock. The bench drives a byte on the RX pad, and the timeout count reaches its limit of 40 bit ticks 1589 clocks after the start bit begins. A write clearing `FCR.FIFO_ENABLE` is placed at each of two clocks either side of that clock. After each point the FIFO is enabled again and a byte driven on RX must read back intact.
+* THR write on the empty clock. With divisor 1 and 8N1, two bytes are queued and the transmit FIFO empties as the second moves to the transmitter, 144 clocks after the first byte's start bit reaches the TX pad. A third THR write is placed at each of two clocks either side of that clock. `uart_core.sv` clears the THR-empty interrupt's cleared flag on the empty clock and sets it on a THR write, so the on-clock write leaves a byte queued with the flag clear. With the TX pad wired back to RX, all three bytes of every point must arrive in order.
+* FCR write on the timeout clock. The bench drives a byte on the RX pad, and the timeout count reaches its limit of 40 bit ticks 797 clocks after the start bit begins. A write clearing `FCR.FIFO_ENABLE` is placed at each of two clocks either side of that clock. After each point the FIFO is enabled again and a byte driven on RX must read back intact.
 
 *Test Procedure*:
 
@@ -58733,7 +58910,7 @@ Drive `smc_dfd_cla_irq_plic_source_test_seq`. Each checker below is a named comp
 
 *Pass Criteria*: `CHK-CLA-ACTION-CODE` and `CHK-CLA-IRQ-PLIC-322` hold after their compares and every sequence assert holds. Enrolled in: `all`, `hosted`.
 
-*Scope limit*: The hold and release of the line around the W2C write are the subject of `smc_dfd_cla_irq_w2c_release_test` (<<sec-609-smc_dfd_cla_irq_w2c_release_test>>) and are not graded here. Source 321 can only read 0 on this bench, which ties `tdr_dbg_ctrl_clock_stop_en_i` low.
+*Scope limit*: The hold and release of the line around the W2C write are the subject of `smc_dfd_cla_irq_w2c_release_test` (<<sec-609-smc_dfd_cla_irq_w2c_release_test>>) and are not graded here. Source 321 can only read 0 in this leaf, which holds `tdr_dbg_ctrl_clock_stop_en_i` low.
 '''''
 
 [[sec-609-smc_dfd_cla_irq_w2c_release_test]]
@@ -58792,7 +58969,7 @@ Drive `smc_dfd_cla_irq_w2c_release_test_seq`. Each checker below is a named comp
 
 *Source Module*: `smc_dfd_cla_clock_halt_hold_test`
 
-*BFM / Model*: ocah_axi_vip (AXI) on SEP_IN, 8-byte accesses to the CLA registers, 4-byte accesses to `DEBUG_CTRL`; the reset agent (`env.reset_agent`) for the cool-reset pin; bench probes `tb_cla_halt_clock_global` (the wrapper's `halt_clock_global_or_o`) and `tb_cla_clock_stop`; bench signals `rst_primary_smc_clk_no`, `tb_rst_warm_smc_clk_n` and `tb_fuse_sense_done`
+*BFM / Model*: ocah_axi_vip (AXI) on SEP_IN, 8-byte accesses to the CLA registers, 4-byte accesses to `DEBUG_CTRL`; the reset agent (`env.reset_agent`) for the cool-reset pin; bench probes `tb_cla_halt_clock_global` (the wrapper's `halt_clock_global_or_o`), `tb_cla_clock_stop` and `tb_plic_pending_321`; bench input `tb_tdr_dbg_ctrl_clock_stop_en` (`tdr_dbg_ctrl_clock_stop_en_i`), driven on `clk_smc_i` falling edges; bench signals `rst_primary_smc_clk_no`, `tb_rst_warm_smc_clk_n` and `tb_fuse_sense_done`
 
 *Run mode*: one testlist entry in `testlists/cpu.toml`; groups `all`, `hosted`; `run_modes` `smoke`;
 `timeout_sec` 1800; tags `ci`; seed 1; tool Verilator (cocotb).
@@ -58800,13 +58977,14 @@ Drive `smc_dfd_cla_irq_w2c_release_test_seq`. Each checker below is a named comp
 *Randomization*: RAND-NONE: directed, every stimulus value is pinned by the entry and the sequence
 draws nothing from the seed.
 
-*Objective*: The CLA halt-clock request is held until the SMC primary reset. `hw/sys/smc/doc/dfd.adoc` states: "A halt-clock action sets a request that is held until the SMC primary reset: `CDbgEapStatus`, `EnableEap`, `EnableCla` and `DisableGlobalClockHalt` do not release it, and the mask and `tdr_dbg_ctrl_clock_stop_en_i` gate the output without clearing it."
+*Objective*: The CLA halt-clock request is held until the SMC primary reset. `hw/sys/smc/doc/dfd.adoc` states: "A halt-clock action sets a request that is held until the SMC primary reset: `CDbgEapStatus`, `EnableEap`, `EnableCla` and `DisableGlobalClockHalt` do not release it, and the mask and `tdr_dbg_ctrl_clock_stop_en_i` gate the output without clearing it." The same paragraph states: "a change of the enable reaches the output on the fourth `clk_smc_i` rising edge after it".
 
 *Test Coverage*:
 
 * The CLA is armed with `DEBUG_CTRL.xtrig_clk_halt_mask` bit 0 set and `Action0` of node 0 pair 0 is walked under an activating relation until `tb_cla_halt_clock_global` rises (`smc_dfd_cla_action_seq_utils`), and the first code that raises it has to be 1, the clock-halt code of `hw/sys/smc/doc/dfd.adoc` (Action Codes).
 * The four controls `dfd.adoc` names are taken away one at a time: the pair is moved to a relation that did not fire, the W2C write clears `CDbgEapStatus.Node0Eap0`, `EnableEap` is cleared, `DisableGlobalClockHalt` is set and `EnableCla` is cleared. The request must read 1 after each. The `CDbgNode0Eap0` write that drops the action and every `CDbgClaCtrlStatus` write are read back, and `Action0`, `LogicalOp`, `EnableCla`, `EnableEap` and `DisableGlobalClockHalt` must read as written (`dfd_cla.rdl`: each is `sw = rw`), so each sample is taken with its control removed.
 * `xtrig_clk_halt_mask` bit 0 is cleared and set again with the request held; `DEBUG_CTRL` is read back as written both times (`dfx_ctrl_status.rdl`: both written fields are `sw = rw`).
+* With the request held and the mask set, `tdr_dbg_ctrl_clock_stop_en_i` is raised, cleared and raised again, each change midway between two `clk_smc_i` rising edges. `tb_cla_clock_stop` is sampled at the change and after each of the next six rising edges, and `tb_cla_halt_clock_global` must read 1 at each of those edges. After the first rise, `tb_plic_pending_321` (PLIC source 321, raw bit 320, `interrupts.adoc`) must read 1. The enable is cleared before the reset.
 * The SMC primary reset is applied through the cool-reset pin (`clk_rst.adoc`: the filtered pin request feeds the primary reset), the mask bit, the `CDbgNode0Eap0` pair and the control word of the last hold sample are written again and read back, and the request must read 0. `DEBUG_CTRL`, `CDbgNode0Eap0` and `CDbgClaCtrlStatus` hold the same values at the sample before the reset and at the sample after it; `CDbgEapStatus`, the fourth register the leaf writes, takes only the W2C write, and `Node0Eap0` reads 0 after that write and at the sample after the reset.
 
 *Test Procedure*:
@@ -58822,13 +59000,14 @@ Drive `smc_dfd_cla_clock_halt_hold_test_seq`. Each checker below is a named comp
 |`CHK-CLA-ACTION-CODE` |The first `Action0` code, walked upward from 0, after which `tb_cla_halt_clock_global` reads 1 is 1, the clock-halt code of `hw/sys/smc/doc/dfd.adoc` (Action Codes); a request raised by code 0, or first raised by any other code, fails it
 |`CHK-CLA-CLOCK-HALT-HOLD` |`tb_cla_halt_clock_global` reads 1 at each of five samples: after the action dropped, after the W2C write (with `CDbgEapStatus.Node0Eap0` read as 0), after `EnableEap` was cleared, after `DisableGlobalClockHalt` was set and after `EnableCla` was cleared, with `CDbgNode0Eap0` and each of the four `CDbgClaCtrlStatus` writes up to the last sample read back as written; a 0 at any sample, or a control bit that does not read as written, fails it
 |`CHK-CLA-CLOCK-HALT-MASK-GATE` |With the request held, `tb_cla_halt_clock_global` reads 0 with `xtrig_clk_halt_mask` bit 0 clear and 1 with it set again; a request still passed with the bit clear, or one that does not return, fails it
+|`CHK-CLA-CLOCK-STOP-EN-SYNC` |For each of the three enable changes, `tb_cla_clock_stop` reads the old value at the change and after `clk_smc_i` rising edges 1 to 3, and the new value after edges 4 to 6; `tb_cla_halt_clock_global` reads 1 after each edge; `tb_plic_pending_321` reads 1 within four further edges of the first rise. An output that follows the enable before the fourth edge, or that does not follow it at that edge, fails it
 |`CHK-CLA-CLOCK-HALT-PRIMARY-RESET` |After the cool-reset pin has taken `rst_primary_smc_clk_no` low and high, with `xtrig_clk_halt_mask` bit 0, the `CDbgNode0Eap0` pair and the control word of the last hold sample written again and read back, `tb_cla_halt_clock_global` reads 0 on 20 of 20 `clk_smc_i` cycles and at the sample after them, where `CDbgEapStatus.Node0Eap0` also reads 0; a request that survives the reset fails it
 |===
 
 
-*Pass Criteria*: `CHK-CLA-ACTION-CODE`, `CHK-CLA-CLOCK-HALT-HOLD`, `CHK-CLA-CLOCK-HALT-MASK-GATE` and `CHK-CLA-CLOCK-HALT-PRIMARY-RESET` hold after their compares and every sequence assert holds. Enrolled in: `all`, `hosted`.
+*Pass Criteria*: `CHK-CLA-ACTION-CODE`, `CHK-CLA-CLOCK-HALT-HOLD`, `CHK-CLA-CLOCK-HALT-MASK-GATE`, `CHK-CLA-CLOCK-STOP-EN-SYNC` and `CHK-CLA-CLOCK-HALT-PRIMARY-RESET` hold after their compares and every sequence assert holds. Enrolled in: `all`, `hosted`.
 
-*Scope limit*: The bench ties `tdr_dbg_ctrl_clock_stop_en_i` low, so the gate by that input and the clocks-stopped output (`tb_cla_clock_stop` is logged, not compared) are not graded. That the probed `halt_clock_global_or_o` is the request ANDed with `xtrig_clk_halt_mask` bit 0, ahead of the gate by `tdr_dbg_ctrl_clock_stop_en_i`, is read from the RTL (`smc_dfd_wrap.sv`): it is an implementation fact, not a document statement. The expected values come from `dfd.adoc`. Only node 0 pair 0 is fired and only the global halt request is observed; `DisableLocalClockHalt` stays 1. Of the resets, only the primary reset through the cool-reset pin is applied.
+*Scope limit*: The enable is driven only with the request held and the mask set, so the output is graded against the enable and not against the request or the mask; RTL simulation shows the synchronizer depth and the output register, not metastability. That the probed `halt_clock_global_or_o` is the request ANDed with `xtrig_clk_halt_mask` bit 0, ahead of the gate by `tdr_dbg_ctrl_clock_stop_en_i`, is read from the RTL (`smc_dfd_wrap.sv`): it is an implementation fact, not a document statement. The expected values come from `dfd.adoc`. Only node 0 pair 0 is fired and only the global halt request is observed; `DisableLocalClockHalt` stays 1. Of the resets, only the primary reset through the cool-reset pin is applied.
 '''''
 
 [[sec-610-smc_ext_irq_upper_walk_test]]
@@ -60330,6 +60509,15 @@ hook `tb_sep_security_disable`, the second SMC_DUAL instance tied)
 |The eFuse sense bypass (`hw/ip/efuse/doc/architecture.adoc`, "Security Disable Bypass Mechanism"). On the product the pin is the SEP `security_disable_o` token-match result (`sep.sv`, wired through `smu.sv`); inside SMC it reaches only `smc_efuse_wrapper` -> `efuse_interface_controller.security_disable_i`. SMC builds the controller with `HAS_LC_STATE=0` (`smc_efuse_wrapper.sv`), so the bypass takes the non-LC branch: the controller drives `shadow_regs_o` from the shadow registers whenever fuse sensing has finished or the pin is high, and drives all zeros otherwise (`efuse_interface_controller.sv`); its command mux routes the shadow-register sense FSM to the bank only while sensing is not done and the pin is low (`efuse_interface_controller.sv`). With the pin at 1 the FSM's reads are never routed, so `fuse_sense_done` never rises, the shadow registers keep their all-zero reset value and are exposed unsensed, and `fuse_reset_n` -- and with it `rst_warm` (`smc_reset_ctrl.sv`), the scratch RAM zero-fill and `smc_fuse_reset_n_delayed_o` -- is released only by the JTAG fuse-reset override (`clk_rst.adoc`, Primary and Warm Reset): without it the warm domain never leaves reset. With the pin at 0 every run senses the bank, which is what the product does on a chip whose SEC_DIS token did not match.
 |None of the other enrolled claims: `smc_efuse_security_disable_bypass_test` and `smc_sec_dis_fuse_reset_ovrd_test` are the only leaves that drive the pin to 1, and every other eFuse leaf proves the sensed path, which is the path a 0 selects. Were the pin driven to 1 for another run, every sequence that calls `wait_fuse_sense_done` (318 sequence files under `cocotb/seq_lib/`; `smc_base_test_seq.py` defines the method and each leaf that needs the warm domain calls it itself) would time out on `tb_fuse_sense_done`, and every warm-domain CSR access would hang with no ready.
 |Positive control: `smc_efuse_security_disable_bypass_test` drives the pin to 1 through the added hook `tb_sep_security_disable` (a `tb_top.sv` output of `smc_tb_signal_list.svh`, 0 unless `+smc_sep_security_disable`), requires no read command at the bank while the shadow-register window still answers, requires `fuse_sense_done` 0 at each shadow read as the precondition of its no-wait cell and prints its level over the window without a compare, because no document states it (the Unstated cells list of Phase 3 holds the level). It stays in the cold domain: the eFuse controller sits under `rst_primary`, ahead of `rst_warm`, so its shadow reads through the eFuse CSR window -- over the fabric path -- are the only thing that answers under bypass; nothing in the warm domain does. `smc_sec_dis_fuse_reset_ovrd_test` drives the pin to 1 through the same hook and takes the warm domain out of reset with the JTAG fuse-reset override alone, requiring `fuse_sense_done` 0 on every sampled edge. The row stays for the second SMC_DUAL instance and for the default 0 of every other leaf.
+|`smc_core_reset_vector_strap_valid_i`, `smc_core_reset_vector_strap_i` (`tb_top.sv`; the
+primary `smc_wrapper` instance through `tb_core_reset_vector_strap_valid` and
+`tb_core_reset_vector_strap`, the second SMC_DUAL instance tied)
+|`1'b0`, `56'h0` (the primary instance unless the leaf sets its strap attributes)
+|A strapped boot address: with valid 0 every core boots from `0xC0040000`, the boot ROM.
+|None: only `smc_cpu_reset_vector_strap_test` drives valid 1, and every other leaf boots from the
+ROM address the tie selects.
+|Positive control: `smc_cpu_reset_vector_strap_test` drives both hooks under a held primary reset
+and grades both selections. The row stays for the second SMC_DUAL instance.
 |===
 
 ===== Retired test modules
@@ -60969,7 +61157,7 @@ Each row names the blocker whose clearing restores the module, and its sequence,
 |The build has `NUM_CTRL_STREAMS = 1`; the other stream banks are reserved and launch nothing (`smc_dma_reserved_stream_banks_test`). Reintroduce when a second stream bank is built.
 |smc_dma_setup_reject_test
 |adopter-pending OUT
-|No enrolled DMA leaf submits an invalid descriptor and reads back a refusal; `smc_dma_reg_byte_lane_merge_test` covers sub-word register writes only.
+|No enrolled DMA leaf submits an invalid descriptor and reads back a refusal; `smc_dma_reg_byte_lane_merge_test` covers sub-word and full-width register accesses, no descriptor refusal.
 |===
 
 [[smc-bench-standins]]

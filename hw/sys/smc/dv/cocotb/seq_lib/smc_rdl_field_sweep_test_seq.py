@@ -172,6 +172,10 @@ _RDL_REFUSED: dict[str, str] = {
     "smc_reset_unit/ISOLATE_REQ_ACK_CAPTURE": (
         "hardware writes it when the isolation sequence asserts the cool reset"
     ),
+    "smc_cpu_ctrl/RESET_VECTOR_LOCK": (
+        "only a primary reset clears it, and once set it freezes RESET_VECTOR; "
+        "driven by smc_cpu_reset_vector_strap_test"
+    ),
 }
 
 # Registers of the swept blocks that hold plain software-writable storage and

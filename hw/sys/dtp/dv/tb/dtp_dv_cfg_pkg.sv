@@ -21,8 +21,11 @@
 // are the bench's choice; the DUT publishes them through JTAG_CAPS ("JTAG
 // Capabilities" table, PTAP document) and IDCODE. DTP_BSR_DISABLED clears the
 // mandatory boundary-scan enable and the three optional enables that require
-// it, so those instructions select BYPASS. tb_top wires one extra STAP
-// and one-bit IC_RESET slices and stops elaboration on any other count. The
+// it, so those instructions select BYPASS. DTP_JTAG_DISABLED elaborates the
+// DUT without its TAP: the inputs for an external JTAG block drive the CPU
+// debug TAPs, the IC_RESET slices, the boot stall, the CLA clock-stop enable,
+// the JTAG clock stop and the bridges. tb_top wires one extra STAP and
+// one-bit IC_RESET slices and stops elaboration on any other count. The
 // IDCODE fields and the version differ from the dtp parameter defaults, so a
 // DUT that drops a parameter publishes a value the bench does not expect.
 //
@@ -92,6 +95,11 @@ package dtp_dv_cfg_pkg;
   localparam int unsigned CtDstLatency = 3;
 
   // JTAG interface unit and PTAP configuration.
+`ifdef DTP_JTAG_DISABLED
+  localparam bit JtagEnable = 1'b0;
+`else
+  localparam bit JtagEnable = 1'b1;
+`endif
   localparam int unsigned NumExtraStaps = 1;
 `ifdef DTP_BSR_DISABLED
   localparam bit BsrEnable = 1'b0;
@@ -141,6 +149,16 @@ package dtp_dv_cfg_pkg;
     logic [NumExtIcReset-1:0] ovrd;
     logic [NumExtIcReset-1:0] val;
   } ic_reset_ext_t;
+
+  // The SMC override that dbg_disable_i.stap_smc gates (dtp JTAG_IC_RESET_SMC_GATE). The one
+  // bench SMC override stands for a gated SMC override, such as the SMC fuse or warm override.
+  localparam ic_reset_smc_t IcResetSmcGate = '{ovrd: '1, val: '0};
+  // The levels that gate the external slice (dtp JTAG_IC_RESET_EXT_GATE), as in each SMU
+  // configuration.
+  localparam sep_lifecycle_ctrl_pkg::dbg_disable_t IcResetExtGate = '{
+      stap_smc: 1'b1,
+      default: 1'b0
+  };
 
   // JTAG2AXI bridge geometry.
   localparam int unsigned SmcAxiAddrWidth = 56;

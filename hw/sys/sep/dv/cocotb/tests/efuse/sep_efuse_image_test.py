@@ -17,14 +17,19 @@ Checkers:
   CHK-PRE-SENSE-FAIL-CLOSED  FEAT_CTRL reads the whole 64-bit zero (INVALID
                       profile) while sep_fuse_sense_done_o is 0 (base test).
   CHK-SENSE-SHADOW    after sense-done every shadow word matches the image
-                      golden. The sep_fuse_sense_done field of
-                      SEP_FUSE_SENSE_STATUS (OBS-SENSE-STATUS-DONE) has no stated
-                      value and is logged. The reserved bits are not graded.
+                      golden. The reserved bits of SEP_FUSE_SENSE_STATUS are
+                      not graded.
+  CHK-SENSE-STATUS-DONE  at CHK-SENSE-SHADOW and at CHK-W1S-PERSIST, the
+                      sep_fuse_sense_done field of SEP_FUSE_SENSE_STATUS reads 1
+                      after sense-done (sep_cpu_ctrl.rdl:257-261: the field
+                      indicates the SEP fuse sense status).
   CHK-PRE-SENSE-OPEN  FEAT_CTRL reads the fail-closed zero before sense-done and
                       the image golden after it.
-  CHK-OTP-DIRECT      the burned bits read 1 in a direct OTP read before the resense.
-  CHK-W1S-NOCLOBBER   programming a second bit in a word keeps the first one set
-                      (the bank ORs, it does not overwrite): both bits read 0
+  CHK-OTP-DIRECT      every word that holds a burned bit, read directly from OTP
+                      before the resense, equals the golden word, so each burned
+                      bit reads 1.
+  CHK-W1S-NOCLOBBER   a second program in a word sets its own bit, the first bit
+                      stays set and no other bit changes: both bits read 0
                       before the programs (no random burn draws them), and the
                       direct OTP read of that word equals the golden word
                       exactly before and after.
@@ -32,8 +37,7 @@ Checkers:
                       rst_ni hold and rises again after the release, so the
                       resense ran.
   CHK-W1S-PERSIST     after the resense the shadow equals the image plus every
-                      W1S bit; the done field and the reserved bits are logged
-                      OBS.
+                      W1S bit; the reserved bits are not graded.
 
 Bench record: INFO-EFUSE-OTP-PLAIN, after the first sense, the AXI read of every
 shadow word of CLASS_KEY, CHIPLET_UID, SIP_UID and SYS_UID with its response,
@@ -79,8 +83,10 @@ from seq_lib.sep_lcc_inbound_filter_gating_seq import SepLccFeatCtrlCheckSeq
 TEST = "sep_efuse_image_test"
 _MAX_SENSE_CYCLES = 20_000
 
-# SEP_FUSE_SENSE_STATUS (regs/gen/adoc/blocks/sep_cpu_ctrl.adoc:335-336) states no
-# value after sense-done, so the register is logged, not graded.
+# hw/sys/sep/regs/blocks/sep_cpu_ctrl/sep_cpu_ctrl.rdl:257-261: the field indicates
+# the SEP fuse sense status. The polarity comes from the field name
+# sep_fuse_sense_done and its reset value 0, so it reads 1 after sense-done
+# (CHK-SENSE-STATUS-DONE).
 _SENSE_DONE_MASK = SEP_CPU_CTRL.field_mask("SEP_FUSE_SENSE_STATUS", "sep_fuse_sense_done")
 
 # CHIPLET_UID is a benign, shadow-visible data field pinned to zero in the initial
@@ -141,20 +147,27 @@ class sep_efuse_image_test(sep_base_test):
     async def _check_sense_shadow(self, img: SepEfuseImage, chk: str = "CHK-SENSE-SHADOW") -> None:
         """``chk``: every shadow word after sense-done.
 
-        No specification line states the value of the ``sep_fuse_sense_done`` field
-        of ``SEP_FUSE_SENSE_STATUS`` after sense-done, so it is logged
-        (OBS-SENSE-STATUS-DONE). The reserved bits have no stated reset. Neither is
-        graded.
+        CHK-SENSE-STATUS-DONE: the ``sep_fuse_sense_done`` field of
+        ``SEP_FUSE_SENSE_STATUS`` reads 1 after sense-done
+        (hw/sys/sep/regs/blocks/sep_cpu_ctrl/sep_cpu_ctrl.rdl:257-261). The
+        reserved bits have no stated reset and are not graded.
         """
         seq = _ShadowStatusSeq(img)
         mark = self.sb_mark()
         await self.start_seq(seq)
         assert seq.status is not None, f"{chk} FAIL: no SEP_FUSE_SENSE_STATUS read"
         done_field = seq.status & _SENSE_DONE_MASK
+        assert done_field == _SENSE_DONE_MASK, (
+            f"CHK-SENSE-STATUS-DONE FAIL: at {chk} sep_fuse_sense_done field="
+            f"0x{done_field:x} want 0x{_SENSE_DONE_MASK:x} (SEP_FUSE_SENSE_STATUS="
+            f"0x{seq.status:08x})"
+        )
         self.logger.info(
-            "OBS-SENSE-STATUS-DONE: %s sep_fuse_sense_done field=0x%x SEP_FUSE_SENSE_STATUS=0x%08x",
+            "CHK-SENSE-STATUS-DONE PASS: at %s sep_fuse_sense_done field=0x%x want=0x%x "
+            "SEP_FUSE_SENSE_STATUS=0x%08x",
             chk,
             done_field,
+            _SENSE_DONE_MASK,
             seq.status,
         )
         self.assert_sb_judged(mark, chk)
@@ -278,35 +291,44 @@ class sep_efuse_image_test(sep_base_test):
         assert golden.words != img.words, "W1S golden identical to initial -- vacuous"
         self.logger.info("[efuse] burned %d random CHIPLET_UID bits: %s", _NUM_BURN, burn_offsets)
 
-        # CHK-OTP-DIRECT (pre-resense): read the burned words straight from OTP via the
-        # EFUSE_READ_CTRL read interface, which BYPASSES the sense->shadow path. The
-        # burned bits must read 1 there NOW -- before any resense -- proving the programs
-        # landed in persistent OTP, not just in a re-sensed shadow. Non-vacuous: the read
-        # word must equal the golden word exactly, so every un-burned bit reads 0 too.
-        for off in (burn_offsets[0], burn_offsets[-1]):
-            word = _UID_WORD0 + off // 32
+        # CHK-OTP-DIRECT (pre-resense): read every word that holds a burned bit straight
+        # from OTP via the EFUSE_READ_CTRL read interface, which BYPASSES the sense->shadow
+        # path. The burned bits must read 1 there NOW -- before any resense -- proving the
+        # programs landed in persistent OTP, not just in a re-sensed shadow. Non-vacuous:
+        # the read word must equal the golden word exactly, so every un-burned bit reads
+        # 0 too.
+        burned_words = sorted({_UID_WORD0 + off // 32 for off in burn_offsets})
+        words_read = 0
+        for word in burned_words:
             rd = sep_efuse_direct_read_seq(word)
             await self.start_seq(rd)
             got = rd.rdata & 0xFFFF_FFFF
-            assert (got >> (off % 32)) & 1, (
-                f"CHK-OTP-DIRECT: burned bit off={off} reads 0 in the direct OTP read of "
-                f"word {word} (got 0x{got:08x})"
-            )
+            for off in burn_offsets:
+                if _UID_WORD0 + off // 32 == word:
+                    assert (got >> (off % 32)) & 1, (
+                        f"CHK-OTP-DIRECT FAIL: burned bit off={off} reads 0 in the direct "
+                        f"OTP read of word {word} (got 0x{got:08x})"
+                    )
             assert got == golden.words[word], (
-                f"CHK-OTP-DIRECT: direct OTP word {word} = 0x{got:08x} != expected "
+                f"CHK-OTP-DIRECT FAIL: direct OTP word {word} = 0x{got:08x} != expected "
                 f"0x{golden.words[word]:08x}"
             )
-        self.logger.info("CHK-OTP-DIRECT PASS: burned bits read 1 directly from OTP pre-resense")
+            words_read += 1
+        self.logger.info(
+            "CHK-OTP-DIRECT PASS: burned bits read 1 directly from OTP pre-resense: "
+            "words_read=%d/%d burned_bits=%d words=%s",
+            words_read,
+            len(burned_words),
+            len(burn_offsets),
+            burned_words,
+        )
 
-        # CHK-W1S-NOCLOBBER (negative): the bank storage is write-one-to-set (OR-only:
-        # next = value | wr_data), so programming a bit must never clear an already-set
-        # bit in the same word. Program two bits in one UID word in sequence and confirm
-        # a direct OTP read shows BOTH set -- catches a bank that overwrites (=) instead
-        # of OR (|=), which would clear the first bit when the second is programmed.
-        # The whole word must equal the golden word, so a program that sets any
-        # other bit fails too. A direct read before the first program is the
-        # positive probe: both bits read 0 and the word equals the golden, so
-        # each set bit afterwards is the work of its own program.
+        # CHK-W1S-NOCLOBBER: program two bits of one UID word in sequence. The second
+        # program sets its own bit, the first bit stays set, and no other bit changes:
+        # a direct OTP read of the whole word equals the golden word. A direct read
+        # before the first program is the positive probe: both bits read 0 and the
+        # word equals the golden, so each set bit afterwards is the work of its own
+        # program.
         pre = sep_efuse_direct_read_seq(nc_word)
         await self.start_seq(pre)
         pre_got = pre.rdata & 0xFFFF_FFFF

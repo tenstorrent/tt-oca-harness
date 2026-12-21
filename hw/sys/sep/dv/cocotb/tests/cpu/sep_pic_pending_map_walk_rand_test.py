@@ -31,11 +31,25 @@ field of ``sep_io_spi_req_o`` (``sep_io_spi_irq_w`` in ``tb_top``),
                    ``STATUS.fifo_full`` = 1 fails the check.
 * CHK-SPI          vector bit 13 equals the SPI ``irq`` field, raised and after
                    the write-one-to-clear.
-* CHK-ALERT12, CHK-ALERT-AGG, CHK-ALERT-IDX, CHK-ALERT-IDLE, CHK-ALERT-NONE,
+* CHK-ALERT12, CHK-ALERT-AGG, CHK-ALERT-IDX, CHK-ALERT-NONE,
   CHK-ALERT-NATIVE  the DMA alert on source 12, each crypto alert kind on
                    source 33 at exactly one receiver index of its block, the
-                   pair trial, no source 33 in an idle-engine window, with no
-                   write, or for a native error.
+                   pair trial, no source 33 with no write, or for a native
+                   error.
+* CHK-ALERT-IDLE   no source 33 in the idle-engine window: vector bit 32 has
+                   no high clock from ``ia`` to ``ie``, while the done lines of
+                   HMAC, KMAC and OTBN (vector bits 17, 20 and 29, their
+                   ``INTR_ENABLE.done`` at 1 in the window) each rise at least
+                   once (``interrupts.adoc:125-127, 137-139, 173-175``, "SEP CPU Interrupt
+                   Vector Map" rows for sources 18, 21 and 30;
+                   ``hw/sys/sep/doc/crypto.adoc:152-155``: source 33 is
+                   the OR of the receiver pulses, the integrity fails and the
+                   adapter ``err_o``; native interrupts are not in it). The
+                   three engines read busy before and after the hold window.
+                   ``+sep_neg_alert_idle=no_enable`` keeps the done enables at 0 (no
+                   rise: the check fails); ``+sep_neg_alert_idle=alert`` writes
+                   the HMAC ``ALERT_TEST`` in the window (bit 32 high: the
+                   check fails).
 * CHK-SRC17, CHK-IDLE-BAND  source 17 and the band above 43 stay 0 with
                    ``meie`` and ``meipl`` armed; live source 24 reads 1.
 * CHK-SRC39        vector bit 38 (source 39, the entropy pool pointer fault)
@@ -103,9 +117,42 @@ field of ``sep_io_spi_req_o`` (``sep_io_spi_irq_w`` in ``tb_top``),
                    the IP bit of edge-triggered sources). Control: on the
                    same source, an edge latched in edge mode reads 0 after a
                    meigwclr write of the same value.
-* CHK-EXT-IN       one (two) asserted boundary bits show as one (two) pending
-                   sources above 43, the assigned sources stay at their
-                   baseline, and the band drops at the release.
+* CHK-EXT-IN       the pending sources above 43 equal exactly
+                   {44 + i for each asserted bit i of ``sep_ext_interrupts_i``}
+                   (``interrupts.adoc:37-38``: bit i of ``extintsrc_req_i`` is
+                   PIC source 44 + i), for one and for two asserted bits; the
+                   assigned sources stay at their baseline, and the band
+                   drops at the release. A walk after the final release
+                   drives one bit at a time, for 19 bench-chosen bits of
+                   ``sep_ext_interrupts_i``, with no other source pending
+                   (source 24 low): the ``meip`` words read after each drive
+                   (``pic_rd_data_probe_o`` copies) show exactly source
+                   44 + i pending above 43 and the assigned sources at the
+                   final baseline, and the read after the release shows none;
+                   one line per walk step, with ``drive_bits`` and
+                   ``pending_sources``.
+                   ``+sep_neg_ext_walk=pair`` drives a second bit with each walk
+                   bit (two pending: the check fails).
+* CHK-KM-ERR-SRC   Key Manager error sources, with the Key Manager ROM
+                   ``km_rom_err_src.parhex`` (``+km_rom_hex``). After the
+                   release of ``SW_RESET_N.km_sw_rst_n`` the ROM sets
+                   ``RECOVERABLE_ERR``: ``meip`` source 32 and vector bit 31
+                   read 1, source 31 and vector bit 30 read 0. After one
+                   mailbox word the ROM clears ``RECOVERABLE_ERR`` and runs
+                   EBREAK: source 31 and vector bit 30 read 1, source 32 and
+                   vector bit 31 read 0. After the reset hold source 31 and
+                   vector bit 30 read 0: the reset cell grades the trap clear
+                   only, because the ROM has already cleared
+                   ``RECOVERABLE_ERR`` (``hw/sys/sep/doc/interrupts.adoc:177-183``;
+                   ``hw/ip/key_manager/regs/km_csr.rdl:661-669``;
+                   ``hw/ip/key_manager/doc/architecture.adoc:778-781,786-795``:
+                   EBREAK with the interrupt masked traps, the trap signal
+                   holds until a warm or cold reset). Before the release both
+                   sources read 0. A bounded wait that runs out fails its cell.
+                   ``INFO-KM-ERR-SRC`` logs the rises of vector bit 32 from the
+                   recoverable read to the trap read.
+                   ``+sep_neg_km_err_src=nomsg`` sends no mailbox word (no
+                   trap: the trap cell fails).
 * CHK-EXT-ALL      every bit of ``sep_ext_interrupts_i`` asserted at once
                    shows as pending on exactly the sources 44 to 255, the
                    slots the PIC reserves for the boundary inputs
@@ -280,8 +327,7 @@ by CHK-SRC39), ``INFO-SRC-SHAPE`` (the high clocks
 and rises of each source line over the single-source walk, and the source 12
 latency and shape; no specification states the shape of a source line, except
 that source 33 pulses per crypto alert, which CHK-ALERT-AGG grades for each
-alert kind) and ``INFO-EXT-INDEX`` (the boundary source index; no
-specification states which bit of ``extintsrc_req_i`` drives which source).
+alert kind).
 Bench records:
 ``INFO-GWCLR-LEVEL`` (the LL cells, whose input is at the inactive level
 during the meigwclr write, so the write has nothing to show) and
@@ -301,7 +347,8 @@ Every expected value comes from the stimulus model (the drawn sources,
 enables, gateway cells and clear values; ``env/sep_pic_map``) and the PIC
 register text, never from a DUT read. cpu run mode, ``+skip_fuse_sense``,
 ``+sep_edn_ack_sm_inject`` and ``+sep_edn_ack_sm_assert_waive`` (the
-assertions the illegal state trips by construction; four-state simulator only).
+assertions the illegal state trips by construction; four-state simulator only),
+``+km_rom_hex=km_rom_err_src.parhex`` (the Key Manager ROM of CHK-KM-ERR-SRC).
 """
 
 from __future__ import annotations
@@ -344,6 +391,7 @@ from env.sep_pic_map import (
 )
 from env.sep_ras_map import RasChkLines, check_tap_width, ras_bit
 from env.sep_seeded_rng import SepSeededRng
+from env.sep_spec_tables import pic
 from sep_base_test import sep_base_test
 from sep_reg_meta import AES, CSRNG, HMAC, KMAC, RegBlock, sym
 
@@ -360,16 +408,44 @@ _NO_BOOT_CYCLES = 80_000
 _CSRNG_EN_CTRL = CSRNG.fields("INTR_ENABLE")["CS_CMD_REQ_DONE"]["bm"]
 
 # ---- Source model (hw/sys/sep/doc/interrupts.adoc via env/sep_pic_map) ----
-SRC_CTRL = 24
-MAP = (*SRC_MAILBOX, SRC_DMA_ALERT, SRC_SPI, 18, SRC_HMAC_FIFO_EMPTY, 20, 21, SRC_KMAC_FIFO_EMPTY,
-       23, 24, 25, 26, 27, 28, 29, 30, SRC_CRYPTO_ALERT)  # fmt: skip
+SRC_HMAC_DONE = pic("HMAC done")
+SRC_HMAC_ERR = pic("HMAC error")
+SRC_KMAC_DONE = pic("KMAC done")
+SRC_KMAC_ERR = pic("KMAC error")
+SRC_CSRNG_CMD_DONE = pic("CSRNG command request done")
+SRC_CSRNG_ENTROPY = pic("CSRNG entropy request")
+SRC_CSRNG_EXC = pic("CSRNG HW instance exception")
+SRC_CSRNG_FATAL = pic("CSRNG fatal error")
+SRC_EDN_CMD_DONE = pic("EDN command request done")
+SRC_EDN_FATAL = pic("EDN fatal error")
+SRC_OTBN_DONE = pic("OTBN done")
+SRC_CTRL = SRC_CSRNG_CMD_DONE
+MAP = (
+    *SRC_MAILBOX,
+    SRC_DMA_ALERT,
+    SRC_SPI,
+    SRC_HMAC_DONE,
+    SRC_HMAC_FIFO_EMPTY,
+    SRC_HMAC_ERR,
+    SRC_KMAC_DONE,
+    SRC_KMAC_FIFO_EMPTY,
+    SRC_KMAC_ERR,
+    SRC_CSRNG_CMD_DONE,
+    SRC_CSRNG_ENTROPY,
+    SRC_CSRNG_EXC,
+    SRC_CSRNG_FATAL,
+    SRC_EDN_CMD_DONE,
+    SRC_EDN_FATAL,
+    SRC_OTBN_DONE,
+    SRC_CRYPTO_ALERT,
+)
 # Sources whose IP INTR_ENABLE bit the pass 1 mask draws, by IP.
 MASK_IPS = {
-    "hmac": (18, 20),
-    "kmac": (21, 23),
-    "csrng": (24, 25, 26, 27),
-    "edn": (28, 29),
-    "otbn": (30,),
+    "hmac": (SRC_HMAC_DONE, SRC_HMAC_ERR),
+    "kmac": (SRC_KMAC_DONE, SRC_KMAC_ERR),
+    "csrng": (SRC_CSRNG_CMD_DONE, SRC_CSRNG_ENTROPY, SRC_CSRNG_EXC, SRC_CSRNG_FATAL),
+    "edn": (SRC_EDN_CMD_DONE, SRC_EDN_FATAL),
+    "otbn": (SRC_OTBN_DONE,),
     "spi": (SRC_SPI,),
 }
 DRAWN = tuple(s for v in MASK_IPS.values() for s in v)
@@ -395,11 +471,16 @@ ALERTS = (
 )
 N_ALERT_IDX = 11
 # Native error sources and the OTBN done interrupt (firmware k_native_map order).
-NATIVE = ((20, "hmac", "native"), (23, "kmac", "native"), (27, "csrng", "native"),
-          (29, "edn", "native"), (30, "otbn", "non_alert"))  # fmt: skip
+NATIVE = (
+    (SRC_HMAC_ERR, "hmac", "native"),
+    (SRC_KMAC_ERR, "kmac", "native"),
+    (SRC_CSRNG_FATAL, "csrng", "native"),
+    (SRC_EDN_FATAL, "edn", "native"),
+    (SRC_OTBN_DONE, "otbn", "non_alert"),
+)
 # Gateway sources (firmware k_gw_map order) and cells (meigwctrl: type bit 1, polarity bit 0).
-GW_SRCS = (*SRC_MAILBOX, 18, 21, 24, 28)
-GW_EVENT = (18, 21, 24, 28)
+GW_EVENT = (SRC_HMAC_DONE, SRC_KMAC_DONE, SRC_CSRNG_CMD_DONE, SRC_EDN_CMD_DONE)
+GW_SRCS = (*SRC_MAILBOX, *GW_EVENT)
 CELLS = ("LH", "LL", "EH", "EL")
 # Level cells: (idle, asserted, deasserted); EH adds 0 after meigwclr (el2_pic.adoc).
 CELL_MODEL = {"LH": (0, 1, 0), "LL": (1, 0, 1), "EH": (0, 1, 1)}
@@ -456,7 +537,7 @@ RAS_HALVES = {
 # PIC source 39 (entropy pool pointer fault) and its sep_ras_o level, graded on
 # every clock on which STATUS.pool_error reads 0. The status word is the value
 # the pool returns on a STATUS read; it is read by hierarchy, monitor only.
-SRC_POOL_ERR = 39
+SRC_POOL_ERR = pic("Entropy pool pointer fault")
 RAS_POOL_ERR = "entropy_pool_err"
 POOL_ERROR = RegBlock("SEP_ENTROPY_POOL").field_mask("STATUS", "pool_error")
 POOL_STATUS_PATH = ("u_dut", "u_sep", "u_entropy_fifo", "status_word")
@@ -490,6 +571,29 @@ MEIP_STRIDE = sym("PIC_MEIP_1__REG_OFFSET") - MEIP0_OFF
 # meigwclr entry 1 offset and the entry stride (register export).
 GWCLR1_OFF = sym("PIC_MEIGWCLR_1__REG_OFFSET")
 GWCLR_STRIDE = sym("PIC_MEIGWCLR_2__REG_OFFSET") - GWCLR1_OFF
+
+# Idle window done lines: HMAC done, KMAC done and OTBN done.
+IDLE_DONE_SRCS = (18, 21, 30)
+# Boundary walk (firmware N_WALK steps from step WALK_STEP0): one bench-chosen
+# bit of sep_ext_interrupts_i per step, spread over the port.
+WALK_BITS = (19, 20, 36, 51, 52, 68, 83, 84, 100, 115, 116, 132, 147, 148, 164, 179, 180, 196, 211)
+WALK_STEP0 = 8
+# Key Manager error sources (interrupts.adoc:177-183).
+SRC_KM_UNREC = 31
+SRC_KM_REC = 32
+KM_ROM_HEX = "km_rom_err_src.parhex"
+# Negative controls: plusarg, its values, and the P_NEG word of the firmware.
+NEG_IDLE = "sep_neg_alert_idle"
+NEG_IDLE_WORD = {"no_enable": 1, "alert": 2}
+NEG_KM = "sep_neg_km_err_src"
+NEG_KM_WORD = {"nomsg": 1 << 8}
+NEG_EXT = "sep_neg_ext_walk"
+
+
+def ext_sources(bits) -> list[int]:
+    """The PIC sources of the driven boundary bits: bit i of ``extintsrc_req_i`` is
+    source 44 + i (``interrupts.adoc:37-38``)."""
+    return sorted(FIRST_BOUNDARY_SOURCE + b for b in bits)
 
 
 def _pack(vals, bits: int, words: int) -> list[int]:
@@ -676,6 +780,7 @@ class sep_pic_pending_map_walk_rand_test(sep_base_test):
         "CHK-GW-NONVAC",
         "CHK-EXT-IN",
         "CHK-EXT-ALL",
+        "CHK-KM-ERR-SRC",
         "CHK-GW-L2E",
         "CHK-PIC-CRYPTO-ALERT-HOLD",
         "CHK-RAS-CRYPTO_ALERT-EDN-FAULT",
@@ -683,7 +788,7 @@ class sep_pic_pending_map_walk_rand_test(sep_base_test):
         *(f"CHK-RAS-{f.upper()}-{h}" for f, halves in RAS_HALVES.items() for h in halves),
         f"CHK-RAS-{RAS_POOL_ERR.upper()}-IDLE",
         "CHK-FW-IDENTITY",
-        "CHK-FW-CONSOLE",
+        "CHK-FW-MBX-PASS",
     )
 
     # The CPU owns the CPU-LSU port; the leaf drives no bus master.
@@ -743,6 +848,11 @@ class sep_pic_pending_map_walk_rand_test(sep_base_test):
         mask = {0: 1 << b1, 2: (1 << b2) | (1 << b3), 4: 1 << b1}.get(step, 0)
         if step == 6:
             mask = (1 << self.wc.ext_width) - 1
+        if step >= WALK_STEP0 and (step - WALK_STEP0) % 2 == 0:
+            bit = WALK_BITS[(step - WALK_STEP0) // 2]
+            mask = 1 << bit
+            if self.neg_ext == "pair":
+                mask |= 1 << ((bit + 1) % self.wc.ext_width)
         await RisingEdge(self.dut.clk_i)
         self.dut.sep_ext_interrupts_i.value = mask
         self.logger.info("INFO-EXT-DRIVE LOG step=%d mask=0x%x", step, mask)
@@ -881,9 +991,12 @@ class sep_pic_pending_map_walk_rand_test(sep_base_test):
 
         Vector bit 38 and the RAS level are counted only on clocks where
         ``pool_error`` reads 0; a clock with ``pool_error`` X or 1 is counted
-        apart, and CTRL-POOL-ERROR fails on it.
+        apart, and CTRL-POOL-ERROR fails on it. Clocks with ``rst_ni`` low are
+        counted apart and not graded. The tap runs from the reset release
+        through the EDN adapter fault legs.
         """
         status = self.pool_status
+        rst_ni = self.dut.rst_ni
         vec = self.dut.sep_internal_interrupts_probe_o
         ras = self.dut.sep_ras_probe_o
         vb, rb = vec_bit(SRC_POOL_ERR), ras_bit(RAS_POOL_ERR)
@@ -891,6 +1004,10 @@ class sep_pic_pending_map_walk_rand_test(sep_base_test):
         while True:
             await RisingEdge(self.dut.clk_i)
             await ReadOnly()
+            rst, rstx = _value_bits(rst_ni)
+            if not rst & ~rstx & 1:
+                pe["rst_low"] += 1
+                continue
             st, sxm = _value_bits(status)
             if sxm & POOL_ERROR:
                 pe["pool_error_x"] += 1
@@ -911,7 +1028,7 @@ class sep_pic_pending_map_walk_rand_test(sep_base_test):
         pe = self.pool_err
         ctrl = (
             f"pool_error0_clk={pe['clk']} pool_error1_clk={pe['pool_error_1']} "
-            f"pool_error_x_clk={pe['pool_error_x']}"
+            f"pool_error_x_clk={pe['pool_error_x']} rst_low_clk={pe['rst_low']}"
         )
         if pe["clk"] == 0 or pe["pool_error_x"] or pe["pool_error_1"]:
             raise AssertionError(f"CTRL-POOL-ERROR FAIL seed={self.wc.seed} {ctrl}")
@@ -1307,12 +1424,20 @@ class sep_pic_pending_map_walk_rand_test(sep_base_test):
                 + int(not (s["kmac"] & KMAC_IDLE))
                 + int(s["otbn"] == OTBN_BUSY_EXECUTE)
             )
-        hc = self._high("ia", "i1", "b32")
+        hc = self._high("ia", "ie", "b32")
         aes_busy = int(not (st["before"]["aes"] & AES_IDLE))
+        # Each done line rises in the window: the window covers native engine interrupts.
+        m0, m1 = self._mark("ia")[4], self._mark("ie")[4]
+        rises = {}
+        for src in IDLE_DONE_SRCS:
+            bit = f"v{vec_bit(src)}"
+            self.wv.high_clocks_since(m1, bit)
+            rises[src] = m1.rises[bit] - m0.rises[bit]
         self._check(
-            hc == 0 and busy["before"] == 3 and busy["after"] == 3,
+            hc == 0 and busy["before"] == 3 and busy["after"] == 3 and all(rises.values()),
             "CHK-ALERT-IDLE",
             f"pic33_high_cycles={hc} engines_busy={busy['before']} engines_busy_after={busy['after']} "
+            f"done_rises={','.join(f'src{s}:{n}' for s, n in rises.items())} "
             f"aes_busy={aes_busy} ctrl_high_cycles={ctrl} hold_clk={HOLD_CLK} "
             f"status_before=hmac:0x{st['before']['hmac']:x},kmac:0x{st['before']['kmac']:x},"
             f"otbn:0x{st['before']['otbn']:x}",
@@ -1562,20 +1687,23 @@ class sep_pic_pending_map_walk_rand_test(sep_base_test):
         _, base = self._meip("ext_base")
         base_a = assigned_masked(base)
         ok0 = (base[0] >> SRC_CTRL) & 1 == 1 and not boundary_pending(base)
-        for n, ton, toff in ((1, "ext1", "ext1r"), (2, "ext2", "ext2r")):
+        b1, b2, b3 = self.wc.ext
+        for n, ton, toff, drive in ((1, "ext1", "ext1r", (b1,)), (2, "ext2", "ext2r", (b2, b3))):
             _, on = self._meip(ton)
             _, off = self._meip(toff)
             pend = boundary_pending(on)
             rel = boundary_pending(off)
             same = assigned_masked(on) == base_a and assigned_masked(off) == base_a
             live = all((w[0] >> SRC_CTRL) & 1 for w in (base, on, off))
-            self.logger.info("INFO-EXT-INDEX LOG bits_asserted=%d pending_sources=%s", n, pend)
+            want = ext_sources(drive)
             self._check(
-                ok0 and len(pend) == n and same and not rel and live,
+                ok0 and pend == want and same and not rel and live,
                 "CHK-EXT-IN",
-                f"bits_asserted={n} above43_pending={len(pend)} assigned_same={int(same)} "
-                f"after_release={len(rel)} ctrl_src24={int(live)} width={self.wc.ext_width}",
+                f"cell={ton} bits_asserted={n} drive_bits={sorted(drive)} pending_sources={pend} "
+                f"expected_sources={want} assigned_same={int(same)} after_release={len(rel)} "
+                f"ctrl_src24={int(live)} width={self.wc.ext_width}",
             )
+        self._chk_ext_walk()
         band = list(range(FIRST_BOUNDARY_SOURCE, NUM_SOURCES))
         _, on = self._meip("extall")
         _, off = self._meip("extallr")
@@ -1588,6 +1716,83 @@ class sep_pic_pending_map_walk_rand_test(sep_base_test):
             "CHK-EXT-ALL",
             f"sources={band[0]}..{band[-1]} pending={len(pend)}/{len(band)} missing={missing[:8]} "
             f"after_release={len(rel)} assigned_same={int(same)} width={self.wc.ext_width}",
+        )
+
+    def _tap_words(self, line_idx: int, what: str) -> list[int]:
+        """The eight meip words of the tap copies before console line ``line_idx``, no X."""
+        taps = self._taps(line_idx)
+        ok = len(taps) == MEIP_WORDS and not any(x for _, x in taps.values())
+        assert ok, f"CHK-EXT-IN FAIL seed={self.wc.seed} {what}: meip tap copies {taps}"
+        return [taps[w][0] for w in range(MEIP_WORDS)]
+
+    def _chk_ext_walk(self) -> None:
+        """CHK-EXT-IN, walk cells: one boundary bit at a time with no other source pending."""
+        _, base = self._meip("final")
+        base_a = assigned_masked(base)
+        on_l, off_l = self._lines("EXTW"), self._lines("EXTWR")
+        ks = [int(kv["k"]) for _, kv in on_l]
+        assert ks == list(range(len(WALK_BITS))) == [int(kv["k"]) for _, kv in off_l], (
+            f"CHK-EXT-IN FAIL seed={self.wc.seed} walk steps on={ks} "
+            f"off={[int(kv['k']) for _, kv in off_l]} want={len(WALK_BITS)}"
+        )
+        for (li_on, kv_on), (li_off, kv_off), bit in zip(on_l, off_l, WALK_BITS, strict=True):
+            on = self._tap_words(li_on, f"walk drive_bit={bit} drive")
+            off = self._tap_words(li_off, f"walk drive_bit={bit} release")
+            pend, rel = boundary_pending(on), boundary_pending(off)
+            same = assigned_masked(on) == base_a and assigned_masked(off) == base_a
+            ctrl = (on[0] >> SRC_CTRL) & 1
+            fw_on, fw_off = int(kv_on["n"]), int(kv_off["n"])
+            want = ext_sources((bit,))
+            self._check(
+                pend == want and fw_on == 1 and not rel and fw_off == 0 and same and ctrl == 0,
+                "CHK-EXT-IN",
+                f"cell=walk k={kv_on['k']} bits_asserted=1 drive_bits=[{bit}] "
+                f"pending_sources={pend} expected_sources={want} fw_count={fw_on} "
+                f"assigned_same={int(same)} "
+                f"after_release={len(rel)} fw_count_release={fw_off} ctrl_src24={ctrl} "
+                f"width={self.wc.ext_width}",
+            )
+
+    def _chk_km_err(self) -> None:
+        """CHK-KM-ERR-SRC: sources 31 and 32 follow the Key Manager trap and RECOVERABLE_ERR."""
+        recs = [kv for _, kv in self._lines("KMERR")]
+        assert len(recs) == 1, f"expected one KMERR line, got {len(recs)}"
+        r = recs[0]
+        _, pre = self._meip("final")
+
+        def bits(w0: int, w1: int) -> tuple[int, int]:
+            return (w0 >> SRC_KM_UNREC) & 1, (w1 >> (SRC_KM_REC - 32)) & 1
+
+        def vbits(tag: str) -> tuple[int, int, bool, str]:
+            u, ux, utxt = self._vec_bit_x(tag, vec_bit(SRC_KM_UNREC))
+            c, cx, ctxt = self._vec_bit_x(tag, vec_bit(SRC_KM_REC))
+            return u, c, ux and cx, f"{utxt},{ctxt}"
+
+        cells = (
+            ("recoverable", "to_r", "r0", "r1", "kmr", (0, 1)),
+            ("trap", "to_t", "t0", "t1", "kmt", (1, 0)),
+            ("reset", "to_h", "h0", "h1", "kmh", (0, 0)),
+        )
+        for cell, to, k0, k1, tag, want in cells:
+            got = bits(r[k0], r[k1])
+            u, c, x_ok, x_txt = vbits(tag)
+            ok = int(r[to]) == 0 and got == want and (u, c) == want and x_ok
+            text = (
+                f"cell={cell} src31,src32={got} vec_bit30,vec_bit31={(u, c)} want={want} "
+                f"wait_ran_out={int(r[to])} meip0=0x{r[k0]:08x} meip1=0x{r[k1]:08x} "
+                f"vec_x={x_txt}"
+            )
+            if cell == "recoverable":
+                pre_bits = bits(pre[0], pre[1])
+                ok = ok and pre_bits == (0, 0)
+                text += f" before_release={pre_bits}"
+            self._check(ok, "CHK-KM-ERR-SRC", text)
+        m0, m1 = self.vec_marks["kmr"], self.vec_marks["kmt"]
+        self.w.high_clocks_since(m1, "b32")
+        self.logger.info(
+            "INFO-KM-ERR-SRC LOG src33_rises_kmr_to_kmt=%d src33_high_cycles=%d",
+            m1.rises["b32"] - m0.rises["b32"],
+            m1.high["b32"] - m0.high["b32"],
         )
 
     def _t17_reads(self, line_idx: int, n: int, body: str) -> list[tuple[int, int, int, int]]:
@@ -2258,8 +2463,9 @@ class sep_pic_pending_map_walk_rand_test(sep_base_test):
             p2["idle1"],
             int(p2["l2e"]),
             p2["t17"],
+            p2["neg"],
         )
-        exp = (w[27], w[28], w[31], w[32], w[2], w[6], w[33], w[34], w[38], w[39])
+        exp = (w[27], w[28], w[31], w[32], w[2], w[6], w[33], w[34], w[38], w[39], self.neg_word)
         assert got == exp, f"firmware ran params {got}, patched {exp}"
 
     # ---- scenario ----
@@ -2272,6 +2478,23 @@ class sep_pic_pending_map_walk_rand_test(sep_base_test):
         for arg in ("sep_edn_ack_sm_inject", "sep_edn_ack_sm_assert_waive"):
             if arg not in cocotb.plusargs:
                 raise AssertionError(f"CTRL-MISSING EDN-FAULT-INJECT seed={c.seed} no +{arg}")
+        km_rom = cocotb.plusargs.get("km_rom_hex")
+        if km_rom is None or os.path.basename(str(km_rom)) != KM_ROM_HEX:
+            raise AssertionError(f"CTRL-MISSING KM-ERR-SRC seed={c.seed} +km_rom_hex={km_rom}")
+        self.neg_word = 0
+        for arg, table in ((NEG_IDLE, NEG_IDLE_WORD), (NEG_KM, NEG_KM_WORD)):
+            val = cocotb.plusargs.get(arg)
+            if val is not None:
+                if val not in table:
+                    raise ValueError(f"+{arg}={val}: expected one of {sorted(table)}")
+                self.neg_word |= table[val]
+        self.neg_ext = cocotb.plusargs.get(NEG_EXT)
+        if self.neg_ext not in (None, "pair"):
+            raise ValueError(f"+{NEG_EXT}={self.neg_ext}: expected pair")
+        if self.neg_word or self.neg_ext:
+            self.logger.info(
+                "INFO-NEG-CONTROL LOG word=0x%x ext_walk=%s", self.neg_word, self.neg_ext
+            )
         self.logger.info("INFO-DRAW order_pass1=%s", ",".join(str(MAP[i]) for i in c.ord1))
         self.logger.info("INFO-DRAW order_pass2=%s", ",".join(str(MAP[i]) for i in c.ord2))
         self.logger.info("INFO-DRAW gaps_pass1=%s", ",".join(map(str, c.gap1)))
@@ -2311,7 +2534,7 @@ class sep_pic_pending_map_walk_rand_test(sep_base_test):
             ",".join(str(s - 1) for s in c.edn_rest),
         )
         patched = os.path.join(os.getcwd(), "sep_dtcm_pic_walk.hex")
-        patch_param_block(_DTCM_HEX, patched, P_MAGIC_WORD, c.words())
+        patch_param_block(_DTCM_HEX, patched, P_MAGIC_WORD, [*c.words(), self.neg_word])
 
         self.n_pass: Counter = Counter()
         self.marks: dict = {}
@@ -2364,7 +2587,7 @@ class sep_pic_pending_map_walk_rand_test(sep_base_test):
             self.wr.start()
             tasks.append(cocotb.start_soon(self._rd_tap()))
             tasks.append(cocotb.start_soon(self._gwclr_tap()))
-            tasks.append(cocotb.start_soon(self._pool_err_tap()))
+            self.pool_tap = cocotb.start_soon(self._pool_err_tap())
 
         self.sb.expected_line = _BANNER
         self.con = SepFwConsole(self, graded_test=_TEST).start()
@@ -2412,7 +2635,6 @@ class sep_pic_pending_map_walk_rand_test(sep_base_test):
             if not r.name.startswith("CHK-"):
                 self.logger.info("%s (firmware)", r.text)
         self._chk_ras()
-        self._chk_pool_err_idle()
         self._check_params()
         self._chk_base()
         self._chk_vector()
@@ -2425,6 +2647,7 @@ class sep_pic_pending_map_walk_rand_test(sep_base_test):
         self._ctrl_gwclr_writes()
         self._chk_gateway()
         self._chk_ext()
+        self._chk_km_err()
         self._chk_src17_gateway()
         self._chk_masked_visible()
         um = [kv for _, kv in self._lines("UNMASKED")]
@@ -2471,8 +2694,9 @@ class sep_pic_pending_map_walk_rand_test(sep_base_test):
             "CHK-CLR-IDLE": 1,
             "CHK-GWCLR-VALUE": 1,
             "CHK-GW-NONVAC": 1,
-            "CHK-EXT-IN": 2,
+            "CHK-EXT-IN": 2 + len(WALK_BITS),
             "CHK-EXT-ALL": 1,
+            "CHK-KM-ERR-SRC": 3,
             "CHK-PIC-CRYPTO-ALERT-HOLD": 2,
             "CHK-RAS-CRYPTO_ALERT-EDN-FAULT": 2,
             "CHK-EDN-FAULT-RESET-CLEAR": 2,
@@ -2486,6 +2710,12 @@ class sep_pic_pending_map_walk_rand_test(sep_base_test):
                 f"{len(self.ras_chk.fails)} RAS check(s) failed: " + "; ".join(self.ras_chk.fails)
             )
         await self._edn_fault_legs()
+        self.pool_tap.cancel()
+        self._chk_pool_err_idle()
+        if self.ras_chk.fails:
+            raise AssertionError(
+                f"{len(self.ras_chk.fails)} RAS check(s) failed: " + "; ".join(self.ras_chk.fails)
+            )
         bad = {k: (self.n_pass[k], v) for k, v in want.items() if self.n_pass[k] != v}
         assert not bad, f"CHK-COUNT FAIL (got, want): {bad}"
         self.logger.info("INFO-CHK-COUNT LOG %s", " ".join(f"{k}={v}" for k, v in want.items()))

@@ -238,6 +238,9 @@ The `smc_external_req_o` and `smc_external_resp_i` signals form a 32-bit
 AXI-Lite interface to the adopter's own peripheral register maps. Any
 technology- or product-specific block that SMC firmware needs to reach sits
 behind this window rather than on a dedicated per-peripheral port.
+The window sits behind the 64-to-32-bit conversion of the SMC local crossbar,
+so a 64-bit access reaches it as two 32-bit accesses, and in a write whose
+strobes select one word the other access carries no strobes.
 
 The window is the recommended home for the control/status registers of logic
 that the SMC must configure or monitor but that the SMC itself does not
@@ -747,12 +750,21 @@ External interrupt sources visible to the adopter are `smc_ext_interrupts_i` (SM
 external interrupt input vector, width `NUM_INT_TO_SMC`),
 `smc_ext_mailbox_interrupts_o` (outbound mailbox notifications, width
 `NumMailboxes`), `gpio_interrupt_o` (GPIO edge/level events, width
-`NumGpioWraps`), and `uart_interrupt_o` (UART TX/RX events, width `NumUart`).
+`NumGpioWraps`), `uart_interrupt_o` (UART TX/RX events, width `NumUart`),
+`i2c_interrupt_o` (one per I2C instance, width `NumI2c`) and `i3c_interrupt_o`
+(one per I3C instance, width `NumI3c`).
 Drive `smc_ext_interrupts_i` as an active-high level or as a pulse that stays
 high long enough to be sampled on `clk_smc`. The pin is three-flop
 synchronized; a short asynchronous pulse can be lost. There is no
 edge-triggered mode. For the full PLIC source map see the SMC Technical
 Reference Manual.
+
+`uart_interrupt_o`, `i2c_interrupt_o` and `i3c_interrupt_o` are on the
+peripheral clock. Each bit is combinational from the instance's interrupt
+flops and can glitch, so synchronize it at the consumer. Each line also reaches
+the SMC PLIC; when another CPU owns the instance, keep that PLIC source disabled
+in SMC firmware. While the instance's peripheral clock gate is closed, its line
+holds its last level.
 
 == Telemetry and Debug Integration
 
@@ -863,4 +875,13 @@ synchronization pulses (`timer_sync_load_o`, `timer_cnt_credit_o`) that
 secondary chiplets receive to maintain coherent timestamps across the system.
 The `chiplet_is_primary_i` input carries this strap and should be held constant
 while the SMC is out of cold reset.
+
+The `smc_core_reset_vector_strap_valid_i` and `smc_core_reset_vector_strap_i`
+inputs select the address every SMC core boots from. With the valid at 0, the
+cores boot from `0xC004_0000`, which assumes the SMC Boot ROM is at that
+address; an integration without that ROM must drive the valid to 1. With the
+valid at 1, the cores boot from the 56-bit vector, bit 0 ignored. Each
+`RESET_VECTOR` register reads the selected address until software writes it.
+Both inputs must settle before primary (cold or cool) reset releases and hold
+until primary reset next asserts; the vector is unused while the valid is 0.
 

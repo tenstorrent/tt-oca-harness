@@ -454,7 +454,8 @@ class sep_address_map_seq(uvm_sequence):
         # accesses apart cannot span that, so a non-advance is a stopped counter.
         if self.ref_counter_low <= first_low:
             raise AssertionError(
-                f"REFERENCE_COUNTER low half did not advance between two reads "
+                f"CHK-REFCNT-READ FAIL: REFERENCE_COUNTER low half did not advance "
+                f"between two reads "
                 f"(0x{first_low:08x} -> 0x{self.ref_counter_low:08x}). It counts on "
                 f"clk_ref_i and resynchronises onto clk_i; a reference clock that is "
                 f"not running and a crossing that never hands the value over both "

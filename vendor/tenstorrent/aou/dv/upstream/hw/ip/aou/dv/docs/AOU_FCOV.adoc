@@ -4,169 +4,636 @@
 [[aou-dv-functional-coverage]]
 == AoU Functional Coverage Plan
 
-=== Overview
+=== Summary
 
-Functional coverage of the AoU bench is defined in the layer models, the T1
-environment and the bound AXI4 monitors, as SystemVerilog covergroups, and
-counted by the bench's own coverage service (`cov/sv/aou_fc_pkg.sv`). A
-covergroup and the service take their bins from one table macro
-(`*_fc_bins.svh`, through `cov/sv/aou_fc_macros.svh`), which expands to the
-covergroup's `bins` and to the service's declaration, so the two cannot drift;
-the service's count is the number, because Verilator compiles covergroups but
-scores them as zero and the commercial simulators weight coverpoints and
-crosses their own way. Cross exclusions (`ignore`, `illegal`) and
-specification tags are the service's alone.
+Functional coverage shows which legal behaviours of the AoU bridge the
+regression actually drove: every flit and handshake on the UCIe FDI, every
+link-state and activation transition, every message type and where it sits in
+a flit, every way credit is granted and used, every AXI request shape and
+attribute at every port, and every RP width pairing. It doesn't judge the
+DUT; the always-on checkers do. A hit bin means the situation occurred in a
+passing run, so the checkers looked at it.
 
-With `COV=1` each run writes `<run>/fc.json` (every group, coverpoint and
-cross, every declared bin with its count, zero-hit bins included, the samples
-outside every bin, `spec` and `illegal` marks) and the bound AXI4 monitors
-write `aou_axi4_fc.<run-id>.txt`. `scripts/fc_report.py` (`make fc_report`,
-also run by `make cov_report`) union-merges the passing runs of a build into
-`out/<build>/merged/fc/` (`summary.txt`, `holes.txt`, `index.html`,
-`fc_merged.json`). Code coverage of `RTL/` (line, condition, toggle, FSM,
-branch) comes from the simulator on the same `COV=1` build and is reported by
-`make cov_report`. `docs/COVERAGE_CLOSURE.md` holds the closure plan, the hole
-analysis per covergroup and the owner's decisions it cites.
+The model has 71 testbench covergroups and a generic AXI4 monitor (eight more)
+bound to every S and M port. The full regression of the model as it stood at PR #142
+(11 configurations, VCS, 5566 passing T1 runs merged) hit 4447 of the 4479
+headline bins (99.3%); since then the AXI4 back-pressure group has grown (AW, W
+and AR stall lengths, both outcomes of a stall at or above the limit), the FLEX and
+ActivateReq-profile groups and the two asymmetric-RP-mapping groups were
+added, and the three four-granule ActivateReq bins left the `v0.8` tag for the
+headline once the DUT started sending that ActivateReq (PR #147); and groups for
+partial-credit waits and credit-class independence, the active PHY, the time-out
+values, the low-power threshold, a reset inside the activation handshake,
+completion status, AXI outstanding depth and response order, the order of
+mixed-bufferability early responses, walking-1/0 reach, the DEST_RP
+permutation, and QoS arbitration decisions and the starvation-timer settings
+they were judged under were added. The figures below stay those of the PR #142
+snapshot:
 
-=== Coverage Goals
+[cols="3,1,1",options="header"]
+|===
+| Part | Bins hit | %
+| AXI4 port monitors (section 9), the generic AXI view of every port | 2781/2800 | 99.3
+| AoU-specific groups (sections 1-8) | 1666/1679 | 99.2
+| Apart from the headline: tagged `v0.8` (need a v0.8 DUT or partner) | 0/4 | -
+| Apart from the headline: tagged `v0.9draft` (shared Activation-flit layouts) | 8/8 | -
+|===
+
+`make fc_report` prints the live number for a set of runs; these figures are
+only a snapshot.
+
+Where the real holes are (details in <<aou-fcov-gaps>>):
+
+* *The v0.8 behaviour the RTL doesn't implement yet:* the ERROR activation
+  state.
+
+Two behaviours have no bins at all: registers and performance
+(<<aou-fcov-not-covered>>).
+
+[[aou-fcov-reading]]
+=== How to Read the Coverage
+
+* *Counted:* a bin counts when any passing run of any configuration hit it.
+  The bench's coverage service counts, not the simulator's covergroup engine,
+  so VCS and Verilator agree bin for bin. Failing and expected-fail runs never
+  count.
+* *Ignored and illegal:* an _ignored_ value or combination can't happen as
+  described, or isn't a target (for example stimulus the plan leaves out
+  because the spec doesn't define it). It isn't counted. An _illegal_ value is
+  a protocol violation. It isn't counted either, and a hit is reported by the
+  checker that owns that rule.
+* *Tags:* `v0.8` marks behaviour AoU v0.8 defines that the RTL doesn't
+  implement yet; `v0.9draft` marks a layout only the v0.9 draft of the AoU
+  flit rules (4.4) allows. Bins with a revision tag are left out of the
+  headline figure until the DUT targets that revision, and the reports total
+  them apart. `rtl-limit` marks a legal case this RTL never produces by design
+  (the DUT's WriteResp packing density); those bins are also left out of the
+  headline and totalled apart, so a hit shows if the RTL changes, and the tag
+  is removed then. `rare` marks stimulus that is deliberately infrequent; those
+  bins stay in the headline and are also totalled apart.
+* *Direction:* _tx/rx_ is seen from the remote-die model (tx = model to DUT,
+  rx = DUT to model). _l2r/r2l_ is the AXI path: a local manager through the
+  DUT to the remote die, or the reverse.
+* *Report names:* `summary.txt` and `holes.txt` print a group as
+  `<layer>.<group>` (AXI4 monitors: `axi4.<port>.<group>`), the last column of
+  each table. The covergroup in the code has the same name.
+* *Whose choice:* groups marked *(stimulus)* record what the bench did; a
+  hole there needs stimulus. Groups or bins marked *(DUT)* record a choice the
+  DUT made; a hole there may need different RTL, not more stimulus.
+
+The AoU specification v0.8 is the deciding reference; UCIe r3.0 chapter 10
+defines the FDI, AMBA AXI4 the ports, and the MAS and the integration guide
+the DUT's own features.
+
+=== Coverage Groups
+
+[[aou-fcov-fdi]]
+==== 1. FDI Mainband (UCIe r3.0 chapter 10)
+
+The flit stream between the DUT's protocol layer and the Adapter, sampled by
+the L1 monitor per flit and per handshake.
+Code: `uvm/env/fdi/l1/aou_fdi_cov.svh`.
+
+[cols="2,3,5,2",options="header"]
+|===
+| Group | What it shows | Bins | Report name
+| `cg_fdi_xfer` | Every flit, each way, at every FDI width | direction × beat {32, 64, 128, 256 B}; cycles stalled inside the flit {0, 1, 2-4, 5+} (`pl_trdy` low on TX, bubbles on RX) and idle cycles before it {0, 1-3, 4+}, each × direction | `l1.cg_fdi_xfer`
+| `cg_fdi_cancel` | `pl_flit_cancel` handling | first or second 128 B half, or the whole flit on a 256 B FDI, × with or without `pl_valid` in the cancel cycle; 1st, 2nd, 3rd+ cancel of one flit; TX stalled or not | `l1.cg_fdi_cancel`
+| `cg_fdi_stall` (DUT) | The stall handshake before a state change (UCIe r3.0 §10.3.2) | `pl_stallreq` to `lp_stallack` latency {2, 3, 4-6, 7+ cycles} × request at a flit boundary or mid-flit; `lp_stallack` hold {1, 2-4, 5+}; `pl_trdy` high or low when the request rose, × boundary or mid-flit | `l1.cg_fdi_stall`
+| `cg_fdi_abandon` | A partial flit dropped because the Adapter left Active mid-flit | TX, RX | `l1.cg_fdi_abandon`
+| `cg_phy` | Which PHY carried the traffic, once per test for each PHY with flits both ways (`aou_t1_env`) | PHY count {one, two} × PHY {0, 1} × its beat {32, 64, 128, 256 B}; on a two-PHY build each PHY of the 32/64 B and 64/128 B pairs (PHY 0 the narrower; cells no build has are ignored) | `env.cg_phy`
+|===
+
+Excluded from `cg_fdi_stall`: an `lp_stallack` held one cycle, which can't
+happen (it may not fall while `pl_stallreq` is high, and `pl_stallreq` falls
+only after it has seen the acknowledge, so the acknowledge lasts at least 2
+cycles); `pl_trdy` low at a flit-boundary request, which the monitor never
+records (it records `pl_trdy` low at the request only for a request inside a
+flit, the UCIe r3.0 §10.3.2 corner the bin is there for); and the latencies the
+DUT never chooses, since it acknowledges a request at a flit boundary in 2
+cycles and one inside a flit in 3 or more (the acknowledge can't rise inside a
+flit): boundary × 3, 4-6 and 7+ cycles, and mid-flit × 2 cycles. The regression
+of 2026-11-04 (5610 passing runs) saw 106869 boundary requests, all answered
+in 2 cycles, and 148294 mid-flit ones, all in 3 or more.
+
+==== 2. FDI Link State and Bring-up (UCIe r3.0 §10.2 and §10.3)
+
+Every change of `pl_state_sts` or of the DUT's `lp_state_req`, and the DUT's
+bring-up controller (a DUT feature the MAS and the integration guide
+describe) as the bench's reference model of it tracks it; and where the link
+stood at each software reset.
+Code: `uvm/env/fdi/l2/aou_lsm_cov.svh`, bins in `aou_lsm_fc_bins.svh`;
+`uvm/env/aou_t1_sw_reset_chk.svh`, bins in `aou_t1_env_fc_bins.svh`.
+
+[cols="2,3,5,2",options="header"]
+|===
+| Group | What it shows | Bins | Report name
+| `cg_link_state` | The Adapter states the DUT lives through, and what it requests in each | Transitions: Reset→Active; Active↔Retrain; Active→L1; L1→Retrain; Active→LinkReset→Reset; Active→Disabled→Reset; Active, Retrain or Reset→LinkError; LinkError→Reset. The 7 states. DUT requests NOP, Active, L1. Status × request: only the pairs UCIe r3.0 Table 10-4 gives a meaning to (Reset: NOP, Active; Active: Active; L1: L1, Active; Retrain: NOP, Active; LinkError, LinkReset, Disabled: NOP) | `l2.cg_link_state`
+| `cg_bringup_fsm` | The bring-up controller's sequence, in FDI terms | waiting for `pl_inband_pres` and giving up when it drops; the sideband wake handshake; the Active request and Active; Retrain and its return or link error; L1 and its two exits (clock wake, or a wake request); LinkError or link down back to Reset; the Adapter abandoning a bring-up or an L1 exit part-way (LinkError, LinkReset or Disabled from each waiting state), `pl_inband_pres` dropping while the DUT waits for `pl_wake_ack` or has requested Active: every transition the bring-up model can make (35 bins; Active straight to Reset and L1 straight to Reset ignored, as UCIe r3.0 §10.2.9 and §10.3.3.1 give L1 no arc to Reset; waiting for a trigger or L1 straight to link-down need LinkReset or Disabled in the state's first clock under a `pl_clk_req` held from before it, UCIe r3.0 §10.2.3.2 rule 7) | `l2.cg_bringup_fsm`
+|===
+
+`cg_sw_reset_link` (report name `env.cg_sw_reset_link`) shows where the FDI
+link stood when each `AOU_SW_RESET` took effect. Software writes it after a
+LinkError (MAS 7.3.6), and it may do so before the D2D Adapter has reported
+the LinkError the DUT asked for: UCIe r3.0 Table 10-3 `lp_linkerror` gives
+the Adapter no time for that, and it delivers flits meanwhile. Bins: the link
+{the DUT's bring-up controller in LinkError and the Adapter not yet reporting
+the link down; the controller in LinkError and the Adapter in LinkError; the
+same with the Adapter already in Reset; the controller not in LinkError, as
+after a LinkReset or Disabled} × where the Adapter's RX stream stood in a
+flit {at its start, inside the first 128 B half, between the halves, inside
+the second half}. Only the first link state can find a flit part-way, so the
+other three count at a flit start only. A 128 B FDI has no beat inside a
+half and a 256 B FDI one beat per flit, so the union over the configurations
+is the number. `aou_linkerror_reset_test` reaches the cells (`+reset_at`).
+
+Excluded: Active straight to Reset in both link-state groups. The UCIe r3.0 FDI
+state machine (§10.2.6, Figure 10-19) reaches Reset from LinkReset, Disabled,
+LinkError or L2 (§10.3.3.1), never directly from Active; only a hard reset
+without warning while Active gets there, which is no normal scenario, and
+resets in traffic stay covered through LinkReset and Disabled. Requests for
+Retrain, LinkReset or Disabled, which this DUT doesn't make (UCIe r3.0
+§10.3.3.4: a protocol layer requests Retrain only in Raw Format; LinkReset and
+Disabled are software's, on the UCIe controller). A reserved request is
+illegal.
+
+==== 3. AoU Activation and Deactivation (AoU v0.8 chapter 8)
+
+The remote-die model's activation state machine, which follows the DUT's
+handshake, and every Activation message sent or received.
+Code: `uvm/env/l3/aou_l3_cov.svh`, `uvm/env/aou_t1_status.svh`,
+`uvm/env/aou_t1_rx_fifo_chk.svh` (bins in `aou_t1_link_obs_fc_bins.svh`),
+`uvm/env/aou_t1_force_deact_chk.svh`, `uvm/env/aou_t1_tr_done_chk.svh` (bins in
+`aou_t1_env_fc_bins.svh`).
+
+[cols="2,3,5,2",options="header"]
+|===
+| Group | What it shows | Bins | Report name
+| `cg_act_fsm` | Every activation-state transition, including losing the link mid-handshake | DISABLED→ACTIVATE→ENABLED→DEACTIVATE→DISABLED; back to DISABLED from ACTIVATE, ENABLED or DEACTIVATE when the FDI link is lost (LinkReset, link down); ACTIVATE, ENABLED or DEACTIVATE→ERROR and ERROR→DISABLED (`v0.8`, the non-orderly shutdown) | `l3.cg_act_fsm`
+| `cg_act_op` | Every Activation message by op, direction and legality in the current state | {ActivateReq, ActivateAck, DeactivateReq, DeactivateAck, reserved op} × tx/rx × legal/illegal | `l3.cg_act_op`
+| `cg_crdtgrant` | Each CrdtGrant the DUT sends | first of its activation, or later (tagged rtl-limit: AoU v0.8 allows a CrdtGrant at any time, this DUT sends only the initial advertisement as one, MAS 3.9) | `env.cg_crdtgrant`
+| `cg_quiet` | Each DeactivateReq the DUT sends (not DEACTIVATE_FORCE's) | DEACTIVATE_TIME_OUT_VALUE {0-7} × quiet time before it {at the window, up to four windows, longer: already quiet} | `env.cg_quiet`
+| `cg_force_deact` | Each DEACTIVATE_FORCE write that owes a DeactivateReq (MAS 7.1: in ENABLED or DEACTIVATE, before the DUT's own DeactivateReq) | the DUT's state at the write {ENABLED, DEACTIVATE (after the remote die's DeactivateReq)} × a request a local manager handed to the DUT still unanswered at an S port {none, outstanding}; and the state × the request class whose credit runs out when the deactivation-control test's stalled-deactivation mode builds a deactivation that cannot complete, the remote die's downstream never draining {WriteReq, ReadReq, WriteData} (a force with no stall set up is not counted there; stalls on response credit, ReadData or WriteResp, are not built). The older forced-deactivation test also reaches ENABLED with requests outstanding when it leaves traffic in flight, so the class cross is what shows the stalled mode was reached, in each state and for each class. Not sampled when the RX FIFO checker is off (`rx_fifo_chk_en`), whose S-port counts it uses | `env.cg_force_deact`
+| `cg_deact_race` | A request at an S port against the cycle the DUT may decide its DeactivateReq (MAS 7.3.3) | from the cycle after the B or last R that leaves every S port idle, with DEACTIVATE_START written, the quiet window over and no DeactivateReq yet: the next AW or AR handshake in that cycle (the decision cycle, where the request must hold the DeactivateReq back), the cycle after, 2-3 cycles or later; or the DeactivateReq with no request first. Only `aou_deact_decision_test` issues requests after DEACTIVATE_START | `env.cg_deact_race`
+| `cg_link_event` | Link events with traffic in flight | each FDI Retrain, LinkError, L1 entry, LinkReset or Disabled (as `pl_state_sts` shows it) and each core reset × the activation state {DISABLED, ACTIVATE, ENABLED, DEACTIVATE, ERROR (`v0.8`)}; and × transactions outstanding at the DUT's ports {none, S only, M only, S and M}. The cells at a handshake come from the link-event test's `+event_at`, which fires a Retrain or a link loss as the remote die enters ACTIVATE or DEACTIVATE. L1 entry in ACTIVATE, ENABLED or DEACTIVATE, or with a transaction outstanding, is ignored: L1 is entered only from DISABLED with nothing outstanding (MAS 7.3.6 documents only that entry; the project's rule) | `env.cg_link_event`
+| `cg_act_flit` | What shares a flit with an Activation message | ActivateReq or ActivateAck alone or with one CrdtGrant; DeactivateReq alone or with responses; DeactivateAck alone; × tx/rx. AoU v0.8 4.4 puts an Activation message alone in its flit; the shared layouts follow the v0.9 draft of 4.4 and are tagged `v0.9draft`, so they stay out of the headline figure | `l3.cg_act_flit`
+| `cg_tr_complete` | Each AOU_INIT read the completion-status checker judges (MAS 7.3.4), so a run shows SLV_TR_COMPLETE and MST_TR_COMPLETE were read 0 while work was pending during a deactivation | a deactivation under way (DEACTIVATE_START written, or the remote die in DEACTIVATE; reads in ENABLED with no deactivation asked, or in another state, are ignored) × what was pending × the bit read {0, 1}. SLV_TR_COMPLETE: a request the DUT sent unanswered past the checker's slack {none, pending}. MST_TR_COMPLETE: {none, a burst out at a manager port, a remote request delivered and unanswered with the manager ports idle}. A 1 with a request pending is REG-R16's or REG-R18's report; a 1 with only a delivered remote request unanswered is ignored, since the DUT may count a response its TX path holds (REG-R19 judges it later), as is a 0 with nothing pending past the slack (a request still on its way). Software polls the bits from the deactivation's start until DISABLED (MAS 7.3.6 PM entry sequence, `aou_t1_sw_isr`) | `env.cg_tr_complete`
+| `cg_reset_hs` | Each reset that lands inside the activation handshake (plan 11.10), after which the test's activation and traffic must work | {core reset (I_RESETN or AOU_SW_RESET), I_PRESETN alone} × whose ActivateReq had crossed with its ActivateAck not back, from the remote die's view {the remote die's, the DUT's}. A reset outside a handshake is ignored here (`cg_link_event` counts resets by activation state), as is one with both unanswered: the DUT, activating itself, answers the remote die's ActivateReq within a few cycles, before software's reset path can land. The reset test's `+when=activating` holds the handshake open (`+act_side`); a software reset follows the MAS LinkReset sequence and takes the link down first, which ends the handshake before the reset | `env.cg_reset_hs`
+| `cg_stray_dack` (DUT) | What the DUT did with an out-of-protocol DeactivateAck in ENABLED | one bin: flagged (an error interrupt rose) or not flagged, up to the test's own recovery. The outcome is recorded, not judged: the DUT owes only the documented recovery, and one DUT shows one of them, so the target is that the case was observed; the run log names which | `env.cg_stray_dack`
+| `cg_act_order` | Who started each activation and deactivation, seen from the remote die when the DUT's ActivateReq or DeactivateReq arrives | {activation, deactivation} × {the DUT (the remote die had not decided to send its own), the remote die (its own was already on the wire), crossing (the remote die had decided on its own but its request was not on the wire yet)}. A deactivation the remote die wants waits for its own requests to complete (AoU v0.8 8.4); an activation it wants waits for the FDI link to come up | `l3.cg_act_order`
+| `cg_deact_traffic` | Traffic in DEACTIVATE (AoU v0.8 8.4): each credited message a side sent while its link was in DEACTIVATE, and each flit in which the remote die granted ReadData or WriteResp credit then | class {WriteReq, ReadReq, WriteData, ReadData, WriteResp, response credit} × after the other side's DeactivateReq only (requests may still go) or after the sender's own (responses, and the WriteData of writes already requested) × tx/rx. On rx, "after the other's" means after the remote die sent its DeactivateReq: when the DUT received it is not visible | `l3.cg_deact_traffic`
+|===
+
+Ignored in `cg_force_deact`: DEACTIVATE with nothing outstanding. There only
+software's DEACTIVATE_START and the quiet window stand before the DUT's
+DeactivateReq, so the deactivation is not stuck and the force, which is for a
+deactivation that is not completing, is no target. A write answered early (MAS
+3.7.1) can still wait in the DUT with its S port idle, so the deactivation-control
+test keeps early write response off when it stalls a write class: its stuck
+deactivations always count as outstanding.
+
+Ignored in `cg_quiet`: the "up to four windows" cell at values 0 and 1. It
+needs W + 64 < gap ≤ 4W for the window W = 2^(v+3), so W > 21, and W is 8 and
+16 there.
+
+Excluded: a reserved op (AoU v0.8 Table 27, ops 4-15), which no compliant
+die sends, so seeing one takes out-of-protocol stimulus; an illegal op sent by the DUT, which
+fails the run, so it can't occur in a passing run (illegal ops come only from
+the bench's injection); a DUT ActivateAck without its initial CrdtGrant and a
+DUT ActivateReq carrying one (this DUT always sends the grant in its Ack's
+flit).
+
+Excluded from `cg_deact_traffic`: a request after the sender's own
+DeactivateReq (AoU v0.8 8.4: the DUT sending one is AOU-R34's report, the
+remote die never does), and the DUT's WriteData after its own DeactivateReq
+(MAS 7.3.1 stops it there; T1-C45's report, not sampled after the
+DeactivateReq a DEACTIVATE_FORCE write sends). The remote die's WriteData after
+its own DeactivateReq is ignored: the model sends that DeactivateReq only once
+its writes have their WriteResps, so it can't occur.
+The DUT's ReadData and WriteResp after the remote die's DeactivateReq and
+before its own are ignored too: under the strict reading of AoU v0.8 8.4 a die
+sends its DeactivateReq only once its requests have their responses, so a
+conforming remote die is owed none. The RX-drain test's loop that sends the
+DeactivateReq with requests open is an out-of-protocol peer test.
+Response credits are counted only from the remote die after the DUT's
+DeactivateReq and before its own, where the DUT's responses still need them
+(MAS 7.3.1). The DUT's response credits after its own DeactivateReq are
+T1-C45's report, and the remote die's after its own serve no open request.
+
+==== 4. Messages and Flit Packing (AoU v0.8 chapters 4 and 5)
+
+Every message and every 256-byte flit, each way.
+Code: `uvm/env/l3/aou_l3_cov.svh`, bins in `aou_l3_fc_bins.svh`.
+
+[cols="2,3,5,2",options="header"]
+|===
+| Group | What it shows | Bins | Report name
+| `cg_msg` | Every message type on every RP, each way | {WriteReq, ReadReq, WriteData and WriteDataFull at 256/512/1024 bits, ReadData at 256/512/1024 bits, WriteResp, Activation, CrdtGrant} × RP 0-3 × tx/rx. Activation and CrdtGrant carry no RP and count once | `l3.cg_msg`
+| `cg_flit_layout` | Where each message starts and whether it crosses into the next flit | start granule 0-47 × size in granules {1 (WriteResp, Activation), 2 (CrdtGrant), 3 (requests), 7/8, 14/15, 27/30 (data at 256/512/1024 bits), 4 (ActivateReq)}; size × fits in one flit or spans | `l3.cg_flit_layout`
+| `cg_span` | Which message types each side carried across a flit boundary | the 11 request and data types × tx/rx | `l3.cg_span`
+| `cg_flit_occ` | How full flits are | messages starting in the flit {0, 1, 2-4, 5-15, 16-48} × tx/rx; Misc messages other than Activation in each half {0, 1, 2} × tx/rx (AoU v0.8 4.4 allows two, checked as AOU-R7; two in the DUT's flits, rx, are tagged rtl-limit: it sends one CrdtGrant per activation and returns later credit in the header, MAS 3.9); granules carried over from the previous flit {0, 1-11, 12-30}; a flit that carries only credit; a flit in which a WriteReq, a ReadReq and a WriteResp all start, packed back to back or with an empty granule between two messages, × tx/rx | `l3.cg_flit_occ`
+| `cg_wresp_flit` | How densely WriteResps share a flit (rx: DUT; tx: the remote die, whose WriteResp batches on an eighth of the seeds reach 16-48) | WriteResps starting in one flit {1, 2, 3-4, 5-15, 16-47, 48} × tx/rx | `l3.cg_wresp_flit`
+| `cg_wr_order` (stimulus) | WriteData sent before its WriteReq, which AXI allows and AoU v0.8 5.7 leaves open | per WriteReq: its WriteData already sent {0, 1, 2-3, 4-15, 16+ messages}, all of the burst or part; other RPs with data ahead at the time {0, 1, 2+}; per RP | `l3.cg_wr_order`
+| `cg_grant_slot` (stimulus) | CrdtGrants with credit in every Misc slot of a flit. AoU v0.8 4.4 allows two Misc messages other than Activation per half-flit, so a flit has four slots, and the receiver must take the credit of a CrdtGrant in each (a 256-byte FDI decodes both halves at once; #165) | each CrdtGrant with credit the remote die sent: slot {first or second Misc starting in G0-23, first or second Misc starting in G24-47} × FDI {32-128 B, 256 B}; and its place among all the Misc messages of the flit {first to fourth} × FDI, grants that start in G47 left out (the receiver takes those with the next flit). A lost grant shows as T1-C47 at end of test. The later slots carry credit on the seeds that spread the remote die's grants (`aou_packer_policy::grant_spread_pct`: about one seed in ten under the default profile, three in ten under stress, none under perf) | `l3.cg_grant_slot`
+| `cg_rd_size` | Which ReadData answers a ReadReq (AoU v0.8 5.7: ReadData256 below 256 bits, else the ReadData of the transfer size) | per read, once its last ReadData arrived: ARSIZE {under 32 B, 32, 64, 128 B} × the ReadData's DLENGTH {256, 512, 1024 bits} × direction of the ReadData; paired by RP and ID | `l3.cg_rd_size`
+|===
+
+Excluded: a one-granule message spanning flits; WriteResp, Activation and
+CrdtGrant in `cg_span` (the first two can't span; CrdtGrant is no packing
+target). Illegal: a 4-granule ActivateReq starting after G0 or spanning flits
+(an Activation message always starts at G0, AoU v0.8 4.4), and three or more
+Misc messages in a half-flit (AoU v0.8 4.4 allows two). In `cg_rd_size` only
+the diagonal is a target: a DUT ReadData of another size is AOU-R13's report,
+and the remote die always answers with the size 5.7 gives, so its own
+off-diagonal cells are ignored.
+
+==== 5. Credits, Resource Planes and RP Mapping (AoU v0.8 chapter 6; MAS 3.10)
+
+Credit is per RP and per class (WriteReq, ReadReq, WriteData, ReadData,
+WriteResp); resource planes are independent. The asymmetric RP mapping
+(`ASYMMETRIC_RP_PROC_CON`, MAS 3.10.4) routes each S port's requests to a TX
+lane and may merge several ports onto one; the bench programs a random legal
+mapping per seed and draws the remote die's RP count and widths per seed
+(mostly matched to the DUT), and the two `cg_rp_map` groups show which routes,
+mappings and remote dies carried traffic. `aou_dest_rp_test` programs the
+DEST_RP permutation numbered by `+dest_perm`, or else by its seed, so RP_COUNT!
+consecutive seeds (2, 6 or 24) reach every permutation in `cg_rp_map_dest`. A
+run that replaces or caps the seeds (`run_list.py --fresh-seeds` or `--reseed`)
+breaks that walk, and the permutations are then reached at random.
+Code: `uvm/env/l3/aou_l3_cov.svh`, `uvm/env/aou_t1_crd_flow_chk.svh`,
+`uvm/env/aou_t1_crd_rr_chk.svh`, `uvm/env/aou_t1_rp_map_chk.svh`.
+
+[cols="2,3,5,2",options="header"]
+|===
+| Group | What it shows | Bins | Report name
+| `cg_credit` | Every way credit is granted, used and run out of, each way | class × {credit returned in the flit header; in a CrdtGrant message; both in one flit; a credited message sent} × tx/rx. Model waits on zero DUT credit (tx). DUT sends within a few credit ticks of a grant that ended its zero credit (rx), a zero it reached by spending all the credit granted: it filled the buffer space the remote die advertised for the class (credit returns when the remote die frees an entry, not when the transaction completes). Model advertises more than its buffer holds, which the DUT must absorb (tx). Model advertises credit for the request-direction classes (WriteReq, ReadReq, WriteData) after its DeactivateReq and DeactivateAck, which may reach a DUT already DISABLED (tx) | `l3.cg_credit`
+| `cg_crd` | Resource-plane independence on the DUT's TX | per class: an RP with work and no credit (starved), and an RP that sent with credit while another RP was starved | `env.cg_crd`
+| `cg_crd_part` | The DUT waiting on partial credit (plan 3.13) | per class except WriteResp (one granule): an RP whose queued work of the class has some credit, but less than the smallest message of the class at any width (3 granules for a request, 7 for WriteData, 8 for ReadData), and the DUT's next message of the class on that RP once the rest arrived | `env.cg_crd_part`
+| `cg_crd_cls` | Credit-class independence on the DUT's TX (plan 3.16) | the class of a message the DUT sent × a class whose work some RP had held without credit for `crd_block_cycles`, once per wait; a class beside itself is `cg_crd`'s | `env.cg_crd_cls`
+| `cg_crd_rr` | The DUT's round-robin return of header credit over RPs (MAS 3.9) | RPs owed credit when a test opened a window {2, 3, 4} | `env.cg_crd_rr`
+| `cg_crd_enc` | Every credit encoding each side sent (AoU v0.8 Table 17); the credit accounting checks judge the decode | class × encoded value {0, 1, 4, 8, 16, 32, 64, 128} × tx/rx, from the header MsgCredit of each flit that carries one and every field of every CrdtGrant for the RPs both dies have. WriteResp has a two-bit field, so its 16-128 can't occur. A class sends only what its buffer size and returns produce: the remote die's request classes (64-granule buffers) send 128 only when a test over-grants | `l3.cg_crd_enc`
+| `cg_rp_map_req` | The route each request the DUT sent took (MAS 3.10.4) | write/read; the S port it came from × the TX lane it went on (every port to every lane); route: mapping disabled, enabled on the port's own lane, moved to another port's lane alone, merged with other ports; route × direction | `env.cg_rp_map_req`
+| `cg_rp_map_cfg` | Each mapping that carried a request, once per programming or activation | shape: disabled with the lane selects at reset or not, enabled as the identity, moved ports only, one merge group of 2, 3 or 4 ports, two pairs; the DUT's RP count against the remote die's (2-4 × 1-4); merged or not, crossed with that pairing; a merge group of one width or of mixed widths; a port on a lane whose own port is narrower; the remote die's width on the RPs the lanes in use send to, against the widest port on each lane: all matched, some narrower, some wider, both | `env.cg_rp_map_cfg`
+| `cg_rp_map_dest` | Every valid DEST_RP permutation (MAS 3.10.1: unique values on the lanes in use), once per mapping and activation in which every lane of the build carried a request | the remote RP of each TX lane, one bin per permutation of the build's RPs: 2 on 2-RP builds, 6 on 3-RP, 24 on 4-RP. A DEST_RP naming a remote RP the build lacks (valid against a wider remote die) is no permutation, and a mapping with merged ports leaves lanes idle; neither counts | `env.cg_rp_map_dest`
+|===
+
+Excluded: the model's own credit counter saturating (no target); the model
+sending without credit, an injection AoU v0.8 6.1 gives no receiver reaction
+for, so the plan doesn't run it as a target; a round-robin window with fewer
+than two RPs owed, which has nothing to order; the width points of
+`cg_rp_map_cfg` when no port is merged or none is wider than its lane. Not
+every pairing bin is reachable on every configuration (a 2-RP build has no
+merge of 3); the target is the union over configurations. Illegal: the DUT
+sending without credit (a checker failure).
+
+==== 6. AXI Transactions Across the Link (AMBA AXI4)
+
+What the bench's AXI agents saw at the DUT's ports, and what arrived on the
+far side.
+Code: `uvm/env/axi/aou_axi_monitor.svh`, `uvm/env/aou_t1_xfer_cov.svh`,
+`uvm/seq_lib/stress/aou_pattern_seq.svh`.
+
+[cols="2,3,5,2",options="header"]
+|===
+| Group | What it shows | Bins | Report name
+| `txn_cg` | Request shapes at every port | write/read × AxSIZE 1-128 B × length {1, 2-4, 5-16, 17-256 beats} × start aligned or unaligned to AxSIZE | `axi.txn_cg`
+| `zero_cg` | Responses at the minimum legal latency: BVALID rising in the first cycle after the later of the AW and W handshakes, the first R beat in the first cycle after AR (a response in the handshake's own cycle would be illegal AXI) | write/read × that first cycle (`zero_cycle`, no idle cycle between) or later | `axi.zero_cg`
+| `depth_cg` | Outstanding depth at each accepted AW or AR, counted from the port's handshakes: writes (accepted, without their B) and reads (without their last R beat) in flight together, and the earlier requests of the same direction and ID still in flight | port side {S, M} × writes {1, 2-3, 4 or more} × reads {1, 2-3, 4 or more} (zero is no target); port side × write/read × same-ID requests ahead {none, one, two or more} | `axi.depth_cg`
+| `order_cg` | Responses out of request order: a B or a read's last R beat for the oldest outstanding request of its direction, or ahead of an older request with another ID. The local subordinates and the remote die's model answer out of order across IDs and in order within one; the monitors and the remote manager match each response to the oldest request of its ID, so the data, response and USER checks judge the order | port side × write/read × {in order, passed an older request} | `axi.order_cg`
+| `attr_cg` | Attributes carried unchanged across the link | AxQOS 0-15, AxPROT 0-7, the 10 non-reserved AxCACHE encodings (AXI4 Table A4-5), each × l2r/r2l × write/read | `xfer.attr_cg`
+| `excl_cg` | Exclusive accesses end to end (AXI4 A7.2) | EXOKAY or OKAY × l2r/r2l × write/read | `xfer.excl_cg`
+| `chan_cg` | Orderings AXI4 allows | W presented before its AW at an S port; W taken before its AW (tagged rtl-limit: this DUT holds WREADY until the AW, MAS 3.7.5); read data of different IDs interleaved at an M port, in the remote die's ReadData, and at an S port | `xfer.chan_cg`
+| `wprog_cg` | Write-data progress at every S and M port | port {S, M}; cycles from AW handshake (or the previous burst's WLAST, if later) to first WVALID {W first, 0, 1, 2-3, 4-15, 16-63, 64+}; longest WVALID-low run inside a burst {0, 1, 2-3, 4-15, 16+}; W bursts open at an AW {0, 1, 2, 3+}; on M ports the open bursts × the RP's aggregator {off, on} × split length {under 16, 16, over 16}, and the AW-to-W delay and the gaps × what the aggregator did with the burst {off, merged, passed through} (`aou_t1_mshape_chk`'s verdict at the AW) × split length. A merged or passed-through burst may show any delay or gap (MAS 3.8.2 holds an aggregated AW only for W FIFO space, not for its beats). With the aggregator off, a first WVALID later than the AW handshake is tagged rtl-limit: AXI4 A3.3 allows it, and this RTL has never produced one at the M port (MAS 8.1's "AW follows W" describes a stage upstream of the width adapters, not the M port). The S-port managers may hold W behind up to three later AWs (`aou_axi_timing` `aw_ahead`, `+aw_ahead=n`) to reach 3+ open bursts at an AW. Two or more open bursts at an AW are tagged rtl-limit on both port kinds: at an M port AXI4 A3.3 and A5.3 let a manager issue an AW while earlier write data is outstanding, and this DUT never does; at an S port A3.3.1 lets a subordinate hold AWREADY until earlier W arrives, which this DUT does, so 3+ never forms | `xfer.wprog_cg`
+| `small_cg` | Requests under 32 bytes | {1, 2, 4, 8, 16 B} × l2r/r2l × write/read; 1, 2 and 16 B tagged `rare` | `xfer.small_cg`
+| `walk_cg` (stimulus) | Walking-pattern reach, from the pattern test's sequences (the scoreboard judges each beat): once per manager whose walking 1 or walking 0, in full-width aligned writes, has moved through every bit of its port's beat and been read back. The bins do not record the port's width: that the 1024-bit beats are walked shows from the walk scenarios passing on the 1024-bit builds | walking 1 through every bit; walking 0 through every bit | `seq.walk_cg`
+|===
+
+Excluded: bursts other than INCR (AoU carries no AxBURST; the DUT supports
+INCR only, and another burst is a stimulus error); a 1-byte transfer marked
+unaligned; W accepted before its AW (the DUT holds WREADY until the AW is
+accepted, MAS 3.7.5).
+
+==== 7. Width Conversion (AoU v0.8 5.5, MAS 3.6)
+
+Every RP width pairing is legal: a DUT RP of 256, 512 or 1024 bits facing a
+remote RP of any of those widths. The DUT width is fixed per build; the remote
+width is chosen per test.
+Code: `uvm/env/aou_t1_xfer_cov.svh`, bins in `aou_t1_xfer_fc_bins.svh`.
+
+[cols="2,3,5,2",options="header"]
+|===
+| Group | What it shows | Bins | Report name
+| `width_cg` | All nine pairings, each way, at every request size | DUT 256/512/1024 × remote 256/512/1024; that × l2r/r2l × write/read; × request at the requester's full width or narrower; × AxSIZE {under 32, 32, 64, 128 B} | `xfer.width_cg`
+| `mwr_cg` | What the DUT's up- and downsizers made of remote writes at the M port | DUT width × remote width × single-beat or multi-beat burst | `xfer.mwr_cg`
+| `split_cg` (stimulus) | The remote model's splitter, which turns remote requests into native bursts. Not the DUT's splitter | maximum burst {1, 2, 4, ..., 256 beats} × split or whole | `xfer.split_cg`
+| `cg_split` | The DUT's splitter and aggregator, per remote request at the M port (`aou_t1_mshape_chk`) | direction; the RP's split length {1, 2, 4, ..., 256 beats}; M-port bursts {1, 2, 3-4, 5-16, 17+}; start aligned or not; aggregator {off, promoted, passed: one beat, full width, non-modifiable or exclusive write}; request beats not cut by the downsizer, cut with the remote length within the split length (so any split is the conversion's), or cut with a remote length that splits anyway; crosses of direction with length × bursts, start × bursts, aggregator, aggregator × bursts (a one-beat request the aggregator passes is never more than one burst; those cells are ignored), downsized × bursts (the downsizer makes 2 or 4 RP-wide beats of each remote beat, so a request within the split length becomes at most four bursts and one beyond it at least three; the other cells are ignored) | `env.cg_split`
+|===
+
+Excluded: a request wider than its requester's bus; a split at a maximum of
+128 or 256 beats (a legal burst is at most 4 KB, 128 beats of 32 B).
+
+==== 8. Outstanding Limits, Early Write Response and the Write Watchdog (MAS 3.6.2, 3.7.5)
+
+The limits themselves are checks; these bins show that each was reached.
+Code: `uvm/env/aou_t1_mo_chk.svh`, `uvm/env/aou_t1_early_tbl_chk.svh`,
+`uvm/env/aou_t1_wdt_chk.svh`, `uvm/env/chk/aou_early_bresp_chk.svh`.
+
+[cols="2,3,5,2",options="header"]
+|===
+| Group | What it shows | Bins | Report name
+| `cg_mo` | M-port pending-request table occupancy (requests in service, not bursts) | write/read × {1, below half, half or more, full} | `env.cg_mo`
+| `cg_early_tbl` | Early-response table back-pressure | table full with an AW held; the held AW accepted once an entry frees; a local read on an RP with early response on, whose data the scoreboard does not compare | `env.cg_early_tbl`
+| `cg_early_err_proof` | How each remote error of a write answered early was first shown reported (MAS 3.7.3), credited to plan 16.5 | a rise of `INT_EARLY_RESP_ERR` only its RP could cause; a read of its RP's `WRITE_EARLY_RESPONSE` with `WRITE_RESP_ERR` set | `env.cg_early_err_proof`
+| `cg_early_order` | Same-ID writes of mixed bufferability with early response on (MAS 3.7 Mixed Ordering), credited to plan 16.9 and 16.10 | a non-bufferable write issued while an older same-ID write answered early had not completed at the remote die, its early B given or not yet; a bufferable write whose early B was held behind an older non-bufferable write, and one whose release was timed | `env.cg_early_order`
+| `cg_wdt` | Write-watchdog expiry and software handling | expiry with early response off and on; at threshold zero, small, large; while masked; on each RP; an AW restarting the count near and exactly at the threshold; a remote write response restarting it near and exactly at the threshold, and one arriving just after an expiry; W1C while the RP is still hung; unmask with status set; two or more RPs set; expiry again after a software and after a hard reset | `env.cg_wdt`
+|===
+
+==== 9. AXI4 Port Monitors
+
+A generic AXI4 monitor bound to each RP's S port (`axi_tx_rp<n>`) and M port
+(`axi_rx_rp<n>`) on `COV=1` builds. Each port is its own group, merged across
+configurations by name, so a port's AxSIZE bins are the union of every width
+that RP had in any configuration.
+Code: `cov/sv/aou_axi4_coverage_mod.sv`, bins in `aou_axi4_fc_bins.svh`.
+
+[cols="2,6,2",options="header"]
+|===
+| Group | Bins | Report name
+| AW, AR | AxSIZE 1 B to the bus width (wider is illegal); AxLEN of 1, 2, 4, ..., 256 beats (other lengths aren't binned); INCR (FIXED and WRAP ignored, reserved illegal); the 10 legal AxCACHE; AxPROT; AxQOS; normal or exclusive; ID {0, low, mid, high quarter, maximum}; start aligned to the bus, to AxSIZE, or unaligned; address below or above 2^(address width/2); burst inside the 4 KB page or ending exactly at it (crossing it is illegal); AxSIZE × length (over 4 KB excluded); AxSIZE × alignment | `axi4.<port>.cg_aw`, `cg_ar`
+| W | strobes none, partial or all, and alternating (every strobe byte 0x55, or every one 0xAA, across the whole bus; also counted as partial); WLAST; first beat's masked low lanes {none, up to half, over half} | `cg_w`
+| R, B | RRESP and BRESP {OKAY, EXOKAY, SLVERR, DECERR}; RLAST | `cg_r`, `cg_b`
+| Outstanding | reads and writes outstanding {1, 2, 3, 4, 5-15, up to half the limit, up to the limit less one, at the limit or above}. At an S port the limit (`RPn_S_WR_MO_CNT`, `RPn_S_RD_MO_CNT`) holds AW only with early response or the subordinate ID check on and AR only with the ID check on, and with the ID check on and early response off writes reach the limit plus 2 (MAS "Outstanding-Count Limits"); a count above the limit is counted as at it. At an M port the counts are bursts and the bins only scale with the port's limit: that limit is on remote requests in service, and the DUT may split one request into several bursts, so the count may pass the limit legally (counted as at the limit). The M ports' top two bins are therefore not evidence that the limit was reached; `env.cg_mo` shows that | `cg_os`
+| Back-pressure | AW, W, AR, R and B ready-low run length {1, 2-10, 11-100, 101-1000, over 1000 cycles}; whether an R or B stall ended with the port at its outstanding limit or above it, or below it. At an M port the count is in bursts, so a stall with that many bursts outstanding is no limit evidence: an R stall there still counts, since random traffic reaches it on every M port and it shows a deep read queue under RREADY back-pressure, but a B stall there is not counted (it serves no plan item and is reached only by chance, when splits push the burst count up) | `cg_bp`
+| Commands | a read and a write issued | `cg_cmd`
+|===
+
+A port narrower than 128 bytes has no AxSIZE bin for the sizes above its
+width, so the plan items naming them (`bytes_7` on a 64-byte port) are left
+out of its `PLAN` lines. An M port's `PLAN` lines also leave out the limit
+entries, since its counts are bursts and no limit evidence: the top two
+outstanding bins (plan 8.1) and both bins of the R and B stall-at-limit
+entry (plan 10.15); the B stall-at-limit bin is not counted there at all.
+
+[[aou-fcov-stimulus]]
+==== 10. Stimulus Mix (the test's stimulus profile)
+
+Not DUT behaviour but the mix of stimulus the regression ran: what each test's
+stimulus profile drew (`AOU_TB_ARCH.adoc` "Stimulus profiles") and the stress
+phases. Hit counts in `fc_merged.json` show the distribution: under `default`
+most samples should sit on the common case (HOLES `pl_trdy`, no stalls, no
+fill hold, a matched remote die) while every odd case is still reached.
+Code: `uvm/env/aou_t1_stim_ctl.svh`.
+
+[cols="2,3,5,2",options="header"]
+|===
+| Group | What it shows | Bins | Report name
+| `cg_stim_draw` | What each test ran with, once per test (after the test's own settings) | profile {perf, default, stress}; the local agents' AXI timing profile {zero, random, stall, slow subordinate, slow manager}; `pl_trdy` {ideal, holes, odd}; FDI stalls, a fill hold on any port, WriteResp batches, each off/on; remote-die kind {matched, other width, fewer RPs, more RPs, mixed}; the breadth draws, each off/on: random traffic windows moved to 2^39 or above, random IDs spread over the 10-bit ID space, a filling local manager allowed past the S port's outstanding limit, an invalid lane select applied (`+rp_map_bad`; its "on" bin is ignored on builds other than 2 and 3 RPs); profile × timing, × `pl_trdy`, × remote kind (perf's non-ideal cells and default's and stress's ideal `pl_trdy` excluded: never drawn) | `env.cg_stim_draw`
+| `cg_stim_phase` | The stress phases, once per phase | kind {calm, base, heavy}; the pressure point of a heavy phase {local AXI, remote responses, DUT TX on the FDI, DUT RX on the FDI, all}; previous kind × kind, every transition | `env.cg_stim_phase`
+| `cg_feat` | The DUT features in effect, from the register mirror, at each completed activation and each deactivation the bench starts | event {activation, deactivation after no traffic, local-to-remote, remote-to-local, both}; aggregator on {no, some, every} RP; shortest split {under 16, 16, over 16}; remote-die kind; early response {off, on, EARLY_ALWAYS_EN}; ARB_MODE {0-3}; RP mapping {off, permutation, merged}; low-power mode {off, threshold 0, 1-4, more}; the remote die's response-ID check (`AXI_SLV_ID_MISMATCH_EN`) {off, on}, credited to plan 9.22; aggregator × split × remote kind, early response × event, QoS × mapping, low-power × event | `env.cg_feat`
+| `cg_stray_rsp` | Each stray AXI response the ID-mismatch test injects, after which its status, captured ID and interrupt are checked | side {the local subordinate on an M port, the remote die towards an S port}; kind {B, R}; the port's traffic when it arrives {none, requests outstanding, outstanding requests the DUT split, requests outstanding with the local manager holding RREADY low}; side × kind × traffic (the S side has no splitter: its split cells are excluded; only an S-port ReadData is sent with RREADY held low, so the other held cells are excluded); credited to plan 9.9-9.12, and to 15.14 and 15.15 from the M-port split cells only | `env.cg_stray_rsp`
+| `cg_lp_switch` | Low-power mode switched between activation sessions (plan 21.7), at each activation after the first since a core reset | the setting in effect against the previous activation's {same, turned off, turned on, heartbeat threshold changed}; a threshold change with low-power mode off counts as the same | `env.cg_lp_switch`
+| `cg_lp_thr` | The low-power setting the low-power test's idle-flit check judged (plan 21.1, 21.3-21.5), at each judgement | low-power mode off; threshold 0 (no heartbeat); a threshold shorter than one flit time on the active FDI (1 up to the flit's cycles minus one, so only on FDIs narrower than a flit); one flit time to 254; 255 | `env.cg_lp_thr`
+|===
+
+[[aou-fcov-not-covered]]
+==== 11. Not Covered by Functional Bins
+
+These are verified by checks and directed tests and measured by code coverage,
+with no functional group: register fields and access (the register bench has
+no covergroups); and performance, which the performance tests check against
+their own targets.
+Groups for them are open work in the verification plan's road-map.
+
+Interrupts are counted by `env.cg_irq` and `env.cg_irq_w1c`
+(`uvm/env/aou_t1_irq_chk.svh`): at every read of a register holding an
+interrupt's status bits, status × mask × pin, and the write-1-to-clear cases
+(nothing pending, a bit a read showed set, a clear racing a new error).
+`env.cg_tmo`, in the same checker, counts each Ack or MsgCredit time-out a read
+of LP_LINKRESET first shows set: source {ActivateAck, DeactivateAck, MsgCredit}
+× the time-out value read with it {0, 1, 2, 4: each bit of the field once; 3 and 5-7 ignored} and source × its INT_REQ_LINKRESET mask
+bit {clear, set} (plan 1.3, 2.6, 3.18, 19.10). When the time-out fired is
+judged by the time-out test (T1-L17).
+
+QoS arbitration outcomes are counted by `env.cg_qos_order`
+(`uvm/env/chk/aou_qos_order_chk.svh`), only in the QoS order test, which builds
+it: per checked round and message class whose order check passed, the
+ARB_MODE in effect with what the send order on the FDI showed {round-robin
+alternation, tier order held, the lowest tier promoted past the starvation
+timer}. Round-robin and the reserved mode 3 show alternation only, Port QoS
+all three, AXI QoS tier order and promotion (plan 13.1, 13.4, 13.11, 13.19).
+AXI QoS among equal AxQOS classes has no bin: no scenario runs it.
+
+The same checker's `env.cg_qos_judge` counts the arbitration decisions its
+black-box order checks (FEAT-R35, FEAT-R36) judged in a class that passed. A
+rank decision counts only when the two requests provably met at the arbiter: a
+request sent no later than the higher one was accepted at least the margin
+after the lower one could compete, the lower one was the oldest unsent request
+of its RP and could not yet be promoted, and the check would have fired had the
+lower one gone first. The test's late High burst, accepted after every tier,
+makes that provable. Per tier pair, in Port QoS and AXI QoS (plan 13.6, 13.14;
+`axi_rank_mixed_rp` with several tiers on one RP); the same pair with AxQOS
+equal to AXI_QOS_TO_HP or AXI_QOS_TO_NP against one below it, programmed or at
+reset (13.12, 13.13); in round-robin the number of RPs waiting at a grant (2 to
+4) and a grant decided between RP0 and RP1 (13.2, 13.3). `timer_promoted`
+counts a FEAT-R37 decision the same way: a Normal or Low request, High for sure
+through the starvation timer, was granted while a request of another RP of the
+same or a higher tier, not yet promotable, was at the arbiter, so the check
+would have fired had that one gone first (13.9, 13.10). The timer rounds that
+release after the promotion reach it on four RPs, where the late High burst
+follows the Normal backlog and the roles are drawn so that the round-robin, as
+the RTL implements it, grants a late request before the promoted one (only
+this bin's reach relies on that). With every port merged onto one lane
+(`+qos_merge=1`) these checks judge the merge group's arbiter (MAS 3.10.4; the
+tier-span checks behind `env.cg_qos_order` do not run there); that arbiter
+sits at the ports, so a waiting request is not yet accepted, and the checks
+take the cycle each request was presented (AWVALID or ARVALID) in place of its
+handshake. Its decisions go to four bins of their own instead: a rank decision
+in Port QoS and in AXI QoS, a round-robin grant, and, with the timer in play,
+a request judged not promoted early or a `timer_promoted` decision (`merged_*`,
+plan 12.22). Only groups of
+three or four ports show a decision: in a group of two each port presents one
+request and the group decides at the handshake. The arbitration between a
+merged lane and the other lanes is not judged. Where a request
+promoted by the starvation timer joins the High round-robin is not recorded:
+MAS 3.2.1 treats it as High but gives no grant bound after promotion.
+`env.cg_qos_timer` records the threshold and resolution buckets in effect when
+the rank check judged that a request was not promoted before its count could
+reach TIMER_THRESHOLD (13.9, 13.10; promotion itself is FEAT-R12). The test
+walks six (TIMER_THRESHOLD, TIMER_RESOLUTION) pairs inside each run, each
+keeping the wait before the earliest promotion, (TIMER_THRESHOLD - 1) x
+(TIMER_RESOLUTION + 1), at 160 cycles or more, so the late burst and the
+release fit before it; the edge scenario likewise alternates its rounds between
+the reset and programmed thresholds. The checks take at most 32 cycles from an
+S-port handshake to the arbiter, the bench's interim choice, sized from the RTL
+(no document gives this latency).
+
+[[aou-fcov-gaps]]
+=== Gaps Against the Specification
+
+Spec behaviours with no bin, or holes that point at a real gap. Each open one
+is recorded in the verification plan's road-map (coverage closure, deferred)
+for follow-up.
+
+. *DUT-initiated L1 entry.* The DUT has no way to start PM entry: no register
+  or pin asks it to, and it requests L1 only after the Adapter reports L1
+  (integration guide 3.15 and 6.6, MAS 7.3.6, where PM entry is software's on
+  the UCIe controller after a deactivation). The passing runs show 527 L1
+  entries, every one the Adapter's, with the DUT's L1 request one cycle later.
+  `cg_link_state` status Active × request L1 is therefore ignored. UCIe r3.0
+  §10.2.9 has the protocol layer start PM entry, so a software-controlled L1
+  request is proposed as an enhancement; the bin returns if the DUT gains one.
+. *ERROR from DISABLED.* v0.8 enters ERROR on any inconsistent request or
+  acknowledge, for example an ActivateAck in DISABLED. The `v0.8` bins start
+  only from ACTIVATE, ENABLED and DEACTIVATE.
+. *DUT WriteResp density (DUT).* `cg_wresp_flit` rx 16-47 and 48 WriteResps
+  per flit are cases the DUT can't produce, tagged `rtl-limit`. Its TX
+  packer (as the RTL shows; the MAS doesn't say) takes at most one WriteResp
+  into its ring for each FDI chunk it sends, and the ring holds about 105
+  granules, so one flit carries at most about 12 WriteResps (6 with 128 B
+  chunks; the 256 B FDI's one-step packer fills a whole flit from one cycle's
+  pops, so no more there); the most measured under heavy two-way traffic with
+  bursty `pl_trdy` is 11. The model's side (tx) is covered:
+  the remote die returns WriteResps in batches on about one seed in eight.
+. *Profiles and FLEX/USER fields (AoU v0.8).* `cg_act_profile` counts the
+  profile fields exchanged in the ActivateReq (the Basic Profile with a non-zero
+  Rev or Opt is ignored: AoU v0.8 11.1 makes every field 0 with the Basic
+  Profile) and `cg_flex` the FLEX values of the AXI messages; no bin crosses
+  FLEX with the message type or the port.
+
+[[aou-fcov-trace]]
+=== Plan Traceability
+
+The feature areas of the verification plan (`AOU_VPLAN.adoc`, Feature
+Areas), with the groups that serve as evidence for their stimulus-shape items.
+
+[cols="3,4",options="header"]
+|===
+| Plan area | Groups
+| FDI bring-up and link events | `cg_fdi_xfer`, `cg_phy`, `cg_fdi_cancel`, `cg_fdi_stall`, `cg_fdi_abandon`, `cg_link_state`, `cg_bringup_fsm`, `cg_sw_reset_link`
+| Activation and deactivation | `cg_act_fsm`, `cg_act_op`, `cg_act_flit`, `cg_stray_dack`, `cg_act_order`, `cg_deact_traffic`, `cg_force_deact`, `cg_tr_complete`
+| Credits and flow control | `cg_credit`, `cg_crd`, `cg_crd_part`, `cg_crd_cls`, `cg_crd_rr`, `cg_crd_enc`, `cg_grant_slot`
+| Flit packing and message format | `cg_msg`, `cg_flit_layout`, `cg_span`, `cg_flit_occ`, `cg_wresp_flit`, `cg_wr_order`, `cg_act_flit`, `cg_grant_slot`, `cg_rd_size`
+| AXI transactions, ordering and data integrity | `txn_cg`, `zero_cg`, `depth_cg`, `order_cg`, `attr_cg`, `excl_cg`, `chan_cg`, `small_cg`, `cg_mo`, AXI4 port monitors (sizes, lengths, strobe patterns, outstanding, back-pressure); `walk_cg` shows a manager's walking 1 and walking 0 reached every bit of its port's beat, and the scoreboard checks every transfer these count
+| Resource planes, DEST_RP and QoS arbitration | `cg_msg` (per RP), `cg_crd`, `cg_crd_rr`, `cg_wr_order` (per RP), `cg_rp_map_req` and `cg_rp_map_cfg` (asymmetric RP mapping), `cg_rp_map_dest` (DEST_RP permutations), `attr_cg` (AxQOS), `cg_qos_order` (arbitration outcomes), `cg_qos_judge` and `cg_qos_timer` (judged arbitration decisions)
+| Width conversion, splitting and aggregation | `width_cg`, `mwr_cg`, `cg_split` (the DUT's splitter and aggregator), `wprog_cg`, AXI4 AxSIZE bins
+| Early write response and the write watchdog | `cg_early_tbl`, `cg_early_err_proof`, `cg_early_order`, `cg_wdt`
+| Errors, debug FIFO and interrupts | `cg_act_op` (illegal ops), `cg_stray_dack`, `cg_stray_rsp`, `cg_fdi_abandon`, `cg_tmo`
+| TX low-power mode | `cg_link_state` (L1), `cg_bringup_fsm` (L1 exits), `cg_lp_switch`, `cg_lp_thr`
+| Registers; resets, clocks, DFT and RTL assertions; performance | `cg_reset_hs` (a reset inside the activation handshake); otherwise none (<<aou-fcov-not-covered>>)
+|===
+
+Each bin also names the plan items it is evidence for, in its `plan_ids`
+field in `fc.json` and `fc_merged.json` (a group's `plan_ids` are the items
+all its bins serve). The bench's groups set them where they are declared,
+with `aou_fc_group::plan()` calls (every bin of a group, of a coverpoint or
+cross, or the bins matching a pattern); the AXI4 monitors from the `FC_PLAN`
+table next to their bins, the same for every port. An ID is the text of a
+surviving item (`4.9`, not a merged `4.10`), and `make check-config` checks
+every one against `docs/test_plan_items.yaml`. Given the coverage
+(`scripts/plan_status.py --fc <fc_merged.json>`, which a coverage regression
+passes its union), the plan's status page lists each stimulus-shape item with
+its bins hit over total, per coverpoint, and its holes. Groups no plan item
+names: `cg_stray_dack` (out-of-protocol messages have no plan item),
+`split_cg` (the remote model's splitter, not the DUT's), and the AXI4 `cg_cmd`.
+
+=== Goals and Closure
 
 [cols="2,1,4",options="header"]
 |===
 | Metric | Target | Scope
-| Functional coverage, every covergroup | 100% of bins, crosses included | The union of passing runs over every configuration (`aou_sim_cfg.toml` targets), T1 and the register bench; no waivers
-| AXI4 monitor covergroups | 100% | Summed over every S and M port of every configuration
-| Code coverage of `RTL/`: line, condition, branch | 100% of what the configuration instantiates | Per configuration and on the union; the integrator-replaced library cells excluded (`cov/config/vcs/cov_exclude.hier`)
-| FSM coverage | Every state and every transition reachable without a reset | Reset-only transitions excluded (`cov/config/vcs/cov_fsm_reset.filter`)
+| Functional coverage, every testbench covergroup | 100% of the targets, crosses included | The union of passing T1 runs over every configuration (`aou_sim_cfg.toml` targets)
+| AXI4 port monitors | 100% | Per port (`axi_tx_rp<n>`, `axi_rx_rp<n>`), each the union of every configuration
+| Code coverage of `RTL/`: line, condition, branch | 100% of what the configuration instantiates | Per configuration and on the union, T1 and register bench runs merged; the integrator-replaced library cells excluded
+| FSM coverage | Every state and every transition reachable without a reset | Reset-only transitions excluded
 | Toggle | Reviewed, not a gate | Triage at the end of closure
 | Rule inventory | Every rule hit in a passing run; every negative rule fired in a negative test | `scripts/rule_inventory.py`, `docs/checker_inventory.md`
 |===
 
-A bin tagged `v0.8` describes AoU v0.8 behaviour the RTL does not implement; it
-stays in the denominator and is reported apart, not waived. An illegal bin is
-out of the denominator and a hit is reported under the rule that owns it.
+* *Nothing is waived.* A bin that is not a target (unreachable, undefined
+  stimulus, not meaningful for this DUT) is changed in its bins table to
+  ignored or illegal, with the reason beside it; the change is reviewed as a
+  change to the coverage model, and this document changes with it. Until then
+  it stays a hole.
+* A `v0.8` or `v0.9draft` bin is out of the headline figure and reported
+  apart; it joins the headline when the DUT targets that revision.
+* A bin behind an open DUT bug is closed by the fix, or by a variant that
+  avoids the bug, never by removing the bin.
+* The owner's coverage decisions are in `docs/DECISIONS.md` D10; the open
+  closure work is in the verification plan's road-map.
 
-=== Coverage Summary
+=== Details
 
-[cols="2,2,4",options="header"]
-|===
-| Layer | Covergroups | What they cover
-| L1 FDI (`aou_fdi_cov`) | `cg_fdi_xfer`, `cg_fdi_cancel`, `cg_fdi_stall`, `cg_fdi_abandon` | Flit transfers per PHY and direction, cancel positions and rollback, stall lengths and positions, partial flits abandoned when the adapter left Active
-| L2 link state (`aou_lsm_cov`) | `cg_link_state`, `cg_bringup_fsm` | PL state-machine transitions and the requests that cause them, the bring-up reference model's states and transitions
-| L3 protocol (`aou_l3_cov`) | `cg_act_fsm`, `cg_act_op`, `cg_msg`, `cg_flit_layout`, `cg_flit_occ`, `cg_credit` | Activation state machine and message operations by direction and legality, message kinds per RP and direction, granule start and size and flit spanning, flit occupancy (messages per flit, Misc halves, carry, credit-only flits), credit events per class and direction
-| AXI monitor (`aou_axi_monitor`) | `txn_cg`, `zero_cg` | Transaction direction, size, length and alignment at every port; zero-cycle `B`/`R` responses
-| T1 env | `attr_cg`, `excl_cg`, `chan_cg` (`aou_t1_xfer_cov`); `cg_crd` (`aou_t1_crd_flow_chk`); `cg_crd_rr` (`aou_t1_crd_rr_chk`); `cg_early_tbl` (`aou_t1_early_tbl_chk`); `cg_wdt` (`aou_t1_wdt_chk`); `cg_mo` (`aou_t1_mo_chk`) | Attributes, exclusives and channel orderings across the link; the credit classes an RP had work for and credit for; how many RPs a round-robin window owed; early-response table fill and stall release; write-watchdog expiries, restarts at the threshold, W1C and mask; M-port pending-ID table fill (requests in service)
-| Bound AXI4 monitors (`aou_axi4_coverage_mod`, `COV=1`) | `cg_aw_channel`, `cg_ar_channel`, `cg_w_channel`, `cg_r_channel`, `cg_b_channel`, `cg_cmd`, `cg_outstanding`, `cg_backpressure` | Per S and M port: address range and alignment, size, length, attributes, ID buckets, strobe patterns, last flags, responses, outstanding depth, back-pressure run lengths
-|===
+The rest of this chapter is reference material for people changing the
+coverage model or its tooling.
 
-=== Coverage Definitions
+==== Collection and Reports
 
-The inventory of every covergroup with its coverpoints and crosses, generated
-from the sources by `scripts/gen_dv_docs.py`:
-
-include::gen/fcov_groups.adoc[]
-
-The bins of each coverpoint are in the layer's `*_fc_bins.svh` table
-(`uvm/env/fdi/l1/`, `uvm/env/fdi/l2/`, `uvm/env/l3/aou_l3_fc_bins.svh`,
-`uvm/env/axi/aou_axi_fc_bins.svh`, `uvm/env/aou_t1_xfer_fc_bins.svh`,
-`uvm/env/aou_t1_env_fc_bins.svh`, `uvm/env/aou_t1_mo_fc_bins.svh`,
-`cov/sv/aou_axi4_fc_bins.svh`); each entry is a value or range bin, an
-ignored bin (`IGN`), an illegal bin (`ILL`, with the rule that reports a hit)
-or a cross exclusion by pattern (`XIGN`, `XILL`). The notable definitions:
-
-* `cg_act_op.x_op_dir_legal` crosses activation operation, direction and
-  legality, so every out-of-state activation message the L3 injection
-  sequences send is a bin.
-* `cg_flit_layout.x_start_size` and `x_size_span` cross the granule a message
-  starts at with its size and whether it spans a flit, over the DUT-like,
-  sparse, minimum- and maximum-density packer policies of the remote die.
-* `cg_credit.x_ev_cls_dir` crosses the credit event (grant, return, zero
-  stall, saturation, injected overflow) with the credit class and direction.
-* `txn_cg` has no burst coverpoint: the DUT supports INCR only and `AXI-R19`
-  flags any other burst as a stimulus error.
-* `cg_mo.full` and `cg_early_tbl`'s fill bins record that a limit was reached
-  and a stall released; the limits themselves are checks (`FEAT-R22`,
-  `FEAT-R15`, `FEAT-R16`).
-
-=== Closure Policy
-
-* Closure is measured on the union of the passing runs of every configuration
-  (`make fc_report` per build, merged by `scripts/fc_report.py`), T1 and the
-  register bench together; only runs whose verdict is `PASS` count.
-* The target is 100% and there are no waivers: an unreachable bin stays a hole
-  until the owner agrees to waive it, and the agreement is recorded in
-  `docs/COVERAGE_CLOSURE.md` with the hole's class (reachable with new
-  stimulus, blocked by a DUT bug, configuration-dependent, unreachable,
-  needs another method, covergroup bug, v0.8).
-* A wrong bin is fixed in the bins table, not waived; the fix is reviewed as a
-  change to the coverage model and `AOU_FCOV.adoc` changes with it.
-* Code-coverage exclusions carry a reason and a citation in
-  `cov/config/vcs/cov_exclude.hier` (the cells an integrator replaces,
-  integration guide 8.7) and `cov/config/vcs/cov_fsm_reset.filter`
-  (reset-only transitions); line and branch exclusions are deferred to the end
-  of closure.
-* A bin behind an open DUT bug is closed by the bug fix, or by a bug-avoiding
-  variant run when one exists, never by removing the bin.
-
-=== VPLAN to FCOV Traceability
-
-[cols="2,3,3",options="header"]
-|===
-| Covergroup | Plan sections and items served | Scenarios that drive it
-| `cg_link_state`, `cg_bringup_fsm` | 2.3 UCIe FDI interface (3.x), 2.22 FDI bring-up controller (22.x), 2.20 low power (20.x) | `fdi`, `g1b`, `lifecycle`; every test's `link_up()`
-| `cg_act_fsm`, `cg_act_op` | 2.1 link activation (1.x), 2.2 deactivation (2.x), 2.9 error handling (9.x: out-of-state and malformed activation) | `g1a`, `g1b`, `link`, `t1_api`, `errors`
-| `cg_msg` | 2.6 flit packing (6.x), 2.12 multi-RP (12.x), 2.4/2.5 write and read (4.x, 5.x) | every traffic scenario; `matrix` for RP coverage
-| `cg_flit_layout`, `cg_flit_occ` | 2.6 flit packing (6.x), 2.21 corner cases (21.x) | `datapath`, `stress`, `l3_unit`; the packer policies of the remote die
-| `cg_credit`, `cg_crd`, `cg_crd_rr` | 2.7 credit management (7.x), 2.12 (12.x round-robin advertisement) | `link`, `g1b`, `stress`
-| `cg_fdi_xfer`, `cg_fdi_cancel`, `cg_fdi_stall`, `cg_fdi_abandon` | 2.3 UCIe FDI interface (3.x), 2.21 corner cases | `fdi`, `stress`, `lifecycle` (link events mid-flit)
-| `txn_cg`, `zero_cg` | 2.4 write (4.x), 2.5 read (5.x), 2.18 data integrity (18.x), 2.8 outstanding (8.x) | `datapath`, `stress`, `g1a`
-| `attr_cg`, `excl_cg`, `chan_cg` | 4.25-4.28, 4.31, 5.23-5.26, 8.14 (attributes, exclusives, channel orderings across the link) | every T1 traffic scenario (`aou_t1_attr_chk` samples); `aou_attr_test`, `aou_chan_test`
-| `cg_early_tbl` | 2.17 early response (16.11, 16.12, 16.17) | `features` (`aou_early_bresp_test`), every test with `EARLY_BRESP_EN`
-| `cg_wdt` | 2.17 early response (16.18-16.23, the write watchdog) | `features` (`aou_wdt_test`); every test that sets WDT_EN
-| `cg_mo` | 2.8 outstanding (9.20 M-port limit) | `datapath` (`aou_dp_outstanding_test`), `stress`
-| AXI4 monitor covergroups | 2.4, 2.5, 2.8, 2.13 (QoS values), 2.14 (sizes per width), 2.18 | every `COV=1` run of every configuration
-|===
-
-`fc.json` carries a `plan_ids` field per group that is empty; filling it from
-this table so `fc_report` can report coverage per plan item is an open item
-(`OPEN_ITEMS.md`).
-
-=== Collection Strategy
-
-* `make build COV=1` builds into a separate `build/<build>-cov/` directory with
-  the simulator's code-coverage instrumentation of `RTL/` and the AXI4
-  monitors bound to every `AOU_CORE_TOP` instance; the bench covergroups and
-  the service are always compiled and sample in every run, but `fc.json` is
-  written only with `COV=1`, so a report never silently lacks the monitors'
-  bins.
-* Sampling: the L1 monitor samples the FDI groups per flit; the L2 agent on
-  every state change; L3 on every message packed or decoded, every flit
-  built and every credit event; the AXI monitor per completed transaction;
-  the T1 checkers at the events they judge; the AXI4 monitors one cycle after
-  each channel handshake.
-* The register bench's passing runs of the same configuration are merged with
-  T1's (`urg -map` onto `AOU_CORE_TOP` on VCS; direct merge elsewhere).
-* Reports: `make cov_report COV=1` for code coverage plus the functional
-  report, `make fc_report` for the functional report alone; `summary.txt`
-  gives hit/total per group and coverpoint, `holes.txt` every unhit bin
-  (`[v0.8]` marked), and illegal bins a passing run hit are listed.
+* Covergroups live in the layer models, the T1 env, the bound AXI4
+  monitors and one stimulus sequence (`seq.walk_cg`). Each covergroup and the coverage service (`cov/sv/aou_fc_pkg.sv`)
+  take their bins from one table macro in a `*_fc_bins.svh` file next to the
+  covergroup (through `cov/sv/aou_fc_macros.svh`), so the two can't drift. The
+  service's count is the number: Verilator compiles covergroups but scores them
+  as zero, and the commercial simulators weight coverpoints and crosses their
+  own way. Cross exclusions and tags are the service's alone.
+* A table entry is a value or range bin, an ignored bin (`IGN`), an illegal
+  bin (`ILL`, with the rule that reports a hit, or none when a checker owns
+  it), a cross exclusion by pattern (`XIGN`, `XILL`) or a tag (`TAG`). Plan
+  items are not in the tables (a table can serve several groups): the
+  service's declaration names them with `plan()` (Plan Traceability).
+* `make build COV=1` builds into `build/<build>-cov/` with code-coverage
+  instrumentation of `RTL/` and the AXI4 monitors bound to every
+  `AOU_CORE_TOP`. The bench covergroups always sample, but `fc.json` is written
+  only with `COV=1`, so a report never silently lacks the monitors' bins.
+* Sampling: the L1 monitor per flit; the L2 agent on every state change; L3 on
+  every message packed or decoded, every flit built and every credit event;
+  the AXI monitor per completed transaction; the T1 checkers at the events they
+  judge; the AXI4 monitors one cycle after each channel handshake.
+* Each `COV=1` run writes `<run>/fc.json` (every group, coverpoint and cross,
+  every bin with its count, zero-hit bins included, samples outside every bin,
+  tags, illegal marks and plan items) and `aou_axi4_fc.<run-id>.txt` (its
+  `PLAN` lines carry the monitors' plan items).
+  `scripts/fc_report.py` (`--help`) union-merges the passing runs of a build
+  into `summary.txt` (hit/total per group and point over the headline bins, and
+  the `rare`, `v0.8` and `v0.9draft` totals apart),
+  `holes.txt` (every unhit bin, tagged ones marked), `index.html` and
+  `fc_merged.json`, and lists any illegal bin a passing run hit.
+  `make fc_report` is a shorthand; `make cov_report COV=1` adds code coverage,
+  merging the register bench's passing runs of the same configuration (VCS maps
+  them onto `AOU_CORE_TOP`).
 * Verilator and the commercial simulators count code-coverage points
   differently; compare uncovered items per module, not headline percentages.
 
-=== Exclusions and Limitations
+==== Code-Coverage Exclusions
 
 * The integrator-replaced library cells (`AOU_SOC_SYNCHSR`, `AOU_SOC_GFMUX_LVT`,
-  `AOU_SOC_BUF`) are excluded from code coverage with their reasons in
+  `AOU_SOC_BUF`; integration guide 8.7) and the signals that can never toggle
+  (declared but unused, or tied off) are excluded with their reasons in
   `cov/config/vcs/cov_exclude.hier`; reset-only FSM transitions through
-  `cov/config/vcs/cov_fsm_reset.filter`.
-* The `v0.8` bins (`cg_act_op` four-granule ActivateReq, the ERROR state,
-  `cg_flit_occ` half-flit Misc limit) need an AoU v0.8 DUT or partner.
-* `AOU_FDI_CHECKER` is not instantiated on the two-PHY configurations; the
-  FDI groups there come from the L1 monitor alone.
+  `cov/config/vcs/cov_fsm_reset.filter`. Dead line, branch and FSM items are
+  excluded one by one, each with its reason, in `cov/config/vcs/cov_exclude.el`.
+* The bring-up controller's L1 to Reset transition is excluded there: the UCIe
+  Adapter leaves L1 only through Retrain (UCIe r3.0 §10.2.9 and §10.3.3.1; only
+  L2 exits through Reset), so `pl_state_sts` never goes from L1 straight to
+  Reset. Its two transitions into the link-down state, from L1 and from waiting
+  for the remote die, are not excluded: UCIe r3.0 §10.2.3.2 rule 7 requires
+  `pl_clk_req` before the status change and the controller leaves both states on
+  `pl_clk_req` in the next clock, so the Adapter model reaches them with a
+  `pl_clk_req` raised before the controller entered the state and held, and
+  LinkReset or Disabled in its first clock (the abort test, and the link-event
+  test's L1 cycles, `+early_down_pct`).
+* The `v0.8` bins (the four ERROR-state transitions) need an AoU v0.8 DUT or
+  partner; the four-granule ActivateReq bins lost the tag when the DUT started
+  sending it (profile exchange, `cg_act_profile`).
 * Verilator scores covergroups as zero; its code coverage (line, branch,
   expression, toggle) is reported by module (`summary.txt`, lcov
   `merged.info`), and the functional numbers come from the service on every
   simulator.
 * Toggle coverage is collected and reviewed but is not a closure gate.
-* Covergroup bins the owner's review found wrong (AXI-illegal cross cells,
-  never-sampled bins, requests the DUT cannot drive) were corrected in the
-  bins tables (`docs/COVERAGE_CLOSURE.md` §3.1); none is waived.
+
+==== Covergroup Inventory
+
+Every covergroup with its report name, coverpoints and crosses, generated from
+the sources by `scripts/gen_dv_docs.py` (which fails when a covergroup and its
+coverage-service group are named differently):
+
+include::gen/fcov_groups.adoc[]

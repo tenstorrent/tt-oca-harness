@@ -6,7 +6,7 @@ Contract (``hw/ip/axi_lite_mailbox_unit/doc/interface.adoc``, "Access
 Results"; ``hw/ip/axi_lite_mailbox_unit/doc/architecture.adoc``,
 "Interrupts"; ``hw/ip/axi_lite_mailbox_unit/doc/memmap.adoc``, "Per-Mailbox
 Register Map"; ``hw/ip/axi_lite_mailbox_unit/regs/axil_mailbox.rdl:261`` and
-``hw/sys/sep/regs/include/sep_memory_map.rdl:57-58``, the hole and past-extent
+``hw/sys/sep/regs/include/sep_memory_map.rdl:42``, the hole and past-extent
 responses; ``hw/ip/axi_lite_mailbox_unit/regs/gen/adoc/axil_mailbox.adoc``):
 
 * K1: a 64-bit ``READ_DATA`` read of an empty FIFO answers SLVERR with
@@ -48,6 +48,18 @@ responses; ``hw/ip/axi_lite_mailbox_unit/regs/gen/adoc/axil_mailbox.adoc``):
   on the same port first induces the same two errors and reads the whole
   register with a 64-bit read, which must return both flags, so the last read
   of the leg can see any flag that the upper-half read did not clear.
+* ``CTRL`` (``hw/ip/axi_lite_mailbox_unit/regs/axil_mailbox.rdl:224-243``;
+  ``interface.adoc:47-71``; ``memmap.adoc:40-42``): on each port, with one
+  word queued in the read FIFO of the port and one in its write FIFO, a write
+  of ``CTRL.rflush`` = 1 empties the read FIFO (``STATUS.empty`` reads 1), a
+  ``CTRL`` read answers OKAY with 0, and the peer pops the write-FIFO word
+  unchanged. With one more word queued in each FIFO, a write of ``CTRL`` = 0
+  flushes nothing: ``STATUS.empty`` reads 0 and the pop returns the word, then
+  ``STATUS.empty`` reads 1, and the peer pops the write-FIFO word unchanged.
+  Each ``CTRL`` write goes with a drawn nonzero AWID, and its B response must
+  arrive with BID equal to that AWID (control ``CTRL-MBX-CTRL-WR-B``). No
+  document states the response code of a ``CTRL`` write, so the code is logged
+  only (``OBS-MBX-CTRL-WR``).
 
 Expected values come from ``env/sep_mbox_pair_model.MboxSystem``, which holds
 the stimulus only. The outbound port is driven by the CPU-LSU master and the
@@ -63,7 +75,7 @@ other bit moves.
 
 Checks: CHK-ERR-RD, CHK-ERR-WR, CHK-RO, CHK-HOLE, CHK-EXTENT, CHK-HOLE-FLAGS,
 CHK-FLAGS-CLEAR, CHK-FLAGS-BOTH, CHK-ERR-LINE, CHK-WO-READ, CHK-TWIN,
-CHK-MBX-ERR-UPPER-CLEAR, CHK-HOLE-WALK.
+CHK-MBX-ERR-UPPER-CLEAR, CHK-HOLE-WALK, CHK-MBX-CTRL-FLUSH, CHK-MBX-CTRL-ZERO.
 CHK-HOLE-FLAGS: after each K4 hole, K5 past-extent and K6 access and each hole
 walk aperture, ``ERROR_FLAGS``
 reads 0 and ``IRQS`` bit 2 reads 0 on both ports of the mailbox
@@ -74,9 +86,15 @@ CTRL-MISSING. ``IRQS`` bits 0-1 hold live threshold state and are logged only.
 CHK-ERR-RD, CHK-ERR-WR and CHK-FLAGS-CLEAR show the same registers read 1 after a
 real FIFO error.
 Controls: CTRL-RESP (K6), CTRL-UPPER-CLEAR, CTRL-MISSING when a K4/K5 live value
-reads 0.
+reads 0, CTRL-MBX-CTRL-WR-B (CTRL-MISSING when a ``CTRL`` write gets no B
+response or a BID other than its AWID).
 Log only: the high 32-bit word of the ``WRITE_DATA`` read data. CHK-ERR-RD
-grades the high 32 bits of the empty read as 0.
+grades the high 32 bits of the empty read as 0. OBS-MBX-CTRL-WR: the response
+of each ``CTRL`` write.
+Negative controls (off by default, never in a testlist):
+``+sep_neg_mbx_ctrl_flush=none`` (or ``=wflush``) writes 0 (or ``wflush``) in
+place of ``rflush``, so CHK-MBX-CTRL-FLUSH fails; ``+sep_neg_mbx_ctrl_zero=rflush``
+writes ``rflush`` in place of 0, so CHK-MBX-CTRL-ZERO fails.
 
 Run mode: no_cpu (``lsu_stub_all_live``), ``+skip_fuse_sense``, RAND-REP:
 every draw comes from ``SepSeededRng`` and the run seed. The base set (K1 and
@@ -84,7 +102,10 @@ K2 on both ports, K3 on each of the four read-only registers on both ports, K4
 at 0x50, an interior word and 0x7F8 on both ports, K5 read and write, K6) runs
 on every seed, and so does the hole walk; the seed draws the order, the extra
 injections, mailboxes, offsets, halves, words and live values, and the offset,
-order and words of each hole walk aperture.
+order and words of each hole walk aperture. The ``CTRL`` leg runs last on every
+seed; its own generator (the run seed salted) draws its port order, its mailbox
+per port, its two different CTRL-leg words and two different own-write-FIFO
+words per port and the AWID of each ``CTRL`` write (a second salted generator).
 """
 
 from __future__ import annotations
@@ -98,6 +119,7 @@ from env.sep_axi_agent import SepAxiOp
 from env.sep_fcov_gate import close_graded_window, open_graded_window
 from env.sep_filter_model import FilterEntry
 from env.sep_mbox_golden import (
+    CTRL_WFLUSH,
     ERR_READ,
     ERR_WRITE,
     IRQ_EIRQ,
@@ -108,14 +130,16 @@ from env.sep_mbox_golden import (
     ST_EMPTY,
     WRITE_DATA_RD_SENTINEL,
 )
-from env.sep_mbox_pair_model import IRQ_ALL, MboxSystem
+from env.sep_mbox_pair_model import CTRL_RFLUSH, IRQ_ALL, MboxSystem
 from env.sep_seeded_rng import SepSeededRng
 from sep_base_test import sep_base_test
 from sep_reg_meta import AXIL_MAILBOX_OUTBOUND_0 as MBX_REGS
 from sep_reg_meta import INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_0, sep_addr_define
+from seq_lib.sep_axi_access_seq import SepAxiAccessSeq
 from seq_lib.sep_fabric_filter_bank_seq import SepFilterBank
 from seq_lib.sep_mailbox_iface_seq import SepMbox
 from seq_lib.sep_mbox_port_ops import (
+    PROT_NS_BIT,
     RESP_DECERR,
     RESP_OKAY,
     RESP_SLVERR,
@@ -146,12 +170,23 @@ PAIR_BYTES = sep_addr_define(f"{_MBX}_OUTBOUND_MAILBOX_1_BASE_ADDR") - _OUT0
 EXTENT_FIRST = sep_addr_define(f"{_MBX}_BASE_ADDR") + sep_addr_define(f"{_MBX}_SIZE")
 EXTENT_LAST = sep_addr_define(f"{_MBX}_INBOUND_MAILBOX_7_BASE_ADDR") + APERTURE_BYTES - 8
 RO_TARGETS = ("READ_DATA", "STATUS", "ERROR_FLAGS", "IRQP")
+# Bound: see the _sample_lines docstring (architecture.adoc:46-47, interface.adoc:31-33).
 QUIET_CLKS = 32
 # IRQS threshold causes (wtirq, rtirq) and FILTER_CONFIG.entry_enabled, from the RDL.
 IRQS_THR = IRQ_WTIRQ | IRQ_RTIRQ
 FILT_ENTRY_ENABLED = INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_0.field_mask(
     "FILTER_CONFIG", "entry_enabled"
 )
+NEG_CTRL_FLUSH = "sep_neg_mbx_ctrl_flush"
+NEG_CTRL_ZERO = "sep_neg_mbx_ctrl_zero"
+NEG_CTRL_ALLOWED = {NEG_CTRL_FLUSH: ("none", "wflush"), NEG_CTRL_ZERO: ("rflush",)}
+NEG_CTRL_VALUE = {"none": 0, "wflush": CTRL_WFLUSH, "rflush": CTRL_RFLUSH}
+# Salt of the CTRL leg's own generator, so the leg draws apart from the main stream.
+CTRL_SALT = 0x4354_524C
+# Salt of the CTRL-write AWID generator, so the AWID draws leave the leg's stream as it is.
+CTRL_ID_SALT = 0x4354_4944
+# AXI ID width of the master of each port (tb/tb_top.sv: s_axi ID_WIDTH 3, m_axi ID_WIDTH 6).
+AXI_ID_BITS = {"out": 3, "in": 6}
 
 
 class Inj:
@@ -209,6 +244,8 @@ class sep_mailbox_access_error_inject_test(sep_base_test):
         "CHK-TWIN",
         "CHK-MBX-ERR-UPPER-CLEAR",
         "CHK-HOLE-WALK",
+        "CHK-MBX-CTRL-FLUSH",
+        "CHK-MBX-CTRL-ZERO",
     )
 
     # ------------------------------------------------------------------ log
@@ -270,7 +307,15 @@ class sep_mailbox_access_error_inject_test(sep_base_test):
         return await o.raw("in", SepAxiOp.WRITE, a, wdata=inj.word, size=SIZE_4B, prot1=inj.prot1)
 
     async def _sample_lines(self) -> tuple[int, int]:
-        """(probe [7:0], smc) on the last clock of a quiet window with no mailbox access."""
+        """(probe [7:0], smc) on the last clock of a quiet window with no mailbox access.
+
+        Each line is a level output, the OR of ``IRQP = IRQS & IRQEN`` of its
+        aperture (``hw/ip/axi_lite_mailbox_unit/doc/architecture.adoc:46-47``). No
+        access moves ``IRQS`` or ``IRQEN`` in the window, so the sample on its
+        last clock is the level of the register state that the caller grades
+        against the model; the window only has to exceed the response spill path
+        (``interface.adoc:31-33``).
+        """
         dut: Any = cocotb.top
         await ClockCycles(dut.clk_i, QUIET_CLKS)
         await RisingEdge(dut.clk_i)
@@ -1061,6 +1106,136 @@ class sep_mailbox_access_error_inject_test(sep_base_test):
             self._fail("CHK-MBX-ERR-UPPER-CLEAR", txt)
         self._pass("CHK-MBX-ERR-UPPER-CLEAR", txt)
 
+    async def _ctrl_wr(self, m: int, p: str, value: int, neg: str, awid: int) -> None:
+        """``CTRL`` write of ``value``, or of the negative-control value ``neg`` names,
+        with AWID ``awid``.
+
+        CTRL-MBX-CTRL-WR-B: the B response arrives and carries BID == ``awid``,
+        else CTRL-MISSING. The response code is logged only (OBS-MBX-CTRL-WR).
+        """
+        sel = cocotb.plusargs.get(neg)
+        if sel is not None and sel not in NEG_CTRL_ALLOWED[neg]:
+            raise ValueError(f"+{neg}={sel} is not one of {','.join(NEG_CTRL_ALLOWED[neg])}")
+        v = NEG_CTRL_VALUE[sel] if sel is not None else value
+        o = self.ops[m]
+        kw: dict = {
+            "op": SepAxiOp.WRITE,
+            "addr": o.addr(p, "CTRL"),
+            "length": 4,
+            "size": SIZE_4B,
+            "wdata": v,
+            "axi_id": awid,
+            "allow_unverified_write_resp": True,
+        }
+        if p == "in":
+            kw["prot"] = (o.in_prot1 & 1) << PROT_NS_BIT
+            kw["user"] = o.in_user
+            seq = SepAxiAccessSeq(f"mbx{m}_in_ctrl", **kw)
+            await self.start_ext_seq(seq)
+        else:
+            seq = SepAxiAccessSeq(f"mbx{m}_out_ctrl", **kw)
+            await self.start_seq(seq)
+        self.mbx[m].write_reg(p, "CTRL", v)
+        bid = "none" if seq.resp_id is None else f"0x{seq.resp_id:x}"
+        txt = (
+            f"mbox={m} port={p} value=0x{v:x} awid=0x{awid:x} "
+            f"timed_out={int(seq.timed_out)} bid={bid} exp=0x{awid:x}"
+        )
+        if seq.timed_out or seq.resp_id != awid:
+            self._ctrl_missing(f"CTRL-MBX-CTRL-WR-B {txt}")
+        self.logger.info("CTRL-MBX-CTRL-WR-B PASS seed=%d %s", self.seed, txt)
+        self.logger.info(
+            "OBS-MBX-CTRL-WR LOG seed=%d mbox=%d port=%s value=0x%x resp=%s",
+            self.seed,
+            m,
+            p,
+            v,
+            resp_name(seq.resp_code),
+        )
+
+    async def _ctrl_flush(self) -> None:
+        """CHK-MBX-CTRL-FLUSH and CHK-MBX-CTRL-ZERO on both ports.
+
+        Before each ``CTRL`` write the port also queues one word in its own write
+        FIFO; after the write the peer pops it. Neither ``rflush`` nor a write of
+        0 flushes that FIFO (``axil_mailbox.rdl:224-243``), so the pop returns
+        the word with OKAY.
+        """
+        r = SepSeededRng(self.seed ^ CTRL_SALT)
+        rid = SepSeededRng(self.seed ^ CTRL_ID_SALT)
+        order = ["out", "in"]
+        r.shuffle(order)
+        for p in order:
+            m = r.randrange(1, 8) if p == "out" else r.randrange(0, 8)
+            w0 = r.getrandbits(64) | 1
+            w1 = w0 ^ (r.getrandbits(64) | 1)
+            self.logger.info(
+                "INFO-DRAW ctrl_flush mbox=%d port=%s words=0x%016x,0x%016x", m, p, w0, w1
+            )
+            v0 = r.getrandbits(64) | 1
+            v1 = v0 ^ (r.getrandbits(64) | 1)
+            self.logger.info(
+                "INFO-DRAW ctrl_flush mbox=%d port=%s own_write_words=0x%016x,0x%016x",
+                m,
+                p,
+                v0,
+                v1,
+            )
+            ids = [rid.randrange(1, 1 << AXI_ID_BITS[p]) for _ in range(2)]
+            self.logger.info("INFO-DRAW ctrl_flush mbox=%d port=%s ctrl_awids=%s", m, p, ids)
+            mb = self.mbx[m]
+            assert mb.read_occ(p) == 0, "test error: the CTRL leg needs an empty read FIFO"
+            assert mb.read_occ(PEER[p]) == 0, "test error: the CTRL leg needs an empty write FIFO"
+            await self._setup_push(m, PEER[p], w0)
+            await self._setup_push(m, p, v0)
+            st0 = await self._rd(m, p, "STATUS")
+            if st0 & ST_EMPTY:
+                self._ctrl_missing(f"CHK-MBX-CTRL-FLUSH mbox={m} port={p} status=0x{st0:x}")
+            await self._ctrl_wr(m, p, CTRL_RFLUSH, NEG_CTRL_FLUSH, ids[0])
+            st1 = await self._rd(m, p, "STATUS")
+            cresp, cdata = await self.ops[m].rd(p, "CTRL")
+            mb.read_reg(p, "CTRL")
+            oresp, ogot, _ = await self._pop_cmp(m, PEER[p])
+            txt = (
+                f"mbox={m} port={p} queued=0x{w0:016x} status_before=0x{st0:x} "
+                f"empty_after_rflush={st1 & ST_EMPTY} exp=1 ctrl_rd_resp={resp_name(cresp)} "
+                f"exp=OKAY ctrl_rd=0x{cdata:x} exp=0x0 own_write_pop_resp={resp_name(oresp)} "
+                f"exp=OKAY own_write_pop=0x{ogot:016x} exp=0x{v0:016x}"
+            )
+            if (
+                not st1 & ST_EMPTY
+                or cresp != RESP_OKAY
+                or cdata != 0
+                or oresp != RESP_OKAY
+                or ogot != v0
+            ):
+                self._fail("CHK-MBX-CTRL-FLUSH", txt)
+            self._pass("CHK-MBX-CTRL-FLUSH", txt)
+            await self._setup_push(m, PEER[p], w1)
+            await self._setup_push(m, p, v1)
+            await self._ctrl_wr(m, p, 0, NEG_CTRL_ZERO, ids[1])
+            st2 = await self._rd(m, p, "STATUS")
+            presp, got, _ = await self._pop_cmp(m, p)
+            st3 = await self._rd(m, p, "STATUS")
+            oresp, ogot, _ = await self._pop_cmp(m, PEER[p])
+            txt = (
+                f"mbox={m} port={p} queued=0x{w1:016x} "
+                f"empty_after_zero={st2 & ST_EMPTY} exp=0 "
+                f"pop_resp={resp_name(presp)} exp=OKAY pop=0x{got:016x} exp=0x{w1:016x} "
+                f"empty_after_pop={st3 & ST_EMPTY} exp=1 own_write_pop_resp={resp_name(oresp)} "
+                f"exp=OKAY own_write_pop=0x{ogot:016x} exp=0x{v1:016x}"
+            )
+            if (
+                st2 & ST_EMPTY
+                or presp != RESP_OKAY
+                or got != w1
+                or not st3 & ST_EMPTY
+                or oresp != RESP_OKAY
+                or ogot != v1
+            ):
+                self._fail("CHK-MBX-CTRL-ZERO", txt)
+            self._pass("CHK-MBX-CTRL-ZERO", txt)
+
     # --------------------------------------------------------------- scenario
     async def run_scenario(self) -> None:
         self.seed = self.random_seed()
@@ -1114,5 +1289,6 @@ class sep_mailbox_access_error_inject_test(sep_base_test):
         await self._wo_read()
         await self._hole_walk()
         await self._upper_clear()
+        await self._ctrl_flush()
         close_graded_window(self.logger)
         self.result_pass(TEST, self.seed, self.n_checks)

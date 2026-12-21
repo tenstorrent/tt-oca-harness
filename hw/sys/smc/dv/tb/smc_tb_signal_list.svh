@@ -162,6 +162,9 @@
 // bit at any level other than 1, an undriven port included, reaches the DUT
 // as 0, which is the idle level of the port.
 `SMC_TB_IN(logic [511:0], tb_ext_debug_bus)
+// DEBUG_CONTROL CLA clock-stop enable (smc_wrapper.tdr_dbg_ctrl_clock_stop_en_i),
+// asynchronous to every SMC clock. Idle 0.
+`SMC_TB_IN(logic, tb_tdr_dbg_ctrl_clock_stop_en)
 
 // SPI octal-flash pad lift (U2-1/U2-2). Cocotb drives tb_spi_* as the
 // external SPI host into the padring mux; flash MISO returns via
@@ -236,6 +239,10 @@
 `SMC_TB_OUT(logic [2:0], tb_i2c_irq)
 // The six I3C instances' PLIC lines (smc_peripherals.sv peripheral_interrupts[17:12]).
 `SMC_TB_OUT(logic [smc_config_pkg::NumI3c-1:0], tb_i3c_irq)
+// The I2C and I3C interrupt ports, one lane per instance on the peripheral clock;
+// tb_i2c_irq and tb_i3c_irq above are the same interrupts as the PLIC sees them.
+`SMC_TB_OUT(logic [smc_config_pkg::NumI2c-1:0], tb_i2c_interrupt)
+`SMC_TB_OUT(logic [smc_config_pkg::NumI3c-1:0], tb_i3c_interrupt)
 `SMC_TB_OUT(logic, tb_mailbox_irq_any)
 `SMC_TB_OUT(logic, tb_avsbus_irq)
 `SMC_TB_OUT(logic, tb_telemetry_irq_any)
@@ -277,6 +284,10 @@
 `SMC_TB_OUT(logic, tb_octs_cnt_credit_from_dut)
 // Runtime primary/secondary strap (smc.chiplet_is_primary_i). Default 1.
 `SMC_TB_IN(logic, tb_chiplet_is_primary)
+// SMC core boot address straps (smc.smc_core_reset_vector_strap_*). Default
+// valid 0, which selects 0xC0040000; changed only while primary reset is held.
+`SMC_TB_IN(logic, tb_core_reset_vector_strap_valid)
+`SMC_TB_IN(logic [55:0], tb_core_reset_vector_strap)
 // Secondary inject into pads 55/56 (smc_padring OCTS). pad2core enabled
 // only when
 // chiplet_is_primary_i==0. Idle low when unused.
@@ -551,6 +562,9 @@
 `SMC_TB_OUT(logic [57:0], tb_cpu_wb_pc1)
 `SMC_TB_OUT(logic [57:0], tb_cpu_wb_pc2)
 `SMC_TB_OUT(logic [57:0], tb_cpu_wb_pc3)
+// Per-core boot address the cpu_ctrl block drives into the cluster, core n in
+// bits [56n+55:56n].
+`SMC_TB_OUT(logic [3:0][55:0], tb_cpu_core_reset_vector)
 // Per-core trap cause and trapped PC, straight off each Rocket CSR file. The
 // retired PC alone cannot tell a trap from a stall: a firmware image parked in
 // crt0's fault loop and one that simply stopped fetching look the same.
@@ -737,7 +751,7 @@
 `SMC_TB_OUT(logic, tb_sep_wdt_irq_sync)
 `SMC_TB_OUT(logic, tb_cla_interrupt)
 // The CLA clock-stop status and the term behind it. The status output is
-// ANDed with tdr_dbg_ctrl_clock_stop_en_i, which this tb ties low.
+// that term gated by tb_tdr_dbg_ctrl_clock_stop_en.
 `SMC_TB_OUT(logic, tb_cla_clock_stop)
 `SMC_TB_OUT(logic, tb_cla_halt_clock_global)
 // The CLA cross-trigger lanes at the DFD wrapper output, after the
@@ -753,6 +767,21 @@
 `SMC_TB_OUT(logic [6:0], tb_plic_enables0_w0)
 `SMC_TB_OUT(logic, tb_plic_claim0)
 `SMC_TB_OUT(logic, tb_plic_complete0)
+// Cluster front bus toward the system bus (FrontBus auto_bus_xing_out),
+// for the Debug Module system-bus points of smc_map_fcov.
+`SMC_TB_OUT(logic, tb_dm_sba_a_valid)
+`SMC_TB_OUT(logic, tb_dm_sba_a_ready)
+`SMC_TB_OUT(logic [2:0], tb_dm_sba_a_opcode)
+`SMC_TB_OUT(logic [4:0], tb_dm_sba_a_source)
+`SMC_TB_OUT(logic [55:0], tb_dm_sba_a_address)
+`SMC_TB_OUT(logic [63:0], tb_dm_sba_a_data)
+`SMC_TB_OUT(logic [7:0], tb_dm_sba_a_mask)
+`SMC_TB_OUT(logic, tb_dm_sba_d_valid)
+`SMC_TB_OUT(logic, tb_dm_sba_d_ready)
+`SMC_TB_OUT(logic [4:0], tb_dm_sba_d_source)
+`SMC_TB_OUT(logic, tb_dm_sba_d_denied)
+`SMC_TB_OUT(logic, tb_dm_sba_d_corrupt)
+`SMC_TB_OUT(logic [63:0], tb_dm_sba_d_data)
 `SMC_TB_OUT(logic [8:0], tb_plic_completer_dev)
 `SMC_TB_OUT(logic [2:0], tb_plic_pending_low)
 `SMC_TB_OUT(logic [2:0], tb_plic_priority_low)

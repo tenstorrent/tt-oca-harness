@@ -38,9 +38,9 @@ agree: a pair that changes between them fails CHK-WIDE-NONVAC, because its
 path would otherwise go uncompared. Every chosen pair is stable in this run:
 six change only on a software write or an operation software starts, and
 OTBN `STATUS` holds `BUSY_SEC_WIPE_INT` because the internal secure wipe after
-reset needs randomness (OTBN theory of operation, "Secure Wipe") and this leaf
-writes no register before the sideband leg and no EDN register at all, so EDN
-stays disabled.
+reset needs randomness (OTBN theory of operation, "Secure Wipe"): this leaf
+writes no register before the sideband leg, and EDN stays disabled until the
+wide and sideband legs are done.
 
 Addresses come from the generated register map by symbol, and only one 8-byte
 aligned register pair of each block is touched: an address past a block's
@@ -87,12 +87,12 @@ seeded AxUSER, AxREGION, AxQOS, AxPROT[2] and [0] and AxCACHE (and WUSER on a
 write); the second access of each direction carries the complement of every
 drawn bit (``seq_lib/sep_ext_sideband_seq.py``). The inbound port forwards
 these addresses to the SEP local crossbar (``hw/sys/sep/doc/memory_map.adoc``
-lines 104-113), the filter matches only NS and the source ID
-(``hw/sys/sep/doc/fabric.adoc`` lines 250-252), the filters ignore AxUSER[11:4]
+lines 114-115), the filter matches only NS and the source ID
+(``hw/sys/sep/doc/fabric.adoc`` lines 255-256), the filters ignore AxUSER[11:4]
 and WUSER carries no defined attribute
-(``doc/integrator/src/smu-composition.adoc`` lines 205-208), and the crypto
+(``doc/integrator/src/smu-composition.adoc`` lines 212-215), and the crypto
 region refuses only a non-zero AxLEN (``hw/sys/sep/doc/crypto.adoc`` lines
-173-178). So every access answers OKAY and the register reads back the value
+178-181). So every access answers OKAY and the register reads back the value
 written: HMAC and KMAC ``INTR_ENABLE`` are ``sw = rw``
 (``vendor/lowRISC/opentitan/overlay/regs/hmac/regs/hmac.rdl`` lines 36-52,
 ``.../kmac/regs/kmac.rdl`` lines 37-53). AES ``CTRL_AUX_SHADOWED`` is shadowed
@@ -115,19 +115,35 @@ aperture and the buffers in front of it fill.
   (``hw/sys/sep/regs/include/sep_memory_map.rdl`` lines 26-27, through
   ``env/sep_decode_resp.py``): the wrapper of a vendored block answers the
   part of the page the block does not decode, and SLVERR means the owner
-  refuses the access (``doc/trm/src/memory_map.adoc`` lines 86-87 and
-  100-104). So AES ``CTRL_SHADOWED``, ``CTRL_AUX_SHADOWED`` and ``STATUS`` read
-  the same before and after. The leg runs once with 32-bit writes from
+  refuses the access (``doc/trm/src/memory_map.adoc`` lines 87-88 and
+  101-105). So AES ``CTRL_SHADOWED``, ``CTRL_AUX_SHADOWED``, ``STATUS``,
+  ``IV_0``..``IV_3`` and ``CTRL_AUX_REGWEN`` read the same before and after.
+  One landed write moves ``IV_n`` (``sw = rw``) and one with bit 0 clear moves
+  ``CTRL_AUX_REGWEN`` (``aes.rdl`` lines 39-46, 128-136). AES ignores IV
+  writes while it is not idle (``aes.hjson`` line 546), and after reset it
+  stays busy until its PRNG reseed from EDN completes (``TRIGGER.PRNG_RESEED``
+  resets to 1, ``aes.rdl`` line 159; ``aes.hjson`` lines 877-879). So the leaf
+  brings up the entropy stack first and waits for ``STATUS.IDLE``
+  (GUARD-AES-IDLE). Before
+  each leg ``s_axi`` writes seeded non-zero values to ``IV_0``..``IV_3`` and
+  reads them back (CTRL-AES-IV-PRIME), and the entry values are written back
+  after both legs. The leg runs once with 32-bit writes from
   ``s_axi`` and once with 64-bit writes at 8-byte aligned addresses from
   ``m_axi``. ``s_axi`` stands for the RV32 CPU load/store unit, which issues
   no 64-bit store, so the 64-bit writes use the SMN inbound port, through an
-  inbound filter window over the past-extent range. A 64-bit write covers two
-  past-extent words, each of which the map answers SLVERR, so its one write
-  response is SLVERR. The AES host path converts a 64-bit write to two 32-bit
-  writes (``hw/sys/sep/doc/crypto.adoc``, data-width conversion), so the
-  64-bit writes put two write addresses at the AES map ahead of their data.
+  inbound filter window from ``IV_1`` to the end of the past-extent range. A
+  64-bit write covers two past-extent words, each of which the map answers
+  SLVERR, so its one write response is SLVERR. The AES host path converts a
+  64-bit write to two 32-bit writes (``hw/sys/sep/doc/crypto.adoc``,
+  data-width conversion), so the 64-bit writes put two write addresses at the
+  AES map ahead of their data. Before the held 64-bit writes, one 64-bit
+  ``m_axi`` write to the 8-byte aligned ``sw = rw`` pair ``IV_1``/``IV_2``
+  (``aes.rdl`` lines 39-46) with seeded halves that differ from each other and
+  from the primed values must answer OKAY and read back both halves from
+  ``s_axi`` (CTRL-AES-WIDE-WR64), so the converter takes a 64-bit write to
+  the AES map on the path the SLVERR legs use.
 * TRNG window. SEP forwards the whole window to ``ext_trng_axil``
-  (``hw/sys/sep/doc/memory_map.adoc`` lines 84-91). The DUT is the reference
+  (``hw/sys/sep/doc/memory_map.adoc`` lines 87-93). The DUT is the reference
   integration with no TRNG fitted, which answers DECERR, 0xBADCAB1E / DECERR
   (``sep_memory_map.rdl`` lines 35-36, the note read from the generated map);
   a single-beat access returns that code verbatim through the AXI4-Lite
@@ -164,9 +180,21 @@ Checkers:
   CTRL-AES-ERRSLV-PIPE  on s_axi: an AW and no W while W was held, and at
                    least two writes without B at the end of the B hold, with
                    B stalled
+  GUARD-AES-IDLE   AES STATUS.IDLE reads 1, after the entropy stack is up and
+                   before the held-write legs
+  CTRL-AES-IV-PRIME  IV_0..IV_3 read back the seeded non-zero values written
+                   before each held-write leg
   CHK-AES-ERRSLV-PIPE-WR  each held write past the AES map answers the map's
                    past-extent write code (SLVERR), and AES CTRL_SHADOWED,
-                   CTRL_AUX_SHADOWED and STATUS read the same before and after
+                   CTRL_AUX_SHADOWED, STATUS, IV_0..IV_3 and CTRL_AUX_REGWEN
+                   read the same before and after
+  CTRL-AES-ERRSLV-SEED  CTRL_AUX_REGWEN reads its reset value 1 before the
+                   held writes, and bit 0 of every data word of those writes
+                   is 0, so one stray write clears it (also -SEED64 for the
+                   64-bit phase)
+  CTRL-AES-WIDE-WR64  one 64-bit m_axi write (AW len 0, size 3) to AES
+                   IV_1/IV_2 answers OKAY and both words read back the
+                   written halves, before the 64-bit held writes
   CTRL-AES-ERRSLV-PIPE-64  CTRL-AES-ERRSLV-PIPE for the 64-bit held writes,
                    counted on the m_axi pins
   CHK-AES-ERRSLV-PIPE-WR64  CHK-AES-ERRSLV-PIPE-WR for 64-bit held writes, each
@@ -194,10 +222,12 @@ from ocah_axi_vip import worst_resp
 from sep_base_test import sep_base_test
 from sep_reg_meta import AES, HMAC, KMAC, sym
 from seq_lib.sep_abr_bus_seq import AbrBusWatch, BusRecord, SepAbrBus
+from seq_lib.sep_aes_seq import SepAes
 from seq_lib.sep_axi_access_seq import SepAxiAccessSeq, capture_addr_handshake, take_handshake
 from seq_lib.sep_axi_held_pipe_seq import HeldWrites, held_reads, held_writes
 from seq_lib.sep_ext_sideband_seq import open_ext_window, sideband_access, sideband_pair
 from seq_lib.sep_inbound_filter_rule_seq import SepInboundFilter
+from seq_lib.sep_sram_inbound_burst_seq import capture_ax
 
 SIZE_4B = 2
 SIZE_8B = 3
@@ -286,11 +316,25 @@ AES_AUX_FIELD = "KEY_TOUCH_FORCES_RESEED"
 # depth.
 AES_PIPE_DEPTH = 3
 TRNG_PIPE_DEPTH = 8
+# One landed write moves IV_0..IV_3 (sw = rw,
+# vendor/lowRISC/opentitan/overlay/regs/aes/regs/aes.rdl:39-46). CTRL_AUX_REGWEN
+# is rw0c with reset 1 and no hardware access (aes.hjson CTRL_AUX_REGWEN,
+# aes.rdl:128-136), so one write with bit 0 clear changes it whether or not AES
+# is idle; the leg clears bit 0 of every held-write data word. The two shadowed
+# registers need two writes and STATUS is read-only.
+AES_IV = tuple(f"AES_IV_{i}__REG_ADDR" for i in range(4))
+AES_LOCK = "AES_CTRL_AUX_REGWEN_REG_ADDR"
+AES_LOCK_RESET = sym("AES_CTRL_AUX_REGWEN_REG_DEFAULT") & WORD_MASK
 AES_SNAPSHOT = (
     "AES_CTRL_SHADOWED_REG_ADDR",
     "AES_CTRL_AUX_SHADOWED_REG_ADDR",
     "AES_STATUS_REG_ADDR",
+    *AES_IV,
+    AES_LOCK,
 )
+# Low word of the 8-byte aligned sw = rw pair IV_1/IV_2 (aes.rdl:39-46) that the
+# 64-bit m_axi control write lands on.
+AES_WIDE_PAIR = AES_IV[1]
 BUS = "s_axi"
 EXT_BUS = "m_axi"
 # The reference-integration answer in the TRNG row note of the generated map
@@ -777,7 +821,7 @@ class sep_crypto_csr_wide_access_test(sep_base_test):
         if acc.resp != RESP_OKAY:
             tag = "CHK-WIDE-SIDEBAND-WR" if op == "wr" else "CHK-WIDE-SIDEBAND-RD"
             raise AssertionError(
-                f"{tag} FAIL: {acc.describe()}, expected OKAY (crypto.adoc:173-178 refuses only "
+                f"{tag} FAIL: {acc.describe()}, expected OKAY (crypto.adoc:178-181 refuses only "
                 "a non-zero AxLEN; the filter matches only NS and the source ID)"
             )
         return acc
@@ -840,18 +884,63 @@ class sep_crypto_csr_wide_access_test(sep_base_test):
         """Held 32-bit, then 64-bit, writes past the AES register map."""
         row = sep_map_row(sym("AES_REG_MAP_BASE_ADDR"))
         snap = [sym(n) for n in AES_SNAPSHOT]
+        iv_addrs = [sym(n) for n in AES_IV]
+        await self.bring_up_entropy(strict=True, score_km=False, score_sinks={"aes": "observe"})
+        try:
+            await SepAes(self).wait_idle("errslv-entry")
+        except AssertionError as e:
+            raise AssertionError(f"GUARD-AES-IDLE FAIL: {e}") from e
+        self.logger.info("GUARD-AES-IDLE seen: STATUS.IDLE=1")
+        iv_entry = [await self._rd(a, SIZE_4B) & WORD_MASK for a in iv_addrs]
         for wsize, tag, bus in ((SIZE_4B, "", BUS), (SIZE_8B, "64", EXT_BUS)):
             step = 1 << wsize
             first = -(-row.past_from // step) * step
             slots = (row.end + 1 - first) // step
+            bit0 = sum(1 << (32 * k) for k in range(step // 4))
             writes = [
-                (first + step * rng.randrange(slots), i, rng.getrandbits(8 * step))
+                (first + step * rng.randrange(slots), i, rng.getrandbits(8 * step) & ~bit0)
                 for i in range(AES_PIPE_DEPTH)
             ]
             exp = [
                 [expected_unbacked(w, "w") for w in range(a, a + step, 4)] for a, _i, _d in writes
             ]
+            # Seeded values read back prove the writes landed. AES takes them
+            # only when idle, which GUARD-AES-IDLE established
+            # (vendor/lowRISC/opentitan/overlay/regs/aes/regs/aes.rdl:39-46,
+            # vendor/lowRISC/opentitan/upstream/hw/ip/aes/data/aes.hjson:546).
+            iv = [rng.randrange(1, WORD_MASK + 1) for _ in iv_addrs]
+            for a, v in zip(iv_addrs, iv, strict=True):
+                await self._wr(a, v)
+            data_words = [
+                (d >> (32 * k)) & WORD_MASK for _a, _i, d in writes for k in range(step // 4)
+            ]
             before = [await self._rd(a, SIZE_4B) & WORD_MASK for a in snap]
+            lock_got = before[AES_SNAPSHOT.index(AES_LOCK)]
+            seed_line = (
+                f"CTRL_AUX_REGWEN=0x{lock_got:08x}/0x{AES_LOCK_RESET:08x} "
+                f"data_bit0={sorted({w & 1 for w in data_words})}"
+            )
+            if (
+                lock_got != AES_LOCK_RESET
+                or AES_LOCK_RESET & 1 == 0
+                or any(w & 1 for w in data_words)
+            ):
+                self.logger.error("CTRL-MISSING AES-ERRSLV-SEED%s: %s", tag, seed_line)
+                raise AssertionError(f"CTRL-MISSING AES-ERRSLV-SEED{tag}: {seed_line}")
+            self.logger.info("CTRL-AES-ERRSLV-SEED%s seen: read/reset %s", tag, seed_line)
+            iv_at = AES_SNAPSHOT.index(AES_IV[0])
+            iv_got = before[iv_at : iv_at + len(AES_IV)]
+            if iv_got != iv:
+                raise AssertionError(
+                    "CTRL-MISSING AES-IV-PRIME: IV_0..IV_3 read "
+                    + " ".join(f"0x{v:08x}" for v in iv_got)
+                    + ", wrote "
+                    + " ".join(f"0x{v:08x}" for v in iv)
+                )
+            self.logger.info(
+                "CTRL-AES-IV-PRIME seen: IV_0..IV_3 hold %s before the held writes",
+                " ".join(f"0x{v:08x}" for v in iv),
+            )
             self.logger.info(
                 "AES held %d-bit writes from %s: %s",
                 8 * step,
@@ -859,8 +948,10 @@ class sep_crypto_csr_wide_access_test(sep_base_test):
                 " ".join(f"0x{a:08x}/id{i}/0x{d:0{2 * step}x}" for a, i, d in writes),
             )
             if bus == EXT_BUS:
-                await open_ext_window(self, first, row.end, write=True)
+                await open_ext_window(self, sym(AES_WIDE_PAIR), row.end, write=True)
             try:
+                if bus == EXT_BUS:
+                    await self._aes_wide_write_ctrl(rng, before)
                 rec, _rd, wr = await self._held([], writes, wsize, bus)
             finally:
                 if bus == EXT_BUS:
@@ -886,7 +977,7 @@ class sep_crypto_csr_wide_access_test(sep_base_test):
             self.logger.info(
                 "CHK-AES-ERRSLV-PIPE-WR%s PASS: %d %d-bit writes from %s past the AES map, at least two "
                 "outstanding with W then B held, each answered %s (Past Extent); CTRL_SHADOWED, "
-                "CTRL_AUX_SHADOWED and STATUS unchanged (%s)",
+                "CTRL_AUX_SHADOWED, STATUS, IV_0..IV_3 and CTRL_AUX_REGWEN unchanged (%s)",
                 tag,
                 len(writes),
                 8 * step,
@@ -894,6 +985,72 @@ class sep_crypto_csr_wide_access_test(sep_base_test):
                 exp[0][0].cell,
                 " ".join(f"0x{v:08x}" for v in after),
             )
+        for a, v in zip(iv_addrs, iv_entry, strict=True):
+            await self._wr(a, v)
+
+    async def _aes_wide_write_ctrl(self, rng: SepSeededRng, before: list[int]) -> None:
+        """CTRL-AES-WIDE-WR64: one 64-bit m_axi write lands on AES IV_1/IV_2.
+
+        Each half differs from the other and from the value the pair holds, so
+        a dropped, refused, swapped or half-landed write shows in the readback.
+        ``before`` takes the new pair values, so the held writes that follow are
+        graded against them.
+        """
+        lo_at = AES_SNAPSHOT.index(AES_WIDE_PAIR)
+        held = before[lo_at : lo_at + 2]
+        halves: list[int] = []
+        while len(halves) < 2:
+            v = rng.randrange(1, WORD_MASK + 1)
+            if v not in held and v not in halves:
+                halves.append(v)
+        lo, hi = halves
+        addr = sym(AES_WIDE_PAIR)
+        aw_task = cocotb.start_soon(capture_ax("aw", EXT_BUS))
+        seq = SepAxiAccessSeq(
+            "aes_wide_wr",
+            op=SepAxiOp.WRITE,
+            addr=addr,
+            wdata=(hi << 32) | lo,
+            length=8,
+            size=SIZE_8B,
+            allow_unverified_write_resp=True,
+        )
+        await self.start_ext_seq(seq)
+        aw = take_handshake(aw_task)
+        got = [await self._rd(addr + 4 * i, SIZE_4B) & WORD_MASK for i in range(2)]
+        aw_txt = (
+            "AW not seen"
+            if aw is None
+            else f"AW addr=0x{aw['addr']:08x} len={aw['len']} size={aw['size']}"
+        )
+        ok = (
+            seq.resp_code == RESP_OKAY
+            and aw is not None
+            and (aw["addr"], aw["len"], aw["size"]) == (addr, 0, SIZE_8B)
+            and got == [lo, hi]
+        )
+        if not ok:
+            raise AssertionError(
+                f"CTRL-MISSING AES-WIDE-WR64: {EXT_BUS} write 0x{addr:08x} "
+                f"<- 0x{hi:08x}_{lo:08x} answered resp={seq.resp_code} ({aw_txt}); "
+                f"IV_1/IV_2 read 0x{got[0]:08x} 0x{got[1]:08x}, expected OKAY, AW len=0 "
+                f"size={SIZE_8B} and readback 0x{lo:08x} 0x{hi:08x} (aes.rdl:39-46)"
+            )
+        before[lo_at : lo_at + 2] = got
+        self.logger.info(
+            "CTRL-AES-WIDE-WR64 seen: %s write 0x%08x <- 0x%08x_%08x answered OKAY (%s); "
+            "IV_1=0x%08x IV_2=0x%08x read back from %s, primed 0x%08x 0x%08x",
+            EXT_BUS,
+            addr,
+            hi,
+            lo,
+            aw_txt,
+            got[0],
+            got[1],
+            BUS,
+            held[0],
+            held[1],
+        )
 
     async def _trng_pipe(self, rng: SepSeededRng) -> None:
         """Held 32-bit reads and writes in the TRNG window."""

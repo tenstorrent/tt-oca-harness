@@ -67,8 +67,8 @@ there must leave every graded register unchanged.
 
 ``CHK-ABR-AHB-HRESP`` grades the AHB-lite bus into ``abr_top`` on every access
 of the leaf: "ABR never drives ``hresp`` to error" (``adams_bridge.adoc``
-lines 104-105), so the bench count of clocks with ``hresp`` high
-(``abr_ahb_err_count_o``) does not move across any access, the refused ones
+lines 104-105), so the bench count of clocks with ``hresp`` not 0 (high,
+X or Z; ``abr_ahb_err_count_o``) does not move across any access, the refused ones
 included. Control ``CTRL-ABR-AHB-TAP``: each full-word access with an OKAY
 response at a word that an ABR register or memory window owns raises the
 bench transfer count (``abr_ahb_xfer_count_o``) by at least 1, so the tap
@@ -109,9 +109,9 @@ write carrying the complement of every drawn bit. The CPU LSU issues only the
 AxCACHE and AxREGION values ``cpu.adoc`` lines 120-124 list (AxCACHE by the
 ``mrac`` side-effect bit, AxREGION from the address), so the system side is the
 master that can send these values. The inbound filter matches only NS and the
-source ID (``hw/sys/sep/doc/fabric.adoc`` lines 250-252), the filters ignore
+source ID (``hw/sys/sep/doc/fabric.adoc`` lines 255-256), the filters ignore
 AxUSER[11:4] and WUSER carries no defined attribute
-(``doc/integrator/src/smu-composition.adoc`` lines 205-208),
+(``doc/integrator/src/smu-composition.adoc`` lines 212-215),
 ``[[abr-access-size]]`` states no attribute condition on a 32-bit write (line
 67), and the register block applies no permission check (lines 90-91), so
 each write answers OKAY and the register (``sw = rw``) reads back the value
@@ -122,8 +122,10 @@ AXI4 slave, line 53; AMBA AXI IHI 0022 Issue E A7.2.3 and A7.2.5 give the
 response, A7.2.4 the exclusive-legal address); ``CTRL-ABR-SIDEBAND-LOCK-AW``
 requires AWLOCK=1 at that write's ``m_axi`` AW handshake before the check.
 ``OBS-ABR-SIDEBAND-LOCK`` logs
-whether that write updated the register: no SEP document states whether the
-ABR path has an exclusive monitor.
+whether that write updated the register. The wrapper path is AXI4-Lite to AHB
+(lines 57-59), and AXI4-Lite has no exclusive access (IHI 0022 B1.1), but no
+SEP document states whether the fabric before the wrapper has an exclusive
+monitor, so the landing is not graded.
 
 ``CHK-ABR-WRSTALL-RD`` / ``-WR`` present a 32-bit write to ``MLKEM_MSG`` and to
 ``MLDSA_PUBKEY`` while a 32-bit read of ``MLDSA_PUBKEY`` is in flight on
@@ -162,7 +164,7 @@ use ``s_axi`` with the LSU attributes ``cpu.adoc`` states for a side-effect
 region: AxPROT ``0b001`` (lines 83-92), AxCACHE ``0b0000`` and AxREGION
 address[31:28] (lines 120-123), and ``SepSourceId`` in AxUSER (lines 48-49).
 WUSER carries ``SepSourceId`` as bench shaping: it has no defined attribute
-(``doc/integrator/src/smu-composition.adoc`` lines 206-208).
+(``doc/integrator/src/smu-composition.adoc`` lines 213-215).
 
 ``CHK-ABR-KV-FIELD-WR`` writes, at AxSIZE=2 on ``s_axi`` with the same LSU
 attributes and the enable bit 0,
@@ -200,7 +202,7 @@ from typing import Any
 
 import cocotb
 import pyuvm
-from cocotb.triggers import ClockCycles, RisingEdge
+from cocotb.triggers import ClockCycles, ReadOnly, RisingEdge
 from env.sep_axi_agent import SepAxiOp
 from env.sep_decode_resp import Expected, expected_unbacked, sep_map_row
 from env.sep_fabric_common import SEP_SOURCE_ID, lsu_attrs
@@ -299,7 +301,7 @@ PARTIAL_RUNS: tuple[tuple[int, int, int], ...] = (
 PIPE_DEPTH = 3
 # The sideband leg drives the SMN inbound master: its AW/W attributes are
 # whatever the system sends, while the CPU LSU issues only the AxCACHE and
-# AxREGION values cpu.adoc:120-124 lists.
+# AxREGION values cpu.adoc:122-126 lists.
 EXT = "m_axi"
 # AxCACHE bits the sideband leg draws. Bit 1 (modifiable) stays set: AMBA AXI
 # IHI 0022 Issue E A4.4 reserves every encoding with bit 1 clear and bit 3 or 2
@@ -593,6 +595,19 @@ class SepAbrAccessSizeCfg:
         )
 
 
+async def _capture_axsize(channel: str) -> int:
+    """AxSIZE on the ``s_axi`` DUT port at the next AR or AW handshake (``"ar"`` or ``"aw"``)."""
+    dut = cocotb.top
+    size = getattr(dut, f"{BUS}_{channel}size")
+    valid = getattr(dut, f"{BUS}_{channel}valid")
+    ready = getattr(dut, f"{BUS}_{channel}ready")
+    while True:
+        await RisingEdge(dut.clk_i)
+        await ReadOnly()
+        if valid.value == 1 and ready.value == 1:
+            return int(size.value)
+
+
 @pyuvm.test()
 class sep_abr_access_size_test(sep_base_test):
     """ABR 64-bit, narrow and partial-strobe accesses follow [[abr-access-size]]."""
@@ -740,16 +755,38 @@ class sep_abr_access_size_test(sep_base_test):
     async def _rd(
         self, addr: int, nbytes: int = 4, size: int = 2, *, expect: int = RESP_OKAY
     ) -> AbrAccess:
+        ax = cocotb.start_soon(_capture_axsize("ar")) if size == 3 else None
         acc = await self._one(AbrAccess(BUS, "rd", addr, nbytes, size), expect)
+        self._check_axsize(ax, "ar", size, acc)
         self.logger.info("INFO-ABR-SIZE %s", acc.describe())
         return acc
 
     async def _wr(
         self, addr: int, data: int, nbytes: int = 4, size: int = 2, *, expect: int = RESP_OKAY
     ) -> AbrAccess:
+        ax = cocotb.start_soon(_capture_axsize("aw")) if size == 3 else None
         acc = await self._one(AbrAccess(BUS, "wr", addr, nbytes, size, wdata=data), expect)
+        self._check_axsize(ax, "aw", size, acc)
         self.logger.info("INFO-ABR-SIZE %s strb=0x%02x", acc.describe(), _strobe(addr, nbytes))
         return acc
+
+    def _check_axsize(self, task, channel: str, size: int, acc: AbrAccess) -> None:
+        """CTRL-ABR-SIZE-AX: the AxSIZE the DUT port carried equals the issued ``size``."""
+        if task is None:
+            return
+        seen = take_handshake(task)
+        self.logger.info(
+            "CTRL-ABR-SIZE-AX seen: %s %s issued_size=%d port_size=%s",
+            channel,
+            acc.describe(),
+            size,
+            seen,
+        )
+        if seen != size:
+            raise AssertionError(
+                f"CTRL-MISSING ABR-SIZE-AX: {channel} {acc.describe()} issued AxSIZE={size}, "
+                f"s_axi_{channel}size at the handshake was {seen}"
+            )
 
     async def _rd_beat(
         self, addr: int, nbytes: int, size: int, *, expect: int = RESP_OKAY
@@ -1468,9 +1505,9 @@ class sep_abr_access_size_test(sep_base_test):
     async def _sideband_legs(self, cfg: SepAbrAccessSizeCfg) -> None:
         # --- CHK-ABR-SIDEBAND-WR ----------------------------------------------
         # The inbound filter matches only NS and the source ID
-        # (hw/sys/sep/doc/fabric.adoc:250-252), the filters ignore AxUSER[11:4]
+        # (hw/sys/sep/doc/fabric.adoc:254-256), the filters ignore AxUSER[11:4]
         # and WUSER carries no defined attribute
-        # (doc/integrator/src/smu-composition.adoc:205-208).
+        # (doc/integrator/src/smu-composition.adoc:212-215).
         # adams_bridge.adoc:67 (a 32-bit access writes one register) and
         # :90-91 (no permission check) state no attribute condition; the
         # counter is sw = rw over 32 bits (abr_reg.rdl intr_count_t, lines
@@ -1519,8 +1556,10 @@ class sep_abr_access_size_test(sep_base_test):
         # adams_bridge.adoc:53 makes the port an AXI4 slave. AMBA AXI IHI 0022
         # Issue E: an exclusive write with no matching exclusive read answers
         # OKAY, from a slave with an exclusive monitor (A7.2.3) and from one
-        # without (A7.2.5); the word is exclusive-legal (A7.2.4). Whether the write updates the register
-        # depends on a monitor no SEP document states, so the landing is OBS.
+        # without (A7.2.5); the word is exclusive-legal (A7.2.4). The wrapper path is AXI4-Lite
+        # to AHB (adams_bridge.adoc:57-59) and AXI4-Lite has no exclusive access (IHI 0022
+        # B1.1). Whether the write updates the register depends on an exclusive monitor in
+        # the fabric before the wrapper, which no SEP document states, so the landing is OBS.
         data = cfg.sb_data[2]
         if not exclusive_legal(reg.addr, 4, 1):
             raise AssertionError(f"AWLOCK leg: 0x{reg.addr:08x} is not an exclusive-legal word")
@@ -1673,10 +1712,10 @@ class sep_abr_access_size_test(sep_base_test):
         """One access through the SEP sequencer of ``acc.bus``; ``burst`` None keeps INCR.
 
         On s_axi it carries the LSU attributes cpu.adoc states for a side-effect
-        region (``lsu_attrs``): AxPROT 0b001 (cpu.adoc:83-92), AxCACHE 0b0000 and
-        AxREGION = address[31:28] (:120-123), and SepSourceId in AxUSER (:48-49).
+        region (``lsu_attrs``): AxPROT 0b001 (cpu.adoc:85-94), AxCACHE 0b0000 and
+        AxREGION = address[31:28] (:122-125), and SepSourceId in AxUSER (:48-49).
         WUSER carries SepSourceId as bench shaping: it has no defined attribute
-        (doc/integrator/src/smu-composition.adoc:206-208). On m_axi it carries
+        (doc/integrator/src/smu-composition.adoc:213-215). On m_axi it carries
         the AxUSER, AxPROT, AxLOCK, AxCACHE, AxQOS, AxREGION and WUSER of ``sb``;
         an absent key keeps the VIP default, and the caller grades the access.
         ``tap=False`` skips CTRL-ABR-AHB-TAP, for an access whose landing no
@@ -1758,10 +1797,10 @@ class sep_abr_access_size_test(sep_base_test):
             await filt.disable_all()
 
     async def _wrap_legs(self, cfg: SepAbrAccessSizeCfg) -> None:
-        # crypto.adoc:173-179 and adams_bridge.adoc:105-110: the demux answers
+        # crypto.adoc:178-181 and adams_bridge.adoc:105-110: the demux answers
         # an access whose AxLEN is non-zero with DECERR on every beat, and no
         # beat reaches an accelerator. fabric.adoc:38-39 lets only the System
-        # Interface (m_axi) issue bursts; :261-262 make the entry admit them.
+        # Interface (m_axi) issue bursts; :265-266 make the entry admit them.
         regs = {r.addr: r for r in (GLOBAL_INTR_EN, ERROR_INTR_EN)}
         beats = _wrap_beats(cfg.wrap_start)
         rid, wid = cfg.wrap_ids
