@@ -4733,6 +4733,10 @@ windows trip the alert but gives no latency.
 |The test adds 1 to the count of detune changes seen after a write that must be ignored.
 |`CHK-TUNE-IGNORED FAIL: detune_written=0xc55,0x3aa detune_regs=0xc55,0x3aa p0=0x0 probe=0x0,0x0 changes_after_p0=1 span_ps=41002500 ctrl_manual_probe=0x100`
 
+|CHK-TUNE-IGNORED, write of m3
+|The test drops the `DETUNE` write of m3, so the register keeps the m2 value the manual leg left.
+|`CHK-TUNE-IGNORED FAIL: detune_written=0xda3,0x25c detune_regs=0x55f,0x25c p0=0x400 probe=0x400,0x400 changes_after_p0=0 span_ps=81882500 ctrl_manual_probe=0x55f`
+
 |CHK-TUNE-AUTO
 |The test flips the repetition bit of the generator status before the grade.
 |`CHK-TUNE-AUTO FAIL: lane=0 burst=1 autotune_fail=1 gen_bit0=0 gen_status=0x8`
