@@ -9,7 +9,7 @@ rom.adoc, Trap Handling:
     `ERROR` status into `cold_scratch[1]` and the FAIL verdict (`0xDEADBEEF`) into
     `cold_scratch[0]`, and hang in `wfi`. The ROM shall never attempt to resume from a trap.
 
-rom.adoc, Status Reporting:
+rom.adoc, Status and POST Codes:
 
     |`ERROR` |`0x0F` |Fatal; last word before the ROM parks.
 

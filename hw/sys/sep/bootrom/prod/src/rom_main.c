@@ -78,7 +78,7 @@ extern const char g_rom_sha256_str[];
 // Set when a trap starts its ring offer, so a trap inside the offer does not start another.
 static volatile uint32_t g_trap_ring_offered;
 
-// C trap handler called from vector.S trap_vector (SEP-ROM-CPU-070). It leaves the ERROR status
+// C trap handler called from vector.S trap_vector. It leaves the ERROR status
 // SEP_MSG_GENERAL_EXCEPTION on cold_scratch[1] and the FAIL verdict on cold_scratch[0], and parks.
 __attribute__((noreturn)) void trap_handler_c(uint32_t mcause, uint32_t mepc, uint32_t mtval,
                                               uint32_t mstatus) {

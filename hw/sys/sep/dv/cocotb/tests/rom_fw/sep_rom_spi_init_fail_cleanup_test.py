@@ -31,23 +31,25 @@ documents.
 
 The stimulus and every CTRL and CHK line are those of `sep_rom_spi_init_fail_skip_test`, with its
 DV shortcuts: the READY hold on spi_host_ready_hold_i and the parity-keeping patch of the bring-up
-poll bound. This leaf adds two more. Once the hold is in effect and the first held STATUS read has
-been seen, it writes a distinct non-zero value with valid ECC to every SEP SRAM word through VPI
-and reads it back. From then on it reads the whole array through VPI at each chip-select
-assertion, before the frame's first SCK edge. Its observer keeps every store and resolves store
-addresses from the retirement trace by constant propagation.
+poll bound. This leaf adds two more. Once the hold is in effect, the first held STATUS read has
+been seen and the SRAM reset zeroing is done, it writes a distinct non-zero value with valid ECC to
+every SEP SRAM word through VPI and reads it back. From then on it reads the whole array through
+VPI at each chip-select assertion, before the frame's first SCK edge. Its observer keeps every
+store and resolves store addresses from the retirement trace by constant propagation.
 
 * CHK-REINIT (STRAP-020 "which re-initializes the transport"; RETRY-020 "and the transport
   re-initialized for the fallback attempt"; RETRY-040 "OpenTitan: controller re-bring-up"; the
   cleanup state's "boot_flash_reinit()"): at least one store to each of CONFIGOPTS, CSID and
   CONTROL after the last bring-up STATUS read and before the chip-select assertion of the first
-  read frame in the backup slot window. The line fails when there is no such frame.
+  read frame in the backup slot window. The line fails when there is no such frame. The transfer
+  that reads that frame also writes CONTROL before its chip-select assertion, so CONFIGOPTS and
+  CSID carry the line; INFO-REINIT-PCS records the PC of each counted store.
 * CHK-SKIP-CLEAR (RETRY-040 "the staged SRAM region is zeroed", "over all of SEP SRAM"; the cleanup
   state's "zero staged SRAM"): every word reads 0 in the sample taken at the chip-select assertion
-  of that frame. The line fails when the poison did not take in every word, was not written after
-  the first held STATUS read and before the release, the sample does not precede the frame's
-  first SCK edge, or there is no such frame.
-* OBS-CS-SAMPLES: each sample's chip-select assertion, first SCK edge, deassertion and count of
+  of that frame. The line fails when the poison did not take in every word or was not written
+  before the release, the sample does not precede the frame's first SCK edge, or there is no such
+  frame. It records the first held STATUS read the poison follows.
+* INFO-CS-SAMPLES: each sample's chip-select assertion, first SCK edge, deassertion and count of
   non-zero words.
 
 Not graded: the zeroing's read-back and its `SRAM_RETRY_CLR_FAIL` exit, which no stimulus reaches
@@ -128,6 +130,7 @@ class sep_rom_spi_init_fail_cleanup_test(sep_rom_spi_init_fail_skip_test):
         while (t_read := self._first_held_read(obs)) is None:
             await ClockCycles(dut.clk_i, _POLL_CYCLES)
         sram = mem.sram_array()
+        await mem.wait_sram_init_done()
         for i in range(mem.SRAM_WORDS):
             sram[i].value = Immediate(mem.sram_ecc_word(_poison(i)))
         self.poison_ps, self.held_read_ps = _now(), t_read
@@ -208,13 +211,15 @@ class sep_rom_spi_init_fail_cleanup_test(sep_rom_spi_init_fail_skip_test):
             and None not in (t_read, t_frame)
             and t_read < r.t_ps < t_frame
         ]
+        hits = {
+            name: [r for r in stores if r.mem_addr == addr] for addr, name in _REINIT_REGS.items()
+        }
         writes = {
             name: [
                 f"0x{r.mem_data:08x}@{r.t_ps}" if r.mem_data is not None else f"?@{r.t_ps}"
-                for r in stores
-                if r.mem_addr == addr
+                for r in rs
             ]
-            for addr, name in _REINIT_REGS.items()
+            for name, rs in hits.items()
         }
         chk.ok(
             "REINIT",
@@ -227,6 +232,11 @@ class sep_rom_spi_init_fail_cleanup_test(sep_rom_spi_init_fail_skip_test):
             control=writes["CONTROL"][:4],
             stores_in_window=len(stores),
             unresolved_stores=sum(r.mem_addr is None for r in stores),
+        )
+        chk.info(
+            "REINIT-PCS",
+            chk="CHK-REINIT",
+            **{name.lower(): [f"0x{r.pc:08x}" for r in rs][:4] for name, rs in hits.items()},
         )
 
         hold = obs.watched[_HOLD]
@@ -258,8 +268,9 @@ class sep_rom_spi_init_fail_cleanup_test(sep_rom_spi_init_fail_skip_test):
             nonzero_words=sample.nonzero if sample else -1,
             first_nonzero=sample.first_nonzero if sample else [],
         )
-        chk.obs(
+        chk.info(
             "CS-SAMPLES",
+            chk="CHK-SKIP-CLEAR",
             samples=[
                 f"{s.cs_ps}/{_ps(s.sck_ps)}/{_ps(s.end_ps)}/{s.nonzero}" for s in self.samples
             ][:16],
