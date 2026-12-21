@@ -147,6 +147,8 @@ async def test_3_4_1_threshold_at_failure_boundary(dut):
     await _word(dut, 0)
     assert (int(dut.health_status.value) & 1) == 0
     await _word(dut, 0)
+    assert (int(dut.health_status.value) & 1) == 0
+    await _word(dut, 0)
     assert int(dut.health_status.value) & 1
 
 
@@ -196,7 +198,7 @@ async def test_3_5_3_clear_restarts_counts(dut):
     await RisingEdge(dut.clk)
     await FallingEdge(dut.clk)
     dut.health_clear.value = 0
-    assert int(dut.health_repetition_count.value) == 1
+    assert int(dut.health_repetition_count.value) == 0
     assert int(dut.health_apt_hi_count.value) == 0
     assert int(dut.health_markov_01_count.value) == 0
     # Without the clear this word and window end trip all three limits.
@@ -226,7 +228,7 @@ async def test_3_5_4_enable_rise_in_bypass_clears_top_test(dut):
     assert await tb.seq.read(reg.REPETITION_TEST_COUNT_REG_ADDR) == stale
     await tb.seq.write(reg.CTRL_REG_ADDR, whitening | bypass | enable)
     await tb.seq.write(reg.CTRL_REG_ADDR, whitening | enable)
-    assert await tb.seq.read(reg.REPETITION_TEST_COUNT_REG_ADDR) == 1
+    assert await tb.seq.read(reg.REPETITION_TEST_COUNT_REG_ADDR) == 0
 
 
 @cocotb.test()

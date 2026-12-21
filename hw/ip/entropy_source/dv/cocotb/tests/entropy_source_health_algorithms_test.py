@@ -25,7 +25,7 @@ async def test_repetition_run_boundaries(dut):
     await _start(dut, "repetition_boundaries")
     dut.health_enable.value = 0b001
     dut.health_repetition_limit.value = 4
-    for _ in range(2):
+    for _ in range(3):
         await _word(dut, 0)
         assert (int(dut.health_status.value) & 1) == 0
     await _word(dut, 0)

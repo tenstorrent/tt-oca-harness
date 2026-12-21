@@ -120,6 +120,14 @@ minor release it updates.
   PID[47:32] in `PID_LO` and PID[31:0] in `PID_HI`. Vendored i3c-core now pins
   tt-i3c-core `36206607`, which stores PID[47:16] in `PID_HI` and PID[15:0] in
   `PID_LO` as MIPI I3C HCI Table 131 lays them out (#4422).
+- The entropy source repetition-count test counted the first sample after it
+  started as 2 when that sample was 0, so a first run of C - 1 zeros failed at
+  `HEALTH_TEST_CTRL.REPETITION_LIMIT` = C. The first sample now counts as 1, as
+  SP 800-90B 4.4.1 states, and a run of C - 1 identical samples no longer
+  fails. The test starts at a 0-to-1 transition of `CTRL.MODULE_ENABLE` or of
+  `HEALTH_TEST_CTRL.ENABLE` bit 0; from a start or a clear until the first
+  sample, `REPETITION_TEST_COUNT` reads 0, not 1. Vendored OpenTitan takes the
+  tester change of lowRISC/opentitan#32084 (#4567).
 
 ## [0.8.0] - 2026-12-15 (Beta)
 
