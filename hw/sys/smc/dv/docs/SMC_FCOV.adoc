@@ -1150,7 +1150,8 @@ later-source hold with no pin control before it, and a hold with no pin fall ins
 nothing).
 Owner's draw: "the seed draws the pulse
 widths on either side of the 32-reference-cycle filter and the placement and widths of the pin
-segments inside the FLR hold".
+segments inside the FLR hold"; ahead of the drawn rejected low, its step 3 drives the two
+boundary widths below the filter, 1 and 31, so `width_1` and `width_31` are reached on every run.
 
 [cols="2,6,3,3,2",options="header"]
 |===

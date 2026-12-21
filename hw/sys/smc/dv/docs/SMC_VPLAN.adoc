@@ -19939,8 +19939,8 @@ inside the FLR hold do not shorten or extend it.
 * Positive control: a drawn low of 32 to 64 cycles on `rst_cool_ni` asserts primary reset; the
   offsets from the first low to the assertion and from the first high to the release are measured
   on both primary outputs.
-* A drawn low of 1 to 31 cycles leaves both primary resets released at every sample from the first
-  low until 64 cycles after the pin returned high.
+* A low of 1 cycle, a low of 31 cycles and a drawn low of 1 to 31 cycles each leave both primary
+  resets released at every sample from the first low until 64 cycles after the pin returned high.
 * A drawn low below the filter, high 1, a drawn low at or above it asserts primary reset at the
   same offset from the re-assert low as the control does from its first low, and not before 32
   consecutive lows.
@@ -19968,10 +19968,11 @@ inside the FLR hold do not shorten or extend it.
 . Drive `rst_cool_ni` low for the drawn control width, then high, and wait for primary reset to
   assert and release; record the assertion offset from the first low and the release offset from the
   first high.
-. Error injection. Point: the `rst_cool_ni` pin. Kind: a drawn low of 1 to 31 cycles, short of the
-  32-sample filter. Expected response: both primary resets read released at every sample through
-  the 64 cycles after the pin returned high. Sample both primary resets for those 64 further
-  cycles.
+. Error injection. Point: the `rst_cool_ni` pin. Kind: a low of 1 cycle, a low of 31 cycles (the
+  two boundary widths below the filter) and a drawn low of 1 to 31 cycles, each short of the
+  32-sample filter and each followed by 64 cycles with the pin high. Expected response: both
+  primary resets read released at every sample of each low through the 64 cycles after the pin
+  returned high. Sample both primary resets for those 64 further cycles.
 . Error injection. Point: the `rst_cool_ni` pin. Kind: a drawn low below the filter broken by a
   single high sample, then a drawn low at or above it. Expected response: primary reset asserts at
   the same offset from the re-assert low as the step 2 control does from its first low, and not
@@ -19999,10 +20000,10 @@ inside the FLR hold do not shorten or extend it.
 [cols="1,2",options="header",]
 |===
 |Checker |Description
-|`CHK-COOLRST-GLITCH-REJECT` |After the drawn control low asserts primary reset, the drawn low
-  below the filter leaves `rst_primary_smc_clk_no` and `rst_primary_ref_clk_no` released at every
-  sample until 64 cycles after the pin returned high; any asserted sample, an absent control
-  assertion or an X sample fails it
+|`CHK-COOLRST-GLITCH-REJECT` |After the drawn control low asserts primary reset, the 1-cycle low,
+  the 31-cycle low and the drawn low below the filter each leave `rst_primary_smc_clk_no` and
+  `rst_primary_ref_clk_no` released at every sample until 64 cycles after the pin returned high;
+  any asserted sample, an absent control assertion or an X sample fails it
 |`CHK-COOLRST-REASSERT-RESTART` |After the drawn low below the filter, high 1 and the drawn low at
   or above it primary reset asserts at the same offset from the re-assert low as in the control, on
   both outputs, and no earlier than 32 cycles after it; a differing offset, an earlier assertion or
