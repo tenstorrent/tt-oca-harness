@@ -210,7 +210,9 @@ async def test_3_1_1_health_test_enable_disable(dut):
     chk(
         "HT-REP-DISABLE",
         failed & STATUS_REPETITION and disabled == 0,
-        "the second identical sample fails at limit 2; a disabled test fails on none of 3 more",
+        "the second identical sample fails at limit 2 (SP 800-90B 4.4.1 cutoff C; "
+        "entropy_source.rdl RECOMMENDED_THRESHOLDS copies C into REPETITION_LIMIT); a disabled "
+        "test fails on none of 3 more",
         status_enabled=failed,
         status_disabled=disabled,
     )
@@ -559,7 +561,8 @@ async def test_3_3_4_multiple_simultaneous_failures(dut):
 @cocotb.test()
 async def test_3_4_1_threshold_at_failure_boundary(dut):
     """At limit 3 the repetition test fails on the 3rd identical sample (SP 800-90B 4.4.1,
-    cutoff C counted from the first sample). Samples 1-2 never fail and sample 4 always
+    cutoff C counted from the first sample; entropy_source.rdl RECOMMENDED_THRESHOLDS lets
+    firmware copy C into REPETITION_LIMIT). Samples 1-2 never fail and sample 4 always
     fails under every reading of the limit."""
     await _start(dut, "health_boundary")
     monitor = _HealthMonitor(dut)
@@ -577,9 +580,10 @@ async def test_3_4_1_threshold_at_failure_boundary(dut):
         trip = pulses.index(1) + 1 if 1 in pulses else None
         cocotb.log.info(
             "OBS-HT-REP-BOUNDARY: leg=%s limit=%d first failing sample=%s; SP 800-90B 4.4.1 "
-            "is graded (sample 3); entropy_source.rdl HEALTH_TEST_CTRL.REPETITION_LIMIT "
-            "('Maximum allowed ... before the test fails') and architecture.adoc ('exceeded') "
-            "read as sample 4; the limit boundary is an open specification question",
+            "with entropy_source.rdl RECOMMENDED_THRESHOLDS (firmware copies RCT cutoff C into "
+            "REPETITION_LIMIT) is graded (sample 3); entropy_source.rdl "
+            "HEALTH_TEST_CTRL.REPETITION_LIMIT ('Maximum allowed ... before the test fails') "
+            "and architecture.adoc ('exceeded') read as sample 4 and conflict with it",
             leg,
             limit,
             trip,
@@ -587,7 +591,9 @@ async def test_3_4_1_threshold_at_failure_boundary(dut):
         chk(
             "HT-REP-BOUNDARY",
             pulses == [0] * (limit - 1) + [1, 1],
-            f"leg {leg}: at limit {limit} samples 1-2 pass and samples 3 and 4 fail",
+            f"leg {leg}: at limit {limit} samples 1-2 pass and samples 3 and 4 fail (SP 800-90B "
+            "4.4.1 cutoff C; entropy_source.rdl RECOMMENDED_THRESHOLDS copies C into "
+            "REPETITION_LIMIT)",
             word=f"0x{word:08x}",
             pulses=pulses,
         )
@@ -633,7 +639,8 @@ async def test_3_5_1_extended_operation_without_failures(dut):
         "HT-EXTENDED-CONTROL",
         pulses == [0] * (limit - 1) + [STATUS_REPETITION],
         f"after the run and one zero word, the third identical sample fails at limit {limit} "
-        "and the first two do not",
+        "and the first two do not (SP 800-90B 4.4.1 cutoff C; entropy_source.rdl "
+        "RECOMMENDED_THRESHOLDS copies C into REPETITION_LIMIT)",
         pulses=pulses,
     )
 

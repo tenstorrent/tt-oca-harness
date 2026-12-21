@@ -52,6 +52,7 @@ module entropy_source_tb_top (
   input  wire [31:0]  fifo_wdata,
   input  wire         fifo_churn_enable,
   input  wire         fifo_pointer_fault_inject,
+  input  wire [1:0]   fifo_wptr_copy_hold,
   output wire [31:0]  fifo_rdata,
   output wire [6:0]   fifo_level,
   output wire [5:0]   fifo_wptr,
@@ -185,16 +186,32 @@ module entropy_source_tb_top (
   assign dut_rosc_noise_detune  = dut_rosc_ctrl.noise_detune;
   assign dut_rosc_shared_detune = dut_rosc_ctrl.shared_detune;
 
-  // Inject a hardened-pointer error at the FIFO's detected-error boundary,
-  // without mutating private counter state through simulator-specific VPI
-  // writes.
+  // Error-injection hook for the production DUT: forces the output FIFO's detected
+  // pointer error, for tests that grade the response to that error.
   always @(fifo_pointer_fault_inject) begin
     if (fifo_pointer_fault_inject) begin
       force u_dut.u_entropy_fifo.counter_err = 1'b1;
-      force u_fifo.counter_err = 1'b1;
     end else begin
       release u_dut.u_entropy_fifo.counter_err;
-      release u_fifo.counter_err;
+    end
+  end
+
+  // Error-injection hook for the standalone FIFO: bit 0 holds the normal copy and bit 1 the
+  // inverted copy of the duplicated write-pointer count, so a push while one bit is set
+  // advances only the other copy and the FIFO's own pointer-pair compare sees the mismatch.
+  always @(fifo_wptr_copy_hold[0]) begin
+    if (fifo_wptr_copy_hold[0]) begin
+      force u_fifo.u_fifo_cnt.gen_secure_ptrs.u_wptr.gen_cnts[0].incr_en = 1'b0;
+    end else begin
+      release u_fifo.u_fifo_cnt.gen_secure_ptrs.u_wptr.gen_cnts[0].incr_en;
+    end
+  end
+
+  always @(fifo_wptr_copy_hold[1]) begin
+    if (fifo_wptr_copy_hold[1]) begin
+      force u_fifo.u_fifo_cnt.gen_secure_ptrs.u_wptr.gen_cnts[1].decr_en = 1'b0;
+    end else begin
+      release u_fifo.u_fifo_cnt.gen_secure_ptrs.u_wptr.gen_cnts[1].decr_en;
     end
   end
 

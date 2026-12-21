@@ -819,6 +819,25 @@ async def test_integrated_autotune_failure_irq(dut):
     )
 
 
+async def _poll_sha_status(tb: EntropySourceTb, values: list[int], stop: list[bool]) -> None:
+    """Read SHA256_STATUS back to back through the fill until a read shows BUSY, then read it
+    as soon as the whitener output count leaves 0, then back to back until stop[0] is set.
+
+    The output phase lasts about one cycle per digest word (whitened_ready_i is tied high in
+    entropy_source.sv), so the read during it starts on that edge instead of behind a read
+    already in flight.
+    """
+    busy = reg_bit(reg.ENTROPY_SOURCE_SHA256_STATUS_REG_FIELDS, "BUSY")
+    while not stop[0]:
+        values.append(await tb.seq.read(reg.SHA256_STATUS_REG_ADDR))
+        if values[-1] & busy:
+            break
+    while not stop[0] and not int(tb.dut.dut_sha_output_count.value):
+        await RisingEdge(tb.dut.clk)
+    while not stop[0]:
+        values.append(await tb.seq.read(reg.SHA256_STATUS_REG_ADDR))
+
+
 @cocotb.test()
 async def test_integrated_sha_status_progress(dut):
     tb = EntropySourceTb(dut, "integrated_sha_status_progress")
@@ -826,6 +845,10 @@ async def test_integrated_sha_status_progress(dut):
     await tb.configure_fast_path(bypass_compressor=False)
     await _wait_boot(tb)
 
+    sha_status = reg.ENTROPY_SOURCE_SHA256_STATUS_REG_FIELDS
+    polled = []
+    stop = [False]
+    poller = cocotb.start_soon(_poll_sha_status(tb, polled, stop))
     input_counts = set()
     output_counts = []
     previous_output = None
@@ -840,21 +863,35 @@ async def test_integrated_sha_status_progress(dut):
         if 8 in output_counts and output_counts[-1] == 0:
             break
     drained = 8 in output_counts and output_counts[-1] == 0
+    stop[0] = True
+    await poller
 
+    csr_inputs = [reg_field(sha_status, "INPUT_COUNT", value) for value in polled]
+    csr_outputs = [reg_field(sha_status, "OUTPUT_COUNT", value) for value in polled]
+    csr_advanced = any(later > earlier for earlier, later in zip(csr_inputs, csr_inputs[1:]))
+    csr_busy_reads = sum(bool(value & reg_bit(sha_status, "BUSY")) for value in polled)
+    csr_output_counts = sorted({count for count in csr_outputs if 1 <= count <= 8})
     start = output_counts.index(8) if 8 in output_counts else 0
-    sha_status = reg.ENTROPY_SOURCE_SHA256_STATUS_REG_FIELDS
     status = await tb.seq.read(reg.SHA256_STATUS_REG_ADDR)
     chk(
         "SHA-PROGRESS",
         drained
         and max(input_counts) >= 8
         and output_counts[start : start + 9] == list(range(8, -1, -1))
+        and csr_advanced
+        and csr_busy_reads > 0
+        and bool(csr_output_counts)
         and not status & (reg_bit(sha_status, "BUSY") | reg_bit(sha_status, "OUTPUT_COUNT")),
-        f"the DUT stream fills the SHA-256 block and OUTPUT_COUNT walks 8 to 0 within {cycles} "
-        "cycles; BUSY and OUTPUT_COUNT read 0 after",
+        "the DUT stream fills the SHA-256 block and the whitener output count (probe) walks 8 "
+        f"to 0 within {cycles} cycles; SHA256_STATUS read over AXI shows INPUT_COUNT "
+        "advancing, BUSY set and OUTPUT_COUNT in 1..8; BUSY and OUTPUT_COUNT read 0 after",
         drained=int(drained),
         max_input_count=max(input_counts),
         output_counts=output_counts[start : start + 9],
+        csr_reads=len(polled),
+        csr_input_counts=sorted(set(csr_inputs)),
+        csr_busy_reads=csr_busy_reads,
+        csr_output_counts=csr_output_counts,
         sha256_status=f"0x{status:08x}",
     )
 
@@ -895,11 +932,24 @@ async def test_integrated_debug_monitor_csr_path(dut):
         ("unlisted selection", UNLISTED_SELECT, 0, None),
     )
     for name, select, divider, lane_divide in legs:
-        expected = 0 if lane_divide is None else clock_transitions / (1 << (divider + lane_divide))
         await tb.seq.write(
             reg.DEBUG_CTRL_REG_ADDR,
             reg_pack(debug, SELECT_SIGNAL=select, SELECT_FREQ_DIV=divider),
         )
+        if lane_divide is None:
+            high = await _count_high(tb, dut.signal_monitor, window)
+            chk(
+                "DEBUG-MONITOR-LOW",
+                high == 0,
+                f"{name}: signal_monitor reads 0 in every one of {window} clk_i cycles "
+                "(entropy_source.rdl DEBUG_CTRL.SELECT_SIGNAL: other selections drive the "
+                "divider input low)",
+                select=select,
+                freq_div=divider,
+                high_cycles=high,
+            )
+            continue
+        expected = clock_transitions / (1 << (divider + lane_divide))
         count = await _count_transitions(tb, dut.signal_monitor, window)
         chk(
             "DEBUG-MONITOR",

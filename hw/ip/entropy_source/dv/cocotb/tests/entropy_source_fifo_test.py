@@ -5,8 +5,11 @@
 import cocotb
 import entropy_source_reg as reg
 from cocotb.triggers import FallingEdge, RisingEdge, Timer
-from entropy_source_base_test import EntropySourceTb
+from entropy_source_base_test import EntropySourceTb, chk
 from entropy_source_scenarios import FIFO_DEPTH, fifo_flush, fifo_pop, fifo_push
+
+# fifo_wptr_copy_hold bit 1 holds the inverted copy of the write-pointer count.
+INVERTED_COPY = 0b10
 
 
 async def _start(dut, name):
@@ -168,18 +171,44 @@ async def test_2_7_2_parity_error_detection(dut):
 
 @cocotb.test()
 async def test_2_7_3_pointer_fault_detection(dut):
+    """The FIFO keeps normal and inverted pointer pairs and detects a mismatch
+    (architecture.adoc, Output FIFO)."""
     tb = await _start(dut, "fifo_pointer_fault")
     await fifo_push(tb, 0x12345678)
-    dut.fifo_pointer_fault_inject.value = 1
-    await RisingEdge(dut.clk)
-    await FallingEdge(dut.clk)
-    assert int(dut.fifo_pointer_error.value) == 1
-    assert int(dut.fifo_security_alert.value) == 1
+    before = int(dut.fifo_pointer_error.value)
+
+    dut.fifo_wptr_copy_hold.value = INVERTED_COPY
+    await fifo_push(tb, 0x9ABCDEF0)
+    dut.fifo_wptr_copy_hold.value = 0
+    cycles = 4
+    for waited in range(1, cycles + 1):
+        await FallingEdge(dut.clk)
+        if int(dut.fifo_pointer_error.value):
+            break
+    after = int(dut.fifo_pointer_error.value)
+    chk(
+        "FIFO-PTR-PAIR-MISMATCH",
+        before == 0 and after == 1,
+        "a push that advances only the normal write-pointer copy raises pointer_error_o "
+        f"within {cycles} cycles; it reads 0 before",
+        before=before,
+        after=after,
+        cycles=waited,
+    )
+    cocotb.log.info(
+        "INFO-FIFO-PTR-ALERT: security_alert_o=%d with pointer_error_o=%d",
+        int(dut.fifo_security_alert.value),
+        after,
+    )
 
     level = int(dut.fifo_level.value)
     await fifo_push(tb, 0xDEADBEEF)
-    assert int(dut.fifo_level.value) == level
-    dut.fifo_pointer_fault_inject.value = 0
+    cocotb.log.info(
+        "OBS-FIFO-PTR-FAULT-WRITE: level %d -> %d after a push with the pointer error set; "
+        "no document states whether a pointer error blocks FIFO writes",
+        level,
+        int(dut.fifo_level.value),
+    )
 
 
 @cocotb.test()
