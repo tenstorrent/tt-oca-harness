@@ -444,7 +444,9 @@ module smu #(
   output sep_efuse_pkg::sep_efuse_map_lc_disable_reg_t feat_ctrl_o,  // SEP lifecycle feature-control
                                                                      // vector, 1 = enabled; its
                                                                      // reserved bits gate adopter
-                                                                     // features. All ones when
+                                                                     // features. From a flop on
+                                                                     // the SEP clock that resets
+                                                                     // to all zeros. All ones when
                                                                      // CFG.SEP is 0.
   output logic [1:0]  lcc_demote_state_1_o,     // Lifecycle demote state 1.
   output logic [1:0]  lcc_demote_state_2_o,     // Lifecycle demote state 2.
@@ -452,11 +454,13 @@ module smu #(
                                                 // when CFG.SEP is 0.
 
   output logic sep_fuse_dft_disable_o,          // Gate for DFT-inserted SEP OTP access paths,
-                                                // active-high and held high when CFG.SEP is 0.
+                                                // active-high, from a flop on the SEP clock that
+                                                // resets to 1, and held high when CFG.SEP is 0.
                                                 // Unconnected in the functional design; DFT
                                                 // insertion connects it.
   output logic smc_fuse_dft_disable_o,          // Gate for DFT-inserted SMC OTP access paths,
-                                                // active-high and held high when CFG.SEP is 0.
+                                                // active-high, from a flop on the SEP clock that
+                                                // resets to 1, and held high when CFG.SEP is 0.
                                                 // Unconnected in the functional design; DFT
                                                 // insertion connects it.
 
