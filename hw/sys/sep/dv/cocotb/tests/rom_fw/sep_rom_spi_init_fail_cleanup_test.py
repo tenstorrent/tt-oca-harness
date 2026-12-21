@@ -43,9 +43,10 @@ store and resolves store addresses from the retirement trace by constant propaga
   CONTROL after the last bring-up STATUS read and before the chip-select assertion of the first
   read frame in the backup slot window. The line fails when there is no such frame. The transfer
   that reads that frame also writes CONTROL before its chip-select assertion, so CONFIGOPTS and
-  CSID carry the line; INFO-REINIT-PCS records the PC of each counted store.
-* CHK-SKIP-CLEAR (RETRY-040 "the staged SRAM region is zeroed", "over all of SEP SRAM"; the cleanup
-  state's "zero staged SRAM"): every word reads 0 in the sample taken at the chip-select assertion
+  CSID carry the line; INFO-REINIT-PCS records the PCs of the first four counted stores to each
+  register.
+* CHK-SKIP-CLEAR (RETRY-040 "the staged SRAM region is zeroed"; the text after it "over all of SEP
+  SRAM"; the cleanup state's "zero staged SRAM"): every word reads 0 in the sample taken at the chip-select assertion
   of that frame. The line fails when the poison did not take in every word or was not written
   before the release, the sample does not precede the frame's first SCK edge, or there is no such
   frame. It records the first held STATUS read the poison follows.
