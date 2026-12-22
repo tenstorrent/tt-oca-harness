@@ -2,10 +2,10 @@
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
 """Integrated entropy-source datapath, CSR, and interrupt scenarios.
 
-The DUT generates its own stream from the seeded noise lanes and passes its own boot
-health-test window. Cases that need a known stream hold noise lanes at a constant
-(stuck0/stuck1 lane modes); nothing inside the DUT is forced except the FIFO pointer
-fault hook and the FIFO parity deposit.
+The DUT generates its own stream from the seeded noise lanes. The health tests reset to
+enabled, and `configure_fast_path` disables them unless a case enables them. Cases that need
+a known stream hold noise lanes at a constant (stuck0/stuck1 lane modes); nothing inside the
+DUT is forced except the FIFO pointer fault hook and the FIFO parity deposit.
 """
 
 import cocotb
@@ -640,8 +640,8 @@ async def test_integrated_health_failure_counters_and_irq(dut):
         HT_CTRL, "REPETITION_LIMIT", reg.ENTROPY_SOURCE_HEALTH_TEST_CTRL_REG_DEFAULT
     )
     # One 32-bit health-test sample every SAMPLE_CLK_DIV+1 clk_i cycles (architecture.adoc,
-    # Decorrelation and BIW Mixing). The spacing keeps the count growth between the failure
-    # and the REPETITION_TEST_COUNT read far below reset_limit - limit.
+    # Decorrelation and BIW Mixing). The spacing lets REPETITION_TEST_COUNT be read within
+    # two samples of the failure.
     decorrelator_div = 15
     health_irq = reg_bit(INTR, "HEALTH_TEST_FAILED")
     await tb.seq.write(reg.INTR_ENABLE_REG_ADDR, health_irq)
@@ -700,12 +700,12 @@ async def test_integrated_health_failure_counters_and_irq(dut):
         and on["intr"] & health_irq
         and irq == 1
         and pulses
-        and limit <= on["rep_count"] < reset_limit
+        and limit <= on["rep_count"] <= limit + 2
         and on["total_fails"][0] >= 1,
         "a constant stream fails the repetition test at the programmed REPETITION_LIMIT, not "
         "the reset limit (entropy_source.rdl, HEALTH_TEST_CTRL; SP 800-90B 4.4.1): status "
         "bit 0, HEALTH_TEST_FAILED, irq, a status bit 0 pulse in two samples, "
-        "limit <= REPETITION_TEST_COUNT < reset limit, "
+        "limit <= REPETITION_TEST_COUNT <= limit + 2, "
         "REPCNT_TOTAL_FAILS >= 1",
         ht_ctrl=f"0x{readback:08x}",
         limit=limit,

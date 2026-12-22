@@ -27,9 +27,11 @@ Zero-delay ring oscillators carry no defined noise in simulation, so the bench
 drives the production DUT's noise lanes from a model seeded with the test seed
 (`dut_rosc_noise_inject`, selected while `dut_rosc_noise_inject_enable` is
 high, which `EntropySourceTb` sets from reset). The DUT generates its own stream
-from those lanes and passes its own boot health-test window. A test that needs
-a known stream holds lanes at a constant with the model's `stuck0`/`stuck1`
-lane modes (`EntropySourceTb.set_noise`). `dut_rosc_noise_detune` and
+from those lanes. The health tests reset to enabled, and
+`EntropySourceTb.configure_fast_path` disables them unless the caller passes
+`health_enable`. A test that needs a known stream holds lanes at a constant with
+the model's `stuck0`/`stuck1` lane modes (`EntropySourceTb.set_noise`).
+`dut_rosc_noise_detune` and
 `dut_rosc_shared_detune` are monitor taps of the DUT's `rosc_ctrl_o` detune
 controls.
 

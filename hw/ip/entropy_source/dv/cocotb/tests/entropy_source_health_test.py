@@ -436,12 +436,12 @@ async def test_3_1_3_register_monitoring_and_counters(dut):
     )
     chk(
         "HT-CSR-APT-MARKOV-LIVE",
-        apt_hi - apt_hi_before >= alternations // 2
-        and apt_lo - apt_lo_before >= alternations // 2
+        apt_hi - apt_hi_before == alternations // 2
+        and apt_lo - apt_lo_before == alternations // 2
         and count_01_delta >= (alternations - 1) // 2
         and count_10_delta >= (alternations - 1) // 2,
         f"{alternations} outputs on which every lane changes: the highest and lowest one-counts "
-        "rise by at least the ones outputs, and, with all lanes alternating together, the "
+        "rise by exactly the ones outputs, and, with all lanes alternating together, the "
         "highest and lowest alternation counts each by at least the whole pairs",
         apt_pattern_count_1bit=f"{apt_hi_before}->{apt_hi}",
         apt_pattern_count_2bit=f"{apt_lo_before}->{apt_lo}",
@@ -843,8 +843,9 @@ async def test_3_3_3_markov_test_failure(dut):
     chk(
         "HT-MARKOV-HI-FAIL",
         before_wrap == 0 and status == STATUS_MARKOV_HI,
-        "two switching pairs per lane exceed Markov high limit 1 at the window end and not "
-        "before it; low limit 0 does not fail",
+        "two switching sample pairs per lane (OpenTitan entropy_src theory of operation, "
+        "Markov Test) exceed Markov high limit 1 at the window end and not before it; low "
+        "limit 0 does not fail",
         status_before_window_end=before_wrap,
         status=status,
     )
@@ -865,7 +866,8 @@ async def test_3_3_3_markov_test_failure(dut):
         before_wrap == 0 and counts == (2, 0) and status == STATUS_MARKOV_HI | STATUS_MARKOV_LO,
         "with 16 lanes alternating and 16 constant the highest alternation count reads 2 and "
         "the lowest 0, so high limit 1 and low limit 1 both fail at the window end "
-        "(entropy_source.rdl MARKOV_TEST_COUNTS_0)",
+        "(entropy_source.rdl MARKOV_TEST_COUNTS_0; OpenTitan entropy_src theory of operation, "
+        "Markov Test: alternations are counted per sample pair)",
         status_before_window_end=before_wrap,
         counts=counts,
         status=status,
