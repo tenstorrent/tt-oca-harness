@@ -104,6 +104,14 @@ minor release it updates.
 
 ### Fixed
 
+- SEP `feat_ctrl_o`, `sep_fuse_dft_disable_o` and `smc_fuse_dft_disable_o`
+  were a combinational decode of the lifecycle state, the shadow fuses, the
+  DEMOTE bits and security disable, and leave the SMU as ports. The release of
+  the shadow map after every cold reset could glitch a feature enable or a fuse
+  DFT access path open for logic that samples them on another clock. Each
+  leaves `sep_lifecycle_ctrl` from a flop on `clk_i`, outside scan, one cycle
+  after the decode: `feat_ctrl_o` resets to all zeros and the fuse DFT
+  disables to 1 (#4170).
 - A single 8-byte access with AxCACHE bit 1 clear to a 32-bit SEP or SMC
   register block answered SLVERR with read data `0xBADCAB1EBADCAB1E`, as a debug
   system-bus read of a watchdog register pair did. The new
@@ -128,6 +136,12 @@ minor release it updates.
   until the next primary reset. The override select and value now cross into
   the SMC clock on their own synchronizers, and boot stall releases only on a
   selection that reads 0 on two consecutive SMC clocks (#4098).
+- Secure DMA: a start with no bytes left, `GO` with `INITIAL_TRANSFER` clear
+  after the chunk that completes `TOTAL_DATA_SIZE` or after `TOTAL_DATA_SIZE` is
+  lowered to the bytes already moved, moved one more beat for a copy or a
+  hardware-handshake start and set `DONE`, and for SHA-256/384/512 hung until
+  `ABORT` or changed the digest. It now ends in `ERROR_CODE.SIZE_ERROR` before
+  any read, write or SHA input, whatever the opcode (#4497).
 - The I3C controller wrote the ENTDAA Provisional ID into the DCT with
   PID[47:32] in `PID_LO` and PID[31:0] in `PID_HI`. Vendored i3c-core now pins
   tt-i3c-core `36206607`, which stores PID[47:16] in `PID_HI` and PID[15:0] in

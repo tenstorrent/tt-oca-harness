@@ -6,10 +6,11 @@
 // TDI that the SMC or SEP STAP host port receives. After the nonblocking
 // assignments of that time step, it samples those inputs and the outputs of
 // dtp_ext_jtag_ports_item, and publishes one item on item_ap. Changes in one
-// time step give one item. An input that holds an X or Z bit is a fatal
-// error. The monitor samples only in the build without the TAP, the one
-// build that passes these inputs to the outputs, and only publishes. The
-// cocotb twin is env/dtp_ext_jtag_ports_monitor.py.
+// time step give one item. The first time step gives no item: an output
+// can hold X there until the design's first evaluation. An input that holds
+// an X or Z bit is a fatal error. The monitor samples only in the build
+// without the TAP, the one build that passes these inputs to the outputs,
+// and only publishes. The cocotb twin is env/dtp_ext_jtag_ports_monitor.py.
 
 class dtp_ext_jtag_ports_monitor extends ocah_monitor;
   `uvm_component_utils(dtp_ext_jtag_ports_monitor)
@@ -48,6 +49,7 @@ class dtp_ext_jtag_ports_monitor extends ocah_monitor;
         or tb_vif.ext_jtag_smc_cpu_client_tdi or tb_vif.ext_jtag_sep_cpu_client_tap_ctrl
         or tb_vif.ext_jtag_sep_cpu_client_tdi or tb_vif.dbg_disable
         or scan_vif.jtag_stap_smc_host_tdi or scan_vif.jtag_stap_sep_host_tdi);
+      if ($realtime == 0) continue;
       uvm_wait_for_nba_region();
       item_ap.write(sample ());
     end

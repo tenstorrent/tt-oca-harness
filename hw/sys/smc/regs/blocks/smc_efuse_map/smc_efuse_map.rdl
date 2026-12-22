@@ -7,7 +7,11 @@
 addrmap smc_efuse_map {
 
     name = "Efuse address map of physical efuse macro";
-    desc = "Address map for efuse shadow registers providing access to various chip configuration and ID fields";
+    desc = "Address map for efuse shadow registers providing access to various chip configuration and ID fields.
+
+            Until fuse sensing completes, an access to the shadow map completes with SLVERR and read
+            data 0xBADCAB1E and changes no shadow word; with security disable asserted, accesses are
+            taken at once.";
 
     //////////////////////////
     // Register Definitions //
@@ -36,7 +40,10 @@ addrmap smc_efuse_map {
                 for the duration of the access. An attempted fuse program of a write-locked field,
                 or an attempted fuse read of a read-locked field, started through the eFuse
                 interface control registers is refused and sets
-                EFUSE_INTERFACE_CTRL_STATUS.efuse_req_error until it is cleared.";
+                EFUSE_INTERFACE_CTRL_STATUS.efuse_req_error until it is cleared.
+
+                Bits 63:16 are reserved lock slots 8-31. They store and read back set-only like
+                the declared lock bits, and no fuse field uses them.";
 
         field {
             sw = rw;
@@ -658,7 +665,7 @@ addrmap smc_efuse_map {
         field {
             sw = rw;
             hw = r;
-            desc = "When set, boot skips the SRAM auto-zero initialisation pass.";
+            desc = "When set, the production ROM clears the SRAM with the Memory Zeroer before use, as it does when the SRAM_AUTO_ZERO_DISABLE strap is set. Burn it when the hardware auto-zero pass is disabled; it does not affect that pass.";
         } sram_auto_zero_disable[7:7] = 0x0;
 
         field {

@@ -903,8 +903,11 @@ Observation probe groups:
   the BUSY rise after a GO or re-GO, which bounds the chunk stops of
   CHK-DMA-ZERO-CHUNK-STOP, the abort point of CHK-DMA-ZERO-ABORT and the
   re-GO of each multi-chunk window; `spi_lsio_trigger_probe_o`: the trigger
-  reads 1 before the handshake fill of CHK-DMA-ZERO-HS) and the FCOV sampler
-  (`u_sep_fcov`, which reads `spi_tx_qd_probe_o` and `dma_busy_probe_o`).
+  reads 1 before the handshake fill of CHK-DMA-ZERO-HS),
+  `sep_dma_no_bytes_left_start_test` (`spi_lsio_trigger_probe_o`: the trigger
+  level at each GO of CHK-DMA-NBL-HS and CHK-DMA-NBL-HS-WAIT) and the FCOV
+  sampler (`u_sep_fcov`, which reads `spi_tx_qd_probe_o` and
+  `dma_busy_probe_o`).
 * SPI host alert tap (`spi_alert_tx_probe_o[1:0]`): the `fatal_fault` alert
   sender output of the OpenTitan SPI host (`u_spi_host.alert_tx_o[0]`), bit 1
   `alert_p` and bit 0 `alert_n`. `sep_ot_spi_wrap` terminates the alert in a
@@ -961,7 +964,9 @@ Observation probe groups:
   CHK-DMA-ZERO-CONT-HS and CHK-DMA-ZERO-CONT-LOCK),
   `sep_outbound_contention_rand_test` (the AW and B handshakes of each DMA
   job, of each phase and of the run for CHK-B-COUNT, and `b_to_dma` of
-  CHK-RESP-ROUTE).
+  CHK-RESP-ROUTE), `sep_dma_no_bytes_left_start_test` (no AR or AW of a
+  refused start, and the AR and AW offsets of CHK-DMA-NBL-COPY-CONT and
+  CHK-DMA-NBL-HASH-CONT).
 * Secure DMA status tap (`dma_status_probe_o`): the stored level of each
   STATUS bit (BUSY, DONE, ABORTED, ERROR, SHA2_DIGEST_VALID, CHUNK_DONE) on
   each clock. Owners: `sep_dma_transfer_matrix_rand_test`,
@@ -969,7 +974,9 @@ Observation probe groups:
   `sep_dma_irq_error_lock_rand_test` (the
   DONE rise of the CHK-DMA-TIEOFF-BOTH window and its control, and the DONE or
   ERROR rise that ends each run of CHK-DMA-HASH-SLOW-B),
-  `sep_spi_dma_handshake_rand_test` (the BUSY rise of CTRL-DMA-CLR-BUS0).
+  `sep_spi_dma_handshake_rand_test` (the BUSY rise of CTRL-DMA-CLR-BUS0),
+  `sep_dma_no_bytes_left_start_test` (no ERROR rise in the wait of
+  CHK-DMA-NBL-HS-WAIT).
 * Crypto alert receiver probe (`crypto_alert_pulse_probe_o`): bit i is the
   alert pulse of receiver index i (`u_sep_crypto.crypto_alert_pulse`). Owners:
   `sep_pic_pending_map_walk_rand_test` (CHK-ALERT-IDX),
@@ -1289,7 +1296,7 @@ Observation probe groups:
    stub build. AxBURST, AxLOCK and AxQOS are graded against the core-complex port
    table of the EL2 Programmer's Reference Manual that
    `hw/sys/sep/doc/cpu.adoc` names; AxCACHE and AxREGION are graded against
-   `hw/sys/sep/doc/cpu.adoc:122-126`.
+   `hw/sys/sep/doc/cpu.adoc:123-127`.
    Owner: `sep_cpu_lsu_alias_window_twin_test` (CHK-CPU-AXBURST,
    CHK-CPU-AXLOCK, CHK-CPU-AXQOS, CHK-LSU-AXCACHE-MRAC, CHK-LSU-AXREGION),
    `sep_cpu_rom_ar_contention_test` (AR address, to count ROM stalls for

@@ -221,7 +221,7 @@ Checkers:
                   Contract: "configure `CLEAR_INTR_SRC`, `CLEAR_INTR_BUS`,
                   `INTR_SRC_ADDR` and `INTR_SRC_WR_VAL` for the connected host
                   port (`CLEAR_INTR_BUS` bit 0 = 1)"
-                  (``doc/programmer/src/sep-programming.adoc:809-812``); "DMA
+                  (``doc/programmer/src/sep-programming.adoc:817-820``); "DMA
                   issues writes with address from INTR_SRC_ADDR and write value
                   from INTR_SRC_WR_VAL corresponding to each bit set in this
                   register" (``vendor/lowRISC/opentitan/upstream/hw/ip/dma/data/
@@ -243,10 +243,10 @@ Checkers:
                   register" (``vendor/lowRISC/opentitan/upstream/hw/ip/dma/
                   data/dma.hjson:757-759``, CLEAR_INTR_SRC; NumIntClearSources
                   11, ``:28-33``), CLEAR_INTR_BUS "1: OT-internal crossbar"
-                  (``:773-775``) and ``hw/sys/sep/doc/dma.adoc:65-66`` (the
+                  (``:773-775``) and ``hw/sys/sep/doc/dma.adoc:66-67`` (the
                   internal host port is the only route). No source runs on
                   bus 0 here: a write there goes to the tied-off CTN port,
-                  which "does not complete" (``hw/sys/sep/doc/dma.adoc:74``),
+                  which "does not complete" (``hw/sys/sep/doc/dma.adoc:75``),
                   and neither the tap nor the SRAM word would see it; bus 0 is
                   graded for source 0 by CHK-DMA-CLR-BUS0. Every
                   clear address lies inside the enabled range. Controls:
@@ -277,7 +277,7 @@ Checkers:
                   data/dma.hjson:773-775``) and "Address-space ID ``0x7``
                   selects the core's internal host port, the only route in
                   this wrapper. The upstream SoC control and system ports are
-                  tied off" (``hw/sys/sep/doc/dma.adoc:65-66``), so a clear
+                  tied off" (``hw/sys/sep/doc/dma.adoc:66-67``), so a clear
                   write on bus 0 never reaches the host port. Control:
                   CHK-HS-CLR (bus 1, same tap and word),
                   ``CTRL-DMA-CLR-RANGE`` and ``CTRL-DMA-CLR-BUS0``: in the same
@@ -371,7 +371,7 @@ clear-unaligned runs):
   CHK-DMA-CLR-BUSERR clear-error run: the interrupt-clear run with
                   INTR_SRC_ADDR_0 at the base of the AXI extension aperture,
                   which leaves SEP on the extension port
-                  (``hw/sys/sep/doc/fabric.adoc:171-174``) that the bench ties
+                  (``hw/sys/sep/doc/fabric.adoc:172-175``) that the bench ties
                   to DECERR (``hw/sys/sep/doc/port_table.adoc:126``). The clear
                   write shows an AW at that address on the DMA master tap with
                   a DECERR B response; STATUS.ERROR reads 1 and
@@ -1438,7 +1438,7 @@ class sep_spi_dma_handshake_rand_test(sep_base_test):
                 self._ctrl_missing("CHK-DMA-CLR-BUS0", reach)
             self.logger.info("CTRL-DMA-CLR-BUS0 PASS seed=%d %s", cfg.seed, reach)
             line = (
-                f"contract=dma.hjson:773-775,hw/sys/sep/doc/dma.adoc:65-66 variant={variant} "
+                f"contract=dma.hjson:773-775,hw/sys/sep/doc/dma.adoc:66-67 variant={variant} "
                 f"clear_aw={len(clr_idx)} expect_aw=0 clear_word=0x{clr_rb:08x} "
                 f"expect=0x{self.sentinel:08x}"
             )
@@ -1632,7 +1632,7 @@ class sep_spi_dma_handshake_rand_test(sep_base_test):
         if rb != (0x1, 0x1, CLR_ERR_ADDR) or trig_high < 1:
             self._ctrl_missing("CHK-DMA-CLR-BUSERR", ctrl)
         line = (
-            f"contract=fabric.adoc:171-174,port_table.adoc:126,secure_dma.rdl:ERROR_CODE "
+            f"contract=fabric.adoc:172-175,port_table.adoc:126,secure_dma.rdl:ERROR_CODE "
             f"clear_addr=0x{CLR_ERR_ADDR:08x} clear_aw={len(idx)} "
             f"clear_b_resp={','.join(str(r) for r in resp) or '-'} "
             f"expect_resp={AXI_RESP_DECERR} error={st.error} "
