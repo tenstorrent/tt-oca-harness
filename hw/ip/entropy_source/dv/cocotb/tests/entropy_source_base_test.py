@@ -41,12 +41,21 @@ def reg_bit(fields: tuple, name: str) -> int:
     return reg_field(fields, name, -1) << next(f[1] for f in fields if f[0] == name)
 
 
-def chk(name: str, ok: bool, contract: str, **values) -> None:
-    """Raise on a failed check, else log the positive CHK line with the graded values."""
+def _tagged(tag: str, name: str, ok: bool, contract: str, values: dict) -> None:
     detail = " ".join(f"{key}={value}" for key, value in values.items())
     if not ok:
-        raise AssertionError(f"CHK-{name} FAIL: {contract} {detail}")
-    cocotb.log.info("CHK-%s PASS: %s %s", name, contract, detail)
+        raise AssertionError(f"{tag}-{name} FAIL: {contract} {detail}")
+    cocotb.log.info("%s-%s PASS: %s %s", tag, name, contract, detail)
+
+
+def chk(name: str, ok: bool, contract: str, **values) -> None:
+    """Raise on a failed check, else log the positive CHK line with the graded values."""
+    _tagged("CHK", name, ok, contract, values)
+
+
+def ctrl(name: str, ok: bool, contract: str, **values) -> None:
+    """Raise on a failed precondition, else log the positive CTRL line."""
+    _tagged("CTRL", name, ok, contract, values)
 
 
 ALL_LANES = reg_field(reg.ENTROPY_SOURCE_RING_OSC_ENABLE_REG_FIELDS, "ENABLE", -1)
@@ -244,6 +253,7 @@ __all__ = [
     "ROSC_SAMPLE_PERIOD_NS",
     "EntropySourceTb",
     "chk",
+    "ctrl",
     "random_seed",
     "reg_bit",
     "reg_field",

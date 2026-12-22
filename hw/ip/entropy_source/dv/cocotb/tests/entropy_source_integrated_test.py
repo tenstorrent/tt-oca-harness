@@ -22,6 +22,7 @@ from entropy_source_base_test import (
     reg_field,
     reg_pack,
 )
+from entropy_source_scenarios import bypass_words, count_high, reset_dut, wait_boot
 from models.entropy_conditioning_model import EntropyBiwModel
 
 INTR = reg.ENTROPY_SOURCE_INTR_STATUS_REG_FIELDS
@@ -60,16 +61,6 @@ def _fifo_rptr(status: int) -> int:
 
 FIFO_DEPTH = _fifo_rptr(-1) + 1
 LANE_COUNT = ALL_LANES.bit_length()
-
-
-def _bypass_words(window: int, decorrelator_div: int, rate: int = 0) -> int:
-    """Stream pushes in a window of clk_i cycles in compressor bypass.
-
-    The decorrelator outputs every SAMPLE_CLK_DIV+1 cycles (architecture.adoc, Decorrelation
-    and BIW Mixing); DOWNSAMPLE_RATE=N keeps every (N+1)th output and each kept output is
-    written as three words (entropy_source.rdl, CTRL).
-    """
-    return 3 * (window // ((decorrelator_div + 1) * (rate + 1)))
 
 
 async def _wait_fifo_level(
@@ -111,32 +102,6 @@ async def _wait_status_bit(
         polls=cycles,
     )
     return status
-
-
-async def _wait_boot(tb: EntropySourceTb, cycles: int = 5000) -> None:
-    for _ in range(cycles):
-        if int(tb.dut.dut_boot_phase_done.value):
-            return
-        await ClockCycles(tb.dut.clk, 1)
-    raise AssertionError("integrated entropy-source boot gate did not open")
-
-
-async def _reset(tb: EntropySourceTb) -> None:
-    tb.dut.rst_n.value = 0
-    await ClockCycles(tb.dut.clk, 5)
-    tb.dut.rst_n.value = 1
-    await ClockCycles(tb.dut.clk, 5)
-
-
-async def _count_high(tb: EntropySourceTb, signal, cycles: int) -> int:
-    """Count clk_i cycles in which a 1-bit port is high."""
-    count = 0
-    for _ in range(cycles):
-        await RisingEdge(tb.dut.clk)
-        await ReadOnly()
-        count += int(signal.value)
-    await FallingEdge(tb.dut.clk)
-    return count
 
 
 async def _count_transitions(tb: EntropySourceTb, signal, cycles: int) -> int:
@@ -184,7 +149,7 @@ async def test_integrated_entropy_stream_and_fifo_csr(dut):
     await tb.configure_fast_path(fifo_enable=False)
     overflow = reg_bit(INTR, "FIFO_OVERFLOW")
     await tb.seq.write(reg.INTR_ENABLE_REG_ADDR, overflow)
-    await _wait_boot(tb)
+    await wait_boot(tb)
     await tb.seq.write(reg.INTR_STATUS_REG_ADDR, overflow)
     before = await tb.seq.read(reg.INTR_STATUS_REG_ADDR)
 
@@ -282,9 +247,9 @@ async def test_integrated_fifo_enable_and_underflow_irq(dut):
     tb = EntropySourceTb(dut, "integrated_fifo_enable_and_underflow_irq")
     await tb.start(disable_dut=False)
     await tb.configure_fast_path(fifo_enable=False)
-    await _wait_boot(tb)
+    await wait_boot(tb)
 
-    pushes = await _count_high(tb, dut.entropy_stream_valid, 64)
+    pushes = await count_high(tb, dut.entropy_stream_valid, 64)
     level = _fifo_level(await tb.seq.read(reg.FIFO_STATUS_REG_ADDR))
     chk(
         "FIFO-WRITE-GATE-CLOSED",
@@ -298,7 +263,7 @@ async def test_integrated_fifo_enable_and_underflow_irq(dut):
     await _wait_fifo_level(tb, 4)
     await tb.seq.write(reg.FIFO_CTRL_REG_ADDR, FIFO_OFF)
     frozen = _fifo_level(await tb.seq.read(reg.FIFO_STATUS_REG_ADDR))
-    pushes = await _count_high(tb, dut.entropy_stream_valid, 64)
+    pushes = await count_high(tb, dut.entropy_stream_valid, 64)
     level = _fifo_level(await tb.seq.read(reg.FIFO_STATUS_REG_ADDR))
     chk(
         "FIFO-WRITE-GATE-REOPEN",
@@ -349,7 +314,7 @@ async def test_integrated_fifo_access_gate(dut):
     tb = EntropySourceTb(dut, "integrated_fifo_access_gate")
     await tb.start(disable_dut=False)
     await tb.configure_fast_path()
-    await _wait_boot(tb)
+    await wait_boot(tb)
     fifos = {
         "main": (reg.FIFO_STATUS_REG_ADDR, reg.FIFO_RDATA_REG_ADDR, reg.FIFO_CTRL_REG_ADDR),
         "biw": (reg.BIW_OBS_STATUS_REG_ADDR, reg.BIW_OBS_RDATA_REG_ADDR, reg.BIW_OBS_CTRL_REG_ADDR),
@@ -535,7 +500,7 @@ async def test_integrated_fifo_pointer_fault_irq(dut):
     )
 
     dut.fifo_pointer_fault_inject.value = 0
-    await _reset(tb)
+    await reset_dut(tb)
     status = await tb.seq.read(reg.INTR_STATUS_REG_ADDR)
     irq = int(dut.irq.value)
     chk(
@@ -701,9 +666,9 @@ async def test_integrated_health_test_off_in_compressor_bypass(dut):
     await tb.seq.write(reg.INTR_STATUS_REG_ADDR, health_irq)
     before = [await tb.seq.read(address) for address in TOTAL_FAILS]
     # The window is 4 outputs, so this span holds many window wraps.
-    pushes = await _count_high(tb, dut.entropy_stream_valid, window)
+    pushes = await count_high(tb, dut.entropy_stream_valid, window)
     after = await _health_csrs(tb)
-    expected = _bypass_words(window, decorrelator_div)
+    expected = bypass_words(window, decorrelator_div)
     chk(
         "HT-BYPASS-OFF",
         abs(pushes - expected) <= 3
@@ -843,7 +808,7 @@ async def test_integrated_sha_status_progress(dut):
     tb = EntropySourceTb(dut, "integrated_sha_status_progress")
     await tb.start(disable_dut=False)
     await tb.configure_fast_path(bypass_compressor=False)
-    await _wait_boot(tb)
+    await wait_boot(tb)
 
     sha_status = reg.ENTROPY_SOURCE_SHA256_STATUS_REG_FIELDS
     polled = []
@@ -937,7 +902,7 @@ async def test_integrated_debug_monitor_csr_path(dut):
             reg_pack(debug, SELECT_SIGNAL=select, SELECT_FREQ_DIV=divider),
         )
         if lane_divide is None:
-            high = await _count_high(tb, dut.signal_monitor, window)
+            high = await count_high(tb, dut.signal_monitor, window)
             chk(
                 "DEBUG-MONITOR-LOW",
                 high == 0,
@@ -972,13 +937,13 @@ async def test_integrated_downsample_rate(dut):
     window = 1024
 
     for rate in (0, 7):
-        await _reset(tb)
+        await reset_dut(tb)
         await tb.configure_fast_path(
             downsample=rate, fifo_enable=False, decorrelator_div=decorrelator_div
         )
-        await _wait_boot(tb)
-        pushes = await _count_high(tb, dut.entropy_stream_valid, window)
-        expected = _bypass_words(window, decorrelator_div, rate)
+        await wait_boot(tb)
+        pushes = await count_high(tb, dut.entropy_stream_valid, window)
+        expected = bypass_words(window, decorrelator_div, rate)
         chk(
             "DOWNSAMPLE",
             abs(pushes - expected) <= 3,

@@ -70,9 +70,10 @@ Tests
 * `entropy_source_register_walk_test` and `entropy_source_axi_random_test` —
   generated CSR-map walking and randomized AXI4-Lite transactions.
 * `entropy_source_decorrelator_modes_test` — bypass-mask classes, sampling
-  rates, and byte masks against the decorrelator model, and the production
-  DUT's BIW word on `FIFO_RDATA` for lane patterns whose result does not depend
-  on which lanes feed each `gf_muladd` input. The lane-to-byte assignment has no
+  rates, byte masks, a bypass change between enables and disable, graded on the
+  standalone leaf decorrelators against the decorrelator model every cycle; and
+  the production DUT's BIW word on `FIFO_RDATA` for lane patterns whose result
+  does not depend on which lanes feed each `gf_muladd` input. The lane-to-byte assignment has no
   specification source, so the test logs it and does not grade it.
 * `entropy_source_fifo_test` — ordering, wraparound, simultaneous traffic,
   flush, overflow, underflow, parity, hardened pointer operation, and security
@@ -87,13 +88,18 @@ Tests
   sample-clock division.
 * `entropy_source_debug_monitor_test` — signal selection and divider
   boundaries.
-* `entropy_source_downsample_rate_test` — CSR-controlled decorrelator
-  downsampling.
-* `entropy_source_pipeline_integration_test` and
-  `entropy_source_conditioning_test` — decorrelator-to-FIFO data flow (the
-  model packs the observed samples in the compressor-bypass word order),
-  SHA-256 conditioning, bypass, an enable cleared mid-block, and status
-  counters.
+* `entropy_source_downsample_rate_test` — `CTRL.DOWNSAMPLE_RATE` storage, the
+  leaf decorrelator divider, and on the production DUT the compressor-bypass
+  stream push count for rates 0, 1 and 7.
+* `entropy_source_pipeline_integration_test` — on the production DUT, the
+  decorrelator, BIW, SHA-256 and FIFO path graded as digest words on
+  `FIFO_RDATA` with every lane carrying the same constant stream, which cannot
+  show word loss or reordering within a SHA block, the BIW byte order, or the
+  SHA input byte order; and leaf legs that
+  chain the standalone decorrelator, SHA-256 and FIFO leaves through the bench
+  (the model packs the observed samples in the compressor-bypass word order).
+* `entropy_source_conditioning_test` — SHA-256 conditioning, bypass, an enable
+  cleared mid-block, and status counters.
 * `entropy_source_integrated_test` — production-DUT entropy generation,
   compressor-bypass FIFO byte and word order, AXI4-Lite FIFO auto-pop and write
   gating, the FIFO access gate (`fifo_access_en_i`) on all three readable

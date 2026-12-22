@@ -581,7 +581,9 @@ async def test_3_2_1_health_tests_with_decorrelation(dut):
     # bit repeats; a bypassed chain emits a constant byte, whose second sample fails at
     # repetition limit 2.
     gen_fields = reg.ENTROPY_SOURCE_GENERATOR_0_HEALTH_STATUS_REG_FIELDS
-    gen_status = [reg.GENERATOR_0_HEALTH_STATUS_REG_ADDR + 4 * lane for lane in range(LANE_COUNT)]
+    gen_status = [
+        getattr(reg, f"GENERATOR_{lane}_HEALTH_STATUS_REG_ADDR") for lane in range(LANE_COUNT)
+    ]
     gen_limit = 2
     gen_period = SR_LENGTH
     gen_outputs = 8
@@ -1101,7 +1103,9 @@ async def _autotune_leg(
     """Hold one seeded lane at a constant so its own test fails, with AUTOTUNE_ENABLE set.
 
     The failing lane latches its GENERATOR_i_HEALTH_STATUS bit and its detune toggles on the
-    failure's rising edge (architecture.adoc, Noise Generation). Unbiased lanes are logged.
+    failure's rising edge: Entropy_Noise_Source_for_TRNG.pdf p.11 ("test fail transitions are
+    not level sensitive but rather sensitive to test failure positive assertion") and the
+    "toggles on fail" label in entropy-source-rosc-complex.svg. Unbiased lanes are logged.
     """
     tb = await _start(dut, name)
     lane = random_seed() % LANE_COUNT
@@ -1118,18 +1122,19 @@ async def _autotune_leg(
     )
     edges = tb.count_detune_edges()
     tb.set_noise({lane: mode})
-    lane_status_addr = reg.GENERATOR_0_HEALTH_STATUS_REG_ADDR + 4 * lane
+    lane_status_addr = getattr(reg, f"GENERATOR_{lane}_HEALTH_STATUS_REG_ADDR")
     status = await _wait_reg_bits(tb, lane_status_addr, status_bit)
     chk(
         "HT-AUTOTUNE",
         status & status_bit and edges[lane] >= 1,
-        f"{name}: a lane held at {mode} fails its own test and its detune toggles",
+        f"{name}: a lane held at {mode} fails its own test and its detune toggles "
+        "(Entropy_Noise_Source_for_TRNG.pdf p.11; entropy-source-rosc-complex.svg)",
         lane=lane,
         lane_status=f"0x{status:02x}",
         detune_edges=edges[lane],
     )
     others = [
-        await tb.seq.read(reg.GENERATOR_0_HEALTH_STATUS_REG_ADDR + 4 * other)
+        await tb.seq.read(getattr(reg, f"GENERATOR_{other}_HEALTH_STATUS_REG_ADDR"))
         for other in range(LANE_COUNT)
     ]
     cocotb.log.info(
@@ -1196,6 +1201,13 @@ async def test_3_7_4_autotune_markov_test(dut):
 
 @cocotb.test()
 async def test_tune_fsm_edge_semantics(dut):
+    """The tune FSM toggles on a health-error rising edge only.
+
+    Entropy_Noise_Source_for_TRNG.pdf p.11: "test fail transitions are not level sensitive but
+    rather sensitive to test failure positive assertion", and the FSM stays in the new state
+    until the next failure assertion; entropy-source-rosc-complex.svg labels the FSM "toggles on
+    fail".
+    """
     await _start(dut, "tune_fsm_edges")
     initial = int(dut.tune_state.value)
 
@@ -1214,6 +1226,7 @@ async def test_tune_fsm_edge_semantics(dut):
     chk(
         "HT-TUNE-EDGE",
         toggled != initial and held_high == toggled and held_low == toggled,
-        "the tune FSM toggles on the rising edge only, not while the error is held or falls",
+        "the tune FSM toggles on the rising edge only, not while the error is held or falls "
+        "(Entropy_Noise_Source_for_TRNG.pdf p.11; entropy-source-rosc-complex.svg)",
         states=(initial, toggled, held_high, held_low),
     )

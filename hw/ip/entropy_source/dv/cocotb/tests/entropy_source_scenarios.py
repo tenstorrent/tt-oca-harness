@@ -8,7 +8,7 @@ from collections.abc import Iterable
 
 import cocotb
 import entropy_source_reg as reg
-from cocotb.triggers import ClockCycles, FallingEdge, RisingEdge, Timer
+from cocotb.triggers import ClockCycles, FallingEdge, ReadOnly, RisingEdge, Timer
 from entropy_source_base_test import ALL_LANES, EntropySourceTb, chk, reg_field, reg_pack
 from models.entropy_conditioning_model import (
     EntropyBiwModel,
@@ -35,6 +35,42 @@ BIW_LEVEL_POLLS = 5000
 BIW_EQUAL_LANE_MASK = 0x57
 
 
+def bypass_words(window: int, decorrelator_div: int, rate: int = 0) -> int:
+    """Stream pushes in a window of clk_i cycles in compressor bypass.
+
+    The decorrelator outputs every SAMPLE_CLK_DIV+1 cycles (architecture.adoc, Decorrelation
+    and BIW Mixing); DOWNSAMPLE_RATE=N keeps every (N+1)th output and each kept output is
+    written as three words (entropy_source.rdl, CTRL).
+    """
+    return 3 * (window // ((decorrelator_div + 1) * (rate + 1)))
+
+
+async def wait_boot(tb: EntropySourceTb, cycles: int = 5000) -> None:
+    for _ in range(cycles):
+        if int(tb.dut.dut_boot_phase_done.value):
+            return
+        await ClockCycles(tb.dut.clk, 1)
+    raise AssertionError("integrated entropy-source boot gate did not open")
+
+
+async def reset_dut(tb: EntropySourceTb) -> None:
+    tb.dut.rst_n.value = 0
+    await ClockCycles(tb.dut.clk, 5)
+    tb.dut.rst_n.value = 1
+    await ClockCycles(tb.dut.clk, 5)
+
+
+async def count_high(tb: EntropySourceTb, signal, cycles: int) -> int:
+    """Count clk_i cycles in which a 1-bit port is high."""
+    count = 0
+    for _ in range(cycles):
+        await RisingEdge(tb.dut.clk)
+        await ReadOnly()
+        count += int(signal.value)
+    await FallingEdge(tb.dut.clk)
+    return count
+
+
 async def run_decorrelator_scenario(
     tb: EntropySourceTb,
     *,
@@ -46,10 +82,15 @@ async def run_decorrelator_scenario(
     noise: EntropyNoiseModel | None = None,
     model: EntropyDecorrelatorModel | None = None,
     preserve_state: bool = False,
+    leg: str = "decorrelator",
 ) -> tuple[int, list[int]]:
-    """Drive all 12 leaf decorrelators and compare every valid sample.
+    """Drive all 12 leaf decorrelators and grade every cycle against the decorrelator model.
 
-    Return the comparison count and the observed 96-bit samples, lane i in bits [8i +: 8].
+    Each cycle the valid strobes and, on a valid cycle, the 96-bit sample must equal the
+    model; the strobes must number cycles // (divider + 1), since the counter holds at zero
+    while disabled and a byte follows every divider + 1 enabled cycles (architecture.adoc,
+    Decorrelation and BIW Mixing). CHK-DECOR-MODEL logs the counts. Return the comparison
+    count and the observed 96-bit samples, lane i in bits [8i +: 8].
     """
     dut = tb.dut
     if noise is None:
@@ -77,8 +118,11 @@ async def run_decorrelator_scenario(
     dut.decor_enable.value = 0xFFF
 
     comparisons = 0
+    valid_mismatches = 0
+    sample_mismatches = 0
+    first_mismatch = None
     samples: list[int] = []
-    for _ in range(cycles):
+    for cycle in range(cycles):
         word = noise.step_all()
         dut.decor_noise.value = word
         model.step_all(word)
@@ -86,18 +130,40 @@ async def run_decorrelator_scenario(
         await FallingEdge(dut.clk)
         valid = int(dut.decor_valid.value)
         expected_valid = sum(model.output_valid(lane) << lane for lane in range(12))
-        assert valid == expected_valid
+        if valid != expected_valid:
+            valid_mismatches += 1
+            first_mismatch = first_mismatch or (
+                f"cycle {cycle} valid 0x{valid:03x} expected 0x{expected_valid:03x}"
+            )
         if valid:
             observed = int(dut.decor_samples.value)
             expected = model.get_all_outputs()
-            assert observed == expected, (
-                f"decor samples expected 0x{expected:024x}, observed 0x{observed:024x}"
-            )
+            if observed != expected:
+                sample_mismatches += 1
+                first_mismatch = first_mismatch or (
+                    f"cycle {cycle} sample 0x{observed:024x} expected 0x{expected:024x}"
+                )
             comparisons += 1
             samples.append(observed)
 
     dut.decor_enable.value = 0
-    assert comparisons > 0
+    expected_count = cycles // (divider + 1)
+    chk(
+        "DECOR-MODEL",
+        valid_mismatches == 0 and sample_mismatches == 0 and comparisons == expected_count,
+        "every valid strobe and sample equals the decorrelator model, one sample per "
+        "SAMPLE_CLK_DIV+1 enabled cycles (architecture.adoc, Decorrelation and BIW Mixing)",
+        leg=leg,
+        bypass_mask=f"0x{bypass_mask:03x}",
+        divider=divider,
+        byte_mask=f"0x{byte_mask:02x}",
+        cycles=cycles,
+        expected=expected_count,
+        compared=comparisons,
+        valid_mismatches=valid_mismatches,
+        sample_mismatches=sample_mismatches,
+        first_mismatch=first_mismatch,
+    )
     return comparisons, samples
 
 
@@ -255,7 +321,7 @@ async def sha_condition_words(
     *,
     enable: bool,
 ) -> list[int]:
-    """Feed words through the production conditioner and collect outputs."""
+    """Feed words through the standalone SHA-256 leaf and collect its outputs."""
     dut = tb.dut
     words = list(words)
     dut.sha_enable.value = int(enable)
