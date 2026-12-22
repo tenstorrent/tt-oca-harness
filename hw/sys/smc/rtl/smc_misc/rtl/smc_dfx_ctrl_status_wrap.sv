@@ -49,16 +49,13 @@ module smc_dfx_ctrl_status_wrap (
   dfx_ctrl_status_reg_pkg::dfx_ctrl_status__in_t  dfx_csr_hwif_in;
   dfx_ctrl_status_reg_pkg::dfx_ctrl_status__out_t dfx_csr_hwif_out;
 
-  // The STATUS_SMU fields are sticky, so the synchronizer resets with them rather than
-  // passing a power-on value into a sticky bit.
   logic mem_repair_done_sync, mem_repair_success_sync, mem_repair_abort_sync;
   logic mbist_done_sync, mbist_pass_sync, mbist_abort_sync;
 
-  prim_sync3r #(
+  prim_sync3 #(
     .WIDTH(6)
   ) u_status_sync (
     .clk_i (clk_i),
-    .rst_ni(rst_ni),
     .d_i   ({mem_repair_done_i, mem_repair_success_i, mem_repair_abort_i,
              mbist_done_i, mbist_pass_i, mbist_abort_i}),
     .q_o   ({mem_repair_done_sync, mem_repair_success_sync, mem_repair_abort_sync,
