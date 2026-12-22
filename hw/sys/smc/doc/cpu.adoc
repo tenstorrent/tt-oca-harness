@@ -610,6 +610,10 @@ block the gateway when it clears the interrupt on the clock edge that samples it
 After a hart reset, firmware writes the source ID to the claim/complete
 register of a context that has the source enabled, which clears the gateway.
 
+A reset that also resets the uncore, such as a warm reset, clears the PLIC
+gateways and needs no such step. A core reset that leaves the uncore
+running, including a debugger hart reset, does not.
+
 [[smc-debug-transport-module]]
 === Debug Transport Module
 
