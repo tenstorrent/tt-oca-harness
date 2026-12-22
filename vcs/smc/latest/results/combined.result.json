@@ -8,51 +8,51 @@
     "run_dir": "vcs/smc/runs/combined"
   },
   "coverage": {
-    "comparison_key": "COVCMP-61fd165ae296d7e5",
+    "comparison_key": "COVCMP-60cf2c458b3232cc",
     "details_available": true,
     "effective_metrics": {
-      "assertion": 97.48,
-      "branch": 98.6,
-      "condition": 97.97,
-      "fsm_state": 90.27,
-      "functional": 87.87,
-      "line": 99.67,
-      "toggle": 93.84,
-      "user": 98.7132
+      "assertion": 98.85,
+      "branch": 98.64,
+      "condition": 98.61,
+      "fsm_state": 84.8,
+      "functional": 92.98,
+      "line": 99.65,
+      "toggle": 92.49,
+      "user": 99.2754
     },
     "holes_summary": {
       "accepted": 0,
       "by_category": {
-        "user": 7
+        "user": 4
       },
       "by_disposition": {
-        "cover": 7
+        "cover": 4
       },
       "by_metric": {
-        "user": 7
+        "user": 4
       },
       "by_status": {
-        "open": 7
+        "open": 4
       },
       "details_available": true,
       "hole_group_count": 0,
-      "native_point_count": 7,
+      "native_point_count": 4,
       "observations_complete": false,
-      "open": 7,
-      "unclassified": 7
+      "open": 4,
+      "unclassified": 4
     },
     "manifest": "artifacts/smc/coverage/coverage.json",
     "policy_application": "artifacts/smc/coverage/report/policy-application.json",
     "policy_thresholds": [],
     "raw_metrics": {
-      "assertion": 94.3,
-      "branch": 94.74,
-      "condition": 85.25,
-      "fsm_state": 56.09,
-      "functional": 76.15,
-      "line": 98.44,
-      "toggle": 72.67,
-      "user": 98.7132
+      "assertion": 95.21,
+      "branch": 94.8,
+      "condition": 86.0,
+      "fsm_state": 58.61,
+      "functional": 81.11,
+      "line": 98.51,
+      "toggle": 73.58,
+      "user": 99.2754
     },
     "report": "artifacts/smc/coverage/report",
     "source_manifest": "vcs/smc/runs/combined/cov/coverage.json",
@@ -64,16 +64,16 @@
     "target": "default",
     "threshold": 0.0,
     "threshold_met": true,
-    "total_percent": 95.1
+    "total_percent": 95.15
   },
   "failure_buckets": [],
   "flow": "smc",
   "framework": "",
-  "generated_at": "2026-12-01T14:16:25+00:00",
+  "generated_at": "2026-12-22T12:05:15+00:00",
   "git": {
     "branch": "main",
-    "sha": "3bfd9c762ada3590eb1a24929207e8215b4d862b",
-    "short_sha": "3bfd9c7"
+    "sha": "41e352feb806b4ddbcae1ea71194c22e7411ade4",
+    "short_sha": "41e352f"
   },
   "junit_xml": {
     "missing": 0,
@@ -82,10 +82,10 @@
   "kind": "dv",
   "run_metadata": {
     "executor": "local",
-    "generated_at": "2026-12-01T14:16:22.049830+00:00",
+    "generated_at": "2026-12-22T12:05:10.917467+00:00",
     "git": {
       "branch": "main",
-      "commit": "3bfd9c762ada3590eb1a24929207e8215b4d862b",
+      "commit": "41e352feb806b4ddbcae1ea71194c22e7411ade4",
       "dirty": "false"
     },
     "label": "combine",
@@ -103,16 +103,16 @@
   "status": "FAIL",
   "tests": {
     "completed": true,
-    "failing": 38,
-    "pass_rate": 94.73,
-    "passing": 683,
-    "total": 721
+    "failing": 6,
+    "pass_rate": 99.19,
+    "passing": 738,
+    "total": 744
   },
   "tests_detail": [],
   "timing": {
-    "duration_sec": 57.627,
-    "end_time": "2026-12-01T14:16:21.666594+00:00",
-    "start_time": "2026-12-01T14:15:24.020474+00:00"
+    "duration_sec": 34.593,
+    "end_time": "2026-12-22T12:05:10.077358+00:00",
+    "start_time": "2026-12-22T12:04:35.464006+00:00"
   },
   "tool": "vcs"
 }
