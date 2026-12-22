@@ -398,13 +398,13 @@ async def test_3_1_3_register_monitoring_and_counters(dut):
         "HT-CSR-APT-MARKOV",
         set(constant) == {STUCK1_WORD}
         and before_enable > 0
-        and counted > 0
+        and counted >= outputs
         and apt_hi == counted
         and apt_lo == 0
         and count_01 == 0,
-        f"every word recorded is 0x{STUCK1_WORD:08X}: the highest one-count equals the words "
-        "taken since the enable (entropy_source.rdl APT_PATTERN_COUNT_1BIT), the lowest (a 0 "
-        "bit) is 0, and no lane alternates",
+        f"every word recorded is 0x{STUCK1_WORD:08X}: at least {outputs} words are taken since "
+        "the enable and the highest one-count equals their number (entropy_source.rdl "
+        "APT_PATTERN_COUNT_1BIT), the lowest (a 0 bit) is 0, and no lane alternates",
         words=counted,
         apt_pattern_count_1bit=apt_hi,
         apt_pattern_count_2bit=apt_lo,
