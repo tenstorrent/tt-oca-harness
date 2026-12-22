@@ -277,14 +277,19 @@ async def test_integrated_fifo_enable_and_underflow_irq(dut):
     await _drain(tb)
     underflow = reg_bit(INTR, "FIFO_UNDERFLOW")
     await tb.seq.write(reg.INTR_ENABLE_REG_ADDR, underflow)
+    before = await tb.seq.read(reg.INTR_STATUS_REG_ADDR)
+    irq_before = int(dut.irq.value)
     await tb.seq.read(reg.FIFO_RDATA_REG_ADDR)
     await ClockCycles(dut.clk, 2)
     status = await tb.seq.read(reg.INTR_STATUS_REG_ADDR)
     irq = int(dut.irq.value)
     chk(
         "FIFO-UNDERFLOW",
-        bool(status & underflow) and irq == 1,
-        "a FIFO_RDATA read of the empty FIFO sets INTR_STATUS.FIFO_UNDERFLOW and irq",
+        not before & underflow and irq_before == 0 and bool(status & underflow) and irq == 1,
+        "a FIFO_RDATA read of the empty FIFO sets INTR_STATUS.FIFO_UNDERFLOW and irq; both "
+        "clear before",
+        before=f"0x{before:08x}",
+        irq_before=irq_before,
         intr=f"0x{status:08x}",
         irq=irq,
     )
@@ -483,7 +488,8 @@ async def test_integrated_fifo_pointer_fault_irq(dut):
     chk(
         "FIFO-PTR-FAULT",
         not before & fifo_error and status & fifo_error and irq == 1,
-        "a hardened-pointer fault sets INTR_STATUS.FIFO_ERROR and irq; clear before",
+        "a forced pointer-error detect in the output FIFO sets INTR_STATUS.FIFO_ERROR and irq; "
+        "the status bit is clear before",
         before=f"0x{before:08x}",
         after=f"0x{status:08x}",
         irq=irq,
@@ -536,7 +542,7 @@ async def test_integrated_fifo_parity_fault_irq(dut):
     before_read = await tb.seq.read(reg.INTR_STATUS_REG_ADDR)
     cocotb.log.info(
         "OBS-FIFO-PARITY-READ-TRIGGER: INTR_STATUS=0x%08x with the corrupted head word unread; "
-        "architecture.adoc:147 does not state when FIFO_ERROR is set",
+        'architecture.adoc:147 states "parity verification on reads"',
         before_read,
     )
     await tb.seq.read(reg.FIFO_RDATA_REG_ADDR)
@@ -729,6 +735,8 @@ async def test_integrated_autotune_failure_irq(dut):
     )
     readback = await tb.seq.read(reg.CTRL_REG_ADDR)
     edges = tb.count_detune_edges()
+    before = await tb.seq.read(reg.INTR_STATUS_REG_ADDR)
+    irq_before = int(dut.irq.value)
     tb.set_noise({lane: "stuck0"})
     status = await _wait_status_bit(
         tb,
@@ -740,10 +748,17 @@ async def test_integrated_autotune_failure_irq(dut):
     lane_status = [await tb.seq.read(address) for address in LANE_STATUS_ADDRS]
     chk(
         "AUTOTUNE-ON",
-        readback == ctrl and irq == 1 and lane_status[lane] & 1 and edges[lane] >= 1,
+        readback == ctrl
+        and not before & autotune_irq
+        and irq_before == 0
+        and irq == 1
+        and lane_status[lane] & 1
+        and edges[lane] >= 1,
         "with AUTOTUNE_ENABLE a stuck lane fails its repetition test, its detune toggles and "
-        "AUTOTUNE_FAIL and irq rise",
+        "AUTOTUNE_FAIL and irq rise from clear",
         lane=lane,
+        before=f"0x{before:08x}",
+        irq_before=irq_before,
         intr=f"0x{status:08x}",
         irq=irq,
         lane_status=f"0x{lane_status[lane]:02x}",
@@ -864,15 +879,17 @@ async def test_integrated_sha_status_progress(dut):
     chk(
         "SHA-PROGRESS",
         drained
-        and max(input_counts) >= 8
+        and max(input_counts) >= 15
         and output_counts[start : start + 9] == list(range(8, -1, -1))
         and csr_advanced
         and csr_busy_reads > 0
         and bool(csr_output_counts)
         and not status & (reg_bit(sha_status, "BUSY") | reg_bit(sha_status, "OUTPUT_COUNT")),
-        "the DUT stream fills the SHA-256 block and the whitener output count (probe) walks 8 "
-        f"to 0 within {cycles} cycles; SHA256_STATUS read over AXI shows INPUT_COUNT "
-        "advancing, BUSY set and OUTPUT_COUNT in 1..8; BUSY and OUTPUT_COUNT read 0 after",
+        "the DUT stream fills the 16-word SHA-256 block, so the input count (probe) reaches "
+        "15 before the 16th word wraps it, and the whitener output count (probe) walks 8 to 0 "
+        f"within {cycles} cycles (architecture.adoc:143, entropy_source.rdl INPUT_COUNT); "
+        "SHA256_STATUS read over AXI shows INPUT_COUNT advancing, BUSY set and OUTPUT_COUNT "
+        "in 1..8; BUSY and OUTPUT_COUNT read 0 after",
         drained=int(drained),
         max_input_count=max(input_counts),
         output_counts=output_counts[start : start + 9],
@@ -886,10 +903,12 @@ async def test_integrated_sha_status_progress(dut):
 
 @cocotb.test()
 async def test_integrated_debug_monitor_csr_path(dut):
-    """DEBUG_CTRL selects the observed signal and divides it by 2^SELECT_FREQ_DIV.
+    """signal_monitor follows the DEBUG_CTRL selection and divider.
 
-    Every lane samples the bench sample clock undivided, so a selected sample clock makes one
-    transition per half period. Unlisted selections hold the output low.
+    Every lane samples the bench sample clock, which makes one transition per half period, and
+    lanes 0, 1 and 2 divide it by 2, 4 and 1. The legs observe those three sample clocks with
+    SELECT_FREQ_DIV 0, lane 0 also with 3, and unlisted selection 12, which holds the output
+    low.
     """
     tb = EntropySourceTb(dut, "integrated_debug_monitor_csr_path")
     await tb.start(disable_dut=False)
@@ -898,25 +917,24 @@ async def test_integrated_debug_monitor_csr_path(dut):
     osc_enable = reg.ENTROPY_SOURCE_RING_OSC_ENABLE_REG_FIELDS
     window = 2048
     clock_transitions = window * CLK_PERIOD_NS / (ROSC_SAMPLE_PERIOD_NS / 2)
+    lane0_divide = 1
     lane1_divide = 2
 
-    # GENERATOR_i_SAMPLE_CLK_CONFIG.SAMPLE_CLK_DIVIDE=d divides by 2^d; set with lane 1 off.
-    await tb.seq.write(
-        reg.RING_OSC_ENABLE_REG_ADDR, reg_pack(osc_enable, ENABLE=ALL_LANES & ~(1 << 1))
-    )
-    await tb.seq.write(
-        reg.GENERATOR_1_SAMPLE_CLK_CONFIG_REG_ADDR,
-        reg_pack(
-            reg.ENTROPY_SOURCE_GENERATOR_1_SAMPLE_CLK_CONFIG_REG_FIELDS,
-            SAMPLE_CLK_DIVIDE=lane1_divide,
-        ),
-    )
+    # GENERATOR_i_SAMPLE_CLK_CONFIG.SAMPLE_CLK_DIVIDE=d divides by 2^d; set with the lane off.
+    await tb.seq.write(reg.RING_OSC_ENABLE_REG_ADDR, reg_pack(osc_enable, ENABLE=ALL_LANES & ~0b11))
+    for lane, lane_divide in enumerate((lane0_divide, lane1_divide)):
+        fields = getattr(reg, f"ENTROPY_SOURCE_GENERATOR_{lane}_SAMPLE_CLK_CONFIG_REG_FIELDS")
+        await tb.seq.write(
+            getattr(reg, f"GENERATOR_{lane}_SAMPLE_CLK_CONFIG_REG_ADDR"),
+            reg_pack(fields, SAMPLE_CLK_DIVIDE=lane_divide),
+        )
     await tb.seq.write(reg.RING_OSC_ENABLE_REG_ADDR, reg_pack(osc_enable, ENABLE=ALL_LANES))
 
     legs = (
-        ("lane 0 sample clock", SAMPLE_CLOCK_SELECT, 0, 0),
-        ("lane 0 sample clock", SAMPLE_CLOCK_SELECT, 3, 0),
+        ("lane 0 sample clock", SAMPLE_CLOCK_SELECT, 0, lane0_divide),
+        ("lane 0 sample clock", SAMPLE_CLOCK_SELECT, 3, lane0_divide),
         ("lane 1 sample clock", SAMPLE_CLOCK_SELECT + 1, 0, lane1_divide),
+        ("lane 2 sample clock", SAMPLE_CLOCK_SELECT + 2, 0, 0),
         ("unlisted selection", UNLISTED_SELECT, 0, None),
     )
     for name, select, divider, lane_divide in legs:

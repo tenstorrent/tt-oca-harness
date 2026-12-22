@@ -16,6 +16,7 @@ from entropy_source_base_test import (
     CLK_PERIOD_NS,
     EntropySourceTb,
     chk,
+    ctrl,
     random_seed,
     reg_bit,
     reg_field,
@@ -499,19 +500,6 @@ async def test_3_2_1_health_tests_with_decorrelation(dut):
     fed_counts = [await tb.seq.read(reg.REPETITION_TEST_COUNT_REG_ADDR)]
     for _ in range(fed_outputs):
         fed_counts.append(await _next_count(tb, fed_counts[-1], 4 * fed_period))
-    second = fed_counts[-1]
-    reset_count = reg.ENTROPY_SOURCE_REPETITION_TEST_COUNT_REG_DEFAULT
-    if second == reset_count:
-        raise AssertionError(
-            f"CTRL-HT-DECOR-FED-LIVE FAIL: REPETITION_TEST_COUNT stays at its reset value "
-            f"{reset_count} with the decorrelators fed"
-        )
-    cocotb.log.info(
-        "CTRL-HT-DECOR-FED-LIVE PASS: REPETITION_TEST_COUNT leaves its reset value with "
-        "BYPASS=0 reset=%d count=%d",
-        reset_count,
-        second,
-    )
     chk(
         "HT-DECOR-FED-COUNT",
         all(after == before + 1 for before, after in zip(fed_counts, fed_counts[1:])),
@@ -752,8 +740,7 @@ async def test_3_2_1_health_tests_with_decorrelation(dut):
         )
     cocotb.log.info(
         "CTRL-HT-DECOR-FED-WORD-BYPASS PASS: the bypassed chain gives a constant word and "
-        "REPETITION_TEST_COUNT rises by 1 per output predicted_fail=%d counts=%s",
-        word_predicted[1],
+        "REPETITION_TEST_COUNT rises by 1 per output counts=%s",
         "->".join(str(count) for count in bypass_counts),
     )
     fails_before, fails_after = word_fails[0]
@@ -1022,7 +1009,7 @@ async def test_3_5_3_clear_restarts_counts(dut):
 
 @cocotb.test()
 async def test_3_5_4_enable_rise_in_bypass_clears_top_test(dut):
-    """A MODULE_ENABLE rise in compressor bypass clears the clock-gated 32-bit counts.
+    """A MODULE_ENABLE rise in compressor bypass clears the clock-gated repetition count.
 
     All lanes hold 1 and MODULE_ENABLE is 0, so the enabled 32-bit tests count the stream
     (architecture.adoc, Health Testing). The switch from the ONES_BYTE_MASK stream to the zero
@@ -1115,7 +1102,9 @@ async def test_3_7_1_manual_detune_per_channel(dut):
     SAMPLE_CLK_DETUNE bit drives the shared-ring detune (rosc_ctrl_o)."""
     tb = await _start(dut, "manual_detune")
     tune = reg.ENTROPY_SOURCE_RING_OSC_TUNE_REG_FIELDS
-    settings = [(0x5AA, 0x055)] + [(1 << lane, 0) for lane in range(LANE_COUNT)]
+    settings = [(0x5AA, 0x055)]
+    settings += [(1 << bit, 0) for bit in range(LANE_COUNT)]
+    settings += [(0, 1 << bit) for bit in range(LANE_COUNT)]
     for detune, sample_detune in settings:
         value = reg_pack(tune, DETUNE=detune, SAMPLE_CLK_DETUNE=sample_detune)
         await tb.seq.write(reg.RING_OSC_TUNE_REG_ADDR, value)
@@ -1146,10 +1135,10 @@ async def _autotune_leg(
 ) -> None:
     """Hold one seeded lane at a constant so its own test fails, with AUTOTUNE_ENABLE set.
 
-    The failing lane latches its GENERATOR_i_HEALTH_STATUS bit and its detune toggles on the
-    failure's rising edge: Entropy_Noise_Source_for_TRNG.pdf p.11 ("test fail transitions are
-    not level sensitive but rather sensitive to test failure positive assertion") and the
-    "toggles on fail" label in entropy-source-rosc-complex.svg. Unbiased lanes are logged.
+    The failing lane latches its GENERATOR_i_HEALTH_STATUS bit and its detune toggles at least
+    once: Entropy_Noise_Source_for_TRNG.pdf p.11 and the "toggles on fail" label in
+    entropy-source-rosc-complex.svg. test_tune_fsm_edge_semantics grades the edge behaviour.
+    Unbiased lanes are logged.
     """
     tb = await _start(dut, name)
     lane = random_seed() % LANE_COUNT
@@ -1164,9 +1153,21 @@ async def _autotune_leg(
         repetition_limit=MAX_LIMIT,
         window_size=window_size,
     )
-    edges = tb.count_detune_edges()
-    tb.set_noise({lane: mode})
     lane_status_addr = getattr(reg, f"GENERATOR_{lane}_HEALTH_STATUS_REG_ADDR")
+    edges = tb.count_detune_edges()
+    # The repetition test has no window; its limit bounds how soon a stuck lane can fail.
+    await ClockCycles(dut.clk, FLUSH_CYCLES + 2 * max(window_size, MAX_LIMIT))
+    idle_status = await tb.seq.read(lane_status_addr)
+    ctrl(
+        "HT-AUTOTUNE-IDLE",
+        idle_status == 0 and edges[lane] == 0,
+        f"{name}: with unbiased noise for two health-test windows and twice the repetition "
+        "limit the lane status stays clear and its detune does not toggle",
+        lane=lane,
+        lane_status=f"0x{idle_status:02x}",
+        detune_edges=edges[lane],
+    )
+    tb.set_noise({lane: mode})
     status = await _wait_reg_bits(tb, lane_status_addr, status_bit)
     chk(
         "HT-AUTOTUNE",
