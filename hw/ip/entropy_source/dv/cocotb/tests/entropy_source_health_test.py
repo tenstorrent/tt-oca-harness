@@ -10,7 +10,7 @@ constant through the stuck0/stuck1 lane modes.
 import cocotb
 import entropy_source_reg as reg
 from cocotb.triggers import ClockCycles, FallingEdge, ReadOnly, RisingEdge, Timer
-from cocotb.utils import get_sim_time
+from cocotb.utils import get_sim_steps, get_sim_time
 from entropy_source_base_test import (
     ALL_LANES,
     CLK_PERIOD_NS,
@@ -193,13 +193,14 @@ async def _alternate_stream(tb: EntropySourceTb, period: int, outputs: int) -> N
     masks = [0 if index % 2 == 0 else ONES_BYTE_MASK for index in range(outputs - 1)]
     if outputs % 2:
         masks.append(0)
-    start = get_sim_time(unit="ns")
+    start = int(get_sim_time(unit="step"))
+    period_steps = get_sim_steps(period * CLK_PERIOD_NS, unit="ns")
     for index, mask in enumerate(masks):
-        wait = start + index * period * CLK_PERIOD_NS - get_sim_time(unit="ns")
+        wait = start + index * period_steps - int(get_sim_time(unit="step"))
         if index and wait <= 0:
             raise AssertionError(f"a byte-mask write took longer than one {period}-cycle output")
         if wait > 0:
-            await Timer(wait, unit="ns")
+            await Timer(wait, unit="step")
         await _set_byte_mask(tb, mask)
     await ClockCycles(tb.dut.clk, period)
 
