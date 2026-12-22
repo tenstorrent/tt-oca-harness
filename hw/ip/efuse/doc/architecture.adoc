@@ -354,6 +354,14 @@ responses; they retain their reset values (all zeros for SMC).
 
 |Reset Values |When the system is in reset state with `security_disable_i`
 asserted, shadow registers are initialized to zero (default reset value for SMC).
+
+|`fuse_sense_done` |Stays 0 while `security_disable_i` skips sensing.
+
+|Reset Release |`reset_n_o` stays asserted, because its release needs
+`fuse_sense_done`.
+
+|Program and Read Interfaces |Held in reset by `reset_n_o`: no program or read
+command reaches the eFuse bank, and a program or read request never completes.
 |=====================================================================================
 
 For SMC, the internal security disable signal is directly driven by the
