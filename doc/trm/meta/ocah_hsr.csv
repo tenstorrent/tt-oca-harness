@@ -27,7 +27,7 @@ OCAH-HSR-SMC-017,High Level Safety Requirement (HSR),Shall,INTERRUPTS,"OCAH SMC 
 OCAH SEP,,,,,,,,,,,,
 OCAH-HSR-SEP-001,High Level Safety Requirement (HSR),Shall,ERR_MGMT,OCAH SEP shall provide memory error detection and correction mechanisms against random faults to ensure data integrity,,,,,,,,
 OCAH-HSR-SEP-002,High Level Safety Requirement (HSR),Shall,BOOT,OCAH SEP shall verify the integrity and authenticity of firmware images before allowing execution,,,,,,,,
-OCAH-HSR-SEP-003,High Level Safety Requirement (HSR),Shall,BOOT,OCAH SEP shall prevent execution of firmware versions older than the minimum version recorded in the anti-rollback counter,,,,,,,,
+OCAH-HSR-SEP-003,High Level Safety Requirement (HSR),Shall,BOOT,OCAH SEP shall prevent execution of firmware whose security-version flags do not include every flag recorded in the device's anti-rollback storage,,,,,,,,
 OCAH-HSR-SEP-004,High Level Safety Requirement (HSR),Shall,KEY_MGMT,OCAH SEP shall physically isolate secret key material from the software-accessible data bus to prevent unauthorized key exfiltration,,,,,,,,
 OCAH-HSR-SEP-005,High Level Safety Requirement (HSR),Shall,KEY_MGMT,"OCAH SEP shall provide an emergency wipe mechanism capable of clearing all secret state (keys, vaults, scrambler state) upon detection of a security-critical fault",,,,,,,,
 OCAH-HSR-SEP-006,High Level Safety Requirement (HSR),Shall,CRYPTO,OCAH SEP shall ensure that the entropy source and DRBG meet NIST statistical quality requirements and detect degradation via online health monitoring,,,,,,,,

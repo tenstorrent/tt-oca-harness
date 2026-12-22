@@ -53,7 +53,12 @@ While a SEC_DIS match holds:
 * Automatic fuse sensing does not start, and sensing already in progress stops.
   No further fuse words are loaded into the shadow registers, and fuse sensing
   does not complete.
-* A read of the eFuse shadow map over the SEP bus completes with OKAY.
+* An access to the eFuse shadow map over the SEP bus no longer waits for
+  sensing, but every per-field write-lock and read-lock held in the `LOCKS`
+  and `LOCKS_SPARE` shadow words still applies: an access that a lock blocks
+  completes with SLVERR and read data `0xBADCAB1E`. With a match held from
+  cold-reset release, every lock word holds its reset value 0, so no lock is
+  set.
 * The SMC eFuse controller receives the SEP security-disable status, so SMC
   fuse sensing stops and the SMC shadow map opens in the same way.
 

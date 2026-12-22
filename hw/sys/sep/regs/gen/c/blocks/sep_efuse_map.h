@@ -14,12 +14,12 @@ extern "C" {
 #include <assert.h>
 
 // reg - sep_efuse_map::LOCKS
-// lc_state_write_lock, when set, this field is not write-able (neither the eFuse nor the shadow register)
+// lc_state_write_lock. Stores its value but has no effect: LC_STATE is never write-locked or read-locked. Lifecycle transition and token checks still apply.
 #define SEP_EFUSE_MAP__LOCKS__LC_STATE_WRITE_LOCK_bm 0x1
 #define SEP_EFUSE_MAP__LOCKS__LC_STATE_WRITE_LOCK_bp 0
 #define SEP_EFUSE_MAP__LOCKS__LC_STATE_WRITE_LOCK_bw 1
 #define SEP_EFUSE_MAP__LOCKS__LC_STATE_WRITE_LOCK_reset 0x0
-// lc_state_read_lock, when set, this field is not read-able (neither the eFuse nor the shadow register)
+// lc_state_read_lock. Stores its value but has no effect: LC_STATE is never write-locked or read-locked.
 #define SEP_EFUSE_MAP__LOCKS__LC_STATE_READ_LOCK_bm 0x2
 #define SEP_EFUSE_MAP__LOCKS__LC_STATE_READ_LOCK_bp 1
 #define SEP_EFUSE_MAP__LOCKS__LC_STATE_READ_LOCK_bw 1
@@ -477,7 +477,7 @@ extern "C" {
 #define SEP_EFUSE_MAP__SBOOT_DIS__RSVD_reset 0x0
 
 // reg - sep_efuse_map::TRANSIENT_RMA_EN
-// When Transient RMA EN is 1, matching on corresponding *_Tokens will automatically transfer the chip to the corresponding RMA state by setting the LC_STATE reg
+// When 1, LC_STATE moves to the corresponding RMA state while an RMA token match is present and no shadow-map access is in progress, at most once per RMA state per reset. A chiplet match needs RMA_SIP already set and, until it ends, blocks a SiP match. When 0, a token match does not change LC_STATE.
 #define SEP_EFUSE_MAP__TRANSIENT_RMA_EN__TRANSIENT_RMA_EN_bm 0x1
 #define SEP_EFUSE_MAP__TRANSIENT_RMA_EN__TRANSIENT_RMA_EN_bp 0
 #define SEP_EFUSE_MAP__TRANSIENT_RMA_EN__TRANSIENT_RMA_EN_bw 1
@@ -565,21 +565,21 @@ extern "C" {
 #define SEP_EFUSE_MAP__PUBK_REVOKE__SELECT_reset 0x0
 
 // reg - sep_efuse_map::BL1_VERSION
-// Minimum BL1 version that can be loaded by SEPROM
+// BL1 security-version flags: independent set-only flags, not a counter. The production ROM requires a manifest's security-version flags to be a bit-superset of bits [127:0]; bits [255:128] are not checked.
 #define SEP_EFUSE_MAP__BL1_VERSION__VERSION_bm 0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff
 #define SEP_EFUSE_MAP__BL1_VERSION__VERSION_bp 0
 #define SEP_EFUSE_MAP__BL1_VERSION__VERSION_bw 256
 #define SEP_EFUSE_MAP__BL1_VERSION__VERSION_reset 0x0
 
 // reg - sep_efuse_map::BL2_VERSION
-// Minimum BL2 version that can be loaded by BL1. If more boot stages exist, rollback protection can be implemented by BL2.
+// BL2 anti-rollback storage for later-stage firmware; set-only. Its encoding and enforcement are defined by the firmware that uses it.
 #define SEP_EFUSE_MAP__BL2_VERSION__VERSION_bm 0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff
 #define SEP_EFUSE_MAP__BL2_VERSION__VERSION_bp 0
 #define SEP_EFUSE_MAP__BL2_VERSION__VERSION_bw 256
 #define SEP_EFUSE_MAP__BL2_VERSION__VERSION_reset 0x0
 
 // reg - sep_efuse_map::CHIPLET_UID
-// Silicon creator's secret device unique ID (also referred to as UDS - Unique Device Secret). The chiplet creator is responsible for CHIPLET_UID provisioning and public identity enrollment. When read-locked, both writability and software visibility are disabled.
+// Silicon creator's secret device unique ID (also referred to as UDS - Unique Device Secret). The chiplet creator is responsible for CHIPLET_UID provisioning and public identity enrollment. The write-lock disables programming the fuse and writing the shadow; the read-lock disables reading the fuse and the shadow. Each lock acts independently.
 #define SEP_EFUSE_MAP__CHIPLET_UID__UID_bm 0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff
 #define SEP_EFUSE_MAP__CHIPLET_UID__UID_bp 0
 #define SEP_EFUSE_MAP__CHIPLET_UID__UID_bw 256
@@ -593,7 +593,7 @@ extern "C" {
 #define SEP_EFUSE_MAP__SIP_PUBK_HASH__KEY_HASH_reset 0x0
 
 // reg - sep_efuse_map::SIP_UID
-// SiP owner's secret device unique ID. The SiP owner is responsible for SIP_UID provisioning and public identity enrollment. When read-locked, both writability and software visibility are disabled.
+// SiP owner's secret device unique ID. The SiP owner is responsible for SIP_UID provisioning and public identity enrollment. The write-lock disables programming the fuse and writing the shadow; the read-lock disables reading the fuse and the shadow. Each lock acts independently.
 #define SEP_EFUSE_MAP__SIP_UID__UID_bm 0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff
 #define SEP_EFUSE_MAP__SIP_UID__UID_bp 0
 #define SEP_EFUSE_MAP__SIP_UID__UID_bw 256
@@ -607,7 +607,7 @@ extern "C" {
 #define SEP_EFUSE_MAP__SYS_PUBK_HASH__KEY_HASH_reset 0x0
 
 // reg - sep_efuse_map::SYS_UID
-// System owner's secret device unique ID. The system owner is responsible for SYS_UID provisioning and public identity enrollment. When read-locked, both writability and software visibility are disabled.
+// System owner's secret device unique ID. The system owner is responsible for SYS_UID provisioning and public identity enrollment. The write-lock disables programming the fuse and writing the shadow; the read-lock disables reading the fuse and the shadow. Each lock acts independently.
 #define SEP_EFUSE_MAP__SYS_UID__UID_bm 0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff
 #define SEP_EFUSE_MAP__SYS_UID__UID_bp 0
 #define SEP_EFUSE_MAP__SYS_UID__UID_bw 256
