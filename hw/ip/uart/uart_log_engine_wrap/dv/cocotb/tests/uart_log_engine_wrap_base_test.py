@@ -65,13 +65,23 @@ LOG_REGION_ADDR_HI_ADDR = REG.LOG_ENGINE_LOG_REGION_ADDR_REG_ADDR + 4
 FETCH_RAM_SIZE = 1 << 20
 REGION_ADDR = 0x1000
 
-# The wrapper's error responder answers unmapped addresses with DECERR and
-# this read payload.
+# The spacing of this wrapper's instances in uart_wrap.rdl. The control, UART
+# and log engine windows together fill it.
+WRAPPER_WINDOW_SIZE = 0x400
+
+# A register block answers SLVERR with SLVERR_RDATA past its registers. The
+# wrapper's address demux answers DECERR with DECERR_RDATA outside every window.
+SLVERR_RDATA = 0
 DECERR_RDATA = 0xBADC_AB1E
-UNMAPPED_ADDRS = (
-    REG.UART_LOG_ENGINE_WRAP_REG_MAP_SIZE,
+PAST_REGISTERS_ADDRS = (
+    REG.UART_LOG_ENGINE_CTRL_REG_MAP_BASE_ADDR + REG.UART_LOG_ENGINE_CTRL_REG_MAP_SIZE,
     REG.UART_REG_MAP_BASE_ADDR + REG.UART_REG_MAP_SIZE,
     REG.LOG_ENGINE_REG_MAP_BASE_ADDR + REG.LOG_ENGINE_REG_MAP_SIZE,
+    WRAPPER_WINDOW_SIZE - 4,  # last word of the log engine window
+)
+OUTSIDE_WINDOWS_ADDRS = (
+    WRAPPER_WINDOW_SIZE,
+    2 * WRAPPER_WINDOW_SIZE,
 )
 
 
@@ -267,10 +277,12 @@ __all__ = [
     "FRAME_CYCLES",
     "LOG_CTRL_ADDRS",
     "NUM_LOG_ENTRIES",
+    "OUTSIDE_WINDOWS_ADDRS",
+    "PAST_REGISTERS_ADDRS",
     "REG",
     "REGION_ADDR",
+    "SLVERR_RDATA",
     "UART_THR_ADDR",
-    "UNMAPPED_ADDRS",
     "UartLogEngineWrapTb",
     "random_seed",
     "reg_mask",

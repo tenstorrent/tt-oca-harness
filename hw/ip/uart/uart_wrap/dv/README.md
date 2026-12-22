@@ -47,8 +47,8 @@ Tests
 
 * `uart_wrap_sanity_test` — reset defaults in every instance window, a
   cross-instance write/read law (aliasing guard), each `CTRL.UART_EN` on its
-  own `uart_en` bit, and the error responders inside and past the instance
-  windows.
+  own `uart_en` bit, SLVERR past each block's registers, and DECERR past the
+  instance windows.
 * `uart_wrap_line_test` — per instance: THR to its own tx pin with the other
   lines idle, rx pin to its own RBR and interrupt bit, and each log engine
   driving its own UART through the shared fetch port.

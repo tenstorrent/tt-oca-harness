@@ -47,7 +47,8 @@ Tests
 
 * `uart_log_engine_wrap_sanity_test` — reset defaults in every window, a
   cross-window write/read law (aliasing guard), `CTRL.UART_EN` on the
-  `uart_en` pin, and the error responder on unmapped addresses.
+  `uart_en` pin, SLVERR past each block's registers, and DECERR outside the
+  windows.
 * `uart_log_engine_wrap_log_path_test` — logs fetched over the fetch port and
   written by the embedded log engine into the embedded UART leave the wrapper
   on `uart_tx` byte-exact, alone, under concurrent CSR traffic on the UART
