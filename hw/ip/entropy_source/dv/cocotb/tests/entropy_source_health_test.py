@@ -125,6 +125,7 @@ class _StrobeCounter:
 
     def __init__(self, dut, strobes, width: int) -> None:
         self.counts = [0] * width
+        self._clk = dut.clk
         self._running = True
         cocotb.start_soon(self._run(dut, strobes))
 
@@ -137,7 +138,9 @@ class _StrobeCounter:
             for bit in range(len(self.counts)):
                 self.counts[bit] += value >> bit & 1
 
-    def stop(self) -> list[int]:
+    async def stop(self) -> list[int]:
+        # The falling edge lets the counter take the rising edge the caller stops on.
+        await FallingEdge(self._clk)
         self._running = False
         return self.counts
 
@@ -653,7 +656,7 @@ async def test_3_2_1_health_tests_with_decorrelation(dut):
             await tb.seq.write(address, reg_field(gen_fields, "STATUS", -1))
         strobes = _StrobeCounter(dut, dut.u_dut.u_generator_complex.entropy_byte_valid, LANE_COUNT)
         await ClockCycles(dut.clk, gen_outputs * gen_period)
-        lane_outputs[bypass] = strobes.stop()
+        lane_outputs[bypass] = await strobes.stop()
         observed[bypass] = [
             reg_field(gen_fields, "STATUS", await tb.seq.read(address)) for address in gen_status
         ]
@@ -737,7 +740,7 @@ async def test_3_2_1_health_tests_with_decorrelation(dut):
             else:
                 strobes = _StrobeCounter(dut, dut.u_dut.health_test_valid_gated, 1)
                 await ClockCycles(dut.clk, gen_period)
-                word_strobes[bypass] += strobes.stop()[0]
+                word_strobes[bypass] += (await strobes.stop())[0]
                 counts.append(await tb.seq.read(reg.REPETITION_TEST_COUNT_REG_ADDR))
         word_counts[bypass] = counts
         word_fails[bypass] = (fails_before, await tb.seq.read(reg.REPCNT_TOTAL_FAILS_REG_ADDR))
