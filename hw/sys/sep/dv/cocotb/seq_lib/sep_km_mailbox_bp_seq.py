@@ -317,12 +317,13 @@ class SepKmMailboxBp:
         return out
 
     async def ungraded(self, offset: int, nbytes: int, data: int | None = None) -> tuple[int, int]:
-        """One access of ``nbytes`` at byte ``offset`` whose response the caller logs.
+        """One access of ``nbytes`` at byte ``offset`` whose response the caller grades or logs.
 
-        The scoreboard does not grade the response: no register text states it.
-        Returns (resp, data); data is 0 for a write.
+        The scoreboard does not grade the response. A 3-byte access is one
+        4-byte beat with three byte strobes. Returns (resp, data); data is 0
+        for a write.
         """
-        size = {1: 0, 2: 1, 4: 2}[nbytes]
+        size = {1: 0, 2: 1, 3: 2, 4: 2}[nbytes]
         mask = (1 << (8 * nbytes)) - 1
         if data is None:
             acc = SepAxiAccessSeq(

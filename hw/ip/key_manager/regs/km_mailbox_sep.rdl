@@ -27,7 +27,7 @@ addrmap km_mailbox_sep {
 
         field {
             name = "DATA";
-            desc = "32-bit data word to write to inbound FIFO";
+            desc = "32-bit data word to write to inbound FIFO. A write pushes the word only with all four byte strobes set; a write with no strobe set pushes nothing and returns OKAY, and a write with some strobes set pushes nothing and returns SLVERR.";
             sw = w;
             hw = r;
             reset = 32'h0;
