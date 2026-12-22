@@ -302,6 +302,7 @@ module smc_4core_cpu (
   logic [smc_4core_cpu_pkg::NumCpuCores-1:0] func_rst_core_n;
   logic [smc_4core_cpu_pkg::NumCpuCores-1:0] mem_init_core_reset_n;
   logic [smc_4core_cpu_pkg::NumCpuCores-1:0] hart_reset_n;
+  logic [smc_4core_cpu_pkg::NumCpuCores-1:0] hart_reset_req_async;
   logic [smc_4core_cpu_pkg::NumCpuCores-1:0] hart_reset_req;
 
   prim_inv u_uncore_reset_inv (
@@ -322,7 +323,17 @@ module smc_4core_cpu (
     .out_o (mem_init_core_reset_n)
   );
 
+  // The debug module raises hart_reset_req_async on TCK. Launching the tile reset from clk_i keeps
+  // its assertion off the clk_i edge that samples the tile's bus-error interrupt, so the PLIC
+  // gateway never sees the interrupt fall between its two sampling flops.
   for (genvar core = 0; core < smc_4core_cpu_pkg::NumCpuCores; core++) begin : gen_hart_reset_inv
+    prim_flop_3sync_r u_hart_reset_sync (
+      .clk_i (clk_i),
+      .d_i   (hart_reset_req_async[core]),
+      .rst_ni(rst_debug_ni),
+      .q_o   (hart_reset_req[core])
+    );
+
     prim_inv u_hart_reset_inv (
       .in_i  (hart_reset_req[core]),
       .out_o (hart_reset_n[core])
@@ -396,10 +407,10 @@ module smc_4core_cpu (
     .auto_sbus_fixedClockNode_anon_out_clock(), // unused
 
     // Reset control
-    .resetctrl_hartResetReq_3 (hart_reset_req[3]),
-    .resetctrl_hartResetReq_2 (hart_reset_req[2]),
-    .resetctrl_hartResetReq_1 (hart_reset_req[1]),
-    .resetctrl_hartResetReq_0 (hart_reset_req[0]),
+    .resetctrl_hartResetReq_3 (hart_reset_req_async[3]),
+    .resetctrl_hartResetReq_2 (hart_reset_req_async[2]),
+    .resetctrl_hartResetReq_1 (hart_reset_req_async[1]),
+    .resetctrl_hartResetReq_0 (hart_reset_req_async[0]),
     .resetctrl_hartIsInReset_3(int_rst_core[3]),
     .resetctrl_hartIsInReset_2(int_rst_core[2]),
     .resetctrl_hartIsInReset_1(int_rst_core[1]),

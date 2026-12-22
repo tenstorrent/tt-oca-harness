@@ -111,6 +111,15 @@ minor release it updates.
   never sees a done bit set with its result bits still clear. The inputs may come
   from any clock domain; each result bit must be set no later than its done bit
   (#4029).
+- A debug-module hart reset could leave a tile's bus-error interrupt stuck in
+  the SMC PLIC gateway. The request comes from a TCK-clocked register and reset
+  the tile, and so cleared its bus-error interrupt, at any phase of `clk_smc_i`.
+  When the interrupt fell on a PLIC sampling edge, the gateway kept
+  `inFlight` set with `pending` clear, and no further bus-error interrupt from
+  that tile reached the PLIC until the uncore reset. `u_smc_cpu` now passes the
+  request through a three-flop synchronizer on `clk_smc_i`, so the tile reset
+  asserts after a `clk_smc_i` edge. The hart reset takes three more cycles to
+  assert and to release (#4172).
 - SEP `feat_ctrl_o`, `sep_fuse_dft_disable_o` and `smc_fuse_dft_disable_o`
   were a combinational decode of the lifecycle state, the shadow fuses, the
   DEMOTE bits and security disable, and leave the SMU as ports. The release of
