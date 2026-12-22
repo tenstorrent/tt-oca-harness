@@ -81,7 +81,7 @@ async def test_5_1_downsample_rate_configuration(dut):
 async def test_5_2_downsample_rate_stream(dut):
     """DOWNSAMPLE_RATE=N keeps every (N+1)th decorrelator output in compressor bypass and
     writes each kept output as three words (entropy_source.rdl, CTRL; architecture.adoc,
-    Overview and Decorrelation and BIW Mixing)."""
+    introduction and Decorrelation and BIW Mixing)."""
     tb = EntropySourceTb(dut, "downsample_rate_stream")
     await tb.start(disable_dut=False)
     for rate in STREAM_RATES:

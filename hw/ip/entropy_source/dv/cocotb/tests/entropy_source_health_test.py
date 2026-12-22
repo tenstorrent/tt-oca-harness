@@ -22,6 +22,7 @@ from entropy_source_base_test import (
     reg_field,
     reg_pack,
 )
+from entropy_source_scenarios import STUCK1_WORD, record_health_words
 from models.entropy_conditioning_model import EntropyBiwModel
 from models.entropy_decorrelator_model import SR_LENGTH, SR_MASK, EntropyDecorrelatorModel
 from models.entropy_noise_model import xorshift32
@@ -374,6 +375,8 @@ async def test_3_1_3_register_monitoring_and_counters(dut):
         window_size=reg_field(reg.ENTROPY_SOURCE_HEALTH_TEST_WINDOW_SIZE_REG_FIELDS, "SIZE", -1),
     )
     await ClockCycles(dut.clk, FLUSH_CYCLES)
+    words: list[int] = []
+    cocotb.start_soon(record_health_words(dut, words))
     ht_ctrl = reg_pack(HT_CTRL, ENABLE=ALL_TESTS, REPETITION_LIMIT=MAX_LIMIT)
     await tb.seq.write(reg.HEALTH_TEST_CTRL_REG_ADDR, ht_ctrl)
     readback = await tb.seq.read(reg.HEALTH_TEST_CTRL_REG_ADDR)
@@ -383,11 +386,13 @@ async def test_3_1_3_register_monitoring_and_counters(dut):
     apt_lo = await tb.seq.read(reg.APT_PATTERN_COUNT_2BIT_REG_ADDR)
     markov = await tb.seq.read(reg.MARKOV_TEST_COUNTS_0_REG_ADDR)
     count_01 = reg_field(reg.ENTROPY_SOURCE_MARKOV_TEST_COUNTS_0_REG_FIELDS, "COUNT_01", markov)
+    constant = words[:]
     chk(
         "HT-CSR-APT-MARKOV",
-        apt_hi > 0 and apt_lo == 0 and count_01 == 0,
-        "0xECECECEC: the highest one-count is above 0, the lowest (a 0 bit) is 0, and no "
-        "lane alternates",
+        set(constant) == {STUCK1_WORD} and apt_hi > 0 and apt_lo == 0 and count_01 == 0,
+        f"every word taken is 0x{STUCK1_WORD:08X}: the highest one-count is above 0, the lowest "
+        "(a 0 bit) is 0, and no lane alternates",
+        words=len(constant),
         apt_pattern_count_1bit=apt_hi,
         apt_pattern_count_2bit=apt_lo,
         count_01=count_01,
@@ -417,12 +422,15 @@ async def test_3_1_3_register_monitoring_and_counters(dut):
         outputs=outputs,
     )
 
-    # Every lane changes on each of 2*outputs outputs: half of them are ones, and every
-    # sample pair inside the run alternates (architecture.adoc, Health Testing).
+    # Every lane changes on each of 2*outputs outputs, and _alternate_stream holds the stream
+    # at zero before and after them: half the outputs are ones, and either sample-pair
+    # alignment gives alternations // 2 switching pairs (OpenTitan entropy_src theory of
+    # operation, Markov Test).
     apt_hi_before = await tb.seq.read(reg.APT_PATTERN_COUNT_1BIT_REG_ADDR)
     apt_lo_before = await tb.seq.read(reg.APT_PATTERN_COUNT_2BIT_REG_ADDR)
     markov_before = await tb.seq.read(reg.MARKOV_TEST_COUNTS_0_REG_ADDR)
     alternations = 2 * outputs
+    mark = len(words)
     await _alternate_stream(tb, period, alternations)
     apt_hi = await tb.seq.read(reg.APT_PATTERN_COUNT_1BIT_REG_ADDR)
     apt_lo = await tb.seq.read(reg.APT_PATTERN_COUNT_2BIT_REG_ADDR)
@@ -434,15 +442,24 @@ async def test_3_1_3_register_monitoring_and_counters(dut):
     count_10_delta = reg_field(counts_0, "COUNT_10", markov) - reg_field(
         counts_0, "COUNT_10", markov_before
     )
+    run = words[mark - 1 :]
+    start = run.index(0xFFFFFFFF) if 0xFFFFFFFF in run else 0
+    toggled = run[start : start + alternations]
     chk(
         "HT-CSR-APT-MARKOV-LIVE",
-        apt_hi - apt_hi_before == alternations // 2
+        start > 0
+        and not any(run[:start])
+        and toggled == [0xFFFFFFFF, 0] * outputs
+        and apt_hi - apt_hi_before == alternations // 2
         and apt_lo - apt_lo_before == alternations // 2
-        and count_01_delta >= (alternations - 1) // 2
-        and count_10_delta >= (alternations - 1) // 2,
-        f"{alternations} outputs on which every lane changes: the highest and lowest one-counts "
-        "rise by exactly the ones outputs, and, with all lanes alternating together, the "
-        "highest and lowest alternation counts each by at least the whole pairs",
+        and count_01_delta == alternations // 2
+        and count_10_delta == alternations // 2,
+        f"after zero words, {alternations} consecutive words on which every lane changes: the "
+        "highest and lowest one-counts rise by exactly the ones words, and, with all lanes alternating "
+        "together, the highest and lowest alternation counts each by exactly the switching "
+        "sample pairs (OpenTitan entropy_src theory of operation, Markov Test)",
+        zero_words_before=start,
+        toggled=[f"0x{word:08x}" for word in toggled],
         apt_pattern_count_1bit=f"{apt_hi_before}->{apt_hi}",
         apt_pattern_count_2bit=f"{apt_lo_before}->{apt_lo}",
         count_01_delta=count_01_delta,
@@ -1083,7 +1100,7 @@ async def test_3_5_4_enable_rise_in_bypass_clears_top_test(dut):
     (architecture.adoc, Health Testing). The switch from the ONES_BYTE_MASK stream to the zero
     stream changes every lane, so the count restarts at 1 and rises by 1 per output (SP 800-90B
     4.4.1). Bypass stops the tests' clock except on the MODULE_ENABLE rise, which clears them
-    (architecture.adoc, Overview).
+    (architecture.adoc, introduction).
     """
     tb = await _start(dut, "health_bypass_clear")
     tb.set_noise("stuck1")

@@ -23,7 +23,14 @@ from entropy_source_base_test import (
     reg_pack,
 )
 from entropy_source_base_test import ctrl as control
-from entropy_source_scenarios import bypass_words, count_high, reset_dut, wait_boot
+from entropy_source_scenarios import (
+    STUCK1_WORD,
+    bypass_words,
+    count_high,
+    record_health_words,
+    reset_dut,
+    wait_boot,
+)
 from models.entropy_conditioning_model import EntropyBiwModel
 
 INTR = reg.ENTROPY_SOURCE_INTR_STATUS_REG_FIELDS
@@ -655,6 +662,8 @@ async def test_integrated_health_failure_counters_and_irq(dut):
     )
 
     await ClockCycles(dut.clk, FLUSH_CYCLES)
+    words: list[int] = []
+    cocotb.start_soon(record_health_words(dut, words))
     off_pushes = await count_high(
         tb, dut.u_dut.entropy_stream_valid, (4 * limit + 1) * (decorrelator_div + 1)
     )
@@ -679,6 +688,7 @@ async def test_integrated_health_failure_counters_and_irq(dut):
     ht_ctrl = reg_pack(HT_CTRL, ENABLE=REPETITION, REPETITION_LIMIT=limit)
     await tb.seq.write(reg.HEALTH_TEST_CTRL_REG_ADDR, ht_ctrl)
     readback = await tb.seq.read(reg.HEALTH_TEST_CTRL_REG_ADDR)
+    words_at_readback = len(words)
     await _wait_status_bit(
         tb,
         health_irq,
@@ -693,6 +703,17 @@ async def test_integrated_health_failure_counters_and_irq(dut):
         await ReadOnly()
         pulses += int(dut.dut_health_status.value) & 1
     await FallingEdge(dut.clk)
+    taken = words[:]
+    control(
+        "HT-REP-STREAM",
+        len(taken) - words_at_readback > limit and set(taken) == {STUCK1_WORD},
+        f"every word the 32-bit health tests take, before and after the enable, is "
+        f"0x{STUCK1_WORD:08X}, with more than REPETITION_LIMIT words after the enable readback "
+        "(architecture.adoc, Decorrelation and BIW Mixing)",
+        words_before=words_at_readback,
+        words_after=len(taken) - words_at_readback,
+        distinct=sorted(f"0x{word:08x}" for word in set(taken)),
+    )
     chk(
         "HT-REP-FAIL",
         readback == ht_ctrl
@@ -702,11 +723,11 @@ async def test_integrated_health_failure_counters_and_irq(dut):
         and pulses
         and limit <= on["rep_count"] <= limit + 2
         and on["total_fails"][0] >= 1,
-        "a constant stream fails the repetition test at the programmed REPETITION_LIMIT, not "
-        "the reset limit (entropy_source.rdl, HEALTH_TEST_CTRL; SP 800-90B 4.4.1): status "
-        "bit 0, HEALTH_TEST_FAILED, irq, a status bit 0 pulse in two samples, "
-        "limit <= REPETITION_TEST_COUNT <= limit + 2, "
-        "REPCNT_TOTAL_FAILS >= 1",
+        "a constant stream fails the repetition test with the programmed REPETITION_LIMIT in "
+        "force, not the reset limit (entropy_source.rdl, HEALTH_TEST_CTRL): status bit 0, "
+        "HEALTH_TEST_FAILED, irq, a status bit 0 pulse in two samples, "
+        "limit <= REPETITION_TEST_COUNT <= limit + 2, REPCNT_TOTAL_FAILS >= 1; the exact "
+        "failing sample is not graded here",
         ht_ctrl=f"0x{readback:08x}",
         limit=limit,
         reset_limit=reset_limit,
@@ -719,6 +740,7 @@ async def test_integrated_health_failure_counters_and_irq(dut):
     )
 
     await tb.seq.write(reg.HEALTH_TEST_CTRL_REG_ADDR, 0)
+    disabled = await tb.seq.read(reg.HEALTH_TEST_CTRL_REG_ADDR)
     await ClockCycles(dut.clk, 3)
     latched = await tb.seq.read(reg.HEALTH_TEST_STATUS_REG_ADDR)
     latched_intr = await tb.seq.read(reg.INTR_STATUS_REG_ADDR)
@@ -730,13 +752,15 @@ async def test_integrated_health_failure_counters_and_irq(dut):
     irq = int(dut.irq.value)
     chk(
         "HT-REP-CLEAR",
-        latched & 1
+        disabled == 0
+        and latched & 1
         and latched_intr & health_irq
         and status == 0
         and not intr & health_irq
         and irq == 0,
-        "HEALTH_TEST_STATUS and HEALTH_TEST_FAILED stay set after the disable, and W1C then "
-        "clears them and irq",
+        "HEALTH_TEST_STATUS and HEALTH_TEST_FAILED stay set after HEALTH_TEST_CTRL reads back "
+        "0, and W1C then clears them and irq",
+        ht_ctrl=f"0x{disabled:08x}",
         latched=latched,
         latched_intr=f"0x{latched_intr:08x}",
         status=status,
@@ -748,7 +772,7 @@ async def test_integrated_health_failure_counters_and_irq(dut):
 @cocotb.test()
 async def test_integrated_health_test_off_in_compressor_bypass(dut):
     """The 32-bit tests are clock-gated off in compressor bypass (architecture.adoc,
-    Overview), while the bypassed stream keeps pushing three words per decorrelator output."""
+    introduction), while the bypassed stream keeps pushing three words per decorrelator output."""
     tb = EntropySourceTb(dut, "integrated_health_test_off_in_compressor_bypass")
     await tb.start(disable_dut=False)
     health_irq = reg_bit(INTR, "HEALTH_TEST_FAILED")
@@ -762,19 +786,39 @@ async def test_integrated_health_test_off_in_compressor_bypass(dut):
         "HEALTH_TEST_FAILED is clear before the constant stream starts",
         intr=f"0x{clear:08x}",
     )
+    limit = 8
     tb.set_noise("stuck1")
     await tb.configure_fast_path(
         bypass_compressor=False,
         fifo_enable=False,
         health_enable=reg_field(HT_CTRL, "ENABLE", -1),
-        repetition_limit=8,
+        repetition_limit=limit,
         decorrelator_div=decorrelator_div,
+    )
+    await ClockCycles(dut.clk, FLUSH_CYCLES)
+    words: list[int] = []
+    cocotb.start_soon(record_health_words(dut, words))
+    repcnt_before = await tb.seq.read(reg.REPCNT_TOTAL_FAILS_REG_ADDR)
+    await ClockCycles(dut.clk, (limit + 4) * (decorrelator_div + 1))
+    repcnt_after = await tb.seq.read(reg.REPCNT_TOTAL_FAILS_REG_ADDR)
+    compressed = words[:]
+    control(
+        "HT-BYPASS-STREAM",
+        len(compressed) > limit
+        and set(compressed) == {STUCK1_WORD}
+        and repcnt_after > repcnt_before,
+        f"with the compressor in use every word the 32-bit health tests take is "
+        f"0x{STUCK1_WORD:08X}, more than REPETITION_LIMIT of them (architecture.adoc, "
+        "Decorrelation and BIW Mixing), and REPCNT_TOTAL_FAILS rises over the same span",
+        repcnt=f"{repcnt_before}->{repcnt_after}",
+        words=len(compressed),
+        distinct=sorted(f"0x{word:08x}" for word in set(compressed)),
     )
     await _wait_status_bit(
         tb,
         health_irq,
         "HT-BYPASS-CONTROL",
-        "with the compressor in use the constant stream sets HEALTH_TEST_FAILED",
+        "HEALTH_TEST_FAILED is set with the compressor in use",
     )
 
     ctrl = await tb.seq.read(reg.CTRL_REG_ADDR)
@@ -783,17 +827,23 @@ async def test_integrated_health_test_off_in_compressor_bypass(dut):
     await tb.seq.write(reg.INTR_STATUS_REG_ADDR, health_irq)
     before = [await tb.seq.read(address) for address in TOTAL_FAILS]
     # The window is 4 outputs, so this span holds many window wraps.
+    pushed: list[int] = []
+    cocotb.start_soon(_record_pushes(tb, pushed))
     pushes = await count_high(tb, dut.entropy_stream_valid, window)
+    bypassed = pushed[:]
     after = await _health_csrs(tb)
     expected = bypass_words(window, decorrelator_div)
     chk(
         "HT-BYPASS-OFF",
         abs(pushes - expected) <= 3
+        and set(bypassed) == {0xFFFFFFFF}
         and after["status"] == 0
         and not after["intr"] & health_irq
         and after["total_fails"] == before,
-        "in compressor bypass the constant stream raises no 32-bit failure while it pushes "
-        "3 words per decorrelator output, within one output",
+        "in compressor bypass the constant all-ones stream (architecture.adoc, Decorrelation and "
+        "BIW Mixing) raises no 32-bit failure while it pushes 3 words per decorrelator output, "
+        "within one output",
+        distinct=sorted(f"0x{word:08x}" for word in set(bypassed)),
         decorrelator_div=decorrelator_div,
         window=window,
         expected=expected,

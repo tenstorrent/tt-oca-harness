@@ -110,16 +110,17 @@ async def test_apt_window_boundaries(dut):
     dut.health_apt_lo_limit.value = 4
     for _ in range(4):
         await _word(dut, ONES)
-    count = int(dut.health_apt_hi_count.value)
+    counts = (int(dut.health_apt_hi_count.value), int(dut.health_apt_lo_count.value))
     status, _ = await _window_end(dut)
     after = int(dut.health_apt_hi_count.value)
     chk(
         "HT-APT-WINDOW",
-        count == 4 and status == 0 and after == 0,
+        counts == (4, 4) and status == 0 and after == 0,
         "four all-ones samples give every lane one-count 4, which is within low limit 4 and "
         "high limit 4 at the window end, and the window end clears the count "
         "(entropy_source.rdl APT_PROPORTION_1BIT, APT_PROPORTION_LO, APT_PATTERN_COUNT_1BIT)",
-        count=f"{count}->{after}",
+        counts=counts,
+        highest_after=after,
         status=status,
     )
     for _ in range(5):
@@ -132,6 +133,19 @@ async def test_apt_window_boundaries(dut):
         "five all-ones samples give one-count 5, one above high limit 4, so the high side fails "
         "at the window end (entropy_source.rdl APT_PROPORTION_1BIT)",
         count=count,
+        apt_fail_lo=fail_lo,
+        status=status,
+    )
+    for _ in range(3):
+        await _word(dut, ONES)
+    counts = (int(dut.health_apt_hi_count.value), int(dut.health_apt_lo_count.value))
+    status, fail_lo = await _window_end(dut)
+    chk(
+        "HT-APT-LOW-BOUNDARY",
+        counts == (3, 3) and status == STATUS_APT and fail_lo == 1,
+        "three all-ones samples give every lane one-count 3, one below low limit 4, so the low "
+        "side fails at the window end (entropy_source.rdl APT_PROPORTION_LO)",
+        counts=counts,
         apt_fail_lo=fail_lo,
         status=status,
     )

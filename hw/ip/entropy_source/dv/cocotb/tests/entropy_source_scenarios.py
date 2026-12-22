@@ -33,6 +33,9 @@ BIW_WORD_BYTES = 4
 BIW_LEVEL_POLLS = 5000
 # A second equal-lane byte, so the equal-lane check does not rest on 0xff alone.
 BIW_EQUAL_LANE_MASK = 0x57
+# With all lanes held at 1 every byte is 0xFF, so each BIW byte is 0xFF*0xFF+0xFF in GF(2^8)
+# (architecture.adoc, Decorrelation and BIW Mixing).
+STUCK1_WORD = EntropyBiwModel.gf256_muladd(0xFF, 0xFF, 0xFF) * 0x01010101
 
 
 def bypass_words(window: int, decorrelator_div: int, rate: int = 0) -> int:
@@ -43,6 +46,15 @@ def bypass_words(window: int, decorrelator_div: int, rate: int = 0) -> int:
     written as three words (entropy_source.rdl, CTRL).
     """
     return 3 * (window // ((decorrelator_div + 1) * (rate + 1)))
+
+
+async def record_health_words(dut, words: list[int]) -> None:
+    """Append each word the 32-bit health tests take (entropy_source.sv, u_health_test)."""
+    while True:
+        await RisingEdge(dut.clk)
+        await ReadOnly()
+        if int(dut.u_dut.health_test_valid_gated.value):
+            words.append(int(dut.u_dut.entropy_stream.value))
 
 
 async def wait_boot(tb: EntropySourceTb, cycles: int = 5000) -> None:
