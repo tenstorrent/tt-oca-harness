@@ -6,7 +6,11 @@
 [#regmap-{regmap-instance}-smc_efuse_map]
 == Efuse address map of physical efuse macro
 
-Address map for efuse shadow registers providing access to various chip configuration and ID fields
+Address map for efuse shadow registers providing access to various chip configuration and ID fields.
+
+Until fuse sensing completes, an access to the shadow map completes with SLVERR and read
+data 0xBADCAB1E and changes no shadow word; with security disable asserted, accesses are
+taken at once.
 
 [NOTE]
 ======
@@ -30,6 +34,9 @@ for the duration of the access. An attempted fuse program of a write-locked fiel
 or an attempted fuse read of a read-locked field, started through the eFuse
 interface control registers is refused and sets
 EFUSE_INTERFACE_CTRL_STATUS.efuse_req_error until it is cleared.
+
+Bits 63:16 are reserved lock slots 8-31. They store and read back set-only like
+the declared lock bits, and no fuse field uses them.
 | 0x8 | <<reg-{regmap-instance}-smc_efuse_map-SUPPLEMENTARY_LOCKS,SUPPLEMENTARY_LOCKS>> | RW a| Lock controls for the supplementary fuse region. When write locked, the corresponding
 supplementary lock region is not programmable. When read locked, its shadow register is
 not readable.
@@ -177,7 +184,7 @@ it.
 | 63:16 | `config_rsvd_high` | RW | 0x0 a| Reserved for future configuration bits.
 | 15 | `dft_ignore_error` | RW | 0x0 a| When set, boot continues despite a reported memory repair or MBIST failure.
 | 14:8 | `config_rsvd_mid` | RW | 0x0 a| Reserved for future configuration bits.
-| 7 | `sram_auto_zero_disable` | RW | 0x0 a| When set, boot skips the SRAM auto-zero initialisation pass.
+| 7 | `sram_auto_zero_disable` | RW | 0x0 a| When set, the production ROM clears the SRAM with the Memory Zeroer before use, as it does when the SRAM_AUTO_ZERO_DISABLE strap is set. Burn it when the hardware auto-zero pass is disabled; it does not affect that pass.
 | 6:1 | `config_rsvd_low` | RW | 0x0 a| Reserved for future configuration bits.
 | 0 | `rom_flip_endianness` | RW | 0x0 a| When set, every 64-bit word returned from the boot ROM (fetches and loads alike) is byte-reversed.
 |===
