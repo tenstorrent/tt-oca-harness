@@ -81,10 +81,15 @@
 #                of the source 3 read, R7 KM_STATUS after the 16 writes,
 #                R8+5c.. check cycle c (see cycle). Then sync.
 #   PH_IRQ_CTL   R0-R4 the KMCSR control cycle, R5 IRQ_STATUS after the clear,
-#                R6 IRQ_ENABLE, R7 KM_IRQ_ENABLE. Then sync: before the sync
-#                word the host flushes the mailbox (flushed_by_sep) and reads
-#                the empty outbound FIFO (outbound_underflow), so both sticky
-#                bits read 1 before the store of PH_END.
+#                R6 IRQ_ENABLE, R7 KM_IRQ_ENABLE. Then the strobe leg, after a
+#                KM flush and the sticky clears: R8 KM_STATUS; then per write
+#                to KM_WRITE_DATA (i = 0..4: sb +0, sb +3, sh +2, sh +0, sw +0)
+#                R9+3i the OR of the settle reads of KMCSR IRQ_STATUS, R10+3i
+#                KM_STATUS, R11+3i KMCSR IRQ_STATUS after the AXI_SLVERR clear.
+#                Then sync: before the sync word the host flushes the mailbox
+#                (flushed_by_sep), which drops the word of the sw +0 write, and
+#                reads the empty outbound FIFO (outbound_underflow), so both
+#                sticky bits read 1 before the store of PH_END.
 #   PH_END       one store of all-ones to KM_READ_DATA: R1/R2 KM_STATUS and
 #                KM_IRQ_STATUS before it, R3 KMCSR IRQ_STATUS after
 #                AXI_SLVERR and AXI_DECERR are cleared, R4 KMCSR IRQ_STATUS
@@ -300,6 +305,19 @@
     li    x10, \code
     li    x11, \detail
     j     fail
+    .endm
+    // Store x13 to KM_WRITE_DATA + \off with \st, then report words
+    // R\i to R\i+2: settle OR, KM_STATUS, KMCSR IRQ_STATUS after the clear.
+    .macro WSTRB st, off, i
+    \st   x13, (MB_WDATA + \off)(x4)
+    jal   x1, settle
+    RST   x10, \i
+    lw    x7, MB_STATUS(x4)
+    RST   x7, (\i+1)
+    li    x7, CSR_SLVERR
+    sw    x7, 0(x5)
+    lw    x7, 0(x5)
+    RST   x7, (\i+2)
     .endm
     // Load payload word \off into \rd.
     .macro PW rd, off
@@ -1228,6 +1246,24 @@ phase_irq:
     RST   x7, 6
     lw    x7, MB_IRQEN(x4)
     RST   x7, 7
+
+    // Strobe leg: the flush empties the outbound FIFO, so a push shows in
+    // the depth. The last write has all four strobes and is the control.
+    // The flush write keeps the response bits this phase set.
+    li    x7, CTRL_FLUSH | CTRL_OVF_RESP | CTRL_UDF_RESP
+    sw    x7, MB_CTRL(x4)
+    li    x7, ST_STICKY
+    sw    x7, MB_STATUS(x4)
+    li    x7, CSR_SLVERR
+    sw    x7, 0(x5)
+    lw    x7, MB_STATUS(x4)
+    RST   x7, 8
+    li    x13, -1
+    WSTRB sb, 0, 9
+    WSTRB sb, 3, 12
+    WSTRB sh, 2, 15
+    WSTRB sh, 0, 18
+    WSTRB sw, 0, 21
     PUB   PH_IRQ_CTL
     jal   x1, sync
     POP   x1

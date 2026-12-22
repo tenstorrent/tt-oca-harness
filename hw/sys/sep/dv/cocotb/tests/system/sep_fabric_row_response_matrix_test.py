@@ -82,7 +82,7 @@ so they work while the Key Manager is held in reset
 (``hw/ip/key_manager/doc/architecture.adoc:160-161``). The push answers a response
 other than DECERR; the response of a push to a FIFO that is not full is not
 specified and is logged on ``INFO-ROW-KM-PUSH``. A SEP flush sets only the flushed
-status of the Key Manager side (``architecture.adoc:237-238``), so the SEP baseline
+status of the Key Manager side (``architecture.adoc:241-242``), so the SEP baseline
 does not move.
 
 The baseline is read before the base read and after the flush; CHK-ROW-KM fails if

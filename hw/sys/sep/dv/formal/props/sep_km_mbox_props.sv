@@ -6,13 +6,13 @@
 // Immediate asserts, checked in every cycle, the reset cycles included. Each ast_ label backs the
 // coverage exclusion that names it.
 //
-// SEP response mux (km_mailbox.sv:325-326, :338-339). The inner select of each nested ternary is
+// SEP response mux (km_mailbox.sv:346-347, :358-359). The inner select of each nested ternary is
 // evaluated only when the outer select is 0, and the outer select is the complement of the inner
-// one (km_mailbox.sv:156-157).
+// one (km_mailbox.sv:158-159).
 //   ast_mbox_sep_aw_route   sep_aw_is_reg_block || sep_aw_is_write_data is always 1.
-//                           Row: km_mailbox.sv:325 inner select 0.
+//                           Row: km_mailbox.sv:346 inner select 0.
 //   ast_mbox_sep_ar_route   sep_ar_is_reg_block || sep_ar_is_read_data is always 1.
-//                           Row: km_mailbox.sv:338 inner select 0.
+//                           Row: km_mailbox.sv:358 inner select 0.
 //
 // KM register block request dispatch (km_mailbox_km_reg.sv:122-152). cpuif_req_is_wr and
 // cpuif_addr default to 0 and take another value only in a branch that also sets cpuif_req, and
@@ -28,7 +28,7 @@
 // moves, so the ast_ label beside it holds because of the design and not because the term is
 // stuck. The register-block twins are checked from the first warm reset on, because the CPUIF
 // flops reset only synchronously on hwif_in.WARM_RST_N (km_mailbox_km_reg.sv:68-69;
-// km_mailbox.sv:615).
+// km_mailbox.sv:652).
 //   tw_mbox_sep_aw_hs, tw_mbox_sep_aw_reg, tw_mbox_sep_aw_data    twins of ast_mbox_sep_aw_route.
 //   tw_mbox_sep_ar_hs, tw_mbox_sep_ar_reg, tw_mbox_sep_ar_data    twins of ast_mbox_sep_ar_route.
 //   tw_mbox_kmreg_req       cpuif_req_masked is 1 (all three register-block labels).

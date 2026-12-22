@@ -263,8 +263,8 @@ reset, so they survive a cool reset (see <<smc-cool-reset-scope>>). The
 per-subsystem cold and warm resets leave `ss_reset_ctrl_o` unsynchronised, and
 each subsystem synchronises them.
 In test mode, `scan_rst_ni` replaces the stretched powergood, the
-de-glitched cold reset, the stretched watchdog reset and every synchroniser
-output. It also resets the stages of each synchroniser and of the powergood
+de-glitched cold reset, the stretched watchdog reset, every synchroniser
+output and `smc_fuse_reset_n_delayed_o`. It also resets the stages of each synchroniser and of the powergood
 and watchdog reset stretchers.
 `test_en_i` changes only while `scan_rst_ni` is low and the functional resets are
 stable.
