@@ -320,7 +320,9 @@ class sep_rom_encryption_requires_secure_boot_test(_Base):
     """TEST_DEV, debug open, both slots encrypted and unsigned: refused, nothing decrypted."""
 
     flash_image = _ENCRYPTED_IMAGE
-    max_run_cycles = 4_000_000
+    # The refused boot clears all of SEP SRAM with CPU stores, about 1.1M cycles, before
+    # the FAIL verdict, which lands near cycle 4.1M.
+    max_run_cycles = 6_000_000
     # Transport markers stay; the parent's success markers cannot appear on a refused boot.
     required_markers = ("BOOT_SPI", "MANIFEST_SRC=0x00001000")
     required_evidence = (
