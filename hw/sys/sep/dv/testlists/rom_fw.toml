@@ -4935,3 +4935,179 @@ args = [
   "+sep_boot_rom_image={repo_root}/hw/sys/sep/bootrom/prod/build/boot_rom.vmem",
   "+sep_smc_mem_hex={repo_root}/hw/sys/sep/bootrom/prod/build/oca_smc_mem.hex",
 ]
+
+[[tests]]
+# CPU-060: a ROM flip of the word the reset stub copies into g_data_init, before the copy,
+# halts the ROM with 0xB001.
+name = "sep_rom_runtime_init_data_fail_test"
+module = "rom_fw.sep_rom_runtime_init_data_fail_test"
+target = "rom_boot"
+firmware = { name = "boot_rom", mode = "boot_rom" }
+seed = 1
+timeout_sec = 7200
+tags = ["boot", "rom", "cpu", "runtime_init", "fault", "subsystem", "dv_shortcut"]
+run_modes = ["cpu"]
+args = [
+  "+sep_boot_rom_image={repo_root}/hw/sys/sep/bootrom/prod/build/boot_rom.vmem",
+  "+sep_smc_mem_hex={repo_root}/hw/sys/sep/bootrom/prod/build/oca_smc_mem.hex",
+]
+
+[[tests]]
+# CPU-060: a DCCM flip of g_bss_zero after the .bss clear and before rom_main reads it halts
+# the ROM with 0xB001.
+name = "sep_rom_runtime_init_bss_fail_test"
+module = "rom_fw.sep_rom_runtime_init_bss_fail_test"
+target = "rom_boot"
+firmware = { name = "boot_rom", mode = "boot_rom" }
+seed = 1
+timeout_sec = 7200
+tags = ["boot", "rom", "cpu", "runtime_init", "fault", "subsystem", "dv_shortcut"]
+run_modes = ["cpu"]
+args = [
+  "+sep_boot_rom_image={repo_root}/hw/sys/sep/bootrom/prod/build/boot_rom.vmem",
+  "+sep_smc_mem_hex={repo_root}/hw/sys/sep/bootrom/prod/build/oca_smc_mem.hex",
+]
+
+[[tests]]
+# CPU-090: a ROM flip of one byte of the SHA-256 "abc" reference halts the ROM with 0xF002.
+name = "sep_rom_sha_kat_mismatch_test"
+module = "rom_fw.sep_rom_sha_kat_mismatch_test"
+target = "rom_boot"
+firmware = { name = "boot_rom", mode = "boot_rom" }
+seed = 1
+timeout_sec = 7200
+tags = ["boot", "rom", "cpu", "crypto", "hmac", "fault", "subsystem", "dv_shortcut"]
+run_modes = ["cpu"]
+args = [
+  "+sep_boot_rom_image={repo_root}/hw/sys/sep/bootrom/prod/build/boot_rom.vmem",
+  "+sep_smc_mem_hex={repo_root}/hw/sys/sep/bootrom/prod/build/oca_smc_mem.hex",
+]
+
+[[tests]]
+# CPU-090: the HMAC drain held through the self-test hash, with the completion bound replaced,
+# halts the ROM with 0xF002.
+name = "sep_rom_sha_kat_timeout_test"
+module = "rom_fw.sep_rom_sha_kat_timeout_test"
+target = "rom_boot"
+firmware = { name = "boot_rom", mode = "boot_rom" }
+seed = 1
+timeout_sec = 7200
+tags = ["boot", "rom", "cpu", "crypto", "hmac", "fault", "subsystem", "dv_shortcut"]
+run_modes = ["cpu"]
+args = [
+  "+sep_boot_rom_image={repo_root}/hw/sys/sep/bootrom/prod/build/boot_rom.vmem",
+  "+sep_smc_mem_hex={repo_root}/hw/sys/sep/bootrom/prod/build/oca_smc_mem.hex",
+]
+
+[[tests]]
+# ATT-060: a ROM flip of one hex digit of the embedded self-hash halts the ROM with 0xF005.
+name = "sep_rom_self_hash_mismatch_test"
+module = "rom_fw.sep_rom_self_hash_mismatch_test"
+target = "rom_boot"
+firmware = { name = "boot_rom", mode = "boot_rom" }
+seed = 1
+timeout_sec = 7200
+tags = ["boot", "rom", "cpu", "crypto", "measurement", "fault", "subsystem", "dv_shortcut"]
+run_modes = ["cpu"]
+args = [
+  "+sep_boot_rom_image={repo_root}/hw/sys/sep/bootrom/prod/build/boot_rom.vmem",
+  "+sep_smc_mem_hex={repo_root}/hw/sys/sep/bootrom/prod/build/oca_smc_mem.hex",
+]
+
+[[tests]]
+# ATT-030: the HMAC drain held through the slot-1 enrollment, with the completion bound
+# replaced, halts the ROM with 0xF006.
+name = "sep_rom_boot_state_enroll_fail_test"
+module = "rom_fw.sep_rom_boot_state_enroll_fail_test"
+target = "rom_boot"
+firmware = { name = "boot_rom", mode = "boot_rom" }
+seed = 1
+timeout_sec = 7200
+tags = ["boot", "rom", "cpu", "crypto", "hmac", "measurement", "fault", "subsystem", "dv_shortcut"]
+run_modes = ["cpu"]
+args = [
+  "+sep_boot_rom_image={repo_root}/hw/sys/sep/bootrom/prod/build/boot_rom.vmem",
+  "+sep_smc_mem_hex={repo_root}/hw/sys/sep/bootrom/prod/build/oca_smc_mem.hex",
+]
+
+[[tests]]
+# HOFF-030: a ROM flip that leaves one read-lock bit out of the [S25] lock write halts the ROM
+# with FUSE_SECRETS_NOT_LOCKED and 0xF003.
+name = "sep_rom_fuse_lock_confirm_fail_test"
+module = "rom_fw.sep_rom_fuse_lock_confirm_fail_test"
+target = "rom_boot"
+firmware = { name = "boot_rom", mode = "boot_rom" }
+seed = 1
+timeout_sec = 7200
+tags = ["boot", "rom", "cpu", "efuse", "handoff", "fault", "subsystem", "dv_shortcut"]
+run_modes = ["cpu"]
+args = [
+  "+sep_boot_rom_image={repo_root}/hw/sys/sep/bootrom/prod/build/boot_rom.vmem",
+  "+sep_smc_mem_hex={repo_root}/hw/sys/sep/bootrom/prod/build/oca_smc_mem.hex",
+]
+
+[[tests]]
+# HOFF-010: a DCCM flip of the stack canary before [S28] halts the ROM with 0xF001.
+name = "sep_rom_stack_canary_corrupt_test"
+module = "rom_fw.sep_rom_stack_canary_corrupt_test"
+target = "rom_boot"
+firmware = { name = "boot_rom", mode = "boot_rom" }
+seed = 1
+timeout_sec = 7200
+tags = ["boot", "rom", "cpu", "handoff", "stack", "fault", "subsystem", "dv_shortcut"]
+run_modes = ["cpu"]
+args = [
+  "+sep_boot_rom_image={repo_root}/hw/sys/sep/bootrom/prod/build/boot_rom.vmem",
+  "+sep_smc_mem_hex={repo_root}/hw/sys/sep/bootrom/prod/build/oca_smc_mem.hex",
+]
+
+[[tests]]
+# SMC-020: a backdoor write to scratch[7] before a sanity read-back returns halts the ROM with
+# 0xA001.
+name = "sep_rom_smc_scratch_mismatch_test"
+module = "rom_fw.sep_rom_smc_scratch_mismatch_test"
+target = "rom_boot"
+firmware = { name = "boot_rom", mode = "boot_rom" }
+seed = 1
+timeout_sec = 7200
+tags = ["boot", "rom", "cpu", "smc", "fault", "subsystem", "dv_shortcut"]
+run_modes = ["cpu"]
+args = [
+  "+sep_boot_rom_image={repo_root}/hw/sys/sep/bootrom/prod/build/boot_rom.vmem",
+  "+sep_smc_mem_hex={repo_root}/hw/sys/sep/bootrom/prod/build/oca_smc_mem.hex",
+]
+
+[[tests]]
+# DEM-010: under PROD with SBOOT_DIS, a primary whose demotion directive comes with a bad
+# manifest hash is refused and the backup boots with DEMOTE_1 closed non-demoted.
+name = "sep_rom_demotion_unvalidated_hash_test"
+module = "rom_fw.sep_rom_demotion_unvalidated_hash_test"
+target = "rom_boot"
+firmware = { name = "boot_rom", mode = "boot_rom" }
+seed = 1
+timeout_sec = 7200
+tags = ["boot", "rom", "spi", "lifecycle", "demotion", "failover", "cpu", "subsystem"]
+run_modes = ["cpu"]
+args = [
+  "+sep_boot_rom_image={repo_root}/hw/sys/sep/bootrom/prod/build/boot_rom.vmem",
+  "+sep_boot_from_spi",
+  "+sep_efuse_preload={repo_root}/hw/sys/sep/dv/tb/efuse_preloads/efuse_configurations/sep_efuse_lc_prod_sboot_dis.toml",
+]
+
+[[tests]]
+# DEM-010: under PROD with secure boot, a primary whose demotion directive fails its signature is
+# refused and the backup boots with DEMOTE_1 closed non-demoted. Two RSA-3072 modexps.
+name = "sep_rom_demotion_unvalidated_signature_test"
+module = "rom_fw.sep_rom_demotion_unvalidated_signature_test"
+target = "rom_boot"
+firmware = { name = "boot_rom", mode = "boot_rom" }
+seed = 1
+timeout_sec = 21600
+tags = ["boot", "rom", "spi", "secure", "crypto", "lifecycle", "demotion", "failover", "cpu", "subsystem", "dv_shortcut"]
+run_modes = ["cpu"]
+args = [
+  "+sep_boot_rom_image={repo_root}/hw/sys/sep/bootrom/prod/build/boot_rom.vmem",
+  "+sep_boot_from_spi",
+  "+sep_efuse_preload={repo_root}/hw/sys/sep/dv/tb/efuse_preloads/efuse_configurations/sep_efuse_lc_prod.toml",
+  "+esrc_noise_force",
+]
