@@ -397,7 +397,7 @@ jobs:
 
   # Run the vendored AoU top through the structural synthesis readiness driver
   # in the published image, so a pin update that breaks bender, ciel, slang or
-  # yosys fails before it merges.
+  # yosys fails on main after the merge.
   synth-sanity:
     name: Synthesis sanity (aou)
     if: >-
