@@ -58,13 +58,16 @@ jobs:
       # token. So no other workflow file may hold id-token: write or write-all, doc.yml
       # (which has it on purpose) must stay without a schedule, and this file must grant it
       # once (this job). A failure here means: fix that file, or ask OSPO (OSPO ticket).
+      # The three update workflows (update-integration-filelists.yml,
+      # update-container-deps.yml, update-contributors.yml; OSPO-1457) may hold it too: they
+      # sign in for the role update-pr only, and the role projects is pinned to this file.
       - name: Check that no other workflow can ask for this token
         run: |
           set -uo pipefail
           pat="^[^#]*[\"']?id-token[\"']?[[:space:]]*:[[:space:]]*[\"']?write|^[^#]*permissions[\"']?[[:space:]]*:[[:space:]]*[\"']?write-all"
           hits=$(grep -lE "$pat" .github/workflows/*.y*ml); rc=$?
           if [ "$rc" -gt 1 ]; then echo "::error::the workflow scan failed"; exit 1; fi
-          found=$(printf '%s\n' "$hits" | grep -vxE '\.github/workflows/(project-291-sweep|doc)\.yml' || true)
+          found=$(printf '%s\n' "$hits" | grep -vxE '\.github/workflows/(project-291-sweep|doc|update-integration-filelists|update-container-deps|update-contributors)\.yml' || true)
           if grep -qE '^[^#]*schedule[[:space:]]*:' .github/workflows/doc.yml; then found="$found .github/workflows/doc.yml"; fi
           if [ "$(grep -cE "$pat" .github/workflows/project-291-sweep.yml)" -ne 1 ]; then
             found="$found .github/workflows/project-291-sweep.yml"

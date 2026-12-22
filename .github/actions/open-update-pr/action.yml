@@ -21,6 +21,9 @@ inputs:
   current-message:
     required: true
     description: 'Printed when the watched paths are clean'
+  token:
+    required: true
+    description: 'GitHub token that pushes the branch and opens the pull request. It may be empty only when the watched paths are clean. It is used only in the env of the step, never in run text.'
 runs:
   using: composite
   steps:
@@ -32,6 +35,7 @@ runs:
         UPDATE_MESSAGE: ${{ inputs.message }}
         UPDATE_BODY: ${{ inputs.body }}
         UPDATE_CURRENT: ${{ inputs.current-message }}
+        GH_TOKEN: ${{ inputs.token }}
       run: |
         set -euo pipefail
         : "${UPDATE_PATHS:?}"
@@ -45,6 +49,10 @@ runs:
           echo "$UPDATE_CURRENT"
           exit 0
         fi
+        : "${GH_TOKEN:?}"
+        # The checkout keeps no credential. Git asks gh for the token when it pushes.
+        # The git config holds the helper command, not the token.
+        gh auth setup-git --hostname github.com
         git fetch origin "$UPDATE_BRANCH:refs/remotes/origin/$UPDATE_BRANCH" || true
         git switch -C "$UPDATE_BRANCH"
         git config user.name "github-actions[bot]"
