@@ -104,6 +104,12 @@ minor release it updates.
 
 ### Fixed
 
+- SMC and SMU `smc_fuse_reset_n_delayed_o` came from the last flop of its
+  16-stage pipe in test mode too, so with `test_en_i` high it followed scan
+  data rather than `scan_rst_ni`, and an integrator using it as a reset had to
+  add a bypass mux. A `prim_rst_mux2_hf_n` after the pipe selects `scan_rst_ni`
+  while `test_en_i` is high; functional behaviour, including the JTAG
+  fuse-reset override, is unchanged (#4073).
 - SEP `feat_ctrl_o`, `sep_fuse_dft_disable_o` and `smc_fuse_dft_disable_o`
   were a combinational decode of the lifecycle state, the shadow fuses, the
   DEMOTE bits and security disable, and leave the SMU as ports. The release of

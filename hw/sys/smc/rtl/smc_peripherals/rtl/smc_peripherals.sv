@@ -218,7 +218,8 @@ module smc_peripherals #(
                                         // override being complete) - the rest of SMC can
                                         // now boot. Held low while the boot stall is set.
   output logic fuse_reset_n_delayed_o,  // fuse_reset_n_o after 16 SMC clock pipe stages
-                                        // reset by the primary reset.
+                                        // reset by the primary reset; scan_rst_ni while
+                                        // test_en_i is high.
   output logic fuse_sense_done_o,       // Fuse sensing done.
                                         // High once shadow-register loading from the
                                         // fuses completes.
@@ -1366,6 +1367,7 @@ module smc_peripherals #(
   /////////////////////
 
   logic fuse_reset_n;
+  logic fuse_reset_n_piped;
   logic ext_boot_seq_done_qualified;
 
   ext_boot_seq_done_qual u_ext_boot_seq_done_qual (
@@ -1438,7 +1440,15 @@ module smc_peripherals #(
     .rst_ni(rst_primary_smc_clk_no),
     .en_i(1'b1),
     .d_i(fuse_reset_n_o),
-    .q_o(fuse_reset_n_delayed_o)
+    .q_o(fuse_reset_n_piped)
+  );
+
+  // The pipe flops are scan cells, so under test_en_i the port must not come from them.
+  prim_rst_mux2_hf_n u_fuse_reset_n_delayed_scan_bypass (
+    .rst0_ni(fuse_reset_n_piped),
+    .rst1_ni(scan_rst_ni),
+    .sel_i  (test_en_i),
+    .rst_no (fuse_reset_n_delayed_o)
   );
 
   // Glitch-free while both inputs are 1, so a select change cannot release the sticky stall.
