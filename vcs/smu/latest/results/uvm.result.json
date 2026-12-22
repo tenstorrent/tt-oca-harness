@@ -4,55 +4,55 @@
     "coverage_policy_application": "artifacts/smu/coverage/report/policy-application.json",
     "coverage_report": "artifacts/smu/coverage/report",
     "coverage_summary": "artifacts/smu/coverage/report/summary.json",
-    "log": "vcs/smu/runs/uvm/smu_boot_stall_jtag_cold_reset_matrix_test@compile_smu_chiplet/seed_1788425430/attempt_0/logs/EXTERNAL_HOST",
+    "log": "vcs/smu/runs/uvm/smu_smc_mailbox_sanity_test@compile_smu_chiplet/seed_1967628765/attempt_0/logs/EXTERNAL_HOST",
     "regression_json": "vcs/smu/runs/uvm/stages/regress/regression.json",
     "result_json": "vcs/smu/runs/uvm/result.json",
     "run_dir": "vcs/smu/runs/uvm"
   },
   "coverage": {
-    "comparison_key": "COVCMP-2a04e6bb48658e71",
+    "comparison_key": "COVCMP-7fe2a20087b3bc00",
     "details_available": true,
     "effective_metrics": {
-      "assertion": 36.28,
-      "branch": 50.54,
-      "condition": 49.54,
-      "functional": 37.59,
-      "line": 80.74,
-      "toggle": 8.91,
-      "user": 33.3333
+      "assertion": 32.23,
+      "branch": 76.19,
+      "condition": 33.33,
+      "functional": 31.5,
+      "line": 87.5,
+      "toggle": 3.5,
+      "user": 28.6432
     },
     "holes_summary": {
       "accepted": 0,
       "by_category": {
-        "user": 136
+        "user": 142
       },
       "by_disposition": {
-        "cover": 136
+        "cover": 142
       },
       "by_metric": {
-        "user": 136
+        "user": 142
       },
       "by_status": {
-        "open": 136
+        "open": 142
       },
       "details_available": true,
       "hole_group_count": 0,
-      "native_point_count": 136,
+      "native_point_count": 142,
       "observations_complete": false,
-      "open": 136,
-      "unclassified": 136
+      "open": 142,
+      "unclassified": 142
     },
     "manifest": "artifacts/smu/coverage/coverage.json",
     "policy_application": "artifacts/smu/coverage/report/policy-application.json",
     "policy_thresholds": [],
     "raw_metrics": {
-      "assertion": 36.28,
-      "branch": 50.54,
-      "condition": 49.54,
-      "functional": 30.07,
-      "line": 80.74,
-      "toggle": 5.02,
-      "user": 33.3333
+      "assertion": 32.23,
+      "branch": 76.19,
+      "condition": 33.33,
+      "functional": 24.98,
+      "line": 87.5,
+      "toggle": 2.13,
+      "user": 28.6432
     },
     "report": "artifacts/smu/coverage/report",
     "source_manifest": "vcs/smu/runs/uvm/cov/coverage.json",
@@ -64,16 +64,55 @@
     "target": "compile_smu_chiplet",
     "threshold": 0.0,
     "threshold_met": true,
-    "total_percent": 43.93
+    "total_percent": 44.04
   },
-  "failure_buckets": [],
+  "failure_buckets": [
+    {
+      "affected": [
+        {
+          "item": "smu_smc_mailbox_sanity_test@compile_smu_chiplet",
+          "seed": 1967628765,
+          "status": "FAIL",
+          "target": "compile_smu_chiplet"
+        },
+        {
+          "item": "smu_smc_wdt_sanity_test@compile_smu_chiplet",
+          "seed": 1013887452,
+          "status": "FAIL",
+          "target": "compile_smu_chiplet"
+        },
+        {
+          "item": "smu_smc_wdt_timeout_irq_test@compile_smu_chiplet",
+          "seed": 2002469638,
+          "status": "FAIL",
+          "target": "compile_smu_chiplet"
+        },
+        {
+          "item": "smu_smc_dtp_jtag2axi_smoke_test@compile_smu_chiplet",
+          "seed": 1529039222,
+          "status": "FAIL",
+          "target": "compile_smu_chiplet"
+        }
+      ],
+      "count": 4,
+      "examples": [
+        "vcs/smu/runs/uvm/smu_smc_mailbox_sanity_test@compile_smu_chiplet/seed_1967628765/attempt_0/logs/EXTERNAL_HOST",
+        "vcs/smu/runs/uvm/smu_smc_wdt_sanity_test@compile_smu_chiplet/seed_1013887452/attempt_0/logs/EXTERNAL_HOST",
+        "vcs/smu/runs/uvm/smu_smc_wdt_timeout_irq_test@compile_smu_chiplet/seed_2002469638/attempt_0/logs/EXTERNAL_HOST",
+        "vcs/smu/runs/uvm/smu_smc_dtp_jtag2axi_smoke_test@compile_smu_chiplet/seed_1529039222/attempt_0/logs/EXTERNAL_HOST"
+      ],
+      "kind": "sim_failure",
+      "reason": "fail pattern matched: UVM_FATAL hw/sys/dtp/dv/uvm/env/dtp_jtag2axi_model.svh(1097) @ 11606000000: reporter [dtp_jtag2axi_tracker] dtp_tb_if.tck_period_ns is 0: the env publishes it",
+      "signature": "fail pattern matched: UVM_FATAL hw/sys/dtp/dv/uvm/env/dtp_jt"
+    }
+  ],
   "flow": "smu",
   "framework": "uvm",
-  "generated_at": "2026-12-01T17:19:18+00:00",
+  "generated_at": "2026-12-22T16:21:49+00:00",
   "git": {
     "branch": "main",
-    "sha": "3bfd9c762ada3590eb1a24929207e8215b4d862b",
-    "short_sha": "3bfd9c7"
+    "sha": "41e352feb806b4ddbcae1ea71194c22e7411ade4",
+    "short_sha": "41e352f"
   },
   "junit_xml": {
     "missing": 0,
@@ -81,15 +120,44 @@
   },
   "kind": "dv",
   "regression": {
-    "failed_tests": [],
+    "failed_tests": [
+      {
+        "item": "smu_smc_mailbox_sanity_test@compile_smu_chiplet",
+        "reason": "fail pattern matched: UVM_FATAL hw/sys/dtp/dv/uvm/env/dtp_jtag2axi_model.svh(1097) @ 11606000000: reporter [dtp_jtag2axi_tracker] dtp_tb_if.tck_period_ns is 0: the env publishes it",
+        "rerun": "python3 tools/dv/run_dv.py --dut smu --framework uvm --items smu_smc_mailbox_sanity_test --target compile_smu_chiplet --stage sim --tool vcs --seed 1967628765 --cov",
+        "seed": 1967628765,
+        "status": "FAIL"
+      },
+      {
+        "item": "smu_smc_wdt_sanity_test@compile_smu_chiplet",
+        "reason": "fail pattern matched: UVM_FATAL hw/sys/dtp/dv/uvm/env/dtp_jtag2axi_model.svh(1097) @ 12484000000: reporter [dtp_jtag2axi_tracker] dtp_tb_if.tck_period_ns is 0: the env publishes it",
+        "rerun": "python3 tools/dv/run_dv.py --dut smu --framework uvm --items smu_smc_wdt_sanity_test --target compile_smu_chiplet --stage sim --tool vcs --seed 1013887452 --cov",
+        "seed": 1013887452,
+        "status": "FAIL"
+      },
+      {
+        "item": "smu_smc_wdt_timeout_irq_test@compile_smu_chiplet",
+        "reason": "fail pattern matched: UVM_FATAL hw/sys/dtp/dv/uvm/env/dtp_jtag2axi_model.svh(1097) @ 10356000000: reporter [dtp_jtag2axi_tracker] dtp_tb_if.tck_period_ns is 0: the env publishes it",
+        "rerun": "python3 tools/dv/run_dv.py --dut smu --framework uvm --items smu_smc_wdt_timeout_irq_test --target compile_smu_chiplet --stage sim --tool vcs --seed 2002469638 --cov",
+        "seed": 2002469638,
+        "status": "FAIL"
+      },
+      {
+        "item": "smu_smc_dtp_jtag2axi_smoke_test@compile_smu_chiplet",
+        "reason": "fail pattern matched: UVM_FATAL hw/sys/dtp/dv/uvm/env/dtp_jtag2axi_model.svh(1097) @ 11832000000: reporter [dtp_jtag2axi_tracker] dtp_tb_if.tck_period_ns is 0: the env publishes it",
+        "rerun": "python3 tools/dv/run_dv.py --dut smu --framework uvm --items smu_smc_dtp_jtag2axi_smoke_test --target compile_smu_chiplet --stage sim --tool vcs --seed 1529039222 --cov",
+        "seed": 1529039222,
+        "status": "FAIL"
+      }
+    ],
     "flaky_tests": []
   },
   "run_metadata": {
     "executor": "lsf",
-    "generated_at": "2026-12-01T09:02:43.314672+00:00",
+    "generated_at": "2026-12-22T09:29:47.643413+00:00",
     "git": {
       "branch": "main",
-      "commit": "3bfd9c762ada3590eb1a24929207e8215b4d862b",
+      "commit": "41e352feb806b4ddbcae1ea71194c22e7411ade4",
       "dirty": "false"
     },
     "label": "all",
@@ -102,102 +170,102 @@
   "source": {
     "collector": "run_dv-result",
     "label": "all",
-    "native_status": "PASS"
+    "native_status": "FAIL"
   },
-  "status": "PASS",
+  "status": "FAIL",
   "tests": {
     "completed": true,
-    "failing": 0,
-    "pass_rate": 100.0,
-    "passing": 8,
+    "failing": 4,
+    "pass_rate": 50.0,
+    "passing": 4,
     "total": 8
   },
   "tests_detail": [
     {
       "attempt": 0,
-      "category": "dtp_under_smu",
-      "duration_sec": 33.35,
-      "name": "smu_boot_stall_jtag_cold_reset_matrix_test@compile_smu_chiplet",
+      "category": "smc_under_smu",
+      "duration_sec": 6.967,
+      "name": "smu_ext_boot_seq_gate_test@compile_smu_chiplet",
       "reason": "positive pass evidence matched",
-      "seed": 1788425430,
+      "seed": 55675077,
       "stage": "sim",
       "status": "PASS"
     },
     {
       "attempt": 0,
       "category": "smoke",
-      "duration_sec": 21.051,
+      "duration_sec": 38.154,
       "name": "smu_dtp_jtag_smoke_test@compile_smu_chiplet",
       "reason": "positive pass evidence matched",
-      "seed": 2041883359,
+      "seed": 472406419,
       "stage": "sim",
       "status": "PASS"
     },
     {
       "attempt": 0,
       "category": "smc_under_smu",
-      "duration_sec": 12.16,
-      "name": "smu_ext_boot_seq_gate_test@compile_smu_chiplet",
+      "duration_sec": 84.408,
+      "name": "smu_smc_mailbox_sanity_test@compile_smu_chiplet",
+      "reason": "fail pattern matched: UVM_FATAL hw/sys/dtp/dv/uvm/env/dtp_jtag2axi_model.svh(1097) @ 11606000000: reporter [dtp_jtag2axi_tracker] dtp_tb_if.tck_period_ns is 0: the env publishes it",
+      "seed": 1967628765,
+      "stage": "sim",
+      "status": "FAIL"
+    },
+    {
+      "attempt": 0,
+      "category": "smc_under_smu",
+      "duration_sec": 76.498,
+      "name": "smu_smc_wdt_sanity_test@compile_smu_chiplet",
+      "reason": "fail pattern matched: UVM_FATAL hw/sys/dtp/dv/uvm/env/dtp_jtag2axi_model.svh(1097) @ 12484000000: reporter [dtp_jtag2axi_tracker] dtp_tb_if.tck_period_ns is 0: the env publishes it",
+      "seed": 1013887452,
+      "stage": "sim",
+      "status": "FAIL"
+    },
+    {
+      "attempt": 0,
+      "category": "smc_under_smu",
+      "duration_sec": 69.641,
+      "name": "smu_smc_wdt_timeout_irq_test@compile_smu_chiplet",
+      "reason": "fail pattern matched: UVM_FATAL hw/sys/dtp/dv/uvm/env/dtp_jtag2axi_model.svh(1097) @ 10356000000: reporter [dtp_jtag2axi_tracker] dtp_tb_if.tck_period_ns is 0: the env publishes it",
+      "seed": 2002469638,
+      "stage": "sim",
+      "status": "FAIL"
+    },
+    {
+      "attempt": 0,
+      "category": "dtp_under_smu",
+      "duration_sec": 94.293,
+      "name": "smu_smc_dtp_jtag2axi_smoke_test@compile_smu_chiplet",
+      "reason": "fail pattern matched: UVM_FATAL hw/sys/dtp/dv/uvm/env/dtp_jtag2axi_model.svh(1097) @ 11832000000: reporter [dtp_jtag2axi_tracker] dtp_tb_if.tck_period_ns is 0: the env publishes it",
+      "seed": 1529039222,
+      "stage": "sim",
+      "status": "FAIL"
+    },
+    {
+      "attempt": 0,
+      "category": "dtp_under_smu",
+      "duration_sec": 198.589,
+      "name": "smu_boot_stall_jtag_cold_reset_matrix_test@compile_smu_chiplet",
       "reason": "positive pass evidence matched",
-      "seed": 952251429,
+      "seed": 2115866804,
       "stage": "sim",
       "status": "PASS"
     },
     {
       "attempt": 0,
       "category": "dtp_under_smu",
-      "duration_sec": 39.03,
+      "duration_sec": 212.746,
       "name": "smu_jtag_reset_override_test@compile_smu_chiplet",
       "reason": "positive pass evidence matched",
-      "seed": 2039867566,
-      "stage": "sim",
-      "status": "PASS"
-    },
-    {
-      "attempt": 0,
-      "category": "dtp_under_smu",
-      "duration_sec": 139.622,
-      "name": "smu_smc_dtp_jtag2axi_smoke_test@compile_smu_chiplet",
-      "reason": "positive pass evidence matched",
-      "seed": 741557336,
-      "stage": "sim",
-      "status": "PASS"
-    },
-    {
-      "attempt": 0,
-      "category": "smc_under_smu",
-      "duration_sec": 229.439,
-      "name": "smu_smc_mailbox_sanity_test@compile_smu_chiplet",
-      "reason": "positive pass evidence matched",
-      "seed": 176098871,
-      "stage": "sim",
-      "status": "PASS"
-    },
-    {
-      "attempt": 0,
-      "category": "smc_under_smu",
-      "duration_sec": 328.687,
-      "name": "smu_smc_wdt_sanity_test@compile_smu_chiplet",
-      "reason": "positive pass evidence matched",
-      "seed": 823579025,
-      "stage": "sim",
-      "status": "PASS"
-    },
-    {
-      "attempt": 0,
-      "category": "smc_under_smu",
-      "duration_sec": 645.311,
-      "name": "smu_smc_wdt_timeout_irq_test@compile_smu_chiplet",
-      "reason": "positive pass evidence matched",
-      "seed": 307967875,
+      "seed": 83157424,
       "stage": "sim",
       "status": "PASS"
     }
   ],
   "timing": {
-    "duration_sec": 1701.094,
-    "end_time": "2026-12-01T09:02:43.075893+00:00",
-    "start_time": "2026-12-01T03:08:34.266172+00:00"
+    "duration_sec": 976.217,
+    "end_time": "2026-12-22T09:29:47.539098+00:00",
+    "start_time": "2026-12-22T09:19:58.772130+00:00"
   },
   "tool": "vcs"
 }

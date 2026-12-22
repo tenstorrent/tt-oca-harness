@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-01T17:19:22+00:00",
+  "generated_at": "2026-12-22T16:21:51+00:00",
   "points": [
     {
       "failed_tests": 2,
@@ -856,6 +856,159 @@
         }
       ],
       "test_pass_rate": 2.88
+    },
+    {
+      "failed_tests": 20,
+      "flaky_tests": 0,
+      "flow_pass_rate": 0.0,
+      "generated_at": "2026-12-22T16:21:51+00:00",
+      "id": "5454e78f31f5e9a0",
+      "per_dut": [
+        {
+          "comparison_key": "COVCMP-93490ff62388b5a8",
+          "coverage_status": "FAIL",
+          "effective_metrics": {
+            "assertion": 94.85,
+            "condition": 66.67,
+            "functional": 90.65,
+            "line": 100.0,
+            "toggle": 83.54,
+            "user": 94.7917
+          },
+          "flow": "smu",
+          "framework": "cocotb",
+          "holes_summary": {
+            "accepted": 0,
+            "by_category": {
+              "user": 10
+            },
+            "by_disposition": {
+              "cover": 10
+            },
+            "by_metric": {
+              "user": 10
+            },
+            "by_status": {
+              "open": 10
+            },
+            "details_available": true,
+            "hole_group_count": 0,
+            "native_point_count": 10,
+            "observations_complete": false,
+            "open": 10,
+            "unclassified": 10
+          },
+          "raw_metrics": {
+            "assertion": 94.85,
+            "condition": 66.67,
+            "functional": 71.9,
+            "line": 100.0,
+            "toggle": 55.06,
+            "user": 94.7917
+          },
+          "status": "FAIL",
+          "target": "compile_smu_chiplet",
+          "threshold_met": false,
+          "tool": "vcs"
+        },
+        {
+          "comparison_key": "COVCMP-7fe2a20087b3bc00",
+          "coverage_status": "PASS",
+          "effective_metrics": {
+            "assertion": 32.23,
+            "branch": 76.19,
+            "condition": 33.33,
+            "functional": 31.5,
+            "line": 87.5,
+            "toggle": 3.5,
+            "user": 28.6432
+          },
+          "flow": "smu",
+          "framework": "uvm",
+          "holes_summary": {
+            "accepted": 0,
+            "by_category": {
+              "user": 142
+            },
+            "by_disposition": {
+              "cover": 142
+            },
+            "by_metric": {
+              "user": 142
+            },
+            "by_status": {
+              "open": 142
+            },
+            "details_available": true,
+            "hole_group_count": 0,
+            "native_point_count": 142,
+            "observations_complete": false,
+            "open": 142,
+            "unclassified": 142
+          },
+          "raw_metrics": {
+            "assertion": 32.23,
+            "branch": 76.19,
+            "condition": 33.33,
+            "functional": 24.98,
+            "line": 87.5,
+            "toggle": 2.13,
+            "user": 28.6432
+          },
+          "status": "FAIL",
+          "target": "compile_smu_chiplet",
+          "threshold_met": true,
+          "tool": "vcs"
+        },
+        {
+          "comparison_key": "COVCMP-6fde9d73aa9188a2",
+          "coverage_status": "FAIL",
+          "effective_metrics": {
+            "assertion": 93.36,
+            "condition": 66.67,
+            "functional": 90.65,
+            "line": 100.0,
+            "toggle": 83.54,
+            "user": 93.4673
+          },
+          "flow": "smu",
+          "framework": "",
+          "holes_summary": {
+            "accepted": 0,
+            "by_category": {
+              "user": 13
+            },
+            "by_disposition": {
+              "cover": 13
+            },
+            "by_metric": {
+              "user": 13
+            },
+            "by_status": {
+              "open": 13
+            },
+            "details_available": true,
+            "hole_group_count": 0,
+            "native_point_count": 13,
+            "observations_complete": false,
+            "open": 13,
+            "unclassified": 13
+          },
+          "raw_metrics": {
+            "assertion": 93.36,
+            "condition": 66.67,
+            "functional": 71.9,
+            "line": 100.0,
+            "toggle": 55.06,
+            "user": 93.4673
+          },
+          "status": "FAIL",
+          "target": "compile_smu_chiplet",
+          "threshold_met": false,
+          "tool": "vcs"
+        }
+      ],
+      "test_pass_rate": 92.57
     }
   ],
   "schema_version": "0.2"
