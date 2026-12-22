@@ -8,8 +8,6 @@ from cocotb.triggers import FallingEdge, ReadOnly, RisingEdge, Timer
 from entropy_source_base_test import EntropySourceTb, chk, ctrl, reg_bit
 from entropy_source_scenarios import FIFO_DEPTH, fifo_flush, fifo_pop, fifo_push
 
-# fifo_wptr_copy_hold bit 1 holds the inverted copy of the write-pointer count.
-INVERTED_COPY = 0b10
 # 32 data bits and 4 byte parity bits per entry (architecture.adoc:147).
 ENTRY_BITS = 36
 
@@ -416,9 +414,9 @@ async def test_2_7_3_pointer_fault_detection(dut):
     before = int(dut.fifo_pointer_error.value)
     alert_before = int(dut.fifo_security_alert.value)
 
-    dut.fifo_wptr_copy_hold.value = INVERTED_COPY
+    dut.fifo_wptr_inverted_hold.value = 1
     await fifo_push(tb, 0x9ABCDEF0)
-    dut.fifo_wptr_copy_hold.value = 0
+    dut.fifo_wptr_inverted_hold.value = 0
     cycles = 4
     for waited in range(1, cycles + 1):
         await FallingEdge(dut.clk)

@@ -52,7 +52,7 @@ module entropy_source_tb_top (
   input  wire [31:0]  fifo_wdata,
   input  wire         fifo_churn_enable,
   input  wire         fifo_pointer_fault_inject,
-  input  wire [1:0]   fifo_wptr_copy_hold,
+  input  wire         fifo_wptr_inverted_hold,
   output wire [31:0]  fifo_rdata,
   output wire [6:0]   fifo_level,
   output wire [5:0]   fifo_wptr,
@@ -194,19 +194,11 @@ module entropy_source_tb_top (
     end
   end
 
-  // Error-injection hook for the standalone FIFO: bit 0 holds the normal copy and bit 1 the
-  // inverted copy of the duplicated write-pointer count, so a push while one bit is set
-  // advances only the other copy and the FIFO's own pointer-pair compare sees the mismatch.
-  always @(fifo_wptr_copy_hold[0]) begin
-    if (fifo_wptr_copy_hold[0]) begin
-      force u_fifo.u_fifo_cnt.gen_secure_ptrs.u_wptr.gen_cnts[0].incr_en = 1'b0;
-    end else begin
-      release u_fifo.u_fifo_cnt.gen_secure_ptrs.u_wptr.gen_cnts[0].incr_en;
-    end
-  end
-
-  always @(fifo_wptr_copy_hold[1]) begin
-    if (fifo_wptr_copy_hold[1]) begin
+  // Error-injection hook for the standalone FIFO: it holds the inverted copy of the duplicated
+  // write-pointer count, so a push while it is set advances only the normal copy and the
+  // FIFO's own pointer-pair compare sees the mismatch.
+  always @(fifo_wptr_inverted_hold) begin
+    if (fifo_wptr_inverted_hold) begin
       force u_fifo.u_fifo_cnt.gen_secure_ptrs.u_wptr.gen_cnts[1].decr_en = 1'b0;
     end else begin
       release u_fifo.u_fifo_cnt.gen_secure_ptrs.u_wptr.gen_cnts[1].decr_en;

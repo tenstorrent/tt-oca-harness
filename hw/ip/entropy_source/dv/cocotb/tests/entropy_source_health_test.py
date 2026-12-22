@@ -366,7 +366,7 @@ async def test_3_1_3_register_monitoring_and_counters(dut):
     tb.set_noise("stuck1")
     period = 64
     outputs = 4
-    await tb.configure_fast_path(
+    ctrl_wr = await tb.configure_fast_path(
         bypass_compressor=False,
         fifo_enable=False,
         module_enable=False,
@@ -392,19 +392,24 @@ async def test_3_1_3_register_monitoring_and_counters(dut):
     apt_lo = await tb.seq.read(reg.APT_PATTERN_COUNT_2BIT_REG_ADDR)
     markov = await tb.seq.read(reg.MARKOV_TEST_COUNTS_0_REG_ADDR)
     count_01 = reg_field(reg.ENTROPY_SOURCE_MARKOV_TEST_COUNTS_0_REG_FIELDS, "COUNT_01", markov)
+    ctrl_rd = await tb.seq.read(reg.CTRL_REG_ADDR)
     constant = words[:]
     counted = len(constant) - before_enable
     chk(
         "HT-CSR-APT-MARKOV",
-        set(constant) == {STUCK1_WORD}
+        ctrl_rd == ctrl_wr
+        and set(constant) == {STUCK1_WORD}
         and before_enable > 0
         and counted >= outputs
         and apt_hi == counted
         and apt_lo == 0
         and count_01 == 0,
-        f"every word recorded is 0x{STUCK1_WORD:08X}: at least {outputs} words are taken since "
-        "the enable and the highest one-count equals their number (entropy_source.rdl "
-        "APT_PATTERN_COUNT_1BIT), the lowest (a 0 bit) is 0, and no lane alternates",
+        f"CTRL reads back with MODULE_ENABLE=0, every word recorded is 0x{STUCK1_WORD:08X}: at "
+        f"least {outputs} words are taken since the enable and the highest one-count equals "
+        "their number (entropy_source.rdl APT_PATTERN_COUNT_1BIT), the lowest (a 0 bit) is 0, "
+        "and no lane alternates",
+        ctrl=f"0x{ctrl_rd:08x}",
+        module_enable=reg_field(reg.ENTROPY_SOURCE_CTRL_REG_FIELDS, "MODULE_ENABLE", ctrl_rd),
         words=counted,
         apt_pattern_count_1bit=apt_hi,
         apt_pattern_count_2bit=apt_lo,

@@ -86,7 +86,7 @@ class EntropySourceTb:
         dut.fifo_wdata.value = 0
         dut.fifo_churn_enable.value = 0
         dut.fifo_pointer_fault_inject.value = 0
-        dut.fifo_wptr_copy_hold.value = 0
+        dut.fifo_wptr_inverted_hold.value = 0
 
         dut.health_entropy.value = 0
         dut.health_valid.value = 0
