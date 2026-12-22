@@ -1780,6 +1780,16 @@ _Memory Map_ section of the eFuse chapter of the Technical Reference
 Manual.
 endif::backend-pdf[]
 
+[[smc-efuse-security-disable]]
+===== Security Disable
+
+While the SEP asserts security disable before fuse sensing completes, sensing
+is skipped and the SMC leaves reset only through the JTAG fuse-reset override.
+The shadow registers then read as zero, lock words included, and accept
+accesses at once; a write changes only the shadow copy, not the fuses. The
+program and read interfaces stay in reset until sensing completes, so firmware
+cannot read or program the fuses while security disable is asserted.
+
 [[smc-efuse-command-path]]
 ===== Command-Path Ownership
 
