@@ -8,9 +8,11 @@ output. `hw/sys/smc/doc/port_table.adoc`: `test_en_i` selects `scan_rst_ni` in t
 synchronizers and reset bypass muxes; `scan_rst_ni` is the active-low scan reset that bypasses
 the reset synchronizers during DFT, tied 1 when unused.
 
-The five reset outputs the reset agent samples are exactly the replaced ones:
+The five reset outputs the reset agent samples are replaced ones:
 `powergood_stable_o`, `rst_cold_stable_ref_clk_no`, `rst_primary_ref_clk_no`,
-`rst_primary_smc_clk_no` and `rst_wdt_smc_clk_no`. The bench drives `scan_rst_ni` from
+`rst_primary_smc_clk_no` and `rst_wdt_smc_clk_no`. `clk_rst.adoc` also has `scan_rst_ni`
+replace `smc_fuse_reset_n_delayed_o`; the same-instant samples below grade it with the five.
+The bench drives `scan_rst_ni` from
 `tb_scan_rst_ni` and `test_en_i` from `tb_test_en_i`. `test_en_i` changes only while the cold
 reset pad is asserted, as in the functional mission.
 
@@ -56,6 +58,9 @@ RESET_OUTPUTS = (
     "rst_primary_smc_clk_no",
     "rst_wdt_smc_clk_no",
 )
+#: `smc_fuse_reset_n_delayed_o`, which `clk_rst.adoc` also has `scan_rst_ni` replace. The
+#: scoreboard does not sample it, so only `_instant` grades it.
+FUSE_DELAYED_OUTPUT = "tb_fuse_reset_n"
 #: Width of every "stays there" window, two cold-reset filter lengths.
 HOLD_REF_CYCLES = 64
 FUSE_BOUND_CYCLES = 200_000
@@ -92,10 +97,12 @@ class smc_scan_rst_test_mode_test_seq(SmcResetSeqBase, SmcCsrSeq):
         )
 
     async def _instant(self, label: str, level: int) -> str:
-        """All five outputs read `level` one time step after the caller's pin write.
+        """All five outputs and the delayed fuse reset read `level` one time step after the
+        caller's pin write.
 
         No clock period fits in one step, so a level that needed a clock edge to travel is still
-        the old one here.
+        the old one here. The delayed fuse reset comes from a 16-stage `clk_smc_i` pipe, so
+        without a bypass it would hold its old level here.
         """
         dut = cocotb.top
         start = get_sim_time("step")
@@ -103,7 +110,7 @@ class smc_scan_rst_test_mode_test_seq(SmcResetSeqBase, SmcCsrSeq):
         elapsed = get_sim_time("step") - start
         assert elapsed == 1, f"{label}: {elapsed} steps passed, the sample is not same-instant"
         values = {}
-        for name in RESET_OUTPUTS:
+        for name in (*RESET_OUTPUTS, FUSE_DELAYED_OUTPUT):
             value = getattr(dut, name).value
             assert value.is_resolvable, f"{label}: {name} unresolvable: {value}"
             values[name] = int(value)
@@ -112,7 +119,10 @@ class smc_scan_rst_test_mode_test_seq(SmcResetSeqBase, SmcCsrSeq):
             f"{label}: one time step after the pin change ({self._pins()}) these reset outputs "
             f"did not read {level}: {wrong}; the scan reset path must hold no flop"
         )
-        return f"{label}: all five == {level} at +1 step ({get_sim_time('ns')}ns)"
+        return (
+            f"{label}: all five and {FUSE_DELAYED_OUTPUT} == {level} at +1 step "
+            f"({get_sim_time('ns')}ns)"
+        )
 
     async def body(self) -> None:
         dut = cocotb.top
