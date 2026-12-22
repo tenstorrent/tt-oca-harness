@@ -104,6 +104,13 @@ minor release it updates.
 
 ### Fixed
 
+- The SMC and SMU inputs `mem_repair_{done,success,abort}_i` and
+  `mbist_{done,pass,abort}_i` reached the sticky `DFX_CTRL_STATUS.STATUS_SMU`
+  bits without a synchronizer. They now pass through a three-flop synchronizer
+  on the SMC clock, and the two done bits through two further flops, so a read
+  never sees a done bit set with its result bits still clear. The inputs may come
+  from any clock domain; each result bit must be set no later than its done bit
+  (#4029).
 - SEP `feat_ctrl_o`, `sep_fuse_dft_disable_o` and `smc_fuse_dft_disable_o`
   were a combinational decode of the lifecycle state, the shadow fuses, the
   DEMOTE bits and security disable, and leave the SMU as ports. The release of
