@@ -574,6 +574,21 @@ args = [
 ]
 
 [[tests]]
+# The ecc_load_loop of the tests above: an I-cache parity error raises core 0's bus
+# error interrupt, and core 0 is reset through the Debug Module with it pending.
+name = "smc_hart_reset_beu_irq_test"
+module = "smc_hart_reset_beu_irq_test"
+seed = 1
+timeout_sec = 1800
+tools = ["vcs"]
+tags = ["cpu", "reset"]
+run_modes = ["smoke"]
+args = [
+    "+smc_hold_cpu_boot",
+    "+smc_scratch_ram_hex={repo_root}/hw/sys/smc/dv/assets/ecc_load_loop.ecc.hex",
+]
+
+[[tests]]
 name = "smc_occp_sanity_secure_error_test"
 module = "smc_occp_sanity_secure_error_test"
 seed = 1

@@ -119,6 +119,10 @@ class SmcDmSba:
         self._idle = max((dtmcs >> 12) & 0x7, 5)
         await self._dmi_write(DMI_SBADDRESS1, 0)
 
+    async def dmi_write(self, addr: int, data: int) -> None:
+        """Write a Debug Module register over DMI."""
+        await self._dmi_write(addr, data)
+
     async def _dmi_read(self, addr: int) -> int:
         return await self._tap.dmi_read(addr, abits=self._abits, idle=self._idle)
 

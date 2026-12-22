@@ -1897,6 +1897,11 @@ module smc_uvm_top
     assign tb_cpu_uncore_reset_n   = `SMC_CPU_WRAP.cluster_uncore_reset_n;
     assign tb_cpu_core_resets_n    = `SMC_CPU_WRAP.core_reset_n;
     assign tb_cpu_tile_resets_n    = `SMC_CPU.int_rst_core_n;
+    assign tb_cpu_hart_reset_dm    =
+        {`SMC_CPU.u_digital_top.tlDM.dmOuter.dmOuter.hartResetReg_3,
+         `SMC_CPU.u_digital_top.tlDM.dmOuter.dmOuter.hartResetReg_2,
+         `SMC_CPU.u_digital_top.tlDM.dmOuter.dmOuter.hartResetReg_1,
+         `SMC_CPU.u_digital_top.tlDM.dmOuter.dmOuter.hartResetReg_0};
     assign tb_cpu_l2_isolated      = `SMC_CPU.l2_frontend_isolated;
     assign tb_cpu_l2_pending_aw    = `SMC_L2_ISO.i_axi_isolate.pending_aw_q;
     assign tb_cpu_l2_pending_w     = `SMC_L2_ISO.i_axi_isolate.pending_w_q;
@@ -2009,6 +2014,7 @@ module smc_uvm_top
     assign tb_plic_pending_329  = `SMC_PLIC.pending_328;
     assign tb_plic_pending_330  = `SMC_PLIC.pending_329;
     assign tb_plic_pending_332  = `SMC_PLIC.pending_331;
+    assign tb_plic_pending_333  = `SMC_PLIC.pending_332;
     assign tb_plic_pending_321  = `SMC_PLIC.pending_320;
     assign tb_plic_pending_322  = `SMC_PLIC.pending_321;
 
