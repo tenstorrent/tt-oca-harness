@@ -65,6 +65,13 @@ minor release it updates.
   reports outstanding counts per RP and drops `RX_{W,R}_FIFO_RS_EN`;
   `AOU_CON0` drops `CREDIT_MANAGE` and `AXI_SPLIT_TR_EN`. Upstream now carries
   the former local patches (#4542).
+- Vendored caliptra-rtl pins caliptra-rtl-fork `ab9de678` for both the
+  key-vault subset and the i3c-core copy, and both `patches/` directories are
+  empty. The key-vault subset takes upstream `dd8d8a0f`: `kv_fsm` uses a
+  sparse state encoding, and an invalid encoding parks it in an error state
+  that only reset leaves, with the Adams Bridge key-vault status reporting
+  `ERROR` = `0x04`. The flops under its sparse state flop come from a vendor
+  overlay built on the OCAH register macros (#4610).
 - `smu` instance paths under `u_dtp`, `gen_sep` and `gen_no_sep`, and the SMU
   AXI crossbar, inbound cut and ID-width converter instances, move under the new
   `u_sep_dtp_wrap` (`sep_dtp_wrap`). So do the `smu` nets that only those
