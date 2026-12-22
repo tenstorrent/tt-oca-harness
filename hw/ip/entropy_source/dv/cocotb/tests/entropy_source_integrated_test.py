@@ -565,13 +565,25 @@ async def test_integrated_health_failure_counters_and_irq(dut):
     tb = EntropySourceTb(dut, "integrated_health_failure_counters_and_irq")
     await tb.start(disable_dut=False)
     limit = 8
+    reset_limit = reg_field(
+        HT_CTRL, "REPETITION_LIMIT", reg.ENTROPY_SOURCE_HEALTH_TEST_CTRL_REG_DEFAULT
+    )
+    # One 32-bit health-test sample every SAMPLE_CLK_DIV+1 clk_i cycles (architecture.adoc,
+    # Decorrelation and BIW Mixing). The spacing keeps the count growth between the failure
+    # and the REPETITION_TEST_COUNT read far below reset_limit - limit.
+    decorrelator_div = 15
     health_irq = reg_bit(INTR, "HEALTH_TEST_FAILED")
     await tb.seq.write(reg.INTR_ENABLE_REG_ADDR, health_irq)
     await tb.seq.write(reg.ALERT_THRESHOLD_REG_ADDR, 0)
     tb.set_noise("stuck1")
-    await tb.configure_fast_path(bypass_compressor=False, fifo_enable=False, repetition_limit=limit)
+    await tb.configure_fast_path(
+        bypass_compressor=False,
+        fifo_enable=False,
+        repetition_limit=limit,
+        decorrelator_div=decorrelator_div,
+    )
 
-    await ClockCycles(dut.clk, FLUSH_CYCLES + 4 * limit)
+    await ClockCycles(dut.clk, FLUSH_CYCLES + 4 * limit * (decorrelator_div + 1))
     off = await _health_csrs(tb)
     irq = int(dut.irq.value)
     chk(
@@ -598,22 +610,33 @@ async def test_integrated_health_failure_counters_and_irq(dut):
     )
     on = await _health_csrs(tb)
     irq = int(dut.irq.value)
-    pulse = int(dut.dut_health_status.value) & 1
+    pulses = 0
+    for _ in range(2 * (decorrelator_div + 1)):
+        await RisingEdge(dut.clk)
+        await ReadOnly()
+        pulses += int(dut.dut_health_status.value) & 1
+    await FallingEdge(dut.clk)
     chk(
         "HT-REP-FAIL",
         readback == ht_ctrl
         and on["status"] & 1
         and on["intr"] & health_irq
         and irq == 1
-        and pulse
-        and on["rep_count"] >= limit
+        and pulses
+        and limit <= on["rep_count"] < reset_limit
         and on["total_fails"][0] >= 1,
-        "a constant stream fails the repetition test at the limit (SP 800-90B 4.4.1): status "
-        "bit 0, HEALTH_TEST_FAILED, irq, count >= limit, REPCNT_TOTAL_FAILS >= 1",
+        "a constant stream fails the repetition test at the programmed REPETITION_LIMIT, not "
+        "the reset limit (entropy_source.rdl, HEALTH_TEST_CTRL; SP 800-90B 4.4.1): status "
+        "bit 0, HEALTH_TEST_FAILED, irq, a status bit 0 pulse in two samples, "
+        "limit <= REPETITION_TEST_COUNT < reset limit, "
+        "REPCNT_TOTAL_FAILS >= 1",
         ht_ctrl=f"0x{readback:08x}",
+        limit=limit,
+        reset_limit=reset_limit,
         status=on["status"],
         intr=f"0x{on['intr']:08x}",
         irq=irq,
+        pulses=pulses,
         rep_count=on["rep_count"],
         total_fails=on["total_fails"],
     )

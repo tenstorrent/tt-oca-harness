@@ -116,6 +116,32 @@ class _HealthMonitor:
         return status
 
 
+class _StrobeCounter:
+    """Per-bit count of the clk_i edges that sample a strobe vector high, until stop().
+
+    Each edge is counted from the value it samples. The strobes are monitor taps on the
+    valid inputs of the health tests.
+    """
+
+    def __init__(self, dut, strobes, width: int) -> None:
+        self.counts = [0] * width
+        self._running = True
+        cocotb.start_soon(self._run(dut, strobes))
+
+    async def _run(self, dut, strobes) -> None:
+        while True:
+            await RisingEdge(dut.clk)
+            if not self._running:
+                return
+            value = int(strobes.value)
+            for bit in range(len(self.counts)):
+                self.counts[bit] += value >> bit & 1
+
+    def stop(self) -> list[int]:
+        self._running = False
+        return self.counts
+
+
 async def _wait_reg_bits(tb: EntropySourceTb, address: int, mask: int, polls: int = 5000) -> int:
     value = 0
     for _ in range(polls):
@@ -614,6 +640,7 @@ async def test_3_2_1_health_tests_with_decorrelation(dut):
         reg_pack(HT_CTRL, ENABLE=ALL_TESTS, REPETITION_LIMIT=gen_limit),
     )
     observed = {}
+    lane_outputs = {}
     for bypass in (0, 1):
         await tb.seq.write(
             reg.DECORRELATOR_CTRL_REG_ADDR,
@@ -624,7 +651,9 @@ async def test_3_2_1_health_tests_with_decorrelation(dut):
         await ClockCycles(dut.clk, FLUSH_CYCLES + 2 * gen_period)
         for address in gen_status:
             await tb.seq.write(address, reg_field(gen_fields, "STATUS", -1))
+        strobes = _StrobeCounter(dut, dut.u_dut.u_generator_complex.entropy_byte_valid, LANE_COUNT)
         await ClockCycles(dut.clk, gen_outputs * gen_period)
+        lane_outputs[bypass] = strobes.stop()
         observed[bypass] = [
             reg_field(gen_fields, "STATUS", await tb.seq.read(address)) for address in gen_status
         ]
@@ -646,15 +675,18 @@ async def test_3_2_1_health_tests_with_decorrelation(dut):
     )
     chk(
         "HT-DECOR-FED",
-        repetition[0] == [predicted[0]] * LANE_COUNT,
+        repetition[0] == [predicted[0]] * LANE_COUNT and min(lane_outputs[0]) >= gen_outputs,
         f"lanes at 1 through the non-bypassed decorrelators, one output per {gen_period} "
-        "cycles: the decorrelator model complements every lane byte on each output, so no "
-        "GENERATOR_i_HEALTH_STATUS repetition bit sets at limit "
-        f"{gen_limit}; a bypassed chain sets it (architecture.adoc, Decorrelation and BIW "
-        "Mixing; SP 800-90B 4.4.1)",
+        f"cycles: every lane health test takes at least {gen_outputs} outputs in the "
+        f"{gen_outputs * gen_period}-cycle graded window, and the decorrelator model "
+        "complements every lane byte on each output, so no GENERATOR_i_HEALTH_STATUS "
+        f"repetition bit sets at limit {gen_limit}; a bypassed chain sets it "
+        "(architecture.adoc, Decorrelation and BIW Mixing; SP 800-90B 4.4.1)",
         predicted_active=predicted[0],
         predicted_bypassed=predicted[1],
         model_states=len(model_states),
+        min_outputs=gen_outputs,
+        lane_outputs=lane_outputs[0],
         status=[hex(s) for s in observed[0]],
     )
 
@@ -671,7 +703,7 @@ async def test_3_2_1_health_tests_with_decorrelation(dut):
             lane_bytes = _stuck1_lane_bytes(
                 state, gen_period - 1, word_outputs + 2, bypass, ONES_BYTE_MASK
             )[2:]
-            words = [EntropyBiwModel.compress_from_lanes([v] * LANE_COUNT) for v in lane_bytes]
+            words = [EntropyBiwModel.gf256_muladd(v, v, v) * 0x01010101 for v in lane_bytes]
             verdicts.add(_repetition_fails(words, gen_limit, width=32))
         if len(verdicts) != 1:
             raise AssertionError(
@@ -687,6 +719,7 @@ async def test_3_2_1_health_tests_with_decorrelation(dut):
     await _set_byte_mask(tb, ONES_BYTE_MASK)
     word_counts = {}
     word_fails = {}
+    word_strobes = {}
     for bypass in (0, 1):
         await tb.seq.write(
             reg.DECORRELATOR_CTRL_REG_ADDR,
@@ -695,13 +728,16 @@ async def test_3_2_1_health_tests_with_decorrelation(dut):
             ),
         )
         await ClockCycles(dut.clk, FLUSH_CYCLES + (window + 2) * gen_period)
+        word_strobes[bypass] = 0
         fails_before = await tb.seq.read(reg.REPCNT_TOTAL_FAILS_REG_ADDR)
         counts = [await tb.seq.read(reg.REPETITION_TEST_COUNT_REG_ADDR)]
         for _ in range(word_outputs):
             if bypass:
                 counts.append(await _next_count(tb, counts[-1], 4 * gen_period))
             else:
+                strobes = _StrobeCounter(dut, dut.u_dut.health_test_valid_gated, 1)
                 await ClockCycles(dut.clk, gen_period)
+                word_strobes[bypass] += strobes.stop()[0]
                 counts.append(await tb.seq.read(reg.REPETITION_TEST_COUNT_REG_ADDR))
         word_counts[bypass] = counts
         word_fails[bypass] = (fails_before, await tb.seq.read(reg.REPCNT_TOTAL_FAILS_REG_ADDR))
@@ -720,15 +756,20 @@ async def test_3_2_1_health_tests_with_decorrelation(dut):
     fails_before, fails_after = word_fails[0]
     chk(
         "HT-DECOR-FED-WORD",
-        word_counts[0] == [1] * (word_outputs + 1) and fails_after == fails_before,
+        word_counts[0] == [1] * (word_outputs + 1)
+        and fails_after == fails_before
+        and word_strobes[0] >= word_outputs,
         f"lanes at 1 through the non-bypassed decorrelators, one output per {gen_period} "
-        "cycles, byte mask ONES_BYTE_MASK: the decorrelator model complements every 32-bit "
-        f"word, so REPETITION_TEST_COUNT reads 1 after every output and no repetition failure "
-        f"counts at limit {gen_limit} (architecture.adoc, Decorrelation and BIW Mixing; "
-        "SP 800-90B 4.4.1)",
+        "cycles, byte mask ONES_BYTE_MASK: the 32-bit health test takes at least "
+        f"{word_outputs} words in the graded window, and the decorrelator model complements "
+        "every 32-bit word, so REPETITION_TEST_COUNT reads 1 after every output and no "
+        f"repetition failure counts at limit {gen_limit} (architecture.adoc, Decorrelation "
+        "and BIW Mixing; SP 800-90B 4.4.1)",
         byte_mask=f"0x{ONES_BYTE_MASK:02x}",
         predicted_active=word_predicted[0],
         predicted_bypassed=word_predicted[1],
+        min_outputs=word_outputs,
+        word_outputs=word_strobes[0],
         counts="->".join(str(count) for count in word_counts[0]),
         repcnt_total_fails=f"{fails_before}->{fails_after}",
     )

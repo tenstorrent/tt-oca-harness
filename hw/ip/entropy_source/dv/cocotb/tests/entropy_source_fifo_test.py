@@ -166,22 +166,36 @@ async def test_2_2_1_pointer_wraparound(dut):
     tb = await _start(dut, "fifo_wrap")
     expected = list(range(FIFO_DEPTH * 2))
     observed = []
+    walk = {"wptr": [], "rptr": []}
     for i in expected:
         await fifo_push(tb, i)
         observed.append(await fifo_pop(tb))
+        walk["wptr"].append(int(dut.fifo_wptr.value))
+        walk["rptr"].append(int(dut.fifo_rptr.value))
     level = int(dut.fifo_level.value)
-    wptr = int(dut.fifo_wptr.value)
-    rptr = int(dut.fifo_rptr.value)
+    top = {name: max(ptrs) for name, ptrs in walk.items()}
+    wraps = {name: sum(b < a for a, b in zip(ptrs, ptrs[1:])) for name, ptrs in walk.items()}
+    laps = len(expected) // FIFO_DEPTH
     chk(
         "FIFO-WRAP",
-        observed == expected and level == 0 and wptr == 0 and rptr == 0,
-        f"{len(expected)} push/pop pairs wrap both pointers of the 64-entry FIFO "
-        "back to 0 in order (architecture.adoc:147)",
+        observed == expected
+        and level == 0
+        and all(top[name] == FIFO_DEPTH - 1 for name in walk)
+        and all(wraps[name] == laps for name in walk)
+        and walk["wptr"][-1] == 0
+        and walk["rptr"][-1] == 0,
+        f"{len(expected)} push/pop pairs walk both pointers of the 64-entry FIFO up to "
+        f"{FIFO_DEPTH - 1}, wrap them to 0 {laps} times and keep the words in order "
+        "(architecture.adoc:147)",
         pairs=len(observed),
         first_diff=_first_diff(observed, expected),
         level=level,
-        wptr=wptr,
-        rptr=rptr,
+        max_wptr=top["wptr"],
+        max_rptr=top["rptr"],
+        wptr_wraps=wraps["wptr"],
+        rptr_wraps=wraps["rptr"],
+        wptr=walk["wptr"][-1],
+        rptr=walk["rptr"][-1],
     )
 
 
@@ -353,6 +367,7 @@ async def test_2_7_3_pointer_fault_detection(dut):
     tb = await _start(dut, "fifo_pointer_fault")
     await fifo_push(tb, 0x12345678)
     before = int(dut.fifo_pointer_error.value)
+    alert_before = int(dut.fifo_security_alert.value)
 
     dut.fifo_wptr_copy_hold.value = INVERTED_COPY
     await fifo_push(tb, 0x9ABCDEF0)
@@ -363,19 +378,18 @@ async def test_2_7_3_pointer_fault_detection(dut):
         if int(dut.fifo_pointer_error.value):
             break
     after = int(dut.fifo_pointer_error.value)
+    alert_after = int(dut.fifo_security_alert.value)
     chk(
         "FIFO-PTR-PAIR-MISMATCH",
-        before == 0 and after == 1,
-        "a push that advances only the normal write-pointer copy raises pointer_error_o "
-        f"within {cycles} cycles; it reads 0 before",
-        before=before,
-        after=after,
+        before == 0 and alert_before == 0 and after == 1 and alert_after == 1,
+        "a push that advances only the normal write-pointer copy raises pointer_error_o and "
+        f"the FIFO error output security_alert_o within {cycles} cycles; both read 0 before "
+        "(architecture.adoc:147, :191-192 state that the error is reported)",
+        pointer_error_before=before,
+        security_alert_before=alert_before,
+        pointer_error_after=after,
+        security_alert_after=alert_after,
         cycles=waited,
-    )
-    cocotb.log.info(
-        "INFO-FIFO-PTR-ALERT: security_alert_o=%d with pointer_error_o=%d",
-        int(dut.fifo_security_alert.value),
-        after,
     )
 
     level = int(dut.fifo_level.value)
