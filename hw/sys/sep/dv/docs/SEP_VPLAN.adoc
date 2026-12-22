@@ -3595,7 +3595,7 @@ the test does.
 |<<sep-vplan-phase3-key-manager,Key Manager>>
 |KPV words after a warm reset during an erase
 |Which values do the 16 stored words of a slot hold after a warm reset that lands while its latched erase runs? The architecture text states that a cold or warm reset alone does not overwrite key words and that CTRL resets to zero, and states no result for a reset during an erase. (hw/ip/key_manager/doc/architecture.adoc, section "Key and Policy Vault (KPV)".)
-|`sep_km_kpv_rand_test` logs the CTRL and stored words after that reset (`OBS-KPV-ERASE-WARM`) as an open question.
+|`sep_km_kpv_rand_test` logs the CTRL and stored words after that reset (`OBS-KPV-ERASE-WARM`): not graded. With wiping enabled, the default, the ROM shreds all KPV slots on every cold and warm boot (hw/ip/key_manager/doc/firmware.adoc, section "Boot Sequence"), so the words that the reset leaves in the slot do not reach mutable firmware.
 |<<sep-vplan-phase3-key-manager,Key Manager>>
 |Physical KPV word position under the scrambler
 |Which physical KPV storage index holds a logical key word while the KPV scrambler is enabled? The KPV text says that address scrambling maps the logical index to a scrambled physical index, and the scrambler text names the address permutation `perm10` and does not tabulate it; the ROM enables and locks the KPV scrambler at boot with a key from the DRBG. So no check can say which stored words belong to a slot. (hw/ip/key_manager/doc/architecture.adoc, section "KPV Scrambling"; hw/ip/scrambler/doc/architecture.adoc, section "Address Scrambling"; hw/ip/key_manager/doc/firmware.adoc, section "Boot Sequence".) `sep_km_handover_rand_test` grades the CTRL effects only (CHK-HO-KPV-LOCK).

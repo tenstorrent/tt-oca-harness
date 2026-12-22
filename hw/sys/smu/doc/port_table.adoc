@@ -148,7 +148,7 @@ With `CFG.JTAG_ENABLE=0` (`ExtJtagCfg`, `ExtJtagNoSepCfg`) the SMU holds no TAP:
 
 |`smc_ext_interrupts_i` |`logic` |Input |`[CFG.NUM_INT_TO_SMC-1:0]` |External interrupt inputs to SMC. Active-high level or a pulse long enough to be sampled on `clk_smc`. |External interrupt sources |Tie to '0 if unused
 |`smc_fuse_sense_done_o` |`logic` |Output |1 |SMC fuse sense completion output. |Memory repair logic |N/A
-|`smc_fuse_reset_n_delayed_o` |`logic` |Output |1 |Delayed fuse reset output. |External systems |N/A
+|`smc_fuse_reset_n_delayed_o` |`logic` |Output |1 |Delayed fuse reset output, 16 SMC clock pipeline stages after the fuse reset. Follows the JTAG fuse-reset override; `scan_rst_ni` while `test_en_i` is high. |External systems |N/A
 |`skip_mem_repair_o` |`logic` |Output |1 |Skip memory repair output. |Memory repair logic |N/A
 |`ext_boot_seq_done_i` |`logic` |Input |1 |Asynchronous external boot sequence completion (memory repair and shadow register override done). Connect only to SMC; qualified internally and fanned to SEP. |External boot/repair controller |N/A
 

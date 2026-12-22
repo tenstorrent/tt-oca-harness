@@ -218,7 +218,8 @@ module smc_peripherals #(
                                         // override being complete) - the rest of SMC can
                                         // now boot. Held low while the boot stall is set.
   output logic fuse_reset_n_delayed_o,  // fuse_reset_n_o after 16 SMC clock pipe stages
-                                        // reset by the primary reset.
+                                        // reset by the primary reset; scan_rst_ni while
+                                        // test_en_i is high.
   output logic fuse_sense_done_o,       // Fuse sensing done.
                                         // High once shadow-register loading from the
                                         // fuses completes.
@@ -1429,17 +1430,6 @@ module smc_peripherals #(
     .locked_field_access_interrupt_o (locked_field_access_interrupt)
   );
 
-  prim_pipe_stages #(
-    .WIDTH(1),
-    .NUM_STAGES(16)
-  ) u_fuse_reset_n_delay (
-    .clk_i(clk_smc_i),
-    .rst_ni(rst_primary_smc_clk_no),
-    .en_i(1'b1),
-    .d_i(fuse_reset_n_o),
-    .q_o(fuse_reset_n_delayed_o)
-  );
-
   logic boot_stall_jtag_ovrd_smc_clk;
   logic boot_stall_jtag_val_smc_clk;
   logic boot_stall_from_bp_smc_clk;
@@ -1680,6 +1670,7 @@ module smc_peripherals #(
     .rst_primary_smc_clk_no     (rst_primary_smc_clk_no),
     .rst_warm_smc_clk_no        (rst_warm_smc_clk_no),
     .rst_fuse_smc_clk_no        (fuse_reset_n_o),
+    .rst_fuse_delayed_smc_clk_no(fuse_reset_n_delayed_o),
     .rst_wdt_smc_clk_no         (rst_wdt_smc_clk_no),
     .rst_primary_periph_clk_no  (rst_primary_periph_clk_n),
 
