@@ -49,7 +49,7 @@ def bypass_words(window: int, decorrelator_div: int, rate: int = 0) -> int:
 
 
 async def record_health_words(dut, words: list[int]) -> None:
-    """Append each word the 32-bit health tests take (entropy_source.sv, u_health_test)."""
+    """Append each valid word at the 32-bit health test input (entropy_source.sv, u_health_test)."""
     while True:
         await RisingEdge(dut.clk)
         await ReadOnly()

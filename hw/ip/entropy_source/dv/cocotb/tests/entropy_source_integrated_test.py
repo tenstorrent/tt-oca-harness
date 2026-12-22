@@ -707,7 +707,7 @@ async def test_integrated_health_failure_counters_and_irq(dut):
     control(
         "HT-REP-STREAM",
         len(taken) - words_at_readback > limit and set(taken) == {STUCK1_WORD},
-        f"every word the 32-bit health tests take, before and after the enable, is "
+        f"every word recorded from the 32-bit health test input, before and after the enable, is "
         f"0x{STUCK1_WORD:08X}, with more than REPETITION_LIMIT words after the enable readback "
         "(architecture.adoc, Decorrelation and BIW Mixing)",
         words_before=words_at_readback,
@@ -798,19 +798,29 @@ async def test_integrated_health_test_off_in_compressor_bypass(dut):
     await ClockCycles(dut.clk, FLUSH_CYCLES)
     words: list[int] = []
     cocotb.start_soon(record_health_words(dut, words))
-    repcnt_before = await tb.seq.read(reg.REPCNT_TOTAL_FAILS_REG_ADDR)
+    live_fails = (
+        reg.REPCNT_TOTAL_FAILS_REG_ADDR,
+        reg.APT_LO_TOTAL_FAILS_REG_ADDR,
+        reg.MARKOV_LO_TOTAL_FAILS_REG_ADDR,
+    )
+    span_before = [await tb.seq.read(address) for address in live_fails]
     await ClockCycles(dut.clk, (limit + 4) * (decorrelator_div + 1))
-    repcnt_after = await tb.seq.read(reg.REPCNT_TOTAL_FAILS_REG_ADDR)
+    span_after = [await tb.seq.read(address) for address in live_fails]
     compressed = words[:]
+    repcnt, apt_lo, markov_lo = (f"{old}->{new}" for old, new in zip(span_before, span_after))
     control(
         "HT-BYPASS-STREAM",
         len(compressed) > limit
         and set(compressed) == {STUCK1_WORD}
-        and repcnt_after > repcnt_before,
-        f"with the compressor in use every word the 32-bit health tests take is "
+        and all(new > old for old, new in zip(span_before, span_after)),
+        f"with the compressor in use every word recorded from the 32-bit health test input is "
         f"0x{STUCK1_WORD:08X}, more than REPETITION_LIMIT of them (architecture.adoc, "
-        "Decorrelation and BIW Mixing), and REPCNT_TOTAL_FAILS rises over the same span",
-        repcnt=f"{repcnt_before}->{repcnt_after}",
+        "Decorrelation and BIW Mixing), and over the same span the repetition, APT low and "
+        "Markov low TOTAL_FAILS each rise: a 4-word window stays below both reset minimums "
+        "(entropy_source.rdl APT_PROPORTION_LO, MARKOV_TEST_PROB_THRESHOLDS)",
+        repcnt=repcnt,
+        apt_lo=apt_lo,
+        markov_lo=markov_lo,
         words=len(compressed),
         distinct=sorted(f"0x{word:08x}" for word in set(compressed)),
     )

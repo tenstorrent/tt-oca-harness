@@ -377,6 +377,12 @@ async def test_3_1_3_register_monitoring_and_counters(dut):
     await ClockCycles(dut.clk, FLUSH_CYCLES)
     words: list[int] = []
     cocotb.start_soon(record_health_words(dut, words))
+    # Enable just after a word, so the words that follow are the words the tests count.
+    for _ in range(2 * period):
+        if words:
+            break
+        await ClockCycles(dut.clk, 1)
+    before_enable = len(words)
     ht_ctrl = reg_pack(HT_CTRL, ENABLE=ALL_TESTS, REPETITION_LIMIT=MAX_LIMIT)
     await tb.seq.write(reg.HEALTH_TEST_CTRL_REG_ADDR, ht_ctrl)
     readback = await tb.seq.read(reg.HEALTH_TEST_CTRL_REG_ADDR)
@@ -387,12 +393,19 @@ async def test_3_1_3_register_monitoring_and_counters(dut):
     markov = await tb.seq.read(reg.MARKOV_TEST_COUNTS_0_REG_ADDR)
     count_01 = reg_field(reg.ENTROPY_SOURCE_MARKOV_TEST_COUNTS_0_REG_FIELDS, "COUNT_01", markov)
     constant = words[:]
+    counted = len(constant) - before_enable
     chk(
         "HT-CSR-APT-MARKOV",
-        set(constant) == {STUCK1_WORD} and apt_hi > 0 and apt_lo == 0 and count_01 == 0,
-        f"every word taken is 0x{STUCK1_WORD:08X}: the highest one-count is above 0, the lowest "
-        "(a 0 bit) is 0, and no lane alternates",
-        words=len(constant),
+        set(constant) == {STUCK1_WORD}
+        and before_enable > 0
+        and counted > 0
+        and apt_hi == counted
+        and apt_lo == 0
+        and count_01 == 0,
+        f"every word recorded is 0x{STUCK1_WORD:08X}: the highest one-count equals the words "
+        "taken since the enable (entropy_source.rdl APT_PATTERN_COUNT_1BIT), the lowest (a 0 "
+        "bit) is 0, and no lane alternates",
+        words=counted,
         apt_pattern_count_1bit=apt_hi,
         apt_pattern_count_2bit=apt_lo,
         count_01=count_01,
