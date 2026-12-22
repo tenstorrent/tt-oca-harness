@@ -44,6 +44,7 @@ class smc_efuse_read_program_timeout_test(smc_base_test):
         "CHK-EFUSE-READ-STATUS-SET-ON-NO-ENABLE",
         "CHK-EFUSE-TMO-BASIC",
         "CHK-EFUSE-TMO-PROG",
+        "CHK-EFUSE-TMO-PROG-EN-LONG",
         "CHK-EFUSE-TMO-PROG-REC",
         "CHK-EFUSE-TMO-PROG-SET",
         "CHK-EFUSE-TMO-RD",
@@ -51,7 +52,7 @@ class smc_efuse_read_program_timeout_test(smc_base_test):
         "CHK-NONVAC",
         "CHK-TIMEOUT-PATHS",
     )
-    min_evidence = 15
+    min_evidence = 16
 
     auto_protocol_vip = False
 
@@ -63,6 +64,7 @@ class smc_efuse_read_program_timeout_test(smc_base_test):
         required = (
             "CHK-EFUSE-TMO-PROG",
             "CHK-EFUSE-TMO-PROG-SET",
+            "CHK-EFUSE-TMO-PROG-EN-LONG",
             "CHK-EFUSE-TMO-PROG-REC",
             "CHK-EFUSE-TMO-RD",
             "CHK-EFUSE-TMO-RD-REC",

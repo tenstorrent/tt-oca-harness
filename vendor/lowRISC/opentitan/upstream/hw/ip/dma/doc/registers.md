@@ -603,7 +603,7 @@ The error is cleared by writing the RW1C STATUS.error register.
 |   6    |   ro   |   0x0   | range_valid_error | The DMA enabled memory range is not configured.                                                                                       |
 |   5    |   ro   |   0x0   | base_limit_error  | The base and limit addresses contain an invalid value.                                                                                |
 |   4    |   ro   |   0x0   | bus_error         | The bus transfer returned an error.                                                                                                   |
-|   3    |   ro   |   0x0   | size_error        | TRANSFER_WIDTH encodes an invalid value, TOTAL_DATA_SIZE or CHUNK_SIZE are zero, or inline hashing is not using 32-bit transfer width |
+|   3    |   ro   |   0x0   | size_error        | TRANSFER_WIDTH encodes an invalid value, TOTAL_DATA_SIZE or CHUNK_SIZE are zero, inline hashing is not using 32-bit transfer width, or a start has no bytes left: the bytes already moved reach TOTAL_DATA_SIZE |
 |   2    |   ro   |   0x0   | opcode_error      | Opcode is invalid.                                                                                                                    |
 |   1    |   ro   |   0x0   | dst_addr_error    | Destination address is invalid.                                                                                                       |
 |   0    |   ro   |   0x0   | src_addr_error    | Source address is invalid.                                                                                                            |

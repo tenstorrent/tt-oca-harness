@@ -874,6 +874,10 @@ asynchronous reset of its debug module, released on `clk_i`. `sep.sv`
 also takes `stap_sep` directly as an asynchronous reset of the SEP CPU debug
 TAP, released on TCK.
 
+`feat_ctrl_o`, `sep_fuse_dft_disable_o` and `smc_fuse_dft_disable_o` also leave
+`sep_lifecycle_ctrl` from flops on `clk_i`, excluded from scan. `feat_ctrl_o`
+resets to all zeros and the two fuse DFT disables reset to 1.
+
 [[non-primary-chiplets]]
 == Non-Primary Chiplets
 

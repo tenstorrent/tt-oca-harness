@@ -1602,8 +1602,9 @@ sources:
       - hw/sys/smc/rtl/smc_reset_unit/rtl/smc_subsystem_resets.sv
   - target: all(dtp, sep, smc)
     files:
-      - hw/sys/smu/rtl/smu.sv
       - hw/sys/smu/rtl/smu_axi_xbar.sv
+      - hw/sys/smu/rtl/sep_dtp_wrap.sv
+      - hw/sys/smu/rtl/smu.sv
   # Reference wrappers are additive to their corresponding subsystem targets.
   - target: any(sep_wrapper, smc_wrapper, smu_wrapper)
     files:

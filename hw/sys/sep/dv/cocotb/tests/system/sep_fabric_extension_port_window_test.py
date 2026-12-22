@@ -58,7 +58,7 @@ Checks:
   logged only (``OBS-EXT-SHIM-BYTE-RESP``).
 * CHK-EXT-SHIM-BURST: an SI INCR read burst and then an SI INCR write burst,
   AxSIZE 3 and seeded AxLEN 1 to 3, at the shim window base through the
-  ``allow_burst`` entry (``doc/integrator/src/smu-sep.adoc:234-236``: SEP
+  ``allow_burst`` entry (``doc/integrator/src/smu-sep.adoc:243-245``: SEP
   routes a burst on its first address, so its later beats go to the SHIM).
   Each burst shows one PR-XEXT handshake at the issued address (it passed the
   filter into the local crossbar) and no PR-EXT request or reply beat. The
@@ -117,6 +117,9 @@ Checks:
   PR-EXT request and one port reply beat before the initiator response) and,
   for the SI, CHK-EXT-REACH. The initiator's BRESP or RRESP equals the drawn
   code, and an OKAY read returns the drawn port word on the issued byte lanes.
+* CHK-EXT-PORT-ATTR: each LSU beat of the response-code leg leaves on PR-EXT
+  with the AxPROT (0b001) and AxUSER (SEP's source ID, 0xF) the LSU issued
+  (``hw/sys/sep/doc/cpu.adoc:83-84``, ``hw/sys/sep/doc/fabric.adoc:349-353``).
 * CHK-EXT-PORT-STALL: twenty SI single-beat writes, two, four, six and eight on
   IDs 0 to 3, issued at once, with BREADY held at the SI master, then twenty such
   reads with RREADY held, each at its own word of the window above the shim. Every
@@ -431,6 +434,10 @@ def _lsu_shape(addr: int, size: int, write: bool = False) -> dict:
     return {"prot": LSU_PROT, "user": SEP_SOURCE_ID, "attrs": lsu_attrs(addr, size, write=write)}
 
 
+def _hexo(v: int | None) -> str:
+    return "None" if v is None else f"0x{v:x}"
+
+
 def _strb(addr: int, size: int) -> int:
     n = 1 << size
     return ((1 << n) - 1) << (addr % BUS_BYTES)
@@ -468,6 +475,7 @@ class sep_fabric_extension_port_window_test(sep_base_test):
         "CHK-EXT-REPLY",
         "CHK-EXT-REACH",
         "CHK-EXT-PORT",
+        "CHK-EXT-PORT-ATTR",
         "CHK-EXT-SHIM",
         "CHK-EXT-BURST",
         "CHK-EXT-SHIM-BYTE",
@@ -603,6 +611,20 @@ class sep_fabric_extension_port_window_test(sep_base_test):
             want,
             got,
         )
+
+    def _check_lsu_attr(self, c: dict) -> None:
+        """CHK-EXT-PORT-ATTR: an LSU request leaves on PR-EXT with the AxPROT and AxUSER it
+        carried, LSU_PROT and SEP_SOURCE_ID (``hw/sys/sep/doc/cpu.adoc:83-84``,
+        ``hw/sys/sep/doc/fabric.adoc:349-353``)."""
+        d = "W" if c["op"] is SepAxiOp.WRITE else "R"
+        b = c["ext"][0]
+        prot, user = b.fields.get("prot"), b.fields.get("user")
+        line = (
+            f"init=LSU dir={d} issued=0x{c['addr']:08x} issued_prot=0x{LSU_PROT:x} "
+            f"port_prot={_hexo(prot)} issued_user=0x{SEP_SOURCE_ID:x} port_user={_hexo(user)}"
+        )
+        assert prot == LSU_PROT and user == SEP_SOURCE_ID, f"CHK-EXT-PORT-ATTR FAIL: {line}"
+        self.logger.info("CHK-EXT-PORT-ATTR PASS: %s", line)
 
     def _check_port(self, c: dict) -> None:
         d = "W" if c["op"] is SepAxiOp.WRITE else "R"
@@ -857,7 +879,7 @@ class sep_fabric_extension_port_window_test(sep_base_test):
                 self._access("LSU", SepAxiOp.READ, EXT_BASE, 2),
             )
             c["after"] = after.rdata & WORD32
-        # The later beats go to the SHIM; smu-sep.adoc:234-237 states their
+        # The later beats go to the SHIM; smu-sep.adoc:243-246 states their
         # codes as a requirement on the adopter's SHIM, so they are logged.
         later = []
         if op is SepAxiOp.READ:
@@ -1570,6 +1592,8 @@ class sep_fabric_extension_port_window_test(sep_base_test):
             if c["init"] == "SI":
                 self._check_reach(c)
             self._check_port(c)
+            if c["init"] == "LSU":
+                self._check_lsu_attr(c)
         for c in cells:
             d = "W" if c["op"] is SepAxiOp.WRITE else "R"
             tag = f"init={c['init']} dir={d} issued=0x{c['addr']:08x} size={c['size']}"

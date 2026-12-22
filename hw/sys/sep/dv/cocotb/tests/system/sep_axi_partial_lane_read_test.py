@@ -37,10 +37,10 @@ aes.adoc:29), so a narrow read returns the addressed bytes of the register
 (IHI 0022 A3.4.3), and "A narrow read inside a register returns OKAY"
 (hw/sys/sep/regs/blocks/sep_cpu_ctrl/sep_cpu_ctrl.rdl:410-415,
 PERIPH_BUS_ERR_STATUS description). Each access
-carries the LSU attributes cpu.adoc states: AxPROT 0b001 (cpu.adoc:85-94),
-AxCACHE 0b0000, the LSU value for a side-effect region (cpu.adoc:122-124; crt0
+carries the LSU attributes cpu.adoc states: AxPROT 0b001 (cpu.adoc:86-95),
+AxCACHE 0b0000, the LSU value for a side-effect region (cpu.adoc:123-125; crt0
 marks the crypto region side-effect), AxREGION address[31:28]
-(cpu.adoc:124-125), and ``SEP_SOURCE_ID`` in AxUSER (cpu.adoc:48-49). WUSER
+(cpu.adoc:125-126), and ``SEP_SOURCE_ID`` in AxUSER (cpu.adoc:48-49). WUSER
 carries ``SEP_SOURCE_ID`` as bench shaping: it has no defined attribute
 (doc/integrator/src/smu-composition.adoc:213-215). Each read is one beat at its
 exact address and size, as the LSU issues it to a side-effect region.

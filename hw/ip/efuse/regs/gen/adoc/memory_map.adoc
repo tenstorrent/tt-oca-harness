@@ -20,7 +20,7 @@
 |===
 |Address Range |Size |Decoded Extent |Unit |Description
 |BASE + 0x7000 – BASE + 0x73FF |1 KiB |36 B |eFuse Control CSR |eFuse command and status registers.
-|BASE + 0x7800 – BASE + 0x7FFF |2 KiB |256 B |Shadow Registers |Address map for efuse shadow registers providing access to various chip configuration and ID fields
+|BASE + 0x7800 – BASE + 0x7FFF |2 KiB |256 B |Shadow Registers |Address map for efuse shadow registers providing access to various chip configuration and ID fields.  Until fuse sensing completes, an access to the shadow map completes with SLVERR and read data 0xBADCAB1E and changes no shadow word; with security disable asserted, accesses are taken at once.
 |===
 // end::smc-efuse[]
 

@@ -638,8 +638,8 @@ class smu_axi_in_sep_aperture_test_seq(smu_dtp_sep_dm_sba_test_seq):
         arrivals of one access.
         """
         smu = smu_scope(self.dut)
-        req = hier(smu, "sep_smn_inbound_axi_req")
-        resp = hier(smu, "sep_smn_inbound_axi_resp")
+        req = hier(smu, "u_sep_dtp_wrap.sep_smn_inbound_axi_req")
+        resp = hier(smu, "u_sep_dtp_wrap.sep_smn_inbound_axi_resp")
         if (len(req), len(resp)) != (SEP_IN_REQ_BITS, SEP_IN_RESP_BITS):
             raise AssertionError(
                 f"SEP inbound port is {len(req)}/{len(resp)} bits, the tap decodes "
