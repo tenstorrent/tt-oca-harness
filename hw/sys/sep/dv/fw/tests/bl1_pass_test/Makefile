@@ -34,9 +34,14 @@ BUILD_DIR = build
 
 # -MMD/-MP: bl1_pass_test.c reads bl0_state from the address and layout the
 # ROM's include/bl0_state.h defines, so a change there must force a rebuild.
+#
+# -mcmodel=medlow makes data references absolute. Some boot tests run this
+# image from SEP SRAM although it is linked for ICCM; there a PC-relative
+# reference to .data or a linker symbol resolves into SRAM and the first load
+# faults. Calls and branches are PC-relative either way.
 CFLAGS  = -Os -ffreestanding -fno-builtin -MMD -MP \
           -fdata-sections -ffunction-sections \
-          -mno-relax -march=$(MARCH) -mabi=$(MABI)
+          -mno-relax -mcmodel=medlow -march=$(MARCH) -mabi=$(MABI)
 
 LDFLAGS = -nostdlib -Wl,--gc-sections -Wl,--no-relax \
           -T bl1.ld -march=$(MARCH) -mabi=$(MABI)
