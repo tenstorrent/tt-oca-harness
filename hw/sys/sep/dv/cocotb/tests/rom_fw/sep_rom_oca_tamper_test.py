@@ -49,9 +49,10 @@ class sep_rom_oca_tamper_test(sep_rom_ot_secure_boot_test):
     # The positive parent's marker tuples require MANIFEST_OK, PUBK_AUTHORIZED,
     # RSA_VERIFY_OK and PAYLOAD_OK, none of which may happen here. This test keeps
     # only the transport evidence needed to prove a real SPI boot attempt.
-    # The limit must exceed the time both slots take to be refused. It reports a
-    # refusal-path hang before the inherited cycle limit.
-    max_run_cycles = 3_500_000
+    # The limit must exceed the time both slots take to be refused plus the SEP SRAM
+    # clear before the FAIL verdict, about 1.1M cycles, which puts the verdict near
+    # cycle 4.3M. It reports a refusal-path hang before the inherited cycle limit.
+    max_run_cycles = 6_000_000
     verdict_source = "scratch0"
     verify_otbn_edn = False
 
