@@ -62,7 +62,7 @@ and ``fullcyc=``. The run-scope lines carry neither: CHK-SPI-CTRL-OE with
   ``vendor/lowRISC/opentitan/upstream/hw/ip/spi_host/data/spi_host.hjson:222-224``
   (CONTROL.OUTPUT_EN): "Enable the SPI host output buffers for the sck, csb,
   and sd lines." Control: before the bring-up CONTROL write sets OUTPUT_EN,
-  both enables read 0 (``doc/integrator/src/smu-sep.adoc:418-420``: the host
+  both enables read 0 (``doc/integrator/src/smu-sep.adoc:427-429``: the host
   "drives no pad until software sets its ``CONTROL.OUTPUT_EN``"), else
   CTRL-MISSING.
 * CHK-SPI-PERIOD: every sck period of the graded pair, and of each bidirectional

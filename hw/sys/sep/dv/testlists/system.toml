@@ -855,6 +855,17 @@ run_modes = ["no_cpu"]
 target = "lsu_stub_all_live"
 args = ["+skip_fuse_sense"]
 
+[[tests]]
+# Secure DMA later-chunk start with no bytes left for every opcode: copy at three widths, fixed and wrapping destination and hardware handshake, SHA-256/384/512 and zero fill. Directed.
+name = "sep_dma_no_bytes_left_start_test"
+module = "system.sep_dma_no_bytes_left_start_test"
+seed = 1
+timeout_sec = 900
+tags = ["dma", "system", "subsystem"]
+run_modes = ["no_cpu"]
+target = "lsu_stub_all_live"
+args = ["+skip_fuse_sense"]
+
 # Mailbox, IRQ and PIC (docs/SEP_VPLAN.adoc, docs/test_contracts/mailbox_irq_pic.adoc).
 
 [[tests]]

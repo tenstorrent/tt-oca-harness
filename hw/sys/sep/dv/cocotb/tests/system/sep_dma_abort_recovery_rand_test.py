@@ -151,7 +151,7 @@ delay the other aborts map to it.
                        reset reads DONE=1, ERROR=0 and ERROR_CODE 0, its
                        destination equals the source words and the word
                        after it holds the sentinel (``secure_dma.rdl:241-244,
-                       308-309``; ``sep-programming.adoc:814-815``).
+                       308-309``; ``sep-programming.adoc:822-823``).
   CTRL-DMA-ABORT-SWEEP-COVER  ``since_ar`` took every value from 0 to
                        ``phase_p`` - 1 (else ``CTRL-MISSING``).
 
@@ -191,7 +191,7 @@ channel between the anchor and the ``rst_ni`` fall also ends the leaf with
                        * PHASE_WORDS clocks after those reads
                        (``reset_controller.adoc:45-50``: ``sep_reset_n``
                        resets the DMA; ``secure_dma.rdl:253``, CONTROL.GO
-                       resets to 0, and ``dma.adoc:83-84``, a start is a
+                       resets to 0, and ``dma.adoc:84-85``, a start is a
                        write of CONTROL.GO); a copy after the reset reads
                        DONE=1, ERROR=0 and ERROR_CODE 0, its destination
                        equals the source words and the word after it holds the

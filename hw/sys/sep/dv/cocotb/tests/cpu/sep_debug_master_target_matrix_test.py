@@ -258,7 +258,7 @@ Checks:
                   bench responder set to OKAY and once to SLVERR. Each access
                   leaves once on PR-EXT at the issued address (AR with ARLEN 0
                   and ARSIZE 3, or AW and one W beat with the written data and
-                  all strobes) (``hw/sys/sep/doc/fabric.adoc:171-174``), and the
+                  all strobes) (``hw/sys/sep/doc/fabric.adoc:172-175``), and the
                   PR-DBG-SB R or B beat carries the code the port returned, and
                   the R beat its word (``hw/sys/sep/regs/include/sep_memory_map.rdl:50``
                   ADOPTER, ``doc/trm/src/memory_map.adoc:188``: the
@@ -284,7 +284,7 @@ Checks:
                   write of two drawn words to one drawn word of the extension
                   window each leave once on PR-EXT at the issued address with
                   one W beat of the written data and all strobes
-                  (``hw/sys/sep/doc/fabric.adoc:171-174``); ``sberror`` is 0
+                  (``hw/sys/sep/doc/fabric.adoc:172-175``); ``sberror`` is 0
                   and the LSU write answers OKAY, the responder code
                   (``hw/sys/sep/regs/include/sep_memory_map.rdl:50``, ADOPTER). The AWID
                   of each on PR-EXT is logged on OBS-DBGID-EXT: no
@@ -294,7 +294,7 @@ Checks:
                   read and then a bench LSU 64-bit read of one drawn word of the
                   extension window each leave once on PR-EXT as one AR at the
                   issued address and no AW
-                  (``hw/sys/sep/doc/fabric.adoc:171-174``), and each returns its
+                  (``hw/sys/sep/doc/fabric.adoc:172-175``), and each returns its
                   reply word: in ``sbdata`` with ``sberror`` 0, and in the LSU R
                   beat with RRESP OKAY, the responder code
                   (``hw/sys/sep/regs/include/sep_memory_map.rdl:50``, ADOPTER).
@@ -390,7 +390,7 @@ Checks:
                   ``{O[55:19], a[18:0]}`` with AxUSER 0 in all 12 bits (``OTHERS``)
                   and NS 1 (AP) or the inverse of bit 55 of the remapped address
                   (STEE), and the W beat carries the written word
-                  (``hw/sys/sep/doc/fabric.adoc:188-191``, ``:327-328``,
+                  (``hw/sys/sep/doc/fabric.adoc:189-192``, ``:328-329``,
                   ``:333``). The reply on PR-OUT-RSP is the bench outbound
                   responder's (CTRL-DBG-REMAP-RSP: one B beat, or one R beat with
                   ``last`` 1, that answers OKAY).
@@ -403,7 +403,7 @@ Checks:
                   the next 8-byte granule of each region (local address bit 3
                   inverted) matches no enabled outbound filter entry (every
                   entry resets disabled, ``hw/ip/axi_filter/regs/filter_ctrl.rdl``),
-                  so the filter blocks it (``hw/sys/sep/doc/fabric.adoc:252-257``):
+                  so the filter blocks it (``hw/sys/sep/doc/fabric.adoc:253-258``):
                   no AR or AW leaves on PR-OUT, no reply on PR-OUT-RSP, one R beat
                   on PR-DBG-SB answers DECERR
                   (``hw/ip/axi_filter/doc/index.adoc:148-153``) and ``sberror``
@@ -433,7 +433,7 @@ Checks:
                   ``onwrite = woset``,
                   ``hw/sys/sep/regs/blocks/sep_lifecycle_ctrl/sep_lifecycle_ctrl.rdl:22-45``).
                   The debug master reaches the system CSRs and ``sep_crypto``
-                  (``hw/sys/sep/doc/fabric.adoc:294``;
+                  (``hw/sys/sep/doc/fabric.adoc:295``;
                   ``sep_axi_connectivity.svg:129``, ``:136``).
   CHK-DBG-SBA-CRYPTO: (entry S) the debug master reaches every crypto-port
                   target (``sep_axi_connectivity.svg:129``). For the read-write
@@ -471,7 +471,7 @@ Checks:
                   writes ``wval`` back, the debug-master read ends with
                   ``sberror`` 0 and returns ``wval``, and the probe still reads
                   it. With SEP core debug permitted the debug module takes DMI
-                  requests (``hw/sys/sep/doc/cpu.adoc:295-299``,
+                  requests (``hw/sys/sep/doc/cpu.adoc:302-306``,
                   ``hw/sys/sep/doc/port_table.adoc:48``). ``_sepdbg_closed``
                   grades CHK-TAP-HELD in its place.
 
@@ -718,7 +718,7 @@ APPENDED_TARGETS = (
 POOL_STATUS = sym("ENTROPY_POOL_STATUS_REG_ADDR")
 POOL_STATUS_MASK = _POOL.mask("STATUS")
 
-# Extension window above the eFuse shim (hw/sys/sep/doc/fabric.adoc:171-174).
+# Extension window above the eFuse shim (hw/sys/sep/doc/fabric.adoc:172-175).
 EXT_BASE = sym("SEP_EXTERNAL_REG_MAP_BASE_ADDR")
 EXT_FIRST = (EXT_BASE + sym("SEP_EXTERNAL_EFUSE_SHIM_CTRL_REG_MAP_SIZE") + 7) & ~7
 EXT_LAST = EXT_BASE + sym("SEP_EXTERNAL_REG_MAP_SIZE") - 8
@@ -807,7 +807,7 @@ CRYPTO_HOLE_WORDS = (sym("AES_REG_MAP_BASE_ADDR") - CRYPTO_HOLE) // 4
 TRNG_BASE = sym("TRNG_REG_MAP_BASE_ADDR")
 TRNG_RDATA = 0xBADC_AB1E
 
-# AP and STEE output remap (hw/sys/sep/doc/fabric.adoc:188-191, :323-324).
+# AP and STEE output remap (hw/sys/sep/doc/fabric.adoc:189-192, :324-325).
 REMAP_OFFSET_FIELD = SEP_REMAP_WRAP_AP_OUTPUT_REMAP_OUTPUT_REMAP_0.field_mask(
     "REGION_REGION_ATTRS", "offset"
 )
@@ -815,7 +815,7 @@ REMAP_VALID_FIELD = SEP_REMAP_WRAP_AP_OUTPUT_REMAP_OUTPUT_REMAP_0.field_mask(
     "REGION_REGION_ATTRS", "valid"
 )
 REGION_MASK = (1 << IDX_START) - 1
-ADDR_BITS = 56  # the outbound address width (hw/sys/sep/doc/fabric.adoc:182-183)
+ADDR_BITS = 56  # the outbound address width (hw/sys/sep/doc/fabric.adoc:183-184)
 # (path, region window base, remap CSR base, outbound filter pair)
 REMAP_PATHS = (
     ("ap", AP_REGION_BASE, AP_BASE, (0, 1)),

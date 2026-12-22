@@ -258,7 +258,7 @@ STRB_ALL = 0xFF
 # s_axi ID leg: its own salted stream so the other draws keep their values.
 LSU_ID_SALT = 0x1D70_9B2C
 # A 64-bit VeeR LSU access: AxPROT, AxUSER and the attributes the LSU bus buffer
-# drives for AxSIZE 3 at an 8-byte-aligned address (hw/sys/sep/doc/cpu.adoc:76-92,
+# drives for AxSIZE 3 at an 8-byte-aligned address (hw/sys/sep/doc/cpu.adoc:76-93,
 # :120-123).
 LSU_PROT = 0b001
 # Bit positions of each channel's valid in entropy_pool_axi_hs_o; ready is the
