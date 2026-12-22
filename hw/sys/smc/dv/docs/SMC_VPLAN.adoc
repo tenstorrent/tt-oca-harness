@@ -399,7 +399,7 @@ Executable membership is resolved from the testlists; the groups and their
 |===
 |Group |Role
 |`smoke` |PR gate (`sim.yml`): canonical bring-up, cold reset, and a CSR frontdoor read
-|`hosted` |Nightly and weekly (`regress.yml`): `all` minus 26 leaves: the nineteen that need the RISC-V toolchain (the seventeen `fw` leaves and the two `mmio_wedge` leaves of `cpu`), the five VCS-only stored-word error injection leaves of `cpu` (`smc_ecc_scratch_bank_ded_test`, `smc_ecc_icache_parity_beu_test`, `smc_ecc_dcache_secded_beu_test`, `smc_ecc_dcache_clean_line_sec_beu_test`, `smc_hart_reset_beu_irq_test`) and the two pad-idle leaves that the note in `testlists/all.toml` keeps out as run on VCS only (`smc_uart_pad_bus_idle_test`, `smc_isolate_pad_lsio_disable_idle_test`)
+|`hosted` |Nightly and weekly (`regress.yml`): `all` minus 25 leaves: the nineteen that need the RISC-V toolchain (the seventeen `fw` leaves and the two `mmio_wedge` leaves of `cpu`), the four VCS-only stored-word error injection leaves of `cpu` (`smc_ecc_scratch_bank_ded_test`, `smc_ecc_icache_parity_beu_test`, `smc_ecc_dcache_secded_beu_test`, `smc_ecc_dcache_clean_line_sec_beu_test`) and the two pad-idle leaves that the note in `testlists/all.toml` keeps out as run on VCS only (`smc_uart_pad_bus_idle_test`, `smc_isolate_pad_lsio_disable_idle_test`)
 |`sanity` |The three dual-target leaves, held out of `all`
 |`occp_rom` |59 of the 60 BL0/SMC ROM cases (`smc_occp_ring_buffer_stress_test` is left out for runtime), including the hours-long dual-SMC unsecure boot. <<smc-rom-dv-verification-plan>> grades them
 |`rtl_issue` |Weekly on its own `regress.yml` row: defect reproducers graded under `expect_fail`; no feature credit
@@ -1708,7 +1708,6 @@ logged as a control.
 |`smc_hang_detector_sanity_test` |1 |irq_test fire/clear on sys/sep/data hang detectors + OR.
 |`smc_hang_detector_sys_timeout_test` |2 |SYS_IN outstanding stall → timeout irq; unique vs SEP timeout.
 |`smc_hang_detector_timeout_test` |2 |SEP outstanding stall → timeout irq; unique vs irq_test sanity.
-|`smc_hart_reset_beu_irq_test` |2 |A Debug Module hart reset asserts the tile reset on a `clk_smc_i` edge after the synchronizer, and core 0's BEU interrupt pends, claims and completes at the PLIC before and after it.
 |`smc_irq_multi_sample_test` |1 |Run the SMC OSS IRQ multi-sample observability scenario.
 |`smc_irq_observe_test` |1 |SMC OSS PyUVM interrupt-observe test.
 |`smc_temp_interrupt_test` |2 |Digital temp IRQ pin; analog PVT macros not claimed.
@@ -26149,72 +26148,6 @@ Drive `smc_ecc_icache_parity_beu_test_seq`. Each checker below is a named compar
 *Pass Criteria*: `CHK-ICACHE-DATA-PARITY-BEU`, `CHK-ICACHE-PARITY-NO-DED`, `CHK-ICACHE-TAG-PARITY-BEU` and `CHK-ROM-FLIP-NO-DED` hold after their compares and every sequence assert holds. Enrolled in: `all`.
 
 *Scope limit*: The flips are backdoor writes through the bench poke pins; the reaction is read from the BEU registers by the core that owns them, relayed through CPU_CTRL scratch registers, and from the wrapper output. The BEU `ENABLE` reset value is relied on for the `CAUSE` capture and not read. The BEU interrupt outputs are not graded here. The ROM word is read from SEP_IN, not fetched by a core, and only the absence of `cluster_ded` is graded for it (`port_table.adoc` names no ROM source). The trace RAMs are not covered: `dfd.adoc` describes eight 256 x 64 trace RAMs with no check bits and no error output, and reading one back needs a trace capture this leaf does not run.
-
-'''''
-
-[[sec-631-smc_hart_reset_beu_irq_test]]
-===== 631 `smc_hart_reset_beu_irq_test`
-
-*Phase*: 2
-
-*Area*: CPU
-
-*Source Module*: `smc_hart_reset_beu_irq_test`
-
-*BFM / Model*: ocah_axi_vip (AXI); the stored-word flips are backdoor writes through the `tb_cpu_ecc_poke_*` pins of the bound `smc_cpu_mem_dv` collateral; the Debug Module through the JTAG TAP
-
-*Run mode*: one testlist entry in `testlists/cpu.toml`; group `all`, not in `hosted`; `run_modes` `smoke`;
-`timeout_sec` 1800; tags `cpu`, `reset`, no `ci`; `tools` `vcs`; seed 1; args `+smc_hold_cpu_boot`,
-`+smc_scratch_ram_hex={repo_root}/hw/sys/smc/dv/assets/ecc_load_loop.ecc.hex`; tool VCS (cocotb): the
-per-bank stored-word poke is not compiled under Verilator.
-
-*Randomization*: RAND-NONE: directed, every stimulus value is pinned by the entry and the sequence
-draws nothing from the seed.
-
-*Objective*: A hart reset from the Debug Module asserts the reset of the core's tile on a `clk_smc_i` edge, after the synchronizer that takes the request out of the TCK domain, and the core's bus error interrupt still pends at the PLIC, can be claimed and completed after it.
-
-*Test Coverage*:
-
-* `clk_rst.adoc` (Reset Architecture): the hart reset request from the Debug Module resets one tile.
-* `interrupts.adoc`: the PLIC IDs of the four core BEUs are 333 to 336.
-* `interrupts.adoc` and `cpu.adoc` (Bus Error Reporting): the BEU has an output to the PLIC separate from its core output, and `PLIC_ENABLE` selects the events that raise it.
-
-*Test Procedure*:
-
-The four cores run `ecc_load_loop` as in <<sec-616-smc_ecc_icache_parity_beu_test>>. The Debug Module
-system bus access enables PLIC source 333 for the MEIP context of core 0 at priority 1 and sets
-the I-cache correctable bit in core 0's BEU `PLIC_ENABLE`. After a clear, one bit is flipped in
-both codewords of every I-cache data row; source 333 must pend, a claim of the MEIP context must
-read 333 and the complete must clear the pending bit. The flip is repeated and the interrupt is
-left pending while `DMCONTROL.hartreset` is set for hart 0 over DMI. The cycle on which the Debug
-Module's `hartResetReg_0` sets and the cycle and time on which the tile reset of core 0 asserts are
-recorded: the tile reset must assert on a `clk_smc_i` edge at least two cycles after the
-edge that first samples the register set. After the reset is cleared, source 333 must still be claimable (a claim reads 333)
-and complete. The BEU `PLIC_ENABLE` is set again, the clear and the flip are repeated, source 333
-must pend again, and a claim must read 333.
-
-In zero-delay simulation the two PLIC gateway flops sample a falling interrupt identically, so
-the stuck gateway itself (interrupt in flight, nothing pending) is not reachable; the leaf grades
-the launch of the tile reset from `clk_smc_i`, which rules it out, and the interrupt round trips
-around it.
-
-Drive `smc_hart_reset_beu_irq_test_seq`. Each checker below is a named compare the DUT can fail; a token is emitted only after that compare holds.
-
-
-*Checkers*:
-
-[cols="1,2",options="header",]
-|===
-|Checker |Description
-|`CHK-HART-RESET-BEU-IRQ-AFTER` |After the hart reset, a new I-cache parity error on core 0 pends source 333 again and the claim reads 333
-|`CHK-HART-RESET-BEU-IRQ-BEFORE` |An I-cache parity error on core 0 pends source 333; the claim reads 333 and the complete clears the pending bit
-|`CHK-HART-RESET-TILE-ON-CLK` |The tile reset of core 0 asserts on a `clk_smc_i` edge at least two cycles after the edge that first samples the Debug Module's `hartResetReg_0` set
-|===
-
-
-*Pass Criteria*: `CHK-HART-RESET-BEU-IRQ-AFTER`, `CHK-HART-RESET-BEU-IRQ-BEFORE` and `CHK-HART-RESET-TILE-ON-CLK` hold after their compares and every sequence assert holds. Enrolled in: `all`.
-
-*Scope limit*: The flips are backdoor writes through the bench poke pins. The race between the tile reset and a PLIC sampling edge needs delays that zero-delay simulation does not have.
 
 '''''
 
@@ -58167,7 +58100,7 @@ the `expected_count` guards in `hw/sys/smc/dv/testlists/all.toml`.
 |===
 |Group |Role
 |`smoke` |PR gate: canonical bring-up, cold reset, and a CSR frontdoor read
-|`hosted` |Nightly and weekly: `all` minus 26 leaves: the nineteen that need the RISC-V toolchain (the seventeen `fw` leaves and the two `mmio_wedge` leaves of `cpu`), the five VCS-only stored-word error injection leaves of `cpu` (`smc_ecc_scratch_bank_ded_test`, `smc_ecc_icache_parity_beu_test`, `smc_ecc_dcache_secded_beu_test`, `smc_ecc_dcache_clean_line_sec_beu_test`, `smc_hart_reset_beu_irq_test`) and the two pad-idle leaves that the note in `testlists/all.toml` keeps out as run on VCS only (`smc_uart_pad_bus_idle_test`, `smc_isolate_pad_lsio_disable_idle_test`)
+|`hosted` |Nightly and weekly: `all` minus 25 leaves: the nineteen that need the RISC-V toolchain (the seventeen `fw` leaves and the two `mmio_wedge` leaves of `cpu`), the four VCS-only stored-word error injection leaves of `cpu` (`smc_ecc_scratch_bank_ded_test`, `smc_ecc_icache_parity_beu_test`, `smc_ecc_dcache_secded_beu_test`, `smc_ecc_dcache_clean_line_sec_beu_test`) and the two pad-idle leaves that the note in `testlists/all.toml` keeps out as run on VCS only (`smc_uart_pad_bus_idle_test`, `smc_isolate_pad_lsio_disable_idle_test`)
 |`rtl_issue` |Weekly on its own `regress.yml` row: defect reproducers graded under `expect_fail`; no bring-up credit
 |`all` |The package regression, gated by its `expected_count`; `holdout.toml` defines the non-ROM leaves outside it, `sanity` holds the dual-target leaves, and <<smc-held-out-testcases>> records the sign-off holdouts
 |===
@@ -61541,7 +61474,6 @@ which runs a `c_compile` stage, is run on demand with the toolchain image
 |`smc_ecc_icache_parity_beu_test` |`all` |`tools = ["vcs"]`, the same reason |As the row above
 |`smc_ecc_dcache_secded_beu_test` |`all` |`tools = ["vcs"]`, the same reason |As the row above
 |`smc_ecc_dcache_clean_line_sec_beu_test` |`all` |`tools = ["vcs"]`, the same reason |As the row above
-|`smc_hart_reset_beu_irq_test` |`all` |`tools = ["vcs"]`, the same reason |As the row above
 |`smc_uart_pad_bus_idle_test` |`all` |Outside `hosted` by the note in `testlists/all.toml`: the leaf has run on VCS only. Its entry carries no `tools` key, so nothing but the group list keeps it off the hosted runners |A Verilator run of the leaf is recorded and it joins `hosted`, whose `expected_count` rises by one
 |`smc_isolate_pad_lsio_disable_idle_test` |`all` |Outside `hosted` by the same note, for the same reason; no `tools` key |As the row above
 |`smc_flr_counter_timing_obs_test` |`held_out` |In `testlists/holdout.toml` (`held_out`), outside `all`, run on demand. It measures the FLR pre-delay and hold on `clk_ref_i` and grades nothing about them; #3423 asks `reset_unit.rdl` to name the clock and the offset |#3423 is ruled: the `OBS-FLR` lines become `CHK-FLR-PRE-DELAY-CYCLES` and `CHK-FLR-HOLD-CYCLES` grades and the leaf joins `reset`

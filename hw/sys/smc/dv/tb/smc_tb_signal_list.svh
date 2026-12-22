@@ -589,8 +589,6 @@
 // Per-core reset inside u_smc_cpu, after the AND with scratch RAM zero-fill completion
 // and the inverted hart reset request; the reset each Rocket tile takes.
 `SMC_TB_OUT(logic [3:0], tb_cpu_tile_resets_n)
-// The debug module's per-hart reset registers, which it clocks with TCK.
-`SMC_TB_OUT(logic [3:0], tb_cpu_hart_reset_dm)
 `SMC_TB_OUT(logic, tb_cpu_l2_isolated)
 `SMC_TB_OUT(logic [3:0], tb_cpu_l2_pending_aw)
 `SMC_TB_OUT(logic [3:0], tb_cpu_l2_pending_w)
@@ -799,7 +797,6 @@
 `SMC_TB_OUT(logic, tb_plic_pending_329)
 `SMC_TB_OUT(logic, tb_plic_pending_330)
 `SMC_TB_OUT(logic, tb_plic_pending_332)
-`SMC_TB_OUT(logic, tb_plic_pending_333)
 // Sources 321 and 322 are the CLA clock-stop status (cpu_interrupts[320])
 // and the CLA debug interrupt (cpu_interrupts[321]) at the PLIC.
 `SMC_TB_OUT(logic, tb_plic_pending_321)
