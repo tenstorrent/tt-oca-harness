@@ -148,7 +148,7 @@ minor release it updates.
   held a stall that the pad-57 strap also requested, could release boot stall
   until the next primary reset. The override select and value now cross into
   the SMC clock on their own synchronizers, and boot stall releases only on a
-  selection that reads 0 on two consecutive SMC clocks (#4098).
+  selection that reads 0 on two consecutive SMC clocks (#4517).
 - Secure DMA: a start with no bytes left, `GO` with `INITIAL_TRANSFER` clear
   after the chunk that completes `TOTAL_DATA_SIZE` or after `TOTAL_DATA_SIZE` is
   lowered to the bytes already moved, moved one more beat for a copy or a
