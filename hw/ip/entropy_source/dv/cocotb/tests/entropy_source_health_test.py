@@ -22,6 +22,8 @@ from entropy_source_base_test import (
     reg_pack,
 )
 from models.entropy_conditioning_model import EntropyBiwModel
+from models.entropy_decorrelator_model import SR_LENGTH, SR_MASK, EntropyDecorrelatorModel
+from models.entropy_noise_model import xorshift32
 
 ONES = 0xFFFFFFFF
 CTRL = reg.ENTROPY_SOURCE_CTRL_REG_FIELDS
@@ -171,16 +173,44 @@ async def _alternate_stream(tb: EntropySourceTb, period: int, outputs: int) -> N
     await ClockCycles(tb.dut.clk, period)
 
 
-def _log_cleared_repetition(trigger: str, count: int) -> None:
-    """Log the repetition count read after a clear and before any new sample."""
-    cocotb.log.info(
-        "OBS-HT-CLEAR-REP-VALUE: trigger=%s repetition count=%d after the clear with no new "
-        "sample; the vendored OpenTitan repetition count test waveform "
-        "(entropy_src/doc/theory_of_operation.md) shows 0 before the first repeat but has no "
-        "clear event, and no TT text states the value after a clear",
-        trigger,
-        count,
-    )
+def _stuck1_lane_bytes(
+    state: int, sample_clk_div: int, outputs: int, bypass: int = 0, byte_mask: int = 0xFF
+) -> list[int]:
+    """Bytes the decorrelator model emits from chain state with its noise bit held at 1."""
+    model = EntropyDecorrelatorModel()
+    model.init(0, sample_clk_div=sample_clk_div, bypass=bypass, byte_mask=byte_mask)
+    model.set_sr(0, state)
+    lane_bytes = []
+    while len(lane_bytes) < outputs:
+        model.step(0, 1)
+        if model.output_valid(0):
+            lane_bytes.append(model.get_output(0))
+    return lane_bytes
+
+
+def _seeded_chain_states(count: int) -> list[int]:
+    state = random_seed()
+    states = []
+    for _ in range(count):
+        state = xorshift32(state)
+        states.append(state & SR_MASK)
+    return states
+
+
+def _repetition_fails(samples: list[int], limit: int, width: int = 8) -> int:
+    """Return 1 if a bit holds its value over limit consecutive samples, else 0.
+
+    The first sample gives count 1 and each identical next sample adds 1; the test fails at
+    count == limit (SP 800-90B 4.4.1 cutoff C).
+    """
+    counts = [1] * width
+    for previous, sample in zip(samples, samples[1:]):
+        for bit in range(width):
+            same = (previous >> bit) & 1 == (sample >> bit) & 1
+            counts[bit] = counts[bit] + 1 if same else 1
+        if max(counts) >= limit:
+            return 1
+    return 0
 
 
 @cocotb.test()
@@ -370,9 +400,20 @@ async def test_3_1_3_register_monitoring_and_counters(dut):
 
 @cocotb.test()
 async def test_3_2_1_health_tests_with_decorrelation(dut):
-    """Unbiased noise through the real decorrelators raises no failure at the threshold
-    extremes; the same thresholds still fail a constant stream. Each APT and Markov limit,
-    tightened in turn, raises its TOTAL_FAILS from 0."""
+    """Health tests on the decorrelated stream of the production DUT.
+
+    With every limit at its extreme, unbiased noise raises no failure. Lanes held at 1 then
+    feed the non-bypassed decorrelators. The 29-stage chain with feedback from its last stage
+    (architecture.adoc, Decorrelation and BIW Mixing) returns to its start state after twice
+    its length in shifts of a constant 1 bit, so with that sample period every lane byte
+    repeats, the 32-bit word repeats whatever the lane grouping, and REPETITION_TEST_COUNT
+    rises by 1 per output. The decorrelator model confirms the repeat on seeded chain states.
+    The same limits then fail a constant bypassed stream, and each APT and Markov limit,
+    tightened in turn, raises its TOTAL_FAILS from 0. Last, with a sample period of the
+    chain length the model complements every lane byte on each output, so no per-generator
+    repetition test fails at limit 2, while the bypassed chain fails it on every lane. Under
+    ONES_BYTE_MASK the same period complements every 32-bit word, so REPETITION_TEST_COUNT
+    stays at 1, while the bypassed chain gives a constant word."""
     tb = await _start(dut, "health_decorrelated")
     markov = reg.ENTROPY_SOURCE_MARKOV_TEST_PROB_THRESHOLDS_REG_FIELDS
     await tb.seq.write(reg.APT_PROPORTION_1BIT_REG_ADDR, MAX_COUNT)
@@ -403,16 +444,60 @@ async def test_3_2_1_health_tests_with_decorrelation(dut):
     chk(
         "HT-DECOR-NO-FAIL",
         pushes > 0 and status == 0 and not any(fails),
-        "decorrelated unbiased noise over many 4-output windows: no 32-bit failure, stream live",
+        "with every limit at its extreme, decorrelated unbiased noise raises no 32-bit "
+        "failure and the output stream pushes",
         stream_pushes=pushes,
         status=status,
         total_fails=fails,
     )
 
+    decor_fields = reg.ENTROPY_SOURCE_DECORRELATOR_CTRL_REG_FIELDS
+    fed_period = 2 * SR_LENGTH
+    fed_outputs = 4
+    model_states = _seeded_chain_states(8)
+    model_bytes = [_stuck1_lane_bytes(s, fed_period - 1, fed_outputs + 1) for s in model_states]
+    if any(len(set(lane_bytes)) != 1 for lane_bytes in model_bytes):
+        raise AssertionError(
+            f"decorrelator model: a stuck-1 lane does not repeat its byte every {fed_period} "
+            f"cycles: states={[hex(s) for s in model_states]} bytes={model_bytes}"
+        )
     tb.set_noise("stuck1")
     await tb.seq.write(
         reg.DECORRELATOR_CTRL_REG_ADDR,
-        reg_pack(reg.ENTROPY_SOURCE_DECORRELATOR_CTRL_REG_FIELDS, BYPASS=ALL_LANES),
+        reg_pack(decor_fields, BYPASS=0, SAMPLE_CLK_DIV=fed_period - 1),
+    )
+    await ClockCycles(dut.clk, FLUSH_CYCLES + 2 * fed_period)
+    fed_counts = [await tb.seq.read(reg.REPETITION_TEST_COUNT_REG_ADDR)]
+    for _ in range(fed_outputs):
+        fed_counts.append(await _next_count(tb, fed_counts[-1], 4 * fed_period))
+    second = fed_counts[-1]
+    reset_count = reg.ENTROPY_SOURCE_REPETITION_TEST_COUNT_REG_DEFAULT
+    if second == reset_count:
+        raise AssertionError(
+            f"CTRL-HT-DECOR-FED-LIVE FAIL: REPETITION_TEST_COUNT stays at its reset value "
+            f"{reset_count} with the decorrelators fed"
+        )
+    cocotb.log.info(
+        "CTRL-HT-DECOR-FED-LIVE PASS: REPETITION_TEST_COUNT leaves its reset value with "
+        "BYPASS=0 reset=%d count=%d",
+        reset_count,
+        second,
+    )
+    chk(
+        "HT-DECOR-FED-COUNT",
+        all(after == before + 1 for before, after in zip(fed_counts, fed_counts[1:])),
+        f"lanes at 1 through the non-bypassed decorrelators, one output per {fed_period} "
+        "cycles: the decorrelator model repeats every lane byte, so REPETITION_TEST_COUNT "
+        "rises by 1 per output (SP 800-90B 4.4.1; entropy_source.rdl REPETITION_TEST_COUNT)",
+        sample_clk_div=fed_period - 1,
+        model_states=len(model_states),
+        model_bytes=[hex(lane_bytes[0]) for lane_bytes in model_bytes],
+        counts="->".join(str(count) for count in fed_counts),
+    )
+
+    await tb.seq.write(
+        reg.DECORRELATOR_CTRL_REG_ADDR,
+        reg_pack(decor_fields, BYPASS=ALL_LANES),
     )
     repcnt_fails = await _wait_reg_bits(tb, reg.REPCNT_TOTAL_FAILS_REG_ADDR, -1)
     chk(
@@ -490,6 +575,161 @@ async def test_3_2_1_health_tests_with_decorrelation(dut):
             limit=f"0x{limit:08x}",
             total_fails=f"{before}->{after}",
         )
+
+    # With lanes at 1 and a sample period of the chain length, the decorrelator model emits
+    # the complement of the previous byte on every output whatever the chain state, so no lane
+    # bit repeats; a bypassed chain emits a constant byte, whose second sample fails at
+    # repetition limit 2.
+    gen_fields = reg.ENTROPY_SOURCE_GENERATOR_0_HEALTH_STATUS_REG_FIELDS
+    gen_status = [reg.GENERATOR_0_HEALTH_STATUS_REG_ADDR + 4 * lane for lane in range(LANE_COUNT)]
+    gen_limit = 2
+    gen_period = SR_LENGTH
+    gen_outputs = 8
+    predicted = {}
+    for bypass in (0, 1):
+        verdicts = {
+            _repetition_fails(
+                _stuck1_lane_bytes(s, gen_period - 1, gen_outputs + 2, bypass)[2:], gen_limit
+            )
+            for s in model_states
+        }
+        if len(verdicts) != 1:
+            raise AssertionError(
+                f"decorrelator model: the bypass={bypass} repetition verdict depends on the "
+                f"chain state: {verdicts}"
+            )
+        predicted[bypass] = verdicts.pop()
+    if predicted[0] == predicted[1]:
+        raise AssertionError(
+            f"decorrelator model: the active and bypassed chains give the same repetition "
+            f"verdict {predicted[0]}"
+        )
+    await _set_byte_mask(
+        tb, reg_field(reg.ENTROPY_SOURCE_DECORRELATOR_MASK_REG_FIELDS, "ENTROPY_BYTE_MASK", -1)
+    )
+    await tb.seq.write(
+        reg.HEALTH_TEST_CTRL_REG_ADDR,
+        reg_pack(HT_CTRL, ENABLE=ALL_TESTS, REPETITION_LIMIT=gen_limit),
+    )
+    observed = {}
+    for bypass in (0, 1):
+        await tb.seq.write(
+            reg.DECORRELATOR_CTRL_REG_ADDR,
+            reg_pack(
+                decor_fields, BYPASS=ALL_LANES if bypass else 0, SAMPLE_CLK_DIV=gen_period - 1
+            ),
+        )
+        await ClockCycles(dut.clk, FLUSH_CYCLES + 2 * gen_period)
+        for address in gen_status:
+            await tb.seq.write(address, reg_field(gen_fields, "STATUS", -1))
+        await ClockCycles(dut.clk, gen_outputs * gen_period)
+        observed[bypass] = [
+            reg_field(gen_fields, "STATUS", await tb.seq.read(address)) for address in gen_status
+        ]
+    repetition = {
+        bypass: [int(bool(status & STATUS_REPETITION)) for status in statuses]
+        for bypass, statuses in observed.items()
+    }
+    if repetition[1] != [predicted[1]] * LANE_COUNT:
+        raise AssertionError(
+            f"CTRL-HT-DECOR-FED-BYPASS FAIL: bypassed lanes at 1 at limit {gen_limit}: "
+            f"predicted repetition={predicted[1]} status={[hex(s) for s in observed[1]]}"
+        )
+    cocotb.log.info(
+        "CTRL-HT-DECOR-FED-BYPASS PASS: bypassed lanes at 1 fail the per-generator repetition "
+        "test at limit %d as the model predicts predicted=%d status=%s",
+        gen_limit,
+        predicted[1],
+        [hex(s) for s in observed[1]],
+    )
+    chk(
+        "HT-DECOR-FED",
+        repetition[0] == [predicted[0]] * LANE_COUNT,
+        f"lanes at 1 through the non-bypassed decorrelators, one output per {gen_period} "
+        "cycles: the decorrelator model complements every lane byte on each output, so no "
+        "GENERATOR_i_HEALTH_STATUS repetition bit sets at limit "
+        f"{gen_limit}; a bypassed chain sets it (architecture.adoc, Decorrelation and BIW "
+        "Mixing; SP 800-90B 4.4.1)",
+        predicted_active=predicted[0],
+        predicted_bypassed=predicted[1],
+        model_states=len(model_states),
+        status=[hex(s) for s in observed[0]],
+    )
+
+    # The bypassed leg leaves every chain at all ones, so the 12 lanes stay equal and each BIW
+    # byte is f(v) = v*v + v, which is linear over GF(2) (architecture.adoc, Decorrelation and
+    # BIW Mixing). Under ONES_BYTE_MASK, f(ONES_BYTE_MASK) = 0xFF, so when the active chain
+    # complements each lane byte every 32-bit word is the complement of the word before it; a
+    # bypassed chain gives a constant word.
+    word_outputs = 6
+    word_predicted = {}
+    for bypass in (0, 1):
+        verdicts = set()
+        for state in (SR_MASK, *model_states):
+            lane_bytes = _stuck1_lane_bytes(
+                state, gen_period - 1, word_outputs + 2, bypass, ONES_BYTE_MASK
+            )[2:]
+            words = [EntropyBiwModel.compress_from_lanes([v] * LANE_COUNT) for v in lane_bytes]
+            verdicts.add(_repetition_fails(words, gen_limit, width=32))
+        if len(verdicts) != 1:
+            raise AssertionError(
+                f"decorrelator model: the bypass={bypass} 32-bit repetition verdict depends on "
+                f"the chain state: {verdicts}"
+            )
+        word_predicted[bypass] = verdicts.pop()
+    if word_predicted[0] == word_predicted[1]:
+        raise AssertionError(
+            f"decorrelator model: the active and bypassed chains give the same 32-bit "
+            f"repetition verdict {word_predicted[0]}"
+        )
+    await _set_byte_mask(tb, ONES_BYTE_MASK)
+    word_counts = {}
+    word_fails = {}
+    for bypass in (0, 1):
+        await tb.seq.write(
+            reg.DECORRELATOR_CTRL_REG_ADDR,
+            reg_pack(
+                decor_fields, BYPASS=ALL_LANES if bypass else 0, SAMPLE_CLK_DIV=gen_period - 1
+            ),
+        )
+        await ClockCycles(dut.clk, FLUSH_CYCLES + (window + 2) * gen_period)
+        fails_before = await tb.seq.read(reg.REPCNT_TOTAL_FAILS_REG_ADDR)
+        counts = [await tb.seq.read(reg.REPETITION_TEST_COUNT_REG_ADDR)]
+        for _ in range(word_outputs):
+            if bypass:
+                counts.append(await _next_count(tb, counts[-1], 4 * gen_period))
+            else:
+                await ClockCycles(dut.clk, gen_period)
+                counts.append(await tb.seq.read(reg.REPETITION_TEST_COUNT_REG_ADDR))
+        word_counts[bypass] = counts
+        word_fails[bypass] = (fails_before, await tb.seq.read(reg.REPCNT_TOTAL_FAILS_REG_ADDR))
+    bypass_counts = word_counts[1]
+    if not all(after == before + 1 for before, after in zip(bypass_counts, bypass_counts[1:])):
+        raise AssertionError(
+            f"CTRL-HT-DECOR-FED-WORD-BYPASS FAIL: a bypassed constant word does not raise "
+            f"REPETITION_TEST_COUNT by 1 per output counts={bypass_counts}"
+        )
+    cocotb.log.info(
+        "CTRL-HT-DECOR-FED-WORD-BYPASS PASS: the bypassed chain gives a constant word and "
+        "REPETITION_TEST_COUNT rises by 1 per output predicted_fail=%d counts=%s",
+        word_predicted[1],
+        "->".join(str(count) for count in bypass_counts),
+    )
+    fails_before, fails_after = word_fails[0]
+    chk(
+        "HT-DECOR-FED-WORD",
+        word_counts[0] == [1] * (word_outputs + 1) and fails_after == fails_before,
+        f"lanes at 1 through the non-bypassed decorrelators, one output per {gen_period} "
+        "cycles, byte mask ONES_BYTE_MASK: the decorrelator model complements every 32-bit "
+        f"word, so REPETITION_TEST_COUNT reads 1 after every output and no repetition failure "
+        f"counts at limit {gen_limit} (architecture.adoc, Decorrelation and BIW Mixing; "
+        "SP 800-90B 4.4.1)",
+        byte_mask=f"0x{ONES_BYTE_MASK:02x}",
+        predicted_active=word_predicted[0],
+        predicted_bypassed=word_predicted[1],
+        counts="->".join(str(count) for count in word_counts[0]),
+        repcnt_total_fails=f"{fails_before}->{fails_after}",
+    )
 
 
 @cocotb.test()
@@ -706,12 +946,13 @@ async def test_3_5_3_clear_restarts_counts(dut):
     )
     chk(
         "HT-CLEAR-RESTART",
-        counts[1:] == (0, 0) and counts[0] != before[0] and counts[0] <= 1,
-        "the clear clears the APT high and Markov 01 counts to 0 and the repetition count "
-        "from its pre-clear value to at most 1",
+        counts[1:] == (0, 0) and counts[0] != before[0],
+        "the clear clears the APT high and Markov 01 counts to 0 and moves the repetition "
+        "count off its pre-clear value (architecture.adoc, Health Testing: the clear sets "
+        '"the counts and previous samples of every test"; entropy_source.rdl CTRL.MODULE_ENABLE)',
         counts=f"{before}->{counts}",
     )
-    _log_cleared_repetition("health_clear_i", counts[0])
+    cleared = counts[0]
     # Without the clear this word and window end trip all three limits.
     await _word(dut, ONES)
     status = await _wrap(dut)
@@ -722,6 +963,14 @@ async def test_3_5_3_clear_restarts_counts(dut):
         "after the clear one more sample and a window end fail nothing",
         status=status,
         count=count,
+    )
+    chk(
+        "HT-CLEAR-REP-ZERO",
+        cleared == 0,
+        "the clear clears the repetition count to 0 before any new sample (architecture.adoc, "
+        'Health Testing: the clear sets "the counts and previous samples of every test"; '
+        "entropy_source.rdl CTRL.MODULE_ENABLE)",
+        counts=f"{before[0]}->{cleared}",
     )
 
 
@@ -777,12 +1026,20 @@ async def test_3_5_4_enable_rise_in_bypass_clears_top_test(dut):
     cleared = await tb.seq.read(reg.REPETITION_TEST_COUNT_REG_ADDR)
     chk(
         "HT-BYPASS-RISE-CLEARS",
-        ctrl_rise == ctrl | bypass | enable and cleared != stale and cleared <= 1,
-        "a MODULE_ENABLE rise with BYPASS_ENTROPY_COMPRESSOR still set clears the count",
+        ctrl_rise == ctrl | bypass | enable and cleared != stale,
+        "a MODULE_ENABLE rise with BYPASS_ENTROPY_COMPRESSOR still set moves the count off "
+        "its held value",
         ctrl=f"0x{ctrl_rise:08x}",
         counts=f"{stale}->{cleared}",
     )
-    _log_cleared_repetition("MODULE_ENABLE rise", cleared)
+    chk(
+        "HT-BYPASS-RISE-REP-ZERO",
+        cleared == 0,
+        "a MODULE_ENABLE rise with BYPASS_ENTROPY_COMPRESSOR still set clears the repetition "
+        "count to 0 before any new sample (architecture.adoc, Health Testing; "
+        "entropy_source.rdl CTRL.MODULE_ENABLE: clears the counts and previous samples)",
+        counts=f"{stale}->{cleared}",
+    )
 
 
 @cocotb.test()

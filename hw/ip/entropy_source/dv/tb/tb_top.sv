@@ -90,8 +90,6 @@ module entropy_source_tb_top (
   input  wire [7:0]   decor_sample_clk_div,
   output wire [95:0]  decor_samples,
   output wire [11:0]  decor_valid,
-  output wire [31:0]  biw_data,
-  output wire         biw_valid,
 
   input  wire         sha_entropy_valid,
   input  wire [31:0]  sha_entropy_data,
@@ -276,16 +274,6 @@ module entropy_source_tb_top (
       .entropy_byte_valid_o  (decor_valid[i])
     );
   end
-
-  for (genvar i = 0; i < 4; i++) begin : gen_biw
-    gf_muladd u_muladd (
-      .a_i (decor_samples[i*8+:8]),
-      .b_i (decor_samples[(i+4)*8+:8]),
-      .c_i (decor_samples[(i+8)*8+:8]),
-      .y_o (biw_data[(3-i)*8+:8])
-    );
-  end
-  assign biw_valid = |decor_valid;
 
   entropy_sha256_whitener u_sha256 (
     .clk_i             (clk),

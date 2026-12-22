@@ -4,8 +4,8 @@
 
 import cocotb
 from cocotb.triggers import ClockCycles, FallingEdge, RisingEdge
-from entropy_source_base_test import EntropySourceTb
-from entropy_source_scenarios import run_decorrelator_scenario
+from entropy_source_base_test import EntropySourceTb, chk
+from entropy_source_scenarios import run_decorrelator_scenario, run_production_biw_scenario
 from models.entropy_decorrelator_model import EntropyDecorrelatorModel
 from models.entropy_noise_model import EntropyNoiseModel
 
@@ -96,9 +96,28 @@ async def test_1_2_8_dynamic_bypass_mask_changes(dut):
 
 
 @cocotb.test()
-async def test_1_3_1_bypass_compressor_mode(dut):
-    _, words = await _run(dut, 0xFFF, 63, cycles=384)
-    assert any(words)
+async def test_1_3_1_full_bypass_sample_cadence(dut):
+    divider = 63
+    cycles = 416
+    comparisons, samples = await _run(dut, 0xFFF, divider, cycles=cycles)
+    expected = cycles // (divider + 1)
+    chk(
+        "DECOR-CADENCE",
+        comparisons == expected and any(samples),
+        "every lane outputs one byte per SAMPLE_CLK_DIV+1 clk_i cycles "
+        "(architecture.adoc, Decorrelation and BIW Mixing)",
+        divider=divider,
+        cycles=cycles,
+        expected=expected,
+        observed=comparisons,
+    )
+
+
+@cocotb.test()
+async def test_1_3_4_production_biw_extraction(dut):
+    tb = EntropySourceTb(dut, "production_biw_extraction")
+    await tb.start(disable_dut=False)
+    await run_production_biw_scenario(tb)
 
 
 @cocotb.test()
