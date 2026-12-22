@@ -182,6 +182,12 @@ in a second channel on the left of `u_smc_cpu`.
   after it releases already uses the L1 instruction cache, so external logic
   sets `ext_boot_seq_done_i` only once the L1 cache macros, as well as the
   scratchpad, are safe to use.
+* While `sep_security_disable_i` is high before fuse sensing completes, sensing
+  is skipped, so `fuse_reset_n` stays asserted. The warm
+  domain, the scratch RAM zero-fill and `smc_fuse_reset_n_delayed_o` are then
+  released only by the JTAG fuse-reset override. The override does not
+  release the eFuse program and read interfaces, which the eFuse controller
+  holds in reset until sensing completes.
 * `cluster_uncore_reset_n` resets the uncore of the generated cluster: its
   buses, coherence manager, CLINT, PLIC, boot ROM interface, the bus side of
   the debug module and the four watchdogs. It also resets the delay that holds
@@ -255,8 +261,8 @@ reset, so they survive a cool reset (see <<smc-cool-reset-scope>>). The
 per-subsystem cold and warm resets leave `ss_reset_ctrl_o` unsynchronised, and
 each subsystem synchronises them.
 In test mode, `scan_rst_ni` replaces the stretched powergood, the
-de-glitched cold reset, the stretched watchdog reset and every synchroniser
-output. It also resets the stages of each synchroniser and of the powergood
+de-glitched cold reset, the stretched watchdog reset, every synchroniser
+output and `smc_fuse_reset_n_delayed_o`. It also resets the stages of each synchroniser and of the powergood
 and watchdog reset stretchers.
 `test_en_i` changes only while `scan_rst_ni` is low and the functional resets are
 stable.

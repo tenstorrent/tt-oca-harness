@@ -28,7 +28,7 @@ The last leg is the single-share delivery to AES
 (``hw/sys/sep/doc/crypto.adoc:192-196``: both shares are always consumed, a
 single written share delivers V because the unwritten share reads as zero, and
 a Key Manager wipe clears KEY_VALID and both shares;
-``hw/ip/key_manager/doc/architecture.adoc:508-514``: the wipe pulse clears both
+``hw/ip/key_manager/doc/architecture.adoc:512-518``: the wipe pulse clears both
 shares and KEY_VALID of every sideload block). It brings up the
 entropy stack so AES can run, then for share 0 and share 1 (order drawn): the
 image writes both AES shares non-zero and sets KEY_VALID of all eight banks,
@@ -43,7 +43,7 @@ Checks (each anchored on a POKE readback or the POKE handler count):
                    (``hw/ip/key_manager/regs/aes_wrapper_key.rdl:37``, the same
                    in the hmac, kmac, otbn and abr wrapper RDL); "The
                    ``KEY_SHARE0`` and ``KEY_SHARE1`` words are write-only, and
-                   reads return zero." (``architecture.adoc:287-288``). The
+                   reads return zero." (``architecture.adoc:291-292``). The
                    stored value after reset is undefined
                    (``aes_wrapper_key.rdl:38``) and is not observable on the bus
   CHK-BANK-SHARES  all 136 share words read 0 after a non-zero write, key_valid 0
@@ -77,7 +77,7 @@ Checks (each anchored on a POKE readback or the POKE handler count):
   CHK-BANK-WIPE    after each single-share wipe, KEY_CTRL.key_valid of all
                    eight sideload banks reads 0 and every read is accepted
                    (``hw/sys/sep/doc/crypto.adoc:196``,
-                   ``hw/ip/key_manager/doc/architecture.adoc:512-515``). Its
+                   ``hw/ip/key_manager/doc/architecture.adoc:516-519``). Its
                    control ``CTRL-BANK-WIPE-LIVE`` requires the key_valid
                    writes to all eight banks accepted and all eight read set
                    right before the wipe. The ML-KEM shared-key KEY_VALID that
@@ -110,7 +110,7 @@ Checks (each anchored on a POKE readback or the POKE handler count):
                    (``hw/ip/key_manager/doc/architecture.adoc:155-173``,
                    ``reset_controller.adoc:187-191``), and only a rising edge
                    of ``wipe_state_i`` or a CPU trap clears them
-                   (``architecture.adoc:509-515``). Its control
+                   (``architecture.adoc:513-519``). Its control
                    ``CTRL-KM-PARK-LIVE`` requires the set writes accepted and
                    all eight banks read set before the park.
                    ``CTRL-KM-PARK-REBOOT`` requires the KM bit of
@@ -123,7 +123,7 @@ Checks (each anchored on a POKE readback or the POKE handler count):
                    KM CPU memory map covers that address
                    (``hw/ip/key_manager/regs/gen/adoc/memory_map.adoc``, last
                    window ends at 0x0001_CFFF), it is outside the VROM window
-                   (``architecture.adoc:681-685``), and an access no component
+                   (``architecture.adoc:685-689``), and an access no component
                    owns is refused with DECERR (``doc/trm/src/memory_map.adoc:90-92``);
                    the KM CPU sees the error only in IRQ_STATUS
                    (``hw/ip/key_manager/doc/index.adoc:63``). Its control
@@ -197,7 +197,7 @@ restored state after the leg. ``OBS-KEYCSR-SUBWORD`` logs per store the field
 read before and after, the observed W data of the store, the two outcome values
 and the store response; the response is not graded. The KM key buses are
 AXI4-Lite (``hw/sys/sep/doc/crypto.adoc:28,37,92``,
-``hw/ip/key_manager/doc/architecture.adoc:29,284,309``), and the AXI4-Lite
+``hw/ip/key_manager/doc/architecture.adoc:29,288,313``), and the AXI4-Lite
 "Write strobes" text of AMBA AXI (IHI0022) lets a subordinate use the strobes,
 ignore them and write the full word, or answer an unsupported strobe pattern
 with an error. No register text chooses one, so the field value is graded only
@@ -1143,7 +1143,7 @@ class sep_km_key_bank_register_rand_test(sep_base_test):
         self._grade(
             "BANK-WIPE",
             after == 0 and all(_ok(x) for x in ctrl_wipe),
-            contract="sep/doc/crypto.adoc:196;key_manager/doc/architecture.adoc:512-515",
+            contract="sep/doc/crypto.adoc:196;key_manager/doc/architecture.adoc:516-519",
             share=leg.share,
             before=_v(before),
             after=_v(after),
@@ -1625,7 +1625,7 @@ class sep_km_key_bank_register_rand_test(sep_base_test):
                 and f.clean
                 and (f.slv, f.dec) == (exp_slv, exp_dec),
                 contract="trm/src/memory_map.adoc:90-92;key_manager/doc/index.adoc:63;"
-                "key_manager/regs/gen/adoc/memory_map.adoc;key_manager/doc/architecture.adoc:681-685",
+                "key_manager/regs/gen/adoc/memory_map.adoc;key_manager/doc/architecture.adoc:685-689",
                 op=op,
                 addr=_h(addr),
                 pre_clean=int(f is not None and f.clean),
@@ -1814,11 +1814,11 @@ class sep_km_key_bank_register_rand_test(sep_base_test):
         # POKE image: no boot shred runs. The KM warm reset does not list the engine
         # banks (hw/ip/key_manager/doc/architecture.adoc:155-173,
         # hw/sys/sep/doc/reset_controller.adoc:187-191); only a rising edge of
-        # wipe_state_i or a CPU trap clears them (architecture.adoc:509-515).
+        # wipe_state_i or a CPU trap clears them (architecture.adoc:513-519).
         self._grade(
             "KM-PARK",
             after["vec"] == before and after["ok"],
-            contract="key_manager/doc/architecture.adoc:155-173,509-515;"
+            contract="key_manager/doc/architecture.adoc:155-173,513-519;"
             "sep/doc/reset_controller.adoc:187-191",
             image="km_rom_poke",
             before=_v(before),

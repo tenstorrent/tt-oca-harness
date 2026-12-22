@@ -1821,7 +1821,7 @@ class sep_km_fault_inject_rand_test(sep_base_test):
                 aes_w_clk=self.aes_w_clk,
             )
         self._shred_first(pre, watch, "real_wipe")
-        # The wipe event (wipe_state_i | cpu_trap, architecture.adoc:509) sets the
+        # The wipe event (wipe_state_i | cpu_trap, architecture.adoc:513) sets the
         # sticky IRQ_STATUS.WIPE_STATE (km_csr.rdl IRQ_STATUS), and the fatal
         # handler leaves it set (firmware.adoc, "Interrupt Priority"). The sample
         # follows the trap, so it does not tell the wipe-input edge from the trap;

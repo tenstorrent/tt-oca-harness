@@ -316,7 +316,9 @@ module smc #(
                                         // memory repair.
   output logic smc_fuse_reset_n_delayed_o,  // Fuse-released reset, active-low, delayed
                                             // by 16 SMC clock pipeline stages; held low
-                                            // while boot stall is asserted.
+                                            // while boot stall is asserted. Follows the
+                                            // JTAG fuse-reset override, and is scan_rst_ni
+                                            // while test_en_i is high.
 
   output logic skip_mem_repair_o,       // Asserted during subsystem isolation to skip
                                         // memory repair and MBIST.

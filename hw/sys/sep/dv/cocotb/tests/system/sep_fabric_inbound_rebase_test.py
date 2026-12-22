@@ -195,7 +195,7 @@ LSU_PROT = 0b001
 def lsu_kwargs(addr: int, size: int, write: bool = False) -> dict:
     """SepAxiAccessSeq arguments for one access shaped as the VeeR LSU issues it.
 
-    hw/sys/sep/doc/cpu.adoc:76-92: AxPROT 0b001, SEP's source ID and one beat;
+    hw/sys/sep/doc/cpu.adoc:76-93: AxPROT 0b001, SEP's source ID and one beat;
     the other attributes, WUSER on a write included, come from ``lsu_attrs``.
     """
     return {

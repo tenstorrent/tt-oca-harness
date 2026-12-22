@@ -7,7 +7,7 @@ no_cpu / +skip_fuse_sense / +km_rom_hex=km_rom_bus_err.parhex. Not
 
 Contract. The memory-map summary in ``hw/ip/key_manager/regs/key_manager.rdl``
 does not list VROM and ends with "Every other address | Reserved/Unmapped |
-DECERR". ``hw/ip/key_manager/doc/architecture.adoc:681-685``: only a
+DECERR". ``hw/ip/key_manager/doc/architecture.adoc:685-689``: only a
 simulation build that defines ``OCAH_KM_VROM`` decodes the VROM window
 0x1000_0000-0x1000_FFFF; "Without the define the window is an unmapped
 address: a load or store answers DECERR". SEP DV does not set the define. This

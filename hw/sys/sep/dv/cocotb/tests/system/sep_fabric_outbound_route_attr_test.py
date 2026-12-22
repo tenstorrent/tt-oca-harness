@@ -87,7 +87,7 @@ Checkers:
                     moved-SMU legs take the same compare, logged under
                     CHK-OUT-SMU-MOVED and CHK-OUT-SMU-FIRST. The predicted
                     address of an AP or STEE capture replaces the address with
-                    the programmed region offset (``fabric.adoc:188-189``): the
+                    the programmed region offset (``fabric.adoc:189-190``): the
                     offset bits above the 512 KiB region granule and the
                     issued address below it
                     (``hw/ip/output_remap/regs/output_remap.rdl:22-25``). An AP
@@ -123,7 +123,7 @@ Checkers:
                     with no PR-OUT capture while an enabled pair covers them.
                     Each such address is at or above 0x4000_0000 and outside
                     every window, so it returns to the peripheral crossbar,
-                    which answers DECERR (fabric.adoc:150-152, :191-192).
+                    which answers DECERR (fabric.adoc:150-152, :192-193).
   CHK-OUT-SMU-FIRST with the SMU window over AP region 0 (valid, offset not
                     the identity), LSU reads and writes of an AP region 0 word
                     leave once on PR-OUT untranslated, with SEP's ID and NS 1.
@@ -557,7 +557,7 @@ class _SmuAperture(SepAxiRegDriver):
         ``SMU_GLOBAL_BASE_ADDR.addr`` and ``SMU_REGION_SIZE.size`` are sw=rw
         (``sep_cpu_ctrl.rdl``), so each field reads back the value written under
         its mask. The route demux sends the SMU window out of SEP before the
-        peripheral crossbar (``hw/sys/sep/doc/fabric.adoc:183-186``), so no step
+        peripheral crossbar (``hw/sys/sep/doc/fabric.adoc:184-187``), so no step
         may let the window cover this register page: the size is 0 while the base
         moves, and the base sits at ``SMU_WALK_PARK`` while the size holds all ones.
         The walk ends with both registers 0; the caller restores the reset pair.

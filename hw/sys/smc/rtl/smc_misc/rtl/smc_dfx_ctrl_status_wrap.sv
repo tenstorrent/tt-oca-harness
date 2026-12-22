@@ -7,6 +7,9 @@
 // Reports memory-repair and MBIST status in STATUS_SMU and drives the DEBUG_CTRL and
 // DEBUG_BUS_MUX fields that configure smc_dfd_wrap; debug-bus mux segments 8 to 15 and
 // the fine-grain time field have no register and are tied to zero.
+// The six status inputs are asynchronous to clk_i and synchronized here.
+
+`include "ocah_registers.svh"
 
 module smc_dfx_ctrl_status_wrap (
   input  logic                                clk_i,  // SMC core clock.
@@ -46,15 +49,36 @@ module smc_dfx_ctrl_status_wrap (
   dfx_ctrl_status_reg_pkg::dfx_ctrl_status__in_t  dfx_csr_hwif_in;
   dfx_ctrl_status_reg_pkg::dfx_ctrl_status__out_t dfx_csr_hwif_out;
 
+  logic mem_repair_done_sync, mem_repair_success_sync, mem_repair_abort_sync;
+  logic mbist_done_sync, mbist_pass_sync, mbist_abort_sync;
+
+  prim_sync3 #(
+    .WIDTH(6)
+  ) u_status_sync (
+    .clk_i (clk_i),
+    .d_i   ({mem_repair_done_i, mem_repair_success_i, mem_repair_abort_i,
+             mbist_done_i, mbist_pass_i, mbist_abort_i}),
+    .q_o   ({mem_repair_done_sync, mem_repair_success_sync, mem_repair_abort_sync,
+             mbist_done_sync, mbist_pass_sync, mbist_abort_sync})
+  );
+
+  // Each bit resolves independently, so a result bit can land a cycle after the done bit
+  // it changed with. Two more flops on each done bit keep software from reading done=1
+  // with its result bits not yet set.
+  logic [1:0] mem_repair_done_q, mbist_done_q;
+
+  `OCAH_FF(mem_repair_done_q, {mem_repair_done_q[0], mem_repair_done_sync}, '0, clk_i, rst_ni)
+  `OCAH_FF(mbist_done_q, {mbist_done_q[0], mbist_done_sync}, '0, clk_i, rst_ni)
+
   always_comb begin
     dfx_csr_hwif_in = '{default: '0};  // Default all fields to zero
 
-    dfx_csr_hwif_in.STATUS_SMU.mem_repair_done.next     = mem_repair_done_i;
-    dfx_csr_hwif_in.STATUS_SMU.mem_repair_success.next  = mem_repair_success_i;
-    dfx_csr_hwif_in.STATUS_SMU.mem_repair_abort.next    = mem_repair_abort_i;
-    dfx_csr_hwif_in.STATUS_SMU.mbist_done.next          = mbist_done_i;
-    dfx_csr_hwif_in.STATUS_SMU.mbist_pass.next          = mbist_pass_i;
-    dfx_csr_hwif_in.STATUS_SMU.mbist_abort.next         = mbist_abort_i;
+    dfx_csr_hwif_in.STATUS_SMU.mem_repair_done.next     = mem_repair_done_q[1];
+    dfx_csr_hwif_in.STATUS_SMU.mem_repair_success.next  = mem_repair_success_sync;
+    dfx_csr_hwif_in.STATUS_SMU.mem_repair_abort.next    = mem_repair_abort_sync;
+    dfx_csr_hwif_in.STATUS_SMU.mbist_done.next          = mbist_done_q[1];
+    dfx_csr_hwif_in.STATUS_SMU.mbist_pass.next          = mbist_pass_sync;
+    dfx_csr_hwif_in.STATUS_SMU.mbist_abort.next         = mbist_abort_sync;
 
   end
 

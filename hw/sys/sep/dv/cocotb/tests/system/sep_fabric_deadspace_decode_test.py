@@ -233,7 +233,7 @@ IHI 0022 A4.4). Each step writes a drawn value to the read-write
 ``SEP_IRQ_ENABLE``, 0 to AES ``ALERT_TEST`` and to the TRNG window base, and
 reads OTBN, HMAC and KM back and the TRNG base. Every host target is an
 AXI4-Lite endpoint (``hw/sys/sep/doc/crypto.adoc:86-90``,
-``hw/ip/key_manager/doc/architecture.adoc:254``) and AXI4-Lite has no exclusive
+``hw/ip/key_manager/doc/architecture.adoc:258``) and AXI4-Lite has no exclusive
 access, so a register access answers OKAY, never EXOKAY, and each write lands
 (read back, OKAY, under the field mask); a TRNG access answers DECERR and the
 read word ``0xBADCAB1E``. The registers then get their snapshot values back.
@@ -284,7 +284,7 @@ CHK-TRNG-REPLY: a single-beat (AxSIZE 2) read and a single-beat write, each
 answered OKAY, SLVERR and DECERR at the port, reach the port as exactly one
 AXI-Lite access with exactly one reply beat, and the initiator receives the
 port code. SEP does not decode offsets inside the window
-(``doc/integrator/src/smu-sep.adoc:209-211``), so the address of that port
+(``doc/integrator/src/smu-sep.adoc:218-220``), so the address of that port
 access carries the issued window offset in its low 12 bits (the 4 KiB
 aperture). Besides the drawn offsets, every run issues a read and a write at
 the first word (offset 0x000), the last word (0xFFC) and one drawn interior
@@ -395,7 +395,7 @@ _RESP_NAME = {
 }
 
 _TRNG_BASE = sym("TRNG_REG_MAP_BASE_ADDR")
-# Size of the TRNG aperture (4 KiB, doc/integrator/src/smu-sep.adoc:209); the
+# Size of the TRNG aperture (4 KiB, doc/integrator/src/smu-sep.adoc:218); the
 # port address carries the window offset in these low bits.
 _TRNG_SIZE = sym("TRNG_REG_MAP_SIZE")
 _TRNG_OFF_MASK = _TRNG_SIZE - 1
@@ -1662,7 +1662,7 @@ class sep_fabric_deadspace_decode_test(sep_base_test):
 
         Every target behind the crypto interconnect is an AXI4-Lite endpoint
         (``hw/sys/sep/doc/crypto.adoc:86-90``; the KM mailbox SEP port,
-        ``hw/ip/key_manager/doc/architecture.adoc:254``), and AXI4-Lite has no
+        ``hw/ip/key_manager/doc/architecture.adoc:258``), and AXI4-Lite has no
         exclusive access (IHI 0022 B1.1), so an access with AxLOCK 1 answers
         OKAY, never EXOKAY, and a write lands (A7.2.5). The attributes carry no
         other meaning there. AxPROT[1] stays 1: inbound-filter entry 0 matches

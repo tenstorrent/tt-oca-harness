@@ -1594,7 +1594,7 @@ module sep_fcov (
   wire [3:0] dma_opcode_w = (wr_data & SECURE_DMA_CONTROL_OPCODE_MASK) >>
       SECURE_DMA_CONTROL_OPCODE_SHIFT;
   // The engine takes OPCODE at the first start of a transfer and keeps it for
-  // its later chunks (hw/sys/sep/doc/dma.adoc:85-86). A GO with
+  // its later chunks (hw/sys/sep/doc/dma.adoc:86-87). A GO with
   // INITIAL_TRANSFER 0 carries the opcode of the last GO with INITIAL_TRANSFER
   // 1 since reset (its own opcode when there was none).
   wire dma_go_init = dma_go && ((wr_data & SECURE_DMA_CONTROL_INITIAL_TRANSFER_MASK) != 32'h0);
@@ -2881,14 +2881,14 @@ module sep_fcov (
   // hw/sys/sep/doc/dma.adoc:33-34).
   wire        dgr_ok_hwidth = !dgr_hash || (dgr_width == 2'd2);
   // SIZE_ERROR: a zero-fill start with no bytes left
-  // (hw/sys/sep/doc/dma.adoc:119-121).
+  // (hw/sys/sep/doc/dma.adoc:132-134).
   wire        dgr_ok_zleft = dgr_init || (dgr_op != DmaOpZero) ||
       (dgr_zdone_q < {1'b0, dgr_total});
   // OPCODE_ERROR: OPCODE outside COPY to ZERO (data/dma.hjson:465-485; rdl:349).
   wire        dgr_ok_op = (dgr_op <= DmaOpZero);
   // RANGE_VALID_ERROR: the range is not configured (rdl:368;
   // doc/theory_of_operation.md:296-297), taken at every start
-  // (hw/sys/sep/doc/dma.adoc:86-89).
+  // (hw/sys/sep/doc/dma.adoc:87-90).
   wire        dgr_ok_rvalid = (dma_reg2hw_i.range_valid.q === 1'b1);
   // BASE_LIMIT_ERROR: LIMIT, inclusive, below BASE (rdl:129, :363).
   wire        dgr_ok_blimit = (dgr_rlimit >= dgr_rbase);
@@ -7304,7 +7304,7 @@ module sep_fcov (
     // and equals the written byte (owner
     // sep_fabric_extension_port_window_test). No term depends on a response
     // code: the SHIM response is adopter-owned
-    // (doc/integrator/src/smu-sep.adoc:218-221).
+    // (doc/integrator/src/smu-sep.adoc:227-230).
     cp_shim_byte_write: coverpoint fx_shim_byte iff (fx_shim_byte != 2'd0) {
       bins lsu_w = {2'd1}; bins si_w = {2'd2};
     }
@@ -8037,7 +8037,7 @@ module sep_fcov (
   // cp_trng_forward: a single read or write whose reply samples
   // cp_trng_port_reply, with exactly one port AR or AW, and that port address
   // carries the window offset of the LSU request in its low 12 bits
-  // (doc/integrator/src/smu-sep.adoc:144-146, no decode of offsets inside the
+  // (doc/integrator/src/smu-sep.adoc:153-155, no decode of offsets inside the
   // window). Classes: the first word, the last word, any other word.
   // ---------------------------------------------------------------------
   localparam logic [31:0] TqTrngLo = TRNG_APERTURE_MEM_BASE_ADDR;
@@ -9300,7 +9300,7 @@ module sep_fcov (
           c_filter_order = 2'd2;
       end
       // SHIM window burst with no extension-port beat. The response code is
-      // the adopter SHIM's (doc/integrator/src/smu-sep.adoc:218-221), so the
+      // the adopter SHIM's (doc/integrator/src/smu-sep.adoc:227-230), so the
       // bin does not depend on it.
       if (own_ext && (si_c.len != 8'd0) && (si_local < FXbarLimit) && in_rng(
               l, FExtBase, FShimLast
@@ -41475,7 +41475,7 @@ module sep_fcov (
   localparam logic [31:0] KmHmacBase =
       32'(key_manager_addrmap_pkg::KEY_MANAGER_HMAC_WRAPPER_KEY_BASE_ADDR);
   localparam logic [31:0] KmAbrBase = 32'(key_manager_addrmap_pkg::KEY_MANAGER_ABR_WRAPPER_KEY_BASE_ADDR);
-  // VROM window base (hw/ip/key_manager/doc/architecture.adoc:679-680).
+  // VROM window base (hw/ip/key_manager/doc/architecture.adoc:683-684).
   localparam logic [31:0] KmVromBase = 32'h1000_0000;
   // KMCSR registers.
   localparam logic [31:0] KmCsrVersion =
@@ -43359,7 +43359,7 @@ module sep_fcov (
             u_sep_km_kpv_slot_cg.sample(5'd5, 16'd4);
           // A key write lands in a free or read-locked slot and is refused
           // with SLVERR, storage unchanged, in a both-locked, sealed or
-          // retired slot (hw/ip/key_manager/doc/architecture.adoc:421-459).
+          // retired slot (hw/ip/key_manager/doc/architecture.adoc:425-463).
           // A key access during an erase of the slot has no defined outcome
           // and fills no cell.
           if (!pre_c[2] && ((st inside {3'd0, 3'd2}) ? kw_lands :
@@ -43588,7 +43588,7 @@ module sep_fcov (
             if (st == 3'd4 && (kr_resp == KmOkay)) u_sep_km_kpv_slot_cg.sample(5'd7, 16'd1);
             // A key read answers OKAY in a free, write-locked or sealed slot
             // and SLVERR with data 0 in a read-locked, both-locked or retired
-            // slot (hw/ip/key_manager/doc/architecture.adoc:421-459). A key
+            // slot (hw/ip/key_manager/doc/architecture.adoc:425-463). A key
             // access during an erase of the slot has no defined outcome and
             // fills no cell.
             if (!pre_c[2] && ((st inside {3'd0, 3'd1, 3'd4}) ? (kr_resp == KmOkay) :
@@ -45277,7 +45277,7 @@ module sep_fcov (
         if ((km_wp_in_d != 5'd0) && (km_mbx_in_depth_i === km_wp_in_d))
           u_sep_km_vault_wipe_cg.sample(5'd3, 16'd2);
         // The pulse clears KEY_VALID of every accelerator sideload register
-        // block (hw/ip/key_manager/doc/architecture.adoc:511-515): at least
+        // block (hw/ip/key_manager/doc/architecture.adoc:515-519): at least
         // one KEY_VALID bit set before the wipe, and every bit 0 after it.
         if ((km_wp_valid != 8'h00) && !$isunknown(km_wp_valid) && (km_key_valid_i === 8'h00))
           u_sep_km_vault_wipe_cg.sample(5'd3, 16'd3);

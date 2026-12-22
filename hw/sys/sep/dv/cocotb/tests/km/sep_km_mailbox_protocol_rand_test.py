@@ -55,7 +55,7 @@ Checkers:
                fill word, separator 0, after the fill and after each of the two
                overruns: an overrun that writes into the full FIFO at the read
                slot, or that moves the read pointer, fails (key_manager
-               architecture.adoc:234, "A write to a full FIFO drops the incoming
+               architecture.adoc:238, "A write to a full FIFO drops the incoming
                word without changing queued data")
   INFO-OVR-QUEUE the fill digest and the overflow word; the inbound entries
                behind the head, and the absence of the overflow word among
@@ -126,6 +126,12 @@ Checkers:
                DECERR: the mailbox register block, not the fabric decode,
                answered it, so the write reached the block that
                CHK-MBX-RDATA-WR grades
+  CHK-MBX-WSTRB with both FIFOs empty, a 1-byte, a 2-byte and a 3-byte write
+               at SEP_WRITE_DATA (strobes 0x1, 0x3, 0x7), each with only some
+               of the four byte strobes set, answer SLVERR and push no word:
+               SEP_STATUS and SEP_IRQ_STATUS stay at the empty golden
+               (km_mailbox_sep.rdl SEP_WRITE_DATA: a write with some strobes
+               set pushes nothing and returns SLVERR)
   CHK-MBX-SUBWORD-FILL with both FIFOs empty, a 1-byte write of 0x00 to byte
                +1 of a register (+3 of SEP_STATUS) carries a fill on the
                register's unstrobed bytes and 0 on every other unstrobed lane.
@@ -554,6 +560,7 @@ class sep_km_mailbox_protocol_rand_test(sep_base_test):
             "CHK-MBX-BP-RD",
             "CHK-MBX-BP-REG",
             "CHK-MBX-RDATA-WR",
+            "CHK-MBX-WSTRB",
             "CHK-MBX-SUBWORD-FILL",
             "CHK-KMBOX-UNSTROBED-LANE",
             "CHK-KMBOX-FLUSH-B2B",
@@ -594,6 +601,7 @@ class sep_km_mailbox_protocol_rand_test(sep_base_test):
                 await self._chk_bp_reg(cfg)
         if shard != 2:
             await self._chk_rdata_wr(cfg)
+            await self._chk_wstrb()
             await self._obs_subword(cfg)
             await self._chk_subword_fill(cfg)
             async with self.bp.m_axi_window():
@@ -637,7 +645,7 @@ class sep_km_mailbox_protocol_rand_test(sep_base_test):
         assert resp == RESP_SLVERR, (
             f"CHK-UFL FAIL: empty READ_DATA resp={resp} data=0x{data:08x}, expected SLVERR"
         )
-        # architecture.adoc:234-236 states the response of an empty read, not its
+        # architecture.adoc:238-240 states the response of an empty read, not its
         # data, so the data word is observed, not graded.
         self.logger.info(
             "OBS-UFL-DATA resp_mode=SLVERR resp=%d data=0x%08x; the spec states no read "
@@ -1268,6 +1276,22 @@ class sep_km_mailbox_protocol_rand_test(sep_base_test):
             cfg.rdata_wr,
         )
         self.logger.info("OBS-MBX-RDATA-WR resp=%d", resp)
+
+    async def _chk_wstrb(self) -> None:
+        # Pre-state from _chk_rdata_wr: both FIFOs empty, both stickies clear.
+        for nbytes in (1, 2, 3):
+            resp, _ = await self.bp.ungraded(KM_MBOX_WRITE_DATA, nbytes, 0x5A5A)
+            assert resp == RESP_SLVERR, (
+                f"CHK-MBX-WSTRB FAIL: {nbytes}-byte write at SEP_WRITE_DATA answered "
+                f"resp={resp}, expected SLVERR"
+            )
+            await self._expect_status(f"CHK-MBX-WSTRB FAIL ({nbytes}-byte write)", inbound_depth=0)
+            await self._expect_irq(f"CHK-MBX-WSTRB FAIL ({nbytes}-byte write)", inbound_depth=0)
+        self.logger.info(
+            "CHK-MBX-WSTRB PASS: a 1-byte, a 2-byte and a 3-byte write at SEP_WRITE_DATA "
+            "answered SLVERR and left SEP_STATUS and SEP_IRQ_STATUS at the empty golden: no "
+            "push, no sticky"
+        )
 
     async def _obs_subword(self, cfg: SepKmMboxProtoCfg) -> None:
         # No register text states the result of a sub-word or unaligned access to

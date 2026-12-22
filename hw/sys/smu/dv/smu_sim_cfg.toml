@@ -701,6 +701,13 @@ flags = [
   "--assert",
 ]
 
+# The same trace switch for VCS. Without it a VCS leaf of this target prints the trace of all
+# four harts, and the log writing slows the simulation.
+[targets.compile_smu_chiplet.tools.vcs]
+flags = [
+  "+define+PRINTF_COND=0",
+]
+
 # --- SV-UVM framework overlay (selected by `--framework uvm`; VCS via the shared native
 # profile). Shares the DUT RTL recipe above; only the SV-UVM deltas live here. ONE top module
 # for both frameworks: +define+UVM (from the profile's [frameworks.uvm] overlay) switches

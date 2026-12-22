@@ -82,7 +82,7 @@ so they work while the Key Manager is held in reset
 (``hw/ip/key_manager/doc/architecture.adoc:160-161``). The push answers a response
 other than DECERR; the response of a push to a FIFO that is not full is not
 specified and is logged on ``INFO-ROW-KM-PUSH``. A SEP flush sets only the flushed
-status of the Key Manager side (``architecture.adoc:237-238``), so the SEP baseline
+status of the Key Manager side (``architecture.adoc:241-242``), so the SEP baseline
 does not move.
 
 The baseline is read before the base read and after the flush; CHK-ROW-KM fails if
@@ -225,7 +225,7 @@ Register-page legs (after the graded window closes; every access is an SI access
 through the external inbound master, the initiator that may issue bursts,
 ``hw/sys/sep/doc/fabric.adoc:37-39``). The secure DMA register page and the SPI
 host page each answer the rest of their 4 KiB page with SLVERR and read data
-0xBADCAB1E (``hw/sys/sep/doc/dma.adoc:59-61``,
+0xBADCAB1E (``hw/sys/sep/doc/dma.adoc:59-62``,
 ``hw/sys/sep/doc/peripheral_subsystem.adoc:43-45``).
 
 CHK-ROW-ATTR-WRITE: four SI writes of the complement of the current value to DMA
@@ -331,12 +331,12 @@ PR-TRNG handshake; its AxPROT is logged.
 CHK-ROW-TGT-EXT: SI single beats and INCR (AxLEN n and its complement), WRAP and
 FIXED bursts to the extension port window leave on PR-EXT once with the issued
 address, AxLEN, AxSIZE and AxBURST (``hw/sys/sep/doc/fabric.adoc:151-154,
-168-171``) and the issued AxCACHE (``hw/sys/sep/doc/cpu.adoc:126-127``), and the
+172-175``) and the issued AxCACHE (``hw/sys/sep/doc/cpu.adoc:127-128``), and the
 initiator receives the port's response codes beat for beat. The bench responder
 answers each request with a seeded code: each burst shape answers SLVERR in one
 direction and OKAY in the other, and each single beat draws OKAY or SLVERR.
-OBS-ROW-TGT-EXT-ATTR: the port AxUSER and AxPROT against the issued values; no
-text states them.
+CHK-ROW-TGT-EXT-ATTR: the same requests leave on PR-EXT with the issued AxUSER
+and AxPROT (``hw/sys/sep/doc/fabric.adoc:149-154, 331, 349-353``).
 
 INFO-ROW-TGT-BURST: INCR, WRAP and FIXED SI bursts with the sets to the
 unbacked top of the DMA, watchdog, SPI host and entropy pool pages (the writes
@@ -411,7 +411,7 @@ each leave on PR-EXT once at the issued address. The bench extension port
 responder (``+sep_ext_port_responder``) answers the k-th port write and the k-th
 port read with a seeded code, OKAY or SLVERR with both present; the port
 returns those codes and the initiator receives them in issue order
-(``hw/sys/sep/doc/fabric.adoc:171-174``; one AxID keeps the responses in order,
+(``hw/sys/sep/doc/fabric.adoc:172-175``; one AxID keeps the responses in order,
 IHI 0022 A6).
 CTRL-ROW-SHIM-HOLD and CTRL-ROW-EXT-HOLD: on the ``m_axi`` pins at least three
 accesses of each batch were outstanding together and a response waited on
@@ -614,7 +614,7 @@ _SEP_LOCAL = logical_region("logical:sep_local")
 # Register pages of the attribute and burst legs: (row, base). The secure DMA
 # wrapper and sep_io each pass their register window on and answer the rest of
 # the 4 KiB page with SLVERR and read data 0xBADCAB1E
-# (hw/sys/sep/doc/dma.adoc:59-61, hw/sys/sep/doc/peripheral_subsystem.adoc:43-45).
+# (hw/sys/sep/doc/dma.adoc:59-62, hw/sys/sep/doc/peripheral_subsystem.adoc:43-45).
 REG_PAGES = (("dma", rr.ROW_BASE["dma"]), ("spi_host", SPI_BASE))
 # Attribute-leg targets: plain 32-bit sw = rw registers with no side effect
 # (TOTAL_DATA_SIZE: vendor/lowRISC/opentitan/overlay/regs/secure_dma/regs/
@@ -765,7 +765,7 @@ _CKSUM_ORDERS = ("little", "big")
 TGT_SECURE_ENTRY = 1
 TGT_EXT_ENTRY = 2
 # A word of the external window above the eFuse shim window, sent out on the AXI
-# extension port (hw/sys/sep/doc/fabric.adoc:171-174), aligned for a 16-beat WRAP.
+# extension port (hw/sys/sep/doc/fabric.adoc:172-175), aligned for a 16-beat WRAP.
 EXT_PORT_ADDR = EXT_BASE + 0x100
 SRAM_BASE = sep_reg.SEP_SRAM_MEM_BASE_ADDR
 SRAM_SIZE = sep_reg.SEP_SRAM_MEM_SIZE
@@ -1016,6 +1016,7 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
         "CHK-ROW-TGT-POOL",
         "CHK-ROW-TGT-TRNG",
         "CHK-ROW-TGT-EXT",
+        "CHK-ROW-TGT-EXT-ATTR",
         "CHK-ROW-TGT-CRYPTO-BURST",
         "CHK-ROW-LSU-ID",
         "CHK-ROW-SRAM-WRAP",
@@ -4143,9 +4144,9 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
         once with the issued address, AxLEN, AxSIZE and AxBURST: the inbound
         crossbar forwards it with its address truncated and its ID reduced, and
         the local crossbar sends it out on the extension port
-        (hw/sys/sep/doc/fabric.adoc:151-154, 171-174). AxCACHE is the issued value
-        (hw/sys/sep/doc/cpu.adoc:126-127). No text states AxUSER or AxPROT at the
-        port: OBS-ROW-TGT-EXT-ATTR logs them against the issued values. The
+        (hw/sys/sep/doc/fabric.adoc:151-154, 172-175). AxCACHE is the issued value
+        (hw/sys/sep/doc/cpu.adoc:127-128). CHK-ROW-TGT-EXT-ATTR: AxUSER and AxPROT
+        are the issued values (hw/sys/sep/doc/fabric.adoc:149-154, 331, 349-353). The
         initiator receives the response codes the port returns, beat for beat (the
         SEP External row is adopter-defined, hw/sys/sep/doc/memory_map.adoc). The
         bench responder answers each request with a seeded code: each burst
@@ -4219,17 +4220,20 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
                         "burst": burst,
                     }
                     fwd = len(ax) == 1 and all(ax[0].fields.get(k) == w for k, w in want.items())
-                    self.logger.info(
-                        "OBS-ROW-TGT-EXT-ATTR LOG: dir=%s burst=%d len=%d issued_user=0x%x "
-                        "port_user=%s issued_prot=0x%x port_prot=%s",
-                        "R" if rd else "W",
-                        burst,
-                        axlen,
-                        v["user"],
-                        [_hex(b.fields.get("user")) for b in ax],
-                        v["prot"],
-                        [_hex(b.fields.get("prot")) for b in ax],
+                    port_user = [_hex(b.fields.get("user")) for b in ax]
+                    port_prot = [_hex(b.fields.get("prot")) for b in ax]
+                    attr_line = (
+                        f"dir={'R' if rd else 'W'} burst={burst} len={axlen} "
+                        f"issued_user=0x{v['user']:x} port_user={port_user} "
+                        f"issued_prot=0x{v['prot']:x} port_prot={port_prot}"
                     )
+                    attr_ok = len(ax) == 1 and all(
+                        ax[0].fields.get(k) == v[k] for k in ("user", "prot")
+                    )
+                    if attr_ok:
+                        self.logger.info("CHK-ROW-TGT-EXT-ATTR PASS: %s", attr_line)
+                    else:
+                        self._fail("CHK-ROW-TGT-EXT-ATTR", attr_line)
                     n_rsp = axlen + 1 if rd else 1
                     ok = fwd and port == [code] * n_rsp and list(beats) == port
                     line = (
