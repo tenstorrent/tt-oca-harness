@@ -94,12 +94,12 @@ set_reset_groups \
 # SW written
 create_reset -name DEBUG_RESET_N [cdc_inst "${cpu_ctrl_wrap_hier}/debug_reset_n_o"] -async -type reset -value low -disable_assertions_db
 
-# Debug-module per-hart reset: hartResetReg_<n> (set by the debugger via dmcontrol.hartreset on TCK)
-# crosses into clk_smc_i through u_hart_reset_sync, whose output is the active-high reset to hart <n>.
-create_reset -name DM_HART_RESET_0 [cdc_inst {u_smc_cpu_wrapper/u_smc_cpu/gen_hart_reset_inv[0].u_hart_reset_sync/q_ddd/Q}] -async -type reset -value high -disable_assertions_db
-create_reset -name DM_HART_RESET_1 [cdc_inst {u_smc_cpu_wrapper/u_smc_cpu/gen_hart_reset_inv[1].u_hart_reset_sync/q_ddd/Q}] -async -type reset -value high -disable_assertions_db
-create_reset -name DM_HART_RESET_2 [cdc_inst {u_smc_cpu_wrapper/u_smc_cpu/gen_hart_reset_inv[2].u_hart_reset_sync/q_ddd/Q}] -async -type reset -value high -disable_assertions_db
-create_reset -name DM_HART_RESET_3 [cdc_inst {u_smc_cpu_wrapper/u_smc_cpu/gen_hart_reset_inv[3].u_hart_reset_sync/q_ddd/Q}] -async -type reset -value high -disable_assertions_db
+# Debug-module per-hart reset: hartResetReg_<n> (set by the debugger via dmcontrol.hartreset,
+# async-cleared by chip reset) drives io_hartResetReq_<n>, an active-high reset to hart <n>.
+create_reset -name DM_HART_RESET_0 [cdc_inst "u_smc_cpu_wrapper/u_smc_cpu/u_digital_top/tlDM/dmOuter/dmOuter/hartResetReg_0/Q"] -async -type reset -value high -disable_assertions_db
+create_reset -name DM_HART_RESET_1 [cdc_inst "u_smc_cpu_wrapper/u_smc_cpu/u_digital_top/tlDM/dmOuter/dmOuter/hartResetReg_1/Q"] -async -type reset -value high -disable_assertions_db
+create_reset -name DM_HART_RESET_2 [cdc_inst "u_smc_cpu_wrapper/u_smc_cpu/u_digital_top/tlDM/dmOuter/dmOuter/hartResetReg_2/Q"] -async -type reset -value high -disable_assertions_db
+create_reset -name DM_HART_RESET_3 [cdc_inst "u_smc_cpu_wrapper/u_smc_cpu/u_digital_top/tlDM/dmOuter/dmOuter/hartResetReg_3/Q"] -async -type reset -value high -disable_assertions_db
 
 # Mem Init Done
 create_reset -name MEM_INIT_DONE_N [cdc_inst "u_smc_cpu_wrapper/u_smc_cpu/init_mem_complete/Q"] -async -type reset -value low -disable_assertions_db

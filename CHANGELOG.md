@@ -52,6 +52,10 @@ minor release it updates.
 
 ### Changed
 
+- SMC documentation: a hart reset does not reset the PLIC, so a core's bus-error
+  interrupt (PLIC IDs 333 to 336) can stay blocked in its gateway after the reset.
+  Firmware clears it by writing the source ID to a claim/complete register of a
+  context that enables it (#4172).
 - The UART divides its clock by the divisor latch value, as a 16550 does: the
   rate is `clock / (16 * DL)` for DL = {`DLM`, `DLL`} of 1 or more, and DL = 1
   gives the maximum, `clock / 16`. It divided by DL + 1 before, so firmware that
@@ -111,17 +115,6 @@ minor release it updates.
   never sees a done bit set with its result bits still clear. The inputs may come
   from any clock domain; each result bit must be set no later than its done bit
   (#4029).
-- A debug-module hart reset could leave a tile's bus-error interrupt stuck in
-  the SMC PLIC gateway. The request comes from a TCK-clocked register and reset
-  the tile, and so cleared its bus-error interrupt, at any phase of `clk_smc_i`.
-  When the interrupt fell on a PLIC sampling edge, the gateway kept
-  `inFlight` set with `pending` clear, and no further bus-error interrupt from
-  that tile reached the PLIC until software wrote the source's complete
-  register. `u_smc_cpu` now passes the request through a three-flop
-  synchronizer on `clk_smc_i`, so the tile reset asserts after a `clk_smc_i`
-  edge. The hart reset takes three more cycles to assert and to release, and
-  applies only while `clk_smc_i` runs. A hart reset between a claim and its
-  complete still leaves the gateway with `inFlight` set (#4172).
 - SMC and SMU `smc_fuse_reset_n_delayed_o` came from the last flop of its
   16-stage pipe in test mode too, so with `test_en_i` high it followed scan
   data rather than `scan_rst_ni`, and an integrator using it as a reset had to
