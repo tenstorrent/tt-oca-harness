@@ -120,9 +120,10 @@ SUCCESS_MARKERS = ("PUBK_AUTHORIZED", "MLDSA_VERIFY_OK", "MANIFEST_OK", "PAYLOAD
 NEVER = ("RSA_EXEC", "RSA_VERIFY_OK", "SBOOT_OFF", "MANIFEST_ALL_FAILED", "MANIFEST_BOOT_FAIL=")
 
 _HANDOFF = "BL1_JUMP="
-# mcycle cycles one abr_mldsa87_verify() call may take: the 1_273_035 cycles measured on
-# sep_mldsa87_boot_test plus 25%. The debug ROM prints each call's count as MLDSA_CYCLES=.
-MLDSA_VERIFY_CYCLE_BUDGET = 1_591_294
+# mcycle cycles one abr_mldsa87_verify() call may take: the 1_323_854 cycles measured on
+# sep_mldsa87_boot_test with the ocah-container toolchain, plus 25%. The debug ROM prints
+# each call's count as MLDSA_CYCLES=.
+MLDSA_VERIFY_CYCLE_BUDGET = 1_654_818
 _MLDSA_CYCLES = re.compile(r"MLDSA_CYCLES=0x([0-9a-fA-F]{8})")
 _MAX_RUN_CYCLES = 60_000_000
 _PROGRESS_EVERY = 500_000

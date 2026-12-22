@@ -99,8 +99,9 @@ The verdict is read as follows:
 
 The debug ROM reads `mcycle` around the call and prints the count as
 `MLDSA_CYCLES=`. One accepted verify of the 4627-byte signature over the signed
-region takes 1,273,035 cycles in RTL simulation, and the ML-DSA DV tests fail
-any call that takes more than 1,591,294 cycles, the measured count plus 25%. The
+region takes 1,323,854 cycles in RTL simulation of the debug ROM built with the
+`ocah-container` toolchain, and the ML-DSA DV tests fail any call that takes more
+than 1,654,818 cycles, the measured count plus 25%. The
 release ROM carries no timing check.
 
 [[sep-prod-rom-abr-mldsa-sequence]]
