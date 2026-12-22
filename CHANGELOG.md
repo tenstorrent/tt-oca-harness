@@ -116,10 +116,12 @@ minor release it updates.
   the tile, and so cleared its bus-error interrupt, at any phase of `clk_smc_i`.
   When the interrupt fell on a PLIC sampling edge, the gateway kept
   `inFlight` set with `pending` clear, and no further bus-error interrupt from
-  that tile reached the PLIC until the uncore reset. `u_smc_cpu` now passes the
-  request through a three-flop synchronizer on `clk_smc_i`, so the tile reset
-  asserts after a `clk_smc_i` edge. The hart reset takes three more cycles to
-  assert and to release (#4172).
+  that tile reached the PLIC until software wrote the source's complete
+  register. `u_smc_cpu` now passes the request through a three-flop
+  synchronizer on `clk_smc_i`, so the tile reset asserts after a `clk_smc_i`
+  edge. The hart reset takes three more cycles to assert and to release, and
+  applies only while `clk_smc_i` runs. A hart reset between a claim and its
+  complete still leaves the gateway with `inFlight` set (#4172).
 - SEP `feat_ctrl_o`, `sep_fuse_dft_disable_o` and `smc_fuse_dft_disable_o`
   were a combinational decode of the lifecycle state, the shadow fuses, the
   DEMOTE bits and security disable, and leave the SMU as ports. The release of
