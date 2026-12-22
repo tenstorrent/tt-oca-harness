@@ -41,7 +41,9 @@ value before its first write, so it is written before any read of it.
 CHK-SYSCSR-HOLE-REFUSE, CHK-SYS-RESERVED-REFUSE, CHK-MBOX-UPPER-REFUSE,
 CHK-EFUSE-CTRL-PAST-REFUSE, CHK-EFUSE-MMR-PAST-REFUSE and CHK-SPI-PAST-REFUSE:
 every m_axi read and write in that set is refused (never OKAY, never a
-timeout).
+timeout). The CHK-MBOX-UPPER-REFUSE set also holds the first word past the
+mailbox extent and the last word of the mailbox row, which answer SLVERR, 0x0
+(``sep_memory_map.rdl:42``, the mailbox past-extent response).
 
 CHK-UNMAPPED-LSU-CODE: every CPU-LSU probe and tail access whose cell a spec
 text states for every initiator answers that cell, and no CPU-LSU access times
@@ -89,9 +91,9 @@ next slot.
 CHK-UNMAPPED-CODE: every probe and tail access answers the response code the
 map states for that address and channel, and every read returns the stated
 read data: a 32-bit RDL rdata on either bus half, and the upper word of a
-64-bit rdata for address bit 2. The tail words where the map and the RDL
-allocation disagree are graded by CHK-ARRAY-TAIL only and logged as
-UNMAPPED-MAP-DISAGREE. Past the efuse_interface_ctrl and spi_controller
+64-bit rdata for address bit 2. The config refuses to build if the map and
+the RDL allocation disagree on a tail word, so every tail word is graded here
+as well as by CHK-ARRAY-TAIL. Past the efuse_interface_ctrl and spi_controller
 extents, reads cover both 32-bit lanes of the bus. The monitor lane-checks the
 read data of every error response for X/Z, so an unknown payload fails instead
 of reading as zero; every such read must have been lane-checked. The golden is
@@ -99,7 +101,8 @@ the memory-map RDL, hw/sys/sep/regs/include/sep_memory_map.rdl;
 hw/sys/sep/doc/fabric.adoc:150-152 states DECERR for the
 addresses of 0x10A0_8000-0x10A4_FFFF outside the mailbox and system CSR pages.
 The eFuse token span past the efuse_mmr extent answers SLVERR, 0x0
-(hw/sys/sep/doc/otp_fuse_controller.adoc:51-52). The first two
+(hw/sys/sep/doc/otp_fuse_controller.adoc:52, doc/trm/src/memory_map.adoc:139:
+a block answers SLVERR with read data 0 past its last register). The first two
 words past the SPI host extent answer SLVERR with read data 0xFFFFFFFF and the
 rest of its page SLVERR, 0xBADCAB1E (sep_memory_map.rdl:47-48, the past-extent
 response and its note). Those two words also
@@ -119,7 +122,7 @@ walks the leaf reads it on m_axi, writes PROBE_WDATA and reads it again: each ac
 completes with OKAY and both reads return 0x0. The golden is the SEP hole
 response, hw/sys/sep/regs/include/sep_memory_map.rdl:16 (OKAY, 0x0 / OKAY,
 defined at :11), and doc/trm/src/memory_map.adoc:172-173 (the Hole in Extent
-column covers an unbacked offset inside the decoded extent) with :83-84 (an
+column covers an unbacked offset inside the decoded extent) with :83-85 (an
 OKAY read returns the listed data and a write has no effect). The word is not
 an in-extent hole probe, so CHK-UNMAPPED-CODE does not grade it. The same
 accesses on the CPU-LSU splice are logged as OBS-UNMAPPED-LSU.
@@ -178,6 +181,9 @@ from seq_lib.sep_unmapped_access_seq import (
 )
 
 TEST = "sep_unmapped_access_policy_test"
+# Negative control: the probes of the first word past the mailbox extent are issued at
+# outbound mailbox 0 WIRQT, a programmed live word, with the expected values unchanged.
+NEG_PAST_MBOX = "sep_neg_unmapped_past_mbox"
 # Pass label u_sep_fcov.row_pass: 1 releases the held cells of an access whose
 # checks passed, 2 drops them. Each value is held this many clk_i edges.
 ROW_PASS_RELEASE = 1
@@ -331,6 +337,15 @@ class sep_unmapped_access_policy_test(sep_base_test):
         self.logger.info("unmapped config: %s", cfg.summary())
         await self.bring_up_no_cpu()
         ua = SepUnmappedAccess(self, cfg)
+        if NEG_PAST_MBOX in cocotb.plusargs:
+            ua.redirect[cfg.mbox_past] = cfg.mbox_live
+            self.logger.info(
+                "INFO-NEG-CONTROL: +%s issues the probes of 0x%08x at 0x%08x; "
+                "CHK-MBOX-UPPER-REFUSE and CHK-UNMAPPED-CODE must fail",
+                NEG_PAST_MBOX,
+                cfg.mbox_past,
+                cfg.mbox_live,
+            )
         mon = self.env.axi_monitor
         ext_mon = self.env.ext_axi_monitor
         seen0 = mon.expected_decerr_seen
@@ -786,16 +801,7 @@ class sep_unmapped_access_policy_test(sep_base_test):
                         w.alias.append(f"{where} moved " + ", ".join(changed))
                     await gate.after(where, graded)
                     continue
-                if not to and t.addr in cfg.map_disagree:
-                    self.logger.info(
-                        "INFO-UNMAPPED-MAP-DISAGREE: %s answered %s, 0x%08x; graded by "
-                        "CHK-ARRAY-TAIL only; the map states %s",
-                        where,
-                        _code(resp),
-                        rdata,
-                        cfg.map_disagree[t.addr],
-                    )
-                elif not to:
+                if not to:
                     w.n_code += 1
                     f = _grade(cfg, where, t.addr, op, resp, rdata)
                     if f:

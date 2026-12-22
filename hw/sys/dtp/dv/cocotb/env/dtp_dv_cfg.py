@@ -13,7 +13,8 @@ the build's own from ``dtp_tb_if``. The STAP count, the IC_RESET slice widths,
 the instruction enables, the IDCODE fields, and the version are the bench's
 choice, published by the DUT through JTAG_CAPS ("JTAG Capabilities" table,
 PTAP document) and IDCODE; the IDCODE fields and the version differ from the
-``dtp`` parameter defaults. The JTAG2AXI bridge geometry is ``dtp_types``'s
+``dtp`` parameter defaults. The IC_RESET gates are the bench's choice too,
+and no TDR publishes them. The JTAG2AXI bridge geometry is ``dtp_types``'s
 table, republished here so the parity check covers it.
 ``DtpTbIf.check_dv_cfg`` compares every value in ``DV_CFG_PARITY`` with the
 copy ``dtp_tb_if`` publishes from the SystemVerilog package, so the two tables
@@ -26,6 +27,7 @@ import re
 
 import cross_trigger_network_reg as _ctn_reg
 
+from .dtp_dbg_disable import pack_dbg_disable
 from .dtp_types import (
     DTP_OTP_AXIL_ADDR_WIDTH,
     DTP_OTP_AXIL_DATA_WIDTH,
@@ -41,7 +43,9 @@ __all__ = [
     "DTP_EXTEST_PULSE_ENABLE",
     "DTP_EXTEST_TRAIN_ENABLE",
     "DTP_HIGHZ_ENABLE",
+    "DTP_IC_RESET_EXT_GATE",
     "DTP_IC_RESET_INSTR_ENABLE",
+    "DTP_IC_RESET_SMC_GATE",
     "DTP_IDCODE_MFR_ID",
     "DTP_IDCODE_PART_NUM",
     "DTP_IDCODE_SI_REV",
@@ -122,6 +126,12 @@ DTP_NUM_EXT_IC_RESET = 1
 DTP_IC_RESET_INSTR_ENABLE = int(
     (DTP_NUM_SMC_IC_RESET + DTP_NUM_SEP_IC_RESET + DTP_NUM_EXT_IC_RESET) > 0
 )
+# The IC_RESET override gate: the SMC .ovrd bits that dbg_disable_i.stap_smc
+# gates (the one bench SMC override stands for a gated one, such as the SMC
+# fuse or warm override), and the levels that gate the external slice, as in
+# each SMU configuration.
+DTP_IC_RESET_SMC_GATE = 0b1
+DTP_IC_RESET_EXT_GATE: frozenset[str] = frozenset({"stap_smc"})
 
 DTP_IDCODE_MFR_ID = 0x2A5
 DTP_IDCODE_PART_NUM = 0xD7B1
@@ -142,6 +152,8 @@ DV_CFG_PARITY: dict[str, int] = {
     "cfg_num_smc_ic_reset": DTP_NUM_SMC_IC_RESET,
     "cfg_num_sep_ic_reset": DTP_NUM_SEP_IC_RESET,
     "cfg_num_ext_ic_reset": DTP_NUM_EXT_IC_RESET,
+    "cfg_ic_reset_smc_gate": DTP_IC_RESET_SMC_GATE,
+    "cfg_ic_reset_ext_gate": pack_dbg_disable(dict.fromkeys(DTP_IC_RESET_EXT_GATE, 1)),
     "cfg_och_ver": DTP_OCH_VER,
     "cfg_idcode": DTP_DEFAULT_IDCODE,
     "cfg_wire_or_pull": (DTP_WIRE_OR_PULL[1] << 1) | DTP_WIRE_OR_PULL[0],

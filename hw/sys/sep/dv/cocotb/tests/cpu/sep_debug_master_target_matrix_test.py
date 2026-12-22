@@ -258,7 +258,7 @@ Checks:
                   bench responder set to OKAY and once to SLVERR. Each access
                   leaves once on PR-EXT at the issued address (AR with ARLEN 0
                   and ARSIZE 3, or AW and one W beat with the written data and
-                  all strobes) (``hw/sys/sep/doc/fabric.adoc:171-174``), and the
+                  all strobes) (``hw/sys/sep/doc/fabric.adoc:172-175``), and the
                   PR-DBG-SB R or B beat carries the code the port returned, and
                   the R beat its word (``hw/sys/sep/regs/include/sep_memory_map.rdl:50``
                   ADOPTER, ``doc/trm/src/memory_map.adoc:188``: the
@@ -284,7 +284,7 @@ Checks:
                   write of two drawn words to one drawn word of the extension
                   window each leave once on PR-EXT at the issued address with
                   one W beat of the written data and all strobes
-                  (``hw/sys/sep/doc/fabric.adoc:171-174``); ``sberror`` is 0
+                  (``hw/sys/sep/doc/fabric.adoc:172-175``); ``sberror`` is 0
                   and the LSU write answers OKAY, the responder code
                   (``hw/sys/sep/regs/include/sep_memory_map.rdl:50``, ADOPTER). The AWID
                   of each on PR-EXT is logged on OBS-DBGID-EXT: no
@@ -294,7 +294,7 @@ Checks:
                   read and then a bench LSU 64-bit read of one drawn word of the
                   extension window each leave once on PR-EXT as one AR at the
                   issued address and no AW
-                  (``hw/sys/sep/doc/fabric.adoc:171-174``), and each returns its
+                  (``hw/sys/sep/doc/fabric.adoc:172-175``), and each returns its
                   reply word: in ``sbdata`` with ``sberror`` 0, and in the LSU R
                   beat with RRESP OKAY, the responder code
                   (``hw/sys/sep/regs/include/sep_memory_map.rdl:50``, ADOPTER).
@@ -351,12 +351,12 @@ Checks:
                   the write changes the register.
   CHK-DBG-ABR-RD: (entry S, ABR leg) the bench LSU master writes a second
                   drawn word that differs from the first and from the reset
-                  value on the field mask, and ``sbdata0`` read over the DMI
-                  (no read trigger set) still holds the whole first word and
-                  differs from the second on the field mask. A debug-master
-                  write to SRAM word 0 then leaves ``sbdata0`` at a sentinel
-                  that differs from the second word on every bit of the field
-                  mask, with ``sberror`` 0. A
+                  value on the field mask and reads it back, and ``sbdata0``
+                  read over the DMI (no read trigger set) still holds the
+                  whole first word and differs from the second on the field
+                  mask. A debug-master write to SRAM word 0 then leaves
+                  ``sbdata0`` at a sentinel that differs from the second word
+                  on every bit of the field mask, with ``sberror`` 0. A
                   debug-master 32-bit read of the register then shows one AR at
                   the register and one R beat OKAY on PR-DBG-SB, ``sberror``
                   reads 0, and the R-beat lane and ``sbdata`` both carry the
@@ -390,7 +390,7 @@ Checks:
                   ``{O[55:19], a[18:0]}`` with AxUSER 0 in all 12 bits (``OTHERS``)
                   and NS 1 (AP) or the inverse of bit 55 of the remapped address
                   (STEE), and the W beat carries the written word
-                  (``hw/sys/sep/doc/fabric.adoc:188-191``, ``:327-328``,
+                  (``hw/sys/sep/doc/fabric.adoc:189-192``, ``:328-329``,
                   ``:333``). The reply on PR-OUT-RSP is the bench outbound
                   responder's (CTRL-DBG-REMAP-RSP: one B beat, or one R beat with
                   ``last`` 1, that answers OKAY).
@@ -403,7 +403,7 @@ Checks:
                   the next 8-byte granule of each region (local address bit 3
                   inverted) matches no enabled outbound filter entry (every
                   entry resets disabled, ``hw/ip/axi_filter/regs/filter_ctrl.rdl``),
-                  so the filter blocks it (``hw/sys/sep/doc/fabric.adoc:252-257``):
+                  so the filter blocks it (``hw/sys/sep/doc/fabric.adoc:253-258``):
                   no AR or AW leaves on PR-OUT, no reply on PR-OUT-RSP, one R beat
                   on PR-DBG-SB answers DECERR
                   (``hw/ip/axi_filter/doc/index.adoc:148-153``) and ``sberror``
@@ -433,7 +433,7 @@ Checks:
                   ``onwrite = woset``,
                   ``hw/sys/sep/regs/blocks/sep_lifecycle_ctrl/sep_lifecycle_ctrl.rdl:22-45``).
                   The debug master reaches the system CSRs and ``sep_crypto``
-                  (``hw/sys/sep/doc/fabric.adoc:294``;
+                  (``hw/sys/sep/doc/fabric.adoc:295``;
                   ``sep_axi_connectivity.svg:129``, ``:136``).
   CHK-DBG-SBA-CRYPTO: (entry S) the debug master reaches every crypto-port
                   target (``sep_axi_connectivity.svg:129``). For the read-write
@@ -471,7 +471,7 @@ Checks:
                   writes ``wval`` back, the debug-master read ends with
                   ``sberror`` 0 and returns ``wval``, and the probe still reads
                   it. With SEP core debug permitted the debug module takes DMI
-                  requests (``hw/sys/sep/doc/cpu.adoc:295-299``,
+                  requests (``hw/sys/sep/doc/cpu.adoc:302-306``,
                   ``hw/sys/sep/doc/port_table.adoc:48``). ``_sepdbg_closed``
                   grades CHK-TAP-HELD in its place.
 
@@ -718,7 +718,7 @@ APPENDED_TARGETS = (
 POOL_STATUS = sym("ENTROPY_POOL_STATUS_REG_ADDR")
 POOL_STATUS_MASK = _POOL.mask("STATUS")
 
-# Extension window above the eFuse shim (hw/sys/sep/doc/fabric.adoc:171-174).
+# Extension window above the eFuse shim (hw/sys/sep/doc/fabric.adoc:172-175).
 EXT_BASE = sym("SEP_EXTERNAL_REG_MAP_BASE_ADDR")
 EXT_FIRST = (EXT_BASE + sym("SEP_EXTERNAL_EFUSE_SHIM_CTRL_REG_MAP_SIZE") + 7) & ~7
 EXT_LAST = EXT_BASE + sym("SEP_EXTERNAL_REG_MAP_SIZE") - 8
@@ -807,7 +807,7 @@ CRYPTO_HOLE_WORDS = (sym("AES_REG_MAP_BASE_ADDR") - CRYPTO_HOLE) // 4
 TRNG_BASE = sym("TRNG_REG_MAP_BASE_ADDR")
 TRNG_RDATA = 0xBADC_AB1E
 
-# AP and STEE output remap (hw/sys/sep/doc/fabric.adoc:188-191, :323-324).
+# AP and STEE output remap (hw/sys/sep/doc/fabric.adoc:189-192, :324-325).
 REMAP_OFFSET_FIELD = SEP_REMAP_WRAP_AP_OUTPUT_REMAP_OUTPUT_REMAP_0.field_mask(
     "REGION_REGION_ATTRS", "offset"
 )
@@ -815,7 +815,7 @@ REMAP_VALID_FIELD = SEP_REMAP_WRAP_AP_OUTPUT_REMAP_OUTPUT_REMAP_0.field_mask(
     "REGION_REGION_ATTRS", "valid"
 )
 REGION_MASK = (1 << IDX_START) - 1
-ADDR_BITS = 56  # the outbound address width (hw/sys/sep/doc/fabric.adoc:182-183)
+ADDR_BITS = 56  # the outbound address width (hw/sys/sep/doc/fabric.adoc:183-184)
 # (path, region window base, remap CSR base, outbound filter pair)
 REMAP_PATHS = (
     ("ap", AP_REGION_BASE, AP_BASE, (0, 1)),
@@ -2486,8 +2486,10 @@ class sep_debug_master_target_matrix_test(sep_base_test):
         """CHK-DBG-ABR-WR, CHK-DBG-ABR-RD and CTRL-DBG-ABR-REACH on ABR ``global_intr_en_r``.
 
         A debug-master write and read of the register, each in its own tap window;
-        the bench LSU accesses lie before, between and after the windows. The register
-        returns to its reset value whatever the outcome.
+        the bench LSU accesses lie before, between and after the windows, and between
+        them the bench LSU writes a second word that differs from the debug-master
+        word and from the reset value on the field mask, which the debug-master read
+        must return. The register returns to its reset value whatever the outcome.
         """
         clk = cocotb.top.clk_i
         rng = SepSeededRng(self.random_seed() ^ _DBGABR_DRAW_SALT)
@@ -2495,8 +2497,11 @@ class sep_debug_master_target_matrix_test(sep_base_test):
         while not wval & ABR_GIE_MASK:
             wval = rng.getrandbits(32)
         want = wval & ABR_GIE_MASK
+        # The bench LSU word of the read differs from the debug-master word and from
+        # the reset value on the field mask, so an ``sbdata`` that keeps the write
+        # word fails the read grade.
         rval = rng.getrandbits(32)
-        while not (rval ^ wval) & ABR_GIE_MASK or not (rval ^ ABR_GIE_RESET) & ABR_GIE_MASK:
+        while rval & ABR_GIE_MASK in (0, want, ABR_GIE_RESET & ABR_GIE_MASK):
             rval = rng.getrandbits(32)
         rwant = rval & ABR_GIE_MASK
         self.logger.info("INFO-DRAW abr_global_intr_en=0x%08x read_word=0x%08x", wval, rval)
@@ -2531,6 +2536,7 @@ class sep_debug_master_target_matrix_test(sep_base_test):
                 f"expect=0x{want:08x} field_mask=0x{ABR_GIE_MASK:x}",
             )
             await self._lsu(SepAxiOp.WRITE, ABR_GIE, rval, lsu_shape=True)
+            new_rb = await self._lsu(SepAxiOp.READ, ABR_GIE, lsu_shape=True)
             # sba_write leaves sbreadondata 0, so this DMI read starts no bus read.
             sb_pre = await self.dmi.dmi_read(DM_SBDATA0)
             sentinel, serr = await self._sbdata_sentinel(rwant, ABR_GIE_MASK)
@@ -2552,6 +2558,7 @@ class sep_debug_master_target_matrix_test(sep_base_test):
                 and rresp == RESP_OKAY
                 and rerr == 0
                 and rdata is not None
+                and (new_rb ^ rwant) & ABR_GIE_MASK == 0
                 and (sb_pre & WORD32) == wval
                 and (sb_pre ^ rwant) & ABR_GIE_MASK != 0
                 and serr == 0
@@ -2562,8 +2569,9 @@ class sep_debug_master_target_matrix_test(sep_base_test):
                 f"resp={_h(rresp, 1)} sberror={rerr} r_lane={_h(rdata, 8)} "
                 f"sbdata_pre=0x{sb_pre:08x} expect_pre=0x{wval:08x} "
                 f"sentinel=0x{sentinel:08x} sentinel_sberror={serr} sbdata=0x{sbdata:08x} "
-                f"lsu_wr=0x{rval:08x} "
-                f"expect=0x{rwant:08x} field_mask=0x{ABR_GIE_MASK:x}",
+                f"lsu_before=0x{lsu_rb:08x} lsu_wr=0x{rval:08x} lsu_new_rb=0x{new_rb:08x} "
+                f"expect=0x{rwant:08x} dbg_wdata_masked=0x{want:08x} "
+                f"field_mask=0x{ABR_GIE_MASK:x}",
             )
             lx_ar = self._abr_hits(w_lx + r_lx, "ar")
             lx_aw = self._abr_hits(w_lx + r_lx, "aw")

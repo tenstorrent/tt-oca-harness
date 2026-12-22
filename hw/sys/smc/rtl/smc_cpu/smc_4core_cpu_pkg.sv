@@ -3,8 +3,9 @@
 
 // Declare CPU-cluster sizing constants for the four-core SMC Rocket cluster.
 //
-// Defines the core count, the interrupt counts and the default RESET_CTRL value (cores and
-// uncore out of reset, debug module in reset) consumed by smc_4core_cpu and wrappers.
+// Defines the core count, the interrupt counts, the default core boot address and the default
+// RESET_CTRL value (cores and uncore out of reset, debug module in reset) consumed by
+// smc_4core_cpu and wrappers.
 // The values must match the Chipyard DigitalTop configuration.
 
 `ifndef SMC_4CORE_CPU_PACKAGE_DEFINED
@@ -21,6 +22,9 @@ package smc_4core_cpu_pkg;
   // Interrupt Parameters
   localparam bit [8:0] NumCpuInterrupts = 328;
   localparam bit [8:0] NumExtInterrupts = 256;
+
+  // Equals the RESET_VECTOR reset value in cpu_ctrl.rdl.
+  localparam logic [55:0] DefaultCoreResetVector = 56'hC004_0000;
 
   // in the four core config, the CPU cores are out of reset by default
   localparam cpu_ctrl_reg_pkg::cpu_ctrl__RESET_CTRL__external__fields__out_t DefaultResetSettings = '{

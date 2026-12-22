@@ -34,11 +34,14 @@ module sep #(
                                                  // to the eFuse wrapper.
   parameter bit [255:0] SEP_SEC_DISABLE_TOKEN = 256'b0,  // Netlist-embedded secure-disable token
                                                          // digest; replace at synthesis.
-  parameter bit SEP_SEC_DISABLE_TOKEN_INSECURE_OK = 1'b0  // 1 accepts an all-zeros or all-ones
-                                                          // SEP_SEC_DISABLE_TOKEN, for reference
-                                                          // and verification builds only; 0
-                                                          // makes such a digest an elaboration
-                                                          // error.
+  parameter int unsigned SEP_SEC_DISABLE_TOKEN_INSECURE_OK = 0  // 1 accepts an all-zeros or
+                                                                // all-ones SEP_SEC_DISABLE_TOKEN,
+                                                                // for reference and verification
+                                                                // builds only; 0 makes such a
+                                                                // digest an elaboration error.
+                                                                // An integer type, so a tool's
+                                                                // top-level parameter override can
+                                                                // set it.
 ) (
   input  logic clk_i,                         // System clock.
   input  logic clk_ref_i,                     // Free-running reference clock for REFERENCE_COUNTER.
@@ -1303,8 +1306,10 @@ NumSramDemuxPorts
   // with no token presented.
   `OCAH_ASSERT_STATIC(
       SecDisableTokenNotUniform_A,
-      SEP_SEC_DISABLE_TOKEN_INSECURE_OK || (SEP_SEC_DISABLE_TOKEN != '0 && SEP_SEC_DISABLE_TOKEN != '1),
+      SEP_SEC_DISABLE_TOKEN_INSECURE_OK != 0 || (SEP_SEC_DISABLE_TOKEN != '0 && SEP_SEC_DISABLE_TOKEN != '1),
       "SEP_SEC_DISABLE_TOKEN must not be all zeros or all ones")
+  `OCAH_ASSERT_STATIC(SecDisableTokenInsecureOkBool_A, SEP_SEC_DISABLE_TOKEN_INSECURE_OK <= 1,
+                      "SEP_SEC_DISABLE_TOKEN_INSECURE_OK must be 0 or 1")
 
   // axi_debug[i] is ext_debug_bus_o[16*i+31:16*i+16].
   logic [8:0][15:0] axi_debug;

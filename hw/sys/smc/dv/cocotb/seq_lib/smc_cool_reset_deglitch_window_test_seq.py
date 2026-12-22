@@ -49,6 +49,9 @@ HOLD_MARGIN = 32
 LATER_LOW_MIN, LATER_LOW_MAX = 64, 96
 LATER_OVER_MIN, LATER_OVER_MAX = 8, 16
 GLITCH_AFTER_HIGH = 64
+# S3 also drives the two boundary widths below the filter, the shortest low and the
+# longest low the filter rejects, ahead of the drawn one.
+GLITCH_BOUNDARY_WIDTHS = (1, DEGLITCH_SAMPLES - 1)
 # FLR counters: the hold covers the drawn sub-32 low segments with their single highs
 # (S7), placed with HOLD_MARGIN to spare, and the drawn release and re-assert (S8).
 _DELAY = 0x20
@@ -344,12 +347,15 @@ class smc_cool_reset_deglitch_window_test_seq(SmcCsrSeq):
             ctl_rel = {o: control["release"][o] - control["high"] for o in OUTPUTS}
             self._step_done("S2")
 
-            # S3: a drawn low below the filter, then 64 reference-clock cycles with the pin high.
-            glitch_low = self._pin(0)
-            await self._ticks(glitch_low_n)
-            glitch_high = self._pin(1)
-            await self._ticks(GLITCH_AFTER_HIGH)
-            glitch_end = self._tick_no
+            # S3: the two boundary lows below the filter (1 and 31 samples) and a drawn one,
+            # each followed by 64 reference-clock cycles with the pin high.
+            glitches = []
+            for width in (*GLITCH_BOUNDARY_WIDTHS, glitch_low_n):
+                low = self._pin(0)
+                await self._ticks(width)
+                high = self._pin(1)
+                await self._ticks(GLITCH_AFTER_HIGH)
+                glitches.append((width, low, high, self._tick_no))
             self._step_done("S3")
 
             # S4: a drawn low below the filter, high 1, a drawn low at or above it.
@@ -392,22 +398,26 @@ class smc_cool_reset_deglitch_window_test_seq(SmcCsrSeq):
 
         # CHK-COOLRST-GLITCH-REJECT
         control_off = {o: control["assert"][o] - control["first_low"] for o in OUTPUTS}
-        released = [
-            t
-            for t in range(glitch_low, glitch_end + 1)
-            if self._samples[t][0] != 1 or self._samples[t][1] != 1
-        ]
-        assert not released, (
-            f"primary reset asserted at ticks {released[:8]} after a {glitch_low_n}-cycle low "
-            f"(pin low at tick {glitch_low}, high at {glitch_high})"
-        )
+        rejected = []
+        for width, low, high, end in glitches:
+            released = [
+                t
+                for t in range(low, end + 1)
+                if self._samples[t][0] != 1 or self._samples[t][1] != 1
+            ]
+            assert not released, (
+                f"primary reset asserted at ticks {released[:8]} after a {width}-cycle low "
+                f"(pin low at tick {low}, high at {high})"
+            )
+            rejected.append(f"{width}-cycle low: {end - low + 1} samples")
         self._chk(
             "CHK-COOLRST-GLITCH-REJECT",
             f"positive control: a {control_low}-cycle low asserted primary reset "
-            f"smc={control_off['smc']} ref={control_off['ref']} cycles after the first low; a "
-            f"{glitch_low_n}-cycle low left rst_primary_smc_clk_no and rst_primary_ref_clk_no "
-            f"released at all {glitch_end - glitch_low + 1} samples from the first low until "
-            f"{GLITCH_AFTER_HIGH} cycles after the pin returned high; drawn={drawn}",
+            f"smc={control_off['smc']} ref={control_off['ref']} cycles after the first low; "
+            f"the boundary lows {GLITCH_BOUNDARY_WIDTHS} and the drawn {glitch_low_n}-cycle low "
+            f"each left rst_primary_smc_clk_no and rst_primary_ref_clk_no released at every "
+            f"sample from the first low until {GLITCH_AFTER_HIGH} cycles after the pin returned "
+            f"high ({'; '.join(rejected)}); drawn={drawn}",
         )
 
         # CHK-COOLRST-REASSERT-RESTART

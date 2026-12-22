@@ -87,15 +87,14 @@ S9 (before S8): inbound traffic reaches the external TRNG window (SEP-local
     sixty-four held alone and four whose W trails the first AW by 64 cycles)
     is DECERR too: the DECERR slave answers a single-beat write with DECERR
     (``smu-sep.adoc``, "External TRNG"; ``hw/sys/sep/doc/memory_map.adoc``)
-    and a burst never leaves the crypto demux. One cell is not judged on its
-    code: the 8-byte single beat with a non-modifiable AxCACHE (bit 1 clear)
-    answers SLVERR where those two documents give DECERR for every
-    single-beat access, because the 64-to-32 conversion on the TRNG path
-    makes two beats of it and the burst splitter refuses a non-modifiable
-    burst itself. That is open upstream as issue 4237; until it is decided
-    the cell has to be refused (DECERR or SLVERR, on the write and on the
-    read) and the log line ``OBSERVE-AXIIN-SEP-TRNG-NONMOD64`` records the
-    code. A system-bus read and write of
+    and a burst never leaves the crypto demux. One cell has an address of
+    its own: the 8-byte single beat with a non-modifiable AxCACHE (bit 1
+    clear). The crypto host port marks each single-beat access modifiable
+    (``hw/sys/sep/doc/crypto.adoc``), so the 64-to-32 conversion on the
+    TRNG path splits it into two 32-bit accesses and it is answered like
+    every other single beat there: the write response and the one R beat of
+    the read are DECERR, and the log line
+    ``CHK-AXIIN-SEP-EXTERNAL NONMOD64`` carries both. A system-bus read and write of
     offset 0x100 of the SEP external aperture (SEP-local 0x2000_0100, between
     the eFuse SHIM control block and the execute-in-place window of
     ``hw/sys/sep/dv/models/regs/sep_external.rdl``), an address between unit
@@ -293,10 +292,10 @@ SEP_IN_AR_READY = 108
 SEP_IN_ADDR_BITS = 56
 W_LAG_CYCLES = 64
 W_LAG_WRITES = 4
-# The TRNG-window offset of the one cell S9 does not judge on its error code:
-# an 8-byte single beat whose AxCACHE is non-modifiable (bit 1 clear). An
-# address of its own keeps its R beat and its write response apart from the
-# cells graded DECERR.
+# The TRNG-window offset of the 8-byte single beat whose AxCACHE is
+# non-modifiable (bit 1 clear), the one cell the width conversion has to
+# split in two. An address of its own keeps its R beat and its write response
+# apart from the other cells.
 NONMOD64_OFFSET = 0x80
 AXI_CACHE_MODIFIABLE = 0x2
 
@@ -639,8 +638,8 @@ class smu_axi_in_sep_aperture_test_seq(smu_dtp_sep_dm_sba_test_seq):
         arrivals of one access.
         """
         smu = smu_scope(self.dut)
-        req = hier(smu, "sep_smn_inbound_axi_req")
-        resp = hier(smu, "sep_smn_inbound_axi_resp")
+        req = hier(smu, "u_sep_dtp_wrap.sep_smn_inbound_axi_req")
+        resp = hier(smu, "u_sep_dtp_wrap.sep_smn_inbound_axi_resp")
         if (len(req), len(resp)) != (SEP_IN_REQ_BITS, SEP_IN_RESP_BITS):
             raise AssertionError(
                 f"SEP inbound port is {len(req)}/{len(resp)} bits, the tap decodes "
@@ -855,10 +854,10 @@ class smu_axi_in_sep_aperture_test_seq(smu_dtp_sep_dm_sba_test_seq):
         # then as 4-byte ones. hw/sys/sep/doc/memory_map.adoc and
         # doc/integrator/src/smu-sep.adoc ("External TRNG") give DECERR for
         # every single-beat access. The 8-byte beat with a non-modifiable
-        # AxCACHE answers SLVERR instead: the 64-to-32 conversion on the TRNG
-        # path makes two beats of it, and the burst splitter refuses a
-        # non-modifiable burst itself. Which code is right is open upstream
-        # (issue 4237), so that cell is graded as refused and its code logged.
+        # AxCACHE is the cell the 64-to-32 conversion on the TRNG path splits
+        # in two; the crypto host port marks it modifiable
+        # (hw/sys/sep/doc/crypto.adoc), so it is DECERR like every other
+        # cell. It is sent at an address of its own and graded apart.
         nonmod64 = trng + NONMOD64_OFFSET
         cells += [
             (trng if q["cache"] & AXI_CACHE_MODIFIABLE else nonmod64, dict(q)) for q in QUALIFIERS
@@ -953,19 +952,18 @@ class smu_axi_in_sep_aperture_test_seq(smu_dtp_sep_dm_sba_test_seq):
                 tap_errors.append(f"read at 0x{araddr:x} outside the TRNG window")
         reads = Counter((a, len(c)) for a, c in tapped)
         trng_bad = [(hex(a), c) for a, c in tapped if a != nonmod64 and set(c) != {RESP_DECERR}]
-        # The unjudged cell: one write response and one R beat, each an error
-        # response, DECERR or SLVERR.
+        # The non-modifiable 8-byte cell: one write response and one read of
+        # one R beat, each DECERR.
         nonmod64_read = [c for a, c in tapped if a == nonmod64]
-        errors = ((RESP_DECERR,), (RESP_SLVERR,))
-        nonmod64_refused = (
-            tuple(nonmod64_write) in errors,
-            len(nonmod64_read) == 1 and nonmod64_read[0] in errors,
+        nonmod64_decerr = (
+            tuple(nonmod64_write) == (RESP_DECERR,),
+            nonmod64_read == [(RESP_DECERR,)],
         )
         self._log(
-            "OBSERVE-AXIIN-SEP-TRNG-NONMOD64 8-byte single beat with non-modifiable AxCACHE at "
+            "CHK-AXIIN-SEP-EXTERNAL NONMOD64 8-byte single beat with non-modifiable AxCACHE at "
             f"the TRNG window: write resp={[resp_name(c) for c in nonmod64_write]} read beats="
-            f"{[[resp_name(c) for c in beats] for beats in nonmod64_read]} (refused on write, "
-            f"read)={nonmod64_refused}; the error code is recorded, not graded (issue 4237)"
+            f"{[[resp_name(c) for c in beats] for beats in nonmod64_read]} (DECERR on write, "
+            f"read)={nonmod64_decerr}"
         )
         # The debug module's system bus after the external initiator: offset
         # 0x100 of the SEP external aperture lies between unit windows.
@@ -978,19 +976,19 @@ class smu_axi_in_sep_aperture_test_seq(smu_dtp_sep_dm_sba_test_seq):
         # on every beat and on its write response (hw/sys/sep/doc/crypto.adoc),
         # so every R beat the ext_in tap pairs with a TRNG-window AR and every
         # TRNG-window write response is DECERR, the non-modifiable 8-byte cell
-        # apart.
+        # included.
         write_codes = {resp_name(c): trng_writes.count(c) for c in sorted(set(trng_writes))}
         trng_beats = sum(n * k for (_, n), k in reads.items())
         self._log(
             f"CHK-AXIIN-SEP-EXTERNAL {len(tapped)} TRNG-window reads ({trng_beats} R beats) "
-            f"with a beat not DECERR={trng_bad} (the non-modifiable 8-byte read apart); ext_in "
+            f"with a beat not DECERR={trng_bad} (the non-modifiable 8-byte read graded apart); ext_in "
             f"tap ARs={len(ars)} "
             f"R beats={len(r_beats)} errors={tap_errors}; {len(trng_writes)} TRNG-window writes "
             f"responses={write_codes}; system-bus sberror={sb_err}/{sb_werr}"
         )
         sb.expect_eq(
             "CHK-AXIIN-SEP-EXTERNAL",
-            (reads, trng_bad, tap_errors, write_codes, nonmod64_refused, sb_err != 0, sb_werr != 0),
+            (reads, trng_bad, tap_errors, write_codes, nonmod64_decerr, sb_err != 0, sb_werr != 0),
             (
                 Counter(issued),
                 [],

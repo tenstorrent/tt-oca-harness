@@ -16,7 +16,7 @@ and size the stimulus.
 
 Depth sources: the SEP SPI host is the unmodified OpenTitan IP
 (``doc/trm/src/revision.adoc:191``; "The SEP SPI host is the unmodified
-OpenTitan SPI Host.", ``doc/programmer/src/sep-programming.adoc:820``). The
+OpenTitan SPI Host.", ``doc/programmer/src/sep-programming.adoc:828``). The
 OpenTitan SPI_HOST features give the FIFO sizes: "288 bytes for TX data, 256
 bytes for RX data"
 (``vendor/lowRISC/opentitan/upstream/hw/ip/spi_host/README.md:26``), that is
@@ -120,13 +120,34 @@ Checkers:
                    from STATUS. One PASS line per width with the sample
                    count, which must be at least 1 (the first drain read is
                    in the stalled segment).
+  CHK-SPI-TXQD-ACTIVE At the stall-end STATUS read of the TX stall leg and at
+                   each STATUS read of the TX-full leg (step 14), when the
+                   read shows ACTIVE=1, w - ceil(lanes * e / 32) - 1 <= TXQD
+                   <= min(w, 73): w is the TXDATA words written since the
+                   clean state emptied the TX FIFO, e the leading sck edges
+                   since the COMMAND write, 73 the words the TX FIFO takes
+                   (CHK-SPI-DEPTH-TX). TXQD counts
+                   "unsent 32-bit words [...] in the TX FIFO" and "When
+                   active" may only overestimate
+                   (``vendor/lowRISC/opentitan/overlay/regs/spi_controller/regs/spi_controller.rdl:98-100``),
+                   so it shows a count the FIFO held at an earlier clock: at
+                   most the words written by then and at most the effective
+                   depth N+1
+                   (``vendor/lowRISC/opentitan/upstream/hw/ip/spi_host/doc/theory_of_operation.md:684-685``).
+                   The word the byte select holds counts in TXQD (same
+                   lines), so the words handed past TXQD are at most the
+                   words shifted out, rounded up, plus the word whose last
+                   byte is in the shift register: that gives the lower bound.
+                   One PASS line per width (after the TX-full leg) with the
+                   sample count of both legs. Control: at least one graded
+                   read has a lower bound of 1 or more, else CTRL-MISSING.
   INFO-SPI-TXQD-ACTIVE At each STATUS read of the TX stall leg with ACTIVE=1:
                    TXQD, the TXDATA words written, the words shifted out
                    (floor(lanes * e / 32), e the leading sck edges since the
                    COMMAND write) and their difference. Logged, not graded:
-                   TXQD counts the TX FIFO only, and no text bounds the words
-                   held past it in the byte select and the shift register
-                   (``theory_of_operation.md:684,699``).
+                   no text gives the exact relation of TXQD to the words
+                   shifted out (``theory_of_operation.md:684,699``);
+                   CHK-SPI-TXQD-ACTIVE grades its bounds.
   CHK-SPI-CMDQD    COMMANDs are accepted while the head segment waits for
                    TX data; after one TXDATA word releases the head, every
                    queued command shows one chip-select-low window and the
@@ -172,7 +193,7 @@ Checkers:
                    buffers for the sck, csb, and sd lines."
                    (spi_host.hjson:222). Control: one pad sample before the
                    first CONTROL write that sets OUTPUT_EN reads cs_oe =
-                   sck_oe = 0 (``doc/integrator/src/smu-sep.adoc:418-419``:
+                   sck_oe = 0 (``doc/integrator/src/smu-sep.adoc:427-428``:
                    the host "drives no pad until software sets its
                    ``CONTROL.OUTPUT_EN``"), else CTRL-MISSING. One clean
                    frame (Tx then Rx, CSAAT) at the same width follows and is
@@ -238,11 +259,18 @@ Checkers:
 Every CHK line of a per-width leg carries ``width=x1|x2|x4``; the TX
 watermark leg has no segment and no width.
 
-Not graded: TXQD while ACTIVE=1 (logged with INFO-SPI-QD and INFO-SPI-TXQD-ACTIVE),
+Not graded: TXQD while ACTIVE=1 outside the reads of CHK-SPI-TXQD-ACTIVE (logged
+with INFO-SPI-QD and INFO-SPI-TXQD-ACTIVE),
 RXQD while ACTIVE=1 outside the RX stall drain (INFO-SPI-QD), the CMDQD at which
 READY stays 0 and the head-segment count of CMDQD (logged with
 INFO-SPI-CMDQD-FULL), RX_WATERMARK 0x7F
 against the reset value, overflow and underflow.
+
+FCOV: the STATUS reads that CHK-SPI-QD-ACTIVE (RXQD), CHK-SPI-TXQD-ACTIVE
+(TXQD) and CHK-SPI-CMDQD-DEPTH (CMDQD) grade carry the graded-read mark
+``spi_fifo_qd_rd`` (``env/sep_fcov_gate.py``); the leaf adds 1 to
+``spi_fifo_qd_pass`` after the check of those reads passed, which releases
+their ACTIVE=1 cells of ``sep_spi_fifo_status_cg.cp_depth_counter``.
 
 Run mode: no_cpu (target ``lsu_stub_all_live``), ``+skip_fuse_sense``,
 ``+sep_spi_four_lane``, no ``rst_ni`` pulse. Every draw comes from
@@ -256,7 +284,15 @@ from collections.abc import Callable
 import cocotb
 import pyuvm
 from cocotb.triggers import ClockCycles, ReadOnly
-from env.sep_fcov_gate import close_graded_window, open_graded_window
+from env.sep_fcov_gate import (
+    SPI_FIFO_QD_CMDQD,
+    SPI_FIFO_QD_RXQD,
+    SPI_FIFO_QD_TXQD,
+    bump_spi_fifo_qd_pass,
+    close_graded_window,
+    open_graded_window,
+    set_spi_fifo_qd_graded_read,
+)
 from env.sep_field_compare import field_compare
 from env.sep_seeded_rng import SepSeededRng
 from env.sep_spi_lane_responder import (
@@ -377,6 +413,7 @@ class sep_spi_fifo_stall_watermark_rand_test(sep_base_test):
     speed: int
     ctrl: int
     sb: SepSpiScoreboard
+    _tq_samples: list[tuple[int, int, int]]
     data_tally: dict[str, list[int]]
     _marks: set[int]
     _sess_open: bool
@@ -392,6 +429,7 @@ class sep_spi_fifo_stall_watermark_rand_test(sep_base_test):
         "CHK-SPI-QD",
         "CHK-SPI-QD-IDLE",
         "CHK-SPI-QD-ACTIVE",
+        "CHK-SPI-TXQD-ACTIVE",
         "CHK-SPI-CMDQD",
         "CHK-SPI-CMDQD-DEPTH",
         "CHK-SPI-EVENT-WM",
@@ -544,6 +582,19 @@ class sep_spi_fifo_stall_watermark_rand_test(sep_base_test):
                 return st
             if self.pads.now() > deadline:
                 self._fail(chk, f"wait '{what}' expired after {bound_clks} clocks ({st.fmt()})")
+
+    async def _graded_status(self, counters: int) -> SpiStatus:
+        """STATUS read with the graded-read mark of ``counters`` (SPI_FIFO_QD_* bits).
+
+        A check of the leaf compares those counters of this read. The sampler
+        holds their ACTIVE=1 cells of cp_depth_counter until
+        ``bump_spi_fifo_qd_pass``, which the leaf calls after that check passed.
+        """
+        set_spi_fifo_qd_graded_read(counters)
+        try:
+            return await self.ops.read_status()
+        finally:
+            set_spi_fifo_qd_graded_read(0)
 
     async def _write_control(self, *, tx_wm: int | None = None, rx_wm: int | None = None) -> None:
         """Write CONTROL with the named watermark changed and the other fields kept."""
@@ -907,9 +958,10 @@ class sep_spi_fifo_stall_watermark_rand_test(sep_base_test):
         deadline = self.pads.now() + 4 * self._seg_bound(RX_STALL_BYTES, self.speed)
         while True:
             for _ in range(self.rx_burst):
-                st = await self.ops.read_status()
+                st = await self._graded_status(SPI_FIFO_QD_RXQD)
                 if st.active:
                     self._chk_qd_active(st, mark, drained, qd_samples)
+                    bump_spi_fifo_qd_pass()
                 if st.rxempty:
                     break
                 words.append(await self.ops.rd(RXDATA))
@@ -966,6 +1018,34 @@ class sep_spi_fifo_stall_watermark_rand_test(sep_base_test):
                 f"width={self._w} rxqd={st.rxqd} bound={bound} lead_edges={edges} "
                 f"rxdata_reads={reads} lanes={LANES[self.speed]} {st.fmt()}",
             )
+
+    def _chk_txqd_active(
+        self, st: SpiStatus, mark, written: int, samples: list[tuple[int, int, int]]
+    ) -> None:
+        """CHK-SPI-TXQD-ACTIVE at one STATUS read with ACTIVE=1 (TX stall end or TX-full leg).
+
+        ``written`` is the TXDATA words written since the clean state emptied
+        the TX FIFO and ``mark`` the pad mark at the COMMAND write. TXQD may
+        only overestimate the unsent words while active, and the word the byte
+        select holds counts as unsent, so TXQD lies between the words not yet
+        handed to the shift register and the words written by then, capped at
+        TX_ACCEPT_WORDS. Words handed on are at most ceil(lanes * e / 32) + 1,
+        e the leading sck edges since ``mark``: the words fully shifted, plus
+        the word whose last byte is in the shift register.
+        """
+        if not st.active:
+            return
+        edges = self._lead_edges(mark, st)
+        low = max(0, written - (-(-LANES[self.speed] * edges // WORD_BITS)) - 1)
+        bound = min(written, TX_ACCEPT_WORDS)
+        samples.append((st.txqd, low, bound))
+        if not low <= st.txqd <= bound:
+            self._fail(
+                "CHK-SPI-TXQD-ACTIVE",
+                f"width={self._w} txqd={st.txqd} low={low} bound={bound} written={written} "
+                f"lead_edges={edges} lanes={LANES[self.speed]} depth={TX_ACCEPT_WORDS} {st.fmt()}",
+            )
+        bump_spi_fifo_qd_pass()
 
     async def _find_rx_depth(self, s: int) -> int:
         """First idle Rx segment length r (from max(1, s-1) up) whose read shows RXFULL=1."""
@@ -1031,6 +1111,7 @@ class sep_spi_fifo_stall_watermark_rand_test(sep_base_test):
         m, m1 = self.m, self.m1
         words = [self._word() for _ in range(m)]
         self.tx_words = words
+        self._tq_samples = []
         await self._clean()
         self._gate(True)
         fmark = self.sb.frame_mark()
@@ -1051,7 +1132,8 @@ class sep_spi_fifo_stall_watermark_rand_test(sep_base_test):
         self._info_txstall(st0, "tx_stall")
         self._info_txqd_active(st0, mark, m1, "tx_stall_start")
         await self._clocks(self._stall_win())
-        st1 = await self.ops.read_status()
+        st1 = await self._graded_status(SPI_FIFO_QD_TXQD)
+        self._chk_txqd_active(st1, mark, m1, self._tq_samples)
         self._info_txqd_active(st1, mark, m1, "tx_stall_end")
         edges = len(self.pads.sck_edges_between(st0.clk1, st1.clk0))
         span = st1.clk0 - st0.clk1
@@ -1351,6 +1433,9 @@ class sep_spi_fifo_stall_watermark_rand_test(sep_base_test):
         self._gate(True)
         n0 = len(self.ops.status_log)
         mark0 = self.pads.mark()
+        # CHK-SPI-CMDQD-DEPTH compares the CMDQD of every STATUS read from here
+        # to the read that ends step 13.
+        set_spi_fifo_qd_graded_read(SPI_FIFO_QD_CMDQD)
         # An 8-byte Tx head with one word queued: the core sends that word and
         # holds the segment in TXSTALL with ACTIVE=1 until one more word arrives.
         head = [self._word(), self._word()]
@@ -1419,6 +1504,7 @@ class sep_spi_fifo_stall_watermark_rand_test(sep_base_test):
         st = await self._poll(
             lambda s: s.active == 0 and s.cmdqd == 0, 20_000, "ACTIVE=0 and CMDQD=0", chk
         )
+        set_spi_fifo_qd_graded_read(0)
         got = len(self.pads.windows_since(mark0))
         if got != 1 + accepted:
             self._fail(chk, f"cs_windows={got}/{1 + accepted}")
@@ -1448,6 +1534,7 @@ class sep_spi_fifo_stall_watermark_rand_test(sep_base_test):
         if top > CMD_DEPTH:
             self._fail(dchk, line)
         self.logger.info("%s PASS seed=%d %s", dchk, self.seed, line)
+        bump_spi_fifo_qd_pass()
         await spi_lane_fcov(TEST, "cmdq", lanes=LANES[self.speed])
         self.logger.info(
             "INFO-SPI-CMDQD-FULL seed=%d width=%s full_cmdqd=%d c0=%d queued=%d trail=%s",
@@ -1541,7 +1628,8 @@ class sep_spi_fifo_stall_watermark_rand_test(sep_base_test):
         full = None
         idle_full = 0
         while written < n and idle_full < TXFULL_IDLE_READS:
-            st = await self.ops.read_status()
+            st = await self._graded_status(SPI_FIFO_QD_TXQD)
+            self._chk_txqd_active(st, mark, written, self._tq_samples)
             if st.txfull and st.active:
                 full = st
                 break
@@ -1565,6 +1653,18 @@ class sep_spi_fifo_stall_watermark_rand_test(sep_base_test):
             full.txqd,
             full.fmt(),
         )
+        tq = self._tq_samples
+        pairs = ",".join(f"{lo}/{q}/{b}" for q, lo, b in tq[:8])
+        tq_line = (
+            f"seed={self.seed} width={self._w} samples={len(tq)} "
+            f"low/txqd/bound={pairs}{',...' if len(tq) > 8 else ''} "
+            f"max_txqd={max((q for q, _, _ in tq), default=0)}"
+        )
+        if not any(lo for _, lo, _ in tq):
+            self._ctrl_missing(
+                "CHK-SPI-TXQD-ACTIVE", f"{tq_line} no graded read with a lower bound >= 1"
+            )
+        self.logger.info("CHK-SPI-TXQD-ACTIVE PASS %s", tq_line)
         while written < n:
             sent.append(self._word())
             await self.ops.push_tx(sent[-1])

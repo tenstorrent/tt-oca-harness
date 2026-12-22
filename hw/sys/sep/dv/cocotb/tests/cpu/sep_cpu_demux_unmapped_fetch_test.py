@@ -110,7 +110,7 @@ Checks:
                        EB marker; the bench then flips two drawn data bits of the
                        E macro word (``env/sep_mem_backdoor``), and the routine
                        jumps to E. The PR-IFU R beat of the fetch at E answers
-                       SLVERR (``doc/integrator/src/smu-sep.adoc:101-106``,
+                       SLVERR (``doc/integrator/src/smu-sep.adoc:110-115``,
                        ``hw/ip/memory_interface/README.adoc:241``: a
                        double-bit SRAM error answers SLVERR).
   CHK-IFU-ECC-TRAP   : that fetch traps once between the EB and EE markers, with
@@ -1424,7 +1424,7 @@ class sep_cpu_demux_unmapped_fetch_test(sep_base_test):
             resp == RESP_SLVERR,
             f"fetch=0x{SRAM_ECC:08x} resp={'X' if resp is None else resp} "
             f"expect={RESP_SLVERR} beats={len(burst)} ifu_req_at_E={len(ars)} "
-            f"contract=smu-sep.adoc:101-106 memory_interface/README.adoc:241",
+            f"contract=smu-sep.adoc:110-115 memory_interface/README.adoc:241",
         )
         causes = [r.val for r in self._recs("EB", "EE", "TRAP_CAUSE")]
         tvals = [r.val for r in self._recs("EB", "EE", "TRAP_VAL")]

@@ -103,7 +103,13 @@ OR-merged with the writes of the leaf).
                     and in leg B when it demotes DEMOTE_2. A required cell that the
                     leaf does not reach is a FAIL line (``reason=not_reached``).
   CHK-DEMOTE-RESET  leg B: after each cold reset both registers read 0, and
-                    ``FEAT_CTRL`` and both pairs equal the undemoted reference.
+                    ``FEAT_CTRL`` and both pairs equal the undemoted reference
+                    (``lifecycle_controller.adoc:460-461``; ``rsvd`` reset 0x0,
+                    ``sep_lifecycle_ctrl.rdl`` DEMOTE). Each reset follows a
+                    non-zero demote and lock vector, except ``stage=clear``, which
+                    follows the all-zero vector of cell 00 (vector 0 expected) with
+                    ``rsvd`` bit 63 set in both registers (control
+                    ``CTRL-DEMOTE-RESET-ARMED``: both read back nonzero, vector 0).
   CHK-DEMOTE-OTP    leg B: the ``LC_STATE`` shadow word equals the staged byte
                     ``{~r, r}`` (and keeps its leg B start value) after
                     every operation and every sense, no bank bit changes
@@ -219,6 +225,8 @@ RSVD_BITS = tuple(b for b in range(64) if (RSVD_MASK >> b) & 1)
 # Marker bits sit in the upper 32-bit lane: the FCOV write class of a DEMOTE write
 # (sep_lc_demote_lock_cg) reads the low lane, which then carries the op value alone.
 MARK_BITS = tuple(b for b in RSVD_BITS if b >= 32)
+# rsvd bit both DEMOTE registers hold before the stage=clear cold reset.
+CLEAR_ARM_BIT = 1 << MARK_BITS[-1]
 # Salt of the marker-bit stream; the leaf plan draws nothing from it.
 _MARK_SALT = 0x4D41_524B_4445_4D4F
 # Salt of the leg A fill and past-end stream.
@@ -827,8 +835,37 @@ class sep_lcc_feat_ctrl_state_matrix_rand_test(StrapHold, sep_base_test):
         )
         return got
 
+    async def _arm_clear_reset(self) -> None:
+        """Set ``CLEAR_ARM_BIT`` of both DEMOTE registers before the ``stage=clear`` reset.
+
+        ``rsvd`` is write-one-to-set with RDL reset 0x0 (``sep_lifecycle_ctrl.rdl``
+        DEMOTE ``rsvd [63:2] = 0x0``) and ``demote`` and ``lock`` stay 0, so the
+        vector stays 0 and both registers are nonzero before the reset. The writes
+        run with the owner window closed and fill no DEMOTE write cell.
+        """
+        close_graded_window(self.logger)
+        got = {}
+        for reg in (1, 2):
+            await self.fd.wr_graded_by_readback(DEMOTE_ADDR[reg], CLEAR_ARM_BIT, length=8)
+            self.rsvd[reg] |= CLEAR_ARM_BIT
+            got[reg] = await self.fd.rd64(DEMOTE_ADDR[reg])
+        open_graded_window(TEST, self.logger)
+        exp = {r: self._dem_value(r) for r in (1, 2)}
+        self.chk.ctrl(
+            "DEMOTE-RESET-ARMED",
+            self._vec() == 0 and all(got[r] == exp[r] != 0 for r in (1, 2)),
+            vec=f"0x{self._vec():x}",
+            demote_1=f"0x{got[1]:016x}",
+            demote_2=f"0x{got[2]:016x}",
+            exp_1=f"0x{exp[1]:016x}",
+            exp_2=f"0x{exp[2]:016x}",
+        )
+
     async def _reset_check(self, stage: str) -> None:
+        """Cold reset, then CHK-DEMOTE-RESET. ``stage`` ``clear`` follows vector 0."""
         vec = self._vec()
+        vec_ok = vec == 0 if stage == "clear" else vec != 0
+        model_before = self._dem_value(1) | self._dem_value(2)
         await self._cold_reset()
         r1 = await self.fd.rd64(DEMOTE_ADDR[1])
         r2 = await self.fd.rd64(DEMOTE_ADDR[2])
@@ -844,7 +881,7 @@ class sep_lcc_feat_ctrl_state_matrix_rand_test(StrapHold, sep_base_test):
         )
         self.chk.ok(
             "DEMOTE-RESET",
-            vec != 0
+            vec_ok
             and r1 == 0
             and r2 == 0
             and feat == self.ref_feat
@@ -852,10 +889,12 @@ class sep_lcc_feat_ctrl_state_matrix_rand_test(StrapHold, sep_base_test):
             and pairs == (self.ref_pairs[1], self.ref_pairs[2]),
             stage=stage,
             vec_before=f"0x{vec:x}",
+            regs_before=f"0x{model_before:x}",
             regs=f"0x{r1 | r2:x}",
             feat=f"0x{feat:016x}",
             feat_ref=f"0x{self.ref_feat:016x}",
             pairs_ref=int(pairs == (self.ref_pairs[1], self.ref_pairs[2])),
+            contract="lifecycle_controller.adoc:460-461",
         )
 
     async def _leg_b(self) -> None:
@@ -892,8 +931,10 @@ class sep_lcc_feat_ctrl_state_matrix_rand_test(StrapHold, sep_base_test):
             self.ref_feat,
         )
 
-        # Cell walk: 00, 10, 11, reset; 01, reset.
+        # Cell walk: 00, reset; 10, 11, reset; 01, reset.
         await self._cycle("cell00", None, None)
+        await self._arm_clear_reset()
+        await self._reset_check("clear")
         await self._write_demote(1, "demote")
         await self._cycle("cell10", 1, "demote")
         await self._write_demote(2, "demote")

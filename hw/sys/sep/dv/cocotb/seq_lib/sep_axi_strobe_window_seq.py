@@ -9,7 +9,8 @@ A shadow copy of the word is kept in Python and compared after each write, so
 a conversion stage that widens the strobe, drops it, or writes the whole beat
 fails here rather than looking like a normal write. The AW handshake of each
 narrow write on the ``s_axi`` port must carry the issued address and
-``AxSIZE`` (CTRL-STROBE-AW), so the compare grades a write of the drawn size.
+``AxSIZE``, and its W handshake WSTRB on the addressed byte lanes only
+(CTRL-STROBE-AW), so the compare grades a write of the drawn size.
 
 **Memory windows.** The OTBN DMEM and IMEM windows sit behind an SRAM-style
 adapter. In the no_cpu run OTBN stays in its post-reset internal wipe, where
@@ -26,6 +27,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 import cocotb
+from cocotb.triggers import RisingEdge
 from env.sep_axi_agent import SepAxiOp
 from env.sep_decode_resp import RESP_CODE
 from env.sep_seeded_rng import SepSeededRng
@@ -42,6 +44,8 @@ RESP_OKAY = RESP_CODE["OKAY"]
 
 # AxSIZE encodings: 0 = 1 byte, 1 = 2 bytes, 2 = 4 bytes.
 SIZE_BYTES = {0: 1, 1: 2, 2: 4}
+# Bytes in one s_axi data beat.
+BEAT_BYTES = 8
 
 # Scratch words are plain RW storage in the SEP local map. Not restored:
 # nothing downstream reads them back.
@@ -120,6 +124,15 @@ class SepAxiStrobeWindowCfg:
         )
 
 
+async def capture_wstrb() -> int:
+    """WSTRB of the next W handshake on s_axi, sampled at the TB master port."""
+    dut = cocotb.top
+    while True:
+        await RisingEdge(dut.clk_i)
+        if dut.s_axi_wvalid.value == 1 and dut.s_axi_wready.value == 1:
+            return int(dut.s_axi_wstrb.value)
+
+
 def expected_after_narrow(prime: int, w: NarrowWrite) -> int:
     """Word value a correct narrow write leaves behind.
 
@@ -137,15 +150,15 @@ class SepAxiStrobeWindow:
     def __init__(self, test) -> None:
         self.test = test
         self.narrow_ok = 0
-        self.narrow_aw_ok = 0
+        self.aw_seen = 0
         self.otbn_status = 0
 
-    # The readback masks to 32 bits, which is the whole of the addressed
-    # register. No addressed register has a 4-byte-adjacent neighbour, so a
-    # 32-bit register owns its 64-bit beat and bytes 4-7 are unimplemented, not
-    # a neighbour. A strobe widened past the addressed lanes has no second
-    # register to corrupt, and the addressed-word compare below is the whole
-    # contract.
+    # The readback masks to 32 bits, which covers every field of the addressed
+    # register. No addressed register has a 4-byte-adjacent neighbour, so each
+    # addressed register owns its 64-bit beat; its field is bits [31:0] (SCRATCH
+    # is a 64-bit register, sep_scratch.rdl:10-20) and bytes 4-7 hold no field.
+    # A strobe widened past the addressed lanes has no second register to
+    # corrupt, and the addressed-word compare below is the whole contract.
     async def _rd(self, addr: int, *, size: int = 2, ungraded: bool = False) -> tuple[int, int]:
         seq = SepAxiAccessSeq(
             f"sw_rd_0x{addr:08x}",
@@ -196,20 +209,27 @@ class SepAxiStrobeWindow:
     async def narrow(self, w: NarrowWrite) -> str | None:
         """None when the narrow write touched only its own byte lanes.
 
-        Runs after ``stage`` returned None for the same ``w``.
+        Runs after ``stage`` returned None for the same ``w``. CTRL-STROBE-AW:
+        ``aw_seen`` counts the writes that s_axi presented at the drawn address
+        and AxSIZE with WSTRB on the addressed byte lanes only; a write that did
+        not logs ``CTRL-MISSING STROBE-AW`` and fails the leaf.
         """
         nbytes = SIZE_BYTES[w.size]
+        addr = w.addr + w.byte_off
         aw_task = cocotb.start_soon(capture_addr_handshake("aw"))
-        resp = await self._wr(w.addr + w.byte_off, w.value, size=w.size)
+        w_task = cocotb.start_soon(capture_wstrb())
+        resp = await self._wr(addr, w.value, size=w.size)
         aw = take_handshake(aw_task)
-        if aw is None or aw["addr"] != w.addr + w.byte_off or aw["size"] != w.size:
+        strb = take_handshake(w_task)
+        want_strb = ((1 << nbytes) - 1) << (addr % BEAT_BYTES)
+        if aw is None or aw["addr"] != addr or aw["size"] != w.size or strb != want_strb:
             msg = (
-                f"CTRL-MISSING STROBE-AW: issued addr=0x{w.addr + w.byte_off:08x} "
-                f"size={w.size} ({nbytes}B), s_axi AW handshake {aw}"
+                f"CTRL-MISSING STROBE-AW: drawn addr=0x{addr:08x} size={w.size} ({nbytes}B) "
+                f"wstrb=0x{want_strb:02x}, presented aw={aw} wstrb={strb}"
             )
             self.test.logger.error(msg)
             raise AssertionError(msg)
-        self.narrow_aw_ok += 1
+        self.aw_seen += 1
         self.test.logger.info(
             "CTRL-STROBE-AW seen: addr=0x%08x size=%d (%dB) at the s_axi AW handshake",
             aw["addr"],

@@ -135,7 +135,7 @@ Checks:
                        at the value it wrote before the pulse. ``ndmreset``
                        resets the core complex only; the system and scratch
                        registers and the watchdog keep their state
-                       (cpu.adoc:343-358). Control CTRL-NDMRESET-SCOPE-ARMED:
+                       (cpu.adoc:350-365). Control CTRL-NDMRESET-SCOPE-ARMED:
                        the last routine pass before the pulse compared all
                        four true, and each written value differs from the RDL
                        reset value of its register.
@@ -172,15 +172,12 @@ Checks:
                        The (a) read-back is two 32-bit system-bus reads, one
                        per word of the pair, graded on the bus: each an AR of
                        size 4 to its word after the write's B, and an R beat
-                       whose lanes of that word carry the written word. The
-                       spec does not settle the result of a 64-bit debug
-                       system-bus read of the WDT: watchdog.adoc:19 narrows the
-                       64-bit port through an ``axi_dw_converter``, and
-                       otbn.adoc:53-55 says the AXI-to-AXI-Lite converter
-                       rejects non-modifiable accesses, which debug system-bus
-                       reads are (AxCACHE ``0b0000``, cpu.adoc:124-125). One
-                       64-bit read of the first pair is logged
-                       (OBS-WDT-SB64-READ) and not graded.
+                       whose lanes of that word carry the written word. A
+                       64-bit access to a WDT register pair is two 32-bit
+                       accesses, low word first, and is not atomic: the port
+                       narrowing marks each single-beat access modifiable
+                       (watchdog.adoc:19). One 64-bit read of the first pair
+                       is logged (OBS-WDT-SB64-READ) and not graded.
                        ``sberror`` of the write and of each read must be 0,
                        since only addresses outside the 64-byte register window
                        answer SLVERR (``hw/sys/sep/doc/watchdog.adoc:19``). The
@@ -189,7 +186,7 @@ Checks:
   CHK-IFU-AXCACHE    : every AR handshake on the PR-IFU tap (the IFU port of
                        the core, ``arvalid`` and ``arready`` high) in the whole
                        leaf carries ARCACHE ``0b1111``: instruction fetches
-                       carry ``0b1111`` (cpu.adoc:124). Control: at least one
+                       carry ``0b1111`` (cpu.adoc:125). Control: at least one
                        handshake per reset epoch.
   CHK-DBG-AXBURST, CHK-DBG-AXLOCK, CHK-DBG-AXQOS, CHK-DBG-AXCACHE:
                        every AW and AR that the debug-module system bus issues
@@ -342,7 +339,7 @@ WDT_STORE_LEG = "wdt_store"
 
 ROM_BASE = sym("SEP_BOOT_ROM_MEM_BASE_ADDR")
 # hw/sys/sep/doc/rom.adoc:7-10 (RESET_VEC is the Boot ROM base) and
-# hw/sys/sep/doc/cpu.adoc:245-246 (the TDR resets to the Boot ROM base): the first
+# hw/sys/sep/doc/cpu.adoc:252-253 (the TDR resets to the Boot ROM base): the first
 # CPU fetch after reset with the default TDR is at the boot ROM base.
 DEFAULT_RESET_PC = ROM_BASE
 ROM_WORDS = sym("SEP_BOOT_ROM_MEM_SIZE") // 8
@@ -432,10 +429,10 @@ DBG_ATTR = (
     ("CHK-DBG-AXQOS", "qos", 4, 0b0000, 0b0000),
     ("CHK-DBG-AXCACHE", "cache", 4, 0b1111, 0b0000),
 )
-# hw/sys/sep/doc/cpu.adoc:124: "Instruction fetches carry `0b1111`".
+# hw/sys/sep/doc/cpu.adoc:125: "Instruction fetches carry `0b1111`".
 IFU_ARCACHE = 0b1111
 DBG_ATTR_CITE = "EL2 PRM core complex signals, sb_axi_aw*/sb_axi_ar* hardwired (cpu.adoc:23)"
-NDM_SCOPE_CITE = "cpu.adoc:343-358, ndmreset resets the core complex only"
+NDM_SCOPE_CITE = "cpu.adoc:350-365, ndmreset resets the core complex only"
 
 # The mailbox address has bit 55 clear, so the SMU path delivers it non-secure.
 FILTER_CFG_OPEN = (
@@ -2551,7 +2548,7 @@ class sep_cpu_reset_entry_test(sep_base_test):
         ar64, r64 = wdt_rd[-1] if len(wdt_rd) == n_rd else (None, None)
         self.logger.info(
             "OBS-WDT-SB64-READ reg=%s ar_size=%s ar_len=%s rresp=%s rdata=%s sberror=%d "
-            "data=0x%016x (not settled: watchdog.adoc:19, otbn.adoc:53-55)",
+            "data=0x%016x (spec: two 32-bit reads, low word first, watchdog.adoc:19)",
             SBA_ACCESSES[0][0],
             "X" if ar64 is None else ar64.size,
             "X" if ar64 is None else ar64.len,

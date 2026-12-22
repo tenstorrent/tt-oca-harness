@@ -404,3 +404,30 @@ again in `cross_trigger_port_core`, so `busy_o` and `STATUS.BUSY` rise two
 after both state machines return to IDLE. Logic that samples `busy_o` within two
 cycles of a trigger on `ct_src_i`, or of the end of a handshake, sees the
 previous value.
+
+[[ctp-pad-controls]]
+=== Pad Controls
+
+<<ctp-pad-controls-table>> gives every pad control of an external CTP lane in
+each mode. The one-bit `CONFIG.MODE` of an external lane selects only wire-OR or
+point-to-point. The CTP registers each control, and each is 0 during reset. The
+controls marked "tied" are not CTP outputs: the Cross Trigger Network drives
+them to 0 in every mode. "Inverted" means inverted when `invert_i` is 1.
+
+[[ctp-pad-controls-table]]
+[cols="<20,<20,<30,<30",options="header"]
+.CTP pad controls per mode
+|===
+|Pad |Control |Wire-OR |Point-to-point
+
+|CT_Req_out |`dout_en` |stretched trigger pulse |1
+|CT_Req_out |`dout` |`invert_i` |request level, inverted
+|CT_Req_out |`din_en` |1 |0
+|CT_Req_in |`din_en` |0 |1
+|CT_Req_in |`dout`, `dout_en` |0 (tied) |0 (tied)
+|CT_Ack_in |`din_en` |0 |1
+|CT_Ack_in |`dout`, `dout_en` |0 (tied) |0 (tied)
+|CT_Ack_out |`dout_en` |0 |1
+|CT_Ack_out |`dout` |0 |acknowledge level, inverted
+|CT_Ack_out |`din_en` |0 (tied) |0 (tied)
+|===

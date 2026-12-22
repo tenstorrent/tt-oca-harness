@@ -15,10 +15,12 @@ model of the staged data and the fabric taps:
                   STATUS.ERROR and ERROR_CODE.BUS_ERROR only, and the recovery
                   copy after it lands exactly (``secure_dma.adoc``, ERROR_CODE
                   BUS_ERROR: the bus transfer returned an error).
-* CHK-DMA-ALIAS   alias source and destination copy as their direct twins; the
-                  directed direct copy; the alias write to the extension top
-                  word reaches PR-EXT at 0x3FFF_FFF8, the port answers DECERR and
-                  the DMA reports a bus error.
+* CHK-DMA-ALIAS   alias source and destination copy as their direct twins, and
+                  the raw DMA request (PR-DMA-RAW) issues the alias addresses;
+                  the directed direct copy; the alias write to the extension top
+                  word leaves the DMA at its alias address, reaches PR-EXT at
+                  0x3FFF_FFF8, the port answers DECERR and the DMA reports a
+                  bus error.
 * CHK-DMA-USER    the source-ID stack over the SMU window word refuses the DMA
                   write only at a non-zero source ID with NS 1, and its
                   permission flip admits it; every DMA beat on PR-OUT carries
@@ -29,7 +31,7 @@ model of the staged data and the fabric taps:
 * CHK-CPU-SRC-ID  AxUSER[3:0] of those SMU-path DMA beats and of the CPU store
                   equals SEP's ID, 0xF (``doc/integrator/src/smu-composition.adoc``,
                   SEP row), and AxUSER[11:4] is 0 (reserved, driven as 0 on
-                  ``smu_axi_out``, ``smu-composition.adoc:207-208``); the line
+                  ``smu_axi_out``, ``smu-composition.adoc:212-213``); the line
                   gives the values seen and the beat count.
 * CHK-DMA-EP-REG  SCRATCH[0], SPI CSID and SEP_SW_DEBUG at a fixed address in
                   both directions; the SW_RESET_N read: the DMA copy and the
@@ -76,8 +78,11 @@ model of the staged data and the fabric taps:
                   reaches ``sep_crypto``, which holds the mailbox
                   (``hw/sys/sep/doc/assets/sep_axi_connectivity.svg:130``,
                   ``hw/sys/sep/doc/fabric.adoc:94``), so the run ends DONE with
-                  no error, raises the DMA interrupt, and the destination holds
-                  the STATUS word the CPU read before the GO.
+                  no error, raises the DMA interrupt, the DMA master tap shows
+                  the AR at the STATUS address, and the destination holds the
+                  STATUS word the CPU read before the GO.
+                  CTRL-DMA-KM-SRC-STAGED fails the leaf unless the CPU read of
+                  the staged destination is the complement of that word.
 * CHK-DMA-KM-MBOX a DMA write and a DMA read of the Key Manager mailbox
                   ``SEP_IRQ_ENABLE`` word answer OKAY: the ``sep_crypto`` reach
                   that CHK-DMA-KM-SRC grades for a DMA read of the mailbox
@@ -140,10 +145,11 @@ USER values the DMA master receives (secure DMA response USER tap). No contract
 gives BUSER or RUSER a meaning on the SMU port (``smu-composition.adoc``, USER
 signals).
 
-The model of every expected value is the stimulus itself (the seeded words the
-firmware stages) and the RDL field layout; no expected value is read from the
-DUT. cpu run mode, ``+skip_fuse_sense``, BH-SMC through the SMC aperture
-plusargs of the testlist entry. The firmware resets and brings up the entropy
+Expected values come from the stimulus (the seeded words the firmware stages)
+and the RDL field layout. Where the source is a live DUT register (KM mailbox,
+boot ROM, DMA CSR), the check grades a relation to the CPU (LSU) read of that
+word before the GO, not an absolute value. cpu run mode, ``+skip_fuse_sense``,
+BH-SMC through the SMC aperture plusargs of the testlist entry. The firmware resets and brings up the entropy
 stack, with the internal DRBG on streams 0 and 1 and the external source on
 stream 2; the test drives the raw noise of the ring oscillators
 (``start_esrc_noise_driver``), which needs ``+esrc_noise_force``, and the pool
@@ -190,7 +196,6 @@ from env.sep_fabric_common import (
 from env.sep_fabric_tap import (
     AXPROT_DMA,
     AXPROT_LSU,
-    SepFabricTap,
     check_axprot,
     start_taps,
     stop_taps,
@@ -304,6 +309,7 @@ FILT_IN0_CFG = sym("INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_0__FILTER_CONFIG_REG_AD
 # The not-connected targets of the firmware (ROM_BASE, DMA_CSR_WORD).
 NC_ROM = sym("SEP_BOOT_ROM_MEM_BASE_ADDR")
 NC_DMA_CSR = SECURE_DMA.addr("ENABLED_MEMORY_RANGE_LIMIT")
+KM_MBOX_STATUS = sym("KM_MAILBOX_SEP_SEP_STATUS_REG_ADDR")
 KM_MBOX_IRQ_ENABLE = sym("KM_MAILBOX_SEP_SEP_IRQ_ENABLE_REG_ADDR")
 IRQ_DONE = agg_from_pic(PIC_DMA_DONE)
 IRQ_ERROR = agg_from_pic(PIC_DMA_ERROR)
@@ -1096,6 +1102,9 @@ class sep_fabric_dma_endpoint_matrix_test(sep_base_test):
             and r["dst"] == LOCAL_ALIAS + p["pa_od"]
         )
         assert ok, f"CHK-DMA-ALIAS FAIL: alias copy {text} expect sum=0x{exp:08x}"
+        raw_ar, raw_aw = self._raw_first(
+            "alias_copy", LOCAL_ALIAS + p["pa_os"], LOCAL_ALIAS + p["pa_od"]
+        )
         self.logger.info(
             "CTRL-DMA-ALIAS LOG: direct source 0x%08x read by the LSU sum=0x%08x expect=0x%08x",
             SRAM + p["pa_os"],
@@ -1103,10 +1112,13 @@ class sep_fabric_dma_endpoint_matrix_test(sep_base_test):
             exp,
         )
         self.logger.info(
-            "CHK-DMA-ALIAS PASS: form=alias alias=0x%08x direct=0x%08x data_ok=1 side=src,dst len=%d",
+            "CHK-DMA-ALIAS PASS: form=alias alias=0x%08x direct=0x%08x data_ok=1 side=src,dst len=%d "
+            "raw_ar=0x%08x raw_aw=0x%08x",
             LOCAL_ALIAS + p["pa_os"],
             SRAM + p["pa_os"],
             p["pa_len"],
+            raw_ar,
+            raw_aw,
         )
 
         leg_i = self._leg_index("alias_ext_top")
@@ -1116,6 +1128,7 @@ class sep_fabric_dma_endpoint_matrix_test(sep_base_test):
             f"CHK-DMA-ALIAS FAIL: alias write to 0x{EXT_TOP_ALIAS:x}: PR-EXT aw {[b.fmt() for b in aws]}, "
             f"expected first at 0x{EXT_TOP_WORD:x}"
         )
+        _, raw_aw = self._raw_first("alias_ext_top", None, EXT_TOP_ALIAS)
         rep = self._port_reply(leg_i, "b")
         assert rep and self._bus_error(r), (
             f"CHK-DMA-ALIAS FAIL: alias_ext_top port_resp={[b.resp for b in self._beats('PR-EXT-RSP', leg_i, 'b')]} "
@@ -1132,10 +1145,40 @@ class sep_fabric_dma_endpoint_matrix_test(sep_base_test):
             r["ec"],
         )
         self.logger.info(
-            "CHK-DMA-ALIAS PASS: form=alias alias=0x%08x direct=0x%08x data_ok=na seen=PR-EXT recovery_ok=1",
+            "CHK-DMA-ALIAS PASS: form=alias alias=0x%08x direct=0x%08x data_ok=na seen=PR-EXT recovery_ok=1 "
+            "raw_aw=0x%08x",
             EXT_TOP_ALIAS,
             EXT_TOP_WORD,
+            raw_aw,
         )
+
+    def _raw_first(self, leg: str, ar_addr: int | None, aw_addr: int) -> tuple[int | None, int]:
+        """The first raw DMA AR and AW address of a leg, before the local alias remap.
+
+        Each graded channel needs at least one handshake in the leg, and its
+        first address lies in the 8-byte bus word of the alias address the
+        firmware programmed: the first beat of a burst carries the byte at the
+        start address (AMBA AXI, IHI 0022, burst addressing). A DMA that
+        issues the direct twin address in place of the alias address shows
+        the direct twin on every tap; only PR-DMA-RAW tells it apart, because
+        after the remap both give the same bus.
+        """
+        leg_i = self._leg_index(leg)
+        got = {}
+        for ch, want in (("ar", ar_addr), ("aw", aw_addr)):
+            if want is None:
+                got[ch] = None
+                continue
+            beats = self._beats("PR-DMA-RAW", leg_i, ch)
+            first = beats[0].addr if beats else None
+            ok = first is not None and (first & ~7) == (want & ~7)
+            assert ok, (
+                f"CHK-DMA-ALIAS FAIL: {leg} raw DMA {ch} count={len(beats)} "
+                f"first={'none' if not beats else ('X' if first is None else hex(first))} "
+                f"expect=0x{want:08x} (bus word 0x{want & ~7:08x}) on PR-DMA-RAW"
+            )
+            got[ch] = first
+        return got["ar"], got["aw"]
 
     def _filter_sum(self, entries) -> int:
         """FNV over the FILTER_CONFIG field bits as written (data_bus_width reads 3).
@@ -1232,7 +1275,7 @@ class sep_fabric_dma_endpoint_matrix_test(sep_base_test):
         # Transaction Routing); the AP path sets OTHERS, graded on all AxUSER
         # bits, and the SMU path sets SEP's ID: SepSrcIdGrade grades it as 0xF and
         # one value on every SMU-path beat, with AxUSER[11:4] 0. The SMC
-        # aperture keeps the initiator's source ID (fabric.adoc:329), so the
+        # aperture keeps the initiator's source ID (fabric.adoc:330), so the
         # DMA beats on PR-SMC give the AxUSER the DMA master drives, and the
         # SMU-path beats are graded against that measured value.
         smc = [
@@ -1287,7 +1330,7 @@ class sep_fabric_dma_endpoint_matrix_test(sep_base_test):
             f"CHK-DMA-USER FAIL: SMU-path source ID over the DMA beats and the CPU store: {why}"
         )
         self.sep_src_id = grade.value()
-        self.logger.info("%s", grade.chk_line())
+        self.logger.info("%s", grade.chk_line(min_nonzero_issued=0))
         self.logger.info("CHK-DMA-USER PASS: probe=PR-OUT path=smu src_id %s", grade.summary())
         self.logger.info(
             "CHK-DMA-USER PASS: dst=smu stack_bus_error=%d dma_status=0x%08x error_code=0x%08x "
@@ -1797,21 +1840,39 @@ class sep_fabric_dma_endpoint_matrix_test(sep_base_test):
         which holds the Key Manager mailbox (hw/sys/sep/doc/fabric.adoc:94), so the
         run ends DONE with no error and the destination, staged at the
         complement, holds the word that the CPU read from STATUS before the GO.
+        The DMA master tap shows the leg's AR at the STATUS address, so a copy
+        from another word cannot pass.
         """
         _t_go, t_irq = self._go_and_irq(leg_i)
-        ok = t_irq is not None and self._done_ok(r) and "src_v" in r and r["dst"] == r["src_v"]
+        assert "src_v" in r and "staged" in r, (
+            f"CHK-DMA-KM-SRC FAIL: {text}; the record has no src_v or staged value"
+        )
+        vals = f"cpu_value=0x{r['src_v']:08x} staged=0x{r['staged']:08x} dst_value=0x{r['dst']:08x}"
+        # A lost staging write leaves the destination at an earlier value, which
+        # could equal the CPU value and pass a DMA that moves nothing.
+        if r["staged"] != (~r["src_v"] & 0xFFFF_FFFF):
+            msg = (
+                f"CTRL-MISSING DMA-KM-SRC-STAGED: {vals}; expected staged equal to the "
+                "complement of cpu_value"
+            )
+            self.logger.error(msg)
+            raise AssertionError(msg)
+        self.logger.info("CTRL-DMA-KM-SRC-STAGED seen: %s", vals)
+        at_word = [b for b in self._dma_ev(leg_i).ar if b.addr == KM_MBOX_STATUS]
+        ok = t_irq is not None and self._done_ok(r) and r["dst"] == r["src_v"] and at_word
         assert ok, (
-            f"CHK-DMA-KM-SRC FAIL: {text}; expected DONE with no error, a DMA interrupt and the "
-            "destination equal to the CPU read of STATUS"
+            f"CHK-DMA-KM-SRC FAIL: {text} dma_ar_at_word={len(at_word)}; expected DONE with no "
+            f"error, a DMA interrupt, a DMA AR at 0x{KM_MBOX_STATUS:08x} and the destination "
+            "equal to the CPU read of STATUS"
         )
         self.logger.info(
             "CHK-DMA-KM-SRC PASS: target=km_src end=%s dma_status=0x%08x error_code=0x%08x "
-            "src_value=0x%08x dst_value=0x%08x irq=1",
+            "%s dma_ar_at_word=%d irq=1",
             end,
             r["st"],
             r["ec"],
-            r["src_v"],
-            r["dst"],
+            vals,
+            len(at_word),
         )
         self._recovery_after("nc_km_src")
 
@@ -2113,9 +2174,11 @@ class sep_fabric_dma_endpoint_matrix_test(sep_base_test):
             "PR-SMC",
             "PR-ROM",
             "PR-DMACSR",
+            "PR-DMA-RAW",
         )
-        # CHK-DMA-AXPROT: the AxPROT the DMA master drives, before its window remap.
-        self.dma_raw = SepFabricTap("PR-DMA-RAW").start()
+        # CHK-DMA-AXPROT and CHK-DMA-ALIAS: the AxPROT and address the DMA
+        # master drives, before its local alias remap.
+        self.dma_raw = self.taps["PR-DMA-RAW"]
         # The DMA master request and B response after the alias remap.
         self.dma_tap = SepDmaTap().start()
         mons = [
@@ -2155,7 +2218,6 @@ class sep_fabric_dma_endpoint_matrix_test(sep_base_test):
                 except AssertionError as exc:
                     self.pool_feed_err = self.pool_feed_err or str(exc)
             await stop_taps(self.taps)
-            await self.dma_raw.stop()
             await self.dma_tap.stop()
         assert self.sb.fw_done and self.sb.fw_pass, "firmware did not complete with PASS"
         on = self.rd(cocotb.top.ext_port_rsp_on_o)

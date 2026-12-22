@@ -40,7 +40,10 @@
 // on exactly ONE outstanding transaction in that direction, which is
 // unambiguous by construction. The register drivers are strictly serial, so the
 // gate costs no cell; pipelined firmware traffic is sampled only where it
-// happens to be serial. A missed sample is a missed hit, never a false one.
+// happens to be serial. The SPI command queue copy is the one exception: it
+// pairs the AW and the last W beat of a single-beat COMMAND write in bus
+// order, which AXI fixes for W bursts, and its B by ID, so it also takes
+// pipelined writes. A missed sample is a missed hit, never a false one.
 //
 // Encodings come from the generated register headers (`sep_reg.svh`, and
 // `km_csr_reg.svh` and `km_drbg_sampler_reg.svh` for the Key Manager) and the
@@ -387,8 +390,9 @@ module sep_fcov (
   input wire [30:0]          dmi_rst_vec_i,     // reset-vector TDR, bits 31:1
   // u_sep_wdt_wrap adapter stages.
   input sep_pkg::sep_32_32_6_12_axi_req_t  wdt_axi_req_i,
-  input sep_pkg::sep_32_32_6_12_axi_req_t  wdt_axi_off_req_i,
   input sep_pkg::sep_32_32_6_12_axi_resp_t wdt_axi_resp_i,
+  input sep_pkg::sep_32_64_6_12_axi_req_t  wdt_axi_off_req_i,
+  input sep_pkg::sep_32_64_6_12_axi_resp_t wdt_axi_off_resp_i,
   input sep_pkg::sep_32_32_axil_req_t      wdt_axil_req_i,
   input sep_pkg::sep_32_32_axil_resp_t     wdt_axil_resp_i,
   input tlul_pkg::tl_h2d_t                 wdt_tl_h2d_i,
@@ -895,14 +899,14 @@ module sep_fcov (
   localparam logic [31:0] AbrStValid = ABR_REG_MLDSA_STATUS_VALID_MASK;
 
   // ML-KEM is a separate register block in the same aperture: its own CTRL and
-  // STATUS, so a ML-DSA command can never score an ML-KEM cell. Offsets from
-  // the adams-bridge abr_reg.rdl MLKEM block.
-  localparam logic [31:0] KemCtrl = AbrBase + 32'h9010;
-  localparam logic [31:0] KemStatus = AbrBase + 32'h9014;
+  // STATUS, so a ML-DSA command can never score an ML-KEM cell.
+  localparam logic [31:0] KemCtrl = ABR_MLKEM_CTRL_REG_ADDR;
+  localparam logic [31:0] KemStatus = ABR_MLKEM_STATUS_REG_ADDR;
+  localparam logic [31:0] KemCtrlCmdMask = ABR_REG_MLKEM_CTRL_CTRL_MASK;
   localparam logic [31:0] KemCmdKeygen = 32'h1;  // MLKEM_CTRL.CTRL = KEYGEN
   localparam logic [31:0] KemCmdEncaps = 32'h2;  // MLKEM_CTRL.CTRL = ENCAPS
   localparam logic [31:0] KemCmdDecaps = 32'h3;  // MLKEM_CTRL.CTRL = DECAPS
-  localparam logic [31:0] KemStValid = 32'h2;  // MLKEM_STATUS.VALID
+  localparam logic [31:0] KemStValid = ABR_REG_MLKEM_STATUS_VALID_MASK;
 
   // AES CTRL_SHADOWED / STATUS (OpenTitan aes_reg_pkg via sep_reg.svh).
   localparam logic [1:0] AesOpEnc = 2'b01;
@@ -987,14 +991,6 @@ module sep_fcov (
   localparam logic [7:0] KmCmdGenerate = 8'h22;
   localparam logic [7:0] KmCmdTransfer = 8'h24;
   localparam logic [7:0] KmCmdOtpLock = 8'h28;
-  localparam logic [7:0] KmDestHmac = 8'h01;
-  localparam logic [7:0] KmDestKmac = 8'h02;
-  localparam logic [7:0] KmDestAes = 8'h04;
-  localparam logic [7:0] KmDestOtbn = 8'h08;
-  localparam logic [7:0] KmDestAbrMldsaSeed = 8'h10;
-  localparam logic [7:0] KmDestAbrMlkemSeedD = 8'h20;
-  localparam logic [7:0] KmDestAbrMlkemSeedZ = 8'h40;
-  localparam logic [7:0] KmDestAbrMlkemMsg = 8'h80;
 
   localparam logic [1:0] AxiOkay = 2'b00;
   localparam int unsigned PageShift = 12;  // traffic_filter.sv compares [.:12]
@@ -1497,9 +1493,12 @@ module sep_fcov (
       ((rd_data & KemStValid) != 32'h0);
   wire kem_status_clear = rd_ev && (ar_addr_q == KemStatus) &&
       ((rd_data & KemStValid) == 32'h0);
-  wire kem_keygen = wr_ev && (aw_addr_q == KemCtrl) && (wr_data[2:0] == KemCmdKeygen[2:0]);
-  wire kem_encaps = wr_ev && (aw_addr_q == KemCtrl) && (wr_data[2:0] == KemCmdEncaps[2:0]);
-  wire kem_decaps = wr_ev && (aw_addr_q == KemCtrl) && (wr_data[2:0] == KemCmdDecaps[2:0]);
+  wire kem_keygen = wr_ev && (aw_addr_q == KemCtrl) &&
+      ((wr_data & KemCtrlCmdMask) == KemCmdKeygen);
+  wire kem_encaps = wr_ev && (aw_addr_q == KemCtrl) &&
+      ((wr_data & KemCtrlCmdMask) == KemCmdEncaps);
+  wire kem_decaps = wr_ev && (aw_addr_q == KemCtrl) &&
+      ((wr_data & KemCtrlCmdMask) == KemCmdDecaps);
   logic kem_keygen_q, kem_encaps_q, kem_decaps_q;
   logic kem_keygen_armed_q, kem_encaps_armed_q, kem_decaps_armed_q;
   wire  kem_keygen_done = kem_status_valid && kem_keygen_q && kem_keygen_armed_q;
@@ -1572,9 +1571,8 @@ module sep_fcov (
   wire km_wipe = wr_ev && (aw_addr_q == SEP_CPU_CTRL_KM_WIPE_CTRL_REG_ADDR) &&
       wr_strb[0] && wr_data[0];
   // KM_SW_RST_N as last written or read back. SW_RESET_N resets with
-  // sep_reset_n, which the sampler cannot see; the tracker follows the cold
-  // reset only, so a warm reset can leave it stale at 1 and miss a release,
-  // never invent one.
+  // sep_reset_n (hw/sys/sep/doc/clk_rst.adoc, boot-qualified SEP reset), so
+  // the tracker takes the reset value while sep_reset_n_i is low.
   localparam logic KmSwRstDefault = 1'(SEP_RESET_CTRL_SW_RESET_N_REG_DEFAULT &
                                        SEP_RESET_CTRL_SW_RESET_N_KM_SW_RST_N_MASK);
   logic km_sw_rst_n_q;
@@ -1585,7 +1583,7 @@ module sep_fcov (
   wire  km_swrst_rel = km_swrst_wr && wr_data[0] && !km_sw_rst_n_q;
 
   always_ff @(posedge clk_i) begin
-    if (in_reset) km_sw_rst_n_q <= KmSwRstDefault;
+    if (in_reset || (sep_reset_n_i === 1'b0)) km_sw_rst_n_q <= KmSwRstDefault;
     else if (km_swrst_wr) km_sw_rst_n_q <= wr_data[0];
     else if (km_swrst_rd) km_sw_rst_n_q <= rd_data[0];
   end
@@ -1596,7 +1594,7 @@ module sep_fcov (
   wire [3:0] dma_opcode_w = (wr_data & SECURE_DMA_CONTROL_OPCODE_MASK) >>
       SECURE_DMA_CONTROL_OPCODE_SHIFT;
   // The engine takes OPCODE at the first start of a transfer and keeps it for
-  // its later chunks (hw/sys/sep/doc/dma.adoc:85-86). A GO with
+  // its later chunks (hw/sys/sep/doc/dma.adoc:86-87). A GO with
   // INITIAL_TRANSFER 0 carries the opcode of the last GO with INITIAL_TRANSFER
   // 1 since reset (its own opcode when there was none).
   wire dma_go_init = dma_go && ((wr_data & SECURE_DMA_CONTROL_INITIAL_TRANSFER_MASK) != 32'h0);
@@ -1968,21 +1966,182 @@ module sep_fcov (
   // An accepted command: legal, READY at the issue clock, CSID 0.
   wire sc_accept = sw_cmd && sc_legal && !si_cb_q && (spi_csid_q == 32'h0);
 
+  // --- SPI host: COMMAND writes in bus order -----------------------------
+  // The command queue copy takes a COMMAND write on the clock its AW and W
+  // pair, before its B: the host can run a short frame (CLKDIV 0, a few sck
+  // cycles) before that B returns.
+  // CSID and CONFIGOPTS are taken as of their own B.
+  // W bursts follow AW order, so the last beat
+  // of the oldest W burst without an AW pairs with the oldest AW without a W,
+  // at any number of outstanding writes; a COMMAND is taken only from a
+  // single-beat write. Each AW takes a tag, and a B retires the oldest
+  // outstanding AW with its ID. After a list overflow, a tag still in use, or
+  // a reset of the LSU counts, no COMMAND is taken until the bus is quiet.
+  localparam int CwN = 8;
+  typedef sep_pkg::sep_32_64_3_12_axi_id_t cw_id_t;
+  logic [31:0] cw_aw_addr_q [CwN];  // AWs without a W, oldest first
+  logic [3:0]  cw_aw_tag_q  [CwN];
+  logic [7:0]  cw_aw_len_q  [CwN];
+  logic [3:0]  cw_aw_n_q;
+  logic [63:0] cw_w_data_q  [CwN];  // last beats of W bursts without an AW, oldest first
+  logic [7:0]  cw_w_strb_q  [CwN];
+  logic [3:0]  cw_w_n_q;
+  cw_id_t      cw_ob_id_q   [CwN];  // AWs without a B, oldest first
+  logic [3:0]  cw_ob_tag_q  [CwN];
+  logic [3:0]  cw_ob_n_q;
+  logic [3:0]  cw_tag_q;            // tag of the next AW
+  logic        cw_lost_q;           // the lists may not match the bus
+  logic [5:0]  cw_bal_q;            // AWs less W bursts, two's complement
+  logic [5:0]  cw_obc_q;            // AWs less Bs
+
+  wire cw_w_end = w_hs && (lsu_req_i.w.last === 1'b1);  // last beat of a W burst
+  wire cw_aw_pair_w = aw_hs && (cw_w_n_q != 4'd0);       // AW pairs with the oldest W
+  wire cw_w_pair_aw = cw_w_end && (cw_aw_n_q != 4'd0);   // W pairs with the oldest AW
+  wire cw_both = aw_hs && cw_w_end && !cw_aw_pair_w && !cw_w_pair_aw;
+  wire cw_aw_add = aw_hs && !cw_aw_pair_w && !cw_both;
+  wire cw_w_add = cw_w_end && !cw_w_pair_aw && !cw_both;
+  // An AW whose tag an outstanding write still holds.
+  logic cw_tag_busy;
+  always_comb begin
+    cw_tag_busy = 1'b0;
+    for (int i = 0; i < CwN; i++)
+    if ((4'(i) < cw_ob_n_q) && (cw_ob_tag_q[i] == cw_tag_q)) cw_tag_busy = 1'b1;
+  end
+  wire cw_quiet = (cw_bal_q == 6'd0) && (cw_obc_q == 6'd0) && !aw_hs && !w_hs && !b_hs;
+
+  // The pair of this clock: its address, data and tag.
+  wire        cw_pair = !cw_lost_q && !lsu_clear && !(aw_hs && cw_tag_busy) &&
+      (cw_aw_pair_w || cw_w_pair_aw || cw_both);
+  wire [31:0] cw_p_addr = cw_w_pair_aw ? cw_aw_addr_q[0] : lsu_aw_addr_i;
+  wire [63:0] cw_p_data = cw_aw_pair_w ? cw_w_data_q[0] : lsu_w_data_i;
+  wire [7:0]  cw_p_strb = cw_aw_pair_w ? cw_w_strb_q[0] : lsu_w_strb_i;
+  wire [3:0]  cw_p_tag = cw_w_pair_aw ? cw_aw_tag_q[0] : cw_tag_q;
+  wire [7:0]  cw_p_len = cw_w_pair_aw ? cw_aw_len_q[0] : lsu_req_i.aw.len;
+
+  // The B of this clock: the oldest outstanding AW with its ID.
+  logic       cw_b_v;
+  logic [3:0] cw_b_tag, cw_b_idx;
+  always_comb begin
+    cw_b_v   = 1'b0;
+    cw_b_tag = '0;
+    cw_b_idx = '0;
+    for (int i = 0; i < CwN; i++) begin
+      if (!cw_b_v && b_hs && !cw_lost_q && !lsu_clear && (4'(i) < cw_ob_n_q) &&
+          (cw_ob_id_q[i] == lsu_resp_i.b.id)) begin
+        cw_b_v   = 1'b1;
+        cw_b_tag = cw_ob_tag_q[i];
+        cw_b_idx = 4'(i);
+      end
+    end
+  end
+  wire cw_b_ok = cw_b_v && (lsu_b_resp_i == AxiOkay);
+  wire cw_b_bad = cw_b_v && (lsu_b_resp_i != AxiOkay);
+
+  always_ff @(posedge clk_i) begin
+    if (lsu_clear) begin
+      cw_bal_q <= '0;
+      cw_obc_q <= '0;
+    end else begin
+      // A W burst may lawfully end before its AW, so the balance goes below
+      // zero for a while and is not clamped. A W burst or an AW of a write
+      // that a reset cut leaves the balance wrong for good, and cw_lost_q
+      // then stays set: a missed hit, never a false one.
+      cw_bal_q <= cw_bal_q + 6'(aw_hs) - 6'(cw_w_end);
+      cw_obc_q <= cw_obc_q + 6'(aw_hs) - 6'(b_hs && ((cw_obc_q != 6'd0) || aw_hs));
+    end
+    if (lsu_clear || (cw_lost_q && cw_quiet)) begin
+      cw_aw_n_q <= '0;
+      cw_w_n_q  <= '0;
+      cw_ob_n_q <= '0;
+      cw_lost_q <= lsu_clear;
+      if (lsu_clear) cw_tag_q <= '0;
+    end else if (!cw_lost_q) begin
+      logic [4:0] an, wn, on;
+      an = 5'(cw_aw_n_q);
+      wn = 5'(cw_w_n_q);
+      on = 5'(cw_ob_n_q);
+      if (cw_w_pair_aw) begin
+        for (int i = 0; i < CwN - 1; i++) begin
+          cw_aw_addr_q[i] <= cw_aw_addr_q[i+1];
+          cw_aw_tag_q[i]  <= cw_aw_tag_q[i+1];
+          cw_aw_len_q[i]  <= cw_aw_len_q[i+1];
+        end
+        an = an - 5'd1;
+      end
+      if (cw_aw_pair_w) begin
+        for (int i = 0; i < CwN - 1; i++) begin
+          cw_w_data_q[i] <= cw_w_data_q[i+1];
+          cw_w_strb_q[i] <= cw_w_strb_q[i+1];
+        end
+        wn = wn - 5'd1;
+      end
+      if (cw_b_v) begin
+        for (int i = 0; i < CwN - 1; i++) begin
+          if (4'(i) >= cw_b_idx) begin
+            cw_ob_id_q[i]  <= cw_ob_id_q[i+1];
+            cw_ob_tag_q[i] <= cw_ob_tag_q[i+1];
+          end
+        end
+        on = on - 5'd1;
+      end
+      if (cw_aw_add && (an < 5'(CwN))) begin
+        cw_aw_addr_q[an[2:0]] <= lsu_aw_addr_i;
+        cw_aw_tag_q[an[2:0]]  <= cw_tag_q;
+        cw_aw_len_q[an[2:0]]  <= lsu_req_i.aw.len;
+      end
+      if (cw_w_add && (wn < 5'(CwN))) begin
+        cw_w_data_q[wn[2:0]] <= lsu_w_data_i;
+        cw_w_strb_q[wn[2:0]] <= lsu_w_strb_i;
+      end
+      if (aw_hs && (on < 5'(CwN))) begin
+        cw_ob_id_q[on[2:0]]  <= lsu_req_i.aw.id;
+        cw_ob_tag_q[on[2:0]] <= cw_tag_q;
+      end
+      an = an + 5'(cw_aw_add);
+      wn = wn + 5'(cw_w_add);
+      on = on + 5'(aw_hs);
+      if (aw_hs) cw_tag_q <= cw_tag_q + 4'd1;
+      cw_aw_n_q <= an[3:0];
+      cw_w_n_q  <= wn[3:0];
+      cw_ob_n_q <= on[3:0];
+      cw_lost_q <= (an > 5'(CwN)) || (wn > 5'(CwN)) || (on > 5'(CwN)) ||
+          (aw_hs && cw_tag_busy);
+    end
+  end
+
+  // A paired single-beat COMMAND that the queue copy takes: legal, READY on
+  // the pair clock, CSID 0.
+  wire        cw_cmd = cw_pair && (cw_p_len == 8'd0) && hit4(cw_p_addr, cw_p_strb, SpiCommand);
+  wire [31:0] cw_cmd_d = word4(cw_p_data, SpiCommand);
+  wire [19:0] cw_len = 20'(fld(cw_cmd_d, SPI_CONTROLLER_COMMAND_LEN_MASK,
+                               SPI_CONTROLLER_COMMAND_LEN_SHIFT));
+  wire        cw_csaat = (cw_cmd_d & SPI_CONTROLLER_COMMAND_CSAAT_MASK) != 32'h0;
+  wire [1:0]  cw_speed = 2'(fld(cw_cmd_d, SPI_CONTROLLER_COMMAND_SPEED_MASK,
+                                SPI_CONTROLLER_COMMAND_SPEED_SHIFT));
+  wire [1:0]  cw_dir = 2'(fld(cw_cmd_d, SPI_CONTROLLER_COMMAND_DIRECTION_MASK,
+                              SPI_CONTROLLER_COMMAND_DIRECTION_SHIFT));
+  wire        cw_accept = cw_cmd && (cw_speed != 2'd3) &&
+      !((cw_dir == SpiDirBidir) && (cw_speed != 2'd0)) && !s_cb && (spi_csid_q == 32'h0);
+
   // Last accepted command, and a CONFIGOPTS write since the last command.
   logic sp_v_q, sp_csaat_q;
   logic [1:0] sp_speed_q, sp_dir_q;
   logic       cfg_new_q;
 
   // --- SPI host: command queue copy and frames ---------------------------
-  // Each accepted command is queued with the owner flag at its write. A
-  // frame (chip select low to high) takes commands from the head up to the
-  // first one with CSAAT = 0. The frame gate holds when the leading sck
-  // edges of the frame equal the sum of the segment cycles.
+  // Each accepted command is queued with the owner flag at its pair clock,
+  // and stays pending until its B. A frame (chip select low to high) takes
+  // commands from the head up to the first one with CSAAT = 0, pending or
+  // not. The frame gate holds when the leading sck edges of the frame equal
+  // the sum of the segment cycles.
   logic [19:0] sq_len_q   [SpiQ];
   logic        sq_csaat_q [SpiQ];
   logic [1:0]  sq_speed_q [SpiQ];
   logic [1:0]  sq_dir_q   [SpiQ];
   logic        sq_own_q   [SpiQ];
+  logic [31:0] sq_cfg_q   [SpiQ];  // CONFIGOPTS taken with the COMMAND
+  logic        sq_pend_q  [SpiQ];  // the B of the COMMAND write has not returned
+  logic [3:0]  sq_tag_q   [SpiQ];  // tag of the COMMAND write
   logic [4:0]  sq_n_q;
   logic [3:0]  sq_idle_q;
 
@@ -2016,21 +2175,130 @@ module sep_fcov (
   logic sck_q, mosi_q, cs_low_q;
   logic [31:0] fr_clk_q, fr_edges_q, fr_lead_q, fr_last_q, fr_lastlead_q, fr_minper_q;
   logic [1:0] fr_kind_q;  // last sck edge: 0 none, 1 leading, 2 trailing
+  // The running segment of the head frame: the first segment whose summed
+  // sck cycles exceed the leading edges of the frame so far; segment 0
+  // outside a frame.
+  logic [4:0]  fr_seg;
+  logic        fr_seg_v;
+  always_comb begin
+    logic [31:0] cum;
+    logic        term;
+    cum = '0;
+    term = 1'b0;
+    fr_seg = '0;
+    fr_seg_v = 1'b0;
+    for (int i = 0; i < SpiQ; i++) begin
+      if (!term && !fr_seg_v && (5'(i) < sq_n_q)) begin
+        cum += seg_cyc(sq_len_q[i], sq_speed_q[i], sq_dir_q[i]);
+        if (!fr_on_q || (cum > fr_edges_q)) begin
+          fr_seg = 5'(i);
+          fr_seg_v = 1'b1;
+        end
+        if (!sq_csaat_q[i]) term = 1'b1;
+      end
+    end
+  end
   logic fr_chg_lead_q, fr_chg_trail_q;
-  logic [31:0] fr_cfg_q;  // CONFIGOPTS at the chip-select fall
+  logic [31:0] fr_cfg_q;  // CONFIGOPTS of the head command at the chip-select fall
+  logic [31:0] gap_cfg_q;  // CONFIGOPTS of the last command of the frame that ended
   logic [31:0] gap_q;
   logic        gap_v_q;
 
   wire fr_start = !fr_on_q && cs_low;
   wire fr_end = fr_on_q && !cs_low;
-  // Queue count after the pop of a finished frame (a frame whose commands
-  // do not end with CSAAT = 0 empties the copy), the push of an accepted
-  // command, and the clears.
-  wire [4:0] sq_popped = fr_end ? (fr_term ? (sq_n_q - fr_k) : 5'd0) : sq_n_q;
-  wire sq_push = sc_accept && (sq_popped < 5'(SpiQ));
-  wire sq_idle_run = cs_high && !s_act && (s_cmdqd == 4'd0) && !sc_accept;
-  wire [4:0] sq_n_nxt = ((sw_ctrl && new_swrst) || (sq_idle_run && (sq_idle_q == 4'd8))) ? 5'd0 :
-      (sq_popped + (sq_push ? 5'd1 : 5'd0));
+  // Queue copy next state, in this order: the pop of a finished frame (a
+  // frame whose commands do not end with CSAAT = 0 empties the copy); for a
+  // B of a pending entry, the end of its pending state when OKAY and its
+  // removal otherwise; the push of an accepted command; the clears. A B whose
+  // entry a frame has popped changes nothing.
+  logic sq_pend_any;
+  always_comb begin
+    sq_pend_any = 1'b0;
+    for (int i = 0; i < SpiQ; i++) if ((5'(i) < sq_n_q) && sq_pend_q[i]) sq_pend_any = 1'b1;
+  end
+  wire sq_idle_run = cs_high && !s_act && (s_cmdqd == 4'd0) && !cw_accept && !sq_pend_any;
+  wire sq_clear = (sw_ctrl && new_swrst) || (sq_idle_run && (sq_idle_q == 4'd8)) ||
+      ((lsu_clear || cw_lost_q) && sq_pend_any);
+
+  logic [19:0] sqn_len   [SpiQ];
+  logic        sqn_csaat [SpiQ];
+  logic [1:0]  sqn_speed [SpiQ];
+  logic [1:0]  sqn_dir   [SpiQ];
+  logic        sqn_own   [SpiQ];
+  logic [31:0] sqn_cfg   [SpiQ];
+  logic        sqn_pend  [SpiQ];
+  logic [3:0]  sqn_tag   [SpiQ];
+  logic [4:0]  sqn_n;
+  always_comb begin
+    logic       hit;
+    logic [4:0] k;
+    for (int i = 0; i < SpiQ; i++) begin
+      sqn_len[i]   = sq_len_q[i];
+      sqn_csaat[i] = sq_csaat_q[i];
+      sqn_speed[i] = sq_speed_q[i];
+      sqn_dir[i]   = sq_dir_q[i];
+      sqn_own[i]   = sq_own_q[i];
+      sqn_cfg[i]   = sq_cfg_q[i];
+      sqn_pend[i]  = sq_pend_q[i];
+      sqn_tag[i]   = sq_tag_q[i];
+    end
+    sqn_n = sq_n_q;
+    if (fr_end) begin
+      if (fr_term) begin
+        for (int i = 0; i < SpiQ; i++) begin
+          if ((i + 32'(fr_k)) < SpiQ) begin
+            sqn_len[i]   = sq_len_q[i+fr_k];
+            sqn_csaat[i] = sq_csaat_q[i+fr_k];
+            sqn_speed[i] = sq_speed_q[i+fr_k];
+            sqn_dir[i]   = sq_dir_q[i+fr_k];
+            sqn_own[i]   = sq_own_q[i+fr_k];
+            sqn_cfg[i]   = sq_cfg_q[i+fr_k];
+            sqn_pend[i]  = sq_pend_q[i+fr_k];
+            sqn_tag[i]   = sq_tag_q[i+fr_k];
+          end
+        end
+        sqn_n = sq_n_q - fr_k;
+      end else begin
+        sqn_n = '0;
+      end
+    end
+    hit = 1'b0;
+    k = '0;
+    for (int i = 0; i < SpiQ; i++) begin
+      if (!hit && cw_b_v && (5'(i) < sqn_n) && sqn_pend[i] && (sqn_tag[i] == cw_b_tag)) begin
+        hit = 1'b1;
+        k = 5'(i);
+      end
+    end
+    if (hit && cw_b_ok) sqn_pend[k] = 1'b0;
+    if (hit && cw_b_bad) begin
+      for (int i = 0; i < SpiQ - 1; i++) begin
+        if (5'(i) >= k) begin
+          sqn_len[i]   = sqn_len[i+1];
+          sqn_csaat[i] = sqn_csaat[i+1];
+          sqn_speed[i] = sqn_speed[i+1];
+          sqn_dir[i]   = sqn_dir[i+1];
+          sqn_own[i]   = sqn_own[i+1];
+          sqn_cfg[i]   = sqn_cfg[i+1];
+          sqn_pend[i]  = sqn_pend[i+1];
+          sqn_tag[i]   = sqn_tag[i+1];
+        end
+      end
+      sqn_n = sqn_n - 5'd1;
+    end
+    if (cw_accept && (sqn_n < 5'(SpiQ))) begin
+      sqn_len[sqn_n]   = cw_len;
+      sqn_csaat[sqn_n] = cw_csaat;
+      sqn_speed[sqn_n] = cw_speed;
+      sqn_dir[sqn_n]   = cw_dir;
+      sqn_own[sqn_n]   = own_spi_matrix;
+      sqn_cfg[sqn_n]   = spi_cfg_q;
+      sqn_pend[sqn_n]  = 1'b1;
+      sqn_tag[sqn_n]   = cw_p_tag;
+      sqn_n = sqn_n + 5'd1;
+    end
+    if (sq_clear) sqn_n = '0;
+  end
 
   wire fr_sck_chg = fr_on_q && cs_low && (sck_v != sck_q);
   wire fr_lead_edge = fr_sck_chg && (sck_q == fr_idle_q);
@@ -2046,6 +2314,7 @@ module sep_fcov (
   wire [31:0] fr_trail_exp = (32'(fld(fr_cfg_q, SPI_CONTROLLER_CONFIGOPTS_CSNTRAIL_MASK,
                                       SPI_CONTROLLER_CONFIGOPTS_CSNTRAIL_SHIFT)) + 32'd1) * fr_d1;
   wire fr_cpha = (fr_cfg_q & SPI_CONTROLLER_CONFIGOPTS_CPHA_MASK) != 32'h0;
+  wire fr_cpol = (fr_cfg_q & SPI_CONTROLLER_CONFIGOPTS_CPOL_MASK) != 32'h0;
   wire fr_fullcyc = (fr_cfg_q & SPI_CONTROLLER_CONFIGOPTS_FULLCYC_MASK) != 32'h0;
   // Pad timing bins at the chip-select rise (cp_pad_timing_ok). CSNLEAD and
   // CSNTRAIL are minimum bounds, so lead and trail score at or above them.
@@ -2053,7 +2322,10 @@ module sep_fcov (
   wire pt_lead = fr_end && fr_lead_v_q && (fr_lead_q >= fr_lead_exp);
   wire pt_trail = fr_end && fr_lead_v_q && ((fr_clk_q - fr_last_q) >= fr_trail_exp);
   wire pt_gap = fr_start && gap_v_q &&
-      (gap_q >= ((32'(cfg_idle) + 32'd1) * (32'(cfg_clkdiv) + 32'd1)));
+      (gap_q >= ((32'(fld(gap_cfg_q, SPI_CONTROLLER_CONFIGOPTS_CSNIDLE_MASK,
+                          SPI_CONTROLLER_CONFIGOPTS_CSNIDLE_SHIFT)) + 32'd1) *
+                 (32'(fld(gap_cfg_q, SPI_CONTROLLER_CONFIGOPTS_CLKDIV_MASK,
+                          SPI_CONTROLLER_CONFIGOPTS_CLKDIV_SHIFT)) + 32'd1)));
   // CPHA edge bins at the chip-select rise (cp_cpha_edge).
   wire cph0 = fr_end && (fr_div != 16'd0) && !fr_cpha && fr_chg_trail_q && !fr_chg_lead_q;
   wire cph1 = fr_end && (fr_div != 16'd0) && fr_cpha && !fr_fullcyc && fr_chg_lead_q &&
@@ -2069,6 +2341,7 @@ module sep_fcov (
   // --- SPI host: error and event history ---------------------------------
   logic il_v_q, il_own_q;  // illegal COMMAND waiting for its ERROR_STATUS read
   logic [3:0] il_cell_q;  // {SPEED, DIRECTION}
+  logic il_rose_q;  // ERROR_STATUS.CMDINVAL rose after the issue of that COMMAND
   logic cbz_v_q, cbz_act_q;  // COMMAND written while READY = 0
   logic [6:0] cbz_cnt_q;
   logic sz_v_q, sz_spoil_q;  // COMMAND written while SPIEN = 0
@@ -2213,29 +2486,23 @@ module sep_fcov (
       if (sr_spi_any) spi_last_status_q <= rhit4(ar_addr_q, ar_size_q, SpiStatus);
       else if (sw_spi_any) spi_last_status_q <= 1'b0;
 
-      // Command queue copy: pop a finished frame, then push. SW_RST clears
-      // the queue, and so does a host that has been idle with an empty
-      // queue for eight clocks (a command the host did not take).
-      if (fr_end && fr_term) begin
-        for (int i = 0; i < SpiQ; i++) begin
-          if ((i + 32'(fr_k)) < SpiQ) begin
-            sq_len_q[i]   <= sq_len_q[i+fr_k];
-            sq_csaat_q[i] <= sq_csaat_q[i+fr_k];
-            sq_speed_q[i] <= sq_speed_q[i+fr_k];
-            sq_dir_q[i]   <= sq_dir_q[i+fr_k];
-            sq_own_q[i]   <= sq_own_q[i+fr_k];
-          end
-        end
-      end
-      if (sq_push) begin
-        sq_len_q[sq_popped]   <= sc_len;
-        sq_csaat_q[sq_popped] <= sc_csaat;
-        sq_speed_q[sq_popped] <= sc_speed;
-        sq_dir_q[sq_popped]   <= sc_dir;
-        sq_own_q[sq_popped]   <= own_spi_matrix;
+      // Command queue copy (sqn_*). SW_RST clears it, and so does a host that
+      // has been idle with an empty queue and no pending entry for eight
+      // clocks (a command the host did not take). A pending entry whose B
+      // can no longer be matched (a dropped transaction or a list overflow)
+      // clears it too.
+      for (int i = 0; i < SpiQ; i++) begin
+        sq_len_q[i]   <= sqn_len[i];
+        sq_csaat_q[i] <= sqn_csaat[i];
+        sq_speed_q[i] <= sqn_speed[i];
+        sq_dir_q[i]   <= sqn_dir[i];
+        sq_own_q[i]   <= sqn_own[i];
+        sq_cfg_q[i]   <= sqn_cfg[i];
+        sq_pend_q[i]  <= sqn_pend[i];
+        sq_tag_q[i]   <= sqn_tag[i];
       end
       sq_idle_q <= sq_idle_run ? ((sq_idle_q == 4'd8) ? sq_idle_q : sq_idle_q + 4'd1) : 4'd0;
-      sq_n_q <= sq_n_nxt;
+      sq_n_q <= sqn_n;
 
       // Frame metrics.
       if (fr_start) begin
@@ -2250,10 +2517,11 @@ module sep_fcov (
         fr_kind_q     <= 2'd0;
         fr_chg_lead_q <= 1'b0;
         fr_chg_trail_q <= 1'b0;
-        fr_cfg_q      <= spi_cfg_q;
+        fr_cfg_q      <= (sq_n_q != 5'd0) ? sq_cfg_q[0] : spi_cfg_q;
         gap_v_q       <= 1'b0;
       end else if (fr_end) begin
-        fr_on_q <= 1'b0;
+        fr_on_q   <= 1'b0;
+        gap_cfg_q <= fr_term ? sq_cfg_q[fr_k-5'd1] : fr_cfg_q;
         gap_q   <= 32'd1;
         gap_v_q <= 1'b1;
       end else if (fr_on_q) begin
@@ -2307,8 +2575,11 @@ module sep_fcov (
         il_v_q    <= 1'b1;
         il_cell_q <= {sc_speed, sc_dir};
         il_own_q  <= own_spi_matrix;
+        il_rose_q <= s_es[1] && !si_es_q[1];
       end else if (sr_errst) begin
         il_v_q <= 1'b0;
+      end else if (il_v_q && s_es[1] && !es_q[1]) begin
+        il_rose_q <= 1'b1;
       end
 
       // A COMMAND written while READY = 0 waits up to 64 clocks for the
@@ -2323,19 +2594,25 @@ module sep_fcov (
         else cbz_cnt_q <= cbz_cnt_q - 7'd1;
       end
 
-      // A COMMAND written while SPIEN = 0: the pads stay quiet up to the
-      // issue of the write of SPIEN = 1, and then chip select falls.
-      if (sw_cmd && !ctl_spien && !sz_v_q) begin
-        sz_v_q     <= 1'b1;
-        sz_spoil_q <= !cs_high;
-      end else if (sz_v_q) begin
-        if (!cs_high || (sck_v != sck_q)) sz_spoil_q <= 1'b1;
-        if (wi_ctrl && wi_new_spien) begin
-          sz_v_q    <= 1'b0;
-          run_arm_q <= !sz_spoil_q && !(!cs_high || (sck_v != sck_q));
+      // A COMMAND accepted while SPIEN = 0: the pads stay quiet up to the
+      // issue of the write of SPIEN = 1, and then chip select falls. SW_RST
+      // drops the queued command and ends the wait.
+      if (sw_ctrl && new_swrst) begin
+        sz_v_q    <= 1'b0;
+        run_arm_q <= 1'b0;
+      end else begin
+        if (sc_accept && !ctl_spien && !sz_v_q) begin
+          sz_v_q     <= 1'b1;
+          sz_spoil_q <= !cs_high;
+        end else if (sz_v_q) begin
+          if (!cs_high || (sck_v != sck_q)) sz_spoil_q <= 1'b1;
+          if (wi_ctrl && wi_new_spien) begin
+            sz_v_q    <= 1'b0;
+            run_arm_q <= !sz_spoil_q && !(!cs_high || (sck_v != sck_q));
+          end
         end
+        if (run_arm_q && fr_start) run_arm_q <= 1'b0;
       end
-      if (run_arm_q && fr_start) run_arm_q <= 1'b0;
 
       // TXWM stays 1 from the last CONTROL write.
       if (sw_ctrl) txwm_fell_q <= 1'b0;
@@ -2509,6 +2786,13 @@ module sep_fcov (
   logic [2:0] d_ien_q;
   logic d_rvalid_q, d_hs_q, d_cgo_q, d_swap_q;
   logic [3:0]  d_op_q;
+  logic dci_busy_q;  // dma_busy at the issue of the CONTROL write in flight
+  // A GO write that starts the engine: dma_busy is 0 at its issue. A GO
+  // written while the engine is busy starts nothing.
+  wire        d_go_start = d_go && !dci_busy_q;
+  // OPCODE of the transfer at that GO: a start with INITIAL_TRANSFER 0 keeps
+  // the OPCODE of the last initial start.
+  wire [3:0]  dg_xop = dg_init ? dg_op : d_op_q;
 
   wire d_src_sram = in_win(d_src_q, SramBase, SramEnd);
   wire d_dst_sram = in_win(d_dst_q, SramBase, SramEnd);
@@ -2522,8 +2806,9 @@ module sep_fcov (
 
 
   // --- Secure DMA: transfer context --------------------------------------
-  // Opened by the issue of a GO with INITIAL_TRANSFER = 1. AR and AW count
-  // the DMA master handshakes since then.
+  // Opened at the rise of CONTROL.GO with INITIAL_TRANSFER = 1, whichever
+  // master wrote it, with the DMA register values. AR and AW count the DMA
+  // master handshakes since then.
   logic x_on_q, x_swrap_q, x_dwrap_q;
   logic [31:0] x_ar_q, x_aw_q, x_src_q, x_dst_q, x_total_q, x_chunk_q;
   logic [1:0] x_width_q;
@@ -2535,6 +2820,161 @@ module sep_fcov (
   logic dci_v_q, dci_go_q, dci_hs_q;  // a CONTROL write in flight, its GO and HS bits
   logic d_gswap_q;  // CONTROL.DIGEST_SWAP of the last initial GO
   logic go_q, busy_q, done_q, chunk_q, dvalid_q, aborted_q, abort_q, size_err_q;
+  logic dc_gofall_q = 1'b0, dc_donerise_q = 1'b0;  // last clock: GO fall, DONE rise
+  // A start of the engine, at the rise of CONTROL.GO, with the address mode,
+  // TRANSFER_WIDTH, chunk sizes, SRC_ADDR_LO, DST_ADDR_LO and OPCODE from the
+  // DMA registers, so that a start counts whichever master programmed it.
+  wire        dgr_go = !in_reset && d_go_q && !go_q;
+  wire [3:0]  dgr_mode = {dma_reg2hw_i.src_config.increment.q, dma_reg2hw_i.src_config.wrap.q,
+                          dma_reg2hw_i.dst_config.increment.q, dma_reg2hw_i.dst_config.wrap.q};
+  wire [1:0]  dgr_width = dma_reg2hw_i.transfer_width.q;
+  wire [31:0] dgr_total = dma_reg2hw_i.total_data_size.q;
+  wire [31:0] dgr_chunk = dma_reg2hw_i.chunk_data_size.q;
+  wire        dgr_sizes_ok = (dgr_total != 32'h0) && (dgr_chunk != 32'h0) &&
+      (dgr_total >= dgr_chunk);
+  wire        dgr_multi = dgr_sizes_ok && (dgr_total > dgr_chunk);
+  wire [31:0] dgr_src = dma_reg2hw_i.src_addr_lo.q;
+  wire [31:0] dgr_dst = dma_reg2hw_i.dst_addr_lo.q;
+  // OPCODE of the transfer: a start with INITIAL_TRANSFER 0 keeps the OPCODE of
+  // the last initial start (hw/sys/sep/doc/dma.adoc, Configuration Taken at Each Start).
+  wire        dgr_init = (dma_reg2hw_i.control.initial_transfer.q === 1'b1);
+  wire  [3:0] dgr_op_w = dma_reg2hw_i.control.opcode.q;
+  wire        dgr_hs = (dma_reg2hw_i.control.hardware_handshake_enable.q === 1'b1);
+  wire        dgr_swap = (dma_reg2hw_i.control.digest_swap.q === 1'b1);
+  // A start: a GO rise with BUSY 0 on the clock the CONTROL write landed
+  // (hw/sys/sep/doc/dma.adoc, Configuration Taken at Each Start).
+  wire        dgr_start = dgr_go && !busy_q;
+  logic [3:0] dgr_op_q;
+  logic       dgr_gswap_q;  // DIGEST_SWAP of the last initial start
+  logic [32:0] dgr_zdone_q;  // bytes that the initial start and the later runs cover
+  wire  [3:0] dgr_op = dgr_init ? dgr_op_w : dgr_op_q;
+  always @(posedge clk_i) begin
+    if (in_reset) begin
+      dgr_op_q    <= 4'h0;
+      dgr_gswap_q <= 1'b0;
+    end else if (dgr_start && dgr_init) begin
+      dgr_op_q    <= dgr_op_w;
+      dgr_gswap_q <= dgr_swap;
+    end
+  end
+  wire        dgr_m2m = (dgr_op == DmaOpCopy) && !in_win(dgr_src, SpiBase, SpiEnd) &&
+      !in_win(dgr_dst, SpiBase, SpiEnd);
+  wire        dgr_hash = dgr_op inside {DmaOpSha256, DmaOpSha384, DmaOpSha512};
+  // A GO that passes the configuration check: the controller checks the
+  // configuration before it starts a transfer and reports each invalid part in
+  // ERROR_CODE (vendor/lowRISC/opentitan/upstream/hw/ip/dma/doc/
+  // programmers_guide.md:102-103). One term per cause the spec names; rdl is
+  // vendor/lowRISC/opentitan/overlay/regs/secure_dma/regs/secure_dma.rdl, the
+  // OpenTitan files are under vendor/lowRISC/opentitan/upstream/hw/ip/dma/.
+  wire [3:0]  dgr_sasid = dma_reg2hw_i.addr_space_id.src_asid.q;
+  wire [3:0]  dgr_dasid = dma_reg2hw_i.addr_space_id.dst_asid.q;
+  wire [31:0] dgr_rbase = dma_reg2hw_i.enabled_memory_range_base.q;
+  wire [31:0] dgr_rlimit = dma_reg2hw_i.enabled_memory_range_limit.q;
+  wire [1:0]  dgr_amask = (dgr_width == 2'd2) ? 2'b11 : ((dgr_width == 2'd1) ? 2'b01 : 2'b00);
+  wire        dgr_s_soc = dgr_sasid inside {4'h9, 4'hA};
+  wire        dgr_d_soc = dgr_dasid inside {4'h9, 4'hA};
+  // SIZE_ERROR: TRANSFER_WIDTH 3 (rdl:202, :353).
+  wire        dgr_ok_width = (dgr_width != 2'd3);
+  // SIZE_ERROR: TOTAL_DATA_SIZE or CHUNK_DATA_SIZE 0 (rdl:175, :188, :353).
+  wire        dgr_ok_size = (dgr_total != 32'h0) && (dgr_chunk != 32'h0);
+  // SIZE_ERROR: inline hashing below 4-byte transfers (rdl:353;
+  // hw/sys/sep/doc/dma.adoc:33-34).
+  wire        dgr_ok_hwidth = !dgr_hash || (dgr_width == 2'd2);
+  // SIZE_ERROR: a zero-fill start with no bytes left
+  // (hw/sys/sep/doc/dma.adoc:132-134).
+  wire        dgr_ok_zleft = dgr_init || (dgr_op != DmaOpZero) ||
+      (dgr_zdone_q < {1'b0, dgr_total});
+  // OPCODE_ERROR: OPCODE outside COPY to ZERO (data/dma.hjson:465-485; rdl:349).
+  wire        dgr_ok_op = (dgr_op <= DmaOpZero);
+  // RANGE_VALID_ERROR: the range is not configured (rdl:368;
+  // doc/theory_of_operation.md:296-297), taken at every start
+  // (hw/sys/sep/doc/dma.adoc:87-90).
+  wire        dgr_ok_rvalid = (dma_reg2hw_i.range_valid.q === 1'b1);
+  // BASE_LIMIT_ERROR: LIMIT, inclusive, below BASE (rdl:129, :363).
+  wire        dgr_ok_blimit = (dgr_rlimit >= dgr_rbase);
+  // ASID_ERROR: an address space ID outside OT_ADDR, SOC_ADDR, SYS_ADDR
+  // (doc/registers.md:254-274; rdl:374).
+  wire        dgr_ok_asid = (dgr_sasid inside {4'h7, 4'h9, 4'hA}) &&
+      (dgr_dasid inside {4'h7, 4'h9, 4'hA});
+  // SRC_ADDR_ERROR, DST_ADDR_ERROR: an address not aligned to the transfer
+  // width (rdl:73-74, :90-92, :338, :343).
+  wire        dgr_ok_align = ((dgr_src[1:0] & dgr_amask) == 2'b00) &&
+      ((dgr_dst[1:0] & dgr_amask) == 2'b00);
+  // SRC_ADDR_ERROR, DST_ADDR_ERROR: OT internal with a nonzero upper word
+  // (doc/theory_of_operation.md:308-311; rdl:338, :343).
+  wire        dgr_ok_hi = ((dgr_sasid != 4'h7) || (dma_reg2hw_i.src_addr_hi.q == 32'h0)) &&
+      ((dgr_dasid != 4'h7) || (dma_reg2hw_i.dst_addr_hi.q == 32'h0));
+  // Between a SoC space and OT internal, the OT pointer lies in the enabled
+  // range (doc/theory_of_operation.md:298-303).
+  wire        dgr_src_in = (dgr_src >= dgr_rbase) && (dgr_src <= dgr_rlimit);
+  wire        dgr_dst_in = (dgr_dst >= dgr_rbase) && (dgr_dst <= dgr_rlimit);
+  wire        dgr_ok_socrng = !(dgr_s_soc && (dgr_dasid == 4'h7) && !dgr_dst_in) &&
+      !(dgr_d_soc && (dgr_sasid == 4'h7) && !dgr_src_in);
+  // STATUS.ERROR is cleared before another transfer (doc/programmers_guide.md:106).
+  wire        dgr_ok_err = !d_err;
+  wire        dgr_cfg_ok = dgr_ok_width && dgr_ok_size && dgr_ok_hwidth && dgr_ok_zleft &&
+      dgr_ok_op && dgr_ok_rvalid && dgr_ok_blimit && dgr_ok_asid && dgr_ok_align && dgr_ok_hi &&
+      dgr_ok_socrng && dgr_ok_err;
+  // The check of the last GO rise, for a CPU-LSU GO write decoded at its B.
+  // With two CPU-LSU CONTROL writes outstanding, a second rise before the
+  // first B gives the first write the check of the second rise.
+  logic       dgr_cfg_ok_q;
+  wire        dgr_cfg_ok_last = dgr_go ? dgr_cfg_ok : dgr_cfg_ok_q;
+  always @(posedge clk_i) begin
+    if (in_reset) dgr_cfg_ok_q <= 1'b0;
+    else if (dgr_go) dgr_cfg_ok_q <= dgr_cfg_ok;
+  end
+  // A start that passes the configuration check (a transfer that runs).
+  wire dgr_run = dgr_start && dgr_cfg_ok;
+  always @(posedge clk_i) begin
+    if (in_reset) dgr_zdone_q <= '0;
+    else if (dgr_start && dgr_init) dgr_zdone_q <= {1'b0, dgr_chunk};
+    else if (dgr_run && !dgr_zdone_q[32]) dgr_zdone_q <= dgr_zdone_q + {1'b0, dgr_chunk};
+  end
+  // sep_dma_transfer_matrix_rand_test programs its transfers through the
+  // CPU-LSU splice or the SMN-inbound master, so its cells take each start and
+  // the CONTROL fields from the DMA registers. Every other owner keeps the
+  // CPU-LSU CONTROL write decode.
+  // A start cell takes only a start that passes the configuration check, and
+  // a GO-write cell of another owner only a GO write whose last GO rise passed
+  // it; the GO-edge and error cells take every GO.
+  wire        dmx_go = own_dma_matrix ? dgr_run : (d_go && dgr_cfg_ok_last);
+  wire        dmx_go_start = own_dma_matrix ? dgr_run : (d_go_start && dgr_cfg_ok_last);
+  wire        dmx_ghs = own_dma_matrix ? dgr_hs : dg_hs;
+  wire        dmx_ginit = own_dma_matrix ? dgr_init : dg_init;
+  wire [3:0]  dmx_gop = own_dma_matrix ? dgr_op_w : dg_op;
+  wire [3:0]  dmx_gxop = own_dma_matrix ? dgr_op : dg_xop;
+  wire        dmx_hs = own_dma_matrix ? dgr_hs : d_hs_q;
+  wire        dv_arm_set = own_dma_matrix ? (dgr_run && dgr_init && dgr_hash) :
+      (di_go && di_init && di_hash);
+  // SMN-inbound writes by address alone (the tap carries no write data), at
+  // the AW handshake: any write to the STATUS word pair counts as a STATUS
+  // write, and a write to the CONTROL word pair is in flight until a B.
+  wire        dmx_m_aw = !in_reset && (m_axi_awvalid_i === 1'b1) && (m_axi_awready_i === 1'b1);
+  wire        dmx_m_b = (m_axi_bvalid_i === 1'b1) && (m_axi_bready_i === 1'b1);
+  wire        dmx_m_aw_dma = dmx_m_aw && (m_axi_awaddr_i[55:32] == '0);
+  wire        dmx_m_aw_status = dmx_m_aw_dma && (m_axi_awaddr_i[31:3] == DmaStatus[31:3]);
+  wire        dmx_m_aw_ctrl = dmx_m_aw_dma && (m_axi_awaddr_i[31:3] == DmaControl[31:3]);
+  wire        dmx_m_clr = in_reset || (sep_reset_n_i === 1'b0);
+  // SMN-inbound writes outstanding (AW handshake to B). The CONTROL-pair flag
+  // holds until no SMN-inbound write is outstanding.
+  logic [3:0] dmx_m_wout_q;
+  logic       dmx_m_ctrl_q;
+  logic [2:0] dmx_m_ar_size_q;
+  logic [3:0] dmx_rv_q;  // RANGE_REGWEN on the previous clock
+  always @(posedge clk_i) begin
+    dmx_rv_q <= d_regwen;
+    if ((m_axi_arvalid_i === 1'b1) && (m_axi_arready_i === 1'b1)) dmx_m_ar_size_q <= m_axi_arsize_i;
+    if (dmx_m_clr) begin
+      dmx_m_wout_q <= '0;
+      dmx_m_ctrl_q <= 1'b0;
+    end else begin
+      dmx_m_wout_q <= dmx_m_wout_q + (dmx_m_aw ? 4'd1 : 4'd0) -
+          ((dmx_m_b && ((dmx_m_wout_q != 4'd0) || dmx_m_aw)) ? 4'd1 : 4'd0);
+      if (dmx_m_aw_ctrl) dmx_m_ctrl_q <= 1'b1;
+      else if (dmx_m_b && (dmx_m_wout_q == 4'd1) && !dmx_m_aw) dmx_m_ctrl_q <= 1'b0;
+    end
+  end
   logic ir_v_q;
   logic [1:0] ir_dst_q;
   logic dv_arm_q, dv_hash_q;
@@ -2825,41 +3265,23 @@ module sep_fcov (
       hs_chunk_rose_q <= 1'b0;
       hs_aw_q    <= '0;
     end else begin
-      // Latches.
-      if (wr_ev && hit4(aw_addr_q, w_strb_q, DmaSrcLo))
-        d_src_q <= merge4(d_src_q, w_data_q, w_strb_q, DmaSrcLo);
-      if (wr_ev && hit4(aw_addr_q, w_strb_q, DmaDstLo))
-        d_dst_q <= merge4(d_dst_q, w_data_q, w_strb_q, DmaDstLo);
-      if (wr_ev && hit4(aw_addr_q, w_strb_q, DmaTotal))
-        d_total_q <= merge4(d_total_q, w_data_q, w_strb_q, DmaTotal);
-      if (wr_ev && hit4(aw_addr_q, w_strb_q, DmaChunk))
-        d_chunk_q <= merge4(d_chunk_q, w_data_q, w_strb_q, DmaChunk);
-      if (wr_ev && hit4(aw_addr_q, w_strb_q, DmaBase))
-        d_base_q <= merge4(d_base_q, w_data_q, w_strb_q, DmaBase);
-      if (wr_ev && hit4(aw_addr_q, w_strb_q, DmaLimit))
-        d_limit_q <= merge4(d_limit_q, w_data_q, w_strb_q, DmaLimit);
-      if (wr_ev && hit4(aw_addr_q, w_strb_q, DmaWidth))
-        d_width_q <= 2'(fld(
-            word4(
-                w_data_q, DmaWidth
-            ),
-            SECURE_DMA_TRANSFER_WIDTH_TRANSACTION_WIDTH_MASK,
-            SECURE_DMA_TRANSFER_WIDTH_TRANSACTION_WIDTH_SHIFT
-        ));
-      if (wr_ev && hit4(aw_addr_q, w_strb_q, DmaSrcCfg)) begin
-        d_sinc_q  <= (word4(w_data_q, DmaSrcCfg) & SECURE_DMA_SRC_CONFIG_INCREMENT_MASK) != 0;
-        d_swrap_q <= (word4(w_data_q, DmaSrcCfg) & SECURE_DMA_SRC_CONFIG_WRAP_MASK) != 0;
-      end
-      if (wr_ev && hit4(aw_addr_q, w_strb_q, DmaDstCfg)) begin
-        d_dinc_q  <= (word4(w_data_q, DmaDstCfg) & SECURE_DMA_DST_CONFIG_INCREMENT_MASK) != 0;
-        d_dwrap_q <= (word4(w_data_q, DmaDstCfg) & SECURE_DMA_DST_CONFIG_WRAP_MASK) != 0;
-      end
-      if (wr_ev && hit4(aw_addr_q, w_strb_q, DmaIntrEnable))
-        d_ien_q <= 3'(word4(w_data_q, DmaIntrEnable));
-      if (wr_ev && hit4(aw_addr_q, w_strb_q, DmaRangeValid))
-        d_rvalid_q <= (word4(
-            w_data_q, DmaRangeValid
-        ) & SECURE_DMA_RANGE_VALID_RANGE_VALID_MASK) != 0;
+      // Latches: the stored DMA register values, so that a write the
+      // RANGE_REGWEN or CFG_REGWEN lock refuses changes nothing.
+      d_src_q    <= dma_reg2hw_i.src_addr_lo.q;
+      d_dst_q    <= dma_reg2hw_i.dst_addr_lo.q;
+      d_total_q  <= dma_reg2hw_i.total_data_size.q;
+      d_chunk_q  <= dma_reg2hw_i.chunk_data_size.q;
+      d_base_q   <= dma_reg2hw_i.enabled_memory_range_base.q;
+      d_limit_q  <= dma_reg2hw_i.enabled_memory_range_limit.q;
+      d_width_q  <= dma_reg2hw_i.transfer_width.q;
+      d_sinc_q   <= (dma_reg2hw_i.src_config.increment.q === 1'b1);
+      d_swrap_q  <= (dma_reg2hw_i.src_config.wrap.q === 1'b1);
+      d_dinc_q   <= (dma_reg2hw_i.dst_config.increment.q === 1'b1);
+      d_dwrap_q  <= (dma_reg2hw_i.dst_config.wrap.q === 1'b1);
+      d_ien_q    <= {dma_reg2hw_i.intr_enable.dma_error.q === 1'b1,
+                     dma_reg2hw_i.intr_enable.dma_chunk_done.q === 1'b1,
+                     dma_reg2hw_i.intr_enable.dma_done.q === 1'b1};
+      d_rvalid_q <= d_valid_now;
       if (dw_ctrl) begin
         d_hs_q   <= dg_hs;
         d_cgo_q  <= (dw_ctrl_d & SECURE_DMA_CONTROL_GO_MASK) != 32'h0;
@@ -2877,22 +3299,23 @@ module sep_fcov (
         dci_v_q  <= 1'b1;
         dci_go_q <= di_go;
         dci_hs_q <= (di_ctrl_d & SECURE_DMA_CONTROL_HARDWARE_HANDSHAKE_ENABLE_MASK) != 32'h0;
+        dci_busy_q <= d_busy;
       end else if (b_hs) begin
         dci_v_q <= 1'b0;
       end
 
       // Transfer context.
-      if (di_go && di_init) begin
+      if (dgr_go && dgr_init) begin
         x_on_q    <= 1'b1;
         x_ar_q    <= '0;
         x_aw_q    <= '0;
-        x_src_q   <= d_src_q;
-        x_dst_q   <= d_dst_q;
-        x_total_q <= d_total_q;
-        x_chunk_q <= d_chunk_q;
-        x_width_q <= d_width_q;
-        x_swrap_q <= d_swrap_q;
-        x_dwrap_q <= d_dwrap_q;
+        x_src_q   <= dgr_src;
+        x_dst_q   <= dgr_dst;
+        x_total_q <= dgr_total;
+        x_chunk_q <= dgr_chunk;
+        x_width_q <= dgr_width;
+        x_swrap_q <= dgr_mode[2];
+        x_dwrap_q <= dgr_mode[0];
         wi_ok_q   <= 1'b1;
         wi_n_q    <= '0;
         wi_ar_q   <= 1'b0;
@@ -2900,7 +3323,7 @@ module sep_fcov (
         cc_rose_q <= 1'b0;
         ab_beat_q <= 1'b0;
       end else begin
-        if (di_go && !di_init) begin
+        if (dgr_go && !dgr_init) begin
           // A later chunk: its first beat on a WRAP side is checked.
           wi_ar_q <= x_swrap_q;
           wi_aw_q <= x_dwrap_q;
@@ -2940,29 +3363,33 @@ module sep_fcov (
         dc_w1_q <= 1'b0;
         dc_go_q <= 1'b0;
       end else begin
-        if (di_status && ((di_status_d & SECURE_DMA_STATUS_DONE_MASK) != 0)) dc_w1_q <= 1'b1;
-        if (di_go) dc_go_q <= 1'b1;
+        if ((di_status && ((di_status_d & SECURE_DMA_STATUS_DONE_MASK) != 0)) ||
+            (own_dma_matrix && dmx_m_aw_status))
+          dc_w1_q <= 1'b1;
+        if (own_dma_matrix ? dgr_run : di_go) dc_go_q <= 1'b1;
       end
       // CHUNK_DONE clear: no STATUS write since the CHUNK_DONE rise.
       if (d_chunk && !chunk_q) cdc_wr_q <= 1'b0;
-      else if (di_status) cdc_wr_q <= 1'b1;
+      else if (di_status || (own_dma_matrix && dmx_m_aw_status)) cdc_wr_q <= 1'b1;
 
       // In-range position of the destination of a zero fill at the initial
-      // GO, scored at DONE.
-      if (d_go && dg_init) begin
-        ir_v_q   <= (dg_op == DmaOpZero);
+      // GO, scored at DONE. A GO that fails the configuration check clears it.
+      if ((own_dma_matrix ? dgr_start : d_go) && dmx_ginit) begin
+        ir_v_q   <= (dmx_gop == DmaOpZero) && (own_dma_matrix ? dgr_cfg_ok : dgr_cfg_ok_last);
         ir_dst_q <= rng_pos(d_dst_q, d_total_q, d_base_q, d_limit_q);
       end else if (d_done && !done_q) begin
         ir_v_q <= 1'b0;
       end
 
       // Digest valid lifecycle.
-      if (di_go && di_init && di_hash) dv_arm_q <= 1'b1;
+      // A DV fall on the start clock of the matrix owner samples there and
+      // leaves the arm clear.
+      if (dv_arm_set && !(own_dma_matrix && dvalid_q && !d_dvalid)) dv_arm_q <= 1'b1;
       else if ((dvalid_q && !d_dvalid) ||
                (dr_status && ((dr_status_d & SECURE_DMA_STATUS_BUSY_MASK) != 0) &&
                 ((dr_status_d & SECURE_DMA_STATUS_SHA2_DIGEST_VALID_MASK) == 0)))
         dv_arm_q <= 1'b0;
-      if (di_go && di_hash) dv_hash_q <= 1'b1;
+      if (own_dma_matrix ? (dgr_run && dgr_hash) : (di_go && di_hash)) dv_hash_q <= 1'b1;
       else if (d_dvalid && !dvalid_q) dv_hash_q <= 1'b0;
 
       // Configuration faults: the GO kind waits for the SIZE_ERROR rise.
@@ -3107,10 +3534,11 @@ module sep_fcov (
     return filt_win_valid_q && (a >= filt_win_lo_q) && (a <= filt_win_hi_q);
   endfunction
 
+  // FEAT_CTRL.SEP_DBG = 1 bypasses the filter, so an OKAY then is not a filter grant.
   wire filt_allow_wr = m_b_ok && (m_aw_out_q == 4'd1) && filt_win_wr_q &&
-      in_allow_window(m_aw_addr_q);
+      in_allow_window(m_aw_addr_q) && (sep_debug_i === 1'b0);
   wire filt_allow_rd = m_r_ok && (m_ar_out_q == 4'd1) && filt_win_rd_q &&
-      in_allow_window(m_ar_addr_q);
+      in_allow_window(m_ar_addr_q) && (sep_debug_i === 1'b0);
 
   // --- peer-side mailbox fill --------------------------------------------
   // A completed external write to the inbound mailbox WRITE_DATA register: the
@@ -3222,14 +3650,14 @@ module sep_fcov (
   // --- Lifecycle feature control ------------------------------------------
   // FEAT_CTRL is 64-bit, read as two 32-bit halves. Aggregate the DEFINED
   // debug bits into none/partial/full:
-  // DBG_1 = sep_debug, chiplet_dbg, sep_fuse_dbg, smc_fuse_dbg (bits 0..3) and
-  // DBG_2 = sip_debug (bit 24). cocotb/env/sep_lcc_golden.py is the layout
-  // authority.
+  // DBG_1 = sep_debug, chiplet_dbg, sep_fuse_dbg, smc_fuse_dbg, entropy_dbg
+  // (bits 0..4) and DBG_2 = sip_debug (bit 24) (hw/sys/sep/doc/
+  // lifecycle_controller.adoc, FEAT_CTRL bit table).
   // There is no DFT/test group in this layout, and SECURE_TM does not qualify
   // feature control, so neither is crossed with the debug aggregate.
-  localparam logic [31:0] FeatDbg1Mask = 32'h0000_000F;  // bits 3:0
+  localparam logic [31:0] FeatDbg1Mask = 32'h0000_001F;  // bits 4:0
   localparam logic [31:0] FeatDbg2Mask = 32'h0100_0000;  // bit 24
-  localparam int unsigned FeatDbgBits = 5;
+  localparam int unsigned FeatDbgBits = 6;
 
   logic [31:0] feat_lo_q;
   logic        feat_lo_valid_q;
@@ -3249,9 +3677,9 @@ module sep_fcov (
     return n;
   endfunction
 
-  // 0 = none, 1 = partial, 2 = full over the five defined debug bits.
+  // 0 = none, 1 = partial, 2 = full over the six defined debug bits.
   // Both masks apply to the LO half: DBG_1 is bits [23:0] and DBG_2 starts at
-  // bit 24 (sep_lcc_golden.py SIP_DBG_BIT = 24), so all five defined debug bits
+  // bit 24 (sep_lcc_golden.py SIP_DBG_BIT = 24), so all six defined debug bits
   // are inside the first 32-bit word. The hi half is Function only.
   function automatic logic [1:0] debug_class(logic [31:0] lo);
     int unsigned n;
@@ -3268,18 +3696,21 @@ module sep_fcov (
   wire [3:0] lc_sensed = efuse_lc_raw_i;
 
   // A DEMOTE output pair reads as demoted when it differs from the pair it held
-  // in the last reset: cold reset clears `demote` (sep_lifecycle_ctrl.rdl, reset
-  // 0; lifecycle_controller.adoc, "Reset Behavior"), and no specification states
-  // which level of the pair is demoted. An X or Z bit in the pair gives an
-  // unknown result. Before the first known reset pair, no pair reads as demoted.
+  // in the first reset of the run: cold reset clears `demote` (sep_lifecycle_ctrl.rdl,
+  // reset 0; lifecycle_controller.adoc, "Reset Behavior"), so every later reset
+  // gives the same pair, and no specification states which level of the pair is
+  // demoted. An X or Z bit in the pair gives an unknown result. Before the first
+  // known reset pair, no pair reads as demoted.
   logic [1:0] ef_dclr1 = '0, ef_dclr2 = '0;
   logic ef_dclr_v = 1'b0;
+  logic ef_dclr_lk = 1'b0;  // the first reset with a known pair has ended
   always @(posedge clk_i) begin
-    if (in_reset && !$isunknown({demote_1_i, demote_2_i})) begin
+    if (!ef_dclr_lk && in_reset && !$isunknown({demote_1_i, demote_2_i})) begin
       ef_dclr1  <= demote_1_i;
       ef_dclr2  <= demote_2_i;
       ef_dclr_v <= 1'b1;
     end
+    if (!in_reset && ef_dclr_v) ef_dclr_lk <= 1'b1;
   end
   function automatic logic ef_demoted(logic [1:0] pair, logic [1:0] clr, logic clr_v);
     return clr_v ? (pair != clr) : 1'b0;
@@ -3405,11 +3836,13 @@ module sep_fcov (
   // interrupt rises after it. A register walk writes the threshold with the
   // watchdog disabled, so no bark follows and the bin stays empty.
   wire  wdt_thold_wr = wdt_bark_rise && wdt_thold_q;
-  // The NMI bin is an exception taken as an interrupt while the bark
-  // interrupt, which is the CPU NMI input, is high. This does not depend on
-  // when firmware reads INTR_STATE: the handler reads it after the trap.
-  wire  wdt_nmi = !in_reset && (cpu_trace_valid_i === 1'b1) &&
-      (cpu_trace_exc_i === 1'b1) && (cpu_trace_interrupt_i === 1'b1) &&
+  // The NMI bin is the rise of the CPU NMI take while the bark interrupt,
+  // which is the CPU NMI input, is high. Another interrupt taken while the bark
+  // is still high is not an NMI. This does not depend on when firmware reads
+  // INTR_STATE: the handler reads it after the trap.
+  logic wdt_take_nmi_q = 1'b0;
+  always @(posedge clk_i) wdt_take_nmi_q <= (tlu_take_nmi_i === 1'b1);
+  wire  wdt_nmi = !in_reset && (tlu_take_nmi_i === 1'b1) && !wdt_take_nmi_q &&
       (wdt_bark_irq_i === 1'b1);
 
   // --- Warm / cold scratch ----------------------------------------------
@@ -3418,7 +3851,11 @@ module sep_fcov (
 
   logic [31:0] cold_addr_q, cold_data_q, warm_addr_q;
   logic cold_valid_q, warm_written_q;
-  logic cpu_reset_n_q, warm_reset_q;
+  // Per bank: a warm reset has fallen since the last write to the bank.
+  logic cpu_reset_n_q, warm_rst_cold_q, warm_rst_warm_q;
+  // The staged warm write carries a non-zero byte, so a read of 0 differs
+  // from it.
+  logic warm_nz_q;
   logic [4:0]  cpu_reset_hi_q;
   // A warm reset is a cpu_reset_n fall AFTER the reset release has settled and
   // AFTER a scratch value was staged -- which is the scenario the contract is
@@ -3431,9 +3868,9 @@ module sep_fcov (
   // with the edge cannot fire, because no read completes in that cycle.
   // Address-matched like the cold bin: otherwise a never-written warm word
   // reading its 0 reset value scores the retention cell.
-  wire         warm_zero_after_reset = rd_ev && warm_reset_q && warm_written_q &&
+  wire         warm_zero_after_reset = rd_ev && warm_rst_warm_q && warm_written_q && warm_nz_q &&
       (ar_addr_q == warm_addr_q) && (rd_data == 32'h0);
-  wire         cold_kept_after_reset = rd_ev && warm_reset_q && cold_valid_q &&
+  wire         cold_kept_after_reset = rd_ev && warm_rst_cold_q && cold_valid_q &&
       (ar_addr_q == cold_addr_q) && (rd_data == cold_data_q);
   // A staged write is scored at the warm reset that it was staged for. Many
   // bus leaves use scratch as plain storage and never reset it; those writes
@@ -3512,7 +3949,8 @@ module sep_fcov (
       warm_written_q    <= 1'b0;
       // A cold reset ends the warm-reset window; the retention bins belong to
       // the warm pulse only.
-      warm_reset_q      <= 1'b0;
+      warm_rst_cold_q   <= 1'b0;
+      warm_rst_warm_q   <= 1'b0;
       cpu_reset_n_q     <= 1'b1;
       cpu_reset_hi_q    <= 5'd0;
       fuse_sense_done_q <= 1'b0;
@@ -3602,9 +4040,15 @@ module sep_fcov (
         otbn_idle_q <= 1'b0;
       end
 
-      if (abr_keygen) begin
-        abr_keygen_q       <= 1'b1;
+      // A new MLDSA_CTRL command ends the wait of every other command, so a
+      // command left pending cannot take the VALID of a later one.
+      if (abr_keygen || abr_sign || abr_verify) begin
+        abr_keygen_q       <= abr_keygen;
         abr_keygen_armed_q <= 1'b0;
+        abr_sign_q         <= abr_sign;
+        abr_sign_armed_q   <= 1'b0;
+        abr_verify_q       <= abr_verify;
+        abr_verify_armed_q <= 1'b0;
       end
       if (abr_keygen_q && abr_status_clear) abr_keygen_armed_q <= 1'b1;
       if (abr_done) begin
@@ -3616,18 +4060,10 @@ module sep_fcov (
       // read, and retires with its own completion. The arm is what stops a
       // dropped command from being credited by the previous operation's sticky
       // VALID: that stale VALID is non-zero, so it can never arm anything.
-      if (abr_sign) begin
-        abr_sign_q       <= 1'b1;
-        abr_sign_armed_q <= 1'b0;
-      end
       if (abr_sign_q && abr_status_clear) abr_sign_armed_q <= 1'b1;
       if (abr_sign_done) begin
         abr_sign_q       <= 1'b0;
         abr_sign_armed_q <= 1'b0;
-      end
-      if (abr_verify) begin
-        abr_verify_q       <= 1'b1;
-        abr_verify_armed_q <= 1'b0;
       end
       if (abr_verify_q && abr_status_clear) abr_verify_armed_q <= 1'b1;
       if (abr_verify_done) begin
@@ -3635,27 +4071,24 @@ module sep_fcov (
         abr_verify_armed_q <= 1'b0;
       end
 
-      if (kem_keygen) begin
-        kem_keygen_q       <= 1'b1;
+      // A new MLKEM_CTRL command ends the wait of every other ML-KEM command.
+      if (kem_keygen || kem_encaps || kem_decaps) begin
+        kem_keygen_q       <= kem_keygen;
         kem_keygen_armed_q <= 1'b0;
+        kem_encaps_q       <= kem_encaps;
+        kem_encaps_armed_q <= 1'b0;
+        kem_decaps_q       <= kem_decaps;
+        kem_decaps_armed_q <= 1'b0;
       end
       if (kem_keygen_q && kem_status_clear) kem_keygen_armed_q <= 1'b1;
       if (kem_keygen_done) begin
         kem_keygen_q       <= 1'b0;
         kem_keygen_armed_q <= 1'b0;
       end
-      if (kem_encaps) begin
-        kem_encaps_q       <= 1'b1;
-        kem_encaps_armed_q <= 1'b0;
-      end
       if (kem_encaps_q && kem_status_clear) kem_encaps_armed_q <= 1'b1;
       if (kem_encaps_done) begin
         kem_encaps_q       <= 1'b0;
         kem_encaps_armed_q <= 1'b0;
-      end
-      if (kem_decaps) begin
-        kem_decaps_q       <= 1'b1;
-        kem_decaps_armed_q <= 1'b0;
       end
       if (kem_decaps_q && kem_status_clear) kem_decaps_armed_q <= 1'b1;
       if (kem_decaps_done) begin
@@ -3798,9 +4231,17 @@ module sep_fcov (
       end
       if (warm_wr_ev) begin
         warm_addr_q    <= aw_addr_q;
+        warm_nz_q      <= (wr_data & {{8{wr_strb[3]}}, {8{wr_strb[2]}}, {8{wr_strb[1]}},
+                                      {8{wr_strb[0]}}}) != 32'h0;
         warm_written_q <= 1'b1;
       end
-      if (warm_reset_fall) warm_reset_q <= 1'b1;
+      if (warm_reset_fall) begin
+        warm_rst_cold_q <= 1'b1;
+        warm_rst_warm_q <= 1'b1;
+      end else begin
+        if (cold_wr_ev) warm_rst_cold_q <= 1'b0;
+        if (warm_wr_ev) warm_rst_warm_q <= 1'b0;
+      end
 
       cpu_reset_n_q  <= (cpu_reset_n_i === 1'b1);
       cpu_reset_hi_q <= (cpu_reset_n_i === 1'b1) ?
@@ -4388,18 +4829,20 @@ module sep_fcov (
   covergroup sep_km_command_sideload_cg with function sample (logic [7:0] dest);
     option.per_instance = 1;
     option.name = "sep_km_command_sideload_cg";
-    // One cell per consumer, taken from RETURN_ARG dest_engine on rc 0. All
+    // One cell per consumer, taken from RETURN_ARG dest_engine on rc 0.
+    // dest_engine is a bitfield (bit 0 HMAC to bit 7 ML-KEM message), so a cell fills
+    // when its bit is set, also in a transfer to more than one engine. All
     // eight destinations the KM firmware decodes have a cell: the four classic
     // engines, the ABR ML-DSA seed, and the three ML-KEM sideload blocks.
     cp_dest: coverpoint dest {
-      bins hmac = {KmDestHmac};
-      bins kmac = {KmDestKmac};
-      bins aes = {KmDestAes};
-      bins otbn = {KmDestOtbn};
-      bins abr_mldsa_seed = {KmDestAbrMldsaSeed};
-      bins abr_mlkem_seed_d = {KmDestAbrMlkemSeedD};
-      bins abr_mlkem_seed_z = {KmDestAbrMlkemSeedZ};
-      bins abr_mlkem_msg = {KmDestAbrMlkemMsg};
+      wildcard bins hmac = {8'b????_???1};
+      wildcard bins kmac = {8'b????_??1?};
+      wildcard bins aes = {8'b????_?1??};
+      wildcard bins otbn = {8'b????_1???};
+      wildcard bins abr_mldsa_seed = {8'b???1_????};
+      wildcard bins abr_mlkem_seed_d = {8'b??1?_????};
+      wildcard bins abr_mlkem_seed_z = {8'b?1??_????};
+      wildcard bins abr_mlkem_msg = {8'b1???_????};
     }
   endgroup
 
@@ -4686,8 +5129,9 @@ module sep_fcov (
     cp_frame: coverpoint spi_cs_assert {bins cs_assert = {1'b1};}
     cp_sck: coverpoint spi_sck_edge {bins shift_in_frame = {1'b1};}
     cp_hs: coverpoint dma_hs_go {bins dma_handshake = {1'b1};}
-    // The opcode byte of each frame on the pads.
-    cp_opcode: coverpoint spi_opcode iff (spi_opcode_ev) {
+    // The opcode byte of each frame on the pads, in SPI mode 0 or 3 (CPOL ==
+    // CPHA), where the SCK rising edge is the capture edge.
+    cp_opcode: coverpoint spi_opcode iff (spi_opcode_ev && (fr_cpol == fr_cpha)) {
       bins jedec_id = {8'h9F};
       bins wren = {8'h06};
       bins wrdi = {8'h04};
@@ -5250,6 +5694,11 @@ module sep_fcov (
   localparam logic [31:0] FSysLast = FapLastSepCpuCtrl;
   localparam logic [31:0] FMbxBase = FapBaseAxilMailbox;
   localparam logic [31:0] FMbxLast = FapLastAxilMailbox;
+  // The inbound port serves the mailbox, scratch and system CSR pages and
+  // answers the rest of 0x10A0_0000 to 0x10A4_FFFF with DECERR (memory_map.adoc,
+  // Units Unreachable from the Inbound Port). No generated symbol carries the
+  // end of that span.
+  localparam logic [31:0] FSysSpanLast = 32'h10A4_FFFF;
   // OTBN registers: the OTBN aperture below IMEM.
   localparam logic [31:0] FOtbnRegLast = 32'(SEP_TOP_OTBN_IMEM_BASE_ADDR) - 32'd1;
   // The SMU aperture at its RDL reset (SEP_CPU_CTRL).
@@ -5653,7 +6102,9 @@ module sep_fcov (
 
   // LSU write decode of the filter banks: the START and END write data of each
   // entry, and whether any range was written since reset. The data lane of a
-  // 32-bit write follows its strobes on the 64-bit bus.
+  // 32-bit write follows its strobes on the 64-bit bus. The copy takes the
+  // write data at an OKAY B, so a refused write leaves it, and END starts at
+  // its RDL reset value (filter_ctrl.rdl, END_ADDR).
   logic [31:0] lq_aw_addr_q;
   logic        lq_aw_open_q;
   logic [31:0] lq_wd_a;
@@ -5662,6 +6113,26 @@ module sep_fcov (
   logic        lq_wd_start;
   int          lq_wd_idx;
   logic [55:0] lq_wd_cur;
+  // The LSU writes between their last W beat and their B, in B order: a
+  // START or END write carries its target and the value it stores at an OKAY
+  // B. The value of a later write merges onto the youngest pending write to
+  // the same register, so two posted halves of one register both land.
+  localparam int LqWpN = 16;
+  logic lq_wp_hit_q[LqWpN], lq_wp_inb_q[LqWpN], lq_wp_start_q[LqWpN];
+  int          lq_wp_idx_q[LqWpN];
+  logic [55:0] lq_wp_val_q[LqWpN];
+  int unsigned lq_wp_hd_q, lq_wp_n_q;
+  // Queue head and count after this clock's B pop, and the slot a W push fills.
+  logic lq_wp_pop, lq_wp_push;
+  int unsigned lq_wp_hd_pop, lq_wp_n_pop, lq_wp_tail;
+  always_comb begin
+    lq_wp_pop    = lq_b_hs && (lq_wp_n_q != 0);
+    lq_wp_hd_pop = lq_wp_pop ? (lq_wp_hd_q + 1) % LqWpN : lq_wp_hd_q;
+    lq_wp_n_pop  = lq_wp_pop ? lq_wp_n_q - 1 : lq_wp_n_q;
+    lq_wp_push   = lq_w_hs && (lq_aw_open_q || lq_aw_hs) && (lsu_req_i.w.last === 1'b1) &&
+                   (lq_wp_n_pop < LqWpN);
+    lq_wp_tail   = (lq_wp_hd_pop + lq_wp_n_pop) % LqWpN;
+  end
   always_comb begin
     logic [31:0] rel;
     logic [31:0] off;
@@ -5678,6 +6149,13 @@ module sep_fcov (
     if (lq_wd_hit) begin
       if (lq_wd_inb) lq_wd_cur = lq_wd_start ? in_sw_q[lq_wd_idx] : in_ew_q[lq_wd_idx];
       else lq_wd_cur = lq_wd_start ? out_sw_q[lq_wd_idx] : out_ew_q[lq_wd_idx];
+      for (int k = 0; k < LqWpN; k++) begin
+        int unsigned e;
+        e = (lq_wp_hd_q + k) % LqWpN;
+        if ((k < lq_wp_n_q) && lq_wp_hit_q[e] && (lq_wp_inb_q[e] == lq_wd_inb) &&
+            (lq_wp_start_q[e] == lq_wd_start) && (lq_wp_idx_q[e] == lq_wd_idx))
+          lq_wd_cur = lq_wp_val_q[e];
+      end
       if (|lsu_req_i.w.strb[3:0]) lq_wd_cur[31:0] = lsu_req_i.w.data[31:0];
       if (|lsu_req_i.w.strb[7:4]) lq_wd_cur[55:32] = lsu_req_i.w.data[55:32];
     end
@@ -5686,35 +6164,50 @@ module sep_fcov (
     if (in_reset) begin
       lq_aw_addr_q   <= '0;
       lq_aw_open_q   <= 1'b0;
+      lq_wp_hd_q     <= 0;
+      lq_wp_n_q      <= 0;
       in_range_wr_q  <= 1'b0;
       out_range_wr_q <= 1'b0;
       for (int i = 0; i < 16; i++) begin
         in_sw_q[i] <= '0;
-        in_ew_q[i] <= '0;
+        in_ew_q[i] <= 56'(FILTER_CTRL_END_ADDR_REG_DEFAULT);
       end
       for (int i = 0; i < 32; i++) begin
         out_sw_q[i] <= '0;
-        out_ew_q[i] <= '0;
+        out_ew_q[i] <= 56'(FILTER_CTRL_END_ADDR_REG_DEFAULT);
       end
     end else begin
       if (lq_aw_hs) begin
         lq_aw_addr_q <= lsu_req_i.aw.addr;
         lq_aw_open_q <= 1'b1;
       end
+      if (lq_wp_pop && lq_wp_hit_q[lq_wp_hd_q] && (lsu_resp_i.b.resp == FRespOkay)) begin
+        if (lq_wp_inb_q[lq_wp_hd_q]) begin
+          if (lq_wp_start_q[lq_wp_hd_q])
+            in_sw_q[lq_wp_idx_q[lq_wp_hd_q]] <= lq_wp_val_q[lq_wp_hd_q];
+          else in_ew_q[lq_wp_idx_q[lq_wp_hd_q]] <= lq_wp_val_q[lq_wp_hd_q];
+        end else begin
+          if (lq_wp_start_q[lq_wp_hd_q])
+            out_sw_q[lq_wp_idx_q[lq_wp_hd_q]] <= lq_wp_val_q[lq_wp_hd_q];
+          else out_ew_q[lq_wp_idx_q[lq_wp_hd_q]] <= lq_wp_val_q[lq_wp_hd_q];
+        end
+      end
       if (lq_w_hs && (lq_aw_open_q || lq_aw_hs)) begin
         if (lq_wd_hit) begin
-          if (lq_wd_inb) begin
-            in_range_wr_q <= 1'b1;
-            if (lq_wd_start) in_sw_q[lq_wd_idx] <= lq_wd_cur;
-            else in_ew_q[lq_wd_idx] <= lq_wd_cur;
-          end else begin
-            out_range_wr_q <= 1'b1;
-            if (lq_wd_start) out_sw_q[lq_wd_idx] <= lq_wd_cur;
-            else out_ew_q[lq_wd_idx] <= lq_wd_cur;
-          end
+          if (lq_wd_inb) in_range_wr_q <= 1'b1;
+          else out_range_wr_q <= 1'b1;
         end
         if (lsu_req_i.w.last === 1'b1) lq_aw_open_q <= 1'b0;
       end
+      if (lq_wp_push) begin
+        lq_wp_hit_q[lq_wp_tail]   <= lq_wd_hit;
+        lq_wp_inb_q[lq_wp_tail]   <= lq_wd_inb;
+        lq_wp_start_q[lq_wp_tail] <= lq_wd_start;
+        lq_wp_idx_q[lq_wp_tail]   <= lq_wd_idx;
+        lq_wp_val_q[lq_wp_tail]   <= lq_wd_cur;
+      end
+      lq_wp_hd_q <= lq_wp_hd_pop;
+      lq_wp_n_q  <= lq_wp_n_pop + (lq_wp_push ? 1 : 0);
     end
   end
 
@@ -5890,11 +6383,26 @@ module sep_fcov (
     logic [55:0] addr;
   } rt_txn_t;
   rt_txn_t rt_rd_q, rt_wr_q;
+  // Transactions between the alias remap input and the route demux response,
+  // per channel. A captured request is read only while it is the one
+  // outstanding transaction of its channel (rt_rd_s, rt_wr_s).
+  logic [3:0] rt_rd_n_q, rt_wr_n_q;
+  rt_txn_t rt_rd_s, rt_wr_s;
+  always_comb begin
+    rt_rd_s = rt_rd_q;
+    rt_wr_s = rt_wr_q;
+    if (rt_rd_n_q != 4'd1) rt_rd_s.v = 1'b0;
+    if (rt_wr_n_q != 4'd1) rt_wr_s.v = 1'b0;
+  end
   always_ff @(posedge clk_i) begin
     if (in_reset) begin
       rt_rd_q <= '0;
       rt_wr_q <= '0;
+      rt_rd_n_q <= '0;
+      rt_wr_n_q <= '0;
     end else begin
+      rt_rd_n_q <= rt_rd_n_q + 4'(al_ar_hs) - 4'(rt_r_end && (rt_rd_n_q != 4'd0));
+      rt_wr_n_q <= rt_wr_n_q + 4'(al_aw_hs) - 4'(rt_b_hs && (rt_wr_n_q != 4'd0));
       if (al_ar_hs) begin
         rt_rd_q <= '{
             v: 1'b1,
@@ -5951,10 +6459,10 @@ module sep_fcov (
     return 3'd0;
   endfunction
 
-  wire [2:0] out_rd_cls = out_ar_hs ? route_class(rt_rd_q, 1'b0) : 3'd0;
-  wire [2:0] out_wr_cls = out_aw_hs ? route_class(rt_wr_q, 1'b0) : 3'd0;
-  wire [2:0] smc_rd_cls = smc_ar_hs ? route_class(rt_rd_q, 1'b1) : 3'd0;
-  wire [2:0] smc_wr_cls = smc_aw_hs ? route_class(rt_wr_q, 1'b1) : 3'd0;
+  wire [2:0] out_rd_cls = out_ar_hs ? route_class(rt_rd_s, 1'b0) : 3'd0;
+  wire [2:0] out_wr_cls = out_aw_hs ? route_class(rt_wr_s, 1'b0) : 3'd0;
+  wire [2:0] smc_rd_cls = smc_ar_hs ? route_class(rt_rd_s, 1'b1) : 3'd0;
+  wire [2:0] smc_wr_cls = smc_aw_hs ? route_class(rt_wr_s, 1'b1) : 3'd0;
 
   // ---------------------------------------------------------------------
   // sep_fabric_inbound_aperture_cg
@@ -5980,6 +6488,8 @@ module sep_fcov (
   logic [2:0]  spb_size_q;
   logic [8:0]  spb_beat_q;
   logic spb_in_ok_q, spb_past_bad_q;
+  // Every R beat of the System Interface read so far answered DECERR.
+  logic spb_all_dec_q;
   localparam logic [31:0] FSpiExtEnd = SpiBase + 32'(SPI_CONTROLLER_REG_MAP_SIZE);
   function automatic bit spi_cross(input logic [31:0] a, input logic [2:0] size,
                                    input logic [7:0] len);
@@ -5996,6 +6506,7 @@ module sep_fcov (
       spb_beat_q <= '0;
       spb_in_ok_q <= 1'b0;
       spb_past_bad_q <= 1'b0;
+      spb_all_dec_q <= 1'b0;
     end else if (si_ar_hs) begin
       spb_start_q     <= si_in_win_ar ? 32'(FSepLocalTarget + in_req_i.ar.addr - sep_base_i) :
                                         in_req_i.ar.addr[31:0];
@@ -6003,6 +6514,7 @@ module sep_fcov (
       spb_beat_q      <= '0;
       spb_in_ok_q     <= 1'b1;
       spb_past_bad_q  <= 1'b1;
+      spb_all_dec_q   <= 1'b1;
     end else if (!in_reset && (in_resp_i.r_valid === 1'b1) && (in_req_i.r_ready === 1'b1)) begin
       logic [31:0] ba;
       ba = spb_start_q + (32'(spb_beat_q) << spb_size_q);
@@ -6011,6 +6523,7 @@ module sep_fcov (
       end else begin
         if (in_resp_i.r.resp == FRespOkay) spb_past_bad_q <= 1'b0;
       end
+      if (in_resp_i.r.resp != FRespDecerr) spb_all_dec_q <= 1'b0;
       spb_beat_q <= spb_beat_q + 9'd1;
     end
   end
@@ -6048,7 +6561,8 @@ module sep_fcov (
     // Destination class by the local address (memory_map.adoc).
     if (si_local < FXbarLimit) begin
       if (in_rng(l, FMbxBase, FMbxLast)) cls = 2'd0;
-      else if (in_rng(l, FSysBase, FSysLast) || in_rng(l, FScrBase, FScrLast)) cls = 2'd1;
+      else if (in_rng(l, FMbxLast + 32'd1, FSysSpanLast) || in_rng(l, FScrBase, FScrLast))
+        cls = 2'd1;
       else if (in_rng(
               l, FRomBase, FRomEnd
           ) || in_rng(
@@ -6066,12 +6580,13 @@ module sep_fcov (
       if ((si_resp == FRespDecerr) && si_f.en_cov) vd = 2'd3;
       if (vd != 2'd0) ap_dest = {cls, si_dir_w, vd};
     end
-    // Crypto-region burst (crypto.adoc, Single-Beat Access Only).
+    // Crypto-region burst (crypto.adoc, Single-Beat Access Only): a read
+    // needs DECERR on every R beat.
     if ((si_c.len != 8'd0) && in_rng(
             si_c.addr[31:0], FapBaseOtbn, FapLastAbr
         ) && (si_c.addr[55:32] == '0) && si_f.win && si_f.perm) begin
-      ap_burst_hit = (si_resp == FRespDecerr);
-      ap_burst_bad = (si_resp != FRespDecerr);
+      ap_burst_hit = (si_resp == FRespDecerr) && (si_dir_w || spb_all_dec_q);
+      ap_burst_bad = !ap_burst_hit;
       ap_burst     = {1'b0, !fcov_crypto_reg_addr({si_c.addr[31:2], 2'b00}), si_dir_w};
     end
     // SPI host burst across the extent end: the in-extent beats answer OKAY
@@ -6789,7 +7304,7 @@ module sep_fcov (
     // and equals the written byte (owner
     // sep_fabric_extension_port_window_test). No term depends on a response
     // code: the SHIM response is adopter-owned
-    // (doc/integrator/src/smu-sep.adoc:218-221).
+    // (doc/integrator/src/smu-sep.adoc:227-230).
     cp_shim_byte_write: coverpoint fx_shim_byte iff (fx_shim_byte != 2'd0) {
       bins lsu_w = {2'd1}; bins si_w = {2'd2};
     }
@@ -6857,7 +7372,7 @@ module sep_fcov (
     }
     // A DMA write to inbound filter START_ADDR, then an LSU read-back:
     // unlocked, the written lane reads back; locked, the write answers
-    // DECERR and the lanes keep their value (owner
+    // SLVERR and the lanes keep their value (owner
     // sep_fabric_dma_endpoint_matrix_test).
     cp_filter_csr_write: coverpoint fx_filter_csr_write iff (fx_filter_csr_write != 2'd0) {
       bins unlocked_lo_lands = {2'd1};
@@ -6879,7 +7394,7 @@ module sep_fcov (
       bins sram_to_sram = {2'd1}; bins spi_to_sram = {2'd2};
     }
     // A DMA run with a side in the local-alias form that ends DONE with no
-    // error (alr_* block): codes 1 to 12 owner
+    // error (alr_* block): codes 1 to 12 and 14 owner
     // sep_dma_transfer_matrix_rand_test (held until dma_matrix_pass), code 13
     // owner sep_dma_zero_fill_rand_test (held until dma_zero_pass).
     // verilator lint_off COVERIGN
@@ -6898,9 +7413,9 @@ module sep_fcov (
       bins sha_alias_src = {4'd12};
       bins zero_alias_dst = {4'd13};
       // A copy with a side of INCREMENT 0 and WRAP 0 over two or more chunks:
-      // no document states the start address of a later chunk, so the owner
-      // runs it only as a logged run with the window closed.
-      ignore_bins copy_fixed_multi_chunk = {4'd14};
+      // each later chunk starts CHUNK_DATA_SIZE higher (secure_dma.rdl:267-269,
+      // hw/sys/sep/doc/dma.adoc:31-33).
+      bins copy_hold_multi_chunk = {4'd14};
     }
   // verilator lint_on COVERIGN
   endgroup
@@ -7346,10 +7861,11 @@ module sep_fcov (
       bins warm_scratch_lane64 = {4'b10_00};
       bins warm_scratch_high_half = {4'b10_01};
     }
-    // Remap and filter array tails (owner sep_unmapped_access_policy_test):
-    // a slot-tail word inside the array extent reads 0 and takes a write with
-    // OKAY (alias, inbound filter, outbound filter); the first word past the
-    // AP and STEE output-remap arrays is refused with DECERR.
+    // Remap and filter array tails at the inbound port (owner
+    // sep_unmapped_access_policy_test): a slot-tail word inside the array
+    // extent reads 0 and takes a write with OKAY (alias, inbound filter,
+    // outbound filter); the first word past the AP and STEE output-remap arrays
+    // is refused with DECERR.
     cp_array_tail: coverpoint fx_array_tail iff (fx_array_tail != 3'd0) {
       bins alias_tail = {3'd1};
       bins infilt_tail = {3'd2};
@@ -7424,19 +7940,17 @@ module sep_fcov (
     // DRBG lane adapter rule (hw/ip/drbg/doc/architecture.adoc:81-87), per
     // lane: an OKAY read at bit 2 = 0 with RDATA[63:32] 0, an OKAY read at
     // bit 2 = 1 with RDATA[31:0] 0, a misaligned read answered SLVERR with
-    // RDATA 0. A write whose strobe names the lane bit 2 does not select
-    // cannot reach a DUT port: the AXI master derives WSTRB from the address
-    // (hw/common/dv/vip/ocah_axi_vip/MANUAL.md:146-148), so those cells are
-    // ignored here and the rule is graded on the TB-owned vehicle adapter.
+    // RDATA 0, a write whose strobe names the lane bit 2 does not select
+    // answered SLVERR.
     x_drbg_lane: coverpoint x.dl iff (x.dl_v) {
       bins csrng_rd_lane0_hi_zero = {3'b0_00};
       bins csrng_rd_lane1_lo_zero = {3'b0_01};
       bins csrng_misaligned_rd_slverr_zero = {3'b0_10};
-      ignore_bins csrng_wrong_lane_strobe_slverr = {3'b0_11};
+      bins csrng_wrong_lane_strobe_slverr = {3'b0_11};
       bins edn_rd_lane0_hi_zero = {3'b1_00};
       bins edn_rd_lane1_lo_zero = {3'b1_01};
       bins edn_misaligned_rd_slverr_zero = {3'b1_10};
-      ignore_bins edn_wrong_lane_strobe_slverr = {3'b1_11};
+      bins edn_wrong_lane_strobe_slverr = {3'b1_11};
     }
     // A narrow write answered SLVERR with no request on the AXI-Lite-32 side
     // of the lane adapter over the beat (architecture.adoc:87).
@@ -7523,7 +8037,7 @@ module sep_fcov (
   // cp_trng_forward: a single read or write whose reply samples
   // cp_trng_port_reply, with exactly one port AR or AW, and that port address
   // carries the window offset of the LSU request in its low 12 bits
-  // (doc/integrator/src/smu-sep.adoc:144-146, no decode of offsets inside the
+  // (doc/integrator/src/smu-sep.adoc:153-155, no decode of offsets inside the
   // window). Classes: the first word, the last word, any other word.
   // ---------------------------------------------------------------------
   localparam logic [31:0] TqTrngLo = TRNG_APERTURE_MEM_BASE_ADDR;
@@ -7715,6 +8229,22 @@ module sep_fcov (
     if (off == 56'd4) return 2'd2;
     if (burst && (off == 56'hFFC)) return 2'd3;
     return 2'd0;
+  endfunction
+
+  // The probe point of the granule leg, against the lowest enabled entry le.
+  // An inner point (allow) counts only when le is the entry that admitted the
+  // access. An outer point (block) counts only when the attributes of le
+  // (enable, NS, SOURCE, burst, direction permission) admit the access, so
+  // that only the range decides the verdict.
+  function automatic logic [2:0] point_le(input logic [2:0] pc, input fres_t r, input int le,
+                                          input fent_t e, input logic wr, input logic prot1,
+                                          input logic [3:0] user, input logic [7:0] len);
+    logic admit;
+    admit = e.en && (e.ns == prot1) && ((e.src == 4'd0) || (e.src == user)) &&
+        (e.burst || (len == 8'd0)) && (wr ? e.wr : e.rd);
+    if ((pc == 3'd2) || (pc == 3'd3)) return (r.win && (r.w == 6'(le)) && r.perm) ? pc : 3'd0;
+    if ((pc == 3'd1) || (pc == 3'd4)) return admit ? pc : 3'd0;
+    return 3'd0;
   endfunction
 
   // Lowest enabled entry of an instance, for the single-entry granule leg.
@@ -7924,9 +8454,11 @@ module sep_fcov (
           nc_pool_q     <= 1'b1;
           nc_pool_lvl_q <= pool_level_i;
         end
-        if ((out_ar_hs && (rt_rd_q.init == INIT_DMA) && (rt_rd_q.sel inside {SelAp, SelStee}) &&
+        if ((out_ar_hs && rt_rd_s.v && (rt_rd_q.init == INIT_DMA) &&
+             (rt_rd_q.sel inside {SelAp, SelStee}) &&
              (out_req_i.ar.user == 12'd0) && (out_req_i.ar.addr[18:0] == rt_rd_q.addr[18:0])) ||
-            (out_aw_hs && (rt_wr_q.init == INIT_DMA) && (rt_wr_q.sel inside {SelAp, SelStee}) &&
+            (out_aw_hs && rt_wr_s.v && (rt_wr_q.init == INIT_DMA) &&
+             (rt_wr_q.sel inside {SelAp, SelStee}) &&
              (out_req_i.aw.user == 12'd0) && (out_req_i.aw.addr[18:0] == rt_wr_q.addr[18:0])))
           dma_rm_q <= 1'b1;
         if (dq_ar_hs && !dma_src_v_q) begin
@@ -8163,22 +8695,7 @@ module sep_fcov (
   logic        fx_tw_pass_q = 1'b0;
   logic [31:0] fx_tw_pend = '0;     // cp_local_alias_twin code {class, form}
   logic [31:0] fx_tw_mv_pend = '0;  // cp_local_alias_moved code {class, dir}
-  always @(posedge clk_i) begin
-    fx_tw_pass_q <= (twin_pass != 0);
-    if (in_reset || !own_twin) begin
-      fx_tw_pend = '0;
-      fx_tw_mv_pend = '0;
-    end else if ((twin_pass != 0) && !fx_tw_pass_q) begin
-      for (int v = 0; v < 32; v++) begin
-        if (fx_tw_pend[v])
-          u_sep_remap_alias_cg.sample(4'd0, 3'd0, 2'd0, 3'd0, 1'b0, 5'(v), 1'b1, 5'd0, 1'b0);
-        if (fx_tw_mv_pend[v])
-          u_sep_remap_alias_cg.sample(4'd0, 3'd0, 2'd0, 3'd0, 1'b0, 5'd0, 1'b0, 5'(v), 1'b1);
-      end
-      fx_tw_pend = '0;
-      fx_tw_mv_pend = '0;
-    end
-  end
+  always @(posedge clk_i) fx_tw_pass_q <= (twin_pass != 0);
   wire fx_tw_rel = (twin_pass != 0) && !fx_tw_pass_q;
   // Pass label of the other cells that sep_fabric_dma_endpoint_matrix_test
   // (owner own_dma) fills: every bin of cp_dma_pair and cp_dma_addr_form,
@@ -8223,10 +8740,20 @@ module sep_fcov (
         if (le >= 0) begin
           u_sep_filter_range_granule_cg.sample(
               1'b0, in_f[le].burst, (si_f.win && (si_f.w == 6'(le))) ? shape_code(
-              in_sw_q[le], in_ew_q[le], in_f[le].burst) : 2'd0, point_code(
-              si_c.addr, in_sw_q[le], in_ew_q[le], in_f[le].burst, si_resp),
+              in_sw_q[le], in_ew_q[le], in_f[le].burst) : 2'd0, point_le(
+              point_code(
+                  si_c.addr, in_sw_q[le], in_ew_q[le], in_f[le].burst, si_resp
+              ),
+              si_f,
+              le,
+              in_f[le],
+              si_dir_w,
+              si_c.prot[1],
+              si_c.user,
+              si_c.len
+              ),
               (si_f.win && si_f.perm && (si_resp == FRespOkay) && (si_c.size == 3'd2)) ? subg_code(
-              si_c.addr, in_f[le].burst) : 2'd0, own_match);
+              si_c.addr, in_f[si_f.w].burst) : 2'd0, own_match);
         end
         u_sep_filter_default_policy_cg.sample(1'b0,
                                               (si_resp != FRespDecerr || !si_f.all_dis) ? 2'd0 : (!in_range_wr_q ? 2'd1 : (si_f.armed ? 2'd2 : 2'd0)),
@@ -8262,10 +8789,19 @@ module sep_fcov (
         if (le >= 0) begin
           u_sep_filter_range_granule_cg.sample(
               1'b1, out_f[le].burst, (po_f.win && (po_f.w == 6'(le))) ? shape_code(
-              out_sw_q[le], out_ew_q[le], out_f[le].burst) : 2'd0, point_code(
-              po_c.addr, out_sw_q[le], out_ew_q[le], out_f[le].burst, po_resp),
-              (po_f.win && po_f.perm && (po_resp == FRespOkay)) ? subg_code(
-              po_c.addr, out_f[le].burst) : 2'd0, own_match);
+              out_sw_q[le], out_ew_q[le], out_f[le].burst) : 2'd0, point_le(
+              point_code(
+                  po_c.addr, out_sw_q[le], out_ew_q[le], out_f[le].burst, po_resp
+              ),
+              po_f,
+              le,
+              out_f[le],
+              po_dir_w,
+              po_c.prot[1],
+              po_c.user,
+              po_c.len
+              ), (po_f.win && po_f.perm && (po_resp == FRespOkay)) ? subg_code(
+              po_c.addr, out_f[po_f.w].burst) : 2'd0, own_match);
         end
         u_sep_filter_default_policy_cg.sample(1'b1,
                                               (po_resp != FRespDecerr || !po_f.all_dis) ? 2'd0 : (!out_range_wr_q ? 2'd1 : (po_f.armed ? 2'd2 : 2'd0)),
@@ -8307,7 +8843,7 @@ module sep_fcov (
         logic [11:0] ou;
         logic [55:0] oa;
         w  = out_aw_hs;
-        t  = w ? rt_wr_q : rt_rd_q;
+        t  = w ? rt_wr_s : rt_rd_s;
         c  = w ? out_wr_cls : out_rd_cls;
         op = w ? out_req_i.aw.prot : out_req_i.ar.prot;
         ou = w ? out_req_i.aw.user : out_req_i.ar.user;
@@ -8359,7 +8895,7 @@ module sep_fcov (
         logic [55:0] sa;
         logic [3:0]  sc;
         w  = smc_aw_hs;
-        t  = w ? rt_wr_q : rt_rd_q;
+        t  = w ? rt_wr_s : rt_rd_s;
         sa = w ? smc_req_i.aw.addr : smc_req_i.ar.addr;
         sc = 4'd0;
         if (smc_size_i == 56'h0100_0000) begin
@@ -8392,8 +8928,9 @@ module sep_fcov (
             fx_smc_cpu_n[w] <= fx_smc_cpu_n[w] + 1;
         end
       end
-      // Extension port captures.
-      if (ext_ar_hs || ext_aw_hs) begin
+      // Extension port captures, AR and AW of one clock each sampled.
+      for (int k = 0; k < 2; k++)
+      if (k ? ext_aw_hs : ext_ar_hs) begin
         logic        w;
         logic [31:0] ea;
         logic [2:0]  es;
@@ -8402,7 +8939,7 @@ module sep_fcov (
         init_e       ei;
         logic [1:0]  ecls;
         logic [1:0]  ebu;
-        w  = ext_aw_hs;
+        w  = 1'(k);
         ea = w ? ext_req_i.aw.addr : ext_req_i.ar.addr;
         es = w ? ext_req_i.aw.size : ext_req_i.ar.size;
         el = w ? ext_req_i.aw.len : ext_req_i.ar.len;
@@ -8514,6 +9051,21 @@ module sep_fcov (
         if (own_dma && (pc != 4'd0)) fx_dep_n[DepPair+pc-1] <= fx_dep_n[DepPair+pc-1] + 1;
       end
     end
+    // Release or drop of the held twin codes. It runs after the hold above in
+    // the same block, so an event on the release edge is released with it.
+    if (in_reset || !own_twin) begin
+      fx_tw_pend = '0;
+      fx_tw_mv_pend = '0;
+    end else if (fx_tw_rel) begin
+      for (int v = 0; v < 32; v++) begin
+        if (fx_tw_pend[v])
+          u_sep_remap_alias_cg.sample(4'd0, 3'd0, 2'd0, 3'd0, 1'b0, 5'(v), 1'b1, 5'd0, 1'b0);
+        if (fx_tw_mv_pend[v])
+          u_sep_remap_alias_cg.sample(4'd0, 3'd0, 2'd0, 3'd0, 1'b0, 5'd0, 1'b0, 5'(v), 1'b1);
+      end
+      fx_tw_pend = '0;
+      fx_tw_mv_pend = '0;
+    end
   end
 
   // ---------------------------------------------------------------------
@@ -8611,6 +9163,12 @@ module sep_fcov (
   // Lite-port and crossbar handshakes of the System Interface transaction in
   // flight, per direction.
   logic [3:0] fx_rd_csr_n_q, fx_wr_csr_n_q, fx_rd_xb_n_q, fx_wr_xb_n_q;
+  // The lite-port handshakes carry no initiator, so they count only for a
+  // System Interface transaction with no LSU or DMA request in flight at any
+  // clock of it.
+  wire        fx_csr_other = lq_ar_hs || lq_aw_hs || (lq_rd_n_q != 4'd0) ||
+      (lq_wr_n_q != 4'd0) || dm_ar || dm_aw || d_busy;
+  logic fx_rd_csr_oth_q, fx_wr_csr_oth_q;
   // DMA write to an inbound filter START_ADDR: address, data, strobes, the
   // programmed value and the lock at the AW, then the result at B.
   logic [31:0] fx_dw_a_q;
@@ -8632,7 +9190,7 @@ module sep_fcov (
   logic [31:0] fx_sb_exp_q, fx_sb_pre_q;
   // Output-remap pass-through read awaiting its OKAY completion.
   logic [1:0]  fx_v0_q;
-  // Filter register write awaiting its read-back: locked write (DECERR) and
+  // Filter register write awaiting its read-back: locked write (SLVERR) and
   // data_bus_width write.
   logic        fx_lk_v_q;
   freg_t       fx_lk_f_q;
@@ -8723,7 +9281,8 @@ module sep_fcov (
               l, FSysBase, FSysLast
           ) || in_rng(
               l, FScrBase, FScrLast
-          ))) begin
+          )) && !(si_dir_w ?
+                  (fx_wr_csr_oth_q || fx_csr_other) : (fx_rd_csr_oth_q || fx_csr_other))) begin
         if ((si_resp == FRespOkay) && ((si_dir_w ? fx_wr_csr_n_q : fx_rd_csr_n_q) == 4'd2))
           c_lite_split = si_dir_w ? 3'd2 : 3'd1;
         if ((si_resp == FRespDecerr) && ((si_dir_w ? fx_wr_csr_n_q : fx_rd_csr_n_q) == 4'd0))
@@ -8741,12 +9300,51 @@ module sep_fcov (
           c_filter_order = 2'd2;
       end
       // SHIM window burst with no extension-port beat. The response code is
-      // the adopter SHIM's (doc/integrator/src/smu-sep.adoc:218-221), so the
+      // the adopter SHIM's (doc/integrator/src/smu-sep.adoc:227-230), so the
       // bin does not depend on it.
       if (own_ext && (si_c.len != 8'd0) && (si_local < FXbarLimit) && in_rng(
               l, FExtBase, FShimLast
           ) && !si_c.ext)
         c_shim_burst = si_dir_w ? 2'd2 : 2'd1;
+      // Array tails at the inbound port.
+      if (own_unmapped && (si_c.size == 3'd2) && (si_c.addr[55:32] == '0)) begin
+        logic [31:0] ta, lane;
+        bit z;
+        ta   = si_c.addr[31:0];
+        lane = ta[2] ? si_rdata[63:32] : si_rdata[31:0];
+        z    = (si_resp == FRespOkay) && (si_dir_w || (lane == 32'h0));
+        if (z && in_rng(
+                ta, RowBase[31], RowEnd[31]
+            ) && slot_tail(
+                ta,
+                RowBase[31],
+                32'(SEP_TOP_SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_STRIDE),
+                32'(SEP_TOP_SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_SIZE)
+            ))
+          c_array_tail = 3'd1;
+        if (z && in_rng(
+                ta, RowBase[33], RowBase[33] + RowExt[33] - 32'd1
+            ) && slot_tail(
+                ta,
+                RowBase[33],
+                32'(SEP_TOP_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_STRIDE),
+                32'(SEP_TOP_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_SIZE)
+            ))
+          c_array_tail = 3'd2;
+        if (z && in_rng(
+                ta, RowBase[32], RowBase[32] + RowExt[32] - 32'd1
+            ) && slot_tail(
+                ta,
+                RowBase[32],
+                32'(SEP_TOP_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_STRIDE),
+                32'(SEP_TOP_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_SIZE)
+            ))
+          c_array_tail = 3'd3;
+        if ((si_resp == FRespDecerr) && (si_dir_w || (lane == 32'hBADC_AB1E))) begin
+          if (ta == FapLastApOutputRemap + 32'd1) c_array_tail = 3'd4;
+          if (ta == FapLastSteeOutputRemap + 32'd1) c_array_tail = 3'd5;
+        end
+      end
     end
     // SMU over AP: an untranslated capture of an AP word through the SMU path.
     if (own_route && (out_ar_hs || out_aw_hs)) begin
@@ -8756,7 +9354,7 @@ module sep_fcov (
       logic [11:0] ou;
       logic [2:0]  op;
       w  = out_aw_hs;
-      t  = w ? rt_wr_q : rt_rd_q;
+      t  = w ? rt_wr_s : rt_rd_s;
       oa = w ? out_req_i.aw.addr : out_req_i.ar.addr;
       ou = w ? out_req_i.aw.user : out_req_i.ar.user;
       op = w ? out_req_i.aw.prot : out_req_i.ar.prot;
@@ -8786,42 +9384,6 @@ module sep_fcov (
       if (!lq_dir_w && fx_sb_v_q && own_ext &&
           (lq_a[31:2] == FExtBase[31:2]) && (fx_lane32 == fx_sb_exp_q) && (fx_sb_exp_q != fx_sb_pre_q))
         c_shim_byte = fx_sb_init_q;
-      // Array tails.
-      if (own_unmapped && (lq_c.size == 3'd2)) begin
-        bit z;
-        z = (lq_resp == FRespOkay) && (lq_dir_w || (fx_lane32 == 32'h0));
-        if (z && in_rng(
-                lq_a, RowBase[31], RowEnd[31]
-            ) && slot_tail(
-                lq_a,
-                RowBase[31],
-                32'(SEP_TOP_SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_STRIDE),
-                32'(SEP_TOP_SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_SIZE)
-            ))
-          c_array_tail = 3'd1;
-        if (z && in_rng(
-                lq_a, RowBase[33], RowBase[33] + RowExt[33] - 32'd1
-            ) && slot_tail(
-                lq_a,
-                RowBase[33],
-                32'(SEP_TOP_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_STRIDE),
-                32'(SEP_TOP_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_SIZE)
-            ))
-          c_array_tail = 3'd2;
-        if (z && in_rng(
-                lq_a, RowBase[32], RowBase[32] + RowExt[32] - 32'd1
-            ) && slot_tail(
-                lq_a,
-                RowBase[32],
-                32'(SEP_TOP_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_STRIDE),
-                32'(SEP_TOP_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_SIZE)
-            ))
-          c_array_tail = 3'd3;
-        if ((lq_resp == FRespDecerr) && (lq_dir_w || (fx_lane32 == 32'hBADC_AB1E))) begin
-          if (lq_a == FapLastApOutputRemap + 32'd1) c_array_tail = 3'd4;
-          if (lq_a == FapLastSteeOutputRemap + 32'd1) c_array_tail = 3'd5;
-        end
-      end
       // Output-remap pass-through read.
       if (!lq_dir_w && (lq_resp == FRespOkay) && lq_c.out && own_orfw) c_valid0 = fx_v0_q;
       // Filter register read-backs.
@@ -8952,6 +9514,8 @@ module sep_fcov (
       fx_sw_s_q <= '0;
       fx_rd_csr_n_q <= '0;
       fx_wr_csr_n_q <= '0;
+      fx_rd_csr_oth_q <= 1'b0;
+      fx_wr_csr_oth_q <= 1'b0;
       fx_rd_xb_n_q <= '0;
       fx_wr_xb_n_q <= '0;
       fx_dw_a_q <= '0;
@@ -8991,6 +9555,8 @@ module sep_fcov (
       end
       fx_rd_csr_n_q <= si_ar_hs ? 4'(csr_ar_hs) : fx_rd_csr_n_q + 4'(csr_ar_hs);
       fx_wr_csr_n_q <= si_aw_hs ? 4'(csr_aw_hs) : fx_wr_csr_n_q + 4'(csr_aw_hs);
+      fx_rd_csr_oth_q <= si_ar_hs ? fx_csr_other : (fx_rd_csr_oth_q || fx_csr_other);
+      fx_wr_csr_oth_q <= si_aw_hs ? fx_csr_other : (fx_wr_csr_oth_q || fx_csr_other);
       fx_rd_xb_n_q  <= si_ar_hs ? 4'(xb_ar_hs) : fx_rd_xb_n_q + 4'(xb_ar_hs);
       fx_wr_xb_n_q  <= si_aw_hs ? 4'(xb_aw_hs) : fx_wr_xb_n_q + 4'(xb_aw_hs);
       // DMA write to an inbound filter START_ADDR.
@@ -9018,8 +9584,8 @@ module sep_fcov (
           fx_dwp_resp_q <= dma_resp_i.b.resp;
         end
       end
-      // Output-remap pass-through read: armed at the PR-OUT capture.
-      if (out_ar_hs && (out_rd_cls inside {3'd3, 3'd4})) begin
+      // Output-remap pass-through read: armed at the PR-OUT capture of an LSU read.
+      if (out_ar_hs && (out_rd_cls inside {3'd3, 3'd4}) && (rt_rd_q.init == INIT_LSU)) begin
         logic [3:0] rg;
         logic       vld;
         rg  = 4'(rt_rd_q.addr[31:0] >> 19);
@@ -9354,6 +9920,11 @@ module sep_fcov (
     }
   endgroup
   sep_master_axprot_cg u_sep_master_axprot_cg = new();
+  // An X or Z AxPROT is not a 2-state bin value; it samples as 0b000, which
+  // is an illegal value on every channel.
+  function automatic logic [2:0] prot_2s(input logic [2:0] p);
+    return $isunknown(p) ? 3'b000 : p;
+  endfunction
 
   // Channels 0 to 4 (IFU AR, LSU AR, LSU AW, DMA AR, DMA AW): the legal value
   // of a handshake inside the window of the owner is held (bit = channel) and
@@ -9386,23 +9957,23 @@ module sep_fcov (
       end
       if (own_ifu_remap && (cpu_ifu_arvalid_i === 1'b1) && (cpu_ifu_arready_i === 1'b1)) begin
         if (cpu_ifu_arprot_i === 3'b101) fx_mc_pend[0] = 1'b1;
-        else u_sep_master_axprot_cg.sample({3'd0, cpu_ifu_arprot_i});
+        else u_sep_master_axprot_cg.sample({3'd0, prot_2s(cpu_ifu_arprot_i)});
       end
       if (own_twin && (cpu_lsu_arvalid_i === 1'b1) && (cpu_lsu_arready_i === 1'b1)) begin
         if (cpu_lsu_arprot_i === 3'b001) fx_mc_pend[1] = 1'b1;
-        else u_sep_master_axprot_cg.sample({3'd1, cpu_lsu_arprot_i});
+        else u_sep_master_axprot_cg.sample({3'd1, prot_2s(cpu_lsu_arprot_i)});
       end
       if (own_twin && (cpu_lsu_awvalid_i === 1'b1) && (cpu_lsu_awready_i === 1'b1)) begin
         if (cpu_lsu_awprot_i === 3'b001) fx_mc_pend[2] = 1'b1;
-        else u_sep_master_axprot_cg.sample({3'd2, cpu_lsu_awprot_i});
+        else u_sep_master_axprot_cg.sample({3'd2, prot_2s(cpu_lsu_awprot_i)});
       end
       if (own_dma && (dma_raw_req_i.ar_valid === 1'b1) && (dma_raw_arready_i === 1'b1)) begin
         if (dma_raw_req_i.ar.prot === 3'b001) fx_mc_pend[3] = 1'b1;
-        else u_sep_master_axprot_cg.sample({3'd3, dma_raw_req_i.ar.prot});
+        else u_sep_master_axprot_cg.sample({3'd3, prot_2s(dma_raw_req_i.ar.prot)});
       end
       if (own_dma && (dma_raw_req_i.aw_valid === 1'b1) && (dma_raw_awready_i === 1'b1)) begin
         if (dma_raw_req_i.aw.prot === 3'b001) fx_mc_pend[4] = 1'b1;
-        else u_sep_master_axprot_cg.sample({3'd4, dma_raw_req_i.aw.prot});
+        else u_sep_master_axprot_cg.sample({3'd4, prot_2s(dma_raw_req_i.aw.prot)});
       end
     end
   end
@@ -9414,8 +9985,11 @@ module sep_fcov (
   // handle after every check of an instance passed, its AxPROT check of the
   // debug system bus included, and 0 at the start of each instance. Any
   // other AxPROT value, X or Z included, samples at the handshake, as on
-  // channels 0 to 4. The label gates a sample; it is never a DUT value and
-  // drives nothing.
+  // channels 0 to 4. A reset, the window close and the label's fall drop the
+  // held values. The leaf opens one window per instance after its 0 write
+  // and closes it at the instance end and on every FAIL, so a held value
+  // never outlives its instance. The label gates a sample; it is never a DUT
+  // value and drives nothing.
   int unsigned dbg_axprot_pass = 0;
   logic fx_dbg_pass_q = 1'b0;
   logic fx_dbg_ar_pend = 1'b0;
@@ -9424,7 +9998,7 @@ module sep_fcov (
   wire fx_dbg_aw_hs = (dbg_req_i.aw_valid === 1'b1) && (dbg_resp_i.aw_ready === 1'b1);
   always @(posedge clk_i) begin
     fx_dbg_pass_q <= (dbg_axprot_pass != 0);
-    if (in_reset || !own_dbgm) begin
+    if (in_reset || !own_dbgm || ((dbg_axprot_pass == 0) && fx_dbg_pass_q)) begin
       fx_dbg_ar_pend <= 1'b0;
       fx_dbg_aw_pend <= 1'b0;
     end else begin
@@ -9438,9 +10012,9 @@ module sep_fcov (
         if (fx_dbg_aw_hs && (dbg_req_i.aw.prot === 3'b001)) fx_dbg_aw_pend <= 1'b1;
       end
       if (fx_dbg_ar_hs && (dbg_req_i.ar.prot !== 3'b001))
-        u_sep_master_axprot_cg.sample({3'd5, dbg_req_i.ar.prot});
+        u_sep_master_axprot_cg.sample({3'd5, prot_2s(dbg_req_i.ar.prot)});
       if (fx_dbg_aw_hs && (dbg_req_i.aw.prot !== 3'b001))
-        u_sep_master_axprot_cg.sample({3'd6, dbg_req_i.aw.prot});
+        u_sep_master_axprot_cg.sample({3'd6, prot_2s(dbg_req_i.aw.prot)});
     end
   end
 
@@ -9495,7 +10069,7 @@ module sep_fcov (
     option.per_instance = 1;
     option.name = "sep_spi_seg_rand_cg";
     // {LEN class, dummy}: class 0 len0, 1 sub_word, 2 max, 3 word_multiple,
-    // 4 non_multiple. A 1 MiB data segment is not driven.
+    // 4 non_multiple.
     cp_len_x_kind: coverpoint lk iff (lk_v) {
       bins len0_data = {4'b000_0};
       bins len0_dummy = {4'b000_1};
@@ -9512,11 +10086,11 @@ module sep_fcov (
     cp_csaat_x_dir: coverpoint cd iff (cd_v) {
       bins csaat_dir[] = {[3'd0 : 3'd7]};
     }
-    // {CLKDIV class (0 zero, 1 small, 2 mid), SPEED}.
+    // {CLKDIV class (0 zero, 1 small, 2 mid, 3 above 15), SPEED}.
     cp_clkdiv_x_speed: coverpoint cs iff (cs_v) {
       bins clk_speed[] = {[4'd0 : 4'd2], [4'd4 : 4'd6], [4'd8 : 4'd10]};
+      bins clk_other[] = {[4'd12 : 4'd14]};
       wildcard ignore_bins speed3 = {4'b??11};
-      wildcard ignore_bins clk_other = {4'b11??};
     }
   endgroup
 
@@ -9576,13 +10150,12 @@ module sep_fcov (
     cp_mode8: coverpoint m8 iff (m8_v) {
       bins mode[] = {[3'd0 : 3'd7]};
     }
-    // {CPOL, CPHA, FULLCYC, DIRECTION}; the bidirectional cells of the
-    // modes other than 000 are not driven.
+    // {CPOL, CPHA, FULLCYC, DIRECTION}.
     cp_mode_x_dir: coverpoint md iff (md_v) {
       bins mode_dir[] = {[5'd1 : 5'd3], [5'd5 : 5'd6], [5'd9 : 5'd10], [5'd13 : 5'd14],
         [5'd17 : 5'd18], [5'd21 : 5'd22], [5'd25 : 5'd26], [5'd29 : 5'd30]};
       wildcard ignore_bins dummy = {5'b???00};
-      ignore_bins bidir_not_mode0 = {5'd7, 5'd11, 5'd15, 5'd19, 5'd23, 5'd27, 5'd31};
+      bins bidir_not_mode0[] = {5'd7, 5'd11, 5'd15, 5'd19, 5'd23, 5'd27, 5'd31};
     }
     cp_clkdiv_class: coverpoint ck iff (ck_v) {
       bins zero = {2'd0}; bins small_1to3 = {2'd1}; bins mid_4to15 = {2'd2};
@@ -9665,11 +10238,10 @@ module sep_fcov (
       bins while_active_full = {3'b1_11};
     }
     // {counter (0 CMDQD, 1 TXQD, 2 RXQD), ACTIVE, occupancy (0 zero, 1 one,
-    // 2 mid, 3 max)}; TXQD and RXQD with ACTIVE = 1 at one and mid are not
-    // graded.
+    // 2 mid, 3 max)}.
     cp_depth_counter: coverpoint dc iff (dc_v) {
       bins ctr_act_occ[] = {[5'd0 : 5'd12], [5'd15 : 5'd20], 5'd23};
-      ignore_bins qd_active_one_mid = {5'b01_1_01, 5'b01_1_10, 5'b10_1_01, 5'b10_1_10};
+      bins qd_active_one_mid[] = {5'b01_1_01, 5'b01_1_10, 5'b10_1_01, 5'b10_1_10};
     }
   endgroup
 
@@ -9735,11 +10307,12 @@ module sep_fcov (
       bins src_en_lvl[] = {[5'd0 : 5'd23]};
     }
     // {INTR_ENABLE[1:0], INTR_STATE (0 none, 1 error, 2 event, 3 both)}
-    // where PIC source 14 equals (INTR_STATE AND INTR_ENABLE) != 0. The five
-    // cells the open test grades are not bins.
+    // where PIC source 14 equals (INTR_STATE AND INTR_ENABLE) != 0. The line
+    // walk runs {0, 1, 2} x none as controls, so those cells fill only from
+    // the graded state reads; CHK-SPI-LINE of the walk grades {0, 1} x error.
     cp_intr_en_x_state: coverpoint ies iff (ies_v) {
       bins en_state[] = {[4'd2 : 4'd3], [4'd6 : 4'd7], [4'd9 : 4'd15]};
-      ignore_bins open_test_cells = {4'b00_00, 4'b01_00, 4'b10_00, 4'b00_01, 4'b01_01};
+      bins open_test_cells[] = {4'b00_00, 4'b01_00, 4'b10_00, 4'b00_01, 4'b01_01};
     }
     // {class (0 CSIDINVAL, 1 CMDINVAL, 2 UNDERFLOW, 3 OVERFLOW, 4 CMDBUSY,
     // 5 ACCESSINVAL), form (0 w1_on_set, 1 w0_on_set, 2 w1_on_clear,
@@ -9958,15 +10531,18 @@ module sep_fcov (
         [6'd16 : 6'd18], [6'd20 : 6'd22], [6'd24 : 6'd26], [6'd28 : 6'd30], [6'd32 : 6'd34],
         [6'd36 : 6'd38], [6'd40 : 6'd42], [6'd44 : 6'd46], [6'd48 : 6'd50], [6'd52 : 6'd54],
         [6'd56 : 6'd58], [6'd60 : 6'd62]};
-      wildcard ignore_bins enc3 = {6'b????11};
+      bins enc3[] = {6'd3, 6'd7, 6'd11, 6'd15, 6'd19, 6'd23, 6'd27, 6'd31, 6'd35, 6'd39,
+        6'd43, 6'd47, 6'd51, 6'd55, 6'd59, 6'd63};
     }
-    // {address mode, n > 1}; n > 1 on a side with INCREMENT = 0 and
-    // WRAP = 0 is not graded.
+    // {address mode, n > 1}. A side with INCREMENT = 0 and WRAP = 0 holds its
+    // address within a chunk and starts each later chunk CHUNK_DATA_SIZE
+    // higher (secure_dma.rdl:260, :267, :277, :284).
     cp_mode_x_chunkcount: coverpoint mc iff (mc_v) {
       bins mode_multi[] = {5'd0, 5'd2, 5'd4, 5'd6, 5'd8, [5'd10 : 5'd16], [5'd18 : 5'd24],
         [5'd26 : 5'd31]};
-      wildcard ignore_bins src_fixed_multi = {5'b00??1};
-      wildcard ignore_bins dst_fixed_multi = {5'b??001};
+      // Value 1 (both sides INCREMENT = 0 and WRAP = 0) is a src_chunk_step_multi cell.
+      bins src_chunk_step_multi[] = {5'd1, 5'd3, 5'd5, 5'd7};
+      bins dst_chunk_step_multi[] = {5'd9, 5'd17, 5'd25};
     }
     cp_wrap_independence: coverpoint wi iff (wi_v) {
       bins enc0 = {2'd0}; bins enc1 = {2'd1}; bins enc2 = {2'd2};
@@ -10230,8 +10806,14 @@ module sep_fcov (
     option.per_instance = 1;
     option.name = "sep_dma_zero_cg";
     // {DST_CONFIG.INCREMENT, DST_CONFIG.WRAP} and TRANSFER_WIDTH at a zero-fill GO.
+    // fixed: INCREMENT 0 with WRAP 1, one address for every chunk. chunk_step:
+    // INCREMENT 0 with WRAP 0, one address per chunk, each later chunk
+    // CHUNK_DATA_SIZE higher (dma.adoc, address modes).
     cp_dst_mode: coverpoint dst_mode iff (go_v) {
-      bins increment = {2'b10}; bins wrap = {2'b11}; bins fixed = {2'b00};
+      bins increment = {2'b10};
+      bins wrap = {2'b11};
+      bins fixed = {2'b01};
+      bins chunk_step = {2'b00};
     }
     cp_width: coverpoint width iff (go_v) {bins w1 = {2'd0}; bins w2 = {2'd1}; bins w4 = {2'd2};}
     x_mode_width: cross cp_dst_mode, cp_width;
@@ -10245,9 +10827,8 @@ module sep_fcov (
     // DONE or ERROR rise: 0 handshake off, range unlocked, ERROR_CODE
     // SIZE_ERROR alone and no write since the GO; 1 handshake on, ERROR_CODE
     // OPCODE_ERROR alone; 2 range locked, ERROR_CODE DST_ADDR_ERROR alone; 3 a
-    // write outside BASE..LIMIT, a SIZE_ERROR end after a write, or a
-    // handshake or locked end that matches no cell. Another end of an unlocked
-    // continuation with handshake off is not a cell.
+    // write outside BASE..LIMIT, or a SIZE_ERROR end after a write. Any other
+    // end is not a cell.
     cp_cont_outcome: coverpoint cont iff (cont_v) {
       bins size_error_no_write = {2'd0};
       bins handshake_opcode_error = {2'd1};
@@ -10256,7 +10837,8 @@ module sep_fcov (
     }
     // A zero fill into a CPU TCM through the core DMA slave port, decided at
     // its first DONE or ERROR rise and sampled when dma_zero_tcm_pass releases
-    // it (sampler below): 0 DCCM DONE, 1 ICCM DONE, 2 ICCM at 2-byte width
+    // it (sampler below): 0 DCCM and 1 ICCM whole-word fill (4-byte width,
+    // aligned DST_ADDR_LO, size a multiple of 4) DONE with ERROR_CODE 0, 2 ICCM at 2-byte width
     // with ERROR_CODE BUS_ERROR; with ERROR_CODE BUS_ERROR alone: 3 ICCM and
     // 4 DCCM at 4-byte width with TOTAL_DATA_SIZE 4n + 2, 5 DCCM at 2-byte
     // width.
@@ -10440,6 +11022,7 @@ module sep_fcov (
   logic [1:0] dt_cls_q;  // 0 DCCM, 1 ICCM, 2 other
   logic dt_w2_q, dt_w4_q;
   logic [1:0] dt_tot_q;  // TOTAL_DATA_SIZE modulo 4
+  logic dt_dal_q;  // DST_ADDR_LO 4-byte aligned
   wire dc_aw = (dma_raw_req_i.aw_valid === 1'b1) && (dma_resp_i.aw_ready === 1'b1);
   wire dc_out_now = dc_aw && ((dma_raw_req_i.aw.addr < d_base_now) ||
                               (dma_raw_req_i.aw.addr > d_limit_now));
@@ -10449,8 +11032,8 @@ module sep_fcov (
   wire [2:0] dc_cell = (dc_out_q || dc_out_now) ? 3'd3 :
       (dc_hs_q && d_err && (dma_err_code_i == DzOpcOnly) && !dc_aw) ? 3'd1 :
       (dc_lock_q && d_err && (dma_err_code_i == DzDstOnly)) ? 3'd2 :
-      (dc_hs_q || dc_lock_q) ? 3'd3 :
-      (d_err && (dma_err_code_i == DzSizeOnly)) ? (dc_wrote ? 3'd3 : 3'd0) : 3'd4;
+      (d_err && (dma_err_code_i == DzSizeOnly)) ?
+          (dc_wrote ? 3'd3 : ((dc_hs_q || dc_lock_q) ? 3'd4 : 3'd0)) : 3'd4;
   function automatic logic [1:0] dz_tcm(input logic [31:0] a);
     if ((a >= 32'(SEP_DCCM_MEM_BASE_ADDR)) &&
         (a < 32'(SEP_DCCM_MEM_BASE_ADDR) + 32'(SEP_DCCM_MEM_SIZE)))
@@ -10535,6 +11118,7 @@ module sep_fcov (
         dt_w2_q  <= (dma_reg2hw_i.transfer_width.q == 2'd1);
         dt_w4_q  <= (dma_reg2hw_i.transfer_width.q == 2'd2);
         dt_tot_q <= dma_reg2hw_i.total_data_size.q[1:0];
+        dt_dal_q <= (dma_reg2hw_i.dst_addr_lo.q[1:0] == 2'd0);
       end else if (dt_on_q && dc_end) begin
         // The cell is held in dt_pend (below).
         dt_on_q <= 1'b0;
@@ -10548,7 +11132,7 @@ module sep_fcov (
                         ((32'd1 << dma_reg2hw_i.transfer_width.q) - 32'd1));
         sv_bad_q  <= !(sv_src inside {4'h7, 4'h9, 4'hA}) && (sv_dst == 4'h7);
         if (own_dma_zero) begin
-          dzp_go_q    <= (di_op == DmaOpZero);
+          dzp_go_q    <= 1'b0;
           dzp_mode_q  <= {d_dinc_q, d_dwrap_q};
           dzp_w_q     <= d_width_q;
           dzp_out_v_q <= 1'b0;
@@ -10575,6 +11159,9 @@ module sep_fcov (
           lb_on_q <= 1'b0;
         end
       end
+      // The GO cells take an initial zero-fill start that passes the
+      // configuration check.
+      if (own_dma_zero && dgr_run && dgr_init && (dgr_op_w == DmaOpZero)) dzp_go_q <= 1'b1;
     end
   end
 
@@ -10590,14 +11177,17 @@ module sep_fcov (
   int unsigned dma_zero_tcm_pass = 0;
   wire dt_ev = dt_on_q && dc_end && !(d_go && dg_init);
   wire dt_bus_only = (dt_cls_q != 2'd2) && d_err && (dma_err_code_i == DzBusOnly);
+  // A TCM fill of whole 32-bit words (4-byte width, aligned DST_ADDR_LO, size a
+  // multiple of 4) that ends DONE with ERROR_CODE 0.
+  wire dt_word_done = d_done && !d_err && d_no_err && dt_w4_q && dt_dal_q && (dt_tot_q == 2'd0);
   wire [5:0] dt_hit = {6{dt_ev}} & {
       dt_bus_only && dt_w2_q && (dt_cls_q == 2'd0),
       dt_bus_only && dt_w4_q && (dt_tot_q == 2'd2) && (dt_cls_q == 2'd0),
       dt_bus_only && dt_w4_q && (dt_tot_q == 2'd2) && (dt_cls_q == 2'd1),
       (dt_cls_q == 2'd1) && d_err && dt_w2_q &&
           (dma_err_code_i[SECURE_DMA_ERROR_CODE_BUS_ERROR_SHIFT] === 1'b1),
-      (dt_cls_q == 2'd1) && d_done && !d_err && !dt_w2_q,
-      (dt_cls_q == 2'd0) && d_done && !d_err};
+      (dt_cls_q == 2'd1) && dt_word_done,
+      (dt_cls_q == 2'd0) && dt_word_done};
   logic dt_own_q = 1'b0;
   logic [5:0] dt_pend = '0;
   logic [5:0] dt_pass_q = '0;
@@ -10979,12 +11569,12 @@ module sep_fcov (
       if (dmx_hop_rv) dmx_hop_rp <= dmx_hop_rp & (dmx_hop_rp - 3'd1);
       if (dmx_crw_rv) dmx_crw_rp <= dmx_crw_rp & (dmx_crw_rp - 2'd1);
       if (own_dma_matrix) begin
-        if (dma_copy_go && dma_total_valid_q)
-          for (int i = 0; i < 8; i++) if (dma_total_q == DmxLen[i]) dmx_len_p[i] <= 1'b1;
-        if (dma_hash_any_go) begin
-          if (dma_opcode_go == DmaOpSha256) dmx_hop_p[0] <= 1'b1;
-          if (dma_opcode_go == DmaOpSha384) dmx_hop_p[1] <= 1'b1;
-          if (dma_opcode_go == DmaOpSha512) dmx_hop_p[2] <= 1'b1;
+        if (dgr_run && (dgr_op == DmaOpCopy))
+          for (int i = 0; i < 8; i++) if (dgr_total == DmxLen[i]) dmx_len_p[i] <= 1'b1;
+        if (dgr_run && dgr_hash) begin
+          if (dgr_op == DmaOpSha256) dmx_hop_p[0] <= 1'b1;
+          if (dgr_op == DmaOpSha384) dmx_hop_p[1] <= 1'b1;
+          if (dgr_op == DmaOpSha512) dmx_hop_p[2] <= 1'b1;
         end
         if (dma_cfg_rw_rd && (dma_cfg_rw == DmxCrwBusyFalse)) dmx_crw_p[0] <= 1'b1;
         if (dma_cfg_rw_rd && (dma_cfg_rw == DmxCrwIdleTrue)) dmx_crw_p[1] <= 1'b1;
@@ -11001,16 +11591,20 @@ module sep_fcov (
   // one bit per code it reached (bit code - 1): a copy with an alias side
   // holds its width, chunk class and the mode of each alias side, a hash with
   // an alias source holds 12, a zero fill with an alias destination holds 13,
-  // and a copy with a fixed side over two or more chunks holds only 14. The
+  // and a copy with a hold side over two or more chunks holds only 14. The
   // codes of a run inside the window of sep_dma_transfer_matrix_rand_test
   // (copy and hash) sample when dma_matrix_pass rises; a reset drops them, a
   // window close does not. The code of a run inside the window of
   // sep_dma_zero_fill_rand_test (zero fill) samples when dma_zero_pass rises;
   // the next initial GO in that window and a reset drop it.
-  localparam logic [1:0] AlrInc = 2'd1, AlrWrap = 2'd2, AlrFixed = 2'd3;
+  // Side modes (secure_dma.rdl SRC_CONFIG and DST_CONFIG, dma.adoc data
+  // path): fixed is INCREMENT 0 with WRAP 1. INCREMENT 0 with WRAP 0 (hold)
+  // holds the address within a chunk and starts each later chunk
+  // CHUNK_DATA_SIZE bytes higher, so in a one-chunk run it scores as fixed.
+  localparam logic [1:0] AlrHold = 2'd0, AlrInc = 2'd1, AlrWrap = 2'd2, AlrFixed = 2'd3;
   function automatic logic [1:0] alr_mode(input logic inc, input logic wrap);
     if (inc) return wrap ? AlrWrap : AlrInc;
-    return wrap ? 2'd0 : AlrFixed;
+    return wrap ? AlrFixed : AlrHold;
   endfunction
   logic alr_on_q, alr_tm_q, alr_zf_q, alr_src_q, alr_dst_q, alr_multi_q;
   logic [3:0] alr_op_q;
@@ -11065,16 +11659,19 @@ module sep_fcov (
           alr_dst_q <= 1'b1;
         if (d_done && !done_q) begin
           logic [13:0] m;
-          m = '0;
+          logic [1:0] sm, dm;
+          m  = '0;
+          sm = (alr_smode_q == AlrHold) ? AlrFixed : alr_smode_q;
+          dm = (alr_dmode_q == AlrHold) ? AlrFixed : alr_dmode_q;
           if (!d_err && d_no_err) begin
             if ((alr_op_q == DmaOpCopy) && (alr_src_q || alr_dst_q)) begin
-              if (alr_multi_q && ((alr_smode_q == AlrFixed) || (alr_dmode_q == AlrFixed))) begin
+              if (alr_multi_q && ((alr_smode_q == AlrHold) || (alr_dmode_q == AlrHold))) begin
                 m[13] = 1'b1;
               end else begin
                 if (alr_w_q != 2'd3) m[alr_w_q] = 1'b1;
                 m[alr_multi_q?4 : 3] = 1'b1;
-                if (alr_src_q && (alr_smode_q != 2'd0)) m[4+alr_smode_q] = 1'b1;
-                if (alr_dst_q && (alr_dmode_q != 2'd0)) m[7+alr_dmode_q] = 1'b1;
+                if (alr_src_q) m[4+sm] = 1'b1;
+                if (alr_dst_q) m[7+dm] = 1'b1;
               end
             end
             if ((alr_op_q inside {DmaOpSha256, DmaOpSha384, DmaOpSha512}) && alr_src_q)
@@ -11092,25 +11689,33 @@ module sep_fcov (
   // cp_cont_cfg_held: OPCODE and DIGEST_SWAP of each later start of a hash
   // against the first start, up to the SHA2_DIGEST_VALID rise (held by
   // dma_matrix_pass through dmx_hash).
-  logic cc_on_q, cc_op_q, cc_sw_q, cc_swap0_q, cc_dv_q;
+  logic cc_on_q, cc_op_q, cc_sw_q, cc_swap0_q, cc_dv_q, cc_err_q;
   logic [3:0] cc_op0_q;
+  // Each start and its CONTROL fields: from the DMA registers for the matrix
+  // owner, from the CPU-LSU CONTROL write at its issue clock otherwise.
+  wire        ccx_go = own_dma_matrix ? dgr_run : di_go;
+  wire        ccx_init = own_dma_matrix ? dgr_init : di_init;
+  wire        ccx_hash = own_dma_matrix ? dgr_hash : di_hash;
+  wire [3:0]  ccx_op = own_dma_matrix ? dgr_op_w : di_op;
+  wire        ccx_swap = own_dma_matrix ? dgr_swap :
+      ((di_ctrl_d & SECURE_DMA_CONTROL_DIGEST_SWAP_MASK) != 32'h0);
   always @(posedge clk_i) begin
-    cc_dv_q <= d_dvalid;
+    cc_dv_q  <= d_dvalid;
+    cc_err_q <= d_err;
     if (in_reset) begin
       cc_on_q <= 1'b0;
-    end else if (di_go && di_init) begin
-      cc_on_q    <= own_dma_matrix && di_hash;
-      cc_op0_q   <= di_op;
-      cc_swap0_q <= (di_ctrl_d & SECURE_DMA_CONTROL_DIGEST_SWAP_MASK) != 32'h0;
+    end else if (ccx_go && ccx_init) begin
+      cc_on_q    <= own_dma_matrix && ccx_hash;
+      cc_op0_q   <= ccx_op;
+      cc_swap0_q <= ccx_swap;
       cc_op_q    <= 1'b0;
       cc_sw_q    <= 1'b0;
     end else if (cc_on_q) begin
-      if (di_go) begin
-        if (di_op != cc_op0_q) cc_op_q <= 1'b1;
-        if (((di_ctrl_d & SECURE_DMA_CONTROL_DIGEST_SWAP_MASK) != 32'h0) != cc_swap0_q)
-          cc_sw_q <= 1'b1;
+      if (ccx_go) begin
+        if (ccx_op != cc_op0_q) cc_op_q <= 1'b1;
+        if (ccx_swap != cc_swap0_q) cc_sw_q <= 1'b1;
       end
-      if (d_err) begin
+      if (d_err && !cc_err_q) begin
         cc_on_q <= 1'b0;
       end else if (d_dvalid && !cc_dv_q) begin
         if (d_no_err && own_dma_matrix) begin
@@ -11132,9 +11737,16 @@ module sep_fcov (
     if (a > l) return 2'b11;
     return 2'b00;
   endfunction
+  // The region [a, a + n) lies inside BASE..LIMIT.
+  function automatic logic ros_in(input logic [31:0] a, input logic [31:0] n, input logic [31:0] b,
+                                  input logic [31:0] l);
+    return (a >= b) && ((a + n - 32'd1) <= l);
+  endfunction
   wire [31:0] ros_n = dma_reg2hw_i.total_data_size.q;
   wire [1:0] ros_so = ros_out(dma_reg2hw_i.src_addr_lo.q, ros_n, d_base_now, d_limit_now);
   wire [1:0] ros_do = ros_out(dma_reg2hw_i.dst_addr_lo.q, ros_n, d_base_now, d_limit_now);
+  wire ros_si = ros_in(dma_reg2hw_i.src_addr_lo.q, ros_n, d_base_now, d_limit_now);
+  wire ros_di = ros_in(dma_reg2hw_i.dst_addr_lo.q, ros_n, d_base_now, d_limit_now);
   logic ros_on_q, ros_side_q, ros_dir_q, ros_done_q;
   // cp_status_w1c_release.
   wire rlw_ist_done = (dma_reg2hw_i.intr_state.dma_done.q === 1'b1);
@@ -11170,7 +11782,7 @@ module sep_fcov (
       end
       if (di_go && di_init) begin
         ros_on_q   <= own_dma_irq && (di_op == DmaOpCopy) && d_valid_now &&
-            (ros_so[1] != ros_do[1]);
+            (ros_so[1] ? ros_di : (ros_do[1] && ros_si));
         ros_side_q <= ros_do[1];
         ros_dir_q  <= ros_do[1] ? ros_do[0] : ros_so[0];
       end else if (ros_on_q && d_done && !ros_done_q) begin
@@ -11195,9 +11807,9 @@ module sep_fcov (
         tie_cell_q <= tie_tied_d ? {1'b1, tie_d == 4'hA} : {1'b0, tie_s == 4'hA};
         tie_done_q <= 1'b0;
       end else if (tie_on_q) begin
-        if (d_done) tie_done_q <= 1'b1;
+        if (d_done && !ros_done_q) tie_done_q <= 1'b1;
         if (tie_abort) begin
-          if (!tie_done_q && !d_done)
+          if (!tie_done_q && !(d_done && !ros_done_q) && !d_err)
             u_sep_dma_release_scope_cg.sample(2'd0, 1'b0, 2'd0, 1'b0, tie_cell_q, 1'b1);
           tie_on_q <= 1'b0;
         end
@@ -11341,6 +11953,34 @@ module sep_fcov (
     (sr_status_d & SPI_CONTROLLER_STATUS_ACTIVE_MASK) == 32'h0
   };
 
+  // ACTIVE = 1 cells of cp_depth_counter for owner
+  // sep_spi_fifo_stall_watermark_rand_test. The leaf writes spi_fifo_qd_rd
+  // immediately before a STATUS read whose counter a check of the leaf
+  // compares (bit 0 CMDQD, bit 1 TXQD, bit 2 RXQD) and 0 after that read. A
+  // marked read inside the window of that owner that shows ACTIVE = 1 holds
+  // the {counter, occupancy} cell of each marked counter as that read shows
+  // it (max = TXFULL, RXFULL, or READY = 0 for CMDQD). The leaf adds 1 to
+  // spi_fifo_qd_pass after every check of the held reads passed; each change
+  // samples the held cells. A clock without the window and a reset drop them.
+  // Both variables gate a sample; they are never a DUT value and drive nothing.
+  int unsigned spi_fifo_qd_rd = 0;
+  int unsigned spi_fifo_qd_pass = 0;
+  int unsigned fqd_pass_q = 0;
+  logic [11:0] fqd_hold = '0;  // bit {counter, occupancy class}
+  // Occupancy class of each counter as the STATUS read shows it, 2 bits per
+  // counter in the order {RXQD, TXQD, CMDQD}.
+  wire [5:0]   sr_occ = {
+    occ_cls(8'((sr_status_d & SPI_CONTROLLER_STATUS_RXQD_MASK) >>
+               SPI_CONTROLLER_STATUS_RXQD_SHIFT),
+            (sr_status_d & SPI_CONTROLLER_STATUS_RXFULL_MASK) != 32'h0),
+    occ_cls(8'((sr_status_d & SPI_CONTROLLER_STATUS_TXQD_MASK) >>
+               SPI_CONTROLLER_STATUS_TXQD_SHIFT),
+            (sr_status_d & SPI_CONTROLLER_STATUS_TXFULL_MASK) != 32'h0),
+    occ_cls(8'((sr_status_d & SPI_CONTROLLER_STATUS_CMDQD_MASK) >>
+               SPI_CONTROLLER_STATUS_CMDQD_SHIFT),
+            (sr_status_d & SPI_CONTROLLER_STATUS_READY_MASK) == 32'h0)
+  };
+
   // cp_masked_kind and cp_txdata_empty_half.
   wire [4:0] mk_een = {spi_reg2hw_i.error_enable.cmdbusy.q === 1'b1,
                        spi_reg2hw_i.error_enable.overflow.q === 1'b1,
@@ -11357,7 +11997,527 @@ module sep_fcov (
     return 3'd4;
   endfunction
   logic te_arm_q;
+
+  // Held cells of sep_spi_dma_handshake_rand_test, released by hs_mask_pass
+  // bit 2 inside its window after every check of the run passed; a window
+  // close or a reset drops them. Bits: 0 cp_use_case_matrix, 1
+  // cp_peripheral_stream, 2 cp_src_x_dst_endpoint, 3 cp_go_lifecycle
+  // handshake_set, 4 handshake_not_autoclear, 5 handshake_fw_clear, 6
+  // cp_chunk_done_class handshake_not_raised.
+  logic [6:0] hr_pend_q = '0;
+  logic [4:0] hr_uc_q = '0;
+  logic [1:0] hr_ep_q = '0;
+  logic       hr_pass_q = 1'b0;
+  wire        hr_pass = ((hs_mask_pass & 32'h4) != 0);
   always @(posedge clk_i) begin
+    // ---- SPI command segments, frames and pads ----
+    if (fr_end && fr_gate) begin
+      for (int i = 0; i < SpiQ; i++) begin
+        if (5'(i) < fr_k) begin
+          u_sep_spi_command_segment_cg.sample(
+              {sq_speed_q[i], sq_dir_q[i]}, sq_own_q[i] && own_spi_matrix, 2'd0, 1'b0, 4'd0, 1'b0);
+          u_sep_spi_seg_rand_cg.sample({len_cls(sq_len_q[i]), sq_dir_q[i] == SpiDirDummy},
+                                       sq_own_q[i] && own_spi_matrix, 3'd0, 1'b0, 4'd0, 1'b0);
+          if (i != 0)
+            u_sep_spi_command_segment_cg.sample(
+                4'd0, 1'b0, {sq_speed_q[i] != sq_speed_q[i-1], sq_dir_q[i] != sq_dir_q[i-1]},
+                sq_own_q[i] && own_spi_matrix, 4'd0, 1'b0);
+        end
+      end
+    end
+    if (sc_accept) begin
+      u_sep_spi_seg_rand_cg.sample(4'd0, 1'b0, {sc_csaat, sc_dir}, own_spi_matrix, {
+                                   clk_cls, sc_speed}, own_spi_matrix);
+      u_sep_spi_pad_rand_cg.sample(cfg_mode, own_spi_timing && cfg_new_q, {cfg_mode, sc_dir},
+                                   (own_spi_timing || own_spi_matrix) && (sc_dir != SpiDirDummy),
+                                   clk_cls, own_spi_timing || own_spi_matrix || own_spi_fifo, {
+                                   csn_cls(cfg_lead), csn_cls(cfg_trail), csn_cls(cfg_idle)},
+                                   own_spi_timing, 2'd0, 1'b0, 1'b0, 1'b0);
+      u_sep_spi_fifo_status_cg.sample(3'd0, 1'b0, 2'd0, 1'b0, 2'd0, 1'b0, si_act_q,
+                                      own_spi_fifo || own_spi_matrix, 1'b0, 1'b0, 3'd0, 1'b0, 5'd0,
+                                      1'b0);
+    end
+    if (fe_close)
+      u_sep_spi_command_segment_cg.sample(
+          4'd0, 1'b0, 2'd0, 1'b0, {
+          fe_dir_q, fe_rx_q || (s_rxqd > rxqd_q), fe_tx_q || (s_txqd < txqd_q)},
+          fe_own_q && own_spi_matrix);
+    if (sr_errst && il_v_q && (il_rose_q || (s_es[1] && !es_q[1])) &&
+        ((sr_errst_d & SPI_CONTROLLER_ERROR_STATUS_CMDINVAL_MASK) != 32'h0))
+      u_sep_spi_illegal_access_cg.sample(il_cell_q, il_own_q && own_spi_matrix, 1'b0, 1'b0, 1'b0);
+    if (cbz_early && own_spi_csr) scp_cbz[si_act_q] = 1'b1;
+    else if (cbz_v_q && s_es[4] && !es_q[4] && own_spi_csr) scp_cbz[cbz_act_q] = 1'b1;
+    if (sz_v_q && wi_ctrl && wi_new_spien && !sz_spoil_q && cs_high && (sck_v == sck_q) &&
+        own_spi_csr) begin
+      scp_sz    = 1'b1;
+      scp_hr[0] = 1'b1;
+    end
+    if (run_arm_q && fr_start && own_spi_csr) scp_hr[1] = 1'b1;
+    if (pt_period) u_sep_spi_pad_interface_cg.sample(2'd0, own_spi_timing, 1'b0, 1'b0);
+    if (pt_lead) u_sep_spi_pad_interface_cg.sample(2'd1, own_spi_timing, 1'b0, 1'b0);
+    if (pt_trail) u_sep_spi_pad_interface_cg.sample(2'd2, own_spi_timing, 1'b0, 1'b0);
+    if (pt_gap) u_sep_spi_pad_interface_cg.sample(2'd3, own_spi_timing, 1'b0, 1'b0);
+    if (spi_on && cs_high && !fr_on_q)
+      u_sep_spi_pad_rand_cg.sample(3'd0, 1'b0, 5'd0, 1'b0, 2'd0, 1'b0, 6'd0, 1'b0, {cfg_cpol, sck_v
+                                   }, own_spi_timing, 1'b0, 1'b0);
+    if (cph0 || cph1)
+      u_sep_spi_pad_rand_cg.sample(3'd0, 1'b0, 5'd0, 1'b0, 2'd0, 1'b0, 6'd0, 1'b0, 2'd0, 1'b0, cph1,
+                                   own_spi_timing);
+
+    // ---- SPI FIFO and status ----
+    if (!own_spi_csr) begin
+      sec_chg = '0;
+      ea_pend = '0;
+    end
+    if (spi_on && sep_on_q) begin
+      if (s_txf != txf_q)
+        u_sep_spi_fifo_status_cg.sample({2'd0, s_txf}, own_spi_fifo, 2'd0, 1'b0, 2'd0, 1'b0, 1'b0,
+                                        1'b0, 1'b0, 1'b0, 3'd0, 1'b0, 5'd0, 1'b0);
+      if (s_txe != txe_q)
+        u_sep_spi_fifo_status_cg.sample({2'd1, s_txe}, own_spi_fifo, 2'd0, 1'b0, 2'd0, 1'b0, 1'b0,
+                                        1'b0, 1'b0, 1'b0, 3'd0, 1'b0, 5'd0, 1'b0);
+      if (s_rxf != rxf_q)
+        u_sep_spi_fifo_status_cg.sample({2'd2, s_rxf}, own_spi_fifo, 2'd0, 1'b0, 2'd0, 1'b0, 1'b0,
+                                        1'b0, 1'b0, 1'b0, 3'd0, 1'b0, 5'd0, 1'b0);
+      if (s_rxe != rxe_q)
+        u_sep_spi_fifo_status_cg.sample({2'd3, s_rxe}, own_spi_fifo, 2'd0, 1'b0, 2'd0, 1'b0, 1'b0,
+                                        1'b0, 1'b0, 1'b0, 3'd0, 1'b0, 5'd0, 1'b0);
+      if (s_txst != txst_q)
+        u_sep_spi_fifo_status_cg.sample(3'd0, 1'b0, {1'b0, !s_txst}, own_spi_fifo, 2'd0, 1'b0, 1'b0,
+                                        1'b0, 1'b0, 1'b0, 3'd0, 1'b0, 5'd0, 1'b0);
+      if (s_rxst != rxst_q)
+        u_sep_spi_fifo_status_cg.sample(3'd0, 1'b0, {1'b1, !s_rxst}, own_spi_fifo, 2'd0, 1'b0, 1'b0,
+                                        1'b0, 1'b0, 1'b0, 3'd0, 1'b0, 5'd0, 1'b0);
+      if ((s_cb != cb_q) || (s_act != act_q))
+        u_sep_spi_fifo_status_cg.sample(3'd0, 1'b0, 2'd0, 1'b0, {!s_cb, s_act}, own_spi_fifo, 1'b0,
+                                        1'b0, 1'b0, 1'b0, 3'd0, 1'b0, 5'd0, 1'b0);
+      // A counter change with ACTIVE = 0. The ACTIVE = 1 cells sample only
+      // from the marked STATUS reads below.
+      if ((s_cmdqd != cmdqd_q) || (s_cb != cb_q))
+        u_sep_spi_fifo_status_cg.sample(3'd0, 1'b0, 2'd0, 1'b0, 2'd0, 1'b0, 1'b0, 1'b0, 1'b0, 1'b0,
+                                        3'd0, 1'b0, {2'd0, 1'b0, occ_cls(8'(s_cmdqd), s_cb)},
+                                        own_spi_fifo && !s_act);
+      if ((s_txqd != txqd_q) || (s_txf != txf_q))
+        u_sep_spi_fifo_status_cg.sample(3'd0, 1'b0, 2'd0, 1'b0, 2'd0, 1'b0, 1'b0, 1'b0, 1'b0, 1'b0,
+                                        3'd0, 1'b0, {2'd1, 1'b0, occ_cls(s_txqd, s_txf)},
+                                        own_spi_fifo && !s_act);
+      if ((s_rxqd != rxqd_q) || (s_rxf != rxf_q))
+        u_sep_spi_fifo_status_cg.sample(3'd0, 1'b0, 2'd0, 1'b0, 2'd0, 1'b0, 1'b0, 1'b0, 1'b0, 1'b0,
+                                        3'd0, 1'b0, {2'd2, 1'b0, occ_cls(s_rxqd, s_rxf)},
+                                        own_spi_fifo && !s_act);
+      // Watermarks and stalls.
+      if (s_txf && !txf_q && (s_txwm_cfg > s_txqd) && s_txwm && !txwm_fell_q)
+        u_sep_spi_fifo_rand_cg.sample(own_spi_fifo, 3'd0, 1'b0, 3'd0, 1'b0);
+      if (s_rxwm && !rxwm_q)
+        u_sep_spi_fifo_rand_cg.sample(1'b0, {rxwm_cls(s_rxwm_cfg), 1'b0}, own_spi_fifo, 3'd0, 1'b0);
+      if (!s_rxwm && rxwm_q && (rxpop_q != 5'd0))
+        u_sep_spi_fifo_rand_cg.sample(1'b0, {rxwm_cls(s_rxwm_cfg), 1'b1}, own_spi_fifo, 3'd0, 1'b0);
+      // SPEED of the running segment of the head frame (fr_seg).
+      if (s_txst && !txst_q && fr_seg_v)
+        u_sep_spi_fifo_rand_cg.sample(1'b0, 3'd0, 1'b0, {1'b0, sq_speed_q[fr_seg]}, own_spi_fifo);
+      if (s_rxst && !rxst_q && fr_seg_v)
+        u_sep_spi_fifo_rand_cg.sample(1'b0, 3'd0, 1'b0, {1'b1, sq_speed_q[fr_seg]}, own_spi_fifo);
+      // Event sources against their enables. A graded STATUS read holds each
+      // changed source at its EVENT_ENABLE bit and the level it shows, and
+      // only when no other source that EVENT_ENABLE selects reads high, so
+      // SPI_EVENT at that read depends on the cell's source alone.
+      if (sr_status && scp_rd && own_spi_csr) begin
+        scp_qs_v = 1'b1;
+        scp_qs = {(sr_status_d & SPI_CONTROLLER_STATUS_READY_MASK) != 32'h0,
+                  (sr_status_d & SPI_CONTROLLER_STATUS_ACTIVE_MASK) != 32'h0,
+                  occ_cls(8'((sr_status_d & SPI_CONTROLLER_STATUS_CMDQD_MASK) >>
+                             SPI_CONTROLLER_STATUS_CMDQD_SHIFT),
+                          (sr_status_d & SPI_CONTROLLER_STATUS_READY_MASK) == 32'h0)};
+        for (int i = 0; i < 6; i++) begin
+          if (sec_chg[i] && ((sr_src & s_evten & ~(6'd1 << i)) == 6'd0))
+            scp_sec[{3'(i), s_evten[i], sr_src[i]}] = 1'b1;
+        end
+        sec_chg = '0;
+      end
+      for (int i = 0; i < 6; i++) begin
+        if ((s_src[i] != src_q1[i]) && own_spi_csr) sec_chg[i] = 1'b1;
+      end
+      // Error status raise and clear.
+      for (int c = 0; c < 5; c++) begin
+        if (s_es[c] && !es_q[c] && own_spi_csr) scp_rc[{3'(c), 1'b0}] = 1'b1;
+        if (!s_es[c] && es_q[c] && es_arm_q[c] && own_spi_csr) scp_rc[{3'(c), 1'b1}] = 1'b1;
+      end
+    end
+    // ACTIVE = 1 cells of cp_depth_counter: release, then drop, then hold.
+    if (spi_fifo_qd_pass != fqd_pass_q) begin
+      for (int i = 0; i < 12; i++)
+      if (fqd_hold[i])
+        u_sep_spi_fifo_status_cg.sample(3'd0, 1'b0, 2'd0, 1'b0, 2'd0, 1'b0, 1'b0, 1'b0, 1'b0, 1'b0,
+                                        3'd0, 1'b0, {2'(i >> 2), 1'b1, 2'(i)}, 1'b1);
+      fqd_hold = '0;
+    end
+    fqd_pass_q = spi_fifo_qd_pass;
+    if (in_reset || !own_spi_fifo) fqd_hold = '0;
+    else if (sr_status && ((sr_status_d & SPI_CONTROLLER_STATUS_ACTIVE_MASK) != 32'h0)) begin
+      for (int c = 0; c < 3; c++) if (spi_fifo_qd_rd[c]) fqd_hold[{2'(c), sr_occ[2*c+:2]}] = 1'b1;
+    end
+    if (sw_txdata)
+      u_sep_spi_fifo_status_cg.sample(3'd0, 1'b0, 2'd0, 1'b0, 2'd0, 1'b0, 1'b0, 1'b0, !si_txe_q,
+                                      own_spi_fifo && (si_txe_q || !si_txf_q), 3'd0, 1'b0, 5'd0,
+                                      1'b0);
+    if (sr_rxdata) begin
+      logic [1:0] oc;
+      oc = ra_rxf_q ? 2'd3 : ((ra_rxqd_q == 8'd1) ? 2'd1 : ((ra_rxqd_q > 8'd1) ? 2'd2 : 2'd0));
+      u_sep_spi_fifo_status_cg.sample(3'd0, 1'b0, 2'd0, 1'b0, 2'd0, 1'b0, 1'b0, 1'b0, 1'b0, 1'b0, {
+                                      ra_act_q, oc}, own_spi_fifo && (ra_act_q || ra_prev_status_q),
+                                      5'd0, 1'b0);
+    end
+
+    // ---- SPI interrupts ----
+    // A graded INTR_STATE read keeps the waiting rise cells when it shows
+    // SPI_EVENT = 1 and the waiting fall cells when it shows SPI_EVENT = 0.
+    if (sr_ist && scp_rd && own_spi_csr) begin
+      if ((sr_ist_d & SPI_CONTROLLER_INTR_STATE_SPI_EVENT_MASK) != 32'h0)
+        scp_ea = scp_ea | (ea_pend & 8'h03);
+      else scp_ea = scp_ea | (ea_pend & 8'h30);
+      ea_pend = '0;
+    end
+    if (ev_rise && (sel_prev != 6'd0) && own_spi_csr) begin
+      ea_pend[5:4] = 2'b00;
+      if ($countones(sel_prev) == 1) ea_pend[0] = 1'b1;
+      else ea_pend[1] = 1'b1;
+    end
+    if (ev_fall && own_spi_csr) begin
+      ea_pend[1:0] = 2'b00;
+      if ((src_q1 & evten_q2) != 6'd0) ea_pend[5] = 1'b1;
+      else if ((src_q2 & evten_q2) != 6'd0) ea_pend[4] = 1'b1;
+    end
+    if (sr_ist && scp_rd && own_spi_csr) begin
+      if ((s_src != 6'd0) && ((s_src & s_evten) == 6'd0) &&
+          ((sr_ist_d & SPI_CONTROLLER_INTR_STATE_SPI_EVENT_MASK) == 32'h0))
+        scp_ea[2] = 1'b1;
+      if (((sr_ist_d & SPI_CONTROLLER_INTR_STATE_SPI_EVENT_MASK) != 32'h0) && (held_q != 6'd0))
+        scp_ea[3] = 1'b1;
+    end
+    if (sw_itest && ((word4(w_data_q, SpiIntrTest) & SPI_CONTROLLER_INTR_TEST_ERROR_MASK) != 0))
+      if (own_spi_csr) scp_it[0] = 1'b1;
+    if (sw_ist && force_seen_q && ((word4(
+            w_data_q, SpiIntrState
+        ) & SPI_CONTROLLER_INTR_STATE_ERROR_MASK) != 0))
+      if (own_spi_csr) scp_it[1] = 1'b1;
+
+    // ---- SPI interrupt line, clear forms, SW_RST, first reads ----
+    // INTR_ENABLE and the INTR_STATE that a graded read shows, when PIC
+    // source 14 at that read equals (INTR_STATE AND INTR_ENABLE) != 0.
+    if (sr_ist && scp_rd && own_spi_csr) begin
+      logic [1:0] en, st;
+      en = {s_ien_evt, s_ien_err};
+      st = {(sr_ist_d & SPI_CONTROLLER_INTR_STATE_SPI_EVENT_MASK) != 32'h0,
+            (sr_ist_d & SPI_CONTROLLER_INTR_STATE_ERROR_MASK) != 32'h0};
+      if (irq_spi == ((en & st) != 2'b00)) scp_ies[{en, st}] = 1'b1;
+    end
+    if (sw_errst) begin
+      for (int c = 0; c < 6; c++) begin
+        logic o, w;
+        logic [1:0] f;
+        o = si_es_q[c];
+        w = sw_errst_d[es_shift(c)];
+        f = o ? (w ? 2'd0 : 2'd1) : (w ? 2'd2 : 2'd3);
+        if (own_spi_csr) scp_cf[{3'(c), f}] = 1'b1;
+      end
+    end
+    if (sw_ctrl && new_swrst && !ctl_swrst && si_cslow_q && own_spi_csr) scp_sw = 1'b1;
+    if (re_hit)
+      u_sep_spi_misc_rand_cg.sample(5'd0, 1'b0, 4'd0, 1'b0, 5'd0, 1'b0, 1'b0, re_idx[2:0],
+                                    own_spi_coldrst, 3'd0, 1'b0);
+
+    // ---- SPI error status cells ----
+    if (esz_v_q && (esz_cnt_q == 2'd0) && s_ist_err && (s_es == 6'd0) && own_spi_csr)
+      scp_il[0] = 1'b1;
+    if (err_q && !s_ist_err && ist_arm_q && (s_es == 6'd0) && own_spi_csr) scp_il[1] = 1'b1;
+    if (sr_errst && scp_rd && uf_pend && own_spi_csr &&
+        ((sr_errst_d & SPI_CONTROLLER_ERROR_STATUS_UNDERFLOW_MASK) != 32'h0)) begin
+      scp_uf  = 1'b1;
+      uf_pend = 1'b0;
+    end
+    if (sr_rxdata && ra_rxe_q && ra_unf_en_q && !ra_unf_q && s_es[2] && own_spi_csr) uf_pend = 1'b1;
+    if (sw_txdata && si_txf_q && si_ovf_en_q && !si_ovf_q && s_es[3] && own_spi_csr) scp_of = 1'b1;
+    // Only an 8-byte beat (AWSIZE = 3) has a zero-strobe half; a 4-byte write is not a cell.
+    if (wr_ev && (aw_size_q == 3'd3) && (zs_p != 3'd4) &&
+        (w_strb_q inside {8'h0F, 8'hF0, 8'hFF})) begin
+      logic [2:0] zp;
+      logic [1:0] zf;
+      zp = zs_p;
+      zf = (w_strb_q == 8'h0F) ? 2'd0 : ((w_strb_q == 8'hF0) ? 2'd1 : 2'd2);
+      if (own_spi_csr) scp_zs[{zp[1:0], zf}] = 1'b1;
+    end
+    // cp_csid_out_of_range has one bin, csid_mid (2 to 0xFFFF_FFFE); only a value
+    // inside it is held.
+    if (sr_errst && scp_rd && csr_v_q &&
+        (sr_errst_d == SPI_CONTROLLER_ERROR_STATUS_CSIDINVAL_MASK) && own_spi_csr &&
+        (csr_val_q >= 32'd2) && (csr_val_q <= 32'hFFFF_FFFE)) begin
+      scp_cv     = 1'b1;
+      scp_cv_val = csr_val_q;
+    end
+
+    // ---- SPI SW_RST domains and hold ----
+    // One condition per domain at the SW_RST write of 0: 0 TX FIFO empty,
+    // 1 RX FIFO empty, 2 core idle (ACTIVE 0).
+    if (sw_ctrl && ctl_swrst && !new_swrst && own_spi_csr) begin
+      if ((s_txqd == 8'd0) && s_txe) scp_dom[0] = 1'b1;
+      if ((s_rxqd == 8'd0) && s_rxe) scp_dom[1] = 1'b1;
+      if (!s_act) scp_dom[2] = 1'b1;
+    end
+    if (sr_ctrl && scp_rd && ctl_swrst &&
+        ((sr_ctrl_d & SPI_CONTROLLER_CONTROL_SW_RST_MASK) != 32'h0) && own_spi_csr)
+      scp_hold[0] = 1'b1;
+    if (sr_ctrl && scp_rd && swr_clr_q && !ctl_swrst &&
+        ((sr_ctrl_d & SPI_CONTROLLER_CONTROL_SW_RST_MASK) == 32'h0) && own_spi_csr)
+      scp_hold[1] = 1'b1;
+
+    // ---- DMA use case and transfer configuration at GO ----
+    // Held for the DMA handshake leaf (hs_mask_pass bit 2).
+    if (uc_v_q && sw_cmd && (sc_dir == SpiDirRx) && d_cgo_q && own_spi_dma_hs) begin
+      hr_pend_q[0] <= 1'b1;
+      hr_uc_q      <= {uc_q, sc_speed};
+    end
+    if (own_dma_matrix ? dgr_start : dgr_go) begin
+      dmx_transfer(dgr_mode, own_dma_matrix && dgr_cfg_ok, dgr_width,
+                   own_dma_matrix && dgr_cfg_ok && (dgr_src[1:0] == 2'd0) && (dgr_dst[1:0] == 2'd0),
+                   dgr_multi, own_dma_matrix && dgr_cfg_ok && dgr_m2m && dgr_sizes_ok, 1'b0);
+      // Width encoding 3 is refused at the check and samples its enc3 cell at
+      // every start; the other widths sample at a start that passes it.
+      dmx_xfer_rand({dgr_mode, dgr_width}, own_dma_matrix && (dgr_cfg_ok || !dgr_ok_width), {
+                    dgr_mode, dgr_multi}, own_dma_matrix && dgr_cfg_ok && dgr_sizes_ok, 2'd0, 1'b0,
+                    2'd0, 1'b0);
+    end
+    // A GO whose last GO rise passed the configuration check.
+    if (d_go && dgr_cfg_ok_last) begin
+      if (own_spi_dma_hs && (d_src_q == SpiRxdata) && (d_mode == 4'b01_10) && d_multi)
+        hr_pend_q[1] <= 1'b1;
+      if (own_spi_dma_hs) begin
+        hr_pend_q[2] <= 1'b1;
+        hr_ep_q <= (d_src_sram && d_dst_sram) ? 2'd1 : ((d_src_spi && d_dst_sram) ? 2'd2 : 2'd0);
+      end
+    end
+    if (dmx_go)
+      dmx_endpoint(4'd0, 3'd0, 2'd0, 1'b0, 3'd0, 1'b0,
+                   (d_src_sram && d_dst_sram) ? 2'd1 : ((d_src_spi && d_dst_sram) ? 2'd2 : 2'd0),
+                   own_dma_matrix || own_dma_irq || own_dma_abort);
+    if (dmx_go_start) begin
+      dmx_completion(3'd0, 1'b0, 2'd0, 1'b0, 1'b0, 1'b0, 1'b0, 2'd0, 1'b0, 1'b0, {
+                     d_multi_exact, d_swrap_q || d_dwrap_q},
+                     own_dma_matrix && !dmx_ghs && (d_single || d_multi_exact));
+      dmx_range_config(d_rvalid_q && (own_dma_matrix || own_dma_irq || own_dma_abort),
+                       own_dma_matrix && (d_limit_q > d_base_q), 3'd0, 1'b0, 2'd0, 1'b0);
+      dmx_hash(
+          dmx_ginit,
+          own_dma_matrix && !dmx_ghs && (dmx_gxop inside {DmaOpSha256, DmaOpSha384, DmaOpSha512}),
+          1'b0, 1'b0, 3'd0, 1'b0, d_total_q,
+          own_dma_matrix && dmx_ginit && (dmx_gop inside {DmaOpSha256, DmaOpSha384, DmaOpSha512}),
+          1'b0, 1'b0);
+    end
+
+    // ---- DMA beats ----
+    if (dm_ar && (dma_req_i.ar.len == 8'd0))
+      dmx_endpoint(4'd0, 3'd0, 2'd0, 1'b0, {1'b0, d_width_q}, own_dma_matrix && (d_width_q != 2'd3),
+                   2'd0, 1'b0);
+    if (dm_aw && (dma_req_i.aw.len == 8'd0))
+      dmx_endpoint(4'd0, 3'd0, 2'd0, 1'b0, {1'b1, d_width_q}, own_dma_matrix && (d_width_q != 2'd3),
+                   2'd0, 1'b0);
+
+    // ---- DMA completion ----
+    if (spi_on && sep_on_q) begin
+      logic hs_now;
+      hs_now = own_dma_matrix ? dgr_hs : (dci_v_q ? dci_hs_q : d_hs_q);
+      if (d_go_q && !go_q) begin
+        dmx_completion(3'd0, !hs_now && own_dma_matrix, 2'd0, 1'b0, 1'b0, 1'b0, 1'b0, 2'd0, 1'b0,
+                       1'b0, 2'd0, 1'b0);
+        if (hs_now && own_spi_dma_hs) hr_pend_q[3] <= 1'b1;
+      end
+      // The GO auto-clear of a completed transfer: GO falls within one clock
+      // of the DONE rise, with ERROR 0. An abort or an error also clears GO
+      // and is not this cell.
+      begin
+        logic gofall, donerise;
+        gofall   = !d_go_q && go_q && !dmx_hs && !dci_v_q && !(own_dma_matrix && dmx_m_ctrl_q);
+        donerise = d_done && !done_q;
+        if (!d_err && ((gofall && (donerise || dc_donerise_q)) ||
+                       (dc_gofall_q && donerise && !gofall)))
+          dmx_completion(3'd1, own_dma_matrix, 2'd0, 1'b0, 1'b0, 1'b0, 1'b0, 2'd0, 1'b0, 1'b0, 2'd0,
+                         1'b0);
+        dc_gofall_q   <= gofall;
+        dc_donerise_q <= donerise;
+      end
+      if (!d_go_q && go_q && d_hs_q && dci_v_q && !dci_go_q && own_spi_dma_hs) hr_pend_q[5] <= 1'b1;
+      if (((busy_q && !d_busy) || (go_q && !d_go_q)) && !d_busy && !d_go_q)
+        dmx_completion(3'd0, 1'b0, 2'd0, own_dma_matrix, 1'b0, 1'b0, 1'b0, 2'd0, 1'b0, 1'b0, 2'd0,
+                       1'b0);
+      if (d_busy && !busy_q && !hs_now)
+        dmx_completion(3'd0, 1'b0, 2'd1, own_dma_matrix, 1'b0, 1'b0, 1'b0, 2'd0, 1'b0, 1'b0, 2'd0,
+                       1'b0);
+      if (d_chunk && !chunk_q && !d_done)
+        dmx_completion(3'd0, 1'b0, 2'd2, own_dma_matrix, 1'b0, 1'b0, 1'b0, 2'd0, 1'b0, 1'b0, 2'd0,
+                       1'b0);
+      if (d_done && !done_q && !dmx_hs) begin
+        dmx_completion(3'd0, 1'b0, 2'd0, 1'b0, d_multi, own_dma_matrix && (d_single || d_multi),
+                       1'b0, d_multi ? 2'd1 : 2'd0,
+                       own_dma_matrix && x_on_q &&
+                           ((d_single && !cc_rose_q && !(d_chunk && !chunk_q)) ||
+                            (d_multi && (cc_rose_q || (d_chunk && !chunk_q)))),
+                       1'b0, 2'd0, 1'b0);
+        dmx_xfer_rand(6'd0, 1'b0, 5'd0, 1'b0, x_width_q,
+                      own_dma_matrix && x_on_q && (x_total_q > x_chunk_q) &&
+                          (x_swrap_q || x_dwrap_q) && wi_ok_q &&
+                          (wi_n_q != 8'd0) && (x_width_q != 2'd3),
+                      2'd0, 1'b0);
+      end
+      if (done_q && !d_done)
+        dmx_completion(3'd0, 1'b0, 2'd0, 1'b0, 1'b0, 1'b0,
+                       own_dma_matrix && (dc_go_q || dgr_run) && !dc_w1_q, 2'd0, 1'b0, 1'b0, 2'd0,
+                       1'b0);
+      if (chunk_q && !d_chunk && !d_done)
+        dmx_completion(3'd0, 1'b0, 2'd0, 1'b0, 1'b0, 1'b0, 1'b0, 2'd0, 1'b0,
+                       own_dma_matrix && !cdc_wr_q, 2'd0, 1'b0);
+      // Handshake mode skips the per-chunk GO clear: GO reads 1 after at least one
+      // chunk of write beats and below the total.
+      if (dr_ctrl && d_hs_q && d_go_q && (d_chunk_q != 32'h0) &&
+          (hs_aw_q >= (d_chunk_q >> d_width_q)) && (hs_aw_q < (d_total_q >> d_width_q)) &&
+          own_spi_dma_hs)
+        hr_pend_q[4] <= 1'b1;
+      // A handshake run ends in DONE at the total; CHUNK_DONE has not risen since GO.
+      if (d_done && !done_q && d_hs_q && own_spi_dma_hs && !hs_chunk_rose_q &&
+          !(d_chunk && !chunk_q))
+        hr_pend_q[6] <= 1'b1;
+
+      // ---- DMA range ----
+      if (d_done && !done_q && ir_v_q && d_no_err && !d_err) begin
+        dmx_range_config(1'b0, 1'b0, {1'b1, ir_dst_q}, own_dma_matrix && (ir_dst_q != 2'd3), 2'd0,
+                         1'b0);
+      end
+
+      // ---- DMA hash ----
+      if ((dv_arm_q || (own_dma_matrix && dv_arm_set)) && ((dvalid_q && !d_dvalid) ||
+                       (dr_status && ((dr_status_d & SECURE_DMA_STATUS_BUSY_MASK) != 0) &&
+                        ((dr_status_d & SECURE_DMA_STATUS_SHA2_DIGEST_VALID_MASK) == 0))))
+        dmx_hash(1'b0, 1'b0, 1'b0, own_dma_matrix, 3'd0, 1'b0, 32'd0, 1'b0, 1'b0, 1'b0);
+      if (d_dvalid && !dvalid_q && dv_hash_q)
+        dmx_hash(1'b0, 1'b0, 1'b1, own_dma_matrix, 3'd0, 1'b0, 32'd0, 1'b0, 1'b0, 1'b0);
+      // A digest word read on the CPU-LSU port, or for the matrix owner on the
+      // SMN-inbound port (one read outstanding, OKAY). A clock with both takes
+      // the CPU-LSU read.
+      begin
+        logic        dgk_rd;
+        logic [31:0] dgk_a;
+        logic [2:0]  dgk_sz;
+        dgk_rd = rd_ev && in_win(ar_addr_q, DmaDigest0, DmaDigestEnd);
+        dgk_a  = ar_addr_q;
+        dgk_sz = ar_size_q;
+        if (!dgk_rd && own_dma_matrix && m_r_ok && (m_ar_out_q == 4'd1) &&
+            (m_ar_addr_q[55:32] == '0) && in_win(
+                m_ar_addr_q[31:0], DmaDigest0, DmaDigestEnd
+            )) begin
+          dgk_rd = 1'b1;
+          dgk_a  = m_ar_addr_q[31:0];
+          dgk_sz = dmx_m_ar_size_q;
+        end
+        if (dgk_rd && d_dvalid) begin
+          for (int k = 0; k < 2; k++) begin
+            logic [4:0] idx, last;
+            idx = 5'((dgk_a - DmaDigest0) >> 2) + 5'(k);
+            last = dg_last(own_dma_matrix ? dgr_op_q : d_op_q);
+            if ((k == 0) || ((dgk_sz == 3'd3) && (dgk_a[2] == 1'b0))) begin
+              if (idx <= last)
+                dmx_hash(1'b0, 1'b0, 1'b0, 1'b0, {
+                         (own_dma_matrix ? dgr_gswap_q : d_gswap_q),
+                         (idx == 5'd0) ? 2'd0 : ((idx == last) ? 2'd2 : 2'd1)
+                         }, own_dma_matrix, 32'd0, 1'b0, 1'b0, 1'b0);
+            end
+          end
+        end
+      end
+
+      // ---- DMA faults, errors and abort ----
+      // The size-zero kind and the aggregate cell need SIZE_ERROR alone in
+      // ERROR_CODE; a start with a second configuration fault is a multi-error
+      // class.
+      if (d_size_err && !size_err_q)
+        u_sep_dma_config_fault_cg.sample(szk_q,
+                                         own_dma_irq && szk_v_q && (dma_err_code_i == DmaEcSize),
+                                         hwf_q, own_dma_irq && hwf_v_q, 2'd0, 1'b0, 3'd0, 1'b0);
+      if (ea_v_q && d_err && d_ist_err)
+        u_sep_dma_error_terminal_cg.sample(own_dma_irq && (dma_err_code_i == DmaEcSize), 1'b0, 1'b0,
+                                           8'd0, 1'b0);
+      if (d_aborted && !aborted_q)
+        u_sep_dma_error_terminal_cg.sample(1'b0, own_dma_abort, 1'b0, 8'd0, 1'b0);
+      if (ab_on_q && aborted_q && !d_aborted && !ab_after_q && !dm_ar && !dm_aw)
+        u_sep_dma_error_terminal_cg.sample(1'b0, 1'b0, own_dma_abort, 8'd0, 1'b0);
+      if (d_err && !dma_err_q)
+        u_sep_dma_error_terminal_cg.sample(1'b0, 1'b0, 1'b0, dma_err_code_i, own_dma_irq);
+      if (dr_ist && (dr_ist_ungated != 3'b000))
+        u_sep_dma_completion_cg.sample(3'd0, 1'b0, 2'd0, 1'b0, 1'b0, 1'b0, 1'b0, 2'd0, 1'b0, 1'b0,
+                                       2'd0, 1'b0, dr_ist_ungated, own_dma_irq);
+      // An ABORT while the DMA is busy; one before the start or after the end is not a phase.
+      if (d_abort && !abort_q && d_busy)
+        u_sep_dma_xfer_rand_cg.sample(6'd0, 1'b0, 5'd0, 1'b0, 2'd0, 1'b0, abort_cls(
+                                      x_ar_q, x_total_q, x_chunk_q, x_width_q),
+                                      own_dma_abort && x_on_q && in_win(x_src_q, SramBase, SramEnd
+                                      ) && in_win(x_dst_q, SramBase, SramEnd));
+    end else begin
+      dc_gofall_q   <= 1'b0;
+      dc_donerise_q <= 1'b0;
+    end
+    // Range writes while RANGE_REGWEN is 0x6 that change the value. The matrix
+    // owner takes them from the DMA registers, whichever master wrote: only
+    // software writes these fields (secure_dma.rdl, hw = r), so a change of
+    // the stored value is an accepted write.
+    if (own_dma_matrix && spi_on && sep_on_q && (dmx_rv_q == 4'h6)) begin
+      if (d_base_now != d_base_q) dmx_range_config(1'b0, 1'b0, 3'd0, 1'b0, 2'd0, 1'b1);
+      if (d_limit_now != d_limit_q) dmx_range_config(1'b0, 1'b0, 3'd0, 1'b0, 2'd1, 1'b1);
+      if (d_valid_now != d_rvalid_q) dmx_range_config(1'b0, 1'b0, 3'd0, 1'b0, 2'd2, 1'b1);
+    end
+    if (wr_ev && (rv_old_q == 4'h6) && !own_dma_matrix) begin
+      if (hit4(aw_addr_q, w_strb_q, DmaBase) && (d_base_now != rb_old_q))
+        dmx_range_config(1'b0, 1'b0, 3'd0, 1'b0, 2'd0, own_dma_matrix || own_dma_irq);
+      if (hit4(aw_addr_q, w_strb_q, DmaLimit) && (d_limit_now != rl_old_q))
+        dmx_range_config(1'b0, 1'b0, 3'd0, 1'b0, 2'd1, own_dma_matrix || own_dma_irq);
+      if (hit4(aw_addr_q, w_strb_q, DmaRangeValid) && (d_valid_now != rvv_old_q))
+        dmx_range_config(1'b0, 1'b0, 3'd0, 1'b0, 2'd2, own_dma_matrix || own_dma_irq);
+    end
+    // Refused BASE, LIMIT and RANGE_VALID writes after the lock write, each
+    // with the latest unlock value written before it.
+    if (dl_base || dl_limit || dl_valid) begin
+      u_sep_dma_containment_cg.sample(dl_base ? 5'd0 : (dl_limit ? 5'd1 : 5'd2), own_dma_irq,
+                                      lk_last_q[1] ? 2'd0 : (lk_last_q[2] ? 2'd1 : 2'd2),
+                                      own_dma_irq && (lk_last_q[3:1] != 3'b000),
+                                      own_dma_irq && (lk_try_q == 4'hF), d_err,
+                                      own_dma_irq && (d_err || !d_busy), 1'b0, 1'b0);
+      if (lk_last_q[0])
+        u_sep_dma_containment_cg.sample(5'd3, own_dma_irq, 2'd0, 1'b0, 1'b0, 1'b0, 1'b0, 1'b0,
+                                        1'b0);
+    end
+    // A write the configuration lock refused while the DMA was busy.
+    if (cl_refused)
+      u_sep_dma_containment_cg.sample(cl_lw, own_dma_irq, 2'd0, 1'b0, 1'b0, 1'b0, 1'b0, 1'b0, 1'b0);
+
+    // ---- Held cells of the DMA handshake leaf ----
+    hr_pass_q <= hr_pass;
+    if (in_reset || !own_spi_dma_hs) begin
+      hr_pend_q <= '0;
+    end else if (hr_pass && !hr_pass_q) begin
+      if (hr_pend_q[0]) u_sep_spi_dma_use_case_cg.sample(hr_uc_q, 1'b1, 2'd0, 1'b0);
+      if (hr_pend_q[1]) u_sep_dma_transfer_cg.sample(4'd0, 1'b0, 2'd0, 1'b0, 1'b0, 1'b0, 1'b1);
+      if (hr_pend_q[2])
+        u_sep_dma_endpoint_cg.sample(4'd0, 3'd0, 3'd0, 1'b0, 3'd0, 1'b0, hr_ep_q, 1'b1);
+      for (int g = 3; g <= 5; g++) begin
+        if (hr_pend_q[g])
+          u_sep_dma_completion_cg.sample(3'(g - 1), 1'b1, 2'd0, 1'b0, 1'b0, 1'b0, 1'b0, 2'd0, 1'b0,
+                                         1'b0, 2'd0, 1'b0, 3'd0, 1'b0);
+      end
+      if (hr_pend_q[6])
+        u_sep_dma_completion_cg.sample(3'd0, 1'b0, 2'd0, 1'b0, 1'b0, 1'b0, 1'b0, 2'd2, 1'b1, 1'b0,
+                                       2'd0, 1'b0, 3'd0, 1'b0);
+      hr_pend_q <= '0;
+    end
+    // The SPI CSR/IRQ hold sets above, then the TXDATA empty-half and masked
+    // kind sets, then the release or drop of the pending cells of
+    // sep_spi_ot_host_csr_irq_rand_test: one block, so a set on the release
+    // edge is released with it.
     if (!spi_on) begin
       te_arm_q <= 1'b0;
     end else begin
@@ -11375,10 +12535,6 @@ module sep_fcov (
         te_arm_q <= 1'b0;
       end
     end
-  end
-
-  // Release and drop of the owner-410 pending cells (pass label above).
-  always @(posedge clk_i) begin
     scp_q <= 2'(spi_csr_irq_pass);
     if (in_reset || (spi_csr_irq_pass[ScpDrop] && !scp_q[ScpDrop])) begin
       sec_chg = '0;
@@ -11488,454 +12644,6 @@ module sep_fcov (
       scp_dom = '0;
       scp_hold = '0;
       scp_qs_v = 1'b0;
-    end
-  end
-
-  // Held cells of sep_spi_dma_handshake_rand_test, released by hs_mask_pass
-  // bit 2 inside its window after every check of the run passed; a window
-  // close or a reset drops them. Bits: 0 cp_use_case_matrix, 1
-  // cp_peripheral_stream, 2 cp_src_x_dst_endpoint, 3 cp_go_lifecycle
-  // handshake_set, 4 handshake_not_autoclear, 5 handshake_fw_clear, 6
-  // cp_chunk_done_class handshake_not_raised.
-  logic [6:0] hr_pend_q = '0;
-  logic [4:0] hr_uc_q = '0;
-  logic [1:0] hr_ep_q = '0;
-  logic       hr_pass_q = 1'b0;
-  wire        hr_pass = ((hs_mask_pass & 32'h4) != 0);
-  always @(posedge clk_i) begin
-    // ---- SPI command segments, frames and pads ----
-    if (fr_end && fr_gate) begin
-      for (int i = 0; i < SpiQ; i++) begin
-        if (5'(i) < fr_k) begin
-          u_sep_spi_command_segment_cg.sample(
-              {sq_speed_q[i], sq_dir_q[i]}, sq_own_q[i] && own_spi_matrix, 2'd0, 1'b0, 4'd0, 1'b0);
-          u_sep_spi_seg_rand_cg.sample({len_cls(sq_len_q[i]), sq_dir_q[i] == SpiDirDummy},
-                                       sq_own_q[i] && own_spi_matrix, 3'd0, 1'b0, 4'd0, 1'b0);
-          if (i != 0)
-            u_sep_spi_command_segment_cg.sample(
-                4'd0, 1'b0, {sq_speed_q[i] != sq_speed_q[i-1], sq_dir_q[i] != sq_dir_q[i-1]},
-                sq_own_q[i] && own_spi_matrix, 4'd0, 1'b0);
-        end
-      end
-    end
-    if (sc_accept) begin
-      u_sep_spi_seg_rand_cg.sample(4'd0, 1'b0, {sc_csaat, sc_dir}, own_spi_matrix, {
-                                   clk_cls, sc_speed}, own_spi_matrix);
-      u_sep_spi_pad_rand_cg.sample(cfg_mode, own_spi_timing && cfg_new_q, {cfg_mode, sc_dir},
-                                   (own_spi_timing || own_spi_matrix) && (sc_dir != SpiDirDummy),
-                                   clk_cls, own_spi_timing || own_spi_matrix || own_spi_fifo, {
-                                   csn_cls(cfg_lead), csn_cls(cfg_trail), csn_cls(cfg_idle)},
-                                   own_spi_timing, 2'd0, 1'b0, 1'b0, 1'b0);
-      u_sep_spi_fifo_status_cg.sample(3'd0, 1'b0, 2'd0, 1'b0, 2'd0, 1'b0, si_act_q,
-                                      own_spi_fifo || own_spi_matrix, 1'b0, 1'b0, 3'd0, 1'b0, 5'd0,
-                                      1'b0);
-    end
-    if (fe_close)
-      u_sep_spi_command_segment_cg.sample(
-          4'd0, 1'b0, 2'd0, 1'b0, {
-          fe_dir_q, fe_rx_q || (s_rxqd > rxqd_q), fe_tx_q || (s_txqd < txqd_q)},
-          fe_own_q && own_spi_matrix);
-    if (sr_errst && il_v_q && ((sr_errst_d & SPI_CONTROLLER_ERROR_STATUS_CMDINVAL_MASK) != 32'h0))
-      u_sep_spi_illegal_access_cg.sample(il_cell_q, il_own_q && own_spi_matrix, 1'b0, 1'b0, 1'b0);
-    if (cbz_early && own_spi_csr) scp_cbz[si_act_q] = 1'b1;
-    else if (cbz_v_q && s_es[4] && !es_q[4] && own_spi_csr) scp_cbz[cbz_act_q] = 1'b1;
-    if (sz_v_q && wi_ctrl && wi_new_spien && !sz_spoil_q && cs_high && (sck_v == sck_q) &&
-        own_spi_csr) begin
-      scp_sz    = 1'b1;
-      scp_hr[0] = 1'b1;
-    end
-    if (run_arm_q && fr_start && own_spi_csr) scp_hr[1] = 1'b1;
-    if (pt_period) u_sep_spi_pad_interface_cg.sample(2'd0, own_spi_timing, 1'b0, 1'b0);
-    if (pt_lead) u_sep_spi_pad_interface_cg.sample(2'd1, own_spi_timing, 1'b0, 1'b0);
-    if (pt_trail) u_sep_spi_pad_interface_cg.sample(2'd2, own_spi_timing, 1'b0, 1'b0);
-    if (pt_gap) u_sep_spi_pad_interface_cg.sample(2'd3, own_spi_timing, 1'b0, 1'b0);
-    if (spi_on && cs_high && !fr_on_q)
-      u_sep_spi_pad_rand_cg.sample(3'd0, 1'b0, 5'd0, 1'b0, 2'd0, 1'b0, 6'd0, 1'b0, {cfg_cpol, sck_v
-                                   }, own_spi_timing, 1'b0, 1'b0);
-    if (cph0 || cph1)
-      u_sep_spi_pad_rand_cg.sample(3'd0, 1'b0, 5'd0, 1'b0, 2'd0, 1'b0, 6'd0, 1'b0, 2'd0, 1'b0, cph1,
-                                   own_spi_timing);
-
-    // ---- SPI FIFO and status ----
-    if (!own_spi_csr) begin
-      sec_chg = '0;
-      ea_pend = '0;
-    end
-    if (spi_on && sep_on_q) begin
-      if (s_txf != txf_q)
-        u_sep_spi_fifo_status_cg.sample({2'd0, s_txf}, own_spi_fifo, 2'd0, 1'b0, 2'd0, 1'b0, 1'b0,
-                                        1'b0, 1'b0, 1'b0, 3'd0, 1'b0, 5'd0, 1'b0);
-      if (s_txe != txe_q)
-        u_sep_spi_fifo_status_cg.sample({2'd1, s_txe}, own_spi_fifo, 2'd0, 1'b0, 2'd0, 1'b0, 1'b0,
-                                        1'b0, 1'b0, 1'b0, 3'd0, 1'b0, 5'd0, 1'b0);
-      if (s_rxf != rxf_q)
-        u_sep_spi_fifo_status_cg.sample({2'd2, s_rxf}, own_spi_fifo, 2'd0, 1'b0, 2'd0, 1'b0, 1'b0,
-                                        1'b0, 1'b0, 1'b0, 3'd0, 1'b0, 5'd0, 1'b0);
-      if (s_rxe != rxe_q)
-        u_sep_spi_fifo_status_cg.sample({2'd3, s_rxe}, own_spi_fifo, 2'd0, 1'b0, 2'd0, 1'b0, 1'b0,
-                                        1'b0, 1'b0, 1'b0, 3'd0, 1'b0, 5'd0, 1'b0);
-      if (s_txst != txst_q)
-        u_sep_spi_fifo_status_cg.sample(3'd0, 1'b0, {1'b0, !s_txst}, own_spi_fifo, 2'd0, 1'b0, 1'b0,
-                                        1'b0, 1'b0, 1'b0, 3'd0, 1'b0, 5'd0, 1'b0);
-      if (s_rxst != rxst_q)
-        u_sep_spi_fifo_status_cg.sample(3'd0, 1'b0, {1'b1, !s_rxst}, own_spi_fifo, 2'd0, 1'b0, 1'b0,
-                                        1'b0, 1'b0, 1'b0, 3'd0, 1'b0, 5'd0, 1'b0);
-      if ((s_cb != cb_q) || (s_act != act_q))
-        u_sep_spi_fifo_status_cg.sample(3'd0, 1'b0, 2'd0, 1'b0, {!s_cb, s_act}, own_spi_fifo, 1'b0,
-                                        1'b0, 1'b0, 1'b0, 3'd0, 1'b0, 5'd0, 1'b0);
-      if ((s_cmdqd != cmdqd_q) || (s_cb != cb_q))
-        u_sep_spi_fifo_status_cg.sample(3'd0, 1'b0, 2'd0, 1'b0, 2'd0, 1'b0, 1'b0, 1'b0, 1'b0, 1'b0,
-                                        3'd0, 1'b0, {2'd0, s_act, occ_cls(8'(s_cmdqd), s_cb)},
-                                        own_spi_fifo);
-      if ((s_txqd != txqd_q) || (s_txf != txf_q))
-        u_sep_spi_fifo_status_cg.sample(3'd0, 1'b0, 2'd0, 1'b0, 2'd0, 1'b0, 1'b0, 1'b0, 1'b0, 1'b0,
-                                        3'd0, 1'b0, {2'd1, s_act, occ_cls(s_txqd, s_txf)},
-                                        own_spi_fifo);
-      if ((s_rxqd != rxqd_q) || (s_rxf != rxf_q))
-        u_sep_spi_fifo_status_cg.sample(3'd0, 1'b0, 2'd0, 1'b0, 2'd0, 1'b0, 1'b0, 1'b0, 1'b0, 1'b0,
-                                        3'd0, 1'b0, {2'd2, s_act, occ_cls(s_rxqd, s_rxf)},
-                                        own_spi_fifo);
-      // Watermarks and stalls.
-      if (s_txf && !txf_q && (s_txwm_cfg > s_txqd) && s_txwm && !txwm_fell_q)
-        u_sep_spi_fifo_rand_cg.sample(own_spi_fifo, 3'd0, 1'b0, 3'd0, 1'b0);
-      if (s_rxwm && !rxwm_q)
-        u_sep_spi_fifo_rand_cg.sample(1'b0, {rxwm_cls(s_rxwm_cfg), 1'b0}, own_spi_fifo, 3'd0, 1'b0);
-      if (!s_rxwm && rxwm_q && (rxpop_q != 5'd0))
-        u_sep_spi_fifo_rand_cg.sample(1'b0, {rxwm_cls(s_rxwm_cfg), 1'b1}, own_spi_fifo, 3'd0, 1'b0);
-      if (s_txst && !txst_q)
-        u_sep_spi_fifo_rand_cg.sample(1'b0, 3'd0, 1'b0, {1'b0, sp_speed_q}, own_spi_fifo);
-      if (s_rxst && !rxst_q)
-        u_sep_spi_fifo_rand_cg.sample(1'b0, 3'd0, 1'b0, {1'b1, sp_speed_q}, own_spi_fifo);
-      // Event sources against their enables. A graded STATUS read holds each
-      // changed source at its EVENT_ENABLE bit and the level it shows, and
-      // only when no other source that EVENT_ENABLE selects reads high, so
-      // SPI_EVENT at that read depends on the cell's source alone.
-      if (sr_status && scp_rd && own_spi_csr) begin
-        scp_qs_v = 1'b1;
-        scp_qs = {(sr_status_d & SPI_CONTROLLER_STATUS_READY_MASK) != 32'h0,
-                  (sr_status_d & SPI_CONTROLLER_STATUS_ACTIVE_MASK) != 32'h0,
-                  occ_cls(8'((sr_status_d & SPI_CONTROLLER_STATUS_CMDQD_MASK) >>
-                             SPI_CONTROLLER_STATUS_CMDQD_SHIFT),
-                          (sr_status_d & SPI_CONTROLLER_STATUS_READY_MASK) == 32'h0)};
-        for (int i = 0; i < 6; i++) begin
-          if (sec_chg[i] && ((sr_src & s_evten & ~(6'd1 << i)) == 6'd0))
-            scp_sec[{3'(i), s_evten[i], sr_src[i]}] = 1'b1;
-        end
-        sec_chg = '0;
-      end
-      for (int i = 0; i < 6; i++) begin
-        if ((s_src[i] != src_q1[i]) && own_spi_csr) sec_chg[i] = 1'b1;
-      end
-      // Error status raise and clear.
-      for (int c = 0; c < 5; c++) begin
-        if (s_es[c] && !es_q[c] && own_spi_csr) scp_rc[{3'(c), 1'b0}] = 1'b1;
-        if (!s_es[c] && es_q[c] && es_arm_q[c] && own_spi_csr) scp_rc[{3'(c), 1'b1}] = 1'b1;
-      end
-    end
-    if (sw_txdata)
-      u_sep_spi_fifo_status_cg.sample(3'd0, 1'b0, 2'd0, 1'b0, 2'd0, 1'b0, 1'b0, 1'b0, !si_txe_q,
-                                      own_spi_fifo && (si_txe_q || !si_txf_q), 3'd0, 1'b0, 5'd0,
-                                      1'b0);
-    if (sr_rxdata) begin
-      logic [1:0] oc;
-      oc = ra_rxf_q ? 2'd3 : ((ra_rxqd_q == 8'd1) ? 2'd1 : ((ra_rxqd_q > 8'd1) ? 2'd2 : 2'd0));
-      u_sep_spi_fifo_status_cg.sample(3'd0, 1'b0, 2'd0, 1'b0, 2'd0, 1'b0, 1'b0, 1'b0, 1'b0, 1'b0, {
-                                      ra_act_q, oc}, own_spi_fifo && (ra_act_q || ra_prev_status_q),
-                                      5'd0, 1'b0);
-    end
-
-    // ---- SPI interrupts ----
-    // A graded INTR_STATE read keeps the waiting rise cells when it shows
-    // SPI_EVENT = 1 and the waiting fall cells when it shows SPI_EVENT = 0.
-    if (sr_ist && scp_rd && own_spi_csr) begin
-      if ((sr_ist_d & SPI_CONTROLLER_INTR_STATE_SPI_EVENT_MASK) != 32'h0)
-        scp_ea = scp_ea | (ea_pend & 8'h03);
-      else scp_ea = scp_ea | (ea_pend & 8'h30);
-      ea_pend = '0;
-    end
-    if (ev_rise && (sel_prev != 6'd0) && own_spi_csr) begin
-      ea_pend[5:4] = 2'b00;
-      if ($countones(sel_prev) == 1) ea_pend[0] = 1'b1;
-      else ea_pend[1] = 1'b1;
-    end
-    if (ev_fall && own_spi_csr) begin
-      ea_pend[1:0] = 2'b00;
-      if ((src_q1 & evten_q2) != 6'd0) ea_pend[5] = 1'b1;
-      else if ((src_q2 & evten_q2) != 6'd0) ea_pend[4] = 1'b1;
-    end
-    if (sr_ist && scp_rd && own_spi_csr) begin
-      if ((s_src != 6'd0) && ((s_src & s_evten) == 6'd0) &&
-          ((sr_ist_d & SPI_CONTROLLER_INTR_STATE_SPI_EVENT_MASK) == 32'h0))
-        scp_ea[2] = 1'b1;
-      if (((sr_ist_d & SPI_CONTROLLER_INTR_STATE_SPI_EVENT_MASK) != 32'h0) && (held_q != 6'd0))
-        scp_ea[3] = 1'b1;
-    end
-    if (sw_itest && ((word4(w_data_q, SpiIntrTest) & SPI_CONTROLLER_INTR_TEST_ERROR_MASK) != 0))
-      if (own_spi_csr) scp_it[0] = 1'b1;
-    if (sw_ist && force_seen_q && ((word4(
-            w_data_q, SpiIntrState
-        ) & SPI_CONTROLLER_INTR_STATE_ERROR_MASK) != 0))
-      if (own_spi_csr) scp_it[1] = 1'b1;
-
-    // ---- SPI interrupt line, clear forms, SW_RST, first reads ----
-    // INTR_ENABLE and the INTR_STATE that a graded read shows, when PIC
-    // source 14 at that read equals (INTR_STATE AND INTR_ENABLE) != 0.
-    if (sr_ist && scp_rd && own_spi_csr) begin
-      logic [1:0] en, st;
-      en = {s_ien_evt, s_ien_err};
-      st = {(sr_ist_d & SPI_CONTROLLER_INTR_STATE_SPI_EVENT_MASK) != 32'h0,
-            (sr_ist_d & SPI_CONTROLLER_INTR_STATE_ERROR_MASK) != 32'h0};
-      if (irq_spi == ((en & st) != 2'b00)) scp_ies[{en, st}] = 1'b1;
-    end
-    if (sw_errst) begin
-      for (int c = 0; c < 6; c++) begin
-        logic o, w;
-        logic [1:0] f;
-        o = si_es_q[c];
-        w = sw_errst_d[es_shift(c)];
-        f = o ? (w ? 2'd0 : 2'd1) : (w ? 2'd2 : 2'd3);
-        if (own_spi_csr) scp_cf[{3'(c), f}] = 1'b1;
-      end
-    end
-    if (sw_ctrl && new_swrst && !ctl_swrst && si_cslow_q && own_spi_csr) scp_sw = 1'b1;
-    if (re_hit)
-      u_sep_spi_misc_rand_cg.sample(5'd0, 1'b0, 4'd0, 1'b0, 5'd0, 1'b0, 1'b0, re_idx[2:0],
-                                    own_spi_coldrst, 3'd0, 1'b0);
-
-    // ---- SPI error status cells ----
-    if (esz_v_q && (esz_cnt_q == 2'd0) && s_ist_err && (s_es == 6'd0) && own_spi_csr)
-      scp_il[0] = 1'b1;
-    if (err_q && !s_ist_err && ist_arm_q && (s_es == 6'd0) && own_spi_csr) scp_il[1] = 1'b1;
-    if (sr_errst && scp_rd && uf_pend && own_spi_csr &&
-        ((sr_errst_d & SPI_CONTROLLER_ERROR_STATUS_UNDERFLOW_MASK) != 32'h0)) begin
-      scp_uf  = 1'b1;
-      uf_pend = 1'b0;
-    end
-    if (sr_rxdata && ra_rxe_q && ra_unf_en_q && !ra_unf_q && s_es[2] && own_spi_csr) uf_pend = 1'b1;
-    if (sw_txdata && si_txf_q && si_ovf_en_q && !si_ovf_q && s_es[3] && own_spi_csr) scp_of = 1'b1;
-    // Only an 8-byte beat (AWSIZE = 3) has a zero-strobe half; a 4-byte write is not a cell.
-    if (wr_ev && (aw_size_q == 3'd3) && (zs_p != 3'd4) &&
-        (w_strb_q inside {8'h0F, 8'hF0, 8'hFF})) begin
-      logic [2:0] zp;
-      logic [1:0] zf;
-      zp = zs_p;
-      zf = (w_strb_q == 8'h0F) ? 2'd0 : ((w_strb_q == 8'hF0) ? 2'd1 : 2'd2);
-      if (own_spi_csr) scp_zs[{zp[1:0], zf}] = 1'b1;
-    end
-    // cp_csid_out_of_range has one bin, csid_mid (2 to 0xFFFF_FFFE); only a value
-    // inside it is held.
-    if (sr_errst && scp_rd && csr_v_q &&
-        (sr_errst_d == SPI_CONTROLLER_ERROR_STATUS_CSIDINVAL_MASK) && own_spi_csr &&
-        (csr_val_q >= 32'd2) && (csr_val_q <= 32'hFFFF_FFFE)) begin
-      scp_cv     = 1'b1;
-      scp_cv_val = csr_val_q;
-    end
-
-    // ---- SPI SW_RST domains and hold ----
-    if (sw_ctrl && ctl_swrst && !new_swrst && (s_txqd == 8'd0) && s_txe && (s_rxqd == 8'd0) &&
-        s_rxe && !s_act) begin
-      if (own_spi_csr) scp_dom = 3'b111;
-    end
-    if (sr_ctrl && scp_rd && ctl_swrst &&
-        ((sr_ctrl_d & SPI_CONTROLLER_CONTROL_SW_RST_MASK) != 32'h0) && own_spi_csr)
-      scp_hold[0] = 1'b1;
-    if (sr_ctrl && scp_rd && swr_clr_q && !ctl_swrst &&
-        ((sr_ctrl_d & SPI_CONTROLLER_CONTROL_SW_RST_MASK) == 32'h0) && own_spi_csr)
-      scp_hold[1] = 1'b1;
-
-    // ---- DMA use case and transfer configuration at GO ----
-    // Held for the DMA handshake leaf (hs_mask_pass bit 2).
-    if (uc_v_q && sw_cmd && (sc_dir == SpiDirRx) && d_cgo_q && own_spi_dma_hs) begin
-      hr_pend_q[0] <= 1'b1;
-      hr_uc_q      <= {uc_q, sc_speed};
-    end
-    if (d_go) begin
-      dmx_transfer(d_mode, own_dma_matrix, d_width_q,
-                   own_dma_matrix && (d_src_q[1:0] == 2'd0) && (d_dst_q[1:0] == 2'd0) && (d_width_q != 2'd3),
-                   d_multi,
-                   own_dma_matrix && (dg_op == DmaOpCopy) && !d_src_spi && !d_dst_spi &&
-              (d_single || d_multi),
-                   1'b0);
-      if (own_spi_dma_hs && (d_src_q == SpiRxdata) && (d_mode == 4'b01_10) && d_multi)
-        hr_pend_q[1] <= 1'b1;
-      dmx_xfer_rand({d_mode, d_width_q}, own_dma_matrix, {d_mode, d_multi},
-                    own_dma_matrix && (d_single || d_multi), 2'd0, 1'b0, 2'd0, 1'b0);
-      dmx_endpoint(4'd0, 3'd0, 2'd0, 1'b0, 3'd0, 1'b0,
-                   (d_src_sram && d_dst_sram) ? 2'd1 : ((d_src_spi && d_dst_sram) ? 2'd2 : 2'd0),
-                   own_dma_matrix || own_dma_irq || own_dma_abort);
-      if (own_spi_dma_hs) begin
-        hr_pend_q[2] <= 1'b1;
-        hr_ep_q <= (d_src_sram && d_dst_sram) ? 2'd1 : ((d_src_spi && d_dst_sram) ? 2'd2 : 2'd0);
-      end
-      dmx_completion(3'd0, 1'b0, 2'd0, 1'b0, 1'b0, 1'b0, 1'b0, 2'd0, 1'b0, 1'b0, {
-                     d_multi_exact, d_swrap_q || d_dwrap_q},
-                     own_dma_matrix && !dg_hs && (d_single || d_multi_exact));
-      dmx_range_config(d_rvalid_q && (own_dma_matrix || own_dma_irq || own_dma_abort),
-                       own_dma_matrix && (d_limit_q > d_base_q), 3'd0, 1'b0, 2'd0, 1'b0);
-      dmx_hash(dg_init,
-               own_dma_matrix && !dg_hs && (dg_op inside {DmaOpSha256, DmaOpSha384, DmaOpSha512}),
-               1'b0, 1'b0, 3'd0, 1'b0, d_total_q,
-               own_dma_matrix && dg_init && (dg_op inside {DmaOpSha256, DmaOpSha384, DmaOpSha512}),
-               1'b0, 1'b0);
-    end
-
-    // ---- DMA beats ----
-    if (dm_ar && (dma_req_i.ar.len == 8'd0))
-      dmx_endpoint(4'd0, 3'd0, 2'd0, 1'b0, {1'b0, d_width_q}, own_dma_matrix && (d_width_q != 2'd3),
-                   2'd0, 1'b0);
-    if (dm_aw && (dma_req_i.aw.len == 8'd0))
-      dmx_endpoint(4'd0, 3'd0, 2'd0, 1'b0, {1'b1, d_width_q}, own_dma_matrix && (d_width_q != 2'd3),
-                   2'd0, 1'b0);
-
-    // ---- DMA completion ----
-    if (spi_on && sep_on_q) begin
-      logic hs_now;
-      hs_now = dci_v_q ? dci_hs_q : d_hs_q;
-      if (d_go_q && !go_q) begin
-        dmx_completion(3'd0, !hs_now && own_dma_matrix, 2'd0, 1'b0, 1'b0, 1'b0, 1'b0, 2'd0, 1'b0,
-                       1'b0, 2'd0, 1'b0);
-        if (hs_now && own_spi_dma_hs) hr_pend_q[3] <= 1'b1;
-      end
-      if (!d_go_q && go_q && !d_hs_q && !dci_v_q)
-        dmx_completion(3'd1, own_dma_matrix, 2'd0, 1'b0, 1'b0, 1'b0, 1'b0, 2'd0, 1'b0, 1'b0, 2'd0,
-                       1'b0);
-      if (!d_go_q && go_q && d_hs_q && dci_v_q && !dci_go_q && own_spi_dma_hs) hr_pend_q[5] <= 1'b1;
-      if (((busy_q && !d_busy) || (go_q && !d_go_q)) && !d_busy && !d_go_q)
-        dmx_completion(3'd0, 1'b0, 2'd0, own_dma_matrix, 1'b0, 1'b0, 1'b0, 2'd0, 1'b0, 1'b0, 2'd0,
-                       1'b0);
-      if (d_busy && !busy_q && !d_hs_q)
-        dmx_completion(3'd0, 1'b0, 2'd1, own_dma_matrix, 1'b0, 1'b0, 1'b0, 2'd0, 1'b0, 1'b0, 2'd0,
-                       1'b0);
-      if (d_chunk && !chunk_q && !d_done)
-        dmx_completion(3'd0, 1'b0, 2'd2, own_dma_matrix, 1'b0, 1'b0, 1'b0, 2'd0, 1'b0, 1'b0, 2'd0,
-                       1'b0);
-      if (d_done && !done_q && !d_hs_q) begin
-        dmx_completion(3'd0, 1'b0, 2'd0, 1'b0, d_multi, own_dma_matrix && (d_single || d_multi),
-                       1'b0, d_multi ? 2'd1 : 2'd0,
-                       own_dma_matrix && x_on_q &&
-                           ((d_single && !cc_rose_q && !(d_chunk && !chunk_q)) ||
-                            (d_multi && (cc_rose_q || (d_chunk && !chunk_q)))),
-                       1'b0, 2'd0, 1'b0);
-        dmx_xfer_rand(6'd0, 1'b0, 5'd0, 1'b0, x_width_q,
-                      own_dma_matrix && x_on_q && (x_total_q > x_chunk_q) &&
-                          (x_swrap_q || x_dwrap_q) && wi_ok_q &&
-                          (wi_n_q != 8'd0) && (x_width_q != 2'd3),
-                      2'd0, 1'b0);
-      end
-      if (done_q && !d_done)
-        dmx_completion(3'd0, 1'b0, 2'd0, 1'b0, 1'b0, 1'b0, own_dma_matrix && dc_go_q && !dc_w1_q,
-                       2'd0, 1'b0, 1'b0, 2'd0, 1'b0);
-      if (chunk_q && !d_chunk && !d_done)
-        dmx_completion(3'd0, 1'b0, 2'd0, 1'b0, 1'b0, 1'b0, 1'b0, 2'd0, 1'b0,
-                       own_dma_matrix && !cdc_wr_q, 2'd0, 1'b0);
-      // Handshake mode skips the per-chunk GO clear: GO reads 1 after at least one
-      // chunk of write beats and below the total.
-      if (dr_ctrl && d_hs_q && d_go_q && (d_chunk_q != 32'h0) &&
-          (hs_aw_q >= (d_chunk_q >> d_width_q)) && (hs_aw_q < (d_total_q >> d_width_q)) &&
-          own_spi_dma_hs)
-        hr_pend_q[4] <= 1'b1;
-      // A handshake run ends in DONE at the total; CHUNK_DONE has not risen since GO.
-      if (d_done && !done_q && d_hs_q && own_spi_dma_hs && !hs_chunk_rose_q &&
-          !(d_chunk && !chunk_q))
-        hr_pend_q[6] <= 1'b1;
-
-      // ---- DMA range ----
-      if (d_done && !done_q && ir_v_q && d_no_err && !d_err) begin
-        dmx_range_config(1'b0, 1'b0, {1'b1, ir_dst_q}, own_dma_matrix && (ir_dst_q != 2'd3), 2'd0,
-                         1'b0);
-      end
-
-      // ---- DMA hash ----
-      if (dv_arm_q && ((dvalid_q && !d_dvalid) ||
-                       (dr_status && ((dr_status_d & SECURE_DMA_STATUS_BUSY_MASK) != 0) &&
-                        ((dr_status_d & SECURE_DMA_STATUS_SHA2_DIGEST_VALID_MASK) == 0))))
-        dmx_hash(1'b0, 1'b0, 1'b0, own_dma_matrix, 3'd0, 1'b0, 32'd0, 1'b0, 1'b0, 1'b0);
-      if (d_dvalid && !dvalid_q && dv_hash_q)
-        dmx_hash(1'b0, 1'b0, 1'b1, own_dma_matrix, 3'd0, 1'b0, 32'd0, 1'b0, 1'b0, 1'b0);
-      if (rd_ev && in_win(ar_addr_q, DmaDigest0, DmaDigestEnd) && d_dvalid) begin
-        for (int k = 0; k < 2; k++) begin
-          logic [4:0] idx, last;
-          idx = 5'((ar_addr_q - DmaDigest0) >> 2) + 5'(k);
-          last = dg_last(d_op_q);
-          if ((k == 0) || ((ar_size_q == 3'd3) && (ar_addr_q[2] == 1'b0))) begin
-            if (idx <= last)
-              dmx_hash(1'b0, 1'b0, 1'b0, 1'b0, {
-                       d_gswap_q, (idx == 5'd0) ? 2'd0 : ((idx == last) ? 2'd2 : 2'd1)},
-                       own_dma_matrix, 32'd0, 1'b0, 1'b0, 1'b0);
-          end
-        end
-      end
-
-      // ---- DMA faults, errors and abort ----
-      // The size-zero kind and the aggregate cell need SIZE_ERROR alone in
-      // ERROR_CODE; a start with a second configuration fault is a multi-error
-      // class.
-      if (d_size_err && !size_err_q)
-        u_sep_dma_config_fault_cg.sample(szk_q,
-                                         own_dma_irq && szk_v_q && (dma_err_code_i == DmaEcSize),
-                                         hwf_q, own_dma_irq && hwf_v_q, 2'd0, 1'b0, 3'd0, 1'b0);
-      if (ea_v_q && d_err && d_ist_err)
-        u_sep_dma_error_terminal_cg.sample(own_dma_irq && (dma_err_code_i == DmaEcSize), 1'b0, 1'b0,
-                                           8'd0, 1'b0);
-      if (d_aborted && !aborted_q)
-        u_sep_dma_error_terminal_cg.sample(1'b0, own_dma_abort, 1'b0, 8'd0, 1'b0);
-      if (ab_on_q && aborted_q && !d_aborted && !ab_after_q && !dm_ar && !dm_aw)
-        u_sep_dma_error_terminal_cg.sample(1'b0, 1'b0, own_dma_abort, 8'd0, 1'b0);
-      if (d_err && !dma_err_q)
-        u_sep_dma_error_terminal_cg.sample(1'b0, 1'b0, 1'b0, dma_err_code_i, own_dma_irq);
-      if (dr_ist && (dr_ist_ungated != 3'b000))
-        u_sep_dma_completion_cg.sample(3'd0, 1'b0, 2'd0, 1'b0, 1'b0, 1'b0, 1'b0, 2'd0, 1'b0, 1'b0,
-                                       2'd0, 1'b0, dr_ist_ungated, own_dma_irq);
-      // An ABORT while the DMA is busy; one before the start or after the end is not a phase.
-      if (d_abort && !abort_q && d_busy)
-        u_sep_dma_xfer_rand_cg.sample(6'd0, 1'b0, 5'd0, 1'b0, 2'd0, 1'b0, abort_cls(
-                                      x_ar_q, x_total_q, x_chunk_q, x_width_q),
-                                      own_dma_abort && x_on_q && in_win(x_src_q, SramBase, SramEnd
-                                      ) && in_win(x_dst_q, SramBase, SramEnd));
-    end
-    // Range writes while RANGE_REGWEN is 0x6 that change the value.
-    if (wr_ev && (rv_old_q == 4'h6)) begin
-      if (hit4(aw_addr_q, w_strb_q, DmaBase) && (d_base_now != rb_old_q))
-        dmx_range_config(1'b0, 1'b0, 3'd0, 1'b0, 2'd0, own_dma_matrix || own_dma_irq);
-      if (hit4(aw_addr_q, w_strb_q, DmaLimit) && (d_limit_now != rl_old_q))
-        dmx_range_config(1'b0, 1'b0, 3'd0, 1'b0, 2'd1, own_dma_matrix || own_dma_irq);
-      if (hit4(aw_addr_q, w_strb_q, DmaRangeValid) && (d_valid_now != rvv_old_q))
-        dmx_range_config(1'b0, 1'b0, 3'd0, 1'b0, 2'd2, own_dma_matrix || own_dma_irq);
-    end
-    // Refused BASE, LIMIT and RANGE_VALID writes after the lock write, each
-    // with the latest unlock value written before it.
-    if (dl_base || dl_limit || dl_valid) begin
-      u_sep_dma_containment_cg.sample(dl_base ? 5'd0 : (dl_limit ? 5'd1 : 5'd2), own_dma_irq,
-                                      lk_last_q[1] ? 2'd0 : (lk_last_q[2] ? 2'd1 : 2'd2),
-                                      own_dma_irq && (lk_last_q[3:1] != 3'b000),
-                                      own_dma_irq && (lk_try_q == 4'hF), d_err,
-                                      own_dma_irq && (d_err || !d_busy), 1'b0, 1'b0);
-      if (lk_last_q[0])
-        u_sep_dma_containment_cg.sample(5'd3, own_dma_irq, 2'd0, 1'b0, 1'b0, 1'b0, 1'b0, 1'b0,
-                                        1'b0);
-    end
-    // A write the configuration lock refused while the DMA was busy.
-    if (cl_refused)
-      u_sep_dma_containment_cg.sample(cl_lw, own_dma_irq, 2'd0, 1'b0, 1'b0, 1'b0, 1'b0, 1'b0, 1'b0);
-
-    // ---- Held cells of the DMA handshake leaf ----
-    hr_pass_q <= hr_pass;
-    if (in_reset || !own_spi_dma_hs) begin
-      hr_pend_q <= '0;
-    end else if (hr_pass && !hr_pass_q) begin
-      if (hr_pend_q[0]) u_sep_spi_dma_use_case_cg.sample(hr_uc_q, 1'b1, 2'd0, 1'b0);
-      if (hr_pend_q[1]) u_sep_dma_transfer_cg.sample(4'd0, 1'b0, 2'd0, 1'b0, 1'b0, 1'b0, 1'b1);
-      if (hr_pend_q[2])
-        u_sep_dma_endpoint_cg.sample(4'd0, 3'd0, 3'd0, 1'b0, 3'd0, 1'b0, hr_ep_q, 1'b1);
-      for (int g = 3; g <= 5; g++) begin
-        if (hr_pend_q[g])
-          u_sep_dma_completion_cg.sample(3'(g - 1), 1'b1, 2'd0, 1'b0, 1'b0, 1'b0, 1'b0, 2'd0, 1'b0,
-                                         1'b0, 2'd0, 1'b0, 3'd0, 1'b0);
-      end
-      if (hr_pend_q[6])
-        u_sep_dma_completion_cg.sample(3'd0, 1'b0, 2'd0, 1'b0, 1'b0, 1'b0, 1'b0, 2'd2, 1'b1, 1'b0,
-                                       2'd0, 1'b0, 3'd0, 1'b0);
-      hr_pend_q <= '0;
     end
   end
 
@@ -12580,13 +13288,24 @@ module sep_fcov (
     cp_aperture_x_dir: coverpoint s.ap_dir iff (s.ap_dir_v) {
       bins cells[] = {[4'd0 : 4'd13]};
     }
-    // Bit class 0 bit 0, 1 bits 1-30, 2 bit 31.
+    // Bit class 0 bit 0, 1 bits 1-30, 2 bit 31. Word 0 bit 0 reading 1 is
+    // illegal: the meipX registers are read-only pending status (VeeR EL2
+    // Programmer's Reference Manual, External Interrupt Pending Registers
+    // (meipX); the manual is not vendored in this tree), source 0 has no
+    // pending input
+    // (vendor/chipsalliance/Cores-VeeR-EL2/upstream/design/el2_veer.sv:1155),
+    // and a store to meipX is masked to 0 before it reaches the PIC
+    // (vendor/chipsalliance/Cores-VeeR-EL2/overlay/snapshots/sep/pic_map_auto.svh:770,
+    // vendor/chipsalliance/Cores-VeeR-EL2/upstream/design/lsu/el2_lsu_lsc_ctl.sv:312).
     cp_meip_word_x_bit_class: coverpoint s.meip_bc iff (s.meip_bc_v) {
       bins w0_mid = {5'b000_01};
       bins w1_mid = {5'b001_01};
-      ignore_bins w0_edge = {5'b000_00, 5'b000_10};
-      ignore_bins w1_edge = {5'b001_00, 5'b001_10};
-      ignore_bins w2_7 = {[5'b010_00 : 5'b111_11]};
+      bins w0_edge = {5'b000_10};
+      bins w1_edge[] = {5'b001_00, 5'b001_10};
+      bins w2_7[] = {5'b010_00, 5'b010_01, 5'b010_10, 5'b011_00, 5'b011_01, 5'b011_10,
+        5'b100_00, 5'b100_01, 5'b100_10, 5'b101_00, 5'b101_01, 5'b101_10,
+        5'b110_00, 5'b110_01, 5'b110_10, 5'b111_00, 5'b111_01, 5'b111_10};
+      illegal_bins w0_bit0_illegal = {5'b000_00};
     }
     cp_hole_live_neighbour: coverpoint s.hole_nb iff (s.hole_nb_v) {
       bins hole_read_zero_with_live_neighbour = {1'b0};
@@ -12863,6 +13582,8 @@ module sep_fcov (
   localparam logic [42:0] SrcWalkMask = 43'h0FF | (43'd1 << 11) | (43'd1 << 13) |
       (43'h1FFF << 17) | (43'd1 << 32);
   logic hm_arm_q, km_arm_q, ext_seen_q;
+  logic [43:1] ext_base_q;
+  logic [4:0] hm_fe_cnt_q, km_fe_cnt_q;
   // Gateway output of sources 19 and 22 at the LSU AW handshake of the
   // INTR_ENABLE write (before it lands).
   logic hm_aw_gw_q, km_aw_gw_q;
@@ -12963,24 +13684,32 @@ module sep_fcov (
       end
       // INTR_ENABLE.fifo_empty cleared while the pending bit is 1 (taken at
       // the AW handshake of the write, before it lands), then the pending bit
-      // is 0: at the B handshake or on a later clock.
+      // is 0 on one of the SettleClk clocks after the B handshake.
       if (aw_hs && (lsu_aw_addr_i == HMAC_INTR_ENABLE_REG_ADDR))
         hm_aw_gw_q <= (pic_req_gw_i[19] === 1'b1);
       if (aw_hs && (lsu_aw_addr_i == KMAC_INTR_ENABLE_REG_ADDR))
         km_aw_gw_q <= (pic_req_gw_i[22] === 1'b1);
-      if (wr_ev && (aw_addr_q == HMAC_INTR_ENABLE_REG_ADDR))
+      if (wr_ev && (aw_addr_q == HMAC_INTR_ENABLE_REG_ADDR)) begin
         hm_arm_q <= ((wr_data & HMAC_INTR_ENABLE_FIFO_EMPTY_MASK) == 32'h0) && hm_aw_gw_q;
-      else if (hm_arm_q && !pic_req_gw_i[19]) begin
+        hm_fe_cnt_q <= 5'(SettleClk - 1);
+      end else if (hm_arm_q && !pic_req_gw_i[19]) begin
         hm_arm_q    <= 1'b0;
         psm_q.fe   <= 1'b0;
         psm_q.fe_v <= own_pwalk;
+      end else if (hm_arm_q) begin
+        if (hm_fe_cnt_q == 5'd0) hm_arm_q <= 1'b0;
+        else hm_fe_cnt_q <= hm_fe_cnt_q - 5'd1;
       end
-      if (wr_ev && (aw_addr_q == KMAC_INTR_ENABLE_REG_ADDR))
+      if (wr_ev && (aw_addr_q == KMAC_INTR_ENABLE_REG_ADDR)) begin
         km_arm_q <= ((wr_data & KMAC_INTR_ENABLE_FIFO_EMPTY_MASK) == 32'h0) && km_aw_gw_q;
-      else if (km_arm_q && !pic_req_gw_i[22]) begin
+        km_fe_cnt_q <= 5'(SettleClk - 1);
+      end else if (km_arm_q && !pic_req_gw_i[22]) begin
         km_arm_q    <= 1'b0;
         psm_q.fe   <= 1'b1;
         psm_q.fe_v <= own_pwalk;
+      end else if (km_arm_q) begin
+        if (km_fe_cnt_q == 5'd0) km_arm_q <= 1'b0;
+        else km_fe_cnt_q <= km_fe_cnt_q - 5'd1;
       end
       if ((pic_req_gw_i[12] && !gw_q[12]) && (pic_gw_cfg_i[12] == 2'b10)) begin
         psm_q.gwm   <= 1'b0;
@@ -12992,10 +13721,16 @@ module sep_fcov (
       // Boundary input: pending count above source 43 at an meip read of a
       // word 1 to 7. The map of boundary bits to sources is not stated, so
       // only the count is binned.
+      // ext_base_q: sources 1 to 43 on the last clock with no boundary bit driven.
       if (!own_pwalk) ext_seen_q <= 1'b0;
       else if (ext_irq_i != '0) ext_seen_q <= 1'b1;
+      if (ext_irq_i == '0) ext_base_q <= gw_live[43:1];
       if (pk_rdec && (pk_rgrp == PgMeip) && (pk_ra[11:5] == 7'd0) && (pk_ra[4:2] != 3'd0)) begin
-        if (($countones(ext_irq_i) == 1) && ($countones(pic_req_gw_i[255:44]) == 1)) begin
+        if (($countones(
+                ext_irq_i
+            ) == 1) && ($countones(
+                pic_req_gw_i[255:44]
+            ) == 1) && (gw_live[43:1] == ext_base_q)) begin
           psm_q.ext   <= 2'd0;
           psm_q.ext_v <= own_pwalk;
         end else if (($countones(ext_irq_i) == 2) && ($countones(pic_req_gw_i[255:44]) == 2)) begin
@@ -13211,7 +13946,7 @@ module sep_fcov (
       bins level_high = {2'b00};
       bins level_low = {2'b01};
       bins edge_high = {2'b10};
-      ignore_bins edge_low = {2'b11};
+      bins edge_low = {2'b11};
     }
     x_srcclass_cell: coverpoint s.sc iff (s.sc_v) {
       bins event_level_high = {3'b0_00};
@@ -13220,7 +13955,7 @@ module sep_fcov (
       bins mailbox_level_high = {3'b1_00};
       bins mailbox_level_low = {3'b1_01};
       bins mailbox_edge_high = {3'b1_10};
-      ignore_bins edge_low = {3'b0_11, 3'b1_11};
+      bins edge_low[] = {3'b0_11, 3'b1_11};
     }
     cp_cell_outcome: coverpoint s.co iff (s.co_v) {
       bins lh_assert_1 = {3'd0};
@@ -13933,15 +14668,15 @@ module sep_fcov (
     option.name = "sep_nmi_vector_cfg_cg";
     cp_vec_class: coverpoint s.vc iff (s.vc_v) {
       bins iccm = {3'd0};
-      ignore_bins reset_value = {3'd1};
-      ignore_bins dccm = {3'd2};
-      ignore_bins cpu_tail = {3'd3};
-      ignore_bins other = {3'd4};
+      bins reset_value = {3'd1};
+      bins dccm = {3'd2};
+      bins cpu_tail = {3'd3};
+      bins other = {3'd4};
     }
     cp_order_at_enable: coverpoint s.oe iff (s.oe_v) {
       bins vector_at_reset = {2'd0};
       bins written_and_locked = {2'd1};
-      ignore_bins written_lock_clear = {2'd2};
+      bins written_lock_clear = {2'd2};
     }
     cp_nmi_target: coverpoint s.tg iff (s.tg_v) {
       bins reset_vector = {3'd0};
@@ -14182,15 +14917,21 @@ module sep_fcov (
   wire [6:0] pbe_val = rd_data[6:0];
   wire [1:0] dbe_val = rd_data[1:0];
   // {hit, status bit} of an LSU address on the peripheral register bridge:
-  // 0 aes, 1 hmac, 2 kmac, 3 otbn, 6 wdt. The owner faults no CSRNG (4) or
-  // EDN (5) word; sep_irq_ip_to_aggregator_test grades those two latches
-  // (sep_ras_cg).
+  // 0 aes, 1 hmac, 2 kmac, 3 otbn, 4 csrng, 5 edn, 6 wdt
+  // (hw/sys/sep/regs/blocks/sep_cpu_ctrl/sep_cpu_ctrl.rdl, PERIPH_BUS_ERR_STATUS).
+  // Note spans past the register extent over which a refused access still
+  // latches the block bit (sep_memory_map.rdl, ocah_past_extent_note).
+  localparam logic [31:0] AesNoteSpan = 32'h100;
+  localparam logic [31:0] WdtNoteSpan = 32'h40;
+  localparam logic [31:0] EntNoteSpan = 32'h80;
   function automatic logic [3:0] flt_blk(input logic [31:0] a);
-    if (in_blk(a, AES_REG_MAP_BASE_ADDR, AES_REG_MAP_SIZE)) return 4'b1_000;
+    if (in_blk(a, AES_REG_MAP_BASE_ADDR, AesNoteSpan)) return 4'b1_000;
     if (in_blk(a, HMAC_REG_MAP_BASE_ADDR, HMAC_REG_MAP_SIZE)) return 4'b1_001;
     if (in_blk(a, KMAC_REG_MAP_BASE_ADDR, KMAC_REG_MAP_SIZE)) return 4'b1_010;
     if (in_blk(a, OTBN_REG_MAP_BASE_ADDR, OTBN_REG_MAP_SIZE)) return 4'b1_011;
-    if (in_blk(a, WDT_TIMER_REG_MAP_BASE_ADDR, WDT_TIMER_REG_MAP_SIZE)) return 4'b1_110;
+    if (in_blk(a, CSRNG_REG_MAP_BASE_ADDR, EntNoteSpan)) return 4'b1_100;
+    if (in_blk(a, EDN_REG_MAP_BASE_ADDR, EntNoteSpan)) return 4'b1_101;
+    if (in_blk(a, WDT_TIMER_REG_MAP_BASE_ADDR, WdtNoteSpan)) return 4'b1_110;
     return 4'b0_000;
   endfunction
   // Owning test of cp_partial_narrow, and the latch index of its two
@@ -14233,9 +14974,9 @@ module sep_fcov (
       bins hmac = {3'd1};
       bins kmac = {3'd2};
       bins otbn = {3'd3};
+      bins csrng = {3'd4};
+      bins edn = {3'd5};
       bins wdt = {3'd6};
-      // csrng and edn: the owner faults neither block.
-      ignore_bins not_faulted_by_owner = {3'd4, 3'd5};
     }
     cp_set_size: coverpoint s.ss iff (s.ss_v) {
       bins one = {3'd1}; bins two = {3'd2}; bins three = {3'd3};
@@ -14246,8 +14987,11 @@ module sep_fcov (
       bins kmac_slverr = {5'b010_10};
       bins otbn_slverr = {5'b011_10};
       bins wdt_slverr = {5'b110_10};
+      // sep_cpu_ctrl.rdl PERIPH_BUS_ERR_STATUS: the faulting access of every
+      // block receives SLVERR.
       illegal_bins okay_or_decerr = {5'b000_00, 5'b000_11, 5'b001_00, 5'b001_11, 5'b010_00,
-                                     5'b010_11, 5'b011_00, 5'b011_11, 5'b110_00, 5'b110_11};
+                                     5'b010_11, 5'b011_00, 5'b011_11, 5'b100_00, 5'b100_11,
+                                     5'b101_00, 5'b101_11, 5'b110_00, 5'b110_11};
     }
     cp_status_x: coverpoint s.sx iff (s.sx_v) {bins clean = {1'b0}; illegal_bins x = {1'b1};}
     // hw/sys/sep/doc/interrupts.adoc: a partial write (a byte strobe that
@@ -14292,7 +15036,7 @@ module sep_fcov (
       bins write0_both = {3'b0_11};
       bins write1_both = {3'b1_11};
       bins write1_host_only = {3'b1_10};
-      ignore_bins write1_reg_only = {3'b1_01};
+      bins write1_reg_only = {3'b1_01};
     }
     cp_clr_read0: coverpoint s.cr iff (s.cr_v) {
       bins dma_bus_err_clear = {1'b0}; bins periph_bus_err_clear = {1'b1};
@@ -14392,7 +15136,7 @@ module sep_fcov (
         fsr_q.site <= 2'd2;
         fsr_q.site_v <= own_bfault;
       end
-      // ---- hole write: a write to hmac, kmac or otbn that raises the set
+      // ---- refused write: a write to a block of flt_blk that raises the set
       // term of its latch before its response ----
       if (aw_hs && (aw_out_q == 4'd0) && hw_blk_aw[3]) begin
         hw_on_q  <= 1'b1;
@@ -14607,7 +15351,8 @@ module sep_fcov (
   always @(posedge clk_i) bf_own_q <= own_bfault;
   // x_site_resp illegal_bins okay_or_decerr.
   function automatic logic bf_sr_illegal(input logic [4:0] sr);
-    return (sr[4:2] inside {3'd0, 3'd1, 3'd2, 3'd3, 3'd6}) && (sr[1:0] inside {2'b00, 2'b11});
+    return (sr[4:2] inside {3'd0, 3'd1, 3'd2, 3'd3, 3'd4, 3'd5, 3'd6}) &&
+           (sr[1:0] inside {2'b00, 2'b11});
   endfunction
   // The illegal outcomes of an owner-322 sample, which sample at once.
   function automatic fsr_t bf_fsr_now(input fsr_t s);
@@ -14815,12 +15560,12 @@ module sep_fcov (
     }
     cp_aperture_pos: coverpoint s.ap iff (s.ap_v) {
       bins out_first_reg = {4'b0_000};
-      ignore_bins out_last_reg = {4'b0_001};
+      bins out_last_reg = {4'b0_001};
       bins out_first_hole = {4'b0_010};
       bins out_interior_hole = {4'b0_011};
       bins out_last_hole = {4'b0_100};
       bins in_first_reg = {4'b1_000};
-      ignore_bins in_last_reg = {4'b1_001};
+      bins in_last_reg = {4'b1_001};
       bins in_first_hole = {4'b1_010};
       bins in_interior_hole = {4'b1_011};
       bins in_last_hole = {4'b1_100};
@@ -15015,7 +15760,7 @@ module sep_fcov (
       bins ns_only_landed = {3'b01_1};
       bins ns_only_blocked = {3'b01_0};
       bins both_ns_landed = {3'b10_1};
-      ignore_bins both_ns_blocked = {3'b10_0};
+      bins both_ns_blocked = {3'b10_0};
     }
     x_admit_ch_line: coverpoint s.ac iff (s.ac_v) {
       bins admitted_line1[] = {[5'd0 : 5'd7]};
@@ -15180,8 +15925,7 @@ module sep_fcov (
     // 6 COUNT_ENTROPY_READ, 7 COUNT_FILTER_OUT, 8 COUNT_ALIAS_REMAP,
     // 9 ENABLE, 10 CLEAR, 11 MODE.
     x_reg_dir: coverpoint s.rd iff (s.rd_v) {
-      bins six_counts[] = {[5'd6 : 5'd17]};
-      ignore_bins other_owners = {[5'd0 : 5'd5], [5'd18 : 5'd23]};
+      bins six_counts[] = {[5'd6 : 5'd17]}; bins other_owners[] = {[5'd0 : 5'd5], [5'd18 : 5'd23]};
     }
     cp_stall_block: coverpoint s.sb iff (s.sb_v) {
       bins system_input = {3'd0};
@@ -15259,8 +16003,11 @@ module sep_fcov (
     return 3'd7;
   endfunction
   wire ls_known = ((ls_addr >= MbxBase) && (ls_addr < MbxEnd)) || (blk_of(ls_addr) == BLK_POOL);
+  // LSU address of the last request that reached the outbound port, taken
+  // from the channel (AR or AW) of that request.
+  logic [31:0] os_addr_q = '0;
   wire [2:0] os_blk = (dma_busy_i === 1'b1) ? 3'd5 :
-      (((ls_addr >= SmuApBase) && (ls_addr < SmuApEnd)) ? 3'd3 : 3'd4);
+      (((os_addr_q >= SmuApBase) && (os_addr_q < SmuApEnd)) ? 3'd3 : 3'd4);
   always @(posedge clk_i) begin
     tmo_q <= '0;
     if (in_reset) begin
@@ -15292,6 +16039,8 @@ module sep_fcov (
       end
       // Real stalls with the block count at 1 and ENABLE at 1.
       out_n_q <= out_n_q + 4'(out_aw_hs) + 4'(out_ar_hs) - 4'(out_b_hs) - 4'(out_r_end);
+      if (out_ar_hs) os_addr_q <= ar_addr_q;
+      else if (out_aw_hs) os_addr_q <= aw_addr_q;
       xs_cnt_q <= xs_wait ? ((xs_cnt_q != 5'(StallClk)) ? xs_cnt_q + 5'd1 : xs_cnt_q) : 5'd0;
       ls_cnt_q <= ((ls_wait_r || ls_wait_b) && ls_known) ?
           ((ls_cnt_q != 5'(StallClk)) ? ls_cnt_q + 5'd1 : ls_cnt_q) : 5'd0;
@@ -15573,8 +16322,9 @@ module sep_fcov (
     // pushes one entry and a read of READ_DATA at either half pops one. A
     // push cell samples at the OKAY B of a push by its address bit 2 and
     // strobe; a pop cell samples at the OKAY R of a pop by its address bit 2
-    // and the inbound ARSIZE, only when the R lane equals that half of the
-    // popped entry of the sampler's FIFO model.
+    // and the ARSIZE of the master of that port (LSU for the outbound port,
+    // SMN-inbound master for the inbound port), only when the R lane equals
+    // that half of the popped entry of the sampler's FIFO model.
     x_half_access: coverpoint s.ha iff (s.ha_v) {
       bins push_lo32 = {3'd0};
       bins push_hi32 = {3'd1};
@@ -15731,7 +16481,8 @@ module sep_fcov (
   logic [63:0]                ha_wd_q;
   logic                       ha_wd_v_q;
   logic [7:0]                 ha_st_q;
-  logic [2:0] ha_mi_sz_q, ha_rsz_q;
+  logic [2:0] ha_mi_sz_q, ha_lsu_sz_q, ha_rsz_q;
+  wire [31:0] ha_ar_off = mx_off(mbx_req_i.ar.addr);
   logic ha_push_seen_q, ha_pop_seen_q;
   logic [63:0]                ha_pop_ent_q;
   logic                       ha_pop_ok_q;
@@ -15741,6 +16492,7 @@ module sep_fcov (
   always @(posedge clk_i) begin
     mfm_ha_q <= '0;
     if ((m_axi_arvalid_i === 1'b1) && (m_axi_arready_i === 1'b1)) ha_mi_sz_q <= m_axi_arsize_i;
+    if (ar_hs) ha_lsu_sz_q <= lsu_ar_size_i;
     if (in_reset || (sep_reset_n_i !== 1'b1)) begin
       ha_cnt_q       <= '0;
       ha_ok_q        <= '1;
@@ -15756,7 +16508,10 @@ module sep_fcov (
       if (mx_aw_hs) ha_push_seen_q <= 1'b0;
       if (mx_ar_hs) begin
         ha_pop_seen_q <= 1'b0;
-        ha_rsz_q      <= ha_mi_sz_q;
+        // An AR handshake of the same clock carries the size of this access.
+        ha_rsz_q      <= ha_ar_off[11] ?
+            (((m_axi_arvalid_i === 1'b1) && (m_axi_arready_i === 1'b1)) ? m_axi_arsize_i : ha_mi_sz_q) :
+            (ar_hs ? lsu_ar_size_i : ha_lsu_sz_q);
       end
       for (int m = 0; m < 8; m++) begin
         for (int f = 0; f < 2; f++) begin
@@ -17248,9 +18003,9 @@ module sep_fcov (
       bins other_address = {2'd1};
       illegal_bins retired_in_reset = {2'd2};
     }
-    // SEP_FUSE_SENSE_STATUS bit 0 read with the port at 1 for MrSenseSettle
-    // cycles. A read with the port at 0 has no specified answer (the register
-    // block is in the sep_reset_n domain), so status0_port0 is not graded.
+    // {port, SEP_FUSE_SENSE_STATUS bit 0} at a read with the port stable for
+    // MrSenseSettle cycles. status0_port0 has no owner: the test that grades a
+    // read with the port at 0 owns no FCOV window.
     cp_sense_surface: coverpoint s.ss iff (s.ss_v) {
       ignore_bins status0_port0 = {2'b00};
       bins status1_port1 = {2'b11};
@@ -17387,7 +18142,7 @@ module sep_fcov (
     option.name = "sep_wdt_config_bark_cg";
     cp_enable_outcome: coverpoint s.eo iff (s.eo_v) {
       bins enable1_crossed = {4'b1_010};
-      ignore_bins control_cells = {4'b0_000, 4'b1_001};
+      bins control_cells[] = {4'b0_000, 4'b1_001};
       illegal_bins enable0_counts = {4'b0_001, 4'b0_010};
       illegal_bins enable1_no_count = {4'b1_000};
     }
@@ -17405,8 +18160,9 @@ module sep_fcov (
       illegal_bins regwen1_ignored = {3'd3};
       bins wdt_reset_regwen1_write_lands = {3'd4};
     }
-    // Stage: 0 sep_wdt_tlul_axi_req, 1 sep_wdt_tlul_axi_req_offset,
-    // 2 axi_lite_req, 3 tl_d_i.
+    // Stage: 0 u_wdt_axi_to_axi_lite.narrow_req (after the 64-to-32
+    // converter), 1 sep_wdt_axi_req_offset (after the base subtraction, on the
+    // 64-bit port), 2 axi_lite_req, 3 tl_d_i.
     cp_adapt_stage: coverpoint s.ad iff (s.ad_v) {
       bins dw_conv_low = {3'b00_0};
       bins dw_conv_high = {3'b00_1};
@@ -17465,7 +18221,7 @@ module sep_fcov (
       bins split_hi_first = {3'd4};
       bins split_lo_first = {3'd5};
       bins expired_crossing = {3'd6};
-      ignore_bins presc_4095 = {3'd3};
+      bins presc_4095 = {3'd3};
     }
     // Prescaler 4095 count step, threshold 0 expiry, prescaler restart and
     // the split read across the low-word carry.
@@ -17528,7 +18284,7 @@ module sep_fcov (
       bins low_equal = {2'b00};
       bins high_equal = {2'b10};
       bins high_carry = {2'b11};
-      ignore_bins low_carry = {2'b01};
+      bins low_carry = {2'b01};
     }
     cp_version_id: coverpoint s.vi_v iff (s.vi_v) {bins write_ignored = {1'b1};}
     cp_nmi_vec: coverpoint s.nv_v iff (s.nv_v) {bins locked_write_ignored = {1'b1};}
@@ -17616,9 +18372,9 @@ module sep_fcov (
       bins warm_software_retained = {5'b1_010_1};
       bins cold_tap_retained = {5'b0_100_1};
       bins warm_tap_retained = {5'b1_100_1};
-      ignore_bins phase1_watchdog = {5'b0_001_1, 5'b1_001_0};
-      ignore_bins power_on_cleared = {5'b0_000_0, 5'b1_000_0};
-      ignore_bins dbg_retained = {5'b0_011_1, 5'b1_011_1};
+      bins phase1_watchdog[] = {5'b0_001_1, 5'b1_001_0};
+      bins power_on_cleared[] = {5'b0_000_0, 5'b1_000_0};
+      bins dbg_retained[] = {5'b0_011_1, 5'b1_011_1};
       illegal_bins cold_cleared = {5'b0_001_0, 5'b0_010_0, 5'b0_011_0, 5'b0_100_0};
       illegal_bins warm_cleared = {5'b1_010_0, 5'b1_011_0, 5'b1_100_0};
       illegal_bins power_on_retained = {5'b0_000_1, 5'b1_000_1};
@@ -17773,7 +18529,7 @@ module sep_fcov (
         7'b100_000_0, 7'b100_001_0, 7'b100_110_0, 7'b100_111_0,
         7'b101_000_0, 7'b101_001_0, 7'b101_110_0, 7'b101_111_0
       };
-      ignore_bins open_owner_e1_v0 = {7'b100_100_0, 7'b100_101_0, 7'b101_100_0, 7'b101_101_0};
+      bins open_owner_e1_v0[] = {7'b100_100_0, 7'b100_101_0, 7'b101_100_0, 7'b101_101_0};
       wildcard illegal_bins tap_differs = {7'b???_???_1};
     }
     cp_ovrd_priority: coverpoint s.op iff (s.op_v) {
@@ -17837,11 +18593,11 @@ module sep_fcov (
     }
     // The first read of the graded register after the engine's own software
     // reset returns its RDL reset value: OTBN LOAD_CHECKSUM, KMAC STATUS, AES
-    // CTRL_SHADOWED (hw/sys/sep/doc/crypto.adoc:97). HMAC DIGEST has no stated
-    // reset value (vendor/lowRISC/opentitan/overlay/regs/hmac/regs/hmac.rdl:242),
-    // so its cell is not graded.
+    // CTRL_SHADOWED (hw/sys/sep/doc/crypto.adoc:97), and the HMAC CFG fields
+    // with a stated reset value
+    // (vendor/lowRISC/opentitan/overlay/regs/hmac/regs/hmac.rdl:110-153).
     cp_self_reset: coverpoint s.se iff (s.se_v) {
-      bins otbn = {2'd0}; bins kmac = {2'd1}; ignore_bins hmac = {2'd2}; bins aes = {2'd3};
+      bins otbn = {2'd0}; bins kmac = {2'd1}; bins hmac = {2'd2}; bins aes = {2'd3};
     }
     // An OTBN, AES or KMAC software reset cancels the engine's EDN endpoints:
     // with the client's request live on the last released clock, no
@@ -17903,7 +18659,12 @@ module sep_fcov (
     option.per_instance = 1;
     option.name = "sep_debug_trace_cg";
     cp_tap_instruction: coverpoint s.ti iff (s.ti_v) {
-      bins reset_vector_tdr = {5'h18}; ignore_bins not_stated = {[5'h00 : 5'h17], [5'h19 : 5'h1F]};
+      // An IR capture of 0 selects BYPASS, 5'h1F
+      // (vendor/chipsalliance/Cores-VeeR-EL2/upstream/design/dmi/rvjtag_tap.v:153).
+      // hw/sys/sep/doc/cpu.adoc (Reset Vector) states opcode 0x18 only; one
+      // bin holds every other opcode.
+      bins reset_vector_tdr = {5'h18};
+      bins not_stated = {[5'h01 : 5'h17], [5'h19 : 5'h1F]};
     }
     cp_rstvec_tdr: coverpoint s.rt iff (s.rt_v) {
       bins shift_tdi_to_tdo = {1'b0}; bins update_dr_changes_vector = {1'b1};
@@ -18381,15 +19142,26 @@ module sep_fcov (
   logic [30:0] mr_tdr_before = '0;
   int unsigned mr_tdr_upd = 0;
   int unsigned mr_tlr_ev = 0;
+  // An Update-DR under an IR other than 0x18 after the latest 0x18 Update-DR
+  // and with no TAP reset since; mr_ns_ir is that IR. The unstated-opcode bin
+  // of cp_tap_instruction samples it only when rstvec_persist_pass rises,
+  // that is after a persistence check showed the TDR kept its programmed value
+  // (hw/sys/sep/doc/cpu.adoc, Reset Vector).
+  logic mr_ns_upd = 1'b0;
+  logic [4:0] mr_ns_ir = 5'd0;
   always @(posedge jtag_tck_i or negedge jtag_trst_n_i) begin
     if (jtag_trst_n_i !== 1'b1) begin
       mr_tap <= TapTlr;
       mr_ir  <= 5'd1;
+      mr_ns_upd <= 1'b0;
     end else begin
       logic [3:0] nx;
       nx = mr_tap_next(mr_tap, jtag_tms_i === 1'b1);
       case (mr_tap)
-        TapTlr: mr_ir <= 5'd1;
+        TapTlr: begin
+          mr_ir <= 5'd1;
+          mr_ns_upd <= 1'b0;
+        end
         TapCapDr: begin
           mr_sh_n   <= 0;
           mr_sh_cmp <= 0;
@@ -18411,12 +19183,16 @@ module sep_fcov (
             end
             mr_tdr_before <= dmi_rst_vec_i;
             mr_tdr_upd    <= mr_tdr_upd + 1;
+            mr_ns_upd     <= 1'b0;
+          end else begin
+            mr_ns_upd <= 1'b1;
+            mr_ns_ir  <= mr_ir;
           end
         end
         TapShIr: mr_irs <= {(jtag_tdi_i === 1'b1), mr_irs[4:1]};
         TapUpdIr: begin
           mr_ir <= (mr_irs == 5'd0) ? 5'h1f : mr_irs;
-          if (mr_own_entry) mr_dbg_s(2'd0, (mr_irs == 5'd0) ? 5'h1f : mr_irs);
+          if (mr_own_entry && (mr_irs == MrIrRstVec)) mr_dbg_s(2'd0, MrIrRstVec);
         end
         default: ;
       endcase
@@ -19317,6 +20093,8 @@ module sep_fcov (
   logic [63:0] mr_rc_v1 = '0;
   logic mr_rc_wpend = 1'b0;
   logic [63:0] mr_rc_w = '0;
+  logic [4:0] mr_rc_wn = '0;  // reads outside [W, W + 2^20) since the write
+  wire mr_rc_in = (lsu_r_data_i >= mr_rc_w) && ((lsu_r_data_i - mr_rc_w) < MrRcSpan);
   logic [4:0] mr_rc_n = '0;  // equal reads after the first post-reset read
   logic mr_rc_carry = 1'b0;  // the carry of a low word >= 0xFFFF_FFF0 is open
   logic [63:0] mr_rc_cprev = '0;
@@ -19374,9 +20152,14 @@ module sep_fcov (
           mr_rc_n <= mr_rc_n + 5'd1;
         end
       end
-      // cp_refcnt (b) and cp_refcnt_write_class: the first read after a
-      // 64-bit write.
-      if (mr_rc_wpend) begin
+      // cp_refcnt_write_class: the first read in [W, W + 2^20) after a 64-bit
+      // write, within MrRcReads reads. A read outside that span returns the
+      // count before the load and keeps the arm (REFERENCE_COUNTER: software
+      // polls until the readback reflects the written value).
+      if (mr_rc_wpend && !mr_rc_in) begin
+        if (mr_rc_wn == 5'(MrRcReads)) mr_rc_wpend <= 1'b0;
+        else mr_rc_wn <= mr_rc_wn + 5'd1;
+      end else if (mr_rc_wpend) begin
         mr_rc_wpend <= 1'b0;
         if (mr_own_tmr) begin
           mr_cc_t e;
@@ -19455,6 +20238,7 @@ module sep_fcov (
       dv = (w_data_q > mr_sp_prev) ? (w_data_q - mr_sp_prev) : (mr_sp_prev - w_data_q);
       mr_rc_wpend <= 1'b1;
       mr_rc_w     <= w_data_q;
+      mr_rc_wn    <= '0;
       mr_rc_eff   <= 1'b1;
       mr_rc_en    <= '0;
       mr_rc_carry <= 1'b0;
@@ -20156,9 +20940,9 @@ module sep_fcov (
           (wdt_axi_req_i.aw_valid && wdt_axi_resp_i.aw_ready);
       hi[0] = (wdt_axi_req_i.ar_valid && wdt_axi_resp_i.ar_ready) ?
           wdt_axi_req_i.ar.addr[2] : wdt_axi_req_i.aw.addr[2];
-      hs[1] = (wdt_axi_off_req_i.ar_valid && wdt_axi_resp_i.ar_ready) ||
-          (wdt_axi_off_req_i.aw_valid && wdt_axi_resp_i.aw_ready);
-      hi[1] = (wdt_axi_off_req_i.ar_valid && wdt_axi_resp_i.ar_ready) ?
+      hs[1] = (wdt_axi_off_req_i.ar_valid && wdt_axi_off_resp_i.ar_ready) ||
+          (wdt_axi_off_req_i.aw_valid && wdt_axi_off_resp_i.aw_ready);
+      hi[1] = (wdt_axi_off_req_i.ar_valid && wdt_axi_off_resp_i.ar_ready) ?
           wdt_axi_off_req_i.ar.addr[2] : wdt_axi_off_req_i.aw.addr[2];
       hs[2] = (wdt_axil_req_i.ar_valid && wdt_axil_resp_i.ar_ready) ||
           (wdt_axil_req_i.aw_valid && wdt_axil_resp_i.aw_ready);
@@ -20302,7 +21086,9 @@ module sep_fcov (
         logic [31:0] pre;
         pre = mr_dr_snap[di];
         mr_dr_done[di] <= 1'b1;
-        if (pre != MrDmaDef[di])
+        // The read after the release returns the reset value, and the read
+        // before the reset showed another value.
+        if ((pre != MrDmaDef[di]) && (rd_data == MrDmaDef[di]))
           u_sep_periph_reset_state_cg.sample(2'd0, 1'b0, 1'b0, 1'b0, 4'(di), 1'b1, 1'b0, 1'b0, 2'd0,
                                              1'b0, 1'b0, 1'b0);
         if ((di == MrDmaRegwen) && (pre[3:0] == 4'h0) && (rd_data[3:0] == 4'h6))
@@ -20422,7 +21208,9 @@ module sep_fcov (
     // 2 per-IP software, 3 dbg_rstb_i, 4 TAP.
     tap_ev = mr_trst_fall || (mr_tlr_ev != mr_tlr_seen);
     mr_tlr_seen <= mr_tlr_ev;
-    if ((mr_own_swiso || mr_own_entry) &&
+    // A scratch write after the event ends the bank's first-read outcome.
+    if (wr_ev && (mr_scr_idx(aw_addr_q) >= 0)) mr_bo_pend[(mr_scr_idx(aw_addr_q)>=8)?1 : 0] <= 1'b0;
+    if ((mr_own_swiso || mr_own_entry || mr_own_ret) &&
         (mr_rst_fall || mr_wdt_fall || mr_eng_rst || mr_dbg_fall || tap_ev)) begin
       logic [2:0] c;
       c = mr_rst_fall ? 3'd0 : (mr_wdt_fall ? 3'd1 : (mr_eng_rst ? 3'd2 :
@@ -20439,7 +21227,8 @@ module sep_fcov (
       b = (k >= 8) ? 1 : 0;
       if (mr_bo_pend[b] && mr_bo_snap_ok[k]) begin
         mr_bo_pend[b] <= 1'b0;
-        if ((mr_own_swiso || mr_own_entry) && ((mr_rlo == mr_bo_snap[k]) || (mr_rlo == '0))) begin
+        if ((mr_own_swiso || mr_own_entry || mr_own_ret) &&
+            ((mr_rlo == mr_bo_snap[k]) || (mr_rlo == '0))) begin
           mr_scope_t e;
           e      = '0;
           e.bo   = {1'(b), mr_bo_cls[b], (mr_rlo == mr_bo_snap[k])};
@@ -20448,11 +21237,12 @@ module sep_fcov (
         end
       end
     end
-    if (!mr_own_swiso && !mr_own_entry) mr_bo_pend <= '0;
+    if (!mr_own_swiso && !mr_own_entry && !mr_own_ret) mr_bo_pend <= '0;
 
-    // cp_km_reset_condition
+    // cp_km_reset_condition: asserted_idle needs every Key Manager path
+    // isolate-complete at the reset fall.
     if (mr_own_swiso && mr_sw_ok && !mr_ovrd[0]) begin
-      if (mr_ip_fall[0] && (&iso_req_i[13:8])) begin
+      if (mr_ip_fall[0] && (iso_ack_i[13:8] === 6'h3F)) begin
         mr_scope_t e;
         e      = '0;
         e.km   = 1'b0;
@@ -20582,8 +21372,18 @@ module sep_fcov (
         mr_nu_arm[u][mr_nu_wp[u]]  <= 1'b0;
         mr_nu_wp[u]                <= mr_nu_wp[u] + 2'd1;
       end
-    end else if (mr_eng_rst) begin
+    end
+    // A software engine reset arms every recorded write, including a write
+    // whose B completes on the reset-fall clock.
+    if (mr_eng_rst) begin
       for (int x = 0; x < 5; x++) mr_nu_arm[x] <= mr_nu_v[x];
+      if (mr_wl32 && (u >= 0)) begin
+        logic hit;
+        hit = 1'b0;
+        for (int j = 0; j < 4; j++)
+        if (mr_nu_v[u][j] && (mr_nu_addr[u][j] == aw_addr_q)) hit = 1'b1;
+        if (!hit) mr_nu_arm[u][mr_nu_wp[u]] <= 1'b1;
+      end
     end
     u = mr_unit(ar_addr_q);
     if (rd_ev && (u >= 0)) begin
@@ -20894,6 +21694,7 @@ module sep_fcov (
   logic mr_tf_seen = 1'b0;  // cp_iso_order_per_domain[trng_fall] held for trng_drain_pass
   logic [5:0] mr_ir_arlow = '0, mr_ir_awlow = '0;  // domain window open at the AR / AW
   int unsigned mr_ss_set = 0;  // clk_i cycles with sep_fuse_sense_done_o at 1
+  int unsigned mr_ss0_set = 0;  // clk_i cycles with sep_fuse_sense_done_o at 0
   logic mr_sh_on = 1'b0, mr_shx_bad = 1'b0;
   logic [255:0] mr_sh_dig = '0;
   logic mr_rs_arm = 1'b0;
@@ -20946,9 +21747,16 @@ module sep_fcov (
       if (!mr_own_swiso || !mr_rst) begin
         mr_drx_arm[k] <= 1'b0;
       end else if ((iso_req_i[k] === 1'b1) && !mr_iso_req_q[k]) begin
+        // An R beat on the rise clock answers one of the outstanding reads.
+        pend = mr_dr_n[k];
+        bad  = 1'b0;
+        if (r_hs && (pk == k) && (pend != 4'd0)) begin
+          if ((lsu_r_resp_i != AxiOkay) || (rd_data == MrIsoData)) bad = 1'b1;
+          pend = pend - 4'd1;
+        end
         mr_drx_arm[k]  <= !mr_dr_unk && (mr_dr_n[k] != 4'd0) && (mr_dr_n[k] == ar_out_q);
-        mr_dr_pend[k] <= mr_dr_n[k];
-        mr_dr_bad[k]  <= 1'b0;
+        mr_dr_pend[k] <= pend;
+        mr_dr_bad[k]  <= bad;
       end else if (mr_drx_arm[k]) begin
         if (r_hs && (pend != 4'd0)) begin
           if ((pk != k) || (lsu_r_resp_i != AxiOkay) || (rd_data == MrIsoData)) bad = 1'b1;
@@ -21069,6 +21877,8 @@ module sep_fcov (
 
     // cp_sense_surface: bit 0 of SEP_FUSE_SENSE_STATUS against the port.
     mr_ss_set <= !mr_fuse ? 0 : ((mr_ss_set < MrSenseSettle) ? mr_ss_set + 1 : mr_ss_set);
+    mr_ss0_set <= (fuse_sense_done_i !== 1'b0) ? 0 :
+        ((mr_ss0_set < MrSenseSettle) ? mr_ss0_set + 1 : mr_ss0_set);
     if (in_reset || !mr_own_efimg) begin
       mr_ss1_pend <= 1'b0;
     end else if (efimg_pass_rise && mr_ss1_pend) begin
@@ -21090,6 +21900,18 @@ module sep_fcov (
           e.ss_v = 1'b1;
           u_sep_boot_milestone_cg.sample(e);
         end
+      end
+      // A read with the port at 0 (sep_reset_n released by JTAG on a part
+      // whose sensing does not complete): the legal cell samples inside a
+      // graded owner window, the illegal cell in every window.
+      if ((mr_ss0_set == MrSenseSettle) && !$isunknown(
+              rd_data[0]
+          ) && ((rd_data[0] === 1'b1) || (graded_owner != FcovOwnNone))) begin
+        mr_boot_t e;
+        e      = '0;
+        e.ss   = {1'b0, rd_data[0]};
+        e.ss_v = 1'b1;
+        u_sep_boot_milestone_cg.sample(e);
       end
     end
 
@@ -21188,6 +22010,8 @@ module sep_fcov (
   int unsigned mr_ss_cnt = 0;
   logic mr_ls_on = 1'b0;
   logic mr_ls_sd_q = 1'b0;
+  logic mr_ls_late = 1'b0;  // late SEC_DIS episode inside the owner window
+  logic mr_ls_done = 1'b0;  // the episode has armed once
   int unsigned mr_ls_cnt = 0;
   logic mr_sd_strap = 1'b0;
   wire mr_own_stitch = (graded_owner == FcovOwnSepEfuseLccLcStateStitchTest);
@@ -21287,16 +22111,25 @@ module sep_fcov (
         end
       end
     end
-    // late_secdis_no_sample: security_disable_o rises with sense done 1, no
-    // rst_ni fall since, the strap at 1 and secure_tm_o 0; secure_tm_o stays
-    // 0 for MrStmHold cycles.
+    // late_secdis_no_sample: a late SEC_DIS episode starts when
+    // security_disable_o rises with sense done 1 inside the owner window, and
+    // ends on an rst_ni fall, a security_disable_o fall or the window close.
+    // The bin arms once per episode, on its first clock with the strap at 1
+    // and secure_tm_o 0; secure_tm_o then stays 0, with SEC_DIS and the strap
+    // at 1, for MrStmHold cycles.
     mr_ls_sd_q <= mr_secdis;
+    if (!mr_rst || !mr_secdis || !mr_own_stm) begin
+      mr_ls_late <= 1'b0;
+      mr_ls_done <= 1'b0;
+    end else if (!mr_ls_sd_q && mr_fuse) mr_ls_late <= 1'b1;
     if (!mr_rst || !mr_own_stm) mr_ls_on <= 1'b0;
-    else if (mr_secdis && !mr_ls_sd_q && mr_fuse && mr_strap && !mr_stm) begin
-      mr_ls_on  <= 1'b1;
-      mr_ls_cnt <= 0;
+    else if (!mr_ls_done && mr_secdis && mr_strap && !mr_stm &&
+             (mr_ls_late || (!mr_ls_sd_q && mr_fuse))) begin
+      mr_ls_on   <= 1'b1;
+      mr_ls_done <= 1'b1;
+      mr_ls_cnt  <= 0;
     end else if (mr_ls_on) begin
-      if (mr_stm || !mr_secdis) mr_ls_on <= 1'b0;
+      if (mr_stm || !mr_secdis || !mr_strap) mr_ls_on <= 1'b0;
       else if (mr_ls_cnt == MrStmHold) begin
         mr_abs_t e;
         mr_ls_on <= 1'b0;
@@ -22246,6 +23079,9 @@ module sep_fcov (
   logic fd_rp_rst_q = 1'b0;
   always @(posedge clk_i) begin
     fd_rp_pass_q <= (rstvec_persist_pass != 0);
+    if ((rstvec_persist_pass != 0) && !fd_rp_pass_q && mr_ns_upd &&
+        (graded_owner == FcovOwnSepCpuResetEntryTest))
+      mr_dbg_s(2'd0, mr_ns_ir);
     if ((rstvec_persist_pass != 0) && !fd_rp_pass_q && fd_rp_pend_v &&
         (graded_owner == FcovOwnSepCpuResetEntryTest)) begin
       fd_dbg(4'd7, fd_rp_pend);
@@ -23798,9 +24634,9 @@ module sep_fcov (
   int unsigned cy_ks_hr_done = 0;
   int unsigned cy_ks_lg_done = 0;
   // otbn_done raise of the owner-138 window: the count of hardware raises
-  // (written only by cy_intr_rel) and the count already sampled (written only by
-  // the OTBN tracker, on the rise of the CHK-OTBN-CMD-END bit of
-  // otbn_cmd_pass).
+  // (written only by cy_intr_rel) and the count already sampled or dropped
+  // (written only by the OTBN tracker, on the rise of the CHK-OTBN-CMD-END bit
+  // of otbn_cmd_pass, in reset and outside the owner window).
   int unsigned cy_oh_n = 0;
   int unsigned cy_oh_done = 0;
   // otbn_done line cells of the owner-138 window, one counter per cell:
@@ -23918,6 +24754,11 @@ module sep_fcov (
   logic [12:0] cy_lg_pend = '0;
   logic [12:0] cy_wc_pend = '0;
   logic [12:0] cy_wc_en = '0;
+  // The deferred fall can be graded: at the fall exactly one LSU write is
+  // outstanding (no AW or B on that clock, no B in the two clocks before),
+  // and no AW has handshaken since. The next OKAY B is then the B of that
+  // write, and aw_addr_q is its address.
+  logic [12:0] cy_wc_one = '0;
   logic [12:0] cy_ef_up = '0;
   logic [12:0] cy_ef_dn = '0;
   always @(posedge clk_i) begin
@@ -23932,6 +24773,7 @@ module sep_fcov (
       logic dom_ok;
       logic rise;
       logic fall;
+      logic one;
       logic hw;
       logic own_we;
       logic reg_wr;
@@ -23974,9 +24816,11 @@ module sep_fcov (
       // cp_w1c_clear: a fall while an LSU write is in flight waits for the
       // OKAY response of a write of one to the bit in INTR_STATE.
       pend = cy_wc_pend[i];
+      one  = cy_wc_one[i] && !aw_hs;
       if (fall && own_we && dom_ok) begin
         if (cy_wr_busy) begin
           pend = 1'b1;
+          one  = (aw_out_q == 4'd1) && !aw_hs && !b_hs && (cy_b_recent == 2'd0);
           cy_wc_en[i] <= cy_en[i];
         end else begin
           cy_intr(1, {1'b1, 4'(i), cy_en[i]});
@@ -23987,10 +24831,14 @@ module sep_fcov (
       end else if (wr_ev) begin
         if (pend && (aw_addr_q == cy_intr_addr(b)) && wr_data[cy_bit(i)]) begin
           cy_intr(1, {1'b0, 4'(i), (fall ? cy_en[i] : cy_wc_en[i])});
+        end else if (pend && one && !fall) begin
+          // The single in-flight write is not a write-one of the bit.
+          cy_intr(1, {1'b1, 4'(i), cy_wc_en[i]});
         end
         pend = 1'b0;
       end
       cy_wc_pend[i] <= pend;
+      cy_wc_one[i]  <= pend && one;
 
       // cp_enable_flip
       if (!own_we || !dom_ok) begin
@@ -24297,15 +25145,18 @@ module sep_fcov (
   wire cy_k_done_ev = cy_t(kmac_hw2reg_i.intr_state.kmac_done.de) &&
       cy_t(kmac_hw2reg_i.intr_state.kmac_done.d) && !cy_tst_rec[3] && cy_ip[4];
 
-  // Last ERR_CODE value the IP wrote since its reset: the HMAC word and the
-  // KMAC code field [31:24].
+  // Last ERR_CODE value the IP wrote since its reset and since the last
+  // start command: the HMAC word and the KMAC code field [31:24]. A write on
+  // the clock of a start is kept.
   logic [31:0] cy_h_ec = '0;
   logic [7:0] cy_k_ec = '0;
   always @(posedge clk_i) begin
     if (!cy_ip[3]) cy_h_ec <= '0;
     else if (cy_t(hmac_hw2reg_i.err_code.de)) cy_h_ec <= hmac_hw2reg_i.err_code.d;
+    else if (cy_h_start) cy_h_ec <= '0;
     if (!cy_ip[4]) cy_k_ec <= '0;
     else if (cy_t(kmac_hw2reg_i.err_code.de)) cy_k_ec <= kmac_hw2reg_i.err_code.d[31:24];
+    else if (cy_k_start) cy_k_ec <= '0;
   end
 
   // ---------------------------------------------------------------------
@@ -24699,11 +25550,11 @@ module sep_fcov (
       wildcard illegal_bins other_code = {2'b0?};
     }
     cp_sw_seed_count: coverpoint s.sc iff (s.sc_v) {
-      // 0 and 5 seeds: the KMAC register text does not state whether CMD.start is
-      // refused before six ENTROPY_SEED writes, so the leaf logs these legs only
-      // (ungraded in docs/SEP_FCOV.adoc).
-      ignore_bins seeds0_no_absorb = {2'd0};
-      ignore_bins seeds5_no_absorb = {2'd1};
+      // 0 and 5 seeds: the module starts processing commands only after the
+      // seed is loaded
+      // (vendor/lowRISC/opentitan/upstream/hw/ip/kmac/data/kmac.hjson:549-551).
+      bins seeds0_no_absorb = {2'd0};
+      bins seeds5_no_absorb = {2'd1};
       bins seeds6_absorb = {2'd2};
     }
     cp_hash_cnt: coverpoint s.hc iff (s.hc_v) {
@@ -25854,8 +26705,8 @@ module sep_fcov (
   // is 1 and INPUT_READY is 0 arm the hold; INPUT_READY 1 on a clock before
   // the STALL fall is illegal; the STALL fall holds the held bin, and the
   // first INPUT_READY rise from that fall holds the load, each as pending for
-  // the CyAspInputReady bit of aes_stream_pass. An INPUT_READY rise (a load)
-  // clears the written-word set.
+  // the CyAspInputReady bit of aes_stream_pass. The illegal value samples
+  // at once. An INPUT_READY rise (a load) clears the written-word set.
   logic [3:0] cy_ir_din = '0;
   logic cy_ir_hold = 1'b0;
   logic cy_ir_bad = 1'b0;
@@ -25884,12 +26735,13 @@ module sep_fcov (
       cy_ir_din <= d;
       if (cy_ir_hold) begin
         if (cy_a_stall_fall) begin
-          if (cy_ir_bad) cy_aop(4, 2'd2);
-          else irp[0] = 1'b1;
+          if (!cy_ir_bad) irp[0] = 1'b1;
           cy_ir_hold <= 1'b0;
           if (!cy_ir_bad && ir_rise) irp[1] = 1'b1;
           cy_ir_rel <= !cy_ir_bad && !ir_rise;
         end else if (cy_a_ir_n) begin
+          // The illegal value samples on the first bad clock.
+          if (!cy_ir_bad) cy_aop(4, 2'd2);
           cy_ir_bad <= 1'b1;
         end
       end else if (cy_ir_rel) begin
@@ -25917,14 +26769,18 @@ module sep_fcov (
   always @(posedge clk_i) begin
     cy_own_keysel_q <= cy_own_keysel;
     if (!cy_own_keysel || !cy_ip[2] || cy_a_cm || cy_nk_kv || !cy_nk_sl) begin
-      if (cy_own_keysel_q && !cy_own_keysel && (cy_nk_din == 4'hf)) begin
-        cy_acfg(4, {2'b0, cy_nk_bad});
+      if (cy_own_keysel_q && !cy_own_keysel && (cy_nk_din == 4'hf) && !cy_nk_bad) begin
+        cy_acfg(4, 3'd0);
       end
       cy_nk_din <= '0;
       cy_nk_bad <= 1'b0;
     end else begin
       if (cy_a_din_wr) cy_nk_din[cy_a_din_ix] <= 1'b1;
-      if ((cy_nk_din == 4'hf) && cy_busy[1] && !cy_busy_q[1]) cy_nk_bad <= 1'b1;
+      // A start samples the illegal value at once.
+      if ((cy_nk_din == 4'hf) && cy_busy[1] && !cy_busy_q[1]) begin
+        if (!cy_nk_bad) cy_acfg(4, 3'd1);
+        cy_nk_bad <= 1'b1;
+      end
     end
   end
 
@@ -26176,8 +27032,10 @@ module sep_fcov (
             if ((d == cy_sp_prev) && cy_a_cm_seen) begin
               pend = 2'd1;
             end else if ((d != cy_sp_prev) && legal) begin
+              // A mismatched pair with no update error is illegal, whether
+              // or not the second write commits.
               if (cy_a_eu_seen) pend = 2'd2;
-              else if (known && phase && !cy_a_cm_seen) cy_afl(0, 2'd2);
+              else if (known && (cy_a_cm_seen || phase)) cy_afl(0, 2'd2);
             end
           end
           if (!second) begin
@@ -27118,6 +27976,7 @@ module sep_fcov (
     if (cy_ip_rise[1]) cy_ic_rst <= 1'b1;
     if (!cy_own_otbn) begin
       cy_odl_done <= cy_odl_n;
+      cy_oh_done  <= cy_oh_n;
       cy_fb_on  <= 1'b0;
       cy_ci_cnt <= 0;
       cy_pr     <= 2'd0;
@@ -27136,8 +27995,11 @@ module sep_fcov (
           pd[i] = 1'b0;
         end
       end
-      // cp_hw_raise otbn_done of this owner (held by cy_intr_rel).
-      if (cy_ocp_rise[CyOcpCmdEnd]) begin
+      // cp_hw_raise otbn_done of this owner (held by cy_intr_rel); a reset
+      // drops the held raises.
+      if (in_reset) begin
+        cy_oh_done <= cy_oh_n;
+      end else if (cy_ocp_rise[CyOcpCmdEnd]) begin
         if (cy_oh_n != cy_oh_done) begin
           ie      = '0;
           ie.hr   = 4'd12;
@@ -28002,7 +28864,9 @@ module sep_fcov (
   // ERR_CODE[31:24] of an error-code leg whose check passed (kmac.hjson
   // ERR_CODE; theory_of_operation.md error table). 0x80 is the Sha3Control
   // code that the SwCmdSequence error also reports, so it counts as 0x08.
-  // 0x03 needs a command from the application interface, which SEP ties off.
+  // 0x03 needs a command from the application interface, which SEP ties off
+  // (hw/sys/sep/dv/formal/fpv/sby/sep_kmac_app_tie.sby, ast_kmac_err_code_no_app_cmd and
+  // ast_kmac_app_inactive).
   covergroup sep_kmac_err_class_cg with function sample (logic [7:0] code);
     option.per_instance = 1;
     option.name = "sep_kmac_err_class_cg";
@@ -28441,12 +29305,10 @@ module sep_fcov (
       edn    = (blk_of(aw_addr_q) == BLK_EDN);
       own_st = aw_addr_q[2] ? w_strb_q[7:4] : w_strb_q[3:0];
       oth_st = aw_addr_q[2] ? w_strb_q[3:0] : w_strb_q[7:4];
-      x = '0;
-      if ((aw_addr_q[1:0] == 2'b00) && (own_st == 4'h0) && (oth_st == 4'hF)) begin
-        x.dl   = {edn, 2'd3};
-        x.dl_v = 1'b1;
-        cxb_sample(x);
-      end
+      // Wrong-lane strobe: held as seen when the forward probe of the lane
+      // stayed low from the AW handshake to the B response.
+      if ((aw_addr_q[1:0] == 2'b00) && (own_st == 4'h0) && (oth_st == 4'hF) && !cxb_fwd_seen[edn])
+        cxb_dl_seen[{edn, 2'd3}] <= 1'b1;
       x = '0;
       if ((aw_addr_q[1:0] == 2'b00) && (cxb_wcls(
               own_st
@@ -28828,7 +29690,7 @@ module sep_fcov (
   logic [4:1] cxs_arm = '0;    // own software reset taken, first read of the register pending
   logic [4:1] cxs_pre = '0;    // the value before the reset differed from the reset value
   logic cxo_ck_nz = 1'b0;      // last OKAY LOAD_CHECKSUM read non-zero
-  logic cxh_dnz = 1'b0;         // last OKAY HMAC DIGEST_0 read non-zero
+  logic cxh_cdiff = 1'b0;       // last OKAY HMAC CFG read differs from HmacCfgRdl reset
   logic cxk_sdiff = 1'b0;       // last OKAY KMAC STATUS read differs from KmacStatusRdl reset
   logic [31:0] cxa_wr = '0;    // fields of the last AES CTRL_SHADOWED write
   // last OKAY AES CTRL_SHADOWED read equals that write under the field mask
@@ -28840,11 +29702,16 @@ module sep_fcov (
   localparam logic [31:0] KmacStatusRdl = KMAC_STATUS_SHA3_IDLE_MASK |
       KMAC_STATUS_FIFO_EMPTY_MASK | KMAC_STATUS_ALERT_FATAL_FAULT_MASK |
       KMAC_STATUS_ALERT_RECOV_CTRL_UPDATE_ERR_MASK;
+  // HMAC CFG fields with a stated reset value (hmac.rdl:110-153). hmac_en and
+  // sha_en have no stated reset value and are not compared.
+  localparam logic [31:0] HmacCfgRdl = HMAC_CFG_ENDIAN_SWAP_MASK |
+      HMAC_CFG_DIGEST_SWAP_MASK | HMAC_CFG_KEY_SWAP_MASK | HMAC_CFG_DIGEST_SIZE_MASK |
+      HMAC_CFG_KEY_LENGTH_MASK;
   function automatic logic [31:0] cxs_addr(input int d);
     case (d)
       1: return OTBN_LOAD_CHECKSUM_REG_ADDR;
       2: return AES_CTRL_SHADOWED_REG_ADDR;
-      3: return HMAC_DIGEST_0__REG_ADDR;
+      3: return HMAC_CFG_REG_ADDR;
       default: return KMAC_STATUS_REG_ADDR;
     endcase
   endfunction
@@ -28852,7 +29719,7 @@ module sep_fcov (
     case (d)
       1: return v == 32'(OTBN_LOAD_CHECKSUM_REG_DEFAULT);
       2: return (v & AesCtrlFields) == (32'(AES_CTRL_SHADOWED_REG_DEFAULT) & AesCtrlFields);
-      3: return v == 32'h0;  // ignored cell: DIGEST has no stated reset value
+      3: return (v & HmacCfgRdl) == (32'(HMAC_CFG_REG_DEFAULT) & HmacCfgRdl);
       default:
       return (v & KmacStatusRdl) == (32'(KMAC_STATUS_REG_DEFAULT) & KmacStatusRdl);
     endcase
@@ -28900,8 +29767,8 @@ module sep_fcov (
       cxa_pre_ok <= ((rd_data & AesCtrlFields) == cxa_wr) && !cxs_match(2, rd_data);
     if (rd_ev && cy_rd_known && (ar_addr_q == OTBN_LOAD_CHECKSUM_REG_ADDR))
       cxo_ck_nz <= (rd_data != 32'h0);
-    if (rd_ev && cy_rd_known && (ar_addr_q == HMAC_DIGEST_0__REG_ADDR))
-      cxh_dnz <= (rd_data != 32'h0);
+    if (rd_ev && cy_rd_known && (ar_addr_q == HMAC_CFG_REG_ADDR))
+      cxh_cdiff <= !cxs_match(3, rd_data);
     if (rd_ev && cy_rd_known && (ar_addr_q == KMAC_STATUS_REG_ADDR))
       cxk_sdiff <= !cxs_match(4, rd_data);
     if (!cy_own_iprst) begin
@@ -28913,7 +29780,7 @@ module sep_fcov (
           case (d)
             1: cxs_pre[d] <= cxo_ck_nz;
             2: cxs_pre[d] <= cxa_pre_ok;
-            3: cxs_pre[d] <= cxh_dnz;
+            3: cxs_pre[d] <= cxh_cdiff;
             default: cxs_pre[d] <= cxk_sdiff;
           endcase
         end else if (cxs_arm[d] && mr_ip[d] && rd_ev && cy_rd_known && (ar_addr_q == cxs_addr(
@@ -28963,7 +29830,8 @@ module sep_fcov (
           // Only a reset that finds the client's request live samples: edn_req
           // high on the last released clock, with no edn_ack on it or the one
           // before, so an acknowledge the cancel holds off was due.
-          cxe_lead[c] <= !cxe_ack_q[c] && cxe_req_q[c] && !cxe_ack_qq[c];
+          // edn_ack stays 0 on every clock of the reset, the fall clock included.
+          cxe_lead[c] <= !cxe_ack_q[c] && cxe_req_q[c] && !cxe_ack_qq[c] && !cy_ack[c];
           cxe_word[c] <= cxe_held[c];
           cxe_watch[c] <= 1'b0;
         end else if (!mr_ip[d]) begin
@@ -29301,18 +30169,18 @@ module sep_fcov (
     }
     cp_sm_err: coverpoint s.se iff (s.se_v) {
       bins set = {2'd0};
-      // A write of 0 cannot fail while the integrity error persists (INFO-SM-ERR-CAUSE-W0);
-      // a write of 0 with no cause left is in this cell too, graded by CHK-SM-ERR-W0.
-      ignore_bins w0_keeps = {2'd1};
+      // A write of 0 with no cause left keeps ERR at 1 (entropy_source.rdl:650,
+      // CHK-SM-ERR-W0).
+      bins w0_keeps = {2'd1};
       // A write of 1 clears ERR once the state machine error output that set it
       // is gone (CHK-SM-ERR-W1C).
       bins w1c_clears = {2'd2};
       bins reset_clears = {2'd3};
     }
-    // The counter whose copy the inject of a set cell forced. Target 0, the
-    // REPCNT_TOTAL_FAILS counter, is the set cell of cp_sm_err.
+    // The counter whose copy the inject of a set cell forced. Target 0 is the
+    // REPCNT_TOTAL_FAILS counter.
     cp_sm_err_target: coverpoint s.st iff (s.st_v) {
-      ignore_bins repcnt = {3'd0};
+      bins repcnt = {3'd0};
       bins window = {3'd1};
       bins lane_rep = {3'd2};
       bins lane_apt = {3'd3};
@@ -29487,19 +30355,19 @@ module sep_fcov (
       bins pop_level_64 = {5'b01_100};
       bins push_pop_level_1 = {5'b10_001};
       bins push_pop_level_mid = {5'b10_010};
-      // A FIFO_RDATA read of an empty FIFO returns undefined data and sets
-      // FIFO_UNDERFLOW (entropy_source.rdl:305); the flags leg grades the flag.
+      bins push_pop_level_62_63 = {5'b10_011};
+      // A write while full is discarded (entropy_source.rdl:129).
+      bins push_pop_level_64 = {5'b10_100};
+      // A pop and a push and pop cell carry the LEVEL class of the clock
+      // before the read-pointer step. Task ast_esrc_fifo_pop_needs_word of
+      // hw/sys/sep/dv/formal/fpv/sby/sep_esrc_fifo_pop.sby proves that LEVEL
+      // is never 0 on that clock: the read pointer steps only on pop_valid,
+      // which is 0 while the FIFO is empty
+      // (hw/ip/entropy_source/rtl/entropy_fifo.sv:104-119, :138). Its twins
+      // tw_esrc_fifo_rptr_step, tw_esrc_fifo_pop_from_one and
+      // tw_esrc_fifo_pop_at_empty fail.
       ignore_bins pop_level_0 = {5'b01_000};
       ignore_bins push_pop_level_0 = {5'b10_000};
-      // The stream offers SHA-256 output in 8-word bursts, so a pop window that
-      // starts at 62 or 63 and holds a push can reach a full FIFO and lose a
-      // word; the live pop leg grades no window from 63, grades a window from 62
-      // only when at most two words arrive in it, and aims no push and pop
-      // window at 62.
-      ignore_bins push_pop_level_62_63 = {5'b10_011};
-      // A push and a pop at LEVEL 64 have no stated result: the register text
-      // states only that a write while full is discarded (entropy_source.rdl:129).
-      ignore_bins push_pop_level_64 = {5'b10_100};
     }
     x_churn_level: coverpoint s.cl iff (s.cl_v) {
       bins level_0 = {3'd0};
@@ -29507,6 +30375,14 @@ module sep_fcov (
       bins level_mid = {3'd2};
       bins level_62_63 = {3'd3};
       // A write while full is discarded (entropy_source.rdl:129): no word is churned.
+      // A cell is a write-pointer step with the LEVEL class of the clock
+      // before it. Task ast_esrc_fifo_no_push_at_64 of
+      // hw/sys/sep/dv/formal/fpv/sby/sep_esrc_fifo_level64.sby proves that
+      // LEVEL is never 64 on that clock: the write pointer steps only on
+      // push_valid, which is 0 while the FIFO is full
+      // (hw/ip/entropy_source/rtl/entropy_fifo.sv:104-119, :137). Its twins
+      // tw_esrc_fifo_wptr_step, tw_esrc_fifo_reach_64, tw_esrc_fifo_push_at_full
+      // and tw_esrc_fifo_push_from_63 fail.
       ignore_bins level_64 = {3'd4};
     }
   endgroup
@@ -29699,9 +30575,10 @@ module sep_fcov (
       bins auto_req_mode_field = {2'd2};
       bins cmd_fifo_rst_field = {2'd3};
     }
-    // SUCCESS is logged only (stated only with AUTO_REQ_MODE set): not scored.
+    // SW_CMD_STS.CMD_STS 0x0 SUCCESS
+    // (vendor/lowRISC/opentitan/upstream/hw/ip/csrng/doc/registers.md:265).
     cp_sw_cmd_sts: coverpoint s.es iff (s.es_v) {
-      ignore_bins success = {1'b0}; bins invalid_acmd = {1'b1};
+      bins success = {1'b0}; bins invalid_acmd = {1'b1};
     }
     cp_csrng_ack_err: coverpoint s.ae_v iff (s.ae_v) {bins set_by_error_ack = {1'b1};}
     // CTRL field x invalid MuBi4 value of a field alert (CHK-EDN-CTRL-MUBI):
@@ -31003,6 +31880,8 @@ module sep_fcov (
   logic [5:0] cz_blk_pos = '0;
   logic [9:0] cz_blk_n = '0;
   logic cz_win_done = 1'b0;  // a window ended at the last strobe
+  // Per lane: a generator status bit 0, 4 or 5 set request in the window.
+  logic [11:0] cz_ln_fl = '0;
   logic cz_men_q = 1'b0;
   logic [15:0] cz_wsize_q = '0;
   // Runs of strobes with every lane 0 or every lane 1, and the snapshot of
@@ -31010,6 +31889,7 @@ module sep_fcov (
   int unsigned cz_zrun = 0;
   int unsigned cz_orun = 0;
   logic [7:0] cz_z_hts = '0;
+  logic cz_z_rep = 1'b0;  // HEALTH_TEST_STATUS bit 0 set request seen since the run start
   logic cz_z_tot0 = 1'b0;  // APT_LO and MARKOV_LO totals both 0 at the run start
   logic cz_z_htf = 1'b0;
   logic cz_z_boot = 1'b0;
@@ -31029,7 +31909,13 @@ module sep_fcov (
     cz_wsize_q  <= cz_wsize;
     restart = !cz_es_on || !cz_men || (cz_men && !cz_men_q) || (cz_wsize != cz_wsize_q) ||
         !cz_wsize_ok;
+    if (cz_hts[0] === 1'b1) cz_z_rep <= 1'b1;
+    for (int j = 0; j < 12; j++) begin
+      if (cz_win_done) cz_ln_fl[j] <= 1'b0;
+      else if ((cz_gst[j] & 8'h31) !== 8'h00) cz_ln_fl[j] <= 1'b1;
+    end
     if (restart) begin
+      cz_ln_fl    <= '0;
       cz_blk_pos  <= '0;
       cz_blk_n    <= '0;
       cz_ln_ones  <= '{default: '0};
@@ -31084,6 +31970,7 @@ module sep_fcov (
       if ((&known) && (bits == 12'h000)) begin
         if (cz_zrun == 0) begin
           cz_z_hts  <= cz_hts;
+          cz_z_rep  <= 1'b0;
           cz_z_tot0 <= (cz_tot_alo == 32'h0) && (cz_tot_mlo == 32'h0);
           cz_z_htf  <= cz_ist[0];
           cz_z_boot <= cz_boot;
@@ -31370,7 +32257,8 @@ module sep_fcov (
     // x_tester_side and cp_test_level (1.41). Trip: a generator status bit
     // rises (bit 3 is classed high or low from the ones of the last whole
     // 64-strobe block of the lane). Pass: two windows in a row of the same
-    // biased class end with bits 0, 4 and 5 clear and the tester enabled.
+    // biased class end with no set request of bits 0, 4 or 5 in the window
+    // and the tester enabled.
     if (cy_own_eshp && cz_es_on) begin
       logic gen_rise;
       gen_rise = 1'b0;
@@ -31386,7 +32274,8 @@ module sep_fcov (
           if (r[3] && (cz_ln_last[j] < 7'd32)) cz_sth(7, 4'b010_0);
         end
         if (cz_win_done && ((cz_ln_cls[j] == CzClsHigh) || (cz_ln_cls[j] == CzClsLow)) &&
-            (cz_ln_cls[j] == cz_ln_cls_p[j]) && ((cz_gst[j] & 8'h31) == 8'h00)) begin
+            (cz_ln_cls[j] == cz_ln_cls_p[j]) && !cz_ln_fl[j] &&
+            ((cz_gst[j] & 8'h31) == 8'h00)) begin
           if (cz_ht_en[0]) cz_sth(7, 4'b000_1);
           if (cz_ht_en[2]) cz_sth(7, 4'b011_1);
           if (cz_ht_en[2]) cz_sth(7, 4'b100_1);
@@ -31438,9 +32327,10 @@ module sep_fcov (
     end
 
     // cp_prestage_test: an OKAY FIFO_RDATA read with whitening on, every
-    // lane stuck at 0, and HEALTH_TEST_STATUS bit 0 set in this run.
+    // lane stuck at 0, and a HEALTH_TEST_STATUS bit 0 set request (a pulse
+    // into the sticky bit) since the start of the run.
     if (cy_own_eshp && cz_es_on && rd_ev && (ar_addr_q == ENTROPY_SOURCE_FIFO_RDATA_REG_ADDR) &&
-        cz_whiten && (cz_zrun != 0) && cz_hts[0] && !cz_z_hts[0]) begin
+        cz_whiten && (cz_zrun != 0) && cz_z_rep) begin
       cz_sth(11, 4'd0);
     end
   end
@@ -31497,6 +32387,7 @@ module sep_fcov (
   logic cz_ptr_q = 1'b0;
   logic cz_par_arm = 1'b0;
   logic cz_ptr_arm = 1'b0;
+  logic cz_par_w1c = 1'b0;  // parity sample seen in this window
   logic cz_ptr_taint = 1'b0;  // from a pointer-copy inject to the next TRNG reset
   logic [11:0] cz_g3_rd1 = '0;  // the last OKAY read of the lane status had bit 3 set
   logic [11:0] cz_g3_w1 = '0;  // then a write of 1 to bit 3 of that status
@@ -31754,7 +32645,7 @@ module sep_fcov (
       cz_tp_au <= '0;
     end
     // A lane fails: its generator status rises from 0.
-    // Autotune off: at the write-one clear of that status, AUTOTUNE_FAIL
+    // Autotune off: at the fall of that failure pulse, AUTOTUNE_FAIL
     // stayed 0 and the detune did not change since the failure. Autotune
     // on: AUTOTUNE_FAIL is set and the detune bit of the lane toggled. A
     // burst is a group of toggles of the lane; a gap of CzTuneGap strobes
@@ -31843,18 +32734,24 @@ module sep_fcov (
     // cp_fifo_integrity (1.46). Parity: FIFO_ERROR, 0 at the inject rise,
     // reads 1 at a FIFO_RDATA pop during the inject. Pointer: FIFO_ERROR, 0
     // at the inject rise, rises during the inject. Write-one clear: the
-    // fall of FIFO_ERROR by a write of 1. Illegal: a rise with no inject, no
+    // fall of FIFO_ERROR by a write of 1 after the parity sample of the
+    // window, with no pointer inject since it. Illegal: a rise with no inject, no
     // INTR_TEST write, and no pointer inject since the last TRNG reset.
     if (cz_trng || !cy_ip[5]) cz_ptr_taint <= 1'b0;
     else if (esrc_ptr_inj_i) cz_ptr_taint <= 1'b1;
     if (!cy_own_esfifo || !cz_es_on) begin
       cz_par_arm <= 1'b0;
       cz_ptr_arm <= 1'b0;
+      cz_par_w1c <= 1'b0;
     end else begin
+      if (cz_win_open || esrc_ptr_inj_i) cz_par_w1c <= 1'b0;
       if (esrc_par_inj_i && !cz_par_q) cz_par_arm <= !cz_ist[1];
       if (!esrc_par_inj_i) cz_par_arm <= 1'b0;
       if (cz_par_arm && esrc_par_inj_i && rd_ev && (ar_addr_q == ENTROPY_SOURCE_FIFO_RDATA_REG_ADDR)) begin
-        if (cz_ist[1]) cz_falt(7, 6'd0);
+        if (cz_ist[1]) begin
+          cz_falt(7, 6'd0);
+          cz_par_w1c <= 1'b1;
+        end
         cz_par_arm <= 1'b0;
       end
       if (esrc_ptr_inj_i && !cz_ptr_q) cz_ptr_arm <= !cz_ist[1];
@@ -31863,8 +32760,8 @@ module sep_fcov (
         cz_falt(7, 6'd1);
         cz_ptr_arm <= 1'b0;
       end
-      if (cz_w1 && (cz_w1_a == ENTROPY_SOURCE_INTR_STATUS_REG_ADDR) && cz_w1_d[4] && cz_aw_ist[1] &&
-          !cz_ist[1]) begin
+      if (cz_par_w1c && cz_w1 && (cz_w1_a == ENTROPY_SOURCE_INTR_STATUS_REG_ADDR) && cz_w1_d[4] &&
+          cz_aw_ist[1] && !cz_ist[1]) begin
         cz_falt(7, 6'd2);
       end
       if (cz_ist_rise[1] && !cz_itst_rec[1] && (cz_par_rec == 4'h0) && !esrc_par_inj_i &&
@@ -32202,11 +33099,12 @@ module sep_fcov (
   // samples on the rise of the esrc_fifo_pass bit of its check: push cells
   // with churn off on CzFifoFill, pops with ENABLE 0 since the last FIFO_CTRL
   // write on CzFifoPop, churn pushes since the churn enable on CzFifoChurn.
-  // A pop window runs from one FIFO_STATUS read to the next; a window with
-  // ENABLE 1 and exactly one pop is a pop (no push in it) or a push and pop
-  // cell with the class at its first read, and only the last window before
-  // the rise of CzFifoPopLive samples. Every rise, a window open or a clock
-  // outside the window drops all held cells.
+  // A pop window runs from one FIFO_STATUS read to the next, the step on the
+  // read clock included; a window with ENABLE 1 and exactly one pop is a pop
+  // (no push in it) or a push and pop cell with the class of LEVEL before
+  // that pop, and only the last window before the rise of CzFifoPopLive
+  // samples. Every rise, a window open or a clock outside the window drops
+  // all held cells.
   function automatic logic [2:0] cz_lvl_cls(input logic [6:0] l);
     if (l == 7'd0) return 3'd0;
     if (l == 7'd1) return 3'd1;
@@ -32266,11 +33164,12 @@ module sep_fcov (
         cz_fo_lop   <= cz_fo_wpush ? 29 : 28;
         cz_fo_lcls  <= cz_fo_wcls;
         cz_fo_wcls  <= cls;
-        cz_fo_wpops <= 0;
-        cz_fo_wpush <= 1'b0;
-        cz_fo_wen   <= 1'b1;
+        cz_fo_wpops <= pop ? 1 : 0;
+        cz_fo_wpush <= push;
+        cz_fo_wen   <= !(pop && cz_fen0);
       end else begin
         if (pop) cz_fo_wpops <= cz_fo_wpops + 1;
+        if (pop && (cz_fo_wpops == 0)) cz_fo_wcls <= cls;
         if (pop && cz_fen0) cz_fo_wen <= 1'b0;
         if (push) cz_fo_wpush <= 1'b1;
       end
@@ -32544,7 +33443,8 @@ module sep_fcov (
   // ---------------------------------------------------------------------
   // sep_csrng_cmd_cg and sep_edn_mode_cg (1.50).
   // ---------------------------------------------------------------------
-  logic cz_sw_ins_ok = 1'b0;  // a software instantiate completed since the TRNG reset
+  logic cz_sw_ins_ok = 1'b0;  // the software instance is instantiated (CMD_STS 0 acknowledges)
+  logic [3:0] cz_cs_acmd = '0;  // acmd of the last software CMD_REQ header word
   logic [1:0] cz_io_arm = '0;  // [0] first, [1] repeated
   int unsigned cz_io_cnt = 0;
   logic cz_hw_arm = 1'b0;
@@ -32566,6 +33466,7 @@ module sep_fcov (
   logic cz_hc_one = 1'b0;  // first hardware generate sampled in this owner window
   logic cz_hc_sw = 1'b0;   // an EDN SW_CMD_REQ write landed in this owner window
   logic [3:0] cz_cs_rem = '0;  // additional-data words still due for that header
+  logic cz_cs_hdr = 1'b0;  // the last CMD_REQ register write is a header word
   wire cz_cs_done_set = cz_dd(csrng_hw2reg_i.intr_state.cs_cmd_req_done);
   wire cz_ed_done_set = cz_dd(edn_hw2reg_i.intr_state.edn_cmd_req_done);
   wire cz_cs_ack_set = cz_dd(csrng_hw2reg_i.sw_cmd_sts.cmd_ack);
@@ -32591,20 +33492,25 @@ module sep_fcov (
     end
 
     // x_inst_outcome. Software port: a CMD_REQ write of the instantiate
-    // word, taken at the CSRNG register write strobe; the first since the
-    // TRNG reset ends with the cs_cmd_req_done set request, a repeated one
-    // with the invalid-sequence alert set request. The alert can set before
-    // the bus write response, so the arm is not the response. Hardware port
-    // 0: an application-0 request of the instantiate word ends with its
-    // acknowledge.
+    // word, taken at the CSRNG register write strobe; the first with no
+    // instance instantiated ends with the cs_cmd_req_done set request and
+    // CMD_STS 0, a repeated one with the invalid-sequence alert set request.
+    // An Instantiate acknowledged with CMD_STS 0 instantiates the instance
+    // and an Uninstantiate acknowledged with CMD_STS 0 removes it. The alert
+    // can set before the bus write response, so the arm is not the response.
+    // Hardware port 0: an application-0 request of the instantiate word ends
+    // with its acknowledge.
     if (cz_trng || !cy_ip[5]) begin
       cz_sw_ins_ok <= 1'b0;
       cz_io_arm    <= '0;
       cz_hw_arm    <= 1'b0;
     end else begin
+      if (cz_cs_done_set && (csrng_hw2reg_i.sw_cmd_sts.cmd_sts.d === 3'd0)) begin
+        if (cz_cs_acmd == 4'h1) cz_sw_ins_ok <= 1'b1;
+        else if (cz_cs_acmd == 4'h5) cz_sw_ins_ok <= 1'b0;
+      end
       if (cz_io_arm[0] && cz_cs_done_set) begin
-        cz_sw_ins_ok <= 1'b1;
-        if (cy_own_dcmd) cz_ccmd(0, 3'd0);
+        if (cy_own_dcmd && (csrng_hw2reg_i.sw_cmd_sts.cmd_sts.d === 3'd0)) cz_ccmd(0, 3'd0);
         cz_io_arm[0] <= 1'b0;
       end else if (cz_io_arm[1] && cz_rs_set) begin
         if (cy_own_dcmd) cz_ccmd(0, 3'd1);
@@ -32633,13 +33539,13 @@ module sep_fcov (
 
     // cp_sw_handshake (CSRNG software port): CMD_RDY 1 at the AW handshake
     // of a CMD_REQ header write, the CMD_ACK set request after it, then
-    // CMD_RDY 1 (an ignore_bins cell). An additional-data word (cz_cs_rem not 0) is no command: it
-    // only restarts the acknowledge wait.
+    // CMD_RDY 1 (an ignore_bins cell). An additional-data word (cz_cs_hdr 0, taken at its
+    // register write strobe) is no command: it only restarts the acknowledge wait.
     if (!cy_own_dcmd || cz_trng || !cy_ip[5]) begin
       cz_csh <= '0;
     end else begin
       if (wr_ev && (aw_addr_q == CSRNG_CMD_REQ_REG_ADDR)) begin
-        if (cz_aw_csrdy && (cz_cs_rem == 4'd0)) cz_ccmd(1, 3'd0);
+        if (cz_aw_csrdy && cz_cs_hdr) cz_ccmd(1, 3'd0);
         cz_csh     <= 2'd1;
         cz_csh_cnt <= 0;
       end else if (cz_csh == 2'd1) begin
@@ -32752,7 +33658,6 @@ module sep_fcov (
   // ---------------------------------------------------------------------
   localparam logic [31:0] CzEdBootIns = 32'h0000_0901;  // edn.hjson BOOT_INS_CMD resval
   localparam logic [31:0] CzEdBootGen = 32'h00FF_F003;  // edn.hjson BOOT_GEN_CMD resval
-  logic [3:0] cz_cs_acmd = '0;  // acmd of the last software CMD_REQ header word
   logic cz_rl_ref = 1'b0;       // a Generate refused at the limit since the TRNG reset
   logic cz_rl_rsd = 1'b0;       // a Reseed acknowledged after that refusal
   logic cz_rl_upd = 1'b0;       // an Update acknowledged with CMD_STS 0 after that refusal
@@ -32816,6 +33721,7 @@ module sep_fcov (
       end
     end
     if (cy_t(csrng_reg2hw_i.cmd_req.qe)) begin
+      cz_cs_hdr <= (cz_cs_rem == 4'd0);
       if (cz_cs_rem == 4'd0) begin
         cz_cs_acmd <= csrng_reg2hw_i.cmd_req.q[3:0];
         cz_cs_rem  <= csrng_reg2hw_i.cmd_req.q[7:4];
@@ -32838,8 +33744,11 @@ module sep_fcov (
       cz_ed_wr  <= 1'b0;
       cz_fp_arm <= 1'b0;
     end else if (cy_own_dcmd) begin
-      for (int b = 0; b < 7; b++) if (ra[b]) cz_ccmd(2, 3'(b));
-      for (int b = 0; b < 4; b++) if (fa[b]) cz_edn(5, 2'(b));
+      // A CTRL field alert set request (ra[3:0], fa) is a level while the
+      // field holds an invalid value, so it samples at its rise.
+      for (int b = 0; b < 4; b++) if (ra[b] && !cz_cm_q[b]) cz_ccmd(2, 3'(b));
+      for (int b = 4; b < 7; b++) if (ra[b]) cz_ccmd(2, 3'(b));
+      for (int b = 0; b < 4; b++) if (fa[b] && !cz_fm_q[b]) cz_edn(5, 2'(b));
       // x_ctrl_mubi: the field and its invalid value at the rise of the
       // field alert set request, only while every other CTRL field reads
       // MuBi4False (the CTRL word of a MuBi trial; a CTRL write with ENABLE
@@ -32873,6 +33782,7 @@ module sep_fcov (
             cz_ccmd(4, cz_rl_upd ? 3'd2 : 3'd0);
             cz_rl_ref <= 1'b1;
             cz_rl_rsd <= 1'b0;
+            cz_rl_upd <= 1'b0;
           end else if (cz_rl_rsd) begin
             cz_ccmd(4, 3'd1);
             cz_rl_rsd <= 1'b0;
@@ -33897,13 +34807,14 @@ module sep_fcov (
   // sep_esrc_fault_alert_cg cp_sm_err (ESRC_RDL MAIN_SM_STATUS.ERR, sticky,
   // write one to clear). Each cell is a pair of OKAY MAIN_SM_STATUS reads:
   // set (0, then 1 after a counter-copy inject), cleared by the TRNG reset
-  // (1, TRNG reset window, 0), cleared by a write of 1 (1, a write of 1, 0,
-  // with esrc_sm_err_i, the state machine error output, 0 from the first read
-  // to the second and no inject or TRNG reset between). Each is held as
-  // pending at the second read and samples on the rise of esrc_pa_pass bit 8
-  // (CHK-SM-ERR, which also grades PERSISTENT_FAILURE, or CHK-SM-ERR-W1C); a
-  // window open drops them. The writes while the counter-copy cause persists
-  // run with the window closed; the write of 0 is an ignore_bins.
+  // (1, TRNG reset window, 0), cleared by a write of 1 (1, a write of 1, 0),
+  // kept by a write of 0 (1, a write of 0, 1). The two write cells need
+  // esrc_sm_err_i, the state machine error output, 0 from the first read to
+  // the second and no inject or TRNG reset between. Each is held as pending
+  // at the second read and samples on the rise of esrc_pa_pass bit 8
+  // (CHK-SM-ERR, which also grades PERSISTENT_FAILURE, CHK-SM-ERR-W0 or
+  // CHK-SM-ERR-W1C); a window open drops them. The writes while the
+  // counter-copy cause persists run with the window closed.
   // ---------------------------------------------------------------------
   localparam logic [31:0] CzErrMask = 32'(ENTROPY_SOURCE_MAIN_SM_STATUS_ERR_MASK);
   logic       cz_se_v = 1'b0;    // a MAIN_SM_STATUS read since the window opened
@@ -33913,7 +34824,7 @@ module sep_fcov (
   logic       cz_se_rst = 1'b0;  // a TRNG reset window since that read
   logic       cz_se_live = 1'b0; // esrc_sm_err_i 1 at that read or since
   logic       cz_se_inj_q = 1'b0;
-  logic [2:0] cz_se_pend = '0;   // pending {w1c_clears, reset_clears, set}
+  logic [3:0] cz_se_pend = '0;   // pending {w0_keeps, w1c_clears, reset_clears, set}
   logic [2:0] cz_se_tgt = '0;    // esrc_cntr_tgt_i at the last counter-copy inject rise
   logic       cz_st_pend = 1'b0; // cp_sm_err_target cell pending with the set cell
   logic [2:0] cz_st_tgt = '0;    // its target
@@ -33923,6 +34834,7 @@ module sep_fcov (
       if (cz_se_pend[0]) cz_falt(8, 6'd0);
       if (cz_se_pend[1]) cz_falt(8, 6'd3);
       if (cz_se_pend[2]) cz_falt(8, 6'd2);
+      if (cz_se_pend[3]) cz_falt(8, 6'd1);
       if (cz_st_pend) cz_falt(9, 6'(cz_st_tgt));
       cz_se_pend <= '0;
       cz_st_pend <= 1'b0;
@@ -33957,6 +34869,9 @@ module sep_fcov (
           if (cz_se_rd && !e && (cz_se_w == 2'd2) && !cz_se_inj && !cz_se_rst && !cz_se_live &&
               !esrc_sm_err_i)
             cz_se_pend[2] <= 1'b1;
+          if (cz_se_rd && e && (cz_se_w == 2'd1) && !cz_se_inj && !cz_se_rst && !cz_se_live &&
+              !esrc_sm_err_i)
+            cz_se_pend[3] <= 1'b1;
         end
         if (e && !esrc_sm_err_i) cz_se_gone <= 1'b1;
         cz_se_v    <= 1'b1;
@@ -34630,7 +35545,8 @@ module sep_fcov (
   // A locked register class fills when the first OKAY read after a write
   // under the lock (B response of any code: no text states the code of a
   // write the lock refuses) equals the last OKAY read before the lock and differs from
-  // the written value (DEBUG_CTRL per field). The lock cells are pairs of
+  // the written value on the RDL field bits of the register (DEBUG_CTRL per
+  // field). The lock cells are pairs of
   // OKAY FIPS_LOCK reads around an OKAY write of 1 with the lock 0, an OKAY
   // write of 0, or a CTRL write with RSVD0 set under the lock (any B code),
   // and rst_ni. The cutoff cell
@@ -34662,6 +35578,52 @@ module sep_fcov (
         end
         return CzLkNone;
       end
+    endcase
+  endfunction
+  // Field bits of a locked register (the RDL fields; CTRL without RSVD0).
+  function automatic logic [31:0] cz_lk_mask(input logic [31:0] a);
+    case (a)
+      ENTROPY_SOURCE_CTRL_REG_ADDR:
+        return 32'(ENTROPY_SOURCE_CTRL_MODULE_ENABLE_MASK) |
+            32'(ENTROPY_SOURCE_CTRL_AUTOTUNE_ENABLE_MASK) |
+            32'(ENTROPY_SOURCE_CTRL_BYPASS_ENTROPY_COMPRESSOR_MASK) |
+            32'(ENTROPY_SOURCE_CTRL_DOWNSAMPLE_RATE_MASK) |
+            32'(ENTROPY_SOURCE_CTRL_SHA256_WHITENING_ENABLE_MASK);
+      ENTROPY_SOURCE_FIFO_CTRL_REG_ADDR:
+        return 32'(ENTROPY_SOURCE_FIFO_CTRL_ENABLE_MASK) |
+            32'(ENTROPY_SOURCE_FIFO_CTRL_ENTROPY_CHURN_ENABLE_MASK);
+      ENTROPY_SOURCE_HEALTH_TEST_CTRL_REG_ADDR:
+        return 32'(ENTROPY_SOURCE_HEALTH_TEST_CTRL_ENABLE_MASK) |
+            32'(ENTROPY_SOURCE_HEALTH_TEST_CTRL_REPETITION_LIMIT_MASK);
+      ENTROPY_SOURCE_HEALTH_TEST_WINDOW_SIZE_REG_ADDR:
+        return 32'(ENTROPY_SOURCE_HEALTH_TEST_WINDOW_SIZE_SIZE_MASK);
+      ENTROPY_SOURCE_MARKOV_TEST_PROB_THRESHOLDS_REG_ADDR:
+        return 32'(ENTROPY_SOURCE_MARKOV_TEST_PROB_THRESHOLDS_PROB_01_THRESHOLD_MASK) |
+            32'(ENTROPY_SOURCE_MARKOV_TEST_PROB_THRESHOLDS_PROB_10_THRESHOLD_MASK);
+      ENTROPY_SOURCE_APT_PROPORTION_1BIT_REG_ADDR:
+        return 32'(ENTROPY_SOURCE_APT_PROPORTION_1BIT_LIMIT_MASK);
+      ENTROPY_SOURCE_APT_PROPORTION_LO_REG_ADDR:
+        return 32'(ENTROPY_SOURCE_APT_PROPORTION_LO_LIMIT_MASK);
+      ENTROPY_SOURCE_ALERT_THRESHOLD_REG_ADDR:
+        return 32'(ENTROPY_SOURCE_ALERT_THRESHOLD_THRESHOLD_MASK);
+      ENTROPY_SOURCE_DECORRELATOR_CTRL_REG_ADDR:
+        return 32'(ENTROPY_SOURCE_DECORRELATOR_CTRL_BYPASS_MASK) |
+            32'(ENTROPY_SOURCE_DECORRELATOR_CTRL_SAMPLE_CLK_DIV_MASK);
+      ENTROPY_SOURCE_DECORRELATOR_MASK_REG_ADDR:
+        return 32'(ENTROPY_SOURCE_DECORRELATOR_MASK_ENTROPY_BYTE_MASK_MASK);
+      ENTROPY_SOURCE_RING_OSC_ENABLE_REG_ADDR:
+        return 32'(ENTROPY_SOURCE_RING_OSC_ENABLE_ENABLE_MASK) |
+            32'(ENTROPY_SOURCE_RING_OSC_ENABLE_SAMPLE_CLK_ENABLE_MASK);
+      ENTROPY_SOURCE_RING_OSC_TUNE_REG_ADDR:
+        return 32'(ENTROPY_SOURCE_RING_OSC_TUNE_DETUNE_MASK) |
+            32'(ENTROPY_SOURCE_RING_OSC_TUNE_SAMPLE_CLK_DETUNE_MASK);
+      ENTROPY_SOURCE_RING_OSC_CTRL_REG_ADDR:
+        return 32'(ENTROPY_SOURCE_RING_OSC_CTRL_SAMPLE_CLK_SELECT_MASK);
+      ENTROPY_SOURCE_MIN_ENTROPY_H_REG_ADDR:
+        return 32'(ENTROPY_SOURCE_MIN_ENTROPY_H_H_MASK);
+      default:
+        // GENERATOR_<n>_SAMPLE_CLK_CONFIG: one field, the same layout for every n.
+        return 32'(ENTROPY_SOURCE_GENERATOR_0_SAMPLE_CLK_CONFIG_SAMPLE_CLK_DIVIDE_MASK);
     endcase
   endfunction
   localparam logic [31:0] CzDbgSelMask = 32'(ENTROPY_SOURCE_DEBUG_CTRL_SELECT_SIGNAL_MASK);
@@ -34706,7 +35668,11 @@ module sep_fcov (
               cz_lk(4, 4'd11);
             if ((((rd_data ^ pre) & CzDbgDivMask) == 32'h0) && (((rd_data ^ pk) & CzDbgDivMask) != 32'h0))
               cz_lk(4, 4'd12);
-          end else if ((rd_data == pre) && (rd_data != pk)) begin
+          end else if ((((rd_data ^ pre) & cz_lk_mask(
+                  a
+              )) == 32'h0) && (((rd_data ^ pk) & cz_lk_mask(
+                  a
+              )) != 32'h0)) begin
             cz_lk(4, cz_lk_cls(a));
           end
           cz_lk_poke.delete(a);
@@ -35037,6 +36003,7 @@ module sep_fcov (
   localparam logic [5:0] EfSlotSipDis = 6'd3;
   localparam logic [5:0] EfSlotSysDis = 6'd4;
   localparam logic [5:0] EfSlotClassKey = 6'd7;
+  localparam logic [5:0] EfSlotRevoke = 6'd8;
   localparam logic [5:0] EfSlotChipUid = 6'd11;
   localparam logic [5:0] EfSlotSipUid = 6'd13;
   localparam logic [5:0] EfSlotSysUid = 6'd15;
@@ -35190,8 +36157,8 @@ module sep_fcov (
     logic wn_v;  // cp_window: window class
     logic rz;
     logic rz_v;  // cp_rsvd_zone: 0 page past extent, 1 Reserved row
-    logic [5:0] wr;
-    logic wr_v;  // x_win_op_resp: {ignored, window, 0 rd / 1 wr, OKAY}
+    logic [6:0] wr;
+    logic wr_v;  // x_win_op_resp: {class, window, 0 rd / 1 wr, OKAY}
     logic [3:0] sf;
     logic sf_v;  // cp_shadow_field: register index
     logic [1:0] ea;
@@ -35218,19 +36185,36 @@ module sep_fcov (
     }
     cp_rsvd_zone: coverpoint s.rz iff (s.rz_v) {bins page_past = {1'b0}; bins rsvd_row = {1'b1};}
     // Sampled with fuse_sense_done_i high, for the in-extent windows only.
-    // The ignored accesses are those whose response no source states: a
-    // shadow write, a read-locked shadow read, a STATUS write, a write to an
-    // access-R register and a read of TOKEN_EOP.
+    // Class 0: an access the register description offers, OKAY. Class 1: a
+    // shadow access that a field lock blocks, SLVERR
+    // (otp_fuse_controller.adoc, Shadow Register and JTAG Access Control).
+    // Class 2: an access whose response no source states, any response: a
+    // shadow write to LC_STATE, a shadow write to a secure test mode
+    // protection shadow while secure_tm_i is not 0, a shadow access whose
+    // lock bit changed between its address handshake and its completion (a
+    // read of that kind fills no bin), a write to an access-R register and a
+    // read of TOKEN_EOP. Class 3: an access that is not one aligned 32-bit
+    // word, or a write without all four byte strobes, any response; no source
+    // states its response. A STATUS write is a ctrl write: its write-1 error-clear
+    // fields make it a defined access.
     x_win_op_resp: coverpoint s.wr iff (s.wr_v) {
-      bins shadow_rd_okay = {6'b0_000_0_1};
-      bins ctrl_rd_okay = {6'b0_001_0_1};
-      bins ctrl_wr_okay = {6'b0_001_1_1};
-      bins tok_rd_okay = {6'b0_011_0_1};
-      bins tok_wr_okay = {6'b0_011_1_1};
+      bins shadow_rd_okay = {7'b00_000_0_1};
+      bins shadow_wr_okay = {7'b00_000_1_1};
+      bins ctrl_rd_okay = {7'b00_001_0_1};
+      bins ctrl_wr_okay = {7'b00_001_1_1};
+      bins tok_rd_okay = {7'b00_011_0_1};
+      bins tok_wr_okay = {7'b00_011_1_1};
+      bins shadow_rd_locked_not_okay = {7'b01_000_0_0};
+      bins shadow_wr_locked_not_okay = {7'b01_000_1_0};
+      bins shadow_wr_any_resp = {7'b10_000_1_0, 7'b10_000_1_1};
+      bins ctrl_ro_wr_any_resp = {7'b10_001_1_0, 7'b10_001_1_1};
+      bins tok_ro_wr_any_resp = {7'b10_011_1_0, 7'b10_011_1_1};
+      bins tok_eop_rd_any_resp = {7'b10_011_0_0, 7'b10_011_0_1};
+      bins non_word_any_resp = {[7'b11_000_0_0 : 7'b11_111_1_1]};
       illegal_bins in_extent_not_okay = {
-        6'b0_000_0_0, 6'b0_001_0_0, 6'b0_001_1_0, 6'b0_011_0_0, 6'b0_011_1_0
+        7'b00_000_0_0, 7'b00_000_1_0, 7'b00_001_0_0, 7'b00_001_1_0, 7'b00_011_0_0, 7'b00_011_1_0
       };
-      ignore_bins response_not_stated = {[6'b1_000_0_0 : 6'b1_111_1_1]};
+      illegal_bins locked_okay = {7'b01_000_0_1, 7'b01_000_1_1};
     }
     cp_shadow_field: coverpoint s.sf iff (s.sf_v) {
       bins lc_state = {4'd0};
@@ -35608,13 +36592,12 @@ module sep_fcov (
       illegal_bins wrong_outcome = {[8'd128 : 8'd211]};
     }
     // Kind 0 none, 1 write, 2 read, 3 write and read; op 0 program, 1 read;
-    // source 0 frontdoor, 1 JTAG. The JTAG cells are the programs of the
-    // write-lock kinds; a JTAG read or a JTAG program of a kind without a
-    // write-lock is not a cell.
+    // source 0 frontdoor, 1 JTAG. The JTAG cells are the programs of every
+    // kind; the sampler records JTAG programs only.
     x_kind_op: coverpoint s.ko iff (s.ko_v) {
       bins cells[] = {[5'd0 : 5'd7]};
-      bins jtag_cells[] = {5'd10, 5'd14};
-      ignore_bins jtag_other = {5'd8, 5'd9, 5'd11, 5'd12, 5'd13, 5'd15, 5'd25, 5'd27, 5'd29, 5'd31};
+      bins jtag_cells[] = {5'd8, 5'd10, 5'd12, 5'd14};
+      ignore_bins jtag_other = {5'd9, 5'd11, 5'd13, 5'd15, 5'd25, 5'd27, 5'd29, 5'd31};
       illegal_bins wrong_outcome = {[5'd16 : 5'd23]};
       illegal_bins jtag_wrong_outcome = {5'd24, 5'd26, 5'd28, 5'd30};
     }
@@ -35703,12 +36686,13 @@ module sep_fcov (
     cp_assert_order: coverpoint s.ao iff (s.ao_v) {
       bins demote_1_first = {1'b0}; bins demote_2_first = {1'b1};
     }
-    // A reset of a clear state has nothing to clear.
+    // Vector 0 is a reset of a clear state.
     cp_reset_vector: coverpoint s.rv iff (s.rv_v) {
-      bins vector[] = {[4'd1 : 4'd15]}; ignore_bins clear_state = {4'd0};
+      bins vector[] = {[4'd1 : 4'd15]}; bins clear_state = {4'd0};
     }
     // A change to demotion 00 needs a cleared DEMOTE register. Only a reset
-    // clears one, and the reset also ends the compare.
+    // clears one, and the reset also ends the compare (ast_lcc_demote_{1,2}_sticky and
+    // ast_lcc_demote_{1,2}_release_clear, hw/sys/sep/dv/formal/fpv/sby/sep_lcc_demote.sby).
     x_otp_invariant: coverpoint s.oi iff (s.oi_v) {
       bins cells[] = {[5'd1 : 5'd3], [5'd5 : 5'd7], [5'd9 : 5'd11], [5'd13 : 5'd15],
         [5'd17 : 5'd19], [5'd21 : 5'd23]};
@@ -36333,6 +37317,8 @@ module sep_fcov (
   // been stable for EfFeatSettle clocks (the specification gives no decode
   // latency). The sense-done rise also starts a settle. ef_fs_* is the state
   // at the previous settled sample, for the points that compare two samples.
+  // ef_fv_own_stm, ef_fv_own_fc and ef_fv_own_cw are the secure test mode,
+  // feature matrix and codeword owners at the change that started the settle.
   localparam int unsigned EfFvW = 4 + 1 + 2 + 2 + 64 + 64 + 64 + 1;
   wire [EfFvW-1:0] ef_fv = {
     efuse_lc_raw_i, sec_dis_i, demote_1_i, demote_2_i, ef_sip_dis, ef_sys_dis, feat_ctrl_i,
@@ -36342,6 +37328,7 @@ module sep_fcov (
   logic ef_sensed_q = 1'b0;
   logic ef_fv_pend = 1'b0;
   int unsigned ef_fv_cnt = 0;
+  logic ef_fv_own_stm = 1'b0, ef_fv_own_fc = 1'b0, ef_fv_own_cw = 1'b0;
   wire ef_feat_ev = ef_sensed && ef_fv_pend && (ef_fv_cnt == EfFeatSettle) && (ef_fv === ef_fv_q);
   always @(posedge clk_i) begin
     ef_fv_q <= ef_fv;
@@ -36352,6 +37339,9 @@ module sep_fcov (
     end else if ((ef_fv !== ef_fv_q) || !ef_sensed_q) begin
       ef_fv_pend <= 1'b1;
       ef_fv_cnt  <= 0;
+      ef_fv_own_stm <= ef_own_stm;
+      ef_fv_own_fc <= ef_own_fc;
+      ef_fv_own_cw <= ef_own_cw;
     end else if (ef_fv_pend) begin
       if (ef_fv_cnt == EfFeatSettle) ef_fv_pend <= 1'b0;
       else ef_fv_cnt <= ef_fv_cnt + 1;
@@ -36391,10 +37381,37 @@ module sep_fcov (
     end
   end
 
+  // Held samples of the interface status, lock slot, policy lock, token channel,
+  // secure test mode and shim response leaves. While the window of one of those leaves is
+  // open, a sample of sep_efuse_if_status_cg, sep_efuse_lock_policy_cg,
+  // sep_token_channel_cg, sep_efuse_secure_tm_cg, sep_efuse_jtag_policy_cg,
+  // sep_efuse_field_value_cg, sep_efuse_map_geometry_cg or
+  // sep_sec_dis_robustness_cg is not taken at the event. It is held with the
+  // step tag that the leaf wrote to ef_hold_tag before the graded step (for a
+  // write effect, the tag and the window at the B of the write), and it
+  // samples only when ef_hold_pass changes to that tag while the window of one
+  // of those leaves is open: the leaf writes the tag after every check of that
+  // step passed, then 0. A window close does not drop a held event; the step
+  // tags of a leaf are distinct, so an event releases only on a pass of its
+  // own step. An event with tag 0 (no graded step) is dropped. A held event whose
+  // tag never passes never samples. The points that have their own pass label
+  // (cp_token_hmac_overlap, cp_go_while_busy, x_exempt_write, x_shadow_wr_block)
+  // sample at that label and are not held. A value in an illegal_bins entry is
+  // never held: the point that carries it samples at the event, so a wrong DUT
+  // stays visible; only the legal points of the event wait for the release.
+  // The token fault leaf holds its sep_token_fault_cg samples and its cp_code
+  // error samples the same way (ef_hold_tf), with the same tag and pass label.
+  // Both variables gate a sample; they are never a DUT value and drive nothing.
+  int unsigned ef_hold_tag = 0;
+  int unsigned ef_hold_pass = 0;
+  int unsigned ef_hold_pass_q = 0;
+
   // Token change: a change of a status code, SEC_DIS, a sticky bit, the
   // interrupt line or a go pulse, sampled once they have been stable for
   // EfTokSettle clocks (N), so a cell that compares two of them samples at a
-  // settled point. ef_ts_* holds the previous settled sample.
+  // settled point. ef_ts_* holds the previous settled sample. ef_tv_own_* and
+  // ef_tv_tag are the owners and the step tag at the change that started the
+  // settle.
   localparam int unsigned EfTvW = 6 + 6 + 6 + 1 + 3 + 1 + 3;
   wire ef_irq = (irq_token_fault_i === 1'b1);
   wire [EfTvW-1:0] ef_tv = {
@@ -36402,7 +37419,8 @@ module sep_fcov (
   };
   logic [EfTvW-1:0] ef_tv_q = '0;
   logic ef_tv_pend = 1'b0;
-  int unsigned ef_tv_cnt = 0;
+  int unsigned ef_tv_cnt = 0, ef_tv_tag = 0;
+  logic ef_tv_own_tf = 1'b0, ef_tv_own_fc = 1'b0;
   wire ef_tok_ev = ef_live && ef_tv_pend && (ef_tv_cnt == EfTokSettle) && (ef_tv === ef_tv_q);
   always @(posedge clk_i) begin
     ef_tv_q <= ef_tv;
@@ -36412,6 +37430,9 @@ module sep_fcov (
     end else if (ef_tv !== ef_tv_q) begin
       ef_tv_pend <= 1'b1;
       ef_tv_cnt  <= 0;
+      ef_tv_own_tf <= ef_own_tf;
+      ef_tv_own_fc <= ef_own_fc;
+      ef_tv_tag <= ef_hold_tag;
     end else if (ef_tv_pend) begin
       if (ef_tv_cnt == EfTokSettle) ef_tv_pend <= 1'b0;
       else ef_tv_cnt <= ef_tv_cnt + 1;
@@ -36430,29 +37451,6 @@ module sep_fcov (
     end
   end
 
-  // Held samples of the interface status, lock slot, policy lock, token channel,
-  // secure test mode and shim response leaves. While the window of one of those leaves is
-  // open, a sample of sep_efuse_if_status_cg, sep_efuse_lock_policy_cg,
-  // sep_token_channel_cg, sep_efuse_secure_tm_cg, sep_efuse_jtag_policy_cg,
-  // sep_efuse_field_value_cg, sep_efuse_map_geometry_cg or
-  // sep_sec_dis_robustness_cg is not taken at the event. It is held with the
-  // step tag that the leaf wrote to ef_hold_tag before the graded step, and it
-  // samples only when ef_hold_pass changes to that tag while the window of one
-  // of those leaves is open: the leaf writes the tag after every check of that
-  // step passed, then 0. A window close does not drop a held event; the step
-  // tags of a leaf are distinct, so an event releases only on a pass of its
-  // own step. An event with tag 0 (no graded step) is dropped. A held event whose
-  // tag never passes never samples. The points that have their own pass label
-  // (cp_token_hmac_overlap, cp_go_while_busy, x_exempt_write, x_shadow_wr_block)
-  // sample at that label and are not held. A value in an illegal_bins entry is
-  // never held: the point that carries it samples at the event, so a wrong DUT
-  // stays visible; only the legal points of the event wait for the release.
-  // The token fault leaf holds its sep_token_fault_cg samples and its cp_code
-  // error samples the same way (ef_hold_tf), with the same tag and pass label.
-  // Both variables gate a sample; they are never a DUT value and drive nothing.
-  int unsigned ef_hold_tag = 0;
-  int unsigned ef_hold_pass = 0;
-  int unsigned ef_hold_pass_q = 0;
   wire ef_hold_own = ef_own_ifs || ef_own_lock || ef_own_plk || ef_own_tch || ef_own_stm || ef_own_shim;
   wire ef_hold_tf = ef_own_tf;
   ef_ifs_t ef_hq_ifs[$];
@@ -36474,9 +37472,9 @@ module sep_fcov (
   ef_tf_t ef_hq_tf[$];
   int unsigned ef_ht_tf[$];
 
-  task automatic ef_put_ifs(input ef_ifs_t e);
+  task automatic ef_put_ifs(input ef_ifs_t e, input logic hold, input int unsigned tag);
     ef_ifs_t ill;
-    if (!ef_hold_own) begin
+    if (!hold) begin
       u_sep_efuse_if_status_cg.sample(e);
       return;
     end
@@ -36514,14 +37512,14 @@ module sep_fcov (
     end
     if (ill != '0) u_sep_efuse_if_status_cg.sample(ill);
     if (e == '0) return;
-    if (ef_hold_tag != 0) begin
+    if (tag != 0) begin
       ef_hq_ifs.push_back(e);
-      ef_ht_ifs.push_back(ef_hold_tag);
+      ef_ht_ifs.push_back(tag);
     end
   endtask
-  task automatic ef_put_lk(input ef_lock_t e);
+  task automatic ef_put_lk(input ef_lock_t e, input logic hold, input int unsigned tag);
     ef_lock_t ill;
-    if (!ef_hold_own) begin
+    if (!hold) begin
       u_sep_efuse_lock_policy_cg.sample(e);
       return;
     end
@@ -36572,14 +37570,14 @@ module sep_fcov (
     end
     if (ill != '0) u_sep_efuse_lock_policy_cg.sample(ill);
     if (e == '0) return;
-    if (ef_hold_tag != 0) begin
+    if (tag != 0) begin
       ef_hq_lk.push_back(e);
-      ef_ht_lk.push_back(ef_hold_tag);
+      ef_ht_lk.push_back(tag);
     end
   endtask
-  task automatic ef_put_tc(input ef_tch_t e);
+  task automatic ef_put_tc(input ef_tch_t e, input logic hold, input int unsigned tag);
     ef_tch_t ill;
-    if (!ef_hold_own && !ef_hold_tf) begin
+    if (!hold) begin
       u_sep_token_channel_cg.sample(e);
       return;
     end
@@ -36599,14 +37597,14 @@ module sep_fcov (
     end
     if (ill != '0) u_sep_token_channel_cg.sample(ill);
     if (e == '0) return;
-    if (ef_hold_tag != 0) begin
+    if (tag != 0) begin
       ef_hq_tc.push_back(e);
-      ef_ht_tc.push_back(ef_hold_tag);
+      ef_ht_tc.push_back(tag);
     end
   endtask
-  task automatic ef_put_tf(input ef_tf_t e);
+  task automatic ef_put_tf(input ef_tf_t e, input logic hold, input int unsigned tag);
     ef_tf_t ill;
-    if (!ef_hold_tf) begin
+    if (!hold) begin
       u_sep_token_fault_cg.sample(e);
       return;
     end
@@ -36639,14 +37637,17 @@ module sep_fcov (
     end
     if (ill != '0) u_sep_token_fault_cg.sample(ill);
     if (e == '0) return;
-    if (ef_hold_tag != 0) begin
+    if (tag != 0) begin
       ef_hq_tf.push_back(e);
-      ef_ht_tf.push_back(ef_hold_tag);
+      ef_ht_tf.push_back(tag);
     end
   endtask
   task automatic ef_put_stm(input ef_stm_t e);
+    ef_put_stm_at(e, ef_hold_own, ef_hold_tag);
+  endtask
+  task automatic ef_put_stm_at(input ef_stm_t e, input logic hold, input int unsigned tag);
     ef_stm_t ill;
-    if (!ef_hold_own) begin
+    if (!hold) begin
       u_sep_efuse_secure_tm_cg.sample(e);
       return;
     end
@@ -36672,14 +37673,17 @@ module sep_fcov (
     end
     if (ill != '0) u_sep_efuse_secure_tm_cg.sample(ill);
     if (e == '0) return;
-    if (ef_hold_tag != 0) begin
+    if (tag != 0) begin
       ef_hq_stm.push_back(e);
-      ef_ht_stm.push_back(ef_hold_tag);
+      ef_ht_stm.push_back(tag);
     end
   endtask
   task automatic ef_put_jtg(input ef_jtg_t e);
+    ef_put_jtg_at(e, ef_hold_own, ef_hold_tag);
+  endtask
+  task automatic ef_put_jtg_at(input ef_jtg_t e, input logic hold, input int unsigned tag);
     ef_jtg_t ill;
-    if (!ef_hold_own) begin
+    if (!hold) begin
       u_sep_efuse_jtag_policy_cg.sample(e);
       return;
     end
@@ -36705,16 +37709,19 @@ module sep_fcov (
     end
     if (ill != '0) u_sep_efuse_jtag_policy_cg.sample(ill);
     if (e == '0) return;
-    if (ef_hold_tag != 0) begin
+    if (tag != 0) begin
       ef_hq_jtg.push_back(e);
-      ef_ht_jtg.push_back(ef_hold_tag);
+      ef_ht_jtg.push_back(tag);
     end
   endtask
   task automatic ef_put_fld(input ef_fld_t e);
-    if (!ef_hold_own) u_sep_efuse_field_value_cg.sample(e);
-    else if (ef_hold_tag != 0) begin
+    ef_put_fld_at(e, ef_hold_own, ef_hold_tag);
+  endtask
+  task automatic ef_put_fld_at(input ef_fld_t e, input logic hold, input int unsigned tag);
+    if (!hold) u_sep_efuse_field_value_cg.sample(e);
+    else if (tag != 0) begin
       ef_hq_fld.push_back(e);
-      ef_ht_fld.push_back(ef_hold_tag);
+      ef_ht_fld.push_back(tag);
     end
   endtask
   task automatic ef_put_geo(input ef_geo_t e);
@@ -36725,8 +37732,8 @@ module sep_fcov (
     end
     ill = '0;
     // x_win_op_resp illegal_bins.
-    if (e.wr_v && (e.wr inside {6'b0_000_0_0, 6'b0_001_0_0, 6'b0_001_1_0, 6'b0_011_0_0,
-                                6'b0_011_1_0})) begin
+    if (e.wr_v && (e.wr inside {7'b00_000_0_0, 7'b00_000_1_0, 7'b00_001_0_0, 7'b00_001_1_0,
+                                7'b00_011_0_0, 7'b00_011_1_0, 7'b01_000_0_1, 7'b01_000_1_1})) begin
       ill.wr = e.wr;
       ill.wr_v = 1'b1;
       e.wr_v = 1'b0;
@@ -36740,8 +37747,11 @@ module sep_fcov (
     end
   endtask
   task automatic ef_put_rob(input ef_rob_t e);
+    ef_put_rob_at(e, ef_hold_own, ef_hold_tag);
+  endtask
+  task automatic ef_put_rob_at(input ef_rob_t e, input logic hold, input int unsigned tag);
     ef_rob_t ill;
-    if (!ef_hold_own) begin
+    if (!hold) begin
       u_sep_sec_dis_robustness_cg.sample(e);
       return;
     end
@@ -36755,9 +37765,9 @@ module sep_fcov (
     end
     if (ill != '0) u_sep_sec_dis_robustness_cg.sample(ill);
     if (e == '0) return;
-    if (ef_hold_tag != 0) begin
+    if (tag != 0) begin
       ef_hq_rob.push_back(e);
-      ef_ht_rob.push_back(ef_hold_tag);
+      ef_ht_rob.push_back(tag);
     end
   endtask
 
@@ -36852,7 +37862,7 @@ module sep_fcov (
   end
 
   // One-point sample helpers.
-  task automatic ef_geo(input int unsigned which, input logic [5:0] v);
+  task automatic ef_geo(input int unsigned which, input logic [6:0] v);
     ef_geo_t e;
     e = '0;
     case (which)
@@ -36893,6 +37903,10 @@ module sep_fcov (
   endtask
 
   task automatic ef_lk(input int unsigned which, input logic [7:0] v);
+    ef_lk_at(which, v, ef_hold_own, ef_hold_tag);
+  endtask
+  task automatic ef_lk_at(input int unsigned which, input logic [7:0] v, input logic hold,
+                          input int unsigned tag);
     ef_lock_t e;
     e = '0;
     case (which)
@@ -36950,10 +37964,14 @@ module sep_fcov (
       end
     endcase
     if (which == 11) u_sep_efuse_lock_policy_cg.sample(e);
-    else ef_put_lk(e);
+    else ef_put_lk(e, hold, tag);
   endtask
 
   task automatic ef_tc(input int unsigned which, input logic [5:0] v);
+    ef_tc_at(which, v, ef_hold_own || ef_hold_tf, ef_hold_tag);
+  endtask
+  task automatic ef_tc_at(input int unsigned which, input logic [5:0] v, input logic hold,
+                          input int unsigned tag);
     ef_tch_t e;
     e = '0;
     case (which)
@@ -36999,10 +38017,14 @@ module sep_fcov (
       end
     endcase
     if (which inside {8, 9}) u_sep_token_channel_cg.sample(e);
-    else ef_put_tc(e);
+    else ef_put_tc(e, hold, tag);
   endtask
 
   task automatic ef_tfs(input int unsigned which, input logic [4:0] v);
+    ef_tfs_at(which, v, ef_hold_tf, ef_hold_tag);
+  endtask
+  task automatic ef_tfs_at(input int unsigned which, input logic [4:0] v, input logic hold,
+                           input int unsigned tag);
     ef_tf_t e;
     e = '0;
     case (which)
@@ -37043,10 +38065,14 @@ module sep_fcov (
         e.il_v = 1'b1;
       end
     endcase
-    ef_put_tf(e);
+    ef_put_tf(e, hold, tag);
   endtask
 
   task automatic ef_ifs(input int unsigned which, input logic [6:0] v);
+    ef_ifs_at(which, v, ef_hold_own, ef_hold_tag);
+  endtask
+  task automatic ef_ifs_at(input int unsigned which, input logic [6:0] v, input logic hold,
+                           input int unsigned tag);
     ef_ifs_t e;
     e = '0;
     case (which)
@@ -37083,7 +38109,7 @@ module sep_fcov (
         e.at_v = 1'b1;
       end
     endcase
-    ef_put_ifs(e);
+    ef_put_ifs(e, hold, tag);
   endtask
 
   task automatic ef_act(input int unsigned which, input logic [4:0] v);
@@ -37107,6 +38133,10 @@ module sep_fcov (
   endtask
 
   task automatic ef_rob(input int unsigned which, input logic [3:0] v);
+    ef_rob_at(which, v, ef_hold_own, ef_hold_tag);
+  endtask
+  task automatic ef_rob_at(input int unsigned which, input logic [3:0] v, input logic hold,
+                           input int unsigned tag);
     ef_rob_t e;
     e = '0;
     case (which)
@@ -37131,29 +38161,90 @@ module sep_fcov (
         e.rv_v = 1'b1;
       end
     endcase
-    ef_put_rob(e);
+    ef_put_rob_at(e, hold, tag);
   endtask
 
   // ---------------------------------------------------------------------
   // sep_efuse_map_geometry_cg: frontdoor completions in 0x1093_0000 to
   // 0x1093_FFFF, and the JTAG ID at sense done.
   // ---------------------------------------------------------------------
+  // Class of an in-extent access for x_win_op_resp. Lock rules
+  // (otp_fuse_controller.adoc, Shadow Register and JTAG Access Control):
+  // LC_STATE (slot 0) ignores both lock bits; the read-lock of slots 8, 21
+  // and 22 has no effect; the write-lock of slots 21 and 22 leaves the
+  // shadow writable. Slots 32 to 40 are spare0 to spare8 of the 0.5 map, with
+  // both lock bits in effect (otp_fuse_controller.adoc, NOTE on the 0.5 and
+  // 1.0 maps; sep_efuse_map.rdl, LOCKS_SPARE). Secure test mode blocks
+  // updates to LOCKS, LOCKS_SPARE, LC_STATE, SIP_DIS and SYS_DIS
+  // (test_mode.adoc, Protection While Active).
+  // The lock bits and secure test mode are taken at the address handshake
+  // of the access and at its completion, and a write is a word only with all
+  // four byte strobes.
+  logic [63:0] ef_lk_aw_q = '0, ef_lk_ar_q = '0;
+  logic [31:0] ef_lksp_aw_q = '0, ef_lksp_ar_q = '0;
+  logic ef_stm_aw_q = 1'b0;
+  always @(posedge clk_i) begin
+    if (aw_hs) begin
+      ef_lk_aw_q   <= ef_locks;
+      ef_lksp_aw_q <= ef_locks_sp;
+      ef_stm_aw_q  <= secure_tm_i;
+    end
+    if (ar_hs) begin
+      ef_lk_ar_q   <= ef_locks;
+      ef_lksp_ar_q <= ef_locks_sp;
+    end
+  end
+  // Lock bit b (0 write, 1 read) of slot s in the given LOCKS and LOCKS_SPARE.
+  function automatic logic ef_lock_of(input logic [63:0] lk, input logic [31:0] sp,
+                                      input logic [5:0] s, input logic b);
+    if (s < 6'd32) return lk[2*s+b];
+    if (s < 6'(EfSlots)) return sp[2*(s-6'd32)+b];
+    return 1'b0;
+  endfunction
+  function automatic logic [1:0] ef_win_cls(input logic [2:0] w, input logic [10:0] off,
+                                            input logic [31:0] a, input logic wr,
+                                            input logic [2:0] size);
+    logic [5:0] s;
+    logic lk, lk_now;
+    if ((size != 3'd2) || (a[1:0] != 2'd0) || (wr && (wr_strb != 4'hF))) return 2'd3;
+    if (w != EfWShadow) begin
+      if (wr && (a inside {EfPgData, EfRdData, EfMatchSip, EfMatchChip, EfMatchSec, EfMatchFault}))
+        return 2'd2;
+      if (!wr && (a == EfTokEop)) return 2'd2;
+      return 2'd0;
+    end
+    s  = ef_slot_of(off);
+    lk = (s == EfNoSlot) || (s == 6'd0) ? 1'b0 :
+        wr ? (ef_lock_of(ef_lk_aw_q, ef_lksp_aw_q, s, 1'b0) &&
+              !(s inside {EfSlotSigners, EfSlotAlgs})) :
+        (ef_lock_of(ef_lk_ar_q, ef_lksp_ar_q, s, 1'b1) &&
+         !(s inside {EfSlotRevoke, EfSlotSigners, EfSlotAlgs}));
+    lk_now = (s == EfNoSlot) || (s == 6'd0) ? 1'b0 :
+        wr ? (ef_wlock(s) && !(s inside {EfSlotSigners, EfSlotAlgs})) :
+        (ef_rlock(s) && !(s inside {EfSlotRevoke, EfSlotSigners, EfSlotAlgs}));
+    // A lock that changed between the handshake and the completion has no
+    // stated response: reach only.
+    if (lk != lk_now) return 2'd2;
+    if (lk) return 2'd1;
+    if (wr && (s == 6'd0)) return 2'd2;
+    if (wr && ((ef_stm_aw_q !== 1'b0) || (secure_tm_i !== 1'b0)) &&
+        ((off < EfSlotOff[0]) || (s inside {EfSlotSipDis, EfSlotSysDis})))
+      return 2'd2;
+    return 2'd0;
+  endfunction
   task automatic ef_geo_access(input logic [31:0] a, input logic wr, input logic ok,
                                input logic [2:0] size);
     logic [2:0] w;
     logic [10:0] off;
-    logic ign;
+    logic [1:0] cls;
     w   = ef_win(a);
     off = 11'(a - EfMapBase);
     if (ef_own_win) begin
       ef_geo(0, 6'(w));
       if (w inside {EfWCtrlPast, EfWTokPast, EfWMapPast, EfWRsvd}) ef_geo(1, 6'(w == EfWRsvd));
       if ((fuse_sense_done_i === 1'b1) && (w inside {EfWShadow, EfWCtrlIn, EfWTokIn})) begin
-        ign = ((w == EfWShadow) && wr) || ((w == EfWShadow) && !wr && ef_rlock(ef_slot_of(off))) ||
-            (wr && (a == EfStatus)) || (wr && (a inside {EfPgData, EfRdData, EfMatchSip,
-                                                         EfMatchChip, EfMatchSec, EfMatchFault})) ||
-            (!wr && (a == EfTokEop));
-        ef_geo(2, {ign, w, wr, ok});
+        cls = ef_win_cls(w, off, a, wr, size);
+        ef_geo(2, {cls, w, wr, ok});
       end
       if (a == EfMapEnd - 32'd4) ef_geo(4, 6'd0);
       if (a == EfCtrlEnd - 32'd4) ef_geo(4, 6'd1);
@@ -37218,6 +38309,10 @@ module sep_fcov (
   logic [511:0] ef_vb_prev = '0;
   logic ef_vb_pv = 1'b0;
   logic ef_vb_prog = 1'b0;
+  // Lock owner, with one step tag, at every program command since the last
+  // sense done.
+  logic ef_vb_own = 1'b0;
+  int unsigned ef_vb_tag = 0;
   function automatic logic [1:0] ef_bitcls(input logic [255:0] v);
     for (int i = 0; i < 256; i++) begin
       if (v[i]) return (i == 0) ? 2'd0 : (i == 255) ? 2'd2 : 2'd1;
@@ -37229,7 +38324,15 @@ module sep_fcov (
     logic [31:0] w;
     logic [10:0] clk;
     logic [511:0] cur, gain;
-    if (ef_cmd_pg) ef_vb_prog <= 1'b1;
+    if (ef_cmd_pg) begin
+      ef_vb_prog <= 1'b1;
+      if (!ef_vb_prog) begin
+        ef_vb_own <= ef_own_lock;
+        ef_vb_tag <= ef_hold_tag;
+      end else begin
+        ef_vb_own <= ef_vb_own && ef_own_lock && (ef_hold_tag == ef_vb_tag);
+      end
+    end
     if (ef_sense_rise) begin
       if (ef_own_fld) begin
         e = '0;
@@ -37256,18 +38359,18 @@ module sep_fcov (
       end
       cur = {efuse_shadow_i[32*EfWBl2+:256], efuse_shadow_i[32*EfWBl1+:256]};
       gain = cur & ~ef_vb_prev;
-      if (ef_own_lock && ef_vb_pv && ef_vb_prog) begin
+      if (ef_own_lock && ef_vb_own && ef_vb_pv && ef_vb_prog) begin
         if ($countones(gain[255:0]) == 1) begin
           e = '0;
           e.vb = 3'(ef_bitcls(gain[255:0]));
           e.vb_v = 1'b1;
-          ef_put_fld(e);
+          ef_put_fld_at(e, 1'b1, ef_vb_tag);
         end
         if ($countones(gain[511:256]) == 1) begin
           e = '0;
           e.vb = 3'd3 + 3'(ef_bitcls(gain[511:256]));
           e.vb_v = 1'b1;
-          ef_put_fld(e);
+          ef_put_fld_at(e, 1'b1, ef_vb_tag);
         end
       end
       ef_vb_prev <= cur;
@@ -37315,7 +38418,7 @@ module sep_fcov (
     int unsigned b;
     // x_export_codeword: an X or Z bit on a DEMOTE output is not a
     // complementary codeword.
-    if (ef_feat_ev && ef_own_fc) begin
+    if (ef_feat_ev && ef_own_fc && ef_fv_own_fc) begin
       me = '0;
       me.ec = {1'b0, $isunknown(demote_1_i) || !(demote_1_i inside {2'b10, 2'b01})};
       me.ec_v = 1'b1;
@@ -37329,7 +38432,7 @@ module sep_fcov (
       fs_dm = {
         ef_demoted(ef_fs_d1, ef_dclr1, ef_dclr_v), ef_demoted(ef_fs_d2, ef_dclr2, ef_dclr_v)
       };
-      if (ef_own_fc) begin
+      if (ef_own_fc && ef_fv_own_fc) begin
         // sep_lc_feat_ctrl_profile_cg. The row and class points need a state
         // code that passes the integrity check.
         row = ef_row(ef_lc, ef_sd, ef_dm);
@@ -37467,7 +38570,7 @@ module sep_fcov (
       end
 
       // x_sigint_state_secdis_out: lc_sigint_i high, INVALID excluded.
-      if (ef_own_cw && ef_sig && (ef_lc != EfInv)) begin
+      if (ef_own_cw && ef_fv_own_cw && ef_sig && (ef_lc != EfInv)) begin
         oc = (feat_ctrl_i === 64'h0) ? 3'd0 : (feat_ctrl_i === '1) ? 3'd1 : 3'd2;
         se = '0;
         se.ss = {oc != {2'b00, ef_sd}, 4'(ef_lc * 2) + 4'(ef_sd)};
@@ -37645,6 +38748,10 @@ module sep_fcov (
     return 4'd8;
   endfunction
   logic [3:0] ef_pg_cs = 4'd15, ef_rg_cs = 4'd15;
+  // Owners and step tag at the go of the open program and read requests.
+  logic ef_pg_own_lock = 1'b0, ef_pg_own_tr = 1'b0, ef_pg_own_ifs = 1'b0, ef_pg_own_stm = 1'b0;
+  logic ef_rg_own_lock = 1'b0, ef_rg_own_ifs = 1'b0;
+  int unsigned ef_pg_tag = 0, ef_rg_tag = 0;
 
   // Mirrors of EFUSE_PROGRAM_ADDR and EFUSE_READ_ADDR: a go acts on the last
   // address written before it. An address above 16 bits is out of range, so it
@@ -37655,10 +38762,14 @@ module sep_fcov (
 
   // Window of x_case_cmd for pre_sense_prog: reset release to sense done.
   logic ef_ps_go = 1'b0, ef_ps_prog = 1'b0;
+  logic ef_ps_own = 1'b0;  // if-status owner at the pre-sense go
+  int unsigned ef_ps_tag = 0;
   // both_enables: from the go to the write that clears program_enable or the
   // next cold reset, whichever comes first. ef_be_rcmd_aw is ef_be_rcmd at the
   // AW of the last EFUSE_PROGRAM_CTRL write, before that write takes effect.
   logic ef_be_arm = 1'b0, ef_be_rcmd = 1'b0, ef_be_rcmd_aw = 1'b0;
+  logic ef_be_own = 1'b0;  // if-status owner at the go
+  int unsigned ef_be_tag = 0;
 
   // x_exempt_write: a landed program of LC_STATE bit 0 or 3 waits for the
   // resensed LC_STATE read. ef_xw_req counts the landed programs; the
@@ -37679,20 +38790,23 @@ module sep_fcov (
     // carries program_enable, efuse_req_error is known 0 at the go, sense is done and
     // secure test mode is known off. The outcome is taken at least EfReqWait clocks
     // after the go, so a late program command still counts as landed.
-    if (ef_own_lock && ef_pg_data && ef_pg_en && !ef_pg_rqe && ef_pg_sensed && ef_pg_stmk &&
+    if (ef_own_lock && ef_pg_own_lock && ef_pg_data && ef_pg_en && !ef_pg_rqe && ef_pg_sensed &&
+        ef_pg_stmk &&
         !ef_pg_stm &&
         (ef_pg_addr < 16'(EfFuseBits)) && (s != EfNoSlot) && (s != 6'd0)) begin
       wl = ef_wlock(s);
       rl = ef_rlock(s);
-      ef_lk(0, {landed == wl, 7'((s - 6'd1) * 2) + 7'(wl)});
-      ef_lk(2, 8'({landed == wl, 1'b0, rl, wl, 1'b0}));
+      ef_lk_at(0, {landed == wl, 7'((s - 6'd1) * 2) + 7'(wl)}, 1'b1, ef_pg_tag);
+      ef_lk_at(2, 8'({landed == wl, 1'b0, rl, wl, 1'b0}), 1'b1, ef_pg_tag);
       if (!wl && !rl && landed) begin
-        if (ef_wlock(s - 6'd1) || ef_rlock(s - 6'd1)) ef_lk(3, 8'd0);
+        if (ef_wlock(s - 6'd1) || ef_rlock(s - 6'd1)) ef_lk_at(3, 8'd0, 1'b1, ef_pg_tag);
         sn = s + 6'd1;
-        if ((sn < 6'(EfSlots)) && (ef_wlock(sn) || ef_rlock(sn))) ef_lk(3, 8'd2);
+        if ((sn < 6'(EfSlots)) && (ef_wlock(sn) || ef_rlock(sn)))
+          ef_lk_at(3, 8'd2, 1'b1, ef_pg_tag);
       end
       // cp_prog_visibility bin 0: the programmed bit was 0 before the program.
-      if (landed && !ef_pg_pre[ef_pg_addr[4:0]] && (ef_word(off) === ef_pg_pre)) ef_lk(8, 8'd0);
+      if (landed && !ef_pg_pre[ef_pg_addr[4:0]] && (ef_word(off) === ef_pg_pre))
+        ef_lk_at(8, 8'd0, 1'b1, ef_pg_tag);
     end
     // x_lc_prog_gate: LC_STATE bit 1 is gated by the RMA_SIP match, bit 2 by
     // the RMA_CHIPLET match and by bit 1 set at the last sense
@@ -37703,7 +38817,8 @@ module sep_fcov (
     // other refused, bit 2 bit 2 own landed, bit 3 bit 2 own with bit 1 not
     // sensed refused) and samples on the rise of tr_pass bit 3; a wrong outcome
     // samples at once.
-    if (ef_own_tr && ef_pg_data && ef_pg_en && !ef_pg_rqe && ef_pg_sensed && ef_pg_stmk &&
+    if (ef_own_tr && ef_pg_own_tr && ef_pg_data && ef_pg_en && !ef_pg_rqe && ef_pg_sensed &&
+        ef_pg_stmk &&
         !ef_pg_stm) begin
       if (ef_pg_addr == 16'(SEP_EFUSE_WRAP_SEP_EFUSE_MAP_LC_STATE_REG_OFFSET * 8 + 1)) begin
         if (ef_pg_tok[0]) begin
@@ -37723,12 +38838,13 @@ module sep_fcov (
     end
     // x_exempt_write: LC_STATE ignores its lock bits, so with every lock bit
     // burned a program of bit 0 or bit 3 from TEST_DEV lands.
-    if (ef_own_lock && ef_pg_data && ef_pg_en && !ef_pg_rqe && ef_pg_sensed && ef_pg_stmk &&
+    if (ef_own_lock && ef_pg_own_lock && ef_pg_data && ef_pg_en && !ef_pg_rqe && ef_pg_sensed &&
+        ef_pg_stmk &&
         !ef_pg_stm && ef_all_locked && (ef_lc == EfTd) &&
         ((ef_pg_addr == 16'(SEP_EFUSE_WRAP_SEP_EFUSE_MAP_LC_STATE_REG_OFFSET * 8)) ||
          (ef_pg_addr == 16'(SEP_EFUSE_WRAP_SEP_EFUSE_MAP_LC_STATE_REG_OFFSET * 8 + 3)))) begin
       if (!landed) begin
-        ef_lk(11, 8'd2);
+        ef_lk_at(11, 8'd2, 1'b1, ef_pg_tag);
       end else begin
         ef_xw_req <= ef_xw_req + 1;
         ef_xw_req_bit3 <= (ef_pg_addr == 16'(SEP_EFUSE_WRAP_SEP_EFUSE_MAP_LC_STATE_REG_OFFSET * 8 + 3));
@@ -37742,6 +38858,7 @@ module sep_fcov (
   logic [7:0] ef_pv_word = '0;
   logic [4:0] ef_pv_bit = '0;
   logic [31:0] ef_pv_pre = '0;
+  int unsigned ef_pv_tag = 0;  // step tag at the go of the landed program
 
   always @(posedge clk_i) begin
     ef_stm_t te;
@@ -37775,6 +38892,11 @@ module sep_fcov (
       // Program go.
       if (ef_pg_go) begin
         ef_pg_v <= 1'b1;
+        ef_pg_own_lock <= ef_own_lock;
+        ef_pg_own_tr <= ef_own_tr;
+        ef_pg_own_ifs <= ef_own_ifs;
+        ef_pg_own_stm <= ef_own_stm;
+        ef_pg_tag <= ef_hold_tag;
         ef_pg_addr <= ef_pg_addr16;
         ef_pg_data <= |(wr_data & EfPgDataMask);
         ef_pg_en <= |(wr_data & EfPgEnMask);
@@ -37793,7 +38915,11 @@ module sep_fcov (
         ef_pg_cnt <= 0;
         ef_pg_cs <= ef_pg_case(ef_pg_addr16, |(wr_data & EfPgDataMask),
                                |(wr_data & EfPgEnMask), fuse_sense_done_i === 1'b1);
-        if (fuse_sense_done_i !== 1'b1) ef_ps_go <= 1'b1;
+        if (fuse_sense_done_i !== 1'b1) begin
+          ef_ps_go  <= 1'b1;
+          ef_ps_own <= ef_own_ifs;
+          ef_ps_tag <= ef_hold_tag;
+        end
       end else if (ef_pg_v) begin
         if (ef_cmd_pg && (16'(ef_cmd_addr) == ef_pg_addr)) ef_pg_seen <= 1'b1;
         if (ef_pg_cnt < EfBothWin) ef_pg_cnt <= ef_pg_cnt + 1;
@@ -37803,11 +38929,12 @@ module sep_fcov (
             (ef_pg_cnt >= EfReqWait)) begin
           ef_pg_lock_open <= 1'b0;
           ef_prog_lock_end();
-          if (ef_own_lock && ef_pg_data && ef_pg_seen) begin
+          if (ef_own_lock && ef_pg_own_lock && ef_pg_data && ef_pg_seen) begin
             ef_pv_pend <= 1'b1;
             ef_pv_word <= ef_pg_addr[12:5];
             ef_pv_bit <= ef_pg_addr[4:0];
             ef_pv_pre <= ef_pg_pre;
+            ef_pv_tag <= ef_pg_tag;
           end
         end
         if (ef_pg_idle_open && (ef_pg_cnt >= EfReqWait) && ef_idle) begin
@@ -37815,18 +38942,19 @@ module sep_fcov (
           // sep_efuse_if_status_cg program cases and twin. The flags are sampled
           // only for a go whose four flags were known and 0 at its AW, so a flag
           // left set by an earlier request never stands for this one.
-          if (ef_own_ifs && (ef_pg_cs != 4'd15)) begin
+          if (ef_own_ifs && ef_pg_own_ifs && (ef_pg_cs != 4'd15)) begin
             if (ef_pg_cs == 4'd8) begin
-              if (ef_pg_clean) begin
-                ef_ifs(1, 7'(ef_flags));
-                if (ef_pg_seen && (ef_flags == 4'b0000)) ef_ifs(7, 7'd1);
+              // An accepted twin has the legal flag value 0000 only.
+              if (ef_pg_clean && (ef_flags == 4'b0000)) begin
+                ef_ifs_at(1, 7'(ef_flags), 1'b1, ef_pg_tag);
+                if (ef_pg_seen) ef_ifs_at(7, 7'd1, 1'b1, ef_pg_tag);
               end
             end else begin
-              ef_ifs(0, 7'(ef_pg_cs));
+              ef_ifs_at(0, 7'(ef_pg_cs), 1'b1, ef_pg_tag);
               // x_case_flags has no prog_no_enable cell: its case field is three bits.
               if (ef_pg_clean && (ef_pg_cs != 4'd9)) begin
-                ef_ifs(2, {ef_pg_cs[2:0], ef_flags});
-                if (ef_pg_cs inside {4'd3, 4'd4}) ef_ifs(1, 7'(ef_flags));
+                ef_ifs_at(2, {ef_pg_cs[2:0], ef_flags}, 1'b1, ef_pg_tag);
+                if (ef_pg_cs inside {4'd3, 4'd4}) ef_ifs_at(1, 7'(ef_flags), 1'b1, ef_pg_tag);
               end
             end
           end
@@ -37844,7 +38972,8 @@ module sep_fcov (
             cls = 3'd1;
           // Only the strap can refuse the program: program_enable at the go, no
           // efuse_req_error at the go and no write-lock on the slot.
-          if (ef_own_stm && ef_pg_data && ef_pg_en && !ef_pg_rqe && ef_pg_sensed && ef_pg_stmk &&
+          if (ef_own_stm && ef_pg_own_stm && ef_pg_data && ef_pg_en && !ef_pg_rqe && ef_pg_sensed &&
+              ef_pg_stmk &&
               (ef_pg_addr < 16'(EfFuseBits)) && (cls != 3'd7) &&
               ((s == EfNoSlot) || !ef_wlock(
                   s
@@ -37852,7 +38981,7 @@ module sep_fcov (
             te = '0;
             te.pb = {ef_pg_seen == ef_pg_stm, 4'(cls * 2) + 4'(ef_pg_stm)};
             te.pb_v = 1'b1;
-            ef_put_stm(te);
+            ef_put_stm_at(te, 1'b1, ef_pg_tag);
           end
         end
         if (!ef_pg_lock_open && !ef_pg_idle_open) ef_pg_v <= 1'b0;
@@ -37861,6 +38990,9 @@ module sep_fcov (
       // Read go.
       if (ef_rg_go) begin
         ef_rg_v <= 1'b1;
+        ef_rg_own_lock <= ef_own_lock;
+        ef_rg_own_ifs <= ef_own_ifs;
+        ef_rg_tag <= ef_hold_tag;
         ef_rg_addr <= ef_rg_addr16;
         ef_rg_en <= |(wr_data & EfRdEnMask);
         ef_rg_pen <= ef_pen_q;
@@ -37874,6 +39006,8 @@ module sep_fcov (
         ef_rg_cs <= ef_rg_case(ef_rg_addr16, |(wr_data & EfRdEnMask), ef_pen_q);
         if (ef_rg_case(ef_rg_addr16, |(wr_data & EfRdEnMask), ef_pen_q) == 4'd6) begin
           ef_be_arm <= 1'b1;
+          ef_be_own <= ef_own_ifs;
+          ef_be_tag <= ef_hold_tag;
           ef_be_rcmd <= ef_aw_rcmd_v;
         end
       end else if (ef_rg_v) begin
@@ -37885,14 +39019,16 @@ module sep_fcov (
         if (ef_rg_lock_open && ef_status_rd && (efuse_read_busy_i === 1'b0)) begin
           ef_rg_lock_open <= 1'b0;
           s = ef_slot_of(11'(ef_rg_addr[12:3]));
-          if (ef_own_lock && ef_rg_en && !ef_rg_pen && !ef_rg_rqe && (ef_rg_addr < 16'(EfFuseBits)) &&
+          if (ef_own_lock && ef_rg_own_lock && ef_rg_en && !ef_rg_pen && !ef_rg_rqe &&
+              (ef_rg_addr < 16'(EfFuseBits)) &&
               (s != EfNoSlot) && (s != 6'd0) && ef_rlock(
                   s
               )) begin
             // Refused only on a known efuse_req_error of 1.
-            ef_lk(1, {(rd_data & EfReqErrMask) !== EfReqErrMask, 7'((s - 6'd1) * 2 + 1)});
-            ef_lk(2, 8'({(rd_data & EfReqErrMask) !== EfReqErrMask, 1'b0, 1'b1, ef_wlock(s), 1'b1
-                  }));
+            ef_lk_at(1, {(rd_data & EfReqErrMask) !== EfReqErrMask, 7'((s - 6'd1) * 2 + 1)}, 1'b1,
+                     ef_rg_tag);
+            ef_lk_at(2, 8'({(rd_data & EfReqErrMask) !== EfReqErrMask, 1'b0, 1'b1, ef_wlock(s), 1'b1
+                     }), 1'b1, ef_rg_tag);
           end
         end
         if (ef_rg_idle_open && (((ef_rg_cnt >= EfReqWait) && ef_idle && (ef_rg_cs != 4'd6)) ||
@@ -37900,17 +39036,18 @@ module sep_fcov (
           ef_rg_idle_open <= 1'b0;
           ef_rg_win_open <= (ef_rg_cs == 4'd5);
           ef_rg_cnt <= 0;
-          if (ef_own_ifs) begin
+          if (ef_own_ifs && ef_rg_own_ifs) begin
             if (ef_rg_cs == 4'd8) begin
-              if (ef_rg_clean) begin
-                ef_ifs(1, 7'(ef_flags));
-                if ((efuse_read_done_i === 1'b1) && (efuse_read_error_i === 1'b0)) ef_ifs(7, 7'd0);
+              if (ef_rg_clean && (ef_flags == 4'b0000)) begin
+                ef_ifs_at(1, 7'(ef_flags), 1'b1, ef_rg_tag);
+                if ((efuse_read_done_i === 1'b1) && (efuse_read_error_i === 1'b0))
+                  ef_ifs_at(7, 7'd0, 1'b1, ef_rg_tag);
               end
             end else begin
-              ef_ifs(0, 7'(ef_rg_cs));
+              ef_ifs_at(0, 7'(ef_rg_cs), 1'b1, ef_rg_tag);
               if (ef_rg_clean) begin
-                ef_ifs(2, {ef_rg_cs[2:0], ef_flags});
-                if (ef_rg_cs inside {4'd1, 4'd2}) ef_ifs(1, 7'(ef_flags));
+                ef_ifs_at(2, {ef_rg_cs[2:0], ef_flags}, 1'b1, ef_rg_tag);
+                if (ef_rg_cs inside {4'd1, 4'd2}) ef_ifs_at(1, 7'(ef_flags), 1'b1, ef_rg_tag);
               end
             end
           end
@@ -37920,7 +39057,8 @@ module sep_fcov (
         // of the window W, so the sampled window covers W.
         if (ef_rg_win_open && !ef_rg_idle_open && ef_status_rd) begin
           ef_rg_win_open <= 1'b0;
-          if (ef_own_ifs) ef_ifs(3, {4'd0, 2'd1, ef_rg_rcmd || ef_cmd_rd});
+          if (ef_own_ifs && ef_rg_own_ifs)
+            ef_ifs_at(3, {4'd0, 2'd1, ef_rg_rcmd || ef_cmd_rd}, 1'b1, ef_rg_tag);
         end
         if (!ef_rg_lock_open && !ef_rg_idle_open && !ef_rg_win_open) ef_rg_v <= 1'b0;
       end
@@ -37943,11 +39081,12 @@ module sep_fcov (
       ef_ps_prog <= 1'b1;
     end
     if (ef_sense_rise) begin
-      if (ef_ps_go && ef_own_ifs) ef_ifs(3, {4'd0, 2'd0, ef_ps_prog});
+      if (ef_ps_go && ef_own_ifs && ef_ps_own)
+        ef_ifs_at(3, {4'd0, 2'd0, ef_ps_prog}, 1'b1, ef_ps_tag);
       if (ef_pv_pend && ef_own_lock) begin
         if (!ef_pv_pre[ef_pv_bit] && (efuse_shadow_i[32*ef_pv_word+ef_pv_bit] === 1'b1) &&
             ((efuse_shadow_i[32*ef_pv_word+:32] & ef_pv_pre) === ef_pv_pre)) begin
-          ef_lk(8, 8'd1);
+          ef_lk_at(8, 8'd1, 1'b1, ef_pv_tag);
         end
       end
       ef_pv_pend <= 1'b0;
@@ -37958,10 +39097,10 @@ module sep_fcov (
         ef_be_rcmd_aw <= ef_be_rcmd || (ef_cmd_rd && !in_reset);
       end
       if (ef_rst_fall) begin
-        if (ef_own_ifs) ef_ifs(3, {4'd0, 2'd2, ef_be_rcmd});
+        if (ef_own_ifs && ef_be_own) ef_ifs_at(3, {4'd0, 2'd2, ef_be_rcmd}, 1'b1, ef_be_tag);
         ef_be_arm <= 1'b0;
       end else if (ef_pg_en_clr) begin
-        if (ef_own_ifs) ef_ifs(3, {4'd0, 2'd2, ef_be_rcmd_aw});
+        if (ef_own_ifs && ef_be_own) ef_ifs_at(3, {4'd0, 2'd2, ef_be_rcmd_aw}, 1'b1, ef_be_tag);
         ef_be_arm <= 1'b0;
       end
     end
@@ -38125,26 +39264,30 @@ module sep_fcov (
   // only. A JTAG write is qualified by the state at its JTAG AW: the LOCKS
   // words, sense done, secure_tm_i and, for a program go, efuse_req_error
   // known 0. The address, the W data and the target word before the write
-  // are the JTAG latches ef_sw_jaw, ef_sw_jw and ef_sw_jpre. A JTAG program
+  // are the JTAG latches ef_sw_jaw, ef_sw_jw and ef_sw_jpre. The bit address
+  // of a program go is EFUSE_PROGRAM_ADDR at its B, written by the frontdoor
+  // or JTAG with an OKAY response (ef_ja_pgaddr). A JTAG program
   // go (known B response) lands when a program command to its bit address reaches the
   // shim after its AW; the outcome is taken at the first frontdoor STATUS
-  // read with program_busy 0 at least EfReqWait clocks after the B. A JTAG
-  // shadow write is compared EfWrSettle clocks after its B; a second JTAG
-  // write that completes inside the settle drops the first.
+  // read with program_busy 0 at least EfReqWait clocks after the B, held with
+  // the step tag at the B. A JTAG shadow write is compared on the clock after
+  // EfWrSettle clocks of settle (B + 9), held with the step tag at its B; a
+  // second JTAG write that completes inside the settle drops the first.
   // ---------------------------------------------------------------------
   logic [95:0] ef_ja_locks = '0;  // {LOCKS_SPARE, LOCKS} at the JTAG AW
   logic ef_ja_ok = 1'b0;  // sense done and secure_tm_i known 0
   logic ef_ja_rqe = 1'b0;  // efuse_req_error not known 0
   logic ef_ja_pcmd_v = 1'b0;  // a program command reached the shim since the JTAG AW
   logic [12:0] ef_ja_pcmd_addr = '0;
+  logic [31:0] ef_ja_pgaddr = 32'(EFUSE_INTERFACE_CTRL_EFUSE_PROGRAM_ADDR_REG_DEFAULT);
   logic ef_jg_v = 1'b0, ef_jg_seen = 1'b0, ef_jg_wl = 1'b0, ef_jg_rl = 1'b0;
   logic [15:0] ef_jg_addr = '0;
-  int unsigned ef_jg_cnt = 0;
+  int unsigned ef_jg_cnt = 0, ef_jg_tag = 0;
   logic ef_jsw_v = 1'b0, ef_jsw_wl = 1'b0;
   logic [1:0] ef_jsw_f = '0;
   logic [9:0] ef_jsw_off = '0;
   logic [31:0] ef_jsw_pre = '0, ef_jsw_data = '0;
-  int unsigned ef_jsw_cnt = 0;
+  int unsigned ef_jsw_cnt = 0, ef_jsw_tag = 0;
 
   function automatic logic ef_ja_lock(input logic [95:0] l, input logic [5:0] s, input logic r);
     if (s < 6'd32) return l[2*s+r];
@@ -38169,29 +39312,34 @@ module sep_fcov (
       ef_ja_pcmd_addr <= ef_cmd_addr;
     end
     j_b = (jtag_resp_i.b_valid === 1'b1) && (jtag_req_i.b_ready === 1'b1);
+    if (wr_okay && (aw_addr_q == EfPgAddr)) ef_ja_pgaddr <= wr_data & EfPgAddrMask;
     if (in_reset) begin
       ef_jg_v <= 1'b0;
       ef_jsw_v <= 1'b0;
+      ef_ja_pgaddr <= 32'(EFUSE_INTERFACE_CTRL_EFUSE_PROGRAM_ADDR_REG_DEFAULT);
     end else if (j_b) begin
       ef_jg_v <= 1'b0;
       ef_jsw_v <= 1'b0;
+      if ((ef_sw_jaw == EfPgAddr) && (jtag_resp_i.b.resp === AxiOkay))
+        ef_ja_pgaddr <= ef_sw_jw & EfPgAddrMask;
       if ((ef_own_lock || ef_own_plk) && ef_ja_ok) begin
-        pa = 16'(ef_sw_jw & EfPgAddrMask);
+        pa = 16'(ef_ja_pgaddr);
         s = ef_slot_of({1'b0, pa[12:3]});
         // Program go with program_enable and data 1 to a fuse bit of a field.
         if (ef_own_lock && !ef_ja_rqe && (ef_sw_jaw == EfPgCtrl) && !$isunknown(
                 jtag_resp_i.b.resp
             ) && !$isunknown(
-                ef_sw_jw
+                {ef_sw_jw, ef_ja_pgaddr}
             ) && ((ef_sw_jw & EfPgGoMask) != 32'h0) && ((ef_sw_jw & EfPgEnMask) != 32'h0) &&
-                ((ef_sw_jw & EfPgDataMask) != 32'h0) && (pa < 16'(EfFuseBits)) && (s != EfNoSlot) &&
-                (s != 6'd0)) begin
+                ((ef_sw_jw & EfPgDataMask) != 32'h0) && (ef_ja_pgaddr < 32'(EfFuseBits)) &&
+                (s != EfNoSlot) && (s != 6'd0)) begin
           ef_jg_v <= 1'b1;
           ef_jg_addr <= pa;
           ef_jg_wl <= ef_ja_lock(ef_ja_locks, s, 1'b0);
           ef_jg_rl <= ef_ja_lock(ef_ja_locks, s, 1'b1);
           ef_jg_seen <= ef_ja_pcmd_v && (16'(ef_ja_pcmd_addr) == pa);
           ef_jg_cnt <= 0;
+          ef_jg_tag <= ef_hold_tag;
         end
         // Shadow write of a new bit to SIP_DIS, SYS_DIS, REQUIRED_SIGNERS or
         // REQUIRED_ALGS; the policy-lock owner samples the last two only.
@@ -38209,6 +39357,7 @@ module sep_fcov (
           ef_jsw_off <= off[9:0];
           ef_jsw_pre <= ef_sw_jpre;
           ef_jsw_data <= ef_sw_jw;
+          ef_jsw_tag <= ef_hold_tag;
           ef_jsw_wl <= ef_ja_lock(ef_ja_locks, s, 1'b0);
           ef_jsw_f <= (s == EfSlotSipDis) ? 2'd0 : (s == EfSlotSysDis) ? 2'd1 :
               (s == EfSlotSigners) ? 2'd2 : 2'd3;
@@ -38220,7 +39369,9 @@ module sep_fcov (
         if (ef_jg_cnt < EfReqWait) ef_jg_cnt <= ef_jg_cnt + 1;
         if (ef_status_rd && (efuse_program_busy_i === 1'b0) && (ef_jg_cnt >= EfReqWait)) begin
           ef_jg_v <= 1'b0;
-          ef_lk(2, 8'({ef_jg_seen == ef_jg_wl, 1'b1, ef_jg_rl, ef_jg_wl, 1'b0}));
+          // The lock leaf owned the B, so the sample is held with the tag at the B.
+          ef_lk_at(2, 8'({ef_jg_seen == ef_jg_wl, 1'b1, ef_jg_rl, ef_jg_wl, 1'b0}), 1'b1,
+                   ef_jg_tag);
         end
       end
       if (ef_jsw_v && (ef_jsw_cnt < EfWrSettle)) begin
@@ -38229,13 +39380,14 @@ module sep_fcov (
         ef_jsw_v <= 1'b0;
         now = ef_word(ef_jsw_off);
         wl = ef_jsw_wl;
-        ef_lk(6, 8'({
-              (wl && !ef_jsw_f[1]) ? (now !== ef_jsw_pre) :
-              (now !== ((ef_jsw_f == 2'd2) ? ef_jsw_data : (ef_jsw_pre | ef_jsw_data))),
-              1'b1,
-              ef_jsw_f,
-              wl
-              }));
+        // The lock or policy-lock leaf owned the B, so the sample is held.
+        ef_lk_at(6, 8'({
+                 (wl && !ef_jsw_f[1]) ? (now !== ef_jsw_pre) :
+                 (now !== ((ef_jsw_f == 2'd2) ? ef_jsw_data : (ef_jsw_pre | ef_jsw_data))),
+                 1'b1,
+                 ef_jsw_f,
+                 wl
+                 }), 1'b1, ef_jsw_tag);
       end
     end
   end
@@ -38268,11 +39420,13 @@ module sep_fcov (
   end
 
   // ---------------------------------------------------------------------
-  // Write effects, EfWrSettle clocks after the B of a frontdoor write, against
-  // the state at its AW: x_shadow_write_lock, cp_lock_order,
-  // cp_export_changes, sep_lc_demote_lock_cg, cp_no_clear and cp_flag_clear.
-  // A second write that completes inside the settle drops the first (a
-  // missed hit, never a false one).
+  // Write effects of a frontdoor write, on the clock after EfWrSettle clocks of
+  // settle (B + 9), against the state at its AW: x_shadow_write_lock,
+  // cp_lock_order, cp_export_changes, sep_lc_demote_lock_cg, cp_no_clear and
+  // cp_flag_clear. The owner, the hold routing and the step tag are the ones
+  // at the B, so a window that opens or closes inside the settle does not move
+  // the write in or out of it. A second write that completes inside the settle
+  // drops the first (a missed hit, never a false one).
   // ---------------------------------------------------------------------
   logic ef_pw_v = 1'b0;
   int unsigned ef_pw_cnt = 0;
@@ -38284,6 +39438,9 @@ module sep_fcov (
   logic ef_pw_l1 = 1'b0, ef_pw_l2 = 1'b0;
   logic [2:0] ef_pw_fault = '0, ef_pw_flags = '0;
   logic ef_pw_flx = 1'b0, ef_pw_dx = 1'b0;
+  logic ef_pw_own_lock = 1'b0, ef_pw_own_fc = 1'b0, ef_pw_own_tf = 1'b0, ef_pw_own_ifs = 1'b0;
+  logic ef_pw_hold = 1'b0, ef_pw_hold_tf = 1'b0;
+  int unsigned ef_pw_tag = 0;
 
   always @(posedge clk_i) begin
     ef_dem_t me;
@@ -38314,6 +39471,13 @@ module sep_fcov (
       ef_pw_flags <= ef_aw_flags;
       ef_pw_flx <= ef_aw_flx;
       ef_pw_dx <= ef_aw_dx;
+      ef_pw_own_lock <= ef_own_lock;
+      ef_pw_own_fc <= ef_own_fc;
+      ef_pw_own_tf <= ef_own_tf;
+      ef_pw_own_ifs <= ef_own_ifs;
+      ef_pw_hold <= ef_hold_own;
+      ef_pw_hold_tf <= ef_hold_tf;
+      ef_pw_tag <= ef_hold_tag;
     end else if (ef_pw_v && (ef_pw_cnt < EfWrSettle)) begin
       ef_pw_cnt <= ef_pw_cnt + 1;
     end else if (ef_pw_v) begin
@@ -38333,7 +39497,7 @@ module sep_fcov (
         // leaves the SIP_DIS or SYS_DIS shadow unchanged and lands on
         // REQUIRED_SIGNERS or REQUIRED_ALGS (f[1]). Any other value, or an X or Z
         // bit after the write, is a wrong outcome for either lock value.
-        if (ef_own_lock && (s inside {EfSlotSipDis, EfSlotSysDis, EfSlotSigners, EfSlotAlgs}) &&
+        if (ef_pw_own_lock && (s inside {EfSlotSipDis, EfSlotSysDis, EfSlotSigners, EfSlotAlgs}) &&
             !$isunknown(
                 pre
             ) && !$isunknown(
@@ -38341,14 +39505,14 @@ module sep_fcov (
             ) && ((ef_pw_data & ~pre) != 32'h0)) begin
           wr_ok = (wl && !f[1]) ? (now === pre) :
               (now === ((f == 2'd2) ? ef_pw_data : (pre | ef_pw_data)));
-          ef_lk(6, 8'({!wr_ok, 1'b0, f, wl}));
-          if (!wl && wr_ok) ef_lk(7, 8'd0);
-          if (wl && !f[1] && wr_ok) ef_lk(7, 8'd1);
+          ef_lk_at(6, 8'({!wr_ok, 1'b0, f, wl}), ef_pw_hold, ef_pw_tag);
+          if (!wl && wr_ok) ef_lk_at(7, 8'd0, ef_pw_hold, ef_pw_tag);
+          if (wl && !f[1] && wr_ok) ef_lk_at(7, 8'd1, ef_pw_hold, ef_pw_tag);
         end
         // A write that clears a set lock bit leaves every set bit set.
-        if (ef_own_lock && (s == EfNoSlot) && (pre != 32'h0) && ((ef_pw_data & pre) != pre) &&
+        if (ef_pw_own_lock && (s == EfNoSlot) && (pre != 32'h0) && ((ef_pw_data & pre) != pre) &&
             ((now & pre) == pre)) begin
-          ef_lk(7, 8'd2);
+          ef_lk_at(7, 8'd2, ef_pw_hold, ef_pw_tag);
         end
       end
       // DEMOTE_1 / DEMOTE_2 (sep_lifecycle_ctrl.adoc, DEMOTE_1: demote bit 0,
@@ -38370,7 +39534,7 @@ module sep_fcov (
         if (nx) chg = 1'b1;
         wcls = (ef_pw_data == EfDemoteMask) ? 2'd0 : (ef_pw_data == EfDemLockMask) ? 2'd1 :
             (ef_pw_data == 32'h0) ? 2'd2 : 2'd3;
-        if (ef_own_fc) begin
+        if (ef_pw_own_fc) begin
           if (|(ef_pw_data & EfDemoteMask) && !nx) begin
             me = '0;
             me.ex = r;
@@ -38417,20 +39581,20 @@ module sep_fcov (
       // TOKEN_MATCH_FAULT (efuse_mmr.adoc): an accepted (OKAY) write of 1 to a set
       // bit. A write the bus refuses never reaches the register, so it shows no
       // "no clear".
-      if ((ef_pw_addr == EfMatchFault) && ef_pw_ok && ef_own_tf) begin
+      if ((ef_pw_addr == EfMatchFault) && ef_pw_ok && ef_pw_own_tf) begin
         if (|(ef_pw_data & EFUSE_MMR_TOKEN_MATCH_FAULT_RMA_SIP_TOKEN_FAULT_MASK) && ef_pw_fault[0] &&
             (tok_fault_i[0] === 1'b1))
-          ef_tfs(4, 5'd0);
+          ef_tfs_at(4, 5'd0, ef_pw_hold_tf, ef_pw_tag);
         if (|(ef_pw_data & EFUSE_MMR_TOKEN_MATCH_FAULT_RMA_CHIPLET_TOKEN_FAULT_MASK) && ef_pw_fault[1] &&
             (tok_fault_i[1] === 1'b1))
-          ef_tfs(4, 5'd1);
+          ef_tfs_at(4, 5'd1, ef_pw_hold_tf, ef_pw_tag);
         if (|(ef_pw_data & EFUSE_MMR_TOKEN_MATCH_FAULT_SECURE_DISABLE_TOKEN_FAULT_MASK) &&
             ef_pw_fault[2] && (tok_fault_i[2] === 1'b1))
-          ef_tfs(4, 5'd2);
+          ef_tfs_at(4, 5'd2, ef_pw_hold_tf, ef_pw_tag);
       end
       // EFUSE_INTERFACE_CTRL_STATUS: one clear bit written over a set flag;
       // the flag falls and the other flags keep their values.
-      if ((ef_pw_addr == EfStatus) && ef_own_ifs) begin
+      if ((ef_pw_addr == EfStatus) && ef_pw_own_ifs) begin
         clr = {|(ef_pw_data & EfRdAddrClrMask), |(ef_pw_data & EfPgAddrClrMask),
                |(ef_pw_data & EfReqErrClrMask)};
         now_flags = {rd_addr_err_i === 1'b1, pg_addr_err_i === 1'b1, req_err_i === 1'b1};
@@ -38442,12 +39606,12 @@ module sep_fcov (
                 {rd_addr_err_i, pg_addr_err_i, req_err_i}
             )) begin
           if (clr[2] && ef_pw_flags[2] && !now_flags[2] && (now_flags[1:0] == ef_pw_flags[1:0]))
-            ef_ifs(4, 7'd0);
+            ef_ifs_at(4, 7'd0, ef_pw_hold, ef_pw_tag);
           if (clr[1] && ef_pw_flags[1] && !now_flags[1] &&
               ({now_flags[2], now_flags[0]} == {ef_pw_flags[2], ef_pw_flags[0]}))
-            ef_ifs(4, 7'd1);
+            ef_ifs_at(4, 7'd1, ef_pw_hold, ef_pw_tag);
           if (clr[0] && ef_pw_flags[0] && !now_flags[0] && (now_flags[2:1] == ef_pw_flags[2:1]))
-            ef_ifs(4, 7'd2);
+            ef_ifs_at(4, 7'd2, ef_pw_hold, ef_pw_tag);
         end
       end
     end
@@ -38460,6 +39624,7 @@ module sep_fcov (
   // ---------------------------------------------------------------------
   logic [1:0] ef_ao_first = 2'd0;  // 1 DEMOTE_1 first, 2 DEMOTE_2 first
   logic ef_ao_both_q = 1'b0;
+  logic ef_ao_own = 1'b0;  // feature matrix owner at the first assert
   logic [3:0] ef_rv_last = '0, ef_rv_vec = '0;
   logic ef_rv_pend = 1'b0;
   always @(posedge clk_i) begin
@@ -38473,7 +39638,9 @@ module sep_fcov (
       if (!ef_d1 && !ef_d2) ef_ao_first <= 2'd0;
       else if ((ef_ao_first == 2'd0) && ef_d1 && !ef_d2) ef_ao_first <= 2'd1;
       else if ((ef_ao_first == 2'd0) && ef_d2 && !ef_d1) ef_ao_first <= 2'd2;
-      if (ef_d1 && ef_d2 && !ef_ao_both_q && (ef_ao_first != 2'd0) && ef_own_fc && ef_sensed) begin
+      if ((ef_ao_first == 2'd0) && (ef_d1 != ef_d2)) ef_ao_own <= ef_own_fc;
+      if (ef_d1 && ef_d2 && !ef_ao_both_q && (ef_ao_first != 2'd0) && ef_own_fc && ef_ao_own &&
+          ef_sensed) begin
         me = '0;
         me.ao = (ef_ao_first == 2'd2);
         me.ao_v = 1'b1;
@@ -38513,6 +39680,8 @@ module sep_fcov (
   logic [2:0][1:0] ef_go_shape = '0;
   logic [2:0] ef_go_shape_v = '0;
   logic [2:0] ef_pre_arm = '0, ef_pre_bad = '0;  // RMA go before sense done
+  logic [2:0] ef_go_own_tch = '0, ef_go_own_tf = '0;  // owners at the last go
+  int unsigned ef_go_tag[3] = '{0, 0, 0};  // step tag at the last go
   // An RMA go before sense done whose code read idle until a reset ended the
   // epoch with sense done still low: the result waits for a later sense.
   logic [1:0] ef_pre_carry = '0, ef_pre_csd = '0;
@@ -38528,6 +39697,8 @@ module sep_fcov (
   logic [2:0] ef_hw_arm = '0;
   logic [2:0][5:0] ef_hw_code = '0;
   int unsigned ef_hw_cnt[3] = '{0, 0, 0};
+  logic [2:0] ef_hw_own = '0, ef_hw_hold = '0;  // owner and hold routing at the word change
+  int unsigned ef_hw_tag[3] = '{0, 0, 0};  // step tag at the word change
   logic [2:0] ef_fault_q = '0;
   logic [7:0][31:0] ef_ret_words = '0, ef_last_sipw = '0;
   logic [5:0] ef_last_sipc = '0;
@@ -38583,6 +39754,9 @@ module sep_fcov (
         end
         if (token_go_i[c] === 1'b1) begin
           ef_go_arm[c] <= 1'b1;
+          ef_go_own_tch[c] <= ef_own_tch;
+          ef_go_own_tf[c] <= ef_own_tf;
+          ef_go_tag[c] <= ef_hold_tag;
           ef_go_idle[c] <= ef_isidle(code);
           ef_go_busy0[c] <= ef_nonidle(code);
           ef_go_sensed[c] <= (fuse_sense_done_i === 1'b1);
@@ -38613,25 +39787,28 @@ module sep_fcov (
               ef_match_v[c] <= 1'b1;
               ef_match_words[c] <= ef_go_words[c];
             end
-            if (ef_own_tch) begin
+            if (ef_own_tch && ef_go_own_tch[c]) begin
               if (code inside {EfCodeMatch, EfCodeMismatch}) begin
-                ef_tc(0, {1'b0, 2'(c), code == EfCodeMismatch});
+                ef_tc_at(0, {1'b0, 2'(c), code == EfCodeMismatch}, 1'b1, ef_go_tag[c]);
                 if (ef_go_shape_v[c] && !((c == 2) && (ef_go_shape[c] == 2'd0)))
-                  ef_tc(2, {1'b0, code == EfCodeMatch, 4'(c * 3) + 4'(ef_go_shape[c])});
+                  ef_tc_at(2, {1'b0, code == EfCodeMatch, 4'(c * 3) + 4'(ef_go_shape[c])}, 1'b1,
+                           ef_go_tag[c]);
                 if ((c < 2) && ef_go_sensed[c] && (code == EfCodeMatch))
-                  ef_tc(3, {3'd0, 2'(c), 1'b1});
-                if (ef_go_replay[c]) ef_rob(0, {1'b0, 2'(c), code == EfCodeMatch});
+                  ef_tc_at(3, {3'd0, 2'(c), 1'b1}, 1'b1, ef_go_tag[c]);
+                if (ef_go_replay[c])
+                  ef_rob_at(0, {1'b0, 2'(c), code == EfCodeMatch}, 1'b1, ef_go_tag[c]);
               end
               if (ef_go_others_ok[c] && (ef_code[o1] === ef_code_q[o1]) &&
                   (ef_code[o2] === ef_code_q[o2]))
-                ef_tc(4, 6'(c));
-              if (ef_go_busy0[c]) ef_tc(6, 6'(c));
+                ef_tc_at(4, 6'(c), 1'b1, ef_go_tag[c]);
+              if (ef_go_busy0[c]) ef_tc_at(6, 6'(c), 1'b1, ef_go_tag[c]);
             end
             // x_ch_retry: a valid go after a fault, with the sticky bit and
             // the interrupt line still high.
-            if (ef_own_tf && ef_go_fault[c] && (tok_fault_i[c] === 1'b1) && ef_irq &&
+            if (ef_own_tf && ef_go_own_tf[c] && ef_go_fault[c] && (tok_fault_i[c] === 1'b1) &&
+                ef_irq &&
                 (code inside {EfCodeMatch, EfCodeMismatch}) && !((c == 2) && (code == EfCodeMismatch))) begin
-              ef_tfs(3, 5'(c * 2) + 5'(code == EfCodeMismatch));
+              ef_tfs_at(3, 5'(c * 2) + 5'(code == EfCodeMismatch), 1'b1, ef_go_tag[c]);
             end
           end
         end
@@ -38641,7 +39818,8 @@ module sep_fcov (
           ef_pre_bad[c] <= 1'b1;
         if (ef_pre_arm[c] && ef_sense_rise) begin
           ef_pre_arm[c] <= 1'b0;
-          if (ef_own_tch && !ef_pre_bad[c] && ef_isidle(code)) ef_tc(3, {3'd0, 2'(c), 1'b0});
+          if (ef_own_tch && ef_go_own_tch[c] && !ef_pre_bad[c] && ef_isidle(code))
+            ef_tc_at(3, {3'd0, 2'(c), 1'b0}, 1'b1, ef_go_tag[c]);
         end
         // x_rma_go_phase, before sense, carried over a reset: the first non-idle
         // code after a later sense done, with no new go on the channel, is the
@@ -38654,22 +39832,28 @@ module sep_fcov (
             ef_pre_carry[c] <= 1'b0;
           end else if (ef_nonidle(code)) begin
             ef_pre_carry[c] <= 1'b0;
-            if (ef_own_tch && (fuse_sense_done_i === 1'b1) && (code == EfCodeMatch))
-              ef_tc(3, {3'd0, 2'(c), 1'b0});
+            if (ef_own_tch && ef_go_own_tch[c] && (fuse_sense_done_i === 1'b1) &&
+                (code == EfCodeMatch))
+              ef_tc_at(3, {3'd0, 2'(c), 1'b0}, 1'b1, ef_go_tag[c]);
           end
         end
         // cp_hold_word_write: a token word changes while a non-idle code is
-        // held, and the code is unchanged EfTokSettle clocks later.
+        // held, and the code is unchanged on the clock after EfTokSettle clocks
+        // of settle (change + 9). The owner window and the step tag are the ones
+        // at the word change.
         if ((tok_words_i[c] !== ef_words_q[c]) && ef_nonidle(code) && !ef_go_arm[c]) begin
           ef_hw_arm[c] <= 1'b1;
           ef_hw_code[c] <= code;
           ef_hw_cnt[c] <= 0;
+          ef_hw_own[c] <= ef_own_tch;
+          ef_hw_hold[c] <= ef_hold_own || ef_hold_tf;
+          ef_hw_tag[c] <= ef_hold_tag;
         end else if (ef_hw_arm[c]) begin
           if ((token_go_i[c] === 1'b1) || (code !== ef_hw_code[c])) begin
             ef_hw_arm[c] <= 1'b0;
           end else if (ef_hw_cnt[c] == EfTokSettle) begin
             ef_hw_arm[c] <= 1'b0;
-            if (ef_own_tch) ef_tc(5, 6'(c));
+            if (ef_hw_own[c]) ef_tc_at(5, 6'(c), ef_hw_hold[c], ef_hw_tag[c]);
           end else begin
             ef_hw_cnt[c] <= ef_hw_cnt[c] + 1;
           end
@@ -38686,19 +39870,22 @@ module sep_fcov (
 
   // cp_retention: a cold reset with an RMA_SIP Match held. The words and the
   // code are taken on the last clock before rst_ni falls. Bins 0 and 1 sample
-  // EfTokSettle clocks after the release, not on the release clock. Bin 2 waits
+  // on the clock after EfTokSettle clocks of settle (release + 9), not on the
+  // release clock. Bin 2 waits
   // for the first non-idle RMA_SIP code; a further reset that falls while the
   // code still reads idle and sense done has stayed low carries the wait into
-  // the next epoch.
+  // the next epoch. All three bins carry the step tag at the reset fall that
+  // armed them.
   logic ef_ret_chk = 1'b0, ef_ret_sd = 1'b0;
-  int unsigned ef_ret_cnt = 0;
+  int unsigned ef_ret_cnt = 0, ef_ret_tag = 0;
   always @(posedge clk_i) begin
     if (!in_reset) begin
       ef_last_sipw <= tok_words_i[0];
       ef_last_sipc <= tok_sip_i;
     end
     if (ef_rst_fall) begin
-      ef_ret_pend  <= ef_own_tch && (ef_last_sipc === EfCodeMatch);
+      ef_ret_pend <= ef_own_tch && (ef_last_sipc === EfCodeMatch);
+      if (ef_own_tch && (ef_last_sipc === EfCodeMatch)) ef_ret_tag <= ef_hold_tag;
       ef_ret_words <= ef_last_sipw;
       ef_ret_wait  <= ef_ret_wait && !ef_ret_sd && ef_isidle(ef_last_sipc);
       ef_ret_chk   <= 1'b0;
@@ -38715,8 +39902,9 @@ module sep_fcov (
         ef_ret_wait <= 1'b1;
         ef_ret_sd   <= (fuse_sense_done_i === 1'b1);
         if (ef_own_tch && !skip_fuse_sense_q) begin
-          if (tok_words_i[0] === ef_ret_words) ef_tc(7, 6'd0);
-          if (ef_isidle(tok_sip_i) && (fuse_sense_done_i === 1'b0)) ef_tc(7, 6'd1);
+          if (tok_words_i[0] === ef_ret_words) ef_tc_at(7, 6'd0, 1'b1, ef_ret_tag);
+          if (ef_isidle(tok_sip_i) && (fuse_sense_done_i === 1'b0))
+            ef_tc_at(7, 6'd1, 1'b1, ef_ret_tag);
         end
       end else begin
         ef_ret_cnt <= ef_ret_cnt + 1;
@@ -38728,7 +39916,7 @@ module sep_fcov (
         ef_ret_wait <= 1'b0;
         if (ef_own_tch && ef_ret_nogo && (token_go_i[0] !== 1'b1) && (fuse_sense_done_i === 1'b1) &&
             (tok_sip_i == EfCodeMatch))
-          ef_tc(7, 6'd2);
+          ef_tc_at(7, 6'd2, 1'b1, ef_ret_tag);
       end
     end
   end
@@ -38740,14 +39928,16 @@ module sep_fcov (
   // cp_secdis_off_under_fault: sec_dis_i rose since the last reset release (the
   // control that the output can rise), and is 0 from the SEC_DIS fault on.
   logic ef_so_arm = 1'b0, ef_so_bad = 1'b0, ef_sd_seen = 1'b0;
+  int unsigned ef_cf_tag = 0, ef_so_tag = 0;  // step tag at the flip, at the fault rise
   logic [2:0] ef_rc_fault_last = '0;
   logic [2:0] ef_rc_pend = '0;
   logic ef_rc_chk = 1'b0;
-  int unsigned ef_rc_cnt = 0;
+  int unsigned ef_rc_cnt = 0, ef_rc_tag = 0;  // step tag at the reset fall
   logic [1:0] ef_lf_te_q = '0, ef_lf_go = '0, ef_lf_chg = '0, ef_lf_rel = '0, ef_lf_rel_go = '0;
   logic [1:0][255:0] ef_lf_dig = '0;
   logic [1:0] ef_lf_vld = '0;
   logic [1:0] ef_lf_own = '0;  // the freeze started inside the graded window
+  int unsigned ef_lf_tag[2] = '{0, 0};  // step tag at the freeze start
   int unsigned ef_lf_cnt[2] = '{0, 0};
 
   // Copy and kind of a fault on channel c from its gated rails: a collapsed
@@ -38786,6 +39976,7 @@ module sep_fcov (
           if ((c == 2) && ef_sd_seen && (sec_dis_i === 1'b0)) begin
             ef_so_arm <= 1'b1;
             ef_so_bad <= 1'b0;
+            ef_so_tag <= ef_hold_tag;
           end
         end
       end
@@ -38800,29 +39991,31 @@ module sep_fcov (
              ((ef_chp_q == EfCodeMismatch) && (tok_chp_i == EfCodeMatch)))) begin
           ef_cf_arm <= 1'b1;
           ef_cf_dir <= (tok_chp_i == EfCodeMatch);
+          ef_cf_tag <= ef_hold_tag;
         end
       end
       if (ef_tok_ev) begin
         // An X or Z on the sticky bit counts as a rise.
         if (ef_cf_arm) begin
           ef_cf_arm <= 1'b0;
-          if (ef_own_tf) ef_tfs(1, {3'd0, tok_fault_i[1] !== 1'b0, ef_cf_dir});
+          if (ef_own_tf) ef_tfs_at(1, {3'd0, tok_fault_i[1] !== 1'b0, ef_cf_dir}, 1'b1, ef_cf_tag);
         end
         if (ef_so_arm) begin
           ef_so_arm <= 1'b0;
-          if (ef_own_tf && !ef_so_bad && (sec_dis_i === 1'b0)) ef_tfs(6, 5'd1);
+          if (ef_own_tf && !ef_so_bad && (sec_dis_i === 1'b0)) ef_tfs_at(6, 5'd1, 1'b1, ef_so_tag);
         end
-        if (ef_own_tf) begin
+        if (ef_own_tf && ef_tv_own_tf) begin
           // x_ch_forced_err: the error code and the sticky bit are new since the
           // previous settled sample (or since the reset release), so a sticky bit
           // left by an earlier fault never stands for this error.
           for (int c = 0; c < 3; c++) begin
             if ((ef_code[c] == EfCodeErr) && (!ef_ts_v || ((ef_ts_fault[c] === 1'b0) &&
                                                            (ef_ts_code[c] != EfCodeErr))))
-              ef_tfs(2, {1'b0, 2'(c), tok_fault_i[c] === 1'b1, ef_irq});
+              ef_tfs_at(2, {1'b0, 2'(c), tok_fault_i[c] === 1'b1, ef_irq}, 1'b1, ef_tv_tag);
           end
           for (int c = 0; c < 3; c++) begin
-            if (tok_fault_i === (3'b001 << c)) ef_tfs(8, {2'b00, 2'(c), !ef_irq});
+            if (tok_fault_i === (3'b001 << c))
+              ef_tfs_at(8, {2'b00, 2'(c), !ef_irq}, 1'b1, ef_tv_tag);
           end
         end
       end
@@ -38831,10 +40024,12 @@ module sep_fcov (
       ef_so_arm <= 1'b0;
       ef_sd_seen <= 1'b0;
     end
-    // cp_reset_clear: the sticky bit and the line are 0 EfTokSettle clocks after
-    // the release of a reset that a set sticky bit entered.
+    // cp_reset_clear: the sticky bit and the line are 0 on the clock after
+    // EfTokSettle clocks of settle (release + 9) of a reset that a set sticky bit
+    // entered, with the step tag at the reset fall.
     if (ef_rst_fall) begin
       ef_rc_pend <= ef_own_tf ? ef_rc_fault_last : 3'b000;
+      ef_rc_tag  <= ef_hold_tag;
       ef_rc_chk  <= 1'b0;
     end
     if (ef_rel) begin
@@ -38846,7 +40041,7 @@ module sep_fcov (
         ef_rc_pend <= '0;
         for (int c = 0; c < 3; c++) begin
           if (ef_rc_pend[c] && ef_own_tf && (tok_fault_i[c] === 1'b0) && (irq_token_fault_i === 1'b0))
-            ef_tfs(5, 5'(c));
+            ef_tfs_at(5, 5'(c), 1'b1, ef_rc_tag);
         end
       end else begin
         ef_rc_cnt <= ef_rc_cnt + 1;
@@ -38864,6 +40059,7 @@ module sep_fcov (
         ef_lf_dig[i] <= latch_sticky_i[c1];
         ef_lf_vld[i] <= latch_valid_i[c1];
         ef_lf_own[i] <= ef_own_tf;
+        ef_lf_tag[i] <= ef_hold_tag;
         ef_lf_go[i] <= 1'b0;
         ef_lf_chg[i] <= 1'b0;
         ef_lf_rel[i] <= 1'b0;
@@ -38872,7 +40068,8 @@ module sep_fcov (
         if ((latch_sticky_i[c1] !== ef_lf_dig[i]) || (latch_valid_i[c1] !== ef_lf_vld[i]))
           ef_lf_chg[i] <= 1'b1;
       end else if (ef_lf_te_q[i]) begin
-        if (ef_lf_go[i] && ef_own_tf) ef_tfs(7, {2'b00, 1'(i), 1'b0, ef_lf_chg[i]});
+        if (ef_lf_go[i] && ef_own_tf)
+          ef_tfs_at(7, {2'b00, 1'(i), 1'b0, ef_lf_chg[i]}, 1'b1, ef_lf_tag[i]);
         // The replaced cell compares with the digest at the release.
         ef_lf_dig[i] <= latch_sticky_i[c1];
         ef_lf_rel[i] <= ef_lf_go[i] && !$isunknown(latch_sticky_i[c1]);
@@ -38884,7 +40081,7 @@ module sep_fcov (
                 latch_sticky_i[c1]
             ) && (latch_sticky_i[c1] !== ef_lf_dig[i])) begin
           ef_lf_rel[i] <= 1'b0;
-          if (ef_own_tf) ef_tfs(7, {2'b00, 1'(i), 1'b1, 1'b0});
+          if (ef_own_tf) ef_tfs_at(7, {2'b00, 1'(i), 1'b1, 1'b0}, 1'b1, ef_lf_tag[i]);
         end else if (ef_lf_cnt[i] == EfLatchWin) begin
           ef_lf_rel[i] <= 1'b0;
         end else begin
@@ -38906,6 +40103,7 @@ module sep_fcov (
   int unsigned efuse_sdis_hold_bound = 0;
   logic ef_sd_q = 1'b0;
   logic ef_ss_arm = 1'b0, ef_ss_phase = 1'b0, ef_ss_bad = 1'b0;
+  logic ef_ss_own = 1'b0;  // SEC_DIS timing owner at the arm
   logic [EfFuseBits-1:0] ef_ss_snap = '0;
   int unsigned ef_ss_cnt = 0;
   // Clocks since the last reset release; a SEC_DIS that is high within
@@ -38933,13 +40131,16 @@ module sep_fcov (
         if ((fuse_sense_done_i !== 1'b1) && ef_own_sdt) ef_act(0, 5'd1);
         if ((fuse_sense_done_i === 1'b1) && ef_own_fc) ef_act(0, 5'd2);
       end
-      // x_verdict_out at a settled token change with a non-idle SEC_DIS code. An X
-      // or Z on sec_dis_i is the wrong output for every code.
+      // x_verdict_out at a settled token change with a non-idle SEC_DIS code, with
+      // the owner window open at the change and at the sample. An X or Z on
+      // sec_dis_i is the wrong output for every code.
       if (ef_tok_ev) begin
-        if ((tok_sdis_i == EfCodeMatch) && ef_own_fc) ef_act(1, {2'b00, 2'd0, sec_dis_i === 1'b1});
-        if ((tok_sdis_i == EfCodeMismatch) && ef_own_fc)
+        if ((tok_sdis_i == EfCodeMatch) && ef_own_fc && ef_tv_own_fc)
+          ef_act(1, {2'b00, 2'd0, sec_dis_i === 1'b1});
+        if ((tok_sdis_i == EfCodeMismatch) && ef_own_fc && ef_tv_own_fc)
           ef_act(1, {2'b00, 2'd1, sec_dis_i !== 1'b0});
-        if ((tok_sdis_i == EfCodeErr) && ef_own_tf) ef_act(1, {2'b00, 2'd2, sec_dis_i !== 1'b0});
+        if ((tok_sdis_i == EfCodeErr) && ef_own_tf && ef_tv_own_tf)
+          ef_act(1, {2'b00, 2'd2, sec_dis_i !== 1'b0});
       end
     end
     // cp_stops_sense: phase 0 from a SEC_DIS rise during sense, phase 1 from
@@ -38948,6 +40149,7 @@ module sep_fcov (
       ef_ss_arm <= 1'b0;
     end else if (!ef_ss_arm && !ef_sd_q) begin
       ef_ss_arm <= 1'b1;
+      ef_ss_own <= ef_own_sdt;
       ef_ss_phase <= ef_rel_win;
       ef_ss_bad <= 1'b0;
       ef_ss_snap <= efuse_shadow_i;
@@ -38956,7 +40158,7 @@ module sep_fcov (
       if (efuse_shadow_i !== ef_ss_snap) ef_ss_bad <= 1'b1;
       ef_ss_cnt <= ef_ss_cnt + 1;
       if ((efuse_sdis_hold_bound != 0) && (ef_ss_cnt + 1 == efuse_sdis_hold_bound)) begin
-        if (ef_own_sdt && !ef_ss_bad && (efuse_shadow_i === ef_ss_snap)) begin
+        if (ef_own_sdt && ef_ss_own && !ef_ss_bad && (efuse_shadow_i === ef_ss_snap)) begin
           ef_rob(1, {3'b000, ef_ss_phase});
           // cp_reset_values_hold: at the end of the same bounded hold, in the
           // window that starts at a reset release, when every shadow word read
@@ -38984,6 +40186,8 @@ module sep_fcov (
   logic [8:0] ef_ssw_idx = '0;
   logic ef_ssw_cv = 1'b0;  // a READ command with a known address in this epoch
   logic ef_ssw_pend = 1'b0;
+  logic ef_ssw_own = 1'b0;  // shim owner at the pending response
+  int unsigned ef_ssw_tag = 0;
   // The status response carried known non-zero data, so a shadow word left at 0
   // shows the data was dropped and not that the image word was 0.
   logic ef_ssw_nz = 1'b0;
@@ -38997,6 +40201,8 @@ module sep_fcov (
   ef_pl_e ef_pl_st = EF_PL_IDLE;
   int unsigned ef_pl_cnt = 0;
   logic ef_pl_done_seen = 1'b0, ef_pdone_q = 1'b0, ef_cmd_pg_q = 1'b0;
+  logic ef_pl_own = 1'b0;  // shim owner at the PROGRAM command
+  int unsigned ef_pl_tag = 0;  // step tag at the PROGRAM command
   always @(posedge clk_i) begin
     logic [8:0] w;
     ef_pdone_q <= (efuse_program_done_i === 1'b1);
@@ -39013,6 +40219,8 @@ module sep_fcov (
         w = {1'b0, ef_ssw_base} + ef_ssw_idx;
         if ((shim_resp_i.status === 1'b1) && (w >= 9'd10) && (w <= 9'd254)) begin
           ef_ssw_pend <= 1'b1;
+          ef_ssw_own <= ef_own_shim;
+          ef_ssw_tag <= ef_hold_tag;
           ef_ssw_w <= w[7:0];
           ef_ssw_nz <= !$isunknown(shim_resp_i.data) && (shim_resp_i.data != '0);
         end
@@ -39025,9 +40233,12 @@ module sep_fcov (
     end
     if (ef_sense_rise && ef_ssw_pend) begin
       ef_ssw_pend <= 1'b0;
-      if (ef_own_shim && ef_ssw_nz && (efuse_shadow_i[32*ef_ssw_w+:32] === 32'h0)) ef_ifs(5, 7'd1);
+      if (ef_own_shim && ef_ssw_own && ef_ssw_nz && (efuse_shadow_i[32*ef_ssw_w+:32] === 32'h0))
+        ef_ifs_at(5, 7'd1, 1'b1, ef_ssw_tag);
     end
-    // x_prog_lifecycle: a PROGRAM command with the program timeout off.
+    // x_prog_lifecycle: a PROGRAM command with the program timeout off. Both
+    // samples need the owner window open at the command and at the sample, and
+    // carry the step tag of the command.
     if (in_reset) begin
       ef_pl_st <= EF_PL_IDLE;
     end else begin
@@ -39036,17 +40247,19 @@ module sep_fcov (
           if (ef_cmd_pg && !ef_cmd_pg_q && !ef_pg_tmo_en_q) begin
             ef_pl_st  <= EF_PL_WAIT;
             ef_pl_cnt <= 0;
+            ef_pl_own <= ef_own_shim;
+            ef_pl_tag <= ef_hold_tag;
           end
         end
         EF_PL_WAIT: begin
           if (ef_resp_v) begin
             ef_pl_st <= EF_PL_IDLE;
           end else if (ef_pl_cnt == EfProgN) begin
-            if (ef_own_shim) begin
-              ef_ifs(
+            if (ef_own_shim && ef_pl_own) begin
+              ef_ifs_at(
                   6, {
                   5'd0, 1'b0, !((efuse_program_busy_i === 1'b1) && (efuse_program_done_i === 1'b0))
-                  });
+                  }, 1'b1, ef_pl_tag);
             end
             ef_pl_st <= EF_PL_HELD;
           end else begin
@@ -39064,14 +40277,13 @@ module sep_fcov (
           if (!ef_pl_done_seen) begin
             if ((efuse_program_done_i === 1'b1) && !ef_pdone_q) ef_pl_done_seen <= 1'b1;
           end else if (ef_pl_cnt == EfProgN) begin
-            if (ef_own_shim) begin
-              ef_ifs(6, {
-                     5'd0,
-                     1'b1,
-                     !((efuse_program_done_i === 1'b1) &&
-                                        (efuse_program_error_i === 1'b0) &&
-                                        (efuse_program_busy_i === 1'b0))
-                     });
+            if (ef_own_shim && ef_pl_own) begin
+              ef_ifs_at(6, {
+                        5'd0,
+                        1'b1,
+                        !((efuse_program_done_i === 1'b1) && (efuse_program_error_i === 1'b0) &&
+                              (efuse_program_busy_i === 1'b0))
+                        }, 1'b1, ef_pl_tag);
             end
             ef_pl_st <= EF_PL_IDLE;
           end else begin
@@ -39565,6 +40777,8 @@ module sep_fcov (
   // x_jtag_rlock and x_jtag_presense.
   logic [31:0] ef_jw_data = '0;
   logic ef_jp_arm = 1'b0, ef_jp_cmd = 1'b0, ef_jp_bad = 1'b0;
+  logic ef_jp_own = 1'b0;  // if-status owner at the JTAG B of the go
+  int unsigned ef_jp_tag = 0;
   always @(posedge clk_i) begin
     ef_jtg_t je;
     logic [31:0] a, st, rdj;
@@ -39607,22 +40821,24 @@ module sep_fcov (
     if ((jtag_resp_i.b_valid === 1'b1) && (jtag_req_i.b_ready === 1'b1) && (ef_j_aw == EfPgCtrl) &&
         pre_sense_q_win && ((ef_jw_data & EfPgGoMask) != 32'h0)) begin
       ef_jp_arm <= 1'b1;
+      ef_jp_own <= ef_own_ifs;
+      ef_jp_tag <= ef_hold_tag;
       ef_jp_cmd <= 1'b0;
       ef_jp_bad <= (jtag_resp_i.b.resp !== AxiSlverr);
     end else if (ef_jp_arm) begin
       if (ef_sense_rise) begin
-        if (ef_own_ifs) begin
+        if (ef_own_ifs && ef_jp_own) begin
           je = '0;
           je.jp = (ef_jp_bad || ef_jp_cmd || ef_cmd_pg || ef_ps_prog) ? 2'd3 : 2'd1;
           je.jp_v = 1'b1;
-          ef_put_jtg(je);
+          ef_put_jtg_at(je, 1'b1, ef_jp_tag);
           // The core is held in reset until sensing completes, so a pre-sense
           // program go comes from JTAG: a refused one is also the pre_sense_prog
           // case of cp_case and x_case_cmd, whose window starts at the reset
           // release (ef_ps_prog).
           if (!ef_jp_bad) begin
-            ef_ifs(0, 7'd0);
-            ef_ifs(3, {4'd0, 2'd0, ef_jp_cmd || ef_cmd_pg || ef_ps_prog});
+            ef_ifs_at(0, 7'd0, 1'b1, ef_jp_tag);
+            ef_ifs_at(3, {4'd0, 2'd0, ef_jp_cmd || ef_cmd_pg || ef_ps_prog}, 1'b1, ef_jp_tag);
           end
         end
         ef_jp_arm <= 1'b0;
@@ -39647,6 +40863,8 @@ module sep_fcov (
   logic [2:0] ef_gw_pend = '0;  // one bit per channel
   logic [2:0] ef_ho_arm = '0, ef_ho_idle = '0, ef_ho_busy = '0;
   logic ef_ho_wait = 1'b0, ef_ho_mm = 1'b0;
+  logic [2:0] ef_gw_own = '0, ef_ho_own = '0;  // token owner at the first go
+  logic ef_ho_wown = 1'b0;  // token owner at the go of the waiting overlap
   int unsigned ef_ho_cnt = 0;
   logic [2:0][1:0] ef_gw_st = '0;  // 0 idle, 1 first go, 2 second go, 3 Match hold
   logic [2:0] ef_gw_idle = '0, ef_gw_lat_v = '0;
@@ -39676,6 +40894,7 @@ module sep_fcov (
         code = ef_code[c];
         if (token_go_i[c] === 1'b1) begin
           ef_ho_arm[c] <= 1'b1;
+          ef_ho_own[c] <= ef_own_tch;
           ef_ho_idle[c] <= ef_isidle(code);
           ef_ho_busy[c] <= cy_ip[3] && !cy_h_idle;
         end else if (ef_ho_arm[c]) begin
@@ -39685,6 +40904,7 @@ module sep_fcov (
             if (ef_ho_busy[c] && cy_ip[3] && !cy_h_idle && !ef_ho_wait &&
                 (code inside {EfCodeMatch, EfCodeMismatch})) begin
               ef_ho_wait <= 1'b1;
+              ef_ho_wown <= ef_ho_own[c];
               ef_ho_mm <= (code == EfCodeMismatch);
               ef_ho_cnt <= 0;
             end
@@ -39697,6 +40917,7 @@ module sep_fcov (
             ef_gw_st[c] <= 2'd2;
           end else begin
             ef_gw_st[c] <= 2'd1;
+            ef_gw_own[c] <= ef_own_tch;
             ef_gw_t1[c] <= mr_cyc;
             ef_gw_words[c] <= tok_words_i[c];
             ef_gw_idle[c] <= ef_isidle(code);
@@ -39728,14 +40949,14 @@ module sep_fcov (
           if (code !== EfCodeMatch) begin
             ef_gw_st[c] <= 2'd0;
           end else if (mr_cyc >= ef_gw_end[c]) begin
-            if (ef_own_tch) ef_gw_pend[c] <= 1'b1;
+            if (ef_own_tch && ef_gw_own[c]) ef_gw_pend[c] <= 1'b1;
             ef_gw_st[c] <= 2'd0;
           end
         end
       end
       if (ef_ho_wait) begin
         if (cy_h_done_ev) begin
-          if (ef_own_tch) ef_ho_pend[ef_ho_mm] <= 1'b1;
+          if (ef_own_tch && ef_ho_wown) ef_ho_pend[ef_ho_mm] <= 1'b1;
           ef_ho_wait <= 1'b0;
         end else if ((ef_ho_cnt == EfHmacWin) || !cy_ip[3]) begin
           ef_ho_wait <= 1'b0;
@@ -39758,6 +40979,8 @@ module sep_fcov (
   longint unsigned ef_sh_tlast = 0, ef_sh_trise = 0;
   sep_efuse_pkg::fuse_command_req_t ef_sh_cmd_q = '0;
   logic ef_sh_on = 1'b0;
+  logic ef_sh_own = 1'b0;  // shim owner at the reset release
+  int unsigned ef_sh_tag = 0;
   logic ef_sh_fdone_q = 1'b0, ef_sh_frise_v = 1'b0;
   always @(posedge clk_i) begin
     ef_ifs_t e;
@@ -39771,6 +40994,8 @@ module sep_fcov (
       ef_sh_on <= 1'b0;
     end else if (ef_rel) begin
       ef_sh_on <= !skip_fuse_sense_q;
+      ef_sh_own <= ef_own_shim;
+      ef_sh_tag <= ef_hold_tag;
       ef_sh_rd <= 0;
       ef_sh_rsp <= 0;
       ef_sh_frsp <= 0;
@@ -39789,19 +41014,19 @@ module sep_fcov (
       end
       if (ef_sense_rise) begin
         ef_sh_on <= 1'b0;
-        if (ef_own_shim) begin
+        if (ef_own_shim && ef_sh_own) begin
           if (ef_sh_rd == 1) begin
             e = '0;
             e.sh = 1'b0;
             e.sh_v = 1'b1;
-            ef_put_ifs(e);
+            ef_put_ifs(e, 1'b1, ef_sh_tag);
           end
           if ((ef_sh_rsp >= EfSenseWords) && (ef_sh_frsp == EfSenseWords) &&
               (ef_sh_frise_v || frise) && (trise == ef_sh_tlast + EfSenseDoneLat)) begin
             e = '0;
             e.sh = 1'b1;
             e.sh_v = 1'b1;
-            ef_put_ifs(e);
+            ef_put_ifs(e, 1'b1, ef_sh_tag);
           end
         end
       end
@@ -39939,7 +41164,9 @@ module sep_fcov (
   // x_port_raw16 and cp_presense_port.
   always @(posedge clk_i) begin
     ef_pgt_t e;
-    if (ef_feat_ev && ef_fin_k && ef_own_fc && !ef_sig && !$isunknown(ef_lc_word[7:0])) begin
+    if (ef_feat_ev && ef_fin_k && ef_own_fc && ef_fv_own_fc && !ef_sig && !$isunknown(
+            ef_lc_word[7:0]
+        )) begin
       e = '0;
       e.pr = {
         (lc_state_i !== ef_lc_word[7:0]) || (ef_lc_word[7:4] != ~ef_lc_word[3:0]), ef_lc_word[3:0]
@@ -39960,6 +41187,7 @@ module sep_fcov (
   wire  ef_ph_open = (fuse_sense_done_i !== 1'b1);
   wire  ef_ph_byte = !$isunknown(ef_lc_word[7:0]) && (ef_lc_word[7:0] != EfLcReset);
   logic ef_ph_win = 1'b0;
+  logic ef_ph_own = 1'b0;  // sense owner at the reset release
   logic ef_ph_leak = 1'b0;
   logic ef_ph_load = 1'b0;
   logic ef_ph_sd = 1'b0;
@@ -39969,6 +41197,7 @@ module sep_fcov (
       ef_ph_win <= 1'b0;
     end else if (ef_rel) begin
       ef_ph_win  <= !skip_fuse_sense_q && ef_ph_open;
+      ef_ph_own  <= ef_own_sense;
       ef_ph_leak <= (lc_state_i !== EfLcReset);
       ef_ph_load <= ef_ph_byte;
       ef_ph_sd   <= (sec_dis_i !== 1'b0);
@@ -39978,7 +41207,7 @@ module sep_fcov (
       ef_ph_sd   <= ef_ph_sd || (sec_dis_i !== 1'b0);
     end else if (ef_ph_win) begin
       ef_ph_win <= 1'b0;
-      if (ef_own_sense && !ef_ph_sd) begin
+      if (ef_own_sense && ef_ph_own && !ef_ph_sd) begin
         e = '0;
         e.ph = {ef_ph_leak, ef_ph_load};
         e.ph_v = 1'b1;
@@ -40130,8 +41359,8 @@ module sep_fcov (
       u_sep_lc_demote_hold_cg.sample(e);
       ef_sdd_pend <= 1'b0;
     end
-    if (ef_feat_ev && ef_fin_k && ef_own_stm && (ef_lc == EfProd) && (secure_tm_i === 1'b1) &&
-        !ef_sd && !ef_sig && (ef_dm != 2'b00)) begin
+    if (ef_feat_ev && ef_fin_k && ef_own_stm && ef_fv_own_stm && (ef_lc == EfProd) &&
+        (secure_tm_i === 1'b1) && !ef_sd && !ef_sig && (ef_dm != 2'b00)) begin
       e = '0;
       e.pd = ef_dm;
       e.pd_v = 1'b1;
@@ -40905,7 +42134,7 @@ module sep_fcov (
       bins class_key_locked_post_handover = {3'd7};
     }
     // 1 CMD_KEY_LOAD, 2 CMD_KEY_TRANSFER: a RESP_CMD of 3 or 4 payload
-    // words. The CMD_KEY_GENERATE and CMD_ABR_SK_TRANSFER cells are blocked
+    // words with return code 0. The CMD_KEY_GENERATE and CMD_ABR_SK_TRANSFER cells are blocked
     // (docs/SEP_FCOV.adoc).
     cp_nx_resp_payload: coverpoint v[1:0] iff (pt == 5'd2) {
       bins key_load = {2'd1}; bins key_transfer = {2'd2};
@@ -41201,6 +42430,10 @@ module sep_fcov (
       wildcard bins en1_unlocked_sram = {6'b1_010_??};
       wildcard bins en1_periph = {6'b1_011_??};
       wildcard bins en1_vrom = {6'b1_100_??};
+      // ROM_ACCESS_VIOLATION needs SRAM_EXEC_MODE.enable 1 in the same cycle
+      // (ast_km_rav_needs_exec_mode and the lemma ast_km_lockout_needs_exec_mode,
+      // hw/sys/sep/dv/formal/fpv/sby/sep_km_lockout.sby), and a cell takes its outcome only
+      // while enable holds the cell value.
       wildcard ignore_bins en0_rom_access_violation = {6'b0_???_10};
     }
     cp_ex_mode_enable: coverpoint v[1:0] iff (pt == 5'd1) {
@@ -41669,8 +42902,16 @@ module sep_fcov (
   localparam int unsigned KcpVwEffect = 9;  // sep_km_vault_wipe_cg pt 1
   localparam int unsigned KcpRomWrite = 10;  // sep_km_integrity_fault_cg pt 6
   localparam int unsigned KcpPoints = 11;
+  // Holds come from many always blocks. Each hold toggles a request bit
+  // with a nonblocking write; the release block alone owns kcp_pend and
+  // takes the toggles of the previous clock, so a hold on or before the
+  // clock of a label rise releases on that rise, in every process order.
   logic [63:0] kcp_pend[KcpPoints] = '{default: '0};
+  logic [63:0] kcp_tgl[KcpPoints] = '{default: '0};
+  logic [63:0] kcp_tgl_q[KcpPoints] = '{default: '0};
   logic [5:0] kcp_q = '0;
+  logic [5:0] kcp_rel_q = '0;
+  logic       kcp_own_q = 1'b0;
   wire [5:0] kcp_rel = 6'(km_cpu_pass) & ~kcp_q;
   // The check bits that release cell v of point p.
   function automatic logic [5:0] kcp_mask(input int unsigned p, input logic [5:0] v);
@@ -41710,7 +42951,7 @@ module sep_fcov (
   endfunction
   // Hold cell v of point p of the cpu-protect owner as pending.
   task automatic kcp_hold(input int unsigned p, input logic [15:0] v);
-    kcp_pend[p][v[5:0]] = 1'b1;
+    kcp_tgl[p][v[5:0]] <= ~kcp_tgl[p][v[5:0]];
   endtask
   task automatic kcp_sample(input int unsigned p, input logic [5:0] v);
     case (p)
@@ -41729,18 +42970,27 @@ module sep_fcov (
     endcase
   endtask
   always @(posedge clk_i) begin
-    kcp_q <= 6'(km_cpu_pass);
-    if (!km_own_cpu) begin
-      for (int p = 0; p < KcpPoints; p++) kcp_pend[p] = '0;
-    end else if (kcp_rel != '0) begin
+    kcp_q     <= 6'(km_cpu_pass);
+    kcp_rel_q <= kcp_rel;
+    kcp_own_q <= km_own_cpu;
+    // Holds of the previous clock, taken only when the window is open on that clock.
+    for (int p = 0; p < KcpPoints; p++) begin
+      if (kcp_own_q) kcp_pend[p] = kcp_pend[p] | (kcp_tgl[p] ^ kcp_tgl_q[p]);
+      kcp_tgl_q[p] = kcp_tgl[p];
+    end
+    // The label rise of the previous clock releases, then a closed window drops.
+    if (kcp_rel_q != '0) begin
       for (int p = 0; p < KcpPoints; p++) begin
         for (int v = 0; v < 64; v++) begin
-          if (kcp_pend[p][v] && ((kcp_mask(p, 6'(v)) & kcp_rel) != '0)) begin
+          if (kcp_pend[p][v] && ((kcp_mask(p, 6'(v)) & kcp_rel_q) != '0)) begin
             kcp_sample(p, 6'(v));
             kcp_pend[p][v] = 1'b0;
           end
         end
       end
+    end
+    if (!km_own_cpu) begin
+      for (int p = 0; p < KcpPoints; p++) kcp_pend[p] = '0;
     end
   end
 
@@ -41771,6 +43021,9 @@ module sep_fcov (
   logic [KmKpvSlots-1:0]
       km_ret_rd_ref0 = '0, km_ret_wr_ref0 = '0, km_ret_rd_ref1 = '0, km_ret_wr_ref1 = '0;
   logic [KmKpvSlots-1:0] km_race_armed = '0, km_race_seen = '0;
+  // An erase in flight per slot, with the slot state before its erase bit rose.
+  logic [KmKpvSlots-1:0] km_xo_pend = '0;
+  logic [2:0] km_xo_st[KmKpvSlots] = '{default: '0};
   logic [KmKpvSlots-1:0] km_tr_erased = '0, km_tr_wrote = '0;
   logic [KmKpvSlotWords-1:0] km_tr_wmask[KmKpvSlots];
   logic [KmKpvSlotWords-1:0] km_tr_have[KmKpvSlots];
@@ -41834,6 +43087,11 @@ module sep_fcov (
   function automatic logic [KmKpvSlotWordBits-1:0] km_kpv_word(logic [31:0] a);
     return KmKpvSlotWordBits'(((a - KmKpvBase) % KmKpvSlotBytes) >> 2);
   endfunction
+  // Any slot with its erase bit set in a CTRL snapshot.
+  function automatic logic km_any_erase(logic [4*KmKpvSlots-1:0] c);
+    for (int unsigned i = 0; i < KmKpvSlots; i++) if (c[4*i+2]) return 1'b1;
+    return 1'b0;
+  endfunction
   // Slot state of a CTRL value {seal, erase, lock_use, lock_write}: 0 free,
   // 1 write-locked, 2 read-locked, 3 both, 4 sealed, 5 retired, 7 other.
   function automatic logic [2:0] km_slot_state(logic [3:0] c);
@@ -41855,6 +43113,8 @@ module sep_fcov (
     logic [8:0] ow;
     logic [2:0] st;
     int unsigned nchg;
+    logic kw_same;  // no stored KPV word changed by the key write
+    logic kw_lands;  // the key write is OKAY and its stored word changed
     if (!km_rst_cold_n) begin
       km_scr_resident <= 1'b0;
       km_lock_en0_pend <= 1'b0;
@@ -41872,6 +43132,7 @@ module sep_fcov (
       km_ret_wr_ref1 <= '0;
       km_race_armed <= '0;
       km_race_seen <= '0;
+      km_xo_pend <= '0;
       km_tr_erased <= '0;
       km_tr_wrote <= '0;
       km_scr_last_v <= 1'b0;
@@ -41945,7 +43206,8 @@ module sep_fcov (
       if (kw_addr == KmCsrScrKey) begin
         if (!kwp_scr_lock && (km_scr_key_i === kw_data) && (km_own_csr || km_own_scr))
           u_sep_km_memory_boot_cg.sample(5'd1, 16'd0);
-        if (kwp_scr_lock && (km_scr_key_i === kwp_scr_key) && (km_own_csr || km_own_scr))
+        if (kwp_scr_lock && (kw_data != kwp_scr_key) && (km_scr_key_i === kwp_scr_key) &&
+            (km_own_csr || km_own_scr))
           u_sep_km_memory_boot_cg.sample(5'd1, 16'd2);
         if (km_own_scr) begin
           if (!kwp_scr_lock && kwp_scr_en && km_scr_resident)
@@ -42045,7 +43307,7 @@ module sep_fcov (
             u_sep_km_kpv_slot_cg.sample(5'd4, 16'd2);
           if (pre_c[3] && post_c[0]) u_sep_km_kpv_slot_cg.sample(5'd4, 16'd5);
           if (kw_data[1] && !pre_c[1] && post_c[1]) u_sep_km_kpv_slot_cg.sample(5'd5, 16'd0);
-          if (kw_data[3] && !pre_c[3] && post_c[3] && post_c[0])
+          if (kw_data[3] && !pre_c[3] && !pre_c[0] && post_c[3] && post_c[0])
             u_sep_km_kpv_slot_cg.sample(5'd7, 16'd0);
           if (!kw_data[3] && pre_c[3] && post_c[3]) u_sep_km_kpv_slot_cg.sample(5'd7, 16'd2);
           if (kw_data[2] && (pre_c[3] || pre_c[1] || pre_c[0]) && post_c[2])
@@ -42054,8 +43316,6 @@ module sep_fcov (
             u_sep_km_kpv_locked_access_cg.sample(5'd1, 16'd1);
           if (pre_c[0] && !pre_c[3] && kw_data[1] && !pre_c[1] && post_c[1])
             u_sep_km_kpv_locked_access_cg.sample(5'd1, 16'd2);
-          if (kw_data[2] && (st != 3'd7) && !((st == 3'd1)))
-            u_sep_km_kpv_locked_access_cg.sample(5'd0, 16'({st, 2'd2}));
           if ((s == '0) || (s == KmKpvLast)) begin
             if (st inside {3'd1, 3'd2, 3'd3})
               u_sep_km_kpv_locked_access_cg.sample(5'd4, 16'({2'd0, s == KmKpvLast}));
@@ -42080,16 +43340,33 @@ module sep_fcov (
         w = km_kpv_word(kw_addr);
         pre_c = kwp_kpv_ctrl[4*s+:4];
         st = km_slot_state(pre_c);
+        // A write lands when the stored word changed: with the scrambler on,
+        // any stored word while no slot has an erase in flight; with it off,
+        // no erase of the slot is in flight and the word at the linear index
+        // held other data before the write and holds the data after it. A
+        // refused write leaves every stored word unchanged.
+        kw_same = (km_kpv_words_i === kwp_kpv_words);
+        kw_lands = (kw_resp == KmOkay) && (kwp_kpv_scr[0] ?
+            (!kw_same && !km_any_erase(kwp_kpv_ctrl)) :
+            (!pre_c[2] &&
+             (km_kpv_words_i[32*(int'(s)*KmKpvSlotWords+int'(w))+:32] === kw_data) &&
+             (kwp_kpv_words[32*(int'(s)*KmKpvSlotWords+int'(w))+:32] !== kw_data)));
         if (km_own_kpv) begin
           u_sep_km_kpv_slot_cg.sample(5'd0, 16'(s));
           u_sep_km_kpv_slot_cg.sample(5'd1, 16'(w));
-          if (!pre_c[0] && !pre_c[3] && (kw_resp == KmOkay))
-            u_sep_km_kpv_slot_cg.sample(5'd4, 16'd1);
-          if (pre_c[1] && !pre_c[0] && !pre_c[3] && (kw_resp == KmOkay))
+          if (!pre_c[0] && !pre_c[3] && kw_lands) u_sep_km_kpv_slot_cg.sample(5'd4, 16'd1);
+          if (pre_c[1] && !pre_c[0] && !pre_c[3] && kw_lands)
             u_sep_km_kpv_slot_cg.sample(5'd5, 16'd4);
-          if ((st != 3'd7) && (st != 3'd1))
+          // A key write lands in a free or read-locked slot and is refused
+          // with SLVERR, storage unchanged, in a both-locked, sealed or
+          // retired slot (hw/ip/key_manager/doc/architecture.adoc:425-463).
+          // A key access during an erase of the slot has no defined outcome
+          // and fills no cell.
+          if (!pre_c[2] && ((st inside {3'd0, 3'd2}) ? kw_lands :
+              ((st inside {3'd3, 3'd4, 3'd5}) && (kw_resp == KmSlverr) && kw_same)))
             u_sep_km_kpv_locked_access_cg.sample(5'd0, 16'({st, 2'd1}));
-          if (pre_c[0] && (kw_resp == KmSlverr) && (km_irq_status_i[KmIrqSlverr] === 1'b1))
+          if (pre_c[0] && (kw_resp == KmSlverr) && kw_same &&
+              (kwp_irq_status[KmIrqSlverr] === 1'b0) && (km_irq_status_i[KmIrqSlverr] === 1'b1))
             u_sep_km_kpv_locked_access_cg.sample(5'd1, 16'd0);
           if ((s == '0) || (s == KmKpvLast)) begin
             if (st inside {3'd1, 3'd2, 3'd3})
@@ -42271,7 +43548,8 @@ module sep_fcov (
           u_sep_km_sideload_delivery_cg.sample(5'd0, 16'd0);
         if ((off < km_bank_ctl_off(
                 b
-            )) && (kr_data == 32'h0) && km_nx_written[{b[2:0], off[2+:5]}]) begin
+            )) && (kr_data == 32'h0) && (kr_resp == KmOkay) &&
+                km_nx_written[{b[2:0], off[2+:5]}]) begin
           logic [3:0] wi;
           logic sh;
           sh = (off[6:2] >= km_bank_words(b));
@@ -42308,7 +43586,14 @@ module sep_fcov (
             u_sep_km_kpv_slot_cg.sample(5'd1, 16'(w));
             if (!pre_c[1] && (kr_resp == KmOkay)) u_sep_km_kpv_slot_cg.sample(5'd5, 16'd1);
             if (st == 3'd4 && (kr_resp == KmOkay)) u_sep_km_kpv_slot_cg.sample(5'd7, 16'd1);
-            if (st != 3'd7) u_sep_km_kpv_locked_access_cg.sample(5'd0, 16'({st, 2'd0}));
+            // A key read answers OKAY in a free, write-locked or sealed slot
+            // and SLVERR with data 0 in a read-locked, both-locked or retired
+            // slot (hw/ip/key_manager/doc/architecture.adoc:425-463). A key
+            // access during an erase of the slot has no defined outcome and
+            // fills no cell.
+            if (!pre_c[2] && ((st inside {3'd0, 3'd1, 3'd4}) ? (kr_resp == KmOkay) :
+                ((st inside {3'd2, 3'd3, 3'd5}) && (kr_resp == KmSlverr) && (kr_data == 32'h0))))
+              u_sep_km_kpv_locked_access_cg.sample(5'd0, 16'({st, 2'd0}));
             if (pre_c[1] && (kr_resp == KmSlverr) && (kr_data == 32'h0))
               u_sep_km_kpv_locked_access_cg.sample(5'd2, 16'd0);
             // Trailing words: an unwritten word since the erase.
@@ -42344,7 +43629,18 @@ module sep_fcov (
     // ---- per-slot KPV edges (cp_kpv_erase, cp_kpv_lock_use, cp_kpv_seal,
     // cp_kpv_locked_read) ----
     for (int i = 0; i < KmKpvSlots; i++) begin
+      // cp_kpv_state_x_op erase: the state before the erase bit rises,
+      // sampled when the erase ends with the slot freed (not sealed) or
+      // retired (sealed).
+      if (!km_ctrl_q[4*i+2] && (km_kpv_ctrl_i[4*i+2] === 1'b1)) begin
+        km_xo_pend[i] <= !(km_slot_state(km_ctrl_q[4*i+:4]) inside {3'd1, 3'd7});
+        km_xo_st[i] <= km_slot_state(km_ctrl_q[4*i+:4]);
+      end
       if (km_ctrl_q[4*i+2] && (km_kpv_ctrl_i[4*i+2] === 1'b0) && km_rst_warm_n && km_rst_cold_n) begin
+        km_xo_pend[i] <= 1'b0;
+        if (km_own_kpv && km_xo_pend[i] &&
+            (km_kpv_ctrl_i[4*i+:4] === (km_ctrl_q[4*i+3] ? 4'hB : 4'h0)))
+          u_sep_km_kpv_locked_access_cg.sample(5'd0, 16'({km_xo_st[i], 2'd2}));
         km_tr_erased[i] <= 1'b1;
         km_tr_wrote[i] <= 1'b0;
         km_tr_wmask[i] <= '0;
@@ -42707,6 +44003,9 @@ module sep_fcov (
       if (ok_rsp) km_rc_ok[{cls, 1'b0}] <= 1'b1;
       else if ((gap != 2'd0) && (kr_resp == KmSlverr) && (kr_data == km_ef_gap_data(gap)))
         km_rc_ok[{cls, 1'b1}] <= 1'b1;
+      // A shadow-map read that a read-lock blocks: SLVERR with 0xBADCAB1E.
+      else if ((cls == 3'd0) && (kr_resp == KmSlverr) && (kr_data == KmBadcab))
+        km_rc_ok[{cls, 1'b1}] <= 1'b1;
     end
   end
 
@@ -42724,6 +44023,7 @@ module sep_fcov (
   logic [2:0] km_fx_cnt = '0;
   logic [3:0] km_fx_cell = '0;
   logic [1:0] km_fx_out = '0;
+  logic km_fx_mixed = 1'b0;
   logic [2:0] km_rw_cnt = '0;
   logic km_rw_err = 1'b0, km_rw_rav = 1'b0;
   wire km_fx_exec = (km_err_flags_i[3] === 1'b1);
@@ -42774,13 +44074,18 @@ module sep_fcov (
       km_st_we <= km_sram_wr && (km_sram_addr_i === 13'((km_mem_addr_i - KmSramBase) >> 2));
       km_st_viol <= (km_sram_viol_pulse_i[km_mb_region] === 1'b1);
     end
-    // Fetch target by SRAM_EXEC_MODE.enable and its outcome.
+    // Fetch target by SRAM_EXEC_MODE.enable and its outcome. The outcome
+    // takes the flags of the fetch cycle and the three after it. The cell is
+    // keyed by one enable value, so a window whose enable changes in those
+    // cycles does not sample.
     if (km_fx_cnt != 3'd0) begin
       if (km_fx_exec) km_fx_out <= 2'd1;
       else if (km_fx_rav && (km_fx_out == 2'd0)) km_fx_out <= 2'd2;
+      if ((km_fx_cnt != 3'd4) && ((km_sram_exec_mode_i === 1'b1) != km_fx_cell[3]))
+        km_fx_mixed <= 1'b1;
       if (km_fx_cnt == 3'd4) begin
         km_fx_cnt <= '0;
-        if (km_own_cpu) kcp_hold(KcpTarget, 16'({km_fx_cell, km_fx_out}));
+        if (km_own_cpu && !km_fx_mixed) kcp_hold(KcpTarget, 16'({km_fx_cell, km_fx_out}));
       end else km_fx_cnt <= km_fx_cnt + 3'd1;
     end
     tgt_v = 1'b1;
@@ -42794,6 +44099,7 @@ module sep_fcov (
       km_fx_cnt <= 3'd1;
       km_fx_cell <= {(km_sram_exec_mode_i === 1'b1), tgt};
       km_fx_out <= km_fx_exec ? 2'd1 : km_fx_rav ? 2'd2 : 2'd0;
+      km_fx_mixed <= 1'b0;
     end
     // ROM access by lockout state.
     if (km_mb_start && km_mb_rom && km_own_cpu && km_rst_warm_n) begin
@@ -42823,6 +44129,7 @@ module sep_fcov (
   // ---------------------------------------------------------------------
   logic [KmIrqBits-1:0] km_irqs_q = '0, km_rise_q = '0, km_rise_en_q = '0, km_mask_q = '0;
   logic km_cpu_irq_q = 1'b0;
+  logic km_cpu_irq_qq = 1'b0;  // the CPU line on the clock before a km_rise_q rise
   always @(posedge clk_i) begin
     logic [KmIrqBits-1:0] st, en, rise;
     for (int i = 0; i < KmIrqBits; i++) begin
@@ -42835,13 +44142,15 @@ module sep_fcov (
     km_rise_en_q <= en;
     km_mask_q <= st & en;
     km_cpu_irq_q <= (km_cpu_irq_i === 1'b1);
+    km_cpu_irq_qq <= km_cpu_irq_q;
     if ((km_own_csr || km_own_fi) && km_rst_cold_n && km_rst_warm_n)
       for (int i = 0; i < KmIrqBits; i++)
       if (rise[i]) u_sep_km_kmcsr_status_cg.sample(5'd1, 16'(i));
     if (km_own_csr && km_rst_cold_n && km_rst_warm_n) begin
       for (int i = 0; i < KmIrqBits; i++) begin
         if (km_rise_q[i]) begin
-          if (km_rise_en_q[i] && (km_cpu_irq_i === 1'b1))
+          // Enable 1: the line rises, low on the clock before the source rise.
+          if (km_rise_en_q[i] && !km_cpu_irq_qq && (km_cpu_irq_i === 1'b1))
             u_sep_km_kmcsr_status_cg.sample(5'd3, 16'({4'(i), 1'b1}));
           if (!km_rise_en_q[i] && ((st & en) == '0) && (km_cpu_irq_i === 1'b0))
             u_sep_km_kmcsr_status_cg.sample(5'd3, 16'({4'(i), 1'b0}));
@@ -43098,6 +44407,7 @@ module sep_fcov (
   logic km_push_q = 1'b0, km_sep_push_q = 1'b0;
   logic [4:0] km_src_q = '0, km_rise5_q = '0, km_en5_q = '0, km_mask5_q = '0;
   logic km_mbox_irq_q = 1'b0;
+  logic km_mbox_irq_qq = 1'b0;  // the mailbox line on the clock before a km_rise5_q rise
   logic [3:0] km_mbx_w1c_age = '0;
   logic km_sep_irq_pre = 1'b0;
   // Sources in KM_IRQ_ENABLE bit order: 0 data available, 1 write space, 2
@@ -43258,6 +44568,7 @@ module sep_fcov (
     km_en5_q <= en;
     km_mask5_q <= src & en;
     km_mbox_irq_q <= (km_cpu_mbox_irq_i === 1'b1);
+    km_mbox_irq_qq <= km_mbox_irq_q;
     // The W1C commits at the W handshake; the aggregate falls on the next clock.
     if (kx_w_hs && ((kx_wstart ? 32'(km_axi_req_i.aw.addr) : kx_waddr) == KmMbxIrqStatus))
       km_mbx_w1c_age <= 4'd1;
@@ -43267,7 +44578,8 @@ module sep_fcov (
     if (km_own_mbx && km_rst_cold_n) begin
       for (int i = 0; i < 5; i++) begin
         if (km_rise5_q[i]) begin
-          if (km_en5_q[i] && (km_cpu_mbox_irq_i === 1'b1))
+          // Enable 1: the line rises, low on the clock before the source rise.
+          if (km_en5_q[i] && !km_mbox_irq_qq && (km_cpu_mbox_irq_i === 1'b1))
             u_sep_km_mailbox_transport_cg.sample(5'd3, 16'({km_src_pt(i), 1'b1}));
           if (!km_en5_q[i] && ((src & en) == 5'h0) && (km_cpu_mbox_irq_i === 1'b0))
             u_sep_km_mailbox_transport_cg.sample(5'd3, 16'({km_src_pt(i), 1'b0}));
@@ -44710,6 +46022,9 @@ module sep_fcov (
       bins key_load[] = {5'b1100_0, 5'b1100_1};
       bins abr_sk_transfer_nonsuccess = {5'b1101_1};
       bins otp_read_lock_cold[] = {5'b1110_0, 5'b1110_1};
+      // Only mutable SRAM firmware answers CMD_SRAM_VER with success; the KM ROM
+      // returns failure, and no image the owners load serves mailbox commands
+      // from SRAM (docs/SEP_FCOV.adoc).
       ignore_bins sram_ver_success = {5'b0010_0};
     }
     cp_ret_code: coverpoint v[7:0] iff (pt == 5'd1) {
@@ -44803,6 +46118,7 @@ module sep_fcov (
   logic kq_ho_res = 1'b0, kq_ho_sk0 = 1'b0, kq_ho_ff = 1'b0;
   logic [7:0] kq_ho_kv0 = '0;
   logic [7:0] kq_ho_aw[8];  // key-path writes per bank since the handover command
+  logic [7:0] kq_ho_sw[8];  // the share writes among them (not KEY_CTRL)
   logic [7:0] kq_ho_ctl1 = '0;  // the first of them was the KEY_CTRL write
   logic [1:0] kq_mbx_fl_q = '0;
   logic kq_par_q = 1'b0;
@@ -44824,6 +46140,7 @@ module sep_fcov (
   // decoded from this copy, not from the status at the host read. A report
   // that ends before the clock after the rise decodes the live status.
   logic [KmIrqBits-1:0] kq_st_rep = '0;
+  logic [KmIrqBits-1:0] kq_en_rep = '0;  // IRQ_ENABLE on the clock of kq_st_rep
   // Fatal episode: a wipe edge or a fatal IRQ_STATUS rise, to the bit 30
   // rise.
   logic kq_ep_on = 1'b0, kq_ep_wipe = 1'b0, kq_ep_kvclr = 1'b0, kq_ep_fl = 1'b0;
@@ -44831,6 +46148,7 @@ module sep_fcov (
   logic [8:0] kq_ep_kv0 = '0;
   logic [15:0] kq_ep_sr_pre = '0, kq_ep_sr = '0;
   initial for (int i = 0; i < 8; i++) kq_ho_aw[i] = '0;
+  initial for (int i = 0; i < 8; i++) kq_ho_sw[i] = '0;
 
   // Key-path AW handshakes by bank of DEST_VALID order: {the write is to
   // KEY_CTRL of the bank, a write}. KEY_CTRL follows the two shares (8
@@ -44857,12 +46175,13 @@ module sep_fcov (
     logic has_arg, valid, rcmd, jump, gw, ofd;
     logic [2:0] ff, cls;
     logic [3:0] pr, r, rb;
-    logic [KmIrqBits-1:0] st, sw, hi_m, lo_m, ranked;
+    logic [KmIrqBits-1:0] st, sw, hi_m, lo_m, ranked, en_m;
     logic [8:0] kv;
     logic [7:0] aw, awc;
     logic [KmKpvWordBits-1:0] off;
     kq_frame_t m;
     for (int i = 0; i < KmIrqBits; i++) st[i] = (km_irq_status_i[i] === 1'b1);
+    for (int i = 0; i < KmIrqBits; i++) en_m[i] = (km_irq_enable_i[i] === 1'b1);
     for (int i = 0; i < 8; i++) kv[i] = (km_key_valid_i[i] === 1'b1);
     kv[8] = (km_sk_valid_i === 1'b1);
     // Every IRQ_STATUS source but otp_change.
@@ -44871,7 +46190,10 @@ module sep_fcov (
     {awc, aw} = kq_bank_aw(km_key_aw_valid_i, km_key_aw_ready_i, km_key_aw_addr_i);
     kq_unrec_q <= kq_unrec;
     kq_st_q <= st;
-    if (!kq_unrec_q && kq_unrec) kq_st_rep <= st;
+    if (!kq_unrec_q && kq_unrec) begin
+      kq_st_rep <= st;
+      kq_en_rep <= en_m;
+    end
     kq_rec_q <= kq_recov;
     kq_mbx_fl_q <= km_mbx_flush_i;
     jump = 1'b0;
@@ -44946,13 +46268,20 @@ module sep_fcov (
       if (rcmd && kq_id_valid(id) && (kq_ev_w2[31:8] == 24'h0)) begin
         // Every command by outcome (cp_cmd_x_outcome), the CMD_STAT word (cp_stat_recov) and the response
         // length of the key commands (cp_nx_resp_payload).
-        if (km_own_cp || km_own_ho || km_own_br)
+        // Only a frame that reaches the command handler is an outcome of its
+        // command: with the paired frame, every frame check and the gate pass;
+        // without it, the return code is not a frame-validation code.
+        if ((km_own_cp || km_own_ho || km_own_br) && (kq_ev_mv ? (kq_first(
+                m
+            ) == 3'd6) : !(rc inside {KqRcHdr, KqRcSeq, KqRcId, KqRcLen, KqRcPcrc})))
           u_sep_km_command_cg.sample(5'd0, 16'({kq_id_idx(id), rc != 8'h00}));
         if ((km_own_cp || km_own_fi) && (id == KqCmdStat) && (rc == 8'h00) && has_arg &&
             (arg[31:1] == 31'h0))
           u_sep_km_command_cg.sample(5'd3, 16'(arg[0]));
-        if (km_own_xf && (id == KqCmdLoad)) u_sep_km_secret_nonexposure_cg.sample(5'd2, 16'd1);
-        if (km_own_xf && (id == KmCmdTransfer)) u_sep_km_secret_nonexposure_cg.sample(5'd2, 16'd2);
+        if (km_own_xf && (id == KqCmdLoad) && (rc == 8'h00))
+          u_sep_km_secret_nonexposure_cg.sample(5'd2, 16'd1);
+        if (km_own_xf && (id == KmCmdTransfer) && (rc == 8'h00))
+          u_sep_km_secret_nonexposure_cg.sample(5'd2, 16'd2);
       end
       if (rcmd && kq_ev_mv) begin
         ff = kq_first(m);
@@ -44991,7 +46320,8 @@ module sep_fcov (
           if (valid && (m.id != KmCmdSramVer)) begin
             if (!kq_id_gated(m.id) && (rc == 8'h00))
               u_sep_km_cmd_reject_cg.sample(5'd0, 16'({1'b0, m.recov}));
-            if (kq_id_gated(m.id) && !m.recov) u_sep_km_cmd_reject_cg.sample(5'd0, 16'd2);
+            if (kq_id_gated(m.id) && !m.recov && (rc != KqRcFail))
+              u_sep_km_cmd_reject_cg.sample(5'd0, 16'd2);
             if (kq_id_gated(m.id) && m.recov && (rc == KqRcFail))
               u_sep_km_cmd_reject_cg.sample(5'd0, 16'd3);
           end
@@ -45173,7 +46503,9 @@ module sep_fcov (
             if (k < r) hi_m[rb] = 1'b1;
             if (k > r) lo_m[rb] = 1'b1;
           end
-          sw = kq_unrec_q ? kq_st_rep : st;
+          // A source is eligible only with status and enable set
+          // (firmware.adoc, "Interrupt Priority").
+          sw = kq_unrec_q ? (kq_st_rep & kq_en_rep) : (st & en_m);
           if (sw[kq_rank_bit(r)] && ((sw & hi_m) == '0))
             u_sep_km_kmcsr_status_cg.sample(5'd9, 16'({r, (sw & lo_m) != '0}));
           if (kq_unrec && st[kq_rank_bit(r)]) u_sep_km_fault_report_cg.sample(5'd9, 16'(r));
@@ -45304,6 +46636,7 @@ module sep_fcov (
     if (kq_ho_arm || kq_ho_pend) begin
       for (int b = 0; b < 8; b++) begin
         if (aw[b] && (kq_ho_aw[b] != 8'hFF)) kq_ho_aw[b] <= kq_ho_aw[b] + 8'd1;
+        if (aw[b] && !awc[b] && (kq_ho_sw[b] != 8'hFF)) kq_ho_sw[b] <= kq_ho_sw[b] + 8'd1;
         if (aw[b] && (kq_ho_aw[b] == 8'd0)) kq_ho_ctl1[b] <= awc[b];
       end
       // The KM flush of the handover: the inbound residue at the rise, both
@@ -45340,7 +46673,7 @@ module sep_fcov (
         // write first for a bank that held a key, the share writes, and a
         // bank that held none.
         for (int b = 0; b < 8; b++) begin
-          if ((kq_ho_aw[b] >= ((b == 3) ? 8'd24 : 8'd16)) && !kv[b]) begin
+          if ((kq_ho_sw[b] >= ((b == 3) ? 8'd24 : 8'd16)) && !kv[b]) begin
             if (kq_ho_kv0[b]) u_sep_km_vault_wipe_cg.sample(5'd5, 16'(b));
             else u_sep_km_vault_wipe_cg.sample(5'd5, 16'd8);
             if (kq_ho_kv0[b] && kq_ho_ctl1[b]) u_sep_km_sideload_delivery_cg.sample(5'd4, 16'd0);
@@ -45361,6 +46694,7 @@ module sep_fcov (
       kq_ho_kv0 <= kv[7:0];
       kq_ho_sk0 <= kv[8];
       for (int b = 0; b < 8; b++) kq_ho_aw[b] <= '0;
+      for (int b = 0; b < 8; b++) kq_ho_sw[b] <= '0;
       kq_ho_ctl1 <= '0;
     end
   end

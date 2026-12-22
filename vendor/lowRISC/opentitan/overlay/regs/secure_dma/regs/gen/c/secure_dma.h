@@ -585,7 +585,7 @@ typedef union {
 #define SECURE_DMA__ERROR_CODE__OPCODE_ERROR_bp 2
 #define SECURE_DMA__ERROR_CODE__OPCODE_ERROR_bw 1
 #define SECURE_DMA__ERROR_CODE__OPCODE_ERROR_reset 0x0
-// TRANSFER_WIDTH encodes an invalid value, TOTAL_DATA_SIZE or CHUNK_SIZE are zero, or inline hashing is not using 32-bit transfer width
+// TRANSFER_WIDTH encodes an invalid value, TOTAL_DATA_SIZE or CHUNK_SIZE are zero, inline hashing is not using 32-bit transfer width, or a start has no bytes left: the bytes already moved reach TOTAL_DATA_SIZE
 #define SECURE_DMA__ERROR_CODE__SIZE_ERROR_bm 0x8
 #define SECURE_DMA__ERROR_CODE__SIZE_ERROR_bp 3
 #define SECURE_DMA__ERROR_CODE__SIZE_ERROR_bw 1
@@ -618,7 +618,7 @@ typedef union {
         uint32_t DST_ADDR_ERROR :1;
         // Opcode is invalid.
         uint32_t OPCODE_ERROR :1;
-        // TRANSFER_WIDTH encodes an invalid value, TOTAL_DATA_SIZE or CHUNK_SIZE are zero, or inline hashing is not using 32-bit transfer width
+        // TRANSFER_WIDTH encodes an invalid value, TOTAL_DATA_SIZE or CHUNK_SIZE are zero, inline hashing is not using 32-bit transfer width, or a start has no bytes left: the bytes already moved reach TOTAL_DATA_SIZE
         uint32_t SIZE_ERROR :1;
         // The bus transfer returned an error.
         uint32_t BUS_ERROR :1;

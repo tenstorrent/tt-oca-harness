@@ -30,16 +30,17 @@ import hashlib
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from sep_km_img_h import KM_SRAM_BASE, KM_SRAM_SIZE, SRAM_REGION_BYTES
+from sep_km_img_h import KM_ROM_SIZE, KM_SRAM_BASE, KM_SRAM_SIZE, SRAM_REGION_BYTES
 from sep_seeded_rng import SepSeededRng
 
 T_SCR = "sep_km_sram_scrambler_key_rand_test"
 T_MBOX_KM = "sep_km_mailbox_km_side_rand_test"
 TESTS = (T_SCR, T_MBOX_KM)
 
-# The KM ROM holds 4096 words (architecture.adoc, Parameters: 16 KB ROM). The
-# block takes the last 256 words; an image must end below PARAM_BASE_WORD.
-ROM_WORDS = 4096
+# KM ROM words: KEY_MANAGER_ROM_SIZE, generated from the km_rom memory in
+# hw/ip/key_manager/regs/include/km_memory.rdl. The block takes the last 256
+# words; an image must end below PARAM_BASE_WORD.
+ROM_WORDS = KM_ROM_SIZE // 4
 PARAM_BASE_WORD = 0xF00
 PARAM_MAX_WORDS = ROM_WORDS - PARAM_BASE_WORD
 PARAM_MAGIC = 0x4B4D_5052
@@ -52,6 +53,8 @@ WORD_MASK = 0xFFFF_FFFF
 # word aligned. Region 0 holds the image data and is never a drawn address.
 SRAM_DRAW_LO = KM_SRAM_BASE + SRAM_REGION_BYTES
 SRAM_DRAW_HI = KM_SRAM_BASE + KM_SRAM_SIZE - 4
+# Words per mailbox FIFO: "SEP instantiates the KM with 16 words"
+# (hw/ip/key_manager/doc/architecture.adoc:265-266).
 MBOX_DEPTH = 16
 
 # A draw that cannot find a fresh value in this many tries is a generator bug.
@@ -317,7 +320,11 @@ def _mbox_plan(seed: int) -> MboxPlan:
     flush_order = list(range(MboxPlan.FLUSH_CELLS))
     rng.shuffle(flush_order)
     flush_one_fifo = [rng.getrandbits(1), rng.getrandbits(1)]
+    # Bit 4 is the inverse of bit 1: source 4 (flushed_by_sep) raises with source 1
+    # (outbound_write_space_avail) also present, so only a run that enables 4 and
+    # not 1 shows the line driven by source 4 alone.
     irq_enable_s = rng.randrange(0, 0x20)
+    irq_enable_s = (irq_enable_s & ~0x10) | ((~irq_enable_s >> 1 & 1) << 4)
     src_order = list(range(4))
     rng.shuffle(src_order)
     out_pass = [_words(rng, n) for n in (MBOX_DEPTH, 1, MBOX_DEPTH - 1, n_drawn)]

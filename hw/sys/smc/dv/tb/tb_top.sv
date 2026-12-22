@@ -1548,6 +1548,8 @@ module smc_uvm_top
         .smc_init_mem_done_o,
         .chiplet_is_primary_i       (tb_chiplet_is_primary),
         .timer_count_o              (timer_count),
+        .smc_core_reset_vector_strap_valid_i (tb_core_reset_vector_strap_valid),
+        .smc_core_reset_vector_strap_i       (tb_core_reset_vector_strap),
         .boot_stall_jtag_ovrd_i     (tb_boot_stall_jtag_ovrd_i),
         .boot_stall_jtag_val_i      (tb_boot_stall_jtag_val_i),
         .boot_stall_combined_o      (tb_boot_stall_combined_o),
@@ -1859,6 +1861,8 @@ module smc_uvm_top
         u_dut.u_smc.u_smc_cpu_wrapper.u_smc_cpu.wb_reg_pc_raw[2];
     assign tb_cpu_wb_pc3 =
         u_dut.u_smc.u_smc_cpu_wrapper.u_smc_cpu.wb_reg_pc_raw[3];
+    assign tb_cpu_core_reset_vector =
+        u_dut.u_smc.u_smc_cpu_wrapper.u_smc_cpu_ctrl_wrap.core_reset_vector_o;
     // Core 0's tile domain carries no suffix; 1-3 are _1.._3
     // (OCAH4CORECluster_DigitalTop.sv:3975-4218).
     assign tb_cpu_mcause0 = u_dut.u_smc.u_smc_cpu_wrapper.u_smc_cpu
@@ -6487,6 +6491,8 @@ module smc_uvm_top
     // inject idle-low; SEP mailbox interrupts idle; GPIO drive owned by the sequence.
     assign tb_avs_sdata_ext          = 1'b1;
     assign tb_chiplet_is_primary     = 1'b1;
+    assign tb_core_reset_vector_strap_valid = 1'b0;
+    assign tb_core_reset_vector_strap       = '0;
     assign tb_octs_sync_load_ext     = 1'b0;
     assign tb_octs_cnt_credit_ext    = 1'b0;
     assign tb_sep_mailbox_interrupts = '0;
@@ -6712,6 +6718,8 @@ module smc_dual_inst
         .smc_init_mem_done_o        (smc_init_mem_done_o),
         .chiplet_is_primary_i       (chiplet_is_primary_i),
         .timer_count_o              (),
+        .smc_core_reset_vector_strap_valid_i (1'b0),
+        .smc_core_reset_vector_strap_i       (56'h0),
         .boot_stall_jtag_ovrd_i     (1'b0),
         .boot_stall_jtag_val_i      (1'b0),
         .boot_stall_combined_o      (),

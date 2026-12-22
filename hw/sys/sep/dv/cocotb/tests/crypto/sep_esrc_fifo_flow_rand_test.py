@@ -21,8 +21,8 @@ Output FIFO):
   * A source whose ``INTR_ENABLE`` bit is 0 raises no interrupt
     (``hw/ip/entropy_source/regs/entropy_source.rdl``:168-210): with every enable bit 0,
     PIC source 16 (bit 15 of ``sep_internal_interrupts``, ``hw/sys/sep/doc/interrupts.adoc``
-    :22-24, :109-111) stays 0 while a FIFO overflow or underflow is live, and reads 1
-    when only the enable bit of that live cause is set (:191, :196).
+    :22-24, :110-112) stays 0 while a FIFO overflow or underflow is live, and reads 1
+    when only the enable bit of that live cause is set (:183, :188).
   * ``FIFO_ERROR`` is a ``level intr`` field (entropy_source.rdl:117-123): while a
     pointer-copy mismatch holds and FIFO_ERROR has set before any pop or push, a
     write-one clear does not leave it at 0.
@@ -65,9 +65,33 @@ Checkers:
                          inside read A or read B, 1 <= L(A) <= 62 and L(A) + t <= 64 (no
                          word can be discarded): L(B) == L(A) - 1 + t
                          (entropy_source.rdl FIFO_STATUS.LEVEL, FIFO_RDATA, FIFO_CTRL.ENABLE;
-                         architecture.adoc:149). Controls: CTRL-FIFO-POP-LIVE, graded
+                         architecture.adoc:149). The push_pop window at L(A) = 62 runs
+                         with CTRL.SHA256_WHITENING_ENABLE = 0, so each decorrelator
+                         output reaches the FIFO as one BIW word (entropy_source.rdl:69,
+                         architecture.adoc:116) and t can be 1 or 2; CTRL is restored
+                         after the full-FIFO window. Controls: CTRL-FIFO-POP-LIVE, graded
                          windows per L(A) class {1, mid, 62} and per kind {pop_only
-                         (t = 0), push_pop (t >= 1)}, each above 0.
+                         (t = 0), push_pop (t >= 1)}, each above 0, and a graded push_pop
+                         window at L(A) = 62 with the CTRL readback showing whitening off.
+  CHK-FIFO-POP-LIVE-FULL a window from a full FIFO with ENABLE = 1: LEVEL steered to
+                         64, read A at LEVEL 64, a bounded wait for one stream word,
+                         which the full FIFO discards, FIFO_OVERFLOW read 1
+                         (entropy_source.rdl:129: set by a write discarded while
+                         full), cleared, one FIFO_RDATA pop, FIFO_OVERFLOW read back
+                         0, no stream word from the clear's response to the pop
+                         response, at least two stream words after the pop response,
+                         read B: L(B) == 64, RPTR and WPTR each one step ahead of read A
+                         (mod 64), and FIFO_OVERFLOW == 1. Discarded words move no
+                         pointer, so read A holds until the pop; the pop leaves 63, the
+                         first later word fills the FIFO, and every other word is
+                         discarded (entropy_source.rdl:129, :265, :286-296). A try that
+                         does not reach 64, gets no word, reads FIFO_OVERFLOW 0 before
+                         the clear or 1 after the pop, or has a word between the clear
+                         and the pop is tried again, at most LIVE_TRIES times.
+                         Control: CTRL-FIFO-POP-LIVE-FULL, the FIFO reached 64,
+                         FIFO_OVERFLOW read 1 before the clear and 0 after the pop, no
+                         word came between the clear and the pop and at least two words
+                         came after the pop response.
   CHK-FIFO-ORDER         64 popped words == 64 consecutive stream words at one d in 0..8.
   CHK-FIFO-CHURN         w_k XOR w_(k-32) == C for k = 32..63; control: churn off, every word == C.
   CHK-FIFO-NOERR         FIFO_ERROR reads 0 after each leg; control: INTR_TEST sets it.
@@ -266,7 +290,8 @@ LIVE_TOP = DEPTH - 2
 LIVE_MID = DEPTH // 2
 LIVE_CLASSES = ("1", "mid", "62")
 LIVE_KINDS = ("pop_only", "push_pop")
-# Windows per (L(A) target, kind) attempt before the leg moves on (test parameter).
+# Windows per (L(A) target, kind) attempt, and full-FIFO windows, before the leg moves on
+# (test parameter).
 LIVE_TRIES = 8
 # A push_pop window holds read B until the stream is quiet for this many clocks, so a
 # burst of digest words does not overlap read B (reach only; read B is graded only
@@ -279,6 +304,13 @@ LIVE_PLAN = (
     (1, "push_pop"),
     (1, "pop_only"),
 )
+# Windows run with SHA-256 whitening off: one stream word per decorrelator output, so a
+# push_pop window from 62 can hold t <= 2 words.
+LIVE_PLAN_WORDWISE = ((LIVE_TOP, "push_pop"),)
+# Stream words the full-FIFO window waits for after its pop response: one refills the
+# FIFO and the next is discarded.
+LIVE_FULL_WORDS = 2
+SHA_ON = ENTROPY_SOURCE.fields("CTRL")["SHA256_WHITENING_ENABLE"]["bm"]
 
 # Bits of u_sep_fcov.esrc_fifo_pass, one per check of this leaf.
 ESRC_FIFO_PASS_FILL = 1 << 0  # CHK-FIFO-FILL
@@ -423,6 +455,7 @@ class sep_esrc_fifo_flow_rand_test(sep_base_test):
         "CHK-FIFO-POP",
         "CHK-FIFO-RESUME",
         "CHK-FIFO-POP-LIVE",
+        "CHK-FIFO-POP-LIVE-FULL",
         "CHK-FIFO-ORDER",
         "CHK-FIFO-CHURN",
         "CHK-FIFO-NOERR",
@@ -806,39 +839,136 @@ class sep_esrc_fifo_flow_rand_test(sep_base_test):
         enable = _get(await self._rd(ESRC_FIFO_CTRL), "FIFO_CTRL", "ENABLE")
         by_class = dict.fromkeys(LIVE_CLASSES, 0)
         by_kind = dict.fromkeys(LIVE_KINDS, 0)
-        cells: set[tuple[str, str]] = set()
         skipped = 0
-        for target, want in LIVE_PLAN:
-            cell = (_live_class(target), want)
-            for _ in range(LIVE_TRIES):
-                if cell in cells:
-                    break
-                await self._steer(target)
-                w = await self._live_window(want == "push_pop")
-                if w is None or not w["graded"]:
-                    skipped += 1
-                    continue
-                kind = "pop_only" if w["t"] == 0 else "push_pop"
-                cls = _live_class(w["l_a"])
-                by_class[cls] += 1
-                by_kind[kind] += 1
-                cells.add((cls, kind))
-                if self.chk.ok(
-                    "FIFO-POP-LIVE",
-                    enable == 1 and w["l_b"] == w["l_a"] - 1 + w["t"],
-                    enable=enable,
-                    l_a=w["l_a"],
-                    l_b=w["l_b"],
-                    t=w["t"],
-                    kind=kind,
-                    level_class=cls,
-                ):
-                    await self._fifo_pass(ESRC_FIFO_PASS_POP_LIVE)
+
+        async def run(live_plan) -> set[tuple[str, str]]:
+            nonlocal skipped
+            graded: set[tuple[str, str]] = set()
+            for target, want in live_plan:
+                cell = (_live_class(target), want)
+                for _ in range(LIVE_TRIES):
+                    if cell in graded:
+                        break
+                    await self._steer(target)
+                    w = await self._live_window(want == "push_pop")
+                    if w is None or not w["graded"]:
+                        skipped += 1
+                        continue
+                    kind = "pop_only" if w["t"] == 0 else "push_pop"
+                    cls = _live_class(w["l_a"])
+                    by_class[cls] += 1
+                    by_kind[kind] += 1
+                    graded.add((cls, kind))
+                    if self.chk.ok(
+                        "FIFO-POP-LIVE",
+                        enable == 1 and w["l_b"] == w["l_a"] - 1 + w["t"],
+                        enable=enable,
+                        l_a=w["l_a"],
+                        l_b=w["l_b"],
+                        t=w["t"],
+                        kind=kind,
+                        level_class=cls,
+                    ):
+                        await self._fifo_pass(ESRC_FIFO_PASS_POP_LIVE)
+            return graded
+
+        await run(LIVE_PLAN)
+        ctrl0 = await self._rd(ESRC_CTRL)
+        await self._wr(ESRC_CTRL, ctrl0 & ~SHA_ON)
+        ctrl_rb = await self._rd(ESRC_CTRL)
+        wordwise = await run(LIVE_PLAN_WORDWISE)
+        await self._live_full_window(enable)
+        await self._wr(ESRC_CTRL, ctrl0)
         self.chk.info("FIFO-POP-LIVE-SKIP", windows=skipped)
         for cls in LIVE_CLASSES:
             self.chk.ctrl("FIFO-POP-LIVE", by_class[cls] > 0, level_class=cls, graded=by_class[cls])
         for kind in LIVE_KINDS:
             self.chk.ctrl("FIFO-POP-LIVE", by_kind[kind] > 0, kind=kind, graded=by_kind[kind])
+        for cls, kind in ((_live_class(t), k) for t, k in LIVE_PLAN_WORDWISE):
+            self.chk.ctrl(
+                "FIFO-POP-LIVE",
+                (cls, kind) in wordwise and ctrl_rb & SHA_ON == 0,
+                level_class=cls,
+                kind=kind,
+                whitening_off=ctrl_rb & SHA_ON == 0,
+                ctrl_rb=f"0x{ctrl_rb:08x}",
+            )
+
+    async def _live_full_window(self, enable: int) -> None:
+        """CHK-FIFO-POP-LIVE-FULL: one pop from a full FIFO while the stream runs.
+
+        A try steers LEVEL to 64, takes read A and waits for one stream word, which the
+        full FIFO discards, so FIFO_OVERFLOW reads 1. The clear and the pop follow that
+        word at once, so the window between them is two register accesses, shorter
+        than the gap to the next word. A window is taken when no stream word comes from
+        the clear's response to the pop response and FIFO_OVERFLOW reads back 0 after
+        the pop, so a discard that read B sees comes after the pop.
+        """
+        level = la = lb = wa = wb = ra = rb = 0
+        ovf_set = 0
+        ovf_clr = ovf = 1
+        before = words = 0
+        tries = 0
+        taken = False
+        while not taken and tries < LIVE_TRIES:
+            tries += 1
+            ovf_set = 0
+            level = await self._steer(DEPTH)
+            la, wa, ra = _status(await self._rd(ESRC_FIFO_STATUS))
+            if level != DEPTH or la != DEPTH or not await self._next_word():
+                continue
+            ovf_set = _get(await self._rd(ESRC_INTR_STATUS), "INTR_STATUS", "FIFO_OVERFLOW")
+            if ovf_set != 1:
+                continue
+            await self._wr(ESRC_INTR_STATUS, INTR_FIFO_OVERFLOW)
+            w_clr = self.tap.words
+            await self._rd(ESRC_FIFO_RDATA)
+            w_pop = self.tap.words
+            ovf_clr = _get(await self._rd(ESRC_INTR_STATUS), "INTR_STATUS", "FIFO_OVERFLOW")
+            before = w_pop - w_clr
+            taken = ovf_clr == 0 and before == 0
+        if taken:
+            for _ in range(LIVE_FULL_WORDS):
+                if not await self._next_word():
+                    break
+            words = self.tap.words - w_pop
+            lb, wb, rb = _status(await self._rd(ESRC_FIFO_STATUS))
+            ovf = _get(await self._rd(ESRC_INTR_STATUS), "INTR_STATUS", "FIFO_OVERFLOW")
+        live = taken and words >= LIVE_FULL_WORDS
+        self.chk.ctrl(
+            "FIFO-POP-LIVE-FULL",
+            live,
+            steer_level=level,
+            l_a=la,
+            overflow_set=ovf_set,
+            overflow_clear=ovf_clr,
+            words_before_pop=before,
+            words_after_pop=words,
+            tries=tries,
+            word_bound=self._word_bound(),
+        )
+        if live and self.chk.ok(
+            "FIFO-POP-LIVE-FULL",
+            enable == 1
+            and lb == DEPTH
+            and (rb - ra) % PTR_MOD == 1
+            and (wb - wa) % PTR_MOD == 1
+            and ovf == 1,
+            enable=enable,
+            l_a=la,
+            l_b=lb,
+            rptr_delta=(rb - ra) % PTR_MOD,
+            wptr_delta=(wb - wa) % PTR_MOD,
+            overflow_set=ovf_set,
+            overflow_clear=ovf_clr,
+            words_before_pop=before,
+            words_after_pop=words,
+            fifo_overflow=ovf,
+            level_class="64",
+            kind="push_pop",
+        ):
+            await self._fifo_pass(ESRC_FIFO_PASS_POP_LIVE)
+        await self._wr(ESRC_INTR_STATUS, INTR_FIFO_OVERFLOW)
 
     # --- order leg (steps 13-15) --------------------------------------------------------
     async def _order_leg(self) -> None:

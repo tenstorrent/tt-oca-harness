@@ -31,6 +31,24 @@ minor release it updates.
 - `jtag_dmi_tdr` holds the DTMCS and DMI TDRs of a JTAG2AXI bridge;
   `jtag_dmi2axi` is the bridge core and takes the DMI TDR I/O
   (`jtag_tap_pkg::dmi_tdr_req_t`, `dmi_tdr_rsp_t`).
+- SEP Boot ROM BL1 entry record (SEP-ROM-HOFF-050 and SEP-ROM-HOFF-060). Before
+  the ICCM ECC pad and the BL1 copy, the ROM records the BL1 entry the hand-off
+  locates, and the complement of the entry a second TOC parse derives, in
+  ROM-private DCCM. The pre-hand-off self-check checks the pair twice, so it
+  runs eight checks and its expected token changes. The jump loads the record
+  once, releases the PMP rule it selects, and folds a
+  disagreeing pair into the BL1 jump address with the token, so a record changed
+  between the self-check and the jump's load faults on the first BL1 fetch
+  unless it is changed to a value in 0x9000_0000-0x9004_FFFF (#4136).
+- SMC core boot address straps: inputs `smc_core_reset_vector_strap_valid_i`
+  and `smc_core_reset_vector_strap_i[55:0]` on `smc`, `smu`,
+  `hw/top/smc_wrapper.sv` and `hw/top/smu_wrapper.sv`, with no declared
+  default. Valid 1 boots every SMC core from the vector strap; valid 0 keeps
+  `0xC004_0000`, the SMC Boot ROM. Both settle before the primary reset
+  releases and hold until it next asserts (#4535).
+- `CPU_CTRL.RESET_VECTOR_LOCK` (offset `0x38`): writing 1 makes every later
+  `RESET_VECTOR` write a no-op that completes with OKAY, until the next primary
+  reset clears it. A warm reset keeps the lock (#4535).
 
 ### Changed
 
@@ -40,6 +58,20 @@ minor release it updates.
   subtracts 1 from the divisor it computes must stop doing so; a fixed divisor
   now runs faster (twice as fast at DL = 1). DL = 0 still disables the
   transmitter and the receiver (#4475).
+- Vendored AoU pins tt-oca-harness-aou `674268e`. It brings upstream fixes for
+  the RX flit position after a mid-flit `AOU_SW_RESET`, NOP flits sent without
+  `pl_flit_cancel`, stray ReadData on the S port, split-read and ReadData FIFO
+  overruns, and FDI credit races. `AOU_TOP` gains ten 16-bit `*USER` ports,
+  reports outstanding counts per RP and drops `RX_{W,R}_FIFO_RS_EN`;
+  `AOU_CON0` drops `CREDIT_MANAGE` and `AXI_SPLIT_TR_EN`. Upstream now carries
+  the former local patches (#4542).
+- `smu` instance paths under `u_dtp`, `gen_sep` and `gen_no_sep`, and the SMU
+  AXI crossbar, inbound cut and ID-width converter instances, move under the new
+  `u_sep_dtp_wrap` (`sep_dtp_wrap`). So do the `smu` nets that only those
+  instances use, such as `sep_wdt_timer_rst_req`, `sep_lc_state`, `xbar_to_*`,
+  `sep_smn_*_axi_*` and `dtp_xtrig_*`, keeping their names. The SMC watchdog and
+  CPU JTAG reset inversions move into `sep_dtp_wrap` as well. The `smu` ports do
+  not change.
 - The DTP JTAG interface unit is `u_dtp.gen_jtag.u_jtag_intf_unit`, and the
   DTMCS and DMI TDRs of each JTAG2AXI bridge are `u_<bridge>_jtag2axi_tdr`. The
   debug-disable select register of each bridge core is
@@ -57,13 +89,58 @@ minor release it updates.
   gated override enables are 0. The TDR keeps its value, so a held override
   acts again when the level opens. The Security Disable Recovery must match the
   token before the `sep_reset_n` override can act.
+- Each SMC `RESET_VECTOR` reads the boot address the straps select until
+  software writes it, and a primary reset returns it there. While warm reset
+  is asserted the cluster's reset vector is the selected address (#4535).
+- I2C controller: clearing `CTRL.ENABLEHOST` during a transaction ends it with
+  a STOP, which raises `INTR_STATE.CMD_COMPLETE`, and `STATUS.HOSTIDLE` returns
+  to 1 after that STOP. The byte in progress and its acknowledge complete. A
+  read byte is NACKed. After an acknowledged read address or read byte, the
+  controller first reads the byte the target is sending and NACKs it. A START
+  not yet begun is not issued, and entries not yet started stay in the FMT
+  FIFO. Before, the controller released SCL and SDA with no STOP. A target that
+  commits a write at its STOP, such as an EEPROM page write, acts on the bytes
+  sent before the clear (#4481).
 
 ### Fixed
 
+- SEP `feat_ctrl_o`, `sep_fuse_dft_disable_o` and `smc_fuse_dft_disable_o`
+  were a combinational decode of the lifecycle state, the shadow fuses, the
+  DEMOTE bits and security disable, and leave the SMU as ports. The release of
+  the shadow map after every cold reset could glitch a feature enable or a fuse
+  DFT access path open for logic that samples them on another clock. Each
+  leaves `sep_lifecycle_ctrl` from a flop on `clk_i`, outside scan, one cycle
+  after the decode: `feat_ctrl_o` resets to all zeros and the fuse DFT
+  disables to 1 (#4170).
+- A single 8-byte access with AxCACHE bit 1 clear to a 32-bit SEP or SMC
+  register block answered SLVERR with read data `0xBADCAB1EBADCAB1E`, as a debug
+  system-bus read of a watchdog register pair did. The new
+  `prim_axi_to_axil_dw` narrows these paths and marks such a single beat
+  modifiable, so it is two 32-bit accesses, low word first, and is not atomic.
+  A burst keeps its AxCACHE (#4323).
+- A `CTRL.MODULE_ENABLE` clear and set with health testing enabled did not
+  restart entropy source startup health testing. The shared window counter, the
+  health-test counts and the latched mid-window failure carried over from before
+  the clear, so `MAIN_SM_STATUS.BOOT_PHASE_DONE` set, and entropy was released,
+  after less than one window of samples taken after the set. The 0-to-1
+  transition now clears them, and `BOOT_PHASE_DONE` needs one complete passing
+  window after it. `REPETITION_TEST_COUNT`, `APT_PATTERN_COUNT_1BIT`,
+  `APT_PATTERN_COUNT_2BIT` and `MARKOV_TEST_COUNTS_0` restart from their
+  cleared values at the transition (#4486).
 - The UART reception timeout stayed pending after a receive FIFO reset or a
   change of `FCR.FIFO_ENABLE`, and `IER.ERBFI` did not mask it. Both now clear
   it, and `IER.ERBFI` enables it, so `ITR.TRTI` forces it only while `ERBFI` is
   set (#4476).
+- Secure DMA: a start with no bytes left, `GO` with `INITIAL_TRANSFER` clear
+  after the chunk that completes `TOTAL_DATA_SIZE` or after `TOTAL_DATA_SIZE` is
+  lowered to the bytes already moved, moved one more beat for a copy or a
+  hardware-handshake start and set `DONE`, and for SHA-256/384/512 hung until
+  `ABORT` or changed the digest. It now ends in `ERROR_CODE.SIZE_ERROR` before
+  any read, write or SHA input, whatever the opcode (#4497).
+- The I3C controller wrote the ENTDAA Provisional ID into the DCT with
+  PID[47:32] in `PID_LO` and PID[31:0] in `PID_HI`. Vendored i3c-core now pins
+  tt-i3c-core `36206607`, which stores PID[47:16] in `PID_HI` and PID[15:0] in
+  `PID_LO` as MIPI I3C HCI Table 131 lays them out (#4422).
 
 ## [0.8.0] - 2026-12-15 (Beta)
 

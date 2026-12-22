@@ -16,7 +16,7 @@ module sep_lifecycle_ctrl #(
   localparam int unsigned DemoteOutWidth  = 2 *  DemoteWidth  // Duplicated demote output width.
 ) (
   input logic clk_i,                          // System clock.
-  input logic rst_ni,                         // Active-low reset.
+  input logic rst_ni,                         // Active-low primary reset.
 
   input logic security_disable_i,             // Security-disable status from the eFuse wrapper;
                                               // forces every feature enable on.
@@ -26,14 +26,17 @@ module sep_lifecycle_ctrl #(
 
   output sep_efuse_pkg::sep_efuse_map_lc_disable_reg_t feat_ctrl_o,  // Per-feature enable vector (1 = enabled) derived from the LC state, the SiP and
                                                                      // system disable fuses, and the DEMOTE registers; all ones while security is
-                                                                     // disabled, otherwise all zeros on an LC-state integrity error.
+                                                                     // disabled, otherwise all zeros on an LC-state integrity error;
+                                                                     // registered on clk_i and reset to all zeros.
   output sep_lifecycle_ctrl_pkg::dbg_disable_t         dbg_disable_o,  // Per-interface debug disables for the DTP, active-high (1 = disabled), registered
                                                                        // on clk_i and reset to disabled; the SEP and SMC OTP JTAG-to-AXI disables are
                                                                        // tied to 0.
-  output logic sep_fuse_dft_disable_o,        // Disables the SEP fuse DFT access path, active-high;
-                                              // no functional consumer, provided for DFT insertion.
-  output logic smc_fuse_dft_disable_o,        // Disables the SMC fuse DFT access path, active-high;
-                                              // no functional consumer, provided for DFT insertion.
+  output logic sep_fuse_dft_disable_o,        // Disables the SEP fuse DFT access path, active-high,
+                                              // registered on clk_i and reset to 1; no functional
+                                              // consumer, provided for DFT insertion.
+  output logic smc_fuse_dft_disable_o,        // Disables the SMC fuse DFT access path, active-high,
+                                              // registered on clk_i and reset to 1; no functional
+                                              // consumer, provided for DFT insertion.
   output logic [DemoteOutWidth-1:0] lcc_demote_state_1_o,    // Differentially encoded
                                                              // DEMOTE_1.demote register bit, which
                                                              // re-opens debug feature bits [23:0]
@@ -290,10 +293,27 @@ module sep_lifecycle_ctrl #(
     dbg_disable_o.sep_otp_jtag2axi = 1'b0;
   end
 
-  // DFT-inserted fuse access paths. No functional logic consumes these;
-  // They exist for an adopter's DFT insertion to connect to
-  assign sep_fuse_dft_disable_o = case_3_dis || !feat_ctrl_sec_dis_ovrd.sep_fuse_dbg;
-  assign smc_fuse_dft_disable_o = case_2_dis || !feat_ctrl_sec_dis_ovrd.smc_fuse_dbg;
+  // The feature enables and the DFT-inserted fuse access disables leave SEP through ports
+  // that adopter or DFT logic may sample on another clock, so they are registered for the
+  // same reason as dbg_disable_q_n0_scan. They reset to features disabled and fuse DFT
+  // access disabled, and stay out of scan.
+  sep_efuse_pkg::sep_efuse_map_lc_disable_reg_t feat_ctrl_q_n0_scan;
+  logic sep_fuse_dft_disable_q_n0_scan;
+  logic smc_fuse_dft_disable_q_n0_scan;
 
-  assign feat_ctrl_o = feat_ctrl_sec_dis_ovrd;
+  always_ff @(posedge clk_i or negedge rst_ni) begin
+    if (!rst_ni) begin
+      feat_ctrl_q_n0_scan            <= '0;
+      sep_fuse_dft_disable_q_n0_scan <= 1'b1;
+      smc_fuse_dft_disable_q_n0_scan <= 1'b1;
+    end else begin
+      feat_ctrl_q_n0_scan            <= feat_ctrl_sec_dis_ovrd;
+      sep_fuse_dft_disable_q_n0_scan <= case_3_dis || !feat_ctrl_sec_dis_ovrd.sep_fuse_dbg;
+      smc_fuse_dft_disable_q_n0_scan <= case_2_dis || !feat_ctrl_sec_dis_ovrd.smc_fuse_dbg;
+    end
+  end
+
+  assign feat_ctrl_o            = feat_ctrl_q_n0_scan;
+  assign sep_fuse_dft_disable_o = sep_fuse_dft_disable_q_n0_scan;
+  assign smc_fuse_dft_disable_o = smc_fuse_dft_disable_q_n0_scan;
 endmodule

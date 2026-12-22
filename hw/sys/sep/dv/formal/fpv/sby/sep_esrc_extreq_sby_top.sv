@@ -55,6 +55,16 @@ module sep_esrc_extreq_sby_top (
     else rst_seen <= rst_seen;
   end
 
+  // req_seen is 1 from the first cycle with an external request out of reset on. It is never
+  // cleared, so arst_n low with req_seen high is a reset that lands after the block has run.
+  logic req_seen;
+  initial req_seen = 1'b0;
+  always_ff @(posedge clk) begin
+    if (arst_n && (reg_out.FIFO_RDATA.req || reg_out.BIW_OBS_RDATA.req
+                   || reg_out.NOISE_OBS_RDATA.req))
+      req_seen <= 1'b1;
+  end
+
   entropy_source_reg u_entropy_source_reg (
     .clk            (clk),
     .arst_n         (arst_n),
@@ -95,7 +105,9 @@ module sep_esrc_extreq_sby_top (
     .ext_rd_ack_i  (u_entropy_source_reg.external_rd_ack),
     .dec_req_i     (u_entropy_source_reg.decoded_req),
     .dec_is_wr_i   (u_entropy_source_reg.decoded_req_is_wr),
-    .dec_is_ext_i  (u_entropy_source_reg.decoded_req_is_external)
+    .dec_is_ext_i  (u_entropy_source_reg.decoded_req_is_external),
+    .rst_n_i       (arst_n),
+    .req_seen_i    (req_seen)
   );
 
 endmodule : sep_esrc_extreq_sby_top

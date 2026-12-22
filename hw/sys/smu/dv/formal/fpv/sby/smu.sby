@@ -7,7 +7,7 @@
 # be absolute.
 # The crossbar runs on the single posedge clock clk_i, so sby's default clock abstraction holds and
 # multiclock stays off: every step is one clk_i cycle and the asynchronous reset is step-synchronous.
-# smu_axi_xbar_sby_env.sv supplies the reset model and the functional-mode DFT input.
+# smu_axi_xbar_sby_env.sv supplies the reset model and keeps both region sizes non-zero.
 # smu_axi_xbar_axi_fv_bind.sv binds the shared AXI checker on all six crossbar ports: the master
 # rules are assumed on the three initiator ports and the slave rules on the three target ports, so
 # the environment is a legal AXI master and a legal AXI subordinate and the crossbar's side of each

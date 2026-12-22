@@ -43,20 +43,22 @@ Checks:
   response. A fabric that drops the request, forwards it twice or answers
   before the port fails.
 * CHK-EXT-SHIM: the first and last byte of the shim window give no PR-EXT
-  capture for either initiator and direction. Control: the first word above the
-  shim gives a capture in the same leaf. The shim responses are logged only.
+  capture for either initiator and direction, and each SI request shows exactly
+  one PR-XEXT handshake at the issued address, so it passed the inbound filter
+  and reached the window decode. Control: the first word above the shim gives a
+  capture in the same leaf. The shim responses are logged only.
 * CHK-EXT-SHIM-BYTE: after fuse sense, the LSU and then the SI write one byte
   to a seeded lane of the shim word, each between two LSU word reads of that
   word. The read after equals the read before with only that lane replaced by
   the written byte, and no access of the leg leaves on PR-EXT
-  (``hw/sys/sep/doc/memory_map.adoc:160-165``: the shim window is forwarded
+  (``hw/sys/sep/doc/memory_map.adoc:164-169``: the shim window is forwarded
   unchanged to the SHIM). The written byte always differs from the byte it
   replaces, so the change is the positive probe. The two lanes differ, so the
   word after both legs is not the SHIM reset value. The response codes are
   logged only (``OBS-EXT-SHIM-BYTE-RESP``).
 * CHK-EXT-SHIM-BURST: an SI INCR read burst and then an SI INCR write burst,
   AxSIZE 3 and seeded AxLEN 1 to 3, at the shim window base through the
-  ``allow_burst`` entry (``doc/integrator/src/smu-sep.adoc:234-236``: SEP
+  ``allow_burst`` entry (``doc/integrator/src/smu-sep.adoc:243-245``: SEP
   routes a burst on its first address, so its later beats go to the SHIM).
   Each burst shows one PR-XEXT handshake at the issued address (it passed the
   filter into the local crossbar) and no PR-EXT request or reply beat. The
@@ -74,13 +76,15 @@ Checks:
   value, so beat 0 reached the register on its low lanes only. The W
   handshakes carry WSTRB 0xFF on beat 0 and 0xF0 on the later beats.
   The response codes and the later read beats are logged only
-  (``OBS-EXT-SHIM-BURST-RESP``): a burst to a register region may answer its
-  later beats with errors or alias (``hw/sys/sep/doc/memory_map.adoc:97-100``).
+  (``OBS-EXT-SHIM-BURST-RESP``): the later beats go to the SHIM, and
+  ``doc/integrator/src/smu-sep.adoc:234-237`` states their codes (SLVERR for an
+  address that owns no SHIM register, no alias onto a live register) as a
+  requirement on the adopter's SHIM, which is not OCAH RTL.
 * CHK-EXT-SHIM-TERM: SI INCR bursts of AxSIZE 3 at the shim window base, a read
   and a write at a seeded AxLEN 4 to 254 and at AxLEN 255, terminate. Each
   burst shows one PR-XEXT handshake at the issued address and no PR-EXT
   request or reply beat (``hw/sys/sep/doc/memory_map.adoc:97-101``: the burst
-  routes on its first address; ``:160-164``: the shim window is forwarded to
+  routes on its first address; ``:164-169``: the shim window is forwarded to
   the eFuse wrapper, not out the port). A read returns AxLEN + 1 R beats with
   RLAST on the last beat only, and a write returns exactly one B
   (``hw/sys/sep/doc/fabric.adoc:20-22``: an AXI4 fabric whose
@@ -90,8 +94,11 @@ Checks:
   write response), each
   within ``SHIM_TERM_BOUND_NS``. A settle window after the response counts
   late extra beats. The response codes are logged only
-  (``OBS-EXT-SHIM-TERM-RESP``): no SEP text states the code of a shim burst
-  whose 32-bit halves answer differently. The read data is not graded.
+  (``OBS-EXT-SHIM-TERM-RESP``): ``doc/integrator/src/smu-sep.adoc:234-237``
+  states the codes of the later beats (SLVERR for an address that owns no SHIM
+  register, no alias onto a live register) as a requirement on the adopter's
+  SHIM, which is not OCAH RTL. No SEP text states the code of one 64-bit beat
+  whose two 32-bit halves answer differently. The read data is not graded.
 * CTRL-EXT-SHIM-TERM-ISSUE (key step): the ``m_axi`` port shows exactly one AR
   or AW handshake per burst with the shim base, the issued AxLEN and AxSIZE 3,
   and a write shows AxLEN + 1 W beats with WLAST on the last only, so the leaf
@@ -110,6 +117,9 @@ Checks:
   PR-EXT request and one port reply beat before the initiator response) and,
   for the SI, CHK-EXT-REACH. The initiator's BRESP or RRESP equals the drawn
   code, and an OKAY read returns the drawn port word on the issued byte lanes.
+* CHK-EXT-PORT-ATTR: each LSU beat of the response-code leg leaves on PR-EXT
+  with the AxPROT (0b001) and AxUSER (SEP's source ID, 0xF) the LSU issued
+  (``hw/sys/sep/doc/cpu.adoc:83-84``, ``hw/sys/sep/doc/fabric.adoc:349-353``).
 * CHK-EXT-PORT-STALL: twenty SI single-beat writes, two, four, six and eight on
   IDs 0 to 3, issued at once, with BREADY held at the SI master, then twenty such
   reads with RREADY held, each at its own word of the window above the shim. Every
@@ -424,6 +434,10 @@ def _lsu_shape(addr: int, size: int, write: bool = False) -> dict:
     return {"prot": LSU_PROT, "user": SEP_SOURCE_ID, "attrs": lsu_attrs(addr, size, write=write)}
 
 
+def _hexo(v: int | None) -> str:
+    return "None" if v is None else f"0x{v:x}"
+
+
 def _strb(addr: int, size: int) -> int:
     n = 1 << size
     return ((1 << n) - 1) << (addr % BUS_BYTES)
@@ -461,6 +475,7 @@ class sep_fabric_extension_port_window_test(sep_base_test):
         "CHK-EXT-REPLY",
         "CHK-EXT-REACH",
         "CHK-EXT-PORT",
+        "CHK-EXT-PORT-ATTR",
         "CHK-EXT-SHIM",
         "CHK-EXT-BURST",
         "CHK-EXT-SHIM-BYTE",
@@ -596,6 +611,20 @@ class sep_fabric_extension_port_window_test(sep_base_test):
             want,
             got,
         )
+
+    def _check_lsu_attr(self, c: dict) -> None:
+        """CHK-EXT-PORT-ATTR: an LSU request leaves on PR-EXT with the AxPROT and AxUSER it
+        carried, LSU_PROT and SEP_SOURCE_ID (``hw/sys/sep/doc/cpu.adoc:83-84``,
+        ``hw/sys/sep/doc/fabric.adoc:349-353``)."""
+        d = "W" if c["op"] is SepAxiOp.WRITE else "R"
+        b = c["ext"][0]
+        prot, user = b.fields.get("prot"), b.fields.get("user")
+        line = (
+            f"init=LSU dir={d} issued=0x{c['addr']:08x} issued_prot=0x{LSU_PROT:x} "
+            f"port_prot={_hexo(prot)} issued_user=0x{SEP_SOURCE_ID:x} port_user={_hexo(user)}"
+        )
+        assert prot == LSU_PROT and user == SEP_SOURCE_ID, f"CHK-EXT-PORT-ATTR FAIL: {line}"
+        self.logger.info("CHK-EXT-PORT-ATTR PASS: %s", line)
 
     def _check_port(self, c: dict) -> None:
         d = "W" if c["op"] is SepAxiOp.WRITE else "R"
@@ -780,7 +809,7 @@ class sep_fabric_extension_port_window_test(sep_base_test):
             f"CHK-EXT-SHIM-BYTE FAIL: {tag} shim leg left on PR-EXT: "
             + "; ".join(b.fmt() for b in c["ext"] + c["ext_rsp"])
         )
-        # memory_map.adoc:160-165: the shim window is forwarded unchanged, so
+        # memory_map.adoc:164-169: the shim window is forwarded unchanged, so
         # only the written lane changes and it takes the written byte.
         want = (c["pre"] & ~(0xFF << (8 * lane)) & WORD32) | (c["byte"] << (8 * lane))
         assert c["byte"] != old_byte and c["post"] == want, (
@@ -850,8 +879,8 @@ class sep_fabric_extension_port_window_test(sep_base_test):
                 self._access("LSU", SepAxiOp.READ, EXT_BASE, 2),
             )
             c["after"] = after.rdata & WORD32
-        # The later beats of a burst to a register region are not stated
-        # (memory_map.adoc:97-100); the SHIM codes are adopter-owned.
+        # The later beats go to the SHIM; smu-sep.adoc:243-246 states their
+        # codes as a requirement on the adopter's SHIM, so they are logged.
         later = []
         if op is SepAxiOp.READ:
             later = [(seq.rdata >> (64 * k)) & WORD_MASK for k in range(1, axlen + 1)]
@@ -982,8 +1011,8 @@ class sep_fabric_extension_port_window_test(sep_base_test):
             "ext": ext,
             "ext_rsp": ext_rsp,
         }
-        # No SEP text states the code of a shim burst whose 32-bit halves
-        # answer differently; the SHIM codes are adopter-owned.
+        # smu-sep.adoc:234-237 states the codes of the later beats as a
+        # requirement on the adopter's SHIM, so they are logged.
         tally = {}
         for code in beats:
             name = RESP_NAME.get(code, str(code))
@@ -1019,7 +1048,7 @@ class sep_fabric_extension_port_window_test(sep_base_test):
             c["ax"][0][1],
             len(c["w_last"]) if d == "W" else "na",
         )
-        # memory_map.adoc:97-101 and :160-164: the burst routes on its first
+        # memory_map.adoc:97-101 and :164-169: the burst routes on its first
         # address to the eFuse wrapper and never leaves on the extension port.
         want_ext = 0
         seen_ext = len(c["ext"]) + len(c["ext_rsp"])
@@ -1219,6 +1248,8 @@ class sep_fabric_extension_port_window_test(sep_base_test):
                         self._access(init, op, addr, 0, data=SHIM_RESET_BYTE[addr]),
                     )
                     ext = self._since(m, "PR-EXT")
+                    ch = "aw" if op is SepAxiOp.WRITE else "ar"
+                    xext = [b.addr for b in self._since(m, "PR-XEXT", ch)]
                     self.logger.info(
                         "SHIM LOG: init=%s dir=%s addr=0x%08x resp=%s rdata=0x%x ext_seen=%d",
                         init,
@@ -1228,7 +1259,7 @@ class sep_fabric_extension_port_window_test(sep_base_test):
                         seq.rdata if op is SepAxiOp.READ else 0,
                         len(ext),
                     )
-                    shim.append((init, op, addr, len(ext)))
+                    shim.append((init, op, addr, len(ext), xext))
         r["shim"] = shim
 
         # Step 6a: one-byte shim writes, LSU then SI.
@@ -1328,17 +1359,33 @@ class sep_fabric_extension_port_window_test(sep_base_test):
         # CHK-EXT-SHIM.
         shim = r["shim"]
         next_word_seen = sum(len(c["ext"]) for c in si_cells + lsu_cells if c["cls"] == "first")
-        leaks = [(i, o.value, hex(a), n) for i, o, a, n in shim if n != 0]
+        leaks = [(i, o.value, hex(a), n) for i, o, a, n, _x in shim if n != 0]
         assert not leaks, f"CHK-EXT-SHIM FAIL: shim window requests left on PR-EXT: {leaks}"
         assert next_word_seen > 0, (
             "CHK-EXT-SHIM FAIL: the first word above the shim gave no PR-EXT capture; the "
             "control is dead"
         )
+        for init, op, addr, _n, xext in shim:
+            if init != "SI":
+                continue
+            d = "W" if op is SepAxiOp.WRITE else "R"
+            seen = [("X" if a is None else hex(a)) for a in xext]
+            assert xext == [addr], (
+                f"CHK-EXT-SHIM FAIL: init=SI dir={d} issued=0x{addr:08x} PR-XEXT {d} "
+                f"handshakes {seen}, expected exactly [0x{addr:x}]; the request did not reach "
+                "the window decode"
+            )
+            self.logger.info(
+                "CHK-EXT-SHIM PASS: init=SI dir=%s issued=0x%08X xext=0x%08X ext_seen=0",
+                d,
+                addr,
+                xext[0],
+            )
         self.logger.info(
             "CHK-EXT-SHIM PASS: first=0x%08X last=0x%08X seen=%d next_word_seen=%d requests=%d",
             EXT_BASE,
             SHIM_LAST,
-            sum(n for _i, _o, _a, n in shim),
+            sum(n for _i, _o, _a, n, _x in shim),
             next_word_seen,
             len(shim),
         )
@@ -1545,6 +1592,8 @@ class sep_fabric_extension_port_window_test(sep_base_test):
             if c["init"] == "SI":
                 self._check_reach(c)
             self._check_port(c)
+            if c["init"] == "LSU":
+                self._check_lsu_attr(c)
         for c in cells:
             d = "W" if c["op"] is SepAxiOp.WRITE else "R"
             tag = f"init={c['init']} dir={d} issued=0x{c['addr']:08x} size={c['size']}"

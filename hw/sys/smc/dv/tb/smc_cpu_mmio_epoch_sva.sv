@@ -22,10 +22,15 @@
 // The rule grades every uncore reset fall with the primary reset high,
 // whatever drives it: the RESET_CTRL drain path, the watchdog warm reset and
 // the JTAG IC_RESET fuse and warm overrides. cpu.adoc, "Reset-Domain
-// Crossing", accepts the asynchronous warm-reset path into axi_isolate on the
-// ground that a watchdog timeout is followed by a cold reset; no cold reset
-// follows an IC_RESET override, and the rule holds that path to the drain
-// statement above (LINKED-ISSUE #4254).
+// Crossing", states that the asynchronous warm-reset path does not wait for
+// the drain, so a late response can complete a later access of the restarted
+// cluster. It closes that path for the watchdog with the cold reset the
+// platform must follow it with, and for the IC_RESET overrides with the
+// override procedure of the programmer guide (dtp-programming.adoc, "IC_RESET
+// Overrides": stop the SMC CPU accesses first, or assert the cool or cold
+// override before releasing the fuse or warm override). A stale beat after an
+// IC_RESET release therefore means the stimulus broke that order; the rule
+// fails it so that a leaf cannot leave the cluster on another epoch's data.
 //
 // Same-ID responses return in request order (IHI 0022, transaction ordering),
 // so per ID the stale transactions are answered before any current one: a

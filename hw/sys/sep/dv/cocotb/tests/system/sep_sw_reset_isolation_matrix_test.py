@@ -126,6 +126,31 @@ Checkers (log shape ``CHK-<ID> PASS|FAIL: ...``):
                     fields. Control ``CTRL-SWRST-WORD-BUS``: the s_axi AR
                     handshake of that read carries exactly that shape; any
                     other shape stops the leaf.
+  CHK-SWRST-PIPE-RD pipelined leg, last: every read of the three phases below
+                    answers one OKAY R with the ID of its AR, and bits 6:0 of
+                    its data equal the fields held before the phase (the RDL
+                    reset value) or a value written in the same phase (AXI
+                    orders no read against a write: IHI 0022E A6,
+                    "Transaction Ordering").
+  CHK-SWRST-PIPE-WR pipelined leg: every write answers one OKAY B with the ID of
+                    its AW, and a 64-bit read after each phase returns the
+                    fields of the last write. The writes of a phase toggle the
+                    Key Manager field, so the last write differs from the held
+                    value and from the write before it; a write of the held
+                    value then answers OKAY and reads back before the next
+                    phase. Phase 1 holds RREADY low while twelve
+                    8-byte reads and then four 4-byte writes go out; phase 2
+                    holds BREADY low while twelve writes go out; phase 3 holds
+                    BREADY low while twelve writes and then eight reads go
+                    out. Control ``CTRL-SWRST-PIPE-P<n>``: in each phase the
+                    held response channel stalled with a response valid and
+                    the request channel named in the line waited with VALID
+                    high and READY low on ``s_axi``.
+                    ``+sep_neg_swrst_pipe=wr`` repeats the next-to-last value
+                    in the last write of phase 2 (CHK-SWRST-PIPE-WR fails on the
+                    readback); ``+sep_neg_swrst_pipe=rd`` makes one phase-3
+                    read a 4-byte read of bits 63:32, which hold no field
+                    (CHK-SWRST-PIPE-RD fails).
   CHK-SWRST-SCOPE   ``ip_rst_n[6:1]`` are stable on every cycle of the
                     reserved-only leg and the unrelated registers keep their
                     value. Control: the first subset step moves a tap.
@@ -149,8 +174,11 @@ Checkers (log shape ``CHK-<ID> PASS|FAIL: ...``):
                     the read after the release. No order or cycle bound
                     between the two edges is graded.
   CHK-ISO-NEVER     the drawn never-isolated port answers as in the memory map
-                    in the isolated window. The TRNG pass also reads the
-                    external TRNG window on every seed, graded the same way.
+                    in the isolated window: OKAY, and DECERR for the external
+                    TRNG window, which has no TRNG connected
+                    (``hw/sys/sep/doc/memory_map.adoc:91-93``). The TRNG pass
+                    also reads the external TRNG window on every seed, graded
+                    the same way.
   CHK-ISO-PAIR      in each pair pass each victim's tap falls at or after the
                     cycle its host isolate-complete bits are high,
                     and its tap rises and its isolate-complete bits fall only
@@ -297,11 +325,14 @@ from env.sep_reset_taps import (
 )
 from env.sep_seeded_rng import SepSeededRng
 from env.sep_w_lane_fill import SepWLaneFill
+from ocah_axi_vip import worst_resp
 from sep_base_test import sep_base_test
 from sep_reg_meta import AES, HMAC, KMAC, OTBN, SEP_RESET_CTRL, register_fields, sym, word_reset
+from seq_lib.sep_abr_bus_seq import AbrBusWatch
 from seq_lib.sep_abr_keygen_seq import ABR_INTR
 from seq_lib.sep_abr_mlkem_seq import MLKEM_STATUS as ABR_MLKEM_STATUS
 from seq_lib.sep_axi_access_seq import SepAxiAccessSeq, take_handshake
+from seq_lib.sep_axi_held_pipe_seq import PipeAccess, held_burst
 from seq_lib.sep_km_mailbox_seq import KM_MBOX_BASE, KM_MBOX_STATUS
 from seq_lib.sep_reset_mid_transfer_seq import (
     PROBES,
@@ -314,7 +345,7 @@ from seq_lib.sep_sram_inbound_burst_seq import capture_ax
 from seq_lib.sep_sw_reset_seq import SEP_RESET_CTRL_SW_RESET_N, SW_RESET_N_BIT
 
 TEST = "sep_sw_reset_isolation_matrix_test"
-RESP_OKAY, RESP_SLVERR = 0, 2
+RESP_OKAY, RESP_SLVERR, RESP_DECERR = 0, 2, 3
 RESP_NAME = {0: "OKAY", 1: "EXOKAY", 2: "SLVERR", 3: "DECERR", -1: "NONE"}
 # reset_controller.adoc, Isolation and Reset Sequencing, step 2.
 ISO_DATA = 0x1501_A7ED
@@ -469,16 +500,18 @@ WINDOW_REGS = {
     "trng": tuple(p.addr for p in PROBES_B["trng"]),
 }
 
-# Never-isolated ports (memory_map.adoc): name -> (address, OKAY required).
+# Never-isolated ports: name -> (address, expected response). With no external
+# TRNG connected the TRNG window is terminated with a DECERR slave
+# (hw/sys/sep/doc/memory_map.adoc:91-93).
 NEVER = {
-    "ext_trng": (sym("TRNG_REG_MAP_BASE_ADDR"), False),
-    "km_mbox": (KM_MBOX_BASE + KM_MBOX_STATUS, True),
+    "ext_trng": (sym("TRNG_REG_MAP_BASE_ADDR"), RESP_DECERR),
+    "km_mbox": (KM_MBOX_BASE + KM_MBOX_STATUS, RESP_OKAY),
     "efuse": (
         sym("SEP_EFUSE_WRAP_EFUSE_INTERFACE_CTRL_EFUSE_INTERFACE_CTRL_STATUS_REG_ADDR"),
-        True,
+        RESP_OKAY,
     ),
-    "lifecycle": (sym("SEP_LIFECYCLE_CTRL_FEAT_CTRL_REG_ADDR"), True),
-    "pool": (sym("ENTROPY_POOL_STATUS_REG_ADDR"), True),
+    "lifecycle": (sym("SEP_LIFECYCLE_CTRL_FEAT_CTRL_REG_ADDR"), RESP_OKAY),
+    "pool": (sym("ENTROPY_POOL_STATUS_REG_ADDR"), RESP_OKAY),
 }
 
 # Environment choices, clk_i cycles.
@@ -504,6 +537,15 @@ KEY_BEAT_LIST_BOUND = 200_000  # POKE list to SYNC or DONE
 N_VALUES = 4
 HOST_IDS = (1, 2, 3, 4)
 SW_ID = 0
+# Pipelined SW_RESET_N leg: phase name, held response channel, then per group
+# ("r" reads | "w" writes, count), and the request channel whose wait the control grades.
+PIPE_PHASES = (
+    ("P1", "r", (("r", 12), ("w", 4)), "ar"),
+    ("P2", "b", (("w", 12),), "aw"),
+    ("P3", "b", (("w", 12), ("r", 8)), "aw"),
+)
+PIPE_IDS = 8
+NEG_PIPE = "sep_neg_swrst_pipe"
 # The read and the write issued after the isolate request of D reads 1.
 POST_RD_ID, POST_WR_ID = 5, 6
 TXN_IDS = (*HOST_IDS, POST_RD_ID, POST_WR_ID)
@@ -985,6 +1027,8 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
         "CHK-ISO-WR-SLVERR",
         "CHK-SWRST-HOLD",
         "CHK-SWRST-WORD",
+        "CHK-SWRST-PIPE-RD",
+        "CHK-SWRST-PIPE-WR",
     )
     min_evidence = len(required_evidence)
 
@@ -1218,6 +1262,134 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
             f"readback_fields=0b{fields:07b} expect_fields=0b{expect:07b}",
         )
 
+    def _pipe_vals(self, n: int) -> list[int]:
+        """Writes of one group: the Key Manager field alternates and the last write sets it
+        opposite to the held value, so the last write differs from the value before the
+        phase and from the write before it."""
+        return [self.sw ^ (KM_BIT if (n - 1 - i) % 2 == 0 else 0) for i in range(n)]
+
+    def _pipe_group(self, phase: str, kind: str, n: int, neg: str | None) -> list[PipeAccess]:
+        if kind == "w":
+            vals = self._pipe_vals(n)
+            if neg == "wr" and phase == "P2":
+                vals[-1] = vals[-2]
+            return [
+                PipeAccess(SW, i % PIPE_IDS, 2, v.to_bytes(4, "little")) for i, v in enumerate(vals)
+            ]
+        accs = [PipeAccess(SW, i % PIPE_IDS, 3, nbytes=8) for i in range(n)]
+        if neg == "rd" and phase == "P3":
+            accs[n // 2] = PipeAccess(SW + 4, accs[n // 2].axi_id, 2, nbytes=4)
+        return accs
+
+    async def _pipe_leg(self) -> None:
+        """SW_RESET_N reads and writes pipelined on s_axi with a response channel held.
+
+        Golden: sep_reset_ctrl.rdl:10-27 (fields 6:0, sw=rw) and
+        reset_controller.adoc:94-110; one response per request with the ID of
+        the request (IHI 0022E A3.2.1, A5.3). The writes of a phase toggle the
+        Key Manager field (``_pipe_vals``); the readback after the phase equals
+        the last write, and a write of the held value then restores it before
+        the next phase. AXI orders no read against a write on the other
+        channel (IHI 0022E A6, "Transaction Ordering"), so a read of a phase
+        with writes may return the held value or any value written in that
+        phase.
+        """
+        neg = cocotb.plusargs.get(NEG_PIPE)
+        if neg is not None:
+            if neg not in ("wr", "rd"):
+                raise ValueError(f"+{NEG_PIPE}={neg}: expected wr or rd")
+            self.logger.info(
+                "INFO-NEG-CONTROL: +%s=%s; CHK-SWRST-PIPE-%s must fail", NEG_PIPE, neg, neg.upper()
+            )
+        drv = self.axi.driver
+        watch = AbrBusWatch(("s_axi",))
+        rec = watch.rec["s_axi"]
+        watch.start()
+        n_rd = n_wr = 0
+        try:
+            for phase, hold, shape, req in PIPE_PHASES:
+                groups = [self._pipe_group(phase, k, n, neg) for k, n in shape]
+                wr_vals = [self._pipe_vals(n) for k, n in shape if k == "w"]
+                want = wr_vals[-1][-1] if wr_vals else self.sw
+                legal = {self.sw} | {v for g in wr_vals for v in g}
+                ar0, aw0, r0, b0 = len(rec.ar), len(rec.aw), len(rec.r), len(rec.b)
+                rst0, bst0 = rec.r_stall_cycles, rec.b_stall_cycles
+                held = await held_burst(drv, rec, "s_axi", groups, hold=hold)
+                await self._cycles(2)
+                accs = [a for g in groups for a in g]
+                rd = [(a, ev) for a, ev in zip(accs, held.evs, strict=True) if a.data is None]
+                wr = [(a, ev) for a, ev in zip(accs, held.evs, strict=True) if a.data is not None]
+                stall = (rec.r_stall_cycles - rst0) if hold == "r" else (rec.b_stall_cycles - bst0)
+                wait = {"ar": held.ar_wait, "aw": held.aw_wait}[req]
+                ctrl = (
+                    f"phase={phase} hold={hold.upper()}READY reads={len(rd)} writes={len(wr)} "
+                    f"{hold}_stall_cycles={stall} {req}_wait_cycles={wait} "
+                    f"aw_wait={held.aw_wait} ar_wait={held.ar_wait} w_wait={held.w_wait}"
+                )
+                if stall == 0 or wait == 0:
+                    raise AssertionError(
+                        f"CTRL-MISSING SWRST-PIPE-{phase}: {ctrl} (want a held response stalled "
+                        f"with VALID high and a {req.upper()} wait on s_axi)"
+                    )
+                self.logger.info("CTRL-SWRST-PIPE-%s PASS: %s", phase, ctrl)
+
+                rd_bad = []
+                for a, ev in rd:
+                    if not ev.is_set():
+                        rd_bad.append(f"(addr=0x{a.addr:08x} id={a.axi_id} no response)")
+                        continue
+                    resp = worst_resp(getattr(ev.data, "resp", None))
+                    data = int.from_bytes(bytes(ev.data.data[: a.nbytes]), "little")
+                    if resp != RESP_OKAY or (data & SW_FIELDS) not in legal:
+                        rd_bad.append(
+                            f"(addr=0x{a.addr:08x} resp={RESP_NAME.get(resp, resp)} data=0x{data:x})"
+                        )
+                rids = sorted(r[1] for r in rec.r[r0:])
+                arids = sorted(r[1] for r in rec.ar[ar0:])
+                ok = not rd_bad and rids == arids == sorted(a.axi_id for a, _ in rd)
+                if rd:
+                    self._chk(
+                        "CHK-SWRST-PIPE-RD",
+                        ok and all(r[2] == RESP_OKAY for r in rec.r[r0:]),
+                        f"phase={phase} reads={len(rd)} rid={rids} arid={arids} "
+                        f"expect_fields={'|'.join(f'0b{v:07b}' for v in sorted(legal))} "
+                        f"bad=[{' '.join(rd_bad)}]",
+                    )
+                    n_rd += len(rd)
+                if wr:
+                    resps = [
+                        worst_resp(getattr(ev.data, "resp", None)) if ev.is_set() else -1
+                        for _, ev in wr
+                    ]
+                    bids = sorted(b[1] for b in rec.b[b0:])
+                    awids = sorted(a[1] for a in rec.aw[aw0:])
+                    rb = await self._sw_read64()
+                    restore = await self._acc(SepAxiOp.WRITE, SW, 4, self.sw)
+                    rb2 = await self._sw_read64()
+                    self._chk(
+                        "CHK-SWRST-PIPE-WR",
+                        all(r == RESP_OKAY for r in resps)
+                        and bids == awids == sorted(a.axi_id for a, _ in wr)
+                        and all(b[2] == RESP_OKAY for b in rec.b[b0:])
+                        and (rb & SW_FIELDS) == want
+                        and restore.resp_code == RESP_OKAY
+                        and (rb2 & SW_FIELDS) == self.sw,
+                        f"phase={phase} writes={len(wr)} resp={[RESP_NAME.get(r, r) for r in resps]} "
+                        f"bid={bids} awid={awids} held_fields=0b{self.sw:07b} "
+                        f"readback=0x{rb:016x} expect_fields=0b{want:07b} "
+                        f"restore_resp={RESP_NAME.get(restore.resp_code, restore.resp_code)} "
+                        f"restore_readback=0x{rb2:016x} expect_fields=0b{self.sw:07b}",
+                    )
+                    n_wr += len(wr)
+        finally:
+            watch.stop()
+        self.logger.info(
+            "INFO-SWRST-PIPE: %d reads and %d writes graded over %d phases",
+            n_rd,
+            n_wr,
+            len(PIPE_PHASES),
+        )
+
     async def _sw_read64(self) -> int:
         seq = await self._acc(SepAxiOp.READ, SW, 8)
         if seq.resp_code != RESP_OKAY:
@@ -1338,6 +1510,7 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
             if self.key_beat:
                 await self._leg_key_beat()
             await self._hold_leg()
+            await self._pipe_leg()
         finally:
             self.hold.release_all()
             await self._gate(False)
@@ -2146,17 +2319,15 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
         )
         return {"pre": pre, "amb": amb, "post": post, "bad": bad, "mapped": mapped, "vals": vals}
 
-    async def _never_read(self, port: str) -> tuple[str, int, int, bool]:
-        addr, need_okay = NEVER[port]
-        # The external TRNG window is adopter-defined; with no TRNG fitted the
-        # reference integration answers DECERR (memory_map.adoc, note 2).
+    async def _never_read(self, port: str) -> tuple[str, int, int, int]:
+        addr, exp_resp = NEVER[port]
         mon = self.env.axi_monitor
-        if not need_okay:
+        if exp_resp == RESP_DECERR:
             mon.arm_expected_decerr(1)
         seq = await self._acc(SepAxiOp.READ, addr, 4)
-        if not need_okay and seq.resp_code != 3:
+        if exp_resp == RESP_DECERR and seq.resp_code != RESP_DECERR:
             mon.release_expected_decerr(1)
-        return (port, seq.resp_code, int(seq.rdata) & 0xFFFF_FFFF, need_okay)
+        return (port, seq.resp_code, int(seq.rdata) & 0xFFFF_FFFF, exp_resp)
 
     async def _grade_pass(
         self, pd, view: PassView, host_evs, fall, rel_marks, win, baseline, other_at_rise=None
@@ -2429,14 +2600,13 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
                 + ",".join(f"{s}B@0x{a:08x}=0x{v:x}/{RESP_NAME[r]}" for s, a, v, r in wr)
                 + f" in_window={int(win['still_low'])}",
             )
-        for port, resp, data, need_okay in win["never"]:
+        for port, resp, data, exp_resp in win["never"]:
             isolated_answer = resp == RESP_SLVERR and data == ISO_DATA
-            ok = (resp == RESP_OKAY) if need_okay else not isolated_answer
             self._chk(
                 "CHK-ISO-NEVER",
-                ok and not isolated_answer and win["still_low"],
-                f"dom={d} port={port} resp={RESP_NAME[resp]} rdata=0x{data:08x} "
-                f"not_isolated_answer={int(not isolated_answer)}",
+                resp == exp_resp and not isolated_answer and win["still_low"],
+                f"dom={d} port={port} resp={RESP_NAME[resp]} exp={RESP_NAME[exp_resp]} "
+                f"rdata=0x{data:08x} not_isolated_answer={int(not isolated_answer)}",
             )
         if len(pd.victims) == 1:
             kept = 0

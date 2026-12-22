@@ -2,9 +2,9 @@
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
 """I2C0 target-mode line loopback, against a transmit FIFO that is already full.
 
-`i2c.rdl` describes `CTRL.LLPBK` in target mode as a target that "sends all
-received SDA data back out": what an external controller writes to it comes
-back on the next read.
+`i2c.rdl` describes `CTRL.LLPBK` in target mode as a target that "replays the
+data bytes it receives through its TX FIFO": what an external controller writes
+to it comes back on the next read.
 
 The loopback is driven against back-pressure. The transmit FIFO's depth is
 measured by filling it through `TXDATA` until `STATUS.TXFULL` sets; it is then
@@ -670,9 +670,9 @@ class smc_i2c_target_loopback_test_seq(SmcCsrSeq):
             f"{mismatched}: (driven, sampled) {on['samples']}"
         )
         assert read_back == LLPBK_DATA, (
-            f"with CTRL.LLPBK=1 the target must send the received SDA data back out: a "
-            f"{len(LLPBK_DATA)}-byte read after the write of {LLPBK_DATA.hex()} into an empty "
-            f"transmit FIFO returned {read_back.hex()}"
+            f"with CTRL.LLPBK=1 the target must replay the received data bytes through its TX "
+            f"FIFO: a {len(LLPBK_DATA)}-byte read after the write of {LLPBK_DATA.hex()} into an "
+            f"empty transmit FIFO returned {read_back.hex()}"
         )
         self._chk(
             "CHK-I2C1-LLPBK-ECHO",
@@ -682,9 +682,9 @@ class smc_i2c_target_loopback_test_seq(SmcCsrSeq):
             f"followed returned {read_back.hex()}, the written bytes in order; DUT SDA pull-down "
             f"on the written data bits {on['dut_low']}, observed acknowledge bits {on['acks']} "
             f"(0 = ACK) and ACQ entries (SIGNAL, ABYTE) "
-            f"{[(s, f'0x{b:02x}') for s, b in on_entries]} logged, not compared: whether LLPBK "
-            f"drives the received data back onto SDA during the write is a question for the I2C "
-            f"owner (the RDL says the target sends all received SDA data back out)",
+            f"{[(s, f'0x{b:02x}') for s, b in on_entries]} logged, not compared (the RDL says "
+            f"the target replays the received bytes through its TX FIFO and does not drive them "
+            f"back onto SDA during the write)",
         )
 
         off = await self._target_write("S2_LLPBK_OFF", False)

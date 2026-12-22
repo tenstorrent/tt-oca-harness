@@ -241,6 +241,31 @@ CTRL-CI-ATTR-ISSUE: each of these requests shows its AxSIZE and its step's
 AxLOCK, AxCACHE, AxQOS, AxREGION and AxPROT on the AW or AR handshake of the
 m_axi pins.
 
+CHK-CI-WIDE-NONMOD: a 64-bit single beat (AxSIZE 3, AxLEN 0) with AxCACHE 0,
+which is not modifiable, reaches each 32-bit register block behind a 64-to-32
+narrowing as two 32-bit accesses, one per register, and answers OKAY
+(``hw/sys/sep/doc/crypto.adoc:88-91``, ``watchdog.adoc:19`` and
+``dma.adoc:60-61``: each single-beat access is marked modifiable, so a 64-bit
+access to a register pair is two 32-bit accesses; ``spi.adoc:54``: an 8-byte
+access is split into two 4-byte accesses; ``adams_bridge.adoc:68-69`` and
+``hw/ip/efuse/doc/architecture.adoc:32``: a 64-bit access is two 32-bit
+accesses, low word first).
+One read-write register pair per narrowing that m_axi reaches: KMAC
+``PREFIX_1``/``PREFIX_2`` (crypto interconnect), ``EFUSE_PROGRAM_REQ_TIMEOUT``/
+``EFUSE_PROGRAM_ADDR`` (eFuse wrapper), the Adams Bridge global and error
+interrupt enables (ABR wrapper), ``WDOG_BARK_THOLD``/``WDOG_BITE_THOLD``
+(watchdog), ``SRC_ADDR_LO``/``SRC_ADDR_HI`` (secure DMA) and ``CONFIGOPTS``/
+``CSID`` (SPI host). Per pair, a write of two drawn words answers OKAY and the
+CPU-LSU master then reads each word back in its own register under the
+read-write mask; after the LSU writes two other drawn words, a read answers OKAY
+with them in their halves. Each drawn word differs, under the read-write mask,
+from the value its register held and from the other word of the pair, so a
+dropped half, a stale half or a swapped half fails. The pair is restored.
+CTRL-CI-WIDE-ISSUE: each of these requests shows AxSIZE 3, AxCACHE 0 and
+AxPROT 0b010 on the AW or AR handshake of the m_axi pins. CTRL-CI-WIDE-LSU:
+every LSU read of the leg answers OKAY, the LSU loads read back, and each pair
+admits two distinguishable drawn words; a miss fails the leaf (CTRL-MISSING).
+
 TRNG window passthrough. Every check above runs with the reference DECERR slave
 on the TRNG AXI-Lite port. After them the bench TRNG responder answers that port
 (the SEP input ``ext_trng_axil_resp_i``, docs/SEP_TB_ARCH.adoc): the leaf sets
@@ -259,7 +284,7 @@ CHK-TRNG-REPLY: a single-beat (AxSIZE 2) read and a single-beat write, each
 answered OKAY, SLVERR and DECERR at the port, reach the port as exactly one
 AXI-Lite access with exactly one reply beat, and the initiator receives the
 port code. SEP does not decode offsets inside the window
-(``doc/integrator/src/smu-sep.adoc:209-211``), so the address of that port
+(``doc/integrator/src/smu-sep.adoc:218-220``), so the address of that port
 access carries the issued window offset in its low 12 bits (the 4 KiB
 aperture). Besides the drawn offsets, every run issues a read and a write at
 the first word (offset 0x000), the last word (0xFFC) and one drawn interior
@@ -370,7 +395,7 @@ _RESP_NAME = {
 }
 
 _TRNG_BASE = sym("TRNG_REG_MAP_BASE_ADDR")
-# Size of the TRNG aperture (4 KiB, doc/integrator/src/smu-sep.adoc:209); the
+# Size of the TRNG aperture (4 KiB, doc/integrator/src/smu-sep.adoc:218); the
 # port address carries the window offset in these low bits.
 _TRNG_SIZE = sym("TRNG_REG_MAP_SIZE")
 _TRNG_OFF_MASK = _TRNG_SIZE - 1
@@ -478,6 +503,22 @@ _CI_NARROW_SHAPES = ((0, 1), (0, 3), (1, 2))
 # (AxSIZE, byte offset) of each sub-word write.
 _CI_WSTRB_SHAPES = ((0, 0), (0, 1), (0, 2), (0, 3), (1, 2))
 _CI_ATTR_SALT = 0x4349_4154
+_CI_WIDE_SALT = 0x4349_5744
+# One 8-byte aligned pair of read-write registers behind each 64-to-32
+# narrowing m_axi reaches: (label, address of the lower register).
+_CI_WIDE_PAIRS = tuple(
+    (label, RegBlock(blk).addr(reg))
+    for label, blk, reg in (
+        ("kmac", "KMAC", "PREFIX_1_"),
+        ("efuse", "SEP_EFUSE_WRAP_EFUSE_INTERFACE_CTRL", "EFUSE_PROGRAM_REQ_TIMEOUT"),
+        ("abr", "ABR_INTR_BLOCK_RF", "GLOBAL_INTR_EN_R"),
+        ("wdt", "WDT_TIMER", "WDOG_BARK_THOLD"),
+        ("dma", "SECURE_DMA", "SRC_ADDR_LO"),
+        ("spi", "SPI_CONTROLLER", "CONFIGOPTS"),
+    )
+)
+# AxPROT of the wide accesses: bit 1 set, which inbound-filter entries 0 to 3 match.
+_CI_WIDE_PROT = 0b010
 # Read-write crypto-port registers of the ID and attribute accesses. Every
 # field is sw=rw with no hardware write in the RDL, so a read returns the last
 # written value under the mask.
@@ -1160,6 +1201,21 @@ class sep_fabric_deadspace_decode_test(sep_base_test):
             wdt.base,
             wdt.dead_hi - 1,
         )
+        for entry, name in ((2, "secure_dma"), (3, "spi_controller")):
+            win = cfg.windows[name]
+            await filt.program_rule(
+                SepInboundFilterCfg(entry=entry, allow_addr=win.base),
+                read_allowed=True,
+                write_allowed=True,
+                end_addr=win.dead_hi - 1,
+            )
+            self.logger.info(
+                "inbound filter entry %d allows the %s window 0x%08x..0x%08x r+w",
+                entry,
+                name,
+                win.base,
+                win.dead_hi - 1,
+            )
         bus = SepCryptoIcBus(self).start()
         try:
             await self._ci_held(bus, cfg, dead, snaps, rng)
@@ -1168,12 +1224,13 @@ class sep_fabric_deadspace_decode_test(sep_base_test):
             await self._ci_wstrb(bus, cfg, dead, snaps)
             await self._ci_lsu_id(cfg, dead, snaps)
             await self._ci_attr(bus, cfg)
+            await self._ci_wide(bus, cfg, dead)
         finally:
             try:
                 await bus.stop()
             finally:
-                await filt.disable_entry(0)
-                await filt.disable_entry(1)
+                for entry in range(4):
+                    await filt.disable_entry(entry)
 
     def _ci_window_expect(self, win, addr: int, op: str, size: int) -> tuple[int, int | None]:
         """Code and read data the memory map states for a dead-span access."""
@@ -1684,6 +1741,104 @@ class sep_fabric_deadspace_decode_test(sep_base_test):
             "read returned the last written value: %s",
             len(results),
             "; ".join(r.fmt() for r in results),
+        )
+
+    async def _ci_wide(self, bus: SepCryptoIcBus, cfg: SepDeadspaceCfg, dead: SepDeadspace) -> None:
+        """CHK-CI-WIDE-NONMOD: a 64-bit AxCACHE 0 single beat is two 32-bit register accesses.
+
+        Each register block behind a 64-to-32 narrowing takes a single beat
+        wider than its registers as two 32-bit accesses, and marks it
+        modifiable to do so (``hw/sys/sep/doc/crypto.adoc``,
+        ``watchdog.adoc``, ``dma.adoc``, ``spi.adoc``,
+        ``hw/ip/efuse/doc/architecture.adoc``). The CPU-LSU master is the
+        independent path: it reads each word after the m_axi write and loads
+        the words the m_axi read must return.
+        """
+        rng = SepSeededRng(cfg.seed ^ _CI_WIDE_SALT)
+        kw = {"prot": _CI_WIDE_PROT, "attrs": {"cache": 0}}
+        results = []
+
+        async def lsu_read(addr: int, what: str) -> int:
+            resp, data, timed_out = await dead._access(SepAxiOp.READ, addr)
+            if timed_out or resp != RESP_OKAY:
+                msg = (
+                    f"CTRL-CI-WIDE-LSU FAIL: CTRL-MISSING LSU {what} read 0x{addr:08x} "
+                    f"resp={resp} timed_out={timed_out}"
+                )
+                self.logger.error(msg)
+                raise AssertionError(msg)
+            return data
+
+        for label, lo in _CI_WIDE_PAIRS:
+            masks = (word_rw_mask(lo), word_rw_mask(lo + 4))
+            held = [await lsu_read(lo + 4 * k, f"{label} held") for k in (0, 1)]
+            words = self._ci_wide_words(rng, masks, held)
+            res = await bus.issue(
+                CiReq(
+                    "w",
+                    lo,
+                    3,
+                    (words[1] << 32) | words[0],
+                    0,
+                    RESP_OKAY,
+                    None,
+                    f"{label}-wide-w",
+                    **kw,
+                )
+            )
+            results.append(res)
+            got = [await lsu_read(lo + 4 * k, f"{label} landed") for k in (0, 1)]
+            landed = [g & m for g, m in zip(got, masks)]
+            self._grade(
+                not res.fail() and landed == list(words),
+                "CHK-CI-WIDE-NONMOD",
+                f"{res.fmt()} LSU read-back lo=0x{got[0]:08x} hi=0x{got[1]:08x} under masks "
+                f"0x{masks[0]:08x}/0x{masks[1]:08x}, expected OKAY and lo=0x{words[0]:08x} "
+                f"hi=0x{words[1]:08x}",
+                False,
+            )
+            loaded = self._ci_wide_words(rng, masks, words)
+            for k in (0, 1):
+                await dead._access(SepAxiOp.WRITE, lo + 4 * k, wdata=loaded[k])
+            check = [await lsu_read(lo + 4 * k, f"{label} loaded") & masks[k] for k in (0, 1)]
+            if check != list(loaded):
+                msg = (
+                    f"CTRL-CI-WIDE-LSU FAIL: CTRL-MISSING {label} LSU load read "
+                    f"0x{check[0]:08x}/0x{check[1]:08x}, wrote 0x{loaded[0]:08x}/0x{loaded[1]:08x}"
+                )
+                self.logger.error(msg)
+                raise AssertionError(msg)
+            res = await bus.issue(CiReq("r", lo, 3, 0, 0, RESP_OKAY, None, f"{label}-wide-r", **kw))
+            results.append(res)
+            data = 0 if res.data is None else res.data
+            halves = [data & masks[0], (data >> 32) & masks[1]]
+            self._grade(
+                not res.fail() and halves == list(loaded),
+                "CHK-CI-WIDE-NONMOD",
+                f"{res.fmt()} halves under masks lo=0x{halves[0]:08x} hi=0x{halves[1]:08x}, "
+                f"expected OKAY and lo=0x{loaded[0]:08x} hi=0x{loaded[1]:08x} (LSU-loaded)",
+                False,
+            )
+            for k in (0, 1):
+                await dead._access(SepAxiOp.WRITE, lo + 4 * k, wdata=held[k])
+        self._ci_issue_ctl("CTRL-CI-WIDE-ISSUE", "64-bit AxCACHE 0", results)
+
+    @staticmethod
+    def _ci_wide_words(rng: SepSeededRng, masks: tuple[int, int], prev) -> tuple[int, int]:
+        """Two words under ``masks`` that each differ from ``prev`` and from the
+        other word seen through the other register's mask."""
+        for _ in range(1024):
+            w = tuple(rng.getrandbits(32) & m for m in masks)
+            if (
+                w[0] != prev[0] & masks[0]
+                and w[1] != prev[1] & masks[1]
+                and w[0] != w[1] & masks[0]
+                and w[1] != w[0] & masks[1]
+            ):
+                return w
+        raise AssertionError(
+            f"CTRL-CI-WIDE-LSU FAIL: CTRL-MISSING no distinguishable word pair under masks "
+            f"0x{masks[0]:08x}/0x{masks[1]:08x}"
         )
 
     def _trng_drive_idle(self) -> None:

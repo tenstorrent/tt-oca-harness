@@ -117,7 +117,7 @@ With `CFG.JTAG_ENABLE=0` (`ExtJtagCfg`, `ExtJtagNoSepCfg`) the SMU holds no TAP:
 |`smc_efuse_bank_ctrl_resp_i` |`smc_pkg::smc_axil_32_32_resp_t` |Input |- |SMC eFuse bank control AXI-Lite response. |eFuse shim |N/A
 |`smc_efuse_shim_command_req_o` |`smc_efuse_pkg::fuse_command_req_t` |Output |- |SMC eFuse command interface request. |eFuse shim |N/A
 |`smc_efuse_shim_command_resp_i` |`smc_efuse_pkg::fuse_command_resp_t` |Input |- |SMC eFuse command interface response. |eFuse shim |N/A
-|`smc_shadow_regs_o` |`smc_efuse_pkg::efuse_map_t` |Output |- |SMC eFuse shadow register output. |External systems |N/A
+|`smc_shadow_regs_o` |`smc_efuse_pkg::efuse_map_t` |Output |- |SMC eFuse shadow register output. Shadow-map word _n_ (byte offset 4__n__ in `SMC_EFUSE_MAP`) is bits `[32n+31:32n]`. |External systems |N/A
 |`smc_supplementary_shadow_regs_o` |`logic [N-1:0][31:0]` |Output |32 × max(1, `CFG.SMC_SUPPLEMENTARY_FUSE.WORDS`) |SMC supplementary fuse shadow registers; one word tied to zero with no supplementary region. |Adopter logic |Leave open if unused
 
 |`pll_clk_obs_i` |`logic` |Input |1 |PLL clock observation input. |PLL shim |N/A
@@ -164,7 +164,7 @@ With `CFG.JTAG_ENABLE=0` (`ExtJtagCfg`, `ExtJtagNoSepCfg`) the SMU holds no TAP:
 |`isolate_req_ack_i` |`logic` |Input |`[31:0]` |Isolation acknowledge from 32 subsystems; bit i high ends the isolation sequence's wait for subsystem i. Lower it before `isolate_req_o[i]` falls. |Subsystems |Tie to '0 if unused
 |`isolate_req_o` |`logic` |Output |`[31:0]` |Isolation request output for 32 subsystems. |Subsystems |N/A
 |`ss_reset_complete_i` |`logic` |Input |`[31:0]` |Subsystem reset completion status. |Subsystems |32'hFFFFFFFF
-|`ss_config_o` |`logic` |Output |`[31:0]` |Subsystem configuration output. |Subsystems |N/A
+|`ss_config_o` |`logic` |Output |`[31:0]` |Subsystem configuration output; the `SS_CONFIG` register itself. `SS_CONFIG_LOCK` blocks writes and does not gate the output. Resets to 0 with the primary reset. |Subsystems |N/A
 |`ss_reset_ctrl_o` |`smc_reset_unit_pkg::reset_ctrl_t` |Output |`[31:0]` |Subsystem reset control output array. |Subsystems |N/A
 |`sync_irq_o` |`logic` |Output |1 |Software-controlled global synchronisation bit (`SYNC_REG.sync` in the SMC reset unit). Not an interrupt aggregate output. |External systems |N/A
 |`gpio_interrupt_o` |`logic` |Output |`[NumGpioWraps-1:0]` |Raw GPIO interrupt vector from the padring, one bit per GPIO wrap (bonded + unbonded). Passed through from SMC. Software reads GPIO status registers to identify the interrupt source. |SMC → external consumers |N/A, leave floating if unused
@@ -188,6 +188,8 @@ With `CFG.JTAG_ENABLE=0` (`ExtJtagCfg`, `ExtJtagNoSepCfg`) the SMU holds no TAP:
 |`smc_disable_sram_auto_init_i` |`logic` |Input |1 |Disable SRAM automatic initialization. |Control logic |1'b0
 |`smc_init_mem_done_o` |`logic` |Output |1 |Memory initialization completion signal. |Control logic |N/A
 |`chiplet_is_primary_i` |`logic` |Input |1 |Chiplet is primary (for System Timer OCTS). |`PRIMARY_CHIPLET` configuration strap |N/A
+|`smc_core_reset_vector_strap_valid_i` |`logic` |Input |1 |Core boot address select for all four cores: 1 takes `smc_core_reset_vector_strap_i`, 0 takes `0xC004_0000`. Settles before primary reset releases and holds until it next asserts. |Integration strap |1'b0
+|`smc_core_reset_vector_strap_i` |`logic` |Input |`[55:0]` |Core boot address for all four cores while `smc_core_reset_vector_strap_valid_i` is 1; bit 0 is ignored. Held like the valid; unused while it is 0. |Integration strap |56'h0
 |`timer_count_o` |`logic` |Output |`[63:0]` |64-bit system timer count output (OCTS). |External systems |N/A
 
 |`trace_mem_req_o` |`dfd_trace_mem_pkg::SinkMemPktIn_s` |Output |`[TRC_RAM_INSTANCES-1:0]` |Trace memory interface requests. |Trace memory |N/A
@@ -233,7 +235,7 @@ With `CFG.JTAG_ENABLE=0` (`ExtJtagCfg`, `ExtJtagNoSepCfg`) the SMU holds no TAP:
 |`sep_cpu_trace_o` |`sep_pkg::sep_cpu_trace_t` |Output |- |SEP CPU trace output. |Trace infrastructure |N/A
 |`sep_lockstep_ctrl_i` |`sep_pkg::sep_lockstep_ctrl_t` |Input |- |SEP CPU lockstep controls, passed through to the SEP. Inert unless the SEP core is built with `RV_LOCKSTEP_ENABLE`. |Chip-level RAS control |Tie to '0 if unused
 |`sep_lockstep_status_o` |`sep_pkg::sep_lockstep_status_t` |Output |- |SEP CPU lockstep status. Reads 0 when the SEP is absent (`CFG.SEP=0`) or the core is built without `RV_LOCKSTEP_ENABLE`. |Chip-level RAS aggregation |N/A
-|`feat_ctrl_o` |`sep_efuse_pkg::sep_efuse_map_lc_disable_reg_t` |Output |- |SEP lifecycle feature-control vector (1 = enabled); its reserved bits gate adopter features. All ones when `CFG.SEP=0`. |External lifecycle logic |N/A
+|`feat_ctrl_o` |`sep_efuse_pkg::sep_efuse_map_lc_disable_reg_t` |Output |- |SEP lifecycle feature-control vector (1 = enabled); its reserved bits gate adopter features. Registered on the SEP clock, reset to all zeros, excluded from scan. All ones when `CFG.SEP=0`. |External lifecycle logic |N/A
 |`lcc_demote_state_1_o` |`logic` |Output |`[1:0]` |SEP lifecycle demote state 1. |External lifecycle logic |N/A
 |`lcc_demote_state_2_o` |`logic` |Output |`[1:0]` |SEP lifecycle demote state 2. |External lifecycle logic |N/A
 |`sep_fuse_sense_done_o` |`logic` |Output |1 |SEP fuse sense done output. |System integration |N/A

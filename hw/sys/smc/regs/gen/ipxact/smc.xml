@@ -1578,9 +1578,10 @@ ignored. Cleared only by the cold reset; survives the cool reset.</ipxact:descri
           <ipxact:field>
             <ipxact:name>isolate_req_flr_reset_counter_value</ipxact:name>
             <ipxact:description>Isolation sequence hold M: the number of reference clock cycles cool_reset_n stays
-asserted. A value of 0 prevents the sequence from starting, whatever
-ISOLATE_REQ_FLR_COUNTER_VALUE holds. Cleared only by the cold reset; survives the
-cool reset.</ipxact:description>
+asserted. While it is 0 a trigger still sets ISOLATE_REQ_SMC_REG, so the isolation
+requests are raised, but no timeout count runs and no cool reset is asserted,
+whatever ISOLATE_REQ_FLR_COUNTER_VALUE holds. Cleared only by the cold reset;
+survives the cool reset.</ipxact:description>
             <ipxact:bitOffset>0</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -3685,10 +3686,19 @@ when the controller addresses this target.</ipxact:description>
             <ipxact:field>
               <ipxact:name>ENABLEHOST</ipxact:name>
               <ipxact:description>Global control: configures this device's operating mode.
-* `ENABLEHOST = 1` and `ENABLETARGET = 0` — Controller Mode
-* `ENABLEHOST = 0` and `ENABLETARGET = 1` — Target Mode
-* `ENABLEHOST = 1` and `ENABLETARGET = 1` — Hybrid Mode
-* `ENABLEHOST = 0` and `ENABLETARGET = 0` — Monitor Mode</ipxact:description>
+ * `ENABLEHOST = 1` and `ENABLETARGET = 0` — Controller Mode
+ * `ENABLEHOST = 0` and `ENABLETARGET = 1` — Target Mode
+ * `ENABLEHOST = 1` and `ENABLETARGET = 1` — Hybrid Mode
+ * `ENABLEHOST = 0` and `ENABLETARGET = 0` — Monitor Mode
+
+Clearing `ENABLEHOST` stops the controller from starting Controller TX FIFO
+entries; entries not yet started stay in the FIFO. A transaction already open
+ends with a STOP the controller drives, which raises `INTR_STATE.CMD_COMPLETE`:
+the byte in progress and its acknowledge complete, a read byte is NACKed, and a
+START or repeated START not yet begun is not issued. `STATUS.HOSTIDLE` returns
+to `1` after the STOP. Keep `ENABLEHOST` at `0` until `STATUS.HOSTIDLE` reads
+`1`, then write `FIFO_CTRL.FMTRST` and `FIFO_CTRL.RXRST` and clear
+`CONTROLLER_EVENTS` before setting it again.</ipxact:description>
               <ipxact:bitOffset>0</ipxact:bitOffset>
               <ipxact:resets>
                 <ipxact:reset>
@@ -3716,10 +3726,21 @@ when the controller addresses this target.</ipxact:description>
             </ipxact:field>
             <ipxact:field>
               <ipxact:name>LLPBK</ipxact:name>
-              <ipxact:description>Global control: enables line loop-back. In Controller Mode, the internal logic
-sees the `smbalert_ni` input as deasserted. In Target Mode, this target sends
-all received SDA data back out, and the internal logic sees received data as
-all 1's.</ipxact:description>
+              <ipxact:description>Global control: enables line loop-back. While this bit is set, the `smbsus_no`
+and `smbalert_no` outputs are held high (deasserted), whatever `SMBUS_CTRL`
+holds.
+ * With `ENABLEHOST = 1` (Controller or Hybrid Mode), the internal logic sees
+   the `smbalert_ni` input as deasserted.
+ * With `ENABLETARGET = 1` (Target or Hybrid Mode), this target replays the
+   data bytes it receives through its TX FIFO. When an ordinary data byte
+   (`ACQDATA.SIGNAL = 0x0`) reaches the head of the ACQ FIFO, it moves into the
+   TX FIFO as soon as the TX FIFO has space, and waits in the ACQ FIFO until
+   then. Every other ACQ FIFO entry is popped and discarded. The next read
+   transfer returns the replayed bytes after any bytes already in the TX FIFO.
+   Writes to `TXDATA` are ignored. The received bytes are not altered, and the
+   target does not drive them back onto SDA during the write. Reading `ACQDATA`
+   still pops the ACQ FIFO, and a data byte popped while the TX FIFO is full is
+   not replayed.</ipxact:description>
               <ipxact:bitOffset>2</ipxact:bitOffset>
               <ipxact:resets>
                 <ipxact:reset>
@@ -3911,7 +3932,8 @@ in bus mode), reported as `CONTROLLER_EVENTS.BUS_TIMEOUT`, or when
             </ipxact:field>
             <ipxact:field>
               <ipxact:name>HOSTIDLE</ipxact:name>
-              <ipxact:description>Controller Mode status: Controller FSM idle.</ipxact:description>
+              <ipxact:description>Controller Mode status: the controller is idle: it drives neither SCL nor SDA
+and has no transaction open.</ipxact:description>
               <ipxact:bitOffset>3</ipxact:bitOffset>
               <ipxact:resets>
                 <ipxact:reset>
@@ -4727,13 +4749,31 @@ signal(s):
  * `0x2` - The entry is a STOP condition following ACKed data bytes.
  * `0x3` - The entry is an address byte preceded by a repeated START.
  * `0x4` - The entry is a NACKed data byte.
- * `0x5` - The entry is an address byte preceded by a (repeated) START.
-           However, the data bytes that followed this address byte were
-           NACKed.
+ * `0x5` - The entry is an address byte preceded by a (repeated) START, which
+           this target refused while stretching the clock because the ACQ
+           FIFO had too little room (fewer than three free entries): the
+           Stretch Timeout (`TARGET_TIMEOUT_CTRL`) expired before room
+           appeared. If fewer than two entries are free when it expires, no
+           entry is written. With `CTRL.NACK_ADDR_AFTER_TIMEOUT = 0` the
+           address byte was ACKed, and this target then NACKs the data bytes
+           of a write, or releases SDA during a read, until the transaction
+           ends; this entry is written only with
+           `CTRL.ACQ_START_STOP_EN = 1`. With
+           `CTRL.NACK_ADDR_AFTER_TIMEOUT = 1` the address byte itself was
+           NACKed, and this entry is written whatever
+           `CTRL.ACQ_START_STOP_EN` holds.
  * `0x6` - Error. A transaction preceding ended abnormally, for example, due to
            an unexpected STOP condition, a Bus or Stretch Timeout, a software
            NACK, a lost arbitration, or a controller that released SCL before
            `TIMING3.THD_DAT` elapsed at an ACK bit.
+
+A transaction that this target refuses after writing its `0x1` or `0x3` entry,
+for example through the Software ACK Control Mechanism (`CTRL.ACK_CTRL_EN`) or
+a Stretch Timeout on a data byte, keeps that entry; `0x5` never replaces it.
+When this target NACKs a write data byte because software wrote
+`TARGET_ACK_CTRL.NACK` or a Stretch Timeout on that byte expired, that byte
+follows as a `0x4` entry if at least two ACQ FIFO entries are free. With
+`CTRL.ACQ_START_STOP_EN = 1`, a `0x6` entry ends the transaction.
 
 If the FIFO does not have enough space to record a complete transaction, an
 Error (`0x6`) entry may appear alone.</ipxact:description>
@@ -6384,7 +6424,7 @@ a log entry. The log entries go through round robin arbitration.</ipxact:descrip
             </ipxact:field>
             <ipxact:field>
               <ipxact:name>program_enable</ipxact:name>
-              <ipxact:description>When set, enables the program request</ipxact:description>
+              <ipxact:description>When set, enables the program request. Ineffective while EFUSE_INTERFACE_CTRL_STATUS.efuse_req_error is set: every request then completes at once with done 1 and status 1 until the error is cleared.</ipxact:description>
               <ipxact:bitOffset>27</ipxact:bitOffset>
               <ipxact:resets>
                 <ipxact:reset>
@@ -6441,7 +6481,7 @@ a log entry. The log entries go through round robin arbitration.</ipxact:descrip
             </ipxact:field>
             <ipxact:field>
               <ipxact:name>read_status</ipxact:name>
-              <ipxact:description>0: No Error.  1: Error. Set when read_go is asserted while read is not enabled, the address is out of bounds, or the read request times out.</ipxact:description>
+              <ipxact:description>0: No Error.  1: Error. Set when efuse_read_go is refused (read_enable clear or masked by efuse_req_error, address out of bounds, word locked or blocked), or the read ends on a guard or bank error response, or times out.</ipxact:description>
               <ipxact:bitOffset>26</ipxact:bitOffset>
               <ipxact:resets>
                 <ipxact:reset>
@@ -6454,7 +6494,7 @@ a log entry. The log entries go through round robin arbitration.</ipxact:descrip
             </ipxact:field>
             <ipxact:field>
               <ipxact:name>read_enable</ipxact:name>
-              <ipxact:description>When set, enables the read request</ipxact:description>
+              <ipxact:description>When set, enables the read request. Ineffective while EFUSE_INTERFACE_CTRL_STATUS.efuse_req_error is set: every request then completes at once with done 1 and status 1 until the error is cleared.</ipxact:description>
               <ipxact:bitOffset>28</ipxact:bitOffset>
               <ipxact:resets>
                 <ipxact:reset>
@@ -6467,7 +6507,7 @@ a log entry. The log entries go through round robin arbitration.</ipxact:descrip
           </ipxact:register>
           <ipxact:register>
             <ipxact:name>EFUSE_PROGRAM_INTERFACE_READ_DATA</ipxact:name>
-            <ipxact:description>Data the adopter SHIM returned with the last successful program, for example a read-back word. Held until the next successful program and not valid after an error. Hardware debug only.</ipxact:description>
+            <ipxact:description>Data the adopter SHIM returned with the last successful program, for example a read-back word. Held until the next successful program and not valid after an error. An illegal-state recovery loads 0xBADCAB1E. Hardware debug only.</ipxact:description>
             <ipxact:addressOffset>'hc</ipxact:addressOffset>
             <ipxact:size>32</ipxact:size>
             <ipxact:field>
@@ -6486,7 +6526,7 @@ a log entry. The log entries go through round robin arbitration.</ipxact:descrip
           </ipxact:register>
           <ipxact:register>
             <ipxact:name>EFUSE_READ_INTERFACE_READ_DATA</ipxact:name>
-            <ipxact:description>Read data returned through the eFuse read interface.</ipxact:description>
+            <ipxact:description>Word returned by the last read. Loaded with the response data when a read succeeds and with 0 when a read is refused for an out-of-bounds address or a locked or blocked target, ends on a guard or bank error, or times out; a read refused because read_enable is clear leaves it unchanged. An illegal-state recovery loads 0xBADCAB1E. Valid only when read_status is 0.</ipxact:description>
             <ipxact:addressOffset>'h10</ipxact:addressOffset>
             <ipxact:size>32</ipxact:size>
             <ipxact:field>
@@ -6603,7 +6643,11 @@ a log entry. The log entries go through round robin arbitration.</ipxact:descrip
         <ipxact:registerFile>
           <ipxact:name>smc_efuse_map</ipxact:name>
           <ipxact:displayName>Efuse address map of physical efuse macro</ipxact:displayName>
-          <ipxact:description>Address map for efuse shadow registers providing access to various chip configuration and ID fields</ipxact:description>
+          <ipxact:description>Address map for efuse shadow registers providing access to various chip configuration and ID fields.
+
+Until fuse sensing completes, an access to the shadow map completes with SLVERR and read
+data 0xBADCAB1E and changes no shadow word; with security disable asserted, accesses are
+taken at once.</ipxact:description>
           <ipxact:addressOffset>'h800</ipxact:addressOffset>
           <ipxact:range>'h100</ipxact:range>
           <ipxact:register>
@@ -6617,7 +6661,10 @@ leaves the shadow register unchanged and raises the locked-field access interrup
 for the duration of the access. An attempted fuse program of a write-locked field,
 or an attempted fuse read of a read-locked field, started through the eFuse
 interface control registers is refused and sets
-EFUSE_INTERFACE_CTRL_STATUS.efuse_req_error until it is cleared.</ipxact:description>
+EFUSE_INTERFACE_CTRL_STATUS.efuse_req_error until it is cleared.
+
+Bits 63:16 are reserved lock slots 8-31. They store and read back set-only like
+the declared lock bits, and no fuse field uses them.</ipxact:description>
             <ipxact:addressOffset>'h0</ipxact:addressOffset>
             <ipxact:size>64</ipxact:size>
             <ipxact:field>
@@ -7746,7 +7793,7 @@ assigned bits, so firmware reads it as a single 32-bit access.</ipxact:descripti
             </ipxact:field>
             <ipxact:field>
               <ipxact:name>sram_auto_zero_disable</ipxact:name>
-              <ipxact:description>When set, boot skips the SRAM auto-zero initialisation pass.</ipxact:description>
+              <ipxact:description>When set, the production ROM clears the SRAM with the Memory Zeroer before use, as it does when the SRAM_AUTO_ZERO_DISABLE strap is set. Burn it when the hardware auto-zero pass is disabled; it does not affect that pass.</ipxact:description>
               <ipxact:bitOffset>7</ipxact:bitOffset>
               <ipxact:resets>
                 <ipxact:reset>
@@ -9012,7 +9059,7 @@ Software masks those registers with this value. The maximum is 32.</ipxact:descr
           <ipxact:size>64</ipxact:size>
           <ipxact:field>
             <ipxact:name>size</ipxact:name>
-            <ipxact:description>Region size for SMC resources: 16MB (0x100_0000), fixed. It sizes both the local alias window at LOCAL_BASE and the global aperture at GLOBAL_BASE, so GLOBAL_BASE must be aligned to it. An inbound access at or above BASE + this size answers DECERR. The M-mode and Xvisor remap windows start at BASE + 0x100_0000, just past the window.</ipxact:description>
+            <ipxact:description>Region size for SMC resources: 16MB (0x100_0000), fixed. It sizes both the local alias window at LOCAL_BASE and the global aperture at GLOBAL_BASE, so GLOBAL_BASE must be aligned to it. An inbound access at or above BASE + this size answers DECERR. The M-mode and Xvisor remap windows start at BASE + 0x100_0000, just past the window. On both copies their remap region is (addr - 0xC100_0000)[22:20] for M-mode and (addr - 0xC180_0000)[22:20] for Xvisor. The global copy uses the same regions as the local copy only while GLOBAL_BASE is 8 MiB-aligned, which this alignment ensures.</ipxact:description>
             <ipxact:bitOffset>0</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -9173,7 +9220,7 @@ Software masks those registers with this value. The maximum is 32.</ipxact:descr
           </ipxact:field>
           <ipxact:field>
             <ipxact:name>uart_cg_en</ipxact:name>
-            <ipxact:description>Clock gate enable for UART. While set, every new access to the SMC_UART_WRAP window answers SLVERR with read data 0xBADCAB1E, and the UART peripheral clock stops once every access already handed to the peripheral has completed.</ipxact:description>
+            <ipxact:description>Clock gate enable for UART. While set, every new access to the SMC_UART_WRAP window answers SLVERR with read data 0xBADCAB1E, and the UART peripheral clock stops once every access already handed to the peripheral has completed and no log-engine fetch is outstanding.</ipxact:description>
             <ipxact:bitOffset>12</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -35161,10 +35208,14 @@ is discarded.</ipxact:description>
           <ipxact:size>64</ipxact:size>
           <ipxact:field>
             <ipxact:name>vector</ipxact:name>
-            <ipxact:description>Boot address of core n, one register per core. Core n starts fetching here each
-time its reset releases, including the release when a warm reset ends, so a
-write takes effect at that core's next reset release; bit 0 is ignored. The
-register is on the primary reset and keeps its value across a warm reset.</ipxact:description>
+            <ipxact:description>Boot address of core n, one register per core. Until software writes it, the
+register reads the boot address the integration selects; the reset value is the
+address used when the integration selects none. Core n starts fetching here
+each time its reset releases, including the release when a warm reset ends, so
+a write takes effect at that core's next reset release; bit 0 is ignored. A
+written value survives a warm reset, and a cold or cool reset returns the
+register to the selected address. While RESET_VECTOR_LOCK is set, a write
+completes and changes nothing.</ipxact:description>
             <ipxact:bitOffset>0</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -35422,6 +35473,28 @@ timeout_value and remains high until the request is deasserted. Set in both mode
           </ipxact:field>
         </ipxact:register>
         <ipxact:register>
+          <ipxact:name>RESET_VECTOR_LOCK</ipxact:name>
+          <ipxact:addressOffset>'h38</ipxact:addressOffset>
+          <ipxact:size>64</ipxact:size>
+          <ipxact:field>
+            <ipxact:name>reset_vector_lock</ipxact:name>
+            <ipxact:description>Write lock for every RESET_VECTOR. Writing 1 sets it, and every later RESET_VECTOR
+write then completes with OKAY and changes neither the register nor the core's
+boot address, until a cold or cool reset clears the lock. A warm reset keeps
+the lock and the locked values. Set it only once software has finished writing
+RESET_VECTOR.</ipxact:description>
+            <ipxact:bitOffset>0</ipxact:bitOffset>
+            <ipxact:resets>
+              <ipxact:reset>
+                <ipxact:value>'h0</ipxact:value>
+              </ipxact:reset>
+            </ipxact:resets>
+            <ipxact:bitWidth>1</ipxact:bitWidth>
+            <ipxact:access>read-write</ipxact:access>
+            <ipxact:modifiedWriteValue>oneToSet</ipxact:modifiedWriteValue>
+          </ipxact:field>
+        </ipxact:register>
+        <ipxact:register>
           <ipxact:name>REFERENCE_COUNTER</ipxact:name>
           <ipxact:addressOffset>'h40</ipxact:addressOffset>
           <ipxact:size>64</ipxact:size>
@@ -35643,6 +35716,8 @@ test control values to firmware.</ipxact:description>
           </ipxact:field>
           <ipxact:field>
             <ipxact:name>num_ext_interrupts</ipxact:name>
+            <ipxact:description>Number of smc_ext_interrupts_i inputs, as a count. They are the lowest
+lines of the num_cpu_interrupts CPU interrupt lines.</ipxact:description>
             <ipxact:bitOffset>8</ipxact:bitOffset>
             <ipxact:bitWidth>9</ipxact:bitWidth>
             <ipxact:volatile>true</ipxact:volatile>
@@ -35650,6 +35725,8 @@ test control values to firmware.</ipxact:description>
           </ipxact:field>
           <ipxact:field>
             <ipxact:name>num_cpu_interrupts</ipxact:name>
+            <ipxact:description>Number of interrupt lines from the SMC to the CPU cluster, as a count: the
+external inputs followed by the SMC-internal sources.</ipxact:description>
             <ipxact:bitOffset>17</ipxact:bitOffset>
             <ipxact:bitWidth>9</ipxact:bitWidth>
             <ipxact:volatile>true</ipxact:volatile>
@@ -35665,6 +35742,7 @@ test control values to firmware.</ipxact:description>
           </ipxact:field>
           <ipxact:field>
             <ipxact:name>no_output_remap</ipxact:name>
+            <ipxact:description>1 when the SMC is built without output address remapping.</ipxact:description>
             <ipxact:bitOffset>32</ipxact:bitOffset>
             <ipxact:bitWidth>1</ipxact:bitWidth>
             <ipxact:volatile>true</ipxact:volatile>
@@ -35672,6 +35750,7 @@ test control values to firmware.</ipxact:description>
           </ipxact:field>
           <ipxact:field>
             <ipxact:name>num_cores</ipxact:name>
+            <ipxact:description>Number of CPU cores, as a count.</ipxact:description>
             <ipxact:bitOffset>33</ipxact:bitOffset>
             <ipxact:bitWidth>3</ipxact:bitWidth>
             <ipxact:volatile>true</ipxact:volatile>
@@ -35679,6 +35758,7 @@ test control values to firmware.</ipxact:description>
           </ipxact:field>
           <ipxact:field>
             <ipxact:name>mailbox_depth</ipxact:name>
+            <ipxact:description>Entries per mailbox, as a count.</ipxact:description>
             <ipxact:bitOffset>36</ipxact:bitOffset>
             <ipxact:bitWidth>4</ipxact:bitWidth>
             <ipxact:volatile>true</ipxact:volatile>
@@ -35686,6 +35766,7 @@ test control values to firmware.</ipxact:description>
           </ipxact:field>
           <ipxact:field>
             <ipxact:name>num_mailboxes</ipxact:name>
+            <ipxact:description>Number of mailboxes, as a count.</ipxact:description>
             <ipxact:bitOffset>40</ipxact:bitOffset>
             <ipxact:bitWidth>6</ipxact:bitWidth>
             <ipxact:volatile>true</ipxact:volatile>
@@ -35742,7 +35823,7 @@ The written value is treated as a signed number using 2s compliment.</ipxact:des
           <ipxact:size>64</ipxact:size>
           <ipxact:field>
             <ipxact:name>dummy_rom_word_0</ipxact:name>
-            <ipxact:description>Word 0 of a park loop for a core whose RESET_VECTOR points at DUMMY_ROM_0: the loop points mtvec at its own wfi, masks interrupts and waits. The words are writable by design with no lock, so software may replace the loop; a master that can write them can also write RESET_VECTOR and RESET_CTRL.</ipxact:description>
+            <ipxact:description>Word 0 of a park loop for a core whose RESET_VECTOR points at DUMMY_ROM_0: the loop points mtvec at its own wfi, masks interrupts and waits. The words are writable by design with no lock, so software may replace the loop; a master that can write them can also write RESET_CTRL, and RESET_VECTOR while RESET_VECTOR_LOCK is clear.</ipxact:description>
             <ipxact:bitOffset>0</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -35759,7 +35840,7 @@ The written value is treated as a signed number using 2s compliment.</ipxact:des
           <ipxact:size>64</ipxact:size>
           <ipxact:field>
             <ipxact:name>dummy_rom_word_1</ipxact:name>
-            <ipxact:description>Word 1 of a park loop for a core whose RESET_VECTOR points at DUMMY_ROM_0: the loop points mtvec at its own wfi, masks interrupts and waits. The words are writable by design with no lock, so software may replace the loop; a master that can write them can also write RESET_VECTOR and RESET_CTRL.</ipxact:description>
+            <ipxact:description>Word 1 of a park loop for a core whose RESET_VECTOR points at DUMMY_ROM_0: the loop points mtvec at its own wfi, masks interrupts and waits. The words are writable by design with no lock, so software may replace the loop; a master that can write them can also write RESET_CTRL, and RESET_VECTOR while RESET_VECTOR_LOCK is clear.</ipxact:description>
             <ipxact:bitOffset>0</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -35776,7 +35857,7 @@ The written value is treated as a signed number using 2s compliment.</ipxact:des
           <ipxact:size>64</ipxact:size>
           <ipxact:field>
             <ipxact:name>dummy_rom_word_2</ipxact:name>
-            <ipxact:description>Word 2 of a park loop for a core whose RESET_VECTOR points at DUMMY_ROM_0: the loop points mtvec at its own wfi, masks interrupts and waits. The words are writable by design with no lock, so software may replace the loop; a master that can write them can also write RESET_VECTOR and RESET_CTRL.</ipxact:description>
+            <ipxact:description>Word 2 of a park loop for a core whose RESET_VECTOR points at DUMMY_ROM_0: the loop points mtvec at its own wfi, masks interrupts and waits. The words are writable by design with no lock, so software may replace the loop; a master that can write them can also write RESET_CTRL, and RESET_VECTOR while RESET_VECTOR_LOCK is clear.</ipxact:description>
             <ipxact:bitOffset>0</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -35793,7 +35874,7 @@ The written value is treated as a signed number using 2s compliment.</ipxact:des
           <ipxact:size>64</ipxact:size>
           <ipxact:field>
             <ipxact:name>dummy_rom_word_3</ipxact:name>
-            <ipxact:description>Word 3 of a park loop for a core whose RESET_VECTOR points at DUMMY_ROM_0: the loop points mtvec at its own wfi, masks interrupts and waits. The words are writable by design with no lock, so software may replace the loop; a master that can write them can also write RESET_VECTOR and RESET_CTRL.</ipxact:description>
+            <ipxact:description>Word 3 of a park loop for a core whose RESET_VECTOR points at DUMMY_ROM_0: the loop points mtvec at its own wfi, masks interrupts and waits. The words are writable by design with no lock, so software may replace the loop; a master that can write them can also write RESET_CTRL, and RESET_VECTOR while RESET_VECTOR_LOCK is clear.</ipxact:description>
             <ipxact:bitOffset>0</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -44049,6 +44130,7 @@ reaches termination value.</ipxact:description>
             </ipxact:field>
             <ipxact:field>
               <ipxact:name>Trdstramstartlow</ipxact:name>
+              <ipxact:description>Bits [31:2] of the window start address. While Trdstrammode is 0 (RAM mode), a write of a value greater than the trace RAM size in bytes stores the RAM size, and the sink uses the RAM size in place of a greater value stored in memory mode.</ipxact:description>
               <ipxact:bitOffset>2</ipxact:bitOffset>
               <ipxact:resets>
                 <ipxact:reset>
@@ -44066,6 +44148,7 @@ reaches termination value.</ipxact:description>
             <ipxact:size>32</ipxact:size>
             <ipxact:field>
               <ipxact:name>Trdstramstarthigh</ipxact:name>
+              <ipxact:description>Bits [63:32] of the window start address, which memory mode uses. While Trdstrammode is 0 (RAM mode), a write is ignored.</ipxact:description>
               <ipxact:bitOffset>0</ipxact:bitOffset>
               <ipxact:resets>
                 <ipxact:reset>
@@ -44094,6 +44177,7 @@ reaches termination value.</ipxact:description>
             </ipxact:field>
             <ipxact:field>
               <ipxact:name>Trdstramlimitlow</ipxact:name>
+              <ipxact:description>Bits [31:2] of the window limit address. While Trdstrammode is 0 (RAM mode), a write of a value greater than the trace RAM size in bytes stores the RAM size, and the sink uses the RAM size in place of a greater value stored in memory mode.</ipxact:description>
               <ipxact:bitOffset>2</ipxact:bitOffset>
               <ipxact:resets>
                 <ipxact:reset>
@@ -44111,6 +44195,7 @@ reaches termination value.</ipxact:description>
             <ipxact:size>32</ipxact:size>
             <ipxact:field>
               <ipxact:name>Trdstramlimithigh</ipxact:name>
+              <ipxact:description>Bits [63:32] of the window limit address, which memory mode uses. While Trdstrammode is 0 (RAM mode), a write is ignored.</ipxact:description>
               <ipxact:bitOffset>0</ipxact:bitOffset>
               <ipxact:resets>
                 <ipxact:reset>

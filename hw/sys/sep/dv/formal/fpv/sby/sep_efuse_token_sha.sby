@@ -1,0 +1,48 @@
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
+#
+# Feeder start condition of the eFuse token SHA-256 digest
+# (../../props/sep_efuse_token_sha_props.sv). Top efuse_token_digest_sha256 with the real
+# prim_sha2_32 engine and every input free, so the proof holds for each of its instances in
+# efuse_token_processing. There is no assumption: the props check from the first clock edge with
+# rst_ni low. A hash runs about a hundred cycles, so the twin traces are that deep.
+#
+# One task per label: the task removes every other assert after flatten and checks that its label
+# is there exactly once. A task named ast_* must PASS: the property holds unbounded. A task named
+# tw_* is a twin and must FAIL with a counterexample that replays the failure: it shows that the
+# signals of the ast_ labels move in this model, so their proofs are not vacuous. aigsmt none keeps
+# the AIGER witness and skips the SMT replay; run_sep_fv.sh replays the witness with yosys sim.
+# See ../../README.md.
+
+[tasks]
+ast_tok_sha_idle_in_feeder_idle
+tw_tok_sha_busy
+tw_tok_sha_done
+
+[options]
+mode prove
+timeout 14400
+aigsmt none
+
+[engines]
+abc pdr
+
+[script]
+plugin -i slang
+read_slang -D FORMAL --top efuse_token_digest_sha256 --compat vcs --single-unit --allow-use-before-declare --timescale=1ns/1ps -f sep_fv.f sep_efuse_token_sha_props.sv sep_efuse_token_sha_bind.sv
+hierarchy -top efuse_token_digest_sha256
+flatten
+chformal -assume -remove t:$assume t:$check %u n:*asm_* %d
+select -assert-count 0 t:$assume t:$check %u n:*asm_* %i
+select -set asserts t:$assert t:$check %u
+ast_tok_sha_idle_in_feeder_idle: select -set keep @asserts n:*ast_tok_sha_idle_in_feeder_idle* %i
+tw_tok_sha_busy: select -set keep @asserts n:*tw_tok_sha_busy* %i
+tw_tok_sha_done: select -set keep @asserts n:*tw_tok_sha_done* %i
+select -assert-count 1 @keep
+chformal -assert -remove @asserts @keep %d
+prep -top efuse_token_digest_sha256
+
+[files]
+../../build/sep_fv.f
+../../props/sep_efuse_token_sha_props.sv
+../../props/sep_efuse_token_sha_bind.sv

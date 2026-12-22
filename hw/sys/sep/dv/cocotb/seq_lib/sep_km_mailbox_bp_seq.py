@@ -39,6 +39,10 @@ from seq_lib.sep_km_mailbox_seq import KM_MBOX_BASE, KM_MBOX_SIZE
 # holds a response for well under 100 clocks.
 BP_TIMEOUT_CYCLES = 4000
 ORDERS = ("same", "aw_first", "w_first")
+# A BREADY or RREADY hold counts from the start of the call, not from the
+# response, so every drawn hold adds these clocks for the m_axi response to
+# arrive. A shape check fails a call whose response did not wait.
+BP_ANSWER_CLKS = 32
 
 
 @dataclass(frozen=True)
@@ -54,6 +58,16 @@ class MboxResult:
     resp: int
     data: int
     timed_out: bool
+
+
+def draw_fifo_cells(rng, extra: int) -> tuple[tuple[str, int, int, int], ...]:
+    """(order, depth, BREADY hold, word) of the single SEP_WRITE_DATA writes of a
+    backpressure fill: every order of ``ORDERS`` once, then ``extra`` drawn orders."""
+    cells = []
+    for order in (*ORDERS, *(rng.choice(ORDERS) for _ in range(extra))):
+        hold = BP_ANSWER_CLKS + rng.randrange(8, 25)
+        cells.append((order, rng.randrange(1, 5), hold, rng.getrandbits(32)))
+    return tuple(cells)
 
 
 def profile_for(order: str, depth: int, b_ready: int = 0, r_ready: int = 0) -> AxiTimingProfile:
@@ -81,8 +95,9 @@ class MaxiShape:
     consecutive samples with WVALID at 1 and WREADY at 0: a write with an AW
     handshake and no B response shows whether the master never offered W
     (``w_valid`` 0) or the DUT never took it (``w_held`` up to the timeout).
-    ``aw_at`` / ``w_at`` are the samples where AWVALID / WVALID first read 1
-    (-1 if never), counted from the first sample of the call.
+    ``aw_at`` / ``w_at`` are the index of the first sample of the call with
+    AWVALID / WVALID at 1 (-1 if none); ``write_order`` turns them into the
+    AW/W order and gap of the call's first write.
     """
 
     aw: int = 0
@@ -111,6 +126,17 @@ class MaxiShape:
             f"unknown={self.unknown} w={self.w} w_valid={self.w_valid} w_held={self.w_held} "
             f"aw_at={self.aw_at} w_at={self.w_at}"
         )
+
+    def write_order(self) -> tuple[str, int] | None:
+        """(order, gap) of the first AWVALID and WVALID samples, in ``ORDERS``
+        terms; None if either valid never rose."""
+        if self.aw_at < 0 or self.w_at < 0:
+            return None
+        if self.aw_at == self.w_at:
+            return "same", 0
+        if self.aw_at < self.w_at:
+            return "aw_first", self.w_at - self.aw_at
+        return "w_first", self.aw_at - self.w_at
 
 
 class _MaxiShapeMonitor:
@@ -151,16 +177,18 @@ class _MaxiShapeMonitor:
                 s.unknown += 1
                 continue
             v = {n: int(x) for n, x in vals.items()}
-            if s.aw_at < 0 and v["awvalid"]:
+            if v["awvalid"] and s.aw_at < 0:
                 s.aw_at = s._n
-            if s.w_at < 0 and v["wvalid"]:
+            if v["wvalid"] and s.w_at < 0:
                 s.w_at = s._n
+            # A response that retires on the edge a request is accepted is
+            # counted first: the two are never outstanding on the same clock.
+            s.b += v["bvalid"] & v["bready"]
+            s.r += v["rvalid"] & v["rready"]
             s.aw += v["awvalid"] & v["awready"]
             s.ar += v["arvalid"] & v["arready"]
             s.w_out = max(s.w_out, s.aw - s.b)
             s.r_out = max(s.r_out, s.ar - s.r)
-            s.b += v["bvalid"] & v["bready"]
-            s.r += v["rvalid"] & v["rready"]
             s.w += v["wvalid"] & v["wready"]
             s.w_valid += v["wvalid"]
             s._w_run = s._w_run + 1 if v["wvalid"] and not v["wready"] else 0
@@ -188,6 +216,24 @@ class SepKmMailboxBp:
         return SepInboundFilter(self.test).window(
             self.base, self.base + KM_MBOX_SIZE - 1, write=True, what="the KM mailbox"
         )
+
+    def shape_check(
+        self, *, out: int, held: str, order: str | None = None, depth: int = 0
+    ) -> tuple[bool, tuple[str, int] | None]:
+        """Whether the last call put ``out`` accesses outstanding at once and held
+        the ``held`` ready ("b" or "r") at 0 for at least one sample with its valid
+        at 1, with no unknown sample; for a write call with a drawn ``order``,
+        whether the first AWVALID and WVALID samples show that order at least
+        ``depth`` samples apart. Returns the verdict and the observed order."""
+        s = self.shape
+        got_out = s.w_out if held == "b" else s.r_out
+        got_held = s.b_held if held == "b" else s.r_held
+        ok = s.unknown == 0 and got_out >= out and got_held >= 1
+        seen = s.write_order()
+        if order is not None:
+            want_gap = 0 if order == "same" else depth
+            ok = ok and seen is not None and seen[0] == order and seen[1] >= want_gap
+        return ok, seen
 
     def _driver(self):
         """(VIP master sequence, VIP driver) behind the m_axi agent."""

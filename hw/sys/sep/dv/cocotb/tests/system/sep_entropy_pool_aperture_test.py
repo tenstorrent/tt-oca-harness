@@ -89,7 +89,7 @@ CHK-EMPTY-SLVERR and the CHK-POOL-LEVEL-STEP class floor. A raise closes it.
 CHK-RAS-ENTROPY_FILL_STALL-<HALF> (``hw/sys/sep/doc/port_table.adoc:131``, row
 ``sep_ras_o``, which states "The ``sep_pkg::sep_ras_t`` field comments state how each
 one is held and cleared", and that field comment in ``hw/sys/sep/rtl/sep_pkg.sv``): the field is a
-hang level, high from STALL_THRESH cycles without an EDN acknowledge until the
+hang level, high once a DUT-defined number of cycles passes without an EDN acknowledge until the
 next acknowledge. The tap ``sep_ras_probe_o`` and ``pool_edn_ack_o`` are watched
 on every ``clk_i``. Each half is its own check line
 (``CHK-RAS-ENTROPY_FILL_STALL-<HALF>``); a FAIL is recorded and the leaf raises
@@ -100,7 +100,7 @@ at the end of the graded body:
          fill_stall 1.
   SHAPE  1 on every clock from that rise to the first clock with
          ``pool_edn_ack_o`` 1 after the EDN re-enable.
-  CLEAR  0 at most STALL_RAS_CLEAR_LAG (2) clocks after that acknowledge.
+  CLEAR  0 at most STALL_RAS_CLEAR_LAG (1) clock after that acknowledge.
 The field before the first fill (INFO-RAS-ENTROPY_FILL_STALL-BRINGUP; no text states
 whether the detector counts before the first EDN acknowledge), the rise delay and the
 fall delay (INFO-RAS-ENTROPY_FILL_STALL-DELAY) are logged only.
@@ -108,7 +108,7 @@ fall delay (INFO-RAS-ENTROPY_FILL_STALL-DELAY) are logged only.
 Attribute leg (entropy_pool.adoc:22 and fabric.adoc:21-23: an AXI aperture behind
 a bridge that keeps the AXI IDs, so AMBA AXI and ACE Protocol Specification ARM IHI
 0022E applies). It runs on the SMN inbound master (m_axi): the inbound path forwards
-every address below 0x4000_0000 to the SEP local crossbar (memory_map.adoc:110-112;
+every address below 0x4000_0000 to the SEP local crossbar (memory_map.adoc:114-116;
 fabric.adoc:67-75), which reaches the pool. Inbound filter entries 0 (non-secure) and
 1 (secure) open the pool page for the legs and are disabled after them. With EDN off
 and the pool level fixed at a nonzero value, accesses go out with drawn AxID
@@ -138,7 +138,7 @@ across the leg.
 
 s_axi ID leg, after the write-data walk with EDN off and the level fixed, on the
 full 3-bit ID of the s_axi master (the attribute leg's m_axi IDs reach the local
-crossbar reduced to 3 bits, fabric.adoc:150-151). A STATUS read and
+crossbar reduced to 3 bits, fabric.adoc:152-153). A STATUS read and
 a write go out on s_axi with seeded AxIDs whose top bit is 1, then a STATUS read
 and a write with seeded nonzero AxIDs whose top bit is 0. CTRL-POOL-ID-TOP: each
 AxID, with its top bit, is presented at the s_axi handshake. CHK-POOL-ID-ECHO
@@ -231,10 +231,12 @@ STALL_POLL_STEP = 64
 FILL_POLL_CAP = 4096
 # The CHK-STALL-CLEAR bound, in clocks; also the wait limit for the RAS field fall.
 STALL_CLEAR_CAP = 20000
-# DV-owned allowance, in clocks, from the acknowledge to the RAS field fall: the field
-# holds "until the next acknowledge" (port_table.adoc:131, delegating to the sep_pkg
-# field comment), and the allowance covers one register stage and the sampling edge.
-STALL_RAS_CLEAR_LAG = 2
+# The RAS field fall bound, in clocks from the acknowledge. The field is a level on the
+# SEP clock "until the next acknowledge" (port_table.adoc:131 and the sep_pkg
+# entropy_fill_stall comment it delegates to), so it falls by the edge after the
+# acknowledge. The RAS and acknowledge watchers sample the same clk_i edges, so the
+# one clock is the register stage.
+STALL_RAS_CLEAR_LAG = 1
 # Queued-access legs. The write cells are the three live registers; the first
 # read burst leaves at least two empty reads after the OKAY reads of level 1 or
 # 2, and the read leg adds one read every QUEUE_STEP clocks, up to QUEUED_MAX,
@@ -256,10 +258,9 @@ STRB_ALL = 0xFF
 # s_axi ID leg: its own salted stream so the other draws keep their values.
 LSU_ID_SALT = 0x1D70_9B2C
 # A 64-bit VeeR LSU access: AxPROT, AxUSER and the attributes the LSU bus buffer
-# drives for AxSIZE 3 at an 8-byte-aligned address (hw/sys/sep/doc/cpu.adoc:76-92,
+# drives for AxSIZE 3 at an 8-byte-aligned address (hw/sys/sep/doc/cpu.adoc:76-93,
 # :120-123).
 LSU_PROT = 0b001
-LSU_CACHE_64 = 0xF
 # Bit positions of each channel's valid in entropy_pool_axi_hs_o; ready is the
 # next bit (hw/sys/sep/dv/tb/sep_tb_signal_list.svh).
 POOL_HS_LSB = {"aw": 0, "w": 2, "b": 4, "ar": 6, "r": 8}
@@ -1384,7 +1385,7 @@ class sep_entropy_pool_aperture_test(sep_base_test):
         """The attribute and backpressure legs on the SMN inbound master (m_axi).
 
         The inbound path reaches the pool (hw/sys/sep/doc/fabric.adoc:67-75,
-        memory_map.adoc:110-112). The inbound filter blocks by default and matches
+        memory_map.adoc:114-116). The inbound filter blocks by default and matches
         AxPROT[1] by equality (hw/ip/axi_filter/doc/index.adoc:57-63), so entries 0
         and 1 open the pool page for non-secure and secure requests, single beats and
         bursts. The rules are programmed from s_axi, and every entry is disabled after

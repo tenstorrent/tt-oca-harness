@@ -486,13 +486,17 @@ class SepKmMailbox:
             )
         self.log.info("KM firmware booted: RESP_KM_READY received (%s)", self._km_boot_evidence())
 
-    async def key_generate(self, *, dest: int, req_size: int, timeout: int = 200_000) -> int:
+    async def key_generate(
+        self, *, dest: int, req_size: int, timeout: int = 200_000, require_arg: bool = False
+    ) -> int:
         """CMD_KEY_GENERATE; returns the (nonzero) key handle. ``req_size`` is
         word_count-1 (11 -> 12 words / 384b)."""
         seq = await self.send_command(
             KM_CMD_KEY_GENERATE, [req_size & 0xFFFF_FFFF, dest & 0xFFFF_FFFF]
         )
-        rc, arg = await self.recv_resp_cmd(KM_CMD_KEY_GENERATE, seq, timeout=timeout)
+        rc, arg = await self.recv_resp_cmd(
+            KM_CMD_KEY_GENERATE, seq, timeout=timeout, require_arg=require_arg
+        )
         if rc != KM_RC_SUCCESS:
             raise AssertionError(f"CMD_KEY_GENERATE failed rc={rc}")
         handle = arg & 0xFF
@@ -502,13 +506,17 @@ class SepKmMailbox:
         self.log.info("KM CMD_KEY_GENERATE ok: dest=0x%02x handle=0x%02x", dest, handle)
         return handle
 
-    async def key_load(self, *, key_words: list[int], dest: int, timeout: int = 200_000) -> int:
+    async def key_load(
+        self, *, key_words: list[int], dest: int, timeout: int = 200_000, require_arg: bool = False
+    ) -> int:
         """CMD_KEY_LOAD: provision a KNOWN key value into a handle (frontdoor, no
         backdoor needed to know the key). Payload = [KEY_SIZE-1, DEST_VALID,
         key_words...]. Returns the (nonzero) key handle."""
         payload = [len(key_words) - 1, dest & 0xFFFF_FFFF] + [w & 0xFFFF_FFFF for w in key_words]
         seq = await self.send_command(KM_CMD_KEY_LOAD, payload)
-        rc, arg = await self.recv_resp_cmd(KM_CMD_KEY_LOAD, seq, timeout=timeout)
+        rc, arg = await self.recv_resp_cmd(
+            KM_CMD_KEY_LOAD, seq, timeout=timeout, require_arg=require_arg
+        )
         if rc != KM_RC_SUCCESS:
             raise AssertionError(f"CMD_KEY_LOAD failed rc={rc}")
         handle = arg & 0xFF
@@ -519,7 +527,7 @@ class SepKmMailbox:
         return handle
 
     async def key_transfer(
-        self, *, handle: int, dest: int, timeout: int = 200_000
+        self, *, handle: int, dest: int, timeout: int = 200_000, require_arg: bool = False
     ) -> tuple[int, int]:
         """CMD_KEY_TRANSFER; returns (return_code, return_arg).
 
@@ -529,7 +537,9 @@ class SepKmMailbox:
         seq = await self.send_command(
             KM_CMD_KEY_TRANSFER, [handle & 0xFFFF_FFFF, dest & 0xFFFF_FFFF]
         )
-        rc, arg = await self.recv_resp_cmd(KM_CMD_KEY_TRANSFER, seq, timeout=timeout)
+        rc, arg = await self.recv_resp_cmd(
+            KM_CMD_KEY_TRANSFER, seq, timeout=timeout, require_arg=require_arg
+        )
         await self.check_outbound_empty("POST-KEY-TRANSFER")
         self.log.info(
             "KM CMD_KEY_TRANSFER: handle=0x%02x dest=0x%02x rc=%d arg=0x%08x",
@@ -540,7 +550,9 @@ class SepKmMailbox:
         )
         return rc, arg
 
-    async def abr_sk_transfer(self, *, dest: int, timeout: int = 200_000) -> tuple[int, int]:
+    async def abr_sk_transfer(
+        self, *, dest: int, timeout: int = 200_000, require_arg: bool = False
+    ) -> tuple[int, int]:
         """CMD_ABR_SK_TRANSFER; returns (return_code, return_arg).
 
         Consumes the ML-KEM shared key Adams Bridge posted into the sideload
@@ -549,7 +561,9 @@ class SepKmMailbox:
         control for the writeback path and the raw result is returned rather
         than raised on."""
         seq = await self.send_command(KM_CMD_ABR_SK_TRANSFER, [dest & 0xFFFF_FFFF])
-        rc, arg = await self.recv_resp_cmd(KM_CMD_ABR_SK_TRANSFER, seq, timeout=timeout)
+        rc, arg = await self.recv_resp_cmd(
+            KM_CMD_ABR_SK_TRANSFER, seq, timeout=timeout, require_arg=require_arg
+        )
         await self.check_outbound_empty("POST-ABR-SK-TRANSFER")
         self.log.info("KM CMD_ABR_SK_TRANSFER: dest=0x%02x rc=%d arg=0x%08x", dest, rc, arg)
         return rc, arg
@@ -559,7 +573,9 @@ class SepKmMailbox:
         if not (status & (1 << KM_STATUS_OUTBOUND_EMPTY)):
             raise AssertionError(f"[{tag}] KM mailbox outbound FIFO not empty: 0x{status:08x}")
 
-    async def key_revoke(self, *, handle: int, timeout: int = 200_000) -> tuple[int, int]:
+    async def key_revoke(
+        self, *, handle: int, timeout: int = 200_000, require_arg: bool = False
+    ) -> tuple[int, int]:
         """CMD_KEY_REVOKE; returns (return_code, return_arg).
 
         Revoke erases every KPV slot the key spans and destroys the registry
@@ -567,19 +583,25 @@ class SepKmMailbox:
         lookup. Returns the raw result rather than raising, because the reject
         legs are the point of the negative cases."""
         seq = await self.send_command(KM_CMD_KEY_REVOKE, [handle & 0xFFFF_FFFF])
-        rc, arg = await self.recv_resp_cmd(KM_CMD_KEY_REVOKE, seq, timeout=timeout)
+        rc, arg = await self.recv_resp_cmd(
+            KM_CMD_KEY_REVOKE, seq, timeout=timeout, require_arg=require_arg
+        )
         await self.check_outbound_empty("POST-KEY-REVOKE")
         self.log.info("KM CMD_KEY_REVOKE: handle=0x%02x rc=%d arg=0x%08x", handle, rc, arg)
         return rc, arg
 
-    async def engine_shred(self, *, dest: int, timeout: int = 200_000) -> tuple[int, int]:
+    async def engine_shred(
+        self, *, dest: int, timeout: int = 200_000, require_arg: bool = False
+    ) -> tuple[int, int]:
         """CMD_ENGINE_SHRED; returns (return_code, return_arg).
 
         Clears KEY_VALID on every selected engine and overwrites both key
         shares with fresh random data, so a consume attempted afterwards has
         no valid key to use."""
         seq = await self.send_command(KM_CMD_ENGINE_SHRED, [dest & 0xFFFF_FFFF])
-        rc, arg = await self.recv_resp_cmd(KM_CMD_ENGINE_SHRED, seq, timeout=timeout)
+        rc, arg = await self.recv_resp_cmd(
+            KM_CMD_ENGINE_SHRED, seq, timeout=timeout, require_arg=require_arg
+        )
         await self.check_outbound_empty("POST-ENGINE-SHRED")
         self.log.info("KM CMD_ENGINE_SHRED: dest=0x%02x rc=%d arg=0x%08x", dest, rc, arg)
         return rc, arg
@@ -636,7 +658,12 @@ class SepKmMailbox:
         return rc, arg
 
     async def send_raw_expect_rc(
-        self, cmd_id: int, payload_words: list[int], *, timeout: int = 200_000
+        self,
+        cmd_id: int,
+        payload_words: list[int],
+        *,
+        timeout: int = 200_000,
+        require_arg: bool = False,
     ) -> tuple[int, int]:
         """Send an arbitrary (including undefined) command and return its
         (return_code, return_arg) without judging it.
@@ -645,7 +672,7 @@ class SepKmMailbox:
         declared length, correct payload CRC-32C -- so the KM rejects it on the
         command ID or the argument, not on framing."""
         seq = await self.send_command(cmd_id, payload_words)
-        rc, arg = await self.recv_resp_cmd(cmd_id, seq, timeout=timeout)
+        rc, arg = await self.recv_resp_cmd(cmd_id, seq, timeout=timeout, require_arg=require_arg)
         await self.check_outbound_empty(f"POST-RAW-0x{cmd_id:02x}")
         return rc, arg
 
@@ -655,12 +682,14 @@ class SepKmMailbox:
         The KM rejects this before it validates the sequence number, so its
         expected sequence counter does NOT advance. This helper never
         increments the host counter either (it posts the frame directly), so
-        the two stay aligned for later commands."""
+        the two stay aligned for later commands. The response must carry
+        RETURN_ARG, the CRC-8/ROHC the KM computed (hw/ip/key_manager/doc/firmware.adoc,
+        return code ``header_crc``)."""
         seq_used = self.seq_num
         words = self.build_frame(cmd_id, seq_used, [])
         words[0] ^= 1 << 24  # flip a bit inside the header CRC-8 field
         await self._post_words(words)
-        rc, arg = await self.recv_resp_cmd(cmd_id, seq_used, timeout=timeout)
+        rc, arg = await self.recv_resp_cmd(cmd_id, seq_used, timeout=timeout, require_arg=True)
         await self.check_outbound_empty("POST-BAD-HEADER-CRC")
         return rc, arg
 
@@ -668,10 +697,12 @@ class SepKmMailbox:
         """Send a well-formed frame carrying the wrong sequence number.
 
         Rejected at the sequence check, which is also before the counter
-        advances, so the host counter is left where it was."""
+        advances, so the host counter is left where it was. The response must
+        carry RETURN_ARG, the next expected sequence number
+        (hw/ip/key_manager/doc/firmware.adoc, return code ``cmd_noseq``)."""
         wrong = (self.seq_num + 7) & 0xFF
         await self._post_words(self.build_frame(cmd_id, wrong, []))
-        rc, arg = await self.recv_resp_cmd(cmd_id, wrong, timeout=timeout)
+        rc, arg = await self.recv_resp_cmd(cmd_id, wrong, timeout=timeout, require_arg=True)
         await self.check_outbound_empty("POST-BAD-SEQ")
         return rc, arg
 
@@ -681,13 +712,15 @@ class SepKmMailbox:
         """Send a frame whose payload CRC-32C is wrong; return (rc, arg).
 
         This one is rejected AFTER the sequence check, so the KM's counter has
-        advanced and the host's must too -- the opposite of the two above."""
+        advanced and the host's must too -- the opposite of the two above. The
+        response must carry RETURN_ARG, the CRC-32C the KM computed
+        (hw/ip/key_manager/doc/firmware.adoc, return code ``payload_crc``)."""
         sent_seq = self.seq_num
         words = self.build_frame(cmd_id, sent_seq, payload_words)
         words[-1] ^= 0x0000_0001
         await self._post_words(words)
         self.seq_num = (self.seq_num + 1) & 0xFF
-        rc, arg = await self.recv_resp_cmd(cmd_id, sent_seq, timeout=timeout)
+        rc, arg = await self.recv_resp_cmd(cmd_id, sent_seq, timeout=timeout, require_arg=True)
         await self.check_outbound_empty("POST-BAD-PAYLOAD-CRC")
         return rc, arg
 
@@ -695,9 +728,9 @@ class SepKmMailbox:
     async def read_status(self) -> int:
         return await self._rd32(KM_MBOX_STATUS)
 
-    async def _wr32(self, offset: int, data: int) -> None:
-        """32-bit write. A 64-bit beat at SEP_CTRL (offset 0x18) spans past
-        the 0x1C mailbox window and the fabric refuses it."""
+    async def _wr32(self, offset: int, data: int) -> int:
+        """32-bit write; returns the response code, which is OKAY (any other
+        response raises)."""
         seq = SepAxiAccessSeq(
             "km_mbox_wr32",
             op=SepAxiOp.WRITE,
@@ -711,6 +744,7 @@ class SepKmMailbox:
                 f"KM mailbox 32-bit write @0x{self.base + offset:08x} not OKAY "
                 f"(resp={seq.resp_code})"
             )
+        return seq.resp_code
 
     async def _rd32(self, offset: int) -> int:
         seq = SepAxiAccessSeq(
@@ -727,14 +761,14 @@ class SepKmMailbox:
             )
         return seq.rdata
 
-    async def write_status(self, value: int) -> None:
-        await self._wr32(KM_MBOX_STATUS, value)
+    async def write_status(self, value: int) -> int:
+        return await self._wr32(KM_MBOX_STATUS, value)
 
     async def read_irq_status(self) -> int:
         return await self._rd32(KM_MBOX_IRQ_STATUS)
 
-    async def write_irq_status(self, value: int) -> None:
-        await self._wr32(KM_MBOX_IRQ_STATUS, value)
+    async def write_irq_status(self, value: int) -> int:
+        return await self._wr32(KM_MBOX_IRQ_STATUS, value)
 
     async def read_irq_enable(self) -> int:
         return await self._rd32(KM_MBOX_IRQ_ENABLE)
@@ -751,8 +785,10 @@ class SepKmMailbox:
     async def write_ctrl_wide_raw(self, value: int) -> tuple[int, bool]:
         """One 64-bit write beat (AxSIZE=3, 8 bytes) at SEP_CTRL.
 
-        The upper four bytes of this beat fall past the register file. Returns
-        (resp_code, timed_out) so the caller can grade the single write
+        The beat at KM_MBOX_CTRL spans past KM_MBOX_SIZE, and the mailbox
+        register block answers SLVERR (``hw/sys/sep/doc/memory_map.adoc``: a
+        64-bit access to the last register of a block with 32-bit registers).
+        Returns (resp_code, timed_out) so the caller can grade the single write
         response. expect_error tells the scoreboard a non-OKAY response is the
         contract.
         """

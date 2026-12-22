@@ -1,10 +1,10 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
 #
-# Entropy-pool EDN adapter: no edn_ack while clear_i
-# (../../props/sep_pool_edn_adapter_props.sv). Top drbg_axis_edn_adapter with NUM_ENDPOINTS=1, as
-# sep_crypto instantiates it. Only assumption: rst_ni low in the first cycle; every other assume
-# is removed after flatten and the reset assume is counted.
+# Entropy-pool EDN adapter: no edn_ack while clear_i, the push-term identity and no endpoint ack
+# while flushed (../../props/sep_pool_edn_adapter_props.sv). Top drbg_axis_edn_adapter with
+# NUM_ENDPOINTS=1, as sep_crypto instantiates it. Only assumption: rst_ni low in the first cycle;
+# every other assume is removed after flatten and the reset assume is counted.
 #
 # One task per label: the task removes every other assert after flatten and checks that its label
 # is there exactly once. A task named ast_* must PASS: the property holds unbounded. A task named
@@ -15,7 +15,12 @@
 
 [tasks]
 ast_pool_no_ack_during_clear
+ast_pool_gnt_eq_push_terms
+ast_pool_no_ep_ack_during_flush
 tw_pool_ack
+tw_pool_push
+tw_pool_live
+tw_pool_ep_flush
 
 [options]
 mode prove
@@ -34,7 +39,12 @@ chformal -assume -remove t:$assume t:$check %u n:*asm_* %d
 select -assert-count 1 t:$assume t:$check %u n:*asm_* %i
 select -set asserts t:$assert t:$check %u
 ast_pool_no_ack_during_clear: select -set keep @asserts n:*ast_pool_no_ack_during_clear* %i
+ast_pool_gnt_eq_push_terms: select -set keep @asserts n:*ast_pool_gnt_eq_push_terms* %i
+ast_pool_no_ep_ack_during_flush: select -set keep @asserts n:*ast_pool_no_ep_ack_during_flush* %i
 tw_pool_ack: select -set keep @asserts n:*tw_pool_ack* %i
+tw_pool_push: select -set keep @asserts n:*tw_pool_push* %i
+tw_pool_live: select -set keep @asserts n:*tw_pool_live* %i
+tw_pool_ep_flush: select -set keep @asserts n:*tw_pool_ep_flush* %i
 select -assert-count 1 @keep
 chformal -assert -remove @asserts @keep %d
 prep -top drbg_axis_edn_adapter

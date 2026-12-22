@@ -6,7 +6,7 @@
 # Case analysis for the SEP block
 #
 # Hierarchy-reusable: port references go through cdc_port_or_pin (get_ports at the SEP
-# top, gen_sep.u_sep/<port> instance pins at the SMU top), guarded so a non-matching
+# top, u_sep_dtp_wrap/gen_sep.u_sep/<port> instance pins at the SMU top), guarded so a non-matching
 # struct-flattened pin warns instead of silently no-oping.
 
 if { [info procs cdc_is_block_top] eq "" } {
