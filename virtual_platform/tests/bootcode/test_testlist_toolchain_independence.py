@@ -3,9 +3,10 @@
 
 """Every testcase must hold for any BL1 build, so no expected value may encode the BL1 size.
 
-The prebuilt images are packed again with BL1 grown by 16 bytes, as a compiler change grows
-it. Each testcase must still pass its image checks and resolve, and no literal it carries may
-equal a value that moved with BL1.
+The prebuilt images are packed again with BL1 grown by 8 bytes, as a compiler change grows
+it; bl1.ld pads BL1 to 8 bytes, so that is the smallest change a build can make. Each testcase
+must still pass its image checks and resolve, and no literal it carries may equal a value that
+moved with BL1.
 """
 
 import re
@@ -21,7 +22,7 @@ from testlist_loader import IMAGE_FACTS
 
 pytestmark = pytest.mark.hostonly
 
-_PAD = 16
+_PAD = 8
 _BL1 = "../../dv/fw/tests/bl1_pass_test/build/bl1_pass_test.bin"
 # Prebuilt images that are not configs/<stem>_image.yaml packed as is.
 _BUNDLE_CONFIGS = {"smc_bundle": "oca_secure_boot_test.yaml"}
@@ -80,6 +81,14 @@ def grown(tmp_path_factory):
     moved = boot_images.ImageFacts(images["signed"].read_bytes())
     assert moved["primary.bl1_len"] == built["primary.bl1_len"] + _PAD, "BL1 was not replaced"
     return configs, images
+
+
+def test_the_bl1_build_is_a_multiple_of_8_bytes():
+    """Testcases end BL1 at 8-aligned payload offsets, which the packer can place only then."""
+    bl1 = paths.BOOTCODE_DIR / _BL1
+    if not bl1.is_file():
+        pytest.skip(f"BL1 not built: {bl1}")
+    assert bl1.stat().st_size % 8 == 0, f"{bl1.name} is {bl1.stat().st_size} bytes"
 
 
 def _facts(path: Path) -> dict[str, int]:
