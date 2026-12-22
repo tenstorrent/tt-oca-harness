@@ -83,7 +83,7 @@ tests = ["sep_axi_smoke_test"]
 # - sep_km_otp_interface_rand_test, VCS only (km.toml `tools`). It grades the KM
 #   OTP integrity legs through the HK-OTP inject.
 name = "all"
-expected_count = 341
+expected_count = 342
 # Listed longest first by each entry's longest measured leaf time, over every
 # measured seed. An entry with no measured time is placed by its estimated time.
 # Place a new test by its runtime.
@@ -420,6 +420,7 @@ tests = [
     "sep_boot_rom_smoke_test",
     "sep_irq_simultaneous_fanin_no_alias_test",
     "sep_dma_zero_fill_continuation_test",
+    "sep_dma_no_bytes_left_start_test",
     "sep_sec_dis_reset_reach_test",
     "sep_cold_reset_phase_test",
     "sep_drbg_regwen_lock_rand_test",
@@ -708,6 +709,7 @@ tests = [
     "sep_dma_abort_recovery_rand_test",
     "sep_dma_zero_fill_rand_test",
     "sep_dma_zero_fill_continuation_test",
+    "sep_dma_no_bytes_left_start_test",
     "sep_spi_dma_handshake_rand_test",
     "sep_mailbox_fifo_model_rand_test",
     "sep_mailbox_access_error_inject_test",
@@ -1098,6 +1100,17 @@ tests = [
     "sep_rom_bl1_sram_boot_test",
     "sep_rom_stack_top_pass_test",
     "sep_rom_stack_top_mismatch_test",
+    "sep_rom_runtime_init_data_fail_test",
+    "sep_rom_runtime_init_bss_fail_test",
+    "sep_rom_sha_kat_mismatch_test",
+    "sep_rom_sha_kat_timeout_test",
+    "sep_rom_self_hash_mismatch_test",
+    "sep_rom_boot_state_enroll_fail_test",
+    "sep_rom_fuse_lock_confirm_fail_test",
+    "sep_rom_stack_canary_corrupt_test",
+    "sep_rom_smc_scratch_mismatch_test",
+    "sep_rom_demotion_unvalidated_hash_test",
+    "sep_rom_demotion_unvalidated_signature_test",
 ]
 
 [[groups]]
@@ -1125,7 +1138,7 @@ tests = [
 # Convenience group of the SPI and DMA Phase 3 tests.
 # It is not a VPLAN group: `all` and `cpu_stub` hold the same tests.
 name = "phase3_spi_dma"
-expected_count = 16
+expected_count = 17
 tests = [
     "sep_spi_pad_speed_dir_matrix_test",
     "sep_spi_pad_timing_cfg_rand_test",
@@ -1143,6 +1156,7 @@ tests = [
     "sep_spi_dma_handshake_rand_test",
     "sep_dma_zero_fill_rand_test",
     "sep_dma_zero_fill_continuation_test",
+    "sep_dma_no_bytes_left_start_test",
 ]
 
 [[groups]]

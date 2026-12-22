@@ -104,6 +104,13 @@ minor release it updates.
 
 ### Fixed
 
+- The SMC and SMU inputs `mem_repair_{done,success,abort}_i` and
+  `mbist_{done,pass,abort}_i` reached the sticky `DFX_CTRL_STATUS.STATUS_SMU`
+  bits without a synchronizer. They now pass through a three-flop synchronizer
+  on the SMC clock, and the two done bits through two further flops, so a read
+  never sees a done bit set with its result bits still clear. The inputs may come
+  from any clock domain; each result bit must be set no later than its done bit
+  (#4029).
 - SMC and SMU `smc_fuse_reset_n_delayed_o` came from the last flop of its
   16-stage pipe in test mode too, so with `test_en_i` high it followed scan
   data rather than `scan_rst_ni`, and an integrator using it as a reset had to
@@ -137,6 +144,12 @@ minor release it updates.
   change of `FCR.FIFO_ENABLE`, and `IER.ERBFI` did not mask it. Both now clear
   it, and `IER.ERBFI` enables it, so `ITR.TRTI` forces it only while `ERBFI` is
   set (#4476).
+- Secure DMA: a start with no bytes left, `GO` with `INITIAL_TRANSFER` clear
+  after the chunk that completes `TOTAL_DATA_SIZE` or after `TOTAL_DATA_SIZE` is
+  lowered to the bytes already moved, moved one more beat for a copy or a
+  hardware-handshake start and set `DONE`, and for SHA-256/384/512 hung until
+  `ABORT` or changed the digest. It now ends in `ERROR_CODE.SIZE_ERROR` before
+  any read, write or SHA input, whatever the opcode (#4497).
 - The I3C controller wrote the ENTDAA Provisional ID into the DCT with
   PID[47:32] in `PID_LO` and PID[31:0] in `PID_HI`. Vendored i3c-core now pins
   tt-i3c-core `36206607`, which stores PID[47:16] in `PID_HI` and PID[15:0] in
