@@ -119,7 +119,7 @@
 <table>
 <tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
 <tr><td>31:6</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
-<tr><td>5:4</td><td>cool_reset_cause</td><td>R</td><td>0x0</td><td>Cause of the most recent cool reset: 0 none, 1 pin, 2 seq_ack, 3 seq_timeout.<br>Held through the cool reset and overwritten by the next one; cleared only by<br>the cold reset.</td></tr>
+<tr><td>5:4</td><td>cool_reset_cause</td><td>R</td><td>0x0</td><td>Cause of the most recent cool reset: 0 none, 1 pin, 2 seq_ack, 3 seq_timeout.<br>Held through the cool reset and overwritten by the next one; cleared only by<br>the cold reset. A pin fall while this chiplet&#x27;s sequence cool reset is asserted<br>is not recorded, so the record keeps seq_ack or seq_timeout. A cool reset pin<br>still low when the cold reset releases is not recorded as pin, so the record<br>stays none.</td></tr>
 <tr><td>3:1</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
 <tr><td>0</td><td>isolate_req_pin</td><td>R</td><td>0x1</td><td>Isolate request pin, synchronized to the SMC clock.</td></tr>
 </table>
