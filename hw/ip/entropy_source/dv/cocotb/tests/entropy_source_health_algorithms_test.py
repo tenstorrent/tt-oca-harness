@@ -4,7 +4,7 @@
 
 import cocotb
 from cocotb.triggers import ClockCycles, FallingEdge, RisingEdge, Timer
-from entropy_source_base_test import EntropySourceTb
+from entropy_source_base_test import EntropySourceTb, chk
 
 
 async def _start(dut, name):
@@ -22,16 +22,39 @@ async def _word(dut, value):
 
 @cocotb.test()
 async def test_repetition_run_boundaries(dut):
+    """At limit 4 the repetition test fails on the 4th identical sample (SP 800-90B 4.4.1,
+    cutoff C counted from the first sample; entropy_source.rdl RECOMMENDED_THRESHOLDS lets
+    firmware copy C into REPETITION_LIMIT), and a changed sample restarts the count at 1."""
     await _start(dut, "repetition_boundaries")
-    dut.health_enable.value = 0b001
-    dut.health_repetition_limit.value = 4
-    for _ in range(2):
-        await _word(dut, 0)
-        assert (int(dut.health_status.value) & 1) == 0
-    await _word(dut, 0)
-    assert int(dut.health_status.value) & 1
-    await _word(dut, 0xFFFFFFFF)
-    assert int(dut.health_repetition_count.value) <= 1
+    limit = 4
+    dut.health_repetition_limit.value = limit
+    legs = []
+    for leg, word in (("ones", 0xFFFFFFFF), ("zeros", 0)):
+        dut.health_enable.value = 0
+        await ClockCycles(dut.clk, 2)
+        dut.health_enable.value = 0b001
+        fails = []
+        for _ in range(limit):
+            await _word(dut, word)
+            fails.append(int(dut.health_status.value) & 1)
+        await _word(dut, word ^ 0xFFFFFFFF)
+        legs.append((leg, word, fails, int(dut.health_repetition_count.value)))
+
+    for leg, _, _, count in legs:
+        chk(
+            "HT-REP-RUN-RESTART",
+            count == 1,
+            f"leg {leg}: a changed sample restarts the count at 1",
+            count=count,
+        )
+    for leg, word, fails, _ in legs:
+        chk(
+            "HT-REP-RUN-BOUNDARY",
+            fails == [0] * (limit - 1) + [1],
+            f"leg {leg}: at limit {limit} samples 1-3 pass and sample 4 fails",
+            word=f"0x{word:08x}",
+            fails=fails,
+        )
 
 
 @cocotb.test()

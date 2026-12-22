@@ -271,7 +271,8 @@ async def test_3_1_1_health_test_enable_disable(dut):
         "HT-REP-DISABLE",
         failed & STATUS_REPETITION and disabled == 0,
         "the second identical sample fails at limit 2 (SP 800-90B 4.4.1 cutoff C; "
-        "entropy_source.rdl RECOMMENDED_THRESHOLDS copies C into REPETITION_LIMIT); a disabled "
+        "entropy_source.rdl RECOMMENDED_THRESHOLDS: firmware may copy C into REPETITION_LIMIT); "
+        "a disabled "
         "test fails on none of 3 more",
         status_enabled=failed,
         status_disabled=disabled,
@@ -286,6 +287,23 @@ async def test_3_1_1_health_test_enable_disable(dut):
         "disabling a test clears its state (entropy_source.rdl HEALTH_TEST_CTRL.ENABLE): "
         "re-enable and one sample give count 1",
         count=count,
+    )
+
+    dut.health_enable.value = 0
+    await ClockCycles(dut.clk, 2)
+    dut.health_enable.value = APT
+    for _ in range(2):
+        await _word(dut, ONES)
+    counted = int(dut.health_apt_hi_count.value)
+    dut.health_enable.value = 0
+    await ClockCycles(dut.clk, 2)
+    cleared = int(dut.health_apt_hi_count.value)
+    chk(
+        "HT-APT-DISABLE-CLEARS",
+        counted == 2 and cleared == 0,
+        "disabling the APT test clears its count (entropy_source.rdl HEALTH_TEST_CTRL.ENABLE): "
+        "two all-ones samples give 2, and it reads 0 once disabled",
+        count=f"{counted}->{cleared}",
     )
 
     # A zero first word separates a count that starts at the first sample from one that also
@@ -401,10 +419,12 @@ async def test_3_1_3_register_monitoring_and_counters(dut):
 
     # Every lane changes on each of 2*outputs outputs: half of them are ones, and every
     # sample pair inside the run alternates (architecture.adoc, Health Testing).
+    apt_hi_before = await tb.seq.read(reg.APT_PATTERN_COUNT_1BIT_REG_ADDR)
     apt_lo_before = await tb.seq.read(reg.APT_PATTERN_COUNT_2BIT_REG_ADDR)
     markov_before = await tb.seq.read(reg.MARKOV_TEST_COUNTS_0_REG_ADDR)
     alternations = 2 * outputs
     await _alternate_stream(tb, period, alternations)
+    apt_hi = await tb.seq.read(reg.APT_PATTERN_COUNT_1BIT_REG_ADDR)
     apt_lo = await tb.seq.read(reg.APT_PATTERN_COUNT_2BIT_REG_ADDR)
     markov = await tb.seq.read(reg.MARKOV_TEST_COUNTS_0_REG_ADDR)
     counts_0 = reg.ENTROPY_SOURCE_MARKOV_TEST_COUNTS_0_REG_FIELDS
@@ -416,12 +436,14 @@ async def test_3_1_3_register_monitoring_and_counters(dut):
     )
     chk(
         "HT-CSR-APT-MARKOV-LIVE",
-        apt_lo - apt_lo_before >= alternations // 2
+        apt_hi - apt_hi_before >= alternations // 2
+        and apt_lo - apt_lo_before >= alternations // 2
         and count_01_delta >= (alternations - 1) // 2
         and count_10_delta >= (alternations - 1) // 2,
-        f"{alternations} outputs on which every lane changes: the lowest one-count rises by at "
-        "least the ones outputs and the highest and lowest alternation counts by at least the "
-        "whole pairs",
+        f"{alternations} outputs on which every lane changes: the highest and lowest one-counts "
+        "rise by at least the ones outputs, and, with all lanes alternating together, the "
+        "highest and lowest alternation counts each by at least the whole pairs",
+        apt_pattern_count_1bit=f"{apt_hi_before}->{apt_hi}",
         apt_pattern_count_2bit=f"{apt_lo_before}->{apt_lo}",
         count_01_delta=count_01_delta,
         count_10_delta=count_10_delta,
@@ -512,6 +534,7 @@ async def test_3_2_1_health_tests_with_decorrelation(dut):
         counts="->".join(str(count) for count in fed_counts),
     )
 
+    repcnt_before = await tb.seq.read(reg.REPCNT_TOTAL_FAILS_REG_ADDR)
     await tb.seq.write(
         reg.DECORRELATOR_CTRL_REG_ADDR,
         reg_pack(decor_fields, BYPASS=ALL_LANES),
@@ -519,9 +542,10 @@ async def test_3_2_1_health_tests_with_decorrelation(dut):
     repcnt_fails = await _wait_reg_bits(tb, reg.REPCNT_TOTAL_FAILS_REG_ADDR, -1)
     chk(
         "HT-DECOR-CONTROL",
-        repcnt_fails >= 1,
-        "with the same limits a constant stream fails the repetition test",
-        repcnt_total_fails=repcnt_fails,
+        repcnt_before == 0 and repcnt_fails >= 1,
+        "with the same limits a constant stream fails the repetition test; no failure counted "
+        "before it",
+        repcnt_total_fails=f"{repcnt_before}->{repcnt_fails}",
     )
 
     # Each APT and Markov TOTAL_FAILS counter counts once its own limit is tightened. The
@@ -768,15 +792,20 @@ async def test_3_2_1_health_tests_with_decorrelation(dut):
 @cocotb.test()
 async def test_3_3_1_repetition_test_failure(dut):
     await _start(dut, "health_repetition_fail")
+    monitor = _HealthMonitor(dut)
     dut.health_enable.value = REPETITION
     dut.health_repetition_limit.value = 3
+    await ClockCycles(dut.clk, 2)
+    before = monitor.take()
     for _ in range(5):
         await _word(dut, 0)
     status = int(dut.health_status.value)
     chk(
         "HT-REP-FAIL",
-        status & STATUS_REPETITION,
-        "five identical samples fail the repetition test at limit 3",
+        before == 0 and status == STATUS_REPETITION,
+        "five identical samples at limit 3 set the repetition status bit and no other; status "
+        "clear before the first",
+        status_before=before,
         status=status,
     )
 
@@ -784,15 +813,19 @@ async def test_3_3_1_repetition_test_failure(dut):
 @cocotb.test()
 async def test_3_3_2_apt_test_failure(dut):
     await _start(dut, "health_apt_fail")
+    monitor = _HealthMonitor(dut)
     dut.health_enable.value = APT
     dut.health_apt_hi_limit.value = 2
     for _ in range(4):
         await _word(dut, ONES)
+    before_wrap = monitor.take()
     status = await _wrap(dut)
     chk(
         "HT-APT-FAIL",
-        status & STATUS_APT,
-        "four all-ones samples exceed APT high limit 2 at the window end",
+        before_wrap == 0 and status == STATUS_APT,
+        "four all-ones samples exceed APT high limit 2: the APT status bit and no other sets "
+        "at the window end, and nothing before it",
+        status_before_window_end=before_wrap,
         status=status,
     )
 
@@ -800,15 +833,41 @@ async def test_3_3_2_apt_test_failure(dut):
 @cocotb.test()
 async def test_3_3_3_markov_test_failure(dut):
     await _start(dut, "health_markov_fail")
+    monitor = _HealthMonitor(dut)
     dut.health_enable.value = MARKOV
     dut.health_markov_01_limit.value = 1
     for word in (0, ONES, 0, ONES):
         await _word(dut, word)
+    before_wrap = monitor.take()
     status = await _wrap(dut)
     chk(
         "HT-MARKOV-HI-FAIL",
-        status & STATUS_MARKOV_HI and not status & STATUS_MARKOV_LO,
-        "two switching pairs per lane exceed Markov high limit 1; low limit 0 does not fail",
+        before_wrap == 0 and status == STATUS_MARKOV_HI,
+        "two switching pairs per lane exceed Markov high limit 1 at the window end and not "
+        "before it; low limit 0 does not fail",
+        status_before_window_end=before_wrap,
+        status=status,
+    )
+
+    # Only the low 16 lanes alternate, so the highest and lowest alternation counts differ.
+    dut.health_enable.value = 0
+    await ClockCycles(dut.clk, 2)
+    dut.health_enable.value = MARKOV
+    dut.health_markov_10_limit.value = 1
+    monitor.take()
+    for word in (0, 0xFFFF, 0, 0xFFFF):
+        await _word(dut, word)
+    before_wrap = monitor.take()
+    counts = (int(dut.health_markov_01_count.value), int(dut.health_markov_10_count.value))
+    status = await _wrap(dut)
+    chk(
+        "HT-MARKOV-HI-LO-SPLIT",
+        before_wrap == 0 and counts == (2, 0) and status == STATUS_MARKOV_HI | STATUS_MARKOV_LO,
+        "with 16 lanes alternating and 16 constant the highest alternation count reads 2 and "
+        "the lowest 0, so high limit 1 and low limit 1 both fail at the window end "
+        "(entropy_source.rdl MARKOV_TEST_COUNTS_0)",
+        status_before_window_end=before_wrap,
+        counts=counts,
         status=status,
     )
 
@@ -816,17 +875,22 @@ async def test_3_3_3_markov_test_failure(dut):
 @cocotb.test()
 async def test_3_3_4_multiple_simultaneous_failures(dut):
     await _start(dut, "health_multiple_fail")
+    monitor = _HealthMonitor(dut)
     dut.health_enable.value = ALL_TESTS
     dut.health_repetition_limit.value = 2
     dut.health_apt_hi_limit.value = 1
     dut.health_markov_01_limit.value = 0
+    await ClockCycles(dut.clk, 2)
+    before = monitor.take()
     for _ in range(4):
         await _word(dut, ONES)
     status = await _wrap(dut)
     chk(
         "HT-MULTIPLE-FAIL",
-        status & STATUS_REPETITION and status & STATUS_APT,
-        "four all-ones samples fail repetition (limit 2) and APT high (limit 1) together",
+        before == 0 and status == STATUS_REPETITION | STATUS_APT,
+        "four all-ones samples fail repetition (limit 2) and APT high (limit 1) together, and "
+        "no other test; status clear before the first",
+        status_before=before,
         status=status,
     )
 
@@ -853,7 +917,7 @@ async def test_3_4_1_threshold_at_failure_boundary(dut):
         trip = pulses.index(1) + 1 if 1 in pulses else None
         cocotb.log.info(
             "OBS-HT-REP-BOUNDARY: leg=%s limit=%d first failing sample=%s; SP 800-90B 4.4.1 "
-            "with entropy_source.rdl RECOMMENDED_THRESHOLDS (firmware copies RCT cutoff C into "
+            "with entropy_source.rdl RECOMMENDED_THRESHOLDS (firmware may copy RCT cutoff C into "
             "REPETITION_LIMIT) is graded (sample 3); entropy_source.rdl "
             "HEALTH_TEST_CTRL.REPETITION_LIMIT ('Maximum allowed ... before the test fails') "
             "and architecture.adoc ('exceeded') read as sample 4 and conflict with it",
@@ -865,7 +929,7 @@ async def test_3_4_1_threshold_at_failure_boundary(dut):
             "HT-REP-BOUNDARY",
             pulses == [0] * (limit - 1) + [1, 1],
             f"leg {leg}: at limit {limit} samples 1-2 pass and samples 3 and 4 fail (SP 800-90B "
-            "4.4.1 cutoff C; entropy_source.rdl RECOMMENDED_THRESHOLDS copies C into "
+            "4.4.1 cutoff C; entropy_source.rdl RECOMMENDED_THRESHOLDS: firmware may copy C into "
             "REPETITION_LIMIT)",
             word=f"0x{word:08x}",
             pulses=pulses,
@@ -913,7 +977,7 @@ async def test_3_5_1_extended_operation_without_failures(dut):
         pulses == [0] * (limit - 1) + [STATUS_REPETITION],
         f"after the run and one zero word, the third identical sample fails at limit {limit} "
         "and the first two do not (SP 800-90B 4.4.1 cutoff C; entropy_source.rdl "
-        "RECOMMENDED_THRESHOLDS copies C into REPETITION_LIMIT)",
+        "RECOMMENDED_THRESHOLDS: firmware may copy C into REPETITION_LIMIT)",
         pulses=pulses,
     )
 
@@ -954,7 +1018,9 @@ async def test_3_5_3_clear_restarts_counts(dut):
     dut.health_repetition_limit.value = 4
     dut.health_apt_hi_limit.value = 3
     dut.health_markov_01_limit.value = 0
-    for value in (0xAAAAAAAA, 0x55555555, ONES, ONES):
+    # Five words leave the Markov test in the middle of a sample pair at the clear, and the
+    # last one differs from the first word driven after it.
+    for value in (0x55555555, 0xAAAAAAAA, 0x55555555, ONES, 0x0000FFFF):
         await _word(dut, value)
     counts = (
         int(dut.health_repetition_count.value),
@@ -963,8 +1029,8 @@ async def test_3_5_3_clear_restarts_counts(dut):
     )
     chk(
         "HT-CLEAR-BEFORE",
-        counts[0] == 3 and counts[1] == 3 and counts[2] > 0,
-        "before the clear: repetition 3, APT high 3, Markov 01 above 0",
+        counts[0] == 3 and counts[1] == 4 and counts[2] > 0,
+        "before the clear: repetition 3, APT high 4, Markov 01 above 0",
         counts=counts,
     )
     before = counts
@@ -1042,13 +1108,20 @@ async def test_3_5_4_enable_rise_in_bypass_clears_top_test(dut):
     await tb.seq.write(reg.CTRL_REG_ADDR, ctrl | bypass)
     ctrl_bypass = await tb.seq.read(reg.CTRL_REG_ADDR)
     stale = await tb.seq.read(reg.REPETITION_TEST_COUNT_REG_ADDR)
+    strobes = _StrobeCounter(dut, dut.u_dut.u_generator_complex.entropy_byte_valid, LANE_COUNT)
     await ClockCycles(dut.clk, 2 * period)
+    lane_outputs = await strobes.stop()
     held = await tb.seq.read(reg.REPETITION_TEST_COUNT_REG_ADDR)
     chk(
         "HT-BYPASS-FROZEN",
-        ctrl_bypass == ctrl | bypass and restart == 1 and stale == 1 + outputs and held == stale,
+        ctrl_bypass == ctrl | bypass
+        and restart == 1
+        and stale == 1 + outputs
+        and held == stale
+        and min(lane_outputs) >= 2,
         "with MODULE_ENABLE=0 the count restarts at 1 when every lane changes and counts "
-        "each output; bypass freezes it",
+        "each output; bypass freezes it while every lane delivers at least 2 more outputs",
+        lane_outputs=lane_outputs,
         ctrl=f"0x{ctrl_bypass:08x}",
         counts=f"{aligned}->{restart}->{stale}->{held}",
         outputs=outputs,
@@ -1059,9 +1132,9 @@ async def test_3_5_4_enable_rise_in_bypass_clears_top_test(dut):
     cleared = await tb.seq.read(reg.REPETITION_TEST_COUNT_REG_ADDR)
     chk(
         "HT-BYPASS-RISE-CLEARS",
-        ctrl_rise == ctrl | bypass | enable and cleared != stale,
-        "a MODULE_ENABLE rise with BYPASS_ENTROPY_COMPRESSOR still set moves the count off "
-        "its held value",
+        ctrl_rise == ctrl | bypass | enable and cleared <= 1,
+        "a MODULE_ENABLE rise with BYPASS_ENTROPY_COMPRESSOR still set takes the count from "
+        "its held value to at most 1",
         ctrl=f"0x{ctrl_rise:08x}",
         counts=f"{stale}->{cleared}",
     )
@@ -1080,16 +1153,27 @@ async def test_3_6_1_health_intr_test_injection(dut):
     tb = await _start(dut, "health_interrupt")
     health_irq = reg_bit(reg.ENTROPY_SOURCE_INTR_STATUS_REG_FIELDS, "HEALTH_TEST_FAILED")
     await tb.seq.write(reg.INTR_ENABLE_REG_ADDR, health_irq)
+    before = await tb.seq.read(reg.INTR_STATUS_REG_ADDR)
+    irq_before = int(dut.irq.value)
     await tb.seq.write(reg.INTR_TEST_REG_ADDR, health_irq)
     await RisingEdge(dut.clk)
     status = await tb.seq.read(reg.INTR_STATUS_REG_ADDR)
     irq = int(dut.irq.value)
     await tb.seq.write(reg.INTR_STATUS_REG_ADDR, health_irq)
     cleared = await tb.seq.read(reg.INTR_STATUS_REG_ADDR)
+    irq_cleared = int(dut.irq.value)
     chk(
         "HT-INTR-TEST",
-        status & health_irq and irq == 1 and not cleared & health_irq,
-        "INTR_TEST sets HEALTH_TEST_FAILED and irq; W1C clears the bit",
+        not before & health_irq
+        and irq_before == 0
+        and status & health_irq
+        and irq == 1
+        and not cleared & health_irq
+        and irq_cleared == 0,
+        "INTR_TEST sets HEALTH_TEST_FAILED and irq from clear; W1C clears the bit and irq",
+        before=f"0x{before:08x}",
+        irq_before=irq_before,
+        irq_cleared=irq_cleared,
         status=f"0x{status:08x}",
         irq=irq,
         cleared=f"0x{cleared:08x}",
@@ -1156,14 +1240,19 @@ async def _autotune_leg(
     lane_status_addr = getattr(reg, f"GENERATOR_{lane}_HEALTH_STATUS_REG_ADDR")
     edges = tb.count_detune_edges()
     # The repetition test has no window; its limit bounds how soon a stuck lane can fail.
-    await ClockCycles(dut.clk, FLUSH_CYCLES + 2 * max(window_size, MAX_LIMIT))
+    idle_samples = 2 * max(window_size, MAX_LIMIT)
+    await ClockCycles(dut.clk, FLUSH_CYCLES)
+    strobes = _StrobeCounter(dut, dut.u_dut.u_generator_complex.entropy_byte_valid, LANE_COUNT)
+    await ClockCycles(dut.clk, idle_samples)
+    outputs = (await strobes.stop())[lane]
     idle_status = await tb.seq.read(lane_status_addr)
     ctrl(
         "HT-AUTOTUNE-IDLE",
-        idle_status == 0 and edges[lane] == 0,
+        outputs >= idle_samples and idle_status == 0 and edges[lane] == 0,
         f"{name}: with unbiased noise for two health-test windows and twice the repetition "
-        "limit the lane status stays clear and its detune does not toggle",
+        "limit of lane outputs the lane status stays clear and its detune does not toggle",
         lane=lane,
+        lane_outputs=outputs,
         lane_status=f"0x{idle_status:02x}",
         detune_edges=edges[lane],
     )

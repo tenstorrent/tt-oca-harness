@@ -22,6 +22,7 @@ from entropy_source_base_test import (
     reg_field,
     reg_pack,
 )
+from entropy_source_base_test import ctrl as control
 from entropy_source_scenarios import bypass_words, count_high, reset_dut, wait_boot
 from models.entropy_conditioning_model import EntropyBiwModel
 
@@ -87,7 +88,8 @@ async def _wait_status_bit(
 ) -> int:
     """Poll a status register until a bit of mask sets; CHK-<name> grades it within the bound."""
     status = 0
-    for _ in range(cycles):
+    polls = 0
+    for polls in range(1, cycles + 1):
         status = await tb.seq.read(address)
         if status & mask:
             break
@@ -99,7 +101,8 @@ async def _wait_status_bit(
         address=f"0x{address:x}",
         status=f"0x{status:08x}",
         mask=f"0x{mask:08x}",
-        polls=cycles,
+        polls=polls,
+        max_polls=cycles,
     )
     return status
 
@@ -142,7 +145,7 @@ async def _health_csrs(tb: EntropySourceTb) -> dict:
 
 @cocotb.test()
 async def test_integrated_entropy_stream_and_fifo_csr(dut):
-    """The DUT stream is live, the FIFO holds its first 64 port words in push order, the next
+    """The DUT stream is live, the FIFO holds its first 64 port words in push order, a later
     push overflows, and FIFO_RDATA reads pop."""
     tb = EntropySourceTb(dut, "integrated_entropy_stream_and_fifo_csr")
     await tb.start(disable_dut=False)
@@ -152,6 +155,7 @@ async def test_integrated_entropy_stream_and_fifo_csr(dut):
     await wait_boot(tb)
     await tb.seq.write(reg.INTR_STATUS_REG_ADDR, overflow)
     before = await tb.seq.read(reg.INTR_STATUS_REG_ADDR)
+    irq_before = int(dut.irq.value)
 
     pushes: list[int] = []
     cocotb.start_soon(_record_pushes(tb, pushes))
@@ -168,14 +172,33 @@ async def test_integrated_entropy_stream_and_fifo_csr(dut):
     first = len(pushes)
     await tb.seq.write(reg.FIFO_CTRL_REG_ADDR, FIFO_ON)
     last = len(pushes)
-    await _wait_fifo_level(tb, FIFO_DEPTH)
+    # The flags are read before LEVEL, so a sample with LEVEL below 64 precedes any overflow.
+    filling: list[tuple[int, int, int]] = []
+    for _ in range(5000):
+        flag = await tb.seq.read(reg.INTR_STATUS_REG_ADDR) & overflow
+        irq = int(dut.irq.value)
+        level = _fifo_level(await tb.seq.read(reg.FIFO_STATUS_REG_ADDR))
+        if level >= FIFO_DEPTH:
+            break
+        filling.append((level, flag, irq))
+    else:
+        raise AssertionError(f"the FIFO did not fill: last level {level}")
     await tb.seq.write(reg.FIFO_CTRL_REG_ADDR, FIFO_OFF)
     status = await tb.seq.read(reg.INTR_STATUS_REG_ADDR)
     irq = int(dut.irq.value)
     chk(
         "FIFO-OVERFLOW",
-        not before & overflow and status & overflow and irq == 1,
-        "a push into the full FIFO sets INTR_STATUS.FIFO_OVERFLOW and irq; clear before",
+        not before & overflow
+        and irq_before == 0
+        and any(level > 0 for level, _, _ in filling)
+        and not any(flag or line for _, flag, line in filling)
+        and status & overflow
+        and irq == 1,
+        "a push into the full FIFO sets INTR_STATUS.FIFO_OVERFLOW and irq; both clear before "
+        "the fill and in every sample while LEVEL is below 64 (entropy_source.rdl:129)",
+        fill_samples=len(filling),
+        last_fill_level=filling[-1][0] if filling else None,
+        irq_before=irq_before,
         before=f"0x{before:08x}",
         after=f"0x{status:08x}",
         irq=irq,
@@ -308,7 +331,8 @@ async def test_integrated_fifo_enable_and_underflow_irq(dut):
 
 @cocotb.test()
 async def test_integrated_fifo_access_gate(dut):
-    """fifo_access_en_i low: zero reads without a pop, no capture and no overflow, words kept.
+    """fifo_access_en_i low: zero reads without a pop, no capture and no overflow, head word
+    kept.
 
     Full FIFOs grade the read data mux, the pop gates and the push gates through the
     overflow bits. FIFOs that hold room grade the push gates through LEVEL and WPTR with
@@ -407,25 +431,35 @@ async def test_integrated_fifo_access_gate(dut):
     after = await statuses()
     status = await tb.seq.read(reg.INTR_STATUS_REG_ADDR)
 
-    assert all(words == [0, 0, 0] for words in refused.values()), refused
-    assert after == before, f"FIFO status moved while access was disabled: {before} -> {after}"
-    assert status & (overflows | underflow) == 0, f"INTR_STATUS=0x{status:08x}"
-
     dut.dut_fifo_access_en.value = 1
     await ClockCycles(dut.clk, 2)
+    reopened = {}
+    rptrs = {}
     for name, (status_addr, rdata_addr, _) in fifos.items():
-        word = await tb.seq.read(rdata_addr)
-        assert word == held[name], f"{name}: read 0x{word:08x}, held head 0x{held[name]:08x}"
+        reopened[name] = await tb.seq.read(rdata_addr)
         st = await tb.seq.read(status_addr)
-        assert _fifo_rptr(st) == (_fifo_rptr(after[name]) + 1) % depth, (name, hex(st))
+        rptrs[name] = (_fifo_rptr(after[name]), _fifo_rptr(st))
         # Guard: the next word differs from the held word, so a read of the wrong entry fails.
         assert heads[name].value.is_resolvable, f"{name}: next head is not 0/1"
         assert int(heads[name].value) != held[name], f"{name}: next word equals held word"
-    cocotb.log.info(
-        "CHK-FIFO-GATE-FULL PASS refused=%s held=%s closed_push_attempts=%s",
-        {name: [hex(w) for w in words] for name, words in refused.items()},
-        {name: hex(word) for name, word in held.items()},
-        attempts,
+    chk(
+        "FIFO-GATE-FULL",
+        all(words == [0, 0, 0] for words in refused.values())
+        and after == before
+        and not status & (overflows | underflow)
+        and reopened == held
+        and all(new == (old + 1) % depth for old, new in rptrs.values()),
+        "with FIFO access disabled each full FIFO reads 0, its STATUS does not move and no "
+        "overflow or underflow sets while its push is attempted; once access is enabled the "
+        "held head word reads back and the read pointer advances by 1",
+        refused={name: [hex(w) for w in words] for name, words in refused.items()},
+        status_before={name: hex(st) for name, st in before.items()},
+        status_after={name: hex(st) for name, st in after.items()},
+        intr=f"0x{status:08x}",
+        held={name: hex(word) for name, word in held.items()},
+        reopened={name: hex(word) for name, word in reopened.items()},
+        rptr=rptrs,
+        closed_push_attempts=attempts,
     )
 
     # FIFOs with room and capture enabled: a closed gate captures nothing.
@@ -440,33 +474,60 @@ async def test_integrated_fifo_access_gate(dut):
     await set_capture(True)
     attempts = await closed_attempts(2000)
     after = await statuses()
-    assert after == before, f"a closed FIFO captured: {before} -> {after}"
     # Control: the same FIFOs capture once access is enabled again.
     dut.dut_fifo_access_en.value = 1
+    levels = {}
     for name, (status_addr, _, _) in fifos.items():
-        await _wait_fifo_level(tb, _fifo_level(before[name]) + 1, cycles=50000, address=status_addr)
-    cocotb.log.info(
-        "CHK-FIFO-GATE-NO-CAPTURE PASS levels=%s closed_push_attempts=%s",
-        {name: _fifo_level(st) for name, st in before.items()},
-        attempts,
+        st = await _wait_fifo_level(
+            tb, _fifo_level(before[name]) + 1, cycles=50000, address=status_addr
+        )
+        levels[name] = (_fifo_level(before[name]), _fifo_level(st))
+    chk(
+        "FIFO-GATE-NO-CAPTURE",
+        after == before and all(new > old for old, new in levels.values()),
+        "with FIFO access disabled a FIFO with room and capture enabled captures nothing while "
+        "its push is attempted, and captures once access is enabled",
+        status_before={name: hex(st) for name, st in before.items()},
+        status_after={name: hex(st) for name, st in after.items()},
+        levels_enabled=levels,
+        closed_push_attempts=attempts,
+    )
+
+    # NOISE_OBS_CTRL.FLUSH discards the buffered raw-noise words.
+    await set_capture(False)
+    noise_status, _, noise_ctrl = fifos["noise"]
+    level = _fifo_level(await tb.seq.read(noise_status))
+    await tb.seq.write(noise_ctrl, reg_bit(reg.ENTROPY_SOURCE_NOISE_OBS_CTRL_REG_FIELDS, "FLUSH"))
+    flushed = _fifo_level(await tb.seq.read(noise_status))
+    chk(
+        "FIFO-NOISE-FLUSH",
+        level > 0 and flushed == 0,
+        "writing 1 to NOISE_OBS_CTRL.FLUSH discards every buffered NOISE_OBS word "
+        "(entropy_source.rdl:1040)",
+        level=f"{level}->{flushed}",
     )
 
     # An empty main FIFO: a read pops (underflow) with access enabled, not with it disabled.
-    await set_capture(False)
     while _fifo_level(await tb.seq.read(reg.FIFO_STATUS_REG_ADDR)):
         await tb.seq.read(reg.FIFO_RDATA_REG_ADDR)
     await tb.seq.write(reg.INTR_STATUS_REG_ADDR, underflow)
     await tb.seq.read(reg.FIFO_RDATA_REG_ADDR)
-    assert await tb.seq.read(reg.INTR_STATUS_REG_ADDR) & underflow, "open empty read: no underflow"
+    open_status = await tb.seq.read(reg.INTR_STATUS_REG_ADDR)
     await tb.seq.write(reg.INTR_STATUS_REG_ADDR, underflow)
-    assert await tb.seq.read(reg.INTR_STATUS_REG_ADDR) & underflow == 0
+    cleared = await tb.seq.read(reg.INTR_STATUS_REG_ADDR)
     dut.dut_fifo_access_en.value = 0
     await ClockCycles(dut.clk, 2)
     closed_word = await tb.seq.read(reg.FIFO_RDATA_REG_ADDR)
-    assert await tb.seq.read(reg.INTR_STATUS_REG_ADDR) & underflow == 0, "closed read popped"
-    cocotb.log.info(
-        "CHK-FIFO-GATE-EMPTY PASS underflow open=1 closed=0 (closed read data 0x%08x, not graded)",
-        closed_word,
+    closed_status = await tb.seq.read(reg.INTR_STATUS_REG_ADDR)
+    chk(
+        "FIFO-GATE-EMPTY",
+        open_status & underflow and not cleared & underflow and not closed_status & underflow,
+        "a read of the empty main FIFO sets INTR_STATUS.FIFO_UNDERFLOW with access enabled, "
+        "and does not set it with access disabled; clear before the closed read",
+        open_intr=f"0x{open_status:08x}",
+        cleared_intr=f"0x{cleared:08x}",
+        closed_intr=f"0x{closed_status:08x}",
+        closed_word_not_graded=f"0x{closed_word:08x}",
     )
 
 
@@ -480,6 +541,7 @@ async def test_integrated_fifo_pointer_fault_irq(dut):
     fifo_error = reg_bit(INTR, "FIFO_ERROR")
     await tb.seq.write(reg.INTR_ENABLE_REG_ADDR, fifo_error)
     before = await tb.seq.read(reg.INTR_STATUS_REG_ADDR)
+    irq_before = int(dut.irq.value)
 
     dut.fifo_pointer_fault_inject.value = 1
     await ClockCycles(dut.clk, 3)
@@ -487,9 +549,10 @@ async def test_integrated_fifo_pointer_fault_irq(dut):
     irq = int(dut.irq.value)
     chk(
         "FIFO-PTR-FAULT",
-        not before & fifo_error and status & fifo_error and irq == 1,
+        not before & fifo_error and irq_before == 0 and status & fifo_error and irq == 1,
         "a forced pointer-error detect in the output FIFO sets INTR_STATUS.FIFO_ERROR and irq; "
-        "the status bit is clear before",
+        "both clear before",
+        irq_before=irq_before,
         before=f"0x{before:08x}",
         after=f"0x{status:08x}",
         irq=irq,
@@ -536,6 +599,7 @@ async def test_integrated_fifo_parity_fault_irq(dut):
         "INTR_STATUS.FIFO_ERROR is clear before the parity corruption",
         intr=f"0x{before:08x}",
     )
+    irq_before = int(dut.irq.value)
     entry = dut.u_dut.u_entropy_fifo.mem[read_pointer]
     entry.value = int(entry.value) ^ (1 << 32)
     await ClockCycles(dut.clk, 3)
@@ -550,9 +614,10 @@ async def test_integrated_fifo_parity_fault_irq(dut):
     irq = int(dut.irq.value)
     chk(
         "FIFO-PARITY",
-        not before & fifo_error and bool(status & fifo_error) and irq == 1,
+        not before & fifo_error and irq_before == 0 and bool(status & fifo_error) and irq == 1,
         "a parity error in the FIFO head entry sets INTR_STATUS.FIFO_ERROR and irq; "
-        "clear before the corruption",
+        "both clear before the corruption",
+        irq_before=irq_before,
         rptr=read_pointer,
         before=f"0x{before:08x}",
         intr=f"0x{status:08x}",
@@ -589,16 +654,22 @@ async def test_integrated_health_failure_counters_and_irq(dut):
         decorrelator_div=decorrelator_div,
     )
 
-    await ClockCycles(dut.clk, FLUSH_CYCLES + 4 * limit * (decorrelator_div + 1))
+    await ClockCycles(dut.clk, FLUSH_CYCLES)
+    off_pushes = await count_high(
+        tb, dut.u_dut.entropy_stream_valid, (4 * limit + 1) * (decorrelator_div + 1)
+    )
     off = await _health_csrs(tb)
     irq = int(dut.irq.value)
     chk(
         "HT-REP-DISABLED",
-        not off["status"]
+        off_pushes >= 4 * limit
+        and not off["status"]
         and not off["intr"] & health_irq
         and not any(off["total_fails"])
         and irq == 0,
-        "with HEALTH_TEST_CTRL.ENABLE=0 the constant stream sets no failure",
+        "with HEALTH_TEST_CTRL.ENABLE=0 the constant stream, at least 4 times the repetition "
+        "limit in words, sets no failure",
+        stream_words=off_pushes,
         status=off["status"],
         intr=f"0x{off['intr']:08x}",
         total_fails=off["total_fails"],
@@ -648,6 +719,9 @@ async def test_integrated_health_failure_counters_and_irq(dut):
     )
 
     await tb.seq.write(reg.HEALTH_TEST_CTRL_REG_ADDR, 0)
+    await ClockCycles(dut.clk, 3)
+    latched = await tb.seq.read(reg.HEALTH_TEST_STATUS_REG_ADDR)
+    latched_intr = await tb.seq.read(reg.INTR_STATUS_REG_ADDR)
     await tb.seq.write(reg.HEALTH_TEST_STATUS_REG_ADDR, reg_bit(HT_STATUS, "HEALTH_STATUS"))
     await tb.seq.write(reg.INTR_STATUS_REG_ADDR, health_irq)
     await ClockCycles(dut.clk, 3)
@@ -656,8 +730,15 @@ async def test_integrated_health_failure_counters_and_irq(dut):
     irq = int(dut.irq.value)
     chk(
         "HT-REP-CLEAR",
-        status == 0 and not intr & health_irq and irq == 0,
-        "disable then W1C clears HEALTH_TEST_STATUS, HEALTH_TEST_FAILED and irq",
+        latched & 1
+        and latched_intr & health_irq
+        and status == 0
+        and not intr & health_irq
+        and irq == 0,
+        "HEALTH_TEST_STATUS and HEALTH_TEST_FAILED stay set after the disable, and W1C then "
+        "clears them and irq",
+        latched=latched,
+        latched_intr=f"0x{latched_intr:08x}",
         status=status,
         intr=f"0x{intr:08x}",
         irq=irq,
@@ -674,6 +755,13 @@ async def test_integrated_health_test_off_in_compressor_bypass(dut):
     decorrelator_div = 3
     window = 128
     await tb.seq.write(reg.ALERT_THRESHOLD_REG_ADDR, 0)
+    clear = await tb.seq.read(reg.INTR_STATUS_REG_ADDR)
+    control(
+        "HT-BYPASS-CLEAR-BEFORE",
+        not clear & health_irq,
+        "HEALTH_TEST_FAILED is clear before the constant stream starts",
+        intr=f"0x{clear:08x}",
+    )
     tb.set_noise("stuck1")
     await tb.configure_fast_path(
         bypass_compressor=False,
@@ -737,6 +825,7 @@ async def test_integrated_autotune_failure_irq(dut):
     edges = tb.count_detune_edges()
     before = await tb.seq.read(reg.INTR_STATUS_REG_ADDR)
     irq_before = int(dut.irq.value)
+    lane_before = await tb.seq.read(LANE_STATUS_ADDRS[lane])
     tb.set_noise({lane: "stuck0"})
     status = await _wait_status_bit(
         tb,
@@ -751,6 +840,7 @@ async def test_integrated_autotune_failure_irq(dut):
         readback == ctrl
         and not before & autotune_irq
         and irq_before == 0
+        and not lane_before & 1
         and irq == 1
         and lane_status[lane] & 1
         and edges[lane] >= 1,
@@ -761,6 +851,7 @@ async def test_integrated_autotune_failure_irq(dut):
         irq_before=irq_before,
         intr=f"0x{status:08x}",
         irq=irq,
+        lane_status_before=f"0x{lane_before:02x}",
         lane_status=f"0x{lane_status[lane]:02x}",
         detune_edges=edges[lane],
     )
@@ -1001,13 +1092,27 @@ async def test_integrated_downsample_rate(dut):
 async def test_all_interrupt_test_sources(dut):
     tb = EntropySourceTb(dut, "all_interrupt_test_sources")
     await tb.start()
-    await tb.seq.write(reg.INTR_ENABLE_REG_ADDR, sum(reg_bit(INTR, field[0]) for field in INTR))
+    every = sum(reg_bit(INTR, field[0]) for field in INTR)
+    await tb.seq.write(reg.INTR_ENABLE_REG_ADDR, every)
+    status = await tb.seq.read(reg.INTR_STATUS_REG_ADDR)
+    irq = int(dut.irq.value)
+    control(
+        "INTR-CLEAR-BEFORE",
+        status == 0 and irq == 0,
+        "with every source enabled no status bit and no irq is set before INTR_TEST",
+        status=f"0x{status:08x}",
+        irq=irq,
+    )
 
     for field in INTR:
         source = reg_bit(INTR, field[0])
+        await tb.seq.write(reg.INTR_ENABLE_REG_ADDR, every & ~source)
         await tb.seq.write(reg.INTR_TEST_REG_ADDR, source)
         await ClockCycles(dut.clk, 2)
         status = await tb.seq.read(reg.INTR_STATUS_REG_ADDR)
+        irq_masked = int(dut.irq.value)
+        await tb.seq.write(reg.INTR_ENABLE_REG_ADDR, source)
+        await ClockCycles(dut.clk, 2)
         irq = int(dut.irq.value)
         await tb.seq.write(reg.INTR_STATUS_REG_ADDR, source)
         await ClockCycles(dut.clk, 2)
@@ -1015,9 +1120,12 @@ async def test_all_interrupt_test_sources(dut):
         irq_cleared = int(dut.irq.value)
         chk(
             "INTR-TEST",
-            status & source and irq == 1 and not cleared & source and irq_cleared == 0,
-            f"{field[0]}: INTR_TEST sets the status bit and irq; W1C clears both",
+            status == source and irq_masked == 0 and irq == 1 and cleared == 0 and irq_cleared == 0,
+            f"{field[0]}: INTR_TEST sets only its status bit; irq stays low while the source is "
+            "disabled and every other is enabled, and rises when only it is enabled; W1C clears "
+            "the bit and irq",
             set_status=f"0x{status:08x}",
+            irq_masked=irq_masked,
             irq=irq,
             cleared_status=f"0x{cleared:08x}",
             irq_after=irq_cleared,

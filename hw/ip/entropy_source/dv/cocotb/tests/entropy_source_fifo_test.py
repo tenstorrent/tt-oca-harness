@@ -10,6 +10,8 @@ from entropy_source_scenarios import FIFO_DEPTH, fifo_flush, fifo_pop, fifo_push
 
 # fifo_wptr_copy_hold bit 1 holds the inverted copy of the write-pointer count.
 INVERTED_COPY = 0b10
+# 32 data bits and 4 byte parity bits per entry (architecture.adoc:147).
+ENTRY_BITS = 36
 
 FIFO_ENABLE = reg_bit(reg.ENTROPY_SOURCE_FIFO_CTRL_REG_FIELDS, "ENABLE")
 FIFO_ERROR_ENABLE = reg_bit(reg.ENTROPY_SOURCE_INTR_ENABLE_REG_FIELDS, "FIFO_ERROR")
@@ -72,7 +74,8 @@ async def test_2_1_1_reset_behavior(dut):
         "FIFO-RESET",
         level == 0 and wptr == 0 and rptr == 0 and alert == 0,
         "after the power-up rst_ni the FIFO is empty, both pointers read 0 and "
-        "security_alert_o is low (architecture.adoc:217-218)",
+        "security_alert_o is low (architecture.adoc:217-218, entropy_source.rdl:286, :291, "
+        ":296 reset values 0)",
         level=level,
         wptr=wptr,
         rptr=rptr,
@@ -83,13 +86,15 @@ async def test_2_1_1_reset_behavior(dut):
 @cocotb.test()
 async def test_2_1_2_single_push_operation(dut):
     tb = await _start(dut, "fifo_single_push")
+    level_before = int(dut.fifo_level.value)
     await fifo_push(tb, 0xA55A1234)
     level = int(dut.fifo_level.value)
     head = int(dut.fifo_rdata.value)
     chk(
         "FIFO-PUSH",
-        level == 1 and head == 0xA55A1234,
-        "one push stores one word at the head (architecture.adoc:147)",
+        level_before == 0 and level == 1 and head == 0xA55A1234,
+        "one push into the empty FIFO stores one word at the head (architecture.adoc:147)",
+        level_before=level_before,
         level=level,
         head=f"0x{head:08x}",
         expected="0xa55a1234",
@@ -100,14 +105,16 @@ async def test_2_1_2_single_push_operation(dut):
 async def test_2_1_3_single_pop_operation(dut):
     tb = await _start(dut, "fifo_single_pop")
     await fifo_push(tb, 0x10203040)
+    level_before = int(dut.fifo_level.value)
     popped = await fifo_pop(tb)
     level = int(dut.fifo_level.value)
     chk(
         "FIFO-POP",
-        popped == 0x10203040 and level == 0,
+        level_before == 1 and popped == 0x10203040 and level == 0,
         "a pop returns the stored word and empties a one-word FIFO (architecture.adoc:147)",
         popped=f"0x{popped:08x}",
         expected="0x10203040",
+        level_before=level_before,
         level=level,
     )
 
@@ -136,6 +143,8 @@ async def test_2_1_4_fill_and_drain_sequence(dut):
 async def test_2_1_5_simultaneous_push_and_pop(dut):
     tb = await _start(dut, "fifo_simultaneous")
     await fifo_push(tb, 0x11111111)
+    level_before = int(dut.fifo_level.value)
+    head_before = int(dut.fifo_rdata.value)
     dut.fifo_wdata.value = 0x22222222
     dut.fifo_push.value = 1
     dut.fifo_pop.value = 1
@@ -147,11 +156,11 @@ async def test_2_1_5_simultaneous_push_and_pop(dut):
     head = int(dut.fifo_rdata.value)
     chk(
         "FIFO-SIMUL",
-        level == 1 and head == 0x22222222,
+        level_before == 1 and head_before == 0x11111111 and level == 1 and head == 0x22222222,
         "a push and a pop in one cycle keep the level and advance the head (architecture.adoc:147)",
-        level=level,
-        head=f"0x{head:08x}",
-        expected="0x22222222",
+        level=f"{level_before}->{level}",
+        head=f"0x{head_before:08x}->0x{head:08x}",
+        expected="0x11111111->0x22222222",
     )
 
 
@@ -197,8 +206,10 @@ async def test_2_2_1_pointer_wraparound(dut):
 async def test_2_3_1_overflow_detection(dut):
     tb = await _start(dut, "fifo_overflow")
     expected = list(range(FIFO_DEPTH))
+    fill_flags = []
     for word in expected:
-        await fifo_push(tb, word)
+        dut.fifo_wdata.value = word
+        fill_flags.append(await _strobe_and_sample(dut, dut.fifo_push, dut.fifo_overflow))
     full_level = int(dut.fifo_level.value)
     ctrl(
         "FIFO-FULL",
@@ -212,11 +223,17 @@ async def test_2_3_1_overflow_detection(dut):
     drained = [await fifo_pop(tb) for _ in expected]
     chk(
         "FIFO-OVERFLOW",
-        idle == 0 and overflow == 1 and level == FIFO_DEPTH and drained == expected,
-        "overflow is low with no push, and a one-cycle push into a full FIFO reports "
-        "overflow and is discarded: the level "
-        "stays full and the drained words are the words pushed before it "
+        not any(any(flags) for flags in fill_flags)
+        and idle == 0
+        and overflow == 1
+        and level == FIFO_DEPTH
+        and drained == expected,
+        f"overflow is low before and during each of the {FIFO_DEPTH} fill pushes and with no "
+        "push, and a one-cycle push into the full FIFO reports overflow and is discarded: the "
+        "level stays full and the drained words are the words pushed before it "
         "(entropy_source.rdl:129 FIFO_OVERFLOW, architecture.adoc:147)",
+        fill_pushes=len(fill_flags),
+        fill_overflows=sum(any(flags) for flags in fill_flags),
         overflow_before=idle,
         overflow=overflow,
         level=level,
@@ -266,7 +283,7 @@ async def test_2_4_1_data_pattern_tests(dut):
 
 
 @cocotb.test()
-async def test_2_5_1_fifo_enable_disable(dut):
+async def test_2_5_1_fifo_enable_csr(dut):
     tb = await _start(dut, "fifo_control")
     readbacks = []
     for value in (0, FIFO_ENABLE, 0):
@@ -285,17 +302,19 @@ async def test_2_5_1_fifo_enable_disable(dut):
 
 
 @cocotb.test()
-async def test_2_5_2_fifo_rdata_autopop(dut):
-    tb = await _start(dut, "fifo_autopop")
+async def test_2_5_2_fifo_pop_advances_head(dut):
+    tb = await _start(dut, "fifo_pop_advance")
     for word in (0xA, 0xB, 0xC):
         await fifo_push(tb, word)
+    level_before = int(dut.fifo_level.value)
     popped = await fifo_pop(tb)
     level = int(dut.fifo_level.value)
     head = int(dut.fifo_rdata.value)
     chk(
-        "FIFO-AUTOPOP",
-        popped == 0xA and level == 2 and head == 0xB,
+        "FIFO-POP-ADVANCE",
+        level_before == 3 and popped == 0xA and level == 2 and head == 0xB,
         "a pop removes the head word and exposes the next one (architecture.adoc:147)",
+        level_before=level_before,
         popped=f"0x{popped:x}",
         level=level,
         head=f"0x{head:x}",
@@ -306,6 +325,8 @@ async def test_2_5_2_fifo_rdata_autopop(dut):
 async def test_2_6_1_fifo_intr_test_and_error(dut):
     tb = await _start(dut, "fifo_interrupt")
     await tb.seq.write(reg.INTR_ENABLE_REG_ADDR, FIFO_ERROR_ENABLE)
+    status_before = await tb.seq.read(reg.INTR_STATUS_REG_ADDR)
+    irq_before = int(dut.irq.value)
     await tb.seq.write(reg.INTR_TEST_REG_ADDR, FIFO_ERROR_TEST)
     await RisingEdge(dut.clk)
     status = await tb.seq.read(reg.INTR_STATUS_REG_ADDR)
@@ -316,12 +337,16 @@ async def test_2_6_1_fifo_intr_test_and_error(dut):
     status_clear = await tb.seq.read(reg.INTR_STATUS_REG_ADDR)
     chk(
         "FIFO-INTR",
-        bool(status & FIFO_ERROR_STATUS)
+        not status_before & FIFO_ERROR_STATUS
+        and irq_before == 0
+        and bool(status & FIFO_ERROR_STATUS)
         and irq_set == 1
         and irq_clear == 0
         and not status_clear & FIFO_ERROR_STATUS,
         "INTR_TEST.FIFO_ERROR sets INTR_STATUS.FIFO_ERROR and raises the enabled interrupt; "
         "write one clears it (entropy_source.rdl:122-123, :179, :223-225)",
+        status_before=f"0x{status_before:08x}",
+        irq_before=irq_before,
         status=f"0x{status:08x}",
         irq_set=irq_set,
         status_after_clear=f"0x{status_clear:08x}",
@@ -360,28 +385,32 @@ async def test_2_7_1_parity_generation(dut):
 async def test_2_7_2_parity_error_detection(dut):
     tb = await _start(dut, "fifo_parity_fault")
     await fifo_push(tb, 0x12345678)
-    parity_before = int(dut.fifo_parity_error.value)
-    alert_before = int(dut.fifo_security_alert.value)
+    before = (int(dut.fifo_parity_error.value), int(dut.fifo_security_alert.value))
     entry = dut.u_fifo.mem[0]
-    entry.value = int(entry.value) ^ (1 << 32)
-    await Timer(1, unit="ns")
-    parity = int(dut.fifo_parity_error.value)
-    alert = int(dut.fifo_security_alert.value)
+    missed = []
+    stuck = []
+    for bit in range(ENTRY_BITS):
+        for flags, wrong in (((1, 1), missed), ((0, 0), stuck)):
+            entry.value = int(entry.value) ^ (1 << bit)
+            await Timer(1, unit="ns")
+            if (int(dut.fifo_parity_error.value), int(dut.fifo_security_alert.value)) != flags:
+                wrong.append(bit)
     chk(
         "FIFO-PARITY-FAULT",
-        parity_before == 0 and alert_before == 0 and parity == 1 and alert == 1,
-        f"a flipped parity bit of the head entry {ERROR_REPORT}; both read 0 before the flip",
-        parity_error_before=parity_before,
-        security_alert_before=alert_before,
-        parity_error=parity,
-        security_alert=alert,
+        before == (0, 0) and not missed and not stuck,
+        f"each single flipped bit of the {ENTRY_BITS}-bit head entry {ERROR_REPORT}; both read "
+        "0 before the first flip and once each bit is restored",
+        before=before,
+        bits=ENTRY_BITS,
+        missed=missed,
+        not_restored=stuck,
     )
 
 
 @cocotb.test()
 async def test_2_7_3_pointer_fault_detection(dut):
-    """The FIFO keeps normal and inverted pointer pairs and detects a mismatch
-    (architecture.adoc, Output FIFO)."""
+    """The write pointer has a normal and an inverted copy, and the FIFO detects a mismatch
+    between them (architecture.adoc, Output FIFO)."""
     tb = await _start(dut, "fifo_pointer_fault")
     await fifo_push(tb, 0x12345678)
     before = int(dut.fifo_pointer_error.value)
@@ -421,7 +450,7 @@ async def test_2_7_3_pointer_fault_detection(dut):
 
 
 @cocotb.test()
-async def test_2_7_4_combined_security_alert(dut):
+async def test_2_7_4_parity_fault_security_alert(dut):
     tb = await _start(dut, "fifo_security_alert")
     await fifo_push(tb, 0xCAFEBABE)
     parity_before = int(dut.fifo_parity_error.value)
@@ -434,7 +463,8 @@ async def test_2_7_4_combined_security_alert(dut):
     chk(
         "FIFO-SECURITY-ALERT",
         parity_before == 0 and alert_before == 0 and parity == 1 and alert == 1,
-        f"a flipped parity bit of the head entry {ERROR_REPORT}; both read 0 before the flip",
+        f"a flipped parity bit (entry bit 33) of the head entry {ERROR_REPORT}; both read 0 before "
+        "the flip",
         parity_error_before=parity_before,
         security_alert_before=alert_before,
         parity_error=parity,
@@ -462,19 +492,23 @@ async def test_2_7_5_flush_discards_buffered_words(dut):
     level_before = int(dut.fifo_level.value)
     await fifo_flush(tb)
     level_after = int(dut.fifo_level.value)
-    _, underflow = await _pop_on_empty(tb)
+    idle, underflow = await _pop_on_empty(tb)
     fresh = 0x5EED0001
     await fifo_push(tb, fresh)
     popped = await fifo_pop(tb)
     chk(
         "FIFO-FLUSH",
-        level_before == len(buffered) and level_after == 0 and underflow == 1 and popped == fresh,
-        "a flush discards every buffered word: the level reads 0, the next pop underflows "
-        "and the next pushed word is the next word read (entropy_source.rdl:1040 FLUSH, "
-        "architecture.adoc:190 same FIFO)",
+        level_before == len(buffered)
+        and level_after == 0
+        and idle == 0
+        and underflow == 1
+        and popped == fresh,
+        "a flush discards every buffered word: the level reads 0, underflow is low just before "
+        "the next pop, which raises it, and the next pushed word is the next word read "
+        "(entropy_source.rdl:1040 FLUSH, architecture.adoc:190 same FIFO)",
         level_before=level_before,
         level_after=level_after,
-        underflow=underflow,
+        underflow=f"{idle}->{underflow}",
         popped=f"0x{popped:08x}",
         expected=f"0x{fresh:08x}",
     )
@@ -501,8 +535,8 @@ async def test_fifo_churn_xor_behavior(dut):
         first == baseline[:half] and second == baseline[half:] and churned == expected,
         "at write positions 0 to 31, churn XORs each incoming word with the entry 32 "
         "positions ahead of the write pointer and leaves stored words unchanged "
-        "(architecture.adoc:147, "
-        "entropy_source.rdl:275 FIFO_CTRL.ENTROPY_CHURN_ENABLE)",
+        "(architecture.adoc:147, entropy_source.rdl:275 ENTROPY_CHURN_ENABLE, driven here on "
+        "the FIFO's churn input)",
         first_diff=_first_diff(first, baseline[:half]),
         second_diff=_first_diff(second, baseline[half:]),
         churn_diff=_first_diff(churned, expected),
