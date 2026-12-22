@@ -355,12 +355,9 @@ module entropy_source_tb_top (
   // and checked by cocotb.
   for (genvar b = 0; b < $bits(health_entropy); b++) begin : gen_health_cnt_assertoff
     initial begin
-      $assertoff(0,
-        u_health_test.u_repcnt_ht.gen_cntrs[b].u_prim_count_rep_cntr);
-      $assertoff(0,
-        u_health_test.u_adaptp_ht.gen_cntrs[b].u_prim_count_test_cnt);
-      $assertoff(0,
-        u_health_test.u_markov_ht.gen_cntrs[b].u_prim_count_pair_cntr);
+      $assertoff(0, u_health_test.u_repcnt_ht.gen_cntrs[b].u_prim_count_rep_cntr);
+      $assertoff(0, u_health_test.u_adaptp_ht.gen_cntrs[b].u_prim_count_test_cnt);
+      $assertoff(0, u_health_test.u_markov_ht.gen_cntrs[b].u_prim_count_pair_cntr);
     end
   end
 
@@ -370,10 +367,11 @@ module entropy_source_tb_top (
     // SHA-256-only prim_sha2_32 ties its internal mode flag to SHA2_None.
     $assertoff(0, u_sha256.u_sha2.gen_sha256_logic.u_prim_sha2_256.ValidDigestModeFlag_A);
     $assertoff(0, u_sha256.u_sha2.gen_sha256_logic.u_prim_sha2_256.u_pad.ValidDigestModeFlag_A);
-    $assertoff(0,
-      u_dut.u_sha256_whitener.u_sha2.gen_sha256_logic.u_prim_sha2_256.ValidDigestModeFlag_A);
-    $assertoff(0,
-      u_dut.u_sha256_whitener.u_sha2.gen_sha256_logic.u_prim_sha2_256.u_pad.ValidDigestModeFlag_A);
+    $assertoff(
+        0, u_dut.u_sha256_whitener.u_sha2.gen_sha256_logic.u_prim_sha2_256.ValidDigestModeFlag_A);
+    $assertoff(
+        0,
+        u_dut.u_sha256_whitener.u_sha2.gen_sha256_logic.u_prim_sha2_256.u_pad.ValidDigestModeFlag_A);
   end
 `endif
 
