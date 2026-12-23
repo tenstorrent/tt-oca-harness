@@ -66,10 +66,11 @@ Checks:
                   CHK-TDOEN-SHIFT of ``sep_cpu_reset_entry_test`` grades the
                   enable at 1 in the shift states.
   CHK-DTMCS     : the first ``dtmcs`` read after the TAP reset is 0x0000_0071:
-                  version 1, abits 7, dmistat 0, idle 0 (EL2 Programmer's
-                  Reference Manual, linked from ``hw/sys/sep/doc/cpu.adoc``,
-                  at the vendored core revision, the ``veer_el2`` ``rev``
-                  in ``Bender.yml``: upstream ``tt-Cores-VeeR-EL2``
+                  version 1, abits 7, dmistat 0, idle 0
+                  (``hw/sys/sep/doc/cpu.adoc``, table SEP core debug TAP, the
+                  ``dtmcs`` row; field positions: EL2 Programmer's Reference
+                  Manual at the ``veer_el2`` ``rev`` in ``Bender.yml``,
+                  upstream ``tt-Cores-VeeR-EL2``
                   ``docs/source/debugging.md``, section 12.1.1.2, Table 12.3).
   CHK-DMI-GATE  : a write of ``dmcontrol.dmactive`` = 1 with
                   ``dmi_core_enable_i`` low does not land: after the enable
@@ -973,10 +974,10 @@ DTM_ADDR = 0x7F
 NDM_CORE_RST_L = 1 << 6
 # Two-instruction loop in ROM word 0: nop at the ROM base, jal x0, -4 at base + 4.
 SPIN_WORD = (0xFFDF_F06F << 32) | 0x0000_0013
-# dtmcs after the TAP reset: version 1, abits 7, dmistat 0, idle 0 (EL2 PRM
-# linked from hw/sys/sep/doc/cpu.adoc, at the veer_el2 rev in Bender.yml:
-# upstream tt-Cores-VeeR-EL2 docs/source/debugging.md, section 12.1.1.2,
-# Table 12.3).
+# dtmcs after the TAP reset: version 1, abits 7, dmistat 0, idle 0
+# (hw/sys/sep/doc/cpu.adoc, table SEP core debug TAP; field positions: EL2 PRM at
+# the veer_el2 rev in Bender.yml, upstream tt-Cores-VeeR-EL2
+# docs/source/debugging.md, section 12.1.1.2, Table 12.3).
 DTMCS_RESET = (7 << 4) | 1
 # LC_DISABLE bit positions of SEP_DBG, CHIPLET_DBG and SIP_DBG (RDL fields
 # sep_debug, chiplet_dbg, sip_debug of SEP_EFUSE_MAP LC_DISABLE).
