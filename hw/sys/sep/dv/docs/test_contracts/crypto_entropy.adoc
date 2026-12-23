@@ -5078,7 +5078,7 @@ windows trip the alert but gives no latency.
 
 *Scope limit*: Only the new cells are graded; the owners of the open tests keep the rest. The leaf grades the effect of the four options and of `SAMPLE_CLK_DIV` on exact counts, exact bypass packing, period ratios, the absolute byte period in `clk_i` cycles and equality. It does not grade a `DOWNSAMPLE_RATE` or `SAMPLE_CLK_DIV` write while the stream runs, a rate written while the stream is stopped, the compressor bypass turned on while the gated stream runs, or the compressor bypass set and cleared between two compressor outputs (no text states their effect; logged as `INFO-COND-DS-MIDRUN-UP`, `INFO-COND-DS-MIDRUN-DOWN`, `INFO-COND-DIV-MIDRUN-UP`, `INFO-COND-DIV-MIDRUN-DOWN`, `INFO-COND-DS-RESUME`, `INFO-COND-DS-BYPASS-ON` and `INFO-COND-BYPASS-MIDGROUP`), `SAMPLE_CLK_DIV` at its maximum (not run), the map from the twelve lane bytes to the BIW word (logged as `INFO-ESRC-BIW-MAP`), whether the whitener takes every BIW word while it hashes (logged only; not graded), or the whitened word values (the specification states no BIW coefficient). With the compressor bypassed, the 32-bit health test is graded as off: `HEALTH_TEST_STATUS` stays 0 (CHK-COND-HT-OFF). The default path belongs to `sep_esrc_e2e_smoke_test`. The stored values of the options and the lock belong to `sep_esrc_fips_lock_test`; this leaf grades only the stored `SAMPLE_CLK_DIV` at all 20 bits, the stored `APT_PROPORTION_1BIT.LIMIT` at all 16 bits and the divide codes 0, 1, 2, 3, 4, 5 and 31 of every lane, with the lock off (CHK-COND-DIV-CSR, CHK-COND-APT-HI-CSR, CHK-COND-DIVIDE-CSR), and the stored `SAMPLE_CLK_DIV` = 0x2000 while the lanes run one byte period of it (CHK-COND-DIV-HOLD), not the byte cadence at 0x2000 (logged as `INFO-COND-DIV-CADENCE`), the clock the divide code selects or a health-test verdict at those limits. The interval grade has no N = 1023 case. The decorrelator mask leg grades FIFO words only with the compressor bypassed, because no text states the BIW coefficients. The hold of the decorrelators with all twelve lanes disabled together is graded (CHK-COND-LANES-OFF). The change of one enabled lane is logged only (`OBS-COND-ONE-LANE`): no text states which bit of `RING_OSC_ENABLE.ENABLE` enables which lane (see <<sep-vplan-phase3-blocked,Blocked features>>). The bypass-order windows grade the bit order and the stream order of the bypassed words; the noise-to-stage latency is found by search and not graded as a value. The FIFO progress with a few or half of the lanes enabled is logged only (`OBS-COND-LANE-POP-FIFO`): no text states a rate.
 
-*Negative controls*: each checker in the table below fails on a planted fault in the graded value, or on a skipped stimulus step, on VCS (2026-12-20). The faults sit in the test, so they change what the check reads and leave the RTL unchanged. Each row gives the check, the fault and the check's FAIL line shortened to its key values (hex values without leading zeros). CHK-COND-APT-HI-CSR, CHK-COND-DIV-CSR, CHK-COND-DIV-HOLD and CHK-COND-DIVIDE-CSR have no control in this table.
+*Negative controls*: each checker in the table below fails on a planted fault in the graded value, or on a skipped stimulus step, on VCS, on 2026-12-20 except where the row gives its own date. The rows marked "RTL fault" plant the fault in the entropy source RTL. All other faults sit in the test, so they change what the check reads and leave the RTL unchanged. Each row gives the check, the fault and the check's FAIL line shortened to its key values (hex values without leading zeros). CHK-COND-APT-HI-CSR, CHK-COND-DIV-CSR and CHK-COND-DIV-HOLD have no control in this table.
 
 [cols="3,6,5",options="header"]
 |===
@@ -5152,7 +5152,7 @@ windows trip the alert but gives no latency.
 
 |CHK-COND-PASSTHRU
 |The test flips bit 0 of the first popped FIFO word before the compare.
-|`CHK-COND-PASSTHRU FAIL: compared=16 fifo_words=16 offered_min=16 offered_max=16 biw_words=16 mismatches=1`
+|`CHK-COND-PASSTHRU FAIL: compared=16 fifo_words=16 offered_min=16 offered_max=16 biw_words=17 mismatches=1`
 
 |CHK-COND-SHA-COUNT
 |The test adds 1 to the length of the first complete `OUTPUT_COUNT` run.
@@ -5169,6 +5169,42 @@ windows trip the alert but gives no latency.
 |CHK-COND-FIRST-STROBE, stimulus
 |The test skips the lanes-off write before it writes `SAMPLE_CLK_DIV`, so the divider never holds at 0.
 |`CHK-COND-FIRST-STROBE FAIL: div=385 ref_div=63 first_clk=355 gap_clk=386 offset=-31 ref_offset=0`
+
+|CHK-COND-DECOR-MASK
+|RTL fault: lane 5 ignores the byte mask (2026-12-23). CHK-COND-BYPASS and CHK-COND-DS-WORDS fail too.
+|`CHK-COND-DECOR-MASK FAIL: bypass=0 mask_class=few mask=0x60 noise=0x9e0 strobes=8 byte_mismatches=6 masked_bits_set=6`
+
+|CHK-COND-DECOR-MASK
+|RTL fault: lane 5 has no decorrelator feedback (2026-12-23). No other check fails.
+|`CHK-COND-DECOR-MASK FAIL: bypass=0 mask_class=all mask=0xff noise=0x5fd strobes=8 byte_mismatches=5 masked_bits_set=0`
+
+|CHK-COND-SHA-STATUS-READS
+|RTL fault: `BUSY` is 0 while the whitener gives the words of a digest (2026-12-23).
+|`CHK-COND-SHA-STATUS-READS FAIL: reads=68 graded=47 mismatches=0 output_clks_not_busy=8`
+
+|CHK-COND-DIVIDE-CSR
+|RTL fault: a write of the divide code of lane 3 also writes lane 4 (2026-12-23). Only the write order from lane 11 down shows it.
+|`CHK-COND-DIVIDE-CSR FAIL: lane=all step=distinct_down write=[20,21,22,23,24,25,26,27,28,29,30,31] read=[20,21,22,23,23,25,26,27,28,29,30,31]`
+
+|CTRL-COND-DIV-HOLD
+|RTL fault: the decorrelators do not receive bit 13 of `SAMPLE_CLK_DIV` (2026-12-23). A strobe comes on every clock.
+|`CTRL-MISSING COND-DIV-HOLD: fips_lock=0 off_clks=1 on_clks=1 held_clks=8264 strobe_clks=[1,2,3,4,...] top_bit=13`
+
+|CTRL-COND-DIV-HOLD
+|The test leaves one lane disabled for the held window (2026-12-23).
+|`CTRL-MISSING COND-DIV-HOLD: fips_lock=0 off_clks=1 on_clks=-1 held_clks=0 strobe_clks=[8202] top_bit=13`
+
+|CTRL-COND-HT-OFF
+|The test drives constant ones in place of constant zeros with the compressor bypassed (2026-12-23).
+|`CTRL-MISSING COND-HT-OFF: bypass=1 zero_strobes=0 wait_strobes=2112 t_ctrl_strobes=197 window=2048`
+
+|CHK-COND-PASSTHRU
+|RTL fault: the FIFO drops the first push after it is empty (2026-12-23).
+|`CHK-COND-PASSTHRU FAIL: compared=16 fifo_words=16 offered_min=17 offered_max=17 biw_words=16 mismatches=0`
+
+|CTRL-COND-PASSTHRU
+|The test waits for a stream word before the writes that open the FIFO, on every try (2026-12-23).
+|`CTRL-MISSING COND-PASSTHRU: words_before_enable=1 tries=8`
 |===
 
 '''''
@@ -5315,7 +5351,7 @@ windows trip the alert but gives no latency.
 
 *Scope limit*: Only the new cells are graded; the owner of the open test keeps the rest. Not graded: a parity check of an empty FIFO (not stated; `INFO-FIFO-PARITY-EMPTY`), the effect of a parity error on the data path, and the churn words w_0 to w_31 (they depend on stale entries). The set and clear of `FIFO_UNDERFLOW` on a closed FIFO belongs to `sep_esrc_e2e_fifo_closed_test`. The conditioning options that make the constant word C belong to `sep_esrc_conditioning_matrix_rand_test`. A push and a pop in one window that starts at `LEVEL` 63 have no stated result, and no window starts there. CHK-FIFO-POP-LIVE-FULL grades the window that starts at 64. Whether a FIFO error raises an alert, and whether a parity error stops writes, is logged only (`INFO-FIFO-ERR-ALERT`). Functional coverage of the checks of this leaf: `x_fifo_op_level` and `x_churn_level` of `sep_esrc_conditioning_cg`, sampled on the pass label `esrc_fifo_pass`.
 
-*Negative controls*: each checker in the table below fails on a planted fault in the graded value, or on a skipped stimulus step, on VCS, on 2026-12-20 except where the row gives its own date. The rows marked "RTL fault" plant the fault in the entropy FIFO RTL. All other faults sit in the test, so they change what the check reads and leave the RTL unchanged. Each row gives the check, the fault and the check's FAIL line shortened to its key values (hex values without leading zeros). CHK-FIFO-OBS-PARITY, CHK-FIFO-OBS-PTR, CHK-FIFO-POP-LIVE-FULL and CHK-FIFO-PTR-RESET have no control in this table.
+*Negative controls*: each checker in the table below fails on a planted fault in the graded value, or on a skipped stimulus step, on VCS, on 2026-12-20 except where the row gives its own date. The rows marked "RTL fault" plant the fault in the entropy FIFO RTL. All other faults sit in the test, so they change what the check reads and leave the RTL unchanged. Each row gives the check, the fault and the check's FAIL line shortened to its key values (hex values without leading zeros). CHK-FIFO-OBS-PARITY, CHK-FIFO-OBS-PTR and CHK-FIFO-PTR-RESET have no control in this table.
 
 [cols="3,6,5",options="header"]
 |===
@@ -5359,17 +5395,49 @@ windows trip the alert but gives no latency.
 |The test starts each pop of the overlap sweep right after read A (2026-12-23).
 |`CTRL-MISSING FIFO-POP-LIVE: kind=overlap first_lead=0 last_lead=0 windows=0 pop_clk=[]`
 
+|CHK-FIFO-POP-LIVE-DATA
+|RTL fault: the FIFO does not store the word of a push on the clock of a pop, and the pointers move (2026-12-23). The level and pointer checks pass.
+|`CHK-FIFO-POP-LIVE-DATA FAIL: popped=136 recorded=136 first_mismatch=103 fifo_overflow=0`
+
+|CHK-FIFO-POP-LIVE-FULL
+|RTL fault: the FIFO drops the first push after a pop from full (2026-12-23).
+|`CHK-FIFO-POP-LIVE-FULL FAIL: enable=1 l_a=64 l_b=64 rptr_delta=1 wptr_delta=1 overflow_set=1 overflow_clear=0 words_before_pop=0 words_after_pop=2 fifo_overflow=0`
+
 |CHK-FIFO-ORDER
 |The test flips bit 0 of popped word 32.
 |`CHK-FIFO-ORDER FAIL: words=64 equal_order=0 first_mismatch=32 recorded=64`
+
+|CHK-FIFO-ORDER
+|RTL fault: the FIFO drops the first push after it is empty (2026-12-23). `LEVEL` still reaches 64.
+|`CHK-FIFO-ORDER FAIL: words=64 equal_order=0 first_mismatch=0 recorded=72`
+
+|CHK-FIFO-ORDER
+|RTL fault: a push to the full FIFO overwrites an entry (2026-12-23).
+|`CHK-FIFO-ORDER FAIL: words=64 equal_order=0 first_mismatch=0 overflow_at_64=0 recorded=72`
+
+|CHK-FIFO-ORDER
+|RTL fault: the 64th accepted word sets the overflow flag (2026-12-23).
+|`CHK-FIFO-ORDER FAIL: words=64 equal_order=1 first_mismatch=none overflow_at_64=1 recorded=72`
 
 |CTRL-FIFO-ORDER
 |The test replaces the recorded and the popped words with one constant (2026-12-23).
 |`CTRL-MISSING FIFO-ORDER: distinct_words=1`
 
+|CTRL-FIFO-ORDER
+|The test waits for a stream word between the start of the record and the write that sets `FIFO_CTRL.ENABLE`, on every try (2026-12-23).
+|`CTRL-MISSING FIFO-ORDER: words_before_enable=8 tries=8 distinct_words=64`
+
+|CTRL-FIFO-ORDER
+|The test does not wait for words at the full FIFO (2026-12-23).
+|`CTRL-MISSING FIFO-ORDER: words_before_enable=0 tries=1 words_at_64=64 discarded=0 last_discarded_is_new=0 overflow_after_discard=0`
+
 |CTRL-FIFO-INTEG-PTR
 |The test keeps `FIFO_CTRL.ENABLE` at 0 in the write step of the pointer trial (2026-12-23).
 |`CTRL-MISSING FIFO-INTEG-PTR: ctrl_pre_error=0 enable_rb=0 word_passed=1`
+
+|CTRL-FIFO-INTEG-PTR
+|The test reads a status register in place of the clean pop before the pointer inject (2026-12-23).
+|`CTRL-MISSING FIFO-INTEG-PTR: ctrl_pre_error=0 held=26 level_after_pop=26 enable_rb=1 word_passed=1`
 
 |CTRL-FIFO-PTR-BLOCK
 |The test keeps the capture enable at 0 in the observe pointer block (2026-12-23). The control fails on both observe FIFOs.
@@ -5391,6 +5459,10 @@ windows trip the alert but gives no latency.
 |The test flips the PIC source 16 level read with the source enabled.
 |`CHK-ESRC-LIVE-PIC16 FAIL: cause=FIFO_OVERFLOW intr_enable=0x100 intr_status=0x100 vector_bit15=0`
 
+|CTRL-ESRC-LIVE-CAUSE
+|The test reads PIC source 16 as 1 after the W1C of `FIFO_UNDERFLOW` (2026-12-23).
+|`CTRL-MISSING ESRC-LIVE-CAUSE: cause=FIFO_UNDERFLOW intr_enable=0x1000 cleared=0 vector_bit15_cleared=1`
+
 |CHK-FIFO-TRNG-RESET
 |The test flips bit 0 of the write pointer read after the TRNG reset.
 |`CHK-FIFO-TRNG-RESET FAIL: level=0 wptr=1 rptr=0 exp=[0,0,0] level_pre=15`
@@ -5398,6 +5470,10 @@ windows trip the alert but gives no latency.
 |CHK-FIFO-INTEG-PARITY
 |The test flips the `FIFO_ERROR` flag read after a pop of an intact word.
 |`CHK-FIFO-INTEG-PARITY FAIL: held=8 parity_bit=1 pre_error=0 intact_pop_error=1 parity_pop_error=1 level_before_pop=7 level_after_pop=6`
+
+|CHK-FIFO-INTEG-PARITY
+|The test skips the pop of the intact word (2026-12-23).
+|`CHK-FIFO-INTEG-PARITY FAIL: held=32 parity_bit=1 pre_error=0 intact_pop_error=0 parity_pop_error=1 level_before_pop=32 level_after_pop=31`
 
 |CHK-FIFO-INTEG-W1C
 |The test flips the `FIFO_ERROR` flag read after the W1C.
