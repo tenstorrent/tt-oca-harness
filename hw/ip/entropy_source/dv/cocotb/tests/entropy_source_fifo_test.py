@@ -377,13 +377,15 @@ async def test_2_7_1_parity_generation(dut):
         push_errors=push_errors,
         pop_errors=pop_errors,
     )
-    one_bit_per_byte = words[1]
-    stored = int(dut.u_fifo.mem[1].value) >> 32
+    word = words[1]
+    even = sum((bin((word >> (8 * k)) & 0xFF).count("1") & 1) << k for k in range(4))
     cocotb.log.info(
-        "OBS-FIFO-PARITY-SENSE: word 0x%08x stored with parity bits 0x%x; one set bit per byte "
-        "gives 0x0 under odd parity (architecture.adoc:147) and 0xf under even parity",
-        one_bit_per_byte,
-        stored,
+        "OBS-FIFO-PARITY-SENSE: word 0x%08x stored with parity bits 0x%x; byte-wise odd parity "
+        "(architecture.adoc:147) gives 0x%x and even parity 0x%x",
+        word,
+        int(dut.u_fifo.mem[1].value) >> 32,
+        even ^ 0xF,
+        even,
     )
 
 
