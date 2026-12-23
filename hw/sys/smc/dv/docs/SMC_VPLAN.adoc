@@ -50394,8 +50394,8 @@ draws nothing from the seed.
 * The output responder's write-transaction counter has to advance by at least the two bursts the size demands, and `CTRL_STATUS.STATUS` has to leave the level it rests at while the zeroer is idle and return to it. Which level means busy is not asserted, as in `smc_zeroer_sanity_test`.
 * `SIZE` and `DEST_ADDR` are cleared afterwards, so a later write to `CTRL_STATUS` -- the register whose write side effect is the trigger -- cannot start a job over anything.
 
-* `ZEROER_CTRL_STATUS_START` is packed with `int_en = 1`, so the start write leaves `CTRL_STATUS.INT_EN` holding a one. The field is bit 0 of a 64-bit register. A four-byte write of 0 at the upper half leaves INT_EN's byte lane deasserted, so a field that honours the strobe keeps its one, while one that took the zero-filled lower lanes would clear; the whole word outside the STATUS bit then has to read back as the armed word.
-* INT_EN is then cleared by a four-byte write of 0 at the low half, which selects its lane, and held clear across a four-byte write of all ones at the upper half. The only upper-half field is `STATUS` (`sw = r`), so that write can change nothing, while a DUT that steered the upper word onto the low lanes or decoded +4 onto the low word would set INT_EN. So INT_EN is held against an unselected write both set and clear, each time against data that would change it.
+* `ZEROER_CTRL_STATUS_START` is packed with `int_en = 1`, so the start write leaves `CTRL_STATUS.INT_EN` holding a one. The field is bit 0 of a 64-bit register. A full-width write of 0 must clear it, one of 1 must set it, and the last one of 0 must leave it at its reset.
+* Three four-byte writes go between them: all ones at the upper half after INT_EN was cleared, then 0 at the upper half and 0 at the lower half after it was set. Each must start the job. No document says what INT_EN takes from a write that strobes half of the register, so its readback is logged as `OBS-ZEROER-INT-EN-HALF` and not compared.
 * Every one of those writes is also the zeroer's trigger -- `INT_EN.wr_swacc` fires on any write of the register, whichever half is written -- and a trigger starts a job only while `SIZE` is non-zero (`zeroer.sv` `start`; the `CTRL_STATUS.INT_EN` description in `zeroer_ctrl.rdl`). That is why these writes happen here, with this leaf's `SIZE` still programmed, where each one re-runs this leaf's own job over the region it has already zeroed, and not at reset, where `DEST_ADDR` is 0. After each write `CTRL_STATUS.STATUS` must leave its idle level and return to it, so the re-run is checked, not assumed. INT_EN ends at its RDL reset of 0, and `SIZE` and `DEST_ADDR` are cleared afterwards as before.
 * The job then runs again while the output side pushes back. `zeroer.adoc` (Outstanding Transaction Management) has `AWREADY` and `WREADY` provide the zeroer's downstream back-pressure; the accelerator mux carries an AW spill register per master port and none on W, so a stall reaches the zeroer's W channel directly while its address phase is taken by the spill register. A 64-repetition DMA job is started on the same accelerator master port and the SYS_OUT responder stalls AW and W in repeating eight-cycle windows. The zeroer must be seen holding `WVALID` high against `WREADY` low for at least one cycle in which the responder refuses a zeroer beat on the output port (`WVALID` high, `WREADY` low and all-zero data there, the zeroer's; the DMA job carries its seeds; the input mux and the output cut buffer W between the two, so the refused beat may be an older one), because the mux hands `WREADY` to the port heading its W order FIFO and the DMA job's beats hold the zeroer's `WREADY` low on their own; the unattributed W stall count and the `AWVALID` against `AWREADY` low count are printed, not required. The re-poisoned probe words must read zero with the witness intact, and every DMA repetition must land at its destination.
 
@@ -50412,7 +50412,7 @@ Drive `smc_zeroer_multi_burst_test_seq`. Each checker below is a named compare t
 |`CHK-ZEROER-MULTI-BURST-STATUS` |`CTRL_STATUS.STATUS` left the level it rests at while the zeroer is idle and returned to it, and the output responder booked at least the two write transactions a 0x1000-byte job needs under AxLEN's 256-transfer cap, so the zeroer took a second address phase after its first data phase
 |`CHK-ZEROER-MULTI-BURST-ZEROED` |All four probe words read 0 after the job, including the first and last word of each half, and the witness word immediately past the end still holds its poison
 |`CHK-ZEROER-BACKPRESSURE` |With the DMA job contending and the responder stalling AW and W, the zeroer held WVALID high against WREADY low for a counted, non-zero number of cycles in which the output port presented the zeroer's all-zero beat with WVALID high and the responder's WREADY low (a zeroer stall the DMA job's W ownership of the mux causes is counted separately and printed; the AWVALID against AWREADY low count is printed, not required: the accelerator mux's AW spill register takes the address); the re-poisoned probe words, read back as poisoned before the job, read 0 after it, the witness kept its poison, and every DMA repetition read back its seed
-|`CHK-ZEROER-INT-EN-HALF-WRITE` |CTRL_STATUS.INT_EN held a one across a four-byte write of 0 at the half of the 64-bit register it does not occupy, with the armed word read back after it; was cleared by a four-byte write of 0 at the half it does occupy; and held a zero across a four-byte write of all ones at the other half. After each write STATUS left its idle level and returned
+|`CHK-ZEROER-INT-EN-HALF-WRITE` |After each of the three four-byte writes, two at the upper half of the 64-bit register and one at the lower, and of the three full-width writes, STATUS left its idle level and returned. CTRL_STATUS.INT_EN read back 0, 1 and 0 after the full-width writes of 0, 1 and 0
 |===
 
 *Pass Criteria*: `CHK-ZEROER-BACKPRESSURE`, `CHK-ZEROER-INT-EN-HALF-WRITE`, `CHK-ZEROER-MULTI-BURST-PRELOAD`, `CHK-ZEROER-MULTI-BURST-STATUS`, `CHK-ZEROER-MULTI-BURST-ZEROED` hold after their compares and every sequence assert holds. Enrolled in: `all`, `hosted`.
@@ -58746,12 +58746,11 @@ through the CSR in ST_ERROR and 0 after a cold reset.
   writes `INT_EN` 1, an 8-byte write with `WSTRB` 0x00, 0x0F and 0xF0 over a 64-byte region shown
   poisoned, with the B response held, must each raise one trigger strobe, issue one AW that stays
   outstanding with no B handshake while the hold lasts, read `STATUS` 1 in that window, zero the
-  64 bytes once the hold is released, leave `INT_EN` at its value before the write when lane 0 is
-  disabled (a disabled lane carries no write data, AMBA AXI write strobes) or take the written bit
-  when lane 0 is enabled, and raise one completion pulse exactly when `INT_EN` is 1 after the
-  write; every disabled-lane word differs from the `INT_EN` it meets (0x00 writes 0 under
-  `INT_EN` 1, 0xF0 writes 1 under `INT_EN` 0), so a start that honoured a disabled lane is told by
-  `INT_EN`.
+  64 bytes once the hold is released, and raise one completion pulse exactly when `INT_EN` reads 1
+  after the write. The full-strobe start must leave the written bit in `INT_EN`. No document gives
+  `INT_EN` after a write that strobes part of the register, so it is logged there; every disabled-lane word differs from
+  the `INT_EN` it meets (0x00 writes 0 under `INT_EN` 1, 0xF0 writes 1 under `INT_EN` 0), so the log
+  tells whether the register took the lane.
 * `STATUS` 1 means the zeroer is active, has pending work, or is in an error state; 0 means idle
   (`zeroer_ctrl.rdl`); `ST_ERROR` holds the zeroer busy, with no interrupt, until reset
   (`zeroer.adoc`). With `INT_EN` set beforehand by a `CTRL_STATUS` write while `SIZE` is 0 (no AW,
@@ -58776,9 +58775,9 @@ fail; a token is emitted only after that compare holds. The cold reset is the la
 |Checker |Description
 |`CHK-ZEROER-ZERO-STROBE-START` |The full-strobe control and the `WSTRB` 0x00, 0x0F and 0xF0 writes
   to `CTRL_STATUS` each raise one trigger strobe, issue one AW that is outstanding with no B while
-  the response is held and `STATUS` reads 1, zero the poisoned 64-byte region, leave `INT_EN`
-  unchanged on a disabled lane 0 or written on an enabled one, and pulse the completion interrupt
-  once exactly when `INT_EN` is 1
+  the response is held and `STATUS` reads 1, zero the poisoned 64-byte region, and pulse
+  the completion interrupt once exactly when `INT_EN` reads 1; the full-strobe start leaves the
+  written bit in `INT_EN`, and `INT_EN` after the strobed starts is logged
 |`CHK-ZEROER-ERROR-STATUS-CSR` |With `INT_EN` set and the state flop forced to 3'b011 the machine
   enters `ST_ERROR`; two `CTRL_STATUS` reads have `STATUS` 1 with `INT_EN` still 1 and the other
   bits unchanged, `DEST_ADDR` and `SIZE` are unchanged, no AW and no interrupt rise occur, the

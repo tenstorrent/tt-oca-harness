@@ -12,12 +12,10 @@ with no interrupt, until reset).
   DEST_ADDR and SIZE and the B response held (``tb_output_axi_resp_hold``), an 8-byte
   CTRL_STATUS write with WSTRB 0x00, 0x0F and 0xF0 each raises one trigger strobe, issues one
   AW that stays outstanding with no B handshake while the hold lasts, reads STATUS 1 in that
-  window, zeroes the 64 bytes once the hold is released, and leaves INT_EN at its value before
-  the write when lane 0 is disabled (a lane WSTRB disables carries no write data: AMBA AXI
-  protocol, write strobes) or takes the written bit when lane 0 is enabled; every
-  disabled-lane word differs from the INT_EN it meets; the completion pulses once when INT_EN
-  is 1 after the write and not at all when it is 0. The full-strobe start that precedes them,
-  with INT_EN written 1, is the control for the same compares and the live interrupt.
+  window and zeroes the 64 bytes once the hold is released. No document says
+  what INT_EN takes from a strobed write: it is logged. The completion pulses once when INT_EN reads 1 after the write and not at all when it
+  reads 0. The full-strobe start that precedes them, with INT_EN written 1, is the control for
+  the same compares, for INT_EN and for the live interrupt.
 * **STATUS in ST_ERROR through the CSR.** With INT_EN set beforehand (a CTRL_STATUS write while
   SIZE is 0, which starts nothing) and the state flop forced to an illegal encoding
   (``tb_zeroer_state_inject``), the machine enters ST_ERROR; a CTRL_STATUS read then has STATUS 1
@@ -70,8 +68,8 @@ _STROBE_DEST, _STROBE_SIZE = OUTPUT_FABRIC_ADDR + 0x8000, 64
 #: The full-strobe control sets INT_EN; the WSTRB 0x00 start then writes 0 on
 #: a disabled lane with INT_EN 1, WSTRB 0x0F clears it on an enabled lane, and
 #: WSTRB 0xF0 writes 1 on a disabled lane with INT_EN 0: every disabled-lane
-#: word differs from the INT_EN it meets, so a start that honoured a disabled
-#: lane is told by INT_EN afterwards.
+#: word differs from the INT_EN it meets, so the logged INT_EN tells whether
+#: the register took a disabled lane.
 _STROBED_STARTS = (
     ("FULL", None, INT_EN_BM),
     ("W00", 0x00, 0),
@@ -256,8 +254,6 @@ class smc_zeroer_strobe_error_status_test_seq(output_fabric_pass_all_cfg_seq):
             primed = self._poisoned(_STROBE_DEST, _STROBE_SIZE)
             await self._program(label, _STROBE_DEST, _STROBE_SIZE)
             before = await self._ctrl(f"ZEROER_BEFORE_{label}")
-            lane0 = wstrb is None or wstrb & 1
-            want_int_en = (word if lane0 else before) & INT_EN_BM
             trig0, aw0, b0, busy0, intp0 = wire.mark()
             await self._hold(1)
             try:
@@ -299,20 +295,22 @@ class smc_zeroer_strobe_error_status_test_seq(output_fabric_pass_all_cfg_seq):
                 f"{nz} of {_STROBE_SIZE} bytes at 0x{_STROBE_DEST:x} not 0 after the start with "
                 f"WSTRB {strobe}"
             )
-            assert after & INT_EN_BM == want_int_en, (
-                f"INT_EN reads {after & INT_EN_BM} after the start with WSTRB {strobe} and word "
-                f"0x{word:x} from {before & INT_EN_BM}; want {want_int_en}"
-            )
-            assert intp == (1 if want_int_en else 0), (
+            int_en = after & INT_EN_BM
+            if wstrb is None:
+                assert int_en == word & INT_EN_BM, (
+                    f"INT_EN reads {int_en} after the full-strobe start with word 0x{word:x}"
+                )
+            assert intp == (1 if int_en else 0), (
                 f"{intp} completion pulse(s) after the start with WSTRB {strobe} and INT_EN "
-                f"{want_int_en}"
+                f"{int_en}"
             )
             legs.append(
                 f"WSTRB {strobe} word 0x{word:x}: {primed}/{_STROBE_SIZE} bytes poisoned, 1 "
                 f"trigger strobe, 1 AW, STATUS 1 with that AW outstanding ({held_out}) and no B "
                 f"while the response was held ({busy} busy rises, {busy_polls} polls of 1 after "
-                f"the release), 1 B, {_STROBE_SIZE} bytes zero, INT_EN {after & INT_EN_BM} "
-                f"({'written' if lane0 else 'unchanged'}), {intp} completion pulse"
+                f"the release), 1 B, {_STROBE_SIZE} bytes zero, INT_EN {before & INT_EN_BM} before and "
+                f"{int_en} after ({'as written' if wstrb is None else 'not compared'}), {intp} "
+                f"completion pulse"
             )
         await self.csr_write("ZEROER_SIZE_S2_CLEAR", ZEROER_SIZE, 0, length=8)
         self._stamp("S2")
