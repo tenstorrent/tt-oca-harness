@@ -233,7 +233,7 @@ IHI 0022 A4.4). Each step writes a drawn value to the read-write
 ``SEP_IRQ_ENABLE``, 0 to AES ``ALERT_TEST`` and to the TRNG window base, and
 reads OTBN, HMAC and KM back and the TRNG base. Every host target is an
 AXI4-Lite endpoint (``hw/sys/sep/doc/crypto.adoc:86-90``,
-``hw/ip/key_manager/doc/architecture.adoc:254``) and AXI4-Lite has no exclusive
+``hw/ip/key_manager/doc/architecture.adoc:258``) and AXI4-Lite has no exclusive
 access, so a register access answers OKAY, never EXOKAY, and each write lands
 (read back, OKAY, under the field mask); a TRNG access answers DECERR and the
 read word ``0xBADCAB1E``. The registers then get their snapshot values back.
@@ -1662,7 +1662,7 @@ class sep_fabric_deadspace_decode_test(sep_base_test):
 
         Every target behind the crypto interconnect is an AXI4-Lite endpoint
         (``hw/sys/sep/doc/crypto.adoc:86-90``; the KM mailbox SEP port,
-        ``hw/ip/key_manager/doc/architecture.adoc:254``), and AXI4-Lite has no
+        ``hw/ip/key_manager/doc/architecture.adoc:258``), and AXI4-Lite has no
         exclusive access (IHI 0022 B1.1), so an access with AxLOCK 1 answers
         OKAY, never EXOKAY, and a write lands (A7.2.5). The attributes carry no
         other meaning there. AxPROT[1] stays 1: inbound-filter entry 0 matches

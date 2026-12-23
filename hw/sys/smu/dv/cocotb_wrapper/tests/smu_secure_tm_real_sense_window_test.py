@@ -6,7 +6,8 @@ Spec: hw/sys/sep/doc/test_mode.adoc, hw/sys/sep/doc/lifecycle_controller.adoc,
 doc/integrator/src/smu.adoc, hw/sys/smu/doc/port_table.adoc, hw/ip/efuse/doc/interface.adoc.
 
 Runs under sep_rtl_fuse_sense: the SEP eFuse bank model answers a real sense, with
-secure_tm_req_i held at 1 from before the first cold reset.
+secure_tm_req_i held at 1 from before the first cold reset. Leg 3 runs four more cold resets
+with a strap pulse placed against the two early capture edges.
 
 CCACHE_DISABLE=1 python3 tools/dv/run_dv.py --dut smu \\
     --items smu_secure_tm_real_sense_window_test --tool verilator

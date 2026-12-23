@@ -54,7 +54,7 @@ WORD_MASK = 0xFFFF_FFFF
 SRAM_DRAW_LO = KM_SRAM_BASE + SRAM_REGION_BYTES
 SRAM_DRAW_HI = KM_SRAM_BASE + KM_SRAM_SIZE - 4
 # Words per mailbox FIFO: "SEP instantiates the KM with 16 words"
-# (hw/ip/key_manager/doc/architecture.adoc:261-262).
+# (hw/ip/key_manager/doc/architecture.adoc:265-266).
 MBOX_DEPTH = 16
 
 # A draw that cannot find a fresh value in this many tries is a generator bug.

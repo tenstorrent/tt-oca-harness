@@ -245,7 +245,9 @@ The scratchpad zero-fill sequencer starts when its memory-initialization reset
 releases. It writes zeros across the scratchpad banks and holds the cores in
 reset until initialization completes. `smc_disable_sram_auto_init_i` bypasses
 this operation. `smc_init_mem_done_o` reports either completion or bypass;
-it does not certify memory repair, MBIST success or initialized contents when
+it is 0 while the memory-initialization (fuse) reset is asserted, which covers
+the whole cold reset in both settings of `smc_disable_sram_auto_init_i`, unless
+the JTAG fuse-reset override releases that reset. It does not certify memory repair, MBIST success or initialized contents when
 zero-fill is skipped. The integrator must provide suitable memory contents
 and ECC state before use when bypassing initialization.
 

@@ -66,7 +66,7 @@ Checkers:
                    still reads RETIRED (lock_write, lock_use and seal set, erase
                    0): "Erasing a sealed slot is still permitted, and leaves it
                    *retired* ... repeating the erase changes nothing."
-                   (``architecture.adoc:458-461``; CTRL bits ``:421-433``).
+                   (``architecture.adoc:462-465``; CTRL bits ``:425-437``).
   CHK-KPV-RACE     erase and seal in back-to-back writes retire the slot when
                    the erase bit reads 1 right after the seal write. A try that
                    shows the erase bit at 0 is logged and not graded. Control:
@@ -86,9 +86,9 @@ Checkers:
                    every snapshot that overlaps no erase, returns the stored
                    word of the same snapshot (KM-KPV, the scrambler is off) with
                    OKAY: "the KM port sees the logical (unscrambled) data on the
-                   bus" (``architecture.adoc:479-481``); on a neighbour whose
+                   bus" (``architecture.adoc:483-485``); on a neighbour whose
                    CTRL read shows lock_use it returns 0 with SLVERR ("Key-data
-                   reads return zero with SLVERR", ``architecture.adoc:424-425``).
+                   reads return zero with SLVERR", ``architecture.adoc:428-429``).
                    With the scrambler off the port passes the word through
                    (``km_kpv.rdl:183``). The graded reads must include one
                    whose stored word is non-zero. A
@@ -97,7 +97,7 @@ Checkers:
                    snapshot takes before the word reads, or the KM-KPV CTRL tap
                    (``km_kpv_ctrl_o``) at its sync, shows an erase bit set on
                    any slot: "key-data accesses during an erase are not defined"
-                   (``architecture.adoc:438-440``). The excluded snapshots are
+                   (``architecture.adoc:442-444``). The excluded snapshots are
                    counted in the line, and the graded count must be non-zero.
   CHK-KPV-CYCLE    each of the 52 slots outside the drawn set walks the CTRL
                    life cycle after the warm reset, and each of the 12 drawn
@@ -107,7 +107,7 @@ Checkers:
                    slot (0), a seal gives 0x9, a write of 0 keeps 0x9, and an
                    erase followed back to back by a write of 0 retires it (0xB);
                    every CTRL write completes with no SLVERR or DECERR
-                   (``architecture.adoc:421-433``, "CTRL[64]"; ``:458-461``).
+                   (``architecture.adoc:425-437``, "CTRL[64]"; ``:462-465``).
                    Control: CTRL-KPV-CYCLE-CHANGE, each slot reads 0x3, 0, 0x9
                    and 0xB in turn, so a CTRL that ignores writes fails.
                    Control: CTRL-KPV-CYCLE-WR, the KM-AXIV tap of crossbar port
@@ -124,8 +124,8 @@ Checkers:
                    Whole word: the W data the tb write capture
                    (``km_axi_wr_data_o``) observed for the store, written to the
                    woset fields, which are set already, and an erase on a
-                   sealed slot leaves it retired (``architecture.adoc:427-431``;
-                   "repeating the erase changes nothing", ``:458-461``). A store
+                   sealed slot leaves it retired (``architecture.adoc:431-435``;
+                   "repeating the erase changes nothing", ``:462-465``). A store
                    whose W data was not observed fails. The line counts the
                    SLVERR answers and logs the observed W data. Control:
                    CTRL-KPV-SUBWORD-LAND (below).
@@ -135,7 +135,7 @@ Checkers:
                    (rst_ni) that follows CTRL 0x1 on every drawn slot; CTRL of
                    the 52 CHK-KPV-CYCLE slots reads 0 after that cold reset,
                    which follows CTRL 0xB on each of them ("The lock/seal bits
-                   clear on warm or cold reset", ``architecture.adoc:438``).
+                   clear on warm or cold reset", ``architecture.adoc:442``).
   CTRL-KPV-ERASE-WARM-REACH  at the fall of the KM warm reset
                    (``km_gated_rst_n_probe_o``) of the erase-warm leg, the
                    KM-KPV CTRL tap shows at least one of the leg's 8 slots with
@@ -337,7 +337,7 @@ def _ctrl_after_store(before: int, off: int, size: int, data: int, bus: int | No
 
     Lanes merged, or the observed W data ``bus`` written as a whole word
     (woset fields; an erase that completes on a sealed slot retires it, on an
-    unsealed slot clears CTRL, ``architecture.adoc:427-431``), or SLVERR with
+    unsealed slot clears CTRL, ``architecture.adoc:431-435``), or SLVERR with
     no change. With no whole-word outcome (W data not observed, or without
     the store data on its strobed lanes) the set is empty, so the grade fails.
     """
@@ -898,7 +898,7 @@ class sep_km_kpv_rand_test(sep_base_test):
         self.chk.ok(
             "KPV-LOCKW-CTRL",
             post == exp and w.flags_known and w.slv == 0 and w.dec == 0,
-            contract="key_manager/doc/architecture.adoc:421-425,key_manager/regs/km_kpv.rdl:86-107",
+            contract="key_manager/doc/architecture.adoc:425-429,key_manager/regs/km_kpv.rdl:86-107",
             slot=s,
             pre=_h(pre),
             wr=_h(wv),
@@ -1158,7 +1158,7 @@ class sep_km_kpv_rand_test(sep_base_test):
             self.chk.ok(
                 "KPV-RETIRED-REERASE",
                 final == m.RETIRED,
-                contract="key_manager/doc/architecture.adoc:458-461",
+                contract="key_manager/doc/architecture.adoc:462-465",
                 slot=s,
                 ctrl=_h(final),
                 expect=_h(m.RETIRED),
@@ -1312,7 +1312,7 @@ class sep_km_kpv_rand_test(sep_base_test):
         self.chk.ok(
             "KPV-NEIGH-PORT",
             port_bad == 0 and port_nonzero > 0,
-            contract="key_manager/doc/architecture.adoc:479-481,key_manager/regs/km_kpv.rdl:183",
+            contract="key_manager/doc/architecture.adoc:483-485,key_manager/regs/km_kpv.rdl:183",
             slots=len(by_slot),
             compared=port_graded,
             lock_use_reads=port_locked,
@@ -1984,7 +1984,7 @@ class sep_km_kpv_rand_test(sep_base_test):
             W=p.wipe_hold,
         )
         sram_same = sum(1 for a, b in zip(sram_post, p.sram_values, strict=True) if a == b)
-        # architecture.adoc:511-513: the wipe pulse clears KEY_VALID of every
+        # architecture.adoc:515-517: the wipe pulse clears KEY_VALID of every
         # accelerator sideload register block.
         bank_set = [b.name for v, b in zip(bank_post, m.KEY_BANKS, strict=True) if v != 0]
         self.chk.ok(

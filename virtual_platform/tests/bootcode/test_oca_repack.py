@@ -165,15 +165,15 @@ def test_an_image_end_value_ends_the_payload_at_the_target(ready, tmp_path):
         oca_repack.yaml.safe_load(bundle.read_text()), "payload_images.0.path", bundle.name
     )
     out = oca_repack.repack(
-        "end", "oca_toc_cap_boot", _payload_image_end("4092 - {image_len}"), [], tmp_path
+        "end", "oca_toc_cap_boot", _payload_image_end("4096 - {image_len}"), [], tmp_path
     )
     data = out.read_bytes()
     slot = L.PRIMARY_OFFSET
     payload = slot + int.from_bytes(data[slot + L.OFF_PAYLOAD_OFFSET :][:8], "little")
     entry = payload + L.TOC_HEADER_SIZE
-    assert int.from_bytes(data[slot + L.OFF_PAYLOAD_LENGTH :][:8], "little") == 4092
+    assert int.from_bytes(data[slot + L.OFF_PAYLOAD_LENGTH :][:8], "little") == 4096
     assert int.from_bytes(data[entry + L.C.OFF_TOC_ENTRY_OFFSET :][:8], "little") == (
-        4092 - bl1.stat().st_size
+        4096 - bl1.stat().st_size
     )
 
 

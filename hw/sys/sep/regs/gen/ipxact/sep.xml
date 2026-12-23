@@ -7588,7 +7588,7 @@ See the RTL file `csrng_main_sm` for the meaning of the values.</ipxact:descript
           <ipxact:field>
             <ipxact:name>data</ipxact:name>
             <ipxact:displayName>DATA</ipxact:displayName>
-            <ipxact:description>32-bit data word to write to inbound FIFO</ipxact:description>
+            <ipxact:description>32-bit data word to write to inbound FIFO. A write pushes the word only with all four byte strobes set; a write with no strobe set pushes nothing and returns OKAY, and a write with some strobes set pushes nothing and returns SLVERR.</ipxact:description>
             <ipxact:bitOffset>0</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>

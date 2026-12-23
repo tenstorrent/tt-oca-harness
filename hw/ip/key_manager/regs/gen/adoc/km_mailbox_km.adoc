@@ -26,7 +26,7 @@ Register interface for KM CPU to access mailbox (write to outbound FIFO, read fr
 [cols="1,3,1,1,6", options="header"]
 |===
 | Bits | Field | Access | Reset | Description
-| 31:0 | `data` | W | 0x0 a| 32-bit data word to write to outbound FIFO
+| 31:0 | `data` | W | 0x0 a| 32-bit data word to write to outbound FIFO. A write pushes the word only with all four byte strobes set; a write with no strobe set pushes nothing and returns OKAY, and a write with some strobes set pushes nothing and returns SLVERR.
 |===
 
 [#reg-{regmap-instance}-km_mailbox_km-KM_WRITE_SEPARATOR]

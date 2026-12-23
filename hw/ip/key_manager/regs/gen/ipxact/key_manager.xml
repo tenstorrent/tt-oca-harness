@@ -50,7 +50,7 @@ This address map is from the perspective of the KM CPU (PicoRV32).</ipxact:descr
           <ipxact:field>
             <ipxact:name>data</ipxact:name>
             <ipxact:displayName>DATA</ipxact:displayName>
-            <ipxact:description>32-bit data word to write to outbound FIFO</ipxact:description>
+            <ipxact:description>32-bit data word to write to outbound FIFO. A write pushes the word only with all four byte strobes set; a write with no strobe set pushes nothing and returns OKAY, and a write with some strobes set pushes nothing and returns SLVERR.</ipxact:description>
             <ipxact:bitOffset>0</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
