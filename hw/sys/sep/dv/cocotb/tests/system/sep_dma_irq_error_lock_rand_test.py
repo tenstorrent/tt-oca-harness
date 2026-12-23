@@ -830,8 +830,8 @@ NEG_SLOW_B = "sep_neg_dma_hash_slow_b"
 
 
 # Shards (env/sep_shard.py): 1 = L1 and the L2 size-error kinds, 2 = the rest of
-# L2, 3 = L3 and L4, 4 = L5, 5 = the STATUS write of 0 in the error state,
-# 6 = the both-tied starts and the slow write response of an inline hash.
+# L2, 3 = L3 and L4, 4 = L5, 5 = the STATUS writes with ERROR 0 in the error
+# state, 6 = the both-tied starts and the slow write response of an inline hash.
 SHARD_EVIDENCE = {
     1: (
         "CHK-DMA-IRQ",

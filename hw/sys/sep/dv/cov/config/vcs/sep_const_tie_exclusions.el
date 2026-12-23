@@ -1853,7 +1853,7 @@ ANNOTATION: "SEP-CSR-SMU-SIZE-ZEXT: smu_region_size is driven only by u_sep_syst
 Toggle smu_region_size [55:32] "logic smu_region_size[55:0]"
 
 // ---- SEP-DMA-CTN-TIED: secure DMA CTN response port tie-off ----
-CHECKSUM: "2074064173 2689500492"
+CHECKSUM: "465798178 4006885937"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_dma_wrap.u_secure_dma
 ANNOTATION: "SEP-DMA-CTN-TIED: hw/sys/sep/rtl/sep_dma_wrap.sv:367-376 assign every field of ctn_tl_d2h to a literal (a_ready 1, d_valid 0, d_opcode ACCESS_ACK, d_param, d_size, d_source, d_sink, d_data and d_user 0, d_error 0), and sep_dma_wrap.sv:169 connects it to ctn_tl_d2h_i. In the CTN adapter (vendor/lowRISC/opentitan/upstream/hw/ip/dma/rtl/secure_dma.sv:264-288), hw/common/tlul/rtl/tlul_adapter_host.sv:126 drives gnt_o from a_ready (1), :128-129 drive valid_o and rdata_o from d_valid and d_data (0), :151 drives err_o = d_error | intg_err, where hw/common/tlul/rtl/tlul_rsp_intg_chk.sv:47 gates intg_err with d_valid (0), and :141-147, :155 drive intg_err_o from intg_err and a flop that resets to 0 and sets only on intg_err. NOT waived: any ctn_tl_h2d_o request field that follows the CTN request (address, data, mask, a_opcode[0], integrity)."
 Toggle ctn_tl_d2h_i.a_ready "logic ctn_tl_d2h_i.a_ready"
@@ -1874,7 +1874,7 @@ Toggle dma_ctn_tlul_rsp_err "logic dma_ctn_tlul_rsp_err"
 Toggle dma_ctn_tlul_rsp_intg_err "logic dma_ctn_tlul_rsp_intg_err"
 
 // ---- SEP-DMA-CTN-HOST-LIT: secure DMA CTN request literal fields ----
-CHECKSUM: "2074064173 2689500492"
+CHECKSUM: "465798178 4006885937"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_dma_wrap.u_secure_dma
 ANNOTATION: "SEP-DMA-CTN-HOST-LIT: ctn_tl_h2d_o comes from tlul_adapter_host u_dma_ctn_tlul_host (vendor/lowRISC/opentitan/upstream/hw/ip/dma/rtl/secure_dma.sv:264-288) through hw/common/tlul/rtl/tlul_cmd_intg_gen.sv:46-51, which copies tl_i and replaces only a_data and the integrity fields. hw/common/tlul/rtl/tlul_adapter_host.sv:111 drives a_param 3'h0, :112 a_size WordSize (= 2, :63), :115 a_address[1:0] 0, :118 d_ready 1, and :108-110 only GET, PUT_FULL_DATA or PUT_PARTIAL_DATA, so a_opcode[1] is 0; :69-70 tie a_source to 0 because MAX_REQS is NUM_MAX_OUTSTANDING_REQS (secure_dma.sv:265) = 1 (vendor/lowRISC/opentitan/upstream/hw/ip/dma/rtl/secure_dma_pkg.sv:105). :117 drives instr_type from instr_type_i = MuBi4False (secure_dma.sv:279) and rsvd from user_rsvd_i = TlUserRsvd (secure_dma.sv:280) = TL_USER_RSVD (hw/sys/sep/rtl/sep_dma_wrap.sv:138) = '0 (hw/sys/sep/rtl/sep.sv:1204). NOT waived: a_address[31:2], a_data, a_mask, a_opcode[0], cmd_intg and data_intg, which follow the CTN request."
 Toggle ctn_tl_h2d_o.d_ready "logic ctn_tl_h2d_o.d_ready"
@@ -1887,7 +1887,7 @@ Toggle ctn_tl_h2d_o.a_param "logic ctn_tl_h2d_o.a_param[2:0]"
 Toggle ctn_tl_h2d_o.a_opcode [1] "logic ctn_tl_h2d_o.a_opcode[2:0]"
 
 // ---- SEP-DMA-SYS-TIED: secure DMA SYS response port tie-off ----
-CHECKSUM: "2074064173 2689500492"
+CHECKSUM: "465798178 4006885937"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_dma_wrap.u_secure_dma
 ANNOTATION: "SEP-DMA-SYS-TIED: hw/sys/sep/rtl/sep_dma_wrap.sv:173 ties sys_i to '0. vendor/lowRISC/opentitan/upstream/hw/ip/dma/rtl/secure_dma.sv:1546-1598 register every sys_i field into sys_resp_q with prim_flop, whose ResetValue defaults to 0 (vendor/lowRISC/opentitan/upstream/hw/ip/prim_generic/rtl/prim_flop.sv:9, :27-33) and whose d_i is the tied sys_i field. Both stay 0. NOT waived: any sys_o request field."
 Toggle sys_i.error_vec "logic sys_i.error_vec[0:0]"
@@ -1904,9 +1904,9 @@ Toggle sys_resp_q.read_data_vld "logic sys_resp_q.read_data_vld"
 Toggle sys_resp_q.grant_vec "logic sys_resp_q.grant_vec[1:0]"
 
 // ---- SEP-DMA-SYS-REQ-LIT: secure DMA SYS request metadata, RACL role and iova[1:0] ----
-CHECKSUM: "2074064173 2689500492"
+CHECKSUM: "465798178 4006885937"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_dma_wrap.u_secure_dma
-ANNOTATION: "SEP-DMA-SYS-REQ-LIT: vendor/lowRISC/opentitan/upstream/hw/ip/dma/rtl/secure_dma.sv:139 sets src_metadata = SYS_METADATA_WIDTH'(1'b1) << OtAgentId, with SYS_METADATA_WIDTH 3 (vendor/lowRISC/opentitan/upstream/hw/ip/dma/rtl/secure_dma_pkg.sv:113) and OtAgentId = OT_AGENT_ID (hw/sys/sep/rtl/sep_dma_wrap.sv:140) = '0 (hw/sys/sep/rtl/sep.sv:1206), so src_metadata is 3'b001. secure_dma.sv:559, :569 copy it into both sys_req_d.metadata_vec elements; :563, :573 set both sys_req_d.racl_vec elements to SysRaclRole = SYS_RACL_ROLE (sep_dma_wrap.sv:139) = '0 (sep.sv:1205); :566-567, :576-577 build both iova_vec elements as {addr[63:2], 2'b0} or 'b0, so bits [1:0] are 0. The sys_o copies are prim_flop_en with ResetValue 0 (vendor/lowRISC/opentitan/upstream/hw/ip/prim_generic/rtl/prim_flop_en.sv:10, :31-35) loading these values (secure_dma.sv:1436-1444, :1456-1464, :1466-1474, :1476-1484, :1496-1504, :1506-1514), so sys_o.racl_vec, sys_o.iova_vec[*][1:0] and sys_o.metadata_vec[*][2:1] stay 0. NOT waived: sys_o.metadata_vec[*][0] (0 at reset, 1 after the first SYS request), iova_vec[*][63:2], read_be, write_be, write_data."
+ANNOTATION: "SEP-DMA-SYS-REQ-LIT: vendor/lowRISC/opentitan/upstream/hw/ip/dma/rtl/secure_dma.sv:139 sets src_metadata = SYS_METADATA_WIDTH'(1'b1) << OtAgentId, with SYS_METADATA_WIDTH 3 (vendor/lowRISC/opentitan/upstream/hw/ip/dma/rtl/secure_dma_pkg.sv:113) and OtAgentId = OT_AGENT_ID (hw/sys/sep/rtl/sep_dma_wrap.sv:140) = '0 (hw/sys/sep/rtl/sep.sv:1206), so src_metadata is 3'b001. secure_dma.sv:559, :569 copy it into both sys_req_d.metadata_vec elements; :563, :573 set both sys_req_d.racl_vec elements to SysRaclRole = SYS_RACL_ROLE (sep_dma_wrap.sv:139) = '0 (sep.sv:1205); :561-562, :571-572 build both iova_vec elements as {addr[63:2], 2'b0} or 'b0, so bits [1:0] are 0. The sys_o copies are prim_flop_en with ResetValue 0 (vendor/lowRISC/opentitan/upstream/hw/ip/prim_generic/rtl/prim_flop_en.sv:10, :31-35) loading these values (secure_dma.sv:1436-1444, :1456-1464, :1466-1474, :1476-1484, :1496-1504, :1506-1514), so sys_o.racl_vec, sys_o.iova_vec[*][1:0] and sys_o.metadata_vec[*][2:1] stay 0. NOT waived: sys_o.metadata_vec[*][0] (0 at reset, 1 after the first SYS request), iova_vec[*][63:2], read_be, write_be, write_data."
 Toggle src_metadata "logic src_metadata[2:0]"
 Toggle sys_req_d.metadata_vec "logic [1:0][2:0]sys_req_d.metadata_vec"
 Toggle sys_req_d.racl_vec "logic [1:0][3:0]sys_req_d.racl_vec"
@@ -1925,7 +1925,7 @@ Toggle sys_o.metadata_vec [1][1] "logic [1:0][2:0]sys_o.metadata_vec"
 Toggle sys_o.metadata_vec [1][2] "logic [1:0][2:0]sys_o.metadata_vec"
 
 // ---- SEP-DMA-RACL-OFF: secure DMA RACL disabled ----
-CHECKSUM: "2074064173 2689500492"
+CHECKSUM: "465798178 4006885937"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_dma_wrap.u_secure_dma
 ANNOTATION: "SEP-DMA-RACL-OFF: hw/sys/sep/rtl/sep_dma_wrap.sv:157 ties racl_policies_i to '0. ENABLE_RACL is 1'b0 (hw/sys/sep/rtl/sep.sv:1207, sep_dma_wrap.sv:141, vendor/lowRISC/opentitan/upstream/hw/ip/dma/rtl/secure_dma.sv:196 into EnableRacl of vendor/lowRISC/opentitan/upstream/hw/ip/dma/rtl/secure_dma_reg_top.sv:10). With EnableRacl 0, secure_dma_reg_top.sv:3047 sets racl_role '0; :3128-3129 set racl_addr_hit_read/write = addr_hit, so :3135-3136 give racl_error_o.valid = |addr_hit & ((reg_re & ~|addr_hit) | (reg_we & ~|addr_hit)) = 0; :3138 racl_role, :3139 overflow 1'b0, :3145-3146 ctn_uid '0 and read_access 1'b0. :3137 drives request_address = TL_AW'(reg_addr) with reg_addr AW = 9 bits (:35, :42), so [31:9] are 0, and reg_addr = {a_address[8:2], 2'b00} (hw/common/tlul/rtl/tlul_adapter_reg.sv:107, secure_dma_reg_top.sv:119), so [1:0] are 0. NOT waived: request_address[8:2], which follows the register offset."
 Toggle racl_policies_i[0].read_perm "logic racl_policies_i[0].read_perm[15:0]"
@@ -1942,7 +1942,7 @@ Toggle racl_error_o.racl_role "logic racl_error_o.racl_role[3:0]"
 Toggle racl_error_o.overflow "logic racl_error_o.overflow"
 
 // ---- SEP-A2T-TIED: secure DMA register port, AXI-Lite to TL-UL bridge literals ----
-CHECKSUM: "2074064173 2689500492"
+CHECKSUM: "465798178 4006885937"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_dma_wrap.u_secure_dma
 ANNOTATION: "SEP-A2T-TIED: tl_d_i is the tl_o of u_axi_lite_to_tlul_reg and tl_d_o its tl_i (hw/sys/sep/rtl/sep_dma_wrap.sv:161-162, :261-262). hw/common/axi/axi_lite_to_tlul.sv:126-128 start tl_o at '0, set a_size 2 and instr_type MuBi4False, and never assign a_param, a_source or a_user.rsvd; the only opcodes it drives are GET, PUT_FULL_DATA and PUT_PARTIAL_DATA (:167, :207, :209), so a_opcode[1] is 0. The device is tlul_adapter_reg in vendor/lowRISC/opentitan/upstream/hw/ip/dma/rtl/secure_dma_reg_top.sv:100-125 (tl_i at :100, tl_o through tlul_rsp_intg_gen :92-98, which copies every field but the integrity fields, hw/common/tlul/rtl/tlul_rsp_intg_gen.sv:64-68); hw/common/tlul/rtl/tlul_adapter_reg.sv:171-182 drive d_param and d_sink '0 and d_opcode from rspop_q, which resets to ACCESS_ACK and loads only ACCESS_ACK or ACCESS_ACK_DATA (:120, :125), so d_opcode[2:1] is 0. NOT waived: a_address, a_mask, a_data, a_opcode[0], the integrity fields, d_error and d_data."
 Toggle tl_d_i.a_user.instr_type "logic tl_d_i.a_user.instr_type[3:0]"
@@ -1956,7 +1956,7 @@ Toggle tl_d_o.d_param "logic tl_d_o.d_param[2:0]"
 Toggle tl_d_o.d_opcode [2:1] "logic tl_d_o.d_opcode[2:0]"
 
 // ---- SEP-DMA-REG-TL-ECHO-TIED: secure DMA register port address low bits and echoed source/size ----
-CHECKSUM: "2074064173 2689500492"
+CHECKSUM: "465798178 4006885937"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_dma_wrap.u_secure_dma
 ANNOTATION: "SEP-DMA-REG-TL-ECHO-TIED: tl_d_i is the tl_o of u_axi_lite_to_tlul_reg and tl_d_o its tl_i (hw/sys/sep/rtl/sep_dma_wrap.sv:161-162, :261-262). hw/common/axi/axi_lite_to_tlul.sv:86 builds tl_addr = {req_addr_q[31:2], 2'b00}, the only value it puts on a_address (:168, :201) after tl_o = '0 (:126), so a_address[1:0] is 0. The device echo flops in hw/common/tlul/rtl/tlul_adapter_reg.sv:116-127 reset reqid_q and reqsz_q to '0 and load them from a_source and a_size on a_ack; :176-177 drive them as d_size and d_source. a_source is never assigned after tl_o = '0 and a_size is 2 (axi_lite_to_tlul.sv:126-127), so d_source is 0 and d_size is 0 or 2 (bit 0 is 0). vendor/lowRISC/opentitan/upstream/hw/ip/dma/rtl/secure_dma_reg_top.sv:92-101 pass these fields unchanged (hw/common/tlul/rtl/tlul_rsp_intg_gen.sv:64-68). NOT waived: a_address[8:2], d_size[1]."
 Toggle tl_d_i.a_address [1:0] "logic tl_d_i.a_address[31:0]"
@@ -1964,7 +1964,7 @@ Toggle tl_d_o.d_source "logic tl_d_o.d_source[7:0]"
 Toggle tl_d_o.d_size [0] "logic tl_d_o.d_size[1:0]"
 
 // ---- SEP-DMA-RSP-INTG-TIED: secure DMA response integrity bits fixed by constant payload bits ----
-CHECKSUM: "2074064173 2689500492"
+CHECKSUM: "465798178 4006885937"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_dma_wrap.u_secure_dma
 ANNOTATION: "SEP-DMA-RSP-INTG-TIED: rsp_intg is the SECDED code over the payload {d_opcode[2:0], d_size[1:0], d_error} (hw/common/tlul/rtl/tlul_pkg.sv:123-132, :163-172), zero-extended to 57 bits: payload bit 0 is d_error, [2:1] d_size, [5:3] d_opcode. rsp_intg[3] is data_o[60] = parity over payload bits 1 and 5 (d_size[0], d_opcode[2]) inverted by the 64'h54 << 56 constant, and rsp_intg[6] is data_o[63] = parity over payload bit 4 (d_opcode[1]), not inverted (vendor/lowRISC/opentitan/upstream/hw/ip/prim/rtl/prim_secded_inv_64_57_enc.sv:17, :20-21; vendor/lowRISC/opentitan/upstream/hw/ip/prim/rtl/prim_secded_pkg.sv:1312, :1315-1316); the mask top byte 0x01 adds only payload bit 56, which is 0. Register port: the generator is vendor/lowRISC/opentitan/upstream/hw/ip/dma/rtl/secure_dma_reg_top.sv:92-98 (ENABLE_RSP_INTG_GEN 1, hw/common/tlul/rtl/tlul_rsp_intg_gen.sv:35-44); d_size[0], d_opcode[2] and d_opcode[1] are 0 (hw/common/tlul/rtl/tlul_adapter_reg.sv:116-127, :176, :120, :125 with a_size 2 from hw/common/axi/axi_lite_to_tlul.sv:127). Host port: the generator is hw/common/axi/tlul_to_axi_lite.sv:263-277; d_opcode is 0 (:135), ACCESS_ACK_DATA or ACCESS_ACK (:246, :248), so d_opcode[1] is 0. So tl_d_o rsp_intg[3] = 1 and rsp_intg[6] = 0, and host_tl_h_i rsp_intg[6] = 0. The TB host stall force (hw/sys/sep/dv/tb/tb_top.sv:3808-3811) drives host_tl_h_i rsp_intg[6] to the same 0. NOT waived: host_tl_h_i rsp_intg[3], which that force drives to 0, and every other rsp_intg bit, which follows d_error or d_opcode[0]."
 Toggle tl_d_o.d_user.rsp_intg [3] "logic tl_d_o.d_user.rsp_intg[6:0]"
@@ -1972,7 +1972,7 @@ Toggle tl_d_o.d_user.rsp_intg [6] "logic tl_d_o.d_user.rsp_intg[6:0]"
 Toggle host_tl_h_i.d_user.rsp_intg [6] "logic host_tl_h_i.d_user.rsp_intg[6:0]"
 
 // ---- SEP-DMA-HOST-TL-TIED: secure DMA host port literal fields ----
-CHECKSUM: "2074064173 2689500492"
+CHECKSUM: "465798178 4006885937"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_dma_wrap.u_secure_dma
 ANNOTATION: "SEP-DMA-HOST-TL-TIED: host_tl_h_o comes from tlul_adapter_host u_dma_host_tlul_host (vendor/lowRISC/opentitan/upstream/hw/ip/dma/rtl/secure_dma.sv:237-261) through hw/common/tlul/rtl/tlul_cmd_intg_gen.sv:46-51, which replaces only a_data and the integrity fields. hw/common/tlul/rtl/tlul_adapter_host.sv:111 drives a_param 3'h0, :112 a_size WordSize (= 2, :63), :115 a_address[1:0] 0, :118 d_ready 1, and :108-110 only GET, PUT_FULL_DATA or PUT_PARTIAL_DATA (a_opcode[1] 0); :69-70 tie a_source to 0 because MAX_REQS is NUM_MAX_OUTSTANDING_REQS (secure_dma.sv:238) = 1 (vendor/lowRISC/opentitan/upstream/hw/ip/dma/rtl/secure_dma_pkg.sv:105); :117 drives instr_type from MuBi4False (secure_dma.sv:252) and rsvd from TlUserRsvd (secure_dma.sv:253) = TL_USER_RSVD (hw/sys/sep/rtl/sep_dma_wrap.sv:138) = '0 (hw/sys/sep/rtl/sep.sv:1204). host_tl_h_i is the tl_o of hw/common/axi/tlul_to_axi_lite.sv (sep_dma_wrap.sv:165, :285-286): tlul_to_axi_lite.sv:135 starts tl_o at '0 and never assigns d_param or d_sink, and :246, :248 drive d_opcode ACCESS_ACK_DATA or ACCESS_ACK, so d_opcode[2:1] is 0. The TB host stall force (hw/sys/sep/dv/tb/tb_top.sv:3808-3811) drives the same fields to the same 0. NOT waived: address[31:2], data, mask, a_opcode[0], d_error and the integrity fields."
 Toggle host_tl_h_o.d_ready "logic host_tl_h_o.d_ready"
@@ -1988,28 +1988,28 @@ Toggle host_tl_h_i.d_param "logic host_tl_h_i.d_param[2:0]"
 Toggle host_tl_h_i.d_opcode [2:1] "logic host_tl_h_i.d_opcode[2:0]"
 
 // ---- SEP-DMA-HOST-TL-ECHO-TIED: secure DMA host port echoed source/size ----
-CHECKSUM: "2074064173 2689500492"
+CHECKSUM: "465798178 4006885937"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_dma_wrap.u_secure_dma
 ANNOTATION: "SEP-DMA-HOST-TL-ECHO-TIED: host_tl_h_i is the tl_o of u_tlul_to_axi_lite_dma, whose tl_i is host_tl_h_o (hw/sys/sep/rtl/sep_dma_wrap.sv:165-166, :285-286). hw/common/axi/tlul_to_axi_lite.sv:104-105 reset req_source_q and req_size_q to '0, :162-163 load them from tl_i.a_source and tl_i.a_size, and :240-241 drive d_source and d_size from them (else 0, :135). a_source is 0 (hw/common/tlul/rtl/tlul_adapter_host.sv:69-70, MAX_REQS = NUM_MAX_OUTSTANDING_REQS = 1, vendor/lowRISC/opentitan/upstream/hw/ip/dma/rtl/secure_dma_pkg.sv:105) and a_size is 2 (tlul_adapter_host.sv:63, :112), so d_source is 0 and d_size[0] is 0. The TB host stall force (hw/sys/sep/dv/tb/tb_top.sv:3808-3811) drives both to the same 0. NOT waived: d_size[1]."
 Toggle host_tl_h_i.d_source "logic host_tl_h_i.d_source[7:0]"
 Toggle host_tl_h_i.d_size [0] "logic host_tl_h_i.d_size[1:0]"
 
 // ---- SEP-DMA-ALERT-PING-TIED: secure DMA alert receiver ping wires ----
-CHECKSUM: "2074064173 2689500492"
+CHECKSUM: "465798178 4006885937"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_dma_wrap.u_secure_dma
 ANNOTATION: "SEP-DMA-ALERT-PING-TIED: hw/sys/sep/rtl/sep_dma_wrap.sv:389-390 tie the local alert receiver init_trig_i to MuBi4False and ping_req_i to 1'b0; its alert_rx_o drives alert_rx_i (sep_dma_wrap.sv:154, :394). In vendor/lowRISC/opentitan/upstream/hw/ip/prim/rtl/prim_alert_receiver.sv, ping_req_d = ping_req_i (:108) gives ping_rise 0 (:109) and ping_pending_d 0 (:147), ping_pending_q resets 0 (:261), so send_ping is 0 (:169, :226) and ping_tog_pd holds ping_tog_pq or 0 (:110-111). The ping flop resets to 2'b10 (:130-140) and :153-154 drive ping_p from ping_tog_pq and ping_n from ping_tog_nq = ~ping_tog_pd (:115), so ping_p is 0 and ping_n is 1. NOT waived: ack_p, ack_n, which move on an alert."
 Toggle alert_rx_i[0].ping_p "logic alert_rx_i[0].ping_p"
 Toggle alert_rx_i[0].ping_n "logic alert_rx_i[0].ping_n"
 
 // ---- SEP-DMA-LSIO-TIED: secure DMA LSIO trigger bits [10:1] ----
-CHECKSUM: "2074064173 2689500492"
+CHECKSUM: "465798178 4006885937"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_dma_wrap.u_secure_dma
 ANNOTATION: "SEP-DMA-LSIO-TIED: hw/sys/sep/rtl/sep.sv:1196 assigns lsio_trigger[$bits(lsio_trigger)-1:1] = '0; sep.sv:1214 and hw/sys/sep/rtl/sep_dma_wrap.sv:149 pass it to lsio_trigger_i. vendor/lowRISC/opentitan/upstream/hw/ip/dma/rtl/secure_dma.sv:292-298 set lsio_trigger to '0 and then lsio_trigger[i] = lsio_trigger_i[i] && enable[i], so lsio_trigger[10:1] is 0. NOT waived: bit 0, the SPI trigger (sep.sv:1194)."
 Toggle lsio_trigger_i [10:1] "logic lsio_trigger_i[10:0]"
 Toggle lsio_trigger [10:1] "logic lsio_trigger[10:0]"
 
 // ---- SEP-DMA-HW2REG-LIT: secure DMA CONTROL hardware-write data literals ----
-CHECKSUM: "2074064173 2689500492"
+CHECKSUM: "465798178 4006885937"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_dma_wrap.u_secure_dma
 ANNOTATION: "SEP-DMA-HW2REG-LIT: vendor/lowRISC/opentitan/upstream/hw/ip/dma/rtl/secure_dma.sv:1242 sets hw2reg.control.go.d = 1'b0, :1284 hw2reg.control.initial_transfer.d = 1'b0 and :1390 hw2reg.control.abort.d = 1'b0; no other statement in secure_dma.sv assigns these .d nets. NOT waived: the matching .de enables, which follow the DMA state."
 Toggle hw2reg.control.go.d "logic hw2reg.control.go.d"
@@ -2017,7 +2017,7 @@ Toggle hw2reg.control.initial_transfer.d "logic hw2reg.control.initial_transfer.
 Toggle hw2reg.control.abort.d "logic hw2reg.control.abort.d"
 
 // ---- SEP-DMA-INTR-STATUS-DE: secure DMA status-type interrupt state enables ----
-CHECKSUM: "2074064173 2689500492"
+CHECKSUM: "465798178 4006885937"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_dma_wrap.u_secure_dma
 ANNOTATION: "SEP-DMA-INTR-STATUS-DE: vendor/lowRISC/opentitan/upstream/hw/ip/dma/rtl/secure_dma.sv:1170-1171, :1185-1186 and :1200-1201 instantiate prim_intr_hw with IntrT \'Status\' for dma_done, dma_chunk_done and dma_error, and :1180, :1195, :1210 connect hw2reg_intr_state_de_o; vendor/lowRISC/opentitan/upstream/hw/ip/prim/rtl/prim_intr_hw.sv:71 selects g_intr_status, whose :80 assigns hw2reg_intr_state_de_o = 1'b1. NOT waived: hw2reg.intr_state.*.d, which follows the status."
 Toggle hw2reg.intr_state.dma_done.de "logic hw2reg.intr_state.dma_done.de"
@@ -2025,7 +2025,7 @@ Toggle hw2reg.intr_state.dma_chunk_done.de "logic hw2reg.intr_state.dma_chunk_do
 Toggle hw2reg.intr_state.dma_error.de "logic hw2reg.intr_state.dma_error.de"
 
 // ---- SEP-DMA-SHA-LEN-SHIFT: secure DMA SHA2 message length extension bits ----
-CHECKSUM: "2074064173 2689500492"
+CHECKSUM: "465798178 4006885937"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_dma_wrap.u_secure_dma
 ANNOTATION: "SEP-DMA-SHA-LEN-SHIFT: vendor/lowRISC/opentitan/upstream/hw/ip/dma/rtl/secure_dma.sv:472-473 assign the 64-bit sha2_message_len_bits = reg2hw.total_data_size.q << 3, and total_data_size.q is 32 bits (vendor/lowRISC/opentitan/upstream/hw/ip/dma/rtl/secure_dma_reg_pkg.sv:116; vendor/lowRISC/opentitan/overlay/regs/secure_dma/regs/secure_dma.rdl:178 DATA_SIZE[31:0]). The operand extends to 64 bits before the shift by 3, so bits [2:0] and [63:35] are 0. NOT waived: bits [34:3], which follow TOTAL_DATA_SIZE."
 Toggle sha2_message_len_bits [2:0] "logic sha2_message_len_bits[63:0]"

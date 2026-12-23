@@ -10945,8 +10945,8 @@ module sep_fcov (
   endgroup
 
   // Range scope of a copy, the write-one-to-clear release of the completion
-  // interrupts and the tied-off address spaces (owner
-  // sep_dma_irq_error_lock_rand_test).
+  // interrupts, the error state held across a STATUS write with ERROR 0 and the
+  // tied-off address spaces (owner sep_dma_irq_error_lock_rand_test).
   covergroup sep_dma_release_scope_cg with function sample (
       logic [1:0] ro, logic ro_v, logic [1:0] rl, logic rl_v, logic [1:0] ta, logic ta_v,
       logic eh, logic eh_v
