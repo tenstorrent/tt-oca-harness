@@ -8746,7 +8746,7 @@ Drive `smc_axil_burst_idle_test_seq`. Each checker below is a named compare the 
 |`CHK-DIAG-AXIL-ACTIVE` |Positive control in `smc_diagnostic_vip_utils.py`: `tb_axil_any_master_active` samples 1 under the same eFuse-bank AXI-Lite request; the run fails if the OR never rises
 |`CHK-EFUSE-BANK-AXIL-ACTIVE` |Positive control in `smc_efuse_vip_utils.py`, reached through `prove_axil_probe_alive`: `tb_axil_efuse_bank_active` samples 1 while a strict SEP_IN read of the eFuse-shim window (expected its generated reset) is in flight; the run fails if the probe never rises
 |`CHK-NONVAC` |Non-vacuity count in `smc_axil_burst_idle_test_seq.py`
-|`CHK-PROBE-AXIL-EXTERNAL-ALIVE` |Named compare in `smc_axil_burst_idle_test_seq.py`; the run fails if it mismatches
+|`CHK-PROBE-AXIL-EXTERNAL-ALIVE` |`tb_axil_external_active` reads 1 on at least one `clk_smc_i` sample during an OKAY SEP_IN read of the external window and returns to 0 afterwards (`cocotb/seq_lib/smc_probe_positive_control.py`); fails on a probe stuck at either level or an error response. The read data is recorded as `OBS-PROBE-AXIL-EXTERNAL-RDATA`
 |===
 
 
@@ -61436,8 +61436,8 @@ any RTL behind it, including none. The catalog-only PLL names
 |Consumer |What it proves |What it does not prove |Control
 |`prove_axil_external_active_probe` (`cocotb/seq_lib/smc_probe_positive_control.py`), the same-run positive control declared by `smc_canonical_smoke_test`, `smc_axil_idle_test`, `smc_axil_burst_idle_test` and `smc_6agent_observability_test` (`probe_positive_controls`)
 |Reachability: a frontdoor SEP_IN read of the PLL window drives `u_smc.smc_external_req_o.ar_valid` high, `tb_axil_external_active` samples 1 during it and returns to 0 after, so the idle `== 0` compares the scoreboard books on that probe are fail-capable. Both levels are DUT-driven.
-|Any register value. The `rdata == 0` the control reads back is the stand-in's `RESP_DATA` constant, not a DUT reset value, and no card cites it. `smc_axi_monitor.py` keeps PLL and PVT out of its DECERR window list for the same reason: the windows answer OKAY by construction.
-|The probe itself: `hits > 0` and the return to idle are asserted, and the run fails if the pulse is never seen. `smc_scoreboard.py` also asserts the read-back against `expected = 0`, the stand-in's constant; that compare holds on any RTL behind the window, including none.
+|Any register value. The data the control reads back is the stand-in's `RESP_DATA` constant, not a DUT reset value; it is logged and not compared, and no card cites it. `smc_axi_monitor.py` keeps PLL and PVT out of its DECERR window list for the same reason: the windows answer OKAY by construction.
+|The probe itself: `hits > 0` and the return to idle are asserted, and the run fails if the pulse is never seen or the read does not answer OKAY.
 |===
 
 [[smc-scheduled-holdouts]]
