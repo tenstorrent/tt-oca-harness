@@ -15,17 +15,29 @@ This patch release carries interface changes. Before you update from 0.8.0:
 
 - Set the new `smu_cfg_t` fields `SEP_SEC_DISABLE_TOKEN_INSECURE_OK` (#4290),
   `JTAG_ENABLE` and `JTAG_IC_RESET_EXT_GATE` (#4413) in your configuration.
+- If you instantiate `sep` or `sep_wrapper` directly: with the default all-zeros
+  `SEP_SEC_DISABLE_TOKEN` they no longer elaborate (#4290). Set a token digest,
+  or set `SEP_SEC_DISABLE_TOKEN_INSECURE_OK` to 1 for a reference or
+  verification build.
 - Connect the new `smu` and `smc` inputs, which have no default: the external
   JTAG block ports (#4413) and the SMC core boot address straps (#4535).
 - Move SEP firmware to the SEP eFuse map 1.0 (#4185), and SMC firmware to the
   UART divisor rule, `clock / (16 * DL)` (#4475).
+- Write the Key Manager mailbox `WRITE_DATA` as full 32-bit words: a partial
+  write now answers SLVERR and pushes nothing, and a write with no strobe set
+  answers OKAY and pushes nothing (#4467).
 - Update constraints, waivers and scripts that name SEP, DTP or SMU crossbar
   instances: they move under `u_sep_dtp_wrap` (#4444).
 - Use the generated `smc_top_window_pkg::SMC_TOP_SMC_EXTERNAL_WINDOW_SIZE` for
   the removed `smc_pkg::SmcExternalWindowSize` (#4430); write 4 KiB aligned
   values to `SEP_LOCAL_BASE_ADDR` and `SEP_GLOBAL_BASE_ADDR` (#4320).
 - If you instantiate `AOU_TOP` or program `AOU_CON0`, follow the vendored AoU
-  changes (#4542); if you keep your own file lists, add
+  changes (#4542). `RPn_RX_W_FIFO_DEPTH` and `RPn_RX_R_FIFO_DEPTH` now count
+  granules (600 by default, or 960 when `FDI_IF_WD0` is 2048; before, they
+  counted entries: 88 by default, or 140 when an FDI width was 1024), so an
+  override carried over from 0.8.0 still compiles but gives a much smaller
+  store.
+- If you keep your own file lists, add
   `hw/common/ocah_prim/rtl/prim_axi_to_axil_dw.sv` (#4323).
 
 ### Added
@@ -93,8 +105,10 @@ This patch release carries interface changes. Before you update from 0.8.0:
   `pl_flit_cancel`, stray ReadData on the S port, split-read and ReadData FIFO
   overruns, and FDI credit races. `AOU_TOP` gains ten 16-bit `*USER` ports,
   reports outstanding counts per RP and drops `RX_{W,R}_FIFO_RS_EN`;
-  `AOU_CON0` drops `CREDIT_MANAGE` and `AXI_SPLIT_TR_EN`. Upstream now carries
-  the former local patches (#4542).
+  `AOU_CON0` drops `CREDIT_MANAGE` and `AXI_SPLIT_TR_EN`. `RPn_RX_W_FIFO_DEPTH`
+  and `RPn_RX_R_FIFO_DEPTH` keep their names but count granules: 600 by default,
+  or 960 when `FDI_IF_WD0` is 2048 (before, entries: 88, or 140 when an FDI
+  width was 1024). Upstream now carries the former local patches (#4542).
 - `smu` instance paths under `u_dtp`, `gen_sep` and `gen_no_sep`, and the SMU
   AXI crossbar, inbound cut and ID-width converter instances, move under the new
   `u_sep_dtp_wrap` (`sep_dtp_wrap`). So do the `smu` nets that only those
