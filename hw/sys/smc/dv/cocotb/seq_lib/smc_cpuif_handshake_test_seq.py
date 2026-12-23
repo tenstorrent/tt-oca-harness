@@ -7,12 +7,13 @@ keeps up to two transactions in flight, alternates reads and writes, captures AW
 and W in separate registers, and holds a response until BREADY or RREADY. Serial
 traffic never reaches these three parts of that interface:
 
-* **An accept in the same cycle a response is acknowledged.** The in-flight
-  counter increments on an accept and decrements on an acknowledge, and the
-  cycle that does both is reachable only when a request is already waiting as
-  the previous one's response goes out. Serial traffic never has one waiting.
-  Each block here takes an outstanding group of interleaved reads and writes,
-  so both the read-side and the write-side accept meet an acknowledge.
+* **Several requests outstanding at once.** The in-flight counter increments on
+  an accept and decrements on an acknowledge, and serial traffic never has a
+  request waiting as the previous one's response goes out. Each block here takes
+  an outstanding group of interleaved reads and writes. At SEP_IN at least two
+  reads and two writes of the group have to be accepted before the first
+  response of their direction. The accept and the acknowledge inside the block
+  are not observed.
 * **Write data ahead of its address.** `AxiTimingProfile` with `aw_delay` set
   presents W before AW at SEP_IN; `cpu_ctrl` and `zeroer_ctrl` also take the
   opposite skew, AW ahead of W. Every demux in front of a block routes W only
@@ -29,17 +30,22 @@ traffic never reaches these three parts of that interface:
   W; behind two or more demux stages, and behind the one-write, one-read
   converter in front of `cpu_ctrl` and `zeroer_ctrl`, it arrives later.
 * **Mixed groups against a held response.** Eight writes and a read against a
-  held BREADY, and eight reads and a write against a held RREADY, queue the
-  opposite access behind two unacknowledged ones.
+  held BREADY, and eight reads and a write against a held RREADY, have the
+  opposite access issued together with the held group. At SEP_IN a response of
+  the held direction has to be seen waiting on the low ready. The opposite
+  access has to be answered; whether that comes before the held direction is
+  released is not graded, since AXI does not order the two.
 * **A response held against a low ready.** `b_ready_delay` and `r_ready_delay`
   hold BREADY and RREADY low on SEP_IN, but the interconnect in front of each
   block buffers responses and keeps the block's own ready high until that
   buffer is full. So each block takes sixteen writes and then sixteen reads
-  outstanding against a long hold, which backs the responses up far enough to
-  drop the block's ready. Behind `smc_misc_wrap` and behind the straps window
-  the path buffers more than that and the block's ready is never seen to drop;
-  those blocks still take the traffic and are still held to the same checks,
-  but that row is not claimed for them.
+  outstanding against a hold of 128 clocks from the start of the group. At SEP_IN
+  a response has to be seen waiting on the low ready, with at least three
+  requests of its direction, its own included, accepted before the first
+  response is taken. Behind `smc_misc_wrap` and behind the
+  straps window the path buffers more than that and the block's ready is never
+  seen to drop; those blocks still take the traffic and are still held to the
+  same checks, but that row is not claimed for them.
 
 Every access targets one **probe register** per block, and every write carries
 back the value that register just read. A probe is chosen so that neither
@@ -53,8 +59,13 @@ trigger unnoticed.
 The claim for each block is the one a pipelined, skewed, backpressured manager
 is owed: every read in every group returns the value the block held, every
 write is answered, and the register holds that value at the end. A front end
-that dropped, reordered or mis-paired one of the outstanding accesses returns
-the wrong word or loses the write.
+that leaves an access unanswered, returns another word or changes the register
+fails. All accesses to a probe carry the one value it holds, so a write that is
+answered but never reaches the register, or two reads answered in each other's
+place, looks the same as the right behavior and is not claimed here;
+`smc_cpuif_handshake_instances_test` writes distinct values on the families whose
+registers allow it. The shapes are measured at SEP_IN, so a group
+that reached the port serially, unskewed or against a high ready fails.
 
 Three blocks need their own handling, and the card records each:
 
@@ -78,6 +89,8 @@ from env.smc_sys_axi_agent import SmcSysAxiGroupItem, SmcSysAxiItem, SmcSysAxiOp
 from ocah_axi_vip import AxiTimingProfile
 
 from .smc_addr_map import smc_addr
+from .smc_axi_port_response_recorder import SmcRawRStallWatch
+from .smc_cpuif_handshake_instances_test_seq import Ev, SepInMonitor
 from .smc_csr_seq_utils import SmcCsrSeq
 from .smc_log_engine_utils import (
     DLL_OFFSET,
@@ -121,9 +134,11 @@ _AW_FIRST_BLOCKS = frozenset({"cpu_ctrl", "zeroer_ctrl"})
 
 # Cycles each profiled channel is held back. Enough for the front end to
 # register the leading channel before the trailing one arrives, and for the
-# response to sit on a low ready for several cycles.
+# response to sit on a low ready for several cycles. The ready hold runs from the
+# start of the group, not from each response, so it has to outlast the path to the
+# slowest block: a single access to the UART takes up to about 70 clocks.
 _SKEW = 4
-_READY_HOLD = 32
+_READY_HOLD = 128
 # Responses queued behind a held ready. The block keeps two in flight and the
 # interconnect in front of it buffers more, so a shallow group is absorbed
 # before the block's own ready ever drops; this is deep enough to fill both.
@@ -135,13 +150,27 @@ _BP_DEPTH = 16
 # AWREADY low. Which offset lines the read up with that cycle depends on the
 # path in front of each block, so every block takes the whole range.
 _INTERLEAVE_OFFSETS = range(12)
-# Mixed groups against a held response: the opposite access queues behind two
-# unacknowledged ones.
+# Mixed groups against a held response: the opposite access is issued together
+# with the held group.
 _MIXED_DEPTH = 8
 
 # Reads and writes in the outstanding group. Interleaved and more than two
 # deep, so the front end has one waiting on each side as it acknowledges.
 _GROUP_PAIRS = 3
+
+# Requests of one direction that must be accepted at SEP_IN before that
+# direction's first response: two in the pipelined group, and in the ready-hold
+# groups three, one more than the two transactions a block keeps in flight. The
+# count includes the request whose response is waiting.
+_MIN_PIPELINED = 2
+_MIN_ACCEPTED_IN_HOLD = 3
+
+
+def accepted_before_response(evs: list[Ev], req: str, rsps: tuple[str, ...]) -> int:
+    """How many `req` handshakes land before the first handshake of any of `rsps`."""
+    answers = [e.cycle for e in evs if e.kind in rsps]
+    assert answers, f"no {'/'.join(rsps)} handshake on SEP_IN in the group"
+    return sum(1 for e in evs if e.kind == req and e.cycle < min(answers))
 
 
 def _item(
@@ -169,6 +198,10 @@ class smc_cpuif_handshake_test_seq(SmcCsrSeq):
         super().__init__(name)
         self.blocks = 0
         self.groups = 0
+        self.mon: SepInMonitor | None = None
+        self.r_watch: SmcRawRStallWatch | None = None
+        # The smallest value any block measured, per shape.
+        self.least: dict[str, int] = {}
 
     # -- primitives ------------------------------------------------------
 
@@ -194,12 +227,34 @@ class smc_cpuif_handshake_test_seq(SmcCsrSeq):
             )
         return reg.addr, reg.width_bytes
 
-    async def _group(self, name: str, items: list[SmcSysAxiItem], timing=None) -> None:
+    async def _group(self, name: str, items: list[SmcSysAxiItem], timing=None) -> list[Ev]:
+        """Drive `items` outstanding together; return the SEP_IN records of the group."""
+        assert self.mon is not None
+        mark = self.mon.mark()
         group = SmcSysAxiGroupItem(name, items, timing=timing)
         await self.start_item(group)
         await self.finish_item(group)
         self.accesses += len(items)
         self.groups += 1
+        return self.mon.since(mark)
+
+    def _floor(self, name: str, shape: str, value: int, floor: int, what: str) -> None:
+        assert value >= floor, f"{name}: {value} {what} at SEP_IN, at least {floor} required"
+        self.least[shape] = min(value, self.least.get(shape, value))
+
+    def _check_skew(self, name: str, evs: list[Ev], lead: str, trail: str) -> None:
+        """`lead` VALID rose at least _SKEW clocks ahead of `trail` VALID."""
+        first = {k: [e.cycle for e in evs if e.kind == f"{k}start"] for k in (lead, trail)}
+        assert all(len(v) == 1 for v in first.values()), (
+            f"{name}: SEP_IN VALID rises {first}, one of each expected"
+        )
+        self._floor(
+            name,
+            f"{lead}_first",
+            first[trail][0] - first[lead][0],
+            _SKEW,
+            f"clocks from {lead.upper()}VALID to {trail.upper()}VALID",
+        )
 
     async def _legs(self, block: str, addr: int, width: int, *, reads: bool = True) -> None:
         """The three shapes on one probe, every write carrying back what it held."""
@@ -216,24 +271,61 @@ class smc_cpuif_handshake_test_seq(SmcCsrSeq):
             if reads:
                 pipelined.append(rd(f"pipe_rd{index}"))
             pipelined.append(wr(f"pipe_wr{index}"))
-        await self._group(f"{block}_pipelined", pipelined)
-
-        await self._group(f"{block}_w_first", [wr("w_first")], AxiTimingProfile(aw_delay=_SKEW))
-        if block in _AW_FIRST_BLOCKS:
-            await self._group(
-                f"{block}_aw_first", [wr("aw_first")], AxiTimingProfile(w_delay=_SKEW)
+        evs = await self._group(f"{block}_pipelined", pipelined)
+        for req, rsp in (("aw", "b"),) + ((("ar", "r"),) if reads else ()):
+            self._floor(
+                f"{block}_pipelined",
+                f"pipe_{req}",
+                accepted_before_response(evs, req, (rsp,)),
+                _MIN_PIPELINED,
+                f"{req.upper()} accepted before the first {rsp.upper()}",
             )
 
-        await self._group(
-            f"{block}_bready_hold",
+        name = f"{block}_w_first"
+        evs = await self._group(name, [wr("w_first")], AxiTimingProfile(aw_delay=_SKEW))
+        self._check_skew(name, evs, "w", "aw")
+        if block in _AW_FIRST_BLOCKS:
+            name = f"{block}_aw_first"
+            evs = await self._group(name, [wr("aw_first")], AxiTimingProfile(w_delay=_SKEW))
+            self._check_skew(name, evs, "aw", "w")
+
+        name = f"{block}_bready_hold"
+        evs = await self._group(
+            name,
             [wr(f"bp_wr{index}") for index in range(_BP_DEPTH)],
             AxiTimingProfile(b_ready_delay=_READY_HOLD),
         )
+        held_b = sum(1 for e in evs if e.kind == "bheld")
+        self._floor(name, "b_held", held_b, 1, "clocks with BVALID high and BREADY low")
+        self._floor(
+            name,
+            "b_accepted",
+            accepted_before_response(evs, "aw", ("b",)),
+            _MIN_ACCEPTED_IN_HOLD,
+            "AW accepted before the first B",
+        )
         if reads:
-            await self._group(
-                f"{block}_rready_hold",
+            assert self.r_watch is not None
+            name = f"{block}_rready_hold"
+            before = self.r_watch.stalls["r"]
+            evs = await self._group(
+                name,
                 [rd(f"bp_rd{index}") for index in range(_BP_DEPTH)],
                 AxiTimingProfile(r_ready_delay=_READY_HOLD),
+            )
+            self._floor(
+                name,
+                "r_held",
+                self.r_watch.stalls["r"] - before,
+                1,
+                "clocks with an R beat waiting on RREADY",
+            )
+            self._floor(
+                name,
+                "r_accepted",
+                accepted_before_response(evs, "ar", ("r",)),
+                _MIN_ACCEPTED_IN_HOLD,
+                "AR accepted before the first R",
             )
 
         if reads:
@@ -248,15 +340,27 @@ class smc_cpuif_handshake_test_seq(SmcCsrSeq):
                     [wr(f"ack_wr{offset}"), rd(f"ack_rd{offset}")],
                     AxiTimingProfile(ar_delay=offset),
                 )
-            await self._group(
-                f"{block}_mixed_bready_hold",
+            name = f"{block}_mixed_bready_hold"
+            evs = await self._group(
+                name,
                 [wr(f"mx_wr{index}") for index in range(_MIXED_DEPTH)] + [rd("mx_rd")],
                 AxiTimingProfile(b_ready_delay=_READY_HOLD),
             )
+            held_b = sum(1 for e in evs if e.kind == "bheld")
+            self._floor(name, "mix_b_held", held_b, 1, "clocks with BVALID high and BREADY low")
+            name = f"{block}_mixed_rready_hold"
+            before = self.r_watch.stalls["r"]
             await self._group(
-                f"{block}_mixed_rready_hold",
+                name,
                 [rd(f"mx_rd{index}") for index in range(_MIXED_DEPTH)] + [wr("mx_wr")],
                 AxiTimingProfile(r_ready_delay=_READY_HOLD),
+            )
+            self._floor(
+                name,
+                "mix_r_held",
+                self.r_watch.stalls["r"] - before,
+                1,
+                "clocks with an R beat waiting on RREADY",
             )
 
         if reads:
@@ -304,11 +408,18 @@ class smc_cpuif_handshake_test_seq(SmcCsrSeq):
             "two probes resolve to the same address"
         )
 
-        for block, addr, width in probes:
-            await self._legs(block, addr, width)
-        await self._straps_legs()
-        await self._uart_dl_legs()
-        await self._uart_main_wo_legs()
+        self.mon = SepInMonitor(cocotb.top)
+        self.r_watch = SmcRawRStallWatch(cocotb.top, "s_axi", "tb_sep_axi_r_raw_valid")
+        watchers = [cocotb.start_soon(w.run()) for w in (self.mon, self.r_watch)]
+        try:
+            for block, addr, width in probes:
+                await self._legs(block, addr, width)
+            await self._straps_legs()
+            await self._uart_dl_legs()
+            await self._uart_main_wo_legs()
+        finally:
+            for task in watchers:
+                task.cancel()
 
         expected_blocks = len(_PROBES) + 3
         assert self.blocks == expected_blocks, f"{self.blocks} of {expected_blocks} blocks driven"
@@ -320,26 +431,40 @@ class smc_cpuif_handshake_test_seq(SmcCsrSeq):
         )
 
         cocotb.log.info(
-            "CHK-CPUIF-PIPELINED: %d register blocks each took an outstanding group of "
-            "interleaved reads and writes on a side-effect-free probe, deep enough that "
-            "an accept met an acknowledge on both the read and the write side, and every "
-            "read in every group returned the value the block held",
+            "CHK-CPUIF-PIPELINED: %d register blocks each took an outstanding group on a "
+            "side-effect-free probe, of interleaved reads and writes on every block with a "
+            "read side and of writes on uart_16550_main_wo; at SEP_IN at least %d AR were "
+            "accepted before the first R of every group with reads and at least %d AW before "
+            "the first B of every group, and every read in every group returned the value the block held",
             self.blocks,
+            self.least["pipe_ar"],
+            self.least["pipe_aw"],
         )
         cocotb.log.info(
-            "CHK-CPUIF-WRITE-SKEW: every block took a write with W presented %d cycles "
-            "ahead of AW, and cpu_ctrl and zeroer_ctrl also one with AW ahead of W; each "
-            "carried back the value the probe held and was answered, and the probe held "
-            "it afterwards",
-            _SKEW,
+            "CHK-CPUIF-WRITE-SKEW: every block took a write with WVALID at SEP_IN at least "
+            "%d clocks ahead of AWVALID, and cpu_ctrl and zeroer_ctrl also one with AWVALID "
+            "at least %d clocks ahead of WVALID; each was answered, and the probe of every "
+            "block with a read side read the same value before and after",
+            self.least["w_first"],
+            self.least["aw_first"],
         )
         cocotb.log.info(
             "CHK-CPUIF-READY-BACKPRESSURE: every block answered %d outstanding writes "
             "with BREADY held low and, where it has a read side, %d outstanding reads with "
-            "RREADY held low, %d cycles per response; every read returned the held value, "
-            "and the probe of every block with a read side read the same value before and "
-            "after all three shapes",
+            "RREADY held low, %d clocks from the start of the group; on every block a B "
+            "waited at least %d clocks with at least %d AW accepted before the first B was "
+            "taken, and on every block with a read side an R at least %d clocks with at least "
+            "%d AR before the first R; in the mixed groups of those blocks a B waited "
+            "at least %d clocks and an R at least %d; every read returned the held value, and "
+            "the probe of every block with a read side read the same value before and after all "
+            "three shapes",
             _BP_DEPTH,
             _BP_DEPTH,
             _READY_HOLD,
+            self.least["b_held"],
+            self.least["b_accepted"],
+            self.least["r_held"],
+            self.least["r_accepted"],
+            self.least["mix_b_held"],
+            self.least["mix_r_held"],
         )
