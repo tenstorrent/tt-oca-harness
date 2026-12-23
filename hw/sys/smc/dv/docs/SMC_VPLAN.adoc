@@ -16331,14 +16331,19 @@ JTAG accesses issued; print `CHK-RAND-OUT-DEEP` and `CHK-RAND-OUT-OTHER-PORTS-DE
 . Four responder profiles (delay 1 to 8, delay 32 to 64, AW and AR stall 16, delay 0 to 64 with
 depth 8), each a JTAG group of 12 writes and 12 reads at OUT2; require the AW and AR address sets
 at the responder to equal the sets issued, the counters to advance by 12 and 12, the stall profile
-to have held AWREADY and ARREADY low with a request valid, and each delay profile's shortest
-AW-to-B and AR-to-RLAST at the responder to be at least its fewest delay cycles; print
+to have held AWREADY and ARREADY low with a request valid, and the shortest AW-to-B and AR-to-RLAST
+at the responder under the first two profiles to be at least their fewest delay cycles; under the
+last profile require, in each direction, the longest one to be at least the largest delay drawn and
+more than one request outstanding, and at least one response to overtake an earlier request of
+another ID; print
 `CHK-RAND-RESP-TIMING`.
 . Error injection. Point: the SYS_OUT responder (`inject_error`), with `allow_slverr` and
 `allow_decerr` set on the output monitor. Kind: three rounds of one-shot SLVERR and DECERR
 injections on a JTAG write and on a read with `capture_resp_id`, each followed by an ordinary
 write-then-read; a JTAG group of 24 with a seeded third injected; the same under delay, ready stall
-and reorder with 12 local accesses outstanding on each of SYS_IN and SEP_IN. Expected response: the
+and reorder with 12 local accesses outstanding on each of SYS_IN and SEP_IN, for which the longest
+response, the outstanding requests and the overtaking are required as in step 10 and AWREADY and
+ARREADY to have been held low with a request valid. Expected response: the
 response ID and the injected code of each one-shot at the JTAG port, the injected code on each
 injected group member and OKAY on the others, the monitor tally equal to the injected codes, the
 ordinary pairs OKAY with the word written and every local access OKAY; print
@@ -16387,15 +16392,19 @@ the JTAG group still returned its own words and IDs.
 |`CHK-RAND-RESP-TIMING` |Under the four responder profiles all 96 JTAG accesses completed within the
 guard, per AxID the B count and returned words match the requests, the AW and AR address sets at
 the responder equal the sets issued, the counters advanced by 24 per profile, the stall profile
-held AWREADY and ARREADY low with a request valid, and each delay profile's shortest AW-to-B and
-AR-to-RLAST at the responder is at least its fewest delay cycles; the response order is printed,
-not asserted.
+held AWREADY and ARREADY low with a request valid, and the shortest AW-to-B and AR-to-RLAST at the
+responder under delay 1 to 8 and 32 to 64 is at least the fewest delay cycles. Under delay 0 to 64
+the longest one in each direction is at least the largest delay drawn, more than one request is
+outstanding in each direction and a response overtakes an earlier request of another ID. The
+response order at the JTAG port is printed, not asserted.
 |`CHK-RAND-RESP-ERRORS-ECHO` |The 12 one-shot injections and the injected third of the group of 24
 each completed at the JTAG port with its own ID and the injected code, the other members of the
 group answered OKAY, the responder monitor counted exactly the injected codes, and each ordinary
 write-then-read after an injection answered OKAY with the word written.
 |`CHK-RAND-RESP-COMBINED` |With delay, ready stall, reorder and injected errors on the JTAG group of
-24, all 24 SYS_IN and SEP_IN local accesses answered OKAY at their own port with the golden word of
+24, each measured at the responder during the group (longest response against the largest delay,
+READY held low with a request valid, outstanding requests above 1, a response overtaking an earlier
+request), all 24 SYS_IN and SEP_IN local accesses answered OKAY at their own port with the golden word of
 their own address, every JTAG access completed with its own ID and the code the responder
 returned, and every OKAY JTAG read word equals the responder word of its address.
 |`CHK-NONVAC` |The step stamps S1 to S12 are in increasing time order, the eleven checker lines

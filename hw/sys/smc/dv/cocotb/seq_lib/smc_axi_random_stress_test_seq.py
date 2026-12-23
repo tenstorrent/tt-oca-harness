@@ -1299,56 +1299,92 @@ class smc_axi_random_stress_test_seq(SmcCsrSeq):
             + " | ".join(others)
         )
 
-    def _resp_latency(self, mark: int, resp_mark: int) -> dict[str, int]:
-        """Fewest cycles from the k-th AW (AR) of an ID to its k-th B (RLAST) at the responder."""
-        requests: dict[str, dict[int, list[int]]] = {
-            "aw": defaultdict(list),
-            "ar": defaultdict(list),
+    def _resp_timing(self, step: str, mark: int, resp_mark: int) -> dict[str, dict[str, int]]:
+        """What the responder port showed since the marks, for B and for RLAST.
+
+        `shortest` and `longest`: cycles from the k-th AW (AR) of an ID to its k-th B
+        (RLAST). `peak`: most requests accepted and not yet answered on one cycle.
+        `overtaken`: responses sent while an earlier-accepted request was still unanswered.
+        """
+        requests = {
+            chan: [e for e in self.sampler.since(mark) if e.chan == chan] for chan in ("aw", "ar")
         }
-        for e in self.sampler.since(mark):
-            requests[e.chan][e.ident].append(e.cycle)
-        latency: dict[str, list[int]] = {"b": [], "r": []}
-        for r in self.sampler.resps_since(resp_mark):
-            queue = requests["aw" if r.chan == "b" else "ar"][r.ident]
-            assert queue, f"S10: {r.chan} beat of ID {r.ident} at the responder without a request"
-            latency[r.chan].append(r.cycle - queue.pop(0))
-        assert latency["b"] and latency["r"], f"S10: responses at the responder {latency}"
-        return {chan: min(values) for chan, values in latency.items()}
+        out = {}
+        for chan, req in (("b", "aw"), ("r", "ar")):
+            open_reqs = list(requests[req])
+            latency, overtaken = [], 0
+            resps = [r for r in self.sampler.resps_since(resp_mark) if r.chan == chan]
+            for r in resps:
+                index = next((i for i, e in enumerate(open_reqs) if e.ident == r.ident), None)
+                assert index is not None, (
+                    f"{step}: {chan} beat of ID {r.ident} at the responder without a request"
+                )
+                overtaken += index > 0
+                latency.append(r.cycle - open_reqs.pop(index).cycle)
+            assert latency, f"{step}: no {chan} response at the responder"
+            peak = max(
+                sum(e.cycle <= at.cycle for e in requests[req])
+                - sum(r.cycle < at.cycle for r in resps)
+                for at in requests[req]
+            )
+            out[chan] = {
+                "shortest": min(latency),
+                "longest": max(latency),
+                "peak": peak,
+                "overtaken": overtaken,
+            }
+        return out
+
+    @staticmethod
+    def _check_delay_and_depth(step: str, timing: dict, delays: list[int]) -> str:
+        """The drawn delays, outstanding requests and overtaking all have to show on the wire.
+
+        The responder draws one delay per response from its own copy of `delays` in each
+        direction, so the largest delay of the first 12 bounds the longest latency of the
+        12 writes and of the 12 reads from below.
+        """
+        floor = max(delays[:12])
+        for chan, t in timing.items():
+            assert t["longest"] >= floor, (
+                f"{step}: longest {chan} latency at the responder is {t['longest']} cycles, one "
+                f"response of that direction was delayed by {floor}"
+            )
+            assert t["peak"] > 1, (
+                f"{step}: at most {t['peak']} request was outstanding at the responder on the "
+                f"{chan} side, so its depth was never used"
+            )
+        assert sum(t["overtaken"] for t in timing.values()) > 0, (
+            f"{step}: no response overtook an earlier request of another ID at the responder"
+        )
+        return (
+            f"longest AW-to-B/AR-to-RLAST {timing['b']['longest']}/{timing['r']['longest']} cycles "
+            f"(largest delay {floor}), peak outstanding {timing['b']['peak']}/"
+            f"{timing['r']['peak']}, responses overtaking {timing['b']['overtaken']}/"
+            f"{timing['r']['overtaken']}"
+        )
 
     async def _s10(self) -> str:
         rng = self._rng(10)
         mem = self.mem
         notes = []
-        # (label, arm, fewest delay cycles of the profile; None for the READY stall profile)
+        # (label, delay range of the profile; None for the READY stall profile)
         profiles = (
-            (
-                "delay 1-8",
-                lambda: mem.set_response_delay([rng.randint(1, 8) for _ in range(24)]),
-                1,
-            ),
-            (
-                "delay 32-64",
-                lambda: mem.set_response_delay([rng.randint(32, 64) for _ in range(24)]),
-                32,
-            ),
-            (
-                "aw/ar stall 16",
-                lambda: mem.enable_backpressure(channels=("aw", "ar"), stall_cycles=16),
-                None,
-            ),
-            (
-                "delay 0-64 depth 8",
-                lambda: mem.set_response_delay([rng.randint(0, 64) for _ in range(24)]),
-                0,
-            ),
+            ("delay 1-8", (1, 8)),
+            ("delay 32-64", (32, 64)),
+            ("aw/ar stall 16", None),
+            ("delay 0-64 depth 8", (0, 64)),
         )
-        for label, arm, min_delay in profiles:
+        for label, delay_range in profiles:
             items = self._out_items(rng, "JTAG", 12, 12)
             self._give_ids(items, [i % 4 for i in range(24)])
             w0, r0 = output_responder_counts()
             mark, resp_mark = self.sampler.mark(), self.sampler.mark_resps()
             stalls0 = dict(self.sampler.stalls)
-            arm()
+            if delay_range is None:
+                mem.enable_backpressure(channels=("aw", "ar"), stall_cycles=16)
+            else:
+                delays = [rng.randint(*delay_range) for _ in range(24)]
+                mem.set_response_delay(delays)
             try:
                 out = await self._groups({"JTAG": items})
             finally:
@@ -1368,15 +1404,23 @@ class smc_axi_random_stress_test_seq(SmcCsrSeq):
                 f"S10 {label}: responder counters advanced {w1 - w0} writes {r1 - r0} reads, "
                 f"issued 12/12"
             )
-            if min_delay is None:
+            if delay_range is None:
                 held = {ch: self.sampler.stalls[ch] - stalls0[ch] for ch in ("aw", "ar")}
                 assert held["aw"] > 0 and held["ar"] > 0, (
                     f"S10 {label}: the responder held AWREADY low on {held['aw']} and ARREADY low "
                     f"on {held['ar']} cycles with a request valid; the stall never reached the wire"
                 )
                 control = f"AWREADY/ARREADY held low {held['aw']}/{held['ar']} cycles"
+            elif delay_range[0] == 0:
+                # A fewest delay of 0 bounds nothing, so this profile is graded on its longest
+                # response, its outstanding requests and its reordering.
+                control = self._check_delay_and_depth(
+                    f"S10 {label}", self._resp_timing(f"S10 {label}", mark, resp_mark), delays
+                )
             else:
-                shortest = self._resp_latency(mark, resp_mark)
+                timing = self._resp_timing(f"S10 {label}", mark, resp_mark)
+                shortest = {chan: t["shortest"] for chan, t in timing.items()}
+                min_delay = delay_range[0]
                 assert min(shortest.values()) >= min_delay, (
                     f"S10 {label}: shortest AW-to-B {shortest['b']} and AR-to-RLAST "
                     f"{shortest['r']} cycles at the responder, the profile delays every response "
@@ -1389,8 +1433,11 @@ class smc_axi_random_stress_test_seq(SmcCsrSeq):
             "B count and returned words match the requests, every OKAY read word equals the "
             "responder word of its address, the AW and AR address sets at the responder equal the "
             "sets issued, the responder counters advanced by 24 per profile, the stall profile "
-            "held AWREADY and ARREADY low with a request valid and each delay profile's shortest "
-            "response at the responder took at least its fewest delay cycles; response order "
+            "held AWREADY and ARREADY low with a request valid, the shortest response at the "
+            "responder under delay 1-8 and 32-64 took at least the fewest delay cycles, and under "
+            "delay 0-64 the longest response in each direction took at least the largest delay, "
+            "more than one request was outstanding in each direction and a response overtook an "
+            "earlier request of another ID; the response order at the JTAG port "
             "under each profile is printed and not graded: " + " | ".join(notes)
         )
 
@@ -1512,7 +1559,8 @@ class smc_axi_random_stress_test_seq(SmcCsrSeq):
         injected = {i: rng.choice((SLVERR, DECERR)) for i in sorted(rng.sample(range(24), 8))}
         for index, code in injected.items():
             self._inject(items[index], code)
-        self.mem.set_response_delay([rng.randint(0, 64) for _ in range(24)])
+        delays = [rng.randint(0, 64) for _ in range(24)]
+        self.mem.set_response_delay(delays)
         stall = rng.choice((4, 8, 16))
         self.mem.enable_backpressure(channels=("aw", "ar"), stall_cycles=stall)
         plan = {"JTAG": items}
@@ -1521,7 +1569,19 @@ class smc_axi_random_stress_test_seq(SmcCsrSeq):
             self._give_ids(local, self._ids(rng, port, 12))
             plan[port] = local
         before = mon.snapshot()
+        mark, resp_mark = self.sampler.mark(), self.sampler.mark_resps()
+        stalls0 = dict(self.sampler.stalls)
         out_c = await self._groups(plan)
+        held = {ch: self.sampler.stalls[ch] - stalls0[ch] for ch in ("aw", "ar")}
+        assert held["aw"] > 0 and held["ar"] > 0, (
+            f"S11 stressed group: the responder held AWREADY low on {held['aw']} and ARREADY low "
+            f"on {held['ar']} cycles with a request valid; the stall never reached the wire"
+        )
+        stress = self._check_delay_and_depth(
+            "S11 stressed group",
+            self._resp_timing("S11 stressed group", mark, resp_mark),
+            delays,
+        )
         self._check_monitor(before, mon.snapshot(), self._tally(items, injected), "stressed group")
         self._check_echo(items, injected, "stressed group")
         for port in ("SYS", "SEP"):
@@ -1531,7 +1591,8 @@ class smc_axi_random_stress_test_seq(SmcCsrSeq):
             )
         pairs_c = self._pairs(items, injected)
         combined_text = (
-            f"with response delay 0-64, aw/ar ready stall {stall}, the depth-8 reorder and the "
+            f"with response delay 0-64 ({stress}), aw/ar ready stall {stall} (AWREADY/ARREADY held "
+            f"low {held['aw']}/{held['ar']} cycles with a request valid) and the "
             f"injected third [{' '.join(pairs_c)}] on the JTAG group of 24 at OUT2, all 24 SYS_IN "
             f"and SEP_IN accesses answered OKAY within the guard at their own port with the golden "
             f"word of their own address, every JTAG access completed at the JTAG port with its own "
