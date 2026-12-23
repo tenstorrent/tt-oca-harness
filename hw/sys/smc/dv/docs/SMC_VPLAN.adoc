@@ -22817,7 +22817,7 @@ draws nothing from the seed.
 
 *Test Coverage*:
 
-* The Zeroer AXI and register clock gates act independently: with the Zeroer busy and its registers idle the AXI clock toggles every cycle while the register clock is gated, and with a register access and the Zeroer idle the register clock resumes within a cycle while the AXI clock stays gated.
+* The Zeroer AXI and register clock gates act independently: with the Zeroer busy and its registers idle the AXI clock toggles every cycle while the register clock is gated, and with a register access and the Zeroer idle the register clock is on from the first edge after the control bus becomes active while the AXI clock stays gated.
 
 *Test Procedure*:
 
