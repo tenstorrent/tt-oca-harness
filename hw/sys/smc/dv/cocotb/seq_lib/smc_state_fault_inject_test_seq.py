@@ -831,9 +831,10 @@ class smc_state_fault_inject_test_seq(SmcCsrSeq):
             f"Zeroer live legs run: {self.zeroer_live_seen}"
         )
         cocotb.log.info(
-            "CHK-STATE-FAULT PASS: both unused encodings of each eFuse interface suppressed the "
-            "request, returned to the state seen before the legal operation, failed closed with "
-            "done/status set in the CSR and the sentinel read-back, then completed a legal "
+            "CHK-STATE-FAULT PASS: on each eFuse interface the unused encoding injected live "
+            "dropped a request that was valid one cycle earlier, and the one injected idle raised "
+            "no request; both returned to the state seen before the legal operation, failed closed "
+            "with done/status set in the CSR and the sentinel read-back, then completed a legal "
             "operation; read error sources set status; Zeroer 011/101/110/111 each entered the "
             "absorbing error state from IDLE, reported busy over the CSR, ignored the CTRL_STATUS "
             "start write that its own control had just used to zero a programmed region from "
