@@ -53338,8 +53338,8 @@ draws nothing from the seed.
 * `CTRL.BUFFER_POP` written to an empty buffer, which the RDL says has no effect. The buffer must stay empty and not full, and the next message must read back its own probe ID.
 * One beat short of the most a message can hold, an unfinished message must complete nothing and raise no `MISSING_LAST`. A flush written while a beat is presented on the ATB port, and a second flush, must leave the next message reading back its own probe ID.
 * Receivers 1 and 2, queue full and overflow. Eight messages fill the `BUFFER_DEPTH` = 8 queue: `STATUS` reads 0x00 after each of the first seven and 0x10 after the eighth, with the first message in `TELEMETRY_PROBE_ID`. A ninth drops the oldest, the eight pops present the survivors in order, the empty queue reads `STATUS` = 0x01 and `PROBE_ID` = 0, and one more pop leaves both unchanged.
-* Receivers 1 and 2, a push meeting a pop. With the queue full, `CTRL.BUFFER_POP` is written at each offset from -4 to +4 `clk_periph_i` cycles around the last beat of one more message. The drain must be every message after the oldest, or one fewer, in order; which one each offset gives is logged, because the documents do not decide it.
-* Receivers 1 and 2, `CTRL.TELEMETRY_TX_FLUSH` with three messages queued. The bench holds `afready_i` of these receivers high and does not publish their `afvalid_o`, so the flush runs with `afready_i` at that level: the request must self-clear within the poll bound, `STATUS` must read 0x00 with the first queued message in `TELEMETRY_PROBE_ID`, and the three messages must drain in order. The handshake with `afready_i` low is not reachable on this bench.
+* Receivers 1 and 2, a push meeting a pop. With the queue full, `CTRL.BUFFER_POP` is written at each offset from -4 to +4 `clk_periph_i` cycles around the last beat of one more message. The drain must be every message after the oldest, or one fewer, in order; which one each offset gives is logged, because the documents do not decide it. Before the sweep the two orders are run apart, where the documents decide the drain: a pop written once the ninth message is seen queued must leave one message fewer, and a pop seen to land before the ninth is sent must leave every message after the oldest.
+* Receivers 1 and 2, `CTRL.TELEMETRY_TX_FLUSH` with three messages queued. `architecture.adoc`: the bit "requests a flush from the upstream transmitter through `afvalid_o`". The bench holds `afready_i` of these receivers high, so the flush runs at that level: `afvalid_o` must be low over 64 `clk_smc_i` cycles before the write and high for at least one after it, the request must self-clear within the poll bound, `STATUS` must read 0x00 with the first queued message in `TELEMETRY_PROBE_ID`, and the three messages must drain in order. The handshake with `afready_i` low is not reachable on this bench.
 * Receivers 1 and 2, `MISSING_LAST`. Beats without the last-packet marker are sent one at a time until `INTR_STATUS.MISSING_LAST` sets, first with `INTR_ENABLE` = 0x00 and then 0x01. `peripheral_interrupts_o[8+r]` must stay 0 while disabled and rise while enabled, and a written one clears the status and the line. The next complete message must read back its own probe ID. The beat count is logged, not compared.
 * Receivers 1 and 2, `INTR_TEST.MISSING_LAST`. It must raise `peripheral_interrupts_o[8+r]` with the enable on and leave it 0 with the enable off. `INTR_STATUS` after the test write is logged.
 
@@ -53354,8 +53354,9 @@ draws nothing from the seed.
 . Flush, send one beat fewer than the assembly buffer holds without the last-packet flag, then flush with a beat held valid, flush again and send one message.
 . On receivers 1 and 2, flush and require `STATUS` = 0x01, `INTR_STATUS` = 0x00 and the interrupt line at 0.
 . Send eight messages, then a ninth; pop nine times, reading `STATUS` and `TELEMETRY_PROBE_ID` around each pop.
+. Refill to full, send one more message, wait until the head is the second message, pop and drain; then refill, pop, check `STATUS` and the head, send one more message and drain.
 . For each offset from -4 to +4, refill to full, send one more message with `CTRL.BUFFER_POP` written at that offset from its last beat, and drain.
-. Queue three messages and write `CTRL.TELEMETRY_TX_FLUSH` with `afready_i` high; poll the bit until it clears and drain.
+. Queue three messages and write `CTRL.TELEMETRY_TX_FLUSH` with `afready_i` high, counting the cycles `afvalid_o` is high; poll the bit until it clears and drain.
 . With `INTR_ENABLE` off and then on, send beats without the last marker until `MISSING_LAST` sets, check the line and clear the status; send one complete message.
 . Write `INTR_TEST.MISSING_LAST` with `INTR_ENABLE` on and off and check the line.
 
@@ -53378,8 +53379,8 @@ parameter's default of 4, but neither gives a packet count
 |`CHK-TELEMETRY-PARTIAL-FLUSH` |A message one beat short completed nothing and raised nothing, and after a flush with a beat presented the next message read back intact
 |`CHK-TELEM12-FULL` |On receivers 1 and 2, eight messages gave `STATUS` = 0x10 with the first probe ID visible, not before the eighth, and the first pop after the overflow gave `STATUS` = 0x00
 |`CHK-TELEM12-OVERFLOW-ORDER` |On receivers 1 and 2, the ninth message dropped the oldest; the eight pops presented the survivors in order, then `STATUS` = 0x01 and `PROBE_ID` = 0, which an extra pop left unchanged
-|`CHK-TELEM12-PUSH-POP-WINDOW` |On receivers 1 and 2, for every pop offset the drain was the no-drop or the one-drop run in order; which one is logged per offset
-|`CHK-TELEM12-TX-FLUSH` |On receivers 1 and 2, with `afready_i` at its bench level (high), `CTRL.TELEMETRY_TX_FLUSH` self-cleared within the bound, `STATUS` read 0x00 with the first queued probe ID, and the three queued messages drained in order; the `afready_i`-low handshake is not reachable on this bench
+|`CHK-TELEM12-PUSH-POP-WINDOW` |On receivers 1 and 2, a pop after the ninth message was queued gave the one-drop run and a pop before it was sent the no-drop run; for every pop offset the drain was the no-drop or the one-drop run in order; which one is logged per offset
+|`CHK-TELEM12-TX-FLUSH` |On receivers 1 and 2, with `afready_i` at its bench level (high), `CTRL.TELEMETRY_TX_FLUSH` raised `afvalid_o`, low before the write, and self-cleared within the bound, `STATUS` read 0x00 with the first queued probe ID, and the three queued messages drained in order; the `afready_i`-low handshake is not reachable on this bench
 |`CHK-TELEM12-MISSING-LAST` |On receivers 1 and 2, `MISSING_LAST` set with the line following `INTR_ENABLE`, a written one cleared status and line, and the next message read back intact; the beat count is logged
 |`CHK-TELEM12-INTR-TEST` |On receivers 1 and 2, `INTR_TEST.MISSING_LAST` raised the line with the enable on and left it 0 with the enable off; `INTR_STATUS` after the write is logged
 |`CHK-TIMEOUT-PATHS` |Every bounded wait of the receiver 1 and 2 legs is listed with its bound, its unit and the last state it saw
@@ -53388,7 +53389,7 @@ parameter's default of 4, but neither gives a packet count
 
 *Pass Criteria*: all fifteen checkers hold after their compares and every sequence assert holds. Enrolled in: `all`, `hosted`.
 
-*Scope limit*: The push-against-pop offsets on receivers 1 and 2 log which of the two document-consistent drains each offset produced, not compared.
+*Scope limit*: The push-against-pop offsets on receivers 1 and 2 log which of the two document-consistent drains each offset produced, not compared. In the sweep a pop that is ignored drains like one that lost no message, so only the two ordered runs show that the pop takes effect.
 
 '''''
 
