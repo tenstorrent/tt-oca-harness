@@ -23,8 +23,9 @@ from smc_base_test import smc_base_test
 # 6 blocks at 7 SEP_IN AXI accesses each -- the held probe read, the group of
 # two external reads, two probe reads and a probe write, and the closing probe
 # read -- plus the LSR read after the UART's, the I2C FIFO status read before and
-# after, and the AVSBus interrupt flags read before, read after and cleared.
-CPUIF_EXTERNAL_STALL_MIN_CSR_ACCESSES = 6 * 7 + 1 + 2 + 3
+# after, and the AVSBus interrupt flags read before, read after, cleared
+# and read again.
+CPUIF_EXTERNAL_STALL_MIN_CSR_ACCESSES = 6 * 7 + 1 + 2 + 4
 
 
 @pyuvm.test()

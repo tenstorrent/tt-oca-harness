@@ -25,7 +25,7 @@ The external read is chosen so that it leaves no state behind:
 * `AVS_READBACK` (AVSBus) on an empty readback FIFO "returns 0 with an error
   response" and raises `READBACK_UNDERFLOW_INT` (`architecture.adoc`), so both
   external reads have to be the two error responses of the group; the flag is
-  read set afterwards and cleared;
+  read set afterwards, cleared, and read clear again;
 * `RDATA` (I2C) pops the controller RX FIFO, which is empty at idle;
   `HOST_FIFO_STATUS` reads the same before and after;
 * `RESET_CTRL` (CPU_CTRL) holds the core resets and is only ever read here;
@@ -207,6 +207,11 @@ class smc_cpuif_external_stall_test_seq(SmcCsrSeq):
             "AVS_INTERRUPT_CLEAR",
             rdl_contract(_AVS_INTERRUPT_CLEAR).addr,
             CLEAR_READBACK_UNDERFLOW_BM,
+        )
+        flags = await self.csr_read("AVS_INTERRUPT_CLEARED", interrupt.addr)
+        assert not flags & READBACK_UNDERFLOW_BM, (
+            f"AVS_INTERRUPT reads 0x{flags:x} with READBACK_UNDERFLOW_INT still set after "
+            f"CLEAR_READBACK_UNDERFLOW_INT was written 1"
         )
 
         # The UART reads popped nothing: the receiver was empty and still is.
