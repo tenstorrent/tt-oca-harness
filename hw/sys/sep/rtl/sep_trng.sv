@@ -15,9 +15,9 @@
 //   fatal (fatal_alert).
 // - Sticky CSRNG/EDN register-bridge faults, each held until its clear.
 //
-// CSRNG software application reads are always enabled and lifecycle hardware debug is tied
-// off. Source selection and consumer adapters live in sep_crypto because they also serve
-// the external TRNG path.
+// CSRNG software application reads are always enabled. The CSRNG lifecycle hardware-debug
+// enable comes from lc_hw_debug_en_i. Source selection and consumer adapters live in
+// sep_crypto because they also serve the external TRNG path.
 //
 // trng_reset_active_o is rst_ni's assertion synchronized to clk_i under por_rst_ni; it is
 // meant as a synchronous clear downstream, not as a reset.
