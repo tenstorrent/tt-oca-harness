@@ -31,7 +31,8 @@ traffic never reaches these three parts of that interface:
   converter in front of `cpu_ctrl` and `zeroer_ctrl`, it arrives later.
 * **Mixed groups against a held response.** Eight writes and a read against a
   held BREADY, and eight reads and a write against a held RREADY, queue the
-  opposite access behind two unacknowledged ones.
+  opposite access behind two unacknowledged ones. At SEP_IN a response of the
+  held direction has to be seen waiting on the low ready.
 * **A response held against a low ready.** `b_ready_delay` and `r_ready_delay`
   hold BREADY and RREADY low on SEP_IN, but the interconnect in front of each
   block buffers responses and keeps the block's own ready high until that
@@ -128,7 +129,7 @@ _AW_FIRST_BLOCKS = frozenset({"cpu_ctrl", "zeroer_ctrl"})
 # register the leading channel before the trailing one arrives, and for the
 # response to sit on a low ready for several cycles. The ready hold runs from the
 # start of the group, not from each response, so it has to outlast the path to the
-# slowest block: the first response of the AVSBus block takes about 50 clocks.
+# slowest block: a single access to the UART takes up to about 70 clocks.
 _SKEW = 4
 _READY_HOLD = 128
 # Responses queued behind a held ready. The block keeps two in flight and the
@@ -331,15 +332,27 @@ class smc_cpuif_handshake_test_seq(SmcCsrSeq):
                     [wr(f"ack_wr{offset}"), rd(f"ack_rd{offset}")],
                     AxiTimingProfile(ar_delay=offset),
                 )
-            await self._group(
-                f"{block}_mixed_bready_hold",
+            name = f"{block}_mixed_bready_hold"
+            evs = await self._group(
+                name,
                 [wr(f"mx_wr{index}") for index in range(_MIXED_DEPTH)] + [rd("mx_rd")],
                 AxiTimingProfile(b_ready_delay=_READY_HOLD),
             )
+            held_b = sum(1 for e in evs if e.kind == "bheld")
+            self._floor(name, "mix_b_held", held_b, 1, "clocks with BVALID high and BREADY low")
+            name = f"{block}_mixed_rready_hold"
+            before = self.r_watch.stalls["r"]
             await self._group(
-                f"{block}_mixed_rready_hold",
+                name,
                 [rd(f"mx_rd{index}") for index in range(_MIXED_DEPTH)] + [wr("mx_wr")],
                 AxiTimingProfile(r_ready_delay=_READY_HOLD),
+            )
+            self._floor(
+                name,
+                "mix_r_held",
+                self.r_watch.stalls["r"] - before,
+                1,
+                "clocks with an R beat waiting on RREADY",
             )
 
         if reads:
@@ -431,8 +444,10 @@ class smc_cpuif_handshake_test_seq(SmcCsrSeq):
             "with BREADY held low and, where it has a read side, %d outstanding reads with "
             "RREADY held low, %d clocks from the start of the group; on every block a B "
             "waited at least %d clocks with %d AW accepted behind it, and an R at least %d "
-            "clocks with %d AR; every read returned the held value, and the probe of every "
-            "block with a read side read the same value before and after all three shapes",
+            "clocks with %d AR; in the mixed groups of every block with a read side a B waited "
+            "at least %d clocks and an R at least %d; every read returned the held value, and "
+            "the probe of every block with a read side read the same value before and after all "
+            "three shapes",
             _BP_DEPTH,
             _BP_DEPTH,
             _READY_HOLD,
@@ -440,4 +455,6 @@ class smc_cpuif_handshake_test_seq(SmcCsrSeq):
             self.least["b_behind"],
             self.least["r_held"],
             self.least["r_behind"],
+            self.least["mix_b_held"],
+            self.least["mix_r_held"],
         )
