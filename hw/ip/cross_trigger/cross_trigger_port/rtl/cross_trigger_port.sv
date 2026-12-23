@@ -4,6 +4,8 @@
 // Bridge core cross-trigger pulses to GPIO pads in wire-OR or point-to-point mode with AXI-Lite
 // CSRs.
 //
+// The CSRs run on clk_i and the port logic on clk_xtrig_i, so the port also works while clk_i is
+// stopped.
 // Wraps cross_trigger_port_core; CSRs program mode, invert, stretch, and handshake reset.
 // ct_src_i is the synchronous core source pulse; ct_dst_o is the registered destination
 // pulse; busy_o marks a transfer in progress.
@@ -15,7 +17,11 @@ module cross_trigger_port #(
   parameter type axil_req_t = cross_trigger_port_pkg::ctp_axil_req_t,  // CTP AXI-Lite request type.
   parameter type axil_resp_t = cross_trigger_port_pkg::ctp_axil_resp_t  // CTP AXI-Lite response type.
 ) (
-  input  logic        clk_i,            // System clock for the AXI-Lite CSRs and the port logic.
+  input  logic        clk_i,            // System clock for the AXI-Lite CSRs.
+  input  logic        clk_xtrig_i,      // Cross-trigger clock for the port logic. It must come from
+                                        // the same source as clk_i: the CSR fields and the status
+                                        // cross between the two with no synchronizer. Connect it to
+                                        // clk_i when no separate clock exists.
   input  logic        rst_ni,           // Active-low asynchronous system reset.
 
   input  axil_req_t   axil_req_i,       // AXI-Lite CSR request; only address bits [3:0] are
@@ -23,7 +29,7 @@ module cross_trigger_port #(
   output axil_resp_t  axil_resp_o,      // AXI-Lite CSR response.
 
   input  logic        ct_src_i,         // Core-side cross-trigger pulse to transmit, synchronous to
-                                        // clk_i.
+                                        // clk_xtrig_i.
   output logic        ct_dst_o,         // Core-side received cross-trigger pulse, registered.
   output logic        busy_o,           // High while the stretched pulse is active in wire-OR mode,
                                         // or while the outgoing or incoming handshake is active in
@@ -119,7 +125,7 @@ module cross_trigger_port #(
 
   // Core module instantiation
   cross_trigger_port_core u_core (
-    .clk_i                  (clk_i),
+    .clk_i                  (clk_xtrig_i),
     .rst_ni                 (rst_ni),
     .mode_i                 (mode),
     .invert_i               (invert),

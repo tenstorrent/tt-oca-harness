@@ -63,6 +63,10 @@ Tests
 * `ctn_clock_stop_test` — clock-stop OR aggregation: walking-one and
   randomized request subsets, and the JTAG stop's discrimination from the
   CLA status output.
+* `ctn_nonstop_clock_sanity_test`: sanity test, not a DV test. A second network
+  whose `clk_i` stops on its own `stop_clks_o` while `clk_xtrig_i` runs passes
+  triggers as the reference network does, and its CSRs take a new route after
+  a reset.
 
 Expected behavior is taken from `../doc/architecture.adoc`,
 `../doc/interface.adoc`, the embedded IPs' specs, and

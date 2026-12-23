@@ -1179,6 +1179,7 @@ module tb_top
     .sep_otp_axil_resp_t      (dtp_dv_cfg_pkg::otp_axil_resp_t)
   ) u_dut (
     .clk_i                            (clk_i),
+    .clk_xtrig_i                      (clk_i),
     .rst_n_i                          (rst_n_i),
     .pwr_on_rst_ni                    (pwr_on_rst_ni),
 

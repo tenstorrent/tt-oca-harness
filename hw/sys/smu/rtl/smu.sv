@@ -71,6 +71,10 @@ module smu #(
 ) (
   input  logic  clk_smu_i,                      // SMU clock; clocks the SMC core, the SEP, the DTP
                                                 // and the SMU AXI crossbar.
+  input  logic  clk_xtrig_i,                    // Cross-trigger clock, forwarded to the DTP. It must
+                                                // come from the same source as clk_smu_i; only
+                                                // clk_smu_i can stop. Connect it to clk_smu_i when no
+                                                // separate clock exists.
   input  logic  clk_ref_i,                      // Reference clock for cold-reset and always-on
                                                 // logic; forwarded to the SMC and the SEP.
   input  logic  clk_periph_i,                   // Peripheral clock, forwarded to the SMC.
@@ -750,6 +754,7 @@ module smu #(
     .ic_reset_ext_t (ic_reset_ext_t)
   ) u_sep_dtp_wrap (
     .clk_smu_i                        (clk_smu_i),
+    .clk_xtrig_i                      (clk_xtrig_i),
     .clk_ref_i                        (clk_ref_i),
     .clk_sep_wdt_i                    (clk_sep_wdt_i),
     .entropy_rosc_sample_clk_i        (entropy_rosc_sample_clk_i),

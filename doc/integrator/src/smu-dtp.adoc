@@ -60,6 +60,7 @@ dtp #(
     .XTRIG_INT_CT_MODE        ({10{cross_trigger_port_pkg::CtpIntCfgDefault}})
 ) u_dtp (
     .clk_i                    (clk),
+    .clk_xtrig_i              (clk),    // See "Cross-Trigger Clock"
     .rst_n_i                  (rst_n),
     .pwr_on_rst_ni            (pwr_on_rst_n),
     // JTAG, Boundary Scan, Cross Trigger interfaces...
@@ -69,10 +70,43 @@ dtp #(
 == Clock and Reset
 
 * *TCK Domain*: JTAG logic operates on external Test Clock
-* *System Clock* (`clk_i`): Cross trigger logic and JTAG2AXI bridges
+* *System Clock* (`clk_i`): Cross trigger CSRs and JTAG2AXI bridges
+* *Cross-Trigger Clock* (`clk_xtrig_i`): Cross trigger ports, matrix and
+  clock-stop control. See <<dtp-xtrig-clock>>.
 * *System Reset* (`rst_n_i`): Resets cross trigger logic and the JTAG2AXI bridges; does not affect TAP controller
 * *Power-On Reset* (`pwr_on_rst_ni`): Asynchronous reset for JTAG state machine
 * *Test Mode* (`test_en_i`): Test mode of the JTAG2AXI bridges; with `JTAG_TEST_RST_BYPASS_ENABLE=1`, also selects TRST for the PTAP scan-control resets
+
+[[dtp-xtrig-clock]]
+=== Cross-Trigger Clock
+
+`clk_xtrig_i` clocks the cross trigger ports, the cross trigger matrix and the
+clock-stop control. It lets cross triggers pass through the chiplet while a
+debug clock stop holds `clk_i`. The SMU and the DTP have the same port.
+
+* *One clock*: connect `clk_xtrig_i` to the net that drives `clk_i`
+  (`clk_smu_i` at the SMU). The cross trigger logic then stops with the system
+  clock. `smu_wrapper` uses this connection.
+* *Separate clock*: take `clk_xtrig_i` from the same source as `clk_i`, before
+  the clock gate that `stop_clks_o` (`dtp_stop_clks_o` at the SMU) controls.
+  `clk_xtrig_i` then runs during the stop.
+
+For a separate clock, these rules apply:
+
+* The two clocks have the same frequency and phase. The CSR fields and the port
+  status cross between them with no synchronizer, so balance the two clock trees
+  and close timing on the paths between them. The supplied SDC files define one
+  clock on both ports.
+* Only `clk_i` can stop. `clk_xtrig_i` runs whenever `clk_i` runs.
+* The clock gate of `clk_i` must be free of glitches. `stop_clks_o` comes from a
+  flop on `clk_xtrig_i`.
+* The CSRs do not respond while `clk_i` is stopped. Program the routes and the
+  port configuration before the stop.
+* An on-chip source or sink that stops with `clk_i` sends and receives no
+  trigger during the stop, and holds the level of its last request.
+* `rst_n_i` resets the logic of both clocks.
+
+The supported way to end a debug clock stop is a primary reset.
 
 == Constraints
 
@@ -99,8 +133,10 @@ dtp #(
 * JTAG TDO pad: drive the output enable from `jtag_ptap_client_tdo_oen_o`. The
   TDO retiming flop races the power-on release, which is harmless only because
   TDO is not driven in Test-Logic-Reset.
-* Cross trigger signals synchronized to system clock
-* DTP remains active during clock stop for debug access
+* Cross trigger inputs are synchronized to `clk_xtrig_i`
+* During a clock stop, the JTAG logic runs on TCK. The cross trigger ports and
+  matrix run only with a separate `clk_xtrig_i`, and the JTAG2AXI bridges stop
+  with `clk_i`
 * External CTP signals require pad ring integration with ESD protection
 
 [[stap-scan-chain-topology]]

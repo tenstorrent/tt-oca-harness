@@ -8,7 +8,7 @@
 
 == Clock Domains
 
-The DTP operates in two clock domains (<<dtp-clock-domains-table>>).
+The DTP has three clocks, two of which are synchronous (<<dtp-clock-domains-table>>).
 
 [[dtp-clock-domains-table]]
 [cols="<25%,<25%,<50%",options="header"]
@@ -18,16 +18,24 @@ The DTP operates in two clock domains (<<dtp-clock-domains-table>>).
 
 |System clock
 |`clk_i`
-|Main clock for cross-trigger logic and AXI interfaces. All CTN and CSR
-logic runs in this domain.
+|Main clock for the AXI interfaces. The CTN crossbar and all cross-trigger
+CSRs run in this domain.
+
+|Cross-trigger clock
+|`clk_xtrig_i`
+|Clock for the cross-trigger ports, the matrix and the clock-stop control.
+It has the same source as `clk_i` and is synchronous to it. An integration with
+no separate clock connects it to the net of `clk_i`; otherwise it runs while a
+clock stop holds `clk_i`.
 
 |JTAG clock
 |TCK
 |JTAG test clock for all TAP controller and scan logic. Clocks the PTAP,
-STAP state machines, and scan registers. Asynchronous to `clk_i`.
+STAP state machines, and scan registers. Asynchronous to `clk_i` and
+`clk_xtrig_i`.
 |===
 
-The combined JTAG and CLA clock-stop request crosses into `clk_i` through
+The combined JTAG and CLA clock-stop request crosses into `clk_xtrig_i` through
 two synchronizer stages in `ctn_clock_stop_ctrl`, followed by an output
 register. The CLA clock-stop status also crosses into TCK through the DEBUG_CONTROL
 TDR's two-flop `u_cla_clock_stop_sync` synchronizer before bit 4 captures it.
@@ -141,7 +149,7 @@ as its five bits, with bit 0 nearest TDO. The grey box below the DTP is the part
 the SMC DFD block (`smc_dfd_wrap`) that produces the SMC's clock-stop request and
 exchanges cross-triggers with the DTP. Gate and flop symbols draw the logic of the
 path, and CDC badges mark the two-flop synchronizers where a signal enters the TCK or
-`clk_i` domain.
+`clk_xtrig_i` domain.
 
 [[dtp-clock-stop-diagram]]
 .DTP JTAG and CLA clock-stop aggregation
@@ -175,12 +183,12 @@ observe whether any CLA clock-stop source is active.
   `cla_clock_stop_en` is exported at the DTP boundary.
 . The CTN OR-reduces `xtrig_clk_stop_req_i` to produce `cla_clock_stop`
   status, then OR-combines that aggregate with `jtag_clock_stop`. The result
-  passes a two-flop `clk_i` synchronizer and an output flop to produce
-  `stop_clks_o`, which follows the requests three `clk_i` cycles later and is
+  passes a two-flop `clk_xtrig_i` synchronizer and an output flop to produce
+  `stop_clks_o`, which follows the requests three `clk_xtrig_i` cycles later and is
   low while `rst_n_i` is asserted. The same latency applies from the release
   of `rst_n_i`: a request that is set at the release, such as a
   `jtag_clock_stop` that survives the primary reset because `rst_n_i` does not
-  reset DEBUG_CONTROL, raises `stop_clks_o` on the third `clk_i` edge after it.
+  reset DEBUG_CONTROL, raises `stop_clks_o` on the third `clk_xtrig_i` edge after it.
 . The `cla_clock_stop` status is fed back into the DEBUG_CONTROL readback path
   so a debugger can observe CLA clock-stop source activity independently of its
   own direct-stop assertion.
@@ -212,10 +220,12 @@ endif::backend-pdf[]
 [[dtp-clock-distribution]]
 == Clock Distribution
 
-<<dtp-clock-tree>> shows which DTP blocks use the system clock and which use TCK.
-The DTP has two clocks and no clock gates. `clk_i`, the system clock (`clk_smu_i`
-in the SMU), clocks the whole cross-trigger network, the AXI side of the three
-JTAG2AXI bridges and the synchronizers of their three `dbg_disable_i` fields. TCK,
+<<dtp-clock-tree>> shows which DTP blocks use the system clock, the cross-trigger clock and TCK.
+The DTP has three clocks and no clock gates. `clk_i`, the system clock (`clk_smu_i`
+in the SMU), clocks the CSRs and the crossbar of the cross-trigger network, the AXI
+side of the three JTAG2AXI bridges and the synchronizers of their three
+`dbg_disable_i` fields. `clk_xtrig_i` clocks the cross-trigger ports, the matrix and
+the clock-stop control. TCK,
 from `jtag_ptap_client_tap_ctrl_i.tck`, clocks the rest of the JTAG interface unit. Each block is tinted by the clock that runs it, and each
 clock has one arrow into each hierarchy it reaches. CDC badges mark the blocks that
 synchronize a signal from another domain: the cross-trigger port input
@@ -226,8 +236,8 @@ TCK leaves the DTP unchanged on the host TAP control of every STAP and on the ho
 scan control of the boundary-scan, extended STAP, DFT and DFD ports.
 
 [[dtp-clock-tree]]
-.DTP system-clock and JTAG-clock distribution
-image::dtp-clock-distribution.svg[alt="DTP clock distribution: clk_i to the cross-trigger network and the JTAG2AXI AXI side, TCK to the TAP, TDRs, STAPs and SIBs and out on every host TAP and scan port",width=100%,pdfwidth=100%]
+.DTP system-clock, cross-trigger-clock and JTAG-clock distribution
+image::dtp-clock-distribution.svg[alt="DTP clock distribution: clk_i to the cross-trigger CSRs and the JTAG2AXI AXI side, clk_xtrig_i to the cross-trigger ports, the matrix and the clock-stop control, TCK to the TAP, TDRs, STAPs and SIBs and out on every host TAP and scan port",width=100%,pdfwidth=100%]
 
 [[dtp-reset-distribution]]
 == Reset Distribution

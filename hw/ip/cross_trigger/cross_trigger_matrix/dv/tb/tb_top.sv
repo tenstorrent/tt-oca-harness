@@ -81,6 +81,7 @@ module cross_trigger_matrix_tb_top
 
   cross_trigger_matrix u_dut (
     .clk_i       (clk),
+    .clk_xtrig_i (clk),
     .rst_ni      (rst_n),
 
     .axil_req_i  (axil_req),

@@ -490,11 +490,11 @@ endif::backend-html5[]
 A toggle lane has no back-pressure. The peer logic must obey the rules that the
 CTP architecture states for toggle mode:
 
-* The peer holds each level on `ctm_dst_req_i[i]` for a minimum of two `clk_i`
-  cycles. Two level changes inside one synchronizer sample period cancel, and
+* The peer holds each level on `ctm_dst_req_i[i]` for a minimum of two
+  `clk_xtrig_i` cycles. Two level changes inside one synchronizer sample period cancel, and
   no trigger is received.
-* `ctm_src_req_o[i]` holds each level for a minimum of `stretch_mult + 2` `clk_i`
-  cycles. A trigger from the matrix during that hold is discarded. Set
+* `ctm_src_req_o[i]` holds each level for a minimum of `stretch_mult + 2`
+  `clk_xtrig_i` cycles. A trigger from the matrix during that hold is discarded. Set
   `stretch_mult` so that the hold is at least two cycles of the peer's clock.
 * A reset of only one end of the lane while its output is high changes the
   level that the other end sees, and the other end receives one trigger. Reset
@@ -516,6 +516,16 @@ external cross-trigger network.
 
 1. *To Internal Sink*: CTM ct_src -> Internal CTP -> ctm_src_req_o
 2. *From Internal Source*: ctm_dst_req_i -> Internal CTP -> CTM ct_dst
+
+=== Clocks
+
+`clk_i` clocks the AXI-Lite crossbar and the CSRs. `clk_xtrig_i` clocks the
+external and internal CTPs, the routing registers of the CTM and the clock-stop
+control. Both clocks must come from the same source, because the CSR fields and
+the CTP status cross between them with no synchronizer. Only `clk_i` can stop:
+while it is stopped, the CTN passes triggers with its last configuration, and the
+CSRs do not respond. An integration with no separate clock connects both ports
+to one net.
 
 === Clock Stop Control
 
@@ -546,11 +556,12 @@ The aggregation logic operates as follows:
 2. **Combined Request**: JTAG and CLA requests are OR-combined:
    `clk_stop_req_combined = jtag_clock_stop_i | cla_clk_stop_req`
 3. **Synchronization and Output Registration**: The combined request passes
-   through a two-flop synchronizer into `clk_i` and then an output register, so
-   `stop_clks_o` follows a change in either request after three `clk_i` cycles.
+   through a two-flop synchronizer into `clk_xtrig_i` and then an output register, so
+   `stop_clks_o` follows a change in either request after three `clk_xtrig_i`
+   cycles.
 
-The synchronizer resolves the asynchronous JTAG and CLA requests into `clk_i`,
-and the output register keeps glitches out of the chiplet's functional clock
+The synchronizer resolves the asynchronous JTAG and CLA requests into
+`clk_xtrig_i`, and the output register keeps glitches out of the chiplet's functional clock
 gating logic. The combinatorial `cla_clock_stop_o`
 output provides immediate visibility of CLA activity to the JTAG interface,
 allowing debuggers to distinguish between JTAG-initiated and CLA-initiated clock

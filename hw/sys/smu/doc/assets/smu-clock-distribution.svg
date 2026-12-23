@@ -3,7 +3,7 @@
 <!-- SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc. -->
 <svg xmlns="http://www.w3.org/2000/svg" width="1040" height="664" viewBox="0 0 1040 664" role="img" aria-labelledby="title desc">
 <title id="title">SMU clock sources and consumers</title>
-<desc id="desc">SMU clock inputs enter from the left and reach the DTP, SEP, SMC and AXI infrastructure instances; clk_smu_i reaches all of them and clk_ref_i reaches the SEP and SMC. The DTP generates JTAG TCK for the SEP and SMC debug TAPs and the host TAPs and scan chains, the SEP generates the SPI serial clock for the SMC and the SPI pad, and the SMC gates the peripheral clock for I3C.</desc>
+<desc id="desc">SMU clock inputs enter from the left and reach the DTP, SEP, SMC and AXI infrastructure instances; clk_smu_i reaches all of them, clk_xtrig_i, from the same source as clk_smu_i, reaches the DTP and clk_ref_i reaches the SEP and SMC. The DTP generates JTAG TCK for the SEP and SMC debug TAPs and the host TAPs and scan chains, the SEP generates the SPI serial clock for the SMC and the SPI pad, and the SMC gates the peripheral clock for I3C.</desc>
 <defs>
 <marker id="ae" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="9" refX="7" refY="4.5" orient="auto"><path d="M0,0 L10,4.5 L0,9 Z" fill="#103525"/></marker>
 <marker id="as" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="9" refX="3" refY="4.5" orient="auto"><path d="M10,0 L0,4.5 L10,9 Z" fill="#103525"/></marker>
@@ -78,6 +78,7 @@ text { font-family: Arial, sans-serif; font-size: 15px; fill: #484848; }
 </defs>
 <rect width="1040" height="664" fill="#ffffff"/>
 <text class="s" x="14" y="82" text-anchor="start">jtag_ptap_client_tap_ctrl_i.tck</text>
+<text class="s" x="14" y="56" text-anchor="start">clk_xtrig_i</text>
 <text class="s" x="14" y="106" text-anchor="start">clk_smu_i</text>
 <text class="s" x="14" y="232" text-anchor="start">clk_ref_i</text>
 <text class="s" x="14" y="256" text-anchor="start">clk_sep_wdt_i</text>
@@ -99,6 +100,7 @@ text { font-family: Arial, sans-serif; font-size: 15px; fill: #484848; }
 <path class="n-jtag" d="M566.0,124.0 L566.0,257.0 M566.0,267.0 L566.0,388.0"/>
 <path class="n-spi" d="M596.0,262.0 L596.0,412.0"/>
 <path class="a-jtag" d="M17,88.0 L284,88.0"/>
+<path class="a-smu" d="M17,62.0 L284,62.0"/>
 <path class="a-smu" d="M17,112.0 L284,112.0"/>
 <path class="a-ref" d="M17,238.0 L284,238.0"/>
 <path class="a-wdt" d="M17,262.0 L284,262.0"/>

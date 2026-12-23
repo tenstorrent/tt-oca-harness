@@ -47,7 +47,9 @@ set smu_owns_child_copies [expr {$smu_full_hier && !$smu_inherit_children}]
 ##################
 
 create_clock -add -name REFCLK            -period $clock_periods(REFCLK_PERIOD)                [get_ports "clk_ref_i"]
-create_clock -add -name SMUCLK            -period $clock_periods(SYSCLK_PERIOD)                [get_ports "clk_smu_i"]
+# The cross-trigger clock port has the same source as clk_smu_i, so it is the same clock: the paths
+# between clk_smu_i and clk_xtrig_i flops are synchronous and must meet timing.
+create_clock -add -name SMUCLK            -period $clock_periods(SYSCLK_PERIOD)                [get_ports {clk_smu_i clk_xtrig_i}]
 create_clock -add -name PERIPHERALCLK     -period $clock_periods(PERIPHERALCLK_PERIOD)         [get_ports "clk_periph_i"]
 create_clock -add -name TELEMETRYCLK      -period $clock_periods(TELEMETRYCLK_PERIOD)          [get_ports "clk_telemetry_i"]
 # With smu_jtag_enable at 0, JTAG_TCK enters on the five TCK roots of the external JTAG block.
