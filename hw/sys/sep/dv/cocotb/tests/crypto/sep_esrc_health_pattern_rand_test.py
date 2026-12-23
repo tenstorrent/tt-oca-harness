@@ -179,8 +179,8 @@ Checkers:
                    (entropy_source.rdl:320) and RCT_LIMIT is the SP 800-90B
                    cutoff C (:966), which fails at a run of C: runs of C - 1
                    and C are logged as OBS-REC-COPY-BOUNDARY with their result.
-                   A run of C - 1 can count one more when the tester enable
-                   lands inside it, so passes are graded at C - 2 only.
+                   A run of C - 1 counts no more than C - 1 wherever the tester
+                   enable lands inside it; passes are graded at C - 2 only.
                    Controls (CTRL-REC-COPY): the H readbacks, A + 1 within the
                    window, the cleared statuses and the ENABLE readback before
                    each trial.
