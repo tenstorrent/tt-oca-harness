@@ -172,7 +172,7 @@ vendor_package:
   # axi: pinned rev with in-place edits and extra modules applied via patch.
   - name: axi
     target_dir: "vendor/pulp-platform/axi/upstream"
-    upstream: { git: "https://github.com/tenstorrent/tt-axi.git", rev: "a53c7e30dd9f5d7ae8e7363ade81e25f0b95a3d2" }
+    upstream: { git: "https://github.com/tenstorrent/tt-axi.git", rev: "a205512e7841dff65f0f2f79ef3d9fce89321dc7" }
     include_from_upstream:
       - "src"
       - "include"
