@@ -5309,9 +5309,9 @@ windows trip the alert but gives no latency.
 
 *Pass Criteria*: Every named checker PASSes. UVM_ERROR == 0.
 
-*Scope limit*: Only the new cells are graded; the owner of the open test keeps the rest. Not graded: a parity check of an empty FIFO (not stated; `OBS-FIFO-PARITY-EMPTY`), the effect of `FIFO_ERROR` on the data path, and the churn words w_0 to w_31 (they depend on stale entries). The set and clear of `FIFO_UNDERFLOW` on a closed FIFO belongs to `sep_esrc_e2e_fifo_closed_test`. The conditioning options that make the constant word C belong to `sep_esrc_conditioning_matrix_rand_test`. A push and a pop in one window at `LEVEL` 63 or 64 have no stated result and no window starts there. Whether a FIFO error raises an alert, and whether a parity error stops writes, is logged only (`OBS-FIFO-ERR-ALERT`). Functional coverage of the checks of this leaf: `x_fifo_op_level` and `x_churn_level` of `sep_esrc_conditioning_cg`, sampled on the pass label `esrc_fifo_pass`.
+*Scope limit*: Only the new cells are graded; the owner of the open test keeps the rest. Not graded: a parity check of an empty FIFO (not stated; `OBS-FIFO-PARITY-EMPTY`), the effect of a parity error on the data path, and the churn words w_0 to w_31 (they depend on stale entries). The set and clear of `FIFO_UNDERFLOW` on a closed FIFO belongs to `sep_esrc_e2e_fifo_closed_test`. The conditioning options that make the constant word C belong to `sep_esrc_conditioning_matrix_rand_test`. A push and a pop in one window at `LEVEL` 63 or 64 have no stated result and no window starts there. Whether a FIFO error raises an alert, and whether a parity error stops writes, is logged only (`OBS-FIFO-ERR-ALERT`). Functional coverage of the checks of this leaf: `x_fifo_op_level` and `x_churn_level` of `sep_esrc_conditioning_cg`, sampled on the pass label `esrc_fifo_pass`.
 
-*Negative controls*: each checker in the table below fails on a planted fault in the graded value, or on a skipped stimulus step, on VCS (2026-12-20). The faults sit in the test, so they change what the check reads and leave the RTL unchanged. Each row gives the check, the fault and the check's FAIL line shortened to its key values (hex values without leading zeros). CHK-FIFO-OBS-PARITY, CHK-FIFO-OBS-PTR and CHK-FIFO-PTR-RESET have no control in this table.
+*Negative controls*: each checker in the table below fails on a planted fault in the graded value, or on a skipped stimulus step, on VCS, on 2026-12-20 except where the row gives its own date. The faults of the CHK-FIFO-PTR-BLOCK and CHK-FIFO-PTR-FLUSH rows are in the entropy FIFO RTL. All other faults sit in the test, so they change what the check reads and leave the RTL unchanged. Each row gives the check, the fault and the check's FAIL line shortened to its key values (hex values without leading zeros). CHK-FIFO-OBS-PARITY, CHK-FIFO-OBS-PTR and CHK-FIFO-PTR-RESET have no control in this table.
 
 [cols="3,6,5",options="header"]
 |===
@@ -5382,6 +5382,26 @@ windows trip the alert but gives no latency.
 |CHK-FIFO-INTEG-PTR
 |The test reads the tap as having seen no stream word under the pointer inject.
 |`CHK-FIFO-INTEG-PTR FAIL: pointer=wptr copy=0 bit=2 held=5 detect_clk=15 clean_pop_clk=15 bound=240 fifo_error=1 ctrl_pre_error=0 word_passed=0`
+
+|CHK-FIFO-PTR-BLOCK
+|RTL fault: the FIFO accepts a push while it has a pointer error (2026-12-23). The check fails on all three FIFOs.
+|`CHK-FIFO-PTR-BLOCK FAIL: fifo=main case=held before=[24,16,56] after_push=[32,24,56] after_pop=[32,24,56] fifo_overflow=0 overflow_graded=1`, `CHK-FIFO-PTR-BLOCK FAIL: fifo=biw before=[5,6,1] after_push=[9,10,1] after_pop=[9,10,1]`, `CHK-FIFO-PTR-BLOCK FAIL: fifo=noise before=[5,6,1] after_push=[9,10,1] after_pop=[9,10,1]`
+
+|CHK-FIFO-PTR-BLOCK
+|RTL fault: the FIFO accepts a pop while it has a pointer error (2026-12-23). The check fails on the main FIFO. On the observe FIFOs the pop of CHK-FIFO-OBS-PTR then empties the FIFO before this check starts, and the control fails the test.
+|`CHK-FIFO-PTR-BLOCK FAIL: fifo=main case=held before=[85,0,43] after_push=[85,0,43] after_pop=[84,0,44] fifo_overflow=0 overflow_graded=0`, `CTRL-MISSING FIFO-PTR-BLOCK: fifo=biw error_before=1 error_after=1 level=0 input_count_changes=3`
+
+|CHK-FIFO-PTR-BLOCK
+|RTL fault: a push under a pointer error sets the overflow flag at any level (2026-12-23).
+|`CHK-FIFO-PTR-BLOCK FAIL: fifo=main case=held before=[13,0,51] after_push=[13,0,51] after_pop=[13,0,51] fifo_overflow=1 overflow_graded=1`
+
+|CHK-FIFO-PTR-BLOCK
+|RTL fault: a push to the full FIFO under a pointer error does not set the overflow flag (2026-12-23).
+|`CHK-FIFO-PTR-BLOCK FAIL: fifo=main case=full before=[64,0,0] after_push=[64,0,0] after_pop=[64,0,0] fifo_overflow=0 overflow_graded=1`
+
+|CHK-FIFO-PTR-FLUSH
+|RTL fault: the flush does not end the pointer error of the raw-noise observe FIFO (2026-12-23).
+|`CHK-FIFO-PTR-FLUSH FAIL: error_after_flush=1 level_after_flush=1 window_clk=304 level_refill=1 level_after_pop=1 error_after_refill=1`
 |===
 
 '''''
