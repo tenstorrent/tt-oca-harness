@@ -29,7 +29,9 @@ from .smc_csr_seq_utils import SmcCsrSeq
 # zeroer.adoc (Clock Gating Control) runs reg_clk while cg_enable_i is low, or while the
 # control bus has a transaction in flight and for cg_hysteresis_i idle cycles after it. With
 # a hysteresis of 0 no idle cycle is owed, so an idle clock has no reason to run. The table
-# states levels and no latency: the one-cycle allowance of these checks is a bench bound.
+# states levels and no latency. The checks sample the condition and the clock after the same
+# clk_smc_i edge, so a condition that changes after edge T first shows on edge T+1: the 1 in
+# them is that sampling offset, not an allowance.
 HYST = 0
 IDLE_OBSERVE = 16
 GATE_OFF_TIMEOUT_SMC = 256
@@ -598,7 +600,7 @@ class smc_zeroer_regclk_cg_test_seq(SmcCsrSeq):
         ):
             assert hasattr(dut, port), f"missing TB port {port}"
 
-        # ---- S1: idle gate-off within 1 cycle of idle establishment ----
+        # ---- S1: idle gate-off from the first edge after the gate enable rises ----
         cg.log_step("S1", "disable_cg=0, no reg activity, observe reg_clk gates off")
         # Positive control: free-run via disable_cg, then establish idle gating.
         await self._program_cg(zeroer_en=False)
@@ -624,7 +626,7 @@ class smc_zeroer_regclk_cg_test_seq(SmcCsrSeq):
         enable_at, gate_off_lat = await gate_off
         assert cg.sample_bit(dut, "tb_zeroer_cg_en") == 1
         assert gate_off_lat <= 1, (
-            f"reg_clk gate-off not within 1 cycle of tb_zeroer_cg_en rising: latency={gate_off_lat}"
+            f"reg_clk still on at the first edge after tb_zeroer_cg_en rose: latency={gate_off_lat}"
         )
         idle_enabled = await cg.count_enabled_at_smc_rise(
             dut, "tb_zeroer_gated_reg_clk", IDLE_OBSERVE
@@ -648,7 +650,7 @@ class smc_zeroer_regclk_cg_test_seq(SmcCsrSeq):
             "issue AXI4-Lite read to Zeroer DEST_ADDR; observe reg_clk resume",
         )
         delta, enabled_hits, post_resume = await self._measure_access_window()
-        assert delta <= 1, f"reg_clk resume not within 1 cycle of bus_active: delta={delta}"
+        assert delta <= 1, f"reg_clk was off on the first edge after bus_active rose: delta={delta}"
         assert post_resume > 0, "access window empty after resume"
         assert enabled_hits == post_resume, (
             f"reg_clk missing toggles in access window: hits={enabled_hits} "
