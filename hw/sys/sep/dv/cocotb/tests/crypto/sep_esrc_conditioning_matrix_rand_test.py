@@ -134,9 +134,15 @@ Checkers:
                        CHK-COND-SHA-COUNT grades the count on the status tap. Control:
                        at least one graded read expects BUSY = 1 and one expects a
                        non-zero INPUT_COUNT.
-  CHK-COND-PASSTHRU    every FIFO word == BIW observe word i + d at one d in 0..8.
+  CHK-COND-PASSTHRU    every FIFO word i == BIW observe word i, and the FIFO holds every
+                       word offered on ``esrc_compress_vld_o`` while it was open.
                        Control ``CTRL-COND-REFLUSH``: FIFO_STATUS.LEVEL reads 0 after the
                        drain and the whitening switch, before FIFO_CTRL.ENABLE = 1.
+                       Control ``CTRL-COND-PASSTHRU``: no word is offered from before the
+                       RAW_ENABLE write to the response of the FIFO_CTRL.ENABLE write (the
+                       writes follow a word and PASSTHRU_QUIET_CLK quiet clocks, at most
+                       PASSTHRU_TRIES tries), so both FIFOs start at the same word; and
+                       the FIFO holds at least PASSTHRU_FIFO_MIN words.
   CHK-COND-DS-INTERVAL for N = 1 and N_r, compressor bypassed: each of DS_INTERVALS
                        consecutive output intervals, after SKIP_OUTPUTS outputs, holds
                        exactly N + 1 strobes of ``esrc_decor_valid_o``, graded one by one
@@ -399,7 +405,8 @@ SHA_BIW_MIN = 32
 SHA_PUSH_MIN = 16
 PASSTHRU_BIW_MIN = 16
 PASSTHRU_FIFO_MIN = 8
-PASSTHRU_MAX_OFFSET = 8
+PASSTHRU_QUIET_CLK = 16
+PASSTHRU_TRIES = 8
 BIW_MAP_WORDS = 4  # FIFO words paired with their strobe bytes in INFO-ESRC-BIW-MAP
 # Strobes past one window, and past the control trial's trip, in the bypass wait.
 HT_OFF_EXTRA_STROBES = 64
@@ -2797,12 +2804,26 @@ class sep_esrc_conditioning_matrix_rand_test(sep_base_test):
         reflush = _get(await self._rd(ESRC_FIFO_STATUS), "FIFO_STATUS", "LEVEL")
         self.chk.ctrl("COND-REFLUSH", reflush == 0, level=reflush)
         pass_tap = SepEsrcShaTap(self.rd).start()
+        # With no word between the two enables, both FIFOs start at the same word.
+        for tries in range(1, PASSTHRU_TRIES + 1):
+            await self._after_word(pass_tap, cap)
+            words0 = pass_tap.words
+            await self._wr(ESRC_BIW_OBS_CTRL, _val("BIW_OBS_CTRL", RAW_ENABLE=1))
+            await self._wr(ESRC_FIFO_CTRL, _val("FIFO_CTRL", ENABLE=1))
+            early = pass_tap.words - words0
+            if early == 0 or tries == PASSTHRU_TRIES:
+                break
+            await self._wr(ESRC_FIFO_CTRL, _val("FIFO_CTRL", ENABLE=0))
+            await self._wr(ESRC_BIW_OBS_CTRL, _val("BIW_OBS_CTRL", RAW_ENABLE=0))
+            await self._drain_fifo("FIFO_STATUS", ESRC_FIFO_RDATA, ESRC_FIFO_STATUS)
+            await self._drain_fifo("BIW_OBS_STATUS", ESRC_BIW_OBS_RDATA, ESRC_BIW_OBS_STATUS)
         biw_map: list[tuple[int, int, int, int]] = []
         map_task = cocotb.start_soon(self._biw_map_trace(biw_map, cap))
-        await self._wr(ESRC_BIW_OBS_CTRL, _val("BIW_OBS_CTRL", RAW_ENABLE=1))
-        await self._wr(ESRC_FIFO_CTRL, _val("FIFO_CTRL", ENABLE=1))
         p_ok, _, _, out_reads = await self._poll_biw(PASSTHRU_BIW_MIN, cap)
+        # A word during the closing write can be stored or not; every earlier one is stored.
+        offered_min = pass_tap.words - words0
         await self._wr(ESRC_FIFO_CTRL, _val("FIFO_CTRL", ENABLE=0))
+        offered_max = pass_tap.words - words0
         await self._wr(ESRC_BIW_OBS_CTRL, _val("BIW_OBS_CTRL", RAW_ENABLE=0))
         await pass_tap.stop()
         # The tap task ends in ReadOnly; a gate write needs the next time step.
@@ -2819,25 +2840,26 @@ class sep_esrc_conditioning_matrix_rand_test(sep_base_test):
         fifo_words = [await self._rd(ESRC_FIFO_RDATA) for _ in range(fifo_level)]
         self.chk.ctrl(
             "COND-PASSTHRU",
-            busy_ok and p_ok and fifo_level >= PASSTHRU_FIFO_MIN,
+            busy_ok and p_ok and early == 0 and fifo_level >= PASSTHRU_FIFO_MIN,
             fifo_level=fifo_level,
+            words_before_enable=early,
+            tries=tries,
             busy_zero=busy_ok,
             biw_level_reached=p_ok,
         )
-        offset = None
-        for d in range(PASSTHRU_MAX_OFFSET + 1):
-            if len(fifo_words) + d <= len(biw_words) and all(
-                w == biw_words[i + d] for i, w in enumerate(fifo_words)
-            ):
-                offset = d
-                break
+        biw_head = biw_words[: len(fifo_words)]
+        mismatches = sum(f != b for f, b in zip(fifo_words, biw_head))
         self.chk.ok(
             "COND-PASSTHRU",
-            bool(fifo_words) and offset is not None,
-            offset="none" if offset is None else offset,
-            compared=len(fifo_words),
+            bool(fifo_words)
+            and fifo_words == biw_head
+            and offered_min <= len(fifo_words) <= offered_max,
+            compared=len(biw_head),
+            fifo_words=len(fifo_words),
+            offered_min=offered_min,
+            offered_max=offered_max,
             biw_words=len(biw_words),
-            mismatches=0 if offset is not None else "all_offsets",
+            mismatches=mismatches,
         )
         self.chk.info(
             "ESRC-BIW-MAP",
@@ -3000,6 +3022,20 @@ class sep_esrc_conditioning_matrix_rand_test(sep_base_test):
                 if len(pairs) == BIW_MAP_WORDS:
                     break
         await NextTimeStep()
+
+    async def _after_word(self, tap: SepEsrcShaTap, bound: int) -> bool:
+        """Wait for a FIFO word and then PASSTHRU_QUIET_CLK clocks with none; True when met."""
+        t0 = self._now()
+        last, quiet, seen = tap.words, 0, False
+        while self._now() - t0 <= bound:
+            await RisingEdge(cocotb.top.clk_i)
+            if tap.words != last:
+                last, quiet, seen = tap.words, 0, True
+                continue
+            quiet += 1
+            if seen and quiet >= PASSTHRU_QUIET_CLK:
+                return True
+        return False
 
     async def _poll_biw(
         self,
