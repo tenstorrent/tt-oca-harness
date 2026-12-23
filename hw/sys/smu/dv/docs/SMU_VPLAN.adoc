@@ -468,7 +468,7 @@ ROM's own rule is checked on its own testbench; the combined outcome is not.
 |Requirement |Status |Evidence today |Owner: what closes it
 |`SMU-BOOT-HW-010` |not verified |— |This plan: check that the SEP leaves reset on its own fuse sensing and the qualified boot-sequence done, and that boot stall does not hold it
 |`SMU-BOOT-HW-020` |verified |`smu_boot_stall_jtag_cold_reset_matrix_test` (sticky stall gates the fuse reset), `smu_ext_boot_seq_gate_test` (boot-sequence done gates it), `hosted` |This plan
-|`SMU-BOOT-HW-030` |not verified |`smu_sram_auto_init_done_test` and `smu_sram_auto_init_disabled_test` check the sweep and `smc_init_mem_done_o`, not the core hold |This plan: a checker that holds all four SMC core resets asserted for the whole zero-fill
+|`SMU-BOOT-HW-030` |verified |`smu_smc_sram_init_sequence_test` (`CHK-BOOT-INIT-CORE-HOLD`: all four SMC core resets asserted on every edge with `smc_init_mem_done_o` low and every zero-fill write edge, first release at or after the done rise, on two cold boots), `all` |This plan
 |`SMU-BOOT-HW-040` |verified |`smu_smc_cpu_ctrl_boot_state_test` (`RESET_VECTOR[0..3]` and `RESET_CTRL` reset values), `hosted` |This plan
 |`SMU-BOOT-HW-050` |not verified |— |This plan, once the expected shadow contents are specified (the specification's known deviations)
 |`SMU-BOOT-ROLE-010` |component |`sep_boot_recovery_test` (`CHK-RECOVERY-NO-SPI`: zero flash reads with `BOOT_RECOVERY` set), the SPI boot tests (flash reads with `PRIMARY_CHIPLET` set), `sep_rom_smc_manifest_ready_wait_test` (`CHK-CONSUMED-PUBLISHED-OFFSET`: the manifest fetched from SMC SRAM on a secondary chiplet) |SEP ROM plan; this plan for the combined role, with both production ROMs
@@ -6573,6 +6573,7 @@ TDO-resolved checks run on cocotb only.
 * First boot: `smc_init_mem_done_o` has exactly one rising edge, the scratchpad write count is above 0 at that edge and unchanged 64 `clk_smu_i` cycles later, and the pin reads 1.
 * The ROM read counter reads 0 at the rising edge and its first increment falls on a later cycle, because the cores are held in reset until initialization completes (`cpu.adoc`).
 * Second boot: `rst_cold_ni` is held low for 600 `clk_ref_i` edges and released; `smc_init_mem_done_o` then has a second rising edge, the pin reads 1 and the scratchpad write count at that edge exceeds the count read during the reset.
+* On both boots, the per-hart reset of each Rocket tile (`int_rst_core_n`, `hw/sys/smc/doc/clk_rst.adoc`; bench tap `smc_int_rst_core_n_o`) is 0 for all four harts on every sampled edge with `smc_init_mem_done_o` low and on every edge where the scratchpad write count rises with the pin low; the first release of any core reset falls on or after the done-rise edge, with the pin at 1 and the write count still the count at the rise (`hw/sys/smu/boot/doc/index.adoc`, SMU-BOOT-HW-030).
 * Measured and logged only: the level of `smc_init_mem_done_o`, the level of `rst_primary_smc_clk_n_o` and the scratchpad write count during the second reset, and the cycle numbers of both rises and of the first ROM read. The level of `smc_init_mem_done_o` while the cold reset is asserted is logged and not compared.
 * The bypass path with `smc_disable_sram_auto_init_i` high, memory repair and the scratchpad contents are out of scope: the leaf checks the indication and its order, not the data written.
 
@@ -6581,9 +6582,9 @@ TDO-resolved checks run on cocotb only.
 [arabic]
 . Wait for the reset-done event and require that no `+smc_scratch_ram_hex` image is set.
 . Wait for the first rise of `smc_init_mem_done_o` and 64 `clk_smu_i` cycles after it, then compare the rise count, the write count at the rise and 64 cycles later, and the pin level.
-. Wait for the first ROM read and compare the ROM read counter at the rise with 0 and the cycle order of the rise and the first read.
+. Wait for the first ROM read and compare the ROM read counter at the rise with 0 and the cycle order of the rise and the first read; compare the core-reset hold of the first boot.
 . Drive `rst_cold_ni` low for 600 `clk_ref_i` edges, log the done level, the primary reset level and the write count, release it and wait for the second rise.
-. Compare the rise count, the write count at the second rise against the count read in reset, and the pin level; stop the sampler.
+. Compare the rise count, the write count at the second rise against the count read in reset, and the pin level; wait for the first core release of the second boot and compare its core-reset hold; stop the sampler.
 . Check that the sampler and every wait finished inside their bounds.
 
 *Checkers*:
@@ -6594,7 +6595,8 @@ TDO-resolved checks run on cocotb only.
 |`CHK-BOOT-INIT-DONE-ONCE` |`smc_init_mem_done_o` rises once on the first cold boot, with scratchpad writes above 0 at the rise and none in the next 64 `clk_smu_i` cycles
 |`CHK-BOOT-INIT-BEFORE-FETCH` |the ROM read counter is 0 at the done rise and first increments after it
 |`CHK-BOOT-INIT-REARM` |after a second cold reset `smc_init_mem_done_o` rises a second time with a scratchpad write count above the count read during that reset
-|`CHK-TIMEOUT-PATHS` |the sampler and the done-rise and ROM-read waits finish inside their bounds and no wait record shows an expiry
+|`CHK-BOOT-INIT-CORE-HOLD` |on both cold boots no edge has `smc_init_mem_done_o` low with a core reset released, every zero-fill write edge has all four core resets asserted, and the first core release comes at or after the done rise with the pin high and no zero-fill write after the rise (SMU-BOOT-HW-030)
+|`CHK-TIMEOUT-PATHS` |the sampler, the done-rise, ROM-read and core-release waits finish inside their bounds and no wait record shows an expiry
 |===
 
 *Pass Criteria*: every checker above holds and the scoreboard reports zero errors. Enrolled in: `all`.

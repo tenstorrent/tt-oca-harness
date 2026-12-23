@@ -4874,6 +4874,13 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "after a second cold reset done rises once more with a write count above the count "
             "read during the reset",
         ),
+        (
+            "CHK-BOOT-INIT-CORE-HOLD",
+            "BOOT_INIT_CORE_HOLD",
+            "on both cold boots all four SMC core resets stay asserted on every edge with "
+            "smc_init_mem_done_o low and every zero-fill write edge, and the first core release "
+            "comes at or after the done rise with no zero-fill write after it (SMU-BOOT-HW-030)",
+        ),
         ("CHK-TIMEOUT-PATHS", "CHK_TIMEOUT_PATHS", "bounded done/ROM-read waits with last state"),
     ],
     "smu_smc_ss_reset_ctrl_sweep_test": [

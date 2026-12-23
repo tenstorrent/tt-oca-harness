@@ -3,13 +3,16 @@
 """SMC scratchpad zero-fill completion indication and its order against the first ROM read.
 
 Spec: hw/sys/smc/doc/cpu.adoc Reset and Boot; hw/sys/smu/doc/port_table.adoc
-smc_init_mem_done_o and smc_disable_sram_auto_init_i rows.
+smc_init_mem_done_o and smc_disable_sram_auto_init_i rows; hw/sys/smu/boot/doc/index.adoc
+SMU-BOOT-HW-030 (unless SRAM auto-initialization is disabled, the SMC cores stay in reset until
+the scratchpad zero-fill completes).
 
 One sampler reads smc_init_mem_done_o, smc_scratch_write_count_dv_o and smc_rom_read_count_o on
-every clk_smu_i edge from before the shared bring-up. On a four-state simulator those pins are X
-until the first reset release, so edges before the first resolvable sample carry no record; an X
-after that is a failure. The only stimulus is a second cold reset on rst_cold_ni. The done level
-during that reset is logged and not compared.
+every clk_smu_i edge from before the shared bring-up, together with smc_int_rst_core_n_o, the
+per-hart reset of each Rocket tile (int_rst_core_n, hw/sys/smc/doc/clk_rst.adoc). On a
+four-state simulator those pins are X until the first reset release, so edges before the first
+resolvable sample carry no record; an X after that is a failure. The only stimulus is a second
+cold reset on rst_cold_ni. The done level during that reset is logged and not compared.
 """
 
 from __future__ import annotations
@@ -21,7 +24,13 @@ SAMPLER_BOUND = 1_200_000
 DONE_BOUND = 400_000
 POST_RISE_CYCLES = 64
 RESET_HOLD_REF_EDGES = 600
-SITE_NAMES = ("S1_sampler", "S2_done_rise_boot1", "S3_first_rom_read", "S4_done_rise_boot2")
+SITE_NAMES = (
+    "S1_sampler",
+    "S2_done_rise_boot1",
+    "S3_first_rom_read",
+    "S4_done_rise_boot2",
+    "S4_core_release_boot2",
+)
 
 
 def _rd(sig, name: str) -> int:
@@ -45,12 +54,21 @@ class smu_smc_sram_init_sampler:
         self.edges = 0
         self.done = 0
         self.writes = 0
+        self.writes_prev = 0
         self.rom = 0
         self.rises: list[int] = []
         self.writes_at_rise: list[int] = []
         self.writes_after: dict[int, int] = {}
         self.rom_at_rise: list[int] = []
         self.first_rom: tuple[int, int] | None = None
+        self.core = 0
+        # Edges where done is low and a core reset is released (SMU-BOOT-HW-030 violations).
+        self.core_free_before_done: list[tuple[int, int, int]] = []
+        # Edges where done is low and the zero-fill write count rises, with the core resets.
+        self.sweep_edges = 0
+        self.sweep_edges_held = 0
+        # Each edge where any core reset leaves 0: (edge, done, write count, done rises so far).
+        self.core_releases: list[tuple[int, int, int, int]] = []
         self.expired = 0
         self.task = None
 
@@ -63,18 +81,33 @@ class smu_smc_sram_init_sampler:
         for k in range(SAMPLER_BOUND):
             await RisingEdge(dut.clk_smu_i)
             if prev is None and not _resolvable(
-                dut.smc_init_mem_done_o, dut.smc_scratch_write_count_dv_o, dut.smc_rom_read_count_o
+                dut.smc_init_mem_done_o,
+                dut.smc_scratch_write_count_dv_o,
+                dut.smc_rom_read_count_o,
+                dut.smc_int_rst_core_n_o,
             ):
                 self.edges = k + 1
                 continue
             self.done = _rd(dut.smc_init_mem_done_o, "smc_init_mem_done_o")
             self.writes = _rd(dut.smc_scratch_write_count_dv_o, "smc_scratch_write_count_dv_o")
             self.rom = _rd(dut.smc_rom_read_count_o, "smc_rom_read_count_o")
+            prev_core = self.core if prev is not None else 0
+            prev_writes = self.writes_prev if prev is not None else self.writes
+            self.core = _rd(dut.smc_int_rst_core_n_o, "smc_int_rst_core_n_o")
+            self.writes_prev = self.writes
             self.edges = k + 1
+            if self.done == 0 and self.core != 0:
+                self.core_free_before_done.append((k, self.core, self.writes))
+            if self.done == 0 and self.writes > prev_writes:
+                self.sweep_edges += 1
+                self.sweep_edges_held += int(self.core == 0)
             if prev == 0 and self.done == 1:
                 self.rises.append(k)
                 self.writes_at_rise.append(self.writes)
                 self.rom_at_rise.append(self.rom)
+            # After the rise record, so that a release on the rise edge counts that rise.
+            if prev_core == 0 and self.core != 0:
+                self.core_releases.append((k, self.done, self.writes, len(self.rises)))
             for idx, rise in enumerate(self.rises):
                 if k == rise + POST_RISE_CYCLES:
                     self.writes_after[idx] = self.writes
@@ -125,6 +158,34 @@ class smu_smc_sram_init_sequence_test_seq:
         rec["expired"] = 1
         raise AssertionError(f"TIMEOUT {site}: bound {DONE_BOUND} clk_smu, last {rec['last']}")
 
+    def _core_hold(self, boot: str, idx: int) -> None:
+        """SMU-BOOT-HW-030: every core reset held over the zero-fill of boot idx, released after."""
+        s = self.sampler
+        rise = s.rises[idx]
+        rel = [r for r in s.core_releases if r[3] == idx + 1]
+        first = rel[0] if rel else None
+        self._log(
+            f"CHK-BOOT-INIT-CORE-HOLD {boot}: done rise cycle={rise} "
+            f"first core release={first} sweep edges={s.sweep_edges} "
+            f"held={s.sweep_edges_held} core free with done low={s.core_free_before_done[:4]}"
+        )
+        sb = self.sb
+        sb.expect_eq(
+            f"{boot}: no edge with smc_init_mem_done_o low and a core reset released, every "
+            "zero-fill write edge with all four core resets asserted, and the first core release "
+            "at or after the done rise with done high and no zero-fill write after the rise",
+            (
+                len(s.core_free_before_done),
+                s.sweep_edges > 0,
+                s.sweep_edges_held == s.sweep_edges,
+                first is not None and first[0] >= rise,
+                first is not None and first[1] == 1,
+                first is not None and first[2] == s.writes_at_rise[idx],
+            ),
+            (0, True, True, True, True, True),
+            evidence="BOOT_INIT_CORE_HOLD",
+        )
+
     async def run(self) -> None:
         dut = self.dut
         sb = self.sb
@@ -173,6 +234,7 @@ class smu_smc_sram_init_sequence_test_seq:
             (0, True),
             evidence="BOOT_INIT_BEFORE_FETCH",
         )
+        self._core_hold("boot 1", 0)
 
         # S4: second cold boot re-arms the indication.
         self._mark("S4", "second cold reset, hold, release, second done rise")
@@ -200,6 +262,8 @@ class smu_smc_sram_init_sequence_test_seq:
             (2, True, 1),
             evidence="BOOT_INIT_REARM",
         )
+        await self._wait("S4_core_release_boot2", lambda: any(r[3] == 2 for r in s.core_releases))
+        self._core_hold("boot 2", 1)
         s.stop = True
         await s.task
         rec = self.sites["S1_sampler"]
@@ -228,6 +292,7 @@ class smu_smc_sram_init_sequence_test_seq:
                 "S1_sampler",
                 "S2_done_rise_boot1",
                 "S3_first_rom_read",
+                "S4_core_release_boot2",
                 "S4_done_rise_boot2",
             ],
         )

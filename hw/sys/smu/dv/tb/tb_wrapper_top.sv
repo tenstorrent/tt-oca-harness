@@ -1071,6 +1071,10 @@ module smu_wrapper_uvm_top
   // RESET_CTRL does not store its pulse-start bits, so a hart 0 pulse shows only on this strobe.
   assign smc_core0_pulse_start_o =
         u_dut.u_smu.u_smc.u_smc_cpu_wrapper.u_smc_cpu_ctrl_wrap.core_resets_pulse_start[0];
+  // The per-hart reset of each Rocket tile (active low): core_reset_n ANDed with scratch RAM
+  // zero-fill completion and the debug hart reset request (smc clk_rst.adoc), for SMU-BOOT-HW-030.
+  assign smc_int_rst_core_n_o =
+        u_dut.u_smu.u_smc.u_smc_cpu_wrapper.u_smc_cpu.int_rst_core_n;
 
   // The PC each SMC hart last retired.
   assign smc_hart_pc_0_o = 64'(u_dut.u_smu.u_smc.u_smc_cpu_wrapper.u_smc_cpu.wb_reg_pc_raw[0]);
