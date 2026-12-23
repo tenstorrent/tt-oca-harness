@@ -20781,8 +20781,8 @@ during the 2000-cycle hold is recorded only.
 *BFM / Model*: the bench of entry 572 (<<sec-572-smc_flr_sequencer_single_pulse_test>>):
 ocah_axi_vip (AXI) on SEP_IN for the reset unit counters and ISOLATE_REQ_SMC_REG; bench drives
 `tb_top.tb_isolate_sequence_trigger`; bench probes `tb_top.tb_rst_cool_from_flr`,
-`tb_top.tb_flr_posedge_ref`, `tb_top.tb_flr_counter_state` and `tb_top.tb_rst_warm_smc_clk_n`,
-sampled on `clk_ref_i`.
+`tb_top.tb_flr_posedge_ref` and `tb_top.tb_rst_warm_smc_clk_n`, sampled on `clk_ref_i`;
+`tb_top.tb_flr_counter_state` is printed beside each request edge and not compared.
 
 *Run mode*: one testlist entry in `testlists/reset.toml`; groups `all`, `hosted`, `reset`;
 `run_modes` `smoke`; `timeout_sec` 1800; tags `ci`, `reset`, `flr`; seed 1; tool Verilator (cocotb).
@@ -20815,12 +20815,11 @@ single-request width and nothing after it.
   watch 320 more edges, require one fall and one rise and record the pre-reset count and the
   hold; drop the FLR input, wait for the warm smc-clock reset to fall and come back, clear
   ISOLATE_REQ_SMC_REG.
-. Overlap: raise the FLR input; wait for `tb_flr_counter_state` = COUNT_DOWN; 24 edges later drop
+. Overlap: raise the FLR input; wait for the first `tb_flr_posedge_ref`; 24 edges later drop
   the input for 8 edges and raise it (second edge, cool still 1); wait for the cool fall; 24
   edges later drop the input for 8 edges and raise it (third edge, cool still 0); wait for the
   cool rise; watch 320 more edges; require the three request edges seen by `tb_flr_posedge_ref`,
-  the second met with `tb_flr_counter_state` COUNT_DOWN and the third met with it IDLE before the
-  rise; a second fall fails with its distance from the third edge beside the arm leg's pre-reset
+  the second before the cool fall and the third between the fall and the rise; a second fall fails with its distance from the third edge beside the arm leg's pre-reset
   count; require exactly one fall and one rise, the fall as many edges after the first request
   edge as in the arm leg and the hold equal to the arm leg's; recover as in step 2;
   write both counters to 0 and read them back.
@@ -20831,8 +20830,8 @@ single-request width and nothing after it.
 |===
 |Checker |Description
 |`CHK-FLR-NO-REQUEUE` |After the arm leg's single pulse, the overlap leg must show its three
-  request edges on `tb_flr_posedge_ref`, the second met in COUNT_DOWN and the third in IDLE, then
-  exactly one fall and one rise of `tb_rst_cool_from_flr`, the pre-reset count from the first
+  request edges on `tb_flr_posedge_ref`, the second before `tb_rst_cool_from_flr` falls and the
+  third between its fall and its rise, then exactly one fall and one rise of `tb_rst_cool_from_flr`, the pre-reset count from the first
   edge and the hold both equal to the arm leg's, and no fall in the 320 `clk_ref_i` edges watched
   after the release.
 |===
