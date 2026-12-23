@@ -66,8 +66,9 @@ intact and put one AW per write burst on SYS_OUT, all inside its destination.
 runs from a source 3 bytes into a bus word to a destination 5 bytes in, so both
 ends of the row are partial words. It must arrive intact, and the bytes either
 side must stay untouched. A second descriptor is offered while a 128-row
-transfer is held up by a stalled SYS_OUT: an ARVALID must be seen waiting at
-the boundary during the submit access itself, and by the end of the transfer an
+transfer is held up by a stalled SYS_OUT: during the submit access itself an
+ARVALID must be seen waiting while the responder holds ARREADY low. A wait on
+the responder's full request queue does not count. By the end of the transfer an
 AWVALID and a WVALID must have waited too. It must get a higher id, and both
 must complete with their own data. Writes of 0 to the read-triggered
 `NEXT_ID_2..14` registers must start nothing.
@@ -196,11 +197,17 @@ _ACCESSES_PER_DESCRIPTOR = 16
 
 
 class _StallWatch:
-    """Count SYS_OUT cycles with VALID high and READY low, per address channel."""
+    """Count SYS_OUT cycles with VALID high and READY low, per address channel.
 
-    def __init__(self, dut) -> None:
+    `forced_ar` counts the AR cycles among them in which the responder's stall
+    generator holds the channel. ARREADY is also low while its request queue is full.
+    """
+
+    def __init__(self, dut, responder) -> None:
         self.dut = dut
+        self.ar_channel = responder.driver.read_if.ar_channel
         self.stalls = {"ar": 0, "aw": 0, "w": 0}
+        self.forced_ar = 0
         self._task = cocotb.start_soon(self._run())
 
     def _bit(self, name: str) -> int:
@@ -216,6 +223,8 @@ class _StallWatch:
                 ready = self._bit(f"tb_output_axi_{channel}ready")
                 if valid and not ready:
                     self.stalls[channel] += 1
+                    if channel == "ar" and self.ar_channel.pause:
+                        self.forced_ar += 1
 
     def stop(self) -> dict[str, int]:
         self._task.cancel()
@@ -391,7 +400,7 @@ class smc_dma_decouple_rw_test_seq(SmcCsrSeq):
         await self._program(
             "QUEUE0", src=_QUEUE_SRC[0], dst=_QUEUE_DST[0], src_stride=0, dst_stride=0, rows=1
         )
-        watch = _StallWatch(cocotb.top)
+        watch = _StallWatch(cocotb.top, responder)
         responder.enable_backpressure(channels=("ar",), stall_cycles=_QUEUE_HOLD_CYCLES)
         try:
             first = await self._submit("QUEUE0")
@@ -442,7 +451,7 @@ class smc_dma_decouple_rw_test_seq(SmcCsrSeq):
             rows=_BP_ROWS,
             length=_BP_ROW_BYTES,
         )
-        watch = _StallWatch(cocotb.top)
+        watch = _StallWatch(cocotb.top, responder)
         responder.enable_backpressure(channels=channels, stall_cycles=_BP_STALL_CYCLES)
         try:
             await self._submit(tag)
@@ -519,7 +528,7 @@ class smc_dma_decouple_rw_test_seq(SmcCsrSeq):
             rows=_BP_ROWS,
             length=_BP_ROW_BYTES,
         )
-        watch = _StallWatch(cocotb.top)
+        watch = _StallWatch(cocotb.top, responder)
         responder.enable_backpressure(channels=("ar", "aw", "w"), stall_cycles=_BP_STALL_CYCLES)
         try:
             first = await self._submit("QSTALL0")
@@ -531,19 +540,19 @@ class smc_dma_decouple_rw_test_seq(SmcCsrSeq):
                 dst_stride=0,
                 rows=1,
             )
-            ar_before = watch.stalls["ar"]
+            forced_before = watch.forced_ar
             second = await self._submit("QSTALL1")
-            ar_in_submit = watch.stalls["ar"] - ar_before
+            forced = watch.forced_ar - forced_before
+            assert forced > 0, (
+                f"[QSTALL] no SYS_OUT cycle of the second submit had ARVALID high while the "
+                f"responder held ARREADY low ({forced_before} before it), so the second "
+                f"descriptor was not queued behind a stalled transfer"
+            )
             await self._require_in_flight("QSTALL", baseline)
             await self._await_done(baseline + 2, "QSTALL", polls=_BP_DONE_POLLS)
         finally:
             responder.disable_backpressure()
             stalls = watch.stop()
-        assert ar_in_submit > 0, (
-            f"[QSTALL] no SYS_OUT cycle had ARVALID high with ARREADY low during the second "
-            f"submit ({ar_before} before it), so the second descriptor was not queued behind "
-            f"a stalled transfer"
-        )
         idle = [channel for channel, count in stalls.items() if not count]
         assert not idle, f"[QSTALL] channels {idle} never stalled at SYS_OUT ({stalls})"
         assert second > first, f"QSTALL ids {first} then {second}; NEXT_ID must rise"
@@ -552,7 +561,7 @@ class smc_dma_decouple_rw_test_seq(SmcCsrSeq):
             assert got == row, f"[QSTALL0] row {index} holds {got.hex()}, source {row.hex()}"
         got = responder.read(_QUEUE_DST[0], _ROW_BYTES)
         assert got == _ROWS[0], f"[QSTALL1] destination holds {got.hex()}"
-        self.queued_under_stall = {**stalls, "ar_in_submit": ar_in_submit}
+        self.queued_under_stall = {**stalls, "forced_in_submit": forced}
 
     async def _next_id_writes(self) -> None:
         """Writes to the read-triggered NEXT_ID registers start nothing."""
@@ -728,11 +737,12 @@ class smc_dma_decouple_rw_test_seq(SmcCsrSeq):
             "CHK-DMA-UNALIGNED-QUEUED: a %d-byte row from a source 3 bytes and to a "
             "destination 5 bytes into a bus word arrived intact with the bytes either side "
             "untouched; a descriptor submitted while a 128-row transfer was stalled at SYS_OUT "
-            "(ARVALID waited %d cycles during that submit; ar/aw/w %d/%d/%d in all), DONE "
+            "(ARVALID waited %d cycles of that submit while the responder held ARREADY low; "
+            "ar/aw/w waited %d/%d/%d in all), DONE "
             "unchanged after that submit, got a higher id and both completed with their own "
             "data; writes of 0 to NEXT_ID_2..14 started nothing",
             _UNALIGNED_BYTES,
-            self.queued_under_stall["ar_in_submit"],
+            self.queued_under_stall["forced_in_submit"],
             self.queued_under_stall["ar"],
             self.queued_under_stall["aw"],
             self.queued_under_stall["w"],
