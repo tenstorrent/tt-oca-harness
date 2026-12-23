@@ -35,17 +35,18 @@ EL2 debug module exists only in the full ``sep_cpu``:
   write of ``~wval`` and a bench LSU write of ``wval`` between them, so the read
   must reload ``sbdata0``. CTRL-DBG-SEPDBG-SENSE: sense is
   done, the ``SYS_DIS.sep_debug`` shadow read by the bench LSU master equals the
-  plusarg, and SIP_DBG, CHIPLET_DBG and ``SIP_DIS`` read 0. CTRL-DBG-SEPDBG-SBA:
-  both accesses completed and ``sbcs.sbbusy`` reads 0. CHK-DBG-SEPDBG-SBA: in
-  ``_sepdbg_open`` the write and the read end with ``sberror`` 0, SRAM word 0
+  plusarg, and SIP_DBG, CHIPLET_DBG and ``SIP_DIS`` read 0. CTRL-DBG-SEPDBG-SBA
+  (``_sepdbg_open``): both accesses completed and ``sbcs.sbbusy`` reads 0.
+  CHK-DBG-SEPDBG-SBA: in ``_sepdbg_open`` the write and the read end with ``sberror`` 0, SRAM word 0
   reads the written value by its probe and the read returns it, because with
   SEP core debug permitted the debug module takes DMI requests
   (``hw/sys/sep/doc/cpu.adoc``, Debug; ``hw/sys/sep/doc/port_table.adoc``,
   ``dmi_core_enable_i``). The line also logs ``dbg_disable_stap_sep_o`` and the
   raw ``FEAT_CTRL``. The SBA matrix and the later legs do not run. In
   ``_sepdbg_closed`` SEP core debug is disabled, so the TAP is held in reset:
-  after the TRST pulse the leaf grades CHK-TAP-HELD in place of CHK-DTMCS and
-  runs neither steps 2 to 4 nor the two accesses.
+  after the TRST pulse the leaf grades CHK-TAP-HELD in place of CHK-DTMCS, does
+  not run steps 2 to 4, and issues the same debug-master write and read of SRAM
+  word 0, without the sentinel, for CHK-DBG-SEPDBG-BLOCKED.
 
 Checks:
   CHK-TAP-HELD  : (``_sepdbg_closed`` only) over five TMS-high TCK cycles, an IR
@@ -473,7 +474,24 @@ Checks:
                   it. With SEP core debug permitted the debug module takes DMI
                   requests (``hw/sys/sep/doc/cpu.adoc:302-306``,
                   ``hw/sys/sep/doc/port_table.adoc:48``). ``_sepdbg_closed``
-                  grades CHK-TAP-HELD in its place.
+                  grades CHK-DBG-SEPDBG-BLOCKED in its place.
+  CHK-DBG-SEPDBG-BLOCKED: (entry S_SEPDBG, ``_sepdbg_closed``) the bench LSU
+                  master writes a drawn word to SRAM word 0, and the leaf writes
+                  ``dmcontrol.dmactive`` = 1. A debug-master write of ``wval``
+                  and a debug-master read of SRAM word 0 then do not reach it.
+                  The probe reads the LSU word after each access, and
+                  ``sbaddress0`` does not read back the target address. The
+                  read returns neither the LSU word nor ``wval``. The DTM
+                  request tap (``dmi_req_probe_o``) shows no request, and
+                  PR-DBG-SB shows no beat. When SEP core debug is disabled, the
+                  TAP is held in reset and the debug module takes no DMI request
+                  (``hw/sys/sep/doc/lifecycle_controller.adoc:800-809``,
+                  ``hw/sys/sep/doc/cpu.adoc:302-306``,
+                  ``hw/sys/sep/doc/port_table.adoc:48``). TDO of the held TAP
+                  reads 0, which decodes as DMI status 0 with data 0, so
+                  ``sberror`` is logged only. CTRL-DBG-SEPDBG-STIM shows the
+                  ``dmi`` scans at the TAP pins and the LSU word on the probe.
+                  In ``_sepdbg_open`` the same accesses reach the word.
 
 The expected values are the drawn write values, the addresses of the generated
 register map and the rules of the specification; no expected value is read
@@ -509,12 +527,14 @@ the write word of each target, the preload ``start_addr`` (4 KiB aligned,
 non-zero) and the preload DEMOTE_2 bit (redrawn while it equals the rsvd
 bit). Every leg runs on every seed. Entry C uses
 only the uncore DMI write data, which no check grades. The SEP_DBG access
-entries use one more draw, their write word (redrawn while it equals SRAM word 0
-before the write). Every entry also draws, from a separate stream of the seed,
-the TCK period (whole ps, a multiple of 4, above 3 and below 8 clk_i periods,
-never a multiple of the clk_i period) and the start phase of the first TAP
-operation after a clk_i rising edge (0 to the period less 1 ps); these change
-TAP timing only and no check grades them. Entry S draws, from a third stream
+entries draw their write word: ``_sepdbg_open`` redraws it while it equals SRAM
+word 0 before the write. ``_sepdbg_closed`` draws the LSU word (redrawn while it
+is 0), then its write word (redrawn while it is 0 or equals the LSU word). Every
+entry also draws, from a separate stream of the seed, the TCK period (whole ps,
+a multiple of 4, above 3 and below 8 clk_i periods, never a multiple of the
+clk_i period) and the start phase of the first TAP operation after a clk_i
+rising edge (0 to the period less 1 ps); these change TAP timing only and no
+check grades them. Entry S draws, from a third stream
 of the seed, the order and offsets of the narrow accesses, their write values
 and LSU words, and the 128-bit write word, and from a fourth stream the
 initiator-mix draws: the two SHIM words (redrawn while equal to the value
@@ -575,6 +595,8 @@ from env.sep_jtag_dmi import (
     DMCONTROL_DMACTIVE,
     DMCONTROL_HALTREQ,
     DMCONTROL_RESUMEREQ,
+    DMI_OP_READ,
+    DMI_OP_WRITE,
     DTMCS_BITS,
     IR_DMI,
     IR_DTMCS,
@@ -591,7 +613,7 @@ from env.sep_jtag_dmi import (
 )
 from env.sep_rom_image import rom_word_with_parity
 from env.sep_seeded_rng import SepSeededRng
-from ocah_jtag_vip import OcahJtagMasterDriver
+from ocah_jtag_vip import OcahJtagMasterDriver, OcahJtagMasterMonitor
 from sep_base_test import sep_base_test
 from sep_reg_meta import (
     INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_0,
@@ -1046,6 +1068,13 @@ class sep_debug_master_target_matrix_test(sep_base_test):
             v = self._shape(acc, self.rng.getrandbits(bits))
             if v != acc.before:
                 return v
+
+    def _draw_word32_except(self, *excluded: int) -> int:
+        """A 32-bit word that is none of ``excluded``."""
+        while True:
+            word = self.rng.getrandbits(32)
+            if word not in excluded:
+                return word
 
     def _draw_word(self) -> int:
         """A 64-bit write word with no outbound-mailbox magic word in either half."""
@@ -3220,13 +3249,102 @@ class sep_debug_master_target_matrix_test(sep_base_test):
         )
         self.logger.info("INFO-TAP-HELD-CAPTURE dtmcs_scan=%s (not graded)", cap)
 
+    async def _sepdbg_blocked(self) -> None:
+        """CHK-DBG-SEPDBG-BLOCKED: with SEP core debug disabled no access reaches SRAM word 0.
+
+        The debug module takes no DMI request when SEP core debug is disabled
+        (hw/sys/sep/doc/cpu.adoc, Debug; hw/sys/sep/doc/lifecycle_controller.adoc,
+        table DTP path feature gates, SEP CPU debug module DMI requests). The
+        bench LSU master first writes a drawn word to SRAM word 0, then the leaf
+        issues one debug-master write and one read of that word.
+
+        TDO of the held TAP reads 0, which decodes as DMI status 0 with data 0.
+        The access helpers then return as after a success, so their ``sberror``
+        is logged only, and both drawn words differ from 0.
+        """
+        dut = cocotb.top
+        lsu_word = self._draw_word32_except(0)
+        wval = self._draw_word32_except(0, lsu_word)
+        await self._lsu(SepAxiOp.WRITE, SRAM_WORD, lsu_word)
+        await ClockCycles(dut.clk_i, SETTLE)
+        sram_before = self._probe(4)
+
+        pin_monitor = OcahJtagMasterMonitor(dut, name="sep_core_tap_pins", signal_map=dict(PIN_MAP))
+        await pin_monitor.start()
+        sb_tap = SepFabricTap("PR-DBG-SB").start()
+        sb_mark = sb_tap.mark()
+        self.dtm_on = True
+        # Five TMS-high clocks put the state tracker of the monitor in
+        # Test-Logic-Reset, whatever state the pins were in at its start.
+        await self.dmi.tlr()
+        # With dmactive 0 the debug module holds its system-bus registers in
+        # reset, so the accesses miss SRAM word 0 even in a design with no gate.
+        await self.dmi.dmi_write(DM_DMCONTROL, DMCONTROL_DMACTIVE)
+        werr = await self.dmi.sba_write(SRAM_WORD, wval, size=4)
+        sbaddr = await self.dmi.dmi_read(DM_SBADDRESS0)
+        await ClockCycles(dut.clk_i, SETTLE)
+        sram_wr = self._probe(4)
+        rdata, rerr = await self.dmi.sba_read(SRAM_WORD, size=4)
+        await ClockCycles(dut.clk_i, SETTLE)
+        sram_end = self._probe(4)
+        self.dtm_on = False
+        sb_beats = sb_tap.count(sb_mark)
+        await sb_tap.stop()
+        await pin_monitor.stop()
+
+        scans = [
+            self.dmi.request_fields(item.tdi_value)
+            for item in pin_monitor.get_dr_transactions()
+            if item.instruction == IR_DMI and item.bit_count == self.dmi.dmi_bits
+        ]
+        n_active_wr = scans.count((DM_DMCONTROL, DMCONTROL_DMACTIVE, DMI_OP_WRITE))
+        n_addr_wr = scans.count((DM_SBADDRESS0, SRAM_WORD, DMI_OP_WRITE))
+        n_data_wr = scans.count((DM_SBDATA0, wval, DMI_OP_WRITE))
+        n_data_rd = scans.count((DM_SBDATA0, 0, DMI_OP_READ))
+        # The monitor reads the bench pins, which drive the TAP only while
+        # jtag_bench_own_i is 1.
+        bench_own = self.rd_known(dut.jtag_bench_own_i)
+        # The write and the read each program sbaddress0.
+        self._ctrl(
+            "DBG-SEPDBG-STIM",
+            n_active_wr == 1
+            and n_addr_wr == 2
+            and n_data_wr == 1
+            and n_data_rd == 1
+            and bench_own == 1
+            and self.dmi_idle_clk > 0
+            and sram_before == lsu_word,
+            f"dmi_scans={len(scans)} dmactive_wr={n_active_wr} sbaddress0_wr={n_addr_wr} "
+            f"sbdata0_wr={n_data_wr} sbdata0_rd={n_data_rd} bench_own={bench_own} "
+            f"dtm_samples={self.dmi_idle_clk} "
+            f"lsu_word=0x{lsu_word:08x} sram_before=0x{sram_before:08x}",
+        )
+        self._grade(
+            "CHK-DBG-SEPDBG-BLOCKED",
+            sram_wr == lsu_word
+            and sram_end == lsu_word
+            and sbaddr != SRAM_WORD
+            and rdata not in (lsu_word, wval)
+            and len(self.dtm) == 0
+            and sb_beats == 0,
+            f"seed={self.random_seed()} image=closed "
+            f"stap_sep_dis={self.rd_known(dut.dbg_disable_stap_sep_o)} "
+            f"core_en={self.rd_known(dut.dmi_core_enable_i)} "
+            f"target=SRAM_WORD addr=0x{SRAM_WORD:08x} wval=0x{wval:08x} "
+            f"lsu_word=0x{lsu_word:08x} sram_after_wr=0x{sram_wr:08x} "
+            f"sram_end=0x{sram_end:08x} sbaddress0=0x{sbaddr:08x} rdata=0x{rdata:08x} "
+            f"dtm_requests={len(self.dtm)} dbg_sb_beats={sb_beats} "
+            f"sberror_wr=0x{werr:x} sberror_rd=0x{rerr:x} (sberror not graded)",
+        )
+
     async def _sepdbg_gate(self) -> None:
         """One debug-master write and read of SRAM word 0 with the sensed SEP_DBG image.
 
         The sense of the image is a control. In the open image the debug module
         takes DMI requests, so CHK-DBG-SEPDBG-SBA grades ``sberror`` 0 and the
-        written value in SRAM word 0 and in the read data. The closed image holds
-        the TAP in reset; CHK-TAP-HELD grades it and no access runs. Between the write and the read a debug-master sentinel
+        written value in SRAM word 0 and in the read data. In the closed image
+        CHK-DBG-SEPDBG-BLOCKED grades the same two accesses as blocked. In the
+        open image, between the write and the read, a debug-master sentinel
         write leaves ``sbdata0`` and SRAM word 0 at ``~wval`` and the bench LSU
         master writes ``wval`` back, so a read that does not reload ``sbdata0``
         returns the sentinel.
@@ -3257,16 +3375,10 @@ class sep_debug_master_target_matrix_test(sep_base_test):
             f"core_en=1 uncore_en=0 sense_done={done} expect={self.gate_expect}",
         )
         if self.tap_held:
-            self.logger.info(
-                "INFO-DBG-SEPDBG-GATE image=closed: no debug-master access, the TAP is held "
-                "in reset (CHK-TAP-HELD)"
-            )
+            await self._sepdbg_blocked()
             return
         before = self._probe(4)
-        wval = self.rng.getrandbits(32)
-        while wval == before:
-            wval = self.rng.getrandbits(32)
-        image = "closed" if self.gate_expect else "open"
+        wval = self._draw_word32_except(before)
 
         # A DmiError leaves the done flag of its access at 0 and its record at X.
         errors = []
@@ -3328,7 +3440,7 @@ class sep_debug_master_target_matrix_test(sep_base_test):
             and rerr == 0
             and rdata == wval
             and sram_end == wval,
-            f"seed={self.random_seed()} image={image} sys_dis_sep_debug={sep_dbg} "
+            f"seed={self.random_seed()} image=open sys_dis_sep_debug={sep_dbg} "
             f"stap_sep_dis={self.rd_known(dut.dbg_disable_stap_sep_o)} "
             f"feat_ctrl=0x{feat:016x} feat_ctrl_sep_debug={feat_sep_dbg} "
             f"target=SRAM_WORD addr=0x{SRAM_WORD:08x} wval=0x{wval:08x} "
@@ -3732,7 +3844,7 @@ class sep_debug_master_target_matrix_test(sep_base_test):
             self.gate_expect = int(expect)
             self.tap_held = self.gate_expect == 1
             self.required_evidence = (
-                ("CHK-TAP-HELD", "CHK-SENSE-BACKDOOR")
+                ("CHK-TAP-HELD", "CHK-SENSE-BACKDOOR", "CHK-DBG-SEPDBG-BLOCKED")
                 if self.tap_held
                 else (
                     "CHK-DTMCS",

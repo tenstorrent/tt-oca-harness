@@ -347,7 +347,8 @@ Observation probe groups:
   before the core and uncore mux (bit 8 `dmi_en`, bit 7 `dmi_wr_en`, bits 6:0
   `dmi_addr` of `u_sep_cpu.u_el2_veer_wrapper`), tied to 0 on the CPU stub
   build. No frontdoor shows a DMI request that the enable gates block. Read-only;
-  owners `sep_debug_master_target_matrix_test` (CHK-DMI-GATE, CHK-DMI-UNCORE),
+  owners `sep_debug_master_target_matrix_test` (CHK-DMI-GATE, CHK-DMI-UNCORE,
+  CHK-DBG-SEPDBG-BLOCKED),
   `sep_cpu_reset_entry_test` (the `dmcontrol` write strobe that ends the
   hold window of CHK-NDMRESET-RESTART), `sep_cpu_ndmreset_quiesce_test` (the
   `dmcontrol` write strobe that starts the wait of CHK-NDM-HOLD and
