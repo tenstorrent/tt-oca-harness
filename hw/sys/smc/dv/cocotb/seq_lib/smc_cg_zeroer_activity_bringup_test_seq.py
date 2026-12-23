@@ -311,8 +311,15 @@ class smc_cg_zeroer_activity_bringup_test_seq(SmcCsrSeq):
         assert state["busy_at"] >= 0, "zeroer_busy_o never asserted after trigger"
         assert state["axi_resume_at"] >= 0, "zeroer_axi_gated_clk did not resume"
         assert state["done"], "TIMEOUT waiting zeroer_busy_o clear during toggle monitor"
+        # `zeroer.adoc`, clock gating control table: axi_clk "runs while" the zeroer is busy;
+        # it gives no wake-up latency. Busy and the clock are sampled after the same clk_smc_i
+        # edge, so a busy that rises after edge T can turn on edge T+1 at the earliest, and
+        # that edge already falls inside busy: 1 is the sampling offset, not an allowance.
         delta = max(0, state["axi_resume_at"] - state["busy_at"])
-        assert delta <= 1, f"axi_clk resume not within 1 cycle of busy: {delta}"
+        assert delta <= 1, (
+            f"axi_clk was off for {delta} edges with zeroer_busy_o high; it runs while busy, so "
+            f"the first edge after busy rose has to be on"
+        )
         assert state["post_resume_cycles"] > 0, "post-resume busy window empty"
         assert state["axi_enabled_hits"] == state["post_resume_cycles"], (
             f"axi_clk missing toggles during busy: hits={state['axi_enabled_hits']} "
