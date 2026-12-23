@@ -131,9 +131,12 @@ Checkers:
                        (architecture.adoc:149), so no quiet read falls inside the
                        output of a digest and no graded read expects a non-zero
                        OUTPUT_COUNT; the check grades the 0 only, and
-                       CHK-COND-SHA-COUNT grades the count on the status tap. Control:
-                       at least one graded read expects BUSY = 1 and one expects a
-                       non-zero INPUT_COUNT.
+                       CHK-COND-SHA-COUNT grades the count on the status tap. BUSY
+                       during digest output is graded on the status tap: it is 1 on
+                       every clock with a non-zero OUTPUT_COUNT (entropy_source.rdl:78).
+                       Control: at least one graded read expects BUSY = 1 and one
+                       expects a non-zero INPUT_COUNT, and at least 8 clocks have a
+                       non-zero OUTPUT_COUNT.
   CHK-COND-PASSTHRU    every FIFO word i == BIW observe word i, and the FIFO holds every
                        word offered on ``esrc_compress_vld_o`` while it was open.
                        Control ``CTRL-COND-REFLUSH``: FIFO_STATUS.LEVEL reads 0 after the
@@ -181,7 +184,11 @@ Checkers:
                        (architecture.adoc:108, :114). With the compressor bypassed, the
                        words of each output between two graded strobes equal the packing
                        of its predicted bytes; with it in use only the bytes are graded.
-                       Control: at least one predicted unmasked byte is non-zero.
+                       The six cells run with the drawn lane bits and then with their
+                       complement. Control: every lane whose noise bit is 1 has a
+                       predicted byte that is not 0 and one that is not the mask, so a
+                       dead feedback or an ignored mask changes a graded byte; the two
+                       passes together cover all 12 lanes.
   CHK-COND-LANES-OFF   every chain first filled with alternating lane bits (SAMPLE_CLK_DIV
                        0, a strobe per clk_i), then RING_OSC_ENABLE.ENABLE = 0 for all
                        twelve lanes: from the first clock that ``esrc_ro_enable_o`` reads
@@ -239,15 +246,16 @@ Checkers:
                        Controls: ``CTRL-COND-HT-CTRL``, the same constant zero with
                        the compressor in use sets HEALTH_TEST_STATUS bit 0 within
                        WINDOW + 256 strobes; ``CTRL-COND-HT-OFF``, CTRL reads back the
-                       bypass 1 and at least max(WINDOW, t_ctrl) strobes are counted
-                       in the wait.
+                       bypass 1 and all 12 lane bytes of ``esrc_decor_bytes_o`` read 0
+                       at at least max(WINDOW, t_ctrl) strobes in a row.
   CHK-COND-DIV-CSR     after the last leg, with RING_OSC_ENABLE = 0 (architecture.adoc:75;
                        sep-programming.adoc:417): DECORRELATOR_CTRL.SAMPLE_CLK_DIV reads back
                        all 20 bits set, then 0, then its saved value, and BYPASS its saved
                        value at each step (sw = rw, entropy_source.rdl:607, :613).
   CHK-COND-DIVIDE-CSR  in the same window, each GENERATOR_k_SAMPLE_CLK_CONFIG.SAMPLE_CLK_DIVIDE
                        reads back 0, 1, 2, 3, 4, 5, 31 and then its saved code (sw = rw,
-                       entropy_source.rdl:676-786).
+                       entropy_source.rdl:676-786); then all lanes are written with twelve
+                       different codes and all are read, and the same with the saved codes.
   CHK-COND-APT-HI-CSR  in the same window, APT_PROPORTION_1BIT.LIMIT reads back all 16 bits
                        set, then 0, then its saved value (sw = rw, entropy_source.rdl:396).
                        No strobe comes with the lanes off, so no window ends and no
@@ -264,10 +272,12 @@ Checkers:
                        while held and their saved values after the restore (sw = rw,
                        entropy_source.rdl:607, :613). Controls ``CTRL-COND-DIV-HOLD``:
                        FIPS_LOCK.LOCK reads 0 (entropy_source.rdl:927), ``esrc_ro_enable_o``
-                       reads 0 before the write and non-zero after the enable, and the
-                       lanes stay on for at least the byte period;
+                       reads 0 before the write and every lane enabled for at least the
+                       byte period after it, and exactly one strobe comes, at least the
+                       byte period after the first of those clocks, so the lanes run at
+                       the held value;
                        ``CTRL-COND-DIV-HOLD-RESTORE``: RING_OSC_ENABLE reads its saved value
-                       after. ``OBS-COND-DIV-CADENCE`` logs FIFO_STATUS.LEVEL before and
+                       after. ``INFO-COND-DIV-CADENCE`` logs FIFO_STATUS.LEVEL before and
                        after the hold: no text states a FIFO level for this cadence.
 Logged only: ``INFO-COND-PASSTHRU-OUTCOUNT`` logs every
 ``SHA256_STATUS.OUTPUT_COUNT`` read polled in the pass-through window
@@ -320,12 +330,12 @@ from env.sep_esrc_pattern_noise import (
     NUM_LANES,
     Alternate,
     Balanced,
-    EsrcStrobeTimeout,
-    LanePattern,
+    SeededBits,
     SepEsrcPatternNoise,
     Stuck,
     balanced_lanes,
     describe,
+    seeded_lanes,
 )
 from env.sep_esrc_sha_tap import (
     BLOCK_WORDS,
@@ -430,7 +440,7 @@ MIDRUN_CAP = 200_000
 DS_INTERVAL_FIXED = 1
 DS_INTERVALS = 7
 # Lane bits of CHK-COND-DS-WORDS: word n holds n + 1 set lanes, so the three words
-# differ for every non-zero mask and a word or byte swap changes the words.
+# differ for every non-zero mask and a swap of two words changes the output.
 DS_WORD_BITS = tuple(int(j % BYTES_PER_WORD <= j // BYTES_PER_WORD) for j in range(NUM_LANES))
 # Strobes graded after the start strobe in CHK-COND-DECOR-MASK.
 DECOR_STROBES = 8
@@ -488,6 +498,8 @@ def _val(reg: str, **fields: int) -> int:
 
 # CHK-COND-DIVIDE-CSR: the divide codes written to each lane before its saved code.
 DIVIDE_WALK = (0, 1, 2, 3, 4, 5, 31)
+# One different code per lane, so a write or a read that reaches another lane shows.
+DIVIDE_DISTINCT = tuple(31 - k for k in range(NUM_LANES))
 # Largest SAMPLE_CLK_DIVIDE code with a stated division (2**code: 1 to 32,
 # entropy_source.rdl:674); CHK-COND-PERIOD-ABS draws its code from 1 to this.
 DIVIDE_CODE_MAX = 5
@@ -563,24 +575,9 @@ def _class_mask(rng: SepSeededRng, cls: str) -> int:
     return sum(1 << b for b in rng.sample(range(MASK_BITS), k))
 
 
-@dataclass(frozen=True)
-class _SeededBits(LanePattern):
-    """Bit n mod ``period`` of a table drawn from the run seed."""
-
-    table: int
-    period: int
-
-    def bit(self, n: int) -> int:
-        return (self.table >> (n % self.period)) & 1
-
-    def describe(self) -> str:
-        return f"seeded(salt=0x{ORDER_SALT:08x},period={self.period})"
-
-
-def order_lanes(seed: int) -> tuple[_SeededBits, ...]:
+def order_lanes(seed: int) -> tuple[SeededBits, ...]:
     """The 12 lane tables of the bypass-order leg, from their own seeded stream."""
-    rng = SepSeededRng(seed ^ ORDER_SALT)
-    return tuple(_SeededBits(rng.getrandbits(ORDER_PERIOD), ORDER_PERIOD) for _ in range(NUM_LANES))
+    return seeded_lanes(seed, ORDER_SALT, ORDER_PERIOD)
 
 
 def _rev8(b: int) -> int:
@@ -960,9 +957,15 @@ class sep_esrc_conditioning_matrix_rand_test(sep_base_test):
         )
         self._grade_mask(plan.mask, bits, await self._strobe_bytes(MASK_STROBES, skip=2))
         self.chk.ctrl("COND-MASK", ff_bad == 0, mask_ff_mismatches=ff_bad)
-        for cls, mask in plan.decor_walk:
-            for bypass in (0, 1):
-                await self._decor_mask(bits, bypass, cls, mask)
+        # A chain that holds 0 with a noise bit of 0 stays 0 whatever the feedback and the
+        # mask do, so each lane gets the noise bit 1 in one of the two passes.
+        inverse = [1 - b for b in bits]
+        for lanes in (bits, inverse):
+            if lanes is inverse:
+                await self._drive_stuck(inverse)
+            for cls, mask in plan.decor_walk:
+                for bypass in (0, 1):
+                    await self._decor_mask(lanes, bypass, cls, mask)
         await self._lane_population(bits)
         close_graded_window(self.logger)
 
@@ -1057,6 +1060,12 @@ class sep_esrc_conditioning_matrix_rand_test(sep_base_test):
         )
         masked_set = sum(1 for g in got for b in _lanes(g, 8) if b & ~mask)
         nonzero = sum(1 for p in predicted for b in _lanes(p, 8) if b)
+        by_lane = list(zip(*(_lanes(p, 8) for p in predicted)))
+        live = [
+            j
+            for j, lane in enumerate(by_lane)
+            if bits[j] and any(lane) and any(b & mask != mask for b in lane)
+        ]
         word_bad = 0
         word_groups = 0
         if bypass and predicted:
@@ -1069,14 +1078,18 @@ class sep_esrc_conditioning_matrix_rand_test(sep_base_test):
         gaps = sorted({b[2] - a[2] for a, b in zip(strobes, strobes[1:])})
         self.chk.ctrl(
             "COND-DECOR-MASK",
-            rb == (decor, mask_v, ctrl) and len(predicted) == DECOR_STROBES and nonzero > 0,
+            rb == (decor, mask_v, ctrl)
+            and len(predicted) == DECOR_STROBES
+            and len(live) == sum(bits) > 0,
             bypass=bypass,
             mask_class=cls,
             decor_ctrl_rb=f"0x{rb[0]:08x}",
             mask_rb=f"0x{rb[1]:02x}",
             ctrl_rb=f"0x{rb[2]:08x}",
+            noise=f"0x{noise:03x}",
             strobes=len(predicted),
-            nonzero_predicted_bytes=nonzero,
+            live_lanes=len(live),
+            noise_one_lanes=sum(bits),
             word_groups=word_groups,
         )
         ok = self.chk.ok(
@@ -2040,14 +2053,26 @@ class sep_esrc_conditioning_matrix_rand_test(sep_base_test):
             "LIMIT",
             await self._rd(ESRC_APT_PROPORTION_1BIT),
         )
+        saved = await self._read_codes()
         for lane, addr in enumerate(GEN_SAMPLE_CLK):
-            reg = f"GENERATOR_{lane}_SAMPLE_CLK_CONFIG"
-            walk = (*DIVIDE_WALK, _get(await self._rd(addr), reg, "SAMPLE_CLK_DIVIDE"))
+            reg = _gen_reg(lane)
+            walk = (*DIVIDE_WALK, saved[lane])
             reads = []
             for code in walk:
                 await self._wr(addr, _val(reg, SAMPLE_CLK_DIVIDE=code))
                 reads.append(_get(await self._rd(addr), reg, "SAMPLE_CLK_DIVIDE"))
             self.chk.ok("COND-DIVIDE-CSR", reads == list(walk), lane=lane, write=walk, read=reads)
+        for step, codes in (("distinct", DIVIDE_DISTINCT), ("restore", saved)):
+            await self._write_codes(codes)
+            reads = await self._read_codes()
+            self.chk.ok(
+                "COND-DIVIDE-CSR",
+                reads == list(codes),
+                lane="all",
+                step=step,
+                write=codes,
+                read=reads,
+            )
         await self._wr(ESRC_RING_OSC_ENABLE, ro_saved)
         ro_back = await self._rd(ESRC_RING_OSC_ENABLE) & RO_ENABLE_MASK
         self.chk.ctrl(
@@ -2079,6 +2104,17 @@ class sep_esrc_conditioning_matrix_rand_test(sep_base_test):
                 **{k.lower(): f"0x{x:x}" for k, x in keep.items()},
                 **{f"{k.lower()}_read": f"0x{x:x}" for k, x in kept.items()},
             )
+
+    async def _hold_trace(self, trace: list[tuple[bool, int]], run: list[bool]) -> None:
+        """(every lane enabled, strobe of ``esrc_decor_valid_o``) on every clk_i while ``run[0]``."""
+        dut = cocotb.top
+        while run[0]:
+            await RisingEdge(dut.clk_i)
+            await ReadOnly()
+            trace.append(
+                (self.rd(dut.esrc_ro_enable_o) == RO_ENABLE_ALL, self.rd(dut.esrc_decor_valid_o))
+            )
+        await NextTimeStep()
 
     async def _div_hold(self) -> None:
         """SAMPLE_CLK_DIV = DIV_HOLD for one byte period with every lane on, then restored.
@@ -2114,24 +2150,38 @@ class sep_esrc_conditioning_matrix_rand_test(sep_base_test):
             _val("DECORRELATOR_CTRL", BYPASS=bypass, SAMPLE_CLK_DIV=DIV_HOLD),
         )
         level_before = _get(await self._rd(ESRC_FIFO_STATUS), "FIFO_STATUS", "LEVEL")
+        trace: list[tuple[bool, int]] = []
+        run = [True]
+        task = cocotb.start_soon(self._hold_trace(trace, run))
         await self._wr(ESRC_RING_OSC_ENABLE, _val("RING_OSC_ENABLE"))
-        on = await self.setup.wait_probe(lambda: self.rd(dut.esrc_ro_enable_o) != 0, RO_OFF_CLKS)
-        t0 = self._now()
+        on = await self.setup.wait_probe(
+            lambda: self.rd(dut.esrc_ro_enable_o) == RO_ENABLE_ALL, RO_OFF_CLKS
+        )
         await ClockCycles(dut.clk_i, DIV_HOLD + 1 + DIV_HOLD_MARGIN)
-        held = self._now() - t0
+        run[0] = False
+        await task
+        held = sum(1 for all_on, _ in trace if all_on)
+        first_on = next((i for i, (all_on, _) in enumerate(trace) if all_on), 0)
+        strobes = [i - first_on for i, (_, strobe) in enumerate(trace) if strobe]
         rb_held = await self._rd(ESRC_DECORRELATOR_CTRL)
         level_after = _get(await self._rd(ESRC_FIFO_STATUS), "FIFO_STATUS", "LEVEL")
         self.chk.ctrl(
             "COND-DIV-HOLD",
-            lock == 0 and off is not None and on is not None and held >= DIV_HOLD + 1,
+            lock == 0
+            and off is not None
+            and on is not None
+            and held >= DIV_HOLD + 1
+            and len(strobes) == 1
+            and strobes[0] >= DIV_HOLD + 1,
             fips_lock=lock,
             off_clks=-1 if off is None else off,
             on_clks=-1 if on is None else on,
             held_clks=held,
+            strobe_clks=strobes,
             top_bit=DIV_HOLD_TOP_BIT,
         )
         grade("held", rb_held, DIV_HOLD)
-        self.chk.obs(
+        self.chk.info(
             "COND-DIV-CADENCE",
             div=f"0x{DIV_HOLD:x}",
             held_clks=held,
@@ -2393,15 +2443,21 @@ class sep_esrc_conditioning_matrix_rand_test(sep_base_test):
         """
         if await self._lanes_off(SAMPLE_CLK_ENABLE=0) is None:
             raise AssertionError(f"esrc_ro_enable_o not 0 bound={RO_OFF_CLKS}")
-        for k, (addr, code) in enumerate(zip(GEN_SAMPLE_CLK, codes)):
-            await self._wr(addr, _val(_gen_reg(k), SAMPLE_CLK_DIVIDE=code))
-        back = [
-            _get(await self._rd(a), _gen_reg(k), "SAMPLE_CLK_DIVIDE")
-            for k, a in enumerate(GEN_SAMPLE_CLK)
-        ]
+        await self._write_codes(codes)
+        back = await self._read_codes()
         if check:
             self.chk.ctrl("COND-PERIOD-ABS-CODE", back == list(codes), codes=back)
         return back
+
+    async def _write_codes(self, codes) -> None:
+        for k, (addr, code) in enumerate(zip(GEN_SAMPLE_CLK, codes)):
+            await self._wr(addr, _val(_gen_reg(k), SAMPLE_CLK_DIVIDE=code))
+
+    async def _read_codes(self) -> list[int]:
+        return [
+            _get(await self._rd(a), _gen_reg(k), "SAMPLE_CLK_DIVIDE")
+            for k, a in enumerate(GEN_SAMPLE_CLK)
+        ]
 
     async def _period_divided(self, div: int, code: int) -> None:
         """CHK-COND-PERIOD-ABS with SAMPLE_CLK_DIVIDE = ``code`` on every lane.
@@ -2686,29 +2742,26 @@ class sep_esrc_conditioning_matrix_rand_test(sep_base_test):
         self.noise.set_lanes([Stuck(0)] * NUM_LANES)
         t_ctrl_strobes = -(-t_ctrl // self._period())
         strobes = max(WINDOW, t_ctrl_strobes) + HT_OFF_EXTRA_STROBES
-        mark = self.noise.mark()
-        try:
-            await self.noise.wait_words(strobes, (strobes + WINDOW) * self._period())
-        except EsrcStrobeTimeout as exc:
+        samples = await self._strobe_bytes(strobes)
+        if len(samples) < strobes:
             self.chk.ok(
                 "COND-HT-OFF",
                 False,
                 bypass=bypass,
                 ht_status_before=f"0x{s_before:02x}",
                 reason="timeout:strobes",
-                missing=exc.missing,
-                bound=exc.bound,
+                missing=strobes - len(samples),
             )
             return
-        words = self.noise.words_since(mark)
+        zero_run = max(accumulate(samples, lambda n, v: 0 if v else n + 1, initial=0))
         s_after = _get(
             await self._rd(ESRC_HEALTH_TEST_STATUS), "HEALTH_TEST_STATUS", "HEALTH_STATUS"
         )
         self.chk.ctrl(
             "COND-HT-OFF",
-            bypass == 1 and words >= max(WINDOW, t_ctrl_strobes),
+            bypass == 1 and zero_run >= max(WINDOW, t_ctrl_strobes),
             bypass=bypass,
-            words=words,
+            zero_strobes=zero_run,
             wait_strobes=strobes,
             t_ctrl_strobes=t_ctrl_strobes,
             window=WINDOW,
@@ -2723,7 +2776,7 @@ class sep_esrc_conditioning_matrix_rand_test(sep_base_test):
             t_ctrl_clk=t_ctrl,
             t_ctrl_strobes=t_ctrl_strobes,
             wait_strobes=strobes,
-            words=words,
+            zero_strobes=zero_run,
         )
 
     # --- whitener and pass-through leg ---------------------------------------------
@@ -2977,25 +3030,29 @@ class sep_esrc_conditioning_matrix_rand_test(sep_base_test):
                     f"in={got_in}/{want_in},out={got_out}/{'|'.join(map(str, want_out))},"
                     f"pending={pending}"
                 )
+        out_clks = [busy for busy, out, *_ in tr if out]
+        out_idle = out_clks.count(0)
         self.chk.ctrl(
             "COND-SHA-STATUS-READS",
-            busy_graded >= 1 and in_graded >= 1,
+            len(out_clks) >= DIGEST_WORDS and busy_graded >= 1 and in_graded >= 1,
             reads=len(reads),
             graded=graded,
             busy_graded=busy_graded,
             in_nonzero_graded=in_graded,
+            output_clks=len(out_clks),
             out_nonzero_graded=out_graded,
             quiet_clock="none" if q0 is None else q0,
             anchor_clock="none" if a is None else a,
         )
         self.chk.ok(
             "COND-SHA-STATUS-READS",
-            graded > 0 and not errors,
+            graded > 0 and not errors and out_idle == 0,
             reads=len(reads),
             graded=graded,
             input_count_q0="none" if q0 is None else tr[q0][2],
             expected_input_count_q0=want_q0,
             mismatches=len(errors),
+            output_clks_not_busy=out_idle,
             first_errors=errors[:4],
             values=[f"0x{v:x}" for v in reads],
         )
