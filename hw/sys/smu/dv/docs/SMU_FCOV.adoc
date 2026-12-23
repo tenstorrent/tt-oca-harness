@@ -375,6 +375,15 @@ updates, so the value is staged with the override off and released with it
 still on; `smu_jtag_reset_override_test` follows that order and walks all
 four cells.
 
+The points and `cg_ic_reset_ext` sample the external slice after its debug-level
+gate. `stap_smc` gates this slice (`JTAG_IC_RESET_EXT_GATE` of
+`smu_pkg::DefaultCfg`), so the cells with the override set need `stap_smc` open.
+`stap_smc` also gates the fuse, warm and subsystem overrides of the SMC slice, and
+`stap_sep` gates each override of the SEP slice. The cool and cold overrides have
+no gate. <<sec-026-smu_ic_reset_smc_multi_domain_test,`smu_ic_reset_smc_multi_domain_test`>>
+grades the gate of the fuse and warm overrides, and
+<<sec-234-smu_ic_reset_gate_test,`smu_ic_reset_gate_test`>> grades the others.
+
 ==== `smu_alias_fcov`
 
 *Description*: SEP traffic in SMC's global window takes the dedicated
@@ -627,7 +636,7 @@ Every group quotes the draw of its owning entry in its `*Class*` line and carrie
 
 ==== `smu_ic_reset_domain_cg`
 
-*Description*: Each of the SS cold and SS warm IC_RESET domains of the SMC slice is asserted and released alone, in each walk order, and the domains outside it stay intact.
+*Description*: Each of the SS cold and SS warm IC_RESET domains of the SMC slice is asserted and released alone, in each walk order, and the domains outside it stay intact. The `stap_smc` debug level gates both domains, and the owner runs with it open.
 
 *Tool*: Verilator and VCS. *Class*: planned (owner `smu_ic_reset_ss_domain_matrix_test` is a planned upgrade of an existing Phase 2 entry; no sampler exists). The owner's draw (RAND-REP): "the order in which the two one-domain subsets, SS_COLD0 and SS_WARM0 (the two SS domains of the SMC slice that the walk exercises), are walked, each asserted and released alone and checked against the four scalar overrides and the other SS override as the walk checks them (`CHK-IC-SS-COLD`, `CHK-IC-SS-WARM`, `CHK-IC-SS-EXCL`); the two-domain subset is not drawn, because both SS overrides asserted at once is a leg this entry's checkers do not have (they grade one SS override at a time with the other idle), and the fuse, warm, cool and cold scalar ports stay with `smu_ic_reset_smc_multi_domain_test`".
 

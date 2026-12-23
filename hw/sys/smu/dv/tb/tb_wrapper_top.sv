@@ -174,6 +174,8 @@ module smu_wrapper_uvm_top
         .u_sep_lifecycle_ctrl.feat_ctrl_o);
   assign lcc_dbg_disable_o    = 16'(u_dut.u_smu.u_sep_dtp_wrap.sep_dbg_disable);
   assign lcc_dbg_disable_smc_jtag2axi_o = u_dut.u_smu.u_sep_dtp_wrap.sep_dbg_disable.smc_jtag2axi;
+  assign lcc_dbg_disable_stap_smc_o = u_dut.u_smu.u_sep_dtp_wrap.sep_dbg_disable.stap_smc;
+  assign lcc_dbg_disable_stap_sep_o = u_dut.u_smu.u_sep_dtp_wrap.sep_dbg_disable.stap_sep;
   assign dtp_smc_dbg_aw_valid_o = u_dut.u_smu.dtp_axi_smc_dbg_req.aw_valid;
   assign dtp_smc_dbg_w_valid_o  = u_dut.u_smu.dtp_axi_smc_dbg_req.w_valid;
   assign dtp_smc_dbg_ar_valid_o = u_dut.u_smu.dtp_axi_smc_dbg_req.ar_valid;
