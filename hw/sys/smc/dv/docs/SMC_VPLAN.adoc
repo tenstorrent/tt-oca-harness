@@ -58827,7 +58827,7 @@ draws nothing from the seed.
 
 *Test Coverage*:
 
-* `dfx_ctrl_status.rdl` `DEBUG_CTRL.cg_en` and `force_clk_en`: with `cg_en` 1 and `force_clk_en` 0 a read of `Scratch` and of `Trdstimpl` answers SLVERR (`CHANGELOG.md`: DFD register accesses with the clock stopped "now get SLVERR") with 0xBADCAB1E in the low 32 bits, and a write of `Scratch` answers SLVERR and leaves the word; with `force_clk_en` 1 the reads return the held words OKAY and a write takes; with `cg_en` 0 the read answers OKAY with that word.
+* `dfx_ctrl_status.rdl` `DEBUG_CTRL.cg_en` and `force_clk_en`: with `cg_en` 1 and `force_clk_en` 0 a read of `Scratch` and of `Trdstimpl` answers SLVERR (`CHANGELOG.md`: DFD register accesses with the clock stopped "now get SLVERR") with 0xBADCAB1E, in both 32-bit halves of the 64-bit `Scratch` (`fabric.adoc`: the CLA register window has a 32-bit data bus, so a 64-bit access is two 32-bit accesses), and a write of `Scratch` answers SLVERR and leaves the word; with `force_clk_en` 1 the reads return the held words OKAY and a write takes; with `cg_en` 0 the read answers OKAY with that word.
 * With `DEBUG_CTRL` 0 (`cg_en` 0, `force_clk_en` 0), the CLA is armed, a relation value is found that sets `CDbgEapStatus.Node0Eap0`, and `CDbgClaTimestamp` is polled until it changes; `force_clk_en` is then set and the pair is quieted, cleared, fired again and the timestamp polled again.
 * `dfd_cla.rdl` `CDbgClaCtrlStatus.EnableCla` and `ClaLock`: with the pair on its quiet relation and cleared, `EnableCla` is written 0 and the activating relation selected; the status is read eight times. `EnableCla` is written 1 and the status polled. The pair is quieted and cleared and the status read eight times on the quiet relation, `ClaLock` written 1 with `EnableCla` 1, then `EnableCla` written 0 in a word that also moves `ClaChainLoopDelay` off its reset; the control register is read back and the activating relation selected again.
 
@@ -58841,7 +58841,7 @@ Drive `smc_dfd_clock_gate_access_test_seq`. Each checker below is a named compar
 [cols="1,2",options="header",]
 |===
 |Checker |Description
-|`CHK-DFD-CG-EN-GATED-ACCESS` |With `cg_en` 1 and `force_clk_en` 0 the `Scratch` and `Trdstimpl` reads answer SLVERR with 0xBADCAB1E in the low 32 bits and the `Scratch` write answers SLVERR; with `force_clk_en` 1 the reads answer OKAY with the words held before the gate, so the refused write took no effect, and a write reads back; with `cg_en` 0 the read answers OKAY with that word. Another response from a gated access, another low word, or any other response or word on the other legs fails it. The upper half of the 64-bit read is logged as `OBS-DFD-GATED-ANSWER`
+|`CHK-DFD-CG-EN-GATED-ACCESS` |With `cg_en` 1 and `force_clk_en` 0 the `Scratch` and `Trdstimpl` reads answer SLVERR with 0xBADCAB1E, `Scratch` in both 32-bit halves, and the `Scratch` write answers SLVERR; with `force_clk_en` 1 the reads answer OKAY with the words held before the gate, so the refused write took no effect, and a write reads back; with `cg_en` 0 the read answers OKAY with that word. Another response from a gated access, another word in either half, or any other response or word on the other legs fails it
 |`CHK-DFD-CLOCK-RUNS-UNFORCED` |With `DEBUG_CTRL` 0 a relation value sets `Node0Eap0` and `CDbgClaTimestamp` changes within 64 polls; with `force_clk_en` 1 the quiet relation holds the cleared status at 0 over 8 reads, the activating relation sets it within 4 polls, and the timestamp changes within 64 polls. A pair that never sets, a timestamp that holds, or a status that sets on the quiet relation fails it
 |`CHK-CLA-ENABLE-CLA-GATES` |With `EnableCla` 0 the cleared status stays 0 over 8 reads with the activating relation selected; with `EnableCla` 1 it sets within 4 polls; quieted and cleared again it stays 0 over 8 reads on the quiet relation, so a later 1 is a new event; after `ClaLock` 1 a write of `EnableCla` 0 carrying a moved `ClaChainLoopDelay` reads back that delay with `EnableCla` 1 and `ClaLock` 1, so the write landed and the enable held, and the status sets again within 4 polls. The counter 0 and timestamp words across the gated window are logged, not compared
 |===
@@ -58849,7 +58849,7 @@ Drive `smc_dfd_clock_gate_access_test_seq`. Each checker below is a named compar
 
 *Pass Criteria*: `CHK-CLA-ENABLE-CLA-GATES`, `CHK-DFD-CG-EN-GATED-ACCESS`, `CHK-DFD-CLOCK-RUNS-UNFORCED` hold after their compares and every sequence assert holds. Enrolled in: `all`, `hosted`.
 
-*Scope limit*: `dfx_ctrl_status.rdl` gives the read word of a gated access, not the upper half of a 64-bit read, which is logged. The clock running while the SMC is in reset is not observed. `ClaLock` latches for the rest of the simulation, so its leg runs last.
+*Scope limit*: The word in the upper half of the gated 64-bit read rests on two sentences together: `dfx_ctrl_status.rdl` gives the word of a gated access, and `fabric.adoc` makes a 64-bit access to the CLA window two 32-bit accesses. The clock running while the SMC is in reset is not observed. `ClaLock` latches for the rest of the simulation, so its leg runs last.
 '''''
 
 [[sec-592-smc_dfd_cla_match_event_rules_test]]
