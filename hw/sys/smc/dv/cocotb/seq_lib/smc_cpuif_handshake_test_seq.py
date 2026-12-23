@@ -36,7 +36,7 @@ traffic never reaches these three parts of that interface:
   hold BREADY and RREADY low on SEP_IN, but the interconnect in front of each
   block buffers responses and keeps the block's own ready high until that
   buffer is full. So each block takes sixteen writes and then sixteen reads
-  outstanding against a hold of 32 clocks from the start of the group. At SEP_IN
+  outstanding against a hold of 128 clocks from the start of the group. At SEP_IN
   a response has to be seen waiting on the low ready with more than two requests
   of its direction accepted behind it. Behind `smc_misc_wrap` and behind the
   straps window the path buffers more than that and the block's ready is never
@@ -127,9 +127,10 @@ _AW_FIRST_BLOCKS = frozenset({"cpu_ctrl", "zeroer_ctrl"})
 # Cycles each profiled channel is held back. Enough for the front end to
 # register the leading channel before the trailing one arrives, and for the
 # response to sit on a low ready for several cycles. The ready hold runs from the
-# start of the group, not from each response.
+# start of the group, not from each response, so it has to outlast the path to the
+# slowest block: the first response of the AVSBus block takes about 50 clocks.
 _SKEW = 4
-_READY_HOLD = 32
+_READY_HOLD = 128
 # Responses queued behind a held ready. The block keeps two in flight and the
 # interconnect in front of it buffers more, so a shallow group is absorbed
 # before the block's own ready ever drops; this is deep enough to fill both.
