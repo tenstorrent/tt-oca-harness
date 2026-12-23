@@ -18,8 +18,9 @@ here as the sequence's own field table (`CMD_ATTR`, `TID`, `DEV_INDEX`,
 layout in its own descriptor macros.
 
 Nothing on the single build answers that address, so the header is not
-acknowledged. The response descriptor's `ERR_STATUS` reports an address NACK
-as 0x5 and its `TID` echoes the command's. On I3C0 the bench also sees the
+acknowledged. The response descriptor of the MIPI I3C HCI specification,
+version 1.2 (Table 146), holds `ERR_STATUS` in bits [31:28], where 0x5 is an address NACK, and in bits
+[27:24] the `TID` of the command it answers. On I3C0 the bench also sees the
 pad: the controller has to drive SDA low at least once during the transfer.
 
 The I3C0 leg also samples the wrapper's pad-enable gates on every peripheral
@@ -88,7 +89,8 @@ CMD_DEV_INDEX_SHIFT = 16
 CMD_DTT_SHIFT = 23
 CMD_WROC = 1 << 30
 CMD_TOC = 1 << 31
-#: HCI response descriptor: ERR_STATUS[31:28], TID[27:24]; 0x5 is an address NACK.
+#: MIPI I3C HCI v1.2 response descriptor (Table 146): ERR_STATUS[31:28], TID[27:24];
+#: ERR_STATUS 0x5 is an address NACK.
 RESP_ERR_SHIFT = 28
 RESP_TID_SHIFT = 24
 ERR_NACK = 0x5
