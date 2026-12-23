@@ -26399,7 +26399,7 @@ are testbench pins into the bound `smc_cpu_mem_dv` collateral, not product ports
 
 *Randomization*: RAND-REP; the seed draws the inject pin armed first (`tb_cpu_ecc_inject_sbe` or
 `tb_cpu_ecc_inject_dbe`, the other pin armed second while the fill is in flight), the arm point
-against the counted reads (before the boot release or after the first counted read), the fire count
+against the counted bank 0 reads (before the boot release or after the first counted read), the fire count
 at which the first pin is cleared (1 to 3) and whether four 8-byte SEP_IN reads of bank 0 through
 the SPM window join the hold half (those reads are stimulus of the hold half only, issued on the
 existing SEP_IN driver once the `RECOVERY` wait has counted the core's fetches past the clear, so
@@ -26417,7 +26417,7 @@ firmware tier; 3 seeds per regression (`reseed = 3`).
 *Test Coverage*:
 
 * ECC SBE/DBE inject hooks on scratch bank0.
-* DEFENDS: with inject armed, a real scratch bank0 read advances tb_cpu_ecc_inject_fire_count via DUT cpu_scratch0_inject_fire; clearing inject holds that counter while further scratch reads are still arriving. The claim is the contrast between those two halves of the run -- the hold on its own is true for every DUT state, because both inject pins are TB inputs and both are 0.
+* DEFENDS: with inject armed, a real scratch bank0 read advances tb_cpu_ecc_inject_fire_count via DUT cpu_scratch0_inject_fire; clearing inject holds that counter while further bank 0 reads are still arriving. Every read count of the leaf is the bank 0 counter of `tb_cpu_scratch_bank_read_count`, since a read of any other bank cannot fire the hook. The claim is the contrast between those two halves of the run -- the hold on its own is true for every DUT state, because both inject pins are TB inputs and both are 0.
 * DOES NOT DEFEND: Rocket ECC syndrome CSR / precise RAS recovery FW policy. Nor any DUT SECDED behaviour: the hook counts qualifying reads and corrupts no data -- there is no force on the macro response in this bench.
 
 *Test Procedure*:
@@ -26425,7 +26425,7 @@ firmware tier; 3 seeds per regression (`reseed = 3`).
 The inject pins arm a hook in the bound DV memory collateral that counts
 qualifying bank0 reads; the hook writes nothing into DUT state and forces no
 DUT signal. The claim is scored on the hook's own fire counter against the
-CPU's real scratch reads, so no DUT SECDED behaviour is claimed here -- the
+CPU's real bank 0 reads, so no DUT SECDED behaviour is claimed here -- the
 stored-codeword vehicles `smc_ecc_codeword_sec_test` and
 `smc_ecc_codeword_ded_test` carry that.
 
@@ -26437,9 +26437,9 @@ Drive `smc_ecc_fault_inject_test_seq`. Each checker below is a named compare the
 [cols="1,2",options="header",]
 |===
 |Checker |Description
-|`CHK-ECC-INJECT` |Emitted only after three asserted compares on `tb_cpu_ecc_inject_fire_count`: it advanced while the drawn first pin was armed, up to the drawn clear count, held while both inject pins were clear across further scratch reads (and the drawn SEP_IN reads of bank 0), and advanced again while the second pin was armed (`smc_ecc_fault_inject_test_seq.py`); any of the three failing fails the run before the token
+|`CHK-ECC-INJECT` |Emitted only after three asserted compares on `tb_cpu_ecc_inject_fire_count`: it advanced while the drawn first pin was armed, up to the drawn clear count, held while both inject pins were clear across further bank 0 reads (and the drawn SEP_IN reads of bank 0), and advanced again while the second pin was armed (`smc_ecc_fault_inject_test_seq.py`); any of the three failing fails the run before the token
 |`CHK-ECC-INJECT-NO-DUT-SECDED` |Carries no compare of its own: a scope statement that this leaf proves the inject hook and its enable gating, not the DUT's SECDED detector, which `smc_ecc_codeword_corrupt_test` covers
-|`CHK-ECC-INJECT-RECOVERY` |Reports both halves of the contrast: the armed advance and the cleared hold, with the scratch-read counts they were taken over (the `RECOVERY` wait counts the core's fetches before any drawn SEP_IN read is issued), and whether the drawn SEP_IN reads of bank 0, issued afterwards with the fire count read across them (printed, not compared: with both inject pins at 0 it cannot move), were counted
+|`CHK-ECC-INJECT-RECOVERY` |Reports both halves of the contrast: the armed advance and the cleared hold, with the bank 0 read counts they were taken over (the `RECOVERY` wait counts the core's fetches before any drawn SEP_IN read is issued), and whether the drawn SEP_IN reads of bank 0, issued afterwards with the fire count read across them (printed, not compared: with both inject pins at 0 it cannot move), were counted
 |===
 
 
