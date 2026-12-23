@@ -41475,7 +41475,7 @@ module sep_fcov (
   localparam logic [31:0] KmHmacBase =
       32'(key_manager_addrmap_pkg::KEY_MANAGER_HMAC_WRAPPER_KEY_BASE_ADDR);
   localparam logic [31:0] KmAbrBase = 32'(key_manager_addrmap_pkg::KEY_MANAGER_ABR_WRAPPER_KEY_BASE_ADDR);
-  // VROM window base (hw/ip/key_manager/doc/architecture.adoc:679-680).
+  // VROM window base (hw/ip/key_manager/doc/architecture.adoc:683-684).
   localparam logic [31:0] KmVromBase = 32'h1000_0000;
   // KMCSR registers.
   localparam logic [31:0] KmCsrVersion =
@@ -43359,7 +43359,7 @@ module sep_fcov (
             u_sep_km_kpv_slot_cg.sample(5'd5, 16'd4);
           // A key write lands in a free or read-locked slot and is refused
           // with SLVERR, storage unchanged, in a both-locked, sealed or
-          // retired slot (hw/ip/key_manager/doc/architecture.adoc:421-459).
+          // retired slot (hw/ip/key_manager/doc/architecture.adoc:425-463).
           // A key access during an erase of the slot has no defined outcome
           // and fills no cell.
           if (!pre_c[2] && ((st inside {3'd0, 3'd2}) ? kw_lands :
@@ -43588,7 +43588,7 @@ module sep_fcov (
             if (st == 3'd4 && (kr_resp == KmOkay)) u_sep_km_kpv_slot_cg.sample(5'd7, 16'd1);
             // A key read answers OKAY in a free, write-locked or sealed slot
             // and SLVERR with data 0 in a read-locked, both-locked or retired
-            // slot (hw/ip/key_manager/doc/architecture.adoc:421-459). A key
+            // slot (hw/ip/key_manager/doc/architecture.adoc:425-463). A key
             // access during an erase of the slot has no defined outcome and
             // fills no cell.
             if (!pre_c[2] && ((st inside {3'd0, 3'd1, 3'd4}) ? (kr_resp == KmOkay) :
@@ -45277,7 +45277,7 @@ module sep_fcov (
         if ((km_wp_in_d != 5'd0) && (km_mbx_in_depth_i === km_wp_in_d))
           u_sep_km_vault_wipe_cg.sample(5'd3, 16'd2);
         // The pulse clears KEY_VALID of every accelerator sideload register
-        // block (hw/ip/key_manager/doc/architecture.adoc:511-515): at least
+        // block (hw/ip/key_manager/doc/architecture.adoc:515-519): at least
         // one KEY_VALID bit set before the wipe, and every bit 0 after it.
         if ((km_wp_valid != 8'h00) && !$isunknown(km_wp_valid) && (km_key_valid_i === 8'h00))
           u_sep_km_vault_wipe_cg.sample(5'd3, 16'd3);

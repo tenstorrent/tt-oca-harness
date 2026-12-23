@@ -8,8 +8,9 @@ import logging
 import os
 
 import cocotb
+import entropy_source_reg as reg
 from cocotb.clock import Clock
-from cocotb.triggers import ClockCycles, FallingEdge, RisingEdge
+from cocotb.triggers import ClockCycles, FallingEdge, ReadOnly, RisingEdge
 from models.entropy_noise_model import EntropyNoiseModel
 from ocah_axi_vip import OcahAxiLiteMasterAgent
 
@@ -21,6 +22,45 @@ def random_seed() -> int:
     return int(os.environ.get("RANDOM_SEED", "1"), 0)
 
 
+def reg_field(fields: tuple, name: str, value: int) -> int:
+    lsb, msb = next((f[1], f[2]) for f in fields if f[0] == name)
+    return (value >> lsb) & ((1 << (msb - lsb + 1)) - 1)
+
+
+def reg_pack(fields: tuple, **values: int) -> int:
+    word = 0
+    for name, value in values.items():
+        lsb, msb = next((f[1], f[2]) for f in fields if f[0] == name)
+        assert 0 <= value < 1 << (msb - lsb + 1), (name, value)
+        word |= value << lsb
+    return word
+
+
+def reg_bit(fields: tuple, name: str) -> int:
+    """Return the in-place mask of a register field."""
+    return reg_field(fields, name, -1) << next(f[1] for f in fields if f[0] == name)
+
+
+def _tagged(tag: str, name: str, ok: bool, contract: str, values: dict) -> None:
+    detail = " ".join(f"{key}={value}" for key, value in values.items())
+    if not ok:
+        raise AssertionError(f"{tag}-{name} FAIL: {contract} {detail}")
+    cocotb.log.info("%s-%s PASS: %s %s", tag, name, contract, detail)
+
+
+def chk(name: str, ok: bool, contract: str, **values) -> None:
+    """Raise on a failed check, else log the positive CHK line with the graded values."""
+    _tagged("CHK", name, ok, contract, values)
+
+
+def ctrl(name: str, ok: bool, contract: str, **values) -> None:
+    """Raise on a failed precondition, else log the positive CTRL line."""
+    _tagged("CTRL", name, ok, contract, values)
+
+
+ALL_LANES = reg_field(reg.ENTROPY_SOURCE_RING_OSC_ENABLE_REG_FIELDS, "ENABLE", -1)
+
+
 class EntropySourceTb:
     """Clock/reset, AXI4-Lite, and deterministic leaf-harness helpers."""
 
@@ -29,16 +69,13 @@ class EntropySourceTb:
         self.log = logging.getLogger(f"cocotb.tb.{name}")
         self.agent = None
         self.seq = None
+        self.noise = EntropyNoiseModel()
+        self.noise.configure("unbiased", seed_base=random_seed())
 
     def _initialize_inputs(self) -> None:
         dut = self.dut
         dut.rst_n.value = 0
         dut.rosc_sample_clk.value = 0
-        dut.dut_entropy_inject_enable.value = 0
-        dut.dut_entropy_inject_valid.value = 0
-        dut.dut_entropy_inject_data.value = 0
-        dut.dut_entropy_inject_uncompressed.value = 0
-        dut.dut_generator_fault_inject.value = 0
         dut.dut_fifo_access_en.value = 1
         dut.dut_rosc_noise_inject_enable.value = 1
         dut.dut_rosc_noise_inject.value = 0
@@ -49,6 +86,7 @@ class EntropySourceTb:
         dut.fifo_wdata.value = 0
         dut.fifo_churn_enable.value = 0
         dut.fifo_pointer_fault_inject.value = 0
+        dut.fifo_wptr_inverted_hold.value = 0
 
         dut.health_entropy.value = 0
         dut.health_valid.value = 0
@@ -86,11 +124,97 @@ class EntropySourceTb:
         dut.tune_health_error.value = 0
 
     async def _drive_rosc_noise(self) -> None:
-        noise = EntropyNoiseModel()
-        noise.configure("unbiased", seed_base=random_seed())
         while True:
             await FallingEdge(self.dut.clk)
-            self.dut.dut_rosc_noise_inject.value = noise.step_all()
+            self.dut.dut_rosc_noise_inject.value = self.noise.step_all()
+
+    def set_noise(self, mode) -> None:
+        """Select the noise-lane modes; the lane driver takes them from its next step."""
+        self.noise.configure(mode, seed_base=random_seed())
+
+    async def _count_detune_edges(self, edges: list[int]) -> None:
+        previous = None
+        while True:
+            await RisingEdge(self.dut.clk)
+            await ReadOnly()
+            current = int(self.dut.dut_rosc_noise_detune.value)
+            if previous is not None:
+                for lane in range(len(edges)):
+                    edges[lane] += ((current ^ previous) >> lane) & 1
+            previous = current
+
+    def count_detune_edges(self) -> list[int]:
+        """Return per-lane counts of rosc_ctrl_o noise-detune changes, updated every clk_i."""
+        edges = [0] * EntropyNoiseModel.MAX_LANES
+        cocotb.start_soon(self._count_detune_edges(edges))
+        return edges
+
+    async def configure_fast_path(
+        self,
+        *,
+        downsample: int = 0,
+        bypass_compressor: bool = True,
+        fifo_enable: bool = True,
+        health_enable: int = 0,
+        repetition_limit: int = 25,
+        autotune: bool = False,
+        module_enable: bool = True,
+        decorrelator_bypass: bool = True,
+        decorrelator_div: int = 0,
+        window_size: int = 4,
+    ) -> int:
+        """Program the production DUT for a short simulation cadence; return the CTRL value.
+
+        Every lane samples the bench sample clock undivided. The source and the division
+        change while the generators are disabled (architecture.adoc, Noise Generation).
+        """
+        seq = self.seq
+        ctrl_fields = reg.ENTROPY_SOURCE_CTRL_REG_FIELDS
+        osc_enable = reg.ENTROPY_SOURCE_RING_OSC_ENABLE_REG_FIELDS
+        await seq.write(reg.CTRL_REG_ADDR, reg_pack(ctrl_fields, BYPASS_ENTROPY_COMPRESSOR=1))
+        await seq.write(
+            reg.HEALTH_TEST_WINDOW_SIZE_REG_ADDR,
+            reg_pack(reg.ENTROPY_SOURCE_HEALTH_TEST_WINDOW_SIZE_REG_FIELDS, SIZE=window_size),
+        )
+        await seq.write(
+            reg.HEALTH_TEST_CTRL_REG_ADDR,
+            reg_pack(
+                reg.ENTROPY_SOURCE_HEALTH_TEST_CTRL_REG_FIELDS,
+                ENABLE=health_enable,
+                REPETITION_LIMIT=repetition_limit,
+            ),
+        )
+        await seq.write(reg.RING_OSC_ENABLE_REG_ADDR, 0)
+        await seq.write(reg.RING_OSC_CTRL_REG_ADDR, 0)
+        for lane in range(ALL_LANES.bit_length()):
+            await seq.write(getattr(reg, f"GENERATOR_{lane}_SAMPLE_CLK_CONFIG_REG_ADDR"), 0)
+        await seq.write(reg.RING_OSC_ENABLE_REG_ADDR, reg_pack(osc_enable, ENABLE=ALL_LANES))
+        await seq.write(
+            reg.DECORRELATOR_CTRL_REG_ADDR,
+            reg_pack(
+                reg.ENTROPY_SOURCE_DECORRELATOR_CTRL_REG_FIELDS,
+                BYPASS=ALL_LANES if decorrelator_bypass else 0,
+                SAMPLE_CLK_DIV=decorrelator_div,
+            ),
+        )
+        await seq.write(
+            reg.DECORRELATOR_MASK_REG_ADDR,
+            reg_field(reg.ENTROPY_SOURCE_DECORRELATOR_MASK_REG_FIELDS, "ENTROPY_BYTE_MASK", -1),
+        )
+        await seq.write(
+            reg.FIFO_CTRL_REG_ADDR,
+            reg_pack(reg.ENTROPY_SOURCE_FIFO_CTRL_REG_FIELDS, ENABLE=int(fifo_enable)),
+        )
+        ctrl = reg_pack(
+            ctrl_fields,
+            MODULE_ENABLE=int(module_enable),
+            AUTOTUNE_ENABLE=int(autotune),
+            BYPASS_ENTROPY_COMPRESSOR=int(bypass_compressor),
+            DOWNSAMPLE_RATE=downsample,
+            SHA256_WHITENING_ENABLE=1,
+        )
+        await seq.write(reg.CTRL_REG_ADDR, ctrl)
+        return ctrl
 
     async def start(self, *, disable_dut: bool = True) -> None:
         self._initialize_inputs()
@@ -117,34 +241,21 @@ class EntropySourceTb:
         self.dut.rst_n.value = 1
         await ClockCycles(self.dut.clk, 5)
         if disable_dut:
-            await self.seq.write(0x4, 0x10000000)
-
-    async def pulse(self, signal, cycles: int = 1) -> None:
-        signal.value = 1
-        await ClockCycles(self.dut.clk, cycles)
-        await FallingEdge(self.dut.clk)
-        signal.value = 0
-
-    async def fifo_push_word(self, value: int) -> None:
-        await RisingEdge(self.dut.clk)
-        self.dut.fifo_wdata.value = value
-        self.dut.fifo_push.value = 1
-        await RisingEdge(self.dut.clk)
-        await FallingEdge(self.dut.clk)
-        self.dut.fifo_push.value = 0
-
-    async def fifo_pop_word(self) -> int:
-        value = int(self.dut.fifo_rdata.value)
-        await self.pulse(self.dut.fifo_pop)
-        return value
-
-    async def health_word(self, value: int) -> None:
-        await RisingEdge(self.dut.clk)
-        self.dut.health_entropy.value = value
-        self.dut.health_valid.value = 1
-        await RisingEdge(self.dut.clk)
-        await FallingEdge(self.dut.clk)
-        self.dut.health_valid.value = 0
+            await self.seq.write(
+                reg.CTRL_REG_ADDR,
+                reg_pack(reg.ENTROPY_SOURCE_CTRL_REG_FIELDS, SHA256_WHITENING_ENABLE=1),
+            )
 
 
-__all__ = ["CLK_PERIOD_NS", "EntropySourceTb", "random_seed"]
+__all__ = [
+    "ALL_LANES",
+    "CLK_PERIOD_NS",
+    "ROSC_SAMPLE_PERIOD_NS",
+    "EntropySourceTb",
+    "chk",
+    "ctrl",
+    "random_seed",
+    "reg_bit",
+    "reg_field",
+    "reg_pack",
+]

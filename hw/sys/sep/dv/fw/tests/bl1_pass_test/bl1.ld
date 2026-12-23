@@ -31,7 +31,9 @@
  *
  * .text.init comes first: _start lives there.
  *
- * The image is a multiple of 4 bytes (the copy width).
+ * The image is a multiple of 8 bytes. The manifest packer places payload
+ * images at 8-byte-aligned offsets, so only then can BL1 end at an 8-aligned
+ * offset in a payload whatever its code size.
  */
 
 OUTPUT_ARCH("riscv")
@@ -54,7 +56,7 @@ SECTIONS {
         *(.text.init)
         *(.text)
         *(.text.*)
-        . = ALIGN(4);
+        . = ALIGN(8);
     } > iccm
 
     /*=====================================================================
@@ -72,7 +74,7 @@ SECTIONS {
         *(.data.*)
         *(.sdata)
         *(.sdata.*)
-        . = ALIGN(4);
+        . = ALIGN(8);
         __data_end = .;
     } > dccm AT> iccm
     __data_load_start = LOADADDR(.data);

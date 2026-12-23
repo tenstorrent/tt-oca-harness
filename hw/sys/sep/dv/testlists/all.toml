@@ -1100,6 +1100,17 @@ tests = [
     "sep_rom_bl1_sram_boot_test",
     "sep_rom_stack_top_pass_test",
     "sep_rom_stack_top_mismatch_test",
+    "sep_rom_runtime_init_data_fail_test",
+    "sep_rom_runtime_init_bss_fail_test",
+    "sep_rom_sha_kat_mismatch_test",
+    "sep_rom_sha_kat_timeout_test",
+    "sep_rom_self_hash_mismatch_test",
+    "sep_rom_boot_state_enroll_fail_test",
+    "sep_rom_fuse_lock_confirm_fail_test",
+    "sep_rom_stack_canary_corrupt_test",
+    "sep_rom_smc_scratch_mismatch_test",
+    "sep_rom_demotion_unvalidated_hash_test",
+    "sep_rom_demotion_unvalidated_signature_test",
 ]
 
 [[groups]]

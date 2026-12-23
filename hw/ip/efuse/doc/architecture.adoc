@@ -92,7 +92,7 @@ access features.
 |Feature |Description
 |Capacity |Set by the `SHADOW_REG_BITS` parameter (default 8192): 2048 bits (64 × 32-bit words) in the SMC and 8192 bits (256 × 32-bit words) in the SEP. The SMC can add a second shadow register file of `SUPPLEMENTARY_FUSE_WORDS` words for the optional supplementary fuse region (<<efuse-supplementary-fuses>>)
 |Initialization |Automatic boot-time loading via Fuse Sense FSM
-|Access Before Sensing |Until fuse sensing completes, an access to the shadow map completes with SLVERR and read data `0xBADCAB1E` and changes no shadow word; with security disable asserted, accesses are taken at once
+|Access Before Sensing |Until fuse sensing completes, an access to the shadow map completes with SLVERR and read data `0xBADCAB1E` and changes no shadow word; with security disable asserted, accesses are taken at once. Sensing loads the lock words first, so once they are loaded an access that a lock blocks also raises the locked-field access interrupt, which an access refused only for sensing does not
 |Access Control |Multi-tier hardware and software lock mechanisms
 |Data Consistency |Maintains synchronization with underlying OTP storage upon each power-on reset
 |=====================================================================================

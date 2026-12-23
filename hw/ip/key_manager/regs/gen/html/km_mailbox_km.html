@@ -23,7 +23,7 @@
 <h3 id="KM_WRITE_DATA">KM_WRITE_DATA</h3>
 <table>
 <tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
-<tr><td>31:0</td><td>data</td><td>W</td><td>0x0</td><td>32-bit data word to write to outbound FIFO</td></tr>
+<tr><td>31:0</td><td>data</td><td>W</td><td>0x0</td><td>32-bit data word to write to outbound FIFO. A write pushes the word only with all four byte strobes set; a write with no strobe set pushes nothing and returns OKAY, and a write with some strobes set pushes nothing and returns SLVERR.</td></tr>
 </table>
 <h3 id="KM_WRITE_SEPARATOR">KM_WRITE_SEPARATOR</h3>
 <table>

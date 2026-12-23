@@ -123,7 +123,7 @@ Every graded "unchanged" or "cleared" cell of this area names the CTRL line that
 |CHK5_pool
 |Mux endpoint [2] (entropy-pool adapter): each post-adapter pool beat equals the next AXIS2 word, and `pool_edn_fips_o=1` on every completed beat, so the adapter forwarded the DRBG FIPS bit. Does not drain `0x1095_0000`.
 |CHK-KM-SRAM
-|KM SRAM word 0 (`km_sram_word0_o`) equals the first word the Key Manager took on the EDN->KM AXIS endpoint. Golden: a DRBG-sampler `DATA` read returns the stream word (`hw/ip/key_manager/doc/architecture.adoc:815-818`), and `cocotb/tests/km_fw/km_rom_entropy.S` stores that word to KM SRAM word 0. A wrong word, a dropped store, a store to another offset, or no tapped AXIS beat fails the leaf and closes the graded window. The compare assumes a full 4-byte beat: the AXIS strobe of the beat is not tapped. Evidence: `CHK-KM-SRAM PASS: KM SRAM word0 = <word> == the delivered EDN->KM AXIS word (beat 1 of <n>)`.
+|KM SRAM word 0 (`km_sram_word0_o`) equals the first word the Key Manager took on the EDN->KM AXIS endpoint. Golden: a DRBG-sampler `DATA` read returns the stream word (`hw/ip/key_manager/doc/architecture.adoc:819-822`), and `cocotb/tests/km_fw/km_rom_entropy.S` stores that word to KM SRAM word 0. A wrong word, a dropped store, a store to another offset, or no tapped AXIS beat fails the leaf and closes the graded window. The compare assumes a full 4-byte beat: the AXIS strobe of the beat is not tapped. Evidence: `CHK-KM-SRAM PASS: KM SRAM word0 = <word> == the delivered EDN->KM AXIS word (beat 1 of <n>)`.
 |===
 
 *Pass Criteria*: Every named checker PASSes. UVM_ERROR == 0.
@@ -688,11 +688,11 @@ releases. Both mux directions are graded.
 |CHK-EDN-REARM
 |Releasing OTBN lets URND assert `edn_req` again and receive `edn_ack`.
 |CHK-EDN-EDGE
-|After that grant stream is up, OTBN is re-armed and a KMAC software reset is stepped one cycle at a time across one measured URND acknowledge period. On each falling edge of the KMAC gated reset, KMAC `edn_ack` is 0. The KMAC `edn_bus` and `edn_fips` on the edge have no stated value and are logged (`INFO-EDN-CANCEL-BUS`). The walk includes at least one edge where URND `edn_ack` is high, and the bus on that edge is URND's own staged word. An edge with URND `edn_ack` low does not drop URND `edn_req` unless the previous cycle already acknowledged. A URND word (`edn_req` high, `edn_ack` low, non-zero bus on the cycle before the edge) that changes on the edge with `edn_ack` low is graded by the acknowledge record. EDN acknowledges the word at the head of the endpoint FIFO and leaves it on `edn_bus`, and the next `edn_req` pops it (`vendor/lowRISC/opentitan/upstream/hw/ip/edn/doc/theory_of_operation.md:152-160`: "the next request will change the prior data by popping the data FIFO"). The pop puts the next word on `edn_bus` on the cycle `edn_req` rises, before `edn_ack` (the waveform at `theory_of_operation.md:155-164`). No document states the bus value when the pop empties the FIFO, so a 0 word on the edge is logged as `OBS-EDN-EDGE-ZERO`. So a change on the edge is the pop of a delivered word only when the last URND acknowledge before the edge carried the word before the edge. A different word there, or no URND acknowledge before the edge, means the KMAC reset cleared a word that URND never received, and the check fails (`hw/sys/sep/doc/reset_controller.adoc:164-168`: other clients are unaffected). With the KMAC reset still asserted, the next URND acknowledge must then come within 20000 cycles and carry the word on the edge, or a non-zero word when that word is 0, or the check fails. Each such edge logs the cycles from that last acknowledge to the edge, and from the edge to the next acknowledge. The PASS line counts these words. The walk includes at least one edge where URND `edn_req` is high and `edn_ack` low on the cycle before it and `edn_ack` stays low on the edge, or the check fails; the PASS line counts these edges. A walk where no URND word changes on such an edge logs `INFO-EDN-EDGE-POPPED`. The software-reset write is an AXI transaction and outlasts one KMAC seed, so an outstanding KMAC request on the edge is graded only when one occurs. An edge with no KMAC `edn_req` outstanding on the cycle before it is logged as `INFO-EDN-EDGE-KMAC-IDLE` and does not grade the KMAC cancel; the PASS line counts the edges with a live and an idle KMAC request. The armed staged-word hold is `CHK-EDN-HOLD`.
+|After that grant stream is up, OTBN is re-armed and a KMAC software reset is stepped one cycle at a time across one measured URND acknowledge period. On each falling edge of the KMAC gated reset, KMAC `edn_ack` is 0. The KMAC `edn_bus` and `edn_fips` on the edge have no stated value and are logged (`INFO-EDN-CANCEL-BUS`). On a KMAC reset edge with URND `edn_ack` high, the acknowledged word differs from the last URND word consumed before the edge (a cycle with `edn_req` and `edn_ack` high together), because EDN delivers a previously unseen word on each acknowledge. The walk includes at least one such graded edge, or the check fails; the PASS line counts them. An acknowledge on an edge before URND has consumed any word cannot be graded and is logged as `INFO-EDN-EDGE-FIRST-ACK`. A 0 word is legal and is logged as `INFO-EDN-ZERO-WORD`, not graded. An edge with URND `edn_ack` low does not drop URND `edn_req` unless the previous cycle already acknowledged. A URND word (`edn_req` high, `edn_ack` low, non-zero bus on the cycle before the edge) that changes on the edge with `edn_ack` low is graded by the acknowledge record. EDN acknowledges the word at the head of the endpoint FIFO and leaves it on `edn_bus`, and the next `edn_req` pops it (`vendor/lowRISC/opentitan/upstream/hw/ip/edn/doc/theory_of_operation.md:152-160`: "the next request will change the prior data by popping the data FIFO"). The pop puts the next word on `edn_bus` on the cycle `edn_req` rises, before `edn_ack` (the waveform at `theory_of_operation.md:155-164`). So a change on the edge is the pop of a delivered word only when the last URND acknowledge before the edge carried the word before the edge. A different word there, or no URND acknowledge before the edge, means the KMAC reset cleared a word that URND never received, and the check fails (`hw/sys/sep/doc/reset_controller.adoc:164-168`: other clients are unaffected). With the KMAC reset still asserted, the next URND acknowledge must then come within 20000 cycles and carry the staged word when it is non-zero, or the check fails; a 0 word is logged as `INFO-EDN-ZERO-WORD`. Each such edge logs the cycles from that last acknowledge to the edge, and from the edge to the next acknowledge. The PASS line counts these words. The walk includes at least one edge where URND `edn_req` is high and `edn_ack` low on the cycle before it and `edn_ack` stays low on the edge, or the check fails; the PASS line counts these edges. A walk where no URND word changes on such an edge logs `INFO-EDN-EDGE-POPPED`. The software-reset write is an AXI transaction and outlasts one KMAC seed, so an outstanding KMAC request on the edge is graded only when one occurs. An edge with no KMAC `edn_req` outstanding on the cycle before it is logged as `INFO-EDN-EDGE-KMAC-IDLE` and does not grade the KMAC cancel; the PASS line counts the edges with a live and an idle KMAC request. The armed staged-word hold is `CHK-EDN-HOLD`.
 |CHK-EDN-DISCARD
 |Every crypto EDN acknowledge through the EDN steps is recorded as client and word. No word an endpoint held committed and not yet acknowledged on the cycle before its cancel started is acknowledged to any client afterwards. A committed word is one on the endpoint's `edn_bus` with `edn_ack` low that no client was acknowledged with before. URND shows such a word on one cycle of each acknowledge period. After the six OTBN URND trials, when no earlier KMAC, AES or OTBN trial found a committed word on any endpoint, a walk of OTBN trials starts a fresh URND burst each time, waits for its first acknowledge, waits 0 to 12 cycles (one step per trial, above the measured acknowledge period) and writes the OTBN reset on the AXI master itself, so one pass puts a cancel start on every phase of the period. It stops at the first trial that finds a committed word. Fails if no cancel start on any endpoint found one, so the discard is graded on a word the endpoint would otherwise deliver. A word an endpoint held at the reset request is logged only (`INFO-EDN-HELD-AT-REQUEST`): EDN keeps serving the engine while it drains, and no text states whether such a word is committed. Golden: `hw/sys/sep/doc/reset_controller.adoc:167-168`.
 |CHK-EDN-HOLD
-|A software reset of KMAC must not rewrite a sibling's in-flight EDN data. Armed on an edge where URND held `edn_req` with a pending word on `edn_bus` and no acknowledge yet, and that same word is still present on the edge. A word equal to the last URND acknowledge before the edge is a delivered word that EDN leaves on the bus until the next request pops it (`vendor/lowRISC/opentitan/upstream/hw/ip/edn/doc/theory_of_operation.md:152-160`), so it is not pending and is not the arm. An edge that zeroes a staged word with `edn_ack` low is not the arm: after the KMAC reset is released, the last URND acknowledge before the edge must carry that word, and the next URND acknowledge must come within 20000 cycles with a non-zero bus, or the attempt fails (the rule of `CHK-EDN-EDGE`). An edge that presents a different word fails. It fails if no attempt arms, so it cannot pass on an idle bus. Golden: `hw/sys/sep/doc/reset_controller.adoc:164-168` (a software reset cancels only that engine's endpoints; other clients are unaffected).
+|A software reset of KMAC must not rewrite a sibling's in-flight EDN data. Armed on an edge where URND held `edn_req` with a pending word on `edn_bus` and no acknowledge yet, and that same word is still present on the edge. A word equal to the last URND acknowledge before the edge is a delivered word that EDN leaves on the bus until the next request pops it (`vendor/lowRISC/opentitan/upstream/hw/ip/edn/doc/theory_of_operation.md:152-160`), so it is not pending and is not the arm. An edge that zeroes a staged word with `edn_ack` low is not the arm: after the KMAC reset is released, the last URND acknowledge before the edge must carry that word, and the next URND acknowledge must come within 20000 cycles, and carry that word when it is non-zero, or the attempt fails (the rule of `CHK-EDN-EDGE`). An edge that presents a different word fails. It fails if no attempt arms, so it cannot pass on an idle bus. Golden: `hw/sys/sep/doc/reset_controller.adoc:164-168` (a software reset cancels only that engine's endpoints; other clients are unaffected).
 |CHK-EDN-HOLD-KEEP
 |The word URND had staged when the unrelated engine was reset must be the word URND is acknowledged with, within a bounded recovery window. The acknowledge may be the reset-edge cycle itself.
 |CHK-TRNG-FIPS-LOCK-RESET
@@ -733,6 +733,91 @@ what a KM transaction receives. That response is graded for the five key paths (
 <<sep_km_isolate_termination_test>>, which runs a KM CPU image so the
 transaction comes from the master that owns the path. SMC CPU-MMIO isolate is
 out of this subsystem.
+
+*Negative controls*: each checker in the table below fails on a planted fault in the stimulus or in the graded value, on VCS (2026-12-21). The faults sit in the test, so they change what the check reads and leave the RTL unchanged. Each row gives the check, the fault and the check's FAIL line shortened to its key values (hex values without leading zeros). Only the EDN cancel and hold checks have a control in this table.
+
+[cols="3,6,5",options="header"]
+|===
+|Check or step
+|Planted fault
+|FAIL line
+
+|CHK-EDN-EDGE, URND re-acknowledge
+|On the first graded KMAC reset edge with the URND acknowledge high, the sampled copy shows the last URND word consumed before the edge, so the sibling seems to acknowledge a word again.
+|`CHK-EDN-EDGE FAIL: URND re-acknowledged word 0x<W>, the last word consumed before the edge, on the KMAC reset edge at offset <k>`
+|CHK-EDN-EDGE, KMAC acknowledge
+|The first sampled KMAC reset edge shows the KMAC acknowledge high.
+|`CHK-EDN-EDGE FAIL: KMAC endpoint acknowledged on the KMAC reset edge at offset 0`
+|CHK-EDN-EDGE, URND data change
+|On the first edge with the URND acknowledge high, the sampled URND data is changed by one bit.
+|`CHK-EDN-EDGE FAIL: URND bus 0x<a>->0x<a xor 1> on the KMAC reset edge at offset <k> on an acknowledge`
+|CHK-EDN-EDGE, URND request drop
+|On the first armed edge, the sampled URND request reads low with the acknowledge low.
+|`CHK-EDN-EDGE FAIL: KMAC reset dropped URND edn_req on the KMAC reset edge at offset <k> with edn_ack low`
+|CHK-EDN-EDGE, URND FIPS rewrite
+|On the first armed edge, the sampled URND FIPS flag is inverted with the data unchanged.
+|`CHK-EDN-EDGE FAIL: KMAC reset rewrote URND edn_fips 1->0 on the KMAC reset edge at offset <k>`
+|CHK-EDN-EDGE, word after the edge
+|The first URND word acknowledged after a KMAC reset edge is recorded with bit 0 flipped, so it differs from the staged word.
+|`CHK-EDN-EDGE FAIL: the first URND acknowledge after the KMAC reset edge at offset <k> carried 0x<s xor 1>, not the staged word 0x<s>`
+|CHK-EDN-EDGE, service after the edge
+|The test drops the URND acknowledges that follow a KMAC reset edge, so URND seems not to be served again.
+|`CHK-EDN-EDGE FAIL: URND was not acknowledged within 20000 cycles after the KMAC reset edge at offset <k>`
+|CHK-EDN-EDGE, URND acknowledge seen
+|The URND acknowledge reads low on every reset edge, so no edge shows a sibling beat completing.
+|`CHK-EDN-EDGE FAIL: URND edn_ack was never high on a KMAC reset edge across <n> offsets`
+|CHK-EDN-EDGE, KMAC request on the edge
+|The sampled KMAC request reads high on the edge that follows a KMAC request.
+|`CHK-EDN-EDGE FAIL: KMAC edn_req stayed high on the reset edge`
+|CHK-EDN-EDGE, KMAC quiet window acknowledge
+|The KMAC acknowledge bit reads 1 in the quiet window after the edge.
+|`CHK-EDN-EDGE KMAC suppressed: edn_ack bit 1 high`
+|CHK-EDN-EDGE, KMAC quiet window request
+|The KMAC request bit reads 1 in the quiet window after the edge.
+|`CHK-EDN-EDGE KMAC suppressed: edn_req bit 1 is high`
+|CHK-EDN-PEND, request
+|The test asserts the OTBN reset before the wait for the URND request, so the request never rises.
+|`OTBN URND edn_req bit 3 did not go high in <n> cycles`
+|CHK-EDN-PEND, acknowledge
+|The URND acknowledge bit reads 1 before EDN is enabled.
+|`OTBN URND edn_ack before EDN is enabled`
+|CHK-EDN-PEND-AES, request
+|The test asserts the AES reset in place of the `PRNG_RESEED` trigger write and holds it until the request drops, so no AES request rises.
+|`AES edn_req bit 0 did not go high in <n> cycles`
+|CHK-EDN-PEND-AES, acknowledge
+|The AES acknowledge bit reads 1 before EDN is enabled.
+|`AES edn_ack before EDN is enabled`
+|CHK-EDN-FLUSH
+|The test resets KMAC in place of OTBN, so the OTBN request stays high.
+|`CHK-EDN-FLUSH OTBN drop edn_req bit 3 did not go low in <n> cycles`
+|CHK-EDN-FLUSH-AES
+|The test resets KMAC in place of AES, so the AES request stays high.
+|`CHK-EDN-FLUSH AES drop edn_req bit 0 did not go low in <n> cycles`
+|CHK-EDN-FLUSH-KMAC
+|The AES request bit reads 0 while KMAC is in reset.
+|`CHK-EDN-FLUSH KMAC sibling: edn_req bit 0 is low`
+|CHK-EDN-SIBLING, AES grant
+|The AES acknowledge bit is cleared on every sample while OTBN is in reset, so AES is never granted.
+|`CHK-EDN-SIBLING FAIL: AES edn_req was not granted while OTBN is in reset`
+|CHK-EDN-SIBLING, URND silent
+|The URND request bit reads 1 on the first sample while OTBN is in reset.
+|`CHK-EDN-SIBLING FAIL: URND handshake while OTBN is in reset`
+|CHK-EDN-REARM
+|The URND acknowledge bit reads 0 after the OTBN release, so the request is never served.
+|`CHK-EDN-REARM FAIL: OTBN URND edn_req was not acknowledged after release`
+|CHK-EDN-DISCARD, reach guard
+|The committed-word list is emptied before the check. This proves only the reach guard that a committed word exists.
+|`CHK-EDN-DISCARD FAIL: no cancel start found a word committed and not yet acknowledged`
+|CHK-EDN-DISCARD, redelivery
+|The test adds an acknowledge of the first committed word to client 0 after the cancel.
+|`CHK-EDN-DISCARD FAIL: a word committed to a cancelled endpoint and not yet acknowledged was acknowledged after the cancel: endpoint <b> word 0x<w> -> client 0`
+|CHK-EDN-HOLD
+|The sampled URND data after the KMAC reset edge has bit 0 flipped.
+|`CHK-EDN-HOLD FAIL: the KMAC reset rewrote a sibling's in-flight EDN data. URND bus 0x<a>->0x<a xor 1>`
+|CHK-EDN-HOLD-KEEP
+|The first URND word acknowledged after the reset is recorded with bit 0 flipped.
+|`CHK-EDN-HOLD-KEEP FAIL: URND had 0x<w> staged when KMAC was reset, but was acknowledged with 0x<w xor 1>`
+|===
 
 '''''
 
@@ -3696,7 +3781,7 @@ The ABR entry takes its register map from `integration/rdl/sep/abr_reg.rdl`. The
 |CHK-KMAC-FIFO-DONE
 |After the done event the message has left the FIFO: on the first `STATUS` read after `INTR_STATE.kmac_done` reads 1, `fifo_depth` is 0, `fifo_empty` is 1 and `fifo_full` is 0 (`kmac.adoc:57`: `kmac_done` means "KMAC/SHA3 absorbing has been completed"; `vendor/lowRISC/opentitan/upstream/hw/ip/kmac/doc/theory_of_operation.md:143`: the FIFO holds the data "until the internal KMAC/SHA3 engine consumes the data", so after the absorb no entry is occupied; `kmac.adoc:226-239`: `fifo_depth` counts the occupied entries, `fifo_empty` is the empty indicator and `fifo_full` the full indicator, so an empty FIFO reads depth 0, empty 1 and full 0). The leaf polls `INTR_STATE` from the `CMD.process` write and takes this read after it graded CHK-KMAC-DONE-LINE. A wrong DUT that misses a FIFO decrement shows a depth above 0, and one with `fifo_empty` stuck at 0 or `fifo_full` stuck at 1 shows that value. The alert bits and the reserved bits are not graded, and the whole word is logged (`INFO-KMAC-FIFO-DONE`). Anchor: the `STATUS` readback. Control (`CTRL-KMAC-FIFO-DONE`, on every rate + 1 cell): the leaf wrote more message bytes than the rate of the strength (`written` above `rate`), and the `STATUS` read of step 9 under `kmac_fifo_drain_stall_i` shows `fifo_depth` >= 1 and `fifo_empty` = 0, so the FIFO held message words that the graded read later shows drained; a `STATUS` stuck at its reset value fails the control. A missing control logs `CTRL-MISSING` and fails the leaf. Control evidence: `CTRL-KMAC-FIFO-DONE seen: seed=<n> cell=<i> ... rate=<r> written=<w> fill_bytes=16 fill_fifo_depth=<d> fill_fifo_empty=0 fill_status=<s>`. Evidence: `CHK-KMAC-FIFO-DONE PASS seed=<n> cell=<i> mode=<m> strength=<s> len=<L> rate=<r> written=<w> fifo_depth=0 expected_fifo_depth=0 fifo_empty=1 fifo_full=0 squeeze=<s>`.
 |CHK-KMAC-REGWEN-GATED
-|On one drawn cell per run, with `CFG_REGWEN` reading 0 in the absorb stage, a write of `PREFIX_n` with pre XOR mask reads back the earlier value pre (role=prefix), and a write of `ENTROPY_PERIOD` with pre XOR mask in the prescaler field reads back pre at idle after `CMD.done`, on the `prescaler` and `wait_timer` field bits (role=entropy_period). Spec: `vendor/lowRISC/opentitan/upstream/hw/ip/kmac/doc/registers.md:462` (`ENTROPY_PERIOD`) and `:728` (`PREFIX`) give "Register enable: `CFG_REGWEN`"; `vendor/lowRISC/opentitan/upstream/hw/ip/kmac/data/kmac.hjson:772`, `:1001`. A wrong DUT that does not gate `PREFIX` or `ENTROPY_PERIOD` by `CFG_REGWEN` reads back the written value. The AXI response of a gated write is logged as `wr_resp` and is not graded, because no text states it. `INFO-KMAC-REGWEN-GATED-ERR` logs `kmac_err` and `ERR_CODE` after the gated writes and grades neither: `registers.md:722-725` (`PREFIX`) says that while the engine hashes it discards attempts to update "the secret keys" and reports an error, and gives no code; whether that error applies to a gated `PREFIX` write is open against the DUT, and `INFO-KMAC-REGWEN-GATED-RSVD` logs the reserved bits of `ENTROPY_PERIOD`. Anchor: the `CFG_REGWEN` read before the write and the register readback. Control (`CTRL-KMAC-REGWEN-GATED`, before the drawn cell with the graded window closed): at idle with `CFG_REGWEN` = 1 the same writes read back pre XOR mask, and the restore reads back pre (`ctrl_twin_landed=1`). Evidence: `CHK-KMAC-REGWEN-GATED PASS seed=<n> cell=<i> role=prefix regwen=0 ctrl_twin_landed=1 prefix_n=<n> pre=0x<p> wrote=0x<w> read=0x<p> expected=0x<p> wr_resp=<r>` and `CHK-KMAC-REGWEN-GATED PASS seed=<n> cell=<i> role=entropy_period regwen=0 ctrl_twin_landed=1 idle_at_read=1 pre=0x<p> wrote=0x<w> read=0x<e> expected=0x<e> wr_resp=<r>`.
+|On one drawn cell per run, with `CFG_REGWEN` reading 0 in the absorb stage, a write of `PREFIX_n` with pre XOR mask reads back the earlier value pre (role=prefix), and a write of `ENTROPY_PERIOD` with pre XOR mask in the prescaler field reads back pre at idle after `CMD.done`, on the `prescaler` and `wait_timer` field bits (role=entropy_period). Spec: `vendor/lowRISC/opentitan/upstream/hw/ip/kmac/doc/registers.md:462` (`ENTROPY_PERIOD`) and `:728` (`PREFIX`) give "Register enable: `CFG_REGWEN`"; `vendor/lowRISC/opentitan/upstream/hw/ip/kmac/data/kmac.hjson:772`, `:1001`. A wrong DUT that does not gate `PREFIX` or `ENTROPY_PERIOD` by `CFG_REGWEN` reads back the written value. The AXI response of a gated write is logged as `wr_resp` and is not graded, because no text states it. `OBS-KMAC-REGWEN-GATED-ERR` logs `kmac_err` and `ERR_CODE` after the gated writes and grades neither: `registers.md:722-725` (`PREFIX`) says that while the engine hashes it discards attempts to update "the secret keys" and reports an error, and gives no code; whether that error applies to a gated `PREFIX` write is open against the DUT, and `INFO-KMAC-REGWEN-GATED-RSVD` logs the reserved bits of `ENTROPY_PERIOD`. Anchor: the `CFG_REGWEN` read before the write and the register readback. Control (`CTRL-KMAC-REGWEN-GATED`, before the drawn cell with the graded window closed): at idle with `CFG_REGWEN` = 1 the same writes read back pre XOR mask, and the restore reads back pre (`ctrl_twin_landed=1`). Evidence: `CHK-KMAC-REGWEN-GATED PASS seed=<n> cell=<i> role=prefix regwen=0 ctrl_twin_landed=1 prefix_n=<n> pre=0x<p> wrote=0x<w> read=0x<p> expected=0x<p> wr_resp=<r>` and `CHK-KMAC-REGWEN-GATED PASS seed=<n> cell=<i> role=entropy_period regwen=0 ctrl_twin_landed=1 idle_at_read=1 pre=0x<p> wrote=0x<w> read=0x<e> expected=0x<e> wr_resp=<r>`.
 |CHK-KMAC-NARROW-WRITE
 |A write of 8 or 16 bits at a non-zero byte lane of the `MSG_FIFO` window completes OKAY and adds its bytes to the message (`kmac.hjson`, `MSG_FIFO`, `byte-write: "true"`: software writes bytes or words to any address of the window; the low 12 address bits are ignored). A wrong DUT that refuses the write (SLVERR), or drops or moves its bytes, returns a non-OKAY response or a digest that differs from the golden of the bytes in write order. Anchor: the B response of each write and the `STATE` readback against the `sep_kmac_golden` SHA3-256 digest. Evidence: `CHK-KMAC-NARROW-WRITE PASS seed=<n> mode=sha3 strength=256 len=10 lanes_widths=<l/w,...> writes=8 all_okay=1 refused_lane_width_resp=- digest_eq_golden=1`.
 |INFO-KMAC-REGWEN-SQUEEZE
@@ -3722,6 +3807,55 @@ The ABR entry takes its register map from `integration/rdl/sep/abr_reg.rdl`. The
 *Pass Criteria*: Every named checker PASSes. UVM_ERROR == 0.
 
 *Scope limit*: This test grades the stages, the endianness bits, the length corners, `run`, the idle state, the configuration lock in the absorb and squeeze stages, the `kmac_done` line and the narrow-lane message writes for SHA3 and SHAKE with `kmac_en` = 0. The clock at which `CFG_REGWEN` returns to 1 is not stated and is not graded; the leaf logs it after `CMD.done` of each cell (`INFO-KMAC-REGWEN-SQUEEZE`). The following are not claimed. `msg_mask` and `entropy_fast_process` act only in KMAC mode, and the keyed digest belongs to `sep_kmac_mode_strength_rand_test`. The cSHAKE cells are not driven, because their golden needs an encoded prefix that this test does not write. Whether `kmac_done` rises again after `run` or `done` is not stated: the leaf grades no value of the bit after the read that follows the clear of step 12 (CHK-KMAC-DONE-W1C) until the clear of step 15, and the idle window of the next cell follows the clear of step 15. The `INTR_TEST` walk of the `kmac_done` line with the enable set belongs to `sep_irq_ip_to_aggregator_test` and `sep_irq_simultaneous_fanin_no_alias_test`. The enable clear, the enable flip and the write-one clear of the line belong to the extension leg of `sep_irq_ip_to_aggregator_test`. The `fifo_empty` lines belong to `sep_pic_pending_map_walk_rand_test`, and the `kmac_err` line belongs to the extension leg of `sep_irq_ip_to_aggregator_test` and to `sep_kmac_unsupported_cfg_inject_test`. The `STATUS` fields `fifo_depth`, `fifo_empty` and `fifo_full` are graded after the done event; `fifo_full` at depth 10 is graded with the FIFO held by the drain stall (CHK-KMAC-FIFO-FULL); the depth during a burst (logged per fill write as `INFO-KMAC-FIFO-FILL-STATUS`) and the two alert bits are not graded, and the effect of `msg_mask` and `entropy_fast_process` has no stated observation.
+
+*Negative controls*: each checker in the table below fails on a planted fault in the stimulus or in the graded value, on VCS (2026-12-21). The faults sit in the test, so they change what the check reads and leave the RTL unchanged. Each row gives the check, the fault and the check's FAIL line shortened to its key values (hex values without leading zeros).
+
+[cols="3,6,5",options="header"]
+|===
+|Check or step
+|Planted fault
+|FAIL line
+
+|CHK-KMAC-SEQ
+|The read of `STATUS` after `CMD.start` on the first cell has `sha3_idle` forced to 1, so the DUT seems to stay idle in the absorb stage.
+|`CHK-KMAC-SEQ FAIL: cell=0 cmd=start idle=1 absorb=1 squeeze=0`
+|CHK-KMAC-DIGEST
+|The first message byte of the first cell is sent with bit 0 flipped, and the golden stays on the planned bytes.
+|`CHK-KMAC-DIGEST FAIL: cell=0 digest_eq_golden=0 first_diff=<i>`
+|CHK-KMAC-RUN
+|The test skips the `CMD.run` write on the first SHAKE cell, so the second block never appears.
+|`CHK-KMAC-RUN FAIL: block2_eq_golden=0 reason=timeout squeeze=1`
+|CHK-KMAC-IDLE
+|The test writes `CMD.start` before the first idle-window read of the first cell, so the window is not idle.
+|`CHK-KMAC-IDLE FAIL: cell=0 idle=0 bad=<absorb>/0`
+|CHK-KMAC-DONE-W1C
+|The test skips the write of 1 to `INTR_STATE.kmac_done` on the first cell, so the bit stays set.
+|`CHK-KMAC-DONE-W1C FAIL: cell=0 state_before=1 state_after_w1c=1`
+|CHK-KMAC-FIFO-DONE
+|The first `STATUS` read after the done event on the first cell is changed to `fifo_depth` 1 and `fifo_empty` 0.
+|`CHK-KMAC-FIFO-DONE FAIL: cell=0 fifo_depth=1 expected_fifo_depth=0 fifo_empty=0 fifo_full=0`
+|CHK-KMAC-REGWEN
+|The two locked `CFG_SHADOWED` writes with the inverted `state_endianness` bit move before `CMD.start` on the first cell, so they land with `CFG_REGWEN` at 1 and change the configuration.
+|`CHK-KMAC-REGWEN FAIL: cell=0 idle_regwen=1 absorb_regwen=0 cfg=0x<C> cfg_after_locked_write=0x<C xor state_end>`
+|CHK-KMAC-REGWEN-GATED
+|The `PREFIX_n` readback is replaced by the value written, so the DUT seems to take the write while `CFG_REGWEN` is 0.
+|`CHK-KMAC-REGWEN-GATED FAIL: role=prefix regwen=0 ctrl_twin_landed=1 read=0x<wrote> expected=0x<pre>`
+|CHK-KMAC-NARROW-WRITE
+|The first narrow write is sent with bit 0 of its value flipped.
+|`CHK-KMAC-NARROW-WRITE FAIL: mode=sha3 strength=256 all_okay=1 digest_eq_golden=0`
+|CHK-KMAC-FE-INTRTEST
+|The test skips the `INTR_TEST.fifo_empty` write, so the bit never rises.
+|`CHK-KMAC-FE-INTRTEST FAIL: state_before=0 state_1clk=0`
+|CHK-KMAC-FIFO-FULL
+|The fill stops one entry early, so the FIFO never shows full.
+|`CHK-KMAC-FIFO-FULL FAIL: fifo_full=0 fifo_depth=9 expected_fifo_depth=10`
+|CHK-KMAC-CFG-RST
+|The test skips the KMAC reset between the pre-reset and the post-reset `CFG_SHADOWED` reads.
+|`CHK-KMAC-CFG-RST FAIL: pre_read=0x<P> post_reset=0x<P> expected=0x1000`
+|CHK-KMAC-CFG-FIELD
+|The test writes `CFG_SHADOWED` once in place of the double write, so the shadow copy does not commit and the register reads its reset value.
+|`CHK-KMAC-CFG-FIELD FAIL: field=<f> written=0x<W> read=0x1000`
+|===
 
 '''''
 

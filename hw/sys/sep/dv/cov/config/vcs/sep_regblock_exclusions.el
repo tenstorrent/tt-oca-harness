@@ -522,18 +522,18 @@ Branch 89 "3190549693" "(decoded_reg_strb.SRAM_WRITE_LOCK_VIOLATION && decoded_r
 Block 498 "705384465" "next_c = '1;"
 
 CHECKSUM: "4188337468 3447009668"
-ANNOTATION: "SEP-KM-MBOX-FLUSH-NEXT: km_mailbox drives KM_CTRL.flush.next = km_flush_active ? 1'b0 : flush.value with km_flush_active = flush.value (hw/ip/key_manager/rtl/km_mailbox.sv:396-397,650), and SEP_CTRL.flush.next the same way (:413-414,651), so both next values are 0 for every flush value. They reach the regblocks unchanged (:315,640). NOT waived: the flush field value and its software write."
+ANNOTATION: "SEP-KM-MBOX-FLUSH-NEXT: km_mailbox drives KM_CTRL.flush.next = km_flush_active ? 1'b0 : flush.value with km_flush_active = flush.value (hw/ip/key_manager/rtl/km_mailbox.sv:416-417,687), and SEP_CTRL.flush.next the same way (:433-434,688), so both next values are 0 for every flush value. They reach the regblocks unchanged (:336,677). NOT waived: the flush field value and its software write."
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_key_manager_s3c_scan.u_mailbox
 Toggle sep_hwif_in.SEP_CTRL.flush.next "logic sep_hwif_in.SEP_CTRL.flush.next"
 Toggle km_hwif_in.KM_CTRL.flush.next "logic km_hwif_in.KM_CTRL.flush.next"
 
 CHECKSUM: "3303118841 937785337"
-ANNOTATION: "SEP-KM-MBOX-FLUSH-NEXT: km_mailbox drives KM_CTRL.flush.next = km_flush_active ? 1'b0 : flush.value with km_flush_active = flush.value (hw/ip/key_manager/rtl/km_mailbox.sv:396-397,650), and SEP_CTRL.flush.next the same way (:413-414,651), so both next values are 0 for every flush value. They reach the regblocks unchanged (:315,640). NOT waived: the flush field value and its software write."
+ANNOTATION: "SEP-KM-MBOX-FLUSH-NEXT: km_mailbox drives KM_CTRL.flush.next = km_flush_active ? 1'b0 : flush.value with km_flush_active = flush.value (hw/ip/key_manager/rtl/km_mailbox.sv:416-417,687), and SEP_CTRL.flush.next the same way (:433-434,688), so both next values are 0 for every flush value. They reach the regblocks unchanged (:336,677). NOT waived: the flush field value and its software write."
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_key_manager_s3c_scan.u_mailbox.u_km_regs
 Toggle hwif_in.KM_CTRL.flush.next "logic hwif_in.KM_CTRL.flush.next"
 
 CHECKSUM: "273440594 2341391165"
-ANNOTATION: "SEP-KM-MBOX-FLUSH-NEXT: km_mailbox drives KM_CTRL.flush.next = km_flush_active ? 1'b0 : flush.value with km_flush_active = flush.value (hw/ip/key_manager/rtl/km_mailbox.sv:396-397,650), and SEP_CTRL.flush.next the same way (:413-414,651), so both next values are 0 for every flush value. They reach the regblocks unchanged (:315,640). NOT waived: the flush field value and its software write."
+ANNOTATION: "SEP-KM-MBOX-FLUSH-NEXT: km_mailbox drives KM_CTRL.flush.next = km_flush_active ? 1'b0 : flush.value with km_flush_active = flush.value (hw/ip/key_manager/rtl/km_mailbox.sv:416-417,687), and SEP_CTRL.flush.next the same way (:433-434,688), so both next values are 0 for every flush value. They reach the regblocks unchanged (:336,677). NOT waived: the flush field value and its software write."
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_key_manager_s3c_scan.u_mailbox.u_sep_regs
 Toggle hwif_in.SEP_CTRL.flush.next "logic hwif_in.SEP_CTRL.flush.next"
 

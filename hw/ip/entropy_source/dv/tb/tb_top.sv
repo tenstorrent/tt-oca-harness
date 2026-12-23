@@ -40,14 +40,11 @@ module entropy_source_tb_top (
   output wire         dut_boot_phase_done,
   output wire [3:0]   dut_sha_input_count,
   output wire [3:0]   dut_sha_output_count,
-  input  wire         dut_entropy_inject_enable,
-  input  wire         dut_entropy_inject_valid,
-  input  wire [31:0]  dut_entropy_inject_data,
-  input  wire [95:0]  dut_entropy_inject_uncompressed,
-  input  wire         dut_generator_fault_inject,
   input  wire         dut_fifo_access_en,
   input  wire         dut_rosc_noise_inject_enable,
   input  wire [entropy_source_pkg::NRings-1:0] dut_rosc_noise_inject,
+  output wire [entropy_source_pkg::NRings-1:0] dut_rosc_noise_detune,
+  output wire         dut_rosc_shared_detune,
 
   input  wire         fifo_push,
   input  wire         fifo_pop,
@@ -55,6 +52,7 @@ module entropy_source_tb_top (
   input  wire [31:0]  fifo_wdata,
   input  wire         fifo_churn_enable,
   input  wire         fifo_pointer_fault_inject,
+  input  wire         fifo_wptr_inverted_hold,
   output wire [31:0]  fifo_rdata,
   output wire [6:0]   fifo_level,
   output wire [5:0]   fifo_wptr,
@@ -92,8 +90,6 @@ module entropy_source_tb_top (
   input  wire [7:0]   decor_sample_clk_div,
   output wire [95:0]  decor_samples,
   output wire [11:0]  decor_valid,
-  output wire [31:0]  biw_data,
-  output wire         biw_valid,
 
   input  wire         sha_entropy_valid,
   input  wire [31:0]  sha_entropy_data,
@@ -185,44 +181,27 @@ module entropy_source_tb_top (
   assign dut_boot_phase_done = u_dut.boot_phase_done;
   assign dut_sha_input_count = u_dut.u_sha256_whitener.input_count_o;
   assign dut_sha_output_count = u_dut.u_sha256_whitener.output_count_o;
+  assign dut_rosc_noise_detune  = dut_rosc_ctrl.noise_detune;
+  assign dut_rosc_shared_detune = dut_rosc_ctrl.shared_detune;
 
-  // Declared backdoor: with dut_entropy_inject_enable high, the generator-complex stream
-  // outputs and boot_phase_done take testbench values, so the conditioning, FIFO and health
-  // stages see a known stream. The per-lane samplers, the noise observe path and the FIFO
-  // access gate are not forced.
-  always @(dut_entropy_inject_enable or dut_entropy_inject_valid or dut_entropy_inject_data or
-           dut_entropy_inject_uncompressed) begin
-    if (dut_entropy_inject_enable) begin
-      force u_dut.entropy_stream = dut_entropy_inject_data;
-      force u_dut.entropy_stream_uncompressed = dut_entropy_inject_uncompressed;
-      force u_dut.entropy_stream_valid = dut_entropy_inject_valid;
-      force u_dut.boot_phase_done = 1'b1;
-    end else begin
-      release u_dut.entropy_stream;
-      release u_dut.entropy_stream_uncompressed;
-      release u_dut.entropy_stream_valid;
-      release u_dut.boot_phase_done;
-    end
-  end
-
-  always @(dut_generator_fault_inject) begin
-    if (dut_generator_fault_inject) begin
-      force u_dut.generator_0_test_status = 8'h01;
-    end else begin
-      release u_dut.generator_0_test_status;
-    end
-  end
-
-  // Inject at the hardened pointer primitive's detected-error boundary. This
-  // verifies FIFO blocking and alert propagation without mutating private
-  // counter state through simulator-specific VPI writes.
+  // Error-injection hook for the production DUT: forces the output FIFO's detected
+  // pointer error, for tests that grade the response to that error.
   always @(fifo_pointer_fault_inject) begin
     if (fifo_pointer_fault_inject) begin
       force u_dut.u_entropy_fifo.counter_err = 1'b1;
-      force u_fifo.counter_err = 1'b1;
     end else begin
       release u_dut.u_entropy_fifo.counter_err;
-      release u_fifo.counter_err;
+    end
+  end
+
+  // Error-injection hook for the standalone FIFO: it holds the inverted copy of the duplicated
+  // write-pointer count, so a push while it is set advances only the normal copy and the
+  // FIFO's own pointer-pair compare sees the mismatch.
+  always @(fifo_wptr_inverted_hold) begin
+    if (fifo_wptr_inverted_hold) begin
+      force u_fifo.u_fifo_cnt.gen_secure_ptrs.u_wptr.gen_cnts[1].decr_en = 1'b0;
+    end else begin
+      release u_fifo.u_fifo_cnt.gen_secure_ptrs.u_wptr.gen_cnts[1].decr_en;
     end
   end
 
@@ -287,16 +266,6 @@ module entropy_source_tb_top (
       .entropy_byte_valid_o  (decor_valid[i])
     );
   end
-
-  for (genvar i = 0; i < 4; i++) begin : gen_biw
-    gf_muladd u_muladd (
-      .a_i (decor_samples[i*8+:8]),
-      .b_i (decor_samples[(i+4)*8+:8]),
-      .c_i (decor_samples[(i+8)*8+:8]),
-      .y_o (biw_data[(3-i)*8+:8])
-    );
-  end
-  assign biw_valid = |decor_valid;
 
   entropy_sha256_whitener u_sha256 (
     .clk_i             (clk),
@@ -370,16 +339,31 @@ module entropy_source_tb_top (
   );
 
 `ifndef VERILATOR
-  // The OpenTitan primitives require SoC-level alert-binding assertions that
-  // this pin-level IP harness cannot provide. Functional error outputs remain
-  // observable and checked by cocotb.
+  // Each prim_count in the standalone FIFO and health-test instances has an
+  // AssertConnected_A that needs an alert-binding declaration in a parent;
+  // entropy_source.sv makes those declarations for u_dut only. The assertion
+  // sits in an unnamed initial block, so the prim_count instance is the
+  // narrowest scope $assertoff can name. Their error outputs remain observable
+  // and checked by cocotb.
+  for (genvar b = 0; b < $bits(health_entropy); b++) begin : gen_health_cnt_assertoff
+    initial begin
+      $assertoff(0, u_health_test.u_repcnt_ht.gen_cntrs[b].u_prim_count_rep_cntr);
+      $assertoff(0, u_health_test.u_adaptp_ht.gen_cntrs[b].u_prim_count_test_cnt);
+      $assertoff(0, u_health_test.u_markov_ht.gen_cntrs[b].u_prim_count_pair_cntr);
+    end
+  end
+
   initial begin
-    $assertoff(0, u_dut);
-    $assertoff(0, u_fifo);
-    $assertoff(0, u_health_test);
+    $assertoff(0, u_fifo.u_fifo_cnt.gen_secure_ptrs.u_wptr);
+    $assertoff(0, u_fifo.u_fifo_cnt.gen_secure_ptrs.u_rptr);
     // SHA-256-only prim_sha2_32 ties its internal mode flag to SHA2_None.
     $assertoff(0, u_sha256.u_sha2.gen_sha256_logic.u_prim_sha2_256.ValidDigestModeFlag_A);
     $assertoff(0, u_sha256.u_sha2.gen_sha256_logic.u_prim_sha2_256.u_pad.ValidDigestModeFlag_A);
+    $assertoff(
+        0, u_dut.u_sha256_whitener.u_sha2.gen_sha256_logic.u_prim_sha2_256.ValidDigestModeFlag_A);
+    $assertoff(
+        0,
+        u_dut.u_sha256_whitener.u_sha2.gen_sha256_logic.u_prim_sha2_256.u_pad.ValidDigestModeFlag_A);
   end
 `endif
 
