@@ -154,7 +154,8 @@ class smc_cpuif_external_stall_test_seq(SmcCsrSeq):
 
         for member in members:
             want_error = ext_error and member in externals
-            assert member.resp_ok is not want_error, (
+            # `resp_ok` also reads True for an error that `allow_error` tolerates.
+            assert member.resp_code in ((2, 3) if want_error else (0,)), (
                 f"{block}: {member.get_name()} was answered with response "
                 f"{member.resp_code}, {'an error' if want_error else 'OKAY'} was expected"
             )
