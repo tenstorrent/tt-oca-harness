@@ -231,6 +231,10 @@ word of a message. The receiver uses it with the header length to check
 framing. Reads pop words; writes push words. Status reports fill level and
 empty/full conditions.
 
+A write to `WRITE_DATA` pushes a word only when all four byte strobes are set.
+A write with no strobe set pushes nothing and returns OKAY. A write with some
+strobes set pushes nothing and returns SLVERR.
+
 A write to a full FIFO drops the incoming word without changing queued data.
 An empty read has no data to consume. Both return SLVERR by default, with
 configuration allowing OKAY, and set the corresponding sticky overflow or

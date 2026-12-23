@@ -1229,7 +1229,7 @@ class sep_km_cpu_protect_rand_test(sep_base_test):
     async def _plain_reset_kpv_control(self, kind: str) -> None:
         """Control of CHK-TRAP-WIPE: a reset with no trap keeps the KPV words.
 
-        architecture.adoc:471 ("Key and Policy Vault (KPV)"): cold or warm reset
+        architecture.adoc:475 ("Key and Policy Vault (KPV)"): cold or warm reset
         alone does not overwrite their contents. One slot per lock kind of the
         trap witnesses (lock_write, lock_use, seal) is written, read back,
         locked, and reset with no trap. A zero after a trap and the same kind of
@@ -1354,9 +1354,9 @@ class sep_km_cpu_protect_rand_test(sep_base_test):
         EXEC runs its entry with every CPU interrupt masked (``km_rom_poke.S``, op
         EXEC), so the illegal instruction takes the PicoRV32 trap state: the CPU
         halts and ``unrecoverable_err_o`` asserts. Golden:
-        ``hw/ip/key_manager/doc/architecture.adoc:778-782`` (illegal instruction
-        with its interrupt masked), ``:529-530`` and ``:741-743`` (the trap halts
-        the CPU and asserts ``unrecoverable_err_o``), ``:1060-1063`` (custom0
+        ``hw/ip/key_manager/doc/architecture.adoc:782-786`` (illegal instruction
+        with its interrupt masked), ``:533-534`` and ``:745-747`` (the trap halts
+        the CPU and asserts ``unrecoverable_err_o``), ``:1064-1067`` (custom0
         encodings other than the CRC ones take illegal-instruction handling), and
         ``hw/ip/key_manager/doc/assets/km-architecture.svg:97`` (RV32EMC).
         """

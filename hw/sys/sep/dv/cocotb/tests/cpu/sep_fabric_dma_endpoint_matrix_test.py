@@ -1275,7 +1275,7 @@ class sep_fabric_dma_endpoint_matrix_test(sep_base_test):
         # Transaction Routing); the AP path sets OTHERS, graded on all AxUSER
         # bits, and the SMU path sets SEP's ID: SepSrcIdGrade grades it as 0xF and
         # one value on every SMU-path beat, with AxUSER[11:4] 0. The SMC
-        # aperture keeps the initiator's source ID (fabric.adoc:329), so the
+        # aperture keeps the initiator's source ID (fabric.adoc:330), so the
         # DMA beats on PR-SMC give the AxUSER the DMA master drives, and the
         # SMU-path beats are graded against that measured value.
         smc = [

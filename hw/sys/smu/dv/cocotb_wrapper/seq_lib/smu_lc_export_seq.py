@@ -606,7 +606,7 @@ class smu_lc_export_seq:
         """The SEP STAP select scans: (host TMS levels, host edges, TDO-enable highs, PTAP edges,
         captured Select)."""
         await self._ensure_tap()
-        oen = hier(self.dut, "u_dut.u_smu.u_dtp.jtag_stap_sep_host_tdo_oen_o")
+        oen = hier(self.dut, "u_dut.u_smu.u_sep_dtp_wrap.u_dtp.jtag_stap_sep_host_tdo_oen_o")
         sel_write = stap_3dcr_scan_word(
             "sep",
             config_hold=0,

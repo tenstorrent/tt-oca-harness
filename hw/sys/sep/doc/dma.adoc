@@ -90,6 +90,18 @@ transfer and keeps them for its later chunks. It takes
 between chunks bounds the next chunk. The upstream DMA takes all of them at the
 first start only.
 
+[[sep-dma-no-bytes-left]]
+A start with no bytes left is a later-chunk start made once the bytes already
+moved reach `TOTAL_DATA_SIZE`: `GO` alone after the chunk that completes the
+transfer, or after `TOTAL_DATA_SIZE` is lowered to the bytes already moved or
+below. Whatever the `OPCODE`, it ends in `ERROR_CODE.SIZE_ERROR` without a read
+of the source or a write of the destination; a hashing opcode passes no data to
+the SHA engine, and `STATUS.SHA2_DIGEST_VALID` and the digest keep their
+values. With `HARDWARE_HANDSHAKE_ENABLE` set, the error comes when the first
+trigger arrives.
+The refused start captures no address, so after `TOTAL_DATA_SIZE` is raised the
+next later-chunk start reads and writes from where the previous chunk ended.
+
 [[sep-dma-zero-fill]]
 === Zero Fill
 
@@ -118,8 +130,8 @@ reporting, interrupts and `CONTROL.ABORT` behave as they do for a copy.
 * When the size is not a multiple of the transfer width, the last write covers
   only the remaining bytes.
 * A zero fill writes no byte past `TOTAL_DATA_SIZE`. A start with no bytes
-  left, such as `GO` alone after the last chunk, ends in
-  `ERROR_CODE.SIZE_ERROR` without a write.
+  left ends in `ERROR_CODE.SIZE_ERROR` without a write
+  (<<sep-dma-no-bytes-left>>).
 * ICCM and DCCM take only whole 32-bit words from the DMA. A zero fill there
   needs 4-byte transfers, a 4-byte-aligned destination and a size that is a
   multiple of 4; any other write ends in `ERROR_CODE.BUS_ERROR` and sets the

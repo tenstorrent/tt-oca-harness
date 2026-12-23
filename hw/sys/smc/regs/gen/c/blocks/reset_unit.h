@@ -293,7 +293,10 @@ typedef union {
 #define RESET_UNIT__ISOLATE_REQ_VIS__ISOLATE_REQ_PIN_reset 0x1
 // Cause of the most recent cool reset: 0 none, 1 pin, 2 seq_ack, 3 seq_timeout.
 // Held through the cool reset and overwritten by the next one; cleared only by
-// the cold reset.
+// the cold reset. A pin fall while this chiplet's sequence cool reset is asserted
+// is not recorded, so the record keeps seq_ack or seq_timeout. A cool reset pin
+// still low when the cold reset releases is not recorded as pin, so the record
+// stays none.
 #define RESET_UNIT__ISOLATE_REQ_VIS__COOL_RESET_CAUSE_bm 0x30
 #define RESET_UNIT__ISOLATE_REQ_VIS__COOL_RESET_CAUSE_bp 4
 #define RESET_UNIT__ISOLATE_REQ_VIS__COOL_RESET_CAUSE_bw 2
@@ -305,7 +308,10 @@ typedef union {
         uint32_t :3;
         // Cause of the most recent cool reset: 0 none, 1 pin, 2 seq_ack, 3 seq_timeout.
         // Held through the cool reset and overwritten by the next one; cleared only by
-        // the cold reset.
+        // the cold reset. A pin fall while this chiplet's sequence cool reset is asserted
+        // is not recorded, so the record keeps seq_ack or seq_timeout. A cool reset pin
+        // still low when the cold reset releases is not recorded as pin, so the record
+        // stays none.
         uint32_t cool_reset_cause :2;
         uint32_t :26;
     } f;

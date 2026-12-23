@@ -121,7 +121,7 @@ def lsu_attrs(addr: int, size: int = 2, *, write: bool = False) -> dict[str, int
 
     The specification keys AxCACHE on the ``mrac`` side-effect bit of the region:
     0b0000 on a side-effect region and 0b1111 otherwise; AxREGION is address bits
-    [31:28] (hw/sys/sep/doc/cpu.adoc:122-126). The AxCACHE value here is keyed on
+    [31:28] (hw/sys/sep/doc/cpu.adoc:123-127). The AxCACHE value here is keyed on
     AxSIZE instead (0 for AxSIZE <= 2, 0b1111 for an 8-byte aligned AxSIZE 3):
     bench shaping, as are AxQOS 0, AxLOCK 0 and WUSER ``SEP_SOURCE_ID`` on a
     write. No CHK grades them against the specification; a check that compares

@@ -34,15 +34,6 @@ proc _smc_static_pin { path } {
 
 # The following can be marked as Quasi-static
 
-# Final before ext_boot_seq_done_i rises and held until the next cold reset, as the
-# integrator guide requires (smu-smc.adoc, Integration Requirements).
-_smc_static_port {mem_repair_done_i}
-_smc_static_port {mem_repair_success_i}
-_smc_static_port {mem_repair_abort_i}
-_smc_static_port {mbist_done_i}
-_smc_static_port {mbist_pass_i}
-_smc_static_port {mbist_abort_i}
-
 # Boot Stall
 _smc_static_port {pad2core_i[57]}
 

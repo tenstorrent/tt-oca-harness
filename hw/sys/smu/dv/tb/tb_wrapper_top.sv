@@ -170,16 +170,16 @@ module smu_wrapper_uvm_top
         tck: jtag_tck
     };
   assign jtag_ptap_tdi = jtag_tdi;
-  assign lcc_feat_ctrl_o = 64'(u_dut.u_smu.gen_sep.u_sep.u_sep_crypto
+  assign lcc_feat_ctrl_o = 64'(u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_sep.u_sep_crypto
         .u_sep_lifecycle_ctrl.feat_ctrl_o);
-  assign lcc_dbg_disable_o    = 16'(u_dut.u_smu.sep_dbg_disable);
-  assign lcc_dbg_disable_smc_jtag2axi_o = u_dut.u_smu.sep_dbg_disable.smc_jtag2axi;
+  assign lcc_dbg_disable_o    = 16'(u_dut.u_smu.u_sep_dtp_wrap.sep_dbg_disable);
+  assign lcc_dbg_disable_smc_jtag2axi_o = u_dut.u_smu.u_sep_dtp_wrap.sep_dbg_disable.smc_jtag2axi;
   assign dtp_smc_dbg_aw_valid_o = u_dut.u_smu.dtp_axi_smc_dbg_req.aw_valid;
   assign dtp_smc_dbg_w_valid_o  = u_dut.u_smu.dtp_axi_smc_dbg_req.w_valid;
   assign dtp_smc_dbg_ar_valid_o = u_dut.u_smu.dtp_axi_smc_dbg_req.ar_valid;
   assign dtp_smc_dbg_aw_cache_o = u_dut.u_smu.dtp_axi_smc_dbg_req.aw.cache;
   assign dtp_smc_dbg_ar_cache_o = u_dut.u_smu.dtp_axi_smc_dbg_req.ar.cache;
-  assign smc_lc_state_in_o    = 8'(u_dut.u_smu.sep_lc_state);
+  assign smc_lc_state_in_o    = 8'(u_dut.u_smu.u_sep_dtp_wrap.sep_lc_state);
 
   always_ff @(posedge clk_smu or negedge rst_cold_ni) begin
     if (!rst_cold_ni) begin
@@ -236,7 +236,7 @@ module smu_wrapper_uvm_top
   // Lane 0's ACTUAL noise_i. With the force active this tracks the driven bit;
   // without it, it is whatever the RTL leaves there. A test compares the two so
   // "entropy flowed" cannot pass on a force that silently failed to take.
-  assign esrc_noise_active_o = u_dut.u_smu.gen_sep.u_sep.u_sep_crypto.u_sep_trng
+  assign esrc_noise_active_o = u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_sep.u_sep_crypto.u_sep_trng
         .u_entropy_source_s3c_scan.u_generator_complex.gen_ecmplx[0].u_generator
         .u_decorrelator.noise_i;
 
@@ -245,7 +245,7 @@ module smu_wrapper_uvm_top
   // at t=0 under Verilator and would hold that stale value. Explicit per-lane
   // indices because a genvar-indexed cross-hierarchy force is not allowed.
   `define SMU_ESRC_NOISE_FORCE(i)                                                \
-    force u_dut.u_smu.gen_sep.u_sep.u_sep_crypto.u_sep_trng                      \
+    force u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_sep.u_sep_crypto.u_sep_trng                      \
         .u_entropy_source_s3c_scan.u_generator_complex.gen_ecmplx[i]             \
         .u_generator.u_decorrelator.noise_i = esrc_noise_d[i]
 
@@ -296,18 +296,18 @@ module smu_wrapper_uvm_top
       8'h01 << ({1'b0, lc_sigint_inject_i[2:1]} + (lc_sigint_inject_i[3] ? 3'd0 : 3'd4));
   always @(posedge clk_smu) begin
     if (lc_sigint_inject_armed && lc_sigint_inject_i[0] === 1'b1) begin
-      force u_dut.u_smu.sep_lc_state = lc_state_pre_inject ^ lc_sigint_inject_flip;
+      force u_dut.u_smu.u_sep_dtp_wrap.sep_lc_state = lc_state_pre_inject ^ lc_sigint_inject_flip;
     end else begin
-      lc_state_pre_inject <= u_dut.u_smu.sep_lc_state;
-      release u_dut.u_smu.sep_lc_state;
+      lc_state_pre_inject <= u_dut.u_smu.u_sep_dtp_wrap.sep_lc_state;
+      release u_dut.u_smu.u_sep_dtp_wrap.sep_lc_state;
     end
   end
 
-  assign drbg_seed_valid_o = u_dut.u_smu.gen_sep.u_sep.u_sep_crypto.u_sep_trng
+  assign drbg_seed_valid_o = u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_sep.u_sep_crypto.u_sep_trng
         .u_drbg_s3c_scan.u_csrng_seed_adapter.seed_queue_valid_o;
-  assign drbg_es_ack_o = u_dut.u_smu.gen_sep.u_sep.u_sep_crypto.u_sep_trng
+  assign drbg_es_ack_o = u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_sep.u_sep_crypto.u_sep_trng
         .u_drbg_s3c_scan.u_csrng.entropy_src_hw_if_i.es_ack;
-  assign drbg_genbits_vld_o = u_dut.u_smu.gen_sep.u_sep.u_sep_crypto.u_sep_trng
+  assign drbg_genbits_vld_o = u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_sep.u_sep_crypto.u_sep_trng
         .u_drbg_s3c_scan.u_csrng.u_csrng_core.u_csrng_ctr_drbg.bits_vld_o;
   // Sticky capture. esrc_noise_took requires a driven 1 that the DUT node
   // actually shows: a match on 0 would also hold with the force absent.
@@ -326,7 +326,7 @@ module smu_wrapper_uvm_top
   end
 
   assign ic_reset_smc_ovrd_o = 68'(u_dut.u_smu.jtag_smc_reset_ctrl.ovrd);
-  assign ic_reset_sep_ovrd_any_o = |u_dut.u_smu.jtag_sep_reset_ctrl.ovrd;
+  assign ic_reset_sep_ovrd_any_o = |u_dut.u_smu.u_sep_dtp_wrap.jtag_sep_reset_ctrl.ovrd;
 
   assign jtag_tdo      = jtag_ptap_tdo;
   assign jtag_tdo_oen  = jtag_ptap_tdo_oen;
@@ -360,6 +360,17 @@ module smu_wrapper_uvm_top
         u_dut.u_smc_ip_integration.u_smc_cpu_mem_dv.scratch_ram_read_count_q;
   assign smc_scratch_write_count_dv_o =
         u_dut.u_smc_ip_integration.u_smc_cpu_mem_dv.scratch_ram_write_count_q;
+  // The write count of the least-written scratch bank.
+  always_comb begin
+    smc_scratch_bank_write_min_o = '1;
+    for (int unsigned b = 0; b < chipyard_4core_mem_pkg::NumSramBanks; b++) begin
+      if (u_dut.u_smc_ip_integration.u_smc_cpu_mem_dv.scratch_ram_bank_write_count_q[b] <
+          smc_scratch_bank_write_min_o) begin
+        smc_scratch_bank_write_min_o =
+            u_dut.u_smc_ip_integration.u_smc_cpu_mem_dv.scratch_ram_bank_write_count_q[b];
+      end
+    end
+  end
 
   // DV hooks for those absorbed memories: the scratch image backdoor,
   // the access counters and the firmware mailbox. hw/sys/smc/dv binds the
@@ -594,7 +605,7 @@ module smu_wrapper_uvm_top
     assign tb_xtrig_ctp_wire_mismatch[ctp] = tb_xtrig_ctp_wire_group[ctp]
         ? ctp_wire_group_mismatch_w : ctp_wire_private_mismatch_w[ctp];
     assign tb_xtrig_ctp_ct_dst[ctp] =
-        u_dut.u_smu.u_dtp.u_cross_trigger_network.gen_ext_ctp[ctp].u_ctp.ct_dst_o;
+        u_dut.u_smu.u_sep_dtp_wrap.u_dtp.u_cross_trigger_network.gen_ext_ctp[ctp].u_ctp.ct_dst_o;
   end
 
   ocah_open_drain_bus #(
@@ -719,14 +730,14 @@ module smu_wrapper_uvm_top
   // that edge has to end, hence $assertkill. SMU_DEFERRED_DISPOSITION.adoc
   // records the scope.
   wire [3:0] crypto_edn_jtag_rst_held = {
-    (u_dut.u_smu.jtag_sep_reset_ctrl.ovrd.sep_reset_n_ovrd === 1'b1) &&
-    (u_dut.u_smu.jtag_sep_reset_ctrl.val.sep_reset_n_val === 1'b0),
-    (u_dut.u_smu.jtag_sep_reset_ctrl.ovrd.otbn_jtag_rst_n_ovrd === 1'b1) &&
-    (u_dut.u_smu.jtag_sep_reset_ctrl.val.otbn_jtag_rst_n_val === 1'b0),
-    (u_dut.u_smu.jtag_sep_reset_ctrl.ovrd.kmac_jtag_rst_n_ovrd === 1'b1) &&
-    (u_dut.u_smu.jtag_sep_reset_ctrl.val.kmac_jtag_rst_n_val === 1'b0),
-    (u_dut.u_smu.jtag_sep_reset_ctrl.ovrd.aes_jtag_rst_n_ovrd === 1'b1) &&
-    (u_dut.u_smu.jtag_sep_reset_ctrl.val.aes_jtag_rst_n_val === 1'b0)
+    (u_dut.u_smu.u_sep_dtp_wrap.jtag_sep_reset_ctrl.ovrd.sep_reset_n_ovrd === 1'b1) &&
+    (u_dut.u_smu.u_sep_dtp_wrap.jtag_sep_reset_ctrl.val.sep_reset_n_val === 1'b0),
+    (u_dut.u_smu.u_sep_dtp_wrap.jtag_sep_reset_ctrl.ovrd.otbn_jtag_rst_n_ovrd === 1'b1) &&
+    (u_dut.u_smu.u_sep_dtp_wrap.jtag_sep_reset_ctrl.val.otbn_jtag_rst_n_val === 1'b0),
+    (u_dut.u_smu.u_sep_dtp_wrap.jtag_sep_reset_ctrl.ovrd.kmac_jtag_rst_n_ovrd === 1'b1) &&
+    (u_dut.u_smu.u_sep_dtp_wrap.jtag_sep_reset_ctrl.val.kmac_jtag_rst_n_val === 1'b0),
+    (u_dut.u_smu.u_sep_dtp_wrap.jtag_sep_reset_ctrl.ovrd.aes_jtag_rst_n_ovrd === 1'b1) &&
+    (u_dut.u_smu.u_sep_dtp_wrap.jtag_sep_reset_ctrl.val.aes_jtag_rst_n_val === 1'b0)
   };
 
   // Bit 4 holds the arbiter pair off on any cause; bits 3:0 hold the endpoint
@@ -769,14 +780,14 @@ module smu_wrapper_uvm_top
 
   task automatic crypto_edn_arbiter_checks(input bit enable);
     if (enable) begin
-      $asserton(0, u_dut.u_smu.gen_sep.u_sep.u_sep_crypto.u_axis_edn_crypto_s3c_scan
+      $asserton(0, u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_sep.u_sep_crypto.u_axis_edn_crypto_s3c_scan
           .u_arbiter.ReqStaysHighUntilGranted0_M);
-      $asserton(0, u_dut.u_smu.gen_sep.u_sep.u_sep_crypto.u_axis_edn_crypto_s3c_scan
+      $asserton(0, u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_sep.u_sep_crypto.u_axis_edn_crypto_s3c_scan
           .u_arbiter.LockArbDecision_A);
     end else begin
-      $assertkill(0, u_dut.u_smu.gen_sep.u_sep.u_sep_crypto.u_axis_edn_crypto_s3c_scan
+      $assertkill(0, u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_sep.u_sep_crypto.u_axis_edn_crypto_s3c_scan
           .u_arbiter.ReqStaysHighUntilGranted0_M);
-      $assertkill(0, u_dut.u_smu.gen_sep.u_sep.u_sep_crypto.u_axis_edn_crypto_s3c_scan
+      $assertkill(0, u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_sep.u_sep_crypto.u_axis_edn_crypto_s3c_scan
           .u_arbiter.LockArbDecision_A);
     end
   endtask
@@ -784,10 +795,10 @@ module smu_wrapper_uvm_top
   // gen_ep takes only a literal index, hence a macro rather than a loop.
   `define CRYPTO_EDN_ENDPOINT_CHECK(idx)                                           \
     if (enable) begin                                                              \
-      $asserton(0, u_dut.u_smu.gen_sep.u_sep.u_sep_crypto.u_axis_edn_crypto_s3c_scan \
+      $asserton(0, u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_sep.u_sep_crypto.u_axis_edn_crypto_s3c_scan \
           .gen_ep[idx].AxisEdnReqStableUnlessEndpointCancelled_A);                 \
     end else begin                                                                 \
-      $assertkill(0, u_dut.u_smu.gen_sep.u_sep.u_sep_crypto.u_axis_edn_crypto_s3c_scan \
+      $assertkill(0, u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_sep.u_sep_crypto.u_axis_edn_crypto_s3c_scan \
           .gen_ep[idx].AxisEdnReqStableUnlessEndpointCancelled_A);                 \
     end
 
@@ -861,8 +872,8 @@ module smu_wrapper_uvm_top
 `ifndef UVM
   localparam int unsigned SepInOverrideMarginClks = 8;
   wire sep_in_override_held =
-      (u_dut.u_smu.jtag_sep_reset_ctrl.ovrd.sep_reset_n_ovrd === 1'b1) &&
-      (u_dut.u_smu.jtag_sep_reset_ctrl.val.sep_reset_n_val === 1'b0);
+      (u_dut.u_smu.u_sep_dtp_wrap.jtag_sep_reset_ctrl.ovrd.sep_reset_n_ovrd === 1'b1) &&
+      (u_dut.u_smu.u_sep_dtp_wrap.jtag_sep_reset_ctrl.val.sep_reset_n_val === 1'b0);
   time sep_in_override_opened_at = 0;
 
   task automatic sep_in_override_checks(input bit enable);
@@ -878,9 +889,9 @@ module smu_wrapper_uvm_top
           .OCAH_AXI_W_VALID_RESET_LOW);
       $asserton(0, u_xbar_sep_in_sep_rst_axi_sva.gen_OCAH_AXI_AR_VALID_RESET_LOW
           .OCAH_AXI_AR_VALID_RESET_LOW);
-      $asserton(0, u_dut.u_smu.gen_sep.u_sep.u_sram_burst_demux.i_demux_simple.genblk1.i_r_mux
+      $asserton(0, u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_sep.u_sram_burst_demux.i_demux_simple.genblk1.i_r_mux
           .gen_arbiter.req1);
-      $asserton(0, u_dut.u_smu.gen_sep.u_sep.u_sram_burst_demux.i_demux_simple.genblk1.i_r_mux
+      $asserton(0, u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_sep.u_sram_burst_demux.i_demux_simple.genblk1.i_r_mux
           .gen_arbiter.gen_int_rr.gen_lock.lock_req);
     end else begin
       $assertkill(0, u_xbar_sep_in_axi_sva.gen_OCAH_AXI_R_VALID_HELD.OCAH_AXI_R_VALID_HELD);
@@ -894,9 +905,9 @@ module smu_wrapper_uvm_top
           .OCAH_AXI_W_VALID_RESET_LOW);
       $assertkill(0, u_xbar_sep_in_sep_rst_axi_sva.gen_OCAH_AXI_AR_VALID_RESET_LOW
           .OCAH_AXI_AR_VALID_RESET_LOW);
-      $assertkill(0, u_dut.u_smu.gen_sep.u_sep.u_sram_burst_demux.i_demux_simple.genblk1.i_r_mux
+      $assertkill(0, u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_sep.u_sram_burst_demux.i_demux_simple.genblk1.i_r_mux
           .gen_arbiter.req1);
-      $assertkill(0, u_dut.u_smu.gen_sep.u_sep.u_sram_burst_demux.i_demux_simple.genblk1.i_r_mux
+      $assertkill(0, u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_sep.u_sram_burst_demux.i_demux_simple.genblk1.i_r_mux
           .gen_arbiter.gen_int_rr.gen_lock.lock_req);
     end
   endtask
@@ -965,7 +976,7 @@ module smu_wrapper_uvm_top
     end
   end
   assign obs_powergood_stable_low_seen_o = obs_powergood_stable_low_seen_q;
-  assign sep_reset_n = u_dut.u_smu.gen_sep.u_sep.sep_reset_n;
+  assign sep_reset_n = u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_sep.sep_reset_n;
   assign sep_reset_n_o = sep_reset_n;
   assign ext_mailbox_interrupts_o = ext_mailbox_interrupts;
   assign lc_state_o = lc_state;
@@ -978,19 +989,19 @@ module smu_wrapper_uvm_top
   assign obs_compose_smc_present_o = 1'b1;
   assign obs_compose_dtp_present_o = 1'b1;
   assign obs_smc_clk_o = u_dut.u_smu.u_smc.clk_smc_i;
-  assign obs_dtp_clk_o = u_dut.u_smu.u_dtp.clk_i;
+  assign obs_dtp_clk_o = u_dut.u_smu.u_sep_dtp_wrap.u_dtp.clk_i;
   assign obs_smc_rst_n_o = u_dut.u_smu.u_smc.rst_primary_smc_clk_no;
-  assign obs_dtp_rst_n_o = u_dut.u_smu.u_dtp.rst_n_i;
+  assign obs_dtp_rst_n_o = u_dut.u_smu.u_sep_dtp_wrap.u_dtp.rst_n_i;
   assign obs_smc_tel_clk_o = u_dut.u_smu.u_smc.clk_telemetry_i;
 
   assign obs_compose_sep_present_o = 1'b1;
   assign obs_compose_xbar_present_o = 1'b1;
-  assign obs_sep_clk_o = u_dut.u_smu.gen_sep.u_sep.clk_i;
-  assign obs_xbar_clk_o = u_dut.u_smu.gen_sep.u_smu_axi_xbar.clk_i;
-  assign obs_sep_rst_n_o = u_dut.u_smu.gen_sep.u_sep.rst_ni;
-  assign obs_xbar_rst_n_o = u_dut.u_smu.gen_sep.u_smu_axi_xbar.rst_ni;
-  assign obs_sep_wdt_clk_o = u_dut.u_smu.gen_sep.u_sep.clk_wdt_i;
-  assign obs_sep_smc_fuse_sense_done_i_o = u_dut.u_smu.gen_sep.u_sep.smc_fuse_sense_done_i;
+  assign obs_sep_clk_o = u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_sep.clk_i;
+  assign obs_xbar_clk_o = u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_smu_axi_xbar.clk_i;
+  assign obs_sep_rst_n_o = u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_sep.rst_ni;
+  assign obs_xbar_rst_n_o = u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_smu_axi_xbar.rst_ni;
+  assign obs_sep_wdt_clk_o = u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_sep.clk_wdt_i;
+  assign obs_sep_smc_fuse_sense_done_i_o = u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_sep.smc_fuse_sense_done_i;
   assign obs_smu_axi_in_id_widths_o = {
     8'($bits(u_dut.u_smu.smu_axi_in_req_i.ar.id)),
     8'($bits(u_dut.u_smu.smu_axi_in_resp_o.r.id)),
@@ -1018,12 +1029,12 @@ module smu_wrapper_uvm_top
     8'($bits(u_dut.u_smu.smu_axi_out_req_o.aw.user))
   };
   // Live SEP LCC export — must match lc_state_o for lc_state=from_sep.
-  assign obs_sep_lc_state_o = u_dut.u_smu.gen_sep.u_sep.lc_state_o;
+  assign obs_sep_lc_state_o = u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_sep.lc_state_o;
   // The SEP efuse shadow registers' own sim_skip_fuse_sense flag: 1 when
   // +skip_fuse_sense replaces the fuse-sense sequence with the shadow preload,
   // 0 whenever the sense runs -- including a build without the SIMULATION
   // define, where the plusarg has no effect at all.
-  assign sep_fuse_sense_skipped_o = u_dut.u_smu.gen_sep.u_sep.u_sep_crypto
+  assign sep_fuse_sense_skipped_o = u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_sep.u_sep_crypto
         .u_sep_efuse_wrapper.u_efuse_interface_controller.u_efuse_shadow_regs
         .sim_skip_fuse_sense;
 
@@ -1046,7 +1057,8 @@ module smu_wrapper_uvm_top
   // SEP cold_scratch[0..3]: the verdict, the last status, the detail and the warning slot.
   // Explicit per-index assigns: a cross-hierarchy indexed XMR is not portable.
 `define SMU_SEP_COLD_SCRATCH(i) \
-    u_dut.u_smu.gen_sep.u_sep.u_sep_system_peripherals.u_sep_system_csr.u_sep_scratch_reg_cold \
+    u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_sep.u_sep_system_peripherals.u_sep_system_csr \
+        .u_sep_scratch_reg_cold \
         .field_storage.SCRATCH[i].data.value
   assign sep_cold_scratch_0_o = `SMU_SEP_COLD_SCRATCH(0);
   assign sep_cold_scratch_1_o = `SMU_SEP_COLD_SCRATCH(1);
@@ -1070,6 +1082,10 @@ module smu_wrapper_uvm_top
   // RESET_CTRL does not store its pulse-start bits, so a hart 0 pulse shows only on this strobe.
   assign smc_core0_pulse_start_o =
         u_dut.u_smu.u_smc.u_smc_cpu_wrapper.u_smc_cpu_ctrl_wrap.core_resets_pulse_start[0];
+  // The per-hart reset of each Rocket tile (active low): core_reset_n ANDed with scratch RAM
+  // zero-fill completion and the debug hart reset request (smc clk_rst.adoc), for SMU-BOOT-HW-030.
+  assign smc_int_rst_core_n_o =
+        u_dut.u_smu.u_smc.u_smc_cpu_wrapper.u_smc_cpu.int_rst_core_n;
 
   // The PC each SMC hart last retired.
   assign smc_hart_pc_0_o = 64'(u_dut.u_smu.u_smc.u_smc_cpu_wrapper.u_smc_cpu.wb_reg_pc_raw[0]);
@@ -1081,7 +1097,8 @@ module smu_wrapper_uvm_top
   // the number pushed. Port 0 is the SEP's outbound port, port 1 the inbound port the SMC
   // writes through the SEP aperture.
 `define SMU_SEP_MBOX0 \
-    u_dut.u_smu.gen_sep.u_sep.u_sep_system_peripherals.u_sep_axil_mailbox.gen_mailbox[0] \
+    u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_sep.u_sep_system_peripherals.u_sep_axil_mailbox \
+        .gen_mailbox[0] \
         .u_axi_lite_mailbox
   logic [1:0][3:0][31:0] sep_mbox0_log;
   logic [1:0][7:0]       sep_mbox0_count;
@@ -1196,25 +1213,25 @@ module smu_wrapper_uvm_top
   assign sep_cla_custom_o =
         16'(u_dut.u_smu.cla_ext_action_custom);
   assign sep_mpc_reset_run_o =
-        u_dut.u_smu.gen_sep.u_sep.mpc_reset_run_req_i;
+        u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_sep.mpc_reset_run_req_i;
   assign sep_mpc_debug_run_o =
-        u_dut.u_smu.gen_sep.u_sep.mpc_debug_run_req_i;
+        u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_sep.mpc_debug_run_req_i;
   assign sep_mpc_debug_halt_o =
-        u_dut.u_smu.gen_sep.u_sep.mpc_debug_halt_req_i;
+        u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_sep.mpc_debug_halt_req_i;
   assign sep_cpu_halt_req_o =
-        u_dut.u_smu.gen_sep.u_sep.cpu_halt_req_i;
+        u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_sep.cpu_halt_req_i;
   assign sep_cpu_run_req_o =
-        u_dut.u_smu.gen_sep.u_sep.cpu_run_req_i;
+        u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_sep.cpu_run_req_i;
   assign sep_halt_status_o =
-        u_dut.u_smu.gen_sep.u_sep.cpu_halt_status_o;
+        u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_sep.cpu_halt_status_o;
   assign sep_debug_mode_o =
-        u_dut.u_smu.gen_sep.u_sep.debug_mode_status_o;
+        u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_sep.debug_mode_status_o;
   assign sep_cpu_rst_ni_o =
-        u_dut.u_smu.gen_sep.u_sep.u_sep_cpu.rst_ni;
+        u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_sep.u_sep_cpu.rst_ni;
   assign sep_dbg_rstb_o =
-        u_dut.u_smu.gen_sep.u_sep.dbg_rstb_i;
+        u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_sep.dbg_rstb_i;
   assign sep_mod_rst_ni_o =
-        u_dut.u_smu.gen_sep.u_sep.rst_ni;
+        u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_sep.rst_ni;
 
   always_ff @(posedge clk_smu or negedge rst_cold_ni) begin
     if (!rst_cold_ni) begin
@@ -1224,7 +1241,7 @@ module smu_wrapper_uvm_top
     end
   end
 
-  always_ff @(posedge u_dut.u_smu.gen_sep.u_sep.u_sep_cpu.clk_i or negedge rst_cold_ni) begin
+  always_ff @(posedge u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_sep.u_sep_cpu.clk_i or negedge rst_cold_ni) begin
     if (!rst_cold_ni) begin
       sep_cpu_clk_count_o <= '0;
     end else begin
@@ -1459,22 +1476,22 @@ module smu_wrapper_uvm_top
       sep_csr_last_aw_addr_o <= '0;
       sep_csr_errslv_aw_count_o <= '0;
     end else begin
-      if (u_dut.u_smu.gen_sep.u_sep.u_sep_system_peripherals.u_sep_system_csr
+      if (u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_sep.u_sep_system_peripherals.u_sep_system_csr
                     .sep_system_csr_axil_reqs[sep_pkg::AP_OUTPUT_REMAP].aw_valid) begin
         sep_ap_csr_aw_count_o <= sep_ap_csr_aw_count_o + 32'd1;
       end
-      if (u_dut.u_smu.gen_sep.u_sep.u_sep_system_peripherals.u_sep_system_csr
+      if (u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_sep.u_sep_system_peripherals.u_sep_system_csr
                     .ap_output_remap_reqs[0].aw_valid) begin
         sep_ap_reg0_aw_count_o <= sep_ap_reg0_aw_count_o + 32'd1;
       end
-      if (u_dut.u_smu.gen_sep.u_sep.u_sep_system_peripherals.u_sep_system_csr
+      if (u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_sep.u_sep_system_peripherals.u_sep_system_csr
                     .sep_system_csr_axil_req_i.aw_valid) begin
         sep_csr_aw_count_o     <= sep_csr_aw_count_o + 32'd1;
-        sep_csr_last_aw_addr_o <= 56'(u_dut.u_smu.gen_sep.u_sep
+        sep_csr_last_aw_addr_o <= 56'(u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_sep
                     .u_sep_system_peripherals.u_sep_system_csr
                     .sep_system_csr_axil_req_i.aw.addr);
       end
-      if (u_dut.u_smu.gen_sep.u_sep.u_sep_system_peripherals.u_sep_system_csr
+      if (u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_sep.u_sep_system_peripherals.u_sep_system_csr
                     .u_system_csr_addr_demux.u_err_slv.axil_req_i.aw_valid) begin
         sep_csr_errslv_aw_count_o <= sep_csr_errslv_aw_count_o + 32'd1;
       end
@@ -1482,9 +1499,9 @@ module smu_wrapper_uvm_top
   end
 
   assign sep_ap_remap_offset0_o =
-        u_dut.u_smu.gen_sep.u_sep.u_sep_system_peripherals.u_ap_remap.remap_table[0].offset;
+        u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_sep.u_sep_system_peripherals.u_ap_remap.remap_table[0].offset;
   assign sep_stee_remap_offset0_o =
-        u_dut.u_smu.gen_sep.u_sep.u_sep_system_peripherals.u_stee_remap.remap_table[0].offset;
+        u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_sep.u_sep_system_peripherals.u_stee_remap.remap_table[0].offset;
 
   assign sep_xbar_global_base_o = u_dut.u_smu.sep_global_base_o;
   assign sep_xbar_region_size_o = u_dut.u_smu.sep_region_size_o[31:0];
@@ -1507,36 +1524,36 @@ module smu_wrapper_uvm_top
       smc_xbar_in_ar_count_o <= '0;
       smc_xbar_in_aw_count_o <= '0;
     end else begin
-      if (u_dut.u_smu.xbar_to_smc_req.ar_valid && u_dut.u_smu.xbar_to_smc_resp.ar_ready) begin
+      if (u_dut.u_smu.u_sep_dtp_wrap.xbar_to_smc_req.ar_valid && u_dut.u_smu.u_sep_dtp_wrap.xbar_to_smc_resp.ar_ready) begin
         smc_xbar_in_ar_count_o <= smc_xbar_in_ar_count_o + 32'd1;
       end
-      if (u_dut.u_smu.xbar_to_smc_req.aw_valid && u_dut.u_smu.xbar_to_smc_resp.aw_ready) begin
+      if (u_dut.u_smu.u_sep_dtp_wrap.xbar_to_smc_req.aw_valid && u_dut.u_smu.u_sep_dtp_wrap.xbar_to_smc_resp.aw_ready) begin
         smc_xbar_in_aw_count_o <= smc_xbar_in_aw_count_o + 32'd1;
       end
-      if (u_dut.u_smu.gen_sep.sep_out_xbar_req.aw_valid &&
-                u_dut.u_smu.gen_sep.sep_out_xbar_resp.aw_ready) begin
+      if (u_dut.u_smu.u_sep_dtp_wrap.gen_sep.sep_out_xbar_req.aw_valid &&
+                u_dut.u_smu.u_sep_dtp_wrap.gen_sep.sep_out_xbar_resp.aw_ready) begin
         sep_smn_out_aw_count_o <= sep_smn_out_aw_count_o + 32'd1;
       end
-      if (u_dut.u_smu.gen_sep.sep_out_xbar_req.ar_valid &&
-                u_dut.u_smu.gen_sep.sep_out_xbar_resp.ar_ready) begin
+      if (u_dut.u_smu.u_sep_dtp_wrap.gen_sep.sep_out_xbar_req.ar_valid &&
+                u_dut.u_smu.u_sep_dtp_wrap.gen_sep.sep_out_xbar_resp.ar_ready) begin
         sep_smn_out_ar_count_o <= sep_smn_out_ar_count_o + 32'd1;
       end
-      if (u_dut.u_smu.gen_sep.smc_out_xbar_req.aw_valid &&
-                u_dut.u_smu.gen_sep.smc_out_xbar_resp.aw_ready) begin
+      if (u_dut.u_smu.u_sep_dtp_wrap.gen_sep.smc_out_xbar_req.aw_valid &&
+                u_dut.u_smu.u_sep_dtp_wrap.gen_sep.smc_out_xbar_resp.aw_ready) begin
         smc_smn_out_aw_count_o <= smc_smn_out_aw_count_o + 32'd1;
       end
-      if (u_dut.u_smu.gen_sep.smc_out_xbar_req.ar_valid &&
-                u_dut.u_smu.gen_sep.smc_out_xbar_resp.ar_ready) begin
+      if (u_dut.u_smu.u_sep_dtp_wrap.gen_sep.smc_out_xbar_req.ar_valid &&
+                u_dut.u_smu.u_sep_dtp_wrap.gen_sep.smc_out_xbar_resp.ar_ready) begin
         smc_smn_out_ar_count_o <= smc_smn_out_ar_count_o + 32'd1;
       end
-      if (u_dut.u_smu.xbar_to_sep_req.aw_valid && u_dut.u_smu.xbar_to_sep_resp.aw_ready) begin
+      if (u_dut.u_smu.u_sep_dtp_wrap.xbar_to_sep_req.aw_valid && u_dut.u_smu.u_sep_dtp_wrap.xbar_to_sep_resp.aw_ready) begin
         sep_xbar_in_aw_count_o <= sep_xbar_in_aw_count_o + 32'd1;
-        sep_xbar_in_aw_user_o  <= 12'(u_dut.u_smu.xbar_to_sep_req.aw.user);
-        sep_xbar_in_aw_addr_o  <= 56'(u_dut.u_smu.xbar_to_sep_req.aw.addr);
+        sep_xbar_in_aw_user_o  <= 12'(u_dut.u_smu.u_sep_dtp_wrap.xbar_to_sep_req.aw.user);
+        sep_xbar_in_aw_addr_o  <= 56'(u_dut.u_smu.u_sep_dtp_wrap.xbar_to_sep_req.aw.addr);
       end
-      if (u_dut.u_smu.xbar_to_sep_req.ar_valid && u_dut.u_smu.xbar_to_sep_resp.ar_ready) begin
+      if (u_dut.u_smu.u_sep_dtp_wrap.xbar_to_sep_req.ar_valid && u_dut.u_smu.u_sep_dtp_wrap.xbar_to_sep_resp.ar_ready) begin
         sep_xbar_in_ar_count_o <= sep_xbar_in_ar_count_o + 32'd1;
-        sep_xbar_in_ar_addr_o  <= 56'(u_dut.u_smu.xbar_to_sep_req.ar.addr);
+        sep_xbar_in_ar_addr_o  <= 56'(u_dut.u_smu.u_sep_dtp_wrap.xbar_to_sep_req.ar.addr);
       end
     end
   end
@@ -1582,10 +1599,10 @@ module smu_wrapper_uvm_top
   assign tb_stap_smc_tms     = u_dut.u_smu.dtp_smc_stap_tap_ctrl.tms;
   assign tb_stap_smc_trst_n  = u_dut.u_smu.dtp_smc_stap_tap_ctrl.trst_n;
   assign tb_stap_smc_tdi     = u_dut.u_smu.u_smc.smc_cpu_jtag_TDI_i;
-  assign tb_stap_smc_tdo_oen = u_dut.u_smu.u_dtp.jtag_stap_smc_host_tdo_oen_o;
-  assign tb_stap_sep_tck     = u_dut.u_smu.dtp_sep_stap_tap_ctrl.tck;
-  assign tb_stap_sep_tms     = u_dut.u_smu.dtp_sep_stap_tap_ctrl.tms;
-  assign tb_stap_sep_host_tdo_oen = u_dut.u_smu.u_dtp.jtag_stap_sep_host_tdo_oen_o;
+  assign tb_stap_smc_tdo_oen = u_dut.u_smu.u_sep_dtp_wrap.u_dtp.jtag_stap_smc_host_tdo_oen_o;
+  assign tb_stap_sep_tck     = u_dut.u_smu.u_sep_dtp_wrap.dtp_sep_stap_tap_ctrl.tck;
+  assign tb_stap_sep_tms     = u_dut.u_smu.u_sep_dtp_wrap.dtp_sep_stap_tap_ctrl.tms;
+  assign tb_stap_sep_host_tdo_oen = u_dut.u_smu.u_sep_dtp_wrap.u_dtp.jtag_stap_sep_host_tdo_oen_o;
   // smu_wrapper brings out a real bidirectional pad bus -- smc_ip_integration
   // puts a prim_pad_shim on every pin -- so TB stimulus goes onto the wire
   // itself. A weak pull-down on every pad gives an idle pin a defined 0 on a
@@ -1630,9 +1647,9 @@ module smu_wrapper_uvm_top
   assign dtp_cla_clock_stop_en = u_dut.u_smu.dtp_cla_clock_stop_en;
   assign tb_bsr_select = bsr_ctrl_w.select;
   assign tb_smc_jtag2axi_security_disable =
-        u_dut.u_smu.u_dtp.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.smc_jtag2axi_security_disable;
+        u_dut.u_smu.u_sep_dtp_wrap.u_dtp.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.smc_jtag2axi_security_disable;
   assign tb_otp_jtag2axi_security_disable =
-        u_dut.u_smu.u_dtp.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.smc_otp_jtag2axi_security_disable;
+        u_dut.u_smu.u_sep_dtp_wrap.u_dtp.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.smc_otp_jtag2axi_security_disable;
 
   // ------------------------------------------------------------------
   // External SMN AXI4 egress: the shared slave agent answers on u_axi_out_if
@@ -2093,96 +2110,96 @@ module smu_wrapper_uvm_top
     .axi_in_awvalid_count_i   (smu_axi_in_awvalid_count),
     .axi_out_awvalid_count_i  (smu_axi_out_awvalid_count),
     .axil_external_active_i   (tb_axil_external_active),
-    .xbar_sep_out_awvalid_i   (u_dut.u_smu.gen_sep.u_smu_axi_xbar.sep_out_req_i.aw_valid),
-    .xbar_sep_out_awready_i   (u_dut.u_smu.gen_sep.u_smu_axi_xbar.sep_out_resp_o.aw_ready),
-    .xbar_sep_out_awaddr_i    (u_dut.u_smu.gen_sep.u_smu_axi_xbar.sep_out_req_i.aw.addr),
-    .xbar_sep_out_awid_i      (u_dut.u_smu.gen_sep.u_smu_axi_xbar.sep_out_req_i.aw.id),
-    .xbar_sep_out_arvalid_i   (u_dut.u_smu.gen_sep.u_smu_axi_xbar.sep_out_req_i.ar_valid),
-    .xbar_sep_out_arready_i   (u_dut.u_smu.gen_sep.u_smu_axi_xbar.sep_out_resp_o.ar_ready),
-    .xbar_sep_out_araddr_i    (u_dut.u_smu.gen_sep.u_smu_axi_xbar.sep_out_req_i.ar.addr),
-    .xbar_sep_out_arid_i      (u_dut.u_smu.gen_sep.u_smu_axi_xbar.sep_out_req_i.ar.id),
-    .xbar_sep_out_bvalid_i    (u_dut.u_smu.gen_sep.u_smu_axi_xbar.sep_out_resp_o.b_valid),
-    .xbar_sep_out_bready_i    (u_dut.u_smu.gen_sep.u_smu_axi_xbar.sep_out_req_i.b_ready),
-    .xbar_sep_out_bid_i       (u_dut.u_smu.gen_sep.u_smu_axi_xbar.sep_out_resp_o.b.id),
-    .xbar_sep_out_bresp_i     (u_dut.u_smu.gen_sep.u_smu_axi_xbar.sep_out_resp_o.b.resp),
-    .xbar_sep_out_rvalid_i    (u_dut.u_smu.gen_sep.u_smu_axi_xbar.sep_out_resp_o.r_valid),
-    .xbar_sep_out_rready_i    (u_dut.u_smu.gen_sep.u_smu_axi_xbar.sep_out_req_i.r_ready),
-    .xbar_sep_out_rlast_i     (u_dut.u_smu.gen_sep.u_smu_axi_xbar.sep_out_resp_o.r.last),
-    .xbar_sep_out_rid_i       (u_dut.u_smu.gen_sep.u_smu_axi_xbar.sep_out_resp_o.r.id),
-    .xbar_sep_out_rresp_i     (u_dut.u_smu.gen_sep.u_smu_axi_xbar.sep_out_resp_o.r.resp),
-    .xbar_smc_out_awvalid_i   (u_dut.u_smu.gen_sep.u_smu_axi_xbar.smc_out_req_i.aw_valid),
-    .xbar_smc_out_awready_i   (u_dut.u_smu.gen_sep.u_smu_axi_xbar.smc_out_resp_o.aw_ready),
-    .xbar_smc_out_awaddr_i    (u_dut.u_smu.gen_sep.u_smu_axi_xbar.smc_out_req_i.aw.addr),
-    .xbar_smc_out_awid_i      (u_dut.u_smu.gen_sep.u_smu_axi_xbar.smc_out_req_i.aw.id),
-    .xbar_smc_out_arvalid_i   (u_dut.u_smu.gen_sep.u_smu_axi_xbar.smc_out_req_i.ar_valid),
-    .xbar_smc_out_arready_i   (u_dut.u_smu.gen_sep.u_smu_axi_xbar.smc_out_resp_o.ar_ready),
-    .xbar_smc_out_araddr_i    (u_dut.u_smu.gen_sep.u_smu_axi_xbar.smc_out_req_i.ar.addr),
-    .xbar_smc_out_arid_i      (u_dut.u_smu.gen_sep.u_smu_axi_xbar.smc_out_req_i.ar.id),
-    .xbar_smc_out_bvalid_i    (u_dut.u_smu.gen_sep.u_smu_axi_xbar.smc_out_resp_o.b_valid),
-    .xbar_smc_out_bready_i    (u_dut.u_smu.gen_sep.u_smu_axi_xbar.smc_out_req_i.b_ready),
-    .xbar_smc_out_bid_i       (u_dut.u_smu.gen_sep.u_smu_axi_xbar.smc_out_resp_o.b.id),
-    .xbar_smc_out_bresp_i     (u_dut.u_smu.gen_sep.u_smu_axi_xbar.smc_out_resp_o.b.resp),
-    .xbar_smc_out_rvalid_i    (u_dut.u_smu.gen_sep.u_smu_axi_xbar.smc_out_resp_o.r_valid),
-    .xbar_smc_out_rready_i    (u_dut.u_smu.gen_sep.u_smu_axi_xbar.smc_out_req_i.r_ready),
-    .xbar_smc_out_rlast_i     (u_dut.u_smu.gen_sep.u_smu_axi_xbar.smc_out_resp_o.r.last),
-    .xbar_smc_out_rid_i       (u_dut.u_smu.gen_sep.u_smu_axi_xbar.smc_out_resp_o.r.id),
-    .xbar_smc_out_rresp_i     (u_dut.u_smu.gen_sep.u_smu_axi_xbar.smc_out_resp_o.r.resp),
-    .xbar_ext_in_awvalid_i    (u_dut.u_smu.gen_sep.u_smu_axi_xbar.ext_in_req_i.aw_valid),
-    .xbar_ext_in_awready_i    (u_dut.u_smu.gen_sep.u_smu_axi_xbar.ext_in_resp_o.aw_ready),
-    .xbar_ext_in_awaddr_i     (u_dut.u_smu.gen_sep.u_smu_axi_xbar.ext_in_req_i.aw.addr),
-    .xbar_ext_in_awid_i       (u_dut.u_smu.gen_sep.u_smu_axi_xbar.ext_in_req_i.aw.id),
-    .xbar_ext_in_arvalid_i    (u_dut.u_smu.gen_sep.u_smu_axi_xbar.ext_in_req_i.ar_valid),
-    .xbar_ext_in_arready_i    (u_dut.u_smu.gen_sep.u_smu_axi_xbar.ext_in_resp_o.ar_ready),
-    .xbar_ext_in_araddr_i     (u_dut.u_smu.gen_sep.u_smu_axi_xbar.ext_in_req_i.ar.addr),
-    .xbar_ext_in_arid_i       (u_dut.u_smu.gen_sep.u_smu_axi_xbar.ext_in_req_i.ar.id),
-    .xbar_ext_in_bvalid_i     (u_dut.u_smu.gen_sep.u_smu_axi_xbar.ext_in_resp_o.b_valid),
-    .xbar_ext_in_bready_i     (u_dut.u_smu.gen_sep.u_smu_axi_xbar.ext_in_req_i.b_ready),
-    .xbar_ext_in_bid_i        (u_dut.u_smu.gen_sep.u_smu_axi_xbar.ext_in_resp_o.b.id),
-    .xbar_ext_in_bresp_i      (u_dut.u_smu.gen_sep.u_smu_axi_xbar.ext_in_resp_o.b.resp),
-    .xbar_ext_in_rvalid_i     (u_dut.u_smu.gen_sep.u_smu_axi_xbar.ext_in_resp_o.r_valid),
-    .xbar_ext_in_rready_i     (u_dut.u_smu.gen_sep.u_smu_axi_xbar.ext_in_req_i.r_ready),
-    .xbar_ext_in_rlast_i      (u_dut.u_smu.gen_sep.u_smu_axi_xbar.ext_in_resp_o.r.last),
-    .xbar_ext_in_rid_i        (u_dut.u_smu.gen_sep.u_smu_axi_xbar.ext_in_resp_o.r.id),
-    .xbar_ext_in_rresp_i      (u_dut.u_smu.gen_sep.u_smu_axi_xbar.ext_in_resp_o.r.resp),
-    .xbar_sep_in_awvalid_i    (u_dut.u_smu.gen_sep.u_smu_axi_xbar.sep_in_req_o.aw_valid),
-    .xbar_sep_in_awready_i    (u_dut.u_smu.gen_sep.u_smu_axi_xbar.sep_in_resp_i.aw_ready),
-    .xbar_sep_in_awid_i       (u_dut.u_smu.gen_sep.u_smu_axi_xbar.sep_in_req_o.aw.id),
-    .xbar_sep_in_arvalid_i    (u_dut.u_smu.gen_sep.u_smu_axi_xbar.sep_in_req_o.ar_valid),
-    .xbar_sep_in_arready_i    (u_dut.u_smu.gen_sep.u_smu_axi_xbar.sep_in_resp_i.ar_ready),
-    .xbar_sep_in_arid_i       (u_dut.u_smu.gen_sep.u_smu_axi_xbar.sep_in_req_o.ar.id),
-    .xbar_sep_in_bvalid_i     (u_dut.u_smu.gen_sep.u_smu_axi_xbar.sep_in_resp_i.b_valid),
-    .xbar_sep_in_bready_i     (u_dut.u_smu.gen_sep.u_smu_axi_xbar.sep_in_req_o.b_ready),
-    .xbar_sep_in_bid_i        (u_dut.u_smu.gen_sep.u_smu_axi_xbar.sep_in_resp_i.b.id),
-    .xbar_sep_in_rvalid_i     (u_dut.u_smu.gen_sep.u_smu_axi_xbar.sep_in_resp_i.r_valid),
-    .xbar_sep_in_rready_i     (u_dut.u_smu.gen_sep.u_smu_axi_xbar.sep_in_req_o.r_ready),
-    .xbar_sep_in_rlast_i      (u_dut.u_smu.gen_sep.u_smu_axi_xbar.sep_in_resp_i.r.last),
-    .xbar_sep_in_rid_i        (u_dut.u_smu.gen_sep.u_smu_axi_xbar.sep_in_resp_i.r.id),
-    .xbar_smc_in_awvalid_i    (u_dut.u_smu.gen_sep.u_smu_axi_xbar.smc_in_req_o.aw_valid),
-    .xbar_smc_in_awready_i    (u_dut.u_smu.gen_sep.u_smu_axi_xbar.smc_in_resp_i.aw_ready),
-    .xbar_smc_in_awid_i       (u_dut.u_smu.gen_sep.u_smu_axi_xbar.smc_in_req_o.aw.id),
-    .xbar_smc_in_arvalid_i    (u_dut.u_smu.gen_sep.u_smu_axi_xbar.smc_in_req_o.ar_valid),
-    .xbar_smc_in_arready_i    (u_dut.u_smu.gen_sep.u_smu_axi_xbar.smc_in_resp_i.ar_ready),
-    .xbar_smc_in_arid_i       (u_dut.u_smu.gen_sep.u_smu_axi_xbar.smc_in_req_o.ar.id),
-    .xbar_smc_in_bvalid_i     (u_dut.u_smu.gen_sep.u_smu_axi_xbar.smc_in_resp_i.b_valid),
-    .xbar_smc_in_bready_i     (u_dut.u_smu.gen_sep.u_smu_axi_xbar.smc_in_req_o.b_ready),
-    .xbar_smc_in_bid_i        (u_dut.u_smu.gen_sep.u_smu_axi_xbar.smc_in_resp_i.b.id),
-    .xbar_smc_in_rvalid_i     (u_dut.u_smu.gen_sep.u_smu_axi_xbar.smc_in_resp_i.r_valid),
-    .xbar_smc_in_rready_i     (u_dut.u_smu.gen_sep.u_smu_axi_xbar.smc_in_req_o.r_ready),
-    .xbar_smc_in_rlast_i      (u_dut.u_smu.gen_sep.u_smu_axi_xbar.smc_in_resp_i.r.last),
-    .xbar_smc_in_rid_i        (u_dut.u_smu.gen_sep.u_smu_axi_xbar.smc_in_resp_i.r.id),
-    .xbar_ext_out_awvalid_i   (u_dut.u_smu.gen_sep.u_smu_axi_xbar.ext_out_req_o.aw_valid),
-    .xbar_ext_out_awready_i   (u_dut.u_smu.gen_sep.u_smu_axi_xbar.ext_out_resp_i.aw_ready),
-    .xbar_ext_out_awid_i      (u_dut.u_smu.gen_sep.u_smu_axi_xbar.ext_out_req_o.aw.id),
-    .xbar_ext_out_arvalid_i   (u_dut.u_smu.gen_sep.u_smu_axi_xbar.ext_out_req_o.ar_valid),
-    .xbar_ext_out_arready_i   (u_dut.u_smu.gen_sep.u_smu_axi_xbar.ext_out_resp_i.ar_ready),
-    .xbar_ext_out_arid_i      (u_dut.u_smu.gen_sep.u_smu_axi_xbar.ext_out_req_o.ar.id),
-    .xbar_ext_out_bvalid_i    (u_dut.u_smu.gen_sep.u_smu_axi_xbar.ext_out_resp_i.b_valid),
-    .xbar_ext_out_bready_i    (u_dut.u_smu.gen_sep.u_smu_axi_xbar.ext_out_req_o.b_ready),
-    .xbar_ext_out_bid_i       (u_dut.u_smu.gen_sep.u_smu_axi_xbar.ext_out_resp_i.b.id),
-    .xbar_ext_out_rvalid_i    (u_dut.u_smu.gen_sep.u_smu_axi_xbar.ext_out_resp_i.r_valid),
-    .xbar_ext_out_rready_i    (u_dut.u_smu.gen_sep.u_smu_axi_xbar.ext_out_req_o.r_ready),
-    .xbar_ext_out_rlast_i     (u_dut.u_smu.gen_sep.u_smu_axi_xbar.ext_out_resp_i.r.last),
-    .xbar_ext_out_rid_i       (u_dut.u_smu.gen_sep.u_smu_axi_xbar.ext_out_resp_i.r.id)
+    .xbar_sep_out_awvalid_i   (u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_smu_axi_xbar.sep_out_req_i.aw_valid),
+    .xbar_sep_out_awready_i   (u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_smu_axi_xbar.sep_out_resp_o.aw_ready),
+    .xbar_sep_out_awaddr_i    (u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_smu_axi_xbar.sep_out_req_i.aw.addr),
+    .xbar_sep_out_awid_i      (u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_smu_axi_xbar.sep_out_req_i.aw.id),
+    .xbar_sep_out_arvalid_i   (u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_smu_axi_xbar.sep_out_req_i.ar_valid),
+    .xbar_sep_out_arready_i   (u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_smu_axi_xbar.sep_out_resp_o.ar_ready),
+    .xbar_sep_out_araddr_i    (u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_smu_axi_xbar.sep_out_req_i.ar.addr),
+    .xbar_sep_out_arid_i      (u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_smu_axi_xbar.sep_out_req_i.ar.id),
+    .xbar_sep_out_bvalid_i    (u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_smu_axi_xbar.sep_out_resp_o.b_valid),
+    .xbar_sep_out_bready_i    (u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_smu_axi_xbar.sep_out_req_i.b_ready),
+    .xbar_sep_out_bid_i       (u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_smu_axi_xbar.sep_out_resp_o.b.id),
+    .xbar_sep_out_bresp_i     (u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_smu_axi_xbar.sep_out_resp_o.b.resp),
+    .xbar_sep_out_rvalid_i    (u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_smu_axi_xbar.sep_out_resp_o.r_valid),
+    .xbar_sep_out_rready_i    (u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_smu_axi_xbar.sep_out_req_i.r_ready),
+    .xbar_sep_out_rlast_i     (u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_smu_axi_xbar.sep_out_resp_o.r.last),
+    .xbar_sep_out_rid_i       (u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_smu_axi_xbar.sep_out_resp_o.r.id),
+    .xbar_sep_out_rresp_i     (u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_smu_axi_xbar.sep_out_resp_o.r.resp),
+    .xbar_smc_out_awvalid_i   (u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_smu_axi_xbar.smc_out_req_i.aw_valid),
+    .xbar_smc_out_awready_i   (u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_smu_axi_xbar.smc_out_resp_o.aw_ready),
+    .xbar_smc_out_awaddr_i    (u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_smu_axi_xbar.smc_out_req_i.aw.addr),
+    .xbar_smc_out_awid_i      (u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_smu_axi_xbar.smc_out_req_i.aw.id),
+    .xbar_smc_out_arvalid_i   (u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_smu_axi_xbar.smc_out_req_i.ar_valid),
+    .xbar_smc_out_arready_i   (u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_smu_axi_xbar.smc_out_resp_o.ar_ready),
+    .xbar_smc_out_araddr_i    (u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_smu_axi_xbar.smc_out_req_i.ar.addr),
+    .xbar_smc_out_arid_i      (u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_smu_axi_xbar.smc_out_req_i.ar.id),
+    .xbar_smc_out_bvalid_i    (u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_smu_axi_xbar.smc_out_resp_o.b_valid),
+    .xbar_smc_out_bready_i    (u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_smu_axi_xbar.smc_out_req_i.b_ready),
+    .xbar_smc_out_bid_i       (u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_smu_axi_xbar.smc_out_resp_o.b.id),
+    .xbar_smc_out_bresp_i     (u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_smu_axi_xbar.smc_out_resp_o.b.resp),
+    .xbar_smc_out_rvalid_i    (u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_smu_axi_xbar.smc_out_resp_o.r_valid),
+    .xbar_smc_out_rready_i    (u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_smu_axi_xbar.smc_out_req_i.r_ready),
+    .xbar_smc_out_rlast_i     (u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_smu_axi_xbar.smc_out_resp_o.r.last),
+    .xbar_smc_out_rid_i       (u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_smu_axi_xbar.smc_out_resp_o.r.id),
+    .xbar_smc_out_rresp_i     (u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_smu_axi_xbar.smc_out_resp_o.r.resp),
+    .xbar_ext_in_awvalid_i    (u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_smu_axi_xbar.ext_in_req_i.aw_valid),
+    .xbar_ext_in_awready_i    (u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_smu_axi_xbar.ext_in_resp_o.aw_ready),
+    .xbar_ext_in_awaddr_i     (u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_smu_axi_xbar.ext_in_req_i.aw.addr),
+    .xbar_ext_in_awid_i       (u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_smu_axi_xbar.ext_in_req_i.aw.id),
+    .xbar_ext_in_arvalid_i    (u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_smu_axi_xbar.ext_in_req_i.ar_valid),
+    .xbar_ext_in_arready_i    (u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_smu_axi_xbar.ext_in_resp_o.ar_ready),
+    .xbar_ext_in_araddr_i     (u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_smu_axi_xbar.ext_in_req_i.ar.addr),
+    .xbar_ext_in_arid_i       (u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_smu_axi_xbar.ext_in_req_i.ar.id),
+    .xbar_ext_in_bvalid_i     (u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_smu_axi_xbar.ext_in_resp_o.b_valid),
+    .xbar_ext_in_bready_i     (u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_smu_axi_xbar.ext_in_req_i.b_ready),
+    .xbar_ext_in_bid_i        (u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_smu_axi_xbar.ext_in_resp_o.b.id),
+    .xbar_ext_in_bresp_i      (u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_smu_axi_xbar.ext_in_resp_o.b.resp),
+    .xbar_ext_in_rvalid_i     (u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_smu_axi_xbar.ext_in_resp_o.r_valid),
+    .xbar_ext_in_rready_i     (u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_smu_axi_xbar.ext_in_req_i.r_ready),
+    .xbar_ext_in_rlast_i      (u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_smu_axi_xbar.ext_in_resp_o.r.last),
+    .xbar_ext_in_rid_i        (u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_smu_axi_xbar.ext_in_resp_o.r.id),
+    .xbar_ext_in_rresp_i      (u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_smu_axi_xbar.ext_in_resp_o.r.resp),
+    .xbar_sep_in_awvalid_i    (u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_smu_axi_xbar.sep_in_req_o.aw_valid),
+    .xbar_sep_in_awready_i    (u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_smu_axi_xbar.sep_in_resp_i.aw_ready),
+    .xbar_sep_in_awid_i       (u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_smu_axi_xbar.sep_in_req_o.aw.id),
+    .xbar_sep_in_arvalid_i    (u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_smu_axi_xbar.sep_in_req_o.ar_valid),
+    .xbar_sep_in_arready_i    (u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_smu_axi_xbar.sep_in_resp_i.ar_ready),
+    .xbar_sep_in_arid_i       (u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_smu_axi_xbar.sep_in_req_o.ar.id),
+    .xbar_sep_in_bvalid_i     (u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_smu_axi_xbar.sep_in_resp_i.b_valid),
+    .xbar_sep_in_bready_i     (u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_smu_axi_xbar.sep_in_req_o.b_ready),
+    .xbar_sep_in_bid_i        (u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_smu_axi_xbar.sep_in_resp_i.b.id),
+    .xbar_sep_in_rvalid_i     (u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_smu_axi_xbar.sep_in_resp_i.r_valid),
+    .xbar_sep_in_rready_i     (u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_smu_axi_xbar.sep_in_req_o.r_ready),
+    .xbar_sep_in_rlast_i      (u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_smu_axi_xbar.sep_in_resp_i.r.last),
+    .xbar_sep_in_rid_i        (u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_smu_axi_xbar.sep_in_resp_i.r.id),
+    .xbar_smc_in_awvalid_i    (u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_smu_axi_xbar.smc_in_req_o.aw_valid),
+    .xbar_smc_in_awready_i    (u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_smu_axi_xbar.smc_in_resp_i.aw_ready),
+    .xbar_smc_in_awid_i       (u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_smu_axi_xbar.smc_in_req_o.aw.id),
+    .xbar_smc_in_arvalid_i    (u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_smu_axi_xbar.smc_in_req_o.ar_valid),
+    .xbar_smc_in_arready_i    (u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_smu_axi_xbar.smc_in_resp_i.ar_ready),
+    .xbar_smc_in_arid_i       (u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_smu_axi_xbar.smc_in_req_o.ar.id),
+    .xbar_smc_in_bvalid_i     (u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_smu_axi_xbar.smc_in_resp_i.b_valid),
+    .xbar_smc_in_bready_i     (u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_smu_axi_xbar.smc_in_req_o.b_ready),
+    .xbar_smc_in_bid_i        (u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_smu_axi_xbar.smc_in_resp_i.b.id),
+    .xbar_smc_in_rvalid_i     (u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_smu_axi_xbar.smc_in_resp_i.r_valid),
+    .xbar_smc_in_rready_i     (u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_smu_axi_xbar.smc_in_req_o.r_ready),
+    .xbar_smc_in_rlast_i      (u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_smu_axi_xbar.smc_in_resp_i.r.last),
+    .xbar_smc_in_rid_i        (u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_smu_axi_xbar.smc_in_resp_i.r.id),
+    .xbar_ext_out_awvalid_i   (u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_smu_axi_xbar.ext_out_req_o.aw_valid),
+    .xbar_ext_out_awready_i   (u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_smu_axi_xbar.ext_out_resp_i.aw_ready),
+    .xbar_ext_out_awid_i      (u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_smu_axi_xbar.ext_out_req_o.aw.id),
+    .xbar_ext_out_arvalid_i   (u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_smu_axi_xbar.ext_out_req_o.ar_valid),
+    .xbar_ext_out_arready_i   (u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_smu_axi_xbar.ext_out_resp_i.ar_ready),
+    .xbar_ext_out_arid_i      (u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_smu_axi_xbar.ext_out_req_o.ar.id),
+    .xbar_ext_out_bvalid_i    (u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_smu_axi_xbar.ext_out_resp_i.b_valid),
+    .xbar_ext_out_bready_i    (u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_smu_axi_xbar.ext_out_req_o.b_ready),
+    .xbar_ext_out_bid_i       (u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_smu_axi_xbar.ext_out_resp_i.b.id),
+    .xbar_ext_out_rvalid_i    (u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_smu_axi_xbar.ext_out_resp_i.r_valid),
+    .xbar_ext_out_rready_i    (u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_smu_axi_xbar.ext_out_req_o.r_ready),
+    .xbar_ext_out_rlast_i     (u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_smu_axi_xbar.ext_out_resp_i.r.last),
+    .xbar_ext_out_rid_i       (u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_smu_axi_xbar.ext_out_resp_i.r.id)
   );
 
   // SEP_PRESENT drops the SEP-only points on the no-SEP elaboration.
@@ -2347,8 +2364,8 @@ module smu_wrapper_uvm_top
   smu_clkstop_fcov u_smu_clkstop_fcov (
     .clk_smu_i               (clk_smu),
     .rst_primary_smc_clk_ni  (rst_primary_smc_clk_n_o),
-    .dtp_clk_stop_req_ext_i  (u_dut.u_smu.dtp_xtrig_clk_stop_req[8:1]),
-    .jtag_clock_stop_i       (u_dut.u_smu.u_dtp.jtag_clock_stop),
+    .dtp_clk_stop_req_ext_i  (u_dut.u_smu.u_sep_dtp_wrap.dtp_xtrig_clk_stop_req[8:1]),
+    .jtag_clock_stop_i       (u_dut.u_smu.u_sep_dtp_wrap.u_dtp.jtag_clock_stop),
     .dtp_stop_clks_i         (dtp_stop_clks_o)
   );
 
@@ -2373,15 +2390,15 @@ module smu_wrapper_uvm_top
     .smc_otp_rvalid_i            (u_dut.u_smu.dtp_axil_smc_otp_jtag_resp.r_valid),
     .smc_otp_rready_i            (u_dut.u_smu.dtp_axil_smc_otp_jtag_req.r_ready),
     .smc_otp_rresp_i             (u_dut.u_smu.dtp_axil_smc_otp_jtag_resp.r.resp),
-    .sep_otp_bvalid_i            (u_dut.u_smu.dtp_axil_sep_otp_jtag_resp.b_valid),
-    .sep_otp_bready_i            (u_dut.u_smu.dtp_axil_sep_otp_jtag_req.b_ready),
-    .sep_otp_bresp_i             (u_dut.u_smu.dtp_axil_sep_otp_jtag_resp.b.resp),
-    .sep_otp_rvalid_i            (u_dut.u_smu.dtp_axil_sep_otp_jtag_resp.r_valid),
-    .sep_otp_rready_i            (u_dut.u_smu.dtp_axil_sep_otp_jtag_req.r_ready),
-    .sep_otp_rresp_i             (u_dut.u_smu.dtp_axil_sep_otp_jtag_resp.r.resp),
-    .dbg_disable_smc_jtag2axi_i  (u_dut.u_smu.sep_dbg_disable.smc_jtag2axi),
-    .dbg_disable_smc_otp_i       (u_dut.u_smu.sep_dbg_disable.smc_otp_jtag2axi),
-    .dbg_disable_sep_otp_i       (u_dut.u_smu.sep_dbg_disable.sep_otp_jtag2axi)
+    .sep_otp_bvalid_i            (u_dut.u_smu.u_sep_dtp_wrap.dtp_axil_sep_otp_jtag_resp.b_valid),
+    .sep_otp_bready_i            (u_dut.u_smu.u_sep_dtp_wrap.dtp_axil_sep_otp_jtag_req.b_ready),
+    .sep_otp_bresp_i             (u_dut.u_smu.u_sep_dtp_wrap.dtp_axil_sep_otp_jtag_resp.b.resp),
+    .sep_otp_rvalid_i            (u_dut.u_smu.u_sep_dtp_wrap.dtp_axil_sep_otp_jtag_resp.r_valid),
+    .sep_otp_rready_i            (u_dut.u_smu.u_sep_dtp_wrap.dtp_axil_sep_otp_jtag_req.r_ready),
+    .sep_otp_rresp_i             (u_dut.u_smu.u_sep_dtp_wrap.dtp_axil_sep_otp_jtag_resp.r.resp),
+    .dbg_disable_smc_jtag2axi_i  (u_dut.u_smu.u_sep_dtp_wrap.sep_dbg_disable.smc_jtag2axi),
+    .dbg_disable_smc_otp_i       (u_dut.u_smu.u_sep_dtp_wrap.sep_dbg_disable.smc_otp_jtag2axi),
+    .dbg_disable_sep_otp_i       (u_dut.u_smu.u_sep_dtp_wrap.sep_dbg_disable.sep_otp_jtag2axi)
   );
 
   // The SEP-to-SMC dedicated port and the crossbar SEP initiator port are
@@ -2394,23 +2411,23 @@ module smu_wrapper_uvm_top
   logic xbar_sep_out_arvalid_w, xbar_sep_out_arready_w;
   logic [55:0] xbar_sep_out_awaddr_w, xbar_sep_out_araddr_w;
 
-  assign alias_awvalid_w = u_dut.u_smu.sep_ext_to_smc_axi_req.aw_valid;
-  assign alias_awready_w = u_dut.u_smu.sep_ext_to_smc_axi_resp.aw_ready;
-  assign alias_awaddr_w = 56'(u_dut.u_smu.sep_ext_to_smc_axi_req.aw.addr);
-  assign alias_arvalid_w = u_dut.u_smu.sep_ext_to_smc_axi_req.ar_valid;
-  assign alias_arready_w = u_dut.u_smu.sep_ext_to_smc_axi_resp.ar_ready;
-  assign alias_araddr_w = 56'(u_dut.u_smu.sep_ext_to_smc_axi_req.ar.addr);
-  assign alias_bvalid_w = u_dut.u_smu.sep_ext_to_smc_axi_resp.b_valid;
-  assign alias_bready_w = u_dut.u_smu.sep_ext_to_smc_axi_req.b_ready;
-  assign alias_rvalid_w = u_dut.u_smu.sep_ext_to_smc_axi_resp.r_valid;
-  assign alias_rready_w = u_dut.u_smu.sep_ext_to_smc_axi_req.r_ready;
-  assign alias_rlast_w = u_dut.u_smu.sep_ext_to_smc_axi_resp.r.last;
-  assign xbar_sep_out_awvalid_w = u_dut.u_smu.gen_sep.sep_out_xbar_req.aw_valid;
-  assign xbar_sep_out_awready_w = u_dut.u_smu.gen_sep.sep_out_xbar_resp.aw_ready;
-  assign xbar_sep_out_awaddr_w = 56'(u_dut.u_smu.gen_sep.sep_out_xbar_req.aw.addr);
-  assign xbar_sep_out_arvalid_w = u_dut.u_smu.gen_sep.sep_out_xbar_req.ar_valid;
-  assign xbar_sep_out_arready_w = u_dut.u_smu.gen_sep.sep_out_xbar_resp.ar_ready;
-  assign xbar_sep_out_araddr_w = 56'(u_dut.u_smu.gen_sep.sep_out_xbar_req.ar.addr);
+  assign alias_awvalid_w = u_dut.u_smu.u_sep_dtp_wrap.sep_ext_to_smc_axi_req.aw_valid;
+  assign alias_awready_w = u_dut.u_smu.u_sep_dtp_wrap.sep_ext_to_smc_axi_resp.aw_ready;
+  assign alias_awaddr_w = 56'(u_dut.u_smu.u_sep_dtp_wrap.sep_ext_to_smc_axi_req.aw.addr);
+  assign alias_arvalid_w = u_dut.u_smu.u_sep_dtp_wrap.sep_ext_to_smc_axi_req.ar_valid;
+  assign alias_arready_w = u_dut.u_smu.u_sep_dtp_wrap.sep_ext_to_smc_axi_resp.ar_ready;
+  assign alias_araddr_w = 56'(u_dut.u_smu.u_sep_dtp_wrap.sep_ext_to_smc_axi_req.ar.addr);
+  assign alias_bvalid_w = u_dut.u_smu.u_sep_dtp_wrap.sep_ext_to_smc_axi_resp.b_valid;
+  assign alias_bready_w = u_dut.u_smu.u_sep_dtp_wrap.sep_ext_to_smc_axi_req.b_ready;
+  assign alias_rvalid_w = u_dut.u_smu.u_sep_dtp_wrap.sep_ext_to_smc_axi_resp.r_valid;
+  assign alias_rready_w = u_dut.u_smu.u_sep_dtp_wrap.sep_ext_to_smc_axi_req.r_ready;
+  assign alias_rlast_w = u_dut.u_smu.u_sep_dtp_wrap.sep_ext_to_smc_axi_resp.r.last;
+  assign xbar_sep_out_awvalid_w = u_dut.u_smu.u_sep_dtp_wrap.gen_sep.sep_out_xbar_req.aw_valid;
+  assign xbar_sep_out_awready_w = u_dut.u_smu.u_sep_dtp_wrap.gen_sep.sep_out_xbar_resp.aw_ready;
+  assign xbar_sep_out_awaddr_w = 56'(u_dut.u_smu.u_sep_dtp_wrap.gen_sep.sep_out_xbar_req.aw.addr);
+  assign xbar_sep_out_arvalid_w = u_dut.u_smu.u_sep_dtp_wrap.gen_sep.sep_out_xbar_req.ar_valid;
+  assign xbar_sep_out_arready_w = u_dut.u_smu.u_sep_dtp_wrap.gen_sep.sep_out_xbar_resp.ar_ready;
+  assign xbar_sep_out_araddr_w = 56'(u_dut.u_smu.u_sep_dtp_wrap.gen_sep.sep_out_xbar_req.ar.addr);
 
   // SEP_PRESENT drops the SEP-only points on the no-SEP elaboration.
   smu_alias_fcov #(
@@ -2449,22 +2466,22 @@ module smu_wrapper_uvm_top
   logic [63:0] sep_sb_wdata_w;
   logic [1:0] sep_sb_bresp_w, sep_sb_rresp_w;
 
-  assign sep_sb_awvalid_w = u_dut.u_smu.gen_sep.u_sep.u_sep_cpu.dbg_axi_req_raw.aw_valid;
-  assign sep_sb_awready_w = u_dut.u_smu.gen_sep.u_sep.u_sep_cpu.dbg_axi_resp_raw.aw_ready;
-  assign sep_sb_awaddr_w = u_dut.u_smu.gen_sep.u_sep.u_sep_cpu.dbg_axi_req_raw.aw.addr;
-  assign sep_sb_wvalid_w = u_dut.u_smu.gen_sep.u_sep.u_sep_cpu.dbg_axi_req_raw.w_valid;
-  assign sep_sb_wready_w = u_dut.u_smu.gen_sep.u_sep.u_sep_cpu.dbg_axi_resp_raw.w_ready;
-  assign sep_sb_wdata_w = u_dut.u_smu.gen_sep.u_sep.u_sep_cpu.dbg_axi_req_raw.w.data;
-  assign sep_sb_bvalid_w = u_dut.u_smu.gen_sep.u_sep.u_sep_cpu.dbg_axi_resp_raw.b_valid;
-  assign sep_sb_bready_w = u_dut.u_smu.gen_sep.u_sep.u_sep_cpu.dbg_axi_req_raw.b_ready;
-  assign sep_sb_bresp_w = u_dut.u_smu.gen_sep.u_sep.u_sep_cpu.dbg_axi_resp_raw.b.resp;
-  assign sep_sb_arvalid_w = u_dut.u_smu.gen_sep.u_sep.u_sep_cpu.dbg_axi_req_raw.ar_valid;
-  assign sep_sb_arready_w = u_dut.u_smu.gen_sep.u_sep.u_sep_cpu.dbg_axi_resp_raw.ar_ready;
-  assign sep_sb_araddr_w = u_dut.u_smu.gen_sep.u_sep.u_sep_cpu.dbg_axi_req_raw.ar.addr;
-  assign sep_sb_rvalid_w = u_dut.u_smu.gen_sep.u_sep.u_sep_cpu.dbg_axi_resp_raw.r_valid;
-  assign sep_sb_rready_w = u_dut.u_smu.gen_sep.u_sep.u_sep_cpu.dbg_axi_req_raw.r_ready;
-  assign sep_sb_rlast_w = u_dut.u_smu.gen_sep.u_sep.u_sep_cpu.dbg_axi_resp_raw.r.last;
-  assign sep_sb_rresp_w = u_dut.u_smu.gen_sep.u_sep.u_sep_cpu.dbg_axi_resp_raw.r.resp;
+  assign sep_sb_awvalid_w = u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_sep.u_sep_cpu.dbg_axi_req_raw.aw_valid;
+  assign sep_sb_awready_w = u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_sep.u_sep_cpu.dbg_axi_resp_raw.aw_ready;
+  assign sep_sb_awaddr_w = u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_sep.u_sep_cpu.dbg_axi_req_raw.aw.addr;
+  assign sep_sb_wvalid_w = u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_sep.u_sep_cpu.dbg_axi_req_raw.w_valid;
+  assign sep_sb_wready_w = u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_sep.u_sep_cpu.dbg_axi_resp_raw.w_ready;
+  assign sep_sb_wdata_w = u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_sep.u_sep_cpu.dbg_axi_req_raw.w.data;
+  assign sep_sb_bvalid_w = u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_sep.u_sep_cpu.dbg_axi_resp_raw.b_valid;
+  assign sep_sb_bready_w = u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_sep.u_sep_cpu.dbg_axi_req_raw.b_ready;
+  assign sep_sb_bresp_w = u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_sep.u_sep_cpu.dbg_axi_resp_raw.b.resp;
+  assign sep_sb_arvalid_w = u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_sep.u_sep_cpu.dbg_axi_req_raw.ar_valid;
+  assign sep_sb_arready_w = u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_sep.u_sep_cpu.dbg_axi_resp_raw.ar_ready;
+  assign sep_sb_araddr_w = u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_sep.u_sep_cpu.dbg_axi_req_raw.ar.addr;
+  assign sep_sb_rvalid_w = u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_sep.u_sep_cpu.dbg_axi_resp_raw.r_valid;
+  assign sep_sb_rready_w = u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_sep.u_sep_cpu.dbg_axi_req_raw.r_ready;
+  assign sep_sb_rlast_w = u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_sep.u_sep_cpu.dbg_axi_resp_raw.r.last;
+  assign sep_sb_rresp_w = u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_sep.u_sep_cpu.dbg_axi_resp_raw.r.resp;
 
   // The SEP outbound filter's request port: the address phases as the filter
   // receives them, with the AxPROT[1] it matches against allow_ns, which the
@@ -2474,21 +2491,21 @@ module smu_wrapper_uvm_top
   logic [2:0] sep_flt_awprot_w, sep_flt_arprot_w;
 
   assign sep_flt_awvalid_w =
-      u_dut.u_smu.gen_sep.u_sep.u_sep_system_peripherals.pre_outbound_filter_axi_req.aw_valid;
+      u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_sep.u_sep_system_peripherals.pre_outbound_filter_axi_req.aw_valid;
   assign sep_flt_awready_w =
-      u_dut.u_smu.gen_sep.u_sep.u_sep_system_peripherals.pre_outbound_filter_axi_resp.aw_ready;
+      u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_sep.u_sep_system_peripherals.pre_outbound_filter_axi_resp.aw_ready;
   assign sep_flt_awlen_w =
-      u_dut.u_smu.gen_sep.u_sep.u_sep_system_peripherals.pre_outbound_filter_axi_req.aw.len;
+      u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_sep.u_sep_system_peripherals.pre_outbound_filter_axi_req.aw.len;
   assign sep_flt_awprot_w =
-      u_dut.u_smu.gen_sep.u_sep.u_sep_system_peripherals.pre_outbound_filter_axi_req.aw.prot;
+      u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_sep.u_sep_system_peripherals.pre_outbound_filter_axi_req.aw.prot;
   assign sep_flt_arvalid_w =
-      u_dut.u_smu.gen_sep.u_sep.u_sep_system_peripherals.pre_outbound_filter_axi_req.ar_valid;
+      u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_sep.u_sep_system_peripherals.pre_outbound_filter_axi_req.ar_valid;
   assign sep_flt_arready_w =
-      u_dut.u_smu.gen_sep.u_sep.u_sep_system_peripherals.pre_outbound_filter_axi_resp.ar_ready;
+      u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_sep.u_sep_system_peripherals.pre_outbound_filter_axi_resp.ar_ready;
   assign sep_flt_arlen_w =
-      u_dut.u_smu.gen_sep.u_sep.u_sep_system_peripherals.pre_outbound_filter_axi_req.ar.len;
+      u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_sep.u_sep_system_peripherals.pre_outbound_filter_axi_req.ar.len;
   assign sep_flt_arprot_w =
-      u_dut.u_smu.gen_sep.u_sep.u_sep_system_peripherals.pre_outbound_filter_axi_req.ar.prot;
+      u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_sep.u_sep_system_peripherals.pre_outbound_filter_axi_req.ar.prot;
 
   // The remap tables: the alias registers and accesses on the SMC debug AXI,
   // the AP and STEE registers and accesses on the SEP system bus, the leaving
@@ -2784,7 +2801,7 @@ module smu_wrapper_uvm_top
         && axi_stall_``PORT``_w == 0 && axi_stall_``PORT``_ar == 0)           \
       $error("%s: +%s, but no VALID-high READY-low cycle was counted", INST, NEED);
 
-`define SMU_AXI_XBAR u_dut.u_smu.gen_sep.u_smu_axi_xbar
+`define SMU_AXI_XBAR u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_smu_axi_xbar
 
 `ifdef UVM
 `define SMU_AXI_SVA_ON \
@@ -3069,8 +3086,8 @@ module smu_wrapper_uvm_top
     .ID_WIDTH   (6)
   ) u_sep_to_smc_axi_sva (            // SEP dedicated SMC port, outside the crossbar
     .en_i (`SMU_AXI_SVA_ON),
-    `SMU_AXI_SVA_PORTS(u_dut.u_smu.sep_ext_to_smc_axi_req,
-                       u_dut.u_smu.sep_ext_to_smc_axi_resp)
+    `SMU_AXI_SVA_PORTS(u_dut.u_smu.u_sep_dtp_wrap.sep_ext_to_smc_axi_req,
+                       u_dut.u_smu.u_sep_dtp_wrap.sep_ext_to_smc_axi_resp)
   );
 
   ocah_axi_sva #(
@@ -3113,8 +3130,8 @@ module smu_wrapper_uvm_top
     if (`SMU_AXI_SVA_ON && `SMU_AXI_HS(`SMU_AXI_XBAR.ext_out_req_o,
                                        `SMU_AXI_XBAR.ext_out_resp_i))
       axi_hs_xbar_ext_out <= axi_hs_xbar_ext_out + 1;
-    if (`SMU_AXI_SVA_ON && `SMU_AXI_HS(u_dut.u_smu.sep_ext_to_smc_axi_req,
-                                       u_dut.u_smu.sep_ext_to_smc_axi_resp))
+    if (`SMU_AXI_SVA_ON && `SMU_AXI_HS(u_dut.u_smu.u_sep_dtp_wrap.sep_ext_to_smc_axi_req,
+                                       u_dut.u_smu.u_sep_dtp_wrap.sep_ext_to_smc_axi_resp))
       axi_hs_sep_to_smc <= axi_hs_sep_to_smc + 1;
     if (`SMU_AXI_SVA_ON && `SMU_AXI_HS(u_dut.u_smu.dtp_axi_smc_dbg_req,
                                        u_dut.u_smu.dtp_axi_smc_dbg_resp))
@@ -3137,7 +3154,7 @@ module smu_wrapper_uvm_top
   `SMU_AXI_STALL(xbar_ext_out, `SMU_AXI_SVA_ON,
                 `SMU_AXI_XBAR.ext_out_req_o, `SMU_AXI_XBAR.ext_out_resp_i)
   `SMU_AXI_STALL(sep_to_smc, `SMU_AXI_SVA_ON,
-                u_dut.u_smu.sep_ext_to_smc_axi_req, u_dut.u_smu.sep_ext_to_smc_axi_resp)
+                u_dut.u_smu.u_sep_dtp_wrap.sep_ext_to_smc_axi_req, u_dut.u_smu.u_sep_dtp_wrap.sep_ext_to_smc_axi_resp)
   `SMU_AXI_STALL(dtp_dbg, `SMU_AXI_SVA_ON,
                 u_dut.u_smu.dtp_axi_smc_dbg_req, u_dut.u_smu.dtp_axi_smc_dbg_resp)
 `ifndef VERILATOR
@@ -3245,9 +3262,9 @@ module smu_wrapper_uvm_top
     .ID_WIDTH          (6),
     .MASTER_SYNC_RESET (1'b1)
   ) u_sep_to_smc_sep_rst_axi_sva (    // SEP dedicated SMC port, on sep_reset_n
-    .en_i (`SMU_AXI_SEP_RST_ON(u_dut.u_smu.sep_ext_to_smc_axi_req)),
-    `SMU_AXI_SVA_RST_PORTS(u_dut.u_smu.sep_ext_to_smc_axi_req,
-                           u_dut.u_smu.sep_ext_to_smc_axi_resp, sep_reset_n)
+    .en_i (`SMU_AXI_SEP_RST_ON(u_dut.u_smu.u_sep_dtp_wrap.sep_ext_to_smc_axi_req)),
+    `SMU_AXI_SVA_RST_PORTS(u_dut.u_smu.u_sep_dtp_wrap.sep_ext_to_smc_axi_req,
+                           u_dut.u_smu.u_sep_dtp_wrap.sep_ext_to_smc_axi_resp, sep_reset_n)
   );
 
   ocah_axi_sva #(
@@ -3258,8 +3275,8 @@ module smu_wrapper_uvm_top
     .ID_WIDTH        (6)
   ) u_iwc_sep_axi_sva (               // ID-width converter output toward the SEP
     .en_i (`SMU_AXI_SVA_ON),
-    `SMU_AXI_SVA_INJ_PORTS(u_dut.u_smu.sep_smn_inbound_axi_req,
-                           u_dut.u_smu.sep_smn_inbound_axi_resp)
+    `SMU_AXI_SVA_INJ_PORTS(u_dut.u_smu.u_sep_dtp_wrap.sep_smn_inbound_axi_req,
+                           u_dut.u_smu.u_sep_dtp_wrap.sep_smn_inbound_axi_resp)
   );
 
   ocah_axi_sva #(
@@ -3282,8 +3299,8 @@ module smu_wrapper_uvm_top
     .ID_WIDTH        (8)
   ) u_incut_axi_sva (                 // SMU inbound boundary cut output into the crossbar
     .en_i (`SMU_AXI_SVA_ON),
-    `SMU_AXI_SVA_INJ_PORTS(u_dut.u_smu.smu_axi_in_cut_req,
-                           u_dut.u_smu.smu_axi_in_cut_resp)
+    `SMU_AXI_SVA_INJ_PORTS(u_dut.u_smu.u_sep_dtp_wrap.smu_axi_in_cut_req,
+                           u_dut.u_smu.u_sep_dtp_wrap.smu_axi_in_cut_resp)
   );
 
   ocah_axi_sva #(
@@ -3304,8 +3321,8 @@ module smu_wrapper_uvm_top
     .ID_WIDTH   (1)
   ) u_otp_sep_axil_sva (              // DTP OTP JTAG AXI-Lite into the SEP
     .en_i (`SMU_AXI_SVA_ON),
-    `SMU_AXIL_SVA_PORTS(u_dut.u_smu.dtp_axil_sep_otp_jtag_req,
-                        u_dut.u_smu.dtp_axil_sep_otp_jtag_resp, 3'd2)
+    `SMU_AXIL_SVA_PORTS(u_dut.u_smu.u_sep_dtp_wrap.dtp_axil_sep_otp_jtag_req,
+                        u_dut.u_smu.u_sep_dtp_wrap.dtp_axil_sep_otp_jtag_resp, 3'd2)
   );
 
   ocah_axi_sva #(
@@ -3408,8 +3425,8 @@ module smu_wrapper_uvm_top
     .aclk    (clk_smu_i),
     .aresetn (rst_primary_smc_clk_n_o),
     .en_i    (`SMU_AXI_SVA_ON),
-    `SMU_AXI_DATA_PORTS(u_dut.u_smu.sep_ext_to_smc_axi_req,
-                        u_dut.u_smu.sep_ext_to_smc_axi_resp)
+    `SMU_AXI_DATA_PORTS(u_dut.u_smu.u_sep_dtp_wrap.sep_ext_to_smc_axi_req,
+                        u_dut.u_smu.u_sep_dtp_wrap.sep_ext_to_smc_axi_resp)
   );
 
   smu_axi_data_known_sva #(
@@ -3438,9 +3455,9 @@ module smu_wrapper_uvm_top
   ) u_sep_to_smc_sep_rst_data_sva (
     .aclk    (clk_smu_i),
     .aresetn (sep_reset_n),
-    .en_i    (`SMU_AXI_SEP_RST_ON(u_dut.u_smu.sep_ext_to_smc_axi_req)),
-    `SMU_AXI_DATA_PORTS(u_dut.u_smu.sep_ext_to_smc_axi_req,
-                        u_dut.u_smu.sep_ext_to_smc_axi_resp)
+    .en_i    (`SMU_AXI_SEP_RST_ON(u_dut.u_smu.u_sep_dtp_wrap.sep_ext_to_smc_axi_req)),
+    `SMU_AXI_DATA_PORTS(u_dut.u_smu.u_sep_dtp_wrap.sep_ext_to_smc_axi_req,
+                        u_dut.u_smu.u_sep_dtp_wrap.sep_ext_to_smc_axi_resp)
   );
 
   smu_axi_data_known_sva #(
@@ -3450,8 +3467,8 @@ module smu_wrapper_uvm_top
     .aclk    (clk_smu_i),
     .aresetn (rst_primary_smc_clk_n_o),
     .en_i    (`SMU_AXI_SVA_ON),
-    `SMU_AXI_DATA_PORTS(u_dut.u_smu.sep_smn_inbound_axi_req,
-                        u_dut.u_smu.sep_smn_inbound_axi_resp)
+    `SMU_AXI_DATA_PORTS(u_dut.u_smu.u_sep_dtp_wrap.sep_smn_inbound_axi_req,
+                        u_dut.u_smu.u_sep_dtp_wrap.sep_smn_inbound_axi_resp)
   );
 
   smu_axi_data_known_sva #(
@@ -3471,7 +3488,7 @@ module smu_wrapper_uvm_top
     .aclk    (clk_smu_i),
     .aresetn (rst_primary_smc_clk_n_o),
     .en_i    (`SMU_AXI_SVA_ON),
-    `SMU_AXI_DATA_PORTS(u_dut.u_smu.smu_axi_in_cut_req, u_dut.u_smu.smu_axi_in_cut_resp)
+    `SMU_AXI_DATA_PORTS(u_dut.u_smu.u_sep_dtp_wrap.smu_axi_in_cut_req, u_dut.u_smu.u_sep_dtp_wrap.smu_axi_in_cut_resp)
   );
 
   smu_axi_data_known_sva #(
@@ -3494,8 +3511,8 @@ module smu_wrapper_uvm_top
     .aclk    (clk_smu_i),
     .aresetn (rst_primary_smc_clk_n_o),
     .en_i    (`SMU_AXI_SVA_ON),
-    `SMU_AXI_DATA_PORTS(u_dut.u_smu.dtp_axil_sep_otp_jtag_req,
-                        u_dut.u_smu.dtp_axil_sep_otp_jtag_resp)
+    `SMU_AXI_DATA_PORTS(u_dut.u_smu.u_sep_dtp_wrap.dtp_axil_sep_otp_jtag_req,
+                        u_dut.u_smu.u_sep_dtp_wrap.dtp_axil_sep_otp_jtag_resp)
   );
 
   smu_axi_data_known_sva #(
@@ -3535,8 +3552,8 @@ module smu_wrapper_uvm_top
 
   if (1) begin : gen_incut_atop_sva
     `OCAH_SVA_ASSERT(SMU_AXI_INCUT_AWATOP_ZERO,
-                     (`SMU_AXI_SVA_ON && u_dut.u_smu.smu_axi_in_cut_req.aw_valid)
-                     |-> (u_dut.u_smu.smu_axi_in_cut_req.aw.atop == '0), clk_smu_i,
+                     (`SMU_AXI_SVA_ON && u_dut.u_smu.u_sep_dtp_wrap.smu_axi_in_cut_req.aw_valid)
+                     |-> (u_dut.u_smu.u_sep_dtp_wrap.smu_axi_in_cut_req.aw.atop == '0), clk_smu_i,
                      !rst_primary_smc_clk_n_o)
   end
 
@@ -3547,24 +3564,24 @@ module smu_wrapper_uvm_top
     if (`SMU_AXI_SEP_RST_ON(`SMU_AXI_XBAR.sep_in_req_o)
         && `SMU_AXI_HS(`SMU_AXI_XBAR.sep_in_req_o, `SMU_AXI_XBAR.sep_in_resp_i))
       axi_hs_xbar_sep_in_sep_rst <= axi_hs_xbar_sep_in_sep_rst + 1;
-    if (`SMU_AXI_SEP_RST_ON(u_dut.u_smu.sep_ext_to_smc_axi_req)
-        && `SMU_AXI_HS(u_dut.u_smu.sep_ext_to_smc_axi_req,
-                       u_dut.u_smu.sep_ext_to_smc_axi_resp))
+    if (`SMU_AXI_SEP_RST_ON(u_dut.u_smu.u_sep_dtp_wrap.sep_ext_to_smc_axi_req)
+        && `SMU_AXI_HS(u_dut.u_smu.u_sep_dtp_wrap.sep_ext_to_smc_axi_req,
+                       u_dut.u_smu.u_sep_dtp_wrap.sep_ext_to_smc_axi_resp))
       axi_hs_sep_to_smc_sep_rst <= axi_hs_sep_to_smc_sep_rst + 1;
-    if (`SMU_AXI_SVA_ON && `SMU_AXI_HS(u_dut.u_smu.sep_smn_inbound_axi_req,
-                                       u_dut.u_smu.sep_smn_inbound_axi_resp))
+    if (`SMU_AXI_SVA_ON && `SMU_AXI_HS(u_dut.u_smu.u_sep_dtp_wrap.sep_smn_inbound_axi_req,
+                                       u_dut.u_smu.u_sep_dtp_wrap.sep_smn_inbound_axi_resp))
       axi_hs_iwc_sep <= axi_hs_iwc_sep + 1;
     if (`SMU_AXI_SVA_ON && `SMU_AXI_HS(u_dut.u_smu.smc_sys_axi_in_req,
                                        u_dut.u_smu.smc_sys_axi_in_resp))
       axi_hs_iwc_smc <= axi_hs_iwc_smc + 1;
-    if (`SMU_AXI_SVA_ON && `SMU_AXI_HS(u_dut.u_smu.smu_axi_in_cut_req,
-                                       u_dut.u_smu.smu_axi_in_cut_resp))
+    if (`SMU_AXI_SVA_ON && `SMU_AXI_HS(u_dut.u_smu.u_sep_dtp_wrap.smu_axi_in_cut_req,
+                                       u_dut.u_smu.u_sep_dtp_wrap.smu_axi_in_cut_resp))
       axi_hs_incut <= axi_hs_incut + 1;
     if (`SMU_AXI_SVA_ON && `SMU_AXI_HS(u_dut.u_smu.dtp_axil_smc_otp_jtag_req,
                                        u_dut.u_smu.dtp_axil_smc_otp_jtag_resp))
       axi_hs_otp_smc <= axi_hs_otp_smc + 1;
-    if (`SMU_AXI_SVA_ON && `SMU_AXI_HS(u_dut.u_smu.dtp_axil_sep_otp_jtag_req,
-                                       u_dut.u_smu.dtp_axil_sep_otp_jtag_resp))
+    if (`SMU_AXI_SVA_ON && `SMU_AXI_HS(u_dut.u_smu.u_sep_dtp_wrap.dtp_axil_sep_otp_jtag_req,
+                                       u_dut.u_smu.u_sep_dtp_wrap.dtp_axil_sep_otp_jtag_resp))
       axi_hs_otp_sep <= axi_hs_otp_sep + 1;
     if (`SMU_AXI_SVA_ON && `SMU_AXI_HS(u_dut.u_smu.smc_axil_dtp_csr_req,
                                        u_dut.u_smu.smc_axil_dtp_csr_resp))
@@ -3572,18 +3589,18 @@ module smu_wrapper_uvm_top
   end
   `SMU_AXI_STALL(xbar_sep_in_sep_rst, `SMU_AXI_SEP_RST_ON(`SMU_AXI_XBAR.sep_in_req_o),
                 `SMU_AXI_XBAR.sep_in_req_o, `SMU_AXI_XBAR.sep_in_resp_i)
-  `SMU_AXI_STALL(sep_to_smc_sep_rst, `SMU_AXI_SEP_RST_ON(u_dut.u_smu.sep_ext_to_smc_axi_req),
-                u_dut.u_smu.sep_ext_to_smc_axi_req, u_dut.u_smu.sep_ext_to_smc_axi_resp)
+  `SMU_AXI_STALL(sep_to_smc_sep_rst, `SMU_AXI_SEP_RST_ON(u_dut.u_smu.u_sep_dtp_wrap.sep_ext_to_smc_axi_req),
+                u_dut.u_smu.u_sep_dtp_wrap.sep_ext_to_smc_axi_req, u_dut.u_smu.u_sep_dtp_wrap.sep_ext_to_smc_axi_resp)
   `SMU_AXI_STALL(iwc_sep, `SMU_AXI_SVA_ON,
-                u_dut.u_smu.sep_smn_inbound_axi_req, u_dut.u_smu.sep_smn_inbound_axi_resp)
+                u_dut.u_smu.u_sep_dtp_wrap.sep_smn_inbound_axi_req, u_dut.u_smu.u_sep_dtp_wrap.sep_smn_inbound_axi_resp)
   `SMU_AXI_STALL(iwc_smc, `SMU_AXI_SVA_ON,
                 u_dut.u_smu.smc_sys_axi_in_req, u_dut.u_smu.smc_sys_axi_in_resp)
   `SMU_AXI_STALL(incut, `SMU_AXI_SVA_ON,
-                u_dut.u_smu.smu_axi_in_cut_req, u_dut.u_smu.smu_axi_in_cut_resp)
+                u_dut.u_smu.u_sep_dtp_wrap.smu_axi_in_cut_req, u_dut.u_smu.u_sep_dtp_wrap.smu_axi_in_cut_resp)
   `SMU_AXI_STALL(otp_smc, `SMU_AXI_SVA_ON,
                 u_dut.u_smu.dtp_axil_smc_otp_jtag_req, u_dut.u_smu.dtp_axil_smc_otp_jtag_resp)
   `SMU_AXI_STALL(otp_sep, `SMU_AXI_SVA_ON,
-                u_dut.u_smu.dtp_axil_sep_otp_jtag_req, u_dut.u_smu.dtp_axil_sep_otp_jtag_resp)
+                u_dut.u_smu.u_sep_dtp_wrap.dtp_axil_sep_otp_jtag_req, u_dut.u_smu.u_sep_dtp_wrap.dtp_axil_sep_otp_jtag_resp)
   `SMU_AXI_STALL(dtp_csr, `SMU_AXI_SVA_ON,
                 u_dut.u_smu.smc_axil_dtp_csr_req, u_dut.u_smu.smc_axil_dtp_csr_resp)
 `ifndef VERILATOR
@@ -3752,17 +3769,17 @@ module smu_wrapper_uvm_top
   // predict.
   logic [31:0] dtp_sys_rst_assert_count = '0;
   logic [31:0] dtp_por_assert_count     = '0;
-  always @(negedge u_dut.u_smu.u_dtp.rst_n_i)
+  always @(negedge u_dut.u_smu.u_sep_dtp_wrap.u_dtp.rst_n_i)
     dtp_sys_rst_assert_count <= dtp_sys_rst_assert_count + 32'd1;
-  always @(negedge u_dut.u_smu.u_dtp.pwr_on_rst_ni)
+  always @(negedge u_dut.u_smu.u_sep_dtp_wrap.u_dtp.pwr_on_rst_ni)
     dtp_por_assert_count <= dtp_por_assert_count + 32'd1;
   assign u_dtp_tb_if.tap_state            = 16'(jtag_ptap_state);
   assign u_dtp_tb_if.inst_decoded         = jtag_ptap_inst_decoded;
   assign u_dtp_tb_if.sys_rst_assert_count = dtp_sys_rst_assert_count;
   assign u_dtp_tb_if.por_assert_count     = dtp_por_assert_count;
-  assign u_dtp_tb_if.j2a_rst_n            = u_dut.u_smu.u_dtp.rst_n_i;
+  assign u_dtp_tb_if.j2a_rst_n            = u_dut.u_smu.u_sep_dtp_wrap.u_dtp.rst_n_i;
   assign u_dtp_tb_if.j2a_rst_assert_count = dtp_sys_rst_assert_count;
-  always @* u_dtp_tb_if.drive_dbg_disable(u_dut.u_smu.sep_dbg_disable);
+  always @* u_dtp_tb_if.drive_dbg_disable(u_dut.u_smu.u_sep_dtp_wrap.sep_dbg_disable);
 
   // Clean-room JTAG protocol SVA checker (ocah_jtag_vip/sva) on the primary
   // TAP pins + the exported one-hot TAP state, enabled via smu_tb_if.
@@ -3933,7 +3950,7 @@ module smu_wrapper_uvm_top
   // ValidDigestModeFlag_A of the SHA-256-only prim_sha2_32 instances of the
   // entropy source's whitener and the eFuse token processing. Every other SEP
   // assertion fails the run.
-  `define SMU_TB_SEP u_dut.u_smu.gen_sep.u_sep
+  `define SMU_TB_SEP u_dut.u_smu.u_sep_dtp_wrap.gen_sep.u_sep
   `define SMU_TB_SEP_TOKEN_SHA(inst) \
     `SMU_TB_SEP.u_sep_crypto.u_sep_efuse_wrapper.u_efuse_interface_controller \
     .gen_mmr_reg.u_efuse_token_processing.inst.u_prim_sha2_32.gen_sha256_logic.u_prim_sha2_256

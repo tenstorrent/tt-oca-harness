@@ -1217,10 +1217,11 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-LC-SECDIS-PERSIST-COLD-RESET-PROD-TM",
             "CHK-LC-SECDIS-PERSIST-COLD-RESET-PROD-TM",
-            "from the cold-reset release lcc_feat_ctrl_o equals 64'hFFFF_FFFF_FFFF_FFFF and the "
-            "security-disable net at the SMU and the SMC reads 1'b1 on every sample, then the "
-            "SMC fabric launches AR, AW and B and the DFT secure SIB captures 1; the lifecycle "
-            "words after the reset are measured and logged only",
+            "from the cold-reset release lcc_feat_ctrl_o equals its reset value 64'h0 on every "
+            "sample under the SEP reset and the security-disable net at the SMU and the SMC "
+            "reads 1'b1 on every sample; after the reset lcc_feat_ctrl_o equals "
+            "64'hFFFF_FFFF_FFFF_FFFF, the SMC fabric launches AR, AW and B and the DFT secure "
+            "SIB captures 1; the lifecycle words after the reset are measured and logged only",
         ),
         (
             "CHK-NONVAC",
@@ -1278,6 +1279,13 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "the fault, JTAG_PUBLIC_IDENTITY returns SUCCESS with the word the SMC shadow image "
             "holds there, and SEP SPARE0 still reads the S1 "
             "pattern",
+        ),
+        (
+            "CHK-LC-SIGINT-RAIL-WALK",
+            "CHK-LC-SIGINT-RAIL-WALK",
+            "on every seed each of the eight rails of the exported pair, LC_STATE bit 0 to 3, "
+            "n then p, inverted in turn raises lc_sigint_err_o to 1 once lc_state_o carries the "
+            "broken pair, and lc_sigint_err_o is 0 again once the inject is driven to 0",
         ),
     ],
     "smu_smc_fabric_test": [
@@ -4767,11 +4775,20 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "at 0 after done leave secure_tm_o at 0",
         ),
         (
+            "CHK-SEP-SECURE-TM-EARLY-CLEAR",
+            "SEP_SECURE_TM_EARLY_CLEAR",
+            "four more cold resets, each with a strap pulse that ends before the first early "
+            "capture edge, covers only the first, covers only the second or covers both, the "
+            "last two held to response strobe 128: with no SEC_DIS and the strap 0 at the "
+            "completion rise, secure_tm_o is 0 on every sample from the release to 512 samples "
+            "after the rise, and secure_tm_req_i reads as placed on both capture edges",
+        ),
+        (
             "CHK-TIMEOUT-PATHS",
             "CHK_TIMEOUT_PATHS",
             "bounded done/reset/strobe/TAP waits with last state",
         ),
-        ("CHK-NONVAC", "CHK-NONVAC", "ordered sim-time fence S1<...<S7<PASS"),
+        ("CHK-NONVAC", "CHK-NONVAC", "ordered sim-time fence S1<...<S8<PASS"),
     ],
     "smu_sep_cold_reassert_during_sense_test": [
         (
@@ -4873,7 +4890,16 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "after a second cold reset done rises once more with a write count above the count "
             "read during the reset",
         ),
-        ("CHK-TIMEOUT-PATHS", "CHK_TIMEOUT_PATHS", "bounded done/ROM-read waits with last state"),
+        (
+            "CHK-BOOT-INIT-CORE-HOLD",
+            "BOOT_INIT_CORE_HOLD",
+            "on both cold boots all four SMC core resets stay asserted on every edge, and every "
+            "zero-fill write edge, with smc_init_mem_done_o low; the first core release comes at "
+            "or after the done rise with no write in between, releases all four harts, and finds "
+            "at least 4096 writes in every scratchpad bank (one per entry); the write count is "
+            "unchanged 64 clk_smu after the rise (SMU-BOOT-HW-030)",
+        ),
+        ("CHK-TIMEOUT-PATHS", "CHK_TIMEOUT_PATHS", "bounded done, ROM-read and release waits"),
     ],
     "smu_smc_ss_reset_ctrl_sweep_test": [
         (

@@ -184,6 +184,25 @@ Checkers:
                    Controls (CTRL-REC-COPY): the H readbacks, A + 1 within the
                    window, the cleared statuses and the ENABLE readback before
                    each trial.
+  CHK-REC-FIRST-RUN
+                   after the threshold copy trials, REPETITION_LIMIT = C
+                   (RCT_LIMIT, entropy_source.rdl:966) and only the repetition
+                   tester on: the first sample the tester counts after its
+                   enable is the first 0 of a run of exactly C - 1 zeros, then
+                   a 1, then runs of C - 1 on all lanes. A run of C - 1
+                   identical samples passes, the first run after the start of
+                   testing included (SP 800-90B 4.4.1, cited by
+                   entropy_source.rdl:956-960 and :966; :320), so every
+                   GENERATOR_k_HEALTH_STATUS reads 0. The ENABLE write lands
+                   between two strobes with stuck0 on every lane, and the
+                   square of half-period C - 1 starts its zero run at the word
+                   in progress at the write. Control (CTRL-REC-FIRST-RUN):
+                   REPETITION_LIMIT reads back C, no strobe comes between the
+                   ENABLE write and its readback (at most four tries), ENABLE
+                   reads back the repetition bit, the statuses read 0 before
+                   the write, that word is the held stuck0 word (all lane bits
+                   0) and the pattern from it holds C - 1 zeros then a 1, and the lane-byte control compares the window with no
+                   mismatch. The CHK fails when the control is absent.
   CHK-ESRC-HT-BYPASS
                    ``CTRL.BYPASS_ENTROPY_COMPRESSOR`` = 1: the 32-bit health test
                    is clock-gated off (architecture.adoc:47-48; trng.adoc:64-65),
@@ -361,6 +380,7 @@ HT_EN_REP, HT_EN_APT, HT_EN_MKV = 1, 2, 4
 # Any minimum alternation count above 0 fails a stuck lane, which has none.
 MKV_LO_TRIP = 1
 SWITCH_WORDS = 4  # words of a pattern change with every tester off
+FIRST_RUN_TRIES = 4  # enable writes tried for one with no strobe between write and readback
 
 REPCOUNT_PRE = 100  # REPETITION_TEST_COUNT value that shows a live run
 REP_WAIT_SLACK = 128  # words past a repetition count that a polled wait allows
@@ -434,6 +454,7 @@ SHARD_EVIDENCE = {
         "CHK-HT-MKV-HI-COUNTS",
         "CHK-HT-ALL-OFF",
         "CHK-REC-COPY",
+        "CHK-REC-FIRST-RUN",
     ),
     3: (
         "CHK-HT-PRESHA",
@@ -751,6 +772,7 @@ class sep_esrc_health_pattern_rand_test(sep_base_test):
         "CHK-HT-TOP-ONE",
         "CHK-HT-ALL-OFF",
         "CHK-REC-COPY",
+        "CHK-REC-FIRST-RUN",
         "CHK-ESRC-HT-BYPASS",
         "CHK-ESRC-HT-STICKY",
         "CHK-HT-MKV-HI-COUNTS",
@@ -812,7 +834,7 @@ class sep_esrc_health_pattern_rand_test(sep_base_test):
             limit_status = await self._limit_trials()
             self._grade_rep_enable(rep_before, rep_after, rep_top, limit_status)
             await self._guard(self._all_off_leg(), ("HT-ALL-OFF", "HT-ENABLE"), None)
-            await self._guard(self._rec_copy_leg(), ("REC-COPY",), None)
+            await self._guard(self._rec_copy_leg(), ("REC-COPY", "REC-FIRST-RUN"), None)
         if runs(3):
             apt_hi_zero = await self._guard(self._zero_leg(), ("HT-TOP-ZERO", "HT-TOP-HI"), None)
             await self._guard(self._ones_leg(apt_hi_zero), ("HT-TOP-ONE",), None)
@@ -1890,6 +1912,97 @@ class sep_esrc_health_pattern_rand_test(sep_base_test):
         self._grade_rec("apt_pass", st, None, limit=a, ones=a, window=w)
         st = await self._rec_trial("apt_trip", HT_EN_APT, Spread(a + 1, w), 2 * w)
         self._grade_rec("apt_trip", st, BIT_APT, limit=a, ones=a + 1, window=w)
+        await self._rec_first_run(c, rep_words(c - 1), common)
+
+    async def _first_run_enable(self, run: int) -> dict | None:
+        """Turn on only the repetition tester between two strobes, with stuck0 on all lanes.
+
+        Returns the alignment record, or None when a strobe came between the
+        ENABLE write and its readback.
+        """
+        await self._ht_ctrl(enable=0)
+        await self._clear_gen_statuses()
+        await self._pattern_window([Stuck(0)] * NUM_LANES, SWITCH_WORDS, LIMIT_WINDOW)
+        pre = await self._gen_statuses()
+        v = await self._rd(A_HT_CTRL)
+        v = (v & ~M_HT_ENABLE) | ((HT_EN_REP << P_HT_ENABLE) & M_HT_ENABLE)
+        await self._wait_words(1, LIMIT_WINDOW)
+        w0, clk0, held0 = self.noise.mark(), self.noise.clk, self.noise.held_bits()
+        await self._wr(A_HT_CTRL, v & ENTROPY_SOURCE.mask("HEALTH_TEST_CTRL"))
+        en = ((await self._rd(A_HT_CTRL)) & M_HT_ENABLE) >> P_HT_ENABLE
+        sq = Square(run, (-w0) % (2 * run))
+        self.noise.set_lanes([sq] * NUM_LANES)
+        w1, clk1 = self.noise.mark(), self.noise.clk
+        if w1 != w0:
+            return None
+        # Word w0 is the held stuck0 word; the square drives the words after it.
+        bits = [1 if held0 else 0] + [sq.bit(w0 + k) for k in range(1, run + 1)]
+        return {
+            "pre": pre,
+            "en": en,
+            "word_enable": w0,
+            "word_set": w1,
+            "held_first": f"0x{held0:03x}",
+            "clk_since_strobe": clk0 - self.noise.strobe_clk,
+            "clk_write_readback": clk1 - clk0,
+            "phase": sq.phase,
+            "lead_zeros": bits.index(1) if 1 in bits else len(bits),
+            "next_bit": bits[run],
+        }
+
+    async def _rec_first_run(self, c: int, words: int, common: dict) -> None:
+        """CHK-REC-FIRST-RUN: a first run of C - 1 zeros after the tester starts passes."""
+        run = c - 1
+        await self._ht_ctrl(rep_limit=c)
+        rep, _ = await self._copied()
+        rec = None
+        tries = 0
+        while rec is None and tries < FIRST_RUN_TRIES:
+            tries += 1
+            rec = await self._first_run_enable(run)
+        start = self._bytes_on()
+        if rec is not None:
+            await self._wait_words(words, LIMIT_WINDOW)
+        self._bytes_off(start)
+        (c0, m0), (c1, m1) = start, self.noise.byte_control()
+        bytes_ok = c1 > c0 and m1 == m0
+        aligned = (
+            rec is not None
+            and rep == c
+            and all(s == 0 for s in rec["pre"])
+            and rec["en"] == HT_EN_REP
+            and rec["lead_zeros"] == run
+            and rec["next_bit"] == 1
+            and bytes_ok
+        )
+        r = rec or {}
+        self.chk.ctrl(
+            "REC-FIRST-RUN",
+            aligned,
+            tries=tries,
+            repetition_limit=rep,
+            word_enable=r.get("word_enable", "na"),
+            word_set=r.get("word_set", "na"),
+            held_first=r.get("held_first", "na"),
+            clk_since_strobe=r.get("clk_since_strobe", "na"),
+            clk_write_readback=r.get("clk_write_readback", "na"),
+            phase=r.get("phase", "na"),
+            first_zeros=r.get("lead_zeros", "na"),
+            next_bit=r.get("next_bit", "na"),
+            enable=r.get("en", "na"),
+            cleared_status=[f"0x{s:02x}" for s in r.get("pre", [])],
+            bytes_compared=c1 - c0,
+            bytes_mismatched=m1 - m0,
+        )
+        st = await self._gen_statuses()
+        self.chk.ok(
+            "REC-FIRST-RUN",
+            aligned and len(st) == NUM_LANES and all(s & M_GEN == 0 for s in st),
+            run=run,
+            aligned=aligned,
+            gen_status_all=[f"0x{s:02x}" for s in st],
+            **common,
+        )
 
     # --- 32-bit tester legs -----------------------------------------------------------
     async def _top_regs(self) -> tuple[int, dict[str, int], int]:

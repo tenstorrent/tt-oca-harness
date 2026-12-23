@@ -621,9 +621,9 @@ target = "lsu_stub_all_live"
 args = ["+esrc_noise_force", "+sep_shard=1"]
 
 [[tests]]
-# Shard 2 of 4 of sep_esrc_health_pattern_rand_test: the repetition enable leg and the limit trials (the Markov-high trial also grades
-# the Markov-high failure counters). The regression runs the shards; the shards together grade every check of the whole leaf
-# (env/sep_shard.py).
+# Shard 2 of 4 of sep_esrc_health_pattern_rand_test: the repetition enable leg, the limit trials (the Markov-high trial also grades
+# the Markov-high failure counters), the all-off leg, and the copy leg with its first-run trial. The regression runs the shards; the
+# shards together grade every check of the whole leaf (env/sep_shard.py).
 name = "sep_esrc_health_pattern_rand_test_shard2"
 module = "crypto.sep_esrc_health_pattern_rand_test"
 seed = 1

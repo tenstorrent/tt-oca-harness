@@ -157,8 +157,8 @@ SMU_INT_CT_EXPOSED = 8
 CTP_MASK = (1 << NUM_CTP) - 1
 # Every DTP internal cross-trigger request inside the SMU, the SMC-reserved
 # lanes below the ones the SMU exposes.
-DTP_CTM_SRC_REQ_PATH = "dtp_xtrig_ctm_src_req"
-DTP_INT_CT_MODE_PATH = "u_dtp.XTRIG_INT_CT_MODE"
+DTP_CTM_SRC_REQ_PATH = "u_sep_dtp_wrap.dtp_xtrig_ctm_src_req"
+DTP_INT_CT_MODE_PATH = "u_sep_dtp_wrap.u_dtp.XTRIG_INT_CT_MODE"
 P2P_LANE = 0
 SINK_LANE = 1
 WIRE_OR_LANE = 2

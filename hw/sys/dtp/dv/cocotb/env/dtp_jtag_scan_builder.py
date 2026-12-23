@@ -15,12 +15,13 @@ from __future__ import annotations
 
 from cocotb.triggers import FallingEdge
 from ocah_jtag_vip import OcahJtagMasterMonitor
-from pyuvm import ConfigDB, uvm_analysis_port, uvm_component
+from ocah_lib import OcahMonitor
+from pyuvm import ConfigDB, uvm_analysis_port
 
 __all__ = ["DtpJtagScanBuilder"]
 
 
-class DtpJtagScanBuilder(uvm_component):
+class DtpJtagScanBuilder(OcahMonitor):
     """Passive primary-TAP monitor publishing scans and per-TCK events."""
 
     def build_phase(self) -> None:

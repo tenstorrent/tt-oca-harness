@@ -18,7 +18,7 @@ inbound filter entry to its reset value 0. The mailbox works after the reset.
 (``hw/sys/sep/doc/clk_rst.adoc:57-58``, ``hw/sys/sep/doc/reset_controller.adoc:45-50``);
 the system CSRs hold the inbound filter entries (``hw/sys/sep/doc/fabric.adoc:154``)
 and sit inside the system peripherals
-(``hw/sys/sep/doc/assets/sep-system-peripherals.svg``, ``fabric.adoc:283-285``). So
+(``hw/sys/sep/doc/assets/sep-system-peripherals.svg``, ``fabric.adoc:284-286``). So
 ``locked`` and ``entry_enabled`` return to their ``FILTER_CONFIG`` reset values 0.
 
 Flow: thresholds and enables on all 16 ports; one locked ISS entry (``src_id``

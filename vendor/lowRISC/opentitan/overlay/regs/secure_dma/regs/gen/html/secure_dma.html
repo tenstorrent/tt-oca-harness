@@ -194,7 +194,7 @@
 <tr><td>6</td><td>RANGE_VALID_ERROR</td><td>R</td><td>0x0</td><td>The DMA enabled memory range is not configured.</td></tr>
 <tr><td>5</td><td>BASE_LIMIT_ERROR</td><td>R</td><td>0x0</td><td>The base and limit addresses contain an invalid value.</td></tr>
 <tr><td>4</td><td>BUS_ERROR</td><td>R</td><td>0x0</td><td>The bus transfer returned an error.</td></tr>
-<tr><td>3</td><td>SIZE_ERROR</td><td>R</td><td>0x0</td><td>TRANSFER_WIDTH encodes an invalid value, TOTAL_DATA_SIZE or CHUNK_SIZE are zero, or inline hashing is not using 32-bit transfer width</td></tr>
+<tr><td>3</td><td>SIZE_ERROR</td><td>R</td><td>0x0</td><td>TRANSFER_WIDTH encodes an invalid value, TOTAL_DATA_SIZE or CHUNK_SIZE are zero, inline hashing is not using 32-bit transfer width, or a start has no bytes left: the bytes already moved reach TOTAL_DATA_SIZE</td></tr>
 <tr><td>2</td><td>OPCODE_ERROR</td><td>R</td><td>0x0</td><td>Opcode is invalid.</td></tr>
 <tr><td>1</td><td>DST_ADDR_ERROR</td><td>R</td><td>0x0</td><td>Destination address is invalid.</td></tr>
 <tr><td>0</td><td>SRC_ADDR_ERROR</td><td>R</td><td>0x0</td><td>Source address is invalid.</td></tr>

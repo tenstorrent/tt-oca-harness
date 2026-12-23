@@ -162,7 +162,7 @@ class dtp_jtag2axi_backpressure_test_seq(dtp_jtag2axi_base_test_seq):
                     break
             leave_ns = get_sim_time("ns") + 2 * self.cfg.jtag_period_ns
             await FallingEdge(tb_if.jtag.tck)
-            while get_sim_time("ns") + self.cfg.sys_clk_period_ns < leave_ns:
+            while get_sim_time("ns") + self.cfg.clk_period_ns < leave_ns:
                 await RisingEdge(tb_if.clk)
         else:
             await self.wait_update_dr_exit()
@@ -260,7 +260,7 @@ class dtp_jtag2axi_backpressure_test_seq(dtp_jtag2axi_base_test_seq):
         """System clock cycles of one sbcs poll: the DMI read and the scan that fetches it."""
         start_ns = get_sim_time("ns")
         await self.dmi_read(target, DtpDmReg.SBCS, context=f"{target}.poll_length")
-        return math.ceil((get_sim_time("ns") - start_ns) / self.cfg.sys_clk_period_ns)
+        return math.ceil((get_sim_time("ns") - start_ns) / self.cfg.clk_period_ns)
 
     @staticmethod
     def delays(rng: random.Random, mode: str, poll: int) -> OcahAxiDelays:

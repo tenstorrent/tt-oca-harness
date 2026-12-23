@@ -145,7 +145,7 @@ field of ``sep_io_spi_req_o`` (``sep_io_spi_irq_w`` in ``tb_top``),
                    only, because the ROM has already cleared
                    ``RECOVERABLE_ERR`` (``hw/sys/sep/doc/interrupts.adoc:177-183``;
                    ``hw/ip/key_manager/regs/km_csr.rdl:661-669``;
-                   ``hw/ip/key_manager/doc/architecture.adoc:778-781,786-795``:
+                   ``hw/ip/key_manager/doc/architecture.adoc:782-785,790-799``:
                    EBREAK with the interrupt masked traps, the trap signal
                    holds until a warm or cold reset). Before the release both
                    sources read 0. A bounded wait that runs out fails its cell.

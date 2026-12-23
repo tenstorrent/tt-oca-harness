@@ -1514,7 +1514,10 @@ asserts the cool reset. Cleared only by the cold reset; survives the cool reset.
             <ipxact:name>cool_reset_cause</ipxact:name>
             <ipxact:description>Cause of the most recent cool reset: 0 none, 1 pin, 2 seq_ack, 3 seq_timeout.
 Held through the cool reset and overwritten by the next one; cleared only by
-the cold reset.</ipxact:description>
+the cold reset. A pin fall while this chiplet's sequence cool reset is asserted
+is not recorded, so the record keeps seq_ack or seq_timeout. A cool reset pin
+still low when the cold reset releases is not recorded as pin, so the record
+stays none.</ipxact:description>
             <ipxact:bitOffset>4</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -3726,10 +3729,21 @@ to `1` after the STOP. Keep `ENABLEHOST` at `0` until `STATUS.HOSTIDLE` reads
             </ipxact:field>
             <ipxact:field>
               <ipxact:name>LLPBK</ipxact:name>
-              <ipxact:description>Global control: enables line loop-back. In Controller Mode, the internal logic
-sees the `smbalert_ni` input as deasserted. In Target Mode, this target sends
-all received SDA data back out, and the internal logic sees received data as
-all 1's.</ipxact:description>
+              <ipxact:description>Global control: enables line loop-back. While this bit is set, the `smbsus_no`
+and `smbalert_no` outputs are held high (deasserted), whatever `SMBUS_CTRL`
+holds.
+ * With `ENABLEHOST = 1` (Controller or Hybrid Mode), the internal logic sees
+   the `smbalert_ni` input as deasserted.
+ * With `ENABLETARGET = 1` (Target or Hybrid Mode), this target replays the
+   data bytes it receives through its TX FIFO. When an ordinary data byte
+   (`ACQDATA.SIGNAL = 0x0`) reaches the head of the ACQ FIFO, it moves into the
+   TX FIFO as soon as the TX FIFO has space, and waits in the ACQ FIFO until
+   then. Every other ACQ FIFO entry is popped and discarded. The next read
+   transfer returns the replayed bytes after any bytes already in the TX FIFO.
+   Writes to `TXDATA` are ignored. The received bytes are not altered, and the
+   target does not drive them back onto SDA during the write. Reading `ACQDATA`
+   still pops the ACQ FIFO, and a data byte popped while the TX FIFO is full is
+   not replayed.</ipxact:description>
               <ipxact:bitOffset>2</ipxact:bitOffset>
               <ipxact:resets>
                 <ipxact:reset>
@@ -4738,13 +4752,31 @@ signal(s):
  * `0x2` - The entry is a STOP condition following ACKed data bytes.
  * `0x3` - The entry is an address byte preceded by a repeated START.
  * `0x4` - The entry is a NACKed data byte.
- * `0x5` - The entry is an address byte preceded by a (repeated) START.
-           However, the data bytes that followed this address byte were
-           NACKed.
+ * `0x5` - The entry is an address byte preceded by a (repeated) START, which
+           this target refused while stretching the clock because the ACQ
+           FIFO had too little room (fewer than three free entries): the
+           Stretch Timeout (`TARGET_TIMEOUT_CTRL`) expired before room
+           appeared. If fewer than two entries are free when it expires, no
+           entry is written. With `CTRL.NACK_ADDR_AFTER_TIMEOUT = 0` the
+           address byte was ACKed, and this target then NACKs the data bytes
+           of a write, or releases SDA during a read, until the transaction
+           ends; this entry is written only with
+           `CTRL.ACQ_START_STOP_EN = 1`. With
+           `CTRL.NACK_ADDR_AFTER_TIMEOUT = 1` the address byte itself was
+           NACKed, and this entry is written whatever
+           `CTRL.ACQ_START_STOP_EN` holds.
  * `0x6` - Error. A transaction preceding ended abnormally, for example, due to
            an unexpected STOP condition, a Bus or Stretch Timeout, a software
            NACK, a lost arbitration, or a controller that released SCL before
            `TIMING3.THD_DAT` elapsed at an ACK bit.
+
+A transaction that this target refuses after writing its `0x1` or `0x3` entry,
+for example through the Software ACK Control Mechanism (`CTRL.ACK_CTRL_EN`) or
+a Stretch Timeout on a data byte, keeps that entry; `0x5` never replaces it.
+When this target NACKs a write data byte because software wrote
+`TARGET_ACK_CTRL.NACK` or a Stretch Timeout on that byte expired, that byte
+follows as a `0x4` entry if at least two ACQ FIFO entries are free. With
+`CTRL.ACQ_START_STOP_EN = 1`, a `0x6` entry ends the transaction.
 
 If the FIFO does not have enough space to record a complete transaction, an
 Error (`0x6`) entry may appear alone.</ipxact:description>
@@ -6395,7 +6427,7 @@ a log entry. The log entries go through round robin arbitration.</ipxact:descrip
             </ipxact:field>
             <ipxact:field>
               <ipxact:name>program_enable</ipxact:name>
-              <ipxact:description>When set, enables the program request</ipxact:description>
+              <ipxact:description>When set, enables the program request. Ineffective while EFUSE_INTERFACE_CTRL_STATUS.efuse_req_error is set: every request then completes at once with done 1 and status 1 until the error is cleared.</ipxact:description>
               <ipxact:bitOffset>27</ipxact:bitOffset>
               <ipxact:resets>
                 <ipxact:reset>
@@ -6452,7 +6484,7 @@ a log entry. The log entries go through round robin arbitration.</ipxact:descrip
             </ipxact:field>
             <ipxact:field>
               <ipxact:name>read_status</ipxact:name>
-              <ipxact:description>0: No Error.  1: Error. Set when read_go is asserted while read is not enabled, the address is out of bounds, or the read request times out.</ipxact:description>
+              <ipxact:description>0: No Error.  1: Error. Set when efuse_read_go is refused (read_enable clear or masked by efuse_req_error, address out of bounds, word locked or blocked), or the read ends on a guard or bank error response, or times out.</ipxact:description>
               <ipxact:bitOffset>26</ipxact:bitOffset>
               <ipxact:resets>
                 <ipxact:reset>
@@ -6465,7 +6497,7 @@ a log entry. The log entries go through round robin arbitration.</ipxact:descrip
             </ipxact:field>
             <ipxact:field>
               <ipxact:name>read_enable</ipxact:name>
-              <ipxact:description>When set, enables the read request</ipxact:description>
+              <ipxact:description>When set, enables the read request. Ineffective while EFUSE_INTERFACE_CTRL_STATUS.efuse_req_error is set: every request then completes at once with done 1 and status 1 until the error is cleared.</ipxact:description>
               <ipxact:bitOffset>28</ipxact:bitOffset>
               <ipxact:resets>
                 <ipxact:reset>
@@ -6478,7 +6510,7 @@ a log entry. The log entries go through round robin arbitration.</ipxact:descrip
           </ipxact:register>
           <ipxact:register>
             <ipxact:name>EFUSE_PROGRAM_INTERFACE_READ_DATA</ipxact:name>
-            <ipxact:description>Data the adopter SHIM returned with the last successful program, for example a read-back word. Held until the next successful program and not valid after an error. Hardware debug only.</ipxact:description>
+            <ipxact:description>Data the adopter SHIM returned with the last successful program, for example a read-back word. Held until the next successful program and not valid after an error. An illegal-state recovery loads 0xBADCAB1E. Hardware debug only.</ipxact:description>
             <ipxact:addressOffset>'hc</ipxact:addressOffset>
             <ipxact:size>32</ipxact:size>
             <ipxact:field>
@@ -6497,7 +6529,7 @@ a log entry. The log entries go through round robin arbitration.</ipxact:descrip
           </ipxact:register>
           <ipxact:register>
             <ipxact:name>EFUSE_READ_INTERFACE_READ_DATA</ipxact:name>
-            <ipxact:description>Read data returned through the eFuse read interface.</ipxact:description>
+            <ipxact:description>Word returned by the last read. Loaded with the response data when a read succeeds and with 0 when a read is refused for an out-of-bounds address or a locked or blocked target, ends on a guard or bank error, or times out; a read refused because read_enable is clear leaves it unchanged. An illegal-state recovery loads 0xBADCAB1E. Valid only when read_status is 0.</ipxact:description>
             <ipxact:addressOffset>'h10</ipxact:addressOffset>
             <ipxact:size>32</ipxact:size>
             <ipxact:field>
@@ -6614,7 +6646,11 @@ a log entry. The log entries go through round robin arbitration.</ipxact:descrip
         <ipxact:registerFile>
           <ipxact:name>smc_efuse_map</ipxact:name>
           <ipxact:displayName>Efuse address map of physical efuse macro</ipxact:displayName>
-          <ipxact:description>Address map for efuse shadow registers providing access to various chip configuration and ID fields</ipxact:description>
+          <ipxact:description>Address map for efuse shadow registers providing access to various chip configuration and ID fields.
+
+Until fuse sensing completes, an access to the shadow map completes with SLVERR and read
+data 0xBADCAB1E and changes no shadow word; with security disable asserted, accesses are
+taken at once.</ipxact:description>
           <ipxact:addressOffset>'h800</ipxact:addressOffset>
           <ipxact:range>'h100</ipxact:range>
           <ipxact:register>
@@ -6628,7 +6664,10 @@ leaves the shadow register unchanged and raises the locked-field access interrup
 for the duration of the access. An attempted fuse program of a write-locked field,
 or an attempted fuse read of a read-locked field, started through the eFuse
 interface control registers is refused and sets
-EFUSE_INTERFACE_CTRL_STATUS.efuse_req_error until it is cleared.</ipxact:description>
+EFUSE_INTERFACE_CTRL_STATUS.efuse_req_error until it is cleared.
+
+Bits 63:16 are reserved lock slots 8-31. They store and read back set-only like
+the declared lock bits, and no fuse field uses them.</ipxact:description>
             <ipxact:addressOffset>'h0</ipxact:addressOffset>
             <ipxact:size>64</ipxact:size>
             <ipxact:field>
@@ -7757,7 +7796,7 @@ assigned bits, so firmware reads it as a single 32-bit access.</ipxact:descripti
             </ipxact:field>
             <ipxact:field>
               <ipxact:name>sram_auto_zero_disable</ipxact:name>
-              <ipxact:description>When set, boot skips the SRAM auto-zero initialisation pass.</ipxact:description>
+              <ipxact:description>When set, the production ROM clears the SRAM with the Memory Zeroer before use, as it does when the SRAM_AUTO_ZERO_DISABLE strap is set. Burn it when the hardware auto-zero pass is disabled; it does not affect that pass.</ipxact:description>
               <ipxact:bitOffset>7</ipxact:bitOffset>
               <ipxact:resets>
                 <ipxact:reset>

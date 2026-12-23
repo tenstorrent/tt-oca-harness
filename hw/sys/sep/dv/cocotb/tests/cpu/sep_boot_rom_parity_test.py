@@ -5,7 +5,7 @@
 Each boot ROM word holds 64 data bits and one odd parity bit per data byte in bits
 71:64. The SEP checks every byte of each word it reads; a failing word answers the
 read with SLVERR and pulses ``boot_rom_parity_err`` of ``sep_ras_o``
-(``doc/integrator/src/smu-sep.adoc``, lines 112-118; ``hw/ip/memory_interface/README.adoc``,
+(``doc/integrator/src/smu-sep.adoc``, lines 121-127; ``hw/ip/memory_interface/README.adoc``,
 Parity). The CPU reports a load bus error as an NMI with ``mcause`` 0xF000_0001 and an
 instruction fetch error as an instruction access fault (``hw/sys/sep/doc/cpu.adoc``,
 lines 71-74). The VeeR EL2 PRM that ``cpu.adoc`` names, at tt-Cores-VeeR-EL2@bff442536,

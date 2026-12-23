@@ -145,7 +145,7 @@ SPI_DIR_TX = 2
 # COMMAND.LEN 3 is a four-byte segment, one 32-bit word of the RX FIFO
 # (spi_host.hjson COMMAND.LEN, STATUS.RXQD).
 SPI_RX_WORDS = 1
-SPI_REQ_PATH = "sep_io_spi_req"
+SPI_REQ_PATH = "u_sep_dtp_wrap.sep_io_spi_req"
 RX_PATH = "sep_spi_rxd"
 RX_PAD_MASK = 0xF
 RX_PAD_PATTERNS = [0xF, 0x0, 0x5, 0xA, 0x0]
@@ -170,9 +170,7 @@ TOKEN_MATCH_CODE = 0b010101
 TOKEN_MISMATCH_CODE = 0b101010
 SECURITY_DISABLE_PATH = "sep_security_disable"
 SECURITY_DISABLE_SMC_PATH = "u_smc.sep_security_disable_i"
-SECURITY_DISABLE_SEP_PATH = (
-    "gen_sep.u_sep.u_sep_crypto.u_sep_efuse_wrapper.u_efuse_interface_controller.security_disable_o"
-)
+SECURITY_DISABLE_SEP_PATH = "u_sep_dtp_wrap.gen_sep.u_sep.u_sep_crypto.u_sep_efuse_wrapper.u_efuse_interface_controller.security_disable_o"
 
 WDOG_CTRL = _sep("WDT_TIMER_WDOG_CTRL_BASE_ADDR")
 WDOG_BARK = _sep("WDT_TIMER_WDOG_BARK_THOLD_BASE_ADDR")
@@ -182,7 +180,7 @@ WDOG_ENABLE = c_header_u32(_AON_H, "AON_TIMER__WDOG_CTRL__ENABLE_bm")
 WDOG_BARK_MASK = c_header_u32(_AON_H, "AON_TIMER__WDOG_BARK_THOLD__THRESHOLD_bm")
 WDOG_BITE_MASK = c_header_u32(_AON_H, "AON_TIMER__WDOG_BITE_THOLD__THRESHOLD_bm")
 WDOG_THOLD = 0x20
-WDT_REQ_PATH = "sep_wdt_timer_rst_req"
+WDT_REQ_PATH = "u_sep_dtp_wrap.sep_wdt_timer_rst_req"
 WDT_RESET_PATH = "rst_wdt_n"
 # The SMC watchdog second timeout, which is also the SMC watchdog reset request.
 SMC_WDT_BITE = "tb_smc_wdt_second_timeout"

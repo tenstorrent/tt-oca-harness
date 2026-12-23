@@ -20,10 +20,12 @@ S4, token: eight all-zero words, TOKEN_EOP with the go bit and the match read ov
     bridge.
 S5, sample: ``lcc_feat_ctrl_o`` is all ones and ``tb_secure_tm`` still reads 1.
 S6, SIBs open: the two SIBs capture 1 and their bench cells join the loop.
-S7, cold reset with the strap low: ``tb_secure_tm`` reads 0 from the release; ``lcc_feat_ctrl_o``
-    stays all ones and the security-disable net stays high; the lifecycle words are measured and
+S7, cold reset with the strap low: ``tb_secure_tm`` reads 0 from the release; the security-disable
+    net stays high; ``lcc_feat_ctrl_o`` reads its reset value, all zeros, while the SEP reset is
+    held (a flop on the SEP clock, lifecycle_controller.adoc); the lifecycle words are measured and
     logged only.
-S8, after the reset: the SMC fabric launches and the DFT secure SIB opens.
+S8, after the reset: ``lcc_feat_ctrl_o`` is all ones, the SMC fabric launches and the DFT secure
+    SIB opens.
 Every bounded wait reports its bound, the cycles it used and the last observed state.
 """
 
@@ -83,6 +85,9 @@ SPEC = ExportSpec(
 #: sampled at fuse-sense completion sets it to 1.
 SECURE_TM_CLEAR = 0
 SECURE_TM_SET = 1
+#: hw/sys/sep/doc/lifecycle_controller.adoc: feat_ctrl_o leaves SEP from flops that reset to all
+#: zeros, so it reads 0 while the SEP reset is held even with security disabled.
+FEAT_CTRL_RESET = 0
 #: Samples taken under the SEP reset before ``sep_fuse_sense_done_o`` rises: at least one.
 MIN_RESET_SAMPLES = 1
 #: hw/sys/sep/doc/security_disable.adoc, "Reset Persistence": the match holds from cold-reset
@@ -238,6 +243,7 @@ class smu_lc_secure_tm_scope_prod_test_seq(smu_lc_sec_dis_over_sigint_prod_test_
             "samples": 0,
             "secure_tm": [],
             "feat": [],
+            "sep_rst_n": [],
             "net": [],
             "strap": [],
             "words": [],
@@ -247,6 +253,7 @@ class smu_lc_secure_tm_scope_prod_test_seq(smu_lc_sec_dis_over_sigint_prod_test_
             out["samples"] += 1
             out["secure_tm"].append(self._rd("tb_secure_tm"))
             out["feat"].append(self._rd("lcc_feat_ctrl_o"))
+            out["sep_rst_n"].append(self._rd("obs_sep_rst_n_o"))
             out["net"].append(self._net())
             out["strap"].append(self._rd("tb_secure_tm_req"))
             out["words"].append(
@@ -459,11 +466,18 @@ class smu_lc_secure_tm_scope_prod_test_seq(smu_lc_sec_dis_over_sigint_prod_test_
         await self._tlr()
         start, end, delta = await self._fabric_deltas(launches=True, tag="_after_reset")
         secure, secure_flush, secure_selects = await self._sibs_open(DFT_SECURE_ONLY, "after_reset")
+        feat_sep_reset = sorted(
+            {f for f, r in zip(window["feat"], window["sep_rst_n"], strict=True) if r == 0}
+        )
+        feat_after = await self._feat()
         self._check(
             "CHK-LC-SECDIS-PERSIST-COLD-RESET-PROD-TM",
             f"before the reset lcc_feat_ctrl_o=0x{feat_match:016x} net={net_match}; from the "
-            f"release feat={[f'0x{w:016x}' for w in sorted(set(window['feat']))]} "
+            f"release feat under the SEP reset={[f'0x{w:016x}' for w in feat_sep_reset]} "
+            f"want=[0x{FEAT_CTRL_RESET:016x}], every feat="
+            f"{[f'0x{w:016x}' for w in sorted(set(window['feat']))]} "
             f"net (SMU, SMC)={sorted(set(window['net']))} over {window['samples']} edges; "
+            f"after the reset lcc_feat_ctrl_o=0x{feat_after:016x}; "
             f"AR/AW/B deltas={delta} counts {start}->{end}; DFT secure SIB capture={secure} "
             f"scans_match_model={int(secure_flush)} host_selects={secure_selects} "
             f"(want >={IJTAG_OPEN_SCAN_BITS}); lifecycle words measured and logged only",
@@ -471,7 +485,8 @@ class smu_lc_secure_tm_scope_prod_test_seq(smu_lc_sec_dis_over_sigint_prod_test_
                 feat_match,
                 net_match,
                 window["samples"] > 0,
-                sorted(set(window["feat"])),
+                feat_sep_reset,
+                feat_after,
                 sorted(set(window["net"])),
                 delta,
                 secure,
@@ -482,7 +497,8 @@ class smu_lc_secure_tm_scope_prod_test_seq(smu_lc_sec_dis_over_sigint_prod_test_
                 FEAT_CTRL_ALL_ENABLED,
                 (SECURITY_DISABLE_HIGH, SECURITY_DISABLE_HIGH),
                 True,
-                [FEAT_CTRL_ALL_ENABLED],
+                [FEAT_CTRL_RESET],
+                FEAT_CTRL_ALL_ENABLED,
                 [(SECURITY_DISABLE_HIGH, SECURITY_DISABLE_HIGH)],
                 LAUNCHED_AR_AW_B,
                 {"dft_secure": SIB_OPEN_CAPTURED},

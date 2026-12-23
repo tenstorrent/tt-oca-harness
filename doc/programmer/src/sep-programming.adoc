@@ -779,6 +779,14 @@ For a transfer in several chunks without hardware handshake, wait for
 `CONTROL` with `GO=1` and `INITIAL_TRANSFER=0`. The opcode and `DIGEST_SWAP`
 of the first start hold for the whole transfer. Every start takes
 `HARDWARE_HANDSHAKE_ENABLE` and the enabled memory range again.
+The chunk that completes `TOTAL_DATA_SIZE` sets `STATUS.DONE` instead of
+`STATUS.CHUNK_DONE`; write no `GO` after it. A start with no bytes left, by
+`GO=1` alone after that chunk or after lowering `TOTAL_DATA_SIZE` to the bytes
+already moved or below, ends in `SIZE_ERROR` without a read of the source or
+a write of the destination, whatever the opcode.
+The source and destination addresses are kept: to continue, raise
+`TOTAL_DATA_SIZE`, clear `STATUS.ERROR` and write `CONTROL` with `GO=1` and
+`INITIAL_TRANSFER=0`.
 
 [[sep-dma-zero-fill-procedure]]
 To zero a memory region, program the transfer as for a copy with these

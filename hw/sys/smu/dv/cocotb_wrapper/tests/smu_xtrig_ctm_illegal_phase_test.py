@@ -65,7 +65,7 @@ class smu_xtrig_ctm_illegal_phase_test(smu_base_test):
         dut.xtrig_ctm_src_ack.value = 0
         await ClockCycles(dut.clk_smu_i, 8)
 
-        dtp_dst_req = smu_scope(dut).dtp_xtrig_ctm_dst_req
+        dtp_dst_req = smu_scope(dut).u_sep_dtp_wrap.dtp_xtrig_ctm_dst_req
 
         async def _settle() -> None:
             await RisingEdge(dut.clk_smu_i)

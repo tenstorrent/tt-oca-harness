@@ -149,6 +149,10 @@ module smc_reset_unit (
   output logic                                   rst_fuse_smc_clk_no,  // Fuse reset after the JTAG override,
                                                                        // active-low, with deassertion
                                                                        // synchronized to the SMC core clock.
+  output logic                                   rst_fuse_delayed_smc_clk_no,  // rst_fuse_smc_clk_no after 16 SMC
+                                                                               // clock pipe stages reset by the
+                                                                               // primary reset; scan_rst_ni while
+                                                                               // test_en_i is high.
   output logic                                   rst_wdt_smc_clk_no,  // Watchdog reset, active-low, asserted by
                                                                       // the external watchdog reset or the SMC
                                                                       // watchdog second timeout; deassertion
@@ -164,7 +168,8 @@ module smc_reset_unit (
                                                              // selects scan_rst_ni in place of the
                                                              // stretched powergood and the
                                                              // synchronized cold, primary, warm and
-                                                             // WDT resets.
+                                                             // WDT resets and in place of
+                                                             // rst_fuse_delayed_smc_clk_no.
   input  logic                                   scan_rst_ni  // Scan reset, active-low, that
                                                               // replaces the stretched powergood
                                                               // and the synchronized resets while
@@ -354,6 +359,27 @@ module smc_reset_unit (
 
     .test_en_i                      (test_en_i),
     .scan_rst_ni                    (scan_rst_ni)
+  );
+
+  logic rst_fuse_piped_smc_clk_n;
+
+  prim_pipe_stages #(
+    .WIDTH(1),
+    .NUM_STAGES(16)
+  ) u_fuse_reset_n_delay (
+    .clk_i(clk_smc_i),
+    .rst_ni(rst_primary_smc_clk_no),
+    .en_i(1'b1),
+    .d_i(rst_fuse_smc_clk_no),
+    .q_o(rst_fuse_piped_smc_clk_n)
+  );
+
+  // The pipe flops are scan cells, so under test_en_i the output must not come from them.
+  prim_rst_mux2_hf_n u_fuse_reset_n_delayed_scan_bypass (
+    .rst0_ni(rst_fuse_piped_smc_clk_n),
+    .rst1_ni(scan_rst_ni),
+    .sel_i  (test_en_i),
+    .rst_no (rst_fuse_delayed_smc_clk_no)
   );
 
   ////////////////////////

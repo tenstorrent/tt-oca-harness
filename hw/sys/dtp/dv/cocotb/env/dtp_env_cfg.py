@@ -16,8 +16,7 @@ import random
 from typing import TYPE_CHECKING
 
 from cocotb.triggers import Event
-from ocah_lib import OcahRng
-from pyuvm import uvm_object
+from ocah_lib import OcahEnvCfg, OcahRng
 
 from .dtp_types import DTP_DMI_IDLE_TCK, dtp_dmi_clock_scale
 from .dtp_xtrig_ctp_shadow import DtpXtrigCtpShadow
@@ -47,14 +46,13 @@ __all__ = ["DtpEnvCfg"]
 FAST_TCK_ODDS = 4
 
 
-class DtpEnvCfg(uvm_object):
+class DtpEnvCfg(OcahEnvCfg):
     """Timing, memory sizes, per-test controls, and the runtime handles of the DTP env."""
 
     def __init__(self, name: str = "DtpEnvCfg") -> None:
         super().__init__(name)
-        # Timing (defaults; randomize_timing() may override per run).
+        # TCK period; randomize_timing() draws it and the base clk_period_ns per run.
         self.jtag_period_ns = 100
-        self.sys_clk_period_ns = 10
         # OCAH AXI RAM memory size (bytes)
         self.axi_mem_size = 2**16
         self.otp_axil_mem_size = 2**16
@@ -69,9 +67,6 @@ class DtpEnvCfg(uvm_object):
         self.smc_otp_axil_ram: OcahAxiLiteSlaveSequence | None = None
         self.sep_otp_axil_ram: OcahAxiLiteSlaveSequence | None = None
         self.jtag2axi_responders: dict[str, OcahAxiSlaveSequence | OcahAxiLiteSlaveSequence] = {}
-        # Scoreboard features that must end with at least one comparison;
-        # set by dtp_base_test from the test's required_features.
-        self.required_features: set[str] = set()
         # Shared AXI checker: opt-in per test via
         # dtp_base_test.use_axi_scoreboard. Populated by DtpAxiScoreboard
         # (scoreboard/models/per-bridge checkers) and DtpAxiAgent
@@ -108,7 +103,7 @@ class DtpEnvCfg(uvm_object):
     @property
     def dmi_clock_scale(self) -> int:
         """The factor of the DMI settle bound and the idle cycles at the current periods."""
-        return dtp_dmi_clock_scale(self.jtag_period_ns, self.sys_clk_period_ns)
+        return dtp_dmi_clock_scale(self.jtag_period_ns, self.clk_period_ns)
 
     @property
     def idle_tck(self) -> int:
@@ -136,4 +131,4 @@ class DtpEnvCfg(uvm_object):
         sys_clk_half_max_ns = 50
         if core_clock_not_slower:
             sys_clk_half_max_ns = min(sys_clk_half_max_ns, self.jtag_period_ns // 2)
-        self.sys_clk_period_ns = 2 * rng.randint(5, sys_clk_half_max_ns)
+        self.clk_period_ns = 2 * rng.randint(5, sys_clk_half_max_ns)

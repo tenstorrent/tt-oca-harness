@@ -218,7 +218,7 @@ LSU_PROT = 0b001
 def lsu_kwargs(addr: int, size: int, write: bool = False) -> dict:
     """SepAxiAccessSeq arguments for one access shaped as the VeeR LSU issues it.
 
-    hw/sys/sep/doc/cpu.adoc:76-92: AxPROT 0b001, SEP's source ID and one beat;
+    hw/sys/sep/doc/cpu.adoc:76-93: AxPROT 0b001, SEP's source ID and one beat;
     the other attributes, WUSER on a write included, come from ``lsu_attrs``.
     """
     return {
@@ -711,7 +711,7 @@ class sep_fabric_alias_remap_attr_rand_test(sep_base_test):
 
         # Step 10b: a miss probe 256 MiB or more from the region, with address bit 29
         # set and the AxREGION the VeeR LSU drives, address bits [31:28]
-        # (hw/sys/sep/doc/cpu.adoc:120-124), so AxREGION[1] is 1 on every seed.
+        # (hw/sys/sep/doc/cpu.adoc:121-125), so AxREGION[1] is 1 on every seed.
         far = (mid ^ (1 << 28)) | (1 << 29)
         await self.filt.program(cfg.entry, self._entry(far))
         for write in cfg.dirs():

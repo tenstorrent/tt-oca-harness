@@ -270,7 +270,7 @@ class smu_dtp_jtag2axi_address_walk_test(smu_base_test):
         otp_addrs = [0] + [1 << k for k in range(32)] + [0xFFFF_FFFF]
         for target, net, token in (
             ("smc_otp", "dtp_axil_smc_otp_jtag", "CHK-J2A-WALK-SMC-OTP"),
-            ("sep_otp", "dtp_axil_sep_otp_jtag", "CHK-J2A-WALK-SEP-OTP"),
+            ("sep_otp", "u_sep_dtp_wrap.dtp_axil_sep_otp_jtag", "CHK-J2A-WALK-SEP-OTP"),
         ):
             tap = _AxilTap(hier(smu, f"{net}_req"), hier(smu, f"{net}_resp"), dut.clk_smu_i)
             statuses, issued = [], []

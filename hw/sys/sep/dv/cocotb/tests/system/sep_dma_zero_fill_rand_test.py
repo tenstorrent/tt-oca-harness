@@ -14,7 +14,7 @@ beats come from ``env/sep_dma_model.DmaZeroFill``.
   The modes are the DST_CONFIG {INCREMENT, WRAP} encodings
   (``vendor/lowRISC/opentitan/overlay/regs/secure_dma/regs/secure_dma.rdl:276-286``;
   ``hw/sys/sep/doc/dma.adoc:29-33``; a zero fill uses them as a copy does,
-  ``dma.adoc:99-100``): INCREMENT (10), WRAP (11), fixed (01, every write of
+  ``dma.adoc:112-113``): INCREMENT (10), WRAP (11), fixed (01, every write of
   every chunk at DST_ADDR) and chunk_step (00, every write of chunk k at
   DST_ADDR + k * CHUNK_DATA_SIZE). Each fill has a drawn chunk size of 4 to 32
   writes, a drawn count of two to four chunks, a drawn start offset inside the
@@ -23,7 +23,7 @@ beats come from ``env/sep_dma_model.DmaZeroFill``.
   three modes. The fixed and chunk_step fills stop at each chunk end: the leaf
   waits for CHUNK_DONE with BUSY=0, reads DST_ADDR_LO/HI, writes 1 to
   STATUS.CHUNK_DONE, reads STATUS, and starts the next chunk with GO=1 and
-  INITIAL_TRANSFER=0 (``dma.adoc:83-85``). The other two modes start each next
+  INITIAL_TRANSFER=0 (``dma.adoc:84-86``). The other two modes start each next
   chunk at CHUNK_DONE without the stop. The guarded region of every fill spans
   the INCREMENT footprint, the widest of the four, so a fill in another mode
   changes the image. A copy of non-zero words runs just before each fill, so
@@ -183,7 +183,7 @@ Checkers (log shape ``CHK-<ID> PASS|FAIL seed=<n> ...``):
                          write that would leave the range is not issued: the
                          fill stops with ``STATUS.ERROR`` and
                          ``ERROR_CODE.DST_ADDR_ERROR``, and the writes before
-                         it remain" (``hw/sys/sep/doc/dma.adoc:102-108``).
+                         it remain" (``hw/sys/sep/doc/dma.adoc:115-121``).
                          Control (``CTRL-DMA-ZF-BASELIM``, else CTRL-MISSING):
                          BASE and LIMIT read back the value written, before GO.
 
@@ -839,7 +839,7 @@ class sep_dma_zero_fill_rand_test(sep_base_test):
     async def _chunk_stops(
         self, dst: int, total: int, n: int, m_busy, neg: str
     ) -> tuple[DmaStatus, int, list[ChunkStop]]:
-        """Run ``n`` chunks, stopping at each chunk end (``dma.adoc:83-85``).
+        """Run ``n`` chunks, stopping at each chunk end (``dma.adoc:84-86``).
 
         Per chunk: wait at most BUSY_RISE_BOUND clocks for a BUSY rise after
         the GO, then at most ``done_bound`` STATUS reads for the chunk end
@@ -1457,7 +1457,7 @@ class sep_dma_zero_fill_rand_test(sep_base_test):
     async def _leg_s(self, plan: Plan) -> None:
         """A fill with an invalid SRC_ADDR_SPACE_ID ends in ASID_ERROR alone and writes nothing.
 
-        Goldens: ``hw/sys/sep/doc/dma.adoc:111-113`` (a fill validates the
+        Goldens: ``hw/sys/sep/doc/dma.adoc:124-126`` (a fill validates the
         source registers as for a copy);
         ``vendor/lowRISC/opentitan/upstream/hw/ip/dma/data/dma.hjson:713-715``
         (ERROR_CODE.ASID_ERROR: a source or destination ASID with an invalid

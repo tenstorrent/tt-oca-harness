@@ -92,6 +92,7 @@ access features.
 |Feature |Description
 |Capacity |Set by the `SHADOW_REG_BITS` parameter (default 8192): 2048 bits (64 × 32-bit words) in the SMC and 8192 bits (256 × 32-bit words) in the SEP. The SMC can add a second shadow register file of `SUPPLEMENTARY_FUSE_WORDS` words for the optional supplementary fuse region (<<efuse-supplementary-fuses>>)
 |Initialization |Automatic boot-time loading via Fuse Sense FSM
+|Access Before Sensing |Until fuse sensing completes, an access to the shadow map completes with SLVERR and read data `0xBADCAB1E` and changes no shadow word; with security disable asserted, accesses are taken at once. Sensing loads the lock words first, so once they are loaded an access that a lock blocks also raises the locked-field access interrupt, which an access refused only for sensing does not
 |Access Control |Multi-tier hardware and software lock mechanisms
 |Data Consistency |Maintains synchronization with underlying OTP storage upon each power-on reset
 |=====================================================================================
@@ -114,6 +115,11 @@ implements the foundry-specific program flow, including any mandatory verify
 step, and reports the outcome in `status`. Data from a successful program
 response is stored in `EFUSE_PROGRAM_INTERFACE_READ_DATA`; after an error the
 register keeps its previous value, which is not valid.
+
+If the program or read state machine is found in an encoding it does not use,
+it returns to idle without issuing a fuse command and completes with `done` 1
+and status 1, and loads `0xBADCAB1E` into `EFUSE_PROGRAM_INTERFACE_READ_DATA`
+or `EFUSE_READ_INTERFACE_READ_DATA`.
 
 *Read-data Capture Behavior:*
 
@@ -354,6 +360,14 @@ responses; they retain their reset values (all zeros for SMC).
 
 |Reset Values |When the system is in reset state with `security_disable_i`
 asserted, shadow registers are initialized to zero (default reset value for SMC).
+
+|`fuse_sense_done` |Stays 0 while `security_disable_i` skips sensing.
+
+|Reset Release |`reset_n_o` stays asserted, because its release needs
+`fuse_sense_done`.
+
+|Program and Read Interfaces |Held in reset by `reset_n_o`: no program or read
+command reaches the eFuse bank, and a program or read request never completes.
 |=====================================================================================
 
 For SMC, the internal security disable signal is directly driven by the
@@ -448,8 +462,9 @@ shadow register outputs (set to zero), preventing token exposure during test.
 |Write Lock Contribution |Secure test mode contributes to write lock status,
 preventing shadow register modifications.
 
-|Response Behavior |When fuse commands are blocked, default response values
-(all zeros) are returned to requesters.
+|Response Behavior |A refused read start completes at once with `read_done` 1,
+`read_status` 1 and read data 0. A refused program start completes with
+`program_done` 1 and `program_status` 1.
 |=====================================================================================
 
 *SMC Configuration:*

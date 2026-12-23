@@ -8,7 +8,7 @@
 // No input is tied and no input is assumed.
 //
 // Reset guard of the register-block twins: the KM register block resets its CPUIF flops only
-// synchronously on hwif_in.WARM_RST_N (km_mailbox_km_reg.sv:68-69; km_mailbox.sv:615).
+// synchronously on hwif_in.WARM_RST_N (km_mailbox_km_reg.sv:68-69; km_mailbox.sv:652).
 // warm_seen_q is set at the first clock edge that samples warm_rst_ni low. No ast_ label reads it.
 
 module sep_km_mbox_sby_top (

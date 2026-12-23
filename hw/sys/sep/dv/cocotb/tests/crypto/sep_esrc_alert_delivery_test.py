@@ -40,7 +40,7 @@ with a partner j != i; one INTR_TEST write sets both. A write of one to i leaves
 j set (``INTR_STATUS`` fields are woclr, ``entropy_source.rdl``:108-166; ``INTR_TEST``
 fields are singlepulse, :212-262), and a write of one to j leaves ``INTR_STATUS`` = 0
 and PIC source 16 at 0. While only j is set, PIC source 16 is graded 1 (the ESRC
-interrupt is source 16, ``hw/sys/sep/doc/interrupts.adoc``:22-24, :109-111): under
+interrupt is source 16, ``hw/sys/sep/doc/interrupts.adoc``:22-24, :110-112): under
 ``CHK-INTR-PAIR-W1C`` when j is ``PERSISTENT_FAILURE`` (entropy_source.rdl:193), and
 under ``CHK-INTR-PAIR-PIC16`` for any other j (entropy_source.rdl:173-208). One pair
 per seed has j = ``PERSISTENT_FAILURE``; the PASS line counts those pairs
@@ -377,9 +377,18 @@ class sep_esrc_alert_delivery_test(sep_base_test):
             if (sm & ALERT_MASK) and (st & PF_MASK) and irq:
                 break
         else:
+            sampled = f"sm=0x{sm:08x} st=0x{st:08x} irq={irq}"
+            assert sm & ALERT_MASK, (
+                f"CHK-ALERT FAIL: no persistent trip in {_TRIP_TIMEOUT_CYCLES} cycles {sampled}"
+            )
+            assert st & PF_MASK, (
+                f"CHK-PERSISTENT-FAILURE FAIL: INTR_STATUS.PERSISTENT_FAILURE=0, expected 1, "
+                f"with MAIN_SM_STATUS.ALERT=1 after {_TRIP_TIMEOUT_CYCLES} cycles {sampled}"
+            )
             raise AssertionError(
-                f"CHK-ALERT FAIL: no persistent trip in {_TRIP_TIMEOUT_CYCLES} "
-                f"cycles sm=0x{sm:08x} st=0x{st:08x} irq={irq}"
+                f"CHK-PIC-16 FAIL: sep_internal_interrupts[{IRQ_AGG_IDX}] (PIC source 16)=0, "
+                f"expected 1, with MAIN_SM_STATUS.ALERT=1 and INTR_STATUS.PERSISTENT_FAILURE=1 "
+                f"after {_TRIP_TIMEOUT_CYCLES} cycles {sampled}"
             )
         self.logger.info("CHK-ALERT PASS: MAIN_SM_STATUS.ALERT=1 after threshold")
         self.logger.info("CHK-PERSISTENT-FAILURE PASS: INTR_STATUS.PERSISTENT_FAILURE=1")

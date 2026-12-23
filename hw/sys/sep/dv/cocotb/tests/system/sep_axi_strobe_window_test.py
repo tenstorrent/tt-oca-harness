@@ -37,9 +37,9 @@ The memory-window probes run with the window closed.
 AES sub-word store leg. After the CHK-STROBE verdict, with the owner window
 closed and outside the CHK-STROBE lane model, one halfword store goes to AES
 ``IV_0`` + 2 (AxSIZE 1) and one aligned 4-byte store to ``IV_0`` follows. Both
-carry the LSU attributes: AxPROT 0b001 (hw/sys/sep/doc/cpu.adoc:85-94),
-AxCACHE 0b0000, the LSU value for a side-effect region (cpu.adoc:122-124; crt0
-marks the crypto region side-effect), AxREGION address[31:28] (cpu.adoc:124-125),
+carry the LSU attributes: AxPROT 0b001 (hw/sys/sep/doc/cpu.adoc:86-95),
+AxCACHE 0b0000, the LSU value for a side-effect region (cpu.adoc:123-125; crt0
+marks the crypto region side-effect), AxREGION address[31:28] (cpu.adoc:125-126),
 ``SEP_SOURCE_ID`` in AxUSER (cpu.adoc:48-49) and in WUSER, which the LSU ties to
 the same value (hw/sys/sep/rtl/sep_cpu.sv:551). The AES host path converts AXI strobes
 into TL-UL byte masks, and the register definition decides which writes it

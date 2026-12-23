@@ -103,8 +103,7 @@ class dtp_jtag2axi_clock_stop_test_seq(dtp_jtag2axi_base_test_seq):
             else:
                 await self.reset_release_case(rng)
         self.log_summary(
-            f"clk_i stopped at TCK {self.cfg.jtag_period_ns} ns, "
-            f"clk_i {self.cfg.sys_clk_period_ns} ns",
+            f"clk_i stopped at TCK {self.cfg.jtag_period_ns} ns, clk_i {self.cfg.clk_period_ns} ns",
             order=" ".join(cases),
             settle_tck=self.settle_tck,
             idle_tck=self.cfg.idle_tck,

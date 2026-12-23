@@ -33,8 +33,10 @@ CORE_PORT_SOURCE_BASE = 1
 # interrupts.adoc "Software Handling": source N is bit N % 32 of meip[N / 32].
 MEIP_WORD_BITS = 32
 
-PENDING_PATH = "gen_sep.u_sep.u_sep_cpu.u_el2_veer_wrapper.veer.pic_ctrl_inst.extintsrc_req_gw"
-CORE_PORT_PATH = "gen_sep.u_sep.u_sep_cpu.extintsrc_req_i"
+PENDING_PATH = (
+    "u_sep_dtp_wrap.gen_sep.u_sep.u_sep_cpu.u_el2_veer_wrapper.veer.pic_ctrl_inst.extintsrc_req_gw"
+)
+CORE_PORT_PATH = "u_sep_dtp_wrap.gen_sep.u_sep.u_sep_cpu.extintsrc_req_i"
 PIN_NAME = "tb_sep_ext_interrupts"
 
 # Bounds of the bounded waits, in obs_sep_clk_o cycles.

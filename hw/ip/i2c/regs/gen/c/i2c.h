@@ -612,10 +612,21 @@ typedef union {
 #define I2C__CTRL__ENABLETARGET_bp 1
 #define I2C__CTRL__ENABLETARGET_bw 1
 #define I2C__CTRL__ENABLETARGET_reset 0x0
-// Global control: enables line loop-back. In Controller Mode, the internal logic
-// sees the `smbalert_ni` input as deasserted. In Target Mode, this target sends
-// all received SDA data back out, and the internal logic sees received data as
-// all 1's.
+// Global control: enables line loop-back. While this bit is set, the `smbsus_no`
+// and `smbalert_no` outputs are held high (deasserted), whatever `SMBUS_CTRL`
+// holds.
+// * With `ENABLEHOST = 1` (Controller or Hybrid Mode), the internal logic sees
+// the `smbalert_ni` input as deasserted.
+// * With `ENABLETARGET = 1` (Target or Hybrid Mode), this target replays the
+// data bytes it receives through its TX FIFO. When an ordinary data byte
+// (`ACQDATA.SIGNAL = 0x0`) reaches the head of the ACQ FIFO, it moves into the
+// TX FIFO as soon as the TX FIFO has space, and waits in the ACQ FIFO until
+// then. Every other ACQ FIFO entry is popped and discarded. The next read
+// transfer returns the replayed bytes after any bytes already in the TX FIFO.
+// Writes to `TXDATA` are ignored. The received bytes are not altered, and the
+// target does not drive them back onto SDA during the write. Reading `ACQDATA`
+// still pops the ACQ FIFO, and a data byte popped while the TX FIFO is full is
+// not replayed.
 #define I2C__CTRL__LLPBK_bm 0x4
 #define I2C__CTRL__LLPBK_bp 2
 #define I2C__CTRL__LLPBK_bw 1
@@ -731,10 +742,21 @@ typedef union {
         // * `ENABLEHOST = 1` and `ENABLETARGET = 1` — Hybrid Mode
         // * `ENABLEHOST = 0` and `ENABLETARGET = 0` — Monitor Mode
         uint32_t ENABLETARGET :1;
-        // Global control: enables line loop-back. In Controller Mode, the internal logic
-        // sees the `smbalert_ni` input as deasserted. In Target Mode, this target sends
-        // all received SDA data back out, and the internal logic sees received data as
-        // all 1's.
+        // Global control: enables line loop-back. While this bit is set, the `smbsus_no`
+        // and `smbalert_no` outputs are held high (deasserted), whatever `SMBUS_CTRL`
+        // holds.
+        // * With `ENABLEHOST = 1` (Controller or Hybrid Mode), the internal logic sees
+        // the `smbalert_ni` input as deasserted.
+        // * With `ENABLETARGET = 1` (Target or Hybrid Mode), this target replays the
+        // data bytes it receives through its TX FIFO. When an ordinary data byte
+        // (`ACQDATA.SIGNAL = 0x0`) reaches the head of the ACQ FIFO, it moves into the
+        // TX FIFO as soon as the TX FIFO has space, and waits in the ACQ FIFO until
+        // then. Every other ACQ FIFO entry is popped and discarded. The next read
+        // transfer returns the replayed bytes after any bytes already in the TX FIFO.
+        // Writes to `TXDATA` are ignored. The received bytes are not altered, and the
+        // target does not drive them back onto SDA during the write. Reading `ACQDATA`
+        // still pops the ACQ FIFO, and a data byte popped while the TX FIFO is full is
+        // not replayed.
         uint32_t LLPBK :1;
         // Target Mode control: NACK address after timeout. If this bit is:
         // * `0` - This target ACKs the address byte even if a Stretch Timeout occurs
@@ -1535,13 +1557,30 @@ typedef union {
 // * `0x2` - The entry is a STOP condition following ACKed data bytes.
 // * `0x3` - The entry is an address byte preceded by a repeated START.
 // * `0x4` - The entry is a NACKed data byte.
-// * `0x5` - The entry is an address byte preceded by a (repeated) START.
-// However, the data bytes that followed this address byte were
-// NACKed.
+// * `0x5` - The entry is an address byte preceded by a (repeated) START, which
+// this target refused while stretching the clock because the ACQ
+// FIFO had too little room (fewer than three free entries): the
+// Stretch Timeout (`TARGET_TIMEOUT_CTRL`) expired before room
+// appeared. If fewer than two entries are free when it expires, no
+// entry is written. With `CTRL.NACK_ADDR_AFTER_TIMEOUT = 0` the
+// address byte was ACKed, and this target then NACKs the data bytes
+// of a write, or releases SDA during a read, until the transaction
+// ends; this entry is written only with
+// `CTRL.ACQ_START_STOP_EN = 1`. With
+// `CTRL.NACK_ADDR_AFTER_TIMEOUT = 1` the address byte itself was
+// NACKed, and this entry is written whatever
+// `CTRL.ACQ_START_STOP_EN` holds.
 // * `0x6` - Error. A transaction preceding ended abnormally, for example, due to
 // an unexpected STOP condition, a Bus or Stretch Timeout, a software
 // NACK, a lost arbitration, or a controller that released SCL before
 // `TIMING3.THD_DAT` elapsed at an ACK bit.
+// A transaction that this target refuses after writing its `0x1` or `0x3` entry,
+// for example through the Software ACK Control Mechanism (`CTRL.ACK_CTRL_EN`) or
+// a Stretch Timeout on a data byte, keeps that entry; `0x5` never replaces it.
+// When this target NACKs a write data byte because software wrote
+// `TARGET_ACK_CTRL.NACK` or a Stretch Timeout on that byte expired, that byte
+// follows as a `0x4` entry if at least two ACQ FIFO entries are free. With
+// `CTRL.ACQ_START_STOP_EN = 1`, a `0x6` entry ends the transaction.
 // If the FIFO does not have enough space to record a complete transaction, an
 // Error (`0x6`) entry may appear alone.
 #define I2C__ACQDATA__SIGNAL_bm 0x700
@@ -1563,13 +1602,30 @@ typedef union {
         // * `0x2` - The entry is a STOP condition following ACKed data bytes.
         // * `0x3` - The entry is an address byte preceded by a repeated START.
         // * `0x4` - The entry is a NACKed data byte.
-        // * `0x5` - The entry is an address byte preceded by a (repeated) START.
-        // However, the data bytes that followed this address byte were
-        // NACKed.
+        // * `0x5` - The entry is an address byte preceded by a (repeated) START, which
+        // this target refused while stretching the clock because the ACQ
+        // FIFO had too little room (fewer than three free entries): the
+        // Stretch Timeout (`TARGET_TIMEOUT_CTRL`) expired before room
+        // appeared. If fewer than two entries are free when it expires, no
+        // entry is written. With `CTRL.NACK_ADDR_AFTER_TIMEOUT = 0` the
+        // address byte was ACKed, and this target then NACKs the data bytes
+        // of a write, or releases SDA during a read, until the transaction
+        // ends; this entry is written only with
+        // `CTRL.ACQ_START_STOP_EN = 1`. With
+        // `CTRL.NACK_ADDR_AFTER_TIMEOUT = 1` the address byte itself was
+        // NACKed, and this entry is written whatever
+        // `CTRL.ACQ_START_STOP_EN` holds.
         // * `0x6` - Error. A transaction preceding ended abnormally, for example, due to
         // an unexpected STOP condition, a Bus or Stretch Timeout, a software
         // NACK, a lost arbitration, or a controller that released SCL before
         // `TIMING3.THD_DAT` elapsed at an ACK bit.
+        // A transaction that this target refuses after writing its `0x1` or `0x3` entry,
+        // for example through the Software ACK Control Mechanism (`CTRL.ACK_CTRL_EN`) or
+        // a Stretch Timeout on a data byte, keeps that entry; `0x5` never replaces it.
+        // When this target NACKs a write data byte because software wrote
+        // `TARGET_ACK_CTRL.NACK` or a Stretch Timeout on that byte expired, that byte
+        // follows as a `0x4` entry if at least two ACQ FIFO entries are free. With
+        // `CTRL.ACQ_START_STOP_EN = 1`, a `0x6` entry ends the transaction.
         // If the FIFO does not have enough space to record a complete transaction, an
         // Error (`0x6`) entry may appear alone.
         uint32_t SIGNAL :3;

@@ -83,6 +83,15 @@ SMC's `sep_axi_in` port.
 An additional AXI extension port (`axi_extension_axi`) enables adopters to
 attach custom peripherals to the SEP interconnect fabric without modifying the
 SEP core. When unused, tie the response input to return DECERR.
+A request on the port carries the AxPROT and AxUSER its initiator drove: SEP's
+source ID, `0xF`, and AxPROT `0b001` from the SEP CPU's load/store unit and
+debug master; source ID `OTHERS`, `0x0`, and AxPROT `0b001` from the secure
+DMA; and, for a request that enters on `smn_inbound_axi`, the system master's
+own values. A peripheral that admits requesters by source ID therefore cannot
+tell the secure DMA from a system master that drives `OTHERS`, and admits a
+system master that drives SEP's source ID. Restrict the NS and source ID of
+system masters with the SEP inbound filter, which SEP firmware programs and
+SEP-scope debug bypasses, or in the system fabric.
 
 [[sep-memory-interfaces]]
 == Memory Interfaces
@@ -294,8 +303,10 @@ in the TRM.
 * `feat_ctrl_o` is the lifecycle feature-control vector (1 = enabled),
 the value `FEAT_CTRL` reads. It leaves the SMU so adopter logic can gate
 its own debug, DFT and function features with the reserved bits, as the
-Adopter Extension of the Life Cycle Controller chapter describes. All
-ones when `CFG.SEP` is 0.
+Adopter Extension of the Life Cycle Controller chapter describes. It
+comes from flops on the SEP clock, reset to all zeros and excluded from
+scan; synchronize it before use on another clock. All ones when
+`CFG.SEP` is 0.
 
 * `lcc_demote_state_1_o` / `lcc_demote_state_2_o` are differentially
 encoded in-field debug demotion. They leave the SMU for adopter
@@ -310,7 +321,8 @@ in the TRM.
 
 * `sep_fuse_dft_disable_o` / `smc_fuse_dft_disable_o` gate DFT-inserted
 OTP access. Leave them open if no such path is inserted. They are SMU
-outputs.
+outputs, each from a flop on the SEP clock, reset to 1 (disabled) and
+excluded from scan.
 
 OTP debug AXI-Lite (`axil_sep_otp_jtag`) is connected to the DTP inside
 the SMU; when `CFG.SEP=0` the SMU instantiates an AXI-Lite error slave on

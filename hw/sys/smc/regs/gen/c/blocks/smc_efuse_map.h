@@ -23,6 +23,8 @@ extern "C" {
 // or an attempted fuse read of a read-locked field, started through the eFuse
 // interface control registers is refused and sets
 // EFUSE_INTERFACE_CTRL_STATUS.efuse_req_error until it is cleared.
+// Bits 63:16 are reserved lock slots 8-31. They store and read back set-only like
+// the declared lock bits, and no fuse field uses them.
 // JTAG public identity write lock (slot 0). When set, JTAG_PUBLIC_IDENTITY is not writable.
 #define SMC_EFUSE_MAP__HARNESS_LOCKS__JTAG_PUBLIC_IDENTITY_WRITE_LOCK_bm 0x1
 #define SMC_EFUSE_MAP__HARNESS_LOCKS__JTAG_PUBLIC_IDENTITY_WRITE_LOCK_bp 0
@@ -466,7 +468,7 @@ extern "C" {
 #define SMC_EFUSE_MAP__SMC_CONFIG__CONFIG_RSVD_LOW_bp 1
 #define SMC_EFUSE_MAP__SMC_CONFIG__CONFIG_RSVD_LOW_bw 6
 #define SMC_EFUSE_MAP__SMC_CONFIG__CONFIG_RSVD_LOW_reset 0x0
-// When set, boot skips the SRAM auto-zero initialisation pass.
+// When set, the production ROM clears the SRAM with the Memory Zeroer before use, as it does when the SRAM_AUTO_ZERO_DISABLE strap is set. Burn it when the hardware auto-zero pass is disabled; it does not affect that pass.
 #define SMC_EFUSE_MAP__SMC_CONFIG__SRAM_AUTO_ZERO_DISABLE_bm 0x80
 #define SMC_EFUSE_MAP__SMC_CONFIG__SRAM_AUTO_ZERO_DISABLE_bp 7
 #define SMC_EFUSE_MAP__SMC_CONFIG__SRAM_AUTO_ZERO_DISABLE_bw 1
@@ -520,7 +522,10 @@ extern "C" {
 #define SMC_EFUSE_MAP__SPARE_64_BITS__RSVD_reset 0x0
 
 // addrmap - smc_efuse_map
-// Address map for efuse shadow registers providing access to various chip configuration and ID fields
+// Address map for efuse shadow registers providing access to various chip configuration and ID fields.
+// Until fuse sensing completes, an access to the shadow map completes with SLVERR and read
+// data 0xBADCAB1E and changes no shadow word; with security disable asserted, accesses are
+// taken at once.
 typedef struct __attribute__ ((__packed__)) {
     uint64_t HARNESS_LOCKS;
     uint64_t SUPPLEMENTARY_LOCKS;

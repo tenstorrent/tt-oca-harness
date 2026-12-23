@@ -68,9 +68,9 @@ Checkers:
   CHK-TCM-SUBWORD-WR a 1- or 2-byte DMA copy into one drawn word of each
                  memory ends with STATUS.error at 1, the BUS_ERROR bit of
                  ERROR_CODE set and ``host_path_err`` set
-                 (``hw/sys/sep/doc/dma.adoc:122-125``: ICCM and DCCM take only
+                 (``hw/sys/sep/doc/dma.adoc:135-138``: ICCM and DCCM take only
                  whole 32-bit words from the DMA, any other write ends in
-                 BUS_ERROR and sets the host-path fault; ``:99-100``: error
+                 BUS_ERROR and sets the host-path fault; ``:112-113``: error
                  reporting is the same for a copy; VeeR EL2 PRM at
                  tt-Cores-VeeR-EL2@bff442536, ``docs/source/memory-map.md``,
                  "Write Alignment Rules" ``:1209-1210`` and "Misaligned
@@ -85,15 +85,15 @@ Checkers:
                  "is cleared by writing the RW1C STATUS.error register",
                  ``vendor/lowRISC/opentitan/upstream/hw/ip/dma/data/
                  dma.hjson:671-672``; the faults are "cleared through
-                 ``DMA_BUS_ERR_CLEAR``", ``hw/sys/sep/doc/dma.adoc:71-73``), so
+                 ``DMA_BUS_ERR_CLEAR``", ``hw/sys/sep/doc/dma.adoc:73-74``), so
                  a stale code or flag cannot pass the check.
   CHK-TCM-DMA-T2T one multi-word DMA copy ICCM -> DCCM and one DCCM -> ICCM
                  (4 to 16 words, 4-byte width, one chunk, 8-byte aligned)
                  end with DONE at 1, ERROR at 0 and ``host_path_err`` at 0, and
                  each destination word, read back by a DMA copy to an SRAM
                  staging word that holds its complement, equals its source
-                 word (``hw/sys/sep/doc/dma.adoc:62-63``: the TCM backdoor
-                 range is available to the DMA; ``:122-125``: whole 32-bit
+                 word (``hw/sys/sep/doc/dma.adoc:63-64``: the TCM backdoor
+                 range is available to the DMA; ``:135-138``: whole 32-bit
                  words; ``hw/sys/sep/doc/cpu.adoc:46-47``). The source words
                  are written by single-word DMA copies from the SRAM. Controls
                  (else CTRL-MISSING): before each copy, every destination word
@@ -108,7 +108,7 @@ Checkers:
                  DONE at 1, ERROR at 0, ERROR_CODE at 0 and ``host_path_err``
                  at 0, and every DCCM word reads back its new source word
                  (``secure_dma.adoc``, CONTROL.ABORT and STATUS.ABORTED;
-                 ``doc/programmer/src/sep-programming.adoc:814-815``). Control:
+                 ``doc/programmer/src/sep-programming.adoc:822-823``). Control:
                  ABORTED reads 0 before the GO, and the PR-TCM tap shows at
                  least one DCCM write and fewer DCCM writes than the copy has
                  words when the ABORT write returns, so the copy runs at the
@@ -138,7 +138,7 @@ Checkers:
                  2, and the two SYS_ADDR starts
                  with a non-zero ADDR_HI) shows DONE in no STATUS read of the
                  window, and after CONTROL.ABORT a STATUS read within
-                 ABORT_POLLS shows ABORTED at 1 (``hw/sys/sep/doc/dma.adoc:74``,
+                 ABORT_POLLS shows ABORTED at 1 (``hw/sys/sep/doc/dma.adoc:75``,
                  "Selecting the tied-off CTN or SYS address space does not
                  complete"; ``dma.hjson:527-528``, CONTROL.ABORT). The window is
                  ``done_bound`` of the start's size. Controls: a 4-byte OT_ADDR copy
@@ -164,7 +164,7 @@ Checkers:
                  1 and DST_ADDR_ERROR set (done is logged, not scored): the fill writes only inside
                  the enabled memory range whatever the address spaces, and the
                  first write that would leave it stops the fill with that error
-                 (``hw/sys/sep/doc/dma.adoc:102-107``); the destination is a 64-bit
+                 (``hw/sys/sep/doc/dma.adoc:115-120``); the destination is a 64-bit
                  SYS_ADDR pointer (``theory_of_operation.md:312-314``), above the
                  32-bit range limit.
   CHK-TCM-COLD-RESET after DMA traffic into one drawn DCCM word (a word
@@ -181,21 +181,24 @@ Checkers:
                  staging word that holds its complement ends each copy with
                  DONE at 1 and ERROR at 0 and reads back the new word
                  (``hw/sys/sep/doc/cpu.adoc``, Local Memory;
-                 ``hw/sys/sep/doc/dma.adoc:62-63``). The word held the
+                 ``hw/sys/sep/doc/dma.adoc:63-64``). The word held the
                  pre-reset word or its 1-byte update, neither equal to the new
                  word, so a write that does not land fails on data.
                  Control (else CTRL-MISSING): PR-XBAR-TCM shows one AW and one AR
                  at the 8-byte word of the DCCM word after the reset
                  (CTRL-TCM-COLD-XBAR).
-  OBS-TCM-RESTART  a two-chunk copy of 16 bytes stops after its first 8-byte
+  CHK-TCM-RESTART  a two-chunk copy of 16 bytes stops after its first 8-byte
                  chunk; TOTAL_DATA_SIZE is then written to 8, the bytes already
-                 moved, and GO is written alone (INITIAL_TRANSFER 0). No text
-                 states the outcome of a copy started with no bytes left (the
-                 zero fill rule of ``dma.adoc:119-121`` covers only the fill), so
-                 STATUS, ERROR_CODE, the address registers and the destination
-                 words are logged, with the first STATUS read after the GO. A
-                 start that is still busy after the window is aborted and read
-                 until ABORTED, else CTRL-MISSING. Control CTRL-TCM-RESTART
+                 moved, and GO is written alone (INITIAL_TRANSFER 0). The start
+                 has no bytes left, so it ends with ERROR at 1, DONE at 0 and
+                 ERROR_CODE equal to SIZE_ERROR alone, without a write: the
+                 first two destination words, rewritten with complements after
+                 the first chunk, and the last two all still hold the
+                 complements of the source words
+                 (``hw/sys/sep/doc/dma.adoc:93-101``). The address registers are
+                 logged. A start that is still busy after the window is aborted
+                 and read until ABORTED, else CTRL-MISSING, and fails the check.
+                 Control CTRL-TCM-RESTART
                  (graded, else CTRL-MISSING): the first chunk ends with
                  CHUNK_DONE at 1, done and error at 0 and its words copied,
                  TOTAL_DATA_SIZE reads 8, and CHUNK_DONE reads 1 and BUSY 0
@@ -661,6 +664,7 @@ class sep_tcm_dma_aperture_ecc_test(sep_base_test):
         "CHK-TCM-SOC-SIZE",
         "CHK-TCM-COLD-RESET",
         "CHK-TCM-COLD-RT",
+        "CHK-TCM-RESTART",
     )
 
     # ---- primitives --------------------------------------------------------------
@@ -1020,7 +1024,7 @@ class sep_tcm_dma_aperture_ecc_test(sep_base_test):
         pre_berr = await self._clear_bus_err()
         pre_ecode = await self.dma.rd(_D.addr("ERROR_CODE")) & EC_MASK
         pre = (
-            f"contract=dma.hjson:671-672,hw/sys/sep/doc/dma.adoc:71-73 src=0x{src:8x} "
+            f"contract=dma.hjson:671-672,hw/sys/sep/doc/dma.adoc:73-74 src=0x{src:8x} "
             f"dst=0x{dst:08x} bytes={nbytes} error_code=0x{pre_ecode:x} "
             f"dma_bus_err_status=0x{pre_berr:x} expect=0x0/0x0"
         )
@@ -1052,7 +1056,7 @@ class sep_tcm_dma_aperture_ecc_test(sep_base_test):
             code & ~EC_BUS_ERROR & EC_MASK,
         )
         line = (
-            f"contract=hw/sys/sep/doc/dma.adoc:122-125 mem={mem} dir=write addr=0x{addr:8x} bytes={nbytes} "
+            f"contract=hw/sys/sep/doc/dma.adoc:135-138 mem={mem} dir=write addr=0x{addr:8x} bytes={nbytes} "
             f"error={st.error} bus_error={bus_error} bus_error_mask=0x{EC_BUS_ERROR:x} "
             f"host_path_err={hpe}"
         )
@@ -1177,7 +1181,7 @@ class sep_tcm_dma_aperture_ecc_test(sep_base_test):
             close_graded_window(self.logger)
             hpe = int(bool(berr & DMA_HOST_PATH_BIT))
             line = (
-                f"contract=hw/sys/sep/doc/dma.adoc:62-63,122-125 dir={smem}->{dmem} "
+                f"contract=hw/sys/sep/doc/dma.adoc:63-64,135-138 dir={smem}->{dmem} "
                 f"src=0x{src:08x} dst=0x{dst:08x} words={n} done={st.done} error={st.error} "
                 f"error_code=0x{ecode:x} host_path_err={hpe} iccm_rose={int(rose['ICCM'])} "
                 f"dccm_rose={int(rose['DCCM'])} mismatches={len(bad)} first={bad[:2]}"
@@ -1297,8 +1301,10 @@ class sep_tcm_dma_aperture_ecc_test(sep_base_test):
         bad = await self._read_words("DCCM", dst, c.recover_data, "recovery readback")
         hpe = int(bool(berr & DMA_HOST_PATH_BIT))
         line = (
-            f"contract=secure_dma.adoc CONTROL.ABORT,STATUS.ABORTED;sep-programming.adoc:814-815 "
-            f"dst=0x{dst:08x} words={n} dccm_writes_first={first} dccm_writes_at_abort={at_abort} "
+            f"contract=secure_dma.adoc CONTROL.ABORT,STATUS.ABORTED;sep-programming.adoc:822-823 "
+            f"dst=0x{dst:08x} words={n} pre_go_aborted={st0.aborted} "
+            f"after_w1c_aborted={st_clr.aborted} dccm_writes_first={first} "
+            f"dccm_writes_at_abort={at_abort} "
             f"dccm_writes_aborted_run={total} abort_{st.fmt()} recovery_done={rst.done} "
             f"recovery_error={rst.error} recovery_error_code=0x{ecode:x} host_path_err={hpe} "
             f"mismatches={len(bad)} first={bad[:2]}"
@@ -1452,7 +1458,7 @@ class sep_tcm_dma_aperture_ecc_test(sep_base_test):
                 self._pass("CHK-TCM-SOC-RANGE", line)
             elif kind == "zf_hi":
                 line = (
-                    f"contract=hw/sys/sep/doc/dma.adoc:102-107,theory_of_operation.md:312-314 "
+                    f"contract=hw/sys/sep/doc/dma.adoc:115-120,theory_of_operation.md:312-314 "
                     f"{desc} error={st.error} done={st.done} "
                     f"dst_addr_error={int(bool(ecode & EC_DST_ADDR))}"
                 )
@@ -1467,7 +1473,7 @@ class sep_tcm_dma_aperture_ecc_test(sep_base_test):
                 self.logger.info("CTRL-TCM-SOC-BUSY: %s", line)
                 ab = r["aborted"]
                 line = (
-                    f"contract=hw/sys/sep/doc/dma.adoc:74,dma.hjson:527-528 {desc} "
+                    f"contract=hw/sys/sep/doc/dma.adoc:75,dma.hjson:527-528 {desc} "
                     f"done_reads={r['done_reads']}/{r['window']} "
                     f"aborted={'none' if ab is None else ab.aborted}"
                 )
@@ -1503,7 +1509,7 @@ class sep_tcm_dma_aperture_ecc_test(sep_base_test):
         await self._clear_bus_err()
 
     async def _restart(self) -> None:
-        """OBS-TCM-RESTART: GO alone after TOTAL_DATA_SIZE is cut to the bytes moved."""
+        """CHK-TCM-RESTART: GO alone after TOTAL_DATA_SIZE is cut to the bytes moved."""
         data = self.plan.restart_data
         n = len(data)
         await self.mem.fill(RESTART_SRC, data)
@@ -1521,7 +1527,9 @@ class sep_tcm_dma_aperture_ecc_test(sep_base_test):
         st1 = await self.dma.poll_status(
             lambda s: bool(s.chunk_done or s.done or s.error), bound, "restart first chunk"
         )
-        first = await self.mem.read(RESTART_DST, RESTART_CHUNK // WORD_BYTES)
+        half = RESTART_CHUNK // WORD_BYTES
+        first = await self.mem.read(RESTART_DST, half)
+        await self.mem.fill(RESTART_DST, [~w & M32 for w in data[:half]])
         await self.dma.wr(_D.addr("TOTAL_DATA_SIZE"), RESTART_CHUNK)
         total = await self.dma.rd(_D.addr("TOTAL_DATA_SIZE"))
         st_pre = await self.dma.read_status()
@@ -1556,17 +1564,17 @@ class sep_tcm_dma_aperture_ecc_test(sep_base_test):
         words = await self.mem.read(RESTART_DST, n)
         src_lo = await self.dma.rd(_D.addr("SRC_ADDR_LO"))
         dst_lo = await self.dma.rd(_D.addr("DST_ADDR_LO"))
-        self.logger.info(
-            "OBS-TCM-RESTART: ended=%d %s error_code=0x%x src_addr_lo=0x%08x dst_addr_lo=0x%08x "
-            "dst_words=%s src_words=%s",
-            ended,
-            st.fmt(),
-            ecode,
-            src_lo,
-            dst_lo,
-            ",".join(f"0x{w:08x}" for w in words),
-            ",".join(f"0x{w:08x}" for w in data),
+        line = (
+            f"contract=hw/sys/sep/doc/dma.adoc:93-101 ended={ended} {st.fmt()} "
+            f"error_code=0x{ecode:x} src_addr_lo=0x{src_lo:08x} dst_addr_lo=0x{dst_lo:08x} "
+            f"dst_words={','.join(f'0x{w:08x}' for w in words)} "
+            f"src_words={','.join(f'0x{w:08x}' for w in data)}"
         )
+        image = [~w & M32 for w in data]
+        if not ended or not st.error or st.done or ecode != EC_SIZE or words != image:
+            self._fail("CHK-TCM-RESTART", line)
+        self.logger.info("CHK-TCM-RESTART PASS: %s", line)
+        self.n_checks += 1
         await self.dma.clean_state()
         await self._word_xfer()
         await self._clear_bus_err()
@@ -1594,7 +1602,7 @@ class sep_tcm_dma_aperture_ecc_test(sep_base_test):
         st, _, after, *_ = await self._read_tcm(
             "DCCM", c.cold_addr, c.cold_pre, rb, "cold pre read"
         )
-        # A 1-byte write into the word sets host_path_err (hw/sys/sep/doc/dma.adoc:122-125).
+        # A 1-byte write into the word sets host_path_err (hw/sys/sep/doc/dma.adoc:135-138).
         await self.dma.clean_state()
         clr = await self._clear_bus_err()
         await self.dma.program_transfer(
@@ -1655,7 +1663,7 @@ class sep_tcm_dma_aperture_ecc_test(sep_base_test):
             self._missing("CTRL-TCM-COLD-XBAR", xbar)
         self.logger.info("CTRL-TCM-COLD-XBAR: %s", xbar)
         line = (
-            "contract=hw/sys/sep/doc/cpu.adoc Local Memory,hw/sys/sep/doc/dma.adoc:62-63 "
+            "contract=hw/sys/sep/doc/cpu.adoc Local Memory,hw/sys/sep/doc/dma.adoc:63-64 "
             f"addr=0x{c.cold_addr:08x} write_{wst.fmt()} read_{rst.fmt()} "
             f"staging_before=0x{before:08x} data=0x{after:08x} expect=0x{c.cold_post:08x} "
             f"pre_reset_word=0x{c.cold_pre:08x}"

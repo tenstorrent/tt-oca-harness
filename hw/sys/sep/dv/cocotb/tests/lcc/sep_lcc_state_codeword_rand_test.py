@@ -106,7 +106,7 @@ Requirements; ``doc/integrator/src/smu-sep.adoc``, ``dbg_disable_o`` polarity):
   CHK-LC-PORT-SIGINT in each epoch ``lc_state_o`` (``lc_state_probe_o``) reads the
                     complementary shadow codeword ``{~n, n}`` of the staged nibble:
                     the port is the differentially encoded LC_STATE shadow
-                    (``doc/integrator/src/smu-sep.adoc:278``), which the decoder-input
+                    (``doc/integrator/src/smu-sep.adoc:287``), which the decoder-input
                     inject does not reach.
   CHK-LC-SIGINT-RELEASE once, after the first epoch of the first walk: when the inject falls the
                     decoder input holds no broken pair, ``sep_ras_o.lc_sigint_err`` reads

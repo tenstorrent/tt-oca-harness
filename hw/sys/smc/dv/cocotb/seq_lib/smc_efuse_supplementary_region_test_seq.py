@@ -19,11 +19,11 @@ from __future__ import annotations
 import random
 
 import cocotb
-from cocotb.triggers import ClockCycles, RisingEdge
+from cocotb.triggers import ClockCycles, FallingEdge, RisingEdge
 from cocotb.utils import get_sim_time
-from env.smc_sys_axi_agent import SmcSysAxiItem, SmcSysAxiOp
+from env.smc_sys_axi_agent import SmcSysAxiGroupItem, SmcSysAxiItem, SmcSysAxiOp
 
-from .smc_addr_map import efuse_ifc_u32, smc_addr
+from .smc_addr_map import efuse_ifc_u32, smc_addr, smc_indexed_addr
 from .smc_csr_seq_utils import SmcCsrSeq
 from .smc_efuse_vip_utils import EFUSE_BLOCKED_READ_DATA
 
@@ -32,7 +32,7 @@ _LOCKED_DATA = EFUSE_BLOCKED_READ_DATA
 _RESP_OKAY = 0
 _RESP_SLVERR = 2
 _RESP_DECERR = 3
-_STEPS = ("S1", "S2", "S3", "S4", "S5", "S6", "S7")
+_STEPS = ("S1", "S2", "S3", "S4", "S4B", "S5", "S6", "S7")
 _SENSE_BOUND_CYCLES = 200_000
 _POLL_BOUND = 10_000
 _IRQ_DRAIN = 8
@@ -100,6 +100,25 @@ PROG_WORD = 70
 PROG_BIT = 5
 #: Supplementary words at the region boundaries: (first word, last word) per lock region.
 REGION_WORDS = tuple((0 if r == 0 else REGION_END[r - 1], REGION_END[r] - 1) for r in range(3))
+
+
+#: The three windows the eFuse controller decodes: first byte and byte count of each.
+WINDOWS = {
+    "map": (smc_addr("SMC_TOP_SMC_EFUSE_WRAP_SMC_EFUSE_MAP_BASE_ADDR"), 4 * MAP_WORDS),
+    "ctrl": (
+        smc_addr("SMC_TOP_SMC_EFUSE_WRAP_EFUSE_INTERFACE_CTRL_BASE_ADDR"),
+        smc_addr("SMC_TOP_SMC_EFUSE_WRAP_EFUSE_INTERFACE_CTRL_SIZE"),
+    ),
+    "supp": (SUPP_WINDOW, 4 * SUPP_WORDS),
+}
+WINDOW_PAIRS = tuple((a, b) for a in WINDOWS for b in WINDOWS if a != b)
+
+
+def window_of(addr: int) -> str:
+    for name, (base, size) in WINDOWS.items():
+        if base <= addr < base + size:
+            return name
+    return f"0x{addr:08x}"
 
 
 def region_of(word: int) -> int:
@@ -247,6 +266,56 @@ class smc_efuse_supplementary_region_test_seq(SmcCsrSeq):
         finally:
             task.kill()
         return hits
+
+    async def _window_steps_during(self, coro) -> list[tuple[str, str]]:
+        """Window pairs of accesses the controller's APB port ran with no idle clock between."""
+        psel, penable, paddr = (
+            self._sig(f"tb_efuse_apb_{name}") for name in ("psel", "penable", "paddr")
+        )
+        clk = cocotb.top.clk_smc_i
+        pairs: list[tuple[str, str]] = []
+
+        async def _watch() -> None:
+            ended = None
+            while True:
+                await FallingEdge(clk)
+                addr = window_of(int(paddr.value))
+                setup = int(psel.value) and not int(penable.value)
+                if setup and ended is not None:
+                    pairs.append((ended, addr))
+                ended = addr if int(psel.value) and int(penable.value) else None
+
+        task = cocotb.start_soon(_watch())
+        try:
+            await coro
+        finally:
+            task.kill()
+        return pairs
+
+    async def _read_pair(self, label: str, targets) -> list[tuple[str, str]]:
+        """Two reads outstanding together; returns the window pairs that ran back to back."""
+        items = []
+        for n, (addr, _value) in enumerate(targets):
+            item = SmcSysAxiItem(f"{label}_{n}")
+            item.op = SmcSysAxiOp.READ
+            item.addr = addr
+            item.length = 4
+            items.append(item)
+        group = SmcSysAxiGroupItem(label, items)
+
+        async def _run() -> None:
+            await self.start_item(group)
+            await self.finish_item(group)
+
+        pairs = await self._window_steps_during(_run())
+        self.accesses += len(items)
+        self._calls += len(items)
+        got = [item.rdata & _WORD_MASK for item in items]
+        want = [value for _addr, value in targets]
+        assert got == want, (
+            f"{label}: reads returned {[hex(v) for v in got]}, expected {[hex(v) for v in want]}"
+        )
+        return pairs
 
     # --- access ---------------------------------------------------------
     async def _rd(self, label: str, addr: int, expected: int) -> int:
@@ -539,6 +608,37 @@ class smc_efuse_supplementary_region_test_seq(SmcCsrSeq):
             window,
         )
 
+        # S4B: each ordered pair of windows read back to back; every read returns its own word
+        spares = [
+            smc_indexed_addr("SMC_TOP_SMC_EFUSE_WRAP_SMC_EFUSE_MAP_SPARE_BASE_ADDR", k)
+            for k in range(2)
+        ]
+        spare_values = [self._fresh() for _ in spares]
+        for n, (addr, value) in enumerate(zip(spares, spare_values)):
+            await self._wr(f"S4B_MAP_WR_{n}", addr, value)
+        program_addr, read_addr = supp_bit(1, 1), supp_bit(66, 2)
+        await self._wr("S4B_PROGRAM_ADDR", PROGRAM_ADDR, program_addr)
+        await self._wr("S4B_READ_ADDR", READ_ADDR, read_addr)
+        words = {
+            "map": list(zip(spares, spare_values)),
+            "ctrl": [(PROGRAM_ADDR, program_addr), (READ_ADDR, read_addr)],
+            "supp": [(supp_addr(3), self.shadow[3]), (supp_addr(100), self.shadow[100])],
+        }
+        for first, second in WINDOW_PAIRS:
+            label = f"S4B_{first.upper()}_{second.upper()}"
+            pairs = await self._read_pair(label, (words[first][0], words[second][1]))
+            assert pairs == [(first, second)], (
+                f"{label}: back-to-back window steps {pairs}, expected {[(first, second)]}"
+            )
+        self._done("S4B")
+        self._chk(
+            "CHK-SUPP-WINDOW-STEP",
+            "%d pairs of reads, each second access with its setup clock directly after the "
+            "access clock of the first, returned the word of their own window: %s",
+            len(WINDOW_PAIRS),
+            ", ".join(f"{a}->{b}" for a, b in WINDOW_PAIRS),
+        )
+
         # S5: write locks then read locks, region by region, with the neighbour open
         rejected = 0
         irq_edges = 0
@@ -702,6 +802,7 @@ class smc_efuse_supplementary_region_test_seq(SmcCsrSeq):
             "CHK-SUPP-WINDOW-END": "S2",
             "CHK-SUPP-SHADOW-WRITE": "S3",
             "CHK-SUPP-PROGRAM-READ": "S4",
+            "CHK-SUPP-WINDOW-STEP": "S4B",
             "CHK-SUPP-WRITE-LOCK": "S5",
             "CHK-SUPP-READ-LOCK": "S5",
             "CHK-SUPP-LOCK-IRQ": "S5",
@@ -716,8 +817,8 @@ class smc_efuse_supplementary_region_test_seq(SmcCsrSeq):
                     f"{ident} printed before step {chk_step[ident]} completed"
                 )
         cocotb.log.info(
-            "CHK-NONVAC: ordered fence SENSE < WINDOW END < SHADOW WRITE < PROGRAM < LOCKS < "
-            "GUARD < ADDRESS ERROR; checker lines %s; stamps %s ps",
+            "CHK-NONVAC: ordered fence SENSE < WINDOW END < SHADOW WRITE < PROGRAM < "
+            "WINDOW STEP < LOCKS < GUARD < ADDRESS ERROR; checker lines %s; stamps %s ps",
             ", ".join(printed),
             ", ".join(f"{s}={t}" for s, t in self._stamps),
         )

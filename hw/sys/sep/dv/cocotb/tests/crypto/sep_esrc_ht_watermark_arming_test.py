@@ -14,12 +14,18 @@ HT_WATERMARK :810-818; hw/ip/entropy_source/doc/architecture.adoc:131,133):
                    selector reads back as written (rdl:802, sw = rw), which proves the
                    write reached the DUT.
   CHK-NO-ARM-FALL  in each arm leg and the unsupported leg, the MODULE_ENABLE = 0 write
-                   leaves HT_WATERMARK at the entry value, which differs from the arm
-                   value by construction: the rising edge arms (rdl:811), the fall
-                   does not.
+                   leaves HT_WATERMARK at the entry value on a read right after the
+                   write and on a second read 64 clk_i cycles later; the entry value
+                   differs from the arm value by construction: the rising edge arms
+                   (rdl:811), the fall does not.
   CHK-ARM-MEN      a MODULE_ENABLE pulse arms 0x0000 for a high-watermark mode and
                    0xFFFF for a low-watermark mode (rdl:811). The entry arm of each leg
-                   (the opposite polarity) is graded the same way.
+                   (the opposite polarity) is graded the same way, and its pulse must
+                   move the watermark: when HT_WATERMARK already holds the entry value,
+                   a pulse of the other polarity (entry pre-arm) moves it off first and
+                   is graded the same way.
+  CTRL-ARM-ENTRY-PRE the HT_WATERMARK value before each entry pulse differs from the
+                   entry value; equal fails the leaf.
   CHK-UNSUPPORTED  after a write of an unsupported selector, a MODULE_ENABLE pulse arms
                    0x0000, the high-mode arm value (rdl:805: "Unsupported values select
                    REPCNT_HI"; rdl:811). The entry holds 0xFFFF, so a dropped write
@@ -28,8 +34,11 @@ HT_WATERMARK :810-818; hw/ip/entropy_source/doc/architecture.adoc:131,133):
   INFO-HT-UNSUP-SEL the HT_WATERMARK_NUM readback after that write. Logged, not graded:
                    no text states the stored or read value of an unsupported selector.
   CHK-LOW-FALL     a low-mode watermark arms 0xFFFF and falls from it once health
-                   tests run. Control: HEALTH_TEST_CTRL.ENABLE reads back as written
-                   after the enable write (CTRL-LOW-FALL-ENABLE).
+                   tests run. The arm line also grades that HT_WATERMARK_NUM reads
+                   back the low-mode selector (rdl:802, sw = rw), so a dropped
+                   selector write that leaves another low mode selected fails.
+                   Control: HEALTH_TEST_CTRL.ENABLE reads back as written after the
+                   enable write (CTRL-LOW-FALL-ENABLE).
   CHK-RANDCFG      every encoding of enum WATERMARK_TEST (rdl:790-796) armed to its value.
   INFO-HT-WM-SOURCE for each of the five selectors and the unsupported value: the
                    selector readback, the arm value, the noise pattern, the word
@@ -75,7 +84,7 @@ from __future__ import annotations
 
 import cocotb
 import pyuvm
-from cocotb.triggers import NextTimeStep, RisingEdge
+from cocotb.triggers import ClockCycles, NextTimeStep, RisingEdge
 from env.sep_chk_log import SepChkLog
 from env.sep_esrc_pattern_noise import (
     NUM_LANES,
@@ -120,6 +129,9 @@ _SOURCE_LEGS: dict[int, tuple[LanePattern, int]] = {
     MARKOV_LO: (Square(32, 0), _WINDOW_LEG_WORDS),
 }
 _SOURCE_CYCLES_PER_WORD_BOUND = 64
+# Gap between the two CHK-NO-ARM-FALL reads. No text bounds the arm latency; this
+# is a DV choice, and a fall path that arms within it fails.
+_FALL_HOLD_CYCLES = 64
 
 
 @pyuvm.test()
@@ -131,11 +143,13 @@ class sep_esrc_ht_watermark_arming_test(sep_base_test):
         the rising edge arms (rdl:811), so the caller grades the arm after this."""
         await ht.module_enable_fall()
         at_fall = await ht.read_watermark()
+        await ClockCycles(cocotb.top.clk_i, _FALL_HOLD_CYCLES)
+        later = await ht.read_watermark()
         self._grade(
             "CHK-NO-ARM-FALL",
-            at_fall == entry,
-            f"{what} after MODULE_ENABLE=0 HT_WATERMARK 0x{entry:04x} -> 0x{at_fall:04x} "
-            f"want 0x{entry:04x}",
+            at_fall == entry and later == entry,
+            f"{what} after MODULE_ENABLE=0 HT_WATERMARK 0x{entry:04x} -> 0x{at_fall:04x}, "
+            f"+{_FALL_HOLD_CYCLES} clk_i -> 0x{later:04x} want 0x{entry:04x}",
         )
         await ht.module_enable_rise()
 
@@ -147,17 +161,48 @@ class sep_esrc_ht_watermark_arming_test(sep_base_test):
         raise AssertionError(f"{chk} FAIL: {text}")
 
     async def _force_polarity(self, ht: SepHtWatermark, *, high: bool) -> int:
-        """Arm the opposite polarity so the next leg's expected value can fail."""
+        """Arm the opposite polarity so the next leg's expected value can fail.
+
+        The entry pulse must move HT_WATERMARK, so a watermark that already holds
+        the entry value is first armed to the other polarity.
+        """
         sel = REPCNT_HI if high else APT_LO
-        want = ARM_HIGH if high else ARM_LOW
+        want = arm_value(sel)
+        pol = "high" if high else "low"
+        pre = await ht.read_watermark()
+        if pre == want:
+            pre_sel = APT_LO if high else REPCNT_HI
+            pre_want = arm_value(pre_sel)
+            await ht.write_num(pre_sel)
+            await ht.pulse_module_enable()
+            moved = await ht.read_watermark()
+            self._grade(
+                "CHK-ARM-MEN",
+                moved == pre_want,
+                f"entry pre-arm {sel_name(pre_sel)} HT_WATERMARK 0x{pre:04x} -> "
+                f"0x{moved:04x} want 0x{pre_want:04x}",
+            )
+            pre = moved
+        if not self.chk.ctrl(
+            "ARM-ENTRY-PRE",
+            pre != want,
+            sel=sel_name(sel),
+            pre=f"0x{pre:04x}",
+            entry=f"0x{want:04x}",
+        ):
+            close_graded_window(self.logger)
+            raise AssertionError(
+                f"CTRL-MISSING ARM-ENTRY-PRE: {sel_name(sel)} entry pulse would start from "
+                f"HT_WATERMARK 0x{pre:04x}, the entry value"
+            )
         await ht.write_num(sel)
         await ht.pulse_module_enable()
         got = await ht.read_watermark()
         self._grade(
             "CHK-ARM-MEN",
             got == want,
-            f"entry {sel_name(sel)} ({'high' if high else 'low'}) "
-            f"HT_WATERMARK=0x{got:04x} want 0x{want:04x}",
+            f"entry {sel_name(sel)} ({pol}) HT_WATERMARK 0x{pre:04x} -> 0x{got:04x} "
+            f"want 0x{want:04x}",
         )
         return got
 
@@ -225,12 +270,14 @@ class sep_esrc_ht_watermark_arming_test(sep_base_test):
 
     async def _check_low_fall(self, ht: SepHtWatermark, sel: int) -> None:
         await ht.write_num(sel)
+        sel_rb = await ht.read_num()
         await ht.pulse_module_enable()
         armed = await ht.read_watermark()
         self._grade(
             "CHK-LOW-FALL",
-            armed == ARM_LOW,
-            f"{sel_name(sel)} armed HT_WATERMARK=0x{armed:04x} want 0x{ARM_LOW:04x}",
+            armed == ARM_LOW and sel_rb == sel,
+            f"{sel_name(sel)} armed HT_WATERMARK=0x{armed:04x} want 0x{ARM_LOW:04x}, "
+            f"HT_WATERMARK_NUM sel_rb=0x{sel_rb:x} want 0x{sel:x}",
         )
         await ht.enable_sample_path()
         await ht.enable_health_tests()

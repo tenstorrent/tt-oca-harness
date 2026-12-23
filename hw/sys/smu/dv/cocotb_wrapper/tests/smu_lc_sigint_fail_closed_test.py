@@ -4,7 +4,8 @@
 
 The bench breaks the LC_STATE pair the SEP exports (``+lc_sigint_inject``); the SMU reports
 the integrity error on ``lc_sigint_err_o`` and the SMC OTP bridge refuses every access until
-the pair is legal again, while the SEP OTP bridge keeps answering.
+the pair is legal again, while the SEP OTP bridge keeps answering. It then breaks each of the
+eight rails in turn.
 
 CCACHE_DISABLE=1 python3 tools/dv/run_dv.py --dut smu \\
     --items smu_lc_sigint_fail_closed_test --target compile_smu_chiplet

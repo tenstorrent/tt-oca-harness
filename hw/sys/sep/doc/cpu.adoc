@@ -80,7 +80,8 @@ Every SEP bus master drives a fixed AxPROT, shown in
 so a U-mode load still issues as privileged. The upstream VeeR EL2 port
 documentation lists `0b100` for IFU reads and `0b000` for the LSU and debug
 masters; the core drives the values in the table. The core ignores AxPROT on its
-DMA slave port.
+DMA slave port. A request that leaves on the AXI extension port carries the
+AxPROT in the table and its master's AxUSER unchanged.
 
 [[sep-cpu-axprot-table]]
 .AxPROT driven by the SEP bus masters
@@ -305,6 +306,23 @@ is permitted: the SEP clears the DMI core enable of the CPU while
 lifecycle gate of the STAP and the TAP hold of <<cpu-reset-vector>>. The DMI
 uncore aperture is unused: the debug module's AXI master already reaches the
 rest of the SEP fabric.
+
+The core's JTAG TAP is the VeeR EL2 TAP, and it follows version 0.13 of the
+debug specification. <<sep-debug-tap-table>> lists its registers.
+
+[[sep-debug-tap-table]]
+.SEP core debug TAP
+[cols="1,3",options="header"]
+|===
+|Item |Value
+|Instruction register |5 bits; Test-Logic-Reset and TRST load IDCODE
+|IDCODE, `0x01` |32 bits; bits 31:1 are `jtag_id_i` (in the SMU, `{JTAG_IDCODE_SI_REV, JTAG_IDCODE_PART_NUM, JTAG_IDCODE_MFR_ID}`), bit 0 is 1
+|`dtmcs`, `0x10` |32 bits; `version` 1, `abits` 7, `idle` 0, `dmistat` always 0
+|`dmi`, `0x11` |41 bits: address 40:34, data 33:2, op 1:0
+|Reset vector, `0x18` |32 bits; see <<cpu-reset-vector>>
+|Any other instruction |BYPASS, 1 bit
+|`dmstatus.version` |2
+|===
 
 The SEP also holds the debug module in reset while `dbg_disable_o.stap_sep` is
 1 (input `dm_rst_hold_i` of `sep_cpu`). This reset also clears the

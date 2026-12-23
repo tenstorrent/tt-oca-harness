@@ -350,7 +350,7 @@ addrmap secure_dma {
         field {
             sw = r;
             hw = w;
-            desc = "TRANSFER_WIDTH encodes an invalid value, TOTAL_DATA_SIZE or CHUNK_SIZE are zero, or inline hashing is not using 32-bit transfer width";
+            desc = "TRANSFER_WIDTH encodes an invalid value, TOTAL_DATA_SIZE or CHUNK_SIZE are zero, inline hashing is not using 32-bit transfer width, or a start has no bytes left: the bytes already moved reach TOTAL_DATA_SIZE";
         } SIZE_ERROR[3:3] = 0x0;
         field {
             sw = r;

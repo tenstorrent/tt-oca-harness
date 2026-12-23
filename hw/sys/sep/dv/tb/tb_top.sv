@@ -1973,7 +1973,10 @@ module sep_uvm_top
     assign lcc_demote_lock_2_probe_o =
         `SEP_CORE.u_sep_crypto.u_sep_lifecycle_ctrl.demote_reg_2.lock;
     // XMR, not AXI: the AXI read is inbound-filtered at PROD_END once sep_debug is 0.
-    assign lcc_feat_ctrl_probe_o = `SEP_CORE.feat_ctrl;
+    // The decode that FEAT_CTRL reads; feat_ctrl_o and the gated ports follow it one
+    // clk_i later.
+    assign lcc_feat_ctrl_probe_o =
+        `SEP_CORE.u_sep_crypto.u_sep_lifecycle_ctrl.feat_ctrl_sec_dis_ovrd;
 
     // Boot bring-up debug taps: did the core start fetching from the TCM? The TCM
     // req is a wrapper-internal net (u_sep -> ip_integration).

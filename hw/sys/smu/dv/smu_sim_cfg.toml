@@ -44,8 +44,8 @@ extra_ignore_patterns = [
   # SEP assertions the SEP bench itself scopes off (hw/sys/sep/dv/tb/tb_top.sv):
   # ValidDigestModeFlag_A on the SHA-256-only prim_sha2_32 instances of the
   # entropy source's whitener and the eFuse token processing.
-  'u_dut\.u_smu\.gen_sep\.u_sep\.u_sep_crypto\.u_sep_trng\.u_entropy_source_s3c_scan\.u_sha256_whitener\.u_sha2\.gen_sha256_logic\.u_prim_sha2_256(\.u_pad)?\.ValidDigestModeFlag_A: at time',
-  'u_dut\.u_smu\.gen_sep\.u_sep\.u_sep_crypto\.u_sep_efuse_wrapper\.u_efuse_interface_controller\.gen_mmr_reg\.u_efuse_token_processing\.u_sha256_\w+\.u_prim_sha2_32\.gen_sha256_logic\.u_prim_sha2_256(\.u_pad)?\.ValidDigestModeFlag_A: at time',
+  'u_dut\.u_smu\.u_sep_dtp_wrap\.gen_sep\.u_sep\.u_sep_crypto\.u_sep_trng\.u_entropy_source_s3c_scan\.u_sha256_whitener\.u_sha2\.gen_sha256_logic\.u_prim_sha2_256(\.u_pad)?\.ValidDigestModeFlag_A: at time',
+  'u_dut\.u_smu\.u_sep_dtp_wrap\.gen_sep\.u_sep\.u_sep_crypto\.u_sep_efuse_wrapper\.u_efuse_interface_controller\.gen_mmr_reg\.u_efuse_token_processing\.u_sha256_\w+\.u_prim_sha2_32\.gen_sha256_logic\.u_prim_sha2_256(\.u_pad)?\.ValidDigestModeFlag_A: at time',
   # The SPI host's checks and those of the alert receivers beside it in the
   # SPI wrapper, which fire only on the X of the first microsecond, before
   # their reset completes; the same checks failing later still fail the run.
@@ -53,9 +53,9 @@ extra_ignore_patterns = [
   # which fire on their quiescent X: the key manager, the secure DMA and its
   # alert receivers. Every other SEP assertion, the SEP SRAM interface's
   # included, fails the run.
-  'u_dut\.u_smu\.gen_sep\.u_sep\.u_sep_io\.u_sep_ot_spi_wrap\.(u_spi_host|gen_alert_receivers)\b.*: at time \d{1,9} fs$',
-  'u_dut\.u_smu\.gen_sep\.u_sep\.u_sep_crypto\.u_key_manager_s3c_scan\..*: at time',
-  'u_dut\.u_smu\.gen_sep\.u_sep\.u_sep_dma_wrap\.(u_secure_dma|gen_alert_receivers)\b.*: at time',
+  'u_dut\.u_smu\.u_sep_dtp_wrap\.gen_sep\.u_sep\.u_sep_io\.u_sep_ot_spi_wrap\.(u_spi_host|gen_alert_receivers)\b.*: at time \d{1,9} fs$',
+  'u_dut\.u_smu\.u_sep_dtp_wrap\.gen_sep\.u_sep\.u_sep_crypto\.u_key_manager_s3c_scan\..*: at time',
+  'u_dut\.u_smu\.u_sep_dtp_wrap\.gen_sep\.u_sep\.u_sep_dma_wrap\.(u_secure_dma|gen_alert_receivers)\b.*: at time',
 ]
 # A guard per ignore class whose firings keep to a known window, in the form SEP
 # (`sep_sim_cfg.toml`) and SMC (`smc_sim_cfg.toml`) use for `abr_reg`. The
@@ -86,9 +86,9 @@ extra_ignore_patterns = [
 # primary reset falls while the window is open.
 extra_hard_fail_patterns = [
   'assert_bad_ext_(wr|rd)_ack: started at .* failed at [1-9]',
-  'u_dut\.u_smu\.gen_sep\.u_sep\.u_sep_io\.u_sep_ot_spi_wrap\.(u_spi_host|gen_alert_receivers)\b.*: at time \d{10,}',
-  'u_dut\.u_smu\.gen_sep\.u_sep\.u_sep_crypto\.u_key_manager_s3c_scan\..*(: at time|failed at) \d{10,}',
-  'u_dut\.u_smu\.gen_sep\.u_sep\.u_sep_dma_wrap\.(u_secure_dma|gen_alert_receivers)\b.*(: at time|failed at) \d{10,}',
+  'u_dut\.u_smu\.u_sep_dtp_wrap\.gen_sep\.u_sep\.u_sep_io\.u_sep_ot_spi_wrap\.(u_spi_host|gen_alert_receivers)\b.*: at time \d{10,}',
+  'u_dut\.u_smu\.u_sep_dtp_wrap\.gen_sep\.u_sep\.u_sep_crypto\.u_key_manager_s3c_scan\..*(: at time|failed at) \d{10,}',
+  'u_dut\.u_smu\.u_sep_dtp_wrap\.gen_sep\.u_sep\.u_sep_dma_wrap\.(u_secure_dma|gen_alert_receivers)\b.*(: at time|failed at) \d{10,}',
   'crypto EDN request-hold window still open at end',
   'sep_in override expectation window still open at end',
   'sep_in override expectation window: primary reset fell',
@@ -699,6 +699,13 @@ flags = [
   "+define+VERILATOR",
   "+define+ASSERTS_OFF",
   "--assert",
+]
+
+# The same trace switch for VCS. Without it a VCS leaf of this target prints the trace of all
+# four harts, and the log writing slows the simulation.
+[targets.compile_smu_chiplet.tools.vcs]
+flags = [
+  "+define+PRINTF_COND=0",
 ]
 
 # --- SV-UVM framework overlay (selected by `--framework uvm`; VCS via the shared native

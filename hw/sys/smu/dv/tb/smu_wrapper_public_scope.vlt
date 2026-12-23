@@ -2,8 +2,8 @@
 // SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
 
 // Leaves reach into the design hierarchically, and this scope decides how
-// far: the bench top, smu_wrapper, smu and the SMC and DTP modules the
-// leaves observe.
+// far: the bench top, smu_wrapper, smu, sep_dtp_wrap and the SMC and DTP
+// modules the leaves observe.
 
 `verilator_config
 public_flat_rw -module "smu_wrapper_uvm_top" -var "*"
@@ -12,6 +12,7 @@ public_flat_rw -module "smu_wrapper_uvm_top" -var "*"
 public_flat_rw -module "ocah_axi_if" -var "*"
 public_flat_rw -module "smu_wrapper" -var "*"
 public_flat_rw -module "smu" -var "*"
+public_flat_rw -module "sep_dtp_wrap" -var "*"
 public_flat_rw -module "axi_iw_converter" -var "*"
 public_flat_rw -module "dtp" -var "*"
 public_flat_rw -module "jtag_intf_unit" -var "*"

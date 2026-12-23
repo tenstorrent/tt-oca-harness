@@ -795,7 +795,7 @@ Cleared automatically by the hardware when starting the transfer of a new chunk.
           </ipxact:field>
           <ipxact:field>
             <ipxact:name>SIZE_ERROR</ipxact:name>
-            <ipxact:description>TRANSFER_WIDTH encodes an invalid value, TOTAL_DATA_SIZE or CHUNK_SIZE are zero, or inline hashing is not using 32-bit transfer width</ipxact:description>
+            <ipxact:description>TRANSFER_WIDTH encodes an invalid value, TOTAL_DATA_SIZE or CHUNK_SIZE are zero, inline hashing is not using 32-bit transfer width, or a start has no bytes left: the bytes already moved reach TOTAL_DATA_SIZE</ipxact:description>
             <ipxact:bitOffset>3</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -7588,7 +7588,7 @@ See the RTL file `csrng_main_sm` for the meaning of the values.</ipxact:descript
           <ipxact:field>
             <ipxact:name>data</ipxact:name>
             <ipxact:displayName>DATA</ipxact:displayName>
-            <ipxact:description>32-bit data word to write to inbound FIFO</ipxact:description>
+            <ipxact:description>32-bit data word to write to inbound FIFO. A write pushes the word only with all four byte strobes set; a write with no strobe set pushes nothing and returns OKAY, and a write with some strobes set pushes nothing and returns SLVERR.</ipxact:description>
             <ipxact:bitOffset>0</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -8260,7 +8260,7 @@ See the RTL file `csrng_main_sm` for the meaning of the values.</ipxact:descript
             </ipxact:field>
             <ipxact:field>
               <ipxact:name>program_enable</ipxact:name>
-              <ipxact:description>When set, enables the program request</ipxact:description>
+              <ipxact:description>When set, enables the program request. Ineffective while EFUSE_INTERFACE_CTRL_STATUS.efuse_req_error is set: every request then completes at once with done 1 and status 1 until the error is cleared.</ipxact:description>
               <ipxact:bitOffset>27</ipxact:bitOffset>
               <ipxact:resets>
                 <ipxact:reset>
@@ -8317,7 +8317,7 @@ See the RTL file `csrng_main_sm` for the meaning of the values.</ipxact:descript
             </ipxact:field>
             <ipxact:field>
               <ipxact:name>read_status</ipxact:name>
-              <ipxact:description>0: No Error.  1: Error. Set when read_go is asserted while read is not enabled, the address is out of bounds, or the read request times out.</ipxact:description>
+              <ipxact:description>0: No Error.  1: Error. Set when efuse_read_go is refused (read_enable clear or masked by efuse_req_error, address out of bounds, word locked or blocked), or the read ends on a guard or bank error response, or times out.</ipxact:description>
               <ipxact:bitOffset>26</ipxact:bitOffset>
               <ipxact:resets>
                 <ipxact:reset>
@@ -8330,7 +8330,7 @@ See the RTL file `csrng_main_sm` for the meaning of the values.</ipxact:descript
             </ipxact:field>
             <ipxact:field>
               <ipxact:name>read_enable</ipxact:name>
-              <ipxact:description>When set, enables the read request</ipxact:description>
+              <ipxact:description>When set, enables the read request. Ineffective while EFUSE_INTERFACE_CTRL_STATUS.efuse_req_error is set: every request then completes at once with done 1 and status 1 until the error is cleared.</ipxact:description>
               <ipxact:bitOffset>28</ipxact:bitOffset>
               <ipxact:resets>
                 <ipxact:reset>
@@ -8343,7 +8343,7 @@ See the RTL file `csrng_main_sm` for the meaning of the values.</ipxact:descript
           </ipxact:register>
           <ipxact:register>
             <ipxact:name>EFUSE_PROGRAM_INTERFACE_READ_DATA</ipxact:name>
-            <ipxact:description>Data the adopter SHIM returned with the last successful program, for example a read-back word. Held until the next successful program and not valid after an error. Hardware debug only.</ipxact:description>
+            <ipxact:description>Data the adopter SHIM returned with the last successful program, for example a read-back word. Held until the next successful program and not valid after an error. An illegal-state recovery loads 0xBADCAB1E. Hardware debug only.</ipxact:description>
             <ipxact:addressOffset>'hc</ipxact:addressOffset>
             <ipxact:size>32</ipxact:size>
             <ipxact:field>
@@ -8362,7 +8362,7 @@ See the RTL file `csrng_main_sm` for the meaning of the values.</ipxact:descript
           </ipxact:register>
           <ipxact:register>
             <ipxact:name>EFUSE_READ_INTERFACE_READ_DATA</ipxact:name>
-            <ipxact:description>Read data returned through the eFuse read interface.</ipxact:description>
+            <ipxact:description>Word returned by the last read. Loaded with the response data when a read succeeds and with 0 when a read is refused for an out-of-bounds address or a locked or blocked target, ends on a guard or bank error, or times out; a read refused because read_enable is clear leaves it unchanged. An illegal-state recovery loads 0xBADCAB1E. Valid only when read_status is 0.</ipxact:description>
             <ipxact:addressOffset>'h10</ipxact:addressOffset>
             <ipxact:size>32</ipxact:size>
             <ipxact:field>

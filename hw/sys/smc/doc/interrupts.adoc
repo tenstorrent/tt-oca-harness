@@ -83,6 +83,24 @@ can be missed if it is not sampled; stretch it or hold the request until service
 A gateway admits one request and waits for completion before accepting another.
 It does not count repeated pulses while one request is in flight.
 
+The live raw bits 264-266, 268-281, 283-285 and 321 are low out of reset. Each
+stays low until software enables an interrupt condition in its source and that
+condition occurs:
+
+* The telemetry, I3C, UART/log-engine, I2C and GPIO interrupt enables reset to
+  0, and the AVSBus `AVS_INTERRUPT_MASK` disable bits reset to 1, so every
+  maskable condition is masked out of reset. The UART error term of bits
+  274-277 has no enable; it is low unless the UART detects a FIFO or
+  holding-register integrity error.
+* Bit 283 is high only during the access phase of a shadow-map access that a
+  lock blocks.
+* Bit 321 rises only on a CLA debug-interrupt action, which requires
+  `EnableEap`; `EnableEap` resets to 0.
+
+The I2C, I3C, UART/log-engine and AVSBus bits cross from `clk_periph_i` through
+flops without reset. Each takes its source's level one `clk_periph_i` cycle and
+three `clk_smc_i` cycles after both clocks run.
+
 [[smc-interrupts-risc-v-clint-and-precise-system-management-timing]]
 === CLINT
 

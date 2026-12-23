@@ -98,6 +98,18 @@ EFUSE_UNUSED_STATES = (0b00, 0b11)
 BLOCKS = ("program", "read", "zeroer")
 RECOVERY_ORDERS = (("legal", "clear"), ("clear", "legal"))
 _BOUND = 10_000
+# zeroer.adoc, State Machine: ST_ISSUE_ADDR issues the write addresses and ST_ISSUE_DATA
+# streams the data; the live legs inject in each of them during a clear.
+ZEROER_ISSUE_ADDR = 0b010
+ZEROER_ISSUE_DATA = 0b100
+ZEROER_LIVE_PHASES = (ZEROER_ISSUE_ADDR, ZEROER_ISSUE_DATA)
+# The live clear spans several bursts, so both issue states recur while it runs.
+ZEROER_LIVE_SIZE = 0x1000
+# Cycles the live legs hold ST_ERROR under observation before the cold reset.
+ZEROER_ERROR_HOLD = 64
+# zeroer.adoc, State Machine: an illegal encoding goes to ST_ERROR through the FSM's next-state
+# step, so ST_ERROR is due at the first rising edge after the injection is released.
+ZEROER_ERROR_ENTRY_CYCLES = 1
 
 
 class smc_state_fault_inject_test_seq(SmcCsrSeq):
@@ -138,6 +150,13 @@ class smc_state_fault_inject_test_seq(SmcCsrSeq):
         self.recovery["GUARD"] = ("clear", "legal")
         self.recovery["SECURE_TEST"] = ("clear",)
         self.zeroer_order = rng.sample(ZEROER_ILLEGAL_STATES, len(ZEROER_ILLEGAL_STATES))
+        # Drawn after the draws above, so those keep their values for a given seed: the
+        # order of the live Zeroer legs (encoding x phase).
+        self.zeroer_live = rng.sample(
+            [(enc, phase) for enc in ZEROER_ILLEGAL_STATES for phase in ZEROER_LIVE_PHASES],
+            len(ZEROER_ILLEGAL_STATES) * len(ZEROER_LIVE_PHASES),
+        )
+        self.zeroer_live_seen: list[str] = []
         self.valid_cycles: dict[str, int] = {}
         self.offsets: dict[str, int] = {}
         cocotb.log.info(
@@ -568,6 +587,98 @@ class smc_state_fault_inject_test_seq(SmcCsrSeq):
             f"{[f'{e:03b}' for e in self.zeroer_order]}"
         )
 
+    async def _zeroer_live_injection(self, encoding: int, phase: int) -> None:
+        """Inject ``encoding`` while a clear is in ``phase`` (ST_ISSUE_ADDR or ST_ISSUE_DATA).
+
+        zeroer.adoc, State Machine: ST_ERROR is entered from any illegal state encoding and
+        holds the zeroer busy, with no interrupt, until reset. A clear in flight does not
+        change that, so the leg grades the same outcome from a live state.
+        """
+        dut = cocotb.top
+        label = f"ZEROER_LIVE_{encoding:03b}_{phase:03b}"
+        output_fabric_model(self)
+        await self._program_output_fabric_pass_all(label)
+        await self._zeroer_idle_quiescent(label)
+        await self.csr_write(
+            f"{label}_DEST_ADDR", ZEROER_CTRL_DEST_ADDR, OUTPUT_FABRIC_ADDR, length=8
+        )
+        await self.csr_write(f"{label}_SIZE", ZEROER_CTRL_SIZE, ZEROER_LIVE_SIZE, length=8)
+        hit = {"done": False}
+        # The corrupted state drops the phase's valid on the next cycle. AXI forbids a valid
+        # that falls before its handshake, so the hook lands on the rising edge at which the
+        # phase's channel (AW in ST_ISSUE_ADDR, W in ST_ISSUE_DATA) completes a handshake.
+        if phase == ZEROER_ISSUE_ADDR:
+            valid, ready = dut.tb_zeroer_awvalid, dut.tb_zeroer_awready
+        else:
+            valid, ready = dut.tb_zeroer_wvalid, dut.tb_zeroer_wready
+
+        async def inject_in_phase() -> None:
+            for _ in range(_BOUND):
+                await RisingEdge(dut.clk_smc_i)
+                await ReadOnly()
+                state = dut.tb_zeroer_state.value
+                if (
+                    state.is_resolvable
+                    and int(state) == phase
+                    and int(valid.value) == 1
+                    and int(ready.value) == 1
+                ):
+                    break
+            else:
+                raise AssertionError(f"{label}: the clear never handshook in state {phase:03b}")
+            await NextTimeStep()
+            dut.tb_zeroer_state_inject.value = encoding
+            dut.tb_zeroer_state_inject_en.value = 1
+            await RisingEdge(dut.clk_smc_i)
+            await ReadOnly()
+            assert int(dut.tb_zeroer_busy.value) == 1, f"{label}: busy dropped on the corruption"
+            assert int(dut.tb_zeroer_intp.value) == 0, f"{label}: intp raised on the corruption"
+            # An illegal encoding is neither issue state, so neither valid is driven.
+            assert int(dut.tb_zeroer_awvalid.value) == 0, f"{label}: awvalid on the corruption"
+            assert int(dut.tb_zeroer_wvalid.value) == 0, f"{label}: wvalid on the corruption"
+            await NextTimeStep()
+            dut.tb_zeroer_state_inject_en.value = 0
+            hit["done"] = True
+
+        # The SYS_OUT responder counts a write at its B handshake. The hook lands on the first
+        # handshake of its phase in a 4 KiB clear, which zeroer.adoc splits into bursts of up
+        # to 256 beats, so no burst has its last beat accepted and no write may complete.
+        writes_start, _reads_start = output_responder_counts()
+        injector = cocotb.start_soon(inject_in_phase())
+        await self.csr_write(f"{label}_START", ZEROER_CTRL_STATUS, ZEROER_START, length=8)
+        await injector
+        assert hit["done"], f"{label}: the injection did not run"
+        for _ in range(ZEROER_ERROR_ENTRY_CYCLES):
+            await RisingEdge(dut.clk_smc_i)
+            await ReadOnly()
+            assert int(dut.tb_zeroer_awvalid.value) == 0, f"{label}: awvalid before ERROR"
+            assert int(dut.tb_zeroer_wvalid.value) == 0, f"{label}: wvalid before ERROR"
+        state = dut.tb_zeroer_state.value
+        assert state.is_resolvable and int(state) == ZEROER_ERROR, (
+            f"{label}: state {state} {ZEROER_ERROR_ENTRY_CYCLES} cycle(s) after the injection "
+            f"was released, expected ERROR {ZEROER_ERROR:03b}"
+        )
+        for _ in range(ZEROER_ERROR_HOLD):
+            await RisingEdge(dut.clk_smc_i)
+            await ReadOnly()
+            assert int(dut.tb_zeroer_state.value) == ZEROER_ERROR, f"{label}: left ERROR"
+            assert int(dut.tb_zeroer_busy.value) == 1, f"{label}: busy dropped in ERROR"
+            assert int(dut.tb_zeroer_intp.value) == 0, f"{label}: intp raised in ERROR"
+            assert int(dut.tb_zeroer_awvalid.value) == 0, f"{label}: awvalid in ERROR"
+            assert int(dut.tb_zeroer_wvalid.value) == 0, f"{label}: wvalid in ERROR"
+        writes_end, _reads_end = output_responder_counts()
+        assert writes_end == writes_start, (
+            f"{label}: the corrupted clear completed output-fabric writes "
+            f"(tb_output_axi_write_count {writes_start}->{writes_end})"
+        )
+        status = await self.csr_read(f"{label}_ERROR_STATUS", ZEROER_CTRL_STATUS, length=8)
+        assert status & ZEROER_STATUS_BUSY, (
+            f"{label}: Zeroer CSR not busy in absorbing error (0x{status:016x})"
+        )
+        assert int(dut.tb_zeroer_state.value) == ZEROER_ERROR, f"{label}: left ERROR"
+        self.zeroer_live_seen.append(f"{encoding:03b}@{phase:03b}")
+        await self._zeroer_cold_reset(f"Zeroer live {encoding:03b} in {phase:03b}")
+
     async def _zeroer_faults(self) -> None:
         dut = cocotb.top
         for encoding in self.zeroer_order:
@@ -641,6 +752,9 @@ class smc_state_fault_inject_test_seq(SmcCsrSeq):
 
             await self._zeroer_cold_reset(f"Zeroer {encoding:03b}")
 
+        for encoding, phase in self.zeroer_live:
+            await self._zeroer_live_injection(encoding, phase)
+
         status = await self.csr_read("ZEROER_RESET_STATUS", ZEROER_CTRL_STATUS, length=8)
         assert not (status & ZEROER_STATUS_BUSY), (
             f"Zeroer CSR still busy after cold reset (0x{status:016x})"
@@ -667,17 +781,23 @@ class smc_state_fault_inject_test_seq(SmcCsrSeq):
             f"{self.valid_cycles[kind]} request cycles, {'idle' if first else 'live'} first"
             for kind, (idle, live, first) in self.efuse_cells.items()
         )
+        assert len(self.zeroer_live_seen) == len(self.zeroer_live), (
+            f"Zeroer live legs run: {self.zeroer_live_seen}"
+        )
         cocotb.log.info(
             "CHK-STATE-FAULT PASS: eFuse 00/11 suppressed the request, failed closed with "
             "done/status set in the CSR and the sentinel read-back, then completed a legal "
             "operation; read error sources set status; Zeroer 011/101/110/111 each entered the "
             "absorbing error state from IDLE, reported busy over the CSR, ignored the CTRL_STATUS "
             "start write that its own control had just used to zero a programmed region from "
-            "IDLE over an open SYS_OUT path, and a cold reset returned it to IDLE; drawn=seed %d "
-            "block order %s; %s; read recovery order %s; zeroer order %s",
+            "IDLE over an open SYS_OUT path, and a cold reset returned it to IDLE; each also "
+            "entered and held the error state, busy and no interrupt, from ST_ISSUE_ADDR and "
+            "ST_ISSUE_DATA of a live clear until the cold reset; drawn=seed %d block order %s; "
+            "%s; read recovery order %s; zeroer order %s; zeroer live legs %s",
             self.seed,
             self.block_order,
             cells,
             {k: "->".join(v) for k, v in self.recovery.items()},
             [f"{e:03b}" for e in self.zeroer_order],
+            self.zeroer_live_seen,
         )

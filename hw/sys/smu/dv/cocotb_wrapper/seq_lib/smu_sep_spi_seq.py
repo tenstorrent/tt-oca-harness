@@ -67,7 +67,7 @@ _REPO_ROOT = Path(__file__).resolve().parents[6]
 _SEEDED_RNG_PY = _REPO_ROOT / "hw" / "sys" / "sep" / "dv" / "cocotb" / "env" / "sep_seeded_rng.py"
 
 SMU_PATH = "u_dut.u_smu"
-HOST_PATH = "gen_sep.u_sep.u_sep_io.u_sep_ot_spi_wrap"
+HOST_PATH = "u_sep_dtp_wrap.gen_sep.u_sep.u_sep_io.u_sep_ot_spi_wrap"
 HOST_CORE_PATH = HOST_PATH + ".u_spi_host"
 
 # ---------------------------------------------------------------------------

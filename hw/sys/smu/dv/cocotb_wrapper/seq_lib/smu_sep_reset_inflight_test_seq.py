@@ -48,7 +48,7 @@ S2  DRAIN: entered 32768 ``clk_smu_i`` plus a margin after S1 with ``sep_reset_n
     (``reset_controller.adoc``: new transactions on an isolated path complete with SLVERR).
     The held reads have left the domain's isolate unit by then: the response path between
     the unit and the bench stores their R beats (implementation facts: the ``ext_in``
-    boundary cut ``u_smu_axi_in_cut``, ``hw/sys/smu/rtl/smu.sv`` line 868, and the
+    boundary cut ``u_smu_axi_in_cut``, ``hw/sys/smu/rtl/sep_dtp_wrap.sv`` line 562, and the
     ``CUT_ALL_PORTS`` crossbar, ``hw/sys/smu/rtl/smu_axi_xbar_pkg.sv`` line 111), so the
     unit's drain state is not reached. GUARD-SEPRST-UNIT-BINDING and GUARD-SEPRST-UNIT-REGIME
     are stimulus guards on the unit's read-pending counter, not DUT requirements: it rose
@@ -355,7 +355,7 @@ FENCE_GAP = 2
 # pair. Field order of sep_pkg::sep_crypto_isolate_t (sep_pkg.sv, MSB first); sep_reset_ctrl.sv
 # drives host_<engine> from that engine's isolate request alone, the three trng_* bits from the
 # TRNG request, and km_* from the engine's or the Key Manager's request.
-ISO_REQ_PATH = "gen_sep.u_sep.u_sep_reset_ctrl.sep_crypto_isolate_req_o"
+ISO_REQ_PATH = "u_sep_dtp_wrap.gen_sep.u_sep.u_sep_reset_ctrl.sep_crypto_isolate_req_o"
 ISO_REQ_FIELDS = (
     "trng_entropy_source",
     "trng_csrng",
@@ -391,7 +391,7 @@ DRAIN_IDS = (0x10, 0x11, 0x12, 0x13)
 # axi_isolate.sv, pending_ar_q; instances of sep_crypto_axi_interconnect.sv). It is sampled
 # passively to tell whether the held reads are still inside the unit when the rready_after
 # cell issues its new accesses.
-_ISO_UNITS = "gen_sep.u_sep.u_sep_crypto.u_sep_crypto_axi_interconnect"
+_ISO_UNITS = "u_sep_dtp_wrap.gen_sep.u_sep.u_sep_crypto.u_sep_crypto_axi_interconnect"
 ISO_PENDING_PATH = {
     "otbn": f"{_ISO_UNITS}.u_otbn_host_isolate.pending_ar_q",
     "aes": f"{_ISO_UNITS}.u_aes_host_isolate.pending_ar_q",
@@ -2028,7 +2028,7 @@ class smu_sep_reset_inflight_test_seq(smu_axi_in_sep_aperture_test_seq):
     async def _bite(self, jtag) -> None:
         self._enter("BITE", "S10", "bus-fault status, watchdog bite with traffic outstanding")
         dut = self.dut
-        req = hier(smu_scope(dut), "sep_wdt_timer_rst_req")
+        req = hier(smu_scope(dut), "u_sep_dtp_wrap.sep_wdt_timer_rst_req")
         wdt_rst = hier(smu_scope(dut), "rst_wdt_n")
         await self._halt(jtag, "s10")
         await self._install_stub(jtag)

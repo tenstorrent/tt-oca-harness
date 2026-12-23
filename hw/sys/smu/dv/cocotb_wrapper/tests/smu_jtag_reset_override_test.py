@@ -73,7 +73,7 @@ def _override_slices(dut) -> tuple[int, int, int, int]:
     """(smc ovrd half, smc val half, sep ovrd half, sep val half) of the IC_RESET slices."""
     smu = smu_scope(dut)
     smc_slice = hier(smu, "jtag_smc_reset_ctrl")
-    sep_slice = hier(smu, "jtag_sep_reset_ctrl")
+    sep_slice = hier(smu, "u_sep_dtp_wrap.jtag_sep_reset_ctrl")
     n_smc, n_sep = SMU_IC_RESET_NUM_SMC_PORTS, SMU_IC_RESET_NUM_SEP_PORTS
     widths = (len(smc_slice), len(sep_slice))
     if widths != (2 * n_smc, 2 * n_sep):

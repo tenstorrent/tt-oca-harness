@@ -99,7 +99,7 @@ addrmap efuse_interface_ctrl {
         field {
             sw=rw;
             hw=r;
-            desc="When set, enables the program request";
+            desc="When set, enables the program request. Ineffective while EFUSE_INTERFACE_CTRL_STATUS.efuse_req_error is set: every request then completes at once with done 1 and status 1 until the error is cleared.";
         } program_enable [27:27] = 0x0;
     };
 
@@ -130,18 +130,18 @@ addrmap efuse_interface_ctrl {
         field {
             sw=r;
             hw=w;
-            desc="0: No Error.  1: Error. Set when read_go is asserted while read is not enabled, the address is out of bounds, or the read request times out.";
+            desc="0: No Error.  1: Error. Set when efuse_read_go is refused (read_enable clear or masked by efuse_req_error, address out of bounds, word locked or blocked), or the read ends on a guard or bank error response, or times out.";
         } read_status [26:26] = 0x0;
 
         field {
             sw=rw;
             hw=r;
-            desc="When set, enables the read request";
+            desc="When set, enables the read request. Ineffective while EFUSE_INTERFACE_CTRL_STATUS.efuse_req_error is set: every request then completes at once with done 1 and status 1 until the error is cleared.";
         } read_enable [28:28] = 0x0;
     };
 
     reg EFUSE_PROGRAM_INTERFACE_READ_DATA {
-        desc = "Data the adopter SHIM returned with the last successful program, for example a read-back word. Held until the next successful program and not valid after an error. Hardware debug only.";
+        desc = "Data the adopter SHIM returned with the last successful program, for example a read-back word. Held until the next successful program and not valid after an error. An illegal-state recovery loads 0xBADCAB1E. Hardware debug only.";
         field {
         sw = r;
         hw = w;
@@ -150,7 +150,7 @@ addrmap efuse_interface_ctrl {
     };
 
      reg EFUSE_READ_INTERFACE_READ_DATA {
-        desc = "Read data returned through the eFuse read interface.";
+        desc = "Word returned by the last read. Loaded with the response data when a read succeeds and with 0 when a read is refused for an out-of-bounds address or a locked or blocked target, ends on a guard or bank error, or times out; a read refused because read_enable is clear leaves it unchanged. An illegal-state recovery loads 0xBADCAB1E. Valid only when read_status is 0.";
         field {
         sw = r;
         hw = w;

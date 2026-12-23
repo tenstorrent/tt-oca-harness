@@ -132,7 +132,7 @@ class dtp_jtag2axi_clock_ratio_test_seq(dtp_jtag2axi_base_test_seq):
         await self.enable_all_debug()
         await self.reset_tap()
         rng = self.rng("clock_ratio")
-        drawn = self.cfg.sys_clk_period_ns
+        drawn = self.cfg.clk_period_ns
         band, period = self.pass_period(rng)
         self.log.info(
             "Ratio band %s: TCK %d ns, system clock %d ns retimed to %d ns",
@@ -164,7 +164,7 @@ class dtp_jtag2axi_clock_ratio_test_seq(dtp_jtag2axi_base_test_seq):
     async def retime(self, period_ns: int) -> None:
         """Give the system clock ``period_ns``; every bridge is idle."""
         await self.cfg.tb_if.retime_clk(period_ns)
-        self.cfg.sys_clk_period_ns = period_ns
+        self.cfg.clk_period_ns = period_ns
         await self.wait_sys_cycles(RETIME_SETTLE_CYCLES)
 
     async def sweep(self, target: str, rng: random.Random, ctx: str) -> None:
@@ -318,7 +318,7 @@ class dtp_jtag2axi_clock_ratio_test_seq(dtp_jtag2axi_base_test_seq):
         }
         self.log_summary(
             f"{target} Run-Test/Idle at TCK {self.cfg.jtag_period_ns} ns, "
-            f"system clock {self.cfg.sys_clk_period_ns} ns",
+            f"system clock {self.cfg.clk_period_ns} ns",
             read_complete_from_rti=None
             if complete["read"] is None
             else complete["read"] - CAPTURE_MIN_TCK,

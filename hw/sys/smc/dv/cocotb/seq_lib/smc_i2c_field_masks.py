@@ -147,7 +147,7 @@ I2C_ACQ_SIGNAL_START = 1  # address byte preceded by a START
 I2C_ACQ_SIGNAL_STOP = 2  # STOP following ACKed data bytes
 I2C_ACQ_SIGNAL_RESTART = 3  # address byte preceded by a repeated START
 I2C_ACQ_SIGNAL_NACK_DATA = 4  # NACKed data byte
-I2C_ACQ_SIGNAL_NACK_START = 5  # address byte whose following data bytes were NACKed
+I2C_ACQ_SIGNAL_NACK_START = 5  # address byte refused when its address stretch timed out
 # "Error. A transaction preceding ended abnormally, for example, due to an
 # unexpected STOP condition, a Bus or Stretch Timeout, a software NACK, or a
 # lost arbitration."

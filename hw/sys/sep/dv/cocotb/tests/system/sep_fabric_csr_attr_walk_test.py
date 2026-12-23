@@ -43,7 +43,7 @@ Contract:
   of ``SW_RESET_N`` are repeated with AxREGION 0xE and 0xF: the CPU reaches the
   register at base + (``SW_RESET_N`` - 0x1000_0000), AxREGION carries bits
   31:28 of the address the core issued, before the alias remap
-  (``hw/sys/sep/doc/cpu.adoc:125-126``), and the LSU splice drives the
+  (``hw/sys/sep/doc/cpu.adoc:126-127``), and the LSU splice drives the
   remapped request.
 * A read 8 bytes past ``SW_RESET_N`` and a write of ``SW_RESET_N`` issued
   together on the two IDs both complete: the read answers as the memory map

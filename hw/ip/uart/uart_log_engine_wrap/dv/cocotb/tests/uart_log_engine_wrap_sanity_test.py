@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
-"""UART and Log Engine wrapper sanity: window decode, control pin, error responder.
+"""UART and Log Engine wrapper sanity: window decode, control pin, unmapped addresses.
 
 Scenarios:
 
@@ -11,10 +11,10 @@ Scenarios:
    LOG_WRITE_ADDR before any readback, so a decode that folds two windows
    together cannot survive; each register keeps only its architected bits.
 3. Control pin — CTRL.UART_EN drives the ``uart_en`` output.
-4. Error responder — reads and writes to the gap past the wrapper map, the
-   UART window and the log engine window return DECERR, the read payload is
-   the responder's marker, and a mapped register is untouched by the errant
-   write.
+4. Unmapped addresses — an address past the registers of the control block,
+   the UART or the log engine answers SLVERR with zero data, an address
+   outside the three windows answers DECERR with the demux's marker, and a
+   mapped register is untouched by the errant writes.
 """
 
 from __future__ import annotations
@@ -23,11 +23,13 @@ import random
 
 import cocotb
 from cocotb.triggers import ClockCycles
-from ocah_axi_vip import RESP_DECERR
+from ocah_axi_vip import RESP_DECERR, RESP_SLVERR, resp_name
 from uart_log_engine_wrap_base_test import (
     DECERR_RDATA,
+    OUTSIDE_WINDOWS_ADDRS,
+    PAST_REGISTERS_ADDRS,
     REG,
-    UNMAPPED_ADDRS,
+    SLVERR_RDATA,
     UartLogEngineWrapTb,
     random_seed,
     reg_mask,
@@ -114,23 +116,25 @@ async def uart_log_engine_wrap_sanity_test(dut) -> None:
 
     # ------------------------------------------------------------------
     tb.log.info("=" * 70)
-    tb.log.info("TEST 4: unmapped addresses reach the error responder")
+    tb.log.info("TEST 4: unmapped addresses answer SLVERR or DECERR")
     tb.log.info("=" * 70)
     scr_value = random.getrandbits(8)
     await tb.write(REG.UART_SCR_REG_ADDR, scr_value)
-    for addr in UNMAPPED_ADDRS:
+    unmapped = [(addr, RESP_SLVERR, SLVERR_RDATA) for addr in PAST_REGISTERS_ADDRS]
+    unmapped += [(addr, RESP_DECERR, DECERR_RDATA) for addr in OUTSIDE_WINDOWS_ADDRS]
+    for addr, resp, rdata in unmapped:
         read = await tb.read_result(addr)
-        assert read.resp == RESP_DECERR, (
-            f"read 0x{addr:x}: expected DECERR, observed resp 0x{read.resp:x}"
+        assert read.resp == resp, (
+            f"read 0x{addr:x}: expected {resp_name(resp)}, observed {resp_name(read.resp)}"
         )
-        assert read.data == DECERR_RDATA, (
-            f"read 0x{addr:x}: expected 0x{DECERR_RDATA:08x}, observed 0x{read.data:08x}"
+        assert read.data == rdata, (
+            f"read 0x{addr:x}: expected 0x{rdata:08x}, observed 0x{read.data:08x}"
         )
         write = await tb.write_result(addr, random.getrandbits(32))
-        assert write.resp == RESP_DECERR, (
-            f"write 0x{addr:x}: expected DECERR, observed resp 0x{write.resp:x}"
+        assert write.resp == resp, (
+            f"write 0x{addr:x}: expected {resp_name(resp)}, observed {resp_name(write.resp)}"
         )
-        tb.log.info("0x%04x: read and write both answered DECERR", addr)
+        tb.log.info("0x%04x: read and write both answered %s", addr, resp_name(resp))
     observed = await tb.read(REG.UART_SCR_REG_ADDR)
     assert observed == scr_value, (
         f"UART.SCR changed to 0x{observed:02x} by writes to unmapped addresses"
