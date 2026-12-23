@@ -144,7 +144,7 @@ When the SHA-256 whitener is enabled via the CSR, the 32-bit BIW output stream f
 
 == Output FIFO
 
-The conditioned entropy stream is stored in a 64-entry FIFO (`entropy_fifo`). Each entry is 36 bits wide: 32 data bits plus 4 byte-wise odd parity bits. The FIFO includes pointer integrity checking (normal and inverted pointer pairs with mismatch detection) and parity verification on reads. An optional churn mode XORs the incoming data with a word read from the diametrically opposite FIFO position, improving entropy distribution. Overflow, underflow, parity error, and pointer error conditions are all reported to the CSR block and can trigger interrupts.
+The conditioned entropy stream is stored in a 64-entry FIFO (`entropy_fifo`). Each entry is 36 bits wide: 32 data bits plus 4 byte-wise odd parity bits. The FIFO includes pointer integrity checking (normal and inverted pointer pairs with mismatch detection) and parity verification on reads. An optional churn mode XORs the incoming data with a word read from the diametrically opposite FIFO position, improving entropy distribution. Overflow, underflow, parity error, and pointer error conditions are all reported to the CSR block and can trigger interrupts. While a pointer error is present, the FIFO ignores pushes and pops; a push then sets `INTR_STATUS.FIFO_OVERFLOW` only if the FIFO is full. A reset clears the pointer error.
 
 The `entropy_stream_data_o` and `entropy_stream_vld_o` top-level ports carry each word as it is written into the FIFO, not the FIFO read data, and there is no backpressure. In SEP they connect to the DRBG seed path, which distributes the generated random data to the entropy consumers.
 
@@ -189,7 +189,7 @@ whatever the FIFO does.
 
 The two observe FIFOs use the same FIFO as the output FIFO, with the same byte
 parity and pointer-pair checks. A parity or pointer error in any of the three
-sets `INTR_STATUS.FIFO_ERROR`.
+sets `INTR_STATUS.FIFO_ERROR`. Each observe FIFO also ignores pushes and pops while it has a pointer error. A reset clears that error, and so does a flush of the raw-noise observe FIFO.
 
 While access is enabled, a read of a data register pops one word and the
 capture conditions above apply unchanged. While access is disabled:
