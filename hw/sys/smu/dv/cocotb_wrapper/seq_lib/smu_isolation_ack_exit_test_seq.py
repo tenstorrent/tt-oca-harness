@@ -3,7 +3,8 @@
 """Sequence for smu_isolation_ack_exit_test. No signal is forced; every register access goes
 over the JTAG2AXI frontdoor and the acknowledges are driven on the wrapper's own input.
 
-Steps S1-S3, checkers CHK-SMU-ISO-ACK-EARLY-EXIT and CHK-SMU-ISO-ACK-TIMEOUT-CAPTURE.
+Steps S1-S4, checkers CHK-SMU-ISO-ACK-EARLY-EXIT, CHK-SMU-ISO-ACK-TIMEOUT-CAPTURE and
+CHK-SMU-ISO-ACK-ALL-LANES.
 Spec: hw/sys/smc/doc/clk_rst.adoc (Isolation Sequence and Cool Reset, Timing and Recovery),
 hw/sys/smc/regs/blocks/reset_unit/reset_unit.rdl (ISOLATE_REQ_SMCEN_REG, ISOLATE_REQ_VIS,
 ISOLATE_REQ_ACK_CAPTURE, ISOLATE_REQ_FLR_COUNTER_VALUE), hw/sys/smu/doc/port_table.adoc
@@ -15,6 +16,14 @@ The isolation sequence asserts the cool reset when every subsystem enabled in
 subsystem does: it waits for ``isolate_req_o`` to carry the enabled lanes and then raises the
 acknowledges of those lanes. ``ISOLATE_REQ_VIS.cool_reset_cause`` and
 ``ISOLATE_REQ_ACK_CAPTURE`` are read after the reset with the acknowledges low again.
+
+S4 enables all 32 subsystems and raises their acknowledges one lane at a time, 128 reference
+clock cycles apart, from a lane the seed draws and on in ascending order: ``isolate_req_ack_i``
+bit i "ends the isolation sequence's wait for subsystem i" (``hw/sys/smu/doc/port_table.adoc``),
+and the sequence asserts the cool reset when every enabled subsystem has acknowledged
+(``hw/sys/smc/doc/clk_rst.adoc``), so the reset falls only after the 32nd lane, within 64 cycles
+of it, the cause is the acknowledge and the capture holds all 32 lanes. A wait that ends on a
+lane that is not its own would let the reset fall before the last lane.
 """
 
 from __future__ import annotations
@@ -75,13 +84,19 @@ SYNC_CYCLES = 32
 
 CHK_EARLY = "CHK-SMU-ISO-ACK-EARLY-EXIT"
 CHK_TIMEOUT = "CHK-SMU-ISO-ACK-TIMEOUT-CAPTURE"
-STEP_ORDER = ["S1", "S2", "S3", "PASS"]
+#: S4: every subsystem enabled and acknowledged one lane at a time, this many clk_ref cycles
+#: apart, more than the bound from the acknowledge to the reset.
+ALL_LANES = 0xFFFF_FFFF
+LANES = 32
+ACK_STEP_REF_CYCLES = 128
+CHK_ALL = "CHK-SMU-ISO-ACK-ALL-LANES"
+STEP_ORDER = ["S1", "S2", "S3", "S4", "PASS"]
 
 
 class smu_isolation_ack_exit_test_seq:
     """One acknowledged isolation sequence and one that times out with a lane missing."""
 
-    EVIDENCE = (CHK_EARLY, CHK_TIMEOUT)
+    EVIDENCE = (CHK_EARLY, CHK_TIMEOUT, CHK_ALL)
 
     def __init__(self, test) -> None:
         self.test = test
@@ -159,15 +174,25 @@ class smu_isolation_ack_exit_test_seq:
         capture = await self._rd32(ACK_CAPTURE_REG, "ISOLATE_REQ_ACK_CAPTURE")
         return (vis & VIS_CAUSE_BM) >> VIS_CAUSE_BP, capture
 
-    async def _sequence(self, label: str, n: int, answer: int, ack_delay: int) -> dict:
+    async def _sequence(
+        self,
+        label: str,
+        n: int,
+        answer: int,
+        ack_delay: int,
+        mask: int = MASK,
+        order: list[int] | None = None,
+    ) -> dict:
         """Program, trigger, answer ``isolate_req_o`` with ``answer`` and return the measures.
 
         The reference-clock cycles are counted from the first ``clk_ref_i`` edge on which
         ``isolate_req_o`` carried the enabled lanes, to the acknowledge and to the fall of the
-        SMC primary reset. ``ack_at`` is None when the reset fell before the acknowledge.
+        SMC primary reset. ``ack_at`` is None when the reset fell before the acknowledge. With
+        ``order`` the lanes are acknowledged one at a time in that order, ``ACK_STEP_REF_CYCLES``
+        apart; ``ack_at`` is then the last lane's acknowledge and ``acked`` the lanes raised.
         """
         dut = self.dut
-        await self._wr_rb(SMCEN_REG, MASK, "ISOLATE_REQ_SMCEN_REG")
+        await self._wr_rb(SMCEN_REG, mask, "ISOLATE_REQ_SMCEN_REG")
         await self._wr_rb(FLR_COUNTER, n, "ISOLATE_REQ_FLR_COUNTER_VALUE")
         await self._wr_rb(FLR_RESET_COUNTER, HOLD_M, "ISOLATE_REQ_FLR_RESET_COUNTER_VALUE")
         await ClockCycles(dut.clk_ref_i, CDC_REF_CYCLES)
@@ -176,22 +201,31 @@ class smu_isolation_ack_exit_test_seq:
         dut.tb_isolate_sequence_trigger.value = 1
         for _ in range(ISOLATE_REQ_BOUND_SMU_CYCLES):
             await RisingEdge(dut.clk_smu_i)
-            if self._word("tb_isolate_req") == MASK:
+            if self._word("tb_isolate_req") == mask:
                 break
         else:
             raise AssertionError(
                 f"TIMEOUT {label}: isolate_req_o=0x{self._word('tb_isolate_req'):08x}, want "
-                f"0x{MASK:08x} within {ISOLATE_REQ_BOUND_SMU_CYCLES} clk_smu of the trigger"
+                f"0x{mask:08x} within {ISOLATE_REQ_BOUND_SMU_CYCLES} clk_smu of the trigger"
             )
         ref = 0
         ack_at = fall_at = None
+        acked = 0
+        pending = list(order or [])
         for _ in range(n + CDC_REF_CYCLES + ACK_TO_RESET_BOUND):
             await RisingEdge(dut.clk_ref_i)
             ref += 1
             if (self._word("obs_smc_rst_n_o") & 1) == 0:
                 fall_at = ref
                 break
-            if ack_at is None and ref >= ack_delay:
+            if order is not None:
+                due = ack_delay + (len(order) - len(pending)) * ACK_STEP_REF_CYCLES
+                if pending and ref >= due:
+                    acked |= 1 << pending.pop(0)
+                    dut.tb_isolate_req_ack.value = self._word("tb_isolate_req") & acked
+                    if not pending:
+                        ack_at = ref
+            elif ack_at is None and ref >= ack_delay:
                 dut.tb_isolate_req_ack.value = self._word("tb_isolate_req") & answer
                 ack_at = ref
         if fall_at is None:
@@ -211,7 +245,13 @@ class smu_isolation_ack_exit_test_seq:
         latch = await self._rd32(SMC_REG, "ISOLATE_REQ_SMC_REG")
         if latch & SMC_BM:
             raise AssertionError(f"{label}: ISOLATE_REQ_SMC_REG=0x{latch:x} after the clear")
-        return {"ack_at": ack_at, "fall_at": fall_at, "cause": cause, "capture": capture}
+        return {
+            "ack_at": ack_at,
+            "fall_at": fall_at,
+            "cause": cause,
+            "capture": capture,
+            "acked": acked,
+        }
 
     async def run(self) -> None:
         dut = self.dut
@@ -316,6 +356,59 @@ class smu_isolation_ack_exit_test_seq:
         )
         self.log.info("EVIDENCE: %s", CHK_TIMEOUT)
         self.steps.append("S3")
+
+        # S4: all 32 subsystems enabled and acknowledged one lane at a time from a drawn lane;
+        # the reset comes only with the last lane's acknowledge.
+        first = self.test.random_seed() % LANES
+        order = [(first + k) % LANES for k in range(LANES)]
+        self.log.info(
+            "SEED: S4 acknowledges lanes %d..31 then 0..%d, last lane %d",
+            first,
+            (first - 1) % LANES,
+            order[-1],
+        )
+        every = await self._sequence(
+            "S4", LONG_N, ALL_LANES, ACK_DELAY_REF_CYCLES, ALL_LANES, order
+        )
+        after_all = None if every["ack_at"] is None else every["fall_at"] - every["ack_at"]
+        if not (
+            after_all is not None
+            and 0 < after_all <= ACK_TO_RESET_BOUND
+            and every["fall_at"] < LONG_N
+            and every["cause"] == CAUSE_SEQ_ACK
+            and every["capture"] == ALL_LANES
+        ):
+            raise AssertionError(
+                f"{CHK_ALL} FAIL: SMCEN=0x{ALL_LANES:08x} N={LONG_N} M={HOLD_M}; lanes "
+                f"acknowledged in turn from lane {first}, 0x{every['acked']:08x} raised when the "
+                f"reset fell; last lane {order[-1]} acknowledged at clk_ref cycle "
+                f"{every['ack_at']}; the SMC primary reset fell at "
+                f"cycle {every['fall_at']} ({after_all} after the acknowledge, want "
+                f"1..{ACK_TO_RESET_BOUND} and before {LONG_N}); "
+                f"cool_reset_cause={CAUSE_NAME[every['cause']]} "
+                f"ISOLATE_REQ_ACK_CAPTURE=0x{every['capture']:08x}, want seq_ack and "
+                f"0x{ALL_LANES:08x}"
+            )
+        self.log.info(
+            "%s: SMCEN=0x%08x N=%d M=%d; lanes acknowledged in turn from lane %d, %d clk_ref "
+            "cycles apart; the last, lane %d, %d clk_ref cycles after isolate_req_o carried them; "
+            "the SMC primary reset fell at cycle %d, %d after the last acknowledge; "
+            "cool_reset_cause=%s ISOLATE_REQ_ACK_CAPTURE=0x%08x",
+            CHK_ALL,
+            ALL_LANES,
+            LONG_N,
+            HOLD_M,
+            first,
+            ACK_STEP_REF_CYCLES,
+            order[-1],
+            every["ack_at"],
+            every["fall_at"],
+            after_all,
+            CAUSE_NAME[every["cause"]],
+            every["capture"],
+        )
+        self.log.info("EVIDENCE: %s", CHK_ALL)
+        self.steps.append("S4")
 
         await self._wr_rb(SMCEN_REG, 0, "ISOLATE_REQ_SMCEN_REG")
         await self._wr_rb(FLR_RESET_COUNTER, 0, "ISOLATE_REQ_FLR_RESET_COUNTER_VALUE")
