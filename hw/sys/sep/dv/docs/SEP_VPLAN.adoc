@@ -3898,7 +3898,7 @@ item is blocked (<<sep-vplan-credit-rules>>).
 |The main FIFO has 64 entries of 32 data bits plus 4 odd-parity bits, with pointer and parity checks and an optional churn mode. The stream ports carry each word as it is written into the FIFO.
 |-
 |ACCEPT-PROBE
-|Integrity part: CHK-FIFO-INTEG-PARITY, CHK-FIFO-INTEG-PTR, CHK-FIFO-INTEG-W1C and CHK-FIFO-PTR-W1C of `sep_esrc_fifo_flow_rand_test`, with FIFO_ERROR as the expected response, and CHK-FIFO-PTR-BLOCK, with an unchanged FIFO as the expected response. The ESRC FIFO integrity inject (a one-bit force of a stored parity bit and of one pointer-copy bit) is an added hook (error inject), and these checks use it. The flow part is graded in `sep_esrc_fifo_flow_rand_test`.
+|Integrity part: CHK-FIFO-INTEG-PARITY, CHK-FIFO-INTEG-PTR, CHK-FIFO-INTEG-W1C and CHK-FIFO-PTR-W1C of `sep_esrc_fifo_flow_rand_test`, with FIFO_ERROR as the expected response, CHK-FIFO-PTR-BLOCK, with an unchanged FIFO as the expected response, and CHK-FIFO-PTR-RESET, with FIFO_ERROR 0 after the reset as the expected response. The ESRC FIFO integrity inject (a one-bit force of a stored parity bit and of one pointer-copy bit) is an added hook (error inject), and these checks use it. The flow part is graded in `sep_esrc_fifo_flow_rand_test`.
 |<<sep-vplan-phase3-crypto-entropy,Crypto and entropy>>
 |entropy_stream_data_o and entropy_stream_vld_o carry each word as written into the main FIFO with no backpressure. In SEP the only consumer is the DRBG seed path.
 |-
@@ -5036,8 +5036,8 @@ use it" names the entries whose checks need the hook.
 |ESRC FIFO integrity inject
 |Error inject
 |A one-bit force of one stored parity bit at the read pointer, and of one pointer-copy bit, of the FIFO the inject selects: the main FIFO, the BIW observe FIFO or the raw-noise observe FIFO.
-|A stored parity bit and a pointer-copy bit of the ESRC main FIFO
-|`sep_esrc_fifo_flow_rand_test` (CHK-FIFO-INTEG-PARITY, CHK-FIFO-INTEG-PTR, CHK-FIFO-INTEG-W1C, CHK-FIFO-PTR-W1C, CHK-FIFO-PTR-BLOCK, CHK-FIFO-PTR-FLUSH, CHK-FIFO-PTR-RESET)
+|A stored parity bit and a pointer-copy bit of the selected ESRC FIFO (main, BIW observe or raw-noise observe)
+|`sep_esrc_fifo_flow_rand_test` (CHK-FIFO-INTEG-PARITY, CHK-FIFO-INTEG-PTR, CHK-FIFO-INTEG-W1C, CHK-FIFO-PTR-W1C, CHK-FIFO-OBS-PARITY, CHK-FIFO-OBS-PTR, CHK-FIFO-PTR-BLOCK, CHK-FIFO-PTR-FLUSH, CHK-FIFO-PTR-RESET)
 |<<sep-vplan-phase3-crypto-entropy,Crypto and entropy>>
 |ESRC noise-source stuck-at inject
 |Error inject
