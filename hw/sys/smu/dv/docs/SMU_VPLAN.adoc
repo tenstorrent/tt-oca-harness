@@ -468,7 +468,7 @@ ROM's own rule is checked on its own testbench; the combined outcome is not.
 |Requirement |Status |Evidence today |Owner: what closes it
 |`SMU-BOOT-HW-010` |not verified |— |This plan: check that the SEP leaves reset on its own fuse sensing and the qualified boot-sequence done, and that boot stall does not hold it
 |`SMU-BOOT-HW-020` |verified |`smu_boot_stall_jtag_cold_reset_matrix_test` (sticky stall gates the fuse reset), `smu_ext_boot_seq_gate_test` (boot-sequence done gates it), `hosted` |This plan
-|`SMU-BOOT-HW-030` |not verified |`smu_sram_auto_init_done_test` and `smu_sram_auto_init_disabled_test` check the sweep and `smc_init_mem_done_o`, not the core hold |This plan: a checker that holds all four SMC core resets asserted for the whole zero-fill
+|`SMU-BOOT-HW-030` |verified |`smu_smc_sram_init_sequence_test` (`CHK-BOOT-INIT-CORE-HOLD`: all four SMC core resets asserted on every edge, and every zero-fill write edge, with `smc_init_mem_done_o` low; first release of all four harts at or after the done rise and after at least 4096 writes in every scratchpad bank, on two cold boots; writes are counted per bank, distinct entries are not checked), `hosted`, `all` |This plan
 |`SMU-BOOT-HW-040` |verified |`smu_smc_cpu_ctrl_boot_state_test` (`RESET_VECTOR[0..3]` and `RESET_CTRL` reset values), `hosted` |This plan
 |`SMU-BOOT-HW-050` |not verified |— |This plan, once the expected shadow contents are specified (the specification's known deviations)
 |`SMU-BOOT-ROLE-010` |component |`sep_boot_recovery_test` (`CHK-RECOVERY-NO-SPI`: zero flash reads with `BOOT_RECOVERY` set), the SPI boot tests (flash reads with `PRIMARY_CHIPLET` set), `sep_rom_smc_manifest_ready_wait_test` (`CHK-CONSUMED-PUBLISHED-OFFSET`: the manifest fetched from SMC SRAM on a secondary chiplet) |SEP ROM plan; this plan for the combined role, with both production ROMs
@@ -669,7 +669,7 @@ read "3, parked", and none is); the Scenario column is the one-line intent.
 |`smu_smc_mailbox_status_error_test` |smc |3 |Outbound mailbox 0 reports FIFO occupancy in STATUS, answers an empty read and a full write with SLVERR and the matching error flags, raises and drops its interrupt lane on enable and acknowledge, and refuses writes to its read-only registers.
 |`smu_smc_mailbox_threshold_lane_test` |smc |3 |The write-threshold interrupt of outbound mailbox 0 latches independently of IRQEN, reaches interrupt lane 0 only while enabled, returns to baseline on flush and acknowledge, and follows the clamped WIRQT threshold.
 |`smu_smc_reset_unit_state_test` |smc |3 |After boot the SMC reset unit registers read their documented reset values and the isolation, skip-repair and sync outputs are idle.
-|`smu_smc_sram_init_sequence_test` |smc |3 |`smc_init_mem_done_o` rises once per cold boot after the scratchpad zero-fill has written and before the SMC fetches from the ROM, and rises again after a second cold reset.
+|`smu_smc_sram_init_sequence_test` |smc |3 |`smc_init_mem_done_o` rises once per cold boot after the scratchpad zero-fill has written and before the SMC fetches from the ROM, and rises again after a second cold reset; on both boots the SMC core resets stay asserted until the zero-fill completes.
 |`smu_wrapper_elaboration_test` |wrapper |1 |SMU_ALL_001: the SEP=1 wrapper composes SMC+SEP+DTP+xbar on one clock/reset domain and exports the SEP lifecycle state.
 |`smu_wrapper_jtag_ptap_test` |wrapper |1 |The primary TAP answers on the production wrapper while the SEP is executing, and TAP access does not disturb it.
 |`smu_sep_boot_health_test` |wrapper |1 |The SEP boots the real DV boot-health image and parks in its own pass loop, with the boot order observed.
@@ -6562,13 +6562,13 @@ TDO-resolved checks run on cocotb only.
 
 *Source Module*: `smu_smc_sram_init_sequence_test` (`cocotb_wrapper/tests/`; the sequence `smu_smc_sram_init_sequence_test_seq` and the sampler class `smu_smc_sram_init_sampler` in `cocotb_wrapper/seq_lib/`)
 
-*BFM / Model*: the sampler, armed ahead of the shared bring-up, which reads `smc_init_mem_done_o`, the bench scratchpad write counter `smc_scratch_write_count_dv_o` (`u_smc_cpu_mem_dv` under `u_dut`) and the bench ROM read counter `smc_rom_read_count_o` (counts ROM read requests) on every `clk_smu_i` edge; stimulus `rst_cold_ni` for the second cold boot, held for 600 `clk_ref_i` edges, with `rst_primary_smc_clk_n_o` read during it; `elaboration` firmware mode under the `sep_rtl` run mode; `+smc_rom_image` set to the minimal-pass SMC ROM image, `+skip_fuse_sense` with the SMC and SEP shadow preloads, and no `+smc_scratch_ram_hex`, so the wrapper leaves `smc_disable_sram_auto_init_i` low
+*BFM / Model*: the sampler, armed ahead of the shared bring-up, which reads `smc_init_mem_done_o`, the bench scratchpad write counter `smc_scratch_write_count_dv_o` (`u_smc_cpu_mem_dv` under `u_dut`; clocks in which any bank is written), the count of the least-written bank `smc_scratch_bank_write_min_o`, the bench ROM read counter `smc_rom_read_count_o` (counts ROM read requests) and the per-hart core reset tap `smc_int_rst_core_n_o` on every `clk_smu_i` edge; stimulus `rst_cold_ni` for the second cold boot, held for 600 `clk_ref_i` edges, with `rst_primary_smc_clk_n_o` read during it; `elaboration` firmware mode under the `sep_rtl` run mode; `+smc_rom_image` set to the minimal-pass SMC ROM image, `+skip_fuse_sense` with the SMC and SEP shadow preloads, and no `+smc_scratch_ram_hex`, so the wrapper leaves `smc_disable_sram_auto_init_i` low
 
 *Run mode*: one testlist entry (`testlists/all.toml`, `--dut smu`); groups `hosted`, `all`; `timeout_sec` 1800; tags `smc`, `boot`, `cpu`, `no_sep`; run mode `sep_rtl` (`+skip_fuse_sense` with the shadow preloads); firmware `elaboration` (mode `elaboration`); seed 1 (`reseed` 1, so one seed per regression); tool Verilator on `target = "compile_smu_chiplet"`; plusargs `+smc_rom_image=hw/sys/smc/dv/assets/min_pass.rom.hex`.
 
-*Randomization*: RAND-NONE: directed, the only stimulus is a second cold reset of fixed length (600 `clk_ref_i` edges) and the verdict is the sampler's record of the done rises and the two counters; nothing is drawn, and the seed sets only the bench bring-up timing in `smu_base_test`.
+*Randomization*: RAND-NONE: directed, the only stimulus is a second cold reset of fixed length (600 `clk_ref_i` edges) and the verdict is the sampler's record of the done rises, the write and ROM read counters, the count of the least-written bank and the core resets; nothing is drawn, and the seed sets only the bench bring-up timing in `smu_base_test`.
 
-*Objective*: `smc_init_mem_done_o` rises once per cold boot after the scratchpad zero-fill has written, before the SMC fetches from the ROM, and rises again after a second cold reset.
+*Objective*: `smc_init_mem_done_o` rises once per cold boot after the scratchpad zero-fill has written, before the SMC fetches from the ROM, and rises again after a second cold reset. On both boots the four SMC core resets stay asserted until the zero-fill completes (SMU-BOOT-HW-030).
 
 *Test Coverage*:
 
@@ -6576,17 +6576,19 @@ TDO-resolved checks run on cocotb only.
 * First boot: `smc_init_mem_done_o` has exactly one rising edge, the scratchpad write count is above 0 at that edge and unchanged 64 `clk_smu_i` cycles later, and the pin reads 1.
 * The ROM read counter reads 0 at the rising edge and its first increment falls on a later cycle, because the cores are held in reset until initialization completes (`cpu.adoc`).
 * Second boot: `rst_cold_ni` is held low for 600 `clk_ref_i` edges and released; `smc_init_mem_done_o` then has a second rising edge, the pin reads 1 and the scratchpad write count at that edge exceeds the count read during the reset.
+* On both boots, the per-hart reset of each Rocket tile (`int_rst_core_n`, `hw/sys/smc/doc/clk_rst.adoc`; bench tap `smc_int_rst_core_n_o`) is 0 for all four harts on every sampled edge with `smc_init_mem_done_o` low and on every edge where the scratchpad write count rises with the pin low; the first release of any core reset falls on or after the done-rise edge, with the pin at 1 and the write count still the count at the rise (`hw/sys/smu/boot/doc/index.adoc`, SMU-BOOT-HW-030). The last write of the fill is counted on the done-rise edge, so it is not one of the edges sampled with the pin low.
+* On both boots, the first core release covers all four harts (SMU-BOOT-HW-040), every scratchpad bank has taken at least 4096 writes by then, and the write count is unchanged 64 `clk_smu_i` cycles after the done rise. The scratchpad has 32 banks of 4096 64-bit entries, one memory port each (`hw/sys/smc/doc/cpu.adoc`), so a complete fill writes each bank at least 4096 times. This bound does not use the done pin, so a fill that reports completion early fails it. The bench does not check that the writes of a bank go to different entries.
 * Measured and logged only: the level of `smc_init_mem_done_o`, the level of `rst_primary_smc_clk_n_o` and the scratchpad write count during the second reset, and the cycle numbers of both rises and of the first ROM read. The level of `smc_init_mem_done_o` while the cold reset is asserted is logged and not compared.
-* The bypass path with `smc_disable_sram_auto_init_i` high, memory repair and the scratchpad contents are out of scope: the leaf checks the indication and its order, not the data written.
+* The bypass path with `smc_disable_sram_auto_init_i` high, memory repair and the scratchpad contents are out of scope: the leaf checks the indication, its order, the core-reset hold and the number of writes of each bank, not the data written. Writes are counted per bank; that they go to different entries is not checked.
 
 *Test Procedure*:
 
 [arabic]
 . Wait for the reset-done event and require that no `+smc_scratch_ram_hex` image is set.
 . Wait for the first rise of `smc_init_mem_done_o` and 64 `clk_smu_i` cycles after it, then compare the rise count, the write count at the rise and 64 cycles later, and the pin level.
-. Wait for the first ROM read and compare the ROM read counter at the rise with 0 and the cycle order of the rise and the first read.
+. Wait for the first ROM read and compare the ROM read counter at the rise with 0 and the cycle order of the rise and the first read; compare the core-reset hold of the first boot.
 . Drive `rst_cold_ni` low for 600 `clk_ref_i` edges, log the done level, the primary reset level and the write count, release it and wait for the second rise.
-. Compare the rise count, the write count at the second rise against the count read in reset, and the pin level; stop the sampler.
+. Compare the rise count, the write count at the second rise against the count read in reset, and the pin level; wait for the first core release of the second boot and for 64 `clk_smu_i` cycles after its done rise, and compare its core-reset hold; stop the sampler.
 . Check that the sampler and every wait finished inside their bounds.
 
 *Checkers*:
@@ -6597,12 +6599,13 @@ TDO-resolved checks run on cocotb only.
 |`CHK-BOOT-INIT-DONE-ONCE` |`smc_init_mem_done_o` rises once on the first cold boot, with scratchpad writes above 0 at the rise and none in the next 64 `clk_smu_i` cycles
 |`CHK-BOOT-INIT-BEFORE-FETCH` |the ROM read counter is 0 at the done rise and first increments after it
 |`CHK-BOOT-INIT-REARM` |after a second cold reset `smc_init_mem_done_o` rises a second time with a scratchpad write count above the count read during that reset
-|`CHK-TIMEOUT-PATHS` |the sampler and the done-rise and ROM-read waits finish inside their bounds and no wait record shows an expiry
+|`CHK-BOOT-INIT-CORE-HOLD` |on both cold boots no edge has `smc_init_mem_done_o` low with a core reset released, every zero-fill write edge with the pin low has all four core resets asserted, the first core release comes at or after the done rise with the pin high and no write between the rise and that release, that release covers all four harts, every scratchpad bank has taken at least 4096 writes by then (one per entry, `cpu.adoc`), and the write count is unchanged 64 `clk_smu_i` cycles after the rise (SMU-BOOT-HW-030)
+|`CHK-TIMEOUT-PATHS` |the sampler, the done-rise, ROM-read and core-release waits finish inside their bounds and no wait record shows an expiry
 |===
 
-*Pass Criteria*: every checker above holds and the scoreboard reports zero errors. Enrolled in: `all`.
+*Pass Criteria*: every checker above holds and the scoreboard reports zero errors. Enrolled in: `hosted`, `all`.
 
-*Scope limit*: Measured and logged only: the level of `smc_init_mem_done_o`, the level of `rst_primary_smc_clk_n_o` and the scratchpad write count during the second reset, and the cycle numbers of both rises and of the first ROM read. The level of `smc_init_mem_done_o` while the cold reset is asserted is logged and not compared. The bypass path with `smc_disable_sram_auto_init_i` high, memory repair and the scratchpad contents are out of scope: the leaf checks the indication and its order, not the data written.
+*Scope limit*: Measured and logged only: the level of `smc_init_mem_done_o`, the level of `rst_primary_smc_clk_n_o` and the scratchpad write count during the second reset, and the cycle numbers of both rises and of the first ROM read. The level of `smc_init_mem_done_o` while the cold reset is asserted is logged and not compared. The bypass path with `smc_disable_sram_auto_init_i` high, memory repair and the scratchpad contents are out of scope: the leaf checks the indication, its order, the core-reset hold and the number of writes of each bank, not the data written. Writes are counted per bank; that they go to different entries is not checked.
 
 '''''
 ==== SMU_WRAPPER
@@ -13239,7 +13242,7 @@ Every Phase 3 stimulus that has a legal matrix is a pure function of the run see
 |`smu_smc_sram_init_sequence_test` (164)
 |SMC
 |RAND-NONE
-|none; directed: the only stimulus is a second cold reset of fixed length (600 `clk_ref_i` edges) and the verdict is the sampler's record of the done rises and the two counters; nothing is drawn, and the seed sets only the bench bring-up timing in `smu_base_test`.
+|none; directed: the only stimulus is a second cold reset of fixed length (600 `clk_ref_i` edges) and the verdict is the sampler's record of the done rises, the write and ROM read counters, the count of the least-written bank and the core resets; nothing is drawn, and the seed sets only the bench bring-up timing in `smu_base_test`.
 |`smu_smc_cool_reset_pin_test` (103)
 |SMU_WRAPPER
 |RAND-REP
@@ -13698,6 +13701,11 @@ The column "Tests that use it" names the entries whose checks read the tap.
 |Added bench observation output (`tb_efuse_shim_resp_valid` in `tb/smu_tb_signal_list.svh`, assigned from `u_dut.sep_efuse_shim_command_resp.valid` in `tb/tb_wrapper_top.sv`)
 |The response `valid` of the SEP eFuse SHIM's fuse-command interface at the wrapper (`hw/ip/efuse/doc/interface.adoc`, "Fuse Command Protocol"), whose rises the owner's fuse-sense probe counts as response strobes; the collector `smu_rst_fcov` counts them from the cold-reset release for `cp_sense_position` of `SMU_FCOV.adoc`.
 |`smu_secure_tm_real_sense_window_test` (through the collectors of `SMU_FCOV.adoc`)
+|SMU_WRAPPER
+|Per-hart SMC core reset after the zero-fill gate, and the write count of the least-written scratchpad bank
+|Read-only tap (`smc_int_rst_core_n_o`, `smc_scratch_bank_write_min_o`, `tb/tb_wrapper_top.sv`)
+|`int_rst_core_n`, the reset of each Rocket tile after the AND with zero-fill completion, and the lowest of the 32 per-bank write counts, so the core hold and the depth of the zero-fill are graded without the done pin.
+|`smu_smc_sram_init_sequence_test`
 |===
 
 [[smu-vplan-phase3-added-hooks]]
