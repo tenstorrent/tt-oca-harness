@@ -22696,7 +22696,7 @@ Drive `smc_static_cg_sanity_test_seq`. Each checker below is a named compare the
 |===
 |Checker |Description
 |`CHK-DMA-GATE-DISABLED-FREE-RUN` |Named compare in `smc_static_cg_sanity_test_seq.py`; the run fails if it mismatches
-|`CHK-ENABLE-THRESHOLD` |Named compare in `smc_static_cg_sanity_test_seq.py`; the run fails if it mismatches
+|`CHK-ENABLE-THRESHOLD` |With `CG_HYSTERESIS` 9 and 63 the gated DMA clock runs for exactly that many `clk_smc` cycles after the activity ends (`clk_rst.adoc`: a gate stops its clock once the port has been idle for the programmed hysteresis; `zeroer.adoc`: the zeroer register clock runs with a transaction in flight and for `cg_hysteresis_i` idle cycles after it; `CLOCK_GATE_CONTROL.cg_hysteresis` feeds both gates), and, as an extra compare, 63 gives the longer delay
 |`CHK-MODULE-GATING` |Named compare in `smc_static_cg_sanity_test_seq.py`; the run fails if it mismatches
 |`CHK-NONVAC` |Non-vacuity count in `smc_static_cg_sanity_test_seq.py`
 |`CHK-TIMEOUT-PATHS` |Every bounded wait on the proof path (gate-off, busy, done, re-gate) completed inside its ceiling, logged per window; an expired wait raises before the token

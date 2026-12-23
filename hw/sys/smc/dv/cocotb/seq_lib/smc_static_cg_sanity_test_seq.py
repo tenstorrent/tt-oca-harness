@@ -6,8 +6,11 @@ DV-CARD: SMCCGP0_002 ANCHOR: smc_static_cg_sanity_test
 
 from __future__ import annotations
 
+from bisect import bisect_right
+
 import cocotb
 from cocotb.triggers import ClockCycles, RisingEdge
+from cocotb.utils import get_sim_time
 from env.smc_sys_axi_agent import SmcSysAxiItem, SmcSysAxiOp
 
 from . import smc_addr_map as _addr
@@ -21,6 +24,14 @@ from .smc_csr_seq_utils import SmcCsrSeq
 # ([EVIDENCE-TOKEN-CONDITIONAL]).
 
 # Enable threshold and hysteresis control are the same programmable field.
+# `hw/sys/smc/doc/clk_rst.adoc`: a gate stops its clock "once the port has been
+# idle for the programmed hysteresis". `hw/sys/smc/doc/zeroer.adoc` gives the full
+# run condition of the zeroer register clock: it runs with a transaction in flight
+# "and for `cg_hysteresis_i` idle cycles after it". One field,
+# `CLOCK_GATE_CONTROL.cg_hysteresis` (`smc_base_config.rdl`), feeds that gate and
+# the DMA gate measured here (`hw/sys/smc/doc/dma.adoc`, the activity/hysteresis
+# gate of the request manager and backend). So after the activity ends the clock
+# runs for exactly the programmed number of `clk_smc_i` cycles.
 # smc_clk_multi_window_test_seq.HYST_LOW_EXCLUSION records the 0..8 band this
 # sequence does not exercise.
 THRESH_MIN = 9
@@ -200,11 +211,17 @@ class smc_static_cg_sanity_test_seq(SmcCsrSeq):
 
         state = {"busy_seen": False, "busy_fall_at": -1, "last_edge_at": -1, "smc": 0}
         stop = {"done": False}
+        # Time of each clk_smc_i rise. A gated edge falls on the same time as its
+        # clk_smc_i rise and the two tasks wake in no fixed order, so an edge is
+        # numbered by its time and not by the running count.
+        rises: list[int] = []
+        last_edge_time = {"step": -1}
 
         async def _meter() -> None:
             while not stop["done"]:
                 await RisingEdge(dut.clk_smc_i)
                 state["smc"] += 1
+                rises.append(get_sim_time("step"))
                 busy = cg.sample_bit(dut, "tb_dma_gater_busy") == 1
                 if busy:
                     state["busy_seen"] = True
@@ -216,6 +233,7 @@ class smc_static_cg_sanity_test_seq(SmcCsrSeq):
             while not stop["done"]:
                 await RisingEdge(dut.tb_dma_gated_clk)
                 if not stop["done"]:
+                    last_edge_time["step"] = get_sim_time("step")
                     state["last_edge_at"] = state["smc"]
 
         meter = cocotb.start_soon(_meter())
@@ -245,8 +263,16 @@ class smc_static_cg_sanity_test_seq(SmcCsrSeq):
         edges.kill()
         self.bounded_waits.append((f"{step_id}/threshold-quiet", quiet_used, GATE_OFF_TIMEOUT_SMC))
         assert state["busy_seen"] and state["busy_fall_at"] >= 0
+        state["last_edge_at"] = bisect_right(rises, last_edge_time["step"])
         delay = max(0, state["last_edge_at"] - state["busy_fall_at"] + 1)
-        assert abs(delay - hyst) <= 1, f"threshold delay {delay} != programmed {hyst} (±1)"
+        # The first idle cycle is the first clk_smc_i rise that samples the activity input of
+        # the gate at 0. That rise is counted as 1, and the last gated rise is the last one
+        # counted. Equality has no slack: one cycle more or fewer fails.
+        assert delay == hyst, (
+            f"{step_id}: the gated clock ran for {delay} clk_smc_i cycles after the activity "
+            f"ended, expected exactly the {hyst} idle cycles programmed "
+            f"(first idle rise {state['busy_fall_at']}, last gated rise {state['last_edge_at']})"
+        )
         self.measured[cell] = delay
         self.required_cells_hit.append(cell)
         cg.mark_fence(self.fence, fence)
@@ -365,13 +391,18 @@ class smc_static_cg_sanity_test_seq(SmcCsrSeq):
             f"enable_threshold_delay_hyst{THRESH_MAX}",
             "enable-threshold-max-measured",
         )
-        assert d_max >= d_min
+        # Implied by the equality in `_measure_threshold`; an extra compare over both points.
+        assert d_max > d_min, (
+            f"re-gate delay does not grow with the programmed hysteresis: "
+            f"hyst={THRESH_MIN} -> {d_min}, hyst={THRESH_MAX} -> {d_max}"
+        )
 
         cg.emit_chk(
             self.chk_seen,
             "CHK-ENABLE-THRESHOLD",
-            "CHK-ENABLE-THRESHOLD: re-gate delay tracks CG_HYSTERESIS within "
-            f"1 cycle at the two swept points: hyst={THRESH_MIN} -> delay="
+            "CHK-ENABLE-THRESHOLD: at both swept points the gated clock ran for exactly the "
+            "programmed number of idle cycles after activity ended, and the "
+            f"larger value gave the longer delay: hyst={THRESH_MIN} -> delay="
             f"{d_min}, hyst={THRESH_MAX} -> delay={d_max}. CG_HYSTERESIS 0..8 "
             f"is NOT swept here",
         )
