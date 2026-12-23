@@ -52554,7 +52554,7 @@ with a transaction still open, is left to `smc_i2c_controller_disable_stop_test`
 
 *Source Module*: `smc_avsbus_frame_sequencing_test`
 
-*BFM / Model*: ocah_axi_vip (AXI); the AVSBus sdata pad driven at its idle or responding level by the bench
+*BFM / Model*: ocah_axi_vip (AXI); the AVSBus sdata pad driven at its idle or responding level by the bench, and in the held-reply leg by the bit-level responder `AvsReplyDriver`
 
 *Run mode*: one testlist entry in `testlists/power.toml`; groups `all`, `hosted`; `run_modes`
 `smoke`; `timeout_sec` 1800; tags `ci`; seed 1; tool Verilator (cocotb).
@@ -52575,14 +52575,14 @@ draws nothing from the seed.
 * The slave-issued interrupt cleared once nothing can raise it again. `avsbus_controller.sv` raises it while the bus is idle with sdata low and at the end of a first subframe whose reply opens with two zero bits, so with sdata at its responding level a clear is overtaken at once. With sdata released high neither can, and the clear has to hold until sdata is taken low again.
 * The readback FIFO overflowing from the bus side. Each launch checks the room left for the reply of the frame it launches, but a frame launched while an earlier one is still retrying has its reply buffered and pushed later, after the earlier reply has taken the last slot. With one slot left before a retried pair, the second reply meets a full FIFO and raises `READBACK_OVERFLOW_INT`: a reply to a command already launched is lost, as `architecture.adoc` allows. The pair is queued behind a full FIFO, which launches nothing, and one reply is then popped, so both commands are waiting when the first launch is decided and the second goes out as a middle subframe whatever the AVS clock rate.
 * A command held back by the reply that takes the last readback slot. Three commands are queued behind a full readback FIFO and one reply is popped; the first two go out as one frame, the first reply takes the last slot at the end of the middle subframe with the third command still queued, and the third has to wait until a second pop and then go out on its own. `architecture.adoc` says nothing new is launched while the FIFO is full. The leg records `AVS_INTERRUPT`, which on this design shows `READBACK_OVERFLOW_INT`: the second reply of that frame meets the full FIFO.
-* A reply the master had to buffer. A frame retried while a later frame is already on the wire leaves that later reply pending; when the master returns to it, it either retries that one too or, if it is good, resynchronises the slave. The bench decides which by driving the pad: the retries are provoked at the idle level and the pad is then released to its responding level, so the buffered reply is a good one.
+* A reply the master had to hold. `architecture.adoc`: "A reply that arrives during a retry of the preceding command is held and processed after the retries finish. Every retry sequence ends with a slave resync." A bit-level responder on sdata answers the first of two back-to-back commands with acknowledge 1 (resource unavailable), the second with a good reply and the retry with another good reply, each with its CRC-3. The pair is queued behind a full readback FIFO, which launches nothing, and two replies are then popped, so both commands are waiting when the first launch is decided and both replies find room.
 
 *Test Procedure*:
 
 [arabic]
 . With the pad at its responding level and the readback FIFO drained, queue one command and require a response, the last-subframe shift state on the debug bus and no middle-subframe state.
 . Queue several commands one at a time with a short gap, and require a response for each.
-. Error injection. Point: the AVSBus sdata pad. Kind: the pad held at its idle level with a retry budget programmed; two queued commands are answered as not responding. Expected response: `TOTAL_RETRIES` moves, and once the pad is released to its responding level the buffered reply takes the master to the slave-resynchronisation state on the debug bus. Queue the two commands, wait for `TOTAL_RETRIES` to move, then release the pad and require that state.
+. Error injection. Point: the AVSBus sdata pad. Kind: a reply with acknowledge 1 to the first of two back-to-back commands, with a retry budget of 2. Expected response: one retry of the first command while the second one's good reply is held, `AVS_PROCESS_PREVIOUS_SDATA` followed by `AVS_SLAVE_RESYNC` on the debug bus, `TOTAL_RETRIES` up by one, three master subframes, and both good replies read back in command order. Fill the readback FIFO, queue the two commands and require both still queued, pop two replies, wait for a full FIFO and an idle bus, then compare each of these.
 . With the readback FIFO filled, queue three commands, require all three still queued, pop one reply, and after the frame that refills the FIFO require one command still queued; pop again and require that command to go out and its reply to arrive.
 
 *Checkers*:
@@ -52592,7 +52592,7 @@ draws nothing from the seed.
 |Checker |Description
 |`CHK-AVS-SINGLE-COMMAND` |A command with nothing behind it produced its response and took the machine through the last-subframe shift with no middle-subframe state on the debug bus; a middle subframe seen fails
 |`CHK-AVS-LATE-COMMAND` |Commands written one at a time while the bus ran all produced responses
-|`CHK-AVS-BUFFERED-REPLY` |After a retry with a second frame on the wire, a buffered reply that turned out good took the master to the slave resynchronisation rather than another retry
+|`CHK-AVS-BUFFERED-REPLY` |With a good reply held behind the retry of the command before it, the debug bus held `AVS_PROCESS_PREVIOUS_SDATA` and then `AVS_SLAVE_RESYNC` as the next state, `TOTAL_RETRIES` rose by exactly 1, mdata carried the first command twice and the second once, and `AVS_READBACK` gave the retry's reply and then the held one. Fails on a retry of the held reply, a lost or reordered reply, or a resync that does not follow the evaluation
 |`CHK-AVS-LONE-RETRY` |A command with nothing behind it, answered as not responding, was retried from its last subframe with a transmit-only retry
 |`CHK-AVS-BACK-TO-BACK` |A command written while another frame's last subframe was on the wire started its first subframe straight from the end of it, and both replies arrived
 |`CHK-AVS-SUPPRESSED-MID` |With `MAX_RETRIES` at 0 and three commands queued, every failing reply was kept without a retry, including one ended at a middle subframe with more commands waiting
@@ -52602,7 +52602,7 @@ draws nothing from the seed.
 |`CHK-AVS-READBACK-OVERFLOW` |With one readback slot left before a retried pair, the second frame's buffered reply met a full FIFO and raised `READBACK_OVERFLOW_INT`, which its clear removed
 |===
 
-*Pass Criteria*: all three checkers hold after their compares and every sequence assert holds. Enrolled in: `all`, `hosted`.
+*Pass Criteria*: all ten checkers hold after their compares and every sequence assert holds. Enrolled in: `all`, `hosted`.
 
 *Scope limit*: In the launch-gate leg `AVS_INTERRUPT` is recorded, not compared; on this design it
 shows `READBACK_OVERFLOW_INT` from the second reply of that frame meeting the full FIFO.
