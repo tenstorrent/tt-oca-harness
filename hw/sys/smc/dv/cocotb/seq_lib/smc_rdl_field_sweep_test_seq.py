@@ -56,14 +56,19 @@ WSTRB enables no lane:
 * CHIP_CONFIG (chip_config.adoc, every register `R`): each register reads its
   pre-write value after an all-ones write and after each of the four single-lane
   writes; VERSION_LO / VERSION_HI also read their documented 0x000100A0 /
-  0x00000000. CHIPLET_TYPE and LC_STATE are logged against their documented resets
-  and every BRESP is logged, not compared.
+  0x00000000. CHIPLET_TYPE and LC_STATE are logged against their documented resets.
 * NDMRESET_PROCESS (ndm_reset.adoc, `RW` 31:0): stores all ones and 0, and a
   0xA5 written in lane b alone changes only byte b.
 * NDMRESET_REQUEST / NDMRESET_CLUSTER_COUNT (`R`): unchanged by an all-ones
-  write and by 0xFF in each single lane; BRESP logged.
-* ISOLATE_REQ_SMC_REG: the zero-strobe write must answer B within the driver's
-  bound; BRESP and the value before and after are logged and not compared.
+  write and by 0xFF in each single lane.
+* ISOLATE_REQ_SMC_REG: the zero-strobe write must answer OKAY within the driver's
+  bound. reset_unit.rdl says it leaves the field unchanged, but the field is 0 here
+  and a written 1 clears it, so it reads 0 either way: the value is logged.
+
+Every write to a read-only register must answer OKAY: memmap.adoc, Generated
+Register Blocks, "A write to a read-only register ... answers `OKAY`". The
+zero-strobe write stays inside its block, and CHANGELOG.md says "Register blocks
+answer SLVERR only past their end".
 """
 
 from __future__ import annotations
@@ -617,9 +622,9 @@ class smc_rdl_field_sweep_test_seq(SmcCsrSeq):
     ) -> SmcSysAxiItem:
         """One SEP_IN access whose bound and outcome are recorded in `waits`.
 
-        `allow_error` tolerates a non-OKAY response so a BRESP the contract
-        leaves open is logged instead of compared; a missing response always
-        fails, since `allow_timeout` stays False.
+        `allow_error` hands a non-OKAY response back to the caller, which
+        compares it; a missing response always fails, since `allow_timeout`
+        stays False.
         """
         item = SmcSysAxiItem(f"{'rd' if data is None else 'wr'}_{name}")
         item.op = SmcSysAxiOp.READ if data is None else SmcSysAxiOp.WRITE
@@ -658,12 +663,21 @@ class smc_rdl_field_sweep_test_seq(SmcCsrSeq):
     async def _read(self, name: str, addr: int) -> int:
         return (await self._access(name, addr)).rdata
 
+    async def _write_okay(self, name: str, addr: int, data: int, wstrb: int) -> None:
+        """One recorded write inside a generated register block, which has to answer OKAY."""
+        item = await self._access(name, addr, data, wstrb=wstrb, allow_error=True)
+        assert item.resp_code == 0, (
+            f"{name} @ 0x{addr:08x}: a write of 0x{data:08x} with WSTRB 0x{wstrb:x} answered "
+            f"{_RESP_NAMES.get(item.resp_code, item.resp_code)}; a generated register block "
+            f"answers OKAY up to its end"
+        )
+
     async def _ro_write_unchanged(
         self, reg: RdlReg, tag: str, data: int, wstrb: int, pre: int
-    ) -> int:
-        """Write a read-only register, log the BRESP and require it reads `pre`."""
+    ) -> None:
+        """Write a read-only register; require OKAY and that it still reads `pre`."""
         name = reg.path.rsplit("/", 1)[-1]
-        w = await self._access(f"{name}:{tag}", reg.addr, data, wstrb=wstrb, allow_error=True)
+        await self._write_okay(f"{name}:{tag}", reg.addr, data, wstrb)
         self.write_groups += 1
         after = await self._read(f"{name}:{tag}_rb", reg.addr)
         assert after == pre, (
@@ -672,11 +686,6 @@ class smc_rdl_field_sweep_test_seq(SmcCsrSeq):
         )
         self.value_checks += 1
         self.strobe_compares += 1
-        return w.resp_code
-
-    @staticmethod
-    def _resp_list(codes: list[int]) -> str:
-        return ",".join(_RESP_NAMES.get(c, str(c)) for c in codes)
 
     async def _chip_config_legs(self) -> None:
         regs = [
@@ -684,14 +693,13 @@ class smc_rdl_field_sweep_test_seq(SmcCsrSeq):
             for n in ("VERSION_LO", "VERSION_HI", "CHIPLET_TYPE", "LC_STATE")
         ]
         pre: dict[str, int] = {}
-        bresp: list[int] = []
         start = self.strobe_compares
         reset: dict[str, int] = {}
         for reg in regs:
             name = reg.path.rsplit("/", 1)[-1]
             reset[name] = reg.reset_word
             pre[name] = await self._read(f"{name}:pre", reg.addr)
-            bresp.append(await self._ro_write_unchanged(reg, "ones", 0xFFFF_FFFF, 0xF, pre[name]))
+            await self._ro_write_unchanged(reg, "ones", 0xFFFF_FFFF, 0xF, pre[name])
         for name in _VERSION_REGS:
             assert pre[name] == reset[name], (
                 f"chip_config/{name}: reads 0x{pre[name]:08x}, its RDL reset is 0x{reset[name]:08x}"
@@ -702,35 +710,29 @@ class smc_rdl_field_sweep_test_seq(SmcCsrSeq):
         cocotb.log.info(
             "CHK-RDL-CHIPCFG-ALLONES: VERSION_LO=0x%08X VERSION_HI=0x%X CHIPLET_TYPE=pre(0x%X) "
             "LC_STATE=pre(0x%X) after 0xFFFFFFFF WSTRB 0xF; CHIPLET_TYPE doc reset 0x%X, LC_STATE "
-            "doc reset 0x%X (logged); BRESP logged %s",
+            "doc reset 0x%X (logged); each write answered OKAY",
             pre["VERSION_LO"],
             pre["VERSION_HI"],
             pre["CHIPLET_TYPE"],
             pre["LC_STATE"],
             _CHIPCFG_RESET_DOC["CHIPLET_TYPE"],
             _CHIPCFG_RESET_DOC["LC_STATE"],
-            self._resp_list(bresp),
         )
 
-        bresp = []
         start = self.strobe_compares
         for reg in regs:
             name = reg.path.rsplit("/", 1)[-1]
             for b in range(_LANES):
-                bresp.append(
-                    await self._ro_write_unchanged(
-                        reg, f"lane{b}", _LANE_ONES << (8 * b), 1 << b, pre[name]
-                    )
+                await self._ro_write_unchanged(
+                    reg, f"lane{b}", _LANE_ONES << (8 * b), 1 << b, pre[name]
                 )
         lanes = self.strobe_compares - start
         assert lanes == len(regs) * _LANES, f"{lanes} single-lane compares ran"
         self._mark("CHIPCFG-LANES", lanes)
         cocotb.log.info(
-            "CHK-RDL-CHIPCFG-LANES: %d/%d single-lane writes, readback == pre-write; BRESP "
-            "logged %s",
+            "CHK-RDL-CHIPCFG-LANES: %d/%d single-lane writes answered OKAY, readback == pre-write",
             lanes,
             len(regs) * _LANES,
-            self._resp_list(bresp),
         )
 
     async def _ndm_legs(self) -> None:
@@ -790,7 +792,6 @@ class smc_rdl_field_sweep_test_seq(SmcCsrSeq):
 
         start = self.strobe_compares
         unchanged: dict[str, int] = {}
-        bresp: list[int] = []
         for name in ("NDMRESET_REQUEST", "NDMRESET_CLUSTER_COUNT"):
             reg = rdl_register(f"smc_misc_wrap/ndm_reset/{name}")
             pre = await self._read(f"{name}:pre", reg.addr)
@@ -799,34 +800,27 @@ class smc_rdl_field_sweep_test_seq(SmcCsrSeq):
             ]
             unchanged[name] = 0
             for tag, data, wstrb in writes:
-                bresp.append(await self._ro_write_unchanged(reg, tag, data, wstrb, pre))
+                await self._ro_write_unchanged(reg, tag, data, wstrb, pre)
                 unchanged[name] += 1
             cocotb.log.info("%s pre-write value 0x%08x", name, pre)
         self._mark("NDM-RO", self.strobe_compares - start)
         cocotb.log.info(
-            "CHK-RDL-NDM-RO: REQUEST %d/5 unchanged, CLUSTER_COUNT %d/5 unchanged; BRESP logged %s",
+            "CHK-RDL-NDM-RO: REQUEST %d/5 unchanged, CLUSTER_COUNT %d/5 unchanged; each write "
+            "answered OKAY",
             unchanged["NDMRESET_REQUEST"],
             unchanged["NDMRESET_CLUSTER_COUNT"],
-            self._resp_list(bresp),
         )
 
     async def _isolate_zero_strobe(self) -> None:
         reg = rdl_register("smc_reset_unit/ISOLATE_REQ_SMC_REG")
         pre = await self._read("ISOLATE_REQ_SMC_REG:pre", reg.addr)
-        item = await self._access(
-            "ISOLATE_REQ_SMC_REG:zero_strobe",
-            reg.addr,
-            _ZERO_STROBE_WDATA,
-            wstrb=0,
-            allow_error=True,
-        )
+        await self._write_okay("ISOLATE_REQ_SMC_REG:zero_strobe", reg.addr, _ZERO_STROBE_WDATA, 0)
         self.zero_strobe_wait = self.waits[-1]
         post = await self._read("ISOLATE_REQ_SMC_REG:post", reg.addr)
         self._mark("ISO-ZERO-STROBE", 1)
         cocotb.log.info(
-            "CHK-RDL-ISO-ZERO-STROBE: wstrb=0 B received, BRESP=%s, ISOLATE_REQ_SMC_REG "
-            "pre=0x%X post=0x%X (observed only)",
-            _RESP_NAMES.get(item.resp_code, str(item.resp_code)),
+            "CHK-RDL-ISO-ZERO-STROBE: wstrb=0 write answered OKAY; ISOLATE_REQ_SMC_REG "
+            "pre=0x%X post=0x%X (values observed only)",
             pre,
             post,
         )
