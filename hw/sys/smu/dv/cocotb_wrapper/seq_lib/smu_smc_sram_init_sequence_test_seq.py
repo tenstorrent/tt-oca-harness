@@ -173,7 +173,7 @@ class smu_smc_sram_init_sequence_test_seq:
         sb.expect_eq(
             f"{boot}: no edge with smc_init_mem_done_o low and a core reset released, every "
             "zero-fill write edge with all four core resets asserted, and the first core release "
-            "at or after the done rise with done high and no zero-fill write after the rise",
+            "at or after the done rise with done high and no zero-fill write between the two",
             (
                 len(s.core_free_before_done),
                 s.sweep_edges > 0,

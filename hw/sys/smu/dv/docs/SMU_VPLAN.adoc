@@ -6595,7 +6595,7 @@ TDO-resolved checks run on cocotb only.
 |`CHK-BOOT-INIT-DONE-ONCE` |`smc_init_mem_done_o` rises once on the first cold boot, with scratchpad writes above 0 at the rise and none in the next 64 `clk_smu_i` cycles
 |`CHK-BOOT-INIT-BEFORE-FETCH` |the ROM read counter is 0 at the done rise and first increments after it
 |`CHK-BOOT-INIT-REARM` |after a second cold reset `smc_init_mem_done_o` rises a second time with a scratchpad write count above the count read during that reset
-|`CHK-BOOT-INIT-CORE-HOLD` |on both cold boots no edge has `smc_init_mem_done_o` low with a core reset released, every zero-fill write edge has all four core resets asserted, and the first core release comes at or after the done rise with the pin high and no zero-fill write after the rise (SMU-BOOT-HW-030)
+|`CHK-BOOT-INIT-CORE-HOLD` |on both cold boots no edge has `smc_init_mem_done_o` low with a core reset released, every zero-fill write edge has all four core resets asserted, and the first core release comes at or after the done rise with the pin high and no zero-fill write between the rise and that release (SMU-BOOT-HW-030)
 |`CHK-TIMEOUT-PATHS` |the sampler, the done-rise, ROM-read and core-release waits finish inside their bounds and no wait record shows an expiry
 |===
 

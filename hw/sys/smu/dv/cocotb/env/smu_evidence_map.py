@@ -4879,7 +4879,7 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "BOOT_INIT_CORE_HOLD",
             "on both cold boots all four SMC core resets stay asserted on every edge with "
             "smc_init_mem_done_o low and every zero-fill write edge, and the first core release "
-            "comes at or after the done rise with no zero-fill write after it (SMU-BOOT-HW-030)",
+            "comes at or after the done rise with no zero-fill write in between (SMU-BOOT-HW-030)",
         ),
         ("CHK-TIMEOUT-PATHS", "CHK_TIMEOUT_PATHS", "bounded done/ROM-read waits with last state"),
     ],
