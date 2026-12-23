@@ -89,12 +89,16 @@ ZEROER_CONTROL_SIZE = 8
 ZEROER_CONTROL_WAIT_CYCLES = 200
 FILTER_END_MAX = 0x00FF_FFFF_FFFF_FFFF
 
-EFUSE_IDLE = 0b01
+# efuse architecture.adoc, State Machine Architecture: an interface found in an encoding it does
+# not use returns to idle without a fuse command, completes with done 1 and status 1 and loads this
+# word. The document names no encoding, so the leaf takes them from a legal operation: the state
+# before the request is idle, and the 2-bit values the operation never shows are the unused ones.
 EFUSE_ERROR_DATA = 0xBADCAB1E
+EFUSE_STATE_VALUES = range(4)
+# zeroer.adoc, State Machine, gives the four encodings; every other 3-bit value is illegal.
 ZEROER_ERROR = 0b000
 ZEROER_IDLE = 0b001
 ZEROER_ILLEGAL_STATES = (0b011, 0b101, 0b110, 0b111)
-EFUSE_UNUSED_STATES = (0b00, 0b11)
 BLOCKS = ("program", "read", "zeroer")
 RECOVERY_ORDERS = (("legal", "clear"), ("clear", "legal"))
 _BOUND = 10_000
@@ -130,11 +134,16 @@ class smc_state_fault_inject_test_seq(SmcCsrSeq):
         self.seed = int(os.environ.get("RANDOM_SEED", "1"), 0)
         rng = random.Random(self.seed)
         self.block_order = rng.sample(BLOCKS, len(BLOCKS))
-        # Per eFuse block: (encoding injected idle, encoding injected live, idle first?).
-        self.efuse_cells: dict[str, tuple[int, int, bool]] = {}
+        # Per eFuse block: which unused encoding, lower (0) or higher (1), is injected idle and
+        # which live, and whether the idle one comes first. _efuse_cells turns the two indices
+        # into encodings once the baseline operation has shown the encodings in use.
+        self.efuse_draw: dict[str, tuple[int, int, bool]] = {}
         for kind in ("program", "read"):
-            idle, live = rng.sample(EFUSE_UNUSED_STATES, 2)
-            self.efuse_cells[kind] = (idle, live, rng.random() < 0.5)
+            idle, live = rng.sample((0, 1), 2)
+            self.efuse_draw[kind] = (idle, live, rng.random() < 0.5)
+        self.efuse_cells: dict[str, tuple[int, int, bool]] = {}
+        self.efuse_idle: dict[str, int] = {}
+        self.efuse_used: dict[str, set[int]] = {}
         # The live injection offset is a fraction of the measured request window, resolved once
         # the baseline operation has been timed (see _live_offset).
         self.offset_fraction = {kind: rng.random() for kind in ("program", "read")}
@@ -160,13 +169,14 @@ class smc_state_fault_inject_test_seq(SmcCsrSeq):
         self.valid_cycles: dict[str, int] = {}
         self.offsets: dict[str, int] = {}
         cocotb.log.info(
-            "RAND-SEED: %d; RAND-DRAW: block order %s; eFuse (idle, live, idle first) program=%s "
-            "read=%s; live offset fractions program=%.3f read=%.3f; read recovery order %s; "
+            "RAND-SEED: %d; RAND-DRAW: block order %s; eFuse unused-encoding index (idle, live, "
+            "idle first) program=%s read=%s; live offset fractions program=%.3f read=%.3f; "
+            "read recovery order %s; "
             "zeroer order %s",
             self.seed,
             self.block_order,
-            self.efuse_cells["program"],
-            self.efuse_cells["read"],
+            self.efuse_draw["program"],
+            self.efuse_draw["read"],
             self.offset_fraction["program"],
             self.offset_fraction["read"],
             {k: "->".join(v) for k, v in self.recovery.items()},
@@ -188,14 +198,49 @@ class smc_state_fault_inject_test_seq(SmcCsrSeq):
         )
         return offset
 
+    def _efuse_cells(self, kind: str) -> tuple[int, int, bool]:
+        """The drawn cells as encodings: the values the baseline operation did not show."""
+        unused = [v for v in EFUSE_STATE_VALUES if v not in self.efuse_used[kind]]
+        assert len(unused) == 2, (
+            f"{kind}: the legal operation showed states {sorted(self.efuse_used[kind])}, so the "
+            f"walk has {len(unused)} unused encodings to inject and needs two"
+        )
+        idle, live, first = self.efuse_draw[kind]
+        self.efuse_cells[kind] = (unused[idle], unused[live], first)
+        cocotb.log.info(
+            "RAND-DRAW: %s idle state %s, unused encodings %s; injected idle %s, live %s, %s first",
+            kind,
+            f"{self.efuse_idle[kind]:02b}",
+            [f"{v:02b}" for v in unused],
+            f"{unused[idle]:02b}",
+            f"{unused[live]:02b}",
+            "idle" if first else "live",
+        )
+        return self.efuse_cells[kind]
+
     async def _watch_valid(self, kind: str, label: str) -> int:
-        """Count the clk_smc_i rises at which the ``kind`` request valid reads 1 in one op."""
+        """Count the clk_smc_i rises at which the ``kind`` request valid reads 1 in one op.
+
+        Also records the state before the request, which is the idle state, and every state the
+        operation shows.
+        """
         signal = getattr(cocotb.top, f"tb_efuse_{kind}_req_valid")
+        state = getattr(cocotb.top, f"tb_efuse_{kind}_state")
+        used: set[int] = set()
+        self.efuse_used[kind] = used
         seen = 0
         for _ in range(_BOUND):
             await RisingEdge(cocotb.top.clk_smc_i)
             await ReadOnly()
             assert signal.value.is_resolvable, f"{label}: request valid sampled X/Z"
+            assert state.value.is_resolvable, f"{label}: state sampled X/Z"
+            if not used:
+                assert int(signal.value) == 0, f"{label}: a request is already outstanding"
+                assert int(getattr(cocotb.top, f"tb_efuse_{kind}_busy").value) == 0, (
+                    f"{label}: the interface is busy before the legal operation"
+                )
+                self.efuse_idle[kind] = int(state.value)
+            used.add(int(state.value))
             if int(signal.value):
                 seen += 1
             elif seen:
@@ -251,8 +296,9 @@ class smc_state_fault_inject_test_seq(SmcCsrSeq):
         inject_enable.value = 0
         await RisingEdge(dut.clk_smc_i)
         await ReadOnly()
-        assert int(state.value) == EFUSE_IDLE, (
-            f"{kind}: illegal state {encoding:02b} did not recover to IDLE; state={state.value}"
+        assert int(state.value) == self.efuse_idle[kind], (
+            f"{kind}: illegal state {encoding:02b} did not return to the idle state "
+            f"{self.efuse_idle[kind]:02b}; state={state.value}"
         )
         assert int(request.value) == 0, f"{kind}: recovery exposed request valid"
         assert int(getattr(dut, f"tb_efuse_{kind}_busy").value) == 0
@@ -329,7 +375,7 @@ class smc_state_fault_inject_test_seq(SmcCsrSeq):
         prior = int(dut.tb_efuse_program_readback.value)
         assert prior != EFUSE_ERROR_DATA, "program baseline already equals illegal-state sentinel"
 
-        idle, live, idle_first = self.efuse_cells["program"]
+        idle, live, idle_first = self._efuse_cells("program")
         legs = [
             (self._program_idle_injection, idle),
             (self._program_live_injection, live),
@@ -367,10 +413,10 @@ class smc_state_fault_inject_test_seq(SmcCsrSeq):
     async def _read_refused(self, label: str) -> None:
         """A start the interface refuses: no command issues and done stays set.
 
-        The read interface answers a secure-test-mode start from IDLE in one
-        cycle with read_error set, the return data cleared and read_done left
-        at 1 (efuse_read_interface.sv, ST_READ_IDLE refused branch), so there
-        is no done-low window to wait for.
+        efuse_interface_ctrl.rdl, EFUSE_READ_CTRL: a refused request issues no
+        command and completes at once with read_done 1 and read_status 1, and
+        leaves a read_done that was set as it is, so there is no done-low
+        window to wait for.
         """
         dut = cocotb.top
         await self.csr_write(f"{label}_GO", READ_CTRL, READ_GO | READ_EN)
@@ -429,7 +475,7 @@ class smc_state_fault_inject_test_seq(SmcCsrSeq):
         prior = int(dut.tb_efuse_readback.value)
         assert prior != EFUSE_ERROR_DATA, "read baseline already equals illegal-state sentinel"
 
-        idle, live, idle_first = self.efuse_cells["read"]
+        idle, live, idle_first = self._efuse_cells("read")
         legs = [(self._read_idle_injection, idle), (self._read_live_injection, live)]
         for leg, encoding in legs if idle_first else reversed(legs):
             await leg(encoding)
@@ -785,7 +831,8 @@ class smc_state_fault_inject_test_seq(SmcCsrSeq):
             f"Zeroer live legs run: {self.zeroer_live_seen}"
         )
         cocotb.log.info(
-            "CHK-STATE-FAULT PASS: eFuse 00/11 suppressed the request, failed closed with "
+            "CHK-STATE-FAULT PASS: both unused encodings of each eFuse interface suppressed the "
+            "request, returned to the state seen before the legal operation, failed closed with "
             "done/status set in the CSR and the sentinel read-back, then completed a legal "
             "operation; read error sources set status; Zeroer 011/101/110/111 each entered the "
             "absorbing error state from IDLE, reported busy over the CSR, ignored the CTRL_STATUS "

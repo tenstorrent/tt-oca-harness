@@ -32721,7 +32721,8 @@ traffic
 `smoke`; `timeout_sec` 1800; tags `ci`; seed 1, `reseed` 3; tool Verilator (cocotb).
 
 *Randomization*: RAND-REP; the seed draws the order of the three blocks (program, read, zeroer);
-for each eFuse interface which of its two unused encodings (`0b00`, `0b11`) is forced with no
+for each eFuse interface which of its two unused encodings (the 2-bit values its baseline
+operation never shows, `0b00` and `0b11`) is forced with no
 request outstanding and which concurrently with a live operation, and which of the two comes
 first; the injection cycle of the live corruption, an offset inside the request window the
 baseline operation measured (the cycles `tb_efuse_*_req_valid` stays high, so the corruption
@@ -32748,7 +32749,10 @@ carries the drawn order); 3 seeds per regression (`reseed = 3`).
 * Directed fault injection into two state machines: the eFuse interface
   controller's program and read FSMs, and the Zeroer FSM.
 * eFuse: both unused 2-bit encodings (`0b00` and `0b11`) are injected, on the
-  program path and the read path independently; per interface the seed assigns
+  program path and the read path independently. No document gives the encodings,
+  so the leaf reads them from the legal baseline operation of each interface: the
+  state before the request is idle, and the values the operation never shows are
+  the unused ones; per interface the seed assigns
   one encoding to the idle injection and the other to the live one, and draws
   which of the two comes first.
 * The same-cycle claim is the point of the live case -- the drawn live encoding
@@ -32757,8 +32761,9 @@ carries the drawn order); 3 seeds per regression (`reseed = 3`).
   asserts the request line is suppressed in that same cycle rather than one
   cycle later.
 * Recovery is scored, not just entry: after injection the FSM must return to
-  `IDLE` with request low, busy low, done high and error high, and the program
-  read-back must read the `0xBADCAB1E` illegal-state sentinel.
+  the idle state the baseline showed, with request low, busy low, done high and
+  error high, and the read-back must read the `0xBADCAB1E` illegal-state sentinel
+  (`hw/ip/efuse/doc/architecture.adoc`, State Machine Architecture).
 * Non-vacuity is a real baseline: a legal program runs first and the sequence
   asserts its read-back does *not* already equal the sentinel, so the
   post-injection compare could have failed.
