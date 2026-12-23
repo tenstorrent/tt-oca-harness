@@ -5619,8 +5619,8 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-WR-W-FIRST",
             "CHK-WR-W-FIRST",
-            "a single-beat write at M whose W beat is accepted before AW gets exactly one B, "
-            "DECERR with BID 0x5A, and no second B within 2000 cycles",
+            "a single-beat write at M whose W beat is offered before AW gets exactly one B after "
+            "both handshakes, DECERR with BID 0x5A, and no second B within 2000 cycles",
         ),
         (
             "CHK-WR-BURST",
