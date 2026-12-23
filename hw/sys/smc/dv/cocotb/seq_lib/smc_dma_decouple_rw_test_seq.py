@@ -66,9 +66,10 @@ intact and put one AW per write burst on SYS_OUT, all inside its destination.
 runs from a source 3 bytes into a bus word to a destination 5 bytes in, so both
 ends of the row are partial words. It must arrive intact, and the bytes either
 side must stay untouched. A second descriptor is offered while a 128-row
-transfer is held up by a stalled SYS_OUT: by its submit an ARVALID must have
-been seen waiting at the boundary, and by the end an AWVALID and a WVALID too.
-It must get a higher id, and both must complete with their own data. Writes of 0 to the read-triggered
+transfer is held up by a stalled SYS_OUT: an ARVALID must be seen waiting at
+the boundary during the submit access itself, and by the end of the transfer an
+AWVALID and a WVALID must have waited too. It must get a higher id, and both
+must complete with their own data. Writes of 0 to the read-triggered
 `NEXT_ID_2..14` registers must start nothing.
 
 `CONFIG` is restored to its reset and read back at the end. The leaf writes no
@@ -530,16 +531,18 @@ class smc_dma_decouple_rw_test_seq(SmcCsrSeq):
                 dst_stride=0,
                 rows=1,
             )
+            ar_before = watch.stalls["ar"]
             second = await self._submit("QSTALL1")
-            ar_by_submit = watch.stalls["ar"]
+            ar_in_submit = watch.stalls["ar"] - ar_before
             await self._require_in_flight("QSTALL", baseline)
             await self._await_done(baseline + 2, "QSTALL", polls=_BP_DONE_POLLS)
         finally:
             responder.disable_backpressure()
             stalls = watch.stop()
-        assert ar_by_submit > 0, (
-            "[QSTALL] no SYS_OUT cycle had ARVALID high with ARREADY low by the second "
-            "submit, so the second descriptor was not queued behind a stalled transfer"
+        assert ar_in_submit > 0, (
+            f"[QSTALL] no SYS_OUT cycle had ARVALID high with ARREADY low during the second "
+            f"submit ({ar_before} before it), so the second descriptor was not queued behind "
+            f"a stalled transfer"
         )
         idle = [channel for channel, count in stalls.items() if not count]
         assert not idle, f"[QSTALL] channels {idle} never stalled at SYS_OUT ({stalls})"
@@ -549,7 +552,7 @@ class smc_dma_decouple_rw_test_seq(SmcCsrSeq):
             assert got == row, f"[QSTALL0] row {index} holds {got.hex()}, source {row.hex()}"
         got = responder.read(_QUEUE_DST[0], _ROW_BYTES)
         assert got == _ROWS[0], f"[QSTALL1] destination holds {got.hex()}"
-        self.queued_under_stall = {**stalls, "ar_by_submit": ar_by_submit}
+        self.queued_under_stall = {**stalls, "ar_in_submit": ar_in_submit}
 
     async def _next_id_writes(self) -> None:
         """Writes to the read-triggered NEXT_ID registers start nothing."""
@@ -725,11 +728,11 @@ class smc_dma_decouple_rw_test_seq(SmcCsrSeq):
             "CHK-DMA-UNALIGNED-QUEUED: a %d-byte row from a source 3 bytes and to a "
             "destination 5 bytes into a bus word arrived intact with the bytes either side "
             "untouched; a descriptor submitted while a 128-row transfer was stalled at SYS_OUT "
-            "(ARVALID waited %d cycles by that submit; ar/aw/w waited %d/%d/%d in all), DONE "
+            "(ARVALID waited %d cycles during that submit; ar/aw/w %d/%d/%d in all), DONE "
             "unchanged after that submit, got a higher id and both completed with their own "
             "data; writes of 0 to NEXT_ID_2..14 started nothing",
             _UNALIGNED_BYTES,
-            self.queued_under_stall["ar_by_submit"],
+            self.queued_under_stall["ar_in_submit"],
             self.queued_under_stall["ar"],
             self.queued_under_stall["aw"],
             self.queued_under_stall["w"],
