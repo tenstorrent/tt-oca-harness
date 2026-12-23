@@ -21,9 +21,10 @@ class smc_smbus_alert_suspend_test(smc_base_test):
         "CHK-SMBUS-ALERT-SUS-ARA",
         "CHK-SMBUS-ALERT-SUS-BASIC",
         "CHK-SMBUS-ALERT-SUS-CLR",
+        "CHK-SMBUS-ALERT-SUS-HOST-SMBSUS",
         "CHK-SMBUS-ALERT-SUS-SUSPEND",
     )
-    min_evidence = 5
+    min_evidence = 6
 
     auto_protocol_vip = False
 

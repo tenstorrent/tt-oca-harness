@@ -275,6 +275,8 @@
 `SMC_TB_IN(logic, tb_mem_repair_abort)
 `SMC_TB_IN(logic, tb_mbist_abort)
 `SMC_TB_OUT(logic [16:0], tb_avsbus_cur_state_debug)
+// CPU scratch RAM zero-fill FSM state (dfd.adoc debug-bus lane 9 [5:3]).
+`SMC_TB_OUT(logic [2:0], tb_cpu_mem_zero_state)
 // Sideband pad observe/drive (U4-4/5): AVS clk/mdata observe, sdata inject,
 // OCTS sync/credit observe + dual-chiplet secondary inject (U4-5).
 `SMC_TB_OUT(logic, tb_avs_clk_from_dut)

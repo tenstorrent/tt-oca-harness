@@ -297,6 +297,15 @@ class smc_smbus_alert_suspend_test_seq(SmcCsrSeq):
             _TARGET_IDX,
             want_set=I2C_SMBUS_STATUS_SMBSUS,
         )
+        # i2c index.adoc: the padring ties the suspend input of a controller instance high,
+        # "also while the instance drives that pad low", so "SMBUS_STATUS.SMBSUS therefore
+        # reads 0 on a controller instance".
+        host_st = self._addr("SMC_TOP_SMC_I2C_WRAP_I2C_SMBUS_STATUS_BASE_ADDR", _HOST_IDX)
+        host_sus = await self.csr_read("HOST_SUS_ST", host_st)
+        assert not host_sus & I2C_SMBUS_STATUS_SMBSUS, (
+            f"host I2C{_HOST_IDX} SMBUS_STATUS=0x{host_sus:08x} reads SMBSUS while it drives "
+            "suspend; a controller instance reads 0 (i2c index.adoc)"
+        )
         await self.csr_write(
             "I2C1_SUS_DEASSERT",
             self._addr("SMC_TOP_SMC_I2C_WRAP_I2C_SMBUS_CTRL_BASE_ADDR", _HOST_IDX),
@@ -307,8 +316,19 @@ class smc_smbus_alert_suspend_test_seq(SmcCsrSeq):
             _TARGET_IDX,
             want_clear=I2C_SMBUS_STATUS_SMBSUS,
         )
+        host_rel = await self.csr_read("HOST_SUS_CLR", host_st)
+        assert not host_rel & I2C_SMBUS_STATUS_SMBSUS, (
+            f"host I2C{_HOST_IDX} SMBUS_STATUS=0x{host_rel:08x} reads SMBSUS after the release"
+        )
         self.suspend_ok = True
         cocotb.log.info("CHK-SMBUS-ALERT-SUS-SUSPEND: target STATUS follows host SMBSUS")
+        cocotb.log.info(
+            "CHK-SMBUS-ALERT-SUS-HOST-SMBSUS: host I2C%d SMBUS_STATUS read 0x%08x while it drove "
+            "suspend and 0x%08x after the release, SMBSUS 0 in both (controller instance)",
+            _HOST_IDX,
+            host_sus,
+            host_rel,
+        )
         cocotb.log.info(
             "CHK-SMBUS-ALERT-SUS-BASIC: alert=%s ara=%s clr=%s sus=%s",
             self.alert_seen,
