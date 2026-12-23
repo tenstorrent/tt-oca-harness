@@ -1,14 +1,17 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
-"""Cold boot chain ordering on one timeline: power-good, fuse sense, cluster release, first fetch.
+"""Cold boot chain ordering on one timeline: power-good, fuse sense, core release, first fetch.
 
-``cpu.adoc`` (Memory Repair, Boot Sequence Integration) orders the cold boot:
-power-on reset deasserts and eFuse sensing begins, ``smc_fuse_sense_done_o``
-triggers repair, MBIST follows, and "the CPU cluster reset releases after both
-repair and MBIST complete"; ``rom.adoc`` pins the cold-reset CPU vector at
-``0xC004_0000``; ``cpu.adoc`` (CPU AXI Isolation) states the boundary
-"self-isolates on cold boot, releasing only once SRAM initialization completes
-and the cores and uncore are out of reset".
+``clk_rst.adoc`` (Reset Architecture): ``powergood_stable`` "holds the cold-reset extender" and
+the "filtered and extended cold reset feeds primary reset"; ``smu-smc.adoc``: "Fuse sensing
+happens once per cold boot, when the eFuse controller's primary reset is released". So power-good
+is stable before fuse sensing starts, and before it completes. ``clk_rst.adoc``: the warm reset is the AND of the watchdog reset, the
+primary reset and the fuse reset, "which the eFuse wrapper releases once fuse sensing completes
+and any boot stall ends"; ``cpu.adoc`` has the cores held in reset while the warm reset is
+asserted, so fuse sensing completes before the core reset releases. ``rom.adoc`` pins the
+cold-reset CPU vector at ``0xC004_0000``. ``cpu.adoc`` (cluster boundary isolation): "The
+boundary also self-isolates on cold boot, releasing four cycles after SRAM initialization
+completes and the uncore is out of reset."
 
 A second cold reset is driven through the reset agent (power-good dropped and
 restored, cold pin asserted and released) while a monitor samples every
@@ -16,7 +19,8 @@ restored, cold pin asserted and released) while a monitor samples every
 observable reaches its boot level:
 
 * ``powergood_stable_o`` = 1, ``smc_fuse_sense_done_o`` = 1, ``smc_init_mem_done_o`` = 1,
-  core 0 ``tb_cpu_core_reset_n`` = 1, cluster ``tb_cpu_cluster_isolate`` = 0,
+  core 0 ``tb_cpu_core_reset_n`` = 1, cluster ``tb_cpu_uncore_reset_n`` = 1,
+  cluster ``tb_cpu_cluster_isolate`` = 0,
   and the first retired hart-0 instruction with its PC, taken from
   ``tb_cpu_trace_valid_unmasked`` / ``tb_cpu_trace_pc_unmasked``: the retire
   record without the core-reset mask the other trace probes carry, so a retire
@@ -27,15 +31,16 @@ observable reaches its boot level:
 
 Every observable is first required at its reset level, so each recorded rise
 is a bring-up event of this reset and not a stale level. The ordering asserts
-are strict inequalities between those cycle stamps; the first fetch PC is
-compared against the specification's vector, not against the CPU_CTRL reset
-value the DUT reads back.
+compare those cycle stamps; the first fetch PC is compared against the
+specification's vector, not against the CPU_CTRL reset value the DUT reads
+back. No document orders the isolation release against the core reset release
+(``cpu.adoc``: a core held in reset does not isolate the boundary), so that
+distance is recorded as ``OBS-COLD-BOOT-ISOLATION-DISTANCE`` and not graded.
 
 What this bench cannot show is named and left open: ``smc_disable_sram_auto_init_i``
 is tied high in ``tb_top`` so the automatic SRAM zeroing never runs
-(``smc_init_mem_done_o`` rises two ``clk_smc_i`` edges after the fuse reset releases), the repair
-and MBIST done inputs are tied high (no repair engine to observe), and the
-uncore reset has no separate probe.
+(``smc_init_mem_done_o`` reports the bypass), and the repair and MBIST done
+inputs are tied high (no repair engine to observe).
 """
 
 from __future__ import annotations
@@ -48,6 +53,9 @@ from .smc_reset_seq_base import SmcResetSeqBase
 
 # rom.adoc: "The cold-reset CPU vector is 0xC004_0000".
 SPEC_ROM_RESET_VECTOR = 0xC004_0000
+# cpu.adoc: the boundary releases "four cycles after SRAM initialization
+# completes and the uncore is out of reset".
+ISOLATE_RELEASE_CYCLES = 4
 # Cycles the cold pin is held asserted after power-good returns, mirroring the
 # bring-up in smc_base_test (10 clk_ref_i cycles).
 POWERGOOD_TO_COLD_RELEASE_REF_CYCLES = 10
@@ -65,6 +73,7 @@ _BOOT_EVENTS = {
     "fuse_sense_done": ("smc_fuse_sense_done_o", 1),
     "init_mem_done": ("smc_init_mem_done_o", 1),
     "core_reset_release": ("tb_cpu_core_reset_n", 1),
+    "uncore_reset_release": ("tb_cpu_uncore_reset_n", 1),
     "isolate_release": ("tb_cpu_cluster_isolate", 0),
 }
 
@@ -156,6 +165,8 @@ class smc_cold_boot_chain_order_test_seq(SmcResetSeqBase):
             f"of the cold release; stamps {self.stamps}"
         )
         s = self.stamps
+        # clk_rst.adoc and smu-smc.adoc: power-good holds the cold-reset extender, the
+        # extended cold reset feeds the primary reset, and sensing starts on its release.
         assert s["powergood_stable"] < s["fuse_sense_done"], (
             f"fuse sense completed (cycle {s['fuse_sense_done']}) before power-good was stable "
             f"(cycle {s['powergood_stable']})"
@@ -174,26 +185,29 @@ class smc_cold_boot_chain_order_test_seq(SmcResetSeqBase):
         assert pc == SPEC_ROM_RESET_VECTOR, (
             f"first retired PC 0x{pc:x} is not the cold-reset ROM vector 0x{SPEC_ROM_RESET_VECTOR:x}"
         )
-        assert s["isolate_release"] > s["init_mem_done"], (
-            f"cluster isolation released (cycle {s['isolate_release']}) no later than "
-            f"smc_init_mem_done_o rose (cycle {s['init_mem_done']})"
-        )
-        assert s["isolate_release"] > s["core_reset_release"], (
-            f"cluster isolation released (cycle {s['isolate_release']}) no later than the core "
-            f"reset (cycle {s['core_reset_release']})"
+        boundary_ready = max(s["init_mem_done"], s["uncore_reset_release"])
+        isolate_after = s["isolate_release"] - boundary_ready
+        assert isolate_after == ISOLATE_RELEASE_CYCLES, (
+            f"cluster isolation released (cycle {s['isolate_release']}) {isolate_after} cycles "
+            f"after the later of smc_init_mem_done_o (cycle {s['init_mem_done']}) and the uncore "
+            f"reset release (cycle {s['uncore_reset_release']}), expected {ISOLATE_RELEASE_CYCLES}"
         )
 
         cocotb.log.info(
             "CHK-COLD-BOOT-ORDER: clk_smc_i cycle stamps after power-good return: "
             "powergood_stable=%d < fuse_sense_done=%d < core_reset_release=%d <= first_fetch=%d "
-            "(PC 0x%x == ROM vector 0x%x); init_mem_done=%d",
+            "(PC 0x%x == ROM vector 0x%x)",
             s["powergood_stable"],
             s["fuse_sense_done"],
             s["core_reset_release"],
             self.first_fetch_cycle,
             pc,
             SPEC_ROM_RESET_VECTOR,
-            s["init_mem_done"],
+        )
+        cocotb.log.info(
+            "OBS-COLD-BOOT-ISOLATION-DISTANCE: isolation release %d cycles after the core reset "
+            "release; no document orders the pair, not graded",
+            s["isolate_release"] - s["core_reset_release"],
         )
         cocotb.log.info(
             "CHK-COLD-BOOT-FIRST-FETCH-AT-ROM-VECTOR: hart 0 first retired PC 0x%x at cycle %d, "
@@ -204,19 +218,24 @@ class smc_cold_boot_chain_order_test_seq(SmcResetSeqBase):
         )
         cocotb.log.info(
             "CHK-CLUSTER-SELF-ISOLATED-AT-COLD-BOOT: tb_cpu_cluster_isolate read 1 while the cold "
-            "pin was held and released at cycle %d, after smc_init_mem_done_o (cycle %d) and the core "
-            "reset release (cycle %d)",
+            "pin was held and released at cycle %d, %d cycles after the later of smc_init_mem_done_o "
+            "(cycle %d) and the uncore reset release (cycle %d)",
             s["isolate_release"],
+            isolate_after,
             s["init_mem_done"],
-            s["core_reset_release"],
+            s["uncore_reset_release"],
         )
         cocotb.log.info(
             "CHK-COLD-BOOT-NOT-CLOSED: sram-auto-init-runs (smc_disable_sram_auto_init_i tied 1 in "
-            "tb_top, smc_init_mem_done_o rose %d cycle(s) after core reset release), "
-            "repair-triggered-by-fuse-sense-done and the repair/MBIST steps (mem_repair_done_i / "
-            "mbist_done_i tied 1, no engine to observe), release-requires-uncore-out-of-reset (no "
-            "separate uncore reset probe)",
-            s["init_mem_done"] - s["core_reset_release"],
+            "tb_top), repair-triggered-by-fuse-sense-done and the repair/MBIST steps "
+            "(mem_repair_done_i / mbist_done_i tied 1, no engine to observe), which of SRAM "
+            "initialization and the uncore reset holds the isolation (only the later one, %s, "
+            "is seen to do so in this order)",
+            "smc_init_mem_done_o"
+            if s["init_mem_done"] > s["uncore_reset_release"]
+            else "the uncore reset"
+            if s["uncore_reset_release"] > s["init_mem_done"]
+            else "both in the same cycle",
         )
         for line in self._timeout_paths:
             cocotb.log.info("CHK-TIMEOUT-PATHS: %s", line)

@@ -3,13 +3,14 @@
 """Cold boot chain runs in order and the cluster self-isolates until it is ready.
 
 Closes the observable cells of INT-POR-BOOT, SMC-CLUSTER-ISO.S6 and
-SMC-CLUSTER-ISO.S7 (cpu.adoc: Memory Repair, CPU AXI Isolation;
+SMC-CLUSTER-ISO.S7 (cpu.adoc: cluster boundary isolation;
 rom.adoc: Boot ROM; clk_rst.adoc: Reset Architecture): a second cold reset is
 driven through the reset agent and every boundary observable is stamped on one
-clk_smc_i timeline -- power-good stable before fuse sense, fuse sense before
-the core reset release, the first retired instruction at the specified ROM
-vector, and cluster isolation held from the cold pin until after both
-smc_init_mem_done_o and the core reset release. SMC-MEMREPAIR.S1 and
+clk_smc_i timeline -- power-good stable before the end of fuse sensing (its
+order follows from clk_rst.adoc and the bring-up text of smu-smc.adoc), fuse
+sense before the core reset release, the first retired instruction at the specified ROM vector, and cluster isolation held
+from the cold pin until four cycles after the later of smc_init_mem_done_o and
+the uncore reset release. SMC-MEMREPAIR.S1 and
 SMC-SRAM-INIT.S1 are not closed: this bench ties the repair/MBIST done inputs
 and smc_disable_sram_auto_init_i, so neither engine runs.
 

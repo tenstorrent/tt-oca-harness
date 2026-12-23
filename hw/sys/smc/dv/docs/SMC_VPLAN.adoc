@@ -1276,7 +1276,7 @@ copy after an errored DMA burst completing byte-exact, and leave the recovery ac
 |===
 |Testcase |Phase |Objective
 |`smc_cg_dft_reset_bringup_test` |1 |LIVE/CONNECTIVITY DFT test_en_i bypass, and the Zeroer clocks free-running under the primary reset with the gating enable at its reset value.
-|`smc_cold_boot_chain_order_test` |3 |Power-good, fuse sense, core reset release, the ROM vector and cluster isolation are ordered across a second cold reset.
+|`smc_cold_boot_chain_order_test` |3 |Power-good is stable before fuse sense completes, fuse sense precedes the core reset release, the first retired PC is the ROM vector, and cluster isolation releases four cycles after SRAM initialization and the uncore reset release, on a second cold reset.
 |`smc_primary_reset_scope_test` |3 |The cool pin asserts the primary reset and the cores and peripheral controllers stay held across the whole asserted window.
 |`smc_primary_reset_inflight_links_test` |3 |The cool pin, the JTAG cool override and the FLR timed cool reset assert the primary reset with accesses pending on every steerable AXI link: no response without a request, VALIDs low while the reset is asserted, and a fresh access on each link after the release.
 |`smc_warm_reset_inflight_links_test` |3 |The watchdog reset input and the JTAG warm override assert only the warm reset with accesses pending on every steerable AXI link: cores and uncore held, no drain, control and fabric registers kept, the warm scratch register reset, the cluster-side VALIDs under the uncore hold observed rather than required low, a fresh access on each link after the release, the armed watchdog asserting the warm reset at its second stage, and hart 0 starting at its `RESET_VECTOR[0]` after every release of its core reset.
@@ -18902,15 +18902,17 @@ Drive `smc_uart_fifo_basic_trigger_reset_test_seq`. Each checker below is a name
 *Randomization*: RAND-NONE: directed, every stimulus value is pinned by the entry and the sequence
 draws nothing from the seed.
 
-*Objective*: On a second cold reset, power-good is stable before fuse sense completes, fuse sense completes before the core reset releases, the first retired instruction sits at the specified ROM vector, and cluster isolation is held past both `smc_init_mem_done_o` and the core reset release.
+*Objective*: On a second cold reset, power-good is stable before fuse sense completes, fuse sense completes before the core reset releases, the first retired instruction sits at the specified ROM vector, and cluster isolation releases four cycles after the later of `smc_init_mem_done_o` and the uncore reset release.
 
 *Test Coverage*:
 
-* Every observable -- `powergood_stable_o`, `smc_fuse_sense_done_o`, `smc_init_mem_done_o`, core 0 `tb_cpu_core_reset_n`, cluster `tb_cpu_cluster_isolate` -- is first required at its reset level while the cold pin is held, within a bound. Each recorded rise is therefore a bring-up event of this reset and not a stale level left from the initial bring-up.
-* All stamps come from one `clk_smc_i` timeline taken by a single monitor, and the ordering claims are strict inequalities between those stamps; each observable is required resolvable at every sample.
+* Every observable -- `powergood_stable_o`, `smc_fuse_sense_done_o`, `smc_init_mem_done_o`, core 0 `tb_cpu_core_reset_n`, cluster `tb_cpu_uncore_reset_n` and `tb_cpu_cluster_isolate` -- is first required at its reset level while the cold pin is held, within a bound. Each recorded rise is therefore a bring-up event of this reset and not a stale level left from the initial bring-up.
+* All stamps come from one `clk_smc_i` timeline taken by a single monitor, and the ordering claims compare those stamps; each observable is required resolvable at every sample.
+* `clk_rst.adoc`: `powergood_stable` holds the cold-reset extender, and the filtered and extended cold reset feeds the primary reset. `smu-smc.adoc`: fuse sensing starts when the eFuse controller's primary reset is released. Power-good is therefore stable before sensing starts, and before it completes.
+* `clk_rst.adoc` (Reset Architecture): the warm reset waits for the fuse reset, which releases once fuse sensing completes, and `cpu.adoc` holds the cores in reset while the warm reset is asserted. `cpu.adoc` (cluster boundary isolation): the boundary self-isolates on cold boot, "releasing four cycles after SRAM initialization completes and the uncore is out of reset".
 * The first retired PC is compared against the vector `rom.adoc` pins, not against the `CPU_CTRL` reset value the DUT reads back.
 * The two bounded reset legs are scoreboard `WAIT_STATE` handshakes carrying exact expected levels, and the leaf requires the scoreboard to have booked at least two of them, so an expired bound raises there with the last observed state.
-* What this bench cannot show is named and left open: the automatic SRAM zeroing never runs (`smc_disable_sram_auto_init_i` is tied high in `tb_top`, so `smc_init_mem_done_o` rises two `clk_smc_i` edges after the fuse reset releases), the repair and MBIST done inputs are tied high so there is no engine to observe, and the uncore reset has no separate probe.
+* What this bench cannot show is named and left open: the automatic SRAM zeroing never runs (`smc_disable_sram_auto_init_i` is tied high in `tb_top`, so `smc_init_mem_done_o` reports the bypass), and the repair and MBIST done inputs are tied high so there is no engine to observe.
 
 *Test Procedure*:
 
@@ -18926,20 +18928,22 @@ draws nothing from the seed.
 [cols="1,2",options="header",]
 |===
 |Checker |Description
-|`CHK-COLD-BOOT-ORDER` |`powergood_stable` < `fuse_sense_done` < `core_reset_release` <= first retired instruction, as strict inequalities between cycle stamps on one `clk_smc_i` timeline. The retire stamp is taken from `tb_cpu_trace_valid_unmasked`, the retire record without the core-reset mask, so a retire during reset would be stamped before the release and fail the compare; any observable that never reached its boot level inside the bound raises first
+|`CHK-COLD-BOOT-ORDER` |`powergood_stable` < `fuse_sense_done` < `core_reset_release` <= first retired instruction, as compares between cycle stamps on one `clk_smc_i` timeline. The retire stamp is taken from `tb_cpu_trace_valid_unmasked`, the retire record without the core-reset mask, so a retire during reset would be stamped before the release and fail the compare; any observable that never reached its boot level inside the bound raises first
 |`CHK-COLD-BOOT-FIRST-FETCH-AT-ROM-VECTOR` |The first retired hart-0 PC (`tb_cpu_trace_pc_unmasked`) equals the cold-reset ROM vector `rom.adoc` pins, and the retire, stamped from the unmasked probe, happened no earlier than the core reset release
-|`CHK-CLUSTER-SELF-ISOLATED-AT-COLD-BOOT` |`tb_cpu_cluster_isolate` read 1 while the cold pin was held and released strictly after both `smc_init_mem_done_o` rose and the core reset released
-|`CHK-COLD-BOOT-NOT-CLOSED` |A recorded gap, not a compare: sram-auto-init-runs, repair-triggered-by-fuse-sense-done and the repair/MBIST steps, and release-requires-uncore-out-of-reset, each with the tie-off or missing probe that prevents it. Logged unconditionally
+|`CHK-CLUSTER-SELF-ISOLATED-AT-COLD-BOOT` |`tb_cpu_cluster_isolate` read 1 while the cold pin was held and released exactly 4 `clk_smc_i` cycles after the later of `smc_init_mem_done_o` and the release of `tb_cpu_uncore_reset_n`. Fails on an earlier or later release
+|`CHK-COLD-BOOT-NOT-CLOSED` |A recorded gap, not a compare: sram-auto-init-runs, repair-triggered-by-fuse-sense-done and the repair/MBIST steps, each with the tie-off that prevents it, and which of the two isolation conditions came last. Logged unconditionally
 |`CHK-TIMEOUT-PATHS` |One line per bounded reset leg the run took, naming the bound and the `clk_ref_i` cycle at which the expected levels matched. The compare is the scoreboard's -- an expired bound raises there -- so these lines are the record of the bounded legs, not a separate compare
 |`CHK-COLD-BOOT-CHAIN` |Ledger line in the leaf: the stamp dictionary, the first-fetch cycle and PC, and the scoreboard's reset `WAIT_STATE` count. Logged after the leaf requires at least two booked wait checks and requires the sequence to have observed both the reset levels and a first fetch
 |===
 
-*Pass Criteria*: every boot observable reaches its reset level and then its boot level inside the bounds, the three ordering inequalities and the two isolation inequalities hold, the first retired PC is the ROM vector, and the scoreboard books at least two reset `WAIT_STATE` checks. The memory-repair and SRAM-init steps are recorded as not closed and are not part of the claim. Enrolled in: `all`, `hosted`.
+*Pass Criteria*: every boot observable reaches its reset level and then its boot level inside the bounds, the three ordering compares and the isolation-release compare hold, the first retired PC is the ROM vector, and the scoreboard books at least two reset `WAIT_STATE` checks. The memory-repair and SRAM-init steps are recorded as not closed and are not part of the claim. Enrolled in: `all`, `hosted`.
 
 *Scope limit*: The memory-repair and SRAM-init steps are recorded as not closed and are not part of
 the claim: the automatic SRAM zeroing never runs because `smc_disable_sram_auto_init_i` is tied high
-in `tb_top`, the repair and MBIST done inputs are tied high so there is no engine to observe, and
-the uncore reset has no separate probe.
+in `tb_top`, and the repair and MBIST done inputs are tied high so there is no engine to observe.
+The isolation release is timed from the later of its two conditions, so the earlier one is not
+shown to hold the boundary. No document orders the isolation release against the core reset
+release; that distance is recorded as `OBS-COLD-BOOT-ISOLATION-DISTANCE`.
 
 '''''
 
