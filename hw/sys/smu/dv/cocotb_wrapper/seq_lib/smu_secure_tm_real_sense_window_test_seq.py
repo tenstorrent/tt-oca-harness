@@ -21,6 +21,17 @@ does not claim the pulse leg.
 The pulse leg also reads ``secure_tm_req_i`` at the wrapper input on each of its samples and
 requires 1 on every one: a pulse that is not at the wrapper input port would otherwise read as
 "secure_tm_o stays 0 while the strap is 1".
+
+Leg 3 runs four more cold resets, each with a strap pulse placed against the first and the second
+rising edge of the SEP wrapper clock after the wrapper's reset release, the two edges of the
+early capture: a pulse that ends before the first edge, one that covers only the first, one that
+covers only the second and one that covers both. The last two hold the strap until response
+strobe 128 of the sense. The early capture is a sampling event only with ``SEC_DIS`` asserted
+at the early capture point, which this leaf does not hold, and a strap change is not a sampling
+event (``hw/sys/sep/doc/test_mode.adoc``, sampling table), so with the strap at 0 at the
+completion rise ``secure_tm_o`` reads 0 on every ``clk_smu_i`` sample from the release to the
+512 samples after the rise. The pulse is placed on the falling edges of the wrapper clock: the
+first falling edge that reads the wrapper reset released is followed by the first capture edge.
 """
 
 from __future__ import annotations
@@ -28,11 +39,12 @@ from __future__ import annotations
 import random
 
 import cocotb
-from cocotb.triggers import ClockCycles, RisingEdge
+from cocotb.triggers import ClockCycles, FallingEdge, RisingEdge
 from cocotb.utils import get_sim_time
 
 CLEAR = "SEP_SECURE_TM_CLEAR_REAL"
 NO_FOLLOW = "SEP_SECURE_TM_NO_EARLY_FOLLOW"
+EARLY = "SEP_SECURE_TM_EARLY_CLEAR"
 RESET_HOLD_REF_CYCLES = 64
 RESET_LOW_BOUND = 20000
 DONE_BOUND = 200000
@@ -46,6 +58,22 @@ STROBE_LOWER_MAX = 254
 AFTER_EDGE_SAMPLES = 512
 HOLD_SAMPLE_BOUND = 20000
 RESET_DONE_BOUND = 200000
+#: Leg 3: the four early positions, the strobe at which a pulse still high drops, the SEP clock
+#: falling edges with the wrapper reset low before an ends-before-first pulse rises and its
+#: width, and the bound on the wait for the wrapper reset release.
+EARLY_POSITIONS = ("ends_before_first", "covers_first_only", "covers_second_only", "covers_both")
+#: The strap at the wrapper input each position must show: high on a rising edge before the
+#: wrapper reset release, then on the first and on the second capture edge.
+EARLY_STRAP = {
+    "ends_before_first": (1, 0, 0),
+    "covers_first_only": (0, 1, 0),
+    "covers_second_only": (0, 0, 1),
+    "covers_both": (0, 1, 1),
+}
+EARLY_DROP_STROBE = 128
+EARLY_PRE_EDGES = 1
+EARLY_PULSE_EDGES = 1
+SEP_RST_BOUND = 200000
 
 
 class smu_secure_tm_real_sense_window_test_seq:
@@ -231,6 +259,146 @@ class smu_secure_tm_real_sense_window_test_seq:
             "strobes": self._strobes() - base,
         }
 
+    async def _cold_reset(self, label: str) -> None:
+        """Assert the cold reset until the wrapper reset and the sense done read 0, then hold."""
+        dut = self.dut
+        dut.rst_cold_ni.value = 0
+        dut.jtag_trst.value = 0
+        for _ in range(RESET_LOW_BOUND):
+            await RisingEdge(dut.clk_ref_i)
+            if self._bit("sep_fuse_sense_done_o") == 0 and self._bit("obs_sep_rst_n_o") == 0:
+                break
+        else:
+            raise AssertionError(f"TIMEOUT {label}: wrapper reset or sense done never read 0")
+        await ClockCycles(dut.clk_ref_i, RESET_HOLD_REF_CYCLES)
+
+    async def _place_early(self, position: str, state: dict) -> None:
+        """Drive the strap against the two early capture edges on the SEP clock falling edges."""
+        dut = self.dut
+        clk = dut.obs_sep_clk_o
+        low_edges = 0
+        for _ in range(SEP_RST_BOUND):
+            await FallingEdge(clk)
+            if self._bit("obs_sep_rst_n_o"):
+                break
+            low_edges += 1
+            if position == "ends_before_first":
+                if low_edges == EARLY_PRE_EDGES:
+                    dut.tb_secure_tm_req.value = 1
+                elif low_edges == EARLY_PRE_EDGES + EARLY_PULSE_EDGES:
+                    dut.tb_secure_tm_req.value = 0
+        else:
+            raise AssertionError(f"TIMEOUT leg 3 {position}: the wrapper reset never released")
+        state["low_edges"] = low_edges
+        if position == "ends_before_first" and low_edges < EARLY_PRE_EDGES + EARLY_PULSE_EDGES:
+            raise AssertionError(
+                f"leg 3 {position}: the wrapper reset released after {low_edges} SEP clock "
+                "falling edges, too few to place the pulse before the first capture edge"
+            )
+        # The next rising edge is the first capture edge, the one after it the second.
+        if position in ("covers_first_only", "covers_both"):
+            dut.tb_secure_tm_req.value = 1
+        await FallingEdge(clk)
+        if position == "covers_first_only":
+            dut.tb_secure_tm_req.value = 0
+        elif position == "covers_second_only":
+            dut.tb_secure_tm_req.value = 1
+        await FallingEdge(clk)
+        state["high"] = position in ("covers_second_only", "covers_both")
+        state["placed"] = True
+
+    async def _watch_early(self, position: str) -> tuple[int, int, int]:
+        """The strap at the wrapper input before the release and on the two capture edges.
+
+        Finds the two edges on its own, so a pulse ``_place_early`` puts against the wrong edge
+        does not read as the position it was meant for. The wrapper reset releases on a rising
+        edge, which is not a capture edge, so it is read on the falling edges in between.
+        """
+        clk = self.dut.obs_sep_clk_o
+        before = 0
+        for _ in range(SEP_RST_BOUND):
+            await FallingEdge(clk)
+            if self._bit("obs_sep_rst_n_o"):
+                break
+            await RisingEdge(clk)
+            before |= self._wrapper_strap()
+        else:
+            raise AssertionError(f"TIMEOUT leg 3 {position}: the wrapper reset never released")
+        await RisingEdge(clk)
+        first = self._wrapper_strap()
+        await RisingEdge(clk)
+        return before, first, self._wrapper_strap()
+
+    async def _early_leg(self, position: str) -> None:
+        """One cold reset with the strap pulse at ``position``; grade secure_tm_o stays 0."""
+        dut = self.dut
+        probe = self.probe
+        await self._cold_reset(f"leg 3 {position}")
+        dut.tb_secure_tm_req.value = 0
+        rises_before = len(probe.rises["sep_fuse_sense_done_o"])
+        base = self._strobes()
+        state = {"placed": False, "high": False, "low_edges": 0}
+        dut.tb_fcov_gate.value = 1
+        samples = 0
+        drop_strobe = None
+        try:
+            dut.rst_cold_ni.value = 1
+            dut.jtag_trst.value = 1
+            place = cocotb.start_soon(self._place_early(position, state))
+            watch = cocotb.start_soon(self._watch_early(position))
+            tap = cocotb.start_soon(self.test.jtag_tap_reset(TAP_RESET_TCK))
+            for _ in range(DONE_BOUND):
+                await RisingEdge(dut.clk_smu_i)
+                strobes = self._strobes() - base
+                if (
+                    self._bit("sep_fuse_sense_done_o")
+                    and len(probe.rises["sep_fuse_sense_done_o"]) > rises_before
+                ):
+                    break
+                samples += 1
+                if self._bit("tb_secure_tm"):
+                    raise AssertionError(
+                        f"CHK-SEP-SECURE-TM-EARLY-CLEAR FAIL leg 3 {position}: secure_tm_o 1 at "
+                        f"sample {samples} after the release, strobe {strobes}, strap "
+                        f"{self._bit('tb_secure_tm_req')}, placed={state['placed']}"
+                    )
+                if state["placed"] and state["high"] and strobes >= EARLY_DROP_STROBE:
+                    dut.tb_secure_tm_req.value = 0
+                    state["high"] = False
+                    drop_strobe = strobes
+            else:
+                raise AssertionError(f"TIMEOUT leg 3 {position}: no completion rise")
+            await place
+            strap_seen = await watch
+            await tap
+            strap_at_rise = self._bit("tb_secure_tm_req")
+            after_high = 0
+            for _ in range(AFTER_EDGE_SAMPLES):
+                await RisingEdge(dut.clk_smu_i)
+                after_high += self._bit("tb_secure_tm")
+        finally:
+            dut.tb_fcov_gate.value = 0
+        self.log.info(
+            "CELL early_%s secure_tm_req_i before_release=%d first_edge=%d second_edge=%d "
+            "samples=%d after_highs=%d strap_at_rise=%d sep_clk_edges_before_release=%d "
+            "drop_strobe=%s",
+            position,
+            *strap_seen,
+            samples,
+            after_high,
+            strap_at_rise,
+            state["low_edges"],
+            drop_strobe,
+        )
+        self.sb.expect_eq(
+            f"leg 3 {position}: secure_tm_req_i before the release and on the two capture edges "
+            "as placed, strap 0 at the completion rise, enough samples, secure_tm_o 0 on the 512 "
+            "samples after the rise",
+            (strap_seen, strap_at_rise, samples >= MIN_WINDOW_SAMPLES, after_high),
+            (EARLY_STRAP[position], 0, True, 0),
+            evidence=EARLY,
+        )
+
     async def run(self) -> None:
         dut = self.dut
         sb = self.sb
@@ -364,7 +532,11 @@ class smu_secure_tm_real_sense_window_test_seq:
                 evidence=NO_FOLLOW,
             )
 
-        self._step("S7", "timeout paths and ordered fence")
+        self._step("S7", "leg 3: strap pulses against the two early capture edges")
+        for position in EARLY_POSITIONS:
+            await self._early_leg(position)
+
+        self._step("S8", "timeout paths and ordered fence")
         for label, rec in self.sites.items():
             if not (0 < rec["bound"] < float("inf")) or not rec["last"] or rec["last"] == "none":
                 raise AssertionError(f"TIMEOUT-PATH {label}: no finite bound or last state: {rec}")
@@ -389,7 +561,7 @@ class smu_secure_tm_real_sense_window_test_seq:
             self._bit("tb_secure_tm"),
         )
         self.stamps["PASS"] = get_sim_time("ns")
-        order = ["S1", "S2", "S3", "S4", "S5", "S6", "S7", "PASS"]
+        order = ["S1", "S2", "S3", "S4", "S5", "S6", "S7", "S8", "PASS"]
         ordered = [self.stamps[b] > self.stamps[a] for a, b in zip(order, order[1:])]
         fence = "<".join(f"{k}@{self.stamps[k]:.1f}" for k in order)
         self.log.info("CHK-NONVAC: %s", fence)
