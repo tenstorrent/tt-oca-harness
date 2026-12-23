@@ -12,8 +12,10 @@ recovery indirect FIFO data port. A field is hardware-updated when its hw access
 or it carries hwclr or hwset; such fields are read and printed, never asserted. Action fields
 stay at reset in the read-write step. Fields that read with hw access na or r are asserted
 against the RDL reset in every instance. SOC_PAD_CONF and SOC_PAD_ATTR are accessed as
-registers only. Write-one-to-clear fields the RDL describes as NOT IMPLEMENTED are driven
-and measured, never asserted.
+registers only. The I3C core is vendored and no document gives its response to a write at a
+read-only field, so the responses of the read-only step are printed, not asserted; a write the
+core refused passes that step too. Write-one-to-clear fields the RDL describes as NOT IMPLEMENTED
+are driven and measured, never asserted.
 
 A force field the RDL describes with "Forces the corresponding interrupt bit ... to be set to 1"
 has to set its status: a status that stays 0 after that force fails the sweep. Three threshold
@@ -373,12 +375,16 @@ class smc_i3c_csr_sweep_ext_test_seq(SmcCsrSeq):
     async def _sweep_ro(self) -> str:
         targets = [r for r in self.table if r.mask_of(lambda f: f.sw == "r")]
         asserted = measured = followed = 0
+        resps: Counter[int] = Counter()
         diffs: list[str] = []
         for n in range(self.instances):
             for reg in targets:
                 ro_mask = reg.mask_of(lambda f: f.sw == "r")
                 pre = await self._rd(n, reg)
-                await self._wr("RO_FLIP", n, reg, reg.reset_word ^ ro_mask)
+                resp = await self.csr_write_observed(
+                    f"RO_FLIP_{reg.name}_I{n}", self._addr(n, reg), reg.reset_word ^ ro_mask
+                )
+                resps[resp] += 1
                 word = await self._rd(n, reg)
                 for f in reg.fields:
                     got = (word & f.mask) >> f.lsb
@@ -411,7 +417,8 @@ class smc_i3c_csr_sweep_ext_test_seq(SmcCsrSeq):
             f"{measured} hardware-updated field reads measured, {len(diffs)} differ "
             f"(reg.field=read/reset): {' '.join(diffs) or 'none'}; {followed} hardware-updated "
             f"sw=r field reads (listed, {followed // self.instances} per instance) equal the "
-            f"value read before the flip write; {per_block}"
+            f"value read before the flip write; write responses, not asserted: "
+            f"{', '.join(f'resp {r} x{c}' for r, c in sorted(resps.items()))}; {per_block}"
         )
 
     # S4

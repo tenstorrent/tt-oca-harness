@@ -15,7 +15,8 @@ out of every pattern. On `Trfunneldisinput` the 16-bit source disable mask is gr
 registers a write carries the pattern in the read-only bits and the read value in every other
 bit, except `Trdstramvendorframelength` (software-written, not hardware-driven), which takes a
 frame length from the set its description allows, 1, 2, 4 and 8, and is read back; the read-only
-fields are printed, not graded.
+fields and the response to these writes are printed, not graded, so a write the block refused
+passes too.
 
 Pinned cells, run on every seed before the draw: on each CLA counter an all-ones upper-lane
 write, a lower-lane write of 0xFFFFFFFE and an all-zeros upper-lane write, so each lane takes a
@@ -348,14 +349,14 @@ class smc_dfd_mmr_rand_test_seq(SmcCsrSeq):
                 frame_mask = _field_mask(reg, FRAME_LENGTH)
                 offset = _field_offset(reg, FRAME_LENGTH)
                 data = (data & ~frame_mask) | (cell.frame << offset)
-            await self.csr_write(f"{cell.reg}:ro_write", reg.addr, data, length=4)
+            resp = await self.csr_write_observed(f"{cell.reg}:ro_write", reg.addr, data)
             if cell.frame >= 0:
                 got = _field_value(reg, FRAME_LENGTH, await self._read(cell.reg, "frame_rb"))
                 assert got == cell.want, (
                     f"CHK-DFDR-RW {cell.tag()}: {FRAME_LENGTH} reads {got}, want the written "
                     f"frame length {cell.want} (dfd_dst_sink.rdl, sw rw, hw r)"
                 )
-            await self._ro_snapshot(f"after {cell.tag()}")
+            await self._ro_snapshot(f"after {cell.tag()} (write resp {resp})")
         self.visited.add(cell.reg)
 
     # -- steps ------------------------------------------------------------

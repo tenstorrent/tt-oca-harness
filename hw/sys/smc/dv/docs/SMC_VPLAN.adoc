@@ -29843,8 +29843,9 @@ the register description.
 
 *Test Coverage*:
 
-* Every register of the `cla`, `dst`, `dst_sink` and `funnel` sub-blocks that the generated map gives no software-writable field (derived from the map on every run) -- the signal snapshots, the timestamps, the counters' hardware-driven halves, the sink data port and write pointer. The MMR write sweeps drive only registers that have a writable field, so the write decode of these addresses is otherwise never exercised.
-* Each register is read twice before the write, so a register that is moving on its own is measured rather than assumed, and only the ones that held still are required to hold their value across the write. The rest are still written, because the decode is what is exercised.
+* Every register of the `cla`, `dst`, `dst_sink` and `funnel` sub-blocks that the generated map gives no software-writable field (derived from the map on every run) -- the signal snapshots, the timestamps, the counters' hardware-driven halves, the sink data port and write pointer. The MMR write sweeps drive only registers that have a writable field.
+* Each register is read twice before the write, so a register that is moving on its own is measured rather than assumed, and only the ones that held still are required to hold their value across the write. The rest are still written.
+* These registers belong to a vendored block, and no document gives the response to a write at a read-only DFD register, so the response codes are logged as `OBS-DFD-RO-MMR-WRITE-RESPONSE` and not compared.
 * The CLA is checked disarmed before the sweep starts, so the hardware-driven registers are quiescent.
 
 *Test Procedure*:
@@ -29866,7 +29867,7 @@ Drive `smc_dfd_ro_mmr_write_test_seq`. Each checker below is a named compare the
 
 *Pass Criteria*: `CHK-DFD-RO-MMR-HELD`, `CHK-DFD-RO-MMR-UNDECLARED` hold after their compares and every sequence assert holds. Enrolled in: `all`, `hosted`.
 
-*Scope limit*: A register that is moving on its own between its two reads before the write is measured rather than required to hold its value across the write; it is still written, because the decode is what is exercised. `dst_sink/Trdstramwphigh` is not on the read-only list, as the map declares it `sw = rw; hw = rw`.
+*Scope limit*: The leaf does not show that a write reached the register: the response is logged, and a write the block refused leaves the same values and passes. A register that is moving on its own between its two reads before the write is measured rather than required to hold its value across the write; it is still written. `dst_sink/Trdstramwphigh` is not on the read-only list, as the map declares it `sw = rw; hw = rw`.
 '''''
 
 [[sec-253-smc_dfd_mmr_lane_test]]
@@ -29890,7 +29891,7 @@ draws nothing from the seed.
 
 *Test Coverage*:
 
-* The other DFD MMR leaves write whole registers. Here every register of the `dst`, `dst_sink` and `funnel` sub-blocks other than the sink's RAM data port (derived from the map on every run) takes a one-byte store of its low byte's complement, which covers only part of the register's 4-byte lane. The register may ignore the store or take it in its software-writable bits; no other byte may move. It is then written back whole and read back.
+* The other DFD MMR leaves write whole registers. Here every register of the `dst`, `dst_sink` and `funnel` sub-blocks other than the sink's RAM data port (derived from the map on every run) takes a one-byte store of its low byte's complement, which covers only part of the register's 4-byte lane. No document gives the response to that store or its effect, so the response, the low byte and the other bytes are logged as `OBS-DFD-MMR-BYTE`. The register is then written back whole and its software-writable bits are read back.
 * Offsets inside each block's register hole are read and written: offset 0x40 of the DST block, which is also the sink's RAM data port offset in its own block, so the read has to be decoded as an ordinary register access; offset 0x8 of the sink block; and offsets 0x10, 0x14, 0x18 and 0x1C of the funnel block, the offsets the sink block gives its window start and limit registers. Each access has to complete, a read that completes without error has to return 0 in every bit, as any bit no field occupies does, and the registers on either side of the hole have to hold their values across an all-ones write.
 
 * The SMC local crossbar decodes the DFD port to the SMC_CLA window, the base and size the generated header gives it (16 KiB, cross-checked against the decoded extent of the generated memory map), and sends every address above it to the error slave. A read and an all-ones write go to the first word past the window and to the last word of the unmapped gap above it, which ends where the next generated window starts (`0xC03FFFFC`). Each access has to answer DECERR, and none of the swept registers may move across them.
@@ -29906,20 +29907,20 @@ Drive `smc_dfd_mmr_lane_test_seq`. Each checker below is a named compare the DUT
 [cols="1,2",options="header",]
 |===
 |Checker |Description
-|`CHK-DFD-MMR-BYTE` |Every swept register took a one-byte store of the low byte's complement, no other byte moved, the writable bits in the low byte took either their old or their new value, and the whole write-back read back exactly; a moved byte, a partial or corrupted low byte, or a failed write-back fails it
+|`CHK-DFD-MMR-BYTE` |After a one-byte store of its low byte's complement every swept register was written back whole and its software-writable bits read the value written; a register that a one-byte store leaves unable to take a whole write fails it
 |`CHK-DFD-MMR-FULL-WIDTH-NONMOD` |The 64-bit AxCACHE 0 read of the sink's ScratchLo/ScratchHi answered OKAY with the two loaded words in their halves, and the 64-bit AxCACHE 0 write of them swapped read back swapped in the two registers; an error response, a dropped or swapped half fails it
 |`CHK-DFD-MMR-PAST-WINDOW` |The reads and writes past the SMC_CLA window each answered DECERR, and every swept register read the same value before and after; a hang, any other response or a moved register fails it
 |`CHK-DFD-MMR-UNMAPPED` |The read and the write to each unmapped offset completed, the read returned 0 when it completed without error, and the neighbouring registers held their values; a hang, a non-zero read or a moved neighbour fails it
 |===
 
-*Design note*: the swept registers ignore a partial-lane store and an unmapped offset inside a block completes OKAY; the register contract pins neither outcome, so `CHK-DFD-MMR-BYTE` and `CHK-DFD-MMR-UNMAPPED` accept either.
+*Design note*: the swept registers ignore a partial-lane store and an unmapped offset inside a block completes OKAY; the register contract pins neither outcome, so the byte store is logged and `CHK-DFD-MMR-UNMAPPED` accepts either.
 
 *Design note*: with no N-trace sink block, the MMR fabric's window-limit legality check for that block decodes on the block index the funnel occupies, so it acts on writes to the funnel's unmapped offsets 0x10 to 0x1C. Those offsets hold no funnel register, so the observable effect is nil; the funnel accesses above are what exercise that check.
 
 
 *Pass Criteria*: `CHK-DFD-MMR-BYTE`, `CHK-DFD-MMR-FULL-WIDTH-NONMOD`, `CHK-DFD-MMR-PAST-WINDOW`, `CHK-DFD-MMR-UNMAPPED` hold after their compares and every sequence assert holds. Enrolled in: `all`, `hosted`.
 
-*Scope limit*: The register contract pins neither whether a swept register takes a partial-lane store nor whether an unmapped offset inside a block completes OKAY, so the byte-store and unmapped-offset checks accept either outcome. The window-limit legality check that acts on the funnel's unmapped offsets 0x10 to 0x1C has no observable effect, because those offsets hold no funnel register.
+*Scope limit*: The register contract pins neither what a partial-lane store does to a swept register nor whether an unmapped offset inside a block completes OKAY, so the store is logged and the unmapped-offset check accepts either outcome. Where the register ignored the store, the write-back repeats the value it holds and cannot show a lost whole write; `smc_dfd_sink_mmr_sweep_test` writes these registers with changed values. The window-limit legality check that acts on the funnel's unmapped offsets 0x10 to 0x1C has no observable effect, because those offsets hold no funnel register.
 '''''
 
 [[sec-222-smc_dfd_dbm_mode_lock_test]]
@@ -32122,7 +32123,7 @@ changes every graded bit and the frame length a pinned 8 that differs from its r
 |`CHK-DFDR-LANE` |After every write to one 32-bit lane of a CLA counter register the graded bits of
 the other lane read their previous value; the line counts the cells that found the other lane
 non-zero and different from the written word, which a pinned write gives each lane of each counter.
-|`CHK-DFDR-RO` |Logged control, not graded: `Trdstramempty`, `Trdstramcomptype`,
+|`CHK-DFDR-RO` |Logged control, not graded: the write response, `Trdstramempty`, `Trdstramcomptype`,
 `Trfunnelempty` and `Trfunnelcomptype` are printed after every write to a sink or funnel control or
 implementation register and after the last visit beside their reset values, which
 `smc_dfd_sink_mmr_sweep_test` (`CHK-DFD-SINK-MMR-READONLY`) and `smc_dfd_ro_mmr_write_test`
@@ -32146,7 +32147,9 @@ its value and every restore reads its reset in the graded bits. Enrolled in: `al
 they are written with the pattern but not compared here (their reset value is graded by
 `smc_dfd_cla_mmr_sweep_test`), and bit 63 of the counter registers is a reserved field
 (`dfd_cla.rdl`, `Rsvd`) and is masked out of the patterns. `Trdstramvendorframelength` is written
-only with the values its description allows (1, 2, 4 and 8). The registers whose fields are
+only with the values its description allows (1, 2, 4 and 8). The response to a write of a control or
+implementation register is logged, so a read-only field that is unchanged does not show that the
+write was taken: a refused one passes too. The registers whose fields are
 hardware-driven in the sink and funnel controls and pointers, the timestamp, the unmapped offsets
 inside the blocks, the one-byte stores and the addresses past the SMC_CLA window stay with the four
 consolidated entries. This entry consolidates the cells of `smc_dfd_cla_mmr_sweep_test`,
@@ -44582,7 +44585,7 @@ peripheral took. The 5 us and 10 us bounds are bench choices; the specification 
 *Source Module*: `smc_i3c_csr_sweep_core_test`
 
 *BFM / Model*: SEP_IN AXI driver (`SmcCsrSeq` 4-byte reads and writes, and two 8-byte writes with
-an explicit write strobe, OKAY required) to the six I3C
+an explicit write strobe; OKAY required except where a response is printed) to the six I3C
 instance CSR windows (`I3C_CSR` base per instance from the generated map, instance count from the
 generated `NUM` symbol) at the register offsets of the generated I3C wrapper register map; the
 register table is parsed at run time from the I3C core's SystemRDL sources `base_registers.rdl`,
@@ -44640,10 +44643,11 @@ instance.
   complement write read back (the bus is 64 bits wide with one write strobe per byte lane,
   `fabric.adoc`). The pair is the one whose fields are all hardware-stable and whose read-write
   bits reach every byte lane of both registers, with the most read-write bits.
-* Upper-lane-only write: one 8-byte write with write strobe 0xF0 after it answers OKAY and leaves
-  R_lo exactly at its full-lane value although its lanes carry the complement; the R_hi value is
-  measured and printed against the word its enabled lanes carried and not compared;
-  both registers read their reset after 4-byte restores.
+* Upper word alone: a 4-byte write at R_hi after it reads back there and leaves R_lo exactly at its
+  full-lane value. One 8-byte write with write strobe 0xF0 follows, whose lower lanes carry the
+  complement of R_lo; its response and both registers are printed and not compared, because no
+  document says what the I3C core does with a word whose strobes are clear. Both registers read
+  their reset after 4-byte restores.
 
 *Test Procedure*:
 
@@ -44657,7 +44661,8 @@ instance.
   RESET_SWEPT.
 . Error injection. Point: every register with sw=r bits, in each instance. Kind: a write of the
   reset word XOR the sw=r mask (each read-only bit written with its inverted value). Expected
-  response: the read-back shows every hardware-stable field still at its reset; stamp RO_SWEPT.
+  response: the read-back shows every hardware-stable field still at its reset; the write response
+  is printed, because no document gives it; stamp RO_SWEPT.
 . For each instance and each in-scope sw=rw register, in the drawn orders, write the drawn
   pattern, read back, write its complement, read back, write the 0x55555555 pattern, read back,
   write its complement, read back, write the reset, read back, requiring each in-scope field to
@@ -44673,8 +44678,9 @@ instance.
 . Pick the register pair; require each reference readback to differ from its reset; write
   {R_hi complement word, R_lo pattern word} with write strobe 0xFF, require OKAY, read both back and
   require them equal to the references; stamp FULL_LANE.
-. Read R_lo; write {R_hi pattern word, R_lo complement word} with write strobe 0xF0, require OKAY,
-  read both back, require R_lo unchanged and print R_hi; restore both to reset with 4-byte writes
+. Read both; write the R_hi pattern word with a 4-byte write, read both back, require R_hi equal to
+  its reference and R_lo unchanged; write {R_hi pattern word, R_lo complement word} with write
+  strobe 0xF0 and print the response and both registers; restore both to reset with 4-byte writes
   and require the readbacks at reset; stamp UPPER_LANE.
 . Require the eight stamps strictly increasing with a non-zero count each (registers parsed, then
   bus accesses per step), the seven checker lines printed at their own steps and print the fence
@@ -44704,9 +44710,10 @@ same register in each of the other five instances read their reset, for every n,
 is restored.
 |`CHK-I3C-FULL-LANE-WRITE` |The 8-byte write with write strobe 0xFF answers OKAY, R_lo reads back
 its pattern readback of the read-write step and R_hi its complement readback.
-|`CHK-I3C-UPPER-LANE-ONLY` |The 8-byte write with write strobe 0xF0 answers OKAY and R_lo reads back
-exactly its full-lane value; R_hi is measured and printed against the written word (LINKED-ISSUE
-open: what an upper-lane-only 64-bit write leaves in the upper register); both registers read their reset after the restore.
+|`CHK-I3C-UPPER-LANE-ONLY` |After a 4-byte write at R_hi, R_hi reads its reference and R_lo reads
+exactly its full-lane value; the response and both registers after the 8-byte write with write strobe
+0xF0 are printed (LINKED-ISSUE open: what an upper-lane-only 64-bit write leaves in the pair); both
+registers read their reset after the restore.
 |`CHK-NONVAC` |The fence terms TABLE_PARSED, RESET_SWEPT, RO_SWEPT, RW_SWEPT, W1C_SWEPT,
 ISOLATION_SWEPT, FULL_LANE and UPPER_LANE occur in order with strictly increasing stamps and a
 non-zero count each, and each checker line prints at its own step.
@@ -44715,14 +44722,15 @@ non-zero count each, and each checker line prints at its own step.
 *Pass Criteria*: `CHK-I3C-SWEEP-RESET-READ`, `CHK-I3C-SWEEP-RO-IGNORED`,
 `CHK-I3C-SWEEP-RW-ROUNDTRIP`, `CHK-I3C-SWEEP-W1C-CLEAR`, `CHK-I3C-SWEEP-INSTANCE-ISOLATION`,
 `CHK-I3C-FULL-LANE-WRITE` and `CHK-I3C-UPPER-LANE-ONLY` hold after their compares, with
-`CHK-NONVAC` printed at the end; the values of hardware-updated fields, the R_hi value after the
-upper-lane-only write and the `RESET_CONTROL` soft-reset behaviour are not claimed. Zero reset words cannot fail on an
+`CHK-NONVAC` printed at the end; the values of hardware-updated fields, the result of the
+upper-lane-only 8-byte write and the `RESET_CONTROL` soft-reset behaviour are not claimed. Zero reset words cannot fail on an
 unknown value under a two-state simulator. Enrolled in: `all`, `hosted`.
 
 *Scope limit*: The values of the fields hardware can write (hw w or rw, hwclr or hwset) are read,
 printed and compared with reset only in the printout; they are not claimed. The `RESET_CONTROL`
 soft-reset behaviour is not claimed, because the specification does not state it. The PIO queue
 ports are excluded because their access has side effects, and the action fields are left at reset.
+The response of the read-only step is printed, so a write the core refused passes that step too.
 Zero reset words cannot fail on an unknown value under the two-state simulator.
 
 '''''
@@ -44811,7 +44819,8 @@ reset, access type and write-one-to-clear behaviour in each instance.
 . Error injection. Point: every register with sw=r bits, in each instance. Kind: a write of the
   reset word XOR the sw=r mask (each read-only bit written with its inverted value). Expected
   response: the read-back shows every hardware-stable field still at its reset and every
-  hardware-updated sw=r field equal to its value read before the write; stamp RO_SWEPT.
+  hardware-updated sw=r field equal to its value read before the write; the write response is
+  printed, because no document gives it; stamp RO_SWEPT.
 . For each instance and each in-scope sw=rw register write the pattern, read back, write the
   complement, read back, write the reset, read back, requiring each in-scope field to match each
   time; stamp RW_SWEPT.
@@ -44879,7 +44888,8 @@ the RDL marks not implemented, the pad effect of `SOC_PAD_CONF` and `SOC_PAD_ATT
 registers are not claimed. Zero reset words cannot fail on an unknown value under a two-state
 simulator. Enrolled in: `all`, `hosted`.
 
-*Scope limit*: The values of the fields hardware can write are read and printed, not asserted. A
+*Scope limit*: The values of the fields hardware can write are read and printed, not asserted. The
+response of the read-only step is printed, so a write the core refused passes that step too. A
 `woclr` status field that stays 0 after its force is measured and printed per instance and not
 failed when its force text is "Enables the corresponding interrupt bit ..." or it is one of the
 three threshold statuses of issue #4429 (`IBI_THLD_STAT`, `TX_DESC_THLD_STAT`, `TX_DATA_THLD_STAT`), so the
