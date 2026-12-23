@@ -577,7 +577,8 @@ async def test_integrated_fifo_pointer_fault_irq(dut):
         "FIFO-PTR-FAULT",
         not before & fifo_error and irq_before == 0 and status & fifo_error and irq == 1,
         "a forced pointer-error detect in the output FIFO sets INTR_STATUS.FIFO_ERROR and irq; "
-        "both clear before",
+        "both clear before (architecture.adoc:191-192; entropy_fifo.sv pointer_error_o and "
+        "security_alert_o)",
         irq_before=irq_before,
         before=f"0x{before:08x}",
         after=f"0x{status:08x}",
@@ -585,16 +586,22 @@ async def test_integrated_fifo_pointer_fault_irq(dut):
     )
     level = _fifo_level(await tb.seq.read(reg.FIFO_STATUS_REG_ADDR))
     await tb.seq.write(reg.FIFO_CTRL_REG_ADDR, FIFO_ON)
+    enable = reg_field(
+        reg.ENTROPY_SOURCE_FIFO_CTRL_REG_FIELDS,
+        "ENABLE",
+        await tb.seq.read(reg.FIFO_CTRL_REG_ADDR),
+    )
     await ClockCycles(dut.clk, 32)
     level_after = _fifo_level(await tb.seq.read(reg.FIFO_STATUS_REG_ADDR))
     chk(
         "FIFO-PTR-FAULT-WRITE",
-        live_level_after > live_level and level_after == level,
+        live_level_after > live_level and enable == 1 and level_after == level,
         "FIFO_STATUS.LEVEL (the main FIFO word count, entropy_source.rdl FIFO_STATUS) stays "
         "unchanged over 32 cycles with ENABLE=1 after the pointer fault, and rises over the "
         "same window before it (entropy_fifo.sv pointer_error_o: pushes and pops are blocked "
         "while set)",
         control=f"{live_level}->{live_level_after}",
+        enable=enable,
         level=f"{level}->{level_after}",
     )
 

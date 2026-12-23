@@ -155,7 +155,8 @@ async def test_2_1_5_simultaneous_push_and_pop(dut):
     chk(
         "FIFO-SIMUL",
         level_before == 1 and head_before == 0x11111111 and level == 1 and head == 0x22222222,
-        "a push and a pop in one cycle keep the level and advance the head (architecture.adoc:147)",
+        "a push and a pop in one cycle keep the level and advance the head (entropy_fifo.sv "
+        "push_i and pop_i: ignored only when full, empty, on a pointer error or during clr_i)",
         level=f"{level_before}->{level}",
         head=f"0x{head_before:08x}->0x{head:08x}",
         expected="0x11111111->0x22222222",
@@ -540,7 +541,7 @@ async def test_2_7_5_flush_discards_buffered_words(dut):
         and popped == fresh,
         "a flush discards every buffered word: the level reads 0, underflow is low just before "
         "the next pop, which raises it, and the next pushed word is the next word read "
-        "(entropy_source.rdl:1040 FLUSH, architecture.adoc:190 same FIFO)",
+        "(entropy_fifo.sv clr_i: synchronous flush of pointers and level to empty)",
         level_before=level_before,
         level_after=level_after,
         underflow=f"{idle}->{underflow}",
