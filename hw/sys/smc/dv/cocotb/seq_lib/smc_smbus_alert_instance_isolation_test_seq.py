@@ -21,11 +21,11 @@ The specification does not state how far SMBUS_EN reaches into the padring.
   SMBUS_STATUS and INTR_STATE; LLPBK 0 sees it again.
 * I2C_CTRL[1] and [2] take reserved-bit-only and all-ones writes, byte- and
   half-word-strobed writes and one-entry-at-a-time writes; the defined fields are
-  compared, the reserved readback and the BRESP of the reserved-bit writes are
-  logged. I2C_CTRL is a register of the I2C wrapper (hw/ip/i2c/regs/i2c_wrap.rdl)
-  and no document says what a strobed write leaves in it, so that is logged and the
-  full-width writes after them are compared. Each strobed write must answer OKAY: a
-  generated register block answers SLVERR only past its end (CHANGELOG.md).
+  compared and the reserved readback is logged. I2C_CTRL is a register of the I2C
+  wrapper (hw/ip/i2c/regs/i2c_wrap.rdl) and no document says what a strobed write
+  leaves in it, so that is logged and the full-width writes after them are compared.
+  Each reserved-bit and each strobed write must answer OKAY: a generated register
+  block answers SLVERR only past its end (CHANGELOG.md).
 * The wrapper window past its decoded extent answers DECERR 0xBADCAB1E / DECERR.
 * The I2C1 alert pad is an input with I2C_CONTROLLER_MODE_EN 1 and follows
   SMBUS_CTRL.SMBALERT as an output with it 0; I2C2 is checked as an input. The
@@ -505,14 +505,14 @@ class smc_smbus_alert_instance_isolation_test_seq(SmcCsrSeq):
         parts = []
         for k in CTRL_INSTANCES:
             await self.csr_write(f"rsvd{k}_I2C{k}_CTRL_OFF", _reg("CTRL", k), 0)
-            bresp_rsvd = await self._write_logged(f"rsvd{k}_ONLY", _wrap_ctrl(k), WRAP_RSVD_ONLY)
+            await self.csr_write_okay(f"rsvd{k}_ONLY", _wrap_ctrl(k), WRAP_RSVD_ONLY)
             rb_rsvd = await self._ctrl_word(f"rsvd{k}_ONLY_RB", k)
             assert rb_rsvd & WRAP_FIELDS == 0, (
                 f"I2C_CTRL[{k}] after {WRAP_RSVD_ONLY:#010x}: defined fields "
                 f"{rb_rsvd & WRAP_FIELDS:#05x}, expected 0x000"
             )
             await self.csr_write(f"rsvd{k}_FIELDS", _wrap_ctrl(k), WRAP_ALL)
-            bresp_keep = await self._write_logged(f"rsvd{k}_ALL_ONES", _wrap_ctrl(k), 0xFFFF_FFFF)
+            await self.csr_write_okay(f"rsvd{k}_ALL_ONES", _wrap_ctrl(k), 0xFFFF_FFFF)
             rb_keep = await self._ctrl_word(f"rsvd{k}_ALL_ONES_RB", k)
             assert rb_keep & WRAP_FIELDS == WRAP_ALL, (
                 f"I2C_CTRL[{k}] after 0xffffffff: defined fields "
@@ -522,19 +522,18 @@ class smc_smbus_alert_instance_isolation_test_seq(SmcCsrSeq):
             await self.csr_write(f"rsvd{k}_I2C{k}_CTRL_HOST", _reg("CTRL", k), I2C_CTRL_ENABLEHOST)
             parts.append(
                 f"ctrl{k} rsvd-only defined={rb_rsvd & WRAP_FIELDS:#05x} "
-                f"rsvd_rb={rb_rsvd & ~WRAP_FIELDS & 0xFFFF_FFFF:#010x} bresp={bresp_rsvd}; "
+                f"rsvd_rb={rb_rsvd & ~WRAP_FIELDS & 0xFFFF_FFFF:#010x}; "
                 f"keep defined={rb_keep & WRAP_FIELDS:#05x} "
-                f"rsvd_rb={rb_keep & ~WRAP_FIELDS & 0xFFFF_FFFF:#010x} bresp={bresp_keep}"
+                f"rsvd_rb={rb_keep & ~WRAP_FIELDS & 0xFFFF_FFFF:#010x}"
             )
         assert len(parts) == len(CTRL_INSTANCES), f"reserved legs {len(parts)}"
         self._stamp("RSVD")
         self._chk(
             "CHK-I2C-CTRL-RSVD-WRITE",
             "; ".join(parts)
-            + " (reserved readback: LINKED-ISSUE: whether reserved I2C_CTRL bits read 0 and "
-            "reserved-only writes answer OKAY; the 0xffffffff write carries the "
-            "defined fields already held, so only its bresp tells a taken write from a "
-            "dropped one)",
+            + " (each write answered OKAY; reserved readback: LINKED-ISSUE: whether reserved "
+            "I2C_CTRL bits read 0; the 0xffffffff write carries the defined fields already "
+            "held, so its readback does not tell a taken write from a dropped one)",
         )
 
     async def _strobed(self, label: str, k: int, data: int, wstrb: int) -> str:
