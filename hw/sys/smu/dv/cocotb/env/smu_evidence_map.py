@@ -353,7 +353,8 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "sixty-four reads and sixty-four writes launched together with responses held at "
             "the external target and at the DTP CONFIG word all complete; at the DTP word, which "
             "is unchanged, the single-beat reads and the writes are OKAY and each eight-beat read "
-            "is OKAY on every beat or SLVERR on every beat; the DTP reads around the trains and "
+            "is OKAY on every beat or SLVERR on every beat, with one outcome for all thirty-two; "
+            "the DTP reads around the trains and "
             "the eFuse SPARE[0] read after them are OKAY",
         ),
         (
@@ -1336,13 +1337,15 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "INCR and WRAP register burst reads and an INCR register burst write of the seed-drawn "
             "two or four beats, and INCR and WRAP reads of four distinct scratch words, complete: "
             "a read answers SLVERR on every beat, or OKAY on every beat with the register words; "
-            "the write answers SLVERR and changes no word, or OKAY and its beats land",
+            "the write answers SLVERR and changes no word, or OKAY and its beats land; each burst "
+            "is issued twice and gets the same outcome",
         ),
         (
             "CHK-AXIIN-BURST-FIXED",
             "CHK-AXIIN-BURST-FIXED",
             "an inbound FIXED burst write of the seed-drawn two or four beats at a register "
-            "target completes: SLVERR with no word changed, or OKAY with its last beat in the word",
+            "target completes: SLVERR with no word changed, or OKAY with its last beat in the "
+            "word; it is issued twice and gets the same outcome",
         ),
     ],
     "smu_axi_concurrent_initiators_stall_test": [

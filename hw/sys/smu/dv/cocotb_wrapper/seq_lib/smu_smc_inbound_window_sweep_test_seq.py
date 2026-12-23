@@ -27,7 +27,7 @@ S4: sixty-four reads, alternately single and eight-beat INCR bursts, and
     word written back is unchanged. At the DTP word the single-beat reads and
     the writes are OKAY, and each burst read is OKAY on every beat or SLVERR on
     every beat, the two outcomes ``hw/sys/smc/doc/memmap.adoc``, "Single-Beat
-    Register Access", allows. A read and write-back of eFuse SPARE[0] at
+    Register Access", allows, with the same outcome for all of them. A read and write-back of eFuse SPARE[0] at
     AxPROT 0 follow.
 S5: holding the cool reset pin asserts the SMC primary reset, which also resets
     the SMU crossbar and ID converters (``smu.sv``), and releasing it releases
@@ -297,6 +297,8 @@ class smu_smc_inbound_window_sweep_test_seq(smu_axi_in_burst_outstanding_test_se
             allowed = [[okay] * beats] + ([[slverr] * beats] if beats > 1 else [])
             if len(got) != HELD_TRAIN // HELD_IDS or any(resps not in allowed for resps in got):
                 bad_reads[hex(arid)] = ["/".join(resps) for resps in got]
+        # The burst reads differ only in ARID. memmap.adoc, "Single-Beat Register Access": the
+        # outcome depends on the unit and on the burst type, length and AxCACHE, so they share one.
         bursts = Counter(
             "/".join(resps)
             for arid, beats in beats_of.items()
@@ -310,6 +312,7 @@ class smu_smc_inbound_window_sweep_test_seq(smu_axi_in_burst_outstanding_test_se
             (resp_name(resp_dtp0), resp_name(resp_dtp1), resp_name(resp_efuse1)),
             write_resps["dtp"],
             bad_reads,
+            len(bursts),
         )
         self._log(f"CHK-SMC-WINDOW-HELD-TRAIN {observed}")
         sb.expect_eq(
@@ -321,6 +324,7 @@ class smu_smc_inbound_window_sweep_test_seq(smu_axi_in_burst_outstanding_test_se
                 (okay, okay, okay),
                 {okay},
                 {},
+                1,
             ),
             evidence="CHK-SMC-WINDOW-HELD-TRAIN",
         )

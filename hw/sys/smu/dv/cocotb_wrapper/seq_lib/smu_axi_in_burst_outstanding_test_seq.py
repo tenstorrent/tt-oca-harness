@@ -20,7 +20,8 @@ S2: an INCR and a WRAP burst read, and an INCR and a FIXED burst write, at
     32-bit beats, the lengths a WRAP burst admits inside the 16-byte register
     window) and where this step sits relative to the trains. An INCR and a WRAP
     read of four scratch words that hold distinct values follow the first two
-    reads.
+    reads, the WRAP read from the second word. Every burst is issued twice and
+    must get the same outcome both times.
 S3: the SMC SPM through the same window. Every AxSIZE, with each of address
     bits [2:0] set and cleared between transfers, and a write and read at every
     address bit the SPM leaves free, read back what was written; an INCR burst
@@ -104,6 +105,9 @@ SCRATCH_WORDS = tuple(
 # Distinct from each other and from SCRATCH_PATTERN_BASE, so a word names its writer.
 SCRATCH_SEED_BASE = 0xAE2F_FF00
 SCRATCH_FIXED_BASE = 0x3C5A_0000
+# memmap.adoc, "Single-Beat Register Access": the outcome depends on the unit and on the burst type,
+# length and AxCACHE. The repeats of one burst are equal in all of them.
+BURST_REPEATS = 2
 BURST_POSITIONS = ("before_reads", "between_trains", "after_writes")
 
 
@@ -412,6 +416,17 @@ class smu_axi_in_burst_outstanding_test_seq:
             )
         return result
 
+    @staticmethod
+    def _same_outcome(sb, checker: str, label: str, outcome: str, seen: dict[str, str]) -> None:
+        """A repeat of a burst gets the outcome its first issue got."""
+        sb.expect_eq(
+            f"{checker} {label} repeated with equal unit, type, length and AxCACHE gets the "
+            "outcome of its first issue",
+            outcome,
+            seen.setdefault(label, outcome),
+            evidence=checker,
+        )
+
     async def _step_burst_type(self, master, sb) -> None:
         """S2: every register burst completes with one of the two documented outcomes.
 
@@ -419,6 +434,8 @@ class smu_axi_in_burst_outstanding_test_seq:
         answers SLVERR and leaves the registers unchanged, or its beats reach the
         registers one at a time. It does not say which burst gets which outcome, so
         the response is logged, and the burst has to match one outcome on every beat.
+        The outcome depends on the unit and on the burst type, length and AxCACHE, so a
+        repeat of the same burst has to match the first.
         """
         drawn = f"drawn read_beats={self.read_beats} write_beats={self.write_beats}"
         words = tuple(SCRATCH_SEED_BASE ^ idx for idx in range(len(SCRATCH_WORDS)))
@@ -441,15 +458,23 @@ class smu_axi_in_burst_outstanding_test_seq:
 
         singles = await self._single_beat_words(master, CHIP_CONFIG_WORDS)
         config_words = (VERSION_LO_RESET, *singles[1:])[: self.read_beats]
-        seen = {}
+        seen: dict[str, str] = {}
         # VERSION_HI and CHIPLET_TYPE can both read 0, so the scratch words, which all differ,
-        # show that each beat carries its own register.
-        for label, burst, addr, beats, want in (
+        # show that each beat carries its own register. The scratch WRAP read starts one word
+        # above its wrap boundary, so its beat order differs from the order of an INCR burst.
+        reads = (
             ("incr_read", AXI_BURST_INCR, VERSION_LO, self.read_beats, config_words),
             ("wrap_read", AXI_BURST_WRAP, VERSION_LO, self.read_beats, config_words),
-            ("scratch_incr_read", AXI_BURST_INCR, SCRATCH_COLD, len(words), words),
-            ("scratch_wrap_read", AXI_BURST_WRAP, SCRATCH_COLD, len(words), words),
-        ):
+            ("scratch_incr_read", AXI_BURST_INCR, SCRATCH_WORDS[0], len(words), words),
+            (
+                "scratch_wrap_read",
+                AXI_BURST_WRAP,
+                SCRATCH_WORDS[1],
+                len(words),
+                (*words[1:], words[0]),
+            ),
+        )
+        for label, burst, addr, beats, want in reads * BURST_REPEATS:
             resps: list[str] = []
             watch = cocotb.start_soon(self._watch_rresp(resps))
             try:
@@ -457,41 +482,45 @@ class smu_axi_in_burst_outstanding_test_seq:
                 await ClockCycles(self.dut.clk_smu_i, 2)
             finally:
                 watch.cancel()
-            seen[label] = "/".join(resps)
             data = tuple(int(word) & 0xFFFF_FFFF for word in read.data_words)
             sb.expect_true(
                 f"CHK-AXIIN-BURST {label} answers SLVERR on every beat, or OKAY on every beat with "
-                f"the words single-beat reads return: resps={seen[label]} "
+                f"the words single-beat reads return: resps={'/'.join(resps)} "
                 f"data={list(map(hex, data))} want={list(map(hex, want))} "
                 f"beats={beats} drawn read_beats={self.read_beats}",
                 resps == [resp_name(RESP_SLVERR)] * beats
                 or (resps == [resp_name(RESP_OKAY)] * beats and data[: len(want)] == want),
                 evidence="CHK-AXIIN-BURST",
             )
+            self._same_outcome(sb, "CHK-AXIIN-BURST", label, "/".join(resps), seen)
 
-        for label, checker, burst, base in (
+        writes = (
             ("incr_write", "CHK-AXIIN-BURST", AXI_BURST_INCR, SCRATCH_PATTERN_BASE),
             ("fixed_write", "CHK-AXIIN-BURST-FIXED", AXI_BURST_FIXED, SCRATCH_FIXED_BASE),
-        ):
-            beats = [base ^ (idx + 1) for idx in range(self.write_beats)]
-            write = await self._register_burst(master, checker, burst, beats)
-            seen[label] = resp_name(write.resp)
-            if write.resp == RESP_OKAY:
-                # A FIXED burst writes every beat to the first word, so the last one stays.
-                landed = beats if burst == AXI_BURST_INCR else beats[-1:]
-                words = (*landed, *words[len(landed) :])
-            got = await self._single_beat_words(master, SCRATCH_WORDS)
-            sb.expect_eq(
-                f"{checker} {label} answers SLVERR and changes no word, or OKAY and its beats "
-                f"reach the words: resp={seen[label]} drawn write_beats={self.write_beats}",
-                (write.resp in (RESP_OKAY, RESP_SLVERR), tuple(map(hex, got))),
-                (True, tuple(map(hex, words))),
-                evidence=checker,
-            )
+        )
+        for label, checker, burst, base in writes:
+            for repeat in range(BURST_REPEATS):
+                # New words each time, so a repeat that lands shows.
+                beats = [base ^ (repeat << 8) ^ (idx + 1) for idx in range(self.write_beats)]
+                write = await self._register_burst(master, checker, burst, beats)
+                if write.resp == RESP_OKAY:
+                    # A FIXED burst writes every beat to the first word, so the last one stays.
+                    landed = beats if burst == AXI_BURST_INCR else beats[-1:]
+                    words = (*landed, *words[len(landed) :])
+                got = await self._single_beat_words(master, SCRATCH_WORDS)
+                sb.expect_eq(
+                    f"{checker} {label} answers SLVERR and changes no word, or OKAY and its beats "
+                    f"reach the words: resp={resp_name(write.resp)} "
+                    f"drawn write_beats={self.write_beats}",
+                    (write.resp in (RESP_OKAY, RESP_SLVERR), tuple(map(hex, got))),
+                    (True, tuple(map(hex, words))),
+                    evidence=checker,
+                )
+                self._same_outcome(sb, checker, label, resp_name(write.resp), seen)
         self._log(
             "CHK-AXIIN-BURST: "
             + " ".join(f"{label}={resp}" for label, resp in seen.items())
-            + f" {drawn} burst_position={self.burst_position}"
+            + f" each issued {BURST_REPEATS} times {drawn} burst_position={self.burst_position}"
         )
         # The master takes the B beat on the edge after it rises; the cov/sv
         # monitors sample the handshake on the next edge, which the simulation
