@@ -55227,7 +55227,7 @@ refused on a Stretch Timeout while the ACQ FIFO had too little room.
 
 *Source Module*: `smc_uart_window_landing_test`
 
-*BFM / Model*: the UART0 TX pad wired back to its RX pad by the bench for the transmit sweep, and the RX pad driven by the bench from chosen UART clock edges for the receive sweep; observation on `LSR` and `RBR`
+*BFM / Model*: the UART0 TX pad wired back to its RX pad by the bench for the transmit sweep, and the RX pad driven by the bench from chosen UART clock edges for the receive sweep; observation on `tb_uart_irq_raw`, `IIR`, `LSR` and `RBR`
 
 *Run mode*: one testlist entry in `testlists/uart.toml`; groups `all`, `hosted`; `run_modes`
 `smoke`; `timeout_sec` 1800; tags `ci`, `uart`; seed 1; tool Verilator (cocotb).
@@ -55235,34 +55235,39 @@ refused on a Stretch Timeout while the ACQ FIFO had too little room.
 *Randomization*: RAND-NONE: directed, every stimulus value is pinned by the entry and the sequence
 draws nothing from the seed.
 
-*Objective*: Place UART0 register writes on the clock the transmit FIFO empties and on the clock the receive timeout fires. No other leaf times a register write to the UART clock.
+*Objective*: Sweep UART0 register writes across the clock the transmit FIFO empties and the clock the receive timeout fires. No other leaf times a register write to the UART clock.
 
 *Test Coverage*:
 
 * The register path from SEP_IN to UART0 crosses into the UART clock, so its length depends on the run's clock periods. It is measured first: a write setting `LCR.SET_BREAK` drives the TX pad low one clock after it takes effect.
-* THR write on the empty clock. With divisor 1 and 8N1, two bytes are queued and the transmit FIFO empties as the second moves to the transmitter, 144 clocks after the first byte's start bit reaches the TX pad. A third THR write is placed at each of two clocks either side of that clock. `uart_core.sv` clears the THR-empty interrupt's cleared flag on the empty clock and sets it on a THR write, so the on-clock write leaves a byte queued with the flag clear. With the TX pad wired back to RX, all three bytes of every point must arrive in order.
-* FCR write on the timeout clock. The bench drives a byte on the RX pad, and the timeout count reaches its limit of 40 bit ticks 797 clocks after the start bit begins. A write clearing `FCR.FIFO_ENABLE` is placed at each of two clocks either side of that clock. After each point the FIFO is enabled again and a byte driven on RX must read back intact.
+* Each event is timed once without a write near it, by the clock UART0's interrupt request (`tb_uart_irq_raw`) rises, counted from the start bit of the byte that leads to it. The write is then swept over four clocks either side of that clock, in steps of one. The request shows on which side of the event each write landed: a write ahead of it suppresses the rise, one behind it does not. The earliest point must show no rise and the latest a rise, so the sweep crosses the event; the points between are logged.
+* THR write across the empty clock, with `IER.ETBEI` set. `architecture.adoc`: "Write THR ... to clear its latch. A subsequent transition back to empty re-arms it". With divisor 1 and 8N1, two bytes are queued and the request must rise once inside the first byte's frame, as the second moves to the transmitter. The third THR write is swept across that clock. With the TX pad wired back to RX, all three bytes of every point must arrive in order.
+* FCR write across the timeout clock, with `IER.ERBFI` set and `FCR.RCVR_TRIGGER` at four characters, so that the one byte driven on RX can raise the request only through the timeout. `architecture.adoc`: the timeout comes when the FIFO "holds data and its occupancy has not changed for roughly four character times", and "a change of `FCR.FIFO_ENABLE` also clears it". The timed rise must come five character times after the start bit, give or take 2.5 bits, with ID 0x6 in `IIR`. A write clearing `FCR.FIFO_ENABLE` is swept across that clock. After each point `IIR.FIFOS_ENABLED` must read 0x0, then 0x3 once the FIFO is enabled again, and a byte driven on RX must read back intact.
 
 *Test Procedure*:
 
 [arabic]
 . Enable UART0 without loopback at divisor 1, 8N1, FIFOs on, and measure the register path through `LCR.SET_BREAK`.
-. For each offset, queue two bytes, call the third THR write at the offset from the first start bit, and read three bytes from the wired-back receiver.
-. For each offset, drive a byte on RX with the FCR write called at the offset from its start bit, enable the FIFO again, drive another byte, and read it.
+. Queue two bytes with `IER.ETBEI` set and time the rise of the interrupt request from the first start bit.
+. For each offset, queue two bytes, call the third THR write at the offset from that clock, record the request, and read three bytes from the wired-back receiver.
+. Drive a byte on RX with `IER.ERBFI` set and the trigger at four characters, time the rise of the request from the start bit, and read `IIR` and the byte.
+. For each offset, drive a byte on RX with the FCR write called at the offset from that clock, record the request, read `IIR`, enable the FIFO again, read `IIR`, drive another byte, and read it.
 
 *Checkers*:
 
 [cols="1,2",options="header",]
 |===
 |Checker |Description
-|`CHK-UART-THR-ON-EMPTY` |A THR write placed around the clock the transmit FIFO empties delivered all three bytes of every point in order
-|`CHK-UART-FCR-ON-TIMEOUT` |After an FCR write placed around the clock the receive timeout fires, a byte received with the FIFO enabled again read back intact at every point
+|`CHK-UART-THR-ON-EMPTY` |The transmit-empty request rose once inside the first byte's frame; a THR write swept across that clock suppressed the rise at the earliest point and not at the latest, and all three bytes of every point arrived in order
+|`CHK-UART-FCR-ON-TIMEOUT` |The timeout request rose in its documented window with ID 0x6 in `IIR`; an FCR write swept across that clock suppressed the rise at the earliest point and not at the latest; `IIR.FIFOS_ENABLED` followed both FCR writes, and a byte received with the FIFO enabled again read back intact at every point
 |===
 
 *Pass Criteria*: both checkers hold after their compares and every sequence assert holds.
 Enrolled in: `all`, `hosted`.
 
-*Scope limit*: None stated.
+*Scope limit*: The request brackets the event to one step of the sweep; no signal reports that a write took
+effect on the very clock of the event. The points between the first and the last are logged, not
+compared.
 
 '''''
 
