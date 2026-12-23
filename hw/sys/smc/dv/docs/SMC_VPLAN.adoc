@@ -52827,9 +52827,9 @@ draws nothing from the seed.
 *Test Coverage*:
 
 * Each SMC register block sits behind the same generated AXI-Lite interface: it keeps up to two transactions in flight, alternates reads and writes, captures AW and W in separate registers, and holds a response until BREADY or RREADY. `smc_sep_in_axi_flow_control_test` drives that interface with outstanding and backpressured traffic, but only on the scratch registers, so no other leaf drives the parts below on any other block.
-* **An accept in the same cycle a response is acknowledged.** The in-flight counter increments on an accept and decrements on an acknowledge; the cycle that does both needs a request already waiting as the previous response goes out, which serial traffic never has. Each block takes an outstanding group of interleaved reads and writes, deep enough that both the read-side and the write-side accept meet an acknowledge.
+* **Several requests outstanding at once.** The in-flight counter increments on an accept and decrements on an acknowledge, and serial traffic never has a request waiting as the previous response goes out. Each block takes an outstanding group of interleaved reads and writes. A monitor on SEP_IN requires at least two AR accepted before the first R and at least two AW before the first B.
 * **Write data ahead of its address.** An `AxiTimingProfile` with `aw_delay` set presents W before AW at SEP_IN for every block; `cpu_ctrl` and `zeroer_ctrl` also take a write with `w_delay` set. The skew does not survive the path. Every AXI-Lite demux in front of a block routes W only once it has forwarded that write's AW, and the AXI-to-AXI-Lite converter in front of `cpu_ctrl` and `zeroer_ctrl` does the same. So no block ever registers W with no AW, and on `cpu_ctrl` and `zeroer_ctrl` AW and W were seen to arrive in the same cycle under both skews. The front end's W-alone row is not claimed on any block, and its AW-alone row is not claimed on those two.
-* **A response held against a low ready.** `b_ready_delay` and `r_ready_delay` hold BREADY and RREADY low on SEP_IN, but the interconnect in front of each block buffers responses and keeps the block's own ready high until that buffer is full. Each block therefore takes sixteen writes and then sixteen reads outstanding against a 32-cycle hold, which backs the responses up far enough to drop the block's ready. Behind `smc_misc_wrap` (chip_config, ndm_reset, scratch) and behind the straps window the path buffers more than that and the block's ready is never seen to drop; those blocks still take the traffic and are held to the same checks, but that row is not claimed for them.
+* **A response held against a low ready.** `b_ready_delay` and `r_ready_delay` hold BREADY and RREADY low on SEP_IN, but the interconnect in front of each block buffers responses and keeps the block's own ready high until that buffer is full. Each block therefore takes sixteen writes and then sixteen reads outstanding against a ready held low for 32 clocks from the start of the group. At SEP_IN a response must be seen waiting on the low ready, with at least three requests of its direction accepted before the first response is taken. Behind `smc_misc_wrap` (chip_config, ndm_reset, scratch) and behind the straps window the path buffers more than that and the block's ready is never seen to drop; those blocks still take the traffic and are held to the same checks, but that row is not claimed for them.
 * **Every access targets one probe register per block, and every write carries back the value it just read.** A probe is a plain read-write register, where a write of the value already held changes nothing, or a read-only one, which a write does not reach. The sequence checks each probe against the generated contract before issuing anything -- no field may carry a read action, a modified-write action or write-only access -- so a regenerated map cannot turn a probe into a trigger unnoticed. `FILTER_CONFIG` fails that check, since its write-once `locked` field is a modified write, so the filter block's probe is `START_ADDR`.
 * The claim for each block is what a pipelined, skewed, backpressured manager is owed: every read in every group returns the value the block held, every write is answered, and the register still holds that value at the end. A front end that dropped, reordered or mis-paired an outstanding access returns the wrong word or loses the write.
 * Three blocks need their own handling. `straps` sits in the mandatory region of the adopter external window; `memmap.adoc` places `STRAPS_LO` at BASE + 0x040_3000 and `straps.rdl` makes it `sw = r`, so it is a read-only probe reached by address. `uart_16550_dl` is decoded only while `LCR.DLAB` is set, so its leg sets DLAB, reads `LCR` back with the bit set (`uart_16550_main.rdl`: `DLAB` is `sw = rw`), probes `DLL` and restores `LCR`. `uart_16550_main_wo` has no read side -- `uart_16550.sv` routes no read to it -- so it takes writes only, of `FCR = 0`, which at reset changes nothing, and `IIR.FIFOS_ENABLED` is read afterwards to show the FIFOs never turned on.
@@ -52847,14 +52847,15 @@ Drive `smc_cpuif_handshake_test_seq`. Each checker below is a named compare the 
 [cols="1,2",options="header",]
 |===
 |Checker |Description
-|`CHK-CPUIF-PIPELINED` |Every register block took an outstanding group of interleaved reads and writes on its probe deep enough that an accept met an acknowledge on both sides, and every read in every group returned the value the block held
-|`CHK-CPUIF-WRITE-SKEW` |Every block took a write with W presented ahead of AW at SEP_IN, and cpu_ctrl and zeroer_ctrl also one with AW ahead of W; each carried back the held value and was answered, and the probe held it afterwards
-|`CHK-CPUIF-READY-BACKPRESSURE` |Every block answered sixteen outstanding writes with BREADY held low and, where it has a read side, sixteen outstanding reads with RREADY held low; every read returned the held value and the probe read the same value before and after all three shapes
+|`CHK-CPUIF-PIPELINED` |Every register block took an outstanding group of interleaved reads and writes on its probe with at least two AR accepted at SEP_IN before the first R and at least two AW before the first B, and every read in every group returned the value the block held
+|`CHK-CPUIF-WRITE-SKEW` |Every block took a write with `WVALID` at least four clocks ahead of `AWVALID` at SEP_IN, and cpu_ctrl and zeroer_ctrl also one with `AWVALID` at least four clocks ahead of `WVALID`, both measured at the port; each carried back the held value and was answered, and the probe held it afterwards
+|`CHK-CPUIF-READY-BACKPRESSURE` |Every block answered sixteen outstanding writes with BREADY held low and, where it has a read side, sixteen outstanding reads with RREADY held low; a response was seen waiting on each low ready with at least three requests of its direction accepted; every read returned the held value and the probe read the same value before and after all three shapes
 |===
 
 *Pass Criteria*: `CHK-CPUIF-PIPELINED`, `CHK-CPUIF-READY-BACKPRESSURE`, `CHK-CPUIF-WRITE-SKEW` hold after their compares and every sequence assert holds. Enrolled in: `all`, `hosted`.
 
-*Scope limit*: Three front-end rows are not claimed, because the path in front of the blocks never
+*Scope limit*: The shapes are measured at SEP_IN. The cycle in which a block accepts one request and
+acknowledges another, and the block's own ready, are not observed. Three front-end rows are not claimed, because the path in front of the blocks never
 presents them: the W-alone row on any block and the AW-alone row on `cpu_ctrl` and `zeroer_ctrl`,
 since every demux and the AXI-to-AXI-Lite converter forward W only after that write's AW; the
 ready-drop row behind `smc_misc_wrap` and the straps window, whose paths buffer more responses than
@@ -52881,14 +52882,13 @@ Those blocks still take the traffic and are held to the same checks.
 *Randomization*: RAND-NONE: directed, every stimulus value is pinned by the entry and the sequence
 draws nothing from the seed.
 
-*Objective*: Present requests to each register block while one of its external registers is still pending.
+*Objective*: Overlap a read of each register block's external register with accesses to an ordinary register of the block.
 
 *Test Coverage*:
 
-* Six SMC register blocks carry an external register: an access to it is handed to logic outside the generated block, and until that logic acknowledges, the block holds `external_pending` and stalls every further request. Serial traffic never presents a second request in that window, so no other leaf makes the stall hold a request back.
-* Each block takes one outstanding group that opens with an access to its external register and follows it at once with a read and a write of the block's probe -- the same side-effect-free register `smc_cpuif_handshake_test` uses -- so both arrive while the external access is pending and both the read-side and the write-side stall hold a request back. A second external access closes the group. The claim is what a stalled manager is owed: every held-back request is answered once the stall lifts, the probe read returns the value the block held, each external read returns what its contract gives it, and the probe keeps its value.
-* The external access is chosen so that it changes nothing. `AVS_CMD` and `FDATA` are write-only, so a read returns zero and pushes no command or format byte. `RESET_CTRL` holds the core resets and is only read. `CREDIT_EXPIRED` clears on a write, so it is only read. `RBR` pops the receiver on a read, but the receiver is empty at idle, so the read returns zero and `LSR.DR` is read afterwards and must still be clear. `SS_CONFIG` is plain read-write and is its own probe.
-* The branch that raises `external_pending` is the witness that the stall happens: it is taken once for each `RESET_CTRL` read in `cpu_ctrl` and once for every access to `SS_CONFIG` in `reset_unit`, so the external acknowledge is not same-cycle and the probe requests queued behind it are presented while the block is pending.
+* Six SMC register blocks carry an external register: an access to it is handed to logic outside the generated block, which supplies the data and the acknowledge. Its response has to stay paired with its own request when accesses to ordinary registers of the block are outstanding around it, which serial traffic never shows.
+* Each block takes one outstanding group that opens with a read of its external register and follows it at once with a read and a write of the block's probe, the same side-effect-free register `smc_cpuif_handshake_test` uses. A second external read and a second probe read close the group. A monitor on SEP_IN requires the first external read, the probe read and the probe write all accepted before the first response of the group. Every access is answered, the probe read returns the value the block held, each external read returns what its contract gives it, and the probe keeps its value.
+* The external read is chosen so that it leaves no state behind. `AVS_READBACK` on an empty readback FIFO "returns 0 with an error response" and raises `READBACK_UNDERFLOW_INT` (AVSBus `architecture.adoc`), so the two external reads must be the two error responses of that group; the flag must read clear before and set after, and is then cleared. `RDATA` pops the I2C controller RX FIFO, which is empty at idle; `HOST_FIFO_STATUS` must read the same before and after. `RESET_CTRL` holds the core resets and is only read. `CREDIT_EXPIRED` clears on a write, so it is only read. `RBR` pops the receiver on a read, but the receiver is empty at idle, so the read returns zero and `LSR.DR` is read afterwards and must still be clear. `SS_CONFIG` is plain read-write and is its own probe.
 * `uart_16550_main_wo` is left out: its only external register is `THR`, which transmits whatever is written to it, so no access to it leaves the block as it was.
 
 *Test Procedure*:
@@ -52900,12 +52900,15 @@ Drive `smc_cpuif_external_stall_test_seq`. Each checker below is a named compare
 [cols="1,2",options="header",]
 |===
 |Checker |Description
-|`CHK-CPUIF-EXTERNAL-STALL` |On six register blocks an access to the external register was followed at once by a read and a write of the block's probe presented while the external access was pending; every held-back request was answered, the probe read returned the held value, each external read returned what its contract gives it, and the probe kept its value
+|`CHK-CPUIF-EXTERNAL-STALL` |On six register blocks a read of the external register, a read of the block's probe and a write of it were all accepted at SEP_IN before the first response of their group; every access was answered, the two empty `AVS_READBACK` reads with 0 and an error and all others OKAY, the probe read returned the held value, each external read returned what its contract gives it, and the probe kept its value
 |===
 
 *Pass Criteria*: `CHK-CPUIF-EXTERNAL-STALL` holds after its compares and every sequence assert holds. Enrolled in: `all`, `hosted`.
 
-*Scope limit*: `uart_16550_main_wo` is left out, since its only external register is `THR`, which
+*Scope limit*: The generated block stalls further requests behind an external access whose acknowledge
+comes late. The logic behind every external register of these blocks acknowledges in the cycle of the
+request (`cov/config/vcs/README.md`, A8), so no request is held back and that stall is not claimed.
+`uart_16550_main_wo` is left out, since its only external register is `THR`, which
 transmits whatever is written to it, so no access to it leaves the block as it was.
 
 '''''

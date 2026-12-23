@@ -1,12 +1,12 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
-"""Requests that reach a register block while one of its external registers is busy.
+"""Register accesses outstanding together with a read of an external register.
 
 On six register blocks with an external register: one outstanding group that
-opens with a side-effect-free access to the external register and follows it
-at once with a read and a write of the block's probe, so both arrive while the
-external access is pending. Every held-back request must be answered, the
-probe read must return the value the block held, and the probe must keep it.
+opens with a read of the external register and follows it at once with a read
+and a write of the block's probe, all accepted before the first response. Every
+access must get the response of its own register, the probe read must return the
+value the block held, and the probe must keep it.
 """
 
 from __future__ import annotations
@@ -22,13 +22,14 @@ from smc_base_test import smc_base_test
 #
 # 6 blocks at 7 SEP_IN AXI accesses each -- the held probe read, the group of
 # two external reads, two probe reads and a probe write, and the closing probe
-# read -- plus the LSR read after the UART's.
-CPUIF_EXTERNAL_STALL_MIN_CSR_ACCESSES = 6 * 7 + 1
+# read -- plus the LSR read after the UART's, the I2C FIFO status read before and
+# after, and the AVSBus interrupt flags read before, read after and cleared.
+CPUIF_EXTERNAL_STALL_MIN_CSR_ACCESSES = 6 * 7 + 1 + 2 + 3
 
 
 @pyuvm.test()
 class smc_cpuif_external_stall_test(smc_base_test):
-    """Present requests while each block's external register is pending."""
+    """Overlap a read of each block's external register with accesses to its probe."""
 
     required_evidence = ("CHK-CPUIF-EXTERNAL-STALL",)
     min_evidence = 1
@@ -44,5 +45,5 @@ class smc_cpuif_external_stall_test(smc_base_test):
             min_csr_accesses=CPUIF_EXTERNAL_STALL_MIN_CSR_ACCESSES,
             csr_accesses=seq.accesses,
             proxy=False,
-            details=f"{seq.blocks} register blocks stalled on an external access",
+            details=f"{seq.blocks} register blocks with an external read outstanding",
         )
