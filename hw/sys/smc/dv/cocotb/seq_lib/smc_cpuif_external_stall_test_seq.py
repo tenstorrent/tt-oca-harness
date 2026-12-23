@@ -13,8 +13,8 @@ probe register -- the same side-effect-free register `smc_cpuif_handshake_test`
 uses. A second external read and a second probe read close the group. A monitor
 on SEP_IN requires the first external read, the probe read and the probe write
 all accepted before the group's first response. Every access has to be answered
-with the response and data its own register gives, and the probe still holds its
-value.
+with the response its own register gives, every read with the data given below
+for its register, and the probe still holds its value.
 
 The generated block can also stall requests behind an external access that is
 acknowledged late. The logic behind each of these registers acknowledges in the
@@ -29,14 +29,19 @@ The external read is chosen so that it leaves no state behind:
   Codes" in the TRM's `memory_map.adoc`, where SLVERR is "The component that owns
   the address refuses the access". The flag is read set afterwards, cleared, and
   read clear again;
-* `RDATA` (I2C) pops the controller RX FIFO, which is empty at idle;
+* `RDATA` (I2C) pops the controller RX FIFO. Nothing has been received since
+  reset, so it has to read its reset value in `i2c.rdl`, 0, and
   `HOST_FIFO_STATUS` reads the same before and after;
-* `RESET_CTRL` (CPU_CTRL) holds the core resets and is only ever read here;
-* `CREDIT_EXPIRED` (system timer) clears on a write, so it is only read;
+* `RESET_CTRL` (CPU_CTRL) holds the core resets and is only ever read here; it
+  has to read its reset value;
+* `CREDIT_EXPIRED` (system timer) clears on a write, so it is only read.
+  `system_timer_octs.rdl`: "If PRIMARY, this field is always 0", so it has to
+  read 0, after `STATUS.MODE` has read 0, PRIMARY;
 * `RBR` (UART) pops the receiver on a read, but the receiver is empty at idle,
   so the read returns zero and `LSR.DR` stays clear;
 * `SS_CONFIG` (reset unit) is plain read-write, so it is its own probe and its
-  write carries back the value it held.
+  write carries back the value it held. Its external reads have to return that
+  value too.
 
 `uart_16550_main_wo` is left out: its only external register is `THR`, which
 transmits whatever is written to it, so there is no access to it that leaves
@@ -58,23 +63,25 @@ from .smc_csr_seq_utils import SmcCsrSeq
 from .smc_log_engine_utils import LSR_DR, uart_reg
 from .smc_rdl_regmap import rdl_contract
 
-# (block, external register path, what its read must return). `None` means the
-# value is not predicted and only the group's probe accesses are held to it.
-# `_ERROR` is a read of 0 with SLVERR.
-_ZERO = 0
+# (block, external register path, what its read must return). `_RESET` is the
+# register's reset value in the RDL, `_HELD` the value the block's probe held, and
+# `_ERROR` a read of 0 with SLVERR.
+_ZERO = "zero"
 _RESET = "reset"
+_HELD = "held"
 _ERROR = "error"
 # AXI response codes.
 _OKAY = 0
 _SLVERR = 2
-_EXTERNAL: tuple[tuple[str, str, object], ...] = (
+_EXTERNAL: tuple[tuple[str, str, str], ...] = (
     ("avsbus_controller", "smc_avsbus_controller/AVS_READBACK", _ERROR),
-    ("i2c", "smc_i2c_wrap/i2c/RDATA", None),
+    ("i2c", "smc_i2c_wrap/i2c/RDATA", _RESET),
     ("cpu_ctrl", "smc_cpu_ctrl/RESET_CTRL", _RESET),
-    ("system_timer_octs", "smc_system_timer_octs/CREDIT_EXPIRED", None),
+    ("system_timer_octs", "smc_system_timer_octs/CREDIT_EXPIRED", _ZERO),
     ("uart_16550_main", "smc_uart_wrap/uart_log_engine_wrap/uart/RBR", _ZERO),
-    ("reset_unit", "smc_reset_unit/SS_CONFIG", None),
+    ("reset_unit", "smc_reset_unit/SS_CONFIG", _HELD),
 )
+_TIMER_STATUS = "smc_system_timer_octs/STATUS"
 _I2C_FIFO_STATUS = "smc_i2c_wrap/i2c/HOST_FIFO_STATUS"
 _AVS_INTERRUPT = "smc_avsbus_controller/AVS_INTERRUPT"
 _AVS_INTERRUPT_CLEAR = "smc_avsbus_controller/AVS_INTERRUPT_CLEAR"
@@ -107,18 +114,18 @@ class smc_cpuif_external_stall_test_seq(SmcCsrSeq):
         self.mon: SepInMonitor | None = None
         self.least_overlap = {"ar": 5, "aw": 5}
 
-    async def _block(self, block: str, ext_path: str, expect: object, probe_path: str) -> None:
+    async def _block(self, block: str, ext_path: str, expect: str, probe_path: str) -> None:
         ext = rdl_contract(ext_path)
         probe = rdl_contract(probe_path)
         ext_error = expect == _ERROR
-        if ext_error:
-            ext_expected: int | None = 0
-        elif expect == _RESET:
-            ext_expected = ext.reset_word & ((1 << (ext.width_bytes * 8)) - 1)
-        else:
-            ext_expected = expect  # type: ignore[assignment]
-
         held = await self.csr_read(f"{block}_PROBE_HELD", probe.addr, length=probe.width_bytes)
+        if expect == _RESET:
+            ext_expected = ext.reset_word & ((1 << (ext.width_bytes * 8)) - 1)
+        elif expect == _HELD:
+            assert ext.addr == probe.addr, f"{block}: {ext_path} is not the block's probe"
+            ext_expected = held
+        else:
+            ext_expected = 0
         members = [
             _item(
                 f"{block}_ext0", SmcSysAxiOp.READ, ext.addr, ext.width_bytes, expected=ext_expected
@@ -165,7 +172,7 @@ class smc_cpuif_external_stall_test_seq(SmcCsrSeq):
                 f"{block}: {member.get_name()} was answered with response "
                 f"{member.resp_code}, {want} ({'SLVERR' if want else 'OKAY'}) was expected"
             )
-            if member.expected is not None and member.op is SmcSysAxiOp.READ:
+            if member.op is SmcSysAxiOp.READ:
                 got = member.rdata & ((1 << (member.length * 8)) - 1)
                 assert got == member.expected, (
                     f"{block}: {member.get_name()} returned 0x{got:x}, 0x{member.expected:x} "
@@ -194,6 +201,13 @@ class smc_cpuif_external_stall_test_seq(SmcCsrSeq):
         assert not flags & READBACK_UNDERFLOW_BM, (
             f"AVS_INTERRUPT reads 0x{flags:x} with READBACK_UNDERFLOW_INT set before any "
             f"read of AVS_READBACK"
+        )
+        timer_status = rdl_contract(_TIMER_STATUS)
+        mode_mask = next(f.mask for f in timer_status.fields if f.name == "MODE")
+        status = await self.csr_read("TIMER_STATUS_MODE", timer_status.addr)
+        assert status & mode_mask == 0, (
+            f"system timer STATUS reads 0x{status:x} with MODE = SECONDARY; CREDIT_EXPIRED is "
+            f"defined to read 0 only on a PRIMARY timer"
         )
 
         self.mon = SepInMonitor(cocotb.top)
@@ -237,8 +251,9 @@ class smc_cpuif_external_stall_test_seq(SmcCsrSeq):
             "register was followed at once by a read and a write of the block's probe; at "
             "SEP_IN at least %d AR and %d AW of every group were accepted before its first "
             "response; every access was answered, the two empty AVS_READBACK reads with 0 "
-            "and SLVERR and all others OKAY, the probe read returned the value the block "
-            "held, and the probe held its value afterwards",
+            "and SLVERR and all others OKAY; RDATA and RESET_CTRL read their reset value, "
+            "CREDIT_EXPIRED of the PRIMARY timer and RBR read 0, and SS_CONFIG and every "
+            "probe read returned the value the block held, which the probe held afterwards",
             self.blocks,
             self.least_overlap["ar"],
             self.least_overlap["aw"],
