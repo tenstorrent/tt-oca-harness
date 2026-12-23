@@ -50,7 +50,10 @@ ZEROER_CTRL_DEST_ADDR = _addr.ZEROER_CTRL_DEST_ADDR
 
 # P2 (SMC_CG_P2_003) cells: pending-access-while-gated race sweep.
 P2_LONG_IDLE_CYCLES = 40
-P2_UNGATE_BOUND_SMC = 32
+# zeroer.adoc (Clock Gating Control) runs reg_clk while the control bus has a transaction in
+# flight, so the clock has to be on at the first edge after bus_active rises, whatever the time
+# since the gate closed. The 1 is the sampling offset described above.
+P2_UNGATE_BOUND_SMC = 1
 P2_SERVICE_BOUND_SMC = 128
 # Cell 1 issues its write on the sample that shows reg_clk gated; bus_active
 # then follows after the SYS AXI driver's and the fabric's issue latency, which
@@ -321,8 +324,8 @@ class smc_zeroer_regclk_cg_test_seq(SmcCsrSeq):
             f"the gate boundary"
         )
         assert meas["delta"] <= P2_UNGATE_BOUND_SMC, (
-            f"{label}: reg_clk_enable did not rise within {P2_UNGATE_BOUND_SMC} "
-            f"cycles of the access: delta={meas['delta']}"
+            f"{label}: reg_clk was off on the first edge after bus_active rose: "
+            f"delta={meas['delta']}"
         )
         assert rb == val, f"{label}: write not reflected: wrote {val:#x} read {rb:#x}"
         results[label] = {
@@ -358,8 +361,8 @@ class smc_zeroer_regclk_cg_test_seq(SmcCsrSeq):
         )
         rb = await self.csr_read("P2_ZREG_LONG_RB", ZEROER_CTRL_DEST_ADDR, expected=val, length=8)
         assert meas["delta"] <= P2_UNGATE_BOUND_SMC, (
-            f"{label}: reg_clk_enable did not rise within {P2_UNGATE_BOUND_SMC} "
-            f"cycles of the access: delta={meas['delta']}"
+            f"{label}: reg_clk was off on the first edge after bus_active rose: "
+            f"delta={meas['delta']}"
         )
         assert rb == val, f"{label}: write not reflected: wrote {val:#x} read {rb:#x}"
         results[label] = {
@@ -390,8 +393,8 @@ class smc_zeroer_regclk_cg_test_seq(SmcCsrSeq):
             self.csr_write("P2_ZREG_B2B_A_WR", ZEROER_CTRL_DEST_ADDR, P2_B2B_FIRST_VALUE, length=8)
         )
         assert meas_a["delta"] <= P2_UNGATE_BOUND_SMC, (
-            f"{label}: first (ungating) access did not resume reg_clk within "
-            f"{P2_UNGATE_BOUND_SMC} cycles: delta={meas_a['delta']}"
+            f"{label}: reg_clk was off on the first edge after the first (ungating) access's "
+            f"bus_active rose: delta={meas_a['delta']}"
         )
         meas_b = await self._p2_timed_access(
             self.csr_write("P2_ZREG_B2B_B_WR", ZEROER_CTRL_DEST_ADDR, val_b, length=8)
@@ -410,8 +413,8 @@ class smc_zeroer_regclk_cg_test_seq(SmcCsrSeq):
         # Back-to-back: the LAST write wins, so the readback must equal val_b.
         rb = await self.csr_read("P2_ZREG_B2B_RB", ZEROER_CTRL_DEST_ADDR, expected=val_b, length=8)
         assert meas_b["delta"] <= P2_UNGATE_BOUND_SMC, (
-            f"{label}: second (back-to-back) access did not resume reg_clk "
-            f"within {P2_UNGATE_BOUND_SMC} cycles: delta={meas_b['delta']}"
+            f"{label}: reg_clk was off on the first edge after the second (back-to-back) "
+            f"access's bus_active rose: delta={meas_b['delta']}"
         )
         assert rb == val_b, f"{label}: last write not reflected: wrote {val_b:#x} read {rb:#x}"
         results[label] = {

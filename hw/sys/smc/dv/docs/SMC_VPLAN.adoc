@@ -22860,7 +22860,7 @@ draws nothing from the seed.
 
 *Test Coverage*:
 
-* `_p2_extension` sweeps the pending-access-while-gated race across three cells (at the gate-off boundary with the gap to the access measured and bounded, long after gate, back-to-back across the gate boundary with the gap between the two accesses measured and bounded and `reg_clk` seen gated between them) after the base steps, whose evidence tokens are emitted unchanged. `register_activity` asserts on any AXI4-Lite access, and the specification gives no maximum wait for servicing a pending access, so the bound is the leaf's own declared bounded wait.
+* `_p2_extension` sweeps the pending-access-while-gated race across three cells (at the gate-off boundary with the gap to the access measured and bounded, long after gate, back-to-back across the gate boundary with the gap between the two accesses measured and bounded and `reg_clk` seen gated between them) after the base steps, whose evidence tokens are emitted unchanged. `register_activity` asserts on any AXI4-Lite access, and the specification gives no maximum wait for servicing a pending access, so the service bound is the leaf's own declared bounded wait. The resume is graded at the first clock edge after `bus_active` rises.
 
 *Test Procedure*:
 
@@ -22876,7 +22876,7 @@ Drive `smc_zeroer_regclk_cg_test_seq`. Each checker below is a named compare the
 |`CHK-NONVAC-P2` |Named compare in `smc_zeroer_regclk_cg_test_seq.py`; the run fails if it mismatches
 |`CHK-TIMEOUT-PATHS` |Named compare in `smc_zeroer_regclk_cg_test_seq.py`; the run fails if it mismatches
 |`CHK-ZEROER-REGCLK-ACCESS-COMPLETE` |Named compare in `smc_zeroer_regclk_cg_test_seq.py`; the run fails if it mismatches
-|`CHK-ZEROER-REGCLK-UNGATE` |Three pending-access cells each re-enable the register clock within the ungate bound. The first cell's write is issued on the clock sample that shows `reg_clk` gated after a wake read; the gap from that sample to the write's `bus_active` is measured in SMC cycles and bounded at 16, a bench bound on the frontdoor's issue latency that no specification states, kept below the 40 idle cycles of the long-after cell. The two writes of the back-to-back cell are separated by a measured gap from the first one's `bus_active` falling to the second one's rising, bounded at 32 SMC cycles, and `reg_clk` reads gated on the sample before the second `bus_active`; a wider gap, or no gating between the two, fails. The gaps and the bounds are in the token
+|`CHK-ZEROER-REGCLK-UNGATE` |In three pending-access cells the register clock is on from the first clock edge after `bus_active` rises (`zeroer.adoc`, clock gating control table), for each of the four writes; a later resume fails. The first cell's write is issued on the clock sample that shows `reg_clk` gated after a wake read; the gap from that sample to the write's `bus_active` is measured in SMC cycles and bounded at 16, a bench bound on the frontdoor's issue latency that no specification states, kept below the 40 idle cycles of the long-after cell. The two writes of the back-to-back cell are separated by a measured gap from the first one's `bus_active` falling to the second one's rising, bounded at 32 SMC cycles, and `reg_clk` reads gated on the sample before the second `bus_active`; a wider gap, or no gating between the two, fails. The gaps and the bounds are in the token
 |`CHK-ZREG-ACTIVITY-ENABLE` |The gated register clock runs while the control bus has a transaction in flight (`zeroer.adoc`, clock gating control table): the first clock edge after `bus_active` rises is on and so is every later one until it falls; a late resume or a missing edge fails
 |`CHK-ZREG-DISABLE-CG` |With the Zeroer register clock gate disabled the clock toggles on every cycle of the observation window
 |`CHK-ZREG-GATE-OFF-IDLE` |With no register access and a hysteresis of 0, the register clock is off from the first clock edge after the gate enable rises (`tb_zeroer_cg_en`, sampled by a task started before the enable write) and shows zero toggles across the idle observation window
@@ -22887,14 +22887,13 @@ Drive `smc_zeroer_regclk_cg_test_seq`. Each checker below is a named compare the
 *Pass Criteria*: `CHK-NONVAC`, `CHK-NONVAC-P2`, `CHK-TIMEOUT-PATHS`, `CHK-ZEROER-REGCLK-ACCESS-COMPLETE`, `CHK-ZEROER-REGCLK-UNGATE`, `CHK-ZREG-ACTIVITY-ENABLE` (and 3 more) hold after their compares. Enrolled in: `all`, `hosted`, `clock`.
 
 *Scope limit*: The specification gives no maximum wait for servicing a pending register access, so
-the pending-access cells use the leaf's own declared bounded waits, the ungate bound of 32 SMC cycles
-among them; `CHK-ZREG-ACTIVITY-ENABLE` grades the resume at the first clock edge. The gap from the
-gated sample to the write is bounded at 16 SMC cycles, and the gap between the two back-to-back
+the service bound of the pending-access cells is the leaf's own declared bounded wait. The gap from
+the gated sample to the write is bounded at 16 SMC cycles, and the gap between the two back-to-back
 writes at 32, as bench bounds on the frontdoor's latency that no specification states. The idle
-gate-off and the resume need no bench bound. `zeroer.adoc` runs `reg_clk` while the control bus has a
-transaction in flight and for `cg_hysteresis_i` idle cycles after it, and `clk_rst.adoc` stops the
-clock once the port has been idle for the programmed hysteresis, which is 0 in those checks. The one
-cycle in their compares is the sampling offset.
+gate-off and the resume, in the pending-access cells too, need no bench bound. `zeroer.adoc` runs
+`reg_clk` while the control bus has a transaction in flight and for `cg_hysteresis_i` idle cycles
+after it, and `clk_rst.adoc` stops the clock once the port has been idle for the programmed
+hysteresis, which is 0 in those checks. The one cycle in their compares is the sampling offset.
 
 '''''
 
