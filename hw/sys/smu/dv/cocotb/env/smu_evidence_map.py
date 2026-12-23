@@ -5097,8 +5097,9 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-SRCID-CONJ-FLIP",
             "CHK-SRCID-CONJ-FLIP",
-            "entry_enabled, range, allow_ns, src_id and allow_burst each flipped alone refuse AR "
-            "and AW with DECERR and the restored term admits both",
+            "entry_enabled, range, allow_ns, src_id and, against a four-beat SPM burst, "
+            "allow_burst each flipped alone refuse AR and AW with DECERR and the restored term "
+            "admits both",
         ),
         (
             "CHK-SRCID-PERM-CHANNEL",
