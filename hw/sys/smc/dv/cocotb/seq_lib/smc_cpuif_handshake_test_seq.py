@@ -31,16 +31,18 @@ traffic never reaches these three parts of that interface:
   converter in front of `cpu_ctrl` and `zeroer_ctrl`, it arrives later.
 * **Mixed groups against a held response.** Eight writes and a read against a
   held BREADY, and eight reads and a write against a held RREADY, have the
-  opposite access outstanding together with the held group; it is answered
-  while the held direction waits. At SEP_IN a response of the held direction
-  has to be seen waiting on the low ready.
+  opposite access issued together with the held group. At SEP_IN a response of
+  the held direction has to be seen waiting on the low ready. The opposite
+  access has to be answered; whether that comes before the held direction is
+  released is not graded, since AXI does not order the two.
 * **A response held against a low ready.** `b_ready_delay` and `r_ready_delay`
   hold BREADY and RREADY low on SEP_IN, but the interconnect in front of each
   block buffers responses and keeps the block's own ready high until that
   buffer is full. So each block takes sixteen writes and then sixteen reads
   outstanding against a hold of 128 clocks from the start of the group. At SEP_IN
-  a response has to be seen waiting on the low ready with more than two requests
-  of its direction accepted behind it. Behind `smc_misc_wrap` and behind the
+  a response has to be seen waiting on the low ready, with at least three
+  requests of its direction, its own included, accepted before the first
+  response is taken. Behind `smc_misc_wrap` and behind the
   straps window the path buffers more than that and the block's ready is never
   seen to drop; those blocks still take the traffic and are still held to the
   same checks, but that row is not claimed for them.
@@ -57,8 +59,12 @@ trigger unnoticed.
 The claim for each block is the one a pipelined, skewed, backpressured manager
 is owed: every read in every group returns the value the block held, every
 write is answered, and the register holds that value at the end. A front end
-that dropped, reordered or mis-paired one of the outstanding accesses returns
-the wrong word or loses the write. The shapes are measured at SEP_IN, so a group
+that leaves an access unanswered, returns another word or changes the register
+fails. All accesses to a probe carry the one value it holds, so a write that is
+answered but never reaches the register, or two reads answered in each other's
+place, looks the same as the right behavior and is not claimed here;
+`smc_cpuif_handshake_instances_test` writes distinct values on the families whose
+registers allow it. The shapes are measured at SEP_IN, so a group
 that reached the port serially, unskewed or against a high ready fails.
 
 Three blocks need their own handling, and the card records each:
@@ -153,10 +159,11 @@ _MIXED_DEPTH = 8
 _GROUP_PAIRS = 3
 
 # Requests of one direction that must be accepted at SEP_IN before that
-# direction's first response: two in the pipelined group, and more than the two
-# transactions a block keeps in flight in the ready-hold groups.
+# direction's first response: two in the pipelined group, and in the ready-hold
+# groups three, one more than the two transactions a block keeps in flight. The
+# count includes the request whose response is waiting.
 _MIN_PIPELINED = 2
-_MIN_BEHIND_HOLD = 3
+_MIN_ACCEPTED_IN_HOLD = 3
 
 
 def accepted_before_response(evs: list[Ev], req: str, rsps: tuple[str, ...]) -> int:
@@ -292,9 +299,9 @@ class smc_cpuif_handshake_test_seq(SmcCsrSeq):
         self._floor(name, "b_held", held_b, 1, "clocks with BVALID high and BREADY low")
         self._floor(
             name,
-            "b_behind",
+            "b_accepted",
             accepted_before_response(evs, "aw", ("b",)),
-            _MIN_BEHIND_HOLD,
+            _MIN_ACCEPTED_IN_HOLD,
             "AW accepted before the first B",
         )
         if reads:
@@ -315,9 +322,9 @@ class smc_cpuif_handshake_test_seq(SmcCsrSeq):
             )
             self._floor(
                 name,
-                "r_behind",
+                "r_accepted",
                 accepted_before_response(evs, "ar", ("r",)),
-                _MIN_BEHIND_HOLD,
+                _MIN_ACCEPTED_IN_HOLD,
                 "AR accepted before the first R",
             )
 
@@ -424,10 +431,11 @@ class smc_cpuif_handshake_test_seq(SmcCsrSeq):
         )
 
         cocotb.log.info(
-            "CHK-CPUIF-PIPELINED: %d register blocks each took an outstanding group of "
-            "interleaved reads and writes on a side-effect-free probe; at SEP_IN at least "
-            "%d AR were accepted before the first R and at least %d AW before the first B "
-            "on every block, and every read in every group returned the value the block held",
+            "CHK-CPUIF-PIPELINED: %d register blocks each took an outstanding group on a "
+            "side-effect-free probe, of interleaved reads and writes on every block with a "
+            "read side and of writes on uart_16550_main_wo; at SEP_IN at least %d AR were "
+            "accepted before the first R of every group with reads and at least %d AW before "
+            "the first B of every group, and every read in every group returned the value the block held",
             self.blocks,
             self.least["pipe_ar"],
             self.least["pipe_aw"],
@@ -435,8 +443,8 @@ class smc_cpuif_handshake_test_seq(SmcCsrSeq):
         cocotb.log.info(
             "CHK-CPUIF-WRITE-SKEW: every block took a write with WVALID at SEP_IN at least "
             "%d clocks ahead of AWVALID, and cpu_ctrl and zeroer_ctrl also one with AWVALID "
-            "at least %d clocks ahead of WVALID; each carried back the value the probe held "
-            "and was answered, and the probe held it afterwards",
+            "at least %d clocks ahead of WVALID; each was answered, and the probe of every "
+            "block with a read side read the same value before and after",
             self.least["w_first"],
             self.least["aw_first"],
         )
@@ -444,8 +452,8 @@ class smc_cpuif_handshake_test_seq(SmcCsrSeq):
             "CHK-CPUIF-READY-BACKPRESSURE: every block answered %d outstanding writes "
             "with BREADY held low and, where it has a read side, %d outstanding reads with "
             "RREADY held low, %d clocks from the start of the group; on every block a B "
-            "waited at least %d clocks with %d AW accepted behind it, and an R at least %d "
-            "clocks with %d AR; in the mixed groups of every block with a read side a B waited "
+            "waited at least %d clocks with at least %d AW accepted before the first B was "
+            "taken, and an R at least %d clocks with at least %d AR before the first R; in the mixed groups of every block with a read side a B waited "
             "at least %d clocks and an R at least %d; every read returned the held value, and "
             "the probe of every block with a read side read the same value before and after all "
             "three shapes",
@@ -453,9 +461,9 @@ class smc_cpuif_handshake_test_seq(SmcCsrSeq):
             _BP_DEPTH,
             _READY_HOLD,
             self.least["b_held"],
-            self.least["b_behind"],
+            self.least["b_accepted"],
             self.least["r_held"],
-            self.least["r_behind"],
+            self.least["r_accepted"],
             self.least["mix_b_held"],
             self.least["mix_r_held"],
         )
