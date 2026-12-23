@@ -377,20 +377,20 @@ async def test_2_7_1_parity_generation(dut):
         push_errors=push_errors,
         pop_errors=pop_errors,
     )
-    # Even byte parity sets a byte's parity bit when the byte has an odd number of ones, so
-    # each 36-bit entry holds that many more ones than its data word (entropy_fifo.sv module
-    # header and parity_error_o clause, published in the RTL Modules Reference).
+    # Odd byte parity sets a byte's parity bit when the byte has an even number of ones, so
+    # each 36-bit entry holds that many more ones than its data word (architecture.adoc:147).
     expected = [
-        sum(1 for k in range(4) if bin((word >> (8 * k)) & 0xFF).count("1") % 2) for word in words
+        sum(1 for k in range(4) if bin((word >> (8 * k)) & 0xFF).count("1") % 2 == 0)
+        for word in words
     ]
     parity_ones = [
         bin(entry).count("1") - bin(word).count("1") for entry, word in zip(entries, words)
     ]
     chk(
-        "FIFO-PARITY-EVEN",
+        "FIFO-PARITY-ODD",
         parity_ones == expected,
-        f"each of the {FIFO_DEPTH} stored entries carries 4 byte-wise even parity bits "
-        "(entropy_fifo.sv header, parity_error_o)",
+        f"each of the {FIFO_DEPTH} stored entries carries 4 byte-wise odd parity bits "
+        "(architecture.adoc:147)",
         first_diff=_first_diff(parity_ones, expected),
         word1=f"0x{words[1]:08x}",
         parity_ones1=parity_ones[1],
