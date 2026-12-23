@@ -840,7 +840,7 @@ async def test_3_3_1_repetition_test_failure(dut):
         "HT-REP-FAIL",
         before == 0 and status == STATUS_REPETITION,
         "five identical samples at limit 3 set the repetition status bit and no other; status "
-        "clear before the first",
+        "clear before the first (architecture.adoc:127: bit 0 is the repetition count failure)",
         status_before=before,
         status=status,
     )
@@ -860,7 +860,8 @@ async def test_3_3_2_apt_test_failure(dut):
         "HT-APT-FAIL",
         before_wrap == 0 and status == STATUS_APT,
         "four all-ones samples exceed APT high limit 2: the APT status bit and no other sets "
-        "at the window end, and nothing before it",
+        "at the window end, and nothing before it (architecture.adoc:125, :127: APT compares "
+        "lane counts against the high threshold; bit 3 is the APT failure)",
         status_before_window_end=before_wrap,
         status=status,
     )
@@ -927,7 +928,8 @@ async def test_3_3_4_multiple_simultaneous_failures(dut):
         "HT-MULTIPLE-FAIL",
         before == 0 and status == STATUS_REPETITION | STATUS_APT,
         "four all-ones samples fail repetition (limit 2) and APT high (limit 1) together, and "
-        "no other test; status clear before the first",
+        "no other test; status clear before the first (architecture.adoc:127: bit 0 is the "
+        "repetition failure, bit 3 the APT failure)",
         status_before=before,
         status=status,
     )
@@ -1208,7 +1210,9 @@ async def test_3_6_1_health_intr_test_injection(dut):
         and irq == 1
         and not cleared & health_irq
         and irq_cleared == 0,
-        "INTR_TEST sets HEALTH_TEST_FAILED and irq from clear; W1C clears the bit and irq",
+        "INTR_TEST sets HEALTH_TEST_FAILED and irq from clear; W1C clears the bit and irq "
+        "(entropy_source.rdl:218 INTR_TEST.HEALTH_TEST_FAILED; :112-115 INTR_STATUS level "
+        "interrupt, write one to clear)",
         before=f"0x{before:08x}",
         irq_before=irq_before,
         irq_cleared=irq_cleared,
@@ -1239,7 +1243,8 @@ async def test_3_7_1_manual_detune_per_channel(dut):
             and noise_detune == detune
             and shared_detune == int(sample_detune != 0),
             "rosc_ctrl_o noise_detune equals DETUNE and shared_detune is the OR of "
-            "SAMPLE_CLK_DETUNE",
+            "SAMPLE_CLK_DETUNE (entropy_source.rdl:580, :585: DETUNE per noise ring while "
+            "autotune is off, SAMPLE_CLK_DETUNE when any bit is set; architecture.adoc:89-90)",
             ring_osc_tune=f"0x{readback:06x}",
             noise_detune=f"0x{noise_detune:03x}",
             shared_detune=shared_detune,
@@ -1358,10 +1363,12 @@ async def test_3_7_4_autotune_markov_test(dut):
     for _ in range(3):
         _, state = await _toggle_tune(dut)
         states.append(state)
-    cocotb.log.info(
-        "OBS-TUNE-RESET-STATE: standalone tune FSM state before the first rising edge=%d; "
-        "no document states the post-reset state",
-        before,
+    chk(
+        "HT-TUNE-RESET-STATE",
+        before == 0,
+        "the standalone tune FSM state reads 0 before the first health-error rising edge "
+        "(entropy_rosc_tune_fsm.sv tune_state_o: low after reset)",
+        state=before,
     )
     chk(
         "HT-TUNE-TOGGLE",
