@@ -7,8 +7,8 @@ software-owned registers of three of them on all four wrappers while the UART
 stays at its reset configuration. Every graded write strobes the whole register:
 ``doc/programmer/src/smc-programming.adoc`` says "Access the UART registers with
 32-bit accesses", and no document gives the partial-strobe behaviour of the log
-engine. One half-register write per block is driven and its answer logged, not
-compared.
+engine. One half-register write per block is driven: it must answer OKAY, and the
+word it leaves is logged, not compared.
 
 * The six writable UART 16550 registers take the generic cycle.
   LCR runs last of them, so the DLAB it sets in its ones leg is back at 0
@@ -298,8 +298,8 @@ class smc_uart_log_engine_field_sweep_test_seq(SmcRegblockFieldSweepSeq):
             await self.observe_partial_write(inst) for inst in (uart["SCR"][0], intr_enable[0])
         ]
         cocotb.log.info(
-            "OBS-UART-LOG-ENGINE-PARTIAL-STROBE: %s; no document gives the response or the "
-            "stored lanes of a partial-strobe write to these blocks, so neither is compared",
+            "OBS-UART-LOG-ENGINE-PARTIAL-STROBE: %s; each answered OKAY; no document gives "
+            "the stored lanes of a partial-strobe write to these blocks, so they are not compared",
             "; ".join(observed),
         )
 

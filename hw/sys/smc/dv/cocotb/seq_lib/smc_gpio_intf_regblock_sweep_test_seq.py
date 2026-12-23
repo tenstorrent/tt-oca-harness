@@ -6,7 +6,8 @@
 this sequence drives the other two registers of the same block, in both
 directions, on every instance. Every graded write strobes the whole register: no
 document gives the partial-strobe behaviour of the block. One half-register write
-of DATA_CTRL_ENABLE is driven and its answer logged, not compared.
+of DATA_CTRL_ENABLE is driven: it must answer OKAY, and the word it leaves is
+logged, not compared.
 
 DATA_CTRL_ENABLE takes the generic cycle: its three fields are
 per-field overrides that route core2pad and the two direction bits from
@@ -292,8 +293,8 @@ class smc_gpio_intf_regblock_sweep_test_seq(SmcRegblockFieldSweepSeq):
 
         observed = await self.observe_partial_write(enables[0])
         cocotb.log.info(
-            "OBS-GPIO-INTF-PARTIAL-STROBE: %s; no document gives the response or the stored "
-            "lanes of a partial-strobe write to this block, so neither is compared",
+            "OBS-GPIO-INTF-PARTIAL-STROBE: %s; it answered OKAY; no document gives the "
+            "stored lanes of a partial-strobe write to this block, so they are not compared",
             observed,
         )
 

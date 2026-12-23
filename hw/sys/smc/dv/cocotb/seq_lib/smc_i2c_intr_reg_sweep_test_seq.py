@@ -8,7 +8,7 @@ three instances while the controller and target stay disabled at their reset
 configuration. Every graded write strobes the whole register, because
 ``hw/ip/i2c/doc/memmap.adoc`` says the block takes 32-bit operations only: "Byte
 and halfword accesses are not supported". One half-register write of INTR_ENABLE is
-driven and its answer logged, not compared.
+driven: it must answer OKAY, and the word it leaves is logged, not compared.
 
 * INTR_ENABLE takes the generic cycle with full-width writes.
 * INTR_TEST takes that cycle over the fields the contract pins, and then a
@@ -244,8 +244,8 @@ class smc_i2c_intr_reg_sweep_test_seq(SmcRegblockFieldSweepSeq):
 
         observed = await self.observe_partial_write(enables[0])
         cocotb.log.info(
-            "OBS-I2C-INTR-PARTIAL-STROBE: %s; the I2C memory map does not support halfword "
-            "accesses, so neither the response nor the stored lanes are compared",
+            "OBS-I2C-INTR-PARTIAL-STROBE: %s; it answered OKAY; the I2C memory map does "
+            "not support halfword accesses, so the stored lanes are not compared",
             observed,
         )
 

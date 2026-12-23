@@ -4,9 +4,9 @@
 
 Writes at read-only registers, reads of write-only ones, and reads of the few
 registers no leaf reads, across eleven register blocks. Each write must show no
-effect, and answer OKAY where a document gives that response; each register no
-leaf reads must return its RDL reset, and each block's probe register must read
-the same value around its accesses. The answers no document gives are logged.
+effect; every access must answer OKAY; each register no leaf reads must return
+its RDL reset; and each block's probe register must read the same value around
+its accesses. The data of the reads of write-only registers is logged.
 """
 
 from __future__ import annotations
@@ -32,10 +32,11 @@ class smc_cpuif_wrong_direction_test(smc_base_test):
     """Write read-only registers, read write-only ones, and read the unread."""
 
     required_evidence = (
+        "CHK-CPUIF-READ-WRITE-ONLY",
         "CHK-CPUIF-UNREAD-RESET",
         "CHK-CPUIF-WRITE-READ-ONLY",
     )
-    min_evidence = 2
+    min_evidence = 3
 
     auto_protocol_vip = False
 

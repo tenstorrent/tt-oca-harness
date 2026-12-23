@@ -28,7 +28,8 @@ A partial-strobe write needs a document that says how the block takes it:
 block's own memory map. For a block with neither, ``whole_register`` makes the
 same cycle write the register in one access with every byte strobed, and
 :meth:`SmcRegblockFieldSweepSeq.observe_partial_write` logs what a half-register
-write does.
+write leaves. Its response is compared: a block generated from its RDL answers
+SLVERR only past its end (``CHANGELOG.md``).
 
 Only fields the contract pins exactly (``RdlField.plain_rw``) are written:
 hardware-driven, self-clearing, ``oneToSet`` and read-side-effect fields have no
@@ -290,10 +291,11 @@ class SmcRegblockFieldSweepSeq(SmcCsrSeq):
         self.registers_swept += 1
 
     async def observe_partial_write(self, inst: RegInstance) -> str:
-        """Write the low half of a register at reset, report the answer, restore the reset.
+        """Write the low half of a register at reset, report what it left, restore the reset.
 
-        Only the restore is compared: the caller's block has no document that
-        gives the response or the stored lanes of a partial-strobe write.
+        The response must be OKAY, because the caller's block is generated from its
+        RDL and answers SLVERR only past its end. The stored lanes are not compared:
+        no document gives them for the caller's block.
         """
         half = inst.width_bytes // 2
         data = inst.reg.rw_mask & ((1 << (half * 8)) - 1)
@@ -307,6 +309,10 @@ class SmcRegblockFieldSweepSeq(SmcCsrSeq):
         await self.start_item(item)
         await self.finish_item(item)
         self.accesses += 1
+        assert item.resp_code == 0, (
+            f"{inst.label} @ 0x{inst.addr:08x}: a {half}-byte write answered "
+            f"resp={item.resp_code}; a generated register block answers OKAY at its registers"
+        )
         after = await self.csr_read(f"{inst.label}:partial", inst.addr, length=inst.width_bytes)
         await self.csr_write(
             f"{inst.label}:partial_restore",
@@ -317,7 +323,7 @@ class SmcRegblockFieldSweepSeq(SmcCsrSeq):
         await self.read_check(inst, "partial_restore", inst.reg.reset_word)
         return (
             f"{inst.label} reset 0x{inst.reg.reset_word:x}, low {half} bytes written 0x{data:x}: "
-            f"resp={item.resp_code}, read 0x{after:x}"
+            f"OKAY, read 0x{after:x}"
         )
 
     def assert_value_checks(self, sb_before: int, minimum: int, block: str) -> int:

@@ -15,11 +15,14 @@ all-ones and the all-zeros pattern of the fields the generated contract pins,
 then the RDL reset restored. The AVSBus registers are written one half at a
 time with the byte lanes over the other half deasserted, since the controller's
 ``memmap.adoc`` says "Stored registers honour byte strobes, so a partial write
-updates only the addressed byte lanes". No document says how the other blocks
-take a partial-strobe write, so their registers are written whole and one
-half-register write per block is driven and logged. Only fields the contract makes
-plain read-write are driven, so a `singlepulse` trigger, a `oneToClear` event
-or a hardware-driven status is never written by the generic cycle.
+updates only the addressed byte lanes", and so is the DMA configuration, since
+``CHANGELOG.md`` says of the DMA control interface "A sub-word write is merged
+and answered OKAY". No document says what a partial-strobe write leaves in the
+other blocks, so their registers are written whole and one half-register write
+per block is driven: it must answer OKAY, and the word it leaves is logged.
+Only fields the contract makes plain read-write are driven, so a `singlepulse`
+trigger, a `oneToClear` event or a hardware-driven status is never written by
+the generic cycle.
 
 Three registers need more than that, and say so at the call site:
 
@@ -158,13 +161,13 @@ _LOG_ENGINE_PATH = "smc_uart_wrap/uart_log_engine_wrap/log_engine"
 # CTRL last: the enable is only set once the addresses are back at their reset.
 _LOG_ENGINE_REGS = ("LOG_REGION_SIZE", "LOG_REGION_ADDR", "LOG_WRITE_ADDR", "CTRL")
 
-# The block whose document gives the partial-strobe behaviour of its registers.
-_PARTIAL_WRITE_BLOCK = "smc_avsbus_controller/"
+# The blocks a document gives the stored lanes of a partial-strobe write for:
+# the AVSBus memory map and CHANGELOG.md ("A sub-word write is merged and answered OKAY").
+_PARTIAL_WRITE_BLOCKS = ("smc_avsbus_controller/", "dma_ctrl/")
 # One register of each block without such a document, for the logged half-register write.
 _PARTIAL_OBS_SINGLE = (
     "smc_system_timer_octs/TIMER_PRESET_LO",
     "smc_efuse_wrap/efuse_interface_ctrl/EFUSE_READ_REQ_TIMEOUT",
-    "dma_ctrl/CONFIG",
 )
 _PARTIAL_OBS_TELEMETRY = "INTR_ENABLE"
 _PARTIAL_OBS_LOG_ENGINE = "LOG_REGION_SIZE"
@@ -243,7 +246,7 @@ def _field(inst: RegInstance, name: str) -> RdlField:
 
 
 def _partial_documented(inst: RegInstance) -> bool:
-    return inst.label.startswith(_PARTIAL_WRITE_BLOCK)
+    return inst.label.startswith(_PARTIAL_WRITE_BLOCKS)
 
 
 def _telemetry_spec(register: str) -> tuple[str, str, str, str]:
@@ -401,7 +404,10 @@ class smc_periph_regblock_sweep_test_seq(SmcRegblockFieldSweepSeq):
         )
 
         half_cycles = sum(_partial_documented(inst) for inst, _hold in singles)
-        assert half_cycles, f"no single-instance register path starts with {_PARTIAL_WRITE_BLOCK}"
+        for block in _PARTIAL_WRITE_BLOCKS:
+            assert any(inst.label.startswith(block) for inst, _hold in singles), (
+                f"no single-instance register path starts with {block}"
+            )
 
         sb_before = self.env.scoreboard.sys_axi_value_checks_seen
 
@@ -419,7 +425,8 @@ class smc_periph_regblock_sweep_test_seq(SmcRegblockFieldSweepSeq):
             "AVSBus controller, the OCTS system timer, the eFuse interface controller and the "
             "DMA controller each read their RDL reset, took the all-ones and all-zeros pattern "
             "of the fields the contract pins, drove no bit outside the declared fields, and were "
-            "restored; the %d AVSBus registers took the patterns through half-register writes "
+            "restored; the %d AVSBus and DMA registers took the patterns through half-register "
+            "writes "
             "that left the other half unchanged, the others through whole-register writes; the "
             "eFuse program-enable bit was held at its reset throughout, so "
             "nothing this leg wrote could arm a fuse burn; the OCTS system "
@@ -471,8 +478,8 @@ class smc_periph_regblock_sweep_test_seq(SmcRegblockFieldSweepSeq):
             )
         ]
         cocotb.log.info(
-            "OBS-PERIPH-PARTIAL-STROBE: %s; no document gives the response or the stored lanes "
-            "of a partial-strobe write to these blocks, so neither is compared",
+            "OBS-PERIPH-PARTIAL-STROBE: %s; each answered OKAY; no document gives the stored "
+            "lanes of a partial-strobe write to these blocks, so they are not compared",
             "; ".join(observed),
         )
 

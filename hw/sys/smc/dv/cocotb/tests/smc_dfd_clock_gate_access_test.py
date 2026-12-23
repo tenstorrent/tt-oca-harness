@@ -3,7 +3,7 @@
 """The DFD clock gate seen through register accesses, and the CLA enable and lock.
 
 With `cg_en` 1 and `force_clk_en` 0 a CLA and a DST register access answer
-an error with 0xBADCAB1E and a write leaves the word; with `force_clk_en` 1 and
+SLVERR with 0xBADCAB1E and a write leaves the word; with `force_clk_en` 1 and
 with `cg_en` 0 the same accesses answer OKAY. With `DEBUG_CTRL` 0 the CLA
 evaluates and its timestamp advances, and the force changes nothing. With
 `EnableCla` 0 a pair whose relation is made true stays clear; after `ClaLock`

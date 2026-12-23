@@ -22,23 +22,23 @@ from smc_base_test import smc_base_test
 # `seq.accesses`: a floor derived from the sequence's own counter shrinks with a
 # sequence that silently stopped issuing accesses.
 #
-#   4 half-register cycles of the AVSBus registers, 12 accesses each -- the
-#     reset read, 2x(half write + readback) for the ones pattern, the same for
-#     the zeros pattern, two restore writes and the restore read              48
-#   37 whole-register cycles, 7 accesses each -- the reset read, a write and a
+#   5 half-register cycles, 4 AVSBus registers and the DMA CONFIG, 12 accesses
+#     each -- the reset read, 2x(half write + readback) for the ones pattern,
+#     the same for the zeros pattern, two restore writes and the restore read 60
+#   36 whole-register cycles, 7 accesses each -- the reset read, a write and a
 #     readback per pattern, the restore write and its readback:
-#       10 single-instance registers                                         70
+#       9 single-instance registers                                          63
 #       2 constrained cycles of the OCTS system timer CTRL                   14
 #       3 telemetry receivers x 3 registers                                  63
 #       4 log engines x 4 registers                                         112
-#   5 logged half-register writes, 4 accesses each -- the write, its readback,
-#     the restore write and its readback                                      20
+#   4 logged half-register writes, 4 accesses each -- the write, its readback,
+#     the restore write and its readback                                      16
 #   3 telemetry interrupt legs, 9 accesses each -- the idle INTR_STATUS read,
 #     the INTR_TEST force write and readback, the release write and readback,
 #     the pulse write and readback, the INTR_STATUS clear write and readback  27
 #   the eFuse status leg: the idle read, the write of its three clears and
 #     the readback                                                            3
-PERIPH_REGBLOCK_SWEEP_MIN_CSR_ACCESSES = 357
+PERIPH_REGBLOCK_SWEEP_MIN_CSR_ACCESSES = 358
 
 
 @pyuvm.test()

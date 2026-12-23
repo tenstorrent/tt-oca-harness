@@ -12,11 +12,12 @@ Three sentences are graded:
 * `dfx_ctrl_status.rdl` `DEBUG_CTRL.cg_en`: "1 stops the clock to the debug-bus
   muxes and the CLA unless force_clk_en is 1; 0 lets it run. ... While the
   clock is stopped, CLA and DST register accesses complete with an error and
-  reads return 0xBADCAB1E." With `cg_en` 1 and `force_clk_en` 0 a read of the
-  CLA `Scratch` register and of the DST `Trdstimpl` register answer an error
-  response carrying 0xBADCAB1E in the low 32 bits, and a write of `Scratch`
-  answers an error and leaves the word; which error code it is and what the
-  upper half of a 64-bit read carries are not stated, so both are logged. With
+  reads return 0xBADCAB1E." `CHANGELOG.md` names the error: DFD register accesses
+  with the clock stopped "now get SLVERR". With `cg_en` 1 and `force_clk_en` 0 a
+  read of the CLA `Scratch` register and of the DST `Trdstimpl` register answer
+  SLVERR carrying 0xBADCAB1E in the low 32 bits, and a write of `Scratch`
+  answers SLVERR and leaves the word; what the upper half of a 64-bit read
+  carries is not stated, so it is logged. With
   `force_clk_en` 1, and again with `cg_en` 0, the same accesses answer OKAY and
   the word written.
 * `DEBUG_CTRL.force_clk_en`: "1 keeps the DFD clock running whatever the value
@@ -55,6 +56,7 @@ CHK_ENABLE = "CHK-CLA-ENABLE-CLA-GATES"
 # dfx_ctrl_status.rdl DEBUG_CTRL.cg_en: the word every gated read returns.
 _GATED_WORD = 0xBADCAB1E
 _LANE = 0xFFFF_FFFF
+_SLVERR = 2
 _PATTERNS = (0x5A5A_0000_1234_ABCD, 0xA5A5_FFFF_0F0F_3C3C, 0x0123_4567_89AB_CDEF)
 # Bounded polls of the hardware-driven timestamp and of the status bit.
 _TIMESTAMP_POLLS = 64
@@ -107,19 +109,15 @@ class smc_dfd_clock_gate_access_test_seq(SmcDfdClaActionSeq):
         self.responses.append(f"{label}={_RESP.get(item.resp_code)}")
         return item
 
-    @staticmethod
-    def _is_error(item: SmcSysAxiItem) -> bool:
-        return item.resp_code is not None and item.resp_code > 1
-
     async def _gated_read(self, reg, label: str) -> None:
         item = await self._access(SmcSysAxiOp.READ, reg, label)
         self.gated_answers.append(
             f"{label} {_RESP.get(item.resp_code)} 0x{item.rdata:0{reg.width_bytes * 2}x}"
         )
-        assert self._is_error(item) and item.rdata & _LANE == _GATED_WORD, (
+        assert item.resp_code == _SLVERR and item.rdata & _LANE == _GATED_WORD, (
             f"{CHK_GATED} FAIL: {reg.path} @ 0x{reg.addr:08x} read with cg_en 1 and "
             f"force_clk_en 0 answers {_RESP.get(item.resp_code)} with "
-            f"0x{item.rdata:0{reg.width_bytes * 2}x}, want an error response with "
+            f"0x{item.rdata:0{reg.width_bytes * 2}x}, want SLVERR with "
             f"0x{_GATED_WORD:08x} in the low 32 bits"
         )
         self.value_checks += 1
@@ -201,9 +199,9 @@ class smc_dfd_clock_gate_access_test_seq(SmcDfdClaActionSeq):
         await self._gated_read(impl, "gated_impl")
         refused = await self._access(SmcSysAxiOp.WRITE, scratch, "gated_write", _PATTERNS[1])
         self.gated_answers.append(f"gated_write {_RESP.get(refused.resp_code)}")
-        assert self._is_error(refused), (
+        assert refused.resp_code == _SLVERR, (
             f"{CHK_GATED} FAIL: Scratch write with cg_en 1 and force_clk_en 0 answers "
-            f"{_RESP.get(refused.resp_code)}, want an error response"
+            f"{_RESP.get(refused.resp_code)}, want SLVERR"
         )
         self.value_checks += 1
 
@@ -218,8 +216,8 @@ class smc_dfd_clock_gate_access_test_seq(SmcDfdClaActionSeq):
         await self._okay_write(scratch, 0, "reopened_clear")
         cocotb.log.info(
             "%s: with cg_en 1 and force_clk_en 0 the CLA Scratch and DST Trdstimpl reads "
-            "answered an error with 0x%08x in the low 32 bits and the Scratch write answered an "
-            "error and left 0x%016x in place; with force_clk_en 1 the reads answered OKAY with the "
+            "answered SLVERR with 0x%08x in the low 32 bits and the Scratch write answered "
+            "SLVERR and left 0x%016x in place; with force_clk_en 1 the reads answered OKAY with the "
             "held words and a write of 0x%016x read back; with cg_en 0 the read answered OKAY "
             "with that word (%s)",
             CHK_GATED,
@@ -229,8 +227,8 @@ class smc_dfd_clock_gate_access_test_seq(SmcDfdClaActionSeq):
             ", ".join(self.responses),
         )
         cocotb.log.info(
-            "OBS-DFD-GATED-ANSWER: error code and full read word of each gated access, not "
-            "compared: %s",
+            "OBS-DFD-GATED-ANSWER: full read word of each gated access, of which the upper half "
+            "is not compared: %s",
             "; ".join(self.gated_answers),
         )
 

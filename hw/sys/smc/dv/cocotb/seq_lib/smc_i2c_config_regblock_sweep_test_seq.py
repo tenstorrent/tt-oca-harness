@@ -9,8 +9,8 @@ three instances, and restores the RDL reset.
 
 The writes strobe the whole register because ``hw/ip/i2c/doc/memmap.adoc`` says the
 block takes 32-bit operations only: "Byte and halfword accesses are not
-supported". One half-register write is driven on an idle timing register and its
-answer logged, not compared.
+supported". One half-register write is driven on an idle timing register: it must
+answer OKAY, and the word it leaves is logged, not compared.
 
 **The block stays idle throughout.** `CTRL.ENABLEHOST` and `CTRL.ENABLETARGET`
 are the two fields that start the controller and the target, so they are held
@@ -245,7 +245,7 @@ class smc_i2c_config_regblock_sweep_test_seq(SmcRegblockFieldSweepSeq):
 
         observed = await self.observe_partial_write(groups[_PARTIAL_OBS][0])
         cocotb.log.info(
-            "OBS-I2C-CONFIG-PARTIAL-STROBE: %s; the I2C memory map does not support halfword "
-            "accesses, so neither the response nor the stored lanes are compared",
+            "OBS-I2C-CONFIG-PARTIAL-STROBE: %s; it answered OKAY; the I2C memory map does "
+            "not support halfword accesses, so the stored lanes are not compared",
             observed,
         )
