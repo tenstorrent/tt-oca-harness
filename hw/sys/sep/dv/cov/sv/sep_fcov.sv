@@ -10948,7 +10948,8 @@ module sep_fcov (
   // interrupts and the tied-off address spaces (owner
   // sep_dma_irq_error_lock_rand_test).
   covergroup sep_dma_release_scope_cg with function sample (
-      logic [1:0] ro, logic ro_v, logic [1:0] rl, logic rl_v, logic [1:0] ta, logic ta_v
+      logic [1:0] ro, logic ro_v, logic [1:0] rl, logic rl_v, logic [1:0] ta, logic ta_v,
+      logic eh, logic eh_v
   );
     option.per_instance = 1;
     option.name = "sep_dma_release_scope_cg";
@@ -10980,6 +10981,12 @@ module sep_fcov (
       bins src_soc_0xa = {2'b01};
       bins dst_sys_0x9 = {2'b10};
       bins dst_soc_0xa = {2'b11};
+    }
+    // A STATUS write in the error state that leaves ERROR 0: 0 (0), or 1 to
+    // DONE, ABORTED and CHUNK_DONE (1). Scored at the next STATUS read if
+    // ERROR reads 1 and ERROR_CODE has its value at the write.
+    cp_error_hold: coverpoint eh iff (eh_v) {
+      bins write_zero = {1'b0}; bins write_other_w1c = {1'b1};
     }
   endgroup
 
@@ -11757,6 +11764,12 @@ module sep_fcov (
   // error_release of cp_status_w1c_release.
   wire rle_w1 = di_status && ((di_status_d & SECURE_DMA_STATUS_ERROR_MASK) != 32'h0);
   logic rle_on_q;
+  // cp_error_hold.
+  localparam logic [31:0] EhOther = SECURE_DMA_STATUS_DONE_MASK | SECURE_DMA_STATUS_ABORTED_MASK |
+      SECURE_DMA_STATUS_CHUNK_DONE_MASK;
+  wire eh_wr = di_status && ((di_status_d == 32'h0) || (di_status_d == EhOther));
+  logic eh_on_q, eh_other_q;
+  logic [$bits(dma_err_code_i)-1:0] eh_code_q;
   // cp_asid_tieoff_no_done.
   wire [3:0] tie_s = dma_reg2hw_i.addr_space_id.src_asid.q;
   wire [3:0] tie_d = dma_reg2hw_i.addr_space_id.dst_asid.q;
@@ -11771,14 +11784,25 @@ module sep_fcov (
       ros_on_q <= 1'b0;
       rlw_on_q <= 1'b0;
       rle_on_q <= 1'b0;
+      eh_on_q  <= 1'b0;
       tie_on_q <= 1'b0;
     end else begin
       if (own_dma_irq && rle_w1 && d_ist_err) begin
         rle_on_q <= 1'b1;
       end else if (rle_on_q && dr_status) begin
         if (((dr_status_d & SECURE_DMA_STATUS_ERROR_MASK) == 32'h0) && d_no_err && own_dma_irq)
-          u_sep_dma_release_scope_cg.sample(2'd0, 1'b0, 2'd2, 1'b1, 2'd0, 1'b0);
+          u_sep_dma_release_scope_cg.sample(2'd0, 1'b0, 2'd2, 1'b1, 2'd0, 1'b0, 1'b0, 1'b0);
         rle_on_q <= 1'b0;
+      end
+      if (di_status) begin
+        eh_on_q    <= own_dma_irq && eh_wr && d_err && !d_no_err;
+        eh_other_q <= (di_status_d == EhOther);
+        eh_code_q  <= dma_err_code_i;
+      end else if (eh_on_q && dr_status) begin
+        if (((dr_status_d & SECURE_DMA_STATUS_ERROR_MASK) != 32'h0) && own_dma_irq &&
+            (dma_err_code_i == eh_code_q))
+          u_sep_dma_release_scope_cg.sample(2'd0, 1'b0, 2'd0, 1'b0, 2'd0, 1'b0, eh_other_q, 1'b1);
+        eh_on_q <= 1'b0;
       end
       if (di_go && di_init) begin
         ros_on_q   <= own_dma_irq && (di_op == DmaOpCopy) && d_valid_now &&
@@ -11787,7 +11811,8 @@ module sep_fcov (
         ros_dir_q  <= ros_do[1] ? ros_do[0] : ros_so[0];
       end else if (ros_on_q && d_done && !ros_done_q) begin
         if (d_no_err)
-          u_sep_dma_release_scope_cg.sample({ros_side_q, ros_dir_q}, 1'b1, 2'd0, 1'b0, 2'd0, 1'b0);
+          u_sep_dma_release_scope_cg.sample({ros_side_q, ros_dir_q}, 1'b1, 2'd0, 1'b0, 2'd0, 1'b0,
+                                            1'b0, 1'b0);
         ros_on_q <= 1'b0;
       end
       if (own_dma_irq && rlw_w1_done && rlw_ist_done && irq_d_done) begin
@@ -11798,7 +11823,8 @@ module sep_fcov (
         rlw_chunk_q <= 1'b1;
       end else if (rlw_on_q && dr_ist) begin
         if (rlw_chunk_q ? (!rlw_ist_chunk && !irq_d_chunk) : (!rlw_ist_done && !irq_d_done))
-          u_sep_dma_release_scope_cg.sample(2'd0, 1'b0, {1'b0, rlw_chunk_q}, 1'b1, 2'd0, 1'b0);
+          u_sep_dma_release_scope_cg.sample(2'd0, 1'b0, {1'b0, rlw_chunk_q}, 1'b1, 2'd0, 1'b0, 1'b0,
+                                            1'b0);
         rlw_on_q <= 1'b0;
       end
       if (di_go && di_init) begin
@@ -11810,7 +11836,7 @@ module sep_fcov (
         if (d_done && !ros_done_q) tie_done_q <= 1'b1;
         if (tie_abort) begin
           if (!tie_done_q && !(d_done && !ros_done_q) && !d_err)
-            u_sep_dma_release_scope_cg.sample(2'd0, 1'b0, 2'd0, 1'b0, tie_cell_q, 1'b1);
+            u_sep_dma_release_scope_cg.sample(2'd0, 1'b0, 2'd0, 1'b0, tie_cell_q, 1'b1, 1'b0, 1'b0);
           tie_on_q <= 1'b0;
         end
       end

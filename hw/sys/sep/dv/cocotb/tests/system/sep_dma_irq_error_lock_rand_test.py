@@ -11,9 +11,9 @@ kinds with their hash-width controls and their grading; ``+sep_shard=2`` runs
 the rest of L2 (the release trials, the INTR_TEST release, the size edge, the
 configuration errors, the two-fault pairs, the extension-port source and the
 width-1 alignment copy); ``+sep_shard=3`` runs L3 and L4; ``+sep_shard=4`` runs
-L5; ``+sep_shard=5`` runs the STATUS write of 0 in the error state of
-``err_w0_kind`` (CHK-DMA-ERR-W0) and nothing else; ``+sep_shard=6`` runs the
-both-tied starts (CHK-DMA-TIEOFF-BOTH) and the slow write response of an
+L5; ``+sep_shard=5`` runs, in the error state of ``err_w0_kind``, the STATUS
+writes that leave the ERROR bit at 0 (CHK-DMA-ERR-W0) and nothing else;
+``+sep_shard=6`` runs the both-tied starts (CHK-DMA-TIEOFF-BOTH) and the slow write response of an
 inline hash (CHK-DMA-HASH-SLOW-B). Each shard draws the whole
 plan and grades the checks of its parts. A shard outside 1 to 6 fails before
 any stimulus. Without the plusarg the leaf runs every leg.
@@ -21,7 +21,8 @@ any stimulus. Without the plusarg the leaf runs every leg.
 Entries: ``sep_dma_irq_error_lock_rand_test_shard1`` to ``_shard4`` run shards
 1 to 4 and ``sep_dma_irq_error_lock_rand_test_err_w0`` runs shard 5, so
 CHK-DMA-ERR-W0 is graded in its own entry and no other entry writes STATUS
-with 0. ``sep_dma_irq_error_lock_rand_test_tieoff_hash`` runs shard 6.
+with the ERROR bit at 0 in the error state.
+``sep_dma_irq_error_lock_rand_test_tieoff_hash`` runs shard 6.
 
 Shard 6, both-tied starts: "Address-space ID ``0x7`` selects the core's
 internal host port, the only route in this wrapper. The upstream SoC control
@@ -91,7 +92,8 @@ completes with the destination equal to the source. Control: the hash of the
 same opcode at encoding 2 completes with ERROR clear.
 In the error state, before that write, each kind writes all-ones and then 0 to
 INTR_STATE, all-ones and then 0 to ERROR_CODE, and, on the one kind drawn per
-seed, 0 to STATUS, reading the register back after each write. INTR_STATE and ERROR_CODE are ``sw = r``
+seed, 0 and then 1 to every write-one-to-clear bit except ERROR to STATUS,
+reading the register back after each write. INTR_STATE and ERROR_CODE are ``sw = r``
 (``secure_dma.rdl:9-20``, ``:336-373``; ``doc/trm/src/register-field-access.adoc:42-44``)
 and STATUS.ERROR is RW1C (``secure_dma.rdl``, STATUS;
 ``register-field-access.adoc:61``, "writing 0 leaves it"), so none of these
@@ -371,9 +373,11 @@ Checkers:
                     write of all-ones and after a write of 0.
   CHK-DMA-ERR-W0    shard 5 only: from a cold reset, the size fault of one
                     L2 kind per seed (``err_w0_kind`` on the INFO-DRAW line)
-                    raises ERROR; then a write of 0 to STATUS in the error
-                    state returns OKAY (``resp=`` on the line), then
-                    STATUS.ERROR reads 1 and ERROR_CODE is unchanged.
+                    raises ERROR; then a write of 0 to STATUS and a write of
+                    1 to DONE, ABORTED and CHUNK_DONE with ERROR 0, one line
+                    each (``wr=``), return OKAY (``resp=`` on the line), and
+                    after each STATUS.ERROR reads 1 and ERROR_CODE is
+                    unchanged.
                     Control, else CTRL-MISSING (CTRL-DMA-ERR-W0): before the
                     write STATUS.ERROR reads 1 and ERROR_CODE equals
                     SIZE_ERROR alone. A FAIL is logged at once and raised at
@@ -782,6 +786,8 @@ TEST_EVENTS = {
     ),
     "error": (_D.field_mask("INTR_TEST", "dma_error"), ST_ERROR, INTR_ERROR, "src11"),
 }
+# STATUS writes that leave the write-one-to-clear ERROR bit at 0 (CHK-DMA-ERR-W0).
+ERR_W0_VALUES = (0, ST_DONE | ST_ABORTED | ST_CHUNK_DONE)
 RELEASE_STEPS = ("status_w1c", "intr_test_0", "none")
 # Both-tied starts (shard 6): (SRC_ASID, DST_ASID) with no ASID 0x7 side, each
 # address on the SEP SRAM inside the enabled range.
@@ -951,7 +957,7 @@ class _Cfg:
             o = list(RELEASE_STEPS)
             arng.shuffle(o)
             self.test_order[ev] = tuple(o)
-        # The one L2 kind that writes 0 to STATUS in the error state (CHK-DMA-ERR-W0).
+        # The one L2 kind that writes STATUS with ERROR 0 in the error state (CHK-DMA-ERR-W0).
         self.err_w0_kind = SepSeededRng(seed ^ ERR_W0_SALT).choice(L2_KINDS)
         crng = SepSeededRng(seed ^ COMP_SALT)
         # L4: a second ADDR_HI per side, the complement of the first, so every
@@ -1534,7 +1540,7 @@ class sep_dma_irq_error_lock_rand_test(sep_base_test):
         c = self.cfg_t
         kind = c.err_w0_kind
         # The size-error cells of this kind sample in shard 1, where CHK-DMA-SIZE-ERR
-        # grades them, so this leg keeps the graded window closed.
+        # grades them, so the graded window is closed up to the STATUS writes.
         st, ecode, _ = await self._l2_fault(kind, graded=False)
         fc_code = field_compare(ecode, SIZE_ERR_MASK, ERROR_CODE_MASK)
         line = (
@@ -1544,15 +1550,18 @@ class sep_dma_irq_error_lock_rand_test(sep_base_test):
         if not (st.error and fc_code.ok):
             self._ctrl_missing("CTRL-DMA-ERR-W0", f"CHK-DMA-ERR-W0 control: {line}")
         self.logger.info("CTRL-DMA-ERR-W0 LOG seed=%d %s", c.seed, line)
-        await self._err_w0(kind, ecode)
+        open_graded_window(TEST, self.logger)
+        for value in ERR_W0_VALUES:
+            await self._err_w0(kind, ecode, value)
+        close_graded_window(self.logger)
 
-    async def _err_w0(self, kind: str, ecode: int) -> None:
-        """An OKAY write of 0 to STATUS in the error state leaves ERROR=1 and ERROR_CODE."""
-        resp = await self._wr_log(STATUS, 0)
+    async def _err_w0(self, kind: str, ecode: int, value: int) -> None:
+        """An OKAY STATUS write with ERROR 0 in the error state leaves ERROR=1 and ERROR_CODE."""
+        resp = await self._wr_log(STATUS, value)
         st = await self.ops.read_status()
         code = await self.ops.rd(ERROR_CODE)
         text = (
-            f"kind={kind} wr=0x0:resp={resp} error_after_w0={st.error} "
+            f"kind={kind} wr=0x{value:x}:resp={resp} error_after_w0={st.error} "
             f"error_code_after_w0=0x{code:x} error_code_before=0x{ecode:x} {st.fmt()}"
         )
         if not (resp == 0 and st.error and code == ecode):
