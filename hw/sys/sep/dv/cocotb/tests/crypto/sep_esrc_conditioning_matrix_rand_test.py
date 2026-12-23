@@ -255,7 +255,8 @@ Checkers:
   CHK-COND-DIVIDE-CSR  in the same window, each GENERATOR_k_SAMPLE_CLK_CONFIG.SAMPLE_CLK_DIVIDE
                        reads back 0, 1, 2, 3, 4, 5, 31 and then its saved code (sw = rw,
                        entropy_source.rdl:676-786); then all lanes are written with twelve
-                       different codes and all are read, and the same with the saved codes.
+                       different codes and all are read, once from lane 0 up and once from
+                       lane 11 down, and the same with the saved codes from lane 0 up.
   CHK-COND-APT-HI-CSR  in the same window, APT_PROPORTION_1BIT.LIMIT reads back all 16 bits
                        set, then 0, then its saved value (sw = rw, entropy_source.rdl:396).
                        No strobe comes with the lanes off, so no window ends and no
@@ -498,7 +499,8 @@ def _val(reg: str, **fields: int) -> int:
 
 # CHK-COND-DIVIDE-CSR: the divide codes written to each lane before its saved code.
 DIVIDE_WALK = (0, 1, 2, 3, 4, 5, 31)
-# One different code per lane, so a write or a read that reaches another lane shows.
+# One different code per lane. Written in both lane orders, a write that also reaches
+# another lane is not hidden by the later write of that lane.
 DIVIDE_DISTINCT = tuple(31 - k for k in range(NUM_LANES))
 # Largest SAMPLE_CLK_DIVIDE code with a stated division (2**code: 1 to 32,
 # entropy_source.rdl:674); CHK-COND-PERIOD-ABS draws its code from 1 to this.
@@ -2062,8 +2064,12 @@ class sep_esrc_conditioning_matrix_rand_test(sep_base_test):
                 await self._wr(addr, _val(reg, SAMPLE_CLK_DIVIDE=code))
                 reads.append(_get(await self._rd(addr), reg, "SAMPLE_CLK_DIVIDE"))
             self.chk.ok("COND-DIVIDE-CSR", reads == list(walk), lane=lane, write=walk, read=reads)
-        for step, codes in (("distinct", DIVIDE_DISTINCT), ("restore", saved)):
-            await self._write_codes(codes)
+        for step, codes, descending in (
+            ("distinct_up", DIVIDE_DISTINCT, False),
+            ("distinct_down", DIVIDE_DISTINCT[::-1], True),
+            ("restore", saved, False),
+        ):
+            await self._write_codes(codes, descending)
             reads = await self._read_codes()
             self.chk.ok(
                 "COND-DIVIDE-CSR",
@@ -2449,9 +2455,10 @@ class sep_esrc_conditioning_matrix_rand_test(sep_base_test):
             self.chk.ctrl("COND-PERIOD-ABS-CODE", back == list(codes), codes=back)
         return back
 
-    async def _write_codes(self, codes) -> None:
-        for k, (addr, code) in enumerate(zip(GEN_SAMPLE_CLK, codes)):
-            await self._wr(addr, _val(_gen_reg(k), SAMPLE_CLK_DIVIDE=code))
+    async def _write_codes(self, codes, descending: bool = False) -> None:
+        lanes = range(NUM_LANES)
+        for k in reversed(lanes) if descending else lanes:
+            await self._wr(GEN_SAMPLE_CLK[k], _val(_gen_reg(k), SAMPLE_CLK_DIVIDE=codes[k]))
 
     async def _read_codes(self) -> list[int]:
         return [
