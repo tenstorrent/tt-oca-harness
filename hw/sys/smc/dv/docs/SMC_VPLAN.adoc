@@ -43656,8 +43656,8 @@ in the I2C0 target's data setup equals the difference in `TSU_DAT`.
 |===
 |Checker |Description
 |`CHK-I2C-WIRE-TIMING-FIELDS` |Each of the ten fields reads back its distinct written value and a
-full-width write that changes one field reads back the new word; a differing readback fails it, and the reset
-leg is printed only.
+full-width write that changes one field reads back the new word; a differing readback fails it,
+and the reset leg is printed only.
 |`CHK-I2C-WIRE-SCL-HIGH-DELTA` |The change in measured SCL high time on every clock pulse, B minus A
 and C minus A, equals the change in `THIGH` exactly in cycles; any other delta fails it.
 |`CHK-I2C-WIRE-SCL-LOW-DELTA` |The change in measured SCL low time on every low phase between clock
@@ -44712,9 +44712,9 @@ is restored.
 |`CHK-I3C-FULL-LANE-WRITE` |The 8-byte write with write strobe 0xFF answers OKAY, R_lo reads back
 its pattern readback of the read-write step and R_hi its complement readback.
 |`CHK-I3C-UPPER-LANE-ONLY` |After a 4-byte write at R_hi, R_hi reads its reference and R_lo reads
-exactly its full-lane value; the response and both registers after the 8-byte write with write strobe
-0xF0 are printed (LINKED-ISSUE open: what an upper-lane-only 64-bit write leaves in the pair); both
-registers read their reset after the restore.
+exactly its full-lane value; the response and both registers after the 8-byte write with write
+strobe 0xF0 are printed (LINKED-ISSUE open: what an upper-lane-only 64-bit write leaves in the
+pair); both registers read their reset after the restore.
 |`CHK-NONVAC` |The fence terms TABLE_PARSED, RESET_SWEPT, RO_SWEPT, RW_SWEPT, W1C_SWEPT,
 ISOLATION_SWEPT, FULL_LANE and UPPER_LANE occur in order with strictly increasing stamps and a
 non-zero count each, and each checker line prints at its own step.
@@ -44724,8 +44724,8 @@ non-zero count each, and each checker line prints at its own step.
 `CHK-I3C-SWEEP-RW-ROUNDTRIP`, `CHK-I3C-SWEEP-W1C-CLEAR`, `CHK-I3C-SWEEP-INSTANCE-ISOLATION`,
 `CHK-I3C-FULL-LANE-WRITE` and `CHK-I3C-UPPER-LANE-ONLY` hold after their compares, with
 `CHK-NONVAC` printed at the end; the values of hardware-updated fields, the result of the
-upper-lane-only 8-byte write and the `RESET_CONTROL` soft-reset behaviour are not claimed. Zero reset words cannot fail on an
-unknown value under a two-state simulator. Enrolled in: `all`, `hosted`.
+upper-lane-only 8-byte write and the `RESET_CONTROL` soft-reset behaviour are not claimed. Zero
+reset words cannot fail on an unknown value under a two-state simulator. Enrolled in: `all`, `hosted`.
 
 *Scope limit*: The values of the fields hardware can write (hw w or rw, hwclr or hwset) are read,
 printed and compared with reset only in the printout; they are not claimed. The `RESET_CONTROL`
@@ -54158,11 +54158,11 @@ Drive `smc_regblock_partial_write_test_seq`. Each checker below is a named compa
 
 *Pass Criteria*: all four checkers hold after their compares and every sequence assert holds. Enrolled in: `all`, `hosted`.
 
-*Scope limit*: Of a byte write only the OKAY response is claimed: the documents of these blocks do not
-give its effect, so its readback is logged. A one on a lane whose strobe is off is not claimed in the
-32-bit blocks for the same reason. In the 64-bit blocks the firmware leaf takes the safe lanes and
-the hazardous rows are left: `WDT_TIMEOUT_RESET`, `FILTER_CONFIG` and zeroer `INT_EN`. The
-`FILTER_CONFIG` lock is checked by `smc_filter_lock_window_test`.
+*Scope limit*: Of a byte write only the OKAY response is claimed: the documents of these blocks do
+not give its effect, so its readback is logged. A one on a lane whose strobe is off is not claimed
+in the 32-bit blocks for the same reason. In the 64-bit blocks the firmware leaf takes the safe
+lanes and the hazardous rows are left: `WDT_TIMEOUT_RESET`, `FILTER_CONFIG` and zeroer `INT_EN`.
+The `FILTER_CONFIG` lock is checked by `smc_filter_lock_window_test`.
 
 '''''
 
@@ -58758,9 +58758,9 @@ through the CSR in ST_ERROR and 0 after a cold reset.
   outstanding with no B handshake while the hold lasts, read `STATUS` 1 in that window, zero the
   64 bytes once the hold is released, and raise one completion pulse exactly when `INT_EN` reads 1
   after the write. The full-strobe start must leave the written bit in `INT_EN`. No document gives
-  `INT_EN` after a write that strobes part of the register, so it is logged there; every disabled-lane word differs from
-  the `INT_EN` it meets (0x00 writes 0 under `INT_EN` 1, 0xF0 writes 1 under `INT_EN` 0), so the log
-  tells whether the register took the lane.
+  `INT_EN` after a write that strobes part of the register, so it is logged there; every
+  disabled-lane word differs from the `INT_EN` it meets (0x00 writes 0 under `INT_EN` 1, 0xF0
+  writes 1 under `INT_EN` 0), so the log tells whether the register took the lane.
 * `STATUS` 1 means the zeroer is active, has pending work, or is in an error state; 0 means idle
   (`zeroer_ctrl.rdl`); `ST_ERROR` holds the zeroer busy, with no interrupt, until reset
   (`zeroer.adoc`). With `INT_EN` set beforehand by a `CTRL_STATUS` write while `SIZE` is 0 (no AW,
