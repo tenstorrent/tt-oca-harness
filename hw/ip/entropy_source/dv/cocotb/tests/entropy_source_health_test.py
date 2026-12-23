@@ -1358,10 +1358,12 @@ async def test_3_7_4_autotune_markov_test(dut):
     for _ in range(3):
         _, state = await _toggle_tune(dut)
         states.append(state)
-    cocotb.log.info(
-        "OBS-TUNE-RESET-STATE: standalone tune FSM state before the first rising edge=%d; "
-        "no document states the post-reset state",
-        before,
+    chk(
+        "HT-TUNE-RESET-STATE",
+        before == 0,
+        "the standalone tune FSM state reads 0 before the first health-error rising edge "
+        "(entropy_rosc_tune_fsm.sv tune_state_o: low after reset)",
+        state=before,
     )
     chk(
         "HT-TUNE-TOGGLE",
