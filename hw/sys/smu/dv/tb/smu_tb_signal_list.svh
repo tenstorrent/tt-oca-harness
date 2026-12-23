@@ -164,6 +164,7 @@
 `SMU_TB_OUT(logic [31:0], tb_sep_dccm_rd_data_o)
 `SMU_TB_OUT(logic [31:0], smc_scratch_read_count_o)
 `SMU_TB_OUT(logic [31:0], smc_scratch_write_count_dv_o)
+`SMU_TB_OUT(logic [31:0], smc_scratch_bank_write_min_o)
 `SMU_TB_OUT(logic [31:0], smc_scratch_write_count_o)
 `SMU_TB_OUT(logic, sep_trace_valid_o)
 `SMU_TB_OUT(logic [31:0], sep_pc_o)

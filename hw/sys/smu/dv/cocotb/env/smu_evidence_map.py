@@ -4879,9 +4879,9 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "BOOT_INIT_CORE_HOLD",
             "on both cold boots all four SMC core resets stay asserted on every edge, and every "
             "zero-fill write edge, with smc_init_mem_done_o low; the first core release comes at "
-            "or after the done rise with no write in between, after at least 4096 write cycles "
-            "(the entries of one scratchpad bank), and the write count is unchanged 64 clk_smu "
-            "after the rise (SMU-BOOT-HW-030)",
+            "or after the done rise with no write in between, releases all four harts, and finds "
+            "at least 4096 writes in every scratchpad bank (one per entry); the write count is "
+            "unchanged 64 clk_smu after the rise (SMU-BOOT-HW-030)",
         ),
         ("CHK-TIMEOUT-PATHS", "CHK_TIMEOUT_PATHS", "bounded done, ROM-read and release waits"),
     ],

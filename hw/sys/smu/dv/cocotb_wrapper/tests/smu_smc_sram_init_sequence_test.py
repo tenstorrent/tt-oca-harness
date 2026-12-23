@@ -6,7 +6,7 @@ Spec: hw/sys/smc/doc/cpu.adoc Reset and Boot; hw/sys/smu/doc/port_table.adoc
 smc_init_mem_done_o row; hw/sys/smu/boot/doc/index.adoc SMU-BOOT-HW-030. On the `--dut smu` wrapper under sep_rtl with the automatic
 initialization enabled, smc_init_mem_done_o rises once after the last scratch write, no ROM read
 precedes it, and a second cold reset re-arms it. On both boots the four SMC core resets stay
-asserted until the zero-fill has run for at least the 4096 entries of a scratchpad bank.
+asserted until each scratchpad bank has taken at least 4096 writes, one per entry.
 
 CCACHE_DISABLE=1 python3 tools/dv/run_dv.py --dut smu \\
     --items smu_smc_sram_init_sequence_test --tool verilator

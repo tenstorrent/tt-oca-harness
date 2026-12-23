@@ -360,6 +360,17 @@ module smu_wrapper_uvm_top
         u_dut.u_smc_ip_integration.u_smc_cpu_mem_dv.scratch_ram_read_count_q;
   assign smc_scratch_write_count_dv_o =
         u_dut.u_smc_ip_integration.u_smc_cpu_mem_dv.scratch_ram_write_count_q;
+  // The write count of the least-written scratch bank.
+  always_comb begin
+    smc_scratch_bank_write_min_o = '1;
+    for (int unsigned b = 0; b < chipyard_4core_mem_pkg::NumSramBanks; b++) begin
+      if (u_dut.u_smc_ip_integration.u_smc_cpu_mem_dv.scratch_ram_bank_write_count_q[b] <
+          smc_scratch_bank_write_min_o) begin
+        smc_scratch_bank_write_min_o =
+            u_dut.u_smc_ip_integration.u_smc_cpu_mem_dv.scratch_ram_bank_write_count_q[b];
+      end
+    end
+  end
 
   // DV hooks for those absorbed memories: the scratch image backdoor,
   // the access counters and the firmware mailbox. hw/sys/smc/dv binds the
