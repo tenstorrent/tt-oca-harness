@@ -53,6 +53,10 @@ FLUSH_CYCLES = 64
 # drives the divider input low (entropy_source.rdl, DEBUG_CTRL).
 SAMPLE_CLOCK_SELECT = 16
 UNLISTED_SELECT = 12
+# DECORRELATOR_MASK value for the bypass packing legs: a stuck-1 lane byte reads as this mask
+# (architecture.adoc, Noise Generation and Decorrelation), and the mask differs from its own bit
+# reversal, so a lane byte stored with its bits reversed changes the word.
+PACK_BYTE_MASK = 0x57
 
 
 def _fifo_level(status: int) -> int:
@@ -241,19 +245,27 @@ async def test_integrated_entropy_stream_and_fifo_csr(dut):
 
 @cocotb.test()
 async def test_integrated_bypass_fifo_byte_order(dut):
-    """Compressor bypass writes word 0, 1, 2 with generator 4n+k in byte k of word n.
+    """Compressor bypass writes word 0, 1, 2 with generator 4n+k in bits [8k+7:8k] of word n.
 
     In leg b, lane g holds a constant equal to bit b of g, so over the four legs every lane
-    carries a distinct 4-bit code and any byte or word permutation changes a leg's words.
+    carries a distinct 4-bit code and any byte or word permutation changes a leg's words. A
+    stuck-1 lane byte reads as PACK_BYTE_MASK, so a reversed bit order inside a byte also
+    changes the words.
     """
     tb = EntropySourceTb(dut, "integrated_bypass_fifo_byte_order")
     await tb.start(disable_dut=False)
     for leg in range(4):
         modes = [f"stuck{(lane >> leg) & 1}" for lane in range(LANE_COUNT)]
         tb.set_noise(modes)
-        lane_bytes = [0xFF if mode == "stuck1" else 0 for mode in modes]
+        lane_bytes = [PACK_BYTE_MASK if mode == "stuck1" else 0 for mode in modes]
         expected = EntropyBiwModel.bypass_words_from_lanes(lane_bytes)
         ctrl = await tb.configure_fast_path(fifo_enable=False, module_enable=False)
+        await tb.seq.write(
+            reg.DECORRELATOR_MASK_REG_ADDR,
+            reg_pack(
+                reg.ENTROPY_SOURCE_DECORRELATOR_MASK_REG_FIELDS, ENTROPY_BYTE_MASK=PACK_BYTE_MASK
+            ),
+        )
         await ClockCycles(dut.clk, FLUSH_CYCLES)
         await _drain(tb)
         await tb.seq.write(reg.FIFO_CTRL_REG_ADDR, FIFO_ON)
@@ -264,8 +276,9 @@ async def test_integrated_bypass_fifo_byte_order(dut):
         chk(
             "BYPASS-PACK",
             observed == expected * 2,
-            f"leg {leg}: words 0, 1, 2 carry generators 4n..4n+3 in bytes 0..3",
+            f"leg {leg}: words 0, 1, 2 carry generators 4n..4n+3 in bytes 0..3, bit for bit",
             flush_cycles=FLUSH_CYCLES,
+            byte_mask=f"0x{PACK_BYTE_MASK:02x}",
             expected=[f"0x{word:08x}" for word in expected],
             observed=[f"0x{word:08x}" for word in observed],
         )
