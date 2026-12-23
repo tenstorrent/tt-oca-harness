@@ -15,10 +15,9 @@ job. Two-stage synchronizers, clock gates, clock muxes and buffers, flops and
 simple gates are OpenTitan's (`prim_flop_2sync`, `prim_clock_gating`,
 `prim_clock_mux2`, `prim_clock_buf`, `prim_buf`, `prim_flop`, `prim_inv`,
 `prim_and2`, ...); instantiate those rather than adding a TT equivalent.
-Changes TT needs in an OpenTitan primitive are applied as per-module patches
-under
-[`vendor/lowRISC/opentitan/patches/`](../../../vendor/lowRISC/opentitan/patches/),
-not forked here.
+Changes TT needs in an OpenTitan primitive are committed to the TT OpenTitan
+fork, [`tenstorrent/tt-opentitan`](https://github.com/tenstorrent/tt-opentitan),
+and vendored by repinning it, not forked here.
 
 | Path | Contents |
 |------|----------|

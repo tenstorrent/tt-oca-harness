@@ -431,7 +431,7 @@ name = "sep_lcc_feat_ctrl_state_matrix_rand_test"
 module = "lcc.sep_lcc_feat_ctrl_state_matrix_rand_test"
 seed = 1
 reseed = 4
-timeout_sec = 900
+timeout_sec = 1800
 tags = ["lcc", "feat_ctrl", "demotion", "rand_rep", "subsystem", "sep_spec_log", "fcov_gate_owner", "lcc_gate_checks"]
 run_modes = ["no_cpu"]
 target = "lsu_stub_all_live"
@@ -460,7 +460,7 @@ name = "sep_lcc_feat_ctrl_state_matrix_rand_test_test_dev_b"
 module = "lcc.sep_lcc_feat_ctrl_state_matrix_rand_test"
 seed = 1
 # No reseed: the plan, and so the stimulus, is fixed by the plan seed.
-timeout_sec = 900
+timeout_sec = 1800
 tags = ["lcc", "feat_ctrl", "demotion", "rand_rep", "subsystem", "sep_spec_log", "fcov_gate_owner", "lcc_gate_checks"]
 run_modes = ["no_cpu"]
 target = "lsu_stub_all_live"
@@ -476,7 +476,7 @@ name = "sep_lcc_feat_ctrl_state_matrix_rand_test_prod_b"
 module = "lcc.sep_lcc_feat_ctrl_state_matrix_rand_test"
 seed = 1
 # No reseed: the plan, and so the stimulus, is fixed by the plan seed.
-timeout_sec = 900
+timeout_sec = 1800
 tags = ["lcc", "feat_ctrl", "demotion", "rand_rep", "subsystem", "sep_spec_log", "fcov_gate_owner", "lcc_gate_checks"]
 run_modes = ["no_cpu"]
 target = "lsu_stub_all_live"

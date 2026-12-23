@@ -1687,6 +1687,10 @@ module smc_uvm_top
     assign tb_efuse_readback = `SMC_EFUSE_READ.read_back_data_o;
     assign tb_efuse_read_addr = 16'(`SMC_EFUSE_IFC.reg_interface_read_addr_csr);
     assign tb_efuse_program_addr = 16'(`SMC_EFUSE_IFC.reg_interface_program_addr_csr);
+    // APB request the eFuse controller decodes into its shadow, control and supplementary windows.
+    assign tb_efuse_apb_psel = `SMC_EFUSE_IFC.apb_mux_req.psel;
+    assign tb_efuse_apb_penable = `SMC_EFUSE_IFC.apb_mux_req.penable;
+    assign tb_efuse_apb_paddr = 32'(`SMC_EFUSE_IFC.apb_mux_req.paddr);
     // eFuse bank-model response stall knob: the counts of efuse_bank_reg are forced from the
     // hooks while the enable reads 1 and to the model default 0 otherwise, so a leaf that does not
     // drive the hooks sees the bank without a stall.

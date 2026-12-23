@@ -11,7 +11,7 @@ from smu_base_test import smu_base_test
 
 @pyuvm.test()
 class smu_axi_in_burst_outstanding_test(smu_base_test):
-    """Concurrent inbound transfers and unsupported burst types on the wrapper; no Force."""
+    """Concurrent inbound transfers and register bursts on the wrapper; no Force."""
 
     use_shared_env = True
 

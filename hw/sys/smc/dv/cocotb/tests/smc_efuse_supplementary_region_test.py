@@ -77,10 +77,11 @@ class smc_efuse_supplementary_region_test(smc_base_test):
         "CHK-SUPP-SENSE-WORDS",
         "CHK-SUPP-SHADOW-WRITE",
         "CHK-SUPP-WINDOW-END",
+        "CHK-SUPP-WINDOW-STEP",
         "CHK-SUPP-WRITE-LOCK",
         "CHK-TIMEOUT-PATHS",
     )
-    min_evidence = 11
+    min_evidence = 12
 
     auto_protocol_vip = False
 
