@@ -63,7 +63,8 @@ Checkers:
                          t counts the stream words between the return of read A and the
                          start of read B. A window is graded when no stream word falls
                          inside read A or read B, 1 <= L(A) <= 62 and L(A) + t <= 64 (no
-                         word can be discarded): L(B) == L(A) - 1 + t
+                         word can be discarded): L(B) == L(A) - 1 + t, RPTR moves by 1
+                         and WPTR by t (mod 64), so a push and a pop lost together fail
                          (entropy_source.rdl FIFO_STATUS.LEVEL, FIFO_RDATA, FIFO_CTRL.ENABLE;
                          architecture.adoc:149). The push_pop window at L(A) = 62 runs
                          with CTRL.SHA256_WHITENING_ENABLE = 0, so each decorrelator
@@ -74,8 +75,7 @@ Checkers:
                          (t = 0), push_pop (t >= 1)}, each above 0, and a graded push_pop
                          window at L(A) = 62 with the CTRL readback showing whitening off.
                          kind=overlap, whitening off: one graded window for each clock of
-                         the pop access on which a stream word can come (t = 1, so
-                         L(B) == L(A)), so a push on the clock of the pop is covered.
+                         the pop access on which a stream word can come (t = 1), so a push on the clock of the pop is covered.
                          Control: CTRL-FIFO-POP-LIVE kind=overlap, the leads that put the
                          word inside the access are contiguous, the word is before the
                          access one lead below them and after it one lead above, and the
@@ -869,7 +869,7 @@ class sep_esrc_fifo_flow_rand_test(sep_base_test):
         pop when read A shows LEVEL 0.
         """
         a0 = self.tap.words
-        la = _status(await self._rd(ESRC_FIFO_STATUS))[0]
+        la, wa, ra = _status(await self._rd(ESRC_FIFO_STATUS))
         a1 = self.tap.words
         if la == 0:
             return None
@@ -892,13 +892,15 @@ class sep_esrc_fifo_flow_rand_test(sep_base_test):
                 if quiet >= LIVE_QUIET_CLK:
                     break
         b0 = self.tap.words
-        lb = _status(await self._rd(ESRC_FIFO_STATUS))[0]
+        lb, wb, rb = _status(await self._rd(ESRC_FIFO_STATUS))
         b1 = self.tap.words
         t = b0 - a1
         return {
             "l_a": la,
             "l_b": lb,
             "t": t,
+            "rptr_delta": (rb - ra) % PTR_MOD,
+            "wptr_delta": (wb - wa) % PTR_MOD,
             "inside_a": a1 - a0,
             "inside_b": b1 - b0,
             "pop_start": start,
@@ -906,6 +908,20 @@ class sep_esrc_fifo_flow_rand_test(sep_base_test):
             "in_pop": in_pop,
             "graded": a1 == a0 and b1 == b0 and 1 <= la <= LIVE_TOP and la + t <= DEPTH,
         }
+
+    def _live_ok(self, w: dict, enable: int, **fields) -> bool:
+        """CHK-FIFO-POP-LIVE: the one pop and the t pushes of a graded window all count."""
+        return self.chk.ok(
+            "FIFO-POP-LIVE",
+            enable == 1
+            and w["l_b"] == w["l_a"] - 1 + w["t"]
+            and w["rptr_delta"] == 1
+            and w["wptr_delta"] == w["t"],
+            enable=enable,
+            **{k: w[k] for k in ("l_a", "l_b", "t", "rptr_delta", "wptr_delta")},
+            level_class=_live_class(w["l_a"]),
+            **fields,
+        )
 
     async def _pop_live_leg(self) -> None:
         """CHK-FIFO-POP-LIVE: pops with ENABLE = 1 while the stream writes the FIFO."""
@@ -933,16 +949,7 @@ class sep_esrc_fifo_flow_rand_test(sep_base_test):
                     by_class[cls] += 1
                     by_kind[kind] += 1
                     graded.add((cls, kind))
-                    if self.chk.ok(
-                        "FIFO-POP-LIVE",
-                        enable == 1 and w["l_b"] == w["l_a"] - 1 + w["t"],
-                        enable=enable,
-                        l_a=w["l_a"],
-                        l_b=w["l_b"],
-                        t=w["t"],
-                        kind=kind,
-                        level_class=cls,
-                    ):
+                    if self._live_ok(w, enable, kind=kind):
                         await self._fifo_pass(ESRC_FIFO_PASS_POP_LIVE)
             return graded
 
@@ -996,17 +1003,7 @@ class sep_esrc_fifo_flow_rand_test(sep_base_test):
             inside[lead] = w["in_pop"] == 1
             if inside[lead]:
                 pop_clks.add(w["pop_clk"])
-                if self.chk.ok(
-                    "FIFO-POP-LIVE",
-                    enable == 1 and w["t"] == 1 and w["l_b"] == w["l_a"],
-                    enable=enable,
-                    l_a=w["l_a"],
-                    l_b=w["l_b"],
-                    t=w["t"],
-                    kind="overlap",
-                    lead=lead,
-                    level_class=_live_class(w["l_a"]),
-                ):
+                if self._live_ok(w, enable, kind="overlap", lead=lead):
                     await self._fifo_pass(ESRC_FIFO_PASS_POP_LIVE)
             elif any(inside.values()):
                 break
