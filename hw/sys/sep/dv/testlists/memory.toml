@@ -286,12 +286,13 @@ args = [
 [[tests]]
 # Same module with the core held on the full-CPU model and real fuse sense of a TEST_DEV
 # image with SIP_DBG and CHIPLET_DBG open and SYS_DIS.sep_debug = 0. With
-# dmi_core_enable_i = 1 and dmi_uncore_enable_i = 0, the debug module writes and reads
-# SEP SRAM word 0 once; both accesses end with sberror 0 and move the written value.
+# dmi_core_enable_i = 1 and dmi_uncore_enable_i = 0, the debug module writes SEP
+# SRAM word 0, overwrites its read data register with a write of another word, and reads
+# word 0 back; every access ends with sberror 0 and the read returns the written value.
 name = "sep_debug_master_target_matrix_test_sba_sepdbg_open"
 module = "cpu.sep_debug_master_target_matrix_test"
 seed = 1
-# No reseed: one write and one read of one target; the seed selects only the write value
+# No reseed: one write and one read of the target word; the seed selects only the data words
 # and the TCK period and phase, which change TAP timing only.
 timeout_sec = 3600
 tags = ["debug", "jtag", "dmi", "sba", "memory", "subsystem"]
