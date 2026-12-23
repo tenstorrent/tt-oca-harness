@@ -150,8 +150,8 @@ _BP_DEPTH = 16
 # AWREADY low. Which offset lines the read up with that cycle depends on the
 # path in front of each block, so every block takes the whole range.
 _INTERLEAVE_OFFSETS = range(12)
-# Mixed groups against a held response: the opposite access is outstanding
-# together with the held group.
+# Mixed groups against a held response: the opposite access is issued together
+# with the held group.
 _MIXED_DEPTH = 8
 
 # Reads and writes in the outstanding group. Interleaved and more than two
@@ -453,7 +453,8 @@ class smc_cpuif_handshake_test_seq(SmcCsrSeq):
             "with BREADY held low and, where it has a read side, %d outstanding reads with "
             "RREADY held low, %d clocks from the start of the group; on every block a B "
             "waited at least %d clocks with at least %d AW accepted before the first B was "
-            "taken, and an R at least %d clocks with at least %d AR before the first R; in the mixed groups of every block with a read side a B waited "
+            "taken, and on every block with a read side an R at least %d clocks with at least "
+            "%d AR before the first R; in the mixed groups of those blocks a B waited "
             "at least %d clocks and an R at least %d; every read returned the held value, and "
             "the probe of every block with a read side read the same value before and after all "
             "three shapes",
