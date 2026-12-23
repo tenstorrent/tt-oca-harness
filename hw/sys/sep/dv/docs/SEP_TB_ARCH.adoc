@@ -2129,7 +2129,8 @@ Exceptions (a closed set):
   (`csrng_sw_app_read_en_o`, MuBi8) and the lifecycle hardware-debug enable
   (`csrng_lc_hw_debug_en_o`, `lc_tx_t`) at the input ports of the DRBG
   instance in `sep_trng.sv`. No CSR shows either input. Read-only; no force.
-  Users: `sep_drbg_cmd_sequence_rand_test`.
+  Users: `sep_drbg_cmd_sequence_rand_test`; `csrng_lc_hw_debug_en_o` also
+  `sep_lcc_demote_feat_ctrl_matrix_test` and `sep_sec_dis_override_test`.
 * *Mailbox, IRQ and PIC observation taps* — the crypto alert receiver pulses
   (`crypto_alert_pulse_probe_o`), the PIC register read data
   (`pic_rd_data_probe_o`), the PIC register write strobe
