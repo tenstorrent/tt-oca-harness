@@ -53,10 +53,11 @@ FLUSH_CYCLES = 64
 # drives the divider input low (entropy_source.rdl, DEBUG_CTRL).
 SAMPLE_CLOCK_SELECT = 16
 UNLISTED_SELECT = 12
-# DECORRELATOR_MASK value for the bypass packing legs: a stuck-1 lane byte reads as this mask
-# (architecture.adoc, Noise Generation and Decorrelation), and the mask differs from its own bit
-# reversal, so a lane byte stored with its bits reversed changes the word.
-PACK_BYTE_MASK = 0x57
+# DECORRELATOR_MASK values for the bit-order legs of the bypass packing case. A stuck-1 lane byte
+# reads as the mask (architecture.adoc, Noise Generation and Decorrelation). Across these masks
+# every byte bit has its own non-zero on/off pattern, so moving, merging or dropping any bit
+# inside a byte changes a leg's words.
+BIT_ORDER_MASKS = (0x0F, 0x33, 0x55, 0x80)
 
 
 def _fifo_level(status: int) -> int:
@@ -247,24 +248,23 @@ async def test_integrated_entropy_stream_and_fifo_csr(dut):
 async def test_integrated_bypass_fifo_byte_order(dut):
     """Compressor bypass writes word 0, 1, 2 with generator 4n+k in bits [8k+7:8k] of word n.
 
-    In leg b, lane g holds a constant equal to bit b of g, so over the four legs every lane
-    carries a distinct 4-bit code and any byte or word permutation changes a leg's words. A
-    stuck-1 lane byte reads as PACK_BYTE_MASK, so a reversed bit order inside a byte also
-    changes the words.
+    In placement leg b, lane g holds a constant equal to bit b of g + 1 with an all-ones byte
+    mask, so every lane carries a distinct non-zero 4-bit code over those legs and any byte or
+    word permutation, or a byte tied to 0, changes a leg's words. In the bit-order legs every
+    lane is stuck at 1 and its byte reads as one of BIT_ORDER_MASKS.
     """
     tb = EntropySourceTb(dut, "integrated_bypass_fifo_byte_order")
     await tb.start(disable_dut=False)
-    for leg in range(4):
-        modes = [f"stuck{(lane >> leg) & 1}" for lane in range(LANE_COUNT)]
-        tb.set_noise(modes)
-        lane_bytes = [PACK_BYTE_MASK if mode == "stuck1" else 0 for mode in modes]
-        expected = EntropyBiwModel.bypass_words_from_lanes(lane_bytes)
+    all_ones = reg_field(reg.ENTROPY_SOURCE_DECORRELATOR_MASK_REG_FIELDS, "ENTROPY_BYTE_MASK", -1)
+    legs = [([((lane + 1) >> bit) & 1 for lane in range(LANE_COUNT)], all_ones) for bit in range(4)]
+    legs += [([1] * LANE_COUNT, mask) for mask in BIT_ORDER_MASKS]
+    for leg, (stuck, mask) in enumerate(legs):
+        tb.set_noise([f"stuck{value}" for value in stuck])
+        expected = EntropyBiwModel.bypass_words_from_lanes([mask * value for value in stuck])
         ctrl = await tb.configure_fast_path(fifo_enable=False, module_enable=False)
         await tb.seq.write(
             reg.DECORRELATOR_MASK_REG_ADDR,
-            reg_pack(
-                reg.ENTROPY_SOURCE_DECORRELATOR_MASK_REG_FIELDS, ENTROPY_BYTE_MASK=PACK_BYTE_MASK
-            ),
+            reg_pack(reg.ENTROPY_SOURCE_DECORRELATOR_MASK_REG_FIELDS, ENTROPY_BYTE_MASK=mask),
         )
         await ClockCycles(dut.clk, FLUSH_CYCLES)
         await _drain(tb)
@@ -278,7 +278,8 @@ async def test_integrated_bypass_fifo_byte_order(dut):
             observed == expected * 2,
             f"leg {leg}: words 0, 1, 2 carry generators 4n..4n+3 in bytes 0..3, bit for bit",
             flush_cycles=FLUSH_CYCLES,
-            byte_mask=f"0x{PACK_BYTE_MASK:02x}",
+            byte_mask=f"0x{mask:02x}",
+            stuck=stuck,
             expected=[f"0x{word:08x}" for word in expected],
             observed=[f"0x{word:08x}" for word in observed],
         )
