@@ -795,7 +795,12 @@ class smc_zeroer_axiclk_cg_test_seq(SmcCsrSeq):
         )
         cg.mark_fence(self.fence, "disable-cg-observed")
 
-        # ---- S4: reset override — cool reset asserts ~rst_ni ----
+        # ---- S4: cool reset asserts ~rst_ni; the clock must run ----
+        # `zeroer.adoc`: axi_clk runs while cg_enable_i is low, the zeroer is
+        # busy, or rst_ni is asserted. The reset that asserts rst_ni also
+        # returns zeroer_cg_en to its reset value 0, so the enable is sampled
+        # over the window and reported: with it low, this step shows that the
+        # clock runs during the reset, not which of the two terms runs it.
         cg.log_step("S4", "re-enable CG, gate off, assert cool reset; axi_clk enabled")
         await self._program_cg(zeroer_en=True)
         await cg.wait_gated_off(
@@ -815,7 +820,9 @@ class smc_zeroer_axiclk_cg_test_seq(SmcCsrSeq):
             ref_cycles=cg.COOL_RESET_ASSERT_BOUND_REF_CYCLES,
             ref_period_ns=self.cfg.ref_clk_period_ns,
         )
+        cg_en_first = cg.sample_bit(dut, "tb_zeroer_cg_en")
         edges = await cg.count_enabled_at_smc_rise(dut, "tb_zeroer_gated_axi_clk", IDLE_OBSERVE)
+        cg_en_last = cg.sample_bit(dut, "tb_zeroer_cg_en")
         assert edges == IDLE_OBSERVE, (
             f"axi_clk gated during reset: edges={edges} "
             f"rst_primary={int(dut.rst_primary_smc_clk_no.value)}"
@@ -825,7 +832,8 @@ class smc_zeroer_axiclk_cg_test_seq(SmcCsrSeq):
             self.chk_seen,
             "CHK-ZAXI-RESET-OVERRIDE",
             f"CHK-ZAXI-RESET-OVERRIDE: toggles_during_reset={toggles_rst} "
-            f"edges={edges} window={IDLE_OBSERVE}",
+            f"edges={edges} window={IDLE_OBSERVE} "
+            f"zeroer_cg_en_at_window_start={cg_en_first} zeroer_cg_en_at_window_end={cg_en_last}",
         )
         cg.mark_fence(self.fence, "reset-override-observed")
         # Release the cool reset and wait, bounded, for the primary reset to

@@ -21759,12 +21759,19 @@ Drive `smc_cg_zeroer_activity_bringup_test_seq`. Each checker below is a named c
 `run_modes` `smoke`; `timeout_sec` 1800; tags `ci`, `clock`; seed 1; tool Verilator (cocotb).
 
 *Randomization*: RANDCFG: the seed draws the three hysteresis window values (low, middle, high) and
-the extra values; the expected gate timing is a function of the drawn configuration.
+the extra values; the order of the drawn values is the expected order of the measured delays.
 
 *Objective*: LIVE hysteresis-window scaling.
 
 *Test Coverage*:
 
+* `clk_rst.adoc` has a gate stop its clock "once the port has been idle for the programmed
+  hysteresis"; `dma.adoc` gives the DMA a 6-bit hysteresis input and a separate
+  activity/hysteresis gate for the request manager and backend; `zeroer.adoc` counts
+  `cg_hysteresis_i` in idle cycles. For eight programmed values the gated request-manager and
+  backend clock must run for at least the programmed number of `clk_smc_i` cycles after the DMA
+  activity ends and then stop, and the delay to the last clock edge must grow strictly with the
+  programmed value.
 * Hysteresis encodings are drawn from `HYST_LEGAL_LO..HYST_LEGAL_HI` in
   `smc_clk_multi_window_test_seq.py`; the 0..8 band is never programmed, so the
   card claims nothing about it.
@@ -21780,7 +21787,7 @@ Drive `smc_clk_multi_window_test_seq`. Each checker below is a named compare the
 |===
 |Checker |Description
 |`CHK-DMA-PAYLOAD-GOLDEN` |The DMA destination read back over JTAG-AXI equals the predicted payload for every repetition, as a scoreboard memory-model CHECK compare
-|`CHK-HYST-WINDOW` |Named compare in `smc_clk_multi_window_test_seq.py`; the run fails if it mismatches
+|`CHK-HYST-WINDOW` |In each of the eight windows the gated DMA clock runs for at least the programmed number of `clk_smc_i` cycles after the activity ends, stops within 512 `clk_smc_i` cycles and stays stopped for the observation window, and over all windows ordered by programmed hysteresis each measured delay is longer than the one before it. Fails on a clock that stops early or never, or on a delay that is equal or shorter for a larger programmed value
 |`CHK-NONVAC` |Non-vacuity count in `smc_clk_multi_window_test_seq.py`
 |`CHK-TIMEOUT-PATHS` |Named compare in `smc_clk_multi_window_test_seq.py`; the run fails if it mismatches
 |===
@@ -21788,8 +21795,10 @@ Drive `smc_clk_multi_window_test_seq`. Each checker below is a named compare the
 
 *Pass Criteria*: `CHK-DMA-PAYLOAD-GOLDEN`, `CHK-HYST-WINDOW`, `CHK-NONVAC`, `CHK-TIMEOUT-PATHS` hold after their compares. Enrolled in: `all`, `hosted`, `clock`.
 
-*Scope limit*: Hysteresis encodings are drawn from the legal range only; the 0..8 band is never
-programmed, so nothing is claimed about it.
+*Scope limit*: Values 0 to 8 are never programmed, so nothing is claimed about them. No document
+states how many cycles more than programmed a gate may take, so the excess of each delay is
+recorded as `OBS-HYST-DELAY-DELTA` and is not graded: a gate that scales the programmed value up or
+adds a fixed delay passes.
 '''''
 
 [[sec-062-smc_clk_running_test]]
@@ -22752,7 +22761,7 @@ Drive `smc_zeroer_axiclk_cg_test_seq`. Each checker below is a named compare the
 |`CHK-ZAXI-BUSY-ENABLE` |Zeroer busy re-enables the gated AXI clock within one cycle and the clock toggles on every cycle of the post-resume window; a late resume or a missing edge fails
 |`CHK-ZAXI-DISABLE-CG` |With the Zeroer AXI clock gate disabled the clock toggles on every cycle of the observation window
 |`CHK-ZAXI-GATE-OFF-IDLE` |With the zeroer idle, the AXI clock gates off within one cycle of the gate enable's own rising edge (`tb_zeroer_cg_en`, sampled by a task started before the enable write) and shows zero toggles across the idle observation window; the post-reset re-gate latency in `CHK-NONVAC` is timed from the same origin
-|`CHK-ZAXI-RESET-OVERRIDE` |The primary reset asserts within 33 reference-clock cycles of the cool-reset pin falling: the 32-sample de-glitcher of `clk_rst.adoc` plus one cycle for the phase at which the pin falls, and with the zeroer held in reset the gated AXI clock toggles on every cycle of the observation window; the reset override defeats the gate
+|`CHK-ZAXI-RESET-OVERRIDE` |The primary reset asserts within 33 reference-clock cycles of the cool-reset pin falling: the 32-sample de-glitcher of `clk_rst.adoc` plus one cycle for the phase at which the pin falls, and with the zeroer held in reset the gated AXI clock toggles on every cycle of the observation window; `tb_zeroer_cg_en` at both ends of the window is part of the line
 |`CHK-ZEROER-AXICLK-COMPLETION` |Named compare in `smc_zeroer_axiclk_cg_test_seq.py`; the run fails if it mismatches
 |`CHK-ZEROER-AXICLK-NOGLITCH` |Named compare in `smc_zeroer_axiclk_cg_test_seq.py`; the run fails if it mismatches
 |===
@@ -22760,7 +22769,10 @@ Drive `smc_zeroer_axiclk_cg_test_seq`. Each checker below is a named compare the
 
 *Pass Criteria*: `CHK-NONVAC`, `CHK-NONVAC-P2`, `CHK-TIMEOUT-PATHS`, `CHK-ZAXI-BUSY-ENABLE`, `CHK-ZAXI-DISABLE-CG`, `CHK-ZAXI-GATE-OFF-IDLE` (and 3 more) hold after their compares. Enrolled in: `all`, `hosted`, `clock`.
 
-*Scope limit*: None stated.
+*Scope limit*: `zeroer.adoc` lets the AXI clock run while `cg_enable_i` is low, the zeroer is busy
+or `rst_ni` is asserted. The cool reset that asserts `rst_ni` also returns `zeroer_cg_en` to its
+reset value 0, so `CHK-ZAXI-RESET-OVERRIDE` shows that the clock runs during the reset and not that
+the reset term alone overrides an enabled gate.
 '''''
 
 [[sec-067-smc_zeroer_cg_indep_test]]

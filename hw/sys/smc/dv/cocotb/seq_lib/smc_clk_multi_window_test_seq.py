@@ -8,9 +8,11 @@ from __future__ import annotations
 
 import os
 import random
+from bisect import bisect_right
 
 import cocotb
 from cocotb.triggers import ClockCycles, RisingEdge
+from cocotb.utils import get_sim_time
 from env.smc_sys_axi_agent import SmcSysAxiItem, SmcSysAxiOp
 
 from . import smc_cg_obs_utils as cg
@@ -22,17 +24,20 @@ from .smc_csr_seq_utils import SmcCsrSeq
 # the SEED / WINDOW / CHK evidence written through one never reaches the kept
 # log ([EVIDENCE-TOKEN-CONDITIONAL]).
 
-# Programmed hysteresis range this LIVE measure path draws from.
+# What the documents state about the hysteresis: `hw/sys/smc/doc/clk_rst.adoc`
+# has each gate stop its clock "once the port has been idle for the programmed
+# hysteresis", and `hw/sys/smc/doc/dma.adoc` gives the DMA a 6-bit hysteresis
+# input (`CG_HYSTERESIS_W`) and a separate activity/hysteresis gate for the
+# request manager and backend. `hw/sys/smc/doc/zeroer.adoc` gives the unit: the
+# clock runs "for `cg_hysteresis_i` idle cycles". So the clock has to keep
+# running for at least the programmed number of `clk_smc_i` cycles after the
+# activity ends, then stop, and a larger programmed value has to give a longer
+# delay. How many cycles more than programmed a gate may take is stated nowhere,
+# so the excess is recorded as OBS-HYST-DELAY-DELTA.
 #
-# The SPEC range is the FULL field: `hw/sys/smc/doc/dma.adoc` (SMC DMA, "DMA
-# Parameters" table) documents `CG_HYSTERESIS_W = 6` as a "6-bit = 0-63 cycle
-# delay", and `hw/sys/smc/doc/clk_rst.adoc` ("Clock Gating Control Parameters")
-# lists Hysteresis Control as 6-bit programmable with no reserved encodings.
-# Nothing in either document makes 0..8 illegal, so the low bound below is a
-# stimulus exclusion, not a legality boundary.
-#
-# The consequence for coverage: the within-1-cycle hysteresis-scaling proof
-# holds for 9..63 only. The 0..8 band is unproven by this testcase.
+# Programmed range this measure path draws from. No document makes 0..8
+# illegal, so the low bound is a stimulus exclusion, not a legality boundary:
+# the 0..8 band is unproven by this testcase.
 HYST_LEGAL_LO = 9
 HYST_LEGAL_HI = 63
 
@@ -48,12 +53,11 @@ HYST_LOW_EXCLUSION = {
         "0..8 are never programmed by this testcase"
     ),
     "spec_range": (
-        "0..63 legal (hw/sys/smc/doc/dma.adoc DMA Parameters, CG_HYSTERESIS_W=6 "
-        "'6-bit = 0-63 cycle delay'; hw/sys/smc/doc/clk_rst.adoc Clock Gating "
-        "Control Parameters, 6-bit programmable, no reserved encodings)"
+        "0..63, the 6-bit field (hw/sys/smc/doc/dma.adoc, CG_HYSTERESIS_W=6), "
+        "with no reserved encoding stated"
     ),
     "consequence": (
-        "the within-1-cycle hysteresis-scaling proof holds only for "
+        "the hysteresis-scaling proof holds only for "
         f"{HYST_LEGAL_LO}..{HYST_LEGAL_HI}; the 0..8 band is UNPROVEN by this "
         "testcase and must not be counted as covered"
     ),
@@ -255,11 +259,16 @@ class smc_clk_multi_window_test_seq(SmcCsrSeq):
             "smc": 0,
         }
         stop = {"done": False}
+        # Time of each clk_smc_i rise. A gated edge falls on the same time as its
+        # clk_smc_i rise and the two tasks wake in no fixed order, so an edge is
+        # numbered by its time and not by the running count.
+        rises: list[int] = []
 
         async def _meter() -> None:
             while not stop["done"]:
                 await RisingEdge(dut.clk_smc_i)
                 state["smc"] += 1
+                rises.append(get_sim_time("step"))
                 # Gater busy_i (not dma_busy_o) is the hysteresis T0 reference.
                 busy = cg.sample_bit(dut, "tb_dma_gater_busy") == 1
                 if busy:
@@ -269,10 +278,13 @@ class smc_clk_multi_window_test_seq(SmcCsrSeq):
                 elif state["busy_seen"] and state["busy_fall_at"] < 0:
                     state["busy_fall_at"] = state["smc"]
 
+        last_edge_time = {"step": -1}
+
         async def _edge_watch() -> None:
             while not stop["done"]:
                 await RisingEdge(dut.tb_dma_gated_clk)
                 if not stop["done"]:
+                    last_edge_time["step"] = get_sim_time("step")
                     state["last_edge_at"] = state["smc"]
 
         meter = cocotb.start_soon(_meter())
@@ -310,6 +322,7 @@ class smc_clk_multi_window_test_seq(SmcCsrSeq):
 
         assert state["busy_seen"], f"DMA busy never observed for {step_id}"
         assert state["busy_fall_at"] >= 0, f"DMA busy never cleared for {step_id}"
+        state["last_edge_at"] = bisect_right(rises, last_edge_time["step"])
         if state["last_edge_at"] < state["busy_fall_at"]:
             delay = 0
         else:
@@ -326,10 +339,18 @@ class smc_clk_multi_window_test_seq(SmcCsrSeq):
             f"clk_smc_i rises sampled tb_dma_gated_clk == 1 (expected 0)"
         )
 
-        delta = abs(delay - hyst)
-        assert delta <= 1, (
-            f"re-gate delay {delay} differs from programmed hyst={hyst} by >1 "
-            f"(busy_fall={state['busy_fall_at']} last_edge={state['last_edge_at']})"
+        assert delay >= hyst, (
+            f"{step_id}: the gated clock ran for {delay} clk_smc_i cycles after the activity "
+            f"ended, fewer than the {hyst} idle cycles programmed"
+        )
+
+        cocotb.log.info(
+            "OBS-HYST-DELAY-DELTA: %s hyst=%d measured_delay=%d clk_smc_i cycles, delta=%+d; no "
+            "document states how large the excess may be, not graded",
+            step_id,
+            hyst,
+            delay,
+            delay - hyst,
         )
         self.measured[cell] = delay
         self.required_cells_hit.append(cell)
@@ -413,11 +434,9 @@ class smc_clk_multi_window_test_seq(SmcCsrSeq):
         )
 
         # Scale check: the three measured delays must be *strictly* increasing.
-        # The seeded draw is a set of distinct values, so hyst_min < hyst_mid <
-        # hyst_max by at least 4, and each delay is within 1 cycle of its
-        # programmed value -- a gater that ignores the hysteresis field, or one
-        # that re-gates immediately regardless of it, yields equal delays and
-        # fails here.
+        # The seeded draw is a set of distinct values, so a gater that ignores
+        # the hysteresis field, or one that re-gates immediately regardless of
+        # it, yields equal delays and fails here.
         assert d_min < d_mid < d_max, (
             f"measured re-gate delays are not strictly increasing with the "
             f"programmed hysteresis: min={d_min}(hyst={hyst_min}) "
@@ -441,12 +460,21 @@ class smc_clk_multi_window_test_seq(SmcCsrSeq):
                 f"extra-window-{idx}-measured",
             )
 
+        # Every window, not only the three bands: ordered by programmed value,
+        # each delay must be longer than the one before it.
+        scale = sorted((ev["hyst"], ev["delay"]) for ev in self.window_evidence.values())
+        flat = [(a, b) for a, b in zip(scale, scale[1:]) if b[1] <= a[1]]
+        assert len(scale) == NUM_RANDOM_WINDOWS and not flat, (
+            f"re-gate delay does not grow with the programmed hysteresis at "
+            f"((hyst, delay), (hyst, delay)) pairs {flat}; all windows {scale}"
+        )
+
         cg.emit_chk(
             self.chk_seen,
             "CHK-HYST-WINDOW",
-            "CHK-HYST-WINDOW: low/mid/high measured within_1cyc "
-            f"min={d_min}/{hyst_min} mid={d_mid}/{hyst_mid} max={d_max}/{hyst_max} "
-            f"extras={extras} seed={seed} "
+            "CHK-HYST-WINDOW: in every window the gated clock ran for at least the programmed "
+            "number of idle cycles after activity ended and then stopped, and the delay grows strictly with the programmed value: (hyst, delay)="
+            f"{scale} extras={extras} seed={seed} "
             f"zero_toggles_idle=1 cells={','.join(self.required_cells_hit)}",
         )
         # Measured, not asserted-by-literal: per window, the bound and the
