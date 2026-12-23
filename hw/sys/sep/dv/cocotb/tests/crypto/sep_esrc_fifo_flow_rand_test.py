@@ -73,6 +73,13 @@ Checkers:
                          windows per L(A) class {1, mid, 62} and per kind {pop_only
                          (t = 0), push_pop (t >= 1)}, each above 0, and a graded push_pop
                          window at L(A) = 62 with the CTRL readback showing whitening off.
+                         kind=overlap, whitening off: one graded window for each clock of
+                         the pop access on which a stream word can come (t = 1, so
+                         L(B) == L(A)), so a push on the clock of the pop is covered.
+                         Control: CTRL-FIFO-POP-LIVE kind=overlap, the leads that put the
+                         word inside the access are contiguous, the word is before the
+                         access one lead below them and after it one lead above, and the
+                         access length is constant.
   CHK-FIFO-POP-LIVE-FULL a window from a full FIFO with ENABLE = 1: LEVEL steered to
                          64, read A at LEVEL 64, a bounded wait for one stream word,
                          which the full FIFO discards, FIFO_OVERFLOW read 1
@@ -336,6 +343,10 @@ LIVE_KINDS = ("pop_only", "push_pop")
 # Windows per (L(A) target, kind) attempt, and full-FIFO windows, before the leg moves on
 # (test parameter).
 LIVE_TRIES = 8
+# Clocks from the start of the pop access to the stream word in the overlap sweep: first
+# lead, and the last one before the sweep gives up (reach only; the control needs both ends).
+OVERLAP_MARGIN = 2
+OVERLAP_LEAD_MAX = 32
 # A push_pop window holds read B until the stream is quiet for this many clocks, so a
 # burst of digest words does not overlap read B (reach only; read B is graded only
 # when no word falls inside it).
@@ -470,6 +481,11 @@ class _StreamTap:
         """Restart the longest-gap measure; the next word starts it."""
         self.max_gap = 0
         self._prev_clk = None
+
+    @property
+    def last_clk(self) -> int:
+        """Clock of the last stream word."""
+        return self._prev_clk
 
     def last(self, n: int) -> list[int]:
         return self.record[-n:]
@@ -827,7 +843,7 @@ class sep_esrc_fifo_flow_rand_test(sep_base_test):
         self.chk.ok("FIFO-RESUME", ok and l0 == 0, **fields)
         await self._noerr("resume")
 
-    # --- live pop leg -------------------------------------------------------------------
+    # --- live pop leg (step 13) -------------------------------------------------------------------
     async def _steer(self, target: int) -> int:
         """With ENABLE = 1, pop or wait for stream words until LEVEL reads ``target``.
 
@@ -846,17 +862,24 @@ class sep_esrc_fifo_flow_rand_test(sep_base_test):
             level = await self._level()
         return level
 
-    async def _live_window(self, hold: bool) -> dict | None:
+    async def _live_window(self, hold: bool, pop_at: int | None = None) -> dict | None:
         """Read A, one pop, (``hold``: the next word and a quiet stream), read B.
 
-        Returns None without a pop when read A shows LEVEL 0.
+        ``pop_at`` is the clock on which the pop access starts. Returns None without a
+        pop when read A shows LEVEL 0.
         """
         a0 = self.tap.words
         la = _status(await self._rd(ESRC_FIFO_STATUS))[0]
         a1 = self.tap.words
         if la == 0:
             return None
+        while pop_at is not None and self._now() < pop_at:
+            await RisingEdge(cocotb.top.clk_i)
+        start = self._now()
+        p0 = self.tap.words
         await self._rd(ESRC_FIFO_RDATA)
+        in_pop = self.tap.words - p0
+        pop_clk = self._now() - start
         if hold and await self._next_word():
             last = self.tap.words
             quiet = 0
@@ -878,6 +901,9 @@ class sep_esrc_fifo_flow_rand_test(sep_base_test):
             "t": t,
             "inside_a": a1 - a0,
             "inside_b": b1 - b0,
+            "pop_start": start,
+            "pop_clk": pop_clk,
+            "in_pop": in_pop,
             "graded": a1 == a0 and b1 == b0 and 1 <= la <= LIVE_TOP and la + t <= DEPTH,
         }
 
@@ -925,6 +951,7 @@ class sep_esrc_fifo_flow_rand_test(sep_base_test):
         await self._wr(ESRC_CTRL, ctrl0 & ~SHA_ON)
         ctrl_rb = await self._rd(ESRC_CTRL)
         wordwise = await run(LIVE_PLAN_WORDWISE)
+        await self._live_overlap(enable)
         await self._live_full_window(enable)
         await self._wr(ESRC_CTRL, ctrl0)
         self.chk.info("FIFO-POP-LIVE-SKIP", windows=skipped)
@@ -941,6 +968,62 @@ class sep_esrc_fifo_flow_rand_test(sep_base_test):
                 whitening_off=ctrl_rb & SHA_ON == 0,
                 ctrl_rb=f"0x{ctrl_rb:08x}",
             )
+
+    async def _live_overlap(self, enable: int) -> None:
+        """CHK-FIFO-POP-LIVE kind=overlap: a stream word on each clock of the pop access.
+
+        With whitening off the words come at a constant gap, so the next word is due one
+        gap after the last. ``lead`` is the number of clocks from the start of the pop
+        access to that word. The sweep starts with the word before the access and ends
+        with the word after it, so one of its windows has the word on the clock that
+        moves the read pointer.
+        """
+        inside: dict[int, bool] = {}
+        pop_clks: set[int] = set()
+        for lead in range(-OVERLAP_MARGIN, OVERLAP_LEAD_MAX + 1):
+            for _ in range(LIVE_TRIES):
+                await self._steer(LIVE_MID)
+                await self._next_word()
+                prev = self.tap.last_clk
+                await self._next_word()
+                due = 2 * self.tap.last_clk - prev
+                w = await self._live_window(False, pop_at=due - lead)
+                on_time = w and w["pop_start"] == due - lead and self.tap.last_clk == due
+                if on_time and (w["graded"] or w["in_pop"] == 0):
+                    break
+            else:
+                continue
+            inside[lead] = w["in_pop"] == 1
+            if inside[lead]:
+                pop_clks.add(w["pop_clk"])
+                if self.chk.ok(
+                    "FIFO-POP-LIVE",
+                    enable == 1 and w["t"] == 1 and w["l_b"] == w["l_a"],
+                    enable=enable,
+                    l_a=w["l_a"],
+                    l_b=w["l_b"],
+                    t=w["t"],
+                    kind="overlap",
+                    lead=lead,
+                    level_class=_live_class(w["l_a"]),
+                ):
+                    await self._fifo_pass(ESRC_FIFO_PASS_POP_LIVE)
+            elif any(inside.values()):
+                break
+        leads = [lead for lead, hit in inside.items() if hit] or [0]
+        first, last = leads[0], leads[-1]
+        self.chk.ctrl(
+            "FIFO-POP-LIVE",
+            leads == list(range(first, last + 1))
+            and inside.get(first - 1) is False
+            and inside.get(last + 1) is False
+            and len(pop_clks) == 1,
+            kind="overlap",
+            first_lead=first,
+            last_lead=last,
+            windows=sum(inside.values()),
+            pop_clk=sorted(pop_clks),
+        )
 
     async def _live_full_window(self, enable: int) -> None:
         """CHK-FIFO-POP-LIVE-FULL: one pop from a full FIFO while the stream runs.
@@ -1018,7 +1101,7 @@ class sep_esrc_fifo_flow_rand_test(sep_base_test):
             await self._fifo_pass(ESRC_FIFO_PASS_POP_LIVE)
         await self._wr(ESRC_INTR_STATUS, INTR_FIFO_OVERFLOW)
 
-    # --- order leg (steps 13-15) --------------------------------------------------------
+    # --- order leg (steps 14-16) --------------------------------------------------------
     async def _order_leg(self) -> None:
         await self._wr(ESRC_FIFO_CTRL, _val("FIFO_CTRL", ENABLE=0))
         await self._pop_to_empty()
@@ -1057,7 +1140,7 @@ class sep_esrc_fifo_flow_rand_test(sep_base_test):
         )
         await self._noerr("order")
 
-    # --- churn leg (steps 16-20) --------------------------------------------------------
+    # --- churn leg (steps 17-20) --------------------------------------------------------
     async def _churn_leg(self) -> None:
         plan = self.plan
         c = plan.c_word
@@ -1296,7 +1379,7 @@ class sep_esrc_fifo_flow_rand_test(sep_base_test):
             level_pre=pre[0],
         )
 
-    # --- integrity trials (steps 21-28) -------------------------------------------------
+    # --- integrity trials (steps 24-44) -------------------------------------------------
     async def _err_alert_obs(self, trial: str) -> None:
         """OBS-FIFO-ERR-ALERT: after a FIFO error, does the FIFO still take a stream word."""
         close_graded_window(self.logger)
