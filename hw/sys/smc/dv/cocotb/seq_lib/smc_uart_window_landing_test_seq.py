@@ -40,6 +40,10 @@ Every sweep point still has to behave as the registers describe: with the TX pad
 wired back to the RX pad, all three bytes of each transmit point have to arrive
 in order. After each receive point `IIR.FIFOS_ENABLED` has to read off, then on
 once the FIFO is enabled again, and a byte received then has to read back intact.
+Both reads of IIR also have to show no request pending: changing
+`FCR.FIFO_ENABLE` "clears both FIFOs and the single-character holding state" and
+the timeout, and `IER.ERBFI` enables no source other than received data and the
+timeout.
 """
 
 from __future__ import annotations
@@ -277,9 +281,16 @@ class smc_uart_window_landing_test_seq(SmcCsrSeq):
         assert got == [RX_BYTE], f"{tag}: received {[hex(b) for b in got]}, not 0x{RX_BYTE:02x}"
 
     async def _fifos_enabled(self, tag: str, want: int) -> None:
+        """IIR right after an FCR write that changed FIFO_ENABLE, with only ERBFI set."""
         iir = await self.csr_read(tag, self.r["iir"])
         assert iir & IIR_FIFOS_ENABLED == want, (
             f"{tag}: IIR reads 0x{iir:02x}, FIFOS_ENABLED 0x{want:02x} expected"
+        )
+        # INTERRUPT_PENDING is active-low.
+        assert iir & IIR_PENDING, (
+            f"{tag}: IIR reads 0x{iir:02x}, a request pending with ID "
+            f"0x{(iir & IIR_ID) >> IIR_ID_SHIFT:x}; the change of FCR.FIFO_ENABLE clears the "
+            f"received data and the timeout, so none may be"
         )
 
     async def _timeout_leg(self, tag: str, offset: int) -> bool:
@@ -341,7 +352,7 @@ class smc_uart_window_landing_test_seq(SmcCsrSeq):
             "CHK-UART-FCR-ON-TIMEOUT: the receive timeout request rose %d clocks after the "
             "start bit with its ID in IIR; an FCR write clearing FIFO_ENABLE swept across that "
             "clock left the request (%s), IIR.FIFOS_ENABLED read off after it and on once "
-            "enabled again, and a byte received then read back intact at every point",
+            "enabled again, both times with no request pending, and a byte received then read back intact at every point",
             self.timeout_at,
             crossed,
         )
