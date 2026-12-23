@@ -24,8 +24,11 @@ The external read is chosen so that it leaves no state behind:
 
 * `AVS_READBACK` (AVSBus) on an empty readback FIFO "returns 0 with an error
   response" and raises `READBACK_UNDERFLOW_INT` (`architecture.adoc`), so both
-  external reads have to be the two error responses of the group; the flag is
-  read set afterwards, cleared, and read clear again;
+  external reads have to be the two error responses of the group. The response
+  code rests on two documents together: that error response, and "Decode Response
+  Codes" in the TRM's `memory_map.adoc`, where SLVERR is "The component that owns
+  the address refuses the access". The flag is read set afterwards, cleared, and
+  read clear again;
 * `RDATA` (I2C) pops the controller RX FIFO, which is empty at idle;
   `HOST_FIFO_STATUS` reads the same before and after;
 * `RESET_CTRL` (CPU_CTRL) holds the core resets and is only ever read here;
@@ -57,10 +60,13 @@ from .smc_rdl_regmap import rdl_contract
 
 # (block, external register path, what its read must return). `None` means the
 # value is not predicted and only the group's probe accesses are held to it.
-# `_ERROR` is a read of 0 with an error response.
+# `_ERROR` is a read of 0 with SLVERR.
 _ZERO = 0
 _RESET = "reset"
 _ERROR = "error"
+# AXI response codes.
+_OKAY = 0
+_SLVERR = 2
 _EXTERNAL: tuple[tuple[str, str, object], ...] = (
     ("avsbus_controller", "smc_avsbus_controller/AVS_READBACK", _ERROR),
     ("i2c", "smc_i2c_wrap/i2c/RDATA", None),
@@ -153,11 +159,11 @@ class smc_cpuif_external_stall_test_seq(SmcCsrSeq):
             self.least_overlap[req] = min(self.least_overlap[req], got)
 
         for member in members:
-            want_error = ext_error and member in externals
+            want = _SLVERR if ext_error and member in externals else _OKAY
             # `resp_ok` also reads True for an error that `allow_error` tolerates.
-            assert member.resp_code in ((2, 3) if want_error else (0,)), (
+            assert member.resp_code == want, (
                 f"{block}: {member.get_name()} was answered with response "
-                f"{member.resp_code}, {'an error' if want_error else 'OKAY'} was expected"
+                f"{member.resp_code}, {want} ({'SLVERR' if want else 'OKAY'}) was expected"
             )
             if member.expected is not None and member.op is SmcSysAxiOp.READ:
                 got = member.rdata & ((1 << (member.length * 8)) - 1)
@@ -231,7 +237,7 @@ class smc_cpuif_external_stall_test_seq(SmcCsrSeq):
             "register was followed at once by a read and a write of the block's probe; at "
             "SEP_IN at least %d AR and %d AW of every group were accepted before its first "
             "response; every access was answered, the two empty AVS_READBACK reads with 0 "
-            "and an error and all others OKAY, the probe read returned the value the block "
+            "and SLVERR and all others OKAY, the probe read returned the value the block "
             "held, and the probe held its value afterwards",
             self.blocks,
             self.least_overlap["ar"],
