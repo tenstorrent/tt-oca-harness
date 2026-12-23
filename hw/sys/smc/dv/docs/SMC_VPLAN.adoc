@@ -41781,7 +41781,11 @@ and the START, `CMD_COMPLETE` and FDATA consumption that follow are recorded.
   times that value at the address acknowledge sets `CONTROLLER_EVENTS.BUS_TIMEOUT` within twice that
   value, `INTR_STATE.CONTROLLER_HALT` reads 1 and `INTR_STATE.STRETCH_TIMEOUT` stays 0 (`i2c.rdl`
   TIMEOUT_CTRL, CONTROLLER_EVENTS, INTR_STATE).
-* While halted the controller consumes no format FIFO entry and sends no data byte.
+* While halted the controller consumes no format FIFO entry and sends no data byte, and entries of the
+  halted transfer are still queued.
+* Each recovery lands: `FMTLVL` goes from non-zero to 0, `BUS_TIMEOUT` and `CONTROLLER_HALT` from 1 to
+  0 ("Clearing the `CONTROLLER_EVENTS` flags clears this interrupt", `i2c.rdl`), and `CMD_COMPLETE`
+  reads 0 after its written 1.
 * Recovery arm A writes `FIFO_CTRL.FMTRST` and a written 1 to `BUS_TIMEOUT` with `CTRL.ENABLEHOST`
   left set; arm B clears `ENABLEHOST` first, writes both, then sets it (`i2c.rdl` FIFO_CTRL).
 * After each arm one START-flagged write is queued and a bounded window records whether a START
@@ -41805,10 +41809,11 @@ and the START, `CMD_COMPLETE` and FDATA consumption that follow are recorded.
   at offset 1, and queue START with 0xA0, 0x01 and 0x02 with STOP.
 . Poll `CONTROLLER_EVENTS` until `BUS_TIMEOUT` is set within two times VAL cycles of the hold start;
   require `CONTROLLER_HALT` 1 and `STRETCH_TIMEOUT` 0; release the hold, read FMTLVL twice 2 x TLOW
-  apart and require equal values, the EEPROM data byte count and offset 1 unchanged and exactly one
+  apart and require equal non-zero values, the EEPROM data byte count and offset 1 unchanged and exactly one
   START seen by the EEPROM.
 . Repro A: write 1 to `CMD_COMPLETE` and read `INTR_STATE`, write `FIFO_CTRL.FMTRST`, write 1 to
-  `BUS_TIMEOUT`, snapshot STATUS, FMTLVL, `INTR_STATE`, events; open the pad window (40 x VAL
+  `BUS_TIMEOUT`, wait (bounded) for `CONTROLLER_HALT` 0, snapshot STATUS, FMTLVL, `INTR_STATE` and
+  events and require FMTLVL, `BUS_TIMEOUT` and `CONTROLLER_HALT` 0; open the pad window (40 x VAL
   peripheral cycles by default), queue START with 0xA0 and 0x33 with STOP and read FMTLVL; at the
   window end read `INTR_STATE`, FMTLVL, STATUS and events and print the START, `CMD_COMPLETE` and
   FDATA facts.
@@ -41818,8 +41823,9 @@ and the START, `CMD_COMPLETE` and FDATA consumption that follow are recorded.
   same external SCL hold at the address acknowledge. Expected response: as in step 3, `BUS_TIMEOUT`
   within two times VAL cycles, `CONTROLLER_HALT` 1, `STRETCH_TIMEOUT` 0, FMTLVL steady, offset 1
   unchanged and exactly one START seen by the EEPROM.
-. Repro B: set `CTRL` 0, write `FIFO_CTRL.FMTRST`, write 1 to `BUS_TIMEOUT` and to `CMD_COMPLETE`,
-  wait for HOSTIDLE, set `ENABLEHOST`, then repeat the window, queue and fact lines of step 4.
+. Repro B: set `CTRL` 0, write `FIFO_CTRL.FMTRST`, write 1 to `BUS_TIMEOUT`, wait for
+  HOSTIDLE, write 1 to `CMD_COMPLETE` (the STOP that ends the transfer raises it before HOSTIDLE), read
+  it 0, set `ENABLEHOST`, then repeat the recovery compares, window, queue and fact lines of step 4.
 . Check the ordered fence of the six stages SETUP, HALT-A, REPRO-A, CLEANUP, HALT-B and
   REPRO-B in that order.
 
@@ -41828,6 +41834,9 @@ and the START, `CMD_COMPLETE` and FDATA consumption that follow are recorded.
 [cols="1,2",options="header",]
 |===
 |Checker |Description
+|`CHK-FMTRST-RECOVERED` |Arm A: after the recovery FMTLVL, `BUS_TIMEOUT` and `CONTROLLER_HALT` read 0,
+each non-zero while halted, and `CMD_COMPLETE` read 0 after its written 1; any of them still set fails.
+|`CHK-FMTRST-RECOVERED-CTRL` |Arm B: the same compares.
 |`CHK-FMTRST-REPRO-START-SEEN` |Arm A: whether a START is decoded on the pads inside the window is
 measured and printed with its time, the SCL and STOP counts and the EEPROM START count, without
 comparing.
@@ -41845,7 +41854,8 @@ measured and printed without comparing.
 increasing time stamps before the final PASS mark.
 |===
 
-*Pass Criteria*: `CHK-NONVAC` holds after its compares, and every sequence assert holds: the setup
+*Pass Criteria*: `CHK-NONVAC`, `CHK-FMTRST-RECOVERED` and `CHK-FMTRST-RECOVERED-CTRL` hold after their
+compares, and every sequence assert holds: the setup
 reads, `BUS_TIMEOUT` within twice VAL, `CONTROLLER_HALT` 1, `STRETCH_TIMEOUT` 0, FMTLVL steady, and
 no EEPROM data byte while halted, in both halts. The six `CHK-FMTRST-REPRO-*` ids record
 measurements only and carry no pass or fail from their values. Enrolled in: `all`, `hosted`.
@@ -41909,7 +41919,8 @@ neighbouring peripheral and CPU interrupt bits do not move.
 [arabic]
 . Ungate the I2C peripheral clock and sample the neighbour bits (peripheral 22 and 26, CPU 278 and
   282) as the baseline.
-. Require `tb_i2c_irq` and `tb_cpu_interrupts[281:279]` 0 and `INTR_ENABLE` 0 on all instances; for
+. Require `tb_i2c_irq` and `tb_cpu_interrupts[281:279]` 0 and `INTR_ENABLE` and `INTR_STATE` 0 on
+  all instances, all before the first `INTR_*` write; for
   each instance write the all-ones enable, read it back, record `tb_i2c_irq`, write 0 and read 0;
   wait for `tb_i2c_irq` 0.
 . For n = 0, 1, 2: enable `CMD_COMPLETE`, raise it through `INTR_TEST`, poll `tb_i2c_interrupt` to
@@ -41945,7 +41956,7 @@ neighbouring peripheral and CPU interrupt bits do not move.
 |===
 |Checker |Description
 |`CHK-I2C-IRQ-RESET-LOW` |`tb_i2c_irq` and `tb_cpu_interrupts[281:279]` read 0 before any write,
-`INTR_ENABLE` reads 0 at reset and reads back the all-ones write on all three instances and then 0,
+`INTR_ENABLE` and `INTR_STATE` read 0 at reset on all three instances, `INTR_ENABLE` reads back the all-ones write on all three instances and then 0,
 and each `tb_i2c_irq` bit later rises in step 3, so the zero is fail-capable.
 |`CHK-I2C-IRQ-PERIPH-ONEHOT` |After an enabled `INTR_TEST.CMD_COMPLETE` of instance n only
 `tb_i2c_irq[n]` reads 1 within 512 cycles, the other two bits read 0 and peripheral bits 22 and 26
