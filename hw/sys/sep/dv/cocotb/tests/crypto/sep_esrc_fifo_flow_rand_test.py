@@ -155,8 +155,8 @@ Checkers:
   CHK-FIFO-PTR-RESET     after a pointer-copy error whose inject has dropped (the copies
                          stay apart, so FIFO_ERROR reads 1 after its write-one clear), a
                          TRNG reset gives FIFO_ERROR = 0 at the first INTR_STATUS read
-                         after release (architecture.adoc:223-224, entropy_source.rdl
-                         FIFO_ERROR reset 0), with no inject held; ``fifo=main`` after the
+                         after release (architecture.adoc:147, :192, :223-224,
+                         entropy_source.rdl FIFO_ERROR reset 0), with no inject held; ``fifo=main`` after the
                          pointer trial, and ``fifo=biw`` / ``fifo=noise`` after
                          CHK-FIFO-OBS-PTR. Control: CTRL-FIFO-PTR-RESET, FIFO_ERROR
                          reads 1 after the write-one clear just before the reset.
@@ -180,6 +180,30 @@ Checkers:
                          time (architecture.adoc:190-192). Control: CTRL-FIFO-OBS-PTR,
                          the select reads back, 1 <= LEVEL <= 63 and FIFO_ERROR reads 0
                          before the inject.
+  CHK-FIFO-PTR-BLOCK     while a pointer error is present the FIFO ignores pushes and
+                         pops (architecture.adoc:147, :192). ``fifo=main``: after the
+                         inject has dropped (the copies stay apart), a stream word
+                         offered with ENABLE = 1 and then one FIFO_RDATA read each
+                         leave LEVEL, WPTR and RPTR as they were, and FIFO_OVERFLOW
+                         reads 1 when LEVEL is 64 and 0 when it is below 64
+                         (:147, "only if the FIFO is full"; a LEVEL above 64 comes
+                         from a corrupted primary copy and its flag is logged, not
+                         graded). ``case=held`` runs in the pointer trial with H - 1
+                         words, ``case=full`` with 64 words and a secondary copy.
+                         ``fifo=biw`` / ``fifo=noise``: a capture window and then one
+                         pop leave the observe LEVEL, WPTR and RPTR as they were.
+                         Control: CTRL-FIFO-PTR-BLOCK, FIFO_ERROR reads 1 after a
+                         write-one clear before the first step and after the last, the
+                         FIFO is not empty, and a word came in the window: the stream
+                         tap with ENABLE read back 1 (main), SHA256_STATUS.INPUT_COUNT
+                         changes (biw), or the refill of CHK-FIFO-PTR-FLUSH in a window
+                         of the same length (noise).
+  CHK-FIFO-PTR-FLUSH     a FLUSH of the raw-noise observe FIFO ends its pointer error
+                         (architecture.adoc:192): FIFO_ERROR reads 0 after a write-one
+                         clear and LEVEL reads 0; a capture window then raises LEVEL,
+                         one pop lowers it by 1, and FIFO_ERROR still reads 0. Control:
+                         CTRL-FIFO-PTR-FLUSH, FIFO_ERROR reads 1 after a write-one
+                         clear just before the FLUSH.
 Logged only: ``OBS-FIFO-PARITY-EMPTY`` (``fifo=main``, ``biw``, ``noise``: FIFO_ERROR
 with the parity inject held over the FIFO drained after 64 pushes and 64 pops, so the
 read pointer is back at a written entry; the text states parity verification on reads
@@ -189,9 +213,10 @@ names no partner for them), ``OBS-FIFO-INTEG-PARITY-PRE-POP`` (FIFO_ERROR with t
 error forced and before the pop of that entry: the text states parity verification on
 reads and no check before the read), ``OBS-FIFO-ERR-ALERT`` (after the parity and the pointer
 trial, with FIFO_ERROR as read: the ESRC interrupt line, and LEVEL and WPTR before and
-after the stream offers a word with ENABLE = 1; no text states an alert or a write stop
-for a FIFO error, and the entropy source has no alert output at the SEP boundary, so the
-line records ``alert=none-at-sep-boundary``).
+after the stream offers a word with ENABLE = 1; no text states an alert for a FIFO error
+or a write stop for a parity error, and the entropy source has no alert output at the SEP
+boundary, so the line records ``alert=none-at-sep-boundary``; the write stop of a pointer
+error is graded by CHK-FIFO-PTR-BLOCK).
 
 FCOV pass label ``u_sep_fcov.esrc_fifo_pass`` (``ESRC_FIFO_PASS_*``): the leaf pulses
 the bit of CHK-FIFO-FILL, CHK-FIFO-POP, each CHK-FIFO-POP-LIVE window and CHK-FIFO-CHURN
@@ -259,6 +284,9 @@ INJ_FIFO = {"main": 0, "biw": 1, "noise": 2}
 # The observe-FIFO pointer inject holds the secondary copy of prim_count, so the
 # pointers that set the FIFO's level keep their values (bench choice).
 OBS_PTR_COPY = 1
+# SHA256_STATUS.INPUT_COUNT changes that prove a BIW word in a capture window: one can
+# belong to a word taken before the window and one to the end of a 16-word block.
+BIW_COUNT_CHANGES = 3
 # Clocks the parity inject is held over an empty FIFO before FIFO_ERROR is read.
 PARITY_EMPTY_HOLD_CLK = 4
 # Mean fill times per word that capture stays on under the pointer inject (reach only).
@@ -271,6 +299,7 @@ ESRC_NOISE_OBS_STATUS = sym("ENTROPY_SOURCE_NOISE_OBS_STATUS_REG_ADDR")
 ESRC_NOISE_OBS_RDATA = sym("ENTROPY_SOURCE_NOISE_OBS_RDATA_REG_ADDR")
 ESRC_BIW_OBS_STATUS = sym("ENTROPY_SOURCE_BIW_OBS_STATUS_REG_ADDR")
 ESRC_BIW_OBS_RDATA = sym("ENTROPY_SOURCE_BIW_OBS_RDATA_REG_ADDR")
+ESRC_SHA256_STATUS = sym("ENTROPY_SOURCE_SHA256_STATUS_REG_ADDR")
 # Observe FIFO -> (control register, status register, its RDL name, read register).
 OBS_FIFOS = {
     "biw": (ESRC_BIW_OBS_CTRL, ESRC_BIW_OBS_STATUS, "BIW_OBS_STATUS", ESRC_BIW_OBS_RDATA),
@@ -468,6 +497,8 @@ class sep_esrc_fifo_flow_rand_test(sep_base_test):
         "CHK-ESRC-LIVE-PIC16",
         "CHK-FIFO-TRNG-RESET",
         "CHK-FIFO-PTR-RESET",
+        "CHK-FIFO-PTR-BLOCK",
+        "CHK-FIFO-PTR-FLUSH",
         "CHK-FIFO-OBS-PARITY",
         "CHK-FIFO-OBS-PTR",
     )
@@ -505,8 +536,10 @@ class sep_esrc_fifo_flow_rand_test(sep_base_test):
         await self._trng_reset_leg()
         await self._parity_trial()
         await self._pointer_trial()
+        await self._ptr_block_main("held")
         await self._ptr_reset("main")
         await self._parity_empty_main()
+        await self._ptr_full_leg()
         for fifo in OBS_FIFOS:
             await self._obs_integrity_leg(fifo)
         close_graded_window(self.logger)
@@ -1460,6 +1493,159 @@ class sep_esrc_fifo_flow_rand_test(sep_base_test):
             fifo_error=post,
         )
 
+    async def _ptr_error(self) -> None:
+        """Set the secondary copy of the drawn pointer apart from the primary, then release."""
+        dut = cocotb.top
+        dut.esrc_fifo_ptr_sel_i.value = (POINTERS.index(self.plan.pointer) << 1) | OBS_PTR_COPY
+        dut.esrc_fifo_ptr_bit_i.value = self.plan.ptr_bit
+        dut.esrc_fifo_ptr_inject_i.value = 1
+        await ClockCycles(dut.clk_i, 2)
+        dut.esrc_fifo_ptr_inject_i.value = 0
+        await ClockCycles(dut.clk_i, 2)
+
+    async def _error_after_w1c(self) -> int:
+        """FIFO_ERROR after its write-one clear: 1 while an error is present."""
+        await self._wr(ESRC_INTR_STATUS, INTR_FIFO_ERROR)
+        return await self._fifo_error()
+
+    async def _ptr_block_main(self, case: str) -> None:
+        """CHK-FIFO-PTR-BLOCK fifo=main: a stream word and a pop under a pointer error."""
+        await self._wr(ESRC_INTR_STATUS, INTR_FIFO_OVERFLOW)
+        ovf_before = _get(await self._rd(ESRC_INTR_STATUS), "INTR_STATUS", "FIFO_OVERFLOW")
+        err_before = await self._error_after_w1c()
+        before = _status(await self._rd(ESRC_FIFO_STATUS))
+        await self._wr(ESRC_FIFO_CTRL, _val("FIFO_CTRL", ENABLE=1))
+        enable_rb = _get(await self._rd(ESRC_FIFO_CTRL), "FIFO_CTRL", "ENABLE")
+        offered = await self._next_word()
+        await self._wr(ESRC_FIFO_CTRL, _val("FIFO_CTRL", ENABLE=0))
+        after_push = _status(await self._rd(ESRC_FIFO_STATUS))
+        ovf = _get(await self._rd(ESRC_INTR_STATUS), "INTR_STATUS", "FIFO_OVERFLOW")
+        await self._rd(ESRC_FIFO_RDATA)
+        after_pop = _status(await self._rd(ESRC_FIFO_STATUS))
+        err_after = await self._error_after_w1c()
+        level = before[0]
+        self.chk.ctrl(
+            "FIFO-PTR-BLOCK",
+            err_before == 1
+            and err_after == 1
+            and ovf_before == 0
+            and enable_rb == 1
+            and offered
+            and (level == DEPTH if case == "full" else level > 0),
+            fifo="main",
+            case=case,
+            error_before=err_before,
+            error_after=err_after,
+            overflow_before=ovf_before,
+            enable_rb=enable_rb,
+            word_offered=offered,
+            level=level,
+        )
+        self.chk.ok(
+            "FIFO-PTR-BLOCK",
+            after_push == before
+            and after_pop == before
+            and (level > DEPTH or ovf == int(level == DEPTH)),
+            fifo="main",
+            case=case,
+            before=before,
+            after_push=after_push,
+            after_pop=after_pop,
+            fifo_overflow=ovf,
+            overflow_graded=level <= DEPTH,
+        )
+
+    async def _ptr_full_leg(self) -> None:
+        """CHK-FIFO-PTR-BLOCK case=full: the drained FIFO fills to 64, then the pointer error."""
+        await self._wr(ESRC_FIFO_CTRL, _val("FIFO_CTRL", ENABLE=1))
+        await self._poll(
+            ESRC_FIFO_STATUS,
+            lambda x: _get(x, "FIFO_STATUS", "LEVEL"),
+            lambda x: x == DEPTH,
+            self._fill_bound(),
+        )
+        await self._wr(ESRC_FIFO_CTRL, _val("FIFO_CTRL", ENABLE=0))
+        await self._ptr_error()
+        await self._ptr_block_main("full")
+
+    async def _biw_words_pass(self, bound: int) -> int:
+        """Changes of SHA256_STATUS.INPUT_COUNT seen, at most BIW_COUNT_CHANGES or bound clocks."""
+        t0 = self._now()
+        changes = 0
+        last = None
+        while changes < BIW_COUNT_CHANGES and self._now() - t0 <= bound:
+            count = _get(await self._rd(ESRC_SHA256_STATUS), "SHA256_STATUS", "INPUT_COUNT")
+            changes += last is not None and count != last
+            last = count
+        return changes
+
+    async def _ptr_block_obs(self, fifo: str, push_clk: int) -> None:
+        """CHK-FIFO-PTR-BLOCK fifo=biw|noise: a capture window and a pop under a pointer error."""
+        err_before = await self._error_after_w1c()
+        before = await self._obs_status(fifo)
+        await self._obs_capture(fifo, 1)
+        if fifo == "biw":
+            changes = await self._biw_words_pass(LAT_FACTOR * push_clk)
+            live = {"input_count_changes": changes}
+            live_ok = changes == BIW_COUNT_CHANGES
+        else:
+            await ClockCycles(cocotb.top.clk_i, push_clk)
+            live = {"window_clk": push_clk, "live_by": "CHK-FIFO-PTR-FLUSH"}
+            live_ok = True
+        await self._obs_capture(fifo, 0)
+        after_push = await self._obs_status(fifo)
+        await self._rd(OBS_FIFOS[fifo][3])
+        after_pop = await self._obs_status(fifo)
+        err_after = await self._error_after_w1c()
+        self.chk.ctrl(
+            "FIFO-PTR-BLOCK",
+            err_before == 1 and err_after == 1 and live_ok and 1 <= before[0] <= DEPTH - 1,
+            fifo=fifo,
+            error_before=err_before,
+            error_after=err_after,
+            level=before[0],
+            **live,
+        )
+        self.chk.ok(
+            "FIFO-PTR-BLOCK",
+            after_push == before and after_pop == before,
+            fifo=fifo,
+            before=before,
+            after_push=after_push,
+            after_pop=after_pop,
+        )
+
+    async def _ptr_flush(self, push_clk: int) -> None:
+        """CHK-FIFO-PTR-FLUSH: a FLUSH ends the pointer error of the raw-noise observe FIFO."""
+        err_before = await self._error_after_w1c()
+        await self._wr(
+            ESRC_NOISE_OBS_CTRL, _val("NOISE_OBS_CTRL", RAW_ENABLE=0, LANE_SEL=0, FLUSH=1)
+        )
+        err_flushed = await self._error_after_w1c()
+        level_flushed = (await self._obs_status("noise"))[0]
+        await self._obs_capture("noise", 1)
+        await ClockCycles(cocotb.top.clk_i, push_clk)
+        await self._obs_capture("noise", 0)
+        level_refill = (await self._obs_status("noise"))[0]
+        await self._rd(ESRC_NOISE_OBS_RDATA)
+        level_pop = (await self._obs_status("noise"))[0]
+        err_after = await self._fifo_error()
+        self.chk.ctrl("FIFO-PTR-FLUSH", err_before == 1, error_before_flush=err_before)
+        self.chk.ok(
+            "FIFO-PTR-FLUSH",
+            err_flushed == 0
+            and level_flushed == 0
+            and level_refill >= 1
+            and level_pop == level_refill - 1
+            and err_after == 0,
+            error_after_flush=err_flushed,
+            level_after_flush=level_flushed,
+            window_clk=push_clk,
+            level_refill=level_refill,
+            level_after_pop=level_pop,
+            error_after_refill=err_after,
+        )
+
     async def _parity_empty(self, fifo: str, status: tuple[int, int, int], pops: int) -> None:
         """OBS-FIFO-PARITY-EMPTY: the parity inject held over a FIFO drained after a wrap."""
         dut = cocotb.top
@@ -1630,6 +1816,10 @@ class sep_esrc_fifo_flow_rand_test(sep_base_test):
         if not detect:
             fields["reason"] = "timeout"
         self.chk.ok("FIFO-OBS-PTR", detect and e4 == 0, **fields)
+        await self._ptr_block_obs(fifo, push_clk)
+        if fifo == "noise":
+            await self._ptr_flush(push_clk)
+            await self._ptr_error()
         await self._ptr_reset(fifo)
 
     async def _obs_pop_to_empty(self, fifo: str) -> int:
