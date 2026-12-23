@@ -22887,11 +22887,14 @@ Drive `smc_zeroer_regclk_cg_test_seq`. Each checker below is a named compare the
 *Pass Criteria*: `CHK-NONVAC`, `CHK-NONVAC-P2`, `CHK-TIMEOUT-PATHS`, `CHK-ZEROER-REGCLK-ACCESS-COMPLETE`, `CHK-ZEROER-REGCLK-UNGATE`, `CHK-ZREG-ACTIVITY-ENABLE` (and 3 more) hold after their compares. Enrolled in: `all`, `hosted`, `clock`.
 
 *Scope limit*: The specification gives no maximum wait for servicing a pending register access, so
-the ungate bound is the leaf's own declared bounded wait; the gap from the gated sample to the write
-is bounded at 16 SMC cycles, and the gap between the two back-to-back writes at 32, as bench bounds
-on the frontdoor's latency that no specification states. `zeroer.adoc` gives the levels at which
-`reg_clk` runs and no latency, so the one-cycle limit on the idle gate-off and on the resume is a
-bench bound too.
+the pending-access cells use the leaf's own declared bounded waits, the ungate bound of 32 SMC cycles
+among them; `CHK-ZREG-ACTIVITY-ENABLE` grades the resume at the first clock edge. The gap from the
+gated sample to the write is bounded at 16 SMC cycles, and the gap between the two back-to-back
+writes at 32, as bench bounds on the frontdoor's latency that no specification states. The idle
+gate-off and the resume need no bench bound. `zeroer.adoc` runs `reg_clk` while the control bus has a
+transaction in flight and for `cg_hysteresis_i` idle cycles after it, and `clk_rst.adoc` stops the
+clock once the port has been idle for the programmed hysteresis, which is 0 in those checks. The one
+cycle in their compares is the sampling offset.
 
 '''''
 
