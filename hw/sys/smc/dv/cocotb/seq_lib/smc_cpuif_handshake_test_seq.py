@@ -30,9 +30,10 @@ traffic never reaches these three parts of that interface:
   W; behind two or more demux stages, and behind the one-write, one-read
   converter in front of `cpu_ctrl` and `zeroer_ctrl`, it arrives later.
 * **Mixed groups against a held response.** Eight writes and a read against a
-  held BREADY, and eight reads and a write against a held RREADY, queue the
-  opposite access behind two unacknowledged ones. At SEP_IN a response of the
-  held direction has to be seen waiting on the low ready.
+  held BREADY, and eight reads and a write against a held RREADY, have the
+  opposite access outstanding together with the held group; it is answered
+  while the held direction waits. At SEP_IN a response of the held direction
+  has to be seen waiting on the low ready.
 * **A response held against a low ready.** `b_ready_delay` and `r_ready_delay`
   hold BREADY and RREADY low on SEP_IN, but the interconnect in front of each
   block buffers responses and keeps the block's own ready high until that
@@ -143,8 +144,8 @@ _BP_DEPTH = 16
 # AWREADY low. Which offset lines the read up with that cycle depends on the
 # path in front of each block, so every block takes the whole range.
 _INTERLEAVE_OFFSETS = range(12)
-# Mixed groups against a held response: the opposite access queues behind two
-# unacknowledged ones.
+# Mixed groups against a held response: the opposite access is outstanding
+# together with the held group.
 _MIXED_DEPTH = 8
 
 # Reads and writes in the outstanding group. Interleaved and more than two
