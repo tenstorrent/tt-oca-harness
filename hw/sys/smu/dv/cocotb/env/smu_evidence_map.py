@@ -351,8 +351,10 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-SMC-WINDOW-HELD-TRAIN",
             "CHK-SMC-WINDOW-HELD-TRAIN",
             "sixty-four reads and sixty-four writes launched together with responses held at "
-            "the external target and at the DTP CONFIG word all complete, and the DTP word "
-            "is unchanged",
+            "the external target and at the DTP CONFIG word all complete; at the DTP word, which "
+            "is unchanged, the single-beat reads and the writes are OKAY and each eight-beat read "
+            "is OKAY on every beat or SLVERR on every beat; the DTP reads around the trains and "
+            "the eFuse SPARE[0] read after them are OKAY",
         ),
         (
             "CHK-SMC-WINDOW-COOL-RESET",

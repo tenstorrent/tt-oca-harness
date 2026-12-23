@@ -8892,7 +8892,7 @@ sequence's own raise, outside the scoreboard
 * S1: under each of the eight AxPROT encodings ext_in reads the word at the base of the SMC external window, the external target 4 KiB above it, cross-trigger port 7's CONFIG register in the DTP control window and eFuse MAP SPARE[0], and writes each word read back to it. The window-base and DTP accesses are OKAY and their words read back unchanged; the external target's and the eFuse accesses complete. The eFuse controller's demux passes each access's address phase to its bank-control port as well (`efuse_interface_controller.sv`).
 * S2: every AxSIZE, with each of address bits [6:0] set and then cleared between accesses, writes and reads the external target; each completes.
 * S3: sixteen writes into the SMC SPM, each under its own AWID, are launched before the first response is taken while the master holds BREADY back 600 cycles; each is OKAY and every word reads back.
-* S4: sixty-four reads, alternately single and eight-beat INCR bursts, and sixty-four writes over sixteen IDs are launched together at the external target, and then at the DTP CONFIG word, before the first response is taken, with RREADY and BREADY held low for 20000 cycles from the start of each train; every one completes, and the DTP word written back is unchanged. A read and write-back of eFuse SPARE[0] at AxPROT 0 follow.
+* S4: sixty-four reads, alternately single and eight-beat INCR bursts, and sixty-four writes over sixteen IDs are launched together at the external target, and then at the DTP CONFIG word, before the first response is taken, with RREADY and BREADY held low for 20000 cycles from the start of each train; every one completes, and the DTP word written back is unchanged. At the DTP word the single-beat reads and the writes are OKAY. The SMC external and DTP windows are register regions, where a burst answers `SLVERR` and leaves the registers unchanged or its beats reach the registers one at a time (`hw/sys/smc/doc/memmap.adoc`, "Single-Beat Register Access"), so each eight-beat read there must answer OKAY on every beat or SLVERR on every beat, sampled per RID on the `ext_in_*` pins, and the outcomes are logged. The responses at the external target are not graded. A read and write-back of eFuse SPARE[0] at AxPROT 0 follow.
 * S5: holding the cool reset pin asserts the SMC primary reset, which the SMU crossbar and its ID converters also run on (`smu.sv`), and releasing it releases the SMC.
 
 *Test Procedure*:
@@ -8902,7 +8902,7 @@ sequence's own raise, outside the scoreboard
 . For each AxPROT, read, write back and read again the window-base word, the external target, the DTP CONFIG word and eFuse SPARE[0].
 . Write and read the external target at each AxSIZE and offset.
 . Launch the sixteen-write train with BREADY held back, collect the responses, and read every word back.
-. Launch the sixty-four-read and sixty-four-write trains together at the external target and then at the DTP CONFIG word with RREADY and BREADY held low, collect the responses, read the DTP word, and read and write back eFuse SPARE[0].
+. Launch the sixty-four-read and sixty-four-write trains together at the external target and then at the DTP CONFIG word with RREADY and BREADY held low, sample every R beat on the `ext_in_*` pins, collect the responses, read the DTP word, and read and write back eFuse SPARE[0].
 . Hold the cool reset pin, sample the SMC primary reset, release the pin and wait for the reset to release.
 
 *Checkers*:
@@ -8913,7 +8913,7 @@ sequence's own raise, outside the scoreboard
 |`CHK-SMC-WINDOW-PROT` |under every AxPROT the window-base and DTP reads and write-backs are OKAY and the words read back unchanged, and the external target's and eFuse accesses complete
 |`CHK-SMC-WINDOW-EXTERNAL-SIZE` |all ten size and offset cells at the external target complete
 |`CHK-SMC-WINDOW-AWID-TRAIN` |every write of the train is OKAY and every word reads back
-|`CHK-SMC-WINDOW-HELD-TRAIN` |all 128 held accesses at each target complete and the DTP word reads back unchanged
+|`CHK-SMC-WINDOW-HELD-TRAIN` |all 128 held accesses at each target complete and the DTP word reads back unchanged; at the DTP word every single-beat read and every write is OKAY, and each eight-beat read answers OKAY on every beat or SLVERR on every beat, so DECERR, a mix or a missing response fails; the DTP reads around the trains and the eFuse SPARE[0] read after them are OKAY
 |`CHK-SMC-WINDOW-COOL-RESET` |the SMC primary reset is low while the cool reset pin is held and high after its release
 |`CHK-AXI-SVA-SMU-IN` |the `ocah_axi_sva` rules (reset, handshake, X, burst, ID and response) hold on the SMU inbound boundary (`smu_axi_in_req` / `smu_axi_in_resp`) for every AW and AR handshake the leaf drives; `+axi_sva_need_smu_in` fails the leaf on VCS when no handshake was graded; protocol, not data
 |`CHK-AXI-SVA-XBAR-EXT-IN` |the `ocah_axi_sva` rules (reset, handshake, X, burst, ID and response) hold on the crossbar external inbound initiator port for every AW and AR handshake the leaf drives; `+axi_sva_need_xbar_ext_in` fails the leaf on VCS when no handshake was graded; protocol, not data
@@ -8923,7 +8923,7 @@ sequence's own raise, outside the scoreboard
 
 *Pass Criteria*: every checker above holds and the scoreboard reports zero errors. Enrolled in: `all`, `fabric`, `hosted`.
 
-*Scope limit*: None stated.
+*Scope limit*: which of the two outcomes an eight-beat read at the DTP CONFIG word gets is logged and not graded, because no document states it, and its data is not compared.
 
 '''''
 
