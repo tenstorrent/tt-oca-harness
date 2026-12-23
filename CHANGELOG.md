@@ -399,6 +399,12 @@ This patch release carries interface changes. Before you update from 0.8.0:
   and RDC flows after the AVS pad clocks are created, so the AVS pad delays take
   effect at the SMU as at the SMC (#4178).
 
+- The integration filelists did not list
+  `hw/common/ocah_prim/rtl/prim_axi_to_axil_dw.sv`, which #4323 added, nor the
+  window packages `smc_window_pkg.sv` and `sep_window_pkg.sv` in the SMC and SMU
+  simulation lists, so a build from the `dtp`, `smc` or `smu` lists could not
+  resolve them. The lists are regenerated (#4606).
+
 ### RTL bugs
 
 RTL bugs fixed on `main` since v0.8.0, each with the pull request that fixed it.
@@ -493,11 +499,6 @@ RTL bugs fixed on `main` since v0.8.0, each with the pull request that fixed it.
 
 ### Known issues
 
-- The integration filelists `smc.vcs.sim.f`, `smc.verilator.sim.f`,
-  `smu.vcs.sim.f` and `smu.verilator.sim.f` do not list the window packages:
-  `smc_window_pkg.sv`, and in the SMU lists also `sep_window_pkg.sv`, so a
-  simulation built from them stops on the missing packages. Add the files, or
-  regenerate the lists with `make ocah-update-integration-filelists`.
 - The SEP production Boot ROM halts every boot in secure test mode
   (`TEST_EN` = 1): its fuse-secret lock write gets an error response (#4569).
 - The external JTAG block build (`JTAG_ENABLE` = 0) has not been through CDC,
