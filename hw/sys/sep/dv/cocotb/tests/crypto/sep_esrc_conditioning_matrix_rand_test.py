@@ -162,8 +162,8 @@ Checkers:
                        and write pointer read before and after a window are equal while
                        ``esrc_compress_vld_o`` offers at least one word in it
                        (entropy_source.rdl FIFO_CTRL.ENABLE; architecture.adoc:151). The
-                       window is 4 x (n + 1) strobe periods, n the strobes to the first
-                       offered word: 16 with the compressor in use and whitening on (a
+                       window ends at the first offered word; the wait for it is bounded by
+                       4 x (n + 1) strobe periods, n the strobes to that word: 16 with the compressor in use and whitening on (a
                        16-word block, architecture.adoc:143), else 1. The cell 100
                        write lands while the whitener hashes a block, so cell 010
                        also grades that SHA256_WHITENING_ENABLE = 1 conditions
@@ -452,7 +452,7 @@ HALF_MASK_BITS = MASK_BITS // 2
 FEW_MASK_BITS_MAX = 3
 # CHK-COND-CTRL-CELL cells (BYPASS_ENTROPY_COMPRESSOR, SHA256_WHITENING_ENABLE), ENABLE = 0.
 CTRL_CELLS = ((1, 1), (1, 0), (0, 1), (0, 0))
-# Cell window: CELL_BOUND_FACTOR x (strobes to the first offered word + 1) strobe periods.
+# Cell wait bound: CELL_BOUND_FACTOR x (strobes to the first offered word + 1) strobe periods.
 CELL_BOUND_FACTOR = 4
 # SAMPLE_CLK_DIV of the chain fill before CHK-COND-LANES-OFF: a strobe on every clk_i.
 FILL_DIV = 0
@@ -1283,7 +1283,8 @@ class sep_esrc_conditioning_matrix_rand_test(sep_base_test):
         """OBS-COND-LANE-POP-FIFO: strobes, offered words and LEVEL with a part of the lanes.
 
         Compressor in use, whitening off, FIFO drained and then enabled for
-        LANE_POP_PERIODS reset byte periods. Logged only, no pass or fail: no
+        LANE_POP_PERIODS reset byte periods. Every lane is off first, so the lanes of
+        the set start their byte period together. Logged only, no pass or fail: no
         text states the entropy stream or the FIFO fill rate with only some
         generators enabled, so the value has no golden.
         """
@@ -1291,6 +1292,8 @@ class sep_esrc_conditioning_matrix_rand_test(sep_base_test):
         dut = cocotb.top
         await self._wr(ESRC_FIFO_CTRL, _val("FIFO_CTRL", ENABLE=0))
         await self._wr(ESRC_CTRL, _val("CTRL", SHA256_WHITENING_ENABLE=0))
+        if await self._lanes_off() is None:
+            raise AssertionError(f"esrc_ro_enable_o not 0 bound={RO_OFF_CLKS}")
         await self._wr(ESRC_RING_OSC_ENABLE, _val("RING_OSC_ENABLE", ENABLE=plan.pop_lanes))
         await self._drain_fifo("FIFO_STATUS", ESRC_FIFO_RDATA, ESRC_FIFO_STATUS)
         before = _get(await self._rd(ESRC_FIFO_STATUS), "FIFO_STATUS", "LEVEL")
@@ -1833,8 +1836,9 @@ class sep_esrc_conditioning_matrix_rand_test(sep_base_test):
         LEVEL and the write pointer (WPTR) stay. The offered words come from the
         running lanes under the noise driver.
 
-        The window is CELL_BOUND_FACTOR x (n + 1) strobe periods, where n is the
-        strobes to the first offered word: one, for a bypassed output (DOWNSAMPLE_RATE
+        The window ends at the first offered word. The wait is bounded by
+        CELL_BOUND_FACTOR x (n + 1) strobe periods, where n is the strobes to that
+        word: one, for a bypassed output (DOWNSAMPLE_RATE
         0, entropy_source.adoc:106) or a BIW word passed through (one BIW word per
         strobe, architecture.adoc:116); BLOCK_WORDS with the compressor in use and
         whitening on, since the whitener gives no word before a block of 16 input
