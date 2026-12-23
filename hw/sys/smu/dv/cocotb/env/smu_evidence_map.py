@@ -2769,10 +2769,17 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "and SW_RESET_N reads 0x7F, 0x7E and 0x7F after the 1, 0 and 1 writes",
         ),
         (
+            "CHK-SEPRST-KM-ROM-QUIET",
+            "CHK-SEPRST-KM-ROM-QUIET",
+            "with SW_RESET_N bit 0 held from power-up, sep_km_rom_mem_req_o carries no request "
+            "from the S1 setup to the start of the scan that launches the bit 0 release",
+        ),
+        (
             "CHK-SEPRST-KM-ROM-FETCH",
             "CHK-SEPRST-KM-ROM-FETCH",
             "after SW_RESET_N bit 0 releases the Key Manager, the requests on "
             "sep_km_rom_mem_req_o walk ROM words 0 to 7 in order within 20000 clk_smu_i cycles "
+            "of the start of the scan that launches the release "
             "and each returns, on the next ROM clock edge, the 36-bit +km_rom_hex word",
         ),
         (
