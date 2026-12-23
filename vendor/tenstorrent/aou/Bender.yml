@@ -27,6 +27,7 @@ sources:
       - upstream/RTL/AOU_REV_RS.sv
       - upstream/RTL/AOU_ISO_RS.sv
       - upstream/RTL/AOU_SYNC_FIFO_REG.v
+      - upstream/RTL/AOU_TX_BUF_WINDOW.sv
       - upstream/RTL/AOU_TX_CORE.sv
       - upstream/RTL/AOU_2X1_ARBITER.v
       - upstream/RTL/AOU_3X1_ARBITER.v

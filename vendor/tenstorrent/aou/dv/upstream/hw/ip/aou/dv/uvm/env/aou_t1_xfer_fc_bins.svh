@@ -65,18 +65,22 @@
 // burst could not be matched.
 `define AOU_XFER_FC_MBURST(B) \
   `B``_BIN(off, 0, 0) `B``_BIN(agg, 1, 1) `B``_BIN(pass, 2, 2) `B``_IGN(na, 3, 3)
-// MAS 3.8.2 holds an aggregated AW only until the W FIFO has room for its
-// burst, not until its beats are there, so a merged burst's W may come late or
-// with gaps, as may a burst the aggregator passes through: those cells are
-// ordinary ones.
-// With the aggregator off, a first WVALID later than the AW handshake is legal
-// (AXI4 A3.3 defines no relationship between AW and W beyond the handshake
-// dependencies), but this RTL has never produced one at the M port. Those
+// The aggregator issues a merged burst's AW as soon as it is accepted and each
+// merged beat as soon as it is assembled (MAS, Write Aggregation), so a merged
+// burst's W may come late or with gaps: those cells are ordinary ones.
+// With the aggregator off, or for a burst it passes through unchanged, a first
+// WVALID later than the AW handshake is legal (AXI4 A3.3 defines no
+// relationship between AW and W beyond the handshake dependencies), but this
+// RTL never produces one at the M port: a passed-through burst takes the same
+// AW and W path as with the aggregator off, where the aggregator takes the
+// first W beat in the cycle of the AW handshake and the stage upstream raises
+// AWVALID only once that beat is there (below). Those
 // cells are tagged rtl-limit: reported apart, and a hit shows the RTL changed.
 // Background: MAS 8.1 (PPA appendix, Performance) says AOU_AXI_WLAST_GEN
 // asserts AWVALID "only once the first W beat is available", but that stage
 // sits upstream of the width adapters, so it is no guarantee at the M port.
-`define AOU_XFER_FC_X_M_AW2W_TAG(B) `B``_TAG("off,*,d1|d2_3|d4_15|d16_63|d64_up", "rtl-limit")
+`define AOU_XFER_FC_X_M_AW2W_TAG(B) \
+  `B``_TAG("off|pass,*,d1|d2_3|d4_15|d16_63|d64_up", "rtl-limit")
 // Width pairing (aou_t1_xfer_cov::width_cg): an AXI data width in bytes, the
 // requester's AxSIZE, and whether it is its full bus width.
 `define AOU_XFER_FC_WIDTH(B) `B``_BIN(w256, 32, 32) `B``_BIN(w512, 64, 64) `B``_BIN(w1024, 128, 128)
@@ -99,6 +103,23 @@
   `B``_BIN(b128, 128, 128) `B``_BIN(b256, 256, 256)
 `define AOU_XFER_FC_SPLIT(B) `B``_BIN(whole, 0, 0) `B``_BIN(split, 1, 1)
 `define AOU_XFER_FC_X_SPLIT(B) `B``_XIGN("b128|b256,split")
+// The length of the WriteData the DUT sends for a write whose beats are
+// narrower than its port (aou_t1_xfer_cov::wdlen_cg): the port's width, the
+// beat's AWSIZE, and the message against the port. Only a 512- or 1024-bit
+// port with a beat of at most half its width has a choice: a WriteData is 256
+// bits at least. AoU v0.8 fixes the length of a ReadData (Messages chapter,
+// "Transaction Rules") and leaves a WriteData's to the sender, so a message of
+// max(AWSIZE, 256 bits) is legal too. This RTL never sends it: each W beat goes
+// as a WriteData of its source port's width (MAS "Asymmetric RP Mapping",
+// "Data width"), so "shorter" is tagged rtl-limit; a hit shows the RTL changed,
+// and scripts/perf_model.py (dut_sender) then models the wrong sender.
+`define AOU_XFER_FC_WIDE_PORT(B) `B``_BIN(w512, 64, 64) `B``_BIN(w1024, 128, 128)
+`define AOU_XFER_FC_NARROW_BEAT(B) \
+  `B``_BIN(sub256, 0, 4) `B``_BIN(s256, 5, 5) `B``_BIN(s512, 6, 6)
+`define AOU_XFER_FC_WDLEN(B) `B``_BIN(port_width, 0, 0) `B``_BIN(shorter, 1, 1)
+`define AOU_XFER_FC_WDLEN_LIMIT(B) `B``_TAG("shorter", "rtl-limit")
+// A 64-byte beat is the full width of a 512-bit port.
+`define AOU_XFER_FC_X_WDLEN(B) `B``_XIGN("w512,s512,*") `B``_TAG("*,*,shorter", "rtl-limit")
 // Small requests (AxSIZE 0..4, 1 to 16 bytes). 4- and 8-byte register accesses
 // are the usual ones; 1-, 2- and 16-byte ones are rare by design
 // (+small_size_wt), so their bins carry the tag "rare" instead of reading as

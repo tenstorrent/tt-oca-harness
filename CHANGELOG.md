@@ -9,6 +9,29 @@ ports) may change in any release; the notes list what an adopter must change.
 
 ## [Unreleased]
 
+### Changed
+
+- Vendored AoU pins tt-oca-harness-aou `49cada1`. The ports, parameters and
+  defaults of `AOU_TOP` do not change (#2340, #2342).
+  - Two TX lanes with the same `DEST_RP` value now block the activation:
+    `ACTIVATE_START` has no effect, and the new read-only bit
+    `DEST_RP.DEST_RP_DUP` [31] reads 1, until software corrects `DEST_RP`.
+    Before, the TX credit count went wrong with no indication. Give every lane
+    below `RP_COUNT` a unique value, lanes without traffic included. A write to
+    `DEST_RP` is ignored while `ACTIVATE_START` is set with unique values, and
+    from the ActivateReq until the activation FSM is DISABLED again.
+  - `AOU_SW_RESET` no longer clears an acknowledged FDI stall, and the D2D
+    adapter can drain a TX flit that a LinkError interrupted. Write
+    `AOU_SW_RESET` only with the FDI link down.
+  - The AXI aggregator issues an AW, and each merged W beat, without waiting for
+    the whole burst.
+  - A build with several RPs on a 128- or 256-byte FDI can send several messages
+    of a class per cycle, through deeper TX paths: confirm its timing.
+  - If you keep your own file lists, add `AOU_TX_BUF_WINDOW.sv`. If you
+    instantiate `AOU_CORE` directly, connect the new input `I_HW_RESETN` and
+    drop `RPn_AGG_WCH_FIFO_DEPTH`; for `AOU_FDI_BRINGUP_CTRL`, drop
+    `I_PL_STALLREQ` and `I_AOU_ACTIVATE_ST_ENABLED`.
+
 ### Fixed
 
 - The entropy source repetition-count test counted the first sample after it
