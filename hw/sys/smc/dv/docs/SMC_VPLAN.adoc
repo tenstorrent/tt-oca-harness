@@ -35257,8 +35257,8 @@ handshake).
   `tb_efuse_shim_cmd_valid` and for the first `tb_efuse_shim_resp_valid`; require exactly one rising
   edge of the request valid before the first strobe and record the release-to-request latency.
 . Have the `STATUS` stream issue one read of R after the first strobe and wait for it;
-  require sense done 0 at its completion and a resolvable response, and log the strobe index at
-  issue, the response and the data.
+  require sense done 0 at its completion, `tb_sep_security_disable` 0, `RRESP` SLVERR and `RDATA`
+  `0xBADCAB1E`, and log the strobe index at issue.
 . Count `tb_efuse_shim_resp_valid` strobes until 192 are seen, requiring sense done 0 on every
   edge on the way, then wait for the rise of `tb_fuse_sense_done`; require the rise after the last
   strobe and exactly 192 strobes before it, and record the strobe gaps.
@@ -35318,9 +35318,9 @@ own mechanism; none expires on a passing run.
 *Pass Criteria*: all nine checkers hold: one request after the release, exactly 192 strobes
 before sense done, `STATUS.efuse_sense_done` 0 before the rise and 1 after it, the request
 valid falling two cycles after the last strobe with a quiet interface afterwards, a read of R
-completing during the sense, and R reading its non-zero image word before the cold reset and,
-with OKAY, after sense done. The release-to-request latency, the strobe gaps, the sense-done offset and the
-response and data of the read during the sense are recorded only. Enrolled
+during the sense answering SLVERR with data `0xBADCAB1E` while security disable is 0, and R reading
+its non-zero image word before the cold reset and, with OKAY, after sense done. The
+release-to-request latency, the strobe gaps and the sense-done offset are recorded only. Enrolled
 in: `all`.
 
 *Scope limit*: The latency from the reset release to the first sense request is measured and printed

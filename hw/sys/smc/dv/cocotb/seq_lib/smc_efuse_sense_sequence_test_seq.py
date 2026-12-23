@@ -16,9 +16,9 @@ the reference, once by the STATUS stream after the first strobe while sense is s
 after the hand-over quiet window. R is the lowest-addressed map register whose first word is
 non-zero in the image named by +smc_efuse_hex; that image word is the expected value, since the
 shadow registers are loaded from the OTP at each boot (efuse architecture.adoc). The reference
-read must equal it. The response and data of the read during sense are logged without a compare
-(open: the response and data of a shadow read during sense); the read after sense
-done must answer OKAY with the image word.
+read must equal it. The read during sense must answer SLVERR with data 0xBADCAB1E, with security
+disable deasserted (efuse architecture.adoc, Access Before Sensing); the read after sense done
+must answer OKAY with the image word.
 
 Every bounded wait is recorded with the bound in force, the expiry outcome and the last state
 read from its own mechanism: the edge waits below, the reset agent's WAIT_STATE items and the
