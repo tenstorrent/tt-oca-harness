@@ -1312,7 +1312,7 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-AXIIN-DEPTH",
             "the inbound port accepts at least two address handshakes before it returns "
             "the first response, on the read train under the seed-drawn distinct ARIDs and on "
-            "each write train under a pinned AWID, wherever the seed places the unsupported "
+            "each write train under a pinned AWID, wherever the seed places the register "
             "bursts, and every read returns the VERSION_LO RDL reset value with OKAY",
         ),
         (
@@ -1324,14 +1324,16 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-AXIIN-BURST",
             "CHK-AXIIN-BURST",
-            "INCR bursts of the seed-drawn two or four beats at the register targets are OKAY "
-            "and a WRAP burst read of the same shape is refused with SLVERR",
+            "INCR and WRAP register burst reads and an INCR register burst write of the seed-drawn "
+            "two or four beats, and INCR and WRAP reads of four distinct scratch words, complete: "
+            "a read answers SLVERR on every beat, or OKAY on every beat with the register words; "
+            "the write answers SLVERR and changes no word, or OKAY and its beats land",
         ),
         (
             "CHK-AXIIN-BURST-FIXED",
             "CHK-AXIIN-BURST-FIXED",
             "an inbound FIXED burst write of the seed-drawn two or four beats at a register "
-            "target is refused with SLVERR",
+            "target completes: SLVERR with no word changed, or OKAY with its last beat in the word",
         ),
     ],
     "smu_axi_concurrent_initiators_stall_test": [

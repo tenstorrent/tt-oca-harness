@@ -11,14 +11,16 @@ S1: a train of reads and a train of writes, each launched without waiting for
     leave the last value they wrote in the register. The seed draws the read
     train's distinct ARIDs, with the all-zero and all-ones IDs always in the
     set, and the write train runs once under each of those two pinned IDs.
-S2: a WRAP burst read and a multi-beat FIXED burst write at the same register
-    targets are refused with SLVERR, a different verdict from the DECERR a
-    filter or decode miss returns, while an INCR burst read and write of the
-    same address, length and size just before each are OKAY, so the refusal
-    follows the burst type and not the length. The seed draws the beat count
-    of each INCR control (two or four 32-bit beats, the lengths a WRAP burst
-    admits inside the 16-byte register window) and where this step sits
-    relative to the trains.
+S2: an INCR and a WRAP burst read, and an INCR and a FIXED burst write, at
+    register targets, which support single beats only. Each must complete with
+    one of the two outcomes the SMC memory map allows: SLVERR with the
+    registers unchanged, or beats that reach the registers. The documents do
+    not say which burst gets which outcome, so the response is logged. The
+    seed draws the beat count of the reads and of the writes (two or four
+    32-bit beats, the lengths a WRAP burst admits inside the 16-byte register
+    window) and where this step sits relative to the trains. An INCR and a WRAP
+    read of four scratch words that hold distinct values follow the first two
+    reads.
 S3: the SMC SPM through the same window. Every AxSIZE, with each of address
     bits [2:0] set and cleared between transfers, and a write and read at every
     address bit the SPM leaves free, read back what was written; an INCR burst
@@ -39,6 +41,7 @@ from seq_lib.smu_addr_map import (
     SMC_CHIP_CONFIG_VERSION_LO,
     SMC_CHIP_CONFIG_VERSION_LO_RESET,
     smc_addr,
+    smc_indexed_addr,
 )
 from seq_lib.smu_axi_helpers import AXI_TIMEOUT_NS, make_smu_axi_master
 from seq_lib.smu_filter_helpers import (
@@ -52,6 +55,14 @@ from seq_lib.smu_tb_pins import smc_primary_reset, smu_axi_in_prefix
 
 VERSION_LO = SMC_CHIP_CONFIG_VERSION_LO
 VERSION_LO_RESET = SMC_CHIP_CONFIG_VERSION_LO_RESET
+# Compared beat by beat with an OKAY burst read. chip_config.rdl: the first three registers have no
+# storage and return constants. LC_STATE, the fourth beat of a four-beat burst, returns the value SEP
+# drives at that moment, so it is not compared.
+CHIP_CONFIG_WORDS = (
+    VERSION_LO,
+    smc_addr("SMC_TOP_SMC_MISC_WRAP_CHIP_CONFIG_VERSION_HI_BASE_ADDR"),
+    smc_addr("SMC_TOP_SMC_MISC_WRAP_CHIP_CONFIG_CHIPLET_TYPE_BASE_ADDR"),
+)
 SCRATCH_COLD = smc_addr("SMC_TOP_SMC_MISC_WRAP_SCRATCH_COLD_BASE_ADDR")
 SPM_BASE = smc_addr("SMC_TOP_SPM_MEMORY_BASE_ADDR")
 SPM_SIZE = smc_addr("SMC_TOP_SPM_MEMORY_SIZE")
@@ -79,13 +90,20 @@ SCRATCH_PATTERN_BASE = 0x51D0_0000
 ID_SIGNALS = ("arid", "awid")
 
 # 2 or 4 beats x 4 bytes stay inside a 16-byte wrapping window, and VERSION_LO
-# is 16-byte aligned, so the burst is legal AXI and only its type is
-# unsupported. The same 16 bytes are the four CHIP_CONFIG registers and the
-# first four SCRATCH_COLD words, so the INCR controls touch registers only.
+# is 16-byte aligned, so each burst is legal AXI. The same 16 bytes are the four
+# CHIP_CONFIG registers and the first four SCRATCH_COLD words, so the bursts
+# touch registers only.
 BURST_BEAT_CHOICES = (2, 4)
 BURST_SIZE = 2
 AXI_BURST_FIXED = 0
 AXI_BURST_WRAP = 2
+SCRATCH_WORDS = tuple(
+    smc_indexed_addr("SMC_TOP_SMC_MISC_WRAP_SCRATCH_COLD_SCRATCH_BASE_ADDR", idx)
+    for idx in range(max(BURST_BEAT_CHOICES))
+)
+# Distinct from each other and from SCRATCH_PATTERN_BASE, so a word names its writer.
+SCRATCH_SEED_BASE = 0xAE2F_FF00
+SCRATCH_FIXED_BASE = 0x3C5A_0000
 BURST_POSITIONS = ("before_reads", "between_trains", "after_writes")
 
 
@@ -141,7 +159,7 @@ class _AcceptedBeforeResponse:
 
 
 class smu_axi_in_burst_outstanding_test_seq:
-    """Inbound SMN depth and unsupported burst types behind an open window."""
+    """Inbound SMN depth and register bursts behind an open window."""
 
     def __init__(self, test) -> None:
         self.test = test
@@ -343,76 +361,137 @@ class smu_axi_in_burst_outstanding_test_seq:
             f"scratch=0x{int(settled.data) & 0xFFFF_FFFF:08x} last_written=0x{payloads[-1]:08x}"
         )
 
+    async def _single_beat_words(self, master, addrs) -> tuple[int, ...]:
+        """The 32-bit registers at ``addrs``, read one at a time."""
+        words = []
+        for addr in addrs:
+            result = await master.read_bytes_result(
+                addr, 4, check_response=False, timeout_ns=AXI_TIMEOUT_NS, allow_timeout=True
+            )
+            if result.timed_out or result.resp != RESP_OKAY:
+                raise AssertionError(
+                    f"s2 single-beat read of 0x{addr:x}: timed_out={result.timed_out} "
+                    f"resp={resp_name(result.resp)}"
+                )
+            words.append(int(result.data) & 0xFFFF_FFFF)
+        return tuple(words)
+
+    async def _watch_rresp(self, resps: list[str]) -> None:
+        """Append the RRESP of each R handshake on the ext_in pins.
+
+        The master returns one code for a whole burst, so a mixed burst shows on the pins only.
+        """
+        prefix = smu_axi_in_prefix(self.dut)
+        while True:
+            await RisingEdge(self.dut.clk_smu_i)
+            if self._sample_int(f"{prefix}_rvalid") and self._sample_int(f"{prefix}_rready"):
+                resps.append(resp_name(self._sample_int(f"{prefix}_rresp")))
+
+    async def _register_burst(
+        self, master, checker: str, burst: int, beats, read_addr: int = VERSION_LO
+    ) -> object:
+        """One register burst: a read of ``beats`` beats, or a write of the ``beats`` words.
+
+        Fails when no response arrives within the bound.
+        """
+        attrs = {
+            "size": BURST_SIZE,
+            "burst": burst,
+            "check_response": False,
+            "timeout_ns": AXI_TIMEOUT_NS,
+            "allow_timeout": True,
+        }
+        if isinstance(beats, int):
+            result = await master.burst_read_result(read_addr, beats, **attrs)
+        else:
+            result = await master.burst_write_result(SCRATCH_COLD, beats, **attrs)
+        if result.timed_out:
+            raise AssertionError(
+                f"{checker} TIMEOUT: register burst AxBURST={burst} beats={beats} "
+                f"not answered within {AXI_TIMEOUT_NS}ns"
+            )
+        return result
+
     async def _step_burst_type(self, master, sb) -> None:
-        """S2: WRAP and multi-beat FIXED at a register target are refused; INCR is not."""
+        """S2: every register burst completes with one of the two documented outcomes.
+
+        memmap.adoc, "Single-Beat Register Access": a burst to a register region
+        answers SLVERR and leaves the registers unchanged, or its beats reach the
+        registers one at a time. It does not say which burst gets which outcome, so
+        the response is logged, and the burst has to match one outcome on every beat.
+        """
         drawn = f"drawn read_beats={self.read_beats} write_beats={self.write_beats}"
-        incr_read = await master.burst_read_result(
-            VERSION_LO,
-            self.read_beats,
-            size=BURST_SIZE,
-            burst=AXI_BURST_INCR,
-            check_response=False,
-            timeout_ns=AXI_TIMEOUT_NS,
-            allow_timeout=True,
-        )
-        incr_write = await master.burst_write_result(
-            SCRATCH_COLD,
-            [SCRATCH_PATTERN_BASE ^ (idx + 1) for idx in range(self.write_beats)],
-            size=BURST_SIZE,
-            burst=AXI_BURST_INCR,
-            check_response=False,
-            timeout_ns=AXI_TIMEOUT_NS,
-            allow_timeout=True,
-        )
-        if incr_read.timed_out or incr_write.timed_out:
-            raise AssertionError(f"TIMEOUT s2 INCR control: bound={AXI_TIMEOUT_NS}ns")
+        words = tuple(SCRATCH_SEED_BASE ^ idx for idx in range(len(SCRATCH_WORDS)))
+        for addr, word in zip(SCRATCH_WORDS, words):
+            seeded = await master.write_bytes_result(
+                addr,
+                word.to_bytes(4, byteorder="little"),
+                check_response=False,
+                timeout_ns=AXI_TIMEOUT_NS,
+                allow_timeout=True,
+            )
+            if seeded.timed_out:
+                raise AssertionError(f"TIMEOUT s2 scratch seed: bound={AXI_TIMEOUT_NS}ns")
         sb.expect_eq(
-            f"CHK-AXIIN-BURST INCR read and write of the same length and size are OKAY {drawn}",
-            (resp_name(incr_read.resp), resp_name(incr_write.resp)),
-            (resp_name(RESP_OKAY), resp_name(RESP_OKAY)),
-            evidence="CHK-AXIIN-BURST",
-        )
-        wrap = await master.burst_read_result(
-            VERSION_LO,
-            self.read_beats,
-            size=BURST_SIZE,
-            burst=AXI_BURST_WRAP,
-            check_response=False,
-            timeout_ns=AXI_TIMEOUT_NS,
-            allow_timeout=True,
-        )
-        if wrap.timed_out:
-            raise AssertionError(f"TIMEOUT s2 wrap read: bound={AXI_TIMEOUT_NS}ns")
-        sb.expect_eq(
-            f"CHK-AXIIN-BURST-WRAP read refused with SLVERR drawn read_beats={self.read_beats}",
-            resp_name(wrap.resp),
-            resp_name(RESP_SLVERR),
+            "CHK-AXIIN-BURST the scratch words hold their single-beat writes before the bursts",
+            await self._single_beat_words(master, SCRATCH_WORDS),
+            words,
             evidence="CHK-AXIIN-BURST",
         )
 
-        fixed = await master.burst_write_result(
-            SCRATCH_COLD,
-            [SCRATCH_PATTERN_BASE ^ (idx + 1) for idx in range(self.write_beats)],
-            size=BURST_SIZE,
-            burst=AXI_BURST_FIXED,
-            check_response=False,
-            timeout_ns=AXI_TIMEOUT_NS,
-            allow_timeout=True,
-        )
-        if fixed.timed_out:
-            raise AssertionError(f"TIMEOUT s2 fixed write: bound={AXI_TIMEOUT_NS}ns")
-        sb.expect_eq(
-            "CHK-AXIIN-BURST-FIXED multi-beat write refused with SLVERR "
-            f"drawn write_beats={self.write_beats}",
-            resp_name(fixed.resp),
-            resp_name(RESP_SLVERR),
-            evidence="CHK-AXIIN-BURST-FIXED",
-        )
+        singles = await self._single_beat_words(master, CHIP_CONFIG_WORDS)
+        config_words = (VERSION_LO_RESET, *singles[1:])[: self.read_beats]
+        seen = {}
+        # VERSION_HI and CHIPLET_TYPE can both read 0, so the scratch words, which all differ,
+        # show that each beat carries its own register.
+        for label, burst, addr, beats, want in (
+            ("incr_read", AXI_BURST_INCR, VERSION_LO, self.read_beats, config_words),
+            ("wrap_read", AXI_BURST_WRAP, VERSION_LO, self.read_beats, config_words),
+            ("scratch_incr_read", AXI_BURST_INCR, SCRATCH_COLD, len(words), words),
+            ("scratch_wrap_read", AXI_BURST_WRAP, SCRATCH_COLD, len(words), words),
+        ):
+            resps: list[str] = []
+            watch = cocotb.start_soon(self._watch_rresp(resps))
+            try:
+                read = await self._register_burst(master, "CHK-AXIIN-BURST", burst, beats, addr)
+                await ClockCycles(self.dut.clk_smu_i, 2)
+            finally:
+                watch.cancel()
+            seen[label] = "/".join(resps)
+            data = tuple(int(word) & 0xFFFF_FFFF for word in read.data_words)
+            sb.expect_true(
+                f"CHK-AXIIN-BURST {label} answers SLVERR on every beat, or OKAY on every beat with "
+                f"the words single-beat reads return: resps={seen[label]} "
+                f"data={list(map(hex, data))} want={list(map(hex, want))} "
+                f"beats={beats} drawn read_beats={self.read_beats}",
+                resps == [resp_name(RESP_SLVERR)] * beats
+                or (resps == [resp_name(RESP_OKAY)] * beats and data[: len(want)] == want),
+                evidence="CHK-AXIIN-BURST",
+            )
+
+        for label, checker, burst, base in (
+            ("incr_write", "CHK-AXIIN-BURST", AXI_BURST_INCR, SCRATCH_PATTERN_BASE),
+            ("fixed_write", "CHK-AXIIN-BURST-FIXED", AXI_BURST_FIXED, SCRATCH_FIXED_BASE),
+        ):
+            beats = [base ^ (idx + 1) for idx in range(self.write_beats)]
+            write = await self._register_burst(master, checker, burst, beats)
+            seen[label] = resp_name(write.resp)
+            if write.resp == RESP_OKAY:
+                # A FIXED burst writes every beat to the first word, so the last one stays.
+                landed = beats if burst == AXI_BURST_INCR else beats[-1:]
+                words = (*landed, *words[len(landed) :])
+            got = await self._single_beat_words(master, SCRATCH_WORDS)
+            sb.expect_eq(
+                f"{checker} {label} answers SLVERR and changes no word, or OKAY and its beats "
+                f"reach the words: resp={seen[label]} drawn write_beats={self.write_beats}",
+                (write.resp in (RESP_OKAY, RESP_SLVERR), tuple(map(hex, got))),
+                (True, tuple(map(hex, words))),
+                evidence=checker,
+            )
         self._log(
-            f"CHK-AXIIN-BURST: incr_read={resp_name(incr_read.resp)} "
-            f"incr_write={resp_name(incr_write.resp)} wrap_read={resp_name(wrap.resp)} "
-            f"fixed_write={resp_name(fixed.resp)} {drawn} "
-            f"burst_position={self.burst_position}"
+            "CHK-AXIIN-BURST: "
+            + " ".join(f"{label}={resp}" for label, resp in seen.items())
+            + f" {drawn} burst_position={self.burst_position}"
         )
         # The master takes the B beat on the edge after it rises; the cov/sv
         # monitors sample the handshake on the next edge, which the simulation
