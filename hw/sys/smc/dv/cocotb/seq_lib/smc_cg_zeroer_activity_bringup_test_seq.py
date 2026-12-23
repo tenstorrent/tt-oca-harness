@@ -116,6 +116,13 @@ class smc_cg_zeroer_activity_bringup_test_seq(SmcCsrSeq):
         - ``tb_zeroer_gated_axi_clk`` resuming with / toggling every cycle of
           the ``tb_zeroer_busy`` interval that the CTRL_STATUS start write
           produces (S3), through to completion (S4, bounded).
+
+        `zeroer.adoc`, clock gating control table: with ``cg_enable_i`` high and no
+        reset, axi_clk "runs while" the zeroer is busy. A clk_smc_i edge with busy
+        low on it and on the edge before is an idle edge, and the clock has to be
+        off on it; the edges on which busy itself changes are not graded as idle.
+        The monitor keeps counting idle edges after completion, so the caller
+        cancels ``state["mon"]``.
         """
         dut = self._dut()
         state = {
@@ -127,11 +134,17 @@ class smc_cg_zeroer_activity_bringup_test_seq(SmcCsrSeq):
             "axi_resume_at": -1,
             "post_resume_cycles": 0,
             "axi_enabled_hits": 0,
+            "idle_edges_before": 0,
+            "idle_hits_before": 0,
+            "idle_edges_after": 0,
+            "idle_hits_after": 0,
+            "operation_smc": 0,
             "done": False,
         }
 
         async def _mon() -> None:
-            while not state["done"] and state["smc"] < BUSY_TIMEOUT_SMC * 8:
+            prev_busy = True
+            while True:
                 await RisingEdge(dut.clk_smc_i)
                 state["smc"] += 1
                 await ReadOnly()
@@ -148,6 +161,13 @@ class smc_cg_zeroer_activity_bringup_test_seq(SmcCsrSeq):
                 axi_on = int(axiv) == 1
                 busy = int(busyv) == 1
                 await Timer(1, unit="ps")
+                if not busy and not prev_busy:
+                    side = "before" if state["busy_at"] < 0 else "after"
+                    state[f"idle_edges_{side}"] += 1
+                    state[f"idle_hits_{side}"] += int(axi_on)
+                prev_busy = busy
+                if state["done"]:
+                    continue
                 if state["writing"] and reg_on:
                     state["reg_toggle_count"] += 1
                     if state["first_reg_toggle_smc"] < 0:
@@ -162,9 +182,9 @@ class smc_cg_zeroer_activity_bringup_test_seq(SmcCsrSeq):
                         state["axi_enabled_hits"] += 1
                 elif state["busy_at"] >= 0 and not busy:
                     state["done"] = True
-                    return
+                    state["operation_smc"] = state["smc"]
 
-        mon = cocotb.start_soon(_mon())
+        mon = state["mon"] = cocotb.start_soon(_mon())
         state["writing"] = True
         await self.csr_write(
             "ZEROER_DEST_ADDR", ZEROER_CTRL_DEST_ADDR, OUTPUT_FABRIC_ADDR, length=8
@@ -185,7 +205,6 @@ class smc_cg_zeroer_activity_bringup_test_seq(SmcCsrSeq):
                 f"reg_toggle_count={state['reg_toggle_count']} "
                 f"last_zeroer_busy={cg.sample_bit(dut, 'tb_zeroer_busy')}"
             )
-        mon.cancel()
         return state
 
     async def body(self) -> None:
@@ -292,6 +311,10 @@ class smc_cg_zeroer_activity_bringup_test_seq(SmcCsrSeq):
             f"axi_clk missing toggles during busy: hits={state['axi_enabled_hits']} "
             f"post_resume_cycles={state['post_resume_cycles']}"
         )
+        assert state["idle_edges_before"] > 0 and state["idle_hits_before"] == 0, (
+            f"axi_clk ran on {state['idle_hits_before']} of {state['idle_edges_before']} edges "
+            f"with zeroer_busy_o low between the first register write and the operation's start"
+        )
         # Completion: both clocks gate off again now that zeroer_busy_o is 0 and the last
         # register write is done.
         assert cg.sample_bit(dut, "tb_zeroer_busy") == 0, (
@@ -308,7 +331,12 @@ class smc_cg_zeroer_activity_bringup_test_seq(SmcCsrSeq):
         reg_after, axi_after = await cg.count_enabled_pair_at_smc_rise(
             dut, "tb_zeroer_gated_reg_clk", "tb_zeroer_gated_axi_clk", IDLE_OBSERVE
         )
+        state["mon"].cancel()
         assert axi_after == 0, f"axi_clk still toggling after zeroer_busy_o fell: {axi_after}"
+        assert state["idle_edges_after"] > 0 and state["idle_hits_after"] == 0, (
+            f"axi_clk ran on {state['idle_hits_after']} of {state['idle_edges_after']} edges "
+            f"with zeroer_busy_o low after the operation"
+        )
         assert reg_after == 0, f"reg_clk still toggling after the last register write: {reg_after}"
         cg.emit_chk(
             self.chk_seen,
@@ -320,6 +348,10 @@ class smc_cg_zeroer_activity_bringup_test_seq(SmcCsrSeq):
             f"post_resume_cycles={state['post_resume_cycles']} "
             f"idle_enabled_before={axi_edges}/{IDLE_OBSERVE} "
             f"idle_enabled_after={axi_after}/{IDLE_OBSERVE} "
+            f"busy_low_enabled_from_first_write={state['idle_hits_before']}/"
+            f"{state['idle_edges_before']} "
+            f"busy_low_enabled_from_completion={state['idle_hits_after']}/"
+            f"{state['idle_edges_after']} "
             f"disable_cg_enabled={free_axi}/4",
         )
         cg.mark_fence(self.fence, "busy-ungates-axi-clk-observed")
@@ -327,7 +359,7 @@ class smc_cg_zeroer_activity_bringup_test_seq(SmcCsrSeq):
         cg.emit_chk(
             self.chk_seen,
             "CHK-TIMEOUT-PATHS",
-            f"CHK-TIMEOUT-PATHS: operation_smc_cycles={state['smc']}/{BUSY_TIMEOUT_SMC * 8} "
+            f"CHK-TIMEOUT-PATHS: operation_smc_cycles={state['operation_smc']}/{BUSY_TIMEOUT_SMC * 8} "
             f"idle_gate_off reg={gate_off_lat} axi={axi_gate_off_lat} "
             f"re_gate reg={regate['tb_zeroer_gated_reg_clk']} "
             f"axi={regate['tb_zeroer_gated_axi_clk']} gate_off_bound={GATE_OFF_TIMEOUT_SMC} "
