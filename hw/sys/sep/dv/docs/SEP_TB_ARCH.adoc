@@ -1472,7 +1472,10 @@ Exceptions (a closed set):
   FIFO Access Gate) and have no frontdoor either. All inputs and the variable
   are 0 by default, so a leaf that does not write the variable targets the
   main FIFO, and each force is released when its input drops or the variable
-  names another FIFO. `INTR_STATUS`, `FIFO_STATUS`, `BIW_OBS_STATUS`,
+  names another FIFO. After the release of a pointer inject the two copies stay
+  apart, and the pointer error stays, until a TRNG reset or, on the raw-noise
+  observe FIFO, a flush; CHK-FIFO-PTR-BLOCK, CHK-FIFO-PTR-RESET and
+  CHK-FIFO-PTR-FLUSH use this state. `INTR_STATUS`, `FIFO_STATUS`, `BIW_OBS_STATUS`,
   `NOISE_OBS_STATUS` and the stream taps the checkers read stay frontdoor or
   read-only. Users: the ESRC FIFO entry of the crypto and entropy area.
 * *ESRC health-test counter-copy inject* — at the rise of `esrc_cntr_inject_i`
