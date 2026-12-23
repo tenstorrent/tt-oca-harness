@@ -3,10 +3,8 @@
 
 // Register d_i on clk_i, with an asynchronous active-low reset to ResetValue.
 //
-// Replaces the upstream caliptra-rtl module of the same name and ports, so the
-// flop comes from the OCAH register macros.
-
-`include "ocah_registers.svh"
+// Replaces the upstream caliptra-rtl module of the same name and ports. Instantiates
+// prim_flop so `-t synth` picks the foundry flop.
 
 module caliptra_prim_generic_flop #(
   parameter int               Width      = 1,  // Register width in bits.
@@ -18,6 +16,14 @@ module caliptra_prim_generic_flop #(
   output logic [Width-1:0] q_o      // Registered d_i.
 );
 
-  `OCAH_FF(q_o, d_i, ResetValue, clk_i, rst_ni)
+  prim_flop #(
+    .Width     (Width),
+    .ResetValue(ResetValue)
+  ) u_flop (
+    .clk_i (clk_i),
+    .rst_ni(rst_ni),
+    .d_i   (d_i),
+    .q_o   (q_o)
+  );
 
 endmodule

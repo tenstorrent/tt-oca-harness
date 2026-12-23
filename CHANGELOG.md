@@ -71,7 +71,7 @@ minor release it updates.
   sparse state encoding, and an invalid encoding parks it in an error state
   that only reset leaves, with the Adams Bridge key-vault status reporting
   `ERROR` = `0x04`. The flops under its sparse state flop come from a vendor
-  overlay built on the OCAH register macros (#4610).
+  overlay that instantiates `prim_flop` (#4610).
 - `smu` instance paths under `u_dtp`, `gen_sep` and `gen_no_sep`, and the SMU
   AXI crossbar, inbound cut and ID-width converter instances, move under the new
   `u_sep_dtp_wrap` (`sep_dtp_wrap`). So do the `smu` nets that only those

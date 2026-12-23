@@ -257,7 +257,7 @@ vendor_package:
   # Caliptra KeyVault: only the client-side helpers Adams Bridge uses under
   # `ifdef CALIPTRA`. The vault itself and its registers are not vendored;
   # sep_abr_kv_shim serves the key-vault read/write instead. overlay/ holds
-  # OCAH_FF versions of the flops caliptra_prim_sparse_fsm_flop instantiates.
+  # the flops caliptra_prim_sparse_fsm_flop instantiates, built on prim_flop.
   - name: caliptra_keyvault
     target_dir: "vendor/chipsalliance/caliptra-rtl/upstream"
     upstream: { git: "https://github.com/tenstorrent/caliptra-rtl-fork.git", rev: "ab9de678b8bdb269de2516d44dd3fbec20845c27" }
@@ -1117,7 +1117,8 @@ sources:
           - vendor/chipsalliance/caliptra-rtl/upstream/src/keyvault/rtl/kv_write_rule_check.sv
           - vendor/chipsalliance/caliptra-rtl/upstream/src/keyvault/rtl/kv_read_client.sv
           - vendor/chipsalliance/caliptra-rtl/upstream/src/keyvault/rtl/kv_write_client.sv
-          # kv_fsm's sparse state flop; overlay/ supplies the flops it instantiates.
+          # kv_fsm's sparse state flop. The overlay flops keep the vendor module
+          # names and instantiate prim_flop (`not(synth)` / `-t synth`).
           - vendor/chipsalliance/caliptra-rtl/overlay/caliptra_prim_generic_flop.sv
           - vendor/chipsalliance/caliptra-rtl/overlay/caliptra_prim_flop.sv
           - vendor/chipsalliance/caliptra-rtl/upstream/src/caliptra_prim/rtl/caliptra_prim_sparse_fsm_flop.sv
