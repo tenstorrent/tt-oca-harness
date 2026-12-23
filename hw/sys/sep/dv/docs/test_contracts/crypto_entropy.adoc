@@ -5312,7 +5312,7 @@ windows trip the alert but gives no latency.
 
 *Scope limit*: Only the new cells are graded; the owner of the open test keeps the rest. Not graded: a parity check of an empty FIFO (not stated; `OBS-FIFO-PARITY-EMPTY`), the effect of a parity error on the data path, and the churn words w_0 to w_31 (they depend on stale entries). The set and clear of `FIFO_UNDERFLOW` on a closed FIFO belongs to `sep_esrc_e2e_fifo_closed_test`. The conditioning options that make the constant word C belong to `sep_esrc_conditioning_matrix_rand_test`. A push and a pop in one window that starts at `LEVEL` 63 have no stated result, and no window starts there. CHK-FIFO-POP-LIVE-FULL grades the window that starts at 64. Whether a FIFO error raises an alert, and whether a parity error stops writes, is logged only (`OBS-FIFO-ERR-ALERT`). Functional coverage of the checks of this leaf: `x_fifo_op_level` and `x_churn_level` of `sep_esrc_conditioning_cg`, sampled on the pass label `esrc_fifo_pass`.
 
-*Negative controls*: each checker in the table below fails on a planted fault in the graded value, or on a skipped stimulus step, on VCS, on 2026-12-20 except where the row gives its own date. The faults of the CHK-FIFO-PTR-BLOCK and CHK-FIFO-PTR-FLUSH rows are in the entropy FIFO RTL. All other faults sit in the test, so they change what the check reads and leave the RTL unchanged. Each row gives the check, the fault and the check's FAIL line shortened to its key values (hex values without leading zeros). CHK-FIFO-OBS-PARITY, CHK-FIFO-OBS-PTR, CHK-FIFO-POP-LIVE-FULL and CHK-FIFO-PTR-RESET have no control in this table.
+*Negative controls*: each checker in the table below fails on a planted fault in the graded value, or on a skipped stimulus step, on VCS, on 2026-12-20 except where the row gives its own date. The rows marked "RTL fault" plant the fault in the entropy FIFO RTL. All other faults sit in the test, so they change what the check reads and leave the RTL unchanged. Each row gives the check, the fault and the check's FAIL line shortened to its key values (hex values without leading zeros). CHK-FIFO-OBS-PARITY, CHK-FIFO-OBS-PTR, CHK-FIFO-POP-LIVE-FULL and CHK-FIFO-PTR-RESET have no control in this table.
 
 [cols="3,6,5",options="header"]
 |===
@@ -5344,9 +5344,33 @@ windows trip the alert but gives no latency.
 |The test adds 1 to the level read at the end of every graded window.
 |`CHK-FIFO-POP-LIVE FAIL: enable=1 l_a=62 l_b=62 t=0 kind=pop_only level_class=62`
 
+|CHK-FIFO-POP-LIVE
+|RTL fault: the FIFO drops a push on the clock of a pop (2026-12-23). Only the overlap window with the word on that clock fails.
+|`CHK-FIFO-POP-LIVE FAIL: enable=1 l_a=34 l_b=33 t=1 rptr_delta=1 wptr_delta=0 level_class=mid kind=overlap lead=8`
+
+|CHK-FIFO-POP-LIVE
+|RTL fault: the FIFO ignores a push and a pop on the same clock (2026-12-23). `LEVEL` is right and the pointers are not.
+|`CHK-FIFO-POP-LIVE FAIL: enable=1 l_a=34 l_b=34 t=1 rptr_delta=0 wptr_delta=0 level_class=mid kind=overlap lead=8`
+
+|CTRL-FIFO-POP-LIVE, `kind=overlap`
+|The test starts each pop of the overlap sweep right after read A (2026-12-23).
+|`CTRL-MISSING FIFO-POP-LIVE: kind=overlap first_lead=0 last_lead=0 windows=0 pop_clk=[]`
+
 |CHK-FIFO-ORDER
 |The test flips bit 0 of popped word 32.
 |`CHK-FIFO-ORDER FAIL: words=64 offset=none equal_order=0 recorded=64`
+
+|CTRL-FIFO-ORDER
+|The test replaces the recorded and the popped words with one constant (2026-12-23).
+|`CTRL-MISSING FIFO-ORDER: distinct_words=1`
+
+|CTRL-FIFO-INTEG-PTR
+|The test keeps `FIFO_CTRL.ENABLE` at 0 in the write step of the pointer trial (2026-12-23).
+|`CTRL-MISSING FIFO-INTEG-PTR: ctrl_pre_error=0 enable_rb=0 word_passed=1`
+
+|CTRL-FIFO-PTR-BLOCK
+|The test keeps the capture enable at 0 in the observe pointer block (2026-12-23). The control fails on both observe FIFOs.
+|`CTRL-MISSING FIFO-PTR-BLOCK: fifo=biw error_before=1 error_after=1 raw_enable_rb=0 level=1 input_count_changes=3`
 
 |CHK-FIFO-CHURN
 |The test flips bit 0 of word 63 of the churn-on run.
@@ -5390,11 +5414,11 @@ windows trip the alert but gives no latency.
 
 |CHK-FIFO-PTR-BLOCK
 |RTL fault: the FIFO accepts a pop while it has a pointer error (2026-12-23). The check fails on the main FIFO. On the observe FIFOs the pop of CHK-FIFO-OBS-PTR then empties the FIFO before this check starts, and the control fails the test.
-|`CHK-FIFO-PTR-BLOCK FAIL: fifo=main case=held before=[85,0,43] after_push=[85,0,43] after_pop=[84,0,44] fifo_overflow=0 overflow_graded=0`, `CTRL-MISSING FIFO-PTR-BLOCK: fifo=biw error_before=1 error_after=1 level=0 input_count_changes=3`
+|`CHK-FIFO-PTR-BLOCK FAIL: fifo=main case=held before=[85,0,43] after_push=[85,0,43] after_pop=[84,0,44] fifo_overflow=0 overflow_graded=0`, `CTRL-MISSING FIFO-PTR-BLOCK: fifo=biw error_before=1 error_after=1 raw_enable_rb=1 level=0 input_count_changes=3`
 
 |CHK-FIFO-PTR-BLOCK
-|RTL fault: a push under a pointer error sets the overflow flag at any level (2026-12-23).
-|`CHK-FIFO-PTR-BLOCK FAIL: fifo=main case=held before=[13,0,51] after_push=[13,0,51] after_pop=[13,0,51] fifo_overflow=1 overflow_graded=1`
+|RTL fault: a push under a pointer error sets the overflow flag at any level (2026-12-23). `case=part` fails also on a seed where `case=held` reads `LEVEL` above 64.
+|`CHK-FIFO-PTR-BLOCK FAIL: fifo=main case=part before=[40,40,0] after_push=[40,40,0] after_pop=[40,40,0] fifo_overflow=1 overflow_graded=1`
 
 |CHK-FIFO-PTR-BLOCK
 |RTL fault: a push to the full FIFO under a pointer error does not set the overflow flag (2026-12-23).
