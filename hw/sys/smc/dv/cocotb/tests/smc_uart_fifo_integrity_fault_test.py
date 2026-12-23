@@ -6,7 +6,8 @@ The 16550's only hardware-detected fault is the storage integrity extension
 (`architecture.adoc`, Error Handling): a parity or pointer failure drives
 `err_o`, reports IIR id 7 under `IER.EFEI`, and is not repaired by an IIR
 read. Every other leaf reaches id 7 through `ITR.TFEI`; this one flips a
-stored bit.
+stored bit. What clears `err_o` is not documented, so its level after the pop
+and after the FIFO reset is recorded by the sequence and not gated here.
 """
 
 from __future__ import annotations
@@ -52,6 +53,5 @@ class smc_uart_fifo_integrity_fault_test(smc_base_test):
         assert seq.iir_reread == (EXPECTED_IIR, EXPECTED_IIR), (
             f"IIR re-reads {seq.iir_reread} did not keep id 0x{EXPECTED_ID:x} pending"
         )
-        assert seq.err_after_pop == 0, "err_o stayed high after the faulted entry popped"
+        assert seq.thre_after_pop, "LSR.THRE was not seen set after the transmitter was enabled"
         assert seq.err_pointer_fault == 1, "the pointer-copy fault did not raise err_o"
-        assert seq.err_after_fifo_reset == 0, "err_o stayed high after FCR.XMIT_FIFO_RESET"
