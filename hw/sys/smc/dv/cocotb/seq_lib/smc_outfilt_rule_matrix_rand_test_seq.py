@@ -363,6 +363,23 @@ def _walk_tables(rng: random.Random) -> list[list[tuple[int, int]]]:
     return tables
 
 
+def _walk_windows(rng: random.Random, bursts: list[int]) -> list[tuple[int, int]]:
+    """A drawn window per walked entry, each over a page that no other window touches, so every
+    entry has an address of its own; the second page of a two-page window may be shared."""
+    homes = rng.sample(range(_WIN_PAGES[0], _WIN_PAGES[1] + 1), len(bursts))
+    windows = []
+    for home, burst in zip(homes, bursts):
+        for _ in range(_DRAW_TRIES):
+            start, end = _window(rng, burst)
+            pages = range((start - _R0) // _PAGE, (end - _R0) // _PAGE + 1)
+            if home in pages and not any(p in pages for p in homes if p != home):
+                break
+        else:
+            raise AssertionError(f"no window over page {home} beside pages {homes}")
+        windows.append((start, end))
+    return windows
+
+
 def _walk_addr(rng: random.Random, table: list[dict], e: dict, base: dict) -> int | None:
     """An address in the widened window of `e` that only `e` and entry 15 match."""
     for _ in range(_PIN_TRIES):
@@ -384,21 +401,17 @@ def _walk_set(
     and as a write. The entries permit writes or reads as `write_bit` states, entry 15 the other
     direction. `lens` gives the AxLEN of the pairs of the `allow_burst` 1 entries, in order."""
     ns = path_ns(secure)
-    for _ in range(_SET_TRIES):
-        table = []
-        for idx, burst in sorted(cells):
-            start, end = _window(rng, burst)
-            table.append({"idx": idx, "burst": burst, "start": start, "end": end})
-        table.append({"idx": _LAST, "burst": last_burst, "start": _R0, "end": _R0 + _SPAN - 1})
-        for e in table:
-            write = write_bit ^ (e["idx"] == _LAST)
-            e.update(enabled=1, ns=ns, read=1 - write, write=write)
-        base = {"ns": ns, "axlen": 0, "write": 0}
-        addrs = [_walk_addr(rng, table, e, base) for e in table]
-        if None not in addrs:
-            break
-    else:
-        raise AssertionError(f"no walk table of {cells} left every entry an address of its own")
+    cells = sorted(cells)
+    windows = _walk_windows(rng, [burst for _, burst in cells])
+    windows.append((_R0, _R0 + _SPAN - 1))
+    table = []
+    for (idx, burst), (start, end) in zip([*cells, (_LAST, last_burst)], windows):
+        write = write_bit ^ (idx == _LAST)
+        e = {"idx": idx, "enabled": 1, "ns": ns, "burst": burst, "start": start, "end": end}
+        table.append({**e, "read": 1 - write, "write": write})
+    base = {"ns": ns, "axlen": 0, "write": 0}
+    addrs = [_walk_addr(rng, table, e, base) for e in table]
+    assert None not in addrs, f"walk table {table}: an entry has no address of its own"
     pending = iter(lens)
     probes = []
     for e, addr in zip(table, addrs):
