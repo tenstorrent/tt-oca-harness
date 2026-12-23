@@ -11,6 +11,14 @@ ports) may change in any release; the notes list what an adopter must change.
 
 ### Fixed
 
+- The entropy source repetition-count test counted the first sample after it
+  started as 2 when that sample was 0, so a first run of C - 1 zeros failed at
+  `HEALTH_TEST_CTRL.REPETITION_LIMIT` = C. The first sample now counts as 1, as
+  SP 800-90B 4.4.1 states, and a run of C - 1 identical samples no longer
+  fails. The test starts at a 0-to-1 transition of `CTRL.MODULE_ENABLE` or of
+  `HEALTH_TEST_CTRL.ENABLE` bit 0; from a start or a clear until the first
+  sample, `REPETITION_TEST_COUNT` reads 0, not 1. Vendored OpenTitan takes the
+  tester change of lowRISC/opentitan#32084 (#4567).
 - A Test-Logic-Reset or TRST of the DTP TAP, while the JTAG boot-stall override
   held a stall that the pad-57 strap also requested, could release boot stall
   until the next primary reset. The override select and value now cross into
