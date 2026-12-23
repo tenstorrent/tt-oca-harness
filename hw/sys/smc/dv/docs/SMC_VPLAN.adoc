@@ -16670,7 +16670,8 @@ addresses, the AxUSER[3:0] of each table, the channel each table admits and the 
 The walk sets each of `allow_ns`, `src_id` and `allow_burst` to both values, but a
 walked probe holds every term of the entry that decides it. A fault that ignores
 one of these three terms at one entry therefore does not show in the walk; it shows only when a drawn
-or a pinned probe turns on that term at that entry (`CHK-IFM-MATCH-TERMS`).
+or a pinned probe turns on that term at that entry (`CHK-IFM-MATCH-TERMS`; `CHK-IFM-SRC-ID` for
+`src_id`).
 
 *Objective*: Seeded inbound filter rule tables of 2 to 6 entries, drawn and walked over every
 deciding entry with both values of its `allow_ns`, `src_id` (0 or equal), `allow_burst` and
