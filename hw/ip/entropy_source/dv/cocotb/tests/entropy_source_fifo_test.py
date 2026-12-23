@@ -18,7 +18,7 @@ FIFO_ERROR_STATUS = reg_bit(reg.ENTROPY_SOURCE_INTR_STATUS_REG_FIELDS, "FIFO_ERR
 
 ERROR_REPORT = (
     "raises parity_error_o and the FIFO error output security_alert_o "
-    "(architecture.adoc:147, :191-192 state that the error is reported)"
+    "(entropy_fifo.sv security_alert_o: the OR of parity_error_o and pointer_error_o; architecture.adoc:147, :191-192)"
 )
 
 
@@ -251,7 +251,7 @@ async def test_2_3_2_underflow_detection(dut):
         "FIFO-UNDERFLOW",
         idle == 0 and underflow == 1,
         "underflow is low with no pop, and a one-cycle pop from an empty FIFO reports "
-        "underflow (architecture.adoc:147)",
+        "underflow (entropy_fifo.sv underflow_o: a pop requested while empty)",
         level_before=level_before,
         underflow_before=idle,
         underflow=underflow,
@@ -451,7 +451,7 @@ async def test_2_7_3_pointer_fault_detection(dut):
         before == 0 and alert_before == 0 and after == 1 and alert_after == 1,
         "a push that advances only the normal write-pointer copy raises pointer_error_o and "
         f"the FIFO error output security_alert_o within {cycles} cycles; both read 0 before "
-        "(architecture.adoc:147, :191-192 state that the error is reported)",
+        "(entropy_fifo.sv security_alert_o: the OR of parity_error_o and pointer_error_o; architecture.adoc:147, :191-192)",
         pointer_error_before=before,
         security_alert_before=alert_before,
         pointer_error_after=after,
