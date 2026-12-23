@@ -21,7 +21,11 @@ The specification does not state how far SMBUS_EN reaches into the padring.
   SMBUS_STATUS and INTR_STATE; LLPBK 0 sees it again.
 * I2C_CTRL[1] and [2] take reserved-bit-only and all-ones writes, byte- and
   half-word-strobed writes and one-entry-at-a-time writes; the defined fields are
-  compared, the reserved readback and every BRESP are logged.
+  compared, the reserved readback and the BRESP of the reserved-bit writes are
+  logged. I2C_CTRL is a register of the I2C wrapper (hw/ip/i2c/regs/i2c_wrap.rdl)
+  and no document says what a strobed write leaves in it, so that is logged and the
+  full-width writes after them are compared. Each strobed write must answer OKAY: a
+  generated register block answers SLVERR only past its end (CHANGELOG.md).
 * The wrapper window past its decoded extent answers DECERR 0xBADCAB1E / DECERR.
 * The I2C1 alert pad is an input with I2C_CONTROLLER_MODE_EN 1 and follows
   SMBUS_CTRL.SMBALERT as an output with it 0; I2C2 is checked as an input. The
@@ -533,52 +537,38 @@ class smc_smbus_alert_instance_isolation_test_seq(SmcCsrSeq):
             "dropped one)",
         )
 
-    async def _strobed(
-        self, label: str, k: int, data: int, wstrb: int, want: int, fields_only: bool = False
-    ) -> tuple[str, int]:
-        bresp = await self._write_logged(label, _wrap_ctrl(k), data, wstrb)
+    async def _strobed(self, label: str, k: int, data: int, wstrb: int) -> str:
+        await self.csr_write_okay(label, _wrap_ctrl(k), data, wstrb=wstrb)
         rb = await self._ctrl_word(f"{label}_RB", k)
-        got = rb & WRAP_FIELDS if fields_only else rb
-        assert got == want, (
-            f"I2C_CTRL[{k}] after data {data:#010x} wstrb {wstrb:#06b}: read {rb:#010x}, "
-            f"expected {'fields ' if fields_only else ''}{want:#05x} (bresp {bresp})"
-        )
-        return bresp, rb
+        return f"ctrl{k} data={data:#010x} wstrb={wstrb:#06b} read={rb:#010x}"
 
     async def _partial(self) -> None:
-        bresps: list[str] = []
-        vals: dict[int, dict[str, int]] = {}
+        seen: list[str] = []
         for k in CTRL_INSTANCES:
             await self.csr_write(f"part{k}_FROM", _wrap_ctrl(k), WRAP_NO_SMBUS)
-            b, set_rb = await self._strobed(
-                f"part{k}_LANE1_SET", k, WRAP_SMBUS_ONLY, 0b0010, WRAP_ALL
-            )
-            bresps.append(b)
-            b, clr_rb = await self._strobed(f"part{k}_LANE1_CLR", k, 0, 0b0010, WRAP_NO_SMBUS)
-            bresps.append(b)
-            vals[k] = {"set": set_rb, "clr": clr_rb}
+            seen.append(await self._strobed(f"part{k}_LANE1_SET", k, WRAP_SMBUS_ONLY, 0b0010))
+            seen.append(await self._strobed(f"part{k}_LANE1_CLR", k, 0, 0b0010))
         await self.csr_write("part1_FROM_ALL", _wrap_ctrl(1), WRAP_ALL)
-        b, lane0 = await self._strobed("part1_LANE0", 1, 0, 0b0001, WRAP_SMBUS_ONLY)
-        bresps.append(b)
-        b, half_lo = await self._strobed("part1_HALF_LO", 1, WRAP_ALL, 0b0011, WRAP_ALL)
-        bresps.append(b)
-        b, half_hi = await self._strobed(
-            "part1_HALF_HI", 1, 0xFFFF_0000, 0b1100, WRAP_ALL, fields_only=True
-        )
-        bresps.append(b)
+        seen.append(await self._strobed("part1_LANE0", 1, 0, 0b0001))
+        seen.append(await self._strobed("part1_HALF_LO", 1, WRAP_ALL, 0b0011))
+        seen.append(await self._strobed("part1_HALF_HI", 1, 0xFFFF_0000, 0b1100))
+        assert len(seen) == 2 * len(CTRL_INSTANCES) + 3, f"partial writes {len(seen)}"
+        cocotb.log.info("OBS-I2C-CTRL-PARTIAL-WRITE: lanes not compared: %s", "; ".join(seen))
+        full: list[str] = []
         for k in CTRL_INSTANCES:
-            await self.csr_write(f"part{k}_RESTORE", _wrap_ctrl(k), WRAP_ALL)
-        assert len(bresps) == 2 * len(CTRL_INSTANCES) + 3, f"partial writes {len(bresps)}"
+            for word in (WRAP_NO_SMBUS, WRAP_ALL):
+                await self.csr_write(f"part{k}_FULL_{word:X}", _wrap_ctrl(k), word)
+                got = await self._ctrl_word(f"part{k}_FULL_{word:X}_RB", k)
+                assert got == word, (
+                    f"I2C_CTRL[{k}] reads {got:#010x} after a full-width write of {word:#05x} "
+                    f"that follows the strobed writes"
+                )
+                full.append(f"ctrl{k}={got:#05x}")
         self._stamp("PARTIAL")
         self._chk(
             "CHK-I2C-CTRL-PARTIAL-WRITE",
-            f"ctrl1 lane1 set={vals[1]['set']:#05x} clr={vals[1]['clr']:#05x} "
-            f"lane0={lane0:#05x} half_lo={half_lo:#05x} half_hi={half_hi & WRAP_FIELDS:#05x} "
-            f"(raw {half_hi:#010x}); ctrl2 lane1 set={vals[2]['set']:#05x} "
-            f"clr={vals[2]['clr']:#05x}; bresp={','.join(bresps)} (open: the response and lane "
-            f"effect of a partially strobed write; the WSTRB 0b1100 "
-            f"write strobes only reserved lanes, so only its bresp tells a taken write from a "
-            f"dropped one)",
+            f"after {len(seen)} strobed writes, each answered OKAY, full-width writes "
+            f"read back exactly: {' '.join(full)}",
         )
 
     async def _entries(self, label: str, want: tuple[int, int, int]) -> list[int]:

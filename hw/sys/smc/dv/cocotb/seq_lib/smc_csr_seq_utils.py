@@ -100,6 +100,41 @@ class SmcCsrSeq(smc_base_test_seq):
         await self.finish_item(item)
         self.accesses += 1
 
+    async def csr_write_observed(
+        self, name: str, addr: int, data: int, length: int = 4, wstrb: int | None = None
+    ) -> int:
+        """Write where no document gives the response, and return the response code.
+
+        Nothing is compared: the caller logs the code. With `wstrb` the write
+        carries `data` on every lane, as `csr_write_strobed` does.
+        """
+        item = SmcSysAxiItem(f"wr_{name}")
+        item.op = SmcSysAxiOp.WRITE
+        item.addr = addr
+        item.length = length
+        item.wdata = data
+        item.wstrb = wstrb
+        item.allow_error = True
+        await self.start_item(item)
+        await self.finish_item(item)
+        self.accesses += 1
+        return item.resp_code
+
+    async def csr_write_okay(
+        self, name: str, addr: int, data: int, length: int = 4, wstrb: int | None = None
+    ) -> None:
+        """Write inside a block generated from SystemRDL, which has to answer OKAY.
+
+        ``CHANGELOG.md``: "Register blocks answer SLVERR only past their end". A
+        write that strobes part of a register, or that reaches a read-only one,
+        is inside the block, so it answers OKAY whatever it leaves behind.
+        """
+        resp = await self.csr_write_observed(name, addr, data, length, wstrb)
+        assert resp == 0, (
+            f"{name} @ 0x{addr:08x}: a {length}-byte write of 0x{data:x} answered resp={resp}; "
+            f"a generated register block answers OKAY up to its end"
+        )
+
     async def rw_coresident(
         self,
         entries: list[tuple[str, int, int, int]],
