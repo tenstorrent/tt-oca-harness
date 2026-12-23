@@ -30723,7 +30723,8 @@ draws nothing from the seed.
   `dfx_ctrl_status.rdl` descriptions and `dfd.adoc` say these fields have no effect in the SMC.
 * With every no-effect field set, `cg_en`, `force_clk_en` and bit 0 of `xtrig_clk_halt_mask`
   (register bit 7), the fields with an effect, read 0.
-* After a cold reset `DEBUG_CTRL` reads 0, and after a write of all ones register bit 31, which
+* After a cold reset `DEBUG_CTRL` reads 0, and after a write of all ones every declared field reads
+  its ones (0x7FFFFFFF, the union of the generated field masks) while register bit 31, which
   no `DEBUG_CTRL` field covers in `dfx_ctrl_status.rdl`, reads 0 because no field stores it. The
   documents state no value for that bit, and the leaf requires 0; the `DEBUG_CTRL` storage leaf
   (card 450) writes the same bit and only prints the readback.
@@ -30753,7 +30754,8 @@ draws nothing from the seed.
 . Drive `rst_cold_ni` low, wait (bounded) for the powergood, cold and primary levels to show the
   assertion and require `tb_fuse_sense_done` to read 0; release `rst_cold_ni`, wait (bounded) for
   all resets to release and the fuse sense to finish; read `DEBUG_CTRL` and require 0; write
-  0xFFFFFFFF, read it back and require bit 31 to read 0; write 0 and compare.
+  0xFFFFFFFF, read it back and require every declared field set and bit 31 to read 0; write 0 and
+  compare.
 . Write every no-effect field again, sample `tb_cla_clock_stop` and `tb_cla_halt_clock_global` on
   256 consecutive rising edges of `clk_smc_i` and require both to stay 0.
 . Write 0, then issue the `DEBUG_BUS_MUX` 8-byte read and the `DEBUG_CTRL` `cg_en` write as one
@@ -30774,8 +30776,9 @@ draws nothing from the seed.
 value exactly with every other field 0; any other value fails it
 |`CHK-DEBUGCTRL-EFFECT-CLEAR` |With every no-effect field set, `DEBUG_CTRL` reads the written word
 and `cg_en`, `force_clk_en` and `xtrig_clk_halt_mask` bit 0 read 0; any of them reading 1 fails it
-|`CHK-DEBUGCTRL-RESET-BIT31` |`DEBUG_CTRL` reads 0 after the cold reset and register bit 31 reads
-0 after 0xFFFFFFFF is written; a non-zero reset read or bit 31 reading 1 fails it
+|`CHK-DEBUGCTRL-RESET-BIT31` |`DEBUG_CTRL` reads 0 after the cold reset and, after 0xFFFFFFFF is
+written, reads every declared field set and register bit 31 as 0; a non-zero reset read, a field bit
+that did not take the write or bit 31 reading 1 fails it
 |`CHK-DEBUGCTRL-NO-OBSERVABLE` |`tb_cla_clock_stop` and `tb_cla_halt_clock_global` stay 0 for 256
 `clk_smc_i` cycles with every no-effect field set; either probe rising fails it. The leg is
 measured: no positive control shows that either probe can rise
