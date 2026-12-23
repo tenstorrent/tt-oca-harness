@@ -32906,10 +32906,11 @@ testbench taps, as Known Limitations records.
 
 *Source Module*: `smc_efuse_map_read_test`
 
-*BFM / Model*: I3C VIP, SPI pad BFM, ocah_axi_vip (AXI)
+*BFM / Model*: ocah_axi_vip (AXI); eFuse bank model holding the image the leaf writes
 
 *Run mode*: one testlist entry in `testlists/efuse.toml`; groups `all`, `hosted`; `run_modes`
-`smoke`; `timeout_sec` 1800; tags `ci`; seed 1; tool Verilator (cocotb).
+`smoke`; `timeout_sec` 1800; tags `ci`; seed 1; args
+`+smc_efuse_hex=smc_efuse_map_read_test.hex`; tool Verilator (cocotb).
 
 *Randomization*: RAND-NONE: directed, every stimulus value is pinned by the entry and the sequence
 draws nothing from the seed.
@@ -32919,8 +32920,8 @@ draws nothing from the seed.
 *Test Coverage*:
 
 * The sweep reads HARNESS_LOCKS lo/hi, `JTAG_PUBLIC_IDENTITY`, `SMC_CONFIG`, `OCCP_TRANSPORT_TIMEOUT`, all nine `I2C_I3C_ID` entries, and SPARE[0:1] -- every region that has both a generated base address and a generated `*_READ_LOCK` bit, plus LOCKS itself.
-* readable words -- `efuse_preload_word_at(addr)` parses `hw/sys/smc/dv/assets/smc_efuse_default.hex` at run time and indexes it by `(addr - SMC_TOP_SMC_EFUSE_WRAP_SMC_EFUSE_MAP_BASE_ADDR)/4`, the same word ordering `efuse_bank_model.sv` uses. Regenerating the asset moves the expectation with it instead of leaving a stale literal asserting a false identity.
-* read-locked words -- `efuse_map_read_locked()` reads the `*_READ_LOCK` bit out of the *preloaded* `HARNESS_LOCKS` word using the generated bit position from `regs/gen/c/blocks/smc_efuse_map.h`; the RDL `LOCKS` description fixes the response of a read-locked read, SLVERR with `0xBADCAB1E`, and each read-locked row is graded on both; `lock[0] = 1` is "read-locked" (`architecture.adoc`).
+* readable words -- the leaf writes its own fuse image into the run directory: word 0 sets `jtag_public_identity_read_lock` alone, word 1 a reserved lock bit no fuse field uses, and every other word is non-zero and different from all others. Word `n` backs map address `base + 4*n`, so each of the 15 readable rows expects a word no other row has.
+* read-locked words -- `JTAG_PUBLIC_IDENTITY` is the one read-locked row; the RDL `HARNESS_LOCKS` description fixes the response of a read of a read-locked field, SLVERR with `0xBADCAB1E`, and the row is graded on both. It is counted apart from the content rows.
 
 *Test Procedure*:
 
@@ -32932,13 +32933,13 @@ Drive `smc_efuse_map_read_test_seq`. Each checker below is a named compare the D
 [cols="1,2",options="header",]
 |===
 |Checker |Description
-|`CHK-EFUSE-MAP-READ` |Named compare in `smc_efuse_map_read_test_seq.py`; the run fails if it mismatches
+|`CHK-EFUSE-MAP-READ` |Each of the 15 readable rows returns its own word of the image, all of them distinct and non-zero, and the read-locked row answers SLVERR with 0xBADCAB1E. A window stuck at one value, a row that aliases another, a row that reads 0 or a locked row that answers OKAY fails it
 |===
 
 
 *Pass Criteria*: `CHK-EFUSE-MAP-READ` hold after their compares. Enrolled in: `all`, `hosted`.
 
-*Scope limit*: None stated.
+*Scope limit*: Transport of sensed words only: the bank is the DV model, and fuse programming is not exercised. Two of the `SPARE` entries are read; `smc_efuse_map_layout_decode_test` reads every map word.
 '''''
 
 [[sec-088-smc_efuse_boundary_signals_test]]
@@ -44466,8 +44467,9 @@ i3c_cg_en is set and decodes again once it is cleared.
   answers OKAY, and whether the slot still equals its earlier pattern is measured and printed
   because the specification does not state it.
 * Other windows are unaffected (`memmap.adoc`): with `i3c_cg_en` set the GPIO interface and UART
-  reads answer OKAY and not 0xBADCAB1E; with only `i2c_cg_en` set `I3C0` `HCI_VERSION` answers OKAY
-  with 0x00000120.
+  reads answer OKAY and not 0xBADCAB1E, between a `CLOCK_GATE_CONTROL` readback of the set word and
+  an `I3C0` read that answers SLVERR; with only `i2c_cg_en` set, read back as well, `I3C0`
+  `HCI_VERSION` answers OKAY with 0x00000120.
 * Restore: after the first clear and after each of eight further set and clear cycles, all six
   instances answer OKAY with `HCI_VERSION` 0x00000120 (reset value from the I3C core's SystemRDL
   source), and a window read answers SLVERR after each set.
@@ -44497,8 +44499,9 @@ i3c_cg_en is set and decodes again once it is cleared.
   write of 0xFFFFFFFF to the gated slot. Expected response: SLVERR on each of the six writes. Then
   clear `i3c_cg_en`, read each slot requiring OKAY and print whether it equals its pattern; stamp
   GATED_WRITE_RETAINED.
-. Set `i3c_cg_en`, read the GPIO and UART probe registers requiring OKAY and not 0xBADCAB1E; clear
-  it; set only `i2c_cg_en` and read `I3C0` `HCI_VERSION` requiring OKAY 0x00000120; restore
+. Set `i3c_cg_en` and read it back, read the GPIO and UART probe registers requiring OKAY and not
+  0xBADCAB1E, then read `I3C0` `HCI_VERSION` requiring SLVERR with 0xBADCAB1E; clear the enable; set
+  only `i2c_cg_en`, read it back and read `I3C0` `HCI_VERSION` requiring OKAY 0x00000120; restore
   `CLOCK_GATE_CONTROL`; stamp OTHER_WINDOWS.
 . Set then clear `i3c_cg_en` and read `HCI_VERSION` of all six instances requiring OKAY 0x00000120;
   repeat set, one gated window read (SLVERR), clear and six `HCI_VERSION` reads for eight cycles;
@@ -44529,9 +44532,10 @@ all 30 window writes answer SLVERR, after the gate-clear DAT slot accesses answe
 |`CHK-I3C-GATED-WRITE-RETAINED` |The six DAT slot writes while gated answer SLVERR and every slot
 read after the gate is cleared answers OKAY; whether each value equals its earlier pattern is
 measured and printed without a compare.
-|`CHK-I3C-GATE-OTHER-WINDOWS` |With `i3c_cg_en` set the GPIO interface and UART reads answer OKAY
-and do not return 0xBADCAB1E, and with only `i2c_cg_en` set `I3C0` `HCI_VERSION` answers OKAY
-0x00000120.
+|`CHK-I3C-GATE-OTHER-WINDOWS` |With `i3c_cg_en` set and read back the GPIO interface and UART reads
+answer OKAY and do not return 0xBADCAB1E, and the `I3C0` read after them answers SLVERR with
+0xBADCAB1E, so a gate write that did not land fails it; with only `i2c_cg_en` set and read back
+`I3C0` `HCI_VERSION` answers OKAY 0x00000120.
 |`CHK-I3C-GATE-RESTORE-DECODE` |After the first clear and each of the eight further cycles every one
 of the six instances answers OKAY with `HCI_VERSION` 0x00000120, and a gated window read answers
 SLVERR after each set.
