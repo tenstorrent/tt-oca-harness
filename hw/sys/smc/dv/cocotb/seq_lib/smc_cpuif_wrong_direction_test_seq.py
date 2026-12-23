@@ -33,12 +33,17 @@ Some registers need care, and the card records each choice:
 
 * `RDATA`, `ACQDATA` (I2C) and `AVS_READBACK` pop a FIFO when read, so they are
   written but not read back; the FIFO level registers of the same block are
-  read either side instead and must not move. The FIFOs are empty at idle, so
-  that shows a write that added an entry and not one that popped.
+  read either side instead and must not move. The first level read must be that
+  of an empty FIFO: the RDL reset of `AVS_FIFOS_STATUS` (`avsbus_controller.rdl`:
+  occupied 0, vacant 8) and `TARGET_FIFO_STATUS`, and 0 in `HOST_FIFO_STATUS`,
+  which declares no reset and counts "from 0" (`i2c.rdl`). The compare then shows
+  a write that added an entry and not one that popped.
 * `TIMER_COUNT_LO` and `TIMER_COUNT_HI` are live halves of a count that only goes
   up, so equality before and after would not mean anything. The write flips the
-  top bit of the word read before it, and the word read after it may be higher
-  by the time that passed only, far less than the 2^31 the written word is away.
+  top bit of the word read before it, and the word read after it must have moved
+  up by less than 2^24, or not at all: nothing here starts the timer, so the count
+  can stand at 0. 2^24 is a bench bound; no document gives it. A write that
+  lands only in bits 30:0, or that clears a count already at 0, is not seen.
 * `LSR` and `MSR` clear their error bits and deltas on any read, so each is read
   once to settle those before the baseline the write is held against.
 * `TARGET_NACK_COUNT` clears when read. At idle it holds zero, so the read that
@@ -166,7 +171,7 @@ class smc_cpuif_wrong_direction_test_seq(SmcCsrSeq):
         super().__init__(name)
         self.writes_ignored = 0
         self.level_writes = 0
-        self.count_writes = 0
+        self.count_words: list[str] = []
         self.zero_writes = 0
         self.write_only_reads: list[str] = []
         self.okay_writes = 0
@@ -238,6 +243,13 @@ class smc_cpuif_wrong_direction_test_seq(SmcCsrSeq):
         elif check == _NO_READ:
             assert level is not None, f"{block}: {name} has no level register to watch"
             before = await self._read(f"{block}_{name}_LEVEL_BEFORE", level)
+            # HOST_FIFO_STATUS declares no reset; the contract then gives 0, its empty level.
+            empty = rdl_contract(level).reset_word
+            assert before == empty, (
+                f"{block}: the FIFO level register {level.split('/')[-1]} read 0x{before:x} "
+                f"before the write at {name}; an empty FIFO reads "
+                f"0x{empty:x}"
+            )
 
         if action == _WRITE_ZERO:
             data = 0
@@ -277,7 +289,7 @@ class smc_cpuif_wrong_direction_test_seq(SmcCsrSeq):
                 f"0x{after:x} after it, 0x{moved:x} higher; the count goes up by the time "
                 f"between the reads only, so the write changed it"
             )
-            self.count_writes += 1
+            self.count_words.append(f"{name} 0x{before:08x} -> 0x{after:08x}")
         if action == _WRITE_ZERO:
             self.zero_writes += 1
         else:
@@ -329,17 +341,17 @@ class smc_cpuif_wrong_direction_test_seq(SmcCsrSeq):
             "register blocks showed no effect, %d of them in the blocks memmap.adoc gives OKAY "
             "for and answered so -- each register that holds "
             "still at idle read the same before and after a write of the complement of what "
-            "it held, and %d live timer count halves went up by less than 0x%x across a write "
-            "that flips their top bit -- and no block's probe register moved; %d of the writes "
+            "it held, and the live timer count halves moved up by less than 2^24, or not at all, "
+            "across a write that flips their top bit (%s) -- and no block's probe register moved; %d of the writes "
             "are at FIFO data registers a read would pop, where only the FIFO level is "
-            "compared: the FIFO is empty, so an added entry shows and a pop does not; the %d "
+            "compared: it read as an empty FIFO first, so an added entry shows and a "
+            "pop does not; the %d "
             "write of zero at TARGET_ACK_CTRL, which carries nothing its fields could take, is "
             "not among them",
             self.writes_ignored,
             self.blocks_guarded,
             self.okay_writes,
-            self.count_writes,
-            _COUNT_MOVE_MAX,
+            ", ".join(self.count_words),
             self.level_writes,
             self.zero_writes,
         )

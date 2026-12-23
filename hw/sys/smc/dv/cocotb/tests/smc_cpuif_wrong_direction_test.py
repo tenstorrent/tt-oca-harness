@@ -3,10 +3,10 @@
 """Register blocks accessed in the direction their contract does not define.
 
 Writes at read-only registers, reads of write-only ones, and reads of the few
-registers no leaf reads, across eleven register blocks. Each write must take no
-effect, and answer OKAY where a document gives that response; each register no leaf reads must return its RDL
-reset, and each block's probe register must read the same value around its
-accesses. The answers no document gives are logged.
+registers no leaf reads, across eleven register blocks. Each write must show no
+effect, and answer OKAY where a document gives that response; each register no
+leaf reads must return its RDL reset, and each block's probe register must read
+the same value around its accesses. The answers no document gives are logged.
 """
 
 from __future__ import annotations
