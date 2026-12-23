@@ -8,12 +8,20 @@ DV-CARD: SMC_CG_P2_001 ANCHOR: smc_dma_cg_activity_test
 body() runs the activity steps and checkers, and ``_p2_extension``, called once
 at its end, runs the full-range hysteresis sweep {0,1,32,63,64} and the
 activity-reassert race. CG_HYSTERESIS_W is 6 (hw/sys/smc/doc/dma.adoc), so
-gap=64 exercises the field's own truncation (64 & 0x3F == 0) and its
-expectation is the truncated value 0.
+gap=64 exercises the field's own truncation (64 & 0x3F == 0) and is graded as
+the truncated value 0.
 
-Sweep gaps {0, 1, 32, 63, 64} plus seed extras are all driven and all exactly
-asserted; only {32, 63, 64} are booked as covered cells, and
-P2_LOW_BAND_EXCLUSION_REASON states why 0 and 1 are not.
+What the documents state about the hysteresis: hw/sys/smc/doc/clk_rst.adoc has a
+gate stop its clock "once the port has been idle for the programmed hysteresis".
+hw/sys/smc/doc/zeroer.adoc gives the full run condition of the zeroer register
+clock: it runs with a transaction in flight "and for `cg_hysteresis_i` idle cycles
+after it". One field, CLOCK_GATE_CONTROL.cg_hysteresis (smc_base_config.rdl), feeds
+that gate and the DMA gate. So after the activity ends the gated clock runs for
+exactly the programmed number of clk_smc_i cycles.
+
+Sweep gaps {0, 1, 32, 63, 64} plus seed extras are all driven and all compared;
+only {32, 63, 64} are booked as covered cells, and P2_LOW_BAND_EXCLUSION_REASON
+states why 0 and 1 are not.
 """
 
 from __future__ import annotations
@@ -24,7 +32,7 @@ import random
 from pathlib import Path
 
 import cocotb
-from cocotb.triggers import ClockCycles, RisingEdge, Timer
+from cocotb.triggers import ClockCycles, FallingEdge, ReadOnly, RisingEdge, Timer
 from cocotb.utils import get_sim_time
 from env.smc_sys_axi_agent import SmcSysAxiItem, SmcSysAxiOp
 
@@ -70,7 +78,7 @@ def _emit_p2_hyst_sweep_coverage_report(
     """Functional-coverage-report for SMC-CG-DMA-HYST.S1 required_cells.
 
     ``cells_hit`` must be derived from the sweep results (a cell is hit only
-    after its exact deassert-cycle compare PASSED), never restated from the
+    after its deassert-cycle compares PASSED), never restated from the
     required list -- otherwise the artifact records intent, not measurement
     ([EVIDENCE-TOKEN-CONDITIONAL]). ``cell_measurements`` carries the observed
     numbers behind each hit so the artifact is auditable on its own.
@@ -168,14 +176,14 @@ P2_REQUIRED_SWEEP_GAPS = (32, 63, 64)
 # or the `cells_hit` construction fails here.
 P2_GRADED_CELL_NAMES = ("hyst-gap=32", "hyst-gap=63", "hyst-gap=64")
 
-# The 0..8 hysteresis band is SWEPT at 0 and 1 and exactly asserted below, but
+# The 0..8 hysteresis band is SWEPT at 0 and 1 and compared below, but
 # it is NOT booked as covered by this testcase's coverage artifact: the
-# within-1-cycle hysteresis-scaling proof holds for 9..63 only. The two gaps
+# hysteresis-scaling proof holds for 9..63 only. The two gaps
 # stay as stimulus and as a fail-capable compare.
 P2_LOW_BAND_SWEEP_GAPS = (0, 1)
 P2_LOW_BAND_EXCLUSION_REASON = (
     "The 0..8 hysteresis band is UNPROVEN and must not be counted as covered "
-    "by any closure report. Swept and exactly asserted here, but not booked."
+    "by any closure report. Swept and compared here, but not booked."
 )
 
 P2_NUM_RANDOM_GAPS = 3
@@ -635,6 +643,24 @@ class smc_dma_cg_activity_test_seq(SmcCsrSeq):
                     f"(busy={busy}) -- clock-enable glitched during the race window"
                 )
 
+    @staticmethod
+    def _assert_delay_grows(measured: dict[str, tuple[int, int]]) -> None:
+        """Of any two measurements the larger field value gives the longer delay.
+
+        ``measured`` maps a label to (stored field value, delay). Two measurements of the same
+        field value are not compared with each other.
+        """
+        wrong = [
+            (low, high)
+            for low, (field_low, delay_low) in measured.items()
+            for high, (field_high, delay_high) in measured.items()
+            if field_low < field_high and delay_low >= delay_high
+        ]
+        assert not wrong, (
+            f"re-gate delay does not grow with the programmed hysteresis for {wrong}; "
+            f"(field, delay) measured {measured}"
+        )
+
     async def _race_trial(
         self,
         hyst_value: int,
@@ -767,14 +793,15 @@ class smc_dma_cg_activity_test_seq(SmcCsrSeq):
             label = f"gap={gap}(hyst_field={actual_hyst})"
             t0 = self._find_last_deassert(timeline, 0, label)
             observed = self._count_consecutive_edges(timeline, t0, label)
-            # One exact expectation for every gap, over-max included:
-            # CG_HYSTERESIS is a 6-bit field, so gap=64 truncates to
-            # `actual_hyst == 0`. The truncated value is the expectation, so a
-            # wrap or a clamp defect fails this cell.
+            # The first idle cycle is the first clk_smc_i rise that samples the
+            # activity input of the gate at 0, and that rise is counted as 1. Equality
+            # has no slack: one cycle more or fewer fails. CG_HYSTERESIS is a 6-bit
+            # field, so gap=64 truncates to `actual_hyst == 0`, and a gate that clamps
+            # it to a large value fails this compare.
             assert observed == actual_hyst, (
-                f"{label}: expected clock-enable deassert exactly "
-                f"{actual_hyst} cycles after the last activity de-assert, "
-                f"observed {observed}"
+                f"{label}: the gated clock ran for {observed} clk_smc_i cycles after the "
+                f"last activity de-assert, expected exactly the {actual_hyst} idle cycles "
+                f"programmed"
                 + (
                     f" (programmed gap {gap} truncates to {actual_hyst} in the "
                     f"6-bit CG_HYSTERESIS field)"
@@ -782,12 +809,14 @@ class smc_dma_cg_activity_test_seq(SmcCsrSeq):
                     else ""
                 )
             )
-            # Recorded ONLY after the exact compare passed above.
+            # Recorded ONLY after the compare passed above.
             sweep_results[gap] = (actual_hyst, observed)
+        # Implied by the equality above; an extra compare over the swept values.
+        self._assert_delay_grows({f"gap={g}": m for g, m in sweep_results.items()})
         missing_required = [g for g in P2_REQUIRED_SWEEP_GAPS if g not in sweep_results]
         assert not missing_required, f"sweep required cells not observed: {missing_required}"
         # Coverage artifact books the required_cells, and books a cell only
-        # from a measurement that passed its exact compare -- not from a
+        # from a measurement that passed its compares -- not from a
         # restatement of the required list. The 0..8 band is swept above but
         # excluded from the booking per P2_LOW_BAND_EXCLUSION_REASON.
         cells_hit = [f"hyst-gap={g}" for g in P2_REQUIRED_SWEEP_GAPS if g in sweep_results]
@@ -829,7 +858,11 @@ class smc_dma_cg_activity_test_seq(SmcCsrSeq):
         )
         assert race["final_countdown"] == race_hyst, (
             "post-clear countdown did not restart from the full window: "
-            f"expected {race_hyst}, observed {race['final_countdown']}"
+            f"exactly {race_hyst} expected, observed {race['final_countdown']}"
+        )
+        self._assert_delay_grows(
+            {f"gap={g}": m for g, m in sweep_results.items()}
+            | {"race": (race_hyst, race["final_countdown"])}
         )
         self._emit_chk(
             "CHK-DMA-HYST-RACE",
@@ -865,7 +898,7 @@ class smc_dma_cg_activity_test_seq(SmcCsrSeq):
         )
 
         # OBSERVED side: the cells actually booked by the sweep, each appended
-        # only after its exact deassert-cycle compare passed. EXPECTED side:
+        # only after its deassert-cycle compares passed. EXPECTED side:
         # the independent literal P2_GRADED_CELL_NAMES.
         sweep_fence = f"SWEEP-COMPLETE({len(cells_hit)}-cells)"
         assert cells_hit == list(P2_GRADED_CELL_NAMES), (
@@ -948,41 +981,47 @@ class smc_dma_cg_activity_test_seq(SmcCsrSeq):
         await self._wait_gated_off(HYST_CYCLES)
 
         # Concurrent: wait for first gated rising after start; also track busy.
-        state = {"busy_at": -1, "resume_at": -1, "smc": 0}
+        # Only CHANGELOG.md (#3516) states when this gate opens: "as soon as the DMA had work",
+        # without waiting for the busy hysteresis. The "bus-aware wakeup" of clk_rst.adoc is the
+        # frontend gate. So the first clk_smc_i rise that finds the DMA with work must already be
+        # a gated rise, and the DMA has work no later than its busy output rises. Work is
+        # sampled at the falling edge before each rise, where every signal of the cycle has
+        # settled, and the gated clock right after the rise.
+        cycles = {"n": 0, "work_at": -1, "resume_at": -1, "busy_at": -1}
 
         async def _monitor_frontend_resume() -> None:
             # The NEXT_ID read wakes the clock before the latched launch raises
             # busy, so keep sampling busy after the resume edge.
-            while (state["resume_at"] < 0 or state["busy_at"] < 0) and state[
-                "smc"
-            ] < RESUME_TIMEOUT_SMC * 8:
-                await RisingEdge(dut.clk_smc_i)
-                state["smc"] += 1
-                if state["busy_at"] < 0 and (
+            while min(cycles["work_at"], cycles["resume_at"], cycles["busy_at"]) < 0:
+                assert cycles["n"] < RESUME_TIMEOUT_SMC * 8, (
+                    f"DMA start: work, clock resume and DMA busy not all observed: {cycles}"
+                )
+                await FallingEdge(dut.clk_smc_i)
+                cycles["n"] += 1
+                if cycles["work_at"] < 0 and self._sample_bit("tb_dma_gater_busy") == 1:
+                    cycles["work_at"] = cycles["n"]
+                if cycles["busy_at"] < 0 and (
                     self._sample_bit("tb_dma_frontend_busy") == 1
                     or self._sample_bit("tb_dma_busy") == 1
                 ):
-                    state["busy_at"] = state["smc"]
-
-        async def _watch_gated_rise() -> None:
-            await RisingEdge(dut.tb_dma_gated_clk)
-            state["resume_at"] = state["smc"]
+                    cycles["busy_at"] = cycles["n"]
+                await RisingEdge(dut.clk_smc_i)
+                await ReadOnly()
+                if cycles["resume_at"] < 0 and self._sample_bit("tb_dma_gated_clk") == 1:
+                    cycles["resume_at"] = cycles["n"]
 
         mon = cocotb.start_soon(_monitor_frontend_resume())
-        rise = cocotb.start_soon(_watch_gated_rise())
         start_task_id = await self._start_dma()
-        # Wait until resume seen or timeout.
-        for _ in range(RESUME_TIMEOUT_SMC * 8):
-            if state["resume_at"] >= 0 and state["busy_at"] >= 0:
-                break
-            await RisingEdge(dut.clk_smc_i)
-        mon.kill()
-        rise.kill()
-        assert state["busy_at"] >= 0, "frontend/busy wakeup never observed after DMA start"
-        assert state["resume_at"] >= 0, "gated clock did not resume after frontend wakeup"
-        resume_after_busy = max(0, state["resume_at"] - state["busy_at"])
-        assert resume_after_busy <= 1, (
-            f"resume not within 1 cycle of frontend wakeup: delta={resume_after_busy}"
+        await mon
+        lost_cycles = cycles["resume_at"] - cycles["work_at"]
+        assert lost_cycles == 0, (
+            f"the gated clock resumed {lost_cycles} clk_smc_i cycle(s) after the first rise that "
+            f"found the DMA with work: {cycles}"
+        )
+        # The reference itself must not be late: a work signal that follows the busy output would
+        # hide a gate that opens late.
+        assert cycles["work_at"] <= cycles["busy_at"], (
+            f"the activity input of the clock gate rose after the DMA busy output: {cycles}"
         )
         # One edge of slack covers clk_smc_i/gated-clk phase alignment at the
         # window boundary; a looser bound is also met by a clock resuming at
@@ -995,8 +1034,9 @@ class smc_dma_cg_activity_test_seq(SmcCsrSeq):
         )
         self._emit_chk(
             "CHK-DMA-WAKEUP-FRONTEND",
-            f"CHK-DMA-WAKEUP-FRONTEND: resume_cyc={resume_after_busy} "
-            f"(bound 1) then edges={edges}/{wakeup_window} free-running "
+            f"CHK-DMA-WAKEUP-FRONTEND: from a stopped clock, cycles lost between the DMA having "
+            f"work and the gated clock={lost_cycles} (DMA busy "
+            f"{cycles['busy_at'] - cycles['work_at']} cycles later) then edges={edges}/{wakeup_window} free-running "
             f"start_id={start_task_id}",
         )
         self._mark_fence("frontend-wakeup-observed")
