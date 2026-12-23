@@ -474,6 +474,24 @@ async def test_2_7_3_pointer_fault_detection(dut):
         level=f"{level}->{level_after}",
     )
 
+    rptr = int(dut.fifo_rptr.value)
+    pointer_error = int(dut.fifo_pointer_error.value)
+    await fifo_pop(tb)
+    level_popped = int(dut.fifo_level.value)
+    rptr_popped = int(dut.fifo_rptr.value)
+    chk(
+        "FIFO-PTR-FAULT-READ",
+        level_after > 0
+        and pointer_error == 1
+        and level_popped == level_after
+        and rptr_popped == rptr,
+        "a pop from a non-empty FIFO with pointer_error_o set leaves the level and the read "
+        "pointer unchanged (entropy_fifo.sv pop_i and pointer_error_o: pops are blocked while set)",
+        pointer_error=pointer_error,
+        level=f"{level_after}->{level_popped}",
+        rptr=f"{rptr}->{rptr_popped}",
+    )
+
 
 @cocotb.test()
 async def test_2_7_4_parity_fault_security_alert(dut):
