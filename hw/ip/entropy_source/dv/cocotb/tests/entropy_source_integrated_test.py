@@ -55,8 +55,8 @@ SAMPLE_CLOCK_SELECT = 16
 UNLISTED_SELECT = 12
 # DECORRELATOR_MASK values for the bit-order legs of the bypass packing case. A stuck-1 lane byte
 # reads as the mask (architecture.adoc, Noise Generation and Decorrelation). Across these masks
-# every byte bit has its own non-zero on/off pattern, so moving, merging or dropping any bit
-# inside a byte changes a leg's words.
+# every byte bit has its own non-zero on/off pattern, so moving or dropping any bit inside a
+# byte changes a leg's words.
 BIT_ORDER_MASKS = (0x0F, 0x33, 0x55, 0x80)
 
 
