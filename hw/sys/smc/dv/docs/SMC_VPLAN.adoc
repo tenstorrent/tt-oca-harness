@@ -35559,6 +35559,9 @@ The `supplementary_shadow_regs_o` port is not connected on the bench and is not 
 error response of the window before the sense completes is not exercised. The fuse bank is a model
 that keeps its content over every reset, so the re-sense grades the controller, not the retention
 of real fuses.
+A bit that keeps its old value over the re-sense is not seen where that value already equals the
+fuse: about half of the bits of words 64 and 96, depending on the seed, and a programmed bit
+whose shadow already held 1.
 
 '''''
 [[sec-557-smc_efuse_security_disable_bypass_test]]
