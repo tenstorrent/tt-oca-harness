@@ -1068,11 +1068,18 @@ Observation probe groups:
   the word the whitener accepts into its SHA-256 block
   (`u_sha256_whitener.sha_fifo_valid && sha_fifo_ready`) and that word
   (`u_sha256_whitener.sha_fifo_data.data`). Monitor only: read-only copies of
-  DUT nets that drive nothing and add no force. User: `SepDrbgScoreboard`
+  DUT nets that drive nothing and add no force. Users: `SepDrbgScoreboard`
   CHK2_sha, which runs SHA-256 (FIPS 180-4) on each 16 accepted words and grades
   the DUT conditioned words against the digest words
   (`hw/ip/entropy_source/doc/architecture.adoc`, SHA-256 Whitening); also
-  `_frame_biw` (the strobe only). No register exposes the whitener input in
+  `_frame_biw` (the strobe only). Users of the strobe only:
+  `sep_esrc_conditioning_matrix_rand_test` (CHK-COND-SHA,
+  CHK-COND-SHA-STATUS-READS, CHK-COND-CTRL-CELL),
+  `sep_esrc_health_pattern_rand_test` (CHK-HT-PRESHA),
+  `sep_esrc_startup_gate_rand_test` (CTRL-BOOT-TAPS, CHK-BOOT-BAD,
+  CHK-BOOT-TRANSIENT), `sep_rom_entropy_lock_order_test`
+  (CTRL-ESRC-GATE-LIVE, CHK-FIPS-LOCK-AFTER-HEALTH) and the stall report of
+  `sep_base_test` (log only). No register exposes the whitener input in
   every mode, so there is no frontdoor alternative; `BIW_OBS_RDATA` holds only
   the first 64 post-boot words, and only while the access gate is open.
 * ESRC decorrelator chain tap (`esrc_decor_sr_o[347:0]`): the 29-stage chain
@@ -1094,7 +1101,9 @@ Observation probe groups:
   once. Users: the ESRC conditioning entry
   of the crypto and entropy area (the lane enable clock of the period walk, and
   the clock of the held state in CHK-COND-LANES-OFF: the first clock the tap
-  reads 0), and
+  reads 0; the lane state of CTRL-COND-CLKDIV-CSR and CTRL-COND-DIV-HOLD),
+  `sep_rom_entropy_health_fail_terminal_test` (CTRL-NOISE-ZERO-WHOLE-RUN), the
+  stall report of `sep_base_test` (log only), and
   `SepDrbgScoreboard`, which compares it with the `RING_OSC_ENABLE.ENABLE`
   readback twice in every entropy bring-up, with the generators off (0) and on
   (0xFFF) (CHK-CHK1-RO-ENABLE).
