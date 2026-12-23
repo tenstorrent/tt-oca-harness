@@ -6,6 +6,11 @@ Spec sources: memmap.adoc Address Space Organization; the generated component ma
 (regs/gen/adoc/memory_map.adoc, regs/gen/py/smc_memory_map.py) Past Extent column;
 smc.rdl ocah_gap_resp; smc_base_config.rdl REGION_SIZE, LOCAL_BASE, GLOBAL_BASE,
 CLOCK_GATE_CONTROL; filter_ctrl.rdl reset words.
+
+Every seed walks the four access sizes on both inbound ports at every row, gap and outside
+class; the seed draws the offset, the read/write order and the walk order. A walked cell is a
+probed one, not always a compared one: past the extent of a row inside the window only the 4-byte
+answers are compared, and the 1-, 2- and 8-byte answers are printed.
 """
 
 from __future__ import annotations
@@ -64,6 +69,9 @@ FUSE_WAIT_BOUND_SMC_CYCLES = 200_000
 SIZES = (1, 2, 4, 8)
 PORTS = ("SEP", "SYS")
 ORDERS = ("RW", "WR")
+# The cells walked at every row, gap and outside class.
+SIZE_PORTS = tuple((size, port) for size in SIZES for port in PORTS)
+OUTSIDE_CLASSES = 8
 
 GLOBAL_BASE_REG = smc_addr("SMC_TOP_SMC_BASE_CONFIG_GLOBAL_BASE_BASE_ADDR")
 LOCAL_BASE_REG = smc_addr("SMC_TOP_SMC_BASE_CONFIG_LOCAL_BASE_BASE_ADDR")
@@ -112,13 +120,14 @@ def _unit(row: dict) -> str:
 
 
 class _Cell:
-    """One drawn probe point: a read and a write of ``size`` bytes at ``addr``."""
+    """One probe point of the walk: a read and a write of ``size`` bytes at ``addr``."""
 
     def __init__(self, kind, name, addr, size, port, order, inside, compare_data):
         self.want_rresp = AXI_RESP_DECERR
         self.want_bresp = AXI_RESP_DECERR
         self.kind = kind
         self.name = name
+        self.unit = name.rsplit(".", 1)[0]
         self.addr = addr
         self.size = size
         self.port = port
@@ -134,7 +143,7 @@ class _Cell:
 
 
 class smc_map_row_response_matrix_test_seq(SmcCsrSeq):
-    """Walk every past-extent row, every gap and every outside class with seeded points."""
+    """Walk every size and port at every past-extent row, gap and outside class."""
 
     def __init__(self, name: str = "smc_map_row_response_matrix_test_seq", *, seed: int) -> None:
         super().__init__(name)
@@ -145,7 +154,12 @@ class smc_map_row_response_matrix_test_seq(SmcCsrSeq):
         self.fuse_state = "not waited"
         self.walk_accesses = 0
         self.expected_walk = 0
-        self.visited: dict[str, set[str]] = {"ROW": set(), "GAP": set(), "OUT": set()}
+        # Per step the (row, gap or class; AxSIZE; port) cells the walk has probed.
+        self.visited: dict[str, set[tuple[str, int, str]]] = {
+            "ROW": set(),
+            "GAP": set(),
+            "OUT": set(),
+        }
         self.row_cells: list[_Cell] = []
         self.gap_cells: list[_Cell] = []
         self.out_cells: list[_Cell] = []
@@ -288,9 +302,8 @@ class smc_map_row_response_matrix_test_seq(SmcCsrSeq):
         )
         self.gaps = gaps
 
-    def _cell(self, kind, name, first, last, size, inside, port=None) -> _Cell:
+    def _cell(self, kind, name, first, last, size, inside, port) -> _Cell:
         addr = self._draw_point(first, last, size)
-        port = port if port is not None else self.rng.choice(PORTS)
         order = self.rng.choice(ORDERS)
         compare_data = inside and size == 4
         return _Cell(kind, name, addr, size, port, order, inside, compare_data)
@@ -301,18 +314,16 @@ class smc_map_row_response_matrix_test_seq(SmcCsrSeq):
             last = row["end"]
             unit = _unit(row)
             inside = unit not in PAST_ROWS_BEYOND
-            pinned = self._cell("ROW", f"{unit}.4B", first, last, 4, inside)
-            size = self.rng.choice(SIZES)
-            drawn = self._cell("ROW", f"{unit}.{size}B", first, last, size, inside, pinned.port)
-            for cell in (pinned, drawn):
+            for size, port in SIZE_PORTS:
+                cell = self._cell("ROW", f"{unit}.{size}B", first, last, size, inside, port)
                 cell.want_rresp = _RESP_CODES[row["past_response"]["rresp"]]
                 cell.want_bresp = _RESP_CODES[row["past_response"]["bresp"]]
-            self.row_cells += [pinned, drawn]
+                self.row_cells.append(cell)
         for name, first, last, inside in self.gaps:
-            pinned = self._cell("GAP", f"{name}.4B", first, last, 4, inside)
-            size = self.rng.choice(SIZES)
-            drawn = self._cell("GAP", f"{name}.{size}B", first, last, size, inside)
-            self.gap_cells += [pinned, drawn]
+            for size, port in SIZE_PORTS:
+                self.gap_cells.append(
+                    self._cell("GAP", f"{name}.{size}B", first, last, size, inside, port)
+                )
         classes = (
             ("BELOW_BOTH", 0, GLOBAL_BASE_RESET - 1),
             ("BETWEEN", GLOBAL_BASE_RESET + REMAP_END_OFFSET, LOCAL_BASE_RESET - 1),
@@ -329,14 +340,15 @@ class smc_map_row_response_matrix_test_seq(SmcCsrSeq):
             f"REGION_SIZE 0x{self.region_size:x} is not the M-mode region offset "
             f"0x{MMODE_OFFSET:x}, so BASE + REGION_SIZE is not its first word"
         )
-        for port in PORTS:
+        assert len(classes) + len(pinned_classes) == OUTSIDE_CLASSES
+        for size, port in SIZE_PORTS:
             for name, first, last in classes:
-                size = self.rng.choice(SIZES)
-                self.out_cells.append(self._cell("OUT", name, first, last, size, False, port))
-            for name, addr in pinned_classes:
-                size = self.rng.choice(SIZES)
                 self.out_cells.append(
-                    self._cell("OUT", name, addr, addr + size - 1, size, False, port)
+                    self._cell("OUT", f"{name}.{size}B", first, last, size, False, port)
+                )
+            for name, addr in pinned_classes:
+                self.out_cells.append(
+                    self._cell("OUT", f"{name}.{size}B", addr, addr + size - 1, size, False, port)
                 )
         for cells in (self.row_cells, self.gap_cells, self.out_cells):
             self.rng.shuffle(cells)
@@ -411,12 +423,22 @@ class smc_map_row_response_matrix_test_seq(SmcCsrSeq):
         self._build_tables()
         return self.cg_text
 
+    def _visit(self, cell: _Cell) -> None:
+        self.visited[cell.kind].add((cell.unit, cell.size, cell.port))
+
+    def _require_walked(self, kind: str, units: list[str]) -> None:
+        """Every one of ``units`` was probed at every size on both ports, and nothing else."""
+        want = {(unit, size, port) for unit in units for size, port in SIZE_PORTS}
+        got = self.visited[kind]
+        assert got == want, (
+            f"{kind} walk: not probed {sorted(want - got)}, unexpected {sorted(got - want)}"
+        )
+
     async def _s3_rows(self) -> str:
         parts = []
         printed = []
         for cell in self.row_cells:
-            unit = cell.name.split(".", 1)[0]
-            row = next(r for r in self.past_rows if _unit(r) == unit)
+            row = next(r for r in self.past_rows if _unit(r) == cell.unit)
             if cell.inside and cell.size != 4:
                 await self._probe(cell, compare_resp=False)
                 printed.append(
@@ -434,13 +456,12 @@ class smc_map_row_response_matrix_test_seq(SmcCsrSeq):
                     )
                 else:
                     parts.append(f"{cell.drawn()} {want} rdata=0x{cell.rdata:x} printed")
-            self.visited["ROW"].add(unit)
-        assert len(self.visited["ROW"]) == len(self.past_rows), (
-            f"{len(self.visited['ROW'])} rows visited, the map states {len(self.past_rows)}"
-        )
+            self._visit(cell)
+        self._require_walked("ROW", [_unit(r) for r in self.past_rows])
         return (
-            f"{len(self.visited['ROW'])} rows visited ({self.n_past_inside} inside the window, "
-            f"{len(PAST_ROWS_BEYOND)} beyond BASE + REGION_SIZE); compared drawn="
+            f"{len(self.past_rows)} rows visited ({self.n_past_inside} inside the window, "
+            f"{len(PAST_ROWS_BEYOND)} beyond BASE + REGION_SIZE), each with a point of "
+            f"{', '.join(str(n) for n in SIZES)} bytes on SEP_IN and on SYS_IN; compared drawn="
             + "; ".join(parts)
             + "; printed, not compared drawn="
             + ("; ".join(printed) if printed else "none")
@@ -458,19 +479,26 @@ class smc_map_row_response_matrix_test_seq(SmcCsrSeq):
                 parts.append(
                     f"{cell.drawn()} DECERR/DECERR ({where}) rdata=0x{cell.rdata:x} printed"
                 )
-            self.visited["GAP"].add(cell.name.rsplit(".", 1)[0])
-        want = len(self.gaps)
-        assert len(self.visited["GAP"]) == want, f"{len(self.visited['GAP'])} gaps visited"
-        return f"{want} gaps visited; drawn=" + "; ".join(parts)
+            self._visit(cell)
+        self._require_walked("GAP", [g[0] for g in self.gaps])
+        return (
+            f"{len(self.gaps)} gaps visited, each with a point of every size on both ports; drawn="
+            + "; ".join(parts)
+        )
 
     async def _s5_outside(self) -> str:
         parts = []
         for cell in self.out_cells:
             await self._probe(cell, compare_resp=True)
             parts.append(f"{cell.drawn()} DECERR/DECERR rdata=0x{cell.rdata:x} printed")
-            self.visited["OUT"].add(f"{cell.name}:{cell.port}")
-        assert len(self.visited["OUT"]) == 16, f"{len(self.visited['OUT'])} outside cells"
-        return "8 outside classes on SEP_IN and SYS_IN all DECERR; drawn=" + "; ".join(parts)
+            self._visit(cell)
+        outside = {c.unit for c in self.out_cells}
+        assert len(outside) == OUTSIDE_CLASSES, f"outside classes {sorted(outside)}"
+        self._require_walked("OUT", sorted(outside))
+        return (
+            f"{OUTSIDE_CLASSES} outside classes on SEP_IN and SYS_IN at every size all DECERR; "
+            "drawn=" + "; ".join(parts)
+        )
 
     async def _s6_restore(self) -> None:
         for label, addr, want in (
@@ -541,18 +569,21 @@ class smc_map_row_response_matrix_test_seq(SmcCsrSeq):
         stamp_of = dict(self._stamps)
         for (chk_id, when), (_, step) in zip(self._chk_marks, _CHECKERS):
             assert when >= stamp_of[step], f"{chk_id} printed before its step {step} stamp"
-        assert len(self.visited["ROW"]) == len(self.past_rows)
-        assert len(self.visited["GAP"]) == len(self.gaps)
-        assert len(self.visited["OUT"]) == 16
+        cells = len(SIZE_PORTS)
+        assert len(self.visited["ROW"]) == cells * len(self.past_rows)
+        assert len(self.visited["GAP"]) == cells * len(self.gaps)
+        assert len(self.visited["OUT"]) == cells * OUTSIDE_CLASSES
         assert self.walk_accesses == self.expected_walk
         cocotb.log.info(
             "CHK-NONVAC: ordered fence SETUP<PAST_EXTENT<GAPS<OUTSIDE<RESTORE; checker "
-            "lines %s; rows %d, gaps %d, outside cells %d visited; walk accesses %d == %d; "
+            "lines %s; row cells %d, gap cells %d, outside cells %d visited (%d size and port cells "
+            "each); walk accesses %d == %d; "
             "stamps %s",
             ",".join(chk_ids),
             len(self.visited["ROW"]),
             len(self.visited["GAP"]),
             len(self.visited["OUT"]),
+            cells,
             self.walk_accesses,
             self.expected_walk,
             ",".join(f"{s}={t}" for s, t in self._stamps),

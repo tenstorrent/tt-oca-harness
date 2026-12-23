@@ -24,7 +24,7 @@ REQUIRED = (
 
 @pyuvm.test()
 class smc_sys_out_error_inject_rand_test(smc_base_test):
-    """Eight drawn passes of one-shot SYS_OUT errors, each followed by an OKAY recovery."""
+    """One-shot SYS_OUT errors over every manager, code and position, each with an OKAY recovery."""
 
     required_evidence = REQUIRED
     min_evidence = len(REQUIRED)
