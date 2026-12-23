@@ -2842,8 +2842,8 @@ The lock is *soft*: it is a bit in the LOCKS shadow register, not a burned fuse,
 on reset and is re-established by the ROM on every boot. It constrains post-ROM software
 within the boot that set it — it is not a permanent device state.
 
-The ROM reads LOCKS first and writes it only when one of the six bits is clear, so a part
-whose lock bits are fused needs no write. Secure test mode (`SECURE_TM=1`) blocks every
+The ROM reads LOCKS twice and skips the write only when both reads show all six bits set, so a
+part whose lock bits are fused needs no write. Secure test mode (`SECURE_TM=1`) blocks every
 update to LOCKS (SEP Test Mode Entry, "Protection While Active"), and the eFuse controller
 completes the blocked write with a bus error, which the SEP core takes as an NMI. Secure test
 mode does not lift the read locks, so a clear bit would leave its secret readable by
