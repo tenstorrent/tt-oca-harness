@@ -16,7 +16,7 @@ ports) may change in any release; the notes list what an adopter must change.
   register. Such a write is the unstrobed half of an 8-byte write that
   selects only one 32-bit register. These bridges answered it with SLVERR,
   set the block bit of `PERIPH_BUS_ERR_STATUS` or
-  `DMA_BUS_ERR_STATUS.reg_path_err`, and raised the bus-error interrupt.
+  `DMA_BUS_ERR_STATUS.reg_path_err`, and raised the bus-error interrupt (#4426).
 
 ## [0.8.1] - 2026-12-23 (Beta)
 
