@@ -2899,7 +2899,7 @@ Drive `smc_avsbus_clock_config_proxy_test_seq`. Each checker below is a named co
 
 *Source Module*: `smc_avsbus_sanity_test`
 
-*BFM / Model*: ocah_axi_vip (AXI)
+*BFM / Model*: ocah_axi_vip (AXI); a bit-level AVSBus slave responder on the sdata pad
 
 *Run mode*: one testlist entry in `testlists/power.toml`; groups `all`, `hosted`; `run_modes`
 `smoke`; `timeout_sec` 1800; tags `ci`; seed 1; tool Verilator (cocotb).
@@ -2923,7 +2923,8 @@ Drive `smc_sideband_protocol_smoke_test_seq`, which `cocotb/tests/smc_avsbus_san
 [cols="1,2",options="header",]
 |===
 |Checker |Description
-|`CHK-AVS-DEBUG-READBACK-NONDESTRUCTIVE` |Named compare in `smc_sideband_protocol_smoke_test_seq.py`; the run fails if it mismatches
+|`CHK-AVS-DEBUG-READBACK-EMPTY` |With the readback FIFO empty, `AVS_DEBUG_READBACK` reads 0xFFFFFFFF twice (`architecture.adoc`, Response Inspection) and `AVS_INTERRUPT` stays 0; fails on another word or a raised `READBACK_UNDERFLOW_INT`
+|`CHK-AVS-DEBUG-READBACK-NONDESTRUCTIVE` |With two different replies in the readback FIFO, two `AVS_DEBUG_READBACK` reads return the first and `AVS_FIFOS_STATUS` still counts 2; `AVS_READBACK` returns that word (count 1), the debug register shows the second, and the second pop empties the FIFO (count 0), after which the debug register reads 0xFFFFFFFF. Fails on a debug read that pops, a word that differs from the reply sent, or a count off 2, 1, 0
 |`CHK-AVS-FIFOS-STATUS` |`AVS_FIFOS_STATUS` reads OKAY over SEP_IN with rdata equal to the empty-FIFO word from the generated `avsbus_controller.h` (`smc_sideband_protocol_smoke_test_seq.py`); the scoreboard fails the run on a mismatch
 |`CHK-AVS-INTERRUPT-MASK` |Named compare in `smc_sideband_protocol_smoke_test_seq.py`; the run fails if it mismatches
 |`CHK-AVS-INTERRUPT-W1C` |Named compare in `smc_sideband_protocol_smoke_test_seq.py`; the run fails if it mismatches
@@ -2935,7 +2936,7 @@ Drive `smc_sideband_protocol_smoke_test_seq`, which `cocotb/tests/smc_avsbus_san
 |===
 
 
-*Pass Criteria*: `CHK-AVS-DEBUG-READBACK-NONDESTRUCTIVE`, `CHK-AVS-FIFOS-STATUS`, `CHK-AVS-INTERRUPT-MASK`, `CHK-AVS-INTERRUPT-W1C`, `CHK-AVS-NORMAL-STATUS`, `CHK-AVS-READBACK-EMPTY-FIFO-READ` (and 3 more) hold after their compares. Enrolled in: `all`, `hosted`.
+*Pass Criteria*: `CHK-AVS-DEBUG-READBACK-NONDESTRUCTIVE`, `CHK-AVS-FIFOS-STATUS`, `CHK-AVS-INTERRUPT-MASK`, `CHK-AVS-INTERRUPT-W1C`, `CHK-AVS-NORMAL-STATUS`, `CHK-AVS-READBACK-EMPTY-FIFO-READ` (and 4 more) hold after their compares. Enrolled in: `all`, `hosted`.
 
 *Scope limit*: None stated.
 '''''
@@ -3145,7 +3146,7 @@ pad-level OCTS checker, so nothing credits it with OCTS coverage; the OCTS sync 
 
 *Source Module*: `smc_sideband_protocol_smoke_test`
 
-*BFM / Model*: ocah_axi_vip (AXI)
+*BFM / Model*: ocah_axi_vip (AXI); a bit-level AVSBus slave responder on the sdata pad
 
 *Run mode*: one testlist entry in `testlists/power.toml`; groups `all`, `hosted`; `run_modes`
 `smoke`; `timeout_sec` 1800; tags `ci`; seed 1; tool Verilator (cocotb).
@@ -3157,8 +3158,9 @@ draws nothing from the seed.
 
 *Test Coverage*:
 
-* a read that touches the readback pointer raises that flag, and
-* a read that does not, leaves it clear.
+* Status, interrupt and mask registers at their idle and reset words, and the interrupt clear.
+* `architecture.adoc` (Response Inspection): "`AVS_DEBUG_READBACK` mirrors the top of the FIFO without advancing it, and reads 0xFFFFFFFF when the FIFO is empty." With the FIFO empty the register reads that word twice and raises nothing, and an `AVS_READBACK` read then returns 0 with an error response and raises exactly `READBACK_UNDERFLOW_INT`.
+* A bit-level responder on sdata answers two commands with two different good replies. Two debug reads show the first with the FIFO count still 2, and two pops return both in order.
 
 *Test Procedure*:
 
@@ -3170,7 +3172,8 @@ Drive `smc_sideband_protocol_smoke_test_seq`. Each checker below is a named comp
 [cols="1,2",options="header",]
 |===
 |Checker |Description
-|`CHK-AVS-DEBUG-READBACK-NONDESTRUCTIVE` |Named compare in `smc_sideband_protocol_smoke_test_seq.py`; the run fails if it mismatches
+|`CHK-AVS-DEBUG-READBACK-EMPTY` |With the readback FIFO empty, `AVS_DEBUG_READBACK` reads 0xFFFFFFFF twice (`architecture.adoc`, Response Inspection) and `AVS_INTERRUPT` stays 0; fails on another word or a raised `READBACK_UNDERFLOW_INT`
+|`CHK-AVS-DEBUG-READBACK-NONDESTRUCTIVE` |With two different replies in the readback FIFO, two `AVS_DEBUG_READBACK` reads return the first and `AVS_FIFOS_STATUS` still counts 2; `AVS_READBACK` returns that word (count 1), the debug register shows the second, and the second pop empties the FIFO (count 0), after which the debug register reads 0xFFFFFFFF. Fails on a debug read that pops, a word that differs from the reply sent, or a count off 2, 1, 0
 |`CHK-AVS-FIFOS-STATUS` |`AVS_FIFOS_STATUS` reads OKAY over SEP_IN with rdata equal to the empty-FIFO word from the generated `avsbus_controller.h` (`smc_sideband_protocol_smoke_test_seq.py`); the scoreboard fails the run on a mismatch
 |`CHK-AVS-INTERRUPT-MASK` |Named compare in `smc_sideband_protocol_smoke_test_seq.py`; the run fails if it mismatches
 |`CHK-AVS-INTERRUPT-W1C` |Named compare in `smc_sideband_protocol_smoke_test_seq.py`; the run fails if it mismatches
@@ -3181,7 +3184,7 @@ Drive `smc_sideband_protocol_smoke_test_seq`. Each checker below is a named comp
 |===
 
 
-*Pass Criteria*: `CHK-AVS-DEBUG-READBACK-NONDESTRUCTIVE`, `CHK-AVS-FIFOS-STATUS`, `CHK-AVS-INTERRUPT-MASK`, `CHK-AVS-INTERRUPT-W1C`, `CHK-AVS-NORMAL-STATUS`, `CHK-AVS-READBACK-EMPTY-FIFO-READ` (and 2 more) hold after their compares. Enrolled in: `all`, `hosted`.
+*Pass Criteria*: `CHK-AVS-DEBUG-READBACK-NONDESTRUCTIVE`, `CHK-AVS-FIFOS-STATUS`, `CHK-AVS-INTERRUPT-MASK`, `CHK-AVS-INTERRUPT-W1C`, `CHK-AVS-NORMAL-STATUS`, `CHK-AVS-READBACK-EMPTY-FIFO-READ` (and 3 more) hold after their compares. Enrolled in: `all`, `hosted`.
 
 *Scope limit*: None stated.
 '''''

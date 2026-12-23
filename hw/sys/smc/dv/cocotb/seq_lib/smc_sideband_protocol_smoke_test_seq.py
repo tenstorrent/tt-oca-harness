@@ -9,40 +9,41 @@ the post-reset idle state -- never from the RTL.
 
 AVS_DEBUG_READBACK non-destructiveness
 ---------------------------------------------------------
-``avsbus_controller.rdl`` declares AVS_DEBUG_READBACK a mirror of AVS_READBACK
-whose read "does NOT affect the AVS readback fifo pointer", and
-``hw/ip/avsbus_controller/doc/memmap.adoc`` says it "returns the same data
-without popping". Comparing two AVS_DEBUG_READBACK reads to each other proves
-nothing on its own -- with the readback FIFO empty the two words are the same
-constant whatever the pointer does. The observable that *does* discriminate is
-``AVS_INTERRUPT.READBACK_UNDERFLOW_INT``, which ``avsbus_controller.rdl``
-defines as "an APB read on the AVS_READBACK reg occurred when the readback fifo
-was empty". So with the FIFO empty:
+``hw/ip/avsbus_controller/doc/architecture.adoc`` "Response Inspection":
+"`AVS_DEBUG_READBACK` mirrors the top of the FIFO without advancing it, and
+reads 0xFFFFFFFF when the FIFO is empty." Both halves are graded.
 
-* a read that touches the readback pointer raises that flag, and
-* a read that does not, leaves it clear.
-
-This sequence therefore asserts the property against its contrast:
-``AVS_INTERRUPT == 0`` before and after the AVS_DEBUG_READBACK pair (nothing
-touched the pointer), then the AVS_READBACK read -- the register the RDL
-documents as pointer-advancing -- must raise exactly
-READBACK_UNDERFLOW_INT. That second leg is the positive control: it shows the
-flag can reach 1 on this DUT over this path, so the two ``== 0`` compares are
-live measurements rather than a stuck-at-0 pass. The AVS_DEBUG_READBACK data
-word itself is still NOT compared against a constant: the RDL reset
-(0xFFFFFFFF) is overridden by the hw=w driver and the empty-FIFO sentinel the
-DUT returns exists only in the RTL, so adopting it would be an RTL-transcribed
-expectation.
+* Empty FIFO: two debug reads return 0xFFFFFFFF and leave
+  ``AVS_INTERRUPT.READBACK_UNDERFLOW_INT`` clear. The AVS_READBACK read that
+  follows must raise exactly that flag, so its staying clear is a measurement.
+* Two replies in the FIFO: a bit-level responder answers two commands with two
+  different words. Two debug reads return the first word and the FIFO still
+  counts two replies; AVS_READBACK then returns that first word, the count
+  drops to one, the debug register shows the second word, and the second pop
+  empties the FIFO, after which the debug register reads 0xFFFFFFFF again. A
+  debug read that popped would lose a reply and fail the count and the pop.
 """
 
 from __future__ import annotations
 
 import cocotb
+from cocotb.triggers import ClockCycles
 
 # ``_REPO`` / ``_field_mask`` come from the authoritative-map module:
 # it is the single place that knows the repo layout and how to read a generated
 # PeakRDL C header, and AVSBus has no ``smc_addr_map`` accessor of its own.
 from .smc_addr_map import _REPO, _field_mask, smc_addr
+from .smc_avsbus_protocol_utils import (
+    AVS_CMD,
+    CMD_TYPE_READ,
+    RB_FIFO_OCCUPIED_BM,
+    RB_FIFO_OCCUPIED_BP,
+    READ_CMD_DATA,
+    build_avs_cmd,
+    crc3,
+    fifo_field,
+)
+from .smc_avsbus_slave_reply_test_seq import ACK_GOOD, CLEAR_ALL, AvsReplyDriver, reply
 from .smc_csr_seq_utils import SmcCsrSeq
 
 _AVSBUS_H = _REPO / "hw" / "ip" / "avsbus_controller" / "regs" / "gen" / "c" / "avsbus_controller.h"
@@ -119,6 +120,33 @@ AVS_FIFOS_STATUS_EMPTY = (
     )
 )
 
+# architecture.adoc "Response Inspection": the word AVS_DEBUG_READBACK reads
+# while the readback FIFO is empty.
+AVS_DEBUG_READBACK_EMPTY = 0xFFFFFFFF
+
+
+def _good_reply(status: int, data: int) -> int:
+    """A valid slave subframe with acknowledge 0 and its CRC-3."""
+    word = reply(ACK_GOOD, status, data)
+    return word | crc3(word)
+
+
+# Two commands and the two different replies the responder gives them.
+LOADED_COMMANDS = (
+    build_avs_cmd(CMD_TYPE_READ, 0, 0x0, 0x3, READ_CMD_DATA),
+    build_avs_cmd(CMD_TYPE_READ, 0, 0xE, 0x5, READ_CMD_DATA),
+)
+LOADED_REPLIES = (_good_reply(0x10, 0x1234), _good_reply(0x11, 0x2468))
+# A pop reaches the FIFO status a few register-clock cycles after its read
+# completes, so every count is read this many clk_smc_i later.
+POP_SETTLE_CYCLES = 40
+POLL_CYCLES = 100
+POLL_LIMIT = 200
+# Accesses of the loaded-FIFO leg, its polls excluded: two commands, the debug
+# pair, a count, a pop, a count, a debug read, a pop, a count, a debug read,
+# the clear and the final AVS_INTERRUPT read.
+SIDEBAND_LOADED_ACCESSES = 13
+
 # Value-checked OKAY status reads. Every row carries an exact expected word, so
 # the loop below needs no slice and no `expected is not None` guard: a row added
 # without an expectation is a TypeError/None compare, not a silently skipped
@@ -157,16 +185,14 @@ class smc_sideband_protocol_smoke_test_seq(SmcCsrSeq):
             expected=AVS_INTERRUPT_NONE_PENDING,
         )
 
-        # The two AVS_DEBUG_READBACK reads. Their data word is not compared (see
-        # module docstring); what is asserted is that they returned the same word
-        # AND that they left the readback pointer untouched, which the
-        # AVS_INTERRUPT read below measures.
-        dbg = await self.csr_read("AVS_DEBUG_READBACK", AVS_DEBUG_READBACK)
-        dbg_again = await self.csr_read("AVS_DEBUG_READBACK_REREAD", AVS_DEBUG_READBACK)
-        assert dbg_again == dbg, (
-            f"AVS_DEBUG_READBACK @ 0x{AVS_DEBUG_READBACK:08x} is documented as a "
-            f"non-destructive mirror, but two back-to-back reads returned "
-            f"0x{dbg:08x} then 0x{dbg_again:08x} (readback FIFO pointer moved)"
+        # The two AVS_DEBUG_READBACK reads of the empty FIFO: the documented empty
+        # word, and a readback pointer left alone, which the AVS_INTERRUPT read
+        # below measures.
+        dbg = await self.csr_read(
+            "AVS_DEBUG_READBACK", AVS_DEBUG_READBACK, expected=AVS_DEBUG_READBACK_EMPTY
+        )
+        dbg_again = await self.csr_read(
+            "AVS_DEBUG_READBACK_REREAD", AVS_DEBUG_READBACK, expected=AVS_DEBUG_READBACK_EMPTY
         )
         # Exact expectation: still nothing pending. A DUT whose debug read did
         # advance/pop the readback pointer would have raised
@@ -180,12 +206,10 @@ class smc_sideband_protocol_smoke_test_seq(SmcCsrSeq):
             expected=AVS_INTERRUPT_NONE_PENDING,
         )
         cocotb.log.info(
-            "CHK-AVS-DEBUG-READBACK-NONDESTRUCTIVE: 0x%08x read twice -> "
-            "0x%08X == 0x%08X and AVS_INTERRUPT @ 0x%08x still == 0x%08X, i.e. "
-            "READBACK_UNDERFLOW_INT (bm 0x%02X) stayed clear: neither read "
-            "touched the readback FIFO pointer (rdl:149-151 non-destructive "
-            "mirror; rdl:299-303 defines the witness). Contrast leg below shows "
-            "the same flag going to 1 on a pointer-advancing read.",
+            "CHK-AVS-DEBUG-READBACK-EMPTY: 0x%08x read twice with the readback FIFO "
+            "empty -> 0x%08X and 0x%08X, the documented empty word, and AVS_INTERRUPT "
+            "@ 0x%08x still == 0x%08X, so READBACK_UNDERFLOW_INT (bm 0x%02X) stayed "
+            "clear; the AVS_READBACK read further down raises it",
             AVS_DEBUG_READBACK,
             dbg,
             dbg_again,
@@ -211,20 +235,13 @@ class smc_sideband_protocol_smoke_test_seq(SmcCsrSeq):
             # AVS_READBACK is the register the RDL documents as
             # pointer-advancing ("Reading this register causes the AVS response
             # readback fifo pointer to advance"). Read on an empty FIFO it
-            # returns rdata == 0 -- that half IS document-cited (memmap.adoc,
-            # Address Alignment and Access Requirements: "a read of
-            # `AVS_READBACK` while the readback FIFO is empty returns 0 without
-            # popping") -- together with an AXI error response. The error
-            # response is an integration behaviour of the SEP_IN path on an
-            # empty-readback read, not a documented register property; it is
-            # pinned so the leg cannot degrade into an OKAY or a wedge.
-            # csr_read_decerr_zero asserts both halves.
+            # returns 0 with an error response (architecture.adoc "Response
+            # Inspection"); csr_read_decerr_zero asserts both halves.
             await self.csr_read_decerr_zero(name, addr)
             cocotb.log.info(
                 "CHK-AVS-READBACK-EMPTY-FIFO-READ: 0x%08x resp=SLVERR/DECERR and "
-                "rdata == 0 (rdata == 0 per memmap.adoc:97 'Empty FIFO, no "
-                "response data'; the error response is this SEP_IN integration's "
-                "empty-readback termination, NOT a document-cited property)",
+                'rdata == 0 (architecture.adoc "Response Inspection": a read of an '
+                "empty FIFO returns 0 with an error response)",
                 addr,
             )
 
@@ -241,7 +258,7 @@ class smc_sideband_protocol_smoke_test_seq(SmcCsrSeq):
         cocotb.log.info(
             "CHK-AVS-READBACK-POINTER-ADVANCE: AVS_READBACK read on the empty "
             "readback FIFO raised AVS_INTERRUPT == 0x%08X "
-            "(READBACK_UNDERFLOW_INT only, rdl:299-303). This is the positive "
+            "(READBACK_UNDERFLOW_INT only). This is the positive "
             "control that makes the two AVS_INTERRUPT == 0x%08X compares above "
             "fail-capable: the witness flag is alive at 1 on this DUT and this "
             "path, so 'debug read left it clear' is a measurement.",
@@ -265,13 +282,13 @@ class smc_sideband_protocol_smoke_test_seq(SmcCsrSeq):
         cocotb.log.info(
             "CHK-AVS-INTERRUPT-W1C: AVS_INTERRUPT_CLEAR @ 0x%08x <= 0x%08X "
             "cleared READBACK_UNDERFLOW_INT; AVS_INTERRUPT back to 0x%08X "
-            "(rdl:422-426 CLEAR_READBACK_UNDERFLOW_INT)",
+            "(CLEAR_READBACK_UNDERFLOW_INT)",
             AVS_INTERRUPT_CLEAR,
             AVS_CLEAR_READBACK_UNDERFLOW,
             AVS_INTERRUPT_NONE_PENDING,
         )
 
-        # AVS_INTERRUPT_MASK write/read-back/restore. Placed LAST:
+        # AVS_INTERRUPT_MASK write/read-back/restore. Placed after them:
         # every AVS_INTERRUPT check above depends on the interrupt state being
         # untouched, and clearing a mask bit un-masks a real source into the
         # PLIC. Nothing is driven between the write and the restore, and the AVS
@@ -310,12 +327,87 @@ class smc_sideband_protocol_smoke_test_seq(SmcCsrSeq):
             AVS_INTERRUPT_MASK_RESET,
         )
 
-        assert self.accesses == SIDEBAND_TOTAL_ACCESSES + 5, (
-            f"sideband CSR precheck issued {self.accesses} accesses, expected "
-            f"{SIDEBAND_TOTAL_ACCESSES + 5}"
+        polls = await self._loaded_fifo_leg()
+
+        expected = SIDEBAND_TOTAL_ACCESSES + 5 + SIDEBAND_LOADED_ACCESSES + polls
+        assert self.accesses == expected, (
+            f"sideband CSR precheck issued {self.accesses} accesses, expected {expected} "
+            f"({polls} of them status polls)"
         )
         # Every access above goes through csr_read / csr_write /
         # csr_read_decerr_zero and leaves ``allow_timeout`` False, so
         # SmcSysAxiDriver._timed_event raises on expiry and ``self.timeouts``
         # stays 0 on this path; the driver enforces the no-hang property and the
         # test publishes ``timeouts=None``.
+
+    async def _readback_count(self, label: str) -> int:
+        await ClockCycles(cocotb.top.clk_smc_i, POP_SETTLE_CYCLES)
+        word = await self.csr_read(label, AVS_FIFOS_STATUS)
+        return fifo_field(word, RB_FIFO_OCCUPIED_BM, RB_FIFO_OCCUPIED_BP)
+
+    async def _loaded_fifo_leg(self) -> int:
+        """Read AVS_DEBUG_READBACK with two replies in the FIFO; return the polls used."""
+        first, second = LOADED_REPLIES
+        responder = AvsReplyDriver(default=first)
+        responder.replies.extend(LOADED_REPLIES)
+        for i, command in enumerate(LOADED_COMMANDS):
+            await self.csr_write(f"AVS_CMD_LOADED{i}", AVS_CMD, command)
+        polls = 0
+        count = 0
+        for _ in range(POLL_LIMIT):
+            await ClockCycles(cocotb.top.clk_smc_i, POLL_CYCLES)
+            count = await self._readback_count("AVS_FIFOS_STATUS_LOADING")
+            polls += 1
+            if count == len(LOADED_REPLIES):
+                break
+        else:
+            raise AssertionError(
+                f"the readback FIFO holds {count} replies after {POLL_LIMIT} polls, not the "
+                f"{len(LOADED_REPLIES)} the commands queued should have produced"
+            )
+
+        counts = []
+        await self.csr_read("AVS_DEBUG_READBACK_TOP", AVS_DEBUG_READBACK, expected=first)
+        await self.csr_read("AVS_DEBUG_READBACK_TOP_REREAD", AVS_DEBUG_READBACK, expected=first)
+        counts.append(await self._readback_count("AVS_FIFOS_STATUS_AFTER_DEBUG"))
+        await self.csr_read("AVS_READBACK_FIRST", AVS_READBACK, expected=first)
+        counts.append(await self._readback_count("AVS_FIFOS_STATUS_AFTER_POP"))
+        await self.csr_read("AVS_DEBUG_READBACK_NEXT", AVS_DEBUG_READBACK, expected=second)
+        await self.csr_read("AVS_READBACK_SECOND", AVS_READBACK, expected=second)
+        counts.append(await self._readback_count("AVS_FIFOS_STATUS_EMPTIED"))
+        await self.csr_read(
+            "AVS_DEBUG_READBACK_EMPTIED", AVS_DEBUG_READBACK, expected=AVS_DEBUG_READBACK_EMPTY
+        )
+        assert counts == [2, 1, 0], (
+            f"the readback FIFO counted {counts} replies after two AVS_DEBUG_READBACK reads, "
+            f"after one AVS_READBACK read and after a second one; the debug reads leave both "
+            f"replies in place and each AVS_READBACK read takes one, so 2, 1, 0"
+        )
+
+        for _ in range(POLL_LIMIT):
+            status = await self.csr_read("AVS_NORMAL_STATUS_IDLE", AVS_NORMAL_STATUS)
+            polls += 1
+            if status & AVS_NORMAL_STATUS_IDLE == AVS_NORMAL_STATUS_IDLE:
+                break
+            await ClockCycles(cocotb.top.clk_smc_i, POLL_CYCLES)
+        else:
+            raise AssertionError(
+                f"the AVS bus did not return to idle (AVS_NORMAL_STATUS=0x{status:08x})"
+            )
+        responder.stop()
+        await self.csr_write("AVS_INTERRUPT_CLEAR_LOADED", AVS_INTERRUPT_CLEAR, CLEAR_ALL)
+        await self.csr_read(
+            "AVS_INTERRUPT_AFTER_LOADED", AVS_INTERRUPT, expected=AVS_INTERRUPT_NONE_PENDING
+        )
+        cocotb.log.info(
+            "CHK-AVS-DEBUG-READBACK-NONDESTRUCTIVE: with the replies 0x%08x and 0x%08x in the "
+            "readback FIFO, AVS_DEBUG_READBACK read twice gave the first one and the FIFO "
+            "still counted %d; AVS_READBACK then returned that same word (count %d), "
+            "AVS_DEBUG_READBACK showed the second, and after the second pop (count %d) it "
+            "read the documented empty word 0x%08X",
+            first,
+            second,
+            *counts,
+            AVS_DEBUG_READBACK_EMPTY,
+        )
+        return polls
