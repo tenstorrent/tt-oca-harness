@@ -1125,7 +1125,7 @@ uncore reset pulse.
 |`smc_region_size_plic_clint_beu_decode_test` |2 |`REGION_SIZE` reads 16 MiB after a 256 MiB write, and inbound reads and writes of PLIC, CLINT and BEU registers answer DECERR.
 |`smc_remap_cla_test` |2 |ALIAS_REMAP address translation, remap-table reset sweep, CLA window.
 |`smc_sep_in_axi_flow_control_test` |3 |SEP_IN keeps writes and reads outstanding while the manager holds BREADY and RREADY low; every access still returns its own address's word.
-|`smc_sep_in_axi_shape_test` |2 |Narrow AxSIZE with byte strobes, a multi-beat INCR burst, and the FIXED and WRAP bursts the data-width converter rejects.
+|`smc_sep_in_axi_shape_test` |2 |Narrow AxSIZE with byte strobes, and multi-beat INCR, FIXED and WRAP bursts held to the outcomes `memmap.adoc` gives a burst to a register region.
 |`smc_axi_illegal_encoding_inject_test` |3 |WRAP AxLEN 0, reserved-burst and 4 KiB-crossing writes and reads on SEP_IN and SYS_IN are each answered, leave registers outside their footprint unchanged and leave the port answering; the burst response codes are recorded as observations and never compared, since `memmap.adoc` states a response for an illegal burst only at the scratchpad RAM; the two inbound checkers see a legal view through `+smc_axi_wrap_len1_inject`.
 |`smc_sys_axi_in_port_test` |2 |With inbound filter entry 0 admitting, `sys_axi_in` carries a read of a non-zero generated reset and a write both ports read back.
 |`smc_sys_out_aw_w_split_test` |3 |Discriminate a SYS_OUT write hang: AW vs W at both ends.
@@ -9742,12 +9742,12 @@ scratch registers, 1, 2, 4 or 8 bytes in the SPM), the burst length (INCR one or
 scratch registers and three to sixteen beats in the SPM, as the 16-beat burst does; FIXED two to
 eight beats; WRAP two, four or eight beats with the burst inside the two scratch registers), the
 aligned offset (filter: aligned to the AxSIZE, inside `SCRATCH_COLD_0/1` or inside one 4 KiB SPM
-page) and the payload; a byte model of the two scratch registers gives the exact read-back after
+page) and the payload; a byte model of `SCRATCH_COLD_0` to `SCRATCH_COLD_3` gives the exact read-back after
 every shape: `CHK-SEP-IN-BURST-INCR` grades the INCR shapes on the scratch registers (both words
 read back from the model), `CHK-SEP-IN-BURST-LONG` the INCR bursts into the SPM (the first and the
-last beat and the whole burst read back), `CHK-SEP-IN-BURST-UNSUPPORTED` the FIXED and WRAP shapes
-(an error response leaves both words as the model; an OKAY is reported, as the Scope limit says,
-and both words are read back against the model of the accepted burst, a FIXED burst leaving at
+last beat and the whole burst read back), `CHK-SEP-IN-BURST-FIXED-WRAP` the FIXED and WRAP shapes
+(SLVERR leaves both words as the model; after an OKAY
+both words are read back against the model of the accepted burst, a FIXED burst leaving at
 the one address the last beat the manager drove in that address's lane and a WRAP burst filling
 its aligned window from the offset and wrapping, AMBA AXI burst addressing, each beat landing only
 where the manager's lane is the lane of the beat's address, since the cocotbext manager places
@@ -9758,31 +9758,31 @@ offset and data through the explicit `wstrb` of `SmcSysAxiItem`, the existing be
 words read back unchanged); the zero-strobe beat lifts the `cp_wstrb` `none` ignore bin of
 `cg_sep_in_shape` once a coverage run of record exists; 3 seeds per regression (`reseed = 3`).
 
-*Objective*: The transfer shapes the 64-to-32-bit conversion chain on the SEP_IN path has to resolve: narrow AxSIZE with byte strobes, a multi-beat INCR burst, and the FIXED and WRAP burst types the path refuses.
+*Objective*: The transfer shapes the 64-to-32-bit conversion chain on the SEP_IN path has to resolve: narrow AxSIZE with byte strobes, and multi-beat INCR, FIXED and WRAP bursts, each held to the outcome the memory map gives its target region.
 
 *Test Coverage*:
 
 * AxSIZE below the bus width is a narrow transfer whose byte strobes select the lanes. A one-byte write at offset 0 and a two-byte write at offset 2 must each leave the rest of the word alone, so the readback is the merge of the three writes and not any one of them.
 * Narrow reads return the addressed lanes of the same word, so the strobe placement is shown on both directions.
-* An AxLEN=1 INCR burst is split into consecutive single-beat accesses: the two beats land in two consecutive scratch registers, are read back individually and again as one two-beat burst read, so a beat dropped, merged or reordered fails an exact compare.
-* FIXED and WRAP multi-beat bursts: `fabric.adoc` does not state how the SEP_IN path answers a burst type it does not support, so the expectation is the DV-owned one for a refused write -- an AXI error response of either kind, never OKAY and never a wedge -- and both target registers, read back right after each burst and before any further write, must still hold the values the INCR burst left, so a path that errored the response while still writing is caught. The error code returned is reported, not asserted, because `fabric.adoc` fixes no response for an unsupported burst type.
-* A 16-beat INCR burst of full-width beats into the SPM: every beat lands at its own address, read back at both ends and as one 16-beat read, so a splitter that drops, repeats or reorders beats past the first few is caught. A 2-beat FIXED burst of full-width beats to the scratch registers carries the words they already hold, so whether the path stores or refuses it the readbacks still test the INCR result; its response is reported, not asserted.
-* The same two burst types at the other beat sizes a 64-bit manager may issue: two-beat FIXED and WRAP bursts of one-byte and two-byte beats, and a two-beat WRAP of eight-byte beats, each aligned for WRAP. A refused one must leave both scratch registers as the INCR burst left them; one the path accepts is reported and the registers re-seeded. Each response is reported.
+* `memmap.adoc` (Single-Beat Register Access): "A burst to a register region can answer `SLVERR` and leave the registers unchanged, or its beats can reach the registers one at a time", which of the two depending on the unit and on the burst. Every burst to the scratch registers is held to that pair: after SLVERR both registers still hold their earlier values, after OKAY they hold what the beats give when applied one at a time, and any other response fails. The outcome the design took is printed.
+* An AxLEN=1 INCR burst to the two scratch registers, read back per register and again as one two-beat burst read, so after an OKAY a beat dropped, merged or reordered fails an exact compare.
+* Two-beat FIXED and WRAP bursts of four-byte beats, a two-beat FIXED burst of eight-byte beats, two-beat FIXED and WRAP bursts of one-byte and two-byte beats, and a two-beat WRAP of eight-byte beats, each aligned for WRAP and each with a payload the registers do not hold. The WRAP of eight-byte beats covers 16 bytes, so the byte model and the readback cover `SCRATCH_COLD_0` to `SCRATCH_COLD_3`. All four registers are read back right after each burst and before any further write, so a path that errored the response while still writing, or answered OKAY and dropped the beats, is caught.
+* A 16-beat INCR burst of full-width beats into the SPM: every beat lands at its own address, read back at both ends and as one 16-beat read, so a splitter that drops, repeats or reorders beats past the first few is caught. Bursts to the scratchpad RAM are supported (`memmap.adoc`, Single-Beat Register Access), so this one has to complete.
 * A write to the last unmapped page below `mmode_region`, must answer DECERR, so the write channel of the error slave is shown on SEP_IN as the read channel already is.
 * Six seed-drawn shapes (burst type, AxSIZE, length, aligned offset and payload), one of each of
   the four kinds first and then two free draws, so every seed carries every kind, and one drawn
-  zero-strobe beat follow the directed legs; a byte model of the two scratch registers gives the
+  zero-strobe beat follow the directed legs; a byte model of the four scratch registers gives the
   exact read-back after each.
-* Both scratch registers are restored to zero before the sequence ends.
+* The four scratch registers are restored to zero before the sequence ends.
 
 *Test Procedure*:
 
 Drive `smc_sep_in_axi_shape_test_seq` on the SEP_IN AXI sequencer: seed a scratch word, overwrite
 one byte and then one half of it with narrow writes and read the merge back, read the same lanes
 narrowly, place a two-beat INCR burst across two scratch registers and read it back per register and
-as one burst, issue the FIXED and the WRAP burst and require an error response with both registers
-read back unchanged after each, run the drawn shapes and the zero-strobe beat against the byte
-model, then restore both registers. The leaf requires the scoreboard's exact-value compare count to
+as one burst, issue the FIXED and WRAP bursts and read the registers back after each against the
+byte model for the response it got, run the drawn shapes and the zero-strobe beat against the byte
+model, then restore the registers. The leaf requires the scoreboard's exact-value compare count to
 have reached its floor.
 
 *Checkers*:
@@ -9791,15 +9791,15 @@ have reached its floor.
 |===
 |Checker |Description
 |`CHK-SEP-IN-NARROW-STROBES` |The seeded word, the word after the one-byte write and the word after the two-byte write are exact scoreboard compares, as are the narrow reads of the same lanes; the drawn zero-strobe beat leaves both scratch words as the model, its BRESP reported; a strobe the fabric ignored or widened fails one of them
-|`CHK-SEP-IN-BURST-INCR` |The two beats of the AxLEN=1 INCR write are read back from their own registers and again as one AxLEN=1 read, and after each drawn INCR shape on the scratch registers both words read back from the byte model, all exact compares
-|`CHK-SEP-IN-BURST-UNSUPPORTED` |The FIXED and the WRAP burst each answered an AXI error response -- the scoreboard fails an OKAY or a timed-out access marked expect-error -- and both registers, read back right after each burst, still held the values the INCR burst left; each FIXED or WRAP burst at the other beat sizes that answered an error left both registers unchanged, as exact compares, as does each drawn FIXED or WRAP shape (an OKAY is reported and both registers are read back against the byte model of the accepted burst); the error codes are reported, not asserted
+|`CHK-SEP-IN-BURST-INCR` |The AxLEN=1 INCR write answers OKAY with its two beats read back from their own registers, or SLVERR with both registers unchanged; the AxLEN=1 read answers OKAY with the word the two registers hold, or SLVERR; and after each drawn INCR shape on the scratch registers both words read back from the byte model, all exact compares
+|`CHK-SEP-IN-BURST-FIXED-WRAP` |Each directed and each drawn FIXED or WRAP burst to the scratch registers answered SLVERR with `SCRATCH_COLD_0` to `SCRATCH_COLD_3` unchanged, or OKAY with them holding the byte model of the accepted burst, as exact compares; another response, a refused burst that wrote, or an accepted burst that did not land fails it. The outcome of each is printed
 |`CHK-SEP-IN-DECERR-WRITE` |The write to the unimplemented page is compared against DECERR by the sequence; the run fails if it mismatches
-|`CHK-SEP-IN-BURST-LONG` |The first and last beat of the AxLEN=15 INCR write are read back from their own SPM addresses and the AxLEN=15 read returns every beat in order, and each drawn INCR burst into the SPM page reads back its first and last beat and the whole burst, all as exact scoreboard compares; the response of the 8-byte FIXED burst is reported
+|`CHK-SEP-IN-BURST-LONG` |The first and last beat of the AxLEN=15 INCR write are read back from their own SPM addresses and the AxLEN=15 read returns every beat in order, and each drawn INCR burst into the SPM page reads back its first and last beat and the whole burst, all as exact scoreboard compares
 |===
 
-*Pass Criteria*: every narrow and burst readback matches its exact expectation, the two rejected burst types answer an error response without changing either register, the 16-beat burst reads back in order, and the scoreboard books at least the expected number of value compares, the unimplemented-page write answers DECERR. Enrolled in: `all`, `hosted`.
+*Pass Criteria*: every narrow and burst readback matches its exact expectation, every burst to the scratch registers takes one of the two documented outcomes, the 16-beat burst reads back in order, and the scoreboard books at least the expected number of value compares, the unimplemented-page write answers DECERR. Enrolled in: `all`, `hosted`.
 
-*Scope limit*: The error code returned to the refused FIXED and WRAP bursts is reported, not asserted, because `fabric.adoc` fixes no response for an unsupported burst type; those bursts are held to an AXI error response of either kind with both registers unchanged. The response of the 2-beat full-width FIXED burst and of each FIXED or WRAP burst at the other beat sizes is reported, and a burst the path accepts is reported with the registers re-seeded.
+*Scope limit*: Which of the two documented outcomes a burst to the scratch registers takes is printed, not graded, because `memmap.adoc` leaves it to the unit and the burst.
 
 '''''
 
