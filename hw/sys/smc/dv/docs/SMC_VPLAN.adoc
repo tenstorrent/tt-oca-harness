@@ -16333,9 +16333,9 @@ depth 8), each a JTAG group of 12 writes and 12 reads at OUT2; require the AW an
 at the responder to equal the sets issued, the counters to advance by 12 and 12, the stall profile
 to have held AWREADY and ARREADY low with a request valid, and the shortest AW-to-B and AR-to-RLAST
 at the responder under the first two profiles to be at least their fewest delay cycles; under the
-last profile require, in each direction, the longest one to be at least the largest delay drawn and
-more than one request outstanding, and at least one response to overtake an earlier request of
-another ID; print
+last profile, whose first drawn delay is 56 to 64 and whose second is 0 to 8 on another ID, require,
+in each direction, the longest one to be at least the largest delay drawn, more than one request
+outstanding, and at least one response to overtake an earlier request of another ID; print
 `CHK-RAND-RESP-TIMING`.
 . Error injection. Point: the SYS_OUT responder (`inject_error`), with `allow_slverr` and
 `allow_decerr` set on the output monitor. Kind: three rounds of one-shot SLVERR and DECERR
@@ -16394,8 +16394,8 @@ guard, per AxID the B count and returned words match the requests, the AW and AR
 the responder equal the sets issued, the counters advanced by 24 per profile, the stall profile
 held AWREADY and ARREADY low with a request valid, and the shortest AW-to-B and AR-to-RLAST at the
 responder under delay 1 to 8 and 32 to 64 is at least the fewest delay cycles. Under delay 0 to 64
-the longest one in each direction is at least the largest delay drawn, more than one request is
-outstanding in each direction and a response overtakes an earlier request of another ID. The
+the longest one in each direction is at least the largest delay drawn, and in each direction more
+than one request is outstanding and a response overtakes an earlier request of another ID. The
 response order at the JTAG port is printed, not asserted.
 |`CHK-RAND-RESP-ERRORS-ECHO` |The 12 one-shot injections and the injected third of the group of 24
 each completed at the JTAG port with its own ID and the injected code, the other members of the

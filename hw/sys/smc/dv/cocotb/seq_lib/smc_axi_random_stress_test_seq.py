@@ -1132,6 +1132,25 @@ class smc_axi_random_stress_test_seq(SmcCsrSeq):
         for item, ident in zip(items, ids):
             item.axi_id = ident
 
+    @staticmethod
+    def _give_ids_per_direction(items) -> None:
+        """The k-th write and the k-th read of the group take ID k mod 4."""
+        for op in (SmcSysAxiOp.WRITE, SmcSysAxiOp.READ):
+            for index, item in enumerate(i for i in items if i.op is op):
+                item.axi_id = index % 4
+
+    @staticmethod
+    def _overtaking_delays(rng) -> list[int]:
+        """24 delays of 0 to 64 cycles, the first long and the second short.
+
+        Each direction serves its requests in order from its own copy, so with
+        `_give_ids_per_direction` the first response is due 56 cycles or more after its
+        request and the second, on another ID, at most 8 after its own. The longest READY
+        stall of the leaf, 16 cycles, puts the two requests closer together than the
+        difference, so the second response overtakes the first whatever the seed.
+        """
+        return [rng.randint(56, 64), rng.randint(0, 8)] + [rng.randint(0, 64) for _ in range(22)]
+
     async def _s8(self) -> str:
         rng = self._rng(8)
         notes = []
@@ -1353,9 +1372,10 @@ class smc_axi_random_stress_test_seq(SmcCsrSeq):
                 f"{step}: at most {t['peak']} request was outstanding at the responder on the "
                 f"{chan} side, so its depth was never used"
             )
-        assert sum(t["overtaken"] for t in timing.values()) > 0, (
-            f"{step}: no response overtook an earlier request of another ID at the responder"
-        )
+            assert t["overtaken"] > 0, (
+                f"{step}: no {chan} response overtook an earlier request of another ID at the "
+                f"responder"
+            )
         return (
             f"longest AW-to-B/AR-to-RLAST {timing['b']['longest']}/{timing['r']['longest']} cycles "
             f"(largest delay {floor}), peak outstanding {timing['b']['peak']}/"
@@ -1376,14 +1396,17 @@ class smc_axi_random_stress_test_seq(SmcCsrSeq):
         )
         for label, delay_range in profiles:
             items = self._out_items(rng, "JTAG", 12, 12)
-            self._give_ids(items, [i % 4 for i in range(24)])
+            self._give_ids_per_direction(items)
             w0, r0 = output_responder_counts()
             mark, resp_mark = self.sampler.mark(), self.sampler.mark_resps()
             stalls0 = dict(self.sampler.stalls)
             if delay_range is None:
                 mem.enable_backpressure(channels=("aw", "ar"), stall_cycles=16)
             else:
-                delays = [rng.randint(*delay_range) for _ in range(24)]
+                if delay_range[0] == 0:
+                    delays = self._overtaking_delays(rng)
+                else:
+                    delays = [rng.randint(*delay_range) for _ in range(24)]
                 mem.set_response_delay(delays)
             try:
                 out = await self._groups({"JTAG": items})
@@ -1436,8 +1459,8 @@ class smc_axi_random_stress_test_seq(SmcCsrSeq):
             "held AWREADY and ARREADY low with a request valid, the shortest response at the "
             "responder under delay 1-8 and 32-64 took at least the fewest delay cycles, and under "
             "delay 0-64 the longest response in each direction took at least the largest delay, "
-            "more than one request was outstanding in each direction and a response overtook an "
-            "earlier request of another ID; the response order at the JTAG port "
+            "more than one request was outstanding and a response overtook an earlier request of "
+            "another ID in each direction; the response order at the JTAG port "
             "under each profile is printed and not graded: " + " | ".join(notes)
         )
 
@@ -1555,11 +1578,11 @@ class smc_axi_random_stress_test_seq(SmcCsrSeq):
         )
         # (c) delay, ready stall and reorder with injected errors under outstanding local traffic.
         items = self._out_items(rng, "JTAG", 12, 12, allow_error=True)
-        self._give_ids(items, [i % 4 for i in range(24)])
+        self._give_ids_per_direction(items)
         injected = {i: rng.choice((SLVERR, DECERR)) for i in sorted(rng.sample(range(24), 8))}
         for index, code in injected.items():
             self._inject(items[index], code)
-        delays = [rng.randint(0, 64) for _ in range(24)]
+        delays = self._overtaking_delays(rng)
         self.mem.set_response_delay(delays)
         stall = rng.choice((4, 8, 16))
         self.mem.enable_backpressure(channels=("aw", "ar"), stall_cycles=stall)
