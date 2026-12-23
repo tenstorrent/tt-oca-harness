@@ -7,10 +7,11 @@ GPIO interface, AVSBus, I2C control, I2C, eFuse interface, UART main and
 write-only maps, UART wrapper control, log engine, telemetry receiver, system
 timer) takes a preload that sets its writable fields, then 1-byte writes at
 every lane, 2-byte writes at offsets 0 and 2, and 4-byte writes with one lane
-unstrobed that each complement the plain read-write bits of the lanes they
-enable; every readback must hold the lane image (the enabled lanes complemented,
-the others as they were), a neighbour register must not change, and a full-width
-restore must read back the saved word.
+unstrobed. In the reset unit and the AVSBus controller, whose documents give the
+effect of a partial write, every readback must hold the lane image. In the other
+blocks a full-width complement of the preload is compared, and each partial
+write must answer OKAY while the lanes it leaves are logged. A neighbour register must not change, and a full-width restore must
+read back the saved word.
 
 Run:
     python3 tools/dv/run_dv.py --dut smc --items smc_regblock_byte_lane_write_sweep_test --tool vcs
@@ -46,7 +47,7 @@ REQUIRED = (
 
 @pyuvm.test()
 class smc_regblock_byte_lane_write_sweep_test(smc_base_test):
-    """Lane-off writes to one register of every narrow-cpuif register block."""
+    """Full-width and lane-off writes to one register of every narrow-cpuif register block."""
 
     required_evidence = REQUIRED
     min_evidence = len(REQUIRED)

@@ -953,7 +953,7 @@ feature rows.
 |`smc_periph_regblock_sweep_test` |3 |The peripheral register blocks no other leaf writes -- AVSBus, telemetry, system timer, eFuse interface, DMA configuration and the log-engine region registers -- cycled against their RDL contract and restored.
 |`smc_pwm_sanity_test` |2 |PWM register reset, read/write, partial-strobe refusal and decoded extent; channel i on GPIO pad 59+i while `PWM_CTRL.CTRL.PAD_EN[i]` is set, with period, active time and phase graded on the pads for seeded configurations, the `INVERT` idle level, software veto, `REGWEN` lock and release; Cool Reset In and Out sit on pads 63 and 64.
 |`smc_rdl_field_sweep_test` |3 |Every software-owned field of the SCRATCH, DFX_CTRL, SMC_BASE_CONFIG, CPU_CTRL and RESET_UNIT blocks, plus the adopter strap capture registers, driven against its generated RDL contract and restored.
-|`smc_regblock_byte_lane_write_sweep_test` |3 |One register of each of the 12 register blocks whose cpuif carries 32 bits takes a preload, then 1-byte writes at every lane, 2-byte writes at offsets 0 and 2, and 4-byte writes with one lane unstrobed that each complement the plain read-write bits of the lanes they enable; every readback holds the lane image (the enabled lanes complemented, the others as they were), a neighbour register never changes, and a full-width restore reads back the saved word.
+|`smc_regblock_byte_lane_write_sweep_test` |3 |One register of each of the 12 register blocks whose cpuif carries 32 bits takes full-width writes that read back as written and leave a neighbour register unchanged, and 1-byte, 2-byte and lane-strobed writes that answer OKAY; the lanes those leave are compared in the reset unit and the AVSBus controller and logged in the other ten.
 |`smc_regblock_subword_strobe_sweep_test` |3 |One reference register of each of the 135 generated register-block instances takes 1- and 2-byte reads between two equal full-width reads; five registers take 1-byte writes and restore exactly; three remap entries hold all ones; the system-timer and telemetry windows answer their documented resets and, past their extents, SLVERR 0x0 (timer) and DECERR 0xBADCAB1E (telemetry); FILTER_CONFIG of all 32 filter entries takes single-lane strobed writes, locks, and refuses every later write with SLVERR.
 |`smc_axil_narrow_zero_strobe_write_test` |3 |Narrow and zero-strobe writes over SEP_IN to the 64-bit AXI-Lite links: eleven strobe patterns on the plain CPU_CTRL registers with full-width restores, the reset-unit 32-bit registers, the base configuration and WSTRB 0x00 writes, the core 3 watchdog byte-enable rule with its KEY protocol, the mutex acquire-on-read and release-on-write sequence, the mailbox hole answers, the zeroer start, ISOLATE_REQ_SMC_REG, RESET_CTRL start bits, SEMA and the lock registers; the zeroer start under WSTRB 0x00, 0x0F and 0xF0 is graded by `smc_zeroer_strobe_error_status_test`, and the remaining unstated strobe semantics are observed.
 |`smc_register_boundary_depth_test` |3, planned upgrade |Run a compact safe register-boundary sweep.
@@ -974,7 +974,7 @@ extent and its declared error response past it.
 |`smc_avsbus_retry_exhaust_test` |2 |Two unanswered AVS_CMD words walk the AVSBus retry states and exhaust the programmed retry budget.
 |`smc_avsbus_sanity_test` |1 |Run the AVSBus sideband CSR precheck (alias of `smc_sideband_protocol_smoke_test_seq`).
 |`smc_avsbus_status_depth_test` |3 |Run AVSBus status-side decode checks.
-|`smc_dma_reg_byte_lane_merge_test` |3 |Every writable DMA register takes a two-byte write over each half, answered OKAY, and reads back with only the writable bits of the enabled lanes replaced, and DST_ADDRESS_LO/HI take a 64-bit AxCACHE 0 read and write.
+|`smc_dma_reg_byte_lane_merge_test` |3 |Every writable DMA register reads back a full-width pattern write, then takes a two-byte write over each half, answered OKAY, that replaces only the writable bits of that half, and is restored full width; and DST_ADDRESS_LO/HI is read and written as one 64-bit AxCACHE 0 access.
 |`smc_dma_reserved_stream_banks_test` |3 |All sixteen DMA stream banks decode with `NUM_CTRL_STREAMS = 1`; reserved banks read their `dma.adoc` value and launch nothing.
 |`smc_dma_sanity_test` |1 |Run DMA copy over output-fabric payload bytes and check the model.
 |`smc_octs_dual_sync_test` |2 |SECONDARY pad inject + PRIMARY sync/credit pad edges.
@@ -1491,7 +1491,7 @@ generated reset words and written patterns, with each measured period equal to t
 |`smc_cluster_beu_test` |2 |SEP_IN reads and writes at the documented BEU addresses answer DECERR at the reset aperture and change no register below.
 |`smc_cpu_ctrl_map_depth_test` |3 |Run CPU-control address-map CSR depth checks.
 |`smc_cpu_ctrl_read_only_write_test` |3 |Writes at every CPU_CTRL address the RDL makes read-only, and a write of 0 into the singlepulse reset fields.
-|`smc_regblock_partial_write_test` |3 |Byte writes that must hold a set field on another lane, W1C events that must survive a write of zero, and writes of zero into a trigger and two status registers.
+|`smc_regblock_partial_write_test` |3 |Full-width writes that set and restore a field, with a byte write between them that answers OKAY and whose lanes are logged; W1C events that must survive a write of zero; and writes of zero into a trigger and two status registers.
 |`smc_cpu_ctrl_scratch_window_test` |2 |Run CPU scratch-window write/readback/restore checks.
 |`smc_cpu_ecc_lint_pint_depth_test` |3 |Run NDM-reset and DFX debug CSR reads as the bounded CPU ECC LINT/PINT diagnostic.
 |`smc_cpu_firmware_boot_test` |2 |ROM boot to the PASS magic with exact CHK evidence.
@@ -49626,14 +49626,16 @@ single-beat 4-byte writes; bench signal `tb_fuse_sense_done`
 *Randomization*: RAND-NONE: directed, every stimulus value is pinned by the entry and the sequence
 draws nothing from the seed.
 
-*Objective*: One register of each of the 12 register blocks whose cpuif carries 32 bits takes a preload, then 1-byte writes at every lane, 2-byte writes at offsets 0 and 2, and 4-byte writes with one lane unstrobed that each complement the plain read-write bits of the lanes they enable; every readback holds the lane image (the enabled lanes complemented, the others as they were), a neighbour register never changes, and a full-width restore reads back the saved word.
+*Objective*: One register of each of the 12 register blocks whose cpuif carries 32 bits takes full-width writes that read back as written and leave a neighbour register unchanged; 1-byte, 2-byte and lane-strobed writes answer OKAY in all of them and, in the two blocks whose documents give the effect of a partial write, change the lanes they enable only.
 
 *Test Coverage*:
 
 * `CLOCK_GATE_CONTROL` is saved and written with `UART_CG_EN` and `TELEMETRY_CG_EN` cleared before the legs and restored after them; both writes are read back.
-* The legs, in order: reset unit `ISOLATE_REQ_FLR_COUNTER_VALUE` (preload 0x04030201, neighbour `ISOLATE_REQ_FLR_RESET_COUNTER_VALUE`); GPIO interface 5 `DATA_CTRL` (`core2pad`, `enable_rx_tx` 0x3, `interface_enable`, `lsio_disable`, `interrupt_type` 0x2 with `interrupt_enable` and `lsio_select` 0 through every write; neighbour `DATA_CTRL_ENABLE`); AVSBus `AVS_CFG_1` (`STOP_AVS_CLOCK_ON_IDLE`, `CLK_DIVIDER_VALUE` 0x5A, `CLK_DIVIDER_DUTY_CYCLE_NUMERATOR` 0xA5, `FORCE_SLAVE_RESYNC_OPERATION` 0 through every write; neighbour `AVS_CFG_0`) and `AVS_INTERRUPT_CLEAR` (every clear bit, written back to 0; neighbour `AVS_INTERRUPT`); `I2C_CTRL[0]` (`I2C_EN`, `I2C_CONTROLLER_MODE_EN`, `SMBUS_EN`; neighbour `I2C_CTRL[1]`); I2C0 `INTR_TEST` (the read-write test bits 0x1C17; neighbour `INTR_ENABLE`) and `FIFO_CTRL` (every FIFO reset, written back to 0; neighbour `CTRL`); eFuse `EFUSE_PROGRAM_ADDR` (`efuse_addr` 0x5A5A; neighbour `EFUSE_READ_ADDR`), `EFUSE_PROGRAM_CTRL` (`efuse_data`, `efuse_program_go` and `program_enable` 0 through every write; neighbour `EFUSE_READ_CTRL`) and `EFUSE_INTERFACE_CTRL_STATUS` (the three clear bits, written back to 0; neighbour `EFUSE_READ_REQ_TIMEOUT`); UART0 `SCR` 0xA5 (neighbour `MCR`) and `LCR` 0x1F with `DLAB` and `SET_BREAK` 0 through every write (neighbour `SCR`), then one byte write of 0 each to `LSR` and `MSR`; UART0 `FCR` (`FIFO_ENABLE` with `RCVR_TRIGGER` 3, `FIFO_ENABLE` complemented by every write that enables lane 0) through the write-only map, written back to 0, with `IIR.FIFOS_ENABLED` read after every write (neighbour `MCR`); UART wrapper `CTRL.UART_EN` (neighbour log engine `CTRL`); log engine `INTR_TEST` (both test bits on lane 0 of the preload and of every later write's data, written back to 0; `INTR_STATUS` read, cleared with both bits and read 0 after every write; neighbour `INTR_ENABLE`); telemetry receiver 1 `CTRL` (`TELEMETRY_RX_FLUSH`, `TELEMETRY_TX_FLUSH`, `BUFFER_THRESHOLD` 0xABC; neighbour `INTR_ENABLE`) and `INTR_TEST` (`BUFFER_THRESHOLD`; neighbour `INTR_ENABLE`); system timer `TIMER_PRESET_LO` (`PRESET_LO` 0x8421C3A5, the timer never started; neighbour `TIMER_PRESET_HI`).
-* Each leg reads the neighbour and the target's saved word, writes the preload and reads it back, then complements the plain read-write bits of lane 0, 1, 2 and 3 in turn with 1-byte writes, of lanes 0-1 and 2-3 with 2-byte writes, and of the enabled lanes with 4-byte writes whose WSTRB is 0xE, 0xD, 0xB and 0x7 while every lane of the beat carries the complemented bits; the target is read back after each write and must equal the lane image; the saved word (or 0 for a write-only register) is written back and read back; the neighbour is read again.
-* The plain read-write fields of a target are the fields the generated map declares read-write, non-volatile, without a modified-write value or read action (`seq_lib/smc_rdl_regmap.py`), and every preload is composed from those field names; a target with no plain field must read the same word after every write that it read before the leg, a compare that cannot see a dropped or misplaced write; `FCR` and the log engine `INTR_TEST` are graded instead on the field they drive, after every write.
+* The legs, in order: reset unit `ISOLATE_REQ_FLR_COUNTER_VALUE` (preload 0x04030201, neighbour `ISOLATE_REQ_FLR_RESET_COUNTER_VALUE`); GPIO interface 5 `DATA_CTRL` (`core2pad`, `enable_rx_tx` 0x3, `interface_enable`, `lsio_disable`, `interrupt_type` 0x2 with `interrupt_enable` and `lsio_select` 0 through every write; neighbour `DATA_CTRL_ENABLE`); AVSBus `AVS_CFG_1` (`STOP_AVS_CLOCK_ON_IDLE`, `CLK_DIVIDER_VALUE` 0x5A, `CLK_DIVIDER_DUTY_CYCLE_NUMERATOR` 0xA5, `FORCE_SLAVE_RESYNC_OPERATION` 0 through every write; neighbour `AVS_CFG_0`) and `AVS_INTERRUPT_CLEAR` (every clear bit, written back to 0; neighbour `AVS_INTERRUPT`); `I2C_CTRL[0]` (`I2C_EN`, `I2C_CONTROLLER_MODE_EN`, `SMBUS_EN`; neighbour `I2C_CTRL[1]`); I2C0 `INTR_TEST` (the read-write test bits 0x1C17; neighbour `INTR_ENABLE`) and `FIFO_CTRL` (every FIFO reset, written back to 0; neighbour `CTRL`); eFuse `EFUSE_PROGRAM_ADDR` (`efuse_addr` 0x5A5A; neighbour `EFUSE_READ_ADDR`), `EFUSE_PROGRAM_CTRL` (`efuse_data`, `efuse_program_go` and `program_enable` 0 through every write; neighbour `EFUSE_READ_CTRL`) and `EFUSE_INTERFACE_CTRL_STATUS` (the three clear bits, written back to 0; neighbour `EFUSE_READ_REQ_TIMEOUT`); UART0 `SCR` 0xA5 (neighbour `MCR`) and `LCR` 0x1F with `DLAB` and `SET_BREAK` 0 through every write (neighbour `SCR`), then one write of 0 each to `LSR` and `MSR`; UART0 `FCR` (`FIFO_ENABLE` with `RCVR_TRIGGER` 3, then `FIFO_ENABLE` complemented) through the write-only map, written back to 0, with `IIR.FIFOS_ENABLED` read after every write (neighbour `MCR`); UART wrapper `CTRL.UART_EN` (neighbour log engine `CTRL`); log engine `INTR_TEST` (both test bits set by the preload, written back to 0; `INTR_STATUS` read, cleared with both bits and read 0 after every write; neighbour `INTR_ENABLE`); telemetry receiver 1 `CTRL` (`TELEMETRY_RX_FLUSH`, `TELEMETRY_TX_FLUSH`, `BUFFER_THRESHOLD` 0xABC; neighbour `INTR_ENABLE`) and `INTR_TEST` (`BUFFER_THRESHOLD`; neighbour `INTR_ENABLE`); system timer `TIMER_PRESET_LO` (`PRESET_LO` 0x8421C3A5, the timer never started; neighbour `TIMER_PRESET_HI`).
+* Every leg reads the neighbour and the target's saved word and writes the preload and reads it back; its last write puts back the saved word (or 0 for a write-only register), which is read back. The neighbour must read what it read before the leg.
+* **Partial writes compared: reset unit and AVSBus.** The documents give the effect there (`hw/sys/smc/doc/memmap.adoc`, Generated Register Blocks; `hw/ip/avsbus_controller/doc/memmap.adoc`: "a partial write updates only the addressed byte lanes"). The leg complements the plain read-write bits of lane 0, 1, 2 and 3 in turn with 1-byte writes, of lanes 0-1 and 2-3 with 2-byte writes, and of the enabled lanes with 4-byte writes whose WSTRB is 0xE, 0xD, 0xB and 0x7 while every lane of the beat carries the complemented bits. The target is read back after each write and must equal the lane image.
+* **Partial writes logged: the other ten blocks.** No document gives the effect, and the I2C, eFuse and UART documents ask for 32-bit accesses. The leg compares a full-width write of the complement of every plain bit after the preload and reads the neighbour again. Then it issues the same ten partial writes and logs the readback of each as `OBS-LANE-<block>`. Each must answer OKAY: a generated register block answers `SLVERR` only past its end (`CHANGELOG.md`), and for the system timer `hw/ip/system_timer_octs/doc/interface.adoc` says every access in the map does. The restore that follows is compared. The `LSR` and `MSR` writes are full width; they must answer OKAY and leave both registers unchanged.
+* The plain read-write fields of a target are the fields the generated map declares read-write, non-volatile, without a modified-write value or read action (`seq_lib/smc_rdl_regmap.py`), and every preload is composed from those field names; a target with no plain field must read the same word after every compared write that it read before the leg, a compare that cannot see a dropped or misplaced write; `FCR` and the log engine `INTR_TEST` are graded instead on the field they drive, after every full-width write.
 
 *Test Procedure*:
 
@@ -49645,24 +49647,24 @@ Drive `smc_regblock_byte_lane_write_sweep_test_seq`. Each checker below is a nam
 |===
 |Checker |Description
 |`CHK-LANE-RESET-UNIT` |Every lane, half-word and strobed write to `ISOLATE_REQ_FLR_COUNTER_VALUE` complements the lanes it enables only and reads back the lane image; the restore reads back the saved word
-|`CHK-LANE-GPIO` |Every write to GPIO interface 5 `DATA_CTRL` reads back the lane image over `core2pad`, `enable_rx_tx`, `interface_enable`, `lsio_disable` and `interrupt_type` with `interrupt_enable` and `lsio_select` at 0; the restore reads back the saved word
+|`CHK-LANE-GPIO` |The full-width preload and complement of GPIO interface 5 `DATA_CTRL` read back as written over `core2pad`, `enable_rx_tx`, `interface_enable`, `lsio_disable` and `interrupt_type` with `interrupt_enable` and `lsio_select` at 0; the restore reads back the saved word
 |`CHK-LANE-AVSBUS` |Every write to `AVS_CFG_1` reads back the lane image over its plain fields and the restore reads back the saved word; every `AVS_INTERRUPT_CLEAR` write answers OKAY and the register reads back the word it read before the leg
-|`CHK-LANE-I2C-CTRL` |Every write to `I2C_CTRL[0]` reads back the lane image over `I2C_EN`, `I2C_CONTROLLER_MODE_EN` and `SMBUS_EN`; the restore reads back the saved word
-|`CHK-LANE-I2C` |Every write to I2C0 `INTR_TEST` reads back the lane image over its read-write bits and the restore reads back the saved word; every `FIFO_CTRL` write answers OKAY and the register reads back the word it read before the leg
-|`CHK-LANE-EFUSE-CTRL` |Every write to `EFUSE_PROGRAM_ADDR` reads back the lane image over all four lanes of `efuse_addr` and to `EFUSE_PROGRAM_CTRL` over `efuse_data` with `program_enable` at 0, both restores read back the saved words, and `EFUSE_READ_ADDR` and `EFUSE_READ_CTRL` read the same word before and after their legs; every `EFUSE_INTERFACE_CTRL_STATUS` write answers OKAY and the register reads back the word it read before the leg
-|`CHK-LANE-UART` |Every write to UART0 `SCR` and to `LCR` (with `DLAB` and `SET_BREAK` at 0) reads back the lane image, both restores read back the saved words, and `LSR` and `MSR` read the same word before and after their byte writes
-|`CHK-LANE-UART-WO` |After every `FCR` write through the write-only map `IIR.FIFOS_ENABLED` reads 3 when the lane image holds `FIFO_ENABLE` and 0 when it does not: the 1-byte write at lane 0, the 2-byte write at offset 0 and the strobed writes with WSTRB 0xD, 0xB and 0x7 toggle it, the lane 1-3 byte writes, the offset-2 half-word and the WSTRB 0xE write (which carries the opposite bit on the unstrobed lane 0) leave it; it reads 0 after `FCR` is written back to 0, and `MCR` reads the same word before and after the leg
-|`CHK-LANE-UART-CTRL` |Every write to the UART wrapper `CTRL` reads back the lane image over `UART_EN`; the restore reads back the saved word
-|`CHK-LANE-LOG-ENGINE` |After every log engine `INTR_TEST` write `INTR_STATUS` reads `LOG_FETCH_ERR` and `LOG_WRITE_ERR` set when the write strobed lane 0 with both bits (preload, lane-0 byte, offset-0 half-word, WSTRB 0xD, 0xB, 0x7) and 0 otherwise (lane 1-3 bytes, offset-2 half-word, WSTRB 0xE with both bits on the unstrobed lane, the restore to 0), and reads 0 after each clear write; `INTR_TEST` reads back the word it read before the leg
-|`CHK-LANE-TELEMETRY` |Every write to telemetry receiver 1 `CTRL` reads back the lane image over `BUFFER_THRESHOLD` and to `INTR_TEST` over `BUFFER_THRESHOLD`; both restores read back the saved words
-|`CHK-LANE-TIMER` |Every write to `TIMER_PRESET_LO` reads back the lane image over all four lanes of `PRESET_LO`, the restore reads back the saved word, and `TIMER_PRESET_HI` reads the same word before and after the leg
+|`CHK-LANE-I2C-CTRL` |The full-width preload and complement of `I2C_CTRL[0]` read back as written over `I2C_EN`, `I2C_CONTROLLER_MODE_EN` and `SMBUS_EN`; the restore reads back the saved word
+|`CHK-LANE-I2C` |The full-width preload and complement of I2C0 `INTR_TEST` read back as written over its read-write bits and the restore reads back the saved word; every full-width `FIFO_CTRL` write answers OKAY and the register reads back the word it read before the leg
+|`CHK-LANE-EFUSE-CTRL` |The full-width preload and complement of `EFUSE_PROGRAM_ADDR` read back as written over `efuse_addr` and of `EFUSE_PROGRAM_CTRL` over `efuse_data` with `program_enable` at 0, both restores read back the saved words, and `EFUSE_READ_ADDR` and `EFUSE_READ_CTRL` read the same word before and after the compared writes; every full-width `EFUSE_INTERFACE_CTRL_STATUS` write answers OKAY and the register reads back the word it read before the leg
+|`CHK-LANE-UART` |The full-width preload and complement of UART0 `SCR` and of `LCR` (with `DLAB` and `SET_BREAK` at 0) read back as written, both restores read back the saved words, and `LSR` and `MSR` answer a full-width write of 0 with OKAY and read the same word before and after it
+|`CHK-LANE-UART-WO` |`IIR.FIFOS_ENABLED` reads 3 after the full-width `FCR` write that sets `FIFO_ENABLE` and 0 after the ones that clear it (the complement and the restore), and `MCR` reads the same word before and after the compared writes
+|`CHK-LANE-UART-CTRL` |The full-width preload and complement of the UART wrapper `CTRL` read back as written over `UART_EN`; the restore reads back the saved word
+|`CHK-LANE-LOG-ENGINE` |`INTR_STATUS` reads `LOG_FETCH_ERR` and `LOG_WRITE_ERR` set after each full-width `INTR_TEST` write that carries both bits and 0 after one that carries neither, and 0 after each clear write; `INTR_TEST` reads back the word it read before the leg
+|`CHK-LANE-TELEMETRY` |The full-width preload and complement of telemetry receiver 1 `CTRL` and `INTR_TEST` read back as written over `BUFFER_THRESHOLD`; both restores read back the saved words
+|`CHK-LANE-TIMER` |The full-width preload and complement of `TIMER_PRESET_LO` read back as written over `PRESET_LO`, the restore reads back the saved word, and `TIMER_PRESET_HI` reads the same word before and after the compared writes
 |`CHK-LANE-RESTORE` |All 18 targets restored and read back, all 18 neighbours unchanged, `CLOCK_GATE_CONTROL` read back at its saved word
 |`CHK-NONVAC` |Ordered fence SETUP < RESET-UNIT < GPIO < AVSBUS < I2C-CTRL < I2C < EFUSE-CTRL < UART < UART-WO < UART-CTRL < LOG-ENGINE < TELEMETRY < TIMER < RESTORE, each term with a non-zero count and a later sim time than the one before
 |===
 
-*Pass Criteria*: all fourteen checkers hold after their compares and every sequence assert holds; the sequence issues exactly the planned 545 SEP_IN accesses. Enrolled in: `all`, `hosted`.
+*Pass Criteria*: all fourteen checkers hold after their compares, every partial write answers OKAY and every sequence assert holds; the sequence issues exactly the planned 579 SEP_IN accesses. Enrolled in: `all`, `hosted`.
 
-*Scope limit*: Write-only and volatile fields (`AVS_INTERRUPT_CLEAR`, `FIFO_CTRL`, `EFUSE_INTERFACE_CTRL_STATUS` clears, the telemetry flush bits) are driven once per write with the preload value and graded only on the unchanged readback of their register; `IIR.FIFOS_ENABLED` after the `FCR` writes and the log engine `INTR_STATUS` bits are the only effects of a write-only field this leaf grades. `TIMER_START`, `efuse_program_go`, `read_go`, `program_enable`, `FORCE_SLAVE_RESYNC_OPERATION`, GPIO `interrupt_enable` and `lsio_select`, UART `DLAB`, `SET_BREAK` and `IER` are never set.
+*Scope limit*: In the ten blocks whose documents do not give the effect of a partial write, the leaf does not claim that a byte, half-word or strobed write lands on its own lanes, only that it answers OKAY. Write-only and volatile fields (`AVS_INTERRUPT_CLEAR`, `FIFO_CTRL`, `EFUSE_INTERFACE_CTRL_STATUS` clears, the telemetry flush bits) are driven with the preload value and graded only on the unchanged readback of their register; `IIR.FIFOS_ENABLED` after the `FCR` writes and the log engine `INTR_STATUS` bits are the only effects of a write-only field this leaf grades. `TIMER_START`, `efuse_program_go`, `read_go`, `program_enable`, `FORCE_SLAVE_RESYNC_OPERATION`, GPIO `interrupt_enable` and `lsio_select`, UART `DLAB`, `SET_BREAK` and `IER` are never set.
 '''''
 
 [[sec-548-smc_regblock_subword_strobe_sweep_test]]
@@ -50794,13 +50796,13 @@ second, weaker observation that does not catch a pulse that began and ended betw
 *Randomization*: RAND-NONE: directed, every stimulus value is pinned by the entry and the sequence
 draws nothing from the seed.
 
-*Objective*: Merge a sub-word write into every writable DMA register, restore each register to the word it held, and read and write DST_ADDRESS_LO/HI as 64-bit AxCACHE 0 accesses.
+*Objective*: Every writable DMA register reads back a full-width write, merges a two-byte write over each half and answers it OKAY, and is restored to the word it held, and DST_ADDRESS_LO/HI is read and written as 64-bit AxCACHE 0 accesses.
 
 *Test Coverage*:
 
-* The DMA register block takes AXI4-Lite and turns each write strobe into a bit enable over its byte lane: a field bit changes only under an enabled lane, and no write is answered with an error.
-* Every `dma_ctrl` register the generated map gives a writable field -- the configuration word, the transfer descriptor, the compute, MX and scale registers -- takes seven accesses: a full-width read that records what it holds; a two-byte write of 0xBEEF over the upper half and a read; a two-byte write of 0xC0DE over the lower half and a read; a full-width write of the recorded word and a read.
-* Each half-write readback must hold the pattern in the writable bits of the enabled lanes and the previous word everywhere else, so a lane that lands in the wrong half, an unenabled lane that changes, or a bit outside the writable fields that moves fails the compare. The leaf also requires at least one register to change under each half, so a pass cannot come from patterns that match what the registers already held.
+* Every `dma_ctrl` register the generated map gives a writable field -- the configuration word, the transfer descriptor, the compute, MX and scale registers -- takes nine accesses: a full-width read that records what it holds; a full-width write of 0xBEEFC0DE and a read; a two-byte write over the upper half and a read; a two-byte write over the lower half and a read; a full-width write of the recorded word and a read.
+* The full-width readback must hold the pattern in the writable bits and the recorded word everywhere else, so a byte that lands on the wrong lane or is dropped, or a bit outside the writable fields that moves, fails the compare. Every register must change under the write, so a pass cannot come from a pattern a register already held.
+* The two-byte writes carry the complemented pattern. `CHANGELOG.md` says of the DMA control interface "A sub-word write is merged and answered OKAY, where it was refused with an error". So each must answer OKAY, and the read after it must hold the complement in the writable bits of the written half and the earlier word everywhere else.
 * The restore leaves the descriptor state as the sequence found it. No transfer is started -- the launch is a read of a `NEXT_ID` register, which is read-only and outside the set this leaf touches.
 * The DST_ADDRESS_LO/HI pair is then loaded with 0x01234567 and 0x89ABCDEF by 32-bit writes, read and written, each as one 64-bit access with AxCACHE 0, and restored with a readback. The 32-bit register port takes each as two 32-bit accesses: the 64-bit read has to answer OKAY with each word in its half, and a 64-bit write of the two words swapped has to land each in its register.
 
@@ -50813,14 +50815,15 @@ Drive `smc_dma_reg_byte_lane_merge_test_seq`. Each checker below is a named comp
 [cols="1,2",options="header",]
 |===
 |Checker |Description
-|`CHK-DMA-REG-BYTE-LANE-MERGE` |At each writable DMA register a two-byte write over the upper half and then the lower half was answered OKAY and read back with exactly the writable bits of its enabled lanes replaced and every other bit unchanged
+|`CHK-DMA-REG-FULL-WRITE` |Each writable DMA register read back a full-width write of 0xBEEFC0DE in its writable bits with every other bit as it was, and each changed
+|`CHK-DMA-REG-BYTE-LANE-MERGE` |Each two-byte write answered OKAY and replaced the writable bits of its own half only; an error response, a lost write, a write on the other half or a cleared other half fails it
 |`CHK-DMA-REG-BYTE-LANE-RESTORE` |Every one of those registers took a full-width write of the word it held before the leg and read that word back
 |`CHK-DMA-REG-FULL-WIDTH-NONMOD` |The 64-bit AxCACHE 0 read of DST_ADDRESS_LO/HI answered OKAY with the two loaded words in their halves, and the 64-bit AxCACHE 0 write of them swapped read back swapped in the two registers; an error response, a dropped or swapped half fails it
 |===
 
-*Pass Criteria*: `CHK-DMA-REG-BYTE-LANE-MERGE`, `CHK-DMA-REG-BYTE-LANE-RESTORE`, `CHK-DMA-REG-FULL-WIDTH-NONMOD` hold after their compares and every sequence assert holds. Enrolled in: `all`, `hosted`.
+*Pass Criteria*: `CHK-DMA-REG-FULL-WRITE`, `CHK-DMA-REG-BYTE-LANE-MERGE`, `CHK-DMA-REG-BYTE-LANE-RESTORE`, `CHK-DMA-REG-FULL-WIDTH-NONMOD` hold after their compares and every sequence assert holds. Enrolled in: `all`, `hosted`.
 
-*Scope limit*: The read-only registers are left alone.
+*Scope limit*: One-byte writes are not driven. The read-only registers are left alone.
 
 '''''
 
@@ -53893,7 +53896,7 @@ draws nothing from the seed.
 ** A second write while it waits finds `THR` occupied.
 ** Once the divisor is programmed, exactly one character must arrive. Which one is recorded, because no document says whether the second write replaces the first or is dropped; on this RTL the first is kept.
 ** The FIFOs are off for this leg, with `FCR.DMA_MODE_SELECT` set.
-* A byte write that enables only the lane above `THR`'s character carries no character. Nothing may be transmitted, and a following whole write must be.
+* A byte write that enables only the lane above `THR`'s character. The UART registers take 32-bit accesses (`smc-programming.adoc`), and no document says what this one sends, so `LSR` and any character it sent are recorded as `OBS-UART-THR-LANE`. It must answer OKAY: a generated register block answers `SLVERR` only past its end (`CHANGELOG.md`). A following whole write must arrive intact.
 * A character left unread in `RBR` with the FIFOs off for four times the reception timeout. It must read back intact, and what `IIR` reports is recorded.
 * Trigger code 0xC (`ECR.RCVR_TRIGGER_MS2B` = 3, `FCR.RCVR_TRIGGER` = 0), past the last level `uart_16550_main.rdl` lists. It is programmed with the FIFOs on; a character must be received intact, and what `IIR` shows is recorded.
 * The divisor is taken to 0 part-way through a character, which stops the baud generator under the transmitter. What `LSR` then shows and how much of the cut character arrives are recorded; once the divisor is restored, a following character must read back intact.
@@ -53913,7 +53916,7 @@ draws nothing from the seed.
 |===
 |Checker |Description
 |`CHK-UART-THR-HOLD` |With the divisor at 0 the character waited in `THR`, nothing was received, and exactly one of the two written characters arrived once the divisor was set
-|`CHK-UART-THR-LANE` |A write to the lane above `THR`'s character transmitted nothing, and the whole write after it arrived
+|`CHK-UART-THR-LANE` |A byte write to the lane above `THR`'s character answered OKAY, and the whole write that follows it arrived intact
 |`CHK-UART-RBR-PARKED` |A character left unread with the FIFOs off, and one received with trigger code 0xC, both read back intact, with `IIR` recorded for each
 |`CHK-UART-TX-CUT` |After a character was cut off by the divisor going to 0, the next character read back intact
 |===
@@ -54119,24 +54122,22 @@ draws nothing from the seed.
 *Randomization*: RAND-NONE: directed, the cells are the stated reset values and access classes of
 the register description.
 
-*Objective*: Byte writes that must hold a set field on another lane, W1C events that must survive a write of zero, and writes of zero into a trigger and two status registers.
+*Objective*: Full-width writes that set and restore a field, W1C events that must survive a write of zero, and writes of zero into a trigger and two status registers.
 
 *Test Coverage*:
 
-* A PeakRDL field updates as `(value & ~biten) | (data & biten)`, and a W1C field clears as `value & ~(data & biten)`. In these 32-bit blocks, the half of each term that keeps a set field is driven by no other leaf: a one held while a write strobes other lanes, or a W1C one held across a write that carries a zero. Every field and mask comes from the block's generated header.
-* **Held across a byte write on another lane.** `I2C_CTRL.SMBUS_EN` on all three instances is set by a byte write to its own lane and must hold across a byte write to lane 0. I2C0 `SMBUS_CTRL.SMBALERT` must hold across a byte write to lane 1, which has no field. Each is read back after every step and restored.
+* None of the registers here is on the list of blocks that take partial writes (`memmap.adoc`, Generated Register Blocks), the I2C core's memory map does not support them (`hw/ip/i2c/doc/memmap.adoc`), and no document says what they leave in `I2C_CTRL`, a register of the I2C wrapper. So the readback of each byte write is logged as `OBS-REGBLOCK-BYTE-WRITE` and the full-width writes around it are compared. The byte write itself must answer OKAY: a generated register block answers `SLVERR` only past its end (`CHANGELOG.md`). Every field and mask comes from the block's generated header.
+* **Set and restored full width.** `I2C_CTRL.SMBUS_EN` on all three instances and I2C0 `SMBUS_CTRL.SMBALERT` are set and restored with full-width writes, each read back. Between the two a byte write goes to lane 0 of `I2C_CTRL` and to lane 1 of `SMBUS_CTRL`, and is logged.
 * **W1C held across a zero, then cleared.** Six I2C0 `INTR_STATE` events (`RX_OVERFLOW`, `SDA_UNSTABLE`, `UNEXP_STOP`, `SMBALERT`, `CONTROLLER_RX_FIFO_ERROR`, `TARGET_RX_FIFO_ERROR`) and log-engine `INTR_STATUS.LOG_FETCH_ERR` are raised through `INTR_TEST`. Each must survive a full write of zero and clear on a write of one. Anything already latched, such as I2C0's `SMBALERT` event, which follows the SMBALERT output driven above, is cleared first.
 * **Zero into a trigger or a status.** Full writes of zero to log-engine `INTR_TEST`, OCTS `TIMER_START` (`singlepulse`) and telemetry-receiver `INTR_STATUS` must leave each reading what it read before.
 * **Writes whose only effect is documented.** OCTS `CREDIT_EXPIRED` is an external register that `system_timer_octs.rdl` resets on any write. This leaf leaves the timer strapped PRIMARY and reads `STATUS.MODE` 0 ("0=PRIMARY (is_primary_i=1), 1=SECONDARY") to show it; there the same description says "If PRIMARY, this field is always 0.", so it is read 0 before the write and 0 after a write of 0; the leaf does not show the reset on write, and `smc_octs_credit_expired_test` does. I2C0 `TARGET_NACK_COUNT` is `rclr` and holds 0 at idle, so a read returns 0.
-* **A flush held across a partial write.** Telemetry-receiver `CTRL.TELEMETRY_TX_FLUSH` is `hwclr` and clears on the ATB flush handshake, AFREADY with AFVALID. With receiver 0's AFREADY held low by the bench, the flush stays set, so a byte write to lane 0 must leave it set, and so must a full-word write of 1 to it. Raising AFREADY then clears it.
-* **A byte write at FCR+1.** `uart_16550.sv` sends a write to the write-only block only when its address is exactly THR or FCR. A byte write at FCR+1 therefore reaches the main block, where it decodes at address 8, the read-only IIR word. `IIR` must read the same afterwards, with the FIFOs still off.
-* **Rows left, and why.** A one on a lane whose strobe is off cannot come from SEP_IN, whose master zero-fills unstrobed lanes.
-** It cannot come from the CPU into these 32-bit blocks either. A firmware byte store of `0xFF` into the empty top byte of I2C0 `INTR_STATE` reaches `i2c_reg` with only the strobed lane carrying data (`wdata 0xFF000000`, `wstrb 0x8`), so the path from the cluster zeroes the other lanes. The replication that reaches the 64-bit blocks (`smc_fw_narrow_store_lane_test`) does not reach the 32-bit ones. The `(data & biten)` "1 0" rows of `i2c_reg` (`INTR_STATE`, `CONTROLLER_EVENTS`, `TARGET_EVENTS`), `log_engine_reg` and `telemetry_receiver_reg` are therefore unreachable in this design.
-** In the 64-bit blocks the firmware leaf takes the safe lanes. The rest carry a hazard:
+* **A flush held until its handshake.** Telemetry-receiver `CTRL.TELEMETRY_TX_FLUSH` is `hwclr` and clears on the ATB flush handshake, AFREADY with AFVALID. With receiver 0's AFREADY held low by the bench, the flush stays set, and a full-word write of 1 to it must leave it set. A byte write to lane 0 before that is logged. Raising AFREADY then clears it.
+* **A byte write at FCR+1.** The UART registers take 32-bit accesses (`smc-programming.adoc`), so what `IIR` reads after it is logged; the write must answer OKAY.
+* **Rows left, and why.** A field that is set while a write carries a one on its lane with the strobe off is not compared in the 32-bit blocks (`i2c_reg` `INTR_STATE`, `CONTROLLER_EVENTS` and `TARGET_EVENTS`, `log_engine_reg`, `telemetry_receiver_reg`): SEP_IN can present that beat, but no document gives its effect there.
+** In the 64-bit blocks the firmware leaf (`smc_fw_narrow_store_lane_test`) takes the safe lanes. The rest carry a hazard:
 ** `WDT_TIMEOUT_RESET` (`singlepulse` core resets);
 ** `FILTER_CONFIG` (write-once `locked`, or a live window);
-** zeroer `INT_EN` (any write starts a job);
-** `TARGET_EVENTS.START_DETECT` and `STOP_DETECT` cleared while set, which need target bus traffic.
+** zeroer `INT_EN` (any write starts a job).
 * **FILTER_CONFIG lock.** Each filter port holds the next write AW until the previous write's B is accepted, so a write queued behind the locking write is selected after `locked` is set. `smc_filter_lock_window_test` checks both banks.
 
 *Test Procedure*:
@@ -54148,21 +54149,19 @@ Drive `smc_regblock_partial_write_test_seq`. Each checker below is a named compa
 [cols="1,2",options="header",]
 |===
 |Checker |Description
-|`CHK-REGBLOCK-DOCUMENTED-WRITE` |OCTS `STATUS.MODE` read 0 (PRIMARY) and `CREDIT_EXPIRED` read 0 before and after a write of 0 (in PRIMARY the reset on write is not shown); I2C0 `TARGET_NACK_COUNT` read 0 at idle; telemetry `TX_FLUSH` held across a lane-0 byte write and a full-word rewrite of 1 while AFREADY was low and cleared once it rose; a byte write at UART0 FCR+1 left `IIR` unchanged
-|`CHK-REGBLOCK-PARTIAL-HOLD` |`SMBUS_EN` on the three `I2C_CTRL` instances and I2C0 `SMBUS_CTRL.SMBALERT` read back set after a byte write to another lane, and each was restored and read back
+|`CHK-REGBLOCK-DOCUMENTED-WRITE` |OCTS `STATUS.MODE` read 0 (PRIMARY) and `CREDIT_EXPIRED` read 0 before and after a write of 0 (in PRIMARY the reset on write is not shown); I2C0 `TARGET_NACK_COUNT` read 0 at idle; telemetry `TX_FLUSH` read set after a full-word write of 1 and after a rewrite of 1 while AFREADY was low and cleared once it rose
+|`CHK-REGBLOCK-SET-RESTORE` |`SMBUS_EN` on the three `I2C_CTRL` instances and I2C0 `SMBUS_CTRL.SMBALERT` read back set after a full-width write and restored after another
 |`CHK-REGBLOCK-W1C-HOLD` |The six I2C0 events and `LOG_FETCH_ERR`, raised through `INTR_TEST`, read back set after a write of zero and clear after a write of one
 |`CHK-REGBLOCK-ZERO-WRITE` |Writes of zero to log-engine `INTR_TEST`, OCTS `TIMER_START` and telemetry `INTR_STATUS` left each reading what it read before
 |===
 
 *Pass Criteria*: all four checkers hold after their compares and every sequence assert holds. Enrolled in: `all`, `hosted`.
 
-*Scope limit*: The `(data & biten)` "1 0" rows of the 32-bit blocks (`i2c_reg` `INTR_STATE`,
-`CONTROLLER_EVENTS` and `TARGET_EVENTS`, `log_engine_reg`, `telemetry_receiver_reg`) are unreachable
-in this design, because neither SEP_IN nor the CPU path puts a one on a lane whose strobe is off. In
-the 64-bit blocks the firmware leaf takes the safe lanes and the hazardous rows are left:
-`WDT_TIMEOUT_RESET`, `FILTER_CONFIG`, zeroer `INT_EN`, and `TARGET_EVENTS.START_DETECT` and
-`STOP_DETECT` cleared while set. The `FILTER_CONFIG` lock is checked by
-`smc_filter_lock_window_test`.
+*Scope limit*: Of a byte write only the OKAY response is claimed: the documents of these blocks do not
+give its effect, so its readback is logged. A one on a lane whose strobe is off is not claimed in the
+32-bit blocks for the same reason. In the 64-bit blocks the firmware leaf takes the safe lanes and
+the hazardous rows are left: `WDT_TIMEOUT_RESET`, `FILTER_CONFIG` and zeroer `INT_EN`. The
+`FILTER_CONFIG` lock is checked by `smc_filter_lock_window_test`.
 
 '''''
 
@@ -61197,7 +61196,7 @@ Each row names the blocker whose clearing restores the module, and its sequence,
 |The build has `NUM_CTRL_STREAMS = 1`; the other stream banks are reserved and launch nothing (`smc_dma_reserved_stream_banks_test`). Reintroduce when a second stream bank is built.
 |smc_dma_setup_reject_test
 |adopter-pending OUT
-|No enrolled DMA leaf submits an invalid descriptor and reads back a refusal; `smc_dma_reg_byte_lane_merge_test` covers sub-word and full-width register accesses, no descriptor refusal.
+|No enrolled DMA leaf submits an invalid descriptor and reads back a refusal; `smc_dma_reg_byte_lane_merge_test` covers full-width and half-register accesses, no descriptor refusal.
 |===
 
 [[smc-bench-standins]]

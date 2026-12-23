@@ -1,18 +1,21 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
-"""Byte writes that leave a set field alone, and writes that must not clear or fire.
+"""Full writes that set and restore a field, and writes that must not clear or fire.
 
-Each PeakRDL field updates as `(value & ~biten) | (data & biten)`, and a W1C
-field clears as `value & ~(data & biten)`. This sequence drives the half of
-each term that keeps a set field -- a one held while a write strobes other
-lanes, a W1C one held across a write that carries a zero on it -- and a write
-of zero into a `singlepulse` trigger. Every field and mask here comes from the
-block's generated header.
+A W1C field clears on a written one, so it has to survive a write that carries
+a zero on it, and a `singlepulse` trigger has to ignore a write of zero. None
+of the registers here is on the memmap.adoc list of blocks that take partial
+writes. `hw/ip/i2c/doc/memmap.adoc` does not support them for the I2C core, and
+no document says what they leave in `I2C_CTRL`, a register of the I2C wrapper.
+So what a byte write leaves is logged and the full-width writes around it are
+compared. The byte write itself must answer OKAY: all these blocks are generated
+from SystemRDL and answer SLVERR only past their end (`CHANGELOG.md`). Every
+field and mask here comes from the block's generated header.
 
-* **Held across a byte write on another lane.** `I2C_CTRL.SMBUS_EN` on all
-  three instances (set by a byte write to its own lane, then held across a byte
-  write to lane 0) and I2C0 `SMBUS_CTRL.SMBALERT` (held across a byte write to
-  an empty lane). Each is read back after every step and restored.
+* **Set and restored full width.** `I2C_CTRL.SMBUS_EN` on all three instances
+  and I2C0 `SMBUS_CTRL.SMBALERT` are set and restored with full-width writes,
+  each read back. In between a byte write goes to a lane without the field and
+  its readback is logged.
 * **W1C held across a zero, then cleared.** Six I2C0 `INTR_STATE` events and the
   log engine's `INTR_STATUS.LOG_FETCH_ERR` are raised through their `INTR_TEST`
   registers, survive a full write of zero, and clear on a write of one.
@@ -27,15 +30,13 @@ block's generated header.
   after a write of 0; the leaf does not show the reset on write, and
   `smc_octs_credit_expired_test` does. I2C0 `TARGET_NACK_COUNT` is `rclr` and
   holds 0 at idle, so a read returns 0.
-* **A flush held across a partial write.** Telemetry-receiver
+* **A flush held until its handshake.** Telemetry-receiver
   `CTRL.TELEMETRY_TX_FLUSH` is `hwclr` and clears on the ATB flush handshake,
   AFREADY with AFVALID. With receiver 0's AFREADY held low by the bench, the flush
-  stays set, so a byte write to lane 0 must leave it set, and so must a
-  full-word write of 1 to it. Raising AFREADY then clears it.
-* **A byte write at FCR+1.** The UART sends a write to the write-only block only
-  when its address is exactly THR or FCR (`uart_16550.sv`). A byte write at
-  FCR+1 therefore reaches the main block, where it lands on the read-only IIR
-  word. `IIR` must read the same afterwards, FIFOs still off.
+  stays set, and a full-word write of 1 to it must leave it set. A byte write
+  to lane 0 before that is logged. Raising AFREADY then clears it.
+* **A byte write at FCR+1.** The UART registers take 32-bit accesses
+  (`smc-programming.adoc`), so what `IIR` reads after it is logged.
 """
 
 from __future__ import annotations
@@ -104,34 +105,41 @@ TEL_INTR_STATUS = smc_indexed_addr(
 )
 
 
-def _byte(value: int, lane: int) -> int:
-    return (value >> (8 * lane)) & 0xFF
-
-
 class smc_regblock_partial_write_test_seq(SmcCsrSeq):
-    """Partial and zero writes that must leave set fields and triggers alone."""
+    """Full-width set and restore, and zero writes that must leave events and triggers alone."""
 
     def __init__(self, name: str = "smc_regblock_partial_write_test_seq") -> None:
         super().__init__(name)
-        self.held = 0
+        self.restored = 0
         self.w1c_held = 0
         self.zero_writes = 0
         self.documented = 0
 
+    async def _byte_observed(self, tag: str, addr: int, data: int, readback: int) -> None:
+        """A one-byte write whose lanes no document gives: require OKAY, log the readback."""
+        await self.csr_write_okay(tag, addr, data, length=1)
+        word = await self.csr_read(f"{tag}_OBS", readback)
+        cocotb.log.info(
+            "OBS-REGBLOCK-BYTE-WRITE: lanes not compared: %s wrote 0x%02x at 0x%08x, answered "
+            "OKAY, 0x%08x then reads 0x%08x",
+            tag,
+            data,
+            addr,
+            readback,
+            word,
+        )
+
     async def _smbus_en(self, i: int) -> None:
         addr = i2c_ctrl(i)
-        lane = (SMBUS_EN.bit_length() - 1) // 8
-        assert lane != 0, "SMBUS_EN shares lane 0 with I2C_EN"
         base = await self.csr_read(f"I2C_CTRL{i}_BASE", addr)
         assert not base & SMBUS_EN, f"I2C_CTRL[{i}] reads 0x{base:x} with SMBUS_EN already set"
         on = base | SMBUS_EN
-        await self.csr_write(f"I2C_CTRL{i}_SET", addr + lane, _byte(on, lane), length=1)
+        await self.csr_write(f"I2C_CTRL{i}_SET", addr, on)
         await self.csr_read(f"I2C_CTRL{i}_SET_RB", addr, expected=on)
-        await self.csr_write(f"I2C_CTRL{i}_LANE0", addr, _byte(on, 0), length=1)
-        await self.csr_read(f"I2C_CTRL{i}_HELD_RB", addr, expected=on)
-        await self.csr_write(f"I2C_CTRL{i}_RESTORE", addr + lane, _byte(base, lane), length=1)
+        await self._byte_observed(f"I2C_CTRL{i}_LANE0", addr, on & 0xFF, addr)
+        await self.csr_write(f"I2C_CTRL{i}_RESTORE", addr, base)
         await self.csr_read(f"I2C_CTRL{i}_RESTORE_RB", addr, expected=base)
-        self.held += 1
+        self.restored += 1
 
     async def _smbalert_out(self) -> None:
         addr = i2c("SMBUS_CTRL")
@@ -139,12 +147,11 @@ class smc_regblock_partial_write_test_seq(SmcCsrSeq):
         assert not base & SMBALERT_OUT, f"SMBUS_CTRL reads 0x{base:x} with SMBALERT set"
         await self.csr_write("SMBUS_CTRL_SET", addr, base | SMBALERT_OUT)
         await self.csr_read("SMBUS_CTRL_SET_RB", addr, expected=base | SMBALERT_OUT)
-        # Lane 1 holds no SMBUS_CTRL field; a byte write there strobes none of them.
-        await self.csr_write("SMBUS_CTRL_LANE1", addr + 1, 0, length=1)
-        await self.csr_read("SMBUS_CTRL_HELD_RB", addr, expected=base | SMBALERT_OUT)
+        # Lane 1 holds no SMBUS_CTRL field.
+        await self._byte_observed("SMBUS_CTRL_LANE1", addr + 1, 0, addr)
         await self.csr_write("SMBUS_CTRL_RESTORE", addr, base)
         await self.csr_read("SMBUS_CTRL_RESTORE_RB", addr, expected=base)
-        self.held += 1
+        self.restored += 1
 
     async def _w1c_held(self, tag: str, test: int, state: int, mask: int) -> None:
         # Clear what is already latched (I2C0's SMBALERT event follows the SMBALERT
@@ -188,16 +195,13 @@ class smc_regblock_partial_write_test_seq(SmcCsrSeq):
 
     async def _flush_held(self) -> None:
         dut = cocotb.top
-        lane = (TX_FLUSH.bit_length() - 1) // 8
-        assert lane != 0, "TELEMETRY_TX_FLUSH shares lane 0 with the pulse fields"
         base = await self.csr_read("TEL_CTRL_BASE", TEL_CTRL)
         assert not base & (TX_FLUSH | CTRL_PULSES), f"telemetry CTRL 0x{base:x} not idle"
         dut.tb_telemetry0_afready.value = 0
         try:
             await self.csr_write("TEL_CTRL_FLUSH", TEL_CTRL, base | TX_FLUSH)
             await self.csr_read("TEL_CTRL_FLUSH_HELD", TEL_CTRL, expected=base | TX_FLUSH)
-            await self.csr_write("TEL_CTRL_LANE0", TEL_CTRL, base & 0xFF, length=1)
-            await self.csr_read("TEL_CTRL_FLUSH_KEPT", TEL_CTRL, expected=base | TX_FLUSH)
+            await self._byte_observed("TEL_CTRL_LANE0", TEL_CTRL, base & 0xFF, TEL_CTRL)
             await self.csr_write("TEL_CTRL_FLUSH_AGAIN", TEL_CTRL, base | TX_FLUSH)
             await self.csr_read("TEL_CTRL_FLUSH_AGAIN_KEPT", TEL_CTRL, expected=base | TX_FLUSH)
         finally:
@@ -210,9 +214,7 @@ class smc_regblock_partial_write_test_seq(SmcCsrSeq):
         iir = uart_reg(0, "IIR")
         before = await self.csr_read("UART0_IIR_BEFORE", iir)
         assert not before & IIR_FIFOS_ENABLED, f"UART0 IIR 0x{before:x} with FIFOs enabled"
-        await self.csr_write("UART0_FCR_PLUS_1", uart_base(0) + FCR_OFFSET + 1, 0xFF, length=1)
-        await self.csr_read("UART0_IIR_AFTER", iir, expected=before)
-        self.documented += 1
+        await self._byte_observed("UART0_FCR_PLUS_1", uart_base(0) + FCR_OFFSET + 1, 0xFF, iir)
 
     async def body(self) -> None:
         await self.wait_fuse_sense_done()
@@ -221,9 +223,9 @@ class smc_regblock_partial_write_test_seq(SmcCsrSeq):
             await self._smbus_en(i)
         await self._smbalert_out()
         cocotb.log.info(
-            "CHK-REGBLOCK-PARTIAL-HOLD: SMBUS_EN on %d I2C_CTRL instances and I2C0 "
-            "SMBUS_CTRL.SMBALERT each read back set after a byte write to another lane, "
-            "and each was restored and read back",
+            "CHK-REGBLOCK-SET-RESTORE: SMBUS_EN on %d I2C_CTRL instances and I2C0 "
+            "SMBUS_CTRL.SMBALERT each read back set after a full-width write and read back "
+            "restored after another, with a logged byte write between them",
             NUM_I2C_CTRL,
         )
 
@@ -256,7 +258,7 @@ class smc_regblock_partial_write_test_seq(SmcCsrSeq):
         cocotb.log.info(
             "CHK-REGBLOCK-DOCUMENTED-WRITE: OCTS CREDIT_EXPIRED read 0 before and after a write "
             "of 0 (STATUS.MODE read PRIMARY, so the reset on write is not shown), I2C0 "
-            "TARGET_NACK_COUNT read 0 at idle, telemetry TX_FLUSH held across a lane-0 byte "
-            "write and a full-word rewrite of 1 while AFREADY was low and cleared once it rose, "
-            "and a byte write at UART0 FCR+1 left IIR unchanged with the FIFOs off"
+            "TARGET_NACK_COUNT read 0 at idle, and telemetry TX_FLUSH read set after a "
+            "full-word write of 1 and after a rewrite of 1 while AFREADY was low and cleared "
+            "once it rose"
         )
