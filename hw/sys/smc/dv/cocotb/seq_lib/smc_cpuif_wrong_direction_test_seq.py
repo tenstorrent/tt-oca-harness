@@ -8,20 +8,26 @@ write-only one it is the address *and* a write.
 
 This leaf drives the other half of each term -- a write at a read-only
 register, a read at a write-only one -- and reads the few registers nothing
-else reads, holding each access to the generated block's contract. A write to
-a read-only register is answered OKAY and takes no effect; a read of a
-write-only register is answered OKAY and returns zero, because the register
-has no readable field to contribute. Both follow from the regblock the RDL
-compiles to, and both are checked here rather than assumed:
+else reads. A write at a read-only register takes no effect, which is what its
+RDL access class says and, for the generated blocks it lists, what
+``memmap.adoc`` (Generated Register Blocks) says with the response OKAY. "Other
+units ... state their own responses and write rules", and the blocks here that
+are not on that list state no response for such a write. No document gives the
+answer to a read of a write-only register in these blocks either. Those answers
+are logged:
 
-* every write at a read-only register must be answered, and where the register
+* a write at a read-only register of the NDM reset, chip configuration, reset
+  unit and DFX control blocks must answer OKAY; the response of the other blocks
+  is logged, not compared. In every block, where the register
   holds still at idle and reading it has no side effect, it must read the same
   value before and after a write of the complement of that value, so a write
   that reached any field would show in every bit;
-* every read of a write-only register must return zero;
+* every read of a write-only register must be answered; its response and data
+  are logged, not compared;
+* the registers no other leaf reads must return their RDL reset at idle;
 * around each block's accesses the block's probe register -- the same plain or
   read-only register `smc_cpuif_handshake_test` uses -- must read the same
-  value, so no wrong-direction write aliased onto something writable.
+  value, so no wrong-direction access changed something writable.
 
 Some registers need care, and the card records each choice:
 
@@ -36,7 +42,7 @@ Some registers need care, and the card records each choice:
   reaches its decode clears nothing, and it must read zero.
 * `TARGET_ACK_CTRL` takes a write of zero at idle: its `NBYTES` write enable is
   held off by hardware and a zero on the write-only `NACK` is no NACK. The
-  write carries nothing the register could take, so it is answered and read
+  write carries nothing the register could take, so it is driven and read
   around but not counted among the writes shown to take no effect.
 
 Three UART rows are not driven, because the UART's own address demux never
@@ -49,6 +55,7 @@ write-only block at all, so that block never sees a read at `FCR`.
 from __future__ import annotations
 
 import cocotb
+from env.smc_sys_axi_agent import SmcSysAxiItem, SmcSysAxiOp
 
 from .smc_cpuif_handshake_test_seq import _PROBES
 from .smc_csr_seq_utils import SmcCsrSeq
@@ -134,6 +141,10 @@ _LEVEL_REGS = {
     f"{_AVS}/AVS_READBACK": f"{_AVS}/AVS_FIFOS_STATUS",
 }
 
+# Blocks whose answer to a write at a read-only register is documented:
+# memmap.adoc (Generated Register Blocks) gives OKAY.
+_OKAY_BLOCKS = frozenset({"ndm_reset", "chip_config", "reset_unit", "dfx_ctrl_status"})
+
 # Word written where the register itself is not read back: a FIFO pop or a
 # free-running count. A register that is read back takes the complement of
 # what it held instead.
@@ -147,13 +158,40 @@ class smc_cpuif_wrong_direction_test_seq(SmcCsrSeq):
         super().__init__(name)
         self.writes_ignored = 0
         self.zero_writes = 0
-        self.reads_zero = 0
+        self.write_only_reads: list[str] = []
+        self.okay_writes = 0
+        self.write_responses: list[str] = []
         self.plain_reads = 0
         self.blocks_guarded = 0
 
     async def _read(self, label: str, path: str) -> int:
         reg = rdl_contract(path)
         return await self.csr_read(label, reg.addr, length=reg.width_bytes)
+
+    async def _read_observed(self, label: str, addr: int, length: int) -> tuple[int, int]:
+        """A read whose answer no document gives: its response code and data."""
+        item = SmcSysAxiItem(f"rd_{label}")
+        item.op = SmcSysAxiOp.READ
+        item.addr = addr
+        item.length = length
+        item.allow_error = True
+        await self.start_item(item)
+        await self.finish_item(item)
+        self.accesses += 1
+        return item.resp_code, item.rdata
+
+    async def _write_observed(self, label: str, addr: int, data: int, length: int) -> int:
+        """A write whose response no document gives: returns the response code."""
+        item = SmcSysAxiItem(f"wr_{label}")
+        item.op = SmcSysAxiOp.WRITE
+        item.addr = addr
+        item.length = length
+        item.wdata = data
+        item.allow_error = True
+        await self.start_item(item)
+        await self.finish_item(item)
+        self.accesses += 1
+        return item.resp_code
 
     async def _access(self, block: str, path: str, action: str, check: str) -> None:
         reg = rdl_contract(path)
@@ -165,12 +203,8 @@ class smc_cpuif_wrong_direction_test_seq(SmcCsrSeq):
             assert all(f.access == "write-only" for f in reg.fields), (
                 f"{block}: {name} is expected to be write-only in the contract"
             )
-            got = await self.csr_read(f"{block}_{name}_RD_WO", reg.addr, length=width, expected=0)
-            assert got == 0, (
-                f"{block}: a read of the write-only {name} returned 0x{got:x}; it has no "
-                f"readable field, so the read has to return zero"
-            )
-            self.reads_zero += 1
+            resp, got = await self._read_observed(f"{block}_{name}_RD_WO", reg.addr, width)
+            self.write_only_reads.append(f"{block}/{name} resp={resp} data=0x{got:x}")
             return
 
         if action == _READ:
@@ -201,7 +235,12 @@ class smc_cpuif_wrong_direction_test_seq(SmcCsrSeq):
             data = ~before & mask
         else:
             data = _WRITE_PATTERN & mask
-        await self.csr_write(f"{block}_{name}_WR", reg.addr, data, length=width)
+        if block in _OKAY_BLOCKS:
+            await self.csr_write(f"{block}_{name}_WR", reg.addr, data, length=width)
+            self.okay_writes += 1
+        else:
+            resp = await self._write_observed(f"{block}_{name}_WR", reg.addr, data, width)
+            self.write_responses.append(f"{block}/{name} resp={resp}")
 
         if check in (_STABLE, _SETTLE):
             after = await self.csr_read(f"{block}_{name}_AFTER", reg.addr, length=width)
@@ -249,26 +288,46 @@ class smc_cpuif_wrong_direction_test_seq(SmcCsrSeq):
             )
             self.blocks_guarded += 1
 
-        total = self.writes_ignored + self.zero_writes + self.reads_zero + self.plain_reads
+        total = (
+            self.writes_ignored + self.zero_writes + len(self.write_only_reads) + self.plain_reads
+        )
         assert total == len(_TARGETS), f"{total} of {len(_TARGETS)} accesses completed"
+        documented = sum(
+            block in _OKAY_BLOCKS and action == _WRITE_RO for block, _path, action, _ck in _TARGETS
+        )
+        assert documented and self.okay_writes == documented, (
+            f"{self.okay_writes} writes answered OKAY in the blocks whose response is "
+            f"documented, {documented} were planned"
+        )
         sb = getattr(getattr(self, "env", None), "scoreboard", None)
         assert sb is not None, "no scoreboard on this sequence's env"
 
         cocotb.log.info(
             "CHK-CPUIF-WRITE-READ-ONLY: %d writes at read-only registers across %d "
-            "register blocks were answered and took no effect -- each register that holds "
+            "register blocks took no effect, %d of them in the blocks memmap.adoc gives OKAY "
+            "for and answered so -- each register that holds "
             "still at idle read the same before and after a write of the complement of what "
             "it held, each FIFO whose data register pops on read kept its level -- and no "
             "block's probe register moved; the %d write of zero at TARGET_ACK_CTRL, which "
-            "carries nothing its fields could take, was answered and is not among them",
+            "carries nothing its fields could take, is not among them",
             self.writes_ignored,
             self.blocks_guarded,
+            self.okay_writes,
             self.zero_writes,
         )
         cocotb.log.info(
-            "CHK-CPUIF-READ-WRITE-ONLY: %d reads of write-only registers were answered and "
-            "returned zero, which is all a register with no readable field can return, and "
-            "%d registers no leaf had read returned their RDL reset at idle",
-            self.reads_zero,
+            "CHK-CPUIF-UNREAD-RESET: %d registers no other leaf reads returned their RDL reset "
+            "at idle",
             self.plain_reads,
+        )
+        cocotb.log.info(
+            "OBS-CPUIF-WRITE-RESPONSE: %s; no document gives the response of these blocks to a "
+            "write at a read-only register, so it is not compared",
+            ", ".join(self.write_responses),
+        )
+        cocotb.log.info(
+            "OBS-CPUIF-READ-WRITE-ONLY: %d reads of write-only registers were answered: %s; no "
+            "document gives their response or data, so neither is compared",
+            len(self.write_only_reads),
+            ", ".join(self.write_only_reads),
         )

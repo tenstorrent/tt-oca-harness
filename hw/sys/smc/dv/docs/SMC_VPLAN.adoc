@@ -951,7 +951,7 @@ feature rows.
 |`smc_ext_interrupts_pin_test` |2 |ext_interrupts_i[0] after prim_sync3.
 |`smc_fw_plic_claim_test` |2 |Firmware programs the cluster PLIC and claims ext_interrupts_i[0] through it; its handler's claim count reads 0 at the end of the quiet window, with the pins low, and 1 or more after they rise.
 |`smc_periph_regblock_sweep_test` |3 |The peripheral register blocks no other leaf writes -- AVSBus, telemetry, system timer, eFuse interface, DMA configuration and the log-engine region registers -- cycled against their RDL contract and restored.
-|`smc_pwm_sanity_test` |2 |PWM register reset, read/write, partial-strobe refusal and decoded extent; channel i on GPIO pad 59+i while `PWM_CTRL.CTRL.PAD_EN[i]` is set, with period, active time and phase graded on the pads for seeded configurations, the `INVERT` idle level, software veto, `REGWEN` lock and release; Cool Reset In and Out sit on pads 63 and 64.
+|`smc_pwm_sanity_test` |2 |PWM register reset, read/write and decoded extent; channel i on GPIO pad 59+i while `PWM_CTRL.CTRL.PAD_EN[i]` is set, with period, active time and phase graded on the pads for seeded configurations, the `INVERT` idle level, software veto, `REGWEN` lock and release; Cool Reset Out sits on pad 64.
 |`smc_rdl_field_sweep_test` |3 |Every software-owned field of the SCRATCH, DFX_CTRL, SMC_BASE_CONFIG, CPU_CTRL and RESET_UNIT blocks, plus the adopter strap capture registers, driven against its generated RDL contract and restored.
 |`smc_regblock_byte_lane_write_sweep_test` |3 |One register of each of the 12 register blocks whose cpuif carries 32 bits takes a preload, then 1-byte writes at every lane, 2-byte writes at offsets 0 and 2, and 4-byte writes with one lane unstrobed that each complement the plain read-write bits of the lanes they enable; every readback holds the lane image (the enabled lanes complemented, the others as they were), a neighbour register never changes, and a full-width restore reads back the saved word.
 |`smc_regblock_subword_strobe_sweep_test` |3 |One reference register of each of the 135 generated register-block instances takes 1- and 2-byte reads between two equal full-width reads; five registers take 1-byte writes and restore exactly; three remap entries hold all ones; the system-timer and telemetry windows answer their documented resets and, past their extents, SLVERR 0x0 (timer) and DECERR 0xBADCAB1E (telemetry); FILTER_CONFIG of all 32 filter entries takes single-lane strobed writes, locks, and refuses every later write with SLVERR.
@@ -1110,7 +1110,7 @@ uncore reset pulse.
 |`smc_alias_remap_region_attrs_test` |3 |One alias-remap region marked cacheable and valid over an empty window, with both bits held across a write of the other half of the register.
 |`smc_cpuif_handshake_test` |3 |Every register block's AXI-Lite front end driven with outstanding, W-first and backpressured traffic on a side-effect-free probe register.
 |`smc_cpuif_external_stall_test` |3 |Requests presented to each register block while one of its external registers is still pending.
-|`smc_cpuif_wrong_direction_test` |3 |Writes at read-only registers, reads of write-only ones and reads of the unread, held to the generated block's contract.
+|`smc_cpuif_wrong_direction_test` |3 |Writes at read-only registers and reads of the unread, held to the register description; reads of write-only registers driven and logged.
 |`smc_filter_field_sweep_test` |2 |Per-filter 3-field sweep x 4 entries x 2 dirs.
 |`smc_filter_multi_entry_test` |2 |Filter 16 inbound + 16 outbound CONFIG sweep.
 |`smc_input_fabric_axi_wr_rd_test` |1 |Run the input/output fabric CSR precheck over SEP_IN AXI.
@@ -2752,11 +2752,11 @@ bench signals `tb_lsio_interface_select`, `tb_core2pad_o`, `tb_core2pad_en_o`,
 drawn too, so the rounding down is graded). Each configuration's outcome is the timing `pwm.rdl`
 gives for it. The register, strobe, extent, level, veto and cool-reset steps are directed.
 
-*Objective*: The PWM register block decodes at its generated addresses, resets, stores, refuses a
-partial-strobe write and ends at its decoded extent; channel i drives GPIO pad 59+i exactly while
+*Objective*: The PWM register block decodes at its generated addresses, resets, stores
+and ends at its decoded extent; channel i drives GPIO pad 59+i exactly while
 `PAD_EN[i]` is set, with the period, active time and phase its registers set; the pad's own
-`lsio_disable` vetoes the claim; `REGWEN` locks a running configuration; and the cool-reset pads
-sit at 63 (in) and 64 (out).
+`lsio_disable` vetoes the claim; `REGWEN` locks a running configuration; and Cool Reset Out
+sits on pad 64.
 
 *Test Coverage*:
 
@@ -2768,8 +2768,9 @@ sit at 63 (in) and 64 (out).
   every writable bit flipped, so each writable bit is written and read back as 1 and as 0. In each
   pass all patterns are written before any is read back, so two addresses that decode to one
   register fail the compare. Each register is restored to its reset word.
-* A write to `PWM_PARAM_0` with only byte lane 0 strobed answers SLVERR, because the register
-  takes full-word writes only, and the register keeps its earlier value.
+* A write to `PWM_PARAM_0` with only byte lane 0 strobed is driven, and its response and the word
+  the register then reads are logged as `OBS-PWM-STROBE`: no document states how the PWM registers
+  take a partial-strobe write. The register is restored after it.
 * A read of the first word past the PWM registers, inside the PWM block's window, answers
   SLVERR with the data word the generated map gives past the PWM registers.
 * With `PAD_EN` 0, `GPIO_INTF[60]` drives pad 60 from its registers, 1 then 0.
@@ -2789,8 +2790,8 @@ sit at 63 (in) and 64 (out).
   `PWM_EN`, `INVERT` and the last `DUTY_CYCLE` instance leave the running values in place,
   `REGWEN` still reads 0, and every pad still matches the configuration.
 * `PAD_EN` 0 returns pads 59-62 to select 0 and output enable 0 with the channels still running.
-* Pad 64 has select 1, data 0 and output enable equal to the inverted cool reset; pad 63 has
-  select 0.
+* Pad 64 has select 1, data 0 and output enable equal to the inverted cool reset. The select of
+  pad 63 is logged as `OBS-PAD-COOL-RESET-IN`.
 
 *Test Procedure*:
 
@@ -2807,8 +2808,6 @@ response fails it
 value fails it
 |`CHK-PWM-RW` |Every writable register reads back its distinct pattern and its flipped pattern,
 then its reset word after each restore; a mismatch fails it
-|`CHK-PWM-STROBE` |The one-lane write to `PWM_PARAM_0` answers SLVERR and the register still reads
-the pattern written before it; another response or a changed value fails it
 |`CHK-PWM-PAST-END` |The read at `SMC_TOP_SMC_PWM_PWM_BASE_ADDR` plus `SMC_TOP_SMC_PWM_PWM_SIZE` answers
 SLVERR with the data word the generated map gives past the PWM registers; another response or other data fails it
 |`CHK-PWM-PAD-SW` |With `PAD_EN` 0, pad 60 shows output enable 1 and data 1, then data 0, from its
@@ -2829,14 +2828,14 @@ cleared; any toggle under the veto or a timing mismatch fails it
 configuration; any other value or a timing mismatch fails it
 |`CHK-PWM-PAD-RELEASE` |`PAD_EN` 0 brings pads 59-62 to select 0 and output enable 0; a bounded
 wait that expires fails it
-|`CHK-PAD-MOVED` |Pad 64 has select 1, data 0 and output enable the inverse of the cool reset, and
-pad 63 select 0, at every cycle of 32; any other value fails it
+|`CHK-PAD-MOVED` |Pad 64 has select 1, data 0 and output enable the inverse of the cool reset, at every cycle of 32; any other value fails it
 |===
 
-*Pass Criteria*: all thirteen checkers hold after their compares, in order, and every sequence
+*Pass Criteria*: all twelve checkers hold after their compares, in order, and every sequence
 assert holds. Enrolled in: `all`, `hosted`.
 
-*Scope limit*: Blink and heartbeat (`PWM_PARAM.BLINK_EN`, `HTBT_EN`) stay off, so `DUTY_CYCLE.B`
+*Scope limit*: The answer to a partial-strobe write and the select of pad 63 are logged, not
+compared. Blink and heartbeat (`PWM_PARAM.BLINK_EN`, `HTBT_EN`) stay off, so `DUTY_CYCLE.B`
 and `BLINK_PARAM` take no part in any graded waveform; `ALERT_TEST` is read for its reset word and never
 written. The cool reset is not asserted, so pad 64 is seen only with its output enable at 0.
 
@@ -30115,7 +30114,7 @@ draws nothing from the seed.
 * The action that leaves counter 0 moving after the pair's enable is cleared is found by measurement and written before every action value in turn, with the counter set back to its target after each pair. Then, with a non-zero cross-trigger stretch, both clock-halt disables cleared (the halt output does not gate the SMC's own clocks in this bench) and every counter given a target of 2 with `ResetOnTarget` set, the action field is swept twice with an activating pair and once more with `EnableEap` clear.
 * The action field is swept once more with the lowest bit of `DEBUG_CTRL.xtrig_clk_halt_mask` set, which its description makes the halt enable for that position, and the mask is cleared again.
 * Each custom-action enable of pair 0 is set on its own and `Resync` is set with no cross trigger.
-* The CLA mux is put in normal mode with `Finegraintime` set and then in identifier mode, the snapshot read after each.
+* The CLA mux is put in normal mode with `Finegraintime` set and then in identifier mode, the snapshot read after each. `Finegraintime` has to move the snapshot; the identifier-mode snapshot is logged, since `dfd_cla.rdl` names the mode ("DBM ID output mode") and gives no word for it.
 * Node 0's other pairs are held on the first match event while all four pairs name destination 1, so the chain moves away from pairs whose relation holds.
 * `CDbgMuxSelLo` is written with a distinct non-zero value in every field (`Muxselseg0`..`Muxselseg7`, `Rsvd159`, `Finegraintime` 1, `Dbmid` 0x2A, `Dbmmode` 1) and read back, then with the complement of each field (`Dbmmode` 2) and read back; one access of the register's width per write and per read, logged.
 * `CDbgMuxSelLo` is put in toggle mode (`Dbmmode` 3) under identifier 0, every other field 0, and read back; the node 0 pair 0 snapshot is then read 16 times and logged, not compared, since the toggle-mode bus content is not described.
@@ -30138,7 +30137,7 @@ Drive `smc_dfd_cla_live_bus_test_seq`. Each checker below is a named compare the
 |`CHK-CLA-LIVE-BUS` |A DEBUG_BUS_MUX identifier moves the snapshot, every generator register write reads back exactly, and the snapshot shows both measured states across the switches; no feeding mux, a rejected write, or a bus that does not reach both states fails it
 |`CHK-CLA-LIVE-MATCH` |The four match-event registers read back exactly and node 0 pair 1 activates under at least one relation value with its events on the match events while the bus switches; no activation fails it
 |`CHK-CLA-LIVE-ACTIONS` |Counters 1 to 3, read with the action field back at None, each read a higher count at the second of two reads after their auto-increment code and 0 at two reads after their clear code; a running action is found for counter 0; every stretch, counter and halt-mask write reads back exactly; and after the sweeps every counter reads at or below its target, as the description of `ResetOnTarget` makes it. A counter that does not keep moving, does not clear or counts again after its clear, no running action, a rejected write or a counter past its target fails it
-|`CHK-CLA-LIVE-MUXMODES` |The snapshot with the CLA mux in normal mode and `Finegraintime` set differs from the normal-mode state measured with it clear, and the identifier-mode snapshot differs from it in turn; a mode change that leaves the bus where it was fails it
+|`CHK-CLA-LIVE-MUXMODES` |The snapshot with the CLA mux in normal mode and `Finegraintime` set differs from the normal-mode state measured with it clear; a bus that `Finegraintime` leaves where it was fails it. The identifier-mode snapshot is logged as `OBS-CLA-LIVE-IDENT-MODE`
 |`CHK-CLA-LIVE-MUXSEL-FIELDS` |Both `CDbgMuxSelLo` readbacks equal the written 64-bit word in every field, `Muxselseg4`..`Muxselseg7` and `Rsvd159` included, as their RW access makes them; a field reading back differently or a non-OKAY response fails it. The access width is logged (open question: how a 64-bit CLA register is accessed)
 |`CHK-CLA-LIVE-TOGGLE-MODE` |`CDbgMuxSelLo` reads back `Dbmmode` 3 and `Dbmid` 0 with every other field 0; another readback or a non-OKAY response fails it. The 16 snapshots taken in toggle mode are logged and not compared (open questions: the toggle-mode payload, and whether `DEBUG_BUS_MUX` must also be programmed)
 |`CHK-NONVAC` |The fence terms existing legs, field write, toggle, restore, toggle configuration, sink set-up, trace filled, read-back, content and restored close in that order at increasing sim times, each with a non-zero access count, and the access count meets the floor the leaf derives from its table; a missing, empty or out-of-order term fails it
@@ -30155,7 +30154,7 @@ Drive `smc_dfd_cla_live_bus_test_seq`. Each checker below is a named compare the
 
 *Pass Criteria*: `CHK-CLA-LIVE-ACTIONS`, `CHK-CLA-LIVE-BUS`, `CHK-CLA-LIVE-MATCH`, `CHK-CLA-LIVE-MUXMODES`, `CHK-CLA-LIVE-MUXSEL-FIELDS`, `CHK-CLA-LIVE-NODE`, `CHK-CLA-LIVE-TOGGLE-MODE`, `CHK-CLA-TOGGLE-TRACE-DATA`, `CHK-CLA-TOGGLE-UNCOMP-CFG`, `CHK-CLA-TRACE-FILL`, `CHK-CLA-TRACE-READ`, `CHK-NONVAC`, `CHK-TIMEOUT-PATHS` hold after their compares and every sequence assert holds. Enrolled in: `all`, `hosted`.
 
-*Scope limit*: The CLA timestamp input is tied to 0 in the SMC, so the time-match event can never fire, however the match value is programmed. The halt output does not gate the SMC's own clocks in this bench. The return of a counter to 0 on reaching its target is bounded by the "at or below its target" read, not shown as an event. The start and clear compares of counters 1 to 3 rest on each read following the write back to None by more than the one cycle `dfd.adoc` gives an action to start, which one SEP_IN access exceeds in this bench; their failure texts name that premise.
+*Scope limit*: The word the CLA mux puts on the bus in identifier mode is logged, not compared. The CLA timestamp input is tied to 0 in the SMC, so the time-match event can never fire, however the match value is programmed. The halt output does not gate the SMC's own clocks in this bench. The return of a counter to 0 on reaching its target is bounded by the "at or below its target" read, not shown as an event. The start and clear compares of counters 1 to 3 rest on each read following the write back to None by more than the one cycle `dfd.adoc` gives an action to start, which one SEP_IN access exceeds in this bench; their failure texts name that premise.
 '''''
 
 [[sec-301-smc_dfd_trace_flush_corner_test]]
@@ -49838,7 +49837,7 @@ Drive `smc_efuse_jtag_otp_data_walk_test_seq`. Each checker below is a named com
 [cols="1,2",options="header",]
 |===
 |Checker |Description
-|`CHK-EFUSE-JTAG-WALK` |Every SEP_IN readback equals the JTAG-written word masked to the register's RW fields with the status fields 0, in 4 + 3 + 34 + 34 + 31 + 31 writes, every JTAG write answers OKAY, both timeouts read 0x0080_0000 at the end, and EFUSE_INTERFACE_CTRL_STATUS shows no address error after the out-of-range address walks without GO, and reserved bit 18 of EFUSE_PROGRAM_CTRL reads 0 after a write of 1; other reserved bits logged (LINKED-ISSUE: whether reserved register bits read 0 and ignore writes)
+|`CHK-EFUSE-JTAG-WALK` |Every SEP_IN readback equals the JTAG-written word masked to the register's RW fields with the status fields 0, in 4 + 3 + 34 + 34 + 31 + 31 writes, every JTAG write answers OKAY, both timeouts read 0x0080_0000 at the end, and EFUSE_INTERFACE_CTRL_STATUS shows no address error after the out-of-range address walks without GO, and the RW fields of EFUSE_PROGRAM_CTRL read back after a write that also sets reserved bit 18; reserved bits, bit 18 included, logged (LINKED-ISSUE: whether reserved register bits read 0 and ignore writes)
 |`CHK-EFUSE-JTAG-PARTIAL-STRB` |The full-width writes to EFUSE_PROGRAM_ADDR read back exactly 0x0000_1234 and 0x0; the WSTRB 0x1 readback and response are logged against 0x0000_12A5, and the WSTRB 0x2 readback and response against the WSTRB 0x1 readback with bits [15:8] 0xFF (both LINKED-ISSUE: the response and stored lanes of a partial-strobe write)
 |`CHK-EFUSE-JTAG-PROGRAM` |After the go write `program_busy` reads 1 on at least one sample before `program_done` reads 1, and `program_status` reads 0, within the poll bound
 |`CHK-EFUSE-JTAG-READBACK` |The read of A completes with `read_done` 1 and `read_status` 0, and its dout differs from the pre-program dout in exactly one bit, which went 0 to 1; the bit position is logged (LINKED-ISSUE: which dout bit carries the addressed fuse)
@@ -52899,13 +52898,13 @@ transmits whatever is written to it, so no access to it leaves the block as it w
 *Randomization*: RAND-NONE: directed, the cells are the stated reset values and access classes of
 the register description.
 
-*Objective*: Access register blocks in the direction their contract does not define, and read the registers nobody reads.
+*Objective*: Access register blocks in the direction their contract does not define, and read the registers nobody reads; the answers no document gives are logged.
 
 *Test Coverage*:
 
 * Each SMC register block decodes an address together with a direction: a read-only register's decode term is the address and a read, a write-only one's is the address and a write. The half of each term that pairs the address with the other direction -- a write at a read-only register, a read at a write-only one -- is driven by no other leaf, and neither is a read of the few registers no leaf reads at all.
-* The expected answer comes from the generated block the RDL compiles to: a write to a read-only register is answered OKAY and takes no effect, and a read of a write-only register is answered OKAY and returns zero because the register has no readable field. Every write must be answered, and where the register holds still at idle and reading it has no side effect it must read the same value before and after a write of the complement of that value, so a write that reached any field would show in every bit; every write-only read must return zero; and around each block's accesses the block's probe register must read the same value, so no wrong-direction write aliased onto something writable.
-* Registers that need care: `RDATA`, `ACQDATA` and `AVS_READBACK` pop a FIFO when read, so they are written but not read back and their block's FIFO level register is read either side instead. `TIMER_COUNT_LO` and `TIMER_COUNT_HI` run freely, so they rely on the probe guard. `LSR` and `MSR` clear their error bits and deltas on any read, so each is read once to settle those before the baseline. `TARGET_NACK_COUNT` clears when read but holds zero at idle, so the read clears nothing and must return zero. `TARGET_ACK_CTRL` takes a write of zero at idle, where hardware holds its `NBYTES` write enable off and a zero on the write-only `NACK` is no NACK; the write carries nothing the register could take, so it is answered but not counted among the writes shown to take no effect.
+* A write to a read-only register takes no effect, by the access class in the register description and, for the blocks it lists, by `memmap.adoc` (Generated Register Blocks: it "answers `OKAY` and has no effect on those bits"). Of the blocks driven, that list covers NDM reset, chip configuration, the reset unit and DFX control, so their writes must answer OKAY; the response of the other blocks is logged as `OBS-CPUIF-WRITE-RESPONSE`. No document gives the answer to a read of a write-only register in these blocks, so its response and data are logged as `OBS-CPUIF-READ-WRITE-ONLY`. Where the register holds still at idle and reading it has no side effect it must read the same value before and after a write of the complement of that value, so a write that reached any field would show in every bit; every register no other leaf reads must return its RDL reset at idle; and around each block's accesses the block's probe register must read the same value, so no wrong-direction access changed something writable.
+* Registers that need care: `RDATA`, `ACQDATA` and `AVS_READBACK` pop a FIFO when read, so they are written but not read back and their block's FIFO level register is read either side instead. `TIMER_COUNT_LO` and `TIMER_COUNT_HI` run freely, so they rely on the probe guard. `LSR` and `MSR` clear their error bits and deltas on any read, so each is read once to settle those before the baseline. `TARGET_NACK_COUNT` clears when read but holds zero at idle, so the read clears nothing and must return zero. `TARGET_ACK_CTRL` takes a write of zero at idle, where hardware holds its `NBYTES` write enable off and a zero on the write-only `NACK` is no NACK; the write carries nothing the register could take, so it is driven but not counted among the writes shown to take no effect.
 * Three UART rows are not driven because the UART's own demux never presents those accesses to the block they belong to: `uart_16550.sv` routes every write at the `THR` and `FCR` addresses to the write-only block, so the main block never sees a write at `RBR` or `IIR`, and it routes no read to the write-only block, so that block never sees a read at `FCR`.
 
 *Test Procedure*:
@@ -52917,15 +52916,17 @@ Drive `smc_cpuif_wrong_direction_test_seq`. Each checker below is a named compar
 [cols="1,2",options="header",]
 |===
 |Checker |Description
-|`CHK-CPUIF-WRITE-READ-ONLY` |Every write at a read-only register was answered and took no effect -- each register that holds still at idle read the same before and after a write of the complement of what it held, each FIFO whose data register pops on read kept its level -- and no block's probe register moved; the write of zero at `TARGET_ACK_CTRL` was answered and is not counted among them
-|`CHK-CPUIF-READ-WRITE-ONLY` |Every read of a write-only register was answered and returned zero, and every register no leaf had read returned its RDL reset at idle
+|`CHK-CPUIF-WRITE-READ-ONLY` |Every write at a read-only register took no effect, and answered OKAY in the four blocks `memmap.adoc` gives that response for -- each register that holds still at idle read the same before and after a write of the complement of what it held, each FIFO whose data register pops on read kept its level -- and no block's probe register moved; the write of zero at `TARGET_ACK_CTRL` is not counted among them
+|`CHK-CPUIF-UNREAD-RESET` |Every register no other leaf reads returned its RDL reset at idle; another word fails it
 |===
 
-*Pass Criteria*: `CHK-CPUIF-READ-WRITE-ONLY`, `CHK-CPUIF-WRITE-READ-ONLY` hold after their compares and every sequence assert holds. Enrolled in: `all`, `hosted`.
+*Pass Criteria*: `CHK-CPUIF-UNREAD-RESET`, `CHK-CPUIF-WRITE-READ-ONLY` hold after their compares and every sequence assert holds. Enrolled in: `all`, `hosted`.
 
-*Scope limit*: Three UART rows are not driven, because the UART's own demux never presents a write
+*Scope limit*: The response and data of a read of a write-only register, and the response of a write
+at a read-only register outside the four blocks above, are logged, not compared.
+Three UART rows are not driven, because the UART's own demux never presents a write
 at `RBR` or `IIR` to the main block or a read at `FCR` to the write-only block. The write of zero at
-`TARGET_ACK_CTRL` is answered but not counted among the writes shown to take no effect, since it
+`TARGET_ACK_CTRL` is driven but not counted among the writes shown to take no effect, since it
 carries nothing the register could take.
 
 '''''

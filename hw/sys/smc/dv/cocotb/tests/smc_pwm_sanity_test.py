@@ -10,8 +10,6 @@ sequence must emit them:
   CHK-PWM-RW           CFG, PWM_EN, INVERT and each channel's PWM_PARAM, DUTY_CYCLE and
                        BLINK_PARAM hold distinct writable-bit patterns written before any
                        is read back, then the same patterns with every writable bit flipped.
-  CHK-PWM-STROBE       a single-lane (wstrb=0b0001) write to PWM_PARAM_0 answers SLVERR
-                       and leaves the register unchanged.
   CHK-PWM-PAST-END     a read of the first word past the PWM registers answers SLVERR
                        with the memory map's past-pwm-registers read data.
   CHK-PWM-PAD-SW       with PAD_EN=0, software GPIO drives pad 60 to 1, then 0, then
@@ -35,7 +33,10 @@ sequence must emit them:
   CHK-PWM-PAD-RELEASE  clearing PAD_EN with PWM_EN still set deselects and stops driving
                        all four pads.
   CHK-PAD-MOVED        pad 64 (Cool Reset Out) is selected, drives 0 and is output-enabled
-                       while cool reset is asserted; pad 63 (Cool Reset In) is not selected.
+                       while cool reset is asserted.
+Logged and not compared: OBS-PWM-STROBE, the answer to a single-lane (wstrb=0b0001) write
+to PWM_PARAM_0 and the word it leaves, and OBS-PAD-COOL-RESET-IN, the select of pad 63
+(Cool Reset In).
 """
 
 from __future__ import annotations

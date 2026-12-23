@@ -3,9 +3,10 @@
 """Register blocks accessed in the direction their contract does not define.
 
 Writes at read-only registers, reads of write-only ones, and reads of the few
-registers no leaf reads, across eleven register blocks. Each write must be
-answered and take no effect, each write-only read must return zero, and each
-block's probe register must read the same value around its accesses.
+registers no leaf reads, across eleven register blocks. Each write must take no
+effect, and answer OKAY where a document gives that response; each register no leaf reads must return its RDL
+reset, and each block's probe register must read the same value around its
+accesses. The answers no document gives are logged.
 """
 
 from __future__ import annotations
@@ -31,7 +32,7 @@ class smc_cpuif_wrong_direction_test(smc_base_test):
     """Write read-only registers, read write-only ones, and read the unread."""
 
     required_evidence = (
-        "CHK-CPUIF-READ-WRITE-ONLY",
+        "CHK-CPUIF-UNREAD-RESET",
         "CHK-CPUIF-WRITE-READ-ONLY",
     )
     min_evidence = 2
@@ -48,7 +49,7 @@ class smc_cpuif_wrong_direction_test(smc_base_test):
             csr_accesses=seq.accesses,
             proxy=False,
             details=(
-                f"{seq.writes_ignored} ignored writes, {seq.reads_zero} zero reads, "
+                f"{seq.writes_ignored} ignored writes, {len(seq.write_only_reads)} write-only reads, "
                 f"{seq.plain_reads} plain reads, {seq.blocks_guarded} blocks guarded"
             ),
         )
