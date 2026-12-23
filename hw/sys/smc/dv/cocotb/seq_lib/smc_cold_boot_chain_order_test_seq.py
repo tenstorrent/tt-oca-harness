@@ -11,7 +11,11 @@ and any boot stall ends"; ``cpu.adoc`` has the cores held in reset while the war
 asserted, so fuse sensing completes before the core reset releases. ``rom.adoc`` pins the
 cold-reset CPU vector at ``0xC004_0000``. ``cpu.adoc`` (cluster boundary isolation): "The
 boundary also self-isolates on cold boot, releasing four cycles after SRAM initialization
-completes and the uncore is out of reset."
+completes and the uncore is out of reset." The core reset releases before the isolation:
+``clk_rst.adoc`` (Reset Architecture) has the core reset flops and the uncore reset flop on the
+same warm reset, following ``RESET_CTRL`` "once it releases", and ``cpu_ctrl.rdl`` resets the core
+and the uncore bits of ``RESET_CTRL`` to 1, so on a cold boot both resets release together and the
+boundary follows four cycles or more later.
 
 A second cold reset is driven through the reset agent (power-good dropped and
 restored, cold pin asserted and released) while a monitor samples every
@@ -33,9 +37,7 @@ Every observable is first required at its reset level, so each recorded rise
 is a bring-up event of this reset and not a stale level. The ordering asserts
 compare those cycle stamps; the first fetch PC is compared against the
 specification's vector, not against the CPU_CTRL reset value the DUT reads
-back. No document orders the isolation release against the core reset release
-(``cpu.adoc``: a core held in reset does not isolate the boundary), so that
-distance is recorded as ``OBS-COLD-BOOT-ISOLATION-DISTANCE`` and not graded.
+back.
 
 What this bench cannot show is named and left open: ``smc_disable_sram_auto_init_i``
 is tied high in ``tb_top`` so the automatic SRAM zeroing never runs
@@ -192,6 +194,12 @@ class smc_cold_boot_chain_order_test_seq(SmcResetSeqBase):
             f"after the later of smc_init_mem_done_o (cycle {s['init_mem_done']}) and the uncore "
             f"reset release (cycle {s['uncore_reset_release']}), expected {ISOLATE_RELEASE_CYCLES}"
         )
+        # clk_rst.adoc and cpu_ctrl.rdl: the core and uncore reset flops leave the same warm
+        # reset with both RESET_CTRL bits at 1; cpu.adoc: the isolation follows the uncore.
+        assert s["core_reset_release"] < s["isolate_release"], (
+            f"cluster isolation released (cycle {s['isolate_release']}) no later than the core "
+            f"reset (cycle {s['core_reset_release']})"
+        )
 
         cocotb.log.info(
             "CHK-COLD-BOOT-ORDER: clk_smc_i cycle stamps after power-good return: "
@@ -205,11 +213,6 @@ class smc_cold_boot_chain_order_test_seq(SmcResetSeqBase):
             SPEC_ROM_RESET_VECTOR,
         )
         cocotb.log.info(
-            "OBS-COLD-BOOT-ISOLATION-DISTANCE: isolation release %d cycles after the core reset "
-            "release; no document orders the pair, not graded",
-            s["isolate_release"] - s["core_reset_release"],
-        )
-        cocotb.log.info(
             "CHK-COLD-BOOT-FIRST-FETCH-AT-ROM-VECTOR: hart 0 first retired PC 0x%x at cycle %d, "
             "%d cycle(s) after its reset released",
             pc,
@@ -219,11 +222,13 @@ class smc_cold_boot_chain_order_test_seq(SmcResetSeqBase):
         cocotb.log.info(
             "CHK-CLUSTER-SELF-ISOLATED-AT-COLD-BOOT: tb_cpu_cluster_isolate read 1 while the cold "
             "pin was held and released at cycle %d, %d cycles after the later of smc_init_mem_done_o "
-            "(cycle %d) and the uncore reset release (cycle %d)",
+            "(cycle %d) and the uncore reset release (cycle %d), and after the core reset release "
+            "(cycle %d)",
             s["isolate_release"],
             isolate_after,
             s["init_mem_done"],
             s["uncore_reset_release"],
+            s["core_reset_release"],
         )
         cocotb.log.info(
             "CHK-COLD-BOOT-NOT-CLOSED: sram-auto-init-runs (smc_disable_sram_auto_init_i tied 1 in "

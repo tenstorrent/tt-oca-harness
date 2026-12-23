@@ -28,8 +28,10 @@ from .smc_csr_seq_utils import SmcCsrSeq
 # has each gate stop its clock "once the port has been idle for the programmed
 # hysteresis", and `hw/sys/smc/doc/dma.adoc` gives the DMA a 6-bit hysteresis
 # input (`CG_HYSTERESIS_W`) and a separate activity/hysteresis gate for the
-# request manager and backend. `hw/sys/smc/doc/zeroer.adoc` gives the unit: the
-# clock runs "for `cg_hysteresis_i` idle cycles". So the clock has to keep
+# request manager and backend. `hw/sys/smc/doc/zeroer.adoc` gives the unit for the
+# zeroer register gate: the clock runs "for `cg_hysteresis_i` idle cycles". Both
+# gates take their value from one field, `CLOCK_GATE_CONTROL.cg_hysteresis`
+# (`smc_base_config.rdl`), so the unit is the same here. So the clock has to keep
 # running for at least the programmed number of `clk_smc_i` cycles after the
 # activity ends, then stop, and a larger programmed value has to give a longer
 # delay. How many cycles more than programmed a gate may take is stated nowhere,
@@ -339,6 +341,9 @@ class smc_clk_multi_window_test_seq(SmcCsrSeq):
             f"clk_smc_i rises sampled tb_dma_gated_clk == 1 (expected 0)"
         )
 
+        # The count starts at the first clk_smc_i rise that samples the activity input of the
+        # gate at 0 and includes that rise. The bound has no slack: a gate that stops one cycle
+        # early fails.
         assert delay >= hyst, (
             f"{step_id}: the gated clock ran for {delay} clk_smc_i cycles after the activity "
             f"ended, fewer than the {hyst} idle cycles programmed"

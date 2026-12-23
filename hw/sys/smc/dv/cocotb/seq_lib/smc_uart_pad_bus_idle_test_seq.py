@@ -39,7 +39,7 @@ Before any write, pads 59 to 61 are not LSIO selected and their drivers are off 
 off. No document states whether a function owns pads 52 (Thermal Emergency N) and 58 (OCCP
 Interface) at reset, so their selection is recorded as `OBS-GPIO-UNDRIVEN-DEFAULT-PADS`. While it is
 0, with `DATA_CTRL` and `DATA_CTRL_ENABLE` at their reset value 0, no row of the ownership table but
-the last applies, so their drivers have to be off; that is compared.
+the last applies, so their drivers have to be off; that is compared on 64 cycles.
 """
 
 from __future__ import annotations
@@ -220,20 +220,30 @@ class smc_uart_pad_bus_idle_test_seq(SmcCsrSeq):
             f"pads {list(UNDRIVEN_PADS)} ({', '.join(UNDRIVEN_FUNCTIONS)}): lsio_select=0 and "
             f"core2pad_en=0 on each of {PAD_BOUND} clk_smc_i cycles before any write"
         )
-        for function in RECORDED_FUNCTIONS:
-            pad = pad_index(function)
-            select, driver = self._bus_bit(SELECT, pad), self._bus_bit(DRIVER, pad)
-            assert select or not driver, (
-                f"pad {pad} ({function}) is driven before any write although no LSIO function "
-                f"selects it; a pad without an owner has its driver off"
-            )
+        recorded = {pad_index(function): function for function in RECORDED_FUNCTIONS}
+        selected = dict.fromkeys(recorded, 0)
+        for cycle in range(PAD_BOUND):
+            await RisingEdge(cocotb.top.clk_smc_i)
+            for pad, function in recorded.items():
+                select = self._bus_bit(SELECT, pad)
+                selected[pad] += select
+                assert select or not self._bus_bit(DRIVER, pad), (
+                    f"pad {pad} ({function}) is driven before any write on cycle {cycle + 1} "
+                    f"although no LSIO function selects it; a pad without an owner has its "
+                    f"driver off"
+                )
+        self.notes["CHK-GPIO-UNDRIVEN-DEFAULT-PADS"][-1] += (
+            f"; pads {list(recorded)} ({', '.join(RECORDED_FUNCTIONS)}): core2pad_en=0 on each of "
+            f"the next {PAD_BOUND} cycles on which the pad is not selected"
+        )
+        for pad, function in recorded.items():
             cocotb.log.info(
-                "OBS-GPIO-UNDRIVEN-DEFAULT-PADS: pad %d (%s): lsio_select=%d (not graded) "
-                "core2pad_en=%d before any write",
+                "OBS-GPIO-UNDRIVEN-DEFAULT-PADS: pad %d (%s): lsio_select=1 on %d of %d cycles "
+                "before any write (not graded)",
                 pad,
                 function,
-                select,
-                driver,
+                selected[pad],
+                PAD_BOUND,
             )
         periph_ns = int(getattr(self.cfg, "periph_clk_period_ns", 10) or 10)
         self.break_ns = BREAK_BITS * BIT_PERIPH_CLOCKS * periph_ns

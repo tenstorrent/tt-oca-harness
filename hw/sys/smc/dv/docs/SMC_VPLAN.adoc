@@ -18907,14 +18907,14 @@ Drive `smc_uart_fifo_basic_trigger_reset_test_seq`. Each checker below is a name
 *Randomization*: RAND-NONE: directed, every stimulus value is pinned by the entry and the sequence
 draws nothing from the seed.
 
-*Objective*: On a second cold reset, power-good is stable before fuse sense completes, fuse sense completes before the core reset releases, the first retired instruction sits at the specified ROM vector, and cluster isolation releases four cycles after the later of `smc_init_mem_done_o` and the uncore reset release.
+*Objective*: On a second cold reset, power-good is stable before fuse sense completes, fuse sense completes before the core reset releases, the first retired instruction sits at the specified ROM vector, and cluster isolation releases four cycles after the later of `smc_init_mem_done_o` and the uncore reset release, and after the core reset release.
 
 *Test Coverage*:
 
 * Every observable -- `powergood_stable_o`, `smc_fuse_sense_done_o`, `smc_init_mem_done_o`, core 0 `tb_cpu_core_reset_n`, cluster `tb_cpu_uncore_reset_n` and `tb_cpu_cluster_isolate` -- is first required at its reset level while the cold pin is held, within a bound. Each recorded rise is therefore a bring-up event of this reset and not a stale level left from the initial bring-up.
 * All stamps come from one `clk_smc_i` timeline taken by a single monitor, and the ordering claims compare those stamps; each observable is required resolvable at every sample.
 * `clk_rst.adoc`: `powergood_stable` holds the cold-reset extender, and the filtered and extended cold reset feeds the primary reset. `smu-smc.adoc`: fuse sensing starts when the eFuse controller's primary reset is released. Power-good is therefore stable before sensing starts, and before it completes.
-* `clk_rst.adoc` (Reset Architecture): the warm reset waits for the fuse reset, which releases once fuse sensing completes, and `cpu.adoc` holds the cores in reset while the warm reset is asserted. `cpu.adoc` (cluster boundary isolation): the boundary self-isolates on cold boot, "releasing four cycles after SRAM initialization completes and the uncore is out of reset".
+* `clk_rst.adoc` (Reset Architecture): the warm reset waits for the fuse reset, which releases once fuse sensing completes, and `cpu.adoc` holds the cores in reset while the warm reset is asserted. `cpu.adoc` (cluster boundary isolation): the boundary self-isolates on cold boot, "releasing four cycles after SRAM initialization completes and the uncore is out of reset". The core and uncore reset flops are on the same warm reset and follow `RESET_CTRL` once it releases (`clk_rst.adoc`), and both bits reset to 1 (`cpu_ctrl.rdl`), so the core reset releases before the isolation.
 * The first retired PC is compared against the vector `rom.adoc` pins, not against the `CPU_CTRL` reset value the DUT reads back.
 * The two bounded reset legs are scoreboard `WAIT_STATE` handshakes carrying exact expected levels, and the leaf requires the scoreboard to have booked at least two of them, so an expired bound raises there with the last observed state.
 * What this bench cannot show is named and left open: the automatic SRAM zeroing never runs (`smc_disable_sram_auto_init_i` is tied high in `tb_top`, so `smc_init_mem_done_o` reports the bypass), and the repair and MBIST done inputs are tied high so there is no engine to observe.
@@ -18935,20 +18935,19 @@ draws nothing from the seed.
 |Checker |Description
 |`CHK-COLD-BOOT-ORDER` |`powergood_stable` < `fuse_sense_done` < `core_reset_release` <= first retired instruction, as compares between cycle stamps on one `clk_smc_i` timeline. The retire stamp is taken from `tb_cpu_trace_valid_unmasked`, the retire record without the core-reset mask, so a retire during reset would be stamped before the release and fail the compare; any observable that never reached its boot level inside the bound raises first
 |`CHK-COLD-BOOT-FIRST-FETCH-AT-ROM-VECTOR` |The first retired hart-0 PC (`tb_cpu_trace_pc_unmasked`) equals the cold-reset ROM vector `rom.adoc` pins, and the retire, stamped from the unmasked probe, happened no earlier than the core reset release
-|`CHK-CLUSTER-SELF-ISOLATED-AT-COLD-BOOT` |`tb_cpu_cluster_isolate` read 1 while the cold pin was held and released exactly 4 `clk_smc_i` cycles after the later of `smc_init_mem_done_o` and the release of `tb_cpu_uncore_reset_n`. Fails on an earlier or later release
+|`CHK-CLUSTER-SELF-ISOLATED-AT-COLD-BOOT` |`tb_cpu_cluster_isolate` read 1 while the cold pin was held and released exactly 4 `clk_smc_i` cycles after the later of `smc_init_mem_done_o` and the release of `tb_cpu_uncore_reset_n`, and after the release of `tb_cpu_core_reset_n` (`clk_rst.adoc`, Reset Architecture: the core and uncore reset flops are on the same warm reset and follow `RESET_CTRL` once it releases; `cpu_ctrl.rdl`: both bits reset to 1). Fails on an earlier or later release, or on a core still in reset when the isolation releases
 |`CHK-COLD-BOOT-NOT-CLOSED` |A recorded gap, not a compare: sram-auto-init-runs, repair-triggered-by-fuse-sense-done and the repair/MBIST steps, each with the tie-off that prevents it, and which of the two isolation conditions came last. Logged unconditionally
 |`CHK-TIMEOUT-PATHS` |One line per bounded reset leg the run took, naming the bound and the `clk_ref_i` cycle at which the expected levels matched. The compare is the scoreboard's -- an expired bound raises there -- so these lines are the record of the bounded legs, not a separate compare
 |`CHK-COLD-BOOT-CHAIN` |Ledger line in the leaf: the stamp dictionary, the first-fetch cycle and PC, and the scoreboard's reset `WAIT_STATE` count. Logged after the leaf requires at least two booked wait checks and requires the sequence to have observed both the reset levels and a first fetch
 |===
 
-*Pass Criteria*: every boot observable reaches its reset level and then its boot level inside the bounds, the three ordering compares and the isolation-release compare hold, the first retired PC is the ROM vector, and the scoreboard books at least two reset `WAIT_STATE` checks. The memory-repair and SRAM-init steps are recorded as not closed and are not part of the claim. Enrolled in: `all`, `hosted`.
+*Pass Criteria*: every boot observable reaches its reset level and then its boot level inside the bounds, the three ordering compares and the two isolation-release compares hold, the first retired PC is the ROM vector, and the scoreboard books at least two reset `WAIT_STATE` checks. The memory-repair and SRAM-init steps are recorded as not closed and are not part of the claim. Enrolled in: `all`, `hosted`.
 
 *Scope limit*: The memory-repair and SRAM-init steps are recorded as not closed and are not part of
 the claim: the automatic SRAM zeroing never runs because `smc_disable_sram_auto_init_i` is tied high
 in `tb_top`, and the repair and MBIST done inputs are tied high so there is no engine to observe.
 The isolation release is timed from the later of its two conditions, so the earlier one is not
-shown to hold the boundary. No document orders the isolation release against the core reset
-release; that distance is recorded as `OBS-COLD-BOOT-ISOLATION-DISTANCE`.
+shown to hold the boundary.
 
 '''''
 
@@ -21773,7 +21772,8 @@ the extra values; the order of the drawn values is the expected order of the mea
 * `clk_rst.adoc` has a gate stop its clock "once the port has been idle for the programmed
   hysteresis"; `dma.adoc` gives the DMA a 6-bit hysteresis input and a separate
   activity/hysteresis gate for the request manager and backend; `zeroer.adoc` counts
-  `cg_hysteresis_i` in idle cycles. For eight programmed values the gated request-manager and
+  `cg_hysteresis_i` of the zeroer register gate in idle cycles, and one field,
+  `CLOCK_GATE_CONTROL.cg_hysteresis` (`smc_base_config.rdl`), feeds both gates. For eight programmed values the gated request-manager and
   backend clock must run for at least the programmed number of `clk_smc_i` cycles after the DMA
   activity ends and then stop, and the delay to the last clock edge must grow strictly with the
   programmed value.
@@ -48148,7 +48148,7 @@ UART without its pads sees the serial idle level on its receive and CTS inputs. 
   disabled): before any write the three pads read `tb_lsio_interface_select` 0 and
   `tb_core2pad_en_o` 0 on 64 cycles. For pads 52 (Thermal Emergency N) and 58 (OCCP Interface) no
   document states whether a function selects them at reset, so the selection is recorded as
-  `OBS-GPIO-UNDRIVEN-DEFAULT-PADS`; an unselected one must have its driver off.
+  `OBS-GPIO-UNDRIVEN-DEFAULT-PADS`; an unselected one must have its driver off, on 64 cycles.
 
 *Test Procedure*:
 
@@ -48183,7 +48183,8 @@ UART without its pads sees the serial idle level on its receive and CTS inputs. 
 |Checker |Description
 |`CHK-GPIO-UNDRIVEN-DEFAULT-PADS` |Before any write, `tb_lsio_interface_select` and
   `tb_core2pad_en_o` of pads 59, 60 and 61 read 0 on all 64 cycles; a selected pad or an
-  enabled driver fails
+  enabled driver fails. On 64 further cycles `tb_core2pad_en_o` of pads 52 and 58 reads 0 on
+  every cycle on which the pad is not selected; their selection is recorded
 |`CHK-UART-PADBUS-RELEASED` |For UART1, UART2 and UART3 with `UART_EN` read back 0, the select
   bits of the four pads and the driver enables of the TX and RTS pads read 0 on all 64 cycles:
   with `MCR.RTS` 1 before the instance is selected, and with `MCR.RTS` 0 after `UART_EN` is
@@ -48211,7 +48212,8 @@ UART without its pads sees the serial idle level on its receive and CTS inputs. 
 
 *Pass Criteria*: all checkers hold after their compares. Enrolled in: `all`.
 
-*Scope limit*: No document states who owns pads 52 and 58 at reset, so they are not graded. The
+*Scope limit*: No document states who owns pads 52 and 58 at reset, so their selection is recorded
+and only the driver of an unselected pad is graded. The
 pad buses are read at the bench observation points, before the pad cells; the
 TX path is graded at idle and under `LCR.SET_BREAK`, not with a frame (`smc_uart_sanity_test`
 carries bytes across the pads of the four instances). The idle level of the I2C and I3C inputs
