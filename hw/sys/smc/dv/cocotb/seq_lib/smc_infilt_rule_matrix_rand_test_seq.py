@@ -13,7 +13,7 @@ with a permission bit set whose outside granule matches no entry, inside a disab
 AxPROT[1] failing and AxLEN failing.
 Then every seed walks the deciding-entry cells: each entry 2 to 15 with `allow_ns`, `src_id` (0 or
 equal to the probe's) and `allow_burst` at both values admits one probe and blocks the same probe
-on the other channel, in tables of 3 to 6 entries whose entry 15 holds the opposite permission
+on the other channel, in tables of 5 or 6 entries whose entry 15 holds the opposite permission
 bits over the whole span, so a walked entry 2 to 14 that failed to match would answer the other
 way on both channels.
 The golden of every probe comes from the drawn table alone: the entries whose match terms all
