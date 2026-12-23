@@ -26,16 +26,14 @@ from .smc_csr_seq_utils import SmcCsrSeq
 
 # What the documents state about the hysteresis: `hw/sys/smc/doc/clk_rst.adoc`
 # has each gate stop its clock "once the port has been idle for the programmed
-# hysteresis", and `hw/sys/smc/doc/dma.adoc` gives the DMA a 6-bit hysteresis
-# input (`CG_HYSTERESIS_W`) and a separate activity/hysteresis gate for the
-# request manager and backend. `hw/sys/smc/doc/zeroer.adoc` gives the unit for the
-# zeroer register gate: the clock runs "for `cg_hysteresis_i` idle cycles". Both
-# gates take their value from one field, `CLOCK_GATE_CONTROL.cg_hysteresis`
-# (`smc_base_config.rdl`), so the unit is the same here. So the clock has to keep
-# running for at least the programmed number of `clk_smc_i` cycles after the
-# activity ends, then stop, and a larger programmed value has to give a longer
-# delay. How many cycles more than programmed a gate may take is stated nowhere,
-# so the excess is recorded as OBS-HYST-DELAY-DELTA.
+# hysteresis". `hw/sys/smc/doc/zeroer.adoc` gives the full run condition of the
+# zeroer register clock: it runs with a transaction in flight "and for
+# `cg_hysteresis_i` idle cycles after it". One field,
+# `CLOCK_GATE_CONTROL.cg_hysteresis` (`smc_base_config.rdl`), feeds that gate and
+# the DMA gate measured here, which `hw/sys/smc/doc/dma.adoc` describes as a
+# separate activity/hysteresis gate for the request manager and backend with a
+# 6-bit input (`CG_HYSTERESIS_W`). So after the activity ends the clock runs for
+# exactly the programmed number of `clk_smc_i` cycles.
 #
 # Programmed range this measure path draws from. No document makes 0..8
 # illegal, so the low bound is a stimulus exclusion, not a legality boundary:
@@ -341,21 +339,13 @@ class smc_clk_multi_window_test_seq(SmcCsrSeq):
             f"clk_smc_i rises sampled tb_dma_gated_clk == 1 (expected 0)"
         )
 
-        # The count starts at the first clk_smc_i rise that samples the activity input of the
-        # gate at 0 and includes that rise. The bound has no slack: a gate that stops one cycle
-        # early fails.
-        assert delay >= hyst, (
+        # The first idle cycle is the first clk_smc_i rise that samples the activity input of
+        # the gate at 0. That rise is counted as 1, and the last gated rise is the last one
+        # counted. Equality has no slack: one cycle more or fewer fails.
+        assert delay == hyst, (
             f"{step_id}: the gated clock ran for {delay} clk_smc_i cycles after the activity "
-            f"ended, fewer than the {hyst} idle cycles programmed"
-        )
-
-        cocotb.log.info(
-            "OBS-HYST-DELAY-DELTA: %s hyst=%d measured_delay=%d clk_smc_i cycles, delta=%+d; no "
-            "document states how large the excess may be, not graded",
-            step_id,
-            hyst,
-            delay,
-            delay - hyst,
+            f"ended, expected exactly the {hyst} idle cycles programmed "
+            f"(first idle rise {state['busy_fall_at']}, last gated rise {state['last_edge_at']})"
         )
         self.measured[cell] = delay
         self.required_cells_hit.append(cell)
@@ -466,7 +456,9 @@ class smc_clk_multi_window_test_seq(SmcCsrSeq):
             )
 
         # Every window, not only the three bands: ordered by programmed value,
-        # each delay must be longer than the one before it.
+        # each delay must be longer than the one before it. The equality in
+        # `_measure_window` already implies this; it is an extra compare over the
+        # windows together.
         scale = sorted((ev["hyst"], ev["delay"]) for ev in self.window_evidence.values())
         flat = [(a, b) for a, b in zip(scale, scale[1:]) if b[1] <= a[1]]
         assert len(scale) == NUM_RANDOM_WINDOWS and not flat, (
@@ -477,8 +469,9 @@ class smc_clk_multi_window_test_seq(SmcCsrSeq):
         cg.emit_chk(
             self.chk_seen,
             "CHK-HYST-WINDOW",
-            "CHK-HYST-WINDOW: in every window the gated clock ran for at least the programmed "
-            "number of idle cycles after activity ended and then stopped, and the delay grows strictly with the programmed value: (hyst, delay)="
+            "CHK-HYST-WINDOW: in every window the gated clock ran for exactly the programmed "
+            "number of idle cycles after activity ended, and the delay grows strictly with the "
+            "programmed value: (hyst, delay)="
             f"{scale} extras={extras} seed={seed} "
             f"zero_toggles_idle=1 cells={','.join(self.required_cells_hit)}",
         )
