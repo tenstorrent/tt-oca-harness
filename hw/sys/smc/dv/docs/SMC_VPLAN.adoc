@@ -6685,7 +6685,8 @@ the TB SYS_OUT output-fabric responder memory (`cfg.sys_out_mem`) preloaded and 
 its backdoor; the thirteen shared DMA registers `CONFIG`, `DST_ADDRESS_LO/HI`, `SRC_ADDRESS_LO/HI`,
 `LENGTH_LO/HI`, `DST_STRIDE_LO/HI`, `SRC_STRIDE_LO/HI`, `NUM_REPETITIONS_LO/HI`, plus `NEXT_ID_0`
 and `DONE_0`; `CONFIG` bits [17:0] including `SRC_MAX_LLEN` [6:4] and `DST_MAX_LLEN` [9:7]; reserved
-`CONFIG` bits [31:18]; no bench signal is driven
+`CONFIG` bits [31:18]; the stored-only registers `COMPUTE_CFG`, `MX_CFG`, `SCALE_ADDRESS_LO/HI` and
+`SCALE_STRIDE_LO/HI`; no bench signal is driven
 
 *Run mode*: one testlist entry in `testlists/dma.toml`; groups `all`, `hosted`; `run_modes` `smoke`;
 `timeout_sec` 1800; tags `ci`; seed 1; tool Verilator (cocotb).
@@ -6717,6 +6718,12 @@ and `DONE_0`; `CONFIG` bits [17:0] including `SRC_MAX_LLEN` [6:4] and `DST_MAX_L
   under `GLOBAL_BASE`, and a pattern written to `SRC_STRIDE_HI` under `GLOBAL_BASE` must read back
   at its local address (`memmap.adoc`: the fabric routes SMC resources identically through
   `LOCAL_BASE` or `GLOBAL_BASE`).
+* Stored-only registers: "SMC implements no compute operation; `COMPUTE_CFG`, `MX_CFG`,
+  `SCALE_ADDRESS` and `SCALE_STRIDE` only store their values" (`dma.adoc`, Linear and
+  Two-Dimensional Copies). Copies launched while these registers hold patterns that enable no
+  operation, including `COMPUTE_ENABLE` set with `COMPUTE_OP` 0, must move their bytes unchanged.
+* Refused commands: with `COMPUTE_ENABLE` set and `COMPUTE_OP` non-zero a read of `NEXT_ID_0`
+  "launches nothing and the read returns 0" (`dma.adoc`, same section).
 
 *Test Procedure*:
 
@@ -6736,6 +6743,16 @@ and `DONE_0`; `CONFIG` bits [17:0] including `SRC_MAX_LLEN` [6:4] and `DST_MAX_L
   the guards, and read all thirteen registers back against what was programmed.
 . Read `GLOBAL_BASE` and `LOCAL_BASE`, write `LENGTH_LO` locally and read it at the global address,
   write `SRC_STRIDE_HI` at the global address and read it locally.
+. For each of six register sets (transpose with two complementary dimension patterns, MX
+  quantisation, MX dequantisation, all with `COMPUTE_ENABLE` 0; `COMPUTE_ENABLE` 1 with
+  `COMPUTE_OP` 0; all zero) write the six stored-only registers and read them back, run a two-row
+  copy as above, and read the six registers again.
+. Error injection. Point: the `NEXT_ID_0` launch read. Kind: a two-row descriptor of 128
+  bytes a row, whole blocks for every MX operation, with the MX and scale registers 0, then
+  `COMPUTE_ENABLE` set, transpose dimensions 2 by 128 and `COMPUTE_OP` 1 to 15 in turn. Expected
+  response: each read returns 0,
+  and 1000 `clk_smc_i` cycles later `DONE_0` is unchanged and the destination rows keep their
+  poison. Then clear `COMPUTE_CFG` and require the same descriptor to copy under the next id.
 . Require the step stamps to strictly increase, the checker lines to appear in step order and each
   after its own compare; record the non-vacuity checker.
 
@@ -6754,13 +6771,21 @@ and `DONE_0`; `CONFIG` bits [17:0] including `SRC_MAX_LLEN` [6:4] and `DST_MAX_L
   ids and deliver their rows, and all thirteen registers read the programmed values after each copy
 |`CHK-DMA-CSR-GLOBAL-ALIAS` |A `LENGTH_LO` pattern written locally reads back at the `GLOBAL_BASE`
   address and a `SRC_STRIDE_HI` pattern written at the `GLOBAL_BASE` address reads back locally
-|`CHK-NONVAC` |The six step stamps are strictly increasing and the five checker lines appear in step
-  order, each after its own compare
+|`CHK-DMA-CSR-COMPUTE-STORED` |Six two-row copies retire and deliver their source bytes while the
+  compute, MX and scale registers hold values that enable no operation, and those registers read
+  the written values before and after each copy
+|`CHK-DMA-CSR-COMPUTE-REFUSED` |With `COMPUTE_ENABLE` set, each `COMPUTE_OP` 1 to 15 makes the
+  `NEXT_ID_0` read return 0, no transfer retires and the destination keeps its poison; the same
+  descriptor copies once `COMPUTE_CFG` is 0
+|`CHK-NONVAC` |The eight step stamps are strictly increasing and the seven checker lines appear in
+  step order, each after its own compare
 |===
 
-*Pass Criteria*: all six checkers hold and every sequence assert holds: every register reads back
+*Pass Criteria*: all eight checkers hold and every sequence assert holds: every register reads back
 exactly what was written in all 32 bits ([17:0] for `CONFIG`), both copies retire and match, the
-configuration survives them, and the global alias reads and writes reach the same registers. Enrolled in: `all`, `hosted`.
+configuration survives them, the global alias reads and writes reach the same registers, the
+stored-only registers change no copy and an enabled compute operation launches nothing. Enrolled
+in: `all`, `hosted`.
 
 *Scope limit*: None stated.
 
@@ -35344,10 +35369,11 @@ the past-window read, the rejected writes and the hidden reads, and polls of the
 registers); the wait probes `tb_fuse_sense_done` and `tb_fuse_reset_n`; the interrupt probe
 `tb_efuse_locked_access_irq` (`peripheral_interrupts[27]`); the fuse-command probes
 `tb_efuse_program_req_valid` and `tb_efuse_read_req_valid` (the request valid of each interface
-towards the SHIM); the eFuse bank is the DV model, loaded from a 192-word image the leaf
-writes into the run directory under `+smc_efuse_hex` (64 harness words at 0, 128 seeded
-supplementary words with the programmed bit cleared); the per-word software model of the
-supplementary shadow held by the sequence; an EFUSE protocol-VIP record is booked at the end
+towards the SHIM); the controller's APB request probes `tb_efuse_apb_psel`,
+`tb_efuse_apb_penable` and `tb_efuse_apb_paddr`; the eFuse bank is the DV model, loaded from a
+192-word image the leaf writes into the run directory under `+smc_efuse_hex` (64 harness words at
+0, 128 seeded supplementary words with the programmed bit cleared); the per-word software model of
+the supplementary shadow held by the sequence; an EFUSE protocol-VIP record is booked at the end
 
 *Run mode*: one testlist entry in `testlists/efuse.toml`; groups `all`, `hosted`; `run_modes`
 `smoke`; `timeout_sec` 1800; tags `ci`, `efuse`; seed 1; args
@@ -35381,6 +35407,11 @@ bounded as the eFuse architecture states.
   2048 + 32 x 70 + 5 burns that bit and a read at bit 2048 + 32 x 70 returns the word with the
   bit set (`hw/ip/efuse/regs/efuse_interface_ctrl.rdl`); the shadow word is unchanged until the
   next sense (measured, not compared).
+* One controller port serves the shadow map, the control registers and the supplementary window
+  (`architecture.adoc`, Destination Endpoints; Access Path: "one AXI-Lite to APB bridge and the APB
+  demux"; `hw/sys/smc/doc/memmap.adoc`). Accesses that follow each other with no idle clock step
+  between the three windows in all six orders, and each read must
+  return the word of its own window.
 * `SUPPLEMENTARY_LOCKS` bit 2n write-locks region n and bit 2n+1 read-locks it
   (`hw/sys/smc/regs/blocks/smc_efuse_map/smc_efuse_map.rdl`, `architecture.adoc`, Supplementary
   Locks): a write to a write-locked region is rejected, the word keeps its value and the write
@@ -35420,6 +35451,11 @@ bounded as the eFuse architecture states.
   cycle, the image word with bit 5 set and no error in `EFUSE_INTERFACE_CTRL_STATUS`; read
   the last supplementary word at bit 2048 + 32 x 127 and require it issued with status 0 and no
   error; log the window word.
+. Write fresh patterns to two spare words of the shadow map and known bit addresses to
+  `EFUSE_PROGRAM_ADDR` and `EFUSE_READ_ADDR`. For each of the six ordered pairs of the shadow map,
+  the control registers and the supplementary window issue two outstanding reads, one in each
+  window. Require each read to return its own word and the APB request probes to show the setup
+  clock of the second access directly after the access clock of the first.
 . Error injection. Point: the first and last word of each region over SEP_IN, after the region's
   write lock is set and `SUPPLEMENTARY_LOCKS` is read back. Kind: a new pattern written to the
   write-locked words while the interrupt line is watched. Expected response: each write answers
@@ -35441,7 +35477,7 @@ bounded as the eFuse architecture states.
   2048 + 32 x 128 while the interface's request valid is counted. Expected response: done and
   status set, `efuse_program_addr_error` and `efuse_read_addr_error` set and no
   `efuse_req_error`, with 0 command cycles; the clear bits return the status to 0.
-. Require the seven steps in order with increasing time stamps, the checker lines in the order
+. Require the eight steps in order with increasing time stamps, the checker lines in the order
   printed and the SEP_IN access count at or above the call count; print the fence and the waits.
 
 *Checkers*:
@@ -35461,6 +35497,9 @@ with status 0 while `tb_efuse_program_req_valid` rose, and a read at that word t
 `EFUSE_READ_ADDR` returns the image word with the bit set while `tb_efuse_read_req_valid` rose
 (the live controls of the probes the guard and address-error checkers count), with no request
 or address error.
+|`CHK-SUPP-WINDOW-STEP` |For each of the six ordered pairs of the shadow map, the control
+registers and the supplementary window, two outstanding reads each return the word of their own
+window, and the controller's APB port ran them with no idle clock between the two accesses.
 |`CHK-SUPP-WRITE-LOCK` |With each region's write lock set, the first and last word of the region
 reject a new pattern with SLVERR and keep their value while the next region's first word accepts a
 write.
@@ -35477,15 +35516,17 @@ supplementary word are issued with status 0 (eight).
 |`CHK-SUPP-ADDR-ERROR` |A program and a read at bit 2048 + 32 x WORDS complete with done and
 status and set the address errors, no request error, with no fuse command issued; the clears
 return the status to 0.
-|`CHK-NONVAC` |The ordered fence (sense, window end, shadow write, program, locks, guard, address
-error) with increasing time stamps and each checker line printed after its step completed.
+|`CHK-NONVAC` |The ordered fence (sense, window end, shadow write, program, window steps, locks,
+guard, address error) with increasing time stamps and each checker line printed after its step
+completed.
 |`CHK-TIMEOUT-PATHS` |The sense wait and every control-register poll are bounded and fail with an
 assertion on expiry; the bound and the last state are logged.
 |===
 
-*Pass Criteria*: all eleven checkers hold: the window serves the sensed supplementary words and
+*Pass Criteria*: all twelve checkers hold: the window serves the sensed supplementary words and
 ends at 4 x WORDS, the open shadow accepts writes, the address registers program and read a
-supplementary bit, each lock pair rejects writes and hides reads of its region alone with the
+supplementary bit, back-to-back reads across the three windows return their own words, each lock
+pair rejects writes and hides reads of its region alone with the
 interrupt, and the guard and the region end refuse commands without a fuse command. Enrolled in:
 `all`, `hosted`.
 
