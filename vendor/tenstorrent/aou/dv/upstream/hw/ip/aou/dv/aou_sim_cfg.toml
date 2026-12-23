@@ -116,6 +116,14 @@ sources = [
 # uvm-1.2 draws a different random stream from the same seed and does not.
 uvm_lib = "uvm-ieee-2020-2.0"
 
+# Without --output-groups, Verilator concatenates the generated C++ into one fast
+# and one slow unit per build job, so the units compiling at once always hold the
+# whole model, and four of them need more memory under GCC than the 16 GB of the
+# 4-core hosted runner. A DUT list replaces the shared one, so --x-initial-edge is
+# restated.
+[build.verilator]
+extra_args = ["--x-initial-edge", "--output-groups", "16"]
+
 [build.options]
 # Partition the build directory by input fingerprint (as the SEP bench does):
 # the targets share one work_dir and differ in defines, so without it a target
