@@ -377,20 +377,20 @@ async def test_2_7_1_parity_generation(dut):
         push_errors=push_errors,
         pop_errors=pop_errors,
     )
-    # Odd byte parity sets a byte's parity bit when the byte has an even number of ones, so
-    # each 36-bit entry holds that many more ones than its data word (architecture.adoc:147).
+    # Even byte parity sets a byte's parity bit when the byte has an odd number of ones, so
+    # each 36-bit entry holds that many more ones than its data word (entropy_fifo.sv module
+    # header and parity_error_o clause, published in the RTL Modules Reference).
     expected = [
-        sum(1 for k in range(4) if bin((word >> (8 * k)) & 0xFF).count("1") % 2 == 0)
-        for word in words
+        sum(1 for k in range(4) if bin((word >> (8 * k)) & 0xFF).count("1") % 2) for word in words
     ]
     parity_ones = [
         bin(entry).count("1") - bin(word).count("1") for entry, word in zip(entries, words)
     ]
     chk(
-        "FIFO-PARITY-ODD",
+        "FIFO-PARITY-EVEN",
         parity_ones == expected,
-        f"each of the {FIFO_DEPTH} stored entries carries 4 byte-wise odd parity bits "
-        "(architecture.adoc:147)",
+        f"each of the {FIFO_DEPTH} stored entries carries 4 byte-wise even parity bits "
+        "(entropy_fifo.sv header, parity_error_o)",
         first_diff=_first_diff(parity_ones, expected),
         word1=f"0x{words[1]:08x}",
         parity_ones1=parity_ones[1],
@@ -429,7 +429,9 @@ async def test_2_7_3_pointer_fault_detection(dut):
     """The write pointer has a normal and an inverted copy, and the FIFO detects a mismatch
     between them (architecture.adoc, Output FIFO)."""
     tb = await _start(dut, "fifo_pointer_fault")
+    level_empty = int(dut.fifo_level.value)
     await fifo_push(tb, 0x12345678)
+    level_one = int(dut.fifo_level.value)
     before = int(dut.fifo_pointer_error.value)
     alert_before = int(dut.fifo_security_alert.value)
 
@@ -457,12 +459,18 @@ async def test_2_7_3_pointer_fault_detection(dut):
     )
 
     level = int(dut.fifo_level.value)
+    pointer_error = int(dut.fifo_pointer_error.value)
     await fifo_push(tb, 0xDEADBEEF)
-    cocotb.log.info(
-        "OBS-FIFO-PTR-FAULT-WRITE: level %d -> %d after a push with the pointer error set; "
-        "no document states whether a pointer error blocks FIFO writes",
-        level,
-        int(dut.fifo_level.value),
+    level_after = int(dut.fifo_level.value)
+    chk(
+        "FIFO-PTR-FAULT-WRITE",
+        level_empty == 0 and level_one == 1 and pointer_error == 1 and level_after == level,
+        "a push with pointer_error_o set leaves the level unchanged, and a push before the "
+        "fault raises it (entropy_fifo.sv push_i and pointer_error_o: pushes are blocked "
+        "while set)",
+        control=f"{level_empty}->{level_one}",
+        pointer_error=pointer_error,
+        level=f"{level}->{level_after}",
     )
 
 
@@ -489,14 +497,24 @@ async def test_2_7_4_parity_fault_security_alert(dut):
     )
 
     await fifo_flush(tb)
-    cocotb.log.info(
-        "OBS-FIFO-FLUSH-STATE: wptr=%d rptr=%d parity_error=%d security_alert=%d after a "
-        "flush of a FIFO with a parity error; no document states whether a flush ends a "
-        "FIFO error",
-        int(dut.fifo_wptr.value),
-        int(dut.fifo_rptr.value),
-        int(dut.fifo_parity_error.value),
-        int(dut.fifo_security_alert.value),
+    level = int(dut.fifo_level.value)
+    wptr = int(dut.fifo_wptr.value)
+    rptr = int(dut.fifo_rptr.value)
+    parity = int(dut.fifo_parity_error.value)
+    pointer = int(dut.fifo_pointer_error.value)
+    alert = int(dut.fifo_security_alert.value)
+    chk(
+        "FIFO-FLUSH-STATE",
+        level == 0 and wptr == rptr and parity == 0 and pointer == 0 and alert == 0,
+        "a flush of a FIFO with a parity error empties it, so parity_error_o and "
+        "security_alert_o fall (entropy_fifo.sv header and clr_i: flush to empty; "
+        "parity_error_o: a non-empty FIFO only; security_alert_o: OR of both errors)",
+        level=level,
+        wptr=wptr,
+        rptr=rptr,
+        parity_error=parity,
+        pointer_error=pointer,
+        security_alert=alert,
     )
 
 

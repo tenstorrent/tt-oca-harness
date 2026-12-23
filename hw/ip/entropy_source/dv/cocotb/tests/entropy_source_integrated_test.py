@@ -559,6 +559,11 @@ async def test_integrated_fifo_pointer_fault_irq(dut):
     await tb.configure_fast_path()
     await _wait_fifo_level(tb, 4)
     await tb.seq.write(reg.FIFO_CTRL_REG_ADDR, FIFO_OFF)
+    live_level = _fifo_level(await tb.seq.read(reg.FIFO_STATUS_REG_ADDR))
+    await tb.seq.write(reg.FIFO_CTRL_REG_ADDR, FIFO_ON)
+    await ClockCycles(dut.clk, 32)
+    await tb.seq.write(reg.FIFO_CTRL_REG_ADDR, FIFO_OFF)
+    live_level_after = _fifo_level(await tb.seq.read(reg.FIFO_STATUS_REG_ADDR))
     fifo_error = reg_bit(INTR, "FIFO_ERROR")
     await tb.seq.write(reg.INTR_ENABLE_REG_ADDR, fifo_error)
     before = await tb.seq.read(reg.INTR_STATUS_REG_ADDR)
@@ -582,11 +587,15 @@ async def test_integrated_fifo_pointer_fault_irq(dut):
     await tb.seq.write(reg.FIFO_CTRL_REG_ADDR, FIFO_ON)
     await ClockCycles(dut.clk, 32)
     level_after = _fifo_level(await tb.seq.read(reg.FIFO_STATUS_REG_ADDR))
-    cocotb.log.info(
-        "OBS-FIFO-PTR-FAULT-WRITE: LEVEL %d -> %d over 32 cycles with ENABLE=1 after the "
-        "pointer fault; no document states whether a pointer fault blocks FIFO writes",
-        level,
-        level_after,
+    chk(
+        "FIFO-PTR-FAULT-WRITE",
+        live_level_after > live_level and level_after == level,
+        "FIFO_STATUS.LEVEL (the main FIFO word count, entropy_source.rdl FIFO_STATUS) stays "
+        "unchanged over 32 cycles with ENABLE=1 after the pointer fault, and rises over the "
+        "same window before it (entropy_fifo.sv pointer_error_o: pushes and pops are blocked "
+        "while set)",
+        control=f"{live_level}->{live_level_after}",
+        level=f"{level}->{level_after}",
     )
 
     dut.fifo_pointer_fault_inject.value = 0
