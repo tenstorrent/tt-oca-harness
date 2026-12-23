@@ -5,9 +5,12 @@
 The I2C interrupt registers are the block's software-owned state that no bus
 traffic is needed to drive, so this sequence takes every one of them on all
 three instances while the controller and target stay disabled at their reset
-configuration.
+configuration. Every graded write strobes the whole register, because
+``hw/ip/i2c/doc/memmap.adoc`` says the block takes 32-bit operations only: "Byte
+and halfword accesses are not supported". One half-register write of INTR_ENABLE is
+driven and its answer logged, not compared.
 
-* INTR_ENABLE takes the generic half-register cycle.
+* INTR_ENABLE takes the generic cycle with full-width writes.
 * INTR_TEST takes that cycle over the fields the contract pins, and then a
   pulse leg for the fields the contract makes `write-only` and hardware-driven:
   a write of those raises the matching INTR_STATE events, and a write of the
@@ -15,7 +18,7 @@ configuration.
   contract. INTR_ENABLE is back at its reset 0 by then, so the raised events do
   not reach the interrupt output.
 * CONTROLLER_EVENTS and TARGET_EVENTS take a write of their whole declared mask
-  and then a half-register write of it, each followed by a read. Both registers
+  and then of the part of it in the low half, each followed by a read. Both registers
   are `oneToClear` over fields only bus activity sets, so with no traffic on the
   bus the contract is that they read clear before and after: a write of 1 into a
   clear `oneToClear` field must not set it.
@@ -59,7 +62,8 @@ _STATUS = _spec("STATUS")
 _TARGET_ACK_CTRL = _spec("TARGET_ACK_CTRL")
 _ACQ_FIFO_NEXT_DATA = _spec("ACQ_FIFO_NEXT_DATA")
 
-_ACCESSES_PER_GRANULE_CYCLE = 12
+_ACCESSES_PER_GRANULE_CYCLE = 7
+_ACCESSES_PER_PARTIAL_OBS = 4
 _ACCESSES_PER_PULSE_LEG = 5
 _ACCESSES_PER_EVENT_LEG = 5
 _ACCESSES_PER_TAIL = 3
@@ -141,13 +145,12 @@ class smc_i2c_intr_reg_sweep_test_seq(SmcRegblockFieldSweepSeq):
             f"{inst.label} @ 0x{inst.addr:08x}: a write of 0x{declared:x} into `oneToClear` "
             f"fields no bus event had set left 0x{after_word & declared:x} of them set"
         )
-        await self.csr_write(
-            f"{inst.label}:w1c_half", inst.addr, declared & ((1 << (half * 8)) - 1), length=half
-        )
-        after_half = await self.csr_read(f"{inst.label}:after_half", inst.addr, expected=0)
-        assert after_half & declared == 0, (
-            f"{inst.label} @ 0x{inst.addr:08x}: a half-register write of the same mask left "
-            f"0x{after_half & declared:x} of the `oneToClear` fields set"
+        low = declared & ((1 << (half * 8)) - 1)
+        await self.csr_write(f"{inst.label}:w1c_low", inst.addr, low)
+        after_low = await self.csr_read(f"{inst.label}:after_low", inst.addr, expected=0)
+        assert after_low & declared == 0, (
+            f"{inst.label} @ 0x{inst.addr:08x}: a write of 0x{low:x}, the low half of the same "
+            f"mask, left 0x{after_low & declared:x} of the `oneToClear` fields set"
         )
         self.event_legs += 1
 
@@ -202,14 +205,13 @@ class smc_i2c_intr_reg_sweep_test_seq(SmcRegblockFieldSweepSeq):
         sb_before = self.env.scoreboard.sys_axi_value_checks_seen
 
         for idx in range(count):
-            await self.granule_cycle(enables[idx])
-            await self.granule_cycle(tests[idx])
+            await self.granule_cycle(enables[idx], whole_register=True)
+            await self.granule_cycle(tests[idx], whole_register=True)
             await self._intr_test_pulse(tests[idx], states[idx])
         cocotb.log.info(
             "CHK-I2C-INTR-REG-SWEEP: %d I2C instances each drove INTR_ENABLE and INTR_TEST "
-            "to all-ones and all-zeros over the fields their RDL pins, through "
-            "half-register writes whose byte lanes over the other half were deasserted, "
-            "and were restored to their reset; %d contract compares",
+            "to all-ones and all-zeros over the fields their RDL pins, through full-width "
+            "writes, and were restored to their reset; %d contract compares",
             count,
             self.value_checks,
         )
@@ -225,7 +227,7 @@ class smc_i2c_intr_reg_sweep_test_seq(SmcRegblockFieldSweepSeq):
             await self._event_leg(target_events[idx])
         cocotb.log.info(
             "CHK-I2C-EVENTS-W1C: %d CONTROLLER_EVENTS and TARGET_EVENTS instances took a "
-            "full-width and a half-register write of their whole declared mask and stayed "
+            "write of their whole declared mask and one of its low half and stayed "
             "clear through both, which is the `oneToClear` contract for a field no bus "
             "event has set",
             self.event_legs,
@@ -240,11 +242,22 @@ class smc_i2c_intr_reg_sweep_test_seq(SmcRegblockFieldSweepSeq):
             self.tail_reads,
         )
 
-        expected = count * (
-            2 * _ACCESSES_PER_GRANULE_CYCLE
-            + _ACCESSES_PER_PULSE_LEG
-            + 2 * _ACCESSES_PER_EVENT_LEG
-            + _ACCESSES_PER_TAIL
+        observed = await self.observe_partial_write(enables[0])
+        cocotb.log.info(
+            "OBS-I2C-INTR-PARTIAL-STROBE: %s; the I2C memory map does not support halfword "
+            "accesses, so neither the response nor the stored lanes are compared",
+            observed,
+        )
+
+        expected = (
+            count
+            * (
+                2 * _ACCESSES_PER_GRANULE_CYCLE
+                + _ACCESSES_PER_PULSE_LEG
+                + 2 * _ACCESSES_PER_EVENT_LEG
+                + _ACCESSES_PER_TAIL
+            )
+            + _ACCESSES_PER_PARTIAL_OBS
         )
         self.assert_all_reachable(expected, "I2C_INTR_REG_SWEEP")
         assert self.registers_swept == 2 * count, (
@@ -256,8 +269,9 @@ class smc_i2c_intr_reg_sweep_test_seq(SmcRegblockFieldSweepSeq):
         assert self.tail_reads == 2 * count, (
             f"{self.tail_reads} tail reads for {2 * count} registers"
         )
-        # Predicted words per instance: the six reads of the INTR_ENABLE cycle,
-        # the six of the two event legs and the three tail reads. The INTR_TEST
-        # cycle and the INTR_STATE reads carry hardware-driven fields, so their
+        # Predicted words per instance: the four reads of the INTR_ENABLE cycle,
+        # the six of the two event legs and the three tail reads; the observed
+        # half-register write adds its restore read once. The INTR_TEST cycle and
+        # the INTR_STATE reads carry hardware-driven fields, so their
         # whole word is not predicted and they book no scoreboard compare.
-        self.assert_value_checks(sb_before, count * 15, "I2C_INTR_REG_SWEEP")
+        self.assert_value_checks(sb_before, count * 13 + 1, "I2C_INTR_REG_SWEEP")

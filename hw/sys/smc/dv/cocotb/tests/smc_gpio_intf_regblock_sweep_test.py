@@ -5,10 +5,11 @@
 # DV-TESTCASE-CONTRACT-SOURCE: hw/sys/smc/dv/docs/SMC_VPLAN.adoc section 198 `smc_gpio_intf_regblock_sweep_test` ENV: cocotb
 """GPIO_INTF DATA_CTRL_ENABLE and ACCESS_FILTER cycle on all 67 instances.
 
-Drives both registers to all-ones and all-zeros through half-register writes,
+Drives both registers to all-ones and all-zeros through full-width writes,
 reads each one back against its generated RDL contract, and restores the RDL
 reset. The armed ACCESS_FILTER state carries an AxPROT allow leg, an AxPROT
-deny leg and a refused AWPROT=7 write on every instance.
+deny leg and a refused AWPROT=7 write on every instance. One
+half-register write is driven and its answer logged.
 """
 
 from __future__ import annotations
@@ -22,14 +23,16 @@ from smc_base_test import smc_base_test
 # `seq.accesses`: a floor derived from the sequence's own counter shrinks with a
 # sequence that silently stopped issuing accesses.
 #
-# 67 GPIO_INTF instances, 26 SEP_IN AXI accesses each:
-#   DATA_CTRL_ENABLE cycle: reset read, 2x(half write + readback) for the ones
-#     pattern, the same for the zeros pattern, 2 restore writes, restore read 12
+# 67 GPIO_INTF instances, 21 SEP_IN AXI accesses each:
+#   DATA_CTRL_ENABLE cycle: reset read, then a full-width write and a readback
+#     for the ones pattern, the zeros pattern and the restore                 7
 #   ACCESS_FILTER cycle: reset read, and a write plus a readback for each of
 #     the arprot-ones, armed, arprot-zeros, awprot-ones and restore steps,
 #     plus the refused read of the armed state, and the refused AWPROT=7
 #     write of the armed state with its readback                             14
-GPIO_INTF_REGBLOCK_SWEEP_MIN_CSR_ACCESSES = 67 * 26
+# and, once, the observed half-register write, its readback, the restore write
+# and the restore read -- 4.
+GPIO_INTF_REGBLOCK_SWEEP_MIN_CSR_ACCESSES = 67 * 21 + 4
 
 
 @pyuvm.test()

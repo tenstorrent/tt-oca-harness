@@ -12,8 +12,12 @@ four log engines' region and enable registers.
 
 Each register takes the cycle the other sweeps use -- read at reset, the
 all-ones and the all-zeros pattern of the fields the generated contract pins,
-each half written on its own so the byte lanes over the other half are
-deasserted, then the RDL reset restored -- and only fields the contract makes
+then the RDL reset restored. The AVSBus registers are written one half at a
+time with the byte lanes over the other half deasserted, since the controller's
+``memmap.adoc`` says "Stored registers honour byte strobes, so a partial write
+updates only the addressed byte lanes". No document says how the other blocks
+take a partial-strobe write, so their registers are written whole and one
+half-register write per block is driven and logged. Only fields the contract makes
 plain read-write are driven, so a `singlepulse` trigger, a `oneToClear` event
 or a hardware-driven status is never written by the generic cycle.
 
@@ -43,8 +47,7 @@ Three registers need more than that, and say so at the call site:
   between them drive every bit of all four fields to 0 and to 1 while keeping
   `CREDIT_VAL` above `PULSE_WIDTH` in every word written, including the
   rounding the RDL gives a `PULSE_WIDTH` of 0 ("a value of 0 will be rounded up
-  to 1"). Both constrained fields sit in the same half of the word, so the
-  half-register writes never leave an illegal pair resident either.
+  to 1").
 * The telemetry `INTR_TEST` forces the two INTR_STATUS events, and the generic
   cycle leaves the level one released and never pulses the other. Each receiver
   therefore takes an interrupt leg afterwards. `telemetry_receiver.rdl` makes
@@ -102,7 +105,7 @@ _SINGLE: tuple[tuple[str, frozenset[str]], ...] = (
 )
 
 # EFUSE_INTERFACE_CTRL_STATUS: its four state fields are `sw = r; hw = w` and
-# its three clears are `singlepulse`, so the half-register cycle has nothing to
+# its three clears are `singlepulse`, so the register cycle has nothing to
 # drive. Every mask here comes from the generated `efuse_interface_ctrl.h`.
 _EFUSE_STATUS = "smc_efuse_wrap/efuse_interface_ctrl/EFUSE_INTERFACE_CTRL_STATUS"
 _EFUSE_STATUS_SYM = "EFUSE_INTERFACE_CTRL__EFUSE_INTERFACE_CTRL_STATUS__{field}_bm"
@@ -155,7 +158,24 @@ _LOG_ENGINE_PATH = "smc_uart_wrap/uart_log_engine_wrap/log_engine"
 # CTRL last: the enable is only set once the addresses are back at their reset.
 _LOG_ENGINE_REGS = ("LOG_REGION_SIZE", "LOG_REGION_ADDR", "LOG_WRITE_ADDR", "CTRL")
 
-_ACCESSES_PER_CYCLE = 12
+# The block whose document gives the partial-strobe behaviour of its registers.
+_PARTIAL_WRITE_BLOCK = "smc_avsbus_controller/"
+# One register of each block without such a document, for the logged half-register write.
+_PARTIAL_OBS_SINGLE = (
+    "smc_system_timer_octs/TIMER_PRESET_LO",
+    "smc_efuse_wrap/efuse_interface_ctrl/EFUSE_READ_REQ_TIMEOUT",
+    "dma_ctrl/CONFIG",
+)
+_PARTIAL_OBS_TELEMETRY = "INTR_ENABLE"
+_PARTIAL_OBS_LOG_ENGINE = "LOG_REGION_SIZE"
+
+# Reset read, two patterns and a restore: with half-register writes and with whole ones.
+_ACCESSES_PER_HALF_CYCLE = 12
+_READS_PER_HALF_CYCLE = 6
+_ACCESSES_PER_WHOLE_CYCLE = 7
+_READS_PER_WHOLE_CYCLE = 4
+# The logged half-register write, its readback, the restore write and its readback.
+_ACCESSES_PER_PARTIAL_OBS = 4
 # The telemetry interrupt leg: the idle read; the force write, its readback,
 # the release write, its readback; the pulse write, its readback, the clear
 # write, its readback.
@@ -220,6 +240,10 @@ def _field(inst: RegInstance, name: str) -> RdlField:
         if field.name == name:
             return field
     raise AssertionError(f"{inst.label}: the generated map declares no field named {name}")
+
+
+def _partial_documented(inst: RegInstance) -> bool:
+    return inst.label.startswith(_PARTIAL_WRITE_BLOCK)
 
 
 def _telemetry_spec(register: str) -> tuple[str, str, str, str]:
@@ -376,31 +400,40 @@ class smc_periph_regblock_sweep_test_seq(SmcRegblockFieldSweepSeq):
             "two of the single-instance registers resolve to the same address"
         )
 
+        half_cycles = sum(_partial_documented(inst) for inst, _hold in singles)
+        assert half_cycles, f"no single-instance register path starts with {_PARTIAL_WRITE_BLOCK}"
+
         sb_before = self.env.scoreboard.sys_axi_value_checks_seen
 
         for inst, hold in singles:
-            await self.granule_cycle(inst, hold_fields=hold)
+            await self.granule_cycle(
+                inst, hold_fields=hold, whole_register=not _partial_documented(inst)
+            )
         for ones, low in timer_words:
-            await self.granule_cycle(timer_ctrl, low_value=low, ones_value=ones)
+            await self.granule_cycle(
+                timer_ctrl, low_value=low, ones_value=ones, whole_register=True
+            )
         await self._efuse_status_leg()
         cocotb.log.info(
             "CHK-PERIPH-REGBLOCK-SINGLE-SWEEP: %d single-instance peripheral registers of the "
             "AVSBus controller, the OCTS system timer, the eFuse interface controller and the "
             "DMA controller each read their RDL reset, took the all-ones and all-zeros pattern "
-            "of the fields the contract pins through half-register writes whose byte lanes over "
-            "the other half were deasserted, drove no bit outside the declared fields, and were "
-            "restored; the eFuse program-enable bit was held at its reset throughout, so "
+            "of the fields the contract pins, drove no bit outside the declared fields, and were "
+            "restored; the %d AVSBus registers took the patterns through half-register writes "
+            "that left the other half unchanged, the others through whole-register writes; the "
+            "eFuse program-enable bit was held at its reset throughout, so "
             "nothing this leg wrote could arm a fuse burn; the OCTS system "
             "timer CTRL took %d constrained cycles instead, every word of which keeps "
             "CREDIT_VAL above the effective PULSE_WIDTH its RDL requires while the four "
             "patterns between them still drive every writable bit both ways",
             len(singles),
+            half_cycles,
             len(_TIMER_CTRL_LEGS),
         )
 
         for index in range(receivers):
             for name in _TELEMETRY_REGS:
-                await self.granule_cycle(telemetry[name][index])
+                await self.granule_cycle(telemetry[name][index], whole_register=True)
             await self._telemetry_intr_leg(telemetry["INTR_TEST"][index], telemetry_status[index])
         cocotb.log.info(
             "CHK-PERIPH-TELEMETRY-SWEEP: %d telemetry receivers each cycled %s against their "
@@ -419,7 +452,7 @@ class smc_periph_regblock_sweep_test_seq(SmcRegblockFieldSweepSeq):
 
         for index in range(wraps):
             for name in _LOG_ENGINE_REGS:
-                await self.granule_cycle(log_engine[name][index])
+                await self.granule_cycle(log_engine[name][index], whole_register=True)
         cocotb.log.info(
             "CHK-PERIPH-LOG-ENGINE-SWEEP: %d log engines each cycled %s against their RDL "
             "contract and were restored, with CTRL last so the enable was only ever set while "
@@ -429,6 +462,20 @@ class smc_periph_regblock_sweep_test_seq(SmcRegblockFieldSweepSeq):
             ", ".join(_LOG_ENGINE_REGS),
         )
 
+        observed = [
+            await self.observe_partial_write(inst)
+            for inst in (
+                *(single_reg_instance(path) for path in _PARTIAL_OBS_SINGLE),
+                telemetry[_PARTIAL_OBS_TELEMETRY][0],
+                log_engine[_PARTIAL_OBS_LOG_ENGINE][0],
+            )
+        ]
+        cocotb.log.info(
+            "OBS-PERIPH-PARTIAL-STROBE: %s; no document gives the response or the stored lanes "
+            "of a partial-strobe write to these blocks, so neither is compared",
+            "; ".join(observed),
+        )
+
         cycles = (
             len(singles)
             + len(_TIMER_CTRL_LEGS)
@@ -436,7 +483,9 @@ class smc_periph_regblock_sweep_test_seq(SmcRegblockFieldSweepSeq):
             + wraps * len(_LOG_ENGINE_REGS)
         )
         expected = (
-            cycles * _ACCESSES_PER_CYCLE
+            half_cycles * _ACCESSES_PER_HALF_CYCLE
+            + (cycles - half_cycles) * _ACCESSES_PER_WHOLE_CYCLE
+            + len(observed) * _ACCESSES_PER_PARTIAL_OBS
             + receivers * _ACCESSES_PER_INTR_LEG
             + _ACCESSES_PER_EFUSE_STATUS_LEG
         )
@@ -449,15 +498,15 @@ class smc_periph_regblock_sweep_test_seq(SmcRegblockFieldSweepSeq):
         )
         # Predicted words: every read of a register no field of which hardware
         # drives, plus the INTR_STATUS reads of each receiver's interrupt leg.
-        predicted = sum(6 for inst, _hold in singles if self.volatile_mask(inst) == 0)
-        if self.volatile_mask(timer_ctrl) == 0:
-            predicted += 6 * len(_TIMER_CTRL_LEGS)
-        predicted += sum(
-            6 * receivers for name in _TELEMETRY_REGS if self.volatile_mask(telemetry[name][0]) == 0
+        predicted = sum(
+            _READS_PER_HALF_CYCLE if _partial_documented(inst) else _READS_PER_WHOLE_CYCLE
+            for inst, _hold in singles
+            if self.volatile_mask(inst) == 0
         )
-        predicted += sum(
-            6 * wraps for name in _LOG_ENGINE_REGS if self.volatile_mask(log_engine[name][0]) == 0
-        )
+        whole = [timer_ctrl] * len(_TIMER_CTRL_LEGS)
+        whole += [inst for name in _TELEMETRY_REGS for inst in telemetry[name]]
+        whole += [inst for name in _LOG_ENGINE_REGS for inst in log_engine[name]]
+        predicted += _READS_PER_WHOLE_CYCLE * sum(self.volatile_mask(inst) == 0 for inst in whole)
         predicted += _PREDICTED_PER_INTR_LEG * receivers
         self.assert_value_checks(sb_before, predicted, "PERIPH_REGBLOCK_SWEEP")
         assert self.status_legs == 1, f"{self.status_legs} eFuse status legs; the leaf runs one"

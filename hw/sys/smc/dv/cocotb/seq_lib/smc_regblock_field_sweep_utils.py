@@ -23,6 +23,13 @@ one instance:
   value;
 * restore the RDL reset through both halves and read it back.
 
+A partial-strobe write needs a document that says how the block takes it:
+``memmap.adoc`` (Generated Register Blocks) for the blocks it lists, or the
+block's own memory map. For a block with neither, ``whole_register`` makes the
+same cycle write the register in one access with every byte strobed, and
+:meth:`SmcRegblockFieldSweepSeq.observe_partial_write` logs what a half-register
+write does.
+
 Only fields the contract pins exactly (``RdlField.plain_rw``) are written:
 hardware-driven, self-clearing, ``oneToSet`` and read-side-effect fields have no
 written-value expectation, so a caller that wants one drives it itself.
@@ -31,6 +38,8 @@ written-value expectation, so a caller that wants one drives it itself.
 from __future__ import annotations
 
 from dataclasses import dataclass
+
+from env.smc_sys_axi_agent import SmcSysAxiItem, SmcSysAxiOp
 
 from .smc_addr_map import smc_addr, smc_indexed_addr
 from .smc_csr_seq_utils import SmcCsrSeq
@@ -224,8 +233,12 @@ class SmcRegblockFieldSweepSeq(SmcCsrSeq):
         low_value: int = 0,
         hold_fields: frozenset[str] = frozenset(),
         ones_value: int | None = None,
+        whole_register: bool = False,
     ) -> None:
         """Half-register writes on one instance, then the RDL reset restored.
+
+        ``whole_register`` writes the register in one access instead, for a
+        block no document gives the partial-strobe behaviour of.
 
         ``hold_fields`` names software-writable fields this cycle must leave at
         their reset: the caller states why at the call site. They stay in the
@@ -247,6 +260,8 @@ class SmcRegblockFieldSweepSeq(SmcCsrSeq):
         )
         half = inst.width_bytes // 2
         granules = ((0, half), (half, inst.width_bytes - half))
+        if whole_register:
+            granules = ((0, inst.width_bytes),)
         model = reg.reset_word
         await self.read_check(inst, "reset", model)
 
@@ -273,6 +288,37 @@ class SmcRegblockFieldSweepSeq(SmcCsrSeq):
             )
         await self.read_check(inst, "restore", reg.reset_word)
         self.registers_swept += 1
+
+    async def observe_partial_write(self, inst: RegInstance) -> str:
+        """Write the low half of a register at reset, report the answer, restore the reset.
+
+        Only the restore is compared: the caller's block has no document that
+        gives the response or the stored lanes of a partial-strobe write.
+        """
+        half = inst.width_bytes // 2
+        data = inst.reg.rw_mask & ((1 << (half * 8)) - 1)
+        assert data, f"{inst.label}: no software-writable bit in the low half to write"
+        item = SmcSysAxiItem(f"wr_{inst.label}:partial")
+        item.op = SmcSysAxiOp.WRITE
+        item.addr = inst.addr
+        item.length = half
+        item.wdata = data
+        item.allow_error = True
+        await self.start_item(item)
+        await self.finish_item(item)
+        self.accesses += 1
+        after = await self.csr_read(f"{inst.label}:partial", inst.addr, length=inst.width_bytes)
+        await self.csr_write(
+            f"{inst.label}:partial_restore",
+            inst.addr,
+            inst.reg.reset_word,
+            length=inst.width_bytes,
+        )
+        await self.read_check(inst, "partial_restore", inst.reg.reset_word)
+        return (
+            f"{inst.label} reset 0x{inst.reg.reset_word:x}, low {half} bytes written 0x{data:x}: "
+            f"resp={item.resp_code}, read 0x{after:x}"
+        )
 
     def assert_value_checks(self, sb_before: int, minimum: int, block: str) -> int:
         """Minimum-activity gate on the scoreboard's own exact-value compares."""

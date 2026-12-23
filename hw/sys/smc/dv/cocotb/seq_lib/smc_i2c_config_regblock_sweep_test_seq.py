@@ -4,8 +4,13 @@
 
 This leaf drives the block's configuration -- the control register, the timing
 set, the FIFO thresholds, the three timeout controls, the target identity, the
-bus override and the SMBus control -- through the half-register cycle, on all
+bus override and the SMBus control -- through a full-width write cycle, on all
 three instances, and restores the RDL reset.
+
+The writes strobe the whole register because ``hw/ip/i2c/doc/memmap.adoc`` says the
+block takes 32-bit operations only: "Byte and halfword accesses are not
+supported". One half-register write is driven on an idle timing register and its
+answer logged, not compared.
 
 **The block stays idle throughout.** `CTRL.ENABLEHOST` and `CTRL.ENABLETARGET`
 are the two fields that start the controller and the target, so they are held
@@ -84,11 +89,13 @@ _REGISTERS: tuple[tuple[str, frozenset[str]], ...] = (
     ("TARGET_ID", frozenset()),
 )
 
-# Accesses one `granule_cycle` issues: the reset read, four half writes with a
-# readback each, and the two restore writes with one readback.
-_ACCESSES_PER_GRANULE_CYCLE = 12
-# Reads of those twelve, each one a contract compare.
-_READS_PER_GRANULE_CYCLE = 6
+# Accesses one full-width `granule_cycle` issues: the reset read, then the ones,
+# zeros and restore writes with a readback each.
+_ACCESSES_PER_GRANULE_CYCLE = 7
+# Reads of those seven, each one a contract compare.
+_READS_PER_GRANULE_CYCLE = 4
+# Register of instance 0 that takes the one observed half-register write.
+_PARTIAL_OBS = "TIMING1"
 
 
 def _field(inst: RegInstance, name: str) -> int:
@@ -119,25 +126,10 @@ class smc_i2c_config_regblock_sweep_test_seq(SmcRegblockFieldSweepSeq):
 
     @classmethod
     def _cycle_words(cls, inst: RegInstance, hold: frozenset[str]) -> tuple[int, ...]:
-        """Every word `granule_cycle` leaves resident, the half steps included.
-
-        The two halves go out as separate writes, so the word between them is
-        resident too and has to satisfy the same guards as the ones either side
-        of it.
-        """
+        """Every word the full-width `granule_cycle` leaves resident."""
         _held, driven = cls._held_and_driven(inst, hold)
-        half = inst.width_bytes // 2
-        granules = ((0, half), (half, inst.width_bytes - half))
-        word = inst.reg.reset_word
-        words = [word]
-        for pattern in (driven, 0):
-            for offset, width in granules:
-                gmask = ((1 << (width * 8)) - 1) << (offset * 8)
-                touched = driven & gmask
-                word = (word & ~touched) | (pattern & touched)
-                words.append(word)
-        words.append(inst.reg.reset_word)
-        return tuple(words)
+        reset = inst.reg.reset_word
+        return (reset, reset | driven, reset & ~driven, reset)
 
     def _check_register(self, inst: RegInstance, hold: frozenset[str]) -> None:
         """Refuse the cycle unless every word it writes leaves the block idle."""
@@ -200,7 +192,7 @@ class smc_i2c_config_regblock_sweep_test_seq(SmcRegblockFieldSweepSeq):
 
         for idx in range(count):
             for name, hold in _REGISTERS:
-                await self.granule_cycle(groups[name][idx], hold_fields=hold)
+                await self.granule_cycle(groups[name][idx], hold_fields=hold, whole_register=True)
             self.instances += 1
 
         assert self.instances == count, f"{self.instances} of {count} I2C instances cycled"
@@ -211,7 +203,7 @@ class smc_i2c_config_regblock_sweep_test_seq(SmcRegblockFieldSweepSeq):
         floor = self.registers_swept * _ACCESSES_PER_GRANULE_CYCLE
         assert self.accesses >= floor, (
             f"the sequence issued {self.accesses} SEP_IN accesses; "
-            f"{self.registers_swept} half-register cycles cannot have issued fewer "
+            f"{self.registers_swept} register cycles cannot have issued fewer "
             f"than {floor}"
         )
         assert self.value_checks == self.registers_swept * _READS_PER_GRANULE_CYCLE, (
@@ -235,9 +227,8 @@ class smc_i2c_config_regblock_sweep_test_seq(SmcRegblockFieldSweepSeq):
             "registers -- the control register, the five timing registers, both FIFO "
             "threshold registers, the three timeout controls, the NACK handler timeout, "
             "the target identity, the bus override and the SMBus control -- to all-ones "
-            "and all-zeros over the fields their RDL pins, through half-register writes "
-            "whose byte lanes over the other half were deasserted, and were restored to "
-            "their reset; %d contract compares",
+            "and all-zeros over the fields their RDL pins, through full-width writes, and "
+            "were restored to their reset; %d contract compares",
             self.instances,
             len(_REGISTERS),
             self.value_checks,
@@ -250,4 +241,11 @@ class smc_i2c_config_regblock_sweep_test_seq(SmcRegblockFieldSweepSeq):
             "wherever the reset is, so no leg of the sweep starts an engine, pulls a bus "
             "line low, or writes a value below a minimum the RDL states",
             self.registers_checked,
+        )
+
+        observed = await self.observe_partial_write(groups[_PARTIAL_OBS][0])
+        cocotb.log.info(
+            "OBS-I2C-CONFIG-PARTIAL-STROBE: %s; the I2C memory map does not support halfword "
+            "accesses, so neither the response nor the stored lanes are compared",
+            observed,
         )

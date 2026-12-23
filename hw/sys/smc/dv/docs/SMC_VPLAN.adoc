@@ -29245,7 +29245,7 @@ the register description.
 *Test Coverage*:
 
 * Every software-writable register of the `smc_cla/cla` block in the generated map less the one named exclusion, each written with the ones pattern its RDL software-access type allows and then restored to its RDL reset. The register lists are derived from the map on every run.
-* Each write goes out as two narrower half-register accesses, so the byte lanes over the other half are deasserted and each readback also proves the untouched half held its value.
+* Each write goes out as two narrower half-register accesses, so the byte lanes over the other half are deasserted and each readback also proves the untouched half held its value. Every swept register is 64 bits wide, and `fabric.adoc` gives the CLA register window "a 32-bit data bus", on which "a 64-bit access is two 32-bit accesses and is not atomic", so each half is a full-width access of that bus.
 * `CDbgClaCtrlStatus` is excluded: `ClaLock` latches `enable_cla` forever and `EnableEap` arms the action bus of all 16 EAPs, so it is driven by `smc_dfd_cla_node_eap_sweep_test` instead.
 * The registers of the block with no software-writable field are hardware-driven status and carry no write expectation; their reset content is read by `smc_remap_cla_test`.
 * *Map and design disagree*: the generated map declares `Rsvd` (bit 63) of `CDbgClaCounter0Cfg` to `CDbgClaCounter3Cfg` plain read-write, while the vendored MMR specification (`cla_mmrs.yml`) gives it a single legal value of 0 under a WARL register, and the design reads 0 after a write of 1. The generation of `dfd_cla.rdl` from that specification drops the legal-value constraint. The leaf holds those bits to the specified value 0 rather than the map's contract and fails if one reads back the written value or the map stops declaring it read-write, so the entry is revisited either way.
@@ -50080,7 +50080,7 @@ the register description.
 
 *Test Coverage*:
 
-* DATA_CTRL_ENABLE takes the all-ones and all-zeros pattern of its three override fields through half-register writes, so the byte lanes over the other half are deasserted on every write.
+* DATA_CTRL_ENABLE takes the all-ones and all-zeros pattern of its three override fields through full-width writes. One half-register write is driven and its response and readback are logged as `OBS-GPIO-INTF-PARTIAL-STROBE`, not compared.
 * ACCESS_FILTER drives both filter enables and both AxPROT requirement fields to all-ones and all-zeros in an order that keeps the register reachable: the read requirement first while nothing is gated, then the enables with the write requirement at 0, then the read requirement cleared, then the write requirement.
 * The armed state carries an AxPROT allow leg and an AxPROT deny leg on every instance.
 * In the armed state, after the read legs, a write with AWPROT=7 that would clear `write_filter_enable` must answer DECERR, and the ARPROT=7 readback must still carry the armed word.
@@ -50096,16 +50096,18 @@ Drive `smc_gpio_intf_regblock_sweep_test_seq`. Each checker below is a named com
 [cols="1,2",options="header",]
 |===
 |Checker |Description
-|`CHK-GPIO-INTF-DATA-CTRL-ENABLE-SWEEP` |All 67 DATA_CTRL_ENABLE instances read their RDL reset, carried the all-ones and all-zeros pattern of their software-writable fields after each half-register write, drove no bit outside the fields the RDL declares, and returned to that reset
+|`CHK-GPIO-INTF-DATA-CTRL-ENABLE-SWEEP` |All 67 DATA_CTRL_ENABLE instances read their RDL reset, carried the all-ones and all-zeros pattern of their software-writable fields after each full-width write, drove no bit outside the fields the RDL declares, and returned to that reset
 |`CHK-GPIO-INTF-ACCESS-FILTER-SWEEP` |All 67 ACCESS_FILTER instances took both filter enables and both AxPROT requirement fields to all-ones and all-zeros, matched the predicted word after every step, and returned to the RDL reset 0x0001_0100
-|`CHK-GPIO-INTF-ACCESS-FILTER-DENY` |On each of the 67 instances the armed read filter returned the programmed word to the matching-AxPROT read and refused the non-matching read of the same address with DECERR and the error-slave word, so the refusal is the AxPROT gate and not a dead window
+|`CHK-GPIO-INTF-ACCESS-FILTER-DENY` |On each of the 67 instances the armed read filter returned the programmed word to the matching-AxPROT read and refused the non-matching read of the same address with DECERR (`hw/ip/gpio/doc/architecture.adoc`, Register Access Filtering) and without that word, so the refusal is the AxPROT gate and not a dead window
 |`CHK-GPIO-INTF-ACCESS-FILTER-WRITE-DENY` |On each of the 67 instances the AWPROT=7 write in the armed state (write requirement 0) answered BRESP DECERR and the following ARPROT=7 readback equals the armed word with `write_filter_enable` still 1; the number of accesses between the armed write and the refused write is logged
 |`CHK-NONVAC` |Ordered fence DATA-CTRL-ENABLE-CYCLE < ARMED(i) < READ-LEGS(i) < WRITE-DENY(i) < RESTORE(i) for every instance i, every term with its measured access count and its own sim time, strictly rising
 |===
 
 *Pass Criteria*: `CHK-GPIO-INTF-ACCESS-FILTER-DENY`, `CHK-GPIO-INTF-ACCESS-FILTER-SWEEP`, `CHK-GPIO-INTF-ACCESS-FILTER-WRITE-DENY`, `CHK-GPIO-INTF-DATA-CTRL-ENABLE-SWEEP`, `CHK-NONVAC` hold after their compares and every sequence assert holds. Enrolled in: `all`, `hosted`.
 
-*Scope limit*: None stated.
+*Scope limit*: No document gives the read data of a refused access; the words are logged as `OBS-GPIO-INTF-DENIED-RDATA`.
+No document gives the response or the stored lanes of a partial-strobe write to this block, so every
+graded write strobes the whole register.
 
 '''''
 
@@ -50230,9 +50232,9 @@ the register description.
 
 *Test Coverage*:
 
-* INTR_ENABLE and INTR_TEST take the all-ones and all-zeros pattern of the fields the generated contract pins, through half-register writes, and are restored to their reset.
+* INTR_ENABLE and INTR_TEST take the all-ones and all-zeros pattern of the fields the generated contract pins, through full-width writes, and are restored to their reset. `hw/ip/i2c/doc/memmap.adoc` says the block takes 32-bit operations only. One half-register write is driven and its response and readback are logged as `OBS-I2C-INTR-PARTIAL-STROBE`, not compared.
 * A write of the write-only INTR_TEST fields raises the matching INTR_STATE events and a write of the same mask back into INTR_STATE clears them.
-* CONTROLLER_EVENTS and TARGET_EVENTS take a full-width and a half-register write of their whole declared mask.
+* CONTROLLER_EVENTS and TARGET_EVENTS take a full-width write of their whole declared mask and one of its low half.
 * TARGET_ACK_CTRL and ACQ_FIFO_NEXT_DATA, the two read-mux rows no other leaf reads, are read under a STATUS word showing the block idle with both FIFOs empty.
 
 *Test Procedure*:
@@ -50244,9 +50246,9 @@ Drive `smc_i2c_intr_reg_sweep_test_seq`. Each checker below is a named compare t
 [cols="1,2",options="header",]
 |===
 |Checker |Description
-|`CHK-I2C-INTR-REG-SWEEP` |On all three instances INTR_ENABLE and INTR_TEST read their RDL reset, carried the all-ones and all-zeros pattern of their software-writable fields after each half-register write, drove no bit outside the fields the RDL declares, and returned to that reset
+|`CHK-I2C-INTR-REG-SWEEP` |On all three instances INTR_ENABLE and INTR_TEST read their RDL reset, carried the all-ones and all-zeros pattern of their software-writable fields after each full-width write, drove no bit outside the fields the RDL declares, and returned to that reset
 |`CHK-I2C-INTR-TEST-STATE` |On all three instances a write of the write-only INTR_TEST fields raised exactly those INTR_STATE events from a measured clear state (no bit outside the pulsed set changed against the word read before the pulse), and a write of the same mask back into INTR_STATE returned the word to the one measured before
-|`CHK-I2C-EVENTS-W1C` |All six CONTROLLER_EVENTS and TARGET_EVENTS instances read clear, took a full-width and a half-register write of their whole declared mask, and read clear after both, which is the `oneToClear` contract for a field no bus event has set
+|`CHK-I2C-EVENTS-W1C` |All six CONTROLLER_EVENTS and TARGET_EVENTS instances read clear, took a full-width write of their whole declared mask and one of its low half, and read clear after both, which is the `oneToClear` contract for a field no bus event has set
 |`CHK-I2C-READMUX-TAIL` |All six TARGET_ACK_CTRL and ACQ_FIFO_NEXT_DATA reads returned their RDL reset word with no bit outside the declared fields, under a STATUS word matching its RDL reset
 |===
 
@@ -50277,7 +50279,7 @@ the register description.
 
 *Test Coverage*:
 
-* IER, ITR, SCR, ECR, MCR and LCR take the all-ones and all-zeros pattern of their fields through half-register writes and are restored to their reset. LCR runs last, so the DLAB its ones pattern sets is back at 0 before the divisor-latch leg.
+* IER, ITR, SCR, ECR, MCR and LCR take the all-ones and all-zeros pattern of their fields through full-width writes (`smc-programming.adoc`: "Access the UART registers with 32-bit accesses") and are restored to their reset. One half-register write each of SCR and of the log engine's INTR_ENABLE is driven and its response and readback are logged as `OBS-UART-LOG-ENGINE-PARTIAL-STROBE`, not compared. LCR runs last, so the DLAB its ones pattern sets is back at 0 before the divisor-latch leg.
 * DLL and DLM are written and read behind `LCR.DLAB`, held across a clear and a re-raise of DLAB, and restored; with DLAB clear the address DLM occupies returns IER's own reset word.
 * The log engine's INTR_ENABLE takes the same cycle, and a write of the write-only INTR_TEST fields raises and then clears the matching INTR_STATUS events.
 * All 16 LOG_CTRL elements of each wrapper take an index-unique log length and are read back while the 16 signatures are co-resident. The signatures stay resident: a nonzero LOG_LEN is a pending arbiter request that must hold until granted, so only the hardware clears it. `log_engine/CTRL.EN` stays at its reset 0, so no log transfer starts.
@@ -50291,9 +50293,9 @@ Drive `smc_uart_log_engine_field_sweep_test_seq`. Each checker below is a named 
 [cols="1,2",options="header",]
 |===
 |Checker |Description
-|`CHK-UART-16550-FIELD-SWEEP` |On all four instances the six writable UART registers read their RDL reset, carried the all-ones and all-zeros pattern of their fields after each half-register write, drove no bit outside the fields the RDL declares, and returned to that reset
+|`CHK-UART-16550-FIELD-SWEEP` |On all four instances the six writable UART registers read their RDL reset, carried the all-ones and all-zeros pattern of their fields after each full-width write, drove no bit outside the fields the RDL declares, and returned to that reset
 |`CHK-UART-16550-DL-WINDOW` |On all four instances both divisor latches took the all-ones and the reset value behind LCR.DLAB and still held the written value after DLAB was cleared and raised again, and the address DLM occupies returned IER's own reset word while DLAB was clear, so the window really switched
-|`CHK-LOG-ENGINE-INTR-SWEEP` |On all four log engines INTR_ENABLE took the all-ones and all-zeros pattern through half-register writes, and a write of the write-only INTR_TEST fields raised exactly those INTR_STATUS events from a measured clear state and a write of the same mask cleared them again
+|`CHK-LOG-ENGINE-INTR-SWEEP` |On all four log engines INTR_ENABLE took the all-ones and all-zeros pattern through full-width writes, and a write of the write-only INTR_TEST fields raised exactly those INTR_STATUS events from a measured clear state and a write of the same mask cleared them again
 |`CHK-LOG-ENGINE-LOG-CTRL-SWEEP` |All 64 LOG_CTRL elements returned their own index-unique log length while all 16 elements of their wrapper held theirs, so an array folded onto one physical register fails
 |===
 
@@ -50581,16 +50583,16 @@ the register description.
 
 *Test Coverage*:
 
-* The AVSBus controller, the three telemetry receivers, the OCTS system timer, the eFuse interface controller, the DMA controller configuration and the four log engines' region and enable registers are written by no other leaf in this package. Each takes the cycle the other register sweeps use: read at reset, the all-ones and the all-zeros pattern of the fields the generated contract pins, each half written on its own so the byte lanes over the other half are deasserted, then the RDL reset restored.
+* The AVSBus controller, the three telemetry receivers, the OCTS system timer, the eFuse interface controller, the DMA controller configuration and the four log engines' region and enable registers are written by no other leaf in this package. Each takes the cycle the other register sweeps use: read at reset, the all-ones and the all-zeros pattern of the fields the generated contract pins, then the RDL reset restored. The AVSBus registers are written one half at a time with the byte lanes over the other half deasserted (`hw/ip/avsbus_controller/doc/memmap.adoc`: "Stored registers honour byte strobes, so a partial write updates only the addressed byte lanes"). No document says how the other blocks take a partial-strobe write, so their registers are written whole, and one half-register write to a register of each block is driven and logged as `OBS-PERIPH-PARTIAL-STROBE`, then restored.
 * Only fields the contract makes plain read-write are driven, so a `singlepulse` trigger, a `oneToClear` event and a hardware-driven status are never written by the generic cycle.
 * `EFUSE_PROGRAM_CTRL` additionally holds `program_enable` at its reset, on top of the `singlepulse` `efuse_program_go` the contract already excludes. `efuse_interface_ctrl.rdl` refuses a request made while `program_enable` is clear without issuing a command, so no word the sweep writes can arm a fuse burn. `efuse_data`, the one plain read-write field left in the register, is driven both ways. The bit addresses have their own registers, `EFUSE_PROGRAM_ADDR` and `EFUSE_READ_ADDR`, and both are swept like any other register: a write of either checks nothing and starts nothing.
 * `AVS_CFG_1` carries the AVS clock mux and divider, and `avsbus_controller.rdl` says to gate the clocks entering the mux before changing either and to turn them back on afterwards, which is the order this cycle takes. The gate is on the AVS protocol clock, not the register interface.
-* The OCTS system timer's `CTRL` does not take the all-ones and all-zeros patterns. `system_timer_octs.rdl` makes `CREDIT_VAL` "must be greater than PULSE_WIDTH" and `PULSE_WIDTH` "must be less than CREDIT_VAL" a software constraint, and `system_timer_octs_core.sv` holds a run-time assertion to it; all ones makes the two equal and all zeros makes `CREDIT_VAL` zero. The register takes two constrained cycles instead, whose four patterns between them drive every bit of all three fields both ways while every word written keeps `CREDIT_VAL` above the effective `PULSE_WIDTH` -- effective because the RDL rounds a `PULSE_WIDTH` of 0 up to 1. The sequence checks that relation host-side for every word, including the RDL reset it restores, before issuing any access, and both constrained fields sit in the same half of the word so the half-register writes never leave an illegal pair resident.
+* The OCTS system timer's `CTRL` does not take the all-ones and all-zeros patterns. `system_timer_octs.rdl` makes `CREDIT_VAL` "must be greater than PULSE_WIDTH" and `PULSE_WIDTH` "must be less than CREDIT_VAL" a software constraint, and `system_timer_octs_core.sv` holds a run-time assertion to it; all ones makes the two equal and all zeros makes `CREDIT_VAL` zero. The register takes two constrained cycles instead, whose four patterns between them drive every bit of all three fields both ways while every word written keeps `CREDIT_VAL` above the effective `PULSE_WIDTH` -- effective because the RDL rounds a `PULSE_WIDTH` of 0 up to 1. The sequence checks that relation host-side for every word, including the RDL reset it restores, before issuing any access.
 * The telemetry `INTR_TEST` forces the two INTR_STATUS events, and the generic cycle leaves the level one released and never pulses the other, so each receiver takes an interrupt leg after its three cycles. `telemetry_receiver.rdl` makes `INTR_TEST.BUFFER_THRESHOLD` plain storage that forces the interrupt on 1 and releases it on 0 over a read-only `INTR_STATUS.BUFFER_THRESHOLD`; `INTR_TEST.MISSING_LAST` is a write-only `singlepulse` over a `oneToClear` `INTR_STATUS.MISSING_LAST`. With INTR_STATUS read clear, the level test field written to 1 has to set exactly its status bit and written back to 0 has to release it; a pulse of the write-only test field has to set exactly its status bit, which then holds until a write of its own mask clears it. Every INTR_STATUS read of the leg is predicted exactly from the INTR_TEST word driving it, and the field masks and access types come from the generated register contract (`seq_lib/smc_rdl_regmap.py`).
 * `log_engine/CTRL` is swept last, so the enable is only ever set while the region and write addresses are back at their reset and no LOG_CTRL element holds a length, and no transfer starts.
 * `AVS_CMD`, `AVS_INTERRUPT_CLEAR`, the telemetry counters, the DMA transfer descriptors and the eFuse read and program data registers are not driven: each is a command, an event clear or a hardware-owned value with a leaf of its own or no written-value expectation.
 
-* `EFUSE_INTERFACE_CTRL_STATUS` is the one register of the eFuse block no leaf reaches. Four of its fields are `sw = r; hw = w` and its three clears are write-only `singlepulse`, so the half-register cycle has nothing to drive and a sweep of it would assert rather than run. What it can be held to is checked instead: a read reports an idle block with no error bit and no clear bit set, a write of all three clears is accepted, and the register then reads back exactly what it read before -- so no clear stayed set and no `sw = r` state field moved under the write. The masks come from the generated `efuse_interface_ctrl.h`.
+* `EFUSE_INTERFACE_CTRL_STATUS` is the one register of the eFuse block no leaf reaches. Four of its fields are `sw = r; hw = w` and its three clears are write-only `singlepulse`, so the register cycle has nothing to drive and a sweep of it would assert rather than run. What it can be held to is checked instead: a read reports an idle block with no error bit and no clear bit set, a write of all three clears is accepted, and the register then reads back exactly what it read before -- so no clear stayed set and no `sw = r` state field moved under the write. The masks come from the generated `efuse_interface_ctrl.h`.
 
 *Test Procedure*:
 
@@ -50601,7 +50603,7 @@ Drive `smc_periph_regblock_sweep_test_seq`. Each checker below is a named compar
 [cols="1,2",options="header",]
 |===
 |Checker |Description
-|`CHK-PERIPH-REGBLOCK-SINGLE-SWEEP` |Every single-instance peripheral register read its RDL reset, carried the all-ones and all-zeros pattern of its driven fields after each write, drove no bit outside the fields the RDL declares, held the reset of the bits software cannot write, and returned to that reset
+|`CHK-PERIPH-REGBLOCK-SINGLE-SWEEP` |Every single-instance peripheral register read its RDL reset, carried the all-ones and all-zeros pattern of its driven fields after each write, drove no bit outside the fields the RDL declares, held the reset of the bits software cannot write, and returned to that reset; each half-register write to an AVSBus register left the other half unchanged
 |`CHK-PERIPH-TELEMETRY-SWEEP` |All three telemetry receivers cycled INTR_ENABLE, INTR_TEST and CTRL against their contract and were restored; on each, INTR_STATUS read clear at idle, `INTR_TEST.BUFFER_THRESHOLD` written to 1 set exactly `INTR_STATUS.BUFFER_THRESHOLD` and written back to 0 released it, and a pulse of the write-only `INTR_TEST.MISSING_LAST` set exactly `INTR_STATUS.MISSING_LAST`, which held until a write of its own mask cleared it
 |`CHK-PERIPH-LOG-ENGINE-SWEEP` |All four log engines cycled their region size, region address, write address and enable against their contract and were restored, with the enable set only while the addresses were at their reset
 |`CHK-PERIPH-REGBLOCK-COMPARES` |The scoreboard booked at least the expected number of exact-value compares of its own for the reads whose whole word the RDL contract predicts, independently of the sequence's counters
@@ -50610,7 +50612,8 @@ Drive `smc_periph_regblock_sweep_test_seq`. Each checker below is a named compar
 
 *Pass Criteria*: `CHK-PERIPH-EFUSE-STATUS`, `CHK-PERIPH-LOG-ENGINE-SWEEP`, `CHK-PERIPH-REGBLOCK-COMPARES`, `CHK-PERIPH-REGBLOCK-SINGLE-SWEEP`, `CHK-PERIPH-TELEMETRY-SWEEP` hold after their compares and every sequence assert holds. Enrolled in: `all`, `hosted`.
 
-*Scope limit*: Only fields the contract makes plain read-write are driven; `singlepulse` triggers,
+*Scope limit*: The response and stored lanes of a partial-strobe write to the telemetry, system
+timer, eFuse, DMA and log-engine registers are logged, not compared. Only fields the contract makes plain read-write are driven; `singlepulse` triggers,
 `oneToClear` events and hardware-driven status are never written by the generic cycle.
 `AVS_CMD`, `AVS_INTERRUPT_CLEAR`, the telemetry counters, the DMA transfer descriptors and the
 eFuse read and program data registers are not driven, each being a command, an event clear or a
@@ -50898,11 +50901,11 @@ the register description.
 *Test Coverage*:
 
 * `smc_i2c_intr_reg_sweep_test` drives the interrupt and event registers and the protocol leaves drive the bus, but no other leaf writes the block's configuration. This leaf owns the write enables and the read mux behind the control register, the five timing registers, both FIFO threshold registers, the three timeout controls, the NACK handler timeout, the target identity, the bus override and the SMBus control, on all three instances.
-* Each is driven to all-ones and all-zeros over the fields the generated contract pins, through half-register writes whose byte lanes over the other half are deasserted, and restored to its RDL reset. Every readback checks the whole register, so each half write also proves the untouched half kept its value.
+* Each is driven to all-ones and all-zeros over the fields the generated contract pins, through full-width writes, and restored to its RDL reset. Every readback checks the whole register. `hw/ip/i2c/doc/memmap.adoc` says the block takes 32-bit operations only. One half-register write is driven and its response and readback are logged as `OBS-I2C-CONFIG-PARTIAL-STROBE`, not compared.
 * **The block stays idle.** `CTRL.ENABLEHOST` and `CTRL.ENABLETARGET` are the two fields that start the controller and the target, and both are held at their reset for the whole cycle. Every other CTRL field only shapes how a running block behaves. The bus monitor `CTRL.MULTI_CONTROLLER_MONITOR_EN` selects is a monitor whose outputs are detect and event strobes, nothing that drives SCL or SDA, and CTRL is cycled first so it is back at its reset before the timeout registers are given values.
 * **The override never pulls a line down.** `i2c.rdl` gives `OVRD.SCLVAL` and `OVRD.SDAVAL` the sense "0 - Pull the line low, 1 - Release the line", and `TXOVRDEN` enables both. All three sit in one byte, so a single write moves them together: the ones pattern releases both lines while enabling the override, and the zero pattern clears `TXOVRDEN` in the same write that clears the values.
 * **No zero the sweep writes is a value the reset does not already hold.** `i2c.rdl` says of `TIMING0.THIGH` and `TIMING0.TLOW` that each "Must be `>= 2`". Every register in the set resets to zero over the fields the cycle drives, so the all-zeros leg only restores what reset already put there; the constraint is a programming rule for a running controller, and this leaf never enables one.
-* All three guarantees are checked as assertions over every word the cycle would leave resident -- the halves between the two writes of a leg included -- and they run before the sequence issues a single access, so a contract that changed under the sweep stops it rather than starting an engine or pulling a bus line low.
+* All three guarantees are checked as assertions over every word the cycle would leave resident, and they run before the sequence issues a single access, so a contract that changed under the sweep stops it rather than starting an engine or pulling a bus line low.
 * `FIFO_CTRL` is not in the set: the generated contract gives it no software-writable field with a pinned readback, because `RXRST`, `FMTRST`, `ACQRST` and `TXRST` are every one of them self-clearing. The FIFO data ports and the status registers are excluded for the same reason, the engine writing only fields the contract pins exactly.
 
 *Test Procedure*:
@@ -50914,7 +50917,7 @@ Drive `smc_i2c_config_regblock_sweep_test_seq`. Each checker below is a named co
 [cols="1,2",options="header",]
 |===
 |Checker |Description
-|`CHK-I2C-CONFIG-REG-SWEEP` |All three I2C instances drove all fifteen configuration registers to all-ones and all-zeros over the fields their RDL pins, through half-register writes whose byte lanes over the other half were deasserted, and every register was restored to its reset and read back
+|`CHK-I2C-CONFIG-REG-SWEEP` |All three I2C instances drove all fifteen configuration registers to all-ones and all-zeros over the fields their RDL pins, through full-width writes, and every register was restored to its reset and read back
 |`CHK-I2C-CONFIG-IDLE-GUARD` |Every register cycle was checked before any access that the words it would leave resident hold CTRL.ENABLEHOST and CTRL.ENABLETARGET at their reset, never enable the bus override with SCLVAL or SDAVAL clear, and are zero over the driven fields wherever the reset is
 |===
 
@@ -50947,7 +50950,7 @@ draws nothing from the seed.
 
 *Test Coverage*:
 
-* `smc_i2c_config_regblock_sweep_test` cycles the I2C configuration registers but cannot express `FIFO_CTRL`: `i2c.rdl` makes all four of its fields `sw = w` with `singlepulse`, so the generated contract pins no written value to read back and the half-register cycle has nothing to drive. No other leaf writes the register, so this leaf is the only one that pulses the four resets.
+* `smc_i2c_config_regblock_sweep_test` cycles the I2C configuration registers but cannot express `FIFO_CTRL`: `i2c.rdl` makes all four of its fields `sw = w` with `singlepulse`, so the generated contract pins no written value to read back and the register cycle has nothing to drive. No other leaf writes the register, so this leaf is the only one that pulses the four resets.
 * The block is idle throughout -- `CTRL.ENABLEHOST` and `CTRL.ENABLETARGET` stay at their reset -- so no engine drains what the sequence puts in and every level read is one the sequence caused.
 * **`FMTRST` and `TXRST` carry the strong claim.** `i2c.rdl` maps them to the Controller TX and Target TX FIFOs, and both of those have a software write port, `FDATA` and `TXDATA`, whose push is not gated on either engine enable. The sequence fills each, reads the level out of `HOST_FIFO_STATUS.FMTLVL` and `TARGET_FIFO_STATUS.TXLVL`, pulses the reset and requires that level to have gone to empty. The two fills are different depths -- three bytes and five -- so a status register reporting the other FIFO's level fails the compare before any reset is pulsed.
 * **`RXRST` and `ACQRST` carry a weaker claim, stated here rather than implied.** They reset the Controller RX and Target RX FIFOs, and both of those are filled only by traffic on the wire: the controller receiving from a remote target, or a remote controller writing to this block as a target. Neither is reachable from the CSR port alone, and the leaves that drive the bus own the protocol agent and are a different shape. So what this leaf shows for these two is that each is pulsed while the two software-fillable FIFOs hold known, different levels and **neither level moves**. That fails if the reset decode is not one-hot, but it does **not** show that either reset empties the FIFO it names. Closing that needs a directed leaf on the protocol branch that first acquires a byte.

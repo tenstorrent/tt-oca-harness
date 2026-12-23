@@ -5,7 +5,8 @@
 Drives the control register, the five timing registers, both FIFO threshold
 registers, the three timeout controls, the NACK handler timeout, the target
 identity, the bus override and the SMBus control to all-ones and all-zeros
-through half-register writes, and restores each to its RDL reset.
+through full-width writes, and restores each to its RDL reset. One half-register
+write is driven and its answer logged.
 CTRL.ENABLEHOST and CTRL.ENABLETARGET are held at their reset so neither engine
 starts, and every word the sweep would leave resident is checked against that
 and against the override's line sense before any access goes out.
@@ -22,11 +23,11 @@ from smc_base_test import smc_base_test
 # `seq.accesses`: a floor derived from the sequence's own counter shrinks with a
 # sequence that silently stopped issuing accesses.
 #
-# 3 I2C instances, 15 configuration registers each, and one half-register cycle
-# per register: the reset read, 2x(half write + readback) for the ones pattern,
-# the same for the zeros pattern, the 2 restore writes and the restore read --
-# 12 accesses per cycle.
-I2C_CONFIG_REG_SWEEP_MIN_CSR_ACCESSES = 3 * 15 * 12
+# 3 I2C instances, 15 configuration registers each, and one full-width cycle per
+# register: the reset read, then a write and a readback for the ones pattern, the
+# zeros pattern and the restore -- 7 accesses per cycle. The observed half-register
+# write adds itself, its readback, the restore write and the restore read -- 4.
+I2C_CONFIG_REG_SWEEP_MIN_CSR_ACCESSES = 3 * 15 * 7 + 4
 
 
 @pyuvm.test()

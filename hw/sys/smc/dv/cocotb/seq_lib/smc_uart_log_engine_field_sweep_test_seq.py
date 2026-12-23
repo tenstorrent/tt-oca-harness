@@ -4,9 +4,13 @@
 
 Four blocks share one wrapper instance, and this sequence drives the
 software-owned registers of three of them on all four wrappers while the UART
-stays at its reset configuration.
+stays at its reset configuration. Every graded write strobes the whole register:
+``doc/programmer/src/smc-programming.adoc`` says "Access the UART registers with
+32-bit accesses", and no document gives the partial-strobe behaviour of the log
+engine. One half-register write per block is driven and its answer logged, not
+compared.
 
-* The six writable UART 16550 registers take the generic half-register cycle.
+* The six writable UART 16550 registers take the generic cycle.
   LCR runs last of them, so the DLAB it sets in its ones leg is back at 0
   before anything reads the two addresses DLAB re-maps.
 * The divisor-latch window has its own leg. DLL and DLM are reachable only
@@ -101,7 +105,8 @@ def _log_ctrl_signature(element: int) -> int:
     return _LOG_CTRL_MARKER | ((element ^ 0xA5) & 0xFF)
 
 
-_ACCESSES_PER_GRANULE_CYCLE = 12
+_ACCESSES_PER_GRANULE_CYCLE = 7
+_ACCESSES_PER_PARTIAL_OBS = 4
 _ACCESSES_PER_DL_LEG = 18
 _ACCESSES_PER_PULSE_LEG = 5
 _ACCESSES_PER_LOG_CTRL_ELEMENT = 2
@@ -237,12 +242,11 @@ class smc_uart_log_engine_field_sweep_test_seq(SmcRegblockFieldSweepSeq):
 
         for index in range(count):
             for name in _UART_REGISTERS:
-                await self.granule_cycle(uart[name][index])
+                await self.granule_cycle(uart[name][index], whole_register=True)
         cocotb.log.info(
             "CHK-UART-16550-FIELD-SWEEP: %d UART instances each drove %s to all-ones and "
-            "all-zeros through half-register writes whose byte lanes over the other half "
-            "were deasserted, read each one back against its generated RDL contract and "
-            "restored its reset; %d contract compares",
+            "all-zeros through full-width writes, read each one back against its generated "
+            "RDL contract and restored its reset; %d contract compares",
             count,
             ", ".join(_UART_REGISTERS),
             self.value_checks,
@@ -260,11 +264,11 @@ class smc_uart_log_engine_field_sweep_test_seq(SmcRegblockFieldSweepSeq):
         )
 
         for index in range(count):
-            await self.granule_cycle(intr_enable[index])
+            await self.granule_cycle(intr_enable[index], whole_register=True)
             await self._intr_test_pulse(intr_test[index], intr_status[index])
         cocotb.log.info(
             "CHK-LOG-ENGINE-INTR-SWEEP: %d log engines drove INTR_ENABLE to all-ones and "
-            "all-zeros through half-register writes, and a write of the write-only "
+            "all-zeros through full-width writes, and a write of the write-only "
             "INTR_TEST fields raised exactly those INTR_STATUS events from a measured "
             "clear state and a write of the same mask cleared them again",
             self.pulses,
@@ -290,12 +294,25 @@ class smc_uart_log_engine_field_sweep_test_seq(SmcRegblockFieldSweepSeq):
             _MIN_LOG_CTRL_ELEMENTS,
         )
 
-        expected = count * (
-            len(_UART_REGISTERS) * _ACCESSES_PER_GRANULE_CYCLE
-            + _ACCESSES_PER_DL_LEG
-            + _ACCESSES_PER_GRANULE_CYCLE
-            + _ACCESSES_PER_PULSE_LEG
-            + elements_per_wrap * _ACCESSES_PER_LOG_CTRL_ELEMENT
+        observed = [
+            await self.observe_partial_write(inst) for inst in (uart["SCR"][0], intr_enable[0])
+        ]
+        cocotb.log.info(
+            "OBS-UART-LOG-ENGINE-PARTIAL-STROBE: %s; no document gives the response or the "
+            "stored lanes of a partial-strobe write to these blocks, so neither is compared",
+            "; ".join(observed),
+        )
+
+        expected = (
+            count
+            * (
+                len(_UART_REGISTERS) * _ACCESSES_PER_GRANULE_CYCLE
+                + _ACCESSES_PER_DL_LEG
+                + _ACCESSES_PER_GRANULE_CYCLE
+                + _ACCESSES_PER_PULSE_LEG
+                + elements_per_wrap * _ACCESSES_PER_LOG_CTRL_ELEMENT
+            )
+            + len(observed) * _ACCESSES_PER_PARTIAL_OBS
         )
         self.assert_all_reachable(expected, "UART_LOG_ENGINE_FIELD_SWEEP")
         assert self.registers_swept == count * (len(_UART_REGISTERS) + 1), (

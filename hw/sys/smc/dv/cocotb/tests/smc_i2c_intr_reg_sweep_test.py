@@ -3,10 +3,10 @@
 """I2C interrupt and event register cycles on all three instances.
 
 Drives INTR_ENABLE and INTR_TEST to all-ones and all-zeros through
-half-register writes, raises and clears the INTR_STATE events the write-only
+full-width writes, raises and clears the INTR_STATE events the write-only
 INTR_TEST fields map to, writes the whole declared mask of CONTROLLER_EVENTS
 and TARGET_EVENTS twice, and reads the two tail registers of the read mux
-against their RDL reset.
+against their RDL reset. One half-register write is driven and its answer logged.
 """
 
 from __future__ import annotations
@@ -20,17 +20,19 @@ from smc_base_test import smc_base_test
 # `seq.accesses`: a floor derived from the sequence's own counter shrinks with a
 # sequence that silently stopped issuing accesses.
 #
-# 3 I2C instances, 42 SEP_IN AXI accesses each:
-#   INTR_ENABLE and INTR_TEST cycles: reset read, 2x(half write + readback) for
-#     the ones pattern, the same for the zeros pattern, 2 restore writes,
-#     restore read -- 12 each                                                24
+# 3 I2C instances, 32 SEP_IN AXI accesses each:
+#   INTR_ENABLE and INTR_TEST cycles: reset read, then a full-width write and a
+#     readback for the ones pattern, the zeros pattern and the restore -- 7
+#     each                                                                   14
 #   INTR_TEST pulse leg: the clear-state read, the test write, the raised read,
 #     the clearing write and the cleared read                                 5
-#   CONTROLLER_EVENTS and TARGET_EVENTS legs: the clear-state read, the
-#     full-width write and its readback, the half-register write and its
+#   CONTROLLER_EVENTS and TARGET_EVENTS legs: the clear-state read, the write
+#     of the whole mask and its readback, the write of its low half and its
 #     readback -- 5 each                                                     10
 #   read-mux tail: the STATUS read plus the two tail register reads            3
-I2C_INTR_REG_SWEEP_MIN_CSR_ACCESSES = 3 * 42
+# and, once, the observed half-register write, its readback, the restore write
+# and the restore read -- 4.
+I2C_INTR_REG_SWEEP_MIN_CSR_ACCESSES = 3 * 32 + 4
 
 
 @pyuvm.test()
