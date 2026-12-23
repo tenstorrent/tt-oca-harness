@@ -24,7 +24,7 @@ ports) may change in any release; the notes list what an adopter must change.
   axi takes the `axi_to_detailed_mem` fix of pulp-platform/axi#479 from
   tenstorrent/tt-axi, together with the tt-axi `TerminateResp` and `AtopResp`
   parameters, whose defaults keep the SLVERR response, and the full-bandwidth read
-  ID queue of `axi_dw_downsizer`.
+  ID queue of `axi_dw_downsizer` (#4630).
 
 ## [0.8.1] - 2026-12-23 (Beta)
 
