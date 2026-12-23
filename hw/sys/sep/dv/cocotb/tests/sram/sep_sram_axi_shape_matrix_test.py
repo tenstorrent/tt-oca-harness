@@ -214,14 +214,6 @@ reset in flight on a refused inbound burst run with the window closed. After
 CHK-SRAM-STRB passes for a WSTRB 0x00 to 0x0F leg, the leaf writes that value
 to the pass label of ``sep_sram_access_cg.cp_sram_wstrb``
 (``set_sram_access_pass``).
-
-Entries: ``sep_sram_axi_shape_matrix_test`` runs every step except the WSTRB
-0x00 exclusive leg and grades every check above except CHK-SRAM-EXCL-NOSTRB.
-``sep_sram_axi_shape_matrix_test_excl_nostrb`` (``+sep_sram_leg=excl_nostrb``)
-runs only that leg, after the bring-up and the inbound filter entry
-(CTRL-SRAM-FILTER), with its control CTRL-SRAM-EXCL, and grades only
-CHK-SRAM-EXCL-NOSTRB. The plan is drawn in full in both entries, so the leg
-writes the same word with the same data for a given seed.
 """
 
 from __future__ import annotations
@@ -335,14 +327,7 @@ XOUT_M_IDS = range(8, 64)
 # slave state at the fall and fails when it does not hold the burst.
 OTF_REFUSE_BEATS = 16
 OTF_REFUSE_K = {"RD": (1, 3), "WR": (OTF_REFUSE_BEATS - 3, OTF_REFUSE_BEATS - 1)}
-# +sep_sram_leg value that selects the WSTRB 0x00 exclusive leg, and the WSTRB of
-# the exclusive legs each entry runs.
-EXCL_NOSTRB_LEG = "excl_nostrb"
-EXCL_NOSTRB_STRBS = (0x00,)
-EXCL_MAIN_STRBS = (0xFF,)
-
-# Checks of the main entry; the excl_nostrb leg grades CHK-SRAM-EXCL-NOSTRB alone.
-MAIN_EVIDENCE = (
+REQUIRED_EVIDENCE = (
     "CHK-SRAM-OUTSTANDING",
     "CHK-SRAM-REFUSE",
     "CHK-SRAM-SINGLE",
@@ -350,6 +335,7 @@ MAIN_EVIDENCE = (
     "CHK-SRAM-OTF-REPLAY",
     "CHK-SRAM-OTF-REFUSE",
     "CHK-SRAM-STRB",
+    "CHK-SRAM-EXCL-NOSTRB",
     "CHK-SRAM-EXCL-FULL",
     "CHK-SRAM-STREAM",
     "CHK-SRAM-XOUT",
@@ -865,15 +851,7 @@ class _Cfg:
 class sep_sram_axi_shape_matrix_test(sep_base_test):
     """SRAM burst shapes, refused burst types, outstanding depth and a reset in flight."""
 
-    @property
-    def required_evidence(self) -> tuple[str, ...]:
-        if self._leg() == EXCL_NOSTRB_LEG:
-            return ("CHK-SRAM-EXCL-NOSTRB",)
-        return MAIN_EVIDENCE
-
-    @staticmethod
-    def _leg() -> str:
-        return cocotb.plusargs.get("sep_sram_leg", "")
+    required_evidence = REQUIRED_EVIDENCE
 
     # ---- access primitives ---------------------------------------------------
     def _axi(self, master: str):
@@ -1958,13 +1936,9 @@ class sep_sram_axi_shape_matrix_test(sep_base_test):
         self.n_checks += 1
         return None
 
-    async def _excl_walk(self, strbs: tuple[int, ...]) -> list[str]:
-        """The exclusive legs with a WSTRB in ``strbs``; returns the failures for the end of the leaf."""
-        legs = [x for x in self.plan.excl_legs if x["strb"] in strbs]
-        fails = [m for m in [await self._excl_leg(x) for x in legs] if m]
-        if len(legs) != len(strbs):
-            fails.append(f"CHK-SRAM-EXCL FAIL: {len(legs)} legs, want {len(strbs)}")
-        return fails
+    async def _excl_walk(self) -> list[str]:
+        """Every exclusive leg; returns the failures for the end of the leaf."""
+        return [m for m in [await self._excl_leg(x) for x in self.plan.excl_legs] if m]
 
     async def _lsu_ax_seen(self, ch: str, addr: int, seen: dict) -> None:
         """Record AxLEN, AxQOS and AxLOCK of the first ``ch`` (aw or ar) handshake on
@@ -2593,11 +2567,6 @@ class sep_sram_axi_shape_matrix_test(sep_base_test):
 
     # ---- scenario ------------------------------------------------------------------
     async def run_scenario(self) -> None:
-        leg = self._leg()
-        if leg not in ("", EXCL_NOSTRB_LEG):
-            raise AssertionError(
-                f"+sep_sram_leg={leg!r}: the legs of this leaf are {EXCL_NOSTRB_LEG!r}"
-            )
         seed = self.random_seed()
         self.logger.info("SEED seed=%d", seed)
         plan = _Cfg(seed)
@@ -2620,14 +2589,6 @@ class sep_sram_axi_shape_matrix_test(sep_base_test):
         await ClockCycles(cocotb.top.clk_i, 2)
 
         await self._filter()
-        if leg == EXCL_NOSTRB_LEG:
-            excl_fails = await self._excl_walk(EXCL_NOSTRB_STRBS)
-            await self.mon_s.stop()
-            await self.mon_m.stop()
-            if excl_fails:
-                raise AssertionError(" | ".join(excl_fails))
-            self.result_pass(TEST, seed, self.n_checks)
-            return
         self.reach_ok = False
         await self._reach()
         self.reach_ok = True
@@ -2643,7 +2604,7 @@ class sep_sram_axi_shape_matrix_test(sep_base_test):
         self.macro_tap = SepFabricTap("PR-SRAM-MACRO").start()
         await self._strb_walk()
         await self._sparse_walk()
-        excl_fails = await self._excl_walk(EXCL_MAIN_STRBS)
+        excl_fails = await self._excl_walk()
         excl_fails += await self._lsu_attr_leg()
         await self._flip_leg()
         await self.macro_tap.stop()
