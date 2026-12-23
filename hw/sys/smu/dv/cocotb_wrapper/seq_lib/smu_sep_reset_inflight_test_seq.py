@@ -60,7 +60,12 @@ S3  ISOLATED: new 64/32-bit reads and a write right after the 0 write reports co
 S4  RELEASE: the 1 write, a fresh read and write.
 S5  TRNG: the S2 cells on ESRC with bit 5, then ESRC/CSRNG/EDN, the pool, release.
 S6  KM: the mailbox status word (offset 0xC) with bit 0 held from power-up, released and
-    held again; SW_RESET_N is read back after each of the three writes.
+    held again; SW_RESET_N is read back after each of the three writes. Once bit 0 releases
+    the Key Manager, its ROM requests leave the SMU on ``sep_km_rom_mem_req_o``: within
+    KM_ROM_FETCH_BOUND_CYCLES they must walk the first KM_ROM_FETCHES words of the
+    ``+km_rom_hex`` image in order from word 0, and each returns, on the next ROM clock edge,
+    the image word at its address (``km_intf_pkg``: the macro "returns its read data on the
+    next rising edge of clk").
 S7  ALL_DOMAINS: a CPU egress load held across a system-bus SW_RESET_N = 0x00, read back as
     0x00, a CPU load into the SMC window, never-isolated targets with every domain held.
 S8  EARLY: 0 then 1 at gaps of 0 and 8 debug-bus operations for OTBN, AES and TRNG; the
@@ -94,7 +99,7 @@ from collections import Counter
 from pathlib import Path
 
 import cocotb
-from cocotb.triggers import ClockCycles, RisingEdge, with_timeout
+from cocotb.triggers import ClockCycles, ReadOnly, RisingEdge, with_timeout
 from cocotb.utils import get_sim_time
 from ocah_axi_vip import RESP_DECERR, RESP_OKAY, RESP_SLVERR, resp_name, worst_resp
 
@@ -223,6 +228,35 @@ POOL_LOCAL = _a("SEP_TOP_ENTROPY_POOL_BASE_ADDR")
 # and write the inbound data register (offset 0x0), both by their generated symbols.
 KM_STATUS_LOCAL = _a("SEP_TOP_KM_MAILBOX_SEP_SEP_STATUS_BASE_ADDR")
 KM_WRITE_LOCAL = _a("SEP_TOP_KM_MAILBOX_SEP_SEP_WRITE_DATA_BASE_ADDR")
+# Key Manager ROM words graded after the S6 release, and the clk_smu_i bound on them. The ROM
+# base is byte address 0 (KEY_MANAGER_ROM_BASE_ADDR, hw/ip/key_manager/regs/gen/c/
+# key_manager_addr.h), so a KM that leaves reset fetches from word 0 upwards until the image
+# branches.
+KM_ROM_FETCHES = 8
+# RISC-V opcodes that leave straight-line code: BRANCH, JALR, JAL.
+RV32_CONTROL_TRANSFER = frozenset({0x63, 0x67, 0x6F})
+KM_ROM_FETCH_BOUND_CYCLES = 20_000
+
+
+def km_rom_image() -> dict[int, int]:
+    """The ``+km_rom_hex`` image: word address to the 36-bit word, parity in [35:32]."""
+    path = str(cocotb.plusargs.get("km_rom_hex", ""))
+    assert path, "+km_rom_hex is required: S6 grades the Key Manager ROM fetches against it"
+    image: dict[int, int] = {}
+    addr = 0
+    for raw in Path(path).read_text().splitlines():
+        line = raw.split("//", 1)[0].strip()
+        if not line:
+            continue
+        if line.startswith("@"):
+            addr = int(line[1:], 16)
+            continue
+        image[addr] = int(line, 16)
+        addr += 1
+    assert image, f"{path} holds no ROM word"
+    return image
+
+
 # The eFuse MMR token-input words at the window base have no reset value (efuse_mmr.adoc), so
 # the MMR read targets RMA_SIP_TOKEN_MATCH, which has one.
 EFUSE_LOCALS = (
@@ -1555,7 +1589,34 @@ class smu_sep_reset_inflight_test_seq(smu_axi_in_sep_aperture_test_seq):
         reads = {}
         reads["por-held"] = await self._rd(KM_STATUS_LOCAL, "km_por_rd", nbytes=4, size=2)
         sw = {}
+        image = km_rom_image()
+        want = [(a, image.get(a)) for a in range(KM_ROM_FETCHES)]
+        assert all(w is not None and w & 0x7F not in RV32_CONTROL_TRANSFER for _a, w in want), (
+            f"the first {KM_ROM_FETCHES} +km_rom_hex words must be straight-line code: {want}"
+        )
+        fetches: list[tuple[int, int]] = []
+        watch = cocotb.start_soon(self._km_rom_watch(fetches))
         await self._swrst(jtag, SWRST_ALL_RELEASED, "km_wr1")
+        waited = 0
+        while len(fetches) < KM_ROM_FETCHES and waited < KM_ROM_FETCH_BOUND_CYCLES:
+            await RisingEdge(self.dut.clk_smu_i)
+            waited += 1
+        watch.cancel()
+        got = fetches[:KM_ROM_FETCHES]
+        self._log(
+            f"OBSERVATION S6 KM ROM port: {len(fetches)} word(s) within {waited} of "
+            f"{KM_ROM_FETCH_BOUND_CYCLES} clk_smu_i cycles after the release (addr:word) "
+            + " ".join(f"{a:03x}:{w:09x}" for a, w in got)
+        )
+        self._verdict(
+            "CHK-SEPRST-KM-ROM-FETCH",
+            f"CHK-SEPRST-KM-ROM-FETCH: the Key Manager ROM requests on the SMU port walk "
+            f"words 0 to {KM_ROM_FETCHES - 1} in order within {KM_ROM_FETCH_BOUND_CYCLES} "
+            "clk_smu_i cycles of the bit 0 release, each returning the +km_rom_hex word at its "
+            "address",
+            got,
+            want,
+        )
         sw["released"] = await self._swrst_rd(jtag, "km_swrst_rd")
         reads["released"] = await self._rd(KM_STATUS_LOCAL, "km_rel_rd", nbytes=4, size=2)
         await self._swrst(jtag, SWRST_POR, "km_wr0")
@@ -1586,6 +1647,25 @@ class smu_sep_reset_inflight_test_seq(smu_axi_in_sep_aperture_test_seq):
             ),
         )
         self.steps["S6"] = True
+
+    async def _km_rom_watch(self, fetches: list[tuple[int, int]]) -> None:
+        """Each request on the SMU's Key Manager ROM port and the word the next edge returns.
+
+        A repeat of the previous request that returns the same word is one entry.
+        """
+        dut = self.dut
+        pending: int | None = None
+        while True:
+            await RisingEdge(dut.tb_km_rom_clk)
+            await ReadOnly()
+            if pending is not None:
+                word = (sample(dut.tb_km_rom_parity, "tb_km_rom_parity") << 32) | sample(
+                    dut.tb_km_rom_rdata, "tb_km_rom_rdata"
+                )
+                if not fetches or fetches[-1] != (pending, word):
+                    fetches.append((pending, word))
+            req = sample(dut.tb_km_rom_req, "tb_km_rom_req")
+            pending = sample(dut.tb_km_rom_addr, "tb_km_rom_addr") if req else None
 
     # ---- S7 ------------------------------------------------------------------------------
 

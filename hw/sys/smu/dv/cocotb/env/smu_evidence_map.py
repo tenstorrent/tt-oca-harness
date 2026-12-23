@@ -500,6 +500,12 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "lcc_feat_ctrl_o equals 64'hFFFF_FFFF_FFFF_FFFF and differs from the 64'h0 reset value",
         ),
         (
+            "CHK-LC-SMC-FUSE-DFT-TEST-DEV",
+            "CHK-LC-SMC-FUSE-DFT-TEST-DEV",
+            "smc_fuse_dft_disable_o reads its reset level 1 under the SEP reset and 0 after sense, "
+            "with the DFT-inserted SMC fuse path open (Case 2 & SMC_FUSE_DBG)",
+        ),
+        (
             "CHK-LC-LANE-SMC-JTAG2AXI-TEST-DEV",
             "CHK-LC-LANE-SMC-JTAG2AXI-TEST-DEV",
             "lcc_dbg_disable_smc_jtag2axi_o equals 1'b0, corroborated by the AR/AW/B launches",
@@ -546,6 +552,12 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-LC-FEATCTRL-PROD",
             "CHK-LC-FEATCTRL-PROD",
             "lcc_feat_ctrl_o equals 64'hFFFF_0000_0000_0000 and differs from the 64'h0 reset value",
+        ),
+        (
+            "CHK-LC-SMC-FUSE-DFT-PROD",
+            "CHK-LC-SMC-FUSE-DFT-PROD",
+            "smc_fuse_dft_disable_o reads its reset level 1 under the SEP reset and 1 after sense, "
+            "with the DFT-inserted SMC fuse path closed (Case 2 & SMC_FUSE_DBG)",
         ),
         (
             "CHK-LC-LANE-SMC-JTAG2AXI-PROD",
@@ -626,6 +638,12 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "lcc_feat_ctrl_o equals 64'hFFFF_0000_0000_0000 and differs from the 64'h0 reset value",
         ),
         (
+            "CHK-LC-SMC-FUSE-DFT-PROD-END",
+            "CHK-LC-SMC-FUSE-DFT-PROD-END",
+            "smc_fuse_dft_disable_o reads its reset level 1 under the SEP reset and 1 after sense, "
+            "with the DFT-inserted SMC fuse path closed (Case 2 & SMC_FUSE_DBG)",
+        ),
+        (
             "CHK-LC-FABRIC-NOLAUNCH-PROD-END",
             "CHK-LC-FABRIC-NOLAUNCH-PROD-END",
             "an SMC fabric JTAG2AXI read and write leave the AR, AW and B counters unchanged "
@@ -698,6 +716,12 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "lcc_feat_ctrl_o equals 64'hFFFF_FFFF_FFFF_FFFF and differs from the 64'h0 reset value",
         ),
         (
+            "CHK-LC-SMC-FUSE-DFT-RMA-SIP",
+            "CHK-LC-SMC-FUSE-DFT-RMA-SIP",
+            "smc_fuse_dft_disable_o reads its reset level 1 under the SEP reset and 0 after sense, "
+            "with the DFT-inserted SMC fuse path open (Case 2 & SMC_FUSE_DBG)",
+        ),
+        (
             "CHK-LC-FABRIC-LAUNCH-RMA-SIP",
             "CHK-LC-FABRIC-LAUNCH-RMA-SIP",
             "an SMC fabric JTAG2AXI read and write advance the DTP-to-SMC debug AXI AR, AW and "
@@ -741,6 +765,12 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-LC-FEATCTRL-RMA-CHIPLET",
             "CHK-LC-FEATCTRL-RMA-CHIPLET",
             "lcc_feat_ctrl_o equals 64'hFFFF_FFFF_FFFF_FFFF and differs from the 64'h0 reset value",
+        ),
+        (
+            "CHK-LC-SMC-FUSE-DFT-RMA-CHIPLET",
+            "CHK-LC-SMC-FUSE-DFT-RMA-CHIPLET",
+            "smc_fuse_dft_disable_o reads its reset level 1 under the SEP reset and 0 after sense, "
+            "with the DFT-inserted SMC fuse path open (Case 2 & SMC_FUSE_DBG)",
         ),
         (
             "CHK-LC-FABRIC-LAUNCH-RMA-CHIPLET",
@@ -2737,6 +2767,13 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "the KM mailbox SEP-side status word (offset 0xC) reads OKAY with no 32-bit lane at "
             "0x1501A7ED with bit 0 held from power-up, released and held again (value logged), "
             "and SW_RESET_N reads 0x7F, 0x7E and 0x7F after the 1, 0 and 1 writes",
+        ),
+        (
+            "CHK-SEPRST-KM-ROM-FETCH",
+            "CHK-SEPRST-KM-ROM-FETCH",
+            "after SW_RESET_N bit 0 releases the Key Manager, the requests on "
+            "sep_km_rom_mem_req_o walk ROM words 0 to 7 in order within 20000 clk_smu_i cycles "
+            "and each returns, on the next ROM clock edge, the 36-bit +km_rom_hex word",
         ),
         (
             "CHK-SEPRST-NEVER-ISO",

@@ -17,7 +17,10 @@ S1, setup: the image is the leaf's own and ``sep_fuse_sense_done_o`` rises withi
 S2, export: ``lc_state_o``, ``obs_sep_lc_state_o`` and ``smc_lc_state_in_o`` sampled on one
     ``clk_smu_i`` edge each equal the state's word.
 witness: the SEP OTP bridge reads back a word only that image holds.
-feature control: ``lcc_feat_ctrl_o`` equals the state's word.
+feature control: ``lcc_feat_ctrl_o`` equals the state's word, and ``smc_fuse_dft_disable_o``
+    reads its reset level 1 under the SEP reset (``SmcFuseDftResetProbe``, which the test starts
+    before the reset), then 0 in a state that opens the DFT-inserted SMC fuse path and 1 in a
+    state that closes it.
 lane: ``lcc_dbg_disable_smc_jtag2axi_o`` equals the state's value.
 control: while the fabric bridge is shut (PROD, PROD_END), a write of a non-zero word to
     SEC_DISABLE_TOKEN_I[7] and its read back complete over the SEP OTP bridge. A read of MAP
@@ -94,6 +97,15 @@ FEAT_CTRL_ALL_ENABLED = 0xFFFF_FFFF_FFFF_FFFF
 FEAT_CTRL_FUNCTION_ONLY = 0xFFFF_0000_0000_0000
 #: hw/sys/sep/regs/blocks/sep_lifecycle_ctrl/sep_lifecycle_ctrl.rdl, FEAT_CTRL reset value.
 FEAT_CTRL_RESET = 0
+#: hw/sys/sep/doc/lifecycle_controller.adoc, "DTP path feature gates": the DFT-inserted SMC fuse
+#: path is open under "Case 2 ``& SMC_FUSE_DBG``", and hw/sys/smu/doc/index.adoc exports its gate
+#: as ``smc_fuse_dft_disable_o``. The port is a disable: 1 closes the path and 0 opens it.
+#: FEAT_CTRL_ALL_ENABLED opens every DBG_1 and DBG_2 term, so the path; FEAT_CTRL_FUNCTION_ONLY
+#: closes it.
+SMC_FUSE_DFT_DISABLE = {FEAT_CTRL_ALL_ENABLED: 0, FEAT_CTRL_FUNCTION_ONLY: 1}
+#: hw/sys/sep/doc/lifecycle_controller.adoc: "the two fuse DFT disables reset to 1"
+#: (hw/sys/sep/doc/port_table.adoc, smc_fuse_dft_disable_o: "reset to 1").
+SMC_FUSE_DFT_DISABLE_RESET = 1
 
 #: hw/sys/dtp/doc/jtag.adoc, "Debug Disable": ``dbg_disable_i.smc_jtag2axi`` is active-high.
 LANE_ENABLED = 0
@@ -210,6 +222,33 @@ class ExportSpec:
 #: Scans of the SEP STAP leg: TAP_3DCR IR, PTAP select, open SIB, write 3DCR, capture 3DCR,
 #: PTAP deselect.
 STAP_SCANS = 6
+
+
+class SmcFuseDftResetProbe:
+    """``smc_fuse_dft_disable_o`` under the SEP reset, before ``sep_fuse_sense_done_o`` rises.
+
+    Started before the clocks. ``level`` is the last sample with ``obs_sep_rst_n_o`` low: a
+    two-state simulator holds a flop at 0 until its first clock or reset edge, so the first
+    samples can precede the reset value. ``level`` stays None when no sample was taken under the
+    reset or the last one is unknown, and the check then fails.
+    """
+
+    def __init__(self, dut) -> None:
+        self.dut = dut
+        self.samples = 0
+        self.level: int | None = None
+
+    async def run(self) -> None:
+        dut = self.dut
+        for _ in range(SENSE_DONE_BOUND_CYCLES):
+            await RisingEdge(dut.clk_smu_i)
+            done, rst_n = dut.sep_fuse_sense_done_o.value, dut.obs_sep_rst_n_o.value
+            if done.is_resolvable and int(done):
+                return
+            if rst_n.is_resolvable and not int(rst_n):
+                level = dut.tb_smc_fuse_dft_disable.value
+                self.samples += 1
+                self.level = int(level) if level.is_resolvable else None
 
 
 class smu_lc_export_seq:
@@ -431,6 +470,17 @@ class smu_lc_export_seq:
             f"reset=0x{FEAT_CTRL_RESET:016x} sense_done={done}",
             (word, word != FEAT_CTRL_RESET),
             (spec.feat_ctrl, True),
+        )
+        probe: SmcFuseDftResetProbe = self.test.dft_reset_probe
+        dft = self._rd("tb_smc_fuse_dft_disable")
+        want = SMC_FUSE_DFT_DISABLE[spec.feat_ctrl]
+        self._check(
+            self._chk("LC-SMC-FUSE-DFT"),
+            f"smc_fuse_dft_disable_o={dft} want={want}: path {'closed' if want else 'open'} in "
+            f"{spec.state} (Case 2 & SMC_FUSE_DBG); under the SEP reset={probe.level} "
+            f"want={SMC_FUSE_DFT_DISABLE_RESET} samples={probe.samples}",
+            (probe.level, dft),
+            (SMC_FUSE_DFT_DISABLE_RESET, want),
         )
 
     async def _step_lane(self) -> None:
