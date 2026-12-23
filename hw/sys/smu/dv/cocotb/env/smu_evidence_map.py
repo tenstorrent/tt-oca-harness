@@ -1280,6 +1280,13 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "holds there, and SEP SPARE0 still reads the S1 "
             "pattern",
         ),
+        (
+            "CHK-LC-SIGINT-RAIL-WALK",
+            "CHK-LC-SIGINT-RAIL-WALK",
+            "on every seed each of the eight rails of the exported pair, LC_STATE bit 0 to 3, "
+            "n then p, inverted in turn raises lc_sigint_err_o to 1 once lc_state_o carries the "
+            "broken pair, and lc_sigint_err_o is 0 again once the inject is driven to 0",
+        ),
     ],
     "smu_smc_fabric_test": [
         (
@@ -4768,11 +4775,20 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "at 0 after done leave secure_tm_o at 0",
         ),
         (
+            "CHK-SEP-SECURE-TM-EARLY-CLEAR",
+            "SEP_SECURE_TM_EARLY_CLEAR",
+            "four more cold resets, each with a strap pulse that ends before the first early "
+            "capture edge, covers only the first, covers only the second or covers both, the "
+            "last two held to response strobe 128: with no SEC_DIS and the strap 0 at the "
+            "completion rise, secure_tm_o is 0 on every sample from the release to 512 samples "
+            "after the rise, and secure_tm_req_i reads as placed on both capture edges",
+        ),
+        (
             "CHK-TIMEOUT-PATHS",
             "CHK_TIMEOUT_PATHS",
             "bounded done/reset/strobe/TAP waits with last state",
         ),
-        ("CHK-NONVAC", "CHK-NONVAC", "ordered sim-time fence S1<...<S7<PASS"),
+        ("CHK-NONVAC", "CHK-NONVAC", "ordered sim-time fence S1<...<S8<PASS"),
     ],
     "smu_sep_cold_reassert_during_sense_test": [
         (
