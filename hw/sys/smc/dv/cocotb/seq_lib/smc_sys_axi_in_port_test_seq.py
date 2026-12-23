@@ -497,9 +497,12 @@ class smc_sys_axi_in_port_test_seq(SmcCsrSeq):
         )
 
         # The GPIO access filter refuses an unprivileged sys_axi_in access the
-        # way it refuses one from SEP_IN: the read with DECERR and the
-        # error-slave signature, the write with an error response whose code
-        # is reported, and the armed filter is unchanged afterwards.
+        # way it refuses one from SEP_IN. hw/ip/gpio/doc/architecture.adoc
+        # (Register Access Filtering): "A mismatch is sent to an error responder
+        # and completes with DECERR". The read is held to that code and to not
+        # carrying the armed register word, which only the register returns; the
+        # responder's own word is not stated and is logged. The write is held to
+        # an error response, and the armed filter is unchanged afterwards.
         if monitor is not None:
             monitor.expected_decerr_addrs.add(GPIO0_FILTER)
         await self.csr_write("GPIO0_FILTER_LOCK", GPIO0_FILTER, FILTER_LOCK, prot=AWPROT_PRIV)
@@ -522,9 +525,14 @@ class smc_sys_axi_in_port_test_seq(SmcCsrSeq):
             f"unprivileged sys_axi_in read of the armed filter answered "
             f"{_RESP_NAME.get(denied_rd.resp_code, denied_rd.resp_code)}, expected DECERR"
         )
-        assert (denied_rd.rdata & 0xFFFF_FFFF) == (self.ERR_SLAVE_SIGNATURE & 0xFFFF_FFFF), (
-            f"refused sys_axi_in read returned 0x{denied_rd.rdata & 0xFFFF_FFFF:08x}, "
-            f"expected the error-slave signature 0x{self.ERR_SLAVE_SIGNATURE:08x}"
+        denied_word = denied_rd.rdata & 0xFFFF_FFFF
+        assert denied_word != FILTER_LOCK, (
+            f"refused sys_axi_in read returned the armed ACCESS_FILTER word 0x{denied_word:08x}"
+        )
+        cocotb.log.info(
+            "OBS-SYS-AXI-IN-DENIED-RDATA: the refused filter read carried 0x%08x; no document "
+            "gives the word, so it is not compared",
+            denied_word,
         )
         await self.csr_read(
             "GPIO0_FILTER_STILL_LOCKED", GPIO0_FILTER, expected=FILTER_LOCK, prot=ARPROT_PRIV
@@ -672,7 +680,7 @@ class smc_sys_axi_in_port_test_seq(SmcCsrSeq):
             "CHK-SYS-AXI-IN-ERRORS: sys_axi_in write to the unmapped page "
             "0x%08x answered %s; with GPIO0 ACCESS_FILTER armed, the unprivileged sys_axi_in "
             "write was refused with %s and took no effect, the unprivileged read answered "
-            "DECERR with the error-slave signature, and the read of the empty inbound mailbox "
+            "DECERR without the armed register word, and the read of the empty inbound mailbox "
             "answered %s",
             UNIMPLEMENTED_ADDR,
             _RESP_NAME.get(self.unimplemented_write_resp, str(self.unimplemented_write_resp)),

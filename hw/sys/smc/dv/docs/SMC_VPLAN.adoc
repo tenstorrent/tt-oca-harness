@@ -1096,7 +1096,7 @@ uncore reset pulse.
 |`smc_alias_remap_spare_block_decode_test` |3 |The alias-remap array ends, the two spare register blocks and the four end mailbox halves decode as separate storage.
 |`smc_axi_error_response_depth_test` |2 |Run bounded invalid-address probes plus recovery read.
 |`smc_axil_burst_idle_test` |1 |Run the SMC OSS AXI-Lite burst idle scenario.
-|`smc_axil_downstream_concurrency_test` |3 |Two downstream AXI-Lite manager ports carry interleaved outstanding accesses at once, each window answering with its own response code and data.
+|`smc_axil_downstream_concurrency_test` |3 |Two downstream AXI-Lite manager ports carry interleaved outstanding accesses at once, each window answering with its own response.
 |`smc_axil_idle_test` |1 |SMC OSS PyUVM AXI-Lite master idle test.
 |`smc_cpu_to_sep_axi_test` |1 |Run the CPU-control to SEP-facing CSR reachability precheck.
 |`smc_deadspace_decode_test` |2 |Probe wrap-period offsets past PeakRDL SIZE and watch live CSRs.
@@ -8682,8 +8682,8 @@ draws nothing from the seed.
 
 *Test Coverage*:
 
-* Bounded AXI error-response checks over real SEP_IN AXI. Three probes must each answer DECERR with the exact error data, and an always-OKAY register must read the same before and after them:
-** the last unmapped page below `mmode_region`;
+* Bounded AXI error-response checks over real SEP_IN AXI. Three probes must each answer DECERR, and an always-OKAY register must read the same before and after them:
+** the last unmapped page below `mmode_region`, whose read must also carry the 0xBADCAB1E `memmap.adoc` gives for an address between unit apertures;
 ** the same page offset fourteen apertures above `LOCAL_BASE`, which lies outside the local and global apertures at the reset `REGION_SIZE`, so the input fabric's window check answers it;
 ** the first `EXTERNAL_MANDATORY` GPIO_CTRL window, with no pad block behind it.
 
@@ -8697,7 +8697,7 @@ Drive `smc_axi_error_response_depth_test_seq`. Each checker below is a named com
 [cols="1,2",options="header",]
 |===
 |Checker |Description
-|`CHK-AXI-ERR-DEPTH` |Named compare in `smc_axi_error_response_depth_test_seq.py`; the run fails if it mismatches
+|`CHK-AXI-ERR-DEPTH` |Each of the three probes answers DECERR, the probe between unit apertures carries 0xBADCAB1E, and the sentinel register reads after the probes the word it held before them; another response, another gap word or a changed sentinel fails it. The read words of the other two probes are logged as `OBS-AXI-ERR-RDATA`
 |===
 
 
@@ -9686,7 +9686,7 @@ draws nothing from the seed.
 * The inbound filter decides each direction from its own request, with block-by-default when nothing matches, so the write and read channels of the port are driven together: four interleaved passes go out as one outstanding group, SEP_IN seeds the read sources and reads the write targets back, and the filter is observed admitting both directions in the same cycle.
 * Every inbound port of this bench carries an agent, so the "unused port tied idle" cell cannot be driven here.
 * Through the admitted entry a 2-beat and a 16-beat INCR burst of full-width beats are written into the SPM and each read back in order as one burst, and a read of the last unmapped page below `mmode_region`, must answer DECERR, so the port carries bursts and decode errors, not only single-beat register accesses.
-* The write channel of the unimplemented region answers DECERR too; with GPIO0 ACCESS_FILTER armed over SEP_IN, an unprivileged `sys_axi_in` write is refused with an error response (reported) and took no effect, and an unprivileged read answers DECERR with the error-slave signature, and a read of the empty inbound mailbox answers SLVERR. Three passes of outstanding writes and then of reads over the eight scratch registers under a 64-cycle BREADY/RREADY hold stall the port's response channels and, with that many addresses queued, its address channels, measured per channel, and every read still returns the word its last write carried.
+* The write channel of the unimplemented region answers DECERR too; with GPIO0 ACCESS_FILTER armed over SEP_IN, an unprivileged `sys_axi_in` write is refused with an error response (reported) and took no effect, and an unprivileged read answers DECERR (`hw/ip/gpio/doc/architecture.adoc`, Register Access Filtering) without the armed register word, and a read of the empty inbound mailbox answers SLVERR. Three passes of outstanding writes and then of reads over the eight scratch registers under a 64-cycle BREADY/RREADY hold stall the port's response channels and, with that many addresses queued, its address channels, measured per channel, and every read still returns the word its last write carried.
 * Before the filter entry is restored, `sys_axi_in` writes `0xA5A5A5A5A5A5A5A5` to each read-only register of inbound mailbox 0 (`READ_DATA`, `STATUS`, `ERROR_FLAGS`, `IRQP`), which the mailbox interface specification ignores with SLVERR: every write must answer BRESP SLVERR, and SEP_IN reads of `STATUS` and `IRQP` taken before and after the writes must agree. This drives the SLVERR write response on the SYS_IN channel.
 
 *Test Procedure*:
@@ -9703,7 +9703,7 @@ Drive `smc_sys_axi_in_port_test_seq` on the SEP_IN AXI sequencer, with the SYS_I
 |`CHK-SYS-AXI-IN-NOT-CLOSED` |A recorded gap, not a compare: the unused-port-tied-idle cell, with the reason -- every inbound port of this bench carries an agent and none is tied to zero. Logged unconditionally
 |`CHK-SYS-AXI-IN-PORT` |Ledger line in the leaf: the SYS_IN read value, the scratch readback and the SEP_IN access count, logged after the leaf requires both SYS_IN reads to have been captured. The compares are the sequence's and the scoreboard's
 |`CHK-SYS-AXI-IN-BACKPRESSURE` |The BREADY/RREADY hold stalled the B and R channels for a non-zero number of cycles, measured by the sequence, and every read of the outstanding group is an exact scoreboard compare
-|`CHK-SYS-AXI-IN-ERRORS` |The unimplemented-region write and the refused filter read are compared against DECERR, the refused read against the error-slave signature, the refused write against an error response, the empty-mailbox read against SLVERR, and the armed filter reads back unchanged
+|`CHK-SYS-AXI-IN-ERRORS` |The unimplemented-region write and the refused filter read are compared against DECERR, the refused read against the armed register word, which it must not carry, the refused write against an error response, the empty-mailbox read against SLVERR, and the armed filter reads back unchanged
 |`CHK-SYS-AXI-IN-BURST` |The AxLEN=1 and AxLEN=15 INCR bursts written over `sys_axi_in` read back as exact scoreboard compares, and the unimplemented-region read is compared against DECERR by the sequence; the run fails if either mismatches
 |`CHK-SYS-AXI-IN-DUPLEX` |The interleaved write/read group over `sys_axi_in`: every read returned the word SEP_IN seeded and the write targets held the last pass, every access of the group answered OKAY, and the AW and AR handshakes on `sys_axi_*` completed in the same cycle at least once (axi_filter `index.adoc` Match, Then Permit: writes and reads are decoded independently), so a run whose two channels never overlapped fails
 |`CHK-SYS-AXI-IN-SLVERR-RO` |The `sys_axi_in` writes to `READ_DATA`, `STATUS`, `ERROR_FLAGS` and `IRQP` of inbound mailbox 0 each answered BRESP SLVERR, and `STATUS` and `IRQP` read over SEP_IN after the writes equal their pre-write values; an OKAY or DECERR response, or a changed register, fails the run
@@ -9712,7 +9712,7 @@ Drive `smc_sys_axi_in_port_test_seq` on the SEP_IN AXI sequencer, with the SYS_I
 
 *Pass Criteria*: the admitted `sys_axi_in` read matches the generated reset, the scratch write reads back exactly over both ports, the filter entry and the scratch register are restored, and the measured SEP_IN and SYS_IN access counts equal the expected ones. The pre-admit response and the tied-idle cell are recorded, not claimed, the write-channel error responses and the backpressure stalls hold, the read-only mailbox writes answer SLVERR and leave `STATUS` and `IRQP` unchanged, and the ordered fence holds. Enrolled in: `all`, `hosted`.
 
-*Scope limit*: The response of the pre-admit SYS_IN read is reported, not asserted, because the specification leaves the reset state of the sixteen inbound entries to the chiplet integration, so no verdict is claimed on it. The unused-port-tied-idle cell is recorded as a gap, not a compare, because every inbound port of this bench carries an agent. The error response of the refused unprivileged `sys_axi_in` write is reported; it is held only to being an error response that took no effect.
+*Scope limit*: The response of the pre-admit SYS_IN read is reported, not asserted, because the specification leaves the reset state of the sixteen inbound entries to the chiplet integration, so no verdict is claimed on it. The unused-port-tied-idle cell is recorded as a gap, not a compare, because every inbound port of this bench carries an agent. The error response of the refused unprivileged `sys_axi_in` write is reported; it is held only to being an error response that took no effect. No document gives the read data of the refused filter read; it is logged as `OBS-SYS-AXI-IN-DENIED-RDATA`.
 
 '''''
 
@@ -9964,26 +9964,26 @@ draws nothing from the seed.
 
 *Test Coverage*:
 
-* The two windows answer differently in both response code and data -- the eFuse shim register with OKAY and its generated reset, the mandatory external window with the terminator's DECERR and the error-slave word 0xBADCAB1E -- so a crossed route fails on the response code and on the data rather than only on a count.
-* The eFuse half is compared by the scoreboard against the generated reset; the external half is required to carry the terminator's 0xBADCAB1E, which a neighbouring responder answering in its place would not.
+* The two windows answer differently -- the eFuse shim register with OKAY and its generated reset, the external window with the DECERR `memmap.adoc` (AXI-Lite External Window) states for an unclaimed access under the reference integration -- so a crossed route fails on the response code, and on the data of the eFuse half, rather than only on a count.
+* The eFuse half is compared by the scoreboard against the generated reset; the external half is compared on its response code. No document gives the read data of the terminator, so that word is logged as `OBS-AXIL-EXTERNAL-RDATA`.
 * The cycles in which two of the three activity probes were high together are counted and required to be non-zero, so a group the fabric serialised after all fails instead of passing.
 * The SEP_IN monitor attributes a response beat to the last address it saw accepted, which cannot name the transaction while two reads are outstanding; both addresses of the group are registered with it for that reason, and the per-access verdict is the scoreboard's exact expected response code.
 
 *Test Procedure*:
 
-Drive `smc_axil_downstream_concurrency_test_seq` on the SEP_IN AXI sequencer with a clocked observer on the three downstream activity probes: issue sixteen eFuse-shim reads alternated with sixteen external-window reads as one outstanding group, then require each external read to carry 0xBADCAB1E, each eFuse read to have answered OKAY, and at least one cycle with two ports active together. The leaf requires the scoreboard's exact-value compare count to have reached its floor.
+Drive `smc_axil_downstream_concurrency_test_seq` on the SEP_IN AXI sequencer with a clocked observer on the three downstream activity probes: issue sixteen eFuse-shim reads alternated with sixteen external-window reads as one outstanding group, then require each external read to have answered DECERR, each eFuse read to have answered OKAY, and at least one cycle with two ports active together. The leaf requires the scoreboard's exact-value compare count to have reached its floor.
 
 *Checkers*:
 
 [cols="1,2",options="header",]
 |===
 |Checker |Description
-|`CHK-AXIL-DOWNSTREAM-CONCURRENCY` |Every eFuse-shim read answered OKAY with the generated reset and every external-window read answered DECERR with 0xBADCAB1E while both accesses were outstanding together, and two downstream manager ports were observed active in the same cycle at least once. The per-probe active-cycle counts are printed on the same line as reported, not asserted
+|`CHK-AXIL-DOWNSTREAM-CONCURRENCY` |Every eFuse-shim read answered OKAY with the generated reset and every external-window read answered DECERR while both accesses were outstanding together, and two downstream manager ports were observed active in the same cycle at least once. The per-probe active-cycle counts are printed on the same line as reported, not asserted
 |===
 
-*Pass Criteria*: every access is answered by its own window with that window's response code and data, at least one cycle had two downstream manager ports active together, and the scoreboard books at least the expected number of value compares. Enrolled in: `all`, `hosted`, `axil`.
+*Pass Criteria*: every access is answered by its own window -- the eFuse reads with OKAY and the generated reset, the external reads with DECERR -- at least one cycle had two downstream manager ports active together, and the scoreboard books at least the expected number of value compares. Enrolled in: `all`, `hosted`, `axil`.
 
-*Scope limit*: The per-probe active-cycle counts are printed as reported, not asserted; the compare is that at least one cycle had two downstream manager ports active together.
+*Scope limit*: The per-probe active-cycle counts are printed as reported, not asserted; the compare is that at least one cycle had two downstream manager ports active together. The read data of the external window is logged, not compared.
 
 '''''
 
@@ -35733,7 +35733,7 @@ draws nothing from the seed.
 
 * GPIO_CTRL window routing sweep.
 * Sweeps every bootrom `EXTERNAL_MANDATORY_GPIO_CTRL_N` CONTROL address.
-* The OSS tree carries no GPIO pad block behind that window (`memmap.adoc` lists it as technology-specific), so every address must answer with an AXI error response and the error-slave word `csr_read_err_signature` expects.
+* The OSS tree carries no GPIO pad block behind that window, and `memmap.adoc` (AXI-Lite External Window) states that the reference integration terminates unclaimed accesses in it with a DECERR response, so every address must answer DECERR.
 
 *Test Procedure*:
 
@@ -35745,15 +35745,16 @@ Drive `smc_gpio_ctrl_full_sweep_test_seq`. Each checker below is a named compare
 [cols="1,2",options="header",]
 |===
 |Checker |Description
-|`CHK-GPIO-CTRL-WINDOW-ERROR-SWEEP` |Every bootrom EXTERNAL_MANDATORY GPIO_CTRL window address answered with an AXI error response (SLVERR/DECERR) and the error-slave word 0xBADCAB1E, and the scoreboard checked every access the sequence issued; an OKAY response, another word (a neighbouring register or stale bus data) or traffic that never reached the scoreboard fails it
+|`CHK-GPIO-CTRL-WINDOW-ERROR-SWEEP` |Every bootrom EXTERNAL_MANDATORY GPIO_CTRL window address answered DECERR, and the scoreboard checked every access the sequence issued; an OKAY or SLVERR response or traffic that never reached the scoreboard fails it
 |===
 
 
 *Pass Criteria*: `CHK-GPIO-CTRL-WINDOW-ERROR-SWEEP` holds after its compares and every sequence assert holds. Enrolled in: `all`, `hosted`.
 
-*Scope limit*: No GPIO pad block sits behind the GPIO_CTRL window in this tree (the memory map lists
-it as technology-specific), so only the AXI error response and the error-slave word of every window
-address are graded.
+*Scope limit*: No GPIO pad block sits behind the GPIO_CTRL window in this tree, so only the response
+code of every window address is graded. The DECERR is the reference integration's choice, which
+`memmap.adoc` does not require of an adopter, and its read data is not stated; the words are logged as
+`OBS-GPIO-CTRL-WINDOW-RDATA`.
 
 '''''
 
@@ -35778,7 +35779,7 @@ draws nothing from the seed.
 
 *Test Coverage*:
 
-* READ half -- an unprivileged read is refused with DECERR, the code the GPIO programming guide specifies for a blocked transaction, and the error-slave signature 0xBADCAB1E, while the privileged read returns the programmed word.
+* READ half -- an unprivileged read is refused with DECERR, the code the GPIO programming guide specifies for a blocked transaction, and does not carry the programmed word, because a mismatch "is sent to an error responder" (`hw/ip/gpio/doc/architecture.adoc`, Register Access Filtering), while the privileged read returns that word.
 * WRITE half -- an unprivileged write of the value that would DISARM the filter is refused with DECERR, the code the Programmer's Guide GPIO section (`doc/programmer/src/smc-programming.adoc`, "Configuring Access Filtering") specifies for a blocked transaction, and a privileged read afterwards shows the register unchanged.
 * SWEEP -- each of the eight AxPROT requirement values is programmed into GPIO0 in turn and every AxPROT value is driven against it on both halves; only the value equal to the requirement is admitted, every other one is refused. Each refused write carries the filter word for its own AxPROT value, the word the register would hold had the write landed, so the readback with the admitted value that closes each requirement shows the refused writes left the register unchanged.
 
@@ -35792,19 +35793,19 @@ Drive `smc_gpio_filter_access_sep_test_seq`. Each checker below is a named compa
 [cols="1,2",options="header",]
 |===
 |Checker |Description
-|`CHK-GPIO-FILTER-GPIO1` |Named compare in `smc_gpio_filter_access_sep_test_seq.py`; the run fails if it mismatches
+|`CHK-GPIO-FILTER-GPIO1` |On GPIO1 the privileged read returns the armed word and the unprivileged read answers DECERR without it
 |`CHK-GPIO-FILTER-PRE` |Named compare in `smc_gpio_filter_access_sep_test_seq.py`; the run fails if it mismatches
 |`CHK-GPIO-FILTER-PRIV` |Named compare in `smc_gpio_filter_access_sep_test_seq.py`; the run fails if it mismatches
 |`CHK-GPIO-FILTER-SCOREBOARD` |Named compare in `smc_gpio_filter_access_sep_test.py`; the run fails if it mismatches
 |`CHK-GPIO-FILTER-SWEEP` |Named compare in `smc_gpio_filter_access_sep_test_seq.py`; the run fails if it mismatches
-|`CHK-GPIO-FILTER-UNPRIV` |Named compare in `smc_gpio_filter_access_sep_test_seq.py`; the run fails if it mismatches
+|`CHK-GPIO-FILTER-UNPRIV` |The unprivileged read of the armed GPIO0 filter answers DECERR and does not carry the armed word; another response, or the register's word on the refused read, fails it
 |`CHK-GPIO-FILTER-WR-DENY` |Named compare in `smc_gpio_filter_access_sep_test_seq.py`; the run fails if it mismatches
 |===
 
 
 *Pass Criteria*: `CHK-GPIO-FILTER-GPIO1`, `CHK-GPIO-FILTER-PRE`, `CHK-GPIO-FILTER-PRIV`, `CHK-GPIO-FILTER-SCOREBOARD`, `CHK-GPIO-FILTER-SWEEP`, `CHK-GPIO-FILTER-UNPRIV`, `CHK-GPIO-FILTER-WR-DENY` hold after their compares. Enrolled in: `all`, `hosted`, `gpio`.
 
-*Scope limit*: None stated.
+*Scope limit*: No document gives the read data of a refused access; the words are logged as `OBS-GPIO-FILTER-DENIED-RDATA`.
 '''''
 
 [[sec-104-smc_gpio_intf_full_sweep_test]]
@@ -55090,7 +55091,7 @@ draws nothing from the seed.
 
 * INCR bursts of 2, 8 and 32 full-width beats into the SPM, each read back as one burst of the same length, so a splitter that drops, repeats or reorders beats on the JTAG port is caught on the data.
 * A read of the last unmapped page below `mmode_region`, must answer DECERR.
-* GPIO0 ACCESS_FILTER is armed over SEP_IN with a privileged write. SEP_IN passes its initiator's AxPROT unchanged (`hw/sys/smc/doc/fabric.adoc`, "Initiator Protection Bits"), so an unprivileged SEP_IN read of the register is refused with DECERR and the error-slave signature 0xBADCAB1E, as the Programmer's Guide GPIO section (`doc/programmer/src/smc-programming.adoc`, "Configuring Access Filtering") specifies, and an unprivileged SEP_IN write of the disarm value is refused with an error response whose code is reported, not asserted, since no document fixes how the fabric forwards a write-channel refusal; a privileged readback shows the refused write took no effect. The JTAG-to-AXI bridge is an SMC initiator, which the input fabric issues with AxPROT 0x1 whatever the bridge drives (same section, table "AxPROT of the SMC initiators"), and 0x1 is the filter's requirement (`doc/programmer/src/sep-smc-common.adoc`: "every SMC initiator issues `0x1` as well"): a JTAG read driven with AxPROT 0 answers OKAY with the armed value, and a JTAG write of the reset value answers OKAY and restores the filter, shown by a SEP_IN readback.
+* GPIO0 ACCESS_FILTER is armed over SEP_IN with a privileged write. SEP_IN passes its initiator's AxPROT unchanged (`hw/sys/smc/doc/fabric.adoc`, "Initiator Protection Bits"), so an unprivileged SEP_IN read of the register is refused with DECERR, as `hw/ip/gpio/doc/architecture.adoc` (Register Access Filtering) specifies, and does not return the armed register word; no document gives the word the error responder returns, so it is logged as `OBS-JTAG-AXI-DENIED-RDATA`. An unprivileged SEP_IN write of the disarm value is refused with an error response whose code is reported, not asserted, since no document fixes how the fabric forwards a write-channel refusal; a privileged readback shows the refused write took no effect. The JTAG-to-AXI bridge is an SMC initiator, which the input fabric issues with AxPROT 0x1 whatever the bridge drives (same section, table "AxPROT of the SMC initiators"), and 0x1 is the filter's requirement (`doc/programmer/src/sep-smc-common.adoc`: "every SMC initiator issues `0x1` as well"): a JTAG read driven with AxPROT 0 answers OKAY with the armed value, and a JTAG write of the reset value answers OKAY and restores the filter, shown by a SEP_IN readback.
 * A write to the unmapped page below `mmode_region` answers DECERR and a read of the empty inbound mailbox answers SLVERR, so both error codes are shown on both channels of this port.
 * Three passes of outstanding writes and then of reads over the eight scratch registers under a 64-cycle BREADY/RREADY hold stall the port's response channels and, with that many addresses queued behind the register path, its address channels, measured per channel, and every read still returns the word its last write carried.
 * The access counts are measured: the sequence requires its own SEP_IN count and the scoreboard's JTAG AXI count to equal the expected numbers.
@@ -55107,15 +55108,15 @@ Drive `smc_jtag_axi_shape_test_seq` on the SEP_IN AXI sequencer; the JTAG legs g
 |Checker |Description
 |`CHK-JTAG-AXI-BACKPRESSURE` |The BREADY/RREADY hold stalled the B and R channels for a non-zero number of cycles, measured by the sequence, and every read of the outstanding group is an exact scoreboard compare
 |`CHK-JTAG-AXI-BURSTS` |Each burst readback is an exact scoreboard compare of every beat against the payload written; a dropped, repeated or misplaced beat fails
-|`CHK-JTAG-AXI-ERRORS` |The unimplemented-region JTAG read and write and the refused unprivileged SEP_IN filter read are compared against DECERR, the refused read against the error-slave signature and the empty-mailbox JTAG read against SLVERR by the sequence; the refused SEP_IN write must answer an error response and the privileged readback must still show the armed filter; the JTAG read of the armed filter must answer OKAY with the armed value and the JTAG write must answer OKAY and leave the filter at its reset value
+|`CHK-JTAG-AXI-ERRORS` |The unimplemented-region JTAG read and write and the refused unprivileged SEP_IN filter read are compared against DECERR, the refused read must not carry the armed register word, and the empty-mailbox JTAG read is compared against SLVERR by the sequence; the refused SEP_IN write must answer an error response and the privileged readback must still show the armed filter; the JTAG read of the armed filter must answer OKAY with the armed value and the JTAG write must answer OKAY and leave the filter at its reset value
 |`CHK-JTAG-AXI-PORT` |Ledger line in the leaf: the completed JTAG AXI and SEP_IN access counts and the two reported response codes, logged after the sequence has recorded both error legs
 |===
 
 
 *Pass Criteria*: `CHK-JTAG-AXI-BACKPRESSURE`, `CHK-JTAG-AXI-BURSTS`, `CHK-JTAG-AXI-ERRORS` and `CHK-JTAG-AXI-PORT` hold after their compares and every sequence assert holds. Enrolled in: `all`, `hosted`.
 
-*Scope limit*: The error response code of the refused unprivileged SEP_IN write is reported, not
-asserted, since no document fixes how the fabric forwards a write-channel refusal; the ledger line
+*Scope limit*: The word a refused SEP_IN read returns is logged, not compared. The error response
+code of the refused unprivileged SEP_IN write is reported, not asserted, since no document fixes how the fabric forwards a write-channel refusal; the ledger line
 logs the access counts and the two reported response codes.
 '''''
 
@@ -58814,7 +58815,7 @@ draws nothing from the seed.
 
 *Test Coverage*:
 
-* `dfx_ctrl_status.rdl` `DEBUG_CTRL.cg_en` and `force_clk_en`: with `cg_en` 1 and `force_clk_en` 0 a read of `Scratch` and of `Trdstimpl` completes with SLVERR and 0xBADCAB1E in every 32-bit lane, and a write of `Scratch` completes with SLVERR and leaves the word; with `force_clk_en` 1 the reads return the held words OKAY and a write takes; with `cg_en` 0 the read answers OKAY with that word.
+* `dfx_ctrl_status.rdl` `DEBUG_CTRL.cg_en` and `force_clk_en`: with `cg_en` 1 and `force_clk_en` 0 a read of `Scratch` and of `Trdstimpl` completes with an error response and 0xBADCAB1E in the low 32 bits, and a write of `Scratch` completes with an error response and leaves the word; with `force_clk_en` 1 the reads return the held words OKAY and a write takes; with `cg_en` 0 the read answers OKAY with that word.
 * With `DEBUG_CTRL` 0 (`cg_en` 0, `force_clk_en` 0), the CLA is armed, a relation value is found that sets `CDbgEapStatus.Node0Eap0`, and `CDbgClaTimestamp` is polled until it changes; `force_clk_en` is then set and the pair is quieted, cleared, fired again and the timestamp polled again.
 * `dfd_cla.rdl` `CDbgClaCtrlStatus.EnableCla` and `ClaLock`: with the pair on its quiet relation and cleared, `EnableCla` is written 0 and the activating relation selected; the status is read eight times. `EnableCla` is written 1 and the status polled. The pair is quieted and cleared and the status read eight times on the quiet relation, `ClaLock` written 1 with `EnableCla` 1, then `EnableCla` written 0 in a word that also moves `ClaChainLoopDelay` off its reset; the control register is read back and the activating relation selected again.
 
@@ -58828,7 +58829,7 @@ Drive `smc_dfd_clock_gate_access_test_seq`. Each checker below is a named compar
 [cols="1,2",options="header",]
 |===
 |Checker |Description
-|`CHK-DFD-CG-EN-GATED-ACCESS` |With `cg_en` 1 and `force_clk_en` 0 the `Scratch` and `Trdstimpl` reads answer SLVERR with 0xBADCAB1E in every lane and the `Scratch` write answers SLVERR; with `force_clk_en` 1 the reads answer OKAY with the words held before the gate, so the refused write took no effect, and a write reads back; with `cg_en` 0 the read answers OKAY with that word. Any other response or word fails it
+|`CHK-DFD-CG-EN-GATED-ACCESS` |With `cg_en` 1 and `force_clk_en` 0 the `Scratch` and `Trdstimpl` reads answer an error response with 0xBADCAB1E in the low 32 bits and the `Scratch` write answers an error response; with `force_clk_en` 1 the reads answer OKAY with the words held before the gate, so the refused write took no effect, and a write reads back; with `cg_en` 0 the read answers OKAY with that word. An OKAY from a gated access, another low word, or any other response or word on the other legs fails it. The error code and the upper half of the 64-bit read are logged as `OBS-DFD-GATED-ANSWER`
 |`CHK-DFD-CLOCK-RUNS-UNFORCED` |With `DEBUG_CTRL` 0 a relation value sets `Node0Eap0` and `CDbgClaTimestamp` changes within 64 polls; with `force_clk_en` 1 the quiet relation holds the cleared status at 0 over 8 reads, the activating relation sets it within 4 polls, and the timestamp changes within 64 polls. A pair that never sets, a timestamp that holds, or a status that sets on the quiet relation fails it
 |`CHK-CLA-ENABLE-CLA-GATES` |With `EnableCla` 0 the cleared status stays 0 over 8 reads with the activating relation selected; with `EnableCla` 1 it sets within 4 polls; quieted and cleared again it stays 0 over 8 reads on the quiet relation, so a later 1 is a new event; after `ClaLock` 1 a write of `EnableCla` 0 carrying a moved `ClaChainLoopDelay` reads back that delay with `EnableCla` 1 and `ClaLock` 1, so the write landed and the enable held, and the status sets again within 4 polls. The counter 0 and timestamp words across the gated window are logged, not compared
 |===
@@ -58836,7 +58837,7 @@ Drive `smc_dfd_clock_gate_access_test_seq`. Each checker below is a named compar
 
 *Pass Criteria*: `CHK-CLA-ENABLE-CLA-GATES`, `CHK-DFD-CG-EN-GATED-ACCESS`, `CHK-DFD-CLOCK-RUNS-UNFORCED` hold after their compares and every sequence assert holds. Enrolled in: `all`, `hosted`.
 
-*Scope limit*: The clock running while the SMC is in reset is not observed. `ClaLock` latches for the rest of the simulation, so its leg runs last.
+*Scope limit*: `dfx_ctrl_status.rdl` states an error and the read word of a gated access, not the error code or the upper half of a 64-bit read; both are logged. The clock running while the SMC is in reset is not observed. `ClaLock` latches for the rest of the simulation, so its leg runs last.
 '''''
 
 [[sec-592-smc_dfd_cla_match_event_rules_test]]
