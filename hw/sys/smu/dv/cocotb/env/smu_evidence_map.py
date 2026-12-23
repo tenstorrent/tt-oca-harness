@@ -4934,24 +4934,34 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-SMU-WDT-RELEASE",
             "CHK-SMU-WDT-RELEASE",
-            "after the warm reset at the seed-drawn compare, smc_ras_o.wdt_first_timeout falls",
+            "at the seed-drawn compare, smc_ras_o.wdt_first_timeout holds until the warm reset "
+            "drops and falls after it, and the second timeout then reads low with both resets "
+            "released",
         ),
         (
             "CHK-SMU-WDT-FIRST",
             "CHK-SMU-WDT-FIRST",
             "CORE0 armed with WDOGRSTEN as well as WDOGENALWAYS and WDOGZEROCMP, its "
             "CMP.wdogcmp0 the seed-drawn 1 to 0xFFFF written after the KEY unlock and read "
-            "back, raises smc_ras_o.wdt_first_timeout between cmp and cmp + 16 clk_smu (the "
-            "measured path of 11 with a margin of 5) after the arming write's AW handshake on "
-            "the DTP SMC debug port, with WDOGIP0 set at the same time and both clear "
-            "beforehand",
+            "back, raises smc_ras_o.wdt_first_timeout within 650 us and no earlier than cmp "
+            "clk_smu after the arming write's AW handshake on the DTP SMC debug port, with "
+            "WDOGIP0 set at the same time and both clear beforehand",
+        ),
+        (
+            "CHK-SMU-WDT-COUNT",
+            "CHK-SMU-WDT-COUNT",
+            "with the counter stopped WDOGIP0 reads 0 at COUNT = cmp - 1 and 1 at COUNT = "
+            "cmp; a feed returns COUNT to 0 and WDOGIP0 then clears; with WDOGENALWAYS set, "
+            "the difference of two COUNT reads lies between the shortest and the longest "
+            "clk_smu count that their AR and R handshakes allow",
         ),
         (
             "CHK-SMU-WDT-SECOND",
             "CHK-SMU-WDT-SECOND",
             "the held first timeout at the seed-drawn compare runs the CPU_CTRL.WDT_TIMEOUT "
-            "counter out to smc_ras_o.wdt_second_timeout, and the SMC warm reset, released "
-            "before, drops within the same window",
+            "counter out to smc_ras_o.wdt_second_timeout, no earlier than that count and at "
+            "most 1024 clk_smu after it, and the SMC watchdog reset and the warm reset stay "
+            "released until that count and then drop",
         ),
     ],
     "smu_smc_wdt_sanity_test": [
@@ -5458,7 +5468,12 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-SMU-SMC-SENSE-TO-SEP",
             "the SEP's smc_fuse_sense_done_i equals smc_fuse_sense_done_o on every clk_smu_i "
             "sample with the wire seen low and high; after the cold release "
-            "smc_fuse_sense_done_o rises once and every sep_reset_n_o rise comes after it",
+            "smc_fuse_sense_done_o rises once and sep_reset_n_o rises",
+        ),
+        (
+            "CHK-SMU-SEP-RESET-AFTER-SENSE",
+            "CHK-SMU-SEP-RESET-AFTER-SENSE",
+            "after the cold release sep_reset_n_o does not rise before sep_fuse_sense_done_o",
         ),
     ],
     "smu_smc_efuse_shadow_map_readback_test": [
@@ -5592,29 +5607,27 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "SMC-base read is counted there once",
         ),
         (
-            "CHK-RDATA-SINGLE-OBS",
-            "CHK-RDATA-SINGLE-OBS",
-            "the RDATA of the A55 DECERR beat was captured and logged as OBS-DECERR-RDATA-SINGLE "
-            "without a verdict",
+            "CHK-DECERR-RDATA-SINGLE",
+            "CHK-DECERR-RDATA-SINGLE",
+            "the A55 DECERR beat carries RDATA 0xBADCAB1EBADCAB1E",
         ),
         (
             "CHK-RD-BURST",
             "CHK-RD-BURST",
             "INCR reads of ARLEN 1, 7, 15 and 255 at M return ARLEN+1 beats with RLAST on the "
-            "last only, RID equal to ARID on every beat and DECERR on the first; no subordinate "
+            "last only, and RID equal to ARID and DECERR on every beat; no subordinate "
             "counter or the sep_in AR tap moves",
         ),
         (
             "CHK-RD-WRAP-FIXED",
             "CHK-RD-WRAP-FIXED",
             "WRAP reads of ARLEN 1, 3, 7, 15 and FIXED reads of ARLEN 3, 15 at M return ARLEN+1 "
-            "beats with RLAST on the last only, RID echoed and DECERR on the first",
+            "beats with RLAST on the last only, and RID echoed and DECERR on every beat",
         ),
         (
-            "CHK-RDATA-BURST-OBS",
-            "CHK-RDATA-BURST-OBS",
-            "one RDATA capture and one OBS-DECERR-RDATA-BURST line per counted DECERR beat of S3 "
-            "and S4",
+            "CHK-DECERR-RDATA-BURST",
+            "CHK-DECERR-RDATA-BURST",
+            "every beat of every S3 and S4 read carries RDATA 0xBADCAB1EBADCAB1E",
         ),
         (
             "CHK-WR-W-FIRST",
@@ -5647,6 +5660,7 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "32 reads at M under ARIDs 0x00..0x1F with RREADY low on every cycle of a hold of at "
             "least 2000 cycles and RVALID high from its first assertion to the release all "
             "complete within 4000 cycles of the release, each one DECERR beat with RLAST and "
+            "RDATA 0xBADCAB1EBADCAB1E, and "
             "every RID once; the accepted count is OBS only",
         ),
         (
@@ -5875,12 +5889,13 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-SMU-XTRIG-MODE-S1",
             "CHK-SMU-XTRIG-MODE-S1",
-            "the 2 SMC-reserved mode bits into DTP are zero and a pulse-sync lane never acknowledges",
+            "the 2 SMC-reserved mode bits into DTP are zero and a wire-OR lane never acknowledges",
         ),
         (
             "CHK-SMU-XTRIG-MODE-S2",
             "CHK-SMU-XTRIG-MODE-S2",
-            "a handshake lane acknowledges and holds; the observed ack-lane count is the mode popcount",
+            "a point-to-point lane acknowledges within the 64-cycle bench bound and holds; the "
+            "observed ack-lane count is the mode popcount",
         ),
     ],
     # --- wrapper ---
@@ -5993,10 +6008,10 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         ),
     ],
     "smu_xtrig_ctm_illegal_phase_test": [
-        ("CHK-XT-ILLEGAL", "XT_ILLEGAL_PHASE", "DTP[9:2] follows abort/double-req pin patterns"),
+        ("CHK-XT-ILLEGAL", "XT_ILLEGAL_PHASE", "DTP[9:2] follows abort/double-req pins, ack 0"),
     ],
     "smu_xtrig_ctm_remap_test": [
-        ("CHK-XT-CTM-REMAP", "XT_CTM_REMAP", "product-pin CTM remap"),
+        ("CHK-XT-CTM-REMAP", "XT_CTM_REMAP", "product-pin CTM remap, wire-OR lane acks 0"),
     ],
     "smu_xtrig_ctm_select_walk_test": [
         (

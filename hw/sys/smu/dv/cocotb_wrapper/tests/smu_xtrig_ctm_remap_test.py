@@ -7,9 +7,9 @@ Proves SMU glue on real TB ports (same class as clock-stop remap):
   1. xtrig_ctm_dst_req[7:0] -> dtp_xtrig_ctm_dst_req[9:2]; SMC[1:0] stay 0
   2. xtrig_ctm_dst_ack[7] follows dst_req[7] within a settle window and holds:
      lane 7 is the one lane the TB configures for req/ack handshaking
-     (XTRIG_INT_CT_MODE[7].mode = MODE_POINT_TO_POINT). The integrator guide
-     says a wire-OR lane's ack is unused and pins no level for it, so lanes
-     0-6 are recorded, not compared
+     (XTRIG_INT_CT_MODE[7].mode = MODE_POINT_TO_POINT). Lanes 0-6 are wire-OR,
+     and port_table.adoc keeps the ack "low in wire-OR and toggle mode", so
+     their acks are 0 on every clk_smu_i sample from the request on
   3. xtrig_ctm_src_ack[7:0] -> dtp_xtrig_ctm_src_ack[9:2]; ack[1:0] hardwired 0
   4. TB xtrig_ctm_src_req stays idle (0) while only ack is driven (no DTP peer)
 """
@@ -29,15 +29,15 @@ SRC_ACK_PATS = (*(1 << lane for lane in range(8)), 0x3C)
 
 # Lane 7 is the only lane the TB configures for req/ack handshaking (both TB
 # tops set XTRIG_INT_CT_MODE[7].mode = MODE_POINT_TO_POINT). The SMU port
-# table says that the ack of a wire-OR lane is unused; it pins no level for an
-# unused ack, so only lane 7's ack is compared and lanes 0-6 are logged as
-# observed.
+# table has xtrig_ctm_dst_ack_o "low in wire-OR and toggle mode", so the acks of
+# lanes 0-6 are compared with 0 on every sample.
 #
-# The ack is a synchronised handshake, not a combinational remap, so the
-# property is settle-and-hold: within ACK_SETTLE cycles ack[7] must reach
-# req[7] and must stay there for the rest of the window. ACK_SETTLE is a wait
-# bound, not an expectation.
-ACK_SETTLE = 4
+# The ack of lane 7 is a synchronised handshake, not a combinational remap, so the
+# property is settle-and-hold: within SETTLE_CYCLES ack[7] must reach req[7]
+# and must then stay there for ACK_WINDOW cycles. No document states the
+# latency of the request or of the acknowledge, so SETTLE_CYCLES is a bench
+# bound on every leg.
+SETTLE_CYCLES = 64
 ACK_WINDOW = 12
 HANDSHAKE_LANE = 0x80
 
@@ -75,8 +75,21 @@ class smu_xtrig_ctm_remap_test(smu_base_test):
         dtp_src_ack = smu_scope(dut).u_sep_dtp_wrap.dtp_xtrig_ctm_src_ack
 
         async def _settle() -> None:
-            await RisingEdge(dut.clk_smu_i)
-            await RisingEdge(dut.clk_smu_i)
+            await ClockCycles(dut.clk_smu_i, SETTLE_CYCLES)
+
+        async def _ack_trace(cycles: int, label: str) -> list[int]:
+            """The ack pins on each of the next ``cycles`` edges; lanes 0-6 must read 0 on all."""
+            trace = []
+            for _ in range(cycles):
+                await RisingEdge(dut.clk_smu_i)
+                trace.append(_u8(dut.xtrig_ctm_dst_ack, "xtrig_ctm_dst_ack"))
+            sb.expect_eq(
+                f"{label}: no wire-OR lane acknowledges on any of {cycles} samples",
+                [(n, f"{v:#04x}") for n, v in enumerate(trace, start=1) if v & ~HANDSHAKE_LANE],
+                [],
+                evidence="XT_CTM_REMAP",
+            )
+            return trace
 
         sb.expect_eq(
             "idle src_ack[1:0] hardwire",
@@ -86,7 +99,7 @@ class smu_xtrig_ctm_remap_test(smu_base_test):
 
         for pat in DEST_PATS:
             dut.xtrig_ctm_dst_req.value = pat
-            await _settle()
+            trace = await _ack_trace(SETTLE_CYCLES + ACK_WINDOW, f"dst_req pat={pat:#x}")
             dtp = _bits(dtp_dst_req, "dtp_xtrig_ctm_dst_req")
             sb.expect_eq(
                 f"dst_req pat={pat:#x} -> DTP[9:2]",
@@ -97,27 +110,17 @@ class smu_xtrig_ctm_remap_test(smu_base_test):
             sb.expect_eq(f"dst_req pat={pat:#x} SMC[1:0] idle", dtp & 0x3, 0)
 
             want_ack7 = pat & HANDSHAKE_LANE
-            trace = []
-            for _ in range(ACK_WINDOW):
-                trace.append(_u8(dut.xtrig_ctm_dst_ack, "xtrig_ctm_dst_ack"))
-                await RisingEdge(dut.clk_smu_i)
-            held = [v & HANDSHAKE_LANE for v in trace[ACK_SETTLE:]]
+            held = [v & HANDSHAKE_LANE for v in trace[SETTLE_CYCLES:]]
             bad = next((v for v in held if v != want_ack7), want_ack7)
             sb.expect_eq(
                 f"dst_req pat={pat:#x} ack[7] settles to {want_ack7 >> 7} within "
-                f"{ACK_SETTLE} cycles and holds",
+                f"{SETTLE_CYCLES} cycles and holds",
                 bad,
                 want_ack7,
                 evidence="XT_CTM_REMAP",
             )
-            self.logger.info(
-                "dst_req pat=%#x: ack trace %s (lanes 0-6 observed only: the guide leaves a "
-                "pulse-synchronised lane's ack unused and pins no level for it)",
-                pat,
-                [f"{v:#04x}" for v in trace],
-            )
         dut.xtrig_ctm_dst_req.value = 0
-        await _settle()
+        await _ack_trace(SETTLE_CYCLES, "dst_req release")
 
         for pat in SRC_ACK_PATS:
             dut.xtrig_ctm_src_ack.value = pat

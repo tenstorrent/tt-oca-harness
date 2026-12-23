@@ -9,7 +9,8 @@ the crossbar generates itself without reaching a subordinate
 (``hw/sys/smu/doc/index.adoc``, "SMU aperture decode and routing"). The
 response keeps the AXI4 shape of the request: ARLEN + 1 read beats with RLAST
 on the last only (IHI 0022 A3.4.1), every write beat accepted and exactly one
-write response after WLAST (IHI 0022 A3.3), and the issued ID echoed.
+write response after WLAST (IHI 0022 A3.3), and the issued ID echoed. The same
+section sets RRESP to DECERR and RDATA to 0xBADC_AB1E_BADC_AB1E on every beat.
 
 S1: the four aperture ports are sampled after the bench reset; the miss
     address M and the bit-55 alias A55 = SMC base + 2^55 must lie in neither
@@ -29,9 +30,9 @@ S8: SCRATCH_COLD written with Q through the SMC window, P written to its bit-55
     alias, SCRATCH_COLD read back.
 S9: thirty-two single-beat reads at M with RREADY held low for 2000 cycles.
 
-RDATA of a DECERR beat, the codes of later burst beats, the order of the S5 W
-and AW handshakes and the number of reads the responder accepts while RREADY is
-held are recorded as OBS lines and not compared. Every handshake is sampled on
+The order of the S5 W and AW handshakes and the number of reads the responder
+accepts while RREADY is held are recorded as OBS lines and not compared: for the
+second the section states only a minimum of one. Every handshake is sampled on
 the ext_in pins each clk_smu_i cycle; the subordinate counters and the sep_in AR
 tap are read from the bench top. No force or deposit.
 """
@@ -136,7 +137,8 @@ MARKERS = (
     "SIDE_EFFECT_DONE",
     "ERR_CAPACITY_DONE",
 )
-BADCAB1E = 0xBADC_AB1E
+# RDATA of every beat of a crossbar DECERR (index.adoc, "SMU aperture decode and routing").
+DECERR_RDATA = 0xBADC_AB1E_BADC_AB1E
 
 _CHANNELS = {
     "aw": ("awvalid", "awready", ("awid", "awaddr", "awlen", "awsize", "awburst")),
@@ -261,7 +263,6 @@ class smu_xbar_decerr_burst_response_test_seq:
         self.sites: list[dict] = []
         self.markers: list[tuple[str, int]] = []
         self.steps: dict[str, bool] = {}
-        self.burst_captures: list[tuple[str, int, int]] = []
 
     # ------------------------------------------------------------------ helpers
 
@@ -392,21 +393,6 @@ class smu_xbar_decerr_burst_response_test_seq:
             arid=A55_ARID,
         )
         r = mon.since(mk, "r")
-        rdata = r[0]["rdata"] if r else None
-        if rdata is None:
-            self.log.info("OBS-DECERR-RDATA-SINGLE: arid=0x%x beats=%d rdata=X", A55_ARID, len(r))
-        else:
-            lo, hi = rdata & 0xFFFF_FFFF, rdata >> 32
-            self.log.info(
-                "OBS-DECERR-RDATA-SINGLE: arid=0x%x beats=%d rdata=0x%016x lo_is_badcab1e=%s "
-                "hi_is_badcab1e=%s",
-                A55_ARID,
-                len(r),
-                rdata,
-                lo == BADCAB1E,
-                hi == BADCAB1E,
-            )
-        obs_printed = True
         c1 = self._counts()
         mk = mon.mark()
         await self._xfer(
@@ -468,35 +454,26 @@ class smu_xbar_decerr_burst_response_test_seq:
             "smc_in, the SMC-base read counted once",
         )
         self._check(
-            "CHK-RDATA-SINGLE-OBS",
-            {"beats_captured": len(r), "obs_printed": obs_printed, "completed": True},
-            {"beats_captured": 1, "obs_printed": True, "completed": True},
-            "the A55 DECERR beat was captured and its RDATA logged without a verdict",
+            "CHK-DECERR-RDATA-SINGLE",
+            {"beats": len(r), "wrong_rdata": self._wrong_rdata(r)},
+            {"beats": 1, "wrong_rdata": []},
+            f"the A55 DECERR beat carries RDATA {_hx(DECERR_RDATA)}",
         )
         self._mark("BIT55_DONE")
         self.steps["S2"] = True
 
-    def _log_burst_beats(self, tag: str, arid: int, beats: list[dict]) -> int:
-        """One OBS-DECERR-RDATA-BURST line per beat; returns the lines printed."""
-        printed = 0
-        for idx, beat in enumerate(beats):
-            self.log.info(
-                "OBS-DECERR-RDATA-BURST: step=%s arid=0x%x beat=%d rdata=%s",
-                tag,
-                arid,
-                idx,
-                "X" if beat["rdata"] is None else f"0x{beat['rdata']:016x}",
-            )
-            printed += 1
-        return printed
-
     @staticmethod
-    def _later_codes(beats: list[dict]) -> str:
-        counts: dict[str, int] = {}
-        for beat in beats[1:]:
-            name = _rn(beat["rresp"])
-            counts[name] = counts.get(name, 0) + 1
-        return ",".join(f"{k}:{v}" for k, v in sorted(counts.items())) or "-"
+    def _wrong_rdata(beats: list[dict]) -> list[tuple[int, str]]:
+        """(beat index, RDATA) of every beat that does not carry the DECERR data word."""
+        return [(i, _hx(b["rdata"])) for i, b in enumerate(beats) if b["rdata"] != DECERR_RDATA]
+
+    def _check_burst_rdata(self, step: str, arid: int, arlen: int, beats: list[dict]) -> None:
+        self._check(
+            "CHK-DECERR-RDATA-BURST",
+            {"arid": _hx(arid), "beats": len(beats), "wrong_rdata": self._wrong_rdata(beats)},
+            {"arid": _hx(arid), "beats": arlen + 1, "wrong_rdata": []},
+            f"{step} ARLEN {arlen}: every DECERR beat carries RDATA {_hx(DECERR_RDATA)}",
+        )
 
     def _burst_shape(self, ars: list[dict], beats: list[dict], arid: int, arlen: int, burst: int):
         ar0 = ars[0] if ars else {}
@@ -506,7 +483,7 @@ class smu_xbar_decerr_burst_response_test_seq:
             "beats": len(beats),
             "rlast_at": [i for i, b in enumerate(beats) if b["rlast"] != 0],
             "rid_mismatch": sum(1 for b in beats if b["rid"] != arid),
-            "first_rresp": _rn(beats[0]["rresp"]) if beats else "none",
+            "rresp": sorted({_rn(b["rresp"]) for b in beats}),
             "x_beats": sum(1 for b in beats if None in (b["rresp"], b["rlast"], b["rid"])),
         }, {
             "ar_hs": 1,
@@ -514,7 +491,7 @@ class smu_xbar_decerr_burst_response_test_seq:
             "beats": arlen + 1,
             "rlast_at": [arlen],
             "rid_mismatch": 0,
-            "first_rresp": _rn(RESP_DECERR),
+            "rresp": [_rn(RESP_DECERR)],
             "x_beats": 0,
         }
 
@@ -533,14 +510,6 @@ class smu_xbar_decerr_burst_response_test_seq:
                 arid=arid,
             )
             beats, ars = mon.since(mk, "r"), mon.since(mk, "ar")
-            printed = self._log_burst_beats("S3", arid, beats)
-            self.burst_captures.append((f"S3/0x{arid:x}", len(beats), printed))
-            self.log.info(
-                "OBS-RD-BURST-RESP: arid=0x%x arlen=%d later_beat_codes=%s",
-                arid,
-                arlen,
-                self._later_codes(beats),
-            )
             self._info(f"S3 arid=0x{arid:x} r_hs_cycles={_ranges([b['cyc'] for b in beats])}")
             observed, expected = self._burst_shape(ars, beats, arid, arlen, AXI_BURST_INCR)
             self._check(
@@ -548,8 +517,9 @@ class smu_xbar_decerr_burst_response_test_seq:
                 {"arid": _hx(arid), **observed},
                 {"arid": _hx(arid), **expected},
                 f"INCR ARLEN {arlen} at M: ARLEN+1 beats, RLAST on the last only, RID echoed, "
-                "first beat DECERR",
+                "every beat DECERR",
             )
+            self._check_burst_rdata("S3", arid, arlen, beats)
         c1 = self._counts()
         self._check(
             "CHK-RD-BURST",
@@ -574,42 +544,15 @@ class smu_xbar_decerr_burst_response_test_seq:
                 arid=arid,
             )
             beats, ars = mon.since(mk, "r"), mon.since(mk, "ar")
-            printed = self._log_burst_beats("S4", arid, beats)
-            self.burst_captures.append((f"S4/0x{arid:x}", len(beats), printed))
-            self.log.info(
-                "OBS-RD-WRAP-FIXED-RESP: arid=0x%x burst=%s arlen=%d later_beat_codes=%s",
-                arid,
-                BURST_NAMES[burst],
-                arlen,
-                self._later_codes(beats),
-            )
             observed, expected = self._burst_shape(ars, beats, arid, arlen, burst)
             self._check(
                 "CHK-RD-WRAP-FIXED",
                 {"arid": _hx(arid), "burst": BURST_NAMES[burst], **observed},
                 {"arid": _hx(arid), "burst": BURST_NAMES[burst], **expected},
                 f"{BURST_NAMES[burst]} ARLEN {arlen} at M: ARLEN+1 beats, RLAST on the last only, "
-                "RID echoed, first beat DECERR",
+                "RID echoed, every beat DECERR",
             )
-        mismatched = [tag for tag, beats, printed in self.burst_captures if beats != printed]
-        self._check(
-            "CHK-RDATA-BURST-OBS",
-            {
-                "bursts": len(self.burst_captures),
-                "beats": sum(b for _, b, _ in self.burst_captures),
-                "captures": sum(p for _, _, p in self.burst_captures),
-                "mismatched": mismatched,
-            },
-            {
-                "bursts": len(INCR_READS) + len(WRAP_FIXED_READS),
-                "beats": sum(n + 1 for n, _ in INCR_READS)
-                + sum(n + 1 for _, n, _ in WRAP_FIXED_READS),
-                "captures": sum(n + 1 for n, _ in INCR_READS)
-                + sum(n + 1 for _, n, _ in WRAP_FIXED_READS),
-                "mismatched": [],
-            },
-            "one RDATA capture and one OBS line per counted DECERR beat of S3 and S4",
-        )
+            self._check_burst_rdata("S4", arid, arlen, beats)
         self._mark("WRAP_FIXED_DONE")
         self.steps["S4"] = True
 
@@ -971,6 +914,7 @@ class smu_xbar_decerr_burst_response_test_seq:
             {
                 "r_beats": len(r),
                 "rresp": sorted({_rn(x["rresp"]) for x in r}),
+                "wrong_rdata": self._wrong_rdata(r),
                 "rlast_low": sum(1 for x in r if x["rlast"] != 1),
                 "rid_missing": [i for i in range(CAP_READS) if i not in rids],
                 "rid_repeated": sorted({_hx(i) for i in rids if rids.count(i) > 1}),
@@ -982,6 +926,7 @@ class smu_xbar_decerr_burst_response_test_seq:
             {
                 "r_beats": CAP_READS,
                 "rresp": [_rn(RESP_DECERR)],
+                "wrong_rdata": [],
                 "rlast_low": 0,
                 "rid_missing": [],
                 "rid_repeated": [],
@@ -993,7 +938,7 @@ class smu_xbar_decerr_burst_response_test_seq:
             f"RREADY is low on the pins for at least {CAP_HOLD_CYCLES} cycles and RVALID stays high "
             "from its first assertion to the release (CTRL-ERR-HOLD); after RREADY releases all "
             f"{CAP_READS} reads complete within {CAP_DRAIN_BOUND} cycles: one DECERR beat each "
-            "with RLAST, every RID 0x00..0x1f once",
+            "with RLAST and the DECERR data word, every RID 0x00..0x1f once",
         )
         self._mark("ERR_CAPACITY_DONE")
         self.steps["S9"] = True

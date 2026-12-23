@@ -16,9 +16,10 @@ It decodes each lane's ctp_int_cfg_t into the mask of point-to-point lanes,
 which is what +xtrig_int_ct_mode states.
 
 The evidence is the live leg. Each external CTM lane is requested in turn and
-the ack pins are sampled: port_table.adoc states the ack ports are "Used only
-by point-to-point lanes", so a point-to-point lane must acknowledge and hold, a
-wire-OR lane must never assert, and the number of lanes at which an ack was
+the ack pins are sampled on every clk_smu_i: port_table.adoc states the ack
+ports are "Used only by point-to-point lanes; low in wire-OR and toggle mode",
+so a point-to-point lane must acknowledge and hold, a wire-OR lane must stay low
+on every sample from its request on, and the number of lanes at which an ack was
 *observed* must come to the number of point-to-point lanes. A DTP that
 ignored the mode vector fails all three.
 """
@@ -41,9 +42,11 @@ from seq_lib.smu_compose_helpers import (
 )
 from seq_lib.smu_tb_pins import smu_scope
 
-ACK_SETTLE = 4
+# Bench bounds on a point-to-point lane: no document states the latency of the
+# acknowledge. A lane that must stay low is held to 0 on every sample instead.
+ACK_SETTLE = 64
 ACK_HOLD = 8
-ACK_CLEAR_BOUND = 16
+ACK_CLEAR_BOUND = 64
 
 
 class smu_xtrig_mode_composition_seq:
@@ -54,6 +57,14 @@ class smu_xtrig_mode_composition_seq:
         self.dut = cocotb.top
         self.log = test.logger
         self.sb = test.env.scoreboard
+
+    async def _ack_trace(self, cycles: int) -> list[int]:
+        """The ack pins on each of the next ``cycles`` clk_smu_i edges."""
+        trace = []
+        for _ in range(cycles):
+            await RisingEdge(self.dut.clk_smu_i)
+            trace.append(sample(self.dut.xtrig_ctm_dst_ack, "xtrig_ctm_dst_ack"))
+        return trace
 
     async def run(self) -> None:
         dut = self.dut
@@ -107,29 +118,33 @@ class smu_xtrig_mode_composition_seq:
         for lane in range(XTRIG_NUM_INT_CT):
             want_ack = (1 << lane) if (mode_contract >> lane) & 1 else 0
             dut.xtrig_ctm_dst_req.value = 1 << lane
-            await ClockCycles(dut.clk_smu_i, ACK_SETTLE)
-            trace = []
-            for _ in range(ACK_HOLD):
-                await RisingEdge(dut.clk_smu_i)
-                trace.append(sample(dut.xtrig_ctm_dst_ack, "xtrig_ctm_dst_ack"))
-            bad = next((v for v in trace if v != want_ack), want_ack)
-            token = "CHK-SMU-XTRIG-MODE-S2" if want_ack else "CHK-SMU-XTRIG-MODE-S1"
-            sb.expect_eq(
-                f"lane {lane} (mode bit {(mode_contract >> lane) & 1}) dst_ack holds {want_ack:#04x}",
-                bad,
-                want_ack,
-                evidence=token,
-            )
-            if any(v for v in trace):
+            trace = await self._ack_trace(ACK_SETTLE + ACK_HOLD)
+            if any(trace):
                 observed_ack_lanes += 1
             dut.xtrig_ctm_dst_req.value = 0
-            cleared = None
-            for _ in range(ACK_CLEAR_BOUND):
-                await RisingEdge(dut.clk_smu_i)
-                cleared = sample(dut.xtrig_ctm_dst_ack, "xtrig_ctm_dst_ack")
-                if cleared == 0:
-                    break
-            sb.expect_eq(f"lane {lane} dst_ack returns to idle", cleared, 0)
+            release = await self._ack_trace(ACK_CLEAR_BOUND)
+            stray = [
+                (cycle, f"{v:#04x}")
+                for cycle, v in enumerate(trace + release, start=1)
+                if v & ~want_ack
+            ]
+            sb.expect_eq(
+                f"lane {lane} (mode bit {(mode_contract >> lane) & 1}): every lane that is not a "
+                f"requested point-to-point lane keeps dst_ack 0 on each of {len(trace + release)} "
+                "samples from the request on",
+                stray,
+                [],
+                evidence="CHK-SMU-XTRIG-MODE-S1",
+            )
+            if want_ack:
+                hold = trace[ACK_SETTLE:]
+                sb.expect_eq(
+                    f"lane {lane} (mode bit 1) dst_ack holds {want_ack:#04x}",
+                    next((v for v in hold if v != want_ack), want_ack),
+                    want_ack,
+                    evidence="CHK-SMU-XTRIG-MODE-S2",
+                )
+            sb.expect_eq(f"lane {lane} dst_ack returns to idle", release[-1], 0)
         sb.expect_eq(
             "lanes observed acknowledging equals the mode vector population count",
             observed_ack_lanes,
@@ -139,7 +154,7 @@ class smu_xtrig_mode_composition_seq:
         # Bench-side: the elaborated mode vector has to contain both kinds of
         # lane or the two legs above have nothing to separate.
         sb.expect_true(
-            "the elaborated mode vector has a handshake lane and a pulse-sync lane",
+            "the elaborated mode vector has a point-to-point lane and a wire-OR lane",
             0 < bin(mode_contract).count("1") < XTRIG_NUM_INT_CT,
         )
         self.log.info(

@@ -14,36 +14,55 @@ S1  With the watchdog disarmed, both ``smc_ras_o.wdt_first_timeout`` and
     ``smc_ras_o.wdt_second_timeout`` read low and ``WDOGIP0`` is clear -- a
     starting point the checks below can move away from.
 
-S2  ``smc_ras_o.wdt_first_timeout`` is the CPU cluster watchdog's first timeout
-    (``hw/sys/smc/doc/port_table.adoc``), so arming CORE0 with WDOGRSTEN has
-    to raise it, and ``WDOGIP0`` has to be set at the same time. The compare
-    ``CMP.wdogcmp0`` is drawn from the seed over the whole 16-bit field
-    (1 to 0xFFFF; ``wdt.rdl``), written after the KEY unlock and read back
-    masked to the field. ``hw/sys/smc/doc/watchdog.adoc`` ("Hardware sets it
-    on every cycle the scaled count is at or above ``CMP``") with ``wdogscale``
-    at its reset 0 puts the first timeout ``cmp`` ``clk_smu`` cycles after the
-    arming write lands in the watchdog, so the pin is polled every ``clk_smu``
-    from the AW handshake of the arming write on the DTP's SMC debug port (the
-    bench counter ``dtp_smc_dbg_aw_count_o``) and the cycles to its rise have
-    to lie in [cmp, cmp + FIRST_TIMEOUT_SLACK], 16 ``clk_smu``, which covers
-    the write's path from the DTP to the watchdog register and the watchdog's
-    pending-bit and sticky-reset registers.
+S2  The compare ``CMP.wdogcmp0`` is drawn from the seed over the whole 16-bit
+    field (1 to 0xFFFF; ``wdt.rdl``), written after the KEY unlock and read
+    back masked to the field. Two legs check the counter through its registers
+    only, with WDOGRSTEN clear:
 
-S3  The second stage times out at the cycle count in ``CPU_CTRL.WDT_TIMEOUT``
-    (``cpu_ctrl.rdl``: "Cycle count value that 2nd stage watchdog timer
-    timeout should occur at"), so with the first timeout held
-    ``smc_ras_o.wdt_second_timeout`` has to rise. A watchdog timeout is a warm
-    reset source (``hw/sys/smc/doc/clk_rst.adoc``, "Watchdog Timeout":
-    "Internal or external watchdog expiration"; ``hw/sys/smc/doc/cpu.adoc``:
-    "a Warm Reset from a watchdog timeout"), so the SMC warm reset has to
-    drop. Which stage asserts it is not stated, so the cycles of the second
-    timeout and of the warm-reset drop are recorded.
+    * with both count enables clear ``COUNT`` holds its value (``wdt.rdl``,
+      ``wdogenalways``), and hardware sets ``wdogip0`` "on every cycle the
+      scaled count is at or above ``CMP``" (``hw/sys/smc/doc/watchdog.adoc``,
+      "Operation"). A ``COUNT`` of ``cmp - 1`` has to leave the bit clear and
+      a ``COUNT`` of ``cmp`` has to set it, which tells the programmed compare
+      from its neighbours without a latency;
+    * with WDOGENALWAYS set ``COUNT`` "increments on every clock cycle"
+      (``watchdog.adoc``). Each of two reads takes the count between its AR
+      and its R handshake, so the difference has to lie between the shortest
+      and the longest time those four handshakes allow.
+
+    ``smc_ras_o.wdt_first_timeout`` is the CPU cluster watchdog's first timeout
+    (``hw/sys/smc/doc/port_table.adoc``), so arming CORE0 with WDOGRSTEN has
+    to raise it, and ``WDOGIP0`` has to be set at the same time. The count
+    starts after the arming write updates ``CTRL``, and ``watchdog.adoc``
+    calls the time from the write's bus handshake to that update
+    implementation-defined. The pin is polled every ``clk_smu``: it must not
+    rise earlier than ``cmp`` cycles after the AW handshake of the arming
+    write on the DTP's SMC debug port (the bench counter
+    ``dtp_smc_dbg_aw_count_o``), and it must rise within the bench bound
+    ``FIRST_TIMEOUT_BOUND_NS``. The measured latency is logged.
+
+S3  ``CPU_CTRL.WDT_TIMEOUT`` is the "Number of cycles after a core's 1st stage
+    watchdog timeout at which the 2nd stage watchdog timeout occurs"
+    (``cpu_ctrl.rdl``), "in SMC clock cycles"
+    (``doc/programmer/src/smc-programming.adoc``); ``clk_smc_i`` is SMU
+    ``clk_smu_i`` (``doc/integrator/src/smu-composition.adoc``). So
+    ``smc_ras_o.wdt_second_timeout`` has to rise that
+    many cycles after the first timeout: not earlier, and not later than
+    ``SECOND_TIMEOUT_MARGIN`` cycles above it. No document states the path from
+    the end of the count to the pin, so the margin is a bench margin. The first
+    timeout does not reach the reset logic and the second one asserts the
+    watchdog reset, which asserts the warm reset (``hw/sys/smc/doc/clk_rst.adoc``,
+    "Reset Architecture" and the ``rst_wdt_n`` and ``rst_warm_n`` equations), so
+    ``rst_wdt_smc_clk_no`` and the SMC warm reset have to stay high until that
+    count has passed and then drop. The cycles of all three are logged.
 
 S4  The warm reset covers the per-core watchdog timers (``clk_rst.adoc``,
-    "Warm Reset"), so the first timeout they drive has to fall. The levels
-    the second timeout, the SMC warm reset and the SMC watchdog reset
-    (``rst_wdt_smc_clk_no``) settle at, and whether the watchdog reset
-    asserted, are recorded: no specification states them.
+    "Warm Reset") and the request latched through ``wdogrsten`` stays latched
+    until then (``watchdog.adoc``), so the first timeout has to hold until the
+    warm reset drops and fall after it. The second timeout is cleared by the
+    reset it causes and the watchdog reset releases after it
+    (``clk_rst.adoc``), so the second timeout has to return low with both
+    resets released.
 """
 
 from __future__ import annotations
@@ -51,7 +70,8 @@ from __future__ import annotations
 import random
 
 import cocotb
-from cocotb.triggers import RisingEdge
+from cocotb.triggers import Event, RisingEdge
+from cocotb.utils import get_sim_time
 from ocah_jtag_vip import OcahJtagState
 
 from seq_lib.smu_addr_map import _CPU_CTRL_H, c_header_u32, cpu_ctrl_bm, smc_addr, wdt_bm
@@ -72,6 +92,8 @@ from seq_lib.smu_tb_pins import smu_scope, tb_pin
 
 WDT_CTRL = smc_addr("SMC_TOP_SMC_CLUSTER_WDT_WRAP_CORE0_WDT_CTRL_BASE_ADDR")
 WDT_CMP = smc_addr("SMC_TOP_SMC_CLUSTER_WDT_WRAP_CORE0_WDT_CMP_BASE_ADDR")
+WDT_COUNT = smc_addr("SMC_TOP_SMC_CLUSTER_WDT_WRAP_CORE0_WDT_COUNT_BASE_ADDR")
+WDT_FEED = smc_addr("SMC_TOP_SMC_CLUSTER_WDT_WRAP_CORE0_WDT_FEED_BASE_ADDR")
 CPU_CTRL_WDT_TIMEOUT = smc_addr("SMC_TOP_SMC_CPU_CTRL_WDT_TIMEOUT_BASE_ADDR")
 
 WDT_IP0_BM = wdt_bm("WDT__CTRL__WDOGIP0_bm")
@@ -79,6 +101,9 @@ WDT_ALWAYS_BM = wdt_bm("WDT__CTRL__WDOGENALWAYS_bm")
 WDT_ZEROCMP_BM = wdt_bm("WDT__CTRL__WDOGZEROCMP_bm")
 WDT_RSTEN_BM = wdt_bm("WDT__CTRL__WDOGRSTEN_bm")
 WDT_CMP_BM = wdt_bm("WDT__CMP__WDOGCMP0_bm")
+WDT_COUNT_BM = wdt_bm("WDT__COUNT__WDOGCOUNT_bm")
+# wdt.rdl, FEED: "Writing 0xD09F00D will reset the counter value back to 0".
+WDT_FEED_MAGIC = 0xD09F00D
 WDT_TIMEOUT_BM = cpu_ctrl_bm("CPU_CTRL__WDT_TIMEOUT__DATA_bm")
 
 # Second-stage count at a 5 ns sys clock, the register's reset value; scaled to
@@ -86,18 +111,21 @@ WDT_TIMEOUT_BM = cpu_ctrl_bm("CPU_CTRL__WDT_TIMEOUT__DATA_bm")
 # and the JTAG read of the pending bit lands inside it.
 WDT_TIMEOUT_5NS_CYCLES = 16384
 WDT_TIMEOUT_RESET = c_header_u32(_CPU_CTRL_H, "CPU_CTRL__WDT_TIMEOUT__DATA_reset")
-# Bound on the first timeout, in time; the poll converts it to clk_smu cycles.
-# It covers the JTAG round trip of the arming write and the largest compare.
+# Bench bound on the first timeout, in time; the poll converts it to clk_smu
+# cycles. It covers the JTAG round trip of the arming write and the largest
+# compare, 65,535 cycles, and is not a latency the design has to meet.
 FIRST_TIMEOUT_BOUND_NS = 650_000
-# The first timeout is expected cmp to cmp + FIRST_TIMEOUT_SLACK clk_smu after
-# the AW handshake of the arming write on the DTP's SMC debug port: the write
-# crosses the SMU and SMC fabrics into the cluster, the count starts on the
-# cycle the register takes it, and the pending bit and the sticky reset are
-# one register each.
-FIRST_TIMEOUT_SLACK = 16
 AW_COUNT_PIN = "dtp_smc_dbg_aw_count_o"
-# Bound on the second timeout, in time; the wait converts it to clk_smu cycles.
+AR_COUNT_PIN = "dtp_smc_dbg_ar_count_o"
+R_COUNT_PIN = "dtp_smc_dbg_r_count_o"
+# Bench bound on one read's AR and R handshakes, in time.
+READ_BOUND_NS = 650_000
+# Bench bound on the second timeout, in time; the wait converts it to clk_smu cycles.
 SECOND_TIMEOUT_BOUND_NS = 330_000
+# Bench margin above WDT_TIMEOUT, in clk_smu cycles. It allows for the path from
+# the end of the count to the pin, which no document states; it is far below the
+# count itself, so a second stage that counts at half rate fails.
+SECOND_TIMEOUT_MARGIN = 1024
 WARM_RESET_PATH = "u_smc.rst_warm_smc_clk_n"
 WDT_RESET_PATH = "u_smc.rst_wdt_smc_clk_no"
 CPU_PATH = "u_smc.u_smc_cpu_wrapper.u_smc_cpu"
@@ -117,6 +145,13 @@ class smu_smc_wdt_boundary_timeout_seq:
         # The whole field; a compare of 0 raises the timeout on the arming
         # write, a leg the checkers do not have.
         self.cmp = self.rng.randint(1, WDT_CMP_BM)
+        # Cycle numbers _watch records, None until seen.
+        self.armed_at: int | None = None
+        self.first_rose: int | None = None
+        self.second_rose: int | None = None
+        self.wdt_fell: int | None = None
+        self.warm_fell: int | None = None
+        self.first_fell: int | None = None
 
     def _bit(self, name: str) -> int:
         pin = getattr(self.dut, name, None)
@@ -162,19 +197,105 @@ class smu_smc_wdt_boundary_timeout_seq:
                 out.append(f"{leaf}=<{exc}>")
         return " ".join(out)
 
-    async def _time_first_timeout(self, bound: int) -> tuple[int | None, int | None]:
-        """Poll every clk_smu: the cycle of the next AW handshake on the DTP's SMC
-        debug port (the arming write) and the cycle smc_ras_o.wdt_first_timeout rises."""
+    async def _wr_wdt(self, addr: int, data: int, what: str) -> None:
+        """One watchdog write behind its KEY unlock."""
+        status = await wdt_unlock(self.jtag)
+        if status != J2A_STATUS_SUCCESS:
+            raise AssertionError(f"WDT unlock status={status}")
+        await self._wr32(addr, data, what)
+
+    async def _stop_and_clear(self, drawn: str) -> None:
+        """Stop the counter, feed it and clear WDOGIP0; the next leg starts from reset values."""
+        await self._wr_wdt(WDT_CTRL, 0, "CORE0 WDT CTRL")
+        await self._wr_wdt(WDT_FEED, WDT_FEED_MAGIC, "CORE0 WDT FEED")
+        await self._wr_wdt(WDT_CTRL, 0, "CORE0 WDT CTRL")
+        ctrl = await self._rd32(WDT_CTRL, "CORE0 WDT CTRL")
+        count = await self._rd32(WDT_COUNT, "CORE0 WDT COUNT")
+        self.sb.expect_eq(
+            f"a feed with the counter stopped leaves COUNT 0, and WDOGIP0 clears {drawn}",
+            (count & WDT_COUNT_BM, ctrl & WDT_IP0_BM),
+            (0, 0),
+            evidence="CHK-SMU-WDT-COUNT",
+        )
+
+    async def _threshold_leg(self, drawn: str) -> None:
+        """WDOGIP0 against a held COUNT one below the compare and at the compare."""
+        for count, pending in ((self.cmp - 1, 0), (self.cmp, WDT_IP0_BM)):
+            await self._wr_wdt(WDT_COUNT, count, "CORE0 WDT COUNT")
+            held = await self._rd32(WDT_COUNT, "CORE0 WDT COUNT")
+            ctrl = await self._rd32(WDT_CTRL, "CORE0 WDT CTRL")
+            self.sb.expect_eq(
+                f"with the counter stopped COUNT holds 0x{count:04x} and WDOGIP0 reads "
+                f"{int(pending != 0)} {drawn}",
+                (held & WDT_COUNT_BM, ctrl & WDT_IP0_BM),
+                (count, pending),
+                evidence="CHK-SMU-WDT-COUNT",
+            )
+
+    async def _time_read(self, bound: int) -> tuple[int, int]:
+        """Times in ps at which the next AR and R handshakes on the DTP's SMC debug port show."""
+        pins = [(name, tb_pin(self.dut, name)) for name in (AR_COUNT_PIN, R_COUNT_PIN)]
+        before = [sample(pin, name) for name, pin in pins]
+        seen: list[int | None] = [None, None]
+        for _ in range(bound):
+            await RisingEdge(self.dut.clk_smu_i)
+            for i, (name, pin) in enumerate(pins):
+                if seen[i] is None and sample(pin, name) != before[i]:
+                    seen[i] = int(get_sim_time("ps"))
+            if seen[0] is not None and seen[1] is not None:
+                return seen[0], seen[1]
+        raise AssertionError(f"TIMEOUT COUNT read: AR and R times {seen} within {bound} clk_smu")
+
+    async def _rate_leg(self, drawn: str) -> None:
+        """Two COUNT reads of the running counter against the time between their handshakes."""
+        bound = int(READ_BOUND_NS / self.cfg.smu_clk_period_ns)
+        await self._wr_wdt(WDT_CTRL, WDT_ALWAYS_BM, "CORE0 WDT CTRL")
+        reads = []
+        for _ in range(2):
+            timer = cocotb.start_soon(self._time_read(bound))
+            count = await self._rd32(WDT_COUNT, "CORE0 WDT COUNT")
+            reads.append((count & WDT_COUNT_BM, *await timer))
+        (count_a, ar_a, r_a), (count_b, ar_b, r_b) = reads
+        period_ps = self.cfg.smu_clk_period_ns * 1000
+        low = round((ar_b - r_a) / period_ps)
+        high = round((r_b - ar_a) / period_ps)
+        self.sb.expect_eq(
+            f"COUNT advances once per clk_smu: {count_a} to {count_b} is {count_b - count_a}, "
+            f"with {low} to {high} clk_smu between the two reads {drawn}",
+            0 < low <= count_b - count_a <= high,
+            True,
+            evidence="CHK-SMU-WDT-COUNT",
+        )
+
+    async def _watch(self, first_bound: int, second_bound: int, warm, wdt_reset) -> None:
+        """Poll every clk_smu from before the arming write and record the first cycle of its AW
+        handshake, of each timeout's rise, of each reset's fall and of the first timeout's fall."""
         aw_count = tb_pin(self.dut, AW_COUNT_PIN)
         aw_before = sample(aw_count, AW_COUNT_PIN)
-        armed_at = None
-        for cycle in range(bound):
+        cycle = 0
+        end = first_bound
+        while cycle < end:
             await RisingEdge(self.dut.clk_smu_i)
-            if armed_at is None and sample(aw_count, AW_COUNT_PIN) != aw_before:
-                armed_at = cycle
-            if armed_at is not None and self._bit("tb_smc_wdt_first_timeout"):
-                return armed_at, cycle
-        return armed_at, None
+            cycle += 1
+            first = self._bit("tb_smc_wdt_first_timeout")
+            if self.armed_at is None and sample(aw_count, AW_COUNT_PIN) != aw_before:
+                self.armed_at = cycle
+            if self.first_rose is None:
+                if first:
+                    self.first_rose = cycle
+                    end = cycle + second_bound
+                    self.first_done.set()
+            elif self.first_fell is None and not first:
+                self.first_fell = cycle
+            if self.second_rose is None and self._bit("tb_smc_wdt_second_timeout"):
+                self.second_rose = cycle
+            if self.wdt_fell is None and sample(wdt_reset, WDT_RESET_PATH) == 0:
+                self.wdt_fell = cycle
+            if self.warm_fell is None and sample(warm, WARM_RESET_PATH) == 0:
+                self.warm_fell = cycle
+            if None not in (self.first_fell, self.second_rose, self.wdt_fell, self.warm_fell):
+                break
+        self.first_done.set()
 
     async def run(self) -> None:
         dut = self.dut
@@ -226,11 +347,8 @@ class smu_smc_wdt_boundary_timeout_seq:
         second_stage = int(WDT_TIMEOUT_5NS_CYCLES * 5 / self.cfg.smu_clk_period_ns)
         await self._wr32(CPU_CTRL_WDT_TIMEOUT, second_stage, "CPU_CTRL WDT_TIMEOUT")
 
-        # S2: arm CORE0 with the reset enable the pending-bit leaf omits.
-        status = await wdt_unlock(self.jtag)
-        if status != J2A_STATUS_SUCCESS:
-            raise AssertionError(f"WDT unlock status={status}")
-        await self._wr32(WDT_CMP, self.cmp, "CORE0 WDT CMP")
+        # S2: the compare and the counter through the registers, WDOGRSTEN clear.
+        await self._wr_wdt(WDT_CMP, self.cmp, "CORE0 WDT CMP")
         cmp_rb = await self._rd32(WDT_CMP, "CORE0 WDT CMP")
         self.sb.expect_eq(
             f"the compare value holds {drawn}",
@@ -238,11 +356,21 @@ class smu_smc_wdt_boundary_timeout_seq:
             self.cmp,
             evidence="CHK-SMU-WDT-FIRST",
         )
+        await self._threshold_leg(drawn)
+        await self._stop_and_clear(drawn)
+        await self._rate_leg(drawn)
+        await self._stop_and_clear(drawn)
+
+        # Arm CORE0 with the reset enable the pending-bit leaf omits.
         status = await wdt_unlock(self.jtag)
         if status != J2A_STATUS_SUCCESS:
             raise AssertionError(f"WDT unlock status={status}")
+        warm = hier(smu_scope(dut), WARM_RESET_PATH)
+        wdt_reset = hier(smu_scope(dut), WDT_RESET_PATH)
         first_bound = int(FIRST_TIMEOUT_BOUND_NS / self.cfg.smu_clk_period_ns)
-        timer = cocotb.start_soon(self._time_first_timeout(first_bound))
+        second_bound = int(SECOND_TIMEOUT_BOUND_NS / self.cfg.smu_clk_period_ns)
+        self.first_done = Event()
+        watch = cocotb.start_soon(self._watch(first_bound, second_bound, warm, wdt_reset))
         await self._wr32(WDT_CTRL, WDT_ALWAYS_BM | WDT_ZEROCMP_BM | WDT_RSTEN_BM, "CORE0 WDT CTRL")
         armed = await self._rd32(WDT_CTRL, "CORE0 WDT CTRL")
         self.log.info(
@@ -258,18 +386,18 @@ class smu_smc_wdt_boundary_timeout_seq:
             WDT_ALWAYS_BM | WDT_ZEROCMP_BM | WDT_RSTEN_BM,
             evidence="CHK-SMU-WDT-FIRST",
         )
-        armed_at, rose_at = await timer
-        if armed_at is None:
+        await self.first_done.wait()
+        if self.armed_at is None:
             raise AssertionError(
                 f"TIMEOUT first watchdog timeout: no AW handshake on {AW_COUNT_PIN} within "
                 f"{first_bound} clk_smu cycles of the arming write"
             )
-        if rose_at is None:
+        if self.first_rose is None:
             raise AssertionError(
                 f"TIMEOUT first watchdog timeout: tb_smc_wdt_first_timeout stayed 0 for "
                 f"{first_bound} clk_smu cycles; {self._cpu_state()}"
             )
-        cycles = rose_at - armed_at
+        cycles = self.first_rose - self.armed_at
         self.log.info(
             "OBSERVATION smc_ras_o.wdt_first_timeout rose %d clk_smu after the AW handshake of the "
             "arming write (cmp + %d) %s",
@@ -278,9 +406,9 @@ class smu_smc_wdt_boundary_timeout_seq:
             drawn,
         )
         self.sb.expect_eq(
-            f"the first timeout lands cmp to cmp + {FIRST_TIMEOUT_SLACK} clk_smu after the "
-            f"arming write's AW handshake ({cycles} clk_smu) {drawn}",
-            self.cmp <= cycles <= self.cmp + FIRST_TIMEOUT_SLACK,
+            f"the first timeout rises no earlier than cmp clk_smu after the arming write's AW "
+            f"handshake ({cycles} clk_smu) {drawn}",
+            cycles >= self.cmp,
             True,
             evidence="CHK-SMU-WDT-FIRST",
         )
@@ -298,74 +426,75 @@ class smu_smc_wdt_boundary_timeout_seq:
             evidence="CHK-SMU-WDT-FIRST",
         )
 
-        # S3: the held first timeout runs the second stage down. Both events
-        # are transient, so they are recorded cycle by cycle.
-        warm = hier(smu_scope(dut), WARM_RESET_PATH)
+        # S3: the held first timeout runs the second stage down. The events are
+        # transient, so _watch records them cycle by cycle.
         self.sb.expect_eq(
             "the SMC warm reset is released while only the first stage has fired",
             sample(warm, WARM_RESET_PATH),
             1,
             evidence="CHK-SMU-WDT-SECOND",
         )
-        second_cycle = None
-        second_bound = int(SECOND_TIMEOUT_BOUND_NS / self.cfg.smu_clk_period_ns)
-        warm_cycle = None
-        for cycle in range(second_bound):
-            await RisingEdge(dut.clk_smu_i)
-            if second_cycle is None and self._bit("tb_smc_wdt_second_timeout"):
-                second_cycle = cycle
-            if warm_cycle is None and sample(warm, WARM_RESET_PATH) == 0:
-                warm_cycle = cycle
-            if second_cycle is not None and warm_cycle is not None:
-                break
-        if second_cycle is None:
+        await watch
+        if self.second_rose is None:
             raise AssertionError(
                 f"TIMEOUT second watchdog timeout: tb_smc_wdt_second_timeout never rose "
                 f"in {second_bound} clk_smu cycles; {self._cpu_state()}"
             )
+
+        def after_first(cycle: int | None) -> int | None:
+            return None if cycle is None else cycle - self.first_rose
+
+        second, wdt_low, warm_low, first_low = (
+            after_first(c)
+            for c in (self.second_rose, self.wdt_fell, self.warm_fell, self.first_fell)
+        )
         self.log.info(
-            "OBSERVATION smc_ras_o.wdt_second_timeout rose %s and the SMC warm reset fell %s "
-            "clk_smu after the first timeout was confirmed",
-            second_cycle,
-            warm_cycle,
+            "OBSERVATION clk_smu after the first timeout, WDT_TIMEOUT %d: second timeout rose %s, "
+            "watchdog reset fell %s, warm reset fell %s, first timeout fell %s",
+            second_stage,
+            second,
+            wdt_low,
+            warm_low,
+            first_low,
         )
         self.sb.expect_eq(
-            f"the held first timeout runs the second stage out {drawn}",
-            second_cycle is not None,
+            f"the second timeout rises WDT_TIMEOUT={second_stage} to {second_stage} + "
+            f"{SECOND_TIMEOUT_MARGIN} clk_smu after the first ({second} clk_smu) {drawn}",
+            second_stage <= second <= second_stage + SECOND_TIMEOUT_MARGIN,
             True,
             evidence="CHK-SMU-WDT-SECOND",
         )
         self.sb.expect_eq(
-            f"the watchdog timeout drops the SMC warm reset {drawn}",
-            warm_cycle is not None,
-            True,
+            f"the watchdog reset and the SMC warm reset stay released until WDT_TIMEOUT="
+            f"{second_stage} clk_smu after the first timeout and then drop "
+            f"({wdt_low}, {warm_low} clk_smu) {drawn}",
+            tuple(low is not None and low >= second_stage for low in (wdt_low, warm_low)),
+            (True, True),
             evidence="CHK-SMU-WDT-SECOND",
         )
 
-        # S4: the warm reset clears the per-core watchdog holding the first timeout.
-        wdt_reset = hier(smu_scope(dut), WDT_RESET_PATH)
-        first_dropped = False
-        wdt_reset_low = False
+        # S4: the warm reset clears the per-core watchdog holding the first
+        # timeout, and the second timeout and both resets return.
         released = None
         for _ in range(second_bound):
             await RisingEdge(dut.clk_smu_i)
-            first_dropped |= self._bit("tb_smc_wdt_first_timeout") == 0
-            wdt_reset_low |= sample(wdt_reset, WDT_RESET_PATH) == 0
             released = (
                 self._bit("tb_smc_wdt_second_timeout"),
                 sample(warm, WARM_RESET_PATH),
                 sample(wdt_reset, WDT_RESET_PATH),
             )
-            if first_dropped and released == (0, 1, 1):
+            if released == (0, 1, 1):
                 break
-        self.log.info(
-            "OBSERVATION second/warm/wdt-reset settle at %s; the watchdog reset asserted: %s",
+        self.sb.expect_eq(
+            f"CHK-SMU-WDT-RELEASE the second timeout clears and both resets release {drawn}",
             released,
-            wdt_reset_low,
+            (0, 1, 1),
+            evidence="CHK-SMU-WDT-RELEASE",
         )
         self.sb.expect_eq(
-            f"CHK-SMU-WDT-RELEASE the warm reset clears the first timeout {drawn}",
-            first_dropped,
+            f"CHK-SMU-WDT-RELEASE the first timeout holds until the warm reset drops and falls "
+            f"after it ({warm_low}, {first_low} clk_smu) {drawn}",
+            first_low is not None and first_low >= warm_low,
             True,
             evidence="CHK-SMU-WDT-RELEASE",
         )
