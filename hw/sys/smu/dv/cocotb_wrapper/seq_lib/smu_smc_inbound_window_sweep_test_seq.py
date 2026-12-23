@@ -27,8 +27,8 @@ S4: sixty-four reads, alternately single and eight-beat INCR bursts, and
     word written back is unchanged. At the DTP word the single-beat reads and
     the writes are OKAY, and each burst read is OKAY on every beat or SLVERR on
     every beat, the two outcomes ``hw/sys/smc/doc/memmap.adoc``, "Single-Beat
-    Register Access", allows, with the same outcome for all of them. A read and write-back of eFuse SPARE[0] at
-    AxPROT 0 follow.
+    Register Access", allows, with the same outcome for all of them. A read
+    and write-back of eFuse SPARE[0] at AxPROT 0 follow.
 S5: holding the cool reset pin asserts the SMC primary reset, which also resets
     the SMU crossbar and ID converters (``smu.sv``), and releasing it releases
     the SMC.

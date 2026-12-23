@@ -20,8 +20,9 @@ S2: an INCR and a WRAP burst read, and an INCR and a FIXED burst write, at
     32-bit beats, the lengths a WRAP burst admits inside the 16-byte register
     window) and where this step sits relative to the trains. An INCR and a WRAP
     read of four scratch words that hold distinct values follow the first two
-    reads, the WRAP read from the second word. Every burst is issued twice and
-    must get the same outcome both times.
+    reads, the WRAP read from the second word. Every burst is issued twice, and
+    all bursts of one direction, type and length must get the same outcome,
+    since every target is in one unit.
 S3: the SMC SPM through the same window. Every AxSIZE, with each of address
     bits [2:0] set and cleared between transfers, and a write and read at every
     address bit the SPM leaves free, read back what was written; an INCR burst
@@ -57,8 +58,8 @@ from seq_lib.smu_tb_pins import smc_primary_reset, smu_axi_in_prefix
 VERSION_LO = SMC_CHIP_CONFIG_VERSION_LO
 VERSION_LO_RESET = SMC_CHIP_CONFIG_VERSION_LO_RESET
 # Compared beat by beat with an OKAY burst read. chip_config.rdl: the first three registers have no
-# storage and return constants. LC_STATE, the fourth beat of a four-beat burst, returns the value SEP
-# drives at that moment, so it is not compared.
+# storage and return constants. LC_STATE, the fourth beat of a four-beat burst, returns the value
+# SEP drives at that moment, so it is not compared.
 CHIP_CONFIG_WORDS = (
     VERSION_LO,
     smc_addr("SMC_TOP_SMC_MISC_WRAP_CHIP_CONFIG_VERSION_HI_BASE_ADDR"),
@@ -106,7 +107,8 @@ SCRATCH_WORDS = tuple(
 SCRATCH_SEED_BASE = 0xAE2F_FF00
 SCRATCH_FIXED_BASE = 0x3C5A_0000
 # memmap.adoc, "Single-Beat Register Access": the outcome depends on the unit and on the burst type,
-# length and AxCACHE. The repeats of one burst are equal in all of them.
+# length and AxCACHE. CHIP_CONFIG and SCRATCH_COLD are in one unit, smc_misc_wrap (memmap.adoc,
+# "Generated Register Blocks"; one aperture in memory_map.adoc), and no burst sets AxCACHE.
 BURST_REPEATS = 2
 BURST_POSITIONS = ("before_reads", "between_trains", "after_writes")
 
@@ -417,13 +419,19 @@ class smu_axi_in_burst_outstanding_test_seq:
         return result
 
     @staticmethod
-    def _same_outcome(sb, checker: str, label: str, outcome: str, seen: dict[str, str]) -> None:
-        """A repeat of a burst gets the outcome its first issue got."""
+    def _same_outcome(
+        sb, checker: str, label: str, shape: tuple[str, int, int], outcome: str, first: dict
+    ) -> None:
+        """Bursts of one shape (direction, AxBURST, beats) in the unit get one outcome."""
+        if shape not in first:
+            first[shape] = (label, outcome)
+            return
+        first_label, first_outcome = first[shape]
         sb.expect_eq(
-            f"{checker} {label} repeated with equal unit, type, length and AxCACHE gets the "
-            "outcome of its first issue",
+            f"{checker} {label} gets the outcome of the earlier {first_label}, which has the same "
+            f"unit, direction, type, length and AxCACHE: {shape}",
             outcome,
-            seen.setdefault(label, outcome),
+            first_outcome,
             evidence=checker,
         )
 
@@ -434,8 +442,8 @@ class smu_axi_in_burst_outstanding_test_seq:
         answers SLVERR and leaves the registers unchanged, or its beats reach the
         registers one at a time. It does not say which burst gets which outcome, so
         the response is logged, and the burst has to match one outcome on every beat.
-        The outcome depends on the unit and on the burst type, length and AxCACHE, so a
-        repeat of the same burst has to match the first.
+        The outcome depends on the unit and on the burst type, length and AxCACHE, and all
+        targets are in one unit, so bursts of one direction, type and length have to agree.
         """
         drawn = f"drawn read_beats={self.read_beats} write_beats={self.write_beats}"
         words = tuple(SCRATCH_SEED_BASE ^ idx for idx in range(len(SCRATCH_WORDS)))
@@ -459,6 +467,7 @@ class smu_axi_in_burst_outstanding_test_seq:
         singles = await self._single_beat_words(master, CHIP_CONFIG_WORDS)
         config_words = (VERSION_LO_RESET, *singles[1:])[: self.read_beats]
         seen: dict[str, str] = {}
+        first: dict[tuple[str, int, int], tuple[str, str]] = {}
         # VERSION_HI and CHIPLET_TYPE can both read 0, so the scratch words, which all differ,
         # show that each beat carries its own register. The scratch WRAP read starts one word
         # above its wrap boundary, so its beat order differs from the order of an INCR burst.
@@ -492,7 +501,9 @@ class smu_axi_in_burst_outstanding_test_seq:
                 or (resps == [resp_name(RESP_OKAY)] * beats and data[: len(want)] == want),
                 evidence="CHK-AXIIN-BURST",
             )
-            self._same_outcome(sb, "CHK-AXIIN-BURST", label, "/".join(resps), seen)
+            seen[label] = "/".join(resps)
+            shape = ("read", burst, beats)
+            self._same_outcome(sb, "CHK-AXIIN-BURST", label, shape, seen[label], first)
 
         writes = (
             ("incr_write", "CHK-AXIIN-BURST", AXI_BURST_INCR, SCRATCH_PATTERN_BASE),
@@ -516,7 +527,9 @@ class smu_axi_in_burst_outstanding_test_seq:
                     (True, tuple(map(hex, words))),
                     evidence=checker,
                 )
-                self._same_outcome(sb, checker, label, resp_name(write.resp), seen)
+                seen[label] = resp_name(write.resp)
+                shape = ("write", burst, len(beats))
+                self._same_outcome(sb, checker, label, shape, seen[label], first)
         self._log(
             "CHK-AXIIN-BURST: "
             + " ".join(f"{label}={resp}" for label, resp in seen.items())

@@ -1337,8 +1337,8 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "INCR and WRAP register burst reads and an INCR register burst write of the seed-drawn "
             "two or four beats, and INCR and WRAP reads of four distinct scratch words, complete: "
             "a read answers SLVERR on every beat, or OKAY on every beat with the register words; "
-            "the write answers SLVERR and changes no word, or OKAY and its beats land; each burst "
-            "is issued twice and gets the same outcome",
+            "the write answers SLVERR and changes no word, or OKAY and its beats land; bursts of "
+            "one direction, type and length, the two issues of each included, get the same outcome",
         ),
         (
             "CHK-AXIIN-BURST-FIXED",
