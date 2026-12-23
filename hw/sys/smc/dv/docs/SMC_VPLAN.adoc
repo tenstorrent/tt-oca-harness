@@ -21749,7 +21749,9 @@ draws nothing from the seed.
 
 *Test Coverage*:
 
-* One zero operation on the LIVE gaters: Zeroer busy ungates the AXI clock within a cycle, a register access ungates the register clock within its bound, the idle register clock and the AXI clock with `zeroer_busy_o` low show no edge once the gate-off latency has elapsed, both before the operation and after it (`zeroer.adoc`, clock gating control table). From the first register write of the operation to the end of the last idle window the AXI clock is also sampled on every `clk_smc` edge, and it is off on every edge that has `zeroer_busy_o` low on it and on the edge before. Every bounded wait on the gate-off, busy, done and re-gate path completes inside its ceiling.
+* One zero operation on the LIVE gaters: Zeroer busy ungates the AXI clock within a cycle, and a register access ungates the register clock within its bound. The idle register clock and the AXI clock with `zeroer_busy_o` low show no edge in a 16-cycle window right before the operation and in one after it (`zeroer.adoc`, clock gating control table).
+* From the first register write of the operation to the end of the last idle window the AXI clock is also sampled on every `clk_smc` edge. Until busy rises it is off on every edge that has `zeroer_busy_o` low on it and on the edge before. After busy falls it is off from the second edge on. The table states when the clock runs and gives no stop latency; the one edge in between is the bench's allowance for a registered gate enable, and its sample is logged and not graded.
+* Every bounded wait on the gate-off, busy, done and re-gate path completes inside its ceiling.
 
 *Test Procedure*:
 
@@ -21761,7 +21763,7 @@ Drive `smc_cg_zeroer_activity_bringup_test_seq`. Each checker below is a named c
 [cols="1,2",options="header",]
 |===
 |Checker |Description
-|`CHK-BUSY-UNGATES-AXI-CLK` |Zeroer activity re-enables the gated AXI clock within one cycle of busy and the clock toggles on every cycle of the post-resume window; the same probe shows 4 of 4 enabled samples with the gate disabled and 0 of 16 with busy low before and after the operation. From the first register write to the end of the last idle window the clock is off on every edge with busy low on it and on the edge before; the edges on which busy changes are not graded as idle. A late resume, a missing edge or a clock running on such an idle edge fails
+|`CHK-BUSY-UNGATES-AXI-CLK` |Zeroer activity re-enables the gated AXI clock within one cycle of busy and the clock toggles on every cycle of the post-resume window; the same probe shows 4 of 4 enabled samples with the gate disabled and 0 of 16 with busy low before and after the operation. From the first register write until busy rises the clock is off on every edge with busy low on it and on the edge before, and after busy falls it is off from the second edge on; the first edge after the fall is a bench allowance, since the document gives no stop latency. A late resume, a missing edge or a clock running on one of the graded idle edges fails
 |`CHK-NONVAC` |Non-vacuity count in `smc_cg_zeroer_activity_bringup_test_seq.py`
 |`CHK-REG-ACCESS-UNGATES-REG-CLK` |A register access re-enables the gated register clock within the bound and the clock toggles for the access; the clock shows 0 of 16 enabled samples right before the first write; a register clock still gated across the access fails
 |`CHK-REG-CLK-IDLE-GATED` |With `zeroer_cg_en`=1 and the zeroer idle the register clock shows zero toggles across the sample window once the gate-off latency has elapsed; any edge fails

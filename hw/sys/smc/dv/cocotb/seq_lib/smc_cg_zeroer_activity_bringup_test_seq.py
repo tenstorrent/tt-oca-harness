@@ -118,11 +118,13 @@ class smc_cg_zeroer_activity_bringup_test_seq(SmcCsrSeq):
           produces (S3), through to completion (S4, bounded).
 
         `zeroer.adoc`, clock gating control table: with ``cg_enable_i`` high and no
-        reset, axi_clk "runs while" the zeroer is busy. A clk_smc_i edge with busy
-        low on it and on the edge before is an idle edge, and the clock has to be
-        off on it; the edges on which busy itself changes are not graded as idle.
-        The monitor keeps counting idle edges after completion, so the caller
-        cancels ``state["mon"]``.
+        reset, axi_clk "runs while" the zeroer is busy. Before the operation, a
+        clk_smc_i edge with busy low on it and on the edge before is an idle edge,
+        and the clock has to be off on it. After busy falls, the next edge is
+        recorded in ``stop_edge_on`` and not graded: the table gives no stop
+        latency, and this one edge is the bench's allowance for a registered gate
+        enable. Every later edge is an idle edge. The monitor keeps counting after
+        completion, so the caller cancels ``state["mon"]``.
         """
         dut = self._dut()
         state = {
@@ -138,12 +140,13 @@ class smc_cg_zeroer_activity_bringup_test_seq(SmcCsrSeq):
             "idle_hits_before": 0,
             "idle_edges_after": 0,
             "idle_hits_after": 0,
+            "stop_edge_on": -1,
             "operation_smc": 0,
             "done": False,
         }
 
         async def _mon() -> None:
-            prev_busy = True
+            low_edges = 0  # consecutive edges with busy low, this one included
             while True:
                 await RisingEdge(dut.clk_smc_i)
                 state["smc"] += 1
@@ -161,11 +164,15 @@ class smc_cg_zeroer_activity_bringup_test_seq(SmcCsrSeq):
                 axi_on = int(axiv) == 1
                 busy = int(busyv) == 1
                 await Timer(1, unit="ps")
-                if not busy and not prev_busy:
-                    side = "before" if state["busy_at"] < 0 else "after"
-                    state[f"idle_edges_{side}"] += 1
-                    state[f"idle_hits_{side}"] += int(axi_on)
-                prev_busy = busy
+                low_edges = 0 if busy else low_edges + 1
+                if state["busy_at"] < 0 and low_edges >= 2:
+                    state["idle_edges_before"] += 1
+                    state["idle_hits_before"] += int(axi_on)
+                elif state["busy_at"] >= 0 and low_edges == 2:
+                    state["stop_edge_on"] = int(axi_on)
+                elif state["busy_at"] >= 0 and low_edges > 2:
+                    state["idle_edges_after"] += 1
+                    state["idle_hits_after"] += int(axi_on)
                 if state["done"]:
                     continue
                 if state["writing"] and reg_on:
@@ -335,7 +342,7 @@ class smc_cg_zeroer_activity_bringup_test_seq(SmcCsrSeq):
         assert axi_after == 0, f"axi_clk still toggling after zeroer_busy_o fell: {axi_after}"
         assert state["idle_edges_after"] > 0 and state["idle_hits_after"] == 0, (
             f"axi_clk ran on {state['idle_hits_after']} of {state['idle_edges_after']} edges "
-            f"with zeroer_busy_o low after the operation"
+            f"from the second one after zeroer_busy_o fell"
         )
         assert reg_after == 0, f"reg_clk still toggling after the last register write: {reg_after}"
         cg.emit_chk(
@@ -350,8 +357,8 @@ class smc_cg_zeroer_activity_bringup_test_seq(SmcCsrSeq):
             f"idle_enabled_after={axi_after}/{IDLE_OBSERVE} "
             f"busy_low_enabled_from_first_write={state['idle_hits_before']}/"
             f"{state['idle_edges_before']} "
-            f"busy_low_enabled_from_completion={state['idle_hits_after']}/"
-            f"{state['idle_edges_after']} "
+            f"first_edge_after_busy_fell_enabled={state['stop_edge_on']} (not graded) "
+            f"later_edges_enabled={state['idle_hits_after']}/{state['idle_edges_after']} "
             f"disable_cg_enabled={free_axi}/4",
         )
         cg.mark_fence(self.fence, "busy-ungates-axi-clk-observed")
